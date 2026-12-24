@@ -344,8 +344,7 @@ impl App {
             title,
             theme: crate::theme::design_theme(&path),
             model: doc.kind(),
-            canvas: [220.0, 220.0, 250.0],
-            bed: false,
+            printer: [220.0, 220.0, 250.0],
             file: Some(path),
         });
         self.docs.insert(id, doc);
@@ -892,7 +891,6 @@ impl App {
             "settings" => self.settings = Some(settings::SettingsState::named(arg)),
             "tutorial" => self.tutorial = Some(Default::default()),
             "maximize" => ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true)),
-            "bed" => self.projects.iter_mut().for_each(|p| p.bed = true),
             // `browse:https://…`: open a page in the research browser.
             "browse" => {
                 let _ = crate::browser_engine::engine().open(arg);

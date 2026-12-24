@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use egui::Color32;
+use ploceus_drawing::{Copies, Doc};
 use ploceus_eval::PartModel;
 use ploceus_eval::printing::pose::{Rot, SIDES};
 use ploceus_geom::{Vec3, v3};
@@ -17,6 +18,8 @@ use ploceus_kernel::{Mesh, MeshParams, tessellate_clean};
 use super::Shown;
 use super::kept::Kept;
 use super::plan::{self, Bed, Way, color_name, num};
+use crate::icons;
+use crate::model_view::menu::pretty;
 use crate::real::Build;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -24,6 +27,64 @@ pub enum Want {
     All,
     Group(Way),
     Bed(usize),
+    /// A lot, by its id.
+    Part(&'static str, Format),
+}
+
+/// What a part by itself comes as.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Format {
+    Drawing,
+    Step,
+    Dxf,
+    ThreeMf,
+    Stl,
+}
+
+impl Format {
+    /// Its name, its icon and what it is for.
+    pub fn about(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Format::Drawing => ("Drawing", icons::RULER, "Dimensioned PDF"),
+            Format::Step => ("STEP", icons::FILE_BOX, "Exact solid for any CAD tool"),
+            Format::Dxf => ("DXF", icons::SCISSORS, "Flat pattern, to cut"),
+            Format::ThreeMf => ("3MF", icons::LAYERS, "To print, with its colour and material"),
+            Format::Stl => ("STL", icons::BOX, "To print, the shape alone"),
+        }
+    }
+}
+
+/// What whoever makes these parts can use, the likeliest first.
+pub fn formats(b: &Build, w: Way, parts: &[&'static str]) -> Vec<Format> {
+    let flat = || b.makings.iter().any(|m| parts.contains(&m.part.as_str()) && matches!(m.flat, Some(Ok(_))));
+    match w {
+        Way::Printed => vec![Format::ThreeMf, Format::Stl, Format::Step, Format::Drawing],
+        Way::Cut | Way::Bent if flat() => vec![Format::Dxf, Format::Step, Format::Drawing],
+        Way::Hardware => vec![],
+        _ => vec![Format::Step, Format::Drawing],
+    }
+}
+
+/// The parts of a lot that are not the same as another of it: each with what to call it, and how many.
+fn kinds<'a>(b: &'a Build, name: &str, parts: &[&'static str]) -> Vec<(&'a PartModel, Copies)> {
+    let Some(model) = &b.model else { return vec![] };
+    let all: Vec<&PartModel> = parts.iter().filter_map(|n| model.parts.iter().find(|p| p.name == *n)).collect();
+    let each = distinct(&all);
+    let one = each.len() == 1;
+    each.into_iter().map(|(pm, count)| (pm, Copies { name: if one { name.to_string() } else { pretty(&pm.name) }, count })).collect()
+}
+
+/// The drawing of a lot, sheet by sheet.
+pub fn drawing(b: &Build, name: &str, parts: &[&'static str]) -> Vec<Doc> {
+    let Some(model) = &b.model else { return vec![] };
+    let each: Vec<_> = kinds(b, name, parts).into_iter().map(|(p, c)| (p, Some(c))).collect();
+    sheets(model, &each)
+}
+
+fn sheets(model: &ploceus_eval::Model, parts: &[(&PartModel, Option<Copies>)]) -> Vec<Doc> {
+    let day = crate::agent::Local::at(crate::agent::unix_now());
+    let date = format!("{:04}-{:02}-{:02}", day.year, day.month, day.day);
+    ploceus_drawing::sheets_of(model, parts, ploceus_drawing::Sheet::A4, &date).into_iter().map(|s| s.doc).collect()
 }
 
 /// A line of the parts list.
@@ -77,6 +138,10 @@ impl Order {
             Want::Group(Way::Hardware) => "the hardware list".into(),
             Want::Group(w) => format!("the {} parts", if w == Way::Printed { "3D printed".into() } else { w.title().to_lowercase() }),
             Want::Bed(k) => format!("bed {}", k + 1),
+            Want::Part(id, f) => {
+                let name = self.lots.iter().find(|l| l.parts.first() == Some(&id)).map_or("the part".into(), |l| l.name.clone());
+                if f == Format::Drawing { format!("the drawing of {name}") } else { format!("{name} as {}", f.about().0) }
+            }
         }
     }
 
@@ -94,6 +159,12 @@ impl Order {
             Want::Bed(k) => {
                 let (name, data) = self.bed_file(k).ok_or("That bed is not there any more")?;
                 Ok(format!("Exported bed {} to {}", k + 1, put(format!("{title} {name}"), &data)?))
+            }
+            Want::Part(id, f) => {
+                let (name, mut files) = self.lot_files(id, f)?;
+                let list: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+                let at = if list.len() > 1 { put(format!("{title} {name} {}.zip", f.about().0), &zip(&list))? } else { let (n, d) = files.remove(0); put(format!("{title} {n}"), &d)? };
+                Ok(format!("Exported {} to {at}", self.says()))
             }
             Want::Group(Way::Hardware) => Ok(format!("Exported the hardware list to {}", put(format!("{title} hardware.csv"), self.hardware().as_bytes())?)),
             _ => {
@@ -141,13 +212,8 @@ impl Order {
             .parts
             .iter()
             .filter_map(|l| {
-                let pm = self.part(l.part)?;
-                // (A part with a lattice core carries it in its mesh.)
-                let mut m = ploceus_eval::infill::with_core(pm, tessellate_clean(pm.body.as_ref()?, &PRINT_MESH), 4_000_000);
+                let mut m = self.mesh(self.part(l.part)?, &l.rot)?;
                 let to = v3(l.to.x as f64 + self.bed[0] / 2.0, l.to.y as f64 + self.bed[1] / 2.0, 0.0);
-                for p in &mut m.positions {
-                    *p = l.rot.apply(*p);
-                }
                 // (On the bed exactly.)
                 let low = m.positions.iter().fold(f64::MAX, |a, p| a.min(p.z));
                 for p in &mut m.positions {
@@ -178,14 +244,69 @@ impl Order {
         self.one.or(b.color).map(color_name)
     }
 
+    /// A lot's own files, one for each part of it that is not the same as another, and its name.
+    fn lot_files(&self, id: &str, f: Format) -> Result<(String, Files), String> {
+        let model = self.build.model.as_ref().ok_or("The design has not built yet")?;
+        let l = self.lots.iter().find(|l| l.parts.first() == Some(&id)).ok_or("That part is not there any more")?;
+        let each = kinds(&self.build, &l.name, &l.parts);
+        let mut out: Files = vec![];
+        if f == Format::Drawing {
+            let all: Vec<_> = each.into_iter().map(|(p, c)| (p, Some(c))).collect();
+            out.push((format!("{} drawing.pdf", l.name), ploceus_drawing::to_pdf(&sheets(model, &all), &l.name)));
+            return Ok((l.name.clone(), out));
+        }
+        for (pm, c) in each {
+            let body = pm.body.as_ref().ok_or_else(|| format!("{} did not build", c.name))?;
+            let name = if c.count > 1 { format!("{} x{}", c.name, c.count) } else { c.name.clone() };
+            let bad = |e: std::io::Error| format!("Cannot write {name}: {e}");
+            let mut data = vec![];
+            let ext = match f {
+                Format::Step => {
+                    write_step(&pm.name, &[StepPart { name: &pm.name, body, colour: Some(self.color(&pm.name)) }], &mut data).map_err(bad)?;
+                    "step"
+                }
+                Format::Dxf => {
+                    let flat = self.build.makings.iter().find(|m| m.part == pm.name).and_then(|m| m.flat.as_ref()).ok_or_else(|| format!("{} is not cut from sheet", c.name))?;
+                    data = ploceus_drawing::to_dxf(flat.as_ref().map_err(|e| format!("No flat pattern of {}: {}", c.name, e.replace('`', "")))?, model.inches).into();
+                    "dxf"
+                }
+                Format::ThreeMf | Format::Stl => {
+                    // On the side it prints on, its near left corner at the origin.
+                    let rot = self.build.prints.iter().find(|x| x.part == pm.name).map_or(Rot::IDENTITY, |x| x.rot());
+                    let mut m = self.mesh(pm, &rot).ok_or_else(|| format!("{} did not build", c.name))?;
+                    let low = m.positions.iter().fold(v3(f64::MAX, f64::MAX, f64::MAX), |a, p| v3(a.x.min(p.x), a.y.min(p.y), a.z.min(p.z)));
+                    m.positions.iter_mut().for_each(|p| *p = *p - low);
+                    if f == Format::Stl {
+                        ploceus_kernel::stl::write_stl(&m, &c.name, &mut data).map_err(bad)?;
+                        "stl"
+                    } else {
+                        write_3mf_with(&[ThreeMfPart { name: &pm.name, mesh: &m, colour: self.color(&pm.name) }], &[l.stock.as_str()], &mut data).map_err(bad)?;
+                        "3mf"
+                    }
+                }
+                Format::Drawing => unreachable!("written above"),
+            };
+            out.push((format!("{name}.{ext}"), data));
+        }
+        if out.is_empty() { Err(format!("{} did not build", l.name)) } else { Ok((l.name.clone(), out)) }
+    }
+
+    /// A part as it is printed, turned.
+    fn mesh(&self, pm: &PartModel, rot: &Rot) -> Option<Mesh> {
+        // (A part with a lattice core carries it in its mesh.)
+        let mut m = ploceus_eval::infill::with_core(pm, tessellate_clean(pm.body.as_ref()?, &PRINT_MESH), 4_000_000);
+        m.positions.iter_mut().for_each(|p| *p = rot.apply(*p));
+        Some(m)
+    }
+
     /// A solid for each part out of a group that is not the same as another, with how many, and
     /// what else whoever makes it wants.
     fn solids(&self, w: Way, folder: &str, out: &mut Files) -> Result<(), String> {
         let model = self.build.model.as_ref().ok_or("The design has not built yet")?;
-        let mut drawn: Vec<&PartModel> = vec![];
+        let mut drawn = vec![];
         for l in self.lots.iter().filter(|l| l.way == w) {
-            let parts: Vec<&PartModel> = l.parts.iter().filter_map(|n| self.part(n)).collect();
-            for (pm, n) in distinct(&parts) {
+            for (pm, copies) in kinds(&self.build, &l.name, &l.parts) {
+                let n = copies.count;
                 let name = format!("{}{}", pm.name, if n > 1 { format!(" x{n}") } else { String::new() });
                 let Some(body) = &pm.body else { continue };
                 let mut data = vec![];
@@ -196,14 +317,11 @@ impl Order {
                 {
                     out.push((format!("{folder}{name}.dxf"), ploceus_drawing::to_dxf(flat, model.inches).into()));
                 }
-                drawn.push(pm);
+                drawn.push((pm, Some(copies)));
             }
         }
         if w == Way::Machined {
-            let day = crate::agent::Local::at(crate::agent::unix_now());
-            let date = format!("{:04}-{:02}-{:02}", day.year, day.month, day.day);
-            let sheets: Vec<_> = ploceus_drawing::sheets(model, &drawn, ploceus_drawing::Sheet::A4, &date).into_iter().map(|s| s.doc).collect();
-            out.push((format!("{folder}Drawings.pdf"), ploceus_drawing::to_pdf(&sheets, "Machined parts")));
+            out.push((format!("{folder}Drawings.pdf"), ploceus_drawing::to_pdf(&sheets(model, &drawn), "Machined parts")));
         }
         Ok(())
     }
@@ -328,6 +446,31 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let said = Order { want: Want::Group(Way::Cut), ..o }.write(&dir.path().join("unicorn.weave")).unwrap();
         assert!(said.starts_with("Exported 5 files to ") && said.ends_with(" sheet cut.zip"), "{said}");
+    }
+
+    #[test]
+    fn a_part_is_written_by_itself_as_what_suits_it() {
+        let o = order(Want::All, false, false);
+        let lot = |n: &str| o.lots.iter().find(|l| l.name == n).unwrap();
+        let give = |n: &str| formats(&o.build, lot(n).way, &lot(n).parts);
+        assert_eq!(give("Body"), [Format::ThreeMf, Format::Stl, Format::Step, Format::Drawing]);
+        assert_eq!(give("Leg"), [Format::Dxf, Format::Step, Format::Drawing]);
+        assert_eq!(give("Side gear"), [Format::Step, Format::Drawing]);
+        // Everything offered can be written.
+        for l in o.lots.iter().filter(|l| l.way != Way::Hardware) {
+            for f in formats(&o.build, l.way, &l.parts) {
+                let (_, files) = o.lot_files(l.parts[0], f).unwrap();
+                assert!(!files.is_empty() && files.iter().all(|f| f.1.len() > 200), "{} {f:?}", l.name);
+            }
+        }
+        let gear = lot("Side gear").parts[0];
+        assert_eq!(o.lot_files(gear, Format::Step).unwrap().1[0].0, "Side gear x2.step");
+        let sheets = drawing(&o.build, "Side gear", &lot("Side gear").parts);
+        let says = |w: &str| sheets[0].items.iter().any(|i| matches!(i, ploceus_drawing::Item::Text { s, .. } if s == w));
+        assert!(sheets.len() == 1 && says("Side gear") && says("QUANTITY") && says("2"));
+        let dir = tempfile::tempdir().unwrap();
+        let said = Order { want: Want::Part(gear, Format::Drawing), ..o }.write(&dir.path().join("unicorn.weave")).unwrap();
+        assert!(said.starts_with("Exported the drawing of Side gear to ") && said.ends_with("Walking unicorn Side gear drawing.pdf"), "{said}");
     }
 
     #[test]

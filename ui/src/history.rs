@@ -456,7 +456,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     });
 
     // ---- the 3D view: the Model tab's own view and camera, drawn the same way.
-    let bed = crate::model_view::bed3(&project);
     let resp = ui.interact(rect, ui.scope_id().with("history-viewport"), Sense::click_and_drag());
     if let (Some(renderer), Some(rs)) = (app.renderer.as_mut(), app.rs.clone()) {
         let st = &mut app.editor.history;
@@ -471,7 +470,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         if !view.fitted || (parts && !ms.framed_parts.contains(&project.id)) {
             view.cam = match renderer.bounds(project.model, project.theme).filter(|_| parts) {
                 Some((lo, hi)) => crate::model_view::frame_box(lo, hi, Camera::iso().dir()),
-                None => view.framed(renderer, project.model, project.theme, rect.width() / rect.height().max(1.0), Camera::iso().dir(), bed),
+                None => view.framed(renderer, project.model, project.theme, Camera::iso().dir()),
             };
             view.fitted = true;
             if parts {
@@ -512,7 +511,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
         let shift = -(rect.right() - free.right()) / 2.0 * k;
         view.cam.pan(shift, 0.0, rect.height());
-        let o = RenderOpts { background: Some(t.viewer), grid: project.bed, dark: t.dark, edges: app.editor.edges, bed, ..Default::default() };
+        let o = RenderOpts { background: Some(t.viewer), dark: t.dark, edges: app.editor.edges, ..Default::default() };
         view.show(ui, renderer, &rs, rect, &resp, kind, project.theme, o.clone());
         // Compared: the version, seen the same way, over the view left of the line.
         if let Some(x) = line_x {

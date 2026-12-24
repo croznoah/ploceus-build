@@ -28,22 +28,20 @@ pub struct Piece {
     pub item: Item,
     /// Toward where it comes from (unit).
     pub from: Vec3,
-    /// Which goes first within the step; those with the same number go in together.
+    /// Which of the step's moves it goes in by: those of one move go in together.
     pub turn: usize,
 }
 
 #[derive(Clone, Debug)]
 pub struct Stage {
-    /// "Fit the legs".
-    pub title: String,
     /// "Legs".
     pub label: String,
     pub text: String,
     pub pieces: Vec<Piece>,
     /// What is already there: all of the steps before, or those of the same set of parts.
     pub before: Vec<Item>,
-    /// Toward the eye (unit).
-    pub view: Vec3,
+    /// For each move of the step, from where to see it: toward the eye (unit).
+    pub views: Vec<Vec3>,
     /// No way in was found for something in this step: what is in the way.
     pub stuck: Option<String>,
 }
@@ -889,55 +887,106 @@ impl Cut {
         let mut stages: Vec<Stage> = vec![];
         let mut last_view = None;
         for s in self.stages {
-            let view = look(w, &s, last_view);
-            last_view = Some(view);
-            stages.push(words(w, s, view));
+            let mut s = words(w, s);
+            moves(w, &mut s, last_view);
+            last_view = s.views.last().copied();
+            stages.push(s);
         }
         Guide { stages }
     }
 }
 
-/// The side to look from: where the most of what goes in is seen, past what is there, and where
-/// it can be seen to come from. Toward the front right, and the side of the step before, if it is
-/// much the same.
-fn look(w: &Work, s: &Fill, last: Option<Vec3>) -> Vec3 {
-    let mine: Vec<(usize, Vec3)> = s.puts.iter().filter_map(|p| if let Item::Part(i) = p.piece.item { Some((i, p.piece.from)) } else { None }).collect();
-    let small: Vec<(Vec3, Vec3)> = s
-        .puts
-        .iter()
-        .filter_map(|p| match p.piece.item {
-            Item::Bought(l, k) => w.model.hardware[l].placed.get(k).map(|x| (x.1.origin + x.1.z * 0.5, p.piece.from)),
-            _ => None,
-        })
-        .collect();
-    let there: Vec<usize> = s.before.iter().filter_map(|i| if let Item::Part(i) = i { Some(*i) } else { None }).chain(mine.iter().map(|m| m.0)).collect();
-    let mut best = (f64::NEG_INFINITY, Vec3::Z);
-    for (n, az) in [-55.0f64, -125.0, 125.0, 55.0].into_iter().enumerate() {
-        for el in [28.0f64, -28.0] {
-            let (a, e) = (az.to_radians(), el.to_radians());
-            let v = v3(e.dcos() * a.dcos(), e.dcos() * a.dsin(), e.dsin());
-            let mut seen: f64 = 0.0;
-            let mut n_all: f64 = 0.0;
-            for &(i, _) in &mine {
-                let Some(m) = &w.solids[i] else { continue };
-                let pts = m.outside(24);
-                let open = pts.iter().filter(|(p, n)| n.dot(v) > 0.05 && there.iter().filter_map(|&j| w.solids[j].as_ref()).all(|o| o.bvh.first_hit_before(*p + *n * 0.05, v, 1e-6, f64::INFINITY).is_none())).count();
-                seen += 2.0 * open as f64 / pts.len().max(1) as f64;
-                n_all += 1.0;
-            }
-            for (p, _) in &small {
-                seen += there.iter().filter_map(|&j| w.solids[j].as_ref()).all(|o| o.bvh.first_hit_before(*p, v, 1e-6, f64::INFINITY).is_none()) as u8 as f64;
-                n_all += 1.0;
-            }
-            let from = mine.iter().map(|m| m.1).chain(small.iter().map(|m| m.1)).map(|f| f.dot(v)).sum::<f64>() / n_all.max(1.0);
-            let same = last.is_some_and(|l: Vec3| l.dot(v) > 0.999) as u8 as f64;
-            let score = seen / n_all.max(1.0) + 0.3 * from + 0.1 * same + if n == 0 { 0.2 } else { 0.0 } - if n > 1 { 0.05 } else { 0.0 } - if el < 0.0 { 0.35 } else { 0.0 };
-            if score > best.0 + 1e-9 {
-                best = (score, v);
-            }
+/// The corners to look from: the front right first, and each from above and from below.
+fn corners() -> [Vec3; 8] {
+    std::array::from_fn(|k| {
+        let (a, e) = ([-55.0f64, -125.0, 125.0, 55.0][k / 2].to_radians(), [28.0f64, -28.0][k % 2].to_radians());
+        v3(e.dcos() * a.dcos(), e.dcos() * a.dsin(), e.dsin())
+    })
+}
+
+/// How much of a thing in its place is seen from each corner, past what is `there`: 0 to 1.
+fn seen(w: &Work, item: Item, there: &[usize]) -> [f64; 8] {
+    let free = |p: Vec3, v: Vec3| there.iter().filter_map(|&j| w.solids[j].as_ref()).all(|o| o.bvh.first_hit_before(p, v, 1e-6, f64::INFINITY).is_none());
+    let hard = &w.model.hardware;
+    let at = match item {
+        Item::Part(i) => {
+            let Some(m) = &w.solids[i] else { return [0.0; 8] };
+            let pts = m.outside(24);
+            // (Half of what is outside faces away.)
+            return corners().map(|v| (2.0 * pts.iter().filter(|(p, n)| n.dot(v) > 0.05 && free(*p + *n * 0.05, v)).count() as f64 / pts.len().max(1) as f64).min(1.0));
+        }
+        Item::Bought(l, k) => hard[l].placed.get(k),
+        Item::Nut(l, k) => hard[l].nuts.as_ref().and_then(|n| n.1.get(k)),
+    };
+    at.map_or([0.0; 8], |x| corners().map(|v| free(x.1.origin + x.1.z * 0.5, v) as u8 as f64))
+}
+
+/// Cut a step into moves, each of what goes in together and is seen well from one side: the two
+/// legs at the front, then the two at the back. Each is looked at from where the most of it is
+/// seen and it comes from; on from the view before, and toward the front right, if much the same.
+fn moves(w: &Work, s: &mut Stage, last: Option<Vec3>) {
+    let all = corners();
+    let mut turns: Vec<Vec<Piece>> = vec![];
+    for p in std::mem::take(&mut s.pieces) {
+        match turns.last_mut() {
+            Some(t) if t[0].turn == p.turn => t.push(p),
+            _ => turns.push(vec![p]),
         }
     }
-    best.1
+    let mut there: Vec<usize> = s.before.iter().filter_map(|i| if let Item::Part(i) = i { Some(*i) } else { None }).collect();
+    let mut last = last;
+    for t in turns {
+        there.extend(t.iter().filter_map(|p| if let Item::Part(i) = p.item { Some(i) } else { None }));
+        let mut left: Vec<(Piece, [f64; 8])> = t.into_iter().map(|p| { let k = seen(w, p.item, &there); (p, k) }).collect();
+        while !left.is_empty() {
+            let best = |of: &[&(Piece, [f64; 8])]| {
+                let score = |k: usize| {
+                    let v = all[k];
+                    let own = of.iter().map(|(p, seen)| seen[k] + 0.6 * p.from.dot(v)).sum::<f64>() / of.len() as f64;
+                    own + if last.is_some_and(|l| l.dot(v) > 0.999) { 0.15 } else { 0.0 } + if k == 0 { 0.1 } else { 0.0 } - if k > 3 { 0.05 } else { 0.0 } - if k % 2 == 1 { 0.35 } else { 0.0 }
+                };
+                (1..8).fold((0, score(0)), |b, k| if score(k) > b.1 + 1e-9 { (k, score(k)) } else { b })
+            };
+            // The one that is best seen from about here goes first, with all that is seen with it.
+            let lead = (0..left.len()).fold((0, best(&[&left[0]])), |a, i| { let b = best(&[&left[i]]); if b.1 > a.1.1 + 1e-6 { (i, b) } else { a } }).0;
+            let from = left[lead].0.from;
+            let mut with: Vec<usize> = (0..left.len()).filter(|&i| left[i].0.from.dot(from) > -0.5).collect();
+            let k = loop {
+                let k = best(&with.iter().map(|&i| &left[i]).collect::<Vec<_>>()).0;
+                // The first part stands the way the finished design is looked at.
+                let k = if last.is_none() { 0 } else { k };
+                // What comes from behind waits, and what is hidden from there and is not from
+                // elsewhere: but not the odd one of several that go in the same way.
+                let n = with.len();
+                let hidden = |i: usize| {
+                    let own = best(&[&left[i]]).0;
+                    own != k && left[i].1[k] < 0.12 && left[i].1[own] > 0.3
+                };
+                let alike = |i: usize| with.iter().copied().filter(|&j| left[j].0.from.dot(left[i].0.from) > 0.99).collect::<Vec<_>>();
+                let waits: Vec<usize> = with
+                    .iter()
+                    .copied()
+                    .filter(|&i| i != lead && (left[i].0.from.dot(all[k]) < -0.2 || hidden(i) && { let a = alike(i); a.iter().filter(|&&j| hidden(j)).count() * 2 >= a.len() }))
+                    .collect();
+                with.retain(|i| !waits.contains(i));
+                if with.len() == n {
+                    break k;
+                }
+            };
+            let turn = s.views.len();
+            let mut i = 0;
+            left.retain(|x| {
+                let goes = with.contains(&i);
+                i += 1;
+                if goes {
+                    s.pieces.push(Piece { turn, ..x.0.clone() });
+                }
+                !goes
+            });
+            s.views.push(all[k]);
+            last = Some(all[k]);
+        }
+    }
 }
 
 /// The side of the view cube something comes from.
@@ -1013,8 +1062,8 @@ pub fn first_line(model: &Model, l: usize) -> usize {
     (0..l).find(|&i| of(i) == of(l)).unwrap_or(l)
 }
 
-/// A step's title, label and words.
-fn words(w: &Work, s: Fill, view: Vec3) -> Stage {
+/// A step's label and words. (How it is seen comes after, in `moves`.)
+fn words(w: &Work, s: Fill) -> Stage {
     let parts = &w.model.parts;
     // What is alike goes in one sentence, in the order it goes in.
     #[derive(PartialEq, Clone, Copy)]
@@ -1081,13 +1130,12 @@ fn words(w: &Work, s: Fill, view: Vec3) -> Stage {
             }
         }
     }
-    let done = |title: String, label: String, text: String, sets: Vec<(Kind, Vec<Put>)>| Stage {
-        title,
+    let done = |label: String, text: String, sets: Vec<(Kind, Vec<Put>)>| Stage {
         label,
         text,
         pieces: sets.into_iter().enumerate().flat_map(|(turn, (_, v))| v.into_iter().map(move |p| Piece { turn, ..p.piece })).collect(),
         before: s.before.clone(),
-        view,
+        views: vec![],
         stuck: (!stuck.is_empty()).then(|| stuck.join(". ")),
     };
     let from = |v: &[Put]| {
@@ -1105,7 +1153,6 @@ fn words(w: &Work, s: Fill, view: Vec3) -> Stage {
             _ => String::new(),
         }
     };
-    let screws = |k: Kind| matches!(k, Kind::Line(l) if w.model.hardware[l].kind == "screw");
     // One sentence: how these go in.
     let say = |k: Kind, v: &[Put], first: bool, sets_all: &[(Kind, Vec<Put>)]| -> String {
         let n = v.len();
@@ -1184,7 +1231,7 @@ fn words(w: &Work, s: Fill, view: Vec3) -> Stage {
         let label = sets.first().map_or(String::new(), |x| capital(&name(x.0, x.1.len())));
         let more: Vec<_> = sets.iter().filter(|x| !matches!(x.0, Kind::Part(_))).map(|x| say(x.0, &x.1, true, &sets)).collect();
         let base = format!("Stand {} the way it is shown.", list(&names));
-        return done(format!("Start with {}", list(&names)), label, std::iter::once(base).chain(more).collect::<Vec<_>>().join(" "), sets);
+        return done(label, std::iter::once(base).chain(more).collect::<Vec<_>>().join(" "), sets);
     }
     if let Some(start) = &s.whole {
         let k = Kind::Part(w.kind[start[0]]);
@@ -1199,7 +1246,7 @@ fn words(w: &Work, s: Fill, view: Vec3) -> Stage {
         let way = sets.first().map_or(String::new(), |x| from(&x.1));
         let what = the(k, start.len(), 0);
         // All of it goes in at once.
-        let mut st = done(format!("Fit {what}"), capital(&name(k, start.len())), format!("Slide {what}, with all that is on it, into {}{way} as one piece.", if on.is_empty() { "place".into() } else { list(&on) }), sets);
+        let mut st = done(capital(&name(k, start.len())), format!("Slide {what}, with all that is on it, into {}{way} as one piece.", if on.is_empty() { "place".into() } else { list(&on) }), sets);
         st.pieces.iter_mut().for_each(|p| p.turn = 0);
         return st;
     }
@@ -1211,27 +1258,25 @@ fn words(w: &Work, s: Fill, view: Vec3) -> Stage {
         top.truncate(1);
     }
     top.sort_unstable();
-    let (title, label) = if top.is_empty() {
+    let label = if top.is_empty() {
         let x = &sets[usize::from(!s.sub.is_empty()).min(sets.len() - 1)];
-        (format!("{} {}", if screws(x.0) { "Drive" } else { "Fit" }, the(x.0, x.1.len(), 0)), capital(&name(x.0, x.1.len())))
+        capital(&name(x.0, x.1.len()))
     } else {
         let all = |i: usize| {
-            let Kind::Part(p) = sets[i].0 else { return String::new() };
             let n = sets.iter().filter(|x| x.0 == sets[i].0).map(|x| x.1.len()).sum::<usize>();
-            let _ = p;
             name(sets[i].0, n)
         };
         let mut names: Vec<String> = top.iter().map(|&i| all(i)).collect();
         names.dedup();
-        (format!("Fit the {}", list(&names)), capital(&names.join(" & ")))
+        capital(&names.join(" & "))
     };
     if s.sub.is_empty() {
         let text = text_of(&sets);
-        return done(title, label, text, sets);
+        return done(label, text, sets);
     }
     let of = the(sets[0].0, sets[0].1.len(), 0);
     let text = format!("Take {of} by itself. {}", text_of(&sets[1..]));
-    done(format!("{title} to {of}"), label, text, sets)
+    done(label, text, sets)
 }
 
 #[cfg(test)]
@@ -1273,5 +1318,24 @@ mod tests {
         let order: Vec<&str> = last.pieces.iter().filter_map(|p| if let Item::Bought(l, _) = p.item { Some(m.hardware[l].kind.as_str()) } else { None }).collect();
         assert_eq!(order, ["washer", "screw", "washer", "nut"], "{}", last.text);
         assert!(last.pieces.windows(2).all(|w| w[0].turn < w[1].turn), "{:?}", last.pieces);
+    }
+
+    /// What goes in on both sides goes in as two moves, each seen from its own side; what goes in
+    /// from one side stays one move.
+    #[test]
+    fn each_side_is_seen_from_its_own() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/walking_unicorn.weave");
+        let m = crate::evaluate_in(&std::fs::read_to_string(&path).unwrap(), path.parent());
+        let g = guide(&m, 3000.0);
+        for s in &g.stages {
+            assert!(s.pieces.windows(2).all(|w| w[0].turn <= w[1].turn) && s.pieces.last().unwrap().turn + 1 == s.views.len(), "{}", s.label);
+            for p in &s.pieces {
+                assert!(p.from.dot(s.views[p.turn]) > -0.2, "{} goes in from behind: {p:?}", s.label);
+            }
+        }
+        let caps = g.stages.iter().find(|s| s.label == "Hip caps").unwrap();
+        assert_eq!((caps.pieces.len(), caps.views.len()), (4, 2));
+        assert!(caps.views[0].y * caps.views[1].y < 0.0, "{:?}", caps.views);
+        assert_eq!(g.stages.iter().find(|s| s.label == "Gear caps").unwrap().views.len(), 1);
     }
 }

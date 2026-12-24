@@ -11,7 +11,7 @@ use crate::data::ModelKind;
 use crate::icons;
 use crate::model_view::{GLIDE, glide_at};
 use crate::theme::{Theme, hex, sans};
-use crate::viewer::{Camera, RenderOpts, Renderer, View};
+use crate::viewer::{Camera, PLATE, RenderOpts, Renderer, View};
 use crate::widgets::{self, SegOpt, cr, galley, galley_elide, lerp_color, put};
 
 /// The beds as they are shown.
@@ -92,10 +92,16 @@ fn camera(top: bool) -> Camera {
     if top { Camera { yaw: -std::f32::consts::FRAC_PI_2, pitch: 1.55, ..Camera::iso() } } else { Camera { yaw: -1.2, pitch: 0.82, ..Camera::iso() } }
 }
 
+/// Part of the way from one view of a bed to another.
+fn turning(from: &Camera, to: &Camera, p: f32) -> Camera {
+    Camera { shift: from.shift + (to.shift - from.shift) * widgets::smoothstep(p), ..glide_at(from, to, p) }
+}
+
 /// What a view of a bed has to have in it.
 fn corners(size: [f64; 2], tall: f32, margin: f32) -> Vec<Vec3> {
     let (x, y) = (size[0] as f32 / 2.0 * margin, size[1] as f32 / 2.0 * margin);
     let mut v: Vec<Vec3> = [(-x, -y), (x, -y), (x, y), (-x, y)].map(|(x, y)| vec3(x, y, 0.0)).into();
+    v.extend([(-x, -y), (x, -y)].map(|(x, y)| vec3(x, y, -PLATE)));
     // (What stands on it is in from its edge.)
     v.extend([(-x, -y), (x, -y), (x, y), (-x, y)].map(|(x, y)| vec3(x * 0.7, y * 0.7, tall)));
     v
@@ -105,9 +111,7 @@ fn opts(cx: &Cx, b: &OnBed, size: [f64; 2]) -> RenderOpts {
     RenderOpts {
         background: Some(cx.t.viewer),
         dark: cx.t.dark,
-        grid: true,
-        bed: (size[0] as f32, size[1] as f32, 250.0),
-        bed_at: Some(Vec3::ZERO),
+        plate: Some(size.map(|v| v as f32)),
         tints: cx.one.map(|c| b.names.iter().map(|n| (*n, c, 1.0)).collect()).unwrap_or_default(),
         ..Default::default()
     }
@@ -170,12 +174,15 @@ fn all(ui: &mut Ui, cx: &mut Cx, st: &mut Beds, size: [f64; 2], area: Rect, asks
     let rows = n.div_ceil(cols);
     let h = (w * 0.92).min(420.0);
     let tall = rows as f32 * (h + LABEL + 14.0);
+    // Turning to see them from above glides, all of them together, and back from wherever it is.
+    let turned = widgets::tween(ui.ctx(), ui.scope_id().with("beds-turn"), if st.top { 1.0 } else { 0.0 }, GLIDE, widgets::linear);
     let mut c = widgets::child(ui, area, "all-beds");
     egui::ScrollArea::vertical().id_salt("all-beds").auto_shrink([false, false]).show(&mut c, |ui| {
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), tall.max(area.height() - 1.0)), Sense::hover());
         let top = r.top() + ((r.height() - tall) * 0.36).max(0.0);
-        let top_view = st.top;
         let mut open = None;
+        // (All framed alike, so that they stand in line.)
+        let tallest = st.shown.iter().fold(0f32, |a, b| a.max(b.tall));
         for (k, b) in st.shown.iter_mut().enumerate() {
             // (The last row in the middle.)
             let in_row = if k / cols == rows - 1 { n - (rows - 1) * cols } else { cols };
@@ -184,9 +191,15 @@ fn all(ui: &mut Ui, cx: &mut Cx, st: &mut Beds, size: [f64; 2], area: Rect, asks
             if !ui.is_rect_visible(cell.with_max_y(cell.bottom() + LABEL)) {
                 continue;
             }
-            let mut cam = camera(top_view);
-            cam.frame(&corners(size, b.tall, 1.0), cell.size(), Rect::from_min_size(pos2(0.0, 0.0), cell.size()).shrink(12.0));
-            b.view.cam = cam;
+            let around = corners(size, tallest, 1.0);
+            let [from, to] = [false, true].map(|top| {
+                let mut cam = camera(top);
+                cam.frame(&around, cell.size(), Rect::from_min_size(pos2(0.0, 0.0), cell.size()).shrink(12.0));
+                cam
+            });
+            b.view.cam = turning(&from, &to, turned);
+            // (Its name stays close under it.)
+            let foot = around.iter().filter_map(|p| b.view.cam.project(*p, cell.size())).fold(0.0, |a: f32, p| a.max(p.y));
             let still = ui.interact(Rect::NOTHING, ui.scope_id().with(("bed-still", k)), Sense::hover());
             let o = opts(cx, b, size);
             b.view.show(ui, cx.renderer, &cx.rs, cell, &still, b.kind, cx.s.theme, o);
@@ -195,7 +208,7 @@ fn all(ui: &mut Ui, cx: &mut Cx, st: &mut Beds, size: [f64; 2], area: Rect, asks
             if resp.clicked() {
                 open = Some(k);
             }
-            if label(ui, cx, &b.bed, k, pos2(cell.center().x, cell.bottom() + LABEL / 2.0 - 4.0)) {
+            if label(ui, cx, &b.bed, k, pos2(cell.center().x, cell.top() + foot + LABEL / 2.0 + 8.0)) {
                 asks.push(Ask::Export(files::Want::Bed(k)));
             }
         }
@@ -235,9 +248,7 @@ fn large(ui: &mut Ui, cx: &mut Cx, st: &mut Beds, k: usize, size: [f64; 2], ws: 
     }
     if let Some((at, from, to)) = st.turn {
         let p = widgets::play(ui.ctx(), at, 0.0, GLIDE, widgets::linear);
-        let mut c = glide_at(&from, &to, p);
-        c.shift = from.shift + (to.shift - from.shift) * widgets::smoothstep(p);
-        st.large.cam = c;
+        st.large.cam = turning(&from, &to, p);
         if p >= 1.0 {
             st.turn = None;
         }

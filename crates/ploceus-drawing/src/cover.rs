@@ -97,6 +97,26 @@ fn gear_note(name: &str, g: &ploceus_eval::mech::GearSpec) -> String {
     format!("{}: {}", name.replace('_', " ").to_uppercase(), s.join(", "))
 }
 
+/// The gear a feature is.
+fn gear_of(part: &PartModel, ft: &ploceus_eval::FeatureReport) -> Option<ploceus_eval::mech::GearSpec> {
+    ploceus_eval::mech::spur_from_summary(&ft.summary).or_else(|| match &*part.mechs.iter().find(|m| m.feature == ft.name && !m.cutting)?.spec {
+        MechSpec::Gear(g) => Some(g.clone()),
+        _ => None,
+    })
+}
+
+/// Whether a face of a gear is of its teeth.
+fn toothed(role: &str) -> bool {
+    ["flank", "tip", "root", "chamfer", "runout"].iter().any(|r| role.starts_with(r))
+}
+
+/// The faces of a part that are its gears' teeth.
+pub(crate) fn teeth(part: &PartModel) -> Vec<bool> {
+    let Some(body) = &part.body else { return Vec::new() };
+    let gears: Vec<&str> = part.features.iter().filter(|f| gear_of(part, f).is_some()).map(|f| f.name.as_str()).collect();
+    body.faces.iter().map(|f| gears.contains(&&*f.tag.feature) && toothed(&f.tag.role)).collect()
+}
+
 struct Finder<'a> {
     prep: &'a Prep<'a>,
     turn: Turn,
@@ -416,10 +436,9 @@ impl Cover {
             let tag = |f: usize| &prep.body.faces[f].tag;
             let mine = |f: &usize| tag(*f).feature == ft.name;
             let title = ft.name.replace('_', " ").to_uppercase();
-            let spur = ploceus_eval::mech::spur_from_summary(&ft.summary);
             let made = part.mechs.iter().find(|m| m.feature == ft.name && !m.cutting);
-            if let Some(g) = spur.as_ref().or(made.and_then(|m| if let MechSpec::Gear(g) = &*m.spec { Some(g) } else { None })) {
-                let teeth: Vec<usize> = (0..n).filter(mine).filter(|f| ["flank", "tip", "root", "chamfer", "runout"].iter().any(|r| tag(*f).role.starts_with(r))).collect();
+            if let Some(g) = &gear_of(part, ft) {
+                let teeth: Vec<usize> = (0..n).filter(mine).filter(|f| toothed(&tag(*f).role)).collect();
                 if !teeth.is_empty() {
                     teeth.iter().for_each(|&f| s.said[f] = true);
                     s.out.notes.push(gear_note(&ft.name, g));

@@ -1126,24 +1126,23 @@ pub fn unmade(b: &Build) -> Vec<(&ploceus_eval::making::Making, &ploceus_eval::m
 
 /// The same as places on the model, each with the part's faces it is about.
 pub fn unmade_spots(b: &Build) -> (Vec<Spot>, Vec<Lit>) {
-    let several = b.makings.len() > 1;
-    unmade(b)
-        .into_iter()
-        .filter_map(|(m, f)| {
-            let part = b.part(&m.part)?;
-            let v = |p: &ploceus_geom::Vec3| Vec3::new(p.x as f32, p.y as f32, p.z as f32);
-            let at = v(&f.at);
-            let (normal, first) = facing(part, at, &f.says)?;
-            let mut faces = vec![first];
-            for (_, x) in f.more.iter().filter_map(|p| facing(part, v(p), &f.says)) {
-                if !faces.contains(&x) {
-                    faces.push(x);
-                }
-            }
-            let value = if several { runs::pretty(&m.part) } else { String::new() };
-            Some((Spot { name: f.title.into(), value, share: 0.72, at, normal, node: None, hides: vec![] }, (part.name, faces)))
-        })
-        .unzip()
+    unmade(b).into_iter().filter_map(|(m, f)| unmade_spot(b, m, f)).unzip()
+}
+
+/// Where one of them is.
+pub fn unmade_spot(b: &Build, m: &ploceus_eval::making::Making, f: &ploceus_eval::making::Finding) -> Option<(Spot, Lit)> {
+    let part = b.part(&m.part)?;
+    let v = |p: &ploceus_geom::Vec3| Vec3::new(p.x as f32, p.y as f32, p.z as f32);
+    let at = v(&f.at);
+    let (normal, first) = facing(part, at, &f.says)?;
+    let mut faces = vec![first];
+    for (_, x) in f.more.iter().filter_map(|p| facing(part, v(p), &f.says)) {
+        if !faces.contains(&x) {
+            faces.push(x);
+        }
+    }
+    let value = if b.makings.len() > 1 { runs::pretty(&m.part) } else { String::new() };
+    Some((Spot { name: f.title.into(), value, share: 0.72, at, normal, node: None, hides: vec![] }, (part.name, faces)))
 }
 
 /// Faces of a part that are lit.

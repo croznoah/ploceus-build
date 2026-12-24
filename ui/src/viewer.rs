@@ -24,11 +24,13 @@ const MAX_PARTS: usize = 512;
 const MAX_HIGHLIGHTS: usize = 6;
 /// Groups of faces lit together (what the parts menu shows, and what fades after it).
 const MAX_GLOWS: usize = 8;
-/// The base slot, the shadow taps, the parts, the bed, the highlights, the glows and their outlines,
+/// The base slot, the shadow taps (of a thumbnail, or on a bed), the parts, the bed, the highlights, the glows and their outlines,
 /// then what is bought, a slot for each part it is in, then the bed's lines over the parts.
 const SLOTS: usize = 1 + SHADOW_TAPS + MAX_PARTS + 1 + MAX_HIGHLIGHTS + 2 * MAX_GLOWS + MAX_PARTS + 1;
 /// How strongly the bed's lines show over the parts, seen from below through the bed.
 const BED_OVER: f32 = 0.35;
+/// How far the shadow of a part goes on the bed (mm), and how dark it is.
+const BED_SHADOW: (f32, f32) = (6.0, 0.6);
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -172,6 +174,24 @@ fn clipped(p: vec3<f32>) -> bool {
 @fragment fn fs_shadow(i: MOut) -> @location(0) vec4<f32> {
     let a = u.jitter.z;
     return vec4<f32>(vec3<f32>(0.0168, 0.0137, 0.0395) * a, a);
+}
+
+// A part's shadow on the bed under it: the part laid flat, moved `u.jitter.xy` mm, at a depth of its
+// own behind everything, so that each of the copies darkens a place once.
+@vertex fn vs_plate_shadow(v: MIn) -> MOut {
+    var o: MOut;
+    let p = vec3<f32>(v.pos.xy + u.jitter.xy, 0.0);
+    let c = u.view_proj * vec4<f32>(p, 1.0);
+    o.clip = vec4<f32>(c.xy, u.jitter.w * c.w, c.w);
+    o.normal = v.normal;
+    o.color = v.color;
+    o.world = p;
+    return o;
+}
+
+@fragment fn fs_plate_shadow(i: MOut) -> @location(0) vec4<f32> {
+    if (any(abs(i.world.xy) > u.clip.xy)) { discard; }
+    return vec4<f32>(0.0, 0.0, 0.0, u.jitter.z);
 }
 
 // A line as wide as `half_width` px on each side. Each corner has its own end in `pos` and
@@ -487,11 +507,9 @@ pub struct GpuModel {
     parts: Vec<GpuPart>,
     pub lo: Vec3,
     pub hi: Vec3,
-    /// Bounds of every part, references included (the bed sits under these).
+    /// Bounds of every part, references included.
     pub all_lo: Vec3,
     pub all_hi: Vec3,
-    /// Bed buffers per (dark, size, empty), built at the origin; drawn moved to `bed_at`.
-    grid: HashMap<(bool, [u32; 3], bool), (wgpu::Buffer, u32, wgpu::Buffer, u32)>,
 }
 
 fn tri_vertices(parts: &ModelPart, color: Color32, alpha: f32) -> Vec<TriVertex> {
@@ -511,52 +529,104 @@ fn tri_vertices(parts: &ModelPart, color: Color32, alpha: f32) -> Vec<TriVertex>
     out
 }
 
-/// The design's canvas: a w×d bed with a 10 mm grid and the build-volume outline.
-/// With `volume` (an empty canvas) the build volume's outline shows too.
-fn bed(center: Vec3, z: f32, dark: bool, (w, d, h): (f32, f32, f32), volume: bool) -> (Vec<TriVertex>, Vec<LineVertex>) {
-    let hex = |v: u32| Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
-    let o = vec3(center.x, center.y, z);
-    let plate_c = lin(hex(if dark { 0x232428 } else { 0xf3f5f8 }), 1.0);
-    let p = |x: f32, y: f32, zz: f32| (o + vec3(x, y, zz)).to_array();
-    let n = [0.0, 0.0, 1.0];
-    let tri = [(-w / 2.0, -d / 2.0), (w / 2.0, -d / 2.0), (w / 2.0, d / 2.0), (-w / 2.0, -d / 2.0), (w / 2.0, d / 2.0), (-w / 2.0, d / 2.0)]
+/// A printer's bed: how thick it is, how round its corners are, and how far its shadow reaches, mm.
+pub const PLATE: f32 = 4.0;
+const PLATE_ROUND: f32 = 5.0;
+const PLATE_SHADOW: f32 = 9.0;
+
+/// A printer's bed `w` by `d` as it is drawn, its top at z = 0.
+struct Plate {
+    /// Its shadow first, then the plate with the marks at its corners.
+    tris: wgpu::Buffer,
+    shadow_n: u32,
+    tri_n: u32,
+    /// A 10 mm grid, every fifth line stronger, and its edge.
+    lines: wgpu::Buffer,
+    line_n: u32,
+}
+
+/// A rectangle with round corners, `out` larger all round, anticlockwise.
+fn plate_outline(w: f32, d: f32, out: f32) -> Vec<glam::Vec2> {
+    const N: usize = 8;
+    let r = PLATE_ROUND.min(w / 2.0).min(d / 2.0);
+    let (x, y) = (w / 2.0 - r, d / 2.0 - r);
+    [(x, y), (-x, y), (-x, -y), (x, -y)]
         .iter()
-        .map(|&(x, y)| TriVertex { pos: p(x, y, -0.05), normal: n, color: plate_c })
-        .collect();
+        .enumerate()
+        .flat_map(|(k, &(x, y))| (0..=N).map(move |i| glam::vec2(x, y) + glam::Vec2::from_angle((k as f32 + i as f32 / N as f32) * std::f32::consts::FRAC_PI_2) * (r + out)))
+        .collect()
+}
+
+fn plate(device: &wgpu::Device, dark: bool, [w, d]: [f32; 2]) -> Plate {
+    let hex = |d: u32, l: u32| crate::theme::hex(if dark { d } else { l });
+    let mut tris: Vec<TriVertex> = vec![];
+    let mut tri = |p: [(glam::Vec2, f32); 3], c: [[f32; 4]; 3]| {
+        tris.extend(p.iter().zip(c).map(|((q, z), color)| TriVertex { pos: [q.x, q.y, *z], normal: [0.0, 0.0, 1.0], color }));
+    };
+    let rim = plate_outline(w, d, 0.0);
+    let n = rim.len();
+    // Rings round it, each fainter than the last.
+    let ink = |k: f32| lin(Color32::BLACK, if dark { 0.42 } else { 0.16 } * (1.0 - k) * (1.0 - k));
+    const RINGS: usize = 6;
+    // (It falls a little to the front.)
+    let fall = glam::vec2(0.6, -2.4);
+    for r in 0..RINGS {
+        let (a, b) = (r as f32 / RINGS as f32, (r + 1) as f32 / RINGS as f32);
+        let (p, q) = (plate_outline(w, d, a * PLATE_SHADOW), plate_outline(w, d, b * PLATE_SHADOW));
+        for i in 0..n {
+            let j = (i + 1) % n;
+            let at = |v: glam::Vec2| (v + fall, -PLATE);
+            tri([at(p[i]), at(q[i]), at(q[j])], [ink(a), ink(b), ink(b)]);
+            tri([at(p[i]), at(q[j]), at(p[j])], [ink(a), ink(b), ink(a)]);
+        }
+    }
+    // (Under it, where the shadow has moved out from.)
+    let under = plate_outline(w, d, 0.0);
+    for i in 1..n - 1 {
+        tri([0, i, i + 1].map(|k| (under[k] + fall, -PLATE)), [ink(0.0); 3]);
+    }
+    let shadow_n = tris.len() as u32;
+    let mut tri = |p: [(glam::Vec2, f32); 3], c: [f32; 4]| {
+        tris.extend(p.iter().map(|(q, z)| TriVertex { pos: [q.x, q.y, *z], normal: [0.0, 0.0, 1.0], color: c }));
+    };
+    let side = lin(hex(0x2b2a2d, 0xcfcfd3), 1.0);
+    for i in 0..n {
+        let j = (i + 1) % n;
+        tri([(rim[i], 0.0), (rim[i], -PLATE), (rim[j], -PLATE)], side);
+        tri([(rim[i], 0.0), (rim[j], -PLATE), (rim[j], 0.0)], side);
+    }
+    let top = lin(hex(0x3b3a3e, 0xebebee), 1.0);
+    for i in 1..n - 1 {
+        tri([(rim[0], 0.0), (rim[i], 0.0), (rim[i + 1], 0.0)], top);
+    }
+    // The marks at its corners.
+    let mark = lin(hex(0xb6b5ba, 0x919197), 1.0);
+    let (inset, long, wide) = (5.0, 10.0, 0.8);
+    for (sx, sy) in [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)] {
+        let c = glam::vec2(sx * (w / 2.0 - inset), sy * (d / 2.0 - inset));
+        for (a, b) in [(long, wide), (wide, long)] {
+            let q = [glam::Vec2::ZERO, glam::vec2(-sx * a, 0.0), glam::vec2(-sx * a, -sy * b), glam::vec2(0.0, -sy * b)].map(|v| (c + v, 0.0));
+            tri([q[0], q[1], q[2]], mark);
+            tri([q[0], q[2], q[3]], mark);
+        }
+    }
     let mut lines = vec![];
-    let minor = lin(hex(if dark { 0x34363c } else { 0xdde1e6 }), 1.0);
-    let major = lin(hex(if dark { 0x45474e } else { 0xc8cdd4 }), 1.0);
-    let mut x = -w / 2.0;
-    while x <= w / 2.0 + 0.01 {
-        let c = if (x % 50.0).abs() < 0.01 { major } else { minor };
-        lines.push(LineVertex { pos: p(x, -d / 2.0, 0.0), color: c });
-        lines.push(LineVertex { pos: p(x, d / 2.0, 0.0), color: c });
-        x += 10.0;
+    let mut line = |a: glam::Vec2, b: glam::Vec2, color: [f32; 4]| lines.extend([a, b].map(|q| LineVertex { pos: [q.x, q.y, 0.0], color }));
+    let minor = lin(hex(0x4b4a4f, 0xdbdbdf), 1.0);
+    let major = lin(hex(0x5d5c62, 0xc8c8cd), 1.0);
+    for (across, along, up) in [(w, d, false), (d, w, true)] {
+        let count = ((across / 2.0 - 1.0) / 10.0) as i32;
+        for k in -count..=count {
+            let (x, y) = (k as f32 * 10.0, along / 2.0 - 1.0);
+            let q = |x: f32, y: f32| if up { glam::vec2(y, x) } else { glam::vec2(x, y) };
+            line(q(x, -y), q(x, y), if k % 5 == 0 { major } else { minor });
+        }
     }
-    let mut y = -d / 2.0;
-    while y <= d / 2.0 + 0.01 {
-        let c = if (y % 50.0).abs() < 0.01 { major } else { minor };
-        lines.push(LineVertex { pos: p(-w / 2.0, y, 0.0), color: c });
-        lines.push(LineVertex { pos: p(w / 2.0, y, 0.0), color: c });
-        y += 10.0;
+    let edge = lin(hex(0x6b6a70, 0xb8b8be), 1.0);
+    for i in 0..n {
+        line(rim[i], rim[(i + 1) % n], edge);
     }
-    // Volume outline and bed border.
-    let edge = lin(hex(if dark { 0x55575f } else { 0xb8bdc6 }), 0.35);
-    let corners = [(-w / 2.0, -d / 2.0), (w / 2.0, -d / 2.0), (w / 2.0, d / 2.0), (-w / 2.0, d / 2.0)];
-    for i in (0..4).filter(|_| volume) {
-        let (a, b) = (corners[i], corners[(i + 1) % 4]);
-        lines.push(LineVertex { pos: p(a.0, a.1, h), color: edge });
-        lines.push(LineVertex { pos: p(b.0, b.1, h), color: edge });
-        lines.push(LineVertex { pos: p(a.0, a.1, 0.0), color: edge });
-        lines.push(LineVertex { pos: p(a.0, a.1, h), color: edge });
-    }
-    let border = lin(hex(if dark { 0x696b75 } else { 0xa7adb7 }), 0.9);
-    for i in 0..4 {
-        let (a, b) = (corners[i], corners[(i + 1) % 4]);
-        lines.push(LineVertex { pos: p(a.0, a.1, 0.0), color: border });
-        lines.push(LineVertex { pos: p(b.0, b.1, 0.0), color: border });
-    }
-    (tri, lines)
+    Plate { shadow_n, tri_n: tris.len() as u32, tris: buffer(device, &tris), line_n: lines.len() as u32, lines: buffer(device, &lines) }
 }
 
 // ---------------------------------------------------------------- render target
@@ -663,7 +733,8 @@ pub struct RenderOpts {
     pub bought: Vec<(&'static str, FieldSurface)>,
     /// Paint the viewer background colour (otherwise transparent).
     pub background: Option<Color32>,
-    pub grid: bool,
+    /// A printer's bed under it, this wide and deep (mm), its middle at the origin.
+    pub plate: Option<[f32; 2]>,
     pub dark: bool,
     pub edges: bool,
     pub hidden: Vec<&'static str>,
@@ -681,10 +752,6 @@ pub struct RenderOpts {
     pub opaque_refs: bool,
     /// Light undersides as brightly as tops (a view from below).
     pub light_below: bool,
-    /// Build volume w × d × h (mm).
-    pub bed: (f32, f32, f32),
-    /// Where the bed sits (x, y centre and z); by default under every part.
-    pub bed_at: Option<Vec3>,
     /// Per-part opacity (focus dimming, layout cross-fades); 1 when absent.
     pub opacity: Vec<(&'static str, f32)>,
     /// B-rep faces of real parts drawn again in a colour: part, face, colour, amount.
@@ -705,7 +772,7 @@ impl Default for RenderOpts {
     fn default() -> Self {
         Self {
             background: None,
-            grid: false,
+            plate: None,
             dark: false,
             edges: true,
             hidden: vec![],
@@ -716,8 +783,6 @@ impl Default for RenderOpts {
             tints: vec![],
             opaque_refs: false,
             light_below: false,
-            bed: (220.0, 220.0, 250.0),
-            bed_at: None,
             opacity: vec![],
             highlights: vec![],
             glows: vec![],
@@ -746,6 +811,9 @@ pub struct Renderer {
     outline: wgpu::RenderPipeline,
     bg: wgpu::RenderPipeline,
     shadow: wgpu::RenderPipeline,
+    plate_shadow: wgpu::RenderPipeline,
+    /// Printers' beds, by theme and size.
+    plates: HashMap<(bool, [u32; 2]), Plate>,
     uniforms: wgpu::Buffer,
     bind: wgpu::BindGroup,
     models: HashMap<(ModelKind, u32), GpuModel>,
@@ -850,6 +918,8 @@ impl Renderer {
             wide_lines: pipe("wide lines", "vs_edge", "fs_line", &[Some(wide_layout)], P::TriangleList, None, false, C::LessEqual, none),
             bg: pipe("bg", "vs_bg", "fs_bg", &[], P::TriangleList, None, false, C::Always, none),
             outline: pipe("outline", "vs_outline", "fs_outline", &[Some(tri_layout.clone())], P::TriangleList, None, false, C::LessEqual, none),
+            plate_shadow: pipe("plate shadow", "vs_plate_shadow", "fs_plate_shadow", &[Some(tri_layout.clone())], P::TriangleList, None, true, C::Less, none),
+            plates: HashMap::new(),
             shadow: pipe("shadow", "vs_shadow", "fs_shadow", &[Some(tri_layout)], P::TriangleList, Some(wgpu::Face::Back), false, C::Always, none),
             uniforms,
             bind,
@@ -910,7 +980,7 @@ impl Renderer {
                 all_lo = all_lo.min(p.lo);
                 all_hi = all_hi.max(p.hi);
             }
-            GpuModel { parts: gpu_parts, lo, hi, all_lo, all_hi, grid: HashMap::new() }
+            GpuModel { parts: gpu_parts, lo, hi, all_lo, all_hi }
         })
     }
 
@@ -972,24 +1042,12 @@ impl Renderer {
         let size = t.size;
         self.model(device, kind, theme);
         let key = (kind, u32::from_be_bytes(theme.to_array()));
-        // Bed grid buffers, per theme.
-        let mut grid_key = None;
-        if o.grid {
-            let m = self.models.get_mut(&key).unwrap();
-            let empty = m.parts.is_empty();
-            let (lo, hi) = if empty { (Vec3::ZERO, Vec3::ZERO) } else { (m.all_lo, m.all_hi) };
-            let at = o.bed_at.unwrap_or_else(|| {
-                let c = (m.all_lo + m.all_hi) / 2.0;
-                vec3(c.x, c.y, m.all_lo.z - 0.02)
-            });
-            let _ = (lo, hi);
-            let bk = (o.dark, [o.bed.0.to_bits(), o.bed.1.to_bits(), o.bed.2.to_bits()], empty);
-            m.grid.entry(bk).or_insert_with(|| {
-                let (tri, lines) = bed(Vec3::ZERO, 0.0, o.dark, o.bed, empty);
-                (buffer(device, &tri), tri.len() as u32, buffer(device, &lines), lines.len() as u32)
-            });
-            grid_key = Some((bk, if empty { Vec3::ZERO } else { at }));
+        // A bed's buffers, per theme and size.
+        let plate_key = o.plate.map(|p| (o.dark, p.map(f32::to_bits)));
+        if let (Some(k), Some(p)) = (plate_key, o.plate) {
+            self.plates.entry(k).or_insert_with(|| plate(device, o.dark, p));
         }
+        let plate = plate_key.and_then(|k| self.plates.get(&k));
         let model = &self.models[&key];
         let base = Uniforms {
             view_proj: proj.to_cols_array_2d(),
@@ -1060,13 +1118,21 @@ impl Renderer {
                 put(&mut slots, bought_base + i, &u);
             }
         }
-        // The bed, moved to where it sits.
         let bed_slot = ((1 + SHADOW_TAPS + MAX_PARTS) as u64 * SLOT) as u32;
-        if let Some((_, at)) = grid_key {
+        if let Some(size) = o.plate {
             let mut u = base;
-            u.offset = at.extend(0.0).to_array();
             // A section cuts the parts, not the bed.
             u.params[3] = 0.0;
+            let (reach, dark) = BED_SHADOW;
+            let dark = if o.dark { dark } else { dark * 0.5 };
+            let a = 1.0 - (1.0 - dark).powf(1.0 / SHADOW_TAPS as f32);
+            for i in 0..SHADOW_TAPS {
+                let to = glam::Vec2::from_angle(i as f32 * 2.399963) * reach * ((i as f32 + 0.5) / SHADOW_TAPS as f32).sqrt();
+                let mut u = u;
+                u.jitter = [to.x + 0.6, to.y - 1.8, a, 0.99999 - i as f32 * 2e-6];
+                u.clip = [size[0] / 2.0, size[1] / 2.0, 0.0, 0.0];
+                put(&mut slots, i + 1, &u);
+            }
             put(&mut slots, 1 + SHADOW_TAPS + MAX_PARTS, &u);
             u.jitter = [LINE_PULL / zoom, 0.0, edges.unwrap_or(1.0), 0.0];
             u.fade[1] = BED_OVER;
@@ -1169,15 +1235,28 @@ impl Renderer {
                 }
                 pass.set_bind_group(0, &self.bind, &[0]);
             }
-            if o.grid {
-                if let Some((plate, plate_n, lines, lines_n)) = grid_key.and_then(|(k, _)| model.grid.get(&k)) {
-                    pass.set_bind_group(0, &self.bind, &[bed_slot]);
-                    pass.set_pipeline(&self.flat);
-                    pass.set_vertex_buffer(0, plate.slice(..));
-                    pass.draw(0..*plate_n, 0..1);
-                    pass.set_pipeline(&self.lines);
-                    pass.set_vertex_buffer(0, lines.slice(..));
-                    pass.draw(0..*lines_n, 0..1);
+            if let Some(p) = plate {
+                // (Painted over each other from the back: seen from above, its top hides the rest.)
+                let above = eye.z > 0.0;
+                pass.set_bind_group(0, &self.bind, &[bed_slot]);
+                pass.set_pipeline(&self.flat);
+                pass.set_vertex_buffer(0, p.tris.slice(..));
+                pass.draw(if above { 0 } else { p.shadow_n }..p.tri_n, 0..1);
+                pass.set_pipeline(if edges.is_some() { &self.wide_lines } else { &self.lines });
+                pass.set_vertex_buffer(0, p.lines.slice(..));
+                match edges {
+                    Some(_) => pass.draw(0..6, 0..p.line_n / 2),
+                    None => pass.draw(0..p.line_n, 0..1),
+                }
+                if above {
+                    pass.set_pipeline(&self.plate_shadow);
+                    for i in 0..SHADOW_TAPS {
+                        pass.set_bind_group(0, &self.bind, &[((i + 1) as u64 * SLOT) as u32]);
+                        for p in model.parts.iter().filter(shown).filter(|p| !p.reference) {
+                            pass.set_vertex_buffer(0, p.tris.slice(..));
+                            pass.draw(0..p.tri_n, 0..1);
+                        }
+                    }
                 }
             }
             let parts: Vec<(usize, &GpuPart)> = model.parts.iter().enumerate().filter(|(_, p)| shown(p) && part_opacity(o, p.name) > 0.0).collect();
@@ -1235,11 +1314,11 @@ impl Renderer {
             light(&mut pass, true);
             // From below, the bed is in front of the parts: its lines go over them, faintly, and the
             // plate stays clear.
-            if let Some((_, _, lines, lines_n)) = grid_key.filter(|(_, at)| eye.z < at.z).and_then(|(k, _)| model.grid.get(&k)) {
+            if let Some(p) = plate.filter(|_| eye.z < 0.0) {
                 pass.set_bind_group(0, &self.bind, &[((SLOTS - 1) as u64 * SLOT) as u32]);
                 pass.set_pipeline(&self.wide_lines);
-                pass.set_vertex_buffer(0, lines.slice(..));
-                pass.draw(0..6, 0..lines_n / 2);
+                pass.set_vertex_buffer(0, p.lines.slice(..));
+                pass.draw(0..6, 0..p.line_n / 2);
             }
             pass.set_pipeline(&self.outline);
             for (slot, buf, n) in &outlines {
@@ -1377,7 +1456,7 @@ impl View {
         let size = [(rect.width() * ppp).round() as u32, (rect.height() * ppp).round() as u32];
         renderer.model(&rs.device, kind, theme);
         if !self.fitted {
-            self.cam = self.framed(renderer, kind, theme, rect.width() / rect.height(), Camera::iso().dir(), o.bed);
+            self.cam = self.framed(renderer, kind, theme, Camera::iso().dir());
             self.fitted = true;
         }
         // A drag moves the camera with the pointer, frame by frame; letting go
@@ -1475,38 +1554,16 @@ impl View {
         crate::backdrop::publish_viewer(ctx, rect, &list);
     }
 
-    /// `frameAll`: the camera that frames the content (or the empty bed) from `dir`.
-    pub fn framed(&self, renderer: &Renderer, kind: ModelKind, theme: Color32, aspect: f32, dir: Vec3, bed: (f32, f32, f32)) -> Camera {
+    /// `frameAll`: the camera that frames the content from `dir`.
+    pub fn framed(&self, renderer: &Renderer, kind: ModelKind, theme: Color32, dir: Vec3) -> Camera {
         let mut cam = Camera::iso();
         let d = dir.normalize();
         cam.yaw = d.y.atan2(d.x);
         cam.pitch = d.z.clamp(-1.0, 1.0).asin().clamp(-1.55, 1.55);
-        let empty = kind == ModelKind::Empty;
-        let (lo, hi) = if empty {
-            (vec3(-bed.0 / 2.0, -bed.1 / 2.0, 0.0), vec3(bed.0 / 2.0, bed.1 / 2.0, bed.2))
-        } else {
-            renderer.content_bounds(kind, theme).unwrap_or((Vec3::splat(-50.0), Vec3::splat(50.0)))
-        };
+        let (lo, hi) = renderer.content_bounds(kind, theme).filter(|_| kind != ModelKind::Empty).unwrap_or((Vec3::splat(-50.0), Vec3::splat(50.0)));
         cam.target = (lo + hi) / 2.0;
         let radius = ((hi - lo).length() / 2.0).max(15.0);
         cam.dist = radius / 16f32.to_radians().sin() * 1.18;
-        if empty && dir == Camera::iso().dir() {
-            // The bed view: aim at the plate, fit the volume's corners.
-            let d = vec3(1.0, -1.0, 1.8).normalize();
-            cam.yaw = d.y.atan2(d.x);
-            cam.pitch = d.z.asin();
-            cam.target.z = 0.0;
-            let right = Vec3::Z.cross(d).normalize();
-            let up = d.cross(right);
-            let slope = 16f32.to_radians().tan();
-            let mut dist: f32 = 0.0;
-            for i in 0..8 {
-                let c = vec3(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z }) - cam.target;
-                let extent = (c.dot(right).abs() / aspect).max(c.dot(up).abs());
-                dist = dist.max(c.dot(d) + extent * 1.25 / slope);
-            }
-            cam.dist = dist;
-        }
         cam
     }
 

@@ -1,5 +1,5 @@
 //! Properties (a window of pages like Settings, `pages.rs`), opened from File. General: the design's
-//! name, how the view draws it, and its source and last build. Printer: the canvas and how each
+//! name, how the view draws it, and its source and last build. Printer: its size and how each
 //! part prints (`properties/printer.rs`). Part colours come from the design itself
 //! (`color "#…"` on a part).
 

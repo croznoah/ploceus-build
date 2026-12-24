@@ -429,12 +429,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let comparing = st.menu.at.comparing && !motion;
     let shown = |r: &PartRow| !hidden.contains(r.name) && (alone.is_empty() || comparing || alone.contains(&r.name));
     let (clo, chi) = content_box(&rows, &target_offsets, |_| true);
-    // The bed stays under the parts as they move.
-    let (dlo, dhi) = content_box(&rows, &offsets, |_| true);
-    let bed_at = Some(vec3((dlo.x + dhi.x) / 2.0, (dlo.y + dhi.y) / 2.0, dlo.z - 0.02));
 
     let view = st.views.entry(project.id).or_default();
-    let aspect = ws.width() / ws.height().max(1.0);
     // A file's first build lands after the (empty) view was framed: frame its parts.
     if has_parts && view.fitted && !st.framed_parts.contains(&project.id) && matches!(kind, ModelKind::File { .. }) {
         view.fitted = false;
@@ -443,7 +439,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         st.framed_parts.insert(project.id);
     }
     if !view.fitted {
-        view.cam = if has_parts { frame_box(clo, chi, Camera::iso().dir()) } else { view.framed(renderer, kind, project.theme, aspect, Camera::iso().dir(), bed3(&project)) };
+        view.cam = if has_parts { frame_box(clo, chi, Camera::iso().dir()) } else { view.framed(renderer, kind, project.theme, Camera::iso().dir()) };
         view.fitted = true;
         st.framed_for.insert(project.id, st.layout);
     } else if has_parts && st.framed_for.get(&project.id).is_some_and(|l| *l != st.layout) {
@@ -646,16 +642,12 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let o = RenderOpts {
         bought,
         background: Some(t.viewer),
-        // The print bed only when the design turned it on.
-        grid: project.bed,
         dark: t.dark,
         edges,
         hidden: hidden_list,
         clip,
         offsets: offsets.clone(),
         rotations: rotations.clone(),
-        bed: bed3(&project),
-        bed_at,
         opacity,
         tints,
         glows,
@@ -819,8 +811,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         let (mut hui, rise) = rise_ui(ui, "hint", 0.5);
         let tf = leave(&mut hui, rise, vec2(0.0, 60.0));
         hui.with_visual_transform(tf, |ui| {
-            let text = if project.bed { format!("Blank canvas · {} × {} × {} mm", project.canvas[0], project.canvas[1], project.canvas[2]) } else { "Blank canvas".to_string() };
-            let g = galley(ui, text, sans(12.5, 500), t.muted);
+            let g = galley(ui, "Blank canvas", sans(12.5, 500), t.muted);
             let r = Rect::from_center_size(pos2(ws.center().x, ws.bottom() - 22.0 - 16.0), vec2(g.size().x + 32.0, 32.0));
             // `.hint { background: var(--raised); backdrop-filter: blur(12px) }`.
             widgets::backdrop_blur(ui.painter(), r, 16.0, 12.0);
@@ -936,10 +927,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if let Some(i) = app.take_pick("length-unit") {
         app.editor.model.unit = i;
     }
-}
-
-pub fn bed3(p: &data::Project) -> (f32, f32, f32) {
-    (p.canvas[0], p.canvas[1], p.canvas[2])
 }
 
 /// How far apart the exploded view pulls the parts, as a share of the

@@ -634,8 +634,16 @@ fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, log
 }
 
 /// A sentence of the engine with its names as words: "`bosses.side(+x)`" → "bosses side +x".
-fn spoken(s: &str) -> String {
-    let words = |(i, x): (usize, &str)| if i % 2 == 1 { x.replace(['.', '_', '('], " ").replace(')', "") } else { x.to_string() };
+pub(crate) fn spoken(s: &str) -> String {
+    let words = |(i, x): (usize, &str)| {
+        if i % 2 == 0 {
+            return x.to_string();
+        }
+        let c: Vec<char> = x.chars().collect();
+        // (The point of a number stays: "`fillet 1.5 mm`".)
+        let point = |k: usize| k > 0 && c[k - 1].is_ascii_digit() && c.get(k + 1).is_some_and(char::is_ascii_digit);
+        c.iter().enumerate().filter(|(_, c)| **c != ')').map(|(k, c)| if *c == '.' && !point(k) || matches!(c, '_' | '(') { ' ' } else { *c }).collect()
+    };
     runs::pretty(&s.split('`').enumerate().map(words).collect::<String>())
 }
 
@@ -1280,4 +1288,13 @@ fn check_row(ui: &mut Ui, t: &Theme, text: &str, status: Status, selected: bool,
 /// A round-cornered surface on the card, for a list or a link.
 pub(super) fn tile(p: &egui::Painter, t: &Theme, r: Rect, radius: f32, lit: f32) {
     p.rect(r, radius, alpha(t.bg2, 0.35 + 0.5 * lit), Stroke::new(1., t.line), StrokeKind::Inside);
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn names_are_said_as_words_and_numbers_keep_their_point() {
+        assert_eq!(super::spoken("between `bosses.side(+x)` and `top_rim`"), "Between bosses side +x and top rim");
+        assert_eq!(super::spoken("round them: `fillet 1.5 mm` on those edges"), "Round them: fillet 1.5 mm on those edges");
+    }
 }

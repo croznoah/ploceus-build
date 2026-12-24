@@ -518,7 +518,6 @@ fn menu_items(app: &mut App) -> Vec<MenuItem> {
 enum ViewAct {
     Chat,
     Tab(&'static str),
-    Bed,
     Edges,
     None,
 }
@@ -532,9 +531,8 @@ fn view_items(app: &App) -> (Vec<MenuItem>, Vec<ViewAct>) {
         items.push(MenuItem::new(tab.icon, tab.label).checked(always || !app.editor.hidden.contains(tab.id)).disabled(always));
         acts.push(ViewAct::Tab(tab.id));
     }
-    let bed = app.current().is_some_and(|p| p.bed);
-    items.extend([MenuItem::Sep, MenuItem::new(icons::GRID3_X3, "Print bed").checked(bed).disabled(app.active.is_none()), MenuItem::new(icons::SHAPES, "Edges").checked(app.editor.edges)]);
-    acts.extend([ViewAct::None, ViewAct::Bed, ViewAct::Edges]);
+    items.extend([MenuItem::Sep, MenuItem::new(icons::SHAPES, "Edges").checked(app.editor.edges)]);
+    acts.extend([ViewAct::None, ViewAct::Edges]);
     (items, acts)
 }
 
@@ -585,13 +583,6 @@ fn pick_view(app: &mut App, i: usize) {
                 hidden.insert(id.to_string());
             }
             save_hidden(hidden);
-        }
-        ViewAct::Bed => {
-            if let Some(id) = app.active
-                && let Some(p) = app.projects.iter_mut().find(|p| p.id == id)
-            {
-                p.bed = !p.bed;
-            }
         }
         ViewAct::Edges => app.editor.edges = !app.editor.edges,
         ViewAct::None => {}

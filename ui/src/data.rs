@@ -17,11 +17,8 @@ pub struct Project {
     pub title: String,
     pub theme: Color32,
     pub model: ModelKind,
-    /// Build volume w × d × h in mm.
-    pub canvas: [f32; 3],
-    /// Show the print bed (and its build volume) in the 3D view. Off by default:
-    /// turned on in Properties › Canvas.
-    pub bed: bool,
+    /// The printer's build volume w × d × h in mm.
+    pub printer: [f32; 3],
     /// The `.weave` file this design is opened from (real kernel data).
     pub file: Option<std::path::PathBuf>,
 }

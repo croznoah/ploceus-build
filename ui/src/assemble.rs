@@ -24,6 +24,7 @@ mod guide;
 mod kept;
 pub mod plan;
 mod setup;
+mod sheet;
 
 use kept::Kept;
 use plan::{Kit, Lot, Plan, Way};
@@ -187,6 +188,8 @@ enum Ask {
     Group(Option<Way>),
     Guide,
     Dialog(dialog::What),
+    /// Something of the open window's, by name (screenshot scenes).
+    Act(String, f32),
     Export(files::Want),
     /// A bought thing's window, out of this card and this picture on it.
     Bought(Box<crate::hardware::Row>, Rect, Rect),
@@ -241,6 +244,11 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             }
             Ask::Guide => st.guiding = true,
             Ask::Dialog(what) => app.assemble = Some(dialog::Dialog::new(what)),
+            Ask::Act(what, n) => {
+                if let Some(d) = &mut app.assemble {
+                    d.act(&what, n);
+                }
+            }
             Ask::Export(want) => {
                 let job = st.shown.as_ref().map(|s| files::Order::new(want, s, &st.kept));
                 run(app, ui.ctx(), job);
@@ -319,6 +327,7 @@ impl AssembleState {
                         asks.push(Ask::Dialog(dialog::What::Part(self.group.unwrap(), l.id())));
                     }
                 }
+                "sheet" | "page" | "drawing" | "turn" | "formats" => asks.push(Ask::Act(a, b.parse().unwrap_or(1.0))),
                 "write" => asks.push(Ask::Export(self.group.map_or(files::Want::All, files::Want::Group))),
                 _ => match Way::named(&a) {
                     Some(w) => (self.guiding, self.group) = (false, Some(w)),

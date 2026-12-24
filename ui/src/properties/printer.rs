@@ -1,4 +1,4 @@
-//! Properties › Printer: the canvas (the printer's build volume, with its isometric preview),
+//! Properties › Printer: the printer's size (its build volume, with an isometric preview),
 //! infill and walls, and each part's material and side on the bed. All of it is written to the
 //! design's source, which rebuilds.
 
@@ -19,7 +19,7 @@ use crate::widgets::{self, cr, galley};
 #[derive(Default)]
 pub struct Draft {
     dims: [String; 3],
-    /// Canvas preview tweens (X, Y, Z).
+    /// The preview's tweens (X, Y, Z).
     tween: [Tween; 3],
     /// The part shown (the first when the design has none of this name).
     pub part: String,
@@ -72,7 +72,7 @@ const SIDES: [(&str, Option<&str>); 7] = [
 ];
 
 pub fn page(app: &mut App, ui: &mut Ui, page: &mut Page, project: &data::Project) {
-    canvas(app, ui, page, project);
+    volume(app, ui, page, project);
     let t = page.t;
     let Some(doc) = app.docs.get(&project.id) else { return };
     let building = doc.building().is_some();
@@ -278,11 +278,11 @@ pub fn sync_printer(app: &mut App, id: u32) {
     if let Some(dims) = dims
         && let Some(pr) = app.projects.iter_mut().find(|p| p.id == id)
     {
-        pr.canvas = dims;
+        pr.printer = dims;
     }
 }
 
-/// A size typed on the canvas, written into the design.
+/// A size typed here, written into the design.
 fn write_printer(app: &mut App, id: u32, dims: [f32; 3], now: f64) {
     let Some(doc) = app.docs.get_mut(&id) else { return };
     let size = format!("{}, {}, {}", dims[0], dims[1], dims[2]);
@@ -301,21 +301,21 @@ fn write_printer(app: &mut App, id: u32, dims: [f32; 3], now: f64) {
     }
 }
 
-// ---------------------------------------------------------------- canvas
+// ---------------------------------------------------------------- its size
 
 fn dim_id(project: &data::Project, i: usize) -> Id {
     Id::NULL.with(("props-dim", project.id, i))
 }
 
-/// The build volume drawn beside its three sizes, and whether the 3D view shows it.
-fn canvas(app: &mut App, ui: &mut Ui, page: &mut Page, project: &data::Project) {
+/// The build volume drawn beside its three sizes.
+fn volume(app: &mut App, ui: &mut Ui, page: &mut Page, project: &data::Project) {
     let t = page.t;
     let now = widgets::now(ui);
     // Drafts follow the saved values while nothing is being typed.
     let focus = ui.ctx().memory(|m| m.focused());
     if !(0..3).any(|i| focus == Some(dim_id(project, i))) {
         sync_printer(app, project.id);
-        let dims = app.projects.iter().find(|p| p.id == project.id).map_or(project.canvas, |p| p.canvas);
+        let dims = app.projects.iter().find(|p| p.id == project.id).map_or(project.printer, |p| p.printer);
         app.editor.properties.printer.dims = dims.map(|v| format!("{v}"));
     }
     let st = &mut app.editor.properties.printer;
@@ -330,15 +330,9 @@ fn canvas(app: &mut App, ui: &mut Ui, page: &mut Page, project: &data::Project) 
     }
     let dims = st.tween.map(|tw| tw.value(now));
 
-    page.section(ui, "Canvas");
+    page.section(ui, "Printer size");
     const FIELDS: f32 = 3.0 * 62.0 + 2.0 * 12.0;
-    let mut bed = project.bed;
-    let head = page.rows_under(ui, FIELDS + 36.0, vec![Row { title: "Show in the 3D view", note: "Draw the printer’s bed and build volume around the design.", control: Control::Switch(&mut bed, None) }]);
-    if bed != project.bed
-        && let Some(pr) = app.projects.iter_mut().find(|p| p.id == project.id)
-    {
-        pr.bed = bed;
-    }
+    let head = page.rows_under(ui, FIELDS + 36.0, vec![]);
     let inner = head.shrink(18.0);
     let p = ui.painter().clone();
     let left = inner.right() - FIELD;
@@ -476,18 +470,18 @@ fn dim_field(app: &mut App, ui: &mut Ui, t: &Theme, project: &data::Project, i: 
         // Save in-range values as they are typed; anything else waits for blur.
         if let (Some(a), Some(b), Some(c)) = (valid(&st.dims[0]), valid(&st.dims[1]), valid(&st.dims[2])) {
             if let Some(pr) = app.projects.iter_mut().find(|p| p.id == project.id) {
-                pr.canvas = [a, b, c];
+                pr.printer = [a, b, c];
             }
         }
     }
     if resp.lost_focus() {
         let fix = |s: &str, fallback: f32| s.trim().parse::<f32>().ok().filter(|v| v.is_finite()).map(|v| (v.clamp(20.0, 2000.0) * 10.0).round() / 10.0).unwrap_or(fallback);
         let st = &mut app.editor.properties.printer;
-        let cur = app.projects.iter().find(|p| p.id == project.id).map(|p| p.canvas).unwrap_or(project.canvas);
+        let cur = app.projects.iter().find(|p| p.id == project.id).map(|p| p.printer).unwrap_or(project.printer);
         let next = [fix(&st.dims[0], cur[0]), fix(&st.dims[1], cur[1]), fix(&st.dims[2], cur[2])];
         st.dims = next.map(|v| format!("{v}"));
         if let Some(pr) = app.projects.iter_mut().find(|p| p.id == project.id) {
-            pr.canvas = next;
+            pr.printer = next;
         }
         // Into the design's source, so the build checks it and the agent sees it.
         write_printer(app, project.id, next, widgets::now(ui));

@@ -30,7 +30,7 @@ pub struct Theme {
     pub warn: Color32,
     pub warn_bg: Color32,
     pub scrim: Color32,
-    /// The 3D viewer's background, a solid fill.
+    /// The 3D viewer's background, a solid fill as near to plain gray as the cards beside it.
     pub viewer: Color32,
     /// Behind a picture of a bought part, on a card.
     pub tile: Color32,
@@ -102,7 +102,7 @@ impl Theme {
             warn: hex(0x8a5a12),
             warn_bg: rgba(255, 170, 40, 0.17),
             scrim: rgba(241, 243, 244, 0.7),
-            viewer: hex(0xf8fafb),
+            viewer: hex(0xf9f9fa),
             tile: hex(0xf5f7f9),
             h_bg: hex(0xffffff),
             h_soft: hex(0xf5f7f9),
@@ -138,7 +138,7 @@ impl Theme {
             warn: hex(0xebb357),
             warn_bg: rgba(235, 179, 87, 0.1),
             scrim: rgba(27, 26, 29, 0.7),
-            viewer: hex(0x1d1e22),
+            viewer: hex(0x1f1e21),
             tile: hex(0x2a2a2c),
             h_bg: hex(0x1b1a1d),
             h_soft: hex(0x232325),

@@ -41,7 +41,7 @@ mod pdf;
 mod sections;
 pub use dxf::to_dxf;
 use exact::{End, Marks, Row, Spot};
-pub use flat::{Kind, Page, flat_drawing, sheets};
+pub use flat::{Kind, Page, flat_drawing, sheets, sheets_of};
 pub use layout::drawing;
 use layout::Paper;
 pub use pdf::to_pdf;
@@ -141,6 +141,8 @@ pub struct Prep<'a> {
     smooth: Vec<bool>,
     /// Each round face's normals on the grid its outline is looked for on: the same in every view.
     normals: Vec<std::sync::OnceLock<Vec<Vec3>>>,
+    /// The faces whose lines are not drawn where they are out of sight.
+    quiet: Vec<bool>,
 }
 
 impl<'a> Prep<'a> {
@@ -157,7 +159,13 @@ impl<'a> Prep<'a> {
         let edges: Vec<EdgeId> = (0..body.edges.len()).map(|e| EdgeId(e as u32)).collect();
         let smooth = map(&edges, |&e| ploceus_kernel::edge_is_smooth(body, e));
         let normals = faces.iter().map(|_| Default::default()).collect();
-        Prep { body, polys, mesh, lo, hi, diag, edge_faces, smooth, normals }
+        Prep { body, polys, mesh, lo, hi, diag, edge_faces, smooth, normals, quiet: vec![false; body.faces.len()] }
+    }
+
+    /// Leave out the hidden lines of these faces: the far side of a gear's teeth, which says
+    /// nothing the near side does not and would be most of the ink.
+    pub fn quiet(self, faces: Vec<bool>) -> Prep<'a> {
+        Prep { quiet: faces, ..self }
     }
 
     fn surface(&self, f: usize) -> Surface {
@@ -723,9 +731,17 @@ pub fn project(prep: &Prep, view: impl Into<View>, with_hidden: bool) -> Proj {
         })
     };
     let face = |f: usize| prep.silhouettes(f, t).iter().flat_map(|pl| split_runs(&densify(pl, step), &classify)).collect();
+    let quiet = |i: usize| if i < prep.body.edges.len() { !prep.edge_faces[i].is_empty() && prep.edge_faces[i].iter().all(|&f| prep.quiet[f]) } else { prep.quiet[i - prep.body.edges.len()] };
     let edges = prep.body.edges.len();
     let all: Vec<usize> = (0..edges + prep.body.faces.len()).collect();
-    let curves: Vec<(u8, Vec<Vec3>)> = map(&all, |&i| if i < edges { edge(i) } else { face(i - edges) }).into_iter().flatten().collect();
+    let curves: Vec<(u8, Vec<Vec3>)> = map(&all, |&i| {
+        let mut runs: Vec<(u8, Vec<Vec3>)> = if i < edges { edge(i) } else { face(i - edges) };
+        runs.retain(|r| r.0 != 2 || !quiet(i));
+        runs
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     let to2 = |pl: &[Vec3]| pl.iter().map(|p| v2(p.dot(r), p.dot(u))).collect::<Vec<Vec2>>();
     let mut vis: Vec<Vec<Vec2>> = curves.iter().filter(|c| c.0 == 1).map(|c| to2(&c.1)).collect();
     let mut hid: Vec<Vec<Vec2>> = if with_hidden { curves.iter().filter(|c| c.0 == 2).map(|c| to2(&c.1)).collect() } else { Vec::new() };
@@ -1109,6 +1125,15 @@ pub struct Options {
     pub date: String,
     /// Page number and count, for "SHEET 1 / 2".
     pub page: (usize, usize),
+    /// Given when one drawing stands for all the parts that are the same.
+    pub copies: Option<Copies>,
+}
+
+/// How many to make of what is drawn, and what they are called together.
+#[derive(Clone, Debug)]
+pub struct Copies {
+    pub name: String,
+    pub count: usize,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1450,10 +1475,17 @@ fn title_block(b: &mut Builder, tb: Rect, model: &Model, part: &PartModel, opts:
         None => part.material.clone().map_or("-".to_string(), |m| format!("{m} (unknown density)")),
     };
     let mass = ploceus_eval::material::mass_of(part).map_or("-".to_string(), |(g, _)| mass_text(g));
-    let pname = if part.reference { format!("{} (REFERENCE)", part.name) } else { part.name.clone() };
+    let pname = opts.copies.as_ref().map_or(&part.name, |c| &c.name);
+    let pname = if part.reference { format!("{pname} (REFERENCE)") } else { pname.clone() };
     cell(b, tb.x0, tb.x0 + 0.42 * w, rows[1], rows[2], "PART", &pname, 3.2);
-    cell(b, tb.x0 + 0.42 * w, tb.x0 + 0.76 * w, rows[1], rows[2], "MATERIAL", &material, 3.0);
-    cell(b, tb.x0 + 0.76 * w, tb.x1, rows[1], rows[2], "MASS", &mass, 3.0);
+    let to = if opts.copies.is_some() { 0.7 } else { 0.76 };
+    cell(b, tb.x0 + 0.42 * w, tb.x0 + to * w, rows[1], rows[2], "MATERIAL", &material, 3.0);
+    if let Some(c) = &opts.copies {
+        cell(b, tb.x0 + to * w, tb.x0 + 0.83 * w, rows[1], rows[2], "QUANTITY", &c.count.to_string(), 3.0);
+        cell(b, tb.x0 + 0.83 * w, tb.x1, rows[1], rows[2], if c.count > 1 { "MASS EACH" } else { "MASS" }, &mass, 3.0);
+    } else {
+        cell(b, tb.x0 + to * w, tb.x1, rows[1], rows[2], "MASS", &mass, 3.0);
+    }
     let xs = [tb.x0, tb.x0 + 0.17 * w, tb.x0 + 0.32 * w, tb.x0 + 0.55 * w, tb.x0 + 0.76 * w, tb.x1];
     cell(b, xs[0], xs[1], rows[2], rows[3], "SCALE", scale, 3.0);
     cell(b, xs[1], xs[2], rows[2], rows[3], "UNITS", if ploceus_eval::precision::inches() { "inch" } else { "mm" }, 3.0);
@@ -1662,7 +1694,7 @@ mod tests {
         assert!(rounds[0].is_hole() && rounds[0].through());
         assert_eq!(rounds[0].callout(), vec!["Ø4 THRU".to_string()]);
 
-        let doc = drawing(&m, &m.parts[i], &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1) }).remove(0);
+        let doc = drawing(&m, &m.parts[i], &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1), copies: None }).remove(0);
         let texts = |k: TextKind| doc.items.iter().filter_map(|it| match it { Item::Text { s, kind, .. } if *kind == k => Some(s.clone()), _ => None }).collect::<Vec<_>>();
         let dims = texts(TextKind::Dim);
         // Each overall size once (40 x 20 x 10), and the hole's position in the top view from its
@@ -1735,7 +1767,7 @@ mod tests {
     }
 
     fn sheet_of(m: &ploceus_eval::Model, i: usize) -> (Doc, Vec<String>, Vec<String>) {
-        let doc = drawing(m, &m.parts[i], &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1) }).remove(0);
+        let doc = drawing(m, &m.parts[i], &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1), copies: None }).remove(0);
         let of = |label: bool| doc.items.iter().filter_map(|it| match it { Item::Text { s, kind, .. } if (*kind == TextKind::Label) == label => Some(s.clone()), _ => None }).collect::<Vec<_>>();
         let (said, labels) = (of(false), of(true));
         (doc, said, labels)
@@ -1825,7 +1857,7 @@ mod tests {
             let each: Vec<_> = files.iter().map(|f| sc.spawn(move || {
                 let m = ploceus_eval::evaluate(&std::fs::read_to_string(f).unwrap());
                 let mut wrong = Vec::new();
-                let each = m.parts.iter().flat_map(|p| [(p, Sheet::A4), (p, Sheet::A3)]).flat_map(|(p, paper)| drawing(&m, p, &Options { sheet: paper, date: "2026-01-01".into(), page: (1, 1) }).into_iter().enumerate().map(move |(i, d)| (p, paper, i, d)));
+                let each = m.parts.iter().flat_map(|p| [(p, Sheet::A4), (p, Sheet::A3)]).flat_map(|(p, paper)| drawing(&m, p, &Options { sheet: paper, date: "2026-01-01".into(), page: (1, 1), copies: None }).into_iter().enumerate().map(move |(i, d)| (p, paper, i, d)));
                 for (p, paper, i, doc) in each {
                     let name = format!("{} {} {paper:?} {}", f.file_stem().unwrap().to_string_lossy(), p.name, i + 1);
                     
@@ -1838,6 +1870,11 @@ mod tests {
                         if a.0.x0 < 10.0 || a.0.y0 < 10.0 || a.0.x1 > doc.w - 10.0 || a.0.y1 > doc.h - 10.0 {
                             wrong.push(format!("{name}: `{}` is off the sheet", a.1));
                         }
+                    }
+                    // Nor the picture's name on the view under it.
+                    let on = |b: &Rect, pts: &[(f64, f64)]| pts.windows(2).any(|w| (0..=60).map(|k| k as f64 / 60.0).any(|t| { let q = (w[0].0 + (w[1].0 - w[0].0) * t, w[0].1 + (w[1].1 - w[0].1) * t); q.0 > b.x0 && q.0 < b.x1 && q.1 > b.y0 && q.1 < b.y1 }));
+                    if words.iter().filter(|w| w.1.starts_with("ISOMETRIC")).any(|w| doc.items.iter().any(|i| matches!(i, Item::Line { pts, .. } if on(&w.0, pts)))) {
+                        wrong.push(format!("{name}: a line through ISOMETRIC"));
                     }
                     let off = |q: &(f64, f64)| q.0 < 9.9 || q.1 < 9.9 || q.0 > doc.w - 9.9 || q.1 > doc.h - 9.9;
                     if doc.items.iter().any(|i| matches!(i, Item::Line { pts, .. } if pts.iter().any(off))) {
@@ -1854,7 +1891,7 @@ mod tests {
     /// All that is written on a part's sheets, but for its mass, scale and sheet numbers.
     fn said(m: &Model, name: &str) -> Vec<String> {
         let p = m.parts.iter().find(|p| p.name == name).unwrap();
-        let docs = drawing(m, p, &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1) });
+        let docs = drawing(m, p, &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1), copies: None });
         let mut all: Vec<String> = Vec::new();
         for d in &docs {
             all.extend(d.items.iter().filter_map(|i| if let Item::Text { s, .. } = i { (!s.ends_with(" g") && *s != d.scale && !s.starts_with("ISOMETRIC")).then(|| s.clone()) } else { None }));
@@ -1938,8 +1975,30 @@ mod tests {
     }
 
     #[test]
+    fn a_gears_far_teeth_are_not_drawn_and_its_other_hidden_lines_are() {
+        let src = "part a material PLA {\n  g = gear(teeth: 24, module: 1.5, h: 8)\n  b = cut hole(d: 5) on g.top at {x: 6, y: 0} through\n}\n";
+        let (m, i) = part(src);
+        let doc = drawing(&m, &m.parts[i], &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1), copies: None }).remove(0);
+        let hidden = doc.items.iter().filter(|i| matches!(i, Item::Line { pen: Pen::Hidden, .. })).count();
+        // The hole's two sides, in the two views that see the gear from the side.
+        assert_eq!(hidden, 4);
+    }
+
+    #[test]
+    fn a_sheet_for_parts_that_are_the_same_says_how_many() {
+        let (m, i) = part("part leg_left material PLA {\n  b = box(40, 30, h: 10)\n}\npart leg_right material PLA {\n  b = box(40, 30, h: 10) at {x: 60, y: 0, z: 0}\n}\n");
+        let text = |copies| -> Vec<String> { sheets_of(&m, &[(&m.parts[i], copies)], Sheet::A4, "2026-01-01")[0].doc.items.iter().filter_map(|i| if let Item::Text { s, .. } = i { Some(s.clone()) } else { None }).collect() };
+        let two = text(Some(Copies { name: "Leg".into(), count: 2 }));
+        for want in ["Leg", "QUANTITY", "2", "MASS EACH"] {
+            assert!(two.iter().any(|t| t == want), "{want}: {two:?}");
+        }
+        let one = text(None);
+        assert!(one.contains(&"leg_left".into()) && !one.contains(&"QUANTITY".into()), "{one:?}");
+    }
+
+    #[test]
     fn a_busy_part_and_a_curved_one_take_more_sheets() {
-        let opts = Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1) };
+        let opts = Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1), copies: None };
         let text = |d: &Doc| d.items.iter().filter_map(|i| if let Item::Text { s, .. } = i { Some(s.clone()) } else { None }).collect::<Vec<_>>();
         let (m, i) = part("part a material PLA {\n  b = box(200, 200, h: 4)\n  h = cut hole(d: 4) on b.top at grid(12, 12, px: 15, py: 15) through\n}\n");
         let docs = drawing(&m, &m.parts[i], &opts);

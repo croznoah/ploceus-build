@@ -474,7 +474,7 @@ fn same_lines(a: &Proj, b: &Proj, diag: f64) -> bool {
 pub fn drawing(model: &Model, part: &PartModel, opts: &Options) -> Vec<Doc> {
     let _inches = ploceus_eval::precision::in_inches(model.inches);
     let Some(body) = &part.body else { return Vec::new() };
-    let prep = Prep::new(body);
+    let prep = Prep::new(body).quiet(cover::teeth(part));
     let rounds = rounds(&prep, Some(part));
     let sheet = Paper::of(opts.sheet);
     let turn = turned_to(&prep, &rounds, (sheet.region.x1 - sheet.region.x0, sheet.region.y1 - sheet.region.y0));
@@ -796,6 +796,12 @@ impl<'a> Job<'a> {
         let x1 = region.x0 + mx.max(0.0) + w0 + gx + (col - w1) / 2.0 + c1.0;
         let upper = region.y0 + my.max(0.0);
         let front_y = upper + if in_row { 0.0 } else { h0 + gy } + r1.0;
+        // (Further down the sheet, all of it, where the picture over the right view wants the room.)
+        let down = match right {
+            Some(r) if !third => (region.y0 + ph + LEAST - (front_y + ext[r].y0)).min(region.y1 - (front_y + r1.1)).max(0.0),
+            _ => 0.0,
+        };
+        let (upper, front_y) = (upper + down, front_y + down);
         // The picture: in the middle of its column, and of the height it has there.
         let (cx, cy) = if third {
             (region.x0 + mx.max(0.0) + w0 + gx + col + gx + pw / 2.0, front_y + (r1.1 - r1.0) / 2.0)
