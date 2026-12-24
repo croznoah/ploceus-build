@@ -43,6 +43,7 @@ pub mod material;
 mod sketch;
 mod text;
 mod validate;
+pub mod guide;
 pub mod hardware;
 pub mod motion;
 pub mod catalog;
@@ -243,6 +244,8 @@ pub struct PartModel {
     pub(crate) measured: std::sync::OnceLock<(ploceus_kernel::MassProps, ploceus_kernel::Topology)>,
     /// Gears, springs, hinges, pins, nut traps and cores placed in it (`mech`).
     pub mechs: Vec<mech::MechRec>,
+    /// Threads, lettering and textures inside the components it uses (`making`).
+    pub(crate) marks: Vec<making::Mark>,
     /// Where it went once it was built: by its `include` line (true), or by a mate.
     pub(crate) moved: Vec<(bool, Frame)>,
 }
@@ -277,6 +280,7 @@ impl PartModel {
             settles: None,
             measured: std::sync::OnceLock::new(),
             mechs: Vec::new(),
+            marks: Vec::new(),
             moved: Vec::new(),
         }
     }
@@ -436,7 +440,7 @@ pub(crate) struct Ev {
     /// `component` items by name, and bodies already built for a set of arguments (each with
     /// what building it read).
     pub components: reads::Comps,
-    pub comp_cache: HashMap<String, (Result<(ploceus_kernel::Body, Option<mech::GearIn>), String>, Vec<reads::Dep>)>,
+    pub comp_cache: HashMap<String, (Result<part::Built, String>, Vec<reads::Dep>)>,
     pub building: Vec<String>,
     /// The design file's folder, for `use "…"`.
     pub base_dir: Option<std::path::PathBuf>,

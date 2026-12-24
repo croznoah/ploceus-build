@@ -29,13 +29,13 @@ fn r1(x: f64) -> f64 {
 }
 
 /// A group of screws: those of one hole feature, the part they bite into.
-struct Screws {
-    size: String,
-    part: usize,
-    feature: String,
-    into: Vec<usize>,
-    frames: Vec<Frame>,
-    d: f64,
+pub(crate) struct Screws {
+    pub size: String,
+    pub part: usize,
+    pub feature: String,
+    pub into: Vec<usize>,
+    pub frames: Vec<Frame>,
+    pub d: f64,
 }
 
 /// How far a screwdriver gets straight in to a screw at `fr` (its head at the origin, the driver
@@ -67,12 +67,12 @@ fn driver_blocked(fr: &Frame, d: f64, present: &[&Solid]) -> Option<(String, f64
 }
 
 /// The part a screw at `fr` bites into: the first other part along its axis below the head.
-fn bites(ev: &Ev, own: usize, fr: &Frame, d: f64) -> Option<usize> {
+fn bites(parts: &[PartModel], own: usize, fr: &Frame, d: f64) -> Option<usize> {
     let mut best: Option<(f64, usize)> = None;
     for k in 0..4 {
         let a = std::f64::consts::FRAC_PI_2 * k as f64 + 0.3;
         let o = fr.origin + (fr.x * a.dcos() + fr.y * a.dsin()) * (0.5 * d + 0.03);
-        for (i, q) in ev.parts.iter().enumerate() {
+        for (i, q) in parts.iter().enumerate() {
             if i == own {
                 continue;
             }
@@ -87,8 +87,9 @@ fn bites(ev: &Ev, own: usize, fr: &Frame, d: f64) -> Option<usize> {
     best.map(|b| b.1)
 }
 
-enum Step {
-    Part { i: usize, how: String },
+pub(crate) enum Step {
+    /// `way`: the slides that take it out, the last of them clear of everything.
+    Part { i: usize, how: String, way: Vec<(Vec3, f64)> },
     Screws { g: usize, driver: String },
     /// Parts put together first: all of them, those it starts from, how the rest go on (as taken off), and
     /// the direction the whole comes out along.
@@ -141,17 +142,17 @@ impl Pairs {
 
     /// The part the others of a set are put on: the one in their way the most (the shaft its
     /// wheels are on), then the largest.
-    fn middle(&mut self, ev: &Ev, set: &[usize], solids: &[Option<Solid>], most: u64) -> Option<usize> {
+    fn middle(&mut self, parts: &[PartModel], set: &[usize], solids: &[Option<Solid>], most: u64) -> Option<usize> {
         for &a in set {
             for k in 0..self.dirs.len() {
                 if !self.ask(a, k, set, solids, most) {
-                    return largest(ev, set);
+                    return largest(parts, set);
                 }
             }
         }
         let held = |a: usize| set.iter().filter(|&&b| b != a).map(|&b| (0..self.dirs.len()).filter(|&k| self.known[&(b, a, k)]).count()).sum::<usize>();
         let top = set.iter().map(|&a| held(a)).max()?;
-        largest(ev, &set.iter().copied().filter(|&a| held(a) == top).collect::<Vec<_>>())
+        largest(parts, &set.iter().copied().filter(|&a| held(a) == top).collect::<Vec<_>>())
     }
 
     /// The least set of `left` with `i` in it that comes out along direction `k` as one piece:
@@ -182,7 +183,7 @@ impl Pairs {
 
 /// What taking a set of parts apart needs to know, and what it has spent.
 struct Work<'a> {
-    ev: &'a Ev,
+    parts: &'a [PartModel],
     solids: &'a [Option<Solid>],
     screws: &'a [Screws],
     fixed: &'a [usize],
@@ -194,16 +195,26 @@ struct Work<'a> {
     pairs: Pairs,
     /// What asking for sets of parts may take (rays): as much again as for single parts.
     most: u64,
+    /// How soon a part comes out after another, least first (none: by size alone).
+    near: Option<&'a dyn Fn(usize, usize) -> u8>,
 }
 
-/// The steps apart, and the parts left at the end; or the parts that are stuck, why, and whether
-/// the budget ran out on them.
-type Apart = Result<(Vec<Step>, Vec<usize>), (Vec<usize>, String, bool)>;
+/// The steps apart, and the parts left at the end; or how far it got.
+type Apart = Result<(Vec<Step>, Vec<usize>), Stuck>;
+
+/// The steps apart that were found, the parts that are stuck after them, why, and whether the
+/// budget ran out on them.
+pub(crate) struct Stuck {
+    pub steps: Vec<Step>,
+    pub left: Vec<usize>,
+    pub why: String,
+    pub over: bool,
+}
 
 impl Work<'_> {
     /// Take `left` apart down to `first` (and what is fixed).
     fn apart(&mut self, mut left: Vec<usize>, mut screws_left: Vec<usize>, first: Option<usize>) -> Apart {
-        let (ev, screws) = (self.ev, self.screws);
+        let (parts, screws) = (self.parts, self.screws);
         let mut out: Vec<Step> = Vec::new();
         loop {
             let stays = |i: usize| self.fixed.contains(&i) || Some(i) == first;
@@ -225,7 +236,11 @@ impl Work<'_> {
             // Try parts that come straight out (depth 0, slides only) before running multi-step
             // searches with turns on a part currently blocked by another part that lifts right off.
             let mut order = movable.clone();
-            order.sort_by(|&a, &b| ev.parts[a].mass_props().map_or(0.0, |m| m.volume).total_cmp(&ev.parts[b].mass_props().map_or(0.0, |m| m.volume)));
+            order.sort_by(|&a, &b| parts[a].mass_props().map_or(0.0, |m| m.volume).total_cmp(&parts[b].mass_props().map_or(0.0, |m| m.volume)));
+            // For a guide: what is like the part just taken out, or was up against it, comes next.
+            if let (Some(near), Some(last)) = (self.near, out.iter().rev().find_map(|s| if let Step::Part { i, .. } = s { Some(*i) } else { None })) {
+                order.sort_by_key(|&i| near(last, i));
+            }
             let mut removed = None;
             let mut reasons: Vec<String> = Vec::new();
             let mut unheld: Vec<usize> = Vec::new();
@@ -235,9 +250,9 @@ impl Work<'_> {
                     let blocker = s.frames.iter().find_map(|fr| driver_blocked(fr, s.d, &present));
                     reasons.push(format!(
                         "`{}` is held by the {} screws through `{}.{}`{}",
-                        ev.parts[i].name,
+                        parts[i].name,
                         s.size,
-                        ev.parts[s.part].name,
+                        parts[s.part].name,
                         s.feature,
                         blocker.map(|(b, t)| format!(", and `{b}` blocks the driver {} mm above them", trim(r1(t)))).unwrap_or_default()
                     ));
@@ -257,7 +272,7 @@ impl Work<'_> {
                 let p = crate::plan::plan_straight(m, &obs, self.per_part * 0.2);
                 self.spent_ms += p.rays as f64 / crate::plan::RAYS_PER_MS;
                 if let Some(w) = p.way_in() {
-                    removed = Some((i, w));
+                    removed = Some((i, w, way(&p)));
                     break;
                 }
             }
@@ -282,21 +297,22 @@ impl Work<'_> {
                     self.spent_ms += p.rays as f64 / crate::plan::RAYS_PER_MS;
                     match p.way_in() {
                         Some(w) => {
-                            removed = Some((i, w));
+                            removed = Some((i, w, way(&p)));
                             break;
                         }
-                        None => reasons.push(format!("`{}` finds no way out past the rest{}", ev.parts[i].name, if p.out_of_time { " within its share of the budget" } else { "" })),
+                        None => reasons.push(format!("`{}` finds no way out past the rest{}", parts[i].name, if p.out_of_time { " within its share of the budget" } else { "" })),
                     }
                 }
             }
             match removed {
-                Some((i, how)) => {
+                Some((i, how, way)) => {
                     left.retain(|&j| j != i);
-                    out.push(Step::Part { i, how });
+                    out.push(Step::Part { i, how, way });
                 }
                 None => {
                     let over = self.spent_ms > self.budget || self.pairs.rays > self.most;
-                    return Err((left, format!("{}{}", reasons.join("; "), if over { " (the time budget ran out: try `budget: 8 s`)" } else { "" }), over));
+                    let why = format!("{}{}", reasons.join("; "), if over { " (the time budget ran out: try `budget: 8 s`)" } else { "" });
+                    return Err(Stuck { steps: out, left, why, over });
                 }
             }
         }
@@ -323,7 +339,7 @@ impl Work<'_> {
         sets.sort_by_key(|s| s.0.len());
         for (set, k) in sets.into_iter().take(6) {
             let inside: Vec<usize> = screws_left.iter().copied().filter(|&g| set.contains(&screws[g].part)).collect();
-            let start = self.pairs.middle(self.ev, &set, self.solids, self.most);
+            let start = self.pairs.middle(self.parts, &set, self.solids, self.most);
             if let Ok((steps, start)) = self.apart(set.clone(), inside, start) {
                 let out = self.pairs.dirs[k];
                 return Some((set.clone(), Step::Group { set, start, steps, out }));
@@ -335,38 +351,40 @@ impl Work<'_> {
 
 /// The part a set of parts is put together from: its largest made part (the box, not the board
 /// that goes in it).
-fn largest(ev: &Ev, of: &[usize]) -> Option<usize> {
-    let vol = |i: usize| ev.parts[i].mass_props().map_or(0.0, |m| m.volume);
-    let made: Vec<usize> = of.iter().copied().filter(|&i| !ev.parts[i].reference).collect();
+fn largest(parts: &[PartModel], of: &[usize]) -> Option<usize> {
+    let vol = |i: usize| parts[i].mass_props().map_or(0.0, |m| m.volume);
+    let made: Vec<usize> = of.iter().copied().filter(|&i| !parts[i].reference).collect();
     let pool = if made.is_empty() { of } else { &made };
     pool.iter().copied().max_by(|&a, &b| vol(a).total_cmp(&vol(b)))
 }
 
-/// `check assembly_order()`: an order the parts and screws go in. `first: base` names the
-/// part it starts from; `budget: 5 s` searches longer.
-pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String), String> {
-    let t0 = Instant::now();
-    let budget = crate::plan::budget_arg(ev, args, 3000.0)?;
-    let first = match args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == "first")) {
-        Some(a) => match &a.value.kind {
-            ExprKind::Name(n) => Some(*ev.part_index.get(n).filter(|&&i| i < ev.parts.len()).ok_or_else(|| format!("no part `{n}`"))?),
-            _ => return Err("`first` names the part it starts from: `first: box`".into()),
-        },
-        None => None,
-    };
-    let parts: Vec<usize> = (0..ev.parts.len()).filter(|&i| ev.parts[i].body.is_some()).collect();
-    if parts.len() < 2 {
-        return Ok((Some(true), "one part: nothing to put together".into()));
-    }
-    let solids: Vec<Option<Solid>> = ev.parts.iter().map(Solid::new).collect();
+/// The slides that take a part out (a turn on the way is left to the words).
+fn way(p: &crate::plan::Plan) -> Vec<(Vec3, f64)> {
+    use crate::plan::Move;
+    p.path.iter().flatten().filter_map(|m| match m {
+        Move::Slide { d, s } | Move::Out { d, s } => Some((*d, *s)),
+        Move::Turn { .. } => None,
+    }).collect()
+}
+
+/// Every screw hole of the design, which of them are screws of their own, and the assembly
+/// taken apart.
+pub(crate) struct Order {
+    pub screws: Vec<Screws>,
+    pub own: Vec<bool>,
+    pub done: Apart,
+}
+
+/// Take the design apart, down to `first` (none: its largest made part, or what is fixed).
+pub(crate) fn order(all: &[PartModel], solids: &[Option<Solid>], first: Option<usize>, budget: f64, near: Option<&dyn Fn(usize, usize) -> u8>) -> Order {
+    let parts: Vec<usize> = (0..all.len()).filter(|&i| all[i].body.is_some()).collect();
     // The screws, grouped by the hole feature they go through.
     let mut screws: Vec<Screws> = Vec::new();
     for &i in &parts {
-        let pm: &PartModel = &ev.parts[i];
-        for (feat, size, d, frames) in &pm.screws {
+        for (feat, size, d, frames) in &all[i].screws {
             let mut into: Vec<usize> = Vec::new();
             for fr in frames {
-                if let Some(j) = bites(ev, i, fr, *d)
+                if let Some(j) = bites(all, i, fr, *d)
                     && !into.contains(&j)
                 {
                     into.push(j);
@@ -389,18 +407,38 @@ pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String
         })
     };
     let own: Vec<bool> = screws.iter().map(|g| !carried(g)).collect();
-    let fixed: Vec<usize> = parts.iter().copied().filter(|&i| ev.parts[i].fixed).collect();
+    let fixed: Vec<usize> = parts.iter().copied().filter(|&i| all[i].fixed).collect();
     // The part it starts from: the one named, else the largest made part.
-    let first = first.or_else(|| if fixed.is_empty() { largest(ev, &parts) } else { None });
+    let first = first.or_else(|| if fixed.is_empty() { largest(all, &parts) } else { None });
     let screws_left: Vec<usize> = (0..screws.len()).filter(|&g| own[g] && !screws[g].into.is_empty()).collect();
-    let per_part = (budget / parts.len() as f64).clamp(150.0, 1200.0);
-    let mut work = Work { ev, solids: &solids, screws: &screws, fixed: &fixed, budget, per_part, spent_ms: 0.0, pairs: Pairs::new(&parts, &solids), most: (budget * crate::plan::RAYS_PER_MS) as u64 };
-    let done = work.apart(parts.clone(), screws_left, first);
+    let per_part = (budget / parts.len().max(1) as f64).clamp(150.0, 1200.0);
+    let mut work = Work { parts: all, solids, screws: &screws, fixed: &fixed, budget, per_part, spent_ms: 0.0, pairs: Pairs::new(&parts, solids), most: (budget * crate::plan::RAYS_PER_MS) as u64, near };
+    let done = work.apart(parts, screws_left, first);
+    Order { screws, own, done }
+}
+
+/// `check assembly_order()`: an order the parts and screws go in. `first: base` names the
+/// part it starts from; `budget: 5 s` searches longer.
+pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String), String> {
+    let t0 = Instant::now();
+    let budget = crate::plan::budget_arg(ev, args, 3000.0)?;
+    let first = match args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == "first")) {
+        Some(a) => match &a.value.kind {
+            ExprKind::Name(n) => Some(*ev.part_index.get(n).filter(|&&i| i < ev.parts.len()).ok_or_else(|| format!("no part `{n}`"))?),
+            _ => return Err("`first` names the part it starts from: `first: box`".into()),
+        },
+        None => None,
+    };
+    if ev.parts.iter().filter(|p| p.body.is_some()).count() < 2 {
+        return Ok((Some(true), "one part: nothing to put together".into()));
+    }
+    let solids: Vec<Option<Solid>> = ev.parts.iter().map(Solid::new).collect();
+    let Order { screws, own, done } = order(&ev.parts, &solids, first, budget, None);
     let ms = t0.elapsed().as_secs_f64() * 1e3;
     let name = |i: usize| ev.parts[i].name.clone();
     let (out, left) = match done {
         Ok(d) => d,
-        Err((left, why, over)) => {
+        Err(Stuck { left, why, over, .. }) => {
             let left_names: Vec<String> = left.iter().map(|&i| format!("`{}`", name(i))).collect();
             let detail = format!("{} cannot be put together in any order found, by themselves or some of them first as one piece ({} ms): {why}. Open a way in for one of them, or change which part holds which", left_names.join(", "), ms.round());
             return Ok((if over { None } else { Some(false) }, detail));
@@ -426,7 +464,7 @@ fn names(ev: &Ev, of: &[usize], between: &str) -> String {
 fn told(ev: &Ev, screws: &[Screws], s: &Step) -> String {
     let name = |i: usize| ev.parts[i].name.clone();
     match s {
-        Step::Part { i, how } => format!("`{}`: {how}", name(*i)),
+        Step::Part { i, how, .. } => format!("`{}`: {how}", name(*i)),
         Step::Screws { g, driver } => {
             let s = &screws[*g];
             format!("{} x {} through `{}.{}` into `{}` ({driver})", s.frames.len(), s.size, name(s.part), s.feature, s.into.iter().map(|&j| name(j)).collect::<Vec<_>>().join("`, `"))

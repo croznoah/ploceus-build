@@ -1,6 +1,6 @@
 //! The editor (`Editor.svelte` + `Panel.svelte`): a row with the chat's toggle, the open
 //! design tabs and the menu, the side card (the chat, with the composer in its foot), a
-//! resizable divider, and the stage card (Model, Hardware, Checks, Browser,
+//! resizable divider, and the stage card (Model, Checks, Assembly, Browser,
 //! Files, History, Properties).
 
 use egui::{Align2, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
@@ -10,7 +10,7 @@ use crate::app::App;
 use crate::icons;
 use crate::theme::{alpha, mix, sans};
 use crate::widgets::{self, IconBtn, MenuItem, SegOpt, anim, cr, galley_elide, lerp_color, put, theme};
-use crate::{browser, chat, chrome, code, hardware, history, model_view, properties, simulation};
+use crate::{assemble, browser, chat, chrome, code, hardware, history, model_view, properties, simulation};
 
 pub struct EditorState {
     pub side_open: bool,
@@ -39,6 +39,7 @@ pub struct EditorState {
     pub simulation: simulation::SimulationState,
     pub browser: browser::BrowserState,
     pub hardware: hardware::HardwareState,
+    pub assemble: assemble::AssembleState,
     /// The Code tab (designs opened from `.weave` files).
     pub code: code::CodeState,
     /// An export running (Export menu).
@@ -78,6 +79,7 @@ struct Views {
     code: code::CodeState,
     history: history::HistoryState,
     simulation: simulation::SimulationState,
+    assemble: assemble::AssembleState,
     sim_opened: bool,
 }
 
@@ -99,6 +101,7 @@ impl EditorState {
         std::mem::swap(&mut self.code, &mut next.code);
         std::mem::swap(&mut self.history, &mut next.history);
         std::mem::swap(&mut self.simulation, &mut next.simulation);
+        std::mem::swap(&mut self.assemble, &mut next.assemble);
         std::mem::swap(&mut self.sim_opened, &mut next.sim_opened);
         if let Some(old) = self.for_design.replace(design) {
             self.stash.insert(old, next);
@@ -131,6 +134,7 @@ impl Default for EditorState {
             simulation: Default::default(),
             browser: Default::default(),
             hardware: Default::default(),
+            assemble: Default::default(),
             code: Default::default(),
             export: None,
             scene: None,
@@ -328,7 +332,7 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
         "tab" => {
             e.tab = match arg {
                 "motion" => "motion",
-                "hardware" => "hardware",
+                "assembly" => "assembly",
                 "simulation" => "simulation",
                 "browser" => "browser",
                 "files" => "code",
@@ -337,6 +341,8 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
                 _ => "model",
             }
         }
+        // `assembly:step=6`: the Assembly tab, there.
+        "assembly" => assemble::act(app, ctx, arg),
         // `check:strength`: a page of the Checks tab.
         "check" => {
             if let Some(id) = app.active {
@@ -512,7 +518,6 @@ fn menu_items(app: &mut App) -> Vec<MenuItem> {
 enum ViewAct {
     Chat,
     Tab(&'static str),
-    Bed,
     Edges,
     None,
 }
@@ -520,15 +525,14 @@ enum ViewAct {
 fn view_items(app: &App) -> (Vec<MenuItem>, Vec<ViewAct>) {
     let mut items = vec![MenuItem::new(icons::PANEL_LEFT, "Chat").shortcut("Ctrl+B").checked(app.editor.side_open), MenuItem::Sep];
     let mut acts = vec![ViewAct::Chat, ViewAct::None];
-    for tab in stage_tabs(app) {
+    for tab in stage_tabs() {
         // The Model tab is always there: the rest come and go.
         let always = tab.id == "model";
         items.push(MenuItem::new(tab.icon, tab.label).checked(always || !app.editor.hidden.contains(tab.id)).disabled(always));
         acts.push(ViewAct::Tab(tab.id));
     }
-    let bed = app.current().is_some_and(|p| p.bed);
-    items.extend([MenuItem::Sep, MenuItem::new(icons::GRID3_X3, "Print bed").checked(bed).disabled(app.active.is_none()), MenuItem::new(icons::SHAPES, "Edges").checked(app.editor.edges)]);
-    acts.extend([ViewAct::None, ViewAct::Bed, ViewAct::Edges]);
+    items.extend([MenuItem::Sep, MenuItem::new(icons::SHAPES, "Edges").checked(app.editor.edges)]);
+    acts.extend([ViewAct::None, ViewAct::Edges]);
     (items, acts)
 }
 
@@ -580,13 +584,6 @@ fn pick_view(app: &mut App, i: usize) {
             }
             save_hidden(hidden);
         }
-        ViewAct::Bed => {
-            if let Some(id) = app.active
-                && let Some(p) = app.projects.iter_mut().find(|p| p.id == id)
-            {
-                p.bed = !p.bed;
-            }
-        }
         ViewAct::Edges => app.editor.edges = !app.editor.edges,
         ViewAct::None => {}
     }
@@ -607,7 +604,7 @@ fn pick_export(app: &mut App, ctx: &egui::Context, j: usize) {
 
 /// The menu's shortcuts (Ctrl+B is in `show`).
 fn shortcuts(app: &mut App, ctx: &egui::Context) {
-    if app.menu.is_some() || app.settings.is_some() || app.rename.is_some() || app.props_window.is_some() || app.details.is_some() {
+    if app.menu.is_some() || app.settings.is_some() || app.rename.is_some() || app.props_window.is_some() || app.details.is_some() || app.assemble.is_some() {
         return;
     }
     let key = |k| ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, k));
@@ -899,7 +896,7 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
         app.editor.browser_used = true;
         app.editor.hidden.remove("browser");
     }
-    let tabs = stage_tabs(app);
+    let tabs = stage_tabs();
     // Tabs turned off in View shrink away (and grow back in), 0.28s --ease.
     let shown: Vec<f32> = tabs
         .iter()
@@ -916,25 +913,34 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
     let opts: Vec<SegOpt> = tabs.iter().zip(&shown).map(|(x, k)| SegOpt::both(x.icon, x.label).scale(*k)).collect();
     let mut sel = tabs.iter().position(|x| x.id == app.editor.tab).unwrap_or(0);
     let count: f32 = shown.iter().sum();
-    widgets::tabs(ui, pos2(bar.left() + 12.0, bar.center().y), "stage-tabs", &opts, &mut sel, stage.width() < count * 122.0);
+    let strip = widgets::tabs(ui, pos2(bar.left() + 12.0, bar.center().y), "stage-tabs", &opts, &mut sel, stage.width() < count * 122.0);
     app.editor.tab = tabs[sel].id;
+    // How much there is to put together, beside them.
+    if let Some(n) = app.editor.assemble.count().filter(|_| app.editor.tab == "assembly") {
+        let g = widgets::galley(ui, assemble::parts_word(n), sans(12.5, 500), t.muted);
+        let x = bar.right() - 20.0 - g.size().x;
+        if x - 26.0 > strip.right() + 14.0 {
+            widgets::put(&p, pos2(x, bar.center().y), Align2::LEFT_CENTER, g);
+            icons::paint(&p, icons::BOX, pos2(x - 15.0, bar.center().y), 15.0, t.muted);
+        }
+    }
     // Leaving the History tab ends a version preview.
     if app.editor.tab != "history" {
         history::end_preview(app);
     }
 
     // Panes cross-fade (`.pane`: opacity 0.22s `--ease`, the leaving one visible
-    // until it has faded). Hardware mounts shown and unmounts at once; Simulation
+    // until it has faded). Assembly mounts shown and unmounts at once; Simulation
     // mounts the first time it is opened, so that first showing doesn't fade.
     let body = Rect::from_min_max(pos2(stage.left() + 1.0, bar.bottom()), pos2(stage.right() - 1.0, stage.bottom() - 1.0));
     let sid = ui.scope_id();
     let cur = app.editor.tab;
     if app.editor.shown_tab != cur {
         let prev = app.editor.shown_tab;
-        if prev == "hardware" {
+        if prev == "assembly" {
             widgets::tween_set(&ctx, sid.with(("stage-op", prev)), 0.0);
         }
-        if cur == "hardware" || (cur == "simulation" && !app.editor.sim_opened) {
+        if cur == "assembly" || (cur == "simulation" && !app.editor.sim_opened) {
             widgets::tween_set(&ctx, sid.with(("stage-op", cur)), 1.0);
         }
         app.editor.shown_tab = cur;
@@ -944,7 +950,7 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
     }
     // Taking a screenshot, the tools over the 3D view leave it, and come back after. Esc, or
     // another tab, ends it.
-    let modal = app.menu.is_some() || app.settings.is_some() || app.props_window.is_some() || app.rename.is_some() || app.details.is_some();
+    let modal = app.menu.is_some() || app.settings.is_some() || app.props_window.is_some() || app.rename.is_some() || app.details.is_some() || app.assemble.is_some();
     if app.editor.chat.capturing() && (cur != "model" || (!modal && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)))) {
         app.editor.chat.leave_capture(widgets::now(ui));
     }
@@ -969,7 +975,7 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
         bui.set_clip_rect(body.intersect(ui.clip_rect()));
         bui.multiply_opacity(op);
         match id {
-            "hardware" => hardware::show(app, &mut bui, body),
+            "assembly" => assemble::show(app, &mut bui, body),
             "simulation" => simulation::show(app, &mut bui, body),
             "browser" => browser::show(app, &mut bui, body),
             "history" => history::show(app, &mut bui, body),
@@ -1001,13 +1007,10 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
 }
 
 /// Every stage tab this design can show (View turns some off).
-fn stage_tabs(app: &App) -> Vec<StageTab> {
-    let kind = app.current().map(|p| p.model).unwrap_or(crate::data::ModelKind::Empty);
+fn stage_tabs() -> Vec<StageTab> {
     let mut tabs = vec![StageTab { id: "model", label: "Model", icon: icons::BOX }, StageTab { id: "motion", label: "Motion", icon: icons::MOVE3D }];
-    if hardware::has_rows(kind) {
-        tabs.push(StageTab { id: "hardware", label: "Hardware", icon: icons::SCREW });
-    }
     tabs.push(StageTab { id: "simulation", label: "Checks", icon: icons::LIST_CHECKS });
+    tabs.push(StageTab { id: "assembly", label: "Assembly", icon: icons::LAYERS });
     tabs.push(StageTab { id: "browser", label: "Browser", icon: icons::GLOBE });
     tabs.push(StageTab { id: "history", label: "History", icon: icons::HISTORY });
     tabs.push(StageTab { id: "code", label: "Code", icon: icons::FILE_CODE });

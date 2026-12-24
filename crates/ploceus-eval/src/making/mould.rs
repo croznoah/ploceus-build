@@ -1,7 +1,7 @@
 //! Moulded and cast parts: whether the mould opens, the part comes out, and it fills evenly.
 
 use super::cutter::{by_face, names, seen, way};
-use super::shape::{Shape, Spot, lean};
+use super::shape::{Of, Shape, Spot, lean};
 use super::{Report, mm, rules};
 use crate::material::{Class, Made, Material};
 use ploceus_geom::Vec3;
@@ -11,7 +11,9 @@ pub fn look(s: &Shape, m: &Material, made: Made, r: &mut Report) {
     let total: f64 = s.spots.iter().map(|x| x.area).sum();
     let ways: Vec<Vec3> = s.directions().into_iter().step_by(2).collect();
     // The way it opens: the least left caught, then the most of it looking that way (the shallowest).
-    let caught = |a: &Vec3| -> Vec<usize> { s.each(|i| !seen(s, &s.spots[i], *a) && !seen(s, &s.spots[i], -*a)).into_iter().enumerate().filter(|x| x.1).map(|x| x.0).collect() };
+    // (Slanted teeth turn out of their mould as a thread does; straight ones have to slide.)
+    let turns: Vec<bool> = s.spots.iter().map(|x| s.kinds[x.face.ix()] == Of::Tooth { straight: false }).collect();
+    let caught = |a: &Vec3| -> Vec<usize> { s.each(|i| !turns[i] && !seen(s, &s.spots[i], *a) && !seen(s, &s.spots[i], -*a)).into_iter().enumerate().filter(|x| x.1).map(|x| x.0).collect() };
     let each = ploceus_kernel::par::map(&ways, caught);
     let area = |v: &[usize]| -> f64 { v.iter().map(|&i| s.spots[i].area).sum() };
     let facing = |a: Vec3| -> f64 { s.spots.iter().map(|x| x.area * x.n.dot(a).abs()).sum() };
@@ -45,7 +47,8 @@ fn draft(s: &Shape, m: &Material, a: Vec3, caught: &[usize], r: &mut Report) {
     let mut is = vec![false; s.spots.len()];
     caught.iter().for_each(|&i| is[i] = true);
     let mut by: std::collections::BTreeMap<u32, (f64, Vec3, f64, f64, f64)> = Default::default();
-    for (i, x) in s.spots.iter().enumerate() {
+    // (Teeth and the relief of a texture are left without: leaning them would spoil them.)
+    for (i, x) in s.spots.iter().enumerate().filter(|x| s.body(x.1.face)) {
         let z = x.p.dot(a);
         let e = by.entry(x.face.0).or_insert((0.0, x.p, 90.0, z, z));
         (e.3, e.4) = (e.3.min(z), e.4.max(z));
@@ -77,8 +80,11 @@ fn draft(s: &Shape, m: &Material, a: Vec3, caught: &[usize], r: &mut Report) {
 fn walls(s: &Shape, m: &Material, r: &mut Report) {
     let lim = rules::walls(m);
     let mut t: Vec<(f64, f64, Vec3, FaceId)> = {
-        s.through();
-        s.spots.iter().zip(s.each(|i| s.thick(i))).filter_map(|(x, k)| k.map(|k| (k, x.area, x.p, x.face))).collect()
+        // A face with a texture on it is as thick as it is straight through.
+        let under: Vec<bool> = s.textured();
+        let through = s.through();
+        let k = s.each(|i| if under[s.spots[i].face.ix()] { through[i] } else { s.thick(i) });
+        s.spots.iter().zip(k).filter(|(x, _)| s.body(x.face)).filter_map(|(x, k)| k.map(|k| (k, x.area, x.p, x.face))).collect()
     };
     t.sort_by(|a, b| a.0.total_cmp(&b.0));
     let total: f64 = t.iter().map(|x| x.1).sum();
@@ -94,7 +100,9 @@ fn walls(s: &Shape, m: &Material, r: &mut Report) {
         spots.extend(w.iter().skip(1).map(|x| x.1));
         r.add("W0771", "Walls too thin to fill", &spots, format!("a wall {} mm thick at `{face}`: under {} mm {} does not fill", mm(*k), mm(lim.least), m.name), format!("{} mm or more", mm(lim.least)));
     }
-    let heavy: Vec<_> = t.iter().rev().take_while(|x| lim.most.is_some_and(|k| x.0 > k + 1e-2) || x.0 > lim.uneven * usual).collect();
+    // (Where nearly all of it is teeth, as a worm's, what is left does not say what is usual.)
+    let mostly = total > 0.3 * s.spots.iter().map(|x| x.area).sum::<f64>();
+    let heavy: Vec<_> = t.iter().rev().take_while(|x| lim.most.is_some_and(|k| x.0 > k + 1e-2) || mostly && x.0 > lim.uneven * usual).collect();
     let area: f64 = heavy.iter().map(|x| x.1).sum();
     if area > (0.02 * total).max(2.0) {
         let k = heavy[0].0;

@@ -11,6 +11,9 @@ mod strength;
 mod study;
 mod viewport;
 
+pub(crate) use answers::unmade_spot;
+pub(crate) use panel::spoken;
+
 pub(crate) use answers::{figures, side_words};
 pub(crate) use runs::pretty;
 pub(crate) use viewport::track;

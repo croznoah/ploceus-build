@@ -937,7 +937,7 @@ fn badge(ui: &Ui, p: &Painter, id: Id, on: bool, c: Pos2, color: Color32) {
 
 // ---------------------------------------------------------------- choices
 
-fn popup_frame(t: &Theme) -> egui::Frame {
+pub(crate) fn popup_frame(t: &Theme) -> egui::Frame {
     egui::Frame::NONE.fill(t.surface).stroke(Stroke::new(1., t.line2)).inner_margin(6).corner_radius(13.).shadow(t.shadow()[0])
 }
 
@@ -1115,6 +1115,19 @@ struct Panel {
 /// How wide a menu gets; a longer label ends in an ellipsis, and shows whole when hovered.
 const MENU_MAX: f32 = 320.0;
 
+fn row_height(it: &MenuItem) -> f32 {
+    match it {
+        MenuItem::Sep => 11.0,
+        MenuItem::Item { note: Some(_), .. } => 50.0,
+        MenuItem::Item { .. } => 38.0,
+    }
+}
+
+/// How tall a menu of these is.
+pub fn menu_height(items: &[MenuItem]) -> f32 {
+    items.iter().map(row_height).sum::<f32>() + 12.0
+}
+
 /// Draw one menu card of `items` at `pos` (`pivot` corner), popping in by `k`
 /// (`animation: pop 0.18s var(--ease)`: from opacity 0, `scale(0.96) translateY(4px)`,
 /// from the anchored corner). `held`: an item drawn hovered (its submenu is open).
@@ -1128,10 +1141,10 @@ fn menu_panel(ctx: &egui::Context, id: Id, pos: Pos2, pivot: Align2, items: &[Me
         let small = sans(11.5, 480);
         // Measure.
         let mut w: f32 = 200.0 - 12.0;
-        let mut heights = vec![];
+        let heights: Vec<f32> = items.iter().map(row_height).collect();
         for it in items {
             match it {
-                MenuItem::Sep => heights.push(11.0),
+                MenuItem::Sep => {}
                 MenuItem::Item { icon, image, label, note, shortcut, checked, sub, glyph, .. } => {
                     let mut iw = 24.0 + text_width(ui, label, font.clone());
                     if let Some(n) = note {
@@ -1149,12 +1162,11 @@ fn menu_panel(ctx: &egui::Context, id: Id, pos: Pos2, pivot: Align2, items: &[Me
                         iw += 25.0;
                     }
                     w = w.max(iw);
-                    heights.push(if note.is_some() { 50.0 } else { 38.0 });
                 }
             }
         }
         w = w.min(MENU_MAX - 12.0);
-        let total_h: f32 = heights.iter().sum::<f32>() + 12.0;
+        let total_h = menu_height(items);
         let (rect, _) = ui.allocate_exact_size(vec2(w + 12.0, total_h), Sense::hover());
         let s = 0.96 + 0.04 * k;
         let origin = if pivot.x() == egui::Align::Max { rect.right_top() } else { rect.left_top() }.to_vec2();
@@ -1387,3 +1399,21 @@ pub fn page_radius(ctx: &egui::Context) -> f32 {
     let (w, p) = window_frame(ctx);
     if w == p { 0.0 } else { WINDOW_RADIUS }
 }
+
+/// The marker on a ruler: a tag with a point, its tip at `tip`, pointing along `to` (right, or
+/// down). Its size is `MARKER` along and across.
+pub fn ruler_marker(p: &egui::Painter, tip: Pos2, to: Vec2, c: Color32) {
+    let (long, h, r) = (MARKER.x, MARKER.y / 2.0, 3.5);
+    let side = vec2(-to.y, to.x);
+    let at = |back: f32, across: f32| tip - to * back + side * across;
+    let mut l = vec![at(6.0, -h), at(0.0, 0.0), at(6.0, h)];
+    for (s, turn) in [(1.0, 0.0f32), (-1.0, 1.0)] {
+        for k in 0..=6 {
+            let a = (turn + if turn > 0.0 { -1.0 } else { 1.0 } * k as f32 / 6.0) * std::f32::consts::FRAC_PI_2;
+            l.push(at(long - r + r * a.sin(), s * (h - r + r * a.cos())));
+        }
+    }
+    p.add(egui::Shape::convex_polygon(l, c, Stroke::NONE));
+}
+
+pub const MARKER: Vec2 = vec2(19.0, 14.0);

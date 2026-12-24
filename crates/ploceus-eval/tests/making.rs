@@ -272,3 +272,104 @@ fn copies_that_run_into_each_other_are_not_in_the_air() {
     let d = m.diags.iter().find(|d| d.code == "W0514").expect("told");
     assert!(d.message.contains("run into each other"), "{}", d.message);
 }
+
+/// What is wrong with one part, each finding's code and words.
+fn found(made: &str, material: &str, lines: &str, before: &str) -> Vec<(&'static str, String)> {
+    let m = build(&format!("{before}part p material {material} made: {made} {{\n  {lines}\n}}\n"));
+    only(&m).found.iter().map(|f| (f.code, f.says.clone())).collect()
+}
+
+const WAYS: [(&str, &str); 4] = [("machined", "al6061"), ("cut", "steel"), ("moulded", "abs"), ("cast", "zamak3")];
+
+const GEARS: [&str; 9] = [
+    "g = gear(teeth: 24, module: 1.5, h: 4)",
+    "g = gear(teeth: 11, module: 2, h: 4)",
+    "g = gear(teeth: 24, module: 1.5, h: 4, chamfer: 0.4)",
+    "g = gear(teeth: 24, module: 1.5, h: 4)\n  r = chamfer g.top.edges 0.3 mm",
+    "g = gear(teeth: 24, module: 1.5, h: 8, helix: 20 deg)",
+    "g = bevel_gear(teeth: 20, module: 2, mate: 30, face: 8)",
+    "g = rack(teeth: 12, module: 1.5, h: 4)",
+    "g = worm(module: 1.5, d: 18, l: 30)",
+    "g = ring_gear(teeth: 48, module: 1.5, h: 4)",
+];
+
+/// Teeth are what a gear is, not sharp corners, thin walls, lumps or walls with no draft: of any
+/// kind of gear, made any way, on its own or inside a component.
+#[test]
+fn the_teeth_of_a_gear_are_no_fault() {
+    let teeth = ["flank", "tip", "root"];
+    let mut bad = Vec::new();
+    for (made, material) in WAYS {
+        for g in GEARS {
+            let part = format!("component wheel() {{\n  {g}\n}}\n");
+            for (lines, before) in [(g, ""), ("w = wheel()", part.as_str())] {
+                for (code, says) in found(made, material, lines, before) {
+                    // (Sheet is flat: what is slanted is not cut out of it.)
+                    if code != "W0768" && (made == "machined" || teeth.iter().any(|t| says.contains(&format!(".{t}")))) {
+                        bad.push(format!("{made} {lines} {before}: {code} {says}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    // A plain gear in sheet or cast is as thick as its body, not as its teeth.
+    assert_eq!(found("cut", "steel", GEARS[0], ""), []);
+    assert!(found("cast", "zamak3", GEARS[0], "").iter().all(|f| f.0 != "W0771"));
+}
+
+/// A gear's own faults are still told.
+#[test]
+fn what_is_wrong_with_the_rest_of_a_gear_is_told() {
+    let is = |made: &str, material: &str, lines: &str, code: &str, words: &str| {
+        let f = found(made, material, lines, "");
+        assert!(f.iter().any(|x| x.0 == code && x.1.contains(words)), "{lines}: {code} {words} not in {f:?}");
+    };
+    is("machined", "al6061", "g = gear(teeth: 40, module: 1.5, h: 10)\n  p = cut box(20, 14, depth: 6) on g.top", "W0760", "4 sharp inside corners");
+    // The rim left between the roots and a wide bore.
+    is("machined", "al6061", "g = gear(teeth: 24, module: 1.5, h: 8)\n  p = cut hole(d: 31.4) on g.top through", "W0764", "a wall 0.4");
+    is("cast", "zamak3", "g = gear(teeth: 24, module: 1.5, h: 8)\n  p = cut hole(d: 8) on g.top through", "W0770", "`p.bore`");
+    is("cut", "steel", "g = gear(teeth: 30, module: 1, h: 6)", "W0769", "teeth 1.7");
+    is("cut", "steel", "g = gear(teeth: 24, module: 1.5, h: 8, helix: 20 deg)", "W0768", "not flat sheet");
+    // Two gears on one shaft: straight teeth do not come out past each other sideways.
+    is("cast", "zamak3", "a = gear(teeth: 24, module: 1.5, h: 4)\n  m = add cylinder(d: 14, h: 4) on a.top\n  b = add gear(teeth: 24, module: 1.5, h: 4) on m.top", "W0772", "flank");
+}
+
+/// Corners that a pointed cutter or a broach leaves as they are drawn need no round; those closed
+/// at an end, or all the way round, do.
+#[test]
+fn a_vee_and_a_keyway_are_sharp_as_they_are() {
+    let milled = |lines: &str| -> Vec<&'static str> { found("machined", "al6061", lines, "").into_iter().map(|f| f.0).collect() };
+    // Teeth drawn by hand: a star's, and a ratchet's.
+    let wheel = |tip: f64| {
+        let at = |r: f64, turn: f64| format!("[{:.4}, {:.4}]", r * (turn.to_radians()).cos(), r * (turn.to_radians()).sin());
+        let pts: Vec<String> = (0..24).flat_map(|i| [at(17.0, 15.0 * i as f64), at(21.0, 15.0 * (i as f64 + tip))]).collect();
+        format!("s = polygon([{}], h: 8)", pts.join(", "))
+    };
+    assert_eq!(milled(&wheel(0.5)), [""; 0]);
+    assert_eq!(milled(&wheel(0.0)), [""; 0]);
+    let vee = |h: f64, z: f64| format!("s = box(40, 20, h: 12)\n  v = cut polygon([[-2, 12], [0, 4], [2, 12]], h: {h}) at {{x: 0, y: 0, z: {z}}}");
+    assert_eq!(milled(&vee(80.0, -20.0)), [""; 0]);
+    assert_ne!(milled(&vee(8.0, 2.0)), [""; 0], "closed at both ends");
+    let key = |tall: f64, h: f64, z: f64| format!("c = cylinder(d: 30, h: {tall})\n  bore = cut hole(d: 10) on c.top through\n  key = cut box(3, 5, {h}) at {{x: 0, y: 4, z: {z}}}");
+    assert_eq!(milled(&key(30.0, 100.0, -20.0)), [""; 0]);
+    assert_eq!(milled(&key(50.0, 160.0, -50.0)), [""; 0], "long and narrow");
+    assert_eq!(milled(&key(30.0, 20.0, 15.0)), ["W0760"], "a keyway that stops half-way");
+    assert_eq!(milled("c = box(40, 40, h: 10)\n  p = cut box(20, 12, 60) at {x: 0, y: 0, z: -20}"), ["W0760"], "a square window");
+}
+
+/// A knurl's ridges are not the part's walls, and lettering and threads are not pockets: in a
+/// component as in the part itself.
+#[test]
+fn textures_letters_and_threads_are_known_inside_a_component() {
+    let knob = "c = cylinder(d: 30, h: 15)\n  k = cut knurl(pitch: 1.5, depth: 0.4) on c.side";
+    let tag = "c = box(60, 30, h: 14)\n  t = cut text(\"AXE\", size: 12, depth: 1) on c.top at {x: 10, y: 0}\n  m = cut thread(M8, l: 14) on c.top at {x: -20, y: 0}";
+    let within = |lines: &str| format!("component one() {{\n  {lines}\n}}\ncomponent two() {{\n  b = box(80, 60, h: 6)\n  i = add one() on b.top\n}}\n");
+    for (lines, before) in [(knob, String::new()), ("w = one()", within(knob))] {
+        let f = found("cast", "zamak3", lines, &before);
+        assert!(f.iter().all(|x| x.0 == "W0770" && !x.1.contains("k.")), "{f:?}");
+    }
+    for (lines, before) in [(tag, String::new()), ("w = one()", within(tag)), ("w = two()", within(tag))] {
+        assert_eq!(found("machined", "al6061", lines, &before), [], "{lines}");
+    }
+}

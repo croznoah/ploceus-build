@@ -104,18 +104,19 @@ fn xml(s: &str) -> String {
 }
 
 /// A zip archive of deflated files.
-fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+pub fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut central = Vec::new();
     for (name, data) in files {
         let crc = crc32(data);
         let packed = miniz_oxide::deflate::compress_to_vec(data, 6);
         let offset = out.len() as u32;
-        // Local file header: version 2.0, no flags, deflate, a fixed DOS time (1 Jan 2000).
+        // Local file header: version 2.0, deflate, a fixed DOS time (1 Jan 2000), and whether the
+        // name is more than plain letters (UTF-8).
         let mut head = Vec::new();
         head.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
         head.extend_from_slice(&20u16.to_le_bytes());
-        head.extend_from_slice(&0u16.to_le_bytes());
+        head.extend_from_slice(&(if name.is_ascii() { 0u16 } else { 0x0800 }).to_le_bytes());
         head.extend_from_slice(&8u16.to_le_bytes());
         head.extend_from_slice(&0u16.to_le_bytes());
         head.extend_from_slice(&0x2821u16.to_le_bytes());

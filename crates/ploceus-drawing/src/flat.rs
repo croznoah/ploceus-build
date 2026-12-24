@@ -193,10 +193,16 @@ pub struct Page<'m> {
 
 /// Every sheet of these parts, in order: each part, then its flat pattern where it is bent.
 pub fn sheets<'m>(model: &'m Model, parts: &[&'m PartModel], sheet: Sheet, date: &str) -> Vec<Page<'m>> {
+    sheets_of(model, &parts.iter().map(|p| (*p, None)).collect::<Vec<_>>(), sheet, date)
+}
+
+/// [`sheets`], each part's saying how many to make of it.
+pub fn sheets_of<'m>(model: &'m Model, parts: &[(&'m PartModel, Option<Copies>)], sheet: Sheet, date: &str) -> Vec<Page<'m>> {
     let bent = |p: &PartModel| model.makings.iter().find(|m| m.part == p.name).and_then(|m| m.flat.as_ref()?.as_ref().ok()).filter(|f| !f.folds.is_empty());
     // (How many there are is known once they are drawn.)
-    let opts = Options { sheet, date: date.into(), page: (0, 0) };
-    let each = map(parts, |&part| {
+    let each = map(parts, |(part, copies)| {
+        let part = *part;
+        let opts = Options { sheet, date: date.into(), page: (0, 0), copies: copies.clone() };
         let mut out: Vec<Page> = drawing(model, part, &opts).into_iter().enumerate().map(|(i, doc)| Page { part, kind: Kind::Part(i), doc }).collect();
         if let Some(f) = bent(part) {
             out.push(Page { part, kind: Kind::Flat, doc: flat_drawing(model, part, f, &opts) });

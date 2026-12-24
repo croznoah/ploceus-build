@@ -48,6 +48,10 @@ enum Target {
     Free(crate::onfree::FreePlace),
 }
 
+/// A component as built, in its own frame: its body, the gear it is, and which of its faces are
+/// threads, lettering or textures.
+pub type Built = (Body, Option<crate::mech::GearIn>, Vec<crate::making::Mark>);
+
 /// A sphere or torus as a placement target: the points `axis.origin + radial(a) major +
 /// n(a, lat) minor`, with radial(a) round the axis frame's z from its x and n the normal,
 /// tilted `lat` from radial(a) towards z. A sphere has `major` 0 and its axis along the
@@ -376,7 +380,8 @@ impl Ev {
         let mut comp_gear: Option<crate::mech::GearIn> = None;
         let comp: Option<Body> = match &sh.kind {
             ShapeKind::Component { name: cn, args } => {
-                let (b, gear) = self.component_body(cn, args, name, span)?;
+                let (b, gear, marks) = self.component_body(cn, args, name, span)?;
+                pm.marks.extend(marks);
                 comp_gear = gear.filter(|_| mode != Mode::Cut);
                 Some(b)
             }
@@ -2495,7 +2500,7 @@ impl Ev {
     /// frame. Its faces are renamed for the feature using it: the faces of the component's first
     /// feature keep their names (`posts.top`), the others are prefixed by the inner feature
     /// (`posts.bore.bore`; `posts.bore` names them all).
-    fn component_body(&mut self, cn: &str, args: &[(String, Value)], feature: &str, span: Span) -> R<(Body, Option<crate::mech::GearIn>)> {
+    fn component_body(&mut self, cn: &str, args: &[(String, Value)], feature: &str, span: Span) -> R<Built> {
         let key = format!("{cn}{args:?}");
         let built = match self.comp_cache.get(&key) {
             Some((r, read)) => {
@@ -2524,14 +2529,17 @@ impl Ev {
             }
         };
         built
-            .map(|(mut b, gear)| {
+            .map(|(mut b, gear, mut marks)| {
                 for f in &mut b.faces {
                     f.tag.feature = feature.to_string();
                     for m in &mut f.merged {
                         m.feature = feature.to_string();
                     }
                 }
-                (b, gear)
+                for m in &mut marks {
+                    m.feature = feature.to_string();
+                }
+                (b, gear, marks)
             })
             .map_err(|m| Fail::D(Diag::error("E0562", m, span)))
     }
@@ -2549,7 +2557,7 @@ impl Ev {
 
     /// The body a component makes for these arguments, or why there is none; its params are left
     /// among the values (the caller puts them back).
-    fn component_built(&mut self, cn: &str, args: &[(String, Value)]) -> R<Result<(Body, Option<crate::mech::GearIn>), String>> {
+    fn component_built(&mut self, cn: &str, args: &[(String, Value)]) -> R<Result<Built, String>> {
         self.vars.enter();
         let c = self.components.get(cn).cloned().expect("dispatched only for components");
         for (p, def) in &c.params {
@@ -2591,9 +2599,10 @@ impl Ev {
             }
         }
         let gear = c.features.first().and_then(|f| crate::mech::gear_in(&pm, &f.name.name)).map(|(g, fr, _)| (std::sync::Arc::new(crate::mech::MechSpec::Gear(g)), fr));
+        let first = c.features.first().map(|f| f.name.name.clone()).unwrap_or_default();
+        let marks = crate::making::inside(&pm, &first);
         Ok(match pm.body {
             Some(mut b) if errs == 0 && pm.failed.is_empty() => {
-                let first = c.features.first().map(|f| f.name.name.clone()).unwrap_or_default();
                 let rename = |t: &mut Tag| {
                     if t.feature != first {
                         t.role = format!("{}.{}", t.feature, t.role);
@@ -2606,7 +2615,7 @@ impl Ev {
                         rename(m);
                     }
                 }
-                Ok((b, gear))
+                Ok((b, gear, marks))
             }
             _ if self.comp_origin.contains_key(cn) => Err(format!("component `{cn}` did not build: the error is shown at the `use` line")),
             _ => Err(format!("component `{cn}` did not build: its errors are shown on its own lines")),

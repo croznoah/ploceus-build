@@ -7,7 +7,7 @@ and Linux (Wayland and X11). Real pieces: `.weave` files open, build and
 rebuild with the kernel (`src/real.rs`, `src/code.rs`); the chat runs Ploceus's
 agent, your own Claude Code, Codex or Antigravity (see [Agent](#agent)); and the
 agent's research browser (see [Research browser](#research-browser)). The stage
-panels (Checks, motion, Hardware, builds, export, printer) read the
+panels (Checks, motion, Assembly, builds, export, printer) read the
 real build; designs only ever come from `.weave` files.
 
 This crate is its own cargo workspace (own `Cargo.lock` and `target/`), so it
@@ -61,7 +61,9 @@ cargo run --release
 | `model_view/measure.rs` | What a feature, a face or two faces measure (size, area, diameter, distance, angle), and the dimensions drawn on the model |
 | `model_view/reveal.rs` | Which parts to see through so that what the parts menu is on can be seen |
 | `tween.rs`, `assembly.rs` | Timing functions and tweens; the Motion tab's card (the design's joints posed through `ploceus_eval::motion`, W0570 ranges marked) |
-| `simulation.rs` (Checks), `browser.rs`, `hardware.rs` | The other stage tabs (Hardware: a card for each thing the design buys, drawn on a worker thread by `hardware/shelf.rs` when it is first seen and kept; a click opens it in `hardware/detail.rs`: its sizes, where it goes, and the part in 3D to turn and measure) |
+| `simulation.rs` (Checks), `browser.rs` | The other stage tabs |
+| `assemble.rs` | The Assembly tab. `assemble/plan.rs` sorts a build's parts by how each is made and what is bought, off the UI thread, and lays the printed ones on beds; `setup.rs` and `beds.rs` are Setup, `dialog.rs` a part's window (the part to turn, its drawing by `sheet.rs`, what is wrong with it, its files) and what an export writes, `guide.rs` the build guide (its steps come from `ploceus_eval::guide`, worked out from the design alone), `files.rs` what it exports, `kept.rs` what it keeps between runs (`assembly.json` in the settings folder: what is ticked off, the print colour, bed and file type) |
+| `hardware.rs` | What a design buys, as the parts menu and the Assembly tab show it: pictures drawn on worker threads by `hardware/shelf.rs` when first seen and kept; a click opens one in `hardware/detail.rs`: its sizes, where it goes, and the part in 3D to turn and measure |
 | `files.rs` | File icons, size labels and Ploceus syntax colours for the Code tab (which lists the design's real folder), and shared CSS-like motion |
 | `export.rs` | Export ▸ STL, 3MF, STEP, Drawing: what `ploceus build --stl/--3mf/--step` writes, and the sheets of `ploceus drawing` as one PDF, on a worker thread, into `exports/` beside the design and named after it |
 | `viewer.rs` | wgpu renderer: lighting, edges, bed, section, thumbnails |
@@ -123,7 +125,7 @@ chat (`chat/strength.rs`); each opens here. **Ask agent**, and what the chat off
 when a case fails, fill the composer.
 
 How the parts print is on the **Printer** page of Properties
-(`properties/printer.rs`): the canvas (the printer's build volume), infill,
+(`properties/printer.rs`): the printer's build volume, infill,
 walls, and each part's material and side on the bed. **Material**, on a
 Strength page, opens it at that part. All of these edits are written to the `.weave` source (`simulation/source.rs`) and
 the design rebuilds. Infill and walls count in strength, weight and heat. A design that gives no
@@ -309,7 +311,7 @@ PLOCEUS_SCENE=editor-gearbox-properties PLOCEUS_SHOT=/tmp/shot.png cargo run
 Scenes: `drive-list`, `drive-menu`, `drive-sort`, `drive-starred`, `settings`, `settings-agents`, `settings-about`,
 `editor-chat`, `editor-chat-build-<state>` (a build's card: `building`, `good`, `warnings`, `checks`, `failed`, `slow`, `memory`, `unsaid`, `stopped`, `rendered`, `again`, `open`; `PLOCEUS_CHAT_T_MS=<ms>` holds the chat's clock there, and the build ends at 1000), `editor-threads`, `editor-history`, `editor-properties[-printer[-bottom]]`,
 `editor-gearbox[-properties]` (opens the first two `PLOCEUS_OPEN` designs), `editor-new`, `editor-new-nochat`,
-`panel-hardware`, `panel-motion`, `panel-simulation`, `panel-browser`, `panel-code` (or `panel-files`),
+`panel-assembly`, `panel-motion`, `panel-simulation`, `panel-browser`, `panel-code` (or `panel-files`),
 `model-section`,
 `model-explode`, `menu-model-picker[-<tab>]`, `menu-attach`, `tutorial[-<step>[-<variant>]]`,
 `rename`, `rename-exit`. Editor scenes open the designs given in `PLOCEUS_OPEN`
@@ -337,16 +339,19 @@ Other hooks:
   milliseconds after launch (positions in points), for testing hover, drag and
   their motion without a real mouse. `PLOCEUS_FRAMELOG=1` prints every frame's time
   (and the window size), and `PLOCEUS_EXIT_MS=<ms>` closes the window.
-- Extra `PLOCEUS_ACT` actions: `maximize` (the window) and `bed` (turn the print bed
-  on for every design; it is off by default).
+- Extra `PLOCEUS_ACT` actions: `maximize` (the window).
 - `tab:simulation` then `check:<page>` opens a page of Checks (`strength`, `print`), `check:case:<name>` a load case, and
   `cases`, `assume`, `details`, `untested`, `fold`, `metric`, `moved` or `add` what is on it (`check:assume`).
   For a study: `warming`, `cooling`, `left`, `spot:2` (the third place), `at:0.6` (so far through), `of:1` (the second check).
   `chat:strength` puts a chat about what the design holds beside it, with its own solved numbers; `chat:again` the one
   after it was made to hold.
 - `PLOCEUS_WINDOW=1036x660` takes the screenshot in a window of that size.
-- `tab:hardware` then `part-details:0` opens the first bought part; `pick:f3+e0` measures a face and an edge of it. `locate:0` shows it where it sits in the model.
-- Opened files: acts wait until they have built. `joint:lid=60` opens the Motion tab with that joint moved. `tab:hardware` (or `motion`, `simulation`, `code`, `history`) switches the stage tab.
+- `assembly:setup` or a group (`assembly:printed`, `cut`, `bent`, `machined`, `moulded`, `cast`, `hardware`) opens that page of Assembly;
+  `assembly:bed=2` a bed, `:top` from above, `:color=1` all in one colour, `:part=3` a part's window (then `:sheet=2` its drawing opened up, that near, `:page=2`, `:drawing` in a narrow window, `:turn=60`, `:formats` the Export menu), `:export` what an export writes, `:write` writes it,
+  `:ready=2` ticks the first two, `:fold` folds the card. `assembly:step=6` is the guide at a step, `:at=6.3` part of the way through it, `:play=6` playing it,
+  `:finish` past the last; `:parts`, `:speeds` and (in a low window) `:steps` open its lists, `:tuck` folds the card that says what to do (in a window too small for it to be in the timeline).
+- `part-details:0` opens the first bought part; `pick:f3+e0` measures a face and an edge of it. `locate:0` shows it where it sits in the model.
+- Opened files: acts wait until they have built. `joint:lid=60` opens the Motion tab with that joint moved. `tab:assembly` (or `motion`, `simulation`, `code`, `history`) switches the stage tab.
 
 ## Backdrop blur
 

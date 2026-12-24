@@ -57,10 +57,10 @@ const LESSONS: [Lesson; 8] = [
     },
     Lesson {
         id: "hardware",
-        tab: "Hardware",
-        icon: icons::WRENCH,
+        tab: "Assembly",
+        icon: icons::LAYERS,
         title: "Know what to buy and where it fits",
-        text: "Select a hardware type to lift those parts out of the arm. When the design lists hardware, open Hardware for quantities, sizes and what the build found about each one. Use Show in code to jump to its line.",
+        text: "Select a hardware type to lift those parts out of the arm. Open Assembly for everything the design takes to make and buy, with the files to make it from, and a build guide that puts it together step by step.",
         prompt: "Use M4 × 16 socket screws. Check the hole count, shank clearance and room for each screw head.",
     },
     Lesson {

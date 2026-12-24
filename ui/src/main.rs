@@ -9,6 +9,7 @@ mod agent_browser;
 mod agent_tools;
 mod alerts;
 mod app;
+mod assemble;
 mod assembly;
 mod awake;
 mod backdrop;

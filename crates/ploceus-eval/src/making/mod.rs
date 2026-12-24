@@ -59,22 +59,62 @@ pub fn of(pm: &PartModel) -> Option<Making> {
         return None;
     }
     let b = pm.body.as_ref()?;
-    let key = || Fp::new("making").key(body_key(b)).debug(&o).debug(&threads(pm)).end();
+    let key = || Fp::new("making").key(body_key(b)).debug(&o).debug(&marks(pm)).end();
     let (found, good, takes, setups, flat) = crate::cache::memo(key, || look(pm, b, &o));
     Some(Making { part: pm.name.clone(), made: o.made, material: o.row.name, found, good, takes, setups, flat })
 }
 
 type Seen = (Vec<Finding>, Vec<String>, String, Vec<Vec3>, Option<Result<pattern::Flat, String>>);
 
-/// Faces that are not judged: threads, which a tap or die cuts, and lettering, which is engraved.
-fn threads(pm: &PartModel) -> Vec<String> {
-    let text = pm.features.iter().filter(|f| f.summary.starts_with("text \"")).map(|f| f.name.clone());
-    pm.threads.iter().map(|t| t.feature.clone()).chain(text).collect()
+/// Faces of a part that are judged for what they are, not as its walls and corners.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Mark {
+    pub feature: String,
+    /// Inside a component, what the names of its faces begin with ("grip." of `knob.grip.flank`);
+    /// `None`: every face of the feature.
+    inner: Option<String>,
+    kind: Marked,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Marked {
+    /// Not judged: threads, which a tap or die cuts, and lettering, which is engraved.
+    Skip,
+    /// Relief on a face: a knurl is rolled or cut in one go, and none of them is a wall.
+    Texture,
+}
+
+impl Mark {
+    /// Whether it is of a face of `feature` whose name begins `at` (with its dot, or nothing).
+    fn of(&self, feature: &str, at: &str) -> bool {
+        self.feature == feature && self.inner.as_deref().is_none_or(|p| if p.is_empty() { at.is_empty() } else { at.starts_with(p) })
+    }
+}
+
+fn marks(pm: &PartModel) -> Vec<Mark> {
+    let own = |feature: &str, kind| Mark { feature: feature.to_string(), inner: None, kind };
+    let textured = |s: &str| crate::texture::NAMES.iter().any(|n| s.strip_prefix(n).is_some_and(|r| r.starts_with(' ')));
+    let lines = pm.features.iter().filter_map(|f| match &f.summary {
+        s if s.starts_with("text \"") => Some(own(&f.name, Marked::Skip)),
+        s if textured(s) => Some(own(&f.name, Marked::Texture)),
+        _ => None,
+    });
+    pm.threads.iter().map(|t| own(&t.feature, Marked::Skip)).chain(lines).chain(pm.marks.iter().cloned()).collect()
+}
+
+/// The marks of a component, by the names its faces have where it is used: those of its `first`
+/// feature are plain, the others begin with their own feature's.
+pub(crate) fn inside(pm: &PartModel, first: &str) -> Vec<Mark> {
+    let named = |m: Mark| {
+        let rest = m.inner.unwrap_or_default();
+        Mark { inner: Some(if m.feature == first { rest } else { format!("{}.{rest}", m.feature) }), feature: String::new(), kind: m.kind }
+    };
+    marks(pm).into_iter().map(named).collect()
 }
 
 fn look(pm: &PartModel, b: &ploceus_kernel::Body, o: &Of) -> Seen {
     let mut r = Report::default();
-    let s = shape::Shape::new(b, threads(pm));
+    let s = shape::Shape::new(b, &marks(pm));
     match o.made {
         Made::Machined => cutter::look(&s, o.row, &mut r),
         Made::Sheet => flat::bent(&s, o.row, &mut r),
@@ -142,12 +182,14 @@ fn plural(n: usize, one: &str) -> String {
     if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
 }
 
-/// The thinnest walls under `least`, thinnest first: how thick and where.
+/// The thinnest walls under `least`, thinnest first: how thick and where. (A tooth is not a wall,
+/// nor is the ridge of a knurl; what is left between one and a hole is.)
 fn thin(s: &shape::Shape, least: f64) -> Vec<(f64, Vec3, String)> {
-    let mut w: Vec<(f64, Vec3, String)> = crate::checks::walls(s.b, &s.skip, least)
+    let all = if s.kinds.iter().all(|k| *k == shape::Of::Body) { crate::checks::walls(s.b, &[], least) } else { crate::checks::walls_from(s.b, &[], least, &|f| s.body(f)) };
+    let mut w: Vec<(f64, Vec3, String)> = all
         .into_iter()
         // (A sliver of a wall at a corner is not a wall.)
-        .filter(|w| w.thick < least - 1e-3 && w.area > 1.0)
+        .filter(|w| w.thick < least - 1e-3 && w.area > 1.0 && !s.skipped(w.faces.1))
         .map(|w| (w.thick, w.at, s.label(w.faces.0)))
         .collect();
     w.sort_by(|a, b| a.0.total_cmp(&b.0));
