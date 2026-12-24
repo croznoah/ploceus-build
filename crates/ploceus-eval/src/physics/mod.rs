@@ -610,7 +610,8 @@ fn climates(ev: &Ev, file: &File, cx_diags: &mut Vec<Diag>, cx: &Cx) -> Vec<(Str
 }
 
 /// Answer every deferred check and add the facts the reduced models give on every build.
-pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
+/// `units`: the file each line is from, when there are several (a line's values are its file's).
+pub(crate) fn run(ev: &mut Ev, file: &File, units: &[usize], model: &mut Model) {
     let t0 = std::time::Instant::now();
     let (answers, notes, diags, heat, studied) = {
         let snapshot: &Model = model;
@@ -621,14 +622,34 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
         cx.file = Some(file);
         cx.diags.borrow_mut().extend(d);
         // The deferred checks, in the order they are written.
-        let asked: Vec<(&Expr, String)> = file
-            .items
-            .iter()
-            .filter_map(|it| if let Item::Check { expr, .. } | Item::Require { expr, .. } = it { Some((expr, crate::expr::check_text(expr))) } else { None })
-            .filter(|(expr, text)| defer(text, expr).is_some())
-            .collect();
+        let of = |own: &dyn Fn(usize) -> bool| -> Vec<(&Expr, String)> {
+            file.items
+                .iter()
+                .enumerate()
+                .filter(|(k, _)| own(units.get(*k).copied().unwrap_or(0)))
+                .filter_map(|(_, it)| if let Item::Check { expr, .. } | Item::Require { expr, .. } = it { Some((expr, crate::expr::check_text(expr))) } else { None })
+                .filter(|(expr, text)| defer(text, expr).is_some())
+                .collect()
+        };
+        let asked = of(&|u| u == 0);
         crate::ahead::physics(ev, snapshot, file, &cx.climates, &asked);
-        let answers: Vec<(String, CheckReport)> = asked.iter().map(|(expr, text)| (text.clone(), answer(&cx, expr, text.clone()))).collect();
+        let mut answers: Vec<(String, CheckReport)> = asked.iter().map(|(expr, text)| (text.clone(), answer(&cx, expr, text.clone()))).collect();
+        let mut others: Vec<usize> = units.iter().copied().filter(|&u| u != 0).collect();
+        others.dedup();
+        for u in others {
+            let asked = of(&|x| x == u);
+            if asked.is_empty() {
+                continue;
+            }
+            let mut own = ev.copy();
+            own.vars = ev.scopes[u].clone();
+            let mut there = Cx::new(&own, snapshot);
+            there.climates = cx.climates.clone();
+            there.file = Some(file);
+            answers.extend(asked.iter().map(|(expr, text)| (text.clone(), answer(&there, expr, text.clone()))));
+            cx.diags.borrow_mut().extend(there.diags.into_inner());
+            cx.studied.borrow_mut().extend(there.studied.into_inner());
+        }
         let mut notes = Vec::new();
         if !answers.is_empty() {
             let pass = answers.iter().filter(|a| a.1.pass == Some(true)).count();

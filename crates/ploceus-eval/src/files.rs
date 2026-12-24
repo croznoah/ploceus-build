@@ -17,6 +17,7 @@
 use crate::value::Value;
 use crate::{Ev, Fail, Model, ParamReport, PartModel};
 use ploceus_geom::Frame;
+use ploceus_lang::parser::Elsewhere;
 use ploceus_lang::ast::*;
 use ploceus_lang::diag::{Diag, Severity, Span, suggest};
 use ploceus_lang::resolve::Outside;
@@ -195,8 +196,9 @@ impl Plan {
         }
     }
 
-    /// The items the checks after the build read (parts, assembly and hardware lines) from
-    /// every unit, in build order, with the unit each is from.
+    /// The items the checks after the build read, in build order, with the unit each is from:
+    /// parts, assembly, hardware and check lines from every unit, and the design's own loads (an
+    /// included file's are for when it is built by itself).
     pub fn merged(&self) -> (File, Vec<usize>) {
         let mut items = Vec::new();
         let mut from = Vec::new();
@@ -215,7 +217,11 @@ impl Plan {
                         self.merge_into(*c, items, from);
                     }
                 }
-                Item::Part(_) | Item::Assembly { .. } | Item::Hardware { .. } => {
+                Item::Part(_) | Item::Assembly { .. } | Item::Hardware { .. } | Item::Check { .. } | Item::Require { .. } => {
+                    items.push(it.clone());
+                    from.push(u);
+                }
+                Item::Loads { .. } if u == 0 => {
                     items.push(it.clone());
                     from.push(u);
                 }
@@ -299,6 +305,69 @@ fn normal(p: &Path) -> PathBuf {
     out
 }
 
+/// The file a line `word "path"` names, and what is after it.
+fn named_by<'a>(line: &'a str, word: &str) -> Option<(&'a str, &'a str)> {
+    let mut quoted = line.trim_start().strip_prefix(word)?.splitn(3, '"');
+    let before = quoted.next()?;
+    let path = quoted.next()?;
+    before.trim().is_empty().then_some((path, quoted.next().unwrap_or_default()))
+}
+
+/// Whether a name was written with its number: `wheel[i]`.
+fn in_for(n: &Ident, text: &str) -> bool {
+    text.get(n.span.start as usize..n.span.end as usize).is_some_and(|t| t.ends_with(']'))
+}
+
+/// What `src` needs to know of the files it includes and uses, before it is parsed.
+pub(crate) fn elsewhere(src: &str, dir: Option<&Path>) -> Elsewhere {
+    fn go(src: &str, dir: Option<&Path>, deep: usize) -> Elsewhere {
+        let mut out = Elsewhere::default();
+        if deep > 4 || !src.contains('"') {
+            return out;
+        }
+        let open = |path: &str| {
+            let full = dir.map_or_else(|| PathBuf::from(path), |d| d.join(path));
+            (!crate::import::is_step(path)).then(|| std::fs::read_to_string(&full).ok()).flatten().map(|t| (t, full))
+        };
+        for line in src.lines() {
+            if let Some((path, _)) = named_by(line, "use")
+                && let Some((text, full)) = open(path)
+            {
+                let there = go(&text, full.parent(), deep + 1);
+                if text.contains("for ") {
+                    let file = ploceus_lang::parser::parse_knowing(&text, 0, &there).0;
+                    out.made.extend(file.items.iter().filter_map(|i| match i {
+                        Item::Let { name, .. } => Some(name),
+                        Item::Param(p) => Some(&p.name),
+                        _ => None,
+                    }).filter(|n| in_for(n, &text)).map(|n| n.name.clone()));
+                }
+                out.made.extend(there.made);
+                out.used.extend(there.used);
+                out.used.push(text);
+            }
+            let Some((path, rest)) = named_by(line, "include").filter(|_| src.contains('[')) else { continue };
+            let Some((text, full)) = open(path) else { continue };
+            let there = go(&text, full.parent(), deep + 1);
+            // `include "wheels.weave" as rear`: its parts are `rear_wheel1`, … (`rear` for the only one).
+            let under = rest.split_whitespace().skip_while(|w| *w != "as").nth(1);
+            let called = |n: &String| under.map_or_else(|| n.clone(), |a| format!("{a}_{n}"));
+            out.made.extend(there.made.iter().map(called));
+            if text.contains("for ") {
+                let file = ploceus_lang::parser::parse_knowing(&text, 0, &there).0;
+                for p in file.items.iter().filter_map(|i| if let Item::Part(p) = i { Some(p) } else { None }) {
+                    if in_for(&p.name, &text) {
+                        out.made.insert(called(&p.name.name));
+                    }
+                    out.made.extend(p.features.iter().filter(|f| in_for(&f.name, &text)).map(|f| f.name.name.clone()));
+                }
+            }
+        }
+        out
+    }
+    if src.contains("include") || src.contains("use") { go(src, dir, 0) } else { Elsewhere::default() }
+}
+
 impl Loader {
     /// Read and parse a file once. `shown` is its path from the design's folder.
     fn read(&mut self, full: &Path, shown: &Path, site: Span, included: bool) -> Result<(usize, File, bool), Unread> {
@@ -310,7 +379,7 @@ impl Loader {
             Ok(text) => {
                 let base = self.next_base;
                 self.next_base = base + text.len() as u32 + 1;
-                let (f, diags) = ploceus_lang::parser::parse_at(&text, base);
+                let (f, diags) = ploceus_lang::parser::parse_knowing(&text, base, &elsewhere(&text, full.parent()));
                 let ok = diags.is_empty();
                 self.plan.diags.extend(diags);
                 let i = self.plan.sources.files.len();
@@ -396,7 +465,7 @@ impl Loader {
                 _ => {}
             }
         }
-        if !useful {
+        if !useful && !ploceus_lang::function::any(&self.plan.sources.files[i].text) {
             self.plan.diags.push(Diag::warning("W0563", format!("`{path}` has nothing to use"), at).fix("`use` brings in a file's params, lets, sketches and components; to build its parts here, write `include` instead"));
         } else if f.items.iter().any(|i| matches!(i, Item::Part(_))) && direct {
             // Parts in a library are its examples: not built by `use`.
@@ -766,7 +835,7 @@ impl Ev {
             span: at,
         };
         let probe = Feature { name: Ident { name: "placed".into(), span: at }, op: FeatureOp::Shape { mode: Mode::Base, shape, clauses: clauses.to_vec() }, span: at };
-        let mut pm = PartModel { name: "include".into(), reference: true, fixed: false, material: None, color: None, body: None, features: Vec::new(), feats: Vec::new(), failed: Vec::new(), screws: Vec::new(), last_extent: None, last_volume: None, added: Vec::new(), threads: Vec::new(), water: None, settles: None, measured: std::sync::OnceLock::new(), mechs: Vec::new() };
+        let mut pm = PartModel { name: "include".into(), reference: true, fixed: false, material: None, color: None, body: None, features: Vec::new(), feats: Vec::new(), failed: Vec::new(), screws: Vec::new(), last_extent: None, last_volume: None, added: Vec::new(), threads: Vec::new(), water: None, settles: None, measured: std::sync::OnceLock::new(), mechs: Vec::new(), moved: Vec::new() };
         let mark = self.diags.len();
         self.run_feature(&mut pm, "include", &probe);
         let diags = self.diags.split_off(mark);

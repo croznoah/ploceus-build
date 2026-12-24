@@ -18,32 +18,61 @@ const DEEP: usize = 24;
 /// The most words all calls may come to.
 const MOST: usize = 400_000;
 
+#[derive(Clone)]
 struct Function {
     /// Each name, with what it is when a call does not say.
     params: Vec<(String, Option<Vec<Token>>)>,
     body: Vec<Token>,
 }
 
-pub(crate) fn expand(t: Vec<Token>) -> Result<Vec<Token>, Diag> {
-    if !(0..t.len()).any(|k| defines(&t, k)) {
+/// Whether a file has a function that those that use it can call.
+pub fn any(src: &str) -> bool {
+    crate::lexer::lex(src).is_ok_and(|t| (0..t.len()).any(|k| defines(&t, k)))
+}
+
+/// `used`: the files this one uses, whose functions count here too.
+pub(crate) fn expand(t: Vec<Token>, used: &[String]) -> Result<Vec<Token>, Diag> {
+    // (What is wrong in one of those is said where it is read itself.)
+    let mut theirs: HashMap<String, Function> = HashMap::new();
+    for t in used.iter().filter_map(|u| crate::lexer::lex(u).ok()) {
+        if (0..t.len()).any(|k| defines(&t, k)) {
+            let mut own = HashMap::new();
+            let _ = taken(&t, &mut own);
+            theirs.extend(own);
+        }
+    }
+    if theirs.is_empty() && !(0..t.len()).any(|k| defines(&t, k)) {
         return Ok(t);
     }
     let mut all: HashMap<String, Function> = HashMap::new();
+    let rest = taken(&t, &mut all)?;
+    if let Some(k) = (0..t.len()).find(|&k| defines(&t, k) && matches!(&t[k + 1].tok, Tok::Ident(n) if theirs.contains_key(n))) {
+        let Tok::Ident(name) = &t[k + 1].tok else { unreachable!("matched above") };
+        return Err(Diag::error("E0560", format!("there are two functions called `{name}`: a file this one uses has one too"), t[k + 1].span).fix("take this one out, or give it another name"));
+    }
+    all.extend(theirs);
+    let mut out = Vec::with_capacity(rest.len());
+    calls(&rest, &all, 0, None, &mut out)?;
+    Ok(out)
+}
+
+/// The functions in `t` put in `all`, and the words without them.
+fn taken(t: &[Token], all: &mut HashMap<String, Function>) -> Result<Vec<Token>, Diag> {
     let mut rest = Vec::with_capacity(t.len());
     let mut k = 0;
     while k < t.len() {
-        if !defines(&t, k) {
+        if !defines(t, k) {
             rest.push(t[k].clone());
             k += 1;
             continue;
         }
         let Tok::Ident(name) = &t[k + 1].tok else { unreachable!("`defines` said so") };
         let at = t[k + 1].span;
-        let (params, close) = params(&t, k + 2, name)?;
+        let (params, close) = params(t, k + 2, name)?;
         if t.get(close + 1).map(|x| &x.tok) != Some(&Tok::Sym("=")) {
             return Err(Diag::error("E0101", format!("`let {name}(…)` needs `=` and what it stands for"), at.to(t[close].span)).fix(format!("e.g. `let {name}(d, h: 5) = cylinder(d: d, h: h)`, then `body = {name}(12)`")));
         }
-        let end = line_end(&t, k, close + 2);
+        let end = line_end(t, k, close + 2);
         let body: Vec<Token> = without_breaks(&t[close + 2..end]);
         if body.is_empty() {
             return Err(Diag::error("E0101", format!("`let {name}(…) =` stands for nothing"), at).fix("write what it stands for after the `=`"));
@@ -53,9 +82,7 @@ pub(crate) fn expand(t: Vec<Token>) -> Result<Vec<Token>, Diag> {
         }
         k = end;
     }
-    let mut out = Vec::with_capacity(rest.len());
-    calls(&rest, &all, 0, None, &mut out)?;
-    Ok(out)
+    Ok(rest)
 }
 
 /// Whether `let name(` starts at `k`.

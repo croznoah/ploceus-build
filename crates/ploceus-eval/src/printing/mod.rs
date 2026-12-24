@@ -1081,7 +1081,7 @@ fn foot_chamfer(ev: &mut Ev, i: usize, pp: &PartPrint, ast: Option<&ploceus_lang
             let mut whole = ast.clone();
             whole.features[idx] = feat;
             let n = ev.diags.len();
-            let copy = ev.part(&whole);
+            let copy = ev.again(&whole, i);
             ev.diags.truncate(n);
             if let Some(body) = copy.body.as_ref().filter(|_| copy.failed.is_empty())
                 && ploceus_kernel::validate(body).is_valid()

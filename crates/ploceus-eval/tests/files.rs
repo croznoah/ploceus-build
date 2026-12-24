@@ -258,3 +258,47 @@ fn bare_include_takes_the_designs_copy() {
     let (m, r) = d.build("late.weave");
     assert!(m.errors() > 0 && r.contains("E0565") && r.contains("put this line before"), "{r}");
 }
+
+/// Values made in a `for`, functions and lists of a used file work in the files that use it, and
+/// a part a `for` makes in an included file is `peg[2]` in the assembly too.
+#[test]
+fn loops_and_functions_reach_across_files() {
+    let d = Dir::new(
+        "loops",
+        &[
+            ("params.weave", "let n = 3\nlet xs = [0, 20, 45]\nfor i in 1..3 { let r[i] = 2 + i }\nlet knob(d, h: 6) = cylinder(d: d, h: h)\n"),
+            ("parts/peg.weave", "design peg\nuse \"../params.weave\"\nfor i in 1..n { part peg[i] {\n  body = knob(2 * r[i]) at {x: xs[i], y: 0, z: 0}\n} }\n"),
+            ("main.weave", "design pegs\nuse \"params.weave\"\ninclude \"parts/peg.weave\"\npart cap { body = knob(9, h: r[2]) on peg[2].body.top }\nfor i, x in xs { check width(peg[i]) >= 6 }\ncheck top(cap) == 6 + r[2]\n"),
+        ],
+    );
+    let (m, r) = d.build("main.weave");
+    assert_eq!(m.errors(), 0, "{r}");
+    assert_eq!(m.checks.iter().filter(|c| c.pass == Some(true)).count(), 4, "{r}");
+    assert!((bounds(&m, "peg3").1.x - 50.0).abs() < 0.01, "{r}");
+}
+
+/// Loads in the design's own file, on parts of included files placed by their `include` line:
+/// the parts' own checks are answered, with `ignore:` too, which builds the part again there.
+#[test]
+fn included_parts_are_simulated_where_they_stand() {
+    let part = "part arm material PETG {\n  body = box(80, w, h: 8)\n  dimple = cut cylinder(d: 1, h: 1) at {x: 0, y: 0, z: 7.5}\n}\n";
+    let lines = "fixed arm.body.side(-x)\nload 20 N at {x: X, y: Y, z: 38} on arm toward -z\ncheck deflection(arm, ignore: dimple) <= 5 mm\ncheck flex(arm) <= 9 mm\n";
+    let whole = format!("design one\nparam w = 10\n{part}{}", lines.replace("X", "38").replace("Y", "0").replace("z: 38", "z: 8"));
+    let d = Dir::new(
+        "simulated",
+        &[
+            ("whole.weave", &whole),
+            ("parts/arm.weave", &format!("design arm\nparam w = 10\n{part}")),
+            ("main.weave", &format!("design one\ninclude \"parts/arm.weave\" at {{x: 100, y: 0, z: 30}}\n{}", lines.replace("X", "138").replace("Y", "0"))),
+        ],
+    );
+    let (a, b) = (d.build("whole.weave"), d.build("main.weave"));
+    // (Meshed where each stands, so the same to a hundredth, not to the last figure.)
+    let said = |m: &ploceus_eval::Model| -> Vec<f64> { m.checks.iter().map(|c| c.detail.split(" is ").nth(1).and_then(|v| v.split(' ').next()).and_then(|v| v.parse().ok()).unwrap_or(f64::NAN)).collect() };
+    for m in [&a, &b] {
+        assert!(m.0.checks.len() == 2 && m.0.checks.iter().all(|c| c.pass == Some(true)), "{}", m.1);
+    }
+    for (x, y) in said(&a.0).into_iter().zip(said(&b.0)) {
+        assert!((x - y).abs() < 0.02 * x, "{x} and {y}\n{}\n{}", a.1, b.1);
+    }
+}

@@ -102,6 +102,7 @@ impl Ev {
             sources: self.sources.clone(),
             scopes: self.scopes.iter().map(|v| v.with(&reads)).collect(),
             part_unit: self.part_unit.clone(),
+            homes: self.homes.clone(),
             unit_built: self.unit_built.clone(),
             sim_checks: Vec::new(),
             sim_variant: self.sim_variant,

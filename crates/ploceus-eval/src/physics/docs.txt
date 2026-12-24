@@ -1,6 +1,7 @@
 SIMULATION: heat, air, water, expansion, shaking, bending, parts together, motion
 
-These run after the build, from lines and checks in the design's own file. Every answer
+These run after the build, from the loads, heat and air in the design's own file
+(in several files: the one with the `include` lines). Every answer
 says which tier gave it (closed form, reduced model, voxel solve, rigid-body run), what it
 assumed and what it skipped. Reduced models run on every build; solves are cached by
 geometry and inputs and kept within a ~2 s budget; runs with momentum happen only for the

@@ -888,7 +888,7 @@ fn plainer(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg], limit: Option<f64>, le
         }
     }
     let mut ev = ev.copy();
-    let pm = ev.part(&plain);
+    let pm = ev.again(&plain, i);
     if pm.body.is_none() || ev.diags.iter().any(|d| d.severity == ploceus_lang::Severity::Error) {
         let own = ev.diags.iter().find(|d| d.severity == ploceus_lang::Severity::Error).map_or(String::new(), |d| format!(": {}", d.message));
         return Err(format!("`{part}` does not build without {}{own}", list(&gone)));

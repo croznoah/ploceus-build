@@ -868,7 +868,7 @@ pub(crate) fn proven(ev: &crate::Ev, file: &ploceus_lang::ast::File, model: &Mod
         let mut lighter = whole.clone();
         lighter.features.extend(extra.features.iter().cloned());
         let mut ev = ev.copy();
-        let pm = ev.part(&lighter);
+        let pm = ev.again(&lighter, i);
         if pm.body.is_none() || ev.diags.iter().any(|d| d.severity == ploceus_lang::Severity::Error) {
             return Err("the part does not build with the holes".into());
         }

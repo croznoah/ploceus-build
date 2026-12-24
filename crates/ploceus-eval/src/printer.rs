@@ -112,18 +112,22 @@ pub(crate) fn set(p: Printer) -> Printer {
 
 const KEYS: &[&str] = &["nozzle", "layer", "bed", "material", "clearance", "infill", "walls", "filament"];
 
-/// Read the design's `printer` block (the first; a second is an error). Values that do not
-/// make sense are reported and left at their defaults.
-pub(crate) fn read(ev: &Ev, file: &File) -> (Printer, Vec<Diag>) {
-    let mut p = Printer::default();
-    p.sides = file
-        .items
+/// The side each part of `file` prints on, where its line says (`print: +z`).
+pub(crate) fn sides(file: &File) -> Vec<(String, String)> {
+    file.items
         .iter()
         .filter_map(|i| match i {
             Item::Part(q) => q.modifiers.iter().find(|(k, _)| k.name == "print").and_then(|(_, v)| v.as_ref()).map(|v| (q.name.name.clone(), v.name.clone())),
             _ => None,
         })
-        .collect();
+        .collect()
+}
+
+/// Read the design's `printer` block (the first; a second is an error). Values that do not
+/// make sense are reported and left at their defaults.
+pub(crate) fn read(ev: &Ev, file: &File) -> (Printer, Vec<Diag>) {
+    let mut p = Printer::default();
+    p.sides = sides(file);
     let mut diags = Vec::new();
     let blocks: Vec<(&Ident, &Vec<(Ident, Expr)>, Span)> = file
         .items

@@ -91,25 +91,24 @@ pub fn run(path: &str, write: bool, o: &mut String) -> Result<(), String> {
     Ok(())
 }
 
-/// Each part's digest header without the file it comes from: its size, place and volume.
+/// Each part in one line: its material, size, place, volume and faces.
 fn parts_of(src: &str, dir: Option<&Path>) -> Result<Vec<String>, String> {
     let m = ploceus_eval::evaluate_in(src, dir);
-    let d = ploceus_eval::digest(&m, src, "design.weave");
     if m.errors() > 0 {
-        return Err(d);
+        return Err(ploceus_eval::digest(&m, src, "design.weave"));
     }
-    let mut v: Vec<String> = d
-        .lines()
-        .filter(|l| l.starts_with("part "))
-        .map(|l| {
-            // `part box (from parts/box.weave, PLA):` reads `part box (PLA):`
-            let Some(a) = l.find(" (from ") else { return l.to_string() };
-            let rest = &l[a + 7..];
-            let cut = rest.find(", ").filter(|&c| c < rest.find(')').unwrap_or(usize::MAX));
-            match cut {
-                Some(c) => format!("{} ({}", &l[..a], &rest[c + 2..]),
-                None => format!("{}{}", &l[..a], &rest[rest.find(')').map_or(0, |e| e + 1)..]),
-            }
+    let n = |v: f64| if v.abs() < 5e-4 { 0.0 } else { v };
+    let mut v: Vec<String> = m
+        .parts
+        .iter()
+        .map(|p| {
+            let made = p.material.as_deref().unwrap_or(if p.reference { "reference" } else { "no material" });
+            let Some(b) = &p.body else { return format!("part {} ({made}): no body", p.name) };
+            let (lo, hi) = b.bounds().unwrap_or_default();
+            format!(
+                "part {} ({made}): x {:.3}..{:.3}, y {:.3}..{:.3}, z {:.3}..{:.3}, {:.1} mm³, {} faces",
+                p.name, n(lo.x), n(hi.x), n(lo.y), n(hi.y), n(lo.z), n(hi.z), ploceus_kernel::mass_props(b).volume, b.faces.iter().count()
+            )
         })
         .collect();
     v.sort();
@@ -124,7 +123,9 @@ fn reads(text: &str) -> BTreeSet<String> {
     for (i, t) in toks.iter().enumerate() {
         let Tok::Ident(n) = &t.tok else { continue };
         let after_dot = i > 0 && toks[i - 1].tok == Tok::Sym(".");
-        let named_arg = toks.get(i + 1).is_some_and(|n| n.tok == Tok::Sym(":"));
+        // (`w: 5`; not the `sides` of `[for s in sides: …]`.)
+        let first = i == 0 || matches!(toks[i - 1].tok, Tok::Sym("(" | "," | "{") | Tok::Newline { .. });
+        let named_arg = first && toks.get(i + 1).is_some_and(|n| n.tok == Tok::Sym(":"));
         if !after_dot && !named_arg {
             out.insert(n.clone());
         }
@@ -143,29 +144,82 @@ fn defined(item: &Item) -> Option<&str> {
 
 /// The files of the split design: (path, text), `design.weave` last.
 fn plan(src: &str, file: &File) -> Result<Vec<(String, String)>, String> {
-    let items = &file.items;
+    // In the order they are written: a `let` used before its line was moved up when it was read.
+    // (A part's own `let`s are in its text already.)
+    let bodies: Vec<_> = file.items.iter().filter_map(|it| if let Item::Part(p) = it { Some(p.span) } else { None }).collect();
+    let mut items: Vec<Item> = file.items.iter().filter(|it| matches!(it, Item::Part(_)) || !bodies.iter().any(|b| b.start < it.span().start && it.span().end <= b.end)).cloned().collect();
+    items.sort_by_key(|it| it.span().start);
+    let items = &items;
     // Each item's text: from the end of the line before it (its comments come with it) to
     // the end of its last line.
+    let blocks = loops(src);
+    let functions = functions(src);
+    // (Without the functions on the way, which are placed on their own.)
+    let text = |from: usize, to: usize| {
+        let (mut t, mut at) = (String::new(), from);
+        for f in functions.iter().filter(|f| f.at.start < to && f.at.end > from) {
+            t.push_str(&src[at..f.at.start.max(at)]);
+            at = (f.at.end + 1).min(to).max(at);
+        }
+        t.push_str(&src[at..to]);
+        t.trim_start_matches('\n').to_string()
+    };
+    let mut block_of: Vec<Option<usize>> = Vec::new();
     let mut texts = Vec::new();
     let mut prev_end = 0usize;
-    for it in items {
+    for (n, it) in items.iter().enumerate() {
         let s = it.span();
         let mut end = s.end as usize;
         while end < src.len() && src.as_bytes()[end] != b'\n' {
             end += 1;
         }
+        // A `for` round lines is one piece: the first of what it makes has its text, the rest none.
+        if let Some(k) = blocks.iter().position(|b| b.contains(&(s.start as usize))) {
+            let first = !block_of.contains(&Some(k));
+            block_of.push(Some(k));
+            if first {
+                texts.push(text(prev_end.min(blocks[k].start), blocks[k].end));
+                prev_end = (blocks[k].end + 1).min(src.len());
+            } else {
+                texts.push(String::new());
+            }
+            continue;
+        }
+        block_of.push(None);
         let start = prev_end.min(s.start as usize);
-        let t = src[start..end].trim_start_matches('\n').to_string();
-        texts.push(t);
+        // (`let a = 1; let b = 2`: a line for each.)
+        if let Some(next) = items.get(n + 1).map(|it| it.span().start as usize).filter(|&x| x < end && x > s.start as usize) {
+            texts.push(text(start, next).trim_end().trim_end_matches(';').trim_end().to_string());
+            prev_end = next;
+            continue;
+        }
+        texts.push(text(start, end));
         prev_end = (end + 1).min(src.len());
     }
-    let tail = src[prev_end.min(src.len())..].trim().to_string();
-    let read: Vec<BTreeSet<String>> = items.iter().zip(&texts).map(|(it, t)| {
+    // What a line in a block reads is what the block does.
+    let whole: Vec<String> = (0..items.len()).map(|i| match block_of[i] {
+        Some(k) => src[blocks[k].clone()].to_string(),
+        None => texts[i].clone(),
+    }).collect();
+    let tail = text(prev_end.min(src.len()), src.len()).trim().to_string();
+    let read: Vec<BTreeSet<String>> = items.iter().zip(&whole).map(|(it, t)| {
         // A design line names the design and a use line a file: neither reads anything.
         if matches!(it, Item::Design { .. } | Item::Use { .. }) {
             return BTreeSet::new();
         }
         let mut r = reads(t);
+        // (`variant tall { h: 80 }` reads the param `h`.)
+        if let Item::Settings { .. } = it {
+            r.extend(lex(t).into_iter().flatten().filter_map(|t| if let Tok::Ident(n) = t.tok { Some(n) } else { None }));
+        }
+        // What a function it calls is made of, it reads too.
+        loop {
+            let more: Vec<String> = functions.iter().filter(|f| r.contains(&f.name)).flat_map(|f| f.reads.iter()).filter(|n| !r.contains(*n)).cloned().collect();
+            if more.is_empty() {
+                break;
+            }
+            r.extend(more);
+        }
         if let Some(n) = defined(it) {
             r.remove(n);
         }
@@ -174,12 +228,19 @@ fn plan(src: &str, file: &File) -> Result<Vec<(String, String)>, String> {
         }
         r
     }).collect();
+    // (`wheel[2]` is `wheel2`: read by its name before the bracket.)
+    let base = |n: &'_ str, i: usize| block_of[i].and_then(|_| {
+        let b = n.trim_end_matches(|c: char| c.is_ascii_digit());
+        (b.len() < n.len() && whole[i].contains(&format!("{b}["))).then(|| b.to_string())
+    });
     let defs: HashMap<&str, usize> = items.iter().enumerate().filter_map(|(i, it)| defined(it).map(|n| (n, i))).collect();
     let parts: Vec<usize> = items.iter().enumerate().filter(|(_, it)| matches!(it, Item::Part(_))).map(|(i, _)| i).collect();
     let part_of: HashMap<&str, usize> = parts.iter().enumerate().map(|(k, &i)| {
         let Item::Part(p) = &items[i] else { unreachable!() };
         (p.name.name.as_str(), k)
     }).collect();
+    let in_blocks: HashMap<String, usize> = parts.iter().enumerate().filter_map(|(k, &i)| if let Item::Part(p) = &items[i] { base(&p.name.name, i).map(|b| (b, k)) } else { None }).collect();
+    let let_in: HashMap<String, usize> = (0..items.len()).filter_map(|i| defined(&items[i]).and_then(|n| base(n, i)).map(|b| (b, i))).collect();
     if parts.len() < 2 {
         return Err("the design has fewer than two parts: there is nothing to split".into());
     }
@@ -193,10 +254,10 @@ fn plan(src: &str, file: &File) -> Result<Vec<(String, String)>, String> {
                 continue;
             }
             for n in &read[j] {
-                if let Some(&k) = part_of.get(n.as_str()) {
+                if let Some(&k) = part_of.get(n.as_str()).or_else(|| in_blocks.get(n)) {
                     names_parts[i].insert(k);
                 }
-                if let Some(&d) = defs.get(n.as_str()) {
+                if let Some(&d) = defs.get(n.as_str()).or_else(|| let_in.get(n)) {
                     stack.push(d);
                 }
             }
@@ -208,6 +269,14 @@ fn plan(src: &str, file: &File) -> Result<Vec<(String, String)>, String> {
     for (k, &i) in parts.iter().enumerate() {
         for &q in &names_parts[i] {
             reach[k][q] = true;
+        }
+    }
+    // (And those one `for` makes.)
+    for a in 0..n {
+        for b in 0..n {
+            if block_of[parts[a]].is_some() && block_of[parts[a]] == block_of[parts[b]] {
+                reach[a][b] = true;
+            }
         }
     }
     for m in 0..n {
@@ -275,6 +344,10 @@ fn plan(src: &str, file: &File) -> Result<Vec<(String, String)>, String> {
     for (i, it) in items.iter().enumerate() {
         match it {
             Item::Design { .. } | Item::Assembly { .. } | Item::Hardware { .. } | Item::Use { .. } => dest[i] = Some(Dest::Design),
+            // The loads, the printer, how it is mounted and what is accepted are the whole
+            // design's, and so are the checks that read the loads.
+            Item::Loads { .. } | Item::Settings { .. } | Item::Accept { .. } => dest[i] = Some(Dest::Design),
+            Item::Check { expr, .. } if ploceus_eval::reads_loads(expr) => dest[i] = Some(Dest::Design),
             Item::Check { .. } => {
                 let gs: BTreeSet<usize> = names_parts[i].iter().map(|&k| group[k]).collect();
                 dest[i] = Some(if gs.len() == 1 { Dest::Group(*gs.iter().next().unwrap()) } else { Dest::Design });
@@ -284,7 +357,14 @@ fn plan(src: &str, file: &File) -> Result<Vec<(String, String)>, String> {
     }
     // Definitions: placed by who reads them; a definition read by a definition in
     // params.weave goes there too. `require` lines follow the params they read.
-    let def_items: Vec<usize> = (0..items.len()).filter(|&i| defined(&items[i]).is_some()).collect();
+    // (Those in a `for` go with what else is in it; one of definitions alone is one definition.)
+    let together = |i: usize| -> Vec<usize> { block_of[i].map_or_else(|| vec![i], |k| (0..items.len()).filter(|&j| block_of[j] == Some(k)).collect()) };
+    let with_more: Vec<bool> = (0..items.len()).map(|i| block_of[i].is_some() && together(i).iter().any(|&j| defined(&items[j]).is_none())).collect();
+    let def_items: Vec<usize> = (0..items.len()).filter(|&i| defined(&items[i]).is_some() && !with_more[i]).collect();
+    for i in (0..items.len()).filter(|&i| with_more[i]) {
+        let of = together(i);
+        dest[i] = of.iter().find(|&&j| matches!(items[j], Item::Part(_))).map_or(Some(Dest::Design), |&j| dest[j]);
+    }
     // A `require` goes with the params it reads when they all end up in one part's file;
     // otherwise it stays in the assembly, and then it reads those params from there too.
     let mut held: BTreeSet<usize> = BTreeSet::new();
@@ -292,9 +372,10 @@ fn plan(src: &str, file: &File) -> Result<Vec<(String, String)>, String> {
         loop {
             let mut changed = false;
             for &d in def_items.iter().rev() {
-                let name = defined(&items[d]).unwrap();
+                let of = together(d);
+                let names: Vec<String> = of.iter().filter_map(|&k| defined(&items[k]).map(|n| (n, k))).flat_map(|(n, k)| [Some(n.to_string()), base(n, k)]).flatten().collect();
                 let users: BTreeSet<Dest> = (0..items.len())
-                    .filter(|&j| j != d && read[j].contains(name))
+                    .filter(|&j| !of.contains(&j) && names.iter().any(|n| read[j].contains(n)))
                     .filter_map(|j| match &items[j] {
                         Item::Require { .. } if !held.contains(&j) => None,
                         _ => dest[j],
@@ -334,13 +415,34 @@ fn plan(src: &str, file: &File) -> Result<Vec<(String, String)>, String> {
         }
     }
     let part_name = |k: usize| match &items[parts[k]] {
-        Item::Part(p) => p.name.name.clone(),
+        Item::Part(p) => base(&p.name.name, parts[k]).unwrap_or_else(|| p.name.name.clone()),
         _ => unreachable!(),
     };
+    // A `for` goes whole where the parts it makes go, else where its first line does.
+    for k in 0..blocks.len() {
+        let of: Vec<usize> = (0..items.len()).filter(|&i| block_of[i] == Some(k)).collect();
+        let Some(&first) = of.first() else { continue };
+        let to = of.iter().find(|&&i| matches!(items[i], Item::Part(_))).map_or(dest[first], |&i| dest[i]);
+        if matches!(to, Some(Dest::Group(_))) && of.iter().any(|&i| matches!(items[i], Item::Loads { .. })) {
+            return Err("a `for` makes parts and loads them: put the loads in a `for` of their own, then split".into());
+        }
+        of.iter().for_each(|&i| dest[i] = to);
+    }
+    // (Every line goes somewhere: a definition nothing reads stays in the assembly.)
+    for d in dest.iter_mut().filter(|d| d.is_none()) {
+        *d = Some(Dest::Design);
+    }
     let group_file = |g: usize| format!("{}.weave", part_name(groups[g][0]));
     let uses: Vec<&String> = items.iter().filter_map(|it| if let Item::Use { path, .. } = it { Some(path) } else { None }).collect();
     let design_name = items.iter().find_map(|it| if let Item::Design { name, .. } = it { Some(name.name.clone()) } else { None }).unwrap_or_else(|| "design".into());
-    let has_params = dest.contains(&Some(Dest::Params));
+    // A function goes where its calls are, or with what is shared.
+    let of_function: Vec<Dest> = functions.iter().map(|f| {
+        let users: BTreeSet<Dest> = (0..items.len()).filter(|&i| read[i].contains(&f.name)).filter_map(|i| dest[i]).collect();
+        if users.len() == 1 { *users.iter().next().unwrap() } else { Dest::Params }
+    }).collect();
+    let put_functions = |t: &mut String, to: Dest| functions.iter().zip(&of_function).filter(|(_, d)| **d == to).for_each(|(f, _)| line(t, &src[f.at.clone()]));
+    let shared = |n: &str| functions.iter().zip(&of_function).any(|(f, d)| *d == Dest::Params && f.name == n);
+    let has_params = dest.contains(&Some(Dest::Params)) || of_function.contains(&Dest::Params);
 
     let mut files = Vec::new();
     if has_params {
@@ -348,9 +450,10 @@ fn plan(src: &str, file: &File) -> Result<Vec<(String, String)>, String> {
         for u in &uses {
             let _ = writeln!(t, "use \"{u}\"");
         }
+        put_functions(&mut t, Dest::Params);
         for (i, tx) in texts.iter().enumerate() {
             if dest[i] == Some(Dest::Params) {
-                let _ = writeln!(t, "{tx}");
+                line(&mut t, tx);
             }
         }
         files.push(("params.weave".to_string(), t));
@@ -361,7 +464,7 @@ fn plan(src: &str, file: &File) -> Result<Vec<(String, String)>, String> {
         for u in &uses {
             let _ = writeln!(t, "use \"../{u}\"");
         }
-        let needs_params = (0..items.len()).any(|i| dest[i] == Some(Dest::Group(g)) && read[i].iter().any(|nm| defs.get(nm.as_str()).is_some_and(|&d| dest[d] == Some(Dest::Params))));
+        let needs_params = (0..items.len()).any(|i| dest[i] == Some(Dest::Group(g)) && read[i].iter().any(|nm| shared(nm) || defs.get(nm.as_str()).or_else(|| let_in.get(nm)).is_some_and(|&d| dest[d] == Some(Dest::Params))));
         if has_params && needs_params {
             t.push_str("use \"../params.weave\"\n");
         }
@@ -375,10 +478,11 @@ fn plan(src: &str, file: &File) -> Result<Vec<(String, String)>, String> {
             let _ = writeln!(t, "include \"{}\"", group_file(h));
         }
         t.push('\n');
+        put_functions(&mut t, Dest::Group(g));
         for (i, tx) in texts.iter().enumerate() {
             if dest[i] == Some(Dest::Group(g)) {
                 spaced(&mut t, &items[i]);
-                let _ = writeln!(t, "{tx}");
+                line(&mut t, tx);
             }
         }
         files.push((format!("parts/{}", group_file(g)), t));
@@ -388,7 +492,7 @@ fn plan(src: &str, file: &File) -> Result<Vec<(String, String)>, String> {
     let head = |it: &Item| matches!(it, Item::Design { .. } | Item::Use { .. });
     for (i, tx) in texts.iter().enumerate() {
         if dest[i] == Some(Dest::Design) && head(&items[i]) {
-            let _ = writeln!(t, "{tx}");
+            line(&mut t, tx);
         }
     }
     if has_params {
@@ -398,10 +502,11 @@ fn plan(src: &str, file: &File) -> Result<Vec<(String, String)>, String> {
     for g in 0..groups.len() {
         let _ = writeln!(t, "include \"parts/{}\"", group_file(g));
     }
+    put_functions(&mut t, Dest::Design);
     for (i, tx) in texts.iter().enumerate() {
         if dest[i] == Some(Dest::Design) && !head(&items[i]) {
             spaced(&mut t, &items[i]);
-            let _ = writeln!(t, "{tx}");
+            line(&mut t, tx);
         }
     }
     if !tail.is_empty() {
@@ -409,6 +514,105 @@ fn plan(src: &str, file: &File) -> Result<Vec<(String, String)>, String> {
     }
     files.push(("design.weave".to_string(), t));
     Ok(files)
+}
+
+/// The text of an item, unless the `for` it is made in had it already.
+fn line(t: &mut String, text: &str) {
+    if !text.is_empty() {
+        let _ = writeln!(t, "{text}");
+    }
+}
+
+/// `let hex(d) = …`: its place in the text with the comment above it, and what it reads.
+struct Function {
+    name: String,
+    at: std::ops::Range<usize>,
+    reads: BTreeSet<String>,
+}
+
+/// The functions of a design, outside everything else.
+fn functions(src: &str) -> Vec<Function> {
+    let Ok(toks) = lex(src) else { return Vec::new() };
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    for k in 0..toks.len() {
+        match toks[k].tok {
+            Tok::Sym("{" | "(" | "[") => depth += 1,
+            Tok::Sym("}" | ")" | "]") => depth -= 1,
+            _ => {}
+        }
+        let first = k == 0 || matches!(toks[k - 1].tok, Tok::Newline { .. });
+        let (true, Tok::Ident(l), Some(Tok::Ident(name)), Some(Tok::Sym("("))) = (first && depth == 0, &toks[k].tok, toks.get(k + 1).map(|t| &t.tok), toks.get(k + 2).map(|t| &t.tok)) else { continue };
+        if l != "let" {
+            continue;
+        }
+        let mut start = toks[k].span.start as usize;
+        let mut end = toks[k + 2].span.end as usize;
+        let mut inside = 0i32;
+        for t in &toks[k + 2..] {
+            match t.tok {
+                Tok::Sym("{" | "(" | "[") => inside += 1,
+                Tok::Sym("}" | ")" | "]") => inside -= 1,
+                Tok::Newline { indent } if inside == 0 && indent == 0 => break,
+                Tok::Eof => break,
+                _ => {}
+            }
+            if !matches!(t.tok, Tok::Newline { .. }) {
+                end = t.span.end as usize;
+            }
+        }
+        end += src[end..].find('\n').unwrap_or(src.len() - end);
+        while let Some(above) = src[..start].strip_suffix('\n') {
+            let l = above.rfind('\n').map_or(0, |x| x + 1);
+            if !above[l..].trim_start().starts_with("//") {
+                break;
+            }
+            start = l;
+        }
+        let mut reads = reads(&src[toks[k + 2].span.start as usize..end]);
+        reads.remove(name);
+        out.push(Function { name: name.clone(), at: start..end, reads });
+    }
+    out
+}
+
+/// Where the `for` blocks round whole lines are, outside everything else.
+fn loops(src: &str) -> Vec<std::ops::Range<usize>> {
+    let Ok(toks) = lex(src) else { return Vec::new() };
+    let mut out = Vec::new();
+    let (mut k, mut depth) = (0, 0i32);
+    while k < toks.len() {
+        let first = k == 0 || matches!(toks[k - 1].tok, Tok::Newline { .. });
+        if depth == 0 && first && matches!(&toks[k].tok, Tok::Ident(w) if w == "for") {
+            let start = toks[k].span.start as usize;
+            let (mut end, mut inside, mut braced) = (toks[k].span.end as usize, 0i32, false);
+            while k < toks.len() {
+                match toks[k].tok {
+                    Tok::Sym("{" | "(" | "[") => { inside += 1; braced |= toks[k].tok == Tok::Sym("{"); }
+                    Tok::Sym("}" | ")" | "]") => inside -= 1,
+                    // (`for i in 1..8: …`: the line, and the deeper ones that carry it on.)
+                    Tok::Newline { indent } if inside == 0 && (braced || indent == 0) => break,
+                    Tok::Eof => break,
+                    _ => {}
+                }
+                if !matches!(toks[k].tok, Tok::Newline { .. }) {
+                    end = toks[k].span.end as usize;
+                }
+                k += 1;
+            }
+            // (With a comment at the end of its last line.)
+            end += src[end..].find('\n').unwrap_or(src.len() - end);
+            out.push(start..end);
+            continue;
+        }
+        match toks[k].tok {
+            Tok::Sym("{" | "(" | "[") => depth += 1,
+            Tok::Sym("}" | ")" | "]") => depth -= 1,
+            _ => {}
+        }
+        k += 1;
+    }
+    out
 }
 
 /// A blank line before a block (a part, component, sketch or assembly) unless there is one.
@@ -463,6 +667,27 @@ mod tests {
         let b = std::fs::read_to_string(d.join("parts/b.weave")).unwrap();
         assert!(b.contains("param t") && b.contains("require t >= 1.5") && b.contains("include \"a.weave\""), "{b}");
         assert!(!d.join("params.weave").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Loads, heat, the printer and what is accepted are the whole design's: they stay in the
+    /// assembly with the checks that read them, and nothing is lost.
+    #[test]
+    fn keeps_every_line() {
+        let src = "design t\nprinter { nozzle: 0.4 }\nlet a = 20; let b = 4\nfor i in 1..2 { let x[i] = 30 * i }\nlet peg(d) = cylinder(d: d, h: b)   // a peg\nfor i in 1..2 {\n  part post[i] material PETG {\n    let top = a\n    body = box(b, b, h: top) at {x: x[i], y: 0, z: 0}\n    tip = add peg(3) on body.top\n  }\n}\npart base material PETG {\n  body = box(a * 4, a, h: b) at {x: 10, y: -40, z: 0}\n  pins = add peg(5) on body.top at [for p in [1, 2]: {x: p * 10, y: 0}]\n}\nfixed base.body.bottom\nload 5 N on base.body.top toward -z\nambient sunny_window\ncheck safety_factor(base) >= 2\ncheck height(post[2]) >= a\naccept N0604 base \"fine\"\n";
+        let d = folder("keeps", src);
+        let mut o = String::new();
+        run(d.join("design.weave").to_str().unwrap(), true, &mut o).unwrap_or_else(|e| panic!("{e}"));
+        let main = std::fs::read_to_string(d.join("design.weave")).unwrap();
+        for line in ["printer {", "fixed base", "load 5 N", "ambient sunny_window", "check safety_factor(base)", "accept N0604"] {
+            assert_eq!(main.matches(line).count(), 1, "{line}\n{main}");
+        }
+        let params = std::fs::read_to_string(d.join("params.weave")).unwrap();
+        for line in ["let a = 20", "let b = 4", "let peg(d) = cylinder(d: d, h: b)   // a peg"] {
+            assert_eq!(params.matches(line).count(), 1, "{line}\n{params}");
+        }
+        let post = std::fs::read_to_string(d.join("parts/post.weave")).unwrap();
+        assert!(post.contains("part post[i]") && post.contains("let x[i]") && post.matches("let top").count() == 1, "{post}");
         let _ = std::fs::remove_dir_all(&d);
     }
 }

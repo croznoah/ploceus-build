@@ -173,7 +173,7 @@ impl Model {
 /// Parse and check a design and the files it uses and includes, without building it: the
 /// problems found, and the files (to render them with).
 pub fn check_in(src: &str, dir: Option<&std::path::Path>) -> (Vec<Diag>, Sources) {
-    let (file, mut diags) = ploceus_lang::parser::parse(src);
+    let (file, mut diags) = ploceus_lang::parser::parse_knowing(src, 0, &files::elsewhere(src, dir));
     if !diags.is_empty() {
         return (diags, Sources::default());
     }
@@ -222,6 +222,8 @@ pub struct PartModel {
     pub(crate) measured: std::sync::OnceLock<(ploceus_kernel::MassProps, ploceus_kernel::Topology)>,
     /// Gears, springs, hinges, pins, nut traps and cores placed in it (`mech`).
     pub mechs: Vec<mech::MechRec>,
+    /// Where it went once it was built: by its `include` line (true), or by a mate.
+    pub(crate) moved: Vec<(bool, Frame)>,
 }
 
 impl PartModel {
@@ -248,6 +250,7 @@ impl PartModel {
             settles: None,
             measured: std::sync::OnceLock::new(),
             mechs: Vec::new(),
+            moved: Vec::new(),
         }
     }
     pub(crate) fn measured(&self) -> Option<&(ploceus_kernel::MassProps, ploceus_kernel::Topology)> {
@@ -305,6 +308,7 @@ pub(crate) struct FeatInfo {
 impl PartModel {
     /// Move the whole part (its body and everything placed on it) by `f`.
     pub(crate) fn place(&mut self, f: &Frame) {
+        self.moved.push((false, *f));
         self.body = self.body.take().map(|b| b.placed(f));
         // Each feature's box in the digest, where it went (the box around its moved corners).
         for r in &mut self.features {
@@ -415,6 +419,8 @@ pub(crate) struct Ev {
     pub scopes: Vec<reads::Vars>,
     /// The unit that built each part.
     pub part_unit: Vec<usize>,
+    /// The components, and the folder, each included unit was built with.
+    pub homes: HashMap<usize, (reads::Comps, HashMap<String, (String, String, ploceus_lang::diag::Span)>, Option<std::path::PathBuf>)>,
     /// The values and placement each included unit was built with.
     pub unit_built: HashMap<usize, (Vec<String>, Option<Frame>)>,
     /// Structural checks waiting for the loads (`sim`).
@@ -458,7 +464,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
     }
     validate::reset();
     printing::reset();
-    let (file, mut diags) = ploceus_lang::parser::parse(src);
+    let (file, mut diags) = ploceus_lang::parser::parse_knowing(src, 0, &files::elsewhere(src, dir));
     let syntax_errors = diags.iter().any(|d| d.code.starts_with("E01"));
     // The other files are read (and every file checked) only when this one parses.
     let plan = if diags.is_empty() {
@@ -497,6 +503,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         sources: plan.sources.clone(),
         scopes: Vec::new(),
         part_unit: Vec::new(),
+        homes: HashMap::new(),
         unit_built: HashMap::new(),
         sim_checks: Vec::new(),
         endless: HashMap::new(),
@@ -532,8 +539,11 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         accepted: Vec::new(),
     };
     // The printer is read first: the checks made while parts are built read it.
-    let (pr, pd) = if syntax_errors { (printer::Printer::default(), Vec::new()) } else { printer::read(&ev, &file) };
+    let (mut pr, pd) = if syntax_errors { (printer::Printer::default(), Vec::new()) } else { printer::read(&ev, &file) };
     ev.diags.extend(pd);
+    if !plan.single() {
+        pr.sides = printer::sides(&plan.merged().0);
+    }
     let saved_printer = printer::set(pr.clone());
     model.printer = pr;
     let mut todo = Vec::new();
@@ -657,6 +667,11 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     let units: Vec<usize> = merged.as_ref().map_or_else(Vec::new, |m| m.1.clone());
     let ahead = early.unwrap_or_else(|| ahead::Phases::new(ev, src, file, &units, model));
     after(ev, src, file, &units, model, &|p| ahead.at(p), None);
+}
+
+/// Whether a check is answered after the build, from the design's loads, heat and supports.
+pub fn reads_loads(check: &ploceus_lang::ast::Expr) -> bool {
+    sim::is_sim_check(check) || physics::defer(&expr::check_text(check), check).is_some()
 }
 
 /// Made parts that name no material are made of the printer's (`printer { material: … }`).
@@ -783,7 +798,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     progress::keep(ev, model, true);
     if let Some(phase) = spare {
         if phase == Phase::Physics {
-            physics::run(ev, file, model);
+            physics::run(ev, file, units, model);
         }
         return;
     }
@@ -930,7 +945,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     progress::keep(ev, model, true);
     // Heat, airflow, water, expansion, dynamics and mechanisms: deferred `check`s and facts.
     if go(Phase::Physics) {
-        physics::run(ev, file, model);
+        physics::run(ev, file, units, model);
     }
     lap("phase: physics");
     if ev.parts.iter().any(|p| p.body.is_some() && !p.reference) {
@@ -2987,10 +3002,9 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
     if let Some((vars, comps, cache_c, origin, dir, around)) = saved {
         ev.around = around;
         ev.vars = vars;
-        ev.components = comps;
         ev.comp_cache = cache_c;
-        ev.comp_origin = origin;
-        ev.base_dir = dir;
+        let home = (std::mem::replace(&mut ev.components, comps), std::mem::replace(&mut ev.comp_origin, origin), std::mem::replace(&mut ev.base_dir, dir));
+        ev.homes.insert(u, home);
         // Placed by its `include` line, in the including file's values.
         let frame = match ev.placement(&unit.clauses, unit.site) {
             Ok(f) => f,
@@ -3003,12 +3017,42 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
             for i in 0..ev.parts.len() {
                 if ev.part_unit[i] == u {
                     stdparts::move_part(&mut ev.parts[i], fr);
+                    ev.parts[i].moved.push((true, *fr));
                     ev.parts[i].measured = std::sync::OnceLock::new();
                 }
             }
         }
         let given: Vec<String> = over.iter().map(|o| format!("{}={:?}", o.0, o.1)).collect();
         ev.unit_built.insert(u, (given, frame));
+    }
+}
+
+impl Ev {
+    /// Part `i` built again from other lines (`p`), with the values, components and folder of the
+    /// file it is in, and moved to where it went.
+    pub(crate) fn again(&mut self, p: &ploceus_lang::ast::Part, i: usize) -> PartModel {
+        let u = self.part_unit.get(i).copied().unwrap_or(0);
+        let around = self.homes.get(&u).cloned().map(|(comps, origin, dir)| {
+            let vars = self.scopes[u].with(&self.reads);
+            let comps = comps.with(&self.reads);
+            (std::mem::replace(&mut self.vars, vars), std::mem::replace(&mut self.components, comps), std::mem::take(&mut self.comp_cache), std::mem::replace(&mut self.comp_origin, origin), std::mem::replace(&mut self.base_dir, dir))
+        });
+        let mut pm = self.part(p);
+        if let Some(was) = around {
+            (self.vars, self.components, self.comp_cache, self.comp_origin, self.base_dir) = was;
+        }
+        for (by_include, f) in self.parts[i].moved.clone() {
+            if by_include {
+                stdparts::move_part(&mut pm, &f);
+                pm.moved.push((true, f));
+            } else {
+                pm.place(&f);
+            }
+        }
+        if !pm.moved.is_empty() {
+            pm.measured = std::sync::OnceLock::new();
+        }
+        pm
     }
 }
 

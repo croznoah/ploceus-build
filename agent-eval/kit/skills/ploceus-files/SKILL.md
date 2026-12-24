@@ -85,11 +85,12 @@ include "parts/gear.weave" (teeth: z_large) as wheel at {x: centre} spin 180 / z
 - `at {x, y, z}`, `on face`, `spin deg`, `tilt deg toward +x` place the included parts as they place a feature. Without them the parts stand where their file puts them. Moving an include does not rebuild its parts.
 - A part file can include the part it fits or stands on (`include "box.weave"` in the lid file, then `on box.cavity`, `fit(box, 0.3)`, `skip: box.bosses`). Built alone, the lid file builds the box too; inside the assembly, the box is built once (the same file included twice with the same `as` is one copy).
 - Include such a part bare (no values, no `at`/`on`): a bare include means "that part as the design has it", so the lid follows whatever values the assembly gives the box. An include with values or a placement after another line built that copy differently is E0565: give values on the assembly's line, before the line of the file that includes it bare.
+- Parts a `for` makes in the included file keep their numbers here: `peg[2]`.
 - Checks in a part file run for each copy that is included (`single_solid(gear)` becomes `single_solid(pinion)` and `single_solid(wheel)`).
 
 ## `use`
 
-`use "params.weave"` brings in another file's params, lets and components (not its parts). Every file that needs the shared sizes uses the same params file, so the assembly and the part files agree. A name defined both here and in the used file is E0201: change it in the used file, or set it per include with `(name: value)`.
+`use "params.weave"` brings in another file's params, lets, functions (`let peg(d) = …`) and components (not its parts). A `for` can count over its lists and numbers. Every file that needs the shared sizes uses the same params file, so the assembly and the part files agree. A name defined both here and in the used file is E0201: change it in the used file, or set it per include with `(name: value)`.
 
 ## Building and checking
 
@@ -103,3 +104,4 @@ include "parts/gear.weave" (teeth: z_large) as wheel at {x: centre} spin 180 / z
 - Split with `ploceus split design.weave`, never by hand: when the user wants parts in separate files, or the file passes about ten parts.
 - The same part several times with different sizes: one part file, several `include … (…) as …` lines.
 - Keep the assembly short: includes, `assembly`, `hardware`, and the checks across parts. Checks of one part go in its own file.
+- `load`, `loadcase`, `fixed`, `rests`, `heat`, `ambient`, `fan`, `printer`, `accept` and `variant` lines go in the assembly (`design.weave`): in an included file they count only when that file is built alone. Checks that read them can stand in either.

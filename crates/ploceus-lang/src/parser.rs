@@ -23,6 +23,8 @@ const UNBUILT: &[&str] = &["joint"];
 /// the mates (`mate lid.rim to base.rim`, `align pcb.mount to box.pilots`).
 pub const ASSEMBLY_WORDS: &[&str] = &["ball", "screw", "lead", "gear", "belt", "cam", "roller", "steps", "mate", "continuous"];
 
+pub use crate::repeat::Elsewhere;
+
 pub fn parse(src: &str) -> (File, Vec<Diag>) {
     parse_at(src, 0)
 }
@@ -30,7 +32,13 @@ pub fn parse(src: &str) -> (File, Vec<Diag>) {
 /// Parse a file whose text starts at `base` in a design's spans (a file it uses or includes):
 /// every span is offset by `base`, so spans from different files never collide.
 pub fn parse_at(src: &str, base: u32) -> (File, Vec<Diag>) {
-    let tokens = match lex(src).and_then(crate::function::expand).and_then(crate::repeat::expand) {
+    parse_knowing(src, base, &Default::default())
+}
+
+/// Parse a file that brings in others: `wheel[3]` is a part a `for` makes in one it includes, and
+/// a `for` here counts over the numbers and lists of those it uses.
+pub fn parse_knowing(src: &str, base: u32, there: &Elsewhere) -> (File, Vec<Diag>) {
+    let tokens = match lex(src).and_then(|t| crate::function::expand(t, &there.used)).and_then(|t| crate::repeat::expand(t, there)) {
         Ok(mut t) => {
             if base > 0 {
                 for tok in &mut t {

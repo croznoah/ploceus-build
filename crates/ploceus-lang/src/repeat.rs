@@ -25,14 +25,31 @@ use std::collections::{HashMap, HashSet};
 /// The most lines a block may come to.
 const MOST: usize = 500;
 
-pub(crate) fn expand(mut tokens: Vec<Token>) -> Result<Vec<Token>, Diag> {
+/// What a file knows of the ones it brings in, for its `for` lines.
+#[derive(Clone, Debug, Default)]
+pub struct Elsewhere {
+    /// Names (`wheel3`) that a `for` makes in the files it includes and uses.
+    pub made: HashSet<String>,
+    /// The files it uses: a `for` may count over their plain numbers and lists, and their
+    /// functions can be called.
+    pub used: Vec<String>,
+}
+
+pub(crate) fn expand(mut tokens: Vec<Token>, there: &Elsewhere) -> Result<Vec<Token>, Diag> {
+    let made = &there.made;
     crate::scope::parts(&mut tokens);
     if !(0..tokens.len()).any(|k| opens(&tokens, k)) {
-        return Ok(tokens);
+        return Ok(if made.is_empty() { tokens } else { named(tokens, made) });
     }
-    let consts = Known { nums: consts_of(&tokens), lists: lists(&tokens) };
+    let mut consts = Known { nums: HashMap::new(), lists: HashMap::new() };
+    for t in there.used.iter().filter_map(|u| crate::lexer::lex(u).ok()) {
+        consts.nums.extend(consts_of(&t));
+        consts.lists.extend(lists(&t));
+    }
+    consts.nums.extend(consts_of(&tokens));
+    consts.lists.extend(lists(&tokens));
     let mut out = Vec::with_capacity(tokens.len());
-    let mut made = HashSet::new();
+    let mut made = made.clone();
     blocks(&tokens, &consts, &mut out, &mut made)?;
     Ok(named(out, &made))
 }
