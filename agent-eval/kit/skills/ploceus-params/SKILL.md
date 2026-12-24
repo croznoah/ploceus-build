@@ -110,7 +110,7 @@ fixed bracket.screws                         // held: screwed, glued or clamped 
 rests bracket.plate.side(+y)                 // lies against a wall or table, which only pushes back
 load 1.25 mm on clip.lip toward +x             // pushed that far (a snap arm, a clip opened): the build finds the force and says it
 load 30 N on bar.body.side(+z) within x 80..100   // only that stretch of the faces (also after `fixed`, `rests`, `pressure`; `within x 0..40, z 10..20`); a face is held over all of it, so say `within` where only part of it is glued or clamped
-load 20 N at hook.tip toward -z              // a force at a point or a face's middle (`along -z` is the same); one place a line
+load 20 N at hook.tip toward -z              // a force at a point or a face's middle; one place a line
 load 5 N at {x: 9, y: 0, z: 4} on pinion toward -x   // at a point of one part, where others are near it (a gear's tooth)
 load 2 kg on shelf.top                       // a weight, spread over the face, down
 load 1.2 kg on shelf.top height 35 mm        // the same with its middle 35 mm above the face (matters when it shakes or leans)
@@ -196,7 +196,7 @@ part pinion material POM {
 let floor = 2
 let standoff = 5
 part pi reference {
-  pcb   = plate(85, 56, t: 1.6) at {x: 0, y: 0, z: floor + standoff}
+  pcb   = box(85, 56, h: 1.6) at {x: 0, y: 0, z: floor + standoff}
   holes = cut hole(d: 2.7) on pcb.top at {x: -42.5 + 3.5, y: -24.5}, {x: -42.5 + 61.5, y: -24.5}, {x: -42.5 + 3.5, y: 24.5}, {x: -42.5 + 61.5, y: 24.5} through
 }
 part case material PETG {

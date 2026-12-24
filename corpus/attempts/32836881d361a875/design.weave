@@ -1,0 +1,51 @@
+design bag_clip "One-piece latching clip for 12 cm wide chip bags"
+
+param bag_w = 120 in 60..160      // width of the closed bag
+param slack = 4 in 2..10          // spare jaw past the bag at each end
+param tall  = 12 in 8..20         // height of the clip as printed
+param open  = 14 in 0..20         // degrees the jaws stand open when unlatched
+param loop_r = 8 in 6..12         // middle radius of the spring loop
+param loop_t = 2.4 in 1.6..3      // thickness of the spring loop
+param hook_t = 1.8 in 1.4..2.4    // thickness of the springy latch strip
+param grab  = 1.5 in 1..2         // how far the latch reaches over the nose
+param pinch = 0.8 in 0..1.2       // how much the bowed ridge presses at mid-jaw
+
+let ri = loop_r - loop_t/2
+let ro = loop_r + loop_t/2
+let jaw = bag_w + 2*slack         // length of the gripping ridge
+let x0 = 10.5                     // ridge starts here, past the loop
+let x1 = x0 + jaw
+let xm = x0 + jaw/2
+let nose_x = x1 + 6.4             // end of the upper jaw
+let strip_x = nose_x + 0.7        // inner side of the latch strip
+let gap2 = 0.3                    // half the gap between the closed jaws
+let deep = 2                      // groove depth
+// upper jaw: drawn closed, turned open about the loop's middle
+let up(x, y) = [x*cos(open) - y*sin(open), x*sin(open) + y*cos(open)]
+
+part clip material PETG {
+  lower = polygon([0, -ro], [x1 + 1.5, -7.4], [x1 + 1.5, -gap2, r: 1], [8, -gap2, r: 2], [3, -ri, r: 2], [0, -ri], h: tall)
+  loop  = add revolve(polygon([ri, 0], [ro, 0], [ro, tall], [ri, tall]), angle: 180 - open, start: 90 + open) at {x: 0, y: 0, z: 0}
+  upper = add polygon(up(0, ri), up(3, ri), up(8, gap2), up(nose_x - 1, gap2), up(nose_x, gap2 + 1), up(nose_x, 4.2), up(nose_x - 4, 4.2), up(nose_x - 6, 6.2), up(0, ro), h: tall) at {x: 0, y: 0, z: 0}
+  // V groove in the upper jaw, bowed ridge on the lower: the bag is kinked between them
+  groove = cut loft(rect(jaw + 2, 5.6), rect(jaw + 2, 1.6), at: [0, deep]) on upper.side(3) at {x: xm*cos(open) - gap2*sin(open), z: tall/2}
+  ridge = add polygon([x0, -1.5], [x1, -1.5], [x1, gap2 + deep - 0.4], spline([xm, gap2 + deep + pinch]), [x0, gap2 + deep - 0.4], h: 5.2) at {x: 0, y: 0, z: tall/2 - 2.6}
+  ridge_v = chamfer edges(ridge.side(3), ridge.top), edges(ridge.side(3), ridge.bottom) 1.9
+  // latch: springy strip, barb over the nose, thumb tab to let go
+  strip = add stroke([x1 - 1, -6.4], [strip_x + hook_t/2, -6.4], [strip_x + hook_t/2, 9], [strip_x + 6, 13], w: hook_t, r: 2.5, h: tall, round: true) at {x: 0, y: 0, z: 0}
+  barb  = add polygon([strip_x + 0.5, 4.4], [nose_x - grab, 4.4], [nose_x - grab, 5.2], [strip_x + 0.5, 9.2], h: tall) at {x: 0, y: 0, z: 0}
+}
+
+check single_solid(clip)
+check min_wall(clip) >= 1.6
+check width(clip.ridge) >= bag_w + 4
+check fits_bed(clip, bed: size(220, 220, 250))
+check looks("a slim hairpin bag clip with a latch at the tip")
+
+fixed clip.lower.side(1)
+loadcase closing { load 144 mm * sin(open) on clip.upper.side(5) toward -y }
+loadcase latch { load 1.5 mm on clip.barb.side(2) toward +x }
+loadcase held { load 10 N on clip.barb.side(1) toward +y }
+check flex_strain(clip, case: closing) <= 0.02
+check flex_strain(clip, case: latch) <= 0.02
+check safety_factor(clip, case: held) >= 2

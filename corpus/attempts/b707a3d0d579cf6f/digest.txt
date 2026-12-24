@@ -1,0 +1,96 @@
+swim_fish: Desk toy: turn the crank and a six-piece fish swims, a wave running from head to tail
+built in 8576 ms, 11 parts, 1 error, 0 warnings (2 accepted); 3 of 15 checks FAILED, 8 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0573 base.waves (each with its fix under `problems` at the end)
+
+part base (PETG): 136 x 62 x 67 mm (x -60..76, y -31..31, z 0..67), 66,604.7 mm³, 27 faces, 3 holes or loops through
+  waves   polygon(…, …, …, spline(…, …, …, …, …, …, …, …, …, …, …), …, h: 3)                                FAILED (see problems)
+  (7 more features built; --detail base lists them)
+
+part axle (steel, machined): 133 x 3 x 3 mm (x -57.7..75.3, y -1.5..1.5, z 57.5..60.5), 940.1 mm³, 3 faces
+  wire  cylinder d3 h133 at … along +x        +940.1 mm³  [x -57.7..75.3, y -1.5..1.5, z 57.5..60.5]
+
+part shaft (PETG, printed): 151.6 x 62 x 62 mm (x -69..82.6, y -31..31, z 4..66), 38,358.5 mm³, 27 faces, 2 holes or loops through
+  (18 more features built; --detail shaft lists them)
+
+part knob (PETG, printed): 27.8 x 16 x 16 mm (x 76.8..104.6, y -8..8, z 48..64), 3,067.5 mm³, 8 faces
+  (4 features built; --detail knob lists them)
+
+part pin (PETG, printed): 5.6 x 23 x 5.6 mm (x -65.8..-60.2, y -13..10, z 32.2..37.8), 314.1 mm³, 5 faces
+  (2 features built; --detail pin lists them)
+
+part head (PETG, printed): 42 x 28.566 x 95.476 mm (x -76..-34, y -14.592..13.974, z 25.335..120.811), 27,186.5 mm³, 29 faces, 1 hole or loop through
+  (7 features built; --detail head lists them)
+
+part seg2 (PETG, printed): 21.7 x 31.039 x 108.534 mm (x -33..-11.3, y -17.062..13.977, z 25.045..133.579), 19,376.5 mm³, 24 faces, 1 hole or loop through
+  (6 features built; --detail seg2 lists them)
+
+part seg3 (PETG, printed): 21.7 x 23.626 x 108.28 mm (x -11..10.7, y -12.322..11.303, z 25.701..133.981), 15,932.6 mm³, 24 faces, 1 hole or loop through
+  (6 features built; --detail seg3 lists them)
+
+part seg4 (PETG, printed): 21.7 x 31.317 x 91.55 mm (x 11..32.7, y -15.36..15.957, z 24.791..116.341), 11,635.1 mm³, 19 faces, 1 hole or loop through
+  (5 features built; --detail seg4 lists them)
+
+part seg5 (PETG, printed): 21.7 x 31.478 x 87.958 mm (x 33..54.7, y -16.266..15.212, z 24.659..112.617), 8,661.2 mm³, 19 faces, 1 hole or loop through
+  (5 features built; --detail seg5 lists them)
+
+part seg6 (PETG, printed): 42 x 21.388 x 99.816 mm (x 55..97, y -11.443..9.946, z 25.661..125.478), 7,047.3 mm³, 42 faces, 1 hole or loop through
+  (7 more features built; --detail seg6 lists them)
+
+checks
+  FAIL  safety_factor(shaft) >= 2  (safety_factor(shaft) is 1.75 (against PETG yield 30 MPa in the peak's direction; peak 17.2 MPa at (-34.9, -3.4, 34.7), on `web1.side`) in case main [FEA: 25,281 quadratic tets, 3046 ms; it is not a clean beam, plate or pressure vessel (`shaft.tip` faces several ways: a beam needs a flat end)]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `shaft` about 1.07× deeper in the direction it bends near (-34.9, -3.4, 34.7) (stress goes as 1/depth²), or shorten the span, or add a rib along it; it is strained across the layers: print it on its side, `part shaft print: -y` (the layers then run along it, 32 → 48 MPa))  [C0303]
+  FAIL  safety_factor(seg6) >= 2  (safety_factor(seg6) is 1.64 (against PETG yield 31.2 MPa in the peak's direction; peak 19 MPa at (78.9, 0.3, 110), where `fin_up.side(-x)` meets `fin_up.corner(-x+y)`) in case main [FEA: 27,073 quadratic tets, 5124 ms; it is held in part by something that only pushes (`rests`)]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `seg6` about 1.11× deeper in the direction it bends near (78.9, 0.3, 110) (stress goes as 1/depth²), or shorten the span, or add a rib along it; it is strained across the layers: print it on its side, `part seg6 print: -y` (the layers then run along it, 32 → 48 MPa))  [C0303]
+  pass  safety_factor(base) >= 2  (safety_factor(base) is 31.1 (against PETG yield 30.8 MPa in the peak's direction; peak 0.99 MPa at (71.8, 11, 41.4), on `seat_c.side`) in case main [FEA: 12,342 quadratic tets, 1020 ms; it is not a clean beam, plate or pressure vessel (5.03 mm out from where it is … [more: --detail all]
+  skip  gap(shaft, seg6, pose: "shaft={0 * 45}") >= 0.1  (`shaft={0 * 45}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  skip  gap(shaft, seg6, pose: "shaft={1 * 45}") >= 0.1  (`shaft={1 * 45}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  skip  gap(shaft, seg6, pose: "shaft={2 * 45}") >= 0.1  (`shaft={2 * 45}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  skip  gap(shaft, seg6, pose: "shaft={3 * 45}") >= 0.1  (`shaft={3 * 45}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  skip  gap(shaft, seg6, pose: "shaft={4 * 45}") >= 0.1  (`shaft={4 * 45}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  skip  gap(shaft, seg6, pose: "shaft={5 * 45}") >= 0.1  (`shaft={5 * 45}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  skip  gap(shaft, seg6, pose: "shaft={6 * 45}") >= 0.1  (`shaft={6 * 45}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  skip  gap(shaft, seg6, pose: "shaft={7 * 45}") >= 0.1  (`shaft={7 * 45}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  pass  single_solid(seg6)  [C0101]
+  pass  single_solid(shaft)  [C0101]
+  pass  fits_bed(shaft, bed: size(180, 180, 180))  [C0102]
+  FAIL  assembly_order()  (`base`, `axle`, `shaft`, `knob`, `head`, `seg2`, `seg3`, `seg4`, `seg5`, `seg6` cannot be put together in any order found, by themselves or some of them first as one piece (1260 ms): `axle` finds no way out past the rest; `knob` finds no way out past the rest; `seg6` finds no way out past the rest; `seg5` finds no way out past the rest; `seg4` finds no way out past the rest; `seg3` finds no way out past the rest; `seg2` finds no way out past the rest; `head` finds no way out past the rest; `shaft` finds no way out past the rest. Open a way in for one of them, or change which part holds which)  [C0111]
+note[N0311] mechanism: driven by `shaft` from 0° to 360°, round and round; `head` ranges -8.2° to 1.3°; turns back at -8.2° at `shaft` = 143.8°, 1.3° at … [more: --detail N0311]
+note[N0300] motion: `shaft` hinge about -x through (0, 0, 35), 0..360° (with `head` following in steps, 0° a turn, `seg2` following in steps, 0° a turn, `seg3` … [more: --detail N0300]
+note[N0102] stands on the table (z 0) on: `base.plate` within x -60..76, y -31..31; `base.wall_c` within x 73.3..76, y -29..29
+note[N0202] bill of materials: make base (84.6 g PETG, 66.6 cm³), axle (7.4 g Steel S235, 0.9 cm³), shaft (48.7 g PETG, 38.4 cm³), knob (3.9 g PETG, 3.1 cm³), … [more: --detail N0202]
+note[N0110] gaps between parts: `base` to `axle` 0.1 mm at the closest, near (70.3, 0.1, 57.5); `base` to `shaft` 0.24 mm at the closest, near (75.6, -12.6, … [more: --detail N0110]
+note[N0590] accepted W0751 `shaft` ("the 4 mm pin hole bridges by itself"): `shaft` lying on its +x side needs support under 28.7 mm²: `pin_way.side` overhangs … [more: --detail N0590]
+note[N0590] accepted W0755 ("slicer compensates the first layer by 0.2 mm"): 8 parts have a sharp bottom edge in a close fit, where the first layer flares out … [more: --detail N0590]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 3 loads, 4 supports; the loads add up to 70 N toward +y
+    force 20 N over shaft.knob_way (130.3 mm², 1 face) toward +y on `shaft`, along the face: it drags on it and does not push into it
+    force 10 N over seg6.fin_up.top (38.1 mm², 1 face) toward +y on `seg6`, along the face: it drags on it and does not push into it
+    force 40 N over base.seat_c (672.9 mm², 1 face) toward +y on `base`
+    fixed shaft.tip on `shaft` (702 mm², 3 faces, facing (-0.995, -0.059, 0.084))
+    fixed seg6.bore on `seg6` (131.4 mm², 1 face, facing several ways)
+    rests on seg6.arm.side(2) on `seg6` (132 mm², 1 face, facing +y tilted 2° toward -z)
+    fixed base.plate.bottom on `base` (8,387 mm², 1 face, facing -z)
+
+problems
+error[E0573] base.waves: the spline through these points crosses itself near [24.1, 14.8]; move the points apart or add points where it loops
+  --> design.weave:37:53
+   |  waves  = add polygon([-52, 0], [68, 0], [68, 12], spline([58, 17], [48, 12], [38, 7], [28, 12], [18, 17], [8, 12], [-2, 7], [-12, 12], [-22, 17], [-32, 12], [-42, 7]), [-52, 12], h: 3) at [{x: 0, y: -25, z: 0}, {x: 0, y: 28, z: 0}] along -y
+   |                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move the points there apart, or space them more evenly (a short step beside a long one makes it loop)
+summarised: the full digest is 26967 characters, over the budget of 8000; shortened: long notes, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 0 warnings; 3 of 15 checks FAILED; 8 checks NOT RUN (`skip` under `checks` says why); first error[E0573] base.waves; fix: move the points there apart, or space them more evenly (a short step beside a long one makes it loop); all of them, with fixes, under `problems` above
+wrote o.png (4 views, drawn on the CPU in 214 ms)
+note[N0300] motion: `shaft` hinge about -x through (0, 0, 35), 0..360° (with `head` following in steps, 0° a turn, `seg2` following in steps, 0° a turn, `seg3` following in steps, 0° a turn, `seg4` following in steps, 0° a turn, `seg5` following in steps, 0° a turn, `seg6` following in steps, 0° a turn): moves freely, hits nothing
+swim_fish: Desk toy: turn the crank and a six-piece fish swims, a wave running from head to tail
+built in 2365 ms, 11 parts, 1 error, 0 warnings (2 accepted); 3 of 15 checks FAILED, 8 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  safety_factor(shaft) >= 2  (safety_factor(shaft) is 1.75 (against PETG yield 30 MPa in the peak's direction; peak 17.2 MPa at (-34.9, -3.4, 34.7), on `web1.side`) in case main [FEA: 25,281 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (`shaft.tip` faces several ways: a beam needs a flat end)]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `shaft` about 1.07× deeper in the direction it bends near (-34.9, -3.4, 34.7) (stress goes as 1/depth²), or shorten the span, or add a rib along it; it is strained across the layers: print it on its side, `part shaft print: -y` (the layers then run along it, 32 → 48 MPa))  [C0303]
+  FAIL  safety_factor(seg6) >= 2  (safety_factor(seg6) is 1.64 (against PETG yield 31.2 MPa in the peak's direction; peak 19 MPa at (78.9, 0.3, 110), where `fin_up.side(-x)` meets `fin_up.corner(-x+y)`) in case main [FEA: 27,073 quadratic tets, from the cache; it is held in part by something that only pushes (`rests`)]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `seg6` about 1.11× deeper in the direction it bends near (78.9, 0.3, 110) (stress goes as 1/depth²), or shorten the span, or add a rib along it; it is strained across the layers: print it on its side, `part seg6 print: -y` (the layers then run along it, 32 → 48 MPa))  [C0303]
+  FAIL  assembly_order()  (`base`, `axle`, `shaft`, `knob`, `head`, `seg2`, `seg3`, `seg4`, `seg5`, `seg6` cannot be put together in any order found, by themselves or some of them first as one piece (492 ms): `axle` finds no way out past the rest; `knob` finds no way out past the rest; `seg6` finds no way out past the rest; `seg5` finds no way out past the rest; `seg4` finds no way out past the rest; `seg3` finds no way out past the rest; `seg2` finds no way out past the rest; `head` finds no way out past the rest; `shaft` finds no way out past the rest. Open a way in for one of them, or change which part holds which)  [C0111]
+error[E0573] base.waves: the spline through these points crosses itself near [24.1, 14.8]; move the points apart or add points where it loops
+  --> design.weave:37:53
+   |  waves  = add polygon([-52, 0], [68, 0], [68, 12], spline([58, 17], [48, 12], [38, 7], [28, 12], [18, 17], [8, 12], [-2, 7], [-12, 12], [-22, 17], [-32, 12], [-42, 7]), [-52, 12], h: 3) at [{x: 0, y: -25, z: 0}, {x: 0, y: 28, z: 0}] along -y
+   |                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move the points there apart, or space them more evenly (a short step beside a long one makes it loop)
+wrote p.png (1 view, drawn on the CPU in 163 ms)
+wrote q.png (2 views, drawn on the CPU in 121 ms)

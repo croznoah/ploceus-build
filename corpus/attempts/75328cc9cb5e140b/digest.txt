@@ -1,0 +1,82 @@
+bag_bracket: Bent steel strap that straddles a ceiling beam and carries a 14 kg punching bag
+built in 429 ms, 2 parts, 1 error, 2 warnings; 2 of 9 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0205 eye, W0521 bracket.eye, W0766 bracket (each with its fix under `problems` at the end)
+
+part beam (reference, pine): 60 x 300 x 160 mm (x -30..30, y -150..150, z 0..160), 2,869,609 mm³, 8 faces, 2 holes or loops through
+  (2 features built; --detail beam lists them)
+
+part bracket (s235, sheet): 67 x 90 x 128 mm (x -33.5..33.5, y -45..45, z -33..95), 82,374.6 mm³, 23 faces, 5 holes or loops through
+  (4 more features built; --detail bracket lists them)
+
+checks
+  pass  single_solid(bracket)  [C0101]
+  FAIL  makeable(bracket)  (`bracket`, bent from sheet: 2 bends tighter than Steel S235 takes: 4 mm inside, where 3 mm sheet needs 4.5 mm or it cracks)  [C0109]
+  pass  safety_factor(bracket, case: double) >= 4  (safety_factor(bracket, case: double) is 5.45 (against Steel S235 yield 235 MPa in the peak's direction; peak 43.1 MPa at (-1.7, -6.5, -33), where `body.side(2)` meets `eye.bore`) in case double [FEA: 23,124 quadratic tets, 355 ms; it is not a … [more: --detail all]
+  pass  safety_factor(bracket, case: swing) >= 3  (safety_factor(bracket, case: swing) is 3.63 (against Steel S235 yield 235 MPa in the peak's direction; peak 64.7 MPa at (-1.7, -6.5, -33), where `body.side(2)` meets `eye.bore`) in case swing [FEA: 23,124 quadratic tets, 341 ms; it is not a clean … [more: --detail all]
+  pass  safety_factor(bracket, case: along_beam) >= 2  (safety_factor(bracket, case: along_beam) is 3.07 (against Steel S235 yield 235 MPa in the peak's direction; peak 76.5 MPa at (0, -6.8, -33), where `body.side(2)` meets `eye.bore`) in case along_beam [FEA: 23,124 quadratic tets, 405 ms; it is … [more: --detail all]
+  pass  safety_factor(bracket, case: across_beam) >= 2  (safety_factor(bracket, case: across_beam) is 3.16 (against Steel S235 yield 235 MPa in the peak's direction; peak 74.4 MPa at (-33.5, 24.3, 63), on `body.side(1)`) in case across_beam [FEA: 23,124 quadratic tets, 412 ms; it is not a clean … [more: --detail all]
+  FAIL  safety_factor(bracket, case: person) >= 1.5  (safety_factor(bracket, case: person) is 1.34 (against Steel S235 yield 235 MPa in the peak's direction; peak 175 MPa at (-1.7, -6.5, -33), where `body.side(2)` meets `eye.bore`) in case person [FEA: 23,124 quadratic tets, 399 ms; it is not a clean beam, plate or pressure vessel (it is held by `bracket.bolts`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end)]; fix: make `bracket` about 1.06× deeper in the direction it bends near (-1.7, -6.5, -33) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  pass  deflection(bracket, case: swing) <= 0.5 mm  (deflection(bracket, case: swing) is 0.037 mm at (0, -6.8, -31.5) in case swing [FEA: 23,124 quadratic tets, 341 ms; it is not a clean beam, plate or pressure vessel (it is held by `bracket.bolts`, round or many-sided faces (holes, pins, a whole … [more: --detail all]
+  pass  gap(bracket, beam) >= 0.2  (gap(bracket, beam) is 0.5 mm at the closest, near (30.3, 33, 95), between `bracket.body` and `beam.body`)  [C0202]
+note[N0200] screws: M12 through `bracket.eye` x1 first bite into `beam` 33 mm below the hole's face (through 3 mm of `bracket`, then a 30 mm gap)
+note[N0201] hardware: 2x M10x90 hex bolt at `bracket.bolts`: 90 mm long from under the head; held by a lock nut and washer against `bracket`, 67 mm from the face it goes in at, 9 mm of the bolt past it
+note[N0201] hardware: 1x M12 eye bolt at `bracket.eye`
+note[N0202] bill of materials: make bracket (646.6 g Steel S235, 82.4 cm³); buy 2x M10x90 hex bolt (through the beam), 4x M10 washer (on the M10x90 hex bolt), … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `bracket`: 12 (8 along z within [x -33.5..33.5, y -45..45, z -26..83]; 4 along y [x -33.5, y … [more: --detail N0111]
+note[N0110] gaps between parts: `beam` to `bracket` 0.5 mm at the closest, near (30.3, -44.9, 54.3)
+note[N0760] making: `bracket`, bent from sheet, of Steel S235: 3 mm sheet, 2 bends, 311.1 × 90 mm flat; one thickness, holes and strips wide enough
+note[N0600] structural: `bracket` case double, FEA: 23,124 quadratic tets, 355 ms: deflection 0.0244 mm at (0, -6.8, -31.5) toward (0.002, 0.001, -1); stress … [more: --detail N0600]
+note[N0600] structural: `bracket` case swing, FEA: 23,124 quadratic tets, 341 ms: deflection 0.0366 mm at (0, -6.8, -31.5) toward (0.002, 0.001, -1); stress … [more: --detail N0600]
+note[N0600] structural: `bracket` case along_beam, FEA: 23,124 quadratic tets, 405 ms: deflection 0.0323 mm at (0.6, -14.8, -31.5) toward (0.002, 0.088, … [more: --detail N0600]
+note[N0600] structural: `bracket` case across_beam, FEA: 23,124 quadratic tets, 412 ms: deflection 0.205 mm at (-6.8, 0, -30) toward +x tilted 6.2° toward -z; … [more: --detail N0600]
+note[N0600] structural: `bracket` case person, FEA: 23,124 quadratic tets, 399 ms: deflection 0.0993 mm at (0, -6.8, -31.5) toward (0.002, 0.001, -1); stress … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case double: 1 load, 1 support; the loads add up to 274.586 N toward -z
+    force 274.586 N over bracket.body.side(-z) (757.1 mm², 1 face) toward -z on `bracket`
+    fixed bracket.bolts on `bracket` (414.7 mm², 1 face, facing several ways)
+  case swing: 1 load, 1 support; the loads add up to 411.879 N toward -z
+    force 411.879 N over bracket.body.side(-z) (757.1 mm², 1 face) toward -z on `bracket`
+    fixed bracket.bolts on `bracket` (414.7 mm², 1 face, facing several ways)
+  case along_beam: 3 loads, 1 support; the loads add up to 291.243 N toward +y tilted 45° toward -z
+    force 205.94 N over bracket.body.side(-z) (757.1 mm², 1 face) toward -z on `bracket`
+    force 205.94 N over bracket.body.side(-z) (757.1 mm², 1 face) toward +y on `bracket`, its middle 43 mm off that, which twists it with 8.855 N·m
+    fixed bracket.bolts on `bracket` (414.7 mm², 1 face, facing several ways)
+  case across_beam: 3 loads, 1 support; the loads add up to 291.243 N toward +x tilted 45° toward -z
+    force 205.94 N over bracket.body.side(-z) (757.1 mm², 1 face) toward -z on `bracket`
+    force 205.94 N over bracket.body.side(-z) (757.1 mm², 1 face) toward +x on `bracket`, its middle 43 mm off that, which twists it with 8.855 N·m
+    fixed bracket.bolts on `bracket` (414.7 mm², 1 face, facing several ways)
+  case person: 1 load, 1 support; the loads add up to 1117.958 N toward -z
+    force 1117.958 N over bracket.body.side(-z) (757.1 mm², 1 face) toward -z on `bracket`
+    fixed bracket.bolts on `bracket` (414.7 mm², 1 face, facing several ways)
+
+problems
+error[E0205] feature `eye` has the same name as a `param` or `let` of the design
+  --> design.weave:27:3
+   |  eye   = cut hole(M12 clearance) on body.side(-z) at {x: 0, y: 0} through 5
+   |  ^^^
+   = fix: rename the feature, or the `param` or `let`
+warning[W0521] bracket.eye: the M12 screws through `bracket.eye` cross a 30 mm gap before they reach `beam`: nothing holds them there
+  --> design.weave:24:6
+   = fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it
+warning[W0766] bracket: `bracket` (Steel S235, bent from sheet): 2 bends tighter than Steel S235 takes: 4 mm inside, where 3 mm sheet needs 4.5 mm or it cracks
+  --> design.weave:24:6
+   = fix: 4.5 mm inside and 7.5 mm outside
+summarised: the full digest is 10158 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 2 of 9 checks FAILED; first error[E0205] eye; fix: rename the feature, or the `param` or `let`; all of them, with fixes, under `problems` above
+bag_bracket: Bent steel strap that straddles a ceiling beam and carries a 14 kg punching bag
+built in 27 ms, 2 parts, 1 error, 2 warnings; 2 of 9 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  makeable(bracket)  (`bracket`, bent from sheet: 2 bends tighter than Steel S235 takes: 4 mm inside, where 3 mm sheet needs 4.5 mm or it cracks)  [C0109]
+  FAIL  safety_factor(bracket, case: person) >= 1.5  (safety_factor(bracket, case: person) is 1.34 (against Steel S235 yield 235 MPa in the peak's direction; peak 175 MPa at (-1.7, -6.5, -33), where `body.side(2)` meets `eye.bore`) in case person [FEA: 23,124 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (it is held by `bracket.bolts`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end)]; fix: make `bracket` about 1.06× deeper in the direction it bends near (-1.7, -6.5, -33) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+error[E0205] feature `eye` has the same name as a `param` or `let` of the design
+  --> design.weave:27:3
+   |  eye   = cut hole(M12 clearance) on body.side(-z) at {x: 0, y: 0} through 5
+   |  ^^^
+   = fix: rename the feature, or the `param` or `let`
+warning[W0521] bracket.eye: the M12 screws through `bracket.eye` cross a 30 mm gap before they reach `beam`: nothing holds them there
+warning[W0766] bracket: `bracket` (Steel S235, bent from sheet): 2 bends tighter than Steel S235 takes: 4 mm inside, where 3 mm sheet needs 4.5 mm or it cracks
+wrote a.png (1 view, drawn on the CPU in 85 ms)
+wrote b.png (2 views, drawn on the CPU in 40 ms)
+wrote c.png (1 view, drawn on the CPU in 74 ms)

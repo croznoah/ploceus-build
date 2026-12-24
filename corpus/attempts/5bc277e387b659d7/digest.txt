@@ -1,0 +1,42 @@
+bag_bracket: Bent steel strap that straddles a ceiling beam and carries a 14 kg punching bag
+built in 9 ms, 2 parts, 1 error, 1 warning
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0514 bracket.bolts, W0521 bracket.eye (each with its fix under `problems` at the end)
+
+part beam (reference, pine): 60 x 300 x 160 mm (x -30..30, y -150..150, z 0..160), 2,869,609 mm³, 8 faces, 2 holes or loops through
+  body   box 60x300x160 at …                     +2,880,000 mm³  [x -30..30, y -150..150, z 0..160]
+  bores  hole d10.5 on body.side(+x) through x2   −10,390.8 mm³  [x -30..30, y -30.25..30.25, z 64.75..75.25]
+
+part bracket (s235, sheet): 67 x 90 x 128 mm (x -33.5..33.5, y -45..45, z -33..95), 83,793.1 mm³, 16 faces, 1 hole or loop through
+  body     stroke 4 points w3 h90 at … along -y               +84,315.3 mm³  [x -33.5..33.5, y -45..45, z -33..95]
+  bolts    hole d11 (M10 clearance)                          FAILED (see problems)
+  eye      hole d13.5 (M12 clearance) on body.side(-z) at … through 5        −429.4 mm³  [x -6.75..6.75, y -6.75..6.75, z -33..-30]
+  round_l  fillet 12 on 1 edge                                    −92.7 mm³
+note[N0200] screws: M12 through `bracket.eye` x1 first bite into `beam` 33 mm below the hole's face (through 3 mm of `bracket`, then a 30 mm gap)
+note[N0201] hardware: 1x M12 eye bolt at `bracket.eye`
+note[N0202] bill of materials: make bracket (657.8 g Steel S235, 83.8 cm³); buy 2x M10x90 hex bolt (through the beam), M12 eye bolt (bag hangs here); not made here (reference) beam
+note[N0111] sharp outside edges running into the rounds on `bracket`: 4 (2 along z [x -33.5, y 45, z -26..83] [x -30.5, y 45, z -26..83]; 2 along y [x -33.5, y -45..33, z 95] [x -30.5, y -45..33, z 95])
+note[N0110] gaps between parts: `beam` to `bracket` 0.5 mm at the closest, near (30.3, -19.8, 70)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case double: 1 load, 0 supports; the loads add up to 274.68 N toward -z
+    force 274.68 N over bracket.body.side(-z) (757.1 mm², 1 face) toward -z on `bracket`
+
+problems
+error[E0514] bracket.bolts: `body` has no face `side(+x)`
+  --> design.weave:26:38
+   |  bolts = cut hole(M10 clearance) on body.side(+x) at [{y: -bolt_gap/2, z: bolt_up}, {y: bolt_gap/2, z: bolt_up}] through
+   |                                     ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(3)` (tried: it builds)? (it faces +x)
+warning[W0521] bracket.eye: the M12 screws through `bracket.eye` cross a 30 mm gap before they reach `beam`: nothing holds them there
+  --> design.weave:24:6
+   |  part bracket material s235 made: sheet {
+   |       ^^^^^^^
+   = fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it
+   = may only come from `bracket.bolts` failing: fix that first, then look at this again
+end: 1 error, 1 warning; first error[E0514] bracket.bolts; fix: did you mean `body.side(3)` (tried: it builds)? (it faces +x); all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 42 ms)
+16:    side_h = cut hole(d: 4) on base.side(-y) at {z: 10} through wall
+17:    deep_h = cut cylinder(d: 4) on base.side(+x) at {z: 10} through 12
+25:  //         gear, snap_hook(w:,overlap:,release:) on <face> toward +y [mirror y] (opts: t:,l:,lead:; flex room behind),
+35:  //   `on <face> at {x, y}` uses world coordinates on that face plane.

@@ -281,7 +281,7 @@ impl Ev {
             } else if n == "min_wall" {
                 format!("{} is {}{}", check_text(lhs), ploceus_lang::units::show(v, dim), self.measure_wall(args))
             } else if n == "tip_angle" {
-                format!("{} is {} deg{}", check_text(lhs), trim((v.to_degrees() * 10.0).round() / 10.0), if v < 0.0 { " (its centre of mass is outside its footprint: it falls over as it stands)" } else { "" })
+                format!("{} is {} deg{}", check_text(lhs), trim((v.to_degrees() * 10.0).round() / 10.0), if v < 0.0 { " (its centre of mass is outside its footprint: it falls over as it stands)" } else { "" }) + &self.stands_on(args)
             } else if crate::printing::MEASURES.contains(&n.as_str()) {
                 let note = args.iter().find(|a| a.name.is_none()).and_then(|a| self.measure_target(&a.value).ok()).map_or(String::new(), |(pm, _)| crate::printing::measure_note(n, pm));
                 let v = if dim == Dim::LENGTH || dim == Dim::AREA { v.round() } else { (v * 1e7).round() / 1e7 };

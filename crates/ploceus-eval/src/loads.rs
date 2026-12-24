@@ -1012,7 +1012,11 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
             }
             let bare = matches!(v, Value::Num(_, None));
             let v = if moved.is_some() { Value::Num(1.0, Some(Dim::FORCE)) } else { v };
+            // (`torque k * 0.2 N*m`: the unit went to the last number alone.)
+            let odd = matches!(&v, Value::Num(_, Some(d)) if !d.named());
             let (mag, is_mass) = magnitude(kind, &v).map_err(|m| vec![Diag::error("E0640", m, value.span).fix(match kind {
+                "torque" if odd => "a unit belongs to the number just before it: put the sum in brackets, `torque (a / b) N*m on shaft.end`, or give the params their units",
+                _ if odd => "a unit belongs to the number just before it: put the sum in brackets, `load (a / b) N on shelf.top`, or give the params their units",
                 "pressure" => "e.g. `pressure 0.2 MPa on tank.inside`",
                 "torque" => "e.g. `torque 2 N*m on shaft.end around +z`",
                 _ => "e.g. `load 20 N at hook.tip toward -z`, or a weight: `load 2 kg on shelf.top`",
@@ -1111,13 +1115,13 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
             };
             let high = match clause("height") {
                 None => Vec3::ZERO,
-                Some(e) if !is_mass => return Err(vec![Diag::error("E0640", "`height` is how far the middle of a weight is from the face it sits on, and this is no weight", e.span).fix("give it in kg or g: `load 1.2 kg on deck.top height 35 mm`; a force acts where it is put")]),
+                Some(e) if kind != LoadKind::Force || moved.is_some() => return Err(vec![Diag::error("E0640", format!("`height` is how far off the face a weight or a force acts, and this is {}", if moved.is_some() { "how far it is pushed".to_string() } else { if kind == LoadKind::Torque { "a torque".into() } else { "a pressure".into() } }), e.span).fix("`load 1.2 kg on deck.top height 35 mm`, `load 20 N on deck.top height 35 mm toward +x`")]),
                 Some(e) => match r.eval(e).map_err(err1)? {
                     Value::Num(x, d) if x >= 0.0 && d.is_none_or(|d| d == Dim::LENGTH || d.is_none()) => match normal {
                         Some(n) => n * x,
-                        None => return Err(vec![Diag::error("E0640", "a weight has a height over flat faces, and these look every way", e.span).fix("name the flat face it sits on")]),
+                        None => return Err(vec![Diag::error("E0640", "a height is over flat faces, and these look every way", e.span).fix("name the flat face it sits on, or is held by")]),
                     },
-                    v => return Err(vec![Diag::error("E0640", format!("`height` takes how far the middle of the weight is from the face, got {}", v.describe()), e.span).fix("e.g. `load 1.2 kg on deck.top height 35 mm`")]),
+                    v => return Err(vec![Diag::error("E0640", format!("`height` takes how far off the face it acts, got {}", v.describe()), e.span).fix("e.g. `load 1.2 kg on deck.top height 35 mm`")]),
                 },
             };
             let load = Load { kind, part: r.ev.parts[part].name.clone(), what: match &target.kind { ExprKind::List(v) if spread => v.iter().map(crate::expr::render).collect::<Vec<_>>().join(" and "), _ => crate::expr::render(target) }, point, faces, spread, direction, magnitude: mag, moved, bare, weight: is_mass, high, of_height: false, text, span: l.span };
@@ -1151,9 +1155,9 @@ pub fn digest_lines(m: &crate::Model) -> String {
                     total = total + l.resultant();
                     let how = l.moved.map_or(String::new(), |d| if c.refused.is_some() { format!(" (to push it {} mm: not worked out)", trim(d)) } else { format!(" (what pushing it {} mm takes)", trim(d)) });
                     let twist = l.high.cross(l.resultant()).length();
-                    let high = if l.high == Vec3::ZERO { String::new() } else { format!(", its middle {} mm off that{}", trim((l.high.length() * 100.0).round() / 100.0), if twist > 1e-6 * l.magnitude { format!(", which twists it with {}", show(twist, Dim::TORQUE)) } else { String::new() }) };
+                    let high = if l.high == Vec3::ZERO { String::new() } else { format!(", acting {} mm off that{}", trim((l.high.length() * 100.0).round() / 100.0), if twist > 1e-6 * l.magnitude { format!(", which twists it with {}", show(twist, Dim::TORQUE)) } else { String::new() }) };
                     // (Glue and friction do that; a thing that sits on the face does not.)
-                    let drags = if l.spread && !l.weight && l.faces.as_ref().is_some_and(|f| f.normal.length() > 0.5 && f.normal.dot(l.direction).abs() < 0.05) { ", along the face: it drags on it and does not push into it" } else { "" };
+                    let drags = if l.spread && !l.weight && l.faces.as_ref().is_some_and(|f| f.normal.length() > 0.5 && f.normal.dot(l.direction).abs() < 0.05) { ", along the face: it drags on it and does not push into it" } else if l.spread && !l.weight && l.faces.as_ref().is_some_and(|f| !f.normals.is_empty() && f.normals.iter().all(|n| n.dot(l.direction).abs() < 0.05)) { ", along those walls, as a thread or glue pulls: a thing that pushes there sits on a floor or a shoulder, so name that face" } else { "" };
                     format!("force {}{how} {on} toward {} on `{}`{high}{drags}", show(l.magnitude, Dim::FORCE), dir_text(l.direction), l.part)
                 }
                 LoadKind::Pressure => {

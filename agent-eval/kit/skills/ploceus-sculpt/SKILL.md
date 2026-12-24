@@ -1,6 +1,6 @@
 ---
 name: ploceus-sculpt
-description: Shaping a whole part and decorating curved faces in Ploceus - `bend`, `twist`, `bulge` and `pinch` a part as it is (a strap curled up at one end, a twisted vase, a waisted handle); lettering and outlines wrapped round a cylinder, cone or ball (a name round a mug, a badge on a dome); textures over a whole face in one line (`knurl`, `dimples`, `bumps`). Load when a part should curve or twist as a whole, when text or a logo goes on a round face, or when a grip or surface texture is asked for.
+description: Shaping a whole part and decorating curved faces in Ploceus - `bend`, `twist`, `bulge` and `pinch` a part as it is (a strap curled up at one end, a twisted vase, a waisted handle); lettering and outlines wrapped round a cylinder, cone or ball (a name round a mug, a badge on a dome); textures over a whole face in one line (`knurl`, `dimples`, `bumps`). Load for text or a logo on a round face, a surface texture, or a finished part that must curl or twist as a whole. Not for organic forms (handles, animals, bottles): those are `loft`, `sweep` and `ellipsoid`, in ploceus-freeform.
 ---
 
 # Bend, twist, bulge, pinch

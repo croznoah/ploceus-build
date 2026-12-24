@@ -1,0 +1,82 @@
+not exported: the build has 2 errors, so what failed is missing from the files. Fix it, or add --allow-partial to export what was built
+stool: Flat-pack kids stool: three slotted parts from one 600 x 600 x 15 birch plywood sheet
+built in 31 ms, 3 parts, 2 errors, 3 warnings; 4 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0560 leg_a.halflap, E0560 leg_b.halflap, W0598 leg_a.relief, W0520 leg_a, W0598 leg_b.relief (each with its fix under `problems` at the end)
+
+part leg_a (plywood, cut): 360.242 x 15 x 259.5 mm (x -180.121..180.121, y -7.5..7.5, z 0..259.5), 938,909 mm³, 48 faces
+  body     polygon 16 points h15 at … along -y                 +939,217 mm³  [x -180.12..180.12, y -7.5..7.5, z 0..259.5]
+  halflap  routed_box(x: t + fit, y: t + 2, z: 2 * (zs - mid + 0.3), bit: bit)  FAILED (see problems)
+  relief   cylinder d6 h17 along -y x4                           −308.1 mm³  [x -94.24..94.24, y -7.5..7.5, z 244.12..249.24]
+
+part leg_b (plywood, cut): 15 x 360.242 x 259.5 mm (x -7.5..7.5, y -180.121..180.121, z 0..259.5), 938,909 mm³, 48 faces
+  body     polygon 16 points h15 at … along +x                 +939,217 mm³  [x -7.5..7.5, y -180.12..180.12, z 0..259.5]
+  halflap  routed_box(x: t + 2, y: t + fit, z: 2 * (mid - arch + 0.3), bit: bit)  FAILED (see problems)
+  relief   cylinder d6 h17 along +x x4                           −308.1 mm³  [x -7.5..7.5, y -94.24..94.24, z 244.12..249.24]
+
+part seat (plywood, cut): 354.558 x 354.558 x 15 mm (x -177.279..177.279, y -177.279..177.279, z 245..260), 1,096,211 mm³, 42 faces, 4 holes or loops through
+  body    rounded_box 280x280x15 r50 at … spin 45           +1,143,809 mm³  [x -177.28..177.28, y -177.28..177.28, z 245..260]
+  slot_x  routed_box(w: 50.4, d: 15.2 mm, h: 17 mm, bit: 6 mm) x2   −23,799.3 mm³  [x -91.24..91.24, y -8.64..8.64, z 245..260]
+  slot_y  routed_box(w: 15.2 mm, d: 50.4, h: 17 mm, bit: 6 mm) x2   −23,799.3 mm³  [x -8.64..8.64, y -91.24..91.24, z 245..260]
+
+checks
+  pass  makeable(leg_a, leg_b, seat)  (`leg_a` can be cut from sheet: 15 mm sheet, 360.2 × 259.5 mm flat, `leg_b` can be cut from sheet: 15 mm sheet, 360.2 × 259.5 mm flat, `seat` can be cut from sheet: 15 mm sheet, 354.6 × 354.6 mm flat)  [C0109]
+  pass  single_solid(leg_a, leg_b, seat)  [C0101]
+  pass  top(seat.body) == seat_h  (top(seat.body) is 260 mm)  [C0207]
+  pass  tip_angle(seat) >= 15  (tip_angle(seat) is 86.9 deg)  [C0210]
+note[N0305] stability: `leg_b` tips over if tilted 3.4 deg, over the edge of its footprint near x 8, y 0. A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower
+note[N0102] stands on the table (z 0) on: `leg_a.body` within x -175.1..175.1, y -7.5..7.5; `leg_b.body` within x -7.5..7.5, y -175.1..175.1
+note[N0202] bill of materials: make leg_a (638.5 g Birch plywood, 938.9 cm³), leg_b (638.5 g Birch plywood, 938.9 cm³), seat (745.4 g Birch plywood, 1096.2 cm³)
+note[N0110] gaps between parts: `leg_a` touches `seat` in 3 places: [x -100.1..-94.2, y -7.5..7.5, z 245], [x -35.8..35.8, y -7.5..7.5, z 245], [x 94.2..100.1, y -7.5..7.5, z 245]; `leg_b` touches `seat` in 3 places: [x -7.5..7.5, y -100.1..-94.2, z 245], [x -7.5..7.5, y 94.2..100.1, z 245], [x -7.5..7.5, y -35.8..35.8, z 245]
+note[N0760] making: `seat`, cut from sheet, of Birch plywood: 15 mm sheet, 354.6 × 354.6 mm flat; flat, cut straight through, holes and strips wide enough
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    rests on leg_a.body.bottom on `leg_a` (62,594 mm², 1 face, facing +y)
+
+problems
+error[E0560] leg_a.halflap: component `routed_box` has no parameter `x`
+  --> design.weave:28:28
+   |  halflap = cut routed_box(x: t + fit, y: t + 2, z: 2*(zs - mid + 0.3), bit: bit) at {x: 0, y: 0, z: mid - 0.3}
+   |                           ^
+   = fix: did you mean `w` (tried: as written it does not build here, so adapt it)?
+error[E0560] leg_b.halflap: component `routed_box` has no parameter `x`
+  --> design.weave:33:28
+   |  halflap = cut routed_box(x: t + 2, y: t + fit, z: 2*(mid - arch + 0.3), bit: bit) at {x: 0, y: 0, z: arch - (mid - arch + 0.3)}
+   |                           ^
+   = fix: did you mean `w` (tried: as written it does not build here, so adapt it)?
+warning[W0598] leg_a.relief: `leg_a` has a sliver after `relief`: face body.side(7) is a sliver only 5.6e-4 mm wide (8.4e-3 mm² over 30 mm of edge) (and 7 more like it)
+  --> design.weave:29:3
+   |  relief  = cut cylinder(d: bit, h: t + 2) at [for u in relief_u: {x: u, y: t/2 + 1, z: zs + q}] along -y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: two faces nearly line up or graze each other there: give them the same value so they meet exactly, or move one 0.05 mm or more so they clearly cross or clearly miss
+   = may only come from `leg_a.halflap` failing: fix that first, then look at this again
+warning[W0520] parts `leg_a` and `leg_b` overlap: 45000 mm³ of both, within x -7.5..7.5, y -7.5..7.5, z 45..245
+  --> design.weave:31:6
+   |  part leg_b material plywood made: cut {          // slot from the bottom
+   |       ^^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `leg_a.halflap` failing: fix that first, then look at this again
+warning[W0598] leg_b.relief: `leg_b` has a sliver after `relief`: face body.side(7) is a sliver only 5.6e-4 mm wide (8.4e-3 mm² over 30 mm of edge) (and 7 more like it)
+  --> design.weave:34:3
+   |  relief  = cut cylinder(d: bit, h: t + 2) at [for u in relief_u: {x: -t/2 - 1, y: u, z: zs + q}] along +x
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: two faces nearly line up or graze each other there: give them the same value so they meet exactly, or move one 0.05 mm or more so they clearly cross or clearly miss
+   = may only come from `leg_b.halflap` failing: fix that first, then look at this again
+end: 2 errors, 3 warnings; 4 checks pass; first error[E0560] leg_a.halflap; fix: did you mean `w` (tried: as written it does not build here, so adapt it)?; all of them, with fixes, under `problems` above
+ls: cannot access '/dev/shm/x': No such file or directory
+40:- `tip_angle(part)`, `tip_angle(part, with: phone)` or `with: [a, b]`: how far it can be tilted before it falls over, standing as modelled on its lowest points, with what it holds (reference parts) counted in. Negative means it falls over by itself. `check tip_angle(stand, with: phone) >= 10 deg`. Model it in the pose it is used in, and give the held object its real size and place. Masses come from each part's material; a part with none is taken as PLA, so a heavy held object counts too light.
+41-- `mass(part)`: the solid part's mass in its material (its own `material`, else the printer's, else PLA, said in the detail). `check mass(box) <= 80 g`.
+42-- `water_held(part)`: the water left standing on it after rinsing from above, as it sits on a flat counter, and where it pools. Water in a through-hole stays when the part sits flat on the counter (it has nowhere to go); it runs away only through a gap under the part (feet, a raised base, a channel out to the edge). `check water_held(soap_dish) <= 0.5 ml`.
+43-
+44-- `moves(part)`, `moves(part, load: 2 kg at part.tip)`: let go where it is modelled, with the other parts held fixed, how far it moves (mm, the most any point of it goes) before something holds it. For anything hung, pinned or resting on another part: a hook on a pegboard, a shelf on pins, a bracket on pegs, a lid on a box. The detail says what holds it and where, or how it comes loose ("it turns 76 deg about `board.panel` near (…) and falls clear of everything"). `check moves(hook, load: 2 kg at hook.tip) <= 1 mm`.
+45-  - `load:` a force (`20 N`) or the weight of a mass (`2 kg`, `500 g`), straight down unless `toward: +y`; `at` where it acts: a point `{x, y, z}` or a feature of the part (`hook.tip`: its middle). No load: its own weight only.
+46-  - `against: [board, pins]`: only these are held fixed (default: every other part). `friction: 0.5` (default 0.3, about PLA on PLA; `0` for none).
+47-- `looks("…")`: a look the design must have, in words ("a cat's face from the front: round head, pointed ears, whiskers"). Nothing measures it: every render prints it above the views to judge the picture against. Until you add `seen: "front: …; side: …"`, what the views really show in plain shapes, it is a warning (W0553).
+48-- `visible(phone.body.side(-y))` or `visible(phone.screen)`: the percent of those faces seen straight on, nothing of another part in front (a screen, a label, a button, a light); says what covers the rest. `check visible(phone.body.side(-y)) >= 90`; with no number, more than half of it must be seen.
+49-- `plugs_in(phone.usb)`: a plug and its cable can reach that `port` (a socket cut with `port(w, h)`): about 3 mm of room round it and 30 mm straight out of its face (the plug and the first bend of its cable; `port(9, 3.2, plug: 40)` for a longer one), the table included, clear of every made part. Fails with what is in the way and how far out. Every build then follows the cable from the plug's end out of the design (W0554 when it cannot get out, or only through a closed tunnel a plug cannot pass).
+50-- `installs_over(cap, cables)`: the part goes on over something already in place, taken as running on past its ends (a cable with a plug at each end, a fixed rod or pipe), so not threaded over an end: only a straight move square to it, through an opening at least as wide. Says which way the opening faces, or how much too narrow it is (a clip that must flex). `opening: +z` asks for that side (a rod lifted out upward); `along: z` when what is in place is not plainly long and thin.
+51-- `lands(part, in: tray)` (or `on:`): let go where it is modelled, does it come to rest on that part (or `tower.tray`, a feature)? Pass or fail, with where it stopped and what it touched on the way: "`die` stops on `tower.baffle2` … and never reaches `tray`". For paths of falling things: a die through a dice tower, a coin into a bank, a pill down a chute. Model the falling thing as a `reference` part at its real size where it is dropped in, and its target. Takes `against:` and `friction:` too: with two dice in one tower, give each `against: [tower, tray]` so the other does not get in its way.
+52-
+112:load 30 N on bar.body.side(+z) within x 80..100   // only that stretch of the faces (also after `fixed`, `rests`, `pressure`; `within x 0..40, z 10..20`); a face is held over all of it, so say `within` where only part of it is glued or clamped
+142:check assembly_safety(arm) >= 2                     // with the parts it is screwed to or lies on

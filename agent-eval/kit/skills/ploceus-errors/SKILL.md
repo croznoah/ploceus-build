@@ -95,9 +95,9 @@ A face keeps its name when later features trim it or merge it with a flush neigh
 | E0534 | `pocket` on a round face | cut a `box` or `slot` instead |
 | E0535 | `angle`, `lat` or `tube` on a flat face, or a bad key in a round-face `at` | `angle` is only for round faces, `lat` for spheres, `tube` for tori; use x, y, z |
 | E0536 | the spot is past the end of the round face | the hint gives the face's range along its axis |
-| E0538 | `tilt` without `toward`, a direction straight out of the face, or an angle outside 0–75 | `tilt 30 toward +x`, with the direction along the face |
+| E0538 | `tilt` without `toward`, a direction straight out of the face, or an angle past 75 | `tilt 30 toward +x`, with the direction along the face |
 | E0539 | `spin` is not an angle, or used on a pocket | `spin 45` turns the feature about its own axis, counter-clockwise seen from outside the face |
-| E0906 | warning: tilted countersink, counterbore, cone, revolve or pocket | not built yet: tilt a plain hole or shape instead, or tell the user |
+| E0906 | warning: tilted countersink, counterbore, cone, revolve or pocket on a face | place it by coordinates, `at {x: …, y: …, z: …} along [0.5, 0, 1]`; or tilt a plain hole or shape |
 | E0540 | `along` with `on`, `through wall` or a pocket, or not a direction | `along` places freely: drop `on` and give `at {x, y, z}` |
 | E0541 | `repeat` without a count and an axis | `repeat 6 around z`; rows, grids and circles of copies are point sets: `at row(4, 20)` |
 | E0541 | `shell` given something other than faces of the part | `shell body.top 2` (open faces, then the wall thickness), or `shell 2` for a closed hollow |

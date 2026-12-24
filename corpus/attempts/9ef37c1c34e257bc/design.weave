@@ -1,0 +1,45 @@
+design stool "Flat-pack kids stool: three slotted parts from one 600 x 600 x 15 birch plywood sheet"
+
+param t = 15 mm in 14..16              // MEASURE your sheet: every slot follows this number
+param fit = 0.2 mm in 0..0.5           // slot width over the sheet thickness, in all
+param seat_h = 260 mm in 220..262      // top of the seat over the floor
+param seat_w = 280 mm in 260..300      // square seat, across flats
+let bit = 6 mm                         // router cutter
+let foot = 364                         // leg panel, across the feet
+let top_w = 205                        // leg panel, across the top
+let zs = seat_h - t                    // shoulder the seat rests on
+let arch = 45                          // height of the opening between the feet
+let mid = (arch + zs)/2                // where the two half-slots meet
+let tab_i = 40                         // tabs: from here ...
+let tab_o = 90                         // ... to here, from the middle
+let tab_top = seat_h - 0.5             // just under the seat face, never proud
+let q = bit/2*0.7072                   // relief centre, so its edge passes through the corner
+
+let leg = polygon(
+  [-foot/2, 0, r: 5], [-108, 0, r: 5], [-82, arch, r: 20], [82, arch, r: 20], [108, 0, r: 5], [foot/2, 0, r: 5],
+  [top_w/2, zs, r: 4],
+  [tab_o, zs], [tab_o, tab_top, r: 2], [tab_i, tab_top, r: 2], [tab_i, zs],
+  [-tab_i, zs], [-tab_i, tab_top, r: 2], [-tab_o, tab_top, r: 2], [-tab_o, zs],
+  [-top_w/2, zs, r: 4])
+let relief_u = [-tab_o - q, -tab_i + q, tab_i - q, tab_o + q]
+
+part leg_a material plywood made: cut {          // slot from the top
+  body    = leg(h: t) at {x: 0, y: t/2, z: 0} along -y
+  halflap = cut routed_box(x: t + fit, y: t + 2, z: 2*(zs - mid + 0.3), bit: bit) at {x: 0, y: 0, z: mid - 0.3}
+  relief  = cut cylinder(d: bit, h: t + 2) at [for u in relief_u: {x: u, y: t/2 + 1, z: zs + q}] along -y
+}
+part leg_b material plywood made: cut {          // slot from the bottom
+  body    = leg(h: t) at {x: -t/2, y: 0, z: 0} along +x
+  halflap = cut routed_box(x: t + 2, y: t + fit, z: 2*(mid - arch + 0.3), bit: bit) at {x: 0, y: 0, z: arch - (mid - arch + 0.3)}
+  relief  = cut cylinder(d: bit, h: t + 2) at [for u in relief_u: {x: -t/2 - 1, y: u, z: zs + q}] along +x
+}
+part seat material plywood made: cut {
+  body   = rounded_box(seat_w, seat_w, h: t, r: 50) at {x: 0, y: 0, z: zs} spin 45
+  slot_x = cut routed_box(tab_o - tab_i + 0.4, t + fit, h: t + 2, bit: bit) at [for s in [-1, 1]: {x: s*(tab_i + tab_o)/2, y: 0, z: zs - 1}]
+  slot_y = cut routed_box(t + fit, tab_o - tab_i + 0.4, h: t + 2, bit: bit) at [for s in [-1, 1]: {x: 0, y: s*(tab_i + tab_o)/2, z: zs - 1}]
+}
+check makeable(leg_a, leg_b, seat)
+check single_solid(leg_a, leg_b, seat)
+check top(seat.body) == seat_h
+check tip_angle(seat) >= 15
+rests leg_a.body.bottom

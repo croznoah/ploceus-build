@@ -1,0 +1,133 @@
+design swim_fish "Desk toy: turn the crank and a six-piece fish swims, a wave running from head to tail"
+
+// Fish lies along x: nose at -x, tail and crank at +x. Six rocker arms hang on one steel wire;
+// a wavy crankshaft below swings each one side to side, 60 degrees after the one before it.
+param wire_d  = 3 in 2..4         "steel wire axle"
+param lag     = 60 in 40..75      "wave delay from one piece to the next, degrees"
+param sway    = 6 in 4..6         "throw of the tail cam; the head gets a third of it"
+param play    = 0.25 in 0.15..0.4 "running clearance per side"
+
+let zs = 35                  // crankshaft height
+let H  = 24                  // wire above the crankshaft
+let zp = zs + H
+let F  = 43                  // middle of the fish above the wire
+let cam_d = 12
+let pitch = 22
+let xf = [-55, -33, -11, 11, 33, 55]          // front face of each piece (the first: its hub)
+let cx = [-45, -30, -8, 14, 36, 58]           // where each fork rides the shaft
+let e(i)   = sway * (1/3 + (i - 1) * 2/15)
+let ang(i) = lag * (i - 2) + 20
+let cy(i)  = e(i) * cos(ang(i))
+let cz(i)  = e(i) * sin(ang(i))
+let lean(i, t) = atan2(e(i) * cos(ang(i) - t), H - e(i) * sin(ang(i) - t))
+let a(i)   = lean(i, 0)
+// a point y across, z above the wire, leaned with piece i
+let Y(i, y, z) = y * cos(a(i)) - z * sin(a(i))
+let Z(i, y, z) = zp + y * sin(a(i)) + z * cos(a(i))
+let P(i, y, z) = [Y(i, y, z), Z(i, y, z)]
+
+let fish() = loft(ellipse(4, 6), ellipse(13, 18), ellipse(20, 30), ellipse(24, 38), ellipse(22, 36), ellipse(18, 30), ellipse(14, 23), ellipse(10, 16), ellipse(5, 9), at: [0, 6, 21, 43, 65, 87, 109, 131, 150])
+let sl = cam_d / 2 + play     // half the fork's slot
+let arm(i, w) = polygon(P(i, -w, -H - 9), P(i, -sl, -H - 9), P(i, -sl, -11), P(i, sl, -11), P(i, sl, -H - 9), P(i, w, -H - 9), P(i, w, -10), P(i, 4.5, 2), P(i, 2.5, F), P(i, -2.5, F), P(i, -4.5, 2), P(i, -w, -10))
+
+part base material PETG color "#2f7fb5" {
+  plate  = rounded_box(136, 62, h: 5, r: 8) at {x: 8, y: 0, z: 0}
+  wall_f = add polygon([-22, 0], [22, 0], [8, zp + 8, r: 7], [-8, zp + 8, r: 7], h: 6) at {x: -60, y: 0, z: 0} along +x
+  wall_c = add polygon([-29, 0], [29, 0], [9, zp + 8, r: 8], [-9, zp + 8, r: 8], h: 8.4) at {x: 67.6, y: 0, z: 0} along +x
+  waves  = add polygon([-52, 0], [68, 0], [68, 14], spline([61, 9], [51, 8], [41, 14], [34, 17], [27, 14], [17, 8], [7, 14], [0, 17], [-7, 14], [-17, 8], [-27, 14], [-34, 17], [-41, 14], [-47, 9]), [-52, 8], h: 3) at [{x: 0, y: -25, z: 0}, {x: 0, y: 28, z: 0}] along -y
+  seat_f = cut cylinder(d: 10 + 2 * play, h: 10) at {x: -62, y: 0, z: zs} along +x
+  seat_c = cut cylinder(d: 25 + 2 * play, h: 12) at {x: 66, y: 0, z: zs} along +x
+  wire_c = cut cylinder(d: wire_d + 0.2, h: 12) at {x: 66, y: 0, z: zp} along +x
+  wire_f = cut cylinder(d: wire_d + 0.2, h: 4) at {x: -58, y: 0, z: zp} along +x
+}
+
+part axle material steel {
+  wire = cylinder(d: wire_d, h: 133) at {x: -57.7, y: 0, z: zp} along +x
+}
+
+part shaft material PETG print: +x color "#f2b632" {
+  disc    = cylinder(d: 62, h: 6) at {x: 76.6, y: 0, z: zs} along +x
+  journal = add cylinder(d: 25, h: 14.6) at {x: 62, y: 0, z: zs} along +x
+  tip     = add cylinder(d: 10, h: 21) at {x: -69, y: 0, z: zs} along +x
+  for i in 1..6: cam[i] = add cylinder(d: cam_d, h: 8) at {x: cx[i] - 4, y: cy(i), z: zs + cz(i)} along +x
+  for i in 1..5: web[i] = add loft(circle(d: cam_d), circle(d: cam_d), at: [[0, 0, 0], [cy(i+1) - cy(i), cz(i+1) - cz(i), cx[i+1] - cx[i] - 8]]) at {x: cx[i] + 4, y: cy(i), z: zs + cz(i)} along +x
+  pin_way = cut cone(4.4, 3.4, h: 20) at {x: -63, y: -10, z: zs} along +y
+  recess  = cut cylinder(d: 16.4, h: 1.8) at {x: 76.6, y: 0, z: zs + 21} along +x
+  knob_way = cut cone(12.4, 11.8, h: 4.2) at {x: 78.4, y: 0, z: zs + 21} along +x
+  rim     = chamfer disc.top.edges 0.8
+}
+
+part knob material PETG print: -x color "#e8622c" {
+  flange = cylinder(d: 16, h: 1.6) at {x: 76.8, y: 0, z: zs + 21} along +x
+  taper  = add cone(12.4, 11.8, h: 4.2) at {x: 78.4, y: 0, z: zs + 21} along +x
+  grip   = add cylinder(d: 11.6, h: 22) at {x: 82.6, y: 0, z: zs + 21} along +x
+  round  = fillet grip.top.edges 3
+}
+
+part pin material PETG print: -y color "#e8622c" {
+  peg = cone(4.4, 3.4, h: 20) at {x: -63, y: -10, z: zs} along +y
+  head = add cylinder(d: 5.6, h: 3) at {x: -63, y: -13, z: zs} along +y
+}
+
+part head material PETG print: +x color "#f0702a" {
+  body = fish() at {x: -76, y: Y(1, 0, F), z: Z(1, 0, F)} along +x spin a(1)
+  clip = intersect box(42, 120, h: 200) at {x: -55, y: 0, z: 0}
+  arm  = add arm(1, 12)(h: 14) at {x: -48, y: 0, z: 0} along +x
+  // the slot opens toward the next cam, clear of the shaft where it bends away
+  flare = cut loft(rect(2 * sl, 28), rect(2 * sl + 6, 28), rect(2 * sl + 6, 28), at: [0, 3, 9], ruled: true) at {x: -42, y: Y(1, 0, -25), z: Z(1, 0, -25)} along +x spin a(1)
+  hub  = add cylinder(d: 10, h: 19.7) at {x: -53.7, y: 0, z: zp} along +x
+  bore = cut cylinder(d: wire_d + 0.4, h: 30) at {x: -60, y: 0, z: zp} along +x
+  eyes = add sphere(d: 7) at [for s in [-1, 1]: {x: -61, y: Y(1, s * 6.8, F + 4), z: Z(1, s * 6.8, F + 4)}]
+}
+
+// Pieces 2 to 6: each prints standing on its flat front face.
+part seg2 material PETG print: -x color "#f7f3ea" {
+  body = fish() at {x: -76, y: Y(2, 0, F), z: Z(2, 0, F)} along +x spin a(2)
+  clip = intersect box(pitch - 1, 120, h: 200) at {x: xf[2] + (pitch - 1) / 2, y: 0, z: 0}
+  arm  = add arm(2, 10.3)(h: 6) at {x: xf[2], y: 0, z: 0} along +x
+  hub  = add cylinder(d: 10, h: pitch - 0.3) at {x: xf[2], y: 0, z: zp} along +x
+  fin  = add polygon([0, 0], [21, 0], [21, 19], [0, 4], h: 3) at {x: xf[2], y: Y(2, 1.5, F + 13), z: Z(2, 1.5, F + 13)} along -y tilt a(2) toward -z
+  bore = cut cylinder(d: wire_d + 0.4, h: 30) at {x: xf[2] - 2, y: 0, z: zp} along +x
+}
+part seg3 material PETG print: -x color "#f0702a" {
+  body = fish() at {x: -76, y: Y(3, 0, F), z: Z(3, 0, F)} along +x spin a(3)
+  clip = intersect box(pitch - 1, 120, h: 200) at {x: xf[3] + (pitch - 1) / 2, y: 0, z: 0}
+  arm  = add arm(3, 10.3)(h: 6) at {x: xf[3], y: 0, z: 0} along +x
+  hub  = add cylinder(d: 10, h: pitch - 0.3) at {x: xf[3], y: 0, z: zp} along +x
+  fin  = add polygon([0, 0], [21, 0], [21, 2], [0, 19], h: 3) at {x: xf[3], y: Y(3, 1.5, F + 13), z: Z(3, 1.5, F + 13)} along -y tilt a(3) toward -z
+  bore = cut cylinder(d: wire_d + 0.4, h: 30) at {x: xf[3] - 2, y: 0, z: zp} along +x
+}
+part seg4 material PETG print: -x color "#f7f3ea" {
+  body = fish() at {x: -76, y: Y(4, 0, F), z: Z(4, 0, F)} along +x spin a(4)
+  clip = intersect box(pitch - 1, 120, h: 200) at {x: xf[4] + (pitch - 1) / 2, y: 0, z: 0}
+  arm  = add arm(4, 10.3)(h: 6) at {x: xf[4], y: 0, z: 0} along +x
+  hub  = add cylinder(d: 10, h: pitch - 0.3) at {x: xf[4], y: 0, z: zp} along +x
+  bore = cut cylinder(d: wire_d + 0.4, h: 30) at {x: xf[4] - 2, y: 0, z: zp} along +x
+}
+part seg5 material PETG print: -x color "#f0702a" {
+  body = fish() at {x: -76, y: Y(5, 0, F), z: Z(5, 0, F)} along +x spin a(5)
+  clip = intersect box(pitch - 1, 120, h: 200) at {x: xf[5] + (pitch - 1) / 2, y: 0, z: 0}
+  arm  = add arm(5, 10.3)(h: 6) at {x: xf[5], y: 0, z: 0} along +x
+  hub  = add cylinder(d: 10, h: pitch - 0.3) at {x: xf[5], y: 0, z: zp} along +x
+  bore = cut cylinder(d: wire_d + 0.4, h: 30) at {x: xf[5] - 2, y: 0, z: zp} along +x
+}
+part seg6 material PETG print: -x color "#f7f3ea" {
+  body = fish() at {x: -76, y: Y(6, 0, F), z: Z(6, 0, F)} along +x spin a(6)
+  clip = intersect box(44, 120, h: 200) at {x: xf[6] + 22, y: 0, z: 0}
+  arm  = add arm(6, 10.3)(h: 6) at {x: xf[6], y: 0, z: 0} along +x
+  hub  = add cylinder(d: 10, h: 12.3) at {x: xf[6], y: 0, z: zp} along +x
+  fin  = add polygon([5, -3], [20, -4], [44, -23], [37, 0], [44, 23], [20, 4], [5, 3], h: 3) at {x: xf[6], y: Y(6, 1.5, F), z: Z(6, 1.5, F)} along -y tilt a(6) toward -z
+  bore = cut cylinder(d: wire_d + 0.4, h: 30) at {x: xf[6] - 2, y: 0, z: zp} along +x
+}
+
+assembly {
+  shaft hinge -x at {y: 0, z: zs} continuous "turn the crank clockwise"
+  knob with shaft
+  pin with shaft
+  head hinge +x at {y: 0, z: zp} follows shaft steps [for k in 0..36: [10 * k, lean(1, 10 * k) - a(1)]]
+  seg2 hinge +x at {y: 0, z: zp} follows shaft steps [for k in 0..36: [10 * k, lean(2, 10 * k) - a(2)]]
+  seg3 hinge +x at {y: 0, z: zp} follows shaft steps [for k in 0..36: [10 * k, lean(3, 10 * k) - a(3)]]
+  seg4 hinge +x at {y: 0, z: zp} follows shaft steps [for k in 0..36: [10 * k, lean(4, 10 * k) - a(4)]]
+  seg5 hinge +x at {y: 0, z: zp} follows shaft steps [for k in 0..36: [10 * k, lean(5, 10 * k) - a(5)]]
+  seg6 hinge +x at {y: 0, z: zp} follows shaft steps [for k in 0..36: [10 * k, lean(6, 10 * k) - a(6)]]
+}

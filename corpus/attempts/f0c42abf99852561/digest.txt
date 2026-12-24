@@ -1,0 +1,89 @@
+not exported: the build has 8 errors, so what failed is missing from the files. Fix it, or add --allow-partial to export what was built
+sheet: Cutting layout: all three stool parts on one 600 x 600 sheet, corner of the sheet at 0, 0
+built in 57 ms, 1 part, 8 errors, 2 warnings; 2 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0206 leg_a, E0206 leg_b, E0206 seat, W0511 nest.leg_a, W0511 nest.seat (each with its fix under `problems` at the end)
+
+part nest (plywood, cut): 576 x 576 x 15 mm (x 12..588, y 12..588, z 0..15), 3,219,013 mm³, 122 faces, 3 SEPARATE SOLIDS (not joined), 4 holes or loops through
+  leg_b      polygon 16 points h15 at …                        +1,038,559 mm³  [x 190.03..585.97, y 12..271.5, z 0..15]
+  leg_b_lap  routed_box(w: 15.2 mm, d: 200.6 mm, h: 17 mm, bit: 6 mm) at …     −23,072.6 mm³  [x 379.36..396.64, y 57..158.34, z 0..15]
+  leg_b_rel  cylinder d6 h17 x4                                    −349.6 mm³  [x 283.76..492.24, y 256.04..261.24, z 0..15]
+  leg_a      polygon 16 points h15 at … spin -90               +1,038,559 mm³  [x 12..271.5, y 190.03..585.97, z 0..15]
+  leg_a_lap  routed_box(w: 200.6 mm, d: 15.2 mm, h: 17 mm, bit: 6 mm) at …     −23,072.6 mm³  [x 155.66..257, y 379.36..396.64, z 0..15]
+  leg_a_rel  cylinder d6 h17 x4                                    −349.6 mm³  [x 256.04..261.24, y 283.76..492.24, z 0..15]
+  seat       rounded_box 290x290x15 r40 at …                   +1,240,898 mm³  [x 298..588, y 298..588, z 0..15]
+  slot_1     routed_box(w: 55.4, d: 15.2 mm, h: 17 mm, bit: 6 mm) spin 45 x2   −26,079.3 mm³  [x 366.65..519.35, y 366.65..519.35, z 0..15]
+  slot_2     routed_box(w: 55.4, d: 15.2 mm, h: 17 mm, bit: 6 mm) spin -45 x2   −26,079.3 mm³  [x 366.65..519.35, y 366.65..519.35, z 0..15]
+
+checks
+  pass  fits_bed(nest, bed: size(600, 600, 20))  [C0102]
+  pass  makeable(nest)  (`nest` can be cut from sheet: 15 mm sheet)  [C0109]
+note[N0760] making: `nest`, cut from sheet, of Birch plywood: 15 mm sheet; flat, cut straight through, holes and strips wide enough
+
+problems
+error[E0206] unknown name `leg_a`
+  --> design.weave:47:7
+   |  fixed leg_a.body.side(1), leg_a.body.side(5), leg_b.body.side(1), leg_b.body.side(5)
+   |        ^^^^^
+   = fix: define it first with `param leg_a = …` or `let leg_a = …`
+   = used at sheet.weave:2
+error[E0206] unknown name `leg_a`
+  --> design.weave:47:27
+   |  fixed leg_a.body.side(1), leg_a.body.side(5), leg_b.body.side(1), leg_b.body.side(5)
+   |                            ^^^^^
+   = fix: define it first with `param leg_a = …` or `let leg_a = …`
+   = used at sheet.weave:2
+error[E0206] unknown name `leg_b`
+  --> design.weave:47:47
+   |  fixed leg_a.body.side(1), leg_a.body.side(5), leg_b.body.side(1), leg_b.body.side(5)
+   |                                                ^^^^^
+   = fix: define it first with `param leg_b = …` or `let leg_b = …`
+   = used at sheet.weave:2
+error[E0206] unknown name `leg_b`
+  --> design.weave:47:67
+   |  fixed leg_a.body.side(1), leg_a.body.side(5), leg_b.body.side(1), leg_b.body.side(5)
+   |                                                                    ^^^^^
+   = fix: define it first with `param leg_b = …` or `let leg_b = …`
+   = used at sheet.weave:2
+error[E0206] unknown name `seat`
+  --> design.weave:49:17
+   |  load 70 kg on seat.body.top
+   |                ^^^^
+   = fix: did you mean `seat_w`?
+   = used at sheet.weave:2
+error[E0206] unknown name `seat`
+  --> design.weave:50:17
+   |  load 200 N on seat.body.top toward +x
+   |                ^^^^
+   = fix: did you mean `seat_w`?
+   = used at sheet.weave:2
+error[E0206] unknown name `seat`
+  --> design.weave:52:33
+   |  loadcase corner { load 70 kg on seat.body.top within x 90..180 }
+   |                                  ^^^^
+   = fix: did you mean `seat_w`?
+   = used at sheet.weave:2
+error[E0206] unknown name `seat`
+  --> design.weave:53:31
+   |  loadcase edge { load 70 kg on seat.body.top within x 50..180, y 50..180 }
+   |                                ^^^^
+   = fix: did you mean `seat_w`?
+   = used at sheet.weave:2
+warning[W0511] nest.leg_a: `leg_a` is not connected to the rest of the part
+  --> sheet.weave:13:3
+   |  leg_a      = add leg(h: t) at {x: m, y: ax, z: 0} spin -90
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: place it on a face of the part (`on …`), or check its position
+warning[W0511] nest.seat: `seat` is not connected to the rest of the part
+  --> sheet.weave:16:3
+   |  seat       = add rounded_box(seat_w, seat_w, h: t, r: 40) at {x: sc, y: sc, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: place it on a face of the part (`on …`), or check its position
+end: 8 errors, 2 warnings; 2 checks pass; first error[E0206] leg_a; fix: define it first with `param leg_a = …` or `let leg_a = …`; all of them, with fixes, under `problems` above
+warning[W0511] nest.seat: `seat` is not connected to the rest of the part
+wrote n.png (1 view, drawn on the CPU in 78 ms)
+end: 0 errors, 0 warnings; 4 checks pass
+wrote scratch/dxf/leg_a.dxf (15 mm sheet, 395.95 × 259.5 mm, 0 cut-outs)
+wrote scratch/dxf/leg_b.dxf (15 mm sheet, 395.95 × 259.5 mm, 0 cut-outs)
+wrote scratch/dxf/seat.dxf (15 mm sheet, 376.98 × 376.98 mm, 4 cut-outs)
+wrote o.png (2 views, drawn on the CPU in 47 ms)

@@ -1728,6 +1728,36 @@ impl Ev {
     }
 }
 
+impl Ev {
+    /// Said beside `tip_angle(seat)` when the part stands on others it was not asked with: the
+    /// figure is of the part by itself, on its own lowest points.
+    pub(crate) fn stands_on(&self, args: &[Arg]) -> String {
+        let mut group: Vec<String> = Vec::new();
+        for a in args {
+            let items: Vec<&Expr> = match &a.value.kind {
+                ExprKind::List(v) => v.iter().collect(),
+                _ => vec![&a.value],
+            };
+            group.extend(items.into_iter().filter_map(|e| Some(self.measure_target(e).ok()?.0.name.clone())));
+        }
+        let boxed = |p: &PartModel| p.body.as_ref().and_then(|b| b.bounds());
+        let of: Vec<(Vec3, Vec3)> = self.parts.iter().filter(|p| group.contains(&p.name)).filter_map(boxed).collect();
+        let Some(low) = of.iter().map(|b| b.0.z).min_by(f64::total_cmp) else { return String::new() };
+        let mut under: Vec<&str> = self
+            .parts
+            .iter()
+            .filter(|p| !p.reference && !group.contains(&p.name))
+            .filter(|p| boxed(p).is_some_and(|(l, h)| l.z < low - 1.0 && h.z > low - 1.0 && of.iter().any(|(a, b)| l.x < b.x && h.x > a.x && l.y < b.y && h.y > a.y)))
+            .map(|p| p.name.as_str())
+            .collect();
+        under.truncate(4);
+        match (under.first(), group.first()) {
+            (Some(u), Some(g)) => format!(" (of `{g}` by itself, on its own lowest points; {} reach{} lower: for the whole thing, `tip_angle({u}, with: [{}])`)", under.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", "), if under.len() == 1 { "es" } else { "" }, under[1..].iter().copied().chain(group.iter().map(String::as_str)).collect::<Vec<_>>().join(", ")),
+            _ => String::new(),
+        }
+    }
+}
+
 /// The smallest gap between two parts (or their features' faces), as `gap(a, b)` measures it.
 pub(crate) fn gap_of(pm: &PartModel, feat: Option<&str>, pb: &PartModel, feat_b: Option<&str>) -> Result<(f64, Vec3, String), String> {
     let (a, b) = (pm.body.as_ref().ok_or_else(|| format!("`{}` did not build", pm.name))?, pb.body.as_ref().ok_or_else(|| format!("`{}` did not build", pb.name))?);

@@ -401,8 +401,18 @@ fn transmission(b: &Built, sw: &Sweep) -> Vec<(String, f64, f64)> {
             continue;
         }
         // Another joint point on a link (or the frame).
+        let ploceus_sim::kinematics::JointKind::Revolute { axis } = c.kind else { continue };
         let other = |l: Option<usize>| -> Option<(Option<usize>, Vec3)> {
-            m.joints.iter().enumerate().filter(|(k, o)| *k != ci && !o.is_coupling() && (o.a == l || Some(o.b) == l)).map(|(_, o)| o.point).find(|p| (*p - c.point).length() > 1e-6).map(|p| (l, p))
+            let on = || m.joints.iter().enumerate().filter(|(k, o)| *k != ci && !o.is_coupling() && (o.a == l || Some(o.b) == l)).map(|(_, o)| o);
+            let slides = |o: &ploceus_sim::kinematics::JointSpec| match o.kind {
+                ploceus_sim::kinematics::JointKind::Prismatic { axis } => Some(axis),
+                _ => None,
+            };
+            if let Some(o) = on().find(|o| slides(o).is_none() && (o.point - c.point).length() > 1e-6) {
+                return Some((l, o.point));
+            }
+            // A slide is a link without end, square to the way it goes.
+            on().find_map(slides).map(|s| axis.cross(s)).filter(|v| v.length() > 1e-6).map(|v| (l, c.point + v.normalized() * 10.0))
         };
         let (Some((la, pa)), Some((lb, pb))) = (other(c.a), other(Some(c.b))) else { continue };
         let mut worst = (f64::INFINITY, 0.0);

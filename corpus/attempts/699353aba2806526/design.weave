@@ -1,0 +1,175 @@
+design linear_actuator "NEMA 17 lead-screw actuator: 120 mm stroke, 200 N push, keyed rod, M8 eyes at both ends"
+
+mounted on wall                      // hangs between its two eye pins
+
+param stroke = 120 in 60..130
+param lead   = 2 in 2..8             // mm a turn: Tr8x2, single start. It holds its load with the motor off; Tr8x8 does not
+param slide  = 0.3 in 0.15..0.5      // rod to housing, each side
+param rod_w  = 24 in 22..28          // rod is square: this side and the eyes' width
+param pin_d  = 8 in 6..10            // eye pins
+
+let push   = 200                     // N; the load lines at the end say the same
+// Lead screw torque at the rated push: thread friction 0.2, pitch diameter 7
+let rise   = atan(lead / (3.1416 * 7))
+let rub    = atan(0.2 / cos(15))
+let torque = push * 3.5 * tan(rise + rub) / 1000        // N*m
+let motor_nm = 0.44                                     // holding torque of a 48 mm NEMA 17
+let stall  = motor_nm * 1000 / (3.5 * tan(rise + rub))  // N, what the motor can push at most
+
+// Heights. z = 0 is the motor's front face, the screw runs up +z
+let cage_in = 50                     // motor bay, then a 45 degree roof so it prints without support
+let cage_lo = -cage_in - 14 - 7
+let eye_lo  = cage_lo - 18
+let cpl     = 12                     // coupling, 25 long
+let brg1    = 38                     // lower 608
+let brg2    = 49                     // upper 608, a 4 mm web between them
+let blk     = 56                     // top of the bearing block
+let rod0    = 76                     // rod's rear end, retracted
+let head_h  = 30                     // keyed length of the rod
+let over    = 2                      // spare travel at each end before the hard stops
+let stop_z  = rod0 + head_h + stroke + over
+let nose_z  = stop_z + 20
+let eye_hi  = nose_z + 20
+let screw0  = 24.6
+let screw1  = rod0 + stroke + 14     // still through the whole nut at full stroke
+let key_w   = rod_w + 10
+
+let m3 = corners(31, 31)
+let m4 = corners(51, 51)
+let hb = [{x: -8, y: -21.5}, {x: 8, y: -21.5}, {x: -8, y: 21.5}, {x: 8, y: 21.5}]
+let nb = circle(4, d: 16.1, start: 45)
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+// ---- bought ----
+part motor reference {
+  body = std.nema17(length: 48.5) at {x: 0, y: 0, z: 0} along -z
+}
+part coupling reference {
+  body = std.flexible_coupling("5x8") at {x: 0, y: 0, z: cpl}
+}
+part screw reference material steel {
+  rod  = cylinder(d: 8, h: screw1 - screw0) at {x: 0, y: 0, z: screw0}
+  ends = chamfer rod.top.edges 1
+}
+part shim_lo reference material steel { ring = tube(od: 12, id: 8.2, h: 1) at {x: 0, y: 0, z: brg1 - 1} }
+part bearing_lo reference { outer = std.ball_bearing("608") at {x: 0, y: 0, z: brg1} }
+part bearing_hi reference { outer = std.ball_bearing("608") at {x: 0, y: 0, z: brg2} }
+part shim_hi reference material steel { ring = tube(od: 12, id: 8.2, h: 1) at {x: 0, y: 0, z: brg2 + 7} }
+part collar reference { ring = std.clamp_collar("8") at {x: 0, y: 0, z: brg2 + 8} }
+part nut reference {
+  flange = std.lead_nut("Tr8x8") at {x: 0, y: 0, z: rod0} along -z     // same body for Tr8x2
+}
+
+// ---- printed ----
+part cage material PETG print: flipped {
+  body  = rounded_box(62, 62, h: -cage_lo, r: 5) at {x: 0, y: 0, z: cage_lo}
+  bay   = cut polygon([-21.5, 1], [-21.5, -cage_in], [-7.5, -cage_in - 14], [7.5, -cage_in - 14], [21.5, -cage_in], [21.5, 1], h: 80) at {x: 0, y: 40, z: 0} along -y
+  vents = cut box(x: 80, y: 12, z: 32) at [{x: 0, y: -10, z: -42}, {x: 0, y: 10, z: -42}]
+  neck  = add box(rod_w, rod_w, h: cage_lo + 1 - eye_lo) at {x: 0, y: 0, z: eye_lo}
+  eye   = add cylinder(d: rod_w, h: rod_w) at {x: 0, y: rod_w/2, z: eye_lo} along -y
+  soft  = fillet edges(neck, body) 5
+  pin   = cut hole(d: pin_d + 0.2, depth: rod_w + 2) at {x: 0, y: rod_w/2 + 1, z: eye_lo} along -y
+  ins   = cut hole(M4x8.1 heat set insert) on body.top at m4
+}
+part block material PETG {
+  base  = rounded_box(62, 62, h: 8, r: 5)
+  tower = add cylinder(d: 56, h: blk - 8) on base.top
+  room  = cut cylinder(d: 22.4, h: brg1) at {x: 0, y: 0, z: 0}
+  seat1 = cut cylinder(d: 22.05, h: 7) at {x: 0, y: 0, z: brg1}
+  web   = cut cylinder(d: 17, h: 6) at {x: 0, y: 0, z: brg1 + 6}
+  seat2 = cut cylinder(d: 22.05, h: blk - brg2) at {x: 0, y: 0, z: brg2}
+  m3s   = cut hole(M3 clearance) at m3 + {z: 0} through
+  reach = cut cylinder(d: 6.5, h: blk - 6) at m3 + {z: 6}
+  tool  = cut box(x: 14, y: 80, z: 25) at {x: 0, y: 0, z: 12}           // to the coupling's clamp screws
+  m4s   = cut hole(M4 clearance) on base.top at m4 through
+  ins   = cut hole(M3x5.7 heat set insert) on tower.top at hb
+  stops = add box(4.5, 12, h: rod0 - over - blk) at [{x: -14.5, y: 0, z: blk}, {x: 14.5, y: 0, z: blk}]
+}
+part housing material PETG {
+  foot  = cylinder(d: 56, h: 6) at {x: 0, y: 0, z: blk}
+  tube  = add rounded_box(key_w + 9, rod_w + 9, h: nose_z - blk, r: 4) at {x: 0, y: 0, z: blk}
+  bore  = cut box(key_w + 2*slide, rod_w + 2*slide, h: stop_z - 5 - blk) at {x: 0, y: 0, z: blk}
+  stop  = cut polygon([-key_w/2 - slide, stop_z - 5.01], [key_w/2 + slide, stop_z - 5.01], [rod_w/2 + slide, stop_z], [-rod_w/2 - slide, stop_z], h: rod_w + 2*slide) at {x: 0, y: rod_w/2 + slide, z: 0} along -y
+  nose  = cut box(rod_w + 2*slide, rod_w + 2*slide, h: nose_z - blk + 1) at {x: 0, y: 0, z: blk}
+  bolts = cut hole(M3 clearance) on foot.top at hb through
+  lip   = chamfer edges(tube.top, nose) 1
+}
+part rod material PETG print: -y {
+  bar   = box(rod_w, rod_w, h: eye_hi - rod0) at {x: 0, y: 0, z: rod0}
+  keys  = add polygon([-key_w/2, rod0], [key_w/2, rod0], [key_w/2, rod0 + head_h - 5], [rod_w/2, rod0 + head_h], [-rod_w/2, rod0 + head_h], [-key_w/2, rod0 + head_h - 5], h: rod_w) at {x: 0, y: rod_w/2, z: 0} along -y
+  eye   = add cylinder(d: rod_w, h: rod_w) at {x: 0, y: rod_w/2, z: eye_hi} along -y
+  seat  = cut hole(d: 10.3, depth: 11, print: teardrop) on bar.bottom at {x: 0, y: 0}
+  bore  = cut hole(d: 9, depth: screw1 - rod0 + 4, print: teardrop) on bar.bottom at {x: 0, y: 0}
+  taps  = cut hole(M3 tap, depth: 12) on bar.bottom at nb
+  pin   = cut hole(d: pin_d + 0.2, depth: rod_w + 2) at {x: 0, y: rod_w/2 + 1, z: eye_hi} along -y
+}
+
+assembly {
+  screw hinge +z at {x: 0, y: 0, z: 0} range [-360 * stroke / lead, 0] "motor turns the screw"
+  coupling with screw
+  collar with screw
+  shim_lo with screw
+  shim_hi with screw
+  rod slide +z range [0, stroke] follows screw ratio -lead / 360
+  nut with rod
+}
+
+hardware M3x10 socket x4 at block.m3s "motor"
+hardware M4x16 socket x4 at block.m4s "motor cage to bearing block"
+hardware M4x8.1 heat set insert x4 at cage.ins
+hardware M3x12 socket x4 at housing.bolts "housing to bearing block"
+hardware M3x5.7 heat set insert x4 at block.ins
+hardware M3x12 socket x4 at rod.taps "lead nut"
+
+// ---- loads: rated push, the same pulling, and the motor stalled against something ----
+fixed cage.ins
+rests cage.body.top
+fixed block.m4s
+rests block.base.bottom
+fixed housing.bolts
+rests housing.foot.bottom
+rests rod.bar.bottom
+fixed rod.taps
+loadcase pushing {
+  load 200 N on cage.pin toward +z
+  load 200 N on block.seat2.floor toward -z
+  load 200 N on rod.pin toward -z
+}
+loadcase stalled {
+  load 420 N on cage.pin toward +z
+  load 420 N on rod.pin toward -z
+  load 420 N on block.seat2.floor toward -z
+  load 420 N on housing.stop toward +z          // run into the end stop
+}
+loadcase pulling {
+  load 200 N on cage.pin toward -z
+  load 200 N on rod.pin toward +z
+  load 200 N on block.seat1.floor toward +z
+}
+check safety_factor(cage) >= 2
+check safety_factor(block) >= 2
+check safety_factor(rod) >= 2
+check safety_factor(housing) >= 2
+check heat_safety(cage) >= 2
+check heat_safety(block) >= 2
+check deflection(cage, case: pushing) <= 0.5 mm
+
+heat 4 W in motor
+ambient 25 degC
+check temperature(motor) <= 80 degC
+check keeps_shape(cage)
+check keeps_shape(block)
+
+check torque <= motor_nm / 2
+check rub > rise                                  // self-locking
+check gap(rod, housing, pose: "screw=min") >= 0.1
+check single_solid(cage)
+check single_solid(block)
+check single_solid(housing)
+check single_solid(rod)
+check min_wall(cage) >= 1.6
+check min_wall(block) >= 1.6
+check min_wall(housing) >= 1.6
+check min_wall(rod) >= 1.6
+check assembly_order()

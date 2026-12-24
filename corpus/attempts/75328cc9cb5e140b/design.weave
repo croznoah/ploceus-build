@@ -1,0 +1,60 @@
+design bag_bracket "Bent steel strap that straddles a ceiling beam and carries a 14 kg punching bag"
+mounted on ceiling
+
+param t        = 3 mm                      // sheet
+param beam_w   = 60 mm in 40..120          // measure yours
+param beam_h   = 160 mm in 120..300        // only drawn; at least 120 is needed
+param play     = 0.5 mm in 0.2..2          // each side, the bolts pull it shut
+param strap_w  = 90 mm in 80..140          // along the beam
+param bolt_up  = 70 mm in 50..110          // bolt line above the beam's underside
+param bolt_gap = 50 mm in 40..100          // between the two bolts, along the beam
+param room     = 30 mm in 26..50           // under the beam, for the eye bolt's nut and a spanner
+param bag      = 14 kg
+let r   = 4                                // inside of the bends
+let xm  = beam_w/2 + play + t/2            // middle of the sheet in a leg
+let top = bolt_up + 25
+let zm  = -room - t/2                      // middle of the sheet in the base
+let eye = 43 mm                            // the eye's middle below the base
+
+part beam material pine grain: y reference {
+  body  = box(beam_w, 300, h: beam_h) at {x: 0, y: 0, z: 0}
+  bores = cut hole(d: 10.5) on body.side(+x) at [{y: -bolt_gap/2, z: bolt_up}, {y: bolt_gap/2, z: bolt_up}] through
+}
+
+part bracket material s235 made: sheet {
+  body  = stroke([-xm, top], [-xm, zm], [xm, zm], [xm, top], w: t, r: r + t/2, h: strap_w) at {x: 0, y: strap_w/2, z: 0} along -y
+  bolts = cut hole(M10 clearance) on body.side(3) at [{y: -bolt_gap/2, z: bolt_up}, {y: bolt_gap/2, z: bolt_up}] through
+  eye   = cut hole(M12 clearance) on body.side(-z) at {x: 0, y: 0} through 5
+  round = fillet edges([body.side(start), body.side(end)], [body.top, body.bottom]) 12   // no sharp corners up the legs
+}
+
+hardware M10x90 hex bolt x2 at bracket.bolts nut: lock washer: both "through the beam"
+hardware M12 eye bolt x1 at bracket.eye nut: lock washer: nut "bag hangs here"
+
+fixed bracket.bolts
+// the foot of the eye bolt presses on 30 x 30 mm of the base
+// asked for: twice the bag's weight, straight down
+loadcase double { load 2*bag on bracket.body.side(-z) within x -15..15, y -15..15 }
+// a free swing up to level: 3 times the weight at the bottom of it
+loadcase swing { load 3*bag on bracket.body.side(-z) within x -15..15, y -15..15 }
+// the same swing on its way through 45 deg: 1.5 times down and 1.5 times sideways, at the eye
+loadcase along_beam {
+  load 1.5*bag on bracket.body.side(-z) within x -15..15, y -15..15
+  load 1.5*bag on bracket.body.side(-z) within x -15..15, y -15..15 height eye toward +y
+}
+loadcase across_beam {
+  load 1.5*bag on bracket.body.side(-z) within x -15..15, y -15..15
+  load 1.5*bag on bracket.body.side(-z) within x -15..15, y -15..15 height eye toward +x
+}
+// somebody of 100 kg hangs on the bag
+loadcase person { load bag + 100 kg on bracket.body.side(-z) within x -15..15, y -15..15 }
+
+check single_solid(bracket)
+check makeable(bracket)
+check safety_factor(bracket, case: double) >= 4
+check safety_factor(bracket, case: swing) >= 3
+check safety_factor(bracket, case: along_beam) >= 2
+check safety_factor(bracket, case: across_beam) >= 2
+check safety_factor(bracket, case: person) >= 1.5
+check deflection(bracket, case: swing) <= 0.5 mm
+check gap(bracket, beam) >= 0.2

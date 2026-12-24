@@ -1,0 +1,27 @@
+built in 9 ms, 0 parts, 4 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0108 color, E0101 = (each with its fix under `problems` at the end)
+
+problems
+error[E0108] `color` takes a filament colour or a hex colour in quotes
+  --> design.weave:85:39
+   |  part seg[i] material PETG print: -x color tint[i] {
+   |                                      ^^^^^
+   = fix: write it out, `part lid color "galaxy black" {` or `part lid color "#e8823a" {`: it cannot be worked out or picked from a list, so parts of different colours are written as parts of their own
+error[E0101] expected `=` after the feature name, found `2`
+  --> design.weave:91:8
+   |  if i == 2 { fin = add polygon([0, 0], [21, 0], [21, 19], [0, 4], h: 3) at {x: xf[i], y: Y(i, 1.5, F + 13), z: Z(i, 1.5, F + 13)} along -y tilt a(i) toward -z }
+   |     ^
+   = fix: every feature line is `if = <shape or operation> …`
+error[E0101] expected `=` after the feature name, found `2`
+  --> design.weave:92:8
+   |  if i == 3 { fin = add polygon([0, 0], [21, 0], [21, 2], [0, 19], h: 3) at {x: xf[i], y: Y(i, 1.5, F + 13), z: Z(i, 1.5, F + 13)} along -y tilt a(i) toward -z }
+   |     ^
+   = fix: every feature line is `if = <shape or operation> …`
+error[E0101] expected `=` after the feature name, found `2`
+  --> design.weave:93:8
+   |  if i == 6 { fin = add polygon([5, -3], [20, -4], [44, -23], [37, 0], [44, 23], [20, 4], [5, 3], h: 3) at {x: xf[i], y: Y(i, 1.5, F), z: Z(i, 1.5, F)} along -y tilt a(i) toward -z }
+   |     ^
+   = fix: every feature line is `if = <shape or operation> …`
+end: 4 errors, 0 warnings; first error[E0108] color; fix: write it out, `part lid color "galaxy black" {` or `part lid color "#e8823a" {`: it cannot be worked out or picked from a list, so parts of different colours ar…; all of them, with fixes, under `problems` above
+nothing to render

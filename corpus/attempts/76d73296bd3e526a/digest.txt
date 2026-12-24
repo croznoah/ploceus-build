@@ -1,0 +1,76 @@
+shoe_horn: Long shoe horn in two printed halves, joined by a socket and one M3 screw
+built in 561 ms, 2 parts, 1 error, 1 warning (1 accepted); 6 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 handle.soft, W0751 blade (each with its fix under `problems` at the end)
+
+part blade (PETG, printed): 41.197 x 18 x 242 mm (x -20.598..20.598, y 0..18, z 0..242), 67,407.2 mm³, 49 faces, 1 hole or loop through
+  body    loft polygon 8 points to polygon 8 points (ruled) h200   +90,914.6 mm³  [x -21..21, y 0..18, z 0..200]
+  trough  ellipsoid 43x31.2x310 at …                         −29,369.8 mm³  [x -19.32..19.32, y 2.6..16.39, z 0..153.95]
+  tip     polygon 4 points h60 at … along -y                    −460.7 mm³  [x -20.6..20.6, y 0..11.36, z 0..13.39]
+  tongue  polygon 6 points h47 at …                             +6,468 mm³  [x -9..9, y 0..11, z 200..242]
+  screw   hole d3.4 (M3 countersunk, d6.3) at … along +y through, screw heads on the -y side, screws pointing +y        −114.3 mm³  [x -3.15..3.15, y 0..11, z 224.85..231.15]
+  lead    chamfer 0.8 on 6 edges (1 along `body`, 5 along `tongue`)       −14.6 mm³
+  soft    fillet 0.8 on 3 edges (22 mm each, part of the ? outline: 50 mm long)       −13.6 mm³
+  lip     chamfer 0.5 on 2 edges (9.2 mm each, part of the `body.side(1)` outline: 25 mm long)        −2.3 mm³
+
+part handle (PETG, printed): 33.791 x 18 x 200 mm (x -16.895..16.895, y 0..18, z 200..400), 94,877.8 mm³, 40 faces, stays on `blade` as modelled and under the loads of case `main`, 2 holes or loops through
+  body    loft polygon 8 points to polygon 8 points (ruled) h200 at …      +105,096 mm³  [x -17..17, y 0..18, z 200..400]
+  crown   polygon 8 points h60 at … along -y                  −1,088.1 mm³  [x -16.9..16.9, y 0..18, z 389.54..400]
+  socket  polygon 6 points grown 0.2 h42.6 at …               −6,882.4 mm³  [x -9.25..9.25, y 0..11.2, z 200..242.6]
+  screw   hole d3.4 at … along +y                                −61.7 mm³  [x -1.7..1.7, y 11.2..18, z 226.3..229.7]
+  nut     hex af5.8 (M3 nut, 5.5 across flats) at … along -y        −104.3 mm³  [x -3.35..3.35, y 12.8..18, z 225.1..230.9]
+  hang    cylinder d12 h60 at … along +y                      −2,035.8 mm³  [x -6..6, y 0..18, z 376..388]
+  soft    fillet                                            FAILED (see problems)
+  eye     chamfer 1 on 2 edges                                   −39.8 mm³
+  foot    chamfer 0.4 on 3 edges                                  −6.8 mm³
+
+checks
+  skip  safety_factor(blade) >= 2  (nothing loads `blade`: add what pushes on it and what holds it, `load 20 N at blade.<feature>.top toward -z` and `fixed blade.<feature>.<face>`)  [C0303]
+  pass  single_solid(blade)  [C0101]
+  pass  single_solid(handle)  [C0101]
+  pass  min_wall(blade) >= 1.6  (min_wall(blade) is 2.526 mm, between `body.round(3)` and `trough.side` near (19.5, 9.7, 17.2))  [C0201]
+  pass  min_wall(handle) >= 1.6  (min_wall(handle) is 1.6 mm, between `socket.side(4)` and `nut.floor` near (1.1, 12, 230))  [C0201]
+  pass  fits_bed(blade, bed: size(256, 256, 250))  [C0102]
+  pass  fits_bed(handle, bed: size(256, 256, 250))  [C0102]
+note[N0102] stands on the table (z 0) on: `blade.body` within x -3.2..3.2, y 0..2.8; `blade.trough` within x -3.2..3.2, y 2.6..2.8; `blade.tip` within x -4.3..4.5, y 0.5..2.8
+note[N0201] hardware: M3x16 countersunk screws into captive nuts in `handle.nut`: the nut's middle is 14 mm below the hole's face and the screw passes 0.8 mm beyond it
+note[N0201] hardware: 1x M3x16 countersunk at `blade.screw`: 16 mm long from the face (head sunk in); held by the captive nuts in `handle.nut`
+note[N0202] bill of materials: make blade (85.6 g PETG, 67.4 cm³), handle (120.5 g PETG, 94.9 cm³); buy M3x16 countersunk (holds the halves together), M3 nut (captive in `handle.nut`)
+note[N0111] sharp outside edges running into the rounds on `blade`: 17 (1 along x [x -3.2..3.2, y 0, z 0]; 2 slanted [x 10..12, y 0, z 2.9..200] [x -12..-10, y 0, z 2.9..200]; 6 along z within [x -9..9, y 0..11, z 200..241.2]; 8 curved within [x -20.5..20.5, y 0.5..11.5, z 0..13.4])
+note[N0111] sharp outside edges running into the rounds on `handle`: 8 (2 along x [x -10..-5.6, y 0, z 200] [x 5.6..10, y 0, z 200]; 6 slanted within [x -9.2..9.2, y 0..7, z 200..243])
+note[N0110] gaps between parts: `blade` touches `handle` over x -15..15, y 0..18, z 200
+note[N0604] print: `blade` lies on its -y side (`print: -y`): 41.2 x 242 x 18 mm, 4758.6 mm² on the bed; needs support under 1 face (0.5 mm²): `trough.side` overhangs at 72 deg from upright (50 prints), 0.5 mm² at [x -17.3..-7.7, y 12.7..16, z 73.3..143.2]
+note[N0604] print: `handle` lies on its -y side (`print: -y`): 33.8 x 200 x 18 mm, 3743.1 mm² on the bed; needs no support; bridges `socket.side(4)` 10.2 mm (within the 15 mm it spans)
+note[N0602] material: `blade` PETG 85.6 g solid, about 85.6 g printed, 28.02 m of filament; `handle` PETG 120.5 g solid, about 120.5 g printed, 39.45 m of filament; in all PETG 206.1 g, 67.47 m (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0641] structural: `handle` case main: no `fixed` on it, so its strength under the 30 N on it is not solved; it hangs on other parts, and whether it stays on under these loads is checked (its part line, or W0541). For its strength, `check assembly_safety(handle) >= 2` solves it with what it hangs on, or add `fixed handle.<feature>.<face>` where it bears
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 256 x 256 x 250 mm, material PETG (as the parts say); walls under 0.8 mm are flagged
+note[N0590] accepted W0525 `blade.screw` ("the screw joins the two halves; its nut sits in the front of the handle"): the M3 screws through `blade.screw` point +y and come out of the part at y = 11, but `blade` reaches 7 mm past that: a wall or panel they screw into would run into the part itself
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 30 N toward +y
+    force 30 N over handle.body.side(1) (1,145 mm², 1 face) toward +y on `handle`
+    fixed blade.body.side(1) on `blade` (1,152.6 mm², 1 face, facing -y)
+
+problems
+error[E0520] handle.soft: a fillet of 1.5 mm does not fit on the edge between crown.round(5) and body.round(3): no ball of that size touches both faces near (16.32, 4.41, 391.05)
+  --> design.weave:45:3
+   |  soft   = fillet edges(crown, body) 1.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `soft   = fillet edges(crown, body) 0.45` (tried: it builds): the largest of 1.15, 0.75, 0.45 that does. Or: use a smaller fillet
+   = kernel: fillet, blend-trace; size 1.5; at (16.325, 4.414, 391.052)
+warning[W0751] blade: `blade` lying on its -y side needs support under 0.5 mm²: `trough.side` overhangs at 72 deg from upright (50 prints), 0.5 mm² at [x -17.3..-7.7, y 12.7..16, z 73.3..143.2]
+  --> design.weave:27:6
+   |  part blade material PETG color "#2f6f73" print: -y {
+   |       ^^^^^
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+end: 1 error, 1 warning; 6 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0520] handle.soft; fix: `soft   = fillet edges(crown, body) 0.45` (tried: it builds): the largest of 1.15, 0.75, 0.45 that does. Or: use a smaller fillet; all of them, with fixes, under `problems` above
+  pass  assembly_safety(handle) >= 2  (assembly_safety is 8.29 at (-3.8, 11.2, 201.6), on `socket.side(4)` (against PETG yield 44.7 MPa; peak 5.4 MPa); `blade` is nearer its limit, at 4.66: check it too [2 parts solved together: `blade` on `handle` pressed with 5079 N, 6% of that slipping; 10163 … [more: --detail all]
+  pass  assembly_safety(blade) >= 2  (assembly_safety is 4.66 at (3.8, 0, 207.7), on `body.side(1)` (against PETG yield 45 MPa; peak 9.65 MPa) [2 parts solved together: `blade` on `handle` pressed with 5079 N, 6% of that slipping; 10163 quadratic tets, 60 rounds] [case main])  [C0439]
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+warning[W0755] handle: the sharp bottom edge of `handle` on the bed (`body.side(1)`) flares out about 0.2 mm in the first layer (elephant foot), and `blade` is 0.2 mm beside it at (-5.2, 0, 201): the flare closes the gap there, so the fit binds (`body.side(1)` faces -y)
+end: 0 errors, 1 warning; 2 checks pass; first warning[W0755] handle; fix: chamfer the bottom edge: `foot = chamfer edges(body.side(1), socket) 0.4` (not tried in time, so build it to check) as the part's last line; all of them, with fixes, under `problems` above
+  pass  assembly_safety(handle) >= 2  (assembly_safety is 6.78 at (-8.7, 6.1, 201.5), on `socket.side(6)` (against PETG yield 30.9 MPa; peak 4.56 MPa); `blade` is nearer its limit, at 2.87: check it too [2 parts solved together: `blade` on `handle` pressed with 208 N, sliding; 10163 quadratic tets, … [more: --detail all]
+  pass  assembly_safety(blade) >= 2  (assembly_safety is 2.87 at (5, 11, 201), where `tongue.side(3)` meets `tongue.side(4)` (against PETG yield 43.3 MPa; peak 15.1 MPa) [2 parts solved together: `blade` on `handle` pressed with 208 N, sliding; 10163 quadratic tets, 13 rounds] [case main])  [C0439]
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+warning[W0755] handle: the sharp bottom edge of `handle` on the bed (`body.side(1)`) flares out about 0.2 mm in the first layer (elephant foot), and `blade` is 0.2 mm beside it at (-5.2, 0, 201): the flare closes the gap there, so the fit binds (`body.side(1)` faces -y)
+end: 0 errors, 1 warning; 2 checks pass; first warning[W0755] handle; fix: chamfer the bottom edge: `foot = chamfer edges(body.side(1), socket) 0.4` (not tried in time, so build it to check) as the part's last line; all of them, with fixes, under `problems` above

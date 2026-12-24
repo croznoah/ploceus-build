@@ -62,20 +62,7 @@ Things that make it work: the hinge axis sits 7 mm behind the back wall (knuckle
 
 # Placing parts by how they meet
 
-Instead of working out where a part goes, say what it rests on or lines up with in the `assembly` block, and the build moves it there (the part is built anywhere, then placed):
-
-```
-assembly {
-  pcb on box.posts.top              // its flat underside down on those faces
-  align pcb.mount to box.pilots     // its holes on the axes of those
-  mate lid.plate to box.rim         // the faces that touch, facing each other
-  mate lid.top to box.top           // faces that point the same way: the part is turned over so they touch
-  align lid.top to box.top          // faces in one plane, facing the same way (flush)
-}
-```
-
-- The digest says `mate: pcb placed by 2 lines: …; moved (…) mm, turned 90 degrees about +z; fully located`, or what it is still free to do (`still free: slides along x and y, turns about +z`), centred on the face it sits on. Add a line (`align`) to pin what is left free.
-- Lines that cannot all hold are refused (E0711, how far off and which line was left out); parts placed from each other in a ring are refused (E0712). Parts and checks below the block see the placed parts.
+Write each part where it sits. Only where that is hard to work out (a bought part from a STEP file, a part on a slanted face) let the build move it there, with lines in the `assembly` block: `pcb on box.posts.top` rests it on those faces, `align pcb.mount to box.pilots` puts its holes on their axes. The digest's `mate:` note says where it went and what it is still free to do.
 
 # Joints that drive others
 

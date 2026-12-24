@@ -1,0 +1,10 @@
+66:- Numbers: `40`, `2.5`, `-3`. A bare number takes the unit the digest prints for what it is compared with or added to: mm for a length, degrees for an angle, g, °C, MPa, N, N·mm, W. Units: lengths `mm cm m inch ft` (`3/8 inch` is a fraction of an inch), angles `deg rad`, `mm2 cm2 mm3 cm3 ml`, mas
+120:torque 2 N*m on shaft.end around +z          // axis: the face's normal if left out
+140:check strip_torque(lid.screws) >= 0.5 N*m
+211:`material` sets the mass, the strength and the heat the checks use: `PLA`, `PETG`, `ABS`, `aluminium`, … A part without one is taken as the printer's material. A torque works in FEA on a round face or flat end; the digest says when one was left out.
+error[E0110] `Nm` does not go in a load line
+   = fix: a load line is `load 20 N at hook.tip toward -z`: `at` a point or face, `on` faces it spreads over, `toward` a direction, `around` an axis (torque), `cycles: 10000` times it comes and goes, `for: 1 year` it stays on
+error[E0110] `Nm` does not go in a load line
+   = fix: a load line is `load 20 N at hook.tip toward -z`: `at` a point or face, `on` faces it spreads over, `toward` a direction, `around` an axis (torque), `cycles: 10000` times it comes and goes, `for: 1 year` it stays on
+end: 2 errors, 0 warnings; first error[E0110] Nm; fix: a load line is `load 20 N at hook.tip toward -z`: `at` a point or face, `on` faces it spreads over, `toward` a direction, `around` an axis (torque), `cycles: 10…; all of them, with fixes, under `problems` above
+nothing to render

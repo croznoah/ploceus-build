@@ -1000,6 +1000,13 @@ impl From<String> for No {
 
 /// `coarse`: with elements several times as wide as a wall is thick, for a frame of tubes, which
 /// would take hundreds of thousands otherwise.
+/// What a screw between metal parts is taken to be tightened to when the design does not say:
+/// 200 MPa in it, under half of what a stainless or a 5.8 screw takes, and no more than half of
+/// what marks the metal under its head.
+fn in_metal(yields: f64, d: f64, head: f64) -> f64 {
+    (200.0 * std::f64::consts::FRAC_PI_4 * (0.88 * d).powi(2)).min(0.5 * yields * head)
+}
+
 fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f64>, fine: bool, coarse: bool) -> Result<Together, No> {
     static KEPT: Kept<Result<Arc<AssemblyResult>, No>> = Kept::new(12);
     const NEAR: f64 = 0.5;
@@ -1032,7 +1039,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
                 if let Some((free, j)) = shop.nut_on(fr.origin, way, *d).filter(|n| n.1 != i && counts(&shop.parts[n.1])) {
                     let (Ok(own), Ok(m)) = ((shop.mat)(p), (shop.mat)(&shop.parts[j])) else { continue };
                     let head = std::f64::consts::FRAC_PI_4 * ((1.8 * d).powi(2) - (1.1 * d).powi(2));
-                    let preload = tight.unwrap_or(0.2 * own.m.yield_xy.min(m.m.yield_xy).min(60.0) * head);
+                    let preload = tight.unwrap_or(if own.m.class.is_metal() && m.m.class.is_metal() { in_metal(own.m.yield_xy.min(m.m.yield_xy), *d, head) } else { 0.2 * own.m.yield_xy.min(m.m.yield_xy).min(60.0) * head });
                     let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, free: (free - sunk).max(0.5), thread: 0.0, nut: true, preload, e: 200_000.0 };
                     screws.push(Screw { from: i, into: j, size: size.clone(), bolt });
                     continue;
@@ -1052,6 +1059,11 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
                     // Snug: a fifth of what crushes the plastic under its head, and no more than a
                     // third of what pulls it out.
                     let head = std::f64::consts::FRAC_PI_4 * ((1.8 * d).powi(2) - (1.1 * d).powi(2));
+                    if own.m.class.is_metal() && m.m.class.is_metal() {
+                        // (And no more than a third of what strips the thread tapped in it.)
+                        let strips = std::f64::consts::PI * d * thread * 0.5 * 0.577 * m.m.yield_xy;
+                        return in_metal(own.m.yield_xy, *d, head).min(strips / 3.0);
+                    }
                     let pull = ploceus_sim::fasteners::self_tapping(&m.m, *d, 0.15 * d, thread).pullout;
                     (0.2 * own.m.yield_xy.min(60.0) * head).min(pull / 3.0)
                 });

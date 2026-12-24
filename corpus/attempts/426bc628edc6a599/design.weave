@@ -1,0 +1,60 @@
+design shoe_horn "Long shoe horn in two printed halves, joined by a socket and one M4 screw"
+
+// z runs up the shoe horn as it is held; its flat back (y = 0) lies on the bed.
+param length = 400 in 340..440        // whole length
+param joint_z = 200 in 180..205       // where the handle meets the blade
+param blade_w = 42 in 36..48          // width at the heel end
+param wall = 2.6 in 2..3.5            // blade thickness at the tip
+param neck_w = 30 in 28..34
+param neck_t = 18 in 17.5..22
+param grip_w = 34 in 30..40
+param tongue_l = 42 in 30..45          // how far the blade slides into the handle
+param tongue_w = 18 in 16..19
+param slip = 0.2 in 0.1..0.35         // gap per side in the joint
+param hang_d = 12 in 8..16
+param pull = 30 in 10..60             // N, sideways push at the grip while levering the heel in
+
+printer { bed: 256 x 256 x 256 mm }
+
+let screw_z = joint_z + tongue_l - 14
+let end_z = length - joint_z
+
+// flat-backed section: w wide, t thick, lower corners c at 45 degrees, upper corners k
+let section(w, t, c, k, r) = polygon([-w/2 + c, 0], [w/2 - c, 0], [w/2, c, r: r], [w/2, t - k, r: r], [w/2 - k, t, r: r], [-w/2 + k, t, r: r], [-w/2, t - k, r: r], [-w/2, c, r: r])
+// the tongue: narrow at the back, so it cannot drop out, and steep all round, so it prints without support
+let key = polygon([-5, 0], [5, 0], [tongue_w/2, 7], [tongue_w/2 - 5.4, 12.4], [-tongue_w/2 + 5.4, 12.4], [-tongue_w/2, 7])
+
+part blade material PETG color "#2f6f73" print: -y {
+  body   = loft(section(blade_w, 11, 9, 0.8, 0.4), section(neck_w, neck_t, 5, 5, 2), h: joint_z)
+  trough = cut ellipsoid(blade_w + 1, 2 * (18.2 - wall), h: 310) at {x: 0, y: 18.2, z: 0}
+  tip    = intersect polygon([-blade_w/2 - 0.2, 0, r: 18], [blade_w/2 + 0.2, 0, r: 18], [blade_w/2 + 0.2, joint_z], [-blade_w/2 - 0.2, joint_z], h: 60) at {x: 0, y: 40, z: 0} along -y
+  tongue = add key(h: tongue_l + 5) at {x: 0, y: 0, z: joint_z - 5}
+  sink   = cut cylinder(d: 6.9, h: 6.2) at {x: 0, y: -5, z: screw_z} along +y
+  screw  = cut hole(M3 countersunk) at {x: 0, y: 1.2, z: screw_z} along +y through
+  lead   = chamfer tongue.top.edges 0.8
+  soft   = fillet edges(tip, trough), edges(tip, body), edges(body, trough) 0.7
+}
+
+part handle material PETG color "#2f6f73" print: -y {
+  body   = loft(section(neck_w, neck_t, 5, 5, 2), section(neck_w, neck_t, 5, 5, 2), section(grip_w, neck_t, 5, 5, 2), section(grip_w, neck_t, 5, 5, 2), at: [0, 50, 140, end_z]) at {x: 0, y: 0, z: joint_z}
+  crown  = intersect polygon([-30, joint_z], [30, joint_z], [30, length - 30], [grip_w/2 + 0.6, length - 30], [grip_w/2 + 0.6, length, r: 15], [-grip_w/2 - 0.6, length, r: 15], [-grip_w/2 - 0.6, length - 30], [-30, length - 30], h: 60) at {x: 0, y: 40, z: 0} along -y
+  socket = cut key(grow: slip, h: tongue_l + 0.6) at {x: 0, y: 0, z: joint_z}
+  mouth  = cut box(x: 10, y: 2, z: tongue_l + 0.6) at {x: 0, y: 0, z: joint_z}
+  screw  = cut hole(d: 3.4, depth: 30) at {x: 0, y: 5, z: screw_z} along +y
+  nut    = cut hex(M3 hex nut, depth: 3.4) at {x: 0, y: neck_t, z: screw_z} along -y
+  hang   = cut cylinder(d: hang_d, h: 60) at {x: 0, y: -20, z: length - 18} along +y
+  soft   = chamfer edges(crown, body), edges(hang, body) 1
+}
+
+hardware M3x16 countersunk x1 at blade.screw nut: hex "holds the halves together"
+
+// heel end held in the shoe, a sideways push on the grip
+fixed blade.body.side(1) within z 0..50
+load pull N on handle.body.side(1) within z 320..370
+check assembly_safety(handle) >= 2
+check single_solid(blade)
+check single_solid(handle)
+check min_wall(blade) >= 1.6
+check min_wall(handle) >= 1.6
+check fits_bed(blade, bed: size(256, 256, 250))
+check fits_bed(handle, bed: size(256, 256, 250))

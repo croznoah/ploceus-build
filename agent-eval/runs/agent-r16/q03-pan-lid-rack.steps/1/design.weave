@@ -1,0 +1,64 @@
+design pan_lid_rack "Five clip-together stands that hold pan lids on edge in a drawer"
+
+// ---- your drawer and lids ----
+param drawer_l = 450 in 380..600      // inside length
+param drawer_h = 90 in 70..200        // inside depth of the drawer box
+param lids = 5 in 2..7
+param rim = 16 in 8..24               // slot width at its foot: thickest lid rim + 2
+// ---- rack ----
+param lean = 8 in 4..15               // degrees the lids lean back
+param rail_y = 110 in 80..140         // between the middles of the two rails
+param rail_w = 12 in 8..20
+param seat = 24 in 18..30             // height of the slot foot
+param lip = 24 in 12..35              // height of the front lip
+param fit = 0.25 in 0.1..0.5          // joint clearance per side
+let tail = 7
+let pitch = floor((drawer_l - 5 - tail) / lids * 2) / 2
+let top_z = drawer_h - 5
+let xs = 40                           // foot of the resting face
+let slope = tan(lean)
+let xl = xs + rim
+let zl = seat + rim * slope
+let inner = rail_y/2 - rail_w/2
+
+let comb = polygon([0, 0], [pitch, 0], [pitch, 16, r: 3], [xl + 17, 16, r: 6], [xl + 16, zl + lip, r: 3], [xl + 8, zl + lip, r: 3], [xl, zl, r: 1.5], [xs, seat, r: 1.5], [xs - (top_z - seat)*slope, top_z, r: 3], [xs - (top_z - seat)*slope - 9, top_z, r: 3], [18, 16, r: 6], [0, 16, r: 3])
+
+for i in 1..lids {
+  part stand[i] material PETG {
+    let x0 = (i - 1) * pitch
+    rail_a = comb(h: rail_w) at {x: x0, y: -rail_y/2 + rail_w/2, z: 0} along -y
+    rail_b = add comb(h: rail_w) at {x: x0, y: rail_y/2 + rail_w/2, z: 0} along -y
+    bar_1 = add box(14, rail_y, h: 6) at {x: x0 + 26, y: 0, z: 0}
+    bar_2 = add box(10, rail_y, h: 6) at {x: x0 + xl + 9, y: 0, z: 0}
+    tails = add polygon([-1, -2], [0, -2], [tail - 0.5, -3.5], [tail - 0.5, 3.5], [0, 2], [-1, 2], h: 13) at [{x: x0 + pitch, y: -rail_y/2, z: 0}, {x: x0 + pitch, y: rail_y/2, z: 0}]
+    sockets = cut polygon([-1, -2 - fit], [0, -2 - fit], [tail, -3.5 - fit], [tail, 3.5 + fit], [0, 2 + fit], [-1, 2 + fit], h: 40) at [{x: x0, y: -rail_y/2, z: -1}, {x: x0, y: rail_y/2, z: -1}]
+  }
+}
+
+// ---- example lids, to check room ----
+let dias = [280, 240, 200, 180, 160, 160, 160]
+for i in 1..lids {
+  part lid[i] reference {
+    let s = sqrt(pow(dias[i]/2, 2) - pow(inner, 2)) + 0.4
+    let cx = (i - 1)*pitch + xs - s*sin(lean) + 0.4
+    let cz = seat + s*cos(lean) + 0.1
+    let ux = cos(lean)
+    let uz = sin(lean)
+    disc = sweep(circle(d: dias[i]), along: path([cx, 0, cz], [cx + 8*ux, 0, cz + 8*uz]))
+    dome = add sweep(circle(d: dias[i] - 40), along: path([cx + 7*ux, 0, cz + 7*uz], [cx + 25*ux, 0, cz + 25*uz]))
+    knob = add sweep(circle(d: 36), along: path([cx + 24*ux, 0, cz + 24*uz], [cx + 60*ux, 0, cz + 60*uz]))
+  }
+}
+
+// a 1.5 kg lid shoved against one post when the drawer is slammed
+fixed stand[1].rail_a.side(1), stand[1].rail_b.side(1)
+load 30 N on stand[1].rail_a.side(9) toward -x
+loadcase forward { load 30 N on stand[1].rail_a.side(5) toward +x }
+check safety_factor(stand[1]) >= 2
+check gap(lid[1], lid[2]) >= 15
+check gap(lid[1], stand[2]) >= 5
+check single_solid(stand[1])
+check min_wall(stand[1]) >= 1.6
+check lids * pitch + tail <= drawer_l - 3
+check height(stand[1]) <= drawer_h - 4
+check fits_bed(stand[1], bed: size(180, 180, 180))

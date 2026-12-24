@@ -522,6 +522,10 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
         if deg <= OVERHANG_DEG + 5.0 || (z1 - z0) * deg.min(89.9).to_radians().dtan() <= few_lines {
             continue;
         }
+        // (Slivers along the seam of a curved wall, a speck in all: nothing to put a support under.)
+        if ar < 2.0 {
+            continue;
+        }
         a.support += ar;
         a.issues.push(Issue { face, kind: Kind::Overhang { deg: deg.round() }, area: ar, lo: blo, hi: bhi, height, wall: None });
     }

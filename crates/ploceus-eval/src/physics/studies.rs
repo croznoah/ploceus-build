@@ -19,15 +19,15 @@ pub(crate) const NAMES: &[&str] = &[
 /// The named arguments each takes.
 fn takes(name: &str) -> &'static [&'static str] {
     match name {
-        "natural_frequency" => &["case", "fine"],
-        "resonance_gap" => &["at", "case", "fine"],
-        "shake_distance" | "shake_stress" | "shake_safety" => &["at", "by", "along", "damping", "lasts", "case", "fine"],
+        "natural_frequency" => &["ignore", "case", "fine"],
+        "resonance_gap" => &["ignore", "at", "case", "fine"],
+        "shake_distance" | "shake_stress" | "shake_safety" => &["at", "by", "along", "damping", "lasts", "ignore", "case", "fine"],
         "heat_stress" | "heat_deflection" | "heat_safety" => &["at", "case", "fine"],
-        "flex" | "flex_strain" | "flex_force" => &["case", "fine"],
+        "flex" | "flex_strain" | "flex_force" => &["ignore", "case", "fine"],
         "weld_safety" => &["case", "fine"],
         "weld_fatigue" => &["cycles", "case", "fine"],
         "spare_material" => &["safety", "bend", "along", "hole", "case", "fine"],
-        _ => &["glued", "tight", "case", "fine"],
+        _ => &["glued", "tight", "ignore", "case", "fine"],
     }
 }
 
@@ -58,7 +58,28 @@ pub(crate) fn check(cx: &Cx, text: &str, name: &str, args: &[Arg], limit: Option
     }
     let first = positional(args).into_iter().next().ok_or_else(|| format!("`{name}` needs a part: `{name}(bracket)`"))?;
     let i = cx.part_arg(first)?;
-    let shop = Shop::building(cx.ev, cx.model);
+    // `ignore: [groove]`: asked of the part built without those.
+    if let Some((e, file)) = named(args, "ignore").zip(cx.file) {
+        let plain = crate::sim::without(cx.ev, file, i, e)?;
+        let mut own = Cx::new(&plain.ev, cx.model);
+        own.file = cx.file;
+        let args: Vec<Arg> = args.iter().filter(|a| a.name.as_ref().is_none_or(|n| n.name != "ignore")).cloned().collect();
+        let got = asked(&own, text, name, &args, i, limit, less, Some(&plain.cases));
+        cx.diags.borrow_mut().append(&mut own.diags.borrow_mut());
+        return got.map(|a| match a {
+            Answer::Measure(v, d, detail) => Answer::Measure(v, d, detail + &plain.said),
+            a => a,
+        });
+    }
+    asked(cx, text, name, args, i, limit, less, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn asked(cx: &Cx, text: &str, name: &str, args: &[Arg], i: usize, limit: Option<Value>, less: bool, loads: Option<&[LoadCase]>) -> Res<Answer> {
+    let mut shop = Shop::building(cx.ev, cx.model);
+    if let Some(l) = loads {
+        shop.loads = l;
+    }
     let part = cx.ev.parts[i].name.clone();
     let yes = |k: &str| named(args, k).is_some_and(|e| matches!(cx.eval(e), Ok(Value::Bool(true))));
     let fine = yes("fine") || crate::sim::fine();
@@ -597,7 +618,7 @@ impl Asked<'_, '_> {
                 if tight.is_some() { "; no screw tightened: `tight:` pulls on screws whose heads press on one of these parts, and there is none (a set screw or a stud has no head)".into() } else { String::new() }
             } else {
                 let top = r.bolts.iter().map(|b| b.tension).fold(0.0, f64::max);
-                format!("; {} screw{} tightened to {} N{}, pulled with up to {} N", t.screws.len(), if t.screws.len() == 1 { "" } else { "s" }, g(t.screws.iter().map(|s| s.3).fold(0.0, f64::max)), if tight.is_some() { "" } else { " (assumed: snug in plastic; `tight: 300 N` to say)" }, g(top))
+                format!("; {} screw{} tightened to {} N{}, pulled with up to {} N", t.screws.len(), if t.screws.len() == 1 { "" } else { "s" }, g(t.screws.iter().map(|s| s.3).fold(0.0, f64::max)), if tight.is_some() { "" } else { " (assumed; `tight: 300 N` to say)" }, g(top))
             };
             let loose = if r.loose.is_empty() { String::new() } else { format!("; {} comes loose: nothing ends up holding it", r.loose.iter().map(|&k| name(k)).collect::<Vec<_>>().join(" and ")) };
             let joints: Vec<String> = r.joints.iter().filter(|j| j.area.0 > 0.0 || j.area.1 > 0.0).map(|j| {
@@ -610,7 +631,9 @@ impl Asked<'_, '_> {
                 };
                 format!("{} on {} {how}", name(j.parts.0), name(j.parts.1))
             }).collect();
-            let tier = format!(" [{} parts solved together: {}{screws}; {} quadratic tets, {} rounds]{}", t.parts.len(), joints.join(", "), r.bodies.iter().map(|b| b.stats.tets).sum::<usize>(), r.rounds, t.notes.iter().map(|n| format!("; {n}")).collect::<String>());
+            // (What decides whether it holds and was not said is on the check's own line.)
+            let guess = if tight.is_none() && !t.screws.is_empty() { format!("; each screw taken as tightened to {} N: say the real one with `tight:`", g(t.screws.iter().map(|s| s.3).fold(f64::INFINITY, f64::min))) } else { String::new() };
+            let tier = format!("{guess} [{} parts solved together: {}{screws}; {} quadratic tets, {} rounds]{}", t.parts.len(), joints.join(", "), r.bodies.iter().map(|b| b.stats.tets).sum::<usize>(), r.rounds, t.notes.iter().map(|n| format!("; {n}")).collect::<String>());
             let off = r.loose.contains(&me);
             let between = other.map(|o| self.cx.ev.parts[o].name.clone());
             let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: Ask::Holds { glued: glued.clone(), tight, between: between.clone() } };

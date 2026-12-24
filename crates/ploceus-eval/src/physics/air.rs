@@ -250,6 +250,8 @@ fn geometry(cx: &Cx, stand_in: &[usize], plugs: &[(Vec3, Vec3)], close: f64) -> 
     }
     let meshes: Vec<(usize, std::rc::Rc<ploceus_kernel::Mesh>)> = made.iter().filter_map(|&i| Some((i, cx.mesh(i)?))).collect();
     let fill: Vec<(usize, std::rc::Rc<ploceus_kernel::Mesh>)> = stand_in.iter().filter_map(|&i| Some((i, cx.mesh(i)?))).collect();
+    // Holes a gland or a blind plug closes: where it sits, the way out, its radius.
+    let shut: Vec<(Vec3, Vec3, f64)> = cx.model.hardware.iter().filter(|l| l.kind == "gland").filter_map(|l| Some((l, l.dims.iter().find(|d| d.0 == "diameter" || d.0 == "d")?.1))).flat_map(|(l, d)| l.placed.iter().map(move |(_, f)| (f.origin, f.z, 0.5 * d + 1.0))).collect();
     let key = {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -268,16 +270,21 @@ fn geometry(cx: &Cx, stand_in: &[usize], plugs: &[(Vec3, Vec3)], close: f64) -> 
                 x.to_bits().hash(&mut h);
             }
         }
+        for (o, z, r) in &shut {
+            for x in [o.x, o.y, o.z, z.x, z.y, z.z, *r] {
+                x.to_bits().hash(&mut h);
+            }
+        }
         close.to_bits().hash(&mut h);
         h.finish()
     };
     static GEO: crate::kept::Kept<Geometry> = crate::kept::Kept::new(64);
     let mut k = crate::kept::Key::new(6);
     k.word(key);
-    Some((*GEO.get(k, || geometry_now(cx, &made, &meshes, &fill, plugs, close), |_| true)).clone())
+    Some((*GEO.get(k, || geometry_now(cx, &made, &meshes, &fill, plugs, &shut, close), |_| true)).clone())
 }
 
-fn geometry_now(cx: &Cx, made: &[usize], meshes: &[(usize, std::rc::Rc<ploceus_kernel::Mesh>)], fill: &[(usize, std::rc::Rc<ploceus_kernel::Mesh>)], plugs: &[(Vec3, Vec3)], close: f64) -> Geometry {
+fn geometry_now(cx: &Cx, made: &[usize], meshes: &[(usize, std::rc::Rc<ploceus_kernel::Mesh>)], fill: &[(usize, std::rc::Rc<ploceus_kernel::Mesh>)], plugs: &[(Vec3, Vec3)], shut: &[(Vec3, Vec3, f64)], close: f64) -> Geometry {
     let (mut lo, mut hi) = (v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
     for (_, m) in meshes {
         for p in &m.positions {
@@ -304,7 +311,7 @@ fn geometry_now(cx: &Cx, made: &[usize], meshes: &[(usize, std::rc::Rc<ploceus_k
     // Solid cells and which part owns them; thin walls keep the cell their middle is in.
     let mut owner = vec![u16::MAX; g.len()];
     // Cells of what fills an opening, where no wall is.
-    let mut filled = vec![false; if fill.is_empty() { 0 } else { g.len() }];
+    let mut filled = vec![false; if fill.is_empty() && shut.is_empty() { 0 } else { g.len() }];
     for (pi, (_, m)) in meshes.iter().chain(fill).enumerate() {
         let fills = pi >= meshes.len();
         for axis in [2usize, 0, 1] {
@@ -358,6 +365,15 @@ fn geometry_now(cx: &Cx, made: &[usize], meshes: &[(usize, std::rc::Rc<ploceus_k
         for c in 0..g.len() {
             if !closed[c] && inside(g.centre(c), *l, *u) {
                 closed[c] = true;
+            }
+        }
+    }
+    for (o, z, r) in shut {
+        for c in 0..g.len() {
+            let q = g.centre(c) - *o;
+            let up = q.dot(*z);
+            if !solid[c] && (-12.0..=cell).contains(&up) && (q - *z * up).length() <= *r {
+                (closed[c], filled[c]) = (true, true);
             }
         }
     }
@@ -553,6 +569,33 @@ fn source_at(cx: &Cx, s: &super::Source) -> Vec3 {
     }
 }
 
+/// Whether a source's heat goes into the air of the enclosure `lo`..`hi` of part `of`. A part
+/// heated whole is in it where most of its surface is: a sun shield or a shroud round the box has
+/// its middle in there too, and gives its heat to the room.
+fn warms(cx: &Cx, s: &super::Source, of: usize, lo: Vec3, hi: Vec3) -> bool {
+    if !inside(source_at(cx, s), lo, hi) {
+        return false;
+    }
+    if s.part == of || !matches!(s.region, ploceus_sim::thermal::Region::Whole) {
+        return true;
+    }
+    let Some(b) = cx.ev.parts[s.part].body.as_ref() else { return true };
+    if b.bounds().is_some_and(|(l, h)| inside(l, lo, hi) && inside(h, lo, hi)) {
+        return true;
+    }
+    let mesh = ploceus_kernel::tessellate(b, &ploceus_kernel::MeshParams { chord_tol: 0.5, max_angle: 0.5 });
+    let (mut within, mut all) = (0.0, 0.0);
+    for t in &mesh.triangles {
+        let [a, b, c] = t.map(|i| mesh.positions[i as usize]);
+        let area = (b - a).cross(c - a).length();
+        all += area;
+        if inside((a + b + c) / 3.0, lo, hi) {
+            within += area;
+        }
+    }
+    within >= 0.5 * all
+}
+
 fn inside(p: Vec3, lo: Vec3, hi: Vec3) -> bool {
     p.x >= lo.x && p.y >= lo.y && p.z >= lo.z && p.x <= hi.x && p.y <= hi.y && p.z <= hi.z
 }
@@ -727,7 +770,7 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
                 placed[k] = true;
             }
         }
-        let heat_w: f64 = c.sources.iter().filter(|s| inside(source_at(cx, s), *lo, *hi)).map(|s| s.watts).sum();
+        let heat_w: f64 = c.sources.iter().filter(|s| warms(cx, s, *part, *lo, *hi)).map(|s| s.watts).sum();
         let nfans = vents.iter().filter(|v| v.fan.is_some()).count();
         let joined: Vec<usize> = geo.inner.iter().filter_map(|(a, b, _)| if *a == si { Some(*b) } else if *b == si { Some(*a) } else { None }).collect();
         let mut e = Enclosure { part: *part, lo: *lo, hi: *hi, volume: *volume, vents, fans: nfans, heat_w, air_c: None, flow_m3h: 0.0, wall_w: 0.0, wall_ua: 0.0, lines: Vec::new(), cells: geo.cells[si].clone(), joined };

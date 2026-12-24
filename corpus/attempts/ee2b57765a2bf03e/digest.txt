@@ -1,0 +1,80 @@
+outdoor_router: Rain-proof, ventilated ASA wall box for a 160 x 110 mm router board, with a sun shield
+built in 9700 ms, 5 parts, 2 errors, 2 warnings; 4 of 13 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0670 heat, W0751 tray, W0753 tray (each with its fix under `problems` at the end)
+
+part board (reference, board_cu): 160 x 1.6 x 110 mm (x -80..80, y -12.8..-11.2, z 48.2..158.2), 28,101.9 mm³, 10 faces, 4 holes or loops through
+  (2 more features built; --detail board lists them)
+
+part tray (ASA, printed): 190.4 x 48.8 x 215.4 mm (x -95.2..95.2, y -48.8..0, z -17..198.4), 229,530 mm³, 183 faces, 28 holes or loops through
+  (13 more features built; --detail tray lists them)
+
+part seal (reference): 180.4 x 1 x 181.4 mm (x -90.2..90.2, y -48.8..-47.8, z 0..181.4), 2,241.1 mm³, 18 faces, 1 hole or loop through
+  (2 features built; --detail seal lists them)
+
+part lid (ASA, printed): 186.2 x 12 x 187.2 mm (x -93.1..93.1, y -51.8..-39.8, z -2.9..184.3), 120,919 mm³, 23 faces, stays on `shield`, `tray` with `seal` (2 g) on it as modelled, 4 holes or loops through
+  (3 features built; --detail lid lists them)
+
+part shield (ASA, printed): 211 x 58.2 x 217.8 mm (x -105.5..105.5, y -66.2..-8, z -6..211.8), 205,488 mm³, 22 faces, 4 holes or loops through
+  (4 features built; --detail shield lists them)
+
+checks
+  FAIL  air_rise(tray) <= 15 K  (air_rise is 25 K (9 W inside, 0.4 m³/h through it); 5.84 W leaves through the walls (0.234 W/K), 3.16 W with the air; opening 432 mm² at (86.9, -15.8, 155.4) (`shield.hollow.floor`) out 0.43 m³/h (0.28 m/s); opening 45 mm² at (-64.9, -22.2, 2) (`tray.intake.side(+x)`) in 0.02 m³/h (0.11 m/s); opening 89 mm² at (-58.9, -22.2, 2) (`tray.intake.side(+x)`) in 0.04 m³/h (0.11 m/s); opening 45 mm² at (-52.9, -22.2, 2) (`tray.intake.side(+x)`) in 0.02 m³/h (0.11 m/s); opening 89 mm² at (-46.8, -22.2, 2) (`tray.intake.side(+x)`) in 0.04 m³/h (0.11 m/s); opening 45 mm² at (-40.8, -22.2, 2) (`tray.intake.side(+x)`) in 0.02 m³/h (0.11 m/s); opening 89 mm² at (41.2, -22.2, 2) (`tray.intake.side(+x)`) in 0.04 m³/h (0.11 m/s); opening 45 mm² at (47.3, -22.2, 2) (`tray.intake.side(+x)`) in 0.02 m³/h (0.11 m/s); opening 89 mm² at (53.3, -22.2, 2) (`tray.intake.side(+x)`) in 0.04 m³/h (0.11 m/s); opening 45 mm² at (59.3, -22.2, 2) (`tray.intake.side(+x)`) in 0.02 m³/h (0.11 m/s); opening 45 mm² at (64.5, -22.2, 2) (`tray.intake.side(-x)`) in 0.02 m³/h (0.11 m/s); opening 197 mm² at (-19.8, -22.3, 2) (`tray.glands.bore`) in 0.08 m³/h (0.11 m/s); opening 194 mm² at (20, -22.2, 2) (`tray.glands.bore`) in 0.08 m³/h (0.11 m/s) [tier: airflow network (each space one mixed air node; openings found on a 1.73 mm grid, up to 16 mm across (wider under a fan, and up to 48 mm in a flat wall when a heat source is otherwise in no enclosure); sharp-edged, Cd 0.61; the heat put into the air leaves by the openings and through the walls (films 4 and 8 W/m²K))])  [C0402]
+  FAIL  airflow(tray) >= 1 m3/h  (airflow is 0.4 m³/h through 13 opening(s) with 9 W inside; 5.84 W leaves through the walls (0.234 W/K), 3.16 W with the air; opening 432 mm² at (86.9, -15.8, 155.4) (`shield.hollow.floor`) out 0.43 m³/h (0.28 m/s); opening 45 mm² at (-64.9, -22.2, 2) (`tray.intake.side(+x)`) in 0.02 m³/h (0.11 m/s); opening 89 mm² at (-58.9, -22.2, 2) (`tray.intake.side(+x)`) in 0.04 m³/h (0.11 m/s); opening 45 mm² at (-52.9, -22.2, 2) (`tray.intake.side(+x)`) in 0.02 m³/h (0.11 m/s); opening 89 mm² at (-46.8, -22.2, 2) (`tray.intake.side(+x)`) in 0.04 m³/h (0.11 m/s); opening 45 mm² at (-40.8, -22.2, 2) (`tray.intake.side(+x)`) in 0.02 m³/h (0.11 m/s); opening 89 mm² at (41.2, -22.2, 2) (`tray.intake.side(+x)`) in 0.04 m³/h (0.11 m/s); opening 45 mm² at (47.3, -22.2, 2) (`tray.intake.side(+x)`) in 0.02 m³/h (0.11 m/s); opening 89 mm² at (53.3, -22.2, 2) (`tray.intake.side(+x)`) in 0.04 m³/h (0.11 m/s); opening 45 mm² at (59.3, -22.2, 2) (`tray.intake.side(+x)`) in 0.02 m³/h (0.11 m/s); opening 45 mm² at (64.5, -22.2, 2) (`tray.intake.side(-x)`) in 0.02 m³/h (0.11 m/s); opening 197 mm² at (-19.8, -22.3, 2) (`tray.glands.bore`) in 0.08 m³/h (0.11 m/s); opening 194 mm² at (20, -22.2, 2) (`tray.glands.bore`) in 0.08 m³/h (0.11 m/s) [tier: airflow network (each space one mixed air node; openings found on a 1.73 mm grid, up to 16 mm across (wider under a fan, and up to 48 mm in a flat wall when a heat source is otherwise in no enclosure); sharp-edged, Cd 0.61; the heat put into the air leaves by the openings and through the walls (films 4 and 8 W/m²K))])  [C0403]
+  FAIL  temperature(board) <= 80 degC  (temperature is 84.1 °C at (2.1, -11.6, 100.5) (mean 82.4 °C) with `heat 9 W in board`, in a 38 °C room [tier: steady conduction on 19621 cells of 3.31 mm (cached by geometry and heat); still air and radiation take 8.2 W/m²K off its surfaces, 7.3 between walls 9.9 mm apart; 10.4 W pass from part to part by radiation alone (warm air rising from one onto another is not counted); assumes `seal` like a circuit board without its copper (0.3 W/m/K): a `material` on it says better (`aluminium`, or one of your own: a board with copper planes has `conductivity: 10 W/m/K` or more), parts that touch lie dry on each other (1 cm² of joint: 1 °C per watt; `contact paste between a, b`: 0.4), air inside `tray` at 63 °C from the airflow network])  [C0400]
+  pass  keeps_shape(tray)  (`tray` (ASA, unloaded) at 74 °C with its own heat, in a 38 °C room: PASS, 26 °C below its glass transition (100 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 19621 cells of 3.31 mm (cached by geometry and heat); still air and … [more: --detail all]
+  pass  keeps_shape(shield)  (`shield` (ASA, lightly loaded) at 44 °C with its own heat, in a 38 °C room: PASS, 51 °C below its heat-deflection temperature at 0.45 MPa (95 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 19621 cells of 3.31 mm (cached by geometry … [more: --detail all]
+  skip  assembly_safety(shield) >= 2  (How the parts round of `shield` could not be worked out: it is too thin or finely curved for its size (about 373,427 small pieces to solve, at most 60,000): ask it of a plain stand-in, a part of its own with the same walls and lengths and without the small rounds, holes and patterns)  [C0439]
+  pass  single_solid(tray, lid, shield)  [C0101]
+  pass  min_wall(tray, lid, shield) >= 1.6  (min_wall(tray, lid, shield) is 1.76 mm in `tray` (thinnest of 3 parts; `lid` 2.6 mm, `shield` 2.4 mm), between `brow.side(1)[1]` and `brow.side(3)[1]` near (94.4, -15.3, 161))  [C0201]
+  FAIL  printable(tray)  (`tray` on its +y side needs 110.2 mm² of support: `glands.bore[1]` a d15.5 hole lying level: its top arc sags past 10 mm, 38.9 mm² at [x -26.1..-13.9, y -30..-27, z 0..3.2]; `glands.bore[2]` a d15.5 hole lying level: its top arc sags past 10 mm, 38.9 mm² at [x 13.9..26.1, y -30..-27, z 0..3.2])  [C0108]
+  pass  printable(lid)  (`lid` on its -y side needs no support)  [C0108]
+  pass  printable(shield)  (`shield` on its -y side needs no support)  [C0108]
+  pass  fits_bed(tray, lid, shield, bed: size(220, 220, 250))  [C0102]
+  pass  assembly_order()  (1. start with `tray`; 2. `board`: in from -y (37.6 mm along +y); 3. `seal`: in from -y (1 mm along +y); 4. `lid`: in from -y (9 mm along +y); 5. `shield`: in from +z (204.4 mm along -z) (15 ms))  [C0111]
+note[N0201] hardware: 4x M3x10 pan at `board.mount`: 10 mm long from under the head; thread 8.4 mm into `tray`
+note[N0201] hardware: 4x M4x8.1 heat set insert at `tray.inserts`
+note[N0201] hardware: 4x M4x25 pan at `shield.holes`: 25 mm long from under the head; held by an insert, 7.6 mm of it past the mouth of the insert in `tray.inserts`
+note[N0201] hardware: 2x PG9 pg cable gland at `tray.glands`: in a d15.5 hole
+note[N0201] hardware: 1x 2 x 3 mm EPDM foam strip, 0.75 m (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 4x stainless 5 mm wall screw and plug (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make tray (245.6 g ASA, 229.5 cm³), lid (129.4 g ASA, 120.9 cm³), shield (219.9 g ASA, 205.5 cm³); buy 4x M3x10 pan (board to … [more: --detail N0202]
+note[N0110] gaps between parts: `board` touches `tray` in 4 places: [x -79..-71, y -11.2, z 49.2..57.2], [x -79..-71, y -11.2, z 149.2..157.2], [x 71..79, y … [more: --detail N0110]
+note[N0604] print: `tray` lies on its +y side (`print: +y`): 190.4 x 215.4 x 48.8 mm, 34143 mm² on the bed; needs support under 4 faces (110.2 mm²): … [more: --detail N0604]
+note[N0604] print: `lid` lies on its -y side (`print: -y`): 186.2 x 187.2 x 12 mm, 34690.1 mm² on the bed; needs no support
+note[N0604] print: `shield` lies on its -y side (`print: -y`): 211 x 217.8 x 58.2 mm, 44205.1 mm² on the bed; needs no support
+note[N0602] material: `tray` ASA 245.6 g solid, about 245.6 g printed, 95.43 m of filament; `lid` ASA 129.4 g solid, about 129.4 g printed, 50.27 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 3 plates of the 256 x 256 x 256 mm bed, each in its print pose (plate 1: `shield`; plate 2: `tray`; plate 3: `lid`); export writes one 3MF per plate
+note[N0705] simulations: 6 checks simulated after the build (2 pass, 3 fail), not answered: `assembly_safety(shield) >= 2`; each says which tier answered it
+note[N0700] heat: 9 W, in a 38 °C room; hottest 84.1 °C in `board` at (2.1, -11.6, 100.5) (`board` up to 84.1 °C, `tray` up to 73.9 °C, `seal` up to 50.4 °C, … [more: --detail N0700]
+note[N0700] heat: note: `board` (~1.6 mm), `tray` (~3.2 mm), `seal` (~0.8 mm), `lid` (~2.9 mm), `shield` (~2.5 mm) get under 2 cells across at 3.31 mm cells: … [more: --detail N0700]
+note[N0700] heat: note: `tray`, `shield` have walls thinner than a 3.31 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+note[N0701] airflow: `tray` encloses 1331 ml of air with 9 W in it, its air 63 °C (25 K over the room), 0.4 m³/h through it: 5.84 W leaves through the walls … [more: --detail N0701]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 256 x 256 x 256 mm, material ASA; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 2 supports; the loads add up to 150 N toward -z
+    force 150 N over shield.body.side(2) (12,395.7 mm², 1 face) toward -z on `shield`
+    fixed tray.wall_screws on `tray` (414.7 mm², 1 face, facing several ways)
+    rests on tray.body.bottom on `tray` (34,144.8 mm², 1 face, facing +y)
+
+problems
+error[E0670] `heat` takes a power (W) given off, or a temperature (degC) a face is held at, got a quantity in mm^-2·t^-1·s^3
+  --> design.weave:92:6
+   |  heat sun*absorbed*sw*zr/1000000 W on shield.body.side(1)
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: e.g. `heat 2 W in board` or `heat 60 degC on stand.base.bottom`
+error[E0670] `heat` takes a power (W) given off, or a temperature (degC) a face is held at, got a quantity in mm^-2·t^-1·s^3
+  --> design.weave:93:6
+   |  heat 900*absorbed*sw*(-ys - 8)/1000000 W on shield.body.side(2)
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: e.g. `heat 2 W in board` or `heat 60 degC on stand.base.bottom`
+warning[W0751] tray: `tray` lying on its +y side needs support under 32.5 mm²: `brow.bottom[1]` a flat underside sticking out 6 mm over nothing (held at one end only, so it is no bridge), 16.2 mm² at [x 90.2..95.2, y -4, z 159.4..167.2]; `brow.bottom[2]` a flat underside sticking out 6 mm over nothing (held at one end only, so it is no bridge), 16.2 mm² at [x -95.2..-90.2, y -4, z 159.4..167.2]
+  --> design.weave:47:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0753] tray: `tray` lying on its +y side has round holes lying level that are too big to bridge: `glands.bore[1]` a d15.5 hole lying level: its top arc sags past 10 mm, 38.9 mm² at [x -26.1..-13.9, y -30..-27, z 0..3.2]; `glands.bore[2]` a d15.5 hole lying level: its top arc sags past 10 mm, 38.9 mm² at [x 13.9..26.1, y -30..-27, z 0..3.2]
+  --> design.weave:47:6
+   = fix: give the hole a 45 degree point on top: add `print: teardrop` inside the brackets of `glands = cut hole(…, print: teardrop)` (no support under its roof), or turn the part so the hole stands upright
+summarised: the full digest is 17056 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 2 warnings; 4 of 13 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0670] heat; fix: e.g. `heat 2 W in board` or `heat 60 degC on stand.base.bottom`; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 73 ms)

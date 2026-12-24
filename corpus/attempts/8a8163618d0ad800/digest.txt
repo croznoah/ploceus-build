@@ -1,0 +1,17 @@
+  skip  safety_factor(blade) >= 2  (it is the line `torque pull * grip_h / 1000 N*m blade.tongue.top` of case main could not be read, so nothing is solved without it: see `problems`; and FEA did not run: FEA would need about 244,804 tetrahedra for `blade` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: the small facets of `blade.trough.side` and `blade.body.round(3)` need elements about as small all along them; `trough` is too much of the part to leave out, so its strength is not to be had this way: go by a plain stand-in, a part of its own with the same walls and no curves (a box or tube), loaded alike)  [C0303]
+note[N0604] print: `blade` lies on its -y side (`print: -y`): 41.2 x 242 x 18 mm, 4758.6 mm² on the bed; needs support under 1 face (0.5 mm²): `trough.side` … [more: --detail N0604]
+note[N0604] print: `handle` lies on its -y side (`print: -y`): 33.8 x 200 x 18 mm, 3734.2 mm² on the bed; needs no support; bridges `socket.side(4)` 10.2 mm (within the 15 mm it spans)
+note[N0600] structural: `blade` case main: the line `torque pull * grip_h / 1000 N*m blade.tongue.top` of case main could not be read, so nothing is solved … [more: --detail N0600]
+note[N0600] structural: `blade` case back: the line `torque pull * grip_h / 1000 N*m blade.tongue.top` of case back could not be read, so nothing is solved … [more: --detail N0600]
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 30 N toward +y
+    force 30 N over blade.tongue.top (118.3 mm², 1 face) toward +y on `blade`, along the face: it drags on it and does not push into it
+  case back: 1 load, 1 support; the loads add up to 30 N toward -y
+    force 30 N over blade.tongue.top (118.3 mm², 1 face) toward -y on `blade`, along the face: it drags on it and does not push into it
+error[E0640] `torque` takes a torque (N*mm, N*m), got a quantity in mm^-2·t^-1·s^2
+   = fix: e.g. `torque 2 N*m on shaft.end around +z`
+error[E0640] `torque` takes a torque (N*mm, N*m), got a quantity in mm^-2·t^-1·s^2
+   = fix: e.g. `torque 2 N*m on shaft.end around +z`
+warning[W0598] handle.soft: `handle` has a sliver after `soft`: face soft.start is a sliver only 9.4e-4 mm wide (9.5e-5 mm² over 0.2 mm of edge) (and 1 more like it)
+   = fix: two faces nearly line up or graze each other there: give them the same value so they meet exactly, or move one 0.05 mm or more so they clearly cross or clearly miss
+end: 2 errors, 1 warning; 6 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0640] torque; fix: e.g. `torque 2 N*m on shaft.end around +z`; all of them, with fixes, under `problems` above

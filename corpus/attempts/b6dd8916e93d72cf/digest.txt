@@ -1,0 +1,96 @@
+pipe_clamp: Two-piece milled clamp block, 25 mm hydraulic pipe, M8 screws
+built in 24 ms, 4 parts, 6 errors, 0 warnings; 7 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0641 pipe.tube.side, E0646 bottom.seat, E0646 top.seat (each with its fix under `problems` at the end)
+
+part pipe (reference, steel): 25 x 160 x 25 mm (x -12.5..12.5, y -80..80, z 17.5..42.5), 33,175.2 mm³, 4 faces, 1 hole or loop through
+  tube  tube d25/19 at … along +y     +33,175.2 mm³  [x -12.5..12.5, y -80..80, z 17.5..42.5]
+
+part frame (reference, s235): 160 x 100 x 12 mm (x -80..80, y -50..50, z -12..0), 191,128 mm³, 8 faces, 2 holes or loops through
+  plate  box 160x100x12 at …                           +192,000 mm³  [x -80..80, y -50..50, z -12..0]
+  taps   hole d6.8 (M8 tap) on plate.top through x2      −871.6 mm³  [x -45.4..45.4, y -3.4..3.4, z -12..0]
+
+part bottom (al6082, machined): 108 x 40 x 29.5 mm (x -54..54, y -20..20, z 0..29.5), 87,863.3 mm³, 18 faces, 2 holes or loops through
+  foot         box 108x40x15                                     +64,800 mm³  [x -54..54, y -20..20, z 0..15]
+  block        box 62x40x14.5 on foot.top                        +35,960 mm³  [x -31..31, y -20..20, z 15..29.5]
+  seat         cylinder d25 h42 at … along +y                   −9,317.6 mm³  [x -12.49..12.49, y -20..20, z 17.5..29.5]
+  taps         hole d6.8 (M8 tap) on block.top x2               −1,670.6 mm³  [x -25.4..25.4, y -3.4..3.4, z 6.5..29.5]
+  frame_holes  hole d9 (M8 clearance) on foot.top through x2    −1,908.5 mm³  [x -46.5..46.5, y -4.5..4.5, z 0..15]
+
+part top (al6082, machined): 62 x 40 x 25 mm (x -31..31, y -20..20, z 30.5..55.5), 49,501.5 mm³, 10 faces, 2 holes or loops through
+  block  box 62x40x25 at …                                  +62,000 mm³  [x -31..31, y -20..20, z 30.5..55.5]
+  seat   cylinder d25 h42 at … along +y                    −9,317.6 mm³  [x -12.49..12.49, y -20..20, z 30.5..42.5]
+  holes  hole d9 (M8 clearance) on block.top through x2    −3,180.9 mm³  [x -26.5..26.5, y -4.5..4.5, z 30.5..55.5]
+
+checks
+  pass  single_solid(bottom)  [C0101]
+  pass  single_solid(top)  [C0101]
+  pass  min_wall(bottom) >= 4  (min_wall(bottom) is 5.601 mm, between `block.side(-x)` and `taps.bore[1]` near (-28.2, -0.1, 21.8))  [C0201]
+  pass  min_wall(top) >= 4  (min_wall(top) is 4.504 mm, between `block.side(-x)` and `holes.bore[1]` near (-28.7, 0.2, 47.2))  [C0201]
+  pass  gap(top, bottom) >= 0.5  (gap(top, bottom) is 1 mm at the closest, near (-12.5, -20, 30), between `top.block` and `bottom.foot`)  [C0202]
+  skip  assembly_safety(bottom) >= 2  (nothing is held and loaded: `fixed base.<feature>.<face>` and `load 20 N on lid.<feature>.<face>`)  [C0439]
+  skip  assembly_safety(top) >= 2  (nothing is held and loaded: `fixed base.<feature>.<face>` and `load 20 N on lid.<feature>.<face>`)  [C0439]
+  pass  makeable(bottom)  (`bottom` can be machined: held 2 ways up, cut from +z, -z)  [C0109]
+  pass  makeable(top)  (`top` can be machined: held 2 ways up, cut from -z, +z)  [C0109]
+note[N0102] stands on `frame` (z 0) on: `bottom.foot` within x -54..54, y -20..20; `bottom.frame_holes` (2 copies) within x -46.5..46.5, y -4.5..4.5
+note[N0201] hardware: 2x M8x45 socket head screw at `top.holes`: 45 mm long from under the head; thread 17.4 mm into `bottom`
+note[N0201] hardware: 2x M8x25 socket head screw at `bottom.frame_holes`: 25 mm long from under the head; thread 8.4 mm into `frame`
+note[N0202] bill of materials: make bottom (238.1 g Aluminium 6082-T6, 87.9 cm³), top (134.1 g Aluminium 6082-T6, 49.5 cm³); buy 2x M8x45 socket head screw (clamp screws), 2x M8 washer (on the M8x45 socket head screw), 2x M8x25 socket head screw (frame bolts), 2x M8 washer (on the M8x25 socket head screw); not made here (reference) pipe, frame
+note[N0110] gaps between parts: `pipe` touches `bottom` over x -12.5..12.5, y -20..20, z 17.5..29.5; `pipe` touches `top` over x -12.5..12.5, y -20..20, z 30.5..42.5; `frame` touches `bottom` over x -54..54, y -20..20, z 0; `bottom` to `top` 1 mm at the closest, near (-12.5, -20, 30); 1 other pair more than 10 mm apart
+note[N0760] making: `bottom`, machined, of Aluminium 6082-T6: held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, 4 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `top`, machined, of Aluminium 6082-T6: held 2 ways up, cut from -z, +z; a cutter reaches every face, no sharp inside corners, 2 holes a drill makes, walls 0.8 mm or more
+note[N0705] simulations: 2 checks simulated after the build (0 pass, 0 fail), not answered: `assembly_safety(bottom) >= 2`, `assembly_safety(top) >= 2`; each says which tier answered it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 2 supports
+    fixed bottom.frame_holes on `bottom` (848.2 mm², 1 face, facing several ways)
+    rests on bottom.foot.bottom on `bottom` (4,192.8 mm², 1 face, facing -z)
+  case lift: 0 loads, 2 supports
+    fixed bottom.frame_holes on `bottom` (848.2 mm², 1 face, facing several ways)
+    rests on bottom.foot.bottom on `bottom` (4,192.8 mm², 1 face, facing -z)
+
+precision (on the drawing)
+  bottom.foot.bottom: datum A
+  top.block.bottom: datum C
+  bottom.foot.bottom: flatness 0.05
+  top.holes: position 0.3 to C
+  bottom: ISO 2768-1 class m
+  top: ISO 2768-1 class m
+  bottom: Ra 3.2
+  top: Ra 3.2
+  bottom.seat: Ra 1.6
+  top.seat: Ra 1.6
+
+problems
+error[E0641] `pipe.tube.side`: `pipe.tube` has no face `side`
+  --> design.weave:43:16
+   |  load 1500 N on pipe.tube.side toward +x
+   |                 ^^^^^^^^^^^^^^
+   = fix: its faces are: pipe.tube.bore, pipe.tube.bottom, pipe.tube.outside, pipe.tube.top
+error[E0641] `pipe.tube.side`: `pipe.tube` has no face `side`
+  --> design.weave:44:32
+   |  loadcase lift { load 1500 N on pipe.tube.side toward +z }
+   |                                 ^^^^^^^^^^^^^^
+   = fix: its faces are: pipe.tube.bore, pipe.tube.bottom, pipe.tube.outside, pipe.tube.top
+error[E0646] `bottom.seat` is not one flat face or one round one, so nothing can be measured from it
+  --> design.weave:57:1
+   |  datum B bottom.seat
+   |  ^^^^^^^^^^^^^^^^^^^
+   = fix: name one: `arm.base.bottom`, `arm.base.side(-x)`, or a hole, `arm.bore`
+error[E0646] `bottom.seat` has no one size across: only something round does
+  --> design.weave:59:1
+   |  tolerance bottom.seat H9
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: for a length write `tolerance distance(bottom.seat, <the face across from it>) 0.05`, `width(…)`, `depth(…)` or `height(…)`; for the face itself, `flatness 0.05`
+error[E0646] `top.seat` has no one size across: only something round does
+  --> design.weave:60:1
+   |  tolerance top.seat H9
+   |  ^^^^^^^^^^^^^^^^^^^^^
+   = fix: for a length write `tolerance distance(top.seat, <the face across from it>) 0.05`, `width(…)`, `depth(…)` or `height(…)`; for the face itself, `flatness 0.05`
+error[E0646] parallelism is of one flat face or one round one, and `bottom.seat` is not one
+  --> design.weave:61:1
+   |  tolerance bottom.seat parallelism 0.1 to A
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: name one: `arm.base.top`, `arm.bore`
+end: 6 errors, 0 warnings; 7 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0641] pipe.tube.side; fix: its faces are: pipe.tube.bore, pipe.tube.bottom, pipe.tube.outside, pipe.tube.top; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 71 ms)

@@ -1,0 +1,68 @@
+bag_clip: One-piece latching clip for 12 cm wide chip bags
+built in 2363 ms, 1 part, 1 error, 1 warning; 7 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0700 clip.ridge_v, W0553 (each with its fix under `problems` at the end)
+
+part clip (PETG): 161.7 x 48.819 x 12 mm (x -9.2..152.5, y -9.2..39.619, z 0..12), 27,573.5 mm³, 46 faces
+  lower    polygon 6 points h12                               +13,008.4 mm³  [x 0..140, y -9.2..-0.3, z 0..12]
+  loop     revolve polygon 4 points 166° at …                    +667.5 mm³  [x -9.2..0, y -9.2..8.93, z 0..12]
+  upper    polygon 9 points h12 at …                          +12,204.1 mm³  [x -2.23..140.28, y 2.23..39.62, z 0..12]
+  groove   loft rect 130x5.6 to rect 130x1.6 (ruled) h2 on upper.side(3) (facing -y tilted 14° toward +x) at …           −936 mm³  [x 8.66..135.28, y 2.59..35.98, z 3.2..8.8]
+  ridge    polygon 5 points (1 smooth) h5.2 at …, touches `lower`; 1.02 mm short of `upper` near (10.4, 2.4, 3.3)      +1,963.5 mm³  [x 10.5..138.5, y -0.3..3.1, z 3.4..8.6]
+  ridge_v  chamfer                                           FAILED (see problems)
+  strip    stroke 4 points w1.8 h12 at …                         +601.5 mm³  [x 140..152.5, y -7.3..13.9, z 0..12]
+  barb     polygon 4 points h12 at …                              +64.4 mm³  [x 143.4..145.7, y 4.4..8.61, z 0..12]
+
+checks
+  pass  single_solid(clip)  [C0101]
+  pass  min_wall(clip) >= 1.6  (min_wall(clip) is 1.66 mm, between `strip.round(3)` and `barb.side(3)` near (146.8, 8.7, 4))  [C0201]
+  pass  width(clip.ridge) >= bag_w + 4  (width(clip.ridge) is 128 mm)  [C0204]
+  pass  fits_bed(clip, bed: size(220, 220, 250))  [C0102]
+  look  looks("a slim hairpin bag clip with a latch at the tip")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+  pass  flex_strain(clip, case: closing) <= 0.02  (flex_strain is 0.011 (1.12% at (-8.9, 1.1, 12); PETG takes 2% over and over), pushed `clip.upper.side(5)` 34.8 mm with 1.56 N [followed in 3 steps as it turns, with its stiffness as when straight; 11857 quadratic tets]; PETG taken as printed as … [more: --detail all]
+  pass  flex_strain(clip, case: latch) <= 0.02  (flex_strain is 0.015 (1.48% at (144.6, -5.3, 10.2); PETG takes 2% over and over), pushed `clip.barb.side(2)` 1.5 mm with 14.7 N [followed in 3 steps as it turns, with its stiffness as when straight; 11857 quadratic tets]; PETG taken as printed as … [more: --detail all]
+  pass  safety_factor(clip, case: held) >= 2  (safety_factor(clip, case: held) is 7.06 (against yield 45 MPa along the part, by beam bending: the section through (140.4, -6.4, 6) (1.8 x 12 mm, 21.6 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 6.38 MPa at (140.4, … [more: --detail all]
+note[N0112] outline: `clip` front fills 100% of its hull, 13.14 wide per tall, no notches, 0 holes; right fills 100% of its hull, 4.00 wide per tall, no notches, 0 holes; top fills 48% of its hull, 3.29 wide per tall, 2 notches (right 44% of the hull, 86% deep; bottom 2% of the hull, 4% deep), 1 hole. The outline is what reads at a glance: compare it with the look (`ploceus render --style silhouette` draws it, with … [more: --detail N0112]
+note[N0610] print: `clip` (376 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `clip` lies on its -z side as modelled: 161.7 x 48.8 x 12 mm, 2211.8 mm² on the bed; needs support under 1 face (376 mm²): `ridge.bottom` a flat underside sticking out 3.4 mm over nothing (held at one end only, so it is no bridge), 376 mm² at [x 10.5..138.5, y -0.3..3.1, z 3.4]; the load paths from `clip.lower.side(1)` to `clip.upper.side(5)` run along the layers (the strong way)
+note[N0602] material: `clip` PETG 35 g solid, about 35 g printed, 11.46 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `clip` case closing: not a clean beam, plate or pressure vessel (2.06 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load)), so no fast answer but a bound: the section through (137.2, 36.5, 6) (4.13 x 12 mm, 49.6 mm²) carries all the load past it to the supports: 0.149 MPa at (138.4, 34.8, 9.5) by beam bending, so its peak stress is at least that; FEA runs … [more: --detail N0600]
+note[N0600] structural: `clip` case latch: not a clean beam, plate or pressure vessel (2.06 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load)), so no fast answer but a bound: the section through (140.8, -6.4, 6) (1.8 x 12 mm, 21.6 mm²) carries all the load past it to the supports: 28.5 MPa at (140.8, -5.5, 0) by beam bending, so its peak stress is at least that (safety factor … [more: --detail N0600]
+note[N0600] structural: `clip` case held, FEA: 17,528 quadratic tets, 302 ms: deflection 0.084 mm at (143.4, 4.4, 12) toward (-0.288, 0.958, -0.007); stress 6.38 MPa at (140.4, -5.5, 0); safety factor 7.06 against yield 45 MPa along the part, by beam bending: the section through (140.4, -6.4, 6) (1.8 x 12 mm, 21.6 mm²) carries all the load, more than FEA shows beside the sharp edge there; pulls its layers apart at … [more: --detail N0600]
+note[N0705] simulations: 2 checks simulated after the build (2 pass, 0 fail); each says which tier answered it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case closing: 1 load, 1 support; the loads add up to 1.647 N toward -y
+    force 1.647 N (what pushing it 34.837 mm takes) over clip.upper.side(5) (34.8 mm², 1 face) toward -y on `clip`
+    fixed clip.lower.side(1) on `clip` (1,680.1 mm², 1 face, facing -y tilted 0.7° toward +x)
+  case latch: 1 load, 1 support; the loads add up to 16.073 N toward +x
+    force 16.073 N (what pushing it 1.5 mm takes) over clip.barb.side(2) (9.6 mm², 1 face) toward +x on `clip`
+    fixed clip.lower.side(1) on `clip` (1,680.1 mm², 1 face, facing -y tilted 0.7° toward +x)
+  case held: 1 load, 1 support; the loads add up to 10 N toward +y
+    force 10 N over clip.barb.side(1) (26.4 mm², 1 face) toward +y on `clip`
+    fixed clip.lower.side(1) on `clip` (1,680.1 mm², 1 face, facing -y tilted 0.7° toward +x)
+
+problems
+error[E0700] clip.ridge_v: a round of 1.9 leaves a wall 0.02 mm thick between ridge.side(2) and ridge_v.start near (138.5, 1.3, 4)
+  --> design.weave:33:3
+   |  ridge_v = chamfer edges(ridge.side(3), ridge.top), edges(ridge.side(3), ridge.bottom) 1.9
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller chamfer, or leave out the edges there (`edges(face, feature)` picks the edges between two named faces or features); `chamfer outside` rounds what it can and lists what it left sharp
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:43:7
+   |  check looks("a slim hairpin bag clip with a latch at the tip")
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+end: 1 error, 1 warning; 7 checks pass; first error[E0700] clip.ridge_v; fix: use a smaller chamfer, or leave out the edges there (`edges(face, feature)` picks the edges between two named faces or features); `chamfer outside` rounds what …; all of them, with fixes, under `problems` above
+bag_clip: One-piece latching clip for 12 cm wide chip bags
+built in 41 ms, 1 part, 1 error, 1 warning; 7 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0700] clip.ridge_v: a round of 1.9 leaves a wall 0.02 mm thick between ridge.side(2) and ridge_v.start near (138.5, 1.3, 4)
+  --> design.weave:33:3
+   |  ridge_v = chamfer edges(ridge.side(3), ridge.top), edges(ridge.side(3), ridge.bottom) 1.9
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller chamfer, or leave out the edges there (`edges(face, feature)` picks the edges between two named faces or features); `chamfer outside` rounds what it can and lists what it left sharp
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+wrote a.png (2 views, drawn on the CPU in 53 ms)
+wrote b.png (1 view, drawn on the CPU in 132 ms)
+wrote c.png (1 view, drawn on the CPU in 152 ms)

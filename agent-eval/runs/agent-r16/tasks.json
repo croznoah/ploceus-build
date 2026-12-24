@@ -1,0 +1,101 @@
+[
+ {
+  "id": "q01-shoe-horn",
+  "kind": "easy",
+  "steps": [
+   "A long shoe horn, about 40 cm, so I don't have to bend down. Printed, my bed is 256 x 256."
+  ]
+ },
+ {
+  "id": "q02-bag-clip",
+  "kind": "easy",
+  "steps": [
+   "Clip to keep a bag of chips closed. One piece if possible, 12 cm wide bags."
+  ]
+ },
+ {
+  "id": "q03-pan-lid-rack",
+  "kind": "easy",
+  "steps": [
+   "Something to stand 5 pan lids upright in a kitchen drawer. Drawer is 90 mm deep inside, 450 long."
+  ]
+ },
+ {
+  "id": "q04-doorbell",
+  "kind": "medium",
+  "steps": [
+   "My video doorbell points at the hedge. I need a wedge behind it that turns it 20 degrees to the left. Doorbell back is 46 x 128 mm, two screws 100 mm apart up the middle, the cable comes out of the wall in the centre."
+  ]
+ },
+ {
+  "id": "q05-pipe-clamp-alu",
+  "kind": "medium",
+  "steps": [
+   "Two-piece clamp block from aluminium, CNC milled, to hold a 25 mm hydraulic pipe to a machine frame. Two M8 screws through the top half into the bottom, bottom bolts to the frame with two M8. Pipe pulls sideways with up to 1.5 kN. I need a drawing for the shop."
+  ]
+ },
+ {
+  "id": "q06-snowman",
+  "kind": "medium",
+  "steps": [
+   "A snowman with a scarf, top hat and carrot nose, about 12 cm tall, in separate parts so I can print each in its own colour without painting. No glue if you can."
+  ]
+ },
+ {
+  "id": "q07-bag-bracket",
+  "kind": "medium",
+  "steps": [
+   "Bracket from 3 mm steel sheet, bent, to hang a 14 kg punching bag from a wooden ceiling beam 60 mm wide. It should straddle the beam and be bolted through from the side. Swinging doubles the load, I guess."
+  ]
+ },
+ {
+  "id": "q08-worm-tuner",
+  "kind": "hard",
+  "steps": [
+   "Replacement tuning machine for my ukulele: worm drive, 1:14 or so, string post 6 mm, turned by a small button. Print it in PETG or tell me what has to be metal. String pull is 45 N."
+  ]
+ },
+ {
+  "id": "q09-outdoor-router",
+  "kind": "hard",
+  "steps": [
+   "Outdoor enclosure for a Wi-Fi router board 160 x 110 mm that makes 9 W, on a south facing wall, up to 38 degrees in summer. Rain must stay out, cables leave at the bottom through two PG9 glands. How hot will it get inside? Has to be printable in ASA."
+  ]
+ },
+ {
+  "id": "q10-self-watering",
+  "kind": "medium",
+  "steps": [
+   "Self watering herb pot, 15 cm outside, with a separate reservoir you can see the level of, and a wick. The reservoir should last a week at about 60 ml a day.",
+   "Can you make it 18 cm and square instead, and keep the week of water?"
+  ]
+ },
+ {
+  "id": "q11-can-crusher",
+  "kind": "medium",
+  "steps": [
+   "Can crusher for the garage wall, lever arm about 40 cm, for normal 330 ml cans (66 mm diameter, 115 high). Wood and steel, simple workshop: drill, saw, no welding."
+  ]
+ },
+ {
+  "id": "q12-swim-fish",
+  "kind": "hard",
+  "steps": [
+   "A desk toy: turn a crank and a fish swims, body in at least 4 segments moving in a wave. Printed, no bought parts except maybe a steel wire axle."
+  ]
+ },
+ {
+  "id": "q13-actuator",
+  "kind": "hard",
+  "steps": [
+   "Linear actuator with a NEMA 17 and a T8 lead screw, 120 mm stroke, rod must push 200 N. Rod may not turn, needs end bearing for the screw and mounting eyes at both ends."
+  ]
+ },
+ {
+  "id": "q14-slot-stool",
+  "kind": "hard",
+  "steps": [
+   "Flat-pack kids stool from one 600 x 600 sheet of 15 mm birch plywood, no screws, no glue, slots only. A 70 kg adult will sit on it. Seat height 26 cm. I need the DXF for the CNC, cutter is 6 mm."
+  ]
+ }
+]

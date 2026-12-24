@@ -1,0 +1,123 @@
+design can_crusher "Wall-mounted lever can crusher for 330 ml cans, wood and steel"
+
+param can_d = 66 in 50..70
+param can_h = 115
+param arm = 400 in 350..450          // pivot to middle of the grip
+param crank = 60                      // pivot to link pin
+param travel_gap = 8                  // room over a fresh can
+param ply = 18
+let inner = can_d + 6                 // between the cheeks
+let cx = inner/2 + ply/2              // middle of a cheek
+let xo = inner/2 + ply                // outside of a cheek
+let base_h = 45
+let floor_z = base_h + 3              // on the steel plate
+let yp = -22                          // pivot, in front of the board
+let ys = -54                          // slot, ram and can line
+let ram_top = 65                      // wrist bolt above the pressing face
+let zw = floor_z + can_h + travel_gap + ram_top   // wrist bolt, lever parked
+let zp = zw + 40                      // pivot height
+let drop = 102.6                      // ram stroke for 130 deg of lever
+let guide = 34                        // guide bolt below wrist bolt
+let bolt = 10.5
+
+mounted on wall
+
+part board material birch_ply grain: z {
+  base = box(200, ply, h: 430) at {x: 0, y: ply/2, z: -40}
+  wall_screws = cut hole(d: 8.5, csk: 16) on base.side(-y) at [{x: -82, z: -20}, {x: 82, z: -20}, {x: -82, z: 370}, {x: 82, z: 370}] through
+  cheek_screws = cut hole(d: 5.2, csk: 10) on base.side(+y) at [for s in [-1, 1], z in [60, 145, 230, zp + 22]: {x: s*cx, z: z}] through
+  chamfer edges(base.side(-y), base) 2
+}
+
+for i, s in [-1, 1] {
+  part cheek[i] material birch_ply grain: z {
+    base = box(ply, 78, h: zp + 36) at {x: s*cx, y: -39, z: 0}
+    pivot = cut hole(d: bolt) on base.side(+x) at {y: yp, z: zp} through
+    base_bolts = cut hole(d: bolt) on base.side(+x) at [{y: -22, z: 22}, {y: -62, z: 22}] through
+    guide_slot = cut stroke([ys, zw - guide - drop - 0.4], [ys, zw + 1], w: 11, h: ply + 2, round: true) at {x: s*cx - ply/2 - 1, y: 0, z: 0} along +x
+    fingers = cut polygon([-90, floor_z], [-46, floor_z, r: 10], [-46, 77, r: 10], [-90, 77], h: ply + 2) at {x: s*cx - ply/2 - 1, y: 0, z: 0} along +x
+    pilots = cut hole(d: 3, depth: 44) on base.side(+y) at [for z in [60, 145, 230, zp + 22]: {x: s*cx, z: z}]
+  }
+}
+
+part foot material beech grain: x {
+  base = box(inner, 88, h: base_h) at {x: 0, y: -44, z: 0}
+  bolts = cut hole(d: bolt) on base.side(+x) at [{y: -22, z: 22}, {y: -62, z: 22}] through
+  pilots = cut hole(d: 2.5, depth: 24) on base.top at [{x: -27, y: -28}, {x: 27, y: -28}, {x: -27, y: -78}, {x: 27, y: -78}]
+}
+part anvil material s235 made: cut {
+  base = box(70, 68, h: 3) at {x: 0, y: -53, z: base_h}
+  screws = cut hole(d: 4.5, csk: 9) on base.top at [{x: -27, y: -28}, {x: 27, y: -28}, {x: -27, y: -78}, {x: 27, y: -78}] through
+}
+part backstop material birch_ply grain: z {
+  base = box(inner - 1, ply, h: 115) at {x: 0, y: -ply/2, z: base_h}
+  screws = cut hole(d: 4.5, csk: 9) on base.side(-y) at [{x: 0, z: 75}, {x: 0, z: 140}] through
+}
+
+part ram material beech grain: z {
+  core = box(28, 64, h: ram_top - 3 + 14) at {x: 0, y: ys, z: zw - ram_top + 3}
+  sides = add box(21, 64, h: 48) at [{x: -24.5, y: ys, z: zw - ram_top + 3}, {x: 24.5, y: ys, z: zw - ram_top + 3}]
+  wrist = cut hole(d: bolt) on core.side(+x) at {y: ys, z: zw} through
+  guide_hole = cut cylinder(d: bolt, h: 80) at {x: -40, y: ys, z: zw - guide} along +x
+  pilots = cut hole(d: 2.5, depth: 24) on core.bottom at [{x: -24, y: ys - 22}, {x: 24, y: ys - 22}, {x: -24, y: ys + 22}, {x: 24, y: ys + 22}]
+}
+part ram_plate material s235 made: cut {
+  base = box(68, 64, h: 3) at {x: 0, y: ys, z: zw - ram_top}
+  screws = cut hole(d: 4.5, csk: 9) on base.bottom at [{x: -24, y: ys - 22}, {x: 24, y: ys - 22}, {x: -24, y: ys + 22}, {x: 24, y: ys + 22}] through
+}
+
+part lever material beech grain: z {
+  beam = box(28, 40, h: arm + 50) at {x: 0, y: yp, z: zp - 20}
+  pivot = cut hole(d: bolt) on beam.side(+x) at {y: yp, z: zp} through
+  pin = cut hole(d: bolt) on beam.side(+x) at {y: yp, z: zp + crank} through
+  grip_hole = cut hole(d: 25) on beam.side(+x) at {y: yp, z: zp + arm} through
+  chamfer edges(beam.top, beam) 4
+}
+part grip material beech grain: x {
+  rod = cylinder(d: 25, h: 220) at {x: -110, y: yp, z: zp + arm} along +x
+  chamfer rod.top.edges 3
+  chamfer rod.bottom.edges 3
+}
+
+for i, s in [-1, 1] {
+  part link[i] material s235 made: cut {
+    bar = stroke([yp, zp + crank], [ys, zw], w: 20, h: 4, round: true) at {x: s*16 - 2, y: 0, z: 0} along +x
+    top_hole = cut cylinder(d: bolt, h: 6) at {x: s*16 - 3, y: yp, z: zp + crank} along +x
+    low_hole = cut cylinder(d: bolt, h: 6) at {x: s*16 - 3, y: ys, z: zw} along +x
+  }
+  part pivot_spacer[i] material s235 {
+    ring = tube(od: 14, id: 11, h: inner/2 - 14.5) at {x: if s > 0 then 14.25 else -inner/2 + 0.25, y: yp, z: zp} along +x
+  }
+  part wrist_spacer[i] material s235 {
+    ring = tube(od: 14, id: 11, h: inner/2 - 18.5) at {x: if s > 0 then 18.25 else -inner/2 + 0.25, y: ys, z: zw} along +x
+  }
+}
+
+part can reference {
+  body = cylinder(d: can_d, h: can_h) at {x: 0, y: ys + 1, z: floor_z}
+}
+
+assembly {
+  lever hinge +x at {y: yp, z: zp} range [0, 130] "pull the lever down"
+  grip with lever
+  link[1] hinge +x at {y: yp, z: zp + crank} on lever
+  link[2] with link[1]
+  ram slide +z
+  link[1] hinge +x at {y: ys, z: zw} on ram
+  ram_plate with ram
+  wrist_spacer[1] with ram
+  wrist_spacer[2] with ram
+}
+
+hardware M10x130 hex bolt x1 at cheek[2].pivot nut: lock washer: both "pivot"
+hardware M10x130 hex bolt x2 at cheek[2].base_bolts nut: lock washer: both "foot"
+hardware M10x130 hex bolt x1 at ram.wrist nut: lock washer: both "wrist bolt, runs in the slots"
+hardware M10x130 hex bolt x1 at ram.guide_hole nut: lock washer: both "guide bolt, runs in the slots"
+hardware M10x55 hex bolt x1 at link[2].top_hole nut: lock washer: both "lever to links"
+hardware 5x60 wood screw x8 at board.cheek_screws "cheeks, from behind"
+hardware 4x25 wood screw x4 at anvil.screws
+hardware 4x25 wood screw x4 at ram_plate.screws
+hardware 4x30 wood screw x2 at backstop.screws
+
+check gap(can, ram_plate) >= 6
+check single_solid(ram)

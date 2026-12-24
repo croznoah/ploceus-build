@@ -1,0 +1,136 @@
+design ukulele_tuner "Worm-drive ukulele tuning machine, 14:1, 6 mm post"
+
+printer { nozzle: 0.4 mm, layer: 0.12 mm, bed: size(220, 220, 250), material: PETG }
+
+// ---- measure these on the ukulele ----
+param head_t = 12 in 8..16          // headstock thickness
+param head_hole = 10 in 8.5..12     // hole the old post went through
+param edge = 15 in 13..22           // middle of that hole to the edge of the headstock
+
+// ---- gears ----
+param pull = 45 in 20..80           // string pull, N
+param m = 1.1 in 0.9..1.4           // module
+let teeth = 14
+let post_d = 6
+let press = 25                      // pressure angle: stouter teeth than 20, and flanks that print better
+let worm_d = 8
+let lead = atan(m / worm_d)
+let apart = worm_d/2 + m*teeth/2    // post axis to worm axis
+let wheel_h = 7
+
+// ---- housing ----
+let roof = 3.4
+let zw = -(roof + 0.2 + wheel_h/2)  // worm axis, and where the two shells split
+let wheel_top = -(roof + 0.2)
+let wheel_bot = wheel_top - wheel_h
+let cav_bot = wheel_bot - 3.1       // room for the washer and screw head
+let shell_bot = cav_bot - 1.8
+let cav_r = m*(teeth + 2)/2 + 0.5
+let side = cav_r + 3.1
+let worm_r = worm_d/2 + m
+let y_end = apart + worm_r + 0.4 + 1.8
+let ear_x = -(side + 3.1)
+let jd = 6                          // worm journals
+let string_z = head_t + 8
+
+// ---- forces: string on the post, worm turned under full pull ----
+let post_torque = pull * (post_d/2 + 0.4)            // N mm, string 0.8 mm thick
+let tooth_force = post_torque / (m*teeth/2)          // N
+let mu = 0.3
+let turn_torque = tooth_force * (worm_d/2 * tan(lead + atan(mu/cos(press))) + mu * 3.75)
+let tooth_width = 2*sqrt(worm_r*worm_r - worm_d*worm_d/4)
+let tooth_stress = tooth_force / (tooth_width * m * 0.33)   // Lewis, 14 teeth at 25 degrees
+
+// the string cannot unwind the worm while friction (thread and thrust collar) is above this
+let slip_mu = worm_d/2 * tan(lead) / (3.75 + worm_d/2/cos(press))
+
+let screws = [[side - 3.3, -side + 3.3], [-side + 3.3, -side + 3.3], [ear_x, apart]]
+let footprint = polygon([-side, -side, r: 2.5], [side, -side, r: 2.5], [side, y_end, r: 2],
+    [-side, y_end, r: 2], [-side, apart + 3.6, r: 1.5], [ear_x - 3.6, apart + 3.6, r: 3.4],
+    [ear_x - 3.6, apart - 3.6, r: 3.4], [-side, apart - 3.6, r: 1.5])
+
+part headstock reference material Maple {
+  wood = box(60, 90, h: head_t) at {x: edge - 30, y: 0, z: 0}
+  hole = cut hole(d: head_hole) on wood.top at {x: 0, y: 0} through
+}
+
+part post material ss304 made: machined {
+  body  = cylinder(d: post_d, h: head_t + 13 - wheel_bot - 0.2) at {x: 0, y: 0, z: wheel_bot + 0.2}
+  flats = cut box(3, 8, h: wheel_h - 0.2) at [{x: 2.3 + 1.5, y: 0, z: wheel_bot + 0.2}, {x: -2.3 - 1.5, y: 0, z: wheel_bot + 0.2}]
+  tap   = cut hole(M3 tap, depth: 9) on body.bottom
+  eye   = cut hole(d: 2, depth: 10) at {x: -5, y: 0, z: string_z} along +x
+  tip   = chamfer body.top.edges 0.6
+}
+
+part wheel material PETG {
+  g    = gear(teeth: teeth, module: m * cos(lead), h: wheel_h, helix: lead, pressure: press, backlash: 0.15, chamfer: 0.3) at {x: 0, y: 0, z: wheel_bot} spin 7.86
+  bore = cut hole(d: post_d + 0.15) on g.top at {x: 0, y: 0} through
+  lands = add box(1.5, 5, h: wheel_h) at [{x: 2.35 + 0.75, y: 0, z: wheel_bot}, {x: -2.35 - 0.75, y: 0, z: wheel_bot}]
+}
+
+part worm material PETG made: printed print: +x {
+  thread  = worm(module: m, d: worm_d, l: 13, pressure: press) at {x: -6.5, y: apart, z: zw} along +x
+  collar_out = add cylinder(d: 9, h: cav_r - 0.15 - 6.4) at {x: 6.4, y: apart, z: zw} along +x
+  cone_in    = add cone(9, 5.2, h: 1.9) at {x: -cav_r + 1.15, y: apart, z: zw} along +x
+  collar_in  = add cylinder(d: 9, h: 1) at {x: -cav_r + 0.15, y: apart, z: zw} along +x
+  inner   = add cylinder(d: jd, h: 3) at {x: -cav_r - 2.7, y: apart, z: zw} along +x
+  stem    = add cylinder(d: jd, h: edge + 4 - cav_r + 0.5) at {x: cav_r - 0.5, y: apart, z: zw} along +x
+  button  = add loft(ellipse(8, 7), ellipse(16, 9), ellipse(16, 9), ellipse(12, 6.5), at: [0, 4, 9, 12]) at {x: edge + 2, y: apart, z: zw} along +x
+}
+
+part housing material PETG print: flipped {
+  body  = footprint(h: -zw) at {x: 0, y: 0, z: zw}
+  wheel_room = cut cylinder(d: 2*cav_r, h: -zw - roof) at {x: 0, y: 0, z: zw}
+  worm_room  = cut box(2*cav_r, worm_r + 0.4 + 6, h: worm_r + 0.4) at {x: 0, y: apart + (worm_r + 0.4 - 6)/2, z: zw}
+  post_hole  = cut hole(d: post_d + 0.2) on body.top at {x: 0, y: 0} through
+  journal    = cut cylinder(d: jd + 0.3, h: 2*cav_r + 3 + 10) at {x: -cav_r - 3, y: apart, z: zw} along +x
+  mounts     = cut hole(d: 2.8) on body.top at screws through
+  foot       = chamfer edges(body.top, post_hole) 0.4
+}
+
+part cover material PETG {
+  body  = footprint(h: zw - shell_bot) at {x: 0, y: 0, z: shell_bot}
+  wheel_room = cut cylinder(d: 2*cav_r, h: 20) at {x: 0, y: 0, z: cav_bot}
+  worm_room  = cut box(2*cav_r, worm_r + 0.4 + 6, h: 20) at {x: 0, y: apart + (worm_r + 0.4 - 6)/2, z: zw - worm_r - 0.4}
+  journal    = cut cylinder(d: jd + 0.3, h: 2*cav_r + 3 + 10) at {x: -cav_r - 3, y: apart, z: zw} along +x
+  mounts     = cut hole(d: 2.8, csk: 5.4) on body.bottom at screws through
+}
+
+part bushing material PETG print: flipped {
+  body   = cylinder(d: head_hole - 0.1, h: head_t - 1) at {x: 0, y: 0, z: 1}
+  flange = add cylinder(d: head_hole + 4, h: 1.6) at {x: 0, y: 0, z: head_t}
+  bore   = cut hole(d: post_d + 0.2) on flange.top at {x: 0, y: 0} through
+  soft   = chamfer flange.top.edges 0.4
+}
+
+assembly {
+  worm  hinge +x at {x: 0, y: apart, z: zw} continuous "turn the button"
+  wheel gear worm
+  post  with wheel
+}
+
+hardware M3 washer x1 at wheel.bore
+hardware M3x8 pan head screw x1 at post.tap "holds the wheel on the post"
+hardware 2.5x20 din 7997 wood screw x3 at cover.mounts "through both shells into the headstock"
+
+// ---- loads: 45 N of string, held for good ----
+fixed post.body.side within z -9.6..13
+load pull * 1 N on post.body.side within z 19..21 toward +y
+fixed wheel.lands, wheel.bore
+load tooth_force * 1 N at {x: 0, y: m*teeth/2, z: zw} on wheel toward +x
+fixed worm.inner
+fixed cover.mounts, housing.mounts
+torque turn_torque * 1 N*mm on worm.stem.side around +x
+
+check meshes(worm.thread, wheel.g)
+check slip_mu <= 0.1                     // dry PETG on PETG is about 0.2 to 0.3
+check single_solid(housing)
+check single_solid(cover)
+check single_solid(worm)
+check safety_factor(post) >= 3
+check tooth_stress <= 45 / 4             // MPa: PETG held under load for good creeps above about a quarter of its yield
+check safety_factor(worm) >= 2
+check min_wall(housing) >= 1.2
+check min_wall(cover) >= 1.2
+check assembly_order()
+accept W0751 worm.thread "short 2 mm thread flank, prints at 0.12 mm layers without support; clean up with a file"

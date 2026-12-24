@@ -1,0 +1,71 @@
+shoe_horn: Long shoe horn in two printed halves, joined by a socket and one M4 screw
+built in 3147 ms, 2 parts, 2 errors, 5 warnings; 6 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 blade.soft, E0904 handle.soft, W0525 blade.screw, W0527 blade.screw, W0755 handle, W0510 handle.mouth and 1 more (each with its fix under `problems` at the end)
+
+part blade (PETG, printed): 41.197 x 18 x 242 mm (x -20.598..20.598, y 0..18, z 0..242), 67,881.9 mm³, 40 faces, 1 hole or loop through
+  soft    fillet                                            FAILED (see problems)
+  (7 more features built; --detail blade lists them)
+
+part handle (PETG, printed): 34.3 x 18 x 200 mm (x -17.15..17.15, y 0..18, z 200..400), 94,832.2 mm³, 33 faces, stays on `blade` as modelled and under the loads of case `main`, 2 holes or loops through
+  soft    chamfer                                           not built yet (see problems)
+  (7 more features built; --detail handle lists them)
+
+checks
+  skip  assembly_safety(handle) >= 2  (How the parts round of `handle` could not be worked out: it is too thin or finely curved for its size (about 162,702 small pieces to solve, at most 60,000): ask it of a plain stand-in, a part of its own with the same walls and lengths and without the small rounds, holes and patterns)  [C0439]
+  pass  single_solid(blade)  [C0101]
+  pass  single_solid(handle)  [C0101]
+  pass  min_wall(blade) >= 1.6  (min_wall(blade) is 2.526 mm, between `body.round(8)` and `trough.side` near (-19.6, 9.7, 15))  [C0201]
+  pass  min_wall(handle) >= 1.6  (min_wall(handle) is 2 mm, between `socket.side(4)` and `nut.floor` near (-0.1, 13.6, 225.5))  [C0201]
+  pass  fits_bed(blade, bed: size(256, 256, 250))  [C0102]
+  pass  fits_bed(handle, bed: size(256, 256, 250))  [C0102]
+note[N0102] stands on the table (z 0) on: `blade.body` within x -3.2..3.2, y 0..2.8; `blade.trough` within x -3.2..3.2, y 2.6..2.8; `blade.tip` within x -3.2..3.2, y 0..2.8
+note[N0201] hardware: 1x M3x16 countersunk at `blade.screw`: 16 mm long from the face (head sunk in); held by a hex nut against `handle`, 13.4 mm from the face it goes in at, 0.2 mm of the bolt past it
+note[N0202] bill of materials: make blade (86.2 g PETG, 67.9 cm³), handle (120.4 g PETG, 94.8 cm³); buy M3x16 countersunk (holds the halves together), M3 hex nut (on the M3x16 countersunk)
+note[N0111] sharp outside edges running into the rounds on `blade`: 6 (6 along z within [x -9..9, y 0..12.4, z 200..241.2])
+note[N0110] gaps between parts: `blade` touches `handle` over x -15..15, y 0..18, z 200
+note[N0604] print: `blade` lies on its -y side (`print: -y`): 41.2 x 242 x 18 mm, 4761.7 mm² on the bed; needs support under 1 face (0.5 mm²): `trough.side` … [more: --detail N0604]
+note[N0604] print: `handle` lies on its -y side (`print: -y`): 34.3 x 200 x 18 mm, 3844.5 mm² on the bed; needs no support; bridges `socket.side(4)` 7.4 mm (within the 15 mm it spans)
+note[N0602] material: `blade` PETG 86.2 g solid, about 86.2 g printed, 28.22 m of filament; `handle` PETG 120.4 g solid, about 120.4 g printed, 39.43 m of … [more: --detail N0602]
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `assembly_safety(handle) >= 2`; each says which tier answered it
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 256 x 256 x 250 mm, material PETG (as the parts say); walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 30 N toward +y
+    force 30 N over handle.body.side(1) (1,198.9 mm², 1 face) toward +y on `handle`
+    fixed blade.body.side(1) on `blade` (1,161.8 mm², 1 face, facing -y)
+
+problems
+error[E0520] blade.soft: a fillet of 0.7 mm does not fit on the edge between body.round(3) and tip.round(2): no ball of that size touches both faces near (20.47, 8.59, 12.91)
+  --> design.weave:35:3
+   |  soft   = fillet edges(tip, trough), edges(tip, body), edges(body, trough) 0.7
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet
+   = kernel: fillet, blend-trace; size 0.7; at (20.465, 8.594, 12.91)
+error[E0904] handle.soft: a chamfer running on smoothly from the edge between crown.round(5) and body.side(2) to the edge between crown.round(5) and body.round(3) is not built yet: the faces curve differently where they meet, near (16.47, 4.41, 390.70)
+  --> design.weave:46:20
+   |  soft   = chamfer edges(crown, body), edges(hang, body) 1
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a fillet runs on across here; or chamfer these edges in separate features, or leave one of them sharp
+   = kernel: chamfer, blend-trace (not-built): crown.round(5) (cylinder), body.side(2) (spline), crown.round(5) (cylinder), body.round(3) (spline); at (16.473, 4.414, 390.704)
+warning[W0525] blade.screw: the M3 screws through `blade.screw` point +y and come out of the part at y = 12.4, but `blade` reaches 5.6 mm past that: a wall or panel they screw into would run into the part itself
+  --> design.weave:27:6
+   = fix: the heads are on the side that goes against the surface: put the countersinks or counterbores on the other face (the one a screwdriver reaches), so the screws point into the wall
+   = may only come from `blade.soft` failing: fix that first, then look at this again
+warning[W0527] blade.screw: only 0.3 mm of material is left around screw hole `screw` (to the part's edge or another hole), near (0.7, 1.2, 224.8)
+  --> design.weave:33:3
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+   = may only come from `blade.soft` failing: fix that first, then look at this again
+warning[W0755] handle: the sharp bottom edge of `handle` on the bed (`body.side(1)`) flares out about 0.2 mm in the first layer (elephant foot), and `blade` is 0.2 mm beside it at (5.2, 0, 240.6): the flare closes the gap there, so the fit binds (`body.side(1)` faces -y)
+  --> design.weave:38:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(body.side(1), socket) 0.4` (not tried in time, so build it to check) as the part's last line
+   = may only come from `blade.soft` failing: fix that first, then look at this again
+warning[W0510] handle.mouth: `mouth` does not change the part
+  --> design.weave:42:3
+   = fix: the cutter misses the body: it cuts x -5..5, y -1..1, z 200..242.6, and the part is at x -17.15..17.15, y 0..18, z 200..400. Check `on`/`at` and the depth
+warning[W0584] blade.screw: no room for the hex nut on the M3x16 countersunk at `blade.screw`: it goes at (0, 14.6, 228), 6.4 mm across, and `handle` is in its way there
+  --> design.weave:49:1
+   = fix: make `handle` clear it, or sink the nut in a pocket made for it: `cut hex(M3 nut) on` that face, named in `nut:`
+   = may only come from `blade.soft` failing: fix that first, then look at this again
+summarised: the full digest is 9792 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 5 warnings; 6 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0520] blade.soft; fix: use a smaller fillet; all of them, with fixes, under `problems` above

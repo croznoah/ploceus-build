@@ -1,0 +1,61 @@
+ploceus: fine FEA of `block` in case pushing took 6.1 s (49,662 tetrahedra)
+ploceus: fine FEA of `housing` in case stalled gave no result (7.4 s)
+ploceus: fine FEA of `block` in case stalled took 5.6 s (49,662 tetrahedra)
+problems: E0641 block.seat1.floor, W0522 block.m3s, W0751 block, W0581 block.m3s (each with its fix under `problems` at the end)
+  pass  safety_factor(cage) >= 2  (safety_factor(cage) is 6.54 (against PETG yield 30.6 MPa in the peak's direction; peak 4.68 MPa at (-12.4, -12.4, -74.1), on `soft.face`) in case stalled [FEA: 20,343 quadratic tets, 2137 ms; it 
+  pass  safety_factor(block) >= 2  (safety_factor(block) is 19.4 (against PETG yield 31.4 MPa in the peak's direction; peak 1.62 MPa at (-8.3, -8.5, 44.8)) in case stalled [FEA: 49,662 quadratic tets, 2783 ms; fine FEA: the quick 
+  skip  heat_safety(cage) >= 2  (the line `load 200 N block.seat1.floor` of case pulling could not be read, so nothing is solved without it: see `problems`)  [C0432]
+  pass  deflection(cage, case: pushing) <= 0.5 mm  (deflection(cage, case: pushing) is 0.033 mm at (-0.6, -12, -93.1) in case pushing [FEA: 20,343 quadratic tets, 2187 ms; it is held in part by something that only pushes (`rests`)
+  pass  temperature(motor) <= 80 degC  (temperature is 72.3 °C at (0.6, 0.6, -26.4) (mean 60.7 °C) with `heat 4 W in motor`, in a 25 °C room [tier: steady conduction on 34847 cells of 2.53 mm (cached by geometry and heat); still a
+  pass  keeps_shape(cage)  (`cage` (PETG, lightly loaded) at 50 °C with its own heat, in a 25 °C room: PASS, 20 °C below its heat-deflection temperature at 0.45 MPa (70 °C) [tier: reduced (heat-deflection table); own heat from the
+  pass  keeps_shape(block)  (`block` (PETG, lightly loaded) at 53 °C with its own heat, in a 25 °C room: PASS, 17 °C below its heat-deflection temperature at 0.45 MPa (70 °C) [tier: reduced (heat-deflection table); own heat from t
+  pass  torque <= motor_nm / 2  (torque is 0.213)  [C0001]
+  pass  rub > rise  (rub is 11.698 deg)  [C0001]
+  pass  gap(rod, housing, pose: "screw=min") >= 0.1  (gap is 0.3 mm at the closest, near (12.1, -12, 245.9), between `rod.bar` and `housing.nose`, posed screw=-21600, rod=120 [tier: joints posed, closed loops solved])  [C0202]
+  pass  single_solid(cage)  [C0101]
+  pass  single_solid(block)  [C0101]
+  pass  single_solid(housing)  [C0101]
+  pass  single_solid(rod)  [C0101]
+  FAIL  min_wall(cage) >= 1.6  (min_wall(cage) is 1.201 mm, between `bay.side(5)` and `ins.bore[2]` near (22.1, -25.6, -3))  [C0201]
+  pass  min_wall(block) >= 1.6  (min_wall(block) is 2.83 mm, between `tower.side` and `reach.side[3]` near (18.8, 18.8, 39.3))  [C0201]
+  pass  min_wall(housing) >= 1.6  (min_wall(housing) is 3.361 mm, between `foot.side` and `bolts.bore[4]` near (9.1, 24.7, 60))  [C0201]
+  pass  min_wall(rod) >= 1.6  (min_wall(rod) is 1.65 mm, between `seat.bore` and `taps.bore[4]` near (4.2, 4.2, 80))  [C0201]
+  pass  assembly_order()  (1. start with `housing`; 2. `rod`: in from -z (223.97 mm along +z); 3. `nut`: in from -z (30 mm along +z); 4. `collar`: in from -z (10 mm along +z); 5. `shim_hi`: in from -z (1 mm along +z); 6. `bearing_
+problems
+end: 1 error, 3 warnings; 1 of 22 checks FAILED; 4 checks NOT RUN (`skip` under `checks` says why); first error[E0641] block.seat1.floor; fix: its faces are: block.seat1.opening, block.seat1.side; all of them, with fixes, under `p
+problems
+error[E0641] `block.seat1.floor`: `block.seat1` has no face `floor` left in the finished part (cut away, or it ran out of the part) (`block.seat1.floor` faces +z)
+  --> design.weave:148:17
+   |  load 200 N on block.seat1.floor toward +z
+   |                ^^^^^^^^^^^^^^^^^
+   = fix: its faces are: block.seat1.opening, block.seat1.side
+warning[W0522] block.m3s: no straight screwdriver path to `block.m3s` (copy 1): `block` itself is in the way 5.95 mm out from the hole
+  --> design.weave:75:6
+   = fix: move the hole where a driver can reach it straight on, or cut an access hole in front of it
+warning[W0751] block: `block` lying on its -z side needs support under 638.5 mm²: `tool.opening` a flat underside sticking out 7.1 mm over nothing (held at one end only, so it is no bridge), 484.1 mm² at [x -7..7, y -28..28, z 37]; `seat1.opening` a flat underside sticking out 2.6 mm over nothing (held at one end only, so it is no bridge), 154.4 mm² at [x -11..11, y -11..11, z 45] (`tool.opening` faces -z, `seat1.opening` faces -z)
+  --> design.weave:75:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0581] block.m3s: the M3x10 socket screws are 5.5 mm too long: the hole in `motor` ends 4.5 mm below the head
+  --> design.weave:118:1
+   = fix: `motor` is solid there: if the screw goes on through it, cut its hole in `motor` too; if it ends there, use a 4 mm screw
+summarised: the full digest is 27167 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 3 warnings; 1 of 22 checks FAILED; 4 checks NOT RUN (`skip` under `checks` says why); first error[E0641] block.seat1.floor; fix: its faces are: block.seat1.opening, block.seat1.side; all of them, with fixes, under `problems` above
+ploceus: fine FEA of `housing` in case stalled took 6.4 s (40,609 tetrahedra)
+ploceus: fine FEA of `housing` in case stalled took 5.5 s (40,609 tetrahedra)
+linear_actuator: NEMA 17 lead-screw actuator: 120 mm stroke, 200 N push, keyed rod, M8 eyes at both ends
+built in 7274 ms, 13 parts, 1 error, 3 warnings; 1 of 22 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  min_wall(cage) >= 1.6  (min_wall(cage) is 1.201 mm, between `bay.side(5)` and `ins.bore[2]` near (22.1, -25.6, -3))  [C0201]
+error[E0641] `block.seat1.floor`: `block.seat1` has no face `floor` left in the finished part (cut away, or it ran out of the part) (`block.seat1.floor` faces +z)
+  --> design.weave:148:17
+   |  load 200 N on block.seat1.floor toward +z
+   |                ^^^^^^^^^^^^^^^^^
+   = fix: its faces are: block.seat1.opening, block.seat1.side
+warning[W0522] block.m3s: no straight screwdriver path to `block.m3s` (copy 1): `block` itself is in the way 5.95 mm out from the hole
+warning[W0751] block: `block` lying on its -z side needs support under 638.5 mm²: `tool.opening` a flat underside sticking out 7.1 mm over nothing (held at one end only, so it is no bridge), 484.1 mm² at [x -7..7, y -28..28, z 37]; `seat1.opening` a flat underside sticking out 2.6 mm over nothing (held at one end only, so it is no bridge), 154.4 mm² at [x -11..11, y -11..11, z 45] (`tool.opening` faces -z, `seat1.opening` faces -z)
+warning[W0581] block.m3s: the M3x10 socket screws are 5.5 mm too long: the hole in `motor` ends 4.5 mm below the head
+wrote a.png (1 view, drawn on the CPU in 162 ms)
+wrote b.png (2 views, drawn on the CPU in 96 ms)
+wrote c.png (1 view, drawn on the CPU in 131 ms)
+posed screw=-21600; moved with it: rod=120
+wrote d.png (1 view, drawn on the CPU in 148 ms)

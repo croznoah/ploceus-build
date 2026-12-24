@@ -1,0 +1,91 @@
+design herb_pot "Square self-watering herb pot: clear reservoir with day marks, lift-off planter, rope wick"
+
+param pot_w = 180 in 140..210          // outside width of the square, at the rim
+param base_w = 140 in 110..200         // width at the foot
+param tall = 165 in 140..220
+param corner = 22 in 18..35            // outside corner radius
+param wall = 3 in 2.4..4
+param days = 7 in 3..9
+param per_day = 60 in 20..120          // ml of water the herb drinks in a day
+param reserve = 4 in 2..10             // mm of water under the "refill" line, so the wick stays wet
+param joint = 45 in 40..100            // height where the planter sits in the reservoir
+param slack = 0.35 in 0.2..0.6         // planter to reservoir, per side
+param wick_d = 8 in 5..10
+param fill_d = 18 in 14..22
+
+let k = (pot_w - base_w) / 2 / tall                  // lean of the wall
+let ro(z) = base_w / 2 + k * z                       // half the outside width at height z
+let ri(z) = ro(z) - wall
+// rounded square of half-width h at height z; its corners keep the walls even
+let sq(h, z) = rect(2 * h, 2 * h, r: h - ro(z) + corner)
+
+// water height after n days' worth above the refill line: volume / mean area, repeated until it settles
+let z0 = wall + reserve
+let s0 = 2 * ri(z0)
+let mean_area(h) = s0 * s0 + 2 * k * h * s0 + 4 * k * k * h * h / 3 - 0.858407 * pow(corner - wall, 2)
+let rise(v) = v / mean_area(v / mean_area(v / mean_area(v / mean_area(0))))
+let level(n) = z0 + rise(n * per_day * 1000)
+
+let foot = joint - 8                                 // underside of the planter
+let floor_z = foot + wall
+let lap = 1 - k
+let seat = 1.4
+let z_spig = joint - slack / lap                     // the 45 degree seat starts here on the planter
+let z_out = joint + wall / lap                       // and ends flush with the outside here
+let z_in1 = joint + (0.414 * wall - slack) / lap     // the same slope inside
+let z_in2 = joint + 1.414 * wall / lap
+// distance from the middle to the tube axis, along x and y (it stands in the back right corner)
+let tube_lo = ro(foot) - corner + 0.7071 * (corner - wall - fill_d / 2 - 3.5)
+let tube_hi = ro(tall) - corner + 0.7071 * (corner - wall - fill_d / 2)
+let web_at(z) = ro(z) - corner + 0.7071 * (corner - wall - 3.5)
+
+part reservoir material PETG color "#a9d6e5" {       // print in CLEAR PETG
+  body = loft(sq(ro(0), 0), sq(ro(joint + seat), joint + seat), at: [0, joint + seat])
+  cavity = cut loft(sq(ri(wall), wall), sq(ri(joint + 5), joint + 5), at: [[0, 0, wall], [0, 0, joint + 5]]) at {x: 0, y: 0, z: 0}
+  rest = cut loft(sq(ri(joint), joint), sq(ri(joint) + 3, joint + 3), at: [[0, 0, joint], [0, 0, joint + 3]]) at {x: 0, y: 0, z: 0}
+  foot_edge = chamfer edges(body.bottom) 1
+  // engraved scale: the "refill" line, then one line per day
+  for i in 0..days: tick[i] = cut cylinder(d: 1.4, h: if i == 0 or i == days then 28 else 14) at {x: if i == 0 or i == days then -14 else -7, y: -ro(level(i)), z: level(i)} along +x
+  for i in 1..days if i % 3 == 1: num[i] = cut text("{i}", size: 6.5, depth: 0.6, bold: true) on body.side(-y) at {x: 19, z: level(i)}
+  days_label = cut text("DAYS", size: 5.5, depth: 0.6, bold: true) on body.side(-y) at {x: 0, z: level(days) + 6}
+}
+
+part planter material PETG color "#c4694a" {
+  spigot = loft(sq(ri(foot) - slack, foot), sq(ri(z_spig) - slack, z_spig), at: [[0, 0, foot], [0, 0, z_spig]]) at {x: 0, y: 0, z: 0}
+  cone_seat = add loft(sq(ri(z_spig) - slack, z_spig), sq(ro(z_out), z_out), at: [[0, 0, z_spig], [0, 0, z_out]]) at {x: 0, y: 0, z: 0}
+  body = add loft(sq(ro(z_out), z_out), sq(ro(tall), tall), at: [[0, 0, z_out], [0, 0, tall]]) at {x: 0, y: 0, z: 0}
+  well = cut loft(sq(ri(floor_z) - slack - wall, floor_z), sq(ri(z_in1) - slack - wall, z_in1), at: [[0, 0, floor_z], [0, 0, z_in1]]) at {x: 0, y: 0, z: 0}
+  slope = cut loft(sq(ri(z_in1) - slack - wall, z_in1), sq(ri(z_in2), z_in2), at: [[0, 0, z_in1], [0, 0, z_in2]]) at {x: 0, y: 0, z: 0}
+  soil = cut loft(sq(ri(z_in2), z_in2), sq(ri(tall), tall), at: [[0, 0, z_in2], [0, 0, tall]]) at {x: 0, y: 0, z: 0}
+  // filling tube, also the reservoir's air vent
+  tube = add loft(circle(d: fill_d + 4), circle(d: fill_d + 4), at: [[tube_lo, tube_lo, foot + 1], [tube_hi, tube_hi, tall - 3]]) at {x: 0, y: 0, z: 0}
+  web = add loft(circle(d: 9), circle(d: 9), at: [[web_at(joint + 5), web_at(joint + 5), joint + 5], [web_at(tall - 3), web_at(tall - 3), tall - 3]]) at {x: 0, y: 0, z: 0}
+  fill = cut loft(circle(d: fill_d), circle(d: fill_d), at: [[tube_lo, tube_lo, foot - 1], [tube_hi, tube_hi, tall + 1]]) at {x: 0, y: 0, z: 0}
+  wick_hole = cut cylinder(d: wick_d + 0.6, h: 20) at {x: 0, y: 0, z: foot - 5}
+  drains = cut cylinder(d: 3.5, h: 10) at [for a in [0, 45, 90, 135, 180, 225, 270, 315]: {x: 38 * cos(a), y: 38 * sin(a), z: foot - 3}]
+}
+
+part wick reference soft color "#f4f1e6" {           // cotton or polyester rope
+  rope = cylinder(d: wick_d, h: 105) at {x: 0, y: 0, z: wall + 0.3}
+}
+
+assembly {
+  planter slide +z range [0, 80] "lift off"
+  wick with planter
+}
+
+require level(days) <= foot - 3                      // full mark stays clear of the soil
+check single_solid(reservoir, planter)
+check min_wall(planter, reservoir) >= 1.6
+check width(planter) <= pot_w
+check depth(planter) <= pot_w
+check water_held(reservoir) >= days * per_day * 1 ml
+check printable(reservoir, planter)
+check fits_bed(reservoir, planter, bed: size(220, 220, 250))
+check tip_angle(reservoir, with: planter) >= 15 deg
+
+// 6 kg: wet soil, herb and a hand pressing compost in; the planter hangs on its seat
+fixed planter.cone_seat.side(-x), planter.cone_seat.side(+x), planter.cone_seat.side(-y), planter.cone_seat.side(+y)
+load 60 N on planter.well.floor
+check safety_factor(planter) >= 3
+check deflection(planter) <= 1 mm

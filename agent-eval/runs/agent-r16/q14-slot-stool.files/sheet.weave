@@ -1,0 +1,28 @@
+design sheet "Cutting layout: the four stool parts on one 600 x 600 sheet, its corner at 0, 0"
+use "sizes.weave"
+
+let m = 14                             // bare margin to the sheet edge
+let xl = m + seat_w/2                  // middles of the left and right columns
+let xr = 600 - m - seat_w/2
+
+part blank reference { body = box(600, 600, h: 1) at {x: 300, y: 300, z: -1} }
+for i, x in [xl, xr] {
+  part side[i] material plywood made: cut {
+    body    = panel(h: t) at {x: x, y: m, z: 0}
+    halflap = cut routed_box(t + fit, 2*(zs - mid + end), h: t + 2, bit: bit) at {x: x, y: m + zs, z: -1}
+    relief  = cut cylinder(d: bit, h: t + 2) at [for u in relief_u: {x: x + u, y: m + zs + q, z: -1}]
+  }
+}
+part seat material plywood made: cut {
+  body  = rounded_box(seat_w, seat_w, h: t, r: 30) at {x: xl, y: 600 - m - seat_w/2, z: 0}
+  slots = cut routed_box(t + fit, tab_o - tab_i + 0.4, h: t + 2, bit: bit) at [for a in [-1, 1], b in [-1, 1]: {x: xl + a*side_x, y: 600 - m - seat_w/2 + b*(tab_i + tab_o)/2, z: -1}]
+}
+part stretcher material plywood made: cut {
+  body     = rail(h: t) at {x: xr, y: 600 - m - zs, z: 0}
+  halflaps = cut box(t + fit, 2*(mid - rail_z), h: t + 2) at [for s in [-1, 1]: {x: xr + s*side_x, y: 600 - m - zs + rail_z, z: -1}]
+  rounds   = cut cylinder(d: t + fit, h: t + 2) at [for s in [-1, 1]: {x: xr + s*side_x, y: 600 - m - zs + mid, z: -1}]
+}
+check gap(side1, side2) >= 8
+check gap(side1, seat) >= 8
+check gap(side2, stretcher) >= 8
+check makeable(side1, side2, seat, stretcher)

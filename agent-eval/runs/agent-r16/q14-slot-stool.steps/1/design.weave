@@ -1,0 +1,47 @@
+design stool "Flat-pack kids stool: four slotted parts from one 600 x 600 x 15 birch plywood sheet"
+use "sizes.weave"
+
+for i, s in [-1, 1] {
+  part side[i] material plywood made: cut {        // slot from the top
+    body    = panel(h: t) at {x: s*side_x - t/2, y: 0, z: 0} along +x
+    halflap = cut routed_box(t + fit, 2*(zs - mid + end), h: t + 2, bit: bit) at {x: s*side_x - t/2 - 1, y: 0, z: zs} along +x
+    relief  = cut cylinder(d: bit, h: t + 2) at [for u in relief_u: {x: s*side_x - t/2 - 1, y: u, z: zs + q}] along +x
+  }
+}
+part stretcher material plywood made: cut {        // slots from the bottom: drops into both sides
+  body     = rail(h: t) at {x: 0, y: t/2, z: 0} along -y
+  halflaps = cut box(t + fit, 2*(mid - rail_z), h: t + 2) at [for s in [-1, 1]: {x: s*side_x, y: t/2 + 1, z: rail_z}] along -y
+  rounds   = cut cylinder(d: t + fit, h: t + 2) at [for s in [-1, 1]: {x: s*side_x, y: t/2 + 1, z: mid}] along -y   // full-round ends: no sharp corner to split from
+}
+part seat material plywood made: cut {
+  body  = rounded_box(seat_w, seat_w, h: t, r: 30) at {x: 0, y: 0, z: zs}
+  slots = cut routed_box(t + fit, tab_o - tab_i + 0.4, h: t + 2, bit: bit) at [for a in [-1, 1], b in [-1, 1]: {x: a*side_x, y: b*(tab_i + tab_o)/2, z: zs - 1}]
+}
+check makeable(side1, side2, stretcher, seat)
+check single_solid(side1, side2, stretcher, seat)
+check top(seat.body) == seat_h
+
+check moves(seat, load: 70 kg at {x: 0, y: -120, z: 260}) <= 1 mm
+check moves(seat, load: 70 kg at {x: 125, y: 0, z: 260}) <= 1 mm
+
+// a 70 kg adult perched on the front edge: the seat alone, spanning from side to side as if the stretcher were not there
+loadcase front_edge {
+  fixed seat.body.bottom within x 92..108
+  fixed seat.body.bottom within x -108..-92
+  load 70 kg on seat.body.top within y -140..-80
+}
+check safety_factor(seat, case: front_edge) >= 3
+
+// all 70 kg on one side panel
+loadcase one_side {
+  fixed side1.body.side(1), side1.body.side(5)
+  load 70 kg on side1.body.side(7), side1.body.side(11), side1.body.side(15)
+}
+check safety_factor(side1, case: one_side) >= 3
+
+// shuffling sideways, 200 N at the seat: half at each side panel, all of it levering one stretcher end outward
+loadcase shuffle {
+  fixed stretcher.body.side(3)
+  load 280 N on stretcher.halflaps.side(+x) within x 100..120, z 65..85 toward +x
+}
+check safety_factor(stretcher, case: shuffle) >= 2

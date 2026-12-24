@@ -1,0 +1,171 @@
+design can_crusher "Wall-mounted lever can crusher for 330 ml cans, wood and steel"
+
+param can_d = 66 in 50..70
+param can_h = 115
+param arm = 400 in 350..450          // pivot to middle of the grip
+param crank = 60                      // pivot to link pin
+param travel_gap = 8                  // room over a fresh can
+param ply = 18
+let inner = can_d + 6                 // between the cheeks
+let cx = inner/2 + ply/2              // middle of a cheek
+let xo = inner/2 + ply                // outside of a cheek
+let base_h = 45
+let floor_z = base_h + 3              // on the steel plate
+let yp = -24.5                          // pivot, in front of the board
+let ys = -56                          // slot, ram and can line
+let ram_top = 65                      // wrist bolt above the pressing face
+let zw = floor_z + can_h + travel_gap + ram_top   // wrist bolt, lever parked
+let zp = zw + 40                      // pivot height
+let drop = 102.6                      // ram stroke for 130 deg of lever
+let guide = 34                        // guide bolt below wrist bolt
+let bolt = 10.5
+
+mounted on wall
+
+part board material plywood grain: z {
+  base = box(200, ply, h: 430) at {x: 0, y: ply/2, z: -40}
+  wall_screws = cut hole(d: 8.5, csk: 16) on base.side(-y) at [{x: -82, z: -20}, {x: 82, z: -20}, {x: -82, z: 370}, {x: 82, z: 370}] through
+  cheek_screws = cut hole(d: 5.2, csk: 10) on base.side(+y) at [for s in [-1, 1], z in [105, 165, 225, zp + 22]: {x: s*cx, z: z}] through
+  foot_screws = cut hole(d: 5.2, csk: 10) on base.side(+y) at [{x: -14, z: 34}, {x: 14, z: 34}] through
+  bevel = chamfer edges(base.side(-y), base) 2
+}
+
+for i, s in [-1, 1] {
+  part cheek[i] material beech grain: z {
+    base = box(ply, 80, h: zp + 36) at {x: s*cx, y: -40, z: 0}
+    pivot = cut hole(d: bolt) on base.side(+x) at {y: yp, z: zp} through
+    base_bolts = cut hole(d: bolt) on base.side(+x) at [{y: -22, z: 18}, {y: -62, z: 18}] through
+    guide_slot = cut stroke([ys, zw - guide - drop - 0.4], [ys, zw + 1], w: 11, h: ply + 2, round: true) at {x: s*cx - ply/2 - 1, y: 0, z: 0} along +x
+    fingers = cut polygon([-90, floor_z], [-46, floor_z, r: 10], [-46, 77, r: 10], [-90, 77], h: ply + 2) at {x: s*cx - ply/2 - 1, y: 0, z: 0} along +x
+    pilots = cut hole(d: 3, depth: 34) on base.side(+y) at [for z in [105, 165, 225, zp + 22]: {x: s*cx, z: z}]
+  }
+}
+
+part foot material beech grain: x {
+  base = box(inner, 90, h: base_h) at {x: 0, y: -45, z: 0}
+  bolts = cut hole(d: bolt) on base.side(+x) at [{y: -22, z: 18}, {y: -62, z: 18}] through
+  pilots = cut hole(d: 2.5, depth: 17) on base.top at [{x: -27, y: -28}, {x: 27, y: -28}, {x: -27, y: -78}, {x: 27, y: -78}]
+  back_pilots = cut hole(d: 3, depth: 34) on base.side(+y) at [{x: -14, z: 34}, {x: 14, z: 34}]
+}
+part anvil material s235 made: machined {
+  base = box(70, 70, h: 3) at {x: 0, y: -54, z: base_h}
+  screws = cut hole(d: 4.5, csk: 9) on base.top at [{x: -27, y: -28}, {x: 27, y: -28}, {x: -27, y: -78}, {x: 27, y: -78}] through
+}
+part backstop material plywood grain: z {
+  base = box(inner - 1, ply, h: 115) at {x: 0, y: -ply/2, z: base_h}
+  screws = cut hole(d: 4.5, csk: 9) on base.side(-y) at [{x: 0, z: 75}, {x: 0, z: 140}] through
+}
+
+part ram material beech grain: z {
+  core = box(28, 64, h: ram_top - 3 + 14) at {x: 0, y: ys, z: zw - ram_top + 3}
+  sides = add box(21, 64, h: 48) at [{x: -24.5, y: ys, z: zw - ram_top + 3}, {x: 24.5, y: ys, z: zw - ram_top + 3}]
+  wrist = cut hole(d: bolt) on core.side(+x) at {y: ys, z: zw} through
+  guide_hole = cut cylinder(d: bolt, h: 80) at {x: -40, y: ys, z: zw - guide} along +x
+  pilots = cut hole(d: 2.5, depth: 24) on core.bottom at [{x: -24, y: ys - 22}, {x: 24, y: ys - 22}, {x: -24, y: ys + 22}, {x: 24, y: ys + 22}]
+}
+part ram_plate material s235 made: machined {
+  base = box(68, 64, h: 3) at {x: 0, y: ys, z: zw - ram_top}
+  screws = cut hole(d: 4.5, csk: 9) on base.bottom at [{x: -24, y: ys - 22}, {x: 24, y: ys - 22}, {x: -24, y: ys + 22}, {x: 24, y: ys + 22}] through
+}
+
+part lever material beech grain: z {
+  beam = box(28, 45, h: arm + 30) at {x: 0, y: yp, z: zp}
+  tail = add cylinder(d: 45, h: 28) at {x: -14, y: yp, z: zp} along +x
+  pivot = cut hole(d: bolt) on beam.side(+x) at {y: yp, z: zp} through
+  pin = cut hole(d: bolt) on beam.side(+x) at {y: yp, z: zp + crank} through
+  grip_hole = cut hole(d: 25) on beam.side(+x) at {y: yp, z: zp + arm} through
+  bevel = chamfer edges(beam.top, beam) 4
+}
+part grip material beech grain: x {
+  rod = cylinder(d: 25, h: 220) at {x: -110, y: yp, z: zp + arm} along +x
+  bevel_a = chamfer rod.top.edges 3
+  bevel_b = chamfer rod.bottom.edges 3
+}
+
+for i, s in [-1, 1] {
+  part link[i] material s235 made: cut {
+    bar = stroke([yp, zp + crank], [ys, zw], w: 20, h: 4, round: true) at {x: s*16 - 2, y: 0, z: 0} along +x
+    top_hole = cut cylinder(d: bolt, h: 6) at {x: s*16 - 3, y: yp, z: zp + crank} along +x
+    low_hole = cut cylinder(d: bolt, h: 6) at {x: s*16 - 3, y: ys, z: zw} along +x
+  }
+  part pivot_spacer[i] material s235 {
+    ring = tube(od: 14, id: 11, h: inner/2 - 14.5) at {x: if s > 0 then 14.25 else -inner/2 + 0.25, y: yp, z: zp} along +x
+  }
+  part wrist_spacer[i] material s235 {
+    ring = tube(od: 14, id: 11, h: inner/2 - 18.5) at {x: if s > 0 then 18.25 else -inner/2 + 0.25, y: ys, z: zw} along +x
+  }
+}
+
+for i, z in [zw, zw - guide] {
+  part slot_bolt[i] reference {           // M10x130, lock nut just short of tight so it slides
+    screw = std.hex_head_screw("M10", l: 130) at {x: xo + 2.4, y: ys, z: z} along +x
+    head_washer = add tube(od: 20, id: 10, h: 2) at {x: xo + 0.4, y: ys, z: z} along +x
+    nut_washer = add tube(od: 20, id: 10, h: 2) at {x: -xo - 2.4, y: ys, z: z} along +x
+    nut = add hex(af: 17, h: 10) at {x: -xo - 2.4, y: ys, z: z} along -x
+  }
+}
+
+part link_bolt reference {                // M10x55, lock nut just short of tight
+  screw = std.hex_head_screw("M10", l: 55) at {x: 20.2, y: yp, z: zp + crank} along +x
+  head_washer = add tube(od: 20, id: 10, h: 2) at {x: 18.2, y: yp, z: zp + crank} along +x
+  nut_washer = add tube(od: 20, id: 10, h: 2) at {x: -20.2, y: yp, z: zp + crank} along +x
+  nut = add hex(af: 17, h: 10) at {x: -20.2, y: yp, z: zp + crank} along -x
+}
+
+part can reference soft {
+  body = cylinder(d: can_d, h: can_h) at {x: 0, y: ys + 2, z: floor_z}
+}
+
+assembly {
+  lever hinge +x at {y: yp, z: zp} range [0, 130] "pull the lever down"
+  grip with lever
+  link_bolt with lever
+  link[1] hinge +x at {y: yp, z: zp + crank} on lever
+  link[2] with link[1]
+  ram slide +z
+  link[1] hinge +x at {y: ys, z: zw} on ram
+  ram_plate with ram
+  wrist_spacer[1] with ram
+  wrist_spacer[2] with ram
+  slot_bolt[1] with ram
+  slot_bolt[2] with ram
+}
+
+hardware M10x130 hex bolt x1 at cheek[2].pivot nut: lock washer: both "pivot"
+hardware M10x130 hex bolt x2 at cheek[2].base_bolts nut: lock washer: both "foot"
+hardware 5x50 wood screw x8 at board.cheek_screws "cheeks, from behind"
+hardware 5x50 wood screw x2 at board.foot_screws "foot, from behind"
+hardware 4x20 wood screw x4 at anvil.screws
+hardware 4x20 wood screw x4 at ram_plate.screws
+hardware 4x30 wood screw x2 at backstop.screws
+
+check gap(can, ram_plate) >= 6
+check single_solid(ram)
+
+// Strength: a hard 250 N (25 kg) pull at the grip gives about 2 kN on the can at the end of the stroke
+fixed lever.pivot, lever.pin
+fixed cheek[1].base_bolts, cheek[2].base_bolts, cheek[1].pilots, cheek[2].pilots
+fixed foot.bolts
+load 250 N on lever.grip_hole toward -y
+load 1000 N on cheek[1].pivot toward +z
+load 1000 N on cheek[2].pivot toward +z
+load 2000 N on foot.base.top
+check safety_factor(lever) >= 3
+check safety_factor(cheek[1]) >= 3
+check safety_factor(cheek[2]) >= 3
+check safety_factor(foot) >= 3
+
+loadcase wall {                         // the same pull, seen by the wall screws: arm out level
+  fixed board.wall_screws
+  rests board.base.side(+y)
+  load 12.75 kg on cheek[1].base.side(-y) height 345 mm
+  load 12.75 kg on cheek[2].base.side(-y) height 345 mm
+}
+check assembly_safety(board, case: wall) >= 3
+
+accept W0541 pivot_spacer[1] "threaded on the pivot bolt"
+accept W0519 backstop.screws "screw holes, they end in the board"
+accept W0577 slot_bolt[1] "goes in through the slot with its lock nut off"
+accept W0577 link_bolt "goes in with its lock nut off, before the lever is hung"
+accept W0720 link[1] "the can is drawn uncrushed; the ram has flattened it by then"
+check looks("front: narrow upright frame on a board, one lever up the middle with a crossbar; side: frame close to the wall, lever straight up when parked", seen: "front: two upright cheeks on a wider board, ram between them, one lever up the middle with a round crossbar; side: shallow frame against the board, lever upright, swinging out and down to the front")

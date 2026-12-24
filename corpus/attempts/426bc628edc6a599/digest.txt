@@ -1,0 +1,23 @@
+~/Documents/ploceus-agent-tests/rounds/agent-r16/kit/skills/ploceus-errors/SKILL.md:57:| E0620, E0621, W0621 | a `printer` key, unit, value or material it does not know; `drawing` in anything but `inch` or `
+~/Documents/ploceus-agent-tests/rounds/agent-r16/kit/skills/ploceus-params/SKILL.md:98:`printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }`, once per design (constants only).
+~/Documents/ploceus-agent-tests/rounds/agent-r16/kit/skills/ploceus-params/SKILL.md:128:Every build solves them: a `structural:` note per loaded, held part and case gives deflection, peak stress and safety f
+~/Documents/ploceus-agent-tests/rounds/agent-r16/kit/skills/ploceus-sims/SKILL.md:203:printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+built in 2 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0102 x (each with its fix under `problems` at the end)
+
+problems
+error[E0102] unexpected `x` after a value
+  --> design.weave:17:20
+   |  printer { bed: 256 x 256 x 256 mm }
+   |                     ^
+   = fix: separate values with commas or put one per line
+end: 1 error, 0 warnings; first error[E0102] x; fix: separate values with commas or put one per line; all of them, with fixes, under `problems` above
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0102] unexpected `x` after a value
+  --> design.weave:17:20
+   |  printer { bed: 256 x 256 x 256 mm }
+   |                     ^
+   = fix: separate values with commas or put one per line
+nothing to render

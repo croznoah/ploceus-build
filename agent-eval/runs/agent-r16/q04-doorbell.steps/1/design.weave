@@ -1,0 +1,44 @@
+design doorbell_wedge "20 degree wedge that turns a video doorbell to the left"
+
+param turn = 20 in 5..30          // degrees
+param bell_w = 46
+param bell_h = 128
+param bell_screws = 100           // doorbell screw spacing
+param thin = 4 in 3..10           // thickness at the thin edge
+param shift = 12 in 11..13        // existing wall holes sit this far to the thin side of the doorbell's middle
+param pilot = 3.2 in 2.5..4       // for the doorbell's own 4 mm screws
+param seat = 5                    // plastic between wall and wall-screw pocket
+
+let hw = bell_w * cos(turn) / 2
+let thick = thin + bell_w * sin(turn)
+let mid = (thin + thick) / 2
+
+mounted on wall
+
+// Wall is the plane y = 0; you stand at -y looking at it, left is -x.
+part doorbell reference {
+  body = polygon([-hw, -thin], [hw, -thick], [hw - 24 * sin(turn), -thick - 24 * cos(turn)], [-hw - 24 * sin(turn), -thin - 24 * cos(turn)], h: bell_h) at {x: 0, y: 0, z: 0}
+}
+
+part wedge material ASA print: +y {
+  body = polygon([-hw, 0], [hw, 0], [hw, -thick], [-hw, -thin], h: bell_h)
+  // cable and connector room, from the wall to the doorbell
+  cable = cut rounded_box(28, 50, h: 60, r: 5) at {x: -3, y: 1, z: bell_h / 2} along -y
+  // screws into the old wall holes; heads sink below the doorbell
+  head = cut cylinder(d: 10, h: 40) at [{x: -shift, y: -seat, z: bell_h / 2 - bell_screws / 2}, {x: -shift, y: -seat, z: bell_h / 2 + bell_screws / 2}] along -y
+  wall_holes = cut hole(M4 countersunk) on head.opening through
+  // blind pilots, square to the slanted face
+  bell_holes = cut hole(d: pilot, depth: 10) on body.side(3) at [{x: 0, z: bell_h / 2 - bell_screws / 2}, {x: 0, z: bell_h / 2 + bell_screws / 2}]
+}
+
+hardware 4x40 wood screw x2 at wedge.wall_holes "wall screws, into the old plugs"
+
+fixed wedge.wall_holes
+rests wedge.body.side(1)
+load 60 N on wedge.bell_holes toward -y
+loadcase press { load 100 N on wedge.body.side(3) }
+
+check single_solid(wedge)
+check min_wall(wedge) >= 1.6
+check safety_factor(wedge) >= 2
+accept W0527 wedge.wall_holes "the 0.3 mm is only the ledge between the countersink and its own head pocket; 4.6 mm or more of plastic stands around the pocket"

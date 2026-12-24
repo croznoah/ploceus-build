@@ -1075,3 +1075,39 @@ W0519 on tapped holes, W0581, W0753, W0577 for a bayonet, `tight:` with nothing 
 Open: joints that move in steps (press, turn, lift) and an assembly order given by the designer; named resting positions; `made: turned`;
 infill for one part; a wood screw's fix without `csk:`; sides offered that a cut has removed (partly done); heads drawn sunk without a
 warning; N0591 "no longer needed" when the motion check did not finish; a drill point in blind tapped holes.
+
+## Agent round r16 (agent-r16, Opus 5.6 medium, 2026-12-24): 14/14 pass
+
+Mean 222 s, median 219 s, slowest 449 s (a stool of slotted plywood); $12.51, about $0.89 each. Every design judged from four views: 14 good.
+The reports after each were again the best source: most name an answer that was wrong or silent.
+
+Fixed after it, wrong answers first (`round_sixteen.rs`):
+
+- **A sun shield's heat counted as heat in the box** it stands round, since its middle is in there. A part warms the box when most of it is inside.
+- **A screw in aluminium was taken as tightened like one in plastic** (1,224 N for an M8). The guess now goes by the metal, and it stands on
+  the check's own line, not in the bracket the digest leaves out.
+- **A screw head sunk into the face against the wall** passed clean (W0525 now, where `rests` says which face that is).
+- **A load along a bore's wall** said nothing; its line now says that it pulls there as a thread or glue does, and to name the shoulder.
+- **`tip_angle(seat)` passed at 87°** for a seat standing on four legs: it now says it is of the seat alone, and how to ask for the stool.
+- **A cable gland left its hole open** in the airflow. A gland or a blind plug closes it.
+- **The transmission angle of a slider** was measured to a point the slide has nowhere; it is against the slide now.
+- `nut:` and `washer:` on something that is no bolt were dropped without a word (W0584).
+- `use "design.weave"` gave errors for that file's own loads, which stay behind.
+- **A smooth run inside a polygon was first tested as a closed loop of its own** and refused as "crosses itself" (E0573) for waves on a board.
+- Overhangs of under 2 mm² in all are no longer warned about (W0751).
+- W0527 for the pocket of a screw's own head; W0519 on holes that a hardware line fills.
+
+Language: `height` on a force, `ignore:` on the bending, ringing, shaking and joint checks, `tilt` of 0 or less. No new words.
+
+Open: `assembly_order()` finds no way for parts that go in with their joint turned (it says so now); a slotted assembly of four parts is too much
+for `assembly_safety`; no check of a gear's teeth, a lead screw or a press-fit peg with ribs; slots on two sides of a box reported as one opening;
+`assembles` through a way that a third part blocks.
+
+### What 308 designs of 16 rounds use
+
+Counted before trimming the guides. No design wrote any of: `dome`, `rib`/`gusset`/`web`, `bend`, `twist`, `bulge`, `pinch`, `dimples`, `bumps`,
+`gyroid`, `lattice`, `spring`, `torsion_spring`, `flat_spring`, `living_hinge`, `flexure`, `pin_joint`, `hexgrid`; the checks `stackup`,
+`thermal_fit`, `wear`, `survives_drop`, `stays_put`, `drain_time`, `water_left`, `drive_time`, `heating_time`, `cooling_time`, `heat_stress`,
+`heat_deflection`, `shake_distance`, `spare_material`, `joint_gap`, `assembly_stress`, `buckling`, `bearing`, `strip_torque`, `hinge_strain`,
+`overhang_area`, `printed_mass`, `filament`; the lines `sketch`, `catalog`, `drawing`. Doubles nobody needs: `block` and `plate` for `box`,
+`rounded_plate` for `rounded_box`, `gusset` for `rib`. The guides now teach one of each; the others still work.

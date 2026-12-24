@@ -1,0 +1,110 @@
+design outdoor_router "Rain-proof, ventilated ASA wall box for a 160 x 110 mm router board, with a sun shield"
+// The house wall is the plane y = 0, the front looks toward -y (south). z = 0 is the box's underside.
+
+param wall = 3.2 in 2.4..5
+param air_gap = 12 in 8..20       // between sun shield and lid
+param side_gap = 10 in 8..14      // between sun shield and lid, left and right
+param hole_w = 150 in 100..154    // the board's hole pattern: MEASURE YOURS
+param hole_h = 100 in 60..104
+param parts_h = 25 in 10..32      // tallest thing on the board
+param lift = 8 in 6..12           // behind the board
+param cable_room = 45 in 40..60   // under the board: plugs, bends, gland nuts
+param sun = 500 in 0..900         // W/m2 on a south wall, high summer noon
+param absorbed = 0.4 in 0.2..0.95 // white ASA, a bit dirty; black is 0.95
+
+let bw = 160
+let bh = 110
+let iw = bw + 14
+let ih = cable_room + bh + 20
+let w = iw + 2*wall
+let h = ih + 2*wall
+let d = wall + lift + 1.6 + parts_h + 10     // depth of the tray
+let bz = wall + cable_room + bh/2            // board's middle
+let seal_t = 1                               // 2 mm foam pressed to half
+let lid_t = 3
+let lap = 8                                  // lid's skirt over the tray
+let lw = w + 2*2.9                           // lid outside
+let lh = h + 2*2.9
+let yl = -(d + seal_t)                       // lid's inner face
+let ys = yl - lid_t - air_gap                // shield's inner face
+let st = 2.4
+let sw = lw + 2*side_gap + 2*st
+let zr = h + 20                              // shield roof, inside, at the front
+let bx = iw/2 - 6
+let screws = [[-bx, wall + 6], [bx, wall + 6], [-bx, h - wall - 6], [bx, h - wall - 6]]
+let brd = [[-hole_w/2, bz - hole_h/2], [hole_w/2, bz - hole_h/2], [-hole_w/2, bz + hole_h/2], [hole_w/2, bz + hole_h/2]]
+let yg = -(wall + 19)                        // glands' middle
+
+mounted on wall
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: ASA }
+material board_cu from g10 { conductivity: 10 W/m/K }
+
+part board reference material board_cu {
+  pcb   = box(bw, bh, h: 1.6) at {x: 0, y: -(wall + lift), z: bz} along -y
+  mount = cut hole(d: 3.4) on pcb.top at [for p in brd: {x: p[1], z: p[2]}] through
+}
+
+part tray material ASA color "#f2f2ee" print: +y {
+  body = rounded_box(w, h, h: d, r: 8) at {x: 0, y: 0, z: h/2} along -y
+  room = cut rounded_box(iw, ih, h: d, r: 5) at {x: 0, y: -wall, z: h/2} along -y
+  ears = add rounded_box(24, 40, h: 6, r: 6) at [{x: -60, y: 0, z: h - 3}, {x: 60, y: 0, z: h - 3}, {x: -60, y: 0, z: 3}, {x: 60, y: 0, z: 3}] along -y
+  room2 = cut rounded_box(iw, ih, h: 10, r: 5) at {x: 0, y: -wall, z: h/2} along -y
+  wall_screws = cut hole(d: 5.5, depth: 8) at [{x: -60, y: -6, z: h + 9}, {x: 60, y: -6, z: h + 9}, {x: -60, y: -6, z: -9}, {x: 60, y: -6, z: -9}] along +y
+  boss = add cylinder(d: 12, h: d + seal_t - wall + 0.5) at [for p in screws: {x: p[1], y: -wall + 0.5, z: p[2]}] along -y
+  inserts = cut hole(M4x8.1 heat set insert) on boss.top at [for p in screws: {x: p[1], z: p[2]}]
+  posts = add cylinder(d: 8, h: lift + 0.5) at [for p in brd: {x: p[1], y: -wall + 0.5, z: p[2]}] along -y
+  pilot = cut hole(M3 tap printed, depth: lift + 0.4) on posts.top at [for p in brd: {x: p[1], z: p[2]}]
+  glands = cut hole(PG9 pg cable gland) on body.side(-z) at [{x: -20, y: yg}, {x: 20, y: yg}] through wall
+  // air in: slots that look straight down
+  intake = cut box(x: 2.5, y: 26, z: 3*wall) at [for i in 0..4, s in [-1, 1]: {x: s*(41 + 6*i), y: yg, z: -wall}]
+  // air out: slots high in both sides, falling outward, each row under an eyebrow
+  outlet = cut polygon([w/2 - wall - 1, 4.2], [w/2 + 1, -1], [w/2 + 1, 1.8], [w/2 - wall - 1, 7], h: 26) at [for i in 0..5: {x: 0, y: -8, z: h - 62 + 7*i}] along -y mirror x
+  brow = add polygon([w/2 - 1, 0], [w/2 + 5, -4], [w/2 + 5, -2], [w/2 - 1, 5], h: 34) at {x: 0, y: -4, z: h - 18} along -y mirror x
+}
+
+part seal reference soft {
+  ring = rounded_box(w, h, h: seal_t, r: 8) at {x: 0, y: -d, z: h/2} along -y
+  open = cut rounded_box(iw, ih, h: 3, r: 5) at {x: 0, y: -d + 1, z: h/2} along -y
+}
+
+part lid material ASA color "#f2f2ee" print: -y {
+  plate = rounded_box(lw, lh, h: lid_t + seal_t + lap, r: 10.9) at {x: 0, y: -d + lap, z: h/2} along -y
+  over  = cut rounded_box(w + 0.6, h + 0.6, h: seal_t + lap + 1, r: 8.3) at {x: 0, y: -d + lap + 1, z: h/2} along -y
+  holes = cut hole(d: 4.5, depth: 6) at [for p in screws: {x: p[1], y: yl - lid_t, z: p[2]}] along +y
+}
+
+part shield material ASA color "#ffffff" print: -y {
+  body = polygon([ys - st, -6], [ys - st, zr + st], [-8, zr + st + 8], [-8, -6], h: sw) at {x: -sw/2, y: 0, z: 0} along +x
+  hollow = cut polygon([ys, -20], [ys, zr], [5, zr + 8 + 8*13/(8 - ys)*0], [5, -20], h: sw - 2*st) at {x: -sw/2 + st, y: 0, z: 0} along +x
+  spacer = add cylinder(d: 11, h: air_gap + 0.5) at [for p in screws: {x: p[1], y: ys - 0.5, z: p[2]}] along +y
+  holes = cut hole(d: 4.5, depth: air_gap + st + 1) at [for p in screws: {x: p[1], y: ys - st, z: p[2]}] along +y
+}
+
+hardware M3x10 pan x4 at board.mount "board to posts"
+hardware M4x8.1 heat set insert x4 at tray.inserts
+hardware M4x25 pan x4 at shield.holes "through shield and lid"
+hardware PG9 pg cable gland x2 at tray.glands
+hardware "2 x 3 mm EPDM foam strip, 0.75 m" x1
+hardware "stainless 5 mm wall screw and plug" x4
+
+ambient 38 degC
+heat 9 W in board
+heat sun*absorbed*sw*zr/1000000 W on shield.body.side(1)
+heat 900*absorbed*sw*(-ys - 8)/1000000 W on shield.body.side(2)
+check air_rise(tray) <= 15 K
+check airflow(tray) >= 1 m3/h
+check temperature(board) <= 80 degC
+check keeps_shape(tray)
+check keeps_shape(shield)
+
+fixed tray.wall_screws
+rests tray.body.bottom
+load 150 N on shield.body.side(2) toward -z
+check assembly_safety(shield) >= 2
+check single_solid(tray, lid, shield)
+check min_wall(tray, lid, shield) >= 1.6
+check printable(tray)
+check printable(lid)
+check printable(shield)
+check fits_bed(tray, lid, shield, bed: size(220, 220, 250))
+check assembly_order()

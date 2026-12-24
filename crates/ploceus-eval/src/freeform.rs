@@ -326,7 +326,14 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                 let n = p2.len();
                 return Ok(freeform(Spec::Run { pts: p2 }, None, format!("spline run through {n} point{}", if n == 1 { "" } else { "s" })));
             }
-            let lp = ploceus_kernel::profile::spline_loop(&p2, "side").map_err(|m| {
+            let lp = match ploceus_kernel::profile::spline_loop(&p2, "side") {
+                // Closed up by itself it would cross; between two corners of a polygon it does not.
+                Err(m) if h.is_none() && m.contains("crosses itself") => {
+                    return Ok(freeform(Spec::Run { pts: p2 }, None, format!("spline run ({m})")));
+                }
+                lp => lp,
+            };
+            let lp = lp.map_err(|m| {
                 let fix = if m.contains("crosses itself") { "move the points there apart, or space them more evenly (a short step beside a long one makes it loop)" } else { "a closed spline runs smoothly through every point and back to the first" };
                 Fail::D(Diag::error("E0573", m, s).fix(fix))
             })?;
@@ -570,6 +577,10 @@ pub(crate) fn build(spec: &Spec, h: Option<f64>, feature: &str, cutting: bool, s
             Ok(flat.placed(&Frame { origin: v3(0.0, sn.w / 2.0, 0.0), x: v3(1.0, 0.0, 0.0), y: v3(0.0, 0.0, 1.0), z: v3(0.0, -1.0, 0.0) }))
         }
         Spec::Path(_) => Err(Fail::D(Diag::error("E0572", "a path is not a solid by itself", span).fix("sweep an outline along it: sweep(circle(d: 4), path(…))"))),
+        Spec::Run { pts } if pts.len() > 2 => Err(Fail::D(
+            Diag::error("E0573", "closed up by itself, the spline through these points crosses itself", span)
+                .fix("move the points apart, or space them more evenly (a short step beside a long one makes it loop); or write it as a run between two corners of a polygon"),
+        )),
         Spec::Run { .. } => Err(Fail::D(
             Diag::error("E0573", "a spline through one or two points is a smooth run inside a polygon, not a shape by itself", span)
                 .fix("write it between two corners of a polygon: polygon([0, 0], [20, 0], spline([24, 15]), [20, 30], [0, 30]); a closed spline outline needs 3 or more points"),

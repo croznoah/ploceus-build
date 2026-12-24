@@ -894,18 +894,24 @@ struct Measured {
     fix: Option<String>,
 }
 
-/// A measure on a part built without some of its features (`ignore: [heads, lead]`): small
-/// details that carry nothing but need more elements than a run has.
-fn plainer(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg], limit: Option<f64>, less: bool) -> Result<Measured, String> {
-    let i = part_of(ev, args, n)?;
+/// The design with one part built without some of its features, and the loads on it read again.
+pub(crate) struct Plain {
+    pub ev: Ev,
+    pub cases: Vec<LoadCase>,
+    /// What to say after the answer.
+    pub said: String,
+}
+
+/// A part built without some of its features (`ignore: [heads, lead]`): small details that carry
+/// nothing but need more elements than a run has.
+pub(crate) fn without(ev: &Ev, file: &File, i: usize, asked: &Expr) -> Result<Plain, String> {
     let part = &ev.parts[i].name;
-    let asked = named(args, "ignore").expect("the caller looked");
     let mut gone: Vec<String> = Vec::new();
     for x in if let ExprKind::List(xs) = &asked.kind { xs.iter().collect::<Vec<_>>() } else { vec![asked] } {
         let f = crate::expr::render(x);
         gone.push(f.strip_prefix(&format!("{part}.")).unwrap_or(&f).to_string());
     }
-    let whole = sim.file.items.iter().find_map(|it| if let Item::Part(p) = it { (p.name.name == *part).then_some(p) } else { None }).ok_or_else(|| format!("`ignore:` needs `{part}` written out in this file"))?;
+    let whole = file.items.iter().find_map(|it| if let Item::Part(p) = it { (p.name.name == *part).then_some(p) } else { None }).ok_or_else(|| format!("`ignore:` needs `{part}` written out in this file"))?;
     // `ignore: [plume]`, `[plume[2]]`: every copy a loop made of it, or that one.
     gone = gone
         .into_iter()
@@ -942,7 +948,7 @@ fn plainer(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg], limit: Option<f64>, le
         return Err(format!("`{part}` does not build without {}{own}", list(&gone)));
     }
     ev.parts[i] = pm;
-    let (mut cases, _) = crate::loads::read(&ev, sim.file);
+    let (mut cases, _) = crate::loads::read(&ev, file);
     let had = crate::printing::loads();
     for c in had.iter().filter(|c| c.loads.iter().any(|l| l.part == *part)) {
         let same = cases.iter().find(|k| k.name == c.name).is_some_and(|k| k.loads.len() == c.loads.len() && k.supports.len() == c.supports.len());
@@ -950,16 +956,24 @@ fn plainer(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg], limit: Option<f64>, le
             return Err(format!("a load or support of case {} is on a feature that `ignore:` leaves out ({}): keep that one", c.name, list(&gone)));
         }
     }
-    settle(&ev, sim.file, &mut cases);
+    settle(&ev, file, &mut cases);
+    let also = if gone.len() > asked.len() { format!(", and what is made on them, {}", list(&gone[asked.len()..])) } else { String::new() };
+    let said = format!("; solved without {}{also}, so a stress they raise is not in it", list(&asked));
+    Ok(Plain { ev, cases, said })
+}
+
+/// A measure on a part without what `ignore:` names.
+fn plainer(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg], limit: Option<f64>, less: bool) -> Result<Measured, String> {
+    let i = part_of(ev, args, n)?;
+    let Plain { ev, cases, said } = without(ev, sim.file, i, named(args, "ignore").expect("the caller looked"))?;
     let mut own = Sim::new(sim.file, &ev, &cases);
     own.variant = sim.variant;
     (own.fea_left, own.pending) = (sim.fea_left, sim.pending);
     let args: Vec<Arg> = args.iter().filter(|a| a.name.as_ref().is_none_or(|n| n.name != "ignore")).cloned().collect();
     let r = structural(&ev, &mut own, &cases, n, &args, limit, less);
     sim.fea_left = own.fea_left;
-    let also = if gone.len() > asked.len() { format!(", and what is made on them, {}", list(&gone[asked.len()..])) } else { String::new() };
     r.map(|mut m| {
-        m.detail += &format!("; solved without {}{also}, so a stress they raise is not in it", list(&asked));
+        m.detail += &said;
         m
     })
 }

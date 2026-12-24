@@ -1337,7 +1337,15 @@ pub(crate) fn web_around(body: &Body, name: &str, axis: Vec3, reach: f64) -> Opt
     // Sideways material only: faces square to the hole's axis (the floor under a blind hole,
     // the part's top and bottom) are not the web around it.
     let square = |f: ploceus_kernel::FaceId| matches!(body.surface_of(f), ploceus_geom::Surface::Plane { frame } if frame.z.cross(axis).length() < 1e-6);
-    let rest = sub_mesh(&m, |f| !skip.contains(&f.ix()) && !square(f));
+    // A pocket on the hole's own axis (room for its head, cut as a feature of its own) is part of
+    // the same hole: the ledge between the two is no web beside it.
+    let round = |f: usize| match body.surface_of(ploceus_kernel::FaceId(f as u32)) {
+        ploceus_geom::Surface::Cylinder { frame, .. } | ploceus_geom::Surface::Cone { frame, .. } => Some((frame.origin, frame.z)),
+        _ => None,
+    };
+    let bores: Vec<(Vec3, Vec3)> = mine_ids.iter().filter_map(|&i| round(i)).collect();
+    let coaxial = |f: ploceus_kernel::FaceId| round(f.ix()).is_some_and(|(o, z)| bores.iter().any(|(p, a)| z.cross(*a).length() < 1e-6 && (o - *p).cross(*a).length() < 1e-3));
+    let rest = sub_mesh(&m, |f| !skip.contains(&f.ix()) && !square(f) && !coaxial(f));
     if rest.triangles.is_empty() {
         return None;
     }
@@ -2445,12 +2453,20 @@ fn floor_openings(ev: &mut Ev, file: &File) {
 fn blocked_openings(ev: &mut Ev, file: &File) {
     let span_of = |n: &str| file.items.iter().find_map(|i| if let Item::Part(p) = i && p.name.name == n { Some(p.name.span) } else { None }).unwrap_or_default();
     let mut warns: Vec<Diag> = Vec::new();
+    // Holes a hardware line puts something in: they are stopped by it, not by the part behind.
+    let filled: std::collections::HashSet<String> = file.items.iter().filter_map(|i| if let Item::Hardware { clauses, .. } = i { Some(clauses) } else { None }).flatten().filter(|c| c.kw.name == "at").filter_map(|c| c.value.as_ref()).flat_map(|e| match &e.kind {
+        ploceus_lang::ast::ExprKind::List(v) => v.iter().map(crate::expr::render).collect::<Vec<_>>(),
+        _ => vec![crate::expr::render(e)],
+    }).collect();
     for pm in ev.parts.iter() {
         let Some(b) = pm.body.as_ref() else { continue };
         if pm.reference {
             continue;
         }
         for r in &pm.features {
+            if filled.contains(&format!("{}.{}", pm.name, r.name)) {
+                continue;
+            }
             // (A tapped hole is for a screw.)
             if r.status != Status::Ok || !r.summary.contains(" through") || r.summary.contains(" tap") || pm.screws.iter().any(|s| s.0 == r.name) {
                 continue;
@@ -2703,6 +2719,19 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                         Diag::warning("W0525", format!("the {size} screws through `{}.{feat}` point {way} and come out of the part{at}, but `{}` reaches {} mm past that: a wall or panel they screw into would run into the part itself", pm.name, pm.name, t(reach)), span_of(&pm.name))
                             .path(format!("{}.{feat}", pm.name))
                             .fix("the heads are on the side that goes against the surface: put the countersinks or counterbores on the other face (the one a screwdriver reaches), so the screws point into the wall"),
+                    );
+                }
+                // The heads are in the face that lies against the wall (`rests`), and nothing
+                // modelled is where the screws go: they point out into the room.
+                let on_wall = fr.is_some_and(|fr| {
+                    model.loads.iter().flat_map(|c| &c.supports).any(|s| s.pushes && s.part == pm.name && s.faces.normal.dot(fr.z) > 0.999 && (fr.origin - s.faces.centroid).dot(fr.z).abs() < 0.1)
+                });
+                if past.is_none() && headed && on_wall {
+                    let way = crate::part::lean_name(fr.expect("just looked").z);
+                    warns.push(
+                        Diag::warning("W0525", format!("the heads of the {size} screws through `{}.{feat}` are sunk into the {way} face, the one that `rests` on a wall or a table: once it is up, no screwdriver reaches them, and the screws point away from the wall", pm.name), span_of(&pm.name))
+                            .path(format!("{}.{feat}", pm.name))
+                            .fix("cut the hole on the opposite face, the one a screwdriver reaches; if they do go in from there into something not modelled, model it as a `reference` part or `accept` this"),
                     );
                 }
                 // Where the screw finally leaves the part, a nut, a head or the wall it screws

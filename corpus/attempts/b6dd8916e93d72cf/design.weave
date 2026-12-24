@@ -1,0 +1,71 @@
+design pipe_clamp "Two-piece milled clamp block, 25 mm hydraulic pipe, M8 screws"
+
+param pipe_d = 25 in 20..30           // pipe outside diameter
+param length = 40 in 30..60           // block length along the pipe
+param axis_h = 30 in 26..40           // pipe middle above the frame
+param split = 1 in 0.5..2             // gap between the halves, so they grip the pipe and not each other
+param clamp_x = 22 in 20..28          // clamp screws from the middle
+param frame_x = 42 in 40..60          // frame bolts from the middle
+param foot_t = 15 in 12..20           // foot thickness
+param cap_h = 25 in 20..30            // height of the top half
+let cap_w = 2 * (clamp_x + 9)
+let base_w = 2 * (frame_x + 12)
+
+part pipe material steel reference {
+  tube = tube(od: pipe_d, id: pipe_d - 6, h: 160) at {x: 0, y: -80, z: axis_h} along +y
+}
+
+part frame material s235 reference {
+  plate = box(160, 100, h: 12) at {x: 0, y: 0, z: -12}
+  taps = cut hole(M8 tap) on plate.top at [{x: -frame_x, y: 0}, {x: frame_x, y: 0}] through
+}
+
+part bottom material al6082 made: machined {
+  foot = box(base_w, length, h: foot_t)
+  block = add box(cap_w, length, h: axis_h - split / 2 - foot_t) on foot.top
+  seat = cut cylinder(d: pipe_d, h: length + 2) at {x: 0, y: -length / 2 - 1, z: axis_h} along +y
+  taps = cut hole(M8 tap, depth: 23) on block.top at [{x: -clamp_x, y: 0}, {x: clamp_x, y: 0}]
+  frame_holes = cut hole(M8 clearance) on foot.top at [{x: -frame_x, y: 0}, {x: frame_x, y: 0}] through
+}
+
+part top material al6082 made: machined {
+  block = box(cap_w, length, h: cap_h) at {x: 0, y: 0, z: axis_h + split / 2}
+  seat = cut cylinder(d: pipe_d, h: length + 2) at {x: 0, y: -length / 2 - 1, z: axis_h} along +y
+  holes = cut hole(M8 clearance) on block.top at [{x: -clamp_x, y: 0}, {x: clamp_x, y: 0}] through
+}
+
+hardware M8x45 socket head screw x2 at top.holes washer: head "clamp screws"
+hardware M8x25 socket head screw x2 at bottom.frame_holes washer: head "frame bolts"
+
+// 1.5 kN from the pipe: sideways, and the same pull straight off the frame
+fixed bottom.frame_holes
+rests bottom.foot.bottom
+load 1500 N on pipe.tube.side toward +x
+loadcase lift { load 1500 N on pipe.tube.side toward +z }
+
+check single_solid(bottom)
+check single_solid(top)
+check min_wall(bottom) >= 4
+check min_wall(top) >= 4
+check gap(top, bottom) >= 0.5
+check assembly_safety(bottom) >= 2
+check assembly_safety(top) >= 2
+check makeable(bottom)
+check makeable(top)
+
+datum A bottom.foot.bottom
+datum B bottom.seat
+datum C top.block.bottom
+tolerance bottom.seat H9
+tolerance top.seat H9
+tolerance bottom.seat parallelism 0.1 to A
+tolerance bottom.foot.bottom flatness 0.05
+tolerance bottom.taps position 0.3 to A, B
+tolerance bottom.frame_holes position 0.5 to A, B
+tolerance top.holes position 0.3 to C
+tolerance bottom general medium
+tolerance top general medium
+finish bottom Ra 3.2
+finish top Ra 3.2
+finish bottom.seat Ra 1.6
+finish top.seat Ra 1.6

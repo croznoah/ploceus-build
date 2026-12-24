@@ -440,7 +440,7 @@ pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String
         Ok(d) => d,
         Err(Stuck { left, why, over, .. }) => {
             let left_names: Vec<String> = left.iter().map(|&i| format!("`{}`", name(i))).collect();
-            let detail = format!("{} cannot be put together in any order found, by themselves or some of them first as one piece ({} ms): {why}. Open a way in for one of them, or change which part holds which", left_names.join(", "), ms.round());
+            let detail = format!("{} cannot be put together in any order found, by themselves or some of them first as one piece ({} ms): {why}. Open a way in for one of them, or change which part holds which. (Looked for with every part as drawn: one that goes in with its joint turned or slid elsewhere is not found; draw it there, or check the pair, `assembles(arm, shaft)`.)", left_names.join(", "), ms.round());
             return Ok((if over { None } else { Some(false) }, detail));
         }
     };

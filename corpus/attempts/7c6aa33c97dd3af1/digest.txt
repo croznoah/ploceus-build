@@ -1,0 +1,69 @@
+checks
+  pass  gap(can, ram_plate) >= 6  (gap(can, ram_plate) is 8 mm at the closest, near (33, -54, 167), between `can.body` and `ram_plate.base`)  [C0202]
+  pass  single_solid(ram)  [C0101]
+  pass  safety_factor(lever) >= 3  (safety_factor(lever) is 3.03 (splitting along the grain: 4.59 MPa, and Beech holds 13.9 MPa that way; peak 8.97 MPa at (3.3, -47, 342.9), on `beam.side(-y)`) in case main [FEA: 7,435 quadratic tets, 372 ms; it is not a clean beam, plate or pressure vessel (it is … [more: --detail all]
+  FAIL  safety_factor(cheek1) >= 3  (safety_factor(cheek1) is 1.47 (its plies sliding over each other: 1.51 MPa, and Birch plywood holds 2.22 MPa that way; peak 2.65 MPa at (-47.6, -20, 273.4), on `pivot.bore`) in case main [FEA: 43,711 quadratic tets, 1862 ms; fine FEA: the quick one could not answer]; fix: make `cheek1` about 1.44× deeper in the direction it bends near (-47.6, -20, 273.4) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  FAIL  safety_factor(cheek2) >= 3  (safety_factor(cheek2) is 1.47 (its plies sliding over each other: 1.51 MPa, and Birch plywood holds 2.22 MPa that way; peak 2.65 MPa at (42.4, -20, 273.4), on `pivot.bore`) in case main [FEA: 43,711 quadratic tets, 1755 ms; fine FEA: the quick one could not answer]; fix: make `cheek2` about 1.44× deeper in the direction it bends near (42.4, -20, 273.4) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  pass  safety_factor(foot) >= 3  (safety_factor(foot) is 6.95 (across the grain: 1.01 MPa, and Beech holds 7 MPa that way; peak 0.882 MPa at (-25.9, -27.9, 45), where `base.top` meets `pilots.bore[1]`) in case main [FEA: 23,427 quadratic tets, 760 ms; fine FEA: the quick one could not answer])  [C0303]
+  skip  assembly_safety(board, case: wall) >= 3  (nothing is held and loaded: `fixed base.<feature>.<face>` and `load 20 N on lid.<feature>.<face>`)  [C0439]
+note[N0311] mechanism: closed loop `lever`, `link1`, `ram` (closed by the second line joining `link1` to `ram`); driven by `lever` from 0° to 130°; `lever` … [more: --detail N0311]
+problems
+error[E0581] slot_bolt1.nut: a standard part is a whole part: use it as a part's first line
+  --> design.weave:104:15
+   |  nut = add std.lock_nut("M10") at {x: -xo - 2.4, y: ys, z: z} along -x
+   |            ^^^
+   = fix: e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }
+error[E0640] `height` is how far the middle of a weight is from the face it sits on, and this is no weight
+  --> design.weave:154:57
+   |  load 125 N on cheek[1].base.side(-y) toward -z height 345 mm
+   |                                                        ^^^^^^
+   = fix: give it in kg or g: `load 1.2 kg on deck.top height 35 mm`; a force acts where it is put
+error[E0640] `height` is how far the middle of a weight is from the face it sits on, and this is no weight
+  --> design.weave:155:57
+   |  load 125 N on cheek[2].base.side(-y) toward -z height 345 mm
+   |                                                        ^^^^^^
+   = fix: give it in kg or g: `load 1.2 kg on deck.top height 35 mm`; a force acts where it is put
+warning[W0599] the design is a figure (`cheek1`, `lever.tail`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:34:8
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {`)
+warning[W0577] `slot_bolt1` and `ram` are locked together (and `slot_bolt1`, `slot_bolt1`, `slot_bolt1`, `slot_bolt1`, `slot_bolt2` the same way: one `accept` covers them): neither comes off the other in a straight line along x, y or z, the only moves tried (they interlock around x -35..35, y -66..-46, z 226..246). `slot_bolt1` cannot be put in place or taken out as modelled. Moved up it stops after 4.35 mm: `slot_bolt1.shank` against `ram.wrist`, `ram.core` within [x -14..14, y -61..-51, z 238.47..245.35]. Moved toward +x it stops after 43.47 mm: `slot_bolt1.nut_washer`, `slot_bolt1.shank` against `ram.wrist`, `ram.core` within [x -12.93..-10.93, y -65.91..-46, z 226.02..245.98].
+  --> design.weave:100:8
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid. If it goes in with a turn or a tilt (a bayonet, a cam lock), `accept W0577` with how. If it bends its way in (a zip tie, a strap, a cable), say so: `part … reference soft`. If the printed part snaps on, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0577` with that as the reason
+   = may only come from `slot_bolt1.nut` failing: fix that first, then look at this again
+warning[W0720] link1: over the cycle `link1` runs into `can` (it stands still) from `lever` = 93.2° to 130°, up to 18.97 mm deep near (14, -54, 134.2) (deepest at 119.2°)
+  --> design.weave:115:3
+   = fix: move `link1` out of the other's path near (14, -54, 134.2) (another layer along the hinge axis, or a shorter link), or limit `lever` to `range [0, 91]`
+summarised: the full digest is 25431 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 3 warnings; 2 of 7 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0581] slot_bolt1.nut; fix: e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }; all of them, with fixes, under `problems` above
+problems: E0581 slot_bolt1.nut, E0640 height, W0599 cheek1, W0577 slot_bolt1, W0720 link1 (each with its fix under `problems` at the end)
+note[N0590] accepted W0541 ("threaded on the pivot bolt"): `pivot_spacer1` comes loose: under its own weight nothing holds it
+note[N0590] accepted W0519 `backstop.screws` ("screw holes, they end in the board"): `backstop.screws` (2 of 2) comes out flat against `board`: as assembled, nothing gets through it (water, air, a cable)
+can_crusher: Wall-mounted lever can crusher for 330 ml cans, wood and steel
+built in 616 ms, 19 parts, 3 errors, 3 warnings (2 accepted); 2 of 7 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  safety_factor(cheek1) >= 3  (safety_factor(cheek1) is 1.47 (its plies sliding over each other: 1.51 MPa, and Birch plywood holds 2.22 MPa that way; peak 2.65 MPa at (-47.6, -20, 273.4), on `pivot.bore`) in case main [FEA: 43,711 quadratic tets, from the cache; fine FEA: the quick one could not answer]; fix: make `cheek1` about 1.44× deeper in the direction it bends near (-47.6, -20, 273.4) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  FAIL  safety_factor(cheek2) >= 3  (safety_factor(cheek2) is 1.47 (its plies sliding over each other: 1.51 MPa, and Birch plywood holds 2.22 MPa that way; peak 2.65 MPa at (42.4, -20, 273.4), on `pivot.bore`) in case main [FEA: 43,711 quadratic tets, from the cache; fine FEA: the quick one could not answer]; fix: make `cheek2` about 1.44× deeper in the direction it bends near (42.4, -20, 273.4) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+error[E0581] slot_bolt1.nut: a standard part is a whole part: use it as a part's first line
+  --> design.weave:104:15
+   |  nut = add std.lock_nut("M10") at {x: -xo - 2.4, y: ys, z: z} along -x
+   |            ^^^
+   = fix: e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }
+error[E0640] `height` is how far the middle of a weight is from the face it sits on, and this is no weight
+  --> design.weave:154:57
+   |  load 125 N on cheek[1].base.side(-y) toward -z height 345 mm
+   |                                                        ^^^^^^
+   = fix: give it in kg or g: `load 1.2 kg on deck.top height 35 mm`; a force acts where it is put
+error[E0640] `height` is how far the middle of a weight is from the face it sits on, and this is no weight
+  --> design.weave:155:57
+   |  load 125 N on cheek[2].base.side(-y) toward -z height 345 mm
+   |                                                        ^^^^^^
+   = fix: give it in kg or g: `load 1.2 kg on deck.top height 35 mm`; a force acts where it is put
+warning[W0599] the design is a figure (`cheek1`, `lever.tail`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+warning[W0577] `slot_bolt1` and `ram` are locked together (and `slot_bolt1`, `slot_bolt1`, `slot_bolt1`, `slot_bolt1`, `slot_bolt2` the same way: one `accept` covers them): neither comes off the other in a straight line along x, y or z, the only moves tried (they interlock around x -35..35, y -66..-46, z 226..246). `slot_bolt1` cannot be put in place or taken out as modelled. Moved up it stops after 4.35 mm: `slot_bolt1.shank` against `ram.wrist`, `ram.core` within [x -14..14, y -61..-51, z 238.47..245.35]. Moved toward +x it stops after 43.47 mm: `slot_bolt1.nut_washer`, `slot_bolt1.shank` against `ram.wrist`, `ram.core` within [x -12.93..-10.93, y -65.91..-46, z 226.02..245.98].
+warning[W0720] link1: over the cycle `link1` runs into `can` (it stands still) from `lever` = 93.2° to 130°, up to 18.97 mm deep near (14, -54, 134.2) (deepest at 119.2°)
+posed lever=0; moved with it: link1=0, ram=0
+wrote a.png (2 views, drawn on the CPU in 70 ms)
+posed lever=130; moved with it: link1=-104.59, ram=-102.41
+wrote b.png (2 views, drawn on the CPU in 88 ms)
+posed lever=65; moved with it: link1=-34.91, ram=-36.96
+wrote c.png (1 view, drawn on the CPU in 137 ms)

@@ -1,0 +1,136 @@
+-rw-r--r--. 1 user user 4313 2026-12-24 15:31:06.486519159 -0500 design.weave
+3:param pot_d = 150 in 120..200        // widest point, at the rim
+4:param base_d = 118 in 90..180          // foot of the reservoir
+5:param tall = 165 in 140..220
+6:param wall = 3 in 2.4..4
+7:param days = 7 in 3..9
+8:param per_day = 60 in 20..120          // ml of water the herb drinks in a day
+9:param reserve = 4 in 2..10             // mm of water under the "refill" line, so the wick stays wet
+10:param joint = 60 in 50..100            // height where the planter sits in the reservoir
+11:param slack = 0.35 in 0.2..0.6         // planter to reservoir, per side
+12:param wick_d = 8 in 5..10
+13:param fill_d = 18 in 14..22
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0206 planter, E0622 water (each with its fix under `problems` at the end)
+
+part water: 141.099 x 141.099 x 22.285 mm (x -70.55..70.55, y -70.55..70.55, z 0..22.285), 419,998 mm³, 10 faces
+  w  loft rect 135.697x135.697 r19 to rect 141.099x141.099 r19 (ruled) h22.285    +419,998 mm³  [x -70.55..70.55, y -70.55..70.55, z 0..22.29]
+note[N0604] print: `water` lies on its -z side as modelled: 141.1 x 141.1 x 22.3 mm, 18099.9 mm² on the bed; needs no support
+
+--
+error[E0206] unknown name `planter`
+  --> ../design.weave:88:7
+   |  fixed planter.cone_seat.side(-x), planter.cone_seat.side(+x), planter.cone_seat.side(-y), planter.cone_seat.side(+y)
+   |        ^^^^^^^
+--
+error[E0206] unknown name `planter`
+  --> ../design.weave:88:35
+   |  fixed planter.cone_seat.side(-x), planter.cone_seat.side(+x), planter.cone_seat.side(-y), planter.cone_seat.side(+y)
+   |                                    ^^^^^^^
+--
+error[E0206] unknown name `planter`
+  --> ../design.weave:88:63
+   |  fixed planter.cone_seat.side(-x), planter.cone_seat.side(+x), planter.cone_seat.side(-y), planter.cone_seat.side(+y)
+   |                                                                ^^^^^^^
+--
+error[E0206] unknown name `planter`
+  --> ../design.weave:88:91
+   |  fixed planter.cone_seat.side(-x), planter.cone_seat.side(+x), planter.cone_seat.side(-y), planter.cone_seat.side(+y)
+   |                                                                                            ^^^^^^^
+--
+error[E0206] unknown name `planter`
+  --> ../design.weave:89:14
+   |  load 60 N on planter.well.floor
+   |               ^^^^^^^
+--
+error[E0622] `water` has no material
+  --> vol.weave:3:6
+   |  part water { w = loft(sq(ri(level(0)), level(0)), sq(ri(level(days)), level(days)), at: [0, level(days) - level(0)]) }
+   |       ^^^^^
+herb_pot: Square self-watering herb pot: clear reservoir with day marks, lift-off planter, rope wick
+built in 729 ms, 3 parts, 2 errors, 0 warnings; 1 of 11 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0904 reservoir.foot_edge, E0641 planter.well.floor (each with its fix under `problems` at the end)
+
+part reservoir (PETG): 151.248 x 151.248 x 46.4 mm (x -75.624..75.624, y -75.624..75.624, z 0..46.4), 127,110 mm³, 127 faces, keeps 837.7 ml of water standing after a rinse (43.4 mm deep)
+  foot_edge   chamfer                                           not built yet (see problems)
+  (15 more features built; --detail reservoir lists them)
+
+part planter (PETG): 180 x 180 x 128 mm (x -90..90, y -90..90, z 37..165), 305,004 mm³, 67 faces, 11 holes or loops through
+  spigot     loft rect 142.27x142.27 r18.65 to rect 144.113x144.113 r18.65 (ruled) h7.602 at …      +153,595 mm³  [x -72.06..72.06, y -72.06..72.06, z 37..44.6]
+  cone_seat  loft rect 144.113x144.113 r18.65 to rect 151.737x151.737 r22 (ruled) h3.812 at …     +82,078.1 mm³  [x -75.87..75.87, y -75.87..75.87, z 44.6..48.41]
+  body       loft rect 151.737x151.737 r22 to rect 180x180 r22 (ruled) h116.586 at …    +3,166,878 mm³  [x -90..90, y -90..90, z 48.41..165]
+  well       loft rect 136.997x136.997 r15.65 to rect 138.455x138.455 r15.65 (ruled) h6.015 at …      −112,832 mm³  [x -69.23..69.23, y -69.23..69.23, z 40..46.02]
+  slope      loft rect 138.455x138.455 r15.65 to rect 146.079x146.079 r19 (ruled) h3.812 at …     −76,189.3 mm³  [x -73.04..73.04, y -73.04..73.04, z 46.02..49.83]
+  soil       loft rect 146.079x146.079 r19 to rect 174x174 r19 (ruled) h115.173 at …    −2,921,679 mm³  [x -87..87, y -87..87, z 49.83..165]
+  tube       loft circle d22 to circle d22 (ruled) h124 at …     +45,170.2 mm³  [x 46.37..85.87, y 46.37..85.87, z 40..162]
+  web        loft circle d9 to circle d9 (ruled) h112 at …           +197 mm³  [x 62.95..74.76, y 62.95..74.76, z 50..93.26]
+  fill       loft circle d18 to circle d18 (ruled) h130 at …     −31,808.6 mm³  [x 48.22..83.52, y 48.22..83.52, z 37..162]
+  wick_hole  cylinder d8.6 h20 at …                                −174.3 mm³  [x -4.3..4.3, y -4.3..4.3, z 37..40]
+  drains     cylinder d3.5 h10 x8                                  −230.9 mm³  [x -39.75..39.75, y -39.75..39.75, z 37..40]
+
+part wick (reference): 8 x 8 x 105 mm (x -4..4, y -4..4, z 3.3..108.3), 5,277.9 mm³, 3 faces
+  rope  cylinder d8 h105 at …      +5,277.9 mm³  [x -4..4, y -4..4, z 3.3..108.3]
+
+checks
+  pass  z0 + days * per_day * 1000 / (s0 * s0 + 2 * k * (days * per_day * 1000 / (s0 * s0 + 2 * k * (days * per_day * 1000 / (s0 * s0 + 2 * k * (days * per_day * 1000 / (s0 * s0 + 2 * k * 0 * s0 + 4 * k * k * 0 * 0 / 3 - 0.858407 * pow(corner - wall, 2))) * s0 + 4 * k * k * (days * per_day * 1000 / … [more: --detail all]
+  pass  single_solid(reservoir, planter)  [C0101]
+  FAIL  min_wall(planter, reservoir) >= 1.6  (min_wall(planter, reservoir) is 1.573 mm in `planter` (thinnest of 2 parts; `reservoir` 1.7 mm), between `tube.side` and `fill.side` near (62.4, 61.5, 121.2))  [C0201]
+  pass  width(planter) <= pot_w  (width(planter) is 180 mm)  [C0204]
+  pass  depth(planter) <= pot_w  (depth(planter) is 180 mm)  [C0205]
+  pass  water_held(reservoir) >= days * per_day * 1 ml  (water_held(reservoir) is 837699 mm³ (837.7 ml), up to 43.4 mm deep, within x -73.2..73.3, y -73.2..73.3, z 3..46.4)  [C0211]
+  pass  printable(reservoir, planter)  (`reservoir` on its -z side needs no support, `planter` on its -z side needs no support)  [C0108]
+  pass  fits_bed(reservoir, planter, bed: size(220, 220, 250))  [C0102]
+  pass  tip_angle(reservoir, with: planter) >= 15 deg  (tip_angle(reservoir, with: planter) is 44.8 deg)  [C0210]
+  skip  safety_factor(planter) >= 3  (nothing loads `planter`: add what pushes on it and what holds it, `load 20 N at planter.<feature>.top toward -z` and `fixed planter.<feature>.<face>`)  [C0303]
+  skip  deflection(planter) <= 1 mm  (nothing loads `planter`: add what pushes on it and what holds it, `load 20 N at planter.<feature>.top toward -z` and `fixed planter.<feature>.<face>`)  [C0301]
+note[N0300] motion: `planter` slide along +z, 0..80 mm: moves freely, hits nothing; nothing stops it at 80 mm: it slides on past it, so it stays at an end only … [more: --detail N0300]
+note[N0202] bill of materials: make reservoir (161.4 g PETG, 127.1 cm³), planter (387.4 g PETG, 305 cm³); not made here (reference) wick
+note[N0110] gaps between parts: `reservoir` touches `planter` over x -73.9..73.9, y -73.9..73.9, z 45..46.4; `reservoir` to `wick` 0.3 mm at the closest, near … [more: --detail N0110]
+note[N0604] print: `reservoir` lies on its -z side as modelled: 151.2 x 151.2 x 46.4 mm, 19180.2 mm² on the bed; needs no support
+note[N0604] print: `planter` lies on its -z side as modelled: 180 x 180 x 128 mm, 19552.7 mm² on the bed; needs no support
+note[N0602] material: `reservoir` PETG 161.4 g solid, about 161.4 g printed, 52.85 m of filament; `planter` PETG 387.4 g solid, about 387.4 g printed, 126.81 m … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `planter`; plate 2: `reservoir`); export writes one 3MF per plate
+note[N0702] water: `reservoir` fills with up to 837.68 ml in 1 basin(s), 837.68 ml stays after draining: basin 1 on `reservoir.cavity.bottom`: 837.68 ml, 43.4 … [more: --detail N0702]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 4 supports
+    fixed planter.cone_seat.side(-x) on `planter` (578.3 mm², 1 face, facing -x tilted 45° toward -z)
+    fixed planter.cone_seat.side(+x) on `planter` (578.3 mm², 1 face, facing +x tilted 45° toward -z)
+    fixed planter.cone_seat.side(-y) on `planter` (578.3 mm², 1 face, facing -y tilted 45° toward -z)
+    fixed planter.cone_seat.side(+y) on `planter` (578.3 mm², 1 face, facing +y tilted 45° toward -z)
+
+problems
+error[E0904] reservoir.foot_edge: a chamfer running on smoothly from the edge between body.corner(-x-y) and body.bottom to the edge between body.side(-y) and body.bottom is not built yet: the faces curve differently where they meet, near (-48.00, -70.00, 0.00)
+  --> design.weave:46:23
+   |  foot_edge = chamfer edges(body.bottom) 1
+   |                      ^^^^^^^^^^^^^^^^^^
+   = fix: a fillet runs on across here; or chamfer these edges in separate features, or leave one of them sharp (smaller sizes tried (0.75, 0.5, 0.3) do not build either)
+   = kernel: chamfer, blend-trace (not-built): body.corner(-x-y) (spline), body.bottom (plane), body.side(-y) (plane), body.bottom (plane); at (-48, -70, 0)
+error[E0641] `planter.well.floor`: `planter.well` has no face `floor`
+  --> design.weave:89:14
+   |  load 60 N on planter.well.floor
+   |               ^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: planter.well.bottom, planter.well.corner(+x+y), planter.well.corner(+x-y), planter.well.corner(-x+y), planter.well.corner(-x-y), planter.well.side(+x), planter.well.side(+y), planter.well.side(-x), planter.well.side(-y)
+summarised: the full digest is 10401 characters, over the budget of 8000; shortened: long notes, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 0 warnings; 1 of 11 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0904] reservoir.foot_edge; fix: a fillet runs on across here; or chamfer these edges in separate features, or leave one of them sharp (smaller sizes tried (0.75, 0.5, 0.3) do not build either); all of them, with fixes, under `problems` above
+herb_pot: Square self-watering herb pot: clear reservoir with day marks, lift-off planter, rope wick
+built in 1001 ms, 3 parts, 2 errors, 0 warnings; 1 of 11 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  min_wall(planter, reservoir) >= 1.6  (min_wall(planter, reservoir) is 1.573 mm in `planter` (thinnest of 2 parts; `reservoir` 1.7 mm), between `tube.side` and `fill.side` near (62.4, 61.5, 121.2))  [C0201]
+error[E0904] reservoir.foot_edge: a chamfer running on smoothly from the edge between body.corner(-x-y) and body.bottom to the edge between body.side(-y) and body.bottom is not built yet: the faces curve differently where they meet, near (-48.00, -70.00, 0.00)
+  --> design.weave:46:23
+   |  foot_edge = chamfer edges(body.bottom) 1
+   |                      ^^^^^^^^^^^^^^^^^^
+   = fix: a fillet runs on across here; or chamfer these edges in separate features, or leave one of them sharp (smaller sizes tried (0.75, 0.5, 0.3) do not build either)
+   = kernel: chamfer, blend-trace (not-built): body.corner(-x-y) (spline), body.bottom (plane), body.side(-y) (plane), body.bottom (plane); at (-48, -70, 0)
+error[E0641] `planter.well.floor`: `planter.well` has no face `floor`
+  --> design.weave:89:14
+   |  load 60 N on planter.well.floor
+   |               ^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: planter.well.bottom, planter.well.corner(+x+y), planter.well.corner(+x-y), planter.well.corner(-x+y), planter.well.corner(-x-y), planter.well.side(+x), planter.well.side(+y), planter.well.side(-x), planter.well.side(-y)
+Form (advisory) planter: 305.0 cm³ solid, 7.4% of axis-aligned box, volume centroid 42% up, largest planar face 19553 mm². Approx. silhouette fill front/right/top 91/91/98%. Outline (the silhouette's shape): front fills 99% of its hull, 1.41 wide per tall, no notches, 0 holes; right fills 99% of its hull, 1.41 wide per tall, no notches, 0 holes; top fills 100% of its hull, 1.00 wide per tall, no notches, 0 holes.
+Form (advisory) reservoir: 127.1 cm³ solid, 12.0% of axis-aligned box, volume centroid 31% up, largest planar face 19185 mm². Approx. silhouette fill front/right/top 96/96/98%. Outline (the silhouette's shape): front fills 99% of its hull, 3.25 wide per tall, no notches, 0 holes; right fills 99% of its hull, 3.25 wide per tall, no notches, 0 holes; top fills 100% of its hull, 1.00 wide per tall, no notches, 0 holes.
+wrote a.png (2 views, drawn on the CPU in 175 ms)
+wrote b.png (1 view, drawn on the CPU in 291 ms)
+wrote c.png (1 view, drawn on the CPU in 270 ms)

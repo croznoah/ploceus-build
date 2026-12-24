@@ -64,8 +64,8 @@ fn chamfer_ending_in_a_round_builds() {
 #[test]
 fn errors_met_at_the_ends_of_param_ranges_have_fixes() {
     let cases: &[(&str, &str)] = &[
-        // A param for a lean that reaches 0.
-        ("E0538", "design t\nparam lean = 0 in 0..30\npart p material PLA {\n  base = box(30, 30, h: 20)\n  arm = add box(10, 4, h: 20) on base.side(-y) at {z: 10} tilt lean toward +z\n}\n"),
+        // A param for a lean that goes past what a feature on a face leans (0 is no lean).
+        ("E0538", "design t\nparam lean = 80 in 0..80\npart p material PLA {\n  base = box(30, 30, h: 20)\n  arm = add box(10, 4, h: 20) on base.side(-y) at {z: 10} tilt lean toward +z\n}\n"),
         // Corner radii that outgrow the side between them.
         ("E0341", "design t\npart p material PLA {\n  body = polygon([0, 0], [20, 0, 3], [20, 4, 3], [0, 4], h: 5)\n}\n"),
         // A width worked out from params that goes below 0.

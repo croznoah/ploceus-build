@@ -48,7 +48,7 @@ include "box.weave"              // the lid sits on the box: name its faces, nev
 param vent_w = 2 in 1.5..3       // the lid's own sizes stay here
 
 part lid material PLA {
-  plate = rounded_plate(size(80, 76), t: 2, r: 4) on box.body.top
+  plate = rounded_box(size(80, 76), h: 2, r: 4) on box.body.top
   vents = cut slot(30, vent_w) on plate.top at [{x: -10}, {x: 10}] through
 }
 ```

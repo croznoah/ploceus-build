@@ -115,7 +115,7 @@ ear  = add cone(d1: 10, d2: 2, h: 8) on body.side(2) at {angle: 0, z: 60}
 `tilt 30 toward +x` leans the feature's axis 30 degrees away from straight out of the face. Its far end moves towards the direction: a `cut` drills in heading towards +x, an `add` leans its top towards +x. The direction is one of +x, -x, +y, -y, +z, -z and must lie along the face (not straight out of it). Something standing in a tilted slot leans the opposite way to the cut's `toward`: `cut slot(…) on base.top tilt 15 toward -y` makes a slot whose bottom runs toward -y, so a phone or plate set in it leans back toward +y. Check the lean in the right or front view.
 
 - The feature pivots about its point on the face (where `at` puts it): that point stays put and the far end swings towards the direction. Depth and height are measured along the tilted axis from that point; the shape still meets the face all round.
-- Up to 75 degrees. Works for plain holes, cylinders, boxes, slots, rounded boxes and polygons, on flat or round faces. Countersinks, counterbores, cones, revolves and pockets cannot be tilted yet.
+- Up to 75 degrees. Works for plain holes, cylinders, boxes, slots, rounded boxes and polygons, on flat or round faces. A cone or revolve placed by coordinates leans too; on a face, and for countersinks, counterbores and pockets, use `at {x: …, y: …, z: …} along [0.5, 0, 1]` instead. `tilt 0` is no lean, a minus leans the other way.
 - Features leaning different ways are separate lines, one per direction.
 
 ```

@@ -1,0 +1,86 @@
+herb_pot: Self-watering herb pot: clear reservoir with day marks, lift-off planter, rope wick
+built in 359 ms, 3 parts, 1 error, 1 warning; 2 of 8 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0202 outside, W0600 reservoir.num1 (each with its fix under `problems` at the end)
+
+part reservoir (PETG): 129.908 x 129.908 x 61.4 mm (x -64.954..64.954, y -64.954..64.954, z 0..61.4), 100,024 mm³, 86 faces, keeps 640.9 ml of water standing after a rinse (58.4 mm deep)
+  body   revolve polygon 9 points                           +99,872.5 mm³  [x -64.95..64.95, y -64.95..64.95, z 0..61.4]
+  tick0  box x26 y2.4 z1 at …                                   +33.2 mm³  [x -13..13, y -60.48..-58.2, z 6.5..7.5]
+  tick1  box x12 y2.4 z1 at …                                   +10.8 mm³  [x -6..6, y -61.05..-59.9, z 12.39..13.39]
+  tick2  box x12 y2.4 z1 at …                                   +10.8 mm³  [x -6..6, y -61.61..-60.46, z 18.16..19.16]
+  tick3  box x12 y2.4 z1 at …                                   +10.8 mm³  [x -6..6, y -62.16..-61.02, z 23.82..24.82]
+  tick4  box x12 y2.4 z1 at …                                   +10.8 mm³  [x -6..6, y -62.7..-61.56, z 29.37..30.37]
+  tick5  box x12 y2.4 z1 at …                                   +10.8 mm³  [x -6..6, y -63.23..-62.09, z 34.83..35.83]
+  tick6  box x12 y2.4 z1 at …                                   +10.7 mm³  [x -6..6, y -63.75..-62.61, z 40.19..41.19]
+  tick7  box x26 y2.4 z1 at …                                   +32.4 mm³  [x -13..13, y -64.26..-62.06, z 45.46..46.46]
+  num1   text "1" size 5.5 h2.2 at … along -y (reads toward +x, its top toward +z)            +4 mm³  [x 17.06..18.94, y -58.3..-56.91, z 10.14..15.64]
+  num3   text "3" size 5.5 h2.2 at … along -y (reads toward +x, its top toward +z)          +6.5 mm³  [x 16.28..19.72, y -59.46..-57.95, z 21.47..27.16]
+  num5   text "5" size 5.5 h2.2 at … along -y (reads toward +x, its top toward +z)          +6.4 mm³  [x 16.18..19.86, y -60.57..-59.04, z 32.49..38.08]
+  num7   text "7" size 5.5 h2.2 at … along -y (reads toward +x, its top toward +z)          +4.3 mm³  [x 16.17..19.83, y -61.65..-60.5, z 43.21..48.71]
+
+part planter (PETG): 150 x 150 x 113 mm (x -75..75, y -75..75, z 52..165), 189,443 mm³, 24 faces, 10 holes or loops through
+  body       revolve polygon 11 points                           +177,544 mm³  [x -75..75, y -75..75, z 52..165]
+  tube       loft circle d22 to circle d22 (ruled) h109 at …       +39,955 mm³  [x 37.81..71.71, y -11..11, z 55..162]
+  web        loft rect 8x10 to rect 8x10 (ruled) h96 at …          +311.4 mm³  [x 60.06..68.07, y -5..5, z 66..126.33]
+  fill       loft circle d18 to circle d18 (ruled) h115 at …     −27,991.6 mm³  [x 39.67..71.5, y -9..9, z 52..162]
+  wick_hole  cylinder d8.6 h20 at …                                −174.3 mm³  [x -4.3..4.3, y -4.3..4.3, z 52..55]
+  drains     cylinder d3.5 h10 x7                                    −202 mm³  [x -31.75..22.96, y -31.75..31.75, z 52..55]
+
+part wick (reference): 8 x 8 x 112 mm (x -4..4, y -4..4, z 3.3..115.3), 5,629.7 mm³, 3 faces
+  rope  cylinder d8 h112 at …      +5,629.7 mm³  [x -4..4, y -4..4, z 3.3..115.3]
+
+checks
+  pass  z0 + (pow(pow(base_d / 2 + k * z0 - wall, 3) + 3 * k * days * per_day * 1000 / 3.14159, 1 / 3) - (base_d / 2 + k * z0 - wall)) / k <= foot - 3  (z0 + (pow(pow(base_d / 2 + k * z0 - wall, 3) + 3 * k * days * per_day * 1000 / 3.14159, 1 / 3) - (base_d / 2 + k * z0 - wall)) / k is 45.961)  [C0001]
+  pass  single_solid(reservoir, planter)  [C0101]
+  FAIL  min_wall(planter, reservoir) >= 1.6  (min_wall(planter, reservoir) is 1 mm in `reservoir` (thinnest of 2 parts; `planter` 1.73 mm), between `tick0.bottom` and `tick0.top` near (12, -59.1, 7))  [C0201]
+  pass  width(reservoir) <= outside  (width(reservoir) is 129.908 mm)  [C0204]
+  pass  water_held(reservoir) >= days * per_day * 1 ml  (water_held(reservoir) is 640861 mm³ (640.9 ml), up to 58.4 mm deep, within x -62.8..63, y -62.9..63, z 3..61.4)  [C0211]
+  FAIL  printable(reservoir, planter)  (`reservoir` on its -z side needs 69.5 mm² of support: `tick0.bottom` a flat underside sticking out 2.2 mm over nothing (held at one end only, so it is no bridge), 35.1 mm² at [x -13..13, y -60.5..-58.2, z 6.5]; `tick7.bottom` a flat underside sticking out 2.2 mm over nothing (held at one end only, so it is no bridge), 34.3 mm² at [x -13..13, y -64.3..-62.1, z 45.5])  [C0108]
+  pass  fits_bed(reservoir, planter, bed: size(220, 220, 250))  [C0102]
+  pass  tip_angle(reservoir, with: planter) >= 15 deg  (tip_angle(reservoir, with: planter) is 37.1 deg)  [C0210]
+note[N0300] motion: `planter` slide along +z, 0..80 mm: moves freely, hits nothing; nothing stops it at 80 mm: it slides on past it, so it stays at an end only … [more: --detail N0300]
+note[N0202] bill of materials: make reservoir (127 g PETG, 100 cm³), planter (240.6 g PETG, 189.4 cm³); not made here (reference) wick
+note[N0110] gaps between parts: `reservoir` touches `planter` over x -63.2..63.2, y -63.2..63.2, z 60..61.4; `reservoir` to `wick` 0.3 mm at the closest, near (4, 0, 3.2); `planter` to `wick` 0.3 mm at the closest, near (-3.9, -1.4, 54.8)
+note[N0610] print: `reservoir` (69.5 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `reservoir` lies on its -z side as modelled: 129.9 x 129.9 x 61.4 mm, 10556.3 mm² on the bed; needs support under 2 faces (69.5 mm²): … [more: --detail N0604]
+note[N0604] print: `planter` lies on its -z side as modelled: 150 x 150 x 113 mm, 10805.5 mm² on the bed; needs no support; bridges `web.bottom` 2.1 mm (within the 15 mm it spans)
+note[N0602] material: `reservoir` PETG 127 g solid, about 127 g printed, 41.59 m of filament; `planter` PETG 240.6 g solid, about 240.6 g printed, 78.76 m of filament; in all PETG 367.6 g, 120.35 m (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `planter`; plate 2: `reservoir`); export writes one 3MF per plate
+note[N0702] water: `reservoir` fills with up to 640.84 ml in 1 basin(s), 640.84 ml stays after draining: basin 1 on `reservoir.body.side(8)`: 640.84 ml, 58.4 … [more: --detail N0702]
+
+problems
+error[E0202] `outside` is a built-in name
+  --> design.weave:3:7
+   |  param outside = 150 in 120..200        // widest point, at the rim
+   |        ^^^^^^^
+   = fix: choose another name, e.g. `outside_size`
+warning[W0600] reservoir.num1: text "1" at size 5.5 has strokes down to 0.6 mm (0 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:30:48
+   |  for i in 1..days if i % 2 == 1: num[i] = add text("{i}", size: 5.5, h: 2.2) at {x: 18, y: -sqrt(pow(ro(level(i)), 2) - 324) + 1.4, z: level(i)} along -y
+   |                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make it size: 7.5 or more (3 mm wide then; `\n` in the words starts a new line), or `bold: true` (thicker strokes)
+summarised: the full digest is 8135 characters, over the budget of 8000; shortened: long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 1 warning; 2 of 8 checks FAILED; first error[E0202] outside; fix: choose another name, e.g. `outside_size`; all of them, with fixes, under `problems` above
+herb_pot: Self-watering herb pot: clear reservoir with day marks, lift-off planter, rope wick
+built in 381 ms, 3 parts, 1 error, 1 warning; 2 of 8 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  min_wall(planter, reservoir) >= 1.6  (min_wall(planter, reservoir) is 1 mm in `reservoir` (thinnest of 2 parts; `planter` 1.73 mm), between `tick0.bottom` and `tick0.top` near (12, -59.1, 7))  [C0201]
+  FAIL  printable(reservoir, planter)  (`reservoir` on its -z side needs 69.5 mm² of support: `tick0.bottom` a flat underside sticking out 2.2 mm over nothing (held at one end only, so it is no bridge), 35.1 mm² at [x -13..13, y -60.5..-58.2, z 6.5]; `tick7.bottom` a flat underside sticking out 2.2 mm over nothing (held at one end only, so it is no bridge), 34.3 mm² at [x -13..13, y -64.3..-62.1, z 45.5])  [C0108]
+error[E0202] `outside` is a built-in name
+  --> design.weave:3:7
+   |  param outside = 150 in 120..200        // widest point, at the rim
+   |        ^^^^^^^
+   = fix: choose another name, e.g. `outside_size`
+warning[W0600] reservoir.num1: text "1" at size 5.5 has strokes down to 0.6 mm (0 mm from its left end): under 0.8 mm will not print cleanly
+Form (advisory) planter: 189.4 cm³ solid, 7.5% of axis-aligned box, volume centroid 43% up, largest planar face 10814 mm². Approx. silhouette fill front/right/top 92/92/78%. Outline (the silhouette's shape): front fills 99% of its hull, 1.32 wide per tall, no notches, 0 holes; right fills 99% of its hull, 1.32 wide per tall, no notches, 0 holes; top fills 98% of its hull, 1.00 wide per tall, no notches, 1 hole.
+Form (advisory) reservoir: 100.0 cm³ solid, 9.7% of axis-aligned box, volume centroid 36% up, largest planar face 10568 mm². Approx. silhouette fill front/right/top 95/95/79%. Outline (the silhouette's shape): front fills 99% of its hull, 2.11 wide per tall, no notches, 0 holes; right fills 99% of its hull, 2.11 wide per tall, no notches, 0 holes; top fills 99% of its hull, 1.00 wide per tall, no notches, 0 holes.
+wrote a.png (2 views, drawn on the CPU in 88 ms)
+wrote b.png (1 view, drawn on the CPU in 159 ms)
+wrote c.png (1 view, drawn on the CPU in 146 ms)
+`label = add text("PLOCEUS", size: 8, h: 0.6) on lid.top` or `name = cut text("v2", size: 5, depth: 0.6) on base.bottom at {x: 0, y: -10}`. A value goes in braces: `text("{gap} mm", …)` with `param gap = 0.3` reads 0.3 mm. `size` is the height of the capitals, centred on the point it is placed at; `align: left` or `right` puts the start or end of the text there instead (default `center`). Options: `bold: true`, `spacing: 0.3` (extra mm between letters), `font: "fonts/Mono.ttf"` (a TrueType file next to the design; Figtree is built in). Several lines: `text("MARTA\nBAG", size: 8)`, each 1.6 × `size` below the last. `fit: 50` instead of `size:` makes it as large as goes in 50 mm of width (with `size:` too: no larger than that). W0603 says when it runs off its face. The digest gives the way it reads ("reads toward +x, its top toward +y"). The letters read the right way round looking at the face, its x axis to the right (on a `bottom` or `side`, turn them with `spin 180` if they come out upside down). On a round or ball face it is wrapped round the face (see ploceus-sculpt); on a spline revolve's side it is rolled round the axis as on a cylinder, on other free-form faces (a loft's side) projected onto it, lengths kept out from its point; E0663 says when it is too big or deep for the face's bend there, with a size that fits. Keep strokes and gaps at 0.8 mm or more (W0600 says where they are thinner): about `size: 6` for plain text, 5 for bold, engraved or embossed 0.4 to 1 mm.
+
+## Height and depth
+
+- `add` needs a height: the shape's `h`/`t`, or `up_to <face>`.
+- `cut` needs a depth: `h:` (box, slot), `depth:` (hole, pocket, slot), or `through` / `through wall` on the feature line.
+

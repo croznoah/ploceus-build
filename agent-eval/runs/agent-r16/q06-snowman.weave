@@ -1,0 +1,126 @@
+design snowman "Snowman with scarf, top hat and carrot nose: one part per colour, pushed together without glue"
+
+param belly_d = 56 in 50..60 "Bottom ball"
+param chest_d = 42 in 38..46 "Middle ball"
+param head_d = 34 in 32..38 "Head"
+param play = 0.15 in 0.05..0.3 "Gap a side round every peg: more if your printer runs tight"
+param grip = 0.1 in 0..0.2 "How far the crush ribs bite: more if a part sits loose"
+
+let belly_z = 20
+let chest_z = 55
+let head_z = 91
+let neck_z = 79         // scarf top, head underside
+let seat_z = 104        // head top, hat brim
+let neck_af = 13
+let neck_top = 87.5
+let hat_af = 10
+let hat_peg = 8
+let nose_d = 6.6
+let nose_in = 7
+let eye_d = 4.4
+let button_d = 5.6
+let coal_in = 5
+let rib_d = 1
+let rib_out = play + grip - rib_d / 2     // rib middle, from the peg's surface
+let turn = 38           // second scarf tail: how far round to the side it hangs, degrees
+let hang_u = 4          // its end, across and up, seen from that side
+let hang_z = 52
+let tail_r = chest_d / 2 + 3.6
+
+// where a ball's front surface is, at height z and x off the middle
+let front(d, zc, x, z) = 0 - sqrt(d * d / 4 - x * x - (z - zc) * (z - zc))
+
+let eye_x = 5.8
+let eye_z = 96.5
+let eye_y = front(head_d, head_z, eye_x, eye_z)
+let nose_y = 0 - head_d / 2
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PLA, infill: 15, walls: 3 }
+
+part body material PLA color "#f7f8fa" {
+  belly = sphere(d: belly_d) at {x: 0, y: 0, z: belly_z}
+  chest = add sphere(d: chest_d) at {x: 0, y: 0, z: chest_z}
+  foot  = cut box(80, 80, h: 40) at {x: 0, y: 0, z: -40}
+  neck  = add hex(af: neck_af, h: neck_top - 70) at {x: 0, y: 0, z: 70}
+  lead  = chamfer neck.top.edges 0.8
+  ribs  = add cylinder(d: rib_d, h: neck_top - 1.5 - 77) at circle(3, d: neck_af + 2 * rib_out, start: 30, z: 77)
+  b1 = cut cylinder(d: button_d + 2 * play, h: 20) at {x: 0, y: front(chest_d, chest_z, 0, 61) + coal_in, z: 61} along -y
+  b2 = cut cylinder(d: button_d + 2 * play, h: 20) at {x: 0, y: front(chest_d, chest_z, 0, 50) + coal_in, z: 50} along -y
+  b3 = cut cylinder(d: button_d + 2 * play, h: 20) at {x: 0, y: front(belly_d, belly_z, 0, 30) + coal_in, z: 30} along -y
+}
+
+part head material PLA color "#f7f8fa" {
+  ball = sphere(d: head_d) at {x: 0, y: 0, z: head_z}
+  under = cut box(60, 60, h: 20) at {x: 0, y: 0, z: neck_z - 20}
+  seat  = cut box(60, 60, h: 20) at {x: 0, y: 0, z: seat_z}
+  peg   = add hex(af: hat_af, h: hat_peg + 2) at {x: 0, y: 0, z: seat_z - 2}
+  lead  = chamfer peg.top.edges 0.8
+  ribs  = add cylinder(d: rib_d, h: hat_peg - 1) at circle(3, d: hat_af + 2 * rib_out, start: 30, z: seat_z - 0.5)
+  socket = cut hex(af: neck_af + 2 * play, h: neck_top + 0.4 - neck_z + 5) at {x: 0, y: 0, z: neck_z - 5}
+  nose_hole = cut cylinder(d: nose_d + 2 * play, h: 20) at {x: 0, y: nose_y + nose_in, z: head_z} along -y
+  eye_holes = cut cylinder(d: eye_d + 2 * play, h: 20) at [{x: -eye_x, y: eye_y + coal_in, z: eye_z}, {x: eye_x, y: eye_y + coal_in, z: eye_z}] along -y
+  smile = cut cylinder(d: 1.8, h: 10) at [for p in [[-6.6, 87.2], [-3.6, 85.2], [0, 84.4], [3.6, 85.2], [6.6, 87.2]]: {x: p[1], y: front(head_d, head_z, p[1], p[2]) + 1.2, z: p[2]}] along -y
+  foot = chamfer edges(under.opening, socket) 0.4
+}
+
+part scarf material PLA color "#c8242f" print: flipped {
+  tail_a = box(7.5, 30, h: 33) at {x: 8, y: -15, z: 43}
+  tail_b = add stroke([-5, 76], [hang_u, hang_z], w: 7.5, h: 32) at {x: 0, y: 0, z: 0} along [sin(turn), 0 - cos(turn), 0]
+  fringe_a = cut box(0.8, 40, h: 5) at [for i in -1..1: {x: 8 + 2.1 * i, y: -15, z: 42}]
+  fringe_b = cut stroke([hang_u - 1.7, hang_z + 4.5], [hang_u + 0.4, hang_z - 1.1], w: 0.8, h: 40) at [for i in -1..1: {x: 1.97 * i * cos(turn), y: 1.97 * i * sin(turn), z: 0.73 * i}] along [sin(turn), 0 - cos(turn), 0]
+  drape  = intersect revolve(polygon([0, 40], [tail_r, 40], [tail_r, chest_z], spline([tail_r * cos(22.5), chest_z + tail_r * sin(22.5)], [tail_r * cos(45), chest_z + tail_r * sin(45)]), [tail_r * cos(60), neck_z], [0, neck_z])) at {x: 0, y: 0, z: 0}
+  ring   = add cylinder(d: 35, h: 11) at {x: 0, y: 0, z: neck_z - 11}
+  knot   = add rounded_box(11, 9, h: 9.5, r: 3) at {x: 8, y: -17, z: neck_z - 9.5}
+  over_chest = cut sphere(d: chest_d + 0.3) at {x: 0, y: 0, z: chest_z}
+  drop_in = cut cylinder(d: chest_d + 0.3, h: 25) at {x: 0, y: 0, z: chest_z - 25}
+  neck_hole = cut hex(af: neck_af + 0.8, h: 30) at {x: 0, y: 0, z: 60}
+  soft   = fillet edges(ring.top, ring.side) 1.5
+  foot   = chamfer edges(ring.top, neck_hole) 0.4
+}
+
+part hat material PLA color "#1d1e22" {
+  brim  = cylinder(d: 36, h: 2.6) at {x: 0, y: 0, z: seat_z}
+  crown = add cone(d1: 22, d2: 24.5, h: 13.4) at {x: 0, y: 0, z: seat_z + 2.6}
+  socket = cut hex(af: hat_af + 2 * play, h: hat_peg + 0.4 + 5) at {x: 0, y: 0, z: seat_z - 5}
+  soft  = fillet crown.top.edges 1
+  foot  = chamfer edges(brim.bottom, socket) 0.4
+}
+
+part nose material PLA color "#f07a1a" print: +y {
+  root = cylinder(d: nose_d, h: nose_in - 0.2) at {x: 0, y: nose_y + nose_in - 0.2, z: head_z} along -y
+  tip  = add cone(d1: nose_d, d2: 2, h: 20) at {x: 0, y: nose_y, z: head_z} along -y
+  soft = fillet tip.top.edges 0.8
+  foot = chamfer root.bottom.edges 0.4
+  ribs = add cylinder(d: rib_d, h: nose_in - 2) at [for a in [90, 210, 330]: {x: (nose_d / 2 + rib_out) * cos(a), y: nose_y + nose_in - 1.2, z: head_z + (nose_d / 2 + rib_out) * sin(a)}] along -y
+}
+
+let coal(d) = cylinder(d: d, h: coal_in + 1.6)
+let nib(h) = cylinder(d: rib_d, h: h)
+
+for i, s in [-1, 1] {
+  part eye[i] material PLA color "#1d1e22" print: +y {
+    lump = coal(eye_d) at {x: s * eye_x, y: eye_y + coal_in, z: eye_z} along -y
+    soft = fillet lump.top.edges 1.2
+    foot = chamfer lump.bottom.edges 0.4
+    ribs = add nib(2.6) at [for a in [90, 210, 330]: {x: s * eye_x + (eye_d / 2 + rib_out) * cos(a), y: eye_y + coal_in - 0.8, z: eye_z + (eye_d / 2 + rib_out) * sin(a)}] along -y
+  }
+}
+
+for i, b in [[61, chest_d, chest_z], [50, chest_d, chest_z], [30, belly_d, belly_z]] {
+  part button[i] material PLA color "#1d1e22" print: +y {
+    lump = coal(button_d) at {x: 0, y: front(b[2], b[3], 0, b[1]) + coal_in, z: b[1]} along -y
+    soft = fillet lump.top.edges 1.2
+    foot = chamfer lump.bottom.edges 0.4
+    ribs = add nib(2.6) at [for a in [90, 210, 330]: {x: (button_d / 2 + rib_out) * cos(a), y: front(b[2], b[3], 0, b[1]) + coal_in - 0.8, z: b[1] + (button_d / 2 + rib_out) * sin(a)}] along -y
+  }
+}
+
+check single_solid(body, head, scarf, hat, nose)
+check min_wall(body, head, scarf, hat) >= 1.2
+check tip_angle(body) >= 15 deg
+
+check looks("front: three white balls, smallest on top; black top hat, two black eyes, orange carrot nose, dotted smile; red scarf round the neck with two fringed tails to one side; three black buttons down the middle; side: the carrot points straight forward", seen: "front: three white balls stacked, black top hat, two black eyes over an orange nose, dotted smile, red scarf with a knot and two fringed tails to the right, three black buttons; side: carrot level, pointing forward")
+accept W0520 body "crush ribs: 0.1 mm bite holds the pegs without glue"
+accept W0520 head "crush ribs: 0.1 mm bite holds the pegs without glue"
+accept W0754 eye1 "slicer brim on the small black parts"
+accept W0754 button1 "slicer brim on the small black parts"

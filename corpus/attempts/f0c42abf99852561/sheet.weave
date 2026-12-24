@@ -1,0 +1,22 @@
+design sheet "Cutting layout: all three stool parts on one 600 x 600 sheet, corner of the sheet at 0, 0"
+use "design.weave"
+
+let m = 12                              // bare margin to the sheet edge
+let half = foot/2                       // foot corner to the leg's middle line (a little less once rounded)
+let ax = 600 - m - half
+let sc = 600 - m - seat_w/2
+
+part nest material plywood made: cut {
+  leg_b      = leg(h: t) at {x: ax, y: m, z: 0}
+  leg_b_lap  = cut routed_box(t + fit, 2*(mid - arch + 0.3), h: t + 2, bit: bit) at {x: ax, y: m + arch, z: -1}
+  leg_b_rel  = cut cylinder(d: bit, h: t + 2) at [for u in relief_u: {x: ax + u, y: m + zs + q, z: -1}]
+  leg_a      = add leg(h: t) at {x: m, y: ax, z: 0} spin -90
+  leg_a_lap  = cut routed_box(2*(zs - mid + 0.3), t + fit, h: t + 2, bit: bit) at {x: m + zs, y: ax, z: -1}
+  leg_a_rel  = cut cylinder(d: bit, h: t + 2) at [for u in relief_u: {x: m + zs + q, y: ax + u, z: -1}]
+  seat       = add rounded_box(seat_w, seat_w, h: t, r: 40) at {x: sc, y: sc, z: 0}
+  let c = (tab_i + tab_o)/2*0.70711
+  slot_1 = cut routed_box(tab_o - tab_i + 0.4, t + fit, h: t + 2, bit: bit) at [for s in [-1, 1]: {x: sc + s*c, y: sc + s*c, z: -1}] spin 45
+  slot_2 = cut routed_box(tab_o - tab_i + 0.4, t + fit, h: t + 2, bit: bit) at [for s in [-1, 1]: {x: sc + s*c, y: sc - s*c, z: -1}] spin -45
+}
+check fits_bed(nest, bed: size(600, 600, 20))
+check makeable(nest)

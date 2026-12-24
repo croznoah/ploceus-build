@@ -817,12 +817,8 @@ impl Ev {
                 Value::Num(a, Some(d)) if *d == ploceus_lang::units::Dim::ANGLE => *a,
                 other => return Err(Fail::D(Diag::error("E0538", format!("`tilt` is an angle, got {}", other.describe()), *ts).fix("e.g. tilt 30 toward +x"))),
             };
-            if !(theta > 0.0 && theta <= 75f64.to_radians()) {
-                return Err(Fail::D(Diag::error("E0538", format!("`tilt` must be more than 0 and at most 75 degrees (got {})", trim(theta.to_degrees())), *ts).fix(if theta <= 0.0 {
-                    "for no lean leave out `tilt ... toward ...` (a param that can be 0 can choose it: `tilt max(lean, 1) toward +x`, or start its range above 0)"
-                } else {
-                    "lean it at most 75 degrees; to turn it on its side or over, say which way it goes: `along +x`, `along -z`"
-                })));
+            if theta.abs() > 75f64.to_radians() {
+                return Err(Fail::D(Diag::error("E0538", format!("`tilt` leans at most 75 degrees (got {})", trim(theta.to_degrees())), *ts).fix("to turn it on its side or over, say which way it goes: `along +x`, `along -z`")));
             }
             let Some((dv, ds)) = &toward else {
                 return Err(Fail::D(Diag::error("E0538", "`tilt` needs a direction to lean in", *ts).fix("add `toward +x` (or -x, +y, -y, +z, -z)")));
@@ -838,10 +834,11 @@ impl Ev {
                 }
                 other => return Err(Fail::D(Diag::error("E0538", format!("`toward` takes a direction like +x or -y, got {}", other.describe()), *ds))),
             };
-            if matches!(sh.kind, ShapeKind::Cone { .. } | ShapeKind::Hole { .. } | ShapeKind::Revolve { .. } | ShapeKind::Pocket { .. }) {
+            let whole = matches!(sh.kind, ShapeKind::Cone { .. } | ShapeKind::Revolve { .. }) && on.is_none() && !cutting_mode;
+            if theta != 0.0 && !whole && matches!(sh.kind, ShapeKind::Cone { .. } | ShapeKind::Hole { .. } | ShapeKind::Revolve { .. } | ShapeKind::Pocket { .. }) {
                 return Err(Fail::D(
-                    Diag::warning("E0906", "tilted cones, countersinks, counterbores, revolves and pockets are not built yet", *ts)
-                        .fix("tilt a plain hole, cylinder, box or slot; or leave out the tilt"),
+                    Diag::warning("E0906", "a cone, countersink, counterbore, revolve or pocket on a face cannot be tilted yet", *ts)
+                        .fix("place it by coordinates and say which way it goes: `cone(…) at {x: …, y: …, z: …} along [0.5, 0, 1]`; or tilt a plain hole, cylinder, box or slot"),
                 ));
             }
             for (fr, _) in frames.iter_mut() {
@@ -864,7 +861,7 @@ impl Ev {
                 let rot = |v: Vec3| v * ang.dcos() + axis.cross(v) * ang.dsin() + axis * (axis.dot(v) * (1.0 - ang.dcos()));
                 *fr = Frame { origin: fr.origin, x: rot(fr.x), y: rot(fr.y), z: rot(fr.z) };
             }
-            lean = theta.dtan();
+            lean = theta.abs().dtan();
         }
         let _ = cutting_mode;
         // A snap hook points its hook `toward` a direction along the face it stands on.

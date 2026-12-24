@@ -696,6 +696,16 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             }
             continue;
         }
+        // (Only a screw or a bolt puts them on its end.)
+        if th.screw.is_none()
+            && let Some(c) = clauses.iter().find(|c| matches!(c.kw.name.as_str(), "nut" | "washer" | "washers"))
+        {
+            ev.diags.push(
+                Diag::warning("W0584", format!("`{}:` is not read on a {what}: only a screw or a bolt takes one, so none is bought or drawn", c.kw.name), c.kw.span)
+                    .path(path_list.clone())
+                    .fix(format!("give it a line of its own at the same place: `hardware M12 {} x1 at {path_list}`", if c.kw.name == "nut" { "lock nut" } else { "washer" })),
+            );
+        }
         if let (Ok(it), None) = (&th.item, th.screw) {
             let found = seats(ev, it, &what, &all_frames, *span);
             model.notes.push(crate::Note::new("N0201", format!("hardware: {count}x {what} at `{path_list}`{found}")));

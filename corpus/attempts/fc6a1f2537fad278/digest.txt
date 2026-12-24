@@ -1,0 +1,94 @@
+bag_clip: One-piece latching clip for 12 cm wide chip bags
+built in 1885 ms, 1 part, 2 errors, 1 warning; 7 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0700 clip.ridge_v, E0514 clip.soft, W0553 (each with its fix under `problems` at the end)
+
+part clip (PETG, printed): 161.7 x 48.819 x 12 mm (x -9.2..152.5, y -9.2..39.619, z 0..12), 28,057.3 mm³, 49 faces
+  lower    polygon 9 points (1 smooth) h12                    +14,160.4 mm³  [x 0..140, y -9.2..0.9, z 0..12]
+  loop     revolve polygon 4 points 166° at …                    +667.5 mm³  [x -9.2..0, y -9.2..8.93, z 0..12]
+  upper    polygon 9 points h12 at …                          +12,204.1 mm³  [x -2.23..140.28, y 2.23..39.62, z 0..12]
+  groove   loft rect 130x5.6 to rect 130x1.6 (ruled) h2 on upper.side(3) (facing -y tilted 14° toward +x) at …           −936 mm³  [x 8.66..135.28, y 2.59..35.98, z 3.2..8.8]
+  ridge    polygon 5 points (1 smooth) h4.6 at …, touches `lower`; 1.12 mm short of `upper` near (10.4, 2.4, 3.5)      +1,295.4 mm³  [x 10.5..138.5, y -0.3..3.1, z 3.7..8.3]
+  ridge_v  chamfer                                           FAILED (see problems)
+  strip    stroke 4 points w1.8 h12 at …                         +601.5 mm³  [x 140..152.5, y -7.3..13.9, z 0..12]
+  barb     polygon 4 points h12 at …                              +64.4 mm³  [x 143.4..145.7, y 4.4..8.61, z 0..12]
+  soft     chamfer                                           FAILED (see problems)
+
+checks
+  pass  single_solid(clip)  [C0101]
+  pass  min_wall(clip) >= 1.6  (min_wall(clip) is 1.66 mm, between `strip.round(3)` and `barb.side(3)` near (146.8, 8.7, 4))  [C0201]
+  pass  width(clip.ridge) >= bag_w + 4  (width(clip.ridge) is 128 mm)  [C0204]
+  pass  fits_bed(clip, bed: size(220, 220, 250))  [C0102]
+  look  looks("a slim hairpin bag clip with a latch at the tip")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+  pass  flex_strain(clip, case: closing) <= 0.02  (flex_strain is 0.011 (1.12% at (-8.9, 1.1, 12); PETG takes 2% over and over), pushed `clip.upper.side(5)` 34.8 mm with 1.56 N [followed in 3 steps as it turns, with its stiffness as when straight; 11490 quadratic tets]; PETG printed on its -z side … [more: --detail all]
+  pass  flex_strain(clip, case: latch) <= 0.02  (flex_strain is 0.015 (1.49% at (144.2, -5.5, 11.1); PETG takes 2% over and over), pushed `clip.barb.side(2)` 1.5 mm with 14.7 N [followed in 3 steps as it turns, with its stiffness as when straight; 11490 quadratic tets]; PETG printed on its -z side … [more: --detail all]
+  pass  safety_factor(clip, case: held) >= 2  (safety_factor(clip, case: held) is 7.06 (against yield 45 MPa along the part, by beam bending: the section through (140.4, -6.4, 6) (1.8 x 12 mm, 21.6 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 6.38 MPa at (140.4, … [more: --detail all]
+note[N0112] outline: `clip` front fills 100% of its hull, 13.14 wide per tall, no notches, 0 holes; right fills 100% of its hull, 4.00 wide per tall, no … [more: --detail N0112]
+note[N0604] print: `clip` lies on its -z side (picked by `print: auto`; as modelled it would need 283.2 mm² of support): 161.7 x 48.8 x 12 mm, 2306.2 mm² on the bed; needs support under 1 face (283.2 mm²): `ridge.bottom` a flat underside sticking out 2.2 mm over nothing (held at one end only, so it is no bridge), 283.2 mm² at [x 10.5..138.5, y -0.3..3.1, z 3.7]; the load paths from `clip.lower.side(1)` to … [more: --detail N0604]
+note[N0602] material: `clip` PETG 35.6 g solid, about 35.6 g printed, 11.66 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0705] simulations: 2 checks simulated after the build (2 pass, 0 fail); each says which tier answered it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case closing: 1 load, 1 support; the loads add up to 1.646 N toward -y
+    force 1.646 N (what pushing it 34.837 mm takes) over clip.upper.side(5) (34.8 mm², 1 face) toward -y on `clip`
+    fixed clip.lower.side(1) on `clip` (1,680.1 mm², 1 face, facing -y tilted 0.7° toward +x)
+  case latch: 1 load, 1 support; the loads add up to 15.893 N toward +x
+    force 15.893 N (what pushing it 1.5 mm takes) over clip.barb.side(2) (9.6 mm², 1 face) toward +x on `clip`
+    fixed clip.lower.side(1) on `clip` (1,680.1 mm², 1 face, facing -y tilted 0.7° toward +x)
+  case held: 1 load, 1 support; the loads add up to 10 N toward +y
+    force 10 N over clip.barb.side(1) (26.4 mm², 1 face) toward +y on `clip`
+    fixed clip.lower.side(1) on `clip` (1,680.1 mm², 1 face, facing -y tilted 0.7° toward +x)
+
+problems
+error[E0700] clip.ridge_v: a round of 1.6 leaves a wall 0.01 mm thick between ridge.side(5) and ridge_v.end near (10.5, 1.4, 4.2)
+  --> design.weave:33:3
+   |  ridge_v = chamfer edges(ridge.side(3), ridge.top), edges(ridge.side(3), ridge.bottom) 1.6
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller chamfer, or leave out the edges there (`edges(face, feature)` picks the edges between two named faces or features); `chamfer outside` rounds what it can and lists what it left sharp
+error[E0514] clip.soft: `loop` has no face `top`
+  --> design.weave:37:19
+   |  soft  = chamfer edges(lower.side(1), lower.top), edges(lower.side(1), lower.bottom), edges(upper.side(8), upper.top), edges(upper.side(8), upper.bottom), edges(loop.side(2), loop.top), edges(loop.side(2), loop.bottom) 0.6
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: side(-z), side(1) (faces -z), side(2), side(+z), side(3) (faces +z), side(4)
+   = may only come from `clip.ridge_v` failing: fix that first, then look at this again
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:44:7
+   |  check looks("a slim hairpin bag clip with a latch at the tip")
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+summarised: the full digest is 8503 characters, over the budget of 8000; shortened: long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 1 warning; 7 checks pass; first error[E0700] clip.ridge_v; fix: use a smaller chamfer, or leave out the edges there (`edges(face, feature)` picks the edges between two named faces or features); `chamfer outside` rounds what …; all of them, with fixes, under `problems` above
+bag_clip: One-piece latching clip for 12 cm wide chip bags
+built in 46 ms, 1 part, 2 errors, 1 warning; 4 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0532] clip.ridge_v: `edges(ridge.side(3), ridge.top), edges(ridge.side(3), ridge.bottom)` matches no sharp edges of the part
+  --> closed.weave:33:21
+   |  ridge_v = chamfer edges(ridge.side(3), ridge.top), edges(ridge.side(3), ridge.bottom) 1.6
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+error[E0514] clip.soft: `loop` has no face `top`
+  --> closed.weave:37:19
+   |  soft  = chamfer edges(lower.side(1), lower.top), edges(lower.side(1), lower.bottom), edges(upper.side(8), upper.top), edges(upper.side(8), upper.bottom), edges(loop.side(2), loop.top), edges(loop.side(2), loop.bottom) 0.6
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: side(-z), side(1) (faces -z), side(2), side(+z), side(3) (faces +z), side(4)
+   = may only come from `clip.ridge_v` failing: fix that first, then look at this again
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+wrote c.png (1 view, drawn on the CPU in 57 ms)
+wrote d.png (1 view, drawn on the CPU in 89 ms)
+bag_clip: One-piece latching clip for 12 cm wide chip bags
+built in 57 ms, 1 part, 2 errors, 1 warning; 7 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0700] clip.ridge_v: a round of 1.6 leaves a wall 0.01 mm thick between ridge.side(5) and ridge_v.end near (10.5, 1.4, 4.2)
+  --> design.weave:33:3
+   |  ridge_v = chamfer edges(ridge.side(3), ridge.top), edges(ridge.side(3), ridge.bottom) 1.6
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller chamfer, or leave out the edges there (`edges(face, feature)` picks the edges between two named faces or features); `chamfer outside` rounds what it can and lists what it left sharp
+error[E0514] clip.soft: `loop` has no face `top`
+  --> design.weave:37:19
+   |  soft  = chamfer edges(lower.side(1), lower.top), edges(lower.side(1), lower.bottom), edges(upper.side(8), upper.top), edges(upper.side(8), upper.bottom), edges(loop.side(2), loop.top), edges(loop.side(2), loop.bottom) 0.6
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: side(-z), side(1) (faces -z), side(2), side(+z), side(3) (faces +z), side(4)
+   = may only come from `clip.ridge_v` failing: fix that first, then look at this again
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+wrote a.png (4 views, drawn on the CPU in 80 ms)
+wrote b.png (1 view, drawn on the CPU in 141 ms)

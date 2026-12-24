@@ -1,0 +1,26 @@
+// Sizes shared by the stool (design.weave) and its cutting layout (sheet.weave)
+param t = 15 mm in 14..16              // MEASURE your sheet: every slot follows this number
+param fit = 0.2 mm in 0..0.5           // slot width over the sheet thickness, in all
+param seat_h = 260 mm in 220..270      // top of the seat over the floor
+param seat_w = 280 mm in 265..285      // seat, square; also the side panels across the feet
+let bit = 6 mm                         // router cutter
+let zs = seat_h - t                    // the edges the seat rests on
+let side_x = seat_w/2 - 40             // middle of each side panel: leaves 32 mm of stretcher outside it
+let top_w = seat_w - 16                // side panel across its top: inside the seat's round corners
+let arch = 45                          // opening between the feet
+let rail_z = 65                        // underside of the stretcher
+let mid = (rail_z + zs)/2              // where the half-slots meet
+let end = 0.3                          // play at the end of each half-slot
+let tab_i = 45                         // tabs: from here ...
+let tab_o = 95                         // ... to here, from the middle
+let tab_top = seat_h - 0.5             // just under the seat face, never proud
+let q = bit/2*0.68                     // relief centre: its edge passes just beyond the corner
+
+let panel = polygon(
+  [-seat_w/2, 0, r: 5], [-85, 0, r: 5], [-60, arch, r: 20], [60, arch, r: 20], [85, 0, r: 5], [seat_w/2, 0, r: 5],
+  [top_w/2, zs, r: 4],
+  [tab_o, zs], [tab_o, tab_top, r: 2], [tab_i, tab_top, r: 2], [tab_i, zs],
+  [-tab_i, zs], [-tab_i, tab_top, r: 2], [-tab_o, tab_top, r: 2], [-tab_o, zs],
+  [-top_w/2, zs, r: 4])
+let relief_u = [-tab_o - q, -tab_i + q, tab_i - q, tab_o + q]
+let rail = polygon([-seat_w/2, rail_z, r: 8], [seat_w/2, rail_z, r: 8], [seat_w/2, zs, r: 4], [-seat_w/2, zs, r: 4])

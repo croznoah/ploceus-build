@@ -510,7 +510,7 @@ impl Loader {
         }
         if self.resolved.insert(i) {
             // Parts of a used file are not built here, so only its values are checked.
-            let values = File { items: f.items.iter().filter(|i| !matches!(i, Item::Part(_) | Item::Include { .. } | Item::Assembly { .. } | Item::Check { .. } | Item::Require { .. } | Item::Hardware { .. } | Item::Weld { .. } | Item::Precise { .. })).cloned().collect() };
+            let values = File { items: f.items.iter().filter(|i| !matches!(i, Item::Part(_) | Item::Include { .. } | Item::Assembly { .. } | Item::Check { .. } | Item::Require { .. } | Item::Accept { .. } | Item::Loads { .. } | Item::Hardware { .. } | Item::Weld { .. } | Item::Precise { .. })).cloned().collect() };
             let d = ploceus_lang::resolve::resolve_with(&values, &outside);
             self.plan.diags.extend(d);
         }
