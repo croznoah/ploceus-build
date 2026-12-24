@@ -1,0 +1,52 @@
+design brick_bracket "Folded stainless channel that hangs a power brick under a desk"
+mounted on ceiling
+
+param t = 2 mm                      // sheet
+param r = 2 mm                      // inside bend radius
+param brick_w = 80 mm
+param brick_l = 170 mm
+param brick_h = 45 mm
+param side_gap = 2 mm in 1..5       // each side; clears the inside bend radius
+param top_gap = 4 mm in 2..15       // brick to desk
+param len = 150 mm in 100..170      // the brick stands out at the front, to grip it
+param flange = 30 mm in 24..45      // from the wall's outside to the flange edge
+param screw_out = 17 mm in 12..30   // screw line from the wall's outside
+param screw_pitch = 110 mm
+param desk_t = 25 mm
+param pull = 50 N                   // a hand leaning on the front, besides the brick
+
+let xi = brick_w/2 + side_gap       // inside of wall
+let xm = xi + t/2                   // middle of wall
+let xo = xi + t
+let zt = t + brick_h + top_gap      // desk underside
+let yb = len/2                      // back edge of the floor
+let ytab = yb + 6                   // inner face of the back stops
+let rm = r + t/2
+let screws = [for sx in [-1, 1], sy in [-1, 1]: {x: sx*(xo + screw_out), y: sy*screw_pitch/2}]
+
+part bracket material ss304 made: sheet {
+  body = stroke([-xo - flange, zt - t/2], [-xm, zt - t/2], [-xm, t/2], [xm, t/2], [xm, zt - t/2], [xo + flange, zt - t/2], w: t, r: rm, h: len) at {x: 0, y: len/2, z: 0} along -y
+  stop_l = add stroke([yb - 5, t/2], [ytab + t/2, t/2], [ytab + t/2, 20], w: t, r: rm, h: 18) at {x: -36, y: 0, z: 0} along +x
+  stop_r = add stroke([yb - 5, t/2], [ytab + t/2, t/2], [ytab + t/2, 20], w: t, r: rm, h: 18) at {x: 18, y: 0, z: 0} along +x
+  holes = cut hole(d: 5.5) on body.bottom at screws through
+  vents = cut slot(56, 6) at [for x in [-24, -8, 8, 24], y in [-36, 36]: {x: x, y: y, z: -1}] spin 90 through
+  straps = cut slot(24, 5) on body.side(+x) at [for y in [-45, 0, 45]: {y: y, z: 28}] through
+}
+part brick reference weighs 1.2 kg {
+  body = rounded_box(brick_w, brick_l, h: brick_h, r: 3) at {x: 0, y: ytab - brick_l/2, z: t}
+}
+part desk material plywood reference {
+  body = box(260, 260, h: desk_t) at {x: 0, y: 0, z: zt}
+}
+assembly {
+  brick slide -y range [0, 180] "slide in from the front"
+}
+
+fixed bracket.holes
+load (1.2 * 9.81) N on bracket.body.side(4)
+loadcase lean { load (1.2 * 9.81 + pull) N on bracket.body.side(4) }
+check safety_factor(bracket) >= 3
+check deflection(bracket) <= 1 mm
+check single_solid(bracket)
+check makeable(bracket)
+check gap(brick, desk) >= 3

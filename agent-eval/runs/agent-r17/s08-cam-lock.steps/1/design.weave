@@ -1,0 +1,88 @@
+design cam_lock "Quick release cam lever for an M8 stud on a table saw fence, milled aluminium"
+// Request: M8 stud sticks up 45 mm, about 2 mm clamping travel, presses with at least 300 N, aluminium, home milled.
+// Lever lies flat = clamped (cam on its high point, flat heel on the washer is the stop); lever up = free.
+
+param stud_l   = 45 in 35..60 @user "stud above the clamped surface"
+param travel   = 2 in 1..2.5 @user "cam lift = offset of cam centre from pivot"
+param f_need   = 300 @user "N, least clamping force"
+param f_max    = 1500 "N, strength is proven at this"
+param hand     = 60 "N, firm push on the handle"
+param cam_r    = 15 in 12..20 "cam radius"
+param pin_d    = 14 in 13..18 "cross pin, stock round bar"
+param pin_play = 0.1 in 0.02..0.2 "on the diameter"
+param width    = 25 in 24..32 "lever width, stock bar"
+param slot_w   = 9 in 8.5..10 "stud slot"
+param reach    = 112 in 80..150 "pivot to handle end"
+param grip_t   = 12 in 10..16
+param washer_t = 2 "M8 x 24 large washer, ISO 7093"
+param mu       = 0.12 "friction, dry to lightly greased"
+
+let pivot_z = stud_l - pin_d/2 - 1          // stud ends 1 mm above the pin
+let cam_z   = pivot_z - travel              // cam centre straight below the pivot when closed
+let seat_z  = cam_z - cam_r                 // washer top
+let foot_h  = seat_z - washer_t
+let top_z   = cam_z + cam_r
+
+part fence reference fixed {
+  bar  = box(60, 60, h: 12) at {x: 0, y: 0, z: -12}
+  stud = add cylinder(d: 8, h: stud_l) on bar.top at {x: 0, y: 0}
+}
+
+part foot material al6082 made: machined {
+  body  = box(28, 28, h: foot_h)
+  bore  = cut hole(d: 8.6) on body.top through
+  edge  = chamfer body.top.edges 1
+  edge2 = chamfer body.bottom.edges 0.5
+}
+
+part washer reference {
+  ring = tube(od: 24, id: 8.4, h: washer_t) at {x: 0, y: 0, z: foot_h}
+}
+
+part pin material c360 made: machined {
+  bar    = cylinder(d: pin_d, h: width - 0.5) at {x: 0, y: (width - 0.5)/2, z: pivot_z} along -y
+  thread = cut cylinder(d: 8, h: 40) at {x: 0, y: 0, z: pivot_z - 20}
+  ends   = chamfer bar.top.edges, bar.bottom.edges 0.5
+}
+
+part lever material al6082 made: machined {
+  cam   = cylinder(d: 2*cam_r, h: width) at {x: 0, y: width/2, z: cam_z} along -y
+  arm   = add polygon([0, seat_z], [16, seat_z, r: 3], [31, pivot_z + 1, r: 12], [reach, pivot_z + 9, r: 5], [reach, pivot_z + 9 + grip_t, r: 5], [32, top_z, r: 40], [0, top_z], h: width) at {x: 0, y: width/2, z: 0} along -y
+  bore  = cut cylinder(d: pin_d + pin_play, h: width + 2) at {x: 0, y: width/2 + 1, z: pivot_z} along -y
+  slot_ = cut slot(60, slot_w, h: 60) at {x: -14, y: 0, z: pivot_z - 30}
+  soft  = chamfer edges(arm.top, arm), edges(arm.bottom, arm) 0.8
+}
+
+assembly {
+  lever hinge -y at {x: 0, z: pivot_z} on pin range [0, 90] "lift to release"
+}
+
+// strength, shown closed
+loadcase clamped {
+  fixed lever.arm.side(1)
+  load f_max N on lever.bore toward +z
+}
+loadcase pulled {
+  fixed lever.bore
+  load hand N on lever.arm.side(5) within x 90..112 toward -z
+}
+loadcase squeezed {
+  fixed foot.body.bottom
+  load f_max N on foot.body.top toward -z
+}
+loadcase pin_bent {
+  fixed pin.thread
+  load f_max N on pin.bar.side toward -z
+}
+check safety_factor(pin) >= 2
+check single_solid(foot, pin, lever)
+check safety_factor(lever) >= 2
+check safety_factor(foot) >= 2
+check deflection(lever, case: pulled) <= 1 mm
+check min_wall(lever) >= 4
+check makeable(lever)
+check gap(lever, foot) >= 1.5
+// holds itself at every lever angle: friction at cam and pin beats the cam offset
+check mu * (cam_r + pin_d/2) >= travel
+// force a 60 N push gives with the lever at 45 degrees, the worst of the last half
+check hand * 100 / (travel*sin(45) + mu*(cam_r + pin_d/2)) >= f_need

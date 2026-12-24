@@ -1,0 +1,64 @@
+design spool_holder "shelf stand for a 1 kg filament spool, with a drop-in axle"
+
+// the spool
+param spool_d = 200 in 150..210
+param spool_hole = 53 in 40..60
+param spool_w = 70 in 40..90
+// the stand
+param side_gap = 5 in 3..10        // free room each side of the spool
+param under_gap = 8 in 5..20       // free room under the spool
+param axle_d = 30 in 20..36
+param upright_t = 9 in 7..14
+param seat_depth = 5.5 in 4..7     // how far the axle goes into each upright
+param depth = 170 in 140..200
+param base_t = 6 in 5..10
+
+let inner = spool_w + 2*side_gap
+let width = inner + 2*upright_t
+let drop = (spool_hole - axle_d)/2          // the spool hangs on the axle
+let axle_z = base_t + under_gap + spool_d/2 + drop
+let top_z = axle_z + axle_d/2
+let slot_w = axle_d + 0.8
+let upright = polygon([-depth/2 + 8, 0], [depth/2 - 8, 0], [depth/2 - 8, base_t + 4, r: 6], [28, top_z, r: 6], [-28, top_z, r: 6], [-depth/2 + 8, base_t + 4, r: 6])
+let window = polygon([-50, base_t + 12, r: 5], [50, base_t + 12, r: 5], [16, axle_z - 44, r: 5], [0, axle_z - axle_d/2 - 12, r: 2], [-16, axle_z - 44, r: 5])   // pointed top prints without support
+let slot_in = polygon([-slot_w/2, axle_z], [slot_w/2, axle_z], [slot_w/2, top_z - 3], [slot_w/2 + 3, top_z + 1], [-slot_w/2 - 3, top_z + 1], [-slot_w/2, top_z - 3])   // flared mouth
+
+part stand material PETG print: -z {
+  base = rounded_box(width, depth, h: base_t, r: 8)
+  left = add upright(h: upright_t) at {x: -width/2, y: 0, z: 0} along +x
+  right = add upright(h: upright_t) at {x: inner/2, y: 0, z: 0} along +x
+  windows = cut window(h: width + 2) at {x: -width/2 - 1, y: 0, z: 0} along +x
+  opening = cut rounded_box(inner - 20, depth - 60, h: base_t + 2, r: 8) at {x: 0, y: 0, z: -1}
+  seats = cut cylinder(d: slot_w, h: inner + 2*seat_depth) at {x: -inner/2 - seat_depth, y: 0, z: axle_z} along +x
+  mouths = cut slot_in(h: inner + 2*seat_depth) at {x: -inner/2 - seat_depth, y: 0, z: 0} along +x
+  screws = cut hole(M4 countersunk) on base.top at [[-25, depth/2 - 15], [25, depth/2 - 15], [-25, 15 - depth/2], [25, 15 - depth/2]] through
+}
+
+part axle material PETG print: -x {
+  rod = tube(od: axle_d, id: axle_d - 8, h: inner + 2*seat_depth - 1) at {x: -(inner + 2*seat_depth - 1)/2, y: 0, z: axle_z - 0.35} along +x
+  ease = chamfer outside 0.8
+}
+
+part spool reference weighs 1.25 kg {
+  reel = tube(od: spool_d, id: spool_hole, h: spool_w) at {x: -spool_w/2, y: 0, z: axle_z - drop - 0.35} along +x
+}
+
+assembly {
+  axle slide +z range [0, 120] "lift out to change spool"
+  spool hinge +x at {y: 0, z: axle_z - drop - 0.35} on axle continuous "unwinds"
+}
+
+fixed stand.base.bottom
+load 40 N on stand.seats toward -z          // full spool and a hand resting on it
+loadcase bend { fixed axle.rod.top, axle.rod.bottom; load 40 N on axle.rod.outside toward -z }
+loadcase knock { load 30 N on stand.right.top toward +x }
+check safety_factor(stand, case: main) >= 3
+check safety_factor(axle, case: bend) >= 3
+check safety_factor(stand, case: knock) >= 3
+check deflection(stand, case: knock) <= 2 mm
+check single_solid(stand)
+check min_wall(stand) >= 3
+check min_wall(axle) >= 3
+check gap(spool, stand) >= 4
+check tip_angle(stand, with: [axle, spool]) >= 20
+check fits_bed(stand, bed: size(220, 220, 250))

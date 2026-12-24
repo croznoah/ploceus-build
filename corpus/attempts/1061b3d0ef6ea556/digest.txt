@@ -1,0 +1,145 @@
+psu_box: fanless bench supply case: Mean Well LRS-150-24, buck board, panel meter
+built in 1017 ms, 19 parts, 3 errors, 3 warnings; 6 of 19 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0310 foot1.body, E0304 spacer1.ring, E0309 foot1, W0752 case, W0753 case, W0581 lid.screws (each with its fix under `problems` at the end)
+
+part psu (reference, aluminium): 97 x 159 x 30 mm (x -72.5..24.5, y -93.5..65.5, z 13..43), 447,157 mm³, 19 faces
+  (4 more features built; --detail psu lists them)
+
+part buck (reference, copper_board): 37 x 60 x 15 mm (x 34.5..71.5, y -45..15, z 16..31), 19,258.9 mm³, 15 faces, 4 holes or loops through
+  (3 features built; --detail buck lists them)
+
+part meter (reference): 79 x 47 x 43 mm (x -69.5..9.5, y -106.1..-59.1, z 51..94), 129,426 mm³, 11 faces
+  (2 features built; --detail meter lists them)
+
+part jack_pos (reference): 14.2 x 34 x 14.2 mm (x 54.4..68.6, y -106.9..-72.9, z 65.4..79.6), 2,599.6 mm³, 12 faces
+  (4 features built; --detail jack_pos lists them)
+
+part jack_neg (reference): the same as `jack_pos`, at x 35.4..49.6, y -106.9..-72.9, z 65.4..79.6
+
+part inlet (reference): 48 x 28.5 x 23 mm (x 26..74, y 80.6..109.1, z 23.5..46.5), 7,622.8 mm³, 69 faces, 2 holes or loops through
+  (7 features built; --detail inlet lists them)
+
+part switch_ (reference): 21 x 27.7 x 15 mm (x 39.5..60.5, y 82.4..110.1, z 63.5..78.5), 4,495 mm³, 30 faces
+  (4 features built; --detail switch_ lists them)
+
+part pad (reference, gap_pad): 36 x 44 x 3 mm (x 35..71, y -37..7, z 13..16), 4,752 mm³, 6 faces
+  sheet  box 36x44x3 at …        +4,752 mm³  [x 35..71, y -37..7, z 13..16]
+
+part foot1 (reference): nothing built
+  body  std.rubber_foot_screw  FAILED (see problems)
+
+part spacer1 (PETG): nothing built
+  ring  cylinder d6.6 h3          FAILED (see problems)
+  bore  hole d3.4 (M3 clearance)  skipped: uses `ring`, which failed
+  (0 more features built; --detail spacer1 lists them)
+
+part foot2 (reference): nothing built
+  body  std.rubber_foot_screw  FAILED (see problems)
+
+part spacer2 (PETG): nothing built
+  ring  cylinder d6.6 h3          FAILED (see problems)
+  bore  hole d3.4 (M3 clearance)  skipped: uses `ring`, which failed
+  (0 more features built; --detail spacer2 lists them)
+
+part foot3 (reference): nothing built
+  body  std.rubber_foot_screw  FAILED (see problems)
+
+part spacer3 (PETG): nothing built
+  ring  cylinder d6.6 h3          FAILED (see problems)
+  bore  hole d3.4 (M3 clearance)  skipped: uses `ring`, which failed
+  (0 more features built; --detail spacer3 lists them)
+
+part foot4 (reference): nothing built
+  body  std.rubber_foot_screw  FAILED (see problems)
+
+part spacer4 (PETG): nothing built
+  ring  cylinder d6.6 h3          FAILED (see problems)
+  bore  hole d3.4 (M3 clearance)  skipped: uses `ring`, which failed
+  (0 more features built; --detail spacer4 lists them)
+
+part base (al6061, machined): 178.2 x 208.2 x 3 mm (x -89.1..89.1, y -104.1..104.1, z 10..13), 110,858 mm³, 40 faces, 11 holes or loops through
+  (6 more features built; --detail base lists them)
+
+part case (PETG): 178.2 x 208.2 x 88 mm (x -89.1..89.1, y -104.1..104.1, z 13..101), 194,620 mm³, 544 faces, 121 holes or loops through
+  (21 more features built; --detail case lists them)
+
+part lid (PETG, printed): 178.2 x 208.2 x 8 mm (x -89.1..89.1, y -104.1..104.1, z 96..104), 123,943 mm³, 91 faces, 4 holes or loops through
+  (5 more features built; --detail lid lists them)
+
+checks
+  FAIL  air_rise(case) <= 20 K  (air_rise is 26.6 K (24 W inside, 1.69 m³/h through it); 9.32 W leaves through the walls (0.35 W/K), 14.68 W with the air; opening 7 mm² at (38.1, -40.5, 11.9) (`base.buck_t.bore`) in 0 m³/h (0.14 m/s); opening 7 mm² at (-40.7, -37.6, 11.9) (`base.psu_h.bore`) in 0 m³/h (0.14 m/s); opening 7 mm² at (38.1, 10.8, 11.9) (`base.buck_t.bore`) in 0 m³/h (0.14 m/s); opening 7 mm² at (-40.7, 4
+  FAIL  airflow(case) >= 2 m3/h  (airflow is 1.692 m³/h through 120 opening(s) with 24 W inside; 9.32 W leaves through the walls (0.35 W/K), 14.68 W with the air; opening 7 mm² at (38.1, -40.5, 11.9) (`base.buck_t.bore`) in 0 m³/h (0.14 m/s); opening 7 mm² at (-40.7, -37.6, 11.9) (`base.psu_h.bore`) in 0 m³/h (0.14 m/s); opening 7 mm² at (38.1, 10.8, 11.9) (`base.buck_t.bore`) in 0 m³/h (0.14 m/s); opening 7 mm² at (
+  pass  temperature(buck) <= 85 degC  (temperature is 83.3 °C at (48.2, -12.6, 28.2) (mean 81.9 °C) with `heat 18 W in psu`, `heat 6 W in buck`, in a 30 °C room [tier: steady conduction on 30593 cells of 3.31 mm (cached by geometry and heat); still air and radiation take 8.7 W/m²K off its surfaces, … [more: --detail all]
+  FAIL  temperature(psu) <= 70 degC  (temperature is 77.4 °C at (-37.8, -52.3, 34.8) (mean 77.2 °C) with `heat 18 W in psu`, `heat 6 W in buck`, in a 30 °C room [tier: steady conduction on 30593 cells of 3.31 mm (cached by geometry and heat); still air and radiation take 8.7 W/m²K off its surfaces, 7 between walls 33.1 mm apart; 2.8 W pass from part to part by radiation alone (warm air rising from one onto another is
+  FAIL  keeps_shape(case)  (`case` (PETG, lightly loaded) at 73 °C with its own heat, in a 30 °C room: FAIL, 3 °C over its heat-deflection temperature at 0.45 MPa (70 °C); it softens and sags under its load. Materials with 10 °C margin: Polypropylene (12 °C), HIPS (19 °C), ABS (22 °C), ASA (22 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 30593 cells of 3.31 mm (cached by geometry
+  pass  keeps_shape(lid)  (`lid` (PETG, lightly loaded) at 47 °C with its own heat, in a 30 °C room: PASS, 23 °C below its heat-deflection temperature at 0.45 MPa (70 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 30593 cells of 3.31 mm (cached by geometry and … [more: --detail all]
+  pass  safety_factor(lid) >= 2  (safety_factor(lid) is 2.89 (against PETG yield 45 MPa in the peak's direction; peak 15.6 MPa at (-77.5, 92.7, 101), on `plate.bottom`) in case stacked [FEA: 26,726 quadratic tets, 464 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives … [more: --detail all]
+  FAIL  deflection(lid) <= 2 mm  (deflection(lid) is 3.24 mm at (-0.7, 0.6, 102.5) in case stacked [FEA: 26,726 quadratic tets, 464 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `lid` about 1.18× deeper in the direction it bends near (-0.7, 0.6, 102.5) (deflection goes as 1/depth³), or shorten the span, or add a rib along it)  [C
+  skip  safety_factor(case) >= 2  (it is not a clean beam, plate or pressure vessel (5.5 mm out from where it is held it is in 66 separate pieces (two arms or legs share the load)); and FEA did not run: FEA would need about 156,931 tetrahedra for `case` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: its walls are thin for its size; a larger radius there
+  skip  deflection(case) <= 1 mm  (it is not a clean beam, plate or pressure vessel (5.5 mm out from where it is held it is in 66 separate pieces (two arms or legs share the load)); and FEA did not run: FEA would need about 156,931 tetrahedra for `case` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: its walls are thin for its size; a larger radius there
+  FAIL  temperature(base) <= 60 degC  (temperature is 77.4 °C at (44.9, -15.9, 11.7) (mean 76.2 °C) with `heat 18 W in psu`, `heat 6 W in buck`, in a 30 °C room [tier: steady conduction on 30593 cells of 3.31 mm (cached by geometry and heat); still air and radiation take 8.7 W/m²K off its surfaces, 7 between walls 33.1 mm apart; 2.8 W pass from part to part by radiation alone (warm air rising from one onto another is
+  pass  single_solid(case)  [C0101]
+  pass  single_solid(lid)  [C0101]
+  pass  min_wall(case) >= 1.6  (min_wall(case) is 2 mm, between `room.side(-y)` and `minus.side(+y)` near (43.5, -102.5, 87.7))  [C0201]
+  pass  gap(psu, meter) >= 8  (gap(psu, meter) is 10.2 mm at the closest, near (-64.6, -93.5, 48.1), between `psu.body` and `meter.body`)  [C0202]
+  pass  gap(inlet, buck) >= 25  (gap(inlet, buck) is 66.734 mm at the closest, near (50.4, 47.8, 23.7), between `inlet.tails` and `buck.pcb`)  [C0202]
+  pass  gap(inlet, base) >= 8  (gap(inlet, base) is 10.5 mm at the closest, near (64, 104.1, 18.3), between `inlet.flange` and `base.plate`)  [C0202]
+  pass  gap(switch_, base) >= 8  (gap(switch_, base) is 50.5 mm at the closest, near (59.5, 104.1, 38.3), between `switch_.bezel` and `base.plate`)  [C0202]
+  pass  assembly_order()  (1. start with `case`; 2. `psu`: in from +z (88 mm along -z); 3. `meter`: in from -y (45 mm along +y); 4. `lid`: in from +z (5 mm along -z); 5. `buck`: in from -z (18 mm along +z); 6. `pad`: in from -z (3 mm along +z); 7. `base`: in from -z (set straight on); 8. `inlet`: … [more: --detail all]
+note[N0604] print: `case` lies on its -z side as modelled: 178.2 x 208.2 x 88 mm, 2534.2 mm² on the bed; needs support under 5 faces (344.1 mm²): … [more: --detail N0604]
+note[N0604] print: `lid` lies on its +z side (`print: +z`): 178.2 x 208.2 x 8 mm, 36227.9 mm² on the bed; needs no support
+note[N0602] material: `case` PETG 247.2 g solid, about 247.2 g printed, 80.91 m of filament; `lid` PETG 157.4 g solid, about 157.4 g printed, 51.53 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `case`; plate 2: `lid`); export writes one 3MF per plate
+note[N0760] making: `base`, machined, of Aluminium 6061-T6: held 2 ways up, cut from -z, +z; a cutter reaches every face, no sharp inside corners, 11 holes a drill makes, walls 0.8 mm or more
+note[N0600] structural: `lid` case stacked, FEA: 26,726 quadratic tets, 464 ms: deflection 3.24 mm at (-0.7, 0.6, 102.5) toward -z; stress 15.6 MPa at (-77.5, … [more: --detail N0600]
+note[N0600] structural: `case` case plug_in: not a clean beam, plate or pressure vessel (5.5 mm out from where it is held it is in 66 separate pieces (two arms … [more: --detail N0600]
+note[N0600] structural: `case` case jacks: not a clean beam, plate or pressure vessel (5.5 mm out from where it is held it is in 66 separate pieces (two arms … [more: --detail N0600]
+note[N0705] simulations: 7 checks simulated after the build (2 pass, 5 fail); each says which tier answered it
+note[N0700] heat: 24 W, in a 30 °C room; hottest 83.3 °C in `buck` at (48.2, -12.6, 28.2) (`psu` up to 77.4 °C, `buck` up to 83.3 °C, `meter` up to 50.9 °C, … [more: --detail N0700]
+note[N0700] heat: note: `buck` (~5.8 mm), `jack_pos` (~3.2 mm), `jack_neg` (~3.2 mm), `inlet` (~2.6 mm), `switch_` (~4.5 mm), `pad` (~2.6 mm), `base` (~2.9 … [more: --detail N0700]
+note[N0700] heat: note: `psu`, `buck`, `jack_pos`, `jack_neg`, `inlet`, `switch_`, `case`, `lid` have walls thinner than a 3.31 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+note[N0701] airflow: `case` encloses 2999 ml of air with 24 W in it, its air 56.6 °C (26.6 K over the room), 1.69 m³/h through it: 9.32 W leaves through the … [more: --detail N0701]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case stacked: 1 load, 2 supports; the loads add up to 98.067 N toward -z
+    force 98.067 N over lid.plate.top (36,227.1 mm², 1 face) toward -z on `lid`
+    fixed case.body.bottom on `case` (2,534.9 mm², 1 face, facing -z)
+    fixed lid.screws on `lid` (85.5 mm², 1 face, facing several ways)
+  case plug_in: 1 load, 2 supports; the loads add up to 60 N toward -y
+    force 60 N over case.body.side(+y) (869.6 mm², 1 face) toward -y on `case`
+    fixed case.body.bottom on `case` (2,534.9 mm², 1 face, facing -z)
+    fixed lid.screws on `lid` (85.5 mm², 1 face, facing several ways)
+  case jacks: 1 load, 2 supports; the loads add up to 40 N toward +y
+    force 40 N over case.body.side(-y) (623.2 mm², 1 face) toward +y on `case`
+    fixed case.body.bottom on `case` (2,534.9 mm², 1 face, facing -z)
+    fixed lid.screws on `lid` (85.5 mm², 1 face, facing several ways)
+
+problems
+error[E0310] foot1.body: a list has no `.x`
+  --> design.weave:62:92
+   |  part foot[i] reference soft { body = std.rubber_foot_screw("31-0041") at {x: posts_at[i].x, y: posts_at[i].y, z: foot_h} along -z }
+   |                                                                                           ^
+   = fix: `.x` is read from a part, a feature, a face, a point (`.x`), a size or a material
+error[E0304] spacer1.ring: only a feature made several times can be indexed, like `posts[2]`; got points moved
+  --> design.weave:64:46
+   |  ring = cylinder(d: 6.6, h: pad_t) at {x: bpts[i].x, y: bpts[i].y, z: zf}
+   |                                           ^^^^^^^
+   = downstream: skipped `spacer1.bore`; everything else was built, so fixing this line is the whole fix for them
+error[E0309] part `foot1` has no feature `bore`
+  --> design.weave:115:32
+   |  hardware M3x12 pan x4 at foot1.bore, foot2.bore, foot3.bore, foot4.bore "feet and base"
+   |                                 ^^^^
+   = fix: its features are: 
+   = may only come from `foot1.body` failing: fix that first, then look at this again
+warning[W0752] case: `case` lying on its -z side bridges too far: `meter_w.opening` a flat underside bridging 71 mm, more than the 15 mm the material spans, 184.6 mm² at [x -65.5..5.5, y -104.1..-101.5, z 92]; `inlet_w.side(+z)` a flat underside bridging 22 mm, more than the 15 mm the material spans, 57.2 mm² at [x 39..61, y 101.5..104.1, z 45]; `sw_w.side(+z)` a flat underside bridging 19.8 mm, more than the 15 mm t
+  --> design.weave:77:6
+   = fix: narrow the opening to 15 mm or less, or split the span with ribs under it: `meter_w_rib = add box(1.6, 2.6, h: 39) at {x: -51.3, y: -102.8, z: 53}, {x: -37.1, y: -102.8, z: 53}, {x: -22.9, y: -102.8, z: 53}, {x: -8.7, y: -102.8, z: 53}` (tried: it builds but does not clear this, so adapt it), `inlet_w_rib = add box(1.6, 2.6, h: 20) at {x: 50, y: 102.8, z: 25}` (tried: it builds but does not clear this, so a
+warning[W0753] case: `case` lying on its -z side has round holes lying level that are too big to bridge: `jack_h.bore[1]` a d12 hole lying level: its top arc sags past 10 mm, 25.4 mm² at [x 37.6..46.9, y -104.1..-101.5, z 76..78.5]; `jack_h.bore[2]` a d12 hole lying level: its top arc sags past 10 mm, 25.4 mm² at [x 56.6..65.9, y -104.1..-101.5, z 76..78.5]
+  --> design.weave:77:6
+   = fix: give the hole a 45 degree point on top: add `print: teardrop` inside the brackets of `jack_h = cut hole(…, print: teardrop)` (no support under its roof), or turn the part so the hole stands upright
+warning[W0581] lid.screws: the M3x10 pan screws are 0.9 mm too long: the hole in `case` ends 9.1 mm below the head
+  --> design.weave:112:1
+   = fix: `case` is solid there: if the screw goes on through it, cut its hole in `case` too; if it ends there, use a 9 mm screw
+summarised: the full digest is 49367 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 3 warnings; 6 of 19 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0310] foot1.body; fix: `.x` is read from a part, a feature, a face, a point (`.x`), a size or a material; all of them, with fixes, under `problems` above

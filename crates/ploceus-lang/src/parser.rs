@@ -682,7 +682,7 @@ impl Parser {
                     modifiers.push((key, Some(self.dotted("a flat face of the part")?)));
                     continue;
                 }
-                let axis = self.ident("a side: +x, -x, +y, -y, +z or -z")?;
+                let axis = self.ident("a side: +x, -x, +y, -y, +z or -z, or a flat face, `plate.bottom` (no expression)")?;
                 // `print: flipped`: upside down, its top on the bed.
                 if sign.is_empty() && axis.name == "flipped" {
                     modifiers.push((key, Some(Ident { name: "+z".into(), span: axis.span })));

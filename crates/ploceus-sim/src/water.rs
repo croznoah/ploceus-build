@@ -279,8 +279,9 @@ fn flood(c: &Columns) -> Flood {
 
 /// Whether what stands there is a ring or a pipe rather than a vessel with drain holes, by which of
 /// the columns over a grid `nx` wide have nothing in them: one opening straight through takes a
-/// fifth of the room it takes up or more. A counter is no floor to that: it lets go of its water
-/// when it is picked up, or wets the counter.
+/// fifth of the room it takes up or more, or all of them together a third (a floor of honeycomb).
+/// A counter is no floor to that: it lets go of its water when it is picked up, or wets the
+/// counter.
 pub fn is_a_ring(empty: &[bool], nx: usize) -> bool {
     let ny = empty.len() / nx;
     let mut seen: Vec<bool> = empty.iter().map(|e| !e).collect();
@@ -300,8 +301,9 @@ pub fn is_a_ring(empty: &[bool], nx: usize) -> bool {
     };
     // (The corner is outside: the grid goes past the part all round.)
     let outside = group(0);
-    let largest = (0..empty.len()).map(&mut group).max().unwrap_or(0);
-    5 * largest >= empty.len() - outside && largest > 0
+    let (largest, all) = (0..empty.len()).map(&mut group).fold((0, 0), |(l, a), n| (l.max(n), a + n));
+    let room = empty.len() - outside;
+    largest > 0 && (5 * largest >= room || 3 * all >= room)
 }
 
 /// Analyse water on a closed mesh of one part.

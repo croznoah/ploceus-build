@@ -474,6 +474,12 @@ fn steps(slices: &[Slice], ss: &[f64], sig: &[f64], mesh: &Mesh, body: &Body, or
             k = j;
             continue;
         }
+        // Growing from the held face itself (the bevelled end of a rod held by that end): what is
+        // left sharp there is an outside edge, and no shoulder faces the support.
+        if !shrink && k == 0 {
+            k = j;
+            continue;
+        }
         let run = ss[j] - ss[k];
         // An abrupt step happens within one station: sharp as printed.
         let mut r_est = if j - k <= 1 { 0.0 } else { (run - ds).max(0.0) };

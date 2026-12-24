@@ -183,11 +183,12 @@ impl Inserts {
         if (self.d - d).abs() > 0.01 {
             return None;
         }
-        self.frames.iter().filter(|f| f.z.dot(dir).abs() > 0.999).find_map(|f| {
+        let reach = |f: &Frame| {
             let off = f.origin - from;
             let along = off.dot(dir);
             (along > -1.0 && (off - dir * along).length() < 0.3).then_some(along.max(0.0))
-        })
+        };
+        self.frames.iter().filter(|f| f.z.dot(dir).abs() > 0.999).filter_map(reach).min_by(f64::total_cmp)
     }
 }
 
@@ -865,7 +866,8 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                 }
             }
             // An insert on its axis takes the thread: how much of the screw reaches past its mouth.
-            let insert = inserts.iter().filter(|x| x.part != pi).find_map(|x| x.on_axis(d, start, dir).map(|a| (x, tip - a)));
+            // (The first it comes to: the same post may hold another at its far end.)
+            let insert = inserts.iter().filter(|x| x.part != pi).filter_map(|x| x.on_axis(d, start, dir).map(|a| (x, a))).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(x, a)| (x, tip - a));
             let held = bites.iter().map(|(n, l)| format!("{} mm into `{n}`", trim(r1(*l)))).collect::<Vec<_>>().join(", ");
             text += &format!(
                 ": {} mm long from {}; {}",

@@ -1111,3 +1111,27 @@ Counted before trimming the guides. No design wrote any of: `dome`, `rib`/`gusse
 `heat_deflection`, `shake_distance`, `spare_material`, `joint_gap`, `assembly_stress`, `buckling`, `bearing`, `strip_torque`, `hinge_strain`,
 `overhang_area`, `printed_mass`, `filament`; the lines `sketch`, `catalog`, `drawing`. Doubles nobody needs: `block` and `plate` for `box`,
 `rounded_plate` for `rounded_box`, `gusset` for `rib`. The guides now teach one of each; the others still work.
+
+## Agent round r17 (agent-r17, Opus 5.6 medium, 2026-12-24): 10/10 pass, with the shorter guides
+
+10/10 passed and judged good by eye: mean 176 s, median 146 s, $7.15 in all. Failed builds 7 of 39 (18%; r14 29%, r15 31%, r16 33%),
+six of ten first builds clean (r16 5 of 14). Other prompts and only ten of them: it shows that the shorter guides did no harm, not that
+they made the difference. No design wrote `block`, `plate`, `rounded_plate` or `gusset`.
+
+Fixed:
+- **Round sides cut off level hung below the flat** by up to 2.5 times the mesh's tolerance (0.12 mm at 0.05): inner points of a face were
+  kept clear of its outline by one scale for the whole face, and points added later hardly at all. The otter was said to stand on 0.3 mm² of
+  bed (W0754, W0751), and the point was in the STL.
+- A screw was matched with an insert of its size at the far end of the post (W0582, "use a screw 87 mm longer").
+- **A strength solve that ran out of time was run again** for the next check on the same part, and the build was stopped at the app's 90 s of
+  processor time before its heat checks (which take 2 s). A failure was remembered only when a helper thread had met it, and only for just as
+  long a try. The time a solve is given now also counts the half as long again that it may run over.
+- W0644 for the bevelled end of a rod held by that end: an outside edge.
+- A floor of honeycomb "kept 705 ml of water standing".
+- With several load cases, the worst is named at the start of the line, not at its end where it is cut off. (An agent took the 0.0149 N of a
+  sideways knock for the 40 N case and called the pass false. It was right: 40.9 N came through in that case.)
+- W0740 on a jointed part said that loads are not carried across joints; `assembly_safety` does that, and the fix now says so.
+
+Open: `heat_safety` does not tell the stress of blocked growth from the load's; no check that a ratchet holds; no cam force; strength of
+large thin slotted boxes (over 140,000 elements); E0641 blames a later feature when the holes never cut anything; no pan-head wood screw or
+plain rod in the catalogue; hand-drawn nuts are needed for a motion check to see them.

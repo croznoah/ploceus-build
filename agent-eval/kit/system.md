@@ -98,7 +98,7 @@ part box material PETG {
 }
 
 part lid material PETG {
-  plate  = rounded_plate(outer, t: 2, r: 3) at {x: 0, y: 0, z: 18}   // sits on the box
+  plate  = rounded_box(outer, h: 2, r: 3) at {x: 0, y: 0, z: 18}   // sits on the box
   screws = cut hole(M2 clearance) on plate.top at lid_holes through
 }
 

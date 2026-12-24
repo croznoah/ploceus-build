@@ -1,0 +1,233 @@
+design hand_winch "Hand crank winch with a self-dropping ratchet pawl, strapped to a tree trunk"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG, infill: 40, walls: 4 }
+mounted on pole
+
+// Seen from the front (-y): x right, z up. The trunk is behind (+y). The drum's axis is x = 0, z = 0.
+param trunk_d   = 250 in 200..300 @user
+param feeder_kg = 3 in 0.5..5 @user
+param cord_d    = 3 in 2..4
+param cord_len  = 6000 in 1000..7000
+param strap_w   = 25 in 15..25 @user     // webbing width
+param core_d    = 40 in 34..46           // drum core
+param flange_d  = 80 in 70..84
+param core_w    = 28 in 20..40           // cord space on the core
+param crank_r   = 85 in 60..95
+param teeth     = 18 in 12..24
+param r_tip     = 45                     // ratchet
+param r_root    = 39.5
+param wall      = 10                     // front and back walls, hold the bearings
+param side_t    = 6
+param play      = 0.5
+let nut_h  = 6.8
+let brg_h  = 7
+let in_w   = 100                          // inside width
+let out_w  = in_w + 2 * side_t
+let z_bot  = -54
+let z_box  = 76
+let z_top  = 114
+
+// Stations along the axle, from the trunk side forwards (all negative)
+let y_back = -wall                        // inside of the back wall
+let y_rat  = y_back - play - nut_h        // ratchet's rear face; a nut fills the gap
+let rat_t  = 10
+let y_core = y_rat - rat_t
+let cone_l = (flange_d - core_d) / 2      // 45 degrees: prints without support
+let y_drum = y_core - core_w - cone_l - 2 // drum's front face
+let y_in   = y_drum - 0.6 - nut_h         // inside of the front wall
+let y_front = y_in - wall
+let y_e    = y_in - brg_h                 // bearing's front face
+let y_crank = y_e - 2 * nut_h + 6.4       // crank's rear face
+let crank_t = 16
+let y_arm  = y_crank - crank_t
+let y_grip = y_arm - nut_h - 0.7
+let grip_l = 75
+
+// Pawl: pivot on the tangent through the tooth it holds
+let pitch = 360 / teeth
+let ph = 75
+let rc = (r_tip + r_root) / 2
+let pl = 42
+let px = rc * cos(ph) - pl * sin(ph)
+let pz = rc * sin(ph) + pl * cos(ph)
+let pol(r, a) = [r * cos(a), r * sin(a)]
+
+// Back ridges on the trunk
+let rx1 = 34
+let rx2 = 42
+let ry1 = 18
+let ry2 = 20.8
+let tr = trunk_d / 2
+let trunk_y = max(ry1 + sqrt(tr * tr - rx1 * rx1), ry2 + sqrt(tr * tr - rx2 * rx2)) + 0.1
+let sx = 46.5                             // strap slots
+let slot_h = strap_w + 3
+let strap_lo = -34
+let strap_hi = 95
+
+// 45-degree roof over a level round hole, so it prints without support
+let roof(d) = polygon([-d * 0.3535, d * 0.3535], [d * 0.3535, d * 0.3535], [0.6, d * 0.707 - 0.6], [-0.6, d * 0.707 - 0.6])
+
+part trunk reference endless: z {
+  wood = cylinder(d: trunk_d, h: 400) at {x: 0, y: trunk_y, z: -170}
+}
+
+part frame material PETG color "#5c7a4a" {
+  box_o  = box(x: out_w, y: -y_front, z: z_box - z_bot) at {x: 0, y: y_front / 2, z: z_bot}
+  room   = cut box(x: in_w, y: y_back - y_in, z: 300) at {x: 0, y: (y_back + y_in) / 2, z: -150}
+  plate_ = add box(x: out_w, y: wall, z: z_top - z_box + 1) at {x: 0, y: -wall / 2, z: z_box - 1}
+  ridge  = add polygon([rx1 - 4, -1], [rx2, -1], [rx2, ry2], [rx1, ry1], [rx1 - 4, ry1 - 5], h: z_top - z_bot) at {x: 0, y: 0, z: z_bot} mirror x
+  bite   = cut polygon([16.5, 0], [22, 5.5], [22, -5.5], h: 20) at [for i in 0..10: {x: 28, y: 0, z: z_bot + 13 + i * 14.5}] along +x mirror x
+  seat_b = cut hole(608 bearing) at {x: 0, y: y_back, z: 0} along +y
+  seat_f = cut hole(608 bearing) at {x: 0, y: y_in, z: 0} along -y
+  bore_b = cut cylinder(d: 17, h: 12) at {x: 0, y: y_back, z: 0} along +y
+  bore_f = cut cylinder(d: 17, h: 12) at {x: 0, y: y_in, z: 0} along -y
+  pivot  = cut cylinder(d: 8.4, h: 5 - y_in + 8) at {x: px, y: 5, z: pz} along -y   // blind in the front wall: nothing for the crank to hit
+  roof_b = cut roof(22, h: 7) at {x: 0, y: y_back, z: 0} along +y
+  roof_f = cut roof(22, h: 7) at {x: 0, y: y_in, z: 0} along -y
+  roof_c = cut roof(17, h: 12) at {x: 0, y: y_back, z: 0} along +y
+  roof_d = cut roof(17, h: 12) at {x: 0, y: y_in, z: 0} along -y
+  socket_ = cut polygon([-46, pz - 12], [-18, pz - 12], [-18, pz + 12], [-24, pz + 18], [-46, pz + 40], h: 40) at {x: 0, y: 0, z: 0} along +y   // room for the pivot nut and its socket
+  strap  = cut box(x: 5, y: 40, z: slot_h) at [{x: -sx, y: 0, z: strap_lo - slot_h / 2}, {x: sx, y: 0, z: strap_lo - slot_h / 2}, {x: -sx, y: 0, z: strap_hi - slot_h / 2}, {x: sx, y: 0, z: strap_hi - slot_h / 2}]
+  window = cut polygon([-22, -20], [-49, -42], [-76, -20], [-76, 16], [-49, 43], [-22, 16], h: 200) at {x: -100, y: 0, z: 0} along +x
+  soft   = fillet [edges(box_o.side(-y), box_o.side(-x)), edges(box_o.side(-y), box_o.side(+x))] 5
+  elastic = cut cylinder(d: 4, h: 20) at {x: in_w / 2 - 5, y: y_rat - 5, z: 69} along +x
+  foot   = chamfer edges(box_o.bottom, ridge) 0.4
+}
+
+part drum material PETG print: +y color "#d9822b" {
+  // each tooth: up the ramp to its tip, then back under it (8 degrees undercut pulls the pawl in)
+  ratchet = polygon([for k in 0..teeth - 1, j in 1..2: pol([r_tip, r_root][j], ph + k * pitch - [0, 1][j])], h: rat_t) at {x: 0, y: y_rat, z: 0} along -y
+  core    = add cylinder(d: core_d, h: core_w + 1) at {x: 0, y: y_core + 0.5, z: 0} along -y
+  cone_   = add cone(d1: core_d, d2: flange_d, h: cone_l) at {x: 0, y: y_core - core_w, z: 0} along -y
+  rim     = add cylinder(d: flange_d, h: 2) at {x: 0, y: y_drum + 2, z: 0} along -y
+  bore    = cut cylinder(d: 8.4, h: 120) at {x: 0, y: 0, z: 0} along -y
+  nut_a   = cut hex(M8 nut, h: 6.2) at {x: 0, y: y_drum, z: 0} along +y
+  cord    = cut cylinder(d: cord_d + 1.5, h: 60) at {x: 12, y: y_core - 5, z: -30} along +z
+  knot    = cut cylinder(d: 10, h: 20) at {x: 12, y: y_core - 5.5, z: -8} along -z
+}
+
+part pawl material PETG print: -y color "#b03a2e" {
+  arm   = polygon(pol(40.2, ph - 0.3), pol(50, ph + 1.5), [px + 3, pz + 10.4], [px + 2, pz - 10.4], pol(46.4, ph + pitch), h: 9) at {x: 0, y: y_rat - 0.5, z: 0} along -y
+  hub   = add cylinder(d: 22, h: 9.5 + nut_h + play - 0.3) at {x: px, y: y_back - 0.3, z: pz} along -y
+  lever = add stroke([-8, 50], [0, 72], [0, 118], w: 11, r: 25, h: 9, round: true) at {x: 0, y: y_rat - 0.5, z: 0} along -y
+  knob  = add cylinder(d: 20, h: 9) at {x: 0, y: y_rat - 0.5, z: 118} along -y
+  heel  = add stroke([px, pz], [px + 22 * cos(116), pz + 22 * sin(116)], w: 8, h: 9, round: true) at {x: 0, y: y_rat - 0.5, z: 0} along -y
+  bore  = cut cylinder(d: 12.5, h: 60) at {x: px, y: 0, z: pz} along -y
+  elastic = cut cylinder(d: 4, h: 60) at {x: 0, y: 0, z: 84} along -y   // optional rubber band to frame.elastic
+}
+
+part sleeve material PETG print: -y color "#8a8f98" {
+  thick = cylinder(d: 18, h: (y_rat - 9.8) - y_in - nut_h - 0.6) at {x: px, y: y_rat - 9.8, z: pz} along -y
+  thin  = add cylinder(d: 12, h: y_back - (y_rat - 9.8) - 0.1) at {x: px, y: y_rat - 9.8, z: pz} along +y
+  bore  = cut cylinder(d: 8.4, h: 120) at {x: px, y: 0, z: pz} along -y
+  foot  = chamfer edges(thick.top, bore) 0.4
+}
+
+part crank material PETG print: -y color "#d9822b" {
+  arm    = stroke([0, 0], [crank_r, 0], w: 32, h: crank_t, round: true) at {x: 0, y: y_crank, z: 0} along -y
+  hub    = add cylinder(d: 42, h: crank_t) at {x: 0, y: y_crank, z: 0} along -y
+  bore   = cut cylinder(d: 8.4, h: 40) at {x: 0, y: y_crank + 1, z: 0} along -y
+  drive  = cut hex(M8 nut, h: 6.4) at {x: 0, y: y_crank, z: 0} along -y
+  pin    = cut cylinder(d: 8.4, h: 40) at {x: crank_r, y: y_crank + 1, z: 0} along -y
+  pin_nut = cut hex(M8 nut, h: 8.3) at {x: crank_r, y: y_crank, z: 0} along -y
+  ease   = chamfer arm.top.edges 1
+}
+
+part grip material PETG print: +y color "#3a3a3a" {
+  body = revolve(polygon([0, 0], [12, 0], spline([14.5, 18], [13.2, 42], [15, 62]), [13.8, grip_l], [0, grip_l])) at {x: crank_r, y: y_grip, z: 0} along -y
+  bore = cut cylinder(d: 8.6, h: 100) at {x: crank_r, y: y_grip + 1, z: 0} along -y
+  end  = cut cylinder(d: 20, h: 11) at {x: crank_r, y: y_grip - grip_l, z: 0} along +y
+}
+
+// Steel: rod and nuts
+part axle reference {
+  rod   = cylinder(d: 8, h: 124) at {x: 0, y: -2, z: 0} along -y
+  nut_h1 = add hex(af: 13, h: nut_h) at {x: 0, y: y_rat, z: 0} along +y
+  nut_ab = add hex(af: 13, h: 2 * nut_h) at {x: 0, y: y_in, z: 0} along +y
+  nut_ec = add hex(af: 13, h: 2 * nut_h) at {x: 0, y: y_e, z: 0} along -y
+  wash  = add cylinder(d: 16, h: 1.6) at {x: 0, y: y_arm, z: 0} along -y
+  nut_d = add hex(af: 13, h: 8) at {x: 0, y: y_arm - 1.6, z: 0} along -y
+}
+part pivot_rod reference {
+  rod  = cylinder(d: 8, h: 103) at {x: px, y: 11, z: pz} along -y
+  back_ = add cylinder(d: 16, h: 1.6) at {x: px, y: 0, z: pz} along +y
+  nut1 = add hex(af: 13, h: 8) at {x: px, y: 1.6, z: pz} along +y
+  nut2 = add hex(af: 13, h: nut_h) at {x: px, y: y_in + 0.6, z: pz} along +y
+}
+part grip_rod reference {
+  rod  = cylinder(d: 8, h: 99) at {x: crank_r, y: y_crank - 0.2, z: 0} along -y
+  nut1 = add hex(af: 13, h: 8) at {x: crank_r, y: y_crank - 8.3, z: 0} along +y
+  nut2 = add hex(af: 13, h: nut_h) at {x: crank_r, y: y_arm, z: 0} along -y
+  wash = add cylinder(d: 16, h: 1.6) at {x: crank_r, y: y_grip - grip_l + 11 - 0.4, z: 0} along -y
+  nut3 = add hex(af: 13, h: 8) at {x: crank_r, y: y_grip - grip_l + 9, z: 0} along -y
+}
+part strap reference {
+  low  = box(x: 88, y: 2, z: strap_w) at {x: 0, y: y_back - 1, z: strap_lo - strap_w / 2}
+  high = add box(x: 88, y: 2, z: strap_w) at {x: 0, y: y_back - 1, z: strap_hi - strap_w / 2}
+}
+
+assembly {
+  crank hinge +y at {x: 0, z: 0} continuous "clockwise hoists"
+  axle with crank
+  drum with crank
+  grip_rod with crank
+  grip hinge +y at {x: crank_r, z: 0} on crank continuous "grip spins in the hand"
+  // lift of the pawl over one tooth, worked out from both outlines; then it drops behind the tooth
+  pawl hinge -y at {x: px, z: pz} follows drum steps [for k in 0..teeth - 1, j in 1..9: [(k + [0, 0.2, 0.3, 0.4, 0.6, 0.8, 0.95, 0.972, 0.985][j]) * pitch, [0, 1.1, 2.5, 3.6, 5.2, 6.2, 6.7, 6.8, 0][j]]]
+}
+
+hardware 608 ball bearing x1 at frame.seat_b
+hardware 608 ball bearing x1 at frame.seat_f
+hardware "M8 threaded rod: 124 mm axle, 103 mm pawl pivot, 99 mm grip" x3
+hardware "M8 hex nut" x7
+hardware "M8 nylon insert lock nut" x4
+hardware "M8 washer" x3
+hardware "25 mm webbing strap with cam buckle, 1.5 m" x2
+hardware "3 mm cord, 6 m" x1
+
+// Loads: a 100 N lean on the crank, a snatch of 5 times the feeder's pull on the ratchet
+fixed frame.ridge.side(3)
+fixed drum.bore, drum.nut_a
+fixed pawl.bore
+fixed crank.drive
+let snatch = feeder_kg * 9.81 * 5
+loadcase lean {
+  load 180 N on frame.seat_f.bore toward -z
+  load 80 N on frame.seat_b.bore toward +z
+  load 100 N on crank.arm.top within x 75..97 toward -z height 45 mm
+}
+loadcase jerk {
+  load (snatch) N on frame.pivot toward -x
+  load (snatch) N on frame.seat_f.bore, frame.seat_b.bore toward +z
+  load (snatch) N on drum.ratchet.side(1) toward +x
+  load (snatch) N on pawl.arm.side(1) toward -x
+}
+check safety_factor(frame) >= 3
+check safety_factor(drum) >= 3
+check safety_factor(pawl) >= 3
+check safety_factor(crank) >= 3
+check deflection(frame) <= 1 mm
+
+// Cord: loosely wound (60 % full) it stays 5 mm inside the flanges
+let r0 = core_d / 2
+let r1 = flange_d / 2 - 5
+let room_v = 2 * pi * ((core_w - r0) * (r1 * r1 - r0 * r0) / 2 + (r1 * r1 * r1 - r0 * r0 * r0) / 3)
+check room_v * 0.6 >= cord_len * pi / 4 * cord_d * cord_d
+check feeder_kg * 9.81 * r1 / crank_r <= 25      // N at the grip
+check single_solid(frame)
+check single_solid(drum)
+check single_solid(pawl)
+check single_solid(crank)
+check min_wall(frame) >= 1.6
+check gap(frame, drum) >= 2
+check gap(trunk, axle) >= 5
+check gap(trunk, pivot_rod) >= 2
+check gap(strap, drum) >= 3
+check gap(strap, pawl) >= 3
+
+accept W0577 axle "the rod is threaded in through the front bearing, its nuts going on inside the frame"
+accept W0577 pivot_rod "goes in from the back; sleeve, pawl and inner nut go on as it passes the gap"
+accept W0577 grip_rod "nuts go on after the rod is through"
+
+variant thin_trunk { trunk_d: 200 }
+variant thick_trunk { trunk_d: 300 }

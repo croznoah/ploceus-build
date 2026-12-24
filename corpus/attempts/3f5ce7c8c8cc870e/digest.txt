@@ -1,0 +1,42 @@
+honeycomb_tray: A5 desk tray with a honeycomb floor that lets dust through
+built in 671 ms, 1 part, 1 error, 0 warnings; 6 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0308 tray.foot (each with its fix under `problems` at the end)
+
+part tray (PLA): 210 x 148 x 25 mm (x -105..105, y -74..74, z 0..25), 71,133 mm³, 1621 faces, keeps 700.3 ml of water standing after a rinse (25 mm deep), 263 holes or loops through
+  body    rounded_box 210x148x25 r10                          +774,854 mm³  [x -105..105, y -74..74, z 0..25]
+  cavity  pocket inset 2.4 on body.top                        −674,706 mm³  [x -102.6..102.6, y -71.6..71.6, z 2..25]
+  comb    hex af8 on cavity.floor through x263               −29,153.9 mm³  [x -91.22..91.22, y -64..64, z 0..2]
+  root    fillet 1.5 on 8 edges                                 +329.1 mm³
+  rim     fillet 0.8 on 16 edges (8 along `body`, 8 along `cavity`)      −189.9 mm³
+  foot    chamfer                                           FAILED (see problems)
+
+checks
+  pass  single_solid(tray)  [C0101]
+  pass  min_wall(tray) >= 1.6  (min_wall(tray) is 2 mm, between `comb.side(1)[1]` and `comb.side(4)[14]` near (-81.9, -58.2, 0.7))  [C0201]
+  pass  width(tray) == 210  (width(tray) is 210 mm)  [C0204]
+  pass  depth(tray) == 148  (depth(tray) is 148 mm)  [C0205]
+  pass  height(tray) == 25  (height(tray) is 25 mm)  [C0206]
+  pass  fits_bed(tray, bed: size(220, 220, 250))  [C0102]
+note[N0101] hollows open to the top with nothing modelled in them: `tray.cavity` 205.2 x 143.2 x 23 mm. If one holds something, compare its real size with these, or model it there as a `reference` part so the build checks the fit
+note[N0604] print: `tray` lies on its -z side as modelled: 210 x 148 x 25 mm, 16415.2 mm² on the bed; needs no support
+note[N0602] material: `tray` PLA 88.2 g solid, about 88.2 g printed, 29.57 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0702] water: `tray` fills with up to 678.55 ml in 1 basin(s), 678.55 ml stays after draining: basin 1 on `tray.cavity.floor`: 678.55 ml, 23 mm deep, lowest at (-97.1, -69.2, 2); overflows at (98.2, 71.5, 25) off the part near (94, -73.4, 25) over `tray.rim.face`; no drain: it holds it all (a drain hole at (-97.1, -69.2, 2) or a floor sloping to an edge empties it); the hole near (-88.7, -64.0, 2.0) mm reaches … [more: --detail N0702]
+
+problems
+error[E0308] tray.foot: face `body.bottom` has no `.outer` (`body.bottom` faces -z)
+  --> design.weave:22:32
+   |  foot   = chamfer body.bottom.outer 0.5
+   |                               ^^^^^
+   = fix: the edges round it are `body.bottom.edges`
+end: 1 error, 0 warnings; 6 checks pass; first error[E0308] tray.foot; fix: the edges round it are `body.bottom.edges`; all of them, with fixes, under `problems` above
+honeycomb_tray: A5 desk tray with a honeycomb floor that lets dust through
+built in 654 ms, 1 part, 1 error, 0 warnings; 6 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0308] tray.foot: face `body.bottom` has no `.outer` (`body.bottom` faces -z)
+  --> design.weave:22:32
+   |  foot   = chamfer body.bottom.outer 0.5
+   |                               ^^^^^
+   = fix: the edges round it are `body.bottom.edges`
+wrote a.png (2 views, drawn on the CPU in 82 ms)
+wrote b.png (1 view, drawn on the CPU in 82 ms)

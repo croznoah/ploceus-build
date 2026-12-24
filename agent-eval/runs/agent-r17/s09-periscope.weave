@@ -1,0 +1,114 @@
+design periscope "Kids' periscope, 45 cm, two 60 x 80 x 3 mm mirrors, turning top, snaps together without glue"
+
+param height   = 450 in 400..460 @user "Overall height"
+param mirror_w = 60 in 58..60 @user "Mirror width"
+param mirror_l = 80 in 78..80 @user "Mirror length, along the 45 degree slope"
+param mirror_t = 3 in 2..3 @user "Mirror thickness"
+param side     = 74 in 74..80 "Outside of the square tube"
+param wall     = 2 in 2..3
+param turn_gap = 0.3 in 0.2..0.5 @user "Turning joint clearance per side: more if it turns stiffly"
+
+let cap_t  = 2.4
+let inner  = side - 2*wall
+let zc     = 38                          // mirror centre above the end of the periscope
+let joint  = 206                         // the head sits and turns here
+let neck_h = 30
+let bore_r = 34                          // round bore in the head
+let neck_r = bore_r - turn_gap
+let half   = mirror_l/2 * sqrt(0.5)      // half the mirror's length, seen level
+let back   = mirror_t * sqrt(2)          // glass thickness, measured upright
+let base_z = zc - back                   // the ramp is z = y + base_z
+let lo     = 0.4 - 2*half + zc           // end stops: lines y + z = lo / hi
+let hi     = 2*half + zc + 0.4
+
+// Outlines seen from the side. q = 1, o = 0: the bottom end. q = -1, o = height: the top end, turned over.
+let glass(q, o) = polygon([q*(-half), o + q*(zc - half)], [q*(half), o + q*(zc + half)], [q*(half + back/2), o + q*(zc + half - back/2)], [q*(-half + back/2), o + q*(zc - half - back/2)], h: mirror_w)
+let ramp(q, o, w) = polygon([q*(-34.5), o + q*2], [q*34.5, o + q*2], [q*34.5, o + q*(hi - 29)], [q*29, o + q*(hi - 29)], [q*((hi - base_z)/2), o + q*((hi + base_z)/2)], [q*((lo - 0.8 - base_z)/2), o + q*((lo - 0.8 + base_z)/2)], [q*(-29), o + q*(lo - 0.8 + 29)], [q*(-34.5), o + q*(lo - 0.8 + 29)], h: w)
+let cheek(q, o, w) = polygon([q*(-34.5), o + q*2], [q*34.5, o + q*2], [q*34.5, o + q*(zc + 26)], [q*27, o + q*(zc + 26)], [q*(-29), o + q*(zc - 30)], [q*(-34.5), o + q*(zc - 30)], h: w)
+let rail(q, o) = polygon([q*(-26), o + q*(zc - 25.6)], [q*26, o + q*(zc + 26.4)], [q*26, o + q*(zc + 31)], [q*(-26), o + q*(zc - 21)], h: inner/2 - 28 + 0.5)
+
+// Snap arm of a cap, seen from the front; m = 1 right, -1 left. Its nose sits in the tube's side window.
+let nose_x = inner/2 - 0.4
+let clip(q, o, m) = polygon([m*(nose_x - 2.1), o + q*2], [m*nose_x, o + q*2], [m*nose_x, o + q*22], [m*(nose_x + 1.6), o + q*22.4], [m*(nose_x + 1.6), o + q*24], [m*nose_x, o + q*27.5], [m*(nose_x - 2.1), o + q*27.5], h: 12)
+
+// Eye and view openings: sloped shoulders, so they print without support
+let view(q, o) = polygon([-20, o + q*11], [20, o + q*11], [28, o + q*19], [28, o + q*57], [7, o + q*78], [-7, o + q*78], [-28, o + q*57], [-28, o + q*19], h: wall + 1)
+
+part lower material PETG color "#f2b51d" {
+  shell   = rounded_box(side, side, h: joint - cap_t, r: 6) at {x: 0, y: 0, z: cap_t}
+  neck    = add cylinder(r: neck_r, h: neck_h + 1) at {x: 0, y: 0, z: joint - 1}
+  bead    = add revolve(polygon([neck_r - 1, joint + 23.8], [neck_r, joint + 23.8], [neck_r + 1, joint + 24.8], [neck_r + 1, joint + 25.4], [neck_r, joint + 26.9], [neck_r - 1, joint + 26.9])) at {x: 0, y: 0, z: 0}
+  room    = cut rounded_box(inner, inner, h: joint - 20 - cap_t, r: 4) at {x: 0, y: 0, z: cap_t}
+  funnel  = cut loft(rect(inner, inner, r: 4), circle(d: 2*neck_r - 4.4), h: 20) at {x: 0, y: 0, z: joint - 20}
+  bore    = cut cylinder(r: neck_r - 2.2, h: neck_h + 1) at {x: 0, y: 0, z: joint}
+  slits   = cut box(2, 12, h: 30) at {x: 0, y: neck_r, z: joint + 6} repeat 12 around z
+  rail_l  = add rail(1, 0) at {x: -inner/2 - 0.5, y: 0, z: 0} along +x
+  rail_r  = add rail(1, 0) at {x: 28, y: 0, z: 0} along +x
+  eye     = cut view(1, 0) at {x: 0, y: -side/2 + wall + 0.5, z: 0} along -y
+  catches = cut box(x: side + 10, y: 13, z: 6.4) at {x: 0, y: 8, z: 21.7}
+  soft    = chamfer edges(shell.side(-y), eye) 0.8
+  seam    = chamfer edges(shell.top, shell) 0.6
+}
+
+part head material PETG color "#e4572e" print: flipped {
+  shell   = rounded_box(side, side, h: height - cap_t - joint, r: 6) at {x: 0, y: 0, z: joint}
+  bore    = cut cylinder(r: bore_r, h: neck_h + 1) at {x: 0, y: 0, z: joint}
+  groove  = cut revolve(polygon([bore_r - 1, joint + 22.8], [bore_r, joint + 23.8], [bore_r + 1, joint + 24.8], [bore_r + 1, joint + 25.8], [bore_r, joint + 27.3], [bore_r - 1, joint + 27.3])) at {x: 0, y: 0, z: 0}
+  lead    = cut cone(2*bore_r + 2, 2*bore_r, h: 1.5) at {x: 0, y: 0, z: joint}
+  funnel  = cut loft(circle(r: bore_r), rect(inner, inner, r: 4), h: 20) at {x: 0, y: 0, z: joint + neck_h + 1}
+  room    = cut rounded_box(inner, inner, h: height - cap_t - joint - neck_h - 21, r: 4) at {x: 0, y: 0, z: joint + neck_h + 21}
+  rail_l  = add rail(-1, height) at {x: -inner/2 - 0.5, y: 0, z: 0} along +x
+  rail_r  = add rail(-1, height) at {x: 28, y: 0, z: 0} along +x
+  window  = cut view(-1, height) at {x: 0, y: side/2 + 0.5, z: 0} along -y
+  catches = cut box(x: side + 10, y: 13, z: 6.4) at {x: 0, y: -8, z: height - 28.1}
+  soft    = chamfer edges(shell.side(+y), window) 0.8
+  seam    = chamfer edges(shell.bottom, shell) 0.6
+}
+
+// Two equal end caps: each carries a mirror on a 45 degree ramp and clicks into the tube.
+for i, q in [1, -1] {
+  let o = if q > 0 then 0 else height
+  part cap[i] material PETG color "#2b6cb0" print: plate.bottom {
+    plate  = rounded_box(side, side, h: cap_t, r: 6) at {x: 0, y: 0, z: o} along [0, 0, q]
+    ribs   = add ramp(q, o, 2.4) at [{x: -23.2, y: 0, z: 0}, {x: -1.2, y: 0, z: 0}, {x: 20.8, y: 0, z: 0}] along +x
+    cheeks = add cheek(q, o, 2) at [{x: -mirror_w/2 - 2.4, y: 0, z: 0}, {x: mirror_w/2 + 0.4, y: 0, z: 0}] along +x
+    spring = cut box(x: side, y: 20, z: 70) at [{x: -side/2 - 30.2, y: q*8, z: if q > 0 then cap_t else o - cap_t - 70}, {x: side/2 + 30.2, y: q*8, z: if q > 0 then cap_t else o - cap_t - 70}]
+    rear   = add box(x: mirror_w + 4, y: 2.4, z: hi - 30) at {x: 0, y: q*33.3, z: if q > 0 then 1 else o - 1 - (hi - 30)}
+    front  = add box(x: mirror_w + 4, y: 2, z: lo + 26) at {x: 0, y: q*(-33.5), z: if q > 0 then 1 else o - 1 - (lo + 26)}
+    arm_r  = add clip(q, o, 1) at {x: 0, y: q*8 + 6, z: 0} along -y
+    arm_l  = add clip(q, o, -1) at {x: 0, y: q*8 + 6, z: 0} along -y
+    soft   = chamfer plate.bottom.edges 0.8
+  }
+  part mirror[i] reference material Glass {
+    glass = glass(q, o) at {x: -mirror_w/2, y: 0, z: 0} along +x
+  }
+}
+
+assembly {
+  head hinge +z at {x: 0, y: 0, z: joint} continuous "turn the top left and right"
+  cap[2] with head
+  mirror[2] with head
+}
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250) }
+
+// The cap's snap arms bend this far each time a cap goes in or out
+fixed cap[1].plate.bottom
+loadcase click { load 1.2 mm on cap[1].arm_r.side(4) toward -x }
+
+check flex_strain(cap[1], case: click) <= 0.02
+for i in [1, 2] {
+  check single_solid(cap[i])
+  check min_wall(cap[i]) >= 1.6
+}
+check single_solid(lower)
+check single_solid(head)
+check min_wall(lower) >= 1.6
+check min_wall(head) >= 1.6
+check fits_bed(lower)
+check fits_bed(head)
+
+accept W0754 lower "printed with a brim in the slicer"
+accept W0754 head "printed with a brim in the slicer"
+accept W0577 mirror[1] "the mirror lifts off its ramp at 45 degrees, before the cap goes into the tube"
+accept W0577 cap[1] "snaps in: its two arms bend 1.2 mm, 0.7 % strain; press both noses in through the side windows to take it out"

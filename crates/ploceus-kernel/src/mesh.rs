@@ -1029,6 +1029,18 @@ fn triangulate_face(
                 w.inside(q) && w.clear_by(q, 1e-2)
             })
     };
+    // The same for a point of the grid or of the refinement, which must not come to lie past the
+    // curve the outline's chords stand for: one scale for a whole face says too much where the
+    // surface is narrower than elsewhere (the end of an ellipsoid), so near the outline the
+    // surface's own there is taken. (Points past it hung 0.12 mm below the flat foot of a figure
+    // cut off level, at a tolerance of 0.05.)
+    let clear_of_curve = |uv: Vec2, gap: f64| {
+        clear_inside(uv, gap)
+            && (bnd.clear_by(uv, 8.0 * gap) || {
+                let (du, dv) = s.derivs(uv.x, uv.y);
+                bnd.clear_there(uv, gap, 8.0 * gap, (du.length(), dv.length()))
+            })
+    };
     let mut crossed: Vec<(u32, usize)> = Vec::new();
     // How often the outline runs along each side of it (by the triangulation's points).
     let mut sides: HashMap<(usize, usize), u32> = HashMap::new();
@@ -1161,7 +1173,7 @@ fn triangulate_face(
                         lo.y + (hi.y - lo.y) * j as f64 / nv as f64,
                     ),
                 };
-                if clear_inside(uv, max_edge.map_or(params.chord_tol, |h| 0.35 * h)) {
+                if clear_of_curve(uv, max_edge.map_or(params.chord_tol, |h| 0.35 * h)) {
                     let id = mesh.push(s.eval(uv.x, uv.y));
                     let _ = cdt.insert(V {
                         p: scale(uv),
@@ -1221,7 +1233,7 @@ fn triangulate_face(
                 let vs = tri.vertices().map(|h| *h.data());
                 let c = (vs[0].uv + vs[1].uv + vs[2].uv) / 3.0;
                 let g = (mesh.at(vs[0].id) + mesh.at(vs[1].id) + mesh.at(vs[2].id)) / 3.0;
-                if s.eval(c.x, c.y).distance(g) > params.chord_tol && clear_inside(c, 1e-3) {
+                if s.eval(c.x, c.y).distance(g) > params.chord_tol && clear_of_curve(c, params.chord_tol) {
                     adds.push(c);
                 }
             }
@@ -1839,6 +1851,24 @@ impl Boundary {
             }
         }
         true
+    }
+
+    /// Whether every boundary segment within `reach` of `p` (in the face's scaled units) is
+    /// farther than `gap` from it where one unit of u and of v are `there` long.
+    fn clear_there(&self, p: Vec2, gap: f64, reach: f64, there: (f64, f64)) -> bool {
+        let ps = v2(p.x * self.su, p.y * self.sv);
+        let k = (there.0 / self.su.max(1e-12), there.1 / self.sv.max(1e-12));
+        let here = |q: Vec2| v2(q.x * k.0, q.y * k.1);
+        let g = &self.cells;
+        let ny = g.by.n;
+        (g.bx.bin(ps.x - reach)..=g.bx.bin(ps.x + reach)).all(|x| {
+            (g.by.bin(ps.y - reach)..=g.by.bin(ps.y + reach)).all(|y| {
+                g.items[x * ny + y].iter().all(|&i| {
+                    let (a, c) = self.scaled[i as usize];
+                    seg_dist(here(a), here(c), here(ps)) > gap
+                })
+            })
+        })
     }
 }
 

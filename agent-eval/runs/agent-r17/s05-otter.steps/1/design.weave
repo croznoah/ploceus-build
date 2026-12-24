@@ -1,0 +1,41 @@
+design otter_tealight "Otter on its back holding an LED tea light on its belly"
+
+param light_d = 39 in 36..41 "tea light diameter"
+param light_h = 16 in 12..20 "tea light height without flame"
+param play = 0.4 in 0.2..0.8 "gap round the light, each side"
+param seat_z = 27 in 24..29 "height of the seat floor"
+let light_x = 3
+
+part tealight reference color "#f4efe2" {
+  cup   = cylinder(d: light_d, h: light_h) at {x: light_x, y: 0, z: seat_z}
+  flame = add ellipsoid(8, 8, h: 18) at {x: light_x, y: 0, z: seat_z + light_h + 6}
+}
+
+part otter material PLA color "#8a5f3f" print: -z {
+  belly  = ellipsoid(88, 64, h: 52) at {x: 0, y: 0, z: 13}
+  head   = add ellipsoid(44, 50, h: 46) at {x: -48, y: 0, z: 13.5}
+  neck   = fillet edges(belly, head) 6
+  tail   = add ellipsoid(56, 25, h: 20) at {x: 42, y: 0, z: 4}
+  rump   = fillet edges(belly, tail) 4
+  feet   = add ellipsoid(14, 20, h: 42) at {x: 35, y: -18, z: 18.5}, {x: 35, y: 18, z: 18.5}
+  arm_r  = add sweep(circle(d: 13), along: path([-19, -20, 25], [-9, -25, 26.5], [3, -26, 29], [13, -22, 34], smooth: true))
+  arm_l  = add sweep(circle(d: 13), along: path([-19, 20, 25], [-9, 25, 26.5], [3, 26, 29], [13, 22, 34], smooth: true))
+  shoulders = add sphere(d: 13.4) at {x: -19, y: -20, z: 25}, {x: -19, y: 20, z: 25}
+  paws   = add sphere(d: 15) at {x: 13, y: -22, z: 34.5}, {x: 13, y: 22, z: 34.5}
+  ears   = add sphere(d: 11) at {x: -58, y: -20, z: 24}, {x: -58, y: 20, z: 24}
+  cheeks = add ellipsoid(15, 16, h: 12) at {x: -41, y: -6, z: 35}, {x: -41, y: 6, z: 35}
+  nose   = add ellipsoid(8, 11, h: 7) at {x: -47.5, y: 0, z: 39}
+  eyes   = add sphere(d: 7) at {x: -54.5, y: -10.5, z: 32.8}, {x: -54.5, y: 10.5, z: 32.8}
+  // toe lines on the soles, which face the tail end
+  toes   = cut box(6, 1.4, h: 16) at [for y in [-21, -15, 15, 21]: {x: 41, y: y, z: 28}]
+  seat   = cut cylinder(d: light_d + 2*play, h: 60) at {x: light_x, y: 0, z: seat_z}
+  flat   = cut box(200, 200, h: 60) at {x: 0, y: 0, z: -60}
+}
+
+check single_solid(otter)
+check min_wall(otter) >= 1.6
+check width(otter) >= 137
+check width(otter) <= 143
+check seated(otter.seat, tealight.cup)
+check looks("top: round head with two ears, two eyes, nose and muzzle, oval body, two arms round a tea light, two feet, tapering tail; side: low animal flat on its back, face, paws and feet pointing up", seen: "top: round head with two ball ears, two eyes, a nose on two cheek pads, oval body with a round seat between two curved arms ending in ball paws, two oval feet with toe lines, tapering tail; side: long low body with a flat underside, muzzle, paws and feet standing up from it")
+accept W0751 otter "small steep patches under arms and ears, about 1 cm2 in all: a few slicer supports"

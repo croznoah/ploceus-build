@@ -110,8 +110,9 @@ static MEMO: LazyLock<Mutex<HashMap<u128, FeaOut>>> = LazyLock::new(|| Mutex::ne
 /// it, not taken from the cache.
 static AHEAD: Mutex<Vec<u128>> = Mutex::new(Vec::new());
 
-/// What gave no result ahead of the build, for want of time though it had the processors for as long
-/// as it might take (how long) or for good, and what to say. It would again, for every check that asks.
+/// What gave no result, ahead of the build or in it, for want of time though it had the processors
+/// for as long as it might take (how long) or for good, and what to say. It would again, for every
+/// check that asks.
 static OUT: Mutex<Vec<Refused>> = Mutex::new(Vec::new());
 
 struct Refused {
@@ -123,8 +124,10 @@ struct Refused {
 }
 
 /// What is known to be said of a run on `part` that may take `budget`, if it gives no result.
+/// (A try started coarser has what the first look left of the same time: a little more or less of it
+/// from one check to the next, and it is the same run.)
 fn refused(key: u128, part: &str, budget: Duration) -> Option<String> {
-    OUT.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|o| o.key == key && o.part == part && o.within >= budget).map(|o| o.why.clone())
+    OUT.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|o| o.key == key && o.part == part && o.within >= budget.mul_f64(0.8)).map(|o| o.why.clone())
 }
 
 /// Forget what ran out of time ahead of an earlier build: this one may have more of the machine.
@@ -1028,7 +1031,8 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         let clock = ploceus_sim::budget::CpuClock::start();
         let r = ploceus_sim::fea::solve(&problem);
         if matches!(r, Err(ploceus_sim::fea::FeaError::OutOfTime { .. } | ploceus_sim::fea::FeaError::Mesh(ploceus_sim::tetmesh::MeshError::Budget { .. }))) {
-            stopped.set((clock.used().busy() == Some(false)).then_some(eff.budget));
+            // (Where processor time is limited there is none to try the same again, busy or not.)
+            stopped.set((clock.used().busy() == Some(false) || super::processor_limited()).then_some(eff.budget));
         }
         // What to do about a run out of time: a longer run, which is there for the asking.
         let longer = if eff.fine { super::short_of_processor() } else { format!("; {LONGER}") };
@@ -1202,7 +1206,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     let failed = || refused(key, &pm.name, eff.budget).map(|why| Err(Failed::Msg(why)));
     let work = || {
         let r = work();
-        if let (Err(Failed::Msg(why)), Some(within), true) = (&r, stopped.get(), ploceus_kernel::par::is_spare()) {
+        if let (Err(Failed::Msg(why)), Some(within)) = (&r, stopped.get()) {
             OUT.lock().unwrap_or_else(|e| e.into_inner()).push(Refused { key, part: pm.name.clone(), within, why: why.clone() });
         }
         r

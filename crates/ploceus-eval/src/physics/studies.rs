@@ -167,6 +167,10 @@ impl Asked<'_, '_> {
                 worst = Some(x);
             }
         }
+        // (Which of them it is comes first: a long line is cut off at its end.)
+        if let Some(w) = worst.as_mut().filter(|_| cases.len() > 1) {
+            w.detail = format!(" in case {}, the worst of {},{}", w.case, cases.len(), w.detail);
+        }
         worst.ok_or_else(|| "no load case".into())
     }
 

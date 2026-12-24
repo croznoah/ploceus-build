@@ -142,7 +142,7 @@ rod      = cylinder(d: 10, h: 100) along +y                        // a first fe
 
 ## One part standing on another
 
-A part's first feature can go on a face of a part written above it: `part phone reference { ph = box(75, 9, h: 150) on stand.slot.floor }` stands the phone on the slot's floor, leaning with it; `part lid material PETG { plate = plate(60, 40, t: 2) on box.body.top }` sits the lid on the box. Any face works, including a polygon's sloped side: a phone leaning on a stand's back rest is `ph = box(75, 9, h: 150) on stand.body.side(3)`. Its later features go on its own faces. The digest says which way the face points, and the gaps note confirms the contact (`stand touches phone over …`).
+A part's first feature can go on a face of a part written above it: `part phone reference { ph = box(75, 9, h: 150) on stand.slot.floor }` stands the phone on the slot's floor, leaning with it; `part lid material PETG { plate = box(60, 40, h: 2) on box.body.top }` sits the lid on the box. Any face works, including a polygon's sloped side: a phone leaning on a stand's back rest is `ph = box(75, 9, h: 150) on stand.body.side(3)`. Its later features go on its own faces. The digest says which way the face points, and the gaps note confirms the contact (`stand touches phone over …`).
 
 ## At another feature
 

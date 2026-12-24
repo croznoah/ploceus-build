@@ -1,0 +1,73 @@
+[
+ {
+  "id": "s01-honeycomb-tray",
+  "kind": "easy",
+  "steps": [
+   "A tray for my desk, A5 size, 25 mm high, with a honeycomb pattern of holes in the bottom so dust falls through. PLA."
+  ]
+ },
+ {
+  "id": "s02-dryer-vent",
+  "kind": "easy",
+  "steps": [
+   "Adapter from a 100 mm dryer hose to a 80 mm wall pipe. The hose goes over it with a clamp, the pipe goes inside it."
+  ]
+ },
+ {
+  "id": "s03-remote-cover",
+  "kind": "medium",
+  "steps": [
+   "The battery cover of my thermostat is lost. The opening is 52 x 31 mm, 1.8 mm deep, with two 6 x 1.5 mm slots along one short side for tabs and a 8 mm wide ledge in the middle of the other short side where a clip snapped in. Can you make a new one?"
+  ]
+ },
+ {
+  "id": "s04-sheet-bracket",
+  "kind": "medium",
+  "steps": [
+   "Bent stainless bracket, 2 mm, to hang a 6 kg air purifier's power brick (170 x 80 x 45 mm, 1.2 kg) under a desk. Two M5 wood screws up into the desk on each side. The brick should slide in from the front. I'll have it laser cut and bent."
+  ]
+ },
+ {
+  "id": "s05-otter",
+  "kind": "medium",
+  "steps": [
+   "A little otter lying on its back holding a tea light (39 mm diameter, 16 mm high) on its belly. About 14 cm long. It's a gift, LED tea light not a real one."
+  ]
+ },
+ {
+  "id": "s06-hand-winch",
+  "kind": "hard",
+  "steps": [
+   "Small hand crank winch for hoisting a bird feeder (3 kg full) up a tree. Clamps with two straps to a trunk 20-30 cm thick. 3 mm cord, 6 m of it. It must not run back when I let go of the crank. Printed in PETG, I have 608 bearings and M8 rod."
+  ]
+ },
+ {
+  "id": "s07-psu-box",
+  "kind": "hard",
+  "steps": [
+   "Case for a bench power supply: Mean Well LRS-150-24 (159 x 97 x 30 mm, loses about 18 W), a buck converter board 60 x 37 x 15 mm with four M3 holes at 52 x 30 mm that loses 6 W, a 71 x 39 mm panel meter cutout, two banana jacks 19 mm apart, an IEC inlet and a switch. Quiet, so no fan if possible. PETG."
+  ]
+ },
+ {
+  "id": "s08-cam-lock",
+  "kind": "medium",
+  "steps": [
+   "Quick release cam lever for my table saw fence: M8 stud sticks up 45 mm, needs about 2 mm of clamping travel and should press with at least 300 N. Aluminium, I mill it myself."
+  ]
+ },
+ {
+  "id": "s09-periscope",
+  "kind": "hard",
+  "steps": [
+   "Kids' periscope, about 45 cm tall, for two 60 x 80 mm mirrors 3 mm thick. The top should turn left and right by hand. My printer is 220 x 220 x 250. Make the pieces fit together without glue."
+  ]
+ },
+ {
+  "id": "s10-edit-spool",
+  "kind": "medium",
+  "steps": [
+   "Spool holder for 1 kg filament spools (200 mm diameter, 53 mm hole, 70 mm wide) that stands on a shelf.",
+   "Nice. Make it hold two spools side by side, and let them roll on 608 bearings."
+  ]
+ }
+]

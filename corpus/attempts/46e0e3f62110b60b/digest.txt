@@ -1,0 +1,89 @@
+spool_holder: shelf stand for a 1 kg filament spool, with a drop-in axle
+built in 505 ms, 3 parts, 1 error, 3 warnings; 6 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 axle.rod.side, W0752 stand, W0520 stand, W0570 axle (each with its fix under `problems` at the end)
+
+part stand (PETG): 98 x 170 x 140.5 mm (x -49..49, y -85..85, z 0..140.5), 222,840 mm³, 70 faces, 7 holes or loops through
+  base     rounded_box 98x170x6 r8                            +99,630.4 mm³  [x -49..49, y -85..85, z 0..6]
+  left     polygon 6 points h9 at … along +x                   +128,808 mm³  [x -49..-40, y -77..77, z 6..140.5]
+  right    polygon 6 points h9 at … along +x                   +128,808 mm³  [x 40..49, y -77..77, z 6..140.5]
+  windows  polygon 4 points h100 at … along +x                −85,415.1 mm³  [x -49..49, y -47.08..47.08, z 18..91.5]
+  opening  rounded_box 60x110x8 r8 at …                       −39,270.4 mm³  [x -30..30, y -55..55, z 0..6]
+  seats    polygon 7 points (3 smooth) h91 at … along +x       −9,108.9 mm³  [x -45.5..45.5, y -15.4..15.4, z 110.1..140.5]
+  screws   hole d4.5 (M4 countersunk, d9.4) on base.top through x4, screw heads on the +z side, screws pointing -z        −613 mm³  [x -29.7..29.7, y -74.7..74.7, z 0..6]
+
+part axle (PETG, printed): 90 x 30 x 30 mm (x -45..45, y -15..15, z 110.15..140.15), 29,300.8 mm³, 8 faces, 1 hole or loop through
+  rod   tube d30/22 at … along +x         +29,405.3 mm³  [x -45..45, y -15..15, z 110.15..140.15]
+  ease  chamfer 0.8 on outside: 4 edges      −104.6 mm³
+
+part spool (reference): 70 x 200 x 200 mm (x -35..35, y -100..100, z 13.65..213.65), 2,044,682 mm³, 4 faces, 1 hole or loop through
+  reel  tube d200/53 at … along +x    +2,044,682 mm³  [x -35..35, y -100..100, z 13.65..213.65]
+
+checks
+  skip  assembly_safety(stand) >= 3  (nothing is held and loaded: `fixed base.<feature>.<face>` and `load 20 N on lid.<feature>.<face>`)  [C0439]
+  pass  single_solid(stand)  [C0101]
+  pass  min_wall(stand) >= 3  (min_wall(stand) is 3.5 mm, between `base.side(+x)` and `seats.floor` near (47.3, 10.4, 114.2))  [C0201]
+  pass  min_wall(axle) >= 3  (min_wall(axle) is 4 mm, between `rod.outside` and `rod.bore` near (-14.7, -2.8, 112.4))  [C0201]
+  pass  gap(spool, stand) >= 4  (gap(spool, stand) is 5 mm at the closest, near (-37.5, 21.6, 129.1), between `spool.reel` and `stand.left`)  [C0202]
+  pass  tip_angle(stand, with: …) >= 20  (tip_angle(stand, with: …) is 25.6 deg)  [C0210]
+  pass  fits_bed(stand, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `axle` slide along +z, 0..120 mm: see W0570
+note[N0300] motion: `spool` hinge about +x through (0, 0, 113.65), 0..360° on `axle`: moves freely, hits nothing
+note[N0200] screws: M4 through `stand.screws` x4 go into nothing in the design (as screws into a wall should); `spool` sits over 4 of 4 (33.005 mm out), so drive them before it goes on
+note[N0102] stands on the table (z 0) on: `stand.base` within x -49..49, y -85..85; `stand.opening` within x -30..30, y -55..55; `stand.screws` (4 copies) within x -27.2..27.3, y -72.2..72.2
+note[N0202] bill of materials: make stand (283 g PETG, 222.8 cm³), axle (37.2 g PETG, 29.3 cm³); not made here (reference) spool
+note[N0110] gaps between parts: `stand` to `spool` 5 mm at the closest, near (-37.5, 22.4, 131.1); `axle` touches `spool` over x -35..35, y -1.5..1.3, z 140.1
+note[N0610] print: `stand` (426.3 mm²) has no `print:`, so it is judged lying as modelled (-z down), where it needs support: add `print: auto` to it to have a side picked, or `print: <side>`
+note[N0604] print: `stand` lies on its -z side as modelled: 98 x 170 x 140.5 mm, 9997.3 mm² on the bed; needs support under 1 face (426.3 mm²): `windows.side(3)` a flat underside bridging 23.7 mm, more than the 15 mm the material spans, 426.3 mm² at [x -49..49, y -11.8..11.8, z 91.5]
+note[N0604] print: `axle` lies on its -x side (`print: -x`): 30 x 30 x 90 mm, 195.5 mm² on the bed; needs no support
+note[N0602] material: `stand` PETG 283 g solid, about 283 g printed, 92.65 m of filament; `axle` PETG 37.2 g solid, about 37.2 g printed, 12.18 m of filament; in all PETG 320.2 g, 104.83 m (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `assembly_safety(stand) >= 3`; each says which tier answered it
+note[N0703] balance: `spool` (1.25 kg) runs true: its centre of mass is on its axis, inertia 6683728 g·mm² about it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    rests on stand.base.bottom on `stand` (9,996.4 mm², 1 face, facing -z)
+
+problems
+error[E0641] `axle.rod.side`: `axle.rod` has no face `side`
+  --> design.weave:51:14
+   |  load 40 N on axle.rod.side toward -z
+   |               ^^^^^^^^^^^^^
+   = fix: its faces are: axle.rod.bore, axle.rod.bottom, axle.rod.outside, axle.rod.top
+warning[W0752] stand: `stand` lying on its -z side bridges too far: `windows.side(3)` a flat underside bridging 23.7 mm, more than the 15 mm the material spans, 426.3 mm² at [x -49..49, y -11.8..11.8, z 91.5] (`windows.side(3)` faces -z)
+  --> design.weave:26:6
+   |  part stand material PETG {
+   |       ^^^^^
+   = fix: `windows` is the slot `spool` runs along as `axle` slides (its slide joint), so narrowing it or a rib across it would stop it: keep the slot and split `left` (with `windows`) into a part of its own lying on its -x side, so `windows` is a vertical through-cut (`part stand_left material PETG print: -x { … }`, and `stand_left with stand` in the assembly); or give its roof a 45 degree point, which over 23.7 mm rises 11.9 mm; else support it in the slicer and clear the slot out for `spool` (the material spans 15 mm)
+warning[W0520] parts `stand` and `axle` overlap: 16.004 mm³ of both, within x -44.4..44.4, y -14.91..14.91, z 116.766..123.506
+  --> design.weave:36:6
+   |  part axle material PETG print: -x {
+   |       ^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0570] axle: `axle` runs into `stand` from 0 mm to 0.38 mm, free again after (16 mm³ at most): `axle.rod`, `axle.ease` against `stand.seats`, `stand.right` within [x 40..44.39, y -14.91..-12.44, z 116.77..123.51]; `axle.rod`, `axle.ease` against `stand.seats`, `stand.right` within [x 40..44.39, y 12.44..14.91, z 116.77..123.51]; `axle.rod`, `axle.ease` against `stand.seats`, `stand.left` within [x -44.39..-40, y -14.91..-12.44, z 116.77..123.51] and 1 more; not a snap: they are in contact from the start of its range (0 mm), so there is no free side before a catch
+  --> design.weave:46:3
+   |  axle slide +z range [0, 120] "lift out to change spool"
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: if `stand` is fixed to `axle` (screwed to it, sitting in it) and moves with it, say so in the assembly: `stand with axle`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+end: 1 error, 3 warnings; 6 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] axle.rod.side; fix: its faces are: axle.rod.bore, axle.rod.bottom, axle.rod.outside, axle.rod.top; all of them, with fixes, under `problems` above
+spool_holder: shelf stand for a 1 kg filament spool, with a drop-in axle
+built in 390 ms, 3 parts, 1 error, 3 warnings; 6 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0641] `axle.rod.side`: `axle.rod` has no face `side`
+  --> design.weave:51:14
+   |  load 40 N on axle.rod.side toward -z
+   |               ^^^^^^^^^^^^^
+   = fix: its faces are: axle.rod.bore, axle.rod.bottom, axle.rod.outside, axle.rod.top
+warning[W0752] stand: `stand` lying on its -z side bridges too far: `windows.side(3)` a flat underside bridging 23.7 mm, more than the 15 mm the material spans, 426.3 mm² at [x -49..49, y -11.8..11.8, z 91.5] (`windows.side(3)` faces -z)
+warning[W0520] parts `stand` and `axle` overlap: 16.004 mm³ of both, within x -44.4..44.4, y -14.91..14.91, z 116.766..123.506
+warning[W0570] axle: `axle` runs into `stand` from 0 mm to 0.38 mm, free again after (16 mm³ at most): `axle.rod`, `axle.ease` against `stand.seats`, `stand.right` within [x 40..44.39, y -14.91..-12.44, z 116.77..123.51]; `axle.rod`, `axle.ease` against `stand.seats`, `stand.right` within [x 40..44.39, y 12.44..14.91, z 116.77..123.51]; `axle.rod`, `axle.ease` against `stand.seats`, `stand.left` within [x -44.39..-40, y -14.91..-12.44, z 116.77..123.51] and 1 more; not a snap: they are in contact from the start of its range (0 mm), so there is no free side before a catch
+wrote o.png (4 views, drawn on the CPU in 221 ms)
+wrote p.png (4 views, drawn on the CPU in 134 ms)
+wrote q.png (4 views, drawn on the CPU in 95 ms)
+~/Documents/ploceus-agent-tests/rounds/agent-r17/kit/skills/ploceus-params/SKILL.md:40:- `tip_angle(part)`, `tip_angle(part, with: phone)` or `with: [a, b]`: how far it can be tilted before it falls over, standing as modelled on its lowest points, with what it holds (reference parts) co
+~/Documents/ploceus-agent-tests/rounds/agent-r17/kit/skills/ploceus-params/SKILL.md:57:  - To have it *placed* where it comes to rest, write `dropped` on it: `part phone reference dropped { … }`, modelled close to where and how it will rest, touching nothing, after the parts it lands on
+~/Documents/ploceus-agent-tests/rounds/agent-r17/kit/skills/ploceus-params/SKILL.md:142:check assembly_safety(arm) >= 2                     // with the parts it is screwed to or lies on
+~/Documents/ploceus-agent-tests/rounds/agent-r17/kit/skills/ploceus-sheet/SKILL.md:87:check assembly_safety(shelf) >= 2
+~/Documents/ploceus-agent-tests/rounds/agent-r17/kit/skills/ploceus-sims/SKILL.md:90:  check assembly_safety(arm) >= 2              only one of them needs `fixed`
+~/Documents/ploceus-agent-tests/rounds/agent-r17/kit/skills/ploceus-sims/SKILL.md:145:  check tip_angle(stand, pose: "arm=90") >= 15 deg     posed by the joints
+~/Documents/ploceus-agent-tests/rounds/agent-r17/kit/skills/ploceus-sims/SKILL.md:146:  check tip_angle(stand, case: phone) >= 10 deg        with a load case's forces

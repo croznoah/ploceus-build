@@ -1,0 +1,113 @@
+design spool_holder "shelf stand for two 1 kg filament spools side by side, each rolling on two 608 bearings"
+
+// the spools (both the same size)
+param spool_d = 200 in 150..210
+param spool_hole = 53 in 48..60
+param spool_w = 70 in 40..84
+// the rolling parts
+param plug_fit = 0.6 in 0.3..1.5   // how much smaller the plug is than the spool's hole
+param plug_l = 14 in 10..18        // how far a plug goes into the spool
+param flange_t = 3 in 2.4..5
+param spacer_l = 5 in 4..8
+param rod_d = 8                    // the bore of a 608
+// the stand
+param under_gap = 8 in 5..20       // free room under the spools
+param upright_t = 9 in 7..14
+param seat_depth = 5.5 in 4..7     // how far the rod goes into each upright
+param depth = 170 in 140..200
+param base_t = 6 in 5..10
+
+let pack = spool_w + 2*flange_t             // a spool with its two plugs
+let inner = 2*pack + 3*spacer_l + 1         // 1 mm of play along the rod
+let width = inner + 2*upright_t
+let rod_l = inner + 2*seat_depth - 1
+let plug_d = spool_hole - plug_fit
+let mid = (pack + spacer_l)/2               // middle of each spool, from x = 0
+let axle_z = base_t + under_gap + spool_d/2 + plug_fit/2
+let top_z = axle_z + 14
+let slot_w = rod_d + 0.4
+let slot_z = axle_z + 0.16
+let upright = polygon([-depth/2 + 8, 0], [depth/2 - 8, 0], [depth/2 - 8, base_t + 4, r: 6], [22, top_z, r: 6], [-22, top_z, r: 6], [-depth/2 + 8, base_t + 4, r: 6])
+let window = polygon([-50, base_t + 12, r: 5], [50, base_t + 12, r: 5], [16, axle_z - 36, r: 5], [0, axle_z - 18, r: 2], [-16, axle_z - 36, r: 5])   // pointed top prints without support
+let slot_in = polygon([-slot_w/2, slot_z], [slot_w/2, slot_z], [slot_w/2, top_z - 5], [slot_w/2 + 5, top_z + 1], [-slot_w/2 - 5, top_z + 1], [-slot_w/2, top_z - 5])   // flared mouth
+let faces = [-mid - pack/2, -mid + pack/2, mid - pack/2, mid + pack/2]
+let dirs = [1, -1, 1, -1]
+
+part stand material PETG print: -z {
+  base = rounded_box(width, depth, h: base_t, r: 8)
+  left = add upright(h: upright_t) at {x: -width/2, y: 0, z: 0} along +x
+  right = add upright(h: upright_t) at {x: inner/2, y: 0, z: 0} along +x
+  windows = cut window(h: width + 2) at {x: -width/2 - 1, y: 0, z: 0} along +x
+  openings = cut rounded_box(inner/2 - 20, depth - 60, h: base_t + 2, r: 8) at [{x: -inner/4, y: 0, z: -1}, {x: inner/4, y: 0, z: -1}]
+  seats = cut cylinder(d: slot_w, h: inner + 2*seat_depth) at {x: -inner/2 - seat_depth, y: 0, z: slot_z} along +x
+  mouths = cut slot_in(h: inner + 2*seat_depth) at {x: -inner/2 - seat_depth, y: 0, z: 0} along +x
+  screws = cut hole(M4 countersunk) on base.top at [[-60, depth/2 - 15], [60, depth/2 - 15], [-60, 15 - depth/2], [60, 15 - depth/2]] through
+}
+
+// bought: 8 mm smooth steel rod, cut to length
+part rod material steel made: machined {
+  bar = cylinder(d: rod_d, h: rod_l) at {x: -rod_l/2, y: 0, z: axle_z} along +x
+}
+
+// four alike: flange outside the spool, a 608 pressed in from the flange side
+for i in 1..4 {
+  part plug[i] material PETG print: flange.bottom {
+    flange = cylinder(d: spool_hole + 11, h: flange_t) at {x: faces[i], y: 0, z: axle_z} along [dirs[i], 0, 0]
+    barrel = add cylinder(d: plug_d, h: plug_l) on flange.top
+    lead = chamfer edges(barrel.top, barrel) 1.5
+    seat = cut hole(608 ball bearing) on flange.bottom
+    // the shoulder behind the bearing: 1 mm flat for its outer ring, then a cone that prints unsupported
+    relief = cut cone(20, 14, h: 3) at {x: faces[i] + dirs[i]*7, y: 0, z: axle_z} along [dirs[i], 0, 0]
+    bore = cut cylinder(d: 14, h: plug_l + flange_t + 2) at {x: faces[i] - dirs[i], y: 0, z: axle_z} along [dirs[i], 0, 0]
+    ease = chamfer edges(flange.bottom, seat.bore) 0.4
+  }
+}
+
+// between the inner rings: keeps the plugs in the spools and the spools apart
+for i in 1..3 {
+  part spacer[i] material PETG print: -x {
+    ring = tube(od: 11.5, id: rod_d + 0.4, h: spacer_l) at {x: (i - 2)*(pack + spacer_l) - spacer_l/2, y: 0, z: axle_z} along +x
+    foot = chamfer edges(ring.bottom, ring.bore) 0.4
+  }
+}
+
+for i in 1..2 {
+  part spool[i] reference weighs 1.25 kg {
+    reel = tube(od: spool_d, id: spool_hole, h: spool_w) at {x: (2*i - 3)*mid - spool_w/2, y: 0, z: axle_z - plug_fit/2} along +x
+  }
+}
+
+hardware 608 ball bearing x1 at plug[1].seat
+hardware 608 ball bearing x1 at plug[2].seat
+hardware 608 ball bearing x1 at plug[3].seat
+hardware 608 ball bearing x1 at plug[4].seat
+
+assembly {
+  rod slide +z range [0, 120] "lift out to change spools"
+  spacer[1] with rod
+  spacer[2] with rod
+  spacer[3] with rod
+  plug[1] hinge +x at {y: 0, z: axle_z} on rod continuous "left spool rolls"
+  plug[2] with plug[1]
+  spool[1] with plug[1]
+  plug[3] hinge +x at {y: 0, z: axle_z} on rod continuous "right spool rolls"
+  plug[4] with plug[3]
+  spool[2] with plug[3]
+}
+
+fixed stand.base.bottom
+load 80 N on stand.seats toward -z          // two full spools and a hand leaning on them
+loadcase bend { fixed rod.bar.top, rod.bar.bottom; load 80 N on rod.bar.side toward -z }
+loadcase carry { fixed plug[1].seat.bore; load 40 N on plug[1].barrel.side toward -z }
+loadcase knock { load 30 N on stand.right.top toward +x }
+check safety_factor(stand, case: main) >= 3
+check safety_factor(rod, case: bend) >= 3
+check safety_factor(plug[1], case: carry) >= 3
+check safety_factor(stand, case: knock) >= 3
+check deflection(stand, case: knock) <= 2 mm
+check single_solid(stand)
+check min_wall(stand) >= 3
+check gap(spool[1], stand) >= 4
+check gap(spool[1], spool[2]) >= 8
+check tip_angle(stand, with: [rod, spool[1], spool[2]]) >= 20
+check fits_bed(stand, bed: size(220, 220, 250))

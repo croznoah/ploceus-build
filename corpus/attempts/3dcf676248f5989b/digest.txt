@@ -1,0 +1,129 @@
+Rubber foot, stick-on SJ5302
+  size:      width 7.9, height 2.2, dome 1 mm
+  source:    3M Bumpon Protective Bumpers brochure; https://docs.rs-online.com/72f8/A700000014533095.pdf
+  buy it:    hardware SJ5302 rubber foot x1 at part.hole
+  model it:  part it reference { body = std.rubber_foot("SJ5302") }
+  it fills:  x -3.95..3.95, y -3.95..3.95, z 0..2.2, standing on the origin as it comes (`along` says where its +z goes)
+  features:  body (z 0..0.66), crown (z 0.66..2.2)
+Rubber foot, screw-on 31-0041
+  size:      diameter 16, height 10, screw d 3.5, head d 7 mm
+  source:    https://static.rapidonline.com/pdf/31-0041_v1.pdf
+  buy it:    hardware 31-0041 screw on foot x1 at part.hole
+  model it:  part it reference { body = std.rubber_foot_screw("31-0041") }
+  it fills:  x -8..8, y -8..8, z 0..10, standing on the origin as it comes (`along` says where its +z goes)
+  features:  body (z 0..10), bore (z 0..10), head (z 5..10)
+Rubber foot, screw-on PF-1
+  size:      diameter 37, height 13.4, screw d 5.4, head d 10.4 mm
+  source:    https://mm.digikey.com/Volume0/opasdata/d220001/medias/docus/2474/Cabinet%20Feet.pdf
+  buy it:    hardware PF-1 screw on foot x1 at part.hole
+  model it:  part it reference { body = std.rubber_foot_screw("PF-1") }
+  it fills:  x -18.5..18.5, y -18.5..18.5, z 0..13.4, standing on the origin as it comes (`along` says where its +z goes)
+  features:  body (z 0..13.4), bore (z 0..13.4), head (z 6.7..13.4)
+psu_box: fanless bench supply case: Mean Well LRS-150-24, buck board, panel meter
+built in 335 ms, 9 parts, 3 errors, 2 warnings; 5 of 12 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0310 case.corner_x, E0310 case.corner_y, E0580 nut:, W0581 lid.screws, W0740 inlet (each with its fix under `problems` at the end)
+
+part psu (reference, aluminium): 97 x 159 x 30 mm (x -74..23, y -93.5..65.5, z 12.6..42.6), 447,157 mm³, 19 faces
+  (4 more features built; --detail psu lists them)
+
+part buck (reference): 37 x 60 x 15 mm (x 34.5..71.5, y -45..15, z 12.6..27.6), 19,258.9 mm³, 15 faces, 4 holes or loops through
+  (3 more features built; --detail buck lists them)
+
+part meter (reference): 79 x 47 x 43 mm (x -69.5..9.5, y -106.1..-59.1, z 50.6..93.6), 129,426 mm³, 11 faces
+  (2 features built; --detail meter lists them)
+
+part jack_pos (reference): 14.2 x 34 x 14.2 mm (x 54.4..68.6, y -106.9..-72.9, z 65..79.2), 2,599.6 mm³, 12 faces
+  (4 features built; --detail jack_pos lists them)
+
+part jack_neg (reference): the same as `jack_pos`, at x 35.4..49.6, y -106.9..-72.9, z 65..79.2
+
+part inlet (reference): 48 x 28.5 x 23 mm (x 26..74, y 80.6..109.1, z 20.5..43.5), 7,622.8 mm³, 69 faces, 2 holes or loops through
+  (7 features built; --detail inlet lists them)
+
+part switch_ (reference): 21 x 27.7 x 15 mm (x 39.5..60.5, y 82.4..110.1, z 64.5..79.5), 4,495 mm³, 30 faces
+  (4 features built; --detail switch_ lists them)
+
+part case (PETG): 175.2 x 208.2 x 102.6 mm (x -87.6..87.6, y -104.1..104.1, z 0..102.6), 307,133 mm³, 559 faces, keeps 115.3 ml of water standing after a rinse (100 mm deep), 118 holes or loops through
+  corner_x  box 5x9x100                                       FAILED (see problems)
+  corner_y  box 9x5x100                                       FAILED (see problems)
+  (24 more features built; --detail case lists them)
+
+part lid (PETG, printed): 175.2 x 208.2 x 8 mm (x -87.6..87.6, y -104.1..104.1, z 97.6..105.6), 121,964 mm³, 91 faces, 4 holes or loops through
+  (5 more features built; --detail lid lists them)
+
+checks
+  FAIL  air_rise(case) <= 20 K  (air_rise is 24.9 K (24 W inside, 1.82 m³/h through it); 9.26 W leaves through the walls (0.372 W/K), 14.74 W with the air; opening 13 mm² at (-42, -37.6, 2.1) (`case.psu_h.bore`) in 0.01 m³/h (0.14 m/s); opening 9 mm² at (-41.7, 41.1, 2.1) (`case.psu_h.bore`) in 0 m³/h (0.14 m/s); opening 65 mm² at (79.6, -41.2, 9.8) (`case.room.side(+x)`) in 0.03 m³/h (0.13 m/s); opening 65 mm² at (79.3, 10.9, 8.7) (`case.room.side(+x)`) in 0.03 m³/h (0.13 m/s); opening 57 mm² at (-71.9, -103.1, 19.8) (`case.low_f.side(-x)`) in 0.02 m³/h (0.1 m/s); opening 57 mm² at (-65.7, -1
+  FAIL  airflow(case) >= 2 m3/h  (airflow is 1.822 m³/h through 116 opening(s) with 24 W inside; 9.26 W leaves through the walls (0.372 W/K), 14.74 W with the air; opening 13 mm² at (-42, -37.6, 2.1) (`case.psu_h.bore`) in 0.01 m³/h (0.14 m/s); opening 9 mm² at (-41.7, 41.1, 2.1) (`case.psu_h.bore`) in 0 m³/h (0.14 m/s); opening 65 mm² at (79.6, -41.2, 9.8) (`case.room.side(+x)`) in 0.03 m³/h (0.13 m/s); opening 65 mm² at (79.3, 10.9, 8.7) (`case.room.side(+x)`) in 0.03 m³/h (0.13 m/s); opening 57 mm² at (-71.9, -103.1, 19.8) (`case.low_f.side(-x)`) in 0.02 m³/h (0.1 m/s); opening 57 mm² at (-
+  FAIL  temperature(buck) <= 85 degC  (temperature is 170.7 °C at (52.3, -11.9, 19) (mean 134 °C) with `heat 18 W in psu`, `heat 6 W in buck`, in a 30 °C room [tier: steady conduction on 27579 cells of 3.45 mm (cached by geometry and heat); still air and radiation take 9 W/m²K off its surfaces, 6.4 between walls 31.1 mm apart; 6.4 W pass from part to part by radiation alone (warm air rising from one onto another is not counted); assumes `buck`, `meter`, `jack_pos`, `jack_neg`, `inlet`, `switch_` like a circuit board without its copper (0.3 W/m/K): a `material` on it says better (`aluminium`, o
+  FAIL  temperature(psu) <= 70 degC  (temperature is 105.6 °C at (-30.6, -39.5, 25.9) (mean 105.6 °C) with `heat 18 W in psu`, `heat 6 W in buck`, in a 30 °C room [tier: steady conduction on 27579 cells of 3.45 mm (cached by geometry and heat); still air and radiation take 9 W/m²K off its surfaces, 6.4 between walls 31.1 mm apart; 6.4 W pass from part to part by radiation alone (warm air rising from one onto another is not counted); assumes `buck`, `meter`, `jack_pos`, `jack_neg`, `inlet`, `switch_` like a circuit board without its copper (0.3 W/m/K): a `material` on it says better (`aluminium
+  FAIL  keeps_shape(case)  (`case` (PETG, unloaded) at 96 °C with its own heat, in a 30 °C room: FAIL, 16 °C over its glass transition (80 °C); it softens and warps out of shape. Materials with 10 °C margin: Nylon PA12 (44 °C), Polycarbonate (49 °C), Nylon PA6 (64 °C), PA-CF (74 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 27579 cells of 3.45 mm (cached by geometry and heat); still air and radiation take 9 W/m²K off its surfaces, 6.4 between walls 31.1 mm apart; 6.4 W pass from part to part by radiation alone (warm air rising from one onto another is not c
+  pass  keeps_shape(lid)  (`lid` (PETG, unloaded) at 49 °C with its own heat, in a 30 °C room: PASS, 31 °C below its glass transition (80 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 27579 cells of 3.45 mm (cached by geometry and heat); still air and radiation … [more: --detail all]
+  pass  single_solid(case)  [C0101]
+  pass  single_solid(lid)  [C0101]
+  pass  min_wall(case) >= 1.6  (min_wall(case) is 2 mm, between `bposts.side[4]` and `b_ins.bore[4]` near (37, 8.2, 9.3))  [C0201]
+  pass  gap(psu, meter) >= 8  (gap(psu, meter) is 10.2 mm at the closest, near (-65.1, -93.5, 47.7), between `psu.body` and `meter.body`)  [C0202]
+  pass  gap(inlet, buck) >= 25  (gap(inlet, buck) is 66.809 mm at the closest, near (50.4, 47.8, 20.5), between `inlet.tails` and `buck.pcb`)  [C0202]
+  pass  assembly_order()  (1. start with `case`; 2. `psu`: in from +z (90 mm along -z); 3. `meter`: in from -y (45 mm along +y); 4. `buck`: in from +z (90 mm along -z); 5. `lid`: in from +z (5 mm along -z); 6. `inlet`: in from +y (23.5 mm along -y); 7. `switch_`: in from +y (26.7 mm along -y); 8. … [more: --detail all]
+note[N0200] screws: M3 through `case.inlet_s` x2 go into nothing in the design (as screws into a wall should); driven through `inlet`
+note[N0201] hardware: 4x M3x10 pan at `lid.screws`: 10 mm long from its seat, 0.6 mm down; thread 0.9 mm into `case`, 7.6 mm of it past the mouth of the insert in `case.lid_ins`
+note[N0201] hardware: 4x M3x5.7 heat set insert at `case.lid_ins`: the screws through `lid.screws` thread into them
+note[N0201] hardware: 4x M3x5.7 heat set insert at `case.b_ins`: the screws through `lid.screws` thread into them
+note[N0201] hardware: 4x M3x6 pan at `buck.mount`: 6 mm long from under the head; held by an insert, 4.4 mm of it past the mouth of the insert in `case.b_ins`
+note[N0201] hardware: 2x M3x12 pan at `case.psu_h`: 12 mm long from its seat, 3 mm down; thread 2.4 mm into `psu`
+note[N0201] hardware: 2x M3x10 pan at `inlet.holes`: 10 mm long from under the head; bites into nothing in the design, its tip 4.9 mm out past the far side of … [more: --detail N0201]
+note[N0201] hardware: 4x SJ5302 rubber foot (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make case (390.1 g PETG, 307.1 cm³), lid (154.9 g PETG, 122 cm³); buy 4x M3x10 pan (lid), 4x M3x5.7 heat set insert, 4x M3x5.7 … [more: --detail N0202]
+note[N0110] gaps between parts: `psu` touches `case` in 5 places: [x -60.5..-50.5, y -79..-69, z 12.6], [x -48.5..-35.5, y -44..-31, z 12.6], [x -48.5..-35.5, … [more: --detail N0110]
+note[N0604] print: `case` lies on its -z side as modelled: 175.2 x 208.2 x 102.6 mm, 35986.8 mm² on the bed; needs support under 5 faces (344.1 mm²): … [more: --detail N0604]
+note[N0604] print: `lid` lies on its +z side (`print: +z`): 175.2 x 208.2 x 8 mm, 35609.3 mm² on the bed; needs no support
+note[N0602] material: `case` PETG 390.1 g solid, about 390.1 g printed, 127.69 m of filament; `lid` PETG 154.9 g solid, about 154.9 g printed, 50.71 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `case`; plate 2: `lid`); export writes one 3MF per plate
+note[N0705] simulations: 6 checks simulated after the build (1 pass, 5 fail); each says which tier answered it
+note[N0700] heat: 24 W, in a 30 °C room; hottest 170.7 °C in `buck` at (52.3, -11.9, 19) (`psu` up to 105.6 °C, `buck` up to 170.7 °C, `meter` up to 51.8 °C, … [more: --detail N0700]
+note[N0700] heat: note: `buck` (~5.8 mm), `jack_pos` (~3.2 mm), `jack_neg` (~3.2 mm), `inlet` (~2.6 mm), `switch_` (~4.5 mm), `case` (~2.6 mm), `lid` (~2.8 mm) … [more: --detail N0700]
+note[N0700] heat: note: `buck`, `jack_pos`, `jack_neg`, `inlet`, `switch_`, `case`, `lid` have walls thinner than a 3.45 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+note[N0701] airflow: `case` encloses 3403 ml of air with 24 W in it, its air 54.9 °C (24.9 K over the room), 1.82 m³/h through it: 9.26 W leaves through the … [more: --detail N0701]
+note[N0702] water: `case` fills with up to 114.93 ml in 12 basin(s), 114.93 ml stays after draining: basin 1 on `case.room.floor`: 0.11 ml, 100 mm deep, lowest … [more: --detail N0702]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case plug: 1 load, 1 support; the loads add up to 60 N toward -y
+    force 60 N over inlet.flange.top (383.9 mm², 1 face) toward -y on `inlet`
+    fixed case.body.bottom on `case` (35,986.1 mm², 1 face, facing -z)
+
+problems
+error[E0310] case.corner_x: a list has no `.x`
+  --> design.weave:57:78
+   |  corner_x = add box(5, 9, h: ih) on room.floor at [for p in posts_at: {x: p.x + (if p.x > 0 then 2.5 else -2.5), y: p.y}]
+   |                                                                             ^
+   = fix: `.x` is read from a part, a feature, a face, a point (`.x`), a size or a material
+error[E0310] case.corner_y: a list has no `.x`
+  --> design.weave:58:78
+   |  corner_y = add box(9, 5, h: ih) on room.floor at [for p in posts_at: {x: p.x, y: p.y + (if p.y > 0 then 2.5 else -2.5)}]
+   |                                                                             ^
+   = fix: `.x` is read from a part, a feature, a face, a point (`.x`), a size or a material
+   = may only come from `case.corner_x` failing: fix that first, then look at this again
+error[E0580] `nut:` names the nut traps the screws go into
+  --> design.weave:100:38
+   |  hardware M3x10 pan x2 at inlet.holes nut: "inlet"
+   |                                       ^^^
+   = fix: e.g. `nut: base.traps`
+warning[W0581] lid.screws: the M3x10 pan screws are 0.9 mm too long: the hole in `case` ends 9.1 mm below the head
+  --> design.weave:95:1
+   = fix: `case` is solid there: if the screw goes on through it, cut its hole in `case` too; if it ends there, use a 9 mm screw
+   = may only come from `case.corner_x` failing: fix that first, then look at this again
+warning[W0740] `inlet` is loaded in case `plug` (60 N), but nothing holds it in the model: no `fixed` on it, and the build does not let it go on what it rests or hangs on, so neither its strength nor whether it stays on is checked
+  --> design.weave:114:17
+   = fix: add `fixed inlet.<feature>.<face>` where it bears on what holds it (its stress is then solved), or `check assembly_safety(inlet) >= 2` (not tried in time, so build it to check) to solve it with the parts it touches, and `check moves(inlet, load: …)` for whether it stays on
+summarised: the full digest is 41195 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 2 warnings; 5 of 12 checks FAILED; first error[E0310] case.corner_x; fix: `.x` is read from a part, a feature, a face, a point (`.x`), a size or a material; all of them, with fixes, under `problems` above
+ASSEMBLY & HARDWARE
+  assembly {
+    lid    slide +z range [0, 40] "Lid removal"
+    door   hinge +x at {y: 32, z: 40} range [0, 110] "Door swing"
+    fan    with lid                                          // moves rigidly with lid
+290:hardware M4x25 socket x1 at arm.pivot nut: arm.trap
+291:hardware M8x50 hex bolt x1 at fork.hole nut: lock washer: both
+302:- a bolt into a nut trap (`nut: arm.trap`, or a hex pocket found on its axis): whether it reaches through the nut (W0685, with the length that does); a bolt that ends inside the parts it passes with nothing to bite into (W0730);
+303:- a bolt right through, with a nut on its end: `nut: lock` (or `plain`, `thin`, `flange`, `wing`, `cap`), and `washer: both` (under the head and the nut), `washer: nut` or `washer: head` (`washer: [large, nut]` for wide ones). `at` names the hole under the head only; the build finds the far side of all the bolt passes through, draws the nut and washers there, puts them on the list, and warns when the bolt is too short (W0685, with the length that does) or the nut has no room or no flat to pull against (W0584). They are drawn and bought, not parts: a `gap` or motion check does not see them, so leave them room;

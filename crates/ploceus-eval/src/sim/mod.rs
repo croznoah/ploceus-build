@@ -62,13 +62,19 @@ pub fn set_processor_limit(secs: f64) {
     PROCESSOR.store(secs as u64, Ordering::Relaxed);
 }
 
+/// Whether the system ends this process after so much processor time.
+pub(crate) fn processor_limited() -> bool {
+    PROCESSOR.load(Ordering::Relaxed) > 0
+}
+
 /// How long all threads together can still work.
 fn processor_left() -> Duration {
     let most = PROCESSOR.load(Ordering::Relaxed) as f64;
     let used = ploceus_sim::budget::processor_used().filter(|_| most > 0.0);
     // (Solves keep about nine tenths of them busy.)
     let threads = (0.9 * std::thread::available_parallelism().map_or(1, |n| n.get()) as f64).max(1.0);
-    used.map_or(Duration::MAX, |u| Duration::from_secs_f64(((most - u.as_secs_f64() - AFTER.min(0.2 * most)) / threads).max(0.2)))
+    // (A run is let go on for half as long again before it is refused: that must fit too.)
+    used.map_or(Duration::MAX, |u| Duration::from_secs_f64(((most - u.as_secs_f64() - AFTER.min(0.2 * most)) / threads / 1.5).max(0.2)))
 }
 
 /// How long a fine run gets.
@@ -772,7 +778,7 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
                     } else if !by.is_empty() {
                         (format!(" and screwed to {}, with no `fixed` on it, so its strength under this load is not checked yet", by.join(", ")), format!("`check assembly_safety({p}) >= 2` solves it together with {0}, its screws and the faces between them; or add `fixed {p}.<feature>.<face>` on the face screwed to {0} (quicker, as if the screws held that face rigidly)", by[0]))
                     } else if jointed {
-                        (" and moves on a joint: the solver does not carry loads across joints and there is no `fixed` on it, so its strength under this load is not checked".to_string(), format!("add `fixed {p}.<feature>.<face>` where the joint carries it (its stress is then solved)"))
+                        (" and moves on a joint, with no `fixed` on it, so its strength under this load is not checked yet".to_string(), format!("`check assembly_safety({p}) >= 2` solves it together with what it lies on; or, held by a pin or a bearing, add `fixed {p}.<feature>.<face>` where that carries it"))
                     } else {
                         (", but nothing holds it in the model: no `fixed` on it, and the build does not let it go on what it rests or hangs on, so neither its strength nor whether it stays on is checked".to_string(), format!("add `fixed {p}.<feature>.<face>` where it bears on what holds it (its stress is then solved), or `check assembly_safety({p}) >= 2` to solve it with the parts it touches, and `check moves({p}, load: …)` for whether it stays on"))
                     };

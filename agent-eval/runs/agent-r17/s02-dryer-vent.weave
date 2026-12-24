@@ -1,0 +1,52 @@
+design dryer_vent_adapter "100 mm dryer hose to 80 mm wall pipe, smooth inside"
+
+param hose_d = 100 in 90..130        // inside diameter of the hose
+param pipe_d = 80 in 60..85          // outside diameter of the wall pipe
+param pipe_wall = 2 in 0.4..4        // wall of the pipe
+param hose_play = 0.5 in 0..2        // on the diameter
+param pipe_play = 0.6 in 0.2..2      // on the diameter
+param wall = 3 in 1.6..5
+param hose_len = 40 in 30..60        // straight length under the hose
+param cone_len = 24 in 15..60
+param pipe_len = 35 in 20..60        // how far the pipe goes in
+param bead = 1.2 in 0.6..2           // keeps the clamped hose from sliding off
+
+let ro = (hose_d - hose_play) / 2
+let ri = ro - wall
+let rs = (pipe_d + pipe_play) / 2
+let rl = pipe_d / 2 - pipe_wall - 0.5   // lip a little inside the pipe's bore: no edge facing the air
+let zs = hose_len + cone_len
+let zt = zs + pipe_len
+
+part adapter material ASA {
+  body = revolve(polygon(
+    [ri + 0.6, 0], [ro - 0.6, 0], [ro, 2], [ro, 5], [ro + bead, 5 + bead], [ro + bead, 7 + bead], [ro, 7 + 2*bead],
+    [ro, hose_len], [rs + wall, zs], [rs + wall, zt], [rs + 1.2, zt], [rs, zt - 2],
+    [rs, zs], [rl, zs], [ri, hose_len], [ri, 2]))
+}
+part pipe reference {
+  tube = tube(od: pipe_d, id: pipe_d - 2*pipe_wall, h: 120) at {x: 0, y: 0, z: zs}
+}
+part hose reference {
+  sleeve = revolve(polygon(
+    [ro + bead + 0.1, -60], [ro + bead + 1.1, -60], [ro + bead + 1.1, 12], [ro + 1.1, 14], [ro + 1.1, 36],
+    [ro + 0.1, 36], [ro + 0.1, 13.5], [ro + bead + 0.1, 11.5]))
+}
+part clamp reference fixed {
+  band = tube(od: 2*ro + 4.4, id: 2*ro + 2.4, h: 9) at {x: 0, y: 0, z: 19}
+}
+
+// Hose tugged sideways or pulled while the adapter is held on the pipe
+fixed adapter.body.side(13)
+load 60 N on adapter.body.side(8) toward +y
+loadcase pull { load 60 N on adapter.body.side(1) toward -z }
+ambient 70 degC                      // dryer exhaust
+// Nothing holds the adapter rigidly, so it is free to grow with heat. The margin of 10 on the pull
+// covers ASA being about 40 % weaker at 70 degC and weaker between printed layers.
+
+check single_solid(adapter)
+check min_wall(adapter) >= 1.6
+check gap(adapter, pipe) >= 0
+check safety_factor(adapter) >= 10
+check keeps_shape(adapter)
+check fits_bed(adapter, bed: size(220, 220, 250))

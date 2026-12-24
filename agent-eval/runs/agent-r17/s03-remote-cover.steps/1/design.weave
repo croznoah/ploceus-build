@@ -1,0 +1,64 @@
+design battery_cover "Snap-in battery cover for a thermostat: two tabs, one thumb-release spring clip"
+// z = 0 is the bottom of the 1.8 mm recess, z = open_t the outer face. Tabs at -x, clip at +x.
+
+// Measured by you
+param open_l  = 52    // opening, long way
+param open_w  = 31    // opening, short way
+param open_t  = 1.8   // depth of the opening = cover thickness
+param slot_w  = 6
+param slot_h  = 1.5
+param ledge_w = 8
+
+// ASSUMED: measure these on the thermostat
+param slot_pitch  = 18  in 8..24     // middle of one slot to middle of the other
+param slot_top    = 1.8 in 0.8..4    // outer face down to the slots' upper edge
+param tab_reach   = 2   in 1..4      // how far the tabs go into the slots
+param ledge_reach = 1.5 in 1..3    // how far the ledge sticks out from the end wall
+param ledge_t     = 1.5 in 0.8..3    // thickness of the ledge
+param clip_depth  = 9.5 in 8..14     // outer face down to the lowest point of the clip
+
+// Fit
+param c     = 0.25 in 0.1..0.5       // gap all round the cover
+param grip  = 0.7  in 0.4..1         // how far the clip catches under the ledge
+param arm_t = 1.2  in 1..1.6
+param arm_gap = 2  in 1.6..3
+
+let xe   = open_l / 2
+let tabz = open_t - slot_top - slot_h / 2       // middle height of the slots
+let tab_t = slot_h - 0.4
+let clip_w = ledge_w - 0.6
+let xo = xe - ledge_reach - c                   // outer face of the springy arm
+let xi = xo - arm_t                             // its inner face
+let xr = xi - arm_gap                           // fixed leg, face toward the gap
+let zb = open_t - clip_depth                    // bottom of the U
+let zn = -ledge_t - 0.15                        // holding face of the catch
+
+part housing reference {
+  shell  = box(open_l + 12, open_w + 12, h: open_t + 13) at {x: 0, y: 0, z: -13}
+  recess = cut box(open_l, open_w, h: open_t + 12) at {x: 0, y: 0, z: -12}
+  slots  = cut box(4, slot_w, h: slot_h) at [{x: -xe - 1.9, y: -slot_pitch/2, z: tabz - slot_h/2}, {x: -xe - 1.9, y: slot_pitch/2, z: tabz - slot_h/2}]
+  ledge  = add box(ledge_reach + 1, ledge_w, h: ledge_t) at {x: xe - ledge_reach/2 + 0.5, y: 0, z: -ledge_t}
+}
+
+part cover material PETG print: flipped {
+  plate = rounded_box(open_l - 2*c, open_w - 2*c, h: open_t, r: 1) at {x: 0, y: 0, z: 0}
+  notch = cut box(xe - xr, 12, h: open_t + 2) at {x: (xe + xr)/2, y: 0, z: -1}
+  // lower side slopes up toward the tip, so the tab can tilt in its slot
+  tabs  = add polygon([-xe - tab_reach, tabz + tab_t/2], [-xe - tab_reach, tabz - tab_t/2 + 0.4], [-xe + c, tabz - tab_t/2], [-xe + 4.5, tabz - tab_t/2], [-xe + 4.5, max(0.9, tabz + tab_t/2 + 0.05)], [-xe + c, max(0.9, tabz + tab_t/2 + 0.05)], [-xe + c, tabz + tab_t/2], h: slot_w - 0.5) at [for s in [-1, 1]: {x: 0, y: s*slot_pitch/2 + (slot_w - 0.5)/2, z: 0}] along -y
+  // U spring: fixed leg down from the plate, round the bottom, springy arm back up to the face
+  clip = add polygon([xr - arm_t, 0.5], [xr - arm_t, zb, r: 2], [xo - 0.5, zb, r: 1.8], [xo, zn - grip - c - 1], [xo + c + grip, zn - 0.5], [xo + c + grip, zn], [xo, zn], [xo, 0.1], [xo + 0.6, 0.1], [xo + 0.6, 0.4], [xo, 0.9], [xo, open_t], [xi, open_t], [xi - 0.5, zb + arm_t, r: 0.7], [xr, zb + arm_t, r: 0.7], [xr, 0.5], h: clip_w) at {x: 0, y: clip_w/2, z: 0} along -y
+  ease = chamfer plate.top.edges 0.3
+}
+
+accept W0751 cover "only the two 2 mm tabs need a little support"
+mounted on wall
+assembly {
+  cover hinge -y at {x: -xe, y: 0, z: 0} range [0, 9.5] "clip end swings out, then the tabs pull out of the slots"
+}
+fixed cover.plate.bottom
+load (grip) mm on cover.clip.side(5) toward -x
+check flex_strain(cover) <= 0.02
+check single_solid(cover)
+check min_wall(cover) >= 0.7
+check gap(cover.plate, housing) >= 0.1
+check width(cover.plate) <= open_l - 0.2

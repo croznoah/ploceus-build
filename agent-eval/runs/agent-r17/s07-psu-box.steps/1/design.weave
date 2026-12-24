@@ -1,0 +1,157 @@
+design psu_box "fanless bench supply case: Mean Well LRS-150-24, buck board, panel meter"
+
+param wall = 2.6 in 2..3            // 2 to 3 mm suits the switch and meter clips
+param plate_t = 3 in 3..4            // aluminium base, the heatsink
+param foot_h = 10                   // rubber feet 31-0041: air under the base
+param iw = 173 in 172..180          // inside width
+param id = 203 in 198..206          // inside depth
+param ih = 93 in 86..130            // inside height
+param vent_w = 2.5 in 2..2.5        // no finger or 2.5 mm tool gets through
+param jack_pitch = 19               // standard double banana plug
+
+let zf = foot_h + plate_t            // top of the base plate
+let pad_t = 3                       // gap pad and spacers under the buck board
+let top = zf + ih
+let ox = iw + 2*wall
+let oy = id + 2*wall
+let yf = -id/2                      // inner face of the front
+let yb = id/2                       // inner face of the back
+let px = -iw/2 + 14 + 48.5          // supply, middle
+let py = yf + 8 + 79.5
+let pz = zf
+let bay = px + 48.5                 // right-hand bay starts here
+let bx = 53                         // buck board, middle
+let by = -15
+let bpts = corners(30, 52, center: {x: bx, y: by})
+let mx = -30                        // meter
+let mz = pz + 30 + 10 + 19.5
+let jx = 52
+let ix = 50                         // inlet and switch
+let barrier_y = 52
+let posts_at = corners(iw - 12, id - 12)
+let psu_screws = [{x: px - 16.5, y: py + 55.5}, {x: px - 16.5, y: py - 23.5}]
+let sx = [-1, 1, 1, -1]
+let sy = [-1, -1, 1, 1]
+let vent_h = 37
+let left_y = [for i in 0..29: -85 + 5*i]
+let right_y = [for i in 0..25: -85 + 5*i]
+let hi = top - 5 - vent_h
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+material copper_board from g10 { conductivity: 10 W/m/K }   // copper planes, assumed
+material plate_black from al6061 { finish: anodised }        // scrape bare at the earth stud
+material gap_pad from silicone { conductivity: 3 W/m/K }    // 3 W/m/K sheet
+
+part psu reference material aluminium {
+  body = std.power_supply("LRS-150") at {x: px, y: py, z: pz} spin -90
+}
+part buck reference material copper_board {
+  pcb   = box(37, 60, h: 1.6) at {x: bx, y: by, z: zf + pad_t}
+  parts = add box(28, 42, h: 13.4) on pcb.top
+  mount = cut hole(d: 3.2) on pcb.top at bpts through
+}
+part meter reference {                // sold for a 71 x 39 opening; bezel and depth assumed
+  bezel = box(x: 79, y: 2, z: 43) at {x: mx, y: yf - wall - 1, z: mz - 21.5}
+  body  = add box(x: 70.6, y: 45, z: 38.6) at {x: mx, y: yf - wall + 22.5, z: mz - 19.3}
+}
+part jack_pos reference { collar = std.banana_socket("3266-C") at {x: jx + jack_pitch/2, y: yf - wall, z: mz} along -y }
+part jack_neg reference { collar = std.banana_socket("3266-C") at {x: jx - jack_pitch/2, y: yf - wall, z: mz} along -y }
+part inlet reference { flange = std.iec_inlet("6100-3") at {x: ix, y: yb + wall, z: zf + 22} along +y }
+part switch_ reference { bezel = std.rocker_switch("21x15") at {x: ix, y: yb + wall, z: zf + 58} along +y }
+
+part pad reference soft material gap_pad {
+  sheet = box(36, 44, h: pad_t) at {x: bx, y: by, z: zf}
+}
+for i in 1..4 {
+  part foot[i] reference soft { body = std.rubber_foot_screw("31-0041") at {x: sx[i]*(iw - 12)/2, y: sy[i]*(id - 12)/2, z: foot_h} along -z }
+  part spacer[i] material PETG {
+    ring = cylinder(d: 6.6, h: pad_t) at {x: bx + sx[i]*15, y: by + sy[i]*26, z: zf}
+    bore = cut hole(M3 clearance) on ring.top through
+  }
+}
+
+part base made: machined material plate_black {
+  plate   = rounded_box(ox, oy, h: plate_t, r: 5) at {x: 0, y: 0, z: foot_h}
+  corner  = cut hole(M3 clearance) on plate.top at posts_at through
+  mid     = cut hole(M3 clearance) on plate.bottom at {x: 17, y: yb - 4.3} through
+  psu_h   = cut hole(M3 clearance) on plate.top at psu_screws through
+  buck_t  = cut hole(M3 tap) on plate.top at bpts through
+  earth   = cut hole(M4 clearance) on plate.bottom at {x: ix + 5, y: 64} through
+  soft    = chamfer plate.bottom.edges 0.5
+}
+part case material PETG {
+  body    = rounded_box(ox, oy, h: ih, r: 5) at {x: 0, y: 0, z: zf}
+  room    = cut rounded_box(iw, id, h: ih + 2, r: 2.4) at {x: 0, y: 0, z: zf - 1}
+  posts   = add cylinder(d: 10, h: ih) at posts_at + {x: 0, y: 0, z: zf}
+  fill_x  = add box(8, 10, h: ih) at corners(iw - 6, id - 12) + {x: 0, y: 0, z: zf}
+  fill_y  = add box(10, 8, h: ih) at corners(iw - 12, id - 6) + {x: 0, y: 0, z: zf}
+  lid_ins  = cut hole(M3x5.7 heat set insert) on posts.top at posts_at
+  base_ins = cut hole(M3x5.7 heat set insert) on posts.bottom at posts_at
+  // wall between mains and low voltage
+  barrier = add box(iw/2 + 1 - bay - 2, 2.4, h: ih - 8) at {x: (iw/2 + 1 + bay + 2)/2, y: barrier_y, z: zf}
+  stiff   = add box(2.4, 10, h: ih - 8) at {x: bay + 3.2, y: barrier_y, z: zf}
+  // stiffeners: pushing a plug in must not flex the panels
+  mid_in  = add box(9, 5.5, h: ih) at {x: 17, y: yb - 1.75, z: zf}
+  mid     = add cylinder(d: 9, h: ih) at {x: 17, y: yb - 4.3, z: zf}
+  mid_ins = cut hole(M3x5.7 heat set insert) on mid.bottom at {x: 17, y: yb - 4.3}
+  front_r = add box(2.4, 7, h: ih) at {x: 17.5, y: yf + 3, z: zf}
+  // front
+  meter_w = cut box(x: 71, y: wall + 2, z: 39) at {x: mx, y: yf - wall/2, z: mz - 19.5}
+  jack_h  = cut hole(3266-C banana socket) on body.side(-y) at [{x: jx - jack_pitch/2, z: mz}, {x: jx + jack_pitch/2, z: mz}] through wall
+  plus    = cut text("+", size: 9, depth: 0.6) on body.side(-y) at {x: jx + jack_pitch/2, z: mz + 15}
+  minus   = cut box(x: 6, y: 1.2, z: 1.4) at {x: jx - jack_pitch/2, y: yf - wall, z: mz + 14.3}
+  // back
+  inlet_w = cut cutout(6100-3 iec inlet) on body.side(+y) at {x: ix, z: zf + 22} through wall
+  inlet_s = cut hole(M3 clearance) on body.side(+y) at [{x: ix - 20, z: zf + 22}, {x: ix + 20, z: zf + 22}] through wall
+  sw_w    = cut cutout(21x15 rocker switch) on body.side(+y) at {x: ix, z: zf + 58} through wall
+  // air: in low, out high
+  low_l   = cut box(x: wall + 2, y: vent_w, z: vent_h) at [for y in left_y: {x: -iw/2 - wall/2, y: y, z: zf + 5}]
+  high_l  = cut box(x: wall + 2, y: vent_w, z: vent_h) at [for y in left_y: {x: -iw/2 - wall/2, y: y, z: hi}]
+  low_r   = cut box(x: wall + 2, y: vent_w, z: vent_h) at [for y in right_y: {x: iw/2 + wall/2, y: y, z: zf + 5}]
+  high_r  = cut box(x: wall + 2, y: vent_w, z: vent_h) at [for y in right_y: {x: iw/2 + wall/2, y: y, z: hi}]
+  low_f   = cut box(x: vent_w, y: wall + 2, z: 28) at [for i in 0..28: {x: -70 + 5*i, y: yf - wall/2, z: zf + 5}]
+  high_b  = cut box(x: vent_w, y: wall + 2, z: vent_h) at [for i in 0..16: {x: -70 + 5*i, y: yb + wall/2, z: hi}]
+}
+part lid material PETG print: flipped {
+  plate = rounded_box(ox, oy, h: 3, r: 5) at {x: 0, y: 0, z: top}
+  ribs_y = add box(3, id - 0.8, h: 7) on plate.bottom at [{x: -52}, {x: 0}, {x: 52}]
+  ribs_x = add box(iw - 0.8, 3, h: 7) on plate.bottom at [{y: -62}, {y: 0}, {y: 62}]
+  screws = cut hole(M3 clearance) on plate.top at posts_at through
+  soft  = chamfer plate.top.edges 1
+}
+
+hardware M3x8 pan x4 at lid.screws "lid"
+hardware M3x5.7 heat set insert x4 at case.lid_ins
+hardware M3x5.7 heat set insert x4 at case.base_ins
+hardware M3x12 pan x4 at foot1.bore, foot2.bore, foot3.bore, foot4.bore "feet and base"
+hardware M3x5.7 heat set insert x1 at case.mid_ins
+hardware M3x8 pan x1 at base.mid "base to back wall"
+hardware M3x8 pan x4 at buck.mount "buck board"
+hardware M3x6 pan x2 at base.psu_h washer: head "supply, from below"
+hardware M3x12 pan x2 at inlet.holes nut: plain washer: nut "inlet"
+hardware M4x12 pan x1 at base.earth nut: lock washer: both "earth stud"
+
+contact paste between psu, base
+ambient 30 degC
+heat 18 W in psu
+heat 6 W in buck
+check air_rise(case) <= 20 K
+check airflow(case) >= 2 m3/h
+check temperature(buck) <= 85 degC
+check temperature(psu) <= 70 degC
+check keeps_shape(case)
+check keeps_shape(lid)
+
+check temperature(base) <= 70 degC      // underside: hot to the touch at full load
+check single_solid(case)
+check single_solid(lid)
+check min_wall(case) >= 1.6
+check gap(psu, meter) >= 8
+check gap(inlet, buck) >= 25
+check gap(inlet, base) >= 8
+check gap(switch_, base) >= 8
+check assembly_order()
+accept W0752 case "slicer support inside the meter, inlet and switch openings; it pulls straight out"
+accept W0753 case "the jack collars hide the slight sag of two 12 mm holes"
+accept W0582 foot1.bore "matched to the lid inserts on the same axis; these go 4 mm into case.base_ins (section checked)"

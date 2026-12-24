@@ -1,0 +1,136 @@
+Screw for plastic, pan head 5
+  size:      diameter 5, thread p 1.8, hole d 4, head d 8.8, head h 3.5, length 12 mm, torx 25
+  source:    Bulten / ATF DELTA PT brochure (licensed maker), 2025; https://www.bulten.com/media/b5eby1nc/deltapt-version-250422.pdf
+  buy it:    hardware 5x12 plastic screw x1 at part.hole
+  model it:  part it reference { head = std.plastic_screw("5") }
+  it fills:  x -4.4..4.4, y -4.4..4.4, z -12..3.5, standing on the origin as it comes (`along` says where its +z goes)
+  features:  head (z 0..2.1), crown (z 2.1..3.5), cross (z 1.75..3.5), cross2 (z 1.75..3.5), shank (z -12..0)
+  sizes:     2, 2.2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8, 10
+
+Screws and bolts
+  Screw for plastic, pan head        2 … 10 (12 sizes)                    e.g. 5x12 plastic screw
+  Tapping screw, pan head            2.2 … 6.3 (8 sizes)                  e.g. 5.5x13 tapping screw
+brick_bracket: Folded stainless channel that hangs a power brick under a desk
+built in 46 ms, 3 parts, 3 errors, 6 warnings; 3 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0514 bracket.straps, E0641 bracket.holes, E0640 load, W0515 bracket.holes, W0510 bracket.holes, W0514 bracket.holes and 3 more (each with its fix under `problems` at the end)
+
+part bracket (ss304, sheet): 148 x 158 x 51 mm (x -74..74, y -75..83, z 0..51), 68,781.8 mm³, 70 faces, keeps 5.2 ml of water standing after a rinse (2 mm deep), 8 holes or loops through
+  body    stroke 6 points w2 h150 at … along -y             +72,254.9 mm³  [x -74..74, y -75..75, z 0..51]
+  stop_l  stroke 3 points w2 h18 at … along +x                 +889.6 mm³  [x -36..-18, y 75..83, z 0..20]
+  stop_r  stroke 3 points w2 h18 at … along +x                 +889.6 mm³  [x 18..36, y 75..83, z 0..20]
+  holes   hole d5.5 on body.bottom (facing +y) through x4          ±0 mm³  [x -63.75..63.75, y -75..75.25, z 20.31..25.81]
+  vents   slot 56x6 spin 90 through x8                       −5,252.4 mm³  [x -27..27, y -64..64, z 0..2]
+  straps  slot 24x5                                        FAILED (see problems)
+
+part brick (reference): 80 x 170 x 45 mm (x -40..40, y -89..81, z 2..47), 611,652 mm³, 10 faces
+  body  rounded_box 80x170x45 r3 at …      +611,652 mm³  [x -40..40, y -89..81, z 2..47]
+
+part desk (reference, plywood): 260 x 260 x 25 mm (x -130..130, y -130..130, z 51..76), 1,690,000 mm³, 6 faces
+  body  box 260x260x25 at …    +1,690,000 mm³  [x -130..130, y -130..130, z 51..76]
+
+checks
+  skip  safety_factor(bracket) >= 3  (nothing holds `bracket` where it is loaded: add the faces it is held by, `fixed bracket.<feature>.<face>`)  [C0303]
+  skip  deflection(bracket) <= 1 mm  (nothing holds `bracket` where it is loaded: add the faces it is held by, `fixed bracket.<feature>.<face>`)  [C0301]
+  pass  single_solid(bracket)  [C0101]
+  pass  makeable(bracket)  (`bracket` can be bent from sheet: 2 mm sheet, 5 bends, 239.1 × 174.3 mm flat)  [C0109]
+  pass  gap(brick, desk) >= 3  (gap(brick, desk) is 4 mm at the closest, near (-37, -89, 49), between `brick.body` and `desk.body`)  [C0202]
+note[N0300] motion: `brick` slide along -y, 0..180 mm: see W0570
+note[N0202] bill of materials: make bracket (550.3 g Stainless 304, 68.8 cm³); not made here (reference) brick, desk
+note[N0110] gaps between parts: `bracket` touches `desk` in 2 places: [x -74..-45.5, y -75..75, z 51], [x 45.5..74, y -75..75, z 51]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 0 supports; the loads add up to 11.772 N toward -x
+    force 11.772 N over bracket.body.side(4) (6,450 mm², 1 face) toward -x on `bracket`
+  case lean: 0 loads, 0 supports
+
+problems
+error[E0514] bracket.straps: `body` has no face `side(+x)`
+  --> design.weave:33:31
+   |  straps = cut slot(24, 5) on body.side(+x) at [for y in [-45, 0, 45]: {y: y, z: 28}] through
+   |                              ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(4)` (tried: it builds)? (it faces +x)
+error[E0641] `bracket.holes`: `bracket.holes` has no faces left in the finished part (a later feature removed them)
+  --> design.weave:45:7
+   |  fixed bracket.holes
+   |        ^^^^^^^^^^^^^
+   = fix: name a face that is still there (the digest lists each feature)
+   = may only come from `bracket.straps` failing: fix that first, then look at this again
+error[E0640] `load` takes a force (N, kN) or a weight (g, kg), got a quantity in mm^2·t^2·s^-4
+  --> design.weave:47:23
+   |  loadcase lean { load (1.2 * 9.81 + pull) N on bracket.body.side(4) }
+   |                        ^^^^^^^^^^^^^^^^^^^^
+   = fix: a unit belongs to the number just before it: put the sum in brackets, `load (a / b) N on shelf.top`, or give the params their units
+warning[W0515] bracket.holes: copies 2, 4 of `holes` sit exactly on earlier copies: 2 of the x4 are real
+  --> design.weave:31:3
+   |  holes = cut hole(d: 5.5) on body.bottom at screws through
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: points you write are used on every face the feature is placed on; to put one at the middle of each face leave out `at`, or write a feature per face
+   = may only come from `bracket.straps` failing: fix that first, then look at this again
+warning[W0510] bracket.holes: `holes` does not change the part (placed on `body.bottom`, which faces +y)
+  --> design.weave:31:3
+   |  holes = cut hole(d: 5.5) on body.bottom at screws through
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the cutter misses the body: it cuts x -63.75..63.75, y -147.916..75.25, z 20.309..25.809, and the part is at x -74..74, y -75..83, z 0..51. Check `on`/`at` and the depth
+   = may only come from `bracket.straps` failing: fix that first, then look at this again
+warning[W0514] bracket.holes: 2 of the 4 copies of `holes` cut nothing (copy 1 at (-61, 75, 23.059) going in toward -y; copy 3 at (61, 75, 23.059) going in toward -y): they are in the air (placed on `body.bottom`, which faces +y)
+  --> design.weave:31:3
+   |  holes = cut hole(d: 5.5) on body.bottom at screws through
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: check the face and the points: copy 1, 3 starts off the body or goes in the wrong way. Name a face by the way it faces if unsure (`block.facing(+z)`), or move or drop those points
+   = may only come from `bracket.straps` failing: fix that first, then look at this again
+warning[W0512] bracket.holes: `at` puts this point -130 mm off the face it is placed on (it faces +y); the feature starts on the face instead
+  --> design.weave:31:46
+   |  holes = cut hole(d: 5.5) on body.bottom at screws through
+   |                                             ^^^^^^
+   = fix: on a face, give only the coordinates across it (on a top face: x and y); to start away from a face, leave out `on` and give x, y and z
+   = may only come from `bracket.straps` failing: fix that first, then look at this again
+warning[W0520] parts `bracket` and `brick` overlap: 30.903 mm³ of both, within x -36..36, y 79..81, z 2..4
+  --> design.weave:35:6
+   |  part brick reference weighs 1.2 kg {
+   |       ^^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `bracket.straps` failing: fix that first, then look at this again
+warning[W0570] brick: `brick` runs into `bracket` from 0 mm to 1.5 mm, free again after (30.9 mm³ at most): `brick.body` against `bracket.stop_r` within [x 18..36, y 79..81, z 2..4]; `brick.body` against `bracket.stop_l` within [x -36..-18, y 79..81, z 2..4]; not a snap: they are in contact from the start of its range (0 mm), so there is no free side before a catch
+  --> design.weave:42:3
+   |  brick slide -y range [0, 180] "slide in from the front"
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: if `bracket` is fixed to `brick` (screwed to it, sitting in it) and moves with it, say so in the assembly: `bracket with brick`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+   = may only come from `bracket.straps` failing: fix that first, then look at this again
+end: 3 errors, 6 warnings; 3 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0514] bracket.straps; fix: did you mean `body.side(4)` (tried: it builds)? (it faces +x); all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 56 ms)
+3:description: Custom 2D outlines in Ploceus - `polygon([x, y], ...)` with rounded corners, `stroke([x, y], ..., w: 5)` for a bent strip of one width (hooks, clips, S and U shapes), extruded into prisms or cut as pockets, side outlines (stands, wedges, ramps, brackets drawn from the side), and `revolve(...)` for turned parts (shafts, knobs, pulleys, grooves), and constrained sketches (`sketch name { … }`: points placed by lengths, angles, horizontal/vertical instead of computed coordinates). Load when no built-in shape fits, or for anything round in profile.
+4----
+5-
+6-# Outlines
+7-
+8-`polygon(p1, p2, …, h: )` is a prism with any straight-sided outline. Each point is `[x, y]`; write `[x, y, r: 3]` (or `[x, y, 3]`) to round that corner, or `r:` to round every corner.
+9-
+10-```
+11-// An L-shaped bracket, 20 mm long, inside corner rounded 3 mm, outside corners 1 mm.
+12-bracket = polygon([0, 0], [40, 0], [40, 5], [5, 5, 3], [5, 30], [0, 30], h: 20, r: 1)
+13-```
+14-
+15-- Points are in the placement face's own x and y (for the first feature: part x and y), and `h:` grows along the face normal like any shape. For `cut`, give `depth:` or use `through`.
+--
+25:`stroke(p1, p2, …, w: )` is the outline of a line `w` wide through the points, which are its middle. For hooks, clips, S and U shapes, bent-strip brackets and winding channels: give the middle line, not both sides.
+26-
+27-```
+28:s_hook = stroke([14, 8], [14, 0], [-10, 0], [-10, 32], [16, 32], [16, 62], [-12, 62], [-12, 54], w: 6, r: 12, h: 10, round: true)
+29-```
+30-
+31-- `r:` is the bend radius at the middle of the line, for every bend; `[x, y, r]` sets one. A U-turn is two square bends with `r:` half the distance between the legs. `round: true` puts half a disc round each end point: the shape reaches `w`/2 past it, so an eye for a pin is a hole at the end point.
+32-- `spline([x, y], …)` between two points runs through them smoothly (ends stay square then). Its first and last faces are `side(start)` and `side(end)`; a named point (`tip: [30, 0]`) names the bend there.
+33:- It goes wherever `polygon` does: `along -y` to draw it from the side, `cut stroke(…, w: 4, depth: 2) on lid.top` for a groove.
+34-
+35-## Shapes drawn from the side
+36-
+37-Many objects are easiest to draw as seen from the side and then made as wide as they are: stands, wedges, ramps, brackets, hooks, door stops, steps. Draw the side outline with `polygon` and place it `along` a level direction. The outline's second coordinate is always up (+z), whichever way it runs:
+38-
+39-- `along +x` or `along -x`: points are (y, z), as in the right view; the shape runs that way from the `at` point.
+40-- `along +y` or `along -y`: points are (x, z), as in the front view.
+41-- `along +z` or `along -z`: points are (x, y), as seen from above.
+42-- The same for `add` and `cut`, and `spin` or `tilt` turns the outline from there.
+43-- Points are measured from the `at` point: with `at {x: 0, y: -22, z: 34}`, the point [-60, 0] is at x -60, z 34.
+44-
+45-```

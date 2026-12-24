@@ -1,0 +1,30 @@
+design honeycomb_tray "A5 desk tray with a honeycomb floor that lets dust through"
+
+param length = 210 in 120..250      // A5 long side, outside
+param width = 148 in 80..210        // A5 short side, outside
+param height = 25 in 15..60
+param wall = 2.4 in 1.6..5
+param floor_t = 2 in 1.2..4
+param cell = 8 in 4..16             // hole, across its flats
+param rib = 2 in 1.2..4             // bar between holes
+param border = 4 in 2..15           // least solid floor between wall and holes
+
+let corner_r = 10
+let inner = size(length - 2*wall, width - 2*wall)
+let field = size(inner.x - 2*border - cell*1.1547, inner.y - 2*border - cell)   // hole centres
+
+part tray material PLA {
+  body   = rounded_box(length, width, h: height, r: corner_r)
+  cavity = cut pocket(inset: wall, depth: height - floor_t, r: corner_r - wall) on body.top
+  comb   = cut hex(af: cell) on cavity.floor at hexgrid(cell + rib, w: field.x, h: field.y, along: y) through
+  root   = fillet edges(cavity.floor, cavity) 1.5
+  rim    = fillet body.top.edges 0.8
+  foot   = chamfer body.bottom.outer 0.5
+}
+
+check single_solid(tray)
+check min_wall(tray) >= 1.6
+check width(tray) == 210
+check depth(tray) == 148
+check height(tray) == 25
+check fits_bed(tray, bed: size(220, 220, 250))
