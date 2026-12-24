@@ -7,6 +7,7 @@
 use crate::PartModel;
 use crate::printing::How;
 use ploceus_geom::Vec3;
+use ploceus_sim::infill::Core;
 use ploceus_sim::material::{PrintFrame, PrintedMaterial};
 
 /// A part's material for the simulations.
@@ -22,6 +23,32 @@ pub(crate) struct SimMat {
     pub up: Vec3,
     /// How it lies on the bed, for the digest: "printed on its -y side (`print: -y`)".
     pub lies: String,
+    /// The infill inside its walls; `None` for a part that is solid.
+    pub core: Option<Core>,
+    /// How it is printed inside; `None` for a material not printed.
+    pub inside: Option<Inside>,
+}
+
+/// What a printed part is made of inside, as its strength is worked out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Inside {
+    /// Infill, 0..1.
+    pub infill: f64,
+    /// Lines round the sides, and how thick they are together (mm).
+    pub walls: f64,
+    pub sides: f64,
+    /// Solid layers on tops and bottoms, and how thick they are together (mm).
+    pub skins: f64,
+    pub flats: f64,
+    /// The design does not say its infill.
+    pub assumed: bool,
+}
+
+impl Inside {
+    pub(crate) fn of(pr: &crate::printer::Printer) -> Inside {
+        let r = crate::printing::recipe(pr);
+        Inside { infill: r.infill, walls: r.walls, sides: r.walls * crate::printing::mass::line(pr.nozzle), skins: r.skins, flats: r.skins * pr.layer, assumed: !pr.given.contains(&"infill") }
+    }
 }
 
 impl SimMat {
@@ -93,16 +120,43 @@ pub(crate) fn of(pm: &PartModel, pr: &crate::printer::Printer, side: &str, how: 
         How::Auto => format!("printed on its {side} side (picked by `print: auto`)"),
         How::Modelled => format!("taken as printed as modelled, its {side} side down (say `print: auto` or another side on the part)"),
     };
-    Ok(SimMat { m, name: shown, printed, up, lies })
+    // (A gyroid or lattice core is the part's own inside.)
+    let i = Inside::of(pr);
+    let core = if printed && !crate::infill::has_core(pm) { Core::new(i.infill, [up.x, up.y, up.z], i.sides, i.flats) } else { None };
+    Ok(SimMat { m, name: shown, printed, up, lies, core, inside: printed.then_some(i) })
 }
 
-/// What the strength solvers leave out of a printed part, for the digest: they solve the
-/// modelled solid, at the table's 100 % infill strength. `None` for a material not printed.
-pub(crate) fn solid_note(pm: &PartModel, m: &SimMat) -> Option<String> {
-    m.printed.then(|| match crate::infill::has_core(pm) {
-        true => "solid plastic: its gyroid or lattice core is not in the strength model, so it is weaker than this".to_string(),
-        false => "solid plastic (100% infill): sparse infill is weaker than this".to_string(),
-    })
+/// What a printed part's strength takes it to be inside, for the digest. `None` for a material
+/// not printed.
+pub(crate) fn inside_note(pm: &PartModel, m: &SimMat) -> Option<String> {
+    use ploceus_lang::units::trim;
+    if !m.printed {
+        return None;
+    }
+    if crate::infill::has_core(pm) {
+        return Some("solid plastic: its gyroid or lattice core is not in the strength model, so it is weaker than this".into());
+    }
+    let i = m.inside?;
+    if m.core.is_none() {
+        return Some(if i.assumed { "solid, as the design gives no infill (a sparse print is much weaker)" } else { "solid (100% infill)" }.into());
+    }
+    let mm = |x: f64| trim((x * 100.0).round() / 100.0);
+    Some(format!(
+        "{} walls ({} mm) and {} top and bottom layers ({} mm) round {}% infill",
+        trim(i.walls),
+        mm(i.sides),
+        trim(i.skins),
+        mm(i.flats),
+        trim((i.infill * 1000.0).round() / 10.0)
+    ))
+}
+
+/// A flat wall `t` thick whose faces look along `n`: how stiff it bends and stretches and what it
+/// weighs, of the same wall solid.
+pub(crate) fn wall_of(core: &Option<Core>, n: Vec3, t: f64) -> (f64, f64, f64) {
+    let Some(c) = core else { return (1.0, 1.0, 1.0) };
+    let inside = (1.0 - 2.0 * c.wall([n.x, n.y, n.z]) / t).max(0.0);
+    (1.0 - (1.0 - c.stiff) * inside.powi(3), 1.0 - (1.0 - c.stiff) * inside, 1.0 - (1.0 - c.fill) * inside)
 }
 
 /// The side to print a part on so that `dir` runs along the layers, and the part lies as flat

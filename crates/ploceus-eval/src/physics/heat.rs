@@ -152,9 +152,35 @@ pub(crate) fn dir(s: &str) -> Option<Vec3> {
     (acc.length() > 0.0).then(|| acc.normalized())
 }
 
+/// How hot each part gets in one case, for a picture of it.
+#[derive(Clone, Debug)]
+pub struct HeatMap {
+    /// The load case (`main` outside any).
+    pub case: String,
+    /// The design's parts the solve took, by index: what each cell's owner stands for.
+    pub parts: Vec<usize>,
+    /// The room, °C.
+    pub ambient: f64,
+    pub result: std::sync::Arc<ThermalResult>,
+    /// What was solved, to follow it over time.
+    pub setup: std::sync::Arc<ThermalSetup>,
+}
+
+/// The heat map of every case with heat in it (solved already, for its facts).
+pub(crate) fn maps(cx: &Cx) -> Vec<HeatMap> {
+    let hot = cx.climates.iter().filter(|(_, c)| !(c.sources.is_empty() && c.held.is_empty()));
+    hot.filter_map(|(case, c)| {
+        let run = run(cx, case, c);
+        let h = run.as_ref().as_ref().ok()?;
+        Some(HeatMap { case: case.clone(), parts: h.parts.clone(), ambient: h.ambient.0, result: h.r.clone(), setup: h.setup.clone() })
+    })
+    .collect()
+}
+
 /// One case's heat solve, and what it read.
 pub(crate) struct HeatRun {
-    pub r: ThermalResult,
+    pub r: std::sync::Arc<ThermalResult>,
+    pub setup: std::sync::Arc<ThermalSetup>,
     /// Each solved part's index in the design.
     pub parts: Vec<usize>,
     pub assumed: Vec<String>,
@@ -180,14 +206,16 @@ impl HeatRun {
     }
 }
 
-fn hash_setup(s: &ThermalSetup, opts: &ThermalOptions) -> u64 {
+pub(crate) fn hash_setup(s: &ThermalSetup, opts: &ThermalOptions) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     let f = |h: &mut std::collections::hash_map::DefaultHasher, x: f64| x.to_bits().hash(h);
     for p in &s.parts {
         p.name.hash(&mut h);
         f(&mut h, p.k);
+        f(&mut h, p.holds);
         f(&mut h, p.emissivity);
+        format!("{:?}", p.core).hash(&mut h);
         for q in &p.mesh.positions {
             f(&mut h, q.x);
             f(&mut h, q.y);
@@ -199,6 +227,25 @@ fn hash_setup(s: &ThermalSetup, opts: &ThermalOptions) -> u64 {
     format!("{:?}", (opts.cell, opts.max_cells, opts.tol)).hash(&mut h);
     h.finish()
 }
+
+/// How much heat a part's material takes to warm, J/(m3 K).
+fn holds_of(p: &crate::PartModel) -> f64 {
+    let Some(m) = crate::material::lookup(p.material.as_deref().unwrap_or("PLA")) else { return 2.0e6 };
+    let by_weight = match (m.printed, m.name) {
+        (Some(p), _) => p.specific_heat,
+        (_, "Aluminium 6061" | "Aluminium 7075") => 900.0,
+        (_, "Steel" | "Stainless 304" | "Stainless 316") => 490.0,
+        (_, "Brass" | "Copper") => 385.0,
+        (_, "Titanium Ti-6Al-4V") => 530.0,
+        (_, "Birch plywood" | "MDF" | "Pine") => 1700.0,
+        (_, "Polypropylene" | "HDPE") => 1900.0,
+        _ => 1300.0,
+    };
+    m.density * 1000.0 * by_weight
+}
+
+/// How many cells heat is solved on at most, settled or over time.
+pub(crate) const CELLS: usize = 120_000;
 
 /// The heat solve of a case (made once per build, kept between builds by what it reads).
 pub(crate) fn run(cx: &Cx, case: &str, c: &Climate) -> std::rc::Rc<Res<HeatRun>> {
@@ -220,6 +267,9 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
             continue;
         }
         let Some(m) = cx.mesh(i) else { continue };
+        let mut core = None;
+        // (What it holds, J/(m3 K); a circuit board's when not said.)
+        let mut holds = 2.0e6;
         let k = if p.reference && p.material.is_none() {
             ref_assumed.push(format!("`{}`", p.name));
             0.3
@@ -228,13 +278,21 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
             if guessed {
                 assumed.push(format!("`{}` is PLA", p.name));
             }
+            if !p.reference {
+                core = crate::printing::core_of(p);
+            }
+            holds = holds_of(p);
             tm.k
         };
-        parts.push(ThermalPart::new(&p.name, super::solid_mesh(&m), k));
+        parts.push(ThermalPart { core, holds, ..ThermalPart::new(&p.name, super::solid_mesh(&m), k) });
         index.push(i);
     }
     if !ref_assumed.is_empty() {
         assumed.push(format!("{} conduct like a circuit board (0.3 W/m/K)", ref_assumed.join(", ")));
+    }
+    if parts.iter().any(|p| p.core.is_some()) {
+        let i = crate::sim::mat::Inside::of(&crate::printer::current());
+        assumed.push(format!("printed parts conduct through {} walls and {}% infill", trim(i.walls), trim((i.infill * 1000.0).round() / 10.0)));
     }
     let (amb_c, amb_what) = c.ambient.clone().unwrap_or((25.0, "in a 25 °C room (no `ambient` line)".into()));
     let mut setup = ThermalSetup::new(parts, amb_c);
@@ -261,14 +319,14 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
             }
         }
     }
-    let opts = ThermalOptions { max_cells: 120_000, budget: std::time::Duration::from_millis(1500), ..ThermalOptions::default() };
+    let opts = ThermalOptions { max_cells: CELLS, budget: std::time::Duration::from_millis(1500), ..ThermalOptions::default() };
     let key = hash_setup(&setup, &opts);
-    static HEAT: crate::kept::Kept<Res<ThermalResult>> = crate::kept::Kept::new(64);
+    static HEAT: crate::kept::Kept<Res<std::sync::Arc<ThermalResult>>> = crate::kept::Kept::new(64);
     let mut k = crate::kept::Key::new(6);
     k.word(key);
-    let r = HEAT.get(k, || thermal::solve(&setup, &opts).map_err(|e| format!("the heat solve refused: {e}")), |r| r.is_ok());
+    let r = HEAT.get(k, || thermal::solve(&setup, &opts).map(std::sync::Arc::new).map_err(|e| format!("the heat solve refused: {e}")), |r| r.is_ok());
     let r = r.as_ref().as_ref().map_err(String::clone)?.clone();
-    Ok(HeatRun { r, parts: index, assumed, ambient: (amb_c, amb_what) })
+    Ok(HeatRun { r, setup: std::sync::Arc::new(setup), parts: index, assumed, ambient: (amb_c, amb_what) })
 }
 
 /// `temperature(part)`: its hottest point in the case's heat solve.
@@ -282,6 +340,17 @@ pub(crate) fn temperature(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answe
     }
     let run = run(cx, &case, &c);
     let h = run.as_ref().as_ref().map_err(|e| e.clone())?;
+    if let Some(e) = named(args, "after") {
+        let after = cx.num(e, Dim::TIME, "after")?;
+        let k = h.parts.iter().position(|&p| p == i).ok_or_else(|| format!("`{}` is not in the heat solve", cx.ev.parts[i].name))?;
+        let w = crate::studies::over_time(&h.setup, thermal::Course::Warms)?;
+        let (t, end) = (w.max_at(k, after), w.steady.parts[k].max_c);
+        return Ok(Answer::Measure(
+            t + ZERO_C,
+            Dim::TEMPERATURE,
+            format!(" {} after {} goes on ({} °C in the end), {} [{}]", long(after), heat_list(&c), r1(end), h.ambient.1, over(&w, h)),
+        ));
+    }
     let (t, at, mean) = h.part(i).ok_or_else(|| format!("`{}` is not in the heat solve", cx.ev.parts[i].name))?;
     Ok(Answer::Measure(
         t + ZERO_C,
@@ -290,10 +359,62 @@ pub(crate) fn temperature(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answe
     ))
 }
 
-fn heat_list(c: &Climate) -> String {
+pub(crate) fn heat_list(c: &Climate) -> String {
     let mut v: Vec<String> = c.sources.iter().map(|s| format!("`{}`", s.text)).collect();
     v.extend(c.held.iter().map(|h| format!("`{}`", h.text)));
     v.join(", ")
+}
+
+/// A time, said.
+pub(crate) fn long(s: f64) -> String {
+    match s {
+        s if s < 90.0 => format!("{} s", trim(s.round())),
+        s if s < 5400.0 => format!("{} min", r1(s / 60.0)),
+        s if s < 172_800.0 => format!("{} h", r1(s / 3600.0)),
+        _ => format!("{} days", r1(s / 86_400.0)),
+    }
+}
+
+fn over(w: &thermal::Warming, h: &HeatRun) -> String {
+    format!(
+        "tier: conduction followed over {} moments on {} cells of {} mm, all of it at the room's temperature first{}",
+        w.times.len(),
+        w.steady.cells,
+        trim((w.steady.cell * 100.0).round() / 100.0),
+        if h.assumed.is_empty() { String::new() } else { format!("; assumes {}", h.assumed.join(", ")) }
+    )
+}
+
+/// `heating_time(part, to: 60 degC)`: how long until its hottest place is that hot, from when the
+/// heat goes on; `cooling_time(part, to: 40 degC)`: until all of it is that cool, from when it
+/// goes off.
+pub(crate) fn how_long(cx: &Cx, name: &str, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
+    super::studies::only(name, args, &["to", "case"])?;
+    let cools = name == "cooling_time";
+    let first = positional(args).into_iter().next().ok_or_else(|| format!("`{name}` needs a part: `{name}(board, to: 60 degC)`"))?;
+    let i = cx.part_arg(first)?;
+    let part = &cx.ev.parts[i].name;
+    let to = match named(args, "to") {
+        Some(e) => cx.num(e, Dim::TEMPERATURE, "to")? - ZERO_C,
+        None => return Err(format!("to what temperature? `{name}({part}, to: {} degC)`", if cools { 40 } else { 60 })),
+    };
+    let (case, c) = cx.climate(args)?;
+    if c.sources.is_empty() && c.held.is_empty() {
+        return Err(format!("nothing heats `{part}`: say what does, `heat 2 W in <part>` or `heat 60 degC on {part}.<feature>.<face>`"));
+    }
+    let run = run(cx, &case, &c);
+    let h = run.as_ref().as_ref().map_err(|e| e.clone())?;
+    let k = h.parts.iter().position(|&p| p == i).ok_or_else(|| format!("`{part}` is not in the heat solve"))?;
+    let w = crate::studies::over_time(&h.setup, if cools { thermal::Course::Cools } else { thermal::Course::Warms })?;
+    let end = w.steady.parts[k].max_c;
+    let t = w.when(k, to, cools);
+    let how = match (t, cools) {
+        (Some(_), false) => format!(" to reach {} °C ({} °C in the end)", trim(to), r1(end)),
+        (Some(_), true) => format!(" to cool to {} °C (from {} °C)", trim(to), r1(end)),
+        (None, false) => format!(": it gets no warmer than {} °C", r1(end)),
+        (None, true) => format!(": the room is at {} °C", r1(h.ambient.0)),
+    };
+    Ok(Answer::Measure(t.unwrap_or(f64::INFINITY), Dim::TIME, format!("{how}, with {} {}, {} [{}]", heat_list(&c), if cools { "gone off" } else { "going on" }, h.ambient.1, over(&w, h))))
 }
 
 /// `keeps_shape(part, in: car, load: light, margin: 10)`: its hottest temperature (an

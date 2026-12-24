@@ -70,7 +70,7 @@ pub fn set_test_budget_scale(scale: f64) {
     BUDGET_SCALE.store(scale.max(1e-4).to_bits(), Ordering::Relaxed);
 }
 
-fn scaled(d: Duration) -> Duration {
+pub(crate) fn scaled(d: Duration) -> Duration {
     d.mul_f64(f64::from_bits(BUDGET_SCALE.load(Ordering::Relaxed)))
 }
 static REDUCED_ONLY: AtomicBool = AtomicBool::new(false);
@@ -211,7 +211,9 @@ pub struct Strength {
     pub case: String,
     /// `None` when no quick model fits it and no check asked for FEA.
     pub answer: Option<StrengthAnswer>,
-    /// What the numbers leave out, for a printed part ("solid plastic …").
+    /// The walls and infill of a printed part, as the numbers take it (`None`: not printed).
+    pub inside: Option<mat::Inside>,
+    /// What the numbers leave out: a gyroid or lattice core modelled in the part.
     pub solid: Option<String>,
 }
 
@@ -707,24 +709,26 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
                 // not solved. Whether it stays on is, when the build let it go with these loads.
                 let Some(l) = c.loads.iter().find(|l| l.part == p) else { continue };
                 seen.push(p.clone());
-                if c.supports.is_empty() {
+                // (Solved with what holds it, when a check asks for that.)
+                let asked = |t: &str| ["assembly_safety(", "assembly_stress(", "joint_gap("].iter().any(|m| t.strip_prefix(m).is_some_and(|r| r.split([')', '<', '>', '=']).next().is_some_and(|r| r.split(',').any(|a| a.trim() == p))));
+                if c.supports.is_empty() || model.checks.iter().any(|k| asked(&k.text)) {
                     continue;
                 }
                 let n = c.loads.iter().filter(|l| l.part == p).fold(Vec3::ZERO, |a, l| a + l.resultant()).length();
                 if ev.held_loads.iter().any(|(q, k)| *q == p && *k == c.name) {
-                    model.notes.push(crate::Note::new("N0641", format!("structural: `{p}` case {}: no `fixed` on it, so its strength under the {} N on it is not solved; it hangs on other parts, and whether it stays on under these loads is checked (its part line, or W0541). For its strength, add `fixed {p}.<feature>.<face>` where it bears", c.name, g(n))));
+                    model.notes.push(crate::Note::new("N0641", format!("structural: `{p}` case {}: no `fixed` on it, so its strength under the {} N on it is not solved; it hangs on other parts, and whether it stays on under these loads is checked (its part line, or W0541). For its strength, `check assembly_safety({p}) >= 2` solves it with what it hangs on, or add `fixed {p}.<feature>.<face>` where it bears", c.name, g(n))));
                 } else {
-                    // What holds it, where the build knows: screws or a joint (the solver does
+                    // What holds it, where the build knows: screws or a joint (a part's own solve does
                     // not carry a load across either).
                     let mut by: Vec<String> = ev.screwed.iter().filter_map(|(a, b)| if *a == p && *b != p { Some(b) } else if *b == p && *a != p { Some(a) } else { None }).map(|q| format!("`{q}`")).collect();
                     by.dedup();
                     let jointed = model.joints.iter().any(|jt| jt.part == p);
                     let (held, fix) = if !by.is_empty() {
-                        (format!(" and screwed to {}: the solver does not carry loads across screws and there is no `fixed` on it, so its strength under this load is not checked", by.join(", ")), format!("add `fixed {p}.<feature>.<face>` on the face screwed to {} (its stress is then solved as if the screws held that face rigidly)", by[0]))
+                        (format!(" and screwed to {}, with no `fixed` on it, so its strength under this load is not checked yet", by.join(", ")), format!("`check assembly_safety({p}) >= 2` solves it together with {0}, its screws and the faces between them; or add `fixed {p}.<feature>.<face>` on the face screwed to {0} (quicker, as if the screws held that face rigidly)", by[0]))
                     } else if jointed {
                         (" and moves on a joint: the solver does not carry loads across joints and there is no `fixed` on it, so its strength under this load is not checked".to_string(), format!("add `fixed {p}.<feature>.<face>` where the joint carries it (its stress is then solved)"))
                     } else {
-                        (", but nothing holds it in the model: no `fixed` on it, and the build does not let it go on what it rests or hangs on, so neither its strength nor whether it stays on is checked".to_string(), format!("add `fixed {p}.<feature>.<face>` where it bears on what holds it (its stress is then solved), and `check moves({p}, load: …)` for whether it stays on"))
+                        (", but nothing holds it in the model: no `fixed` on it, and the build does not let it go on what it rests or hangs on, so neither its strength nor whether it stays on is checked".to_string(), format!("add `fixed {p}.<feature>.<face>` where it bears on what holds it (its stress is then solved), or `check assembly_safety({p}) >= 2` to solve it with the parts it touches, and `check moves({p}, load: …)` for whether it stays on"))
                     };
                     ev.diags.push(Diag::warning("W0740", format!("`{p}` is loaded in case `{}` ({} N){held}", c.name, g(n)), l.span).fix(fix));
                 }
@@ -740,7 +744,7 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
             // a plain solve before a buckling one).
             let ran: Option<Answer> = [("true", "false"), ("false", "false"), ("true", "true"), ("false", "true")].iter().find_map(|(fine, buck)| sim.fea.get(&format!("{i} {} {fine} {buck}", c.name)).and_then(|v| v.clone().ok()));
             let m = sim.mat(ev, i);
-            let lies = m.as_ref().map(|m| format!("; {} {}{}", m.name, m.lies, mat::solid_note(&ev.parts[i], m).map(|n| format!("; {n}")).unwrap_or_default())).unwrap_or_default();
+            let lies = m.as_ref().map(|m| format!("; {} {}{}", m.name, m.lies, mat::inside_note(&ev.parts[i], m).map(|n| format!("; {n}")).unwrap_or_default())).unwrap_or_default();
             let text = match (&red, &ran) {
                 (_, Some(f)) => format!("structural: `{p}` case {}, {}: {}{lies}{}", c.name, f.tier, facts(f), match &red {
                     Ok(r) => format!("; the reduced model ({}) gave {} mm and {} MPa", r.tier.trim_start_matches("reduced: "), g(r.max_defl), g(r.stress)),
@@ -766,7 +770,8 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
                     fea: a.fea,
                     tier: a.tier.clone(),
                 }),
-                solid: m.as_ref().ok().and_then(|m| mat::solid_note(&ev.parts[i], m)),
+                inside: m.as_ref().ok().and_then(|m| m.inside),
+                solid: m.as_ref().ok().filter(|_| crate::infill::has_core(&ev.parts[i])).and_then(|m| mat::inside_note(&ev.parts[i], m)),
             });
             // Inside corners that concentrate stress.
             if let Ok(r) = &red {
@@ -1425,7 +1430,7 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
     if a.fea && let Some(n0) = a.notes.iter().find(|x| x.starts_with("at a sharp inside edge") || x.starts_with("the peak is under the point load at")) {
         detail += &format!("; {n0}");
     }
-    if let Some(n0) = mat::solid_note(&ev.parts[i], &m) {
+    if let Some(n0) = mat::inside_note(&ev.parts[i], &m) {
         detail += &format!("; assumes {n0}");
     }
     Ok(Measured { value: v, dim, detail, fix })

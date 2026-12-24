@@ -1,6 +1,6 @@
 ---
 name: ploceus-sims
-description: Heat, fans and vents (`heat 2 W in board`, `ambient 35 degC`, `fan 40 mm on case.back`, `check temperature(board)`, `check air_rise(case)`), water and drains, thermal fits, tipping, sliding and drop checks, and driving a mechanism (`cycle`, `drive_torque`, `wear`); with a complete case for a powered board and fan. Load before designing a case for electronics or anything hot, wet or driven.
+description: Heat, fans and vents (`heat 2 W in board`, `ambient 35 degC`, `fan 40 mm on case.back`, `check temperature(board)`, `check air_rise(case)`), water and drains, thermal fits, tipping, sliding and drop checks, driving a mechanism (`cycle`, `drive_torque`, `wear`), shaking at a motor's speed, strength when hot, snap arms and TPU that bend far, parts screwed or glued together, and where material can go; with a complete case for a powered board and fan. Load before designing a case for electronics or anything hot, wet, driven, shaken, bent far or screwed together.
 ---
 
 # What the build can simulate
@@ -8,7 +8,7 @@ description: Heat, fans and vents (`heat 2 W in board`, `ambient 35 degC`, `fan 
 (The same text as `ploceus docs sims`. Strength is in `ploceus-params`, under Loads.)
 
 ```text
-SIMULATION: heat, air, water, expansion, motion
+SIMULATION: heat, air, water, expansion, shaking, bending, parts together, motion
 
 These run after the build, from lines and checks in the design's own file. Every answer
 says which tier gave it (closed form, reduced model, voxel solve, rigid-body run), what it
@@ -41,6 +41,49 @@ Heat (top level, or inside a `loadcase name { ... }`):
   Vents are holes up to 16 mm across (a 48 mm round hole or 44 mm slot in a flat wall when
   the heat is otherwise in no enclosure: "uncovered opening"; one opening alone moves no air). Bays joined by a hole in an inner wall, or a channel, are
   solved together, an air node each; the digest gives what each inner opening carries.
+
+Warming up and cooling down (the same heat lines, followed over time from the room's temperature):
+  check temperature(board, after: 10 min) <= 60 degC   its hottest point by then
+  check heating_time(board, to: 60 degC) >= 10 min     until it is that hot (never: passes)
+  check cooling_time(board, to: 40 degC) <= 30 min     until all of it is that cool, heat off, fans on
+
+Heat and strength (parts are fitted at 23 degC, grow as they warm and lose stiffness and strength
+by their heat-deflection temperatures; held faces do not grow):
+  check heat_safety(mount) >= 2                what it still takes where it is warm over the stress
+                                               there, under its loads, warmed by the heat lines
+  check heat_stress(mount, at: 60 degC) <= 10 MPa      all of it at one temperature instead
+  check heat_deflection(mount) <= 0.5 mm
+
+Shaking (needs `fixed`; a weight `load 300 g on arm.top` rides along and slows it):
+  check natural_frequency(arm) >= 80 Hz        the slowest way it rings
+  check resonance_gap(arm, at: 3000 rpm) >= 0.2    nearest way it rings is 20% off a motor's or
+                                               fan's speed (or `at: 50 Hz`)
+
+Bending far, and rubber (snap arms, clips, TPU; the shape is followed as it turns, a soft material
+as rubber, so nothing is straight-line):
+  load 1.5 mm on clip.nose.top toward +x       pushes a face that far (instead of a force)
+  check flex_force(clip) <= 15 N               what that takes
+  check flex_strain(clip) <= 0.02              how much the material is stretched (0.02 = 2%)
+  check flex(bumper) <= 5 mm                   how far it goes under its loads; gives way = fails
+
+Parts together (every part it touches or is screwed to, solved at once: faces press, slip with
+friction and come apart; screws through one part into another are found and tightened):
+  check assembly_safety(arm) >= 2              only one of them needs `fixed`
+  check assembly_stress(base) <= 20 MPa
+  check joint_gap(lid, box) <= 0.1 mm          how far the joint opens under the loads
+  `glued: true` or `glued: [lid, box]` glues them (the answer says how hard the glue is pulled),
+  `tight: 300 N` is each screw's tension (else snug for its size in plastic, said as assumed).
+
+Material to spare (an answer of up to about 6 s):
+  check spare_material(bracket) <= 0.3         the share that carries next to nothing under all its
+                                               load cases, for `safety: 2` and bending at most
+                                               twice as far or 1/500 of its length (`bend: 2`:
+                                               strictly twice). Says which round holes take
+                                               some of it away as lines to paste at the end of the
+                                               part, after building it with them and solving it
+                                               again. `along: +y` is the way the holes go,
+                                               `hole: 8 mm` the smallest worth cutting.
+These take `case: name` and `fine: true` too, and only run for the checks that ask.
 
 Water:
   check drain_time(tray) <= 30 s               every basin empties through its drains

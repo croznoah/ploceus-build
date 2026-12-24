@@ -80,32 +80,59 @@ cargo run --release
 ## Checks
 
 Open `examples/loaded_bracket.weave` from the repository root and select
-**Checks**. The panel leads with one answer, then a row for each question:
-Strength, Heat, Printability, Size and weight, Stability, Water and Motion
-(Fit and assembly, and Other, when the design has such checks). Each is
-**Pass**, **Fail**, **Warning** or **Not tested**; failures move to the top.
-`simulation/answers.rs` sorts every check and warning into its row and words the
-answers. Its test fails when a check in `ploceus_eval::codes` has no row.
+**Checks**. A card over the model lists each question the build answers
+(Strength, Fatigue, Printability, Fit & clearance, Size & weight, Heat, Heat stress,
+Parts together, Flexing, Vibration, Material to spare, Stability, Water, Motion, and
+Other when the design has such checks), what needs
+attention first. Each is **Failed**, **Error** (a check that has no answer, and
+why), **Warning**, **Passed**, **Measured** (known, with nothing to hold it to)
+or **Not tested**. `simulation/answers.rs` sorts every check and warning into its
+row and words the answers. Its test fails when a check in `ploceus_eval::codes`
+has no row.
 
-Click a row for its page. **Strength** shows the margin for each load case and
-colours the model by a standard 3D solve run on a worker. The load, the face it
-pushes on and the face that holds the part are edited in place: click one, then
-type or click a face on the model. The margin comes from the build
-(`Model::strength`), which can use a formula; the 3D solve's highest stress is
-under **Show details**, with why the two differ, the displacement and stress
-readings, playback, forces, **Run finer solve**, **Compare runs** and **Export
-report** (Markdown in the design's `exports` folder). **Printability** turns the
-model to show what needs support.
+Click a row for its page; the arrow at the card's top folds it. **Strength**
+(`simulation/strength.rs`) shows one load case at a time: its safety factor and
+largest displacement beside what the design's checks ask for, and the places most
+stressed, named after the feature they are on. The model is coloured by a 3D solve
+run on a worker, with the load, what holds it, and the place picked marked over it
+(`simulation/viewport.rs`). The scale under it switches between stress and
+displacement, goes to the peak, and plays the bending. Under **Assumptions** the
+load, the face it pushes on and the face that holds the part are edited in place:
+click one, then type or click a face on the model. The safety factor comes from the
+build (`Model::strength`), which can use a formula; **Simulation details** has the
+3D solve's own figures, why the two differ, **Run finer solve** and **Compare
+runs**. **Export** writes a Markdown report in the design's `exports` folder.
+**Printability** turns the model to show what needs support.
+
+**Fatigue** and **Heat** colour the model too (`simulation/field.rs`). Fatigue takes the
+stress solve of the check's load case and shows how much of its limit each place uses:
+one over the check's factor, so 100% lasts just as long as asked. Heat shows the
+temperatures the build found (`Model::heat`) on the parts' own faces, and lists the hottest
+place of each part, settled or as it warms and cools.
+
+**Vibration**, **Heat stress**, **Parts together**, **Flexing** and **Material to spare**
+(`simulation/study.rs`) each run a study of their own (`ploceus_eval::studies`), as the check
+picked on the page asks for it, or as fits the design when it has none. `study.rs` turns a result
+into colours, a headline, figures and marked places. The rest of the pages answer with one number
+and have no colours.
+
+Keep the pages short: cards (`panel::cards`), tags and rows, not paragraphs. The agent explains.
+
+A turn of the agent that built the design ends with a card of its load cases in the
+chat (`chat/strength.rs`); each opens here. **Ask agent**, and what the chat offers
+when a case fails, fill the composer.
 
 How the parts print is on the **Printer** page of Properties
 (`properties/printer.rs`): the canvas (the printer's build volume), infill,
-walls, and each part's material and side on the bed. **Printed in**, on a
+walls, and each part's material and side on the bed. **Material**, on a
 Strength page, opens it at that part. All of these edits are written to the `.weave` source (`simulation/source.rs`) and
-the design rebuilds. Infill and walls change weight and filament, not strength.
+the design rebuilds. Infill and walls count in strength, weight and heat. A design that gives no
+infill is taken as solid.
 
 Completed solves are stored under `simulation-v1` in the app configuration
 directory, grouped by the design's file path. Reopening Strength restores the
-latest matching solve for the part, case and source revision. Moving a design
+latest matching solve for the part, case, source revision and engine (`runs::ENGINE`,
+which moves on when the engine's answers change). Moving a design
 to a new path starts a separate history.
 
 ## Agent
@@ -312,6 +339,12 @@ Other hooks:
   (and the window size), and `PLOCEUS_EXIT_MS=<ms>` closes the window.
 - Extra `PLOCEUS_ACT` actions: `maximize` (the window) and `bed` (turn the print bed
   on for every design; it is off by default).
+- `tab:simulation` then `check:<page>` opens a page of Checks (`strength`, `print`), `check:case:<name>` a load case, and
+  `cases`, `assume`, `details`, `untested`, `fold`, `metric`, `moved` or `add` what is on it (`check:assume`).
+  For a study: `warming`, `cooling`, `left`, `spot:2` (the third place), `at:0.6` (so far through), `of:1` (the second check).
+  `chat:strength` puts a chat about what the design holds beside it, with its own solved numbers; `chat:again` the one
+  after it was made to hold.
+- `PLOCEUS_WINDOW=1036x660` takes the screenshot in a window of that size.
 - `tab:hardware` then `part-details:0` opens the first bought part; `pick:f3+e0` measures a face and an edge of it. `locate:0` shows it where it sits in the model.
 - Opened files: acts wait until they have built. `joint:lid=60` opens the Motion tab with that joint moved. `tab:hardware` (or `motion`, `simulation`, `code`, `history`) switches the stage tab.
 

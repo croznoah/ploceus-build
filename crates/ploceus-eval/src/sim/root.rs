@@ -99,8 +99,8 @@ fn along(mesh: &Mesh, mat: &SimMat, sups: &[&[Vec3; 3]], pf: &[super::beam::PF],
             (0..k)
                 .map(|i| {
                     let s = s0 + (i as f64 + 0.5) * ds;
-                    let sl = slice(mesh, cs, e, u, v, s);
-                    (sl.area * ds * mat.density(), if sl.area > 0.0 { sl.centroid } else { cs + e * s })
+                    let sl = slice(mesh, cs, e, u, v, s, mat.core.as_ref());
+                    (sl.mass * ds * mat.density(), if sl.area > 0.0 { sl.centroid } else { cs + e * s })
                 })
                 .collect()
         }
@@ -112,7 +112,7 @@ fn along(mesh: &Mesh, mat: &SimMat, sups: &[&[Vec3; 3]], pf: &[super::beam::PF],
         // The first just inside the last of the supports: where a peg held by its outside comes
         // out of its hole, all the load is still in the peg, and past it in what the peg is on.
         let s = if k == 0 { s0 - 1e-3 } else { s0 + (s1 - s0) * k as f64 / STATIONS as f64 };
-        let sl = slice(mesh, cs, e, u, v, s);
+        let sl = slice(mesh, cs, e, u, v, s, mat.core.as_ref());
         if sl.area <= 0.0 || sl.pieces != 1 {
             continue;
         }
@@ -154,7 +154,7 @@ fn along(mesh: &Mesh, mat: &SimMat, sups: &[&[Vec3; 3]], pf: &[super::beam::PF],
                     // load: a 24 x 6 stem loaded on the diagonal is still 24 x 6.
                     let (w, k) = (0..180).map(|k| (sl.depth_along(((k as f64).to_radians().dcos(), (k as f64).to_radians().dsin())), k)).fold((f64::INFINITY, 0), |a, c| if c.0 < a.0 { c } else { a });
                     let r = ((k + 90) as f64).to_radians();
-                    format!("{} x {} mm, {} mm²", g(w), g(sl.depth_along((r.dcos(), r.dsin()))), g(sl.area))
+                    format!("{} x {} mm, {} mm²", g(w), g(sl.depth_along((r.dcos(), r.dsin()))), g(sl.full))
                 },
                 yield_: mat.yield_along(e),
             });

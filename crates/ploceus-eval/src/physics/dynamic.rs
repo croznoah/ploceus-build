@@ -125,7 +125,6 @@ fn group(cx: &Cx, args: &[Arg]) -> Res<Group> {
         grams += cx.mass_g(k)?.0;
         vol += cx.ev.parts[k].mass_props().map_or(0.0, |p| p.volume);
     }
-    let mm = mesh.mass();
     let floor = mesh.positions.iter().map(|p| p.z).fold(f64::INFINITY, f64::min);
     let top = mesh.positions.iter().map(|p| p.z).fold(f64::NEG_INFINITY, f64::max);
     let mut foot: Vec<(f64, f64)> = mesh.positions.iter().filter(|p| p.z < floor + 0.05).map(|p| (p.x, p.y)).collect();
@@ -134,9 +133,8 @@ fn group(cx: &Cx, args: &[Arg]) -> Res<Group> {
     // The weighted centre of mass (parts of different materials).
     let mut com = Vec3::ZERO;
     for &k in &parts {
-        let g = cx.mass_g(k)?.0;
-        let c = cx.ev.parts[k].mass_props().map_or(mm.centroid, |p| p.centroid);
-        com += c * (g / grams);
+        let w = cx.weight(k)?;
+        com += w.at * (w.grams / grams);
     }
     Ok(Group { parts, mesh, mass: grams * 1e-3, density: if vol > 0.0 { grams / vol * 1000.0 } else { 1.24 }, com, mu, floor, hull, top })
 }

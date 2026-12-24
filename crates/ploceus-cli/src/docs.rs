@@ -63,6 +63,8 @@ LOADS, SUPPORTS AND STRENGTH (structural boundary conditions, not print supports
   check safety_factor(bracket, case: lean) >= 2
   also buckling, fatigue(p, cycles: N), creep(p, for: 1 year), snap_strain(p.hook),
   hinge_strain(p.f, angle: …), pullout(p.screws), strip_torque, bearing(p.holes, load: …, toward: …)
+  `ploceus docs sims`: shaking (natural_frequency), strength when hot (heat_safety), bending far and
+  rubber (flex), parts screwed or glued together (assembly_safety), what can go (spare_material)
   `fine: true` on a check (or `ploceus build --sim fine`) runs fine FEA: up to 20 s per part and
   case, each run named on stderr. A load `at` a point is spread over a patch about one element
   across (the note gives it): the stress right under it is that patch's; `on` a face is exact.

@@ -20,7 +20,7 @@ fn opts(cell: f64) -> ThermalOptions {
 }
 
 fn bare(name: &str, mesh: SolidMesh, k: f64) -> ThermalPart {
-    ThermalPart { name: name.into(), mesh, k, emissivity: 0.0 }
+    ThermalPart { name: name.into(), mesh, k, emissivity: 0.0, core: None, holds: 2.2e6 }
 }
 
 fn near(a: f64, b: f64, rel: f64) -> bool {
@@ -134,7 +134,7 @@ fn heater_sealed_in_a_box_warms_the_air_between() {
 fn small_block_cooled_only_by_radiation() {
     // Black 10 mm cube, high conductivity, no convection: P = ε σ A (T⁴ - Ta⁴).
     let mesh = SolidMesh::cuboid(Vec3::ZERO, v3(10.0, 10.0, 10.0));
-    let part = ThermalPart { name: "block".into(), mesh, k: 200.0, emissivity: 1.0 };
+    let part = ThermalPart { name: "block".into(), mesh, k: 200.0, emissivity: 1.0, core: None, holds: 2.2e6 };
     let mut s = ThermalSetup::new(vec![part], 25.0);
     s.h_outside = 0.0;
     s.sources.push(HeatSource { name: "led".into(), part: 0, watts: 0.3, region: Region::Whole });

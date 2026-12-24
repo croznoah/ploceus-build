@@ -1,39 +1,425 @@
-//! Surface samples from the native quadratic tetrahedra. Subdivide each
-//! boundary face at its midside nodes for both rasterization and probing.
+//! What a simulation found, as colours on the surface: of a stress solve, each boundary face of its
+//! quadratic tetrahedra cut at its midside nodes; of a heat solve, the parts' own faces cut fine
+//! enough to show its cells. Drawn and probed from the same triangles.
 use super::*;
 use crate::viewer::FieldSurface;
 use std::sync::{Arc, mpsc};
 
+/// What a saved run keeps at each place.
 pub const METRICS: [(&str, &str); 2] = [("Von Mises stress", "MPa"), ("Displacement", "mm")];
+
+/// What the colours stand for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Metric {
+    #[default]
+    Stress,
+    Displacement,
+    /// How much of what the material takes, load after load, is used.
+    Wear,
+    Temperature,
+    /// How far each place swings as it rings, of the place that swings most.
+    Swing,
+    /// How much of the material's strength (as warm as it is there) is used.
+    Used,
+    /// How far the material is stretched.
+    Stretch,
+    /// How little of what is there the loads need.
+    Spare,
+    /// The shape of what they do need.
+    Left,
+}
+impl Metric {
+    pub fn name(self) -> &'static str {
+        match self {
+            Metric::Stress => "Stress",
+            Metric::Displacement => "Displacement",
+            Metric::Wear => "Fatigue limit used",
+            Metric::Temperature => "Temperature",
+            Metric::Swing => "Swing",
+            Metric::Used => "Strength used",
+            Metric::Stretch => "Stretch",
+            Metric::Spare => "Not needed",
+            Metric::Left => "What is left",
+        }
+    }
+    pub fn unit(self) -> &'static str {
+        match self {
+            Metric::Stress => "MPa",
+            Metric::Displacement => "mm",
+            Metric::Wear | Metric::Swing | Metric::Used | Metric::Stretch | Metric::Spare | Metric::Left => "%",
+            Metric::Temperature => "°C",
+        }
+    }
+    /// "41.2 °C", "87%".
+    pub fn say(self, v: f64) -> String {
+        match self {
+            Metric::Wear if v >= MOST as f64 => "Breaks at once".into(),
+            Metric::Used if v >= MOST as f64 => "Over 1,000%".into(),
+            _ if self.unit() == "%" && v.abs() < 0.01 => "0%".into(),
+            _ if self.unit() == "%" => format!("{}%", answers::figures(v)),
+            Metric::Displacement => format!("{} mm", answers::bend(v)),
+            _ => format!("{} {}", answers::figures(v), self.unit()),
+        }
+    }
+    /// Which of a node's own values it is, where no [`Layer`] has it.
+    fn slot(self) -> usize {
+        (self == Metric::Displacement) as usize
+    }
+}
+/// The most of its limit a spot is said to use, %: past it the first load breaks it.
+pub const MOST: f32 = 1000.;
+
+/// How long a check asks a part to last, and under which load.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lasting {
+    pub part: &'static str,
+    pub case: String,
+    pub cycles: f64,
+    pub reversed: bool,
+    /// What the check says it uses of its limit, %.
+    pub says: f64,
+}
 pub fn palette(x: f32) -> Color32 {
-    let stops = [0x2946bd, 0x158dda, 0x19bdad, 0xe6ce42, 0xf38234, 0xcc3545];
-    let f = x.clamp(0., 1.) * 5.;
-    let i = (f as usize).min(4);
-    lerp_color(hex(stops[i]), hex(stops[i + 1]), f - i as f32)
+    let f = x.clamp(0., 1.) * (STOPS.len() - 1) as f32;
+    let i = (f as usize).min(STOPS.len() - 2);
+    lerp_color(hex(STOPS[i]), hex(STOPS[i + 1]), f - i as f32)
 }
+/// Evenly spaced, low to high.
+pub const STOPS: [u32; 7] = [0x4b46cf, 0x2f7bf2, 0x19c1dd, 0x2ccf96, 0xf4de4c, 0xf58733, 0xe4243f];
 
 #[derive(serde::Serialize, serde::Deserialize)]
-struct Node {
-    pos: Vec3,
-    displacement: Vec3,
-    values: [f32; 2],
+pub(super) struct Node {
+    pub pos: Vec3,
+    pub displacement: Vec3,
+    pub values: [f32; 2],
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
+/// How a solve went.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Solver {
+    pub tets: usize,
+    pub seconds: f64,
+    /// The refinement settled: the error it aims for was reached.
+    pub converged: bool,
+}
+
+/// What was solved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    /// Strength in one load case. Kept on disk; the others are quick to ask for again.
+    #[default]
+    Stress,
+    Heat,
+    /// Heat, from when it goes on or off.
+    Warming,
+    Rings,
+    Hot,
+    Bends,
+    Holds,
+    Spares,
+}
+impl Kind {
+    /// It goes from one state to another, which the view plays.
+    pub fn runs(self) -> bool {
+        matches!(self, Kind::Warming | Kind::Bends)
+    }
+    /// Its controls stay out: without them there is little to see.
+    pub fn plays(self) -> bool {
+        self.runs() || self == Kind::Rings
+    }
+}
+
+/// One thing a study shows, for every node, with its own scale.
+pub(super) struct Layer {
+    pub metric: Metric,
+    pub values: Vec<f32>,
+    pub range: (f32, f32),
+    pub places: Vec<Peak>,
+    /// Drawn on these in place of the part's own surface.
+    pub on: Option<Vec<[u32; 3]>>,
+}
+
+/// The states a study goes through (or, of one that rings, its ways to): the first layer's values
+/// and where every node has moved to, at each.
+#[derive(Default)]
+pub(super) struct Frames {
+    /// When each is: seconds, or how much of the load is on.
+    pub at: Vec<f32>,
+    pub values: Vec<Vec<f32>>,
+    pub moves: Vec<Vec<Vec3>>,
+    /// The one shown, as `at`.
+    pub now: f32,
+}
+
+/// A place where what the colours show peaks, away from the higher ones.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Peak {
+    pub node: usize,
+    pub at: Vec3,
+    pub value: f32,
+    /// Outward from the surface there.
+    pub normal: Vec3,
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Field {
-    nodes: Vec<Node>,
-    triangles: Vec<[u32; 3]>,
+    pub(super) nodes: Vec<Node>,
+    pub(super) triangles: Vec<[u32; 3]>,
     #[serde(skip)]
-    surfaces: [Option<FieldSurface>; 2],
+    pub(super) surfaces: Vec<(Metric, FieldSurface)>,
     pub range: [(f32, f32); 2],
-    peaks: [usize; 2],
+    pub(super) peaks: [usize; 2],
     pub forces: Vec<(String, [f64; 3])>,
     pub notes: Vec<String>,
     pub stats: String,
     pub fine: bool,
+    /// None in a run saved before this was kept.
+    #[serde(default)]
+    pub(super) solver: Option<Solver>,
+    #[serde(skip)]
+    pub(super) places: std::sync::OnceLock<Vec<Peak>>,
+    /// How strong the material is the way each node is most stressed, of the most it is.
+    #[serde(default)]
+    pub(super) holds: Vec<f32>,
+    #[serde(skip)]
+    pub(super) wear: Option<Wear>,
+    /// The parts a heat solve is of, the hottest first, as its places are (empty: a stress solve
+    /// of one part).
+    #[serde(skip)]
+    pub parts: Vec<Warm>,
+    /// Those left out of the colours, to be seen through.
+    #[serde(skip)]
+    pub(super) veil: Vec<&'static str>,
+    #[serde(skip)]
+    pub kind: Kind,
+    #[serde(skip)]
+    pub(super) layers: Vec<Layer>,
+    #[serde(skip)]
+    pub(super) frames: Frames,
+    /// What a study found, in words.
+    #[serde(skip)]
+    pub told: Option<Arc<super::study::Told>>,
+}
+
+/// A part in a heat solve.
+#[derive(Clone, Debug)]
+pub struct Warm {
+    /// As the build names it.
+    pub name: &'static str,
+    pub mean: f32,
+    /// The parts of the design its hottest place is shut in by.
+    pub hides: Vec<&'static str>,
+    /// Its triangles.
+    pub(super) at: std::ops::Range<usize>,
+}
+
+/// How much of its limit each node uses for one [`Lasting`], %.
+pub(super) struct Wear {
+    of: Lasting,
+    used: Vec<f32>,
+    places: Vec<Peak>,
 }
 
 impl Field {
+    /// How the solve went: as kept with it, or what an older run's words say.
+    pub fn solver(&self) -> Solver {
+        self.solver.unwrap_or_else(|| {
+            let seconds = self.notes.iter().find(|n| n.contains(" iterations · ")).and_then(|n| n.rsplit(" · ").next()?.strip_suffix(" s")?.parse().ok());
+            Solver {
+                tets: self.stats.split(' ').next().and_then(|n| n.parse().ok()).unwrap_or_default(),
+                seconds: seconds.unwrap_or_default(),
+                converged: !self.notes.iter().any(|n| n.starts_with("Refinement incomplete")),
+            }
+        })
+    }
+
+    /// The places most stressed, the worst first: each the highest around it, and well away
+    /// from the ones before it.
+    pub fn places(&self) -> &[Peak] {
+        self.places.get_or_init(|| self.find_places(4, |i| self.nodes[i].values[0]))
+    }
+
+    /// The places the colours of `m` peak.
+    pub fn places_of(&self, m: Metric) -> &[Peak] {
+        if let Some(l) = self.layer(m) {
+            return &l.places;
+        }
+        match (m, &self.wear) {
+            (Metric::Wear, Some(w)) => &w.places,
+            (Metric::Wear, None) => &[],
+            _ => self.places(),
+        }
+    }
+
+    fn layer(&self, m: Metric) -> Option<&Layer> {
+        self.layers.iter().find(|l| l.metric == m)
+    }
+
+    /// What its colours can show.
+    pub fn metrics(&self) -> Vec<Metric> {
+        let mut all: Vec<Metric> = self.layers.iter().map(|l| l.metric).collect();
+        match self.kind {
+            Kind::Stress => all.push(Metric::Stress),
+            Kind::Heat => all.push(Metric::Temperature),
+            _ => {}
+        }
+        if matches!(self.kind, Kind::Stress | Kind::Hot | Kind::Bends | Kind::Holds) {
+            all.push(Metric::Displacement);
+        }
+        all
+    }
+
+    /// Show the state at `at` (seconds, a share of the load), between the ones worked out.
+    pub fn seek(&mut self, at: f32) {
+        let f = &mut self.frames;
+        if f.at.is_empty() || f.now == at {
+            return;
+        }
+        f.now = at;
+        let b = f.at.partition_point(|&x| x < at).min(f.at.len() - 1);
+        let a = b.saturating_sub(1);
+        let d = f.at[b] - f.at[a];
+        let k = if d > 0. { ((at - f.at[a]) / d).clamp(0., 1.) } else { 1. };
+        self.mix(a, b, k);
+    }
+
+    /// Show the `i`th state itself.
+    pub fn turn_to(&mut self, i: usize) {
+        if let Some(&at) = self.frames.at.get(i)
+            && self.frames.now != at
+        {
+            self.frames.now = at;
+            self.mix(i, i, 1.);
+        }
+    }
+
+    fn mix(&mut self, a: usize, b: usize, k: f32) {
+        let f = &self.frames;
+        if let (Some(l), Some(x), Some(y)) = (self.layers.first_mut(), f.values.get(a), f.values.get(b)) {
+            l.values.iter_mut().zip(x.iter().zip(y)).for_each(|(v, (x, y))| *v = x + k * (y - x));
+        }
+        if let (Some(x), Some(y)) = (f.moves.get(a), f.moves.get(b)) {
+            for (n, (x, y)) in self.nodes.iter_mut().zip(x.iter().zip(y)) {
+                n.displacement = *x + k * (*y - *x);
+                n.values[1] = n.displacement.length();
+            }
+        }
+        self.surfaces.clear();
+    }
+
+    /// The last moment worked out (0: it does not go through any).
+    pub fn lasts(&self) -> f32 {
+        self.frames.at.last().copied().unwrap_or_default()
+    }
+
+    /// How far the place nearest to `p` has moved.
+    pub fn move_near(&self, p: Vec3) -> Vec3 {
+        self.nodes.iter().min_by(|a, b| a.pos.distance_squared(p).total_cmp(&b.pos.distance_squared(p))).map(|n| n.displacement).unwrap_or_default()
+    }
+
+    /// How far a node has moved.
+    pub fn move_of(&self, node: usize) -> Vec3 {
+        self.nodes.get(node).map(|n| n.displacement).unwrap_or_default()
+    }
+
+    fn value(&self, i: usize, m: Metric) -> f32 {
+        if let Some(l) = self.layer(m) {
+            return l.values[i];
+        }
+        match (m, &self.wear) {
+            (Metric::Wear, w) => w.as_ref().map_or(0., |w| w.used[i]),
+            _ => self.nodes[i].values[m.slot()],
+        }
+    }
+
+    /// See through these parts of a heat solve.
+    pub fn veil(&mut self, parts: &[&'static str]) {
+        if self.veil != parts {
+            self.veil = parts.to_vec();
+            self.surfaces.clear();
+        }
+    }
+
+    pub fn veiled(&self, part: &str) -> Option<&Warm> {
+        self.parts.iter().find(|p| p.name == part && self.veil.contains(&p.name))
+    }
+
+    /// The triangles that are not seen through.
+    fn seen(&self, m: Metric) -> impl Iterator<Item = &[u32; 3]> {
+        let on = self.layer(m).and_then(|l| l.on.as_ref()).unwrap_or(&self.triangles);
+        let out: Vec<_> = self.parts.iter().filter(|p| self.veil.contains(&p.name)).map(|p| p.at.clone()).collect();
+        on.iter().enumerate().filter(move |(i, _)| !out.iter().any(|r| r.contains(i))).map(|x| x.1)
+    }
+
+    /// The scale's ends: what is there, but for wear always none to all of the limit.
+    pub fn scale(&self, m: Metric) -> (f32, f32) {
+        match self.layer(m) {
+            _ if m == Metric::Wear => (0., 100.),
+            Some(l) => l.range,
+            None => self.range[m.slot()],
+        }
+    }
+
+    /// Whether [`Self::wear`] has been worked out.
+    pub fn worn(&self) -> bool {
+        self.wear.is_some()
+    }
+
+    /// Work out how much of its limit each place uses when the load comes and goes.
+    pub fn wear(&mut self, model: &ploceus_eval::Model, of: &Lasting) {
+        if self.wear.as_ref().is_some_and(|w| w.of == *of) || self.holds.len() != self.nodes.len() {
+            return;
+        }
+        let Some(e) = ploceus_eval::sim::fea::endurance(model, of.part, of.cycles, of.reversed) else { return };
+        let used: Vec<f32> = self.nodes.iter().zip(&self.holds).map(|(n, h)| ((100. * e.used(n.values[0] as f64, *h as f64)) as f32).min(MOST)).collect();
+        let places = self.find_places(4, |i| used[i]);
+        self.surfaces.retain(|s| s.0 != Metric::Wear);
+        self.wear = Some(Wear { of: of.clone(), used, places });
+    }
+
+    pub(super) fn find_places(&self, most: usize, value: impl Fn(usize) -> f32) -> Vec<Peak> {
+        let (lo, hi) = self.bounds();
+        let size = (hi - lo).length();
+        // The nodes no neighbour of which is more stressed.
+        let mut top = vec![true; self.nodes.len()];
+        let mut on = vec![false; self.nodes.len()];
+        for t in &self.triangles {
+            for k in 0..3 {
+                let (a, b) = (t[k] as usize, t[(k + 1) % 3] as usize);
+                on[a] = true;
+                match value(a).total_cmp(&value(b)) {
+                    std::cmp::Ordering::Less => top[a] = false,
+                    std::cmp::Ordering::Greater => top[b] = false,
+                    _ => {}
+                }
+            }
+        }
+        let highest = (0..self.nodes.len()).filter(|&i| on[i]).map(&value).fold(0., f32::max);
+        let mut tops: Vec<usize> = (0..self.nodes.len()).filter(|&i| on[i] && top[i] && value(i) >= 0.08 * highest).collect();
+        tops.sort_by(|a, b| value(*b).total_cmp(&value(*a)));
+        let mut out: Vec<Peak> = Vec::new();
+        for i in tops {
+            let at = self.nodes[i].pos;
+            if out.iter().any(|p| p.at.distance(at) < 0.2 * size) {
+                continue;
+            }
+            // Not a ripple on the slope of a higher peak: the highest within a good reach.
+            let reach = 0.07 * size;
+            if self.nodes.iter().enumerate().any(|(j, n)| on[j] && value(j) > value(i) * 1.001 && n.pos.distance(at) < reach) {
+                continue;
+            }
+            let normal = self.triangles.iter().filter(|t| t.contains(&(i as u32))).map(|t| {
+                let [a, b, c] = t.map(|i| self.nodes[i as usize].pos);
+                (b - a).cross(c - a)
+            });
+            out.push(Peak { node: i, at, value: value(i), normal: normal.sum::<Vec3>().normalize_or_zero() });
+            if out.len() == most {
+                break;
+            }
+        }
+        out
+    }
+
     pub(super) fn valid(&self) -> bool {
         !self.triangles.is_empty()
             && self.peaks.iter().all(|i| *i < self.nodes.len())
@@ -42,8 +428,17 @@ impl Field {
     pub fn bounds(&self) -> (Vec3, Vec3) {
         self.nodes.iter().fold((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)), |(lo, hi), n| (lo.min(n.pos), hi.max(n.pos)))
     }
+    /// The room it needs in the view: with where it goes, when it goes far.
+    pub fn extent(&self) -> (Vec3, Vec3) {
+        let still = self.bounds();
+        if self.kind != Kind::Bends {
+            return still;
+        }
+        self.nodes.iter().fold(still, |(lo, hi), n| (lo.min(n.pos + n.displacement), hi.max(n.pos + n.displacement)))
+    }
     pub(super) fn solve(model: &ploceus_eval::Model, part: &str, case: &str, fine: bool) -> Result<Self, String> {
         let r = ploceus_eval::sim::fea::field(model, part, case, fine)?;
+        let holds = ploceus_eval::sim::fea::holds(model, part, &r).unwrap_or_default();
         let point = |v: [f64; 3]| Vec3::from_array(v.map(|x| x as f32));
         let nodes: Vec<_> = r
             .mesh
@@ -91,33 +486,127 @@ impl Field {
         if r.singular_peak {
             notes.insert(0, "Stress at the sharp edge rises with mesh refinement. Use a stress check to assess strength.".into());
         }
+        let solver = Some(Solver { tets: r.stats.tets, seconds: r.stats.total_time.as_secs_f64(), converged: r.converged && r.first_mesh_only.is_none() });
         let stats = format!("{} elements · {} nodes · {:.1}% estimated error", r.stats.tets, nodes.len(), r.error_estimate * 100.);
         let mut forces = vec![("Applied".into(), r.applied_total)];
         forces.extend(r.reactions.into_iter().map(|a| (a.support, a.force)));
-        Ok(Self { forces, nodes, triangles, surfaces: [None, None], range, peaks, notes, stats, fine })
+        Ok(Self { forces, nodes, triangles, range, peaks, notes, stats, fine, solver, holds, ..Default::default() })
     }
-    pub fn surface(&mut self, device: &egui_wgpu::wgpu::Device, k: usize) -> FieldSurface {
-        let (lo, hi) = self.range[k];
-        self.surfaces[k]
-            .get_or_insert_with(|| {
-                FieldSurface::new(
-                    device,
-                    self.triangles.iter().flatten().map(|i| {
-                        let n = &self.nodes[*i as usize];
-                        (n.pos, n.displacement, palette((n.values[k] - lo) / (hi - lo).max(f32::EPSILON)))
-                    }),
-                )
+
+    /// The heat of the parts a solve took, on their own faces.
+    pub(super) fn heat(b: &Build, map: &ploceus_eval::physics::HeatMap) -> Result<Self, String> {
+        let r = &map.result;
+        let model = b.analysis.as_ref().ok_or("No build")?;
+        let parts: Vec<_> = map.parts.iter().map(|&i| model.parts.get(i).and_then(|p| b.part(&p.name))).collect();
+        let warm = Warmth::new(r);
+        let cell = r.cell as f32;
+        let area: f32 = parts.iter().flatten().flat_map(|p| &p.tris).map(|[a, b, c]| (*b - *a).cross(*c - *a).length() / 2.).sum();
+        // As fine as the cells, or as fine as so many triangles make them.
+        let fine = (1.5 * cell).max((area / 60_000.).sqrt() * 1.5);
+        let (mut nodes, mut triangles, mut places) = (Vec::new(), Vec::new(), Vec::new());
+        for (k, p) in parts.iter().enumerate() {
+            let Some(p) = p else { continue };
+            let (from, first) = (nodes.len(), triangles.len());
+            let mut left: Vec<[Vec3; 3]> = p.tris.clone();
+            while let Some(t) = left.pop() {
+                let long = |i: usize| t[i].distance_squared(t[(i + 1) % 3]);
+                let i = (0..3).max_by(|&a, &b| long(a).total_cmp(&long(b))).unwrap_or(0);
+                if long(i) > fine * fine {
+                    let (a, b, c) = (t[i], t[(i + 1) % 3], t[(i + 2) % 3]);
+                    let m = (a + b) / 2.;
+                    left.extend([[a, m, c], [m, b, c]]);
+                    continue;
+                }
+                let n = nodes.len() as u32;
+                triangles.push([n, n + 1, n + 2]);
+                nodes.extend(t.map(|pos| Node { pos, displacement: Vec3::ZERO, values: [warm.at(k as u16, pos).unwrap_or(r.parts[k].mean_c as f32), 0.] }));
+            }
+            // Its hottest place, as the build tells it, and the surface nearest to that.
+            let hot = &r.parts[k];
+            let at = Vec3::new(hot.at.x as f32, hot.at.y as f32, hot.at.z as f32);
+            if let Some(node) = (from..nodes.len()).min_by(|&a, &b| nodes[a].pos.distance_squared(at).total_cmp(&nodes[b].pos.distance_squared(at))) {
+                let t = triangles[node / 3].map(|i| nodes[i as usize].pos);
+                let warm = Warm { name: p.name, mean: hot.mean_c as f32, hides: shut_in(b, p.name, nodes[node].pos), at: first..triangles.len() };
+                places.push((warm, Peak { node, at: nodes[node].pos, value: hot.max_c as f32, normal: (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero() }));
+            }
+        }
+        if triangles.is_empty() {
+            return Err("No part to show the heat of".into());
+        }
+        places.sort_by(|a, b| b.1.value.total_cmp(&a.1.value));
+        let (parts, places): (Vec<Warm>, Vec<Peak>) = places.into_iter().unzip();
+        let lo = nodes.iter().map(|n| n.values[0]).fold(f32::INFINITY, f32::min);
+        let hi = places.iter().map(|p| p.value).fold(lo, f32::max);
+        let peak = places.first().map_or(0, |p| p.node);
+        Ok(Self {
+            forces: Vec::new(),
+            // (Parts all as warm as each other are the colour of cool ones.)
+            range: [(lo, hi.max(lo + 0.5)), (0., 0.)],
+            peaks: [peak, 0],
+            stats: format!("{} cells of {:.2} mm", r.cells, r.cell),
+            notes: r.notes.clone(),
+            parts,
+            places: std::sync::OnceLock::from(places),
+            nodes,
+            triangles,
+            kind: Kind::Heat,
+            ..Default::default()
+        })
+    }
+
+    /// The same from when its heat goes on or off: the faces' temperatures at every moment.
+    pub(super) fn follow(&mut self, map: &ploceus_eval::physics::HeatMap, w: &ploceus_eval::studies::Warming) {
+        let r = &w.steady;
+        let mut warm = Warmth::new(r);
+        let cells: Vec<Option<usize>> = r.field.iter().map(|c| warm.cell_of(Vec3::new(c.0.x as f32, c.0.y as f32, c.0.z as f32))).collect();
+        // Which part each node is of, as the solve numbers them.
+        let model_part = |name: &str| r.parts.iter().position(|p| p.name == name);
+        let mut of = vec![0u16; self.nodes.len()];
+        for p in &self.parts {
+            let k = model_part(p.name).unwrap_or_default() as u16;
+            self.triangles[p.at.clone()].iter().flatten().for_each(|&i| of[i as usize] = k);
+        }
+        let near: Vec<Vec<(usize, f32)>> = self.nodes.iter().zip(&of).map(|(n, &k)| warm.near(k, n.pos)).collect();
+        let frames: Vec<Vec<f32>> = w
+            .frames
+            .iter()
+            .map(|f| {
+                for (c, t) in cells.iter().zip(f) {
+                    if let Some(c) = c {
+                        warm.cells[*c].1 = *t;
+                    }
+                }
+                near.iter().map(|n| if n.is_empty() { map.ambient as f32 } else { n.iter().map(|&(c, w)| w * warm.cells[c].1).sum() }).collect()
             })
-            .clone()
+            .collect();
+        let (lo, hi) = frames.iter().flatten().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), &t| (lo.min(t), hi.max(t)));
+        let places = self.places().to_vec();
+        self.kind = Kind::Warming;
+        self.layers = vec![Layer { metric: Metric::Temperature, values: frames[0].clone(), range: (lo, hi.max(lo + 0.5)), places, on: None }];
+        self.frames = Frames { at: w.times.iter().map(|t| *t as f32).collect(), values: frames, moves: Vec::new(), now: 0. };
     }
+    pub fn surface(&mut self, device: &egui_wgpu::wgpu::Device, m: Metric) -> FieldSurface {
+        if let Some(s) = self.surfaces.iter().find(|s| s.0 == m) {
+            return s.1.clone();
+        }
+        let (lo, hi) = self.scale(m);
+        let colors = self.seen(m).flatten().map(|i| {
+            let n = &self.nodes[*i as usize];
+            (n.pos, n.displacement, palette((self.value(*i as usize, m) - lo) / (hi - lo).max(f32::EPSILON)))
+        });
+        let made = FieldSurface::new(device, colors);
+        self.surfaces.push((m, made.clone()));
+        made
+    }
+    /// The highest stress (0) or displacement (1).
     pub fn peak(&self, k: usize, scale: f32) -> Vec3 {
         let n = &self.nodes[self.peaks[k]];
         n.pos + scale * n.displacement
     }
-    pub fn sample(&self, k: usize, scale: f32, o: Vec3, d: Vec3, clip: Option<(Vec3, f32)>) -> Option<(Vec3, f32)> {
+    pub fn sample(&self, m: Metric, scale: f32, o: Vec3, d: Vec3, clip: Option<(Vec3, f32)>) -> Option<(Vec3, f32)> {
         let mut nearest = f32::INFINITY;
         let mut value = None;
-        for tri in &self.triangles {
+        for tri in self.seen(m) {
             let ns = tri.map(|i| &self.nodes[i as usize]);
             let points = ns.map(|n| n.pos + n.displacement * scale);
             if let Some((dist, u, v)) = intersection(points, o, d, clip)
@@ -125,10 +614,95 @@ impl Field {
             {
                 nearest = dist;
                 let pos = ns[0].pos * (1. - u - v) + ns[1].pos * u + ns[2].pos * v;
-                value = Some((pos, ns[0].values[k] * (1. - u - v) + ns[1].values[k] * u + ns[2].values[k] * v));
+                let [a, b, c] = tri.map(|i| self.value(i as usize, m));
+                value = Some((pos, a * (1. - u - v) + b * u + c * v));
             }
         }
         value
+    }
+}
+
+/// The parts of the design that shut a place on `part` in: those met on the way out, when most
+/// ways out meet one. (What is bought and goes inside is not a lid: it stays.)
+pub(super) fn shut_in(b: &Build, part: &str, at: Vec3) -> Vec<&'static str> {
+    let ways = (0..26).map(|i| if i < 13 { i } else { i + 1 }).map(|i| Vec3::new((i % 3) as f32 - 1., (i / 3 % 3) as f32 - 1., (i / 9) as f32 - 1.).normalize());
+    let round: Vec<_> = b.parts.iter().filter(|p| !p.reference && p.name != part).collect();
+    let (mut met, mut blocked) = (vec![false; round.len()], 0);
+    for d in ways {
+        let mut any = false;
+        for (p, met) in round.iter().zip(&mut met) {
+            if p.tris.iter().any(|t| intersection(*t, at, d, None).is_some()) {
+                (*met, any) = (true, true);
+            }
+        }
+        blocked += any as u32;
+    }
+    if blocked < 18 {
+        return Vec::new();
+    }
+    round.iter().zip(met).filter(|x| x.1).map(|x| x.0.name).collect()
+}
+
+/// The cells of a heat solve, to read between them.
+struct Warmth {
+    lo: Vec3,
+    cell: f32,
+    n: [i32; 3],
+    /// The part each is of, and how warm.
+    cells: Vec<(u16, f32)>,
+}
+impl Warmth {
+    fn new(r: &ploceus_eval::physics::ThermalResult) -> Warmth {
+        let cell = r.cell as f32;
+        let at = |p: &ploceus_geom::Vec3| Vec3::new(p.x as f32, p.y as f32, p.z as f32);
+        let (lo, hi) = r.field.iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), c| (lo.min(at(&c.0)), hi.max(at(&c.0))));
+        let n = if r.field.is_empty() { [0; 3] } else { ((hi - lo) / cell).to_array().map(|x| x.round() as i32 + 1) };
+        let mut w = Warmth { lo, cell, n, cells: vec![(u16::MAX, 0.); n.iter().map(|&n| n as usize).product()] };
+        for (p, part, t) in &r.field {
+            let i = ((at(p) - lo) / cell).round().to_array().map(|x| x as i32);
+            if let Some(k) = w.index(i) {
+                w.cells[k] = (*part, *t as f32);
+            }
+        }
+        w
+    }
+    fn index(&self, i: [i32; 3]) -> Option<usize> {
+        (0..3).all(|a| i[a] >= 0 && i[a] < self.n[a]).then(|| ((i[2] * self.n[1] + i[1]) * self.n[0] + i[0]) as usize)
+    }
+    fn cell_of(&self, p: Vec3) -> Option<usize> {
+        self.index(((p - self.lo) / self.cell).round().to_array().map(|x| x as i32))
+    }
+    /// How warm `part` is at `p`: the mean of its cells round there, the near ones counting most.
+    fn at(&self, part: u16, p: Vec3) -> Option<f32> {
+        let near = self.near(part, p);
+        (!near.is_empty()).then(|| near.iter().map(|&(c, w)| w * self.cells[c].1).sum())
+    }
+    /// The cells of `part` round `p`, and how much each counts (1 in all).
+    fn near(&self, part: u16, p: Vec3) -> Vec<(usize, f32)> {
+        let g = (p - self.lo) / self.cell;
+        let mid = g.round().to_array().map(|x| x as i32);
+        for reach in [1, 2] {
+            let mut out = Vec::new();
+            for z in -reach..=reach {
+                for y in -reach..=reach {
+                    for x in -reach..=reach {
+                        let i = [mid[0] + x, mid[1] + y, mid[2] + z];
+                        let Some(k) = self.index(i).filter(|&k| self.cells[k].0 == part) else { continue };
+                        let d = (g - Vec3::new(i[0] as f32, i[1] as f32, i[2] as f32)).abs() / (reach as f32 + 0.5);
+                        let w = (1. - d.x).max(0.) * (1. - d.y).max(0.) * (1. - d.z).max(0.);
+                        if w > 0. {
+                            out.push((k, w));
+                        }
+                    }
+                }
+            }
+            let all: f32 = out.iter().map(|x| x.1).sum();
+            if all > 1e-6 {
+                out.iter_mut().for_each(|x| x.1 /= all);
+                return out;
+            }
+        }
+        Vec::new()
     }
 }
 
@@ -138,6 +712,8 @@ pub struct Study {
     pub current: Option<runs::Run>,
     pub error: Option<String>,
     pub bounds: Option<(Vec3, Vec3)>,
+    /// What it was started for.
+    pub of: Option<Source>,
     pending: Option<mpsc::Receiver<Result<runs::Snapshot, String>>>,
 }
 impl Study {
@@ -159,6 +735,29 @@ impl Study {
         let revision = archive.revision.clone();
         self.worker(ctx, move || runs::Snapshot::solve(&model, part, case, fine, &dir, revision));
     }
+    /// The heat solve of a build, coloured onto its parts. (Not kept in the archive: the build has
+    /// it already.)
+    /// With `course`, from when the heat goes on or off.
+    pub fn heat(&mut self, b: Arc<Build>, map: ploceus_eval::physics::HeatMap, course: Option<ploceus_eval::studies::Course>, ctx: egui::Context) {
+        self.worker(ctx, move || {
+            let mut field = Field::heat(&b, &map)?;
+            if let Some(c) = course {
+                let w = ploceus_eval::studies::warming(&map, c)?;
+                field.follow(&map, &w);
+                field.told = Some(Arc::new(study::over_time(&field, &map, &w, c)));
+            }
+            Ok(runs::Snapshot { run: runs::Run::of_heat(&b.revision, &map.case, &field), field, warning: None })
+        });
+    }
+    /// One of the studies past strength and heat, for its page. (Not kept: the engine has it.)
+    pub fn study(&mut self, b: Arc<Build>, src: String, dir: Option<std::path::PathBuf>, asked: study::Asked, ctx: egui::Context) {
+        self.worker(ctx, move || {
+            let field = study::field(&b, &src, dir.as_deref(), &asked)?;
+            let mut run = runs::Run::of_heat(&b.revision, &asked.case, &field);
+            run.part = asked.part.into();
+            Ok(runs::Snapshot { run, field, warning: None })
+        });
+    }
     pub fn restore(&mut self, run: runs::Run, archive: &runs::Archive, ctx: egui::Context) {
         let dir = archive.dir.clone();
         self.worker(ctx, move || runs::Snapshot::restore(run, &dir));
@@ -167,10 +766,10 @@ impl Study {
         let Some(rx) = &self.pending else { return };
         match rx.try_recv() {
             Ok(Ok(snapshot)) => {
-                if snapshot.warning.is_none() && !archive.entries.iter().any(|r| r.id == snapshot.run.id) {
+                if snapshot.warning.is_none() && snapshot.field.kind == Kind::Stress && !archive.entries.iter().any(|r| r.id == snapshot.run.id) {
                     archive.entries.insert(0, snapshot.run.clone());
                 }
-                self.bounds = Some(snapshot.field.bounds());
+                self.bounds = Some(snapshot.field.extent());
                 self.current = Some(snapshot.run);
                 self.result = Some(snapshot.field);
                 self.error = snapshot.warning;
@@ -194,17 +793,13 @@ mod tests {
         let f = Field {
             nodes,
             triangles: vec![[0, 1, 2]],
-            surfaces: [None, None],
             range: [(0., 2.), (1., 1.)],
             peaks: [2, 0],
-            notes: vec![],
-            stats: String::new(),
-            fine: false,
-            forces: vec![],
+            ..Default::default()
         };
         let origin = Vec3::new(0.25, 0.25, 3.);
-        assert_eq!(f.sample(0, 2., origin, -Vec3::Z, None), Some((Vec3::new(0.25, 0.25, 0.), 0.75)));
-        assert_eq!(f.sample(0, 2., origin, -Vec3::Z, Some((Vec3::Z, 1.))), None);
+        assert_eq!(f.sample(Metric::Stress, 2., origin, -Vec3::Z, None), Some((Vec3::new(0.25, 0.25, 0.), 0.75)));
+        assert_eq!(f.sample(Metric::Stress, 2., origin, -Vec3::Z, Some((Vec3::Z, 1.))), None);
         assert_eq!(f.peak(0, 2.), Vec3::Y + 2. * Vec3::Z);
     }
 
@@ -215,7 +810,16 @@ mod tests {
         assert!(f.range[0].1 > 10. && f.range[1].1 > 1.);
         assert!(f.range[1].0 < 1e-5);
         assert!(f.forces.len() >= 2);
-        assert_eq!(palette(0.), hex(0x2946bd));
-        assert_eq!(palette(1.), hex(0xcc3545));
+        assert_eq!((palette(0.), palette(1.)), (hex(STOPS[0]), hex(STOPS[6])));
+        // The worst place is the peak, the others are apart from it and lower.
+        let places = f.places();
+        assert_eq!((places[0].at, places[0].value), (f.peak(0, 0.), f.range[0].1));
+        assert!((places[0].normal.length() - 1.).abs() < 1e-3);
+        assert!(places.windows(2).all(|w| w[0].value >= w[1].value && w[0].at.distance(w[1].at) > 1.), "{places:?}");
+        // What an older run did not keep is read from its words.
+        let kept = f.solver();
+        let old = Field { solver: None, ..f };
+        assert!(kept.tets > 100 && old.solver().tets == kept.tets && old.solver().converged == kept.converged);
+        assert!((old.solver().seconds - kept.seconds).abs() < 0.01, "{:?} {kept:?}", old.solver());
     }
 }

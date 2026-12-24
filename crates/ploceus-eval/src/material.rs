@@ -84,6 +84,28 @@ pub fn mass_of(part: &PartModel) -> Option<(f64, &'static str)> {
     Some((volume * m.density / 1000.0, name))
 }
 
+/// What a part weighs, as the simulations take it.
+#[derive(Clone, Copy, Debug)]
+pub struct Weight {
+    pub grams: f64,
+    /// Its centre of mass, in the world: a printed part's walls weigh more than its infill.
+    pub at: ploceus_geom::Vec3,
+    pub material: &'static str,
+}
+
+/// The weight of a part standing in the design: a printed one with the walls and infill the
+/// printer gives, anything else ([`mass_of`]) solid.
+pub fn weight_of(part: &PartModel) -> Option<Weight> {
+    let (grams, material) = mass_of(part)?;
+    let at = part.mass_props()?.centroid;
+    let solid = Weight { grams, at, material };
+    let row = lookup(if material == ASSUMED { "PLA" } else { material })?;
+    if part.reference || row.printed.is_none() || crate::infill::has_core(part) {
+        return Some(solid);
+    }
+    Some(crate::printing::shell_of(part).map_or(solid, |s| Weight { grams: grams * s.share, at: s.at, material }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

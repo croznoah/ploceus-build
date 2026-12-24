@@ -12,6 +12,7 @@
 //! Units: geometry in mm, conductivity W/(m·K), film coefficients W/(m²·K), power W,
 //! temperatures °C. Results come back as numbers with where they peak, and as digest lines.
 
+use crate::infill::{Core, infill_conductivity};
 use crate::regions::Regions;
 use crate::solidmesh::{SolidMesh, fmt_point, solid_intervals};
 use ploceus_geom::{Vec3, v3};
@@ -29,11 +30,16 @@ pub struct ThermalPart {
     pub k: f64,
     /// Emissivity for radiation to the room (0 to leave radiation out). Plastics ≈ 0.9.
     pub emissivity: f64,
+    /// Its infill, if it is printed with one inside solid walls.
+    pub core: Option<Core>,
+    /// What it takes to warm it, J/(m³·K): its density times its specific heat. (Only for how
+    /// temperatures change over time.)
+    pub holds: f64,
 }
 
 impl ThermalPart {
     pub fn new(name: &str, mesh: SolidMesh, k: f64) -> Self {
-        ThermalPart { name: name.to_string(), mesh, k, emissivity: 0.9 }
+        ThermalPart { name: name.to_string(), mesh, k, emissivity: 0.9, core: None, holds: 2.2e6 }
     }
 }
 
@@ -231,8 +237,77 @@ impl std::fmt::Display for ThermalError {
 
 const EMPTY: u16 = u16::MAX;
 
+/// How warm everything gets over time ([`over_time`]).
+#[derive(Clone, Debug)]
+pub struct Warming {
+    /// Where it ends up with the heat on: its `field` lists the cells `frames` are of.
+    pub steady: ThermalResult,
+    /// The moments worked out, s, the first 0.
+    pub times: Vec<f64>,
+    /// At each, every cell's temperature.
+    pub frames: Vec<Vec<f32>>,
+    /// At each, the hottest cell of each part.
+    pub hottest: Vec<Vec<usize>>,
+    /// It has as good as stopped changing by the last.
+    pub settled: bool,
+}
+
+impl Warming {
+    /// The frames before and after a moment, and how far between them it is.
+    pub fn between(&self, t: f64) -> (usize, usize, f64) {
+        let b = self.times.partition_point(|&x| x < t).min(self.times.len() - 1);
+        let a = b.saturating_sub(1);
+        let d = self.times[b] - self.times[a];
+        (a, b, if d > 0.0 { ((t - self.times[a]) / d).clamp(0.0, 1.0) } else { 1.0 })
+    }
+    /// Every cell's temperature at a moment.
+    pub fn at(&self, t: f64) -> Vec<f32> {
+        let (a, b, f) = self.between(t);
+        self.frames[a].iter().zip(&self.frames[b]).map(|(x, y)| x + f as f32 * (y - x)).collect()
+    }
+    /// The hottest a part is at the `k`th moment.
+    pub fn max(&self, part: usize, k: usize) -> f64 {
+        self.hottest[k].get(part).and_then(|&u| self.frames[k].get(u)).map_or(self.steady.ambient_c, |&t| t.into())
+    }
+    /// The hottest a part is at a moment.
+    pub fn max_at(&self, part: usize, t: f64) -> f64 {
+        let (a, b, f) = self.between(t);
+        (1.0 - f) * self.max(part, a) + f * self.max(part, b)
+    }
+    /// When a part's hottest place first gets to a temperature, going up or (`falls`) down.
+    pub fn when(&self, part: usize, temp: f64, falls: bool) -> Option<f64> {
+        let past = |x: f64| if falls { x <= temp } else { x >= temp };
+        let k = (0..self.times.len()).find(|&k| past(self.max(part, k)))?;
+        if k == 0 {
+            return Some(0.0);
+        }
+        let (a, b) = (self.max(part, k - 1), self.max(part, k));
+        Some(self.times[k - 1] + (temp - a) / (b - a) * (self.times[k] - self.times[k - 1]))
+    }
+}
+
+/// What [`over_time`] follows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Course {
+    /// All of it at room temperature, and the heat goes on.
+    Warms,
+    /// As warm as it gets, and the heat goes off.
+    Cools,
+}
+
 /// Solve steady conduction for the setup.
 pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResult, ThermalError> {
+    run(setup, opts, None).map(|r| r.0)
+}
+
+/// How temperatures change from when the heat goes on, or off, until they as good as stop. Steps
+/// grow with time; each is two implicit ones (Alexander's SDIRK of order two: no step is too long
+/// for it, and none rings).
+pub fn over_time(setup: &ThermalSetup, opts: &ThermalOptions, course: Course) -> Result<Warming, ThermalError> {
+    run(setup, opts, Some(course)).map(|r| r.1.expect("asked for"))
+}
+
+fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> Result<(ThermalResult, Option<Warming>), ThermalError> {
     let t0 = Instant::now();
     if setup.parts.is_empty() {
         return Err(ThermalError::NoParts);
@@ -283,6 +358,8 @@ pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResul
     let mut owner = vec![EMPTY; nx * ny * nz];
     let mut fill = vec![1.0f64; nx * ny * nz];
     let mut thickened = vec![false; setup.parts.len()];
+    // How far each cell of a part with infill is from its surface, along each axis.
+    let mut deep = vec![[f32::INFINITY; 3]; if setup.parts.iter().any(|p| p.core.is_some()) { owner.len() } else { 0 }];
     for (pi, p) in setup.parts.iter().enumerate() {
         // Axis 2 (z) with columns over (x, y), then axis 0 (x) over (y, z), then axis 1 (y)
         // over (z, x): cyclic turns of the mesh, so it stays outward-facing.
@@ -315,6 +392,15 @@ pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResul
                                     }
                                 }
                             }
+                            if p.core.is_some() {
+                                for k in k0 as usize..=(k1 as usize).min(nh - 1) {
+                                    let c = at(k);
+                                    if owner[c] == pi as u16 {
+                                        let h = lo_h + (k as f64 + 0.5) * cell;
+                                        deep[c][axis] = (h - za).min(zb - h) as f32;
+                                    }
+                                }
+                            }
                             continue;
                         }
                         // No centre inside: the interval is thinner than a cell here.
@@ -333,6 +419,24 @@ pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResul
                     }
                 }
             }
+        }
+    }
+    // How much of a cell's room is plastic, to warm.
+    let mut full = if course.is_some() { fill.clone() } else { Vec::new() };
+    // Infill conducts less than the walls round it: a cell by the share of it each is.
+    for (c, d) in deep.iter().enumerate() {
+        let Some((core, k)) = setup.parts.get(owner[c] as usize).and_then(|p| Some((p.core?, p.k))) else { continue };
+        if d.iter().any(|d| d.is_infinite()) {
+            continue;
+        }
+        // The nearest face, taken as flat: it lies `1 / |n|` away, looking along `n`.
+        let n = d.map(|d| 1.0 / f64::from(d).max(1e-6));
+        let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        let wall = core.wall(n.map(|x| x / l));
+        let solid = ((wall - 1.0 / l) / cell + 0.5).clamp(0.0, 1.0);
+        fill[c] *= solid + (1.0 - solid) * infill_conductivity(core.fill, k) / k;
+        if let Some(f) = full.get_mut(c) {
+            *f *= solid + (1.0 - solid) * core.fill;
         }
     }
     let thick_names: Vec<String> = setup.parts.iter().zip(&thickened).filter(|(_, t)| **t).map(|(p, _)| format!("`{}`", p.name)).collect();
@@ -525,9 +629,9 @@ pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResul
     let mut a = Csr::from_edges(n_unk, &between, &edges);
     // Preconditioned by the first pass's matrix all along: the others are close to it.
     let mut mg: Option<Multigrid> = None;
-    for pass in 0..passes {
-        let mut diag = vec![0.0; n_unk];
-        let mut rhs = q.clone();
+    let pockets = cavities.len();
+    // The ways out for a surface as warm as `t`: (unknown, conductance, where to, fixed).
+    let ways_out = |t: &[f64], sinks_out: &mut Vec<(u32, f64, f64, bool)>| {
         sinks_out.clear();
         for f in &faces {
             let u = f.u as usize;
@@ -546,10 +650,15 @@ pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResul
             }
         }
         if setup.vent_w_per_k > 0.0 {
-            for m in 0..cavities.len() {
+            for m in 0..pockets {
                 sinks_out.push(((n_solid + m) as u32, setup.vent_w_per_k, setup.ambient_c, false));
             }
         }
+    };
+    for pass in 0..passes {
+        let mut diag = vec![0.0; n_unk];
+        let mut rhs = q.clone();
+        ways_out(&t, &mut sinks_out);
         for &(u, g, ts, _) in &sinks_out {
             diag[u as usize] += g;
             rhs[u as usize] += g * ts;
@@ -615,7 +724,90 @@ pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResul
     if !setup.sources.is_empty() && cavities.is_empty() && setup.vent_w_per_k > 0.0 {
         notes.push("vent_w_per_k is set but no sealed air pocket was found: the enclosure is open to the room (the vent is the opening)".into());
     }
-    Ok(ThermalResult {
+    let warming = match course {
+        None => None,
+        Some(course) => {
+            // Per unknown, J/K.
+            let volume = dx.powi(3);
+            const AIR: f64 = 1.19 * 1006.0;
+            let holds: Vec<f64> = (0..n_solid).map(|u| volume * full[cells_of[u]] * setup.parts[owner[cells_of[u]] as usize].holds).chain(cavities.iter().map(|c| c.volume * 1e-9 * AIR)).collect();
+            let hot = t.clone();
+            let (mut now, q) = match course {
+                Course::Warms => (vec![setup.ambient_c; n_unk], q),
+                Course::Cools => (hot.clone(), vec![0.0; n_unk]),
+            };
+            let span = hot.iter().map(|t| (t - setup.ambient_c).abs()).fold(1e-6, f64::max);
+            // About how long all of it takes, as one lump.
+            let scale = holds.iter().sum::<f64>() / sinks_out.iter().map(|s| s.1).sum::<f64>().max(1e-12);
+            let gamma = 1.0 - std::f64::consts::FRAC_1_SQRT_2;
+            let peaks = |t: &[f64]| {
+                let mut top: Vec<usize> = vec![usize::MAX; setup.parts.len()];
+                for u in 0..n_solid {
+                    let k = &mut top[owner[cells_of[u]] as usize];
+                    if *k == usize::MAX || t[u] > t[*k] {
+                        *k = u;
+                    }
+                }
+                top
+            };
+            let frame = |t: &[f64]| t[..n_solid].iter().map(|&t| t as f32).collect::<Vec<f32>>();
+            let (mut times, mut frames, mut tops) = (vec![0.0], vec![frame(&now)], vec![peaks(&now)]);
+            let (mut time, mut step, mut settled) = (0.0f64, scale / 1024.0, false);
+            let mut made: Option<(f64, Multigrid)> = None;
+            let mut rate = vec![0.0; n_unk];
+            let mut ways: Vec<(u32, f64, f64, bool)> = Vec::new();
+            for k in 0..240 {
+                // Twice as long every six, up to an eighth of the whole.
+                if k > 0 && k % 6 == 0 && 2.0 * step <= (scale / 8.0).max(time / 12.0) {
+                    step *= 2.0;
+                }
+                let before = now.clone();
+                let mut base = now.clone();
+                for stage in 0..2 {
+                    // Radiation as of where this stage is headed.
+                    let ahead = gamma * step * (1 - stage) as f64;
+                    let guess: Vec<f64> = now.iter().zip(&rate).map(|(t, r)| t + ahead * r).collect();
+                    ways_out(&guess, &mut ways);
+                    let mut diag: Vec<f64> = holds.iter().zip(&between).map(|(c, b)| c / (gamma * step) + b).collect();
+                    let mut rhs: Vec<f64> = holds.iter().zip(&base).zip(&q).map(|((c, t), q)| c / (gamma * step) * t + q).collect();
+                    for &(u, g, to, held) in &ways {
+                        // (With the heat off nothing is held warm, and the air round it is the room's.)
+                        if course == Course::Cools && held {
+                            continue;
+                        }
+                        diag[u as usize] += g;
+                        rhs[u as usize] += g * if course == Course::Cools { setup.ambient_c } else { to };
+                    }
+                    a.diag = diag;
+                    if made.as_ref().is_none_or(|m| m.0 != step) {
+                        made = Some((step, Multigrid::build(&a, &unknown_coords(&cells_of, nx, ny), n_solid)));
+                    }
+                    let mg = &made.as_ref().expect("just made").1;
+                    now = guess;
+                    let left = opts.budget.saturating_sub(t0.elapsed());
+                    let (_, _, ok, timed_out) = pcg(&a, mg, &rhs, &mut now, opts.tol.max(1e-7), left);
+                    if timed_out || !ok {
+                        return Err(ThermalError::OutOfTime { budget: opts.budget });
+                    }
+                    if stage == 0 {
+                        base = before.iter().zip(&now).map(|(a, b)| a + (1.0 - gamma) / gamma * (b - a)).collect();
+                    }
+                }
+                time += step;
+                rate = now.iter().zip(&before).map(|(b, a)| (b - a) / step).collect();
+                times.push(time);
+                frames.push(frame(&now));
+                tops.push(peaks(&now));
+                // What is left to go is about how fast it still changes times how long it takes.
+                if time > 2.0 * scale && rate.iter().map(|r| r.abs()).fold(0.0, f64::max) * scale.max(time / 6.0) < 0.004 * span {
+                    settled = true;
+                    break;
+                }
+            }
+            Some((times, frames, tops, settled))
+        }
+    };
+    let steady = ThermalResult {
         max_c: parts[hottest].max_c,
         at: parts[hottest].at,
         hottest,
@@ -633,7 +825,9 @@ pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResul
         notes,
         ambient_c: setup.ambient_c,
         field,
-    })
+    };
+    let warming = warming.map(|(times, frames, hottest, settled)| Warming { steady: steady.clone(), times, frames, hottest, settled });
+    Ok((steady, warming))
 }
 
 fn unknown_coords(cells_of: &[usize], nx: usize, ny: usize) -> Vec<[u32; 3]> {

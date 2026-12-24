@@ -115,14 +115,17 @@ fn clipped(p: vec3<f32>) -> bool {
 @fragment fn fs_mesh(i: MOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     if (clipped(i.world)) { discard; }
     var wire = 1.0;
-    if (u.fade.z > 0.5) {
+    if (u.fade.z > 0.0) {
         let px = i.bary / max(fwidth(i.bary), vec3<f32>(0.000001));
-        wire = mix(0.32, 1.0, smoothstep(0.0, 1.2, min(px.x, min(px.y, px.z))));
+        wire = mix(1.0 - 0.68 * u.fade.z, 1.0, smoothstep(0.0, 1.2, min(px.x, min(px.y, px.z))));
     }
     if (u.fade.w > 0.5) {
         let n = normalize(cross(dpdx(i.world), dpdy(i.world)));
         let light = 0.72 + 0.28 * abs(dot(n, normalize(vec3<f32>(-2.0, -4.0, 6.0))));
-        return vec4<f32>(i.color.rgb * light * wire, 1.0);
+        // Its colours come in over the plain shape's.
+        let shown = clamp(u.fade.w * 2.0 - 1.0, 0.0, 1.0);
+        let c = mix(vec3<f32>(0.474, 0.552, 0.672), i.color.rgb, shown);
+        return vec4<f32>(c * light * mix(1.0, wire, shown), 1.0);
     }
     if (!front) {
         // Interior exposed by a section cut shows as gray.
@@ -293,12 +296,15 @@ pub struct Camera {
     pub target: Vec3,
     /// Vertical field of view in degrees.
     pub fov: f32,
+    /// Where the target is drawn: from the middle of the view, as shares of half its width and
+    /// height (right and up). For a view with a card over one side of it.
+    pub shift: glam::Vec2,
 }
 
 impl Camera {
     /// The old viewer's iso direction [1, -1, 0.8].
     pub fn iso() -> Self {
-        Self { yaw: -45f32.to_radians(), pitch: (0.8f32 / 2f32.sqrt()).atan(), dist: 200.0, target: Vec3::ZERO, fov: 32.0 }
+        Self { yaw: -45f32.to_radians(), pitch: (0.8f32 / 2f32.sqrt()).atan(), dist: 200.0, target: Vec3::ZERO, fov: 32.0, shift: glam::Vec2::ZERO }
     }
 
     pub fn dir(&self) -> Vec3 {
@@ -323,11 +329,25 @@ impl Camera {
         self.dist = r / half_h.sin() * margin;
     }
 
+    /// `fit` into the part `free` of a view `size` big, with the box in the middle of that part.
+    pub fn fit_in(&mut self, lo: Vec3, hi: Vec3, size: egui::Vec2, free: egui::Rect, margin: f32) {
+        self.target = (lo + hi) / 2.0;
+        let half = (self.vfov(size.x / size.y) / 2.0).tan() * free.width().min(free.height()) / size.y;
+        self.dist = (hi - lo).length() / 2.0 / half.atan().sin() * margin;
+        self.shift = Self::shift_to(size, free);
+    }
+
+    /// The `shift` that puts the target in the middle of `free`.
+    pub fn shift_to(size: egui::Vec2, free: egui::Rect) -> glam::Vec2 {
+        let c = free.center().to_vec2() / size * 2.0 - egui::Vec2::splat(1.0);
+        glam::vec2(c.x, -c.y)
+    }
+
     pub fn view_proj(&self, aspect: f32) -> Mat4 {
         let view = look_at_rh(self.eye(), self.target, Vec3::Z);
         let near = (self.dist * 0.02).max(0.05);
         let proj = perspective_rh(self.vfov(aspect), aspect, near, self.dist * 50.0 + 2000.0);
-        proj * view
+        Mat4::from_translation(self.shift.extend(0.0)) * proj * view
     }
 
     /// Orbit by a pointer drag in points.
@@ -605,6 +625,10 @@ impl FieldSurface {
 pub struct RenderOpts {
     pub wire: bool,
     pub field: Option<(FieldSurface, f32)>,
+    /// How dark the solve's mesh is drawn over it, 0..1.
+    pub field_mesh: f32,
+    /// How far the field's colours are in, over the plain shape: 0..1.
+    pub field_in: f32,
     /// Bought parts drawn where they go: the part each is in, and moves with.
     pub bought: Vec<(&'static str, FieldSurface)>,
     /// Paint the viewer background colour (otherwise transparent).
@@ -670,6 +694,8 @@ impl Default for RenderOpts {
             outlines: vec![],
             pixels: 1.0,
             wire: false,
+            field_mesh: 0.0,
+            field_in: 1.0,
             field: None,
             bought: vec![],
         }
@@ -956,8 +982,8 @@ impl Renderer {
         let mut surface = base;
         if let Some((_, scale)) = &o.field {
             surface.extra[1] = *scale;
-            surface.fade[2] = o.wire as u8 as f32;
-            surface.fade[3] = 1.0;
+            surface.fade[2] = o.field_mesh;
+            surface.fade[3] = 0.5 + 0.5 * o.field_in.clamp(0.01, 1.0);
         }
         put(&mut slots, 0, &surface);
         if let Some((dy, blur)) = o.shadow {

@@ -77,6 +77,7 @@ pub use sockets::device_by_name;
 pub mod loops;
 pub mod sim;
 pub mod physics;
+pub mod studies;
 mod kept;
 mod neartree;
 mod stroke;
@@ -145,6 +146,10 @@ pub struct Model {
     pub prints: Vec<printing::PartPrint>,
     /// Each loaded, held part's strength, by load case (empty when nothing is loaded).
     pub strength: Vec<sim::Strength>,
+    /// How hot each part gets, by load case (empty when nothing heats them).
+    pub heat: Vec<physics::HeatMap>,
+    /// What each check on `studies` was asked and which load case was the worst, to show it again.
+    pub studied: Vec<studies::Studied>,
     /// Warnings an `accept` line took out of the count, each with its reason (listed as notes).
     pub accepted: Vec<accept::Accepted>,
 }
@@ -522,6 +527,8 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         variants: Vec::new(),
         prints: Vec::new(),
         strength: Vec::new(),
+        heat: Vec::new(),
+        studied: Vec::new(),
         accepted: Vec::new(),
     };
     // The printer is read first: the checks made while parts are built read it.

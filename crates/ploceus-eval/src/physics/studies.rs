@@ -1,0 +1,423 @@
+//! The checks on `crate::studies`: how a part rings, what heat does to its strength, how it bends
+//! a long way, how parts hold together, and what it has to spare.
+
+use super::{Answer, Climate, Cx, Res, heat, named, positional, pt};
+use crate::loads::LoadCase;
+use crate::sim::g;
+use crate::studies::{self, Ask, Glued, Shop, Studied, Want, Warm, WarmedBy};
+use crate::value::{PartRef, Value};
+use ploceus_geom::Vec3;
+use ploceus_lang::ast::{Arg, Expr, ExprKind};
+use ploceus_lang::units::{Dim, ZERO_C, trim};
+
+pub(crate) const NAMES: &[&str] = &[
+    "natural_frequency", "resonance_gap", "heat_stress", "heat_deflection", "heat_safety", "flex", "flex_strain", "flex_force", "assembly_stress", "assembly_safety", "joint_gap", "spare_material",
+];
+
+/// The named arguments each takes.
+fn takes(name: &str) -> &'static [&'static str] {
+    match name {
+        "natural_frequency" => &["case", "fine"],
+        "resonance_gap" => &["at", "case", "fine"],
+        "heat_stress" | "heat_deflection" | "heat_safety" => &["at", "case", "fine"],
+        "flex" | "flex_strain" | "flex_force" => &["case", "fine"],
+        "spare_material" => &["safety", "bend", "along", "hole", "case", "fine"],
+        _ => &["glued", "tight", "case", "fine"],
+    }
+}
+
+pub(crate) fn only(name: &str, args: &[Arg], takes: &[&str]) -> Res<()> {
+    match args.iter().find_map(|a| a.name.as_ref().filter(|n| !takes.contains(&n.name.as_str()))) {
+        Some(n) => Err(format!("`{name}` has no `{}`; it takes {}", n.name, takes.iter().map(|t| format!("`{t}:`")).collect::<Vec<_>>().join(", "))),
+        None => Ok(()),
+    }
+}
+
+/// Worked out, with its value: more of it is worse, or less is.
+struct Found {
+    value: f64,
+    dim: Dim,
+    detail: String,
+    /// The case it is of, and what a picture of it needs to know.
+    case: String,
+    ask: Ask,
+}
+
+pub(crate) fn check(cx: &Cx, text: &str, name: &str, args: &[Arg], limit: Option<Value>, less: bool) -> Res<Answer> {
+    only(name, args, takes(name))?;
+    if crate::sim::reduced_only() {
+        return Err("not worked out while sizes are being tried out (`ploceus optimize`): build the design to have it".into());
+    }
+    let first = positional(args).into_iter().next().ok_or_else(|| format!("`{name}` needs a part: `{name}(bracket)`"))?;
+    let i = cx.part_arg(first)?;
+    let shop = Shop::building(cx.ev, cx.model);
+    let part = cx.ev.parts[i].name.clone();
+    let yes = |k: &str| named(args, k).is_some_and(|e| matches!(cx.eval(e), Ok(Value::Bool(true))));
+    let fine = yes("fine") || crate::sim::fine();
+    let limit = match limit {
+        Some(Value::Num(x, _)) => Some(x),
+        _ => None,
+    };
+    let case = case_name(args)?;
+    let a = Asked { cx, shop: &shop, name, args, part: &part, i, fine, case: case.as_deref(), limit, less };
+    let f = match name {
+        "natural_frequency" | "resonance_gap" => a.rings(),
+        "heat_stress" | "heat_deflection" | "heat_safety" => a.hot(),
+        "flex" | "flex_strain" | "flex_force" => a.bends(),
+        "spare_material" => a.spare(),
+        _ => a.holds(),
+    }
+    .map_err(|e| {
+        // The line that asks for the longer run.
+        e.replace(crate::sim::fea::LONGER, "for a run of up to 20 s (cached once done), put `fine: true` in the check's brackets")
+    })?;
+    cx.studied.borrow_mut().push(Studied { check: text.into(), part, case: f.case, fine, ask: f.ask });
+    Ok(Answer::Measure(f.value, f.dim, f.detail))
+}
+
+fn case_name(args: &[Arg]) -> Res<Option<String>> {
+    match named(args, "case").map(|e| &e.kind) {
+        None => Ok(None),
+        Some(ExprKind::Name(n) | ExprKind::Str(n)) => Ok(Some(n.clone())),
+        _ => Err("`case` names a load case: `case: lean`".into()),
+    }
+}
+
+struct Asked<'a, 'b> {
+    cx: &'a Cx<'b>,
+    shop: &'a Shop<'a>,
+    name: &'a str,
+    args: &'a [Arg],
+    part: &'a str,
+    i: usize,
+    fine: bool,
+    case: Option<&'a str>,
+    limit: Option<f64>,
+    less: bool,
+}
+
+impl Asked<'_, '_> {
+    fn arg(&self, k: &str) -> Option<&Expr> {
+        named(self.args, k)
+    }
+
+    /// The worst of the cases.
+    fn worst(&self, cases: &[&LoadCase], low_is_bad: bool, f: impl Fn(&LoadCase) -> Res<Found>) -> Res<Found> {
+        let mut worst: Option<Found> = None;
+        for c in cases {
+            let mut x = f(c)?;
+            x.detail += &format!(" [case {}]", c.name);
+            x.case = c.name.clone();
+            if worst.as_ref().is_none_or(|w| if low_is_bad { x.value < w.value } else { x.value > w.value }) {
+                worst = Some(x);
+            }
+        }
+        worst.ok_or_else(|| "no load case".into())
+    }
+
+    /// What to change, when the limit is not met.
+    fn fix(&self, value: f64, how: impl FnOnce(f64) -> String) -> String {
+        match self.limit {
+            Some(l) if if self.less { value > l } else { value < l } => format!("; fix: {}", how(l)),
+            _ => String::new(),
+        }
+    }
+
+    fn inside(&self) -> String {
+        let pm = &self.cx.ev.parts[self.i];
+        (self.shop.mat)(pm).ok().and_then(|m| Some(format!("; {} {}{}", m.name, m.lies, crate::sim::mat::inside_note(pm, &m).map(|n| format!("; assumes {n}"))?))).unwrap_or_default()
+    }
+
+    // ---- How it rings
+
+    fn rings(&self) -> Res<Found> {
+        let at = match (self.name, self.arg("at")) {
+            ("resonance_gap", None) => return Err(format!("what shakes it? `resonance_gap({}, at: 3000 rpm)` (a motor's or fan's speed, or `at: 50 Hz`)", self.part)),
+            (_, None) => None,
+            (_, Some(e)) => Some(match self.cx.eval(e)? {
+                Value::Num(x, Some(d)) if d == Dim::FREQUENCY && x > 0.0 => (x, format!("{} Hz", g(x))),
+                Value::Num(x, Some(d)) if d == Dim::ANGULAR_VELOCITY && x > 0.0 => (x / std::f64::consts::TAU, format!("{} rpm ({} Hz)", g(x * 30.0 / std::f64::consts::PI), g(x / std::f64::consts::TAU))),
+                o => return Err(format!("`at` is a speed or a frequency, `3000 rpm` or `50 Hz`, got {}", o.describe())),
+            }),
+        };
+        let cases = self.shop.cases(self.part, self.case, false)?;
+        self.worst(&cases, true, |c| {
+            let v = studies::ring(self.shop, self.part, &c.name, self.fine)?;
+            let first = v.result.modes.first().ok_or("no way it rings was found")?;
+            let all: Vec<String> = v.result.modes.iter().map(|m| g(m.hz)).collect();
+            let with = if v.carried.is_empty() {
+                format!(", {} g and nothing on it (a weight on it, `load 200 g on {}.<feature>.<face>`, lowers this)", g(1000.0 * v.result.mass), self.part)
+            } else {
+                format!(", {} g with {} on it", g(1000.0 * v.result.mass), v.carried.iter().map(|(w, kg)| format!("{} g at `{w}`", g(1000.0 * kg))).collect::<Vec<_>>().join(" and "))
+            };
+            let tier = format!(" [its slowest ways to ring: {} Hz; {} quadratic tets]{}", all.join(", "), v.result.mesh.tets.len(), self.inside());
+            Ok(match &at {
+                None => Found {
+                    value: first.hz,
+                    dim: Dim::FREQUENCY,
+                    case: String::new(),
+                    ask: Ask::Rings(None),
+                    detail: format!(": it swings most at {}{with}{}{tier}", pt(Vec3 { x: first.peak.1[0], y: first.peak.1[1], z: first.peak.1[2] }), self.fix(first.hz, |l| stiffer(l / first.hz))),
+                },
+                Some((hz, said)) => {
+                    let near = v.result.modes.iter().min_by(|a, b| (a.hz / hz - 1.0).abs().total_cmp(&(b.hz / hz - 1.0).abs())).expect("there is a first");
+                    let gap = (near.hz / hz - 1.0).abs();
+                    let more = ploceus_sim::modal::amplification(*hz, near.hz, studies::DAMPING);
+                    Found {
+                        value: gap,
+                        dim: Dim::NONE,
+                        case: String::new(),
+                        ask: Ask::Rings(Some(*hz)),
+                        detail: format!(
+                            " ({}% {} {said}: it rings at {} Hz there, and is shaken {}× as far as the same push would move it standing still, with {}% damping){with}{}{tier}",
+                            g((1000.0 * gap).round() / 10.0),
+                            if near.hz >= *hz { "above" } else { "below" },
+                            g(near.hz),
+                            g(more),
+                            trim(100.0 * studies::DAMPING),
+                            self.fix(gap, |l| stiffer((1.0 + l) * hz / near.hz)),
+                        ),
+                    }
+                }
+            })
+        })
+    }
+
+    // ---- Hot
+
+    /// How warm it is in a case: `at:`, or the heat solve, or the room.
+    fn warm(&self, case: &LoadCase) -> Res<(Warm, String, WarmedBy)> {
+        if let Some(e) = self.arg("at") {
+            let t = self.cx.num(e, Dim::TEMPERATURE, "at")? - ZERO_C;
+            return Ok((Warm::Even(t), format!("all of it at {} °C", g(t)), WarmedBy::Even(t)));
+        }
+        let cl = &self.cx.climates;
+        let (name, c): (String, Climate) = cl.iter().find(|(n, _)| *n == case.name).or_else(|| cl.first()).cloned().unwrap_or_default();
+        if c.sources.is_empty() && c.held.is_empty() {
+            let Some((t, what)) = &c.ambient else {
+                return Err(format!("nothing heats `{0}`: say how warm it gets, `{1}({0}, at: 60 degC)`, or what heats it, `heat 5 W in <part>`, `heat 80 degC on {0}.<feature>.<face>`, `ambient car`", self.part, self.name));
+            };
+            return Ok((Warm::Even(*t), format!("all of it {what}"), WarmedBy::Even(*t)));
+        }
+        let run = heat::run(self.cx, &name, &c);
+        let h = run.as_ref().as_ref().map_err(|e| e.clone())?;
+        let k = h.parts.iter().position(|&p| p == self.i).ok_or_else(|| format!("`{}` is not in the heat solve", self.part))?;
+        Ok((Warm::Solved(h.r.clone(), k), format!("warmed by {}", heat::heat_list(&c)), WarmedBy::Case(name)))
+    }
+
+    fn hot(&self) -> Res<Found> {
+        let cases = self.shop.cases(self.part, self.case, false)?;
+        self.worst(&cases, self.name == "heat_safety", |c| {
+            let (warm, how, by) = self.warm(c)?;
+            let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: Ask::Hot(by.clone()) };
+            let r = studies::warm_stress(self.shop, self.part, &c.name, &warm, self.fine)?;
+            let peak = r.result.max_von_mises_away_from_sharp_edges.unwrap_or(r.result.max_von_mises);
+            let far = r.result.max_displacement;
+            let loaded = c.loads.iter().any(|l| l.part == self.part);
+            let state = format!("{how}{}{}", if matches!(warm, Warm::Even(_)) { String::new() } else { format!(", up to {} °C", g(r.hottest)) }, if loaded { " and loaded" } else { "" });
+            let tier = format!(" [grown from {} °C, held faces fixed; softer and weaker while warm, as its heat-deflection temperatures say; {} quadratic tets]{}", trim(studies::ROOM), r.result.stats.tets, self.inside());
+            let at = |p: [f64; 3]| pt(Vec3 { x: p[0], y: p[1], z: p[2] });
+            let ease = || format!("let it grow: hold it at one end and let the other slide (slotted screw holes), keep it cooler, or use a material that keeps its strength warmer ({} here)", r.material);
+            Ok(match self.name {
+                "heat_stress" => more(peak.value, Dim::PRESSURE, format!(" at {}, {state}{}{tier}", at(peak.at), self.fix(peak.value, |_| ease()))),
+                "heat_deflection" => more(far.value, Dim::LENGTH, format!(" at {}, {state}{}{tier}", at(far.at), self.fix(far.value, |_| ease()))),
+                _ => {
+                    let w = r.weakest;
+                    more(
+                        w.safety,
+                        Dim::NONE,
+                        format!(" at {}, {state}: stressed to {} MPa there, where at {} °C it still takes {} MPa{}{tier}", pt(w.at), g(w.stress), g(w.temp), g(w.takes), self.fix(w.safety, |_| ease())),
+                    )
+                }
+            })
+        })
+    }
+
+    // ---- Bent a long way
+
+    fn bends(&self) -> Res<Found> {
+        let cases: Vec<&LoadCase> = self.shop.cases(self.part, self.case, true)?;
+        let cases: Vec<&LoadCase> = if self.name == "flex_force" { cases.into_iter().filter(|c| c.loads.iter().any(|l| l.part == self.part && l.moved.is_some())).collect() } else { cases };
+        if cases.is_empty() {
+            return Err(format!("`flex_force` is what it takes to push `{0}` a set way: say how far, `load 1.5 mm on {0}.<feature>.<face> toward +x`", self.part));
+        }
+        self.worst(&cases, false, |c| {
+            let b = studies::bend(self.shop, self.part, &c.name, self.fine)?;
+            let r = &b.result;
+            let at = |p: [f64; 3]| pt(Vec3 { x: p[0], y: p[1], z: p[2] });
+            let (often, once) = b.takes;
+            let strain = b.stretched.0;
+            let takes = match strain {
+                s if s <= often => format!("{} takes {}% over and over", b.material, g(100.0 * often)),
+                s if s <= once => format!("{} takes {}% once and {}% over and over: it will not last many times", b.material, g(100.0 * once), g(100.0 * often)),
+                _ => format!("{} takes {}% once: it cracks or stays bent", b.material, g(100.0 * once)),
+            };
+            let force: f64 = r.steps.last().map_or(0.0, |s| s.force.iter().sum());
+            let pushed = if b.pushed.is_empty() { String::new() } else { format!(", pushed {} with {} N", b.pushed.iter().map(|(w, by)| format!("`{w}` {} mm", g(*by))).collect::<Vec<_>>().join(" and "), g(force)) };
+            let gave = r.reached < 0.999;
+            let gives = if gave { format!("; it gives way (folds or snaps through) at {}% of its load", g((100.0 * r.reached).round())) } else { String::new() };
+            let tier = format!(
+                " [followed in {} steps as it turns, {}; {} quadratic tets]{}{}",
+                r.steps.len() - 1,
+                if b.soft { "as rubber" } else { "with its stiffness as when straight" },
+                r.mesh.tets.len(),
+                b.skipped.iter().map(|s| format!("; {s}")).collect::<String>(),
+                self.inside()
+            );
+            let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: Ask::Bends };
+            let or_all = |x: f64| if gave { f64::INFINITY } else { x };
+            Ok(match self.name {
+                "flex" => more(or_all(r.max_displacement.value), Dim::LENGTH, format!(" at {}{pushed}; stretched {}% at most, {takes}{gives}{}{tier}", at(r.max_displacement.at), g(100.0 * strain), self.fix(or_all(r.max_displacement.value), |_| "make it thicker where it bends (it bends as 1/thickness³) or shorter".into()))),
+                "flex_strain" => more(or_all(strain), Dim::NONE, format!(" ({}% at {}; {takes}){pushed}{gives}{}{tier}", g(100.0 * strain), pt(b.stretched.1), self.fix(or_all(strain), |_| "make the bending arm longer or thinner, or round its root".into()))),
+                _ => more(or_all(force), Dim::FORCE, format!("{pushed}; stretched {}% at most, {takes}{gives}{}{tier}", g(100.0 * strain), self.fix(or_all(force), |l| format!("make the arm about {}× as thick (force goes as thickness³), or longer", g((l / force).cbrt()))))),
+            })
+        })
+    }
+
+    // ---- Together
+
+    fn holds(&self) -> Res<Found> {
+        let glued = match self.arg("glued") {
+            None => Glued::None,
+            Some(e) => match self.cx.eval(e) {
+                Ok(Value::Bool(true)) => Glued::All,
+                Ok(Value::Bool(false)) => Glued::None,
+                Ok(Value::List(v)) if v.iter().all(|x| matches!(x, Value::Part(_))) => Glued::These(v.iter().filter_map(|x| if let Value::Part(i) = x { Some(self.cx.ev.parts[*i].name.clone()) } else { None }).collect()),
+                _ => return Err("`glued:` is `true` (all that touch) or the parts glued to each other: `glued: [lid, box]`".into()),
+            },
+        };
+        let tight = self.arg("tight").map(|e| self.cx.num(e, Dim::FORCE, "tight")).transpose()?;
+        let other = match self.name {
+            "joint_gap" => {
+                let b = positional(self.args).into_iter().nth(1).ok_or("`joint_gap` is between two parts: `joint_gap(lid, box)`")?;
+                Some(self.cx.part_arg(b)?)
+            }
+            _ => None,
+        };
+        // (Any of them may be the one held.)
+        let named = self.case;
+        if let Some(n) = named
+            && !self.shop.loads.iter().any(|c| c.name == n)
+        {
+            self.shop.cases(self.part, named, false)?;
+        }
+        let cases: Vec<&LoadCase> = self.shop.loads.iter().filter(|c| named.is_none_or(|n| c.name == n)).filter(|c| !c.supports.is_empty() && (!c.loads.is_empty() || c.gravity.is_some())).collect();
+        if cases.is_empty() {
+            return Err("nothing is held and loaded: `fixed base.<feature>.<face>` and `load 20 N on lid.<feature>.<face>`".into());
+        }
+        self.worst(&cases, self.name == "assembly_safety", |c| {
+            let t = studies::hold(self.shop, self.part, &c.name, &glued, tight, self.fine)?;
+            let name = |k: usize| format!("`{}`", self.cx.ev.parts[t.parts[k]].name);
+            let r = &t.result;
+            let me = t.parts.iter().position(|&p| p == self.i).ok_or("it is not among the parts solved")?;
+            let screws = if t.screws.is_empty() { String::new() } else {
+                let top = r.bolts.iter().map(|b| b.tension).fold(0.0, f64::max);
+                format!("; {} screw{} tightened to {} N{}, pulled with up to {} N", t.screws.len(), if t.screws.len() == 1 { "" } else { "s" }, g(t.screws.iter().map(|s| s.3).fold(0.0, f64::max)), if tight.is_some() { "" } else { " (assumed: snug in plastic; `tight: 300 N` to say)" }, g(top))
+            };
+            let loose = if r.loose.is_empty() { String::new() } else { format!("; {} comes loose: nothing ends up holding it", r.loose.iter().map(|&k| name(k)).collect::<Vec<_>>().join(" and ")) };
+            let joints: Vec<String> = r.joints.iter().filter(|j| j.area.0 > 0.0 || j.area.1 > 0.0).map(|j| {
+                let how = match j.glued {
+                    true => format!("glued, the glue pulled at up to {} MPa (compare with your glue's strength)", g(j.glue)),
+                    false if j.area.1 < 1e-9 => "apart".into(),
+                    false => format!("pressed with {} N, {}", g(j.press), if j.slides > 0.9 { "sliding".to_string() } else if j.slides > 0.02 { format!("{}% of that slipping", g((100.0 * j.slides).round())) } else { "not slipping".into() }),
+                };
+                format!("{} on {} {how}", name(j.parts.0), name(j.parts.1))
+            }).collect();
+            let tier = format!(" [{} parts solved together: {}{screws}; {} quadratic tets, {} rounds]{}", t.parts.len(), joints.join(", "), r.bodies.iter().map(|b| b.stats.tets).sum::<usize>(), r.rounds, t.notes.iter().map(|n| format!("; {n}")).collect::<String>());
+            let off = r.loose.contains(&me);
+            let between = other.map(|o| self.cx.ev.parts[o].name.clone());
+            let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: Ask::Holds { glued: glued.clone(), tight, between: between.clone() } };
+            Ok(match (self.name, other) {
+                ("joint_gap", Some(o)) => {
+                    let k = t.parts.iter().position(|&p| p == o).ok_or_else(|| format!("`{}` does not touch `{}`, straight or through others", self.cx.ev.parts[o].name, self.part))?;
+                    let j = r.joints.iter().find(|j| (j.parts == (me, k) || j.parts == (k, me)) && j.area.0 > 0.0).ok_or_else(|| format!("{} and {} do not lie against each other", name(me), name(k)))?;
+                    let value = if off || r.loose.contains(&k) { f64::INFINITY } else { j.opened };
+                    more(value, Dim::LENGTH, format!("{}{loose}{}{tier}", if j.opened > 0.0 { format!(" at {}", pt(Vec3 { x: j.opened_at[0], y: j.opened_at[1], z: j.opened_at[2] })) } else { String::new() }, self.fix(value, |_| "add a screw near there, tighten what there is, or make the parts stiffer between the screws".into())))
+                }
+                (n, _) => {
+                    let (safety, stress, at, why) = &t.strength[me];
+                    let how = || "spread the load over more screws or a larger washer, thicken it round them, or add a rib".to_string();
+                    if n == "assembly_stress" {
+                        let v = if off { f64::INFINITY } else { *stress };
+                        more(v, Dim::PRESSURE, format!(" at {}{loose}{}{tier}", pt(*at), self.fix(v, |_| how())))
+                    } else {
+                        let v = if off { 0.0 } else { *safety };
+                        more(v, Dim::NONE, format!(" at {} ({why}; peak {} MPa){loose}{}{tier}", pt(*at), g(*stress), self.fix(v, |_| how())))
+                    }
+                }
+            })
+        })
+    }
+
+    // ---- To spare
+
+    fn spare(&self) -> Res<Found> {
+        let mut want = Want::default();
+        let number = |k: &str, least: f64| -> Res<Option<f64>> {
+            match self.arg(k).map(|e| self.cx.eval(e)).transpose()? {
+                None => Ok(None),
+                Some(Value::Num(x, d)) if d.is_none_or(|d| d.is_none()) && x >= least => Ok(Some(x)),
+                Some(o) => Err(format!("`{k}:` is a number of at least {}, got {}", trim(least), o.describe())),
+            }
+        };
+        want.safety = number("safety", 1.0)?.unwrap_or(want.safety);
+        want.bend = number("bend", 1.0)?;
+        if let Some(e) = self.arg("hole") {
+            want.least = self.cx.num(e, Dim::LENGTH, "hole")?.max(2.0);
+        }
+        if let Some(e) = self.arg("along") {
+            want.along = Some(match self.cx.eval(e)? {
+                Value::Dir(s) => heat::dir(&s).ok_or("`along` is a direction: `along: +y`")?,
+                Value::Faces(PartRef::Other(_), ..) => self.cx.spot(e)?.normal,
+                o => return Err(format!("`along` is the way the holes go, like +y, got {}", o.describe())),
+            });
+        }
+        let cases = self.shop.cases(self.part, self.case, true)?;
+        let mut s = studies::lighter(self.shop, self.part, &cases, &want, self.fine)?;
+        let kept = s.result.kept;
+        let tried = match self.cx.file {
+            Some(f) => studies::proven(self.cx.ev, f, self.cx.model, self.part, &cases, &mut s),
+            None => Err("not tried".into()),
+        };
+        let way = crate::part::lean_name(s.along);
+        let holes = match &tried {
+            Ok(t) => format!(
+                ". Tried and solved again: {} round hole{} along {way} take{} {}% of it away, with a safety factor of {} left ({} as it is), and it bends {}× as far. At the end of the part: `{}`",
+                s.holes.len(),
+                if s.holes.len() == 1 { "" } else { "s" },
+                if s.holes.len() == 1 { "s" } else { "" },
+                g((1000.0 * (1.0 - t.weighs)).round() / 10.0),
+                g(t.safety),
+                g(s.has),
+                g(t.bends),
+                s.lines.join("`, `")
+            ),
+            Err(why) => format!(". No holes to add: {why}"),
+        };
+        let stop = match s.result.stopped_by {
+            Some((_, true)) => "its stress stops more from going",
+            Some((_, false)) => "how far it bends stops more from going",
+            None => "the rest is where it is held and pushed",
+        };
+        Ok(Found {
+            value: 1.0 - kept,
+            dim: Dim::NONE,
+            case: cases[0].name.clone(),
+            ask: Ask::Spares { want, cases: cases.iter().map(|c| c.name.clone()).collect(), holes: s.holes.clone(), lines: s.lines.clone(), tried },
+            detail: format!(
+                " ({}% of it carries next to nothing in {}, cut along {way} for a safety factor of {} and bending {} mm at most; {stop}){holes} [{} steps, {} quadratic tets]{}",
+                g((100.0 * (1.0 - kept)).round()),
+                if cases.len() == 1 { format!("case {}", cases[0].name) } else { format!("any of its {} cases", cases.len()) },
+                g(want.safety),
+                g(s.bends.iter().copied().fold(0.0, f64::max)),
+                s.result.steps.len(),
+                s.result.mesh.tets.len(),
+                self.inside()
+            ),
+        })
+    }
+}
+
+fn stiffer(by: f64) -> String {
+    format!("make it about {}× as stiff (it rings as the square root of that: some {}× as thick where it bends, a rib, or held nearer its end), or lighter at its far end", g(by * by), g(by.max(1.0).powf(2.0 / 3.0)))
+}

@@ -180,6 +180,22 @@ pub const PANEL_RIGHT: &str = r##"<rect width="18" height="18" x="3" y="3" rx="2
 /// A 3D printer: its frame, and the gantry with the nozzle on it.
 pub const PRINTER_3D: &str = r##"<path d="M2 21h20"/><path d="M5 21V3h14v18"/><path d="M5 8h14"/><path d="M9.5 8v4l2.5 3 2.5-3V8"/>"##;
 
+/// The Checks tab's (Lucide, but for `STRENGTH`, `CLEARANCE`, `FATIGUE` and `FLEX`, drawn in its manner).
+pub const FOCUS: &str = r##"<circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>"##;
+pub const CROSSHAIR: &str = r##"<circle cx="12" cy="12" r="8"/><path d="M22 12h-6"/><path d="M8 12H2"/><path d="M12 8V2"/><path d="M12 22v-6"/>"##;
+pub const MAXIMIZE: &str = r##"<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>"##;
+pub const THERMOMETER: &str = r##"<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>"##;
+pub const DROPLET: &str = r##"<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>"##;
+pub const CODE: &str = r##"<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>"##;
+pub const STRENGTH: &str = r##"<path d="M8 12h8"/><path d="M8 6v12"/><path d="M16 6v12"/><path d="M4 9v6"/><path d="M20 9v6"/>"##;
+pub const CLEARANCE: &str = r##"<path d="M3 5v14"/><path d="M21 5v14"/><path d="M7 12h10"/><path d="m10 9-3 3 3 3"/><path d="m14 9 3 3-3 3"/>"##;
+pub const VIBRATION: &str = r##"<path d="m2 8 2 2-2 2 2 2-2 2"/><path d="m22 8-2 2 2 2-2 2 2 2"/><rect width="8" height="14" x="8" y="5" rx="1"/>"##;
+pub const FLAME: &str = r##"<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>"##;
+pub const COMBINE: &str = r##"<path d="M10 18H5a3 3 0 0 1-3-3v-1"/><path d="M14 2a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2"/><path d="M20 2a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2"/><path d="m7 21 3-3-3-3"/><rect x="14" y="14" width="8" height="8" rx="2"/><rect x="2" y="2" width="8" height="8" rx="2"/>"##;
+pub const FLEX: &str = r##"<path d="M3 21h11"/><path d="M6 21V4" stroke-dasharray="2 3.4"/><path d="M10 21c0-8 2-12 9.5-14"/><path d="m15.6 4.6 4.4 2.2-2.2 4.4"/>"##;
+pub const FEATHER: &str = r##"<path d="M12.67 19a2 2 0 0 0 1.416-.588l6.154-6.172a6 6 0 0 0-8.49-8.49L5.586 9.914A2 2 0 0 0 5 11.328V18a1 1 0 0 0 1 1z"/><path d="M16 8 2 22"/><path d="M17.5 15H9"/>"##;
+pub const FATIGUE: &str = r##"<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M7.5 12.5h2l1.6-3.6 2.2 6 1.3-2.4h1.9"/>"##;
+
 // Lucide's `diameter`, `move-horizontal`, `move-vertical`, `hash` and `weight` (ISC).
 pub const DIAMETER: &str = r##"<circle cx="19" cy="19" r="2"/><circle cx="5" cy="5" r="2"/><path d="M6.48 3.66a10 10 0 0 1 13.86 13.86"/><path d="m6.41 6.41 11.18 11.18"/><path d="M3.66 6.48a10 10 0 0 0 13.86 13.86"/>"##;
 pub const MOVE_HORIZONTAL: &str = r##"<path d="m18 8 4 4-4 4"/><path d="M2 12h20"/><path d="m6 8-4 4 4 4"/>"##;

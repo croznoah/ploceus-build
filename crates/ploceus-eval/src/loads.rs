@@ -72,6 +72,8 @@ pub struct Load {
     pub moved: Option<f64>,
     /// Its amount has no unit (`load catch on …`, `catch` a plain number): read as N, MPa or N·mm.
     pub bare: bool,
+    /// Given as a weight (`load 2 kg on …`): something that sits on it, and moves with it.
+    pub weight: bool,
     /// The line as written.
     pub text: String,
     pub span: Span,
@@ -822,7 +824,10 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
             let mut parts = Vec::new();
             for p in r.ev.parts.iter().filter(|p| !p.reference && p.body.is_some()) {
                 if let (Some((m, mat, _)), Some(mp)) = (crate::matprops::mass(p), p.mass_props()) {
-                    parts.push((p.name.clone(), m, mp.centroid, mat));
+                    // (As it prints: with its walls and infill.)
+                    let w = crate::material::weight_of(p).zip(crate::material::mass_of(p)).map(|(w, (g, _))| (w.grams / g, w.at));
+                    let (share, at) = w.unwrap_or((1.0, mp.centroid));
+                    parts.push((p.name.clone(), m * share, at, mat));
                 }
             }
             Ok(Resolved::Gravity(Gravity { accel: dir * (g * G_MM), parts, span: l.span }))
@@ -913,7 +918,7 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                 "torque" => LoadKind::Torque,
                 _ => LoadKind::Force,
             };
-            Ok(Resolved::Load(Load { kind, part: r.ev.parts[part].name.clone(), what: crate::expr::render(target), point, faces, spread, direction, magnitude: mag, moved, bare, text, span: l.span }))
+            Ok(Resolved::Load(Load { kind, part: r.ev.parts[part].name.clone(), what: crate::expr::render(target), point, faces, spread, direction, magnitude: mag, moved, bare, weight: is_mass, text, span: l.span }))
         }
     }
 }

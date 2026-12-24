@@ -29,10 +29,13 @@
 mod air;
 mod dynamic;
 mod expand;
-mod heat;
+pub(crate) mod heat;
+pub use heat::HeatMap;
+pub use ploceus_sim::thermal::ThermalResult;
 mod mass;
 mod mech;
 mod poses;
+mod studies;
 mod water;
 mod wear;
 
@@ -71,6 +74,20 @@ const CHECKS: &[(&str, &str)] = &[
     ("holds_at", "C0422"),
     ("drive_time", "C0423"),
     ("wear", "C0425"),
+    ("heating_time", "C0407"),
+    ("cooling_time", "C0408"),
+    ("heat_stress", "C0430"),
+    ("heat_deflection", "C0431"),
+    ("heat_safety", "C0432"),
+    ("natural_frequency", "C0433"),
+    ("resonance_gap", "C0434"),
+    ("flex", "C0435"),
+    ("flex_strain", "C0436"),
+    ("flex_force", "C0437"),
+    ("assembly_stress", "C0438"),
+    ("assembly_safety", "C0439"),
+    ("joint_gap", "C0440"),
+    ("spare_material", "C0441"),
 ];
 
 /// The code of a simulated check (`finding::check_code` falls back to this).
@@ -178,12 +195,15 @@ impl Climate {
 pub(crate) struct Cx<'a> {
     pub ev: &'a Ev,
     pub model: &'a Model,
+    /// The design as written, to try a change to a part (`None`: not at hand).
+    pub file: Option<&'a File>,
     /// Thermal lines by case: `main` (the lines outside any `loadcase`), then each case.
     pub climates: Vec<(String, Climate)>,
     meshes: RefCell<HashMap<usize, std::rc::Rc<Mesh>>>,
     pub heat_runs: RefCell<HashMap<String, std::rc::Rc<Res<heat::HeatRun>>>>,
     pub air_runs: RefCell<HashMap<String, std::rc::Rc<Res<air::AirRun>>>>,
     pub diags: RefCell<Vec<Diag>>,
+    pub studied: RefCell<Vec<crate::studies::Studied>>,
 }
 
 impl<'a> Cx<'a> {
@@ -191,11 +211,13 @@ impl<'a> Cx<'a> {
         Cx {
             ev,
             model,
+            file: None,
             climates: Vec::new(),
             meshes: RefCell::new(HashMap::new()),
             heat_runs: RefCell::new(HashMap::new()),
             air_runs: RefCell::new(HashMap::new()),
             diags: RefCell::new(Vec::new()),
+            studied: RefCell::new(Vec::new()),
         }
     }
 
@@ -252,10 +274,15 @@ impl<'a> Cx<'a> {
         }
     }
 
-    /// Mass (g) of a part, its material's name and whether that was assumed.
+    /// Mass (g) of a part as printed, and its material's name.
     pub fn mass_g(&self, i: usize) -> Res<(f64, String)> {
+        self.weight(i).map(|w| (w.grams, w.material.to_string()))
+    }
+
+    /// What a part weighs as printed, and where.
+    pub fn weight(&self, i: usize) -> Res<crate::material::Weight> {
         let p = &self.ev.parts[i];
-        crate::material::mass_of(p).map(|(m, n)| (m, n.to_string())).ok_or_else(|| format!("`{}` is made of `{}`, whose density Ploceus does not know", p.name, p.material.clone().unwrap_or_default()))
+        crate::material::weight_of(p).ok_or_else(|| format!("`{}` is made of `{}`, whose density Ploceus does not know", p.name, p.material.clone().unwrap_or_default()))
     }
 
     /// Faces or a point an expression names, as a region of a part: (part, triangles of the
@@ -480,7 +507,10 @@ pub(crate) fn tri_mesh(m: &Mesh) -> ploceus_sim::dynamics::TriMesh {
 /// A part's material as the thermal checks know it (conductivity, Tg, heat deflection,
 /// expansion, stiffness), from its `material` or the printer's, and whether it was assumed.
 pub(crate) fn thermal_material(cx: &Cx, i: usize) -> (&'static ploceus_sim::softening::ThermalMaterial, bool) {
-    let p = &cx.ev.parts[i];
+    thermal_of(&cx.ev.parts[i])
+}
+
+pub(crate) fn thermal_of(p: &crate::PartModel) -> (&'static ploceus_sim::softening::ThermalMaterial, bool) {
     let given = p.material.clone();
     let by = |n: &str| {
         ploceus_sim::softening::material(n).or_else(|| {
@@ -582,12 +612,13 @@ fn climates(ev: &Ev, file: &File, cx_diags: &mut Vec<Diag>, cx: &Cx) -> Vec<(Str
 /// Answer every deferred check and add the facts the reduced models give on every build.
 pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
     let t0 = std::time::Instant::now();
-    let (answers, notes, diags) = {
+    let (answers, notes, diags, heat, studied) = {
         let snapshot: &Model = model;
         let mut cx = Cx::new(ev, snapshot);
         let mut d = Vec::new();
         let cl = climates(ev, file, &mut d, &cx);
         cx.climates = cl;
+        cx.file = Some(file);
         cx.diags.borrow_mut().extend(d);
         // The deferred checks, in the order they are written.
         let asked: Vec<(&Expr, String)> = file
@@ -596,7 +627,7 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
             .filter_map(|it| if let Item::Check { expr, .. } | Item::Require { expr, .. } = it { Some((expr, crate::expr::check_text(expr))) } else { None })
             .filter(|(expr, text)| defer(text, expr).is_some())
             .collect();
-        crate::ahead::physics(ev, snapshot, &cx.climates, &asked);
+        crate::ahead::physics(ev, snapshot, file, &cx.climates, &asked);
         let answers: Vec<(String, CheckReport)> = asked.iter().map(|(expr, text)| (text.clone(), answer(&cx, expr, text.clone()))).collect();
         let mut notes = Vec::new();
         if !answers.is_empty() {
@@ -617,10 +648,14 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
         notes.extend(crate::Note::all("N0702", water::facts(&cx)));
         notes.extend(crate::Note::all("N0703", mass::balance_facts(&cx)));
         mass::heavy_solids(&cx, file);
+        let heat = heat::maps(&cx);
+        let studied = cx.studied.into_inner();
         let mut diags = cx.diags.into_inner();
         diags.sort_by_key(|d| d.span.start);
-        (answers, notes, diags)
+        (answers, notes, diags, heat, studied)
     };
+    model.heat = heat;
+    model.studied = studied;
     for (text, r) in answers {
         if let Some(c) = model.checks.iter_mut().find(|c| c.text == text && c.detail == DEFERRED) {
             *c = r;
@@ -645,9 +680,10 @@ pub(crate) enum Rehearsal<'a> {
 }
 
 /// Works out a piece, for what it leaves in the solvers' caches.
-pub(crate) fn rehearse(ev: &Ev, model: &Model, climates: &[(String, Climate)], piece: &Rehearsal) {
+pub(crate) fn rehearse(ev: &Ev, model: &Model, file: &File, climates: &[(String, Climate)], piece: &Rehearsal) {
     let mut cx = Cx::new(ev, model);
     cx.climates = climates.to_vec();
+    cx.file = Some(file);
     match piece {
         Rehearsal::Check((expr, text)) => {
             answer(&cx, expr, text.clone());
@@ -686,6 +722,8 @@ fn answer(cx: &Cx, e: &Expr, text: String) -> CheckReport {
         "holds_at" => mech::holds_at(cx, args),
         "drive_time" => mech::drive_time(cx, args),
         "wear" => wear::check(cx, args),
+        "heating_time" | "cooling_time" => heat::how_long(cx, name, args),
+        _ if studies::NAMES.contains(&name) => studies::check(cx, &text, name, args, cmp.and_then(|c| cx.ev.eval(c.1, None, false).ok()), cmp.is_some_and(|c| matches!(c.0, BinOp::Lt | BinOp::Le))),
         "tip_angle" => poses::tip_angle(cx, args),
         "water_held" => poses::water_held(cx, args),
         _ if poses::POSED.contains(&name) => poses::posed_measure(cx, name, args),

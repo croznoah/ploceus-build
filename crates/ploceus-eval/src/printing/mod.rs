@@ -321,6 +321,69 @@ pub(crate) fn part_print(pm: &PartModel, loads: &[LoadCase], seed: Option<&Mesh>
     Some(PartPrint { part: pm.name.clone(), how, side, analysis, sides, small_feet, strength, along, material, estimate })
 }
 
+/// The infill inside a printed part's walls; `None` for one that is solid (metal, 100% infill, or
+/// with a gyroid or lattice core of its own).
+pub(crate) fn core_of(pm: &PartModel) -> Option<ploceus_sim::infill::Core> {
+    let p = crate::printer::current();
+    let (side, how) = side_for(pm, &loads(), None);
+    crate::sim::mat::of(pm, &p, &side, how).ok()?.core
+}
+
+/// How much of a solid part its walls and infill are, by weight, and where that weighs.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Shell {
+    pub share: f64,
+    pub at: Vec3,
+}
+
+/// The [`Shell`] of a part the way it prints, from how much of its surface is level and how much
+/// upright; `None` for one that prints solid. Kept by the body's shape.
+pub(crate) fn shell_of(pm: &PartModel) -> Option<Shell> {
+    use crate::kept::{Kept, Key as Shape};
+    /// Area, area by middle, and area by normal, of the upright and the level faces.
+    type Faces = [(f64, Vec3, Vec3); 2];
+    static KEPT: Kept<Faces> = Kept::new(64);
+    let p = crate::printer::current();
+    let i = crate::sim::mat::Inside::of(&p);
+    if i.infill > 0.999 {
+        return None;
+    }
+    let (body, mp) = (pm.body.as_ref()?, pm.mass_props()?);
+    let up = -pose::side_dir(&side_for(pm, &loads(), None).0);
+    let mut k = Shape::new(0x7368_656c);
+    let b = body_key(body);
+    k.word(b.0);
+    k.word(b.1);
+    [up.x, up.y, up.z].iter().for_each(|x| k.word(x.to_bits()));
+    let faces = KEPT.get(
+        k,
+        || {
+            let m = ploceus_kernel::tessellate(body, &MESH);
+            let mut out: Faces = [(0.0, Vec3::ZERO, Vec3::ZERO); 2];
+            for t in &m.triangles {
+                let [a, b, c] = t.map(|k| m.positions[k as usize]);
+                let n = (b - a).cross(c - a) * 0.5;
+                let area = n.length();
+                let o = &mut out[usize::from(n.dot(up).abs() > std::f64::consts::FRAC_1_SQRT_2 * area)];
+                *o = (o.0 + area, o.1 + (a + b + c) * (area / 3.0), o.2 + n);
+            }
+            out
+        },
+        |_| true,
+    );
+    let (mut skin, mut at) = (0.0, Vec3::ZERO);
+    for (f, t) in faces.iter().zip([i.sides, i.flats]) {
+        skin += f.0 * t;
+        // (Its middle is half its thickness in from the surface.)
+        at += (f.1 - f.2 * (t / 2.0)) * t;
+    }
+    if skin >= mp.volume {
+        return None;
+    }
+    let v = i.infill * mp.volume + (1.0 - i.infill) * skin;
+    Some(Shell { share: v / mp.volume, at: (mp.centroid * (i.infill * mp.volume) + at * (1.0 - i.infill)) / v })
+}
+
 /// The print-mass recipe the printer gives (or the defaults).
 pub fn recipe(p: &Printer) -> mass::Recipe {
     mass::Recipe { infill: p.infill, walls: p.walls, filament: p.filament, ..mass::Recipe::default() }
@@ -680,14 +743,12 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         lines.truncate(8);
         let more = if n > 8 { format!("; and {} more", n - 8) } else { String::new() };
         let total = if n > 1 { format!("; in all {}", by_mat.iter().map(|(m, g, l)| format!("{m} {} g, {} m", r1(*g), trim((l * 100.0).round() / 100.0))).collect::<Vec<_>>().join(", ")) } else { String::new() };
-        model.notes.push(crate::Note::new("N0602", format!(
-            "material: {}{more}{total} (printed with {} walls, {} top and bottom layers and {}% infill, {} mm filament: `printer {{ infill: 20, walls: 3 }}` to change; no print time, that needs a slicer)",
-            lines.join("; "),
-            trim(r.walls),
-            trim(r.skins),
-            trim(r.infill * 100.0),
-            trim(r.filament)
-        )));
+        let made = if r.infill > 0.999 {
+            format!("printed solid, {} mm filament: `printer {{ infill: 20, walls: 3 }}` for a sparse inside", trim(r.filament))
+        } else {
+            format!("printed with {} walls, {} top and bottom layers and {}% infill, {} mm filament: `printer {{ infill: 20, walls: 3 }}` to change", trim(r.walls), trim(r.skins), trim(r.infill * 100.0), trim(r.filament))
+        };
+        model.notes.push(crate::Note::new("N0602", format!("material: {}{more}{total} ({made}; no print time, that needs a slicer)", lines.join("; "))));
     }
     // Plates, when they take more than one.
     let pps: Vec<PartPrint> = prints.into_iter().map(|x| x.1).collect();
@@ -1334,7 +1395,8 @@ pub(crate) fn measure_note(name: &str, pm: &PartModel) -> String {
         "overhang_area" => format!(" (lying on its {} side)", pp.side),
         _ => {
             let r = recipe(&crate::printer::current());
-            format!(" ({}, {} walls, {}% infill)", crate::material::lookup(&pp.material).map_or(pp.material.as_str(), |m| m.name), trim(r.walls), trim(r.infill * 100.0))
+            let inside = if r.infill > 0.999 { "solid: 100% infill".to_string() } else { format!("{} walls, {}% infill", trim(r.walls), trim(r.infill * 100.0)) };
+            format!(" ({}, {inside})", crate::material::lookup(&pp.material).map_or(pp.material.as_str(), |m| m.name))
         }
     }
 }
@@ -1375,7 +1437,9 @@ PRINTING (the design side; slicing and print time are the slicer's)
   part bracket print: -y { … }     // the side on the bed: +x -x +y -y +z -z, or flipped (+z)
   part bracket print: auto { … }   // picked: least support, load paths along the layers, bed contact
   printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG,
-            infill: 15, walls: 2, filament: 1.75 mm }   // the last three only for the mass estimate
+            infill: 15, walls: 2, filament: 1.75 mm }   // infill and walls: for strength, weight and heat; solid without
+  Without `infill` a part is taken as solid. Slicers often print 15%: a loaded part is then much
+  weaker, as its walls carry nearly all of the load. Give the figures it is really printed with.
   Every build: a `print:` note per made part (side, size, bed contact, each face that needs support
   with where it is, bridges, islands, a side that needs less) and a `material:` note (mass solid and
   as printed, filament). With a `printer` block, or `print:` on the part, they are warnings:

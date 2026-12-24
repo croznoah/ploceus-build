@@ -315,3 +315,23 @@ fn a_reduced_answer_standing_for_fea_out_of_time_gives_the_fine_line() {
     assert!(c.detail.contains("write the check as `check stress(s, fine: true) <= 12 MPa`"), "{}", c.detail);
     assert!(!c.detail.contains("put `fine: true` on the check"), "{}", c.detail);
 }
+
+/// Printed with infill, the plate model counts the walls round the outline and the skins on both
+/// faces: it agrees with FEA of the same walls.
+#[test]
+fn a_sparse_plate_agrees_with_fea() {
+    let _turn = ploceus_eval::sim::fea::test_turn(ploceus_eval_testmods::timing::starved());
+    for (way, off) in [("toward +y", 0.12), ("toward +x", 0.15)] {
+        let src = SPIKE.replace("\npart s ", "\nprinter { infill: 15 }\npart s ").replace("toward +y", way);
+        let quick = evaluate(&src);
+        let fine = evaluate(&src.replace("z: 300}) <=", "z: 300}, fine: true) <=").replace("stress(s)", "stress(s, fine: true)"));
+        for what in ["deflection(s", "stress(s"] {
+            let (a, b) = (check(&quick, what), check(&fine, what));
+            assert!(a.detail.contains("reduced: flat plate") && b.detail.contains("FEA:"), "{}\n{}", a.detail, b.detail);
+            // (FEA's stress peaks a little more, at the end of the clamp.)
+            let off = if what.starts_with("stress") { 0.35 } else { off };
+            let (x, y) = (value(&a.detail), value(&b.detail));
+            assert!((x / y - 1.0).abs() < off, "{way}: {x} against {y}\n{}\n{}", a.detail, b.detail);
+        }
+    }
+}

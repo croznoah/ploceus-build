@@ -105,7 +105,8 @@ pub(crate) fn heavy_solids(cx: &Cx, file: &File) {
         if p.reference || p.body.is_none() {
             continue;
         }
-        let Ok((g, mat)) = cx.mass_g(i) else { continue };
+        // (Solid, as modelled.)
+        let Some((g, mat)) = crate::material::mass_of(p) else { continue };
         if g < HEAVY_G || weighed.iter().any(|w| w.contains(&format!("mass({})>", p.name))) {
             continue;
         }
@@ -150,13 +151,14 @@ pub(crate) fn group_inertia(cx: &Cx, parts: &[usize]) -> Option<(f64, Vec3, [[f6
     let mut items = Vec::new();
     for &i in parts {
         let m = cx.mesh(i)?;
-        let (g, _) = cx.mass_g(i).ok()?;
+        let w = cx.weight(i).ok()?;
+        let g = w.grams;
         let mm = super::tri_mesh(&m).mass();
         if mm.volume <= 0.0 {
             continue;
         }
         let rho = g * 1e-3 / mm.volume; // kg/mm³
-        items.push((g * 1e-3, mm.centroid, mm.inertia.0.map(|r| r.map(|x| x * rho))));
+        items.push((g * 1e-3, w.at, mm.inertia.0.map(|r| r.map(|x| x * rho))));
     }
     let total: f64 = items.iter().map(|x| x.0).sum();
     if total <= 0.0 {

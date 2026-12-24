@@ -1,0 +1,143 @@
+# Checks log
+
+Every change made to the checks on the `checks-ui` branch, newest first. Each entry says what
+changed, what it does to results, and where the code is. Add to the top when the checks change.
+
+## When a check runs out of time
+
+- The page is one line and one button, **Solve it again**. The repeated message, the check's row,
+  Build details, Ask agent and Export are gone from it.
+- Opening the page of a study that ran out tries it once more by itself.
+- **Solve it again** did nothing before, on the Strength page too: the app skipped a rebuild of the
+  same text, and the engine remembered the build with the unanswered check. Both now solve again.
+- Code: `late` in `ui/src/simulation/panel.rs`, `build_again` in `ui/src/real.rs`,
+  `put_model` in `crates/ploceus-eval/src/cache.rs`, `again` in `crates/ploceus-eval/src/kept.rs`.
+
+## Less text, and the chat chip removed
+
+- The pages of Checks show cards, short tags and one-line rows where they had paragraphs. Gone are
+  the line that explained each page and the notes under each list. The agent can explain those.
+  Hover the headline for what a page is for.
+- An opened check shows its line in the design and, when it fails, the fix. The build's full
+  answer shows when you hover it.
+- Warnings and build details are one short card each, with the whole message on hover.
+- **Assumptions** list what is counted and what is not as tags. **Simulation details** show the 3D
+  peak beside the stress the safety factor uses.
+- The bending controls under the colours are always open. The button that hid them is gone.
+- The chip with the design's name on the chat box, its menu, and the label it put over sent
+  messages are gone. Questions asked from Checks name the load and the place in their own words.
+- Code: `ui/src/simulation/panel.rs` (`cards`, `tags`, `brief`), `strength.rs`, `viewport.rs`,
+  `ui/src/chat.rs`, `ui/src/chat/strength.rs`.
+
+## Six new studies
+
+Each has checks for the design, its own page with colours, and a file of solver tests. A page is
+listed when the design has what it needs, and works without a check in the design.
+
+- **Vibration**: `natural_frequency(part)`, `resonance_gap(part, at: 3000 rpm)`. The speeds a part
+  rings at, up to six, each played on the model. A load given in g or kg rides on it and slows it.
+- **Heat stress**: `heat_stress`, `heat_deflection`, `heat_safety`. A held part grows as it warms,
+  presses on what holds it, and gets softer and weaker. It takes the temperatures from the heat in
+  the design, or one temperature with `at: 60 degC`.
+- **Parts together**: `assembly_stress`, `assembly_safety`, `joint_gap`. Parts press on each other,
+  slide with friction and come apart. Screws are found and tightened; `glued:` glues parts.
+- **Flexing**: `flex`, `flex_strain`, `flex_force`. Follows a part that bends a long way, step by
+  step. TPU and other soft materials are solved as rubber.
+- **Material to spare**: `spare_material(part, safety: 2, bend: 1 mm)`. What carries next to nothing
+  under all of a part's load cases, and round holes to take it out. The holes are cut on a copy and
+  solved again before they are offered. **Cut these holes** writes them in the design.
+  Holes keep 2.4 mm from every side of the part, steps included, and are no deeper than six times
+  their width.
+- **Heat over time**: `heating_time`, `cooling_time`, and `temperature(part, after: 5 min)`. On the
+  Heat page, switch between Settled, Warming up and Cooling down, then play or drag through it. It is
+  solved on the same grid as the settled heat, so both end at the same temperatures.
+
+What they leave out:
+
+- Vibration takes damping as 2% of critical. Printed PLA was measured at up to about 1.6%
+  (<https://pmc.ncbi.nlm.nih.gov/articles/PMC9147211>).
+- Flexing keeps the material's stiffness as when straight, so past the stretch it takes once, how
+  far it bends is only a guide; the page marks that in red. A part does not touch itself or others.
+- Screws are taken as snug for plastic unless the check gives `tight:`. Threads are not modelled.
+- A study has a set time to finish in, so on a busy computer one can run out (see above).
+- Spare material suggests round holes only. **What is left** is a guide to a shape, not a part to
+  print.
+
+Also changed:
+
+- W0740 and N0641 say that a part held only through other parts can be checked with
+  `assembly_safety`.
+- While the app is open, a rebuild that does not change what a study depends on does not solve it again.
+- Not built, as asked: warping while printing.
+- Code: `crates/ploceus-sim/src/` (`modal.rs`, `assembly.rs`, `nonlinear.rs`, `lighten.rs`,
+  `thermal.rs`, `softening.rs`); `crates/ploceus-eval/src/studies.rs` and `physics/studies.rs`;
+  `ui/src/simulation/study.rs`.
+
+## Heat and fatigue in colour
+
+- **Heat** colours every part in the solve by temperature, with a scale in °C, a callout on the
+  hottest place, a list of the hottest place of each part, and a reading under the pointer.
+- When the hottest place is shut inside a case, the case turns see-through in the colour of its
+  own mean temperature. Picking the case in the list shows its colours in full.
+- **Fatigue** colours the loaded part by how much of its fatigue limit each place uses. 100% lasts
+  exactly as many loads as the check asks for; more than that breaks sooner. It counts the weaker
+  bond between layers and loads that reverse.
+- The fatigue check leaves out sharp inside edges and the colours show them, so the page says so
+  when the two differ.
+- Size, stability, water, fit and motion keep no colours: each answers with one number, not one
+  for every spot.
+- Heat uses the temperatures the build already worked out. Fatigue uses the same 3D solve as the
+  Strength page, so each load case is solved once.
+- Code: `ui/src/simulation/field.rs`, `viewport.rs`, `panel.rs`, `answers.rs`;
+  `Model::heat` in `crates/ploceus-eval/src/physics/heat.rs`; `endurance` and `holds` in
+  `crates/ploceus-eval/src/sim/fea.rs`.
+
+## Walls and infill in the simulations
+
+- Before this, strength took every printed part as solid plastic. Infill and walls only changed
+  the printed weight and the filament.
+- Now `printer { infill: 15, walls: 2 }` counts in:
+  - strength, deflection, buckling, fatigue, creep and pressure (3D solves and formulas alike);
+  - weight, wherever a simulation uses it: gravity loads, tipping, drops, settling, moving parts;
+  - heat flow through printed parts.
+- **Solid is the default.** A design that gives no infill is taken as 100%, and its checks say so.
+  The printed weight assumed 15% before; it is 100% now too, so the two agree. A design with no
+  `infill` therefore shows a higher printed weight than it used to.
+- Wall thickness comes from the nozzle: walls × 1.125 × nozzle at the sides (0.9 mm for two walls
+  and a 0.4 mm nozzle), and four layers at the top and bottom.
+- Metal parts, reference parts and parts with a gyroid or lattice core are solid as before. The
+  core is still left out of the strength, and the check says so.
+- `check mass()` is still the part as modelled. `check printed_mass()` is as printed.
+- Saved 3D solves from before this change are no longer shown as this design's result. They can
+  still be opened from the list of runs.
+- Speed, on the wall hook with four load cases: 491 ms before, 437 ms after when solid (load cases
+  on one part now share a stress system), 576 ms with 15% infill. The other examples timed take the
+  same time as before.
+- Results for solid parts are the same as before.
+- Not modelled: the infill itself being crushed or buckling, and thin skin dented between its
+  lines. The pattern is taken as gyroid, as the printer block has no setting for it. Moving parts
+  spread their printed weight evenly.
+- Infill stiffness follows Bean, Lopez-Anido and Vel (2022),
+  <https://www.mdpi.com/2076-3417/12/4/2180>.
+- Code: `crates/ploceus-sim/src/infill.rs` (the model), `fea.rs`, `buckling.rs`, `thermal.rs`;
+  `crates/ploceus-eval/src/sim/`, `physics/`, `printing/`, `material.rs`.
+
+## Wording
+
+- The Strength page's **Assumptions** say what is inside the part: solid, or its walls, top and
+  bottom layers and infill in mm and percent. They warn when solid is only assumed.
+- The Printer page says that infill and walls count in strength, weight and heat.
+- The agent's instructions (`agent-eval/kit/`) and the language help say the same.
+
+## New Checks pages
+
+- **Checks** is a card over the model: a list of questions (strength, printability, fatigue, fit,
+  size, heat, stability, water, motion), what needs attention first, each with a page of its own.
+- **Strength** shows one load case at a time: safety factor and displacement against their limits,
+  the most stressed places by name, and the load, what holds it and the material, edited in place.
+- The model view has the load, supports and picked place marked over the colours, a scale that
+  switches between stress and displacement, and controls that play the bending.
+- After a build, the chat shows a card of the load cases. Each opens in Checks, and a failed one
+  offers what to ask next.
+- The engine also gives a part's stiffness and what is inside it as numbers, for these pages.
+- Code: `ui/src/simulation.rs`, `ui/src/simulation/`, `ui/src/chat/strength.rs`.

@@ -1144,6 +1144,20 @@ impl eframe::App for App {
             self.save_turn(turn);
         }
         let now = ctx.input(|i| i.time);
+        // A turn that built its design says what that holds, once the build is in.
+        if self.editor.chat.waits_for_strength() {
+            let (docs, projects) = (&self.docs, &self.projects);
+            self.editor.chat.strengths(now, |design| {
+                let busy = docs.get(&design).is_some_and(|d| d.building().is_some());
+                let p = projects.iter().find(|p| p.id == design).filter(|_| !busy)?;
+                Some(crate::simulation::held(p.model))
+            });
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
+        if let (Some(case), Some(design)) = (self.editor.chat.open_case.take(), self.active) {
+            self.editor.tab = "simulation";
+            self.editor.simulation.open_case(design, case.as_deref(), now);
+        }
         for (id, chats) in self.editor.chat.saves(now) {
             if let Some(file) = self.projects.iter().find(|p| p.id == id).and_then(|p| p.file.as_ref()) {
                 save_chats(file, &chats);
@@ -1263,12 +1277,14 @@ impl eframe::App for App {
             // A screen too short for 980pt at that zoom would clip the window's
             // height, so zoom out to fit both and size the window to 1560×980.
             let px = ctx.content_rect().size() * ctx.pixels_per_point();
-            let want = (px.x / 1560.0).min(px.y / 980.0) * SCALE;
+            // (`PLOCEUS_WINDOW=1036x660` for another size.)
+            let size = std::env::var("PLOCEUS_WINDOW").ok().and_then(|v| v.split_once('x').and_then(|(w, h)| Some(vec2(w.parse().ok()?, h.parse().ok()?)))).unwrap_or(vec2(1560.0, 980.0));
+            let want = (px.x / size.x).min(px.y / size.y) * SCALE;
             if (ctx.pixels_per_point() - want).abs() > 0.002 && self.frame < 30 {
                 ctx.set_pixels_per_point(want);
             }
             if self.frame == 12 || self.frame == 24 {
-                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(vec2(1560.0, 980.0) / SCALE));
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size / SCALE));
             }
             // Mount animations (up to ~0.9s for Drive's staggered rise) finish first.
             // `PLOCEUS_SHOT_DELAY=s` waits longer (a page loading in the Browser tab),

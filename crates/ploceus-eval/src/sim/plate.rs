@@ -506,6 +506,9 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
     }
     let pr = prism(mesh)?;
     let Prism { n, u, v, origin, t, ref segs, area } = pr;
+    // Printed with infill between its faces: as stiff in bending and in its plane, and as heavy,
+    // as this much of the solid plate.
+    let faced = super::mat::wall_of(&mat.core, n, t);
     // Forces across it bend it (plate bending); forces in its own plane stretch and bend it in
     // that plane (plane stress). The two do not interact in a flat plate (linear, small
     // deflection), so each is solved when there is any of it and their stresses add on the faces.
@@ -516,7 +519,7 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
         total += p.f.length();
     }
     if let Some(a) = weight {
-        let m = mat.density() * area * t;
+        let m = mat.density() * faced.2 * area * t;
         across += (a * m).dot(n).abs();
         inplane += (a * m - n * (a * m).dot(n)).length();
         total += (a * m).length();
@@ -755,9 +758,42 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
     let e_mod = mat.e_along(u).min(mat.e_along(v));
     let nu = mat.m.poisson;
     let dd = e_mod * t.powi(3) / (12.0 * (1.0 - nu * nu));
+    // How much of each element is the solid walls round the outline, and with them what it bends,
+    // stretches and weighs of the solid plate.
+    let made: Vec<(f64, f64, f64)> = match &mat.core {
+        None => vec![(1.0, 1.0, 1.0); elems.len()],
+        Some(core) => {
+            let out: Vec<_> = segs.iter().map(|&(a, b)| {
+                let (d, l) = ((b.0 - a.0, b.1 - a.1), ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt().max(1e-12));
+                let w = u * (d.1 / l) - v * (d.0 / l);
+                (a, b, core.wall([w.x, w.y, w.z]))
+            }).collect();
+            let most = core.sides.max(core.flats);
+            elems.iter().map(|el| {
+                let vs = el.v.map(|i| pts[i]);
+                let r = vs.iter().map(|p| ((p.0 - el.c.0).powi(2) + (p.1 - el.c.1).powi(2)).sqrt()).fold(0.0, f64::max);
+                let near: Vec<_> = out.iter().filter(|(a, b, _)| seg_dist(el.c, *a, *b) < r + most).collect();
+                let mut wall = 0.0;
+                // The middles of the 16 triangles it cuts into.
+                for i in 0..4 {
+                    for j in 0..4 - i {
+                        for turned in 0..=usize::from(i + j < 3) {
+                            let third = (1 + turned) as f64 / 3.0;
+                            let (p, q) = ((i as f64 + third) / 4.0, (j as f64 + third) / 4.0);
+                            let s = 1.0 - p - q;
+                            let at = (s * vs[0].0 + p * vs[1].0 + q * vs[2].0, s * vs[0].1 + p * vs[1].1 + q * vs[2].1);
+                            wall += f64::from(near.iter().any(|(a, b, w)| seg_dist(at, *a, *b) < *w)) / 16.0;
+                        }
+                    }
+                }
+                let of = |x: f64| wall + (1.0 - wall) * x;
+                (of(faced.0), of(faced.1), of(faced.2))
+            }).collect()
+        }
+    };
     let dmat = [[dd, dd * nu, 0.0], [dd * nu, dd, 0.0], [0.0, 0.0, dd * (1.0 - nu) / 2.0]];
     let row = |d: usize| if fid[d] == usize::MAX { None } else { Some(pos[fid[d]]) };
-    for el in elems.iter().filter(|_| bend) {
+    for (el, made) in elems.iter().zip(&made).filter(|_| bend) {
         let b = el.b();
         let ds = dofs_of(el);
         for i in 0..6 {
@@ -770,7 +806,7 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
                         s += b[p][i] * dmat[p][q] * b[q][j];
                     }
                 }
-                let x = s * el.area.abs();
+                let x = made.0 * s * el.area.abs();
                 k.add(ri, rj, x);
             }
         }
@@ -855,8 +891,8 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
         }
         if let Some(a) = weight {
             let rho = mat.density();
-            for el in &elems {
-                let fz = (a * (rho * t * el.area.abs())).dot(n);
+            for (el, made) in elems.iter().zip(&made) {
+                let fz = (a * (made.2 * rho * t * el.area.abs())).dot(n);
                 apply(el.c, fz, &mut f);
             }
         }
@@ -878,8 +914,8 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
         let mut km = Skyline::new(first_m);
         let mut fm = vec![0.0; 2 * nf];
         let mrow = |d: usize, c: usize| if fid[d] == usize::MAX { None } else { Some(2 * pos[fid[d]] + c) };
-        for el in &elems {
-            let ke = plane.stiffness(&lst_geom(el, &pts), t);
+        for (el, made) in elems.iter().zip(&made) {
+            let ke = PlaneStress { e: made.1 * e_mod, nu }.stiffness(&lst_geom(el, &pts), t);
             let ds = dofs_of(el);
             for i in 0..12 {
                 let Some(ri) = mrow(ds[i / 2], i % 2) else { continue };
@@ -908,8 +944,8 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
         if let Some(a) = weight {
             // A uniform load on a quadratic triangle goes to its edge middles, a third each.
             let rho = mat.density();
-            for el in &elems {
-                let w = a * (rho * t * el.area.abs());
+            for (el, made) in elems.iter().zip(&made) {
+                let w = a * (made.2 * rho * t * el.area.abs());
                 for k3 in 0..3 {
                     if let Some(r) = mrow(nv + el.e[k3], 0) {
                         fm[r] += w.dot(u) / 3.0;
@@ -980,6 +1016,7 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
             kap[p] = (0..6).map(|j| b[p][j] * x[ds[j]]).sum();
         }
         let m: Vec<f64> = (0..3).map(|p| (0..3).map(|q| dmat[p][q] * kap[q]).sum()).collect();
+        // (Its faces are solid.)
         let s = 6.0 / (t * t);
         let (bx, by, bxy) = (s * m[0], s * m[1], s * m[2]);
         // The faces' stress: the bending stress on each face plus the in-plane stress (largest at

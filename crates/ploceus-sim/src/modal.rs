@@ -1,0 +1,268 @@
+//! Vibration: the frequencies a held part rings at, and how it moves at each.
+//!
+//! ```text
+//! let r: ModalResult = modes(&problem, &ModalOptions::default())?;
+//! r.modes[0].hz      // the lowest natural frequency
+//! r.modes[0].shape   // how it moves there, per mesh node, its largest move 1
+//! ```
+//!
+//! The problem is the same [`FeaProblem`] as a static run; only its loads do not count. Free
+//! vibration is `K x = w^2 M x`, with the mass spread through the elements as their shapes say
+//! (consistent). Lanczos on `K^-1 M` in the mass's inner product finds the slowest ones first, in
+//! one solve a step. Weights the part carries go on the nodes of the faces they are on.
+
+use crate::fea::{self, FeaError, FeaProblem, GAUSS11, shape_values};
+use crate::sparse;
+use crate::tetmesh::{P3, SizeGrid, norm};
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Debug)]
+pub struct ModalOptions {
+    /// How many to find, the slowest first.
+    pub modes: usize,
+    pub max_steps: usize,
+    /// Relative accuracy wanted of the frequencies.
+    pub tolerance: f64,
+    /// Wall-clock budget. None: four times the problem's.
+    pub budget: Option<Duration>,
+    /// What the part carries: the triangles each weight sits on (none: spread over the ones near
+    /// its point), and its mass, kg.
+    pub carried: Vec<Carried>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Carried {
+    pub on: CarriedOn,
+    pub kg: f64,
+}
+
+#[derive(Clone, Debug)]
+pub enum CarriedOn {
+    Triangles(Vec<u32>),
+    Point(P3, f64),
+}
+
+impl Default for ModalOptions {
+    fn default() -> Self {
+        ModalOptions { modes: 6, max_steps: 80, tolerance: 1e-4, budget: None, carried: Vec::new() }
+    }
+}
+
+/// One way the part rings.
+#[derive(Clone, Debug)]
+pub struct Mode {
+    pub hz: f64,
+    /// Per mesh node, its largest move 1.
+    pub shape: Vec<P3>,
+    /// The node that moves most, and where it is.
+    pub peak: (usize, P3),
+    /// How much of the mass moves with it when what holds the part shakes along x, y and z (0..1).
+    pub share: P3,
+}
+
+#[derive(Clone, Debug)]
+pub struct ModalResult {
+    pub mesh: fea::QuadMesh,
+    pub modes: Vec<Mode>,
+    /// All that moves, kg.
+    pub mass: f64,
+    pub steps: usize,
+    pub time: Duration,
+}
+
+/// The mean of `N_a N_b` over a straight quadratic tetrahedron.
+fn overlaps() -> [[f64; 10]; 10] {
+    let mut m = [[0.0; 10]; 10];
+    for (l, w) in GAUSS11 {
+        let n = shape_values(l);
+        for a in 0..10 {
+            for b in 0..10 {
+                m[a][b] += w * n[a] * n[b];
+            }
+        }
+    }
+    m
+}
+
+/// The mass of a mesh: each element's (kg), and more on some nodes.
+pub(crate) struct Mass<'a> {
+    mesh: &'a fea::QuadMesh,
+    overlaps: [[f64; 10]; 10],
+    of: Vec<f64>,
+    extra: Vec<(u32, f64)>,
+}
+
+impl<'a> Mass<'a> {
+    /// `density`: kg/m^3.
+    pub fn new(mesh: &'a fea::QuadMesh, density: f64, extra: Vec<(u32, f64)>) -> Mass<'a> {
+        let of = (0..mesh.tets.len())
+            .map(|e| {
+                let p = mesh.corner_points(e);
+                let v = crate::tetmesh::tet_volume(p[0], p[1], p[2], p[3]).abs();
+                1e-9 * density * v * mesh.printed.as_ref().map_or(1.0, |p| p.weight(e))
+            })
+            .collect();
+        Mass { mesh, overlaps: overlaps(), of, extra }
+    }
+    pub fn total(&self) -> f64 {
+        self.of.iter().sum::<f64>() + self.extra.iter().map(|e| e.1).sum::<f64>()
+    }
+    /// `y = M x`.
+    pub fn mul(&self, x: &[f64], y: &mut [f64]) {
+        y.fill(0.0);
+        for (t, m) in self.mesh.tets.iter().zip(&self.of) {
+            let v: [P3; 10] = std::array::from_fn(|a| std::array::from_fn(|k| x[3 * t[a] as usize + k]));
+            for a in 0..10 {
+                let mut s = [0.0; 3];
+                for b in 0..10 {
+                    let w = self.overlaps[a][b];
+                    (0..3).for_each(|k| s[k] += w * v[b][k]);
+                }
+                (0..3).for_each(|k| y[3 * t[a] as usize + k] += m * s[k]);
+            }
+        }
+        for &(v, m) in &self.extra {
+            (0..3).for_each(|k| y[3 * v as usize + k] += m * x[3 * v as usize + k]);
+        }
+    }
+}
+
+/// How each carried weight falls on the nodes: by the area of the faces around them.
+fn on_nodes(mesh: &fea::QuadMesh, carried: &[Carried]) -> Vec<(u32, f64)> {
+    let mut out: std::collections::BTreeMap<u32, f64> = Default::default();
+    for c in carried {
+        let areas: Vec<(f64, P3)> = mesh.boundary.iter().map(|f| { let (a, _, m) = fea::face_area_normal(f, &mesh.nodes); (a, m) }).collect();
+        let faces: Vec<usize> = match &c.on {
+            CarriedOn::Triangles(tris) => (0..areas.len()).filter(|&i| tris.contains(&mesh.boundary[i].source_tri)).collect(),
+            CarriedOn::Point(at, r) => {
+                let far = |i: usize| norm(std::array::from_fn(|k| areas[i].1[k] - at[k]));
+                let near = (0..areas.len()).min_by(|&a, &b| far(a).total_cmp(&far(b)));
+                let r = near.map_or(*r, |i| r.max(far(i) + 1e-9));
+                (0..areas.len()).filter(|&i| far(i) <= r).collect()
+            }
+        };
+        let all: f64 = faces.iter().map(|&i| areas[i].0).sum();
+        for i in faces {
+            for &v in &mesh.boundary[i].v[3..] {
+                *out.entry(v).or_default() += c.kg * areas[i].0 / all / 3.0;
+            }
+        }
+    }
+    out.into_iter().collect()
+}
+
+/// The frequencies the part rings at, held as it is, the slowest first.
+pub fn modes(problem: &FeaProblem, opts: &ModalOptions) -> Result<ModalResult, FeaError> {
+    let start = Instant::now();
+    let budget = opts.budget.unwrap_or(problem.options.budget * 4);
+    let deadline = start + budget;
+    let (lo, hi) = fea::bbox(&problem.vertices);
+    let volume = crate::tetmesh::enclosed_volume(&problem.vertices, &problem.triangles).abs();
+    let h0 = problem.options.size.unwrap_or_else(|| fea::auto_size(volume, problem.options.initial_tets));
+    let longest = (0..3).map(|k| hi[k] - lo[k]).fold(0.0, f64::max);
+    let size = SizeGrid::uniform(lo, hi, h0, ((longest / (h0 * 0.5)).ceil() as usize).clamp(4, 96));
+    let mut p = problem.clone();
+    // (Straight elements: how fast a part rings is a matter of the whole of it. Loads: none of them
+    // change it, and the heat's softening still counts.)
+    p.options.surface = None;
+    p.loads.retain(|l| matches!(l, fea::Load::Warmth(_)));
+    if p.loads.is_empty() {
+        p.loads.push(fea::Load::Gravity { g: [0.0, 0.0, -1.0] });
+    }
+    let (model, _) = fea::build_model(&p, &size, Some(deadline), p.options.max_tets, false)?;
+    let n = model.mesh.nodes.len();
+    let dim = 3 * n;
+    let mass = Mass::new(&model.mesh, problem.material.density, on_nodes(&model.mesh, &opts.carried));
+    let total = mass.total();
+    if !(total > 0.0) {
+        return Err(FeaError::NoLoads);
+    }
+    let mut v: Vec<f64> = (0..dim).map(|i| ((i * 2654435761) % 1999) as f64 / 1999.0 - 0.3).collect();
+    sparse_project(&model.proj, &mut v);
+    let mut mv = vec![0.0; dim];
+    let (mut vs, mut mvs): (Vec<Vec<f64>>, Vec<Vec<f64>>) = Default::default();
+    let (mut alpha, mut beta): (Vec<f64>, Vec<f64>) = Default::default();
+    let mut found: Vec<(f64, Vec<f64>)> = Vec::new();
+    mass.mul(&v, &mut mv);
+    let b = sparse::dot(&v, &mv).sqrt();
+    v.iter_mut().chain(&mut mv).for_each(|x| *x /= b);
+    vs.push(v);
+    mvs.push(mv);
+    let want = opts.modes.max(1);
+    let mut done = false;
+    for j in 0..opts.max_steps.min(dim) {
+        let mut rhs = mvs[j].clone();
+        sparse_project(&model.proj, &mut rhs);
+        let mut w = vec![0.0; dim];
+        let rep = model.system.solve(&rhs, &mut w, &sparse::CgOptions { tol: 1e-8, max_iter: 2000, deadline: Some(deadline), threads: model.threads }, false);
+        if rep.timed_out && !rep.converged || Instant::now() > deadline {
+            break;
+        }
+        sparse_project(&model.proj, &mut w);
+        let a = sparse::dot(&w, &mvs[j]);
+        for _ in 0..2 {
+            let hs = crate::pool::map(vs.len(), |i| sparse::dot(&w, &mvs[i]));
+            for (h, v) in hs.iter().zip(&vs) {
+                w.iter_mut().zip(v).for_each(|(w, v)| *w -= h * v);
+            }
+        }
+        alpha.push(a);
+        let mut mw = vec![0.0; dim];
+        mass.mul(&w, &mut mw);
+        let b = sparse::dot(&w, &mw).max(0.0).sqrt();
+        let m = alpha.len();
+        let (vals, vecs) = sparse::tridiag_eigen(&alpha, &beta);
+        let mut by: Vec<usize> = (0..m).filter(|&i| vals[i] > 0.0).collect();
+        by.sort_by(|&x, &y| vals[y].total_cmp(&vals[x]));
+        found = by.iter().take(want).map(|&i| (vals[i], vecs[i].clone())).collect();
+        // (A frequency is off by half of what its square is; and by that error squared.)
+        let sure = found.len() == want && found.iter().all(|(mu, y)| (b * y[m - 1]).abs() <= opts.tolerance.sqrt() * 0.1 * mu);
+        if sure || b <= 1e-12 * a.abs().max(1e-300) {
+            done = !found.is_empty();
+            break;
+        }
+        beta.push(b);
+        w.iter_mut().chain(&mut mw).for_each(|x| *x /= b);
+        vs.push(w);
+        mvs.push(mw);
+    }
+    if !done {
+        return Err(FeaError::OutOfTime { stage: format!("after {} Lanczos steps", alpha.len()), budget, used: None });
+    }
+    let modes = found
+        .iter()
+        .map(|(mu, y)| {
+            let mut x = vec![0.0; dim];
+            for (y, v) in y.iter().zip(&vs) {
+                x.iter_mut().zip(v).for_each(|(x, v)| *x += y * v);
+            }
+            let mut mx = vec![0.0; dim];
+            mass.mul(&x, &mut mx);
+            let own = sparse::dot(&x, &mx);
+            let share = std::array::from_fn(|k| mx.iter().skip(k).step_by(3).sum::<f64>().powi(2) / (own * total));
+            let mut shape: Vec<P3> = x.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+            let at = (0..n).max_by(|&a, &b| norm(shape[a]).total_cmp(&norm(shape[b]))).unwrap_or(0);
+            let by = 1.0 / norm(shape[at]).max(1e-300);
+            shape.iter_mut().flatten().for_each(|x| *x *= by);
+            // K in N/mm, M in kg: mu in kg mm/N = 1e-3 s^2.
+            Mode { hz: (1.0 / (1e-3 * mu)).sqrt() / std::f64::consts::TAU, peak: (at, model.mesh.nodes[at]), shape, share }
+        })
+        .collect();
+    Ok(ModalResult { modes, mass: total, steps: alpha.len(), time: start.elapsed(), mesh: model.mesh })
+}
+
+/// How far a part swings at a shaking of `hz`, of how far a still push as strong would move it: one
+/// mode's share. `damping`: of critical (plastic: about 0.02 to 0.05).
+pub fn amplification(hz: f64, own: f64, damping: f64) -> f64 {
+    let r = hz / own;
+    1.0 / ((1.0 - r * r).powi(2) + (2.0 * damping * r).powi(2)).sqrt()
+}
+
+pub(crate) fn sparse_project(proj: &[[f64; 9]], x: &mut [f64]) {
+    for (p, x) in proj.iter().zip(x.chunks_exact_mut(3)) {
+        if !sparse::is_identity(p) {
+            let v = [x[0], x[1], x[2]];
+            (0..3).for_each(|a| x[a] = p[3 * a] * v[0] + p[3 * a + 1] * v[1] + p[3 * a + 2] * v[2]);
+        }
+    }
+}
