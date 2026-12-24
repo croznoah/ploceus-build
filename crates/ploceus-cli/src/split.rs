@@ -274,7 +274,7 @@ fn plan(src: &str, file: &File) -> Result<Vec<(String, String)>, String> {
     }
     for (i, it) in items.iter().enumerate() {
         match it {
-            Item::Design { .. } | Item::Assembly { .. } | Item::Hardware { .. } | Item::Use { .. } => dest[i] = Some(Dest::Design),
+            Item::Design { .. } | Item::Assembly { .. } | Item::Hardware { .. } | Item::Weld { .. } | Item::Use { .. } => dest[i] = Some(Dest::Design),
             Item::Check { .. } => {
                 let gs: BTreeSet<usize> = names_parts[i].iter().map(|&k| group[k]).collect();
                 dest[i] = Some(if gs.len() == 1 { Dest::Group(*gs.iter().next().unwrap()) } else { Dest::Design });

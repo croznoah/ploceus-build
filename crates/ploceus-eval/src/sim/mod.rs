@@ -723,7 +723,10 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
                     let mut by: Vec<String> = ev.screwed.iter().filter_map(|(a, b)| if *a == p && *b != p { Some(b) } else if *b == p && *a != p { Some(a) } else { None }).map(|q| format!("`{q}`")).collect();
                     by.dedup();
                     let jointed = model.joints.iter().any(|jt| jt.part == p);
-                    let (held, fix) = if !by.is_empty() {
+                    let welded = model.welds.iter().find_map(|w| if w.names.0 == p { Some(&w.names.1) } else if w.names.1 == p { Some(&w.names.0) } else { None });
+                    let (held, fix) = if let Some(q) = welded {
+                        (format!(" and welded to `{q}`, with no `fixed` on it, so its strength under this load is not checked yet"), format!("`check assembly_safety({p}) >= 2` solves it as one piece with `{q}`, and `check weld_safety({p}) >= 1.5` judges the weld"))
+                    } else if !by.is_empty() {
                         (format!(" and screwed to {}, with no `fixed` on it, so its strength under this load is not checked yet", by.join(", ")), format!("`check assembly_safety({p}) >= 2` solves it together with {0}, its screws and the faces between them; or add `fixed {p}.<feature>.<face>` on the face screwed to {0} (quicker, as if the screws held that face rigidly)", by[0]))
                     } else if jointed {
                         (" and moves on a joint: the solver does not carry loads across joints and there is no `fixed` on it, so its strength under this load is not checked".to_string(), format!("add `fixed {p}.<feature>.<face>` where the joint carries it (its stress is then solved)"))

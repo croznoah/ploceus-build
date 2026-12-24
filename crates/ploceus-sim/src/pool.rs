@@ -39,7 +39,7 @@ pub(crate) fn once<R>(key: [u64; 2], find: impl Fn() -> Option<R>, make: impl Fn
 }
 
 /// `(0..n).map(f).collect()`.
-pub(crate) fn map<R: Send>(n: usize, f: impl Fn(usize) -> R + Sync) -> Vec<R> {
+pub fn map<R: Send>(n: usize, f: impl Fn(usize) -> R + Sync) -> Vec<R> {
     let Some((run, _)) = RUN.get().filter(|_| n > 1) else { return (0..n).map(f).collect() };
     let out: Vec<Mutex<Option<R>>> = (0..n).map(|_| Mutex::new(None)).collect();
     run(n, &|i| *out[i].lock().unwrap() = Some(f(i)));

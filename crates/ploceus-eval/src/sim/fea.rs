@@ -604,7 +604,7 @@ struct Given {
 
 /// A part's faces in triangles for the solvers, for elements of about `h0`.
 fn faceted(body: &Body, inside: MeshParams, volume: f64, h0: f64) -> ploceus_kernel::Mesh {
-    let mesh = ploceus_kernel::tessellate_for_analysis(body, &inside, &MeshParams { chord_tol: 0.35, max_angle: 1.6 }, h0);
+    let mesh = ploceus_kernel::tessellate_for_analysis(body, &inside, &MeshParams { chord_tol: inside.chord_tol.max(0.35), max_angle: 1.6 }, h0);
     // (Coarse facets leave out a little of a round part. More than that is no mesh of this part.)
     if (mesh.volume() - volume).abs() > 0.1 * volume { ploceus_kernel::tessellate(body, &MeshParams { chord_tol: 0.1, max_angle: 0.4 }) } else { mesh }
 }
@@ -740,22 +740,32 @@ impl Setting {
     }
 }
 
-pub(crate) fn setting(pm: &crate::PartModel, case: &LoadCase, mat: &SimMat, tets: usize, fine: bool, budget: Duration) -> Result<Setting, String> {
+/// A part under one load case, set up for a study.
+///
+/// `plain`: small rounds are one flat facet a quarter turn and elements may be twice as wide as a
+/// wall is thick, for what is a matter of the whole part (how it rings) and not of the stress in it.
+/// A round would otherwise take ten times the elements of all the rest.
+pub(crate) fn setting(pm: &crate::PartModel, case: &LoadCase, mat: &SimMat, tets: usize, fine: bool, plain: bool, budget: Duration) -> Result<Setting, String> {
     let body = pm.body.as_ref().ok_or_else(|| format!("`{}` did not build", pm.name))?;
     let volume = ploceus_kernel::mass::mass_props(body).volume.abs();
     let h0 = ploceus_sim::fea::auto_size(volume, tets);
-    let mesh = faceted(body, if fine { MeshParams { chord_tol: 0.1, max_angle: 0.55 } } else { MeshParams { chord_tol: 0.2, max_angle: 0.8 } }, volume, h0);
+    let inside = match (plain, fine) {
+        (true, _) => MeshParams { chord_tol: 1.0, max_angle: 1.6 },
+        (_, true) => MeshParams { chord_tol: 0.1, max_angle: 0.55 },
+        _ => MeshParams { chord_tol: 0.2, max_angle: 0.8 },
+    };
+    let mesh = faceted(body, inside, volume, h0);
     let Given { mesh, vertices, triangles, supports, loads, skipped, mut h, load } = given(pm, body, case, mesh, h0);
     // (What they find does not grow with the loads: twice the loads is another run.)
     h.f(load);
     let material = elastic(mat);
-    h.bytes(format!("{material:?} {tets} {fine}").as_bytes());
+    h.bytes(format!("{material:?} {tets} {fine} {plain}").as_bytes());
     let face_of: Vec<u32> = mesh.tri_face.iter().map(|f| f.0).collect();
     let surface = ploceus_sim::fea::SurfaceRef(std::sync::Arc::new(Faces {
         tri_face: face_of.clone(),
         surfaces: body.faces.iter().enumerate().map(|(i, _)| body.surface_of(ploceus_kernel::topo::FaceId(i as u32)).clone()).collect(),
     }));
-    let options = FeaOptions { budget, initial_tets: tets, adaptive: false, max_tets: if fine { 120_000 } else { 2 * BUILD_MAX_TETS }, surface: Some(surface), ..FeaOptions::default() };
+    let options = FeaOptions { budget, initial_tets: tets, adaptive: false, max_tets: if fine { 120_000 } else { 2 * BUILD_MAX_TETS }, surface: Some(surface), walls: if plain { 2.0 } else { 1.0 }, grade: if plain { 1.0 } else { 0.3 }, ..FeaOptions::default() };
     Ok(Setting { problem: FeaProblem { vertices, triangles, material, supports, loads, options }, key: (h.0, h.1), face_of, skipped })
 }
 

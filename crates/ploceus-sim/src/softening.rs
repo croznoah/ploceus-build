@@ -202,17 +202,21 @@ pub fn check(part: &str, m: &ThermalMaterial, temp_c: f64, where_: &str, load: L
     // (A metal does not give way at the highest it is used at: it is weaker from there on.)
     let weaker = m.class.is_metal() && margin < 0.0 && margin >= -METAL_ROOM;
     let verdict = if margin >= margin_c { Verdict::Pass } else if margin >= 0.0 || weaker { Verdict::Marginal } else { Verdict::Fail };
-    let mut alternatives: Vec<(&'static str, f64)> = all()
+    let mut alternatives: Vec<(&'static str, f64, bool)> = all()
         .map(thermal)
         // Made the same way: another filament for a printed part, another stock for the rest.
         .filter(|a| a.name != m.name && if m.prints { a.prints } else { (a.class == m.class || a.class.is_metal() && m.class.is_metal()) && !a.prints })
+        // (Hardened tool steel is for tools: it cannot be bent, welded or cut the usual way.)
+        .filter(|a| !a.name.starts_with("Tool steel"))
         // Only like for like: a rigid part is never told to become a rubber (TPU), nor a
         // flexible one to become rigid.
         .filter(|a| (a.e_mpa < FLEXIBLE_MPA) == (m.e_mpa < FLEXIBLE_MPA))
-        .filter_map(|a| softening_limit(&a, load).map(|(l, _)| (a.name, l - temp_c)))
-        .filter(|&(_, mg)| mg >= margin_c)
+        .filter_map(|a| softening_limit(&a, load).map(|(l, _)| (a.name, l - temp_c, a.class == Class::Metal && m.class != Class::Metal)))
+        .filter(|x| x.1 >= margin_c)
         .collect();
-    alternatives.sort_by(|a, b| a.1.total_cmp(&b.1)); // the least change first: just enough margin
+    // The least change first: just enough margin (common metals before bronze, cast iron and titanium).
+    alternatives.sort_by(|a, b| a.2.cmp(&b.2).then(a.1.total_cmp(&b.1)));
+    let alternatives: Vec<(&'static str, f64)> = alternatives.into_iter().map(|x| (x.0, x.1)).collect();
     let alts = if alternatives.is_empty() {
         format!("No {} in the table has that margin: keep it cooler (vents, a heat shield, move the source){}", if m.prints { "printable material" } else { "material like it" }, if m.class.is_metal() { "" } else { " or use metal" })
     } else {

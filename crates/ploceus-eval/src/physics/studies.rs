@@ -4,7 +4,7 @@
 use super::{Answer, Climate, Cx, Res, heat, named, positional, pt};
 use crate::loads::LoadCase;
 use crate::sim::g;
-use crate::studies::{self, Ask, Glued, Shop, Studied, Want, Warm, WarmedBy};
+use crate::studies::{self, Ask, Glued, Ride, ShakenBy, Shaking, Shop, Studied, Want, Warm, WarmedBy};
 use crate::value::{PartRef, Value};
 use ploceus_geom::Vec3;
 use ploceus_geom::math::Math;
@@ -12,7 +12,7 @@ use ploceus_lang::ast::{Arg, Expr, ExprKind};
 use ploceus_lang::units::{Dim, ZERO_C, trim};
 
 pub(crate) const NAMES: &[&str] = &[
-    "natural_frequency", "resonance_gap", "heat_stress", "heat_deflection", "heat_safety", "flex", "flex_strain", "flex_force", "assembly_stress", "assembly_safety", "joint_gap", "spare_material",
+    "natural_frequency", "resonance_gap", "shake_distance", "shake_stress", "shake_safety", "heat_stress", "heat_deflection", "heat_safety", "flex", "flex_strain", "flex_force", "assembly_stress", "assembly_safety", "joint_gap", "spare_material", "weld_safety", "weld_fatigue",
 ];
 
 /// The named arguments each takes.
@@ -20,8 +20,11 @@ fn takes(name: &str) -> &'static [&'static str] {
     match name {
         "natural_frequency" => &["case", "fine"],
         "resonance_gap" => &["at", "case", "fine"],
+        "shake_distance" | "shake_stress" | "shake_safety" => &["at", "by", "along", "damping", "lasts", "case", "fine"],
         "heat_stress" | "heat_deflection" | "heat_safety" => &["at", "case", "fine"],
         "flex" | "flex_strain" | "flex_force" => &["case", "fine"],
+        "weld_safety" => &["case", "fine"],
+        "weld_fatigue" => &["cycles", "case", "fine"],
         "spare_material" => &["safety", "bend", "along", "hole", "case", "fine"],
         _ => &["glued", "tight", "case", "fine"],
     }
@@ -63,9 +66,11 @@ pub(crate) fn check(cx: &Cx, text: &str, name: &str, args: &[Arg], limit: Option
     let a = Asked { cx, shop: &shop, name, args, part: &part, i, fine, case: case.as_deref(), limit, less };
     let f = match name {
         "natural_frequency" | "resonance_gap" => a.rings(),
+        "shake_distance" | "shake_stress" | "shake_safety" => a.shakes(),
         "heat_stress" | "heat_deflection" | "heat_safety" => a.hot(),
         "flex" | "flex_strain" | "flex_force" => a.bends(),
         "spare_material" => a.spare(),
+        "weld_safety" | "weld_fatigue" => a.welded(),
         _ => a.holds(),
     }
     .map_err(|e| {
@@ -135,17 +140,13 @@ impl Asked<'_, '_> {
         let at = match (self.name, self.arg("at")) {
             ("resonance_gap", None) => return Err(format!("what shakes it? `resonance_gap({}, at: 3000 rpm)` (a motor's or fan's speed, or `at: 50 Hz`)", self.part)),
             (_, None) => None,
-            (_, Some(e)) => Some(match self.cx.eval(e)? {
-                Value::Num(x, Some(d)) if d == Dim::FREQUENCY && x > 0.0 => (x, format!("{} Hz", g(x))),
-                Value::Num(x, Some(d)) if d == Dim::ANGULAR_VELOCITY && x > 0.0 => (x / std::f64::consts::TAU, format!("{} rpm ({} Hz)", g(x * 30.0 / std::f64::consts::PI), g(x / std::f64::consts::TAU))),
-                o => return Err(format!("`at` is a speed or a frequency, `3000 rpm` or `50 Hz`, got {}", o.describe())),
-            }),
+            (_, Some(e)) => Some(self.speed(e)?),
         };
         let cases = self.shop.cases(self.part, self.case, false)?;
         self.worst(&cases, true, |c| {
-            let v = studies::ring(self.shop, self.part, &c.name, self.fine)?;
+            let v = studies::ring(self.shop, self.part, &c.name, at.as_ref().map(|a| a.0), self.fine)?;
             let first = v.result.modes.first().ok_or("no way it rings was found")?;
-            let all: Vec<String> = v.result.modes.iter().map(|m| g(m.hz)).collect();
+            let all: Vec<String> = v.result.modes.iter().take(6).map(|m| g(m.hz)).collect();
             let with = if v.carried.is_empty() {
                 format!(", {} g and nothing on it (a weight on it, `load 200 g on {}.<feature>.<face>`, lowers this)", g(1000.0 * v.result.mass), self.part)
             } else {
@@ -163,7 +164,7 @@ impl Asked<'_, '_> {
                 Some((hz, said)) => {
                     let near = v.result.modes.iter().min_by(|a, b| (a.hz / hz - 1.0).abs().total_cmp(&(b.hz / hz - 1.0).abs())).expect("there is a first");
                     let gap = (near.hz / hz - 1.0).abs();
-                    let more = ploceus_sim::modal::amplification(*hz, near.hz, studies::DAMPING);
+                    let more = ploceus_sim::modal::amplification(*hz, near.hz, v.damping);
                     Found {
                         value: gap,
                         dim: Dim::NONE,
@@ -175,10 +176,119 @@ impl Asked<'_, '_> {
                             if near.hz >= *hz { "above" } else { "below" },
                             g(near.hz),
                             g(more),
-                            trim(100.0 * studies::DAMPING),
+                            trim(100.0 * v.damping),
                             self.fix(gap, |l| stiffer((1.0 + l) * hz / near.hz)),
                         ),
                     }
+                }
+            })
+        })
+    }
+
+    /// `3000 rpm` or `50 Hz`: in Hz, and as said.
+    fn speed(&self, e: &Expr) -> Res<(f64, String)> {
+        match self.cx.eval(e)? {
+            Value::Num(x, Some(d)) if d == Dim::FREQUENCY && x > 0.0 => Ok((x, format!("{} Hz", g(x)))),
+            Value::Num(x, Some(d)) if d == Dim::ANGULAR_VELOCITY && x > 0.0 => Ok((x / std::f64::consts::TAU, format!("{} rpm ({} Hz)", g(x * 30.0 / std::f64::consts::PI), g(x / std::f64::consts::TAU)))),
+            o => Err(format!("`at` is a speed or a frequency, `3000 rpm` or `50 Hz`, got {}", o.describe())),
+        }
+    }
+
+    // ---- Shaken
+
+    /// What shakes it, as asked, and in words.
+    fn shaking(&self) -> Res<(Shaking, String)> {
+        let ways = || format!("`{0}({1}, at: 3000 rpm, by: 0.2 mm)` (what holds it moves that far each way; or `by: 2 gee`; without `by`, the case's loads push and pull), or `{0}({1}, by: truck)`", self.name, self.part);
+        let ride = self.arg("by").and_then(|e| if let ExprKind::Name(n) = &e.kind { Ride::known(n) } else { None });
+        let along = self.arg("along").map(|e| match self.cx.eval(e)? {
+            Value::Dir(d) => heat::dir(&d).ok_or_else(|| "`along` is a direction, `+z`".to_string()),
+            o => Err(format!("`along` is a direction, `+z`, got {}", o.describe())),
+        }).transpose()?;
+        let damping = self.arg("damping").map(|e| self.cx.num(e, Dim::NONE, "damping")).transpose()?;
+        if damping.is_some_and(|d| !(0.001..=0.5).contains(&d)) {
+            return Err("`damping` is how much of what shakes it the part swallows, 0.001 to 0.5 (`0.02` is 2%)".into());
+        }
+        let lasts = self.arg("lasts").map(|e| self.cx.num(e, Dim::TIME, "lasts")).transpose()?;
+        if lasts.is_some_and(|t| t <= 0.0) {
+            return Err("`lasts` is how long it is shaken for: `lasts: 2 h`".into());
+        }
+        let (by, said) = match (ride, self.arg("at")) {
+            (Some(_), Some(_)) => return Err("a ride shakes at all speeds at once: leave out `at`".into()),
+            (Some(r), None) => {
+                let said = format!("{} ({} g over all speeds)", r.name, g(r.overall()));
+                (ShakenBy::Ride(r), said)
+            }
+            (None, None) => return Err(format!("what shakes it? {}; the rides are {}", ways(), Ride::names())),
+            (None, Some(e)) => {
+                let (hz, at) = match &e.kind {
+                    ExprKind::Range { lo, hi } => {
+                        let (a, b) = (self.speed(lo)?, self.speed(hi)?);
+                        if a.0 >= b.0 {
+                            return Err("`at` goes from the slower speed to the faster one: `2000 rpm..4000 rpm`".into());
+                        }
+                        ((a.0, b.0), format!("anywhere from {} to {}", a.1, b.1))
+                    }
+                    // A part made is never just as stiff as the one worked out, so nor is where it rings.
+                    _ => {
+                        let (hz, at) = self.speed(e)?;
+                        ((0.9 * hz, 1.1 * hz), format!("{at} (tried 10% either side, as what it rings at is never exact)"))
+                    }
+                };
+                match self.arg("by") {
+                    None => (ShakenBy::Loads(hz), format!("its loads pushing and pulling at {at}")),
+                    Some(e) => match self.cx.eval(e).map_err(|m| format!("{m}; `by` is how far what holds it moves each way, `0.2 mm`, or how hard, `2 gee`; the rides ({}) go without `at`", Ride::names()))? {
+                        Value::Num(x, Some(d)) if d == Dim::LENGTH && x > 0.0 => (ShakenBy::Distance(hz, x), format!("what holds it going {} mm each way at {at}", g(x))),
+                        Value::Num(x, Some(d)) if d == Dim::ACCELERATION && x > 0.0 => (ShakenBy::Acceleration(hz, x), format!("what holds it shaken with {} g at {at}", g(x / ploceus_lang::units::G_MM))),
+                        o => return Err(format!("`by` is how far what holds it moves each way, `0.2 mm`, or how hard, `2 gee`, got {}", o.describe())),
+                    },
+                }
+            }
+        };
+        if along.is_some() && matches!(by, ShakenBy::Loads(_)) {
+            return Err("without `by` the loads shake it, along their own way: leave out `along`".into());
+        }
+        Ok((Shaking { by, along, damping, lasts }, said))
+    }
+
+    fn shakes(&self) -> Res<Found> {
+        let (by, said) = self.shaking()?;
+        let mut cases = self.shop.cases(self.part, self.case, false)?;
+        // (Its loads shake it: a case with none says nothing of that, unless no case has any.)
+        if matches!(by.by, ShakenBy::Loads(_)) && self.case.is_none() {
+            let some: Vec<&LoadCase> = cases.iter().copied().filter(|c| c.loads.iter().any(|l| l.part == self.part && !l.weight)).collect();
+            if !some.is_empty() {
+                cases = some;
+            }
+        }
+        self.worst(&cases, self.name == "shake_safety", |c| {
+            let r = studies::shake(self.shop, self.part, &c.name, &by, self.fine)?;
+            let ride = matches!(by.by, ShakenBy::Ride(_));
+            let way = r.along.map_or(String::new(), |a| {
+                let k = [a.x, a.y, a.z].iter().position(|x| x.abs() > 0.999);
+                format!(", along {}{}", k.map_or_else(|| pt(a), |k| ["x", "y", "z"][k].into()), if by.along.is_none() { " (the worst way)" } else { "" })
+            });
+            let near = r.rings.iter().copied().min_by(|a, b| (a / r.hz - 1.0).abs().total_cmp(&(b / r.hz - 1.0).abs())).unwrap_or(0.0);
+            let what = if ride { format!("{said}{way}, judged at 3× its mean as such shaking is; it goes to and fro {} times a second", g(r.hz)) } else { format!("{said}{way}; worst at {} Hz, and it rings at {} Hz", g(r.hz), g(near)) };
+            let with = if r.carried.is_empty() { String::new() } else { format!(", with {} on it", r.carried.iter().map(|(w, kg)| format!("{} g at `{w}`", g(1000.0 * kg))).collect::<Vec<_>>().join(" and ")) };
+            let tier = format!(" [{} ways of ringing, {}% damping{}; {} quadratic tets]{}{}", r.rings.len(), trim(100.0 * r.damping), if by.damping.is_none() { format!(" (assumed for {}; `damping: 0.03` to say)", r.material) } else { String::new() }, r.swing.mesh.tets.len(), r.skipped.iter().map(|s| format!("; {s}")).collect::<String>(), self.inside());
+            let ask = || Ask::Shakes(by.clone());
+            // (Close to where it rings, being stiffer helps far more than being thicker does.)
+            let ease = || {
+                let away = if ride { "make it stiffer or lighter at its far end".to_string() } else { format!("move what it rings at ({} Hz) away from what shakes it: thicker where it bends, a rib, or held nearer its end", g(near)) };
+                format!("{away}; or shake it less (rubber feet between it and what shakes)")
+            };
+            let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: ask() };
+            Ok(match self.name {
+                "shake_distance" => more(r.far.0, Dim::LENGTH, format!(" each way at {}, {what}{with}{}{tier}", pt(r.far.1), self.fix(r.far.0, |_| ease()))),
+                "shake_stress" => more(r.stress.0, Dim::PRESSURE, format!(" each way at {}, {what}{with}{}{tier}", pt(r.stress.1), self.fix(r.stress.0, |_| ease()))),
+                _ => {
+                    let (s, at, tired) = r.safety();
+                    let how = match (tired, r.tires.is_some()) {
+                        (true, _) => format!("tiring it, {} times over", many(r.times)),
+                        (_, true) => format!("bending or breaking it once ({} times over it takes {}×)", many(r.times), g(r.tires.map_or(0.0, |t| t.0))),
+                        _ => format!("bending or breaking it once: how {} tires is not known", r.material),
+                    };
+                    more(s, Dim::NONE, format!(" at {}, {how}: shaken with {} MPa each way, {what}{with}{}{tier}", pt(at), g(r.stress.0), self.fix(s, |_| ease())))
                 }
             })
         })
@@ -271,6 +381,59 @@ impl Asked<'_, '_> {
                 "flex" => more(or_all(r.max_displacement.value), Dim::LENGTH, format!(" at {}{pushed}; stretched {}% at most, {takes}{gives}{}{tier}", at(r.max_displacement.at), g(100.0 * strain), self.fix(or_all(r.max_displacement.value), |_| "make it thicker where it bends (it bends as 1/thickness³) or shorter".into()))),
                 "flex_strain" => more(or_all(strain), Dim::NONE, format!(" ({}% at {}; {takes}){pushed}{gives}{}{tier}", g(100.0 * strain), pt(b.stretched.1), self.fix(or_all(strain), |_| "make the bending arm longer or thinner, or round its root".into()))),
                 _ => more(or_all(force), Dim::FORCE, format!("{pushed}; stretched {}% at most, {takes}{gives}{}{tier}", g(100.0 * strain), self.fix(or_all(force), |l| format!("make the arm about {}× as thick (force goes as thickness³), or longer", g((l / force).dcbrt()))))),
+            })
+        })
+    }
+
+    // ---- Welded
+
+    fn welded(&self) -> Res<Found> {
+        let tiring = self.name == "weld_fatigue";
+        let cycles = match (self.arg("cycles"), tiring) {
+            (Some(e), _) => Some(self.cx.num(e, Dim::NONE, "cycles")?).filter(|n| *n >= 1.0),
+            (None, true) => return Err(format!("how many times does the load come and go? `weld_fatigue({}, cycles: 1000000)`", self.part)),
+            _ => None,
+        };
+        // (Any part of it may be the one held.)
+        let cases: Vec<&LoadCase> = self.shop.loads.iter().filter(|c| self.case.is_none_or(|n| c.name == n)).filter(|c| !c.supports.is_empty() && (!c.loads.is_empty() || c.gravity.is_some())).collect();
+        if cases.is_empty() {
+            return Err("nothing is held and loaded: `fixed base.<feature>.<face>` and `load 200 N on arm.<feature>.<face> toward -z`".into());
+        }
+        self.worst(&cases, true, |c| {
+            let r = crate::welds::work(self.shop, self.part, &c.name, cycles, self.fine, false)?;
+            let of = |u: &crate::welds::Use| if tiring { u.tires.map_or(f64::INFINITY, |t| t.0) } else { u.least().0 };
+            let u = r.welds.iter().min_by(|a, b| of(a).total_cmp(&of(b))).ok_or("it has no weld")?;
+            let w = &self.shop.welds[u.weld];
+            let others = if r.welds.len() > 1 { format!("; the others: {}", r.welds.iter().filter(|o| o.weld != u.weld).map(|o| format!("{} {}×", self.shop.welds[o.weld].title(), g(of(o)))).collect::<Vec<_>>().join(", ")) } else { String::new() };
+            let head = format!("weld {}, {}, passes on {} N", w.title(), w.said(), g(u.force));
+            let care = w.rule.care.iter().map(|c| format!("; {c}")).collect::<String>();
+            let grow = |by: f64| match w.kind {
+                crate::welds::Kind::Fillet(l) => format!("a longer bead (more of the corner, or a wider part), or a larger one (`fillet {} mm`)", trim((l * by).ceil())),
+                _ => "a thicker part there, or a wider one".to_string(),
+            };
+            let more = |value, detail| Found { value, dim: Dim::NONE, detail, case: String::new(), ask: Ask::Welds(cycles) };
+            Ok(if tiring {
+                let (s, at, beside) = u.tires.ok_or("nothing goes through it")?;
+                let where_ = match (beside, w.kind) {
+                    (true, _) => "in the part right beside it",
+                    (_, crate::welds::Kind::Fillet(_)) => "through the bead, from the corner under it",
+                    _ => "through the weld",
+                };
+                let code = if w.rule.aluminium { "EN 1999-1-3" } else { "EN 1993-1-9" };
+                let better = match (beside, w.kind) {
+                    (true, _) => "make the part thicker there, move the weld to where it is stressed less".to_string(),
+                    (_, crate::welds::Kind::Butt { checked: false }) if !w.rule.aluminium => "have it checked for gaps by X-ray or ultrasound (`butt checked`), or make it thicker".to_string(),
+                    _ => grow((1.0 / s).max(1.0)),
+                };
+                more(s, format!(" at {}: {head}, {} times over all of it and none; it would crack {where_}{}{others}{care} [{code}, its own {} in it; {}]", pt(at), many(cycles.unwrap_or(0.0)), self.fix(s, |_| better), trim(ploceus_sim::welds::FATIGUE_FACTOR), w.rule.judged))
+            } else {
+                let (s, at, beside) = u.least();
+                let what = match u.beside {
+                    Some((b, _, p)) if beside => format!("the metal of `{}` beside it, soft from the heat, takes {}× what is on it (the weld itself {}×)", self.cx.ev.parts[p].name, g(b), g(u.safety.0)),
+                    _ => format!("stressed to {} MPa across its throat, where the code allows {}", g(u.stress.0), g(u.stress.1)),
+                };
+                let code = if w.rule.aluminium { "EN 1999-1-1" } else { "EN 1993-1-8" };
+                more(s, format!(" at {}: {head}: {what}{}{others}{care} [{code}, {}, for loads as given: it asks for 1.35 to 1.5 on those; {}; the parts solved as one piece where they are welded, {} quadratic tets]", pt(at), self.fix(s, |l| if beside { "make the part thicker beside the weld, or move the weld to where it is stressed less".into() } else { grow(l / s) }), if matches!(w.kind, crate::welds::Kind::Butt { .. }) { "as strong as the weaker part" } else { "its own 1.25 in it" }, w.rule.judged, r.together.result.bodies.iter().map(|b| b.stats.tets).sum::<usize>()))
             })
         })
     }
@@ -421,4 +584,9 @@ impl Asked<'_, '_> {
 
 fn stiffer(by: f64) -> String {
     format!("make it about {}× as stiff (it rings as the square root of that: some {}× as thick where it bends, a rib, or held nearer its end), or lighter at its far end", g(by * by), g(by.max(1.0).dpowf(2.0 / 3.0)))
+}
+
+/// `10 million`, `4,300`.
+fn many(n: f64) -> String {
+    if n >= 1e6 { format!("{} million", g(n / 1e6)) } else { g(n) }
 }

@@ -74,6 +74,10 @@ pub struct Spot {
     pub at: P3,
     pub gap: f64,
     pub press: f64,
+    /// How much of the face it stands for, mm2, and with what the second part pushes the first
+    /// there, N.
+    pub area: f64,
+    pub push: P3,
 }
 
 #[derive(Clone, Debug)]
@@ -644,7 +648,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
                     push[k] += press * p.n[k] * p.area;
                     sideways[k] += side[k] * p.area;
                 });
-                r.spots.push(Spot { at: p.at, gap, press });
+                r.spots.push(Spot { at: p.at, gap, press, area: p.area, push: std::array::from_fn(|k| (press * p.n[k] + side[k]) * p.area) });
             }
             r.shear = norm(sideways);
             r.slides = if r.press > 0.0 { sliding / r.press } else { 0.0 };

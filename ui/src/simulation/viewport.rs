@@ -31,7 +31,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
     let legend_k = widgets::tween(&ctx, id.with("legend"), if field_on && at.free.width() > 218. && at.free.height() > 330. { 1. } else { 0. }, 0.34, widgets::ease);
     let mut free = at.free;
     free.min.y += 12.;
-    free.max.y -= 12. + legend_k * (LEGEND + 14. + if kind.plays() || matches!(kind, field::Kind::Stress | field::Kind::Hot | field::Kind::Holds) { CONTROLS } else { 0. });
+    free.max.y -= 12. + legend_k * (LEGEND + 14. + if kind.plays() || matches!(kind, field::Kind::Stress | field::Kind::Hot | field::Kind::Holds | field::Kind::Welds) { CONTROLS } else { 0. });
     let focus_part = frame.parts.first().copied().filter(|_| field_on && !many);
     if sim.framed_part != focus_part && b.is_some_and(|b| b.parts.len() > 1) {
         sim.refit = true;
@@ -39,6 +39,8 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
     sim.framed_part = focus_part;
     // Undersides that need support cannot be seen from above: look from below on that page.
     let below = sim.page == Page::Group(answers::Group::Printability) && frame.build.prints.iter().any(|p| !p.analysis.issues.is_empty());
+    // So does a weld under what it holds up.
+    let below = below || valid && kind == field::Kind::Welds && sim.spots.first().is_some_and(|s| s.normal.z < -0.3);
     let turned = sim.below != below;
     sim.below = below;
     sim.refit |= turned;
@@ -52,7 +54,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
     let mut opts = RenderOpts { background: Some(t.viewer), dark: t.dark, wire: sim.wire, edges: (!drawn || many || kind == field::Kind::Spares && sim.metric != field::Metric::Left) && !sim.wire, ..Default::default() };
     opts.light_below = below;
     opts.field_in = bloom;
-    opts.field_mesh = widgets::tween(&ctx, id.with("mesh"), if if heat { !sim.wire } else { sim.hide_mesh || sim.metric == field::Metric::Left } { 0. } else { 0.5 }, 0.24, widgets::ease);
+    opts.field_mesh = widgets::tween(&ctx, id.with("mesh"), if if heat { !sim.wire } else { sim.hide_mesh || sim.metric == field::Metric::Left || kind == field::Kind::Welds && sim.metric == field::Metric::Used } { 0. } else { 0.5 }, 0.24, widgets::ease);
     // What shuts the place picked in is seen through; picked itself, it shows its colours.
     if field_on && many && let Some(f) = &mut sim.study.result {
         let round = sim.spots.get(sim.spot).map(|p| p.hides.clone()).unwrap_or_default();
@@ -75,7 +77,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
                 });
             let faint = sim.study.result.as_ref().filter(|_| drawn).and_then(|f| {
                 let (lo, hi) = f.scale(sim.metric);
-                f.veiled(p.name).map(|w| field::palette((w.mean - lo) / (hi - lo)))
+                f.veiled(p.name).map(|w| if w.mean.is_nan() { hex(0xb7c4d6) } else { field::palette((w.mean - lo) / (hi - lo)) })
             });
             if faint.is_some() {
                 opts.opacity.push((p.name, 1. - 0.84 * bloom));
@@ -188,7 +190,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
         let dt = ui.input(|i| i.stable_dt).min(0.05);
         match kind {
             // Both ways, over and over.
-            field::Kind::Rings => {
+            k if k.swings() => {
                 sim.phase = (sim.phase + dt * 0.95) % 1.;
                 sim.fraction = (sim.phase * std::f32::consts::TAU).sin();
             }
@@ -234,7 +236,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
     }
     let loaded = matches!(sim.source, Some(Source::Load(..) | Source::Wear(_) | Source::Study(_)));
     let marks = loaded && valid && plain && !sim.historical();
-    let show_load = widgets::tween(&ctx, id.with("load"), if marks && !sim.hide_load && kind != field::Kind::Rings { 1. } else { 0. }, 0.24, widgets::ease);
+    let show_load = widgets::tween(&ctx, id.with("load"), if marks && !sim.hide_load && !kind.swings() { 1. } else { 0. }, 0.24, widgets::ease);
     let show_held = widgets::tween(&ctx, id.with("held"), if marks && !sim.hide_held { 1. } else { 0. }, 0.24, widgets::ease);
     // Where marks are, for the reading to keep clear of.
     let mut taken: Vec<Rect> = Vec::new();
@@ -638,7 +640,7 @@ fn legend(ui: &mut Ui, t: &Theme, sim: &mut Sim, free: Rect, k: f32) {
     let id = ui.scope_id().with("legend");
     let kind = sim.study.result.as_ref().map(|f| f.kind).unwrap_or_default();
     let plays = kind.plays();
-    let bends = matches!(kind, field::Kind::Stress | field::Kind::Hot | field::Kind::Holds);
+    let bends = matches!(kind, field::Kind::Stress | field::Kind::Hot | field::Kind::Holds | field::Kind::Welds);
     let more = widgets::anim(ui, id.with("bend"), bends || plays, 0.28);
     let size = vec2((free.width() - 28.).min(360.), LEGEND + CONTROLS * more);
     let card = Rect::from_min_size(pos2(free.center().x - size.x / 2., free.bottom() - 14. - size.y + 12. * (1. - k)), size);
@@ -720,7 +722,7 @@ fn legend(ui: &mut Ui, t: &Theme, sim: &mut Sim, free: Rect, k: f32) {
         widgets::hline(ui.painter(), inner.left(), inner.right(), card.top() + LEGEND - 1., t.line);
         let play = pos2(inner.left() + 14., y);
         let start = match kind {
-            field::Kind::Rings => "Let it swing",
+            k if k.swings() => "Let it swing",
             field::Kind::Warming => "Play it from the start",
             field::Kind::Bends => "Push it again",
             _ => "Bend it back and forth",
@@ -729,14 +731,14 @@ fn legend(ui: &mut Ui, t: &Theme, sim: &mut Sim, free: Rect, k: f32) {
         if widgets::IconBtn::new(icon).size(28.).icon_size(13.).bg(t.accent).hover_bg(t.accent_hover).color(t.on_accent).show(ui, play, "play").on_hover_text(tip).clicked() {
             sim.playing = !sim.playing;
             match kind {
-                field::Kind::Rings => {}
+                k if k.swings() => {}
                 k if k.runs() => sim.fraction = if sim.fraction >= 1. { 0. } else { sim.fraction },
                 _ => sim.phase = (1. - 2. * sim.fraction).acos() / std::f32::consts::TAU,
             }
         }
         let times = Rect::from_min_max(pos2(inner.right() - 52., y - 13.), pos2(inner.right(), y + 13.));
         let slider = Rect::from_min_max(pos2(play.x + 27., y - 14.), pos2(times.left() - 16., y + 14.));
-        if plays && let Some(f) = &sim.study.result {
+        if plays && kind != field::Kind::Shakes && let Some(f) = &sim.study.result {
             // Through it, or for what swings how far it is drawn to.
             let said = match kind {
                 field::Kind::Rings => sim.spots.get(sim.spot).map(|s| s.value.clone()).unwrap_or_default(),
@@ -753,7 +755,8 @@ fn legend(ui: &mut Ui, t: &Theme, sim: &mut Sim, free: Rect, k: f32) {
                 track(ui, t, slider, "through", &mut sim.fraction, 0., 1., &mut sim.playing);
             }
         } else {
-            track(ui, t, slider, "deformation", &mut sim.fraction, 0., 1., &mut sim.playing);
+            let least = if kind.swings() { -1. } else { 0. };
+            track(ui, t, slider, "deformation", &mut sim.fraction, least, 1., &mut sim.playing);
             ui.put(times, egui::DragValue::new(&mut sim.amplification).range(1.0..=1000.).speed(0.1).max_decimals(1).suffix("×")).on_hover_text("Draw the bending this many times larger");
         }
     }

@@ -105,7 +105,7 @@ fn needed(p: &FeaProblem) -> Vec<u32> {
                 let near = |t: &[u32; 3]| norm(sub(*point, closest_on_tri(*point, p.vertices[t[0] as usize], p.vertices[t[1] as usize], p.vertices[t[2] as usize])));
                 out.extend((0..p.triangles.len()).min_by(|&a, &b| near(&p.triangles[a]).total_cmp(&near(&p.triangles[b]))).map(|t| t as u32));
             }
-            Load::Gravity { .. } | Load::Warmth(_) => {}
+            Load::Gravity { .. } | Load::Warmth(_) | Load::Pull(_) => {}
         }
     }
     out.sort_unstable();

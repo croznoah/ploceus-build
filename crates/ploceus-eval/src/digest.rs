@@ -207,6 +207,7 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         o.push('\n');
     }
     o += &crate::loads::digest_lines(m);
+    o += &crate::welds::digest_lines(m);
     o += &crate::variant::digest_lines(m, src);
     if !m.diags.is_empty() {
         o += "\nproblems\n";

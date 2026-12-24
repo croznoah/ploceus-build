@@ -181,7 +181,7 @@ const KINDS: &[(Dim, &str, &str)] = &[
     (Dim::POWER, "a power", "W, kW"),
     (Dim::DENSITY, "a density", "g/cm3, kg/m3"),
     (Dim::VELOCITY, "a speed", "mm/s, m/s"),
-    (Dim::ACCELERATION, "an acceleration", "mm/s2, m/s2"),
+    (Dim::ACCELERATION, "an acceleration", "mm/s2, m/s2, gee"),
     (Dim::ANGULAR_VELOCITY, "an angular speed", "rpm, rad/s, deg/s"),
     (Dim::FREQUENCY, "a frequency", "Hz, 1/s"),
     (Dim::STIFFNESS, "a stiffness", "N/mm"),
@@ -247,6 +247,8 @@ fn base(word: &str) -> Option<(f64, Dim)> {
         "K" => (1.0, Dim::TEMP_DELTA),
         "rpm" => (2.0 * PI / 60.0, Dim::ANGULAR_VELOCITY),
         "Hz" => (1.0, Dim::FREQUENCY),
+        // (`g` is a gram.)
+        "gee" => (G_MM, Dim::ACCELERATION),
         _ => return None,
     })
 }
@@ -365,8 +367,9 @@ pub fn as_force(value: f64, dim: Option<Dim>) -> Option<f64> {
 
 /// Format a value with its natural unit, as the digest prints it.
 pub fn show(value: f64, dim: Dim) -> String {
-    let big = |v: f64, small: &str, large: &str, k: f64| {
-        if v.abs() >= k { format!("{} {large}", trim(v / k)) } else { format!("{} {small}", trim(v)) }
+    // (In the unit a thousand times as large, from `from` on.)
+    let big = |v: f64, small: &str, large: &str, from: f64| {
+        if v.abs() >= from { format!("{} {large}", trim(v / 1000.0)) } else { format!("{} {small}", trim(v)) }
     };
     match dim {
         _ if dim.is_none() => trim(value),
@@ -419,6 +422,14 @@ pub fn trim(v: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_large_value_is_shown_in_the_unit_a_thousand_times_as_large() {
+        assert_eq!(show(9_000.0, Dim::FORCE), "9000 N");
+        assert_eq!(show(60_000.0, Dim::FORCE), "60 kN");
+        assert_eq!(show(12_000.0, Dim::VELOCITY), "12 m/s");
+        assert_eq!(show(5_000.0, Dim::TORQUE), "5 N·m");
+    }
 
     fn q(v: f64, u: &str) -> (f64, Dim) {
         quantity(v, u).unwrap_or_else(|| panic!("{u} is a unit"))

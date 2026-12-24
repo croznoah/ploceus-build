@@ -88,6 +88,11 @@ const CHECKS: &[(&str, &str)] = &[
     ("assembly_safety", "C0439"),
     ("joint_gap", "C0440"),
     ("spare_material", "C0441"),
+    ("shake_distance", "C0442"),
+    ("shake_stress", "C0443"),
+    ("shake_safety", "C0444"),
+    ("weld_safety", "C0445"),
+    ("weld_fatigue", "C0446"),
 ];
 
 /// The code of a simulated check (`finding::check_code` falls back to this).

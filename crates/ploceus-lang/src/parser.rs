@@ -7,7 +7,7 @@ use crate::lexer::{SAME_LINE, Tok, Token, lex};
 
 /// Words that start a clause after a feature's shape.
 pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with", "follows", "ratio", "continuity", "wrap", "between"];
-const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "catalog", "sketch", "assembly", "check", "require", "hardware", "accept", "printer", "variant", "load", "pressure", "torque", "fixed", "rests", "gravity", "loadcase", "heat", "ambient", "fan", "mounted", "material"];
+const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "catalog", "sketch", "assembly", "check", "require", "hardware", "weld", "accept", "printer", "variant", "load", "pressure", "torque", "fixed", "rests", "gravity", "loadcase", "heat", "ambient", "fan", "mounted", "material"];
 /// The fields of a `catalog` besides its table.
 pub const CATALOG_FIELDS: &[&str] = &["kind", "words", "group", "hole", "depth", "fit", "hex", "cutout", "corner", "sits", "look", "usual", "example", "note"];
 /// Words after a load line's value: where it acts and which way.
@@ -443,6 +443,7 @@ impl Parser {
                 if kw == "check" { Item::Check { expr, source, span } } else { Item::Require { expr, source, span } }
             }
             "hardware" => self.hardware()?,
+            "weld" => self.weld()?,
             "accept" => self.accept()?,
             "printer" | "variant" => self.settings()?,
             // `material walnut { … }`, `material my_alloy from al6061 { yield: 310 MPa }`.
@@ -1541,6 +1542,41 @@ impl Parser {
             )));
         };
         Ok(Item::Accept { code, path, reason, span: start.to(self.prev_span()) })
+    }
+
+    fn weld(&mut self) -> PResult<Item> {
+        const HOW: &str = "`weld arm to base fillet 4 mm` (a bead in the corner, its leg 4 mm, all round; `on arm.rib.side(+y)` for some sides only), or `weld a to b butt` (right through, end to end)";
+        let start = self.bump().span;
+        if self.at_line_end() {
+            return Err(self.unexpected("the two parts to weld").fix(HOW));
+        }
+        let a = self.additive()?;
+        if !self.is_word("to") {
+            return Err(self.unexpected("`to`").fix(HOW));
+        }
+        self.bump();
+        let b = self.additive()?;
+        if !self.is_word("fillet") && !self.is_word("butt") {
+            return Err(self.unexpected("`fillet` or `butt`").fix(HOW));
+        }
+        let kind = self.ident("fillet or butt")?;
+        let size = if kind.name == "fillet" && !self.at_line_end() && !self.is_word("on") { Some(self.additive()?) } else { None };
+        let checked = self.is_word("checked");
+        if checked {
+            self.bump();
+        }
+        let on = if self.is_word("on") {
+            self.bump();
+            let mut items = vec![self.additive()?];
+            while self.eat_sym(",") {
+                items.push(self.additive()?);
+            }
+            let span = items[0].span.to(items[items.len() - 1].span);
+            Some(if items.len() == 1 { items.remove(0) } else { Expr { kind: ExprKind::List(items), span } })
+        } else {
+            None
+        };
+        Ok(Item::Weld { a, b, kind, size, checked, on, span: start.to(self.prev_span()) })
     }
 
     fn hardware(&mut self) -> PResult<Item> {

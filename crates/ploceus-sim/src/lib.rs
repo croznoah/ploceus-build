@@ -32,5 +32,7 @@ pub mod expansion;  // thermal expansion between parts
 pub mod dynamics;   // rigid bodies with momentum, contact
 pub mod kinematics; // mechanism kinematics, forces through mechanisms
 pub mod solidmesh;  // closed triangle meshes of parts in place, for the thermal and water solvers
+pub mod shaking;    // how far a part swings when it is shaken, and how hard that works it
 pub mod softening;  // glass-transition and heat-deflection checks, environment presets
 pub mod wear;       // Archard sliding wear: material wear rates, pins in holes
+pub mod welds;      // welds: force along each bead, what fillets and butts take, how they tire

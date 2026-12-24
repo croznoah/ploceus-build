@@ -676,14 +676,6 @@ fn making(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, spots: &[Spot]) {
         pattern(ui, t, if flat.len() > 1 { Some(&m.part) } else { None }, f);
         ui.add_space(14.);
     }
-    // Of the part the picked one is on.
-    let on = answers::unmade(b).get(sim.spot).map(|x| x.0).or(b.makings.first().filter(|_| b.makings.len() == 1));
-    if let Some(m) = on.filter(|m| !m.good.is_empty()) {
-        let good: Vec<String> = m.good.iter().map(|g| runs::pretty(g)).collect();
-        let title = if b.makings.len() > 1 { format!("Fine on the {}", m.part.replace('_', " ")) } else { "Fine as it is".into() };
-        tags(ui, t, &title, &good);
-        ui.add_space(14.);
-    }
 }
 
 /// A part laid flat: its outline and holes, a dashed line where it is bent, and its size.
@@ -828,6 +820,10 @@ fn study(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, asked: &super
         }
         ui.add_space(12.);
     }
+    if let Some(s) = &f.sweep {
+        sweep(ui, t, s);
+        ui.add_space(12.);
+    }
     if !f.facts.is_empty() {
         cards(ui, t, &f.facts);
         ui.add_space(12.);
@@ -836,6 +832,51 @@ fn study(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, asked: &super
         brief(ui, t, n, None);
         ui.add_space(8.);
     }
+}
+
+/// How far it goes at each speed, with the speeds it is shaken at behind it and the worst of them
+/// marked. It is drawn in from the slow end.
+fn sweep(ui: &mut Ui, t: &Theme, s: &super::study::Sweep) {
+    const TALL: f32 = 128.;
+    let head = caption(ui, t, "Movement by speed", None);
+    let w = ui.available_width();
+    let (r, resp) = ui.allocate_exact_size(vec2(w, TALL), Sense::hover());
+    tile(ui.painter(), t, r, 12., 0.);
+    let plot = Rect::from_min_max(r.min + vec2(12., 14.), r.max - vec2(12., 24.));
+    let (a, b) = (s.points[0].0, s.points[s.points.len() - 1].0);
+    let top = s.points.iter().map(|p| p.1).fold(1e-9, f32::max) * 1.04;
+    // (Each doubling of the speed is as wide as the next.)
+    let x = |hz: f32| plot.left() + plot.width() * ((hz / a).ln() / (b / a).ln()).clamp(0., 1.);
+    let y = |mm: f32| plot.bottom() - plot.height() * (mm / top).clamp(0., 1.);
+    let at = |hz: f32| {
+        let i = s.points.partition_point(|p| p.0 < hz).clamp(1, s.points.len() - 1);
+        let (p, q) = (s.points[i - 1], s.points[i]);
+        p.1 + (q.1 - p.1) * ((hz - p.0) / (q.0 - p.0).max(1e-6)).clamp(0., 1.)
+    };
+    let id = ui.scope_id().with(("sweep", s.worst.to_bits(), s.points.len()));
+    let now = widgets::now(ui);
+    let since = ui.ctx().data_mut(|d| *d.get_temp_mut_or_insert_with(id, || now));
+    let drawn = widgets::play(ui.ctx(), since, 0.05, 0.7, widgets::ease);
+    let p = ui.painter();
+    let band = Rect::from_min_max(pos2(x(s.tried.0) - 1., plot.top() - 4.), pos2(x(s.tried.1) + 1., plot.bottom()));
+    p.rect_filled(band, 4., alpha(t.accent, 0.14 * drawn));
+    widgets::hline(p, plot.left(), plot.right(), plot.bottom(), t.line2);
+    let end = plot.left() + plot.width() * drawn;
+    let line: Vec<Pos2> = s.points.iter().map(|q| pos2(x(q.0), y(q.1))).filter(|q| q.x <= end).collect();
+    p.add(egui::Shape::line(line, Stroke::new(1.75, t.accent)));
+    // What is pointed at, or else the worst of the speeds it is shaken at.
+    let near = resp.hover_pos().map(|q| a * (b / a).powf(((q.x - plot.left()) / plot.width()).clamp(0., 1.)));
+    let hz = near.unwrap_or(s.worst);
+    let mark = pos2(x(hz), y(at(hz)));
+    if drawn > 0.98 || near.is_some() {
+        p.line_segment([pos2(mark.x, plot.bottom()), mark], Stroke::new(1., t.line2));
+        p.circle(mark, 4., t.accent, Stroke::new(2., t.raised));
+    }
+    let said = format!("{} mm at {} rpm", answers::figures(at(hz) as f64), answers::figures((60. * hz as f64).round()));
+    p.text(head.right_center(), Align2::RIGHT_CENTER, said, sans(12.5, 500), t.text2);
+    let rpm = |hz: f32| format!("{} rpm", answers::figures(((60. * hz as f64) / 10.).round() * 10.));
+    p.text(pos2(plot.left(), r.bottom() - 7.), Align2::LEFT_BOTTOM, rpm(a), sans(11., 500), t.muted);
+    p.text(pos2(plot.right(), r.bottom() - 7.), Align2::RIGHT_BOTTOM, rpm(b), sans(11., 500), t.muted);
 }
 
 /// The readings worth a large figure: two of the group's checks that measure something against

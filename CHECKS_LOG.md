@@ -3,6 +3,29 @@
 Every change made to the checks since the `checks-ui` branch, newest first. Each entry says what
 changed, what it does to results, and where the code is. Add to the top when the checks change.
 
+## Welds, shaking and quicker vibration
+
+- **Welds.** `weld arm to base fillet 5 mm` or `weld a to b butt` joins two parts. The build finds the corner between them,
+  and warns when a bead is too small, too large, or has no room (W0645); parts that do not weld say why (E0645). Welded
+  parts are solved as one piece, and no longer count as loose.
+- **`weld_safety(part)`** shares what goes through each joint along its beads and holds the throat against Eurocode 3 or 9.
+  Aluminium is also checked beside the weld, where the heat leaves it soft. **`weld_fatigue(part, cycles: N)`** does the
+  same for a load that comes and goes, in the bead and in the part beside it. The Welds page draws each bead in
+  the colour of how much of its strength is used. Checked by hand formulas in `ploceus-sim/src/welds.rs`.
+- **Shaking.** `shake_distance`, `shake_stress` and `shake_safety` say how far a part goes, and whether it lasts, when a motor
+  shakes it (`at: 3000 rpm, by: 0.2 mm`) or on a ride (`by: truck`). The Vibration page plays the swing, colours the part by
+  strength used, and draws movement by speed. How much a material swallows is assumed by its kind and said.
+- **Vibration answers in time on rounded parts.** Rounds are meshed more coarsely and elements grow faster away from them:
+  `natural_frequency` of a filleted bracket went from out of time to 1.8 s, within 1% of the fine answer.
+  Several checks on one part share one solve. When time does run out, the slowest ways it rings that are already
+  settled are the answer, and `resonance_gap` and the shaking checks refuse if they need faster ones. `resonance_gap` now looks
+  at every way up to well past the speed asked about; it used to look at the slowest six.
+- **What to use when it gets hot** no longer offers hardened tool steel in place of an aluminium bracket.
+- **10 kN is shown as 10 kN.** Forces of 10,000 N and up, and speeds, accelerations and powers as large, were printed
+  ten times too small in the build's summary. The checks themselves used the right numbers.
+- **How it's made** no longer lists what is fine.
+- Where the rules are from: `docs/rule-sources.md`.
+
 ## Flat patterns, more materials and better numbers
 
 - **Laid flat.** A bent part's How it's made page draws what it is cut from, with its folds. New

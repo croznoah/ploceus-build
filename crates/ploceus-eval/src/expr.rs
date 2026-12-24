@@ -1500,6 +1500,7 @@ pub(crate) fn render(e: &Expr) -> String {
         },
         ExprKind::Words(w) => w.join(" "),
         ExprKind::Index { base, index } => format!("{}[{}]", render(base), render(index)),
+        ExprKind::Range { lo, hi } => format!("{}..{}", render(lo), render(hi)),
         _ => "…".into(),
     }
 }

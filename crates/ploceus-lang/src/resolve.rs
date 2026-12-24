@@ -134,6 +134,11 @@ pub fn resolve_with(file: &File, outside: &Outside) -> Vec<Diag> {
                     }
                 }
             }
+            Item::Weld { a, b, size, on, .. } => {
+                for v in [Some(a), Some(b), size.as_ref(), on.as_ref()].into_iter().flatten() {
+                    check_expr(v, &values, &globals, &mut diags, None);
+                }
+            }
             // Names inside a sketch are its own points: checked when it is solved.
             Item::Sketch { name, .. } => define(&mut values, &globals, name, &mut diags, &used),
             Item::Design { .. } | Item::Accept { .. } => {}

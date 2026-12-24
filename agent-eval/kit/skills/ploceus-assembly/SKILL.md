@@ -290,6 +290,10 @@ assembly {
 
 Each part has the name and colour the file gives it (copies numbered `_1`, `_2`), where the file puts it, and the material written here (or write `reference` for a bought thing); the build's digest lists them. They are parts like any other: joints move them, other parts sit on them and are checked against them. How they fit each other is taken from the file (N0309): exact-size bolts in holes are not reported as locked. To change one, write it as a part of its own instead: `part jaw material PETG { body = import("gripper.step", solid: 2) … }`, its number from the digest (`solid 2 of 7`), then `cut`, `add` and the rest. A plain `import("gripper.step")` of such a file is all of it as one shape, for a bought thing that only takes up room; its solids touch, so expect E0598 where they run into each other.
 
+# Welded parts
+
+`weld arm to base fillet 5 mm` or `weld a to b butt` joins two parts that touch, each a `part` of its own in a metal that welds. They then stay together, and `check weld_safety(arm) >= 1.5` and `weld_fatigue(arm, cycles: 1000000) >= 1` judge the weld (see ploceus-sims).
+
 # Hardware and the bill of materials
 
 ```

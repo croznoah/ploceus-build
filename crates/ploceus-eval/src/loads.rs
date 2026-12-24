@@ -355,6 +355,15 @@ struct Resolver<'a> {
     only: Option<usize>,
 }
 
+/// The faces of a part that something other than a load names (a weld).
+pub(crate) fn faces_named(ev: &Ev, e: &Expr) -> Result<(usize, FacePatch), Option<Diag>> {
+    let mut r = Resolver { ev, meshes: HashMap::new(), only: None };
+    match r.spot(e)? {
+        Spot::Faces(i, p) => Ok((i, p)),
+        _ => Err(Some(located("E0641", "a weld goes on faces", e.span, "name them: `on arm.rib.side(+y), arm.rib.side(-y)`"))),
+    }
+}
+
 fn located(code: &'static str, msg: impl Into<String>, span: Span, fix: impl Into<String>) -> Diag {
     Diag::error(code, msg, span).fix(fix)
 }

@@ -79,6 +79,7 @@ pub mod loops;
 pub mod sim;
 pub mod physics;
 pub mod studies;
+pub mod welds;
 mod kept;
 mod neartree;
 mod stroke;
@@ -141,6 +142,8 @@ pub struct Model {
     pub printer: printer::Printer,
     /// Loads and supports, by load case (`load …`, `fixed …`, `loadcase name { … }`).
     pub loads: Vec<loads::LoadCase>,
+    /// How parts are welded to each other (`weld arm to base fillet 4 mm`).
+    pub welds: Vec<welds::Weld>,
     /// Each `variant name { param: value }`, built and checked like the design.
     pub variants: Vec<variant::VariantReport>,
     /// Each made part as it prints: its side down, what it needs there, its mass.
@@ -545,6 +548,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         part_files: Vec::new(),
         printer: printer::Printer::default(),
         loads: Vec::new(),
+        welds: Vec::new(),
         variants: Vec::new(),
         prints: Vec::new(),
         makings: Vec::new(),
@@ -760,6 +764,8 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     // loads written on it.
     let (cases, load_diags) = if go(Phase::Loads) { loads::read(ev, file) } else { Default::default() };
     model.loads = cases;
+    let (seams, weld_diags) = if go(Phase::Loads) { welds::read(ev, file) } else { Default::default() };
+    model.welds = seams;
     lap("phase: loads");
     if go(Phase::Walls) {
         let hooks = snaps::facts(ev, file, model);
@@ -775,7 +781,9 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     lap("phase: use notes");
     progress::keep(ev, model, true);
     model.joints = joints;
-    let screwed = screw_paths(ev, file, model);
+    let mut screwed = screw_paths(ev, file, model);
+    // (Welded parts stay together too.)
+    screwed.extend(model.welds.iter().map(|w| w.names.clone()));
     lap("phase: screw paths");
     progress::keep(ev, model, true);
     if go(Phase::Openings) {
@@ -953,6 +961,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     let bed = printer::bed_fit(ev, file, &model.printer);
     ev.diags.extend(bed);
     ev.diags.extend(load_diags);
+    ev.diags.extend(weld_diags);
     // Printing: how each part lies, what it needs, its mass; checks that read it, again with
     // the loads (before the simulations fill in the checks that waited for them).
     if go(Phase::Printing) {
@@ -2992,7 +3001,7 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
             // Joints are read once every part is built (see `run`); mates place parts here.
             Item::Assembly { .. } => mate::place(ev, &File { items: vec![item.clone()] }, (text, base), model, &mut mates_later),
             // Checked once every part is built (see `run`).
-            Item::Hardware { .. } => {}
+            Item::Hardware { .. } | Item::Weld { .. } => {}
             // The printer is read before anything is built; variants after the design; loads
             // once every part is built; `accept` lines last (see `build`, `run`, `accept`).
             Item::Settings { .. } | Item::Loads { .. } | Item::Accept { .. } => {}

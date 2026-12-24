@@ -191,6 +191,8 @@ pub const STRENGTH: &str = r##"<path d="M8 12h8"/><path d="M8 6v12"/><path d="M1
 pub const CLEARANCE: &str = r##"<path d="M3 5v14"/><path d="M21 5v14"/><path d="M7 12h10"/><path d="m10 9-3 3 3 3"/><path d="m14 9 3 3-3 3"/>"##;
 pub const VIBRATION: &str = r##"<path d="m2 8 2 2-2 2 2 2-2 2"/><path d="m22 8-2 2 2 2-2 2 2 2"/><rect width="8" height="14" x="8" y="5" rx="1"/>"##;
 pub const FLAME: &str = r##"<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>"##;
+// Two plates and the bead in the corner between them.
+pub const WELD: &str = r##"<path d="M3 21h18v-5H3z"/><path d="M4 16V3h5v13"/><path d="M9 9c0 4 3 7 7 7"/>"##;
 pub const COMBINE: &str = r##"<path d="M10 18H5a3 3 0 0 1-3-3v-1"/><path d="M14 2a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2"/><path d="M20 2a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2"/><path d="m7 21 3-3-3-3"/><rect x="14" y="14" width="8" height="8" rx="2"/><rect x="2" y="2" width="8" height="8" rx="2"/>"##;
 pub const FLEX: &str = r##"<path d="M3 21h11"/><path d="M6 21V4" stroke-dasharray="2 3.4"/><path d="M10 21c0-8 2-12 9.5-14"/><path d="m15.6 4.6 4.4 2.2-2.2 4.4"/>"##;
 pub const FEATHER: &str = r##"<path d="M12.67 19a2 2 0 0 0 1.416-.588l6.154-6.172a6 6 0 0 0-8.49-8.49L5.586 9.914A2 2 0 0 0 5 11.328V18a1 1 0 0 0 1 1z"/><path d="M16 8 2 22"/><path d="M17.5 15H9"/>"##;

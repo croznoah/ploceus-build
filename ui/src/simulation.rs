@@ -184,7 +184,7 @@ impl Source {
             Source::Heat(..) => Metric::Temperature,
             Source::Study(a) => match a.ask {
                 Ask::Rings(_) => Metric::Swing,
-                Ask::Hot(_) | Ask::Holds { .. } => Metric::Used,
+                Ask::Hot(_) | Ask::Holds { .. } | Ask::Shakes(_) | Ask::Welds(_) => Metric::Used,
                 Ask::Bends => Metric::Stretch,
                 Ask::Spares { .. } => Metric::Spare,
             },
@@ -693,7 +693,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let (case, parts) = match &sim.source {
         Some(Source::Study(a)) => {
             let case = cases.iter().find(|c| c.name == a.case);
-            let all = matches!(a.ask, Ask::Holds { .. });
+            let all = matches!(a.ask, Ask::Holds { .. } | Ask::Welds(_));
             (case, if all { b.parts.iter().map(|p| p.name).collect() } else { vec![a.part] })
         }
         _ => (cases.get(choice.map_or(sim.case, |c| c.0)), choice.iter().map(|c| c.1).collect()),
