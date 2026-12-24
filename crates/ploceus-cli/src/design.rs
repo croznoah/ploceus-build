@@ -53,9 +53,11 @@ const STUDIES: &[(&str, &str, &str)] = &[
     study!("vessel", "vase pot planter cup pencil holder container loft shell"),
 ];
 
-/// The two best matches, as (name, source).
+/// The two best matches that have a word of the query, as (name, source).
 pub fn ranked(query: &str) -> Vec<(&'static str, &'static str)> {
-    let first: Vec<_> = references(query);
+    let words: Vec<String> = query.to_lowercase().split(|c: char| !c.is_alphanumeric()).map(|w| w.trim_end_matches('s').to_owned()).filter(|w| !w.is_empty()).collect();
+    let has = |s: &(&str, &str, &str)| words.iter().any(|w| s.0 == w || s.1.split_whitespace().any(|t| t.trim_end_matches('s') == w));
+    let first: Vec<_> = references(query).into_iter().filter(|src| STUDIES.iter().any(|s| std::ptr::eq(s.2, *src) && has(s))).collect();
     first.iter().filter_map(|src| STUDIES.iter().find(|s| std::ptr::eq(s.2, *src)).map(|s| (s.0, s.2))).collect()
 }
 

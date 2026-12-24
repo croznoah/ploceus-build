@@ -1,0 +1,55 @@
+hedgehog: Hedgehog pencil holder: 15 pencils are its spines
+built in 3560 ms, 19 parts, 2 errors, 1 warning; 4 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 hedgehog.mouth2, E0904 hedgehog.mouth5, W0553 (each with its fix under `problems` at the end)
+
+part hedgehog (PLA): 151.826 x 95 x 72 mm (x -67..84.826, y -47.5..47.5, z 0..72), 449,416 mm³, 91 faces, keeps 36.2 ml of water standing after a rinse (52.6 mm deep)
+  mouth2      chamfer                                           FAILED (see problems)
+  mouth5      chamfer                                           not built yet (see problems)
+  mouth6      chamfer                                           not built yet (see problems)
+  mouth12     chamfer                                           not built yet (see problems)
+  (37 more features built; --detail hedgehog lists them)
+
+checks
+  pass  single_solid(hedgehog)  [C0101]
+  pass  min_wall(hedgehog) >= 1.6  (min_wall(hedgehog) is 3.316 mm, between `head.side(2)` and `nose_seat.side` near (82.7, -5.6, 31.2))  [C0201]
+  pass  fits_bed(hedgehog, bed: size(220, 220, 250))  [C0102]
+  pass  tip_angle(hedgehog) >= 15  (tip_angle(hedgehog) is 55.9 deg)  [C0210]
+  look  looks("front: round body with two ears, two black eyes and a black nose; side: domed back with a pointed snout lifted up, low paws, 15 pencils fanned up and back as spines")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+note[N0102] stands on the table (z 0) on: `hedgehog.body` within x -51.7..49.7, y -41.3..41.3; `hedgehog.head` within x 49.7..56, y -12.4..12.4; … [more: --detail N0102]
+note[N0202] bill of materials: make hedgehog (557.3 g PLA, 449.4 cm³), nose (2.2 g PLA, 1.7 cm³), eye1 (0.8 g PLA, 0.7 cm³), eye2 (0.8 g PLA, 0.7 cm³); not … [more: --detail N0202]
+note[N0110] gaps between parts: `hedgehog` touches `nose` over x 72.2..76.6, y -6.5..6.5, z 28.6..40.8; `hedgehog` touches `eye1` over x 52.5..62.2, y … [more: --detail N0110]
+note[N0604] print: `hedgehog` lies on its -z side (`print: -z`): 151.8 x 95 x 72 mm, 8124.6 mm² on the bed; needs support under 4 faces (398 mm²): … [more: --detail N0604]
+note[N0604] print: `nose` lies on its ball.bottom side (`print: ball.bottom`): 13 x 12.9 x 15 mm, 131.4 mm² on the bed; needs no support
+note[N0604] print: `eye1` lies on its eye.bottom side (`print: eye.bottom`): 10 x 10 x 9.5 mm, 77.6 mm² on the bed; needs no support (the same for `eye2`)
+note[N0602] material: `hedgehog` PLA 557.3 g solid, about 134.4 g printed, 45.07 m of filament; `nose` PLA 2.2 g solid, about 1 g printed, 0.34 m of filament; … [more: --detail N0602]
+note[N0702] water: `hedgehog` holds 36.64 ml in 20 basin(s), 36.64 ml left after draining: basin 1 on `hedgehog.hole4.opening`: 2.3 ml, 22.8 mm deep, lowest at … [more: --detail N0702]
+
+problems
+error[E0520] hedgehog.mouth2: could not rebuild face mouth2.tool1: open boundary at (11.514, 0, 71.005)
+  --> design.weave:48:19
+   |  for i in 1..15: mouth[i] = chamfer edges(body.side, hole[i]) 0.8
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a chamfer of 0.8 mm may be too big for these edges; try a smaller size
+   = kernel: subtract in chamfer, build-subfaces (rebuild-face): mouth2.tool1 (cylinder); pieces 115; at (11.514, 0, 71.005)
+error[E0904] hedgehog.mouth5: a chamfer along the edge between hole5.side and body.side is not built yet: near (-2.46, -12.36, 70.11) the chamfer would touch the face next to one of these before the edge reaches it (the line between those faces leans away from the edge)
+  --> design.weave:48:38
+   |  for i in 1..15: mouth[i] = chamfer edges(body.side, hole[i]) 0.8
+   |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: round the whole outline in one fillet rather than part of it; for a loft through three or more outlines use `ruled: true`; or leave these edges sharp
+   = kernel: chamfer, blend-trace (leans-away): hole5.side (cylinder), body.side (spline); at (-2.458, -12.363, 70.114)
+   = may only come from `hedgehog.mouth2` failing: fix that first, then look at this again
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:77:7
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+summarised: the full digest is 18414 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 1 warning; 4 checks pass; first error[E0520] hedgehog.mouth2; fix: a chamfer of 0.8 mm may be too big for these edges; try a smaller size; all of them, with fixes, under `problems` above
+Form (advisory) hedgehog: 449.4 cm³ solid, 43.3% of axis-aligned box, volume centroid 39% up, largest planar face 8138 mm². Approx. silhouette fill front/right/top 74/82/70%. Outline (the silhouette's shape): front fills 96% of its hull, 2.11 wide per tall, 1 notch (top-right 3% of the hull, 24% deep), 0 holes; right fills 99% of its hull, 1.32 wide per tall, no notches, 0 holes; top fills 92% of its hull, 1.59 wide per tall, 4 notches (top-left 1% of the hull, 15% deep; bottom-left 1% of the hull, 15% deep; top-right 1% of the hull, 15% deep; bottom-right 1% of the hull, 15% deep), 0 holes.
+Form (advisory) nose: 1.7 cm³ solid, 50.7% of axis-aligned box, volume centroid 54% up, largest planar face 133 mm². Approx. silhouette fill front/right/top 68/83/89%. Outline (the silhouette's shape): front fills 98% of its hull, 1.08 wide per tall, no notches, 0 holes; right fills 99% of its hull, 0.83 wide per tall, no notches, 0 holes; top fills 99% of its hull, 1.30 wide per tall, no notches, 0 holes.
+Form (advisory) eye1: 0.7 cm³ solid, 39.5% of axis-aligned box, volume centroid 54% up, largest planar face 79 mm². Approx. silhouette fill front/right/top 76/65/76%. Outline (the silhouette's shape): front fills 99% of its hull, 0.91 wide per tall, no notches, 0 holes; right fills 99% of its hull, 1.00 wide per tall, no notches, 0 holes; top fills 99% of its hull, 0.91 wide per tall, no notches, 0 holes.
+Form (advisory) eye2: 0.7 cm³ solid, 39.5% of axis-aligned box, volume centroid 54% up, largest planar face 79 mm². Approx. silhouette fill front/right/top 76/65/76%. Outline (the silhouette's shape): front fills 99% of its hull, 0.91 wide per tall, no notches, 0 holes; right fills 99% of its hull, 1.00 wide per tall, no notches, 0 holes; top fills 99% of its hull, 0.91 wide per tall, no notches, 0 holes.
+wrote a.png (4 views, drawn on the CPU in 133 ms)
+Form (advisory) nose: 1.7 cm³ solid, 50.7% of axis-aligned box, volume centroid 54% up, largest planar face 133 mm². Approx. silhouette fill front/right/top 68/83/89%. Outline (the silhouette's shape): front fills 98% of its hull, 1.08 wide per tall, no notches, 0 holes; right fills 99% of its hull, 0.83 wide per tall, no notches, 0 holes; top fills 99% of its hull, 1.30 wide per tall, no notches, 0 holes.
+Form (advisory) eye1: 0.7 cm³ solid, 39.5% of axis-aligned box, volume centroid 54% up, largest planar face 79 mm². Approx. silhouette fill front/right/top 76/65/76%. Outline (the silhouette's shape): front fills 99% of its hull, 0.91 wide per tall, no notches, 0 holes; right fills 99% of its hull, 1.00 wide per tall, no notches, 0 holes; top fills 99% of its hull, 0.91 wide per tall, no notches, 0 holes.
+Form (advisory) eye2: 0.7 cm³ solid, 39.5% of axis-aligned box, volume centroid 54% up, largest planar face 79 mm². Approx. silhouette fill front/right/top 76/65/76%. Outline (the silhouette's shape): front fills 99% of its hull, 0.91 wide per tall, no notches, 0 holes; right fills 99% of its hull, 1.00 wide per tall, no notches, 0 holes; top fills 99% of its hull, 0.91 wide per tall, no notches, 0 holes.
+wrote e.png (4 views, drawn on the CPU in 305 ms)

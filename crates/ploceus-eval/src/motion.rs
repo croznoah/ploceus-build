@@ -1558,6 +1558,8 @@ const PUSH_SNAP_DEPTH: f64 = 1.0;
 const SNAP_STRAIN_MAX: f64 = 0.08;
 /// Travel near the modelled pose sampled finely (a catch engages there), mm, and the step.
 const NEAR: f64 = 15.0;
+/// How near a stop (mm of travel) a catch passed on the way to it may lie: a latch at the end.
+const AT_STOP: f64 = 6.0;
 const FINE: f64 = 0.375;
 
 /// Wheels: parts turning on a level hinge axis that reach the floor (the design's lowest
@@ -1736,8 +1738,13 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
     let du = FINE / travel_per_unit(j, solid);
     let mut vals: Vec<f64> = (0..=steps).map(|k| r0 + coarse * k as f64).collect();
     let n_fine = (NEAR / FINE).ceil() as usize;
-    for k in 1..=n_fine {
-        for v in [home + du * k as f64, home - du * k as f64] {
+    // (Close to its ends as well, where it comes to rest: a lid printed open has its latch
+    // there. All the way round has no ends.)
+    let stops = !j.endless && j.follows.is_none() && !(j.turns() && r1 - r0 > 359.0);
+    let n_stop = if stops { (AT_STOP / FINE).ceil() as usize } else { 0 };
+    let windows = [(home, n_fine), (r0, n_stop), (r1, n_stop)];
+    for (e, n) in windows {
+        for v in (1..=n).flat_map(|k| [e + du * k as f64, e - du * k as f64]) {
             if v > r0 && v < r1 {
                 vals.push(v);
             }
@@ -1745,7 +1752,7 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
     }
     vals.sort_by(f64::total_cmp);
     vals.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
-    let near_end = |v: f64| (v - home).abs() <= du * n_fine as f64 + 1e-9;
+    let within = |a: f64, b: f64| windows.iter().any(|&(e, n)| n > 0 && [a, b].iter().all(|v| (v - e).abs() <= du * n as f64 + 1e-9));
     // Runs of steps where it overlaps: from, to, worst volume, where, thickest.
     let mut hits: Vec<(String, f64, f64, f64, Vec3, f64, String)> = Vec::new();
     let mover = Swept { solid, name: &j.part };
@@ -1762,7 +1769,7 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
             // A catch passed near the modelled pose, free on both sides of it: a snap.
             let free_sides = ka > 0 && kb + 1 < vals.len();
             let straddles = free_sides && vals[ka - 1] < home && vals[kb + 1] > home;
-            let in_window = free_sides && near_end(vals[ka - 1]) && near_end(vals[kb + 1]);
+            let in_window = free_sides && within(vals[ka - 1], vals[kb + 1]);
             if in_window && !straddles && thin <= SNAP_DEPTH {
                 model.notes.push(crate::Note::new("N0300", format!(
                     "motion: {}: snaps past `{name}`: from {}{u} to {}{u} it passes through {} mm of it ({at}), free on both sides: something must bend that far each time it opens and closes (see Snap fits in ploceus-assembly: a 30 to 45 degree lead-in where they meet, an arm long enough to bend that far)",
@@ -2773,7 +2780,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
                     spans[j],
                 )
                 .fix(if bought.is_some() {
-                    "make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid".to_string()
+                    "make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid. If it bends its way in (a zip tie, a strap, a cable), say so: `part … reference soft`".to_string()
                 } else {
                     "make a way in where it stops: a separate pin pushed in from the end, an open-sided (C-shaped) knuckle that snaps on, or a lip it slides past; or, if they are printed together already assembled (print in place), keep every gap between them at least 0.3 mm, stand every part on the bed (z = 0) or on another's faces sloped 45 degrees or more, and never across a flat gap (a flat face over a 0.3 mm gap fuses as it prints). If they print better lying on another side, say so on both parts: `print: -y`".to_string()
                 }),

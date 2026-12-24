@@ -109,6 +109,7 @@ load 30 N on bar.body.side(+z) within x 80..100   // only that stretch of the fa
 load 20 N at hook.tip toward -z              // a force at a point or a face's middle
 load 5 N at {x: 9, y: 0, z: 4} on pinion toward -x   // at a point of one part, where others are near it (a gear's tooth)
 load 2 kg on shelf.top                       // a weight, spread over the face, down
+load 60 N on wheel.tyre.side toward +y       // a round side is one face: say which way it pushes
 pressure 0.2 MPa on tank.cavity.walls        // pushes into the faces
 torque 2 N*m on shaft.end around +z          // axis: the face's normal if left out
 gravity                                      // the made parts' own weight (`gravity toward -y`)

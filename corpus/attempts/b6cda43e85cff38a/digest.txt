@@ -1,0 +1,143 @@
+Compression spring, stainless 0.8x7.1x10.5
+  size:      wire 0.8, outside 7.1, free l 10.5, solid l 4.4, short l 5.1, rod d 5, hole d 7.7 mm, coils 5.5, rate 4.095 N/mm, force 22 N
+  source:    Federnfabrik Schmid, Normfedern catalogue 2019 (Baumann / DIN 2098 style), pp.20-27; https://federnfabrikschmid.com/assets/images/products/Federnfabrik-Schmid_Normfedern_Katalog.pdf
+  note:      Named wire x outside x free length. rate is in N/mm; short_l is as short as it may be pressed, at force_n. It goes in a hole of hole_d or over a rod of rod_d.
+  buy it:    hardware 0.8x7.1x10.5 stainless spring x1 at part.hole
+  model it:  part it reference { body = std.compression_spring_stainless("0.8x7.1x10.5") }
+  sizes:     0.2x1.2x2, 0.2x1.2x2.8, 0.2x1.2x3.9, 0.2x1.2x5.5, 0.2x1.2x7.8, 0.2x1.4x2.3, 0.2x1.4x3.2, 0.2x1.4x4.6, 0.2x1.4x6.5, 0.2x1.4x9.3, 0.2x1.8x3, 0.2x1.8x4.4, 0.2x1.8x6.4, 0.2x1.8x9.2, 0.2x1.8x13.3, 0.2x2.2x4, 0.2x2.2x5.9, 0.2x2.2x8.7, 0.2x2.2x12.6, 0.2x2.2x18.3, 0.2x2.7x5.4, 0.2x2.7x8.2, 0.2x2.7x12.4, 0.2x2.7x17.9, 0.2x2.7x26.2, 0.25x1.4x2.4, 0.25x1.4x3.3, 0.25x1.4x4.7, 0.25x1.4x6.6, 0.25x1.4x9.4, … (374 in all: --all)
+the catalogue has nothing for `0.8x7.1x22.5 stainless spring`. `ploceus hardware` lists what it has
+Compression spring, stainless 0.8x7.1x10.5
+  size:      wire 0.8, outside 7.1, free l 10.5, solid l 4.4, short l 5.1, rod d 5, hole d 7.7 mm, coils 5.5, rate 4.095 N/mm, force 22 N
+  source:    Federnfabrik Schmid, Normfedern catalogue 2019 (Baumann / DIN 2098 style), pp.20-27; https://federnfabrikschmid.com/assets/images/products/Federnfabrik-Schmid_Normfedern_Katalog.pdf
+  note:      Named wire x outside x free length. rate is in N/mm; short_l is as short as it may be pressed, at force_n. It goes in a hole of hole_d or over a rod of rod_d.
+  buy it:    hardware 0.8x7.1x10.5 stainless spring x1 at part.hole
+  model it:  part it reference { body = std.compression_spring_stainless("0.8x7.1x10.5") }
+  sizes:     0.2x1.2x2, 0.2x1.2x2.8, 0.2x1.2x3.9, 0.2x1.2x5.5, 0.2x1.2x7.8, 0.2x1.4x2.3, 0.2x1.4x3.2, 0.2x1.4x4.6, 0.2x1.4x6.5, 0.2x1.4x9.3, 0.2x1.8x3, 0.2x1.8x4.4, 0.2x1.8x6.4, 0.2x1.8x9.2, 0.2x1.8x13.3, 0.2x2.2x4, 0.2x2.2x5.9, 0.2x2.2x8.7, 0.2x2.2x12.6, 0.2x2.2x18.3, 0.2x2.7x5.4, 0.2x2.7x8.2, 0.2x2.7x12.4, 0.2x2.7x17.9, 0.2x2.7x26.2, 0.25x1.4x2.4, 0.25x1.4x3.3, 0.25x1.4x4.7, 0.25x1.4x6.6, 0.25x1.4x9.4, … (374 in all: --all)
+ratchet_tensioner: clothes line ratchet: 20 mm drum, crank handle, release lever
+built in 978 ms, 5 parts, 3 errors, 10 warnings; 9 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0341 winch.arm, E0641 base, E0641 winch.knob_bolt, W0529 base.axle, W0510 winch.knob_bolt, W0510 winch.knob_head and 5 more (each with its fix under `problems` at the end)
+
+part base (ASA): 100 x 49 x 90 mm (x -64..36, y -49..0, z -36..54), 80,828.4 mm³, 62 faces, 6 holes or loops through
+  (11 more features built; --detail base lists them)
+
+part winch (ASA): 50 x 40.2 x 50 mm (x -25..25, y -48.6..-8.4, z -25..25), 24,269.6 mm³, 74 faces, 2 holes or loops through
+  arm        polygon(…, …, …, …, …, …, h: s_front - s_arm)              FAILED (see problems)
+  (7 more features built; --detail winch lists them)
+
+part pawl (ASA): 90.9 x 18 x 22.6 mm (x -91..-0.1, y -26.4..-8.4, z 17.4..40), 9,210 mm³, 23 faces, 1 hole or loop through
+  (6 more features built; --detail pawl lists them)
+
+part knob (ASA): 26.096 x 44 x 26.096 mm (x -13.048..13.048, y -93..-49, z -73.048..-46.952), 17,231.8 mm³, 6 faces, 1 hole or loop through
+  (3 more features built; --detail knob lists them)
+
+part line (reference): 130 x 3 x 3 mm (x 0..130, y -35.5..-32.5, z -13.05..-10.05), 918.9 mm³, 3 faces
+  run  cylinder d3 h130 at … along +x        +918.9 mm³  [x 0..130, y -35.5..-32.5, z -13.05..-10.05]
+
+checks
+  pass  safety_factor(base, case: hold) >= 2  (safety_factor(base, case: hold) is 6.12 (against the layer bond: 4.41 MPa of tension across the layers, ASA holds 27 MPa; peak 4.64 MPa at (-22.2, -8, 26.2)) in case hold [FEA: 49,964 quadratic tets, 740 ms; fine FEA: the quick one could not answer]; … [more: --detail all]
+  pass  safety_factor(pawl, case: hold) >= 2  (safety_factor(pawl, case: hold) is 2.63 (against yield 40 MPa along the part, by beam bending: the section through (-8.5, -12.4, 27.9) (5.47 x 8 mm, 43.8 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 15.2 MPa at … [more: --detail all]
+  pass  safety_factor(winch, case: hold) >= 2  (safety_factor(winch, case: hold) is 9.7 (against ASA yield 39.9 MPa in the peak's direction; peak 4.12 MPa at (0, -16.4, 22)) in case hold [FEA: 10,933 quadratic tets, 250 ms; it is not a clean beam, plate or pressure vessel (`winch.bore` faces … [more: --detail all]
+  skip  safety_factor(winch, case: crank) >= 2  (load case `crank` does not both load and hold `winch`)  [C0303]
+  pass  safety_factor(pawl, case: release) >= 2  (safety_factor(pawl, case: release) is 2.22 (against yield 40 MPa along the part, by beam bending: the section through (-39.4, -12.4, 27.4) (8 x 10 mm, 80 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 18 MPa at … [more: --detail all]
+  pass  single_solid(base)  [C0101]
+  pass  single_solid(winch)  [C0101]
+  pass  single_solid(pawl)  [C0101]
+  pass  single_solid(knob)  [C0101]
+  pass  min_wall(winch) >= 2.4  (min_wall(winch) is 2.7 mm, between `drum.side(4)` and `bore.side(4)` near (-4, -36.2, 7.7))  [C0201]
+note[N0311] mechanism: driven by `winch` from 0° to 360°, round and round; `pawl` ranges 0° to 6.6°; turns back at 6.2° at `winch` = 176°, -131.6° at `winch` = … [more: --detail N0311]
+note[N0300] motion: `winch` hinge about +y through (0, 0, 0), 0..360° (with `pawl` following in steps, 6.6° a turn): moves freely, hits nothing
+note[N0200] screws: M8 through `base.axle` x1 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M5 through `base.screws` x4 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M6 through `winch.knob_bolt` x1 go into nothing in the design (as screws into a wall should)
+note[N0201] hardware: M8x50 hex head screw screws into captive nuts in `base.axle_nut`: the nut's middle is 3.4 mm below the hole's face and the screw passes 43.2 mm beyond it
+note[N0201] hardware: 1x M8x50 hex head screw at `winch.bore`: length not checked (`winch.bore` is a plain d14.6 hole, much wider than an M8; cut it `hole(M8 … [more: --detail N0201]
+note[N0201] hardware: 1x M8 hex nut at `base.axle_nut`: pocket opens +y; screw `base.axle` enters from the same (+y) side
+note[N0201] hardware: 1x M8 large washer (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: M5x16 socket head screw screws into captive nuts in `base.pin_nut`: the nut's middle is 2.4 mm below the hole's face, the head's seat 6 mm below it and the screw passes 17.3 mm beyond it
+note[N0201] hardware: 1x M5x16 socket head screw at `base.pin`: 16 mm long from its seat, 6 mm down; held by the captive nuts in `base.pin_nut`
+note[N0201] hardware: 1x M5 hex nut at `base.pin_nut`: pocket opens +y; screw `base.pin` enters from the same (+y) side
+note[N0201] hardware: 1x M5 large washer (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x M6x45 hex head screw at `winch.knob_bolt`: 45 mm long from under the head; bites into nothing in the design, its tip 2.6 mm out past the far side of the 42.4 mm stack it passes through
+note[N0201] hardware: 1x M6 lock nut (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x M6 washer (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 4x 5 x 50 mm countersunk stainless wood screw at `base.screws`
+note[N0202] bill of materials: make base (86.5 g ASA, 80.8 cm³), winch (26 g ASA, 24.3 cm³), pawl (9.9 g ASA, 9.2 cm³), knob (18.4 g ASA, 17.2 cm³); buy M8x50 … [more: --detail N0202]
+note[N0110] gaps between parts: `base` to `winch` 0.14 mm at the closest, near (1.3, -25.3, -7.1); `base` to `pawl` 0.2 mm at the closest, near (-34.8, -14.9, … [more: --detail N0110]
+note[N0101] hollows open to the top with nothing modelled in them: `base.seat` 8.2 x 8.2 x 10 mm. If one holds something, compare its real size with these, or … [more: --detail N0101]
+note[N0604] print: `base` lies on its +y side (`print: +y`): 100 x 90 x 49 mm, 8567.6 mm² on the bed; needs no support; bridges `axle_nut.floor` 13.3 mm, … [more: --detail N0604]
+note[N0604] print: `winch` lies on its -y side (`print: -y`): 50 x 50 x 40.2 mm, 1334.4 mm² on the bed; needs support under 1 face (282.2 mm²): `wheel.top` a … [more: --detail N0604]
+note[N0604] print: `pawl` lies on its +y side (`print: +y`): 90.9 x 22.6 x 18 mm, 891.9 mm² on the bed; needs support under 1 face (7.1 mm²): `nub.side` … [more: --detail N0604]
+note[N0604] print: `knob` lies on its -y side (`print: -y`): 26.1 x 26.1 x 44 mm, 213.6 mm² on the bed; needs support under 1 face (165.8 mm²): … [more: --detail N0604]
+note[N0602] material: `base` ASA 86.5 g solid, about 32.3 g printed, 12.54 m of filament; `winch` ASA 26 g solid, about 13 g printed, 5.06 m of filament; … [more: --detail N0602]
+note[N0600] structural: `pawl` case hold, FEA: 19,667 quadratic tets, 392 ms: deflection 0.255 mm at (-0.1, -11.9, 21.6) toward (-0.622, 0.002, -0.783); stress … [more: --detail N0600]
+note[N0600] structural: `winch` case hold, FEA: 10,933 quadratic tets, 250 ms: deflection 0.0263 mm at (0, -8.4, 25) toward (0.962, 0.06, 0.267); stress 4.12 … [more: --detail N0600]
+note[N0600] structural: `base` case hold, FEA: 49,964 quadratic tets, 740 ms: deflection 0.0802 mm at (-24.5, -16.8, 27.4) toward (-0.889, -0.458, -0.024); … [more: --detail N0600]
+note[N0600] structural: `pawl` case release, FEA: 6,184 quadratic tets, 160 ms: deflection 2.15 mm at (-90.8, -26.4, 36.5) toward (-0.155, -0.153, -0.976); … [more: --detail N0600]
+note[N0703] balance: `winch` with `knob` (44.406 g) turns about the y axis through (0, 0, 0): centre of mass (0, -46.6, -25) at 25 mm from the axis, inertia … [more: --detail N0703]
+note[N0703] balance: `pawl` (9.855 g) turns about the y axis through (-30, 0, 27.4): centre of mass (-54.2, -14.4, 29.8) at 24.3 mm from the axis, inertia … [more: --detail N0703]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material ASA; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case hold: 3 loads, 3 supports; the loads add up to 127.174 N toward -x
+    force 127.174 N over pawl.strut.side(face) (39.6 mm², 1 face) toward -x on `pawl`
+    force 127.174 N at (0, -12.4, 23) toward +x on `winch`
+    force 127.174 N over base.pivot.side(4) (297.2 mm², 1 face) toward -x on `base`
+    fixed base.screws on `base` (729.7 mm², 8 faces, facing -y)
+    fixed pawl.bore on `pawl` (286.5 mm², 1 face, facing several ways)
+    fixed winch.bore on `winch` (2,737.1 mm², 3 faces, facing +y)
+  case crank: 0 loads, 1 support
+    fixed winch.wheel on `winch` (2,993.9 mm², 50 faces, facing +y)
+  case release: 1 load, 1 support; the loads add up to 60 N toward -z
+    force 60 N over pawl.pad (361.5 mm², 3 faces) toward -z on `pawl`
+    fixed pawl.bore on `pawl` (286.5 mm², 1 face, facing several ways)
+
+problems
+error[E0341] winch.arm: the corner radii at points 2 and 3 do not fit on the 11 mm segment between them
+  --> design.weave:49:16
+   |  arm    = add polygon([-19, -8], [-11, -crank_r, 10.9], [-11, -crank_r - 11, 10.9], [11, -crank_r - 11, 10.9], [11, -crank_r], [19, -8], h: s_front - s_arm) at {x: 0, y: -s_arm, z: 0} along -y
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / 2)` keeps a radius in step with a side a param sets
+error[E0641] the point (0, -36, 0) is 4.5 mm from the nearest part, `base` (its surface is nearest at (-0.3, -36, -4.5))
+  --> design.weave:98:16
+   |  load pull at {x: 0, y: -36, z: 0} on base toward +x
+   |               ^^^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`base.<feature>.<face>`)
+error[E0641] `winch.knob_bolt`: `winch.knob_bolt` has no faces left in the finished part (a later feature removed them)
+  --> design.weave:105:17
+   |  load 100 N on winch.knob_bolt toward +x
+   |                ^^^^^^^^^^^^^^^
+   = fix: name a face that is still there (the digest lists each feature)
+   = may only come from `winch.arm` failing: fix that first, then look at this again
+warning[W0529] base.axle: the M8 screw holes `base.axle` come out of the part through `axle_nut.floor`, at 180 deg to the screw: a nut, a screw head or the surface it screws into cannot sit flat there (`axle_nut.floor` faces +y)
+  --> design.weave:31:6
+   = fix: end the holes on a face square to them: move them clear of the slope, or give them a flat seat (a counterbore down to flat material, or a boss with a flat face)
+warning[W0510] winch.knob_bolt: `knob_bolt` does not change the part
+  --> design.weave:51:3
+   = fix: the cutter misses the body: it cuts x -3.3..3.3, y -59.6..-39.6, z -63.3..-56.7, and the part is at x -25..25, y -48.6..-8.4, z -25..25. Check `on`/`at` and the depth
+   = may only come from `winch.arm` failing: fix that first, then look at this again
+warning[W0510] winch.knob_head: `knob_head` does not change the part
+  --> design.weave:52:3
+   = fix: the cutter misses the body: it cuts x -6.004..6.004, y -44.8..-40.6, z -65.2..-54.8, and the part is at x -25..25, y -48.6..-8.4, z -25..25. Check `on`/`at` and the depth
+   = may only come from `winch.arm` failing: fix that first, then look at this again
+warning[W0751] pawl: `pawl` lying on its +y side needs support under 7.1 mm²: `nub.side` overhangs at 63 deg from upright (50 prints), 7.1 mm² at [x -53.8..-50.5, y -11.5..-10, z 19.9..22.4]
+  --> design.weave:56:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0755] pawl: the sharp bottom edges of `pawl` on the bed (`hub.bottom`) flare out about 0.2 mm in the first layer (elephant foot), and 2 edges have another part beside them closer than 0.3 mm: `strut` edge 0.1 mm from `winch` at (-0.1, -8.4, 21.6), `bore` edge 0.2 mm from `base` at (-24.4, -8.4, 28.1); at the nearest the flare closes the gap, so the fit binds (`hub.bottom` faces +y)
+  --> design.weave:56:6
+   = fix: chamfer the bottom edges: `foot = chamfer edges(hub.bottom, [strut, bore]) 0.4` (tried: it builds, but then the check fails here (safety_factor(pawl, case: release) >= 2), so adapt it) as the part's last line
+   = may only come from `winch.arm` failing: fix that first, then look at this again
+warning[W0752] knob: `knob` lying on its -y side bridges too far: `recess.opening` a flat underside bridging 15.9 mm, more than the 15 mm the material spans, 165.8 mm² at [x -8..8, y -82, z -68..-52] (`recess.opening` faces -y)
+  --> design.weave:65:6
+   = fix: print it on its +y side, `part knob print: +y {` (tried: it builds) (0 mm² of support there), or narrow the opening to 15 mm or less, or add a rib across it
+warning[W0584] base.axle_nut: the nut in `base.axle_nut` sits in a pocket open toward the M8x50 hex head screw screw's head: tightening pulls it out
+  --> design.weave:82:1
+   = fix: open the pocket on the far face from the head, or load the nut from the side under a roof: `nut_trap(M8, side_load: +x, roof: 1.6)`
+warning[W0584] base.axle_nut: the M8 hex nut pocket `base.axle_nut` opens +y, the same side a screw enters from: tightening a pulling screw can pull the nut toward its open side
+  --> design.weave:83:1
+   = fix: open the nut pocket on the far face from the screw head, or trap the nut from the side (for a pushing clamp screw, open toward the pad/workpiece instead)
+warning[W0584] base.pin_nut: the nut in `base.pin_nut` sits in a pocket open toward the M5x16 socket head screw screw's head: tightening pulls it out
+warning[W0584] base.pin_nut: the M5 hex nut pocket `base.pin_nut` opens +y, the same side a screw enters from: tightening a pulling screw can pull the nut toward its open side
+summarised: the full digest is 22046 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 10 warnings; 9 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0341] winch.arm; fix: make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / …; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 53 ms)

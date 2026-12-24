@@ -931,3 +931,17 @@ What it turned up, now fixed (`agent_wishes.rs`):
 - Silent: a second `at` on one line replaced the first.
 
 Left: a check for a clip pushed on a round bar, and for whether a clamp or wedge slips; ratchets and pawls; a tilted working frame; loads handed from part to part through an assembly; the net force and torque of a load case in its note.
+
+## Agent round r7 (agent-r7, Opus 5.6 medium, 2026-12-23): 14/14 pass
+
+New prompts from a curtain ring to an orrery; judged by eye, every designer interviewed. Mean 209 s, slowest 460 s, $12.42 ($0.89 each), against 327 s in r6.
+
+What it turned up, now fixed (`agent_wishes.rs`, `dynamics/mesh.rs`):
+
+- Wrong pass, dangerous: a vent was counted at its full size though a baffle just behind it left far less room. An LED driver's case passed its cooling check; it is 96.5 °C on the board, over the 85 °C asked for. A vent now counts at its narrowest section.
+- Wrong failure: `check cycle` found a collision 4.3 mm deep in free space. Where a mesh has a sliver folded over, the nearest surface does not say which side a point is on; there the check now counts the surface crossed on the way out.
+- Missed: a latch that snaps in the last 3 degrees of its hinge's range fell between two steps.
+- False warnings: nuts in pockets placed by hand (W0685, W0584), bridges measured the long way (W0752), a screwdriver path for a hex head in its trap (W0522), a clamp's `nose` and `ear` taken for a figure (W0599), a `reference fixed` pole let go (N0303).
+- Suggestions that do not work: a load line with `on` twice, a round face without its direction, a 1 mm screw, a gear chamfer too large for ten teeth, a move for one side of a ring of holes.
+
+Left: a check for ratchets; a clip pushed on a round bar; friction (does a clamp slip); an answer for the strength of a deck with many holes; variants that switch parts on and off; whether a thing floats; `studio` pictures leave out `reference` parts without a word; W0526 on a knuckle that a later web joins; engraved letters listed as basins.

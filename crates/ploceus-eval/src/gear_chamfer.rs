@@ -23,14 +23,15 @@ pub(crate) fn arg(a: &mut Args, m: f64, h: f64, s: Span) -> R<f64> {
     Ok(c)
 }
 
-
 /// The `chamfer:` to offer a gear whose digest line is `summary` (its module read from it) and
 /// whose feature stands `height` tall: `want` (two layers, 0.4 mm), cut down to what `arg`
 /// takes for that gear, so the offered line builds.
 pub(crate) fn fitting(r: &crate::FeatureReport, want: f64) -> f64 {
     let m = r.summary.split_whitespace().find_map(|w| w.strip_prefix('m').and_then(|x| x.trim_end_matches(',').parse::<f64>().ok())).unwrap_or(f64::INFINITY);
     let h = r.extent.map_or(f64::INFINITY, |(lo, hi)| hi.z - lo.z);
-    let most = (0.3 * m).min(0.45 * h);
+    // (Few teeth, thinned for play, have a root too narrow for the full bevel.)
+    let few = r.summary.split_once(" teeth").and_then(|x| x.0.rsplit(' ').next()?.parse::<u32>().ok()).is_some_and(|z| z < 12);
+    let most = ((if few { 0.2 } else { 0.3 }) * m).min(0.45 * h);
     let c = want.min(most);
     // Down to a tenth (or a hundredth for very fine gears), never up past the limit.
     let c = if c >= 0.1 { (c * 10.0 + 1e-9).floor() / 10.0 } else { (c * 100.0 + 1e-9).floor() / 100.0 };

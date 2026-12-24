@@ -1,0 +1,27 @@
+built in 3294 ms, 9 parts, 1 error, 6 warnings (3 accepted); 6 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0515 body.pinch, W0751 jaw, W0753 jaw, W0522 barrel.hole_b, W0751 barrel, W0584 bar_knob.nut and 1 more (each with its fix under `problems` at the end)
+  pinch       hole d5.5 (M5 clearance)              FAILED (see problems)
+note[N0201] hardware: M5x40 hex bolt screws into captive nuts in `bar_knob.nut`: the nut's middle is 31.9 mm below the hole's face and the screw passes 5.8 mm beyond it
+note[N0201] hardware: 1x M5x40 hex bolt at `barrel.hole_b`: 40 mm long from under the head; held by the captive nuts in `bar_knob.nut`
+note[N0201] hardware: 1x M5x45 hex bolt at `jaw.hinge`: 45 mm long from under the head; bites into nothing in the design, its tip 9 mm out past the far side of the 36 mm stack it passes through
+note[N0201] hardware: 1x M5 nylon lock nut, on the hinge bolt (not placed: add `at part.holes` to check it against the holes it goes in)
+error[E0515] body.pinch: `trap.floor` is where the cut comes out of the part, so there is no face there (`trap.floor` faces +z)
+warning[W0584] bar_knob.nut: the nut in `bar_knob.nut` sits in a pocket open toward the M5x40 hex bolt screw's head: tightening pulls it out
+end: 1 error, 6 warnings; 6 checks pass; first error[E0515] body.pinch; fix: did you mean `trap.opening` (not tried in time, so build it to check)? (the cut's closed end) (`trap.opening` faces -z); all of them, with fixes, under `problems` above
+bike_light_mount: Tool-free handlebar mount for a round 24 mm torch, swing-bolt clamp on a 31.8 mm bar
+built in 187 ms, 9 parts, 1 error, 6 warnings (3 accepted); 6 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0515] body.pinch: `trap.floor` is where the cut comes out of the part, so there is no face there (`trap.floor` faces +z)
+  --> design.weave:43:38
+   |  pinch  = cut hole(M5 clearance) on trap.floor through
+   |                                     ^^^^^^^^^^
+   = fix: did you mean `trap.opening` (not tried in time, so build it to check)? (the cut's closed end) (`trap.opening` faces -z)
+warning[W0751] jaw: `jaw` lying on its -x side needs support under 233.1 mm²: `slot_c.side(+x)` a flat underside sticking out 11 mm over nothing (held at one end only, so it is no bridge), 118 mm² at [x 2.9, y 35..46, z -13..-1]; `knuckles.bottom[1]` a flat underside sticking out 13.1 mm over nothing (held at one end only, so it is no bridge), 115.1 mm² at [x 9.3, y -35.5..-21.9, z -6.8..6.5] (`slot_c.side(+x)` faces -x)
+warning[W0753] jaw: `jaw` lying on its -x side has round holes lying level that are too big to bridge: `seat.side` a d14 hole lying level: its top arc sags past 10 mm, 8.4 mm² at [x 4.3..7, y 35..40.5, z -13..-11.5]
+warning[W0522] barrel.hole_b: no straight screwdriver path to `barrel.hole_b` (copy 1): `barrel` itself is in the way 6.512 mm out from the hole
+warning[W0751] barrel: `barrel` lying on its -x side needs support under 71.7 mm²: `head.side(1)` overhangs at 60 deg from upright (50 prints), 35.8 mm² at [x 2.4..4.7, y 35..39.1, z 13..21]; `head.side(6)` overhangs at 60 deg from upright (50 prints), 35.8 mm² at [x 2.4..4.7, y 30.9..35, z 13..21] (`head.side(1)` faces -x tilted 30° toward -y, `head.side(6)` faces -x tilted 30° toward +y)
+warning[W0584] bar_knob.nut: the nut in `bar_knob.nut` sits in a pocket open toward the M5x40 hex bolt screw's head: tightening pulls it out
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+wrote s.png (1 view, drawn on the CPU in 177 ms)
+wrote a.png (1 view, drawn on the CPU in 121 ms)

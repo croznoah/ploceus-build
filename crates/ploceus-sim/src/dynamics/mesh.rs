@@ -403,6 +403,9 @@ pub struct Collider {
     face_n: Vec<Vec3>,
     vert_n: Vec<Vec3>,
     edge_n: HashMap<(u32, u32), Vec3>,
+    /// Corners and edges where the surface nearly doubles back on itself.
+    vert_fold: Vec<bool>,
+    edge_fold: std::collections::HashSet<(u32, u32)>,
     /// Sample points on the surface (local coordinates).
     pub samples: Vec<Vec3>,
     /// Each sample's outward pseudo-normal and the cosine of the widest angle a touching
@@ -463,6 +466,9 @@ impl Collider {
                 *e = e.max(a);
             }
         }
+        const FOLD: f64 = 1.3; // rad: faces over 150° apart
+        let vert_fold: Vec<bool> = vert_cone.iter().map(|&a| a > FOLD).collect();
+        let edge_fold = edge_cone.iter().filter(|e| *e.1 > FOLD).map(|e| *e.0).collect();
         const SLACK: f64 = 0.35; // rad, about 20°
         let cone = |a: f64| (a + SLACK).min(1.55).dcos();
         let mut samples = mesh.positions.clone();
@@ -478,7 +484,7 @@ impl Collider {
             }
         }
         let sboxes: Vec<Aabb> = samples.iter().map(|&p| Aabb { lo: p, hi: p }).collect();
-        Collider { tris: Bvh::build(&boxes), face_n, vert_n, edge_n, sample_bvh: Bvh::build(&sboxes), samples, sample_normals, bounds, mesh }
+        Collider { tris: Bvh::build(&boxes), face_n, vert_n, edge_n, vert_fold, edge_fold, sample_bvh: Bvh::build(&sboxes), samples, sample_normals, bounds, mesh }
     }
 
     /// The tree over the sample points, each node as a ball that holds its points, and the
@@ -525,8 +531,46 @@ impl Collider {
         let d = d2.sqrt();
         let off = p - q;
         let inside = off.dot(pn) < 0.0;
+        // Where the surface doubles back on itself (a knife edge, a sliver folded over in the
+        // mesh) the sum of the normals says nothing: count the surface crossed on the way out.
+        let folded = match f {
+            Feature::Face => false,
+            Feature::Vertex(k) => self.vert_fold[idx[k as usize] as usize],
+            Feature::Edge(k) => {
+                let (i, j) = (idx[k as usize], idx[(k as usize + 1) % 3]);
+                self.edge_fold.contains(&(i.min(j), i.max(j)))
+            }
+        };
+        let inside = if folded && d > 1e-9 { self.crossed_odd(p) } else { inside };
         let normal = if d > 1e-9 { if inside { -off / d } else { off / d } } else { pn };
         Some(SurfacePoint { dist: if inside { -d } else { d }, point: q, normal, triangle: t })
+    }
+
+    /// Whether the way from `p` along +x crosses the surface an odd number of times. (An edge
+    /// two triangles share is worked out from the same two corners in both, so it counts once.)
+    fn crossed_odd(&self, p: Vec3) -> bool {
+        if !self.bounds.contains(p) {
+            return false;
+        }
+        let mut near = Vec::new();
+        self.tris.query_box(&Aabb { lo: p, hi: Vec3 { x: self.bounds.hi.x, ..p } }, &mut near);
+        let mut odd = false;
+        for t in near {
+            let c = self.mesh.tri(t as usize);
+            let mut hit = false;
+            for k in 0..3 {
+                let (a, b) = (c[k], c[(k + 1) % 3]);
+                let (a, b) = if (a.y, a.z, a.x) <= (b.y, b.z, b.x) { (a, b) } else { (b, a) };
+                if (a.y > p.y) != (b.y > p.y) && p.z < a.z + (b.z - a.z) * (p.y - a.y) / (b.y - a.y) {
+                    hit = !hit;
+                }
+            }
+            let n = (c[1] - c[0]).cross(c[2] - c[0]);
+            if hit && n.x != 0.0 && (c[0] - p).dot(n) / n.x > 0.0 {
+                odd = !odd;
+            }
+        }
+        odd
     }
 
     /// Is local point `p` inside the closed mesh?
@@ -546,6 +590,20 @@ impl Collider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_knife_edge_tells_inside_from_outside() {
+        // A wedge 100 long and 1 thick, and points round its edge on both sides.
+        let p = [v3(0.0, 0.0, 0.0), v3(100.0, 0.5, 0.0), v3(100.0, -0.5, 0.0), v3(0.0, 0.0, 10.0), v3(100.0, 0.5, 10.0), v3(100.0, -0.5, 10.0)];
+        let t = vec![[0, 1, 2], [3, 5, 4], [0, 3, 4], [0, 4, 1], [0, 2, 5], [0, 5, 3], [1, 4, 5], [1, 5, 2]];
+        let m = TriMesh { positions: p.to_vec(), triangles: t, ..Default::default() };
+        let m = if m.mass().volume < 0.0 { TriMesh { triangles: m.triangles.iter().map(|t| [t[0], t[2], t[1]]).collect(), ..m } } else { m };
+        let c = Collider::new(m, 0.0);
+        for (q, inside) in [(v3(-1.0, 0.3, 5.0), false), (v3(-1.0, -0.3, 5.0), false), (v3(-0.01, 0.2, 5.0), false), (v3(50.0, 0.0, 5.0), true), (v3(1.0, 0.0, 5.0), true), (v3(1.0, 0.4, 5.0), false)] {
+            assert_eq!(c.contains(q), inside, "{q:?}");
+            assert_eq!(c.nearest(q, 1e9).unwrap().dist < 0.0, inside, "{q:?}");
+        }
+    }
 
     #[test]
     fn mass_of_box_and_sphere() {

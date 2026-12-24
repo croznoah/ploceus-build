@@ -1,0 +1,35 @@
+design cactus_cutter "Cactus cookie cutter, 80 mm cookie, sharp edge down and a broad smooth push plate on top"
+
+param height = 80 in 60..110        // cookie height; everything in the outline scales with it
+param wall = 1.6 in 1.2..2.4        // blade wall above the sharpened band
+param edge = 0.4 in 0.4..0.8        // width of the cutting edge: one 0.4 mm nozzle line
+param depth = 13 in 10..20          // blade below the push plate
+param plate_t = 4 in 3..6           // push plate
+param bevel_h = 6 in 4..8           // height of the sharpened band
+
+let s = height / 80
+// Cookie outline (the inside of the blade), arms at different heights
+let pts = [
+  [-13*s, -40*s, 3*s], [13*s, -40*s, 3*s],
+  [13*s, -8*s, 3*s], [34*s, -8*s, 9*s], [34*s, 24*s, 5.9*s], [22*s, 24*s, 5.9*s], [22*s, 4*s, 4*s], [13*s, 4*s, 4*s],
+  [13*s, 40*s, 12.9*s], [-13*s, 40*s, 12.9*s],
+  [-13*s, -4*s, 4*s], [-22*s, -4*s, 4*s], [-22*s, 14*s, 5.9*s], [-34*s, 14*s, 5.9*s], [-34*s, -16*s, 9*s], [-13*s, -16*s, 3*s]]
+let cactus = polygon(pts)
+// The same outline as seen from below: a shape on a downward face has its y turned round
+let cactus_below = polygon([for p in pts: [p[1], -p[2], p[3]]])
+
+part cutter material PETG color "#4f9d5b" print: flipped {
+  blade   = cactus(grow: wall, h: depth - bevel_h) at {x: 0, y: 0, z: bevel_h}
+  plate   = add rounded_box(88*s, 98*s, h: plate_t, r: 36*s) at {x: 0, y: 0, z: depth}
+  bevel   = add cactus_below(grow: wall, h: bevel_h) on blade.bottom at {x: 0, y: 0} draft atan((wall - edge) / bevel_h)
+  opening = cut cactus(depth: depth + plate_t) at {x: 0, y: 0, z: 0}
+  soft    = fillet edges(plate.top) 1.2
+  under   = fillet edges(plate.bottom, plate) 1.2
+}
+
+fixed cutter.bevel.top
+load 150 N on cutter.plate.top
+check safety_factor(cutter, ignore: [soft, under]) >= 2
+check single_solid(cutter)
+check height(cutter) == depth + plate_t
+check fits_bed(cutter, bed: size(220, 220, 250))

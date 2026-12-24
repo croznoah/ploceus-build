@@ -1,0 +1,76 @@
+wheel: Dishwasher basket wheel: split bush snaps on the axle, wheel clicks over it
+built in 42 ms, 3 parts, 1 error, 1 warning; 6 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 wheel.tyre.side(-y), W0731 wheel.drains (each with its fix under `problems` at the end)
+
+part axle (reference): 56 x 56 x 17 mm (x -28..28, y -28..28, z -3..14), 10,168.3 mm³, 10 faces
+  frame  box 56x56x3 at …            +9,408 mm³  [x -28..28, y -28..28, z -3..0]
+  stub   cylinder d8 h12 at …        +603.2 mm³  [x -4..4, y -4..4, z 0..12]
+  head   cylinder d10 h2 at …        +157.1 mm³  [x -5..5, y -5..5, z 12..14]
+
+part bush (PETG): 16 x 14.375 x 9.6 mm (x -8..8, y -8..6.375, z 1.2..10.8), 587.8 mm³, 19 faces
+  core     cylinder d12.6 h9.6 at …           +1,197 mm³  [x -6.3..6.3, y -6.3..6.3, z 1.2..10.8]
+  flange   cylinder d16 h1.6 at …             +122.2 mm³  [x -8..8, y -8..8, z 1.2..2.8]
+  ridge    cylinder d13.3 h0.8 at …            +11.4 mm³  [x -6.65..6.65, y -6.65..6.65, z 8.7..9.5]
+  lead     cone d13.3/11.8 h1.3 at …            +4.3 mm³  [x -6.65..6.65, y -6.65..6.65, z 9.5..10.11]
+  bearing  cylinder d8.6 h11.6 at …           −557.6 mm³  [x -4.3..4.3, y -4.3..4.3, z 1.2..10.8]
+  gap      polygon 6 points h11.6 at …        −189.5 mm³  [x -4.83..4.83, y 2.5..6.38, z 1.2..10.8]
+
+part wheel (PETG): 38 x 38 x 9 mm (x -19..19, y -19..19, z 1.5..10.5), 6,240.6 mm³, 20 faces, 7 holes or loops through
+  tyre     cylinder d38 h9 at …           +10,207 mm³  [x -19..19, y -19..19, z 1.5..10.5]
+  rim      chamfer 0.8 on 1 edge            −37.7 mm³
+  rim2     chamfer 0.8 on 1 edge            −37.7 mm³
+  dish     tube d31/20.8 at …            −2,282.4 mm³  [x -15.5..15.5, y -15.5..15.5, z 5..10.5]
+  journal  cylinder d12.8 h11 at …       −1,158.1 mm³  [x -6.4..6.4, y -6.4..6.4, z 1.5..10.5]
+  back     cylinder d16.6 h2.4 at …        −122.8 mm³  [x -8.3..8.3, y -8.3..8.3, z 1.5..2.9]
+  front    cylinder d14.3 h10 at …          −63.9 mm³  [x -7.15..7.15, y -7.15..7.15, z 8.5..10.5]
+  drains   cylinder d4 h6 x6               −263.9 mm³  [x -15..15, y -13.26..13.26, z 1.5..5]
+
+checks
+  skip  safety_factor(wheel) >= 2  (nothing loads `wheel`: add what pushes on it and what holds it, `load 20 N at wheel.<feature>.top toward -z` and `fixed wheel.<feature>.<face>`)  [C0303]
+  pass  single_solid(wheel)  [C0101]
+  pass  single_solid(bush)  [C0101]
+  pass  min_wall(wheel) >= 1.6  (min_wall(wheel) is 2.7 mm, between `back.side` and `drains.side[3]` near (-4.8, 8.4, 2))  [C0201]
+  pass  min_wall(bush) >= 1  (min_wall(bush) is 1.6 mm, between `core.bottom` and `flange.top` near (-2.1, -6.4, 2))  [C0201]
+  pass  width(wheel.tyre) == wheel_d  (width(wheel.tyre) is 38 mm)  [C0204]
+  pass  height(wheel.tyre) == wheel_w  (height(wheel.tyre) is 9 mm)  [C0206]
+note[N0300] motion: `wheel` hinge about +z through (0, 0, 1.5), 0..360°: moves freely, hits nothing
+note[N0301] snaps: `bush` comes off `axle` toward -y past a catch 0.5 mm deep: something must bend that far each time it goes on and comes off (see Snap fits in ploceus-assembly: a 30 to 45 degree lead-in where they meet, an arm long enough to bend that far); the likelier part to give, `bush`, is 2.3 mm thick there and runs 8.5 mm along the push before it joins thicker material: bending it 0.5 mm strains it about 2% … [more: --detail N0301]
+note[N0301] snaps: `wheel` comes off `bush` up past a catch 0.36 mm deep: something must bend that far each time it goes on and comes off (see Snap fits in ploceus-assembly: a 30 to 45 degree lead-in where they meet, an arm long enough to bend that far); the likelier part to give, `wheel`, is 4.9 mm thick there and runs 7.3 mm along the push before it joins thicker material: bending it 0.36 mm strains it about 5% … [more: --detail N0301]
+note[N0202] bill of materials: make bush (0.7 g PETG, 0.6 cm³), wheel (7.9 g PETG, 6.2 cm³); not made here (reference) axle
+note[N0110] gaps between parts: `axle` to `bush` 0.3 mm at the closest, near (-3.5, 2.2, 2.8); `axle` to `wheel` 1.5 mm at the closest, near (11.3, -13.7, 0.8); `bush` to `wheel` 0.09 mm at the closest, near (4.2, 4.8, 6.7)
+note[N0610] print: `wheel` (87.3 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `bush` lies on its -z side as modelled: 16 x 14.4 x 9.6 mm, 109.2 mm² on the bed; needs no support
+note[N0604] print: `wheel` lies on its -z side as modelled: 38 x 38 x 9 mm, 747.9 mm² on the bed; needs support under 1 face (87.3 mm²): `back.opening` a flat underside sticking out 1.9 mm over nothing (held at one end only, so it is no bridge), 87.3 mm² at [x -8.3..8.3, y -8.3..8.3, z 2.9]; lying on its +z side it needs 0 mm² (`print: +z`, or `print: auto` to pick)
+note[N0602] material: `bush` PETG 0.7 g solid, about 0.7 g printed, 0.24 m of filament; `wheel` PETG 7.9 g solid, about 5.2 g printed, 1.71 m of filament; in all PETG 6 g, 1.95 m (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0703] balance: `wheel` (7.926 g) runs true: its centre of mass is on its axis, inertia 1695 g·mm² about it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed wheel.journal on `wheel` (225.2 mm², 1 face, facing several ways)
+
+problems
+error[E0641] `wheel.tyre.side(-y)`: `wheel.tyre` has no face `side(-y)`
+  --> design.weave:58:14
+   |  load 60 N on wheel.tyre.side(-y)
+   |               ^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `wheel.tyre.side` (tried: it clears this; then E0642 refuses which way does it push?, so fix that next)? It is the one nearest to facing that way
+warning[W0731] wheel.drains: `drains` leaves only 0.49 mm of wall around `dish` (the hole on the axis of the `wheel` hinge "roll") near (-7.7, 13.1, 5): that thin a wall cracks under the load
+  --> design.weave:50:3
+   |  drains = cut cylinder(d: 4, h: 6) at [for i in 0..5: {x: 13 * cos(i*60), y: 13 * sin(i*60), z: zw - 1}]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move or shrink `drains` to stay 1 mm or more clear of `dish` (the least change: its y low side from -13.3 to 16.5 or more): `drains` spans x -15..15, y -13.3..13.3, z 1.5..5, `dish` x -15.5..15.5, y -15.5..15.5, z 5..10.5
+end: 1 error, 1 warning; 6 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] wheel.tyre.side(-y); fix: did you mean `wheel.tyre.side` (tried: it clears this; then E0642 refuses which way does it push?, so fix that next)? It is the one nearest to facing that way; all of them, with fixes, under `problems` above
+wheel: Dishwasher basket wheel: split bush snaps on the axle, wheel clicks over it
+built in 42 ms, 3 parts, 1 error, 1 warning; 6 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0641] `wheel.tyre.side(-y)`: `wheel.tyre` has no face `side(-y)`
+  --> design.weave:58:14
+   |  load 60 N on wheel.tyre.side(-y)
+   |               ^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `wheel.tyre.side` (tried: it clears this; then E0642 refuses which way does it push?, so fix that next)? It is the one nearest to facing that way
+warning[W0731] wheel.drains: `drains` leaves only 0.49 mm of wall around `dish` (the hole on the axis of the `wheel` hinge "roll") near (-7.7, 13.1, 5): that thin a wall cracks under the load
+wrote a.png (2 views, drawn on the CPU in 55 ms)
+wrote b.png (1 view, drawn on the CPU in 99 ms)
+wrote c.png (2 views, drawn on the CPU in 26 ms)
+wrote d.png (2 views, drawn on the CPU in 31 ms)

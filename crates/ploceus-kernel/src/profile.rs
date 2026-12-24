@@ -209,9 +209,12 @@ impl ProfileLoop {
         }
         for (i, s) in self.segs.iter().enumerate() {
             if s.length() < tol {
+                let p = s.start();
                 return Err(format!(
-                    "profile segment {i} ({}) has zero length",
-                    s.role()
+                    "profile segment {i} ({}) near [{:.2}, {:.2}] has zero length: two points in one place, or a round where the line does not turn",
+                    s.role(),
+                    p.x,
+                    p.y
                 ));
             }
         }
@@ -529,7 +532,8 @@ pub fn spline_loop(pts: &[Vec2], role: &str) -> Result<ProfileLoop, String> {
                 continue;
             }
             if segments_cross(poly[i], poly[i + 1], poly[j], poly[j + 1]) {
-                return Err("the spline through these points crosses itself; move the points apart or add points where it loops".into());
+                let m = (poly[i] + poly[i + 1]) * 0.5;
+                return Err(format!("the spline through these points crosses itself near [{:.1}, {:.1}]; move the points apart or add points where it loops", m.x, m.y));
             }
         }
     }

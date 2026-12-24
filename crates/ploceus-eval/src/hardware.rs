@@ -778,7 +778,12 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                 ev.diags.push(
                     Diag::warning("W0581", format!("the {what} screws are {} mm too long: the hole in `{n}` ends {} mm below the head", trim(r1(tip - f)), trim(r1(f - seat))), *span)
                         .path(path.clone())
-                        .fix(format!("use a {} mm screw, or make the hole in `{n}` deeper", (f - seat).floor().max(1.0))),
+                        .fix(if f - seat < 4.0 {
+                            // No screw is that short: the hole more likely runs the other way.
+                            format!("the head is at ({}, {}, {}), where the hole starts, and the screw points {}: if that is the wrong side, start the hole at its other end; else make the hole in `{n}` deeper", trim(r1(fr.origin.x)), trim(r1(fr.origin.y)), trim(r1(fr.origin.z)), crate::checks::heading(dir))
+                        } else {
+                            format!("use a {} mm screw, or make the hole in `{n}` deeper", (f - seat).floor().max(1.0))
+                        }),
                 );
             }
             // Into metal (a nut, an insert) a screw holds with its standard nut's height of

@@ -1,0 +1,118 @@
+design whale "Hand-cranked whale that dives nose-first, comes up again and flaps its tail"
+// Seen from the front (-y): x right, z up. Whale looks left (-x). Turn the crank clockwise.
+// Built pose: crank pin on top, whale at its highest.
+
+param throw  = 16 in 12..17      // crank radius: the whale travels twice this
+param waves  = 2.7 in 1.5..2.8   // half stroke of the wavy cam groove: how far the tail flaps
+param play   = 0.3 in 0.2..0.4   // clearance between sliding printed parts
+param box_w  = 150
+let flaps = 3                    // tail flaps per turn
+let half_d = 34                  // half the depth of the box
+
+// heights
+let z0 = 41                      // shaft
+let up = 50                      // shaft to the guide in the deck
+let zg = z0 + up                 // guide, middle of the deck
+let zd = zg + 2                  // top of the deck
+let zp = z0 + throw              // crank pin as built
+let zc = zp + up + 21.5 + throw  // middle of the whale as built
+// stick
+let sw = 14
+let st = 7
+// cam groove round the crank pin
+let cam_r = 13
+let fd = 4                       // follower pin
+// tail
+let hx = 33                      // tail hinge
+let hz = zc + 3
+let arm = 8
+let rod_y1 = -44
+let rod_y2 = -9
+
+// motion: how the stick leans when the crank has turned a, how far the push rod has moved, the tail's angle
+let lean(a)  = atan2(-throw * sin(a), up - throw * cos(a))
+let push(a)  = waves * sin(flaps * (lean(a) - a))
+let flap(a)  = atan2(push(a), arm)
+// groove outline: the follower's path, moved out (or in) by o; b is the direction from the pin, from up toward +x
+let gr(b)    = cam_r + waves * sin(flaps * b)
+let gs(b)    = waves * flaps * cos(flaps * b)
+let gl(b)    = sqrt(gr(b) * gr(b) + gs(b) * gs(b))
+let gx(b, o) = gr(b) * sin(b) + o * (gr(b) * sin(b) - gs(b) * cos(b)) / gl(b)
+let gz(b, o) = gr(b) * cos(b) + o * (gr(b) * cos(b) + gs(b) * sin(b)) / gl(b)
+let go = fd / 2 + 0.25
+
+part housing material PLA color "#2f7fc1" print: -y {
+  front = polygon([-box_w/2, 0], [box_w/2, 0], [box_w/2, zd + 31], spline([62, zd + 38], [44, zd + 31], [25, zd + 38], [6, zd + 31], [-13, zd + 38], [-32, zd + 31], [-51, zd + 38], [-66, zd + 32]), [-box_w/2, zd + 36], h: 4) at {x: 0, y: 4 - half_d, z: 0} along -y
+  floor = add box(x: box_w, y: 60, z: 3) at {x: 0, y: 0, z: 0}
+  sides = add box(x: 4, y: 60, z: zd) at {x: box_w/2 - 2, y: 0, z: 0} mirror x
+  deck  = add box(x: box_w, y: 60, z: 4) at {x: 0, y: 0, z: zg - 2}
+  posts = add box(x: 10, y: 60, z: 10) at [{x: 68, y: 0, z: 2}, {x: -68, y: 0, z: 2}, {x: 68, y: 0, z: zd - 11}, {x: -68, y: 0, z: zd - 11}]
+  boss  = add cylinder(d: 16, h: 12.5) at {x: 0, y: -30.5, z: z0} along +y
+  bore  = cut cylinder(d: 4.3, h: 30) at {x: 0, y: -40, z: z0} along +y
+  notch = cut box(x: sw + 5.4, y: 40, z: 10) at {x: 0, y: 20 - st/2 - play, z: zg - 5}
+  lips  = add cylinder(d: 4, h: 30 + st/2 + play) at [{x: sw/2 + 2.7, y: -st/2 - play, z: zg}, {x: -sw/2 - 2.7, y: -st/2 - play, z: zg}] along +y
+  pegs  = cut cylinder(d: 6.1, h: 10) at [{x: 67, y: 20, z: 7}, {x: -67, y: 20, z: 7}, {x: 67, y: 20, z: zd - 6}, {x: -67, y: 20, z: zd - 6}] along +y
+  arrow = cut stroke([for k in 0..12: [33 * sin(-50 + k * 8), 33 * cos(-50 + k * 8)]], w: 2.4, h: 0.8) at {x: 0, y: 0.8 - half_d, z: z0} along -y
+  tip   = cut polygon([33 * sin(45) - 4, 33 * cos(45) + 4], [33 * sin(45) - 4.5, 33 * cos(45) - 5], [33 * sin(45) + 5, 33 * cos(45) - 5], h: 0.8) at {x: 0, y: 0.8 - half_d, z: z0} along -y
+}
+
+part back material PLA color "#1f5f9e" print: +y {
+  panel  = polygon([-box_w/2, 0], [box_w/2, 0], [box_w/2, zd + 36], spline([54, zd + 31], [35, zd + 39], [16, zd + 31], [-3, zd + 39], [-22, zd + 31], [-41, zd + 39], [-60, zd + 31]), [-box_w/2, zd + 35], h: 4) at {x: 0, y: half_d, z: 0} along -y
+  window = cut cylinder(d: 74, h: 20) at {x: 0, y: 20, z: z0 + 4} along +y
+  tongue = add box(x: 13, y: 27, z: 4) at {x: 0, y: st/2 + play + 13.5, z: zg - 2}
+  pegs   = add cylinder(d: 6, h: 9.5) at [{x: 67, y: 30.5, z: 7}, {x: -67, y: 30.5, z: 7}, {x: 67, y: 30.5, z: zd - 6}, {x: -67, y: 30.5, z: zd - 6}] along -y
+}
+
+part rod reference material steel color "#c0c4c8" {
+  body = cylinder(d: 4, h: rod_y2 - rod_y1) at {x: 0, y: rod_y1, z: z0} along +y
+}
+
+part disc material PLA color "#f2b632" print: -y {
+  body   = cylinder(d: 2 * (cam_r + waves + go + 2.2), h: 13.5) at {x: 0, y: -17.5, z: zp} along +y
+  hub    = add cylinder(d: 17, h: 13.5) at {x: 0, y: -17.5, z: z0} along +y
+  groove = cut spline([for k in 0..35: [gx(k * 10, go), gz(k * 10, go)]], h: 4.2) at {x: 0, y: -4, z: zp} along -y
+  island = add spline([for k in 0..35: [gx(k * 10, -go), gz(k * 10, -go)]], h: 4.4) at {x: 0, y: -4, z: zp} along -y
+  pin    = add cylinder(d: 8, h: 14) at {x: 0, y: -4.2, z: zp} along +y
+  bore   = cut cylinder(d: 4, h: 8.6) at {x: 0, y: -17.5, z: z0} along +y
+}
+
+part cap material PLA color "#f2b632" print: +y {
+  body = cylinder(d: 14, h: 7.5) at {x: 0, y: st/2 + 0.5, z: zp} along +y
+  bore = cut cylinder(d: 8, h: 6) at {x: 0, y: st/2 + 0.5, z: zp} along +y
+}
+
+part crank material PLA color "#e4572e" print: +y {
+  arm_  = stroke([0, 0], [0, 22], w: 16, h: 11, round: true) at {x: 0, y: -half_d - 0.5, z: z0} along -y
+  knob  = add revolve(polygon([0, 0], [6, 0], spline([5.5, 6], [7.5, 17]), [5, 23], [0, 23])) at {x: 0, y: -half_d - 11, z: z0 + 22} along -y
+  bore  = cut cylinder(d: 4, h: 9.6) at {x: 0, y: -half_d - 0.5, z: z0} along -y
+  soft_ = fillet arm_.top.edges 1.5
+}
+
+part stick material PLA color "#f3efe2" print: +y {
+  bar   = stroke([0, zp], [0, zc + 9], w: sw, h: st, round: true) at {x: 0, y: st/2, z: 0} along -y
+  eye   = cut cylinder(d: 8 + 2 * 0.2, h: 20) at {x: 0, y: -10, z: zp} along +y
+  track = cut box(x: 6 + 2 * play, y: 10, z: hz + 6 - (zp + 6.4)) at {x: 0, y: -5, z: zp + 6.4}
+  exit  = cut box(x: 10, y: 10, z: 12) at {x: 5, y: -5, z: hz - 6}
+  dowel = cut cylinder(d: 5, h: 20) at {x: 0, y: -10, z: zc + 11.5} along +y
+}
+
+part pushrod material PLA color "#e4572e" print: +y {
+  bar      = stroke([0, zp + cam_r], [0, hz], [hx - arm, hz], w: 6, r: 3.2, h: st/2 - play, round: true) at {x: 0, y: -play, z: 0} along -y
+  trim     = cut cylinder(d: 2 * 5.9, h: 20) at {x: hx, y: -10, z: hz} along +y
+  follower = add cylinder(d: fd, h: 4.2) at {x: 0, y: -st/2 + 0.1, z: zp + cam_r} along -y
+  tail_pin = add cylinder(d: 3.6, h: 4.2) at {x: hx - arm, y: -st/2 + 0.1, z: hz} along -y
+}
+
+part skin_l material PLA color "#27496d" print: +y {
+  head = ellipsoid(68, 38, h: 33) at {x: -10, y: 0, z: zc - 16.5}
+  rump = add loft(ellipse(33, 38), ellipse(31, 35.5), ellipse(26, 30), ellipse(21, 25), at: [[0, 0, 0], [0, 0, 15], [-1.5, 0, 30], [-3, 0, 43]]) at {x: -10, y: 0, z: zc} along +x
+}
+assembly {
+  rod     hinge +y at {x: 0, z: z0} continuous "turn the crank clockwise"
+  disc    with rod
+  crank   with rod
+  stick   hinge +y at {x: 0, z: zp} on disc follows rod steps [for k in 0..72: [k * 5, lean(k * 5) - k * 5]]
+  cap     with disc
+  pushrod slide +z on stick follows rod steps [for k in 0..72: [k * 5, push(k * 5)]]
+  skin_l  with stick
+}

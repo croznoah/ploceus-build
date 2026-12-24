@@ -181,7 +181,9 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &Model, bolts: &[(Vec3, Vec
                     moves.push((lower, format!("its {n} {} from {} to {} or less", if k == 2 { "top" } else { "high side" }, r1(g(chi)), r1(g(hlo) - WALL))));
                     moves.push((raise, format!("its {n} {} from {} to {} or more", if k == 2 { "bottom" } else { "low side" }, r1(g(clo)), r1(g(hhi) + WALL))));
                 }
-                let best = moves.into_iter().filter(|m| m.0 > 0.0).min_by(|a, c| a.0.total_cmp(&c.0)).map(|m| format!(" (the least change: {})", m.1)).unwrap_or_default();
+                // (A ring of holes has no one side to move.)
+                let many = pm.feats.iter().any(|f| f.name == crate::value::split_copy(cut).0 && f.instances.len() > 1);
+                let best = moves.into_iter().filter(|_| !many).filter(|m| m.0 > 0.0).min_by(|a, c| a.0.total_cmp(&c.0)).map(|m| format!(" (the least change: {})", m.1)).unwrap_or_default();
                 let at = format!("near ({}, {}, {})", r1(p.x), r1(p.y), r1(p.z));
                 let msg = if opens {
                     format!("`{cut}` breaks into the wall of `{hole}` (the hole on the axis of {what}) {at}: it bears on a split wall there and the part cracks or works loose")

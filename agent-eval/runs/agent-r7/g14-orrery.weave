@@ -1,0 +1,200 @@
+design orrery "Desk orrery: 12 crank turns = 1 year, 12 lunar months a year"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PLA }
+
+// ---- gear train (one module everywhere) ----
+param m = 1.0 in 1.0..1.05            // gear module
+let big_n = 120                       // year wheel and the fixed month gear
+let small_n = 10                      // crank pinion and moon pinion: 120/10 = 12
+let idle_n = 60                       // idler: only carries the drive out to the crank
+let orbit = m*(big_n + small_n)/2     // sun to earth
+let idle_x = m*(big_n + idle_n)/2
+let crank_x = idle_x + m*(idle_n + small_n)/2
+
+// ---- heights ----
+param wall = 2.4 in 2..4
+let floor_t = 3
+let gz = 5                            // underside of the gears in the base
+let lid_z = 13
+let lid_t = 3
+let fix_z = lid_z + lid_t             // fixed month gear stands here, 6 tall
+let arm_z = fix_z + 7
+let boss_z = arm_z + 10               // moon carrier turns on this
+param sky = 66 in 64..80              // height of the middle of sun, earth and moon
+
+// ---- bodies ----
+param sun_d = 40 in 30..44
+param earth_d = 18 in 14..20
+param moon_d = 9 in 8..10
+param moon_r = 18 in 17..19           // earth to moon
+let seat = 0.7071                     // spheres sit on a 45 degree cup, so they print without support
+
+// ---- case outline: two circles and their tangents ----
+let r1 = 72*m
+let r2 = 36*m
+let c2 = 100*m
+let sn = (r1 - r2)/c2
+let cs = sqrt(1 - sn*sn)
+let ro = [r1*sn, r1*cs, c2+r2*sn, r2*cs]                        // tangent points, outside
+let ri = [(r1-wall)*sn, (r1-wall)*cs, c2+(r2-wall)*sn, (r2-wall)*cs]   // and inside the wall
+let screws_at = [[62*m, 24*m], [62*m, -24*m], [119*m, 22.5*m], [119*m, -22.5*m], [-51*m, 42.7*m], [-51*m, -42.7*m]]
+
+part base color "#27344a" {
+  disc   = cylinder(d: 2*r1, h: lid_z)
+  tail   = add cylinder(d: 2*r2, h: lid_z) at {x: c2, y: 0, z: 0}
+  mid    = add polygon([ro[1], -ro[2]], [ro[3], -ro[4]], [ro[3], ro[4]], [ro[1], ro[2]], h: lid_z) at {x: 0, y: 0, z: 0}
+  c_disc = cut cylinder(d: 2*(r1-wall), h: lid_z) at {x: 0, y: 0, z: floor_t}
+  c_tail = cut cylinder(d: 2*(r2-wall), h: lid_z) at {x: c2, y: 0, z: floor_t}
+  c_mid  = cut polygon([ri[1], -ri[2]], [ri[3], -ri[4]], [ri[3], ri[4]], [ri[1], ri[2]], h: lid_z) at {x: 0, y: 0, z: floor_t}
+  pad1   = add cylinder(d: 24, h: gz-floor_t+0.5) at {x: 0, y: 0, z: floor_t-0.5}
+  pin1   = add cylinder(d: 8, h: 8) at {x: 0, y: 0, z: gz}
+  pad3   = add cylinder(d: 12, h: gz-floor_t+0.5) at {x: crank_x, y: 0, z: floor_t-0.5}
+  relief = cut cylinder(d: 2*(m*idle_n/2+2), h: 5) at {x: idle_x, y: 0, z: gz-0.8}   // idler teeth clear the crank pad
+  pad2   = add cylinder(d: 18, h: gz-floor_t+0.5) at {x: idle_x, y: 0, z: floor_t-0.5}
+  pin2   = add cylinder(d: 8, h: 7) at {x: idle_x, y: 0, z: gz}
+  step3  = cut cylinder(d: 6.5, h: 6) at {x: crank_x, y: 0, z: 1.6}
+  posts  = add cylinder(d: 8, h: lid_z-floor_t+0.5) at [for p in screws_at: {x: p[1], y: p[2], z: floor_t-0.5}]
+  pilots = cut hole(M3 tap, depth: 9) at [for p in screws_at: {x: p[1], y: p[2], z: lid_z}] along -z
+}
+
+part year_wheel color "#c9a24b" {
+  g     = gear(teeth: big_n, module: m, h: 6, chamfer: 0.3) at {x: 0, y: 0, z: gz}
+  ring  = add cylinder(d: 24, h: lid_z-gz-6-0.4) on g.top
+  hub   = add cylinder(d: 16, h: arm_z-gz-6) on g.top
+  key   = add hex(af: 12, h: 4.6) on hub.top
+  bore  = cut hole(d: 8.5, depth: 9) on g.bottom
+  pilot = cut hole(M3 tap, depth: 11) on key.top
+}
+
+part idler color "#c9a24b" {
+  g    = gear(teeth: idle_n, module: m, h: 6, backlash: 0.25, chamfer: 0.3) at {x: idle_x, y: 0, z: gz} spin 3
+  ring = add cylinder(d: 16, h: lid_z-gz-6-0.4) on g.top
+  bore = cut hole(d: 8.5) on ring.top through
+  mouth = cut cylinder(d: 9.4, h: 0.4) at {x: idle_x, y: 0, z: gz}
+}
+
+part crank_pinion print: flipped color "#c9a24b" {
+  g     = gear(teeth: small_n, module: m, h: 6.4) at {x: crank_x, y: 0, z: gz}
+  stop  = add cone(14.4, 12, h: 1.2) on g.top
+  shaft = add cylinder(d: 12, h: 12.4) on stop.top
+  foot  = add cylinder(d: 6, h: 3) on g.bottom
+  flat  = cut box(4, 14, h: 8.6) at {x: crank_x+6.4, y: 0, z: fix_z+0.6}
+  pilot = cut hole(M3 tap, depth: 11) on shaft.top
+  foot2 = chamfer edges(shaft.top, [shaft, flat]) 0.4
+}
+
+part lid color "#27344a" {
+  disc   = cylinder(d: 2*r1, h: lid_t) at {x: 0, y: 0, z: lid_z}
+  tail   = add cylinder(d: 2*r2, h: lid_t) at {x: c2, y: 0, z: lid_z}
+  mid    = add polygon([ro[1], -ro[2]], [ro[3], -ro[4]], [ro[3], ro[4]], [ro[1], ro[2]], h: lid_t) at {x: 0, y: 0, z: lid_z}
+  fixed_gear = add gear(teeth: big_n, module: m, h: 6) at {x: 0, y: 0, z: fix_z}
+  bore   = cut cylinder(d: 16.6, h: 20) at {x: 0, y: 0, z: lid_z-1}
+  bore2  = cut cylinder(d: 12.5, h: 20) at {x: crank_x, y: 0, z: lid_z-1}
+  screws = cut hole(M3 countersunk) at [for p in screws_at: {x: p[1], y: p[2], z: fix_z}] along -z through
+  for i, mo in ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"] {
+    month[i] = cut text(mo, size: 8, depth: 0.6, bold: true) on fixed_gear.top at {x: 50*cos(i*30-30), y: 50*sin(i*30-30)} spin i*30-120
+  }
+}
+
+part arm color "#b9bec8" {
+  hub    = cylinder(d: 22, h: 17) at {x: 0, y: 0, z: arm_z}
+  beam   = add box(orbit, 11, h: 5) at {x: orbit/2, y: 0, z: arm_z}
+  boss   = add cylinder(d: 14, h: boss_z-arm_z) at {x: orbit, y: 0, z: arm_z}
+  hand   = add polygon([0, -7], [-41, 0], [0, 7], h: 5) at {x: 0, y: 0, z: arm_z}   // points at the month
+  key    = cut hex(af: 12.4, h: 5) at {x: 0, y: 0, z: arm_z}
+  socket = cut cylinder(d: 10.3, h: 20) at {x: 0, y: 0, z: arm_z+7.5}
+  screw  = cut cylinder(d: 3.4, h: 10) at {x: 0, y: 0, z: arm_z+1}
+  bore   = cut cylinder(d: 7.5, h: 20) at {x: orbit, y: 0, z: arm_z-1}
+}
+
+part moon_pinion color "#c9a24b" {
+  g     = gear(teeth: small_n, module: m, h: 6, backlash: 0.25, chamfer: 0.15) at {x: orbit, y: 0, z: fix_z+0.8} spin 18
+  shaft = add cylinder(d: 7, h: boss_z+8-fix_z-6.8) on g.top
+  flat  = cut box(4, 10, h: 10) at {x: orbit+4.3, y: 0, z: boss_z}
+}
+
+part moon_carrier color "#b9bec8" {
+  collar = cylinder(d: 13, h: 11) at {x: orbit, y: 0, z: boss_z}
+  beam   = add box(moon_r, 6, h: 4) at {x: orbit+moon_r/2, y: 0, z: boss_z}
+  foot   = add cylinder(d: 6, h: 4) at {x: orbit+moon_r, y: 0, z: boss_z}
+  stem   = add cylinder(d: 6, h: sky-seat*earth_d/2-boss_z-10) at {x: orbit, y: 0, z: boss_z+10}
+  cup    = add cone(6, seat*earth_d, h: (seat*earth_d-6)/2) at {x: orbit, y: 0, z: sky-seat*earth_d/2-(seat*earth_d-6)/2}
+  peg    = add cylinder(d: 4, h: 4) on cup.top
+  mstem  = add cylinder(d: 4, h: sky-seat*moon_d/2-boss_z-1) at {x: orbit+moon_r, y: 0, z: boss_z+1}
+  mcup   = add cone(4, seat*moon_d, h: (seat*moon_d-4)/2) at {x: orbit+moon_r, y: 0, z: sky-seat*moon_d/2-(seat*moon_d-4)/2}
+  mpeg   = add cylinder(d: 2.6, h: 2.5) on mcup.top
+  socket = cut cylinder(d: 7.2, h: 8.3) at {x: orbit, y: 0, z: boss_z}
+  key    = add box(1.6, 6, h: 8.6) at {x: orbit+3.2, y: 0, z: boss_z}
+  mouth  = cut cylinder(d: 8, h: 0.6) at {x: orbit, y: 0, z: boss_z}
+}
+
+part sun_post color "#b9bec8" {
+  stem = cylinder(d: 10, h: sky-seat*sun_d/2-arm_z-11.5) at {x: 0, y: 0, z: arm_z+11.5}
+  cup  = add cone(10, seat*sun_d, h: (seat*sun_d-10)/2) at {x: 0, y: 0, z: sky-seat*sun_d/2-(seat*sun_d-10)/2}
+  peg  = add cylinder(d: 6, h: 6) on cup.top
+  foot = chamfer edges(stem.bottom, stem) 0.4
+}
+
+part sun color "#f5b21a" {
+  ball = sphere(d: sun_d) at {x: 0, y: 0, z: sky}
+  flat = cut box(60, 60, h: 40) at {x: 0, y: 0, z: sky-seat*sun_d/2-40}
+  hole = cut cylinder(d: 6.3, h: 6.6) at {x: 0, y: 0, z: sky-seat*sun_d/2}
+  foot = chamfer edges(flat.opening, ball) 0.4
+}
+part earth color "#2f7fd0" {
+  ball = sphere(d: earth_d) at {x: orbit, y: 0, z: sky}
+  flat = cut box(30, 30, h: 40) at {x: orbit, y: 0, z: sky-seat*earth_d/2-40}
+  hole = cut cylinder(d: 4.3, h: 4.5) at {x: orbit, y: 0, z: sky-seat*earth_d/2}
+  foot = chamfer edges(flat.opening, ball) 0.4
+}
+part moon color "#e4e4e0" {
+  ball = sphere(d: moon_d) at {x: orbit+moon_r, y: 0, z: sky}
+  flat = cut box(20, 20, h: 40) at {x: orbit+moon_r, y: 0, z: sky-seat*moon_d/2-40}
+  hole = cut cylinder(d: 2.9, h: 2.9) at {x: orbit+moon_r, y: 0, z: sky-seat*moon_d/2}
+}
+
+part crank color "#c8452f" {
+  hub    = cylinder(d: 20, h: 14.6) at {x: crank_x, y: 0, z: fix_z+0.6}
+  beam   = add box(26, 11, h: 6) at {x: crank_x+13, y: 0, z: fix_z+0.6}
+  end    = add cylinder(d: 13, h: 6) at {x: crank_x+26, y: 0, z: fix_z+0.6}
+  knob   = add revolve(polygon([0,0], [6.5,0], spline([5,8], [6,17]), [4,22], [0,22])) at {x: crank_x+26, y: 0, z: fix_z+6.6}
+  socket = cut cylinder(d: 12.3, h: 8.6) at {x: crank_x, y: 0, z: fix_z+0.6}
+  key    = add box(2.6, 9, h: 9) at {x: crank_x+5.9, y: 0, z: fix_z+0.6}
+  screw  = cut cylinder(d: 3.4, h: 20) at {x: crank_x, y: 0, z: fix_z+0.6}
+  mouth  = cut cone(13.6, 9, h: 2.3) at {x: crank_x, y: 0, z: fix_z+0.6}
+  head   = cut cylinder(d: 6.4, h: 5) at {x: crank_x, y: 0, z: fix_z+11.6}   // screw head sits below the top
+}
+
+hardware M3x10 countersunk x6 at lid.screws "lid screws"
+hardware M3x12 socket x1 at arm.screw "holds the arm to the year wheel"
+hardware M3x10 socket x1 at crank.screw "holds the crank"
+
+assembly {
+  crank_pinion hinge +z at {x: crank_x, y: 0} continuous "turn the crank"
+  crank        with crank_pinion
+  idler        gear crank_pinion
+  year_wheel   gear idler
+  arm          with year_wheel
+  sun_post     with arm
+  sun          with sun_post
+  moon_pinion  hinge +z at {x: orbit, y: 0} on arm gear lid
+  moon_carrier with moon_pinion
+  earth        with moon_carrier
+  moon         with moon_carrier
+}
+
+fixed crank.socket
+load 20 N on crank.knob toward +y
+fixed arm.key
+load 5 N on arm.boss.top
+check safety_factor(crank) >= 2
+check safety_factor(arm) >= 2
+check meshes(crank_pinion.g, idler.g)
+check meshes(idler.g, year_wheel.g)
+check meshes(moon_pinion.g, lid.fixed_gear)
+check single_solid(base, lid, year_wheel, idler, crank_pinion, arm, moon_pinion, moon_carrier, sun_post, crank)
+check fits_bed(base, lid, year_wheel, bed: size(220, 220, 250))
+check min_wall(base, lid, arm, crank, moon_carrier) >= 1.6
+check gap(moon, sun) >= 5
+check gap(moon, earth) >= 3
+check assembly_order()

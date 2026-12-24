@@ -1,0 +1,99 @@
+�  [x 20..33, y 0..8.3, z 134.7..150.3]
+  gate    box x30 y16.6 z60 at …                              −1,577.6 mm³  [x 33..44, y 0..8.3, z 131.5..153.5]
+  dowel1  cylinder d5 h9.8 at … along +y                        −120.8 mm³  [x -2.5..2.5, y 3.65..9.8, z 150.5..155.5]
+  dowel2  cylinder d5 h9.8 at … along +y                        −192.4 mm³  [x -26.5..-21.5, y 0..9.8, z 142..147]
+  dowel3  cylinder d5 h7.3 at … along +y                        −143.3 mm³  [x 11.5..16.5, y 0..7.3, z 149.8..154.8]
+  hinge_  cylinder d4.1 h11 at … along +y                        −35.6 mm³  [x 30.95..35.05, y 8.3..11, z 140.45..144.55]
+  eye     sphere d5 at …                                         +23.6 mm³  [x -31.5..-26.88, y 14.26..17.39, z 144.63..149.5]
+  mouth   sweep circle d1.8 along spline path through 4 points at …         −33.6 mm³  [x -41.26..-20.46, y 4.64..17.77, z 137.68..142.78]
+
+part tail (PLA): 54.5 x 52 x 19.287 mm (x 22.5..77, y -26..26, z 133.713..153), 9,154.7 mm³, 25 faces, 1 hole or loop through
+  stock    loft ellipse 25x18 to ellipse 24x17.5 to ellipse 16x12.5 to ellipse 12x4.7 (smooth) h36 at … along +x      +7,924.8 mm³  [x 33..69, y -12.5..12.5, z 133.46..152.94]
+  round_   cylinder d23.4 h40 at … along +y                    −3,662.2 mm³  [x 40.73..44.7, y -11.32..11.32, z 133.71..151.25]
+  neck     box x13 y15.8 z10 at …                              +1,790.7 mm³  [x 33..44.7, y -7.9..7.9, z 137.5..147.5]
+  knuckle  cylinder d10.4 h15.8 at … along +y                    +677.1 mm³  [x 27.8..34.43, y -7.9..7.9, z 137.3..147.7]
+  fork     box x10.5 y4 z8.4 at …                                +199.6 mm³  [x 22.5..29.93, y -7.9..-3.9, z 138.3..146.7]
+  mouth    box x6 y6 z3.9 at …                                    −71.8 mm³  [x 22.5..27.1, y -7.9..-3.9, z 140.55..144.45]
+  bore     cylinder d4.4 h30 at … along +y                       −240.2 mm³  [x 30.8..35.2, y -7.9..7.9, z 140.3..144.7]
+  flukes   polygon 9 points (2 smooth) h5 at …                 +2,536.6 mm³  [x 57..77, y -26..26, z 148..153]
+
+part hinge_pin (PLA): 4 x 21.6 x 3.6 mm (x 31..35, y -10.8..10.8, z 140.9..144.5), 257.3 mm³, 5 faces
+  body  cylinder d4 h21.6 at … along +y        +271.4 mm³  [x 31..35, y -10.8..10.8, z 140.5..144.5]
+  flat  box 30x30x5 at …                        −14.1 mm³  [x 31.8..34.2, y -10.8..10.8, z 140.5..140.9]
+
+part dowel1 (PLA): 4.9 x 19 x 4.35 mm (x -2.45..2.45, y -9.5..9.5, z 151.1..155.45), 336.2 mm³, 5 faces
+  body  cylinder d4.9 h19 at … along +y        +358.3 mm³  [x -2.45..2.45, y -9.5..9.5, z 150.55..155.45]
+  flat  box 30x30x5 at …                        −22.1 mm³  [x -1.55..1.55, y -9.5..9.5, z 150.55..151.1]
+
+part dowel2 (PLA): the same as `dowel1`, at x -26.45..-21.55, y -9.5..9.5, z 142.6..146.95
+
+part dowel3 (PLA): 4.9 x 14 x 4.35 mm (x 11.55..16.45, y -7..7, z 150.4..154.75), 247.7 mm³, 5 faces
+  body  cylinder d4.9 h14 at … along +y          +264 mm³  [x 11.55..16.45, y -7..7, z 149.85..154.75]
+  flat  box 30x30x5 at …                        −16.3 mm³  [x 12.45..15.55, y -7..7, z 149.85..150.4]
+
+checks
+  pass  safety_factor(crank) >= 2  (safety_factor(crank) is 10.9 (against PLA yield 48.1 MPa in the peak's direction; peak 4.43 MPa at (2, -34.5, 40.6)) in case main [FEA: 9,190 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (`crank.bore` faces several ways: a beam needs a flat end)]; assumes solid plastic (100% infill): sparse infill is weaker than this)  [C0303]
+  pass  safety_factor(disc, case: jam) >= 2  (safety_factor(disc, case: jam) is 9.75 (against yield 30 MPa along the part, by beam bending: the section through (0, -3.7, 57) (7.9 x 7.9 mm, 49.4 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 3.08 MPa at (0, -3.7, 61)) in case jam [FEA: 6,054 quadratic tets, 342 ms; it is not a clean beam, plate or pressure vessel (`disc.bore` faces several ways: a beam needs a flat end)]; assumes solid plastic (100% infill): spar
+  look  looks("front: a rounded whale facing left with eye, smile, side fin, dorsal fin and raised tail flukes, above a sea-blue box with a wavy top edge; crank with knob on the front; right: whale between two wave walls", seen: "front: long rounded whale body, blunt head at the left with a round eye, a curved smile groove and an oval side fin, a small swept dorsal fin, a round tail joint and a tail rising to flat flukes, over a blue box with a wavy top edge, engraved wave lines, an arrow and an
+  pass  bottom(whale_front, pose: "rod=0") >= zd + 34  (bottom is 128 mm posed rod=0, stick=0, pushrod=0, tail=0 [tier: joints posed, closed loops solved])  [C0208]
+  pass  top(whale_front, pose: "rod=180") <= zd + 40  (top is 132 mm posed rod=180, stick=-180, pushrod=0, tail=0 [tier: joints posed, closed loops solved])  [C0207]
+  pass  assembly_order()  (1. start with `housing`; 2. `whale_front`: in from +z (3.34 mm along -z); 3. `disc`: in from +y (47.5 mm along -y); 4. `tail`: in from +x (55.5 mm along -x); 5. `pushrod`: in from +y (37.6 mm along -y); 6. `stick`: in from +y (33.5 mm along -y); 7. `dowel1`: in from +y (39.5 mm along -y); 8. `dowel2`: in from +y (39.5 mm along -y); 9. `hinge_pin`: in from +y (40.8 mm along -y); 10. `dowel3`: in from +y (37 mm along -y); 11. `whale_rear`: in from +y (30 mm along -y); 12
+  pass  gap(whale_front, tail, pose: "rod=21") >= 0.2  (gap is 0.4 mm at the closest, near (27.6, -8.1, 149.6), between `whale_front.room` and `tail.neck`, posed rod=21, stick=-30.27, pushrod=2.67, tail=18.47 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(whale_front, tail, pose: "rod=71") >= 0.2  (gap is 0.4 mm at the closest, near (24.8, -8.1, 136.1), between `whale_front.room` and `tail.neck`, posed rod=71, stick=-89.65, pushrod=-2.68, tail=-18.55 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(tail, housing, pose: "rod=225") >= 2  (gap is 4.09 mm at the closest, near (78.4, -28, 124), between `tail.flukes` and `housing.front`, posed rod=225, stick=-214.55, pushrod=-2.62, tail=-18.16 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(tail, housing, pose: "rod=290") >= 2  (gap is 3.7 mm (3.699 mm) at the closest, near (79.1, -4.4, 94.5), between `tail.flukes` and `housing.front`, posed rod=290, stick=-271.34, pushrod=2.69, tail=18.61 [tier: joints posed, closed loops solved])  [C0202]
+note[N0311] mechanism: driven by `rod` from 0° to 360°, round and round; `stick` ranges -360° to 0°; `pushrod` ranges -2.7 mm to 2.7 mm; turns back at 2.7 mm at `rod` = 21.3°, -2.68 mm at `rod` = 71.1°, 2.7 mm at `rod` = 141.3°, -2.7 mm at `rod` = 218.7°, and 2 more (toggle positions: driven from `pushrod` these are dead points); `tail` ranges -18.6° to 18.6°; turns back at 18.7° at `rod` = 21.4°, -18.5° at `rod` = 71.1°, 18.7° at `rod` = 141.3°, -18.6° at `rod` = 218.7°, and 2 more (toggle posi
+note[N0300] motion: `rod` hinge about +y through (0, 0, 41), 0..360° (with `stick` following in steps, -360° a turn, `pushrod` following in steps, 0 mm a turn, `tail` following in steps, 0° a turn): moves freely, hits nothing
+note[N0112] outline: `housing` front fills 98% of its hull, 1.19 wide per tall, no notches, 0 holes; right fills 84% of its hull, 0.49 wide per tall, 1 notch (top 16% of the hull, 29% deep), 0 holes; top fills 100% of its hull, 2.42 wide per tall, no notches, 0 holes. The outline is what reads at a glance: compare it with the look (`ploceus render --style silhouette` draws it, with a light line where one shape passes in front of another)
+note[N0112] outline: `back` front fills 76% of its hull, 1.18 wide per tall, no notches, 1 hole; right fills 29% of its hull, 0.23 wide per tall, 2 notches (bottom-right 52% of the hull, 62% deep; top 19% of the hull, 28% deep), 0 holes; top fills 30% of its hull, 5.11 wide per tall, 2 notches (left 35% of the hull, 41% deep; right 35% of the hull, 41% deep), 0 holes. The outline is what reads at a glance: compare it with the look (`ploceus render --style silhouette` draws it, with a light line 
+note[N0112] outline: `stick` front fills 94% of its hull, 0.13 wide per tall, no notches, 2 holes; right fills 100% of its hull, 0.07 wide per tall, no notches, 0 holes; top fills 100% of its hull, 2.00 wide per tall, no notches, 0 holes. The outline is what reads at a glance: compare it with the look (`ploceus render --style silhouette` draws it, with a light line where one shape passes in front of another)
+note[N0102] stands on the table (z 0) on: `housing.front` within x -78..78, y -34..30; `housing.floor` within x -78..78, y 30..30; `back.panel` within x -78..78, y 30..34
+note[N0201] hardware: 1x 4 mm steel rod, 35 mm long (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make housing (248.7 g PLA, 200.6 cm³), back (80.1 g PLA, 64.6 cm³), disc (20.9 g PLA, 16.9 cm³), cap (1.1 g PLA, 0.9 cm³), crank (11.6 g PLA, 9.4 cm³), stick (9.4 g PLA, 7.6 cm³), pushrod (2.5 g PLA, 2 cm³), whale_front (31 g PLA, 25 cm³), whale_rear (31 g PLA, 25 cm³), tail (11.4 g PLA, 9.2 cm³), hinge_pin (0.3 g PLA, 0.3 cm³), dowel1 (0.4 g PLA, 0.3 cm³), dowel2 (0.4 g PLA, 0.3 cm³), dowel3 (0.3 g PLA, 0.2 cm³); buy 4 mm steel rod, 35 mm long (glued into disc and
+note[N0110] gaps between parts: `housing` touches `back` over x -78..78, y 30, z 0..93; `housing` to `rod` 0.15 mm at the closest, near (1.1, -18.9, 39.3); `housing` to `disc` 0.5 mm at the closest, near (8, -17.8, 41); `housing` to `crank` 0.5 mm at the closest, near (2.2, -34.3, 41); `housing` to `stick` 0.3 mm at the closest, near (-6.9, -3.7, 93); `housing` to `pushrod` 0.3 mm at the closest, near (-2, -3.7, 93); `housing` to `whale_front` 7.57 mm at the closest, near (-15.6, -27.4, 132.9); 
+note[N0604] print: `housing` lies on its -y side (`print: -y`): 156 x 131.3 x 64 mm, 19754.6 mm² on the bed; needs no support; bridges `arrow.opening` 8.1 mm (within the 20 mm it spans)
+note[N0604] print: `back` lies on its +y side (`print: +y`): 156 x 132 x 30.2 mm, 15564.1 mm² on the bed; needs no support
+note[N0604] print: `disc` lies on its -y side (`print: -y`): 40.3 x 44.6 x 27.3 mm, 1312.9 mm² on the bed; needs no support; bridges `bore.floor` 4 mm (within the 20 mm it spans); the load path from `disc.bore` to `disc.pin` crosses the layers, where a printed part is about half as strong: lying on its -x side (`print: -x`) the layers run along it
+note[N0604] print: `cap` lies on its +y side (`print: +y`): 14 x 14 x 7.5 mm, 152.6 mm² on the bed; needs no support
+note[N0604] print: `crank` lies on its +y side (`print: +y`): 16 x 38 x 34.5 mm, 539.4 mm² on the bed; needs no support; bridges `bore.floor` 4 mm (within the 20 mm it spans); the load path from `crank.bore` to `crank.knob.top` crosses the layers, where a printed part is about half as strong: lying on its +x side (`print: +x`) the layers run along it
+note[N0604] print: `stick` lies on its +y side (`print: +y`): 14 x 107.5 x 7 mm, 1387.7 mm² on the bed; needs no support
+note[N0604] print: `pushrod` lies on its +y side (`print: +y`): 30.4 x 78.5 x 7.3 mm, 602.4 mm² on the bed; needs no support
+note[N0604] print: `whale_front` lies on its +y side (`print: +y`): 88 x 36 x 26 mm, 1356 mm² on the bed; needs support under 2 faces (717.9 mm²): `room.side(-y)` a flat underside sticking out 13.4 mm over nothing (held at one end only, so it is no bridge), 378.8 mm² at [x 20..44, y -8.3, z 131.5..153.5]; `seat.floor` a flat underside bridging 21.3 mm, more than the 20 mm the material spans, 339.2 mm² at [x -7.2..7.2, y -3.7, z 128.4..157.7]; bridges `run.side(-y)` 12.8 mm, `dowel1.floor` 5 mm, 
+note[N0604] print: `whale_rear` lies on its -y side (`print: -y`): 88 x 36 x 26 mm, 1356 mm² on the bed; needs support under 2 faces (717.9 mm²): `room.side(+y)` a flat underside sticking out 13.4 mm over nothing (held at one end only, so it is no bridge), 378.8 mm² at [x 20..44, y 8.3, z 131.5..153.5]; `seat.opening` a flat underside bridging 21.3 mm, more than the 20 mm the material spans, 339.2 mm² at [x -7.2..7.2, y 3.6, z 128.4..157.7]; bridges `run.side(+y)` 12.8 mm, `dowel1.floor` 5 mm, `
+note[N0604] print: `tail` lies on its +x side (`print: +x`): 52 x 19.3 x 54.5 mm, 210 mm² on the bed; needs no support
+note[N0604] print: `hinge_pin` lies on its -z side (`print: -z`): 4 x 21.6 x 3.6 mm, 51.8 mm² on the bed; needs no support
+note[N0604] print: `dowel1` lies on its -z side (`print: -z`): 4.9 x 19 x 4.3 mm, 58.8 mm² on the bed; needs no support (the same for `dowel2`)
+note[N0604] print: `dowel3` lies on its -z side (`print: -z`): 4.9 x 14 x 4.3 mm, 43.3 mm² on the bed; needs no support
+note[N0602] material: `housing` PLA 248.7 g solid, about 128.8 g printed, 43.19 m of filament; `back` PLA 80.1 g solid, about 42.8 g printed, 14.36 m of filament; `disc` PLA 20.9 g solid, about 8.2 g printed, 2.75 m of filament; `cap` PLA 1.1 g solid, about 0.9 g printed, 0.29 m of filament; `crank` PLA 11.6 g solid, about 4.7 g printed, 1.57 m of filament; `stick` PLA 9.4 g solid, about 6.1 g printed, 2.05 m of filament; `pushrod` PLA 2.5 g solid, about 2.1 g printed, 0.71 m of filament; `whale
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `back`, `disc`, `cap`, `crank`, `pushrod`, `whale_front`, `whale_rear`, `tail`, `dowel1`; plate 2: `housing`, `stick`, `hinge_pin`, `dowel2`, `dowel3`); export writes one 3MF per plate
+note[N0600] structural: `crank` case main, FEA: 9,190 quadratic tets, from the cache: deflection 0.137 mm at (0, -69, 68) toward +x; stress 4.43 MPa at (2, -34.5, 40.6); safety factor 10.9 against PLA yield 48.1 MPa in the peak's direction; pulls the layers apart at 1.76 MPa near (-5.9, -54.2, 63); note: stopped refining at 9190 tets (the next mesh, ~61146 tets, would pass the run's allowance of 16000 tets over all its meshes); peak stress may still change; note: 321 element(s) on curved faces w
+note[N0600] structural: `disc` case jam, FEA: 6,054 quadratic tets, 342 ms: deflection 0.0501 mm at (0, 9.8, 61) toward (0.02, 0.436, -0.9); stress 3.08 MPa at (0, -3.7, 61); safety factor 9.75 against yield 30 MPa along the part, by beam bending: the section through (0, -3.7, 57) (7.9 x 7.9 mm, 49.4 mm²) carries all the load, more than FEA shows beside the sharp edge there; pulls the layers apart at 1.77 MPa near (0.8, -4, 61.9); note: stopped refining at 6054 tets (the next mesh, ~14600 tets, 
+note[N0705] simulations: 6 checks simulated after the build (6 pass, 0 fail); each says which tier answered it
+note[N0703] balance: `rod` with `disc`, `crank`, `cap`, `stick`, `whale_front`, `whale_rear`, `hinge_pin`, `dowel1`, `dowel2`, `dowel3`, `pushrod`, `tail` (123.752 g) turns about the y axis through (0, 0, 41): centre of mass (2.3, -6.8, 113.9) at 72.9 mm from the axis, inertia 939405 g·mm² about it; it spins: unbalance 9024 g·mm (at 600 rpm it shakes its bearing with 35.63 N; centre the mass on the axis to cut it); gravity turns it with up to 88.452 N·mm (at 90°) and least, 2.8 N·mm, at 360°
+note[N0703] balance: `stick` with `whale_front`, `whale_rear`, `hinge_pin`, `dowel1`, `dowel2`, `dowel3`, `pushrod`, `tail` (86.727 g) turns about the y axis through (0, 0, 57): centre of mass (3.3, 0, 139.2) at 82.3 mm from the axis, inertia 675826 g·mm² about it; it spins: unbalance 7134.8 g·mm (at 600 rpm it shakes its bearing with 28.17 N; centre the mass on the axis to cut it); gravity turns it with up to 69.913 N·mm (at 90°) and least, 2.8 N·mm, at 360°
+note[N0703] balance: `tail` (11.352 g) turns about the y axis through (33, 0, 142.5): centre of mass (53.5, -0.1, 146.1) at 20.8 mm from the axis, inertia 7245 g·mm² about it; it spins: unbalance 235.8 g·mm (at 600 rpm it shakes its bearing with 0.93 N; centre the mass on the axis to cut it); gravity turns it with up to 2.312 N·mm (at 190°) and least, 0 N·mm, at 280°
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA (as the parts say); walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 105 pairs of parts for overlap (0 overlap); 4 joints through their range of motion; walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints); 1 part let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: strength beyond the load cases written, s
+note[N0590] accepted W0751 `whale_front` ("small support under the round tail cheek, open to the outside and easy to pull off"): `whale_front` lying on its +y side needs support under 378.8 mm²: `room.side(-y)` a flat underside sticking out 13.4 mm over nothing (held at one end only, so it is no bridge), 378.8 mm² at [x 20..44, y -8.3, z 131.5..153.5] (`room.side(-y)` faces +y)
+note[N0590] accepted W0751 `whale_rear` ("small support under the round tail cheek, open to the outside and easy to pull off"): `whale_rear` lying on its -y side needs support under 378.8 mm²: `room.side(+y)` a flat underside sticking out 13.4 mm over nothing (held at one end only, so it is no bridge), 378.8 mm² at [x 20..44, y 8.3, z 131.5..153.5] (`room.side(+y)` faces -y)
+note[N0590] accepted W0752 `whale_front` ("bridged across its 14.3 mm width"): `whale_front` lying on its +y side bridges too far: `seat.floor` a flat underside bridging 21.3 mm, more than the 20 mm the material spans, 339.2 mm² at [x -7.2..7.2, y -3.7, z 128.4..157.7] (`seat.floor` faces +y)
+note[N0590] accepted W0752 `whale_rear` ("bridged across its 14.3 mm width"): `whale_rear` lying on its -y side bridges too far: `seat.opening` a flat underside bridging 21.3 mm, more than the 20 mm the material spans, 339.2 mm² at [x -7.2..7.2, y 3.6, z 128.4..157.7] (`seat.opening` faces -y)
+note[N0590] accepted W0518 `tail.neck` ("the neck is meant to cross the clearance round the joint"): `neck` covers part of the opening of `round_`
+note[N0590] accepted W0755 ("slicer elephant-foot compensation 0.2 mm"): 8 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `housing` (0.15 mm from `rod`), `stick` (0.05 mm from `dowel1`), `whale_front` (0.05 mm from `dowel3`), `whale_rear` (0.05 mm from `dowel3`), `hinge_pin` (0.2 mm from `whale_rear`), `dowel1` (0.05 mm from `whale_rear`), `dowel2` (0.05 mm from `whale_rear`), `dowel3` (0.05 mm from `whale_rear`)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 20 N toward +x
+    force 20 N over crank.knob.top (78.5 mm², 1 face) toward +x on `crank`
+    fixed crank.bore on `crank` (140.7 mm², 2 faces, facing +y)
+  case jam: 1 load, 2 supports; the loads add up to 20 N toward -z
+    force 20 N over disc.pin (397.1 mm², 2 faces) toward -z on `disc`
+    fixed crank.bore on `crank` (140.7 mm², 2 faces, facing +y)
+    fixed disc.bore on `disc` (113.1 mm², 2 faces, facing -y)
+
+problems
+error[E0520] housing.swell: profile segment 20 (round(13)) has zero length
+  --> design.weave:59:3
+   |  swell = cut stroke([for k in 0..22: [-66 + 6 * k, 4 * sin(k * 60)]], w: 1.8, r: 5, h: 0.8) at [{x: 0, y: 0.8 - half_d, z: zd + 16}, {x: 0, y: 0.8 - half_d, z: zd + 4}] along -y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+end: 1 error, 0 warnings; 9 checks pass; first error[E0520] housing.swell; all of them, with fixes, under `problems` above
+wrote e.png (1 view, drawn on the CPU in 206 ms)

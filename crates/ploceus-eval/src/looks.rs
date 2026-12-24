@@ -105,7 +105,9 @@ pub fn figure(file: &File) -> Option<(Vec<String>, Span)> {
         }
     }
     // (A shaft has a `tail` and a crank a `nose`: those two alone are a machine.)
-    let shafts = found.iter().all(|(a, _, _)| ["nose", "tail", "tooth", "teeth", "tongue", "mouth"].contains(a));
+    // (So has a clamp with ears, a jaw and a nose.)
+    let clamp = found.iter().all(|(a, _, _)| ["nose", "ear"].contains(a)) && whole.is_empty();
+    let shafts = clamp || found.iter().all(|(a, _, _)| ["nose", "tail", "tooth", "teeth", "tongue", "mouth"].contains(a));
     (found.len() >= 2 && !shafts && (on_one || !whole.is_empty()) && found.iter().any(|(a, _, _)| ONLY_ANATOMY.contains(a))).then(|| (found.iter().map(|(_, n, _)| n.clone()).collect(), found[0].2))
 }
 

@@ -1,0 +1,98 @@
+kit/skills/ploceus-assembly/SKILL.md:144:- Every build gives a `snap hooks:` note per hook: where its root and holding face are (per copy), which way it bends, its strain at the root against what its material takes once and over and over, and the force to push it on and pull it off. An arm standing up from a part printed flat runs across the layers, which take far less (PLA under 1%): W0586 warns when it would crack going on; lengthen it (`l:`), use PETG, or print the part so the arm lies along the layers (`print: -y`).
+kit/skills/ploceus-assembly/SKILL.md:183:- Printed on another side: when it works better on its side or upside down, keep it modelled the way it is used and say which side lies on the bed on every part printed together: `part body material PLA print: -y {` (`print: flipped` is upside down, its top on the bed). The checks turn the parts that way first.
+kit/skills/ploceus-errors/SKILL.md:59:| W0750–W0754 | lying the way it prints (with a `printer` block or `print:` on any part; N0610 names parts judged as modelled): an island in mid-air, faces past 50 degrees or ledges more than four lines wide that need support (45 is a safe slope to draw), a bridge longer than the material spans, a level round hole too big, a small foot on the bed. Each names the face and where it is | the fix turns the part (`print: -y`, `print: auto`, or a flat face of a part modelled leaning, `print: tie.bottom`) where that helps; else it gives a line built and checked to print (a chamfer or `rib(…) between` brace under a ledge or slope, a post under an island, ribs splitting a long bridge, `print: teardrop` on a level hole): add it as written. A slot a part slides along is never narrowed: turn or split the part so the slot stands upright |
+kit/skills/ploceus-errors/SKILL.md:61:| W0757, W0758 | `print: auto` picked another side than the part is modelled on: a fit hole sized lying one way prints the other way, or a teardrop hole pointed +z no longer has its point on top | write the side it picked (`part bar print: -y {`) so the holes are made for it |
+kit/skills/ploceus-params/SKILL.md:94:`printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }`, once per design (constants only). Walls under two nozzle lines warn (W0530), lettering thinner than that (W0600) or under one layer (W0602) warns, a made part larger than the bed warns (W0620, as it lies when printed, `print: -y` included), `fits_bed(part)` uses its bed, and parts with no `material` are made of its material. Without it the digest's `printer:` note says what was assumed (0.4 mm, 0.2 mm, 220 x 220 x 250 mm, PLA). `infill: 15, walls: 2, filament: 1.75 mm` set the printed-mass estimate (the `material:` note, `check printed_mass(box) <= 20 g`).
+kit/skills/ploceus-params/SKILL.md:96:How each part prints is a `print:` note: the side on the bed (as modelled, `part box print: -y {`, or `part frame print: tie.bottom {` for a flat face at any slant, `flipped` for upside down, or `print: auto` to have it picked for least support and a load path along the layers), and the faces that need support, bridges and islands there. With a `printer` block, or `print:` on the part, those are warnings (W0750–W0754) whose fix turns the part or reshapes the face; `check printable(box)` makes it a check. Fits: `cut hole(d: 8, fit: slide)` (press, snug, slide, loose) is cut larger for the nozzle, the way the hole lies as printed and the material's shrink; `clearance(slide)` is the gap a side for parts that slide together. Exports (`--3mf`, `--stl`) are in print pose, laid out on the bed. `ploceus docs printing` lists it all.
+kit/skills/ploceus-params/SKILL.md:121:Every build solves them: a `structural:` note per loaded, held part and case gives deflection, peak stress and safety factor, which model answered (a beam, plate or pressure vessel found from the shape, in milliseconds; or FEA), its assumptions and the print orientation it read; a `stress concentration:` note or W0644 names a sharp inside corner where the section steps and the fillet that brings it down. Strength depends on how it is printed: `part hook print: -z { … }` says which side is down (default: as modelled, -z; `print: auto` picks one), and pulling across the layers is weaker. The numbers are for solid plastic: `infill:` and gyroid or lattice cores are not in them, so leave margin.
+kit/skills/ploceus-sculpt/SKILL.md:37:part tortoise material PLA print: -z {
+kit/skills/ploceus-shapes/SKILL.md:62:`hole(d: 5, print: teardrop)` gives the hole a 45-degree point on the side that is up as the part prints (`diamond`: a square on its corner), so its roof needs no support; `print: auto` does that only where the hole lies within 45 degrees of level, and keeps upright holes round. Up is +z, or away from the part's `print:` side. The digest line says what each copy became. Plain holes only (E0650).
+kit/skills/ploceus-sims/SKILL.md:154:part lid print: flipped {
+whale: Hand-cranked whale that dives nose-first, comes up again and flaps its tail
+built in 7110 ms, 9 parts, 2 errors, 14 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0573 housing.front, E0904 crank.soft_, W0510 housing.lips, W0520 housing, W0530 disc, W0731 disc.groove and 7 more (each with its fix under `problems` at the end)
+
+part housing (PLA): 150 x 60.5 x 93 mm (x -75..75, y -30.5..30, z 0..93), 122,153 mm³, 21 faces, 2 SEPARATE SOLIDS (not joined), 1 hole or loop through
+  front  polygon(…, …, …, spline(…, …, …, …, …, …, …, …), …, h: 4)                          FAILED (see problems)
+  bore   cylinder d4.3 h30                                 skipped: uses `front`, which failed
+  notch  box x19.4 y40 z10                                 skipped: uses `front`, which failed
+  pegs   cylinder d6.1 h10                                 skipped: uses `front`, which failed
+  arrow  stroke 13 points w2.4 h0.8                        skipped: uses `front`, which failed
+  tip    polygon 3 points h0.8                             skipped: uses `front`, which failed
+  (6 more features built; --detail housing lists them)
+
+part back (PLA): 150 x 30.2 x 132.01 mm (x -75..75, y 3.8..34, z 0..132.01), 61,622.4 mm³, 20 faces, 1 hole or loop through
+  (4 features built; --detail back lists them)
+
+part rod (reference, steel): 4 x 35 x 4 mm (x -2..2, y -44..-9, z 39..43), 439.8 mm³, 3 faces
+  body  cylinder d4 h35 at … along +y        +439.8 mm³  [x -2..2, y -44..-9, z 39..43]
+
+part disc (PLA): 40.3 x 27.3 x 44.65 mm (x -20.15..20.15, y -17.5..9.8, z 32.5..77.15), 16,848.1 mm³, 12 faces
+  (6 more features built; --detail disc lists them)
+
+part cap (PLA): 14 x 7.5 x 14 mm (x -7..7, y 4..11.5, z 50..64), 852.9 mm³, 5 faces
+  (2 features built; --detail cap lists them)
+
+part crank (PLA): 16 x 33.5 x 38 mm (x -8..8, y -68..-34.5, z 33..71), 8,864.9 mm³, 12 faces
+  soft_  fillet                                            not built yet (see problems)
+  (3 more features built; --detail crank lists them)
+
+part stick (PLA): 14 x 7 x 110.5 mm (x -7..7, y -3.5..3.5, z 50..160.5), 7,772.5 mm³, 16 faces, 2 holes or loops through
+  (5 more features built; --detail stick lists them)
+
+part pushrod (PLA): 30.387 x 7.3 x 83.5 mm (x -3..27.387, y -7.6..-0.3, z 67..150.5), 2,118.3 mm³, 17 faces
+  (4 features built; --detail pushrod lists them)
+
+part skin_l (PLA): 77 x 38 x 52 mm (x -44..33, y -19..19, z 111.5..163.5), 67,619.7 mm³, 6 faces
+  (2 more features built; --detail skin_l lists them)
+note[N0311] mechanism: driven by `rod` from 0° to 360°, round and round; `stick` ranges -360° to 0°; `pushrod` ranges -2.7 mm to 2.7 mm; turns back at -2.7 mm … [more: --detail N0311]
+note[N0300] motion: `rod` hinge about +y through (0, 0, 41), 0..360°: see W0570
+note[N0102] stands on the table (z 0) on: `housing.floor` within x -75..75, y -30..30; `back.panel` within x -75..75, y 30..34
+note[N0202] bill of materials: make housing (151.5 g PLA, 122.2 cm³), back (76.4 g PLA, 61.6 cm³), disc (20.9 g PLA, 16.8 cm³), cap (1.1 g PLA, 0.9 cm³), crank … [more: --detail N0202]
+note[N0110] gaps between parts: `housing` to `disc` 0.5 mm at the closest, near (8, -17.8, 41); `housing` to `crank` 4 mm at the closest, near (8, -32.5, 41); … [more: --detail N0110]
+note[N0604] print: `housing` lies on its -y side (`print: -y`): 150 x 93 x 60.5 mm, 199.5 mm² on the bed; needs support under 1 face (1994 mm²): … [more: --detail N0604]
+note[N0604] print: `back` lies on its +y side (`print: +y`): 150 x 132 x 30.2 mm, 14818.5 mm² on the bed; needs no support
+note[N0604] print: `disc` lies on its -y side (`print: -y`): 40.3 x 44.6 x 27.3 mm, 1312.9 mm² on the bed; needs no support; bridges `bore.floor` 4 mm (within the 20 mm it spans)
+note[N0604] print: `cap` lies on its +y side (`print: +y`): 14 x 14 x 7.5 mm, 152.6 mm² on the bed; needs no support
+note[N0604] print: `crank` lies on its +y side (`print: +y`): 16 x 38 x 33.5 mm, 539.4 mm² on the bed; needs no support; bridges `bore.floor` 4 mm (within the 20 mm it spans)
+note[N0604] print: `stick` lies on its +y side (`print: +y`): 14 x 110.5 x 7 mm, 1429.7 mm² on the bed; needs no support
+note[N0604] print: `pushrod` lies on its +y side (`print: +y`): 30.4 x 83.5 x 7.3 mm, 632.4 mm² on the bed; needs no support
+note[N0604] print: `skin_l` lies on its +y side (`print: +y`): 77 x 52 x 38 mm, 0 mm² on the bed; needs support under 3 faces (2109.4 mm²): `head.side` … [more: --detail N0604]
+note[N0602] material: `housing` PLA 151.5 g solid, about 80.6 g printed, 27.04 m of filament; `back` PLA 76.4 g solid, about 41 g printed, 13.74 m of filament; … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `back`, `disc`, `cap`, `crank`, `stick`, `pushrod`, … [more: --detail N0603]
+note[N0703] balance: `rod` with `disc`, `crank`, `cap`, `stick`, `skin_l`, `pushrod` (132.507 g) turns about the y axis through (0, 0, 41): centre of mass … [more: --detail N0703]
+note[N0703] balance: `stick` with `skin_l`, `pushrod` (96.113 g) turns about the y axis through (0, 0, 57): centre of mass (-2.4, -0.3, 131.4) at 74.4 mm from … [more: --detail N0703]
+
+problems
+error[E0573] housing.front: the spline through these points crosses itself; move the points apart or add points where it loops
+  --> design.weave:45:68
+   |  front = polygon([-box_w/2, 0], [box_w/2, 0], [box_w/2, zd + 31], spline([62, zd + 38], [44, zd + 31], [25, zd + 38], [6, zd + 31], [-13, zd + 38], [-32, zd + 31], [-51, zd + 38], [-66, zd + 32]), [-box_w/2, zd + 36], h: 4) at {x: 0, y: 4 - half_d, z: 0} along -y
+   |                                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a closed spline runs smoothly through every point and back to the first
+   = downstream: skipped `housing.bore`, `housing.notch`, `housing.pegs`, `housing.arrow`, `housing.tip`; everything else was built, so fixing this line is the whole fix for them
+error[E0904] crank.soft_: the fillet would leave a step where a round's edge stops short (near (0.00, -45.50, 66.47)): it is not built yet for these edges
+  --> design.weave:88:18
+   |  soft_ = fillet arm_.top.edges 1.5
+   |                 ^^^^^^^^^^^^^^
+   = fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one fillet with the round they run into, or use `fillet outside 1.5`, which rounds what it can and lists what it left sharp
+   = kernel: fillet, junction-check (tool-step): soft_.tool2 (plane); leave a step where a round's edge stops short (near (0.00, -45.50, 66.47)); at (0, -45.5, 66.468)
+warning[W0510] housing.lips: `lips` does not change the part
+  --> design.weave:53:3
+   = fix: the added shape lies inside the body
+   = may only come from `housing.front` failing: fix that first, then look at this again
+warning[W0520] parts `housing` and `back` overlap: 2380.276 mm³ of both, within x -70..70, y 3.8..30, z 4..93
+  --> design.weave:59:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `housing.front` failing: fix that first, then look at this again
+warning[W0520] parts `housing` and `rod` overlap: 157.08 mm³ of both, within x -2..2, y -30.5..-18, z 39..43
+  --> design.weave:66:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `housing.front` failing: fix that first, then look at this again
+warning[W0530] `disc` has a wall 0.7 mm thick between `groove.floor` and `bore.floor` near (0.9, -8.6, 42.7) (7 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:70:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0731] disc.groove: `groove` leaves only 0.7 mm of wall around `bore` (the hole on the axis of the `rod` hinge "turn the crank clockwise") near (2, -8.6, 41): that thin a wall cracks under the load
+  --> design.weave:73:3
+   = fix: move or shrink `groove` to stay 1 mm or more clear of `bore` (the least change: its z bottom from 40.3 to 44 or more): `groove` spans x -17.9..13.5, y -8.2..-4, z 40.3..73.7, `bore` x -2..2, y -17.5..-8.9, z 39..43
+warning[W0520] parts `housing` and `stick` over

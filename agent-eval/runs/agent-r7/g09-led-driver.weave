@@ -1,0 +1,119 @@
+design led_driver_case "touch-safe wall case for a 60 x 40 mm, 230 V, 6 W LED driver board"
+mounted on wall
+
+param wall = 3 in 2.4..4
+param side = 26 in 26..34        // board end to side wall
+param below = 44 in 42..60       // under the board: cable clamps and wire bends
+param above = 36 in 24..60       // over the board: baffle and rising air
+param lift = 11 in 10..14        // board off the back: air, spreader plate, pad
+param sp_gap = 5 in 4..6         // air behind the spreader plate
+param sp_t = 1.5 in 1..2
+param tall = 22 in 10..40        // tallest part, above the board's face
+param air = 7 in 6..15           // tallest part to the lid
+param cable = 7 in 5..9
+param slot_w = 2.4 in 1.2..2.4     // vent slots
+param baf_gap = 10 in 8..11       // vent slots to the baffle behind them
+
+let bl = 60
+let bh = 40
+let iw = bl + 2*side
+let ih = below + bh + above
+let id = lift + 1.6 + tall + air
+let w = iw + 2*wall
+let h = ih + 2*wall
+let front = -(wall + id)         // the case's front rim, where the lid sits
+let zb = wall + below + bh/2     // board middle
+let bpts = [[-26, zb - 16], [26, zb - 16], [-26, zb + 16], [26, zb + 16]]
+let px = iw/2 - 4.5
+let lpts = [[-px, wall + 4.5], [px, wall + 4.5], [-px, h - wall - 4.5], [px, h - wall - 4.5]]
+let cx = 41                      // cables left and right of the middle
+let cy = -(wall + 14)            // cable middle, from the wall
+let cz = wall + 19               // clamp height
+let spts = [[-cx - 9, cz], [-cx + 9, cz], [cx - 9, cz], [cx + 9, cz]]
+let ex = w/2 + 10                // wall screws, outside the live space
+let vy = -(wall + id/2)
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PC }
+
+// aluminium only for the heat sum: it spreads the 6 W over the whole board,
+// so its temperature is the mean surface temperature, not the hottest component
+part board reference material aluminium {
+  pcb   = box(x: bl, y: 1.6, z: bh) at {x: 0, y: -(wall + lift + 0.8), z: zb - bh/2}
+  parts = add box(x: 40, y: tall, z: 24) at {x: 0, y: -(wall + lift + 1.6 + tall/2), z: zb - 12}
+  mount = cut hole(d: 3.2) on pcb.side(-y) at bpts through
+}
+// cut from aluminium sheet; carries the heat from the board's back to 100 x 64 mm of surface
+part spreader reference material aluminium {
+  sheet = box(x: 100, y: sp_t, z: 64) at {x: 0, y: -(wall + sp_gap + sp_t/2), z: zb - 32}
+  over  = cut hole(d: 8.6) on sheet.side(-y) at bpts through
+}
+// soft insulating silicone gap pad: the solder joints sink into it
+part pad reference soft {
+  pad = box(x: 40, y: lift - sp_gap - sp_t, z: 38) at {x: 0, y: -(wall + (lift + sp_gap + sp_t)/2), z: zb - 19}
+}
+for i, s in [-1, 1] {
+  part lead[i] reference soft {
+    run = cylinder(d: cable, h: 70) at {x: s*cx, y: cy, z: -40}
+  }
+}
+
+part case print: +y {
+  body  = rounded_box(w, h, h: wall + id, r: 4) at {x: 0, y: 0, z: h/2} along -y
+  ears  = add rounded_box(w + 40, 24, h: 5, r: 6) at {x: 0, y: 0, z: h/2} along -y
+  room  = cut box(x: iw, y: id + 1, z: ih) at {x: 0, y: -(wall + (id + 1)/2), z: wall}
+  posts = add cylinder(d: 8, h: lift + 0.5) at [for p in bpts: {x: p[1], y: -wall + 0.5, z: p[2]}] along -y
+  steps = add cylinder(d: 12, h: sp_gap + 0.5) at [for p in bpts: {x: p[1], y: -wall + 0.5, z: p[2]}] along -y
+  pilot = cut hole(M3 tap, depth: 7) at [for p in bpts: {x: p[1], y: -(wall + lift), z: p[2]}] along +y
+  boss  = add box(x: 10, y: id, z: 10) at [for p in lpts: {x: p[1], y: -(wall + id/2), z: p[2] - 5}]
+  taps  = cut hole(M3 tap, depth: 14) at [for p in lpts: {x: p[1], y: front, z: p[2]}] along +y
+  // cable entries and the saddles the clamps press the cables on
+  entry = cut cylinder(d: cable + 0.4, h: wall + 2) at [{x: -cx, y: cy, z: -1}, {x: cx, y: cy, z: -1}]
+  saddle = add box(x: 27, y: 12.5, z: 10) at [{x: -cx, y: -(wall + 5.75), z: cz - 5}, {x: cx, y: -(wall + 5.75), z: cz - 5}]
+  groove = cut cylinder(d: cable + 0.2, h: 12) at [{x: -cx, y: cy, z: cz - 6}, {x: cx, y: cy, z: cz - 6}]
+  grip  = cut hole(M3 tap, depth: 9) at [for p in spts: {x: p[1], y: -(wall + 12), z: p[2]}] along +y
+  // air in at the bottom, out at the top, each past a baffle
+  low   = cut box(x: slot_w, y: id - 10, z: wall + 2) at [for i in -6..6: {x: i*4.4, y: vy, z: -1}]
+  high  = cut box(x: slot_w, y: id - 10, z: wall + 2) at [for i in -6..6: {x: i*4.4, y: vy, z: h - wall - 1}]
+  low_b  = add box(x: 72, y: id - 0.5, z: 2.4) at {x: 0, y: -(wall + id/2 - 0.5), z: wall + baf_gap}
+  high_b = add box(x: 72, y: id - 0.5, z: 2.4) at {x: 0, y: -(wall + id/2 - 0.5), z: h - wall - baf_gap - 2.4}
+  hang  = cut hole(M4 clearance) at {x: -ex, y: -5, z: h/2}, {x: ex, y: -5, z: h/2} along +y through
+}
+
+part lid print: -y {
+  plate = rounded_box(w, h, h: wall, r: 4) at {x: 0, y: front, z: h/2} along -y
+  lip_h = add box(x: iw - 24, y: 4.5, z: 2) at [{x: 0, y: front + 1.75, z: wall + 0.25}, {x: 0, y: front + 1.75, z: h - wall - 2.25}]
+  lip_v = add box(x: 2, y: 4.5, z: ih - 24) at [{x: -(iw/2 - 1.25), y: front + 1.75, z: wall + 12}, {x: iw/2 - 1.25, y: front + 1.75, z: wall + 12}]
+  screws = cut hole(M3 clearance) on plate.top at lpts through
+  soft  = chamfer plate.top.edges 1
+}
+
+for i, s in [-1, 1] {
+  part clamp[i] print: -y {
+    bar   = box(x: 27, y: 8, z: 10) at {x: s*cx, y: -(wall + 13 + 4), z: cz - 5}
+    seat  = cut cylinder(d: cable + 0.2, h: 12) at {x: s*cx, y: cy, z: cz - 6}
+    holes = cut hole(M3 clearance) on bar.side(-y) at {x: s*cx - 9, z: cz}, {x: s*cx + 9, z: cz} through
+  }
+  hardware M3x16 pan x2 at clamp[i].holes "cable clamp"
+}
+hardware M3x8 pan x4 at board.mount "board"
+hardware M3x12 pan x4 at lid.screws "lid"
+
+heat 6 W in board
+ambient 30 degC
+check temperature(board) <= 85 degC
+check air_rise(case) <= 25 K
+check airflow(case) >= 0.5 m3/h
+check keeps_shape(case)
+check keeps_shape(lid)
+
+fixed case.hang
+load 100 N on case.saddle toward -z
+check safety_factor(case) >= 2
+
+check min_wall(case) >= 1.6
+check min_wall(lid) >= 1.6
+check single_solid(case)
+check single_solid(lid)
+check seated(lid, case)
+check gap(board, lid) >= 6
+check assembly_order()

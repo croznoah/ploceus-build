@@ -1,0 +1,102 @@
+[
+ {
+  "id": "g01-curtain-ring",
+  "kind": "basic",
+  "steps": [
+   "Curtain rings for a 28 mm wooden pole, with a small eye at the bottom for a hook. I need 12 of them, make one."
+  ]
+ },
+ {
+  "id": "g02-washer-lever",
+  "kind": "basic",
+  "steps": [
+   "Our dishwasher basket wheel broke. The replacement is 38 mm across and 9 mm wide and clips onto a 8 mm stub axle that has a 10 mm head, 2 mm thick, 12 mm out from the frame. It has to spin freely."
+  ]
+ },
+ {
+  "id": "g03-cookie-cutter",
+  "kind": "basic",
+  "steps": [
+   "Cookie cutter in the shape of a cactus with two arms, about 80 mm tall. Sharp edge at the bottom, comfortable to push on.",
+   "Can you also make a stamp that fits inside it and presses little spines into the dough?"
+  ]
+ },
+ {
+  "id": "g04-sd-box",
+  "kind": "medium",
+  "steps": [
+   "Pocket box for 8 microSD cards and 4 SD cards. Lid should click shut and not fall open in a bag."
+  ]
+ },
+ {
+  "id": "g05-stair-gate",
+  "kind": "medium",
+  "steps": [
+   "Bracket to hold a 25 mm round gate tube to a banister post that is 70 mm square, no screws in the post, zip ties are ok. A child will lean on the gate with about 300 N."
+  ]
+ },
+ {
+  "id": "g06-hedgehog",
+  "kind": "medium",
+  "steps": [
+   "A hedgehog pencil holder, cute. The pencils are its spines, about 15 of them."
+  ]
+ },
+ {
+  "id": "g07-drip-tray",
+  "kind": "medium",
+  "steps": [
+   "Self watering insert for a 160 mm wide, 150 mm deep plant pot. Reservoir underneath, a wick or soil column in it, and I want to see how much water is left."
+  ]
+ },
+ {
+  "id": "g08-ratchet",
+  "kind": "hard",
+  "steps": [
+   "A ratchet for a clothes line tensioner: 20 mm drum, you turn it with a handle, it must not run back under 150 N of line tension, and a lever releases it."
+  ]
+ },
+ {
+  "id": "g09-led-driver",
+  "kind": "hard",
+  "steps": [
+   "Enclosure for a 60 x 40 mm LED driver board that puts out 6 W of heat, no fan, wall mounted, 230 V so nothing can be touched from outside. M3 holes in the board are 52 x 32 mm apart, tallest part 22 mm. Cables 7 mm in the bottom."
+  ]
+ },
+ {
+  "id": "g10-gripper",
+  "kind": "hard",
+  "steps": [
+   "Two finger parallel gripper driven by one MG996R servo. Opening 0 to 70 mm, should hold a 500 g bottle."
+  ]
+ },
+ {
+  "id": "g11-music-box",
+  "kind": "hard",
+  "steps": [
+   "Hand cranked toy: a whale that dives and comes up again, while its tail flaps. Everything 3D printed except a 4 mm steel rod."
+  ]
+ },
+ {
+  "id": "g12-bike-light",
+  "kind": "hard",
+  "steps": [
+   "Handlebar mount for a round 24 mm torch, quick release without tools, bar is 31.8 mm. Must not rotate on bumps.",
+   "Make it work for a 22.2 mm bar too with an adapter shim."
+  ]
+ },
+ {
+  "id": "g13-print-hinge-box",
+  "kind": "hard",
+  "steps": [
+   "A box 120 x 80 x 40 with a lid on print in place hinges and a latch, printed in one go without supports. Honeycomb pattern on the lid."
+  ]
+ },
+ {
+  "id": "g14-orrery",
+  "kind": "hard",
+  "steps": [
+   "Desk orrery with sun, earth and moon. One crank, earth goes round once for 12 turns of the crank, moon goes about 12 times round earth per year. 0.4 nozzle, must fit a 220 bed."
+  ]
+ }
+]

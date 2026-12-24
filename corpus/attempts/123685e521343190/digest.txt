@@ -1,0 +1,121 @@
+which failed
+  (0 more features built; --detail moon_pinion lists them)
+
+part moon_carrier (PLA): 27.682 x 13 x 32.318 mm (x 58.5..86.182, y -6.5..6.5, z 33..65.318), 2,482.7 mm³, 24 faces
+  (12 more features built; --detail moon_carrier lists them)
+
+part sun_post (PLA): 28.284 x 28.284 x 23.358 mm (x -14.142..14.142, y -14.142..14.142, z 34.5..57.858), 3,643.4 mm³, 7 faces
+  (4 more features built; --detail sun_post lists them)
+
+part sun (PLA): 40 x 40 x 34.142 mm (x -20..20, y -20..20, z 51.858..86), 31,358.9 mm³, 6 faces
+  (3 features built; --detail sun lists them)
+
+part earth (PLA): 18 x 18 x 15.364 mm (x 56..74, y -9..9, z 59.636..75), 2,811 mm³, 6 faces
+  (3 features built; --detail earth lists them)
+
+part moon (PLA): 9 x 9 x 7.682 mm (x 78.5..87.5, y -4.5..4.5, z 62.818..70.5), 340.4 mm³, 6 faces
+  (3 features built; --detail moon lists them)
+
+part crank (PLA): 42.5 x 20 x 28 mm (x 115..157.5, y -10..10, z 16.6..44.6), 6,095.7 mm³, 17 faces, 1 hole or loop through
+  (8 more features built; --detail crank lists them)
+
+checks
+  pass  safety_factor(crank) >= 2  (safety_factor(crank) is 9.96 (against PLA yield 49.7 MPa in the peak's direction; peak 4.99 MPa at (136, -0.9, 22.6)) in case main [FEA: 10,374 quadratic tets, 747 ms; it is not a clean beam, plate or pressure vessel (`crank.socket` faces several ways: a beam … [more: --detail all]
+  pass  safety_factor(arm) >= 2  (safety_factor(arm) is 8.56 (against yield 50 MPa along the part, by beam bending: the section through (11.5, 0, 25.5) (5 x 11 mm, 55 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 5.84 MPa at (11.5, -5.3, 23)) in case main [FEA: … [more: --detail all]
+  pass  meshes(crank_pinion.g, idler.g)  (`crank_pinion.g` meshes with `idler.g`: centre distance 35 mm (standard 35), contact ratio 1.58, backlash about 0.25 mm, ratio 60:10)  [C0150]
+  pass  meshes(idler.g, year_wheel.g)  (`idler.g` meshes with `year_wheel.g`: centre distance 90 mm (standard 90), contact ratio 1.83, backlash about 0.25 mm, ratio 120:60)  [C0150]
+  skip  meshes(moon_pinion.g, lid.fixed_gear)  (one of the gears did not build)  [C0150]
+  FAIL  single_solid(base, lid, year_wheel, idler, crank_pinion, arm, moon_pinion, moon_carrier, sun_post, crank)  (moon_pinion has 0 solids)  [C0101]
+  pass  fits_bed(base, lid, year_wheel, bed: size(220, 220, 250))  [C0102]
+  pass  min_wall(base, lid, arm, crank, moon_carrier) >= 1.6  (min_wall(base, lid, arm, crank, moon_carrier) is 1.6 mm in `base` (thinnest of 5 parts; `lid` 3 mm, `arm` 2.5 mm, `crank` 2.4 mm, `moon_carrier` 2.58 mm), between `disc.bottom` and `step3.floor` near (128.1, 0.7, 0.8))  [C0201]
+  pass  gap(moon, sun) >= 5  (gap(moon, sun) is 58.5 mm at the closest, near (49.3, 0, 65.9), between `moon.ball` and `sun.ball`)  [C0202]
+  pass  gap(moon, earth) >= 3  (gap(moon, earth) is 4.5 mm at the closest, near (76.3, 0, 65.9), between `moon.ball` and `earth.ball`)  [C0202]
+  pass  assembly_order()  (1. start with `lid`; 2. `year_wheel`: in from -z (14.6 mm along +z); 3. `crank_pinion`: in from -z (20 mm along +z); 4. `idler`: in from -z (10.6 mm along +z); 5. `base`: in from -z (11 mm along +z); 6. `arm`: in from +z (4.6 mm along -z); 7. `sun_post`: in from +z (5.5 … [more: --detail all]
+note[N0311] mechanism: driven by `crank_pinion` from 0° to 360°, round and round; `moon_pinion` ranges -30° to 0°; `idler` meshes with it at -0.167 times its … [more: --detail N0311]
+note[N0300] motion: `crank_pinion` hinge about +z through (125, 0, 0), 0..360° (with `idler` following at -0.17x, `year_wheel` following `idler` at -0.5x): … [more: --detail N0300]
+note[N0102] stands on the table (z 0) on: `base.disc` within x -72..136, y -72..72; `base.tail` within x 113..136, y -33.6..33.6; `base.mid` within x 25.9..113, y -67.2..67.2
+note[N0201] hardware: 6x M3x10 countersunk at `lid.screws`: 10 mm long from the face (head sunk in); thread 7 mm into `base`
+note[N0201] hardware: 1x M3x12 socket at `arm.screw`: 12 mm long from under the head; thread 9.1 mm into `year_wheel`
+note[N0201] hardware: 1x M3x10 socket at `crank.screw`: 10 mm long from under the head; thread 7.4 mm into `crank_pinion`
+note[N0202] bill of materials: make base (103 g PLA, 83.1 cm³), year_wheel (87.4 g PLA, 70.5 cm³), idler (20.5 g PLA, 16.5 cm³), crank_pinion (2.5 g PLA, 2 … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `crank_pinion`: 2 (2 along z [x 129.4, y -4.1, z 16.6..24.6] [x 129.4, y 4.1, z 16.6..24.6])
+note[N0111] sharp outside edges running into the rounds on `moon_carrier`: 2 (2 slanted [x 67.8, y -2.9, z 33] [x 67.8, y 2.9, z 33])
+note[N0111] sharp outside edges running into the rounds on `crank`: 2 (2 slanted [x 130.1, y -4.3, z 16.6] [x 130.1, y 4.3, z 16.6])
+note[N0110] gaps between parts: `base` touches `year_wheel` over x -12..12, y -12..12, z 5; `base` touches `idler` in 2 places: [x 81..99, y -9..9, z 5], [x … [more: --detail N0110]
+note[N0650] gears: `year_wheel.g` spur gear 120 teeth, module 1, pressure 20 deg: pitch d 120, tip d 122, root d 117.5, base d 112.76
+note[N0650] gears: `idler.g` spur gear 60 teeth, module 1, pressure 20 deg: pitch d 60, tip d 62, root d 57.5, base d 56.38
+note[N0650] gears: `crank_pinion.g` spur gear 10 teeth, module 1, pressure 20 deg: pitch d 10, tip d 12, root d 7.5, base d 9.4; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `lid.fixed_gear` spur gear 120 teeth, module 1, pressure 20 deg: pitch d 120, tip d 122, root d 117.5, base d 112.76
+note[N0604] print: `base` lies on its -z side as modelled: 208 x 144 x 13 mm, 21674.9 mm² on the bed; needs no support
+note[N0604] print: `year_wheel` lies on its -z side as modelled: 122 x 122 x 22.6 mm, 10999.8 mm² on the bed; needs no support; bridges `bore.floor` 8.4 mm (within the 20 mm it spans)
+note[N0604] print: `idler` lies on its -z side as modelled: 61.9 x 61.9 x 7.6 mm, 2607.8 mm² on the bed; needs no support
+note[N0604] print: `crank_pinion` lies on its +z side (`print: +z`): 14.4 x 14.4 x 23 mm, 84.2 mm² on the bed; needs no support; bridges `pilot.floor` 2.5 mm (within the 20 mm it spans)
+note[N0604] print: `lid` lies on its -z side as modelled: 208 x 144 x 9 mm, 21285.1 mm² on the bed; needs no support
+note[N0604] print: `arm` lies on its -z side as modelled: 113 x 22 x 17 mm, 1044.5 mm² on the bed; needs no support; bridges `key.opening` 12.4 mm (within the … [more: --detail N0604]
+note[N0604] print: `moon_carrier` lies on its -z side as modelled: 27.7 x 12.9 x 32.3 mm, 171 mm² on the bed; needs no support; bridges `socket.opening` 6.2 mm (within the 20 mm it spans)
+note[N0604] print: `sun_post` lies on its -z side as modelled: 28.3 x 28.2 x 23.4 mm, 65.6 mm² on the bed; needs no support
+note[N0604] print: `sun` lies on its -z side as modelled: 39.9 x 40 x 34.1 mm, 594.9 mm² on the bed; needs no support; bridges `hole.opening` 6.3 mm (within the 20 mm it spans)
+note[N0604] print: `earth` lies on its -z side as modelled: 18 x 17.9 x 15.4 mm, 111.8 mm² on the bed; needs no support; bridges `hole.opening` 4.3 mm (within the 20 mm it spans)
+note[N0604] print: `moon` lies on its -z side as modelled: 8.9 x 8.9 x 7.7 mm, 24.8 mm² on the bed; needs no support; bridges `hole.opening` 2.9 mm (within the 20 mm it spans)
+note[N0604] print: `crank` lies on its -z side as modelled: 42.5 x 20 x 28 mm, 435.7 mm² on the bed; needs no support; bridges `socket.opening` 12.2 mm (within … [more: --detail N0604]
+note[N0602] material: `base` PLA 103 g solid, about 66.3 g printed, 22.23 m of filament; `year_wheel` PLA 87.4 g solid, about 37.4 g printed, 12.55 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 3 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `base`, `crank_pinion`, `arm`, `moon_carrier`, … [more: --detail N0603]
+note[N0600] structural: `crank` case main, FEA: 10,374 quadratic tets, 747 ms: deflection 0.247 mm at (155, 0, 44.6) toward +y; stress 4.99 MPa at (136, -0.9, … [more: --detail N0600]
+note[N0600] structural: `arm` case main, FEA: 7,211 quadratic tets, from the cache: deflection 1.05 mm at (72, 0, 33) toward -z tilted 9.4° toward +x; stress … [more: --detail N0600]
+note[N0702] water: `lid` holds 0.71 ml in 48 basin(s), 0.71 ml left after draining: basin 1 on `lid.month10.floor`: 0.04 ml, 0.6 mm deep, lowest at (2.4, … [more: --detail N0702]
+note[N0703] balance: `crank_pinion` with `crank` (10.034 g) turns about the z axis through (125, 0, 0): centre of mass (135.6, 0, 22.9) at 10.6 mm from the … [more: --detail N0703]
+note[N0703] balance: `idler` (20.522 g) runs true: its centre of mass is on its axis, inertia 9166 g·mm² about it
+note[N0703] balance: `year_wheel` with `arm`, `sun_post`, `sun`, `moon_carrier`, `earth`, `moon` (149.616 g) turns about the z axis through (0, 0, 5): centre … [more: --detail N0703]
+note[N0703] balance: `moon_pinion` with `earth`, `moon` (6.986 g) turns about the z axis through (65, 0, 0): centre of mass (68, 0, 56.6) at 3 mm from the … [more: --detail N0703]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 2 supports; the loads add up to 20.616 N toward +y tilted 14° toward -z
+    force 20 N over crank.knob (830.9 mm², 2 faces) toward +y on `crank`
+    force 5 N over arm.boss.top (109.8 mm², 1 face) toward -z on `arm`
+    fixed crank.socket on `crank` (341.8 mm², 2 faces, facing -z tilted 33.2° toward +x)
+    fixed arm.key on `arm` (338.9 mm², 7 faces, facing -z)
+
+problems
+error[E0520] moon_pinion.g: a chamfer of 0.3 mm round the gear's bottom outline: the draft is too steep for this outline: a side shrinks away to nothing
+  --> design.weave:109:3
+   |  g     = gear(teeth: small_n, module: m, h: 6, backlash: 0.25, chamfer: 0.3) at {x: orbit, y: 0, z: fix_z+0.8} spin 18
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller chamfer, or leave `chamfer:` out and give the gear pair more play
+   = downstream: skipped `moon_pinion.shaft`, `moon_pinion.flat`; everything else was built, so fixing this line is the whole fix for them
+error[E0576] `lid` does not move, so `moon_pinion` has nothing to follow
+  --> design.weave:175:3
+   |  moon_pinion  hinge +z at {x: orbit, y: 0} on arm gear lid
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: give `lid` a joint line: `lid hinge +z at {…} range [0, 90]`
+   = may only come from `moon_pinion.g` failing: fix that first, then look at this again
+warning[W0755] 4 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `idler` (0.09 mm from `base`), `sun` (0 mm from `sun_post`), `earth` (0 mm from `moon_carrier`), `crank` (0.13 mm from `crank_pinion`)
+  --> design.weave:68:6
+   = fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.2 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: `foot = chamfer edges(g.bottom, g) 0.4` in `idler`; `foot = chamfer edges(flat.opening, ball) 0.4` in `sun`, `earth`; `foot = chamfer edges(hub.bottom, [socket, key]) 0.6` in `crank`
+warning[W0600] lid.month10: text "OCT" at size 7.5 has gaps down to 0.75 mm (8 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:93:20
+   = fix: make it size: 8 or more (23 mm wide then; `\n` in the words starts a new line); `spacing: 0.4` opens the gaps between letters
+warning[W0598] moon_carrier.foot2: `moon_carrier` has a sliver after `foot2`: face trim.bottom is a sliver only 9.9e-4 mm wide (5.9e-4 mm² over 1.19 mm of edge) (and 1 more like it)
+  --> design.weave:126:3
+   = fix: two faces nearly line up or graze each other there: give them the same value so they meet exactly, or move one 0.05 mm or more so they clearly cross or clearly miss
+warning[W0598] crank.foot: `crank` has a sliver after `foot`: face trim.bottom is a sliver only 6.7e-4 mm wide (4.9e-4 mm² over 1.47 mm of edge) (and 1 more like it)
+  --> design.weave:160:3
+   = fix: two faces nearly line up or graze each other there: give them the same value so they meet exactly, or move one 0.05 mm or more so they clearly cross or clearly miss
+summarised: the full digest is 27416 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 4 warnings; 1 of 11 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0520] moon_pinion.g; fix: use a smaller chamfer, or leave `chamfer:` out and give the gear pair more play; all of them, with fixes, under `problems` above
+Form (advisory) base: 83.1 cm³ solid, 21.3% of axis-aligned box, volume centroid 22% up, largest planar face 21686 mm². Approx. silhouette fill front/right/top 100/100/72%. Outline (the silhouette's shape): front fills 100% of its hull, 15.60 wide per tall, no notches, 0 holes; right fills 100% of its hull, 11.14 wide per tall, no notches, 0 holes; top fills 99% of its hull, 1.44 wide per tall, no notches, 0 holes.
+Form (advisory) year_wheel: 70.5 cm³ solid, 21.0% of axis-aligned box, volume centroid 15% up, largest planar face 11000 mm². Approx. silhouette fill front/right/top 36/36/76%. Outline (the silhouette's shape): front fills 55% of its hull, 5.38 wide per tall, 2 notches (left 23% of the hull, 43% deep; right 23% of the hull, 43% deep), 0 holes; right fills 54% of its hull, 5.38 wide per tall, 2 notches (left 23% of the hull, 44% deep; right 23% of the hull, 44% deep), 0 holes; top fills 96% of its hull, 1.00 wide per tall, no notches, 0 holes.
+Form (advisory) idler: 16.5 cm³ solid, 56.8% of axis-aligned box, volume centroid 40% up, largest planar face 2608 mm². Approx. silhouette fill front/right/top 85/85/71%. Outline (the silhouette's shape): front fills 92% of its hull, 8.21 wide per tall, 2 notches (top-left 4% of the hull, 21% deep; top-right 4% of the hull, 21% deep), 0 holes; right fills 92% of its hull, 8.21 wide per tall, 2 notches (top-left 4% of the hull, 21% deep; top-right 4% of the hull, 21% deep), 0 holes; top fills 90% of its hull, 1.00 wide per tall, no notches, 1 hole.
+Form (advisory) crank_pinion: 2.0 cm³ solid, 41.9% of axis-aligned box, volume centroid 56% up, largest planar face 88 mm². Approx. silhouette fill front/right/top 74/77/78%. Outline (the silhouette's shape): front fills 89% of its hull, 0.62 wide per tall, 6 notches (top-right 2% of the hull, 11% deep; left 2% of the hull, 7% deep; bottom-left 1% of the hull, 12% deep; bottom-right 1% of the hull, 12% deep; …), 0 holes; right fills 90% of its hull, 0.62 wide per tall, 6 notches (right 2% of the hull, 8% deep; left 2% of the hull, 7% deep; bottom-right 2% of the hull, 9% deep; bottom-left 1% of the hull, 12% deep; …), 0 holes; top fills 99% of its hull, 1.00 wide per tall, no notches, 0 holes.
+Form (advisory) lid: 129.7 cm³ solid, 48.1% of axis-aligned box, volume centroid 42% up, largest planar face 21293 mm². Approx. silhouette fill front/right/top 72/90/71%. Outline (the silhouette's shape): front fills 83% of its hull, 22.29 wide per tall, 2 notches (right 15% of the hull, 32% deep; left 2% of the hull, 4% deep), 0 holes; right fills 94% of its hull, 15.60 wide per tall, 2 notches (left 3% of the hull, 7% deep; right 3% of the hull, 7% deep), 0 holes; top fills 97% of its hull, 1.44 wide per tall, no notches, 2 holes.
+Form (advisory) arm: 9.5 cm³ solid, 22.5% of axis-aligned box, volume centroid 36% up, largest planar face 1046 mm². Approx. silhouette fill front/right/top 47/100/47%. Outline (the silhouette's shape): front fills 57% of its hull, 6.78 wide per tall, 2 notches (right 31% of the hull, 51% deep; left 12% of the hull, 26% deep), 0 holes; right fills 100% of its hull, 1.29 wide per tall, no notches, 0 holes; top fills 67% of its hull, 5.13 wide per tall, 4 notches (top 12% of the hull, 27% deep; bottom 11% of the hull, 23% deep; bottom-left 4% of the hull, 29% deep; top-left 4% of the hull, 27% deep), 2 holes.
+Form (advisory) moon_carrier: 2.5 cm³ solid, 21.3% of axis-aligned box, volume centroid 34% up, largest planar face 172 mm². Approx. silhouette fill front/right/top 49/64/61%. Outline (the silhouette's shape): front fills 51% of its hull, 0.85 wide per tall, 3 notches (top-right 39% of the hull, 63% deep; left 6% of the hull, 13% deep; right 3% of the hull, 4% deep), 0 holes; right fills 70% of its hull, 0.40 wide per tall, 4 notches (left 12% of the hull, 27% deep; right 12% of the hull, 27% deep; top-right 3% of the hull, 17% deep; top-left 3% of the hull, 17% deep), 0 holes; top fills 83% of its hull, 2.14 wide per tall, 2 notches (bottom 9% of the hull, 26% deep; top 8% of the hull, 26% deep), 0 holes.
+Form (advisory) sun_post: 3.6 cm³ solid, 19.5% of axis-aligned box, volume centroid 54% up, largest planar face 600 mm². Approx. silhouette fill front/right/top 44/44/78%. Outline (the silhouette's shape): front fills 68% of its hull, 1.21 wide per tall, 4 notches (bottom-left 8% of the hull, 31% deep; bottom-right 8% of the hull, 31% deep; top-left 8% of the hull, 26% deep; top-right 8% of the hull, 26% deep), 0 holes; right fills 68% of its hull, 1.21 wide per tall, 4 notches (bottom-left 8% of the hull, 31% deep; bottom-right 8% of the hull, 31% deep; top-left 8% of the hull, 26% deep; top-right 8% of the hull, 26% deep), 0 holes; top fills 99% of its hull, 1.00 wide per tall, no notches, 0 holes.
+Form (advisory) sun: 31.4 cm³ solid, 57.4% of axis-aligned box, volume centroid 45% up, largest planar face 597 mm². Approx. silhouette fill front/right/top 83/83/78%. Outline (the silhouette's shape): front fills 99% of its hull, 1.17 wide per tall, no notches, 0 holes; right fills 99% of its hull, 1.17 wide per tall, no notches, 0 holes; top fills 99% of its hull, 1.00 wide per tall, no notches, 0 holes.
+Form (advisory) earth: 2.8 cm³ solid, 56.5% of axis-aligned box, volume centroid 45% up, largest planar face 113 mm². Approx. silhouette fill front/right/top 83/83/78%. Outline (the silhouette's shape): front fills 99% of its hull, 1.17 wide per tall, no notches, 0 holes; right fills 99% of its hull, 1.16 wide per tall, no notches, 0 holes; top fills 99% of its hull, 1.00 wide per tall, no notches, 0 holes.
+Form (advisory) moon: 0.3 cm³ solid, 54.7% of axis-aligned box, volume centroid 46% up, largest planar face 25 mm². Approx. silhouette fill front/right/top 83/83/78%. Outline (the silhouette's shape): front fills 99% of its hull, 1.17 wide per tall, no notches, 0 holes; right fills 99% of its hull, 1.16 wide per tall, no notches, 0 holes; top fills 99% of its hull, 1.00 wide per tall, no notches, 0 holes.
+Form (advisory) crank: 6.1 cm³ solid, 25.6% of axis-aligned box, volume centroid 32% up, largest planar face 437 mm². Approx. silhouette fill front/right/top 50/72/66%. Outline (the silhouette's shape): front fills 66% of its hull, 1.51 wide per tall, 2 notches (top 33% of the hull, 79% deep; right 1% of the hull, 3% deep), 0 holes; right fills 86% of its hull, 0.71 wide per tall, 2 notches (left 7% of the hull, 25% deep; right 7% of the hull, 25% deep), 0 holes; top fills 84% of its hull, 2.14 wide per tall, 2 notches (bottom 7% of the hull, 22% deep; top 7% of the hull, 21% deep), 1 hole.
+wrote a.png (4 views, drawn on the CPU in 541 ms)
+warning[W0598] crank.foot: `crank` has a sliver after `foot`: face trim.bottom is a sliver only 6.7e-4 mm wide (4.9e-4 mm² over 1.47 mm of edge) (and 1 more like it)
+wrote b.png (1 view, drawn on the CPU in 408 ms)
+wrote c.png (1 view, drawn on the CPU in 105 ms)

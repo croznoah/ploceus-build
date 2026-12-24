@@ -1,0 +1,49 @@
+built in 3271 ms, 9 parts, 1 error, 0 warnings (7 accepted); 6 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0515 body.pinch (each with its fix under `problems` at the end)
+  pinch       hole d5.5 (M5 clearance)              FAILED (see problems)
+  pass  hold >= 4 * bump  [C0001]
+  pass  safety_factor(jaw) >= 2  (safety_factor(jaw) is 3.04 (against the layer bond: 10.5 MPa of tension across the layers, PETG holds 32 MPa; peak 14 MPa at (-1.6, 19, -13)) in case main [FEA: 48,627 quadratic tets, from the cache; fine FEA: the quick one could not answer]; assumes solid plastic … [more: --detail all]
+  pass  safety_factor(body) >= 2  (safety_factor(body) is 5.08 (against PETG yield 45 MPa in the peak's direction; peak 8.85 MPa at (17.2, 37.4, 20.8)) in case main [FEA: 18,564 quadratic tets, 466 ms; it is held in part by something that only pushes (`rests`)]; assumes solid plastic (100% infill): … [more: --detail all]
+  pass  single_solid(body, jaw, barrel, bar_knob, torch_knob)  [C0101]
+  pass  min_wall(body, jaw, barrel, bar_knob, torch_knob) >= 1.6  (min_wall(body, jaw, barrel, bar_knob, torch_knob) is 2.029 mm in `barrel` (thinnest of 5 parts; `body` 2.1 mm, `jaw` 3.85 mm, `bar_knob` 3.85 mm, `torch_knob` 3.85 mm), between `body.side` and `head.side(+y)` near (-1.7, 40.1, 17.2))  [C0201]
+  pass  fits_bed(body, jaw, bed: size(220, 220, 250))  [C0102]
+note[N0201] hardware: M5x40 hex bolt screws into captive nuts in `bar_knob.nut`: the nut's middle is 31.9 mm below the hole's face and the screw passes 5.8 mm beyond it
+note[N0201] hardware: 1x M5x40 hex bolt at `barrel.hole_b`: 40 mm long from under the head; held by the captive nuts in `bar_knob.nut`
+note[N0201] hardware: 1x M5x45 hex bolt at `jaw.hinge`: 45 mm long from under the head; bites into nothing in the design, its tip 9 mm out past the far side of the 36 mm stack it passes through
+note[N0201] hardware: 1x M5 nylon lock nut, on the hinge bolt (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make body (75.7 g PETG, 59.6 cm³), jaw (30.6 g PETG, 24.1 cm³), barrel (6.1 g PETG, 4.8 cm³), bar_knob (6.6 g PETG, 5.2 cm³), … [more: --detail N0202]
+    fixed jaw.hinge on `jaw` (289.7 mm², 1 face, facing several ways)
+    fixed body.hinge on `body` (299.7 mm², 1 face, facing several ways)
+    fixed jaw.hinge on `jaw` (289.7 mm², 1 face, facing several ways)
+    fixed body.hinge on `body` (299.7 mm², 1 face, facing several ways)
+    fixed jaw.hinge on `jaw` (289.7 mm², 1 face, facing several ways)
+    fixed body.hinge on `body` (299.7 mm², 1 face, facing several ways)
+error[E0515] body.pinch: `trap.floor` is where the cut comes out of the part, so there is no face there (`trap.floor` faces +z)
+   = fix: did you mean `trap.opening` (not tried in time, so build it to check)? (the cut's closed end) (`trap.opening` faces -z)
+end: 1 error, 0 warnings; 6 checks pass; first error[E0515] body.pinch; fix: did you mean `trap.opening` (not tried in time, so build it to check)? (the cut's closed end) (`trap.opening` faces -z); all of them, with fixes, under `problems` above
+bike_light_mount: Tool-free handlebar mount for a round 24 mm torch, swing-bolt clamp on a 31.8 mm bar
+built in 182 ms, 9 parts, 1 error, 0 warnings (7 accepted); 6 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0515] body.pinch: `trap.floor` is where the cut comes out of the part, so there is no face there (`trap.floor` faces +z)
+  --> design.weave:43:38
+   |  pinch  = cut hole(M5 clearance) on trap.floor through
+   |                                     ^^^^^^^^^^
+   = fix: did you mean `trap.opening` (not tried in time, so build it to check)? (the cut's closed end) (`trap.opening` faces -z)
+wrote s.png (1 view, drawn on the CPU in 180 ms)
+Form (advisory) body: 59.6 cm³ solid, 22.1% of axis-aligned box, volume centroid 47% up, largest planar face 1856 mm². Approx. silhouette fill front/right/top 52/47/72%. Outline (the silhouette's shape): front fills 63% of its hull, 0.83 wide per tall, 5 notches (top-left 23% of the hull, 44% deep; right 8% of the hull, 31% deep; top-right 2% of the hull, 11% deep; bottom-left 1% of the hull, 12% deep; …), 0 holes; right fills 61% of its hull, 1.29 wide per tall, 3 notches (bottom 17% of the hull, 38% deep; top-right 10% of the hull, 29% deep; left 7% of the hull, 19% deep), 2 holes; top fills 87% of its hull, 0.64 wide per tall, 2 notches (top-right 7% of the hull, 29% deep; bottom-right 3% of the hull, 24% deep), 1 hole.
+Form (advisory) jaw: 24.1 cm³ solid, 27.8% of axis-aligned box, volume centroid 45% up, largest planar face 890 mm². Approx. silhouette fill front/right/top 87/31/92%. Outline (the silhouette's shape): front fills 87% of its hull, 1.22 wide per tall, 1 notch (top 13% of the hull, 25% deep), 0 holes; right fills 47% of its hull, 2.79 wide per tall, 3 notches (top-left 43% of the hull, 82% deep; bottom-right 6% of the hull, 30% deep; left 2% of the hull, 21% deep), 1 hole; top fills 92% of its hull, 0.44 wide per tall, 2 notches (bottom 6% of the hull, 11% deep; top 3% of the hull, 17% deep), 0 holes.
+Form (advisory) barrel: 4.8 cm³ solid, 70.2% of axis-aligned box, volume centroid 49% up, largest planar face 154 mm². Approx. silhouette fill front/right/top 98/78/95%. Outline (the silhouette's shape): front fills 98% of its hull, 2.52 wide per tall, 1 notch (top 2% of the hull, 10% deep), 0 holes; right fills 99% of its hull, 1.00 wide per tall, no notches, 0 holes; top fills 95% of its hull, 2.52 wide per tall, no notches, 1 hole.
+Form (advisory) bar_knob: 5.2 cm³ solid, 57.9% of axis-aligned box, volume centroid 47% up, largest planar face 346 mm². Approx. silhouette fill front/right/top 94/94/68%. Outline (the silhouette's shape): front fills 97% of its hull, 1.46 wide per tall, 2 notches (top-left 1% of the hull, 12% deep; top-right 1% of the hull, 12% deep), 0 holes; right fills 97% of its hull, 1.50 wide per tall, 2 notches (top-left 1% of the hull, 12% deep; top-right 1% of the hull, 12% deep), 0 holes; top fills 86% of its hull, 0.97 wide per tall, 6 notches (top-left 2% of the hull, 14% deep; bottom-left 2% of the hull, 14% deep; top-right 2% of the hull, 14% deep; bottom-right 2% of the hull, 14% deep; …), 1 hole.
+Form (advisory) torch_knob: 5.2 cm³ solid, 57.9% of axis-aligned box, volume centroid 53% up, largest planar face 346 mm². Approx. silhouette fill front/right/top 94/94/68%. Outline (the silhouette's shape): front fills 97% of its hull, 1.46 wide per tall, 2 notches (bottom-left 1% of the hull, 12% deep; bottom-right 1% of the hull, 12% deep), 0 holes; right fills 97% of its hull, 1.50 wide per tall, 2 notches (bottom-left 1% of the hull, 12% deep; bottom-right 1% of the hull, 12% deep), 0 holes; top fills 86% of its hull, 0.97 wide per tall, 6 notches (top-left 2% of the hull, 14% deep; bottom-left 2% of the hull, 14% deep; top-right 2% of the hull, 14% deep; bottom-right 2% of the hull, 14% deep; …), 1 hole.
+Form (advisory) bar_sleeve: 6.8 cm³ solid, 11.8% of axis-aligned box, volume centroid 50% up, largest planar face 347 mm². Approx. silhouette fill front/right/top 92/24/92%. Outline (the silhouette's shape): front fills 93% of its hull, 1.03 wide per tall, 2 notches (top 4% of the hull, 4% deep; bottom 3% of the hull, 3% deep), 0 holes; right fills 30% of its hull, 1.00 wide per tall, 1 notch (right 69% of the hull, 92% deep), 0 holes; top fills 94% of its hull, 1.04 wide per tall, 2 notches (top 3% of the hull, 3% deep; bottom 3% of the hull, 3% deep), 0 holes.
+Form (advisory) torch_sleeve: 5.6 cm³ solid, 13.9% of axis-aligned box, volume centroid 50% up, largest planar face 267 mm². Approx. silhouette fill front/right/top 28/89/89%. Outline (the silhouette's shape): front fills 36% of its hull, 1.00 wide per tall, 1 notch (right 63% of the hull, 90% deep), 0 holes; right fills 90% of its hull, 1.42 wide per tall, 2 notches (top 5% of the hull, 5% deep; bottom 4% of the hull, 5% deep), 0 holes; top fills 90% of its hull, 0.71 wide per tall, 2 notches (left 5% of the hull, 5% deep; right 4% of the hull, 5% deep), 0 holes.
+wrote a.png (1 view, drawn on the CPU in 362 ms)
+posed barrel=30; moved with it: bar_knob=3, jaw=0
+wrote t.png (1 view, drawn on the CPU in 145 ms)
+note[N0300] motion: `barrel` hinge about +x through (0, 35, 14), 0..90° (with `bar_knob` following in steps, 3 mm a turn, `jaw` following in steps, 75° a turn): moves freely, hits nothing; past 0° it runs on 8 to 20° until `bar_knob` meets `bar_sleeve`; past 90° it runs on 2 to 8° until `bar_knob` m
+note[N0300] motion: `torch` slide along +y, 0..100 mm: moves freely, hits nothing; nothing stops it at 0 mm or 100 mm: it slides on past either, so it stays at an end only if something holds it there (a face it comes to rest against, a detent bump it clicks over, a snug pin; free play does not)
+note[N0600] structural: `body` case closing, FEA: 18,564 quadratic tets, from the cache: deflection 1.35 mm at (34.3, -3.9, 39.8) toward (-0.16, -0.002, … [more: --detail N0600]
+  case pinch: 1 load, 5 supports; the loads add up to 300 N toward -z
+  case closing: 1 load, 4 supports; the loads add up to 12.97 N toward -z
+error[E0515] body.pinch: `trap.floor` is where the cut comes out of the part, so there is no face there (`trap.floor` faces +z)

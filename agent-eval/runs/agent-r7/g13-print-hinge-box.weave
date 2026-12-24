@@ -1,0 +1,73 @@
+design honeycomb_box "Box 120 x 80 x 40 with a honeycomb lid, print-in-place hinges and a snap latch, printed open in one go"
+
+param w      = 120              // outside, along the hinge
+param d      = 80               // outside, front to back
+param h      = 40               // outside, closed
+param lid_h  = 10 in 8..14      // how much of the height is lid
+param wall   = 2.4 in 1.6..4
+param roof   = 2.4 in 1.6..4    // thickness of the honeycomb
+param cell   = 8.9 in 6..9      // honeycomb opening, across flats
+param web    = 2.2 in 1.6..4    // between the openings
+param c      = 0.4 in 0.3..0.6  // gap between the printed-together parts
+
+// Hinge: half a turn about (ay, az) lays the lid from the bed onto the box
+let az  = h / 2
+let kr  = 5                     // knuckle radius
+let ay  = kr + 0.8              // axis behind the box's back (y = 0)
+let seg = 12                    // knuckle pitch along x
+let hx  = 34                    // middle of each hinge
+let k   = kr * 0.7071           // where a 45 degree line touches the knuckle
+let cone_l = 2.4                // 45 degree pivots: nothing hangs in the air
+
+// Latch: springy arm on the lid, ridge on the box
+let yf     = 2 * ay + d         // the lid's front, lying open
+let slit   = 2                  // arm to lid
+let arm_t  = 1.8
+let foot_h = 4
+let arm_l  = 23                 // long enough to bend over and over
+let hook   = 1.4
+let ridge  = 1.8
+let zc     = h - foot_h - arm_l - (slit - hook) + 0.2   // foot of the ridge's lower slope
+
+// Honeycomb
+let p  = cell + web
+let py = p * 0.866
+
+part box material PETG color "#2f4858" {
+  body    = rounded_box(w, d, h: h - lid_h, r: 6) at {x: 0, y: -d / 2, z: 0}
+  cavity  = cut pocket(inset: wall, depth: h - lid_h - wall, r: 3.6) on body.top
+  arms    = add polygon([0, az - 2 * k - ay], [ay, az - 2 * k], [ay + k, az - k], [ay, az], [ay, az + kr], [0, az + kr], h: seg - c) at [for s in [-1, 1], e in [-1, 1]: {x: s * hx + e * seg - (seg - c) / 2, y: 0, z: 0}] along +x
+  knuckle = add cylinder(d: 2 * kr, h: seg - c) at [for s in [-1, 1], e in [-1, 1]: {x: s * hx + e * seg - (seg - c) / 2, y: ay, z: az}] along +x
+  pivot_a = add cone(d1: 6, d2: 1.2, h: cone_l) at [for s in [-1, 1]: {x: s * hx - (seg + c) / 2, y: ay, z: az}] along +x
+  pivot_b = add cone(d1: 6, d2: 1.2, h: cone_l) at [for s in [-1, 1]: {x: s * hx + (seg + c) / 2, y: ay, z: az}] along -x
+  catch   = add polygon([0.5, zc], [0, zc], [-ridge, zc + ridge], [-ridge, zc + ridge + 0.6], [0, zc + 2 * ridge + 0.6], [0.5, zc + 2 * ridge + 0.6], h: 18) at {x: -9, y: -d, z: 0} along +x
+  foot    = chamfer body.bottom.edges 0.8
+}
+
+part lid material PETG color "#f2a541" {
+  tray    = rounded_box(w, d, h: lid_h - 0.2, r: 6) at {x: 0, y: 2 * ay + d / 2, z: 0}
+  hollow  = cut pocket(inset: wall, depth: lid_h - 0.2 - roof, r: 3.6) on tray.top
+  edge    = chamfer tray.bottom.edges 0.8
+  comb_a  = cut hex(af: cell, h: roof + 2) spin 30 at [for i in 0..8, j in 0..2: {x: (i - 4) * p, y: 2 * ay + d / 2 + (j - 1) * 2 * py, z: -1}]
+  comb_b  = cut hex(af: cell, h: roof + 2) spin 30 at [for i in 0..9, j in 0..3: {x: (i - 4.5) * p, y: 2 * ay + d / 2 + (j - 1.5) * 2 * py, z: -1}]
+  leaves  = add polygon([2 * ay + 1, 1], [2 * ay, 1], [ay, az - 2 * k], [ay - k, az - k], [ay, az], [ay + kr, az], [2 * ay - 0.3, lid_h + 2], [2 * ay - 0.3, lid_h - 0.2], [2 * ay + 1, lid_h - 0.2], h: seg - c) at [for s in [-1, 1]: {x: s * hx - (seg - c) / 2, y: 0, z: 0}] along +x
+  knuckle = add cylinder(d: 2 * kr, h: seg - c) at [for s in [-1, 1]: {x: s * hx - (seg - c) / 2, y: ay, z: az}] along +x
+  seat_a  = cut cone(d1: 6.4, d2: 1.2, h: 2.6) at [for s in [-1, 1]: {x: s * hx - (seg - c) / 2, y: ay, z: az}] along +x
+  seat_b  = cut cone(d1: 6.4, d2: 1.2, h: 2.6) at [for s in [-1, 1]: {x: s * hx + (seg - c) / 2, y: ay, z: az}] along -x
+  foot    = add box(20, slit + arm_t + 1, h: foot_h) at {x: 0, y: yf + (slit + arm_t - 1) / 2, z: 0}
+  latch   = add snap_hook(w: 20, t: arm_t, l: arm_l, overlap: hook, release: 45) on foot.top at {x: 0, y: yf + slit} toward -y
+  tab     = add polygon([slit, 0], [slit + arm_t, 0], [slit + arm_t + 5, 5], [slit + arm_t + 5, 7], [slit, 7], h: 20) at {x: -10, y: yf, z: foot_h + arm_l} along +x
+}
+
+assembly {
+  lid hinge +x at {y: ay, z: az} range [0, 180] "closes over the box and snaps shut"
+}
+
+check single_solid(box)
+check single_solid(lid)
+check gap(box, lid) >= 0.3
+check min_wall(box) >= 1.6
+check min_wall(lid) >= 1.6
+check fits_bed(box, bed: size(220, 220, 250))
+check fits_bed(lid, bed: size(220, 220, 250))
+check snap_strain(lid.latch) <= 0.0075

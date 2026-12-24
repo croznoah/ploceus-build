@@ -382,6 +382,7 @@ fn geometry_now(cx: &Cx, made: &[usize], meshes: &[(usize, std::rc::Rc<ploceus_k
     // Openings: cells the closing filled, grouped, that touch an inside space and the room.
     let plug: Vec<bool> = (0..g.len()).map(|c| closed[c] && !solid[c]).collect();
     let mut seen = vec![false; g.len()];
+    let mut dist = vec![u32::MAX; g.len()];
     let mut vents: Vec<(u32, Vent)> = Vec::new();
     let mut inner_raw: Vec<(u32, u32, Vent)> = Vec::new();
     for c in 0..g.len() {
@@ -449,6 +450,12 @@ fn geometry_now(cx: &Cx, made: &[usize], meshes: &[(usize, std::rc::Rc<ploceus_k
         let wall = walls.into_iter().max_by_key(|x| x.1).map(|x| x.0).unwrap_or(0) as usize;
         let part = meshes.get(wall).map_or(made[0], |m| m.0);
         let area = proj.len() as f64 * cell * cell;
+        // With a baffle behind it, the space round the baffle is closed with it, and what is seen
+        // through them all is more than the air gets through: its narrowest is what counts.
+        let (area, at) = match narrowest(&g, &comp, &mut dist, |d| if plug[d] || solid[d] { None } else if between { [ins[0].0, ins[1].0].iter().position(|&s| s == air[d]) } else if air[d] == ROOM { Some(0) } else { (air[d] != UNSET).then_some(1) }) {
+            Some((n, middle)) if !wide && (n as f64) * cell * cell < 0.8 * area => (n as f64 * cell * cell, middle),
+            _ => (area, at),
+        };
         // A crevice of a cell or two between parts is not a vent.
         if area < 2.0 * cell * cell {
             continue;
@@ -491,6 +498,46 @@ fn geometry_now(cx: &Cx, made: &[usize], meshes: &[(usize, std::rc::Rc<ploceus_k
     }
     let inner = inner_raw.into_iter().filter_map(|(a, b, v)| Some((*index_of.get(&(a as usize))?, *index_of.get(&(b as usize))?, v))).collect();
     Geometry { enclosures, cell, inner, n: g.n, lo: g.lo, cells: space_cells }
+}
+
+/// The narrowest way through an opening's cells from what `side` calls 0 to what it calls 1: how
+/// many cell faces it is wide, and its middle. Every front of cells equally far from one side is
+/// a way across the opening that all the air must cross.
+fn narrowest(g: &Grid, comp: &[usize], dist: &mut [u32], side: impl Fn(usize) -> Option<usize>) -> Option<(usize, Vec3)> {
+    let mut best: Option<(usize, Vec3)> = None;
+    for from in 0..2 {
+        let next = |c: usize| g.neighbours(c).into_iter().flatten().map(|(d, _)| d);
+        // The faces the opening shows to that side.
+        let mut front: Vec<usize> = comp.iter().copied().filter(|&c| next(c).any(|d| side(d) == Some(from))).collect();
+        let mut faces: Vec<(usize, usize)> = front.iter().flat_map(|&c| next(c).filter(|&d| side(d) == Some(from)).map(move |d| (c, d))).collect();
+        front.iter().for_each(|&c| dist[c] = 0);
+        let inside: std::collections::HashSet<usize> = comp.iter().copied().collect();
+        let mut through = false;
+        for step in 1.. {
+            if !faces.is_empty() && best.is_none_or(|b| faces.len() < b.0) {
+                let mid = faces.iter().fold(Vec3::ZERO, |s, &(c, d)| s + (g.centre(c) + g.centre(d)) * 0.5) / faces.len() as f64;
+                best = Some((faces.len(), mid));
+            }
+            // Past the first cell that opens onto the other side, a front no longer closes it off.
+            if front.iter().any(|&c| next(c).any(|d| side(d) == Some(1 - from))) {
+                through = true;
+                break;
+            }
+            faces = front.iter().flat_map(|&c| next(c).filter(|d| inside.contains(d) && dist[*d] == u32::MAX).map(move |d| (c, d))).collect();
+            if faces.is_empty() {
+                break;
+            }
+            front = faces.iter().map(|f| f.1).collect();
+            front.sort_unstable();
+            front.dedup();
+            front.iter().for_each(|&c| dist[c] = step);
+        }
+        comp.iter().for_each(|&c| dist[c] = u32::MAX);
+        if !through {
+            return None;
+        }
+    }
+    best
 }
 
 /// Where a source's heat is (for which enclosure it warms).

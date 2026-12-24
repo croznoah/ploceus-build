@@ -461,11 +461,10 @@ impl std::fmt::Display for FeaError {
             FeaError::NotHeld { free } => write!(f, "the supports leave the part free to move ({}); add a support that stops it", free.join(", ")),
             FeaError::OutOfTime { stage, budget, used } => {
                 write!(f, "did not finish within its budget ({}, stopped {stage}", if *budget < Duration::from_secs(1) { format!("{} ms", budget.as_millis()) } else { format!("{:.1} s", budget.as_secs_f64()) })?;
-                // Busy only when it was measured: a run that had the processor all along fails
-                // the same way on every build.
+                // Busy only when it was measured.
                 match used.as_ref().map(|u| (u.busy(), u.text())) {
                     Some((Some(true), t)) => write!(f, "; it had {t}: the machine was busy, so it may finish on a quieter build)"),
-                    Some((Some(false), t)) => write!(f, "; it had {t}: the machine was not busy, so this run is too large for this budget and fails the same way on every build)"),
+                    Some((Some(false), t)) => write!(f, "; it had {t}: the machine was not busy: the run is too large for this budget)"),
                     _ => write!(f, ")"),
                 }?;
                 write!(f, "; a run that cannot finish gives no figure rather than a different one")

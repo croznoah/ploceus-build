@@ -95,10 +95,10 @@ pub fn loft_guided(profiles: &[Profile], path: &Path, vs: &[f64], smooth: bool, 
         return Err(KernelError::new("every outline of a loft needs the same number of holes"));
     }
     let r = profiles.iter().map(reach).fold(0.0, f64::max);
-    let bend = path.min_radius();
+    let (bend, at) = path.tightest();
     if r >= bend * (1.0 - 1e-9) {
-        return Err(KernelError::new(format!("the path bends tighter (radius {bend:.3} mm) than the outlines reach from it ({r:.3} mm): the loft would run into itself"))
-            .hint("use larger corner radii, or smaller outlines"));
+        return Err(KernelError::new(format!("the path bends tighter near ({:.1}, {:.1}, {:.1}) (radius {bend:.3} mm) than the outlines reach from it ({r:.3} mm): the loft would run into itself", at.x, at.y, at.z))
+            .hint("use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines"));
     }
     let smooth = smooth && ns > 2;
     // The outline changes with distance along the path (not the path's parameter).

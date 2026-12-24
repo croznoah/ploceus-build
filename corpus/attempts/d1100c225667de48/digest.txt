@@ -1,0 +1,101 @@
+hedgehog: Hedgehog pencil holder: 15 pencils are its spines
+built in 2072 ms, 19 parts, 2 errors, 4 warnings; 4 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0904 hedgehog.neck, E0108, W0751 hedgehog, W0599 hedgehog.ears, W0751 nose, W0754 nose (each with its fix under `problems` at the end)
+
+part hedgehog (PLA): 158.58 x 95 x 72 mm (x -67..91.58, y -47.5..47.5, z 0..72), 456,037 mm³, 68 faces, keeps 36.4 ml of water standing after a rinse (52.7 mm deep)
+  neck        fillet                                            not built yet (see problems)
+  (25 more features built; --detail hedgehog lists them)
+
+part nose (PLA): 11.153 x 12 x 12.946 mm (x 78.933..90.085, y -6..6, z 31.463..44.409), 853.3 mm³, 4 faces
+  (2 more features built; --detail nose lists them)
+
+part eye1 (PLA): 11.254 x 12.342 x 12.334 mm (x 57.072..68.325, y -19.133..-6.792, z 36.798..49.132), 676.5 mm³, 4 faces
+  (2 features built; --detail eye1 lists them)
+
+part eye2 (PLA): the same as `eye1`, at x 57.07..68.33, y 6.79..19.13, z 36.8..49.13
+
+part pencil1 (reference): 43.719 x 48.724 x 166.988 mm (x -1.406..42.314, y -56.64..-7.916, z 12.358..179.346), 7,145.9 mm³, 4 faces
+  (2 features built; --detail pencil1 lists them)
+
+part pencil2 (reference): 45.053 x 7.4 x 172.143 mm (x -1.054..43.999, y -3.7..3.7, z 14.194..186.338), 7,145.9 mm³, 4 faces
+  (2 features built; --detail pencil2 lists them)
+
+part pencil3 (reference): 43.719 x 48.724 x 166.988 mm (x -1.406..42.314, y 7.916..56.64, z 12.358..179.346), 7,145.9 mm³, 4 faces
+  (2 features built; --detail pencil3 lists them)
+
+part pencil4 (reference): 9.289 x 69.966 x 164.691 mm (x -11.165..-1.875, y -83.543..-13.577, z 11.593..176.285), 7,145.9 mm³, 4 faces
+  (2 features built; --detail pencil4 lists them)
+
+part pencil5 (reference): 9.422 x 27.808 x 175.08 mm (x -11.127..-1.705, y -29.934..-2.126, z 15.448..190.528), 7,145.9 mm³, 4 faces
+  (2 features built; --detail pencil5 lists them)
+
+part pencil6 (reference): 9.422 x 27.808 x 175.08 mm (x -11.127..-1.705, y 2.126..29.934, z 15.448..190.528), 7,145.9 mm³, 4 faces
+  (2 features built; --detail pencil6 lists them)
+
+part pencil7 (reference): 9.289 x 69.966 x 164.691 mm (x -11.165..-1.875, y 13.577..83.543, z 11.593..176.285), 7,145.9 mm³, 4 faces
+  (2 features built; --detail pencil7 lists them)
+
+part pencil8 (reference): 39.509 x 48.724 x 167.879 mm (x -52.995..-13.486, y -56.64..-7.916, z 12.662..180.541), 7,145.9 mm³, 4 faces
+  (2 features built; --detail pencil8 lists them)
+
+part pencil9 (reference): 40.701 x 7.4 x 173.027 mm (x -54.5..-13.799, y -3.7..3.7, z 14.541..187.568), 7,145.9 mm³, 4 faces
+  (2 features built; --detail pencil9 lists them)
+
+part pencil10 (reference): 39.509 x 48.724 x 167.879 mm (x -52.995..-13.486, y 7.916..56.64, z 12.662..180.541), 7,145.9 mm³, 4 faces
+  (2 features built; --detail pencil10 lists them)
+
+part pencil11 (reference): 72.115 x 69.966 x 150.433 mm (x -94.269..-22.154, y -83.543..-13.577, z 7.139..157.572), 7,145.9 mm³, 4 faces
+  (2 features built; --detail pencil11 lists them)
+
+part pencil12 (reference): 76.845 x 27.808 x 160.369 mm (x -100.274..-23.429, y -29.934..-2.126, z 10.201..170.57), 7,145.9 mm³, 4 faces
+  (2 features built; --detail pencil12 lists them)
+
+part pencil13 (reference): 76.845 x 27.808 x 160.369 mm (x -100.274..-23.429, y 2.126..29.934, z 10.201..170.57), 7,145.9 mm³, 4 faces
+  (2 features built; --detail pencil13 lists them)
+
+part pencil14 (reference): 72.115 x 69.966 x 150.433 mm (x -94.269..-22.154, y 13.577..83.543, z 7.139..157.572), 7,145.9 mm³, 4 faces
+  (2 features built; --detail pencil14 lists them)
+
+part pencil15 (reference): 110.379 x 7.4 x 142.259 mm (x -142.994..-32.615, y -3.7..3.7, z 4.708..146.966), 7,145.9 mm³, 4 faces
+  (2 features built; --detail pencil15 lists them)
+
+checks
+  pass  single_solid(hedgehog)  [C0101]
+  pass  min_wall(hedgehog) >= 1.6  (min_wall(hedgehog) is 2.934 mm, between `head.side(3)` and `nose_seat.side` near (85.5, -1.5, 46.7))  [C0201]
+  pass  fits_bed(hedgehog, bed: size(220, 220, 250))  [C0102]
+  pass  tip_angle(hedgehog) >= 15  (tip_angle(hedgehog) is 55.8 deg)  [C0210]
+note[N0112] outline: `hedgehog` front fills 94% of its hull, 2.19 wide per tall, 1 notch (top-right 3% of the hull, 24% deep), 0 holes; right fills 98% of its … [more: --detail N0112]
+note[N0112] outline: `nose` front fills 97% of its hull, 0.87 wide per tall, no notches, 0 holes; right fills 99% of its hull, 0.93 wide per tall, no notches, … [more: --detail N0112]
+note[N0112] outline: `eye1` front fills 98% of its hull, 0.91 wide per tall, no notches, 0 holes; right fills 98% of its hull, 1.01 wide per tall, no notches, … [more: --detail N0112]
+note[N0102] stands on the table (z 0) on: `hedgehog.body` within x -52.1..49.9, y -41.3..41.3; `hedgehog.head` within x 49.9..55.4, y -11.9..11.9; … [more: --detail N0102]
+note[N0202] bill of materials: make hedgehog (565.5 g PLA, 456 cm³), nose (1.1 g PLA, 0.9 cm³), eye1 (0.8 g PLA, 0.7 cm³), eye2 (0.8 g PLA, 0.7 cm³); not made … [more: --detail N0202]
+note[N0110] gaps between parts: `hedgehog` touches `nose` over x 78.9..83, y -6..6, z 31.5..42.7; `hedgehog` touches `eye1` over x 57.1..66.8, y -14.3..-6.8, z … [more: --detail N0110]
+note[N0610] print: `hedgehog` (714.3 mm²) has no `print:`, so it is judged lying as modelled (-z down), where it needs support: add `print: auto` to it to have a side picked, or `print: <side>`
+note[N0604] print: `hedgehog` lies on its -z side as modelled: 158.6 x 95 x 72 mm, 7982.3 mm² on the bed; needs support under 5 faces (714.3 mm²): … [more: --detail N0604]
+note[N0604] print: `nose` lies on its -z side (`print: -z`): 11.1 x 12 x 12.9 mm, 0 mm² on the bed; needs support under 2 faces (44.7 mm²): `nose.side` … [more: --detail N0604]
+note[N0604] print: `eye1` lies on its eye.bottom side (`print: eye.bottom`): 10 x 10 x 9.5 mm, 77.6 mm² on the bed; needs no support (the same for `eye2`)
+note[N0602] material: `hedgehog` PLA 565.5 g solid, about 136.2 g printed, 45.66 m of filament; `nose` PLA 1.1 g solid, about 0.6 g printed, 0.2 m of filament; … [more: --detail N0602]
+note[N0702] water: `hedgehog` holds 36.31 ml in 20 basin(s), 36.31 ml left after draining: basin 1 on `hedgehog.hole4.opening`: 2.29 ml, 22.8 mm deep, lowest … [more: --detail N0702]
+
+problems
+error[E0904] hedgehog.neck: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (49.93, 11.13, -0.38), where head.side(2) and head.side(3) meet
+  --> design.weave:39:18
+   |  neck  = fillet edges(body, head) 5
+   |                 ^^^^^^^^^^^^^^^^^
+   = fix: that corner is point 3 of `head`'s outline; it is next to a smooth run, so it takes no radius: list the point inside that `spline(…)` (without a radius) so the outline runs through it smoothly, then round the outline whole; or fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): head.side(2) (cylinder), head.side(3) (spline); at (49.932, 11.126, -0.381)
+error[E0108] `print: nose.bottom`: `nose` has no flat face `nose.bottom` to lie on
+  --> design.weave:54:47
+   |  part nose material PLA color "#1c1a1a" print: nose.bottom {
+   |                                                ^^^^^^^^^^^
+   = fix: name a flat face as `feature.face` (`print: body.side(+x)`, `print: tie.bottom`), or a side: +x, -x, +y, -y, +z, -z, `flipped`, `auto`
+warning[W0751] hedgehog: `hedgehog` lying on its -z side needs support under 714.3 mm²: `head.side(3)` overhangs at 60 deg from upright (50 prints), 566.1 mm² at [x 49.5..91.6, y -16.2..16.2, z 0..32.5]; `nose_seat.side` overhangs at 70 deg from upright (50 prints), 67.8 mm² at [x 78.9..87.1, y -3.9..4.5, z 41.6..45.6]; `tail.side` overhangs at 62 deg from upright (50 prints), 67.6 mm² at [x -64.6..-52.6, y -5.5..5.6, z 0..1.9]
+  --> design.weave:36:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0599] the design is a figure (`hedgehog.ears`, `hedgehog.paws`, `hedgehog.tail`, `nose`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:40:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body color "galaxy black" {`)
+warning[W0751] nose: `nose` lying on its -z side needs support under 44.7 mm²: `nose.side` overhangs at 70 deg from upright (50 prints), 33.1 mm² at [warning[W0754] nose: `nose` lying on its -z side stands 12.9 mm tall on 0.3 mm² of bed: too small a foot to stay stuck down
+Form (advisory) hedgehog: 456.0 cm³ solid, 42.0% of axis-aligned box, volume centroid 40% up, largest planar face 7948 mm². Approx. silhouette fill front/right/top 73/82/68%. Outline (the silhouette's shape): front fills 95% of its hull, 2.20 wide per tall, 1 notch (top-right 4% of the hull, 27% deep), 0 holes; right fills 99% of its hull, 1.32 wide per tall, no notches, 0 holes; top fills 92% of its hull, 1.68 wide per tall, 4 notches (bottom-right 2% of the hull, 19% deep; top-right 1% of the hull, 19% deep; top-left 1% of the hull, 15% deep; bottom-left 1% of the hull, 14% deep), 0 holes.
+wrote b.png (4 views, drawn on the CPU in 146 ms)

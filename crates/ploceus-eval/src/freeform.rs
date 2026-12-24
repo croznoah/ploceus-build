@@ -326,7 +326,10 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                 let n = p2.len();
                 return Ok(freeform(Spec::Run { pts: p2 }, None, format!("spline run through {n} point{}", if n == 1 { "" } else { "s" })));
             }
-            let lp = ploceus_kernel::profile::spline_loop(&p2, "side").map_err(|m| Fail::D(Diag::error("E0573", m, s).fix("a closed spline runs smoothly through every point and back to the first")))?;
+            let lp = ploceus_kernel::profile::spline_loop(&p2, "side").map_err(|m| {
+                let fix = if m.contains("crosses itself") { "move the points there apart, or space them more evenly (a short step beside a long one makes it loop)" } else { "a closed spline runs smoothly through every point and back to the first" };
+                Fail::D(Diag::error("E0573", m, s).fix(fix))
+            })?;
             let prof = Profile { outer: lp, holes: vec![] };
             Value::Shape(Box::new(Shape { kind: ShapeKind::Prism(prof), h, desc: format!("spline outline through {} points{}", p2.len(), h.map(|h| format!(" h{}", trim(h))).unwrap_or_default()) }))
         }

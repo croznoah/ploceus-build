@@ -1,0 +1,148 @@
+gripper: Two-finger parallel gripper, one MG996R, rack and pinion, 0 to 70 mm
+built in 2839 ms, 12 parts, 2 errors, 11 warnings; 1 of 11 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 cover.soft, E0205 face, W0530 housing, W0752 housing, W0527 cover.screws, W0755 pinion and 7 more (each with its fix under `problems` at the end)
+
+part servo (reference): 53.6 x 36.6 x 20 mm (x -36.8..16.8, y -29.1..7.5, z -10..10), 30,012.5 mm³, 18 faces, 4 holes or loops through
+  (3 features built; --detail servo lists them)
+
+part horn (reference): 20 x 7.8 x 20 mm (x -10..10, y 7.6..15.4, z -10..10), 1,050.4 mm³, 9 faces, 4 holes or loops through
+  (3 features built; --detail horn lists them)
+
+part housing (PETG): 134 x 20.4 x 78 mm (x -67..67, y 0..20.4, z -39..39), 144,312 mm³, 60 faces, 1 hole or loop through
+  (9 more features built; --detail housing lists them)
+
+part cover (PETG): 134 x 4 x 78 mm (x -67..67, y 20.4..24.4, z -39..39), 35,509.3 mm³, 31 faces, 11 holes or loops through
+  soft    chamfer                                           FAILED (see problems)
+  (5 more features built; --detail cover lists them)
+
+part pinion (PETG): 33 x 9.4 x 33 mm (x -16.5..16.5, y 10.6..20, z -16.5..16.5), 4,444.8 mm³, 289 faces, 5 holes or loops through
+  (4 more features built; --detail pinion lists them)
+
+part bar1 (PETG): 80 x 14.5 x 17.5 mm (x -50..30, y 10.2..24.7, z 13.5..31), 12,011.8 mm³, 81 faces, 2 holes or loops through
+  (5 more features built; --detail bar1 lists them)
+
+part finger1 (PETG): 27.5 x 72.3 x 44 mm (x 0.5..28, y 24.7..97, z -15..29), 28,609 mm³, 23 faces, 2 holes or loops through
+  (4 more features built; --detail finger1 lists them)
+
+part pad1 (TPU): 10 x 40 x 30 mm (x 0..10, y 52..92, z -15..15), 7,131 mm³, 13 faces
+  (2 more features built; --detail pad1 lists them)
+
+part bar2 (PETG): 80 x 14.5 x 17.5 mm (x -30..50, y 10.2..24.7, z -31..-13.5), 12,011.8 mm³, 81 faces, 2 holes or loops through
+  (5 features built; --detail bar2 lists them)
+
+part finger2 (PETG): the same as `finger1`, at x -28..-0.5, y 24.7..97, z -29..15
+
+part pad2 (TPU): the same as `pad1`, at x -10..0, y 52..92, z -15..15
+
+part mount (PETG): 130 x 45 x 32 mm (x -65..65, y -45..0, z -16..16), 37,085.1 mm³, 30 faces, 8 holes or loops through
+  (3 features built; --detail mount lists them)
+
+checks
+  pass  single_solid(finger1)  [C0101]
+  pass  single_solid(bar1)  [C0101]
+  pass  single_solid(finger2)  [C0101]
+  pass  single_solid(bar2)  [C0101]
+  pass  gap(pad1, pad2) <= 0.05  (gap(pad1, pad2) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(pad1, pad2)`, and the play where they should not touch with `clearance(pad1, pad2) >= …`)  [C0202]
+  pass  gap(pad1, pad2, pose: "pinion=max") >= opening - 0.1  (gap is 70 mm at the closest, near (0, 52, -15), between `pad1.face` and `pad2.face`, posed pinion=133.69, bar1=35, bar2=35 [tier: joints posed, closed loops solved])  [C0202]
+  FAIL  min_wall(housing) >= 1.6  (min_wall(housing) is 0.4 mm, between `block.side(+y)` and `servo_in.side(+y)` near (-24.4, 20.2, -7.1))  [C0201]
+  pass  min_wall(cover) >= 1.6  (min_wall(cover) is 2.101 mm, between `sheet.top` and `screws.bore[1]` near (-60, 22.1, 37.9))  [C0201]
+  pass  safety_factor(finger1, case: stall) >= 2  (safety_factor(finger1, case: stall) is 15.9 (against PETG yield 42.2 MPa in the peak's direction; peak 2.65 MPa at (6, 33.8, 15)) in case stall [FEA: 14,037 quadratic tets, 2122 ms; it is held in part by something that only pushes (`rests`)]; … [more: --detail all]
+  pass  deflection(finger1, case: stall) <= 1 mm  (deflection(finger1, case: stall) is 0.362 mm at (7.2, 97, -15) in case stall [FEA: 14,037 quadratic tets, 2122 ms; it is held in part by something that only pushes (`rests`)]; assumes solid plastic (100% infill): sparse infill is weaker than this)  [C0301]
+  pass  safety_factor(mount, case: knock) >= 2  (safety_factor(mount, case: knock) is 5.93 (against PETG yield 43.9 MPa in the peak's direction; peak 7.41 MPa at (-41, -38.3, 14.9)) in case knock [FEA: 11,739 quadratic tets, 349 ms; fine FEA: the quick one could not answer]; assumes solid plastic … [more: --detail all]
+note[N0311] mechanism: driven by `pinion` from 0° to 133.69°; `bar1` ranges 0 mm to 35 mm; `bar2` ranges 0 mm to 35 mm; `bar1` meshes with it at 0.262 times … [more: --detail N0311]
+note[N0300] motion: `pinion` hinge about +y through (0, 0, 0), 0..133.69°: see W0570
+note[N0200] screws: M3 through `pinion.screws`: `finger2` sits over 4 of 4 (4.65 mm out), so drive them before it goes on
+note[N0200] screws: M4 through `bar1.bolts` x2 first bite into `housing` 14.7 mm below the hole's face (through 14.5 mm of `bar1`, then a 0.2 mm gap); … [more: --detail N0200]
+note[N0200] screws: M4 through `bar2.bolts` x2 first bite into `housing` 14.7 mm below the hole's face (through 14.5 mm of `bar2`, then a 0.2 mm gap); … [more: --detail N0200]
+note[N0200] screws: M4 through `mount.to_body` x4 go into nothing in the design (as screws into a wall should)
+note[N0201] hardware: 4x M3x10 socket at `housing.servo_m3`: length not checked (`housing.servo_m3` is a plain d2.6 hole, narrower than an M3; cut it `hole(M3 … [more: --detail N0201]
+note[N0201] hardware: 8x M3x10 countersunk at `cover.screws`: 10 mm long from the face (head sunk in); thread 6 mm into `housing`
+note[N0201] hardware: 4x M3x8 socket at `pinion.screws`: 8 mm long from under the head; thread 2.4 mm into `horn`
+note[N0201] hardware: 4x M4x16 socket at `mount.to_body`: 16 mm long from under the head; bites into nothing in the design
+note[N0201] hardware: M4x20 socket screws into captive nuts in `bar1.nuts`: the nut's middle is 18.9 mm below the hole's face and the screw ends 0.5 mm short of the nut's far face
+note[N0201] hardware: 2x M4x20 socket at `finger1.screws`: 20 mm long from under the head; too short to pass through the captive nuts in `bar1.nuts` (W0685)
+note[N0201] hardware: M4x20 socket screws into captive nuts in `bar2.nuts`: the nut's middle is 18.9 mm below the hole's face and the screw ends 0.5 mm short of the nut's far face
+note[N0201] hardware: 2x M4x20 socket at `finger2.screws`: 20 mm long from under the head; too short to pass through the captive nuts in `bar2.nuts` (W0685)
+note[N0202] bill of materials: make housing (183.3 g PETG, 144.3 cm³), cover (45.1 g PETG, 35.5 cm³), pinion (5.6 g PETG, 4.4 cm³), bar1 (15.3 g PETG, 12 cm³), … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `housing`: 4 (4 along y [x 67, y 0.8..20.4, z -39] [x 67, y 0.8..20.4, z 39] [x -67, y 0.8..20.4, z -39] [x -67, y 0.8..20.4, z 39])
+note[N0110] gaps between parts: `servo` touches `housing` in 2 places: [x -36.8..-30.5, y 0, z -10..10], [x 10.5..16.8, y 0, z -10..10]; `servo` to `pinion` … [more: --detail N0110]
+note[N0650] gears: `pinion.g` spur gear 20 teeth, module 1.5, pressure 20 deg: pitch d 30, tip d 33, root d 26.25, base d 28.19
+note[N0650] gears: `bar1.teeth12` rack, 12 teeth of module 1.5 (4.71 mm pitch), pressure 20 deg, 56.55 mm long: its pitch line runs along its x through the … [more: --detail N0650]
+note[N0650] gears: `bar2.teeth12` rack, 12 teeth of module 1.5 (4.71 mm pitch), pressure 20 deg, 56.55 mm long: its pitch line runs along its x through the … [more: --detail N0650]
+note[N0610] print: `pad1` (56.2 mm²), `pad2` (56.2 mm²) have no `print:`, so they are judged lying as modelled (-z down), where they need support: add `print: auto` to each to have a side picked, or `print: <side>`
+note[N0604] print: `housing` lies on its -y side (`print: -y`): 134 x 78 x 20.4 mm, 9214.1 mm² on the bed; needs support under 1 face (279.5 mm²): … [more: --detail N0604]
+note[N0604] print: `cover` lies on its -y side (`print: -y`): 134 x 78 x 4 mm, 8909.7 mm² on the bed; needs no support
+note[N0604] print: `pinion` lies on its +y side (`print: +y`): 33 x 33 x 9.4 mm, 601.1 mm² on the bed; needs no support
+note[N0604] print: `bar1` lies on its -y side (`print: -y`): 80 x 17.5 x 14.5 mm, 1089.7 mm² on the bed; needs support under 1 face (7.4 mm²): `boss.side(-y)` … [more: --detail N0604]
+note[N0604] print: `finger1` lies on its -z side (picked by `print: auto`; as modelled it would need 0 mm² of support): 27.5 x 72.3 x 44 mm, 918.4 mm² on the … [more: --detail N0604]
+note[N0604] print: `pad1` lies on its -z side as modelled: 10 x 40 x 30 mm, 187.5 mm² on the bed; needs support under 1 face (56.2 mm²): `rail.bottom` a flat … [more: --detail N0604]
+note[N0604] print: `bar2` lies on its -y side (`print: -y`): 80 x 17.5 x 14.5 mm, 1089.7 mm² on the bed; needs support under 1 face (7.4 mm²): `boss.side(-y)` … [more: --detail N0604]
+note[N0604] print: `finger2` lies on its +z side (picked by `print: auto`; as modelled it would need 698.4 mm² of support): 27.5 x 72.3 x 44 mm, 858.2 mm² on … [more: --detail N0604]
+note[N0604] print: `pad2` lies on its -z side as modelled: 10 x 40 x 30 mm, 187.5 mm² on the bed; needs support under 1 face (56.2 mm²): `rail.bottom` a flat … [more: --detail N0604]
+note[N0604] print: `mount` lies on its -z side (`print: -z`): 130 x 45 x 32 mm, 1195.3 mm² on the bed; needs no support; the load path from `mount.flange` to `mount.to_body` runs along the layers (the strong way)
+note[N0602] material: `housing` PETG 183.3 g solid, about 61.7 g printed, 20.18 m of filament; `cover` PETG 45.1 g solid, about 25.4 g printed, 8.32 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `housing`, `cover`, `pinion`, `finger1`, `pad1`, … [more: --detail N0603]
+note[N0600] structural: `finger1` case stall, FEA: 14,037 quadratic tets, 2122 ms: deflection 0.362 mm at (7.2, 97, -15) toward (0.974, 0.19, 0.127); stress … [more: --detail N0600]
+note[N0600] structural: `mount` case knock, FEA: 11,739 quadratic tets, 349 ms: deflection 0.409 mm at (-65, 0, -16) toward (0.141, -0.252, -0.957); stress … [more: --detail N0600]
+note[N0705] simulations: 1 check simulated after the build (1 pass, 0 fail); each says which tier answered it
+note[N0703] balance: `pinion` with `horn` (6.947 g) turns about the y axis through (0, 0, 0): centre of mass (0, 15.4, 0) at 0 mm from the axis, inertia 832 g·mm² about it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case stall: 2 loads, 4 supports; the loads add up to 31.401 N toward +x tilted 9.2° toward -z
+    force 31 N over finger1.blade.side(-x) (865.4 mm², 1 face) toward +x on `finger1`
+    force 5 N over finger1.blade.side(-x) (865.4 mm², 1 face) toward -z on `finger1`
+    fixed finger1.screws on `finger1` (338.9 mm², 6 faces, facing +y)
+    rests on finger1.foot.side(-y) on `finger1` (1,178.2 mm², 1 face, facing -y)
+    fixed bar1.bolts on `bar1` (313.8 mm², 1 face, facing several ways)
+    fixed mount.flange on `mount` (497.6 mm², 1 face, facing several ways)
+  case knock: 1 load, 4 supports; the loads add up to 50 N toward -z
+    force 50 N over mount.to_body (339.3 mm², 1 face) toward -z on `mount`
+    fixed finger1.screws on `finger1` (338.9 mm², 6 faces, facing +y)
+    rests on finger1.foot.side(-y) on `finger1` (1,178.2 mm², 1 face, facing -y)
+    fixed bar1.bolts on `bar1` (313.8 mm², 1 face, facing several ways)
+    fixed mount.flange on `mount` (497.6 mm², 1 face, facing several ways)
+
+problems
+error[E0520] cover.soft: a chamfer of 1 mm does not fit on the edge between sheet.side(+y) and sheet.bottom: sheet.side(+y) is only 0.65 mm wide there
+  --> design.weave:56:3
+   |  soft    = chamfer edges(sheet.side(+y), sheet) 1
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest chamfer that fits there is just under 0.65 mm
+   = kernel: chamfer, blend-size (face-too-narrow): sheet.side(+y) (plane), sheet.bottom (plane), edge 24 (line); size 1; width 0.65; largest 0.65
+error[E0205] feature `face` has the same name as a `param` or `let` of the design
+  --> design.weave:83:5
+   |  face = polygon([0, reach - 20], [s*6, reach - 20], [s*6, reach + 20], [0, reach + 20], [0, reach + 15], [s*3.5, reach], [0, reach - 15], h: 30) at {x: 0, y: 0, z: -15}
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+warning[W0530] `housing` has a wall 0.4 mm thick between `block.side(+y)` and `servo_in.side(+y)` near (-24.4, 20.2, -7.1) (566 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:38:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0752] housing: `housing` lying on its -y side bridges too far: `servo_in.side(+y)` a flat underside bridging 20.6 mm, more than the 15 mm the material spans, 279.5 mm² at [x -30.5..-14.8, y 20, z -10.3..10.3] (`servo_in.side(+y)` faces -y)
+  --> design.weave:38:6
+   = fix: narrow the opening to 15 mm or less, or add a rib across it
+warning[W0527] cover.screws: only 0.65 mm of material is left around screw hole `screws` (to the part's edge or another hole), near (-60, 24.4, 38.7)
+  --> design.weave:55:3
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+   = may only come from `cover.soft` failing: fix that first, then look at this again
+warning[W0755] 3 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `pinion` (0.09 mm from `bar2`), `finger2` (0.06 mm from `pad2`), `mount` (0.08 mm from `housing`)
+  --> design.weave:59:6
+   = fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.2 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: `chamfer: 0.4` in `g = gear(…)` in `pinion`; `foot2 = chamfer edges(foot.top, rail) 0.4` in `finger2`; `foot = chamfer edges(strap.bottom, strap) 0.4` in `mount`
+warning[W0530] `bar1` has a wall 0.35 mm thick between `boss.bottom` and `nuts.side(-z)[1]` near (10.5, 12, 18.7) (2 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:69:8
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0751] bar1: `bar1` lying on its -y side needs support under 7.4 mm²: `boss.side(-y)` a flat underside sticking out 2.2 mm over nothing (held at one end only, so it is no bridge), 7.4 mm² at [x 9.4..26, y 11.2, z 18.5..19]
+  --> design.weave:69:8
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0517] bar1.nuts: `nuts` cuts into `boss` (boss.side(-y)), `beam` (beam.bottom), which were added on their own
+  --> design.weave:74:5
+   = fix: a cut that breaks into a boss, post or rib usually weakens it or leaves a sliver: move or shrink the cut to clear it (the digest's [x … y … z …] ranges of both say by how much); if it is meant to, cut it on purpose with a feature placed on that face
+warning[W0752] finger2: `finger2` lying on its +z side bridges too far: `rail.floor` a flat underside bridging 15.5 mm, more than the 15 mm the material spans, 60.3 mm² at [x -10.2..-6, y 63.9..80.2, z -12] (`rail.floor` faces +z)
+  --> design.weave:76:8
+   = fix: narrow the opening to 15 mm or less, or add a rib across it
+warning[W0751] pad1: `pad1` lying on its -z side needs support under 56.2 mm²: `rail.bottom` a flat underside sticking out 4.5 mm over nothing (held at one end only, so it is no … [more: --detail pad1]
+warning[W0570] pinion: `bar1`, which `pinion` moves, runs into `housing` from 128° (free up to there) to the end of its range (133.69°) (180 mm³ at most): `bar1.beam` against … [more: --detail pinion]
+warning[W0685] finger1.screws: the M4x20 socket screws at `finger1.screws` stop short of passing through their nuts in `bar1.nuts`: the thread does not take the nut's whole height
+summarised: the full digest is 26771 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 11 warnings; 1 of 11 checks FAILED; first error[E0520] cover.soft; fix: the largest chamfer that fits there is just under 0.65 mm; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 155 ms)

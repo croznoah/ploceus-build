@@ -1,0 +1,96 @@
+insert: self-watering insert with float gauge for a 160 x 150 mm round pot
+built in 229 ms, 6 parts, 1 error, 7 warnings; 7 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 deck.rim.bottom, W0520 tub, W0755 bob, W0530 rod, W0600 rod.empty, W0600 rod.full and 2 more (each with its fix under `problems` at the end)
+
+part pot (reference): 168 x 168 x 154 mm (x -84..84, y -84..84, z -4..150), 333,759 mm³, 5 faces
+  body  revolve polygon 6 points    +333,759 mm³  [x -84..84, y -84..84, z -4..150]
+
+part tub (PETG): 128.8 x 128.8 x 56 mm (x -64.4..64.4, y -64.4..64.4, z 0..56), 75,595.4 mm³, 9 faces, keeps 358.2 ml of water standing after a rinse (36 mm deep), 2 holes or loops through
+  (4 features built; --detail tub lists them)
+
+part deck (PETG): 128.8 x 128.8 x 56.5 mm (x -64.4..64.4, y -64.4..64.4, z 2.7..59.2), 51,457 mm³, 63 faces, stays on `tub`, `filler` as modelled and under the loads of case `main`, 22 holes or loops through
+  (9 features built; --detail deck lists them)
+
+part filler (PETG): 44 x 44 x 100 mm (x -53.96..-9.96, y -22..22, z 50..150), 25,097.2 mm³, 33 faces, 1 hole or loop through
+  (6 features built; --detail filler lists them)
+
+part bob (PETG): 40 x 40 x 16 mm (x -51.96..-11.96, y -20..20, z 2.4..18.4), 6,249.6 mm³, 12 faces, 1 sealed hollow, 1 hole or loop through
+  (3 more features built; --detail bob lists them)
+
+part rod (PETG): 7 x 3.2 x 150.6 mm (x -35.46..-28.46, y -1.6..1.6, z 6.4..157), 3,351.9 mm³, 50 faces
+  (4 more features built; --detail rod lists them)
+
+checks
+  pass  single_solid(tub, deck, filler, bob, rod)  [C0101]
+  pass  min_wall(tub, deck, filler) >= 1.5  (min_wall(tub, deck, filler) is 1.6 mm in `filler` (thinnest of 3 parts; `tub` 2.4 mm, `deck` 2 mm), between `fin_x.bottom` and `fin_x.top` near (-22.6, 0, 79.9))  [C0201]
+  pass  water_held(tub) >= 250 ml  (water_held(tub) is 358179 mm³ (358.2 ml), up to 36 mm deep, within x -58.3..58.4, y -59.1..58.4, z 2.4..38.4)  [C0211]
+  skip  mass(bob) + mass(rod) <= 3.142 * float_d * float_d / 4 * draft / 1000 * 1 g  (`mass(…)` is a measure: a check compares one measure with a value, and they cannot be added, subtracted or used in a `let`)  [C0213]
+  pass  fits_bed(tub, deck, filler, rod, bed: size(220, 220, 250))  [C0102]
+  pass  printable(tub)  (`tub` on its -z side needs no support)  [C0108]
+  pass  printable(deck)  (`deck` on its +z side needs no support)  [C0108]
+  pass  printable(filler)  (`filler` on its +z side needs no support)  [C0108]
+  skip  safety_factor(deck) >= 2  (nothing holds `deck` where it is loaded: add the faces it is held by, `fixed deck.<feature>.<face>`)  [C0303]
+note[N0300] motion: `bob` slide along +z, 0..25 mm: see W0570
+note[N0202] bill of materials: make tub (96 g PETG, 75.6 cm³), deck (65.4 g PETG, 51.5 cm³), filler (31.9 g PETG, 25.1 cm³), bob (7.9 g PETG, 6.2 cm³), rod (4.3 g PETG, 3.4 cm³); not made here (reference) pot
+note[N0110] gaps between parts: `pot` touches `tub` over x -55..55, y -55..55, z 0; `pot` to `deck` 1.47 mm at the closest, near (43.4, 48.6, 55.9); `pot` to … [more: --detail N0110]
+note[N0604] print: `tub` lies on its -z side as modelled: 128.8 x 128.8 x 56 mm, 9491.9 mm² on the bed; needs no support
+note[N0604] print: `deck` lies on its +z side (`print: +z`): 128.8 x 128.8 x 56.5 mm, 11187.3 mm² on the bed; needs no support; bridges `slits.floor[1]` 2.5 … [more: --detail N0604]
+note[N0604] print: `filler` lies on its +z side (`print: +z`): 44 x 44 x 100 mm, 371.5 mm² on the bed; needs no support
+note[N0604] print: `bob` lies on its -z side as modelled: 40 x 40 x 16 mm, 1252.6 mm² on the bed; needs no support; bridges `air.opening` 12.8 mm (within the 15 mm it spans)
+note[N0604] print: `rod` lies on its +y side (`print: +y`): 7 x 150.6 x 3.2 mm, 1054.2 mm² on the bed; needs no support
+note[N0602] material: `tub` PETG 96 g solid, about 70.7 g printed, 23.14 m of filament; `deck` PETG 65.4 g solid, about 47.1 g printed, 15.44 m of filament; … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `tub`, `filler`, `bob`, `rod`; plate 2: `deck`); export writes one 3MF per plate
+note[N0702] water: `tub` holds 358.1 ml in 1 basin(s), 358.1 ml left after draining: basin 1 on `tub.basin.bottom`: 358.1 ml, 36 mm deep, lowest at (-4.8, … [more: --detail N0702]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 0 supports; the loads add up to 90 N toward -z
+    force 90 N over deck.plate.top (11,192.9 mm², 1 face) toward -z on `deck`
+
+problems
+error[E0641] `deck.rim.bottom`: that face is flush with a neighbour's and is one with it now (`deck.rim.bottom` faces -z)
+  --> design.weave:91:7
+   |  fixed deck.rim.bottom
+   |        ^^^^^^^^^^^^^^^
+   = fix: name the face it is part of, `deck.plate.bottom`, and the stretch meant with `within` (`deck.plate.bottom` faces -z)
+warning[W0520] parts `tub` and `bob` overlap: 4.262 mm³ of both, within x -51.96..-50.35, y -7.862..7.862, z 2.4..3.4
+  --> design.weave:72:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0755] bob: the sharp bottom edge of `bob` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `tub` is 0.02 mm beside it at (-50.4, -7.7, 2.4): the flare closes the gap there, so the fit binds (`body.bottom` faces -z)
+  --> design.weave:72:6
+   = fix: a 0.4 to 0.6 mm chamfer on these edges does not clear it (checked on a copy); widen the gap to 0.3 mm or more: move `tub` about 0.28 mm further off, or where it sits in a hole, open the hole by about 0.55 mm across
+warning[W0530] `rod` has a wall 0.7 mm thick between `lines.opening[5]` and `full.side` near (-33, -1.4, 125.8) (2 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:78:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0600] rod.empty: text "E" at size 4 has strokes down to 0.43 mm (1.3 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:82:15
+   = fix: make it size: 7.5 or more (4 mm wide then; `\n` in the words starts a new line), or `bold: true` (thicker strokes)
+warning[W0600] rod.full: text "F" at size 4 has strokes down to 0.44 mm (1.4 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:83:14
+   = fix: make it size: 7.5 or more (4 mm wide then; `\n` in the words starts a new line), or `bold: true` (thicker strokes)
+warning[W0570] bob: `bob` runs into `tub` from 0 mm to 0.75 mm, free again after (4.26 mm³ at most): `bob.body` against `tub.basin`, `tub.body` within [x -51.94..-50.35, y -7.86..7.86, z 2.4..3.39]; not a snap: they are in contact from the start of its range (0 mm), so there is no free side before a catch
+  --> design.weave:87:3
+   = fix: if `tub` is fixed to `bob` (screwed to it, sitting in it) and moves with it, say so in the assembly: `tub with bob`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+warning[W0640] load case `main` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+  --> design.weave:91:1
+   = fix: add the faces it is held by: `fixed deck.<feature>.<face>` (where it is screwed or clamped), or, for something that only stands there, `rests deck.<feature>.bottom` with loads that press it down
+summarised: the full digest is 12554 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 7 warnings; 7 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0641] deck.rim.bottom; fix: name the face it is part of, `deck.plate.bottom`, and the stretch meant with `within` (`deck.plate.bottom` faces -z); all of them, with fixes, under `problems` above
+insert: self-watering insert with float gauge for a 160 x 150 mm round pot
+built in 234 ms, 6 parts, 1 error, 7 warnings; 7 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0641] `deck.rim.bottom`: that face is flush with a neighbour's and is one with it now (`deck.rim.bottom` faces -z)
+  --> design.weave:91:7
+   |  fixed deck.rim.bottom
+   |        ^^^^^^^^^^^^^^^
+   = fix: name the face it is part of, `deck.plate.bottom`, and the stretch meant with `within` (`deck.plate.bottom` faces -z)
+warning[W0520] parts `tub` and `bob` overlap: 4.262 mm³ of both, within x -51.96..-50.35, y -7.862..7.862, z 2.4..3.4
+warning[W0755] bob: the sharp bottom edge of `bob` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `tub` is 0.02 mm beside it at (-50.4, -7.7, 2.4): the flare closes the gap there, so the fit binds (`body.bottom` faces -z)
+warning[W0530] `rod` has a wall 0.7 mm thick between `lines.opening[5]` and `full.side` near (-33, -1.4, 125.8) (2 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+warning[W0600] rod.empty: text "E" at size 4 has strokes down to 0.43 mm (1.3 mm from its left end): under 0.8 mm will not print cleanly
+warning[W0600] rod.full: text "F" at size 4 has strokes down to 0.44 mm (1.4 mm from its left end): under 0.8 mm will not print cleanly
+warning[W0570] bob: `bob` runs into `tub` from 0 mm to 0.75 mm, free again after (4.26 mm³ at most): `bob.body` against `tub.basin`, `tub.body` within [x -51.94..-50.35, y -7.86..7.86, z 2.4..3.39]; not a snap: they are in contact from the start of its range (0 mm), so there is no free side before a catch
+warning[W0640] load case `main` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+wrote a.png (4 views, drawn on the CPU in 90 ms)
+wrote b.png (4 views, drawn on the CPU in 154 ms)
+wrote c.png (1 view, drawn on the CPU in 118 ms)

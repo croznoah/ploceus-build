@@ -1,0 +1,75 @@
+design hedgehog "Hedgehog pencil holder: 15 pencils are its spines"
+
+param pencil_hole = 8.6 in 7.5..10   // fits 7-8 mm pencils
+param fan = 14.7 in 14..17           // degrees between neighbouring pencils
+param lean = 12 in 5..15             // whole coat leans back this much
+param sniff = 20 in 15..28           // nose up, degrees
+
+// Pencils radiate from one point under the body: [backward angle, sideways angle]
+let row_a = fan * 0.866
+let spines = [
+  [lean - 2*row_a, -fan], [lean - 2*row_a, 0], [lean - 2*row_a, fan],
+  [lean - row_a, -1.5*fan], [lean - row_a, -0.5*fan], [lean - row_a, 0.5*fan], [lean - row_a, 1.5*fan],
+  [lean, -fan], [lean, 0], [lean, fan],
+  [lean + row_a, -1.5*fan], [lean + row_a, -0.5*fan], [lean + row_a, 0.5*fan], [lean + row_a, 1.5*fan],
+  [lean + 2*row_a, 0]]
+let hub_x = -8
+let hub_z = -29
+let hub_r = 45      // hole bottoms lie on this ball
+
+// Head axis, and the eye direction square to the cheek
+let hx = 34
+let hz = 20
+let c = cos(sniff)
+let s = sin(sniff)
+let snout_l = 58
+let phi = 48        // eyes this far round from the top
+let eye_s = 36
+let eye_r = 19.5
+let ex = hx + eye_s*c - eye_r*cos(phi)*s
+let ey = eye_r*sin(phi)
+let ez = hz + eye_s*s + eye_r*cos(phi)*c
+let nx = 0.88*(0 - cos(phi)*s) + 0.47*c
+let ny = 0.88*sin(phi)
+let nz = 0.88*cos(phi)*c + 0.47*s
+
+part hedgehog material PLA color "#b98a5e" {
+  body  = ellipsoid(116, 92, h: 100) at {x: 0, y: 0, z: 22}
+  head  = add revolve(polygon([0, 0], [27, 0], [27, 8], spline([22, 28], [13, 44]), [9, snout_l], [0, snout_l])) at {x: hx, y: 0, z: hz} along [c, 0, s]
+  neck  = fillet edges(body, head) 5
+  ears  = add ellipsoid(20, 20, h: 9) at {x: 37, y: -24, z: 50}, {x: 37, y: 24, z: 50} along [1, 0, 0.3]
+  inner = cut sphere(d: 22) at {x: 49.5, y: -24.5, z: 54.5}, {x: 49.5, y: 24.5, z: 54.5}
+  paws  = add ellipsoid(26, 19, h: 20) at {x: 46, y: -27, z: 2}, {x: 46, y: 27, z: 2}, {x: -30, y: -38, z: 2}, {x: -30, y: 38, z: 2}
+  tail  = add ellipsoid(18, 16, h: 18) at {x: -58, y: 0, z: 8}
+  foot  = cut box(300, 300, h: 100) at {x: 0, y: 0, z: -100}
+  for i, q in spines {
+    hole[i] = cut cylinder(d: pencil_hole, h: 100) at {x: hub_x - hub_r*sin(q[1])*cos(q[2]), y: hub_r*sin(q[2]), z: hub_z + hub_r*cos(q[1])*cos(q[2])} along [0 - sin(q[1])*cos(q[2]), sin(q[2]), cos(q[1])*cos(q[2])]
+  }
+  nose_seat = cut cylinder(d: 12.3, h: 40) at {x: hx + (snout_l - 8)*c, y: 0, z: hz + (snout_l - 8)*s} along [c, 0, s]
+  eye_r_seat = cut cylinder(d: 10.3, h: 20) at {x: ex - 6*nx, y: 0 - ey + 6*ny, z: ez - 6*nz} along [nx, 0 - ny, nz]
+  eye_l_seat = cut cylinder(d: 10.3, h: 20) at {x: ex - 6*nx, y: ey - 6*ny, z: ez - 6*nz} along [nx, ny, nz]
+}
+
+// Black plugs, printed standing on their flat ends, a drop of glue each
+part nose material PLA color "#1c1a1a" print: nose.bottom {
+  nose = cylinder(d: 12, h: 9) at {x: hx + (snout_l - 8)*c, y: 0, z: hz + (snout_l - 8)*s} along [c, 0, s]
+  round = fillet nose.top.edges 5
+}
+for i, sy in [-1, 1] {
+  part eye[i] material PLA color "#1c1a1a" print: eye.bottom {
+    eye = cylinder(d: 10, h: 9.5) at {x: ex - 6*nx, y: sy*(ey - 6*ny), z: ez - 6*nz} along [nx, sy*ny, nz]
+    round = fillet eye.top.edges 3.5
+  }
+}
+
+for i, q in spines {
+  part pencil[i] reference color ["#e4572e", "#f3a712", "#2e86ab", "#76b041", "#a23b72"][1 + i % 5] {
+    wood = cylinder(d: 7.4, h: 160) at {x: hub_x - (hub_r + 0.3)*sin(q[1])*cos(q[2]), y: (hub_r + 0.3)*sin(q[2]), z: hub_z + (hub_r + 0.3)*cos(q[1])*cos(q[2])} along [0 - sin(q[1])*cos(q[2]), sin(q[2]), cos(q[1])*cos(q[2])]
+    tip = add cone(7.4, 1, h: 16) on wood.top
+  }
+}
+
+check single_solid(hedgehog)
+check min_wall(hedgehog) >= 1.6
+check fits_bed(hedgehog, bed: size(220, 220, 250))
+check tip_angle(hedgehog) >= 15

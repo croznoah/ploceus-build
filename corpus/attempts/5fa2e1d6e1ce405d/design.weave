@@ -1,0 +1,130 @@
+design gripper "Two-finger parallel gripper, one MG996R, rack and pinion, 0 to 70 mm"
+mounted on wall                          // it hangs on a robot arm by its rear plate, fingers toward +y
+
+// ---- main sizes
+param opening = 70 in 40..70             // between the pads, fully open
+param reach = 72 in 65..85               // servo mounting face to the middle of the pads
+param teeth = 20                         // pinion, module 1.5
+param horn_d = 20 in 18..22              // metal 25T disc horn: measure yours
+param horn_face = 15.4 in 14..16         // servo mounting face to the front of the horn, screwed on
+param servo_holes = 49 in 47..50         // MG996R ear holes, along; loose 4.4 mm ear holes take up +-0.7
+param slip = 0.2 in 0.15..0.35           // sliding gap a side
+let m = 1.5
+let rp = m * teeth / 2
+let travel = opening / 2                 // each jaw
+let turn = travel / rp * 180 / 3.14159265   // servo angle, closed to open
+let hw = travel + 32                     // half width of the housing
+let hh = 39                              // half height
+let deck = 10                            // plate the servo is bolted to
+let bar_t = 10
+let front = deck + bar_t + 2*slip        // housing front, under the cover
+let cover_t = 4
+let face = front + cover_t
+let foot_y = face + 0.3                  // the fingers run 0.3 in front of the cover
+let bar_top = 31
+let boss_z = 22.5
+let sx = -10                             // middle of the servo, its shaft at x = 0
+
+part servo reference color "#33363b" {
+  body  = std.servo_outline("MG996R") at {x: sx, y: -29.1, z: 0} along +y
+  holes = cut hole(d: 4.4, depth: 8) at [for i in 0..1, j in 0..1: {x: sx - servo_holes/2 + i*servo_holes, y: -5, z: -5 + 10*j}] along +y
+}
+part horn reference color "#c9ccd1" {    // the metal disc horn on the servo's spline
+  disc = cylinder(d: horn_d, h: 2.4) at {x: 0, y: horn_face - 2.4, z: 0} along +y
+  hub  = add cylinder(d: 9, h: horn_face - 2.4 - 7.6) at {x: 0, y: 7.6, z: 0} along +y
+  tap  = cut hole(d: 2.5) on disc.top at circle(4, r: 7, start: 45) through
+}
+
+part housing material PETG print: -y color "#2f3b4a" {
+  block    = box(2*hw, front, h: 2*hh) at {x: 0, y: front/2, z: -hh}
+  ch_top   = cut box(2*hw - 7, bar_t + 2*slip, h: bar_top + slip - 13.2) at {x: 0, y: deck + bar_t/2 + slip, z: 13.2}
+  ch_low   = cut box(2*hw - 7, bar_t + 2*slip, h: bar_top + slip - 13.2) at {x: 0, y: deck + bar_t/2 + slip, z: -bar_top - slip}
+  well     = cut cylinder(d: 2*rp + 2*m + 3, h: 20) at {x: 0, y: deck, z: 0} along +y
+  servo_in = cut box(41, 40, h: 20.6) at {x: sx, y: 0, z: -10.3}
+  servo_m3 = cut hole(M3 tap printed, depth: 9) on block.side(-y) at [for i in 0..1, j in 0..1: {x: sx - servo_holes/2 + i*servo_holes, z: -5 + 10*j}]
+  arm_m4   = cut hole(M4 tap printed, depth: 14) on block.side(-y) at [for i in 0..1, j in 0..1: {x: -56 + 112*i, z: -8 + 16*j}]
+  lid_m3   = cut hole(M3 tap printed, depth: 9) on block.side(+y) at [[-60, 35.2], [0, 35.2], [60, 35.2], [-60, -35.2], [0, -35.2], [60, -35.2], [-44, 0], [44, 0]]
+  soft     = chamfer edges(block.side(-y), block) 0.8
+}
+
+part cover material PETG print: -y color "#e8772e" {
+  sheet   = box(2*hw, cover_t, h: 2*hh) at {x: 0, y: front + cover_t/2, z: -hh}
+  slot_r  = cut box(23 + travel, 20, h: 8.8) at {x: 3.5 + (23 + travel)/2, y: front, z: boss_z - 4.4}
+  slot_l  = cut box(23 + travel, 20, h: 8.8) at {x: -3.5 - (23 + travel)/2, y: front, z: -boss_z - 4.4}
+  access  = cut hole(d: 24) on sheet.side(+y) at [[0, 0]] through        // to bolt and re-clock the pinion
+  screws  = cut hole(M3 countersunk) on sheet.side(+y) at [[-60, 35.2], [0, 35.2], [60, 35.2], [-60, -35.2], [0, -35.2], [60, -35.2], [-44, 0], [44, 0]] through
+  soft    = chamfer edges(sheet.side(+y), sheet) 1
+}
+
+part pinion material PETG print: +y color "#f2c230" {
+  g      = gear(teeth: teeth, module: m, h: 9.4, backlash: 0.2) at {x: 0, y: deck + 0.6, z: 0} along +y
+  seat   = cut hole(d: horn_d + 0.4, depth: horn_face - deck - 0.6) on g.bottom
+  screws = cut hole(M3 clearance) on g.top at circle(4, r: 7, start: 45) through
+  centre = cut hole(d: 7) on g.top through                               // the horn's own screw
+}
+
+// jaw 1 (s = 1) goes right on the upper rack, jaw 2 goes left on the lower one; the same print
+for i in 1..2 {
+  let s = 3 - 2*i
+  part bar[i] material PETG print: -y color "#5b87b5" {
+    teeth12 = rack(teeth: 12, module: m, h: bar_t, back: bar_top - rp - 1.25*m) at {x: -s*4*3.14159265*m, y: deck + slip, z: s*rp} along +y spin 90 - 90*s
+    beam    = add box(80, bar_t, h: 12) at {x: -s*10, y: deck + slip + bar_t/2, z: s*(bar_top - 6) - 6}
+    boss    = add box(22, foot_y - deck - slip - 1, h: 8) at {x: s*15, y: (foot_y + deck + slip + 1)/2, z: s*boss_z - 4}
+    bolts   = cut hole(M4 clearance) on boss.side(+y) at [[s*9, s*boss_z], [s*21, s*boss_z]] through
+    nuts    = cut hex(M4 nut) on beam.side(-y) at [[s*9, s*boss_z], [s*21, s*boss_z]]
+  }
+  part finger[i] material PETG print: auto color "#e8772e" {
+    foot   = box(27.5, 8, h: 44) at {x: s*14.25, y: foot_y + 4, z: s*7 - 22}
+    blade  = add polygon([s*6, foot_y], [s*27, foot_y], [s*27, foot_y + 8], spline([s*19, foot_y + 16]), [s*16.5, reach - 14], [s*15, reach + 25, r: 4], [s*6, reach + 25, r: 1.5], h: 30) at {x: 0, y: 0, z: -15}
+    rail   = cut polygon([s*5.9, reach - 6.15], [s*5.9, reach + 6.15], [s*10.2, reach + 8.15], [s*10.2, reach - 8.15], h: 30) at {x: 0, y: 0, z: -12}
+    screws = cut hole(d: 4.5, cbore: 8, cbore_depth: 2) on foot.side(+y) at [[s*9, s*boss_z], [s*21, s*boss_z]] through
+  }
+  part pad[i] soft material TPU color "#22262b" {
+    face = polygon([0, reach - 20], [s*6, reach - 20], [s*6, reach + 20], [0, reach + 20], [0, reach + 15], [s*3.5, reach], [0, reach - 15], h: 30) at {x: 0, y: 0, z: -15}
+    rail = add polygon([s*5.9, reach - 6], [s*5.9, reach + 6], [s*10, reach + 8], [s*10, reach - 8], h: 26.8) at {x: 0, y: 0, z: -11.8}
+  }
+}
+
+part mount material PETG print: -z color "#2f3b4a" {     // cage round the servo, to the robot arm
+  strap  = stroke([-65, -3], [-44.5, -3], [-44.5, -42], [44.5, -42], [44.5, -3], [65, -3], w: 6, r: 5, h: 32) at {x: 0, y: 0, z: -16}
+  to_body = cut hole(M4 clearance) at [for i in 0..1, j in 0..1: {x: -56 + 112*i, y: -10, z: -8 + 16*j}] along +y through
+  flange  = cut hole(d: 6.6, depth: 10) at [{x: -20.31, y: -48, z: -10}, {x: 20.31, y: -48, z: -10}, {x: -20.31, y: -48, z: 10}, {x: 20.31, y: -48, z: 10}] along +y
+}
+
+assembly {
+  pinion hinge +y at {x: 0, y: 0, z: 0} range [0, turn] "servo"
+  horn with pinion
+  for i in 1..2 {
+    bar[i] gear pinion
+    finger[i] with bar[i]
+    pad[i] with finger[i]
+  }
+}
+
+hardware M3x10 socket x4 at housing.servo_m3 "servo screws, from behind, with washers"
+hardware M3x10 countersunk x8 at cover.screws "cover"
+hardware M3x8 socket x4 at pinion.screws "pinion to horn"
+hardware M4x16 socket x4 at mount.to_body "mount to housing"
+for i in 1..2: hardware M4x20 socket x2 at finger[i].screws nut: bar[i].nuts "finger to rack bar"
+
+for i in 1..2 {
+  check single_solid(finger[i])
+  check single_solid(bar[i])
+}
+check gap(pad[1], pad[2]) <= 0.05
+check gap(pad[1], pad[2], pose: "pinion=max") >= opening - 0.1
+check min_wall(housing) >= 1.6
+check min_wall(cover) >= 1.6
+
+// 500 g bottle: 4.9 N; two rubber faces at friction 0.5 need 5 N squeeze, 10 N with margin.
+// The servo stalled (0.92 N*m at 4.8 V) pushes 0.92 / (2 * 0.015) = 31 N a jaw: parts must take that.
+fixed finger[1].screws
+rests finger[1].foot.side(-y)
+fixed bar[1].bolts
+fixed mount.flange
+loadcase stall { load 31 N on finger[1].blade.side(-x) within y 52..92 toward +x
+                 load 5 N on finger[1].blade.side(-x) within y 52..92 toward -z }
+loadcase knock { load 50 N on mount.to_body toward -z }
+check safety_factor(finger[1], case: stall) >= 2
+check deflection(finger[1], case: stall) <= 1 mm
+check safety_factor(mount, case: knock) >= 2

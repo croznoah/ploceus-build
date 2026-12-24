@@ -71,12 +71,17 @@ impl Path {
     }
     /// The tightest bend along the path (smallest radius of curvature).
     pub fn min_radius(&self) -> f64 {
+        self.tightest().0
+    }
+
+    /// The radius of its tightest bend, and where on the path that is.
+    pub fn tightest(&self) -> (f64, Vec3) {
         let c = self.spine();
         let (a, b) = self.domain();
         let mut ts = vec![a];
         ts.extend(c.breaks(a, b));
         ts.push(b);
-        let mut r = f64::INFINITY;
+        let mut r = (f64::INFINITY, c.eval(a));
         for w in ts.windows(2) {
             for k in 0..=16 {
                 let t = w[0] + (w[1] - w[0]) * k as f64 / 16.0;
@@ -84,8 +89,8 @@ impl Path {
                 let s = d[1].length();
                 if s > 1e-12 {
                     let kappa = d[1].cross(d[2]).length() / (s * s * s);
-                    if kappa > 1e-12 {
-                        r = r.min(1.0 / kappa);
+                    if kappa > 1e-12 && 1.0 / kappa < r.0 {
+                        r = (1.0 / kappa, d[0]);
                     }
                 }
             }
@@ -575,13 +580,13 @@ fn sweep_inner(profile: &Profile, path: &Path, names: &SweepNames) -> Result<Bod
     crate::budget::guard("sweeping an outline along a path")?;
     let profile = check_loops(profile)?;
     let r = reach(&profile);
-    let bend = path.min_radius();
+    let (bend, at) = path.tightest();
     if r >= bend * (1.0 - 1e-9) {
         return Err(KernelError::new(format!(
-            "the path bends tighter (radius {:.3} mm) than the outline reaches from it ({:.3} mm): the sweep would run into itself",
-            bend, r
+            "the path bends tighter near ({:.1}, {:.1}, {:.1}) (radius {:.3} mm) than the outline reaches from it ({:.3} mm): the sweep would run into itself",
+            at.x, at.y, at.z, bend, r
         ))
-        .hint("use larger corner radii, or a smaller outline"));
+        .hint("use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or a smaller outline"));
     }
     let nv = path.p.len();
     let mut loops = Vec::new();

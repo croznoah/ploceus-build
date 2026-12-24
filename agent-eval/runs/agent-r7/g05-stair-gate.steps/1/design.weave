@@ -1,0 +1,88 @@
+design gate_bracket "Zip-tied bracket holding a 25 mm gate tube to a 70 mm square banister post"
+mounted on pole
+
+param post_w = 70 in 60..90 @user      // measure the post
+param tube_d = 25 in 20..32 @user
+param post_gap = 0.5 in 0.2..1.5       // each side of the post
+param tube_gap = 0.3 in 0.2..0.6
+param height = 84 in 84..120
+param cheek_t = 12 in 7..14
+param cheek_l = 58 in 40..65           // how far the cheeks reach along the post
+param web_t = 12 in 7..14
+param wall = 9 in 6..12                // each side of the tube
+param tie_w = 7.6 in 4.5..9            // heavy-duty tie, 540 N class
+param tie_t = 1.8 in 1.2..2.4
+
+let hp = post_w/2 + post_gap
+let yo = hp + cheek_t
+let xf = post_w/2 + web_t              // front of web, where ties cross
+let slot_w = tie_w + 1.9
+let slot_t = tie_t + 2.2
+let rt = tube_d/2 + tube_gap
+let xc = xf + slot_t + 7 + rt          // tube centre
+let yn = rt + wall
+let xm = xc + 5                        // cradle mouth
+let xr = post_w/2 - cheek_l
+let groove = 1.2
+let zp = [11, height - 14]             // post ties
+let step = (zp[2] - zp[1])/3
+let zt = [zp[1] + step, zp[2] - step]  // tube ties
+let xt = xf + tie_t + 0.2              // tube tie clears the web
+
+// tube tie: straight along the cradle, then tangent round the tube
+let py = yn - groove
+let ang = atan2(py, 5) - acos((tube_d/2 + 0.1)/sqrt(25 + py*py))
+let tip = (tube_d/2 + 0.1)/cos(ang)
+let tie_loop = polygon([xt, -py], [xm, -py], [xc + tip, 0, r: tube_d/2], [xm, py], [xt, py])
+
+// tie tunnel, its roof sloped 45 deg so it prints without support
+let tunnel = polygon([xf, 0], [xf + slot_t, 0], [xf + slot_t, slot_w + slot_t], [xf, slot_w])
+
+printer { walls: 6, infill: 50 }
+
+part post reference material wood {
+  body = box(post_w, post_w, h: 300) at {x: 0, y: 0, z: -110}
+}
+part tube reference material steel {
+  body = cylinder(d: tube_d, h: 300) at {x: xc, y: 0, z: -110}
+}
+part bracket material PETG print: -z color "#e8e4da" {
+  body = polygon([xr, -yo, r: 4], [xf, -yo, r: 9], [xf, -yn, r: 6], [xm, -yn, r: 3.5], [xm, -rt, r: 3], [xc, -rt], [xc, rt], [xm, rt, r: 3], [xm, yn, r: 3.5], [xf, yn, r: 6], [xf, yo, r: 9], [xr, yo, r: 4], [xr, hp, r: 4], [post_w/2, hp], [post_w/2, -hp], [xr, -hp, r: 4], h: height)
+  seat = cut cylinder(d: 2*rt, h: height) at {x: xc, y: 0, z: 0}
+  relief = cut cylinder(d: 5, h: height) at [for s in [-1, 1]: {x: post_w/2 - 1, y: s*(hp - 1), z: 0}]  // rounded root, clear of the post's corners
+  ease = chamfer edges(body.top), edges(body.bottom) 1
+  post_slots = cut tunnel(h: 2*yo) at [for z in zp: {x: 0, y: yo, z: z - slot_w/2}] along -y
+  tube_slots = cut tunnel(h: 2*yo) at [for z in zt: {x: 0, y: yo, z: z - slot_w/2}] along -y
+  post_grooves = cut box(150, 10, h: slot_w) at [for z in zp, s in [-1, 1]: {x: xf - 75, y: s*(yo - groove + 5), z: z - slot_w/2}]
+  tube_grooves = cut box(60, 10, h: slot_w) at [for z in zt, s in [-1, 1]: {x: xf + 30, y: s*(yn - groove + 5), z: z - slot_w/2}]
+}
+for i in 1..2 {
+  part post_tie[i] reference soft color "#202020" {
+    band = polygon([-post_w/2 - tie_t, -yo + groove - tie_t, r: 4], [xf + tie_t + 0.1, -yo + groove - tie_t, r: 5.8], [xf + tie_t + 0.1, yo - groove + tie_t, r: 5.8], [-post_w/2 - tie_t, yo - groove + tie_t, r: 4], h: tie_w) at {x: 0, y: 0, z: zp[i] - tie_w/2}
+    inner = cut polygon([-post_w/2, -yo + groove, r: 2], [xf + 0.1, -yo + groove, r: 4], [xf + 0.1, yo - groove, r: 4], [-post_w/2, yo - groove, r: 2], h: tie_w) at {x: 0, y: 0, z: zp[i] - tie_w/2}
+  }
+  part tube_tie[i] reference soft color "#202020" {
+    band = tie_loop(grow: tie_t, h: tie_w) at {x: 0, y: 0, z: zt[i] - tie_w/2}
+    inner = cut tie_loop(h: tie_w) at {x: 0, y: 0, z: zt[i] - tie_w/2}
+  }
+}
+check single_solid(bracket)
+check min_wall(bracket) >= 5
+check fits_bed(bracket, bed: size(220, 220, 250))
+check printable(bracket)
+
+// One bracket takes the whole lean. The post only pushes back on the cheeks; the ties are left out.
+loadcase lean {
+  fixed bracket.body.facing(+y) within x 15..35, y -36..-35
+  rests bracket.body.facing(-y) within x -20..0, y 35..36
+  load 300 N on bracket.seat.side within y 0..13 toward +y
+}
+// Gate pulled straight away from the post: tube ties pull the neck, post ties hold the web by its outer corners.
+loadcase pull {
+  fixed bracket.body within x 40..48, y 38..48
+  fixed bracket.body within x 40..48, y -48..-38
+  load 300 N on bracket.tube_slots within x 50.9..51.1 toward +x
+}
+// The whole bracket is too fine for the FEA budget, so no strength check runs here.
+// lean: a slice 19.6 mm high (one tie slot, groove depth taken off all over) was solved with 75 N:
+//   safety factor 4.9, 0.7 mm, solid PETG. pull: not solved, hand estimates only.

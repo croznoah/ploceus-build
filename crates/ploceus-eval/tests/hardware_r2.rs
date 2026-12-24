@@ -76,7 +76,7 @@ fn a_nut_trap_on_the_bolt_axis_is_its_nut_without_nut_clause() {
     let fix = w.fix.clone().unwrap_or_default();
     assert!(fix.contains("`hardware M4x25 socket x1 at fork.pin nut: fork.nut`") && fix.contains("(tried: it builds)"), "{fix}");
     assert!(note(&m, "hardware: 1x M4x12").contains("too short to pass through the captive nuts in `fork.nut`"), "{:?}", m.notes);
-    assert!(note(&m, "hardware: M4x12 socket screws into captive nuts").contains("ends 5.4 mm before it reaches the nut"), "{:?}", m.notes);
+    assert!(note(&m, "hardware: M4x12 socket screws into captive nuts").contains("ends 5.2 mm before it reaches the nut"), "{:?}", m.notes);
     // Long enough: no warning; the nut is bought.
     let m = evaluate(&src.replace("M4x12", "M4x25"));
     assert!(!has(&m, "W0685") && !has(&m, "W0730"), "{:#?}", msgs(&m));

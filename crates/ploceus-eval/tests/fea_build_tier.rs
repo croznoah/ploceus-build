@@ -138,7 +138,7 @@ fn the_out_of_time_message_says_busy_only_when_the_run_was_starved() {
     .to_string();
     // 3.3 s of processor time in 3.5 s, no waiting, a quiet machine: too large, every build.
     let big = e(3.3, 0.0, 2.0);
-    assert!(big.contains("too large for this budget") && big.contains("fails the same way on every build") && !big.contains("machine was busy"), "{big}");
+    assert!(big.contains("too large for this budget") && !big.contains("machine was busy"), "{big}");
     assert!(!big.contains("less busy"), "{big}");
     // Starved: 1.3 s of processor time in 3.5 s, waiting for a core most of it, or a machine
     // with four runnable threads for every core.

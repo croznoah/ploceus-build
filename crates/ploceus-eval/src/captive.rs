@@ -8,6 +8,7 @@ use crate::mech::MechSpec;
 use crate::value::{PartRef, Value};
 use crate::{Ev, Fail, Model};
 use ploceus_geom::{Frame, Vec3};
+use ploceus_geom::math::Math;
 use ploceus_lang::Diag;
 use ploceus_lang::ast::Clause;
 use ploceus_lang::diag::Span;
@@ -62,15 +63,47 @@ fn nut_places(ev: &Ev, part: usize, feat: &str, screw_d: f64) -> Vec<NutAt> {
         }
         return out;
     }
-    // A plain hex pocket cut on a face (`cut hex(M3 nut) on …`): the nut of the screw's size.
+    // A plain hex pocket (`cut hex(M3 nut) on …`): the nut of the screw's size, lying against the
+    // pocket's closed end, where the screw draws it.
     let nh = crate::catalog::nut_for(screw_d).map_or(0.8 * screw_d, |x| x.1);
     if let Some(f) = pm.feats.iter().find(|f| f.name == base) {
         for i in f.copies(copy) {
             let fr: Frame = i.frame;
-            out.push(NutAt { path: path.clone(), centre: fr.origin - fr.z * (nh / 2.0), axis: fr.z, x: fr.x, height: nh, size: None, open: Some(fr.z) });
+            let boxed = i.extent.or_else(|| (f.instances.len() == 1).then(|| pm.features.iter().find(|r| r.name == base)?.extent).flatten());
+            let (off, open) = pocket_seat(pm, &fr, boxed, screw_d).map_or((-nh / 2.0, Some(fr.z)), |(end, out)| (end + out * nh / 2.0, Some(fr.z * out)));
+            out.push(NutAt { path: path.clone(), centre: fr.origin + fr.z * off, axis: fr.z, x: fr.x, height: nh, size: None, open });
         }
     }
     out
+}
+
+/// The closed end of a pocket along its frame's z (mm from its origin), and the way it is open
+/// (1 along z, -1 against it). A pocket cut on a face runs into the part against z, one placed
+/// freely runs along it, and either may be cut from inside the part outward: the solid says.
+/// `None` when it is not square to x, y and z, or open at both ends or neither.
+fn pocket_seat(pm: &crate::PartModel, fr: &Frame, boxed: Option<(Vec3, Vec3)>, screw_d: f64) -> Option<(f64, f64)> {
+    let body = pm.body.as_ref()?;
+    let (lo, hi) = boxed?;
+    let z = fr.z;
+    if [z.x, z.y, z.z].iter().filter(|c| c.abs() > 1e-6).count() != 1 {
+        return None;
+    }
+    let (a, b) = ((lo - fr.origin).dot(z), (hi - fr.origin).dot(z));
+    let (a, b) = (a.min(b), a.max(b));
+    // Material beyond an end, beside the screw's own hole and within the pocket's width.
+    let shut = |at: f64| {
+        let solid = (0..8).filter(|&k| {
+            let t = std::f64::consts::FRAC_PI_4 * k as f64 + 0.3;
+            let p = fr.origin + z * at + (fr.x * t.dcos() + fr.y * t.dsin()) * (0.7 * screw_d);
+            ploceus_kernel::ray_hits(body, p, z).iter().filter(|(t, _)| *t > 0.0).count() % 2 == 1
+        });
+        solid.count() >= 5
+    };
+    match (shut(a - 0.05), shut(b + 0.05)) {
+        (true, false) => Some((a, 1.0)),
+        (false, true) => Some((b, -1.0)),
+        _ => None,
+    }
 }
 
 /// Where the nuts in these traps lie, to draw them: their part, and the frame of each one's
@@ -217,10 +250,10 @@ pub(crate) fn check_traps(ev: &mut Ev, model: &mut Model, what: &str, d: f64, le
                 .fix("put a trap under each screw, at the same points (`at` the same point set)"),
         );
     }
-    if let Some((_, need, path)) = &short {
+    if let Some((spare, need, path)) = &short {
         let (dd, ll) = (trim(d), trim(*need));
         ev.diags.push(
-            Diag::warning("W0685", format!("the {what} screws at `{path}` stop short of passing through their nuts in `{trap_list}`{}: the thread does not take the nut's whole height", if auto { " (the nut trap on their axis)" } else { "" }), span)
+            Diag::warning("W0685", format!("the {what} screws at `{path}` do not pass through their nuts in `{trap_list}`{}: they end {}, and should stand {} mm out of it so the thread takes the nut's whole height", if auto { " (the nut trap on their axis)" } else { "" }, if *spare < 0.0 { format!("{} mm short of the nut's far face", r1(-spare)) } else { format!("{} mm past the nut's far face", r1(*spare)) }, r1(0.25 * d)), span)
                 .path(path.clone())
                 .fix(format!("use M{dd}x{ll}{}: replace the line with `{}`", if auto { ", and say which nut it goes into" } else { "" }, relined(&format!("M{dd}x{ll}"), auto.then_some(nut_expr.as_str())))),
         );

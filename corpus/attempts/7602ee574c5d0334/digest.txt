@@ -1,0 +1,65 @@
+part bracket (PETG): 96.8 x 91 x 84 mm (x -23..73.8, y -45.5..45.5, z 0..84), 230,495 mm³, 135 faces, 4 holes or loops through
+  (7 features built; --detail bracket lists them)
+
+checks
+  pass  single_solid(bracket)  [C0101]
+  pass  min_wall(bracket) >= 5  (min_wall(bracket) is 6.25 mm, between `body.bottom` and `post_slots.side(1)[1]` near (48.8, 0, 3.1))  [C0201]
+  pass  fits_bed(bracket, bed: size(220, 220, 250))  [C0102]
+  pass  printable(bracket)  (`bracket` on its -z side needs no support)  [C0108]
+  skip  safety_factor(bracket, case: lean) >= 3  (it is held in part by something that only pushes (`rests`); and FEA did not run: FEA would need about 309,135 tetrahedra for `bracket` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: the small facets of `bracket.body.round(14)` and `bracket.body.round(15)` need elements about as small all along them; a larger radius there (wider facets), or a chamfer, meshes far coarser; hand formulas only say it is at most 26.5 (the section through (41.6, 13.8, 39.7) (73.4 x 87 mm, 5153 mm²) carries all the load past it to the supports: 0.133 MPa at (50.2, -21.9, 83) by beam bending, so its peak stress is at least that (safety factor at most 335); the 12.8 mm wall pushed at (59.7, 9, 42) bends there to about 1.69 MPa, as a plate), so its strength is not proven)  [C0303]
+  skip  safety_factor(bracket, case: pull) >= 3  (load case `pull` does not both load and hold `bracket`)  [C0303]
+  skip  deflection(bracket, case: lean) <= 1 mm  (it is held in part by something that only pushes (`rests`); and FEA did not run: FEA would need about 309,135 tetrahedra for `bracket` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: the small facets of `bracket.body.round(14)` and `bracket.body.round(15)` need elements about as small all along them; a larger radius there (wider facets), or a chamfer, meshes far coarser)  [C0301]
+note[N0303] drops: `tube`, let go where it is modelled, does not stay: it falls clear of everything near x 68.8, y 0, after touching `tube_tie1.inner`, `tube_tie2.inner`
+note[N0202] bill of materials: make bracket (292.7 g PETG, 230.5 cm³); not made here (reference) post, tube, post_tie1, tube_tie1, post_tie2, tube_tie2
+note[N0110] gaps between parts: `post` touches `bracket` over x 35, y -35..35, z 1..83; `tube` to `bracket` 0.29 mm at the closest, near (56.2, 0.5, 5.6); … [more: --detail N0110]
+note[N0604] print: `bracket` lies on its -z side (`print: -z`): 96.8 x 91 x 84 mm, 2411.7 mm² on the bed; needs no support; the load paths from … [more: --detail N0604]
+note[N0602] material: `bracket` PETG 292.7 g solid, about 226.3 g printed, 74.07 m of filament (printed with 6 walls, 4 top and bottom layers and 50% infill, … [more: --detail N0602]
+note[N0600] structural: `bracket` case lean: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (41.6, … [more: --detail N0600]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG (as the parts say) (nozzle, layer, bed assumed); walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case lean: 1 load, 2 supports; the loads add up to 300 N toward +y
+    force 300 N over bracket.seat.side (1,648.7 mm², 1 face) toward +y on `bracket`
+    fixed bracket.body.facing(+y) on `bracket` (1,607.2 mm², 4 faces, facing +y)
+    rests on bracket.body.facing(-y) on `bracket` (1,558 mm², 4 faces, facing -y)
+  case pull: 0 loads, 0 supports
+
+problems
+error[E0641] `bracket.post_slots.side`: `bracket.post_slots` has no face `side`
+  --> design.weave:81:9
+   |  fixed bracket.post_slots.side within x 44.9..45.1
+   |        ^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: bracket.post_slots.side(1), bracket.post_slots.side(2), bracket.post_slots.side(3)
+error[E0641] `bracket.tube_slots.side`: `bracket.tube_slots` has no face `side`
+  --> design.weave:82:17
+   |  load 300 N on bracket.tube_slots.side within x 48.9..49.1 toward +x
+   |                ^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: bracket.tube_slots.side(1), bracket.tube_slots.side(2), bracket.tube_slots.side(3)
+warning[W0577] `post_tie1` and `bracket` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x -23..46.9, y -45.5..45.5, z 7.2..14.8). `post_tie1` cannot be put in place or taken out as modelled. Moved up it stops after 4.7 mm: `post_tie1.band` against `bracket.post_slots`, `bracket.body` within [x 45.1..46.9, y -26.71..26.71, z 15.85..19.5]; `post_tie1.band` against `bracket.post_grooves`, `bracket.body` within [x -21.86..40.49, y -45.5..-44.3, z 15.75..19.5]; `post_tie1.band` against `bracket.post_grooves`, `bracket.body` within [x -21.86..40.49, y 44.3..45.5, z 15.75..19.5]. Moved toward +x it stops after 4.7 mm: `post_tie1.band` against `bracket.body`, `bracket.ease` within [x 49.8..51.6, y -21.92..21.92, z 7.2..14.8].
+  --> design.weave:59:8
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid
+warning[W0577] `tube_tie1` and `bracket` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x 45.2..73.8, y -22.4..22.4, z 26.87..34.47). `tube_tie1` cannot be put in place or taken out as modelled. Moved up it stops after 3.61 mm: `tube_tie1.band`, `tube_tie1.inner` against `bracket.tube_slots`, `bracket.post_slots` within [x 45.2..47.66, y -22.4..22.4, z 35.62..38.07]; `tube_tie1.band` against `bracket.tube_grooves`, `bracket.body` within [x 49..72.94, y -22.14..-20.6, z 35.42..38.07]; `tube_tie1.band` against `bracket.tube_grooves`, `bracket.body` within [x 49..72.94, y 20.6..22.14, z 35.42..38.07]. Moved toward +x it stops after 3.61 mm: `tube_tie1.band` against `bracket.tube_grooves`, `bracket.body` within [x 49..50.61, y -20.6..20.6, z 26.87..34.47].
+  --> design.weave:63:8
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid
+summarised: the full digest is 10017 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 2 warnings; 4 checks pass; 3 checks NOT RUN (`skip` under `checks` says why); first error[E0641] bracket.post_slots.side; fix: its faces are: bracket.post_slots.side(1), bracket.post_slots.side(2), bracket.post_slots.side(3); all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 53 ms)
+gate_bracket: Zip-tied bracket holding a 25 mm gate tube to a 70 mm square banister post
+built in 562 ms, 7 parts, 2 errors, 2 warnings; 4 checks pass, 3 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0641] `bracket.post_slots.side`: `bracket.post_slots` has no face `side`
+  --> design.weave:81:9
+   |  fixed bracket.post_slots.side within x 44.9..45.1
+   |        ^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: bracket.post_slots.side(1), bracket.post_slots.side(2), bracket.post_slots.side(3)
+error[E0641] `bracket.tube_slots.side`: `bracket.tube_slots` has no face `side`
+  --> design.weave:82:17
+   |  load 300 N on bracket.tube_slots.side within x 48.9..49.1 toward +x
+   |                ^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: bracket.tube_slots.side(1), bracket.tube_slots.side(2), bracket.tube_slots.side(3)
+warning[W0577] `post_tie1` and `bracket` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x -23..46.9, y -45.5..45.5, z 7.2..14.8). `post_tie1` cannot be put in place or taken out as modelled. Moved up it stops after 4.7 mm: `post_tie1.band` against `bracket.post_slots`, `bracket.body` within [x 45.1..46.9, y -26.71..26.71, z 15.85..19.5]; `post_tie1.band` against `bracket.post_grooves`, `bracket.body` within [x -21.86..40.49, y -45.5..-44.3, z 15.75..19.5]; `post_tie1.band` against `bracket.post_grooves`, `bracket.body` within [x -21.86..40.49, y 44.3..45.5, z 15.75..19.5]. Moved toward +x it stops after 4.7 mm: `post_tie1.band` against `bracket.body`, `bracket.ease` within [x 49.8..51.6, y -21.92..21.92, z 7.2..14.8].
+warning[W0577] `tube_tie1` and `bracket` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x 45.2..73.8, y -22.4..22.4, z 26.87..34.47). `tube_tie1` cannot be put in place or taken out as modelled. Moved up it stops after 3.61 mm: `tube_tie1.band`, `tube_tie1.inner` against `bracket.tube_slots`, `bracket.post_slots` within [x 45.2..47.66, y -22.4..22.4, z 35.62..38.07]; `tube_tie1.band` against `bracket.tube_grooves`, `bracket.body` within [x 49..72.94, y -22.14..-20.6, z 35.42..38.07]; `tube_tie1.band` against `bracket.tube_grooves`, `bracket.body` within [x 49..72.94, y 20.6..22.14, z 35.42..38.07]. Moved toward +x it stops after 3.61 mm: `tube_tie1.band` against `bracket.tube_grooves`, `bracket.body` within [x 49..50.61, y -20.6..20.6, z 26.87..34.47].
+Form (advisory) bracket: 230.5 cm³ solid, 31.2% of axis-aligned box, volume centroid 50% up, largest planar face 5756 mm². Approx. silhouette fill front/right/top 98/99/33%. Outline (the silhouette's shape): front fills 98% of its hull, 1.16 wide per tall, no notches, 4 holes; right fills 99% of its hull, 1.08 wide per tall, no notches, 0 holes; top fills 37% of its hull, 1.06 wide per tall, 4 notches (left 52% of the hull, 60% deep; right 5% of the hull, 19% deep; bottom-right 3% of the hull, 23% deep; top-right 3% of the hull, 23% deep), 0 holes.
+wrote b.png (1 view, drawn on the CPU in 241 ms)
+wrote c.png (1 view, drawn on the CPU in 117 ms)
+wrote d.png (1 view, drawn on the CPU in 78 ms)

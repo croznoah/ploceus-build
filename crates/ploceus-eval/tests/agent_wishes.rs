@@ -627,3 +627,58 @@ fn copies_turn_about_a_point() {
     let c = ploceus_kernel::mass::mass_props(off.parts[0].body.as_ref().unwrap()).centroid;
     assert!((c.x - 40.0).abs() < 1e-6 && c.y.abs() < 1e-6, "{c:?}");
 }
+
+fn said(m: &Model) -> String {
+    m.notes.iter().map(|n| n.text.clone()).chain(m.diags.iter().map(|d| format!("{} {} {}", d.code, d.message, d.fix.clone().unwrap_or_default()))).collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn a_catch_passed_just_before_the_end_of_the_range_is_seen() {
+    // The arm is free at 85 degrees and at its end, 90, and passes a ridge between them.
+    let arm = |ridge: &str| said(&built(&format!("part base {{\n  foot = box(20, 20, h: 5) at {{x: 0, y: 0, z: -20}}\n  post = add box(4, 4, h: 65) at {{x: 0, y: 0, z: -15}}\n{ridge}}}\npart arm {{ bar = box(x: 40, y: 2, z: 2) at {{x: 25, y: 0, z: 10}} }}\nassembly {{ arm hinge +z at {{x: 0, y: 0}} range [0, 90] }}\n")));
+    let ridge = "  top = add box(4, 45, h: 4) at {x: 0, y: 20, z: 40}\n  drop = add cylinder(d: 1, h: 32) at {x: 40 * sin(2.5), y: 40 * cos(2.5), z: 9}\n";
+    assert!(arm(ridge).contains("snaps past `base`"), "{}", arm(ridge));
+    assert!(!arm("").contains("snaps past"));
+}
+
+#[test]
+fn a_vent_is_as_open_as_its_narrowest_place() {
+    let rise = |plate: &str| {
+        let m = built(&format!("part case material PETG {{\n  body = box(80, 60, h: 40)\n  room = cut box(76, 56, h: 36) at {{x: 0, y: 0, z: 2}}\n  low = cut box(60, 6, h: 6) at {{x: 0, y: -15, z: -2}}\n  high = cut box(60, 6, h: 6) at {{x: 0, y: 15, z: 36}}\n{plate}}}\npart board reference {{ pcb = box(40, 20, h: 2) at {{x: 0, y: 0, z: 12}} }}\nheat 5 W in board\nambient 25 degC\ncheck air_rise(case) <= 200 K\n"));
+        let d = detail(&m, "air_rise(case)").to_string();
+        d.split_whitespace().find_map(|w| w.trim_start_matches('(').parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"))
+    };
+    let (open, baffled) = (rise(""), rise("  baffle = add box(70, 14, h: 1.2) at {x: 0, y: 15, z: 36}\n"));
+    assert!(baffled > 1.15 * open, "{open} {baffled}");
+}
+
+#[test]
+fn a_hollow_is_placed_and_a_nut_lies_at_the_end_of_its_pocket() {
+    let m = built("part a { body = box(40, 40, h: 20)\n  hole = cut sphere(d: 10) at {x: 5, y: 0, z: 10} }\n");
+    let src = "part a { body = box(40, 40, h: 20) }\n";
+    let out = ploceus_eval::digest(&m, src, "t.weave");
+    assert!(out.contains("sealed hollow (10 x 10 x 10 mm round (5, 0, 10))"), "{out}");
+    // The bolt comes from above; the pocket is cut from below by its place alone, its closed end up.
+    let m = built("part a { body = box(30, 30, h: 14)\n  bolt = cut hole(M5 clearance) on body.top through\n  trap = cut hex(af: 8.2, h: 5) at {x: 0, y: 0, z: 0} }\nhardware M5x16 socket x1 at a.bolt nut: a.trap\n");
+    assert!(!said(&m).contains("W0685"), "{}", said(&m));
+}
+
+#[test]
+fn names_numbers_and_outlines_are_taken_as_written() {
+    let plain = built("part base { plate = box(40, 30, h: 5)\n  post = add cylinder(d: 8, h: 10) on plate.top }\n");
+    let own = built("part base { plate = box(40, 30, h: 5)\n  post = add cylinder(d: 8, h: 10) on base.plate.top }\n");
+    assert_eq!(volume(&plain, 0), volume(&own, 0));
+    let m = built("let web(g) = polygon([0, 0], [30 + g, 0], [30, 12])\npart p { body = web(2)(h: 4) }\n");
+    assert!((volume(&m, 0) - 768.0).abs() < 1e-6);
+    let m = built("part p { body = box(1, 1, h: 1) }\ncheck width(p.body) >= 0.0075\ncheck width(p.body) >= 1.0\n");
+    let texts: Vec<&str> = m.checks.iter().map(|c| c.text.as_str()).collect();
+    assert!(texts[0].ends_with(">= 0.0075") && texts[1].ends_with(">= 1"), "{texts:?}");
+}
+
+#[test]
+fn a_pole_held_by_the_room_is_not_let_go() {
+    let hung = |how: &str| said(&built(&format!("part pole {how} {{ rod = cylinder(d: 20, h: 80) at {{x: 0, y: 40, z: 5}} along -y }}\npart ring {{\n  body = cylinder(d: 44, h: 10) at {{x: 0, y: 5, z: 0}} along -y\n  bore = cut cylinder(d: 34, h: 12) at {{x: 0, y: 6, z: 0}} along -y\n}}\n")));
+    assert!(!hung("reference fixed").contains("drops: `pole`"));
+    let free = hung("reference");
+    assert!(!free.contains("drops: `pole`") || free.contains("part pole reference fixed"), "{free}");
+}

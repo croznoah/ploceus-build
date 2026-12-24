@@ -370,7 +370,7 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     let propped: Vec<usize> = (0..n)
         .filter(|&j| {
             let pm = &ev.parts[j];
-            if !pm.reference || mounted[j] || floating.contains(&j) || fastened(&pm.name) {
+            if !pm.reference || pm.fixed || mounted[j] || floating.contains(&j) || fastened(&pm.name) {
                 return false;
             }
             let Some(bj) = boxes[j] else { return false };
@@ -414,6 +414,7 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         let resting: Vec<usize> = o.rests.iter().flat_map(|p| p.owners.iter().copied()).collect();
         let along = owners_of(&o, o.path.iter().copied().filter(|w| !resting.contains(w)));
         let via = if along.is_empty() { String::new() } else { format!(", after touching {}", list(&along, 4)) };
+        let via = if pm.reference { format!("{via} (held by something that is not modelled, like a pole or a wall? Write `part {name} reference fixed`)") } else { via };
         match o.end {
             End::Held | End::Wedged => moved_notes.push(format!("drops: `{name}`, let go where it is modelled, does not stay: it moves {} mm and comes to rest on {} with its centre at {}{via}", r1(gone), list(&owners_of(&o, resting.iter().copied()), 3), pt(o.center))),
             End::FellOut => moved_notes.push(format!("drops: `{name}`, let go where it is modelled, does not stay: it falls clear of everything near x {}, y {}{via}", r1(o.center.x), r1(o.center.y))),

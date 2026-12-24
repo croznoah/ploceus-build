@@ -133,7 +133,7 @@ pub(crate) fn facts(cx: &Cx) -> Vec<String> {
             continue;
         }
         let total: f64 = r.basins.iter().map(|b| b.volume).sum();
-        let mut s = format!("water: `{}` holds {} ml in {} basin(s), {} ml left after draining: {}", p.name, trim((total / 10.0).round() / 100.0), r.basins.len(), trim((r.left / 10.0).round() / 100.0), describe(cx, i, &r).join("; "));
+        let mut s = format!("water: `{}` fills with up to {} ml in {} basin(s), {} ml stays after draining: {}", p.name, trim((total / 10.0).round() / 100.0), r.basins.len(), trim((r.left / 10.0).round() / 100.0), describe(cx, i, &r).join("; "));
         if let Some(run) = r.runoff.iter().max_by(|a, b| a.share.total_cmp(&b.share)) {
             s += &format!("; most rain ({}%) leaves {} near {}", trim((run.share * 100.0).round()), if run.under { "underneath" } else { "over the edge" }, pt((run.lo + run.hi) * 0.5));
         }

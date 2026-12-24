@@ -457,6 +457,9 @@ fn spread_line(pm: &crate::PartModel, body: &Body, mesh: &ploceus_kernel::Mesh, 
     let (head, rest) = l.text.split_once(" at ")?;
     let rest = rest.trim_start();
     let tail = if rest.starts_with('{') { rest.find('}').map(|i| &rest[i + 1..])? } else { rest.find(' ').map(|i| &rest[i..]).unwrap_or("") };
+    // (`at {…} on winch toward +x` names the part already: the face says it.)
+    let part = face.split('.').next().unwrap_or(&face);
+    let tail = tail.trim().strip_prefix("on ").and_then(|t| t.trim_start().strip_prefix(part)).filter(|t| t.is_empty() || t.starts_with(' ')).unwrap_or(tail);
     Some(format!(": `{} on {face}{}`", head.trim(), tail.trim_end()))
 }
 

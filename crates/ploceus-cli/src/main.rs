@@ -345,7 +345,11 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
         return edit_cmd::run(&args[1..], o, ew);
     }
     if cmd == "search" {
-        for (name, src) in design::ranked(path) {let _=writeln!(o,"== {name}.weave\n{src}");}
+        let found = design::ranked(path);
+        if found.is_empty() {
+            let _ = writeln!(o, "no example design matches `{path}`: the language is in the skills; bought parts are found with `ploceus hardware <words>`");
+        }
+        for (name, src) in found {let _=writeln!(o,"== {name}.weave\n{src}");}
         return ExitCode::SUCCESS;
     }
     if cmd == "inspire" || cmd == "compare" {
@@ -372,7 +376,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                 (path, design::board(&models))
             }
             _ => {
-                let _ = writeln!(ew, "{usage}");
+                let _ = writeln!(ew, "{}", if cmd == "inspire" { "usage: ploceus inspire \"<what it is>\" <out.png>: two example designs, their source and a picture" } else { "usage: ploceus compare <out.png> <a.weave> <b.weave> [c.weave]: the designs side by side in one picture" });
                 return ExitCode::from(2);
             }
         };

@@ -2698,7 +2698,12 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                 model.notes.push(Note::new("N0200", format!("screws: {size} through `{}.{feat}`{side} x{n} {what}{reach}", pm.name)));
             }
             // Blocked by its own part: no assembly order gets a screwdriver in.
-            if let Some((i, t0, _)) = blocked.iter().find(|(_, _, q)| *q == pm.name) {
+            // (Not where the head lies in a hex pocket: it is held there and the nut is turned.)
+            let trapped = |i: usize| frames.get(i - 1).is_some_and(|f| pm.features.iter().any(|x| x.summary.starts_with("hex ") && x.extent.is_some_and(|(lo, hi)| {
+                let p = f.origin;
+                p.x > lo.x - 0.1 && p.x < hi.x + 0.1 && p.y > lo.y - 0.1 && p.y < hi.y + 0.1 && p.z > lo.z - 0.1 && p.z < hi.z + 0.1
+            })));
+            if let Some((i, t0, _)) = blocked.iter().find(|(i, _, q)| *q == pm.name && !trapped(*i)) {
                 warns.push(
                     Diag::warning("W0522", format!("no straight screwdriver path to `{}.{feat}` (copy {i}): `{}` itself is in the way {} mm out from the hole", pm.name, pm.name, t(*t0)), span_of(&pm.name))
                         .path(format!("{}.{feat}", pm.name))

@@ -1475,6 +1475,11 @@ pub(crate) fn gear_in(pm: &PartModel, feat: &str) -> Option<(GearSpec, Frame, St
 
 /// How far the second of two gears is turned from sitting in the first's gaps, where
 /// `check meshes` says a tooth meets a tooth (degrees to turn it).
+/// A turn in tooth pitches: exactly half of one is the same either way, so said one way.
+fn half_up(r: f64) -> f64 {
+    if r < -0.499 { r + 1.0 } else { r }
+}
+
 pub(crate) fn phase_off(ev: &Ev, a: (usize, &str), b: (usize, &str)) -> Option<f64> {
     let (ok, why) = check_meshes(ev, a, b).ok()?;
     if ok || !why.contains("meets a tooth of") {
@@ -1602,7 +1607,7 @@ fn gears_mesh(ev: &Ev, a: (usize, &str), b: (usize, &str), (g1, f1, p1): (GearSp
                 let r = if internal { frac(fa - fb + 0.5) - 0.5 } else { frac(fa + fb - 0.5 + 0.5) - 0.5 };
                 if r.abs() > 0.05 {
                     // Turning the second by δ moves fb by −z2 δ / 2π.
-                    let delta = if internal { -r } else { r } * 360.0 / z2;
+                    let delta = half_up(if internal { -r } else { r }) * 360.0 / z2;
                     bad.push(format!("a tooth of `{p1}` meets a tooth of `{p2}` where they mesh: turn `{p2}` {} deg about its axis (`spin {}` on its line, added to any spin it has)", t2(delta), t2(delta)));
                 }
             }
@@ -1635,7 +1640,7 @@ fn gears_mesh(ev: &Ev, a: (usize, &str), b: (usize, &str), (g1, f1, p1): (GearSp
                 let fr = frac((off.dot(f2.x) - x0) / p - 0.5);
                 let r = frac(fa - fr) - 0.5;
                 if r.abs() > 0.05 {
-                    let delta = r * 360.0 / z1;
+                    let delta = half_up(r) * 360.0 / z1;
                     bad.push(format!("a tooth of `{p1}` meets a tooth of `{p2}` where they mesh: turn `{p1}` {} deg about its axis (`spin {}` on its line, added to any spin it has)", t2(delta), t2(delta)));
                 }
                 analytic = true;

@@ -1,0 +1,101 @@
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 whale_front.rump, E0520 whale_rear.rump, W0755 housing, W0599 back.tongue, W0530 tail, W0751 tail and 2 more (each with its fix under `problems` at the end)
+
+part housing (PLA): 150 x 64 x 131.178 mm (x -75..75, y -34..30, z 0..131.178), 194,958 mm³, 64 faces, 1 hole or loop through
+  (12 features built; --detail housing lists them)
+
+part back (PLA): 150 x 30.2 x 132.01 mm (x -75..75, y 3.8..34, z 0..132.01), 61,622.4 mm³, 20 faces, 1 hole or loop through
+  (4 features built; --detail back lists them)
+
+part rod (reference, steel): 4 x 35 x 4 mm (x -2..2, y -44.6..-9.6, z 39..43), 439.8 mm³, 3 faces
+  body  cylinder d4 h35 at … along +y        +439.8 mm³  [x -2..2, y -44.6..-9.6, z 39..43]
+
+part disc (PLA): 40.3 x 27.3 x 44.65 mm (x -20.15..20.15, y -17.5..9.8, z 32.5..77.15), 16,855.6 mm³, 12 faces
+  (6 features built; --detail disc lists them)
+
+part cap (PLA): 14 x 7.5 x 14 mm (x -7..7, y 4..11.5, z 50..64), 852.9 mm³, 5 faces
+  (2 features built; --detail cap lists them)
+
+part crank (PLA): 16 x 34.5 x 38 mm (x -8..8, y -69..-34.5, z 33..71), 9,365.9 mm³, 18 faces
+  (4 features built; --detail crank lists them)
+
+part stick (PLA): 14 x 7 x 107.5 mm (x -7..7, y -3.5..3.5, z 50..157.5), 7,594 mm³, 16 faces, 2 holes or loops through
+  (5 features built; --detail stick lists them)
+
+part pushrod (PLA): 30.387 x 7.3 x 78.5 mm (x -3..27.387, y -7.6..-0.3, z 67..145.5), 2,022.3 mm³, 17 faces
+  (4 features built; --detail pushrod lists them)
+
+part whale_front (PLA): 88 x 26 x 36.5 mm (x -44..44, y -26..0, z 128..164.5), 22,616.2 mm³, 47 faces, 2 SEPARATE SOLIDS (not joined), 1 hole or loop through
+  rump    loft ellipse 38x33 to ellipse 35.5x31 to ellipse 30x26.5 to ellipse 26x22 (smooth) h43  FAILED (see problems)
+  (13 more features built; --detail whale_front lists them)
+
+part whale_rear (PLA): 88 x 26.001 x 36.5 mm (x -44..44, y -0.001..26, z 128..164.5), 22,616.2 mm³, 46 faces, 2 SEPARATE SOLIDS (not joined), 1 hole or loop through
+  rump    loft ellipse 38x33 to ellipse 35.5x31 to ellipse 30x26.5 to ellipse 26x22 (smooth) h43  FAILED (see problems)
+  (13 more features built; --detail whale_rear lists them)
+
+part tail (PLA): 54.5 x 52 x 23.046 mm (x 22.5..77, y -26..26, z 131.954..155), 9,599.9 mm³, 34 faces, 1 hole or loop through
+  (8 more features built; --detail tail lists them)
+
+part hinge_pin (PLA): 4 x 21.6 x 4 mm (x 31..35, y -10.8..10.8, z 140.5..144.5), 271.4 mm³, 3 faces
+  body  cylinder d4 h21.6 at … along +y        +271.4 mm³  [x 31..35, y -10.8..10.8, z 140.5..144.5]
+
+part dowel1 (PLA): 5 x 19 x 5 mm (x -2.5..2.5, y -9.5..9.5, z 150.5..155.5), 373.1 mm³, 3 faces
+  body  cylinder d5 h19 at … along +y        +373.1 mm³  [x -2.5..2.5, y -9.5..9.5, z 150.5..155.5]
+
+part dowel2 (PLA): the same as `dowel1`, at x -26.5..-21.5, y -9.5..9.5, z 142..147
+
+part dowel3 (PLA): the same as `dowel1`, at x 11.5..16.5, y -9.5..9.5, z 151.5..156.5
+
+checks
+  pass  safety_factor(crank) >= 2  (safety_factor(crank) is 10.9 (against PLA yield 48.1 MPa in the peak's direction; peak 4.43 MPa at (2, -34.5, 40.6)) in case main [FEA: 9,190 quadratic tets, 283 ms; it is not a clean beam, plate or pressure vessel (`crank.bore` faces several ways: a beam needs a … [more: --detail all]
+note[N0311] mechanism: driven by `rod` from 0° to 360°, round and round; `stick` ranges -360° to 0°; `pushrod` ranges -2.7 mm to 2.7 mm; turns back at -2.7 mm … [more: --detail N0311]
+note[N0300] motion: `rod` hinge about +y through (0, 0, 41), 0..360° (with `stick` following in steps, -360° a turn, `pushrod` following in steps, 0 mm a turn, … [more: --detail N0300]
+note[N0112] outline: `housing` front fills 98% of its hull, 1.15 wide per tall, no notches, 0 holes; right fills 84% of its hull, 0.49 wide per tall, 1 notch … [more: --detail N0112]
+note[N0112] outline: `back` front fills 75% of its hull, 1.14 wide per tall, no notches, 1 hole; right fills 29% of its hull, 0.23 wide per tall, 2 notches … [more: --detail N0112]
+note[N0112] outline: `stick` front fills 94% of its hull, 0.13 wide per tall, no notches, 2 holes; right fills 100% of its hull, 0.07 wide per tall, no … [more: --detail N0112]
+note[N0102] stands on the table (z 0) on: `housing.front` within x -75..75, y -34..30; `housing.floor` within x -75..75, y 30..30; `back.panel` within x -75..75, y 30..34
+note[N0201] hardware: 1x 4 mm steel rod, 35 mm long (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make housing (241.7 g PLA, 195 cm³), back (76.4 g PLA, 61.6 cm³), disc (20.9 g PLA, 16.9 cm³), cap (1.1 g PLA, 0.9 cm³), crank … [more: --detail N0202]
+note[N0110] gaps between parts: `housing` touches `back` over x -75..75, y 30, z 0..93; `housing` to `rod` 0.15 mm at the closest, near (1.1, -18.9, 39.3); … [more: --detail N0110]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 20 N toward +x
+    force 20 N over crank.knob.top (78.5 mm², 1 face) toward +x on `crank`
+    fixed crank.bore on `crank` (140.7 mm², 2 faces, facing +y)
+
+problems
+error[E0520] whale_front.rump: the result would have zero thickness along an edge near (-9.998, 3.690, 128.314)
+  --> design.weave:111:3
+   |  rump   = add loft(ellipse(38, 33), ellipse(35.5, 31), ellipse(30, 26.5), ellipse(26, 22), at: [[0, 0, 0], [0, 0, 15], [0, -1, 30], [0, -2, 43]]) at {x: -10, y: 0, z: zc} along +x
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shapes only touch there; move one so they overlap by a visible amount (0.1 mm or more) or stand apart
+   = kernel: union, zero-thickness (zero-thickness): rump.side (spline); the solids touch along an edge; at (-9.998, 3.69, 128.314)
+error[E0520] whale_rear.rump: the result would have zero thickness along an edge near (-9.998, 3.690, 128.314)
+  --> design.weave:128:3
+   |  rump   = add loft(ellipse(38, 33), ellipse(35.5, 31), ellipse(30, 26.5), ellipse(26, 22), at: [[0, 0, 0], [0, 0, 15], [0, -1, 30], [0, -2, 43]]) at {x: -10, y: 0, z: zc} along +x
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shapes only touch there; move one so they overlap by a visible amount (0.1 mm or more) or stand apart
+   = kernel: union, zero-thickness (zero-thickness): rump.side (spline); the solids touch along an edge; at (-9.998, 3.69, 128.314)
+warning[W0755] 6 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `housing` (0.15 mm from `rod`), `stick` (0.15 mm from `whale_rear`), `whale_front` (0 mm from `whale_rear`), `whale_rear` (0 mm from `whale_front`), `hinge_pin` (0.05 mm from `whale_front`), `dowel3` (0.01 mm from `whale_front`)
+  --> design.weave:47:6
+   = fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.2 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: `foot = chamfer edges(front.top, bore) 0.4` in `housing`; `foot = chamfer edges(bar.bottom, [eye, bar]) 0.4` in `stick`; widen the gap to 0.3 mm in `whale_front`, `whale_rear`; `foot = chamfer edges(body.bottom, body) 0.4` in `hinge_pin`, `dowel3`
+   = may only come from `whale_front.rump` failing: fix that first, then look at this again
+warning[W0599] the design is a figure (`back.tongue`, `stick.eye`, `whale_front.mouth`, `tail`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:65:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body color "galaxy black" {`)
+   = may only come from `whale_front.rump` failing: fix that first, then look at this again
+warning[W0530] `tail` has a wall 0.06 mm thick between `stock.side` and `round_.side` near (39.2, 3.3, 132.5) (23 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:143:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0751] tail: `tail` lying on its +x side needs support under 119.3 mm²: `flukes.side(4)` overhangs at 63 deg from upright (50 prints), 44.7 mm² at [x 73..77, y -8..0, z 148..153]; `flukes.side(5)` overhangs at 63 deg from upright (50 prints), 44.7 mm² at [x 73..77, y 0..8, z 148..153]; `stock.top` a flat underside sticking out 2 mm over nothing (held at one end only, so it is no bridge), 29.8 mm² at [x 69, y -5.4..5.4, z 146..155] (`flukes.side(4)` faces +x tilted 26.6° toward +y, `flukes.side(5)` faces +x tilted 26.6° toward -y, `stock.top` faces +x)
+  --> design.weave:143:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0754] hinge_pin: `hinge_pin` lying on its -y side stands 21.6 mm tall on 12.4 mm² of bed: too small a foot to stay stuck down
+  --> design.weave:154:6
+   = fix: widen its foot (a flange or a flat on the bottom), or add a brim in the slicer
+warning[W0754] dowel1: `dowel1` lying on its -y side stands 19 mm tall on 19.3 mm² of bed: too small a foot to stay stuck down
+  --> design.weave:159:8
+   = fix: widen its foot (a flange or a flat on the bottom), or add a brim in the slicer
+summarised: the full digest is 25274 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 6 warnings; 1 check pass; first error[E0520] whale_front.rump; fix: the shapes only touch there; move one so they overlap by a visible amount (0.1 mm or more) or stand apart; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 112 ms)

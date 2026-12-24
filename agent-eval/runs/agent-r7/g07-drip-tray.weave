@@ -1,0 +1,107 @@
+design insert "self-watering insert with float gauge for a 160 x 150 mm round pot"
+
+// ---- the pot (inside sizes): measure yours, everything follows ----
+param pot_top_w = 160 in 120..240      // inside width at the rim
+param pot_depth = 150 in 120..220      // inside depth
+param pot_floor_w = 115 in 105..220    // inside width at the floor (ASSUMED)
+param fit = 1.5 in 0.8..4              // room to the pot wall, each side
+
+// ---- the insert ----
+param tub_h = 56 in 50..80             // height of reservoir, without the deck
+param water = 36 in 25..50             // deepest water, set by the overflow holes
+param wall = 2.4 in 1.6..4
+param deck_t = 3.2 in 2.4..5
+param column_d = 42 in 30..50
+param float_d = 40 in 34..46
+param draft = 10 in 6..16              // how deep the float sits, see check mass(...)
+
+let slope = (pot_top_w - pot_floor_w) / 2 / pot_depth
+let r0 = pot_floor_w / 2 - fit
+let r1 = r0 + slope * tub_h
+let ri0 = r0 - wall + slope * wall
+let ri1 = r1 - wall
+let full_z = wall + water
+let deck_z = tub_h + deck_t
+let travel = water - draft
+let fx = -(ri0 - float_d / 2 - 3.5)
+let cx = ri0 - column_d / 2 - 10.5
+let float_h = 16
+let tube_id = 24
+let tube_od = 28
+let rod_w = 7
+let rod_t = 3.2
+let nub = 8
+
+part pot reference color "#b5653a" {
+  body = revolve(polygon([0, -4], [pot_floor_w/2 + 4, -4], [pot_top_w/2 + 4, pot_depth], [pot_top_w/2, pot_depth], [pot_floor_w/2, 0], [0, 0]))
+}
+
+part tub material PETG color "#3d6f8e" {
+  body = revolve(polygon([0, 0], [r0 - 1, 0], [r0, 1], [r1, tub_h], [0, tub_h]))
+  basin = cut revolve(polygon([0, wall], [ri0 - 3, wall], [ri0, wall + 3], [ri1, tub_h], [0, tub_h])) at {x: 0, y: 0, z: 0}
+  // lowest edge of these holes is the highest the water can stand
+  over_l = cut cylinder(d: 5, h: 30) at {x: 0, y: ri0 - 6, z: full_z + 2.5} along +y
+  over_r = cut cylinder(d: 5, h: 30) at {x: 0, y: -(ri0 - 6), z: full_z + 2.5} along -y
+}
+
+part deck material PETG print: flipped color "#7fa65a" {
+  plate = cylinder(r: ri1 - 0.5, h: deck_t - 0.2) at {x: 0, y: 0, z: tub_h + 0.2}
+  rim = add tube(od: 2*r1, id: 2*ri1 - 1.2, h: deck_t) at {x: 0, y: 0, z: tub_h}   // sits on the tub wall
+  ring = add tube(od: 2*ri1 - 2.2, id: 2*ri1 - 6.6, h: 5) at {x: 0, y: 0, z: tub_h - 4}
+  collar = add cylinder(d: tube_od + 5, h: 7) at {x: fx, y: 0, z: tub_h - 6}
+  column = add cone(d1: column_d - 6, d2: column_d, h: tub_h - wall + 0.5) at {x: cx, y: 0, z: wall + 0.3}
+  soil = cut cone(d1: column_d - 10, d2: column_d - 4, h: tub_h - wall + deck_t) at {x: cx, y: 0, z: wall + 0.3}
+  slits = cut box(x: 2.5, y: 12, z: 38) at {x: cx, y: column_d/2 - 4, z: wall + 4} repeat 10 around {x: cx, y: 0}
+  tube_seat = cut cylinder(d: tube_od + 0.4, h: 30) at {x: fx, y: 0, z: tub_h - 10}
+  air = cut cylinder(d: 3, h: 20) at [for a in [50, 70, 90, 110, 130, 230, 250, 270, 290, 310]: {x: 42*cos(a), y: 42*sin(a), z: tub_h - 5}]
+}
+
+part filler material PETG print: flipped color "#e8e4d8" {
+  let z0 = tub_h - 6
+  let zt = pot_depth
+  body = revolve(polygon([0, z0], [tube_od/2, z0], [tube_od/2, deck_z], [tube_od/2 + 4, deck_z], [tube_od/2 + 4, deck_z + 1.5], [tube_od/2, deck_z + 5.5], [tube_od/2, zt - 11], [tube_od/2 + 8, zt - 3], [tube_od/2 + 8, zt], [0, zt])) at {x: fx, y: 0, z: 0}
+  bore = cut revolve(polygon([0, z0], [tube_id/2, z0], [tube_id/2, zt - 10.2], [tube_id/2 + 8, zt - 2.2], [tube_id/2 + 8, zt], [0, zt])) at {x: fx, y: 0, z: 0}
+  // four fins keep the rod upright and facing forward; water runs down between them
+  fin_x = add polygon([rod_w/2 + 0.5, z0], [tube_id/2 + 1, z0], [tube_id/2 + 1, zt - 10.2], [tube_id/2 + 9, zt - 2.2], [tube_id/2 + 9, zt], [rod_w/2 + 0.5, zt], h: 1.6) at {x: fx, y: 0.8, z: 0} along -y
+  fin_x2 = add polygon([-rod_w/2 - 0.5, z0], [-tube_id/2 - 1, z0], [-tube_id/2 - 1, zt - 10.2], [-tube_id/2 - 9, zt - 2.2], [-tube_id/2 - 9, zt], [-rod_w/2 - 0.5, zt], h: 1.6) at {x: fx, y: 0.8, z: 0} along -y
+  fin_y = add polygon([rod_t/2 + 0.5, z0], [tube_id/2 + 1, z0], [tube_id/2 + 1, zt - 10.2], [tube_id/2 + 9, zt - 2.2], [tube_id/2 + 9, zt], [rod_t/2 + 0.5, zt], h: 1.6) at {x: fx - 0.8, y: 0, z: 0} along +x
+  fin_y2 = add polygon([-rod_t/2 - 0.5, z0], [-tube_id/2 - 1, z0], [-tube_id/2 - 1, zt - 10.2], [-tube_id/2 - 9, zt - 2.2], [-tube_id/2 - 9, zt], [-rod_t/2 - 0.5, zt], h: 1.6) at {x: fx - 0.8, y: 0, z: 0} along +x
+}
+
+// drawn with the reservoir empty: float on the floor
+part bob material PETG color "#f2f2f2" {
+  body = cylinder(d: float_d, h: float_h) at {x: fx, y: 0, z: wall}
+  air = cut tube(od: float_d - 2.4, id: 12, h: float_h - 2.4) at {x: fx, y: 0, z: wall + 1.2}
+  socket = cut box(rod_w + 0.2, rod_t + 0.2, h: 20) at {x: fx, y: 0, z: wall + 4}
+}
+
+part rod material PETG print: +y color "#d8342b" {
+  body = box(rod_w, rod_t, h: pot_depth + nub - wall - 4) at {x: fx, y: 0, z: wall + 4}
+  // the line level with the funnel rim is the reading
+  lines = cut box(x: 20, y: 0.6, z: 0.8) at [for i in 0..3: {x: fx, y: -rod_t/2 + 0.3, z: pot_depth - i*travel/3 - 0.4}]
+  empty = cut text("E", size: 5, h: 0.6, bold: true) on body.side(-y) at {x: fx, z: pot_depth + 3.9}
+  full = cut text("F", size: 5, h: 0.6, bold: true) on body.side(-y) at {x: fx, z: pot_depth - travel + 3.9}
+  foot = chamfer edges(body.side(+y), body) 0.4
+}
+
+assembly {
+  bob slide +z range [0, travel] "floats up with the water"
+  rod with bob
+}
+
+fixed deck.rim.bottom
+load 90 N on deck.plate.top            // 2.5 kg of wet soil and a firm push when potting
+check single_solid(tub, deck, filler, bob, rod)
+check min_wall(tub, deck, filler) >= 1.5
+check water_held(tub) >= 250 ml
+// the float lifts float_d area x draft = 12.6 g at 10 mm; float and rod together must weigh no more
+check mass(bob) <= 8.1 g
+check mass(rod) <= 4.4 g
+check gap(bob, deck) >= 1
+check gap(bob, tub, pose: "bob=5") >= 1
+check fits_bed(tub, deck, filler, rod, bed: size(220, 220, 250))
+check printable(tub)
+check printable(deck)
+check printable(filler)
+check safety_factor(deck, fine: true, ignore: [air, slits]) >= 2
+check deflection(deck) <= 1 mm

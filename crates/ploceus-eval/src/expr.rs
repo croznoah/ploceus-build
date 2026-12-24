@@ -444,6 +444,13 @@ impl Ev {
                 let k = self.eval(index, cur, false)?;
                 self.index(b, k, s, cur)?
             }
+            // `base.plate` inside `part base` is its own feature `plate`.
+            ExprKind::Field { base, field }
+                if let ExprKind::Name(n) = &base.kind
+                    && cur.is_some_and(|c| c.name == *n && !c.feats.iter().any(|f| f.name == *n) && c.feats.iter().any(|f| f.name == field.name)) =>
+            {
+                Value::Feature(PartRef::Current, field.name.clone())
+            }
             ExprKind::Field { base, field } => {
                 let b = self.eval(base, cur, false)?;
                 self.field(b, &field.name, field.span, cur)?
@@ -454,7 +461,11 @@ impl Ev {
                     let b = self.eval(base, cur, false)?;
                     self.method(b, &field.name, field.span, args, cur)?
                 }
-                _ => return Err(err("E0305", "only named functions can be called", s)),
+                // `web(2)(h: 4)`: an outline a function gives, with its height.
+                _ => match self.eval(callee, cur, false)? {
+                    Value::Shape(sh) => self.named_shape("this outline", &sh, args, s, cur)?,
+                    _ => return Err(err("E0305", "only named functions can be called", s)),
+                },
             },
         })
     }
@@ -1331,6 +1342,13 @@ impl Ev {
     }
 }
 
+/// A number as it was written: a limit of 0.0075 is not 0.007.
+fn exact(v: f64) -> String {
+    let s = format!("{v:.6}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s.len() > trim(v).len() { s.to_string() } else { trim(v) }
+}
+
 /// An expression all of whose words are at `s`.
 fn respanned(e: &Expr, s: Span) -> Expr {
     let own = |x: &Expr| Box::new(respanned(x, s));
@@ -1431,7 +1449,7 @@ fn with_value(e: &Expr, var: &str, v: &ExprKind) -> Expr {
 pub(crate) fn render(e: &Expr) -> String {
     match &e.kind {
         ExprKind::For { var, lo, hi, body } => format!("for {} in {}{}: {}", var.name, render(lo), hi.as_ref().map_or(String::new(), |h| format!("..{}", render(h))), render(body)),
-        ExprKind::Num { value, unit } => format!("{}{}", trim(*value), unit.as_ref().map(|u| format!(" {u}")).unwrap_or_default()),
+        ExprKind::Num { value, unit } => format!("{}{}", exact(*value), unit.as_ref().map(|u| format!(" {u}")).unwrap_or_default()),
         // Bare x, y, z are directions; `+x` parses to `x`, so put the sign back.
         ExprKind::Name(n) if matches!(n.as_str(), "x" | "y" | "z") => format!("+{n}"),
         ExprKind::Name(n) => n.clone(),

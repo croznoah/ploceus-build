@@ -1,0 +1,128 @@
+design ratchet_tensioner "clothes line ratchet: 20 mm drum, crank handle, release lever"
+// Seen from the front (-y): wind clockwise. The line leaves the bottom of the drum toward +x.
+// y = 0 is the wall or post; everything stands out from it toward -y.
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: ASA }
+mounted on wall
+
+param drum_d  = 20 in 20..24         // where the line winds
+param crank_r = 60 in 50..70         // drum axis to knob axis
+param line_d  = 3 in 2..4
+param pull    = 150 N in 50..200     // line tension to hold
+
+let teeth = 16
+let step = 360 / teeth
+let tip_r = 25
+let root_r = 21
+let rim_r = 23                       // front of the wheel: teeth bevelled to it, prints without support
+let pawl_t = 7.2
+let plate_t = 8
+let s0 = plate_t + 0.4               // back of the turning parts
+let wheel_t = 8
+let s_cone = s0 + wheel_t            // the 45 degree flange starts here
+let s_drum = s_cone + rim_r - drum_d/2
+let s_arm = 40.6                     // back of the front flange and crank
+let s_front = 48.6
+let post_l = 49                      // the washer clamps here, 0.4 clear of the winch
+let px = -30                         // pawl pivot
+let pz = 27.4
+let sx = -52                         // spring
+let s_mid = s0 + pawl_t/2
+let full_r = root_r - line_d/2       // the line's middle on a full drum
+let tooth_load = pull * full_r / 23
+
+part base material ASA print: +y color "#3d4a57" {
+  plate  = rounded_box(100, 90, h: plate_t, r: 12) at {x: -14, y: 0, z: 9} along -y
+  rim    = chamfer plate.top.edges 1.2
+  post   = add revolve(polygon([0, 7], [15, 7], [15, 17], [7, 25, r: 3], [7, post_l], [0, post_l])) at {x: 0, y: 0, z: 0} along -y
+  pivot  = add revolve(polygon([0, 7], [7.5, 7], [7.5, 8.2], [5.5, 8.2], [5.5, s0 + pawl_t + 0.4], [0, s0 + pawl_t + 0.4])) at {x: px, y: 0, z: pz} along -y
+  ledge  = add rounded_box(13, 14, h: 10.5, r: 2) at {x: sx, y: -plate_t + 0.5, z: 9} along -y
+  axle   = cut hole(M8 clearance, depth: 60) at {x: 0, y: -post_l, z: 0} along +y
+  axle_nut = cut hex(M8 hex nut, depth: 8.6) at {x: 0, y: 0, z: 0} along -y
+  pin    = cut hole(M5 clearance, depth: 30) at {x: px, y: -(s0 + pawl_t + 0.4), z: pz} along +y
+  pin_nut = cut hex(M5 hex nut, depth: 7.2) at {x: px, y: 0, z: pz} along -y
+  seat   = cut cylinder(d: 8.2, h: 9.5) at {x: sx, y: -s_mid, z: 18} along -z
+  drain  = cut hole(d: 3, depth: 20) at {x: sx, y: -s_mid, z: 9} along -z
+  screws = cut hole(M5 countersunk) on plate.top at [{x: 27, z: -27}, {x: -55, z: -27}, {x: 27, z: 45}, {x: -55, z: 45}] through
+}
+
+part winch material ASA print: -y color "#e07a2f" {
+  wheel  = polygon([for k in 0..teeth - 1, j in 1..3: [[tip_r, tip_r, root_r][j] * cos(90 + k*step + [-3, 0, 0][j]), [tip_r, tip_r, root_r][j] * sin(90 + k*step + [-3, 0, 0][j])]], h: wheel_t) at {x: 0, y: -s0, z: 0} along -y
+  bevel  = intersect revolve(polygon([0, s0 - 1], [tip_r + 1, s0 - 1], [tip_r + 1, s_cone + rim_r - tip_r - 1], [rim_r, s_cone], [0, s_cone])) at {x: 0, y: 0, z: 0} along -y
+  drum   = add revolve(polygon([0, s_cone - 1], [rim_r - 3, s_cone - 1], [rim_r - 3, s_cone], [rim_r, s_cone], [drum_d/2, s_drum], [drum_d/2, s_arm + 1], [0, s_arm + 1])) at {x: 0, y: 0, z: 0} along -y
+  flange = add cylinder(d: 2*root_r + 2, h: s_front - s_arm) at {x: 0, y: -s_arm, z: 0} along -y
+  arm    = add polygon([-19, -8], [-11, -crank_r], [-11, -crank_r - 11, 10.9], [11, -crank_r - 11, 10.9], [11, -crank_r], [19, -8], h: s_front - s_arm) at {x: 0, y: -s_arm, z: 0} along -y
+  bore   = cut revolve(polygon([0, 0], [15.4, 0], [15.4, 17.4], [8.2, 24.6], [7.3, 26.8], [7.3, 60], [0, 60])) at {x: 0, y: 0, z: 0} along -y
+  knob_bolt = cut hole(M6 clearance, depth: 20) at {x: 0, y: -s_arm - 4.2, z: -crank_r} along -y
+  knob_head = cut hex(af: 10.4, depth: 4.2) at {x: 0, y: -s_arm, z: -crank_r} along -y
+  tie    = cut hole(d: line_d + 1.5, depth: 20) at {x: 0, y: -s_arm + 1, z: drum_d/2 + 6.5} along -y
+}
+
+part pawl material ASA print: +y color "#c23b32" {
+  hub    = cylinder(d: 20, h: pawl_t) at {x: px, y: -s0, z: pz} along -y
+  strut  = add polygon(face: [-0.1, 21.6], [-0.1, 28, r: 2], [px + 4, pz + 9.1], [px - 2, pz - 9], [-9, 25.3], h: pawl_t) at {x: 0, y: -s0, z: 0} along -y
+  lever  = add stroke([px, pz], [-62, pz], [-86, 35], w: 12, r: 14, round: true, h: pawl_t) at {x: 0, y: -s0, z: 0} along -y
+  pad    = add stroke([-74, 31.2], [-86, 35], w: 12, round: true, h: 18) at {x: 0, y: -s0, z: 0} along -y
+  nub    = add cone(d1: 5.2, d2: 0.8, h: 2.3) at {x: sx, y: -s_mid, z: pz - 5.9} along -z
+  bore   = cut hole(d: 11.4, depth: 20) at {x: px, y: -s0 + 1, z: pz} along -y
+  foot   = chamfer edges(hub.bottom, [strut, bore]) 0.4
+}
+
+part knob material ASA print: +y color "#3d4a57" {
+  grip   = revolve(polygon([0, 49], [10, 49], spline([12.5, 60], [12, 74], [13, 86]), [11.5, 93], [0, 93])) at {x: 0, y: 0, z: -crank_r} along -y
+  bore   = cut hole(d: 6.6, depth: 60) at {x: 0, y: -48, z: -crank_r} along -y
+  recess = cut cylinder(d: 16, h: 20) at {x: 0, y: -82, z: -crank_r} along -y
+}
+
+part line reference {
+  run = cylinder(d: line_d, h: 130) at {x: 0, y: -(s_drum + s_arm)/2, z: -drum_d/2 - line_d/2 - 0.05} along +x
+}
+
+assembly {
+  winch hinge +y at {x: 0, z: 0} continuous "turn the crank clockwise"
+  knob  with winch
+  // the teeth lift the pawl, and it drops behind each one
+  pawl  hinge -y at {x: px, z: pz} follows winch steps [for k in 0..teeth - 1, j in 1..9: [k*step + [0, 4, 6, 8, 11, 14, 17, 20, 22.45][j], [0, 0, 0.9, 2.1, 3.6, 4.85, 5.8, 6.6, 6.6][j]]]
+}
+
+hardware M8x50 hex head screw x1 at base.axle nut: base.axle_nut "axle, on the large washer, tighten hard: it clamps the post, not the winch"
+hardware M8 large washer x1
+hardware M5x16 socket head screw x1 at base.pin nut: base.pin_nut "pawl pivot, on the large washer"
+hardware M5 large washer x1
+hardware M6x45 hex head screw x1 at winch.knob_bolt "knob, head at the back"
+hardware M6 lock nut x1
+hardware M6 washer x1
+hardware 0.8x7.1x15.5 stainless spring x1 at base.seat "holds the pawl in the teeth"
+hardware "5 x 50 mm countersunk stainless wood screw" x4 at base.screws
+
+accept W0685 base.axle "the nut seats on the pocket floor, 1.8 to 8.6 mm from the wall; over the 2 mm washer the bolt ends 1 mm from the wall, right through it"
+accept W0685 base.pin "the nut seats on the pocket floor, 2.5 to 7.2 mm from the wall; over the 1 mm washer the screw ends 1 mm from the wall, right through it"
+
+// Holding: full drum, the worst case. The tooth pushes the pawl toward -x.
+loadcase hold {
+  fixed base.screws
+  fixed pawl.bore
+  fixed winch.bore
+  load pull on base.post.side(4) within y -40.6..-29.4 toward +x      // the line
+  load tooth_load on base.post.side(2) toward +x                      // the wheel, pushed off the pawl
+  load tooth_load on pawl.strut.side(face) toward -x
+  load tooth_load on winch.wheel.side(2) toward +x
+  load tooth_load on base.pivot.side(4) toward -x
+}
+loadcase crank {
+  fixed winch.wheel
+  load 100 N on winch.knob_bolt toward +x
+}
+loadcase release {
+  fixed pawl.bore
+  load 60 N on pawl.pad toward -z
+}
+check safety_factor(base, case: hold) >= 2
+check safety_factor(pawl, case: hold) >= 2
+check safety_factor(winch, case: hold) >= 2
+check safety_factor(winch, case: crank) >= 2
+check safety_factor(pawl, case: release) >= 2
+check single_solid(base)
+check single_solid(winch)
+check single_solid(pawl)
+check single_solid(knob)
+check min_wall(winch) >= 2.4

@@ -92,7 +92,10 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
                     what.push(format!("{} SEPARATE SOLIDS (not joined)", topo.solids));
                 }
                 if topo.voids > 0 {
-                    what.push(format!("{} sealed hollow{}", topo.voids, if topo.voids == 1 { "" } else { "s" }));
+                    let r = |x: f64| trim((x * 10.0).round() / 10.0);
+                    let at: Vec<String> = ploceus_kernel::hollows(b).iter().take(3).map(|(a, c)| format!("{} x {} x {} mm round ({}, {}, {})", r(c.x - a.x), r(c.y - a.y), r(c.z - a.z), r((a.x + c.x) / 2.0), r((a.y + c.y) / 2.0), r((a.z + c.z) / 2.0))).collect();
+                    let more = if topo.voids > at.len() { ", …" } else { "" };
+                    what.push(format!("{} sealed hollow{} ({}{more})", topo.voids, if topo.voids == 1 { "" } else { "s" }, at.join(", ")));
                 }
                 if let Some((ml, deep)) = p.water {
                     what.push(format!("keeps {} ml of water standing after a rinse ({} mm deep)", trim((ml * 10.0).round() / 10.0), trim((deep * 10.0).round() / 10.0)));

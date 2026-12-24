@@ -1,0 +1,95 @@
+design sd_box "Pocket box for 8 microSD and 4 SD cards, hinged lid with a click latch"
+
+param pitch   = 8 in 6..12       // card row to card row: finger room between cards
+param wall    = 1.8 in 1.6..3    // lid walls and top
+param sd_fit  = 0.6 in 0.3..1.2  // slot over card, thickness and width
+param catch   = 0.9 in 0.5..1.2  // how far the latch hook reaches in
+param arm     = 12.5 in 10..14   // latch arm length below the rim
+
+// Cards, standing on edge: width, thickness, height
+let sd_w = 24
+let sd_t = 2.1
+let sd_h = 32
+let mc_w = 11
+let mc_t = 1.0
+let mc_h = 15
+
+let edge  = 3.5                  // outside to slot
+let rib   = 4                    // between columns
+let swx   = sd_w + sd_fit + 0.2
+let mwx   = mc_w + sd_fit
+let w     = 2*edge + swx + 2*rib + 2*mwx
+let d     = 4*pitch + 4
+let floor_t = 2
+let rim   = 22                   // base/lid parting height, also the hinge axis
+let step  = 5                    // the microSD block stands this much higher
+let top_in = floor_t + sd_h + 0.6  // lid ceiling, just over the cards
+let h     = top_in + wall
+let mc_z  = rim + step - 8       // microSD cards sit 8 deep, 7 stands out
+
+let x_sd  = -w/2 + edge + swx/2
+let x_m1  = -w/2 + edge + swx + rib + mwx/2
+let x_m2  = x_m1 + mwx + rib
+let rows  = [-1.5*pitch, -0.5*pitch, 0.5*pitch, 1.5*pitch]
+
+// Hinge
+let a   = 3.2                    // axis behind the back wall
+let kr  = 2.8
+let ay  = d/2 + a
+let hw  = 50                     // whole hinge
+let kw  = 12                     // each base knuckle
+let kg  = 0.4                    // gap beside the lid knuckle
+
+// Latch
+let tw  = 14
+let tt  = 1.6
+let tc  = 0.3
+let up  = 10                     // the arm starts this far up the lid's front wall: long enough not to crack
+let hold = 75                    // holding face: too steep to pull open, a fingernail lifts it
+
+part base material PETG color "#2f4858" {
+  body   = rounded_box(w, d, h: rim, r: 4)
+  block  = add rounded_box(2*mwx + rib + 3, d - 2*wall - 2, h: step, r: 2) at {x: (x_m1 + x_m2)/2, y: 0, z: rim}
+  sd     = cut box(swx, sd_t + sd_fit, h: rim) at [for y in rows: {x: x_sd, y: y, z: floor_t}]
+  micro  = cut box(mwx, mc_t + 0.5, h: 20) at [for y in rows, x in [x_m1, x_m2]: {x: x, y: y, z: mc_z}]
+  recess = cut box(tw + 0.8, tt + tc, h: rim) at {x: 0, y: -d/2 + (tt + tc)/2, z: 5}
+  notch  = cut box(tw + 0.8, tt + tc + 1, h: rim - arm + catch/tan(hold) + 0.12 - 2.5) at {x: 0, y: -d/2 + (tt + tc + 1)/2, z: 2.5}   // its roof is the catch, its foot the room for a fingernail
+  web    = add polygon([d/2 - 1, rim - 2*a - 3], [d/2, rim - 2*a - 2], [ay + kr, rim - 2], [ay + kr, rim], [d/2 - 1, rim], h: kw) at [{x: -hw/2, y: 0, z: 0}, {x: hw/2 - kw, y: 0, z: 0}] along +x
+  knuckle = add cylinder(d: 2*kr, h: kw) at [{x: -hw/2, y: ay, z: rim}, {x: hw/2 - kw, y: ay, z: rim}] along +x
+  stop   = add polygon([ay, rim], [ay + a, rim - 1.6], [ay + a, rim + 0.577*a], [ay + 1, rim + 0.577*a], h: kw) at [{x: -hw/2, y: 0, z: 0}, {x: hw/2 - kw, y: 0, z: 0}] along +x
+  bore   = cut hole(d: 1.95, depth: hw - 2) at {x: hw/2, y: ay, z: rim} along -x
+  foot   = chamfer body.bottom.edges 0.8
+}
+
+part lid material PETG print: flipped color "#f2a541" {
+  body   = rounded_box(w, d, h: h - rim, r: 4) at {x: 0, y: 0, z: rim}
+  cavity = cut rounded_box(w - 2*wall, d - 2*wall, h: top_in - rim, r: 4 - wall) at {x: 0, y: 0, z: rim}
+  slit   = cut box(tw + 1, wall, h: up) at {x: 0, y: -d/2 + wall/2, z: rim}
+  tongue = add snap_hook(w: tw, t: tt, l: arm + up, overlap: catch + tc, release: hold) on slit.opening at {x: 0, y: -d/2 + tt} toward +y
+  web    = add polygon([d/2 - 1, rim + 2*a + 3], [d/2, rim + 2*a + 2], [ay + kr, rim + 2], [ay + kr, rim], [ay, rim], [d/2 - 1, rim + 0.01], h: hw - 2*kw - 2*kg) at {x: -hw/2 + kw + kg, y: 0, z: 0} along +x
+  knuckle = add cylinder(d: 2*kr, h: hw - 2*kw - 2*kg) at {x: -hw/2 + kw + kg, y: ay, z: rim} along +x
+  bore   = cut hole(d: 2.2, depth: hw) at {x: -hw/2, y: ay, z: rim} along +x
+  crown  = chamfer body.top.edges 1
+}
+
+part pin reference color "#dddddd" {       // 1.75 mm filament, cut to 47 mm
+  rod = cylinder(d: 1.75, h: hw - 3) at {x: -hw/2 + 2.2, y: ay, z: rim} along +x
+}
+part sd_cards reference color "#3366aa" {
+  c = box(sd_w, sd_t, h: sd_h) at [for y in rows: {x: x_sd, y: y, z: floor_t}]
+}
+part micro_cards reference color "#222222" {
+  c = box(mc_w, mc_t, h: mc_h) at [for y in rows, x in [x_m1, x_m2]: {x: x, y: y, z: mc_z}]
+}
+
+assembly {
+  lid hinge -x at {y: ay, z: rim} range [0, 120] "lift the latch, lid swings back"
+}
+
+check single_solid(base)
+check single_solid(lid)
+check min_wall(base) >= 1.2
+check min_wall(lid) >= 1.2
+check latched(lid.tongue, base)
+check gap(lid, sd_cards) >= 0.4
+check snap_strain(lid.tongue) <= 0.0075

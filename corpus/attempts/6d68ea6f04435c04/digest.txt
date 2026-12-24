@@ -1,0 +1,95 @@
+sd_box: Pocket box for 8 microSD and 4 SD cards, hinged lid with a click latch
+built in 84 ms, 5 parts, 3 errors, 2 warnings; 5 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0306 base.foot, E0306 lid.tongue, E0306 lid.crown, W0526 base.knuckle, W0526 lid.knuckle (each with its fix under `problems` at the end)
+
+part base (PETG): 63 x 42.4 x 27 mm (x -31.5..31.5, y -18..24.4, z 0..27), 48,087.3 mm³, 104 faces, keeps 5.9 ml of water standing after a rinse (20 mm deep), 1 hole or loop through
+  foot     chamfer                                           FAILED (see problems)
+  (10 more features built; --detail base lists them)
+
+part lid (PETG): 63 x 42 x 17.2 mm (x -31.5..31.5, y -18..24, z 19.2..36.4), 9,265 mm³, 26 faces, 1 hole or loop through
+  body     rounded_box 63x36x14.4 r4 at …                     +32,461.4 mm³  [x -31.5..31.5, y -18..18, z 22..36.4]
+  cavity   rounded_box 59.4x32.4x12.6 r2.2 at …               −24,197.1 mm³  [x -29.7..29.7, y -16.2..16.2, z 22..34.6]
+  tongue   snap_hook w16 arm 1.6x12.5 overlap 1.2 (1.8% strain), reaches 14.98 out, pulls off by hand (60 degree holding face)  FAILED (see problems)
+  knuckle  cylinder d5.6 h25.2 at … along +x, 0.4 mm short of `body` near (-12.6, 18.2, 22)        +620.7 mm³  [x -12.6..12.6, y 18.4..24, z 19.2..24.8]
+  web      polygon 6 points h25.2 at … along +x                  +475.8 mm³  [x -12.6..12.6, y 18..24, z 22..30.4]
+  bore     hole d2.2 at … along +x                                −95.8 mm³  [x -12.6..12.6, y 20.1..22.3, z 20.9..23.1]
+  crown    chamfer                                           FAILED (see problems)
+
+part pin (reference): 47 x 1.75 x 1.75 mm (x -22.8..24.2, y 20.325..22.075, z 21.125..22.875), 113 mm³, 3 faces
+  rod  cylinder d1.75 h47 at … along +x          +113 mm³  [x -22.8..24.2, y 20.33..22.08, z 21.13..22.88]
+
+part sd_cards (reference): 24 x 26.1 x 32 mm (x -27.6..-3.6, y -13.05..13.05, z 2..34), 6,451.2 mm³, 24 faces, 4 SEPARATE SOLIDS (not joined)
+  c  box 24x2.1x32 x4    +6,451.2 mm³  [x -27.6..-3.6, y -13.05..13.05, z 2..34]
+
+part micro_cards (reference): 26.6 x 25 x 15 mm (x 1.1..27.7, y -12.5..12.5, z 19..34), 1,320 mm³, 48 faces, 8 SEPARATE SOLIDS (not joined)
+  c  box 11x1x15 x8      +1,320 mm³  [x 1.1..27.7, y -12.5..12.5, z 19..34]
+
+checks
+  pass  single_solid(base)  [C0101]
+  pass  single_solid(lid)  [C0101]
+  pass  min_wall(base) >= 1.2  (min_wall(base) is 1.5 mm, between `block.side(+x)` and `micro.side(+x)[6]` near (28.8, 3.8, 24.3))  [C0201]
+  pass  min_wall(lid) >= 1.2  (min_wall(lid) is 1.7 mm, between `knuckle.side` and `bore.bore` near (-4.2, 23.1, 21.4))  [C0201]
+  skip  latched(lid.tongue, base)  (`lid.tongue` failed to build (see problems), so whether it latches is not checked: fix it first)  [C0107]
+  pass  gap(lid, sd_cards) >= 0.4  (gap(lid, sd_cards) is 0.6 mm at the closest, near (-27.5, -12.3, 34.3), between `lid.cavity` and `sd_cards.c`)  [C0202]
+note[N0300] motion: `lid` hinge about -x through (0, 21.2, 22), 0..120°: moves freely, hits nothing; stopped at 120° (`lid` meets `base`); past 0° it runs on 2 to 8° until `lid` meets `base`
+note[N0202] bill of materials: make base (61.1 g PETG, 48.1 cm³), lid (11.8 g PETG, 9.3 cm³); not made here (reference) pin, sd_cards, micro_cards
+note[N0110] gaps between parts: `base` touches `lid` over x -31.5..31.5, y -18..18, z 22; `base` to `pin` 0.1 mm at the closest, near (19.3, 22.1, 22.3); … [more: --detail N0110]
+note[N0610] print: `base` (16.8 mm²) has no `print:`, so it is judged lying as modelled (-z down), where it needs support: add `print: auto` to it to have a side picked, or `print: <side>`
+note[N0604] print: `base` lies on its -z side as modelled: 63 x 42.4 x 27 mm, 2253.7 mm² on the bed; needs support under 1 face (16.8 mm²): `notch.opening` a … [more: --detail N0604]
+note[N0604] print: `lid` lies on its +z side (`print: +z`): 63 x 42 x 17.2 mm, 2253.7 mm² on the bed; needs no support
+note[N0602] material: `base` PETG 61.1 g solid, about 24.3 g printed, 7.96 m of filament; `lid` PETG 11.8 g solid, about 11 g printed, 3.61 m of filament; in … [more: --detail N0602]
+note[N0702] water: `base` holds 5.95 ml in 12 basin(s), 5.95 ml left after draining: basin 1 on `base.sd.floor`: 1.19 ml, 20 mm deep, lowest at (-27.7, -13, … [more: --detail N0702]
+note[N0703] balance: `lid` (11.767 g) turns about the x axis through (0, 21.2, 22): centre of mass (0, 2.2, 31) at 21 mm from the axis, inertia 7687 g·mm² … [more: --detail N0703]
+
+problems
+error[E0306] base.foot: part `base` refers to itself
+  --> design.weave:59:20
+   |  foot   = chamfer base.body.bottom.edges 0.8
+   |                   ^^^^
+   = fix: name one of its features instead, e.g. `body.top` (`body.top` faces +z)
+error[E0306] lid.tongue: part `lid` refers to itself
+  --> design.weave:65:85
+   |  tongue = add snap_hook(w: tw, t: tt, l: arm, overlap: catch + tc, release: 60) on lid.body.bottom at {x: 0, y: -d/2 + tt} toward +y
+   |                                                                                    ^^^
+   = fix: name one of its features instead, e.g. `body.top` (`body.top` faces +z)
+error[E0306] lid.crown: part `lid` refers to itself
+  --> design.weave:69:20
+   |  crown  = chamfer lid.body.top.edges 1
+   |                   ^^^
+   = fix: name one of its features instead, e.g. `body.top` (`body.top` faces +z)
+   = may only come from `lid.tongue` failing: fix that first, then look at this again
+warning[W0526] base.knuckle: `knuckle` stops 0.4 mm short of `body` near (-25, 18.2, 22) without touching it
+  --> design.weave:55:3
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+   = may only come from `base.foot` failing: fix that first, then look at this again
+warning[W0526] lid.knuckle: `knuckle` stops 0.4 mm short of `body` near (-12.6, 18.2, 22) without touching it
+  --> design.weave:66:3
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+   = may only come from `lid.tongue` failing: fix that first, then look at this again
+summarised: the full digest is 9405 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 2 warnings; 5 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0306] base.foot; fix: name one of its features instead, e.g. `body.top` (`body.top` faces +z); all of them, with fixes, under `problems` above
+sd_box: Pocket box for 8 microSD and 4 SD cards, hinged lid with a click latch
+built in 85 ms, 5 parts, 3 errors, 2 warnings; 5 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0306] base.foot: part `base` refers to itself
+  --> design.weave:59:20
+   |  foot   = chamfer base.body.bottom.edges 0.8
+   |                   ^^^^
+   = fix: name one of its features instead, e.g. `body.top` (`body.top` faces +z)
+error[E0306] lid.tongue: part `lid` refers to itself
+  --> design.weave:65:85
+   |  tongue = add snap_hook(w: tw, t: tt, l: arm, overlap: catch + tc, release: 60) on lid.body.bottom at {x: 0, y: -d/2 + tt} toward +y
+   |                                                                                    ^^^
+   = fix: name one of its features instead, e.g. `body.top` (`body.top` faces +z)
+error[E0306] lid.crown: part `lid` refers to itself
+  --> design.weave:69:20
+   |  crown  = chamfer lid.body.top.edges 1
+   |                   ^^^
+   = fix: name one of its features instead, e.g. `body.top` (`body.top` faces +z)
+   = may only come from `lid.tongue` failing: fix that first, then look at this again
+warning[W0526] base.knuckle: `knuckle` stops 0.4 mm short of `body` near (-25, 18.2, 22) without touching it
+warning[W0526] lid.knuckle: `knuckle` stops 0.4 mm short of `body` near (-12.6, 18.2, 22) without touching it
+wrote a.png (4 views, drawn on the CPU in 78 ms)
+wrote b.png (2 views, drawn on the CPU in 50 ms)
+wrote c.png (4 views, drawn on the CPU in 71 ms)

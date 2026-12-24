@@ -10,7 +10,7 @@
 use ploceus_geom::math::Math;
 use crate::topo::{Body, FaceId};
 use crate::memo::FaceMemo;
-use ploceus_geom::{Fingerprint, PCurve, Surface, Vec2, Vec3, gauss};
+use ploceus_geom::{Fingerprint, PCurve, Surface, Vec2, Vec3, gauss, v3};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 use std::hash::Hasher;
 
@@ -1454,6 +1454,18 @@ pub fn shell_volumes(b: &Body) -> Vec<f64> {
         vol[s] += r[0] - c.dot(Vec3 { x: r[1], y: r[2], z: r[3] }) / 3.0;
     }
     vol
+}
+
+/// The box round each sealed hollow in a body, in the order of its shells.
+pub fn hollows(b: &Body) -> Vec<(Vec3, Vec3)> {
+    let boxes = b.all_face_bounds();
+    let vol = shell_volumes(b);
+    b.shells
+        .iter()
+        .zip(&vol)
+        .filter(|(_, v)| **v <= 0.0)
+        .filter_map(|(s, _)| s.faces.iter().filter_map(|f| boxes[f.ix()]).reduce(|a, c| (v3(a.0.x.min(c.0.x), a.0.y.min(c.0.y), a.0.z.min(c.0.z)), v3(a.1.x.max(c.1.x), a.1.y.max(c.1.y), a.1.z.max(c.1.z)))))
+        .collect()
 }
 
 pub fn topology(b: &Body) -> Topology {

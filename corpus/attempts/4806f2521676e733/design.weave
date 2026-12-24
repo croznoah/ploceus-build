@@ -1,0 +1,126 @@
+design bike_light_mount "Tool-free handlebar mount for a round 24 mm torch, swing-bolt clamp on a 31.8 mm bar"
+mounted on pole
+
+// x along the bar, +y forward, +z up. Bar axis at the origin.
+param bar_d   = 31.8 in 22..35     // handlebar at the clamping place
+param torch_d = 24 in 18..28       // torch barrel
+param pad     = 1.6 in 1..2.5      // TPU sleeve thickness
+param w       = 36 in 34..44       // clamp width along the bar
+param ring_l  = 40 in 30..50       // grip length on the torch
+param split_gap = 2 in 1..3        // left between body and jaw, so the force goes into the bar
+
+let bar_r  = bar_d/2 + pad         // bore radius of the clamp
+let tor_r  = torch_d/2 + 0.15 + pad
+let tz     = bar_r + 7.5 + tor_r     // torch axis height
+let bolt_y = bar_r + 17.5          // swing bolt
+let piv_z  = 14                    // swing bolt pivot height
+let hin_y  = -(bar_r + 11.5)       // jaw hinge
+let front  = bolt_y + 11
+let pin_x  = tor_r + 12.5          // torch pinch bolt, beside the torch
+let ear_h  = 9                     // pinch ear thickness
+let nose   = tz - tor_r - pad - 0.1  // top of the front ear, under the sleeve flange
+let knob_z = -11.5                 // face the bar knob presses on
+let g      = split_gap/2
+
+part bar reference color "#30343a" { tube = cylinder(d: bar_d, h: 160) at {x: -80, y: 0, z: 0} along +x }
+part torch reference color "#55606e" { barrel = cylinder(d: torch_d, h: 120) at {x: 0, y: -55, z: tz} along +y }
+
+part body material PETG print: -x color "#e8752a" {
+  block  = polygon([hin_y, g], [front, g, r: 2], [front, nose, r: 7], [ring_l/2, nose], [ring_l/2, tz], [-ring_l/2, tz], [-ring_l/2, 22, r: 6], [hin_y, 7, r: 3], h: w) at {x: -w/2, y: 0, z: 0} along +x
+  ring   = add cylinder(d: w, h: ring_l) at {x: 0, y: -ring_l/2, z: tz} along +y
+  flat   = add polygon([-w/2, tz], [-w/2, tz + 0.414*w/2], [-0.7071*w/2, tz + 0.7071*w/2], [0, tz], h: ring_l) at {x: 0, y: ring_l/2, z: 0} along -y   // 45 degree flank, prints on the bed without support
+  ears   = add polygon([10, -13, r: 2], [pin_x + 8, -9, r: 6], [pin_x + 8, 9, r: 6], [10, 13, r: 2], h: 2*ear_h + 2) at {x: 0, y: 0, z: tz - ear_h - 1}
+  knuckle = add cylinder(d: 13, h: 18) at {x: -9, y: hin_y, z: 0} along +x
+  relief = cut cylinder(d: 14.4, h: 20) at [{x: 9, y: hin_y, z: 0}, {x: -29, y: hin_y, z: 0}] along +x
+  bore   = cut cylinder(r: bar_r, h: w + 2) at {x: -w/2 - 1, y: 0, z: 0} along +x
+  torch_bore = cut cylinder(r: tor_r, h: ring_l + 2) at {x: 0, y: -ring_l/2 - 1, z: tz} along +y
+  slit   = cut box(60, ring_l + 2, h: 2) at {x: 30, y: 0, z: tz - 1}
+  hinge  = cut cylinder(d: 5.3, h: 60) at {x: -30, y: hin_y, z: 0} along +x
+  pivot  = cut cylinder(d: 14.4, h: w + 2) at {x: -w/2 - 1, y: bolt_y, z: piv_z} along +x
+  swing  = cut box(5.8, 30, h: piv_z + 2.9 + 5) at {x: 0, y: bolt_y + 12.1, z: -5}
+  access = cut cylinder(d: 10, h: 20) at {x: 0, y: bolt_y, z: piv_z}
+  trap   = cut hex(af: 8.2, h: 20) at {x: pin_x, y: 0, z: tz - 6} along -z
+  pinch  = cut hole(M5 clearance) on trap.floor through
+}
+part jaw material PETG print: -x color "#e8752a" {
+  block  = cylinder(r: bar_r + 5.5, h: w) at {x: -w/2, y: 0, z: 0} along +x
+  half   = intersect box(200, 200, h: 60) at {x: 0, y: 0, z: -60 - g}
+  ear    = add polygon([10, -g], [front, -g, r: 2], [front, -13, r: 4], [18, -13, r: 3], [10, -19], h: w) at {x: -w/2, y: 0, z: 0} along +x
+  tail   = add polygon([hin_y, -g], [-10, -g], [-10, -19], [hin_y, -5], h: w) at {x: -w/2, y: 0, z: 0} along +x
+  knuckles = add cylinder(d: 13, h: w/2 - 9.3) at [{x: 9.3, y: hin_y, z: 0}, {x: -w/2, y: hin_y, z: 0}] along +x
+  relief = cut cylinder(d: 14.4, h: 18.6) at {x: -9.3, y: hin_y, z: 0} along +x
+  bore   = cut cylinder(r: bar_r, h: w + 2) at {x: -w/2 - 1, y: 0, z: 0} along +x
+  hinge  = cut cylinder(d: 5.3, h: 60) at {x: -30, y: hin_y, z: 0} along +x
+  slot_r = cut cylinder(d: 5.8, h: 40) at {x: 0, y: bolt_y, z: -30}
+  slot_c = cut box(5.8, 30, h: 40) at {x: 0, y: bolt_y + 15, z: -30}
+  seat   = cut cylinder(d: 14, h: 20) at {x: 0, y: bolt_y, z: knob_z} along -z
+}
+part barrel material PETG print: -x color "#30343a" {
+  body = cylinder(d: 14, h: w - 1) at {x: -w/2 + 0.5, y: bolt_y, z: piv_z} along +x
+  head = cut hex(af: 8.2, h: 12) at {x: 0, y: bolt_y, z: piv_z - 1}
+  hole_b = cut hole(M5 clearance) on head.floor through
+}
+part bar_knob material PETG color "#30343a" {
+  boss = cylinder(d: 13, h: 3) at {x: 0, y: bolt_y, z: knob_z} along -z
+  grip = add cylinder(d: 24, h: 14) at {x: 0, y: bolt_y, z: knob_z - 2} along -z
+  lobes = cut cylinder(d: 7, h: 20) at [for i in 0..5: {x: 13.5*cos(i*60), y: bolt_y + 13.5*sin(i*60), z: knob_z - 2}] along -z
+  hole_k = cut cylinder(d: 5.3, h: 40) at {x: 0, y: bolt_y, z: knob_z + 5} along -z
+  nut    = cut hex(af: 8.1, h: 11) at {x: 0, y: bolt_y, z: knob_z - 5} along -z
+}
+part torch_knob material PETG print: flipped color "#30343a" {
+  boss = cylinder(d: 13, h: 3) at {x: pin_x, y: 0, z: tz + 1 + ear_h}
+  grip = add cylinder(d: 24, h: 14) at {x: pin_x, y: 0, z: tz + 3 + ear_h}
+  lobes = cut cylinder(d: 7, h: 20) at [for i in 0..5: {x: pin_x + 13.5*cos(i*60), y: 13.5*sin(i*60), z: tz + 3 + ear_h}]
+  hole_k = cut cylinder(d: 5.3, h: 40) at {x: pin_x, y: 0, z: tz + ear_h}
+  nut    = cut hex(af: 8.1, h: 11) at {x: pin_x, y: 0, z: tz + 6 + ear_h}
+}
+part bar_sleeve soft material TPU print: -x color "#1c1e21" {
+  sleeve = revolve([bar_d/2, 0], [bar_r + pad, 0], [bar_r, pad], [bar_r, pad + w], [bar_r + pad, w + 2*pad], [bar_d/2, w + 2*pad]) at {x: -w/2 - pad, y: 0, z: 0} along +x
+  split = cut box(100, 30, h: 1.6) at {x: 0, y: 15, z: -0.8}
+}
+part torch_sleeve soft material TPU print: -y color "#1c1e21" {
+  sleeve = revolve([tor_r - pad, 0], [tor_r + pad, 0], [tor_r, pad], [tor_r, pad + ring_l], [tor_r + pad, ring_l + 2*pad], [tor_r - pad, ring_l + 2*pad]) at {x: 0, y: -ring_l/2 - pad, z: tz} along +y
+  split = cut box(30, 100, h: 3) at {x: 15, y: 0, z: tz - 1.5}
+}
+// Opening, in order: knob backs out of its seat, bolt swings clear, jaw drops.
+assembly {
+  barrel hinge +x at {y: bolt_y, z: piv_z} range [0, 90] "open the bar clamp"
+  bar_knob slide -z on barrel follows barrel steps [[0, 0], [1, 3], [90, 3]]
+  jaw hinge -x at {y: hin_y, z: 0} follows barrel steps [[0, 0], [50, 0], [90, 75]]
+  torch slide +y range [0, 100] "torch pulls out"
+}
+hardware M5x40 hex bolt x1 at barrel.hole_b nut: bar_knob.nut "swing bolt"
+hardware M5x30 hex bolt x1 at body.pinch nut: torch_knob.nut "torch pinch bolt"
+hardware M5x45 hex bolt x1 at jaw.hinge "jaw hinge"
+hardware "M5 nylon lock nut, on the hinge bolt" x1
+
+// Bumps: 300 g torch at 10 g, centre of mass up to 30 mm ahead of the bar
+let bolt_n = 600                   // N, finger-tight M5 knob, about 0.6 N m
+let bar_n  = bolt_n*(bolt_y - hin_y)/(-hin_y)
+let hold   = 0.3*2*bar_n*bar_d/2/1000            // N m, wet rubber friction 0.3
+let bump   = 0.3*9.81*10*sqrt(tz*tz + 30*30)/1000   // N m
+require hold >= 4*bump
+
+fixed jaw.hinge
+rests jaw.bore
+load 600 N on jaw.seat toward +z
+fixed body.hinge
+rests body.bore
+load 600 N on body.pivot toward -z
+load 30 N on body.torch_bore toward -z
+loadcase pinch {
+  rests body.torch_bore                 // tightened on the torch
+  load 300 N on body.ears.top toward -z
+}
+loadcase closing {
+  load 1 mm on body.ears.top toward -z  // free travel until the sleeve grips
+}
+check looks("front: round torch ring above a square clamp block, ears and lobed knob at the right; side: two crossing round bores, hinge at the rear, bolt and lobed knob at the front")
+accept W0755 "slicer elephant foot compensation 0.2 mm"
+accept W0731 body.swing "the bolt has to swing out through the front of its pivot bore"
+accept W0731 body.access "the bolt goes in from above; the load bears on the lower half of the bore"
+check safety_factor(jaw) >= 2
+check safety_factor(body) >= 2
+check single_solid(body, jaw, barrel, bar_knob, torch_knob)
+check min_wall(body, jaw, barrel, bar_knob, torch_knob) >= 1.6
+check fits_bed(body, jaw, bed: size(220, 220, 250))

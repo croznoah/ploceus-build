@@ -1,0 +1,29 @@
+design curtain_ring "Curtain ring for a 28 mm pole, with a hook eye (print 12)"
+param pole_d = 28 in 16..40        // wooden pole
+param play = 10 in 6..16           // bore is this much larger than the pole
+param band = 5 in 3.5..8           // radial thickness of the ring
+param width = 6 in 4..10           // along the pole
+param eye_d = 5 in 3..8            // hole for the curtain hook
+param eye_wall = 3 in 2.4..5
+let bore_d = pole_d + play
+let outer_d = bore_d + 2*band
+let eye_z = -(outer_d/2 + eye_d/2)
+mounted on wall
+
+part pole reference {
+  rod = cylinder(d: pole_d, h: 80) at {x: 0, y: 40, z: play/2} along -y
+}
+part ring material PETG print: -y {
+  body = cylinder(d: outer_d, h: width) at {x: 0, y: width/2, z: 0} along -y
+  eye  = add cylinder(d: eye_d + 2*eye_wall, h: width) at {x: 0, y: width/2, z: eye_z} along -y
+  neck = fillet edges(body.side, eye.side) 4
+  bore = cut cylinder(d: bore_d, h: width + 2) at {x: 0, y: width/2 + 1, z: 0} along -y
+  hook = cut cylinder(d: eye_d, h: width + 2) at {x: 0, y: width/2 + 1, z: eye_z} along -y
+  soft = fillet outside 1.2
+}
+fixed ring.bore.side within z bore_d/2 - 1..bore_d/2
+load 30 N on ring.hook.side within z eye_z - eye_d/2..eye_z - 1 toward -z
+check single_solid(ring)
+check min_wall(ring) >= 2.4
+check safety_factor(ring) >= 2
+check deflection(ring) <= 1 mm

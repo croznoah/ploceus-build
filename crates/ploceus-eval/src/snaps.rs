@@ -375,7 +375,7 @@ pub(crate) fn check_latched(ev: &Ev, args: &[Arg]) -> Result<(bool, String), Str
     let gap = good.iter().map(|g| g.0).fold(0.0, f64::max);
     let over = good.iter().map(|g| g.1).fold(f64::INFINITY, f64::min);
     let first_fr = fi.instances.iter().find(|i| copy.is_none_or(|k| i.number == k)).map(|i| true_frame(pa.body.as_ref(), &i.frame, &h)).unwrap_or_else(|| true_frame(pa.body.as_ref(), &fi.instances[0].frame, &h));
-    let off = if h.release >= 89.999 { format!("it comes off only by pushing the hook back {} mm toward {}", r2(h.overlap), dir_name(-first_fr.x)) } else { format!("its {} deg holding face lets it pull off", trim(h.release)) };
+    let off = if h.release >= 89.999 || sim(&h, &first_fr, None, first_fr.z).0.release_force.is_none() { format!("it comes off only by pushing the hook back {} mm toward {}", r2(h.overlap), dir_name(-first_fr.x)) } else { format!("its {} deg holding face lets it pull off", trim(h.release)) };
     let held = if pbs.len() > 1 {
         let each: Vec<String> = on.iter().map(|(k, p)| format!("[{k}] on `{p}`")).collect();
         format!("{} ({})", target, each.join(", "))

@@ -583,7 +583,7 @@ impl Parser {
                 self.eat_sym(":");
                 let at = self.span();
                 let Some(s) = self.opt_str() else {
-                    return Err(Diag::error("E0108", "`color` takes a filament colour or a hex colour in quotes", key.span).fix("`part lid color \"galaxy black\" {` or `part lid color \"#e8823a\" {`"));
+                    return Err(Diag::error("E0108", "`color` takes a filament colour or a hex colour in quotes", key.span).fix("write it out, `part lid color \"galaxy black\" {` or `part lid color \"#e8823a\" {`: it cannot be worked out or picked from a list, so parts of different colours are written as parts of their own"));
                 };
                 // A filament colour by name (`"galaxy black"`), or a hex colour.
                 let Some(hex) = parse_hex(&s).or_else(|| crate::filament::lookup(&s).map(String::from)) else {

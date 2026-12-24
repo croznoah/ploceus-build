@@ -266,7 +266,13 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
         .filter(|&i| level(normal[i]))
         .map(|i| (m.triangles[i].iter().map(|&v| q[v as usize].z).fold(f64::MIN, f64::max), area[i]))
         .filter(|&(z, _)| z < bed + 0.06)
-        .fold((bed, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+        .collect::<Vec<(f64, f64)>>();
+    // (The foot is all that lies at one height, of however many triangles or legs.)
+    let foot = {
+        let mut tris = foot;
+        tris.sort_by(|a, b| a.0.total_cmp(&b.0));
+        tris.chunk_by(|a, b| b.0 - a.0 < 1e-4).map(|c| (c[c.len() - 1].0, c.iter().map(|x| x.1).sum::<f64>())).fold((bed, 0.0), |a, b| if b.1 > a.1 { b } else { a })
+    };
     let bed = if foot.1 > 10.0 { foot.0.max(bed) } else { bed };
     let first_layer = bed + 0.5 * s.layer.max(0.05);
     let mut kind = vec![0u8; n_tri]; // 0 nothing, 1 bed, 2 overhang (sloped or curved), 3 level underside
@@ -404,8 +410,12 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
         // Else the way a slicer finds to lay its lines from wall to wall: one direction for the
         // whole face, every line of it ending on a wall both ways (walls not quite facing each
         // other, or not square to the middle).
-        let across = if other.is_none_or(|t| t > 4.0 * r + 1.0) && r > two_lines {
-            let far: Vec<Vec3> = samples.iter().copied().filter(|&pt| near(pt) > two_lines).collect();
+        // (Where the way straight across is only too long, a direction counts if it is short enough:
+        // most fall out at the middle.)
+        let enough = if other.is_some_and(|t| t <= 4.0 * r + 1.0) { s.max_bridge } else { f64::INFINITY };
+        let across = if other.is_none_or(|t| t > 4.0 * r + 1.0 || r + t > s.max_bridge) && r > two_lines {
+            let mid = far;
+            let far: Vec<Vec3> = std::iter::once(mid).chain(samples.iter().copied().filter(|&pt| near(pt) > two_lines)).collect();
             let reach = |pt: Vec3, u: Vec3| {
                 let hit = |segs: &[(Vec3, Vec3)]| segs.iter().filter_map(|&(x, y)| ray_seg(pt, u, x, y)).fold(f64::INFINITY, f64::min);
                 let wall = hit(&anchored);
@@ -415,13 +425,14 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
                 .filter_map(|k| {
                     let (s, c) = (k as f64 * 5.0).to_radians().dsin_cos();
                     let u = v3(c, s, 0.0);
-                    far.iter().map(|&pt| Some(reach(pt, u)? + reach(pt, -u)?)).try_fold(0.0f64, |m, x| Some(m.max(x?)))
+                    far.iter().map(|&pt| Some(reach(pt, u)? + reach(pt, -u)?).filter(|w| *w <= enough)).try_fold(0.0f64, |m, x| Some(m.max(x?)))
                 })
                 .reduce(f64::min)
         } else {
             None
         };
-        match other.filter(|t| *t <= 4.0 * r + 1.0).map(|t| r + t).or(across) {
+        // (The shorter of the two: a slicer turns its lines the way that is.)
+        match other.filter(|t| *t <= 4.0 * r + 1.0).map(|t| r + t).into_iter().chain(across).reduce(f64::min) {
             Some(span) => {
                 let over = span > s.max_bridge;
                 let b = Issue { face, kind: Kind::Bridge { span: r1(span) }, area: if over { ar } else { 0.0 }, lo: blo, hi: bhi, height, wall: None };

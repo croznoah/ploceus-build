@@ -1189,7 +1189,7 @@ fn decide(ev: &Ev, sim: &mut Sim, i: usize, case: &LoadCase, limit: Option<f64>,
     };
     let f = match f {
         Err(e) if !fine => match sim.patient(ev, i, case, probes, buckling).filter(|a| metric(a).is_some()) {
-            Some(a) => return Ok((a, "fine FEA: the quick one could not answer".into())),
+            Some(a) => return Ok((a, format!("fine FEA: the quick one {}", if e.contains("did not finish within its budget") { "ran out of its time" } else { "could not answer" }))),
             // It was tried and cannot answer either: say that, not to ask for it.
             None => Err(match sim.fea.get(&format!("{i} {} patient {buckling}", case.name)) {
                 Some(Err(why)) => why.clone(),

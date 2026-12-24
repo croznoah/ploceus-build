@@ -469,7 +469,13 @@ impl Resolver<'_> {
             };
             let joined = body.faces.iter().find(|f| roles.is_some() && f.merged.iter().any(|t| sel.has(t))).map(|f| format!("{part}.{}.{}", f.tag.feature, f.tag.role));
             let msg = if joined.is_some() { format!("`{what}`: that face is flush with a neighbour's and is one with it now") } else { msg };
+            // `load 60 N on wheel.side(-y)`: a round side is one face, pushed the way asked for.
+            let round = roles.as_ref().filter(|_| present.iter().any(|r| r == "side")).and_then(|r| r.first()?.strip_prefix("side(")?.strip_suffix(')')).filter(|w| world_way(w).is_some());
             let fix = match (&roles, present.is_empty()) {
+                _ if let Some(w) = round => {
+                    let into = match w.split_at(1) { ("-", a) => format!("+{a}"), ("+", a) => format!("-{a}"), (_, _) => format!("-{w}") };
+                    format!("a round side is one face: write `{part}.{}.side`, and for a load the way it pushes, `load … on {part}.{}.side toward {into}`", sel.feature, sel.feature)
+                }
                 _ if let Some(j) = &joined => format!("name the face it is part of, `{j}`, and the stretch meant with `within`"),
                 _ if let Some(r) = &leaning => format!("did you mean `{part}.{}.{r}`? It is the one nearest to facing that way", sel.feature),
                 (_, true) => "name a face that is still there (the digest lists each feature)".to_string(),
