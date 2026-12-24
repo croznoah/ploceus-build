@@ -112,6 +112,33 @@ pub fn softening_limit(m: &ThermalMaterial, load: Load) -> Option<(f64, &'static
     }
 }
 
+/// How stiff `m` still is at `temp_c`, of what it is in a 23 °C room; it is taken to be as much
+/// weaker (it yields at about the same strain).
+///
+/// From its two heat-deflection temperatures, which say how stiff it is there: the test (ISO 75)
+/// loads a bar to 1.8 or 0.45 MPa and warms it until its outside is strained 0.2%, so it has 900
+/// and 225 MPa left at those two. Between room and the first it is taken to give way slowly at
+/// first, and past the second as fast as between the two. A flexible one loses all of it evenly up
+/// to its service temperature. Metals at these temperatures keep theirs.
+pub fn keeps(m: &ThermalMaterial, temp_c: f64) -> f64 {
+    const ROOM: f64 = 23.0;
+    const LEAST: f64 = 1e-3;
+    let (Some(h045), Some(h18)) = (m.hdt_045_c, m.hdt_18_c) else { return 1.0 };
+    if temp_c <= ROOM {
+        return 1.0;
+    }
+    if m.e_mpa < FLEXIBLE_MPA {
+        return (1.0 - (temp_c - ROOM) / (h045 - ROOM)).max(LEAST);
+    }
+    let (at18, at045) = ((900.0 / m.e_mpa).min(0.95), (225.0 / m.e_mpa).min(0.5));
+    if temp_c <= h18 {
+        let x = (temp_c - ROOM) / (h18 - ROOM);
+        return 1.0 - (1.0 - at18) * x * x;
+    }
+    let x = (temp_c - h18) / (h045 - h18).max(1.0);
+    (at18 * (at045 / at18).powf(x)).max(LEAST)
+}
+
 /// Where prints end up getting hot, with a representative temperature for the part.
 #[derive(Clone, Copy, Debug)]
 pub struct Environment {
@@ -275,5 +302,20 @@ mod tests {
         assert!(c.message.contains("MARGINAL, only 10 °C"), "{}", c.message);
         let al = material("aluminum").unwrap();
         assert_eq!(check("bracket", al, 150.0, "near the hotend", Load::Heavy, 10.0).verdict, Verdict::Pass);
+    }
+
+    #[test]
+    fn it_gives_way_by_its_heat_deflection_temperatures() {
+        for m in MATERIALS {
+            let at = |t: f64| keeps(m, t);
+            assert_eq!(at(20.0), 1.0, "{}", m.name);
+            assert!((0..200).all(|t| at(t as f64 + 1.0) <= at(t as f64) + 1e-12), "{}", m.name);
+            if let (Some(a), Some(b)) = (m.hdt_18_c, m.hdt_045_c) && m.e_mpa > 1000.0 {
+                assert!((at(a) * m.e_mpa - 900.0).abs() < 60.0 && (at(b) * m.e_mpa - 225.0).abs() < 1.0, "{} {} {}", m.name, at(a), at(b));
+            }
+        }
+        assert_eq!(keeps(material("steel").unwrap(), 150.0), 1.0);
+        let pla = material("PLA").unwrap();
+        assert!(keeps(pla, 40.0) > 0.7 && keeps(pla, 65.0) < 0.01, "{} {}", keeps(pla, 40.0), keeps(pla, 65.0));
     }
 }

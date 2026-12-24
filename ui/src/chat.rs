@@ -25,6 +25,7 @@ use egui::{Align2, Color32, CornerRadius, CursorIcon, FontId, Galley, Id, Painte
 mod attachments;
 mod build;
 mod capture;
+mod strength;
 use attachments::{Draft, Sent, Source, Upload};
 use build::Built;
 use crate::agent;
@@ -64,6 +65,8 @@ enum Item {
     /// `built`: for a shell call that builds the design, how that went.
     Tool { id: u64, name: &'static str, label: String, detail: String, status: Status, writing: bool, args: Option<String>, output: Option<String>, error: bool, built: Option<Built> },
     Checks { id: u64, items: Vec<Check> },
+    /// What the design a turn built was found to hold.
+    Strength { id: u64, cases: Vec<crate::simulation::Held> },
     /// `cost`: what the turn cost (API-equivalent), for real runs; `others`: other
     /// models it used, for the hover text.
     /// The end of a turn: its work folds into one line (`Seg::Worked`). `stopped`: Esc or the
@@ -225,6 +228,10 @@ pub struct ChatState {
     pub files: Vec<(u32, PathBuf)>,
     /// Agent turns that ended, for the app to save as versions.
     pub turns_done: Vec<TurnDone>,
+    /// Turns whose design is still to say what it holds.
+    due: Vec<strength::Due>,
+    /// A load case to open in Checks (or the page, without one).
+    pub open_case: Option<Option<String>>,
     pub alerts: Vec<Alert>,
     /// A turn ended in this chat: its first waiting message goes next.
     next_up: Option<(u32, u64)>,
@@ -293,6 +300,8 @@ impl Default for ChatState {
             folders: HashMap::new(),
             files: vec![],
             turns_done: vec![],
+            due: vec![],
+            open_case: None,
             alerts: vec![],
             next_up: None,
             queued_act: None,
@@ -780,6 +789,7 @@ impl ChatState {
             let from = th.items.iter().rposition(|i| matches!(i, Item::Turn { .. })).map_or(0, |i| i + 1);
             let turn = &th.items[from..];
             let prompt = turn.iter().find_map(|i| if let Item::User { text, .. } = i { Some(text.clone()) } else { None }).unwrap_or_default();
+            let built = turn.iter().any(build::is_build);
             let reply = turn.iter().rev().find_map(|i| if let Item::Assistant { text, .. } = i { Some(text.clone()) } else { None }).unwrap_or_default();
             th.items.push(Item::Turn { id, seconds: (now - run.started).round().max(1.0) as u32, time, model, cost, others, stopped: false });
             queued_last(&mut th.items);
@@ -792,6 +802,9 @@ impl ChatState {
                 let goes_on = trouble.is_none() && th.items.iter().any(queued);
                 self.alerts.extend((!goes_on).then(|| Alert { design: key.0, thread: key.1, chime: trouble.unwrap_or(Chime::Done), said }));
                 self.turns_done.push(TurnDone { design: key.0, thread: key.1, prompt, reply, model: model.to_string(), stopped: false });
+            }
+            if built {
+                self.strength_due(key, id, now);
             }
         }
     }
@@ -1133,6 +1146,7 @@ fn save_json(threads: &[Thread]) -> serde_json::Value {
                     json!({"k": "tool", "id": id, "name": name, "label": label, "detail": detail, "args": args, "output": output, "error": error, "built": built.map(Built::save)})
                 }
                 Item::Checks { id, items } => json!({"k": "checks", "id": id, "items": items.iter().map(|c| json!([c.name, c.value, c.target])).collect::<Vec<_>>()}),
+                Item::Strength { id, cases } => json!({"k": "strength", "id": id, "cases": strength::save(cases)}),
                 Item::Turn { id, seconds, time, model, cost, others, stopped } => {
                     json!({"k": "turn", "id": id, "seconds": seconds, "time": time, "model": model, "cost": cost, "others": others, "stopped": stopped})
                 }
@@ -1184,6 +1198,7 @@ fn load_json(v: &serde_json::Value) -> Vec<Thread> {
                     id,
                     items: i["items"].as_array().into_iter().flatten().map(|c| Check { name: st(&c[0]), value: st(&c[1]), target: st(&c[2]) }).collect(),
                 },
+                "strength" => Item::Strength { id, cases: strength::load(&i["cases"]) },
                 "turn" => Item::Turn { id, seconds: n("seconds"), time: text(&i["time"]), model: st(&i["model"]), cost: i["cost"].as_f64(), others: text(&i["others"]), stopped: i["stopped"].as_bool().unwrap_or(false) },
                 "notice" => Item::Notice { id, text: text(&i["text"]), error: i["error"].as_bool().unwrap_or(false) },
                 _ => continue,
@@ -1223,6 +1238,7 @@ fn item_id(i: &Item) -> u64 {
         | Item::Thinking { id, .. }
         | Item::Tool { id, .. }
         | Item::Checks { id, .. }
+        | Item::Strength { id, .. }
         | Item::Turn { id, .. }
         | Item::Notice { id, .. } => *id,
     }
@@ -2829,12 +2845,12 @@ fn segments(items: &[Item]) -> Vec<Seg> {
 fn turn_segments(items: &[Item], from: usize, turn: usize, stopped: bool, out: &mut Vec<Seg>) {
     let said = |i: usize| matches!(&items[i], Item::Assistant { text, .. } if !text.trim().is_empty());
     let last = (from..turn).rev().find(|&i| said(i));
-    let first = last.map(|l| (from..l).rev().take_while(|&i| matches!(items[i], Item::Assistant { .. })).last().unwrap_or(l));
+    let first = last.map(|l| (from..l).rev().take_while(|&i| matches!(items[i], Item::Assistant { .. } | Item::Strength { .. })).last().unwrap_or(l));
     let reply = |i: usize| first.zip(last).is_some_and(|(a, b)| (a..=b).contains(&i));
     let user = |i: usize| matches!(items[i], Item::User { .. });
     let (work, shown): (Vec<usize>, Vec<usize>) = (from..turn).partition(|&i| match &items[i] {
         Item::Assistant { .. } => said(i) && !reply(i),
-        Item::User { .. } | Item::Notice { .. } => false,
+        Item::User { .. } | Item::Notice { .. } | Item::Strength { .. } => false,
         _ => true,
     });
     if work.is_empty() && !stopped {
@@ -2922,6 +2938,8 @@ fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, bare: boo
         empty_state(st, ui, body, bare, born);
         return;
     }
+
+    let body = Rect::from_min_max(body.min, pos2(body.right(), body.bottom() - strength::offers(st, ui, body, &items, running)));
 
     let segs = segments(&items);
     // A turn that just ended here: its work, in view until now, folds away.
@@ -3100,6 +3118,11 @@ fn item_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], i: usize
     let t = &ctx.t;
     match &items[i] {
         Item::User { id, text, attachments, steer } => user_row(st, ui, ctx, *id, text, attachments, *steer, pos, w),
+        Item::Strength { id, cases } => {
+            // (After one with every case, all of them holding is said short.)
+            let short = cases.iter().all(|c| c.good) && items[..i].iter().any(|i| matches!(i, Item::Strength { .. }));
+            strength::row(st, ui, ctx, *id, cases, short, pos, w)
+        }
         Item::Assistant { id, text } => {
             let born = appear(&mut st.seen, format!("a-{id}"), true, ctx.now).unwrap_or(ctx.now);
             let (rui, pos, _) = row_ui(ui, pos, w, born, 0.4, 6.0, ("assistant", id));

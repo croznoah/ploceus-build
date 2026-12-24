@@ -827,6 +827,7 @@ pub fn tabs(ui: &mut Ui, left_center: Pos2, id_salt: &str, opts: &[SegOpt], sele
 
 // ---------------------------------------------------------------- segmented
 
+#[derive(Clone, Copy)]
 pub struct SegOpt<'a> {
     pub icon: Option<Icon>,
     pub label: &'a str,

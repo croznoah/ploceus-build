@@ -24,6 +24,12 @@ use ploceus_lang::ast::File;
 use ploceus_lang::units::trim;
 use std::cell::OnceCell;
 
+/// What a part weighs (g; one of an unknown material 1 g) and where.
+fn weight(pm: &crate::PartModel) -> Option<(f64, Vec3)> {
+    let at = pm.mass_props()?.centroid;
+    Some(crate::material::weight_of(pm).map_or((1.0, at), |w| (w.grams, w.at)))
+}
+
 /// Drops and held parts followed per build, at most.
 const MAX_DROPS: usize = 3;
 const MAX_HELD: usize = 4;
@@ -240,13 +246,13 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         crate::ahead::each(&parts[..parts.len().min(MAX_DROPS)], |&j| {
             let pm = &ev.parts[j];
             let fixed: Vec<Fixed> = (0..n).filter(|k| *k != j && !floating.contains(k)).filter_map(|k| Some(Fixed { name: &ev.parts[k].name, body: ev.parts[k].body.as_ref()?, mesh: meshes[k].as_ref() })).collect();
-            let (mesh, mp) = (meshes[j].as_ref()?, pm.mass_props()?);
+            let mesh = meshes[j].as_ref()?;
             if fixed.is_empty() {
                 return None;
             }
-            let mass = crate::material::mass_of(pm).map_or(1.0, |m| m.0);
+            let (mass, com) = weight(pm)?;
             let motion = Motion { friction: crate::checks::friction_for(pm), loads: Vec::new(), limit: 4.0 * (scene.1 - scene.0).length() + 100.0, within: None };
-            Some((release_mesh(mesh.clone(), mass, mp.centroid, &fixed, &motion), mp.centroid))
+            Some((release_mesh(mesh.clone(), mass, com, &fixed, &motion), com))
         })
     };
     let mut warns: Vec<Diag> = Vec::new();
@@ -499,7 +505,7 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
             })
             .collect();
         let pm = &ev.parts[i];
-        let (Some(body_i), Some(mp), Some((mass, _))) = (pm.body.as_ref(), pm.mass_props(), crate::material::mass_of(pm)) else { continue };
+        let (Some(body_i), Some(w)) = (pm.body.as_ref(), crate::material::weight_of(pm)) else { continue };
         let near = |k: usize| boxes[k].is_some_and(|bk| (0..3).all(|a| bk.0[a] <= bi.1[a] + LOOSE + 1.0 && bk.1[a] >= bi.0[a] - LOOSE - 1.0));
         let mut sibling = |k: usize| held.contains(&k) && !hung[k] && (0..n).any(|w| hung[w] && touching(i, w) && touching(k, w));
         let fixed_ix: Vec<usize> = (0..n).filter(|&k| k != i && !carried.contains(&k) && !floating.contains(&k) && near(k) && ev.parts[k].body.is_some() && !sibling(k)).collect();
@@ -535,9 +541,9 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         let mut load_mass = 0.0;
         for &j in &carried {
             let q = &ev.parts[j];
-            if let (Some(qm), Some((g, _))) = (q.mass_props(), crate::material::mass_of(q)) {
-                loads.push((v3(0.0, 0.0, -g / 1000.0 * ploceus_lang::units::G), qm.centroid));
-                load_mass += g;
+            if let Some(w) = crate::material::weight_of(q) {
+                loads.push((v3(0.0, 0.0, -w.grams / 1000.0 * ploceus_lang::units::G), w.at));
+                load_mass += w.grams;
             }
         }
         let cases: Vec<(String, Vec<(Vec3, Vec3)>, String)> = model
@@ -550,7 +556,7 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
             })
             .take(2)
             .collect();
-        held_jobs.push(HeldJob { i, bi, carried, fixed_ix, holds, stripped, mesh_i, mass, centroid: mp.centroid, loads, load_mass, cases });
+        held_jobs.push(HeldJob { i, bi, carried, fixed_ix, holds, stripped, mesh_i, mass: w.grams, centroid: w.at, loads, load_mass, cases });
     }
 
     // Run independent held-part rigid-body simulations in parallel across cores.
@@ -733,13 +739,12 @@ pub(crate) fn drop_in_place(ev: &mut Ev, pm: &mut crate::PartModel, p: &ploceus_
         );
         return;
     }
-    let Some(mp) = pm.mass_props() else { return };
+    let Some((mass, com)) = weight(pm) else { return };
     let mesh = crate::rigid::mesh_of(body);
     let all = fixed.iter().filter_map(|f| f.body.bounds()).chain(body.bounds()).fold(None, |acc: Option<(Vec3, Vec3)>, (lo, hi)| Some(acc.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi)))));
     let Some(scene) = all else { return };
-    let mass = crate::material::mass_of(pm).map_or(1.0, |m| m.0);
     let motion = Motion { friction: crate::checks::friction_for(pm), loads: Vec::new(), limit: 4.0 * (scene.1 - scene.0).length() + 100.0, within: None };
-    let o = release_mesh(mesh, mass, mp.centroid, &fixed, &motion);
+    let o = release_mesh(mesh, mass, com, &fixed, &motion);
     let on = |o: &Outcome| list(&owners_of(o, o.rests.iter().flat_map(|p| p.owners.iter().copied())), 3);
     match o.end {
         End::Overlaps => {

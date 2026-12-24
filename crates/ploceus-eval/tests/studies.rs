@@ -1,0 +1,235 @@
+//! The studies past plain strength, as checks: how a part rings, warms, holds up hot, bends far,
+//! holds together with others, and what it can spare.
+
+use ploceus_eval::{CheckReport, Model, evaluate};
+
+fn check<'a>(m: &'a Model, start: &str) -> &'a CheckReport {
+    m.checks.iter().find(|c| c.text.starts_with(start)).unwrap_or_else(|| panic!("no check {start}: {:?}", m.checks.iter().map(|c| &c.text).collect::<Vec<_>>()))
+}
+
+/// What it measured, as shown.
+fn value(c: &CheckReport) -> f64 {
+    let after = c.detail.split(" is ").nth(1).unwrap_or_else(|| panic!("no value in {}", c.detail));
+    let num: String = after.chars().take_while(|ch| ch.is_ascii_digit() || matches!(ch, '.' | '-' | 'e')).collect();
+    num.parse().unwrap_or_else(|_| panic!("no number in {}", c.detail))
+}
+
+fn near(got: f64, want: f64, rel: f64, what: &str) {
+    assert!((got - want).abs() <= rel * want.abs(), "{what}: got {got}, wanted {want} (within {}%)", rel * 100.0);
+}
+
+fn built(src: &str) -> Model {
+    // (What they answer is tested here, not how fast on a machine busy with other tests.)
+    let _turn = ploceus_eval::sim::fea::test_turn(6.0);
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", m.diags.iter().map(|d| d.render(src, "t.weave")).collect::<String>());
+    m
+}
+
+const STRIP: &str = "printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PLA }
+part strip { s = box(100, 12, h: 4) at {x: 50, y: 0, z: 0} }
+fixed strip.s.side(-x)
+";
+
+fn pla() -> &'static ploceus_sim::material::PrintedMaterial {
+    ploceus_sim::material::lookup("PLA").unwrap()
+}
+
+#[test]
+fn a_strip_rings_as_a_cantilever_and_slower_with_a_weight_on_it() {
+    let m = built(&format!("{STRIP}check natural_frequency(strip) >= 100 Hz\n"));
+    // f = 1.875² / 2π · √(EI / ρA) / L²
+    let (e, rho) = (pla().e_xy * 1e6, pla().density * 1000.0);
+    let own = 1.875f64.powi(2) / std::f64::consts::TAU * (e * 0.004f64.powi(2) / 12.0 / rho).sqrt() / 0.01;
+    let c = check(&m, "natural_frequency");
+    near(value(c), own, 0.03, "a bare strip");
+    assert_eq!(c.pass, Some(own >= 100.0), "{}", c.detail);
+    let m = built(&format!("{STRIP}load 200 g on strip.s.side(+x) toward -z\ncheck natural_frequency(strip) >= 100 Hz\ncheck resonance_gap(strip, at: 600 rpm) >= 0.2\ncheck resonance_gap(strip) >= 0.2\n"));
+    let k = 3.0 * e * 0.012 * 0.004f64.powi(3) / 12.0 / 0.1f64.powi(3);
+    let strip = rho * 0.1 * 0.012 * 0.004;
+    let with = (k / (0.2 + 0.236 * strip)).sqrt() / std::f64::consts::TAU;
+    let c = check(&m, "natural_frequency");
+    near(value(c), with, 0.03, "with 200 g at its end");
+    assert!(c.detail.contains("200 g at `strip.s.side(+x)`"), "{}", c.detail);
+    near(value(check(&m, "resonance_gap(strip, at")), (with / 10.0 - 1.0).abs(), 0.2, "from 10 Hz");
+    assert!(check(&m, "resonance_gap(strip) ").pass.is_none());
+}
+
+const WARM: &str = "printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG }
+part plate material PETG { p = box(60, 40, h: 5) }
+part chip reference material aluminium { c = box(20, 20, h: 5) at {x: 0, y: 0, z: 5} }
+fixed plate.p.side(-x), plate.p.side(+x)
+heat 1 W in chip
+ambient 25 degC
+";
+
+#[test]
+fn a_chip_warms_and_cools_over_time() {
+    let m = built(&format!("{WARM}check temperature(chip) <= 90 degC\ncheck temperature(chip, after: 2 min) <= 90 degC\ncheck temperature(chip, after: 10 h) <= 90 degC\ncheck heating_time(chip, to: 45 degC) >= 30 s\ncheck heating_time(chip, to: 200 degC) >= 10 h\ncheck cooling_time(chip, to: 35 degC) <= 5 h\ncheck cooling_time(chip, to: 10 degC) <= 5 h\n"));
+    let end = value(check(&m, "temperature(chip) "));
+    let soon = value(check(&m, "temperature(chip, after: 2 min)"));
+    assert!(soon > 26.0 && soon < end - 3.0, "{soon} {end}");
+    near(value(check(&m, "temperature(chip, after: 10 h)")), end, 0.05, "in the end");
+    for (c, pass) in [("heating_time(chip, to: 45", true), ("heating_time(chip, to: 200", true), ("cooling_time(chip, to: 35", true), ("cooling_time(chip, to: 10", false)] {
+        assert_eq!(check(&m, c).pass, Some(pass), "{}", check(&m, c).detail);
+    }
+    assert!(check(&m, "heating_time(chip, to: 200").detail.contains("never"));
+}
+
+#[test]
+fn heat_presses_a_held_plate_and_softens_it() {
+    let m = built(&format!("{WARM}check heat_stress(plate) <= 30 MPa\ncheck heat_safety(plate) >= 1000\ncheck heat_safety(plate, at: 23 degC) >= 2\ncheck heat_stress(plate, at: 50 degC) <= 30 MPa\ncheck heat_deflection(plate, at: 50 degC) <= 1 mm\n"));
+    assert_eq!(check(&m, "heat_stress(plate) ").pass, Some(true));
+    let hot = check(&m, "heat_safety(plate) ");
+    assert!(hot.pass == Some(false) && hot.detail.contains("fix:"), "{}", hot.detail);
+    // As made: nothing grows.
+    assert_eq!(check(&m, "heat_safety(plate, at: 23").pass, Some(true));
+    // Held at both ends it can only be pressed: E α ΔT, as stiff as it still is (over 1 - ν at the
+    // ends, held sideways too).
+    let mat = ploceus_sim::softening::material("PETG").unwrap();
+    let e = ploceus_sim::material::lookup("PETG").unwrap().e_xy;
+    let want = e * mat.cte * 27.0 * ploceus_sim::softening::keeps(mat, 50.0);
+    let got = value(check(&m, "heat_stress(plate, at: 50"));
+    assert!(got > 0.95 * want && got < 1.8 * want, "{got} {want}");
+    // Nothing that warms it.
+    let m = built(&format!("{STRIP}load 1 N on strip.s.side(+x) toward -z\ncheck heat_stress(strip) <= 5 MPa\n"));
+    let c = check(&m, "heat_stress");
+    assert!(c.pass.is_none() && c.detail.contains("at: 60 degC"), "{}", c.detail);
+}
+
+#[test]
+fn a_strip_bent_far_follows_the_elastica() {
+    // 100 x 12 x 1 mm: bent by F L² / EI = 3, its end goes down 0.6033 of its length.
+    let ei = pla().e_xy * 12.0 / 12.0;
+    let f = 3.0 * ei / 1e4;
+    let thin = STRIP.replace("h: 4)", "h: 1)");
+    let m = built(&format!("{thin}load {f:.4} N on strip.s.side(+x) toward -z\ncheck flex(strip) <= 100 mm\ncheck flex_strain(strip) <= 0.05\ncheck deflection(strip) <= 200 mm\ncheck flex_force(strip) <= 1 N\n"));
+    let c = check(&m, "flex(strip)");
+    // (Down 60.33 and back 25.4.)
+    near(value(c), 60.33f64.hypot(25.4), 0.03, "where its end goes");
+    // M t / 2 EI at the root, with its arm shortened to 74.6 mm.
+    near(value(check(&m, "flex_strain")), f * 74.6 * 0.5 / ei, 0.12, "at its root");
+    assert!(value(check(&m, "deflection")) > 95.0);
+    assert!(check(&m, "flex_force").pass.is_none());
+}
+
+#[test]
+fn a_snap_arm_pushed_a_set_way_says_the_force_it_takes() {
+    let m = built("printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG }
+part clip print: -y {
+  base = box(12, 10, h: 6)
+  arm = add box(2, 10, h: 40) on base.top at {x: -4}
+}
+part pad material TPU { b = cylinder(d: 14, h: 24) at {x: 40, y: 0, z: 0} }
+fixed clip.base.bottom
+fixed pad.b.bottom
+load 3 mm on clip.arm.top toward -x
+load 60 N on pad.b.top toward -z
+check flex_force(clip) <= 20 N
+check flex_strain(clip) <= 0.02
+check flex(pad) <= 2 mm
+");
+    let petg = ploceus_sim::material::lookup("PETG").unwrap();
+    let f = 3.0 * petg.e_xy * (10.0 * 8.0 / 12.0) * 3.0 / 40f64.powi(3);
+    near(value(check(&m, "flex_force")), f, 0.06, "3 EI y / L³");
+    near(value(check(&m, "flex_strain")), 1.5 * 2.0 * 3.0 / 1600.0, 0.2, "1.5 t y / L²");
+    let tpu = ploceus_sim::material::lookup("TPU").unwrap();
+    let c = check(&m, "flex(pad)");
+    assert!(c.detail.contains("as rubber"), "{}", c.detail);
+    near(value(c), 60.0 / (std::f64::consts::PI * 49.0) * 24.0 / tpu.e_z.min(tpu.e_xy), 0.35, "about F h / E A");
+}
+
+const JOINED: &str = "printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG }
+part base material PETG {
+  b = box(60, 40, h: 12)
+  pilots = cut hole(d: 3.3, depth: 10) on b.top at {x: -20, y: -10}, {x: -20, y: 10}
+}
+part arm material PETG {
+  a = box(100, 40, h: 6) at {x: 20, y: 0, z: 12}
+  screws = cut hole(M4 clearance) on a.top at {x: -20, y: -10}, {x: -20, y: 10} through
+}
+part loner { l = box(10, 10, h: 10) at {x: 0, y: 100, z: 0} }
+fixed base.b.bottom
+load 25 N on arm.a.side(+x) toward +z
+";
+
+#[test]
+fn an_arm_screwed_down_lifts_unless_it_is_glued() {
+    let m = built(&format!("{JOINED}check assembly_safety(arm) >= 1.5\ncheck assembly_stress(base) <= 30 MPa\ncheck joint_gap(arm, base) <= 0.2 mm\ncheck joint_gap(arm, base, glued: [arm, base]) <= 0.01 mm\ncheck assembly_safety(loner) >= 2\n"));
+    let c = check(&m, "assembly_safety(arm)");
+    assert!(c.pass == Some(true) && c.detail.contains("2 screws tightened"), "{}", c.detail);
+    assert_eq!(check(&m, "assembly_stress(base)").pass, Some(true));
+    let c = check(&m, "joint_gap(arm, base) ");
+    assert!(c.pass == Some(false) && value(c) < 5.0, "{}", c.detail);
+    assert_eq!(check(&m, "joint_gap(arm, base, glued").pass, Some(true));
+    assert!(check(&m, "assembly_safety(loner)").detail.contains("touches no other part"));
+    // The arm is solved with what holds it: no need to say it is not checked.
+    assert!(!m.diags.iter().any(|d| d.code == "W0740"));
+    let m = built(JOINED);
+    assert!(m.diags.iter().any(|d| d.code == "W0740" && d.fix.as_ref().is_some_and(|f| f.contains("assembly_safety(arm)"))));
+}
+
+#[test]
+fn a_thick_bracket_is_told_where_to_cut_and_the_cuts_hold() {
+    let src = "printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG }
+part bracket print: -x { web = polygon([0, 0], [80, 50], [80, 60], [0, 60], h: 14) at {x: 0, y: 0, z: 0} along +y }
+fixed bracket.web.side(-x)
+load 60 N on bracket.web.side(+x) toward -z
+";
+    let m = built(&format!("{src}check spare_material(bracket, safety: 3) <= 0.2\ncheck spare_material(bracket, safety: 500) <= 0.2\n"));
+    let c = check(&m, "spare_material(bracket, safety: 3)");
+    assert!(c.pass == Some(false) && c.detail.contains("Tried and solved again") && c.detail.contains("along +y"), "{}", c.detail);
+    assert!(check(&m, "spare_material(bracket, safety: 500)").detail.contains("nothing to spare"));
+    // Its lines go in as they are, and the part is still strong enough.
+    let lines: Vec<&str> = c.detail.split('`').filter(|s| s.starts_with("lighten")).collect();
+    assert!(!lines.is_empty());
+    let lighter = src.replace(" along +y }", &format!(" along +y\n{}\n}}", lines.join("\n")));
+    let lighter = built(&format!("{lighter}check safety_factor(bracket) >= 3\n"));
+    assert_eq!(check(&lighter, "safety_factor").pass, Some(true));
+    let v = |m: &Model| m.parts[0].mass_props().unwrap().volume;
+    assert!(v(&lighter) < 0.9 * v(&m), "{} {}", v(&lighter), v(&m));
+}
+
+#[test]
+fn what_they_do_not_take_is_said() {
+    let m = built(&format!("{STRIP}load 1 N on strip.s.side(+x) toward -z\ncheck flex(strip, at: 3) <= 5 mm\ncheck natural_frequency(strip, case: nope) >= 5 Hz\ncheck heating_time(strip) >= 5 min\n"));
+    assert!(check(&m, "flex").detail.contains("no `at`"));
+    assert!(check(&m, "natural_frequency").detail.contains("no load case `nope`"));
+    assert!(check(&m, "heating_time").detail.contains("to what temperature"));
+}
+
+#[test]
+fn a_check_says_what_it_asked_for_its_picture() {
+    use ploceus_eval::studies::{Ask, Glued, WarmedBy, at_end_of, heat_stress, spare, try_holes, Warm};
+    let src = format!("{JOINED}check joint_gap(arm, base, glued: [arm, base], tight: 300 N) <= 1 mm\ncheck heat_safety(base, at: 23 degC) >= 2\n");
+    let m = built(&src);
+    let of = |s: &str| m.studied.iter().find(|x| x.check.starts_with(s)).unwrap_or_else(|| panic!("{s}: {:?}", m.studied));
+    let j = of("joint_gap");
+    assert_eq!((j.part.as_str(), j.case.as_str(), &j.ask), ("arm", "main", &Ask::Holds { glued: Glued::These(vec!["arm".into(), "base".into()]), tight: Some(300.0), between: Some("base".into()) }));
+    let Ask::Hot(WarmedBy::Even(t)) = &of("heat_safety").ask else { panic!("{:?}", m.studied) };
+    assert!((t - 23.0).abs() < 1e-9);
+    assert!(heat_stress(&m, "base", "main", &Warm::Even(*t), false).is_ok());
+    // Without a check, on the design as written.
+    let src = "printer { material: PETG }\npart b { web = box(60, 14, h: 60) }\nfixed b.web.side(-x)\nload 30 N on b.web.side(+x) toward -z\ncheck safety_factor(b) >= 2\n";
+    let m = built(src);
+    let mut s = spare(&m, "b", &["main".into()], &Default::default(), false).unwrap();
+    let t = try_holes(src, None, &m, "b", &["main".into()], &mut s).unwrap();
+    assert!(t.weighs < 0.95 && t.safety >= 2.0, "{t:?} {:?}", s.lines);
+    let (at, text) = at_end_of(src, "b", &s.lines).unwrap();
+    let mut next = src.to_string();
+    next.insert_str(at, &text);
+    let n = built(&next);
+    assert!((n.parts[0].mass_props().unwrap().volume / m.parts[0].mass_props().unwrap().volume - t.weighs).abs() < 1e-6, "{next}");
+}
+
+/// Warmed for long enough, parts end at the temperatures the settled solve gives them.
+#[test]
+fn warming_ends_where_the_settled_heat_does() {
+    let m = built("printer { material: PETG }\npart stand {\n  base = box(90, 44, h: 10)\n  post = add box(16, 44, h: 70) on base.top at {x: -30}\n}\npart motor reference material aluminium { m = box(16, 24, h: 18) at {x: -30, y: 0, z: 80} }\nheat 1.2 W in motor\nambient 25 degC\ncheck temperature(motor) <= 90 degC\ncheck temperature(motor, after: 5 h) <= 90 degC\n");
+    let of = |s: &str| {
+        let d = &check(&m, s).detail;
+        d.split("temperature is ").nth(1).and_then(|r| r.split(' ').next()).and_then(|r| r.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"))
+    };
+    let (settled, late) = (of("temperature(motor)"), of("temperature(motor, after"));
+    assert!((settled - late).abs() < 0.3 && settled > 45.0, "{settled} {late}");
+}

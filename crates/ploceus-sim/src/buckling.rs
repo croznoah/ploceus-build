@@ -88,6 +88,8 @@ fn geometric_stiffness(model: &fea::Model, es: &[[[f64; 6]; 4]]) -> BlockCsr {
     let mut kg = fea::assemble(mesh, model.threads, |e| {
         let p = mesh.corner_points(e);
         let (gl, vol) = bary_gradients(&p);
+        // (The stress is the walls'; infill carries as much less as it is softer.)
+        let vol = vol * mesh.printed.as_ref().map_or(1.0, |p| p.mean_stiffness(e));
         let mut k = Box::new([[0.0; 9]; 100]);
         let mut s = [[0.0; 10]; 10];
         for (l, w) in GAUSS11.iter() {

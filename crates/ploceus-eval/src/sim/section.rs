@@ -5,14 +5,19 @@
 
 use ploceus_geom::Vec3;
 use ploceus_kernel::Mesh;
+use ploceus_sim::infill::Core;
 use std::collections::HashMap;
 
 /// A plane section of a solid, in the plane's own axes `u`, `v` (perpendicular to the normal
 /// `e`; `u × v = e`).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Slice {
-    /// mm².
+    /// mm². (This, the centroid and the second moments weigh the infill of a sparse part by how
+    /// stiff it is: with them, the formulas for a solid section give what its walls feel.)
     pub area: f64,
+    /// All that is inside its outline, and that weighed by the infill's density (mm²).
+    pub full: f64,
+    pub mass: f64,
     /// Area centroid, in the world.
     pub centroid: Vec3,
     /// Second moments about the centroid: ∫u², ∫v², ∫uv (mm⁴).
@@ -59,7 +64,7 @@ impl Slice {
 }
 
 /// The section of `mesh` by the plane `(p − origin) · e = s`.
-pub(crate) fn slice(mesh: &Mesh, origin: Vec3, e: Vec3, u: Vec3, v: Vec3, s: f64) -> Slice {
+pub(crate) fn slice(mesh: &Mesh, origin: Vec3, e: Vec3, u: Vec3, v: Vec3, s: f64, core: Option<&Core>) -> Slice {
     let pos = &mesh.positions;
     // Nudge the plane off any vertex it passes through exactly (a face lying in the plane would
     // otherwise be counted from both sides).
@@ -76,6 +81,8 @@ pub(crate) fn slice(mesh: &Mesh, origin: Vec3, e: Vec3, u: Vec3, v: Vec3, s: f64
     let mut segs: Vec<((f64, f64), (f64, f64))> = Vec::new();
     // The mesh edges each segment's ends lie on: the ends of neighbouring segments meet there.
     let mut seg_edges: Vec<((u32, u32), (u32, u32))> = Vec::new();
+    // How thick the wall behind each segment is in the plane, for a sparse part.
+    let mut walls: Vec<f64> = Vec::new();
     let mut faces: Vec<u32> = Vec::new();
     for (ti, t) in mesh.triangles.iter().enumerate() {
         let ds = [d[t[0] as usize], d[t[1] as usize], d[t[2] as usize]];
@@ -116,6 +123,10 @@ pub(crate) fn slice(mesh: &Mesh, origin: Vec3, e: Vec3, u: Vec3, v: Vec3, s: f64
         suv += (q0.0 * q1.1 + 2.0 * q0.0 * q0.1 + 2.0 * q1.0 * q1.1 + q1.0 * q0.1) * cr / 24.0;
         segs.push((q0, q1));
         seg_edges.push((ea, eb));
+        if let Some(c) = core {
+            let n = n.normalized();
+            walls.push(c.wall([n.x, n.y, n.z]) / (n - e * n.dot(e)).length().max(0.3));
+        }
         if let Some(f) = mesh.tri_face.get(ti) {
             let f = f.ix() as u32;
             if !faces.contains(&f) {
@@ -126,6 +137,15 @@ pub(crate) fn slice(mesh: &Mesh, origin: Vec3, e: Vec3, u: Vec3, v: Vec3, s: f64
     if a <= 1e-12 {
         return Slice::default();
     }
+    let (full, mut mass) = (a, a);
+    if let Some(c) = core {
+        let i = inside(&segs, &walls);
+        let k = 1.0 - c.stiff;
+        mass -= (1.0 - c.fill) * i[0];
+        for (whole, i) in [&mut a, &mut su, &mut sv, &mut suu, &mut svv, &mut suv].into_iter().zip(i) {
+            *whole -= k * i;
+        }
+    }
     let (cu, cv) = (su / a, sv / a);
     let pieces = count_pieces(&segs, &seg_edges);
     let mut pts: Vec<(f64, f64)> = Vec::with_capacity(segs.len());
@@ -134,6 +154,8 @@ pub(crate) fn slice(mesh: &Mesh, origin: Vec3, e: Vec3, u: Vec3, v: Vec3, s: f64
     }
     Slice {
         area: a,
+        full,
+        mass,
         centroid: origin + e * s + u * cu + v * cv,
         iuu: suu - a * cu * cu,
         ivv: svv - a * cv * cv,
@@ -142,6 +164,71 @@ pub(crate) fn slice(mesh: &Mesh, origin: Vec3, e: Vec3, u: Vec3, v: Vec3, s: f64
         pieces,
         faces,
     }
+}
+
+/// What of a section is further from each of its sides than the wall there is thick: ∫1, ∫u, ∫v,
+/// ∫u², ∫v², ∫uv. Line by line along u, exactly along each.
+fn inside(segs: &[((f64, f64), (f64, f64))], walls: &[f64]) -> [f64; 6] {
+    let (lo, hi) = segs.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), (p, q)| (a.min(p.1).min(q.1), b.max(p.1).max(q.1)));
+    let least = walls.iter().copied().fold(f64::INFINITY, f64::min).max(1e-6);
+    let n = (4.0 * (hi - lo) / least).clamp(24.0, 160.0) as usize;
+    let w = (hi - lo) / n as f64;
+    let mut out = [0.0; 6];
+    let (mut cross, mut wall): (Vec<f64>, Vec<(f64, f64)>) = Default::default();
+    for k in 0..n {
+        let y = lo + (k as f64 + 0.5) * w;
+        cross.clear();
+        wall.clear();
+        for (&(p, q), &r) in segs.iter().zip(walls) {
+            if y < p.1.min(q.1) - r || y > p.1.max(q.1) + r {
+                continue;
+            }
+            if (p.1 > y) != (q.1 > y) {
+                cross.push(p.0 + (q.0 - p.0) * (y - p.1) / (q.1 - p.1));
+            }
+            // Within r of the segment: one stretch of the line, from its round ends and long sides.
+            let (mut a, mut b) = (f64::INFINITY, f64::NEG_INFINITY);
+            let mut to = |x: f64| (a, b) = (a.min(x), b.max(x));
+            for c in [p, q] {
+                let d = r * r - (y - c.1).powi(2);
+                if d > 0.0 {
+                    to(c.0 - d.sqrt());
+                    to(c.0 + d.sqrt());
+                }
+            }
+            let (dx, dy) = (q.0 - p.0, q.1 - p.1);
+            let l = (dx * dx + dy * dy).sqrt();
+            if l > 1e-12 && dy.abs() > 1e-12 {
+                for side in [r, -r] {
+                    let t = (y - (p.1 + side * dx / l)) / dy;
+                    if (0.0..=1.0).contains(&t) {
+                        to(p.0 - side * dy / l + t * dx);
+                    }
+                }
+            }
+            if b > a {
+                wall.push((a, b));
+            }
+        }
+        cross.sort_by(f64::total_cmp);
+        wall.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for c in cross.chunks_exact(2) {
+            let mut from = c[0];
+            for &(a, b) in wall.iter().chain([&(c[1], c[1])]) {
+                let to = a.min(c[1]);
+                if to > from {
+                    let (l, m) = (to - from, (to * to - from * from) / 2.0);
+                    let add = [l, m, l * y, (to.powi(3) - from.powi(3)) / 3.0, l * (y * y + w * w / 12.0), m * y];
+                    (0..6).for_each(|i| out[i] += w * add[i]);
+                }
+                from = from.max(b);
+                if from >= c[1] {
+                    break;
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Loops of segments that enclose material (positive area), joined end to end.
@@ -194,7 +281,7 @@ mod tests {
     fn a_box_and_a_tube_cut_across() {
         // 30 wide (x), 12 deep (z), 60 long (y).
         let m = part_mesh("part a {\n  b = box(30, 60, h: 12)\n}\n");
-        let s = slice(&m, v3(0.0, -30.0, 0.0), Vec3::Y, Vec3::Z, Vec3::X, 20.0);
+        let s = slice(&m, v3(0.0, -30.0, 0.0), Vec3::Y, Vec3::Z, Vec3::X, 20.0, None);
         assert!((s.area - 360.0).abs() < 1e-6, "{}", s.area);
         // u = z: ∫z² = 30·12³/12 = 4320; v = x: 12·30³/12 = 27000.
         assert!((s.iuu - 4320.0).abs() < 1e-6, "{}", s.iuu);
@@ -204,8 +291,8 @@ mod tests {
         assert_eq!(s.pieces, 1);
         assert!((s.depth_along((1.0, 0.0)) - 12.0).abs() < 1e-9);
         // A tube: a ring, one piece with a hole; I = π(D⁴ − d⁴)/64.
-        let m = part_mesh("part t {\n  b = tube(od: 20, id: 12, h: 50)\n}\n");
-        let s = slice(&m, Vec3::ZERO, Vec3::Z, Vec3::X, Vec3::Y, 25.0);
+        let m = part_mesh("part a {\n  b = tube(od: 20, id: 12, h: 50)\n}\n");
+        let s = slice(&m, Vec3::ZERO, Vec3::Z, Vec3::X, Vec3::Y, 25.0, None);
         let want = std::f64::consts::PI * (20f64.powi(4) - 12f64.powi(4)) / 64.0;
         assert!((s.iuu - want).abs() < 0.005 * want, "{} vs {want}", s.iuu);
         assert!((s.area - std::f64::consts::PI * (100.0 - 36.0)).abs() < 0.005 * s.area);
@@ -213,9 +300,31 @@ mod tests {
     }
 
     #[test]
+    fn a_sparse_box_and_rod_weigh_their_walls() {
+        // 30 wide (x), 12 deep (z), 60 long (y), its layers along z: 0.9 mm at the sides, 0.8 on top.
+        let core = Core::new(0.15, [0.0, 0.0, 1.0], 0.9, 0.8).unwrap();
+        let k = 1.0 - core.stiff;
+        let m = part_mesh("part a {\n  b = box(30, 60, h: 12)\n}\n");
+        let s = slice(&m, v3(0.0, -30.0, 0.0), Vec3::Y, Vec3::Z, Vec3::X, 20.0, Some(&core));
+        let (bi, hi) = (28.2, 10.4);
+        assert!((s.area - (360.0 - k * bi * hi)).abs() < 1.0, "{}", s.area);
+        assert!((s.iuu / (4320.0 - k * bi * hi.powi(3) / 12.0) - 1.0).abs() < 0.02, "{}", s.iuu);
+        assert!((s.ivv / (27000.0 - k * hi * bi.powi(3) / 12.0) - 1.0).abs() < 0.02, "{}", s.ivv);
+        assert!((s.full - 360.0).abs() < 1e-6 && (s.mass - (360.0 - 0.85 * bi * hi)).abs() < 1.0);
+        let m = part_mesh("part a {\n  b = cylinder(d: 14, h: 50)\n}\n");
+        let s = slice(&m, Vec3::ZERO, Vec3::Z, Vec3::X, Vec3::Y, 25.0, Some(&core));
+        let want = std::f64::consts::PI / 64.0 * (14f64.powi(4) - k * 12.2f64.powi(4));
+        assert!((s.iuu / want - 1.0).abs() < 0.02 && (s.ivv / want - 1.0).abs() < 0.02, "{} {} vs {want}", s.iuu, s.ivv);
+        // Thinner than its two walls: solid.
+        let m = part_mesh("part a {\n  b = box(30, 60, h: 1.5)\n}\n");
+        let of = |c| slice(&m, v3(0.0, -30.0, 0.0), Vec3::Y, Vec3::Z, Vec3::X, 20.0, c);
+        assert_eq!(of(Some(&core)).iuu, of(None).iuu);
+    }
+
+    #[test]
     fn two_separate_legs_are_two_pieces() {
         let m = part_mesh("part a {\n  b = box(40, 10, h: 5)\n  l = add box(5, 10, h: 20) on b.top at {x: -15}\n  r = add box(5, 10, h: 20) on b.top at {x: 15}\n}\n");
-        let s = slice(&m, Vec3::ZERO, Vec3::Z, Vec3::X, Vec3::Y, 15.0);
+        let s = slice(&m, Vec3::ZERO, Vec3::Z, Vec3::X, Vec3::Y, 15.0, None);
         assert_eq!(s.pieces, 2);
         assert!((s.area - 100.0).abs() < 1e-6);
     }

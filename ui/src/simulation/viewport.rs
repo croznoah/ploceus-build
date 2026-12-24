@@ -1,38 +1,60 @@
-//! Model inspection, analysis overlays and playback.
+//! The model under the Checks card: what is stressed in colour, with the load, what holds it and
+//! the place picked marked over it, and the scale those colours are on. The model sits in the
+//! middle of what the card leaves free, and glides when that or what is shown changes.
+use super::panel::Place;
 use super::*;
+use crate::model_view::{GLIDE, glide_at};
+use crate::theme::alpha;
+use crate::viewer::Camera;
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Theme, frame: &Frame<'_>, b: Option<&Build>, ask: &mut Option<String>) {
-    let (kind, theme) = (frame.project.model, frame.project.theme);
+pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut Sim, t: &Theme, frame: &Frame<'_>, b: Option<&Build>, ask: &mut Option<String>) {
+    let (shape, theme) = (frame.project.model, frame.project.theme);
     let (case, valid, reads) = (frame.case, frame.valid, frame.reads);
     let resp = ui.interact(rect.shrink(5.), ui.scope_id().with("viewport"), Sense::click_and_drag());
     let on_strength = sim.page == Page::Group(answers::Group::Strength);
-    let field_on = on_strength && sim.study.result.is_some() && (valid || sim.historical()) && sim.selected.is_none() && !sim.picking();
+    let heat = matches!(sim.source, Some(Source::Heat(..)));
+    let kind = sim.study.result.as_ref().map(|f| f.kind).unwrap_or_default();
+    // Several parts in one picture, not one on its own.
+    let many = heat || sim.study.result.as_ref().is_some_and(|f| !f.parts.is_empty());
+    // (Away from the strength page the colours are all there is to see: a check opened there leaves them.)
+    let plain = sim.selected.is_none() || !on_strength;
+    let field_on = if on_strength { valid || sim.historical() } else { valid && sim.source.is_some() } && sim.study.result.as_ref().is_some_and(|f| sim.metric != field::Metric::Wear || f.worn()) && plain && !sim.picking();
     let group = match sim.page {
         Page::Group(g) => frame.summary.get(g),
         _ => None,
     };
-    // Keep the model centered above playback. Projection, picking and rendering
-    // all use the same inset, including after a panel resize.
-    let stage = rect;
-    ui.painter().rect_filled(stage, 0., t.viewer);
-    let mut rect = stage;
-    if field_on {
-        rect.max.y -= if sim.details { (stage.height() * 0.35).min(116.) } else { (stage.height() * 0.2).min(56.) };
-    }
-    let focus_part = frame.choices.get(sim.choice).filter(|_| field_on).map(|c| c.1);
+    ui.painter().rect_filled(rect, 0., t.viewer);
+    let ctx = ui.ctx().clone();
+    let id = ui.scope_id().with("checks-view");
+    // The model's own part of the view: beside the card, under the tools and over the legend.
+    let legend_k = widgets::tween(&ctx, id.with("legend"), if field_on && at.free.width() > 218. && at.free.height() > 330. { 1. } else { 0. }, 0.34, widgets::ease);
+    let mut free = at.free;
+    free.min.y += 12.;
+    free.max.y -= 12. + legend_k * (LEGEND + 14. + if kind.plays() || matches!(kind, field::Kind::Stress | field::Kind::Hot | field::Kind::Holds) { CONTROLS } else { 0. });
+    let focus_part = frame.parts.first().copied().filter(|_| field_on && !many);
     if sim.framed_part != focus_part && b.is_some_and(|b| b.parts.len() > 1) {
-        sim.view.fitted = false;
+        sim.refit = true;
     }
     sim.framed_part = focus_part;
     // Undersides that need support cannot be seen from above: look from below on that page.
     let below = sim.page == Page::Group(answers::Group::Printability) && frame.build.prints.iter().any(|p| !p.analysis.issues.is_empty());
-    if sim.below != below {
-        sim.below = below;
-        sim.view.fitted = false;
-    }
-    let mut opts = RenderOpts { background: Some(t.viewer), dark: t.dark, wire: sim.wire, edges: !field_on && !sim.wire, ..Default::default() };
+    let turned = sim.below != below;
+    sim.below = below;
+    sim.refit |= turned;
+    // The colours come in over the plain shape, which bends as they do.
+    let bloom = widgets::tween(&ctx, id.with("bloom"), if field_on { 1. } else { 0. }, if field_on { 0.7 } else { 0.3 }, widgets::ease);
+    // (They stay drawn while they fade.)
+    let drawn = field_on || bloom > 0.01 && valid && sim.study.result.is_some() && !sim.historical();
+    let mut opts = RenderOpts { background: Some(t.viewer), dark: t.dark, wire: sim.wire, edges: (!drawn || many || kind == field::Kind::Spares && sim.metric != field::Metric::Left) && !sim.wire, ..Default::default() };
     opts.light_below = below;
+    opts.field_in = bloom;
+    opts.field_mesh = widgets::tween(&ctx, id.with("mesh"), if if heat { !sim.wire } else { sim.hide_mesh || sim.metric == field::Metric::Left } { 0. } else { 0.5 }, 0.24, widgets::ease);
+    // What shuts the place picked in is seen through; picked itself, it shows its colours.
+    if field_on && many && let Some(f) = &mut sim.study.result {
+        let round = sim.spots.get(sim.spot).map(|p| p.hides.clone()).unwrap_or_default();
+        f.veil(&round);
+    }
     let mut lo = Vec3::splat(f32::INFINITY);
     let mut hi = -lo;
     if let Some(b) = b {
@@ -42,13 +64,24 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Th
                 hi = hi.max(p.hi);
             }
             let focus = valid && sim.selected.and_then(|i| reads[i].part) == Some(p.name);
+            // (On a design of one part it would say nothing about where.)
             let failed = valid
+                && b.parts.iter().filter(|p| !p.reference).count() > 1
                 && reads.iter().zip(&b.checks).enumerate().any(|(i, (r, c))| {
                     r.part == Some(p.name) && c.pass == Some(false) && group.is_none_or(|g| g.checks.contains(&i))
                 });
+            let faint = sim.study.result.as_ref().filter(|_| drawn).and_then(|f| {
+                let (lo, hi) = f.scale(sim.metric);
+                f.veiled(p.name).map(|w| field::palette((w.mean - lo) / (hi - lo)))
+            });
+            if faint.is_some() {
+                opts.opacity.push((p.name, 1. - 0.84 * bloom));
+            }
             opts.tints.push((
                 p.name,
-                if failed {
+                if let Some(c) = faint {
+                    lerp_color(hex(0xb7c4d6), c, bloom)
+                } else if failed {
                     mix(t.bad, 0.6, hex(0xb7c4d6))
                 } else if focus {
                     hex(0x74a2e9)
@@ -60,11 +93,11 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Th
             if focus && p.reference {
                 opts.opaque_refs = true;
             }
-            if field_on {
+            if drawn && sim.study.result.as_ref().is_some_and(|f| f.parts.is_empty() || f.parts.iter().any(|w| w.name == p.name && f.veiled(p.name).is_none())) {
                 opts.hidden.push(p.name);
             }
         }
-        if field_on && let Some(bounds) = sim.study.bounds {
+        if drawn && !heat && let Some(bounds) = sim.study.bounds {
             (lo, hi) = bounds;
         }
         if lo.is_finite() {
@@ -91,7 +124,9 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Th
                 }
             }
         }
-        if !field_on
+        // Which faces a load takes, while one is added. (The marks say the rest.)
+        if sim.loading.open
+            && !field_on
             && on_strength
             && valid
             && let Some(c) = case
@@ -138,26 +173,43 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Th
     }
     let k = sim.metric;
     if field_on && sim.playing {
-        sim.phase = (sim.phase + ui.input(|i| i.stable_dt) * 0.45) % 1.;
-        sim.fraction = 0.5 - 0.5 * (sim.phase * std::f32::consts::TAU).cos();
+        let dt = ui.input(|i| i.stable_dt).min(0.05);
+        match kind {
+            // Both ways, over and over.
+            field::Kind::Rings => {
+                sim.phase = (sim.phase + dt * 0.95) % 1.;
+                sim.fraction = (sim.phase * std::f32::consts::TAU).sin();
+            }
+            // Once through, and it stays where it ends.
+            k if k.runs() => {
+                sim.fraction = (sim.fraction + dt / if k == field::Kind::Warming { 7. } else { 2.2 }).min(1.);
+                sim.playing = sim.fraction < 1.;
+            }
+            _ => {
+                sim.phase = (sim.phase + dt * 0.45) % 1.;
+                sim.fraction = 0.5 - 0.5 * (sim.phase * std::f32::consts::TAU).cos();
+            }
+        }
         ui.ctx().request_repaint();
     }
-    let scale = sim.fraction * sim.amplification;
+    if let Some(f) = &mut sim.study.result {
+        match kind {
+            field::Kind::Rings => f.turn_to(sim.spot),
+            k if k.runs() => f.seek(moment(f, sim.fraction)),
+            _ => {}
+        }
+    }
+    let scale = if kind.runs() { 1. } else { sim.fraction } * sim.amplification * bloom;
     let clip = opts.clip;
     if let (Some(renderer), Some(rs)) = (app.renderer.as_mut(), app.rs.as_ref()) {
-        if field_on && let Some(f) = &mut sim.study.result {
+        if drawn && let Some(f) = &mut sim.study.result {
             opts.field = Some((f.surface(&rs.device, k), scale));
         }
-        if !sim.view.fitted && lo.is_finite() && lo != hi {
-            sim.view.cam = Camera::iso();
-            sim.view.cam.fov = 9.;
-            if below {
-                sim.view.cam.pitch = -sim.view.cam.pitch;
-            }
-            sim.view.cam.fit(lo, hi, rect.aspect_ratio(), 1.30);
-            sim.view.fitted = true;
+        if lo.is_finite() && lo != hi {
+            aim(ui, sim, &resp, (lo, hi), rect.size(), free.translate(-rect.min.to_vec2()), below, turned);
         }
-        sim.view.show(ui, renderer, rs, rect, &resp, kind, theme, opts);
+        sim.view.cam.shift = Camera::shift_to(rect.size(), free.translate(-rect.min.to_vec2()));
+        sim.view.show(ui, renderer, rs, rect, &resp, shape, theme, opts);
     }
     let painter = ui.painter().clone();
     let project = |p: Vec3| sim.view.cam.project(p, rect.size()).map(|s| rect.min + s.to_vec2()).filter(|_| clip.is_none_or(|(n, d)| n.dot(p) <= d));
@@ -168,70 +220,112 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Th
     if resp.dragged() {
         ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
     }
+    let loaded = matches!(sim.source, Some(Source::Load(..) | Source::Wear(_) | Source::Study(_)));
+    let marks = loaded && valid && plain && !sim.historical();
+    let show_load = widgets::tween(&ctx, id.with("load"), if marks && !sim.hide_load && kind != field::Kind::Rings { 1. } else { 0. }, 0.24, widgets::ease);
+    let show_held = widgets::tween(&ctx, id.with("held"), if marks && !sim.hide_held { 1. } else { 0. }, 0.24, widgets::ease);
+    // Where marks are, for the reading to keep clear of.
+    let mut taken: Vec<Rect> = Vec::new();
     if let Some(b) = b
-        && valid
-        && on_strength
-        && sim.selected.is_none()
-        && !sim.historical()
+        && loaded
         && let Some(c) = case
         && let Some(load) = b.loads.iter().find(|l| l.name == c.name)
     {
-        let pushes = c.loads.iter().filter(|l| l.kind != ploceus_eval::loads::LoadKind::Torque);
-        for ((p, d, _), l) in load.arrows.iter().zip(pushes) {
-            if let Some(tip) = project(*p) {
-                let dir = sim.view.cam.project(*p - *d, rect.size()).map(|a| (rect.min + a.to_vec2() - tip).normalized()).unwrap_or_default();
-                let a = tip + dir * 57.;
-                arrow(&painter, a, tip, hex(0xf38b38), 3.);
-                label(&painter, t, a + vec2(6., -12.), &answers::amount(l), t.text);
-            }
+        let of = Some((sim.build.unwrap_or_default(), format!("{} {:?}", c.name, frame.parts)));
+        if sim.held_of != of {
+            sim.held_of = of;
+            sim.held = frame.parts.iter().flat_map(|part| holds(b, c, part)).collect();
         }
-        for s in c.supports.iter().filter(|_| !field_on) {
-            let v = s.faces.centroid;
-            if let Some(pt) = project(Vec3::new(v.x as f32, v.y as f32, v.z as f32)) {
-                painter.circle(pt, 5., hex(0x269e92), Stroke::new(2., t.surface));
-                label(&painter, t, pt - vec2(52., 12.), "Held here", t.text);
-            }
+        for h in sim.held.iter().filter(|_| show_held > 0.) {
+            let at = h.mouth(sim.view.cam.dir());
+            let Some(pt) = project(at).filter(|p| rect.contains(*p)) else { continue };
+            let dim = if hidden(b, &sim.view.cam, at, clip) { 0.5 } else { 1. };
+            taken.push(Rect::from_center_size(pt, vec2(34., 34.)));
+            badge(ui, t, pt, show_held * dim);
+        }
+        let pushes = c.loads.iter().filter(|l| l.kind != ploceus_eval::loads::LoadKind::Torque);
+        for ((p, d, _), l) in load.arrows.iter().zip(pushes).filter(|(_, l)| show_load > 0. && frame.parts.contains(&l.part.as_str())) {
+            // (It goes with what it pushes.)
+            let gone = sim.study.result.as_ref().filter(|_| field_on && kind.plays()).map(|f| f.move_near(*p) * scale).unwrap_or_default();
+            let Some(tip) = project(*p + gone) else { continue };
+            let back = sim.view.cam.project(*p + gone - *d, rect.size()).map(|a| (rect.min + a.to_vec2() - tip).normalized()).unwrap_or(vec2(0., -1.));
+            // It comes down onto the face as it shows.
+            let tip = tip + back * (5. + 10. * (1. - show_load));
+            let tail = tip + back * 46.;
+            arrow(&painter, tail, tip, alpha(t.text, show_load), 2.);
+            let g = widgets::galley(ui, answers::amount(l), sans(13., 600), alpha(t.text, show_load));
+            let away = back * (11. + g.size().x / 2. * back.x.abs());
+            taken.push(Rect::from_two_pos(tail, tip).expand(9.));
+            taken.push(Rect::from_center_size(tail + away, g.size() + vec2(12., 8.)));
+            widgets::put(&painter, tail + away, Align2::CENTER_CENTER, g);
         }
     }
-    if field_on && let Some(f) = &sim.study.result {
-        let (name, unit) = field::METRICS[k];
-        let (min, max) = f.range[k];
-        if sim.details
-            && let Some(pt) = project(f.peak(k, scale)).filter(|p| rect.contains(*p))
-        {
-            painter.circle(pt, 5., field::palette(1.), Stroke::new(2., t.surface));
-            label(&painter, t, pt, &format!("Peak  {} {unit}", number(max)), t.text);
+    // The holes to cut.
+    if field_on && let Some(told) = sim.study.result.as_ref().and_then(|f| f.told.as_ref()) {
+        for (i, h) in told.holes.iter().enumerate() {
+            ring(&painter, &project, sim.view.cam.dir(), h, bloom, i == sim.spot);
         }
+    }
+    // The place picked, with what was read there.
+    let marked = (sim.selected.is_none() || field_on) && !sim.picking() && (field_on || (sim.below && valid));
+    let place = if field_on && k == field::Metric::Displacement {
+        sim.study.result.as_ref().map(|f| (f.peak(1, 0.), f.peak(1, scale) - f.peak(1, 0.), format!("{} mm", answers::bend(f.range[1].1 as f64))))
+    } else {
+        sim.spots.get(sim.spot).map(|s| {
+            let moved = sim.study.result.as_ref().filter(|_| field_on).and_then(|f| s.node.map(|n| f.move_of(n) * scale)).unwrap_or_default();
+            (s.at, moved, s.value.clone())
+        })
+    };
+    let ck = widgets::tween(&ctx, id.with("callout"), if marked && place.is_some() { 1. } else { 0. }, 0.3, widgets::ease);
+    let mut go = false;
+    if let Some((at, moved, text)) = place.filter(|_| ck > 0. && marked) {
+        let now = widgets::now(ui);
+        // From the place before to this one, over the model.
+        let (from, to, since) = sim.callout.unwrap_or((at, at, now - 1.));
+        let along = widgets::play(&ctx, since, 0., 0.42, widgets::ease);
+        let here = from.lerp(to, along);
+        if to != at {
+            sim.callout = Some((here, at, now));
+            ctx.request_repaint();
+        } else {
+            sim.callout = Some((from, to, since));
+        }
+        if let Some(pt) = project(here + moved).filter(|p| at_free(rect, free).contains(*p)) {
+            go = callout(ui, t, pt, &text, ck, at_free(rect, free), &taken);
+        }
+    }
+    if go {
+        sim.look = Some(true);
+    }
+    if field_on && let Some(f) = &sim.study.result {
+        let (name, unit) = match k {
+            field::Metric::Stress | field::Metric::Displacement => field::METRICS[(k == field::Metric::Displacement) as usize],
+            _ => (k.name(), k.unit()),
+        };
+        let say = |v: f32| if matches!(k, field::Metric::Stress | field::Metric::Displacement) { format!("{} {unit}", number(v)) } else { k.say(v as f64) };
         if hovered
             && !sim.playing
             && let Some(p) = resp.hover_pos()
         {
             let (o, d) = sim.view.cam.ray((p - rect.min).to_pos2(), rect.size());
             if let Some((point, v)) = f.sample(k, scale, o, d, clip) {
-                label(&painter, t, p + vec2(13., 14.), &format!("{} {unit}", number(v)), t.text);
+                label(&painter, t, p + vec2(13., 14.), &say(v), t.text);
                 if resp.clicked() {
                     sim.sample = Some((point, v));
                 }
             }
         }
         if let Some((point, v)) = sim.sample {
-            let pin = stage.center_bottom() - vec2(0., 178.);
-            let text = format!("{name}  ·  {} {unit}", number(v));
+            let pin = pos2(free.center().x, free.bottom() - 12.);
+            let text = format!("{name}  ·  {}", say(v));
             if widgets::Pill::new(&text).icon_right(icons::ARROW_UP_RIGHT).show_at(ui, pin, Align2::CENTER_CENTER).clicked() {
-                let case = sim.study.current.as_ref().map(|r| r.case.as_str()).unwrap_or_default();
-                *ask = Some(format!(
-                    "Explain the {name} reading of {} {unit} at ({:.2}, {:.2}, {:.2}) mm in case {case} and suggest improvements.",
-                    number(v),
-                    point.x,
-                    point.y,
-                    point.z
-                ));
+                let case = sim.study.current.as_ref().map(|r| format!(" in the {} case", answers::lower(&answers::case_name(&r.case)))).unwrap_or_default();
+                *ask = Some(format!("Explain the {} reading of {} at ({:.2}, {:.2}, {:.2}) mm{case} and suggest improvements.", answers::lower(name), say(v), point.x, point.y, point.z));
             }
             if widgets::IconBtn::new(icons::X).size(26.).bg(t.surface).show(ui, pin + vec2(132., 0.), "clear-sample").clicked() {
                 sim.sample = None;
             }
         }
-        legend(ui, stage, t, sim, min, max);
     } else if let Some(b) = b {
         if hovered
             && let Some(p) = resp.hover_pos()
@@ -285,7 +379,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Th
         {
             let text = format!("{} · {} · {} mm²", part.face_name(face), f.surface, trim(f.area));
             let mut probe =
-                widgets::child(ui, Rect::from_center_size(rect.center_bottom() - vec2(0., 32.), vec2((rect.width() - 24.).min(390.), 42.)), "probe");
+                widgets::child(ui, Rect::from_center_size(pos2(free.center().x, at.free.bottom() - 32.), vec2((free.width() - 24.).min(390.), 42.)), "probe");
             probe.horizontal_centered(|ui| {
                 if ui.button("×").clicked() {
                     sim.probe = None;
@@ -295,96 +389,412 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Th
                     .on_hover_cursor(CursorIcon::PointingHand)
                     .clicked()
                 {
-                    *ask = Some(format!("About {} on this design: ", part.face_name(face)));
+                    *ask = Some(format!("About the {}: ", answers::lower(&part.face_name(face))));
                 }
             });
         }
     }
-    toolbar(ui, stage, sim, t, (lo, hi), &picture(sim, frame, field_on));
+    if legend_k > 0. {
+        legend(ui, t, sim, at.free, legend_k);
+    }
+    toolbar(ui, rect, at, sim, t, (lo, hi), &hint(sim), field_on && !heat);
 }
 
-/// What the picture shows, in the corner.
-fn picture(sim: &Sim, frame: &Frame<'_>, field_on: bool) -> String {
-    let part = sim.study.current.as_ref().map(|r| r.part.as_str()).or_else(|| frame.choices.get(sim.choice).map(|c| c.1));
-    let it = part.filter(|_| frame.build.parts.len() > 1).map_or("it".into(), |p| format!("the {}", p.replace('_', " ")));
-    if sim.picking() {
-        return "Click a face".into();
-    }
-    if field_on {
-        return if sim.metric == 0 { format!("Where {it} is stressed") } else { format!("How far {it} bends") };
-    }
-    match sim.page {
-        Page::Group(answers::Group::Strength) if sim.study.busy() => "Solving…".into(),
-        Page::Group(answers::Group::Printability) if sim.below => "Where it needs support".into(),
-        _ => runs::pretty(frame.build.design.as_ref().map(|d| d.0.as_str()).unwrap_or(&frame.project.title)),
-    }
+/// The legend's height, with the controls for how it bends folded, and what those take.
+const LEGEND: f32 = 97.;
+const CONTROLS: f32 = 45.;
+
+/// The moment (seconds, or a share of the load) `k` of the way through what a study follows: what
+/// warms does most of it at first, so that is shown slower.
+fn moment(f: &field::Field, k: f32) -> f32 {
+    f.lasts() * if f.kind == field::Kind::Warming { k * k } else { k }
 }
 
-fn legend(ui: &mut Ui, rect: Rect, t: &Theme, sim: &mut Sim, min: f32, max: f32) {
-    let (name, unit) = field::METRICS[sim.metric];
-    let p = ui.painter().clone();
-    if !sim.details {
-        let card = Rect::from_center_size(rect.center_bottom() - vec2(0., 48.), vec2((rect.width() - 32.).min(280.), 58.));
-        widgets::shadows(&p, card, widgets::cr(14.), &t.shadow_sm());
-        widgets::backdrop_blur(&p, card, 14., 14.);
-        p.rect(card, 14., t.raised, Stroke::new(1., t.line), egui::StrokeKind::Inside);
-        let inner = card.shrink2(vec2(16., 13.));
-        ramp(&p, Rect::from_min_size(inner.min, vec2(inner.width(), 8.)));
-        let (low, high) = if sim.metric == 0 { ("Barely stressed", "Most stressed") } else { ("Barely moves", "Moves most") };
-        p.text(inner.left_bottom(), Align2::LEFT_BOTTOM, low, sans(12., 500), t.text2);
-        p.text(inner.right_bottom(), Align2::RIGHT_BOTTOM, high, sans(12., 500), t.text2);
+/// A hole to cut, as a line round it on the side it is seen from.
+fn ring(p: &egui::Painter, project: &impl Fn(Vec3) -> Option<Pos2>, eye: Vec3, h: &study::Hole, k: f32, picked: bool) {
+    let way = (h.ends[0] - h.ends[1]).normalize_or(Vec3::Z);
+    let mid = if way.dot(eye) >= 0. { h.ends[0] } else { h.ends[1] };
+    let (s, t) = way.any_orthonormal_pair();
+    let round: Option<Vec<Pos2>> = (0..48).map(|i| (i as f32 / 48. * std::f32::consts::TAU).sin_cos()).map(|(y, x)| project(mid + h.r * (x * s + y * t))).collect();
+    let Some(round) = round else { return };
+    p.add(Shape::convex_polygon(round.clone(), Color32::from_white_alpha(((if picked { 70. } else { 26. }) * k) as u8), Stroke::NONE));
+    p.add(Shape::closed_line(round.clone(), Stroke::new(4., Color32::from_black_alpha((90. * k) as u8))));
+    p.add(Shape::closed_line(round, Stroke::new(2., Color32::from_white_alpha((255. * k) as u8))));
+}
+
+/// The part of the view a mark may be in: all of it but what the card and the legend cover.
+fn at_free(rect: Rect, free: Rect) -> Rect {
+    Rect::from_min_max(rect.min, pos2(free.right().max(rect.left()), free.bottom() + 12.))
+}
+
+/// Point the camera: at the whole model at first and when what is shown changes, and at a place
+/// that was picked. It glides there; a hand on the view stops it.
+#[allow(clippy::too_many_arguments)]
+fn aim(ui: &Ui, sim: &mut Sim, resp: &egui::Response, (lo, hi): (Vec3, Vec3), size: egui::Vec2, free: Rect, below: bool, turned: bool) {
+    let now = widgets::now(ui);
+    let mut all = sim.view.cam;
+    if !sim.view.fitted || turned {
+        all = Camera { fov: 9., ..Camera::iso() };
+        if below {
+            all.pitch = -all.pitch;
+        }
+    }
+    // (With little room, more of it for the marks.)
+    all.fit_in(lo, hi, size, free, if free.height() < 260. { 1.25 } else { 1.12 });
+    if !sim.view.fitted {
+        sim.view.cam = all;
+        sim.view.fitted = true;
+        sim.refit = false;
+        sim.look = None;
+        sim.tween = None;
         return;
     }
-    let card = Rect::from_center_size(rect.center_bottom() - vec2(0., 85.), vec2((rect.width() - 32.).min(330.), 130.));
-    widgets::shadows(&p, card, widgets::cr(14.), &t.shadow_sm());
-    widgets::backdrop_blur(&p, card, 14., 14.);
-    p.rect(card, 14., t.raised, Stroke::new(1., t.line), egui::StrokeKind::Inside);
-    let inner = card.shrink2(vec2(16., 13.));
-    p.text(inner.min, Align2::LEFT_TOP, name, sans(13., 650), t.text);
-    p.text(inner.right_top(), Align2::RIGHT_TOP, unit, sans(12., 500), t.text2);
-    let bar = Rect::from_min_size(inner.min + vec2(0., 25.), vec2(inner.width(), 9.));
-    ramp(&p, bar);
-    for (a, align) in [(0., Align2::LEFT_TOP), (0.5, Align2::CENTER_TOP), (1., Align2::RIGHT_TOP)] {
-        let value = min + (max - min) * a;
-        let value = if value.abs() < (max - min) * 0.0001 { 0. } else { value };
-        p.text(bar.left_bottom() + vec2(a * bar.width(), 6.), align, number(value), mono(11., 500), t.text2);
+    let glide = |sim: &mut Sim, to: Camera| {
+        sim.view.stop_tween();
+        sim.tween = Some((now, sim.view.cam, to));
+    };
+    if std::mem::take(&mut sim.refit) {
+        glide(sim, all);
     }
-    widgets::hline(&p, inner.left(), inner.right(), inner.top() + 64., t.line2);
-    let center = inner.center_bottom() - vec2(0., 14.);
-    let play = pos2(inner.left() + 15., center.y);
-    if widgets::IconBtn::new(if sim.playing { icons::PAUSE } else { icons::PLAY })
-        .size(30.)
-        .icon_size(15.)
-        .bg(t.accent)
-        .hover_bg(t.accent_hover)
-        .color(t.on_accent)
-        .show(ui, play, "play")
-        .on_hover_text("Animate deformation")
-        .clicked()
+    if let Some(near) = sim.look.take()
+        && let Some(s) = sim.spots.get(sim.spot)
     {
-        sim.playing = !sim.playing;
-        sim.phase = (1. - 2. * sim.fraction).acos() / std::f32::consts::TAU;
+        let mut to = sim.tween.map_or(sim.view.cam, |t| t.2);
+        // Seen from its own side when it faces away.
+        if s.normal.dot(to.dir()) < if near { 0.35 } else { 0.1 } {
+            let d = (s.normal * 1.1 + to.dir() * 0.7).normalize_or(to.dir());
+            to.yaw = d.y.atan2(d.x);
+            to.pitch = d.z.clamp(-1., 1.).asin().clamp(-1.5, 1.5);
+        }
+        if near {
+            sim.near = true;
+            to.target = s.at;
+            to.dist = all.dist * 0.42;
+        }
+        if to != sim.view.cam {
+            glide(sim, to);
+        }
     }
-    let reset = pos2(inner.right() - 14., center.y);
-    let slider = Rect::from_min_max(pos2(play.x + 32., center.y - 14.), pos2(reset.x - 32., center.y + 14.));
-    track(ui, t, slider, "deformation", &mut sim.fraction, 0., 1., &mut sim.playing);
-    if widgets::IconBtn::new(icons::ROTATE_CCW).size(30.).icon_size(15.).show(ui, reset, "reset").on_hover_text("Reset deformation").clicked() {
-        sim.playing = false;
-        sim.fraction = 0.;
+    if resp.dragged() || (resp.hovered() && ui.input(crate::viewer::gesturing)) {
+        sim.tween = None;
     }
+    if let Some((since, from, to)) = sim.tween {
+        let k = widgets::elapsed(ui.ctx(), since) / GLIDE;
+        sim.view.cam = glide_at(&from, &to, k.min(1.));
+        if k >= 1. {
+            sim.tween = None;
+        } else {
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+/// Something that holds a part: its middle, and for a hole the way through it and how deep.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Hold {
+    mid: Vec3,
+    through: Vec3,
+}
+
+impl Hold {
+    /// Its middle, or the middle of the end of a hole that is toward the eye.
+    fn mouth(&self, dir: Vec3) -> Vec3 {
+        self.mid + self.through * self.through.dot(dir).signum()
+    }
+}
+
+/// Each thing that holds a part: every hole of a set, each face of its own.
+fn holds(b: &Build, c: &Case, part: &str) -> Vec<Hold> {
+    let Some(p) = b.part(part) else { return Vec::new() };
+    #[derive(Default)]
+    struct Sum {
+        mid: Vec3,
+        area: f32,
+        normal: Vec3,
+        square: Vec3,
+        ends: Option<(Vec3, Vec3)>,
+    }
+    // By the feature and which copy of it: a hole's bore and its countersink are one.
+    let mut of: Vec<((&str, u32), Sum)> = Vec::new();
+    for s in c.supports.iter().filter(|s| s.part == part) {
+        for (tri, face) in p.tris.iter().zip(&p.tri_face).filter(|(_, f)| s.faces.face_of.iter().any(|x| *x as u32 == **f)) {
+            let Some(f) = p.faces.get(*face as usize) else { continue };
+            let key = (f.feature.as_str(), f.instance);
+            let i = of.iter().position(|x| x.0 == key).unwrap_or_else(|| {
+                of.push((key, Sum::default()));
+                of.len() - 1
+            });
+            let sum = &mut of[i].1;
+            let cross = (tri[1] - tri[0]).cross(tri[2] - tri[0]) / 2.;
+            let area = cross.length();
+            let n = cross.normalize_or_zero();
+            sum.mid += (tri[0] + tri[1] + tri[2]) / 3. * area;
+            sum.area += area;
+            sum.normal += cross;
+            sum.square += n * n * area;
+            let (lo, hi) = sum.ends.unwrap_or((tri[0], tri[0]));
+            sum.ends = Some(tri.iter().fold((lo, hi), |(lo, hi), v| (lo.min(*v), hi.max(*v))));
+        }
+    }
+    let hold = |s: Sum| {
+        let mid = s.mid / s.area;
+        let (lo, hi) = s.ends.unwrap_or((mid, mid));
+        // A bore faces every way but along its axis. (A flat face is held where it is.)
+        let flat = s.normal.length() > 0.9 * s.area;
+        let axis = (0..3).min_by(|a, b| s.square[*a].total_cmp(&s.square[*b])).unwrap_or(0);
+        let mut through = Vec3::ZERO;
+        if !flat {
+            through[axis] = (hi - lo)[axis] / 2.;
+        }
+        Hold { mid: if flat { mid } else { (lo + hi) / 2. }, through }
+    };
+    of.into_iter().map(|x| x.1).filter(|s| s.area > 0.).map(hold).collect()
+}
+
+/// Whether the model is in front of a point, by more than the point's own feature is deep.
+fn hidden(b: &Build, cam: &Camera, at: Vec3, clip: Option<(Vec3, f32)>) -> bool {
+    let dir = cam.dir();
+    let size = b.parts.iter().map(|p| (p.hi - p.lo).length()).fold(0., f32::max);
+    let from = at + dir * size * 3.;
+    b.parts.iter().any(|p| p.tris.iter().any(|t| intersection(*t, from, -dir, clip).is_some_and(|(d, ..)| d < size * 3. - size * 0.06)))
+}
+
+/// Held here: a lock on a dark round.
+fn badge(ui: &Ui, t: &Theme, at: Pos2, k: f32) {
+    let p = ui.painter();
+    let r = 14.5 * (0.8 + 0.2 * k);
+    let sh: Vec<_> = t.shadow_sm().into_iter().map(|s| egui::Shadow { color: alpha(s.color, k), ..s }).collect();
+    widgets::shadows(p, Rect::from_center_size(at, vec2(2. * r, 2. * r)), widgets::cr(r), &sh);
+    p.circle(at, r, alpha(t.surface, 0.94 * k), Stroke::new(1., alpha(t.line2, k)));
+    icons::paint(p, icons::LOCK, at, 14., alpha(t.text, k));
+}
+
+/// A dot on the model and its reading on a line beside it. Returns whether the reading was
+/// clicked.
+fn callout(ui: &mut Ui, t: &Theme, at: Pos2, text: &str, k: f32, free: Rect, taken: &[Rect]) -> bool {
+    let g = widgets::galley(ui, text, sans(13., 600), alpha(t.text, k));
+    let size = vec2(g.size().x + 47., 30.);
+    // Up and to the right, unless that is off the view or over another mark.
+    let place = |(way, up): (f32, f32)| {
+        let end = at + vec2(58. * way, up);
+        Rect::from_center_size(end + vec2(size.x / 2. * way, 0.), size)
+    };
+    let ways = [(1., -88.), (1., -44.), (-1., -88.), (1., 60.), (-1., -44.), (-1., 60.), (1., -150.), (-1., -150.)];
+    let room = Rect::from_min_max(free.min + vec2(8., 58.), free.max - vec2(8., 8.));
+    let clear = |w: &(f32, f32)| {
+        let r = place(*w);
+        room.contains_rect(r) && !taken.iter().any(|t| t.intersects(r.expand(4.)))
+    };
+    // It stays where it is while that will do, and glides to another.
+    let id = ui.scope_id().with("callout-way");
+    let kept = ui.data(|d| d.get_temp::<(f32, f32)>(id)).filter(clear);
+    let (way, up) = kept.or_else(|| ways.into_iter().find(clear)).unwrap_or(ways[0]);
+    ui.data_mut(|d| d.insert_temp(id, (way, up)));
+    let side = widgets::tween(ui.ctx(), id.with("side"), way, 0.32, widgets::ease);
+    let up = widgets::tween(ui.ctx(), id.with("up"), up, 0.32, widgets::ease);
+    let elbow = at + vec2(37. * side, up) * k;
+    let end = elbow + vec2(21. * side * k, 0.);
+    let r = Rect::from_center_size(end + vec2(size.x / 2. * side, 0.), size);
+    let p = ui.painter().clone();
+    // A dark edge under the line keeps it clear of the colours.
+    p.add(Shape::line(vec![at, elbow, end], Stroke::new(3., Color32::from_black_alpha((60. * k) as u8))));
+    p.add(Shape::line(vec![at, elbow, end], Stroke::new(1.25, alpha(if t.dark { t.text } else { t.surface }, k))));
+    p.circle(at, 5.5, alpha(hex(0x1b1c1f), k), Stroke::new(2.25, alpha(Color32::WHITE, k)));
+    let sh: Vec<_> = t.shadow_sm().into_iter().map(|s| egui::Shadow { color: alpha(s.color, k), ..s }).collect();
+    widgets::shadows(&p, r, widgets::cr(15.), &sh);
+    widgets::backdrop_blur(&p, r, 15., 12.);
+    let resp = ui.interact(r, ui.scope_id().with("callout"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    let lit = widgets::hover_css(ui, &resp);
+    p.rect(r, 15., alpha(lerp_color(t.raised, t.bg3, lit), k), Stroke::new(1., alpha(t.line2, k)), egui::StrokeKind::Inside);
+    icons::paint(&p, icons::FOCUS, r.left_center() + vec2(18., 0.), 13.5, alpha(t.text, k));
+    widgets::put(&p, r.left_center() + vec2(32., 0.), Align2::LEFT_CENTER, g);
+    resp.on_hover_text("Go to it").clicked()
+}
+
+/// What the view is waiting for, beside the tools.
+fn hint(sim: &Sim) -> Option<&'static str> {
+    if sim.picking() {
+        return Some("Click a face on the model");
+    }
+    (sim.source.is_some() && sim.study.busy()).then_some("Solving…")
+}
+
+/// The scale the colours are on: what they show, picked from a list, its ticks, and under those
+/// the controls for how it bends.
+fn legend(ui: &mut Ui, t: &Theme, sim: &mut Sim, free: Rect, k: f32) {
+    let ctx = ui.ctx().clone();
+    let id = ui.scope_id().with("legend");
+    let kind = sim.study.result.as_ref().map(|f| f.kind).unwrap_or_default();
+    let plays = kind.plays();
+    let bends = matches!(kind, field::Kind::Stress | field::Kind::Hot | field::Kind::Holds);
+    let more = widgets::anim(ui, id.with("bend"), bends || plays, 0.28);
+    let size = vec2((free.width() - 28.).min(360.), LEGEND + CONTROLS * more);
+    let card = Rect::from_min_size(pos2(free.center().x - size.x / 2., free.bottom() - 14. - size.y + 12. * (1. - k)), size);
+    let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(card).id_salt("legend"));
+    lui.multiply_opacity(k);
+    let ui = &mut lui;
+    let p = ui.painter().clone();
+    widgets::card_blur(&p, card, 18., t.raised, Some(t.line), &t.shadow(), 12.);
+    ui.interact(card, id.with("cover"), Sense::click_and_drag());
+    let inner = card.shrink2(vec2(18., 0.));
+    let y = card.top() + 27.;
+
+    // What it shows.
+    let (name, unit) = (sim.metric.name(), sim.metric.unit());
+    // (Some have several things to show, others one.)
+    let metrics = sim.study.result.as_ref().filter(|_| sim.metric != field::Metric::Wear).map(|f| f.metrics()).unwrap_or_default();
+    let choose = metrics.len() > 1;
+    sim.metric_open &= choose;
+    let w = widgets::text_width(ui, name, sans(13.5, 600));
+    let r = Rect::from_min_max(pos2(inner.left() - 9., y - 15.), pos2(inner.left() + 23. + w + 29., y + 15.));
+    let resp = ui.interact(r, id.with("metric"), if choose { Sense::click() } else { Sense::hover() });
+    if choose {
+        resp.clone().on_hover_cursor(CursorIcon::PointingHand);
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, name));
+    }
+    let lit = if choose { widgets::hover_css(ui, &resp) } else { 0. };
+    p.rect_filled(r, 10., alpha(t.bg2, lit.max(if sim.metric_open { 1. } else { 0. })));
+    icons::paint(&p, if sim.metric == field::Metric::Temperature { icons::THERMOMETER } else { icons::LAYERS }, pos2(inner.left() + 7.5, y), 15., t.text);
+    p.text(pos2(inner.left() + 23., y), Align2::LEFT_CENTER, name, sans(13.5, 600), t.text);
+    if choose {
+        panel::chevron(ui, t, pos2(r.right() - 15., y), sim.metric_open, lit, "metric");
+    }
+    if resp.clicked() {
+        sim.metric_open = !sim.metric_open;
+    } else if sim.metric_open && ui.input(|i| i.pointer.any_pressed()) && !ui.rect_contains_pointer(r) && !ui.rect_contains_pointer(menu_rect(card, metrics.len())) {
+        sim.metric_open = false;
+    }
+    let button = |ui: &mut Ui, x: f32, icon: &'static str, on: bool, salt: &str, tip: &str| {
+        let r = Rect::from_center_size(pos2(x, y), vec2(30., 30.));
+        let resp = ui.interact(r, id.with(salt), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        let lit = widgets::hover_css(ui, &resp);
+        let on = widgets::anim(ui, resp.id.with("on"), on, 0.2);
+        ui.painter().rect_filled(r, 10., alpha(t.bg2, lit.max(on)));
+        icons::paint(ui.painter(), icon, r.center(), 15., lerp_color(t.text2, t.text, lit.max(on)));
+        resp.on_hover_text(tip).clicked()
+    };
+    if button(ui, inner.right() - 7., icons::CROSSHAIR, false, "peak", "Go to where it is highest") {
+        sim.spot = 0;
+        sim.at_peaks();
+        sim.look = Some(true);
+    }
+
+    // The scale. Its numbers run to a new range.
+    let bar = Rect::from_min_size(pos2(inner.left(), card.top() + 52.), vec2(inner.width(), 7.));
+    ramp(&p, bar);
+    let (min, max) = sim.study.result.as_ref().map_or((0., 0.), |f| f.scale(sim.metric));
+    let min = if min < 0.004 * max { 0. } else { min };
+    let max = widgets::tween(&ctx, id.with("max"), max, 0.45, widgets::ease);
+    for i in 0..5 {
+        let a = i as f32 / 4.;
+        let v = answers::figures((min + (max - min) * a) as f64);
+        let (text, align) = match i {
+            0 => (v, Align2::LEFT_TOP),
+            4 => (if unit == "%" { format!("{v}%") } else { format!("{v} {unit}") }, Align2::RIGHT_TOP),
+            _ => (v, Align2::CENTER_TOP),
+        };
+        // (The last label is longer than the others: they make room for it.)
+        let x = inner.left() + a * inner.width() - if i == 3 { 8. } else { 0. };
+        p.text(pos2(x, bar.bottom() + 7.), align, text, sans(11.5, 500), t.text2);
+    }
+
+    // How it bends: played, held part way, and drawn larger than it is.
+    if more > 0. {
+        let mut b = ui.new_child(egui::UiBuilder::new().max_rect(card).id_salt("bend"));
+        b.set_clip_rect(card.intersect(ui.clip_rect()));
+        b.multiply_opacity(more);
+        let ui = &mut b;
+        let y = card.top() + LEGEND + 20.;
+        widgets::hline(ui.painter(), inner.left(), inner.right(), card.top() + LEGEND - 1., t.line);
+        let play = pos2(inner.left() + 14., y);
+        let start = match kind {
+            field::Kind::Rings => "Let it swing",
+            field::Kind::Warming => "Play it from the start",
+            field::Kind::Bends => "Push it again",
+            _ => "Bend it back and forth",
+        };
+        let (icon, tip) = if sim.playing { (icons::PAUSE, "Pause") } else { (icons::PLAY, start) };
+        if widgets::IconBtn::new(icon).size(28.).icon_size(13.).bg(t.accent).hover_bg(t.accent_hover).color(t.on_accent).show(ui, play, "play").on_hover_text(tip).clicked() {
+            sim.playing = !sim.playing;
+            match kind {
+                field::Kind::Rings => {}
+                k if k.runs() => sim.fraction = if sim.fraction >= 1. { 0. } else { sim.fraction },
+                _ => sim.phase = (1. - 2. * sim.fraction).acos() / std::f32::consts::TAU,
+            }
+        }
+        let times = Rect::from_min_max(pos2(inner.right() - 52., y - 13.), pos2(inner.right(), y + 13.));
+        let slider = Rect::from_min_max(pos2(play.x + 27., y - 14.), pos2(times.left() - 16., y + 14.));
+        if plays && let Some(f) = &sim.study.result {
+            // Through it, or for what swings how far it is drawn to.
+            let said = match kind {
+                field::Kind::Rings => sim.spots.get(sim.spot).map(|s| s.value.clone()).unwrap_or_default(),
+                field::Kind::Warming => study::time(moment(f, sim.fraction) as f64),
+                _ => format!("{} mm", answers::bend(f.move_of(f.peaks[1]).length() as f64)),
+            };
+            let g = widgets::galley(ui, said, sans(12.5, 600), t.text);
+            let slider = slider.with_max_x(inner.right() - 78.);
+            widgets::put(ui.painter(), pos2(inner.right(), y), Align2::RIGHT_CENTER, g);
+            if kind == field::Kind::Rings {
+                let mut still = false;
+                track(ui, t, slider, "swing", &mut sim.amplification, 0.2, 2., &mut still).on_hover_text("How far it is drawn to swing");
+            } else {
+                track(ui, t, slider, "through", &mut sim.fraction, 0., 1., &mut sim.playing);
+            }
+        } else {
+            track(ui, t, slider, "deformation", &mut sim.fraction, 0., 1., &mut sim.playing);
+            ui.put(times, egui::DragValue::new(&mut sim.amplification).range(1.0..=1000.).speed(0.1).max_decimals(1).suffix("×")).on_hover_text("Draw the bending this many times larger");
+        }
+    }
+
+    menu(ui, t, sim, card, id, &metrics);
+}
+
+/// The list of what the colours can show, over the legend.
+fn menu(ui: &mut Ui, t: &Theme, sim: &mut Sim, card: Rect, id: Id, metrics: &[field::Metric]) {
+    if let Some(k) = widgets::transition(&ui.ctx().clone(), id.with("menu"), sim.metric_open, 0.18, widgets::cubic_out) {
+        let r = menu_rect(card, metrics.len()).translate(vec2(0., 6. * (1. - k)));
+        let mut m = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt("metric-menu"));
+        m.multiply_opacity(k);
+        let ui = &mut m;
+        widgets::card_blur(ui.painter(), r, 14., t.raised, Some(t.line2), &t.shadow(), 12.);
+        ui.interact(r, id.with("menu-cover"), Sense::click_and_drag());
+        for (i, metric) in metrics.iter().copied().enumerate() {
+            let row = Rect::from_min_size(r.min + vec2(5., 5. + 34. * i as f32), vec2(r.width() - 10., 34.));
+            let resp = ui.interact(row, id.with(("metric", i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+            let lit = widgets::hover_css(ui, &resp);
+            ui.painter().rect_filled(row, 10., alpha(t.bg2, lit));
+            ui.painter().text(row.left_center() + vec2(11., 0.), Align2::LEFT_CENTER, metric.name(), sans(13., 560), t.text);
+            if sim.metric == metric {
+                icons::paint(ui.painter(), icons::CHECK, row.right_center() - vec2(15., 0.), 14., t.text);
+            }
+            if resp.clicked() && sim.metric_open {
+                sim.metric = metric;
+                sim.sample = None;
+                sim.selected = None;
+                sim.metric_open = false;
+            }
+        }
+    }
+}
+
+/// Where the legend's list opens.
+fn menu_rect(card: Rect, rows: usize) -> Rect {
+    let h = 10. + 34. * rows as f32;
+    Rect::from_min_size(pos2(card.left(), card.top() - 8. - h), vec2(188., h))
 }
 
 /// The palette as a bar, low to high.
 fn ramp(p: &egui::Painter, bar: Rect) {
     let mut mesh = Mesh::default();
-    for i in 0..=5 {
-        let x = i as f32 / 5.;
-        let pos = bar.left_center() + vec2(4.5 + x * (bar.width() - 9.), 0.);
+    let (last, h) = (field::STOPS.len() as u32 - 1, bar.height() / 2.);
+    for i in 0..=last {
+        let x = i as f32 / last as f32;
+        let pos = bar.left_center() + vec2(h + x * (bar.width() - 2. * h), 0.);
         let color = field::palette(x);
-        mesh.colored_vertex(pos - vec2(0., 4.5), color);
-        mesh.colored_vertex(pos + vec2(0., 4.5), color);
-        if i == 0 || i == 5 {
-            p.circle_filled(pos, 4.5, color);
+        mesh.colored_vertex(pos - vec2(0., h), color);
+        mesh.colored_vertex(pos + vec2(0., h), color);
+        if i == 0 || i == last {
+            p.circle_filled(pos, h, color);
         }
         if i > 0 {
             let j = i * 2;
@@ -412,34 +822,59 @@ pub(crate) fn track(ui: &mut Ui, t: &Theme, r: Rect, id: &str, value: &mut f32, 
     drag.on_hover_text(format!("{percent:.0}%"))
 }
 
-fn toolbar(ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Theme, bounds: (Vec3, Vec3), picture: &str) {
+#[allow(clippy::too_many_arguments)]
+fn toolbar(ui: &mut Ui, rect: Rect, at: &Place, sim: &mut Sim, t: &Theme, bounds: (Vec3, Vec3), hint: &Option<&'static str>, field_on: bool) {
     let top = rect.min + vec2(16., 16.);
-    // The tools and the view cube keep their room; the words give way.
-    let g = widgets::galley_elide(ui, picture, sans(13., 560), t.text, (rect.width() - 260.).max(60.));
-    let words = Rect::from_min_size(top, vec2(g.size().x + 26., 34.));
-    let p = ui.painter().clone();
-    widgets::shadows(&p, words, widgets::cr(14.), &t.shadow_sm());
-    widgets::backdrop_blur(&p, words, 14., 12.);
-    p.rect(words, 14., t.raised, Stroke::new(1., t.line), egui::StrokeKind::Inside);
-    widgets::put(&p, words.center(), Align2::CENTER_CENTER, g);
-    // The same tools pill as the model view's, beside the words.
+    // The same tools pill as the model view's. Over the colours, the mesh is the one solved.
+    let mesh = if field_on { !sim.hide_mesh } else { sim.wire };
     let tools = [
-        Some((icons::GRID3_X3, sim.wire, if sim.wire { "Hide mesh" } else { "Show mesh" })),
+        Some((icons::GRID3_X3, mesh && !field_on, if mesh { "Hide mesh" } else { "Show mesh" })),
         Some((icons::SCISSORS, sim.section.is_some(), if sim.section.is_some() { "Remove section" } else { "Section view" })),
+        Some((icons::MAXIMIZE, false, "Fit in view")),
     ];
-    let at = pos2(words.right() + 8., words.center().y - 17.);
-    match crate::model_view::tools_pill(ui, t, at, 0.0, &tools, "sim-tools").1 {
+    let (pill, clicked) = crate::model_view::tools_pill(ui, t, top, 0.0, &tools, "sim-tools");
+    match clicked {
+        Some(0) if field_on => sim.hide_mesh = !sim.hide_mesh,
         Some(0) => sim.wire = !sim.wire,
         Some(1) => sim.section = if sim.section.is_some() { None } else { Some(crate::model_view::Section::default()) },
+        Some(2) => sim.refit = true,
         _ => {}
     }
-    // The section card, centred under the toolbar as in the model view.
-    crate::model_view::section_overlay(ui, t, rect, rect.top() + 16. + 34. + 10., &mut sim.section, &mut sim.section_last, bounds);
-    if let Some(face) =
-        view_cube(ui, &mut sim.view.cam, rect.right_top() + vec2(-62., if rect.width() < 365. { 108. } else { 60. }), t, &mut sim.cube_drag, &mut sim.tween)
+    // What the view waits for, for as long as it does.
+    let id = ui.scope_id().with("sim-hint");
+    let last = ui.data_mut(|d| {
+        if let Some(h) = hint {
+            d.insert_temp(id, *h);
+        }
+        d.get_temp::<&'static str>(id)
+    });
+    if let Some(k) = widgets::transition(ui.ctx(), id, hint.is_some(), 0.2, widgets::cubic_out)
+        && let Some(said) = last
     {
+        let busy = said.ends_with('…');
+        let g = widgets::galley(ui, said, sans(12.5, 560), alpha(t.text, k));
+        let r = Rect::from_min_size(pos2(pill.right() + 8. - 5. * (1. - k), pill.top()), vec2(g.size().x + if busy { 46. } else { 28. }, 34.));
+        let p = ui.painter().clone();
+        let sh: Vec<_> = t.shadow_sm().into_iter().map(|s| egui::Shadow { color: alpha(s.color, k), ..s }).collect();
+        widgets::shadows(&p, r, widgets::cr(17.), &sh);
+        p.rect_filled(r, 17., alpha(t.raised, k));
+        if busy {
+            widgets::spinner(ui, r.left_center() + vec2(18., 0.), 13., alpha(t.text2, k));
+        }
+        widgets::put(&p, r.right_center() - vec2(14., 0.), Align2::RIGHT_CENTER, g);
+    }
+    // The section card, centred under the toolbar as in the model view.
+    crate::model_view::section_overlay(ui, t, at.free, rect.top() + 16. + 34. + 10., &mut sim.section, &mut sim.section_last, bounds);
+    // The cube is beside the card, and under it when that is folded to its top line.
+    if at.free.width() < 330. {
+        return;
+    }
+    let corner = at.cube(rect);
+    if let Some(face) = view_cube(ui, &mut sim.view.cam, corner, t, &mut sim.cube_drag, &mut sim.tween) {
+        let mut to = sim.view.cam;
+        to.face(face);
         sim.view.stop_tween();
-        sim.view.cam.face(face);
+        sim.tween = Some((widgets::now(ui), sim.view.cam, to));
     }
 }
 
@@ -459,22 +894,17 @@ fn pick(b: &Build, o: Vec3, d: Vec3, clip: Option<(Vec3, f32)>) -> Option<(usize
     best
 }
 fn arrow(p: &egui::Painter, from: Pos2, to: Pos2, col: Color32, w: f32) {
-    p.line_segment([from, to], Stroke::new(w, col));
     let d = (to - from).normalized();
+    p.line_segment([from, to - d * 9.], Stroke::new(w, col));
     let n = vec2(-d.y, d.x);
-    p.add(Shape::convex_polygon(vec![to, to - d * 9.0 + n * 4.5, to - d * 9.0 - n * 4.5], col, Stroke::NONE));
+    p.add(Shape::convex_polygon(vec![to, to - d * 11.0 + n * 5.5, to - d * 11.0 - n * 5.5], col, Stroke::NONE));
 }
 
 fn label(p: &egui::Painter, t: &Theme, at: Pos2, text: &str, col: Color32) {
-    let peak = text.starts_with("Peak ");
     let g = p.layout_no_wrap(text.into(), sans(11.5, 600), col);
     let size = g.size() + vec2(18., 10.);
     let bounds = p.clip_rect().shrink(6.);
-    let origin = if peak { at - vec2(size.x / 2., size.y + 13.) } else { at };
-    let r = Rect::from_min_size(origin.min(bounds.max - size).max(bounds.min), size);
-    if peak {
-        p.line_segment([at - vec2(0., 5.), r.center_bottom()], Stroke::new(1.5, t.text2));
-    }
+    let r = Rect::from_min_size(at.min(bounds.max - size).max(bounds.min), size);
     widgets::shadows(p, r, widgets::cr(10.), &t.shadow_sm());
     p.rect(r, 10., t.surface, Stroke::new(1., t.line), egui::StrokeKind::Inside);
     p.galley(r.min + vec2(9., 5.), g, col);

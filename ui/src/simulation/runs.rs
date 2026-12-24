@@ -18,8 +18,20 @@ pub struct Run {
     pub case: String,
     pub fine: bool,
     pub peaks: [f32; 2],
+    /// Which way the engine worked it out (see [`ENGINE`]).
+    #[serde(default)]
+    pub engine: u32,
 }
+/// Moves on when the engine's answers for the same design change. (2: walls and infill.)
+pub const ENGINE: u32 = 2;
 impl Run {
+    pub fn of_heat(revision: &str, case: &str, field: &Field) -> Run {
+        Run { id: now(), revision: revision.into(), part: String::new(), case: case.into(), fine: false, peaks: field.range.map(|r| r.1), engine: ENGINE }
+    }
+    /// It says what the design of `revision` is like now.
+    pub fn holds_for(&self, revision: &str) -> bool {
+        self.revision == revision && self.engine == ENGINE
+    }
     pub fn title(&self) -> String {
         format!("{} · {} FEA", pretty(&self.case), if self.fine { "Fine" } else { "Standard" })
     }
@@ -48,6 +60,9 @@ impl Run {
         }
         Ok(field)
     }
+}
+fn now() -> u128 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()
 }
 pub fn pretty(name: &str) -> String {
     let mut label = name.replace('_', " ");
@@ -90,7 +105,7 @@ impl Archive {
         Self { entries, dir, revision: revision.into() }
     }
     pub fn latest(&self, part: &str, case: &str) -> Option<&Run> {
-        self.entries.iter().find(|r| r.revision == self.revision && r.part == part && r.case == case)
+        self.entries.iter().find(|r| r.holds_for(&self.revision) && r.part == part && r.case == case)
     }
 }
 
@@ -102,8 +117,7 @@ pub struct Snapshot {
 impl Snapshot {
     pub fn solve(model: &ploceus_eval::Model, part: String, case: String, fine: bool, dir: &Path, revision: String) -> Result<Self, String> {
         let field = Field::solve(model, &part, &case, fine)?;
-        let id = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-        let run = Run { id, revision, part, case, fine, peaks: field.range.map(|r| r.1) };
+        let run = Run { id: now(), engine: ENGINE, revision, part, case, fine, peaks: field.range.map(|r| r.1) };
         let warning = run.save(dir, &field).err().map(|e| format!("Run could not be saved · {e}"));
         Ok(Self { field, run, warning })
     }
@@ -138,6 +152,11 @@ mod tests {
         fs::write(next.path(&dir), b"broken").unwrap();
         assert!(next.load(&dir).is_err());
         assert_eq!(Archive::read(dir.clone(), "b").entries.len(), 1);
+        // One from an engine that worked it out another way is not this design's any more.
+        let old = Run { id: next.id + 1, engine: 0, ..snapshot.run.clone() };
+        old.save(&dir, &snapshot.field).unwrap();
+        let archive = Archive::read(dir.clone(), "a");
+        assert_eq!((archive.entries.len(), archive.latest("hook", "main")), (2, Some(&snapshot.run)));
         fs::remove_dir_all(dir).unwrap();
     }
 }

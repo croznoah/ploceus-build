@@ -298,7 +298,7 @@ pub fn build(src: &str, path: &Path) -> Build {
         loads: load_cases(&model),
         inputs: model.inputs.clone(),
         cycles: model.cycles.clone(),
-        analysis: (!model.loads.is_empty()).then_some(model),
+        analysis: (!model.loads.is_empty() || !model.heat.is_empty()).then_some(model),
         revision: revision.digest().to_string(),
     }
 }
@@ -738,6 +738,12 @@ impl Doc {
     /// The editor changed the text: rebuild once typing pauses.
     pub fn edited(&mut self, now: f64) {
         self.edited_at = Some(now);
+    }
+
+    /// Build what is there again: something in it ran out of time.
+    pub fn build_again(&mut self, now: f64) {
+        self.built.clear();
+        self.edited_at = Some(now - 1.0);
     }
 
     /// A small edit made from a panel (a value, a printer size): replace `range` of the text

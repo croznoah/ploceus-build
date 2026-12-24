@@ -67,6 +67,8 @@ pub const G0: f64 = 9.80665;
 pub struct Elastic {
     pub kind: ElasticKind,
     pub density: f64,
+    /// Printed with sparse infill: solid only near its faces ([`crate::infill`]).
+    pub core: Option<crate::infill::Core>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -84,11 +86,15 @@ pub enum ElasticKind {
 
 impl Elastic {
     pub fn isotropic(e: f64, nu: f64, density: f64) -> Elastic {
-        Elastic { kind: ElasticKind::Isotropic { e, nu }, density }
+        Elastic { kind: ElasticKind::Isotropic { e, nu }, density, core: None }
     }
 
     pub fn transversely_isotropic(e_plane: f64, nu_plane: f64, e_axis: f64, nu_axis_plane: f64, g_axis: f64, axis: P3, density: f64) -> Elastic {
-        Elastic { kind: ElasticKind::TransverselyIsotropic { e_plane, nu_plane, e_axis, nu_axis_plane, g_axis, axis }, density }
+        Elastic { kind: ElasticKind::TransverselyIsotropic { e_plane, nu_plane, e_axis, nu_axis_plane, g_axis, axis }, density, core: None }
+    }
+
+    pub fn printed(self, core: Option<crate::infill::Core>) -> Elastic {
+        Elastic { core, ..self }
     }
 
     /// Check the constants describe a stable material; the error says which constant is off.
@@ -185,7 +191,7 @@ fn voigt_index(i: usize, j: usize) -> usize {
 }
 
 /// Full 4th-order tensor from Voigt stiffness (engineering shear strain convention).
-fn tensor_of(d: &[[f64; 6]; 6]) -> [[[[f64; 3]; 3]; 3]; 3] {
+pub(crate) fn tensor_of(d: &[[f64; 6]; 6]) -> [[[[f64; 3]; 3]; 3]; 3] {
     let mut c = [[[[0.0; 3]; 3]; 3]; 3];
     for i in 0..3 {
         for j in 0..3 {
@@ -316,6 +322,33 @@ pub enum Load {
     Point { name: String, point: P3, force: P3, radius: Option<f64> },
     /// Self weight: acceleration in multiples of standard gravity (e.g. [0, 0, -1]).
     Gravity { g: P3 },
+    /// The part is warmer or cooler than when it was made and held.
+    Warmth(Warmth),
+}
+
+/// How warm a part is, and what that does to it: it grows, and gets softer.
+#[derive(Clone)]
+pub struct Warmth {
+    /// The temperature at a point, degrees C.
+    pub at: std::sync::Arc<dyn Fn(P3) -> f64 + Send + Sync>,
+    /// The temperature it fits its supports at, unstrained.
+    pub from: f64,
+    /// How much it grows, 1/K.
+    pub growth: f64,
+    /// How stiff it is at a temperature, of what its [`Elastic`] says.
+    pub stiff: std::sync::Arc<dyn Fn(f64) -> f64 + Send + Sync>,
+}
+
+impl std::fmt::Debug for Warmth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Warmth {{ from: {}, growth: {} }}", self.from, self.growth)
+    }
+}
+
+impl PartialEq for Warmth {
+    fn eq(&self, o: &Warmth) -> bool {
+        self.from == o.from && self.growth == o.growth && std::sync::Arc::ptr_eq(&self.at, &o.at) && std::sync::Arc::ptr_eq(&self.stiff, &o.stiff)
+    }
 }
 
 impl Load {
@@ -336,6 +369,7 @@ impl Load {
         match self {
             Load::Force { name, .. } | Load::Pressure { name, .. } | Load::Point { name, .. } => name,
             Load::Gravity { .. } => "gravity",
+            Load::Warmth(_) => "warmth",
         }
     }
 }
@@ -379,6 +413,8 @@ pub struct FeaOptions {
     /// (a round faceted coarsely is still round). None: straight-sided elements on the
     /// triangles.
     pub surface: Option<SurfaceRef>,
+    /// How many times the thickness of a thin wall its elements may be long; see [`TetMeshOptions`].
+    pub wide: f64,
 }
 
 /// The exact surface behind an input triangulation (the kernel's B-rep faces).
@@ -415,6 +451,7 @@ impl Default for FeaOptions {
             first_max_tets: None,
             first_mesh_on_timeout: false,
             surface: None,
+            wide: 1.0,
         }
     }
 }
@@ -501,9 +538,19 @@ pub struct QuadMesh {
     /// Elements whose nodes were moved onto the exact surface (isoparametric, curved); empty
     /// when none were.
     pub curved: Vec<bool>,
+    /// Which of it is wall and which infill, for a part not solid inside.
+    pub printed: Option<crate::infill::Printed>,
+    /// How stiff each element is, of its material (empty: all as it says).
+    pub scale: Vec<f64>,
+    /// Each node's free growth from its warmth, a strain (empty: none).
+    pub grown: Vec<f64>,
 }
 
 impl QuadMesh {
+    pub(crate) fn scale_of(&self, e: usize) -> f64 {
+        self.scale.get(e).copied().unwrap_or(1.0)
+    }
+
     /// Lift a linear mesh to quadratic and order nodes along a space-filling curve.
     pub fn from_linear(m: &TetMesh) -> QuadMesh {
         let mut nodes = m.points.clone();
@@ -533,7 +580,7 @@ impl QuadMesh {
                 Face6 { v: [a, b, c, midnode(a, b, &mut nodes), midnode(b, c, &mut nodes), midnode(c, a, &mut nodes)], source_tri: f.source_tri }
             })
             .collect();
-        let mut qm = QuadMesh { nodes, tets, boundary, corners, curved: Vec::new() };
+        let mut qm = QuadMesh { nodes, tets, boundary, corners, curved: Vec::new(), printed: None, scale: Vec::new(), grown: Vec::new() };
         qm.reorder();
         qm
     }
@@ -705,10 +752,15 @@ pub fn iso_gradients(x: &[P3; 10], l: [f64; 4]) -> ([P3; 10], f64) {
 /// Element stiffness of a curved (isoparametric) quadratic tet with nodes `x` as 3x3 blocks,
 /// `k[a * 10 + b]`, for constitutive tensor `c`.
 pub fn tet10_stiffness_iso(x: &[P3; 10], c: &[[[[f64; 3]; 3]; 3]; 3]) -> Box<[[f64; 9]; 100]> {
+    tet10_stiffness_over(x, c, GAUSS4.iter().map(|l| (*l, 0.25)))
+}
+
+/// The same summed over points of the element, each with its share of the volume.
+fn tet10_stiffness_over(x: &[P3; 10], c: &[[[[f64; 3]; 3]; 3]; 3], points: impl Iterator<Item = ([f64; 4], f64)>) -> Box<[[f64; 9]; 100]> {
     let mut k = Box::new([[0.0; 9]; 100]);
-    for l in GAUSS4.iter() {
-        let (g, det) = iso_gradients(x, *l);
-        let w = det / 6.0 * 0.25;
+    for (l, share) in points {
+        let (g, det) = iso_gradients(x, l);
+        let w = det / 6.0 * share;
         let mut cg = [[[[0.0; 3]; 3]; 3]; 10];
         for b in 0..10 {
             let gb = g[b];
@@ -744,7 +796,7 @@ pub fn tet10_stiffness_iso(x: &[P3; 10], c: &[[[[f64; 3]; 3]; 3]; 3]) -> Box<[[f
 }
 
 /// Strain (Voigt, engineering shear) from shape-function gradients and nodal displacements.
-fn strain_of(g: &[P3; 10], u: &[P3; 10]) -> [f64; 6] {
+pub(crate) fn strain_of(g: &[P3; 10], u: &[P3; 10]) -> [f64; 6] {
     let mut h = [[0.0; 3]; 3];
     for a in 0..10 {
         for i in 0..3 {
@@ -1061,7 +1113,15 @@ const FLAT: f64 = 2000.0;
 
 
 /// Element `e`'s stiffness, by the upper half of its blocks.
-fn stiffness(mesh: &QuadMesh, e: usize, c: &[[[[f64; 3]; 3]; 3]; 3]) -> Element {
+pub(crate) fn stiffness(mesh: &QuadMesh, e: usize, c: &[[[[f64; 3]; 3]; 3]; 3]) -> Element {
+    let mut el = stiffness_unscaled(mesh, e, c);
+    if let Some(&s) = mesh.scale.get(e) {
+        el.quadratic.iter_mut().chain(&mut el.linear).flatten().for_each(|v| *v *= s);
+    }
+    el
+}
+
+fn stiffness_unscaled(mesh: &QuadMesh, e: usize, c: &[[[[f64; 3]; 3]; 3]; 3]) -> Element {
     let at = mesh.corner_points(e);
     let (g, vol) = bary_gradients(&at);
     // How stiff it is for its size: 0.2 with equal sides, more the flatter it is.
@@ -1086,8 +1146,18 @@ fn stiffness(mesh: &QuadMesh, e: usize, c: &[[[[f64; 3]; 3]; 3]; 3]) -> Element 
         }
     }
     let mut quadratic = [[0.0; 9]; 55];
+    // Wall in part (none of it: `Some(0)`), and how stiff the infill is.
+    let sparse = mesh.printed.as_ref().map(|p| (p.walls[e], p.core.stiff)).filter(|p| p.0 != u64::MAX);
     if mesh.curved.get(e) == Some(&true) {
-        let k = tet10_stiffness_iso(&std::array::from_fn(|a| mesh.nodes[mesh.tets[e][a] as usize]), c);
+        let x = std::array::from_fn(|a| mesh.nodes[mesh.tets[e][a] as usize]);
+        let mut k = tet10_stiffness_iso(&x, c);
+        if let Some((walls, stiff)) = sparse {
+            k.iter_mut().flatten().for_each(|v| *v *= stiff);
+            if walls != 0 {
+                let w = tet10_stiffness_over(&x, c, crate::infill::wall_points(walls));
+                k.iter_mut().flatten().zip(w.iter().flatten()).for_each(|(v, w)| *v += (1.0 - stiff) * w);
+            }
+        }
         for a in 0..10 {
             for b in a..10 {
                 quadratic[upper_index(10, a, b)] = k[a * 10 + b];
@@ -1105,12 +1175,22 @@ fn stiffness(mesh: &QuadMesh, e: usize, c: &[[[[f64; 3]; 3]; 3]; 3]) -> Element 
     };
     let t: [[[f64; 9]; 4]; 4] = std::array::from_fn(|p| std::array::from_fn(|q| of(p, q)));
     // Shape functions' gradients: (4 L_a - 1) g_a at a corner, 4 (L_p g_q + L_q g_p) on a side; the
-    // mean of L_p L_q over a tetrahedron is 1/20, twice that for p = q, and of L_p 1/4.
-    let same = |p: usize, q: usize| if p == q { 2.0 } else { 1.0 };
-    let corner = |a: usize, p: usize| 0.8 * same(a, p) - 1.0;
+    // mean of L_p L_q over a tetrahedron is 1/20, twice that for p = q, and of L_p 1/4. (Weighed by
+    // how stiff it is where, in a part with infill: `pair` 16 times that of L_p L_q, `one` 4 times
+    // that of L_p, `all` the whole's.)
+    let (pair, one, all): ([[f64; 4]; 4], [f64; 4], f64) = match sparse {
+        None => (std::array::from_fn(|p| std::array::from_fn(|q| if p == q { 1.6 } else { 0.8 })), [1.0; 4], 1.0),
+        Some((walls, stiff)) => {
+            let m = crate::infill::moments(walls, stiff);
+            let pair: [[f64; 4]; 4] = std::array::from_fn(|p| std::array::from_fn(|q| 16.0 * m[upper_index(4, p.min(q), p.max(q))]));
+            let one: [f64; 4] = std::array::from_fn(|p| pair[p].iter().sum::<f64>() / 4.0);
+            (pair, one, one.iter().sum::<f64>() / 4.0)
+        }
+    };
+    let corner = |a: usize, p: usize| pair[a][p] - one[p];
     for a in 0..4 {
         for b in a..4 {
-            let w = corner(a, b);
+            let w = pair[a][b] - one[a] - one[b] + all;
             quadratic[upper_index(10, a, b)] = t[a][b].map(|v| w * v);
         }
         for (k, &(p, q)) in TET10_EDGES.iter().enumerate() {
@@ -1120,9 +1200,12 @@ fn stiffness(mesh: &QuadMesh, e: usize, c: &[[[[f64; 3]; 3]; 3]; 3]) -> Element 
     }
     for (k, &(p, q)) in TET10_EDGES.iter().enumerate() {
         for (l, &(r, s)) in TET10_EDGES.iter().enumerate().skip(k) {
-            let w = [0.8 * same(p, r), 0.8 * same(p, s), 0.8 * same(q, r), 0.8 * same(q, s)];
+            let w = [pair[p][r], pair[p][s], pair[q][r], pair[q][s]];
             quadratic[upper_index(10, 4 + k, 4 + l)] = std::array::from_fn(|i| w[0] * t[q][s][i] + w[1] * t[q][r][i] + w[2] * t[p][s][i] + w[3] * t[p][r][i]);
         }
+    }
+    if sparse.is_some() {
+        linear.iter_mut().flatten().for_each(|v| *v *= all);
     }
     Element { quadratic, linear, curved: false, share }
 }
@@ -1223,7 +1306,7 @@ where
 }
 
 /// Uniform traction on a straight 6-node face: corners get nothing, mid-sides A/3 each.
-fn add_traction(f: &mut [f64], face: &Face6, nodes: &[P3], t: P3) {
+pub(crate) fn add_traction(f: &mut [f64], face: &Face6, nodes: &[P3], t: P3) {
     let (a, b, c) = (nodes[face.v[0] as usize], nodes[face.v[1] as usize], nodes[face.v[2] as usize]);
     let area = 0.5 * norm(cross(sub(b, a), sub(c, a)));
     for k in 3..6 {
@@ -1234,15 +1317,42 @@ fn add_traction(f: &mut [f64], face: &Face6, nodes: &[P3], t: P3) {
     }
 }
 
-fn face_area_normal(face: &Face6, nodes: &[P3]) -> (f64, P3, P3) {
+pub(crate) fn face_area_normal(face: &Face6, nodes: &[P3]) -> (f64, P3, P3) {
     let (a, b, c) = (nodes[face.v[0] as usize], nodes[face.v[1] as usize], nodes[face.v[2] as usize]);
     let cr = cross(sub(b, a), sub(c, a));
     let l = norm(cr);
     (0.5 * l, if l > 0.0 { scale(cr, 1.0 / l) } else { cr }, scale(add(add(a, b), c), 1.0 / 3.0))
 }
 
+/// Adds the push of the elements' free growth ([`QuadMesh::grown`]) on their nodes.
+fn grow(mesh: &QuadMesh, d: &[[f64; 6]; 6], f: &mut [f64]) {
+    // The stress that growth of 1 held back makes.
+    let s: [f64; 6] = std::array::from_fn(|i| d[i][0] + d[i][1] + d[i][2]);
+    let parts = crate::pool::runs(mesh.tets.len(), 256, |e| {
+        let t = &mesh.tets[e];
+        let x: [P3; 10] = std::array::from_fn(|a| mesh.nodes[t[a] as usize]);
+        let scale = mesh.scale_of(e) * mesh.printed.as_ref().map_or(1.0, |p| p.mean_stiffness(e));
+        let mut out = [[0.0; 3]; 10];
+        for l in GAUSS4 {
+            let (g, det) = iso_gradients(&x, l);
+            let w = det / 24.0 * scale * shape_values(l).iter().zip(t).map(|(n, &v)| n * mesh.grown[v as usize]).sum::<f64>();
+            for (o, g) in out.iter_mut().zip(&g) {
+                o[0] += w * (s[0] * g[0] + s[5] * g[1] + s[4] * g[2]);
+                o[1] += w * (s[5] * g[0] + s[1] * g[1] + s[3] * g[2]);
+                o[2] += w * (s[4] * g[0] + s[3] * g[1] + s[2] * g[2]);
+            }
+        }
+        out
+    });
+    for (t, out) in mesh.tets.iter().zip(&parts) {
+        for (&v, o) in t.iter().zip(out) {
+            (0..3).for_each(|k| f[3 * v as usize + k] += o[k]);
+        }
+    }
+}
+
 /// Rigid motions the constraints leave free, described in words.
-fn free_rigid_motions(nodes: &[P3], proj: &[[f64; 9]]) -> Vec<String> {
+pub(crate) fn free_rigid_motions(nodes: &[P3], proj: &[[f64; 9]]) -> Vec<String> {
     let n = nodes.len();
     let mut cen = [0.0; 3];
     for p in nodes {
@@ -1349,7 +1459,8 @@ fn mesh_of(problem: &FeaProblem, size: &SizeGrid, opts: &TetMeshOptions) -> Resu
     let SizeGrid { origin, cell, dims, vals } = size;
     key.nums(origin.iter().chain([cell]).chain(vals));
     dims.iter().for_each(|&n| key.word(n as u64));
-    let TetMeshOptions { max_tets, max_rounds, deadline: _, strict_cap } = opts;
+    let TetMeshOptions { max_tets, max_rounds, deadline: _, strict_cap, wide } = opts;
+    key.nums([wide]);
     [*max_tets, *max_rounds, *strict_cap as usize].iter().for_each(|&n| key.word(n as u64));
 
     let kept = || MESHES.lock().unwrap_or_else(|e| e.into_inner());
@@ -1371,8 +1482,9 @@ fn mesh_of(problem: &FeaProblem, size: &SizeGrid, opts: &TetMeshOptions) -> Resu
 }
 
 /// The equations of a mesh held as `proj` says, or those another load case is solving just now:
-/// what cases differ in is mostly the load. (Too big to keep once nobody is.)
-fn system_of(mesh: &QuadMesh, d: &[[f64; 6]; 6], proj: &[[f64; 9]], springs: &[(u32, [f64; 9])], threads: usize) -> std::sync::Arc<System> {
+/// what cases differ in is mostly the load. (Too big to keep once nobody is, but for the last one
+/// if it is small: a part's cases are solved one after another.)
+pub(crate) fn system_of(mesh: &QuadMesh, d: &[[f64; 6]; 6], proj: &[[f64; 9]], springs: &[(u32, [f64; 9])], threads: usize) -> std::sync::Arc<System> {
     #[allow(clippy::type_complexity)]
     static SYSTEMS: std::sync::Mutex<Vec<([u64; 2], std::sync::Weak<System>)>> = std::sync::Mutex::new(Vec::new());
     let mut key = Key::new();
@@ -1381,7 +1493,16 @@ fn system_of(mesh: &QuadMesh, d: &[[f64; 6]; 6], proj: &[[f64; 9]], springs: &[(
     mesh.curved.iter().for_each(|&c| key.word(c as u64));
     key.nums(mesh.nodes.iter().flatten().chain(d.iter().flatten()).chain(proj.iter().flatten()).chain(springs.iter().flat_map(|s| &s.1)));
     springs.iter().for_each(|s| key.word(s.0 as u64));
+    key.nums(&mesh.scale);
+    if let Some(p) = &mesh.printed {
+        p.walls.iter().for_each(|&w| key.word(w));
+        key.word(p.core.stiff.to_bits());
+    }
 
+    static LAST: std::sync::Mutex<Option<std::sync::Arc<System>>> = std::sync::Mutex::new(None);
+    /// Some 40 MB.
+    const LAST_TETS: usize = 12_000;
+    let last = || LAST.lock().unwrap_or_else(|e| e.into_inner());
     let live = || SYSTEMS.lock().unwrap_or_else(|e| e.into_inner());
     crate::pool::once(
         key.0,
@@ -1416,6 +1537,9 @@ fn system_of(mesh: &QuadMesh, d: &[[f64; 6]; 6], proj: &[[f64; 9]], springs: &[(
             let mut all = live();
             all.retain(|s| s.1.strong_count() > 0);
             all.push((key.0, std::sync::Arc::downgrade(&made)));
+            if mesh.tets.len() <= LAST_TETS {
+                *last() = Some(made.clone());
+            }
             made
         },
     )
@@ -1424,13 +1548,18 @@ fn system_of(mesh: &QuadMesh, d: &[[f64; 6]; 6], proj: &[[f64; 9]], springs: &[(
 /// (Faces that only push, [`SupportKind::Pushes`], push under all their nodes: [`solve_on`]
 /// takes away those that come off.)
 pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: Option<Instant>, max_tets: usize, strict_cap: bool) -> Result<(Model, std::sync::Arc<TetMesh>), FeaError> {
-    problem.material.validate().map_err(FeaError::Material)?;
     if problem.supports.is_empty() {
         return Err(FeaError::NoSupports);
     }
     if problem.loads.is_empty() {
         return Err(FeaError::NoLoads);
     }
+    build_model_of(problem, size, mesh_deadline, max_tets, strict_cap, false)
+}
+
+/// `one_of_many`: other parts may be all that holds it or pushes it.
+pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: Option<Instant>, max_tets: usize, strict_cap: bool, one_of_many: bool) -> Result<(Model, std::sync::Arc<TetMesh>), FeaError> {
+    problem.material.validate().map_err(FeaError::Material)?;
     let ntri = problem.triangles.len();
     for s in &problem.supports {
         if s.triangles.is_empty() || s.triangles.iter().any(|&t| t as usize >= ntri) {
@@ -1444,15 +1573,22 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: 
             }
         }
     }
-    let lin = mesh_of(problem, size, &TetMeshOptions { max_tets, deadline: mesh_deadline, strict_cap, ..Default::default() })?;
+    let lin = mesh_of(problem, size, &TetMeshOptions { max_tets, deadline: mesh_deadline, strict_cap, wide: problem.options.wide, ..Default::default() })?;
     let mut mesh = QuadMesh::from_linear(&lin);
     let curved = match &problem.options.surface {
         Some(sf) => curve_to_surface(&mut mesh, sf.0.as_ref()),
         None => (0, 0),
     };
+    mesh.printed = problem.material.core.as_ref().and_then(|c| crate::infill::printed(&mesh, c));
     let n = mesh.nodes.len();
     let d = problem.material.stiffness();
     let threads = problem.options.threads;
+    if let Some(w) = problem.loads.iter().find_map(|l| if let Load::Warmth(w) = l { Some(w) } else { None }) {
+        let warm: Vec<f64> = crate::pool::runs(n, 512, |i| (w.at)(mesh.nodes[i]));
+        mesh.grown = warm.iter().map(|t| w.growth * (t - w.from)).collect();
+        // (An element as soft as its nodes are on average.)
+        mesh.scale = mesh.tets.iter().map(|t| t.iter().map(|&v| (w.stiff)(warm[v as usize])).sum::<f64>().max(1e-3) / 10.0).collect();
+    }
 
     // triangle -> list of support / load ids
     let mut tri_support: Vec<Vec<usize>> = vec![Vec::new(); ntri];
@@ -1550,7 +1686,7 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: 
         alone
     });
     let springs: Vec<(u32, [f64; 9])> = springs.into_iter().map(|(v, on)| (v, on.1)).collect();
-    let free = if stands { Vec::new() } else { free_rigid_motions(&mesh.nodes, &proj) };
+    let free = if stands || one_of_many { Vec::new() } else { free_rigid_motions(&mesh.nodes, &proj) };
     if !free.is_empty() {
         return Err(FeaError::NotHeld { free });
     }
@@ -1656,12 +1792,19 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: 
                 applied_total = add(applied_total, *force);
                 applied_size += norm(*force);
             }
+            // What would hold the growth back, let go: it pushes on each node.
+            Load::Warmth(_) => {
+                let mut own = vec![0.0; f.len()];
+                grow(&mesh, &d, &mut own);
+                applied_size += own.chunks_exact(3).map(|c| norm([c[0], c[1], c[2]])).sum::<f64>();
+                f.iter_mut().zip(&own).for_each(|(f, o)| *f += o);
+            }
             Load::Gravity { g } => {
                 // body force per volume: rho [kg/m^3] * 1e-9 [m^3/mm^3] * g * G0 [m/s^2] = N/mm^3
                 let b = scale(*g, problem.material.density * 1e-9 * G0);
                 for e in 0..mesh.tets.len() {
                     let p = mesh.corner_points(e);
-                    let vol = tetmesh::tet_volume(p[0], p[1], p[2], p[3]);
+                    let vol = tetmesh::tet_volume(p[0], p[1], p[2], p[3]) * mesh.printed.as_ref().map_or(1.0, |p| p.weight(e));
                     let t = &mesh.tets[e];
                     for a in 0..10 {
                         let w = if a < 4 { -vol / 20.0 } else { vol / 5.0 };
@@ -1900,23 +2043,63 @@ pub(crate) fn element_stresses(mesh: &QuadMesh, d: &[[f64; 6]; 6], u: &[P3], thr
                     let e = ci * chunk + k;
                     let t = &mesh.tets[e];
                     let ue: [P3; 10] = std::array::from_fn(|a| u[t[a] as usize]);
+                    let scale = mesh.scale_of(e);
+                    let stress = |l: [f64; 4], mut strain: [f64; 6]| {
+                        if !mesh.grown.is_empty() {
+                            let free: f64 = shape_values(l).iter().zip(t).map(|(n, &v)| n * mesh.grown[v as usize]).sum();
+                            (0..3).for_each(|k| strain[k] -= free);
+                        }
+                        let mut s = mat6_vec(d, &strain);
+                        if scale != 1.0 {
+                            s.iter_mut().for_each(|v| *v *= scale);
+                        }
+                        s
+                    };
                     if mesh.curved.get(e) == Some(&true) {
                         let x: [P3; 10] = std::array::from_fn(|a| mesh.nodes[t[a] as usize]);
                         for (g, l) in GAUSS4.iter().enumerate() {
-                            slot[g] = mat6_vec(d, &strain_of(&iso_gradients(&x, *l).0, &ue));
+                            slot[g] = stress(*l, strain_of(&iso_gradients(&x, *l).0, &ue));
                         }
                         continue;
                     }
                     let c = mesh.corner_points(e);
                     let (gl, _) = bary_gradients(&c);
                     for (g, l) in GAUSS4.iter().enumerate() {
-                        slot[g] = mat6_vec(d, &strain_at(&gl, *l, &ue));
+                        slot[g] = stress(*l, strain_at(&gl, *l, &ue));
                     }
                 }
             });
         }
     });
     out
+}
+
+/// The most of a value given per node, off sharp inside edges (within an element of one it has no
+/// finite value) and off what `skip` says.
+pub fn peak_off_edges(problem: &FeaProblem, mesh: &QuadMesh, of: &[f64], skip: &dyn Fn(usize) -> bool) -> Peak {
+    let volume = crate::tetmesh::enclosed_volume(&problem.vertices, &problem.triangles).abs();
+    let h = problem.options.size.unwrap_or_else(|| auto_size(volume, problem.options.initial_tets));
+    let sharp = SharpEdges::find(&problem.vertices, &problem.triangles, problem.options.surface.as_ref().map(|s| s.0.as_ref()));
+    let mut order: Vec<usize> = (0..of.len()).filter(|&i| !skip(i)).collect();
+    order.sort_unstable_by(|&a, &b| of[b].total_cmp(&of[a]));
+    let i = order.iter().copied().find(|&i| !sharp.near(mesh.nodes[i], h)).or(order.first().copied()).unwrap_or(0);
+    Peak { value: of[i], at: mesh.nodes[i] }
+}
+
+/// The energy an element stores moved so (twice over: `u K u`), and its mean von Mises stress.
+pub(crate) fn tet10_strain_energy(mesh: &QuadMesh, e: usize, d: &[[f64; 6]; 6], u: &[P3]) -> (f64, f64) {
+    let t = &mesh.tets[e];
+    let ue: [P3; 10] = std::array::from_fn(|a| u[t[a] as usize]);
+    let (gl, vol) = bary_gradients(&mesh.corner_points(e));
+    let vol = vol.abs() * mesh.printed.as_ref().map_or(1.0, |p| p.mean_stiffness(e));
+    let (mut energy, mut mean) = (0.0, [0.0; 6]);
+    for l in &GAUSS4 {
+        let strain = strain_at(&gl, *l, &ue);
+        let s = mat6_vec(d, &strain);
+        energy += 0.25 * vol * (0..6).map(|k| s[k] * strain[k]).sum::<f64>();
+        (0..6).for_each(|k| mean[k] += 0.25 * s[k]);
+    }
+    (energy, von_mises(&mean))
 }
 
 /// Linear stress field value at a corner/mid node from the Gauss values.
@@ -1945,15 +2128,15 @@ fn node_bary(a: usize) -> [f64; 4] {
     l
 }
 
-struct Recovered {
-    stress: Vec<[f64; 6]>,
+pub(crate) struct Recovered {
+    pub(crate) stress: Vec<[f64; 6]>,
     elem_err: Vec<f64>,
     total_err: f64,
     norm2: f64,
 }
 
 /// Volume-weighted nodal averaging (ZZ recovery) and the per-element error indicator.
-fn recover(mesh: &QuadMesh, es: &[[[f64; 6]; 4]]) -> Recovered {
+pub(crate) fn recover(mesh: &QuadMesh, es: &[[[f64; 6]; 4]]) -> Recovered {
     let n = mesh.nodes.len();
     let mut acc = vec![[0.0; 6]; n];
     let mut wsum = vec![0.0; n];
@@ -2537,7 +2720,7 @@ impl CurvedFacets {
     }
 }
 
-fn seg_dist(p: P3, a: P3, b: P3) -> f64 {
+pub(crate) fn seg_dist(p: P3, a: P3, b: P3) -> f64 {
     let ab = sub(b, a);
     let t = (dot3(sub(p, a), ab) / dot3(ab, ab).max(1e-300)).clamp(0.0, 1.0);
     dist(p, add(a, scale(ab, t)))
@@ -2621,10 +2804,10 @@ const PUSH_STIFFNESS: f64 = 0.1;
 const GRIP: f64 = 0.3;
 
 /// The nodes of the faces that only push: which way each goes in, and its spring.
-struct Rests(Vec<(u32, P3, f64)>);
+pub(crate) struct Rests(pub(crate) Vec<(u32, P3, f64)>);
 
 impl Rests {
-    fn of(model: &Model, problem: &FeaProblem) -> Rests {
+    pub(crate) fn of(model: &Model, problem: &FeaProblem) -> Rests {
         let only: std::collections::HashSet<u32> = problem.supports.iter().filter(|s| s.kind == SupportKind::Pushes).flat_map(|s| s.triangles.iter().copied()).collect();
         let mut at: std::collections::BTreeMap<u32, P3> = Default::default();
         for f in model.mesh.boundary.iter().filter(|f| only.contains(&f.source_tri)) {
@@ -2775,6 +2958,72 @@ fn peaks(mesh: &QuadMesh, u: &[f64], stress: &[[f64; 6]], axis: Option<P3>, keep
         }
     }
     (pd, pv, p1, p3, lt, vm)
+}
+
+/// A result from one mesh's displacements, judged as [`solve`] judges its first mesh: away from
+/// sharp inside edges, point loads and the rims of rigid clamps.
+pub(crate) fn result_of(model: &Model, problem: &FeaProblem, size: &SizeGrid, u: &[f64], cg: &sparse::CgReport) -> FeaResult {
+    let mesh = &model.mesh;
+    let n = mesh.nodes.len();
+    let axis = problem.material.axis();
+    let displacement: Vec<P3> = u.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+    let es = element_stresses(mesh, &model.d, &displacement, model.threads);
+    let rec = recover(mesh, &es);
+    let (pd, pv, mut p1, mut p3, mut lt, vm) = peaks(mesh, u, &rec.stress, axis, None);
+    let sharp = SharpEdges::find(&problem.vertices, &problem.triangles, problem.options.surface.as_ref().map(|s| s.0.as_ref()));
+    let zones = point_load_zones(problem);
+    let under_load = in_point_load_zone(&zones, size, pv.at).map(str::to_string);
+    let clear = |p: P3| !sharp.near(p, 2.0 * size.at(p)) && in_point_load_zone(&zones, size, p).is_none();
+    let mut away = None;
+    if under_load.is_none() && sharp.near(pv.at, size.at(pv.at)) {
+        let keep: Vec<bool> = crate::pool::runs(n, 512, |i| clear(mesh.nodes[i]));
+        if keep.iter().any(|&k| k) {
+            let (_, a, ap1, ap3, alt, _) = peaks(mesh, u, &rec.stress, axis, Some(&keep));
+            if pv.value > 1.15 * a.value {
+                let (bend, pull) = worst_across(mesh, &rec.stress, &vm, problem, size, axis, &sharp, &|p| in_point_load_zone(&zones, size, p).is_some());
+                away = Some(bend.filter(|b| b.value > a.value).unwrap_or(a));
+                (p1, p3) = (ap1, ap3);
+                lt = match (alt, pull) {
+                    (Some(a), Some(b)) if b.value > a.value => Some(b),
+                    (a, _) => a,
+                };
+            }
+        }
+    }
+    let at_sharp = away.is_some();
+    let rim = clamp_rim_peak(model, problem, &vm, pv, at_sharp).map(|(_, away, held)| {
+        let line = rim_wall(problem, &held, pv.at, size.at(pv.at)).map(|w| (pv.at, w));
+        worst_of(mesh, &rec.stress, problem, size, None, line.as_slice()).0.filter(|b| b.value > away.value).unwrap_or(away)
+    });
+    if let (Some(l), Some(a)) = (lt, axis) {
+        lt = Some(layers_off_the_rim(model, problem, &rec.stress, size, a, l, &|p| !at_sharp || clear(p)));
+    }
+    FeaResult {
+        mesh: mesh.clone(),
+        displacement,
+        max_displacement: pd,
+        max_von_mises: pv,
+        max_von_mises_away_from_sharp_edges: away.or(rim),
+        point_load_radius: None,
+        peak_under_point_load: under_load,
+        max_principal: p1,
+        min_principal: p3,
+        max_layer_tension: lt,
+        reactions: reactions(model, problem, u),
+        applied_total: model.applied_total,
+        applied_size: model.applied_size,
+        error_estimate: (rec.total_err / rec.norm2.max(1e-300)).sqrt(),
+        peak_change: None,
+        converged: cg.converged,
+        budget_exhausted: false,
+        singular_peak: at_sharp,
+        first_mesh_only: None,
+        notes: Vec::new(),
+        stats: FeaStats { tets: mesh.tets.len(), nodes: n, dofs: 3 * n, cg_iterations: cg.iterations, cg_residual: cg.rel_residual, ..Default::default() },
+        stress: rec.stress,
+        von_mises: vm,
+        elem_stress: es,
+    }
 }
 
 /// Solve a linear static problem: mesh, assemble, solve, recover stresses, and refine where

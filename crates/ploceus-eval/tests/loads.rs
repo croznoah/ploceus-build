@@ -131,6 +131,12 @@ fn self_weight_counts_every_made_part() {
     // 40*20*10 + 8*6*30 = 9,440 mm³ of PETG at 1.27 g/cm³ = 11.9888 g.
     assert_eq!((name.as_str(), mat.as_str()), ("br", "PETG"));
     close(*mass * 1e6, 11.9888, 1e-9);
+    // With infill, its walls and 15% of the rest: what `printed_mass` says too.
+    let src = format!("printer {{ infill: 15 }}\n{BRACKET}fixed br.base.bottom\ngravity\ncheck printed_mass(br) >= 1 g\n");
+    let m = evaluate(&src);
+    let grams = m.loads[0].gravity.as_ref().unwrap().parts[0].1 * 1e6;
+    let said: f64 = m.checks[0].detail.split(" is ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+    assert!(grams < 8.0 && (grams / said - 1.0).abs() < 0.02, "{grams} {}", m.checks[0].detail);
     let src = format!("{BRACKET}fixed br.base.bottom\ngravity 2 toward -y\n");
     let g = evaluate(&src).loads[0].gravity.clone().unwrap();
     close(g.accel.y, -2.0 * 9806.65, 1e-9);

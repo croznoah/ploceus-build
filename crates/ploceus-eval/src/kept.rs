@@ -11,6 +11,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 /// Two independent 64-bit hashes made in one pass, a word at a time. Nobody chooses designs to
 /// collide.
+#[derive(Clone, Copy)]
 pub(crate) struct Key(u64, u64);
 
 impl Key {
@@ -58,16 +59,50 @@ impl Key {
     }
 }
 
+/// How often it was asked to try again what ran out of time.
+static TRIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Forget what ran out of time: asked for next, it is solved again at once.
+pub(crate) fn again() {
+    TRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// A table of results, emptied when it grows past `max` entries.
 pub(crate) struct Kept<V> {
     table: LazyLock<Mutex<HashMap<(u64, u64), Arc<V>>>>,
     max: usize,
     doing: ploceus_kernel::par::Doing,
+    /// What came out short lately, and when: see [`Kept::get_or_failed`].
+    short: LazyLock<Mutex<HashMap<(u64, u64), (std::time::Instant, u64, Arc<V>)>>>,
 }
 
 impl<V> Kept<V> {
     pub(crate) const fn new(max: usize) -> Kept<V> {
-        Kept { table: LazyLock::new(|| Mutex::new(HashMap::new())), max, doing: ploceus_kernel::par::Doing::new() }
+        Kept { table: LazyLock::new(|| Mutex::new(HashMap::new())), max, doing: ploceus_kernel::par::Doing::new(), short: LazyLock::new(|| Mutex::new(HashMap::new())) }
+    }
+
+    /// As [`Kept::get`], but one that is not to be kept is not made again for half a minute either:
+    /// a build asks for the same answer several times over, and one that ran out of time would
+    /// take all of that time each time.
+    pub(crate) fn get_or_failed(&self, key: Key, make: impl FnOnce() -> V, whole: impl Fn(&V) -> bool) -> Arc<V> {
+        if ploceus_kernel::pair_cache::is_cold() {
+            return Arc::new(make());
+        }
+        let k = (key.0, key.1);
+        let tries = TRIES.load(std::sync::atomic::Ordering::Relaxed);
+        let lately = || {
+            let mut s = self.short.lock().unwrap();
+            s.retain(|_, v| v.0.elapsed().as_secs() < 30 && v.1 == tries);
+            s.get(&k).map(|v| v.2.clone())
+        };
+        if let Some(v) = lately() {
+            return v;
+        }
+        let v = self.get(key, make, &whole);
+        if !whole(&v) {
+            self.short.lock().unwrap().insert(k, (std::time::Instant::now(), tries, v.clone()));
+        }
+        v
     }
 
     /// The result kept for `key`, or `make()`: then kept if `whole` says it is one to keep (not
@@ -88,5 +123,21 @@ impl<V> Kept<V> {
             }
             v
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_ran_out_of_time_is_made_again_when_asked() {
+        let kept: Kept<Option<u8>> = Kept::new(4);
+        let mut key = Key::new(1);
+        key.word(7);
+        let ask = |v: Option<u8>| *kept.get_or_failed(key, || v, |r| r.is_some());
+        assert_eq!((ask(None), ask(Some(1))), (None, None));
+        again();
+        assert_eq!((ask(Some(2)), ask(Some(3))), (Some(2), Some(2)));
     }
 }

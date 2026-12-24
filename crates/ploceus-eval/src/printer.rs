@@ -35,8 +35,9 @@ pub struct Printer {
     /// The gap parts printed together need so they do not fuse (print in place, coils of a
     /// spring, a pin in its bore), mm.
     pub clearance: f64,
-    /// For the print-mass estimate: infill as a fraction, walls (lines round the sides) and
-    /// the filament's diameter, mm.
+    /// What a part is inside, for its strength, its weight and how heat goes through it: infill as
+    /// a fraction (solid until the design says otherwise) and walls (lines round the sides). And
+    /// the filament's diameter, mm, for how much of it a part takes.
     pub infill: f64,
     pub walls: f64,
     pub filament: f64,
@@ -44,7 +45,7 @@ pub struct Printer {
 
 impl Default for Printer {
     fn default() -> Printer {
-        Printer { nozzle: 0.4, layer: 0.2, bed: [220.0, 220.0, 250.0], material: "PLA".into(), written: false, given: Vec::new(), span: None, sides: Vec::new(), clearance: 0.3, infill: 0.15, walls: 2.0, filament: 1.75 }
+        Printer { nozzle: 0.4, layer: 0.2, bed: [220.0, 220.0, 250.0], material: "PLA".into(), written: false, given: Vec::new(), span: None, sides: Vec::new(), clearance: 0.3, infill: 1.0, walls: 2.0, filament: 1.75 }
     }
 }
 
@@ -143,7 +144,7 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Printer, Vec<Diag>) {
             let d = Diag::error("E0620", format!("a printer has no `{}`", key.name), key.span);
             diags.push(match suggest(&key.name, KEYS.iter().copied()) {
                 Some(s) => d.fix(format!("did you mean `{s}:`?")),
-                None => d.fix("a printer takes nozzle, layer, bed and material (and infill, walls and filament for the mass estimate): `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }`"),
+                None => d.fix("a printer takes nozzle, layer, bed and material (and infill and walls for strength and weight, and filament): `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }`"),
             });
             continue;
         };

@@ -212,24 +212,80 @@ pub(crate) fn run(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &Sim
     r
 }
 
+/// How stiff a part's material is, for showing beside a solve (GPa).
+#[derive(Clone, Copy, Debug)]
+pub struct Stiffness {
+    /// Along the layers, and across them (the same for a material that has none).
+    pub along: f64,
+    pub across: f64,
+    /// Made in layers: weaker between them, which the margin counts.
+    pub layered: bool,
+}
+
+pub fn stiffness(model: &crate::Model, part: &str) -> Option<Stiffness> {
+    let pm = model.parts.iter().find(|p| p.name == part)?;
+    let m = material(model, pm).ok()?;
+    Some(Stiffness { along: m.m.e_xy / 1000., across: m.m.e_z / 1000., layered: m.printed })
+}
+
+/// A part's material as it prints: on the side the build's printing settled on (this runs on the
+/// app's own thread, without the build's state); a `fixed` part has none and lies as modelled.
+pub(crate) fn material(model: &crate::Model, pm: &crate::PartModel) -> Result<SimMat, String> {
+    let (side, how) = model.prints.iter().find(|p| p.part == pm.name).map_or(("-z", crate::printing::How::Modelled), |p| (p.side.as_str(), p.how));
+    super::mat::of(pm, &model.printer, side, how)
+}
+
+/// What a printed part's material takes of a load that comes and goes `cycles` times.
+#[derive(Clone, Copy, Debug)]
+pub struct Endurance {
+    /// The stress swing either way it takes that often, and the stress that breaks it at once, MPa.
+    pub swing: f64,
+    pub breaks: f64,
+    /// The load goes as far back the other way, not just off.
+    pub reversed: bool,
+}
+
+/// `None` for a material with no such data.
+pub fn endurance(model: &crate::Model, part: &str, cycles: f64, reversed: bool) -> Option<Endurance> {
+    let pm = model.parts.iter().find(|p| p.name == part)?;
+    let m = material(model, pm).ok()?;
+    m.printed.then(|| Endurance { swing: ploceus_sim::fatigue::allowed_amplitude(&m.m, cycles, 0.0), breaks: m.m.tensile_xy, reversed })
+}
+
+impl Endurance {
+    /// How much of it a spot stressed to `stress` MPa uses, where the material is `holds` as
+    /// strong as along its layers: one over what `fatigue(part)` says of that spot.
+    pub fn used(&self, stress: f64, holds: f64) -> f64 {
+        let (swing, mean) = if self.reversed { (stress, 0.0) } else { (stress / 2.0, stress / 2.0) };
+        let left = 1.0 - mean / (self.breaks * holds);
+        if stress >= self.breaks * holds || left <= 0.0 { f64::INFINITY } else { swing / left / (self.swing * holds) }
+    }
+}
+
+/// How strong the material is the way each node of a solve is most stressed, of its strength along
+/// the layers.
+pub fn holds(model: &crate::Model, part: &str, r: &ploceus_sim::fea::FeaResult) -> Option<Vec<f32>> {
+    let pm = model.parts.iter().find(|p| p.name == part)?;
+    let m = material(model, pm).ok()?;
+    let frame = m.frame();
+    Some(r.stress.iter().map(|s| (frame.strength_along(principal_dir(s)) / m.m.tensile_xy) as f32).collect())
+}
+
 /// Solve one case for interactive inspection. Summary caches omit nodal values,
 /// so this path always runs the solver and leaves the build caches untouched.
 pub fn field(model: &crate::Model, part: &str, case: &str, fine: bool) -> Result<ploceus_sim::fea::FeaResult, String> {
     let pm = model.parts.iter().find(|p| p.name == part).ok_or("Part unavailable")?;
     let body = pm.body.as_ref().ok_or("Part did not build")?;
     let case = model.loads.iter().find(|c| c.name == case).ok_or("Load case unavailable")?;
-    // The side the build's printing settled on (this runs on the app's own thread, without the
-    // build's state); a `fixed` part has none and lies as modelled.
-    let (side, how) = model.prints.iter().find(|p| p.part == pm.name).map_or(("-z", crate::printing::How::Modelled), |p| (p.side.as_str(), p.how));
-    let mat = super::mat::of(pm, &model.printer, side, how)?;
+    let mat = material(model, pm)?;
     let budget = if fine { super::FINE_BUDGET } else { super::BUDGET };
     let effort = Effort { budget, fine, buckling: false, cache_only: false };
     let mut result = None;
     let out = run_fine_or_coarser(pm, body, case, &mat, &[], effort, std::time::Instant::now(), Some(&mut result))?;
     let mut field = result.ok_or("Missing nodal results")?;
     field.notes = out.notes;
-    if let Some(n) = super::mat::solid_note(pm, &mat) {
-        field.notes.push(format!("Assumes {n}."));
+    if let Some(n) = super::mat::inside_note(pm, &mat) {
+        field.notes.push(format!("Taken as printed with {n}."));
     }
     field.notes.push(format!("{} {}.", mat.name, mat.lies));
     Ok(field)
@@ -473,21 +529,20 @@ fn stands(pm: &crate::PartModel, case: &LoadCase) -> Result<bool, Failed> {
     Ok(true)
 }
 
-fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, fine_facets: bool, start: f64, cap_frac: f64, field: Option<&mut Option<ploceus_sim::fea::FeaResult>>) -> Result<FeaOut, Failed> {
-    // Curved faces in near-equilateral triangles (fine: inside rounds and holes four to a
-    // quarter turn), no longer than the first mesh's elements: a small round then sets small
-    // elements only near it, not in strips all along it. The elements are curved onto the
-    // exact faces, so the facets' own chord error is not the model's: the build's coarse run
-    // takes inside rounds at two to a quarter turn, and convex rounds (outward only, no
-    // stress raisers) take one.
-    let initial_tets = ((if eff.fine { 15_000.0 } else { 2_500.0 }) * start) as usize;
-    let h0 = ploceus_sim::fea::auto_size(ploceus_kernel::mass::mass_props(body).volume.abs(), initial_tets);
-    let mut mesh = ploceus_kernel::tessellate_for_analysis(
-        body,
-        &if eff.fine && fine_facets { MeshParams { chord_tol: 0.02, max_angle: 0.4 } } else { MeshParams { chord_tol: 0.2, max_angle: 0.8 } },
-        &MeshParams { chord_tol: 0.35, max_angle: 1.6 },
-        h0,
-    );
+/// A part's own mesh with what holds it and pushes on it, as the solvers take them.
+struct Given {
+    mesh: ploceus_kernel::Mesh,
+    vertices: Vec<[f64; 3]>,
+    triangles: Vec<[u32; 3]>,
+    supports: Vec<Support>,
+    loads: Vec<Load>,
+    /// What cannot be given to a solver, said.
+    skipped: Vec<String>,
+    /// Of all that.
+    h: Hash,
+}
+
+fn given(pm: &crate::PartModel, case: &LoadCase, mut mesh: ploceus_kernel::Mesh) -> Given {
     // The ends of the stretches held or pushed on (`within`) become edges of the mesh.
     let patches = case.supports.iter().filter(|s| s.part == pm.name).map(|s| &s.faces).chain(case.loads.iter().filter(|l| l.part == pm.name).filter_map(|l| l.faces.as_ref()));
     for f in patches {
@@ -529,9 +584,6 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         }
         supports.push(if s.pushes { Support::pushes(&s.what, tris) } else { Support::fixed(&s.what, tris) });
     }
-    if supports.iter().all(|s| s.kind == ploceus_sim::fea::SupportKind::Pushes) && !stands(pm, case)? {
-        return Err(Failed::Msg(format!("nothing holds `{}` in case {}{}", pm.name, case.name, if supports.is_empty() { "" } else { ": `rests` only pushes back, so and nothing presses it on there, so add what holds it, `fixed` on its screw holes or seats" })));
-    }
     let mut loads = Vec::new();
     let mut skipped = Vec::new();
     for l in case.loads.iter().filter(|l| l.part == pm.name) {
@@ -572,6 +624,84 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         h.v(a);
         loads.push(Load::gravity([a.x, a.y, a.z]));
     }
+    Given { mesh, vertices, triangles, supports, loads, skipped, h }
+}
+
+/// A part's material as the solvers take it.
+fn elastic(mat: &SimMat) -> Elastic {
+    let m = &mat.m;
+    let density = m.density * 1000.0;
+    if mat.printed && (m.e_xy - m.e_z).abs() > 1e-9 {
+        Elastic::transversely_isotropic(m.e_xy, m.poisson, m.e_z, m.poisson * m.e_z / m.e_xy, m.g_z(), [mat.up.x, mat.up.y, mat.up.z], density)
+    } else {
+        Elastic::isotropic(m.e_xy, m.poisson, density)
+    }
+    .printed(mat.core)
+}
+
+/// A part under one load case, set up for the other studies ([`crate::studies`]): nothing says it
+/// has to be held or loaded here.
+pub(crate) struct Setting {
+    pub problem: FeaProblem,
+    /// Of everything in it: what is worked out from it is kept by this.
+    pub key: (u64, u64),
+    /// The body's face of each triangle.
+    pub face_of: Vec<u32>,
+    pub skipped: Vec<String>,
+}
+
+impl Setting {
+    /// Its triangles on those faces.
+    pub fn tris_of(&self, f: &crate::loads::FacePatch) -> Vec<u32> {
+        let p = &self.problem;
+        let mid = |i: usize| {
+            let [a, b, c] = p.triangles[i].map(|k| { let v = p.vertices[k as usize]; v3(v[0], v[1], v[2]) });
+            (a + b + c) * (1.0 / 3.0)
+        };
+        self.face_of.iter().enumerate().filter(|(i, g)| f.face_of.contains(&(**g as usize)) && (f.within.is_empty() || crate::loads::in_stretch(mid(*i), &f.within))).map(|(i, _)| i as u32).collect()
+    }
+}
+
+pub(crate) fn setting(pm: &crate::PartModel, case: &LoadCase, mat: &SimMat, tets: usize, fine: bool, budget: Duration) -> Result<Setting, String> {
+    let body = pm.body.as_ref().ok_or_else(|| format!("`{}` did not build", pm.name))?;
+    let h0 = ploceus_sim::fea::auto_size(ploceus_kernel::mass::mass_props(body).volume.abs(), tets);
+    let mesh = ploceus_kernel::tessellate_for_analysis(
+        body,
+        &if fine { MeshParams { chord_tol: 0.1, max_angle: 0.55 } } else { MeshParams { chord_tol: 0.2, max_angle: 0.8 } },
+        &MeshParams { chord_tol: 0.35, max_angle: 1.6 },
+        h0,
+    );
+    let Given { mesh, vertices, triangles, supports, loads, skipped, mut h } = given(pm, case, mesh);
+    let material = elastic(mat);
+    h.bytes(format!("{material:?} {tets} {fine}").as_bytes());
+    let face_of: Vec<u32> = mesh.tri_face.iter().map(|f| f.0).collect();
+    let surface = ploceus_sim::fea::SurfaceRef(std::sync::Arc::new(Faces {
+        tri_face: face_of.clone(),
+        surfaces: body.faces.iter().enumerate().map(|(i, _)| body.surface_of(ploceus_kernel::topo::FaceId(i as u32)).clone()).collect(),
+    }));
+    let options = FeaOptions { budget, initial_tets: tets, adaptive: false, max_tets: if fine { 120_000 } else { 2 * BUILD_MAX_TETS }, surface: Some(surface), ..FeaOptions::default() };
+    Ok(Setting { problem: FeaProblem { vertices, triangles, material, supports, loads, options }, key: (h.0, h.1), face_of, skipped })
+}
+
+fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, fine_facets: bool, start: f64, cap_frac: f64, field: Option<&mut Option<ploceus_sim::fea::FeaResult>>) -> Result<FeaOut, Failed> {
+    // Curved faces in near-equilateral triangles (fine: inside rounds and holes four to a
+    // quarter turn), no longer than the first mesh's elements: a small round then sets small
+    // elements only near it, not in strips all along it. The elements are curved onto the
+    // exact faces, so the facets' own chord error is not the model's: the build's coarse run
+    // takes inside rounds at two to a quarter turn, and convex rounds (outward only, no
+    // stress raisers) take one.
+    let initial_tets = ((if eff.fine { 15_000.0 } else { 2_500.0 }) * start) as usize;
+    let h0 = ploceus_sim::fea::auto_size(ploceus_kernel::mass::mass_props(body).volume.abs(), initial_tets);
+    let mesh = ploceus_kernel::tessellate_for_analysis(
+        body,
+        &if eff.fine && fine_facets { MeshParams { chord_tol: 0.02, max_angle: 0.4 } } else { MeshParams { chord_tol: 0.2, max_angle: 0.8 } },
+        &MeshParams { chord_tol: 0.35, max_angle: 1.6 },
+        h0,
+    );
+    let Given { mesh, vertices, triangles, supports, loads, skipped, mut h } = given(pm, case, mesh);
+    if supports.iter().all(|s| s.kind == ploceus_sim::fea::SupportKind::Pushes) && !stands(pm, case)? {
+        return Err(Failed::Msg(format!("nothing holds `{}` in case {}{}", pm.name, case.name, if supports.is_empty() { "" } else { ": `rests` only pushes back, so and nothing presses it on there, so add what holds it, `fixed` on its screw holes or seats" })));
+    }
     if loads.is_empty() {
         return Err(Failed::Msg(if skipped.is_empty() {
             format!("nothing loads `{}` in case {}", pm.name, case.name)
@@ -579,13 +709,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
             format!("{}: write it as a force where it is passed on, the torque over the radius (`load 70 N at {{…}} on {} toward -x`)", skipped.join("; "), pm.name)
         }));
     }
-    let m = &mat.m;
-    let density = m.density * 1000.0;
-    let material = if mat.printed && (m.e_xy - m.e_z).abs() > 1e-9 {
-        Elastic::transversely_isotropic(m.e_xy, m.poisson, m.e_z, m.poisson * m.e_z / m.e_xy, m.g_z(), [mat.up.x, mat.up.y, mat.up.z], density)
-    } else {
-        Elastic::isotropic(m.e_xy, m.poisson, density)
-    };
+    let material = elastic(mat);
     h.bytes(format!("{material:?}").as_bytes());
     // A buckling run shares the budget: the static solve first, the eigenvalues in what is left.
     let options = FeaOptions {
@@ -823,7 +947,7 @@ impl ploceus_sim::fea::SurfaceSnap for Faces {
     }
 }
 
-fn principal_dir(s: &[f64; 6]) -> Vec3 {
+pub(crate) fn principal_dir(s: &[f64; 6]) -> Vec3 {
     // Voigt [xx, yy, zz, yz, xz, xy]: power iteration on the stress tensor shifted to make the
     // largest-magnitude principal stress dominant.
     let m = [[s[0], s[5], s[4]], [s[5], s[1], s[3]], [s[4], s[3], s[2]]];

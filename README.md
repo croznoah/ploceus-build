@@ -33,7 +33,7 @@ the simulations.
 - **Names, not coordinates.** `on cavity.floor`, `edges(k.bottom, bore)`: faces and edges are
   named after the feature that made them and keep their names through edits.
 - **Checks in the design.** Strength, stiffness, wall thickness, printability, fit, hinges and
-  gears, heat, stability and more run on every build. A check that could not be answered says so.
+  gears, heat, vibration, assemblies, stability and more run on every build. A check that could not be answered says so.
 - **The same result everywhere.** A design gives the same solid, to the last bit, on Linux, macOS
   and Windows.
 - **Refusals that help.** When a shape cannot be built, the error says where, why, and what to

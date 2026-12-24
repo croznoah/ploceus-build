@@ -36,7 +36,7 @@ fn two_material_wall_in_series_has_the_right_interface_temperature() {
     let pla = SolidMesh::cuboid(v3(0.0, 0.0, 0.0), v3(20.0, 10.0, 10.0));
     let al = SolidMesh::cuboid(v3(20.0, 0.0, 0.0), v3(25.0, 10.0, 10.0));
     let mut s = ThermalSetup::new(
-        vec![ThermalPart { name: "pla".into(), mesh: pla, k: 0.13, emissivity: 0.0 }, ThermalPart { name: "al".into(), mesh: al, k: 167.0, emissivity: 0.0 }],
+        vec![ThermalPart { name: "pla".into(), mesh: pla, k: 0.13, emissivity: 0.0, core: None, holds: 2.2e6 }, ThermalPart { name: "al".into(), mesh: al, k: 167.0, emissivity: 0.0, core: None, holds: 2.2e6 }],
         20.0,
     );
     s.h_outside = 0.0;

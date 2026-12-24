@@ -179,7 +179,7 @@ pub(crate) fn solve(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
     let ds = length / n as f64;
     let ss: Vec<f64> = (0..=n).map(|k| (k as f64 * ds).clamp(1e-4 * length, length * (1.0 - 1e-4))).collect();
     let idx: Vec<usize> = (0..=n).collect();
-    let slices: Vec<Slice> = ploceus_kernel::par::map(&idx, |&k| slice(mesh, origin, e, u, v, ss[k]));
+    let slices: Vec<Slice> = ploceus_kernel::par::map(&idx, |&k| slice(mesh, origin, e, u, v, ss[k], mat.core.as_ref()));
     let last_load = pf.iter().map(|p| proj(p.at)).fold(0.0f64, f64::max).min(length);
     let reach = if weight.is_some() && !both { length } else if both { length } else { last_load };
     for (k, s) in slices.iter().enumerate() {
@@ -225,7 +225,7 @@ pub(crate) fn solve(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
             if sa.area <= 0.0 || sb.area <= 0.0 {
                 continue;
             }
-            let m = rho * 0.5 * (sa.area + sb.area) * (ss[k + 1] - ss[k]);
+            let m = rho * 0.5 * (sa.mass + sb.mass) * (ss[k + 1] - ss[k]);
             all.push(PF { at: (sa.centroid + sb.centroid) * 0.5, f: a * m });
         }
     }
@@ -441,7 +441,7 @@ fn gauss4(mut a: [[f64; 5]; 4]) -> Option<[f64; 4]> {
 
 fn describe(s: &Slice, u: Vec3, v: Vec3) -> String {
     let _ = (u, v);
-    format!("{} deep × {} wide, {} mm²", g(s.depth_along((1.0, 0.0))), g(s.depth_along((0.0, 1.0))), g(s.area))
+    format!("{} deep × {} wide, {} mm²", g(s.depth_along((1.0, 0.0))), g(s.depth_along((0.0, 1.0))), g(s.full))
 }
 
 /// Steps in the section along the beam: where the depth in the bending direction changes by

@@ -366,7 +366,7 @@ fn simulated_results_are_coded_and_the_digest_is_repeatable() {
     let d = digest(&a, &src, "t.weave");
     assert!(d.contains("[C0400]") && d.contains("[C0421]"), "{d}");
     assert!(a.notes.iter().any(|n| n.starts_with("simulations: 2 checks")), "{:?}", a.notes);
-    for s in ["temperature", "keeps_shape", "air_rise", "airflow", "drain_time", "water_left", "thermal_fit", "stays_upright", "stays_put", "survives_drop", "cycle", "drive_torque", "holds_at", "drive_time"] {
+    for s in ["temperature", "keeps_shape", "air_rise", "airflow", "drain_time", "water_left", "thermal_fit", "stays_upright", "stays_put", "survives_drop", "cycle", "drive_torque", "holds_at", "drive_time", "heating_time", "cooling_time", "heat_stress", "heat_deflection", "heat_safety", "natural_frequency", "resonance_gap", "flex(", "flex_strain", "flex_force", "assembly_stress", "assembly_safety", "joint_gap", "spare_material"] {
         assert!(ploceus_eval::physics::docs().contains(s), "`ploceus docs sim` covers {s}");
     }
 }

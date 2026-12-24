@@ -223,14 +223,14 @@ impl Ahead {
 
 /// Before the deferred checks are answered in order: works them all out at once, for what each
 /// leaves in the solvers' caches.
-pub(crate) fn physics(ev: &Ev, model: &Model, climates: &[(String, crate::physics::Climate)], checks: &[(&ploceus_lang::ast::Expr, String)]) {
+pub(crate) fn physics(ev: &Ev, model: &Model, file: &File, climates: &[(String, crate::physics::Climate)], checks: &[(&ploceus_lang::ast::Expr, String)]) {
     if on() && !checks.is_empty() {
         // The cases' solves first, each with a thread of its own: several checks ask for the
         // same one, and those that come second only wait for it. Were the checks begun first,
         // every thread could be waiting for one solve while another had not been started.
         use crate::physics::Rehearsal;
         let all: Vec<Rehearsal> = climates.iter().map(Rehearsal::Case).chain([Rehearsal::Water]).chain(checks.iter().map(Rehearsal::Check)).collect();
-        each(&all, |piece| crate::physics::rehearse(&ev.copy(), model, climates, piece));
+        each(&all, |piece| crate::physics::rehearse(&ev.copy(), model, file, climates, piece));
     }
 }
 

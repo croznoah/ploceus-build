@@ -25,6 +25,7 @@ pub(crate) fn plate(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
     if loads.is_empty() {
         return Err("nothing loads it in this case".into());
     }
+    let bends = super::mat::wall_of(&mat.core, nrm, t).0;
     let mut force = 0.0;
     let mut face_area = 0.0f64;
     for x in &loads {
@@ -75,7 +76,9 @@ pub(crate) fn plate(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
     let q = force.abs() / face_area.max(1e-9);
     let in_plane = axes[1];
     let e = mat.e_along(in_plane);
-    let r = Plate { shape, thickness: t, e, poisson: mat.m.poisson, edges: Edges::Clamped, pressure: q }.solve()?;
+    let mut r = Plate { shape, thickness: t, e: e * bends, poisson: mat.m.poisson, edges: Edges::Clamped, pressure: q }.solve()?;
+    // (The stress is its solid faces'.)
+    r.max_stress /= bends;
     let mid = mesh.positions.iter().fold(Vec3::ZERO, |a, p| a + *p) / mesh.positions.len().max(1) as f64;
     let centre = {
         let c = mid;
@@ -183,7 +186,19 @@ pub(crate) fn vessel(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &
     }
     let wall = ro - ri;
     let e = mat.e_along(Vec3::X.cross(mat.up).try_normalized().unwrap_or(Vec3::X));
-    let sh = PressureShell { kind, inner_radius: ri, wall, e, poisson: mat.m.poisson, pressure: p }.solve()?;
+    let mut sh = PressureShell { kind, inner_radius: ri, wall, e, poisson: mat.m.poisson, pressure: p }.solve()?;
+    // A wall thick enough to have infill in it: solid inside and out. (Along the bore its layers
+    // may be the walls or the tops: the thinner.)
+    if let Some((c, w)) = mat.core.map(|c| (c, c.sides.min(c.flats))).filter(|(_, w)| wall > 2.0 * w + 1e-6) {
+        let (hoop, grows) = ploceus_sim::infill::bore(ri, ro, w, c.stiff, mat.m.poisson, kind == ShellKind::Sphere);
+        let ring = |a: f64, b: f64| b * b - a * a;
+        let along = ring(ri, ro) / (ring(ri, ro) - (1.0 - c.stiff) * ring(ri + w, ro - w));
+        let more = if kind == ShellKind::ClosedCylinder { hoop.max(along) } else { hoop };
+        for s in [&mut sh.hoop_stress, &mut sh.axial_stress] {
+            *s *= more;
+        }
+        sh.radial_growth *= grows;
+    }
     let bore_pt = f.nearest(f.centroid + f.centroid.cross(Vec3::Z).try_normalized().unwrap_or(Vec3::X) * (2.0 * ri + 1.0));
     let (mut stress, mut stress_at, mut what) = (sh.max_stress(), bore_pt, format!("hoop stress {} MPa at the bore", g(sh.hoop_stress)));
     let (mut defl, mut defl_at) = (sh.radial_growth, bore_pt);
@@ -197,7 +212,9 @@ pub(crate) fn vessel(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &
         let hits: Vec<f64> = ploceus_kernel::ray_hits(body, ctr - n_out * 1e-6, -n_out).into_iter().map(|h| h.0).filter(|t| *t > 1e-5).collect();
         let Some(tc) = hits.iter().cloned().reduce(f64::min) else { continue };
         let d = 2.0 * (a.abs() / std::f64::consts::PI).sqrt();
-        let pr = Plate { shape: PlateShape::Circle { d }, thickness: tc, e, poisson: mat.m.poisson, edges: Edges::Clamped, pressure: p }.solve()?;
+        let bends = super::mat::wall_of(&mat.core, n_out, tc).0;
+        let mut pr = Plate { shape: PlateShape::Circle { d }, thickness: tc, e: e * bends, poisson: mat.m.poisson, edges: Edges::Clamped, pressure: p }.solve()?;
+        pr.max_stress /= bends;
         if pr.max_stress > stress {
             stress = pr.max_stress;
             stress_at = ctr + frame.x * (d / 2.0) - n_out * 0.0;

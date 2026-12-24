@@ -3,21 +3,25 @@
 //! never changes the design; loads and supports edited here are written to it.
 mod answers;
 mod field;
+mod forms;
 mod panel;
 mod runs;
 pub(crate) mod source;
+mod strength;
+mod study;
 mod viewport;
 
 pub(crate) use answers::{figures, side_words};
 pub(crate) use runs::pretty;
 pub(crate) use viewport::track;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use egui::{Align2, Color32, CursorIcon, Id, Mesh, Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, pos2, vec2};
 use glam::Vec3;
 
 use crate::app::App;
+use ploceus_eval::studies::{Ask, Course};
 use crate::data::ModelKind;
 use crate::icons;
 use crate::real::{Build, Check};
@@ -53,13 +57,48 @@ struct Sim {
     /// The check whose marker is picked out in the view.
     selected: Option<usize>,
     form: Form,
-    width: Option<f32>,
-    height: Option<f32>,
     page: Page,
+    /// The page going out, and when the one shown was opened.
+    leaving: Option<(Page, f64)>,
+    /// How tall each page was when last drawn.
+    heights: HashMap<Page, f32>,
+    /// The card is folded to its top line.
+    folded: bool,
+    // What is open on the pages (it stays so from page to page); None: as fits what is there.
+    untested: Option<bool>,
+    cases_open: bool,
+    assume_open: bool,
+    solver_open: bool,
+    checks_open: Option<bool>,
+    warned_open: bool,
+    build_open: bool,
+    subs: HashSet<&'static str>,
+    // What the view leaves out.
+    hide_load: bool,
+    hide_held: bool,
+    hide_mesh: bool,
+    /// The places the page lists, what they were worked out for, and the one picked.
+    spots: Vec<answers::Spot>,
+    spots_of: Option<(Page, u128)>,
+    spot: usize,
+    /// Turn to the place picked (true: and go up to it).
+    look: Option<bool>,
+    /// The callout's way from the place before to the one picked, and when it set off.
+    callout: Option<(Vec3, Vec3, f64)>,
+    /// Frame the model again, gliding there.
+    refit: bool,
+    /// The view is close up at a place picked: what is shown next is seen whole again.
+    near: bool,
+    /// The colours of the load case before, shown until those of this one are in: most come
+    /// from an earlier solve, within a few frames.
+    past: Option<(field::Study, f64)>,
+    /// Where each support holds, for the build and load case shown.
+    held: Vec<viewport::Hold>,
+    held_of: Option<(u32, String)>,
+    /// The metric's list is open, and the controls for how it bends.
+    metric_open: bool,
     /// The view was turned to look from below.
     below: bool,
-    /// "Show details" is on (it stays on from page to page).
-    details: bool,
     /// The value being edited, and its text so far.
     edit: Option<(Slot, String)>,
     /// Waiting for a face to be clicked in the view, for that value.
@@ -75,8 +114,27 @@ struct Sim {
     section_last: Option<crate::model_view::Section>,
     build: Option<u32>,
     choice: usize,
+    /// The load case was picked, not chosen for its result.
+    chosen: bool,
+    /// A load case to show, by its name in the source, as soon as the build has it.
+    wanted: Option<String>,
     case: usize,
-    metric: usize,
+    metric: field::Metric,
+    source: Option<Source>,
+    /// The check whose study the page shows, else which of those that fit the design, and whether
+    /// that is given longer to run.
+    subject: Option<usize>,
+    offer: usize,
+    longer: bool,
+    /// The page and the build (its text) that were built again by themselves, as a check there had
+    /// run out of time and the page's own run did not.
+    retried: Option<(Page, String)>,
+    /// How the heat page was asked to show it: settled, or over time (None: as its checks ask).
+    course: Option<Option<Course>>,
+    /// Shown so far through, and not played; the place and the shape to show (screenshots).
+    hold: Option<f32>,
+    wants_spot: Option<usize>,
+    wants_left: bool,
     probe: Option<(usize, u32)>,
     study: field::Study,
     archive: runs::Archive,
@@ -88,17 +146,117 @@ struct Sim {
     cube_drag: Option<(Pos2, bool)>,
     tween: Option<(f64, Camera, Camera)>,
 }
+/// What the colours on the model come from, on the pages that have them.
+#[derive(Clone, Debug, PartialEq)]
+enum Source {
+    /// A part's stress in a load case.
+    Load(&'static str, String),
+    /// The same, held against how long a check asks it to last.
+    Wear(field::Lasting),
+    /// How hot the parts get in a case, or how they get there.
+    Heat(String, Option<Course>),
+    /// One of the studies with a page of its own.
+    Study(study::Asked),
+}
+impl Source {
+    /// The part it is of and its case (no part: all of them).
+    fn of(&self) -> (&str, &str) {
+        match self {
+            Source::Load(part, case) => (part, case),
+            Source::Wear(l) => (l.part, &l.case),
+            Source::Heat(case, _) => ("", case),
+            Source::Study(a) => (a.part, &a.case),
+        }
+    }
+    /// Both of these are colours of the same strength solve.
+    fn alike(&self, other: &Source) -> bool {
+        let stress = |s: &Source| matches!(s, Source::Load(..) | Source::Wear(_));
+        self == other || stress(self) && stress(other) && self.of() == other.of()
+    }
+    /// What its places are the highest of.
+    fn metric(&self) -> field::Metric {
+        use field::Metric;
+        match self {
+            Source::Load(..) => Metric::Stress,
+            Source::Wear(_) => Metric::Wear,
+            Source::Heat(..) => Metric::Temperature,
+            Source::Study(a) => match a.ask {
+                Ask::Rings(_) => Metric::Swing,
+                Ask::Hot(_) | Ask::Holds { .. } => Metric::Used,
+                Ask::Bends => Metric::Stretch,
+                Ask::Spares { .. } => Metric::Spare,
+            },
+        }
+    }
+}
+
 impl Sim {
     fn historical(&self) -> bool {
-        self.study.current.as_ref().is_some_and(|r| r.revision != self.archive.revision)
+        self.study.current.as_ref().is_some_and(|r| !r.holds_for(&self.archive.revision))
     }
-    fn go(&mut self, page: Page) {
+    /// The colours the page's places are of (how far it moves has one peak, and no list).
+    fn at_peaks(&mut self) {
+        if self.metric == field::Metric::Displacement || matches!(self.source, Some(Source::Study(_))) {
+            self.metric = self.source.as_ref().map_or(field::Metric::Stress, |s| s.metric());
+        }
+    }
+    /// The colours are to come from `source` now: those of another go.
+    fn colour_from(&mut self, source: Source) {
+        if self.source.as_ref() == Some(&source) {
+            return;
+        }
+        let fits = match &self.study.of {
+            Some(of) => of.alike(&source),
+            None => matches!(source, Source::Load(..) | Source::Wear(_)) && self.study.current.as_ref().is_some_and(|r| (r.part.as_str(), r.case.as_str()) == source.of()),
+        };
+        // (An earlier run opened from the list stays, on the page that shows those.)
+        let keep = if self.historical() { matches!(source, Source::Load(..)) } else { fits };
+        if !keep && (self.study.current.is_some() || self.study.error.is_some()) {
+            self.reset_field();
+        }
+        self.metric = match (&source, self.metric) {
+            (Source::Load(..), field::Metric::Displacement) => field::Metric::Displacement,
+            (s, _) => s.metric(),
+        };
+        self.sample = None;
+        self.source = Some(source);
+    }
+    fn go(&mut self, page: Page, now: f64) {
+        if page != self.page {
+            self.leaving = Some((self.page, now));
+            self.spot = 0;
+            self.callout = None;
+            self.cases_open = false;
+            self.refit |= std::mem::take(&mut self.near);
+            self.subject = None;
+            self.offer = 0;
+            self.longer = false;
+            self.course = None;
+        }
+        self.folded = false;
         self.page = page;
         self.selected = None;
         self.edit = None;
         self.pick = None;
         self.slip = None;
         self.form.picking = false;
+    }
+    /// Show another load case.
+    fn pick_case(&mut self, i: usize, choices: &[(usize, &str)], now: f64) {
+        self.refit |= std::mem::take(&mut self.near);
+        self.chosen = true;
+        let same = choices.get(self.choice).zip(choices.get(i)).is_some_and(|(a, b)| a.1 == b.1);
+        self.choice = i;
+        let past = Some(std::mem::take(&mut self.study)).filter(|s| same && s.result.is_some());
+        let spots = std::mem::take(&mut self.spots);
+        self.reset_field();
+        if let Some(past) = past {
+            self.past = Some((past, now));
+            self.spots = spots;
+        }
+        self.probe = None;
+        self.edit = None;
+        self.pick = None;
     }
     fn picking(&self) -> bool {
         self.pick.is_some() || self.form.picking
@@ -110,9 +268,9 @@ impl Sim {
             self.choice = index;
         }
         self.reset_field();
-        self.go(Page::Group(answers::Group::Strength));
+        self.go(Page::Group(answers::Group::Strength), ctx.input(|i| i.time));
         self.probe = None;
-        self.view.fitted = false;
+        self.refit = true;
         self.study.restore(run, &self.archive, ctx.clone());
         ctx.request_repaint();
     }
@@ -123,6 +281,9 @@ impl Sim {
         self.amplification = 1.;
         self.playing = false;
         self.selected = None;
+        self.spot = 0;
+        self.spots.clear();
+        self.spots_of = None;
     }
 }
 
@@ -165,21 +326,76 @@ const WAYS: [(&str, &str); 6] =
 
 const TOWARD: [&str; 7] = ["-z (weight)", "+z", "+x", "-x", "+y", "-y", ""];
 
+/// How a design's part does in one load case, for its chat.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Held {
+    pub part: String,
+    pub case: String,
+    /// "Heavy pull".
+    pub name: String,
+    /// "220 N".
+    pub amount: String,
+    pub safety: Option<f64>,
+    /// It has the margin the design asks for.
+    pub good: bool,
+    /// The feature it is most stressed at.
+    pub place: Option<String>,
+}
+
+/// Every load case of a design, as the last build found it.
+pub(crate) fn held(kind: crate::data::ModelKind) -> Vec<Held> {
+    let Some(b) = crate::real::get(kind) else { return Vec::new() };
+    let of = |c: answers::Case| {
+        let at = b.strength.iter().find(|s| s.part == c.part && s.case == c.case).and_then(|s| s.answer.as_ref()).map(|a| Vec3::new(a.stress_at.x as f32, a.stress_at.y as f32, a.stress_at.z as f32));
+        let place = at.and_then(|at| answers::feature_at(b.part(&c.part)?, at));
+        Held { part: c.part, case: c.case, name: c.name, amount: c.amount, safety: c.safety, good: !c.status.trouble(), place }
+    };
+    answers::cases(&b).into_iter().map(of).collect()
+}
+
+/// A safety factor in few digits: "0.8", "12".
+pub(crate) fn factor(v: f64) -> String {
+    answers::times(v).trim_end_matches('×').to_string()
+}
+
 #[derive(Default)]
 pub struct SimulationState {
     sims: HashMap<u32, Sim>,
 }
 
 impl SimulationState {
-    /// `PLOCEUS_ACT=check:strength` (or a group's name, `details`), for screenshots.
+    /// Show a load case of a design on the Strength page (from its chat).
+    pub(crate) fn open_case(&mut self, design: u32, case: Option<&str>, now: f64) {
+        let sim = self.sims.entry(design).or_default();
+        sim.go(Page::Group(answers::Group::Strength), now);
+        sim.wanted = case.map(String::from);
+    }
+
+    /// `PLOCEUS_ACT=check:strength` (or a group's name, `assume`, `case:<name>`, …), for screenshots.
     pub(crate) fn act(&mut self, design: u32, arg: &str) {
         let sim = self.sims.entry(design).or_default();
         match arg {
-            "details" => sim.details = !sim.details,
+            "cases" => sim.cases_open = !sim.cases_open,
+            "assume" => sim.assume_open = !sim.assume_open,
+            "details" => sim.solver_open = !sim.solver_open,
+            "untested" => sim.untested = Some(true),
+            "fold" => sim.folded = !sim.folded,
+            "metric" => sim.metric_open = !sim.metric_open,
+            "moved" => sim.metric = field::Metric::Displacement,
             "add" => sim.loading.open = true,
+            "warming" => sim.course = Some(Some(Course::Warms)),
+            "cooling" => sim.course = Some(Some(Course::Cools)),
+            "left" => sim.wants_left = true,
+            // `spot:2`: the third place in the list, once it is there; `at:0.6`: so far through.
+            _ if arg.starts_with("spot:") => sim.wants_spot = arg[5..].parse().ok(),
+            _ if arg.starts_with("at:") => sim.hold = arg[3..].parse().ok(),
+            _ if arg.starts_with("of:") => sim.subject = arg[3..].parse().ok(),
+            // `case:heavy_pull`, once the build is there.
+            _ if arg.starts_with("case:") => sim.wanted = Some(arg[5..].into()),
             _ => {
                 if let Some(g) = answers::Group::ALL.into_iter().find(|g| g.name().to_lowercase().starts_with(arg)) {
-                    sim.go(Page::Group(g));
+                    sim.go(Page::Group(g), 0.);
+                    sim.leaving = None;
                 }
             }
         }
@@ -227,9 +443,16 @@ fn read(c: &Check, b: &Build) -> Read {
             .unwrap_or(r.len())
             .min(r.find(" under ").unwrap_or(r.len()))
             .min(r.find(" at ").unwrap_or(r.len()))
+            .min(r.find(" for ").unwrap_or(r.len()))
             .min(r.find(" through ").unwrap_or(r.len()))
-            .min(r.find(" after ").unwrap_or(r.len()));
-        r[..end].trim().to_string()
+            .min(r.find(" after ").unwrap_or(r.len()))
+            .min(r.find(" to ").unwrap_or(r.len()));
+        // ("66.1 °C 5 min after …": the second is when.)
+        let said = r[..end].trim();
+        match said.match_indices(' ').nth(1) {
+            Some((i, _)) if said[i + 1..].starts_with(|c: char| c.is_ascii_digit()) => said[..i].to_string(),
+            _ => said.to_string(),
+        }
     });
     let load = c.detail.split_once("under ").and_then(|(_, r)| {
         let (force, rest) = r.split_once(" at ")?;
@@ -254,8 +477,14 @@ struct Frame<'a> {
     valid: bool,
     building: bool,
     case: Option<&'a Case>,
+    /// The parts its loads and supports are marked on.
+    parts: &'a [&'static str],
     choices: &'a [(usize, &'static str)],
+    /// The same, with how each holds.
+    cases: &'a [answers::Case],
     summary: &'a answers::Summary,
+    /// The name of the design's file.
+    file: &'a str,
     /// The design's source as it is now.
     text: &'a str,
 }
@@ -264,12 +493,16 @@ struct Frame<'a> {
 struct Actions {
     run: Option<runs::Run>,
     ask: Option<String>,
+    /// Open the source.
+    code: bool,
     write: Option<String>,
     fine: Option<(String, String)>,
     edit: Option<source::Edit>,
     /// Open Properties at the printer, on this part.
     printer: Option<String>,
     export: bool,
+    /// Build again, for what was not solved in time.
+    again: bool,
 }
 impl Actions {
     /// Queue an edit of the source, or say why it would not read.
@@ -344,44 +577,140 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         sim.case = sim.case.min(cases.len().saturating_sub(1));
         sim.choice = sim.choice.min(choices.len().saturating_sub(1));
         sim.reset_field();
-    }
-    let choice = choices.get(sim.choice).copied();
-    if valid
-        && sim.page == Page::Group(answers::Group::Strength)
-        && !building
-        && !sim.study.busy()
-        && sim.study.result.is_none()
-        && sim.study.error.is_none()
-        && let Some((i, part)) = choice
-    {
-        if let Some(run) = sim.archive.latest(part, &cases[i].name) {
-            sim.study.restore(run.clone(), &sim.archive, ui.ctx().clone());
-        } else {
-            sim.study.start(b.analysis.clone().unwrap(), part.into(), cases[i].name.clone(), false, &sim.archive, ui.ctx().clone());
+        // The case that matters most, until one is picked.
+        if !sim.chosen {
+            sim.choice = first_shown(&b, &choices);
         }
     }
+    if let Some(name) = sim.wanted.take()
+        && let Some(k) = choices.iter().position(|(i, _)| cases[*i].name == name)
+    {
+        sim.chosen = true;
+        if k != sim.choice {
+            sim.pick_case(k, &choices, now);
+        }
+    }
+    let summary = answers::summary(&b, &reads);
     let busy = sim.study.busy();
     sim.study.poll(&mut sim.archive);
     if busy && !sim.study.busy() {
         sim.sample = None;
+        if let Some(f) = &sim.study.result {
+            // As it is best seen: small bends larger, and what goes on over time played.
+            sim.amplification = f.told.as_ref().map_or(1., |t| t.larger.max(1.));
+            sim.phase = 0.;
+            sim.playing = f.kind.plays() && sim.hold.is_none();
+            sim.fraction = match (f.kind, sim.hold) {
+                (k, Some(at)) if k.plays() => at,
+                (k, None) if k.plays() => 0.,
+                _ => 1.,
+            };
+            if std::mem::take(&mut sim.wants_left) {
+                sim.metric = field::Metric::Left;
+            }
+        }
         if sim.historical() {
-            sim.view.fitted = false;
+            sim.refit = true;
         }
     }
-    let summary = answers::summary(&b, &reads);
+    let heat = b.analysis.as_ref().map(|m| m.heat.as_slice()).unwrap_or_default();
+    let source = match sim.page {
+        Page::Group(answers::Group::Strength) => choices.get(sim.choice).map(|&(i, part)| Source::Load(part, cases[i].name.clone())),
+        Page::Group(g @ answers::Group::Fatigue) => summary.get(g).and_then(|a| answers::lasting(&b, &reads, a)).map(Source::Wear),
+        Page::Group(g @ answers::Group::Heat) => summary.get(g).and_then(|a| {
+            // (Settled, unless the check picked or the one that fails is about time.)
+            let asks = sim.subject.filter(|i| a.checks.contains(i)).or_else(|| a.checks.iter().copied().find(|&i| b.checks[i].pass == Some(false)));
+            let course = sim.course.unwrap_or_else(|| asks.and_then(|i| answers::over_time(&b.checks[i].text)));
+            Some(Source::Heat(answers::hot_case(&b, heat, a)?, course))
+        }),
+        Page::Group(g) if g.studied() => summary.get(g).and_then(|a| study::asked(&b, a, sim.subject, sim.offer, sim.longer)).map(Source::Study),
+        _ => None,
+    };
+    match source {
+        _ if !valid => {}
+        None => sim.source = None,
+        Some(source) => {
+            if !sim.study.busy() {
+                sim.colour_from(source.clone());
+            }
+            if !building && !sim.study.busy() && sim.study.result.is_none() && sim.study.error.is_none() {
+                let (part, case) = source.of();
+                sim.study.of = Some(source.clone());
+                // (One the build ran out of time for is given another go here.)
+                if matches!(source, Source::Study(_)) && b.checks.iter().any(answers::out_of_time) {
+                    ploceus_eval::studies::again();
+                }
+                match &source {
+                    Source::Heat(_, course) => {
+                        if let Some(map) = heat.iter().find(|m| m.case == case) {
+                            sim.study.heat(b.clone(), map.clone(), *course, ui.ctx().clone());
+                        }
+                    }
+                    Source::Study(a) => sim.study.study(b.clone(), doc.text.clone(), doc.path.parent().map(|p| p.to_owned()), a.clone(), ui.ctx().clone()),
+                    _ => match sim.archive.latest(part, case) {
+                        Some(run) => sim.study.restore(run.clone(), &sim.archive, ui.ctx().clone()),
+                        None => sim.study.start(b.analysis.clone().unwrap(), part.into(), case.into(), false, &sim.archive, ui.ctx().clone()),
+                    },
+                }
+            }
+            if let (Source::Wear(l), Some(f), Some(m)) = (&source, &mut sim.study.result, &b.analysis) {
+                f.wear(m, l);
+            }
+        }
+    }
+    // The load case the view marks: the one picked, or on the fatigue page the one that is about.
+    let shown_case = match &sim.source {
+        Some(Source::Wear(l)) => choices.iter().position(|&(i, part)| part == l.part && cases[i].name == l.case),
+        _ => None,
+    }
+    .unwrap_or(sim.choice);
+    let choice = choices.get(shown_case).copied();
+    let several = choices.iter().any(|c| c.1 != choices[0].1);
+    let held: Vec<_> = choices.iter().map(|&(i, part)| answers::case(&b, part, &cases[i].name, several)).collect();
+    list_spots(sim, &b, now);
     let text = doc.text.clone();
-    let (stage, aside, grip, color) = split(ui, rect, sim, &t);
+    let file = doc.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let mut actions = Actions::default();
+    // The build ran out of time for this page's check, and the page's own run has it now: what is
+    // solved is kept, so built again the check answers at once.
+    if let Page::Group(g) = sim.page
+        && valid
+        && !building
+        && sim.study.result.is_some()
+        && g.studied()
+        && summary.get(g).is_some_and(|a| a.checks.iter().any(|&i| answers::out_of_time(&b.checks[i])))
+        && sim.retried.as_ref().is_none_or(|(p, t)| *p != sim.page || *t != text)
+    {
+        sim.retried = Some((sim.page, text.clone()));
+        actions.again = true;
+    }
 
-    let mut stage_ui = widgets::child(ui, stage, ("simulation-view", project.id));
-    let case = cases.get(choice.map_or(sim.case, |c| c.0));
-    let frame = Frame { project: &project, build: &b, reads: &reads, valid, building, case, choices: &choices, summary: &summary, text: &text };
-    viewport::show(app, &mut stage_ui, stage, sim, &t, &frame, shown.as_deref(), &mut actions.ask);
+    let mut stage_ui = widgets::child(ui, rect, ("simulation-view", project.id));
+    let place = panel::place(ui, rect, sim);
+    // What the marks in the view are of.
+    let (case, parts) = match &sim.source {
+        Some(Source::Study(a)) => {
+            let case = cases.iter().find(|c| c.name == a.case);
+            let all = matches!(a.ask, Ask::Holds { .. });
+            (case, if all { b.parts.iter().map(|p| p.name).collect() } else { vec![a.part] })
+        }
+        _ => (cases.get(choice.map_or(sim.case, |c| c.0)), choice.iter().map(|c| c.1).collect()),
+    };
+    let frame = Frame { parts: &parts, project: &project, build: &b, reads: &reads, valid, building, case, choices: &choices, cases: &held, summary: &summary, file: &file, text: &text };
+    let mut past = sim.past.take();
+    if let Some((study, since)) = &mut past {
+        std::mem::swap(study, &mut sim.study);
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((*since + 0.41 - now).max(0.)));
+    }
+    viewport::show(app, &mut stage_ui, rect, &place, sim, &t, &frame, shown.as_deref(), &mut actions.ask);
+    if let Some((study, _)) = &mut past {
+        std::mem::swap(study, &mut sim.study);
+    }
+    sim.past = past;
     let doc = &app.docs[&id];
 
-    panel::show(ui, aside, sim, &t, &frame, &doc.log, &mut actions);
-    ui.painter().rect_filled(grip, 2., color);
-    let Actions { ask, write, fine, edit, printer, export, run } = actions;
+    panel::show(ui, &place, sim, &t, &frame, &doc.log, &mut actions);
+    let Actions { ask, code, write, fine, edit, printer, export, run, again } = actions;
     if let Some(run) = run {
         sim.open_run(run, &frame, ui.ctx());
     }
@@ -389,9 +718,16 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         let result = report(&doc.path, &b, sim);
         app.notify(result.unwrap_or_else(|e| format!("Report export failed · {e}")));
     }
+    if again && let Some(doc) = app.docs.get_mut(&id) {
+        ploceus_eval::studies::again();
+        doc.build_again(now);
+    }
     if let Some(prompt) = ask {
         app.editor.side_open = true;
         app.editor.chat.suggest(&prompt);
+    }
+    if code {
+        app.editor.tab = "code";
     }
     if let Some(edit) = edit
         && app.docs.get(&id).is_some_and(|d| d.text == text)
@@ -434,7 +770,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
 
 /// A check the tiered structural solve answers (reduced models, then FEA).
 fn is_structural(text: &str) -> bool {
-    ["deflection(", "stress(", "safety_factor(", "buckling(", "fatigue(", "creep("].iter().any(|m| text.starts_with(m))
+    let studied = |m: &str| answers::group_of(&format!("{m}x)")).studied();
+    ["deflection(", "stress(", "safety_factor(", "buckling(", "fatigue(", "creep("].iter().any(|m| text.starts_with(m)) || text.find('(').is_some_and(|i| studied(&text[..=i]))
 }
 
 /// `stress(s) <= 20 MPa` -> `stress(s, fine: true) <= 20 MPa` (as ploceus-eval's own fix line writes it).
@@ -461,50 +798,51 @@ fn without_fine(text: &str) -> Option<String> {
     text.contains(", fine: true").then(|| text.replacen(", fine: true", "", 1))
 }
 
-fn split(ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Theme) -> (Rect, Rect, Rect, Color32) {
-    let stacked = rect.width() < 620.;
-    let size = if stacked { &mut sim.height } else { &mut sim.width };
-    let (extent, default, min, max) = if stacked {
-        (rect.height(), rect.height() * 0.58, 200f32.min(rect.height() / 2.), rect.height() - 270.)
-    } else {
-        (rect.width(), 340f32.min(rect.width() * 0.32), 286., rect.width() - 330.)
-    };
-    let d = size.unwrap_or(default).clamp(min, max.max(min));
-    let mut view = rect;
-    let mut panel = rect;
-    let mut bar = rect;
-    if stacked {
-        view.max.y -= d;
-        panel.min.y = view.bottom();
-        bar.min.y = panel.top() - 5.;
-        bar.max.y = panel.top() + 5.;
-    } else {
-        view.max.x -= d;
-        panel.min.x = view.right();
-        bar.min.x = panel.left() - 5.;
-        bar.max.x = panel.left() + 5.;
-    }
-    let drag = ui.interact(bar, ui.scope_id().with("resize-simulation"), Sense::click_and_drag()).on_hover_cursor(if stacked {
-        CursorIcon::ResizeVertical
-    } else {
-        CursorIcon::ResizeHorizontal
-    });
-    if drag.double_clicked() {
-        *size = None;
-    } else if drag.dragged()
-        && let Some(p) = drag.interact_pointer_pos()
-    {
-        *size = Some((extent - if stacked { p.y - rect.top() } else { p.x - rect.left() }).clamp(min, max.max(min)));
-    }
-    ui.painter().rect_filled(bar, 0., t.line);
-    let grip = Rect::from_center_size(bar.center(), if stacked { vec2(38., 4.) } else { vec2(4., 38.) });
+/// The load case to show first: the one that fails, or comes closest to it.
+fn first_shown(b: &Build, choices: &[(usize, &'static str)]) -> usize {
+    let loads = b.analysis.as_ref().map(|m| m.loads.as_slice()).unwrap_or_default();
+    let safety = |&(i, part): &(usize, &str)| answers::case(b, part, &loads[i].name, false).safety.unwrap_or(f64::INFINITY);
+    choices.iter().enumerate().min_by(|x, y| safety(x.1).total_cmp(&safety(y.1))).map_or(0, |x| x.0)
+}
 
-    if stacked {
-        view.max.y -= 1.;
-    } else {
-        view.max.x -= 1.;
+/// Work out the places the page lists, when what they come from is another.
+fn list_spots(sim: &mut Sim, b: &Build, now: f64) {
+    if let Some((_, since)) = &sim.past {
+        if sim.study.result.is_none() && sim.study.error.is_none() && now - since < 0.4 {
+            return;
+        }
+        sim.past = None;
+        sim.spots.clear();
     }
-    (view, panel, grip, if drag.hovered() || drag.dragged() { t.text2 } else { t.line2 })
+    let of = match (sim.page, &sim.study.current) {
+        (Page::Group(g), Some(run)) if (g.studied() || matches!(g, answers::Group::Strength | answers::Group::Fatigue | answers::Group::Heat)) && sim.study.result.is_some() && sim.source.is_some() => {
+            Some((sim.page, run.id))
+        }
+        (Page::Group(answers::Group::Printability), _) => Some((sim.page, 0)),
+        _ => None,
+    };
+    if of == sim.spots_of {
+        return;
+    }
+    let told = |f: &field::Field| of.is_some_and(|o| o.0 != Page::Group(answers::Group::Printability)).then(|| f.told.clone()).flatten();
+    if let Some(t) = sim.study.result.as_ref().and_then(told) {
+        sim.spots = t.spots.clone();
+        sim.spots_of = of;
+        sim.spot = sim.wants_spot.take().filter(|&i| i < sim.spots.len()).unwrap_or(0);
+        return;
+    }
+    sim.spots = match (of, &sim.study.result, &sim.study.current) {
+        (Some((Page::Group(answers::Group::Heat), _)), Some(f), _) => answers::heated(f),
+        (Some((Page::Group(g @ (answers::Group::Strength | answers::Group::Fatigue)), _)), Some(f), Some(run)) => {
+            let m = if g == answers::Group::Fatigue { field::Metric::Wear } else { field::Metric::Stress };
+            answers::stressed(b.part(&run.part).filter(|_| !sim.historical()), f, m)
+        }
+        (Some(_), ..) => answers::overhangs(b),
+        _ => Vec::new(),
+    };
+    sim.spots.truncate(4);
+    sim.spots_of = of;
+    sim.spot = 0;
 }
 
 fn number(v: f32) -> String {
@@ -550,12 +888,34 @@ fn report(path: &std::path::Path, b: &Build, sim: &Sim) -> std::io::Result<Strin
     }
     if let (Some(f), Some(run)) = (&sim.study.result, &sim.study.current) {
         let (case, part) = (&run.case, &run.part);
+        if let Some(t) = &f.told {
+            let what = match sim.page {
+                Page::Group(g) => g.name(),
+                _ => "Study",
+            };
+            writeln!(w, "## {what}{} · {case}\n\n{}\n\n{}\n", if part.is_empty() { String::new() } else { format!(" · {part}") }, t.title, f.stats)?;
+            for s in &t.stats {
+                writeln!(w, "- {}: {} {} ({})", s.label, answers::figures(s.value as f64), s.unit, answers::lower(&s.sub))?;
+            }
+            for (k, v) in &t.facts {
+                writeln!(w, "- {k}: {v}")?;
+            }
+            for s in &t.spots {
+                writeln!(w, "- {}: {} at ({:.1}, {:.1}, {:.1}) mm", s.name, s.value, s.at.x, s.at.y, s.at.z)?;
+            }
+            for l in &t.lines {
+                writeln!(w, "- `{l}`")?;
+            }
+        } else if !f.parts.is_empty() {
+            writeln!(w, "## Heat · {case}\n\n{}\n\n- Temperature from {} to {} °C", f.stats, number(f.range[0].0), number(f.range[0].1))?;
+        } else {
         writeln!(w, "## {part} · {case} · {} FEA\n\n{}\n", if f.fine { "Fine" } else { "Standard" }, f.stats)?;
         for (i, (name, unit)) in field::METRICS.iter().enumerate() {
             writeln!(w, "- {name} (surface) from {} to {} {unit}", number(f.range[i].0), number(f.range[i].1))?;
         }
         for (label, v) in &f.forces {
             writeln!(w, "- {label} force (N) · X {} · Y {} · Z {}", trim(v[0]), trim(v[1]), trim(v[2]))?;
+        }
         }
         for n in &f.notes {
             writeln!(w, "- {n}")?;

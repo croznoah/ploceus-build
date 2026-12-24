@@ -12,6 +12,7 @@
 use ploceus_geom::math::Math;
 use crate::reads::{Fp, body_key};
 use crate::value::Value;
+use crate::material::Weight;
 use crate::{Ev, PartModel};
 use ploceus_geom::{Frame, Vec3, v3};
 use ploceus_kernel::{Body, FaceId, Mesh, MeshParams};
@@ -1706,8 +1707,8 @@ impl Ev {
                 let mut bodies = Vec::new();
                 for p in &group {
                     let b = p.body.as_ref().ok_or_else(|| format!("`{}` did not build", p.name))?;
-                    let (mass, _) = crate::material::mass_of(p).ok_or_else(|| format!("`{}`: unknown material, so no mass", p.name))?;
-                    bodies.push((b, mass));
+                    let w = crate::material::weight_of(p).ok_or_else(|| format!("`{}`: unknown material, so no mass", p.name))?;
+                    bodies.push((b, w));
                 }
                 tip_angle(&bodies).map(|a| (a, Dim::ANGLE))
             }
@@ -1794,7 +1795,7 @@ pub(crate) fn gap_of(pm: &PartModel, feat: Option<&str>, pb: &PartModel, feat_b:
 /// between straight down and the line from the centre of mass to that edge. Negative when the
 /// centre of mass is already outside the footprint (it falls over on its own). Each body
 /// comes with its mass in grams.
-pub(crate) fn tip_angle(bodies: &[(&Body, f64)]) -> Result<f64, String> {
+pub(crate) fn tip_angle(bodies: &[(&Body, Weight)]) -> Result<f64, String> {
     tip(bodies).map(|t| t.angle)
 }
 
@@ -1806,16 +1807,16 @@ pub(crate) struct Tip {
     pub cover: f64,
 }
 
-pub(crate) fn tip(bodies: &[(&Body, f64)]) -> Result<Tip, String> {
+pub(crate) fn tip(bodies: &[(&Body, Weight)]) -> Result<Tip, String> {
     let params = MeshParams { chord_tol: 0.05, max_angle: 0.3 };
     let meshes: Vec<Mesh> = bodies.iter().map(|(b, _)| ploceus_kernel::tessellate(b, &params)).collect();
-    let group: Vec<(&Body, &Mesh, f64)> = bodies.iter().zip(&meshes).map(|((b, m), mesh)| (*b, mesh, *m)).collect();
+    let group: Vec<(&Mesh, Weight)> = bodies.iter().zip(&meshes).map(|((_, w), mesh)| (mesh, *w)).collect();
     tip_meshes(&group)
 }
 
 /// `tip` with each body's mesh already made.
-pub(crate) fn tip_meshes(bodies: &[(&Body, &Mesh, f64)]) -> Result<Tip, String> {
-    let meshes: Vec<&Mesh> = bodies.iter().map(|(_, m, _)| *m).collect();
+pub(crate) fn tip_meshes(bodies: &[(&Mesh, Weight)]) -> Result<Tip, String> {
+    let meshes: Vec<&Mesh> = bodies.iter().map(|(m, _)| *m).collect();
     let floor = meshes.iter().flat_map(|m| m.positions.iter().map(|p| p.z)).fold(f64::INFINITY, f64::min);
     if !floor.is_finite() {
         return Err("nothing to stand".into());
@@ -1823,10 +1824,9 @@ pub(crate) fn tip_meshes(bodies: &[(&Body, &Mesh, f64)]) -> Result<Tip, String> 
     // The footprint: every point within a twentieth of a millimetre of the floor.
     let mut foot: Vec<(f64, f64)> = meshes.iter().flat_map(|m| m.positions.iter().filter(|p| p.z < floor + 0.05).map(|p| (p.x, p.y))).collect();
     let (mut mass, mut moment) = (0.0, Vec3::ZERO);
-    for (b, _, m) in bodies {
-        let c = ploceus_kernel::mass_props(b).centroid;
-        mass += m;
-        moment = moment + c * *m;
+    for (_, w) in bodies {
+        mass += w.grams;
+        moment = moment + w.at * w.grams;
     }
     let com = moment / mass;
     let hull = convex_hull(&mut foot);
@@ -1888,7 +1888,7 @@ pub(crate) fn use_notes(ev: &mut Ev) -> (Vec<crate::Note>, Vec<Option<Mesh>>) {
     let mut wet: Vec<(usize, f64, f64)> = Vec::new();
     for i in 0..n {
         let pm = &ev.parts[i];
-        let (Some(b), Some(bx)) = (pm.body.as_ref(), boxes[i]) else { continue };
+        let (Some(_), Some(bx)) = (pm.body.as_ref(), boxes[i]) else { continue };
         if pm.reference {
             continue;
         }
@@ -1913,10 +1913,10 @@ pub(crate) fn use_notes(ev: &mut Ev) -> (Vec<crate::Note>, Vec<Option<Mesh>>) {
             continue;
         }
         // What rests on it: reference objects touching it from above its floor.
-        let mut group: Vec<(&Body, &Mesh, f64)> = Vec::new();
+        let mut group: Vec<(&Mesh, Weight)> = Vec::new();
         let mut names = Vec::new();
-        let Some((m, _)) = crate::material::mass_of(pm) else { continue };
-        group.push((b, meshes[i].as_ref().unwrap(), m));
+        let Some(w) = crate::material::weight_of(pm) else { continue };
+        group.push((meshes[i].as_ref().unwrap(), w));
         for j in 0..n {
             let o = &ev.parts[j];
             if j == i || !o.reference || o.fixed || !touching(i, j) {
@@ -1928,9 +1928,10 @@ pub(crate) fn use_notes(ev: &mut Ev) -> (Vec<crate::Note>, Vec<Option<Mesh>>) {
             // a clip wrapping a desk spans both below and above the desk.
             let wraps = ob.0.z > floor + 0.5 && ob.1.z < pb.1.z - 0.5 && ((ob.1.x - ob.0.x) > (pb.1.x - pb.0.x) * 1.2 || (ob.1.y - ob.0.y) > (pb.1.y - pb.0.y) * 1.2);
             if ob.0.z > floor + 0.5 && !wraps
-                && let (Some(obody), Some((om, _))) = (o.body.as_ref(), crate::material::mass_of(o))
+                && o.body.is_some()
+                && let Some(ow) = crate::material::weight_of(o)
             {
-                group.push((obody, meshes[j].as_ref().unwrap(), om));
+                group.push((meshes[j].as_ref().unwrap(), ow));
                 names.push(format!("`{}`", o.name));
             }
         }
@@ -2356,8 +2357,8 @@ impl Ev {
 
     fn release(&self, s: &MotionSetup) -> Result<crate::rigid::Outcome, String> {
         let body = s.moving.body.as_ref().ok_or_else(|| format!("`{}` did not build", s.moving.name))?;
-        let (mass, _) = crate::material::mass_of(s.moving).ok_or_else(|| format!("`{}`: unknown material, so no weight", s.moving.name))?;
-        let com = s.moving.mass_props().map(|m| m.centroid).unwrap_or_default();
+        let w = crate::material::weight_of(s.moving).ok_or_else(|| format!("`{}`: unknown material, so no weight", s.moving.name))?;
+        let (mass, com) = (w.grams, w.at);
         let mut fixed: Vec<crate::rigid::Fixed> = s.fixed.iter().map(|p| crate::rigid::Fixed { name: &p.name, body: p.body.as_ref().unwrap(), mesh: None }).collect();
         // Its screws hold it, as they do on every build (`screwpins`).
         let pins = crate::screwpins::pins(self, &s.moving.name);

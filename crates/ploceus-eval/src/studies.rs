@@ -1,0 +1,889 @@
+//! Studies of a finished design past plain strength: how it rings, what heat does to it over
+//! time and how strong it is while hot, how it bends when that is a lot, how parts hold together,
+//! and where it has material to spare.
+//!
+//! ```text
+//! let s = studies::vibration(&model, "bracket", "main", false)?;      // for a picture of it
+//! check natural_frequency(bracket) >= 80 Hz                            // the same, as a check
+//! ```
+//!
+//! The checks (`physics::studies`) and the app read the same functions, so they say the same; what
+//! was solved is kept, so the second to ask waits for nothing. Each run has its budget: a run out
+//! of time says so and gives no answer.
+
+use crate::kept::{Kept, Key};
+use crate::loads::{LoadCase, LoadKind};
+use crate::physics::{HeatMap, heat};
+use crate::sim::fea::{self, Setting, principal_dir};
+use crate::sim::g;
+use crate::sim::mat::SimMat;
+use crate::{Model, PartModel};
+use ploceus_geom::math::Math;
+use ploceus_geom::{Vec3, v3};
+pub use ploceus_sim::assembly::JointResult;
+pub use ploceus_sim::fea::QuadMesh;
+use ploceus_sim::assembly::{self, AssemblyOptions, AssemblyResult, Bolt, Joint};
+use ploceus_sim::fea::{FeaError, FeaResult, Load, Support, Warmth};
+pub use ploceus_sim::lighten::Hole;
+use ploceus_sim::lighten::{self, Allowed, LightenOptions, Lightened};
+use ploceus_sim::modal::{self, Carried, CarriedOn, ModalOptions, ModalResult};
+use ploceus_sim::nonlinear::{self, LargeOptions, LargeResult, Law, Moved};
+use ploceus_sim::softening::{self, ThermalMaterial};
+pub use ploceus_sim::thermal::{Course, Warming};
+use ploceus_sim::thermal::{self, ThermalOptions, ThermalResult, ThermalSetup};
+use std::sync::Arc;
+use std::time::Duration;
+
+type Res<T> = Result<T, String>;
+
+/// A check on one of these as it was asked, for a picture of the same run.
+#[derive(Clone, Debug)]
+pub struct Studied {
+    /// The check, as written.
+    pub check: String,
+    pub part: String,
+    /// The load case it does worst in.
+    pub case: String,
+    pub fine: bool,
+    pub ask: Ask,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ask {
+    /// What shakes it, Hz.
+    Rings(Option<f64>),
+    Hot(WarmedBy),
+    Bends,
+    Holds { glued: Glued, tight: Option<f64>, between: Option<String> },
+    /// Over these cases; the holes that were tried, and what came of it.
+    Spares { want: Want, cases: Vec<String>, holes: Vec<Hole>, lines: Vec<String>, tried: Res<Tried> },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum WarmedBy {
+    /// All of it at this, °C.
+    Even(f64),
+    /// By the heat solve of this case.
+    Case(String),
+}
+
+/// The room parts are made and fitted in, °C.
+pub const ROOM: f64 = 23.0;
+
+/// How much of what shakes it a printed part swallows, of critical: tests on printed bars give 1
+/// to 2%, and its screws and what it carries take some more.
+pub const DAMPING: f64 = 0.02;
+
+/// Forget the studies that ran out of time, so that the next build solves them again.
+pub fn again() {
+    crate::kept::again();
+}
+
+fn budget(fine: bool, quick: f64) -> Duration {
+    crate::sim::scaled(if fine { crate::sim::FINE_BUDGET } else { Duration::from_secs_f64(quick) })
+}
+
+/// The parts, their loads and what they are made of, in the build or after it.
+pub(crate) struct Shop<'a> {
+    pub parts: &'a [PartModel],
+    pub loads: &'a [LoadCase],
+    pub mat: Box<dyn Fn(&PartModel) -> Res<SimMat> + 'a>,
+}
+
+impl<'a> Shop<'a> {
+    pub fn of(model: &'a Model) -> Shop<'a> {
+        Shop { parts: &model.parts, loads: &model.loads, mat: Box::new(move |pm| fea::material(model, pm)) }
+    }
+    /// While the design is still being built.
+    pub fn building(ev: &'a crate::Ev, model: &'a Model) -> Shop<'a> {
+        Shop {
+            parts: &ev.parts,
+            loads: &model.loads,
+            mat: Box::new(|pm| {
+                let (side, how) = crate::printing::side_for(pm, &crate::printing::loads(), None);
+                crate::sim::mat::of(pm, &crate::printer::current(), &side, how)
+            }),
+        }
+    }
+    pub fn part(&self, name: &str) -> Res<&'a PartModel> {
+        self.parts.iter().find(|p| p.name == name).filter(|p| p.body.is_some()).ok_or_else(|| format!("`{name}` did not build"))
+    }
+    /// The cases that hold it (and load it, with `loaded`), or the one named.
+    pub fn cases(&self, part: &str, named: Option<&str>, loaded: bool) -> Res<Vec<&'a LoadCase>> {
+        if let Some(n) = named
+            && !self.loads.iter().any(|c| c.name == n)
+        {
+            return Err(format!("no load case `{n}`; the cases are {}", self.loads.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ")));
+        }
+        let of = |c: &&LoadCase| named.is_none_or(|n| c.name == n);
+        let held: Vec<&LoadCase> = self.loads.iter().filter(of).filter(|c| c.supports.iter().any(|s| s.part == part)).collect();
+        if held.is_empty() {
+            return Err(format!("nothing holds `{part}`: add the faces it is held by, `fixed {part}.<feature>.<face>`"));
+        }
+        let is = |c: &&LoadCase| c.loads.iter().any(|l| l.part == part) || c.gravity.as_ref().is_some_and(|g| g.parts.iter().any(|p| p.0 == part));
+        let both: Vec<&LoadCase> = held.iter().copied().filter(is).collect();
+        match (loaded, both.is_empty()) {
+            (true, true) => Err(format!("nothing loads `{part}`: add what pushes on it, `load 20 N at {part}.<feature>.top toward -z`")),
+            (true, false) => Ok(both),
+            _ => Ok(held),
+        }
+    }
+    fn case(&self, name: &str) -> Res<&'a LoadCase> {
+        self.loads.iter().find(|c| c.name == name).ok_or_else(|| format!("no load case `{name}`"))
+    }
+    fn setting(&self, part: &str, case: &LoadCase, tets: usize, fine: bool, budget: Duration) -> Res<(SimMat, Setting)> {
+        if let Some(why) = &case.refused {
+            return Err(why.clone());
+        }
+        let pm = self.part(part)?;
+        let mat = (self.mat)(pm)?;
+        let s = fea::setting(pm, case, &mat, tets, fine, budget)?;
+        Ok((mat, s))
+    }
+}
+
+fn key(kind: u64, s: &Setting) -> Key {
+    let mut k = Key::new(kind);
+    k.word(s.key.0);
+    k.word(s.key.1);
+    k
+}
+
+/// What went wrong, and that asking for a longer run may put it right.
+fn said(what: &str, part: &str, e: FeaError, fine: bool) -> String {
+    let more = if !fine && matches!(e, FeaError::OutOfTime { .. } | FeaError::Mesh(_)) { format!("; {}", fea::LONGER) } else { String::new() };
+    format!("{what} of `{part}` could not be worked out: {e}{more}")
+}
+
+/// How many times as far a steady shake at `at` Hz moves something that rings at `own` Hz as the
+/// same push would move it standing still.
+pub fn shaken(at: f64, own: f64) -> f64 {
+    modal::amplification(at, own, DAMPING)
+}
+
+/// How stiff a part's material is, MPa: under 200 it is a rubbery one.
+pub fn stiffness(model: &Model, part: &str) -> Option<f64> {
+    fea::material(model, model.parts.iter().find(|p| p.name == part)?).ok().map(|m| m.m.e_xy)
+}
+
+fn p3(v: Vec3) -> [f64; 3] {
+    [v.x, v.y, v.z]
+}
+fn vec(p: [f64; 3]) -> Vec3 {
+    v3(p[0], p[1], p[2])
+}
+
+// ---- Vibration -------------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+pub struct Vibration {
+    pub result: Arc<ModalResult>,
+    /// The weights that sit on it and move with it: where, and kg.
+    pub carried: Vec<(String, f64)>,
+}
+
+/// How a part rings, held as in `case`; weights given as loads (`load 2 kg on …`) go with it.
+pub fn vibration(model: &Model, part: &str, case: &str, fine: bool) -> Res<Vibration> {
+    ring(&Shop::of(model), part, case, fine)
+}
+
+pub(crate) fn ring(shop: &Shop, part: &str, case: &str, fine: bool) -> Res<Vibration> {
+    static KEPT: Kept<Res<Arc<ModalResult>>> = Kept::new(24);
+    let case = shop.case(case)?;
+    let time = budget(fine, 6.0);
+    let (_, s) = shop.setting(part, case, if fine { 14_000 } else { 3_000 }, fine, time)?;
+    let mut carried = Vec::new();
+    let mut on = Vec::new();
+    let mut k = key(20, &s);
+    for l in case.loads.iter().filter(|l| l.part == part && l.weight && l.kind == LoadKind::Force) {
+        let kg = l.magnitude / (ploceus_lang::units::G_MM / 1000.0);
+        k.num(kg);
+        k.point(l.point);
+        on.push(Carried { on: match &l.faces { Some(f) if l.spread => CarriedOn::Triangles(s.tris_of(f)), _ => CarriedOn::Point(p3(l.point), 3.0) }, kg });
+        carried.push((l.what.clone(), kg));
+    }
+    let r = KEPT.get_or_failed(
+        k,
+        || modal::modes(&s.problem, &ModalOptions { budget: Some(time), carried: on, ..Default::default() }).map(Arc::new).map_err(|e| said("How it rings", part, e, fine)),
+        |r| r.is_ok(),
+    );
+    Ok(Vibration { result: (*r).clone()?, carried })
+}
+
+// ---- Heat over time --------------------------------------------------------------------------
+
+/// How a case's parts warm from the room's temperature once its heat goes on, or cool once it goes
+/// off (and what is held hot is taken away).
+pub fn warming(map: &HeatMap, course: Course) -> Res<Arc<Warming>> {
+    over_time(&map.setup, course)
+}
+
+pub(crate) fn over_time(setup: &ThermalSetup, course: Course) -> Res<Arc<Warming>> {
+    static KEPT: Kept<Res<Arc<Warming>>> = Kept::new(12);
+    // (The grid of the settled solve: it ends at the same temperatures.)
+    let opts = ThermalOptions { max_cells: crate::physics::heat::CELLS, budget: budget(false, 10.0), ..ThermalOptions::default() };
+    let mut k = Key::new(21);
+    k.word(heat::hash_setup(setup, &opts));
+    k.word((course == Course::Cools) as u64);
+    (*KEPT.get_or_failed(k, || thermal::over_time(setup, &opts, course).map(Arc::new).map_err(|e| format!("how it warms over time could not be worked out: {e}")), |r| r.is_ok())).clone()
+}
+
+// ---- Heat stress -----------------------------------------------------------------------------
+
+/// How warm a part is.
+#[derive(Clone)]
+pub enum Warm {
+    /// All of it at one temperature, °C.
+    Even(f64),
+    /// As a heat solve has it: the part's place in that solve.
+    Solved(Arc<ThermalResult>, usize),
+}
+
+/// One part's temperatures from a heat solve, quick to look up.
+struct Temps {
+    cell: f64,
+    at: std::collections::HashMap<[i32; 3], (Vec3, f64)>,
+    mean: f64,
+}
+
+impl Temps {
+    fn of(r: &ThermalResult, part: usize) -> Temps {
+        let cell = r.cell;
+        let key = |p: Vec3| [p.x, p.y, p.z].map(|x| (x / cell).floor() as i32);
+        let at = r.field.iter().filter(|f| f.1 as usize == part).map(|f| (key(f.0), (f.0, f.2))).collect();
+        Temps { cell, at, mean: r.parts.get(part).map_or(r.ambient_c, |p| p.mean_c) }
+    }
+    fn get(&self, p: [f64; 3]) -> f64 {
+        let k = p.map(|x| (x / self.cell).floor() as i32);
+        for reach in [1, 3] {
+            let (mut sum, mut all) = (0.0, 0.0);
+            for x in -reach..=reach {
+                for y in -reach..=reach {
+                    for z in -reach..=reach {
+                        if let Some((q, t)) = self.at.get(&[k[0] + x, k[1] + y, k[2] + z]) {
+                            let w = (1.0 - (*q - vec(p)).length() / (self.cell * (reach as f64 + 0.5))).max(0.0);
+                            sum += w * t;
+                            all += w;
+                        }
+                    }
+                }
+            }
+            if all > 0.0 {
+                return sum / all;
+            }
+        }
+        self.mean
+    }
+}
+
+#[derive(Clone)]
+pub struct HeatStress {
+    pub result: FeaResult,
+    /// Per mesh node: how warm, °C, and how much of its cold strength it still has.
+    pub temps: Vec<f32>,
+    pub keeps: Vec<f32>,
+    /// Per mesh node: how many times its stress it still takes there.
+    pub safety: Vec<f32>,
+    /// The place that comes nearest to giving way: its safety, where, its stress, temperature and
+    /// what it still takes, MPa.
+    pub weakest: Weak,
+    /// The hottest and the mean, °C.
+    pub hottest: f64,
+    pub mean: f64,
+    pub material: String,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Weak {
+    pub safety: f64,
+    pub at: Vec3,
+    pub stress: f64,
+    pub temp: f64,
+    pub takes: f64,
+}
+
+pub fn heat_stress(model: &Model, part: &str, case: &str, warm: &Warm, fine: bool) -> Res<Arc<HeatStress>> {
+    warm_stress(&Shop::of(model), part, case, warm, fine)
+}
+
+pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, fine: bool) -> Res<Arc<HeatStress>> {
+    static KEPT: Kept<Res<Arc<HeatStress>>> = Kept::new(16);
+    let case = shop.case(case)?;
+    let time = budget(fine, 6.0);
+    let (mat, mut s) = shop.setting(part, case, if fine { 14_000 } else { 3_000 }, fine, time)?;
+    let tm: &'static ThermalMaterial = crate::physics::thermal_of(shop.part(part)?).0;
+    let mut k = key(22, &s);
+    k.text(tm.name);
+    let at: Arc<dyn Fn([f64; 3]) -> f64 + Send + Sync> = match warm {
+        Warm::Even(t) => {
+            k.num(*t);
+            let t = *t;
+            Arc::new(move |_| t)
+        }
+        Warm::Solved(r, i) => {
+            k.word(*i as u64);
+            k.word(r.field.len() as u64);
+            r.field.iter().for_each(|f| k.num(f.2));
+            let temps = Temps::of(r, *i);
+            Arc::new(move |p| temps.get(p))
+        }
+    };
+    let made = || -> Res<Arc<HeatStress>> {
+        s.problem.loads.push(Load::Warmth(Warmth { at: at.clone(), from: ROOM, growth: tm.cte, stiff: Arc::new(move |t| softening::keeps(tm, t)) }));
+        let r = ploceus_sim::fea::solve(&s.problem).map_err(|e| said("What heat does", part, e, fine))?;
+        let n = r.mesh.nodes.len();
+        let temps: Vec<f64> = r.mesh.nodes.iter().map(|p| at(*p)).collect();
+        let keeps: Vec<f64> = temps.iter().map(|t| softening::keeps(tm, *t)).collect();
+        // (A spike at a sharp corner or a clamp's rim has no finite value: judged off it.)
+        let peak = r.max_von_mises_away_from_sharp_edges.map_or(r.max_von_mises.value, |a| a.value);
+        let takes: Vec<f64> = (0..n).map(|i| mat.yield_along(principal_dir(&r.stress[i])) * keeps[i]).collect();
+        let safety: Vec<f64> = (0..n).map(|i| takes[i] / r.von_mises[i].min(peak).max(1e-9)).collect();
+        let i = (0..n).filter(|&i| r.von_mises[i] <= peak * 1.000001).min_by(|&a, &b| safety[a].total_cmp(&safety[b])).unwrap_or(0);
+        let weakest = Weak { safety: safety[i], at: vec(r.mesh.nodes[i]), stress: r.von_mises[i], temp: temps[i], takes: takes[i] };
+        Ok(Arc::new(HeatStress {
+            hottest: temps.iter().fold(f64::NEG_INFINITY, |a, b| a.max(*b)),
+            mean: temps.iter().sum::<f64>() / n as f64,
+            temps: temps.iter().map(|t| *t as f32).collect(),
+            keeps: keeps.iter().map(|t| *t as f32).collect(),
+            safety: safety.iter().map(|t| t.min(1e6) as f32).collect(),
+            weakest,
+            material: mat.name.clone(),
+            result: r,
+        }))
+    };
+    (*KEPT.get_or_failed(k, made, |r| r.is_ok())).clone()
+}
+
+// ---- Large bending ---------------------------------------------------------------------------
+
+#[derive(Clone)]
+pub struct Bent {
+    pub result: Arc<LargeResult>,
+    /// The faces pushed a set way (`load 1.2 mm on …`), and how far.
+    pub pushed: Vec<(String, f64)>,
+    /// The material is a rubbery one.
+    pub soft: bool,
+    /// What it takes over and over, and once (0.02: 2%).
+    pub takes: (f64, f64),
+    pub material: String,
+    /// Loads that could not be given to it, said.
+    pub skipped: Vec<String>,
+    /// The most it is stretched and where, off sharp inside corners (round one and it is about
+    /// this) and off where it is pushed.
+    pub stretched: (f64, Vec3),
+}
+
+/// How a part bends when that is far: followed step by step as it turns, and as the loads do.
+pub fn bending(model: &Model, part: &str, case: &str, fine: bool) -> Res<Bent> {
+    bend(&Shop::of(model), part, case, fine)
+}
+
+pub(crate) fn bend(shop: &Shop, part: &str, case: &str, fine: bool) -> Res<Bent> {
+    static KEPT: Kept<Res<Arc<LargeResult>>> = Kept::new(16);
+    let case = shop.case(case)?;
+    // (What is pushed a set way: how far is known, and the force is what is looked for.)
+    let mut own = case.clone();
+    own.refused = None;
+    own.loads.retain(|l| l.moved.is_none());
+    let time = budget(fine, 5.0);
+    let (mat, s) = shop.setting(part, &own, if fine { 6_000 } else { 1_600 }, fine, time)?;
+    let soft = mat.m.e_xy < 200.0;
+    let law = if soft { Law::Rubber { e: mat.m.e_xy, nu: mat.m.poisson.min(0.48) } } else { Law::Stiff };
+    let mut k = key(23, &s);
+    k.text(&format!("{law:?}"));
+    let mut moved = Vec::new();
+    for l in case.loads.iter().filter(|l| l.part == part) {
+        let Some(far) = l.moved else { continue };
+        let triangles = match &l.faces {
+            Some(f) => s.tris_of(f),
+            None => {
+                let p = &s.problem;
+                let near = |t: &[u32; 3]| { let c = t.map(|v| p.vertices[v as usize]); (vec(ploceus_sim::tetmesh::closest_on_tri(p3(l.point), c[0], c[1], c[2])) - l.point).length() };
+                (0..p.triangles.len()).min_by(|&a, &b| near(&p.triangles[a]).total_cmp(&near(&p.triangles[b]))).map(|t| t as u32).into_iter().collect()
+            }
+        };
+        k.num(far);
+        k.point(l.direction);
+        triangles.iter().for_each(|t| k.word(*t as u64));
+        moved.push(Moved { name: l.what.clone(), triangles, by: p3(l.direction * far), along_only: true });
+    }
+    let pushed = moved.iter().map(|m| (m.name.clone(), vec(m.by).length())).collect();
+    if moved.is_empty() && s.problem.loads.is_empty() {
+        return Err(format!("nothing bends `{part}` in case {}: add what pushes on it, a force or how far: `load 1.5 mm on {part}.<feature>.<face> toward +x`", case.name));
+    }
+    let pushed_on: std::collections::HashSet<u32> = moved.iter().flat_map(|m| m.triangles.iter().copied()).collect();
+    let r = KEPT.get_or_failed(
+        k,
+        || nonlinear::bend(&s.problem, &LargeOptions { law, moved, budget: Some(time), ..Default::default() }).map(Arc::new).map_err(|e| said("How it bends", part, e, fine)),
+        |r| r.is_ok(),
+    );
+    let result = (*r).clone()?;
+    // (Where it is pushed a set way, all along the face, its edges have no finite strain.)
+    let mesh = &result.mesh;
+    let mut on = vec![false; mesh.nodes.len()];
+    mesh.boundary.iter().filter(|f| pushed_on.contains(&f.source_tri)).for_each(|f| f.v.iter().for_each(|&v| on[v as usize] = true));
+    let p = ploceus_sim::fea::peak_off_edges(&s.problem, mesh, &result.strain, &|i| on[i]);
+    Ok(Bent { result, stretched: (p.value, vec(p.at)), pushed, soft, takes: (mat.m.strain_repeated, mat.m.strain_single), material: mat.name.clone(), skipped: s.skipped })
+}
+
+// ---- Parts together --------------------------------------------------------------------------
+
+#[derive(Clone)]
+pub struct Together {
+    /// The parts solved, by index in the design, in the order of `result.bodies`.
+    pub parts: Vec<usize>,
+    pub result: Arc<AssemblyResult>,
+    /// Each one's strength over its stress, that stress, MPa, where, and against what.
+    pub strength: Vec<(f64, f64, Vec3, String)>,
+    /// Screws: from, into, size, tightened to, N.
+    pub screws: Vec<(usize, usize, String, f64)>,
+    pub notes: Vec<String>,
+}
+
+impl Together {
+    /// How much of its strength each place of the `k`th part uses, per mesh node (1: all of it).
+    pub fn used(&self, model: &Model, k: usize) -> Res<Vec<f32>> {
+        let mat = fea::material(model, &model.parts[self.parts[k]])?;
+        let r = &self.result.bodies[k];
+        Ok(r.von_mises.iter().zip(&r.stress).map(|(v, s)| (v / mat.yield_along(principal_dir(s))) as f32).collect())
+    }
+}
+
+/// Which parts are glued to each other: none, all that touch, or these.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Glued {
+    #[default]
+    None,
+    All,
+    These(Vec<String>),
+}
+
+impl Glued {
+    fn is(&self, a: &str, b: &str) -> bool {
+        match self {
+            Glued::None => false,
+            Glued::All => true,
+            Glued::These(v) => v.iter().any(|x| x == a) && v.iter().any(|x| x == b),
+        }
+    }
+}
+
+/// `part` with everything it touches or is screwed to, and what that touches, under one case.
+pub fn together(model: &Model, part: &str, case: &str, glued: &Glued, tight: Option<f64>, fine: bool) -> Res<Together> {
+    hold(&Shop::of(model), part, case, glued, tight, fine)
+}
+
+pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f64>, fine: bool) -> Res<Together> {
+    static KEPT: Kept<Res<Arc<AssemblyResult>>> = Kept::new(12);
+    const NEAR: f64 = 0.5;
+    shop.part(part)?;
+    let case = shop.case(case)?;
+    if let Some(why) = &case.refused {
+        return Err(why.clone());
+    }
+    let mut notes = Vec::new();
+    let named_here = |p: &PartModel| case.supports.iter().any(|s| s.part == p.name) || case.loads.iter().any(|l| l.part == p.name);
+    // (A bought or reference part counts when it holds or is loaded, or is known to be of something.)
+    let counts = |p: &PartModel| p.body.is_some() && (!p.reference || p.fixed || p.material.is_some() || p.name == part || named_here(p));
+    let boxes: Vec<Option<(Vec3, Vec3)>> = shop.parts.iter().map(|p| p.body.as_ref().filter(|_| counts(p)).and_then(|b| b.bounds())).collect();
+    let touch = |i: usize, j: usize| match (&boxes[i], &boxes[j]) {
+        (Some((a, b)), Some((c, d))) => (0..3).all(|k| a[k] <= d[k] + NEAR && c[k] <= b[k] + NEAR),
+        _ => false,
+    };
+    let first = shop.parts.iter().position(|p| p.name == part).expect("found above");
+    // Its screws: from each hole's face, through it, into the next part along.
+    struct Screw { from: usize, into: usize, size: String, bolt: Bolt }
+    let mut screws: Vec<Screw> = Vec::new();
+    for (i, p) in shop.parts.iter().enumerate().filter(|(_, p)| counts(p)) {
+        for (feat, size, d, frames) in &p.screws {
+            for fr in frames {
+                let way = -fr.z;
+                let start = fr.origin + (fr.x * 0.95 + fr.y * 0.31) * (0.5 * d + 0.03) - way * 0.01;
+                let hit = shop.parts.iter().enumerate().filter(|(j, q)| *j != i && counts(q)).filter_map(|(j, q)| {
+                    let b = q.body.as_ref()?;
+                    let mut t: Vec<f64> = ploceus_kernel::ray_hits(b, start, way).into_iter().map(|h| h.0).filter(|t| *t > 1e-3).collect();
+                    t.sort_by(f64::total_cmp);
+                    let (a, z) = (*t.first()?, t.get(1).copied()?);
+                    (a < 40.0).then_some((a, z - a, j))
+                }).min_by(|a, b| a.0.total_cmp(&b.0));
+                let Some((free, deep, j)) = hit else { continue };
+                let (Ok(own), Ok(m)) = ((shop.mat)(p), (shop.mat)(&shop.parts[j])) else { continue };
+                let thread = deep.min(3.0 * d);
+                let preload = tight.unwrap_or_else(|| {
+                    // Snug: a fifth of what crushes the plastic under its head, and no more than a
+                    // third of what pulls it out.
+                    let head = std::f64::consts::FRAC_PI_4 * ((1.8 * d).powi(2) - (1.1 * d).powi(2));
+                    let pull = ploceus_sim::fasteners::self_tapping(&m.m, *d, 0.15 * d, thread).pullout;
+                    (0.2 * own.m.yield_xy.min(60.0) * head).min(pull / 3.0)
+                });
+                let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin), way: p3(way), d: *d, free, thread, preload, e: 200_000.0 };
+                screws.push(Screw { from: i, into: j, size: size.clone(), bolt });
+            }
+        }
+    }
+    let mut members = vec![first];
+    let mut k = 0;
+    while k < members.len() {
+        let i = members[k];
+        for j in 0..shop.parts.len() {
+            if !members.contains(&j) && (touch(i, j) || screws.iter().any(|s| (s.from, s.into) == (i, j) || (s.from, s.into) == (j, i))) {
+                members.push(j);
+            }
+        }
+        k += 1;
+    }
+    members.sort_unstable();
+    if members.len() < 2 {
+        return Err(format!("`{part}` touches no other part and is screwed to none, so there is nothing to hold together: `stress({part})` is its own strength"));
+    }
+    if members.len() > 12 {
+        return Err(format!("{} parts touch each other here, more than are solved at once (12)", members.len()));
+    }
+    let time = budget(fine, 8.0);
+    let tets = (if fine { 24_000 } else { 7_000 } / members.len()).clamp(700, 6_000);
+    let mut problems = Vec::new();
+    let mut mats = Vec::new();
+    let mut key = Key::new(24);
+    for &i in &members {
+        let p = &shop.parts[i];
+        let (mat, mut s) = shop.setting(&p.name, case, tets, fine, time)?;
+        if p.reference && p.material.is_none() {
+            notes.push(format!("`{}` is taken to be of {}", p.name, mat.name));
+        }
+        if p.fixed && s.problem.supports.is_empty() {
+            s.problem.supports.push(Support::fixed("fixed", (0..s.problem.triangles.len() as u32).collect()));
+        }
+        notes.extend(s.skipped.iter().cloned());
+        key.word(s.key.0);
+        key.word(s.key.1);
+        key.word(p.fixed as u64);
+        problems.push(s.problem);
+        mats.push(mat);
+    }
+    if problems.iter().all(|p| p.supports.is_empty()) {
+        return Err(format!("nothing holds any of {} in case {}: add the faces one is held by, `fixed <part>.<feature>.<face>`", members.iter().map(|&i| format!("`{}`", shop.parts[i].name)).collect::<Vec<_>>().join(", "), case.name));
+    }
+    let place = |i: usize| members.iter().position(|&m| m == i).expect("a member");
+    let mut joints = Vec::new();
+    for (a, &i) in members.iter().enumerate() {
+        for (b, &j) in members.iter().enumerate().skip(a + 1) {
+            if touch(i, j) {
+                let glue = glued.is(&shop.parts[i].name, &shop.parts[j].name);
+                joints.push(Joint { parts: (a, b), glued: glue, friction: mats[a].m.friction.min(mats[b].m.friction).clamp(0.05, 0.6) });
+            }
+        }
+    }
+    key.text(&format!("{joints:?}"));
+    screws.retain(|s| members.contains(&s.from) && members.contains(&s.into));
+    let bolts: Vec<Bolt> = screws.iter().map(|s| Bolt { parts: (place(s.from), place(s.into)), ..s.bolt.clone() }).collect();
+    key.text(&format!("{bolts:?} {fine}"));
+    let r = KEPT.get_or_failed(
+        key,
+        || assembly::solve(&problems, &joints, &bolts, &AssemblyOptions { budget: time, ..Default::default() }).map(Arc::new).map_err(|e| said("How the parts round", part, e, fine)),
+        |r| r.is_ok(),
+    );
+    let result = (*r).clone()?;
+    let strength = result.bodies.iter().zip(&mats).map(|(r, m)| strength(r, m)).collect();
+    Ok(Together { parts: members, result, strength, screws: screws.into_iter().map(|s| (s.from, s.into, s.size, s.bolt.preload)).collect(), notes })
+}
+
+/// How strong a solved part is where it is weakest, as the build's own strength checks have it.
+fn strength(r: &FeaResult, m: &SimMat) -> (f64, f64, Vec3, String) {
+    let peak = r.max_von_mises_away_from_sharp_edges.unwrap_or(r.max_von_mises);
+    let dir = r.stress_at(peak.at).map_or(Vec3::X, |s| principal_dir(&s));
+    let takes = m.yield_along(dir);
+    let mut out = (takes / peak.value.max(1e-9), peak.value, vec(peak.at), format!("against {} yield {} MPa", m.m.name, g(takes)));
+    if let Some(l) = r.max_layer_tension
+        && m.printed
+        && l.value > 0.0
+        && m.m.tensile_z / l.value < out.0
+    {
+        out = (m.m.tensile_z / l.value, peak.value, vec(l.at), format!("against its layers coming apart: pulled at {} MPa, they hold {}", g(l.value), g(m.m.tensile_z)));
+    }
+    out
+}
+
+// ---- Material to spare -----------------------------------------------------------------------
+
+#[derive(Clone)]
+pub struct Spare {
+    pub result: Arc<Lightened>,
+    /// The way holes go through.
+    pub along: Vec3,
+    pub holes: Vec<Hole>,
+    /// The least safety asked for, and what the part has as it is.
+    pub wanted: f64,
+    pub has: f64,
+    /// The most it may bend in each case, mm.
+    pub bends: Vec<f64>,
+    /// The lines that cut the holes, to go at the end of the part.
+    pub lines: Vec<String>,
+}
+
+/// What [`spare`] is asked for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Want {
+    /// Stay this many times stronger than the loads.
+    pub safety: f64,
+    /// Bend no more than this many times as far as now (`None`: twice, or a 500th of the part's
+    /// length if that is more, up to eight times).
+    pub bend: Option<f64>,
+    /// The way the holes go (`None`: the way the most can go).
+    pub along: Option<Vec3>,
+    pub least: f64,
+}
+
+impl Default for Want {
+    fn default() -> Self {
+        Want { safety: 2.0, bend: None, along: None, least: 5.0 }
+    }
+}
+
+/// Where a part has material its loads do not need, over all its load cases together.
+pub fn spare(model: &Model, part: &str, cases: &[String], want: &Want, fine: bool) -> Res<Spare> {
+    let shop = Shop::of(model);
+    let cases: Vec<&LoadCase> = cases.iter().map(|c| shop.case(c)).collect::<Res<_>>()?;
+    lighter(&shop, part, &cases, want, fine)
+}
+
+/// How strong it is by the build's own strength solve: its safety, and how far it bends.
+fn as_is(pm: &PartModel, case: &LoadCase, mat: &SimMat, fine: bool) -> Res<(f64, f64)> {
+    let body = pm.body.as_ref().ok_or("it did not build")?;
+    let eff = fea::Effort { budget: budget(fine, 4.0), fine, buckling: false, cache_only: false };
+    let o = fea::run(pm, body, case, mat, &[], eff)?;
+    let a = fea::answer(&o, mat);
+    Ok((a.safety, a.max_defl))
+}
+
+pub(crate) fn lighter(shop: &Shop, part: &str, cases: &[&LoadCase], want: &Want, fine: bool) -> Res<Spare> {
+    static KEPT: Kept<Res<Arc<Lightened>>> = Kept::new(12);
+    let pm = shop.part(part)?;
+    let time = budget(fine, 6.0);
+    let mut key = Key::new(25);
+    let (mut problems, mut allowed, mut bends) = (Vec::new(), Vec::new(), Vec::new());
+    let mut has = f64::INFINITY;
+    let mut up = Vec3::Z;
+    let length = pm.body.as_ref().and_then(|b| b.bounds()).map_or(0.0, |(lo, hi)| (hi.x - lo.x).max(hi.y - lo.y).max(hi.z - lo.z));
+    for c in cases {
+        let (mat, s) = shop.setting(part, c, if fine { 12_000 } else { 4_000 }, false, time)?;
+        let (safety, far) = as_is(pm, c, &mat, false)?;
+        has = has.min(safety);
+        up = mat.up;
+        key.word(s.key.0);
+        key.word(s.key.1);
+        let bend = want.bend.unwrap_or_else(|| (length / 500.0 / far.max(1e-12)).clamp(2.0, 8.0));
+        bends.push(bend * far);
+        // (It is judged on a coarser mesh, and round holes raise the stress beside them.)
+        allowed.push(Allowed { stress: (0.8 * safety / want.safety).max(1.0), bend });
+        problems.push(s.problem);
+    }
+    if has < want.safety {
+        return Err(format!("`{part}` has a safety factor of {} as it is, under the {} asked for: it has nothing to spare", g(has), g(want.safety)));
+    }
+    let keep = 3.0;
+    let opts = LightenOptions { budget: time, keep, tets: if fine { 12_000 } else { 4_000 }, ..Default::default() };
+    allowed.iter().for_each(|a| { key.num(a.stress); key.num(a.bend) });
+    key.word(fine as u64);
+    // Cut each way that leaves enough free, and the one kept whose holes take the most.
+    let ways: Vec<Vec3> = match want.along {
+        Some(a) => vec![a.normalized()],
+        None => {
+            let ways = [Vec3::X, Vec3::Y, Vec3::Z];
+            let free = lighten::free_along(&problems, keep, &ways.map(p3));
+            let most = free.iter().copied().fold(0.0, f64::max);
+            let mut order: Vec<usize> = (0..3).filter(|&k| free[k] >= 0.35 * most).collect();
+            order.sort_by(|&a, &b| free[b].total_cmp(&free[a]));
+            order.into_iter().map(|k| ways[k]).collect()
+        }
+    };
+    let mut best: Option<(f64, Vec3, Arc<Lightened>, Vec<Hole>)> = None;
+    let mut why = String::new();
+    for along in ways {
+        let mut key = key;
+        key.point(along);
+        let opts = LightenOptions { along: Some(p3(along)), ..opts.clone() };
+        let r = KEPT.get_or_failed(key, || lighten::lighten(&problems, &allowed, &opts).map(Arc::new).map_err(|e| said("What it can spare", part, e, fine)), |r| r.is_ok());
+        let result = match &*r {
+            Ok(r) => r.clone(),
+            Err(e) => {
+                why = e.clone();
+                continue;
+            }
+        };
+        let holes = lighten::holes(&result, p3(along), 2.4, want.least, 16);
+        // (Holes straight up as it prints need no support, so they win when it is close.)
+        let score = holes.iter().map(|h| h.r * h.r).sum::<f64>() * through(pm, along) * if along.dot(up).abs() > 0.99 { 1.15 } else { 1.0 } + 1e-3 * (1.0 - result.kept);
+        if best.as_ref().is_none_or(|b| score > b.0) {
+            best = Some((score, along, result, holes));
+        }
+    }
+    // (A way that ran out of time may be the one with room for holes: that is not "none fit".)
+    if !why.is_empty() && best.as_ref().is_none_or(|b| b.3.is_empty()) {
+        return Err(why);
+    }
+    let (_, along, result, holes) = best.ok_or(why)?;
+    let lines = lines_of(pm, along, &holes);
+    Ok(Spare { result, along, holes, wanted: want.safety, has, bends, lines })
+}
+
+/// How thick a part is along a way, over what can be seen of it from there.
+fn through(pm: &PartModel, along: Vec3) -> f64 {
+    let Some(((lo, hi), m)) = pm.body.as_ref().and_then(|b| b.bounds()).zip(pm.mass_props()) else { return 0.0 };
+    let (d, a) = (hi - lo, v3(along.x.abs(), along.y.abs(), along.z.abs()));
+    let box_ = d.x * d.y * d.z;
+    if box_ > 0.0 { m.volume / box_ * d.dot(a) } else { 0.0 }
+}
+
+/// The lines that cut `holes` through a part.
+pub(crate) fn lines_of(pm: &PartModel, along: Vec3, holes: &[Hole]) -> Vec<String> {
+    let Some((lo, hi)) = pm.body.as_ref().and_then(|b| b.bounds()) else { return Vec::new() };
+    let mut sizes: Vec<f64> = holes.iter().map(|h| h.r).collect();
+    sizes.sort_by(|a, b| b.total_cmp(a));
+    sizes.dedup();
+    // From just outside the part, to just past its other side.
+    let corners = (0..8).map(|i| v3(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z }).dot(along));
+    let (a, b) = corners.fold((f64::INFINITY, f64::NEG_INFINITY), |m, x| (m.0.min(x), m.1.max(x)));
+    let t = |x: f64| ploceus_lang::units::trim((x * 10.0).round() / 10.0);
+    let name = |k: usize| {
+        let mut n = format!("lighten{}", if k == 0 { String::new() } else { (k + 1).to_string() });
+        while pm.features.iter().any(|f| f.name == n) {
+            n.push('b');
+        }
+        n
+    };
+    let way = crate::part::lean_name(along);
+    sizes
+        .iter()
+        .enumerate()
+        .map(|(k, r)| {
+            let at: Vec<String> = holes
+                .iter()
+                .filter(|h| h.r == *r)
+                .map(|h| {
+                    let p = vec(h.at);
+                    let p = p + along * (a - 1.0 - p.dot(along));
+                    format!("{{x: {}, y: {}, z: {}}}", t(p.x), t(p.y), t(p.z))
+                })
+                .collect();
+            let at = if at.len() == 1 { at[0].clone() } else { format!("[{}]", at.join(", ")) };
+            format!("{} = cut cylinder(d: {}, h: {}) at {at} along {way}", name(k), t(2.0 * r), t(b - a + 2.0))
+        })
+        .collect()
+}
+
+/// A part with the holes cut, built and solved again: what it weighs of what it did, its safety
+/// and how much further it bends.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tried {
+    pub weighs: f64,
+    pub safety: f64,
+    pub bends: f64,
+}
+
+/// Where `lines` go to be the last of a part written in `src`, and what is written there.
+pub fn at_end_of(src: &str, part: &str, lines: &[String]) -> Option<(usize, String)> {
+    use ploceus_lang::ast::Item;
+    let (file, _) = ploceus_lang::parser::parse(src);
+    let span = file.items.iter().find_map(|it| if let Item::Part(p) = it { (p.name.name == part).then_some(p.span) } else { None })?;
+    let whole = src.get(span.start as usize..span.end as usize)?;
+    let close = whole.rfind('}')?;
+    let inside = whole[..close].trim_end();
+    let text: String = lines.iter().map(|l| format!("\n  {l}")).collect();
+    // (A part on one line gets lines of its own from here on.)
+    let end = if whole[inside.len()..close].contains('\n') { "" } else { "\n" };
+    Some((span.start as usize + inside.len(), text + end))
+}
+
+/// Tries a part's holes on the design as it is written: see [`Tried`]. (In a check the build does
+/// this itself.)
+pub fn try_holes(src: &str, dir: Option<&std::path::Path>, model: &Model, part: &str, cases: &[String], s: &mut Spare) -> Res<Tried> {
+    use ploceus_lang::ast::Item;
+    let shop = Shop::of(model);
+    let cases: Vec<&LoadCase> = cases.iter().map(|c| shop.case(c)).collect::<Res<_>>()?;
+    // (Without its checks: they are not what is asked.)
+    let mut bare = src.to_string();
+    let mut checks: Vec<_> = ploceus_lang::parser::parse(src).0.items.iter().filter_map(|it| if let Item::Check { span, .. } | Item::Require { span, .. } = it { Some(*span) } else { None }).collect();
+    checks.sort_by_key(|c| std::cmp::Reverse(c.start));
+    for c in checks {
+        bare.replace_range(c.start as usize..c.end as usize, "");
+    }
+    if at_end_of(&bare, part, &[]).is_none() {
+        return Err(format!("`{part}` is not written out in this file, so the holes were not tried"));
+    }
+    shrunk_until_strong(&shop, part, &cases, s, |lines| {
+        let (at, text) = at_end_of(&bare, part, lines).expect("it was there");
+        let mut next = bare.clone();
+        next.insert_str(at, &text);
+        let mut m = crate::evaluate_in(&next, dir);
+        let i = m.parts.iter().position(|p| p.name == part && p.body.is_some()).filter(|_| m.errors() == 0).ok_or("the part does not build with the holes")?;
+        Ok((m.parts.swap_remove(i), m.loads))
+    })
+}
+
+/// [`shrunk_until_strong`] while the design is being built.
+pub(crate) fn proven(ev: &crate::Ev, file: &ploceus_lang::ast::File, model: &Model, part: &str, cases: &[&LoadCase], s: &mut Spare) -> Res<Tried> {
+    use ploceus_lang::ast::Item;
+    let whole = file.items.iter().find_map(|it| if let Item::Part(p) = it { (p.name.name == part).then_some(p) } else { None }).ok_or_else(|| format!("`{part}` is not written out in this file, so the holes were not tried"))?;
+    let i = ev.parts.iter().position(|p| p.name == part).ok_or("it did not build")?;
+    shrunk_until_strong(&Shop::building(ev, model), part, cases, s, |lines| {
+        let text = format!("part {part} {{\n{}\n}}\n", lines.join("\n"));
+        let (made, bad) = ploceus_lang::parser::parse(&text);
+        let Some(Item::Part(extra)) = made.items.first().filter(|_| bad.is_empty()) else { return Err("the holes could not be written".into()) };
+        let mut lighter = whole.clone();
+        lighter.features.extend(extra.features.iter().cloned());
+        let mut ev = ev.copy();
+        let pm = ev.part(&lighter);
+        if pm.body.is_none() || ev.diags.iter().any(|d| d.severity == ploceus_lang::Severity::Error) {
+            return Err("the part does not build with the holes".into());
+        }
+        ev.parts[i] = pm;
+        let (loads, _) = crate::loads::read(&ev, file);
+        Ok((ev.parts.swap_remove(i), loads))
+    })
+}
+
+/// Cuts the holes (`made` builds the part with those lines, and reads its loads) and works out the
+/// strength of what is left; where that is less than asked for, makes them smaller and tries again
+/// (three times).
+fn shrunk_until_strong(shop: &Shop, part: &str, cases: &[&LoadCase], s: &mut Spare, made: impl Fn(&[String]) -> Res<(PartModel, Vec<LoadCase>)>) -> Res<Tried> {
+    let was = shop.part(part)?;
+    let before = was.mass_props().ok_or("it did not build")?.volume;
+    let most = s.bends.clone();
+    let mut far = Vec::new();
+    for c in cases {
+        far.push(as_is(was, c, &(shop.mat)(was)?, false)?.1);
+    }
+    let mut last = String::new();
+    for _ in 0..4 {
+        if s.holes.is_empty() {
+            break;
+        }
+        let (pm, mut again) = made(&s.lines)?;
+        let (mut safety, mut bends, mut over) = (f64::INFINITY, 0.0f64, 0.0f64);
+        for ((was, far), most) in cases.iter().zip(&far).zip(&most) {
+            let c = again.iter_mut().find(|c| c.name == was.name).ok_or("its loads are not there with the holes")?;
+            // (A push by a set distance: the force it was found to take.)
+            for (l, w) in c.loads.iter_mut().zip(&was.loads) {
+                l.magnitude = w.magnitude;
+            }
+            let m = (shop.mat)(&pm)?;
+            let (a, b) = as_is(&pm, c, &m, false).or_else(|_| as_is(&pm, c, &m, true))?;
+            safety = safety.min(a);
+            bends = bends.max(b / far.max(1e-12));
+            over = over.max(b / most.max(1e-12));
+        }
+        let weighs = pm.mass_props().map_or(1.0, |m| m.volume / before);
+        if safety >= s.wanted && over <= 1.0 {
+            return Ok(Tried { weighs, safety, bends });
+        }
+        last = if safety < s.wanted { format!("with them its safety factor is {}, under {}", g(safety), g(s.wanted)) } else { format!("with them it bends {}× as far", g(bends)) };
+        // Smaller, most of all what is by far too much.
+        let by = (safety / s.wanted).min(1.0 / over.max(1e-12)).clamp(0.5, 0.9).dpowf(0.7);
+        for h in &mut s.holes {
+            h.r = (2.0 * h.r * by).floor() / 2.0;
+        }
+        s.holes.retain(|h| h.r >= 1.5);
+        s.lines = lines_of(was, s.along, &s.holes);
+    }
+    Err(if last.is_empty() { "no round hole of a useful size fits where it is not needed".into() } else { last })
+}

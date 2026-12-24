@@ -1604,13 +1604,19 @@ impl System {
     /// Conjugate gradients on `a x = b` from `x`, until the residual is `opts.tol` of `b`.
     /// `plain`: preconditioned by the diagonal blocks alone.
     pub fn solve(&self, b: &[f64], x: &mut [f64], opts: &CgOptions, plain: bool) -> CgReport {
+        self.solve_with(b, x, opts, plain, None)
+    }
+
+    /// The same for `(a + more) x = b`, where `more(x, y)` adds `more x` to `y` (symmetric; the
+    /// preconditioner does without it).
+    pub fn solve_with(&self, b: &[f64], x: &mut [f64], opts: &CgOptions, plain: bool, more: Option<&(dyn Fn(&[f64], &mut [f64]) + Sync)>) -> CgReport {
         let dbg = std::env::var_os("PLOCEUS_SIM_DEBUG").is_some();
         let t = Instant::now();
         let (b, mut y) = (self.there(b), self.there(x));
         let rep = Team::with(self.threads, |team| {
             let cycle = (!plain).then(|| self.ready.get_or_init(|| self.cycle(team)));
             let t1 = t.elapsed();
-            let rep = self.iterate(team, cycle, &b, &mut y, opts);
+            let rep = self.iterate(team, cycle, &b, &mut y, opts, more);
             if dbg {
                 eprintln!("multigrid setup {t1:?}; pcg {:?} ({} it)", t.elapsed() - t1, rep.iterations);
             }
@@ -1620,7 +1626,7 @@ impl System {
         rep
     }
 
-    fn iterate(&self, team: &Team, cycle: Option<&Cycle>, b: &[f64], y: &mut [f64], opts: &CgOptions) -> CgReport {
+    fn iterate(&self, team: &Team, cycle: Option<&Cycle>, b: &[f64], y: &mut [f64], opts: &CgOptions, more: Option<&(dyn Fn(&[f64], &mut [f64]) + Sync)>) -> CgReport {
         let n = b.len();
         let from = &self.a.from;
         let ns = self.a.parts.len();
@@ -1632,7 +1638,19 @@ impl System {
         }
         let mut r = vec![0.0; n];
         let mut desk = self.a.desk();
-        self.times(team, y, &mut r, &mut desk);
+        let (mut wide, mut out) = if more.is_some() { (vec![0.0; n], vec![0.0; n]) } else { Default::default() };
+        let mut times = |x: &[f64], y: &mut [f64]| {
+            self.times(team, x, y, &mut desk);
+            if let Some(more) = more {
+                self.back(x, &mut wide);
+                out.fill(0.0);
+                more(&wide, &mut out);
+                for (k, &i) in self.order.old.iter().enumerate() {
+                    (0..3).for_each(|d| y[3 * k + d] += out[3 * i as usize + d]);
+                }
+            }
+        };
+        times(y, &mut r);
         r.iter_mut().zip(b).for_each(|(r, b)| *r = b - *r);
         let mut room = Room::new(self, cycle);
         let (mut p, mut q) = (vec![0.0; n], vec![0.0; n]);
@@ -1690,7 +1708,7 @@ impl System {
                     unsafe { *to.at(i) = unit * z[i] as f64 + beta * *to.at(i) };
                 }
             });
-            self.times(team, &p, &mut q, &mut desk);
+            times(&p, &mut q);
             let pq = team.sum(ns, |k| dot(&p[of(k)], &q[of(k)]));
             if !(pq > 0.0) {
                 break;

@@ -187,9 +187,9 @@ impl ModelState {
 
 /// `viewOrbit`: 480ms, smoothstep; azimuth the short way round, polar angle,
 /// distance and target linearly.
-const GLIDE: f32 = 0.48;
+pub(crate) const GLIDE: f32 = 0.48;
 
-fn glide_at(from: &Camera, to: &Camera, k: f32) -> Camera {
+pub(crate) fn glide_at(from: &Camera, to: &Camera, k: f32) -> Camera {
     let e = widgets::smoothstep(k);
     let mut c = *to;
     c.target = from.target.lerp(to.target, e);

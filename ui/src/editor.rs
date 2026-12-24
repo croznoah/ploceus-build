@@ -343,6 +343,14 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
                 e.simulation.act(id, arg);
             }
         }
+        // `chat:strength`: a chat about what the design holds.
+        "chat" => {
+            if let Some(id) = app.active {
+                let kind = app.current().map_or(crate::data::ModelKind::Empty, |p| p.model);
+                let now = ctx.input(|i| i.time);
+                app.editor.chat.strength_scene(id, arg, crate::simulation::held(kind), now);
+            }
+        }
         "list" => e.chat.list = !e.chat.list,
         // `menu` opens the menu; `menu:2` with item 2's submenu (Open recent).
         "menu" => e.menu_req = Some(arg.parse().ok()),
