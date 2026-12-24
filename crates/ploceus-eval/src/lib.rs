@@ -32,7 +32,7 @@ mod freeform;
 mod sculpt;
 mod texture;
 mod wrap;
-mod import;
+pub mod import;
 mod part;
 mod onfree;
 mod blendto;

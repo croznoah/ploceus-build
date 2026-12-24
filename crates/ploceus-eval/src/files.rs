@@ -8,6 +8,8 @@
 //! Each included file keeps its own params; an include of a file whose parts are in the design
 //! already (the same file, the same `as`) uses those parts, so a lid's file may include the
 //! box it fits, and the assembly that includes both builds the box once.
+//! `include "robot.step"` brings in a STEP file the same way, a part for each of its solids
+//! (see [`crate::import::as_design`]).
 //!
 //! Every file is parsed with its spans offset by a base of its own, so a span says which file
 //! it is in ([`Sources`]), and problems are shown at their own file and line.
@@ -244,7 +246,7 @@ struct Loader {
     plan: Plan,
     next_base: u32,
     /// Files read: by where they are, their index in `sources` and their items (or why not).
-    parsed: HashMap<PathBuf, Result<(usize, File, bool), String>>,
+    parsed: HashMap<PathBuf, Result<(usize, File, bool), Unread>>,
     /// Includes built: (file, `as`) to the unit that builds them.
     instances: HashMap<(PathBuf, Option<String>), usize>,
     /// Part names in the design: the unit that builds each.
@@ -253,6 +255,33 @@ struct Loader {
     resolved: HashSet<usize>,
     /// Files being included, outermost first: a file may not include itself.
     stack: Vec<PathBuf>,
+}
+
+/// Why a file was not read: a STEP file's reasons are its reader's.
+#[derive(Clone)]
+enum Unread {
+    Io(String),
+    Step(crate::import::Unread),
+}
+
+impl Unread {
+    fn diag(&self, path: &str, at: Span) -> Diag {
+        match self {
+            Unread::Io(e) => Diag::error("E0563", format!("cannot read `{path}`: {e}"), at).fix("the path is relative to this design's file"),
+            Unread::Step(e) => e.diag(path, at),
+        }
+    }
+}
+
+/// A file's text; a STEP file's is the design it stands for.
+fn text_of(full: &Path) -> Result<String, Unread> {
+    let name = full.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if !crate::import::is_step(&name) || !full.is_file() {
+        return std::fs::read_to_string(full).map_err(|e| Unread::Io(e.to_string()));
+    }
+    let imp = crate::import::read(full).map_err(Unread::Step)?;
+    let stem = full.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    Ok(crate::import::as_design(&imp, &name, &stem))
 }
 
 /// `a/b/../c` as `a/c`, without touching the disk.
@@ -272,12 +301,12 @@ fn normal(p: &Path) -> PathBuf {
 
 impl Loader {
     /// Read and parse a file once. `shown` is its path from the design's folder.
-    fn read(&mut self, full: &Path, shown: &Path, site: Span, included: bool) -> Result<(usize, File, bool), String> {
+    fn read(&mut self, full: &Path, shown: &Path, site: Span, included: bool) -> Result<(usize, File, bool), Unread> {
         let key = std::fs::canonicalize(full).unwrap_or_else(|_| normal(full));
         if let Some(r) = self.parsed.get(&key) {
             return r.clone();
         }
-        let r = match std::fs::read_to_string(full) {
+        let r = match text_of(full) {
             Ok(text) => {
                 let base = self.next_base;
                 self.next_base = base + text.len() as u32 + 1;
@@ -288,7 +317,7 @@ impl Loader {
                 self.plan.sources.files.push(SourceFile { path: shown.to_string_lossy().replace('\\', "/"), full: full.to_path_buf(), text, base, site, included });
                 Ok((i, f, ok))
             }
-            Err(e) => Err(e.to_string()),
+            Err(e) => Err(e),
         };
         self.parsed.insert(key, r.clone());
         r
@@ -327,7 +356,7 @@ impl Loader {
         let (i, f, ok) = match self.read(&full, &shown, at, false) {
             Ok(r) => r,
             Err(e) => {
-                self.plan.diags.push(Diag::error("E0563", format!("cannot read `{path}`: {e}"), at).fix("the path is relative to this design's file"));
+                self.plan.diags.push(e.diag(path, at));
                 return;
             }
         };
@@ -394,7 +423,7 @@ impl Loader {
         let (i, f, ok) = match self.read(&full, &shown, at, true) {
             Ok(r) => r,
             Err(e) => {
-                self.plan.diags.push(Diag::error("E0563", format!("cannot read `{path}`: {e}"), at).fix("the path is relative to this design's file"));
+                self.plan.diags.push(e.diag(path, at));
                 return None;
             }
         };

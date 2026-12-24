@@ -7,6 +7,7 @@ use crate::sim::g;
 use crate::studies::{self, Ask, Glued, Shop, Studied, Want, Warm, WarmedBy};
 use crate::value::{PartRef, Value};
 use ploceus_geom::Vec3;
+use ploceus_geom::math::Math;
 use ploceus_lang::ast::{Arg, Expr, ExprKind};
 use ploceus_lang::units::{Dim, ZERO_C, trim};
 
@@ -269,7 +270,7 @@ impl Asked<'_, '_> {
             Ok(match self.name {
                 "flex" => more(or_all(r.max_displacement.value), Dim::LENGTH, format!(" at {}{pushed}; stretched {}% at most, {takes}{gives}{}{tier}", at(r.max_displacement.at), g(100.0 * strain), self.fix(or_all(r.max_displacement.value), |_| "make it thicker where it bends (it bends as 1/thickness³) or shorter".into()))),
                 "flex_strain" => more(or_all(strain), Dim::NONE, format!(" ({}% at {}; {takes}){pushed}{gives}{}{tier}", g(100.0 * strain), pt(b.stretched.1), self.fix(or_all(strain), |_| "make the bending arm longer or thinner, or round its root".into()))),
-                _ => more(or_all(force), Dim::FORCE, format!("{pushed}; stretched {}% at most, {takes}{gives}{}{tier}", g(100.0 * strain), self.fix(or_all(force), |l| format!("make the arm about {}× as thick (force goes as thickness³), or longer", g((l / force).cbrt()))))),
+                _ => more(or_all(force), Dim::FORCE, format!("{pushed}; stretched {}% at most, {takes}{gives}{}{tier}", g(100.0 * strain), self.fix(or_all(force), |l| format!("make the arm about {}× as thick (force goes as thickness³), or longer", g((l / force).dcbrt()))))),
             })
         })
     }
@@ -419,5 +420,5 @@ impl Asked<'_, '_> {
 }
 
 fn stiffer(by: f64) -> String {
-    format!("make it about {}× as stiff (it rings as the square root of that: some {}× as thick where it bends, a rib, or held nearer its end), or lighter at its far end", g(by * by), g(by.max(1.0).powf(2.0 / 3.0)))
+    format!("make it about {}× as stiff (it rings as the square root of that: some {}× as thick where it bends, a rib, or held nearer its end), or lighter at its far end", g(by * by), g(by.max(1.0).dpowf(2.0 / 3.0)))
 }

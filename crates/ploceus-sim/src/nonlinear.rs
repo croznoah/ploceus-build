@@ -16,6 +16,7 @@
 //! pressure follows the surface. Faces can also be moved by a set way ([`Moved`]), as a snap hook's
 //! nose is, and what force that takes is found.
 
+use ploceus_geom::math::Math;
 use crate::fea::{self, Face6, FeaError, FeaProblem, GAUSS4, Load, Model, Peak, Rests, QuadMesh, SupportKind, iso_gradients};
 use crate::multigrid::{Element, Elements, System, upper_index};
 use crate::sparse;
@@ -148,7 +149,7 @@ fn respond(law: Law, d: &[[f64; 6]; 6], f: &M3) -> Option<([f64; 6], [[f64; 6]; 
         Law::Rubber { e, nu } => {
             let (mu, la) = (e / (2.0 * (1.0 + nu)), e * nu / ((1.0 + nu) * (1.0 - 2.0 * nu)));
             let ci = inverse(&c, j * j);
-            let p = la * j.ln();
+            let p = la * j.dln();
             let s = std::array::from_fn(|k| {
                 let (a, b) = PAIRS[k];
                 mu * ((a == b) as u8 as f64 - ci[a][b]) + p * ci[a][b]

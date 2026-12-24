@@ -13,6 +13,7 @@
 //! is allowed. What is held, pushed or named to be kept stays. Along an axis, all of what is in
 //! line with it goes or stays, so that what goes can be cut straight through.
 
+use ploceus_geom::math::Math;
 use crate::fea::{self, FeaError, FeaProblem, Load, Model, SupportKind, tet10_strain_energy};
 use crate::multigrid::{Elements, System};
 use crate::sparse::CgOptions;
@@ -414,7 +415,7 @@ pub fn holes(r: &Lightened, along: P3, wall: f64, least: f64, most: usize) -> Ve
             continue;
         }
         let q = [a, b, c].map(|p| [(dot(p, s) - lo[0]) / cell + 1.0, (dot(p, t) - lo[1]) / cell + 1.0]);
-        let long = (0..3).map(|k| (q[k][0] - q[(k + 1) % 3][0]).hypot(q[k][1] - q[(k + 1) % 3][1])).fold(0.0, f64::max);
+        let long = (0..3).map(|k| (q[k][0] - q[(k + 1) % 3][0]).dhypot(q[k][1] - q[(k + 1) % 3][1])).fold(0.0, f64::max);
         let m = long.ceil() as usize + 1;
         for i in 0..=m {
             for j in 0..=m - i {

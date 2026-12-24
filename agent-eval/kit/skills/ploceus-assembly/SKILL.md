@@ -277,7 +277,18 @@ part case {
 }
 ```
 
-`import("file.step")` reads the solids of a STEP file (AP203, AP214, AP242; millimetres, inches or metres) where the file puts them; `at`, `spin` and `on` move it like any shape. Its faces are `body.face(1)`, `body.face(2)`, …. Use it for reference parts (fits, overlaps, gaps), or `cut` it to make room. Files from SolidWorks, Fusion 360, Onshape and FreeCAD read as they are, assemblies placed and colours kept. When the reader had to mend the file (gaps joined, faces turned over, seams added to round faces written without one, splines above degree 7 refitted, a dome split into pieces, a surface model read as a solid, open surfaces left out) the digest says what and by how much (W0614); check the part measures right. A file Ploceus cannot read is refused with the entity it does not know (E0611), a file of open surfaces with E0612, and one whose edges miss their corners by more than 0.01 mm with E0613: export it again as a solid, or model the part's outline with boxes.
+`import("file.step")` reads the solids of a STEP file (AP203, AP214, AP242; millimetres, inches or metres) where the file puts them; `at`, `spin` and `on` move it like any shape. Pick its faces by where they look: `body.facing(+z)`, `body.facing(-x)`. Use it for reference parts (fits, overlaps, gaps), or `cut` it to make room. Files from SolidWorks, Fusion 360, Onshape and FreeCAD read as they are, assemblies placed and colours kept. When the reader had to mend the file (gaps joined, faces turned over, seams added to round faces written without one, splines above degree 7 refitted, a dome split into pieces, a surface model read as a solid, open surfaces left out) the digest says what and by how much (W0614); check the part measures right. A file Ploceus cannot read is refused with the entity it does not know (E0611), a file of open surfaces with E0612, and one whose edges miss their corners by more than 0.01 mm with E0613: export it again as a solid, or model the part's outline with boxes.
+
+An assembly (a file of several solids) comes in as parts, one for each solid, with `include`:
+
+```
+include "gripper.step" as grip at {z: 40}       // grip_base, grip_jaw_1, grip_jaw_2, …
+assembly {
+  grip_jaw_1 slide +x at {x: 0, y: 0, z: 52} range [0, 12]
+}
+```
+
+Each part has the name and colour the file gives it (copies numbered `_1`, `_2`), where the file puts it; the build's digest lists them. They are parts like any other: joints move them, other parts sit on them and are checked against them. How they fit each other is taken from the file (N0309): exact-size bolts in holes are not reported as locked. To change one, write it as a part of its own instead: `part jaw { body = import("gripper.step", solid: 2) … }`, its number from the digest (`solid 2 of 7`), then `cut`, `add` and the rest. A plain `import("gripper.step")` of such a file is all of it as one shape, for a bought thing that only takes up room; its solids touch, so expect E0598 where they run into each other.
 
 # Hardware and the bill of materials
 

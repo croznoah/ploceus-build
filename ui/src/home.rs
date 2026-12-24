@@ -492,7 +492,7 @@ fn pick_file(app: &mut App, save: bool) {
         let script = if save {
             format!("POSIX path of (choose file name with prompt \"Name the new design's folder\" default name \"{fresh}\" default location POSIX file \"{}\")", folder.display())
         } else {
-            "POSIX path of (choose file with prompt \"Open a Ploceus design\")".to_string()
+            "POSIX path of (choose file with prompt \"Open a Ploceus design or a STEP file\")".to_string()
         };
         Some(("osascript", vec!["-e".into(), script]))
     } else if cfg!(unix) && which("zenity") {
@@ -500,12 +500,12 @@ fn pick_file(app: &mut App, save: bool) {
         if save {
             a.extend(["--save".into(), "--title=New design: name its folder".into(), format!("--filename={start}")]);
         } else {
-            a.extend(["--title=Open a Ploceus design".into(), "--file-filter=Ploceus designs | *.weave".into(), "--file-filter=All files | *".into()]);
+            a.extend(["--title=Open a Ploceus design or a STEP file".into(), "--file-filter=Designs and STEP files | *.weave *.step *.stp *.STEP *.STP".into(), "--file-filter=All files | *".into()]);
         }
         Some(("zenity", a))
     } else if cfg!(unix) && which("kdialog") {
         let op = if save { "--getsavefilename" } else { "--getopenfilename" };
-        Some(("kdialog", vec![op.into(), if save { start.clone() } else { folder.display().to_string() }, "*.weave|Ploceus designs".into()]))
+        Some(("kdialog", vec![op.into(), if save { start.clone() } else { folder.display().to_string() }, if save { "*.weave|Ploceus designs" } else { "*.weave *.step *.stp *.STEP *.STP|Designs and STEP files" }.into()]))
     } else {
         None
     };
@@ -628,6 +628,17 @@ static PICKED: std::sync::OnceLock<Slot> = std::sync::OnceLock::new();
 /// Take the file picker's answer, if it came: open the file (making it first for
 /// a new design), or fall back when the picker could not run.
 pub fn poll_pick(app: &mut App, ctx: &egui::Context) {
+    let imported = std::mem::take(&mut *IMPORTED.lock().unwrap_or_else(|e| e.into_inner()));
+    for made in imported {
+        match made {
+            Ok(folder) => {
+                if let Some(id) = create_design(app, &folder) {
+                    app.navigate(ctx, Nav::Open(id));
+                }
+            }
+            Err(e) => app.notify(e),
+        }
+    }
     let Some(slot) = PICKED.get() else { return };
     let Some(pick) = slot.lock().unwrap().take() else { return };
     match pick {
@@ -649,7 +660,74 @@ pub fn poll_pick(app: &mut App, ctx: &egui::Context) {
     }
 }
 
+/// A STEP file read on its own thread: the folder of the design made from it, or why not.
+type Imports = std::sync::Mutex<Vec<Result<PathBuf, String>>>;
+static IMPORTED: Imports = Imports::new(Vec::new());
+
+/// Open a STEP file: a new design in a folder of its own, holding a copy of the file and a
+/// part for each of its solids. Read on its own thread (a big assembly takes many seconds);
+/// `poll_pick` opens it when it is ready.
+pub fn open_step(app: &mut App, ctx: &egui::Context, f: &Path) {
+    let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    app.notify(format!("Reading {name}…"));
+    let designs = crate::agent::new_design_folder().parent().map(Path::to_path_buf).unwrap_or_default();
+    let (ctx, f) = (ctx.clone(), f.to_path_buf());
+    std::thread::spawn(move || {
+        let made = std::panic::catch_unwind(|| design_from_step(&f, &designs)).unwrap_or_else(|_| Err(format!("Can't read {name}: something in it stopped the reader.")));
+        IMPORTED.lock().unwrap_or_else(|e| e.into_inner()).push(made);
+        ctx.request_repaint();
+    });
+}
+
+/// Write the design a STEP file makes into a folder of `designs` named after it. The folder
+/// made from the same file before is used again, as it is now (its design may have been
+/// worked on since); another folder of that name is left alone.
+fn design_from_step(file: &Path, designs: &Path) -> Result<PathBuf, String> {
+    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let stem = file.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let title = stem.replace(['_', '-', '"'], " ").split_whitespace().collect::<Vec<_>>().join(" ");
+    let title = if title.is_empty() { "Imported design".to_string() } else { title };
+    let same = |copy: &Path| {
+        let size = |p: &Path| std::fs::metadata(p).map(|m| m.len()).ok();
+        size(copy).is_some() && size(copy) == size(file) && std::fs::read(copy).ok() == std::fs::read(file).ok()
+    };
+    let mut folder = designs.join(&title);
+    for n in 2.. {
+        if !folder.exists() {
+            break;
+        }
+        if folder.join(ENTRY).is_file() && same(&folder.join(&name)) {
+            return Ok(folder);
+        }
+        folder = designs.join(format!("{title} {n}"));
+    }
+    let imp = ploceus_eval::import::read(file).map_err(|e| {
+        let fix = e.fix.map(|f| format!(" To fix it: {f}.")).unwrap_or_default();
+        format!("Can't open {name}: {}.{fix}", e.message)
+    })?;
+    let parts = ploceus_eval::import::as_design(&imp, &name, &stem);
+    let what = if imp.parts.len() == 1 { "1 solid".to_string() } else { format!("{} solids, each a part where the file puts it", imp.parts.len()) };
+    let text = format!("design {} \"{title}\"\n\n// From {name}: {what}.\n\n{}", design_name(&stem), parts.replace("}\npart ", "}\n\npart "));
+    let written = std::fs::create_dir_all(&folder).and_then(|_| std::fs::copy(file, folder.join(&name))).and_then(|_| std::fs::write(folder.join(ENTRY), text));
+    written.map_err(|e| format!("Couldn't create {}: {e}", folder.display()))?;
+    Ok(folder)
+}
+
+/// A folder's or file's name as a design's: `Bird feeder` is `bird_feeder`.
+fn design_name(stem: &str) -> String {
+    let mut name: String = stem.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+    while name.contains("__") {
+        name = name.replace("__", "_");
+    }
+    let n = name.trim_matches('_').to_string();
+    if n.is_empty() || n.starts_with(|c: char| c.is_ascii_digit()) { format!("design_{n}").trim_end_matches('_').to_string() } else { n }
+}
+
 fn open_path(app: &mut App, ctx: &egui::Context, f: &Path) {
+    if ploceus_eval::import::is_step(&f.to_string_lossy()) && f.is_file() {
+        open_step(app, ctx, f);
+        return;
+    }
     match app.open_file(f, false) {
         Ok(id) => {
             if let Some(path) = app.projects.iter().find(|p| p.id == id).and_then(|p| p.file.clone()) {
@@ -667,14 +745,7 @@ fn open_path(app: &mut App, ctx: &egui::Context, f: &Path) {
 /// as it is (nothing is overwritten).
 fn create_design(app: &mut App, folder: &Path) -> Option<u32> {
     let stem = folder.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "design".into());
-    let mut name: String = stem.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
-    let name = {
-        while name.contains("__") {
-            name = name.replace("__", "_");
-        }
-        let n = name.trim_matches('_').to_string();
-        if n.is_empty() || n.starts_with(|c: char| c.is_ascii_digit()) { format!("design_{n}").trim_end_matches('_').to_string() } else { n }
-    };
+    let name = design_name(&stem);
     if folder.is_file() {
         app.notify(format!("{} is a file: pick a name for a new folder.", folder.display()));
         return None;
@@ -832,5 +903,33 @@ mod tests {
         // With no `design` line it is called what its folder is.
         assert_eq!(file_title(&folder.join(ENTRY)), "bird feeder");
         assert_eq!(file_title(&folder.join("arm.weave")), "arm");
+    }
+
+    /// Opening a STEP file makes a design of its own with a part for each solid; opening it
+    /// again finds that design, with the work done on it since.
+    #[test]
+    fn a_step_file_opens_as_a_design_of_its_parts() {
+        let dir = tempfile::tempdir().unwrap();
+        let designs = dir.path().join("designs");
+        let step = dir.path().join("Pin-holder.STEP");
+        std::fs::write(&step, include_str!("../../crates/ploceus-kernel/tests/dialects/onshape_assembly_m.step")).unwrap();
+        let folder = design_from_step(&step, &designs).unwrap();
+        assert_eq!(folder, designs.join("Pin holder"));
+        let src = std::fs::read_to_string(folder.join(ENTRY)).unwrap();
+        let m = ploceus_eval::evaluate_in(&src, Some(&folder));
+        assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+        assert_eq!(m.parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["block_1", "block_2", "pin"]);
+        assert_eq!(file_title(&folder.join(ENTRY)), "Pin holder");
+        // The same file again: the same design, its changes kept.
+        std::fs::write(folder.join(ENTRY), format!("{src}// mine\n")).unwrap();
+        assert_eq!(design_from_step(&step, &designs).unwrap(), folder);
+        assert!(std::fs::read_to_string(folder.join(ENTRY)).unwrap().ends_with("// mine\n"));
+        // Another file of that name: a folder beside it.
+        std::fs::write(&step, include_str!("../../crates/ploceus-kernel/tests/dialects/listed_twice.step")).unwrap();
+        assert_eq!(design_from_step(&step, &designs).unwrap(), designs.join("Pin holder 2"));
+        // One that cannot be read leaves nothing behind.
+        std::fs::write(&step, "not a STEP file").unwrap();
+        assert!(design_from_step(&step, &designs).unwrap_err().starts_with("Can't open Pin-holder.STEP"));
+        assert!(!designs.join("Pin holder 3").exists());
     }
 }

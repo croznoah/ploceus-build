@@ -1,7 +1,19 @@
 # Checks log
 
-Every change made to the checks on the `checks-ui` branch, newest first. Each entry says what
+Every change made to the checks since the `checks-ui` branch, newest first. Each entry says what
 changed, what it does to results, and where the code is. Add to the top when the checks change.
+
+## Merged into `master`
+
+- The new studies use the project's own maths functions, as every other check does, so they answer
+  the same on every computer.
+- One setting, `walls`, now says how wide an element may be in a thin wall. `master` and Flexing
+  each had their own.
+- Studies get `master`'s fixes to the mesh: small slivers are tidied, and a mesh that misses more
+  than a tenth of the part is made again. Parts together judges the stress beside a clamp as
+  Strength now does.
+- Code: `faceted` and `given` in `crates/ploceus-eval/src/sim/fea.rs`, `result_of` in
+  `crates/ploceus-sim/src/fea.rs`.
 
 ## When a check runs out of time
 

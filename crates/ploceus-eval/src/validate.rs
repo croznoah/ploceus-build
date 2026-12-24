@@ -7,7 +7,7 @@
 use crate::reads::Fp;
 use crate::{Ev, Status};
 use ploceus_kernel::validate::{Kind, Problem};
-use ploceus_lang::ast::File;
+use ploceus_lang::ast::{File, Item};
 use ploceus_lang::{Diag, Span};
 
 thread_local! {
@@ -80,7 +80,7 @@ pub(crate) fn parts(ev: &mut Ev, file: &File) {
             };
             let who = feat.as_deref().map_or_else(|| format!("`{}`", pm.name), |f| format!("`{f}`"));
             let d = if kind.breaks_solid() {
-                Diag::error("E0598", format!("`{}` is not a valid solid{after} ({}): {}{more}", pm.name, kind.name(), first.message), span).fix(fix(kind, &who))
+                Diag::error("E0598", format!("`{}` is not a valid solid{after} ({}): {}{more}", pm.name, kind.name(), first.message), span).fix(assembly_fix(file, ev.base_dir.as_deref(), &pm.name, kind).unwrap_or_else(|| fix(kind, &who)))
             } else {
                 Diag::warning("W0598", format!("`{}` has a sliver{after}: {}{more}", pm.name, first.message), span)
                     .fix("two faces nearly line up or graze each other there: give them the same value so they meet exactly, or move one 0.05 mm or more so they clearly cross or clearly miss")
@@ -89,6 +89,17 @@ pub(crate) fn parts(ev: &mut Ev, file: &File) {
         }
     }
     ev.diags.extend(diags);
+}
+
+/// Faces crossing in a part that holds a whole STEP assembly: its solids touch and overlap
+/// each other, as an assembly's parts do, and want to be parts.
+fn assembly_fix(file: &File, dir: Option<&std::path::Path>, part: &str, kind: Kind) -> Option<String> {
+    if kind != Kind::SelfIntersection {
+        return None;
+    }
+    let p = file.items.iter().find_map(|i| if let Item::Part(p) = i && p.name.name == part { Some(p) } else { None })?;
+    let step = p.features.iter().find_map(|f| crate::import::whole_file(&f.op, dir))?;
+    Some(format!("the file's solids are one part here and run into each other: `include \"{step}\"` instead of this part makes each of them a part of its own (or `import(\"{step}\", solid: 1)` takes one)"))
 }
 
 fn fix(kind: Kind, who: &str) -> String {

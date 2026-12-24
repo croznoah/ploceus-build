@@ -7,6 +7,8 @@
 //! 1.8 MPa). They live here so thermal checks need no other module; the shared material
 //! table can take them over.
 
+use ploceus_geom::math::Math;
+
 /// Thermal properties of a material, as thermal checks read them.
 #[derive(Clone, Copy, Debug)]
 pub struct ThermalMaterial {
@@ -136,7 +138,7 @@ pub fn keeps(m: &ThermalMaterial, temp_c: f64) -> f64 {
         return 1.0 - (1.0 - at18) * x * x;
     }
     let x = (temp_c - h18) / (h045 - h18).max(1.0);
-    (at18 * (at045 / at18).powf(x)).max(LEAST)
+    (at18 * (at045 / at18).dpowf(x)).max(LEAST)
 }
 
 /// Where prints end up getting hot, with a representative temperature for the part.

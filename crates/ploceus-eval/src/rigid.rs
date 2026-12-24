@@ -267,32 +267,38 @@ pub(crate) struct Patch {
     pub count: usize,
 }
 
+/// The patch each contact is in, by the first contact of that patch. Grown one patch at a
+/// time from the contacts in none yet: a big part rests on tens of thousands, most of them in
+/// one patch, and comparing every two would take minutes.
+fn grouped(pts: &[(usize, Vec3, Vec3)], link: f64, wide: f64) -> Vec<usize> {
+    let mut group = vec![usize::MAX; pts.len()];
+    let mut left: Vec<usize> = (0..pts.len()).collect();
+    let mut reached = Vec::new();
+    while !left.is_empty() {
+        let first = left.remove(0);
+        group[first] = first;
+        reached.push(first);
+        while let Some(i) = reached.pop() {
+            left.retain(|&j| {
+                let d = pts[i].1.distance(pts[j].1);
+                let joins = d < link || d < wide && pts[i].0 == pts[j].0 && pts[i].2.dot(pts[j].2) > 0.95;
+                if joins {
+                    group[j] = first;
+                    reached.push(j);
+                }
+                !joins
+            });
+        }
+    }
+    group
+}
+
 /// Contacts as patches, the biggest first: points within `link` of each other, or on the same
 /// owner facing the same way within `wide` (one flat face resting on another).
 fn patches(pts: &[(usize, Vec3, Vec3)], link: f64, wide: f64) -> Vec<Patch> {
-    let n = pts.len();
-    let mut parent: Vec<usize> = (0..n).collect();
-    fn root(p: &mut [usize], mut i: usize) -> usize {
-        while p[i] != i {
-            p[i] = p[p[i]];
-            i = p[i];
-        }
-        i
-    }
-    for i in 0..n {
-        for j in i + 1..n {
-            let d = pts[i].1.distance(pts[j].1);
-            if d < link || d < wide && pts[i].0 == pts[j].0 && pts[i].2.dot(pts[j].2) > 0.95 {
-                let (a, b) = (root(&mut parent, i), root(&mut parent, j));
-                if a != b {
-                    parent[a.max(b)] = a.min(b);
-                }
-            }
-        }
-    }
+    let group = grouped(pts, link, wide);
     let mut out: Vec<(usize, Vec<(usize, usize)>, Vec3, usize, Vec3, Vec3)> = Vec::new();
-    for i in 0..n {
-        let r = root(&mut parent, i);
+    for (i, &r) in group.iter().enumerate() {
         let k = match out.iter().position(|o| o.0 == r) {
             Some(k) => k,
             None => {
@@ -731,7 +737,9 @@ fn release_now(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[&Fixed], meshes:
     let (lo, hi) = crate::mesh_box(&mesh).unwrap_or((Vec3::ZERO, Vec3::ZERO));
     let diag = (hi - lo).length().max(1.0);
     let radius = mesh.positions.iter().map(|p| p.length()).fold(0.0, f64::max).max(0.5);
-    let spacing = (diag / 30.0).clamp(0.3, 2.0);
+    // (At most 300 along a part's length: 2 mm apart on a part of some metres would be hundreds
+    // of thousands of points. Its corners are always among them.)
+    let spacing = (diag / 30.0).clamp(0.3, (diag / 300.0).max(2.0));
 
     // The fixed parts, as one mesh, each triangle's owner known.
     let mut owners: Vec<Owner> = Vec::new();
@@ -1045,6 +1053,38 @@ fn release_now(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[&Fixed], meshes:
 mod tests {
     use ploceus_geom::math::Math;
     use super::*;
+
+    /// Patches grown one at a time are the ones comparing every two contacts finds.
+    #[test]
+    fn patches_are_as_pair_by_pair() {
+        let mut seed = 7u64;
+        let mut rnd = |n: f64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % 10_000) as f64 / 10_000.0 * n
+        };
+        for (link, wide) in [(1.0, 4.0), (3.0, 3.0), (0.2, 12.0)] {
+            let pts: Vec<(usize, Vec3, Vec3)> = (0..300).map(|_| (rnd(4.0) as usize, v3(rnd(40.0), rnd(40.0), rnd(2.0)), if rnd(1.0) < 0.5 { Vec3::Z } else { Vec3::X })).collect();
+            let mut want: Vec<usize> = (0..pts.len()).collect();
+            loop {
+                let mut changed = false;
+                for i in 0..pts.len() {
+                    for j in 0..pts.len() {
+                        let d = pts[i].1.distance(pts[j].1);
+                        if (d < link || d < wide && pts[i].0 == pts[j].0 && pts[i].2.dot(pts[j].2) > 0.95) && want[i] < want[j] {
+                            want[j] = want[i];
+                            changed = true;
+                        }
+                    }
+                }
+                if !changed {
+                    break;
+                }
+            }
+            assert_eq!(grouped(&pts, link, wide), want);
+        }
+    }
 
     /// A bumpy closed sphere mesh of about `2 n^2` triangles.
     fn bumpy(n: usize) -> Mesh {

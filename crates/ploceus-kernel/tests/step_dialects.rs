@@ -37,8 +37,42 @@ fn dialect_files_read_back() {
         assert!((v - want).abs() <= 1e-6 * want, "{n}: volume {v}, want {want}");
         let r = ploceus_kernel::check::check(&imp.body);
         assert!(r.is_valid(), "{n}: {:?}", r.problems);
+        // No edge jumps across a spline face at its very end (where the face narrows to a point,
+        // every place along that side is the same one).
+        for c in imp.body.coedges.iter().filter(|c| matches!(c.pcurve, ploceus_geom::PCurve::OnSurface { surf: ploceus_geom::Surface::Spline(_), .. })) {
+            let e = &imp.body.edges[c.edge.ix()];
+            for (t, other) in [(e.t0, e.t1), (e.t1, e.t0)] {
+                let (at, near) = (c.pcurve.eval(t), c.pcurve.eval(t + (other - t) * 1e-5));
+                assert!(at.distance(near) < 1e-2, "{n}: edge {} jumps from {near:?} to {at:?} at its end", c.edge.0);
+            }
+        }
+        // Its mesh is the same solid: closed, with that volume (a chord's sag aside).
+        let m = ploceus_kernel::tessellate(&imp.body, &ploceus_kernel::MeshParams { chord_tol: 2e-4 * want.cbrt(), max_angle: 0.1 });
+        let mv: f64 = m.triangles.iter().map(|t| { let [p, q, r] = t.map(|i| m.positions[i as usize]); p.dot(q.cross(r)) / 6.0 }).sum();
+        assert!((mv - want).abs() <= 5e-3 * want, "{n}: its mesh has volume {mv}, want {want}");
+        let mut sides = std::collections::HashMap::new();
+        for t in &m.triangles {
+            for k in 0..3 {
+                *sides.entry((t[k], t[(k + 1) % 3])).or_insert(0i32) += 1;
+            }
+        }
+        let open = sides.iter().filter(|(e, c)| sides.get(&(e.1, e.0)) != Some(c)).count();
+        assert_eq!(open, 0, "{n}: {open} open sides in its mesh");
+        let bad: Vec<String> = ploceus_kernel::validate(&imp.body).problems.into_iter().filter(|p| p.kind.breaks_solid()).map(|p| p.message).collect();
+        assert!(bad.is_empty(), "{n}: {bad:?}");
         let solids: usize = read(&dir, n, "solids").map_or(1, |s| s.parse().unwrap());
         assert_eq!(imp.solids, solids, "{n}");
+        // Each solid by itself: as many, adding up to the whole, with its product's name.
+        assert_eq!(imp.parts.len(), solids, "{n}");
+        let sum: f64 = imp.parts.iter().map(|p| ploceus_kernel::mass_props(&p.body).volume).sum();
+        assert!((sum - want).abs() <= 1e-6 * want, "{n}: parts add up to {sum}, want {want}");
+        if let Some(names) = read(&dir, n, "parts") {
+            let mut got: Vec<&str> = imp.parts.iter().map(|p| p.name.as_str()).collect();
+            let mut want: Vec<&str> = names.split('|').collect();
+            got.sort();
+            want.sort();
+            assert_eq!(got, want, "{n}");
+        }
         if let Some(b) = read(&dir, n, "bounds") {
             let b: Vec<f64> = b.split_whitespace().map(|x| x.parse().unwrap()).collect();
             let (lo, hi) = imp.body.bounds().unwrap();
