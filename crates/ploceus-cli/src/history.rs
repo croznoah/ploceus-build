@@ -76,7 +76,7 @@ mod tests {
         let design = dir.join("d.weave");
         let design = design.to_string_lossy().to_string();
         let path = slot_in(&dir, &design);
-        let good = "param r = 3\npart box {\n  body = box(40, 30, 10)\n  soft = fillet body.top.edges r\n}\n";
+        let good = "param r = 3\npart box material PLA {\n  body = box(40, 30, 10)\n  soft = fillet body.top.edges r\n}\n";
         let bad = good.replace("r = 3", "r = 30");
         // Never clean: nothing to compare with.
         let mut m = ploceus_eval::evaluate(&bad);

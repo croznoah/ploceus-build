@@ -38,7 +38,7 @@ fn close(a: f64, b: f64, rel: f64) -> bool {
 #[test]
 fn along_takes_any_vector() {
     // A rod lying at 45 degrees in the xy plane, from the origin.
-    let src = "part p {\n  rod = cylinder(d: 4, h: 20) at {x: 0, y: 0, z: 0} along [1, 1, 0]\n}\n";
+    let src = "part p material PLA {\n  rod = cylinder(d: 4, h: 20) at {x: 0, y: 0, z: 0} along [1, 1, 0]\n}\n";
     let m = ok(src);
     assert!(close(delta(&m, 0, "rod"), PI * 4.0 * 20.0, 1e-9));
     let (lo, hi) = extent(&m, 0, "rod");
@@ -46,7 +46,7 @@ fn along_takes_any_vector() {
     let r = 2.0 / 2f64.sqrt();
     assert!(close(lo.x, -r, 1e-6) && close(hi.x, s + r, 1e-6) && close(hi.y, s + r, 1e-6) && close(hi.z, 2.0, 1e-6), "{lo:?} {hi:?}");
     // A record works as a vector too.
-    let src = "part p {\n  rod = cylinder(d: 4, h: 20) at {x: 0, y: 0, z: 0} along {x: 1, y: 1}\n}\n";
+    let src = "part p material PLA {\n  rod = cylinder(d: 4, h: 20) at {x: 0, y: 0, z: 0} along {x: 1, y: 1}\n}\n";
     let (_, hi2) = extent(&ok(src), 0, "rod");
     assert!(close(hi2.x, hi.x, 1e-9));
 }
@@ -54,7 +54,7 @@ fn along_takes_any_vector() {
 #[test]
 fn a_slanted_hole_through_a_slab_removes_its_closed_form() {
     // A d3 hole at 45 degrees through a 10 mm slab: pi r^2 T / cos(45).
-    let src = "part p {\n  body = box(60, 20, h: 10)\n  slant = cut hole(d: 3) at {x: 0, y: 0, z: 5} along [1, 0, 1] through\n}\n";
+    let src = "part p material PLA {\n  body = box(60, 20, h: 10)\n  slant = cut hole(d: 3) at {x: 0, y: 0, z: 5} along [1, 0, 1] through\n}\n";
     let m = ok(src);
     let want = PI * 1.5 * 1.5 * 10.0 / (PI / 4.0).cos();
     assert!(close(-delta(&m, 0, "slant"), want, 1e-7), "{} vs {want}", -delta(&m, 0, "slant"));
@@ -62,7 +62,7 @@ fn a_slanted_hole_through_a_slab_removes_its_closed_form() {
 
 #[test]
 fn along_a_face_points_out_of_it() {
-    let src = "part p {\n  body = box(40, 30, h: 10)\n  peg = add cylinder(d: 4, h: 6) at {x: 20, y: 0, z: 5} along body.side(+x)\n}\n";
+    let src = "part p material PLA {\n  body = box(40, 30, h: 10)\n  peg = add cylinder(d: 4, h: 6) at {x: 20, y: 0, z: 5} along body.side(+x)\n}\n";
     let m = ok(src);
     let (lo, hi) = extent(&m, 0, "peg");
     assert!(close(lo.x, 20.0, 1e-9) && close(hi.x, 26.0, 1e-9), "{lo:?} {hi:?}");
@@ -73,7 +73,7 @@ fn along_a_face_points_out_of_it() {
 #[test]
 fn radial_copies_face_outward() {
     // Six spokes from inside a hub, pointing out from its middle: they reach radius 20.
-    let src = "part hub {\n  disc = cylinder(d: 20, h: 4) at {x: 0, y: 0, z: -2}\n  spokes = add cylinder(d: 4, h: 12) at circle(6, d: 16) along outward\n  slots = cut slot(10, 3, depth: 1) on disc.top at circle(4, d: 12) spin outward\n}\n";
+    let src = "part hub material PLA {\n  disc = cylinder(d: 20, h: 4) at {x: 0, y: 0, z: -2}\n  spokes = add cylinder(d: 4, h: 12) at circle(6, d: 16) along outward\n  slots = cut slot(10, 3, depth: 1) on disc.top at circle(4, d: 12) spin outward\n}\n";
     let m = ok(src);
     let (lo, hi) = extent(&m, 0, "spokes");
     assert!(close(hi.x, 20.0, 1e-6) && close(lo.x, -20.0, 1e-6), "{lo:?} {hi:?}");
@@ -82,7 +82,7 @@ fn radial_copies_face_outward() {
     // (Unspun, the slot at 90 degrees would run along x and reach only y 7.5.)
     assert!(close(hi.y, 10.0, 1e-6) && close(lo.y, -10.0, 1e-6), "{lo:?} {hi:?}");
     // Inward points the other way: spokes from radius 30 toward the middle.
-    let src = "part p {\n  ring = cylinder(d: 6, h: 2) at {x: 0, y: 0, z: -1}\n  pins = add cylinder(d: 2, h: 5) at circle(3, d: 20) along inward\n}\n";
+    let src = "part p material PLA {\n  ring = cylinder(d: 6, h: 2) at {x: 0, y: 0, z: -1}\n  pins = add cylinder(d: 2, h: 5) at circle(3, d: 20) along inward\n}\n";
     let m = evaluate(src);
     let (_, hi) = extent(&m, 0, "pins");
     assert!(close(hi.x, 10.0, 1e-6), "{hi:?}");
@@ -91,10 +91,10 @@ fn radial_copies_face_outward() {
 
 #[test]
 fn direction_mistakes_are_refused_with_a_fix() {
-    let src = "part p {\n  body = box(40, 30, h: 10)\n  peg = add cylinder(d: 4, h: 6) at {x: 0, y: 0, z: 5} along [0, 0, 0]\n}\n";
+    let src = "part p material PLA {\n  body = box(40, 30, h: 10)\n  peg = add cylinder(d: 4, h: 6) at {x: 0, y: 0, z: 5} along [0, 0, 0]\n}\n";
     let r = rendered(&evaluate(src), src);
     assert!(r.contains("E0654") && r.contains("all zeros"), "{r}");
-    let src = "part p {\n  body = box(40, 30, h: 10)\n  peg = add cylinder(d: 4, h: 6) at {x: 0, y: 0, z: 5} along outward\n}\n";
+    let src = "part p material PLA {\n  body = box(40, 30, h: 10)\n  peg = add cylinder(d: 4, h: 6) at {x: 0, y: 0, z: 5} along outward\n}\n";
     let r = rendered(&evaluate(src), src);
     assert!(r.contains("E0654") && r.contains("only one copy") && r.contains("fix"), "{r}");
 }
@@ -103,9 +103,9 @@ fn direction_mistakes_are_refused_with_a_fix() {
 
 #[test]
 fn named_points_keep_their_faces_when_points_are_inserted() {
-    let a = "part l {\n  body = polygon([0, 0], toe: [40, 0], [40, 8], [5, 8], [5, 30], top: [0, 30], h: 20)\n  h1 = cut hole(d: 3, depth: 4) on body.side(toe)\n  h2 = cut hole(d: 3, depth: 4) on body.side(top)\n}\n";
+    let a = "part l material PLA {\n  body = polygon([0, 0], toe: [40, 0], [40, 8], [5, 8], [5, 30], top: [0, 30], h: 20)\n  h1 = cut hole(d: 3, depth: 4) on body.side(toe)\n  h2 = cut hole(d: 3, depth: 4) on body.side(top)\n}\n";
     // A chamfer point inserted before `toe`: side(2) would now be another face.
-    let b = "part l {\n  body = polygon([0, 0], [38, 0], toe: [40, 2], [40, 8], [5, 8], [5, 30], top: [0, 30], h: 20)\n  h1 = cut hole(d: 3, depth: 4) on body.side(toe)\n  h2 = cut hole(d: 3, depth: 4) on body.side(top)\n}\n";
+    let b = "part l material PLA {\n  body = polygon([0, 0], [38, 0], toe: [40, 2], [40, 8], [5, 8], [5, 30], top: [0, 30], h: 20)\n  h1 = cut hole(d: 3, depth: 4) on body.side(toe)\n  h2 = cut hole(d: 3, depth: 4) on body.side(top)\n}\n";
     for src in [a, b] {
         let m = ok(src);
         let (lo, hi) = extent(&m, 0, "h1");
@@ -116,13 +116,13 @@ fn named_points_keep_their_faces_when_points_are_inserted() {
         assert!(close(delta(&m, 0, "h1"), -PI * 1.5 * 1.5 * 4.0, 1e-9));
     }
     // A named corner's round answers to the name.
-    let src = "part l {\n  body = polygon([0, 0], [40, 0], [40, 5], inner: [5, 5, 3], [5, 30], [0, 30], h: 20)\n  d = cut hole(d: 2, depth: 1) on body.round(inner) at {z: 10}\n}\n";
+    let src = "part l material PLA {\n  body = polygon([0, 0], [40, 0], [40, 5], inner: [5, 5, 3], [5, 30], [0, 30], h: 20)\n  d = cut hole(d: 2, depth: 1) on body.round(inner) at {z: 10}\n}\n";
     ok(src);
 }
 
 #[test]
 fn sketch_points_name_their_sides() {
-    let src = "sketch s {\n  a = point(0, 0, fixed)\n  b = point(60, 0)\n  c = point(60, 20)\n  d = point(0, 20)\n  horizontal(a, b)\n  length(a, b, 60)\n  vertical(b, c)\n  length(b, c, 20)\n  horizontal(c, d)\n  vertical(d, a)\n  outline(a, b, c, d)\n}\npart p {\n  body = polygon(s, h: 10)\n  h = cut hole(d: 3, depth: 4) on body.side(b) at {y: 10, z: 5}\n}\n";
+    let src = "sketch s {\n  a = point(0, 0, fixed)\n  b = point(60, 0)\n  c = point(60, 20)\n  d = point(0, 20)\n  horizontal(a, b)\n  length(a, b, 60)\n  vertical(b, c)\n  length(b, c, 20)\n  horizontal(c, d)\n  vertical(d, a)\n  outline(a, b, c, d)\n}\npart p material PLA {\n  body = polygon(s, h: 10)\n  h = cut hole(d: 3, depth: 4) on body.side(b) at {y: 10, z: 5}\n}\n";
     let m = ok(src);
     let (_, hi) = extent(&m, 0, "h");
     assert!(close(hi.x, 60.0, 1e-6), "{hi:?}");
@@ -130,10 +130,10 @@ fn sketch_points_name_their_sides() {
 
 #[test]
 fn bad_point_names_are_refused() {
-    let src = "part l {\n  body = polygon(a: [0, 0], a: [40, 0], [0, 30], h: 2)\n}\n";
+    let src = "part l material PLA {\n  body = polygon(a: [0, 0], a: [40, 0], [0, 30], h: 2)\n}\n";
     let r = rendered(&evaluate(src), src);
     assert!(r.contains("E0340") || r.contains("given twice"), "{r}");
-    let src = "part l {\n  body = polygon(p: [0, 0], q: [40, 0], q2: [40, 30], h: 2)\n  h = cut hole(d: 2, depth: 1) on body.side(nope)\n}\n";
+    let src = "part l material PLA {\n  body = polygon(p: [0, 0], q: [40, 0], q2: [40, 30], h: 2)\n  h = cut hole(d: 2, depth: 1) on body.side(nope)\n}\n";
     let r = rendered(&evaluate(src), src);
     assert!(r.contains("E0514") && r.contains("body.side(p)"), "{r}");
 }
@@ -143,12 +143,12 @@ fn bad_point_names_are_refused() {
 #[test]
 fn rows_start_a_distance_from_a_face() {
     // From 5 mm in from the -x side, going in: x -15, -5, 5.
-    let src = "part p {\n  body = box(40, 30, h: 10)\n  holes = cut hole(d: 2, depth: 3) on body.top at row(3, 10, from: body.side(-x) - 5)\n}\n";
+    let src = "part p material PLA {\n  body = box(40, 30, h: 10)\n  holes = cut hole(d: 2, depth: 3) on body.top at row(3, 10, from: body.side(-x) - 5)\n}\n";
     let m = ok(src);
     let (lo, hi) = extent(&m, 0, "holes");
     assert!(close(lo.x, -16.0, 1e-9) && close(hi.x, 6.0, 1e-9), "{lo:?} {hi:?}");
     // From a post's top, 3.5 above it, up a wall: z 18.5, 24.5, 30.5.
-    let src = "part p {\n  base = box(60, 20, h: 10)\n  wall = add box(60, 4, h: 30) on base.top at {y: 8}\n  post = add cylinder(d: 6, h: 5) on base.top at {x: 20, y: 0}\n  holes = cut hole(d: 2) on wall.side(-y) at row(3, 6, from: post.top + 3.5) through wall\n  pillar = add cylinder(d: 4) on base.top at {x: -20} up_to wall.top - 5\n}\n";
+    let src = "part p material PLA {\n  base = box(60, 20, h: 10)\n  wall = add box(60, 4, h: 30) on base.top at {y: 8}\n  post = add cylinder(d: 6, h: 5) on base.top at {x: 20, y: 0}\n  holes = cut hole(d: 2) on wall.side(-y) at row(3, 6, from: post.top + 3.5) through wall\n  pillar = add cylinder(d: 4) on base.top at {x: -20} up_to wall.top - 5\n}\n";
     let m = ok(src);
     let (lo, hi) = extent(&m, 0, "holes");
     assert!(close(lo.z, 17.5, 1e-9) && close(hi.z, 31.5, 1e-9), "{lo:?} {hi:?}");
@@ -159,7 +159,7 @@ fn rows_start_a_distance_from_a_face() {
 
 #[test]
 fn a_row_from_a_parallel_face_is_refused() {
-    let src = "part p {\n  body = box(40, 30, h: 10)\n  holes = cut hole(d: 2, depth: 3) on body.top at row(3, 10, from: body.bottom + 2)\n}\n";
+    let src = "part p material PLA {\n  body = box(40, 30, h: 10)\n  holes = cut hole(d: 2, depth: 3) on body.top at row(3, 10, from: body.bottom + 2)\n}\n";
     let r = rendered(&evaluate(src), src);
     assert!(r.contains("E0656") && r.contains("parallel"), "{r}");
 }
@@ -169,8 +169,8 @@ fn a_row_from_a_parallel_face_is_refused() {
 #[test]
 fn a_law_with_fixed_ends_ignores_which_edges_it_rounds() {
     // From 1 at x = -40 to 2 at x = 120: on an edge from -40 to 40 that is 1..1.5.
-    let a = "part p {\n  body = box(80, 30, h: 20)\n  f = fillet edges(body.top, body.side(-y)) law(1, 2, along: x, from: -40, to: 120)\n}\n";
-    let b = "part p {\n  body = box(80, 30, h: 20)\n  f = fillet edges(body.top, body.side(-y)) 1..1.5 along x\n}\n";
+    let a = "part p material PLA {\n  body = box(80, 30, h: 20)\n  f = fillet edges(body.top, body.side(-y)) law(1, 2, along: x, from: -40, to: 120)\n}\n";
+    let b = "part p material PLA {\n  body = box(80, 30, h: 20)\n  f = fillet edges(body.top, body.side(-y)) 1..1.5 along x\n}\n";
     let (va, vb) = (delta(&ok(a), 0, "f"), delta(&ok(b), 0, "f"));
     assert!(close(va, vb, 1e-6), "{va} vs {vb}");
     let d = digest(&ok(a), a, "t.weave");
@@ -181,9 +181,9 @@ fn a_law_with_fixed_ends_ignores_which_edges_it_rounds() {
 fn one_law_shared_by_two_features_agrees_where_they_meet() {
     // A step: the high edge runs x -40..0, the low one 0..40. Each rounded with the same law
     // over the part: 1..2 on the first, 2..3 on the second, meeting at 2.
-    let shared = "let taper = law(1, 3, along: x)\npart p {\n  body = box(80, 30, h: 20)\n  step = cut box(40, 30, h: 10) on body.top at {x: 20}\n  a = fillet edges(body.top, body.side(-y)) taper\n  b = fillet edges(step.floor, body.side(-y)) taper\n}\n";
-    let own_a = "part p {\n  body = box(80, 30, h: 20)\n  step = cut box(40, 30, h: 10) on body.top at {x: 20}\n  a = fillet edges(body.top, body.side(-y)) 1..2 along x\n}\n";
-    let own_b = "part p {\n  body = box(80, 30, h: 20)\n  step = cut box(40, 30, h: 10) on body.top at {x: 20}\n  b = fillet edges(step.floor, body.side(-y)) 2..3 along x\n}\n";
+    let shared = "let taper = law(1, 3, along: x)\npart p material PLA {\n  body = box(80, 30, h: 20)\n  step = cut box(40, 30, h: 10) on body.top at {x: 20}\n  a = fillet edges(body.top, body.side(-y)) taper\n  b = fillet edges(step.floor, body.side(-y)) taper\n}\n";
+    let own_a = "part p material PLA {\n  body = box(80, 30, h: 20)\n  step = cut box(40, 30, h: 10) on body.top at {x: 20}\n  a = fillet edges(body.top, body.side(-y)) 1..2 along x\n}\n";
+    let own_b = "part p material PLA {\n  body = box(80, 30, h: 20)\n  step = cut box(40, 30, h: 10) on body.top at {x: 20}\n  b = fillet edges(step.floor, body.side(-y)) 2..3 along x\n}\n";
     let m = ok(shared);
     let (sa, sb) = (delta(&m, 0, "a"), delta(&m, 0, "b"));
     let (oa, ob) = (delta(&ok(own_a), 0, "a"), delta(&ok(own_b), 0, "b"));
@@ -191,14 +191,14 @@ fn one_law_shared_by_two_features_agrees_where_they_meet() {
     let d = digest(&m, shared, "t.weave");
     assert!(d.contains("fillet 1..3 along x over the part"), "{d}");
     // Not with `outside`, and not with its own `along`.
-    let src = "let taper = law(1, 3, along: x)\npart p {\n  body = box(80, 30, h: 20)\n  a = fillet outside taper\n}\n";
+    let src = "let taper = law(1, 3, along: x)\npart p material PLA {\n  body = box(80, 30, h: 20)\n  a = fillet outside taper\n}\n";
     let r = rendered(&evaluate(src), src);
     assert!(r.contains("E0655"), "{r}");
 }
 
 // ---- 4.5 ribs, gussets, bosses ----
 
-const L: &str = "part b {\n  base = box(40, 20, h: 3)\n  wall = add box(40, 3, h: 22) on base.top at {y: 8.5}\n";
+const L: &str = "part b material PLA {\n  base = box(40, 20, h: 3)\n  wall = add box(40, 3, h: 22) on base.top at {y: 8.5}\n";
 
 #[test]
 fn a_gusset_fills_the_corner_with_its_closed_form() {
@@ -229,7 +229,7 @@ fn a_rib_sizes_itself_to_its_corner() {
 #[test]
 fn a_gusset_between_faces_at_any_angle() {
     // A wall leaning back: the gusset's area is a b sin(angle) / 2.
-    let src = "part s {\n  body = polygon([0, 0], [40, 0], [40, 4], [12, 4], [4, 30], [0, 30], h: 20) along +y\n  g = add gusset(size: 8, t: 2) between body.side(3) and body.side(4)\n}\n";
+    let src = "part s material PLA {\n  body = polygon([0, 0], [40, 0], [40, 4], [12, 4], [4, 30], [0, 30], h: 20) along +y\n  g = add gusset(size: 8, t: 2) between body.side(3) and body.side(4)\n}\n";
     let m = ok(src);
     // side(3) runs -x along the floor, side(4) climbs from (12, 4) to (4, 30): the angle between them.
     let u = (-8.0f64, 26.0f64);
@@ -245,7 +245,7 @@ fn a_root_rounds_where_a_rib_or_boss_meets_its_faces() {
     assert!(!m.diags.iter().any(|d| d.code == "W0651"), "{}", rendered(&m, &src));
     assert!(delta(&m, 0, "ribs") > 150.0 + 1.0);
     // A boss's root: Pappus on the fillet's cross-section about the boss's axis.
-    let src = "part p {\n  base = box(60, 40, h: 3)\n  b1 = add boss(d: 8, h: 10, root: 1.5) on base.top\n}\n";
+    let src = "part p material PLA {\n  base = box(60, 40, h: 3)\n  b1 = add boss(d: 8, h: 10, root: 1.5) on base.top\n}\n";
     let m = ok(src);
     let (rr, r) = (4.0, 1.5);
     let area = (1.0 - PI / 4.0) * r * r;
@@ -277,7 +277,7 @@ fn rib_mistakes_are_refused_with_a_fix() {
 #[test]
 fn teardrop_and_diamond_holes_have_their_closed_forms() {
     let r: f64 = 3.0;
-    let src = "part p {\n  body = box(30, 20, h: 20)\n  t = cut hole(d: 6, print: teardrop) on body.side(-y) at {x: -8, z: 10} through\n  d = cut hole(d: 6, print: diamond) on body.side(-y) at {x: 8, z: 10} through\n}\n";
+    let src = "part p material PLA {\n  body = box(30, 20, h: 20)\n  t = cut hole(d: 6, print: teardrop) on body.side(-y) at {x: -8, z: 10} through\n  d = cut hole(d: 6, print: diamond) on body.side(-y) at {x: 8, z: 10} through\n}\n";
     let m = ok(src);
     assert!(close(-delta(&m, 0, "t"), (0.75 * PI + 1.0) * r * r * 20.0, 1e-9), "{}", delta(&m, 0, "t"));
     assert!(close(-delta(&m, 0, "d"), 4.0 * r * r * 20.0, 1e-9), "{}", delta(&m, 0, "d"));
@@ -290,12 +290,12 @@ fn teardrop_and_diamond_holes_have_their_closed_forms() {
 
 #[test]
 fn auto_shapes_only_the_holes_that_lie_sideways_as_printed() {
-    let src = "part p {\n  body = box(30, 20, h: 20)\n  v = cut hole(d: 4, print: auto) on body.top at {x: -10} through\n  h = cut hole(d: 4, print: auto) on body.side(-y) at {x: 8, z: 10} through\n}\n";
+    let src = "part p material PLA {\n  body = box(30, 20, h: 20)\n  v = cut hole(d: 4, print: auto) on body.top at {x: -10} through\n  h = cut hole(d: 4, print: auto) on body.side(-y) at {x: 8, z: 10} through\n}\n";
     let m = ok(src);
     assert!(close(-delta(&m, 0, "v"), PI * 4.0 * 20.0, 1e-9));
     assert!(close(-delta(&m, 0, "h"), (0.75 * PI + 1.0) * 4.0 * 20.0, 1e-9));
     // Printed on its -y side, +y is up: now the upright hole lies sideways and the other stands.
-    let src = format!("part p print: -y {{\n{}", &src["part p {\n".len()..]);
+    let src = format!("part p material PLA print: -y {{\n{}", &src["part p material PLA {\n".len()..]);
     let m = ok(&src);
     assert!(close(-delta(&m, 0, "v"), (0.75 * PI + 1.0) * 4.0 * 20.0, 1e-9));
     assert!(close(-delta(&m, 0, "h"), PI * 4.0 * 20.0, 1e-9));
@@ -305,13 +305,13 @@ fn auto_shapes_only_the_holes_that_lie_sideways_as_printed() {
 
 #[test]
 fn a_teardrop_standing_upright_is_cut_round_with_a_warning() {
-    let src = "part p {\n  body = box(30, 20, h: 20)\n  v = cut hole(d: 4, print: teardrop) on body.top through\n}\n";
+    let src = "part p material PLA {\n  body = box(30, 20, h: 20)\n  v = cut hole(d: 4, print: teardrop) on body.top through\n}\n";
     let m = ok(src);
     let r = rendered(&m, src);
     assert!(r.contains("W0650") && r.contains("print: auto"), "{r}");
     assert!(close(-delta(&m, 0, "v"), PI * 4.0 * 20.0, 1e-9));
     // Only plain holes take a shape for printing.
-    let src = "part p {\n  body = box(30, 20, h: 20)\n  v = cut hole(M3 countersunk, print: auto) on body.top through\n  w = cut hole(d: 4, print: oval) on body.top through\n}\n";
+    let src = "part p material PLA {\n  body = box(30, 20, h: 20)\n  v = cut hole(M3 countersunk, print: auto) on body.top through\n  w = cut hole(d: 4, print: oval) on body.top through\n}\n";
     let r = rendered(&evaluate(src), src);
     assert!(r.matches("E0650").count() == 2, "{r}");
 }
@@ -346,7 +346,7 @@ fn the_rib_bracket_example_reads_as_intended() {
 #[test]
 fn a_web_spans_the_gap_between_facing_walls() {
     // Across a pocket: as tall as the walls inside the part (not past its top), 2 thick.
-    let src = "part tray {\n  body = box(60, 40, h: 20)\n  cavity = cut pocket(inset: 2, depth: 18) on body.top\n  w1 = add web(t: 2) between cavity.side(-x) and cavity.side(+x)\n  w2 = add web(size: 10, t: 2, n: 2) between cavity.side(-y) and cavity.side(+y)\n}\n";
+    let src = "part tray material PLA {\n  body = box(60, 40, h: 20)\n  cavity = cut pocket(inset: 2, depth: 18) on body.top\n  w1 = add web(t: 2) between cavity.side(-x) and cavity.side(+x)\n  w2 = add web(size: 10, t: 2, n: 2) between cavity.side(-y) and cavity.side(+y)\n}\n";
     let m = ok(src);
     assert!(close(delta(&m, 0, "w1"), 56.0 * 18.0 * 2.0, 1e-9), "{}", delta(&m, 0, "w1"));
     let (lo, hi) = extent(&m, 0, "w1");
@@ -356,12 +356,12 @@ fn a_web_spans_the_gap_between_facing_walls() {
     let d = digest(&m, src, "t.weave");
     assert!(d.contains("web across a 56 mm gap: 18 mm tall, 2 mm thick"), "{d}");
     // A rib between two walls standing on a base is a web too, rounded where it meets them.
-    let src = "part f {\n  base = box(60, 40, h: 4)\n  a = add box(4, 40, h: 30) on base.top at {x: -20}\n  b = add box(4, 40, h: 30) on base.top at {x: 20}\n  w = add rib(t: 3, root: 1) between a.side(+x) and b.side(-x)\n}\n";
+    let src = "part f material PLA {\n  base = box(60, 40, h: 4)\n  a = add box(4, 40, h: 30) on base.top at {x: -20}\n  b = add box(4, 40, h: 30) on base.top at {x: 20}\n  w = add rib(t: 3, root: 1) between a.side(+x) and b.side(-x)\n}\n";
     let m = ok(src);
     assert!(!m.diags.iter().any(|d| d.code == "W0651"), "{}", rendered(&m, src));
     assert!(delta(&m, 0, "w") > 36.0 * 30.0 * 3.0);
     // Faces back to back across nothing are refused.
-    let src = "part f {\n  base = box(60, 40, h: 4)\n  a = add box(4, 40, h: 30) on base.top at {x: -20}\n  b = add box(4, 40, h: 30) on base.top at {x: 20}\n  w = add rib() between a.side(-x) and b.side(+x)\n}\n";
+    let src = "part f material PLA {\n  base = box(60, 40, h: 4)\n  a = add box(4, 40, h: 30) on base.top at {x: -20}\n  b = add box(4, 40, h: 30) on base.top at {x: 20}\n  w = add rib() between a.side(-x) and b.side(+x)\n}\n";
     let r = rendered(&evaluate(src), src);
     assert!(r.contains("E0652") && r.contains("do not face each other"), "{r}");
 }

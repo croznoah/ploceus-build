@@ -1,9 +1,11 @@
 //! 2D engineering drawings of parts: as SVG for `ploceus drawing`, and as one PDF for the app's
 //! Export ▸ Drawing.
 //!
-//! Each part gets one sheet: front, top and right views in third-angle projection, a small
+//! Each part gets a sheet: front, top and right views in third-angle projection, a small
 //! isometric view, a border and a title block (design, part, material, mass, scale, units,
-//! date, sheet).
+//! date, sheet). It has more where one cannot hold all that the part is made from: a shop is to
+//! need the drawing and nothing else, so every face is said (`cover`), curved ones as points
+//! (`sections`).
 //!
 //! Lines come from the exact B-rep, not the mesh: edges are sampled from their curves, and
 //! the outlines of round faces (silhouettes) are traced where the surface normal is square
@@ -15,7 +17,9 @@
 //! corner) are drawn only where they are on the outline. Holes are found from the faces
 //! (concave cylinders and cones on one axis: bore, countersink, counterbore; through or
 //! blind by casting along the axis), called out with leaders in the view that sees them as
-//! circles, and their centres dimensioned from the part's lower-left corner (ordinates).
+//! circles, and their centres dimensioned from the part's lower-left corner (ordinates), or from
+//! the datums their places are held to. How exact the part is to be made goes on as the design says
+//! it (`exact`): limits after a size, frames and datums on the lines they are of.
 
 use ploceus_geom::math::Math;
 use ploceus_eval::{Model, PartModel};
@@ -27,7 +31,18 @@ use ploceus_kernel::{Body, EdgeId, FaceId, Mesh, MeshParams};
 use std::collections::HashMap;
 use std::f64::consts::TAU;
 
+mod cover;
+mod dxf;
+mod exact;
+mod flat;
+mod layout;
 mod pdf;
+mod sections;
+pub use dxf::to_dxf;
+use exact::{End, Marks, Row, Spot};
+pub use flat::{Kind, Page, flat_drawing, sheets};
+pub use layout::drawing;
+use layout::Paper;
 pub use pdf::to_pdf;
 
 // ---------------------------------------------------------------- views
@@ -62,6 +77,46 @@ impl ViewKind {
             ViewKind::Right => "RIGHT",
             ViewKind::Iso => "ISOMETRIC",
         }
+    }
+}
+
+/// Which way a part is turned for its drawing: the ways that are right, back and up on the sheet's
+/// front view.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Turn {
+    pub x: Vec3,
+    pub y: Vec3,
+    pub z: Vec3,
+}
+
+impl Turn {
+    /// As the design has it.
+    pub const PLAIN: Turn = Turn { x: Vec3::X, y: Vec3::Y, z: Vec3::Z };
+}
+
+/// A view of a part that may be turned first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    pub kind: ViewKind,
+    pub turn: Turn,
+}
+
+impl From<ViewKind> for View {
+    fn from(kind: ViewKind) -> View {
+        View { kind, turn: Turn::PLAIN }
+    }
+}
+
+impl View {
+    /// (right, up, towards the viewer), in the part's own axes.
+    pub fn basis(self) -> (Vec3, Vec3, Vec3) {
+        let (r, u, t) = self.kind.basis();
+        let of = |v: Vec3| self.turn.x * v.x + self.turn.y * v.y + self.turn.z * v.z;
+        (of(r), of(u), of(t))
+    }
+    /// Whether it looks along something round.
+    fn sees(self, rd: &Round) -> bool {
+        self.basis().2.dot(rd.dir).abs() > 1.0 - 1e-6
     }
 }
 
@@ -120,6 +175,11 @@ impl<'a> Prep<'a> {
     fn normal_at(&self, f: usize, p: Vec3) -> Vec3 {
         let uv = self.surface(f).project(p);
         self.body.face_normal(FaceId(f as u32), uv.x, uv.y)
+    }
+
+    /// The edges round some faces.
+    fn edges_of(&self, faces: &[usize]) -> Vec<usize> {
+        (0..self.edge_faces.len()).filter(|&e| self.edge_faces[e].iter().any(|f| faces.contains(f))).collect()
     }
 
     fn sample_edge(&self, e: usize, step: f64) -> Vec<Vec3> {
@@ -518,8 +578,9 @@ fn simplify(pl: &[Vec2], tol: f64) -> Vec<Vec2> {
 /// The part's lines in one view: visible, and (if asked) hidden. Orthographic views leave
 /// out edges where faces meet smoothly except on the outline (as drawings do); the
 /// isometric view draws them thin, or a filleted rim facing the viewer would vanish.
-pub fn project(prep: &Prep, view: ViewKind, with_hidden: bool) -> Proj {
-    let with_tangent = view == ViewKind::Iso;
+pub fn project(prep: &Prep, view: impl Into<View>, with_hidden: bool) -> Proj {
+    let view = view.into();
+    let with_tangent = view.kind == ViewKind::Iso;
     let basis = view.basis();
     let (r, u, t) = basis;
     let to3 = |p: Vec3| v3(p.dot(r), p.dot(u), p.dot(t));
@@ -600,6 +661,9 @@ pub struct Round {
     pub cyls: Vec<(f64, f64, f64, f64)>,
     /// Heights where its faces start and end (the steps of a turned part).
     pub breaks: Vec<f64>,
+    /// Its faces, by their places in the body; and those of each of `cyls`.
+    faces: Vec<usize>,
+    cyl_faces: Vec<Vec<usize>>,
     cbore_h: (f64, f64),
 }
 
@@ -617,6 +681,11 @@ impl Round {
     pub fn steps(&self) -> Vec<(f64, f64, f64)> {
         self.cyls.iter().filter(|c| c.3 >= 0.55).map(|c| (2.0 * c.0, c.1, c.2)).collect()
     }
+    /// The faces of the step between these heights.
+    fn step_faces(&self, (dia, h0, h1): (f64, f64, f64)) -> &[usize] {
+        let i = self.cyls.iter().position(|c| 2.0 * c.0 == dia && c.1 == h0 && c.2 == h1);
+        i.map_or(&[], |i| &self.cyl_faces[i])
+    }
     /// A turned shape: more than one diameter on one axis, outside.
     pub fn turned(&self) -> bool {
         let mut d: Vec<f64> = self.steps().iter().map(|s| s.0).collect();
@@ -626,18 +695,22 @@ impl Round {
     }
     /// The callout text, without the count.
     pub fn callout(&self) -> Vec<String> {
+        self.callout_with(&|_| String::new())
+    }
+    /// The same, with what `limits` puts after each diameter.
+    fn callout_with(&self, limits: &dyn Fn(f64) -> String) -> Vec<String> {
         let mut lines = Vec::new();
         let d = self.dia.unwrap_or(2.0 * self.r_max);
         if !self.concave {
-            lines.push(format!("Ø{}", num(d)));
+            lines.push(format!("Ø{}{}", num(d), limits(d)));
             return lines;
         }
-        lines.push(if self.through() { format!("Ø{} THRU", num(d)) } else { format!("Ø{} x {} DEEP", num(d), num(self.h1 - self.h0)) });
+        lines.push(if self.through() { format!("Ø{}{} THRU", num(d), limits(d)) } else { format!("Ø{}{} x {} DEEP", num(d), limits(d), num(self.h1 - self.h0)) });
         if let Some((cd, a)) = self.csk {
             lines.push(format!("CSK Ø{} x {}°", num(cd), num(a.round())));
         }
         if let Some((cd, depth)) = self.cbore {
-            lines.push(format!("CBORE Ø{} x {} DEEP", num(cd), num(depth)));
+            lines.push(format!("CBORE Ø{}{} x {} DEEP", num(cd), limits(cd), num(depth)));
         }
         for n in &self.notes {
             lines.push(n.clone());
@@ -744,6 +817,8 @@ pub fn rounds(prep: &Prep, part: Option<&PartModel>) -> Vec<Round> {
                 notes: Vec::new(),
                 cyls: cyls.iter().map(|x| (x.0, x.1, x.2, cov(x.3))).collect(),
                 breaks,
+                faces: c.iter().map(|r| r.f).collect(),
+                cyl_faces: cyls.iter().map(|x| c.iter().filter(|r| !r.cone && (r.rlo - x.0).abs() < 1e-4 && r.hlo >= x.1 - 1e-4 && r.hhi <= x.2 + 1e-4).map(|r| r.f).collect()).collect(),
                 cbore_h: (0.0, 0.0),
             };
             let full: Vec<&(f64, f64, f64, u128)> = cyls.iter().filter(|x| cov(x.3) >= 0.55).collect();
@@ -862,6 +937,8 @@ pub enum TextKind {
 pub enum Item {
     Line { pts: Vec<(f64, f64)>, pen: Pen },
     Arrow { tip: (f64, f64), dir: (f64, f64) },
+    /// A black triangle.
+    Fill { pts: [(f64, f64); 3] },
     Text { x: f64, y: f64, s: String, size: f64, anchor: Anchor, vertical: bool, bold: bool, kind: TextKind },
 }
 
@@ -917,19 +994,15 @@ impl Rect {
     fn grow(&self, m: f64) -> Rect {
         Rect { x0: self.x0 - m, y0: self.y0 - m, x1: self.x1 + m, y1: self.y1 + m }
     }
-    fn inside(&self, o: &Rect) -> bool {
-        self.x0 >= o.x0 && self.y0 >= o.y0 && self.x1 <= o.x1 && self.y1 <= o.y1
-    }
-    fn contains(&self, p: (f64, f64)) -> bool {
-        p.0 > self.x0 && p.0 < self.x1 && p.1 > self.y0 && p.1 < self.y1
-    }
 }
 
 const DIM: f64 = 3.0; // dimension text height, mm
-const CHAR_W: f64 = 0.6; // average glyph advance, in text heights
 
+/// How wide a line of text is.
 fn text_w(s: &str, size: f64) -> f64 {
-    s.chars().count() as f64 * size * CHAR_W
+    static FONT: std::sync::OnceLock<ploceus_kernel::font::Font> = std::sync::OnceLock::new();
+    let f = FONT.get_or_init(|| ploceus_kernel::font::Font::parse(FIGTREE_REGULAR).expect("Figtree regular"));
+    ploceus_kernel::font::layout(f, s).1 / f.units_per_em() * size
 }
 
 struct Builder {
@@ -937,8 +1010,8 @@ struct Builder {
     /// Text and dimension lines already placed (callouts keep clear of them).
     taken: Vec<Rect>,
     /// Where the views and their ordinate bands are (callout text keeps clear; leaders may cross).
+    /// The view it is about.
     views: Vec<Rect>,
-    region: Rect,
 }
 
 impl Builder {
@@ -977,9 +1050,13 @@ impl Builder {
     /// Horizontal dimension between xa and xb (paper), measured at y_from, drawn at y_dim.
     /// With `y_from == y_dim` the dimension is drawn across the part, without extension lines.
     fn hdim(&mut self, xa: f64, xb: f64, y_from: f64, y_dim: f64, label: &str) {
-        let sg = (y_dim - y_from).signum();
-        if y_from != y_dim {
-            for x in [xa, xb] {
+        self.hdim_from(xa, xb, [y_from; 2], y_dim, label);
+    }
+    /// The same, each end measured from its own height.
+    fn hdim_from(&mut self, xa: f64, xb: f64, from: [f64; 2], y_dim: f64, label: &str) {
+        for (x, y_from) in [(xa, from[0]), (xb, from[1])] {
+            let sg = (y_dim - y_from).signum();
+            if y_from != y_dim {
                 self.line(vec![(x, y_from + sg * 1.0), (x, y_dim + sg * 1.5)], Pen::Thin);
             }
         }
@@ -993,7 +1070,11 @@ impl Builder {
             self.arrow((xa, y_dim), (1.0, 0.0));
             self.arrow((xb, y_dim), (-1.0, 0.0));
         }
-        if tw + 2.0 < xb - xa {
+        let out = tw + 2.0 >= xb - xa;
+        if out && xb - xa > 7.0 {
+            self.line(vec![(xb, y_dim), (xb + 5.0, y_dim)], Pen::Thin);
+        }
+        if !out {
             self.text((xa + xb) / 2.0, y_dim - 0.8, label, DIM, Anchor::Middle, false, TextKind::Dim);
         } else {
             self.text(xb + 5.8, y_dim + DIM * 0.35, label, DIM, Anchor::Start, false, TextKind::Dim);
@@ -1003,9 +1084,14 @@ impl Builder {
 
     /// Vertical dimension between ya and yb (paper, ya < yb), measured at x_from, drawn at x_dim.
     fn vdim(&mut self, ya: f64, yb: f64, x_from: f64, x_dim: f64, label: &str) {
-        let sg = (x_dim - x_from).signum();
-        if x_from != x_dim {
-            for y in [ya, yb] {
+        self.vdim_from(ya, yb, [x_from; 2], x_dim, label, false);
+    }
+    /// The same, each end measured from its own place across; `low` puts words with no room
+    /// between the arrows below them.
+    fn vdim_from(&mut self, ya: f64, yb: f64, from: [f64; 2], x_dim: f64, label: &str, low: bool) {
+        for (y, x_from) in [(ya, from[0]), (yb, from[1])] {
+            let sg = (x_dim - x_from).signum();
+            if x_from != x_dim {
                 self.line(vec![(x_from + sg * 1.0, y), (x_dim + sg * 1.5, y)], Pen::Thin);
             }
         }
@@ -1019,77 +1105,20 @@ impl Builder {
             self.arrow((x_dim, ya), (0.0, 1.0));
             self.arrow((x_dim, yb), (0.0, -1.0));
         }
-        if tw + 2.0 < yb - ya {
+        let out = tw + 2.0 >= yb - ya;
+        if out {
+            // On past the end, beside the text.
+            let (a, z) = if low { (yb, yb + 5.8 + 0.75 * tw) } else { (ya, ya - 5.8 - 0.75 * tw) };
+            self.line(vec![(x_dim, a), (x_dim, z)], Pen::Thin);
+        }
+        if !out {
             self.text(x_dim - 0.8, (ya + yb) / 2.0, label, DIM, Anchor::Middle, true, TextKind::Dim);
+        } else if low {
+            self.text(x_dim - 0.8, yb + 5.8, label, DIM, Anchor::End, true, TextKind::Dim);
         } else {
             self.text(x_dim - 0.8, ya - 5.8, label, DIM, Anchor::Start, true, TextKind::Dim);
         }
         self.taken.push(Rect { x0: x_dim - 0.6, y0: ya - 1.0, x1: x_dim + 0.6, y1: yb + 1.0 });
-    }
-
-    /// A leader from a circle (centre c, radius rp on paper) to a block of text placed where
-    /// it is clear of other text and of the views. False if there is no room.
-    fn callout(&mut self, c: (f64, f64), rp: f64, lines: &[String], away: (f64, f64)) -> bool {
-        let size = DIM;
-        let lh = size * 1.3;
-        let bw = lines.iter().map(|l| text_w(l, size)).fold(0.0, f64::max);
-        let bh = lines.len() as f64 * lh;
-        let mut cands: Vec<(f64, (f64, f64), f64)> = Vec::new();
-        for k in 0..16 {
-            let a = k as f64 * TAU / 16.0;
-            let d = (a.dcos(), -a.dsin());
-            let dot = d.0 * away.0 + d.1 * away.1;
-            for step in 0..22 {
-                let l = 5.0 + step as f64 * 4.0;
-                let mut cost = l + 14.0 * (1.0 - dot);
-                if d.0.abs() < 0.3 {
-                    cost += 10.0;
-                }
-                cands.push((cost, d, l));
-            }
-        }
-        cands.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (_, d, l) in cands {
-            let s = (c.0 + d.0 * rp, c.1 + d.1 * rp);
-            let e = (c.0 + d.0 * (rp + l), c.1 + d.1 * (rp + l));
-            let right = d.0 >= -1e-9;
-            let sh = if right { (e.0 + 3.0, e.1) } else { (e.0 - 3.0, e.1) };
-            let tx = if right { sh.0 + 0.8 } else { sh.0 - 0.8 - bw };
-            let (anchor, ax) = if right { (Anchor::Start, tx) } else { (Anchor::End, tx + bw) };
-            let rect = Rect { x0: tx, y0: e.1 - bh / 2.0, x1: tx + bw, y1: e.1 + bh / 2.0 };
-            if !rect.inside(&self.region) || self.taken.iter().any(|t| t.hits(&rect.grow(0.8))) || self.views.iter().any(|v| v.hits(&rect.grow(1.0))) {
-                continue;
-            }
-            if self.views.iter().any(|v| v.grow(0.5).contains(e)) {
-                continue;
-            }
-            // The leader must not run through other text.
-            let n = ((l / 0.4).ceil() as usize).max(2);
-            let crosses = (0..=n).any(|i| {
-                let t = i as f64 / n as f64;
-                let p = (s.0 + (e.0 - s.0) * t, s.1 + (e.1 - s.1) * t);
-                self.taken.iter().any(|r| r.contains(p))
-            });
-            if crosses {
-                continue;
-            }
-            self.line(vec![s, e, sh], Pen::Thin);
-            self.arrow(s, (-d.0, -d.1));
-            for (i, line) in lines.iter().enumerate() {
-                let y = rect.y0 + i as f64 * lh + size * 0.95;
-                self.items.push(Item::Text { x: ax, y, s: line.clone(), size, anchor, vertical: false, bold: false, kind: TextKind::Callout });
-            }
-            self.taken.push(rect);
-            // The leader, so later text keeps off it.
-            for i in 0..=n {
-                let t = i as f64 / n as f64;
-                let p = (s.0 + (e.0 - s.0) * t, s.1 + (e.1 - s.1) * t);
-                self.taken.push(Rect { x0: p.0 - 0.4, y0: p.1 - 0.4, x1: p.0 + 0.4, y1: p.1 + 0.4 });
-            }
-            self.taken.push(Rect { x0: e.0.min(sh.0), y0: e.1 - 0.4, x1: e.0.max(sh.0), y1: e.1 + 0.4 });
-            return true;
-        }
-        false
     }
 }
 
@@ -1161,9 +1190,9 @@ pub fn mass_text(g: f64) -> String {
 }
 
 /// One ortho view placed on the sheet.
-struct Placed {
-    kind: ViewKind,
-    proj: Proj,
+struct Placed<'a> {
+    view: View,
+    proj: &'a Proj,
     /// Model extents in the view's own 2D coordinates.
     h0: f64,
     h1: f64,
@@ -1175,7 +1204,7 @@ struct Placed {
     s: f64,
 }
 
-impl Placed {
+impl Placed<'_> {
     fn p(&self, h: f64, v: f64) -> (f64, f64) {
         (self.x0 + self.s * (h - self.h0), self.y0 + self.s * (self.v1 - v))
     }
@@ -1184,299 +1213,8 @@ impl Placed {
     }
 }
 
-/// Bands of room each view needs around it for its dimensions (paper mm): left, right, top, bottom.
-struct Bands {
-    l: f64,
-    r: f64,
-    t: f64,
-    b: f64,
-}
-
-/// The drawing of one part.
-pub fn drawing(model: &Model, part: &PartModel, opts: &Options) -> Option<Doc> {
-    let body = part.body.as_ref()?;
-    let prep = Prep::new(body);
-    let (lo, hi) = (prep.lo, prep.hi);
-    let size = hi - lo;
-    let rounds = rounds(&prep, Some(part));
-    let (sw, sh) = opts.sheet.size();
-    let frame = Rect { x0: 10.0, y0: 10.0, x1: sw - 10.0, y1: sh - 10.0 };
-    let tb_h = 28.0;
-    let tb_w = 170.0;
-    let region = Rect { x0: frame.x0 + 3.0, y0: frame.y0 + 3.0, x1: frame.x1 - 3.0, y1: frame.y1 - tb_h - 3.0 };
-
-    let kinds = [ViewKind::Front, ViewKind::Top, ViewKind::Right];
-    // Holes and their positions, per view (the view that sees them as circles).
-    let sees = |k: ViewKind, r: &Round| k.basis().2.dot(r.dir).abs() > 1.0 - 1e-6;
-    let extents = |k: ViewKind| {
-        let (r, u, _) = k.basis();
-        let corners = [lo, hi, v3(lo.x, lo.y, hi.z), v3(lo.x, hi.y, lo.z), v3(hi.x, lo.y, lo.z), v3(hi.x, hi.y, lo.z), v3(hi.x, lo.y, hi.z), v3(lo.x, hi.y, hi.z)];
-        let hs = corners.iter().map(|c| c.dot(r));
-        let vs = corners.iter().map(|c| c.dot(u));
-        (hs.clone().fold(f64::INFINITY, f64::min), hs.fold(f64::NEG_INFINITY, f64::max), vs.clone().fold(f64::INFINITY, f64::min), vs.fold(f64::NEG_INFINITY, f64::max))
-    };
-    // Turned parts (several diameters on the main axis): diameters across the view that
-    // shows the axis, and the steps' heights as ordinates there.
-    let along = |rd: &Round| (size.x * rd.dir.x).abs() + (size.y * rd.dir.y).abs() + (size.z * rd.dir.z).abs();
-    let turned: Vec<(usize, ViewKind)> = rounds
-        .iter()
-        .enumerate()
-        .filter(|(_, rd)| rd.turned() && rd.h1 - rd.h0 >= 0.5 * along(rd))
-        .filter_map(|(i, rd)| kinds.iter().find(|k| k.basis().2.dot(rd.dir).abs() < 1e-6).map(|&k| (i, k)))
-        .collect();
-    // Ordinate positions of hole centres (relative to the view's lower-left), per view.
-    let ordinates = |k: ViewKind| -> (Vec<f64>, Vec<f64>) {
-        let (r, u, _) = k.basis();
-        let (h0, _, v0, _) = extents(k);
-        let mut hs = vec![0.0];
-        let mut vs = vec![0.0];
-        for rd in rounds.iter().filter(|rd| rd.is_hole() && sees(k, rd)) {
-            let c = rd.centre();
-            hs.push(c.dot(r) - h0);
-            vs.push(c.dot(u) - v0);
-        }
-        for &(i, tk) in &turned {
-            if tk != k {
-                continue;
-            }
-            let rd = &rounds[i];
-            for &hb in &rd.breaks {
-                let q = rd.o + rd.dir * hb;
-                if rd.dir.dot(r).abs() > 0.5 {
-                    hs.push(q.dot(r) - h0);
-                } else {
-                    vs.push(q.dot(u) - v0);
-                }
-            }
-        }
-        let dedup = |mut x: Vec<f64>| {
-            x.sort_by(|a, b| a.total_cmp(b));
-            x.dedup_by(|a, b| (*a - *b).abs() < 0.005);
-            x
-        };
-        let (hs, vs) = (dedup(hs), dedup(vs));
-        let keep = |x: Vec<f64>| if x.len() < 2 { Vec::new() } else { x };
-        (keep(hs), keep(vs))
-    };
-    let bands: Vec<Bands> = kinds
-        .iter()
-        .map(|&k| {
-            let (hs, vs) = ordinates(k);
-            let wmax = |x: &[f64]| x.iter().map(|v| text_w(&num(*v), DIM)).fold(0.0, f64::max);
-            Bands { l: 13.0, r: if vs.is_empty() { 4.0 } else { 8.0 + wmax(&vs) }, t: if hs.is_empty() { 4.0 } else { 8.0 + wmax(&hs) }, b: 18.0 }
-        })
-        .collect();
-    let (bf, bt, br) = (&bands[0], &bands[1], &bands[2]);
-    let (w, d, h) = (size.x.max(1e-3), size.y.max(1e-3), size.z.max(1e-3));
-    let gap = 4.0;
-    let c0l = bf.l.max(bt.l);
-    let c0r = bf.r.max(bt.r);
-    let r1t = bf.t.max(br.t);
-    let r1b = bf.b.max(br.b);
-    let fixed_w = c0l + c0r + br.l + br.r + gap;
-    let fixed_h = bt.t + bt.b + r1t + r1b + gap;
-    let aw = region.x1 - region.x0;
-    let ah = region.y1 - region.y0;
-    let smax = ((aw - fixed_w) / (w + d)).min((ah - fixed_h) / (d + h)).max(1e-4);
-    let (s, scale_txt) = pick_scale(smax);
-    let total_w = fixed_w + s * (w + d);
-    let total_h = fixed_h + s * (d + h);
-    let sx = region.x0 + ((aw - total_w) / 2.0).max(0.0) * 0.6;
-    let sy = region.y0 + ((ah - total_h) / 2.0).max(0.0);
-    let x_c0 = sx + c0l;
-    let x_c1 = x_c0 + s * w + c0r + gap + br.l;
-    let y_r0 = sy + bt.t;
-    let y_r1 = y_r0 + s * d + bt.b + gap + r1t;
-    let mut placed: Vec<Placed> = Vec::new();
-    for (k, (x0, y0)) in kinds.iter().zip([(x_c0, y_r1), (x_c0, y_r0), (x_c1, y_r1)]) {
-        let (h0, h1, v0, v1) = extents(*k);
-        placed.push(Placed { kind: *k, proj: project(&prep, *k, true), h0, h1, v0, v1, x0, y0, s });
-    }
-
-    let mut b = Builder { items: Vec::new(), taken: Vec::new(), views: placed.iter().map(|p| p.rect()).collect(), region };
-
-    // Border and title block.
-    b.line(vec![(frame.x0, frame.y0), (frame.x1, frame.y0), (frame.x1, frame.y1), (frame.x0, frame.y1), (frame.x0, frame.y0)], Pen::Frame);
-    let tb = Rect { x0: frame.x1 - tb_w, y0: frame.y1 - tb_h, x1: frame.x1, y1: frame.y1 };
-    title_block(&mut b, tb, model, part, opts, scale_txt);
-    b.taken.push(tb);
-
-    // Views: hidden lines, centre lines, visible lines.
-    let ppl = |p: &Placed, pl: &[Vec2]| pl.iter().map(|q| p.p(q.x, q.y)).collect::<Vec<_>>();
-    for p in &placed {
-        for pl in &p.proj.hidden {
-            let pts = ppl(p, pl);
-            b.line(pts, Pen::Hidden);
-        }
-    }
-    for p in &placed {
-        centre_lines(&mut b, p, &rounds);
-    }
-    for p in &placed {
-        for pl in &p.proj.visible {
-            let pts = ppl(p, pl);
-            b.line(pts, Pen::Visible);
-        }
-    }
-
-    // Overall dimensions and hole positions.
-    for (p, bd) in placed.iter().zip(&bands) {
-        let r = p.rect();
-        b.hdim(r.x0, r.x1, r.y1, r.y1 + 8.0, &num(p.h1 - p.h0));
-        b.vdim(r.y0, r.y1, r.x0, r.x0 - 8.0, &num(p.v1 - p.v0));
-        b.label((r.x0 + r.x1) / 2.0, r.y1 + 15.5, p.kind.label(), 2.5, Anchor::Middle, false);
-        let (hs, vs) = ordinates(p.kind);
-        let wmax = |x: &[f64]| x.iter().map(|v| text_w(&num(*v), DIM)).fold(0.0, f64::max);
-        if !hs.is_empty() {
-            b.views.push(Rect { x0: r.x0 - 2.0, y0: r.y0 - 7.0 - wmax(&hs), x1: r.x1 + 2.0, y1: r.y0 });
-        }
-        if !vs.is_empty() {
-            b.views.push(Rect { x0: r.x1, y0: r.y0 - 2.0, x1: r.x1 + 7.0 + wmax(&vs), y1: r.y1 + 2.0 });
-        }
-        if !hs.is_empty() {
-            let want: Vec<f64> = hs.iter().map(|x| r.x0 + x * p.s).collect();
-            let at = spread(&want, DIM + 1.2);
-            for ((x, xt), v) in want.iter().zip(&at).zip(&hs) {
-                b.line(vec![(*x, r.y0 - 1.0), (*x, r.y0 - 3.0), (*xt, r.y0 - 5.0)], Pen::Thin);
-                b.text(xt + DIM * 0.35, r.y0 - 6.0, &num(*v), DIM, Anchor::Start, true, TextKind::Dim);
-            }
-            let _ = bd;
-        }
-        if !vs.is_empty() {
-            // Up the page is +v: spread in -y.
-            let want: Vec<f64> = vs.iter().map(|v| -(r.y1 - v * p.s)).collect();
-            let at = spread(&want, DIM + 1.2);
-            for ((y, yt), v) in want.iter().zip(&at).zip(&vs) {
-                let (y, yt) = (-y, -yt);
-                b.line(vec![(r.x1 + 1.0, y), (r.x1 + 3.0, y), (r.x1 + 5.0, yt)], Pen::Thin);
-                b.text(r.x1 + 6.0, yt + DIM * 0.35, &num(*v), DIM, Anchor::Start, false, TextKind::Dim);
-            }
-        }
-    }
-
-    for &(i, k) in &turned {
-        let rd = &rounds[i];
-        let p = placed.iter().find(|p| p.kind == k).unwrap();
-        let (r, u, _) = k.basis();
-        let up_page = rd.dir.dot(u).abs() > 0.5;
-        let across = if up_page { r } else { u };
-        for (dia, a, z) in rd.steps() {
-            if (z - a) * p.s < DIM + 3.0 {
-                continue;
-            }
-            let c = rd.o + rd.dir * ((a + z) / 2.0);
-            let (p1, p2) = (c - across * (dia / 2.0), c + across * (dia / 2.0));
-            let (q1, q2) = (p.p(p1.dot(r), p1.dot(u)), p.p(p2.dot(r), p2.dot(u)));
-            let label = format!("Ø{}", num(dia));
-            if up_page {
-                b.hdim(q1.0.min(q2.0), q1.0.max(q2.0), q1.1, q1.1, &label);
-            } else {
-                b.vdim(q1.1.min(q2.1), q1.1.max(q2.1), q1.0, q1.0, &label);
-            }
-        }
-    }
-
-    // Isometric view, top right.
-    let iso_cell = Rect { x0: x_c1 - br.l + 2.0, y0: region.y0, x1: region.x1, y1: y_r1 - r1t - 2.0 };
-    let iso = project(&prep, ViewKind::Iso, false);
-    let (ir, iu, _) = ViewKind::Iso.basis();
-    let (mut ih0, mut ih1, mut iv0, mut iv1) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
-    for q in &prep.mesh.positions {
-        let (hq, vq) = (q.dot(ir), q.dot(iu));
-        ih0 = ih0.min(hq);
-        ih1 = ih1.max(hq);
-        iv0 = iv0.min(vq);
-        iv1 = iv1.max(vq);
-    }
-    let cw = iso_cell.x1 - iso_cell.x0 - 6.0;
-    let ch = iso_cell.y1 - iso_cell.y0 - 10.0;
-    if cw > 10.0 && ch > 10.0 {
-        let (si, si_txt) = pick_scale(s.min(cw / (ih1 - ih0).max(1e-3)).min(ch / (iv1 - iv0).max(1e-3)));
-        let cx = (iso_cell.x0 + iso_cell.x1) / 2.0;
-        let cy = (iso_cell.y0 + iso_cell.y1 - 6.0) / 2.0;
-        let (mh, mv) = ((ih0 + ih1) / 2.0, (iv0 + iv1) / 2.0);
-        for pl in &iso.tangent {
-            let pts = pl.iter().map(|q| (cx + si * (q.x - mh), cy - si * (q.y - mv))).collect();
-            b.line(pts, Pen::Thin);
-        }
-        for pl in &iso.visible {
-            let pts = pl.iter().map(|q| (cx + si * (q.x - mh), cy - si * (q.y - mv))).collect();
-            b.line(pts, Pen::Iso);
-        }
-        let label = if si_txt == scale_txt { "ISOMETRIC".to_string() } else { format!("ISOMETRIC ({si_txt})") };
-        let ly = cy + si * (iv1 - iv0) / 2.0 + 5.0;
-        b.label(cx, ly, &label, 2.5, Anchor::Middle, false);
-        b.views.push(Rect { x0: cx - si * (ih1 - ih0) / 2.0, y0: cy - si * (iv1 - iv0) / 2.0, x1: cx + si * (ih1 - ih0) / 2.0, y1: ly + 1.0 });
-    }
-
-    // Hole and diameter callouts, in the view that sees them as circles.
-    let mut notes: Vec<String> = Vec::new();
-    for p in &placed {
-        let (r, u, _) = p.kind.basis();
-        let vr = p.rect();
-        let vc = ((vr.x0 + vr.x1) / 2.0, (vr.y0 + vr.y1) / 2.0);
-        let mut groups: Vec<(Vec<String>, Vec<&Round>)> = Vec::new();
-        for (i, rd) in rounds.iter().enumerate().filter(|(_, rd)| sees(p.kind, rd)) {
-            let callable = rd.is_hole() || (!rd.concave && rd.dia.is_some() && rd.coverage >= 0.55 && !turned.iter().any(|t| t.0 == i));
-            if !callable {
-                continue;
-            }
-            let key = rd.callout();
-            match groups.iter_mut().find(|g| g.0 == key) {
-                Some(g) => g.1.push(rd),
-                None => groups.push((key, vec![rd])),
-            }
-        }
-        // Holes first, then bosses; bigger first.
-        groups.sort_by(|a, b| b.1[0].concave.cmp(&a.1[0].concave).then(b.1[0].r_max.total_cmp(&a.1[0].r_max)));
-        for (key, members) in groups {
-            let mut lines = key.clone();
-            if members.len() > 1 {
-                lines[0] = format!("{}x {}", members.len(), lines[0]);
-            }
-            // Members farthest out first, so the leader is short.
-            let mut reps: Vec<((f64, f64), f64)> = members
-                .iter()
-                .map(|rd| {
-                    let c = rd.centre();
-                    let pc = p.p(c.dot(r), c.dot(u));
-                    let rp = p.s * rd.dia.unwrap_or(2.0 * rd.r_max) / 2.0;
-                    let rp = if rd.concave { rd.csk.map_or(rp, |c| p.s * c.0 / 2.0).max(rd.cbore.map_or(rp, |c| p.s * c.0 / 2.0)) } else { rp };
-                    (pc, rp)
-                })
-                .collect();
-            let key_of = |q: &((f64, f64), f64)| (q.0.0 - vc.0).dhypot(q.0.1 - vc.1) + 0.01 * ((q.0.0 - vc.0) - (q.0.1 - vc.1));
-            reps.sort_by(|a, b| key_of(b).total_cmp(&key_of(a)));
-            let placed_ok = reps.iter().any(|&(pc, rp)| {
-                // Outwards from the view's middle, leaning up the page.
-                let (dx, dy) = (pc.0 - vc.0, pc.1 - vc.1 - 0.25 * (vr.x1 - vr.x0).max(vr.y1 - vr.y0));
-                let l = dx.dhypot(dy);
-                let away = if l > 1e-6 { (dx / l, dy / l) } else { (0.7071, -0.7071) };
-                b.callout(pc, rp, &lines, away)
-            });
-            if !placed_ok {
-                notes.push(format!("{} ({} VIEW)", lines.join(" "), p.kind.label()));
-            }
-        }
-    }
-
-    // Notes, bottom left.
-    let mut all_notes = vec!["DIMENSIONS IN MILLIMETRES".to_string(), "HOLE POSITIONS FROM THE LOWER LEFT CORNER OF EACH VIEW".to_string()];
-    all_notes.extend(notes);
-    let nx = frame.x0 + 3.0;
-    let mut ny = frame.y1 - tb_h + 4.0;
-    b.label(nx, ny, "NOTES", 2.5, Anchor::Start, true);
-    for (i, n) in all_notes.iter().enumerate() {
-        ny += 3.4;
-        let size = 2.2f64.min((tb.x0 - nx - 4.0) / (n.chars().count() as f64 * CHAR_W + 2.0));
-        b.label(nx, ny, &format!("{}. {}", i + 1, n), size, Anchor::Start, false);
-    }
-
-    Some(Doc { w: sw, h: sh, items: b.items, scale: scale_txt.to_string() })
-}
-
 fn centre_lines(b: &mut Builder, p: &Placed, rounds: &[Round]) {
-    let (r, u, t) = p.kind.basis();
+    let (r, u, t) = p.view.basis();
     let ext = 2.5;
     let mut marks: Vec<((f64, f64), f64)> = Vec::new();
     let mut axes: Vec<((f64, f64), (f64, f64))> = Vec::new();
@@ -1550,7 +1288,7 @@ fn title_block(b: &mut Builder, tb: Rect, model: &Model, part: &PartModel, opts:
             b.items.push(Item::Line { pts: vec![(x0, y0), (x0, y1)], pen: Pen::Thin });
         }
         b.label(x0 + 1.2, y0 + 2.4, label, 1.8, Anchor::Start, false);
-        let fit = size.min((x1 - x0 - 2.4) / (value.chars().count().max(1) as f64 * CHAR_W));
+        let fit = size.min((x1 - x0 - 2.4) / (1.06 * text_w(value, 1.0)).max(1e-6));
         b.label(x0 + 1.2, y1 - 1.6, value, fit, Anchor::Start, true);
     };
     let (dname, dtitle) = match &model.design {
@@ -1649,6 +1387,11 @@ pub fn to_svg(doc: &Doc) -> String {
             o += &format!("<polygon points=\"{:.3},{:.3} {:.3},{:.3} {:.3},{:.3}\"/>\n", a.0, a.1, b.0, b.1, c.0, c.1);
         }
     }
+    for it in &doc.items {
+        if let Item::Fill { pts: [a, b, c] } = it {
+            o += &format!("<polygon points=\"{:.3},{:.3} {:.3},{:.3} {:.3},{:.3}\"/>\n", a.0, a.1, b.0, b.1, c.0, c.1);
+        }
+    }
     // A white halo behind text keeps it readable where it crosses a line.
     o += "</g>\n<g font-family=\"Figtree, DejaVu Sans, Arial, Helvetica, sans-serif\" fill=\"black\" stroke=\"white\" stroke-width=\"0.7\" stroke-linejoin=\"round\" paint-order=\"stroke\">\n";
     for it in &doc.items {
@@ -1744,12 +1487,12 @@ mod tests {
         assert!(rounds[0].is_hole() && rounds[0].through());
         assert_eq!(rounds[0].callout(), vec!["Ø4 THRU".to_string()]);
 
-        let doc = drawing(&m, &m.parts[i], &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1) }).unwrap();
+        let doc = drawing(&m, &m.parts[i], &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1) }).remove(0);
         let texts = |k: TextKind| doc.items.iter().filter_map(|it| match it { Item::Text { s, kind, .. } if *kind == k => Some(s.clone()), _ => None }).collect::<Vec<_>>();
         let dims = texts(TextKind::Dim);
-        // Overall size in each view (front 40 x 10, top 40 x 20, right 20 x 10) and the hole's
-        // position in the top view from its lower-left corner (0, 20 across; 0, 10 up).
-        let mut want = vec!["40", "10", "40", "20", "20", "10", "0", "20", "0", "10"];
+        // Each overall size once (40 x 20 x 10), and the hole's position in the top view from its
+        // lower-left corner (0, 20 across; 0, 10 up).
+        let mut want = vec!["40", "20", "10", "0", "20", "0", "10"];
         let mut got: Vec<&str> = dims.iter().map(|s| s.as_str()).collect();
         want.sort();
         got.sort();
@@ -1765,7 +1508,7 @@ mod tests {
 
     #[test]
     fn a_cylinder_seen_from_the_side_has_its_outline() {
-        let (m, i) = part("part rod {\n  r = cylinder(d: 10, h: 20)\n}\n");
+        let (m, i) = part("part rod material PLA {\n  r = cylinder(d: 10, h: 20)\n}\n");
         let prep = Prep::new(m.parts[i].body.as_ref().unwrap());
         let p = project(&prep, ViewKind::Front, true);
         // Top and bottom edges, and the two silhouette lines at x = ±5.
@@ -1783,7 +1526,7 @@ mod tests {
     #[test]
     fn countersinks_counterbores_and_blind_holes() {
         let (m, i) = part(
-            "part p {\n  b = box(60, 30, h: 10)\n  c = cut hole(M3 countersunk) on b.top at {x: -20, y: 0} through\n  d = cut hole(M3 counterbore) on b.top at {x: 0, y: 0} through\n  e = cut hole(M3 tap, depth: 6) on b.top at {x: 20, y: 0}\n}\n",
+            "part p material PLA {\n  b = box(60, 30, h: 10)\n  c = cut hole(M3 countersunk) on b.top at {x: -20, y: 0} through\n  d = cut hole(M3 counterbore) on b.top at {x: 0, y: 0} through\n  e = cut hole(M3 tap, depth: 6) on b.top at {x: 20, y: 0}\n}\n",
         );
         let prep = Prep::new(m.parts[i].body.as_ref().unwrap());
         let mut r = rounds(&prep, Some(&m.parts[i]));
@@ -1794,6 +1537,236 @@ mod tests {
         assert!(d[0] == "Ø3.4 THRU" && d[1].starts_with("CBORE Ø6.5 x 3.3 DEEP"), "{d:?}");
         let e = r[2].callout();
         assert!(e[0] == "Ø2.5 x 6 DEEP" && e.contains(&"(M3 TAP)".to_string()), "{e:?}");
+    }
+
+    fn sheet(src: &str) -> (Doc, Vec<String>, Vec<String>) {
+        let (m, i) = part(src);
+        let doc = drawing(&m, &m.parts[i], &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1) }).remove(0);
+        let of = |label: bool| doc.items.iter().filter_map(|it| match it { Item::Text { s, kind, .. } if (*kind == TextKind::Label) == label => Some(s.clone()), _ => None }).collect::<Vec<_>>();
+        let (said, labels) = (of(false), of(true));
+        (doc, said, labels)
+    }
+
+    #[test]
+    fn a_part_s_tolerances_are_all_on_its_views() {
+        let (doc, said, labels) = sheet(
+            "part b material al6061 made: machined {\n  base = box(80, 50, h: 12)\n  boss = add cylinder(d: 40, h: 18) on base.top\n  bore = cut hole(d: 22) on boss.top through\n  holes = cut hole(d: 6.6) on base.top at [{x: -32, y: -17}, {x: 32, y: -17}, {x: -32, y: 17}, {x: 32, y: 17}] through\n}\n\
+             datum A b.base.bottom\ndatum B b.bore\ndatum C b.base.side(-y)\ntolerance b.bore H7\ntolerance b.bore perpendicularity 0.02 to A\ntolerance b.holes limits [0, 0.2]\ntolerance b.holes position 0.2 to A, B, C\n\
+             tolerance height(b) 0.1\ntolerance distance(b.base.bottom, b.base.top) limits [-0.1, 0]\nfinish b.bore Ra 0.8\nfinish b Ra 3.2\ntolerance b general fine\n",
+        );
+        let has = |s: &str| assert!(said.iter().any(|x| x == s), "no `{s}` in {said:?}");
+        for s in ["Ø22 H7 (+0.021/0) THRU", "4x Ø6.6 (+0.2/0) THRU", "Ø0.02", "Ø0.2", "Ra 0.8", "30 ±0.1", "12 (0/-0.1)"] {
+            has(s);
+        }
+        // Holes are placed from the bore, which is datum B, with a sign on either side of it.
+        for s in ["-32", "32", "-17", "17", "0"] {
+            has(s);
+        }
+        // One triangle for each datum; its letter is in the box there and in each frame that names it.
+        assert_eq!(doc.items.iter().filter(|i| matches!(i, Item::Fill { .. })).count(), 3);
+        let letters = |c: &str| said.iter().filter(|s| *s == c).count();
+        assert_eq!((letters("A"), letters("B"), letters("C")), (3, 2, 2), "{said:?}");
+        let note = |s: &str| assert!(labels.iter().any(|x| x.contains(s)), "no `{s}` in {labels:?}");
+        note("ISO 2768-1:1989, CLASS f");
+        note("SURFACE FINISH Ra 3.2");
+        note("FITS ISO 286, GEOMETRY ISO 1101, DATUMS ISO 5459");
+        // None had to go in the notes for want of room.
+        assert!(!labels.iter().any(|l| l.contains("VIEW)") || l.contains("BORE")), "{labels:?}");
+        assert!(to_svg(&doc).contains("<polygon"));
+    }
+
+    #[test]
+    fn two_seats_of_one_size_each_keep_their_own_fit() {
+        let (doc, said, labels) = sheet(
+            "part s material c45 made: machined {\n  a = cylinder(d: 15, h: 14)\n  mid = add cylinder(d: 22, h: 40) on a.top\n  b = add cylinder(d: 15, h: 16) on mid.top\n}\n\
+             datum A s.a\ntolerance s.a k6\ntolerance s.b g6\ntolerance s.b coaxiality 0.02 to A\n",
+        );
+        let x = |s: &str| doc.items.iter().find_map(|i| match i { Item::Text { s: t, x, .. } if t == s => Some(*x), _ => None }).unwrap_or_else(|| panic!("no `{s}` in {said:?} {labels:?}"));
+        // It lies along the sheet, its foot to the left, and each fit is over its own step.
+        assert!(x("Ø15 k6 (+0.012/+0.001)") < x("Ø22") && x("Ø22") < x("Ø15 g6 (-0.006/-0.017)"));
+        assert!(!labels.iter().any(|l| l.contains("DATUM A") || l.contains("k6") || l.contains("g6")), "{labels:?}");
+    }
+
+    #[test]
+    fn a_face_that_is_a_line_nowhere_is_pointed_at_and_one_never_seen_is_in_the_notes() {
+        let with = |line: &str| sheet(&format!("part p material al6061 made: machined {{\n  b = box(40, 40, h: 30)\n  s = cut box(16, 12, depth: 8) on b.top\n  v = cut box(10, 10, h: 6) at {{x: 0, y: 0, z: 8}}\n}}\n{line}\n"));
+        // The pocket's floor: hidden from the sides, seen from the top.
+        let (doc, said, labels) = with("tolerance p.s.floor flatness 0.05");
+        assert!(said.contains(&"0.05".to_string()), "{said:?}");
+        assert_eq!(doc.items.iter().filter(|i| matches!(i, Item::Fill { .. })).count(), 8);
+        assert!(!labels.iter().any(|l| l.contains("FLATNESS")), "{labels:?}");
+        let (_, said, _) = with("datum A p.s.floor");
+        assert!(said.contains(&"A".to_string()));
+        // A hollow shut in on every side is seen from none.
+        let (_, said, labels) = with("tolerance p.v.floor flatness 0.05");
+        assert!(!said.contains(&"0.05".to_string()) && labels.iter().any(|l| l.contains("V FLOOR: FLATNESS 0.05")), "{labels:?}");
+    }
+
+    fn views(labels: &[String]) -> Vec<&str> {
+        ["FRONT", "TOP", "RIGHT"].into_iter().filter(|v| labels.iter().any(|l| l == v)).collect()
+    }
+
+    #[test]
+    fn a_long_part_lies_along_the_sheet_and_a_view_that_says_nothing_new_is_left_out() {
+        // A post 120 tall: along the sheet at full size, where standing up it would not fit so.
+        let (doc, said, labels) = sheet("part p material PLA {\n  b = box(6, 6, h: 120)\n}\n");
+        assert_eq!(doc.scale, "1:1");
+        assert_eq!(said.iter().filter(|s| *s == "120").count(), 1, "{said:?}");
+        let level = doc.items.iter().any(|i| matches!(i, Item::Line { pts, pen: Pen::Visible } if pts.windows(2).any(|w| (w[0].0 - w[1].0).abs() > 119.0 && (w[0].1 - w[1].1).abs() < 1e-6)));
+        assert!(level, "no line 120 long goes across the sheet");
+        assert_eq!(views(&labels), ["FRONT", "RIGHT"]);
+        // A disc is the same from the front and the right; a box with three different sides is not.
+        assert_eq!(views(&sheet("part p material PLA {\n  b = cylinder(d: 40, h: 10)\n}\n").2), ["FRONT", "TOP"]);
+        assert_eq!(views(&sheet("part p material PLA {\n  b = box(40, 30, h: 10)\n}\n").2), ["FRONT", "TOP", "RIGHT"]);
+    }
+
+    /// On every example's sheets, both sizes of paper: no words over other words, and all of it on
+    /// the page.
+    #[test]
+    fn nothing_on_the_examples_sheets_runs_into_anything() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "weave")).collect();
+        files.sort();
+        let wrong: Vec<String> = std::thread::scope(|sc| {
+            let each: Vec<_> = files.iter().map(|f| sc.spawn(move || {
+                let m = ploceus_eval::evaluate(&std::fs::read_to_string(f).unwrap());
+                let mut wrong = Vec::new();
+                let each = m.parts.iter().flat_map(|p| [(p, Sheet::A4), (p, Sheet::A3)]).flat_map(|(p, paper)| drawing(&m, p, &Options { sheet: paper, date: "2026-01-01".into(), page: (1, 1) }).into_iter().enumerate().map(move |(i, d)| (p, paper, i, d)));
+                for (p, paper, i, doc) in each {
+                    let name = format!("{} {} {paper:?} {}", f.file_stem().unwrap().to_string_lossy(), p.name, i + 1);
+                    
+                    let words: Vec<(Rect, &str)> = doc.items.iter().filter_map(|i| match i {
+                        Item::Text { x, y, s, size, anchor, vertical, .. } => Some((Builder::text_rect(*x, *y, s, *size, *anchor, *vertical).grow(-0.15), s.as_str())),
+                        _ => None,
+                    }).collect();
+                    for (i, a) in words.iter().enumerate() {
+                        wrong.extend(words[..i].iter().filter(|b| a.0.hits(&b.0)).map(|b| format!("{name}: `{}` over `{}`", a.1, b.1)));
+                        if a.0.x0 < 10.0 || a.0.y0 < 10.0 || a.0.x1 > doc.w - 10.0 || a.0.y1 > doc.h - 10.0 {
+                            wrong.push(format!("{name}: `{}` is off the sheet", a.1));
+                        }
+                    }
+                    let off = |q: &(f64, f64)| q.0 < 9.9 || q.1 < 9.9 || q.0 > doc.w - 9.9 || q.1 > doc.h - 9.9;
+                    if doc.items.iter().any(|i| matches!(i, Item::Line { pts, .. } if pts.iter().any(off))) {
+                        wrong.push(format!("{name}: a line is off the sheet"));
+                    }
+                }
+                wrong
+            })).collect();
+            each.into_iter().flat_map(|t| t.join().unwrap()).collect()
+        });
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// All that is written on a part's sheets, but for its mass, scale and sheet numbers.
+    fn said(m: &Model, name: &str) -> Vec<String> {
+        let p = m.parts.iter().find(|p| p.name == name).unwrap();
+        let docs = drawing(m, p, &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1) });
+        let mut all: Vec<String> = Vec::new();
+        for d in &docs {
+            all.extend(d.items.iter().filter_map(|i| if let Item::Text { s, .. } = i { (!s.ends_with(" g") && *s != d.scale && !s.starts_with("ISOMETRIC")).then(|| s.clone()) } else { None }));
+        }
+        all.sort();
+        all
+    }
+
+    /// The shop has the drawing and no model: a number that changes the shape has to change what is said.
+    #[test]
+    fn no_size_of_a_part_can_change_without_its_sheets_saying_so() {
+        let src = "part a material al6061 {\n  b = box(60, 40, h: 12)\n  boss = add cylinder(d: 18, h: 9) on b.top at {x: 7, y: 4}\n  bore = cut hole(d: 8, depth: 13) on boss.top\n  pocket = cut rounded_box(14, 11, h: 5, r: 2) on b.top at {x: -17, y: 6}\n  slot = cut slot(l: 12, w: 5) on b.bottom at {x: 14, y: -12} through\n  side = cut hole(d: 3, depth: 7) on b.side(-y) at {x: 3, z: 7}\n  soft = chamfer edges(b.top, b) 1\n}\npart c material PLA {\n  d = cone(d1: 30, d2: 18, h: 25)\n  w = cut polygon([[1, 2], [9, 3], [5, 12]], h: 60) at {x: 0, y: 30, z: 4} along -y\n}\npart e material PLA {\n  t = tube(od: 60, wall: 3, h: 30)\n  r = cut hole(d: 5, depth: 6) on t.outside at around(12, z: 11, start: 15)\n}\n";
+        let shape = |m: &Model, name: &str| -> Vec<[i64; 3]> {
+            let b = m.parts.iter().find(|p| p.name == name).unwrap().body.as_ref().unwrap();
+            let lo = b.bounds().unwrap().0;
+            let mut p: Vec<[i64; 3]> = b.edges.iter().flat_map(|e| [0.0, 0.37, 1.0].map(|k| e.curve.eval(e.t0 + k * (e.t1 - e.t0)) - lo)).map(|v| [v.x, v.y, v.z].map(|x| (x * 20.0).round() as i64)).collect();
+            p.sort();
+            p
+        };
+        let was = ploceus_eval::evaluate(src);
+        assert_eq!(was.errors(), 0, "{}", ploceus_eval::digest(&was, src, "t.weave"));
+        let (bytes, mut numbers, mut i) = (src.as_bytes(), Vec::new(), 0);
+        while i < bytes.len() {
+            let from = i;
+            i += 1;
+            if !bytes[from].is_ascii_digit() || bytes[from - 1].is_ascii_alphanumeric() {
+                continue;
+            }
+            while bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            numbers.push((from, i));
+        }
+        let before = ["a", "c", "e"].map(|n| (n, shape(&was, n), said(&was, n)));
+        let tried = std::sync::atomic::AtomicUsize::new(0);
+        let try_one = |&(from, i): &(usize, usize)| {
+            let old: f64 = src[from..i].parse().unwrap();
+            let now = ploceus_eval::evaluate(&format!("{}{}{}", &src[..from], old + (0.03 * old).max(0.3), &src[i..]));
+            if now.errors() > 0 {
+                return;
+            }
+            for (n, form, sheets) in &before {
+                if *form != shape(&now, n) {
+                    tried.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    assert_ne!(*sheets, said(&now, n), "`{n}` changed and its sheets did not: {old} in `{}`", src[..from].lines().last().unwrap());
+                }
+            }
+        };
+        std::thread::scope(|s| {
+            for k in 0..4 {
+                let (numbers, try_one) = (&numbers, &try_one);
+                s.spawn(move || numbers.iter().skip(k).step_by(4).for_each(try_one));
+            }
+        });
+        let tried = tried.into_inner();
+        assert!(tried > 40, "{tried}");
+    }
+
+    #[test]
+    fn heights_of_steps_are_given_once() {
+        let (m, _) = part("part a material al6061 {\n  b = box(80, 50, h: 12)\n  boss = add box(40, 30, h: 18) on b.top\n  h = cut hole(d: 6, depth: 5) on b.top at {x: 32, y: 17}\n}\n");
+        let all = said(&m, "a");
+        let count = |s: &str| all.iter().filter(|x| *x == s).count();
+        assert_eq!((count("12"), count("30")), (1, 1), "{all:?}");
+        // (How deep the hole is, is in its callout.)
+        assert!(all.contains(&"Ø6 x 5 DEEP".into()) && count("7") == 0, "{all:?}");
+    }
+
+    #[test]
+    fn what_is_alike_is_noted_once() {
+        let (m, _) = part("part a material PLA {\n  t = tube(od: 100, wall: 2, h: 80)\n  r1 = cut hole(d: 6, depth: 6) on t.outside at around(18, z: 14)\n  r2 = cut hole(d: 6, depth: 6) on t.outside at around(18, z: 42)\n}\npart b material PLA {\n  p = box(60, 60, h: 6)\n  one = cut text(\"1\", size: 7, depth: 0.6) on p.top at {x: -12, y: 0}\n  two = cut text(\"2\", size: 7, depth: 0.6) on p.top at {x: 12, y: 0}\n  up = add text(\"UP\", size: 7, h: 0.6) on p.top at {x: 0, y: 18}\n}\n");
+        let has = |all: &[String], s: &str| assert_eq!(all.iter().filter(|x| x.contains(s)).count(), 1, "{s}: {all:?}");
+        let a = said(&m, "a");
+        // (All round the tube's own axis, whichever hole is tried first.)
+        has(&a, "18x Ø6 EQUALLY SPACED ALL ROUND X 50, Y 50, AT Z 14 AND 42");
+        assert!(!a.iter().any(|x| x.contains("THROUGH (")), "{a:?}");
+        let b = said(&m, "b");
+        has(&b, "TEXT \"1\" AND \"2\" SIZE 7, CUT IN 0.6");
+        has(&b, "TEXT \"UP\" SIZE 7, RAISED 0.6");
+        has(&b, "FIGTREE");
+    }
+
+    #[test]
+    fn a_busy_part_and_a_curved_one_take_more_sheets() {
+        let opts = Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1) };
+        let text = |d: &Doc| d.items.iter().filter_map(|i| if let Item::Text { s, .. } = i { Some(s.clone()) } else { None }).collect::<Vec<_>>();
+        let (m, i) = part("part a material PLA {\n  b = box(200, 200, h: 4)\n  h = cut hole(d: 4) on b.top at grid(12, 12, px: 15, py: 15) through\n}\n");
+        let docs = drawing(&m, &m.parts[i], &opts);
+        assert!(text(&docs[0]).contains(&"144x Ø4 THRU".into()), "{:?}", text(&docs[0]));
+        assert!(docs.len() > 1 && text(&docs[1]).contains(&"TOP: WHERE EVERYTHING IS".into()) && text(&docs[1]).contains(&"17.5".into()), "{:?}", docs.iter().map(text).collect::<Vec<_>>());
+
+        // Points of a shape with no sizes to give: at both its ends, and between.
+        let (m, i) = part("part v material PLA {\n  l = loft(circle(d: 40), rect(30, 30), h: 50)\n}\n");
+        let docs = drawing(&m, &m.parts[i], &opts);
+        let all: Vec<String> = docs[1..].iter().flat_map(text).collect();
+        for h in ["Z = 0", "Z = 25", "Z = 50"] {
+            assert!(all.contains(&h.into()), "{h}: {all:?}");
+        }
+    }
+
+    #[test]
+    fn every_symbol_stays_in_its_box() {
+        for k in ploceus_eval::precision::Kind::ALL {
+            let l = exact::symbol(k);
+            assert!(!l.is_empty() && l.iter().flatten().all(|p| p.0.abs() <= 1.001 && p.1.abs() <= 1.001), "{k:?}");
+        }
     }
 
     #[test]

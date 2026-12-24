@@ -210,7 +210,7 @@ fn what_a_step_read() {
     std::fs::create_dir_all(work.join("fonts")).unwrap();
     let main = work.join("tag.weave");
     std::fs::write(work.join("badge.weave"), "component badge(t: 1) {\n  word = text(\"AB\", size: 10, h: t, font: \"fonts/f.ttf\")\n}\n").unwrap();
-    let design = "design tag \"a tag\"\nuse \"badge.weave\"\n\npart tag {\n  base = plate(40, 20, t: 3)\n  mark = add badge(t: 1) on base.top\n}\n\npart foot {\n  base = plate(10, 10, t: 3) at {x: 60}\n  thin = add block(0.3, 5, h: 6) on base.top\n}\n";
+    let design = "design tag \"a tag\"\nuse \"badge.weave\"\n\npart tag material PLA {\n  base = plate(40, 20, t: 3)\n  mark = add badge(t: 1) on base.top\n}\n\npart foot material PLA {\n  base = plate(10, 10, t: 3) at {x: 60}\n  thin = add block(0.3, 5, h: 6) on base.top\n}\n";
     std::fs::write(&main, design).unwrap();
     // No font there: the badge fails. Then it is there, and it builds; then it is gone again.
     let built = |src: &str| ploceus_eval::evaluate_in(src, Some(&work));

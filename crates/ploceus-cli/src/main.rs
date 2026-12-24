@@ -1,7 +1,7 @@
 //! ploceus: build Ploceus designs from the command line.
 //!
 //!   ploceus build <file.weave> [--stl <dir>] [--json]   build, print the digest (or JSON), optionally write STL per part
-//!   ploceus build <file.weave> [--step out.step] [--3mf out.3mf] [--as-modelled] [--with-reference]   exact STEP / 3MF laid out on the bed in print pose
+//!   ploceus build <file.weave> [--step out.step] [--3mf out.3mf] [--dxf dir] [--as-modelled] [--with-reference]   exact STEP / 3MF laid out on the bed in print pose
 //!   ploceus build <file.weave> --look [out.png]  build, print the digest and draw the views (default look.png)
 //!   ploceus check <file.weave>                 parse and check only
 //!   ploceus probe <file.weave> x,y,z ... [--pose p=v]  say whether each point is inside a part
@@ -149,7 +149,7 @@ fn posed_frames(model: &ploceus_eval::Model, spec: &str, o: &mut String) -> Resu
 
 /// The options each command takes. A flag another command takes is named with those commands,
 /// so `probe --pose` or `build --pose` is not silently ignored.
-const BUILD_FLAGS: &[&str] = &["--stl", "--step", "--3mf", "--bom", "--as-modelled", "--with-reference", "--allow-partial", "--allow-invalid", "--json", "--sim", "--look", "--set", "--detail", "--budget", "--strict"];
+const BUILD_FLAGS: &[&str] = &["--stl", "--step", "--3mf", "--dxf", "--bom", "--as-modelled", "--with-reference", "--allow-partial", "--allow-invalid", "--json", "--sim", "--look", "--set", "--detail", "--budget", "--strict"];
 const RENDER_FLAGS: &[&str] = &["--view", "--azimuth", "--elevation", "--section", "--highlight", "--part", "--apart", "--no-hardware", "--pose", "--style", "--studio", "--top", "--review", "--max-dim", "--at", "--zoom", "--then", "--set", "--detail", "--budget"];
 const COMMAND_FLAGS: &[(&str, &[&str])] = &[
     ("build", BUILD_FLAGS),
@@ -182,7 +182,7 @@ fn unknown_flag(args: &[String]) -> Option<String> {
 }
 
 /// The options that take a value (the next argument).
-const VALUE_FLAGS: &[&str] = &["--stl", "--step", "--3mf", "--bom", "--sim", "--set", "--detail", "--budget", "--pose", "--view", "--azimuth", "--elevation", "--section", "--highlight", "--part", "--style", "--max-dim", "--at", "--zoom", "--sheet"];
+const VALUE_FLAGS: &[&str] = &["--stl", "--step", "--3mf", "--dxf", "--bom", "--sim", "--set", "--detail", "--budget", "--pose", "--view", "--azimuth", "--elevation", "--section", "--highlight", "--part", "--style", "--max-dim", "--at", "--zoom", "--sheet"];
 
 /// `--pose=crank=30`: the same as `--pose crank=30` (an option of the command's, split at its
 /// first `=`).
@@ -231,7 +231,7 @@ fn stray_arg(args: &[String]) -> Option<String> {
         } else if a.len() > 1 && a.starts_with('-') && a[1..].starts_with(|c: char| c.is_ascii_alphabetic()) {
             let hint = match (cmd, a) {
                 ("render" | "drawing", "-o") => format!(" (the file written is the second argument: `ploceus {cmd} <file.weave> <out>`)"),
-                (_, "-o") => " (files are written with --stl <dir>, --step <out.step>, --3mf <out.3mf>, --look <out.png>)".to_string(),
+                (_, "-o") => " (files are written with --stl <dir>, --step <out.step>, --3mf <out.3mf>, --dxf <dir>, --look <out.png>)".to_string(),
                 _ => ploceus_lang::diag::suggest(&format!("-{a}"), allowed.iter().copied()).map(|s| format!(" (did you mean {s}?)")).unwrap_or_default(),
             };
             return Some(format!("`ploceus {cmd}` has no option {a}{hint}: its options are {}", allowed.join(" ")));
@@ -242,6 +242,7 @@ fn stray_arg(args: &[String]) -> Option<String> {
                     _ if cmd == "render" => " (more views from the same build: `--then <out2.png> [options]`)".to_string(),
                     _ if takes == 2 => String::new(),
                     "stl" => " (STL files: `--stl <dir>`)".to_string(),
+                    "dxf" => " (flat patterns: `--dxf <dir>`)".to_string(),
                     "step" | "stp" => format!(" (STEP: `--step {a}`)"),
                     "3mf" => format!(" (3MF: `--3mf {a}`)"),
                     "png" => format!(" (build and draw the views: `--look {a}`)"),
@@ -320,8 +321,8 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
     if args.first().is_some_and(|a|a=="render") && args.iter().any(|a|a=="--studio"){
         args.extend(["--style".into(),"studio".into()]);
     }
-    let usage = "usage: ploceus build <file.weave> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--as-modelled] [--with-reference] [--allow-partial] [--allow-invalid] [--json] [--sim fine]\n       ploceus build <file.weave> --look [out.png] [render options]\n       ploceus check <file.weave>\n       ploceus probe <file.weave> x,y,z [x,y,z ...] [--pose part=value,...]\n       ploceus render <file.weave> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--no-hardware] [--pose part=value,...]\n       ploceus drawing <file.weave> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       ploceus hardware [words] [--all] [--weave]
-  ploceus docs [syntax|std|assembly|checks|sims|printing|params|freeform|features|mechanisms|edit|cli|codes|colours|topics]\n       ploceus inspire <keywords> out.png\n       ploceus compare out.png a.weave b.weave [c.weave]\n       ploceus split <design.weave> [--dry-run]\n       ploceus edit <file.weave> replace|insert-after|insert-before|append|delete|rename|set <target> [text] [--then ...] [--dry-run]\n       ploceus search <keywords>\n       ploceus inspect|verify <file.weave> [--json] [--set name=value]\n       ploceus sweep <file.weave> --param name=start:end:step\n       ploceus optimize <file.weave> --vary name,... --minimize volume|mass [--require checks] [--require \"<check>\"] [--time 30s]\n       ploceus mcp";
+    let usage = "usage: ploceus build <file.weave> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--dxf <dir>] [--as-modelled] [--with-reference] [--allow-partial] [--allow-invalid] [--json] [--sim fine]\n       ploceus build <file.weave> --look [out.png] [render options]\n       ploceus check <file.weave>\n       ploceus probe <file.weave> x,y,z [x,y,z ...] [--pose part=value,...]\n       ploceus render <file.weave> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--no-hardware] [--pose part=value,...]\n       ploceus drawing <file.weave> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       ploceus hardware [words] [--all] [--weave]
+  ploceus docs [syntax|std|assembly|checks|sims|materials|tolerances|printing|params|freeform|features|mechanisms|edit|cli|codes|colours|topics]\n       ploceus inspire <keywords> out.png\n       ploceus compare out.png a.weave b.weave [c.weave]\n       ploceus split <design.weave> [--dry-run]\n       ploceus edit <file.weave> replace|insert-after|insert-before|append|delete|rename|set <target> [text] [--then ...] [--dry-run]\n       ploceus search <keywords>\n       ploceus inspect|verify <file.weave> [--json] [--set name=value]\n       ploceus sweep <file.weave> --param name=start:end:step\n       ploceus optimize <file.weave> --vary name,... --minimize volume|mass [--require checks] [--require \"<check>\"] [--time 30s]\n       ploceus mcp";
     if args.first().is_some_and(|a| a == "docs") {
         let topic = args.get(1).map(String::as_str).unwrap_or("all");
         let _ = write!(o, "{}", docs::topic(topic));
@@ -436,7 +437,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
             if args.iter().any(|a| a=="--strict") && !explore::valid(&model) {
                 return ExitCode::FAILURE;
             }
-            let exporting = ["--stl", "--step", "--3mf"].iter().any(|f| args.iter().any(|a| a == f));
+            let exporting = ["--stl", "--step", "--3mf", "--dxf"].iter().any(|f| args.iter().any(|a| a == f));
             if exporting && model.errors() > 0 && !args.iter().any(|a| a == "--allow-partial") {
                 let _ = writeln!(ew, "not exported: the build has {} error{}, so what failed is missing from the files. Fix it, or add --allow-partial to export what was built", model.errors(), if model.errors() == 1 { "" } else { "s" });
                 return ExitCode::FAILURE;
@@ -506,7 +507,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                     }
                 }
             }
-            match export::run(&model, &args) {
+            match export::run(&model, &args, o, ew) {
                 Ok(left_out) => refused |= left_out,
                 Err(e) => {
                     let _ = writeln!(ew, "{e}");
@@ -779,7 +780,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
             }
             if model.errors() > 0 || model.checks.iter().any(|c| c.pass == Some(false)) { ExitCode::FAILURE } else { ExitCode::SUCCESS }
         }
-        "drawing" => drawing::run(&args, &src, path, &name),
+        "drawing" => drawing::run(&args, &src, path, &name, o, ew),
         "probe" => {
             // ploceus probe <file> x,y,z [x,y,z ...]: is each point inside a part's material?
             let model = ploceus_eval::evaluate_in(&src, std::path::Path::new(path.as_str()).parent());
@@ -863,7 +864,8 @@ SYNTAX
   param wall = 2.4 in 1.6..5 @user \"Optional note\"
   let outer = size(pcb_l + 2*wall, pcb_w + 2*wall)
 
-  // Part modifiers: reference | fixed | material <PLA|PETG|ABS|steel|...> | print: <side|flipped> | dropped
+  // Part modifiers: reference | fixed | material <al6061|steel|abs|oak|PETG|...> | made: <machined|sheet|cut|moulded|cast|printed>
+  //   (both: `ploceus docs materials`) | print: <side|flipped> | dropped
   //   | color \"galaxy black\" (a filament colour: `ploceus docs colours`) or \"#rrggbb\" (how it is drawn in renders, the app and exports)
   part desk reference fixed {
     slab = box(100, 60, h: 25) at {x: 0, y: 0, z: 0}
@@ -886,7 +888,7 @@ SYNTAX
   // Freeform (`ploceus docs freeform`): polygon(..., spline(...)), revolve, sweep(..., along: path(...)),
   //   loft(a, b, h:), draft, thread, bend/twist/bulge/pinch, wrapped text, knurl/dimples/bumps, blends
   // Long tails, one topic each: `ploceus docs sims` (loads, supports, load cases, heat, water, motion),
-  //   `assembly` (joints, mates), `printing` (printer, print sides, fits), `params` (units, variants),
+  //   `assembly` (joints, mates), `printing` (printer, print sides, fits), `params` (units, variants), `tolerances` (`tolerance arm.bore H7`, datums, finish),
   //   `freeform`, `features`, `mechanisms`, `edit` (changing lines by name), `codes`; `ploceus docs topics`
   // Rules:
   //   First feature in a part makes the body (no verb); later features MUST start with add|cut|intersect (bend/twist/bulge/pinch excepted).
@@ -960,6 +962,7 @@ CHECKS & REQUIREMENTS
   check lands(die, in: tray, against: [tower, tray])
   check mass(box) <= 80 g                         // in its material
   check printable(box)                            // prints without support (`ploceus docs printing`)
+  check makeable(arm)                             // can be made the way it says (`ploceus docs materials`)
   check material(PETG).softening - 10 K >= 60 degC
   check assembles(pcb, box)                       // a way in: slides, drops, turns
   check assembly_order()                          // parts and screws in order, driver access
@@ -969,7 +972,7 @@ CHECKS & REQUIREMENTS
 ";
     const CLI: &str = "\
 CLI COMMANDS
-  ploceus build <file.weave> [--look [out.png]] [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--json]
+  ploceus build <file.weave> [--look [out.png]] [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--dxf <dir>] [--json]
                exports are validated: a part with a broken mesh or solid is left out (--allow-invalid writes it anyway)
                [--detail part|part.feature|code|notes|all] [--budget chars]  (a long digest is summarised; ask for detail)
   ploceus check <file.weave>
@@ -987,7 +990,7 @@ CLI COMMANDS
                reduced models, confirmed with the full tiered simulations; reports the values and the ACTIVE constraints
   ploceus inspire <keywords> out.png | ploceus search <keywords> | ploceus compare out.png a.weave b.weave
   ploceus edit <file.weave> replace|insert-after|insert-before|append|delete|rename|set <target> [text] [--then ...]
-  ploceus docs [syntax|std|assembly|checks|sims|printing|params|freeform|features|mechanisms|edit|cli|codes|colours|topics]
+  ploceus docs [syntax|std|assembly|checks|sims|materials|tolerances|printing|params|freeform|features|mechanisms|edit|cli|codes|colours|topics]
   ploceus warm [status|stop]   the background helper that makes the next build quick (PLOCEUS_WARM=off: none is kept)
   Validation (developers, not the design loop; corpus/README.md):
   ploceus corpus [--sample] [--record] [--baseline] [--update] [--jobs n]   build the corpus, valid/refused/failed/timeout
@@ -1058,7 +1061,7 @@ EVERYDAY FEATURES
         "mechanisms" | "gears" | "springs" | "infill" => include_str!("../../../agent-eval/kit/skills/ploceus-mechanisms/SKILL.md"),
         "printing" | "print" | "fits" => ploceus_eval::printing::DOC,
         _ => concat!(
-            "PLOCEUS QUICK REFERENCE (`ploceus docs syntax|std|assembly|checks|sims|printing|params|freeform|features|mechanisms|edit|cli|codes|colours`; `ploceus docs topics` lists them)\n\n",
+            "PLOCEUS QUICK REFERENCE (`ploceus docs syntax|std|assembly|checks|sims|materials|tolerances|printing|params|freeform|features|mechanisms|edit|cli|codes|colours`; `ploceus docs topics` lists them)\n\n",
             "SYNTAX\n  design name \"desc\"\n  param p = 2.4 in 1.6..5 @user\n  let x = 2 * p\n  part p [reference] [fixed] [material PETG] [color \"galaxy black\"|\"#e8823a\"] [print: flipped] [dropped] { feat = [add|cut] shape(...) [on face] [at pt|row|grid|circle|corners|around] [through [wall|<len>]] }\n  shapes: box, rounded_box, plate, rounded_plate, cylinder, tube, sphere, cone, hex, slot, pocket, hole, port, gear, polygon(..., spline(...)), revolve, loft, sweep(prof, along: path(..., r:)), fillet, chamfer, shell\n  note: `on <face> at {x, y}` uses world coordinates on that face plane.\n\n",
             "STD LIBRARY\n  `ploceus hardware [words]` searches 7,000 sizes of bought parts and prints how to write each: cut hole(608 bearing), hex(M5 nut), cutout(IEC inlet); hardware 608 bearing x1 at body.seat; m = std.nema17(length: 40), std.raspberry_pi_4b(pcb_t: 1.4), std.phone(w: 75, h: 160, t: 9)\n\n",
             "ASSEMBLY & HARDWARE\n  assembly {\n    lid slide +z range [0, 40]\n    pinion hinge +z at {x: 0, y: 0, z: 11} continuous   // round and round; stops: range [0, 90]\n    cradle hinge +x at {x: 0, y: 0, z: 36} range [-45, 45] on pinion\n    wheel gear pinion   // driven (also belt, cam, follows pinion ratio -0.5)\n    rod hinge +z at {x: 52, y: 0} on wheel\n    slider slide +x range [-12, 12]\n    rod hinge +z at {x: 90, y: 0} on slider   // a second line closes a linkage; the wheel drives it\n    fan with lid\n  }\n  hardware M3x12 countersunk x4 at lid.screws   // or list: at [a.h1, b.h2]; into a nut trap: nut: base.trap\n\n",

@@ -219,6 +219,11 @@ pub(crate) fn told(key: &Key) -> Result<(), String> {
     })
 }
 
+/// Whether an "error" is a kept answer on its way out.
+pub(crate) fn is_told(e: &str) -> bool {
+    e.starts_with(TOLD)
+}
+
 /// The answer being made is not one to keep (its time ran out part way).
 pub(crate) fn passing() {
     ASKING.with_borrow_mut(|a| {

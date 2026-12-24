@@ -37,12 +37,15 @@ impl Status {
 pub enum Group {
     Strength,
     Printability,
+    /// How a part that is not printed is made.
+    Making,
     Fatigue,
     Fit,
     Size,
     Heat,
     HeatStress,
     Together,
+    Welds,
     Flexing,
     Vibration,
     Spare,
@@ -54,15 +57,17 @@ pub enum Group {
 
 impl Group {
     /// In the order the list shows them, before the ones that need attention move up.
-    pub const ALL: [Group; 15] = [
+    pub const ALL: [Group; 17] = [
         Group::Strength,
         Group::Printability,
+        Group::Making,
         Group::Fatigue,
         Group::Fit,
         Group::Size,
         Group::Heat,
         Group::HeatStress,
         Group::Together,
+        Group::Welds,
         Group::Flexing,
         Group::Vibration,
         Group::Spare,
@@ -78,11 +83,13 @@ impl Group {
             Group::Fatigue => "Fatigue",
             Group::Heat => "Heat",
             Group::Printability => "Printability",
+            Group::Making => "How it’s made",
             Group::Size => "Size & weight",
             Group::Fit => "Fit & clearance",
             Group::Vibration => "Vibration",
             Group::HeatStress => "Heat stress",
             Group::Together => "Parts together",
+            Group::Welds => "Welds",
             Group::Flexing => "Flexing",
             Group::Spare => "Material to spare",
             Group::Stability => "Stability",
@@ -96,6 +103,7 @@ impl Group {
         match self {
             Group::Strength => icons::STRENGTH,
             Group::Printability => icons::PRINTER_3D,
+            Group::Making => icons::WRENCH,
             Group::Fatigue => icons::FATIGUE,
             Group::Fit => icons::CLEARANCE,
             Group::Size => icons::WEIGHT,
@@ -103,6 +111,7 @@ impl Group {
             Group::Vibration => icons::VIBRATION,
             Group::HeatStress => icons::FLAME,
             Group::Together => icons::COMBINE,
+            Group::Welds => icons::WELD,
             Group::Flexing => icons::FLEX,
             Group::Spare => icons::FEATHER,
             Group::Stability => icons::SCALE,
@@ -114,7 +123,7 @@ impl Group {
 
     /// Listed only when the design has something in it.
     fn extra(self) -> bool {
-        matches!(self, Group::Fatigue | Group::Fit | Group::Other) || self.studied()
+        matches!(self, Group::Fatigue | Group::Fit | Group::Other | Group::Making) || self.studied()
     }
 
     /// What the group tests, for its page.
@@ -124,11 +133,13 @@ impl Group {
             Group::Fatigue => "This checks whether a part lasts when its load comes and goes many times.",
             Group::Heat => "This checks whether a part gets hot enough to soften, or runs hot with electronics inside.",
             Group::Printability => "This checks whether each part fits the bed and prints without support.",
+            Group::Making => "This checks whether a shop can make each part: cutters reach it, bends do not crack, moulds open.",
             Group::Size => "This checks weight and size against the limits you set.",
             Group::Fit => "This checks gaps, screws and plugs, and whether the parts go together.",
-            Group::Vibration => "This finds the speeds a part rings at. A motor or fan turning at one of them shakes it hard.",
+            Group::Vibration => "This finds the speeds a part rings at, and how far a motor, fan or rough ride shakes it.",
             Group::HeatStress => "This checks what heat does to a part that is held: it grows, presses against what holds it, and gets weaker.",
             Group::Together => "This solves the parts as they sit: they press on each other, slide and lift off, and screws pull them together.",
+            Group::Welds => "This checks what goes through each weld against what the weld, and the metal beside it, can take.",
             Group::Flexing => "This follows a part that bends a long way, like a snap arm, a clip or a soft bumper.",
             Group::Spare => "This looks for material the loads do not need, and tries round holes in it.",
             Group::Stability => "This checks whether a part tips over, slides or comes loose. A part fixed to a wall may not need it.",
@@ -145,11 +156,13 @@ impl Group {
             Group::Fatigue => ("Ask about fatigue", "Work out how many times this will be loaded, then check that it lasts"),
             Group::Heat => ("Add a heat check", "Find the heat sources and the hottest place this will be used, then add heat checks"),
             Group::Printability => ("Add a printability check", "Add checks that every part prints well"),
+            Group::Making => ("Make it easier to make", "Change the design so each part can be made the way it says, and add a check for it"),
             Group::Size => ("Set limits", "Add checks for the largest size and weight this should have"),
             Group::Fit => ("Add a fit check", "Add checks for the gaps and the way the parts go together"),
-            Group::Vibration => ("Add a vibration check", "Find out what shakes this (a motor, a fan, a bumpy ride) and how fast, then check that no part rings near that speed"),
+            Group::Vibration => ("Add a vibration check", "Find out what shakes this (a motor, a fan, a bumpy ride), how fast and how far, then check that no part rings near that speed and that it takes the shaking"),
             Group::HeatStress => ("Add a hot strength check", "Check that each part is still strong enough, and bends little enough, as hot as it gets"),
             Group::Together => ("Add a joint check", "Check that the parts hold together under load: how strong each is, and how far the joints open"),
+            Group::Welds => ("Add a weld check", "Check that every weld is strong enough for its load, and that it lasts if the load comes and goes"),
             Group::Flexing => ("Add a flex check", "Check that what bends here goes far enough without cracking, and how hard it is to push"),
             Group::Spare => ("Ask about a lighter one", "Find where this carries next to nothing, and make it lighter with the strength it needs"),
             Group::Stability => ("Add a stability check", "Check whether this can tip over, slide or come loose"),
@@ -174,10 +187,12 @@ const MEASURES: &[(Group, &[&str])] = &[
     (Group::Heat, &["temperature", "keeps_shape", "air_rise", "airflow", "thermal_fit", "heating_time", "cooling_time"]),
     (Group::HeatStress, &["heat_stress", "heat_deflection", "heat_safety"]),
     (Group::Together, &["assembly_stress", "assembly_safety", "joint_gap"]),
+    (Group::Welds, &["weld_safety", "weld_fatigue"]),
     (Group::Flexing, &["flex", "flex_strain", "flex_force"]),
-    (Group::Vibration, &["natural_frequency", "resonance_gap"]),
+    (Group::Vibration, &["natural_frequency", "resonance_gap", "shake_distance", "shake_stress", "shake_safety"]),
     (Group::Spare, &["spare_material"]),
     (Group::Printability, &["printable", "fits_bed", "min_wall", "overhang_area", "single_solid"]),
+    (Group::Making, &["makeable", "setups", "flat_length", "flat_width"]),
     (Group::Size, &["mass", "printed_mass", "filament", "volume", "width", "depth", "height", "top", "bottom"]),
     (Group::Fit, &["gap", "clearance", "seated", "latched", "plugs_in", "assembles", "assembly_order", "installs_over", "stackup", "stackup_rss"]),
     (Group::Stability, &["tip_angle", "stays_upright", "stays_put", "lands", "moves"]),
@@ -223,7 +238,8 @@ fn warned(code: &str) -> Option<Group> {
     let n: u32 = code.strip_prefix('W')?.parse().ok()?;
     Some(match n {
         640 | 644 | 740 | 585 | 586 | 680..=682 => Group::Strength,
-        516 | 530 | 536 | 598 | 600 | 602 | 620 | 621 | 630 | 653 | 683 | 750..=758 => Group::Printability,
+        516 | 530 | 536 | 598 | 600 | 602 | 620 | 621 | 630 | 646 | 653 | 683 | 750..=758 => Group::Printability,
+        760..=773 => Group::Making,
         670 => Group::Size,
         540..=544 | 548 | 552 | 556 => Group::Stability,
         520..=522 | 525 | 527..=529 | 531 | 532 | 545 | 546 | 549 | 554 | 558 | 577 | 581..=584 | 685 | 686 | 730 | 731 => Group::Fit,
@@ -259,7 +275,10 @@ impl Summary {
 }
 
 pub fn summary(b: &Build, reads: &[Read]) -> Summary {
-    let mut groups: Vec<Answer> = Group::ALL.iter().map(|&g| answer(g, b, reads)).filter(|a| !a.group.extra() || !a.checks.is_empty() || !a.warnings.is_empty() || a.group.studied() && !super::study::offers(b, a.group).is_empty()).collect();
+    let mut groups: Vec<Answer> = Group::ALL.iter().map(|&g| answer(g, b, reads)).filter(|a| !a.group.extra() || !a.checks.is_empty() || !a.warnings.is_empty() || a.group == Group::Making && !b.makings.is_empty() || a.group.studied() && !super::study::offers(b, a.group).is_empty())
+        // (Nothing here is printed, or nothing says it is.)
+        .filter(|a| a.group != Group::Printability || (!b.prints.is_empty() || b.makings.is_empty() || !a.checks.is_empty()) && (b.parts.is_empty() || b.parts.iter().any(|p| !p.ours || p.of.is_some())))
+        .collect();
     // What fails comes first; the rest keep their places.
     groups.sort_by_key(|a| a.status != Status::Fail);
     let strength = groups.iter().find(|a| a.group == Group::Strength);
@@ -327,6 +346,7 @@ fn answer(group: Group, b: &Build, reads: &[Read]) -> Answer {
     let (mut title, mut line) = match group {
         Group::Strength => strength(b, &mut status, !checks.is_empty()),
         Group::Printability => printing(b, &mut status),
+        Group::Making => making(b, &mut status),
         Group::Size => {
             if status == Status::NotTested && checks.is_empty() && !size(b).is_empty() {
                 status = Status::Measured;
@@ -364,6 +384,7 @@ fn answer(group: Group, b: &Build, reads: &[Read]) -> Answer {
                 Group::Vibration => "No check of what shakes it",
                 Group::HeatStress => "No check of its strength when hot",
                 Group::Together => "Joints not checked",
+                Group::Welds => "Welds not checked",
                 Group::Flexing => "Bending not checked",
                 Group::Spare => "Not looked for yet",
                 _ => "No checks yet",
@@ -406,7 +427,7 @@ fn why_not(c: &Check) -> String {
     if out_of_time(c) {
         return "Ran out of time to solve it".into();
     }
-    match c.detail.split_once("no S-N data for ").map(|(_, m)| m.trim()) {
+    match c.detail.split_once("no fatigue data for ").map(|(_, m)| m.split(": ").next().unwrap_or(m).trim()) {
         Some(m) => format!("No fatigue curve for {m}"),
         None => first_line(&c.detail),
     }
@@ -441,9 +462,10 @@ fn short(g: Group, status: Status, checks: &[usize], failed: Option<usize>, b: &
                 None => "Fits the bed, no support".into(),
             })
         }
+        Group::Making if failed.is_none() => Some(making(b, &mut status.clone()).1),
         Group::Size if failed.is_none() => {
             let made: Vec<_> = b.parts.iter().filter(|p| !p.reference).collect();
-            let grams: f64 = b.prints.iter().filter_map(|p| p.estimate.as_ref()).map(|e| e.solid).sum();
+            let grams = b.grams();
             match made.as_slice() {
                 [] => None,
                 [p] => Some(format!("{} g · {} mm tall", figures(grams), figures((p.hi.z - p.lo.z) as f64))),
@@ -451,7 +473,7 @@ fn short(g: Group, status: Status, checks: &[usize], failed: Option<usize>, b: &
             }
         }
         // The measured value beside its limit.
-        Group::Fatigue | Group::Heat | Group::Fit | Group::Stability | Group::Water | Group::HeatStress | Group::Together | Group::Flexing | Group::Vibration | Group::Spare => {
+        Group::Fatigue | Group::Heat | Group::Fit | Group::Stability | Group::Water | Group::HeatStress | Group::Together | Group::Welds | Group::Flexing | Group::Vibration | Group::Spare => {
             let i = failed.or_else(|| checks.iter().copied().find(|&i| reading(&b.checks[i], &reads[i]).is_some()))?;
             let Reading { name, value: v, limit: q, less } = reading(&b.checks[i], &reads[i])?;
             let bound = if less { "limit" } else { "needed" };
@@ -638,7 +660,7 @@ fn nearest_on([a, b, c]: [Vec3; 3], p: Vec3) -> Vec3 {
 
 /// What it measured is how many times over something holds.
 fn ratio(name: &str) -> bool {
-    matches!(name, "fatigue" | "safety_factor" | "buckling" | "bearing" | "heat_safety" | "assembly_safety")
+    matches!(name, "fatigue" | "safety_factor" | "buckling" | "bearing" | "heat_safety" | "assembly_safety" | "shake_safety" | "weld_safety" | "weld_fatigue")
 }
 
 /// What a check measured and what it is held against, in the same unit.
@@ -704,6 +726,9 @@ pub fn measured(c: &Check, r: &Read) -> Option<Measured> {
         "fatigue" => "Fatigue factor".into(),
         "natural_frequency" => "Rings at".into(),
         "resonance_gap" => "Speed gap".into(),
+        "shake_distance" => "Moves, shaken".into(),
+        "shake_stress" => "Stress, shaken".into(),
+        "shake_safety" => "Safety factor, shaken".into(),
         "heat_stress" => "Stress, hot".into(),
         "heat_deflection" => "Bends, hot".into(),
         "heat_safety" => "Safety factor, hot".into(),
@@ -713,6 +738,8 @@ pub fn measured(c: &Check, r: &Read) -> Option<Measured> {
         "assembly_stress" => "Stress".into(),
         "assembly_safety" => "Safety factor".into(),
         "joint_gap" => "Joint opens".into(),
+        "weld_safety" => "Safety factor, welds".into(),
+        "weld_fatigue" => "Fatigue factor, welds".into(),
         "spare_material" => "Not needed".into(),
         "mass" => "Weight, solid".into(),
         "printed_mass" => "Weight, printed".into(),
@@ -1055,7 +1082,7 @@ pub fn print_line(b: &Build) -> String {
         }
     }
     if materials.is_empty() {
-        materials.push(&b.machine.material);
+        materials.extend(b.machine.material.as_deref());
     }
     let side = match sides.as_slice() {
         [] => "as modelled",
@@ -1092,9 +1119,69 @@ fn printing(b: &Build, status: &mut Status) -> (String, String) {
     (title, format!("{fits}, needs {} mm² of support", figures(total)))
 }
 
+/// What a shop would send back, with the part each is of: what stops it first.
+pub fn unmade(b: &Build) -> Vec<(&ploceus_eval::making::Making, &ploceus_eval::making::Finding)> {
+    b.makings.iter().flat_map(|m| m.found.iter().map(move |f| (m, f))).take(8).collect()
+}
+
+/// The same as places on the model, each with the part's faces it is about.
+pub fn unmade_spots(b: &Build) -> (Vec<Spot>, Vec<Lit>) {
+    let several = b.makings.len() > 1;
+    unmade(b)
+        .into_iter()
+        .filter_map(|(m, f)| {
+            let part = b.part(&m.part)?;
+            let v = |p: &ploceus_geom::Vec3| Vec3::new(p.x as f32, p.y as f32, p.z as f32);
+            let at = v(&f.at);
+            let (normal, first) = facing(part, at, &f.says)?;
+            let mut faces = vec![first];
+            for (_, x) in f.more.iter().filter_map(|p| facing(part, v(p), &f.says)) {
+                if !faces.contains(&x) {
+                    faces.push(x);
+                }
+            }
+            let value = if several { runs::pretty(&m.part) } else { String::new() };
+            Some((Spot { name: f.title.into(), value, share: 0.72, at, normal, node: None, hides: vec![] }, (part.name, faces)))
+        })
+        .unzip()
+}
+
+/// Faces of a part that are lit.
+pub type Lit = (&'static str, Vec<u32>);
+
+/// The part's face nearest to `at`, one that is `named` before another as near, and outward from
+/// it there.
+fn facing(part: &crate::real::Part, at: Vec3, named: &str) -> Option<(Vec3, u32)> {
+    let other: Vec<f32> = part.faces.iter().map(|f| if named.contains(&format!("`{}.{}", f.feature, f.role)) { 0. } else { 0.15 }).collect();
+    let near = part.tris.iter().zip(&part.tri_face).map(|(t, f)| (nearest_on(*t, at).distance(at) + other[*f as usize], t, *f));
+    near.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, t, f)| ((t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero(), f))
+}
+
+fn making(b: &Build, status: &mut Status) -> (String, String) {
+    let found = unmade(b);
+    let Some((_, first)) = found.first() else {
+        if b.makings.is_empty() {
+            return Default::default();
+        }
+        if *status == Status::NotTested {
+            *status = Status::Pass;
+        }
+        let one = |m: &ploceus_eval::making::Making| crate::model_view::menu::made_title(m.made);
+        let how = one(&b.makings[0]);
+        let line = if b.makings.iter().all(|m| one(m) == how) { format!("{how}, nothing in the way") } else { "Nothing in the way".into() };
+        return (if b.makings.len() > 1 { "The parts can be made".into() } else { "It can be made".into() }, line);
+    };
+    // (Asked for or not, a shop would stop at it.)
+    if matches!(status, Status::NotTested | Status::Pass) {
+        *status = Status::Warning;
+    }
+    let said = if found.len() > 1 { format!("{} + {}", first.title, found.len() - 1) } else { first.title.into() };
+    (if found.len() > 1 { format!("{} things to change", found.len()) } else { first.title.into() }, said)
+}
+
 fn size(b: &Build) -> String {
     let made: Vec<_> = b.parts.iter().filter(|p| !p.reference).collect();
-    let grams: f64 = b.prints.iter().filter_map(|p| p.estimate.as_ref()).map(|e| e.solid).sum();
+    let grams = b.grams();
     match made.as_slice() {
         [] => String::new(),
         [p] => {
@@ -1166,6 +1253,9 @@ fn words(name: &str) -> Option<[&'static str; 4]> {
         "clearance" => ["Clearance of", "", "Too much clearance", "Too little clearance"],
         "stackup" | "stackup_rss" => ["Stacked gap of", "", "Stacked gap too big", "Stacked gap too small"],
         "deflection" => ["Bends", "", "Bends too far", "Bends too little"],
+        "setups" => ["Takes", "setups", "Takes too many setups", "Takes too few setups"],
+        "flat_length" => ["Laid flat", "long", "Too long laid flat", "Too short laid flat"],
+        "flat_width" => ["Laid flat", "wide", "Too wide laid flat", "Too narrow laid flat"],
         "creep" => ["Sags", "over time", "Sags too far", "Sags too little"],
         "stress" => ["Stress of", "", "Too much stress", "Too little stress"],
         "safety_factor" => ["Margin of", "", "Margin too big", "Margin too small"],
@@ -1183,6 +1273,9 @@ fn words(name: &str) -> Option<[&'static str; 4]> {
         "cooling_time" => ["Takes", "to cool down", "Cools down too slowly", "Cools down too fast"],
         "natural_frequency" => ["Rings at", "", "Rings too fast", "Rings too slowly"],
         "resonance_gap" => ["Rings", "away from what shakes it", "Rings too far from what shakes it", "Rings too close to what shakes it"],
+        "shake_distance" => ["Shaken", "each way", "Shakes too far", "Shakes too little"],
+        "shake_stress" => ["Shaking puts", "of stress in it", "Too much stress as it shakes", "Too little stress as it shakes"],
+        "shake_safety" => ["Margin of", "as it shakes", "Margin too big as it shakes", "Too weak for the shaking"],
         "heat_stress" => ["Heat puts", "of stress in it", "Too much stress when hot", "Too little stress when hot"],
         "heat_deflection" => ["Heat bends it", "", "Heat bends it too far", "Heat bends it too little"],
         "heat_safety" => ["Margin of", "when hot", "Margin too big when hot", "Too weak when hot"],
@@ -1191,6 +1284,8 @@ fn words(name: &str) -> Option<[&'static str; 4]> {
         "flex_force" => ["Takes", "to push", "Too hard to push", "Too easy to push"],
         "assembly_stress" => ["Stress of", "with the parts together", "Too much stress with the parts together", "Too little stress with the parts together"],
         "assembly_safety" => ["Margin of", "with the parts together", "Margin too big with the parts together", "Too weak with the parts together"],
+        "weld_safety" => ["Weld margin of", "", "Weld margin too big", "Weld too weak"],
+        "weld_fatigue" => ["Weld fatigue margin of", "", "Weld fatigue margin too big", "Weld cracks too soon"],
         "joint_gap" => ["Joint opens", "", "Joint opens too far", "Joint opens too little"],
         "spare_material" => ["", "of it is not needed", "Uses more material than it needs", "Too little material to spare"],
         "tip_angle" => ["Tips past", "", "Tips too late", "Tips too easily"],
@@ -1212,6 +1307,7 @@ fn verdict(name: &str) -> Option<[&'static str; 2]> {
         "single_solid" => ["Each part is one piece", "A part is in separate pieces"],
         "fits_bed" => ["Fits the bed", "Too big for the bed"],
         "printable" => ["Prints without support", "Does not print cleanly"],
+        "makeable" => ["Can be made this way", "Cannot be made this way"],
         "plugs_in" => ["The plug fits", "The plug does not fit"],
         "assembles" => ["Goes together", "Does not go together"],
         "assembly_order" => ["Goes together in that order", "Does not go together in that order"],
@@ -1326,7 +1422,7 @@ pub fn failure(c: &Check, r: &Read) -> String {
     let Some((too, right)) = too else { return sentence(c, r) };
     let (mut v, mut q) = (r.value.as_deref().and_then(quantity), quantity(right));
     if let (Some(name), Some(v), Some(q)) = (measure(&c.text), &mut v, &mut q) {
-        if share(name) || matches!(name, "heat_safety" | "assembly_safety") {
+        if share(name) || matches!(name, "heat_safety" | "assembly_safety" | "weld_safety" | "weld_fatigue") {
             return too.into();
         }
         alike(name, v, q);
@@ -1422,7 +1518,7 @@ mod tests {
     }
 
     const HOOK: &str = "design hook \"Hook\"
-part hook {
+part hook material PLA {
   plate = box(4, 30, h: 30)
   arm = add box(10, 4, h: 80) on plate.side(+x) at {z: 15}
 }
@@ -1461,10 +1557,10 @@ loadcase heavy_pull { load 12 N at hook.arm.top toward -z }
 
     #[test]
     fn a_check_with_no_data_is_an_error_that_says_why() {
-        let b = built(&format!("{}check fatigue(hook, cycles: 10000) >= 1\n", HOOK.replace("part hook {", "part hook material aluminium {")));
+        let b = built(&format!("{}check fatigue(hook, cycles: 10000) >= 1\n", HOOK.replace("part hook material PLA {", "part hook material glass {")));
         let s = summed(&b);
         let a = s.get(Group::Fatigue).unwrap();
-        assert_eq!((a.status, a.short.as_str()), (Status::Error, "No fatigue curve for Aluminium 6061"));
+        assert_eq!((a.status, a.short.as_str()), (Status::Error, "No fatigue curve for Glass"));
         // With data it says how it does.
         let s = summed(&built(&format!("{HOOK}check fatigue(hook, cycles: 10000) >= 1\n")));
         let a = s.get(Group::Fatigue).unwrap();
@@ -1490,7 +1586,7 @@ loadcase heavy_pull { load 12 N at hook.arm.top toward -z }
         for reversed in [false, true] {
             let ask = if reversed { ", reversed: true" } else { "" };
             let b = built(&format!(
-                "part arm {{\n  plate = box(8, 60, h: 60)\n  bar = add cylinder(d: 14, h: 60) on plate.side(+x)\n  root = fillet bar.bottom.edges 6\n}}\nfixed arm.plate.side(-x)\nload 60 N on arm.bar.top toward -z\ncheck fatigue(arm, cycles: 20000{ask}, fine: true) >= 1\n"
+                "part arm material PLA {{\n  plate = box(8, 60, h: 60)\n  bar = add cylinder(d: 14, h: 60) on plate.side(+x)\n  root = fillet bar.bottom.edges 6\n}}\nfixed arm.plate.side(-x)\nload 60 N on arm.bar.top toward -z\ncheck fatigue(arm, cycles: 20000{ask}, fine: true) >= 1\n"
             ));
             let reads: Vec<_> = b.checks.iter().map(|c| read(c, &b)).collect();
             let s = summary(&b, &reads);

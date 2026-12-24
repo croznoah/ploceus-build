@@ -229,19 +229,10 @@ pub(crate) fn hash_setup(s: &ThermalSetup, opts: &ThermalOptions) -> u64 {
 }
 
 /// How much heat a part's material takes to warm, J/(m3 K).
-fn holds_of(p: &crate::PartModel) -> f64 {
-    let Some(m) = crate::material::lookup(p.material.as_deref().unwrap_or("PLA")) else { return 2.0e6 };
-    let by_weight = match (m.printed, m.name) {
-        (Some(p), _) => p.specific_heat,
-        (_, "Aluminium 6061" | "Aluminium 7075") => 900.0,
-        (_, "Steel" | "Stainless 304" | "Stainless 316") => 490.0,
-        (_, "Brass" | "Copper") => 385.0,
-        (_, "Titanium Ti-6Al-4V") => 530.0,
-        (_, "Birch plywood" | "MDF" | "Pine") => 1700.0,
-        (_, "Polypropylene" | "HDPE") => 1900.0,
-        _ => 1300.0,
-    };
-    m.density * 1000.0 * by_weight
+fn holds_of(p: &crate::PartModel) -> Res<f64> {
+    let m = super::made_of(p)?.0;
+    let by_weight = m.holds_heat().ok_or_else(|| super::lacks(m, "specific_heat", "896 J/kg/K"))?;
+    Ok(m.density * 1000.0 * by_weight)
 }
 
 /// How many cells heat is solved on at most, settled or over time.
@@ -274,14 +265,14 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
             ref_assumed.push(format!("`{}`", p.name));
             0.3
         } else {
-            let (tm, guessed) = super::thermal_material(cx, i);
+            let (tm, guessed) = super::thermal_material(cx, i)?;
             if guessed {
                 assumed.push(format!("`{}` is PLA", p.name));
             }
             if !p.reference {
                 core = crate::printing::core_of(p);
             }
-            holds = holds_of(p);
+            holds = holds_of(p)?;
             tm.k
         };
         parts.push(ThermalPart { core, holds, ..ThermalPart::new(&p.name, super::solid_mesh(&m), k) });
@@ -424,7 +415,7 @@ pub(crate) fn keeps_shape(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answe
     let first = positional(args).into_iter().next().ok_or("`keeps_shape` needs a part: `keeps_shape(holder, in: car)`")?;
     let i = cx.part_arg(first)?;
     let name = cx.ev.parts[i].name.clone();
-    let (m, guessed) = super::thermal_material(cx, i);
+    let (m, guessed) = super::thermal_material(cx, i)?;
     let margin = match named(args, "margin") {
         Some(e) => cx.num(e, Dim::TEMP_DELTA, "margin")?,
         None => 10.0,
@@ -466,7 +457,7 @@ pub(crate) fn keeps_shape(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answe
             })?;
             if c.held.is_empty() {
                 // Only heat sources: their rise above the room carries over to the environment.
-                softening::check_in(&name, m, env, rise.max(0.0), load, margin)
+                softening::check_in(&name, &m, env, rise.max(0.0), load, margin)
             } else {
                 // A held face is a temperature, not a rise: solve again with the environment as
                 // the room, so a hot mug at 85 °C stays 85 °C in a 60 °C room.
@@ -476,13 +467,13 @@ pub(crate) fn keeps_shape(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answe
                 let h = run.as_ref().as_ref().map_err(|e| e.clone())?;
                 let (t, _, _) = h.part(i).ok_or_else(|| format!("`{name}` is not in the heat solve"))?;
                 tier = format!("tier: reduced (heat-deflection table); temperature from the {} with the room at {} °C", h.tier().trim_start_matches("tier: "), trim(env.temp_c));
-                softening::check(&name, m, t, &format!("{} with {}", env.what, heat_list(&c)), load, margin)
+                softening::check(&name, &m, t, &format!("{} with {}", env.what, heat_list(&c)), load, margin)
             }
         }
         None => {
             let amb = c.ambient.clone().unwrap_or((25.0, "in a 25 °C room".into()));
             let where_ = if rise > 0.05 { format!("with its own heat, {}", amb.1) } else { amb.1.clone() };
-            softening::check(&name, m, amb.0 + rise, &where_, load, margin)
+            softening::check(&name, &m, amb.0 + rise, &where_, load, margin)
         }
     };
     let pass = chk.verdict == softening::Verdict::Pass;
@@ -524,8 +515,8 @@ pub(crate) fn facts(cx: &Cx) -> Vec<String> {
                     if p.reference {
                         continue;
                     }
-                    let (m, _) = super::thermal_material(cx, i);
-                    if let Some((lim, what)) = softening::softening_limit(m, Load::None) {
+                    let Ok((m, _)) = super::thermal_material(cx, i) else { continue };
+                    if let Some((lim, what)) = softening::softening_limit(&m, Load::None) {
                         let t = h.r.parts[k].max_c;
                         if t > lim - 10.0 {
                             s += &format!("; `{}` reaches {} °C, within 10 °C of its {what} ({} °C): `check keeps_shape({})`", p.name, r1(t), trim(lim), p.name);

@@ -9,7 +9,7 @@ param belly_h   = 72  in 60..85
 param arch_rise = 64  in 50..80
 param arch_span = 80  in 60..100
 
-part kettle {
+part kettle material PLA {
   body   = revolve(polygon([0,0],[belly_d/2 - 18,0], spline([belly_d/2,20],[belly_d/2 - 6,50]), [32,belly_h],[0,belly_h]))
   foot   = fillet body.bottom.edges 3
   lid    = add cylinder(d: 56, h: 4) on body.top

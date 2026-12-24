@@ -853,7 +853,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // ------------------------------------------------ the parts menu
     let menu_open = st.menu.open.unwrap_or(st.section.is_none() && ws.width() >= 720.0);
     // It rises (`rise 240ms var(--ease)`), as the editor mounts.
-    let (mut asks, mut unit_menu, mut details) = (vec![], None, None);
+    let (mut asks, mut custom, mut details) = (vec![], None, None);
     if tools == 0.0 || away >= 1.0 {
         if !motion {
             st.listed = None;
@@ -909,15 +909,15 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             Ask::Unit(pos) => {
                 let unit = st.unit;
                 let items = UNITS.iter().enumerate().map(|(i, u)| MenuItem::plain(format!("{} ({})", u.1, u.0)).checked(i == unit)).collect();
-                unit_menu = Some((items, pos));
+                custom = Some(("length-unit", items, pos));
             }
         }
     }
     if let Some((row, at)) = details {
         crate::hardware::detail::open(app, ui.ctx(), row, at, at);
     }
-    if let Some((items, pos)) = unit_menu {
-        app.open_custom_menu(ui.ctx(), "length-unit", items, pos, false);
+    if let Some((key, items, pos)) = custom {
+        app.open_custom_menu(ui.ctx(), key, items, pos, false);
     }
 
     if motion || app.editor.model.assembly.shown() {
@@ -1544,7 +1544,9 @@ fn status_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, ds: &DocStatus, actio
             Some(k) => format!("{}:{}: {}", b.files[k].0, d.line, d.message),
             None => format!("line {}: {}", d.line, d.message),
         }).unwrap_or_default();
-        let title = format!("{errors} error{} · what failed is missing", if errors == 1 { "" } else { "s" });
+        // (A part with no material is built all the same.)
+        let whole = b.diags.iter().filter(|d| d.error).all(|d| d.code == "E0622");
+        let title = format!("{errors} error{}{}", if errors == 1 { "" } else { "s" }, if whole { "" } else { " · what failed is missing" });
         (icons::TRIANGLE_ALERT, t.bad, title, first)
     } else if ds.conflict {
         (icons::CIRCLE_ALERT, t.warn, "File changed on disk".to_string(), "Your unsaved edits are kept; revert in the Code tab to take the file.".to_string())

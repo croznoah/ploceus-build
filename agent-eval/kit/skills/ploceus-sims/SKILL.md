@@ -59,6 +59,16 @@ Shaking (needs `fixed`; a weight `load 300 g on arm.top` rides along and slows i
   check natural_frequency(arm) >= 80 Hz        the slowest way it rings
   check resonance_gap(arm, at: 3000 rpm) >= 0.2    nearest way it rings is 20% off a motor's or
                                                fan's speed (or `at: 50 Hz`)
+  check shake_safety(arm, at: 3000 rpm, by: 0.2 mm) >= 2    what it takes, once and over and over,
+                                               when what holds it moves 0.2 mm each way (or
+                                               `by: 2 gee`; without `by`, its own loads push and pull)
+  check shake_safety(arm, by: truck) >= 2      a rough ride, all speeds at once: `truck`,
+                                               `air_ride`, `launch`
+  check shake_distance(arm, at: 2000 rpm..4000 rpm, by: 0.2 mm) <= 0.5 mm    how far it goes each way
+  check shake_stress(arm, at: 3000 rpm, by: 0.2 mm) <= 10 MPa
+  One speed is tried 10% either side. `along: +x` is the way it shakes (else the worst of x, y, z),
+  `lasts: 10 h` how long (else ten million times; a ride, 1 h), `damping: 0.03` what the part
+  swallows (else 1% metal, 2% plastic, 5% rubber, said as assumed).
 
 Bending far, and rubber (snap arms, clips, TPU; the shape is followed as it turns, a soft material
 as rubber, so nothing is straight-line):
@@ -74,6 +84,17 @@ friction and come apart; screws through one part into another are found and tigh
   check joint_gap(lid, box) <= 0.1 mm          how far the joint opens under the loads
   `glued: true` or `glued: [lid, box]` glues them (the answer says how hard the glue is pulled),
   `tight: 300 N` is each screw's tension (else snug for its size in plastic, said as assumed).
+
+Welds (one line for each pair that is welded; the build finds the corner between them):
+  weld arm to base fillet 5 mm                 a bead all round, its leg 5 mm (about as thick as the
+                                               thinner part); `on arm.rib.side(+y)`: that side only
+  weld a to b butt                             right through, end to end; `butt checked`: looked
+                                               through by X-ray or ultrasound (takes twice as much, over and over)
+  check weld_safety(arm) >= 1.5                its worst weld by Eurocode 3 or 9 (their 1.25 is in
+                                               it), and aluminium's soft metal beside it
+  check weld_fatigue(arm, cycles: 1000000) >= 1    the load comes and goes that often
+  Both parts of a material that welds: S235, S355, 1018, 1045, 4140, galvanised; stainless 304, 316,
+  430; aluminium 6061, 6082, 6063, 5052, 3003. Welded parts are solved as one piece in `assembly_` checks.
 
 Material to spare (an answer of up to about 6 s):
   check spare_material(bracket) <= 0.3         the share that carries next to nothing under all its

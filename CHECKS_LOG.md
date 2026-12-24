@@ -3,6 +3,108 @@
 Every change made to the checks since the `checks-ui` branch, newest first. Each entry says what
 changed, what it does to results, and where the code is. Add to the top when the checks change.
 
+## Drawings a shop can work from without the 3D model
+
+- **Every face is said.** Heights of steps, edges, pockets, slots, radii, chamfers, slopes, cones and balls now have their sizes and
+  places. Before, a drawing had the overall sizes and the holes, and a step's height was missing.
+- **In the notes:** teeth, module and pressure angle of gears, threads, knurls, lettering and its font, and holes at an angle.
+  What is alike is one note: `18x Ø6 EQUALLY SPACED ALL ROUND X 50, Y 50, AT Z 14, 42 AND 70`.
+- **More sheets where one is too busy.** A crowded view is drawn again, larger, on a sheet of its own. Lofts, sweeps and other curved shapes
+  get tables of points along their outlines, or their width all along where they are round. The notes say how near these are (0.05 to 0.4 mm).
+- **Held to it by a test:** each number of a design is changed a little, and the sheets have to change with the shape.
+- Code: `cover.rs`, `sections.rs` and `layout.rs` in `crates/ploceus-drawing/src/`.
+
+## Tolerances, and drawings laid out again
+
+- **How exact a part has to be.** `datum A arm.base.bottom`, `tolerance arm.bore H7` (or `0.05`, `limits [0, 0.02]`, `position 0.1 to A, B`,
+  a length, a general class) and `finish arm.base.top Ra 1.6`. A line that cannot be meant is an error with the line to write (E0646).
+- **Too fine to make.** A tolerance or finish finer than milling, sheet, moulding or casting holds is told (W0773), and `check makeable`
+  fails until it is loosened. On a printed part it is W0646.
+- **`stackup`** takes these lines, then the part's general class, before its own guess for a length.
+- **A cutter does reach the walls of a pocket.** Shallow square pockets in machined parts could be told "no straight cutter reaches" their
+  walls (W0762), and fail `makeable`, though they are open at the top. The spots tested could sit exactly in a corner.
+- **In the app** one too fine to make shows on How it's made, or Printability for a printed part. The rest are on the drawing.
+- **Drawings** have the tolerance frames, datums and finish marks, and a new layout: the largest scale that fits, views spread over the
+  sheet, long parts lying along it, each size once, notes in a column with lines that do not cross, no view that repeats another.
+- Where the numbers are from: `docs/tolerance-sources.md`. Code: `crates/ploceus-eval/src/precision/`, `making/shape.rs`, and
+  `exact.rs` and `layout.rs` in `crates/ploceus-drawing/src/`.
+
+## Welds, shaking and quicker vibration
+
+- **Welds.** `weld arm to base fillet 5 mm` or `weld a to b butt` joins two parts. The build finds the corner between them,
+  and warns when a bead is too small, too large, or has no room (W0645); parts that do not weld say why (E0645). Welded
+  parts are solved as one piece, and no longer count as loose.
+- **`weld_safety(part)`** shares what goes through each joint along its beads and holds the throat against Eurocode 3 or 9.
+  Aluminium is also checked beside the weld, where the heat leaves it soft. **`weld_fatigue(part, cycles: N)`** does the
+  same for a load that comes and goes, in the bead and in the part beside it. The Welds page draws each bead in
+  the colour of how much of its strength is used. Checked by hand formulas in `ploceus-sim/src/welds.rs`.
+- **Shaking.** `shake_distance`, `shake_stress` and `shake_safety` say how far a part goes, and whether it lasts, when a motor
+  shakes it (`at: 3000 rpm, by: 0.2 mm`) or on a ride (`by: truck`). The Vibration page plays the swing, colours the part by
+  strength used, and draws movement by speed. How much a material swallows is assumed by its kind and said.
+- **Vibration answers in time on rounded parts.** Rounds are meshed more coarsely and elements grow faster away from them:
+  `natural_frequency` of a filleted bracket went from out of time to 1.8 s, within 1% of the fine answer.
+  Several checks on one part share one solve. When time does run out, the slowest ways it rings that are already
+  settled are the answer, and `resonance_gap` and the shaking checks refuse if they need faster ones. `resonance_gap` now looks
+  at every way up to well past the speed asked about; it used to look at the slowest six.
+- **What to use when it gets hot** no longer offers hardened tool steel in place of an aluminium bracket.
+- **10 kN is shown as 10 kN.** Forces of 10,000 N and up, and speeds, accelerations and powers as large, were printed
+  ten times too small in the build's summary. The checks themselves used the right numbers.
+- **How it's made** no longer lists what is fine.
+- Where the rules are from: `docs/rule-sources.md`.
+
+## Flat patterns, more materials and better numbers
+
+- **Laid flat.** A bent part's How it's made page draws what it is cut from, with its folds. New
+  checks `flat_length(part)` and `flat_width(part)` say whether it fits the sheet. Each bend's
+  length comes from the material's K factor (`k_factor` of your own material replaces it).
+- **DXF.** `ploceus build x.weave --dxf dir`, or Export in the app: one file for each part made of sheet, full
+  size, with cuts and bend lines on layers of their own. `ploceus drawing` adds a sheet with a bend table.
+- **19 more materials**: 3003 aluminium, O1, A2 and D2 tool steel, ductile iron, PVC, UHMW,
+  polyurethane, natural rubber, polyethylene and XPS foam, maple, walnut, cherry, beech, Douglas fir,
+  toughened glass, borosilicate glass and alumina.
+- **Numbers seen only in search results were looked for at their source.** What changed answers most: cast
+  A356 bears 55 MPa over and over, not 90. Grey iron 50, not 97. HIPS softens at 93 °C, not 84. Nitrile
+  and EPDM rubber are used up to 115 and 121 °C. Rubber is held to 40 % for good, not 50. Acrylic,
+  PC and glass epoxy have fatigue curves from tests, and ABS, HDPE and PP now creep by data sheets.
+- What was not found is said in each material's `sources`: tool steel O1 and A2 take D2's strength
+  across the bar, and moulded HDPE, PP and HIPS have no fatigue curve.
+- Code: `crates/ploceus-eval/src/making/pattern.rs` (unfolding), `crates/ploceus-drawing/src/dxf.rs` and
+  `flat.rs`, `crates/ploceus-sim/src/stock.rs`, `pattern` in `ui/src/simulation/panel.rs`.
+
+## Materials, and how parts are made
+
+- **One table of materials.** Strength, weight, heat, fatigue, creep, wear and expansion all read
+  the same rows: 60 or so metals, plastics, woods, composites, rubbers, glass, porcelain and filaments. Each
+  number has a source in `docs/material-sources.md`. Weight and strength no longer disagree about one.
+- **A material is required.** A made part with none, its own or the printer's, is an error (E0622),
+  and so is a name Ploceus does not know. Nothing counts as PLA any more, except a reference part
+  that does not say what it is. A STEP file's parts get theirs where it is included:
+  `include "arm.step" material al6061`, or `reference`. A plain `material.yield` in a check now means the
+  one material all the parts are of; where they differ it is an error that says how to name one.
+- **Suggested fixes** that turn a part (`part lid material PETG print: -y {`) keep its material.
+- **Your own.** `material my_alloy from al6061 { yield: 310 MPa }`, and `part arm material my_alloy`.
+- **Printed rules only for printed parts.** Layers, infill, supports, the bed and filament are left
+  out for a part that is machined, bent, cut, moulded or cast. The same plastic moulded is as strong
+  every way.
+- **How it's made**, a new card: `makeable(part)` and `setups(part)`, and W0760 to W0772. Machining
+  looks for sharp inside corners, faces no cutter reaches, deep pockets and holes, thin walls. Sheet
+  looks at thickness, bend radius, short legs and holes by a bend. Moulding and casting look at
+  draft, thick and thin walls and what is caught in the mould. With `made:` on the part they are
+  warnings; without it, a note.
+- **Fatigue** has curves for most metals, some plastics and wood. A load over what the part takes
+  even once now says so, and each answer names where its curve is from.
+- **Heat**: metals are judged by the temperature they are used up to, not a softening point. Up to
+  100 °C over it is a warning, beyond that a fail. `material.softening` of a metal or wood reads as
+  that temperature, so a design changed from plastic to metal keeps its checks.
+- **Glass** left under a load is judged by how long: it does not sag, but bears 19 MPa for a minute
+  and about 7 for ten years, as the glass design rules say. Its safety factor says that a few in a
+  thousand break at less than half the mean. Glass and porcelain were read again from the makers'
+  own sheets: glass is used up to 110 °C, not 300, and stoneware is gone for want of a source.
+- **Creep** leaves metals alone at room temperature, but for zinc, which does creep.
+- Code: `crates/ploceus-sim/src/material.rs` and `stock.rs` (the table), `crates/ploceus-eval/src/`
+  `material.rs` (`demand` is the error), `matprops.rs`, `making/`, and in the app `specs` in
+  `ui/src/model_view/menu.rs` (Material and Made on a part's page) and `making` in `ui/src/simulation/panel.rs` and `answers.rs`.
+
 ## Merged into `master`
 
 - The new studies use the project's own maths functions, as every other check does, so they answer

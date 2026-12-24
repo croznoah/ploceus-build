@@ -1,0 +1,158 @@
+# New language features
+
+What was added to the `.weave` language during the agent test runs, and why. Every example here builds.
+What came with a round is marked with it. The materials, checks and drawings work (2026-12-24) is told in full in `CHECKS_LOG.md`.
+
+Status: **done** = built, tried and working · **planned** = not written yet
+
+## New words
+
+| Feature | Example | Why it was needed | Status |
+|---|---|---|---|
+| Ovals | `ellipse(30, 22)`, or `ellipse(30, 22, flat: 4)` with its lowest 4 mm cut level so it lies on the bed. Works in `loft`, `sweep` and on its own | Handles came out as faceted polygons (the garden trowel) | done |
+| Repeating lines | `for i in 1..8 { part blade[i] { … } }`. Works round parts, features, joints, loads and checks. `blade[i]` becomes `blade1`, `blade2`…; `"{i}"` puts the number in text | Repeated parts and checks were written out by hand | done |
+| A support that only pushes | `rests bracket.plate.side(-y)` | A bracket on a wall had to be glued to the wall or hang from its screws alone; both give the wrong strength | done |
+| Part of a face | `fixed trowel.grip within x -90..-30`, `load 20 N on bar.side within x 110..120 toward -z`. Works with `fixed`, `rests`, `load` and `pressure`; several axes: `within x 0..40, z 10..20` | Only whole faces could be held or pushed on, so a hand's grip or a clamp could not be described | done |
+| Parts that give way | `part tube reference soft { … }` | Rubber tubes, gaskets and spring arms were reported as collisions. How far they are pressed is now a note (N0593), not a warning | done |
+| A line of one width | `stroke([0, 0], [0, 40], [30, 40], [30, 70], w: 6, r: 12, h: 10, round: true)`. The points are the middle of the line; `r:` rounds its bends, `round: true` its ends. Its end faces are `side(start)` and `side(end)` | An S-hook needed 12 corners worked out by hand, both sides of the band | done |
+| `for` over a list | `for i, day in ["Mon", "Tue"] { part lid[i] { … cut text(day, …) … } }` round whole lines (i counts from 1), and `[for p in pts: {x: p[1], y: p[2]}]` inside a list | A pill box with seven lettered lids was generated with a Python script | done |
+| Printing on a slanted face | `part frame print: tie.bottom { … }` turns that flat face onto the bed, in the checks and in the exported plate | Parts modelled leaning (a scissor jack's legs, a watering can's rose) were judged and exported leaning | done |
+| No table | `mounted on wall` (or `pole`, `ceiling`…) | A sensor on a pole got warnings that its cable runs into the table | done |
+| An opening that suits a plug | `plug_room = cut fit(board.usb)` cuts the room that the plug of that `port` needs, exactly as `plugs_in` checks it | The size of the opening was worked out by hand from the port, often along the wrong axis | done |
+| Stretched balls | `ellipsoid(80, 64, h: 56)` | A sea turtle's body was stacked from seven outlines, twice, because there was only `sphere` | done |
+| Text that fits | `text("MARTA'S BAG", fit: 50)` is as large as goes in 50 mm; `text("MARTA\nBAG", size: 8)` is two lines. Text that runs off its face is now a warning (W0603) | Sizes were guessed and rendered again and again | done |
+| Pushing a set distance | `load 1.25 mm on clip.lip toward +x` | A snap arm has to bend a known distance; the force was guessed. Now the build finds it | done |
+| Strength without the details | `check safety_factor(cage, ignore: [heads, label]) >= 2` | Lettering and tiny rounds made the stress solver give up; 3 of 7 designers rebuilt a simplified copy by hand | done |
+| Inch screw holes | `hole(1/4-20 clearance)`, `hole(8-32 tap)`, 4-40 to 1/2-13 | A camera screw's hole was refused, though the screw itself was in the catalogue | done |
+| Functions of your own (round 6) | `let peg(d, h: 6) = cylinder(d: d, h: h)`, then `add peg(4) at …` or `peg(4, h: 9)`. Gives a shape, an outline, a number or a point; may use params and other functions | The same formula or shape was written out many times | done |
+| Outlines with a name (round 6) | `let key = polygon(…)`, then `body = key(h: 5)`, and its pocket `cut key(grow: 0.3, depth: 5)` with the same gap all round | An outline and its pocket were drawn twice, the second one worked out by hand | done |
+| Motion that stops and goes (round 6) | `wheel hinge +z at {x: 40, y: 0} follows crank steps [[0, 0], [135, 0], [225, 90], [360, 90]]`: where the wheel is at each angle of the crank | A Geneva drive could not be written; only a steady ratio could | done |
+| One value or another (round 8) | `param depth = if lid > 3 then 12 else 8`, `if … then … else if … then … else …`. Works wherever a value goes; only the chosen one is worked out | Asked for in round 8. It had to be faked with `min` and `max` | done |
+| How high a face lies (round 8) | `at {z: base.top.z + 4}`, also `.x` and `.y` on upright faces | Heights were added up by hand from the sizes below | done |
+| Designs in several files, all the way (round 8) | Functions, lists and loop names reach the files that use them; loads and checks in the main file may name parts of an included one | Splitting a big design up broke its functions and left its strength unchecked | done |
+
+| What a part is made of, and how (materials) | `part arm material al6061 made: machined { … }`, `grain: x` for wood, `include "arm.step" material al6061` | Weight, strength and heat need to know it, and `made:` checks that a shop can make it | done |
+| A material of your own (materials) | `material my_alloy from al6061 { yield: 310 MPa }` | Only the built-in table could be named | done |
+| Welds (materials) | `weld arm to base fillet 5 mm`, `weld a to b butt checked`, `check weld_safety(arm) >= 1.5` | Welded parts could only be glued together in a check | done |
+| How exact a part has to be (materials) | `datum A arm.base.bottom`, `tolerance arm.bore H7`, `tolerance arm.holes position 0.2 to A`, `finish arm.base.top Ra 1.6` | A shop could not be told | done |
+| A range of speeds (materials) | `check shake_distance(arm, at: 2000 rpm..4000 rpm, by: 0.2 mm) <= 0.5 mm` | Shaking could not be checked | done |
+
+## Shorter or more natural ways to write things
+
+| Feature | Example | Before | Status |
+|---|---|---|---|
+| Points straight into `revolve` | `revolve([0, 0], [10, 0], [10, 20])` | needed `revolve(polygon(…))` | done |
+| `for` among an outline's points | `polygon([0, 0], for i in 1..3: [i * 10, 5 * i], [0, 15], h: 2)` | the points had to be in one bracketed list | done |
+| One item of a list | `cols[2][1]` (counts from 1) | not possible | done |
+| Hole by diameter alone | `cut hole(6) on plate.top through` | needed `hole(d: 6)` | done |
+| Upright slot | `slot(4.5, 11)` is 11 tall | a slot had to be wider than tall | done |
+| Points round a chosen middle | `corners(30, 30, center: {x: 5, y: 0})`, also for `row` and `grid` | only round the middle of the face | done |
+| Opening without its depth | `cut box(x: 12, z: 8) on wall.side(+y) through` | needed all three sizes | done |
+| Several edges in one line | `fillet floor.top.edges, posts.top.edges 0.5`, also `chamfer` | one line each | done |
+| Heat from a param | `heat pw W in board` | only a plain number | done |
+| Which way a row runs | `row(2, 28, along: z)` | on a side face you had to know the face's own directions | done |
+| A named value inside a part | `part a { let wall = 3 … }` belongs to that part alone; in a `for` round lines, to that pass | `let` only at the top level; then (round 3) in a part, but counting for the whole design, so two parts could not each have an `a` | done |
+| Upside down | `part lid flipped { … }` | only `print: flipped` | done |
+| Two loops in one list | `[for i in 0..2, j in 0..3: {x: i * 20, y: j * 15}]` | one `for` inside the other | done |
+| A pose as values | `pose: {lid: 60}`, `pose: {lid: max}` | only in quotes: `pose: "lid=60"` | done |
+| `let` in any order | a value may be used above the line that sets it | E0206, unknown name | done |
+| A list of outlines | `loft([a, b, c], h: 40)` | only `loft(a, b, c, h: 40)` | done |
+| Remainder | `let odd = i % 2` | not possible; every other item was picked with a list | done |
+| A face by where it looks | `box.side(+z)` is its top, `side(-y)` the flat face looking that way, on any shape | E0304 when the shape calls that face something else | done |
+| Points as plain numbers | `at [[10, 5], [-20, 8]]`: x and y on a top, x and z on a front, y and z on a side | E0517, only `{x: 10, y: 5}` was taken | done |
+| `ignore` by plain name | `ignore: [taps]` | needed `ignore: body.taps` | done |
+| `on` a part that stands still | `link2 hinge … on link1` where `link1` has no joint: it turns on the frame there | an error that asked to delete the words | done |
+| Rounded corner by name (round 5) | `polygon([0, 0, r: 3], [30, 0], …)`, also `[0, 0] r 3` | only `[0, 0, 3]`; three of fourteen designers wrote it with `r:` and got a wrong fix | done |
+| Numbers without the nought (round 5) | `.15` | only `0.15` | done |
+| `ceil` and `floor` (round 5) | `ceil(7 / 2)` | only `round_up`, `round_down` | done |
+| One-line loop (round 5) | `for i in 1..3: rib[i] = add box(…) at …` | needed `{ … }` | done |
+| Slanted load (round 5) | `load 10 N on arm.tip toward [0, 1, -1]` | only `+x` … `-z` or `{x:, y:, z:}` | done |
+| Powers (round 8) | `pow(x, 3)`; writing `x^3` or `a > b ? c : d` now says how to write it | `x * x * x` | done |
+| One of several faces (round 8) | `on board.facing(+x)[2]`, `holes.bore[2]` | `facing` with two answers put a copy on each; the second could not be picked | done |
+| `along` in a load (round 8) | `load 5 N on arm.tip along -z` | only `toward`; for a torque only `around` | done |
+| Tube by `d` (round 8) | `tube(d: 20, wall: 2, h: 10)` | only `od:` | done |
+| `length`, `height`, `width` in catalogue parts (round 8) | `std.v_slot("2020", length: 100)` | only `l`, `h`, `w` | done |
+| `ignore` a looped feature (round 5) | `ignore: [bump]` leaves out `bump[1]`, `bump[2]`, … | each copy by its number | done |
+| Values in text (round 6) | `text("{gap} mm", …)`, `text("{n * 2}", …)` | only the number of a `for` | done |
+| Several features in `edges` (round 6) | `chamfer edges(plate.top, hole, slot) 0.5` | needed a list, `[hole, slot]`; without it the error said nothing useful | done |
+| Copies turned about a point (round 6) | `repeat 6 around {x: 40, y: 0}` | only about 0, 0, 0 or a round face, so a part standing elsewhere had its copies scattered | done |
+| An outline from a function, called with its height (round 7) | `let web(g) = polygon(…)`, then `web(2)(h: 4)` | "only named functions can be called" | done |
+| A part's own name inside it (round 7) | `add … on base.plate.top` inside `part base` | an error; only `plate.top` | done |
+
+## Existing lines that now mean something else
+
+Since the materials work:
+
+- **Every made part needs a material**, its own or the printer's (`printer { material: PETG }`). Without one the build stops with E0622. Designs from rounds 1 to 8 that name none need that line.
+
+Since round 8:
+
+- **Strength of bolted parts** was up to ten times too low where a bolt's head sits in a counterbore or countersink. The head was taken to press on the outer face. A shelf that read 0.4 now reads 5.3.
+- **Snap arms and thin covers that bend far** get an answer in seconds. Most used to run out of time. When time does run out, the build gives an estimate and says how sure it is.
+- **Simulation answers are kept** between builds. The same check on the same part comes back at once.
+- **A load on the very face that is held** is a warning (W0647): it strains nothing.
+- **A failed check of a plain value** (`check material(PETG).E >= 9 GPa`) says what the value is.
+
+Since round 7:
+
+- **A vent counts at its narrowest place.** With a baffle or a wall close behind it, it used to count at full size, so a case could pass `air_rise` or `temperature` though it runs too hot. **Check older designs with baffled vents again.**
+- **A latch near the end of a hinge's travel is seen.** The motion check now looks as closely at both ends of the range as at the modelled position.
+- **`check cycle(…)`** no longer reports collisions that are not there on some lofted parts.
+- **`reference fixed`** is not let go in the drop check (a pole, a wall).
+- **Bridges** are measured the shortest way across, as a slicer lays them.
+- **A nut in a pocket you placed yourself** lies against the pocket's closed end. False "screw too short" warnings are gone.
+
+Since round 6:
+
+- **`at` written twice on one line** is an error. The last one used to win without a word. The same goes for `on`, `spin` and `tilt`.
+- **Strength checks of thin-walled parts answer.** Funnels, feeders and strainers used to run out of time.
+
+Since round 5:
+
+- **A cut on a slanted face** is where the same `add` would be. On some slants it used to come out mirrored.
+- **`cut revolve(…, angle:)`** turns the way the docs say, the same way as `add`.
+- **Pictures show the hardware.** Screws, nuts and bearings from `hardware … at …` lines are drawn in steel where they sit, and dark where a section cuts them. `--no-hardware` leaves them out.
+- **`deflection(part, at: point)`** with a point outside the part gives no answer. It used to give the largest movement anywhere, and could pass.
+- **More strength checks answer.** Parts with many rounds running into each other used to run out of time; a hook that took up to 88 s, or gave up, now takes 8 to 19 s.
+- **A load without a unit** is still read as newtons, but the build now says so.
+- **A second load line indented deeper** is a line of its own.
+
+Since round 4 (these can change how a design you already have is built):
+
+- **A turned or tilted outline laid `along` a direction** is the plain one, turned. With `spin` or `tilt`, a `cut` used to come out mirrored against the same `add`, so a slot could miss its tab.
+- **An outline `along -z`** is read as seen from above. It used to be mirrored left to right.
+- **`accept W0570 bolt "clicks over the ridges"`** covers what the reason names. If the bolt also runs into something else, the build asks about that (W0593). It used to hide every collision of the bolt.
+- **`load … on shelf.top`** where the shelf's top is flush with the plate it stands on loads the shelf's stretch only. It used to be an error, as the two tops are one face.
+- **Strength checks leave tiny details out by themselves** (lettering, tiny rounds and screw holes, each under 2% of the part) when those are too fine to solve, and say which. They used to give up.
+
+Before that:
+
+- **A hole on several posts:** `posts = add cylinder(…) at pts`, then `cut hole(…) on posts.top at pts` now puts one hole in each post. It used to put the whole pattern on every post.
+- **`side(-y)` on any outline:** picks the side that faces that way, even where the outline's sides are numbered or named.
+
+- **`range [0, 90 deg]` means 90 degrees.** It was read as 1.57 degrees, without a warning, whenever an end had `deg` or was worked out from an angle. `range [0, 90]` was always right.
+- **`stroke(…, round: true)`** puts half a disc round each end point, so the shape reaches half its width past it. The ends used to stop at the points; three designers got arms that were too short.
+- **`rests` alone holds a part** (a stool on its feet) as long as the loads press it down inside its feet; the build says when they tip it over.
+- **A cam fixed to a shaft** (`lifter with shaft`, `duck slide +z cam lifter`) pushes with its own outline. The shaft's was used, so the duck barely moved.
+- **On a slanted face,** a coordinate left out of `at` follows the slope.
+- **Fillets where balls meet:** 46 of 60 random joins build now, 9 before.
+- **A hole that breaks out along its side** is a warning (W0537).
+- **Small shoulders print:** a ledge or slope up to four lines wide (1.6 mm with a 0.4 mm nozzle), and slopes up to 50°, no longer count as needing support.
+- **Longer bridges are fine:** a flat ceiling may span 20 mm in PLA and 15 mm in PETG (was 15 and 10) before it is flagged; every USB opening was.
+- **Rough strength estimates never pass a check.** When the stress solver cannot answer, `safety_factor` says "at most N, not proven".
+
+## Planned
+
+| Gap | Idea |
+|---|---|
+| Threads for jars and bottles | A jar profile, tapered ends and a fit in one line |
+| Ratchets | A pawl that lets a wheel turn one way only. Asked for in rounds 5 and 7. Until then the pawl can follow the wheel in `steps` |
+| Snap-in clips for a round bar | A check for the force to push it in and pull it out. Asked for in rounds 5, 6 and 7 |
+| Bolt stacks | One line for bolt, washers, clamped parts and nut, with its direction |
+| A tilted working frame | Build several features as if a slanted face were flat |
+| A pin or feature as a stop | A joint that says which moulded pin stops it |
+| Friction | Whether a clamp, wedge or strap slips under its load |
+| Parts by option | A variant that leaves a part out or puts another in |
+| Strength of perforated plates | An answer, if a rough one, for a deck with many holes |
+| Does it float | A check for boats, soap dishes and bath toys |
+| How many to print | A part printed several times, said once |

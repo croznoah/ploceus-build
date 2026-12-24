@@ -7,7 +7,8 @@
 
 pub mod budget;     // time/step budgets shared by every solver
 pub mod pool;       // threads lent to the solvers
-pub mod material;   // printed-material table (orthotropic, S-N, creep, thermal)
+pub mod material;   // what parts are made of: the material type, the printed plastics, strength by direction
+pub mod stock;      // metals, stock and moulded plastics, wood, composites, rubber
 pub mod tetmesh;    // tetrahedral mesher from a closed triangle mesh
 pub mod fea;        // linear static FEA, quadratic tets, sparse solver, adaptive refinement
 pub mod sparse;     // sparse matrices, preconditioned CG, Lanczos/eigen
@@ -31,5 +32,7 @@ pub mod expansion;  // thermal expansion between parts
 pub mod dynamics;   // rigid bodies with momentum, contact
 pub mod kinematics; // mechanism kinematics, forces through mechanisms
 pub mod solidmesh;  // closed triangle meshes of parts in place, for the thermal and water solvers
+pub mod shaking;    // how far a part swings when it is shaken, and how hard that works it
 pub mod softening;  // glass-transition and heat-deflection checks, environment presets
 pub mod wear;       // Archard sliding wear: material wear rates, pins in holes
+pub mod welds;      // welds: force along each bead, what fillets and butts take, how they tire

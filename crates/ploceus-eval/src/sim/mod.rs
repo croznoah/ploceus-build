@@ -760,7 +760,10 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
                     let mut by: Vec<String> = ev.screwed.iter().filter_map(|(a, b)| if *a == p && *b != p { Some(b) } else if *b == p && *a != p { Some(a) } else { None }).map(|q| format!("`{q}`")).collect();
                     by.dedup();
                     let jointed = model.joints.iter().any(|jt| jt.part == p);
-                    let (held, fix) = if !by.is_empty() {
+                    let welded = model.welds.iter().find_map(|w| if w.names.0 == p { Some(&w.names.1) } else if w.names.1 == p { Some(&w.names.0) } else { None });
+                    let (held, fix) = if let Some(q) = welded {
+                        (format!(" and welded to `{q}`, with no `fixed` on it, so its strength under this load is not checked yet"), format!("`check assembly_safety({p}) >= 2` solves it as one piece with `{q}`, and `check weld_safety({p}) >= 1.5` judges the weld"))
+                    } else if !by.is_empty() {
                         (format!(" and screwed to {}, with no `fixed` on it, so its strength under this load is not checked yet", by.join(", ")), format!("`check assembly_safety({p}) >= 2` solves it together with {0}, its screws and the faces between them; or add `fixed {p}.<feature>.<face>` on the face screwed to {0} (quicker, as if the screws held that face rigidly)", by[0]))
                     } else if jointed {
                         (" and moves on a joint: the solver does not carry loads across joints and there is no `fixed` on it, so its strength under this load is not checked".to_string(), format!("add `fixed {p}.<feature>.<face>` where the joint carries it (its stress is then solved)"))
@@ -859,7 +862,7 @@ fn facts(a: &Answer) -> String {
         s += &format!("; buckling factor {} ({why})", g(*b));
     }
     if let Some((t, at)) = a.layer_tension {
-        s += &format!("; pulls the layers apart at {} MPa near {}", g(t), fmt_pt(at));
+        s += &format!("; pulls its layers apart at {} MPa near {}", g(t), fmt_pt(at));
     }
     for n in &a.notes {
         s += &format!("; {n}");
@@ -1359,7 +1362,9 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
             }
             "safety_factor" => {
                 let fix = limit.filter(|l| a.safety < *l).map(|l| stiffen_fix(ev, i, &a, &m, l / a.safety.max(1e-9), 2.0, "stress"));
-                (a.safety, format!(" ({}; peak {} MPa at {})", a.safety_why, g(a.stress), fmt_pt(a.stress_at)), fix)
+                // No two panes are as strong: a factor of 1 breaks half of them.
+                let sure = m.m.creep.and_then(|c| c.cracks).map(|(_, s)| format!("; that is the mean, and a few in a thousand break at {} MPa: ask for {} or more, and `creep({pname}, for: 10 years)` for a load that stays on", g(m.m.tensile_xy * s), g((10.0 / s).ceil() / 10.0)));
+                (a.safety, format!(" ({}; peak {} MPa at {}{})", a.safety_why, g(a.stress), fmt_pt(a.stress_at), sure.unwrap_or_default()), fix)
             }
             "buckling" => match &a.buckling {
                 Some((b, how)) => {
@@ -1376,8 +1381,8 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
                     },
                     None => cyc.ok_or_else(|| format!("how many times does it flex? `fatigue({pname}, cycles: 10000)`, or `cycles: 10000` on the load line"))?,
                 };
-                if !m.printed {
-                    return Err(format!("Ploceus has no S-N data for {}", m.m.name));
+                if m.m.fatigue.is_none() {
+                    return Err(format!("Ploceus has no fatigue data for {}{}", m.m.name, if m.m.sources == "given in the design" { ": add `fatigue: 97 MPa` to it" } else { "" }));
                 }
                 let reversed = named(args, "reversed").is_some_and(|e| matches!(ev.eval(e, None, false), Ok(Value::Bool(true))));
                 let smax = a.stress;
@@ -1388,7 +1393,7 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
                 let allowed = ploceus_sim::fatigue::allowed_amplitude(&m.m, cycles, 0.0) * ratio;
                 let f = if r.static_failure { 0.0 } else if r.equivalent_amplitude > 0.0 { allowed / r.equivalent_amplitude } else { f64::INFINITY };
                 let fix = limit.filter(|l| f < *l).map(|l| stiffen_fix(ev, i, &a, &m, l / f.max(1e-9), 2.0, "stress"));
-                (f, format!(" for {} cycles {} (fatigue factor: the amplitude {} allows over the {} MPa it gets; it lasts {}, {})", ploceus_sim::fatigue::cycles_fmt(cycles), if reversed { "fully reversed" } else { "from nothing to the full load" }, m.m.name, g(r.equivalent_amplitude), r.cycles_text(), m.m.sources.split(';').find(|s| s.contains("fatigue")).unwrap_or("fatigue data [LIT]").trim()), fix)
+                (f, format!(" for {} cycles {} (fatigue factor: the amplitude {} allows over the {} it gets; {}, data: {})", ploceus_sim::fatigue::cycles_fmt(cycles), if reversed { "fully reversed" } else { "from nothing to the full load" }, m.m.name, if r.static_failure { "peak".to_string() } else { format!("{} MPa", g(r.equivalent_amplitude)) }, if r.static_failure { "it breaks the first time".to_string() } else { format!("it lasts {}", r.cycles_text()) }, m.m.sources.split(';').find(|s| s.contains("fatigue")).unwrap_or(m.m.sources).trim()), fix)
             }
             "creep" => {
                 let hours = match named(args, "for") {
@@ -1405,8 +1410,13 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
                     },
                     None => 23.0,
                 };
-                if !m.printed {
-                    return Err(format!("Ploceus has no creep data for {}", m.m.name));
+                // (A metal used no hotter than it is meant to be does not creep that is worth counting.)
+                if m.m.creep.is_none() && !(m.m.class.is_metal() && !m.m.creeps_cold && temp <= m.m.warm.1) {
+                    return Err(if m.m.class.is_metal() && !m.m.creeps_cold && m.m.warm.1.is_finite() {
+                        format!("{} creeps over {} °C, and Ploceus has no data for that", m.m.name, g(m.m.warm.1))
+                    } else {
+                        format!("Ploceus has no creep data for {}", m.m.name)
+                    });
                 }
                 let initial = match at {
                     Some(p) => a.deflection_at(p).0,
@@ -1418,7 +1428,11 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
                 let r = ploceus_sim::creep::creep_along(&frame, a.stress_dir, a.stress, hours, temp);
                 let d = initial * r.growth;
                 let v = if r.fails { f64::INFINITY } else { d };
-                let mut ex = if r.above_hdt {
+                let cracks = m.m.creep.is_some_and(|c| c.cracks.is_some());
+                let mut ex = if cracks {
+                    let holds = ploceus_sim::creep::stress_for_rupture(&m.m, frame.strength_along(a.stress_dir), hours, temp);
+                    format!(" after {} (it does not sag, but cracks slowly: it bears {} MPa that long; {} MPa peak)", ploceus_sim::creep::hours_fmt(hours), g(holds), g(a.stress))
+                } else if r.above_hdt {
                     format!(" after {} at {} °C (from {} mm at first; {} MPa peak)", ploceus_sim::creep::hours_fmt(hours), g(temp), g(initial), g(a.stress))
                 } else {
                     format!(" after {} at {} °C (from {} mm at first; {} MPa peak, creep strain grows it {}×{})", ploceus_sim::creep::hours_fmt(hours), g(temp), g(initial), g(a.stress), g(r.growth), if r.fails { format!(", to {} mm, but it fails", g(d)) } else { String::new() })

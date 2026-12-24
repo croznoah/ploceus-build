@@ -9,6 +9,7 @@
 
 use crate::value::Shape;
 use ploceus_geom::Vec3;
+use ploceus_geom::math::Math;
 use ploceus_lang::units::trim;
 
 /// The fit classes, with their clearance a side at a 0.4 mm nozzle (negative: interference).
@@ -84,15 +85,23 @@ fn parse(desc: &str) -> Option<(f64, &str)> {
 
 /// A fit hole placed with its axis along `axis` in part `part`: the shape cut at the size that
 /// fits as printed, and the words for the digest's feature line. `None` for other shapes.
-pub(crate) fn orient(sh: &Shape, axis: Option<Vec3>, part: &str, own: Option<&str>) -> (Option<Shape>, String) {
+pub(crate) fn orient(sh: &Shape, axis: Option<Vec3>, pm: &crate::PartModel) -> (Option<Shape>, String) {
+    let (part, own) = (pm.name.as_str(), pm.material.as_deref());
     let Some((d, name)) = parse(&sh.desc) else { return (None, String::new()) };
     let Some(c) = class(name) else { return (None, String::new()) };
+    if !crate::material::is_printed(pm) {
+        let (gap, iso) = machined(d, name);
+        let mut out = sh.clone();
+        out.kind = crate::value::ShapeKind::Prism(ploceus_kernel::Profile::circle((d + gap) / 2.0, "bore"));
+        let r3 = |x: f64| trim((x * 1000.0).round() / 1000.0);
+        return (Some(out), format!(", cut d{} for a {name} fit on a d{} shaft (ISO {iso}, {} mm {} at the middle of both tolerances)", r3(d + gap), trim(d), r3(gap.abs()), if gap < 0.0 { "tight" } else { "clear" }));
+    }
     let p = crate::printer::current();
     let declared = p.side_while_built(part).to_string();
     let side = if declared == "auto" { "-z".to_string() } else { declared.clone() };
     let up = -super::pose::side_dir(&side);
     let upright = axis.is_none_or(|a| a.normalized().dot(up).abs() >= 0.9);
-    let material = own.map_or_else(|| p.material.clone(), str::to_string);
+    let material = own.map(str::to_string).or(p.material.clone()).unwrap_or_default();
     let k = cut(d, c, p.nozzle, p.layer, &material, upright);
     let mut out = sh.clone();
     out.kind = crate::value::ShapeKind::Prism(ploceus_kernel::Profile::circle(k.d / 2.0, "bore"));
@@ -111,6 +120,22 @@ pub(crate) fn orient(sh: &Shape, axis: Option<Vec3>, part: &str, own: Option<&st
     (Some(out), note)
 }
 
+/// The same fits for a hole that is bored or reamed, on a shaft ground or drawn to size: the gap
+/// (mm, across) at the middle of both tolerances, and the ISO 286 fit. From that standard's own
+/// formulas: a tolerance unit `0.45·∛D + 0.001·D` µm (10, 16 and 25 of it at IT6, IT7 and IT8), and
+/// how far the shaft's lies under size (f: 5.5·D^0.41, g: 2.5·D^0.34) or over it (p: IT7 and a few).
+fn machined(d: f64, class: &str) -> (f64, &'static str) {
+    let i = 0.45 * d.dcbrt() + 0.001 * d;
+    let (it6, it7, it8) = (10.0 * i, 16.0 * i, 25.0 * i);
+    let (um, iso) = match class {
+        "press" => (it7 / 2.0 - (it7 + 2.0 + it6 / 2.0), "H7/p6"),
+        "snug" => ((it7 + it6) / 2.0, "H7/h6"),
+        "slide" => (2.5 * d.dpowf(0.34) + (it7 + it6) / 2.0, "H7/g6"),
+        _ => (5.5 * d.dpowf(0.41) + (it8 + it7) / 2.0, "H8/f7"),
+    };
+    (um * 1e-3, iso)
+}
+
 fn r2(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
 }
@@ -122,6 +147,15 @@ fn signed(x: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn machined_fits_are_the_standards() {
+        // ISO 286-2 at 20 mm: H7 0..+21, g6 -7..-20, h6 0..-13, p6 +22..+35, H8 0..+33, f7 -20..-41.
+        for (class, want) in [("slide", 24.0), ("snug", 17.0), ("press", -18.0), ("loose", 47.0)] {
+            let (gap, iso) = machined(20.0, class);
+            assert!((gap * 1000.0 - want).abs() < 4.0, "{class} {iso}: {gap}");
+        }
+    }
 
     #[test]
     fn a_slide_fit_upright_and_level() {

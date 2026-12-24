@@ -107,7 +107,7 @@ fn petg_cup_holder_with_a_hot_drink_fails_and_suggests_rigid_plastics() {
     // A rigid part must not be told to switch to a rubber.
     let names: Vec<_> = c.alternatives.iter().map(|a| a.0).collect();
     assert!(!names.contains(&"TPU"), "{names:?}: {}", c.message);
-    assert!(names.contains(&"PC") && names.contains(&"PA-CF"), "{names:?}");
+    assert!(names.contains(&"Polycarbonate") && names.contains(&"PA-CF"), "{names:?}");
     // Every named alternative really passes the same check.
     for (n, _) in &c.alternatives {
         let m = softening::material(n).unwrap();
@@ -238,7 +238,7 @@ fn aluminium_shaft_in_a_pla_bore_rattles_when_hot_and_the_fix_holds() {
         hub_yield_mpa: None,
     };
     let r = f.check(0.0, 80.0);
-    let slope = 8.1 * 68e-6 - 8.0 * 23e-6;
+    let slope = 8.1 * 68e-6 - 8.0 * 23.6e-6;
     let t_loose = 20.0 + (0.12 - 0.1) / slope;
     assert_eq!(r.verdict, FitVerdict::Loosens);
     assert!(near(r.loosens_from_c.unwrap(), t_loose, 1e-9));

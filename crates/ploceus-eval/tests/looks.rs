@@ -5,7 +5,7 @@ fn codes(m: &ploceus_eval::Model) -> Vec<&str> {
     m.diags.iter().map(|d| d.code).collect()
 }
 
-const BODY: &str = "part body color \"galaxy black\" {\n  b = rounded_box(size(40, 30), h: 20, r: 6)\n}\n";
+const BODY: &str = "part body material PLA color \"galaxy black\" {\n  b = rounded_box(size(40, 30), h: 20, r: 6)\n}\n";
 
 #[test]
 fn a_look_asked_for_and_not_stated_warns_at_the_line_that_asked() {
@@ -42,7 +42,7 @@ fn requirements_without_a_look_do_not_warn() {
 fn notes_inside_the_parts_are_not_requirements() {
     // The list is at the top; a working note further down that happens to say "looks like" is
     // not a look asked for.
-    let src = "design tray \"A tray for M3 screws\"\n// holds 20 screws\npart body {\n  // looks like the floor needs to be thicker here\n  b = rounded_box(size(40, 30), h: 20, r: 6)\n}\n";
+    let src = "design tray \"A tray for M3 screws\"\n// holds 20 screws\npart body material PLA {\n  // looks like the floor needs to be thicker here\n  b = rounded_box(size(40, 30), h: 20, r: 6)\n}\n";
     let m = ploceus_eval::evaluate(src);
     assert!(codes(&m).is_empty(), "{:?}", codes(&m));
     // "pretty" meaning "quite" is not a look either; "a present" is.
@@ -57,6 +57,6 @@ fn notes_inside_the_parts_are_not_requirements() {
 /// A shaft's `tail` and a crank's `nose` are not a figure's.
 #[test]
 fn a_shaft_with_a_tail_is_no_figure() {
-    let m = ploceus_eval::evaluate("part screw {\n  shaft = cylinder(d: 10, h: 40)\n  tail = add cylinder(d: 8, h: 10) at {z: 40}\n  nose = add cylinder(d: 8, h: 10) at {z: -10}\n}\n");
+    let m = ploceus_eval::evaluate("part screw material PLA {\n  shaft = cylinder(d: 10, h: 40)\n  tail = add cylinder(d: 8, h: 10) at {z: 40}\n  nose = add cylinder(d: 8, h: 10) at {z: -10}\n}\n");
     assert!(!codes(&m).contains(&"W0599"), "{:?}", m.diags);
 }

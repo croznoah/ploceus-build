@@ -152,7 +152,7 @@ impl Ev {
                     };
                 }
                 // Each thing given is a part these check, never silently dropped.
-                if matches!(n.as_str(), "single_solid" | "printable" | "fits_bed")
+                if matches!(n.as_str(), "single_solid" | "printable" | "makeable" | "fits_bed")
                     && let Some(a) = args.iter().filter(|a| a.name.is_none()).find(|a| !matches!(&a.value.kind, ExprKind::Name(p) if self.part_index.get(p).is_some_and(|&i| self.parts.built(i))))
                 {
                     let what = crate::expr::render(&a.value);
@@ -367,6 +367,7 @@ impl Ev {
                 Some((bad.is_empty(), bad.join(", ")))
             }
             "printable" => Some(crate::printing::check_printable(&parts, &crate::printing::loads())),
+            "makeable" => Some(crate::making::check(self, &parts)),
             "fits_bed" => {
                 // Without `bed:`, the printer's bed (`printer { bed: … }`, or the default).
                 let b = match args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == "bed")) {
@@ -1590,6 +1591,7 @@ pub(crate) fn render(e: &Expr) -> String {
         },
         ExprKind::Words(w) => w.join(" "),
         ExprKind::Index { base, index } => format!("{}[{}]", render(base), render(index)),
+        ExprKind::Range { lo, hi } => format!("{}..{}", render(lo), render(hi)),
         _ => "…".into(),
     }
 }
@@ -2244,7 +2246,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
                     ));
                 }
                 // Cut for a hole standing upright; turned to the way it lies once placed.
-                let k = crate::printing::fits::cut(d, crate::printing::fits::class(&class).unwrap_or(0.0), crate::printer::current().nozzle, crate::printer::current().layer, &crate::printer::current().material, true);
+                let k = crate::printing::fits::cut(d, crate::printing::fits::class(&class).unwrap_or(0.0), crate::printer::current().nozzle, crate::printer::current().layer, &crate::printer::current().material.unwrap_or_default(), true);
                 return Ok(Shape { kind: ShapeKind::Prism(Profile::circle(k.d / 2.0, "bore")), h: depth, desc: format!("hole d{} fit {class}{note}", trim(d)) });
             }
             // A D-shaft bore: `flat` is across the flat, from the flat to the far side.
@@ -2513,7 +2515,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
                 return Err(err("E0329", "`pressure` must be between 5 and 35 degrees (20 is standard)", s));
             }
             let profile = Profile::spur_gear(teeth, m, pressure).map_err(|e| Fail::D(Diag::error("E0329", e, s).fix("use more teeth or a smaller module")))?;
-            Shape { kind: ShapeKind::Prism(profile), h, desc: format!("gear {} teeth m{}", teeth, trim(m)) }
+            Shape { kind: ShapeKind::Prism(profile), h, desc: format!("gear {} teeth m{}{}", teeth, trim(m), if (pressure.to_degrees() - 20.0).abs() > 1e-6 { format!(" pressure {} deg", trim(pressure.to_degrees())) } else { String::new() }) }
         }
         "dome" => {
             let d = a.req_len("d", Some(0))?;

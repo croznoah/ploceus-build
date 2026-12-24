@@ -22,7 +22,7 @@ pub struct Printer {
     /// Build volume x, y, z, mm.
     pub bed: [f64; 3],
     /// The material of parts that name none, as written (`PETG`).
-    pub material: String,
+    pub material: Option<String>,
     /// Whether the design has a `printer` block (otherwise every value is a default).
     pub written: bool,
     /// The values the block gave (the rest are defaults).
@@ -41,11 +41,19 @@ pub struct Printer {
     pub infill: f64,
     pub walls: f64,
     pub filament: f64,
+    /// The materials the design gives itself (`material walnut { … }`). Here, as whatever is
+    /// worked out for a design reads its printer: another thread has them, and nothing kept from
+    /// before is used once one has changed.
+    pub own: Vec<&'static crate::material::Material>,
+    /// What the made parts of the file being read (an included file: its own; else all of the
+    /// design's) say they are of, and how made, each once (`None`: one that
+    /// does not say): what a plain `material` means where the printer has none.
+    pub said: Vec<Option<(String, Option<crate::material::Made>)>>,
 }
 
 impl Default for Printer {
     fn default() -> Printer {
-        Printer { nozzle: 0.4, layer: 0.2, bed: [220.0, 220.0, 250.0], material: "PLA".into(), written: false, given: Vec::new(), span: None, sides: Vec::new(), clearance: 0.3, infill: 1.0, walls: 2.0, filament: 1.75 }
+        Printer { nozzle: 0.4, layer: 0.2, bed: [220.0, 220.0, 250.0], material: None, written: false, given: Vec::new(), span: None, sides: Vec::new(), clearance: 0.3, infill: 1.0, walls: 2.0, filament: 1.75, own: Vec::new(), said: Vec::new() }
     }
 }
 
@@ -73,20 +81,21 @@ impl Printer {
     }
     /// One line for the digest: the values, and which were assumed.
     pub fn summary(&self) -> String {
-        self.said(&self.material, false)
+        self.told(self.material.as_deref())
     }
 
     /// The same where the parts name their materials themselves.
     pub(crate) fn summary_with(&self, materials: &str) -> String {
-        self.said(materials, true)
+        self.told(Some(materials).filter(|m| !m.is_empty()).map(|m| format!("{m} (as the parts say)")).as_deref())
     }
 
-    fn said(&self, material: &str, own: bool) -> String {
-        let vals = format!("nozzle {} mm, layer {} mm, bed {}, material {material}{}", trim(self.nozzle), trim(self.layer), self.bed_text(), if own { " (as the parts say)" } else { "" });
+    fn told(&self, material: Option<&str>) -> String {
+        let of = material.map(|m| format!(", material {m}")).unwrap_or_default();
+        let vals = format!("nozzle {} mm, layer {} mm, bed {}{of}", trim(self.nozzle), trim(self.layer), self.bed_text());
         if !self.written {
             return format!("printer: none given, so assumed {vals}; walls under {} mm are flagged. Write `printer {{ nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }}` for yours", trim(self.min_wall()));
         }
-        let assumed: Vec<&str> = ["nozzle", "layer", "bed", "material"].into_iter().filter(|k| !self.given.contains(k) && !(own && *k == "material")).collect();
+        let assumed: Vec<&str> = ["nozzle", "layer", "bed"].into_iter().filter(|k| !self.given.contains(k)).collect();
         let vals = if self.given.contains(&"clearance") { format!("{vals}, clearance {} mm between parts printed together", trim(self.clearance)) } else { vals };
         if assumed.is_empty() {
             format!("printer: {vals}; walls under {} mm are flagged", trim(self.min_wall()))
@@ -105,9 +114,41 @@ pub(crate) fn current() -> Printer {
     CURRENT.with(|c| c.borrow().clone())
 }
 
+/// Whether the design being built has a `printer` block.
+pub(crate) fn written() -> bool {
+    CURRENT.with(|c| c.borrow().written)
+}
+
+/// The printer's material, if the design gives it.
+pub(crate) fn material() -> Option<String> {
+    CURRENT.with(|c| c.borrow().material.clone())
+}
+
+/// A material the design being built gives itself.
+pub(crate) fn own_material(name: &str) -> Option<&'static crate::material::Material> {
+    CURRENT.with(|c| c.borrow().own.iter().copied().find(|m| ploceus_sim::material::same_name(m.name, name)))
+}
+
+pub(crate) fn own_names() -> Vec<&'static str> {
+    CURRENT.with(|c| c.borrow().own.iter().map(|m| m.name).collect())
+}
+
 /// Make `p` the printer of builds on this thread; returns the one it replaces.
 pub(crate) fn set(p: Printer) -> Printer {
     CURRENT.with(|c| std::mem::replace(&mut *c.borrow_mut(), p))
+}
+
+/// What a plain `material` means from here on (an included file's lines mean its own parts'; one
+/// with no parts of its own, what it meant before). Returns what it was.
+pub(crate) fn speaking_of(said: Vec<Option<(String, Option<crate::material::Made>)>>) -> Vec<Option<(String, Option<crate::material::Made>)>> {
+    CURRENT.with(|c| {
+        let mut c = c.borrow_mut();
+        let was = c.said.clone();
+        if !said.is_empty() {
+            c.said = said;
+        }
+        was
+    })
 }
 
 const KEYS: &[&str] = &["nozzle", "layer", "bed", "material", "clearance", "infill", "walls", "filament"];
@@ -123,11 +164,28 @@ pub(crate) fn sides(file: &File) -> Vec<(String, String)> {
         .collect()
 }
 
+/// What the made parts of those lines say they are of, and how made, each once.
+pub(crate) fn said(file: &File) -> Vec<Option<(String, Option<crate::material::Made>)>> {
+    let mut out = Vec::new();
+    for i in &file.items {
+        let Item::Part(q) = i else { continue };
+        if q.modifiers.iter().any(|(k, _)| matches!(k.name.as_str(), "reference" | "fixed")) {
+            continue;
+        }
+        let of = q.modifiers.iter().find(|(k, _)| k.name == "material").and_then(|(_, v)| v.as_ref()).map(|v| (v.name.clone(), crate::material::said(q).0));
+        if !out.contains(&of) {
+            out.push(of);
+        }
+    }
+    out
+}
+
 /// Read the design's `printer` block (the first; a second is an error). Values that do not
 /// make sense are reported and left at their defaults.
 pub(crate) fn read(ev: &Ev, file: &File) -> (Printer, Vec<Diag>) {
     let mut p = Printer::default();
     p.sides = sides(file);
+    p.said = said(file);
     let mut diags = Vec::new();
     let blocks: Vec<(&Ident, &Vec<(Ident, Expr)>, Span)> = file
         .items
@@ -237,15 +295,10 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Printer, Vec<Diag>) {
                     }
                 };
                 if crate::material::lookup(&name).is_none() {
-                    let names: Vec<&str> = crate::material::MATERIALS.iter().map(|m| m.name).collect();
-                    let d = Diag::error("E0620", format!("`{name}` is not a material Ploceus knows"), e.span);
-                    diags.push(match suggest(&name, names.iter().copied()) {
-                        Some(s) => d.fix(format!("did you mean `{s}`?")),
-                        None => d.fix("one of PLA, PETG, ABS, ASA, TPU, PA12, PA6, PC, PP, HIPS"),
-                    });
+                    diags.push(crate::material::unknown(&name, e.span, "E0620"));
                     continue;
                 }
-                p.material = name;
+                p.material = Some(name);
                 p.given.push("material");
             }
         }
@@ -268,7 +321,7 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Printer, Vec<Diag>) {
 pub(crate) fn bed_fit(ev: &Ev, file: &File, p: &Printer) -> Vec<Diag> {
     let assumed = !p.given.contains(&"bed");
     let mut out = Vec::new();
-    for (i, pm) in ev.parts.iter().enumerate().filter(|(_, x)| !x.reference && !x.fixed) {
+    for (i, pm) in ev.parts.iter().enumerate().filter(|(_, x)| !x.reference && !x.fixed && crate::material::is_printed(x)) {
         let Some((lo, hi)) = ev.parts.bounds(i) else { continue };
         let d = hi - lo;
         let part = file.items.iter().find_map(|i| if let Item::Part(q) = i && q.name.name == pm.name { Some(q) } else { None });
@@ -295,7 +348,7 @@ pub(crate) fn bed_fit(ev: &Ev, file: &File, p: &Printer) -> Vec<Diag> {
             Some("-z") => format!("print it as modelled (remove `print: {side}`), where it fits, or make it smaller"),
             Some(s) => {
                 let q = print_pose([d.x, d.y, d.z], s);
-                format!("print it on its side with `part {} print: {s} {{` ({} x {} x {} mm on the bed, which fits), or make it smaller", pm.name, trim(q[0]), trim(q[1]), trim(q[2]))
+                format!("print it on its side with `{} print: {s} {{` ({} x {} x {} mm on the bed, which fits), or make it smaller", pm.opening(), trim(q[0]), trim(q[1]), trim(q[2]))
             }
             None => "make it smaller, or split it into parts that join (`ploceus split`, a joint, screws): it does not fit lying on any side".to_string(),
         };

@@ -516,7 +516,7 @@ mod tests {
         assert_eq!(status(&dir), Repo::Own);
         assert!(changes(&dir).is_empty());
         std::fs::create_dir_all(dir.join("parts")).unwrap();
-        std::fs::write(dir.join("parts/lid.weave"), "part lid {}\n").unwrap();
+        std::fs::write(dir.join("parts/lid.weave"), "part lid material PLA {}\n").unwrap();
         std::fs::write(dir.join("box.weave"), "design box \"Box\"\ninclude \"parts/lid.weave\"\n").unwrap();
         assert_eq!(changes(&dir), ["box.weave", "parts/lid.weave"]);
         let m = message("Add a lid", "Split the lid into its own file.", &[(AGENT_TRAILER, "Claude Sonnet 5.5")]);

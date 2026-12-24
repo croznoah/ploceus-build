@@ -31,7 +31,7 @@ part strip { s = box(100, 12, h: 4) at {x: 50, y: 0, z: 0} }
 fixed strip.s.side(-x)
 ";
 
-fn pla() -> &'static ploceus_sim::material::PrintedMaterial {
+fn pla() -> &'static ploceus_sim::material::Material {
     ploceus_sim::material::lookup("PLA").unwrap()
 }
 
@@ -53,6 +53,42 @@ fn a_strip_rings_as_a_cantilever_and_slower_with_a_weight_on_it() {
     assert!(c.detail.contains("200 g at `strip.s.side(+x)`"), "{}", c.detail);
     near(value(check(&m, "resonance_gap(strip, at")), (with / 10.0 - 1.0).abs(), 0.2, "from 10 Hz");
     assert!(check(&m, "resonance_gap(strip) ").pass.is_none());
+}
+
+#[test]
+fn a_strip_shaken_at_its_own_speed_swings_by_what_it_swallows() {
+    let loaded = format!("{STRIP}load 200 g on strip.s.side(+x) toward -z\n");
+    let m = built(&format!("{loaded}check natural_frequency(strip) >= 1 Hz\ncheck shake_distance(strip, at: 1 Hz..100 Hz, by: 0.5 gee, along: +z) <= 0.1 mm\ncheck shake_stress(strip, at: 1 Hz..100 Hz, by: 0.5 gee, along: +z) <= 1 MPa\ncheck shake_distance(strip, at: 100 rpm, by: 20 mm, along: +z) <= 9 mm\ncheck shake_safety(strip, at: 1 Hz..100 Hz, by: 0.5 gee, along: +z) >= 2\ncheck shake_safety(strip, by: truck) >= 2\ncheck shake_distance(strip, at: 1 Hz..100 Hz, by: 0.5 gee, along: +z, damping: 0.04) <= 9 mm\n"));
+    let hz = value(check(&m, "natural_frequency"));
+    // A weight on a spring, shaken at its own speed: `a / w²` times `1 / 2z`; most of what moves is
+    // the weight, and the strip itself adds a little.
+    let own = 0.5 * 9806.65 / (std::f64::consts::TAU * hz).powi(2) / 0.04;
+    let far = check(&m, "shake_distance(strip, at: 1 Hz..100");
+    near(value(far), own, 0.04, "at its own speed");
+    assert_eq!(far.pass, Some(false));
+    assert!(far.detail.contains("fix: move what it rings at") && far.detail.contains("assumed for"), "{}", far.detail);
+    near(value(check(&m, "shake_distance(strip, at: 1 Hz..100 Hz, by: 0.5 gee, along: +z, damping")), own / 2.0, 0.04, "with twice the damping");
+    // Its root takes what pushing the end that far does: `3 E c x / L²`.
+    let root = 3.0 * pla().e_xy * 2.0 * value(far) / 1e4;
+    near(value(check(&m, "shake_stress")), root, 0.15, "stress at its root");
+    // Far below its own speed it goes along with what holds it, and little more.
+    let slow = check(&m, "shake_distance(strip, at: 100 rpm");
+    near(value(slow), 20.0 * (1.1 * 100.0 / 60.0 / hz).powi(2), 0.06, "far below its own speed");
+    assert!(value(check(&m, "shake_safety(strip, at")) < 1.0);
+    assert!(check(&m, "shake_safety(strip, by: truck").detail.contains("0.698 g over all speeds"), "{}", check(&m, "shake_safety(strip, by: truck").detail);
+}
+
+#[test]
+fn what_shakes_a_part_has_to_be_said() {
+    let m = built(&format!("{STRIP}load 200 g on strip.s.side(+x) toward -z\ncheck shake_safety(strip) >= 2\ncheck shake_safety(strip, at: 50 Hz) >= 2\ncheck shake_safety(strip, by: truck, at: 50 Hz) >= 2\ncheck shake_safety(strip, at: 50 Hz, by: 3 N) >= 2\ncheck shake_safety(strip, by: boat) >= 2\n"));
+    for (c, says) in [("shake_safety(strip) ", "the rides are `truck`"), ("shake_safety(strip, at: 50 Hz) ", "a weight only rides along"), ("shake_safety(strip, by: truck", "leave out `at`"), ("shake_safety(strip, at: 50 Hz, by: 3", "`0.2 mm`, or how hard"), ("shake_safety(strip, by: boat", "the rides are")] {
+        let c = check(&m, c);
+        assert!(c.pass.is_none() && c.detail.contains(says), "{}: {}", c.text, c.detail);
+    }
+    // Its own loads shake it when they are not weights.
+    let m = built(&format!("{STRIP}load 2 N on strip.s.side(+x) toward -z\ncheck shake_distance(strip, at: 1 Hz) <= 9 mm\n"));
+    let push = 2.0 * 1e6 / (3.0 * pla().e_xy * 64.0);
+    near(value(check(&m, "shake_distance")), push, 0.04, "pushed slowly to and fro");
 }
 
 const WARM: &str = "printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG }
@@ -268,9 +304,9 @@ fn a_sunk_bolt_presses_on_the_floor_of_its_counterbore() {
     assert!((0.35..1.0).contains(&of), "{of}: {}", sunk.detail);
 }
 
-const STACKED: &str = "part a { p = box(30, 30, h: 5) }
-part b { p = box(30, 30, h: 5) at {x: 0, y: 0, z: 5} }
-part d { p = box(5, 5, h: 5) at {x: 100, y: 0, z: 0} }
+const STACKED: &str = "part a material PETG { p = box(30, 30, h: 5) }
+part b material PETG { p = box(30, 30, h: 5) at {x: 0, y: 0, z: 5} }
+part d material PETG { p = box(5, 5, h: 5) at {x: 100, y: 0, z: 0} }
 fixed a.p.bottom
 load 20 N on b.p.top toward +z
 ";
@@ -310,15 +346,23 @@ fn an_answer_is_kept_for_the_next_command() {
     // (A new comment each time, so no build is served whole from the one before.)
     let n = std::cell::Cell::new(0);
     let said = |src: &str| { n.set(n.get() + 1); let m = evaluate(&format!("// {}\n{src}", n.get())); let c = check(&m, "natural_frequency"); (c.pass, c.detail.clone()) };
-    let kept = || std::fs::read_dir(&dir).map_or(Vec::new(), |d| d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "study")).collect::<Vec<_>>());
+    // (Only its own file: tests running beside this one write theirs here too.)
+    let kept = |said: &str| std::fs::read_dir(&dir).map_or(Vec::new(), |d| d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "study") && std::fs::read_to_string(p).is_ok_and(|t| t.split_once(' ').is_some_and(|t| said.contains(t.1)))).collect::<Vec<_>>());
     let first = said(&src(93.0, 40.0));
-    let files = kept();
+    let files = kept(&first.1);
     assert_eq!(files.len(), 1, "{first:?}");
     assert_eq!(said(&src(93.0, 40.0)), first);
     // It is the file that answers: with another figure in it, that one is said.
     let text = std::fs::read_to_string(&files[0]).unwrap();
-    std::fs::write(&files[0], format!("{:016x} {}", 7.0f64.to_bits(), text.split_once(' ').unwrap().1)).unwrap();
-    let other = said(&src(93.0, 40.0));
+    // (A thread of an earlier build may still be writing its own, the same: over this one, then.)
+    let mut other = first.clone();
+    for _ in 0..5 {
+        std::fs::write(&files[0], format!("{:016x} {}", 7.0f64.to_bits(), text.split_once(' ').unwrap().1)).unwrap();
+        other = said(&src(93.0, 40.0));
+        if other.0 != first.0 {
+            break;
+        }
+    }
     // Another shape is another question; a file cut short is none.
     let longer = said(&src(94.0, 40.0));
     std::fs::write(&files[0], "12").unwrap();
@@ -328,4 +372,101 @@ fn an_answer_is_kept_for_the_next_command() {
     assert_ne!(other.0, first.0, "{other:?}");
     assert_ne!(longer.1, first.1);
     assert_eq!(again, first);
+}
+
+/// What a material of the design's own bears, and how large a bead is, is in no solve: an answer kept
+/// from before either changed is not the answer now.
+#[test]
+fn a_kept_answer_is_of_the_material_and_the_bead_as_they_are_now() {
+    use ploceus_eval::sim::fea::{set_cache_dir, test_turn};
+    let _turn = test_turn(6.0);
+    let dir = std::env::temp_dir().join(format!("ploceus-study-own-{}", std::process::id()));
+    set_cache_dir(Some(dir.clone()));
+    let safety = |yields: f64, leg: f64, name: &str| {
+        let m = evaluate(&format!("material my_steel from S235 {{ yield: {yields} MPa }}\npart base material my_steel {{ plate = box(118, 80, h: 10) }}\npart rib material my_steel {{ r = box(60, 10, h: 80) at {{x: 0, y: 0, z: 10}} }}\nweld rib to base fillet {leg} mm\nfixed base.plate.bottom\nload 1500 N on rib.r.top toward +y\ncheck assembly_safety(rib) >= 1\ncheck weld_safety(rib) >= 1\ncheck shake_safety(rib, at: 50 Hz, by: 2 gee) >= 1\n"));
+        value(check(&m, name))
+    };
+    let (a, b) = (safety(150.0, 5.0, "assembly_safety"), safety(220.0, 5.0, "assembly_safety"));
+    let (c, d) = (safety(150.0, 5.0, "weld_safety"), safety(150.0, 8.0, "weld_safety"));
+    set_cache_dir(None);
+    let _ = std::fs::remove_dir_all(&dir);
+    near(b / a, 220.0 / 150.0, 0.01, "as strong as it is now said to be");
+    assert!(d > 1.3 * c, "{c} {d}");
+}
+
+const TEE: &str = "part base material S235 { plate = box(120, 80, h: 10) }
+part rib material S235 { r = box(60, 10, h: 80) at {x: 0, y: 0, z: 10} }
+fixed base.plate.bottom
+loadcase up { load 60000 N on rib.r.top toward +z }
+loadcase side { load 1500 N on rib.r.top toward +y }
+";
+
+#[test]
+fn a_welded_plate_uses_its_beads_as_worked_out_by_hand() {
+    let m = built(&format!("{TEE}weld rib to base fillet 5 mm\ncheck weld_safety(rib, case: up) >= 1.5\ncheck weld_safety(rib, case: side) >= 1.5\ncheck weld_fatigue(rib, cycles: 1000000, case: side) >= 1\n"));
+    let a = 5.0 / 2f64.sqrt();
+    // Pulled up: 60 kN over 140 mm of bead. S235 takes 360 / (0.8 · 1.25) = 360 MPa.
+    near(value(check(&m, "weld_safety(rib, case: up)")), 360.0 / (2f64.sqrt() * 60_000.0 / 140.0 / a), 0.01, "pulled up");
+    // Pushed over, 80 above: I of the bead round 60 × 10 about its middle.
+    let i = 2.0 * 60.0 * 25.0 + 2.0 * 10f64.powi(3) / 12.0;
+    let lifts = 1500.0 * 80.0 * 5.0 / i;
+    near(value(check(&m, "weld_safety(rib, case: side)")), 360.0 / (2f64.sqrt() * lifts / a), 0.02, "pushed over");
+    // Over and over, class 36: 45.4 MPa at a million times, less the 1.15.
+    near(value(check(&m, "weld_fatigue")), 36.0 * 2f64.cbrt() / 1.15 / (lifts / a), 0.02, "over and over");
+    assert_eq!(check(&m, "weld_fatigue").pass, Some(false));
+    // It is held by its weld: it neither comes loose nor counts as held by nothing.
+    assert!(!m.diags.iter().any(|d| d.code == "W0541") && m.diags.iter().any(|d| d.code == "W0740" && d.message.contains("welded to `base`")));
+    let s = m.studied.iter().find(|s| s.check.starts_with("weld_fatigue")).unwrap();
+    assert_eq!(s.ask, ploceus_eval::studies::Ask::Welds(Some(1e6)));
+    // On one side only it bends open, and says it is shorter.
+    let one = built(&format!("{TEE}weld rib to base fillet 5 mm on rib.r.side(+y)\ncheck weld_safety(rib, case: up) >= 1.5\n"));
+    assert!((one.welds[0].length - 60.0).abs() < 0.1);
+    assert!(value(check(&one, "weld_safety")) < 0.4 * value(check(&m, "weld_safety(rib, case: up)")));
+}
+
+#[test]
+fn a_butt_weld_a_tube_and_soft_aluminium() {
+    let m = built("part a material S355 { p = box(100, 50, h: 8) at {x: -50, y: 0, z: 0} }
+part b material S355 { p = box(100, 50, h: 8) at {x: 50, y: 0, z: 0} }
+weld a to b butt checked
+fixed a.p.side(-x)
+load 60000 N on b.p.side(+x) toward +x
+check weld_safety(b) >= 1.5
+check weld_fatigue(b, cycles: 2000000) >= 1
+");
+    near(value(check(&m, "weld_safety")), 355.0 / 150.0, 0.02, "as strong as the plate");
+    near(value(check(&m, "weld_fatigue")), 71.0 / 1.15 / 150.0, 0.02, "class 71");
+    let m = built("part flange material al6061 {
+  f = box(80, 80, h: 10)
+  bore = cut hole(d: 40) on f.top through
+}
+part tube material al6061 {
+  t = cylinder(d: 40, h: 150)
+  b = cut hole(d: 32) on t.top through
+}
+weld tube to flange fillet 4 mm
+fixed flange.f.side(+x), flange.f.side(-x), flange.f.side(+y), flange.f.side(-y)
+load 800 N on tube.t.top toward +x
+check weld_safety(tube) >= 1.5
+");
+    near(m.welds[0].length, std::f64::consts::PI * 40.0, 0.01, "all round the top, not where they end flush");
+    let c = check(&m, "weld_safety");
+    // The tube bends to 112 N m over 7.4 cm³ at the flange, and takes 115 / 1.1 MPa there.
+    assert!(c.detail.contains("the metal of `tube` beside it, soft from the heat"), "{}", c.detail);
+    let w = std::f64::consts::PI * (40f64.powi(4) - 32f64.powi(4)) / 32.0 / 40.0;
+    near(value(c), 115.0 / 1.1 / (800.0 * 136.0 / w), 0.35, "beside it");
+}
+
+#[test]
+fn what_cannot_be_welded_says_why() {
+    let says = |line: &str, b: &str| {
+        let src = format!("part a material S355 {{ p = box(100, 50, h: 8) }}\npart b material {b} {{ p = box(20, 20, h: 8) at {{x: 0, y: 0, z: 8}} }}\n{line}\n");
+        evaluate(&src).diags.iter().filter(|d| matches!(d.code, "E0645" | "W0645" | "E0101" | "E0100")).map(|d| format!("{}: {}", d.code, d.message)).collect::<String>()
+    };
+    assert!(says("weld b to a fillet 4 mm", "al6061").contains("brittle"));
+    assert!(says("weld b to a fillet 4 mm", "PETG").contains("not welded with an arc"));
+    assert!(says("weld b to a fillet", "S355").contains("needs its size"));
+    assert!(says("weld b to a fillet 2 mm", "S355").contains("W0645: weld b to a: a 2 mm bead is too small"));
+    assert!(says("weld b to a fillet 4 mm on b.p.top", "S355").contains("no corner"));
+    assert_eq!(says("weld b to a fillet 5 mm", "S355"), "");
 }

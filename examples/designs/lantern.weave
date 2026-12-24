@@ -1,6 +1,6 @@
 // A three-station loft gives a lamp an offset waist. The open ends preserve a readable continuous wall.
 param waist = 58 in 52..72
-part lantern {
+part lantern material PLA {
   skin = loft(circle(d: 94),circle(d: waist),circle(d: 78),at: [[0,0,0],[6,0,72],[10,0,122]])
   hollow = shell skin.bottom, skin.top 3
 }

@@ -118,11 +118,12 @@ pub(super) fn show(ui: &mut Ui, at: &Place, sim: &mut Sim, t: &Theme, frame: &Fr
         let out = egui::ScrollArea::vertical().id_salt(("checks-scroll", page)).auto_shrink([false, false]).show(&mut c, |ui| {
             egui::Frame::NONE.inner_margin(egui::Margin::symmetric(PAD as i8, 0)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                if !frame.valid && !sim.historical() {
+                // (A missing material has a row of its own, on the list.)
+                if !frame.valid && !sim.historical() && (page != Page::List || frame.build.diags.iter().any(|d| d.error && d.code != "E0622")) {
                     broken(ui, t, frame.build);
                 }
                 match page {
-                    Page::List => list(ui, t, sim, frame),
+                    Page::List => list(ui, t, sim, frame, actions),
                     Page::Group(Group::Strength) => strength::show(ui, t, sim, frame, log, actions),
                     Page::Group(g) => other(ui, t, sim, frame, g, log, actions),
                 }
@@ -343,13 +344,32 @@ pub(super) fn mark(s: Status) -> &'static str {
     }
 }
 
-fn list(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>) {
+fn list(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, actions: &mut Actions) {
     let of = |f: fn(Status) -> bool| frame.summary.groups.iter().filter(|a| f(a.status)).collect::<Vec<_>>();
     let trouble = of(Status::trouble);
     let fine = of(|s| matches!(s, Status::Pass | Status::Measured));
     let rest = of(|s| s == Status::NotTested);
     let mut open = None;
     ui.add_space(6.);
+    // Without a material there is nothing to weigh or load: ask for it, before the answers.
+    let bare: Vec<_> = frame.build.parts.iter().filter(|p| p.ours && p.of.is_none()).map(|p| p.name).collect();
+    if let Some(first) = bare.first() {
+        ui.add_space(8.);
+        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 52.), Sense::click());
+        let lit = widgets::hover_css(ui, &resp);
+        let p = ui.painter();
+        p.rect_filled(r, 12., t.warn_bg);
+        icons::paint(p, icons::BOX, r.left_center() + vec2(22., 0.), 15., t.warn);
+        icons::paint(p, icons::CHEVRON_RIGHT, r.right_center() + vec2(-15. + 2. * lit, 0.), 13., t.warn);
+        let of = if bare.len() == 1 { runs::pretty(first) } else { format!("{} parts", bare.len()) };
+        widgets::put(p, r.left_center() + vec2(41., -9.), Align2::LEFT_CENTER, widgets::galley_elide(ui, &format!("{of}: no material"), sans(13., 600), t.text, r.width() - 70.));
+        widgets::put(p, r.left_center() + vec2(41., 9.), Align2::LEFT_CENTER, widgets::galley(ui, "Ask the agent to choose one", sans(12.5, 400), t.text2));
+        if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            let names: Vec<String> = bare.iter().map(|n| format!("`{n}`")).collect();
+            actions.ask = Some(format!("Choose a material for {}, and how each is made. Ask me if it depends on how I will use it.", names.join(", ")));
+        }
+        ui.add_space(10.);
+    }
     for (name, some) in [("Needs attention", &trouble), ("Results", &fine)] {
         if some.is_empty() {
             continue;
@@ -512,6 +532,9 @@ fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, log
         places(ui, t, sim, "Needs support", "Area", &spots);
         ui.add_space(8.);
     }
+    if g == Group::Making {
+        making(ui, t, sim, b, &spots);
+    }
     match (sim.source.clone(), g) {
         (Some(Source::Wear(l)), Group::Fatigue) if !spots.is_empty() => {
             let times = answers::figures(l.cycles);
@@ -597,7 +620,9 @@ fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, log
         forms::push_test(ui, t, sim, b, actions);
         ui.add_space(14.);
     }
-    warnings(ui, t, sim, b, a);
+    if g != Group::Making {
+        warnings(ui, t, sim, b, a);
+    }
     if section(ui, t, icons::BOOK_OPEN, "Build details", None, sim.build_open) {
         sim.build_open = !sim.build_open;
     }
@@ -606,6 +631,91 @@ fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, log
         build_notes(ui, t, frame, log);
         ui.add_space(12.);
     });
+}
+
+/// A sentence of the engine with its names as words: "`bosses.side(+x)`" → "bosses side +x".
+fn spoken(s: &str) -> String {
+    let words = |(i, x): (usize, &str)| if i % 2 == 1 { x.replace(['.', '_', '('], " ").replace(')', "") } else { x.to_string() };
+    runs::pretty(&s.split('`').enumerate().map(words).collect::<String>())
+}
+
+/// How the parts are made: each on a card, what is wrong with them as places to go to, what to do
+/// about the one picked, and what is fine as it is.
+fn making(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, spots: &[Spot]) {
+    let title = |m: &ploceus_eval::making::Making| crate::model_view::menu::made_title(m.made).to_string();
+    let lines: Vec<(String, String)> = match b.makings.as_slice() {
+        [m] => vec![("Made".into(), title(m)), ("Of".into(), m.material.into())],
+        many => many.iter().map(|m| (runs::pretty(&m.part), title(m))).collect(),
+    };
+    cards(ui, t, &lines);
+    ui.add_space(14.);
+    if !spots.is_empty() {
+        rule(ui, t);
+        ui.add_space(9.);
+        places(ui, t, sim, "To change", if b.makings.len() > 1 { "Part" } else { "" }, spots);
+        ui.add_space(6.);
+        if let Some((_, f)) = answers::unmade(b).get(sim.spot) {
+            let r = ui.available_rect_before_wrap();
+            let w = r.width() - 24.;
+            let says = widgets::galley_lh(ui, &spoken(&f.says), sans(12.5, 500), t.text, w, 17., 5);
+            let fix = widgets::galley_lh(ui, &spoken(&f.fix), sans(12.5, 400), t.text2, w, 17., 5);
+            let (r, _) = ui.allocate_exact_size(vec2(r.width(), says.size().y + fix.size().y + 28.), Sense::hover());
+            tile(ui.painter(), t, r, 12., 0.);
+            let y = says.size().y;
+            widgets::put(ui.painter(), r.min + vec2(12., 11.), Align2::LEFT_TOP, says);
+            widgets::put(ui.painter(), r.min + vec2(12., 17. + y), Align2::LEFT_TOP, fix);
+        }
+        ui.add_space(14.);
+    }
+    // The part laid flat: the one the picked spot is on, or each in turn.
+    let picked = answers::unmade(b).get(sim.spot).map(|x| x.0.part.clone());
+    let flat: Vec<_> = b.makings.iter().filter_map(|m| Some((m, m.flat.as_ref()?.as_ref().ok()?))).collect();
+    let at = flat.iter().position(|(m, _)| Some(&m.part) == picked.as_ref()).unwrap_or(0);
+    let shown = if flat.len() > 3 { at..at + 1 } else { 0..flat.len() };
+    for (m, f) in &flat[shown] {
+        pattern(ui, t, if flat.len() > 1 { Some(&m.part) } else { None }, f);
+        ui.add_space(14.);
+    }
+}
+
+/// A part laid flat: its outline and holes, a dashed line where it is bent, and its size.
+fn pattern(ui: &mut Ui, t: &Theme, part: Option<&str>, f: &ploceus_eval::making::pattern::Flat) {
+    const TALL: f32 = 150.;
+    let head = caption(ui, t, &part.map_or("Laid flat".into(), |p| format!("{} laid flat", runs::pretty(p))), None);
+    let size = format!("{} × {} mm", ploceus_drawing::num((f.size.x * 10.).round() / 10.), ploceus_drawing::num((f.size.y * 10.).round() / 10.));
+    ui.painter().text(head.right_center(), Align2::RIGHT_CENTER, size, sans(12.5, 500), t.text2);
+    let w = ui.available_width();
+    let k = ((w - 28.) / f.size.x as f32).min((TALL - 28.) / f.size.y as f32);
+    let (r, resp) = ui.allocate_exact_size(vec2(w, f.size.y as f32 * k + 28.), Sense::hover());
+    tile(ui.painter(), t, r, 12., 0.);
+    let zero = r.center() + vec2(-0.5 * f.size.x as f32 * k, 0.5 * f.size.y as f32 * k);
+    let on = |p: ploceus_geom::Vec2| zero + vec2(p.x as f32 * k, -p.y as f32 * k);
+    let p = ui.painter();
+    for c in &f.cuts {
+        let pts: Vec<Pos2> = c.points(0.2 / k as f64).into_iter().map(on).collect();
+        p.add(egui::Shape::closed_line(pts, Stroke::new(1.25, t.text)));
+    }
+    let near = resp.hover_pos();
+    let mut told = None;
+    for b in &f.folds {
+        let (x, y) = (on(b.from), on(b.to));
+        // The one pointed at says how it is bent.
+        let lit = near.is_some_and(|n| (nearest(x, y, n) - n).length() < 6.) && told.is_none();
+        if lit {
+            told = Some(format!("{}° {}, {} mm inside", ploceus_drawing::num((b.angle * 10.).round() / 10.), if b.up { "up" } else { "down" }, ploceus_drawing::num(b.r)));
+        }
+        let ink = if b.up { t.accent } else { ink(t, t.warn) };
+        p.extend(egui::Shape::dashed_line(&[x, y], Stroke::new(if lit { 2. } else { 1.25 }, ink), 5., 3.5));
+    }
+    if let Some(s) = told {
+        resp.on_hover_text_at_pointer(s);
+    }
+}
+
+/// The point of the line from `a` to `b` nearest to `p`.
+fn nearest(a: Pos2, b: Pos2, p: Pos2) -> Pos2 {
+    let d = b - a;
+    a + d * ((p - a).dot(d) / d.length_sq().max(1e-6)).clamp(0., 1.)
 }
 
 /// Whether the heat page shows where the heat ends up, or how it gets there.
@@ -710,6 +820,10 @@ fn study(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, asked: &super
         }
         ui.add_space(12.);
     }
+    if let Some(s) = &f.sweep {
+        sweep(ui, t, s);
+        ui.add_space(12.);
+    }
     if !f.facts.is_empty() {
         cards(ui, t, &f.facts);
         ui.add_space(12.);
@@ -718,6 +832,51 @@ fn study(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, asked: &super
         brief(ui, t, n, None);
         ui.add_space(8.);
     }
+}
+
+/// How far it goes at each speed, with the speeds it is shaken at behind it and the worst of them
+/// marked. It is drawn in from the slow end.
+fn sweep(ui: &mut Ui, t: &Theme, s: &super::study::Sweep) {
+    const TALL: f32 = 128.;
+    let head = caption(ui, t, "Movement by speed", None);
+    let w = ui.available_width();
+    let (r, resp) = ui.allocate_exact_size(vec2(w, TALL), Sense::hover());
+    tile(ui.painter(), t, r, 12., 0.);
+    let plot = Rect::from_min_max(r.min + vec2(12., 14.), r.max - vec2(12., 24.));
+    let (a, b) = (s.points[0].0, s.points[s.points.len() - 1].0);
+    let top = s.points.iter().map(|p| p.1).fold(1e-9, f32::max) * 1.04;
+    // (Each doubling of the speed is as wide as the next.)
+    let x = |hz: f32| plot.left() + plot.width() * ((hz / a).ln() / (b / a).ln()).clamp(0., 1.);
+    let y = |mm: f32| plot.bottom() - plot.height() * (mm / top).clamp(0., 1.);
+    let at = |hz: f32| {
+        let i = s.points.partition_point(|p| p.0 < hz).clamp(1, s.points.len() - 1);
+        let (p, q) = (s.points[i - 1], s.points[i]);
+        p.1 + (q.1 - p.1) * ((hz - p.0) / (q.0 - p.0).max(1e-6)).clamp(0., 1.)
+    };
+    let id = ui.scope_id().with(("sweep", s.worst.to_bits(), s.points.len()));
+    let now = widgets::now(ui);
+    let since = ui.ctx().data_mut(|d| *d.get_temp_mut_or_insert_with(id, || now));
+    let drawn = widgets::play(ui.ctx(), since, 0.05, 0.7, widgets::ease);
+    let p = ui.painter();
+    let band = Rect::from_min_max(pos2(x(s.tried.0) - 1., plot.top() - 4.), pos2(x(s.tried.1) + 1., plot.bottom()));
+    p.rect_filled(band, 4., alpha(t.accent, 0.14 * drawn));
+    widgets::hline(p, plot.left(), plot.right(), plot.bottom(), t.line2);
+    let end = plot.left() + plot.width() * drawn;
+    let line: Vec<Pos2> = s.points.iter().map(|q| pos2(x(q.0), y(q.1))).filter(|q| q.x <= end).collect();
+    p.add(egui::Shape::line(line, Stroke::new(1.75, t.accent)));
+    // What is pointed at, or else the worst of the speeds it is shaken at.
+    let near = resp.hover_pos().map(|q| a * (b / a).powf(((q.x - plot.left()) / plot.width()).clamp(0., 1.)));
+    let hz = near.unwrap_or(s.worst);
+    let mark = pos2(x(hz), y(at(hz)));
+    if drawn > 0.98 || near.is_some() {
+        p.line_segment([pos2(mark.x, plot.bottom()), mark], Stroke::new(1., t.line2));
+        p.circle(mark, 4., t.accent, Stroke::new(2., t.raised));
+    }
+    let said = format!("{} mm at {} rpm", answers::figures(at(hz) as f64), answers::figures((60. * hz as f64).round()));
+    p.text(head.right_center(), Align2::RIGHT_CENTER, said, sans(12.5, 500), t.text2);
+    let rpm = |hz: f32| format!("{} rpm", answers::figures(((60. * hz as f64) / 10.).round() * 10.));
+    p.text(pos2(plot.left(), r.bottom() - 7.), Align2::LEFT_BOTTOM, rpm(a), sans(11., 500), t.muted);
+    p.text(pos2(plot.right(), r.bottom() - 7.), Align2::RIGHT_BOTTOM, rpm(b), sans(11., 500), t.muted);
 }
 
 /// The readings worth a large figure: two of the group's checks that measure something against
@@ -739,7 +898,7 @@ fn figures_of(b: &Build, reads: &[Read], a: &Answer, part: Option<&str>) -> Vec<
     of.truncate(2);
     if of.is_empty() && a.group == Group::Size {
         let made: Vec<_> = b.parts.iter().filter(|p| !p.reference).collect();
-        let grams: f64 = b.prints.iter().filter_map(|p| p.estimate.as_ref()).map(|e| e.solid).sum();
+        let grams = b.grams();
         let mut add = |label: &str, value: f64, unit: &str| of.push((false, Stat { label: label.into(), value: value as f32, unit: unit.into(), sub: "No limit set".into(), bad: false }));
         if grams > 0. {
             add("Weight, solid", grams, "g");

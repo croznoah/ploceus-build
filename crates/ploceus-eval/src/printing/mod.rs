@@ -51,6 +51,8 @@ pub enum How {
 #[derive(Clone, Debug)]
 pub struct PartPrint {
     pub part: String,
+    /// How its first line starts, for a fix that writes it anew ([`PartModel::opening`]).
+    pub(crate) opening: String,
     pub how: How,
     /// The side down.
     pub side: String,
@@ -100,9 +102,9 @@ pub(crate) fn reset() {
     LOADS.with(|l| l.borrow_mut().clear());
 }
 
-/// The material a made part prints in: its own, else the printer's.
+/// The material a made part prints in: its own, else the printer's (empty when neither says).
 pub fn material_of(pm: &PartModel, p: &Printer) -> String {
-    pm.material.clone().unwrap_or_else(|| p.material.clone())
+    pm.material.clone().or_else(|| p.material.clone()).unwrap_or_default()
 }
 
 /// The printer and material's limits for the analysis.
@@ -324,7 +326,7 @@ pub(crate) fn part_print(pm: &PartModel, loads: &[LoadCase], seed: Option<&Mesh>
         mass::estimate(mp.volume, flat, (mp.area - flat).max(0.0), p.nozzle, p.layer, m.density, &r)
     });
     let along = if ps.is_empty() { Vec::new() } else { SIDES.iter().filter(|s| across(&ps, s) < 0.25).map(|s| s.to_string()).collect() };
-    Some(PartPrint { part: pm.name.clone(), how, side, analysis, sides, small_feet, strength, along, material, estimate })
+    Some(PartPrint { part: pm.name.clone(), opening: pm.opening(), how, side, analysis, sides, small_feet, strength, along, material, estimate })
 }
 
 /// The infill inside a printed part's walls; `None` for one that is solid (metal, 100% infill, or
@@ -498,7 +500,7 @@ fn flat_of_its_own(pm: &PartModel, pp: &PartPrint) -> Option<String> {
 /// The fix for a part's printability warning: turn it where that helps, else the shape fix.
 fn fix_for(pp: &PartPrint, shape: &str) -> String {
     match better_side(pp) {
-        Some((side, sup)) => format!("print it on its {side} side, `part {} print: {side} {{` ({} mm² of support there), or {shape}", pp.part, r1(sup)),
+        Some((side, sup)) => format!("print it on its {side} side, `{} print: {side} {{` ({} mm² of support there), or {shape}", pp.opening, r1(sup)),
         None => shape.to_string(),
     }
 }
@@ -522,7 +524,7 @@ fn brace(ev: &mut Ev, i: usize, pp: &PartPrint, issue: &analyse::Issue, s: &Sett
         k += 1;
     }
     let line = format!("{name} = chamfer edges({}, {wall}) {size}", issue.face);
-    let (f, d) = ploceus_lang::parser::parse(&format!("part {} {{\n  {line}\n}}\n", pp.part));
+    let (f, d) = ploceus_lang::parser::parse(&format!("part {} material PLA {{\n  {line}\n}}\n", pp.part));
     if !d.is_empty() {
         return None;
     }
@@ -550,7 +552,7 @@ fn brace(ev: &mut Ev, i: usize, pp: &PartPrint, issue: &analyse::Issue, s: &Sett
 /// are the parts' meshes (as `checks::use_notes` made them), in `ev.parts` order.
 pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Option<Mesh>]) {
     let p = model.printer.clone();
-    let printed: Vec<usize> = (0..ev.parts.len()).filter(|&i| !ev.parts[i].reference && !ev.parts[i].fixed && ev.parts[i].body.is_some()).collect();
+    let printed: Vec<usize> = (0..ev.parts.len()).filter(|&i| !ev.parts[i].reference && !ev.parts[i].fixed && ev.parts[i].body.is_some() && crate::material::is_printed(&ev.parts[i])).collect();
     // (One after another: the analyses are kept on this thread, for the checks that read them.)
     let prints: Vec<(usize, PartPrint)> = printed.into_iter().filter_map(|i| Some((i, part_print(&ev.parts[i], &model.loads, meshes.get(i).and_then(|m| m.as_ref()))?))).collect();
     // A problem kept with an `accept` line is not read for its fix: none is tried out.
@@ -614,7 +616,7 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 let own = flat_of_its_own(&ev.parts[*i], pp);
                 let leans = own.is_some();
                 let shape = if let Some(f) = own {
-                    format!("it is only modelled leaning: `part {} print: {f} {{` lays that flat face on the bed, where it needs no support", pp.part)
+                    format!("it is only modelled leaning: `{} print: {f} {{` lays that flat face on the bed, where it needs no support", pp.opening)
                 } else if braces.is_empty() && rests {
                     format!("it lies on a round: cut a flat across its {} side, deep enough that the slope beside the flat is 45 degrees or steeper (0.15 of the round's diameter), which also gives it a foot on the bed", pp.side)
                 } else if braces.is_empty() {
@@ -676,7 +678,7 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                     // On a tie the side earlier in `SIDES` (as modelled first): `max_by` keeps the last.
                     .collect::<Vec<_>>().into_iter().rev().max_by(|x, y| x.1.total_cmp(&y.1));
                 let fix = match wide {
-                    Some((side, c, _)) => format!("print it on its {side} side, `part {} print: {side} {{` ({} mm² on the bed), or widen its foot; a brim in the slicer also helps", pp.part, r1(c)),
+                    Some((side, c, _)) => format!("print it on its {side} side, `{} print: {side} {{` ({} mm² on the bed), or widen its foot; a brim in the slicer also helps", pp.opening, r1(c)),
                     None => "widen its foot (a flange or a flat on the bottom), or add a brim in the slicer".to_string(),
                 };
                 diags.push(
@@ -700,7 +702,7 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                     diags.push(
                         Diag::warning("W0757", format!("fit hole `{}.{}` was sized {} (as modelled), but `print: auto` lays `{}` on its {} side, where it prints {}: it comes out the wrong size", pm.name, f.name, word(was), pm.name, pp.side, word(now)), span)
                             .path(format!("{}.{}", pm.name, f.name))
-                            .fix(format!("write the side it picked, `part {} print: {} {{`, so the hole is sized for the way it prints", pm.name, pp.side)),
+                            .fix(format!("write the side it picked, `{} print: {} {{`, so the hole is sized for the way it prints", pp.opening, pp.side)),
                     );
                 }
             }
@@ -720,7 +722,7 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                     diags.push(
                         Diag::warning("W0758", format!("hole `{}.{}` was pointed for printing as modelled (+z up), but `print: auto` lays `{}` on its {} side: as it prints its point is not on top", pm.name, f.name, pm.name, pp.side), span)
                             .path(format!("{}.{}", pm.name, f.name))
-                            .fix(format!("write the side it picked, `part {} print: {} {{`, so the hole is pointed up as it prints", pm.name, pp.side)),
+                            .fix(format!("write the side it picked, `{} print: {} {{`, so the hole is pointed up as it prints", pp.opening, pp.side)),
                     );
                 }
             }
@@ -822,7 +824,7 @@ fn slot_bridge_fix(ev: &Ev, i: usize, pp: &PartPrint, issue: &analyse::Issue, jo
     let turn = match side {
         // Said already by the fix's start.
         Some((x, _)) if better_side(pp).is_some_and(|b| b.0 == x) => format!("print the part on its {x} side as above, where `{feature}` stands upright; or "),
-        Some((x, sup)) => format!("print the part on its {x} side, where `{feature}` stands upright (`part {} print: {x} {{`, {} mm² of support there); or ", pm.name, r1(sup)),
+        Some((x, sup)) => format!("print the part on its {x} side, where `{feature}` stands upright (`{} print: {x} {{`, {} mm² of support there); or ", pp.opening, r1(sup)),
         None => String::new(),
     };
     // The wall the slot is cut in, and the side that stands the slot upright through it.
@@ -838,7 +840,7 @@ fn slot_bridge_fix(ev: &Ev, i: usize, pp: &PartPrint, issue: &analyse::Issue, jo
         (Some(w), Some(z)) => {
             let k = (0..3).max_by(|a, b| z[*a].abs().total_cmp(&z[*b].abs())).unwrap_or(2);
             let side = format!("-{}", ["x", "y", "z"][k]);
-            format!("split `{w}` (with `{feature}`) into a part of its own lying on its {side} side, so `{feature}` is a vertical through-cut (`part {}_{w} print: {side} {{ … }}`, and `{}_{w} with {}` in the assembly); or ", pm.name, pm.name, pm.name)
+            format!("split `{w}` (with `{feature}`) into a part of its own lying on its {side} side, so `{feature}` is a vertical through-cut (`{} print: {side} {{ … }}`, and `{}_{w} with {}` in the assembly); or ", pp.opening.replacen(&pm.name, &format!("{}_{w}", pm.name), 1), pm.name, pm.name)
         }
         _ => "split the wall it is cut in into a part of its own lying so the slot is a vertical through-cut; or ".to_string(),
     };
@@ -996,7 +998,7 @@ fn judge(pm: &PartModel, pp: &PartPrint, body: &ploceus_kernel::Body, trees: &[(
 
 /// A feature line parsed as part `part`'s.
 fn feature_line(part: &str, line: &str) -> Option<ploceus_lang::ast::Feature> {
-    let (f, d) = ploceus_lang::parser::parse(&format!("part {part} {{\n  {line}\n}}\n"));
+    let (f, d) = ploceus_lang::parser::parse(&format!("part {part} material PLA {{\n  {line}\n}}\n"));
     if !d.is_empty() {
         return None;
     }
@@ -1358,6 +1360,10 @@ pub(crate) fn check_printable(parts: &[&PartModel], loads: &[LoadCase]) -> (bool
     let mut bad = Vec::new();
     let mut good = Vec::new();
     for pm in parts {
+        if let Some(why) = not_printed(pm) {
+            bad.push(why);
+            continue;
+        }
         let Some(pp) = part_print(pm, loads, None) else {
             bad.push(format!("`{}` did not build", pm.name));
             continue;
@@ -1379,15 +1385,24 @@ pub(crate) fn check_printable(parts: &[&PartModel], loads: &[LoadCase]) -> (bool
     if bad.is_empty() { (true, good.join(", ")) } else { (false, bad.join("; ")) }
 }
 
+/// What to say of a part that is not printed where printing is asked about.
+fn not_printed(pm: &PartModel) -> Option<String> {
+    let o = crate::material::of(pm).filter(|o| o.made != crate::material::Made::Printed)?;
+    Some(format!("`{}` is {} ({}), not printed: ask `makeable({})`, or say `made: printed` on it if it is", pm.name, o.made.word(), o.row.name, pm.name))
+}
+
 /// A measure for `check`: `overhang_area(part)` (mm² needing support), `printed_mass(part)`
 /// and `filament(part)` (mm).
 pub(crate) fn measure(name: &str, pm: &PartModel, loads: &[LoadCase]) -> Result<(f64, ploceus_lang::units::Dim), String> {
     use ploceus_lang::units::Dim;
+    if let Some(why) = not_printed(pm) {
+        return Err(why);
+    }
     let pp = part_print(pm, loads, None).ok_or_else(|| format!("`{}` did not build", pm.name))?;
     match name {
         "overhang_area" => Ok((pp.analysis.support, Dim::AREA)),
         "printed_mass" | "filament" => {
-            let e = pp.estimate.ok_or_else(|| format!("`{}` is made of `{}`, whose density Ploceus does not know", pm.name, pp.material))?;
+            let e = pp.estimate.ok_or_else(|| crate::material::untold(pm))?;
             Ok(if name == "printed_mass" { (e.printed * 1e-6, Dim::MASS) } else { (e.length * 1000.0, Dim::LENGTH) })
         }
         _ => Err(format!("`{name}` is not a printing measure")),
@@ -1410,7 +1425,7 @@ pub(crate) fn measure_note(name: &str, pm: &PartModel) -> String {
 fn uses_printing(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Call { callee, args } => {
-            matches!(&callee.kind, ExprKind::Name(n) if n == "printable" || n == "fits_bed" || n == "stackup" || n == "stackup_rss" || MEASURES.contains(&n.as_str())) || args.iter().any(|a| uses_printing(&a.value))
+            matches!(&callee.kind, ExprKind::Name(n) if n == "printable" || n == "fits_bed" || n == "stackup" || n == "stackup_rss" || n == "makeable" || MEASURES.contains(&n.as_str())) || args.iter().any(|a| uses_printing(&a.value))
         }
         ExprKind::Binary { lhs, rhs, .. } => uses_printing(lhs) || uses_printing(rhs),
         _ => false,
@@ -1419,9 +1434,9 @@ fn uses_printing(e: &Expr) -> bool {
 
 /// Checks that use the printing measures were run as their lines came, before the loads were
 /// read: run them again now, so an automatic orientation weighs the load paths the same way
-/// as the note does.
+/// as the note does. So were those that read how exact a part is made (`tolerance …`).
 fn recheck(ev: &mut Ev, file: &File, model: &mut Model) {
-    if model.loads.iter().all(|c| c.loads.is_empty()) {
+    if model.loads.iter().all(|c| c.loads.is_empty()) && ev.precise.is_empty() {
         return;
     }
     LOADS.with(|l| *l.borrow_mut() = model.loads.clone());

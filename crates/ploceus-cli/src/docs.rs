@@ -10,6 +10,8 @@ pub const TOPICS: &[(&str, &str)] = &[
     ("assembly", "joints, mates (`on`, `align`, `mate`), hardware, bill of materials"),
     ("checks", "check and require lines"),
     ("sims", "loads, supports, load cases, strength checks; heat, air, water, motion"),
+    ("materials", "every material by name, giving your own, how a part is made (`made: machined`)"),
+    ("tolerances", "how exact: fits (`H7`), limits, `datum`s, shape and position, surface `finish`, the drawing"),
     ("printing", "`printer { }`, the side a part prints on, fits, mass and filament"),
     ("params", "units, params and lets, `variant`s"),
     ("freeform", "splines, revolve, loft, sweep, draft, threads, bend/twist/bulge/pinch, wrapped text, textures"),
@@ -31,12 +33,80 @@ pub fn topic(name: &str) -> String {
         "colours" | "colors" => crate::view::colours_doc().to_string(),
         "freeform" | "loft" | "sweep" | "revolve" | "spline" | "sculpt" => FREEFORM.to_string(),
         "params" | "units" | "variant" | "variants" | "param" => PARAMS.to_string(),
+        "materials" | "material" | "making" | "machining" | "machined" | "sheet" | "moulding" | "casting" | "metal" => materials(),
+        "tolerances" | "tolerance" | "datum" | "datums" | "finish" | "fit" | "drawing" | "drawings" => tolerances().to_string(),
         "edit" | "edits" => EDIT.to_string(),
         "assemblies" | "mates" | "joints" => crate::docs_text("assembly").to_string(),
         "topics" => listing(),
         other => crate::docs_text(other).to_string(),
     }
 }
+
+/// The skill the agent loads is the topic too: one text to keep right.
+fn tolerances() -> &'static str {
+    let all = include_str!("../../../agent-eval/kit/skills/ploceus-drawings/SKILL.md");
+    all.splitn(3, "---\n").nth(2).unwrap_or(all).trim_start()
+}
+
+/// The materials there are, and how to say one.
+fn materials() -> String {
+    use ploceus_eval::material::{Class, Made, Material, all};
+    let mut o = String::from(MATERIALS);
+    o += "THE TABLE (yield in MPa, stiffness in GPa, weight in g/cm3, the warmest it is used)\n";
+    let row = |m: &Material| {
+        let n = |x: f64| format!("{:.*}", if x < 10.0 { 1 } else { 0 }, x);
+        // (Wood along its grain, as it is sold.)
+        let (e, y) = if m.grain == ploceus_eval::material::Grain::Along { (m.e_z, m.tensile_z) } else { (m.e_xy, m.yield_xy) };
+        format!("  {:<18} {:<32} {:>5} MPa {:>6} GPa {:>5} {:>4.0} C\n", m.word(), m.name, n(y), if e < 100.0 { format!("{:.3}", e / 1000.0) } else { n(e / 1000.0) }, format!("{:.2}", m.density), m.warm.1)
+    };
+    for c in Class::ALL {
+        let of: Vec<_> = all().filter(|m| m.class == c && m.made != Made::Printed).collect();
+        if !of.is_empty() {
+            o += &format!("{}{}\n", c.title(), if c == Class::Rubber { " (MPa: stretched by a third)" } else { "" });
+            of.iter().for_each(|m| o += &row(m));
+        }
+    }
+    o += "Printed, along the layers (across them weaker)\n";
+    all().filter(|m| m.made == Made::Printed).for_each(|m| o += &row(m));
+    o
+}
+
+pub const MATERIALS: &str = "\
+MATERIALS
+  part arm material al6061 { … }          // weight, strength, heat and making all follow it
+  material my_alloy from al6061 { yield: 310 MPa }        // your own, from one of the table
+  material ash { kind: wood, density: 0.67 g/cm3, E: 12 GPa, E_across: 1.2 GPa,
+                 strength: 103 MPa, strength_across: 6.5 MPa }                     // or from nothing
+  It takes density, E, yield, strength, fatigue, shear, poisson, elongation, softening, service,
+  expansion, conductivity, specific_heat, friction, bend, k_factor, E_across, strength_across,
+  kind, made, from.
+  Give what you have a source for; a check that needs more says what is missing.
+  part shelf material oak grain: x { … }  // wood is strong along its grain, weak across: say which way
+  arm.material.yield, material(al6061).E  // as values in checks
+  Every part has one: its own, or the printer's (`printer { material: PETG }`), else E0622. Only
+  a `reference` or `fixed` part may leave it out.
+  include \"arm.step\" material al6061      // for each part of a file that names none (or `reference`)
+HOW A PART IS MADE
+  part arm material al6061 made: machined { … }
+  machined   cutters reach every face, inside corners rounded, holes a drill makes, walls that stand
+  sheet      one thickness, bends no tighter than the metal takes, holes clear of the bends
+  cut        flat sheet, cut straight through: holes and strips wide enough
+  moulded    draft, even walls, nothing caught in the mould (cast: the same for metal)
+  printed    layers, supports, the bed: `ploceus docs printing`
+  Without `made:` it is made the material's usual way, and what would be in the way is only a note;
+  with it, a warning (W0760 to W0772, each with its fix). Infill, layers and supports are for
+  printed parts only.
+  check makeable(arm, lid)                // nothing in the way of making them so
+  check setups(arm) <= 2                  // how many ways up a machine has to hold it
+FLAT PATTERNS
+  A `sheet` or `cut` part is also laid flat, read off the finished shape: its outline, what is cut
+  through, and a line where it bends. `ploceus build x.weave --dxf dir` writes one per part, mm,
+  layers CUT, BEND_UP, BEND_DOWN; `ploceus drawing` adds a sheet with a table of the bends.
+  What is not cut through (a thread, a countersink) is named as left for after cutting.
+  check flat_length(arm) <= 300 mm        // the longer side of the blank; flat_width the shorter
+  tolerance arm.bore H7                   // how exact it has to be: `ploceus docs tolerances`
+  A bend uses up 90 deg x (r + k_factor x t); a shop that measured its own gives `k_factor: 0.42`.
+";
 
 /// The topic list.
 pub fn listing() -> String {
@@ -63,8 +133,8 @@ LOADS, SUPPORTS AND STRENGTH (structural boundary conditions, not print supports
   check safety_factor(bracket, case: lean) >= 2
   also buckling, fatigue(p, cycles: N), creep(p, for: 1 year), snap_strain(p.hook),
   hinge_strain(p.f, angle: …), pullout(p.screws), strip_torque, bearing(p.holes, load: …, toward: …)
-  `ploceus docs sims`: shaking (natural_frequency), strength when hot (heat_safety), bending far and
-  rubber (flex), parts screwed or glued together (assembly_safety), what can go (spare_material)
+  `ploceus docs sims`: shaking (natural_frequency, shake_safety), strength when hot (heat_safety),
+  bending far and rubber (flex), parts screwed or glued together (assembly_safety), welds (weld_safety), what can go (spare_material)
   `fine: true` on a check (or `ploceus build --sim fine`) runs fine FEA: up to 20 s per part and
   case, each run named on stderr. A load `at` a point is spread over a patch about one element
   across (the note gives it): the stress right under it is that patch's; `on` a face is exact.
@@ -163,6 +233,24 @@ mod tests {
         assert!(tokens(&k) <= 9000, "system.md is {} tokens", tokens(&k));
     }
 
+    /// The designs the tolerance text shows build as they stand, with nothing to warn of.
+    #[test]
+    fn the_tolerance_examples_build_clean() {
+        let doc = topic("tolerances");
+        assert!(doc.starts_with("# How exact"), "{}", &doc[..60]);
+        let shown: Vec<&str> = doc.split("```weave\n").skip(1).map(|x| x.split("```").next().unwrap()).collect();
+        assert_eq!(shown.len(), 2);
+        for src in shown {
+            let m = ploceus_eval::evaluate(src);
+            let bad: Vec<_> = m.diags.iter().filter(|d| d.code.starts_with(['E', 'W'])).collect();
+            assert!(bad.is_empty() && m.precise.len() > 7 && m.checks.iter().all(|c| c.pass == Some(true)), "{bad:?}");
+        }
+        // Every kind of tolerance there is, is in it.
+        for k in ploceus_eval::precision::Kind::ALL {
+            assert!(doc.contains(&format!("`{}", k.word())), "{} is not taught", k.word());
+        }
+    }
+
     /// Each recent area is reachable from the core reference: a word of it there, a pointer to
     /// its topic, and the topic itself teaching that word.
     #[test]
@@ -173,9 +261,13 @@ mod tests {
             ("load", "sims"),
             ("fixed", "sims"),
             ("loadcase", "sims"),
+            ("weld", "sims"),
             ("temperature", "sims"),
             ("printer", "printing"),
             ("print:", "printing"),
+            ("made:", "materials"),
+            ("tolerance", "tolerances"),
+            ("datum", "tolerances"),
             ("variant", "params"),
             ("mate", "assembly"),
             ("hinge", "assembly"),

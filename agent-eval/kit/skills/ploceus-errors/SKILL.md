@@ -63,7 +63,7 @@ A face keeps its name when later features trim it or merge it with a flush neigh
 | E0630, E0631 | a `variant` sets a name that is not a param (or is a `let`); two variants with one name | set params only; the error is on the variant's line. A variant value outside the range is E0401 |
 | E0640–E0643, W0640 | a load line with the wrong kind of amount (a pressure in `load`), a face the part does not have left, a point far from every part, a direction that is not one, a load case named twice (or `main`, the name of the lines outside any `loadcase`), two `gravity` lines in one case; loads with nothing `fixed` | follow the fix line; faces are named as anywhere else, and the error says which way each points |
 | E0644, W0644 | `cycles` that is not a count or `for` that is not a time on a load line; a sharp inside corner where a loaded part's section steps, raising the stress by Kt | `cycles: 10000`, `for: 1 year`; add the fillet line the fix gives as the part's last line |
-| W0645 | a load on the faces that are `fixed`: it goes straight into what holds the part | hold it where it is screwed or clamped, load the face that is pushed on |
+| W0647 | a load on the faces that are `fixed`: it goes straight into what holds the part | hold it where it is screwed or clamped, load the face that is pushed on |
 | E0505 | `pocket` without `on` | pockets are cut into a face |
 | E0507 | cut without depth | add `depth:`, `through` or `through wall` |
 | E0509 | add without height | add `h:` or `up_to <face>` |
@@ -155,6 +155,8 @@ A face keeps its name when later features trim it or merge it with a flush neigh
 | W0602 | lettering shallower than one printed layer | make `h:` at least the layer height |
 | E0907 | warning: `draft` on a shape that cannot take one yet (a revolve, sphere, hole, component, sweep; or placed `along`) | leave out the draft, or build the shape as a loft |
 | E0657, W0653 | a rib's draft so steep its sides meet before the tip (E0657), or leave the tip under the minimum wall (W0653) | the `draft` angle in the fix line, `draft auto`, or a thicker `t:` |
+| E0646 | a `datum`, `tolerance` or `finish` line that cannot be read or meant (a hole given a shaft's fit, a datum not there) | the line the fix gives; see `ploceus-drawings` |
+| W0773, W0646 | a tolerance or finish finer than the way the part is made holds; W0646 for a printed part | loosen it to what the fix gives; a printed hole takes `fit: slide` instead |
 | E09xx | warning: written correctly but not built yet | tell the user; the part is built without it |
 
 # Not built yet

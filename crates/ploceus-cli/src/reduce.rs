@@ -1095,7 +1095,7 @@ mod tests {
 
     #[test]
     fn statements_take_blocks_and_continuation_lines_whole() {
-        let l = lines("design t\nparam w = 4\npart a {\n  b = box(w, 2,\n    h: 3)\n  c = fillet b.top.edges 1\n    at {x: 1}\n}\ncheck width(a) > 1");
+        let l = lines("design t\nparam w = 4\npart a material PLA {\n  b = box(w, 2,\n    h: 3)\n  c = fillet b.top.edges 1\n    at {x: 1}\n}\ncheck width(a) > 1");
         assert_eq!(statements(&l, 0, l.len()), vec![(0, 1), (1, 2), (2, 8), (8, 9)]);
         assert_eq!(statements(&l, 3, 7), vec![(3, 5), (5, 7)]);
     }

@@ -89,7 +89,8 @@ fn a_mass_is_its_weight_beside_a_force() {
 #[test]
 fn materials_have_properties_with_units() {
     all_pass(
-        "require material(PETG).yield == 45 MPa\n\
+        "part a material PLA { b = box(5, 5, h: 5) }\n\
+         require material(PETG).yield == 45 MPa\n\
          require material(PETG).E == 2 GPa\n\
          require material(PLA).density == 1.24 g/cm3\n\
          require material(ABS).softening == 95 degC\n\
@@ -113,7 +114,7 @@ fn materials_have_properties_with_units() {
     assert!(r.contains("no `.yeild`") && r.contains("`.yield`"), "{r}");
     let m2 = evaluate("let a = material(PETG).yeld\n");
     assert!(rendered(&m2, "let a = material(PETG).yeld\n").contains("did you mean `.yield`?"));
-    assert!(r.contains("no properties for the material `unobtanium`"), "{r}");
+    assert!(r.contains("`unobtanium` is not a material Ploceus knows"), "{r}");
 }
 
 #[test]
@@ -122,16 +123,14 @@ fn mass_measures_the_solid_in_its_material() {
     let m = all_pass("part cube material PLA {\n  b = box(10, 10, h: 10)\n}\ncheck mass(cube) == 1.24 g\ncheck mass(cube) < 2\n");
     assert!(m.checks[0].detail.contains("1.24 g (PLA, solid as modelled)"), "{:?}", m.checks[0]);
     all_pass("printer { material: PETG }\npart cube {\n  b = box(10, 10, h: 10)\n}\ncheck mass(cube) == 1.27 g\n");
-    let m = all_pass("part cube {\n  b = box(10, 10, h: 10)\n}\ncheck mass(cube) == 1.24 g\n");
-    assert!(m.checks[0].detail.contains("PLA assumed"), "{:?}", m.checks[0]);
     // A mass compared with a length says what to compare it with.
-    let m = evaluate("part cube {\n  b = box(10, 10, h: 10)\n}\ncheck mass(cube) <= 5 mm\n");
+    let m = evaluate("part cube material PLA {\n  b = box(10, 10, h: 10)\n}\ncheck mass(cube) <= 5 mm\n");
     assert!(m.checks[0].detail.contains("compare it with a mass (g, kg)"), "{:?}", m.checks[0]);
 }
 
 #[test]
 fn quantities_print_in_their_units() {
-    let src = "param p = 0.2 MPa\nparam t = 2 N*m\nparam w = 300 g\nparam hot = 60 degC\npart a {\n  b = box(10, 10, h: 10)\n}\n";
+    let src = "param p = 0.2 MPa\nparam t = 2 N*m\nparam w = 300 g\nparam hot = 60 degC\npart a material PLA {\n  b = box(10, 10, h: 10)\n}\n";
     let m = evaluate(src);
     let shown: Vec<String> = m.params.iter().map(|p| format!("{} {}", p.name, p.value)).collect();
     assert_eq!(shown, ["p 0.2 MPa", "t 2 N·m", "w 300 g", "hot 60 °C"], "{shown:?}");

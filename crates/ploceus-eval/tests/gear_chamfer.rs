@@ -19,7 +19,7 @@ fn volume(m: &Model, part: &str) -> f64 {
 #[test]
 fn a_gear_with_many_teeth_takes_its_chamfer() {
     for gear in ["gear(teeth: 72, module: 1, h: 5, chamfer: 0.3)", "gear(teeth: 60, module: 1.5, h: 5, chamfer: 0.4)", "gear(teeth: 144, module: 1, h: 5, chamfer: 0.3)", "gear(teeth: 72, module: 1, h: 5, helix: 20 deg, chamfer: 0.3)"] {
-        let src = format!("part p {{\n  g = {gear}\n}}\n");
+        let src = format!("part p material PLA {{\n  g = {gear}\n}}\n");
         let m = evaluate(&src);
         assert_eq!(m.errors(), 0, "{}", digest(&m, &src, "t.weave"));
         let v = ploceus_kernel::validate(m.parts[0].body.as_ref().unwrap());
@@ -51,7 +51,7 @@ fn a_chamfered_gear_builds_valid_and_prints_without_support() {
 
 #[test]
 fn a_chamfer_too_big_for_the_teeth_is_refused_with_one_that_builds() {
-    let src = "part p {\n  g = gear(teeth: 20, module: 2, h: 8, chamfer: 1.5)\n}\n";
+    let src = "part p material PLA {\n  g = gear(teeth: 20, module: 2, h: 8, chamfer: 1.5)\n}\n";
     let m = evaluate(src);
     let d = m.diags.iter().find(|d| d.code == "E0680").unwrap_or_else(|| panic!("{}", digest(&m, src, "t.weave")));
     let fix = d.fix.clone().unwrap();
@@ -77,7 +77,7 @@ fn meshing_gears_on_the_bed_are_told_to_chamfer_and_the_fix_clears_it() {
 
 #[test]
 fn a_spur_gear_bottom_chamfered_edge_by_edge_builds() {
-    let src = "part p {\n  g = gear(teeth: 20, module: 2, h: 8)\n  foot = chamfer edges(g.bottom, g) 0.4\n}\n";
+    let src = "part p material PLA {\n  g = gear(teeth: 20, module: 2, h: 8)\n  foot = chamfer edges(g.bottom, g) 0.4\n}\n";
     let slow = timing::starved();
     let t = Instant::now();
     let m = evaluate(src);
@@ -88,7 +88,7 @@ fn a_spur_gear_bottom_chamfered_edge_by_edge_builds() {
     assert!(v.problems.is_empty(), "{:?}", v.problems);
     // About the outline's length L times c²/2 (Steiner; the corners move it a little). L from
     // the plain prism: its sides' area is L h.
-    let plain = evaluate("part p {\n  g = gear(teeth: 20, module: 2, h: 8)\n}\n");
+    let plain = evaluate("part p material PLA {\n  g = gear(teeth: 20, module: 2, h: 8)\n}\n");
     let mp = ploceus_kernel::mass_props(plain.parts[0].body.as_ref().unwrap());
     let len = (mp.area - 2.0 * mp.volume / 8.0) / 8.0;
     let cut = mp.volume - volume(&m, "p");
@@ -100,12 +100,12 @@ fn a_spur_gear_bottom_chamfered_edge_by_edge_builds() {
 #[test]
 fn a_round_along_spur_gear_teeth_builds_valid() {
     // The whole bottom outline in one rolling-ball band: tips, flanks and roots.
-    let src = "part pinion {\n  g = gear(teeth: 20, module: 2, h: 8)\n  foot = fillet edges(g.bottom, g) 0.4\n}\n";
+    let src = "part pinion material PLA {\n  g = gear(teeth: 20, module: 2, h: 8)\n  foot = fillet edges(g.bottom, g) 0.4\n}\n";
     let m = ploceus_eval::evaluate(src);
     let d = digest(&m, src, "t.weave");
     assert_eq!(m.errors(), 0, "{d}");
     assert!(d.contains("the solids are valid"), "{d}");
-    let plain = volume(&ploceus_eval::evaluate("part pinion {\n  g = gear(teeth: 20, module: 2, h: 8)\n}\n"), "pinion");
+    let plain = volume(&ploceus_eval::evaluate("part pinion material PLA {\n  g = gear(teeth: 20, module: 2, h: 8)\n}\n"), "pinion");
     let took = plain - volume(&m, "pinion");
     // The round of a convex edge lies within its chamfer: (1 - pi/4) r^2 per mm of edge, less
     // where the roots are concave; the outline is about 2 pi 20 mm round.
@@ -114,19 +114,19 @@ fn a_round_along_spur_gear_teeth_builds_valid() {
 
 #[test]
 fn a_round_along_helical_gear_teeth_points_to_the_gear_chamfer_and_that_builds() {
-    let src = "part pinion {\n  g = gear(teeth: 20, module: 2, h: 8, helix: 20 deg)\n  foot = fillet edges(g.bottom, g) 0.4\n}\n";
+    let src = "part pinion material PLA {\n  g = gear(teeth: 20, module: 2, h: 8, helix: 20 deg)\n  foot = fillet edges(g.bottom, g) 0.4\n}\n";
     let m = ploceus_eval::evaluate(src);
     let d = m.diags.iter().find(|d| d.code == "E0904").unwrap_or_else(|| panic!("{}", ploceus_eval::digest(&m, src, "t.weave")));
     let fix = d.fix.as_deref().unwrap();
     assert!(fix.contains("helical") && fix.contains("`chamfer: 0.4`") && fix.contains("`g = gear(…)`"), "{fix}");
-    let fixed = "part pinion {\n  g = gear(teeth: 20, module: 2, h: 8, helix: 20 deg, chamfer: 0.4)\n}\n";
+    let fixed = "part pinion material PLA {\n  g = gear(teeth: 20, module: 2, h: 8, helix: 20 deg, chamfer: 0.4)\n}\n";
     let m = ploceus_eval::evaluate(fixed);
     assert_eq!(m.errors(), 0, "{}", ploceus_eval::digest(&m, fixed, "t.weave"));
 }
 
 #[test]
 fn a_round_too_big_for_gear_teeth_is_refused_with_one_that_builds() {
-    let src = "part pinion {\n  g = gear(teeth: 16, module: 1.5, h: 8)\n  r = fillet g.top.edges 1.2\n}\n";
+    let src = "part pinion material PLA {\n  g = gear(teeth: 16, module: 1.5, h: 8)\n  r = fillet g.top.edges 1.2\n}\n";
     let m = ploceus_eval::evaluate(src);
     let d = m.diags.iter().find(|d| d.code == "E0520").unwrap_or_else(|| panic!("{}", ploceus_eval::digest(&m, src, "t.weave")));
     assert!(d.message.contains("does not fit round this outline"), "{}", d.message);
@@ -157,7 +157,7 @@ fn fine_gears_are_offered_a_chamfer_they_take() {
 fn a_gear_chamfered_edge_by_edge_after_its_bore_points_to_the_gear_chamfer() {
     // The bore's rim on the bottom face is not picked, so the outline bevel does not take it;
     // the refusal offers the gear's own chamfer, which builds with the bore.
-    let src = "part pinion {\n  g = gear(teeth: 15, module: 1.5, h: 6)\n  bore = cut hole(d: 5) on g.top through\n  ch = chamfer edges(g.bottom, g) 0.4\n}\n";
+    let src = "part pinion material PLA {\n  g = gear(teeth: 15, module: 1.5, h: 6)\n  bore = cut hole(d: 5) on g.top through\n  ch = chamfer edges(g.bottom, g) 0.4\n}\n";
     let m = evaluate(src);
     let d = m.diags.iter().find(|d| d.code == "E0904").unwrap_or_else(|| panic!("{}", digest(&m, src, "t.weave")));
     let fix = d.fix.as_deref().unwrap();
@@ -174,7 +174,7 @@ fn a_gear_chamfered_edge_by_edge_after_its_bore_points_to_the_gear_chamfer() {
 fn a_helical_gear_chamfered_edge_by_edge_is_quick_and_matches_the_gear_chamfer() {
     // The band and the gear above meet on the cut's own outline: joined there without a
     // boolean, so the twisted flanks are not intersected again (8 s before, about 1 s now).
-    let src = "part p {\n  g = gear(teeth: 12, module: 2, h: 8, helix: 20 deg)\n  ch = chamfer edges(g.bottom, g) 0.5\n}\n";
+    let src = "part p material PLA {\n  g = gear(teeth: 12, module: 2, h: 8, helix: 20 deg)\n  ch = chamfer edges(g.bottom, g) 0.5\n}\n";
     let slow = timing::starved();
     let t = Instant::now();
     let m = evaluate(src);
@@ -182,7 +182,7 @@ fn a_helical_gear_chamfered_edge_by_edge_is_quick_and_matches_the_gear_chamfer()
     assert_eq!(m.errors(), 0, "{}", digest(&m, src, "t.weave"));
     let v = ploceus_kernel::validate(m.parts[0].body.as_ref().unwrap());
     assert!(v.problems.is_empty(), "{:?}", v.problems);
-    let own = evaluate("part p {\n  g = gear(teeth: 12, module: 2, h: 8, helix: 20 deg, chamfer: 0.5)\n}\n");
+    let own = evaluate("part p material PLA {\n  g = gear(teeth: 12, module: 2, h: 8, helix: 20 deg, chamfer: 0.5)\n}\n");
     let (a, b) = (volume(&m, "p"), volume(&own, "p"));
     assert!((a - b).abs() < 0.05, "edge by edge {a} against the gear's own {b}");
     assert!((ms as f64) < timing::scale(4000.0, slow), "{ms} ms");
@@ -194,12 +194,12 @@ fn a_round_on_part_of_a_spur_gear_outline_ends_on_the_flanks() {
     // there (`blend_end`), so it ends where its surface leaves the tooth through the flank
     // (it was refused as unbuilt, with the whole outline as the fix). It takes less than the
     // whole outline's round and more than nothing; the whole outline still builds.
-    let src = "part pinion {\n  g = gear(teeth: 18, module: 2, h: 8)\n  r = fillet edges(g.top, g.tip) 0.5\n}\n";
+    let src = "part pinion material PLA {\n  g = gear(teeth: 18, module: 2, h: 8)\n  r = fillet edges(g.top, g.tip) 0.5\n}\n";
     let m = ploceus_eval::evaluate(src);
     assert_eq!(m.errors(), 0, "{}", ploceus_eval::digest(&m, src, "t.weave"));
     let v = ploceus_kernel::validate(m.parts[0].body.as_ref().unwrap());
     assert!(v.problems.is_empty(), "{:?}", v.problems);
-    let bare = ploceus_eval::evaluate("part pinion {\n  g = gear(teeth: 18, module: 2, h: 8)\n}\n");
+    let bare = ploceus_eval::evaluate("part pinion material PLA {\n  g = gear(teeth: 18, module: 2, h: 8)\n}\n");
     let whole = src.replace("edges(g.top, g.tip)", "g.top.edges");
     let mw = ploceus_eval::evaluate(&whole);
     assert_eq!(mw.errors(), 0, "{}", ploceus_eval::digest(&mw, &whole, "t.weave"));
@@ -212,7 +212,7 @@ fn a_round_far_too_big_for_gear_teeth_is_refused_for_its_size() {
     // Past the radius where the moved outline first crosses itself the rounds' corners cannot
     // be followed: still refused for its size, not as unbuilt.
     for r in ["1.9", "2.5"] {
-        let src = format!("part pinion {{\n  g = gear(teeth: 18, module: 2, h: 8)\n  r = fillet g.top.edges {r}\n}}\n");
+        let src = format!("part pinion material PLA {{\n  g = gear(teeth: 18, module: 2, h: 8)\n  r = fillet g.top.edges {r}\n}}\n");
         let m = ploceus_eval::evaluate(&src);
         let d = m.diags.iter().find(|d| d.code == "E0520").unwrap_or_else(|| panic!("{}", ploceus_eval::digest(&m, &src, "t.weave")));
         assert!(d.message.contains("does not fit round this outline"), "{}", d.message);

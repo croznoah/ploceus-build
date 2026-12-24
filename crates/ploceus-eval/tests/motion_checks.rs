@@ -36,7 +36,7 @@ fn block_on_slope(deg: f64, friction: Option<f64>) -> String {
     let f = |p: (f64, f64)| format!("[{:.6}, {:.6}]", p.0, p.1);
     let fr = friction.map(|m| format!(", friction: {m}")).unwrap_or_default();
     format!(
-        "part ramp {{\n  w = polygon([-50, 0], [50, 0], [50, {:.6}], h: 40) at {{x: 0, y: 20, z: 0}} along -y\n}}\npart block reference {{\n  b = polygon({}, {}, {}, {}, h: 10) at {{x: 0, y: 5, z: 0}} along -y\n}}\ncheck moves(block{fr}) <= 1 mm\n",
+        "part ramp material PLA {{\n  w = polygon([-50, 0], [50, 0], [50, {:.6}], h: 40) at {{x: 0, y: 20, z: 0}} along -y\n}}\npart block reference {{\n  b = polygon({}, {}, {}, {}, h: 10) at {{x: 0, y: 5, z: 0}} along -y\n}}\ncheck moves(block{fr}) <= 1 mm\n",
         100.0 * t.tan(),
         f(p0),
         f(p1),
@@ -63,7 +63,7 @@ fn a_block_slides_past_the_friction_angle_and_holds_below_it() {
 #[test]
 fn a_ball_dropped_on_a_tilted_plate_rolls_off_its_low_edge() {
     // The plate falls from z 30 at x = 50 to z 15 at x = -50; the floor's top is z 0.
-    let src = "part floor {\n  f = box(200, 100, h: 5) at {x: 0, y: 0, z: -5}\n}\npart plate {\n  w = polygon([-50, 10], [50, 25], [50, 30], [-50, 15], h: 40) at {x: 0, y: 20, z: 0} along -y\n}\npart ball reference {\n  b = sphere(d: 12) at {x: 20, y: 0, z: 50}\n}\ncheck lands(ball, on: floor)\ncheck lands(ball, on: plate)\n";
+    let src = "part floor material PLA {\n  f = box(200, 100, h: 5) at {x: 0, y: 0, z: -5}\n}\npart plate material PLA {\n  w = polygon([-50, 10], [50, 25], [50, 30], [-50, 15], h: 40) at {x: 0, y: 20, z: 0} along -y\n}\npart ball reference {\n  b = sphere(d: 12) at {x: 20, y: 0, z: 50}\n}\ncheck lands(ball, on: floor)\ncheck lands(ball, on: plate)\n";
     let m = checks(src);
     let (on_floor, on_plate) = (&m.checks[0], &m.checks[1]);
     assert_eq!(on_floor.pass, Some(true), "{on_floor:?}");
@@ -79,7 +79,7 @@ fn a_ball_dropped_on_a_tilted_plate_rolls_off_its_low_edge() {
 /// `back` mm past the back face, with 1 kg hung 1 mm from its end.
 fn peg(board_t: f64, hole_d: f64, peg_d: f64, out: f64, back: f64) -> String {
     format!(
-        "part board reference {{\n  b = box(60, {board_t}, h: 60) at {{x: 0, y: 0, z: 0}}\n  hole = cut cylinder(d: {hole_d}, h: {}) at {{x: 0, y: {}, z: 40}} along +y\n}}\npart peg {{\n  p = cylinder(d: {peg_d}, h: {}) at {{x: 0, y: {}, z: 40}} along +y\n}}\ncheck moves(peg, load: 1 kg, at: {{x: 0, y: {}, z: 40}}) <= 1 mm\n",
+        "part board reference {{\n  b = box(60, {board_t}, h: 60) at {{x: 0, y: 0, z: 0}}\n  hole = cut cylinder(d: {hole_d}, h: {}) at {{x: 0, y: {}, z: 40}} along +y\n}}\npart peg material PLA {{\n  p = cylinder(d: {peg_d}, h: {}) at {{x: 0, y: {}, z: 40}} along +y\n}}\ncheck moves(peg, load: 1 kg, at: {{x: 0, y: {}, z: 40}}) <= 1 mm\n",
         board_t + 10.0,
         -board_t / 2.0 - 5.0,
         board_t + out + back,
@@ -118,7 +118,7 @@ fn tower(second: f64) -> String {
         pts.iter().map(|p| format!("[{:.4}, {:.4}]", p.0, p.1)).collect::<Vec<_>>().join(", ")
     };
     format!(
-        "part tray {{\n  floor = box(60, 40, h: 3) at {{x: 0, y: 0, z: 0}}\n}}\npart tower {{\n  body = box(36, 20, h: 120) at {{x: 0, y: 0, z: 3}}\n  chute = cut box(32, 16, h: 130) at {{x: 0, y: 0, z: -2}}\n  baffle1 = add polygon({}, h: 16) at {{x: 0, y: 8, z: 0}} along -y\n  baffle2 = add polygon({}, h: 16) at {{x: 0, y: 8, z: 0}} along -y\n}}\npart die reference {{\n  d = box(10, 10, h: 10) at {{x: -8, y: 0, z: 105}}\n}}\ncheck lands(die, in: tray)\n",
+        "part tray material PLA {{\n  floor = box(60, 40, h: 3) at {{x: 0, y: 0, z: 0}}\n}}\npart tower material PLA {{\n  body = box(36, 20, h: 120) at {{x: 0, y: 0, z: 3}}\n  chute = cut box(32, 16, h: 130) at {{x: 0, y: 0, z: -2}}\n  baffle1 = add polygon({}, h: 16) at {{x: 0, y: 8, z: 0}} along -y\n  baffle2 = add polygon({}, h: 16) at {{x: 0, y: 8, z: 0}} along -y\n}}\npart die reference {{\n  d = box(10, 10, h: 10) at {{x: -8, y: 0, z: 105}}\n}}\ncheck lands(die, in: tray)\n",
         baffle(-16.5, 2.0, 100.0, 35.0),
         baffle(16.5, -2.0, 70.0, second)
     )
@@ -145,7 +145,7 @@ fn loads_and_mistakes_read_plainly() {
     // Forces in N, or the weight of a mass.
     let m = checks("param a = 5 kg\nrequire a > 49 N\nrequire a < 49.1 N\nrequire 500 g < 5 N\n");
     assert!(m.checks.iter().all(|c| c.pass == Some(true)), "{:?}", m.checks);
-    let base = "part shelf {\n  s = box(40, 40, h: 4) at {x: 0, y: 0, z: 10}\n}\npart post reference {\n  p = box(10, 10, h: 10) at {x: 0, y: 0, z: 0}\n}\n";
+    let base = "part shelf material PLA {\n  s = box(40, 40, h: 4) at {x: 0, y: 0, z: 10}\n}\npart post reference {\n  p = box(10, 10, h: 10) at {x: 0, y: 0, z: 0}\n}\n";
     // Resting flat on a post under its middle: it stays put; a heavy load at its corner tips it.
     let flat = only(&format!("{base}check moves(shelf) <= 0.1 mm\n"));
     assert_eq!(flat.pass, Some(true), "{flat:?}");
@@ -155,7 +155,7 @@ fn loads_and_mistakes_read_plainly() {
     let no_load = only(&format!("{base}check moves(shelf, at: {{x: 19, y: 0, z: 14}}) <= 1 mm\n"));
     assert_eq!(no_load.pass, None);
     assert!(no_load.detail.contains("give the load too"), "{no_load:?}");
-    let sunk = only("part a {\n  b = box(10, 10, h: 10)\n}\npart c reference {\n  d = box(4, 4, h: 4) at {x: 0, y: 0, z: 8}\n}\ncheck lands(c, on: a)\n");
+    let sunk = only("part a material PLA {\n  b = box(10, 10, h: 10)\n}\npart c reference {\n  d = box(4, 4, h: 4) at {x: 0, y: 0, z: 8}\n}\ncheck lands(c, on: a)\n");
     assert_eq!(sunk.pass, None);
     assert!(sunk.detail.contains("overlaps `a.b`"), "{sunk:?}");
     let unknown = only(&format!("{base}check moves(shelf, weight: 2 kg) <= 1 mm\n"));

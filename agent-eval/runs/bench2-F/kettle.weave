@@ -1,7 +1,7 @@
 design kettle "Tea kettle scale study, exterior mockup"
 // Form: a low, full revolved belly; a spout swept up out of the shoulder; one arched handle bridging the lid with daylight beneath.
 // Needs: ~130 mm tall, solid, no cavity/lid mechanism/bore, handle clear of lid and knob, single solid.
-part kettle {
+part kettle material PLA {
   body = revolve(polygon([0, 0], [34, 0], spline([52, 10], [58, 28], [46, 48]), [26, 58], [0, 58]))
   lid = add cylinder(d: 40, h: 6) on body.top
   knob = add sphere(d: 14) on lid.top

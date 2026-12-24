@@ -1,12 +1,15 @@
-//! Printed-material behaviour: the material table every solver reads, and the orthotropic
-//! helper that turns a print up-direction into stiffness and strength along any direction.
+//! What parts are made of: the one material table every check and solver reads (the printed
+//! plastics here, stock, cast, moulded and sheet materials in [`crate::stock`]), and the helper
+//! that gives stiffness and strength along any direction of one that has a grain.
 //!
 //! Units: density g/cm³, moduli and strengths MPa (= N/mm²), strains as fractions (0.03 = 3 %),
 //! temperatures °C, thermal conductivity W/(m·K), specific heat J/(kg·K), CTE 1/K.
 //!
 //! "xy" means along the layers (in the layer plane, along the extrusion roads), "z" means across
 //! the layers (the print's up direction), where the layer bond is the weak link. Printed parts
-//! are modelled as transversely isotropic about the print up-direction.
+//! are modelled as transversely isotropic about the print up-direction. A sheet built of plies
+//! (plywood, carbon fibre) is the same about its thickness, and wood is about its grain, where
+//! "z" is the strong way ([`Grain`]).
 //!
 //! Source classes (each number below is one of these; none is a guaranteed minimum):
 //! - [DS] manufacturer datasheet typical values for 3D-printing filament (Prusament, Polymaker,
@@ -34,6 +37,21 @@ pub struct SnCurve {
     pub sf: f64,
     /// Basquin exponent b (negative).
     pub b: f64,
+    /// Past this many cycles it loses no more (steel), or none if it always does.
+    pub knee: Option<f64>,
+}
+
+impl SnCurve {
+    /// Strength amplitude (MPa) at `cycles`, fully reversed.
+    pub fn at(&self, cycles: f64) -> f64 {
+        self.sf * (2.0 * self.knee.map_or(cycles, |k| cycles.min(k))).dpowf(self.b)
+    }
+    /// The curve through 0.9 of the strength at a thousand cycles and a measured `amplitude` at
+    /// `cycles` (Shigley, *Mechanical Engineering Design*, 6-8).
+    pub fn through(tensile: f64, amplitude: f64, cycles: f64, knee: Option<f64>) -> SnCurve {
+        let b = (amplitude / (0.9 * tensile)).dln() / (cycles / 1e3).dln();
+        SnCurve { sf: amplitude / (2.0 * cycles).dpowf(b), b, knee }
+    }
 }
 
 /// Findley power-law creep: ε(t) = σ/E · (1 + a · f(σ) · t^n), t in hours at 23 °C, with the
@@ -49,10 +67,130 @@ pub struct CreepLaw {
     pub sigma_n: f64,
     /// Creep-rupture slope k: fraction of short-term strength lost per decade of time.
     pub rupture_k: f64,
+    /// Glass, whose cracks grow slowly under a load it carried at first, in place of `rupture_k`:
+    /// its strength goes as t^(-1/n) from the minute it was measured over. `(n, sure)`: `sure` is
+    /// the share of its mean strength that all but a few bear.
+    pub cracks: Option<(f64, f64)>,
+}
+
+impl CreepLaw {
+    /// Hours the short-term strength of what cracks slowly is measured over: a minute.
+    const MEASURED: f64 = 1.0 / 60.0;
+
+    /// The share of its short-term strength left after `hours`.
+    pub fn left(&self, hours: f64) -> f64 {
+        match self.cracks {
+            Some((n, sure)) => sure * (hours / Self::MEASURED).max(1.0).dpowf(-1.0 / n),
+            None => (1.0 - self.rupture_k * (hours.max(crate::creep::T0_HOURS) / crate::creep::T0_HOURS).dlog10()).max(0.0),
+        }
+    }
+
+    /// Hours until `share` of its short-term strength (under 1) breaks it.
+    pub fn lasts(&self, share: f64) -> f64 {
+        match self.cracks {
+            Some((n, sure)) => Self::MEASURED * (share / sure).dpowf(-n),
+            None => crate::creep::T0_HOURS * 10f64.dpowf((1.0 - share) / self.rupture_k),
+        }
+    }
+}
+
+/// What kind of thing a material is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Class {
+    Plastic,
+    Aluminium,
+    Steel,
+    Stainless,
+    /// Brass, copper, titanium, magnesium, zinc.
+    Metal,
+    Wood,
+    Composite,
+    Rubber,
+    /// Glass and porcelain: stiff, and it breaks before it bends.
+    Ceramic,
+}
+
+impl Class {
+    pub const ALL: [Class; 9] = [Class::Aluminium, Class::Steel, Class::Stainless, Class::Metal, Class::Plastic, Class::Wood, Class::Composite, Class::Rubber, Class::Ceramic];
+    pub fn is_metal(self) -> bool {
+        matches!(self, Class::Aluminium | Class::Steel | Class::Stainless | Class::Metal)
+    }
+    /// What a list of them is headed.
+    pub fn title(self) -> &'static str {
+        match self {
+            Class::Plastic => "Plastics",
+            Class::Aluminium => "Aluminium",
+            Class::Steel => "Steel",
+            Class::Stainless => "Stainless steel",
+            Class::Metal => "Other metals",
+            Class::Wood => "Wood",
+            Class::Composite => "Composites",
+            Class::Rubber => "Rubber",
+            Class::Ceramic => "Glass and ceramic",
+        }
+    }
+}
+
+/// How a part is made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Made {
+    /// In layers, on a 3D printer.
+    Printed,
+    /// Cut from a block or bar with rotating tools.
+    Machined,
+    /// Bent from flat sheet.
+    Sheet,
+    /// Cut out of flat sheet, by laser, water jet or router.
+    Cut,
+    /// Injected into a mould.
+    Moulded,
+    /// Poured or injected as metal.
+    Cast,
+}
+
+impl Made {
+    pub const ALL: [Made; 6] = [Made::Machined, Made::Sheet, Made::Cut, Made::Moulded, Made::Cast, Made::Printed];
+    /// As a design writes it: `made: machined`.
+    pub fn word(self) -> &'static str {
+        match self {
+            Made::Printed => "printed",
+            Made::Machined => "machined",
+            Made::Sheet => "sheet",
+            Made::Cut => "cut",
+            Made::Moulded => "moulded",
+            Made::Cast => "cast",
+        }
+    }
+    /// By any of its spellings.
+    pub fn named(word: &str) -> Option<Made> {
+        Some(match word.to_ascii_lowercase().as_str() {
+            "printed" | "print" => Made::Printed,
+            "machined" | "milled" | "turned" | "cnc" => Made::Machined,
+            "sheet" | "bent" | "folded" => Made::Sheet,
+            "cut" | "laser" | "waterjet" | "routed" => Made::Cut,
+            "moulded" | "molded" | "injected" => Made::Moulded,
+            "cast" | "die_cast" | "diecast" => Made::Cast,
+            _ => return None,
+        })
+    }
+}
+
+/// Whether a material is as strong every way, and which way the odd one out runs (`_z` in
+/// [`Material`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Grain {
+    /// The same every way.
+    Even,
+    /// Across the layers of a print: weaker.
+    Layers,
+    /// Through the thickness of a sheet built of plies or fibres: weaker.
+    Sheet,
+    /// Along the grain of wood: stronger.
+    Along,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct PrintedMaterial {
+pub struct Material {
     pub name: &'static str,
     /// Spellings a design may use (compared without case, spaces, `-`, `_` or `+`).
     pub aliases: &'static [&'static str],
@@ -73,9 +211,9 @@ pub struct PrintedMaterial {
     pub elongation_xy: f64,
     /// Elongation at break across the layers (fraction).
     pub elongation_z: f64,
-    /// Glass transition (°C).
+    /// Glass transition (°C); infinite for what has none.
     pub glass_transition: f64,
-    /// Heat deflection temperature at 0.45 MPa (°C).
+    /// Heat deflection temperature at 0.45 MPa (°C); infinite for what has none.
     pub hdt: f64,
     /// Softening (Vicat B / practical) temperature (°C).
     pub softening: f64,
@@ -85,8 +223,9 @@ pub struct PrintedMaterial {
     pub specific_heat: f64,
     /// Linear thermal expansion (1/K), along the layers.
     pub cte: f64,
-    pub fatigue: SnCurve,
-    pub creep: CreepLaw,
+    /// `None`: nothing published that this table trusts.
+    pub fatigue: Option<SnCurve>,
+    pub creep: Option<CreepLaw>,
     /// Dry friction coefficient against itself.
     pub friction: f64,
     /// Strain a snap or flexure can take once (assembly only), along the layers.
@@ -95,15 +234,87 @@ pub struct PrintedMaterial {
     pub strain_repeated: f64,
     /// Where the numbers come from, by group.
     pub sources: &'static str,
+    pub class: Class,
+    /// How parts of it are made unless they say.
+    pub made: Made,
+    pub grain: Grain,
+    /// Shear modulus and strength along the layers, plies or grain (MPa), where measured.
+    pub g_z: Option<f64>,
+    pub shear_z: Option<f64>,
+    /// Contraction across the odd way when pulled along it, where measured.
+    pub poisson_z: Option<f64>,
+    /// How warm it may get: under a light load (0.45 MPa) and a heavy one (1.8 MPa), °C. A
+    /// plastic's heat deflection temperatures; for anything else, and for one that has none, the
+    /// highest it is used at.
+    pub warm: (f64, f64),
+    /// Partly crystalline (nylon, PP, acetal): stays usable above its glass transition.
+    pub semi_crystalline: bool,
+    /// Worn away sliding on itself, dry, mm³/(N·m).
+    pub wear: Option<f64>,
+    /// Breaks without yielding first (cast iron, acrylic, wood): `yield_xy` is what breaks it.
+    pub brittle: bool,
+    /// The same plastic as moulded or as stock, for a printed one that has a row of its own there.
+    pub solid: Option<&'static str>,
+    /// A plastic sold as filament (or resin) as well.
+    pub prints: bool,
+    /// Bent as sheet: the least inside radius, in thicknesses.
+    pub bend: Option<f64>,
+    /// The layer of bent sheet that keeps its length: its share of the thickness from the inside
+    /// (the K-factor). `None`: DIN 6935, by how tight the bend is.
+    pub neutral: Option<f64>,
+    /// A metal that creeps in a warm room (zinc).
+    pub creeps_cold: bool,
 }
+
+/// What the printed plastics have in common.
+const PRINTED: Material = Material {
+    name: "",
+    aliases: &[],
+    density: 0.0,
+    e_xy: 0.0,
+    e_z: 0.0,
+    poisson: 0.35,
+    tensile_xy: 0.0,
+    tensile_z: 0.0,
+    yield_xy: 0.0,
+    elongation_xy: 0.0,
+    elongation_z: 0.0,
+    glass_transition: 0.0,
+    hdt: 0.0,
+    softening: 0.0,
+    thermal_conductivity: 0.2,
+    specific_heat: 1500.0,
+    cte: 0.0,
+    fatigue: None,
+    creep: None,
+    friction: 0.35,
+    strain_single: 0.0,
+    strain_repeated: 0.0,
+    sources: SRC_STD,
+    class: Class::Plastic,
+    made: Made::Printed,
+    grain: Grain::Layers,
+    g_z: None,
+    shear_z: None,
+    poisson_z: None,
+    warm: (0.0, 0.0),
+    semi_crystalline: false,
+    wear: None,
+    brittle: false,
+    solid: None,
+    prints: true,
+    bend: None,
+    neutral: None,
+    creeps_cold: false,
+};
 
 const SRC_STD: &str = "mechanical [DS]; thermal, Poisson, friction [HB]; fatigue and creep [LIT]; snap strains [DG]";
 
 /// The table: the one table of printed materials. `ploceus_eval::material` and `matprops` read
 /// their printed materials (densities, `material(PLA).yield`, …) from here, so a check and a
 /// simulation see the same numbers. Printed at 100 % infill, room temperature, dry (nylon: conditioned at 50 % RH).
-pub const MATERIALS: &[PrintedMaterial] = &[
-    PrintedMaterial {
+pub const MATERIALS: &[Material] = &[
+    Material {
         name: "PLA",
         aliases: &["pla", "plaplus", "pla+"],
         density: 1.24,
@@ -121,14 +332,17 @@ pub const MATERIALS: &[PrintedMaterial] = &[
         thermal_conductivity: 0.13,
         specific_heat: 1800.0,
         cte: 68e-6,
-        fatigue: SnCurve { sf: 60.0, b: -0.085 },
-        creep: CreepLaw { a: 0.08, n: 0.25, sigma_n: 20.0, rupture_k: 0.08 },
+        fatigue: Some(SnCurve { sf: 60.0, b: -0.085, knee: None }),
+        creep: Some(CreepLaw { a: 0.08, n: 0.25, sigma_n: 20.0, rupture_k: 0.08, cracks: None }),
         friction: 0.35,
         strain_single: 0.02,
         strain_repeated: 0.012,
         sources: SRC_STD,
+        warm: (55.0, 52.0),
+        wear: Some(2.0e-4),
+        ..PRINTED
     },
-    PrintedMaterial {
+    Material {
         name: "PETG",
         aliases: &["petg", "pet"],
         density: 1.27,
@@ -146,14 +360,17 @@ pub const MATERIALS: &[PrintedMaterial] = &[
         thermal_conductivity: 0.20,
         specific_heat: 1200.0,
         cte: 60e-6,
-        fatigue: SnCurve { sf: 58.0, b: -0.075 },
-        creep: CreepLaw { a: 0.10, n: 0.25, sigma_n: 19.0, rupture_k: 0.08 },
+        fatigue: Some(SnCurve { sf: 58.0, b: -0.075, knee: None }),
+        creep: Some(CreepLaw { a: 0.10, n: 0.25, sigma_n: 19.0, rupture_k: 0.08, cracks: None }),
         friction: 0.30,
         strain_single: 0.03,
         strain_repeated: 0.02,
         sources: SRC_STD,
+        warm: (70.0, 64.0),
+        wear: Some(1.5e-4),
+        ..PRINTED
     },
-    PrintedMaterial {
+    Material {
         name: "ABS",
         aliases: &["abs"],
         density: 1.04,
@@ -171,14 +388,18 @@ pub const MATERIALS: &[PrintedMaterial] = &[
         thermal_conductivity: 0.17,
         specific_heat: 1400.0,
         cte: 90e-6,
-        fatigue: SnCurve { sf: 48.0, b: -0.08 },
-        creep: CreepLaw { a: 0.10, n: 0.25, sigma_n: 16.0, rupture_k: 0.08 },
+        fatigue: Some(SnCurve { sf: 48.0, b: -0.08, knee: None }),
+        creep: Some(CreepLaw { a: 0.10, n: 0.25, sigma_n: 16.0, rupture_k: 0.08, cracks: None }),
         friction: 0.40,
         strain_single: 0.025,
         strain_repeated: 0.015,
         sources: SRC_STD,
+        warm: (95.0, 88.0),
+        wear: Some(2.5e-4),
+        solid: Some("ABS (moulded)"),
+        ..PRINTED
     },
-    PrintedMaterial {
+    Material {
         name: "ASA",
         aliases: &["asa"],
         density: 1.07,
@@ -196,14 +417,17 @@ pub const MATERIALS: &[PrintedMaterial] = &[
         thermal_conductivity: 0.17,
         specific_heat: 1300.0,
         cte: 95e-6,
-        fatigue: SnCurve { sf: 50.0, b: -0.08 },
-        creep: CreepLaw { a: 0.10, n: 0.25, sigma_n: 17.0, rupture_k: 0.08 },
+        fatigue: Some(SnCurve { sf: 50.0, b: -0.08, knee: None }),
+        creep: Some(CreepLaw { a: 0.10, n: 0.25, sigma_n: 17.0, rupture_k: 0.08, cracks: None }),
         friction: 0.40,
         strain_single: 0.025,
         strain_repeated: 0.015,
         sources: SRC_STD,
+        warm: (95.0, 85.0),
+        wear: Some(2.5e-4),
+        ..PRINTED
     },
-    PrintedMaterial {
+    Material {
         name: "TPU",
         aliases: &["tpu", "flex", "tpe", "tpu95a"],
         density: 1.21,
@@ -223,14 +447,18 @@ pub const MATERIALS: &[PrintedMaterial] = &[
         thermal_conductivity: 0.19,
         specific_heat: 1800.0,
         cte: 160e-6,
-        fatigue: SnCurve { sf: 25.0, b: -0.08 },
-        creep: CreepLaw { a: 0.30, n: 0.20, sigma_n: 4.0, rupture_k: 0.10 },
+        fatigue: Some(SnCurve { sf: 25.0, b: -0.08, knee: None }),
+        creep: Some(CreepLaw { a: 0.30, n: 0.20, sigma_n: 4.0, rupture_k: 0.10, cracks: None }),
         friction: 0.60,
         strain_single: 0.50,
         strain_repeated: 0.30,
         sources: SRC_STD,
+        warm: (80.0, 60.0),
+        wear: Some(1.0e-4),
+        semi_crystalline: true,
+        ..PRINTED
     },
-    PrintedMaterial {
+    Material {
         name: "Nylon PA12",
         aliases: &["pa12", "nylon12", "nylon"],
         density: 1.01,
@@ -248,16 +476,20 @@ pub const MATERIALS: &[PrintedMaterial] = &[
         thermal_conductivity: 0.24,
         specific_heat: 1700.0,
         cte: 100e-6,
-        fatigue: SnCurve { sf: 52.0, b: -0.07 },
-        creep: CreepLaw { a: 0.15, n: 0.25, sigma_n: 15.0, rupture_k: 0.07 },
+        fatigue: Some(SnCurve { sf: 52.0, b: -0.07, knee: None }),
+        creep: Some(CreepLaw { a: 0.15, n: 0.25, sigma_n: 15.0, rupture_k: 0.07, cracks: None }),
         friction: 0.30,
         strain_single: 0.05,
         strain_repeated: 0.03,
         sources: SRC_STD,
+        warm: (140.0, 60.0),
+        wear: Some(2.0e-5),
+        semi_crystalline: true,
+        ..PRINTED
     },
-    PrintedMaterial {
+    Material {
         name: "Nylon PA6",
-        aliases: &["pa6", "pa", "nylon6", "pa66", "nylon66"],
+        aliases: &["pa6", "pa", "nylon6"],
         density: 1.14,
         e_xy: 2000.0,
         e_z: 1700.0,
@@ -273,14 +505,18 @@ pub const MATERIALS: &[PrintedMaterial] = &[
         thermal_conductivity: 0.25,
         specific_heat: 1600.0,
         cte: 85e-6,
-        fatigue: SnCurve { sf: 64.0, b: -0.07 },
-        creep: CreepLaw { a: 0.18, n: 0.25, sigma_n: 18.0, rupture_k: 0.07 },
+        fatigue: Some(SnCurve { sf: 64.0, b: -0.07, knee: None }),
+        creep: Some(CreepLaw { a: 0.18, n: 0.25, sigma_n: 18.0, rupture_k: 0.07, cracks: None }),
         friction: 0.30,
         strain_single: 0.05,
         strain_repeated: 0.03,
         sources: SRC_STD,
+        warm: (160.0, 60.0),
+        wear: Some(1.5e-5),
+        semi_crystalline: true,
+        ..PRINTED
     },
-    PrintedMaterial {
+    Material {
         name: "PLA-CF",
         aliases: &["placf", "placarbon", "placarbonfiber", "placarbonfibre"],
         density: 1.29,
@@ -298,14 +534,17 @@ pub const MATERIALS: &[PrintedMaterial] = &[
         thermal_conductivity: 0.20,
         specific_heat: 1500.0,
         cte: 40e-6,
-        fatigue: SnCurve { sf: 66.0, b: -0.08 },
-        creep: CreepLaw { a: 0.05, n: 0.25, sigma_n: 22.0, rupture_k: 0.07 },
+        fatigue: Some(SnCurve { sf: 66.0, b: -0.08, knee: None }),
+        creep: Some(CreepLaw { a: 0.05, n: 0.25, sigma_n: 22.0, rupture_k: 0.07, cracks: None }),
         friction: 0.30,
         strain_single: 0.012,
         strain_repeated: 0.008,
         sources: SRC_STD,
+        warm: (58.0, 55.0),
+        wear: Some(1.5e-4),
+        ..PRINTED
     },
-    PrintedMaterial {
+    Material {
         name: "PETG-CF",
         aliases: &["petgcf", "petgcarbon", "petgcarbonfiber", "petgcarbonfibre"],
         density: 1.30,
@@ -323,14 +562,17 @@ pub const MATERIALS: &[PrintedMaterial] = &[
         thermal_conductivity: 0.25,
         specific_heat: 1250.0,
         cte: 35e-6,
-        fatigue: SnCurve { sf: 60.0, b: -0.075 },
-        creep: CreepLaw { a: 0.06, n: 0.25, sigma_n: 20.0, rupture_k: 0.07 },
+        fatigue: Some(SnCurve { sf: 60.0, b: -0.075, knee: None }),
+        creep: Some(CreepLaw { a: 0.06, n: 0.25, sigma_n: 20.0, rupture_k: 0.07, cracks: None }),
         friction: 0.30,
         strain_single: 0.015,
         strain_repeated: 0.01,
         sources: SRC_STD,
+        warm: (75.0, 68.0),
+        wear: Some(1.0e-4),
+        ..PRINTED
     },
-    PrintedMaterial {
+    Material {
         name: "PA-CF",
         aliases: &["pacf", "pa12cf", "pa6cf", "nyloncf", "nyloncarbon", "nyloncarbonfiber", "nyloncarbonfibre"],
         density: 1.15,
@@ -348,12 +590,16 @@ pub const MATERIALS: &[PrintedMaterial] = &[
         thermal_conductivity: 0.35,
         specific_heat: 1500.0,
         cte: 25e-6,
-        fatigue: SnCurve { sf: 92.0, b: -0.07 },
-        creep: CreepLaw { a: 0.08, n: 0.25, sigma_n: 30.0, rupture_k: 0.06 },
+        fatigue: Some(SnCurve { sf: 92.0, b: -0.07, knee: None }),
+        creep: Some(CreepLaw { a: 0.08, n: 0.25, sigma_n: 30.0, rupture_k: 0.06, cracks: None }),
         friction: 0.30,
         strain_single: 0.015,
         strain_repeated: 0.01,
         sources: SRC_STD,
+        warm: (170.0, 110.0),
+        wear: Some(8.0e-6),
+        semi_crystalline: true,
+        ..PRINTED
     },
 ];
 
@@ -362,21 +608,36 @@ fn squash(s: &str) -> String {
 }
 
 /// Find a material by name or alias (`"PETG"`, `"pa12"`, `"PLA-CF"`, `"nylon"`).
-pub fn lookup(name: &str) -> Option<&'static PrintedMaterial> {
+pub fn lookup(name: &str) -> Option<&'static Material> {
     let key = squash(name);
     // `pla+` squashes to `pla`, so check exact names before aliases.
-    MATERIALS
-        .iter()
-        .find(|m| squash(m.name) == key)
-        .or_else(|| MATERIALS.iter().find(|m| m.aliases.iter().any(|a| squash(a) == key)))
+    all().find(|m| squash(m.name) == key).or_else(|| all().find(|m| m.aliases.iter().any(|a| squash(a) == key)))
+}
+
+/// Whether `a` and `b` are spellings of one name.
+pub fn same_name(a: &str, b: &str) -> bool {
+    squash(a) == squash(b)
+}
+
+/// Every material: the printed plastics first, then [`crate::stock::STOCK`].
+pub fn all() -> impl Iterator<Item = &'static Material> {
+    MATERIALS.iter().chain(crate::stock::STOCK.iter())
 }
 
 /// All table names, for "did you mean" messages.
 pub fn names() -> Vec<&'static str> {
-    MATERIALS.iter().map(|m| m.name).collect()
+    all().map(|m| m.name).collect()
 }
 
-impl PrintedMaterial {
+impl Material {
+    /// Its name as a design writes it: one word where it has one, with its number; else quoted.
+    pub fn word(&self) -> String {
+        let word = |w: &&str| w.starts_with(|c: char| c.is_ascii_alphabetic()) && w.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        let numbered = |w: &str| w.contains(|c: char| c.is_ascii_digit());
+        let words: Vec<&str> = std::iter::once(self.name).chain(self.aliases.iter().copied()).filter(word).collect();
+        words.iter().find(|w| numbered(w) == numbered(self.name)).or(words.first()).map_or_else(|| format!("\"{}\"", self.name), |w| w.to_string())
+    }
+
     /// Shear modulus in the layer plane (MPa), isotropic relation.
     pub fn g_xy(&self) -> f64 {
         self.e_xy / (2.0 * (1.0 + self.poisson))
@@ -384,27 +645,74 @@ impl PrintedMaterial {
     /// Shear modulus across the layers (MPa). Assumption: isotropic relation on the across-layer
     /// modulus, since printed-part shear data is scarce.
     pub fn g_z(&self) -> f64 {
-        self.e_z / (2.0 * (1.0 + self.poisson))
+        self.g_z.unwrap_or(self.e_z / (2.0 * (1.0 + self.poisson)))
+    }
+    /// How much it narrows across the odd way when pulled along it.
+    pub fn nu_z(&self) -> f64 {
+        self.poisson_z.unwrap_or(self.poisson * self.e_z / self.e_xy)
     }
     /// Interlayer shear strength S (MPa). Assumption: S = Z·X/√(2X² + Z²) (about Z/√2), the
     /// largest value for which Tsai-Hill strength falls steadily from along to across the
     /// layers; measured printed interlayer shear is 0.6–0.75 of Z [LIT].
     pub fn shear_strength_z(&self) -> f64 {
+        if let Some(s) = self.shear_z {
+            return s;
+        }
         let (x, z) = (self.tensile_xy, self.tensile_z);
+        if self.grain == Grain::Even {
+            return x / 3f64.sqrt();
+        }
         z * x / (2.0 * x * x + z * z).sqrt()
     }
     /// Shear strength for thread stripping and pull-out (MPa), from the weaker (across-layer)
     /// tensile strength by von Mises: τ = σ/√3. Conservative for any screw direction.
     pub fn shear_strength(&self) -> f64 {
-        self.tensile_z / 3f64.sqrt()
+        self.shear_z.unwrap_or(self.tensile_z.min(self.tensile_xy) / 3f64.sqrt())
     }
     /// Yield strain along the layers.
     pub fn yield_strain(&self) -> f64 {
         self.yield_xy / self.e_xy
     }
     /// Fatigue strength amplitude (MPa) at `cycles`, fully reversed, along the layers.
+    /// NaN for a material with no fatigue data.
     pub fn fatigue_strength(&self, cycles: f64) -> f64 {
-        self.fatigue.sf * (2.0 * cycles).dpowf(self.fatigue.b)
+        self.fatigue.map_or(f64::NAN, |f| f.at(cycles))
+    }
+    /// What it conducts and holds of heat and how it grows, where they are known (one a design
+    /// gives may leave them out).
+    pub fn conducts(&self) -> Option<f64> {
+        Some(self.thermal_conductivity).filter(|x| x.is_finite())
+    }
+    pub fn holds_heat(&self) -> Option<f64> {
+        Some(self.specific_heat).filter(|x| x.is_finite())
+    }
+    pub fn grows(&self) -> Option<f64> {
+        Some(self.cte).filter(|x| x.is_finite())
+    }
+    /// The temperature a loaded part of it gives way at, for one that softens.
+    pub fn softens(&self) -> Option<f64> {
+        Some(self.hdt).filter(|x| x.is_finite())
+    }
+    /// The same material the same every way: a printed plastic moulded or machined instead. As
+    /// strong as along its layers, which it does not lose to a bond.
+    pub fn evened(&self) -> Material {
+        Material { e_z: self.e_xy, tensile_z: self.tensile_xy, elongation_z: self.elongation_xy, grain: Grain::Even, g_z: None, shear_z: None, poisson_z: None, ..self.clone() }
+    }
+    /// A plastic sold as stock, printed: weaker, and more so across the layers, by as much as the
+    /// printed plastics here lose on average.
+    pub fn layered(&self) -> Material {
+        Material {
+            e_xy: 0.9 * self.e_xy,
+            e_z: 0.8 * self.e_xy,
+            tensile_xy: 0.85 * self.tensile_xy,
+            tensile_z: 0.53 * self.tensile_xy,
+            yield_xy: 0.85 * self.yield_xy,
+            elongation_xy: self.elongation_xy.min(0.10),
+            elongation_z: self.elongation_xy.min(0.10) * 0.4,
+            fatigue: self.fatigue.map(|f| SnCurve { sf: 0.85 * f.sf, ..f }),
+            grain: Grain::Layers,
+            ..self.clone()
+        }
     }
     /// Orthotropic view of this material printed with `up` as the build direction.
     pub fn printed(&self, up: Vec3) -> PrintFrame<'_> {
@@ -416,7 +724,7 @@ impl PrintedMaterial {
 /// `a`, `b` span the layer plane. Transversely isotropic about `up`.
 #[derive(Clone, Debug)]
 pub struct PrintFrame<'m> {
-    pub material: &'m PrintedMaterial,
+    pub material: &'m Material,
     pub up: Vec3,
     pub a: Vec3,
     pub b: Vec3,
@@ -426,7 +734,7 @@ pub struct PrintFrame<'m> {
 pub type Mat6 = [[f64; 6]; 6];
 
 impl<'m> PrintFrame<'m> {
-    pub fn new(material: &'m PrintedMaterial, up: Vec3) -> PrintFrame<'m> {
+    pub fn new(material: &'m Material, up: Vec3) -> PrintFrame<'m> {
         let up = up.try_normalized().unwrap_or(Vec3::Z);
         let a = up.any_perpendicular();
         let b = up.cross(a);
@@ -446,7 +754,7 @@ impl<'m> PrintFrame<'m> {
         let m = self.material;
         let c2 = self.cos2_up(dir);
         let s2 = 1.0 - c2;
-        let inv = s2 * s2 / m.e_xy + c2 * c2 / m.e_z + (1.0 / m.g_z() - 2.0 * m.poisson / m.e_xy) * s2 * c2;
+        let inv = s2 * s2 / m.e_xy + c2 * c2 / m.e_z + (1.0 / m.g_z() - 2.0 * m.nu_z() / m.e_z) * s2 * c2;
         1.0 / inv
     }
 
@@ -457,7 +765,9 @@ impl<'m> PrintFrame<'m> {
         let c2 = self.cos2_up(dir);
         let s2 = 1.0 - c2;
         let (x, z, s) = (m.tensile_xy, m.tensile_z, m.shear_strength_z());
-        let inv = s2 * s2 / (x * x) + c2 * c2 / (z * z) + (1.0 / (s * s) - 1.0 / (x * x)) * s2 * c2;
+        // (The strength of the stronger way carries the coupling, whichever that is.)
+        let strong = x.max(z);
+        let inv = s2 * s2 / (x * x) + c2 * c2 / (z * z) + (1.0 / (s * s) - 1.0 / (strong * strong)) * s2 * c2;
         1.0 / inv.sqrt()
     }
 
@@ -489,10 +799,11 @@ impl<'m> PrintFrame<'m> {
         s[0][1] = -nu / e1;
         s[1][0] = -nu / e1;
         // ν13 = ν (contraction across the layers under in-plane load); ν31 = ν·E3/E1 keeps symmetry.
-        s[0][2] = -nu / e1;
-        s[2][0] = -nu / e1;
-        s[1][2] = -nu / e1;
-        s[2][1] = -nu / e1;
+        let n3 = m.nu_z() / e3;
+        s[0][2] = -n3;
+        s[2][0] = -n3;
+        s[1][2] = -n3;
+        s[2][1] = -n3;
         s[3][3] = 1.0 / m.g_z();
         s[4][4] = 1.0 / m.g_z();
         s[5][5] = 2.0 * (1.0 + nu) / e1;
@@ -627,7 +938,8 @@ mod tests {
             assert!(m.yield_xy <= m.tensile_xy, "{}", m.name);
             assert!(m.poisson > 0.0 && m.poisson < 0.5, "{}", m.name);
             assert!(m.strain_repeated < m.strain_single, "{}", m.name);
-            assert!(m.fatigue.b < 0.0 && m.fatigue.sf > 0.0, "{}", m.name);
+            let f = m.fatigue.unwrap();
+            assert!(f.b < 0.0 && f.sf > 0.0, "{}", m.name);
             assert!(m.hdt <= m.softening + 1e-9, "{}", m.name);
             // Fatigue strength at 10^6 cycles is a fraction of the tensile strength.
             let r = m.fatigue_strength(1e6) / m.tensile_xy;

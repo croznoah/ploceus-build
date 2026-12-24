@@ -2,17 +2,17 @@ design standoffs "M3 hex standoffs in three heights"
 
 param af = 7 in 5.5..12   // across flats, for the wrench
 
-part standoff_10 {
+part standoff_10 material PLA {
   body = hex(af: af, h: 10) at {x: 0, y: 0}
   bore = cut hole(M3 clearance) on body.top through
 }
 
-part standoff_15 {
+part standoff_15 material PLA {
   body = hex(af: af, h: 15) at {x: 15, y: 0}
   bore = cut hole(M3 clearance) on body.top through
 }
 
-part standoff_25 {
+part standoff_25 material PLA {
   body = hex(af: af, h: 25) at {x: 30, y: 0}
   bore = cut hole(M3 clearance) on body.top through
 }

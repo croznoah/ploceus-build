@@ -80,7 +80,7 @@ fn a_chamfer_meeting_an_earlier_one_is_offered_as_that_one_taking_more_edges() {
 fn an_auto_side_part_is_chamfered_on_the_side_it_turns_to_as_well() {
     // Chamfering the holes on the bed face alone turns `print: auto` over onto the other
     // face, where the pin binds again: the fix takes both faces' hole edges.
-    let src = "part bar print: auto {\n  b = box(60, 4, h: 12)\n  holes = cut hole(d: 3.2) at [{x: -20, y: 0, z: 6}, {x: 20, y: 0, z: 6}] along +y through\n}\npart pin reference {\n  p = cylinder(d: 3, h: 10) at {x: -20, y: -5, z: 6} along +y\n}\n";
+    let src = "part bar material PLA print: auto {\n  b = box(60, 4, h: 12)\n  holes = cut hole(d: 3.2) at [{x: -20, y: 0, z: 6}, {x: 20, y: 0, z: 6}] along +y through\n}\npart pin reference {\n  p = cylinder(d: 3, h: 10) at {x: -20, y: -5, z: 6} along +y\n}\n";
     let m = verified(src);
     let w = m.diags.iter().find(|d| d.code == "W0755").unwrap_or_else(|| panic!("{}", digest(&m, src, "t.weave")));
     assert!(w.fix.as_deref().unwrap().contains(BUILDS), "{:?}", w.fix);
@@ -104,12 +104,12 @@ fn a_gap_no_chamfer_clears_gets_numbers_to_widen_it() {
 fn a_design_that_prints_judges_every_made_part() {
     // `tee` has no `print:`, but `block` does: the design is printed, so `tee`'s overhang is
     // a warning, and N0610 says it is judged as modelled.
-    let tee = "part tee {\n  stem = box(10, 10, h: 30)\n  arm = add box(40, 10, h: 5) at {x: 0, y: 0, z: 30}\n}\n";
+    let tee = "part tee material PLA {\n  stem = box(10, 10, h: 30)\n  arm = add box(40, 10, h: 5) at {x: 0, y: 0, z: 30}\n}\n";
     let m = evaluate(tee);
     assert!(!codes(&m).contains(&"W0751"), "{}", digest(&m, tee, "t.weave"));
     let n = m.notes.iter().find(|n| n.code == "N0610").unwrap_or_else(|| panic!("{}", digest(&m, tee, "t.weave")));
     assert!(n.text.contains("`tee`") && n.text.contains("notes, not warnings"), "{}", n.text);
-    let src = format!("{tee}part block print: -z {{\n  b = box(10, 10, h: 10) at {{x: 50, y: 0, z: 0}}\n}}\n");
+    let src = format!("{tee}part block material PLA print: -z {{\n  b = box(10, 10, h: 10) at {{x: 50, y: 0, z: 0}}\n}}\n");
     let m = evaluate(&src);
     let w = m.diags.iter().find(|d| d.code == "W0751").unwrap_or_else(|| panic!("{}", digest(&m, &src, "t.weave")));
     assert_eq!(w.path.as_deref(), Some("tee"));
@@ -119,7 +119,7 @@ fn a_design_that_prints_judges_every_made_part() {
 
 #[test]
 fn a_bridge_over_a_slot_a_pin_slides_in_is_not_told_to_narrow_it() {
-    let src = "part base {\n  plate = box(78, 20, h: 3)\n  cheek = add box(67, 3, h: 8.5) at {x: 0, y: 5, z: 3}\n  track = cut slot(42.6, 3.4) on cheek.side(+y) at {x: 7, z: 7} through\n}\npart pin print: -y {\n  p = cylinder(d: 3, h: 10) at {x: -10, y: 0, z: 7} along +y\n}\nassembly {\n  pin slide +x range [0, 30]\n}\n";
+    let src = "part base material PLA {\n  plate = box(78, 20, h: 3)\n  cheek = add box(67, 3, h: 8.5) at {x: 0, y: 5, z: 3}\n  track = cut slot(42.6, 3.4) on cheek.side(+y) at {x: 7, z: 7} through\n}\npart pin material PLA print: -y {\n  p = cylinder(d: 3, h: 10) at {x: -10, y: 0, z: 7} along +y\n}\nassembly {\n  pin slide +x range [0, 30]\n}\n";
     let m = evaluate(src);
     let w = m.diags.iter().find(|d| d.code == "W0752").unwrap_or_else(|| panic!("{}", digest(&m, src, "t.weave")));
     let fix = w.fix.clone().unwrap();
@@ -149,7 +149,7 @@ fn a_chamfer_too_small_for_the_gap_still_warns_and_is_made_bigger() {
 fn a_slot_carried_along_a_fixed_rail_is_not_told_to_narrow_it() {
     // The slot is in the part that moves: the fixed rail runs through its channel, so a rib
     // across the channel would stop it just the same.
-    let src = "part rail print: -z {\n  r = box(120, 24, h: 6)\n}\npart carriage print: -z {\n  block = box(30, 32, h: 14) at {x: 0, y: 0, z: -1}\n  channel = cut box(30, 24.8, h: 7) at {x: 0, y: 0, z: -1}\n}\nassembly {\n  carriage slide +x range [-30, 40]\n}\n";
+    let src = "part rail material PLA print: -z {\n  r = box(120, 24, h: 6)\n}\npart carriage material PLA print: -z {\n  block = box(30, 32, h: 14) at {x: 0, y: 0, z: -1}\n  channel = cut box(30, 24.8, h: 7) at {x: 0, y: 0, z: -1}\n}\nassembly {\n  carriage slide +x range [-30, 40]\n}\n";
     let m = evaluate(src);
     let w = m.diags.iter().find(|d| d.code == "W0752").unwrap_or_else(|| panic!("{}", digest(&m, src, "t.weave")));
     let fix = w.fix.clone().unwrap();
@@ -163,7 +163,7 @@ fn a_slot_carried_along_a_fixed_rail_is_not_told_to_narrow_it() {
 fn binding_edges_on_two_bed_faces_are_one_warning_with_one_chamfer() {
     // Two feet each beside the frame: one report per part and code is kept, so both faces'
     // edges go in the one warning, and one line chamfers them all (tried: it clears it).
-    let src = "part frame reference {\n  w = box(100, 10, h: 30) at {x: 0, y: 10.1, z: 0}\n}\npart bracket print: -z {\n  a = box(20, 10, h: 10) at {x: -30, y: 0, z: 0}\n  b = add box(20, 10, h: 10) at {x: 30, y: 0, z: 0}\n  top = add box(80, 10, h: 3) at {x: 0, y: 0, z: 10}\n}\n".to_string();
+    let src = "part frame reference {\n  w = box(100, 10, h: 30) at {x: 0, y: 10.1, z: 0}\n}\npart bracket material PLA print: -z {\n  a = box(20, 10, h: 10) at {x: -30, y: 0, z: 0}\n  b = add box(20, 10, h: 10) at {x: 30, y: 0, z: 0}\n  top = add box(80, 10, h: 3) at {x: 0, y: 0, z: 10}\n}\n".to_string();
     let m = verified(&src);
     let w: Vec<_> = m.diags.iter().filter(|d| d.code == "W0755").collect();
     assert_eq!(w.len(), 1, "{}", digest(&m, &src, "t.weave"));

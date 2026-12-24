@@ -110,6 +110,7 @@ impl Ev {
             endless: self.endless.clone(),
             held_loads: self.held_loads.clone(),
             screwed: self.screwed.clone(),
+            precise: self.precise.clone(),
             reads,
         }
     }
@@ -241,7 +242,7 @@ pub(crate) fn physics(ev: &Ev, model: &Model, file: &File, climates: &[(String, 
 pub(crate) fn asks_only_from<'a>(items: &[Item], written: impl Fn(ploceus_lang::Span) -> &'a str) -> Option<usize> {
     let last = items.iter().rposition(|it| match it {
         Item::Check { expr, .. } | Item::Require { expr, .. } => words(written(expr.span)).iter().any(|w| TIMED.contains(w)),
-        Item::Settings { .. } | Item::Loads { .. } | Item::Accept { .. } | Item::Hardware { .. } | Item::Design { .. } | Item::Component(_) => false,
+        Item::Settings { .. } | Item::Loads { .. } | Item::Accept { .. } | Item::Hardware { .. } | Item::Weld { .. } | Item::Precise { .. } | Item::Design { .. } | Item::Component(_) => false,
         Item::Param(_) | Item::Let { .. } | Item::Part(_) | Item::Assembly { .. } | Item::Use { .. } | Item::Include { .. } | Item::Sketch { .. } => true,
     })?;
     let from = last + 1;

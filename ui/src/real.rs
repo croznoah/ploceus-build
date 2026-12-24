@@ -42,6 +42,12 @@ pub struct Feature {
 pub struct Part {
     pub name: &'static str,
     pub reference: bool,
+    /// It is made here, so it has a material: not a reference, nor a fixed desk or wall.
+    pub ours: bool,
+    /// What it is made of and how, and which of the two its first line says.
+    pub of: Option<ploceus_eval::material::Of>,
+    pub material: Option<String>,
+    pub made: Option<ploceus_eval::material::Made>,
     /// `color "#e8823a"` in the source; none is drawn in the default blue.
     pub color: Option<egui::Color32>,
     /// A colour for each face, for a bought part made of several things (none: all of one).
@@ -65,6 +71,11 @@ pub struct Part {
 }
 
 impl Part {
+    /// Its weight solid, in what it is made of.
+    pub fn grams(&self) -> Option<f64> {
+        self.of.map(|o| self.volume * o.row.density / 1000.0)
+    }
+
     /// How the language refers to a face: `part.feature.role`.
     pub fn face_name(&self, face: u32) -> String {
         match self.faces.get(face as usize) {
@@ -141,6 +152,8 @@ pub struct Build {
     pub machine: ploceus_eval::printer::Printer,
     /// Each made part as it prints: the side down, what needs support there, its mass.
     pub prints: Vec<ploceus_eval::printing::PartPrint>,
+    /// Each part that is not printed, looked over for how it is made.
+    pub makings: Vec<ploceus_eval::making::Making>,
     /// Each loaded part's strength in each load case, as numbers.
     pub strength: Vec<ploceus_eval::sim::Strength>,
     /// Load cases (`load`, `fixed`, `gravity`, `loadcase`), as the digest's `loads` block says
@@ -166,6 +179,11 @@ pub struct LoadCase {
 }
 
 impl Build {
+    /// What it all weighs solid, but for what is only there for reference.
+    pub fn grams(&self) -> f64 {
+        self.parts.iter().filter(|p| !p.reference).filter_map(Part::grams).sum()
+    }
+
     pub fn part(&self, name: &str) -> Option<&Part> {
         self.parts.iter().find(|p| p.name == name)
     }
@@ -204,6 +222,7 @@ impl Build {
             collisions: vec![],
             hardware: vec![],
             machine: Default::default(),
+            makings: vec![],
             prints: vec![],
             strength: vec![],
             loads: vec![],
@@ -240,7 +259,8 @@ pub fn build(src: &str, path: &Path) -> Build {
     // The viewer fits the whole design, so a part's display quality follows the design's
     // size on screen: a small part in a big assembly is small on screen too.
     let scene = model.parts.iter().filter_map(|pm| pm.body.as_ref()?.bounds()).reduce(|(a, b), (c, d)| (a.min(c), b.max(d))).map_or(100.0, |(lo, hi)| (hi - lo).length());
-    let parts = model.parts.iter().filter_map(|pm| pm.body.as_ref().map(|b| part(pm, b, scene))).collect();
+    let parts = model.parts.iter().filter_map(|pm| pm.body.as_ref().map(|b| part(pm, b, scene))).collect::<Vec<_>>();
+    let parts = parts.into_iter().map(|p| with_printer(p, &model.printer)).collect();
     let diags: Vec<Diag> = model
         .diags
         .iter()
@@ -294,6 +314,7 @@ pub fn build(src: &str, path: &Path) -> Build {
         hardware,
         machine: model.printer.clone(),
         prints: model.prints.clone(),
+        makings: model.makings.clone(),
         strength: model.strength.clone(),
         loads: load_cases(&model),
         inputs: model.inputs.clone(),
@@ -417,6 +438,24 @@ fn floor_char(s: &str, mut i: usize) -> usize {
     i
 }
 
+/// A part that names no material is of the printer's, if the design gives one.
+fn with_printer(mut p: Part, printer: &ploceus_eval::printer::Printer) -> Part {
+    use ploceus_eval::material::{Made, Of};
+    if p.of.is_none()
+        && p.material.is_none()
+        && let Some(name) = &printer.material
+        && let Some(row) = own(printer, name).or_else(|| ploceus_eval::material::lookup(name))
+    {
+        p.of = Some(Of { row, made: p.made.unwrap_or(Made::Printed), assumed: false });
+    }
+    p
+}
+
+/// A material the design gives itself.
+fn own(printer: &ploceus_eval::printer::Printer, name: &str) -> Option<&'static ploceus_eval::material::Material> {
+    printer.own.iter().copied().find(|m| m.name == name)
+}
+
 fn part(pm: &ploceus_eval::PartModel, body: &ploceus_kernel::Body, scene_mm: f64) -> Part {
     use ploceus_kernel::{EdgeId, FaceId};
     // Display quality follows how big the design is on screen (half a pixel of chord error
@@ -513,6 +552,10 @@ fn part(pm: &ploceus_eval::PartModel, body: &ploceus_kernel::Body, scene_mm: f64
     Part {
         name: intern(&pm.name),
         reference: pm.reference,
+        ours: !pm.reference && !pm.fixed,
+        of: pm.of,
+        material: pm.material.clone(),
+        made: pm.made,
         color: pm.color.as_deref().and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok()).map(crate::theme::hex),
         look: vec![],
         tris,
@@ -912,9 +955,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("hook.weave");
         let cases = [
-            ("design hook \"Old\"\npart a { b = box(1, 1, h: 1) }\n", "design hook \"New 'one'\"\npart a { b = box(1, 1, h: 1) }\n"),
-            ("design hook\npart a { b = box(1, 1, h: 1) }\n", "design hook \"New 'one'\"\npart a { b = box(1, 1, h: 1) }\n"),
-            ("part a { b = box(1, 1, h: 1) }\n", "design hook \"New 'one'\"\npart a { b = box(1, 1, h: 1) }\n"),
+            ("design hook \"Old\"\npart a material PLA { b = box(1, 1, h: 1) }\n", "design hook \"New 'one'\"\npart a material PLA { b = box(1, 1, h: 1) }\n"),
+            ("design hook\npart a material PLA { b = box(1, 1, h: 1) }\n", "design hook \"New 'one'\"\npart a material PLA { b = box(1, 1, h: 1) }\n"),
+            ("part a material PLA { b = box(1, 1, h: 1) }\n", "design hook \"New 'one'\"\npart a material PLA { b = box(1, 1, h: 1) }\n"),
         ];
         for (src, want) in cases {
             std::fs::write(&p, src).unwrap();

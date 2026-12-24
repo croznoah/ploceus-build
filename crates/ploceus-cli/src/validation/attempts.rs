@@ -148,7 +148,7 @@ mod tests {
 
     #[test]
     fn the_hash_is_of_names_and_contents_in_name_order() {
-        let a = vec![("design.weave".to_string(), b"part a {}".to_vec()), ("parts/x.weave".to_string(), b"x".to_vec())];
+        let a = vec![("design.weave".to_string(), b"part a material PLA {}".to_vec()), ("parts/x.weave".to_string(), b"x".to_vec())];
         let b = vec![a[1].clone(), a[0].clone()];
         assert_eq!(hash(&a), hash(&b));
         assert_ne!(hash(&a), hash(&[a[0].clone()]));

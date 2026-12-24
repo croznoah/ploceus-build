@@ -303,7 +303,7 @@ mod tests {
 
     #[test]
     fn feature_kinds_name_each_kind_of_line_once() {
-        let src = "design t\npart a {\n  b = box(10, 10, h: 5)\n  h = cut hole(d: 3) on b.top\n  h2 = cut hole(d: 2) on b.top\n  r = fillet b.top.edges 1\n}\n";
+        let src = "design t\npart a material PLA {\n  b = box(10, 10, h: 5)\n  h = cut hole(d: 3) on b.top\n  h2 = cut hole(d: 2) on b.top\n  r = fillet b.top.edges 1\n}\n";
         assert_eq!(feature_kinds(src), vec!["box", "cut hole", "fillet"]);
     }
 

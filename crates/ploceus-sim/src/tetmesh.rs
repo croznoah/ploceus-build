@@ -594,6 +594,8 @@ pub struct TetMeshOptions {
     /// about as deep as they are wide; 2 or 3 for flatter ones in a large thin part, which would
     /// need very many of the first kind.
     pub walls: f64,
+    /// How much larger elements may be for each mm further from small ones.
+    pub grade: f64,
 }
 
 /// Tetrahedra a mesh of `surface` boundary points and `inside` points comes to: fitted to
@@ -605,7 +607,7 @@ pub fn tets_for_points(surface: usize, inside: usize) -> usize {
 
 impl Default for TetMeshOptions {
     fn default() -> Self {
-        TetMeshOptions { max_tets: 2_000_000, max_rounds: 12, deadline: None, strict_cap: false, walls: 1.0 }
+        TetMeshOptions { max_tets: 2_000_000, max_rounds: 12, deadline: None, strict_cap: false, walls: 1.0, grade: 0.3 }
     }
 }
 
@@ -2040,7 +2042,7 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
         }
     }
     let scale_len = norm(sub(hi, lo));
-    let size = &surface_adapted(size, &vertices, &triangles, lo, hi, &index, opts.walls);
+    let size = &surface_adapted(size, &vertices, &triangles, lo, hi, &index, opts.walls, opts.grade);
     let hmean2 = {
         let n = size.vals.len() as f64;
         (size.vals.iter().map(|h| 1.0 / (h * h * h)).sum::<f64>() / n).dpowf(-1.0 / 3.0)
@@ -2194,7 +2196,7 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
 /// The caller's size field, lowered near finely tessellated parts of the surface so surface
 /// triangles can be made near-equilateral (a 0.2 mm wide facet next to 2 mm elements would
 /// force flat tetrahedra), then graded smoothly.
-fn surface_adapted(size: &SizeGrid, v: &[P3], t: &[[u32; 3]], lo: P3, hi: P3, index: &TriIndex, walls: f64) -> SizeGrid {
+fn surface_adapted(size: &SizeGrid, v: &[P3], t: &[[u32; 3]], lo: P3, hi: P3, index: &TriIndex, walls: f64, grade: f64) -> SizeGrid {
     let hmax = size.vals.iter().copied().fold(0.0f64, f64::max);
     let mut g = if size.vals.len() == 1 {
         let ext = sub(hi, lo);
@@ -2267,7 +2269,7 @@ fn surface_adapted(size: &SizeGrid, v: &[P3], t: &[[u32; 3]], lo: P3, hi: P3, in
         }
     }
     if changed {
-        g.limit_gradation(0.3);
+        g.limit_gradation(grade);
     }
     g
 }

@@ -87,7 +87,7 @@ fn examples_round_trip() {
 
 #[test]
 fn assembly_keeps_its_parts_in_place() {
-    let src = "part a { body = box(20, 10, h: 5) }\npart b { body = cylinder(d: 8, h: 12) at {x: 30, y: 5, z: 2} }\n";
+    let src = "part a material PLA { body = box(20, 10, h: 5) }\npart b material PLA { body = cylinder(d: 8, h: 12) at {x: 30, y: 5, z: 2} }\n";
     let m = ploceus_eval::evaluate(src);
     let parts: Vec<StepPart> = m.parts.iter().map(|p| StepPart { name: &p.name, body: p.body.as_ref().unwrap(), colour: None }).collect();
     let back = read_step(&step_string("asm", &parts)).unwrap();
@@ -140,7 +140,7 @@ fn corpus_round_trip() {
 /// random faces with a wrong flag only, and whole solids inside out. Each repair is reported.
 #[test]
 fn spoiled_files_heal_back() {
-    let src = "part a {\n  body = box(30, 20, h: 10)\n  hole = cut cylinder(d: 6, h: 10) at {x: 5}\n  round = fillet body.top.edges 2\n}\npart b {\n  body = cylinder(d: 20, h: 15)\n  cap = add sphere(d: 20) at {z: 15}\n}\npart c {\n  body = cone(d1: 20, d2: 8, h: 12)\n  dent = cut sphere(d: 10) at {z: 12}\n}\n";
+    let src = "part a material PLA {\n  body = box(30, 20, h: 10)\n  hole = cut cylinder(d: 6, h: 10) at {x: 5}\n  round = fillet body.top.edges 2\n}\npart b material PLA {\n  body = cylinder(d: 20, h: 15)\n  cap = add sphere(d: 20) at {z: 15}\n}\npart c material PLA {\n  body = cone(d1: 20, d2: 8, h: 12)\n  dent = cut sphere(d: 10) at {z: 12}\n}\n";
     let m = ploceus_eval::evaluate(src);
     assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
     let mut seed: u64 = 0x5eed_1234;
@@ -201,7 +201,7 @@ fn spoiled_files_heal_back() {
 
 /// A folder holding `asm.step`, two pins, a plate and an odd-named block, two of them coloured.
 fn assembly_folder(test: &str) -> PathBuf {
-    let m = ploceus_eval::evaluate("part a {\n  body = box(40, 30, h: 5)\n  holes = cut cylinder(d: 6, h: 5) at [{x: -10}, {x: 10}]\n}\npart b {\n  body = cylinder(d: 5.6, h: 20) at {x: -10}\n}\npart c {\n  body = cylinder(d: 5.6, h: 20) at {x: 10}\n}\npart d {\n  body = box(4, 4, h: 4) at {x: 60}\n}\n");
+    let m = ploceus_eval::evaluate("part a material PLA {\n  body = box(40, 30, h: 5)\n  holes = cut cylinder(d: 6, h: 5) at [{x: -10}, {x: 10}]\n}\npart b material PLA {\n  body = cylinder(d: 5.6, h: 20) at {x: -10}\n}\npart c material PLA {\n  body = cylinder(d: 5.6, h: 20) at {x: 10}\n}\npart d material PLA {\n  body = box(4, 4, h: 4) at {x: 60}\n}\n");
     assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
     let body = |k: usize| m.parts[k].body.as_ref().unwrap();
     let red = Some([1.0, 0.0, 0.0]);
@@ -228,7 +228,7 @@ fn include_brings_in_a_part_for_each_solid() {
     let dir = assembly_folder("include");
     let names = |m: &ploceus_eval::Model| m.parts.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
     let errors = |m: &ploceus_eval::Model| m.diags.iter().filter(|d| d.severity == ploceus_lang::Severity::Error).map(|d| format!("{} {}", d.code, d.message)).collect::<Vec<_>>();
-    let m = built(&dir, "include \"asm.step\"\n");
+    let m = built(&dir, "include \"asm.step\" material al6061\n");
     assert!(errors(&m).is_empty(), "{:?}", errors(&m));
     assert_eq!(names(&m), ["base_plate", "pin_1", "pin_2", "part_608_2rs_block"]);
     let v = |m: &ploceus_eval::Model, k: usize| mass_props(m.parts[k].body.as_ref().unwrap());
@@ -237,7 +237,7 @@ fn include_brings_in_a_part_for_each_solid() {
     // Fits inside the file are the file's: said, not warned of.
     assert!(m.notes.iter().any(|n| n.text.contains("imported together")), "{:?}", m.notes.iter().map(|n| &n.text).collect::<Vec<_>>());
     // Named, placed and moved by the design that includes it.
-    let m = built(&dir, "include \"asm.step\" as jig at {x: 100}\nassembly {\n  jig_pin_1 slide +z at {x: 90, y: 0, z: 0} range [0, 8]\n}\n");
+    let m = built(&dir, "include \"asm.step\" as jig material al6061 at {x: 100}\nassembly {\n  jig_pin_1 slide +z at {x: 90, y: 0, z: 0} range [0, 8]\n}\n");
     assert!(errors(&m).is_empty(), "{:?}", errors(&m));
     assert_eq!(names(&m), ["jig_base_plate", "jig_pin_1", "jig_pin_2", "jig_part_608_2rs_block"]);
     assert!((v(&m, 1).centroid.x - 90.0).abs() < 1e-6);
@@ -250,7 +250,7 @@ fn include_brings_in_a_part_for_each_solid() {
 #[test]
 fn one_solid_of_a_file_is_a_shape_to_work_on() {
     let dir = assembly_folder("solid");
-    let m = built(&dir, "part plate {\n  body = import(\"asm.step\", solid: 1)\n  slot = cut box(4, 10, h: 20) at {z: -5}\n}\npart bad {\n  body = import(\"asm.step\", solid: 9)\n}\n");
+    let m = built(&dir, "part plate material PLA {\n  body = import(\"asm.step\", solid: 1)\n  slot = cut box(4, 10, h: 20) at {z: -5}\n}\npart bad material PLA {\n  body = import(\"asm.step\", solid: 9)\n}\n");
     let whole = 40.0 * 30.0 * 5.0 - 2.0 * std::f64::consts::PI * 9.0 * 5.0;
     let got = mass_props(m.parts[0].body.as_ref().unwrap()).volume;
     assert!((got - (whole - 4.0 * 10.0 * 5.0)).abs() < 1e-6 * whole, "{got}");
@@ -264,11 +264,11 @@ fn one_solid_of_a_file_is_a_shape_to_work_on() {
 #[test]
 fn an_included_file_is_read_as_it_is_now() {
     let dir = assembly_folder("reread");
-    let src = "include \"asm.step\"\n";
+    let src = "include \"asm.step\" material al6061\n";
     assert_eq!(built(&dir, src).parts.len(), 4);
-    let one = ploceus_eval::evaluate("part solo {\n  body = box(1, 2, h: 3)\n}\n");
+    let one = ploceus_eval::evaluate("part solo material PLA {\n  body = box(1, 2, h: 3)\n}\n");
     std::fs::write(dir.join("asm.step"), step_string("solo", &[StepPart { name: "solo", body: one.parts[0].body.as_ref().unwrap(), colour: None }])).unwrap();
-    let m = built(&dir, "include \"asm.step\" as lid\n");
+    let m = built(&dir, "include \"asm.step\" as lid material al6061\n");
     assert_eq!(m.parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["lid"]);
     std::fs::write(dir.join("asm.step"), "nothing").unwrap();
     let m = built(&dir, src);

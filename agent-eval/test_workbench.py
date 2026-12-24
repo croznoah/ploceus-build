@@ -12,7 +12,7 @@ import run
 import workbench as wb
 
 BOX = """param high = 20 in 10..30
-part base {
+part base material PLA {
     x = box(12,12,h: high)
 }
 check height(base) >= 20
@@ -171,13 +171,19 @@ ploceus render design.weave a.png --view iso --max-dim 672x476 --then b.png --vi
         self.assertIn("it was running: echo started; sleep 5", txt)
         self.assertIn("started", txt)
 
-    @unittest.skipUnless(wb.bash() and os.name != "nt", "requires POSIX")
+    @unittest.skipUnless(wb.bash() and os.name != "nt" and wb.shutil.which("cc"), "requires POSIX and a C compiler")
     def test_a_command_out_of_time_gets_a_last_word(self):
         old = wb.WALL_LIMIT
         wb.WALL_LIMIT = 1
         try:
-            # Something called `ploceus`, its output through a pipe.
-            out = self.b.shell({"command": "printf '%s\\n' '#!/bin/bash' 'trap \"echo last word; exit\" TERM; while :; do sleep 0.05; done' > ploceus; chmod +x ploceus; ./ploceus build d.weave | cat"})
+            # Something called `ploceus`, its output through a pipe. (A program, not a script:
+            # macOS knows a running script by its interpreter's name, not its own.)
+            src = self.s.mirror / "said.c"
+            src.write_text('#include <signal.h>\n#include <unistd.h>\n'
+                           'void end(int s) { write(1, "last word\\n", 10); _exit(0); }\n'
+                           'int main(void) { signal(SIGTERM, end); for (;;) pause(); }\n')
+            subprocess.run(["cc", "-o", str(src.with_name("ploceus")), str(src)], check=True)
+            out = self.b.shell({"command": "./ploceus build d.weave | cat"})
         finally:
             wb.WALL_LIMIT = old
         self.assertRegex(out[0]["text"], r"(?m)^last word$")
@@ -229,7 +235,7 @@ ploceus render design.weave a.png --view iso --max-dim 672x476 --then b.png --vi
 
 
 SLOT = """design s "slot bridge"
-part flipped print: flipped {
+part flipped material PLA print: flipped {
   plate  = box(78, 20, h: 3) at {x: 0, y: 40, z: 14.5}
   cheek  = add box(67, 3, h: 8.5) at {x: 0, y: 45, z: 6}
   track  = cut slot(42.6, 3.4) on cheek.side(+y) at {x: 7, z: 10} through
@@ -247,7 +253,7 @@ class CapturedAttemptsTests(unittest.TestCase):
             root, dest = Path(d) / "work", Path(d) / "attempts"
             (root / "parts").mkdir(parents=True)
             (root / "design.weave").write_text(BOX)
-            (root / "parts" / "lid.weave").write_text("part lid {\n  b = box(5, 5, h: 1)\n}\n")
+            (root / "parts" / "lid.weave").write_text("part lid material PLA {\n  b = box(5, 5, h: 1)\n}\n")
             (root / "notes.txt").write_text("scratch")
             at = wb.capture_attempt(dest, root, "design.weave", "error[E0520] ...")
             self.assertIsNotNone(at)

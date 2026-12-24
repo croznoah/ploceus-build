@@ -10,11 +10,11 @@
 use crate::softening::{self, Load, ThermalMaterial};
 
 #[derive(Clone, Debug)]
-pub struct RoundFit {
+pub struct RoundFit<'a> {
     pub name: String,
-    pub shaft: &'static ThermalMaterial,
+    pub shaft: &'a ThermalMaterial,
     pub shaft_d: f64,
-    pub hole: &'static ThermalMaterial,
+    pub hole: &'a ThermalMaterial,
     pub hole_d: f64,
     /// Temperature the sizes are given at (as printed and assembled).
     pub at_c: f64,
@@ -81,7 +81,7 @@ pub fn hoop_stress(p: f64, d: f64, hub_d: f64) -> f64 {
     p * (hub_d * hub_d + d * d) / (hub_d * hub_d - d * d)
 }
 
-impl RoundFit {
+impl RoundFit<'_> {
     pub fn clearance(&self, t: f64) -> f64 {
         let dt = t - self.at_c;
         self.hole_d * (1.0 + self.hole.cte * dt) - self.shaft_d * (1.0 + self.shaft.cte * dt)
@@ -202,7 +202,7 @@ impl RoundFit {
         // Plastics soften near their glass transition: a fit relaxes whatever the sizes say.
         for m in [self.shaft, self.hole] {
             if let Some((limit, what)) = softening::softening_limit(m, if matches!(self.intent, FitIntent::Press { .. }) { Load::Light } else { Load::None }) {
-                if t_high > limit - 10.0 {
+                if m.hdt_045_c.is_some() && t_high > limit - 10.0 {
                     let rel = if t_high > limit { "past" } else { "near" };
                     lines.push(format!("  note: {} reaches {t_high:.0} °C, {rel} its {what} ({limit:.0} °C): it creeps and the fit relaxes over time", m.name));
                 }
@@ -244,7 +244,7 @@ pub struct SpanReport {
 /// Two parts fixed together at points `length` mm apart (a bracket screwed to a rail at both
 /// ends), with `slack` mm of play in the fixings (slotted holes give more). Over the range, the
 /// difference in their expansion beyond the slack is forced into the more flexible part.
-pub fn span(name: &str, length: f64, a: &'static ThermalMaterial, b: &'static ThermalMaterial, at_c: f64, t_low: f64, t_high: f64, slack: f64) -> SpanReport {
+pub fn span(name: &str, length: f64, a: &ThermalMaterial, b: &ThermalMaterial, at_c: f64, t_low: f64, t_high: f64, slack: f64) -> SpanReport {
     let d = |t: f64| length * (a.cte - b.cte) * (t - at_c);
     let (dl, dh) = (d(t_low), d(t_high));
     let (mismatch, at) = if dl.abs() > dh.abs() { (dl, t_low) } else { (dh, t_high) };

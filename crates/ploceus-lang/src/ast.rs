@@ -27,11 +27,19 @@ pub enum Item {
     /// `hardware M3x14 countersunk x4 at lid.screws nut: box.nuts "note"`
     /// (`custom`: named in quotes, so not one of the catalogue's.)
     Hardware { words: Vec<String>, custom: bool, count: u32, clauses: Vec<Clause>, note: Option<String>, span: Span },
+    /// `weld arm to base fillet 4 mm`, `weld a to b butt checked`: how two parts that touch are
+    /// joined (`size`: a fillet's leg), all round where they meet or only by the faces `on` names.
+    Weld { a: Expr, b: Expr, kind: Ident, size: Option<Expr>, checked: bool, on: Option<Expr>, span: Span },
+    /// How exact a part is made: `datum A arm.base.bottom` (`word`: A), `tolerance arm.bore H7`,
+    /// `tolerance arm.top flatness 0.05`, `tolerance arm.bore position 0.1 to A, B`, `finish arm.top Ra 1.6`.
+    Precise { kind: Ident, of: Expr, word: Option<Ident>, value: Option<Expr>, to: Vec<Ident>, span: Span },
     /// `use "params.weave"`: the components, params, lets and sketches of another file.
     Use { path: String, span: Span },
     /// `include "parts/gear.weave" (teeth: 24) as gear_a at {x: 30}`: the parts of another
     /// design file, built here with these params, named and placed.
-    Include { path: String, args: Vec<Arg>, name: Option<Ident>, clauses: Vec<Clause>, span: Span },
+    /// `include "robot.step" material al6061` (`modifiers`): what is said of each of its parts
+    /// that does not say it itself.
+    Include { path: String, args: Vec<Arg>, name: Option<Ident>, modifiers: Vec<(Ident, Option<Ident>)>, clauses: Vec<Clause>, span: Span },
     /// `sketch name { a = point(0, 0) … horizontal(a, b) … outline(a, b, c) }`: points
     /// placed by constraints, solved into an outline.
     Sketch { name: Ident, lines: Vec<(Option<Ident>, Expr)>, span: Span },
@@ -248,6 +256,8 @@ impl Item {
             | Item::Check { span, .. }
             | Item::Require { span, .. }
             | Item::Hardware { span, .. }
+            | Item::Weld { span, .. }
+            | Item::Precise { span, .. }
             | Item::Use { span, .. }
             | Item::Include { span, .. }
             | Item::Sketch { span, .. }

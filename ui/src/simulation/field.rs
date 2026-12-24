@@ -113,9 +113,13 @@ pub enum Kind {
     /// Heat, from when it goes on or off.
     Warming,
     Rings,
+    /// As it is shaken: out one way and back past where it rests.
+    Shakes,
     Hot,
     Bends,
     Holds,
+    /// The beads between parts, on the parts as they bend.
+    Welds,
     Spares,
 }
 impl Kind {
@@ -125,7 +129,11 @@ impl Kind {
     }
     /// Its controls stay out: without them there is little to see.
     pub fn plays(self) -> bool {
-        self.runs() || self == Kind::Rings
+        self.runs() || self.swings()
+    }
+    /// It goes both ways from where it rests, over and over.
+    pub fn swings(self) -> bool {
+        matches!(self, Kind::Rings | Kind::Shakes)
     }
 }
 
@@ -263,7 +271,7 @@ impl Field {
             Kind::Heat => all.push(Metric::Temperature),
             _ => {}
         }
-        if matches!(self.kind, Kind::Stress | Kind::Hot | Kind::Bends | Kind::Holds) {
+        if matches!(self.kind, Kind::Stress | Kind::Hot | Kind::Bends | Kind::Holds | Kind::Welds | Kind::Shakes) {
             all.push(Metric::Displacement);
         }
         all
@@ -592,7 +600,9 @@ impl Field {
         let (lo, hi) = self.scale(m);
         let colors = self.seen(m).flatten().map(|i| {
             let n = &self.nodes[*i as usize];
-            (n.pos, n.displacement, palette((self.value(*i as usize, m) - lo) / (hi - lo).max(f32::EPSILON)))
+            let v = self.value(*i as usize, m);
+            // (What has no value of its own is the colour of a plain part.)
+            (n.pos, n.displacement, if v.is_nan() { hex(0xb7c4d6) } else { palette((v - lo) / (hi - lo).max(f32::EPSILON)) })
         });
         let made = FieldSurface::new(device, colors);
         self.surfaces.push((m, made.clone()));
@@ -615,7 +625,7 @@ impl Field {
                 nearest = dist;
                 let pos = ns[0].pos * (1. - u - v) + ns[1].pos * u + ns[2].pos * v;
                 let [a, b, c] = tri.map(|i| self.value(i as usize, m));
-                value = Some((pos, a * (1. - u - v) + b * u + c * v));
+                value = Some((pos, a * (1. - u - v) + b * u + c * v)).filter(|x| !x.1.is_nan());
             }
         }
         value

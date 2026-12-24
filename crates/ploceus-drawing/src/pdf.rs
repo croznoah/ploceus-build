@@ -109,8 +109,11 @@ fn content(d: &Doc, fonts: &[Font; 2], used: &mut [BTreeMap<u16, char>; 2]) -> S
         o += " S\n";
     }
     for it in &d.items {
-        let Item::Arrow { tip, dir } = it else { continue };
-        let [a, b, c] = arrow_pts(*tip, *dir);
+        let [a, b, c] = match it {
+            Item::Arrow { tip, dir } => arrow_pts(*tip, *dir),
+            Item::Fill { pts } => *pts,
+            _ => continue,
+        };
         let _ = writeln!(o, "{:.3} {:.3} m {:.3} {:.3} l {:.3} {:.3} l f", a.0, a.1, b.0, b.1, c.0, c.1);
     }
     // A white halo behind text keeps it readable where it crosses a line.
@@ -150,10 +153,10 @@ mod tests {
 
     #[test]
     fn a_page_for_each_part_and_every_object_where_it_says() {
-        let m = ploceus_eval::evaluate("design d \"Two — parts\"\npart a {\n  b = box(40, 20, h: 10)\n  h = cut hole(d: 4) on b.top through\n}\npart c {\n  b = box(5, 5, h: 5) at {x: 60}\n}\n");
+        let m = ploceus_eval::evaluate("design d \"Two — parts\"\npart a material PLA {\n  b = box(40, 20, h: 10)\n  h = cut hole(d: 4) on b.top through\n}\npart c material PLA {\n  b = box(5, 5, h: 5) at {x: 60}\n}\n");
         assert_eq!(m.errors(), 0);
         let parts = drawn(&m);
-        let docs: Vec<Doc> = parts.iter().enumerate().map(|(i, p)| drawing(&m, p, &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (i + 1, parts.len()) }).unwrap()).collect();
+        let docs: Vec<Doc> = parts.iter().enumerate().flat_map(|(i, p)| drawing(&m, p, &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (i + 1, parts.len()) })).collect();
         let pdf = to_pdf(&docs, "Two — parts");
         let find = |what: &str, from: usize| pdf[from..].windows(what.len()).position(|w| w == what.as_bytes()).map(|i| i + from);
         assert!(find("/Count 2 /Kids", 0).is_some() && find("/MediaBox [0 0 841.890 595.276]", 0).is_some());

@@ -7,7 +7,7 @@ use ploceus_eval::{Model, evaluate};
 /// bolt's head starts.
 fn pair(at: f64, extra: &str, after: &str) -> String {
     format!(
-        "part nut {{\n  body = box(20, 20, h: 8)\n  thread = cut thread(d: 10.4, pitch: 1.5, depth: 10, real: true) on body.top\n}}\npart bolt {{\n  head = cylinder(d: 16, h: 4) at {{x: 0, y: 0, z: {at}}}\n  thread = add thread(d: 10, pitch: 1.5, l: 18, real: true{extra}) on head.top\n}}\n{after}"
+        "part nut material PLA {{\n  body = box(20, 20, h: 8)\n  thread = cut thread(d: 10.4, pitch: 1.5, depth: 10, real: true) on body.top\n}}\npart bolt material PLA {{\n  head = cylinder(d: 16, h: 4) at {{x: 0, y: 0, z: {at}}}\n  thread = add thread(d: 10, pitch: 1.5, l: 18, real: true{extra}) on head.top\n}}\n{after}"
     )
 }
 fn has(m: &Model, code: &str) -> bool {
@@ -60,7 +60,7 @@ fn jammed_threads_are_swept_once_not_step_by_step() {
 
 #[test]
 fn a_joint_can_name_a_part_called_screw() {
-    let src = "part base {\n  b = box(20, 20, h: 2)\n}\npart screw {\n  b = box(4, 4, h: 4) at {x: 0, y: 0, z: 5}\n}\npart belt {\n  b = box(4, 4, h: 4) at {x: 0, y: 0, z: 10}\n}\npart cap {\n  b = box(4, 4, h: 4) at {x: 0, y: 0, z: 15}\n}\nassembly {\n  screw slide +y range [0, 5]\n  belt with screw\n  cap slide +y follows screw ratio 0.00486\n}\n";
+    let src = "part base material PLA {\n  b = box(20, 20, h: 2)\n}\npart screw material PLA {\n  b = box(4, 4, h: 4) at {x: 0, y: 0, z: 5}\n}\npart belt material PLA {\n  b = box(4, 4, h: 4) at {x: 0, y: 0, z: 10}\n}\npart cap material PLA {\n  b = box(4, 4, h: 4) at {x: 0, y: 0, z: 15}\n}\nassembly {\n  screw slide +y range [0, 5]\n  belt with screw\n  cap slide +y follows screw ratio 0.00486\n}\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{:?}", m.diags);
     assert_eq!(m.joints[0].carries, ["belt"]);
@@ -70,7 +70,7 @@ fn a_joint_can_name_a_part_called_screw() {
 #[test]
 fn a_close_fit_slides_apart() {
     // A ring 0.01 mm loose on a stepped shaft comes off the thin end.
-    let src = "part shaft {\n  thin = cylinder(d: 7.98, h: 60)\n  core = add cylinder(d: 45, h: 20) at {x: 0, y: 0, z: 0}\n  back = add cylinder(d: 45, h: 5) at {x: 0, y: 0, z: 0}\n}\npart ring reference {\n  body = cylinder(d: 22, h: 7) at {x: 0, y: 0, z: 25}\n  bore = cut hole(d: 8) on body.top through\n}\n";
+    let src = "part shaft material PLA {\n  thin = cylinder(d: 7.98, h: 60)\n  core = add cylinder(d: 45, h: 20) at {x: 0, y: 0, z: 0}\n  back = add cylinder(d: 45, h: 5) at {x: 0, y: 0, z: 0}\n}\npart ring reference {\n  body = cylinder(d: 22, h: 7) at {x: 0, y: 0, z: 25}\n  bore = cut hole(d: 8) on body.top through\n}\n";
     let m = evaluate(src);
     assert!(!has(&m, "W0577"), "{:?}", m.diags);
     // Held at both ends it does not.

@@ -19,7 +19,7 @@ fn summary<'a>(m: &'a Model, part: &str, feat: &str) -> &'a str {
     &m.parts.iter().find(|p| p.name == part).unwrap().features.iter().find(|f| f.name == feat).unwrap().summary
 }
 
-const TEE: &str = "part tee {\n  stem = box(10, 10, h: 30)\n  arm = add box(40, 10, h: 5) on stem.top\n}\n";
+const TEE: &str = "part tee material PLA {\n  stem = box(10, 10, h: 30)\n  arm = add box(40, 10, h: 5) on stem.top\n}\n";
 
 // ---------------------------------------------------------------- 8.3 overhangs, bridges, islands
 
@@ -56,7 +56,7 @@ fn with_a_printer_the_overhang_is_a_warning_whose_fix_builds_clean() {
     assert_eq!(m.checks[0].pass, Some(false), "{}", m.checks[0].detail);
     assert!(m.checks[0].detail.contains("`print: -y`"), "{}", m.checks[0].detail);
     // The fix as written: turned on its side it needs nothing, and the check passes.
-    let fixed = src.replace("part tee {", "part tee print: -y {");
+    let fixed = src.replace("part tee material PLA {", "part tee material PLA print: -y {");
     let m = evaluate(&fixed);
     assert!(!codes(&m).iter().any(|c| c.starts_with("W075")), "{:?}", m.diags);
     assert_eq!(m.checks[0].pass, Some(true), "{}", m.checks[0].detail);
@@ -145,7 +145,7 @@ fn a_big_level_hole_needs_turning_and_a_small_one_bridges() {
 
 #[test]
 fn print_auto_picks_the_side_with_least_support() {
-    let src = TEE.replace("part tee {", "part tee print: auto {");
+    let src = TEE.replace("part tee material PLA {", "part tee material PLA print: auto {");
     let m = evaluate(&src);
     let pp = print(&m, "tee");
     assert_eq!(pp.how, How::Auto);
@@ -162,13 +162,13 @@ fn print_auto_picks_the_side_with_least_support() {
 
 #[test]
 fn a_plain_block_stays_as_modelled_under_auto() {
-    let m = evaluate("part b print: auto {\n  body = box(30, 20, h: 10)\n}\n");
+    let m = evaluate("part b material PLA print: auto {\n  body = box(30, 20, h: 10)\n}\n");
     assert_eq!(print(&m, "b").side, "-z");
 }
 
 #[test]
 fn a_loaded_post_lies_down_so_its_layers_run_along_the_load() {
-    let post = "part post print: auto {\n  flange = box(60, 60, h: 5)\n  stem = add box(10, 10, h: 80) on flange.top\n}\n";
+    let post = "part post material PLA print: auto {\n  flange = box(60, 60, h: 5)\n  stem = add box(10, 10, h: 80) on flange.top\n}\n";
     // Without a load it stands on its flange: no support, a big foot.
     let m = evaluate(post);
     assert_eq!(print(&m, "post").side, "-z");
@@ -192,10 +192,10 @@ fn a_loaded_post_lies_down_so_its_layers_run_along_the_load() {
 
 #[test]
 fn print_side_words_parse() {
-    let m = evaluate("part p print: sideways {\n  b = box(10, 10, h: 10)\n}\n");
+    let m = evaluate("part p material PLA print: sideways {\n  b = box(10, 10, h: 10)\n}\n");
     let e = m.diags.iter().find(|d| d.code == "E0108").unwrap();
     assert!(e.fix.as_deref().unwrap().contains("`auto`"), "{:?}", e.fix);
-    let m = evaluate("part p print: flipped {\n  b = box(10, 10, h: 10)\n}\n");
+    let m = evaluate("part p material PLA print: flipped {\n  b = box(10, 10, h: 10)\n}\n");
     assert_eq!(print(&m, "p").side, "+z");
 }
 
@@ -225,10 +225,10 @@ fn fit_holes_are_cut_for_the_way_they_lie() {
 
 #[test]
 fn fit_mistakes_are_refused_with_a_fix() {
-    let m = evaluate("part b {\n  body = box(30, 30, h: 20)\n  h = cut hole(d: 8, fit: sliding) on body.top through\n}\n");
+    let m = evaluate("part b material PLA {\n  body = box(30, 30, h: 20)\n  h = cut hole(d: 8, fit: sliding) on body.top through\n}\n");
     let e = m.diags.iter().find(|d| d.code == "E0750").expect("E0750");
     assert_eq!(e.fix.as_deref(), Some("did you mean `fit: slide`?"));
-    let m = evaluate("part b {\n  body = box(30, 30, h: 20)\n  h = cut hole(M3 clearance, fit: slide) on body.top through\n}\n");
+    let m = evaluate("part b material PLA {\n  body = box(30, 30, h: 20)\n  h = cut hole(M3 clearance, fit: slide) on body.top through\n}\n");
     let e = m.diags.iter().find(|d| d.code == "E0750").expect("E0750");
     assert!(e.fix.as_deref().unwrap().contains("hole(d: 3.4, fit: slide)"), "{:?}", e.fix);
 }
@@ -249,7 +249,7 @@ fn clearance_gives_the_gap_a_side_for_this_printer() {
 
 #[test]
 fn a_fit_hole_on_the_bed_is_flagged_and_its_chamfer_fix_clears_it() {
-    let src = "part block {\n  body = box(30, 30, h: 20)\n  bore = cut hole(d: 8, fit: slide) on body.top through\n}\n";
+    let src = "part block material PLA {\n  body = box(30, 30, h: 20)\n  bore = cut hole(d: 8, fit: slide) on body.top through\n}\n";
     let m = evaluate(src);
     let w = m.diags.iter().find(|d| d.code == "W0756").expect("W0756");
     let fix = w.fix.clone().unwrap();
@@ -263,7 +263,7 @@ fn a_fit_hole_on_the_bed_is_flagged_and_its_chamfer_fix_clears_it() {
 
 #[test]
 fn a_lid_in_a_box_flares_into_it_and_a_chamfer_clears_it() {
-    let src = "part box {\n  body = box(40, 40, h: 20)\n  cavity = cut pocket(inset: 2, depth: 18) on body.top\n}\npart lid {\n  plate = box(35.6, 35.6, h: 3) at {x: 0, y: 0, z: 18}\n}\n";
+    let src = "part box material PLA {\n  body = box(40, 40, h: 20)\n  cavity = cut pocket(inset: 2, depth: 18) on body.top\n}\npart lid material PLA {\n  plate = box(35.6, 35.6, h: 3) at {x: 0, y: 0, z: 18}\n}\n";
     // Drawn in its assembled place with no word on how it prints: not judged.
     assert!(!codes(&evaluate(src)).contains(&"W0755"));
     let src = format!("printer {{ material: PLA }}\n{src}");
@@ -329,7 +329,7 @@ fn printer_recipe_values_are_checked() {
 
 #[test]
 fn parts_too_many_for_one_plate_take_more() {
-    let src = "printer { bed: size(220, 220, 250) }\npart a {\n  b = box(200, 150, h: 5)\n}\npart c {\n  b = box(200, 150, h: 5) at {x: 0, y: 0, z: 10}\n}\n";
+    let src = "printer { bed: size(220, 220, 250) }\npart a material PLA {\n  b = box(200, 150, h: 5)\n}\npart c material PLA {\n  b = box(200, 150, h: 5) at {x: 0, y: 0, z: 10}\n}\n";
     let m = evaluate(src);
     let d = digest(&m, src, "t.weave");
     assert!(d.contains("note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed"), "{d}");
@@ -363,14 +363,14 @@ fn the_print_analysis_is_quick_on_a_real_design() {
 
 #[test]
 fn a_fit_hole_turned_by_auto_says_to_write_the_side() {
-    let src = "part tee print: auto {\n  stem = box(10, 10, h: 30)\n  arm = add box(40, 10, h: 5) on stem.top\n  pin = cut hole(d: 3, fit: snug) on arm.side(-y) at {x: 15} through\n}\n";
+    let src = "part tee material PLA print: auto {\n  stem = box(10, 10, h: 30)\n  arm = add box(40, 10, h: 5) on stem.top\n  pin = cut hole(d: 3, fit: snug) on arm.side(-y) at {x: 15} through\n}\n";
     let m = evaluate(src);
     let side = print(&m, "tee").side.clone();
     assert!(side == "-y" || side == "+y", "{side}");
     let w = m.diags.iter().find(|d| d.code == "W0757").expect("W0757");
     assert!(w.message.contains("was sized lying level (as modelled)") && w.message.contains("where it prints upright"), "{}", w.message);
     let fix = w.fix.clone().unwrap();
-    assert!(fix.contains(&format!("`part tee print: {side} {{`")), "{fix}");
+    assert!(fix.contains(&format!("`part tee material PLA print: {side} {{`")), "{fix}");
     let m = evaluate(&src.replace("print: auto", &format!("print: {side}")));
     assert!(!codes(&m).contains(&"W0757"), "{:?}", m.diags);
     assert!(summary(&m, "tee", "pin").contains("printed upright on the bed"), "{}", summary(&m, "tee", "pin"));
@@ -408,7 +408,7 @@ fn random_blocks_give_consistent_numbers_on_every_side() {
         let (w, d, h) = (10.0 + (rnd() * 30.0).round(), 10.0 + (rnd() * 30.0).round(), 5.0 + (rnd() * 30.0).round());
         let face = faces[(rnd() * 5.0) as usize % 5];
         let (a, b, c) = (2.0 + (rnd() * 8.0).round(), 2.0 + (rnd() * 8.0).round(), 2.0 + (rnd() * 15.0).round());
-        let src = format!("part p {{\n  body = box({w}, {d}, h: {h})\n  bump = add box({a}, {b}, h: {c}) on body.{face}\n}}\n");
+        let src = format!("part p material PLA {{\n  body = box({w}, {d}, h: {h})\n  bump = add box({a}, {b}, h: {c}) on body.{face}\n}}\n");
         let m = evaluate(&src);
         if m.errors() > 0 {
             continue;
@@ -468,7 +468,7 @@ fn a_beam_held_at_both_ends_stays_flat() {
 /// clearance a side than that and still works at its mouth; a slide fit does not.
 #[test]
 fn a_loose_fit_on_the_bed_is_not_an_elephant_foot_problem() {
-    let src = |class: &str| format!("part plate {{\n  body = box(30, 30, h: 4)\n  peg = cut hole(d: 5, fit: {class}) on body.top through\n}}\n");
+    let src = |class: &str| format!("part plate material PLA {{\n  body = box(30, 30, h: 4)\n  peg = cut hole(d: 5, fit: {class}) on body.top through\n}}\n");
     assert!(!codes(&evaluate(&src("loose"))).contains(&"W0756"));
     for class in ["press", "snug", "slide"] {
         assert!(codes(&evaluate(&src(class))).contains(&"W0756"), "{class}");
@@ -535,7 +535,7 @@ fn a_teardrop_hole_in_a_part_whose_side_is_picked_says_when_it_is_turned() {
     let m = evaluate(&fixed);
     assert!(!codes(&m).contains(&"W0758"), "{}", digest(&m, &fixed, "t.weave"));
     // A fit hole cannot also take a print shape.
-    let both = "part p {\n  b = box(20, 20, h: 10)\n  h = cut hole(d: 5, fit: slide, print: teardrop) on b.side(+x)\n}\n";
+    let both = "part p material PLA {\n  b = box(20, 20, h: 10)\n  h = cut hole(d: 5, fit: slide, print: teardrop) on b.side(+x)\n}\n";
     assert!(codes(&evaluate(both)).contains(&"E0750"));
 }
 

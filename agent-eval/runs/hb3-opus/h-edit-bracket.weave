@@ -15,7 +15,7 @@ param rib_t   = 4  in 3..6      // gusset thickness
 param corner_r = 4 in 1..6      // inside corner fillet
 param wall_hole_sp = 30 in 20..34  // centre spacing of the two wall holes
 
-part bracket {
+part bracket material PLA {
   base = box(50, 30, h: t)
   wall = add box(50, t, h: 30 - t) on base.top at {y: 15 - t/2}
   bh   = cut hole(M5 clearance) on base.top at [{x: -10, y: -1.5}, {x: 10, y: -1.5}] through

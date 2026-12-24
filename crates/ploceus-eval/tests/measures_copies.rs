@@ -27,7 +27,7 @@ fn a_size_of_a_feature_made_several_times_is_its_smallest_copy() {
     assert_eq!(t.pass, Some(true), "{}", t.detail);
     assert!(t.detail.contains("all 3 copies"), "{}", t.detail);
     // Added copies too: one post, not the row of them.
-    let m = evaluate("part a {\n  base = box(80, 20, h: 4)\n  posts = add cylinder(d: 5, h: 10) on base.top at [{x: -30}, {x: 0}, {x: 30}]\n}\ncheck width(a.posts) == 5\n");
+    let m = evaluate("part a material PLA {\n  base = box(80, 20, h: 4)\n  posts = add cylinder(d: 5, h: 10) on base.top at [{x: -30}, {x: 0}, {x: 30}]\n}\ncheck width(a.posts) == 5\n");
     assert_eq!(check(&m, "width(a.posts)").pass, Some(true), "{}", check(&m, "width(a.posts)").detail);
 }
 
@@ -75,7 +75,7 @@ fn hollows(src: &str) -> String {
 }
 
 /// Two 20 mm wells in a block.
-const WELLS: &str = "part plate {\n  body = box(80, 40, h: 20)\n  well = cut cylinder(d: 20, depth: 12) on body.top at [{x: 20}, {x: -20}]\n}\n";
+const WELLS: &str = "part plate material PLA {\n  body = box(80, 40, h: 20)\n  well = cut cylinder(d: 20, depth: 12) on body.top at [{x: 20}, {x: -20}]\n}\n";
 
 #[test]
 fn a_hollow_made_several_times_is_listed_per_copy() {
@@ -93,7 +93,7 @@ fn a_cut_through_a_plate_is_not_a_cup() {
     for src in [
         "part comb material PETG {\n  base  = box(60, 30, h: 6)\n  chan  = cut box(50, 7, h: 8) at {x: 5, y: 5, z: -1}\n  slots = cut cylinder(d: 6.5, h: 8) at {x: -9, y: -4, z: -1}, {x: 0, y: -4, z: -1}, {x: 9, y: -4, z: -1}\n}\n",
         "part t material PLA {\n  body = box(50, 50, h: 80)\n  bore = cut pocket(inset: 2.5, depth: 77.5) on body.top\n  exit = cut box(45, 4.5, h: 30) at {x: 0, y: -23.75, z: 6}\n}\npart d reference {\n  d = box(16, 16, h: 16) at {x: 0, y: 0, z: 40}\n}\n",
-        "part plate {\n  body = box(x: 80, y: 10, z: 60) at {x: 0, y: -5, z: 0}\n  pocket = cut cylinder(d: 9.5, h: 6) at [{x: 16, y: 0, z: 30}, {x: -16, y: 0, z: 30}] along -y\n}\n",
+        "part plate material PLA {\n  body = box(x: 80, y: 10, z: 60) at {x: 0, y: -5, z: 0}\n  pocket = cut cylinder(d: 9.5, h: 6) at [{x: 16, y: 0, z: 30}, {x: -16, y: 0, z: 30}] along -y\n}\n",
     ] {
         assert_eq!(hollows(src), "", "{src}");
     }
@@ -110,7 +110,7 @@ fn a_check_true_of_any_size_does_not_count_as_measuring_a_hollow() {
 #[test]
 fn a_grid_of_points_moves_by_a_coordinate() {
     let ext = |m: &ploceus_eval::Model| m.parts[0].features[1].extent.unwrap();
-    let base = "part p {\n  base  = box(60, 40, h: 6)\n";
+    let base = "part p material PLA {\n  base  = box(60, 40, h: 6)\n";
     let m = evaluate(&format!("{base}  holes = cut cylinder(d: 4, h: 8) at grid(3, 2, 10, 10) + {{x: 10, z: -1}}\n}}\n"));
     assert_eq!(m.errors(), 0, "{:?}", msgs(&m));
     let (lo, hi) = ext(&m);
@@ -173,9 +173,9 @@ fn every_copy_must_pass_and_the_worst_is_shown() {
 
 #[test]
 fn a_grid_placed_two_ways_at_once_is_refused() {
-    let m = evaluate("part p {\n  base  = box(60, 40, h: 6)\n  holes = cut hole(d: 4) on base.top at grid(3, 2, 10, 10, center: {x: 5}, from: base.side(-x) - 5) through\n}\n");
+    let m = evaluate("part p material PLA {\n  base  = box(60, 40, h: 6)\n  holes = cut hole(d: 4) on base.top at grid(3, 2, 10, 10, center: {x: 5}, from: base.side(-x) - 5) through\n}\n");
     let d = m.diags.iter().find(|d| d.code == "E0330").unwrap_or_else(|| panic!("{:?}", msgs(&m)));
     assert!(d.fix.is_some(), "{}", d.message);
-    let m = evaluate("part p {\n  base  = box(60, 40, h: 6)\n  holes = cut hole(d: 4) on base.top at grid(3, 2, 10, 10, center: 5) through\n}\n");
+    let m = evaluate("part p material PLA {\n  base  = box(60, 40, h: 6)\n  holes = cut hole(d: 4) on base.top at grid(3, 2, 10, 10, center: 5) through\n}\n");
     assert!(codes(&m).contains(&"E0330"), "{:?}", msgs(&m));
 }

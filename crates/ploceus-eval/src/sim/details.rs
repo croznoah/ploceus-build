@@ -69,7 +69,7 @@ fn snap(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
         m.m.name,
         g(r.allowed_strain * 100.0),
         if once { "once" } else { "over and over" },
-        if m.across_layers(dir) { "across the layers" } else { "along the layers" },
+        m.way(dir),
         g(r.deflection_force),
         if r.insert_force.is_finite() { g(r.insert_force) } else { "jams".into() },
         match r.release_force {
@@ -146,13 +146,13 @@ fn hinge(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
         g(angle),
         m.m.name,
         g(r.allowed_strain * 100.0),
-        if m.across_layers(along) { "across the layers" } else { "along the layers" },
+        m.way(along),
         g(r.moment),
         r.fatigue.as_ref().map(|x| format!("; life: {}", x.cycles_text())).unwrap_or_default(),
         m.name,
         m.lies
     );
-    if m.m.name != "PETG" && m.m.name != "TPU" && !m.m.name.contains("Nylon") {
+    if !["PETG", "TPU", "Polypropylene"].contains(&m.m.name) && !m.m.name.contains("Nylon") && m.m.class != ploceus_sim::material::Class::Rubber {
         detail += &format!("; {} is a poor hinge material: PP, nylon or PETG fold for longer", m.m.name);
     }
     Ok(Measured { value: r.strain, dim: Dim::NONE, detail, fix: r.fix })
@@ -249,21 +249,22 @@ fn screws(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg]) -> Result<Measured, Str
         })?
     };
     let bp = &ev.parts[bitten];
-    if crate::material::lookup(bp.material.as_deref().unwrap_or("PLA")).is_some_and(|m| m.density > 2.5) {
-        return Err(format!("the {what} screws bite into `{}`, which is metal: the plastic thread is not what holds them", bp.name));
-    }
     let m = sim.mat(ev, bitten)?;
+    let metal = m.m.class.is_metal();
+    if metal && insert {
+        return Err(format!("`{}` is metal: a heat-set insert is for plastic; tap the hole instead", bp.name));
+    }
     let summary = bp.features.iter().find(|x| x.name == f).map(|x| x.summary.clone()).unwrap_or_default();
     let (hold, kind) = if insert {
         (ploceus_sim::fasteners::heat_set_insert(&m.m, knurl, len, None), format!("M{} heat-set insert {} mm long", g(d), g(len)))
-    } else if summary.contains("thread") {
-        (ploceus_sim::fasteners::internal_thread(&m.m, d, pitch, bite), format!("M{} into a printed thread, {} mm engaged", g(d), g(bite)))
+    } else if summary.contains("thread") || metal {
+        (ploceus_sim::fasteners::internal_thread(&m.m, d, pitch, bite), format!("M{} into a {} thread, {} mm engaged", g(d), if m.printed { "printed" } else { "tapped" }, g(bite)))
     } else {
         (ploceus_sim::fasteners::self_tapping(&m.m, d, pitch, bite), format!("M{} thread-forming into {} mm of `{}`", g(d), g(bite), bp.name))
     };
     let k = frames.len().max(1) as f64;
     let notes = hold.notes.iter().skip(1).cloned().collect::<Vec<_>>().join("; ");
-    let base = format!("{kind} ({} {}), x{}: each pulls out at {} N, strips at {} N·m, tighten to {} N·m at most{}", m.name, if m.across_layers(fr.z) { "across the layers" } else { "along the layers" }, k, g(hold.pullout), g(hold.strip_torque / 1000.0), g(hold.tighten_torque / 1000.0), if notes.is_empty() { String::new() } else { format!("; {notes}") });
+    let base = format!("{kind} ({} {}), x{}: each pulls out at {} N, strips at {} N·m, tighten to {} N·m at most{}", m.name, m.way(fr.z), k, g(hold.pullout), g(hold.strip_torque / 1000.0), g(hold.tighten_torque / 1000.0), if notes.is_empty() { String::new() } else { format!("; {notes}") });
     let fix = if insert {
         "use a longer or larger insert, or more of them".to_string()
     } else {

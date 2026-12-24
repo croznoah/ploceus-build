@@ -2,7 +2,7 @@ design plate
 param plate_l = 100 in 40..200
 param plate_w = 80 in 30..200
 param inset = 5 in 3..15
-part plate {
+part plate material PLA {
   base  = plate(plate_l, plate_w, t: 4)
   holes = cut hole(M3 clearance) on base.top at corners(plate_l - 2*inset, plate_w - 2*inset) through
   grid  = cut hole(M4 clearance) on base.top at grid(4, 2, 20, 40) through

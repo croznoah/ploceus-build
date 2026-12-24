@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const BOX: &str = "part tray {\n  body = box(60, 40, h: 12)\n  hollow = cut pocket(inset: 2, depth: 10) on body.top\n  soft = fillet body.top.edges 0.5\n}\npart lid {\n  plate = box(60, 40, h: 2) at {x: 0, y: 0, z: 12}\n}\ncheck gap(tray, lid) <= 0.1\n";
+const BOX: &str = "part tray material PLA {\n  body = box(60, 40, h: 12)\n  hollow = cut pocket(inset: 2, depth: 10) on body.top\n  soft = fillet body.top.edges 0.5\n}\npart lid material PLA {\n  plate = box(60, 40, h: 2) at {x: 0, y: 0, z: 12}\n}\ncheck gap(tray, lid) <= 0.1\n";
 
 /// A folder with a design in it and a helper of its own, ended with the test.
 struct Place(PathBuf);
@@ -95,7 +95,7 @@ fn prints_what_a_build_by_itself_prints() {
 fn an_edited_import_and_a_finer_sim_are_not_answered_from_before() {
     let p = Place::new("stale");
     assert_eq!(p.run(&["build", "a.weave", "--step", "in.step"], false).0, Some(0));
-    std::fs::write(p.0.join("b.weave"), "part got {\n  body = import(\"in.step\")\n}\n").unwrap();
+    std::fs::write(p.0.join("b.weave"), "part got material PLA {\n  body = import(\"in.step\")\n}\n").unwrap();
     let first = p.run(&["build", "b.weave"], false).1;
     std::fs::write(p.0.join("a.weave"), BOX.replace("h: 12)", "h: 20)")).unwrap();
     assert_eq!(p.run(&["build", "a.weave", "--step", "in.step"], false).0, Some(0));
@@ -115,7 +115,7 @@ fn an_unchanged_design_is_answered_by_the_helper() {
     // The helper answers and closes faster than the command can look: still its answer is used.
     // (Built in the command itself it would take as long as the first time.)
     let p = Place::new("quick");
-    std::fs::write(p.0.join("slow.weave"), "part bolt {\n  head = cylinder(d: 30, h: 5)\n  thread = add thread(d: 20, pitch: 1.5, l: 40, real: true) on head.top\n}\n").unwrap();
+    std::fs::write(p.0.join("slow.weave"), "part bolt material PLA {\n  head = cylinder(d: 30, h: 5)\n  thread = add thread(d: 20, pitch: 1.5, l: 40, real: true) on head.top\n}\n").unwrap();
     let time = || {
         let t = Instant::now();
         assert_eq!(p.run(&["build", "slow.weave"], false).0, Some(0));
@@ -200,7 +200,7 @@ fn killed_busy_or_interrupted_nothing_is_lost() {
     }
     assert_eq!(p.helpers().len(), 1);
     // Interrupted: the helper does not go on with work nobody waits for.
-    std::fs::write(p.0.join("slow.weave"), "part bolt {\n  head = cylinder(d: 30, h: 5)\n  thread = add thread(d: 20, pitch: 1.5, l: 120, real: true) on head.top\n}\n").unwrap();
+    std::fs::write(p.0.join("slow.weave"), "part bolt material PLA {\n  head = cylinder(d: 30, h: 5)\n  thread = add thread(d: 20, pitch: 1.5, l: 120, real: true) on head.top\n}\n").unwrap();
     let mut c = p.command(&["build", "slow.weave"]).stdout(Stdio::null()).spawn().unwrap();
     std::thread::sleep(Duration::from_millis(250));
     if c.try_wait().unwrap().is_none() {

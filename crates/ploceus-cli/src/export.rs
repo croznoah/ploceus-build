@@ -1,5 +1,5 @@
-//! `ploceus build --step out.step` and `--3mf out.3mf`: exact STEP for other CAD tools, 3MF
-//! meshes for slicers. Reference parts are left out unless `--with-reference` is given.
+//! `ploceus build --step out.step`, `--3mf out.3mf` and `--dxf dir`: exact STEP for other CAD
+//! tools, 3MF meshes for slicers, and a flat pattern per part out of sheet for whoever cuts it. Reference parts are left out unless `--with-reference` is given.
 //!
 //! A 3MF is written ready to slice: every part in its print pose (`print: -y`, `print: auto`,
 //! or as modelled), laid out on the printer's bed, with its material and colour. Parts that do
@@ -13,6 +13,7 @@ use ploceus_geom::{Vec3, v3};
 use ploceus_kernel::step::{StepPart, write_step};
 use ploceus_kernel::threemf::{ThreeMfPart, write_3mf_with};
 use ploceus_kernel::{Mesh, MeshParams, tessellate_clean};
+use std::fmt::Write;
 
 /// The app's colour for a part without `color "#…"` (#4a6fa1), so a part has the same colour
 /// in the app, a STEP file and a 3MF.
@@ -77,28 +78,71 @@ pub fn plates(model: &Model, parts: &[(usize, Mesh)]) -> Vec<OnPlate> {
             name: p.name.clone(),
             mesh: placed(&posed[k], rot, s.x, s.y),
             colour: p.color.as_deref().and_then(hex).unwrap_or(DEFAULT),
-            material: pps[k].map_or_else(|| model.printer.material.clone(), |pp| pp.material.clone()),
+            material: pps[k].map_or_else(|| ploceus_eval::printing::material_of(p, &model.printer), |pp| pp.material.clone()),
         });
     }
     out
 }
 
+/// A DXF in `dir` for each part out of sheet, laid flat; Ok(true) when one could not be.
+fn flats(model: &Model, dir: &std::path::Path, o: &mut String, ew: &mut String) -> Result<bool, String> {
+    let sheet: Vec<_> = model.makings.iter().filter_map(|m| Some((m, m.flat.as_ref()?))).collect();
+    if sheet.is_empty() {
+        return Err("no DXF written: a flat pattern is for a part out of sheet, and none here is: say `made: sheet` (bent) or `made: cut` on it".into());
+    }
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let mut left_out = false;
+    for (m, f) in sheet {
+        match f {
+            Ok(f) => {
+                let file = dir.join(format!("{}.dxf", m.part));
+                std::fs::write(&file, ploceus_drawing::to_dxf(f)).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+                let _ = writeln!(o, "wrote {} ({})", file.display(), told(f));
+            }
+            Err(why) => {
+                let _ = writeln!(ew, "{} has no flat pattern: {why}", m.part);
+                left_out = true;
+            }
+        }
+    }
+    Ok(left_out)
+}
+
+/// "2 mm sheet, 96.4 × 40 mm, 3 cut-outs; bends: 90° up r 3, ...; after cutting: tap `h` M4".
+fn told(f: &ploceus_eval::making::pattern::Flat) -> String {
+    use ploceus_lang::units::trim;
+    let r = |x: f64| trim((x * 100.0).round() / 100.0);
+    let mut o = format!("{} mm sheet, {} × {} mm, {} cut-out{}", r(f.t), r(f.size.x), r(f.size.y), f.cuts.len() - 1, if f.cuts.len() == 2 { "" } else { "s" });
+    if !f.folds.is_empty() {
+        let each: Vec<String> = f.folds.iter().map(|b| format!("{}° {} r {}", r(b.angle), if b.up { "up" } else { "down" }, r(b.r))).collect();
+        o += &format!("; bends: {}", each.join(", "));
+    }
+    if !f.after.is_empty() {
+        o += &format!("; after cutting: {}", f.after.join(", "));
+    }
+    o
+}
+
 /// Write the files the arguments ask for. Err is a usage or I/O problem; Ok(true) when a part
-/// was left out because its solid or mesh is broken (see `gate`).
-pub fn run(model: &Model, args: &[String]) -> Result<bool, String> {
+/// was left out because its solid or mesh is broken (see `gate`). What it says goes in `o` and `ew`: a
+/// build may run in the helper, whose own output nobody sees.
+pub fn run(model: &Model, args: &[String], o: &mut String, ew: &mut String) -> Result<bool, String> {
     let opt = |flag: &str| -> Result<Option<String>, String> {
         match args.iter().position(|a| a == flag) {
             None => Ok(None),
             Some(i) => args.get(i + 1).filter(|a| !a.starts_with("--")).cloned().map(Some).ok_or(format!("{flag} needs a file name")),
         }
     };
-    let (step, three) = (opt("--step")?, opt("--3mf")?);
+    let (step, three, flat) = (opt("--step")?, opt("--3mf")?, opt("--dxf")?);
+    let mut left_out = match flat {
+        Some(dir) => flats(model, std::path::Path::new(&dir), o, ew)?,
+        None => false,
+    };
     if step.is_none() && three.is_none() {
-        return Ok(false);
+        return Ok(left_out);
     }
     let allow = crate::gate::allowed(args);
     let as_modelled = args.iter().any(|a| a == "--as-modelled");
-    let mut left_out = false;
     let with_ref = args.iter().any(|a| a == "--with-reference");
     let mut parts = Vec::new();
     for (i, p) in model.parts.iter().enumerate() {
@@ -109,7 +153,7 @@ pub fn run(model: &Model, args: &[String]) -> Result<bool, String> {
             None => DEFAULT,
         };
         if p.reference && !with_ref {
-            println!("skipped {} (reference part; --with-reference includes it)", p.name);
+            let _ = writeln!(o, "skipped {} (reference part; --with-reference includes it)", p.name);
             continue;
         }
         parts.push((i, p.name.as_str(), b, colour));
@@ -123,23 +167,23 @@ pub fn run(model: &Model, args: &[String]) -> Result<bool, String> {
             match crate::gate::body_ok(name, body, allow) {
                 Ok(w) => {
                     if let Some(w) = w {
-                        eprintln!("{w}");
+                        let _ = writeln!(ew, "{w}");
                     }
                     sp.push(StepPart { name, body, colour: Some(c) });
                 }
                 Err(e) => {
-                    eprintln!("{e}");
+                    let _ = writeln!(ew, "{e}");
                     left_out = true;
                 }
             }
         }
         // Nothing left to write: say so and go on to the other files (each is checked alone).
         if sp.is_empty() {
-            eprintln!("{path} not written: no part could be exported");
+            let _ = writeln!(ew, "{path} not written: no part could be exported");
         } else {
             let design = model.design.as_ref().map_or("assembly", |d| d.0.as_str());
             std::fs::File::create(&path).and_then(|mut f| write_step(design, &sp, &mut f)).map_err(|e| format!("cannot write {path}: {e}"))?;
-            println!("wrote {path} (STEP, {} part{})", sp.len(), if sp.len() == 1 { "" } else { "s" });
+            let _ = writeln!(o, "wrote {path} (STEP, {} part{})", sp.len(), if sp.len() == 1 { "" } else { "s" });
         }
     }
     if let Some(path) = three {
@@ -154,26 +198,26 @@ pub fn run(model: &Model, args: &[String]) -> Result<bool, String> {
             match single.and_then(|w| crate::gate::mesh_ok(name, body, &mesh, allow).map(|v| w.or(v))) {
                 Ok(w) => {
                     if let Some(w) = w {
-                        eprintln!("{w}");
+                        let _ = writeln!(ew, "{w}");
                     }
                     ok.push((i, mesh, colour));
                 }
                 Err(e) => {
-                    eprintln!("{e}");
+                    let _ = writeln!(ew, "{e}");
                     left_out = true;
                 }
             }
         }
         if ok.is_empty() {
-            eprintln!("{path} not written: no part could be exported");
+            let _ = writeln!(ew, "{path} not written: no part could be exported");
             return Ok(true);
         }
         // Reference parts stay where they are modelled; so does everything with --as-modelled.
         let laid: Vec<OnPlate> = if as_modelled || ok.iter().any(|(i, _, _)| model.parts[*i].reference) {
             if !as_modelled {
-                println!("reference parts included: parts written where they are modelled, not laid out on the bed");
+                let _ = writeln!(o, "reference parts included: parts written where they are modelled, not laid out on the bed");
             }
-            ok.iter().map(|(i, m, c)| OnPlate { plate: 0, name: model.parts[*i].name.clone(), mesh: m.clone(), colour: *c, material: model.parts[*i].material.clone().unwrap_or_else(|| model.printer.material.clone()) }).collect()
+            ok.iter().map(|(i, m, c)| OnPlate { plate: 0, name: model.parts[*i].name.clone(), mesh: m.clone(), colour: *c, material: model.parts[*i].material.clone().or_else(|| model.printer.material.clone()).unwrap_or_default() }).collect()
         } else {
             let colours: Vec<[f64; 3]> = ok.iter().map(|x| x.2).collect();
             let mut v = plates(model, &ok.into_iter().map(|(i, m, _)| (i, m)).collect::<Vec<_>>());
@@ -191,7 +235,7 @@ pub fn run(model: &Model, args: &[String]) -> Result<bool, String> {
             std::fs::File::create(&file).and_then(|mut f| write_3mf_with(&tp, &mats, &mut f)).map_err(|e| format!("cannot write {file}: {e}"))?;
             let tris: usize = tp.iter().map(|p| p.mesh.triangles.len()).sum();
             let how = if as_modelled { "as modelled".to_string() } else if n_plates > 1 { format!("plate {} of {n_plates}, in print pose", k + 1) } else { format!("laid out on the {} bed in print pose", model.printer.bed_text()) };
-            println!("wrote {file} (3MF, {how}: {}; {tris} triangles)", here.iter().map(|p| format!("{} {}", p.name, p.material)).collect::<Vec<_>>().join(", "));
+            let _ = writeln!(o, "wrote {file} (3MF, {how}: {}; {tris} triangles)", here.iter().map(|p| format!("{} {}", p.name, p.material)).collect::<Vec<_>>().join(", "));
         }
     }
     Ok(left_out)

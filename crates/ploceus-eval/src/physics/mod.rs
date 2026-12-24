@@ -88,6 +88,11 @@ const CHECKS: &[(&str, &str)] = &[
     ("assembly_safety", "C0439"),
     ("joint_gap", "C0440"),
     ("spare_material", "C0441"),
+    ("shake_distance", "C0442"),
+    ("shake_stress", "C0443"),
+    ("shake_safety", "C0444"),
+    ("weld_safety", "C0445"),
+    ("weld_fatigue", "C0446"),
 ];
 
 /// The code of a simulated check (`finding::check_code` falls back to this).
@@ -282,7 +287,7 @@ impl<'a> Cx<'a> {
     /// What a part weighs as printed, and where.
     pub fn weight(&self, i: usize) -> Res<crate::material::Weight> {
         let p = &self.ev.parts[i];
-        crate::material::weight_of(p).ok_or_else(|| format!("`{}` is made of `{}`, whose density Ploceus does not know", p.name, p.material.clone().unwrap_or_default()))
+        crate::material::weight_of(p).ok_or_else(|| crate::material::untold(p))
     }
 
     /// Faces or a point an expression names, as a region of a part: (part, triangles of the
@@ -506,29 +511,26 @@ pub(crate) fn tri_mesh(m: &Mesh) -> ploceus_sim::dynamics::TriMesh {
 
 /// A part's material as the thermal checks know it (conductivity, Tg, heat deflection,
 /// expansion, stiffness), from its `material` or the printer's, and whether it was assumed.
-pub(crate) fn thermal_material(cx: &Cx, i: usize) -> (&'static ploceus_sim::softening::ThermalMaterial, bool) {
+pub(crate) fn thermal_material(cx: &Cx, i: usize) -> Res<(ploceus_sim::softening::ThermalMaterial, bool)> {
     thermal_of(&cx.ev.parts[i])
 }
 
-pub(crate) fn thermal_of(p: &crate::PartModel) -> (&'static ploceus_sim::softening::ThermalMaterial, bool) {
-    let given = p.material.clone();
-    let by = |n: &str| {
-        ploceus_sim::softening::material(n).or_else(|| {
-            let canon = crate::material::lookup(n)?.name;
-            ploceus_sim::softening::material(canon).or_else(|| ploceus_sim::softening::material(canon.split_whitespace().next()?)).or_else(|| match canon {
-                "Polycarbonate" => ploceus_sim::softening::material("PC"),
-                "Polypropylene" => ploceus_sim::softening::material("PP"),
-                c if c.starts_with("Aluminium") => ploceus_sim::softening::material("aluminium"),
-                c if c.starts_with("Stainless") => ploceus_sim::softening::material("stainless"),
-                c if c.starts_with("Nylon") => ploceus_sim::softening::material("nylon"),
-                _ => None,
-            })
-        })
-    };
-    match given.as_deref().and_then(by) {
-        Some(m) => (m, false),
-        None => (ploceus_sim::softening::material("PLA").expect("PLA is in the table"), true),
+pub(crate) fn thermal_of(p: &crate::PartModel) -> Res<(ploceus_sim::softening::ThermalMaterial, bool)> {
+    let (m, assumed) = made_of(p)?;
+    if m.conducts().is_none() {
+        return Err(lacks(m, "conductivity", "167 W/m/K"));
     }
+    Ok((ploceus_sim::softening::thermal(m), assumed))
+}
+
+/// What a part is made of, and whether that was assumed.
+pub(crate) fn made_of(p: &crate::PartModel) -> Res<(&'static crate::material::Material, bool)> {
+    crate::material::of(p).map(|o| (o.row, o.assumed)).ok_or_else(|| crate::material::untold(p))
+}
+
+/// A material of the design's own that does not say what a check needs.
+pub(crate) fn lacks(m: &crate::material::Material, key: &str, ex: &str) -> String {
+    format!("the material `{}` does not say its {}: add `{key}: {ex}` to it", m.name, key.replace('_', " "))
 }
 
 /// `pose: "lid=60, arm=90"`: joint values by part.
@@ -643,10 +645,13 @@ pub(crate) fn run(ev: &mut Ev, file: &File, units: &[usize], model: &mut Model) 
             }
             let mut own = ev.copy();
             own.vars = ev.scopes[u].clone();
+            let parts = File { items: file.items.iter().zip(units).filter(|(it, of)| **of == u && matches!(it, Item::Part(_))).map(|x| x.0.clone()).collect() };
+            let was = crate::printer::speaking_of(crate::printer::said(&parts));
             let mut there = Cx::new(&own, snapshot);
             there.climates = cx.climates.clone();
             there.file = Some(file);
             answers.extend(asked.iter().map(|(expr, text)| (text.clone(), answer(&there, expr, text.clone()))));
+            crate::printer::speaking_of(was);
             cx.diags.borrow_mut().extend(there.diags.into_inner());
             cx.studied.borrow_mut().extend(there.studied.into_inner());
         }

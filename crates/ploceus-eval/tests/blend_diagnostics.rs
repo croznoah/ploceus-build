@@ -18,7 +18,7 @@ fn built(src: &str) -> Model {
 /// both build, and so does the one line that makes both.
 #[test]
 fn a_second_chamfer_at_a_corner_the_first_ended_on_builds() {
-    let src = "part shelf {\n  seat  = box(60, 31.1, h: 4) at {x: 0, y: 12.75, z: 0}\n  lip   = add polygon([-2.8, 0], [-0.3, 0], [-0.3, -9], [-1.8, -9], [-2.8, -8], h: 60) at {x: -30, y: 0, z: 0} along +x\n  foot  = chamfer edges(seat.side(-x), seat) 0.4\n  foot2 = chamfer edges(seat.side(-x), lip) 0.4\n}\n";
+    let src = "part shelf material PLA {\n  seat  = box(60, 31.1, h: 4) at {x: 0, y: 12.75, z: 0}\n  lip   = add polygon([-2.8, 0], [-0.3, 0], [-0.3, -9], [-1.8, -9], [-2.8, -8], h: 60) at {x: -30, y: 0, z: 0} along +x\n  foot  = chamfer edges(seat.side(-x), seat) 0.4\n  foot2 = chamfer edges(seat.side(-x), lip) 0.4\n}\n";
     let volume = |src: &str| {
         let m = evaluate_in(src, None);
         assert_eq!(m.errors(), 0, "{src}: {:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
@@ -44,7 +44,7 @@ fn a_second_chamfer_at_a_corner_the_first_ended_on_builds() {
 /// side.
 #[test]
 fn a_side_used_up_by_its_rounds_says_so() {
-    let src = "part p {\n  body = box(x: 40, y: 10, z: 40) at {x: 0, y: 5, z: 0}\n  feet = add polygon([-2, 9], [-40, 9, 7], [-40, 27, 3.5], [-33, 27, 3.5], [-33, 16, 2], [-10, 16], [-2, 16], h: 11) at {x: 0, y: 0, z: 0} along +x\n  soft = fillet edges(feet.side(3), feet) 1\n}\n";
+    let src = "part p material PLA {\n  body = box(x: 40, y: 10, z: 40) at {x: 0, y: 5, z: 0}\n  feet = add polygon([-2, 9], [-40, 9, 7], [-40, 27, 3.5], [-33, 27, 3.5], [-33, 16, 2], [-10, 16], [-2, 16], h: 11) at {x: 0, y: 0, z: 0} along +x\n  soft = fillet edges(feet.side(3), feet) 1\n}\n";
     let m = built(src);
     let d = m.diags.iter().find(|d| d.code == "E0514").unwrap_or_else(|| panic!("{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>()));
     assert!(d.message.contains("that side is gone: it is 7 mm long and the 3.5 mm rounds at points 3 and 4 use all of it"), "{}", d.message);
@@ -64,7 +64,7 @@ fn a_side_used_up_by_its_rounds_says_so() {
 /// The same corner at two sizes (refused before for the same flat-cap step): both build.
 #[test]
 fn a_second_chamfer_of_another_size_at_that_corner_builds() {
-    let src = "part shelf {\n  seat  = box(60, 31.1, h: 4) at {x: 0, y: 12.75, z: 0}\n  lip   = add polygon([-2.8, 0], [-0.3, 0], [-0.3, -9], [-1.8, -9], [-2.8, -8], h: 60) at {x: -30, y: 0, z: 0} along +x\n  foot  = chamfer edges(seat.side(-x), seat) 0.5\n  foot2 = chamfer edges(seat.side(-x), lip) 0.4\n}\n";
+    let src = "part shelf material PLA {\n  seat  = box(60, 31.1, h: 4) at {x: 0, y: 12.75, z: 0}\n  lip   = add polygon([-2.8, 0], [-0.3, 0], [-0.3, -9], [-1.8, -9], [-2.8, -8], h: 60) at {x: -30, y: 0, z: 0} along +x\n  foot  = chamfer edges(seat.side(-x), seat) 0.5\n  foot2 = chamfer edges(seat.side(-x), lip) 0.4\n}\n";
     let m = built(src);
     assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
     let b = m.parts[0].body.as_ref().expect("body");
@@ -76,7 +76,7 @@ fn a_second_chamfer_of_another_size_at_that_corner_builds() {
 /// need more than the face is wide), so that is not offered.
 #[test]
 fn blends_on_opposite_edges_of_a_thin_face_need_more_than_it_has() {
-    let src = "part tag {\n  plate = box(40, 20, h: 1.6)\n  top_c = chamfer edges(plate.side(-y), plate.top) 0.9\n  bot_c = chamfer edges(plate.side(-y), plate.bottom) 0.9\n}\n";
+    let src = "part tag material PLA {\n  plate = box(40, 20, h: 1.6)\n  top_c = chamfer edges(plate.side(-y), plate.top) 0.9\n  bot_c = chamfer edges(plate.side(-y), plate.bottom) 0.9\n}\n";
     let m = built(src);
     let d = m.diags.iter().find(|d| d.code == "E0520").unwrap_or_else(|| panic!("{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>()));
     assert!(d.message.contains("`top_c` already cut into plate.side(-y) along this edge"), "{}", d.message);
@@ -88,7 +88,7 @@ fn blends_on_opposite_edges_of_a_thin_face_need_more_than_it_has() {
 /// builds (a list has no `.edges`).
 #[test]
 fn a_gone_side_named_with_its_edges_offers_each_rounds_edges() {
-    let src = "part p {\n  feet = polygon([-2, 9], [-40, 9, 7], [-40, 27, 3.5], [-33, 27, 3.5], [-33, 16, 2], [-10, 16], [-2, 16], h: 11)\n  soft = fillet feet.side(3).edges 1\n}\n";
+    let src = "part p material PLA {\n  feet = polygon([-2, 9], [-40, 9, 7], [-40, 27, 3.5], [-33, 27, 3.5], [-33, 16, 2], [-10, 16], [-2, 16], h: 11)\n  soft = fillet feet.side(3).edges 1\n}\n";
     let m = built(src);
     let d = m.diags.iter().find(|d| d.code == "E0514").unwrap_or_else(|| panic!("{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>()));
     let code = "[feet.round(3), feet.round(4)]";

@@ -624,7 +624,7 @@ mod tests {
     #[test]
     fn compare_draws_the_design_at_the_image_scale() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("design.weave"), "design plate\npart plate {\n  base = plate(40, 20, t: 4)\n}\n").unwrap();
+        std::fs::write(dir.path().join("design.weave"), "design plate\npart plate material PLA {\n  base = plate(40, 20, t: 4)\n}\n").unwrap();
         // A drawing of the plate's front at 5 px/mm: 40 x 4 mm at (100, 100).
         let mut img = RgbImage::from_pixel(400, 200, Rgb([255, 255, 255]));
         for x in 100..300 {

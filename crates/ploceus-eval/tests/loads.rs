@@ -47,7 +47,7 @@ fn pressure_on_a_face_adds_up_to_pressure_times_area() {
 #[test]
 fn pressure_inside_a_closed_tube_balances() {
     // A tube's bore: pressure all round pushes outward on the walls and nets to nothing.
-    let src = "part tank {\n  shell_ = tube(od: 30, id: 26, h: 40)\n}\npressure 0.5 MPa on tank.shell_.bore\nfixed tank.shell_.bottom\n";
+    let src = "part tank material PLA {\n  shell_ = tube(od: 30, id: 26, h: 40)\n}\npressure 0.5 MPa on tank.shell_.bore\nfixed tank.shell_.bottom\n";
     let m = evaluate(src);
     if m.errors() > 0 {
         // The tube's inner face may be named differently: list them in the failure.
@@ -191,7 +191,7 @@ fn bad_references_and_amounts_are_located_with_a_fix() {
 
 #[test]
 fn a_face_a_later_feature_removed_is_refused() {
-    let src = "part p {\n  a = box(20, 20, h: 10)\n  b = add box(10, 10, h: 5) on a.top\n  c = cut box(30, 30, h: 3) on b.top\n}\nload 5 N on p.b.top\nfixed p.a.bottom\n";
+    let src = "part p material PLA {\n  a = box(20, 20, h: 10)\n  b = add box(10, 10, h: 5) on a.top\n  c = cut box(30, 30, h: 3) on b.top\n}\nload 5 N on p.b.top\nfixed p.a.bottom\n";
     let m = evaluate(src);
     let r = rendered(&m, src);
     assert!(r.contains("E0641") && r.contains("has no face `top` left in the finished part"), "{r}");

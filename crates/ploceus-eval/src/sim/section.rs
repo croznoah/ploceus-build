@@ -280,7 +280,7 @@ mod tests {
     #[test]
     fn a_box_and_a_tube_cut_across() {
         // 30 wide (x), 12 deep (z), 60 long (y).
-        let m = part_mesh("part a {\n  b = box(30, 60, h: 12)\n}\n");
+        let m = part_mesh("part a material PLA {\n  b = box(30, 60, h: 12)\n}\n");
         let s = slice(&m, v3(0.0, -30.0, 0.0), Vec3::Y, Vec3::Z, Vec3::X, 20.0, None);
         assert!((s.area - 360.0).abs() < 1e-6, "{}", s.area);
         // u = z: ∫z² = 30·12³/12 = 4320; v = x: 12·30³/12 = 27000.
@@ -291,7 +291,7 @@ mod tests {
         assert_eq!(s.pieces, 1);
         assert!((s.depth_along((1.0, 0.0)) - 12.0).abs() < 1e-9);
         // A tube: a ring, one piece with a hole; I = π(D⁴ − d⁴)/64.
-        let m = part_mesh("part a {\n  b = tube(od: 20, id: 12, h: 50)\n}\n");
+        let m = part_mesh("part a material PLA {\n  b = tube(od: 20, id: 12, h: 50)\n}\n");
         let s = slice(&m, Vec3::ZERO, Vec3::Z, Vec3::X, Vec3::Y, 25.0, None);
         let want = std::f64::consts::PI * (20f64.powi(4) - 12f64.powi(4)) / 64.0;
         assert!((s.iuu - want).abs() < 0.005 * want, "{} vs {want}", s.iuu);
@@ -304,26 +304,26 @@ mod tests {
         // 30 wide (x), 12 deep (z), 60 long (y), its layers along z: 0.9 mm at the sides, 0.8 on top.
         let core = Core::new(0.15, [0.0, 0.0, 1.0], 0.9, 0.8).unwrap();
         let k = 1.0 - core.stiff;
-        let m = part_mesh("part a {\n  b = box(30, 60, h: 12)\n}\n");
+        let m = part_mesh("part a material PLA {\n  b = box(30, 60, h: 12)\n}\n");
         let s = slice(&m, v3(0.0, -30.0, 0.0), Vec3::Y, Vec3::Z, Vec3::X, 20.0, Some(&core));
         let (bi, hi) = (28.2, 10.4);
         assert!((s.area - (360.0 - k * bi * hi)).abs() < 1.0, "{}", s.area);
         assert!((s.iuu / (4320.0 - k * bi * hi.powi(3) / 12.0) - 1.0).abs() < 0.02, "{}", s.iuu);
         assert!((s.ivv / (27000.0 - k * hi * bi.powi(3) / 12.0) - 1.0).abs() < 0.02, "{}", s.ivv);
         assert!((s.full - 360.0).abs() < 1e-6 && (s.mass - (360.0 - 0.85 * bi * hi)).abs() < 1.0);
-        let m = part_mesh("part a {\n  b = cylinder(d: 14, h: 50)\n}\n");
+        let m = part_mesh("part a material PLA {\n  b = cylinder(d: 14, h: 50)\n}\n");
         let s = slice(&m, Vec3::ZERO, Vec3::Z, Vec3::X, Vec3::Y, 25.0, Some(&core));
         let want = std::f64::consts::PI / 64.0 * (14f64.powi(4) - k * 12.2f64.powi(4));
         assert!((s.iuu / want - 1.0).abs() < 0.02 && (s.ivv / want - 1.0).abs() < 0.02, "{} {} vs {want}", s.iuu, s.ivv);
         // Thinner than its two walls: solid.
-        let m = part_mesh("part a {\n  b = box(30, 60, h: 1.5)\n}\n");
+        let m = part_mesh("part a material PLA {\n  b = box(30, 60, h: 1.5)\n}\n");
         let of = |c| slice(&m, v3(0.0, -30.0, 0.0), Vec3::Y, Vec3::Z, Vec3::X, 20.0, c);
         assert_eq!(of(Some(&core)).iuu, of(None).iuu);
     }
 
     #[test]
     fn two_separate_legs_are_two_pieces() {
-        let m = part_mesh("part a {\n  b = box(40, 10, h: 5)\n  l = add box(5, 10, h: 20) on b.top at {x: -15}\n  r = add box(5, 10, h: 20) on b.top at {x: 15}\n}\n");
+        let m = part_mesh("part a material PLA {\n  b = box(40, 10, h: 5)\n  l = add box(5, 10, h: 20) on b.top at {x: -15}\n  r = add box(5, 10, h: 20) on b.top at {x: 15}\n}\n");
         let s = slice(&m, Vec3::ZERO, Vec3::Z, Vec3::X, Vec3::Y, 15.0, None);
         assert_eq!(s.pieces, 2);
         assert!((s.area - 100.0).abs() < 1e-6);

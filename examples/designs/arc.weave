@@ -1,6 +1,6 @@
 // Let the load path define the bracket. A broad root tapers into a slim shelf, leaving room for a hand underneath.
 param width = 28 in 20..45
-part arc {
+part arc material PLA {
   web = polygon([0,0],[8,0],spline([14,36],[32,56],[65,65]),[92,68],[92,76,3],[0,76,3],h: width) at {x: width/2} along -x
 }
 check single_solid(arc)

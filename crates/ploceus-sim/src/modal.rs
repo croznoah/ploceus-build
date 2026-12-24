@@ -30,13 +30,13 @@ pub struct ModalOptions {
     pub carried: Vec<Carried>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Carried {
     pub on: CarriedOn,
     pub kg: f64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum CarriedOn {
     Triangles(Vec<u32>),
     Point(P3, f64),
@@ -44,7 +44,7 @@ pub enum CarriedOn {
 
 impl Default for ModalOptions {
     fn default() -> Self {
-        ModalOptions { modes: 6, max_steps: 80, tolerance: 1e-3, budget: None, carried: Vec::new() }
+        ModalOptions { modes: 6, max_steps: 80, tolerance: 1e-4, budget: None, carried: Vec::new() }
     }
 }
 
@@ -130,7 +130,7 @@ impl<'a> Mass<'a> {
 }
 
 /// How each carried weight falls on the nodes: by the area of the faces around them.
-fn on_nodes(mesh: &fea::QuadMesh, carried: &[Carried]) -> Vec<(u32, f64)> {
+pub(crate) fn on_nodes(mesh: &fea::QuadMesh, carried: &[Carried]) -> Vec<(u32, f64)> {
     let mut out: std::collections::BTreeMap<u32, f64> = Default::default();
     for c in carried {
         let areas: Vec<(f64, P3)> = mesh.boundary.iter().map(|f| { let (a, _, m) = fea::face_area_normal(f, &mesh.nodes); (a, m) }).collect();
@@ -153,109 +153,166 @@ fn on_nodes(mesh: &fea::QuadMesh, carried: &[Carried]) -> Vec<(u32, f64)> {
     out.into_iter().collect()
 }
 
+/// Ways of ringing as they are found: each one's `1 / w^2` (kg mm/N) and how it moves.
+pub(crate) struct Ways {
+    pub found: Vec<(f64, Vec<f64>)>,
+    pub steps: usize,
+    /// Time ran out before all that were asked for were found: these are the slowest.
+    pub cut: bool,
+}
+
+/// What rings: the mesh held as it is, and all that moves.
+pub(crate) struct Ringing {
+    pub model: fea::Model,
+    pub size: SizeGrid,
+    extra: Vec<(u32, f64)>,
+    density: f64,
+}
+
+impl Ringing {
+    /// (Straight elements: how fast a part rings is a matter of the whole of it.)
+    pub fn new(problem: &FeaProblem, carried: &[Carried], deadline: Instant) -> Result<Ringing, FeaError> {
+        let (lo, hi) = fea::bbox(&problem.vertices);
+        let volume = crate::tetmesh::enclosed_volume(&problem.vertices, &problem.triangles).abs();
+        let h0 = problem.options.size.unwrap_or_else(|| fea::auto_size(volume, problem.options.initial_tets));
+        let longest = (0..3).map(|k| hi[k] - lo[k]).fold(0.0, f64::max);
+        let size = SizeGrid::uniform(lo, hi, h0, ((longest / (h0 * 0.5)).ceil() as usize).clamp(4, 96));
+        let mut p = problem.clone();
+        // (Loads: none of them change how it rings, and the heat's softening still counts.)
+        p.options.surface = None;
+        p.loads.retain(|l| matches!(l, fea::Load::Warmth(_)));
+        if p.loads.is_empty() {
+            p.loads.push(fea::Load::Gravity { g: [0.0, 0.0, -1.0] });
+        }
+        let (model, _) = fea::build_model(&p, &size, Some(deadline), p.options.max_tets, false)?;
+        let extra = on_nodes(&model.mesh, carried);
+        Ok(Ringing { model, size, extra, density: problem.material.density })
+    }
+    pub fn mass(&self) -> Mass<'_> {
+        Mass::new(&self.model.mesh, self.density, self.extra.clone())
+    }
+    /// The slowest ways it rings: each one's `1 / w^2` (kg mm/N) and how it moves, `x M x` being
+    /// 1 kg mm2; and the steps it took. At least `want` of them, and on until one is at `reach` Hz
+    /// or there are `most`; when time runs out first, those it is already sure of (none: an error).
+    pub fn ways(&self, mass: &Mass, want: usize, most: usize, reach: f64, max_steps: usize, tolerance: f64, deadline: Instant) -> Result<Ways, FeaError> {
+        let start = Instant::now();
+        let (model, budget) = (&self.model, deadline.saturating_duration_since(start));
+        let dim = 3 * model.mesh.nodes.len();
+        let mut v: Vec<f64> = (0..dim).map(|i| ((i * 2654435761) % 1999) as f64 / 1999.0 - 0.3).collect();
+        sparse_project(&model.proj, &mut v);
+        let mut mv = vec![0.0; dim];
+        let (mut vs, mut mvs): (Vec<Vec<f64>>, Vec<Vec<f64>>) = Default::default();
+        let (mut alpha, mut beta): (Vec<f64>, Vec<f64>) = Default::default();
+        let mut found: Vec<(f64, Vec<f64>)> = Vec::new();
+        mass.mul(&v, &mut mv);
+        let b = sparse::dot(&v, &mv).sqrt();
+        v.iter_mut().chain(&mut mv).for_each(|x| *x /= b);
+        vs.push(v);
+        mvs.push(mv);
+        let (mut want, most) = (want.max(1), most.max(want).max(1));
+        let mut done = false;
+        // The slowest ways it is sure of so far, should time run out.
+        let mut settled: Vec<(f64, Vec<f64>)> = Vec::new();
+        for j in 0..max_steps.min(dim) {
+            let mut rhs = mvs[j].clone();
+            sparse_project(&model.proj, &mut rhs);
+            let mut w = vec![0.0; dim];
+            // (A step this near to exact leaves a frequency right to five figures.)
+            let rep = model.system.solve(&rhs, &mut w, &sparse::CgOptions { tol: 1e-5, max_iter: 2000, deadline: Some(deadline), threads: model.threads }, false);
+            if rep.timed_out && !rep.converged || Instant::now() > deadline {
+                break;
+            }
+            sparse_project(&model.proj, &mut w);
+            let a = sparse::dot(&w, &mvs[j]);
+            for _ in 0..2 {
+                let hs = crate::pool::map(vs.len(), |i| sparse::dot(&w, &mvs[i]));
+                for (h, v) in hs.iter().zip(&vs) {
+                    w.iter_mut().zip(v).for_each(|(w, v)| *w -= h * v);
+                }
+            }
+            alpha.push(a);
+            let mut mw = vec![0.0; dim];
+            mass.mul(&w, &mut mw);
+            let b = sparse::dot(&w, &mw).max(0.0).sqrt();
+            let m = alpha.len();
+            let (vals, vecs) = sparse::tridiag_eigen(&alpha, &beta);
+            let mut by: Vec<usize> = (0..m).filter(|&i| vals[i] > 0.0).collect();
+            by.sort_by(|&x, &y| vals[y].total_cmp(&vals[x]));
+            // (A frequency is off by half of what its square is; and by that error squared.)
+            let sure = |i: usize| (b * vecs[i][m - 1]).abs() <= tolerance.sqrt() * 0.1 * vals[i];
+            while want < most && by.len() >= want && by[..want].iter().all(|&i| sure(i)) && hertz(vals[by[want - 1]]) < reach {
+                want += 1;
+            }
+            let all = by.len() >= want && by[..want].iter().all(|&i| sure(i));
+            if all || b <= 1e-12 * a.abs().max(1e-300) {
+                found = by.iter().take(want).map(|&i| (vals[i], vecs[i].clone())).collect();
+                done = !found.is_empty();
+                break;
+            }
+            settled = by.iter().take_while(|&&i| sure(i)).map(|&i| (vals[i], vecs[i].clone())).collect();
+            beta.push(b);
+            w.iter_mut().chain(&mut mw).for_each(|x| *x /= b);
+            vs.push(w);
+            mvs.push(mw);
+        }
+        if !done {
+            found = settled;
+        }
+        if found.is_empty() {
+            return Err(FeaError::OutOfTime { stage: format!("after {} Lanczos steps", alpha.len()), budget, used: None });
+        }
+        let ways = crate::pool::map(found.len(), |k| {
+            let mut x = vec![0.0; dim];
+            for (y, v) in found[k].1.iter().zip(&vs) {
+                x.iter_mut().zip(v).for_each(|(x, v)| *x += y * v);
+            }
+            (found[k].0, x)
+        });
+        Ok(Ways { found: ways, steps: alpha.len(), cut: !done })
+    }
+}
+
+/// K in N/mm, M in kg: `1 / w^2` in kg mm/N = 1e-3 s^2.
+pub(crate) fn hertz(mu: f64) -> f64 {
+    (1.0 / (1e-3 * mu)).sqrt() / std::f64::consts::TAU
+}
+
 /// The frequencies the part rings at, held as it is, the slowest first.
 pub fn modes(problem: &FeaProblem, opts: &ModalOptions) -> Result<ModalResult, FeaError> {
     let start = Instant::now();
-    let budget = opts.budget.unwrap_or(problem.options.budget * 4);
-    let deadline = start + budget;
-    let (lo, hi) = fea::bbox(&problem.vertices);
-    let volume = crate::tetmesh::enclosed_volume(&problem.vertices, &problem.triangles).abs();
-    let h0 = problem.options.size.unwrap_or_else(|| fea::auto_size(volume, problem.options.initial_tets));
-    let longest = (0..3).map(|k| hi[k] - lo[k]).fold(0.0, f64::max);
-    let size = SizeGrid::uniform(lo, hi, h0, ((longest / (h0 * 0.5)).ceil() as usize).clamp(4, 96));
-    let mut p = problem.clone();
-    // (Straight elements: how fast a part rings is a matter of the whole of it. Loads: none of them
-    // change it, and the heat's softening still counts.)
-    p.options.surface = None;
-    p.loads.retain(|l| matches!(l, fea::Load::Warmth(_)));
-    if p.loads.is_empty() {
-        p.loads.push(fea::Load::Gravity { g: [0.0, 0.0, -1.0] });
-    }
-    let (model, _) = fea::build_model(&p, &size, Some(deadline), p.options.max_tets, false)?;
-    let n = model.mesh.nodes.len();
-    let dim = 3 * n;
-    let mass = Mass::new(&model.mesh, problem.material.density, on_nodes(&model.mesh, &opts.carried));
+    let deadline = start + opts.budget.unwrap_or(problem.options.budget * 4);
+    let r = Ringing::new(problem, &opts.carried, deadline)?;
+    let mass = r.mass();
     let total = mass.total();
     if !(total > 0.0) {
         return Err(FeaError::NoLoads);
     }
-    let mut v: Vec<f64> = (0..dim).map(|i| ((i * 2654435761) % 1999) as f64 / 1999.0 - 0.3).collect();
-    sparse_project(&model.proj, &mut v);
-    let mut mv = vec![0.0; dim];
-    let (mut vs, mut mvs): (Vec<Vec<f64>>, Vec<Vec<f64>>) = Default::default();
-    let (mut alpha, mut beta): (Vec<f64>, Vec<f64>) = Default::default();
-    let mut found: Vec<(f64, Vec<f64>)> = Vec::new();
-    mass.mul(&v, &mut mv);
-    let b = sparse::dot(&v, &mv).sqrt();
-    v.iter_mut().chain(&mut mv).for_each(|x| *x /= b);
-    vs.push(v);
-    mvs.push(mv);
-    let want = opts.modes.max(1);
-    let mut done = false;
-    // How many of the slowest are settled already.
-    let mut settled = 0;
-    for j in 0..opts.max_steps.min(dim) {
-        let mut rhs = mvs[j].clone();
-        sparse_project(&model.proj, &mut rhs);
-        let mut w = vec![0.0; dim];
-        let rep = model.system.solve(&rhs, &mut w, &sparse::CgOptions { tol: 1e-6, max_iter: 2000, deadline: Some(deadline), threads: model.threads }, false);
-        if rep.timed_out && !rep.converged || Instant::now() > deadline {
-            break;
-        }
-        sparse_project(&model.proj, &mut w);
-        let a = sparse::dot(&w, &mvs[j]);
-        for _ in 0..2 {
-            let hs = crate::pool::map(vs.len(), |i| sparse::dot(&w, &mvs[i]));
-            for (h, v) in hs.iter().zip(&vs) {
-                w.iter_mut().zip(v).for_each(|(w, v)| *w -= h * v);
-            }
-        }
-        alpha.push(a);
-        let mut mw = vec![0.0; dim];
-        mass.mul(&w, &mut mw);
-        let b = sparse::dot(&w, &mw).max(0.0).sqrt();
-        let m = alpha.len();
-        let (vals, vecs) = sparse::tridiag_eigen(&alpha, &beta);
-        let mut by: Vec<usize> = (0..m).filter(|&i| vals[i] > 0.0).collect();
-        by.sort_by(|&x, &y| vals[y].total_cmp(&vals[x]));
-        found = by.iter().take(want).map(|&i| (vals[i], vecs[i].clone())).collect();
-        // (A frequency is off by half of what its square is; and by that error squared.)
-        settled = found.iter().take_while(|(mu, y)| (b * y[m - 1]).abs() <= opts.tolerance.sqrt() * 0.1 * mu).count();
-        if settled == want || b <= 1e-12 * a.abs().max(1e-300) {
-            done = !found.is_empty();
-            break;
-        }
-        beta.push(b);
-        w.iter_mut().chain(&mut mw).for_each(|x| *x /= b);
-        vs.push(w);
-        mvs.push(mw);
-    }
-    if !done {
-        found.truncate(settled);
-    }
-    if found.is_empty() {
-        return Err(FeaError::OutOfTime { stage: format!("after {} Lanczos steps", alpha.len()), budget, used: None });
-    }
-    let modes = found
+    let ways = r.ways(&mass, opts.modes, opts.modes, 0.0, opts.max_steps, opts.tolerance, deadline)?;
+    drop(mass);
+    Ok(told(&r, &ways, start.elapsed()))
+}
+
+/// Ways of ringing as they are answered.
+pub(crate) fn told(r: &Ringing, ways: &Ways, time: Duration) -> ModalResult {
+    let mass = r.mass();
+    let total = mass.total();
+    let n = r.model.mesh.nodes.len();
+    let modes = ways
+        .found
         .iter()
-        .map(|(mu, y)| {
-            let mut x = vec![0.0; dim];
-            for (y, v) in y.iter().zip(&vs) {
-                x.iter_mut().zip(v).for_each(|(x, v)| *x += y * v);
-            }
-            let mut mx = vec![0.0; dim];
-            mass.mul(&x, &mut mx);
-            let own = sparse::dot(&x, &mx);
+        .map(|(mu, x)| {
+            let mut mx = vec![0.0; 3 * n];
+            mass.mul(x, &mut mx);
+            let own = sparse::dot(x, &mx);
             let share = std::array::from_fn(|k| mx.iter().skip(k).step_by(3).sum::<f64>().powi(2) / (own * total));
             let mut shape: Vec<P3> = x.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
             let at = (0..n).max_by(|&a, &b| norm(shape[a]).total_cmp(&norm(shape[b]))).unwrap_or(0);
             let by = 1.0 / norm(shape[at]).max(1e-300);
             shape.iter_mut().flatten().for_each(|x| *x *= by);
-            // K in N/mm, M in kg: mu in kg mm/N = 1e-3 s^2.
-            Mode { hz: (1.0 / (1e-3 * mu)).sqrt() / std::f64::consts::TAU, peak: (at, model.mesh.nodes[at]), shape, share }
+            Mode { hz: hertz(*mu), peak: (at, r.model.mesh.nodes[at]), shape, share }
         })
         .collect();
-    Ok(ModalResult { modes, mass: total, steps: alpha.len(), time: start.elapsed(), cut: !done, mesh: model.mesh })
+    ModalResult { modes, mass: total, steps: ways.steps, time, cut: ways.cut, mesh: r.model.mesh.clone() }
 }
 
 /// How far a part swings at a shaking of `hz`, of how far a still push as strong would move it: one

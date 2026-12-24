@@ -10,6 +10,7 @@ import asyncio
 import io
 import json
 import os
+import shlex
 import sys
 import tempfile
 import unittest
@@ -211,7 +212,7 @@ class SidecarTest(unittest.IsolatedAsyncioTestCase):
             AssistantMessage(content=[ThinkingBlock(thinking="Plan it", signature="s")], model="m"),
             StreamEvent(uuid="e2", session_id="sess-1", event={"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Writ"}}),
             AssistantMessage(content=[TextBlock(text="Writing it.")], model="m"),
-            AssistantMessage(content=[ToolUseBlock(id="t1", name="Write", input={"file_path": "design.weave", "content": "part a {}"})], model="m"),
+            AssistantMessage(content=[ToolUseBlock(id="t1", name="Write", input={"file_path": "design.weave", "content": "part a material PLA {}"})], model="m"),
             UserMessage(content=[ToolResultBlock(tool_use_id="t1", content="File created", is_error=None)]),
             AssistantMessage(content=[ToolUseBlock(id="t2", name=workbench.SHELL, input={})], model="m"),
             UserMessage(content=[ToolResultBlock(tool_use_id="t2", content=[{"type": "text", "text": "built in 3 ms, 1 part\nSaved design.weave"}, {"type": "image", "data": "AAAA", "mimeType": "image/png"}])]),
@@ -475,8 +476,7 @@ class EnvTest(unittest.TestCase):
 
 # A CLI that speaks JSON-RPC: answers by method from ANSWERS (a list of lines to send; "$id" is
 # the request's), and writes what it gets to a log.
-FAKE_CLI = """#!{python}
-import json, sys
+FAKE_CLI = """import json, sys
 ANSWERS = json.loads({answers!r})
 if sys.argv[1:] == ["--version"]:
     print("9.9.9"); sys.exit()
@@ -504,7 +504,9 @@ class CliTest(unittest.IsolatedAsyncioTestCase):
 
     def agent(self, module, cls, answers):
         exe, self.log = self.dir / "cli", self.dir / "log"
-        exe.write_text(FAKE_CLI.format(python=sys.executable, answers=json.dumps(answers), log=str(self.log)))
+        # (Started by the shell: a `#!` line can't name a Python whose path has a space, as the app's has.)
+        (self.dir / "cli.py").write_text(FAKE_CLI.format(answers=json.dumps(answers), log=str(self.log)))
+        exe.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(self.dir / "cli.py"))} "$@"\n')
         exe.chmod(0o755)
         p = patch.object(module, "cli", return_value=str(exe))
         p.start()
@@ -592,8 +594,8 @@ class CliTest(unittest.IsolatedAsyncioTestCase):
             self.fail("it did not start")
 
         # (The command's own child goes too: `sleep` is given a length no other has.)
-        call(1, "echo 'part a {}' > a.weave; echo on; sleep 61.25; echo late > b.weave")
-        call(2, "echo 'part c {}' > c.weave")
+        call(1, "echo 'part a material PLA {}' > a.weave; echo on; sleep 61.25; echo late > b.weave")
+        call(2, "echo 'part c material PLA {}' > c.weave")
         await runs()
         await a.interrupt()
         n, text, _ = await answer()

@@ -44,7 +44,7 @@ fn bounds(m: &ploceus_eval::Model, name: &str) -> (ploceus_geom::Vec3, ploceus_g
 }
 
 const PARAMS: &str = "param thick = 6\nlet gap = 0.5\n";
-const GEAR: &str = "design gear\nuse \"../params.weave\"\nparam teeth = 20 in 8..80\npart gear {\n  body = cylinder(d: teeth, h: thick)\n  bore = cut hole(d: 5) on body.top through\n}\ncheck single_solid(gear)\n";
+const GEAR: &str = "design gear\nuse \"../params.weave\"\nparam teeth = 20 in 8..80\npart gear material PLA {\n  body = cylinder(d: teeth, h: thick)\n  bore = cut hole(d: 5) on body.top through\n}\ncheck single_solid(gear)\n";
 
 /// The same file twice: its params set per `include`, its part named and placed.
 #[test]
@@ -65,7 +65,7 @@ fn include_sets_params_names_and_places() {
     let (lo, hi) = bounds(&m, "b");
     assert!((lo.x - 45.0).abs() < 1e-9 && (hi.x - 55.0).abs() < 1e-9 && (lo.z - 6.0).abs() < 1e-9, "{lo:?} {hi:?}");
     // The digest says where each part comes from; the file's own check runs for each copy.
-    assert!(r.contains("part a (from parts/gear.weave)") && r.contains("part b (from parts/gear.weave)"), "{r}");
+    assert!(r.contains("part a (from parts/gear.weave, PLA)") && r.contains("part b (from parts/gear.weave, PLA)"), "{r}");
     assert!(r.contains("pass  single_solid(a)") && r.contains("pass  single_solid(b)"), "{r}");
     assert!(r.contains("pass  gap(a, b) >= 10"), "{r}");
     assert_eq!(m.part_file(0), Some("parts/gear.weave"));
@@ -81,10 +81,10 @@ fn include_sets_params_names_and_places() {
 /// the checks across parts (overlap, gap, thread pairs) work across the files.
 #[test]
 fn a_part_file_names_the_part_it_fits() {
-    let jar = "design jar\nuse \"params.weave\"\npart jar {\n  body = cylinder(d: 30, h: 20)\n  neck = add thread(d: 20, pitch: 2.5, l: 8, real: true) on body.top\n}\n";
-    let lid = "design lid\nuse \"params.weave\"\ninclude \"jar.weave\"\npart lid {\n  cap = cylinder(d: 30, h: 10) on jar.body.top\n  tap = cut thread(d: 20.6, pitch: 2.5, depth: 8, real: true) on cap.bottom\n}\n";
+    let jar = "design jar\nuse \"params.weave\"\npart jar material PLA {\n  body = cylinder(d: 30, h: 20)\n  neck = add thread(d: 20, pitch: 2.5, l: 8, real: true) on body.top\n}\n";
+    let lid = "design lid\nuse \"params.weave\"\ninclude \"jar.weave\"\npart lid material PLA {\n  cap = cylinder(d: 30, h: 10) on jar.body.top\n  tap = cut thread(d: 20.6, pitch: 2.5, depth: 8, real: true) on cap.bottom\n}\n";
     let bottle = "design bottle\npart bottle reference {\n  body = cylinder(d: 30, h: 60) at {x: 60}\n}\n";
-    let holder = "design holder\nuse \"params.weave\"\ninclude \"bottle.weave\"\npart holder {\n  base = box(40, 40, h: 15) at {x: 60}\n  seat = cut fit(bottle, gap)\n}\n";
+    let holder = "design holder\nuse \"params.weave\"\ninclude \"bottle.weave\"\npart holder material PLA {\n  base = box(40, 40, h: 15) at {x: 60}\n  seat = cut fit(bottle, gap)\n}\n";
     let d = Dir::new(
         "fit",
         &[
@@ -113,7 +113,7 @@ fn a_part_file_names_the_part_it_fits() {
 /// An assembly block and hardware lines in a part file are read with that file's values.
 #[test]
 fn joints_in_a_part_file_use_its_params() {
-    let boxf = "design box\nparam swing = 110\npart box {\n  body = box(60, 40, h: 30)\n  hollow = shell body.top 2\n}\npart lid {\n  plate = box(60, 40, h: 3) on box.body.top\n}\nassembly {\n  lid hinge -x at {y: 20, z: 33} range [0, swing]\n}\n";
+    let boxf = "design box\nparam swing = 110\npart box material PLA {\n  body = box(60, 40, h: 30)\n  hollow = shell body.top 2\n}\npart lid material PLA {\n  plate = box(60, 40, h: 3) on box.body.top\n}\nassembly {\n  lid hinge -x at {y: 20, z: 33} range [0, swing]\n}\n";
     let d = Dir::new("joints", &[("box.weave", boxf), ("main.weave", "include \"box.weave\" (swing: 90) as b\n")]);
     let (m, r) = d.build("main.weave");
     assert_eq!(m.errors(), 0, "{r}");
@@ -128,7 +128,7 @@ fn joints_in_a_part_file_use_its_params() {
 /// includes it; values given that the file has no param for are reported where they are given.
 #[test]
 fn problems_point_at_their_file() {
-    let bad = "design bad\nparam teeth = 20 in 8..80\npart gear {\n  body = cylinder(d: teeth * modul, h: 5)\n}\n";
+    let bad = "design bad\nparam teeth = 20 in 8..80\npart gear material PLA {\n  body = cylinder(d: teeth * modul, h: 5)\n}\n";
     let d = Dir::new(
         "errors",
         &[
@@ -165,13 +165,13 @@ fn names_across_files() {
         "names",
         &[
             ("params.weave", PARAMS),
-            ("a.weave", "part plate {\n  b = box(10, 10, h: 1)\n}\n"),
-            ("b.weave", "part plate {\n  b = box(20, 20, h: 1)\n}\n"),
-            ("loop1.weave", "include \"loop2.weave\"\npart l1 {\n  b = box(1, 1, h: 1)\n}\n"),
-            ("loop2.weave", "include \"loop1.weave\"\npart l2 {\n  b = box(1, 1, h: 1)\n}\n"),
+            ("a.weave", "part plate material PLA {\n  b = box(10, 10, h: 1)\n}\n"),
+            ("b.weave", "part plate material PLA {\n  b = box(20, 20, h: 1)\n}\n"),
+            ("loop1.weave", "include \"loop2.weave\"\npart l1 material PLA {\n  b = box(1, 1, h: 1)\n}\n"),
+            ("loop2.weave", "include \"loop1.weave\"\npart l2 material PLA {\n  b = box(1, 1, h: 1)\n}\n"),
             ("clash.weave", "include \"a.weave\"\ninclude \"b.weave\"\n"),
-            ("twice.weave", "use \"params.weave\"\nparam thick = 3\npart p {\n  b = box(1, 1, h: thick)\n}\n"),
-            ("used.weave", "use \"params.weave\"\npart p {\n  b = box(10, 10, h: thick + gap)\n}\n"),
+            ("twice.weave", "use \"params.weave\"\nparam thick = 3\npart p material PLA {\n  b = box(1, 1, h: thick)\n}\n"),
+            ("used.weave", "use \"params.weave\"\npart p material PLA {\n  b = box(10, 10, h: thick + gap)\n}\n"),
         ],
     );
     let (_, r) = d.build("clash.weave");
@@ -193,8 +193,8 @@ fn placing_an_include() {
     let d = Dir::new(
         "place",
         &[
-            ("knob.weave", "part knob {\n  k = cylinder(d: 10, h: 5)\n}\n"),
-            ("main.weave", "part base {\n  b = box(40, 40, h: 8)\n}\ninclude \"knob.weave\" on base.b.top at {x: 10}\ninclude \"knob.weave\" as k2 along +x\n"),
+            ("knob.weave", "part knob material PLA {\n  k = cylinder(d: 10, h: 5)\n}\n"),
+            ("main.weave", "part base material PLA {\n  b = box(40, 40, h: 8)\n}\ninclude \"knob.weave\" on base.b.top at {x: 10}\ninclude \"knob.weave\" as k2 along +x\n"),
         ],
     );
     let (m, r) = d.build("main.weave");
@@ -206,8 +206,8 @@ fn placing_an_include() {
 /// One copy of a feature made several times: `sockets[2]`, here and from another file.
 #[test]
 fn one_copy_of_a_feature() {
-    let tray = "design tray\npart tray {\n  body = box(100, 50, h: 10)\n  sockets = cut hole(d: 16, depth: 8) on body.top at [{x: -25}, {x: 25}]\n}\n";
-    let cup = "design cup\npart cup {\n  body = cylinder(d: 15, h: 40)\n}\n";
+    let tray = "design tray\npart tray material PLA {\n  body = box(100, 50, h: 10)\n  sockets = cut hole(d: 16, depth: 8) on body.top at [{x: -25}, {x: 25}]\n}\n";
+    let cup = "design cup\npart cup material PLA {\n  body = cylinder(d: 15, h: 40)\n}\n";
     let main = "design desk\ninclude \"parts/tray.weave\"\ninclude \"parts/cup.weave\" on tray.sockets[2].floor\ninclude \"parts/cup.weave\" as left on tray.sockets[1].floor\n";
     let d = Dir::new("copy", &[("parts/tray.weave", tray), ("parts/cup.weave", cup), ("desk.weave", main)]);
     let (m, digest) = d.build("desk.weave");
@@ -218,7 +218,7 @@ fn one_copy_of_a_feature() {
     assert!(((lo.x + hi.x) / 2.0 + 25.0).abs() < 1e-6, "left in the first socket: {lo:?} {hi:?}");
 
     // Inside one part: placing on, at and rounding one copy.
-    let one = "part plate {\n  body = box(80, 40, h: 4)\n  posts = add cylinder(d: 8, h: 10) on body.top at [{x: -25}, {x: 0}, {x: 25}]\n  tall = add cylinder(d: 4, h: 6) on posts[2].top\n  bore = cut hole(d: 3, depth: 5) on posts[3].top\n  soft = fillet posts[1].top.edges 1\n}\n";
+    let one = "part plate material PLA {\n  body = box(80, 40, h: 4)\n  posts = add cylinder(d: 8, h: 10) on body.top at [{x: -25}, {x: 0}, {x: 25}]\n  tall = add cylinder(d: 4, h: 6) on posts[2].top\n  bore = cut hole(d: 3, depth: 5) on posts[3].top\n  soft = fillet posts[1].top.edges 1\n}\n";
     let d = Dir::new("copy1", &[("plate.weave", one)]);
     let (m, digest) = d.build("plate.weave");
     assert!(!digest.contains("error["), "{digest}");
@@ -227,7 +227,7 @@ fn one_copy_of_a_feature() {
     assert!((hi.z - 20.0).abs() < 1e-6 && (lo.z).abs() < 1e-6);
 
     // A copy that is not there, and indexing what is not a feature.
-    let bad = "part plate {\n  body = box(80, 40, h: 4)\n  posts = add cylinder(d: 8, h: 10) on body.top at [{x: -25}, {x: 25}]\n  tall = add cylinder(d: 4, h: 6) on posts[3].top\n  low = add cylinder(d: 4, h: 6) on body[2].top\n}\n";
+    let bad = "part plate material PLA {\n  body = box(80, 40, h: 4)\n  posts = add cylinder(d: 8, h: 10) on body.top at [{x: -25}, {x: 25}]\n  tall = add cylinder(d: 4, h: 6) on posts[3].top\n  low = add cylinder(d: 4, h: 6) on body[2].top\n}\n";
     let d = Dir::new("copy2", &[("plate.weave", bad)]);
     let (_, digest) = d.build("plate.weave");
     assert!(digest.contains("`posts` has 2 copies, so there is no `posts[3]`"), "{digest}");
@@ -239,8 +239,8 @@ fn one_copy_of_a_feature() {
 /// an error, not a quiet choice by line order.
 #[test]
 fn bare_include_takes_the_designs_copy() {
-    let boxf = "design box\nparam w = 20 in 10..60\npart box { body = box(w, w, h: 10) }\n";
-    let lid = "design lid\ninclude \"box.weave\"\npart lid { plate = plate(20, 20, t: 2) on box.body.top }\n";
+    let boxf = "design box\nparam w = 20 in 10..60\npart box material PLA { body = box(w, w, h: 10) }\n";
+    let lid = "design lid\ninclude \"box.weave\"\npart lid material PLA { plate = plate(20, 20, t: 2) on box.body.top }\n";
     let d = Dir::new(
         "bare",
         &[
@@ -267,14 +267,34 @@ fn loops_and_functions_reach_across_files() {
         "loops",
         &[
             ("params.weave", "let n = 3\nlet xs = [0, 20, 45]\nfor i in 1..3 { let r[i] = 2 + i }\nlet knob(d, h: 6) = cylinder(d: d, h: h)\n"),
-            ("parts/peg.weave", "design peg\nuse \"../params.weave\"\nfor i in 1..n { part peg[i] {\n  body = knob(2 * r[i]) at {x: xs[i], y: 0, z: 0}\n} }\n"),
-            ("main.weave", "design pegs\nuse \"params.weave\"\ninclude \"parts/peg.weave\"\npart cap { body = knob(9, h: r[2]) on peg[2].body.top }\nfor i, x in xs { check width(peg[i]) >= 6 }\ncheck top(cap) == 6 + r[2]\n"),
+            ("parts/peg.weave", "design peg\nuse \"../params.weave\"\nfor i in 1..n { part peg[i] material PETG {\n  body = knob(2 * r[i]) at {x: xs[i], y: 0, z: 0}\n} }\n"),
+            ("main.weave", "design pegs\nuse \"params.weave\"\ninclude \"parts/peg.weave\"\npart cap material PETG { body = knob(9, h: r[2]) on peg[2].body.top }\nfor i, x in xs { check width(peg[i]) >= 6 }\ncheck top(cap) == 6 + r[2]\n"),
         ],
     );
     let (m, r) = d.build("main.weave");
     assert_eq!(m.errors(), 0, "{r}");
     assert_eq!(m.checks.iter().filter(|c| c.pass == Some(true)).count(), 4, "{r}");
     assert!((bounds(&m, "peg3").1.x - 50.0).abs() < 0.01, "{r}");
+}
+
+/// Welds, tolerances and a plain `material` in an included file are read with that file's values and
+/// mean its parts; a file of materials alone is one to `use`.
+#[test]
+fn an_included_file_welds_and_measures_with_its_own_values() {
+    let d = Dir::new(
+        "welded",
+        &[
+            ("metals.weave", "design metals\nmaterial my_steel from S235 { yield: 200 MPa }\n"),
+            ("parts/tee.weave", "design tee\nuse \"../metals.weave\"\nparam leg = 5\nparam off = 0.05\npart base material my_steel { plate = box(120, 80, h: 10) }\npart rib material my_steel { r = box(60, 10, h: 80) at {x: 0, y: 0, z: 10} }\ntolerance base.plate.top parallelism off to A\nweld rib to base fillet leg\ndatum A base.plate.bottom\ncheck material.yield == 200 MPa\n"),
+            ("main.weave", "design stand\nparam leg = 9\npart cap material PETG { c = box(20, 20, h: 5) at {x: 200, y: 0, z: 0} }\ndatum A cap.c.bottom\ninclude \"parts/tee.weave\" as t\ntolerance cap.c.top parallelism 0.4 to A\n"),
+        ],
+    );
+    let (m, r) = d.build("main.weave");
+    assert_eq!(m.errors(), 0, "{r}");
+    assert!(!r.contains("W0563"), "{r}");
+    assert_eq!((m.welds.len(), m.welds[0].kind), (1, ploceus_eval::welds::Kind::Fillet(5.0)), "{r}");
+    assert_eq!(m.precise.len(), 4, "{r}");
+    assert_eq!(m.checks[0].pass, Some(true), "{r}");
 }
 
 /// Loads in the design's own file, on parts of included files placed by their `include` line:

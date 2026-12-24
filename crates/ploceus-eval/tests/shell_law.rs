@@ -32,7 +32,7 @@ fn integral(f: impl Fn(f64) -> f64, a: f64, b: f64) -> f64 {
 fn an_open_box_wall_grows_from_bottom_to_top() {
     // 40 x 20 x 10, walls from 2 at z 0 to 4 at z 10: t(z) = 2 + 0.2 z, the floor 2 thick.
     for &(lo, hi) in &[(2.0, 4.0), (4.0, 2.0), (1.0, 3.0)] {
-        let src = format!("part p {{\n  b = box(40, 20, h: 10)\n  s = shell b.top {lo}..{hi} along z\n}}\n");
+        let src = format!("part p material PLA {{\n  b = box(40, 20, h: 10)\n  s = shell b.top {lo}..{hi} along z\n}}\n");
         let m = ok(&src);
         valid(&m);
         let t = |z: f64| lo + (hi - lo) * z / 10.0;
@@ -47,7 +47,7 @@ fn an_open_box_wall_grows_from_bottom_to_top() {
 fn a_closed_box_wall_grows_along_x() {
     // Closed, t(x) = 3 + 0.05 (x + 20) from 3 at x -20 to 5 at x 20: the inside's ends at
     // x = -20 + 3 and x = 20 - 5; across it, y and z walls of t(x).
-    let src = "part p {\n  b = box(40, 30, h: 20)\n  s = shell 3..5 along x\n}\n";
+    let src = "part p material PLA {\n  b = box(40, 30, h: 20)\n  s = shell 3..5 along x\n}\n";
     let m = ok(src);
     valid(&m);
     let t = |x: f64| 3.0 + 0.05 * (x + 20.0);
@@ -59,7 +59,7 @@ fn a_closed_box_wall_grows_along_x() {
 #[test]
 fn a_round_cup_wall_grows_into_a_cone() {
     // d30 h20, open on top, t(z) = 2 + 0.1 z: the inside a cone of radius 15 - t(z).
-    let src = "part p {\n  c = cylinder(d: 30, h: 20)\n  s = shell c.top 2..4 along z\n}\n";
+    let src = "part p material PLA {\n  c = cylinder(d: 30, h: 20)\n  s = shell c.top 2..4 along z\n}\n";
     let m = ok(src);
     valid(&m);
     let cavity = integral(|z| PI * (13.0 - 0.1 * z).powi(2), 2.0, 20.0);
@@ -69,14 +69,14 @@ fn a_round_cup_wall_grows_into_a_cone() {
 
 #[test]
 fn a_range_needs_a_direction_and_the_fix_builds() {
-    let src = "part p {\n  b = box(40, 20, h: 10)\n  s = shell b.top 2..4\n}\n";
+    let src = "part p material PLA {\n  b = box(40, 20, h: 10)\n  s = shell b.top 2..4\n}\n";
     let m = evaluate(src);
     let d = m.diags.iter().find(|d| d.code == "E0547").unwrap_or_else(|| panic!("{}", digest(&m, src, "t.weave")));
     let line = d.fix.as_deref().unwrap().split('`').nth(1).unwrap().to_string();
     assert_eq!(line, "s = shell b.top 2..4 along z");
     ok(&src.replace("s = shell b.top 2..4", &line));
     // A curved face whose axis does not run along the law is refused, not built wrong.
-    let src = "part p {\n  c = cylinder(d: 30, h: 20)\n  s = shell c.top 2..4 along x\n}\n";
+    let src = "part p material PLA {\n  c = cylinder(d: 30, h: 20)\n  s = shell c.top 2..4 along x\n}\n";
     let m = evaluate(src);
     assert!(m.errors() > 0, "{}", digest(&m, src, "t.weave"));
 }
@@ -84,7 +84,7 @@ fn a_range_needs_a_direction_and_the_fix_builds() {
 #[test]
 fn walls_as_thick_as_the_part_name_the_faces_and_a_thickness_that_builds() {
     for (line, gap) in [("s = shell b.top 12", "20 mm apart"), ("s = shell b.top 10", "20 mm apart"), ("s = shell 6", "10 mm apart")] {
-        let src = format!("part p {{\n  b = box(40, 20, h: 10)\n  {line}\n}}\n");
+        let src = format!("part p material PLA {{\n  b = box(40, 20, h: 10)\n  {line}\n}}\n");
         let m = evaluate(&src);
         let d = m.diags.iter().find(|d| d.code == "E0546").unwrap_or_else(|| panic!("{line}: {}", digest(&m, &src, "t.weave")));
         assert!(d.message.contains(gap), "{line}: {}", d.message);
@@ -94,7 +94,7 @@ fn walls_as_thick_as_the_part_name_the_faces_and_a_thickness_that_builds() {
         valid(&m);
     }
     // With the law too.
-    let src = "part p {\n  b = box(40, 20, h: 10)\n  s = shell b.top 6..12 along z\n}\n";
+    let src = "part p material PLA {\n  b = box(40, 20, h: 10)\n  s = shell b.top 6..12 along z\n}\n";
     let m = evaluate(src);
     let d = m.diags.iter().find(|d| d.code == "E0546").unwrap_or_else(|| panic!("{}", digest(&m, src, "t.weave")));
     let new = d.fix.as_deref().unwrap().split('`').nth(1).unwrap().to_string();
@@ -123,7 +123,7 @@ fn walls_that_fill_the_whole_part_are_refused_not_left_solid() {
     // A 3 mm plate shelled 3 or 3.5 thick with its top open: the floor reaches the open top,
     // so the kernel would keep it solid; that is E0546, not a shell that does nothing.
     for line in ["s = shell b.top 3.5", "s = shell b.top 3", "s = shell b.top 3..2 along z"] {
-        let src = format!("part p {{\n  b = box(60, 40, h: 3)\n  {line}\n}}\n");
+        let src = format!("part p material PLA {{\n  b = box(60, 40, h: 3)\n  {line}\n}}\n");
         let msg = fix_builds(&src, line, "E0546");
         assert!(msg.contains("3 mm apart"), "{line}: {msg}");
     }
@@ -133,7 +133,7 @@ fn walls_that_fill_the_whole_part_are_refused_not_left_solid() {
 fn a_round_part_thinner_than_two_walls_is_e0546() {
     // A 10 mm rod: walls of 6 meet at its axis.
     for line in ["s = shell c.top 6", "s = shell c.top 2..6 along z"] {
-        let src = format!("part p {{\n  c = cylinder(d: 10, h: 40)\n  {line}\n}}\n");
+        let src = format!("part p material PLA {{\n  c = cylinder(d: 10, h: 40)\n  {line}\n}}\n");
         let msg = fix_builds(&src, line, "E0546");
         assert!(msg.contains("`c.side` is 10 mm across"), "{line}: {msg}");
     }
@@ -141,7 +141,7 @@ fn a_round_part_thinner_than_two_walls_is_e0546() {
 
 #[test]
 fn a_hole_across_the_law_offers_one_thickness_that_builds() {
-    let src = "part p {\n  b = box(40, 20, h: 30)\n  h1 = cut hole(d: 6) on b.side(+x) through\n  s = shell b.top 2..3 along z\n}\n";
+    let src = "part p material PLA {\n  b = box(40, 20, h: 30)\n  h1 = cut hole(d: 6) on b.side(+x) through\n  s = shell b.top 2..3 along z\n}\n";
     let m = evaluate(src);
     let d = m.diags.iter().find(|d| d.code == "E0520").unwrap_or_else(|| panic!("{}", digest(&m, src, "t.weave")));
     let fix = d.fix.as_deref().unwrap();
@@ -153,13 +153,13 @@ fn a_hole_across_the_law_offers_one_thickness_that_builds() {
 #[test]
 fn law_shells_on_other_axes_match_closed_forms() {
     // Along y: the ±y walls 2 and 3, the x walls and the floor t(y) = 2 + (y + 10) / 20.
-    let m = ok("part p {\n  b = box(40, 20, h: 30)\n  s = shell b.top 2..3 along y\n}\n");
+    let m = ok("part p material PLA {\n  b = box(40, 20, h: 30)\n  s = shell b.top 2..3 along y\n}\n");
     valid(&m);
     let t = |y: f64| 2.0 + (y + 10.0) / 20.0;
     let want = 24000.0 - integral(|y| (40.0 - 2.0 * t(y)) * (30.0 - t(y)), -8.0, 7.0);
     assert!((volume(&m) - want).abs() < 1e-6 * want, "{} against {want}", volume(&m));
     // A cup thinning upward: 4 at the floor to 2 at the rim.
-    let m = ok("part p {\n  c = cylinder(d: 60, h: 80)\n  s = shell c.top 4..2 along z\n}\n");
+    let m = ok("part p material PLA {\n  c = cylinder(d: 60, h: 80)\n  s = shell c.top 4..2 along z\n}\n");
     let want = PI * 900.0 * 80.0 - integral(|z| PI * (26.0 + z / 40.0).powi(2), 4.0, 80.0);
     assert!((volume(&m) - want).abs() < 1e-6 * want, "{} against {want}", volume(&m));
 }

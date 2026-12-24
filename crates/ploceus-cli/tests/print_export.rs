@@ -112,7 +112,7 @@ fn a_3mf_is_laid_out_on_the_bed_in_print_pose_with_materials() {
 #[test]
 fn parts_that_do_not_fit_one_plate_go_on_more() {
     let dir = tmp("plates");
-    std::fs::write(dir.join("d.weave"), "printer { bed: size(120, 120, 100) }\npart a {\n  b = box(100, 80, h: 5)\n}\npart c {\n  b = box(100, 80, h: 5) at {x: 0, y: 0, z: 20}\n}\n").unwrap();
+    std::fs::write(dir.join("d.weave"), "printer { bed: size(120, 120, 100) }\npart a material PLA {\n  b = box(100, 80, h: 5)\n}\npart c material PLA {\n  b = box(100, 80, h: 5) at {x: 0, y: 0, z: 20}\n}\n").unwrap();
     let (code, out, err) = run(&dir, "d.weave", &["--3mf", "out.3mf"]);
     assert_eq!(code, 0, "{out}\n{err}");
     assert!(out.contains("wrote out.3mf (3MF, plate 1 of 2") && out.contains("wrote out-plate2.3mf (3MF, plate 2 of 2"), "{out}");
@@ -125,7 +125,7 @@ fn parts_that_do_not_fit_one_plate_go_on_more() {
 #[test]
 fn a_part_of_two_solids_is_not_exported() {
     let dir = tmp("solids");
-    std::fs::write(dir.join("d.weave"), "part two {\n  a = box(10, 10, h: 10)\n  b = add box(10, 10, h: 10) on a.top at {x: 30}\n}\npart one {\n  a = box(10, 10, h: 10) at {x: 0, y: 40, z: 0}\n}\n").unwrap();
+    std::fs::write(dir.join("d.weave"), "part two material PLA {\n  a = box(10, 10, h: 10)\n  b = add box(10, 10, h: 10) on a.top at {x: 30}\n}\npart one material PLA {\n  a = box(10, 10, h: 10) at {x: 0, y: 40, z: 0}\n}\n").unwrap();
     let m = std::fs::read_to_string(dir.join("d.weave")).unwrap();
     let model = ploceus_eval::evaluate(&m);
     let solids = model.parts[0].topology().map(|t| t.solids).unwrap_or(1);
@@ -134,5 +134,24 @@ fn a_part_of_two_solids_is_not_exported() {
     assert_ne!(code, 0, "{err}");
     assert_eq!(err.matches("not exported: `two`: it is 2 separate solids (single_solid fails)").count(), 2, "{err}");
     assert!(dir.join("out.3mf").exists() && dir.join("stl/one.stl").exists() && !dir.join("stl/two.stl").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_bent_part_is_exported_and_drawn_laid_flat() {
+    let dir = tmp("flat");
+    std::fs::write(dir.join("a.weave"), "part tray material al5052 made: sheet {\n  b = box(60, 40, h: 2)\n  bore = cut hole(d: 6) on b.top at {x: -15, y: 0} through\n  up = bend(90 deg, toward: +z, r: 3, at: 10)\n}\npart knob material PLA {\n  k = cylinder(d: 10, h: 10) at {x: 0, y: 0, z: 40}\n}\n").unwrap();
+    let (code, out, err) = run(&dir, "a.weave", &["--dxf", "flat"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let files: Vec<_> = std::fs::read_dir(dir.join("flat")).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+    assert_eq!(files, ["tray.dxf"], "{out}{err}");
+    let dxf = std::fs::read_to_string(dir.join("flat/tray.dxf")).unwrap();
+    assert!(dxf.contains("BEND_UP") && dxf.contains("CIRCLE") && dxf.trim_end().ends_with("EOF"), "{dxf}");
+    // (It says what it wrote, through the helper that keeps builds warm too.)
+    let drawn = Command::new(env!("CARGO_BIN_EXE_ploceus")).current_dir(&dir).args(["drawing", "a.weave", "a.svg", "--part", "tray"]).env("PLOCEUS_WARM_DIR", dir.join("run")).output().unwrap();
+    let said = String::from_utf8_lossy(&drawn.stdout).into_owned() + &String::from_utf8_lossy(&drawn.stderr);
+    let _ = Command::new(env!("CARGO_BIN_EXE_ploceus")).args(["warm", "stop"]).env("PLOCEUS_WARM_DIR", dir.join("run")).output();
+    assert!(drawn.status.success() && said.contains("flat"), "{said}");
+    assert!(std::fs::read_dir(&dir).unwrap().any(|f| f.unwrap().file_name().to_string_lossy().contains("-flat")), "{said}");
     let _ = std::fs::remove_dir_all(&dir);
 }

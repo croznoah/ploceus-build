@@ -174,7 +174,7 @@ fn the_shelf_point_load_gives_a_sensible_stable_safety_factor() {
         assert!(!c.detail.contains("`load 300 g on") && c.detail.contains("would move it"), "{}", c.detail);
         let n = m.notes.iter().map(|d| d.text.clone()).find(|t| t.starts_with("structural: `shelf`")).expect("structural note");
         // never a von Mises peak below a stress component of the same solution
-        assert!(mpa(&n, "stress") >= mpa(&n, "pulls the layers apart at"), "{n}");
+        assert!(mpa(&n, "stress") >= mpa(&n, "pulls its layers apart at"), "{n}");
         sf.push(value(&c.detail));
     }
     // `shelf.seat.bottom` is the whole underside (seat and deck are one face), so the 300 g

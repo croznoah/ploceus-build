@@ -11,42 +11,42 @@ let hole_d = 3.4
 let arm_hole = 3.4
 let lift = 50
 
-part base color "#556677" {
+part base material PLA color "#556677" {
   plate  = rounded_box(78, 78, h: 3, r: 4) at {x: 0, y: 0, z: 0}
   cheek  = add box(67, 3, h: 8.5) at {x: 0, y: 32, z: 3} mirror y
   pivot  = cut hole(d: hole_d) at {x: x0, y: -40, z: zb} along +y through
   track  = cut slot(x1 - xs + hole_d, hole_d) on cheek.side(+y) at {x: (x1 + xs) / 2, z: zb} through
 }
 
-part platform print: flipped color "#cc8833" {
+part platform material PLA print: flipped color "#cc8833" {
   deck   = rounded_box(60, 60, h: 3, r: 3) at {x: 0, y: 0, z: 17}
   cheek  = add polygon([-33, 8.5, 1.5], [33, 8.5, 1.5], [33, 14], [30, 17], [-30, 17], [-33, 14], h: 3) at {x: 0, y: 18, z: 0} along +y mirror y
   pivot  = cut hole(d: hole_d) at {x: x0, y: -25, z: zp} along +y through
   track  = cut box(x1 - xs + hole_d, 44, h: zp + hole_d / 2 - 8) at {x: (x1 + xs) / 2, y: 0, z: 8}   // open-bottom rail: platform rests on the sliding pin
 }
 
-part arm_a print: auto color "#3388cc" {
+part arm_a material PLA print: auto color "#3388cc" {
   bar    = polygon([-31.964, 3.157, 3.45], [32.688, 9.881, 3.45], [31.964, 16.843, 3.45], [-32.688, 10.119, 3.45], h: 4) at {x: 0, y: 26, z: 0} along +y
   holes  = cut hole(d: arm_hole) at [{x: x0, y: -40, z: zb}, {x: 0, y: -40, z: 10}, {x: x1, y: -40, z: zp}] along +y through
   ease   = chamfer bar.top.edges 0.5
   ease2  = chamfer bar.bottom.edges 0.5
 }
 
-part arm_a_l print: auto color "#3388cc" {
+part arm_a_l material PLA print: auto color "#3388cc" {
   bar    = polygon([-31.964, 3.157, 3.45], [32.688, 9.881, 3.45], [31.964, 16.843, 3.45], [-32.688, 10.119, 3.45], h: 4) at {x: 0, y: -26, z: 0} along -y
   holes  = cut hole(d: arm_hole) at [{x: x0, y: -40, z: zb}, {x: 0, y: -40, z: 10}, {x: x1, y: -40, z: zp}] along +y through
   ease   = chamfer bar.top.edges 0.5
   ease2  = chamfer bar.bottom.edges 0.5
 }
 
-part arm_b print: auto color "#33aa66" {
+part arm_b material PLA print: auto color "#33aa66" {
   bar    = polygon([-32.688, 9.881, 3.45], [31.964, 3.157, 3.45], [32.688, 10.119, 3.45], [-31.964, 16.843, 3.45], h: 4) at {x: 0, y: 21.5, z: 0} along +y
   holes  = cut hole(d: arm_hole) at [{x: x0, y: -40, z: zp}, {x: 0, y: -40, z: 10}, {x: x1, y: -40, z: zb}] along +y through
   ease   = chamfer bar.top.edges 0.5
   ease2  = chamfer bar.bottom.edges 0.5
 }
 
-part arm_b_l print: auto color "#33aa66" {
+part arm_b_l material PLA print: auto color "#33aa66" {
   bar    = polygon([-32.688, 9.881, 3.45], [31.964, 3.157, 3.45], [32.688, 10.119, 3.45], [-31.964, 16.843, 3.45], h: 4) at {x: 0, y: -21.5, z: 0} along -y
   holes  = cut hole(d: arm_hole) at [{x: x0, y: -40, z: zp}, {x: 0, y: -40, z: 10}, {x: x1, y: -40, z: zb}] along +y through
   ease   = chamfer bar.top.edges 0.5
@@ -54,43 +54,43 @@ part arm_b_l print: auto color "#33aa66" {
 }
 
 // pins: 3 mm shafts, 6 mm heads; tip is a snug/glued fit in the arm
-part pin_base_r print: auto color "#dddddd" {
+part pin_base_r material PLA print: auto color "#dddddd" {
   head   = cylinder(d: 6, h: 1.5) at {x: x0, y: 35.3, z: zb} along -y
   shaft  = add cylinder(d: pin_d, h: 7.4) at {x: x0, y: 33.8, z: zb} along -y
 }
-part pin_slide_base_r print: auto color "#dddddd" {
+part pin_slide_base_r material PLA print: auto color "#dddddd" {
   head   = cylinder(d: 6, h: 1.5) at {x: x1, y: 35.3, z: zb} along -y
   shaft  = add cylinder(d: pin_d, h: 11.9) at {x: x1, y: 33.8, z: zb} along -y
 }
-part pin_top_r print: auto color "#dddddd" {
+part pin_top_r material PLA print: auto color "#dddddd" {
   head   = cylinder(d: 6, h: 1.5) at {x: x0, y: 16.2, z: zp} along +y
   shaft  = add cylinder(d: pin_d, h: 7.4) at {x: x0, y: 17.7, z: zp} along +y
 }
-part pin_slide_top_r print: auto color "#dddddd" {
+part pin_slide_top_r material PLA print: auto color "#dddddd" {
   head   = cylinder(d: 6, h: 1.5) at {x: x1, y: 16.2, z: zp} along +y
   shaft  = add cylinder(d: pin_d, h: 11.9) at {x: x1, y: 17.7, z: zp} along +y
 }
-part pin_mid_r color "#dddddd" {
+part pin_mid_r material PLA color "#dddddd" {
   shaft  = hex(af: 2.8, h: 7.7) at {x: 0, y: 21.9, z: 10} along +y
   foot   = chamfer edges(shaft.side(-z), shaft) 0.3
 }
-part pin_base_l print: auto color "#dddddd" {
+part pin_base_l material PLA print: auto color "#dddddd" {
   head   = cylinder(d: 6, h: 1.5) at {x: x0, y: -35.3, z: zb} along +y
   shaft  = add cylinder(d: pin_d, h: 7.4) at {x: x0, y: -33.8, z: zb} along +y
 }
-part pin_slide_base_l print: auto color "#dddddd" {
+part pin_slide_base_l material PLA print: auto color "#dddddd" {
   head   = cylinder(d: 6, h: 1.5) at {x: x1, y: -35.3, z: zb} along +y
   shaft  = add cylinder(d: pin_d, h: 11.9) at {x: x1, y: -33.8, z: zb} along +y
 }
-part pin_top_l print: auto color "#dddddd" {
+part pin_top_l material PLA print: auto color "#dddddd" {
   head   = cylinder(d: 6, h: 1.5) at {x: x0, y: -16.2, z: zp} along -y
   shaft  = add cylinder(d: pin_d, h: 7.4) at {x: x0, y: -17.7, z: zp} along -y
 }
-part pin_slide_top_l print: auto color "#dddddd" {
+part pin_slide_top_l material PLA print: auto color "#dddddd" {
   head   = cylinder(d: 6, h: 1.5) at {x: x1, y: -16.2, z: zp} along -y
   shaft  = add cylinder(d: pin_d, h: 11.9) at {x: x1, y: -17.7, z: zp} along -y
 }
-part pin_mid_l color "#dddddd" {
+part pin_mid_l material PLA color "#dddddd" {
   shaft  = hex(af: 2.8, h: 7.7) at {x: 0, y: -21.9, z: 10} along -y
   foot   = chamfer edges(shaft.side(-z), shaft) 0.3
 }

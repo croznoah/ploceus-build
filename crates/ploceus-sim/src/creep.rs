@@ -18,12 +18,12 @@
 //! (quasi-elastic approximation, relaxation modulus ≈ creep modulus).
 
 use ploceus_geom::math::Math;
-use crate::material::{PrintFrame, PrintedMaterial};
+use crate::material::{Grain, Material, PrintFrame};
 use crate::reduced::g;
 use ploceus_geom::Vec3;
 
 const T_REF: f64 = 23.0;
-const T0_HOURS: f64 = 0.01;
+pub(crate) const T0_HOURS: f64 = 0.01;
 
 #[derive(Clone, Debug)]
 pub struct CreepResult {
@@ -103,26 +103,28 @@ pub fn hours_fmt(h: f64) -> String {
 }
 
 /// Temperature shift factor a_T (time multiplier) for `mat` at `temp` °C.
-pub fn shift_factor(mat: &PrintedMaterial, temp: f64) -> f64 {
-    if temp <= T_REF {
+pub fn shift_factor(mat: &Material, temp: f64) -> f64 {
+    if temp <= T_REF || !mat.hdt.is_finite() {
         return 1.0;
     }
     let c = ((mat.hdt - T_REF) / 4.0).max(1.0);
     10f64.dpowf((temp - T_REF) / c)
 }
 
-fn nonlinearity(mat: &PrintedMaterial, stress: f64) -> f64 {
-    let x = stress.abs() / mat.creep.sigma_n;
+fn nonlinearity(mat: &Material, stress: f64) -> f64 {
+    let Some(law) = mat.creep else { return 1.0 };
+    let x = stress.abs() / law.sigma_n;
     if x < 1e-6 { 1.0 } else { x.dsinh() / x }
 }
 
 /// Creep strain multiplier 1 + a·f(σ)·t^n at effective time `t_eff` hours.
-fn growth(mat: &PrintedMaterial, stress: f64, t_eff: f64) -> f64 {
-    1.0 + mat.creep.a * nonlinearity(mat, stress) * t_eff.max(0.0).dpowf(mat.creep.n)
+fn growth(mat: &Material, stress: f64, t_eff: f64) -> f64 {
+    // (One with no creep law does not creep that is worth counting: a metal in a warm room.)
+    mat.creep.map_or(1.0, |c| 1.0 + c.a * nonlinearity(mat, stress) * t_eff.max(0.0).dpowf(c.n))
 }
 
 /// Hours until creep rupture at `stress` (MPa) against strength `uts`, at `temp`.
-pub fn rupture_hours(mat: &PrintedMaterial, stress: f64, uts: f64, temp: f64) -> f64 {
+pub fn rupture_hours(mat: &Material, stress: f64, uts: f64, temp: f64) -> f64 {
     let s = stress.abs();
     if s <= 0.0 {
         return f64::INFINITY;
@@ -130,12 +132,12 @@ pub fn rupture_hours(mat: &PrintedMaterial, stress: f64, uts: f64, temp: f64) ->
     if s >= uts {
         return 0.0;
     }
-    let t_eff = T0_HOURS * 10f64.dpowf((1.0 - s / uts) / mat.creep.rupture_k);
-    t_eff / shift_factor(mat, temp)
+    let Some(law) = mat.creep else { return f64::INFINITY };
+    law.lasts(s / uts) / shift_factor(mat, temp)
 }
 
 /// Creep of a part under constant `stress` (MPa) for `hours` at `temp` °C, along the layers.
-pub fn creep(mat: &PrintedMaterial, stress: f64, hours: f64, temp: f64) -> CreepResult {
+pub fn creep(mat: &Material, stress: f64, hours: f64, temp: f64) -> CreepResult {
     core(mat, mat.e_xy, mat.tensile_xy, mat.elongation_xy, stress, hours, temp, None)
 }
 
@@ -151,13 +153,17 @@ pub fn creep_along(frame: &PrintFrame, dir: Vec3, stress: f64, hours: f64, temp:
         stress,
         hours,
         temp,
-        across.then_some("the load runs across the layers, where the bond creeps and breaks first: print it so the load runs along the layers"),
+        match m.grain {
+            Grain::Layers if across => Some("the load runs across the layers, where the bond creeps and breaks first: print it so the load runs along the layers"),
+            Grain::Along if !across => Some("the load runs across the grain, where wood is weakest: turn it so the load runs along the grain"),
+            _ => None,
+        },
     )
 }
 
 #[allow(clippy::too_many_arguments)]
 fn core(
-    m: &PrintedMaterial,
+    m: &Material,
     e: f64,
     uts: f64,
     elong: f64,
@@ -175,6 +181,7 @@ fn core(
     let mut warnings = Vec::new();
     let mut fails = false;
     let above_hdt = temp >= m.hdt;
+    let cracks = m.creep.is_some_and(|c| c.cracks.is_some());
     if above_hdt {
         fails = true;
         warnings.push(format!(
@@ -189,14 +196,16 @@ fn core(
     if rupture < hours && !above_hdt {
         fails = true;
         warnings.push(format!(
-            "creep rupture after about {} under {} MPa, before the {} asked: lower the stress below {} MPa",
+            "{} after about {} under {} MPa, before the {} asked: lower the stress below {} MPa",
+            if cracks { "it may break" } else { "creep rupture" },
             hours_fmt(rupture),
             g(stress.abs()),
             hours_fmt(hours),
             g(stress_for_rupture(m, uts, hours, temp))
         ));
     }
-    if total > 0.5 * elong && !above_hdt {
+    // (What cracks slowly is judged by how long it lasts, above.)
+    if total > 0.5 * elong && !above_hdt && !cracks {
         fails = true;
         // Strain rises steadily with stress, so bisect for the stress that keeps it at half the
         // elongation over the same time.
@@ -230,7 +239,7 @@ fn core(
         warnings,
         above_hdt,
         assumptions: vec![
-            format!("Findley power-law creep for printed {} (a {}, n {})", m.name, m.creep.a, m.creep.n),
+            m.creep.map_or(format!("{} does not creep that is worth counting under {} °C", m.name, g(m.warm.1)), |c| if let Some((n, _)) = c.cracks { format!("{} does not creep, but small cracks grow while it is loaded: its strength goes as time^(-1/{n})", m.name) } else { format!("Findley power-law creep for {}{} (a {}, n {})", if m.grain == Grain::Layers { "printed " } else { "" }, m.name, c.a, c.n) }),
             "constant load, temperature shifted by time-temperature superposition".into(),
         ],
         material: m.name,
@@ -238,15 +247,14 @@ fn core(
 }
 
 /// The highest constant stress (MPa) that lasts `hours` at `temp` without creep rupture.
-pub fn stress_for_rupture(m: &PrintedMaterial, uts: f64, hours: f64, temp: f64) -> f64 {
-    let t_eff = (hours * shift_factor(m, temp)).max(T0_HOURS);
-    (uts * (1.0 - m.creep.rupture_k * (t_eff / T0_HOURS).dlog10())).max(0.0)
+pub fn stress_for_rupture(m: &Material, uts: f64, hours: f64, temp: f64) -> f64 {
+    uts * m.creep.map_or(1.0, |c| c.left(hours * shift_factor(m, temp)))
 }
 
 /// Deflection after `hours` for a part whose elastic deflection is `initial` (mm) and whose
 /// peak stress is `peak_stress`: returns (deflection, result).
 pub fn deflection_after(
-    mat: &PrintedMaterial,
+    mat: &Material,
     initial: f64,
     peak_stress: f64,
     hours: f64,
@@ -257,7 +265,7 @@ pub fn deflection_after(
 }
 
 /// Stress left in a clamp or press fit held at fixed squeeze after `hours`.
-pub fn relaxation(mat: &PrintedMaterial, initial_stress: f64, hours: f64, temp: f64) -> f64 {
+pub fn relaxation(mat: &Material, initial_stress: f64, hours: f64, temp: f64) -> f64 {
     let t_eff = hours.max(0.0) * shift_factor(mat, temp);
     initial_stress / growth(mat, initial_stress, t_eff)
 }
@@ -270,6 +278,23 @@ mod tests {
 
     fn close(a: f64, b: f64, rel: f64) {
         assert!((a - b).abs() <= rel * b.abs(), "{a} vs {b}");
+    }
+
+    /// Glass left loaded: the design strength Bedon and Amadio 2017 give for fifty years (Table 1:
+    /// 6.75 MPa), three months (9.43) and their rule 0.585 t^(-1/16), t in hours.
+    #[test]
+    fn glass_left_loaded_holds_what_the_glass_code_says() {
+        let m = lookup("glass").unwrap();
+        let holds = |h: f64| stress_for_rupture(m, m.tensile_xy, h, 23.0);
+        close(holds(1.0 / 60.0), 19.0, 1e-9);
+        close(holds(438_000.0), 6.75, 0.05);
+        close(holds(2190.0), 9.43, 0.05);
+        close(holds(1000.0) / holds(1.0), 1000f64.dpowf(-1.0 / 16.0), 1e-9);
+        // It does not sag, and what it holds and how long it lasts are the same rule.
+        let r = creep(m, 10.0, 87_600.0, 23.0);
+        assert!(r.fails && r.growth == 1.0, "{r:?}");
+        close(rupture_hours(m, holds(5000.0), m.tensile_xy, 23.0), 5000.0, 1e-6);
+        assert!(!creep(m, 7.0, 87_600.0, 23.0).fails);
     }
 
     #[test]

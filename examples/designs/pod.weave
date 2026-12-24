@@ -1,6 +1,6 @@
 // Make the seam a deliberate shadow line. A reduced neck separates two matching outlines.
 param width = 88 in 76..110
-part pod {
+part pod material PLA {
   lower = rounded_box(width,62,h: 20,r: 16)
   neck = add rounded_box(width-4,58,h: 2,r: 14) on lower.top
   crown = add rounded_box(width,62,h: 9,r: 16) on neck.top

@@ -355,6 +355,15 @@ struct Resolver<'a> {
     only: Option<usize>,
 }
 
+/// The faces of a part that something other than a load names (a weld).
+pub(crate) fn faces_named(ev: &Ev, e: &Expr) -> Result<(usize, FacePatch), Option<Diag>> {
+    let mut r = Resolver { ev, meshes: HashMap::new(), only: None };
+    match r.spot(e)? {
+        Spot::Faces(i, p) => Ok((i, p)),
+        _ => Err(Some(located("E0641", "a weld goes on faces", e.span, "name them: `on arm.rib.side(+y), arm.rib.side(-y)`"))),
+    }
+}
+
 fn located(code: &'static str, msg: impl Into<String>, span: Span, fix: impl Into<String>) -> Diag {
     Diag::error(code, msg, span).fix(fix)
 }
@@ -709,9 +718,9 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
             let held: std::collections::HashSet<[u64; 9]> = case.supports.iter().filter(|s| !s.pushes && s.part == l.part).flat_map(|s| s.faces.triangles.iter().map(corner_bits)).collect();
             let area = |t: &[Vec3; 3]| (t[1] - t[0]).cross(t[2] - t[0]).length();
             let (on, all) = f.triangles.iter().fold((0.0, 0.0), |(o, a), t| (o + if held.contains(&corner_bits(t)) { area(t) } else { 0.0 }, a + area(t)));
-            if on > 0.5 * all && !diags.iter().any(|d: &Diag| d.code == "W0645" && d.span == l.span) {
+            if on > 0.5 * all && !diags.iter().any(|d: &Diag| d.code == "W0647" && d.span == l.span) {
                 diags.push(
-                    Diag::warning("W0645", format!("`{}` is pushed on and held still at once: {} of this load goes straight into what holds it and strains nothing", l.what, if on > 0.99 * all { "all".into() } else { format!("{}%", (100.0 * on / all).round()) }), l.span)
+                    Diag::warning("W0647", format!("`{}` is pushed on and held still at once: {} of this load goes straight into what holds it and strains nothing", l.what, if on > 0.99 * all { "all".into() } else { format!("{}%", (100.0 * on / all).round()) }), l.span)
                         .fix("hold the part where it is screwed, glued or clamped, and load the face something presses on; `loads` in the digest lists which faces each line found"),
                 );
             }

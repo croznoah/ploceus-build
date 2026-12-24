@@ -1,4 +1,4 @@
-part p {
+part p material PLA {
   base = rounded_box(size(45, 55), h: 30, r: 4)
   f2 = fillet edges(base.top) 0.8
   f9 = cut hole(d: 3) on base.top at {x: 20.99, y: 25} through

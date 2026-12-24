@@ -3,7 +3,7 @@
 //! and where it has material to spare.
 //!
 //! ```text
-//! let s = studies::vibration(&model, "bracket", "main", false)?;      // for a picture of it
+//! let s = studies::vibration(&model, "bracket", "main", None, false)?;  // for a picture of it
 //! check natural_frequency(bracket) >= 80 Hz                            // the same, as a check
 //! ```
 //!
@@ -23,11 +23,13 @@ use ploceus_geom::{Vec3, v3};
 pub use ploceus_sim::assembly::JointResult;
 pub use ploceus_sim::fea::QuadMesh;
 use ploceus_sim::assembly::{self, AssemblyOptions, AssemblyResult, Bolt, Joint};
-use ploceus_sim::fea::{FeaError, FeaResult, Load, Support, Warmth};
+use ploceus_sim::fea::{FeaError, FeaResult, Load, Pull, Support, Warmth};
 pub use ploceus_sim::lighten::Hole;
+use ploceus_sim::material::Grain;
 use ploceus_sim::lighten::{self, Allowed, LightenOptions, Lightened};
-use ploceus_sim::modal::{self, Carried, CarriedOn, ModalOptions, ModalResult};
+use ploceus_sim::modal::{self, Carried, CarriedOn, ModalResult};
 use ploceus_sim::nonlinear::{self, LargeOptions, LargeResult, Law, Moved};
+use ploceus_sim::shaking::{self, ShakeOptions, Sway};
 use ploceus_sim::softening::{self, ThermalMaterial};
 pub use ploceus_sim::thermal::{Course, Warming};
 use ploceus_sim::thermal::{self, ThermalOptions, ThermalResult, ThermalSetup};
@@ -52,6 +54,9 @@ pub struct Studied {
 pub enum Ask {
     /// What shakes it, Hz.
     Rings(Option<f64>),
+    Shakes(Shaking),
+    /// Its welds, taking the loads this many times over (or once).
+    Welds(Option<f64>),
     Hot(WarmedBy),
     Bends,
     Holds { glued: Glued, tight: Option<f64>, between: Option<String> },
@@ -70,9 +75,20 @@ pub enum WarmedBy {
 /// The room parts are made and fitted in, °C.
 pub const ROOM: f64 = 23.0;
 
-/// How much of what shakes it a printed part swallows, of critical: tests on printed bars give 1
-/// to 2%, and its screws and what it carries take some more.
-pub const DAMPING: f64 = 0.02;
+/// How much of what shakes it a part swallows, of critical, by what it is made of (more makes it
+/// swing less, so these are at the low end). Printed bars give 1 to 2 %, and screws and what a part
+/// carries take some more; machined and welded metal 1 to 2 % (NASA SP-8050), wood 0.4 to 1.9 %,
+/// rubber about 5 %, laminated plastic 4 to 10 %. `docs/rule-sources.md` has where they are from.
+pub fn damping(m: &ploceus_sim::material::Material) -> f64 {
+    use ploceus_sim::material::Class;
+    match m.class {
+        Class::Rubber => 0.05,
+        Class::Plastic if m.e_xy < 200.0 => 0.05,
+        Class::Plastic => 0.02,
+        Class::Composite => 0.02,
+        _ => 0.01,
+    }
+}
 
 /// Forget the studies that ran out of time, so that the next build solves them again.
 pub fn again() {
@@ -88,12 +104,13 @@ pub(crate) struct Shop<'a> {
     pub parts: &'a [PartModel],
     pub loads: &'a [LoadCase],
     pub hardware: &'a [crate::hardware::Line],
+    pub welds: &'a [crate::welds::Weld],
     pub mat: Box<dyn Fn(&PartModel) -> Res<SimMat> + 'a>,
 }
 
 impl<'a> Shop<'a> {
     pub fn of(model: &'a Model) -> Shop<'a> {
-        Shop { parts: &model.parts, loads: &model.loads, hardware: &model.hardware, mat: Box::new(move |pm| fea::material(model, pm)) }
+        Shop { parts: &model.parts, loads: &model.loads, hardware: &model.hardware, welds: &model.welds, mat: Box::new(move |pm| fea::material(model, pm)) }
     }
     /// While the design is still being built.
     pub fn building(ev: &'a crate::Ev, model: &'a Model) -> Shop<'a> {
@@ -101,6 +118,7 @@ impl<'a> Shop<'a> {
             parts: &ev.parts,
             loads: &model.loads,
             hardware: &model.hardware,
+            welds: &model.welds,
             mat: Box::new(|pm| {
                 let (side, how) = crate::printing::side_for(pm, &crate::printing::loads(), None);
                 crate::sim::mat::of(pm, &crate::printer::current(), &side, how)
@@ -154,12 +172,15 @@ impl<'a> Shop<'a> {
         self.loads.iter().find(|c| c.name == name).ok_or_else(|| format!("no load case `{name}`"))
     }
     fn setting(&self, part: &str, case: &LoadCase, tets: usize, fine: bool, budget: Duration) -> Res<(SimMat, Setting)> {
+        self.set(part, case, tets, fine, false, budget)
+    }
+    fn set(&self, part: &str, case: &LoadCase, tets: usize, fine: bool, plain: bool, budget: Duration) -> Res<(SimMat, Setting)> {
         if let Some(why) = &case.refused {
             return Err(why.clone());
         }
         let pm = self.part(part)?;
         let mat = (self.mat)(pm)?;
-        let s = fea::setting(pm, case, &mat, tets, fine, budget)?;
+        let s = fea::setting(pm, case, &mat, tets, fine, plain, budget)?;
         Ok((mat, s))
     }
 }
@@ -185,8 +206,8 @@ fn said(what: &str, part: &str, e: FeaError, fine: bool) -> String {
 
 /// How many times as far a steady shake at `at` Hz moves something that rings at `own` Hz as the
 /// same push would move it standing still.
-pub fn shaken(at: f64, own: f64) -> f64 {
-    modal::amplification(at, own, DAMPING)
+pub fn shaken(at: f64, own: f64, damping: f64) -> f64 {
+    modal::amplification(at, own, damping)
 }
 
 /// How stiff a part's material is, MPa: under 200 it is a rubbery one.
@@ -210,46 +231,338 @@ pub struct Vibration {
     pub carried: Vec<(String, f64)>,
     /// The longer run that was asked for did not finish: this is the quick one's answer.
     pub quick: bool,
+    /// What its material swallows ([`damping`]).
+    pub damping: f64,
 }
 
-/// How a part rings, held as in `case`; weights given as loads (`load 2 kg on …`) go with it.
-pub fn vibration(model: &Model, part: &str, case: &str, fine: bool) -> Res<Vibration> {
-    ring(&Shop::of(model), part, case, fine)
+/// How a part rings, held as in `case`; weights given as loads (`load 2 kg on …`) go with it. `at`:
+/// what shakes it, Hz, to know every way it rings up to well past that.
+pub fn vibration(model: &Model, part: &str, case: &str, at: Option<f64>, fine: bool) -> Res<Vibration> {
+    ring(&Shop::of(model), part, case, at, fine)
 }
 
-pub(crate) fn ring(shop: &Shop, part: &str, case: &str, fine: bool) -> Res<Vibration> {
-    static KEPT: Kept<Res<Arc<ModalResult>>> = Kept::new(24);
-    // How it rings depends on what holds it and the weights on it, not on what pushes it.
+pub(crate) fn ring(shop: &Shop, part: &str, case: &str, at: Option<f64>, fine: bool) -> Res<Vibration> {
+    let r = match rung(shop, part, case, at.unwrap_or(0.0), fine, For::Itself) {
+        Err(e) if fine && !crate::kept::is_told(&e) => return ring(shop, part, case, at, false).map(|v| Vibration { quick: true, ..v }).map_err(|_| e),
+        r => r?,
+    };
+    Ok(Vibration { result: r.modes, carried: r.carried, damping: damping(&r.mat.m), quick: false })
+}
+
+/// How a part rings, kept for all that asks: on a plain mesh, that being a matter of all of it.
+struct Rung {
+    mat: SimMat,
+    carried: Vec<(String, f64)>,
+    plain: Setting,
+    rung: Arc<shaking::Rung>,
+    modes: Arc<ModalResult>,
+}
+
+/// What asks how a part rings.
+#[derive(Clone, Copy, PartialEq)]
+enum For {
+    /// A check of just that: its answer may be there from an earlier command.
+    Itself,
+    /// Shaking of what holds it.
+    Shaking,
+    /// Its own loads shaking it: they have to be in the setting.
+    Loads,
+}
+
+/// `top`: the fastest it is shaken, Hz.
+fn rung(shop: &Shop, part: &str, case: &str, top: f64, fine: bool, what: For) -> Res<Rung> {
+    type One = Res<(Arc<shaking::Rung>, Arc<ModalResult>)>;
+    static KEPT: Kept<One> = Kept::new(8);
     let mut case = shop.case(case)?.clone();
-    case.loads.retain(|l| l.part == part && l.weight && l.kind == LoadKind::Force);
-    (case.gravity, case.refused) = (None, None);
+    if what != For::Loads {
+        // How it rings depends on what holds it and the weights on it, not on what pushes it.
+        case.loads.retain(|l| l.part == part && rides(l));
+        (case.gravity, case.refused) = (None, None);
+    }
     let case = &case;
     let time = budget(fine, 6.0);
-    // (A matter of the whole part: a finer mesh of its curves moves a frequency by under 1%.)
-    let (_, mut s) = shop.setting(part, case, if fine { 6_000 } else { 3_000 }, false, time)?;
-    if fine {
-        s.problem.options.max_tets = 60_000;
-    }
-    let mut carried = Vec::new();
-    let mut on = Vec::new();
+    let (mat, s) = shop.set(part, case, if fine { 14_000 } else { 3_000 }, fine, true, time)?;
     let mut k = key(20, &s);
-    for l in &case.loads {
+    let (on, carried) = riding(case, part, &s, &mut k);
+    if what == For::Itself {
+        crate::kept::told(&k)?;
+    }
+    let made = |reach: f64| -> One {
+        let r = shaking::Rung::new(&s.problem, &on, reach, time).map_err(|e| said("How it rings", part, e, fine))?;
+        let modes = Arc::new(r.modes());
+        Ok((Arc::new(r), modes))
+    };
+    let whole = |r: &One| r.as_ref().is_ok_and(|r| !r.0.cut());
+    let mut r = (*KEPT.get_or_failed(k, || made(0.0), whole)).clone()?;
+    if !r.0.covers(top) {
+        // (In few steps, so that questions of about the same speed share one.)
+        let reach = shaking::REACH * top;
+        let reach = (0..16).map(|i| 4f64.powi(i)).find(|x| *x >= reach).unwrap_or(reach);
+        k.num(reach);
+        r = (*KEPT.get_or_failed(k, || made(reach), whole)).clone()?;
+        if !r.0.covers(top) {
+            let e = FeaError::OutOfTime { stage: format!("with {} ways it rings found, not yet as fast as what shakes it", r.1.modes.len()), budget: time, used: None };
+            return Err(said("How it rings", part, e, fine));
+        }
+    }
+    Ok(Rung { mat, carried, plain: s, rung: r.0, modes: r.1 })
+}
+
+/// The weights that sit on a part and go with it: as the solver has them, and as said.
+fn riding(case: &LoadCase, part: &str, s: &Setting, k: &mut Key) -> (Vec<Carried>, Vec<(String, f64)>) {
+    let mut out = (Vec::new(), Vec::new());
+    for l in case.loads.iter().filter(|l| l.part == part && rides(l)) {
         let kg = l.magnitude / (ploceus_lang::units::G_MM / 1000.0);
         k.num(kg);
         k.point(l.point);
-        on.push(Carried { on: match &l.faces { Some(f) if l.spread => CarriedOn::Triangles(s.tris_of(f)), _ => CarriedOn::Point(p3(l.point), 3.0) }, kg });
-        carried.push((l.what.clone(), kg));
+        out.0.push(Carried { on: match &l.faces { Some(f) if l.spread => CarriedOn::Triangles(s.tris_of(f)), _ => CarriedOn::Point(p3(l.point), 3.0) }, kg });
+        out.1.push((l.what.clone(), kg));
     }
+    out
+}
+
+fn rides(l: &crate::loads::Load) -> bool {
+    l.weight && l.kind == LoadKind::Force
+}
+
+// ---- Shaking ---------------------------------------------------------------------------------
+
+/// What shakes a part.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shaking {
+    pub by: ShakenBy,
+    /// The way it goes (`None`: along x, y or z, whichever is worst).
+    pub along: Option<Vec3>,
+    /// How much of it the part swallows, of critical (`None`: what its material does).
+    pub damping: Option<f64>,
+    /// For how long, s (`None`: ten million times, or a [`Ride`]'s hour).
+    pub lasts: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ShakenBy {
+    /// What holds it goes to and fro at the worst speed from one to another, Hz, this far each way, mm.
+    Distance((f64, f64), f64),
+    /// The same, speeding up by this, mm/s2.
+    Acceleration((f64, f64), f64),
+    /// The case's own loads push and pull on it (its weights only ride along).
+    Loads((f64, f64)),
+    /// All speeds at once.
+    Ride(Ride),
+}
+
+/// Shaking at all speeds at once, as points (Hz, g2/Hz).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ride {
+    pub name: String,
+    pub points: Vec<(f64, f64)>,
+}
+
+/// The rides known by name.
+const RIDES: &[(&str, &str, &[(f64, f64)])] = &[
+    // ASTM D4169-16, truck, the high level of its three: 0.70 g.
+    ("truck", "a rough truck ride", &[(1.0, 0.00072), (3.0, 0.03), (4.0, 0.03), (6.0, 0.0012), (12.0, 0.0012), (16.0, 0.006), (25.0, 0.006), (30.0, 0.0012), (40.0, 0.006), (80.0, 0.006), (100.0, 0.0006), (200.0, 0.00003)]),
+    // ISTA 2C and 3H, 2011: 0.30 g.
+    ("air_ride", "a truck on air springs", &[(1.0, 0.0009), (2.0, 0.009), (3.0, 0.0072), (5.0, 0.00036), (10.0, 0.00036), (15.0, 0.0018), (50.0, 0.00108), (100.0, 0.00018)]),
+    // NASA GSFC-STD-7000B, table 2.4-3, qualification: 14.1 g.
+    ("launch", "a rocket launch", &[(20.0, 0.026), (50.0, 0.16), (800.0, 0.16), (2000.0, 0.026)]),
+];
+
+impl Ride {
+    pub fn known(name: &str) -> Option<Ride> {
+        RIDES.iter().find(|r| r.0 == name).map(|r| Ride { name: r.1.into(), points: r.2.to_vec() })
+    }
+    pub fn names() -> String {
+        RIDES.iter().map(|r| format!("`{}`", r.0)).collect::<Vec<_>>().join(", ")
+    }
+    /// How hard it shakes over all, g (root mean square).
+    pub fn overall(&self) -> f64 {
+        shaking::overall(&self.points)
+    }
+}
+
+/// How strong random shaking is at its worst, of its root mean square: judged at three times it, as
+/// NASA does (MSFC-STD-3676B, 4.6).
+pub const PEAKS: f64 = 3.0;
+
+#[derive(Clone)]
+pub struct Shaken {
+    /// The part at its worst moment ([`Self::peak`] of what is in here), on its own: against how it
+    /// rests.
+    pub swing: FeaResult,
+    /// How it rests under what always loads it, when anything does.
+    pub rest: Option<Arc<FeaResult>>,
+    /// How much `swing` is to be made larger for the worst there is: 1, or [`PEAKS`] for a ride.
+    pub peak: f64,
+    /// The furthest any spot goes each way, mm, and where.
+    pub far: (f64, Vec3),
+    /// The most stress shaking adds each way, MPa, and where.
+    pub stress: (f64, Vec3),
+    /// Per mesh node: how much of what it takes is used, once or over and over, whichever is more
+    /// (1: all of it).
+    pub used: Vec<f32>,
+    /// How many times its worst the weakest place takes once, and where.
+    pub once: (f64, Vec3),
+    /// The same of how much its material takes `times` over, when there is data for it.
+    pub tires: Option<(f64, Vec3)>,
+    pub times: f64,
+    pub along: Option<Vec3>,
+    /// The speed that did it, Hz (a ride: how often a second it goes to and fro).
+    pub hz: f64,
+    pub rings: Vec<f64>,
+    /// How far it goes at each speed, mm: (Hz, mm).
+    pub curve: Vec<(f64, f64)>,
+    pub damping: f64,
+    /// What moves, kg, and the weights in that.
+    pub mass: f64,
+    pub carried: Vec<(String, f64)>,
+    pub material: String,
+    pub skipped: Vec<String>,
+    /// Time ran out before all the ways it rings that were looked for were found.
+    pub cut: bool,
+}
+
+impl Shaken {
+    /// The lower of what it takes once and over and over, and whether that is the second.
+    pub fn safety(&self) -> (f64, Vec3, bool) {
+        match self.tires {
+            Some((s, at)) if s < self.once.0 => (s, at, true),
+            _ => (self.once.0, self.once.1, false),
+        }
+    }
+}
+
+pub fn shaking(model: &Model, part: &str, case: &str, by: &Shaking, fine: bool) -> Res<Arc<Shaken>> {
+    shake(&Shop::of(model), part, case, by, fine)
+}
+
+pub(crate) fn shake(shop: &Shop, part: &str, case: &str, by: &Shaking, fine: bool) -> Res<Arc<Shaken>> {
+    static KEPT: Kept<Res<Arc<Shaken>>> = Kept::new(16);
+    let case = shop.case(case)?;
+    let time = budget(fine, 8.0);
+    // How it swings, on a plain mesh; and the stress of that, on one that has its rounds.
+    let (mat, s) = shop.setting(part, case, if fine { 14_000 } else { 3_000 }, fine, time)?;
+    let swallows = by.damping.unwrap_or_else(|| damping(&mat.m));
+    let mut k = key(26, &s);
+    k.text(&format!("{:?} {:?} {swallows} {:?}", by.by, by.along, by.lasts));
+    let (on, carried) = riding(case, part, &s, &mut k);
+    // What pushes and pulls, and what only lies on it.
+    let pushes = matches!(by.by, ShakenBy::Loads(_));
+    let each = || case.loads.iter().filter(|l| l.part == part && (l.kind == LoadKind::Force || l.kind == LoadKind::Pressure && l.faces.is_some()));
+    let split = |s: &Setting| -> (Vec<Load>, Vec<Load>) {
+        let moves: Vec<bool> = each().map(|l| pushes && !rides(l)).collect();
+        let (a, b): (Vec<_>, Vec<_>) = s.problem.loads.iter().cloned().enumerate().partition(|(i, _)| moves.get(*i) == Some(&true));
+        (a.into_iter().map(|x| x.1).collect(), b.into_iter().map(|x| x.1).collect())
+    };
+    if pushes && !each().any(|l| !rides(l)) {
+        return Err(format!("nothing in case {} pushes on `{part}` to shake it (a weight only rides along): add `load 5 N on {part}.<feature>.<face> toward +z`, or say how far what holds it moves, `by: 0.2 mm`", case.name));
+    }
+    let made = || -> Res<Arc<Shaken>> {
+        let late = |e: FeaError| said("How it shakes", part, e, fine);
+        let sway = match &by.by {
+            ShakenBy::Distance(hz, x) => shaking::By::Speeds { hz: *hz, sway: Sway::Distance(*x) },
+            ShakenBy::Acceleration(hz, a) => shaking::By::Speeds { hz: *hz, sway: Sway::Acceleration(*a) },
+            ShakenBy::Loads(hz) => shaking::By::Speeds { hz: *hz, sway: Sway::Loads(Vec::new()) },
+            ShakenBy::Ride(r) => shaking::By::Random(r.points.clone()),
+        };
+        let how = rung(shop, part, &case.name, sway.top(), fine, if pushes { For::Loads } else { For::Shaking })?;
+        let sway = match sway {
+            shaking::By::Speeds { hz, sway: Sway::Loads(_) } => shaking::By::Speeds { hz, sway: Sway::Loads(split(&how.plain).0) },
+            s => s,
+        };
+        let mut opts = ShakeOptions { by: sway, damping: swallows, budget: Some(time), ..Default::default() };
+        if let Some(a) = by.along {
+            opts.along = vec![p3(a)];
+        }
+        let r = shaking::shake_rung(&how.rung, &opts).map_err(late)?;
+        // Nothing that holds it only one way matters here: it is judged on the way out and back.
+        let (push, rest) = split(&s);
+        let mut loads: Vec<Load> = push.into_iter().map(|l| times(l, r.pushed)).collect();
+        loads.push(Load::Pull(Pull { at: r.pull.clone(), carried: on.clone() }));
+        let solve = |loads: Vec<Load>| ploceus_sim::fea::solve(&ploceus_sim::fea::FeaProblem { loads, ..s.problem.clone() }).map_err(late);
+        let swing = solve(loads)?;
+        let rest = if rest.is_empty() { None } else {
+            static RESTS: Kept<Res<Arc<FeaResult>>> = Kept::new(16);
+            let mut k = key(27, &s);
+            k.word(pushes as u64);
+            Some((*RESTS.get_or_failed(k, || solve(rest).map(Arc::new), |r| r.is_ok())).clone()?)
+        };
+        let peak = if matches!(by.by, ShakenBy::Ride(_)) { PEAKS } else { 1.0 };
+        // (A spike at a sharp corner or a clamp's rim has no finite value: judged off it.)
+        let top = |r: &FeaResult| r.max_von_mises_away_from_sharp_edges.unwrap_or(r.max_von_mises);
+        let (most, still) = (top(&swing), rest.as_ref().map_or(0.0, |r| top(r).value));
+        let n = swing.mesh.nodes.len();
+        let seconds = by.lasts.unwrap_or(3600.0);
+        let goes = if by.lasts.is_none() && peak == 1.0 { 1e7 } else { (r.hz * seconds).max(1.0) };
+        // What it takes that often: random shaking counts as steady shaking that tires it as much,
+        // by how often it is one, two and three times its mean square (MSFC-STD-3676B, table 3).
+        let tiring = mat.m.fatigue.map(|c| {
+            let m = (-1.0 / c.b).max(1.0);
+            let even = if peak == 1.0 { 1.0 } else { [(0.39, 1.0), (0.47, 2.0), (0.14, 3.0f64)].iter().map(|(p, k)| p * k.dpowf(m)).sum::<f64>().dpowf(1.0 / m) };
+            (even, mat.m.fatigue_strength(goes))
+        });
+        let (mut once, mut tires) = ((f64::INFINITY, 0), (f64::INFINITY, 0));
+        let mut used = Vec::with_capacity(n);
+        for i in 0..n {
+            let sways = swing.von_mises[i].min(most.value);
+            let (lies, lying) = rest.as_ref().map_or((0.0, None), |r| (r.von_mises[i].min(still), Some(&r.stress[i])));
+            // (The way of the larger one says which way it is pulled.)
+            let takes = match lying {
+                Some(t) if lies > peak * sways => mat.takes(t, lies),
+                _ => mat.takes(&swing.stress[i], swing.von_mises[i]),
+            };
+            let of = takes / (peak * sways + lies).max(1e-9);
+            let mut left_of = of;
+            let counts = swing.von_mises[i] <= most.value * 1.000001;
+            if counts && of < once.0 {
+                once = (of, i);
+            }
+            if let Some((even, holds)) = tiring {
+                let of_it = takes / mat.m.yield_xy;
+                let left = 1.0 - lies / (mat.m.tensile_xy * of_it);
+                let s = if left <= 0.0 { 0.0 } else { holds * of_it * left / (even * sways).max(1e-9) };
+                left_of = left_of.min(s);
+                if counts && s < tires.0 {
+                    tires = (s, i);
+                }
+            }
+            used.push((1.0 / left_of.max(1e-3)) as f32);
+        }
+        let at = |i: usize| vec(swing.mesh.nodes[i]);
+        Ok(Arc::new(Shaken {
+            far: (peak * r.far.0, vec(r.far.1)),
+            stress: (peak * most.value, vec(most.at)),
+            once: (once.0, at(once.1)),
+            tires: tiring.map(|_| (tires.0, at(tires.1))),
+            times: goes,
+            along: r.along.map(vec),
+            hz: r.hz,
+            rings: r.rings,
+            curve: r.curve,
+            damping: swallows,
+            mass: r.mass,
+            carried: carried.clone(),
+            material: mat.name.clone(),
+            cut: how.modes.cut,
+            skipped: s.skipped.clone(),
+            used,
+            peak,
+            swing,
+            rest,
+        }))
+    };
     crate::kept::told(&k)?;
-    let r = KEPT.get_or_failed(
-        k,
-        || modal::modes(&s.problem, &ModalOptions { budget: Some(time), carried: on, ..Default::default() }).map(Arc::new).map_err(|e| said("How it rings", part, e, fine)),
-        |r| r.as_ref().is_ok_and(|r| !r.cut),
-    );
-    match (*r).clone() {
-        Ok(result) => Ok(Vibration { result, carried, quick: false }),
-        Err(e) if fine => ring(shop, part, &case.name, false).map(|v| Vibration { quick: true, ..v }).map_err(|_| e),
-        Err(e) => Err(e),
+    (*KEPT.get_or_failed(k, made, |r| r.as_ref().is_ok_and(|r| !r.cut))).clone()
+}
+
+/// A load, so many times over.
+fn times(l: Load, by: f64) -> Load {
+    let of = |f: [f64; 3]| f.map(|x| x * by);
+    match l {
+        Load::Force { name, triangles, force } => Load::Force { name, triangles, force: of(force) },
+        Load::Pressure { name, triangles, pressure } => Load::Pressure { name, triangles, pressure: pressure * by },
+        Load::Point { name, point, force, radius } => Load::Point { name, point, force: of(force), radius },
+        l => l,
     }
 }
 
@@ -354,7 +667,7 @@ pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, fine
     let case = shop.case(case)?;
     let time = budget(fine, 6.0);
     let (mat, mut s) = shop.setting(part, case, if fine { 14_000 } else { 3_000 }, fine, time)?;
-    let tm: &'static ThermalMaterial = crate::physics::thermal_of(shop.part(part)?).0;
+    let tm: ThermalMaterial = crate::physics::thermal_of(shop.part(part)?)?.0;
     let mut k = key(22, &s);
     k.text(tm.name);
     let at: Arc<dyn Fn([f64; 3]) -> f64 + Send + Sync> = match warm {
@@ -372,14 +685,14 @@ pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, fine
         }
     };
     let made = || -> Res<Arc<HeatStress>> {
-        s.problem.loads.push(Load::Warmth(Warmth { at: at.clone(), from: ROOM, growth: tm.cte, stiff: Arc::new(move |t| softening::keeps(tm, t)) }));
+        s.problem.loads.push(Load::Warmth(Warmth { at: at.clone(), from: ROOM, growth: tm.cte, stiff: Arc::new(move |t| softening::keeps(&tm, t)) }));
         let r = ploceus_sim::fea::solve(&s.problem).map_err(|e| said("What heat does", part, e, fine))?;
         let n = r.mesh.nodes.len();
         let temps: Vec<f64> = r.mesh.nodes.iter().map(|p| at(*p)).collect();
-        let keeps: Vec<f64> = temps.iter().map(|t| softening::keeps(tm, *t)).collect();
+        let keeps: Vec<f64> = temps.iter().map(|t| softening::keeps(&tm, *t)).collect();
         // (A spike at a sharp corner or a clamp's rim has no finite value: judged off it.)
         let peak = r.max_von_mises_away_from_sharp_edges.map_or(r.max_von_mises.value, |a| a.value);
-        let takes: Vec<f64> = (0..n).map(|i| mat.yield_along(principal_dir(&r.stress[i])) * keeps[i]).collect();
+        let takes: Vec<f64> = (0..n).map(|i| mat.takes(&r.stress[i], r.von_mises[i]) * keeps[i]).collect();
         let safety: Vec<f64> = (0..n).map(|i| takes[i] / r.von_mises[i].min(peak).max(1e-9)).collect();
         let i = (0..n).filter(|&i| r.von_mises[i] <= peak * 1.000001).min_by(|&a, &b| safety[a].total_cmp(&safety[b])).unwrap_or(0);
         let weakest = Weak { safety: safety[i], at: vec(r.mesh.nodes[i]), stress: r.von_mises[i], temp: temps[i], takes: takes[i] };
@@ -495,7 +808,7 @@ impl Together {
     pub fn used(&self, model: &Model, k: usize) -> Res<Vec<f32>> {
         let mat = fea::material(model, &model.parts[self.parts[k]])?;
         let r = &self.result.bodies[k];
-        Ok(r.von_mises.iter().zip(&r.stress).map(|(v, s)| (v / mat.yield_along(principal_dir(s))) as f32).collect())
+        Ok(r.von_mises.iter().zip(&r.stress).map(|(v, s)| (v / mat.takes(s, *v)) as f32).collect())
     }
 }
 
@@ -649,7 +962,8 @@ pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Op
     for (a, &i) in members.iter().enumerate() {
         for (b, &j) in members.iter().enumerate().skip(a + 1) {
             if touch(i, j) {
-                let glue = glued.is(&shop.parts[i].name, &shop.parts[j].name);
+                let (x, y) = (&shop.parts[i].name, &shop.parts[j].name);
+                let glue = glued.is(x, y) || crate::welds::joined(shop.welds, x, y);
                 joints.push(Joint { parts: (a, b), glued: glue, friction: mats[a].m.friction.min(mats[b].m.friction).clamp(0.05, 0.6) });
             }
         }
@@ -677,6 +991,12 @@ pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Op
 /// How strong a solved part is where it is weakest, as the build's own strength checks have it.
 fn strength(r: &FeaResult, m: &SimMat) -> (f64, f64, Vec3, String) {
     let peak = r.max_von_mises_away_from_sharp_edges.unwrap_or(r.max_von_mises);
+    // (Wood and sheets give way where they are weak, which may be off the peak.)
+    if matches!(m.m.grain, Grain::Along | Grain::Sheet)
+        && let Some((safety, i)) = (0..r.stress.len()).filter(|&i| r.von_mises[i] <= peak.value * 1.000001).map(|i| (m.takes(&r.stress[i], r.von_mises[i]) / r.von_mises[i].max(1e-9), i)).min_by(|a, b| a.0.total_cmp(&b.0))
+    {
+        return (safety, peak.value, vec(r.mesh.nodes[i]), format!("against what {} holds along and across it", m.m.name));
+    }
     let dir = r.stress_at(peak.at).map_or(Vec3::X, |s| principal_dir(&s));
     let takes = m.yield_along(dir);
     let mut out = (takes / peak.value.max(1e-9), peak.value, vec(peak.at), format!("against {} yield {} MPa", m.m.name, g(takes)));
@@ -913,7 +1233,7 @@ pub(crate) fn proven(ev: &crate::Ev, file: &ploceus_lang::ast::File, model: &Mod
     let whole = file.items.iter().find_map(|it| if let Item::Part(p) = it { (p.name.name == part).then_some(p) } else { None }).ok_or_else(|| format!("`{part}` is not written out in this file, so the holes were not tried"))?;
     let i = ev.parts.iter().position(|p| p.name == part).ok_or("it did not build")?;
     shrunk_until_strong(&Shop::building(ev, model), part, cases, s, |lines| {
-        let text = format!("part {part} {{\n{}\n}}\n", lines.join("\n"));
+        let text = format!("part {part} material PLA {{\n{}\n}}\n", lines.join("\n"));
         let (made, bad) = ploceus_lang::parser::parse(&text);
         let Some(Item::Part(extra)) = made.items.first().filter(|_| bad.is_empty()) else { return Err("the holes could not be written".into()) };
         let mut lighter = whole.clone();

@@ -30,7 +30,7 @@ fn verified(src: &str) -> Model {
 /// Pivots (0, 0) and (40, 0); crank 15 up to (0, 15), coupler to (40, 35), rocker 35.
 fn four_bar(lines: &str, extra: &str) -> String {
     format!(
-        "part base {{\n  plate = box(70, 20, h: 3) at {{x: 20, y: -14, z: -3}}\n}}\npart crank {{\n  arm = box(6, 21, h: 4) at {{x: 0, y: 7.5, z: 0}}\n}}\npart rocker {{\n  arm = box(6, 41, h: 4) at {{x: 40, y: 17.5, z: 0}}\n}}\npart coupler {{\n  bar = polygon([-3, 13], [3, 12], [43, 32], [37, 38], h: 4) at {{z: 4}}\n}}\nassembly {{\n{lines}}}\n{extra}"
+        "part base material PLA {{\n  plate = box(70, 20, h: 3) at {{x: 20, y: -14, z: -3}}\n}}\npart crank material PLA {{\n  arm = box(6, 21, h: 4) at {{x: 0, y: 7.5, z: 0}}\n}}\npart rocker material PLA {{\n  arm = box(6, 41, h: 4) at {{x: 40, y: 17.5, z: 0}}\n}}\npart coupler material PLA {{\n  bar = polygon([-3, 13], [3, 12], [43, 32], [37, 38], h: 4) at {{z: 4}}\n}}\nassembly {{\n{lines}}}\n{extra}"
     )
 }
 const TREE: &str = "  crank hinge +z at {x: 0, y: 0} range [0, 360]\n  coupler hinge +z at {x: 0, y: 15} on crank\n  rocker hinge +z at {x: 40, y: 0}\n  coupler hinge +z at {x: 40, y: 35} on rocker\n";
@@ -88,7 +88,7 @@ fn a_two_part_cycle_and_a_part_on_itself_get_fixes_that_do_not_repeat_the_line()
 
 #[test]
 fn a_part_with_a_part_that_does_not_move_is_told_to_delete_the_line() {
-    let src = four_bar(TREE, "part pin {\n  b = cylinder(d: 3, h: 5) at {x: 20, y: -14, z: 0}\n}\nassembly {\n  pin     with base\n}\n");
+    let src = four_bar(TREE, "part pin material PLA {\n  b = cylinder(d: 3, h: 5) at {x: 20, y: -14, z: 0}\n}\nassembly {\n  pin     with base\n}\n");
     let m = verified(&src);
     let d = diag(&m, "E0576");
     let fix = d.fix.clone().unwrap();
@@ -147,7 +147,7 @@ fn measures_take_a_pose_and_solve_the_loop() {
 
 #[test]
 fn a_posed_measure_reads_where_a_plain_joint_puts_the_part() {
-    let src = "part box {\n  b = box(40, 30, h: 20)\n}\npart lid {\n  p = box(40, 30, h: 2) at {z: 20}\n}\nassembly {\n  lid hinge -x at {y: 15, z: 22} range [0, 90]\n}\ncheck top(lid, pose: \"lid=90\") >= 51\ncheck top(lid, pose: \"lid=min\") == 22\ncheck depth(lid, pose: \"lid=max\") <= 2.1\n";
+    let src = "part box material PLA {\n  b = box(40, 30, h: 20)\n}\npart lid material PLA {\n  p = box(40, 30, h: 2) at {z: 20}\n}\nassembly {\n  lid hinge -x at {y: 15, z: 22} range [0, 90]\n}\ncheck top(lid, pose: \"lid=90\") >= 51\ncheck top(lid, pose: \"lid=min\") == 22\ncheck depth(lid, pose: \"lid=max\") <= 2.1\n";
     let m = evaluate(src);
     for c in &m.checks {
         assert_eq!(c.pass, Some(true), "{}: {}", c.text, c.detail);
@@ -159,7 +159,7 @@ fn a_posed_measure_reads_where_a_plain_joint_puts_the_part() {
 
 fn rod_and(clip: &str, endless: bool) -> String {
     format!(
-        "part rod reference{} {{\n  r = cylinder(d: 6, h: 60) at {{x: 0, y: -30, z: 10}} along +y\n}}\npart clip {{\n  {clip}\n}}\ncheck assembles(clip, rod)\n",
+        "part rod reference{} {{\n  r = cylinder(d: 6, h: 60) at {{x: 0, y: -30, z: 10}} along +y\n}}\npart clip material PLA {{\n  {clip}\n}}\ncheck assembles(clip, rod)\n",
         if endless { " endless: y" } else { "" }
     )
 }
@@ -190,7 +190,7 @@ fn an_endless_reference_lets_the_part_slide_along_it_to_get_past_something_else(
     // An open clip on an endless pole, down in a short sleeve: it slides up the pole out of
     // the sleeve, then off the pole sideways through its mouth. The sleeve is not the pole:
     // the clip sits inside it, so going past its end is not a hint to mark it endless.
-    let src = "part pole reference endless: z {\n  r = cylinder(d: 6, h: 80) at {x: 0, y: 0, z: -40}\n}\npart sleeve fixed {\n  s = cylinder(d: 26, h: 20) at {x: 0, y: 0, z: -10}\n  bore = cut cylinder(d: 17, h: 22) at {x: 0, y: 0, z: -11}\n}\npart clip {\n  c = cylinder(d: 14, h: 6) at {x: 0, y: 0, z: 0}\n  hole = cut cylinder(d: 6.6, h: 8) at {x: 0, y: 0, z: -1}\n  mouth = cut box(x: 8, y: 6.2, z: 10) at {x: 5, y: 0, z: -2}\n}\ncheck assembles(clip)\n";
+    let src = "part pole reference endless: z {\n  r = cylinder(d: 6, h: 80) at {x: 0, y: 0, z: -40}\n}\npart sleeve fixed {\n  s = cylinder(d: 26, h: 20) at {x: 0, y: 0, z: -10}\n  bore = cut cylinder(d: 17, h: 22) at {x: 0, y: 0, z: -11}\n}\npart clip material PLA {\n  c = cylinder(d: 14, h: 6) at {x: 0, y: 0, z: 0}\n  hole = cut cylinder(d: 6.6, h: 8) at {x: 0, y: 0, z: -1}\n  mouth = cut box(x: 8, y: 6.2, z: 10) at {x: 5, y: 0, z: -2}\n}\ncheck assembles(clip)\n";
     let m = evaluate(src);
     let c = check(&m, "assembles(clip)");
     assert_eq!(c.pass, Some(true), "{}", c.detail);
@@ -206,7 +206,7 @@ fn an_endless_reference_lets_the_part_slide_along_it_to_get_past_something_else(
 fn endless_takes_an_axis_and_is_for_reference_parts() {
     let m = verified(&rod_and(RING, false).replace("reference {", "reference endless {"));
     assert!(diag(&m, "E0584").fix.clone().unwrap().contains("endless: y"), "{:#?}", msgs(&m));
-    let m = verified(&rod_and(RING, false).replace("part clip {", "part clip endless: z {"));
+    let m = verified(&rod_and(RING, false).replace("part clip material PLA {", "part clip material PLA endless: z {"));
     let fix = diag(&m, "E0585").fix.clone().unwrap();
     assert!(fix.starts_with("`part clip reference endless: z {`"), "{fix}");
 }

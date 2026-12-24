@@ -146,7 +146,9 @@ fn part_rows(ui: &mut Ui, page: &mut Page, prints: &[PartPrint], at: usize, text
     // A part of another file is changed there.
     let here = source::has_part(text, &p.part);
     let names: Vec<String> = prints.iter().map(|p| simulation::pretty(&p.part)).collect();
-    let materials: Vec<String> = ploceus_eval::material::MATERIALS.iter().map(|m| m.name.to_string()).collect();
+    // (What a printer takes; the rest are picked in the Model menu.)
+    let printable: Vec<_> = ploceus_eval::material::all().filter(|m| m.prints).collect();
+    let materials: Vec<String> = printable.iter().map(|m| m.name.to_string()).collect();
     let sides: Vec<String> = SIDES.iter().map(|s| s.0.to_string()).collect();
     let written = match p.how {
         How::Modelled => None,
@@ -172,8 +174,8 @@ fn part_rows(ui: &mut Ui, page: &mut Page, prints: &[PartPrint], at: usize, text
     if to_part != at {
         *part = prints[to_part].part.clone();
     }
-    if let Some(m) = ploceus_eval::material::MATERIALS.get(to_material).filter(|_| Some(to_material) != material) {
-        return source::part_word(text, &p.part, "material", Some(source::material_word(m)));
+    if let Some(m) = printable.get(to_material).filter(|_| Some(to_material) != material) {
+        return source::part_word(text, &p.part, "material", Some(&m.word()));
     }
     if to_side != side { source::part_word(text, &p.part, "print", SIDES[to_side].1) } else { None }
 }

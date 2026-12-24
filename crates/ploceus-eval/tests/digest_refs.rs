@@ -113,7 +113,7 @@ fn examples_report_every_result_as_a_coded_finding() {
 /// message and fix; a warning that names a point gives it as coordinates.
 #[test]
 fn a_refusal_is_located_in_the_finding() {
-    let src = "part box {\n  body = box(40, 30, 10)\n  peg = add cylinder(d: 4, h: 5) on body.sid\n}\n";
+    let src = "part box material PLA {\n  body = box(40, 30, 10)\n  peg = add cylinder(d: 4, h: 5) on body.sid\n}\n";
     let m = evaluate(src);
     let fs = findings(&m, src, "t.weave");
     let e = fs.iter().find(|f| f.level == Level::Error).expect("an error");
@@ -133,7 +133,7 @@ fn a_refusal_is_located_in_the_finding() {
 /// A failed check is a FAIL finding with the check's code and the part it names.
 #[test]
 fn checks_are_findings_with_codes() {
-    let src = "part box {\n  body = box(40, 30, 10)\n}\ncheck height(box) <= 5\ncheck single_solid(box)\ncheck 1 > 2\n";
+    let src = "part box material PLA {\n  body = box(40, 30, 10)\n}\ncheck height(box) <= 5\ncheck single_solid(box)\ncheck 1 > 2\n";
     let m = evaluate(src);
     let fs = findings(&m, src, "t.weave");
     let codes: Vec<(&str, Level)> = fs.iter().filter(|f| f.level != Level::Note).map(|f| (f.code, f.level)).collect();
@@ -198,9 +198,9 @@ fn a_long_digest_is_summarised_and_detail_brings_parts_back() {
 fn problems_survive_any_budget() {
     let mut src = String::new();
     for i in 0..12 {
-        src += &format!("part p{i} {{\n  body = box(20, 20, 5)\n  a = cut hole(d: 3) on body.top through\n  b = cut hole(d: 2) on body.top at {{x: 5}} through\n  c = cut hole(d: 2) on body.top at {{x: -5}} through\n}}\n");
+        src += &format!("part p{i} material PLA {{\n  body = box(20, 20, 5)\n  a = cut hole(d: 3) on body.top through\n  b = cut hole(d: 2) on body.top at {{x: 5}} through\n  c = cut hole(d: 2) on body.top at {{x: -5}} through\n}}\n");
     }
-    src += "part bad {\n  body = box(20, 20, 5)\n  peg = add cylinder(d: 4, h: 5) on body.sid\n  more = cut hole(d: 1) on peg.top through\n}\n";
+    src += "part bad material PLA {\n  body = box(20, 20, 5)\n  peg = add cylinder(d: 4, h: 5) on body.sid\n  more = cut hole(d: 1) on peg.top through\n}\n";
     let m = evaluate(&src);
     let short = digest_with(&m, &src, "t.weave", &DigestOpts { budget: 600, detail: vec![] });
     assert!(short.contains("error[E0514] bad.peg"), "{short}");
@@ -211,7 +211,7 @@ fn problems_survive_any_budget() {
 
 // ---------------------------------------------------------------- 5.1: stable face names
 
-const SPLIT: &str = "part plate {\n  body = box(60, 30, 8)\n  slot = cut box(10, 40, 4) on body.top\n  boss = add cylinder(d: 6, h: 5) on body.top\n}\n";
+const SPLIT: &str = "part plate material PLA {\n  body = box(60, 30, 8)\n  slot = cut box(10, 40, 4) on body.top\n  boss = add cylinder(d: 6, h: 5) on body.top\n}\n";
 
 /// A face split in two by a later cut: used alone (no `at`), the name would put the feature in
 /// the gap, so the build refuses with the pieces' names and extents.
@@ -270,7 +270,7 @@ fn a_split_face_with_a_point_keeps_its_name() {
 /// features still go on either name.
 #[test]
 fn a_merged_face_keeps_both_names() {
-    let src = "part p {\n  body = box(20, 20, 10)\n  wing = add box(20, 10, 20) on body.side(+x)\n  a = cut hole(d: 3) on body.top through\n  b = cut hole(d: 3) on wing.side(+z) through\n}\n";
+    let src = "part p material PLA {\n  body = box(20, 20, 10)\n  wing = add box(20, 10, 20) on body.side(+x)\n  a = cut hole(d: 3) on body.top through\n  b = cut hole(d: 3) on wing.side(+z) through\n}\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", shown(&m, src));
     // One face on top, answering to both names; each hole went through its own half.
@@ -290,7 +290,7 @@ fn a_merged_face_keeps_both_names() {
 /// and that fix builds.
 #[test]
 fn a_covered_face_points_to_what_covers_it() {
-    let src = "part stand {\n  body = box(40, 30, 8)\n  riser = add box(40, 30, 6) on body.top\n  peg = add cylinder(d: 6, h: 5) on body.top\n}\n";
+    let src = "part stand material PLA {\n  body = box(40, 30, 8)\n  riser = add box(40, 30, 6) on body.top\n  peg = add cylinder(d: 6, h: 5) on body.top\n}\n";
     let m = evaluate(src);
     let e = m.diags.iter().find(|d| d.code == "E0515").expect("gone");
     let fix = e.fix.clone().unwrap();
@@ -306,7 +306,7 @@ fn a_covered_face_points_to_what_covers_it() {
 /// downstream is built.
 #[test]
 fn an_error_reports_its_downstream_chain() {
-    let src = "part box {\n  body = box(40, 30, 10)\n  nuts = cut box(4, 4, 3) on body.side(+q)\n  more = cut hole(d: 2) on nuts.floor through\n  deeper = cut hole(d: 1) on more.floor\n  post = add cylinder(d: 6, h: 5) on body.top\n}\npart lid {\n  plate = plate(40, 30, t: 2) on box.nuts.floor\n}\ncheck gap(lid, box) >= 1\n";
+    let src = "part box material PLA {\n  body = box(40, 30, 10)\n  nuts = cut box(4, 4, 3) on body.side(+q)\n  more = cut hole(d: 2) on nuts.floor through\n  deeper = cut hole(d: 1) on more.floor\n  post = add cylinder(d: 6, h: 5) on body.top\n}\npart lid material PLA {\n  plate = plate(40, 30, t: 2) on box.nuts.floor\n}\ncheck gap(lid, box) >= 1\n";
     let m = evaluate(src);
     let d = shown(&m, src);
     assert_eq!(*status(&m, "box", "post"), Status::Ok);
@@ -322,14 +322,14 @@ fn an_error_reports_its_downstream_chain() {
 /// reported as a second, misleading error.
 #[test]
 fn a_failed_body_skips_what_works_on_it() {
-    let src = "part box {\n  body = box(40, 30, sz: 10)\n  soft = fillet outside 1\n  rim = chamfer body.top.edges 0.5\n}\n";
+    let src = "part box material PLA {\n  body = box(40, 30, sz: 10)\n  soft = fillet outside 1\n  rim = chamfer body.top.edges 0.5\n}\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 1, "{}", shown(&m, src));
     assert!(matches!(status(&m, "box", "soft"), Status::Skipped(d) if d == "body"));
     assert!(!m.diags.iter().any(|d| d.code == "E0531"));
 }
 
-const GOOD: &str = "param w = 40\nparam r = 3\npart box {\n  body = box(w, 30, 10)\n  soft = fillet body.top.edges r\n  hole = cut hole(d: 4) on body.top through\n}\n";
+const GOOD: &str = "param w = 40\nparam r = 3\npart box material PLA {\n  body = box(w, 30, 10)\n  soft = fillet body.top.edges r\n  hole = cut hole(d: 4) on body.top through\n}\n";
 
 /// A number that broke the build: the smallest change back is the value nearest the new one
 /// that builds (to 0.1), found by building; one step further fails.
@@ -357,7 +357,7 @@ fn ploceus_finding_code(note: &ploceus_eval::Note) -> &'static str {
 /// text, and the feature it broke.
 #[test]
 fn recovery_names_the_edit_that_broke_a_later_feature() {
-    let good = "part box {\n  body = box(40, 30, 10)\n  cavity = cut pocket(inset: 2, depth: 6) on body.top\n  post = add cylinder(d: 5, h: 3) on cavity.floor\n}\n";
+    let good = "part box material PLA {\n  body = box(40, 30, 10)\n  cavity = cut pocket(inset: 2, depth: 6) on body.top\n  post = add cylinder(d: 5, h: 3) on cavity.floor\n}\n";
     assert_eq!(evaluate(good).errors(), 0, "{}", shown(&evaluate(good), good));
     let bad = good.replace("depth: 6) on body.top", "depth: 6) on body.top through");
     let m = evaluate(&bad);
@@ -377,7 +377,7 @@ fn recovery_names_the_edit_that_broke_a_later_feature() {
 fn split_faces_sweep_never_lands_in_the_gap() {
     for w in [2.0, 6.0, 10.0, 20.0] {
         for off in [-20.0, -10.0, -3.0, 0.0, 3.0, 10.0, 20.0] {
-            let src = format!("part plate {{\n  body = box(60, 30, 8)\n  slot = cut box({w}, 40, 4) on body.top at {{x: {off}}}\n  boss = add cylinder(d: 2, h: 5) on body.top\n}}\n");
+            let src = format!("part plate material PLA {{\n  body = box(60, 30, 8)\n  slot = cut box({w}, 40, 4) on body.top at {{x: {off}}}\n  boss = add cylinder(d: 2, h: 5) on body.top\n}}\n");
             let m = evaluate(&src);
             let (src, m) = match m.diags.iter().find(|d| d.code == "E0545") {
                 Some(d) => {
@@ -401,7 +401,7 @@ fn split_faces_sweep_never_lands_in_the_gap() {
 /// build refuses and names the pieces; a spot on a piece builds there.
 #[test]
 fn a_split_round_face_is_refused_and_a_spot_picks_a_piece() {
-    let src = "part shaft {\n  body = cylinder(d: 20, h: 30)\n  groove = cut tube(od: 30, id: 16, h: 4) at {x: 0, y: 0, z: 13}\n  pin = cut hole(d: 3, depth: 4) on body.side\n}\n";
+    let src = "part shaft material PLA {\n  body = cylinder(d: 20, h: 30)\n  groove = cut tube(od: 30, id: 16, h: 4) at {x: 0, y: 0, z: 13}\n  pin = cut hole(d: 3, depth: 4) on body.side\n}\n";
     let m = evaluate(src);
     let e = m.diags.iter().find(|d| d.code == "E0545").unwrap_or_else(|| panic!("{}", shown(&m, src)));
     assert!(e.message.contains("`body.side` was split into 2 pieces, [x -10..10, y -10..10, z 0..13] and [x -10..10, y -10..10, z 17..30]"), "{}", e.message);
@@ -418,14 +418,14 @@ fn a_split_round_face_is_refused_and_a_spot_picks_a_piece() {
 /// `-3` again), so the recovery finds the value and does not wrongly say nothing undoes it.
 #[test]
 fn recovery_undoes_a_negative_number_whole() {
-    let good = "param r = 3\npart box {\n  body = box(40, 30, 10)\n  soft = fillet body.top.edges r\n}\n";
+    let good = "param r = 3\npart box material PLA {\n  body = box(40, 30, 10)\n  soft = fillet body.top.edges r\n}\n";
     let bad = good.replace("r = 3", "r = -3");
     let m = evaluate(&bad);
     assert!(m.errors() > 0);
     let note = ploceus_eval::recover(&m, &bad, None, good, Duration::from_secs(20)).expect("a recovery");
     assert!(note.contains("broke when `r` went from 3 to -3"), "{note}");
     // And the other way: a negative value that built, made positive.
-    let good = "param dx = -10\npart p {\n  body = box(40, 30, 10)\n  peg = add cylinder(d: 4, h: 5) on body.top at {x: dx}\n  soft = fillet peg.top.edges 1\n}\n";
+    let good = "param dx = -10\npart p material PLA {\n  body = box(40, 30, 10)\n  peg = add cylinder(d: 4, h: 5) on body.top at {x: dx}\n  soft = fillet peg.top.edges 1\n}\n";
     assert_eq!(evaluate(good).errors(), 0, "{}", shown(&evaluate(good), good));
     let bad = good.replace("dx = -10", "dx = 10");
     let m = evaluate(&bad);
@@ -439,7 +439,7 @@ fn recovery_undoes_a_negative_number_whole() {
 /// range, said at once, and it builds. No claim is made about values never built.
 #[test]
 fn recovery_stays_inside_a_params_range() {
-    let good = "param r = 2 in 1..4\npart box {\n  body = box(40, 30, 10)\n  soft = fillet body.top.edges r\n}\n";
+    let good = "param r = 2 in 1..4\npart box material PLA {\n  body = box(40, 30, 10)\n  soft = fillet body.top.edges r\n}\n";
     let bad = good.replace("r = 2 in", "r = 9 in");
     let m = evaluate(&bad);
     assert!(m.errors() > 0);
@@ -456,7 +456,7 @@ fn recovery_stays_inside_a_params_range() {
 /// names the middle piece by number, and each name lands on its piece.
 #[test]
 fn a_piece_direction_must_pick_one_piece() {
-    let src = "part plate {\n  body = box(60, 30, 8)\n  s1 = cut box(6, 40, 4) on body.top at {x: -12}\n  s2 = cut box(6, 40, 4) on body.top at {x: 2}\n  boss = add cylinder(d: 2, h: 5) on body.top\n}\n";
+    let src = "part plate material PLA {\n  body = box(60, 30, 8)\n  s1 = cut box(6, 40, 4) on body.top at {x: -12}\n  s2 = cut box(6, 40, 4) on body.top at {x: 2}\n  boss = add cylinder(d: 2, h: 5) on body.top\n}\n";
     let m = evaluate(src);
     let e = m.diags.iter().find(|d| d.code == "E0545").unwrap_or_else(|| panic!("{}", shown(&m, src)));
     assert!(e.message.contains("into 3 pieces") && e.message.contains("`body.top.piece(2)` (x -9..-1"), "{}", e.message);
@@ -479,7 +479,7 @@ fn a_piece_direction_must_pick_one_piece() {
 /// Edges of a piece are refused in words the agent can read, and the fix builds.
 #[test]
 fn edges_of_a_piece_are_refused_with_a_fix_that_builds() {
-    let src = "part plate {\n  body = box(60, 30, 8)\n  slot = cut box(10, 40, 4) on body.top\n  r = fillet body.top.piece(+x).edges 1\n}\n";
+    let src = "part plate material PLA {\n  body = box(60, 30, 8)\n  slot = cut box(10, 40, 4) on body.top\n  r = fillet body.top.piece(+x).edges 1\n}\n";
     let m = evaluate(src);
     let e = m.diags.iter().find(|d| d.code == "E0545").unwrap_or_else(|| panic!("{}", shown(&m, src)));
     assert!(e.message.starts_with("`body.top.piece(…)` picks where a feature stands"), "{}", e.message);

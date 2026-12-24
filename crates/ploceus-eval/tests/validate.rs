@@ -12,7 +12,7 @@ fn rendered(m: &ploceus_eval::Model, src: &str) -> String {
 #[test]
 fn coils_running_through_each_other_are_an_error_at_the_sweep() {
     // A pitch of 4 under a wire 8 thick: each turn runs through the next.
-    let src = "part p {\n  coil = sweep(circle(d: 8), along: helix(d: 20, pitch: 4, turns: 3))\n}\n";
+    let src = "part p material PLA {\n  coil = sweep(circle(d: 8), along: helix(d: 20, pitch: 4, turns: 3))\n}\n";
     let m = evaluate(src);
     let r = rendered(&m, src);
     let d = m.diags.iter().find(|d| d.code == "E0598").unwrap_or_else(|| panic!("{r}"));
@@ -21,13 +21,13 @@ fn coils_running_through_each_other_are_an_error_at_the_sweep() {
     assert!(d.fix.as_ref().unwrap().contains("helix's pitch"), "{r}");
     assert!(r.contains("t.weave:2:3"), "{r}");
     // A pitch wider than the wire is fine.
-    let ok = evaluate("part p {\n  coil = sweep(circle(d: 3), along: helix(d: 20, pitch: 5, turns: 3))\n}\n");
+    let ok = evaluate("part p material PLA {\n  coil = sweep(circle(d: 3), along: helix(d: 20, pitch: 5, turns: 3))\n}\n");
     assert!(!ok.diags.iter().any(|d| d.code.ends_with("0598")), "{:?}", ok.diags);
 }
 
 #[test]
 fn near_coincident_cuts_warn_of_a_sliver_at_the_second_cut() {
-    let src = "part p {\n  body = box(40, 20, h: 10)\n  a = cut box(10, 30, h: 20) on body.top at {x: 5} through\n  b = cut box(10, 30, h: 20) on body.top at {x: 15.0004} through\n}\n";
+    let src = "part p material PLA {\n  body = box(40, 20, h: 10)\n  a = cut box(10, 30, h: 20) on body.top at {x: 5} through\n  b = cut box(10, 30, h: 20) on body.top at {x: 15.0004} through\n}\n";
     let m = evaluate(src);
     let r = rendered(&m, src);
     let d = m.diags.iter().find(|d| d.code == "W0598").unwrap_or_else(|| panic!("{r}"));
@@ -71,7 +71,7 @@ fn every_example_validates_clean() {
 fn a_line_out_of_time_is_refused_and_the_part_kept_as_it_was() {
     // With no time at all, the first line (an extrusion, which never needs to stop) builds;
     // the cut after it is a boolean, which checks its budget, and is refused.
-    let src = "part p {\n  body = box(60, 60, h: 10)\n  holes = cut hole(d: 3) on body.top at grid(8, 8, 6) through\n  mark = cut hole(d: 2, depth: 1) on body.top at {x: 25, y: 25}\n}\n";
+    let src = "part p material PLA {\n  body = box(60, 60, h: 10)\n  holes = cut hole(d: 3) on body.top at grid(8, 8, 6) through\n  mark = cut hole(d: 2, depth: 1) on body.top at {x: 25, y: 25}\n}\n";
     let slow = timing::starved();
     let t = Instant::now();
     let m = ploceus_kernel::budget::with_feature_limit(Duration::ZERO, || evaluate(src));
@@ -95,7 +95,7 @@ fn a_line_out_of_time_is_refused_and_the_part_kept_as_it_was() {
 #[test]
 fn a_sweep_whose_path_crosses_itself_is_an_error_saying_so() {
     // The path doubles back across its own first leg: the tube runs through itself at (20, 0).
-    let src = "part p {\n  w = sweep(circle(d: 4), along: path([0,0,0],[40,0,0],[40,20,0],[20,20,0],[20,-20,0], r: 5))\n}\n";
+    let src = "part p material PLA {\n  w = sweep(circle(d: 4), along: path([0,0,0],[40,0,0],[40,20,0],[20,20,0],[20,-20,0], r: 5))\n}\n";
     let m = evaluate(src);
     let r = rendered(&m, src);
     let d = m.diags.iter().find(|d| d.code == "E0598").unwrap_or_else(|| panic!("{r}"));
@@ -105,13 +105,13 @@ fn a_sweep_whose_path_crosses_itself_is_an_error_saying_so() {
     assert!(fix.contains("path must not cross itself"), "{fix}");
     assert!(r.contains("t.weave:2:3"), "{r}");
     // Lifted so the last leg passes over the first, it is a valid solid.
-    let ok = evaluate("part p {\n  w = sweep(circle(d: 4), along: path([0,0,0],[40,0,0],[40,20,0],[20,20,6],[20,-20,6], r: 5))\n}\n");
+    let ok = evaluate("part p material PLA {\n  w = sweep(circle(d: 4), along: path([0,0,0],[40,0,0],[40,20,0],[20,20,6],[20,-20,6], r: 5))\n}\n");
     assert!(!ok.diags.iter().any(|d| d.code == "E0598"), "{:?}", ok.diags);
 }
 
 #[test]
 fn a_short_budget_reads_in_milliseconds() {
-    let src = "part p {\n  body = box(30, 30, h: 10)\n  h = cut hole(d: 3) on body.top at grid(4, 4, 5) through\n}\n";
+    let src = "part p material PLA {\n  body = box(30, 30, h: 10)\n  h = cut hole(d: 3) on body.top at grid(4, 4, 5) through\n}\n";
     let m = ploceus_kernel::budget::with_feature_limit(Duration::from_millis(1), || evaluate(src));
     let d = m.diags.iter().find(|d| d.code == "E0597").unwrap_or_else(|| panic!("{}", rendered(&m, src)));
     assert!(d.message.contains("its time budget (1 ms)"), "{}", d.message);

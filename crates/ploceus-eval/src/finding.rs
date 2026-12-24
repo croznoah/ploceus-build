@@ -236,6 +236,10 @@ pub fn check_code(text: &str) -> &'static str {
         "printed_mass" => "C0215",
         "filament" => "C0216",
         "printable" => "C0108",
+        "makeable" => "C0109",
+        "setups" => "C0219",
+        "flat_length" => "C0220",
+        "flat_width" => "C0221",
         "min" | "max" | "abs" | "round_down" | "round_up" | "sqrt" | "pow" => "C0001",
         other => crate::physics::check_code(other).unwrap_or("C0999"),
     }

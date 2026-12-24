@@ -84,9 +84,9 @@ fn a_crash_and_a_refusal_are_told_apart_from_a_valid_build() {
     let dir = std::env::temp_dir().join(format!("ploceus-validation-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let good = dir.join("good.weave");
-    std::fs::write(&good, "design t\nparam w = 20 in 10..40\npart a {\n  b = box(w, 10, h: 5)\n}\n").unwrap();
+    std::fs::write(&good, "design t\nparam w = 20 in 10..40\npart a material PLA {\n  b = box(w, 10, h: 5)\n}\n").unwrap();
     let refused = dir.join("refused.weave");
-    std::fs::write(&refused, "design t\npart a {\n  b = box(10, 10, h: 5)\n  c = fillet b.top.edges 30\n}\n").unwrap();
+    std::fs::write(&refused, "design t\npart a material PLA {\n  b = box(10, 10, h: 5)\n  c = fillet b.top.edges 30\n}\n").unwrap();
     let line = |p: &std::path::Path, extra: &[&str]| {
         let out = Command::new(env!("CARGO_BIN_EXE_ploceus")).arg("classify").arg(p).args(extra).output().unwrap();
         String::from_utf8_lossy(&out.stdout).into_owned()
@@ -105,7 +105,7 @@ fn a_previously_supported_build_that_refuses_fails_the_dashboard_and_clusters() 
     let dir = std::env::temp_dir().join(format!("ploceus-dashboard-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("corpus")).unwrap();
-    std::fs::write(dir.join("corpus/a.weave"), "design t\npart a {\n  b = box(10, 10, h: 5)\n  r = fillet b.top.edges 2\n}\n").unwrap();
+    std::fs::write(dir.join("corpus/a.weave"), "design t\npart a material PLA {\n  b = box(10, 10, h: 5)\n  r = fillet b.top.edges 2\n}\n").unwrap();
     let head = "# ploceus build results v1: runner\tname\tpath\tsample\texpect\tstatus\tcodes\twarnings\tfix\tms\tdetail\n";
     let row = |runner: &str, sample: &str, expect: &str, status: &str, codes: &str, warnings: &str, fix: &str, detail: &str| format!("{runner}\ta\tcorpus/a.weave\t{sample}\t{expect}\t{status}\t{codes}\t{warnings}\t{fix}\t10.0\t{detail}\n");
     let corpus = dir.join("corpus.tsv");

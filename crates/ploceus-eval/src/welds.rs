@@ -1,0 +1,641 @@
+//! Welds: where two parts that touch are joined by a bead, and how hard that works.
+//!
+//! ```text
+//! weld rib to base fillet 4 mm                       // in the corner all round it, leg 4 mm
+//! weld rib to base fillet 4 mm on rib.r.side(+y)     // on that side only
+//! weld a to b butt checked                           // end to end, right through, and looked through
+//! check weld_safety(rib) >= 1.5
+//! check weld_fatigue(rib, cycles: 1000000) >= 1
+//! ```
+//!
+//! Where a bead goes is read off the shapes: the edge of where the two lie on each other, as far as
+//! there is a corner with room for one. The parts are then solved as one piece where they meet
+//! ([`crate::studies::hold`]), what goes through each joint is shared out along its beads, and
+//! those are judged by the standard's own formulas ([`ploceus_sim::welds`]).
+
+use crate::Ev;
+use crate::studies::{self, Glued, Shop, Together};
+use crate::value::{PartRef, Value};
+use ploceus_geom::math::Math;
+use ploceus_geom::{Surface, Vec3};
+use ploceus_kernel::{Body, FaceId};
+use ploceus_lang::{Diag, Span};
+use ploceus_lang::ast::{Expr, ExprKind, File, Item};
+use ploceus_lang::units::{Dim, trim};
+use ploceus_sim::welds::{self as rules, Bead, Rule, Tires};
+
+type Res<T> = Result<T, String>;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind {
+    /// In the corner; how long its legs are, mm.
+    Fillet(f64),
+    /// Right through the thinner part (`checked`: looked through for gaps, by X-ray or ultrasound).
+    Butt { checked: bool },
+}
+
+/// One `weld` line, where its beads are.
+#[derive(Clone, Debug)]
+pub struct Weld {
+    /// The parts, by index in the design, and by name.
+    pub parts: (usize, usize),
+    pub names: (String, String),
+    pub kind: Kind,
+    /// Stretches of bead (of a butt weld: the edge of what it fills), and which of the places the
+    /// two touch each is at.
+    pub beads: Vec<(Bead, usize)>,
+    /// How long it is in all, mm.
+    pub length: f64,
+    /// How thick the two are where it is, mm: the one that stands and the one it stands on, or of
+    /// a butt weld how thick that is.
+    pub thick: (f64, f64),
+    pub rule: Rule,
+    pub span: Span,
+}
+
+impl Weld {
+    /// `arm to base`.
+    pub fn title(&self) -> String {
+        format!("{} to {}", self.names.0, self.names.1)
+    }
+    pub fn said(&self) -> String {
+        match self.kind {
+            Kind::Fillet(leg) => format!("fillet {} mm (throat {} mm), {} mm long", trim(leg), trim((leg * 7.071).round() / 10.0), trim(self.length.round())),
+            Kind::Butt { checked } => format!("butt, right through{}, {} mm thick", if checked { " and checked" } else { "" }, trim((10.0 * self.thick.0).round() / 10.0)),
+        }
+    }
+    fn joins(&self, a: &str, b: &str) -> bool {
+        (self.names.0 == a && self.names.1 == b) || (self.names.0 == b && self.names.1 == a)
+    }
+}
+
+pub(crate) fn joined(welds: &[Weld], a: &str, b: &str) -> bool {
+    welds.iter().any(|w| w.joins(a, b))
+}
+
+// ---- Where a bead goes ---------------------------------------------------------------------
+
+/// Two faces this near lie on each other.
+const ON: f64 = 0.06;
+
+fn v2(p: Vec3, o: Vec3, x: Vec3, y: Vec3) -> [f64; 2] {
+    [(p - o).dot(x), (p - o).dot(y)]
+}
+
+/// The edges of a face, each round it the way that keeps the face on the left seen from outside.
+fn loops(b: &Body, f: FaceId) -> Vec<Vec<Vec3>> {
+    b.faces[f.ix()]
+        .loops
+        .iter()
+        .map(|l| {
+            let mut out: Vec<Vec3> = Vec::new();
+            for &c in &b.loops[l.ix()].coedges {
+                let ce = &b.coedges[c.ix()];
+                let e = &b.edges[ce.edge.ix()];
+                let mut ts = e.curve.sample_params(e.t0, e.t1, 0.05, 0.2);
+                if !ce.forward {
+                    ts.reverse();
+                }
+                out.extend(ts[..ts.len() - 1].iter().map(|&t| e.curve.eval(t)));
+            }
+            out
+        })
+        .collect()
+}
+
+/// Whether a point is in the area some rings go round, and how far it is from their edge.
+fn within(rings: &[Vec<[f64; 2]>], p: [f64; 2]) -> (bool, f64) {
+    let (mut inside, mut near) = (false, f64::INFINITY);
+    for r in rings {
+        for i in 0..r.len() {
+            let (a, b) = (r[i], r[(i + 1) % r.len()]);
+            if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+                inside = !inside;
+            }
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let k = (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-18)).clamp(0.0, 1.0);
+            near = near.min(((a[0] + k * d[0] - p[0]).powi(2) + (a[1] + k * d[1] - p[1]).powi(2)).sqrt());
+        }
+    }
+    (inside, near)
+}
+
+/// A stretch of the edge of where two parts lie on each other.
+struct Edge {
+    ends: [Vec3; 2],
+    /// Out of the face that goes on past it, and away from the part that ends there.
+    up: Vec3,
+    out: Vec3,
+    /// The part that ends there is the first one.
+    first: bool,
+    /// It goes round the inside of the part that ends there (a tube's bore).
+    bore: bool,
+    /// Neither goes on past it: they end flush.
+    flush: bool,
+    patch: usize,
+}
+
+/// The stretches of the edge of `mine` (rings in a plane, the area on their left) that lie in
+/// `other`: from, to, and whether they are on its edge too.
+fn cut(mine: &[Vec<[f64; 2]>], other: &[Vec<[f64; 2]>]) -> Vec<([f64; 2], [f64; 2], usize, bool)> {
+    let mut out = Vec::new();
+    for (n, ring) in mine.iter().enumerate() {
+        for i in 0..ring.len() {
+            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let len = (d[0] * d[0] + d[1] * d[1]).sqrt();
+            if len < 1e-6 {
+                continue;
+            }
+            let mut at = vec![0.0, 1.0];
+            for r in other {
+                for j in 0..r.len() {
+                    let (p, q) = (r[j], r[(j + 1) % r.len()]);
+                    let e = [q[0] - p[0], q[1] - p[1]];
+                    let cross = d[0] * e[1] - d[1] * e[0];
+                    let w = [p[0] - a[0], p[1] - a[1]];
+                    if cross.abs() > 1e-9 * len {
+                        let (t, s) = ((w[0] * e[1] - w[1] * e[0]) / cross, (w[0] * d[1] - w[1] * d[0]) / cross);
+                        if (-1e-9..=1.0 + 1e-9).contains(&s) && t > 0.0 && t < 1.0 {
+                            at.push(t);
+                        }
+                    } else {
+                        // (Along each other: where the other one's corners are.)
+                        for c in [p, q] {
+                            let t = ((c[0] - a[0]) * d[0] + (c[1] - a[1]) * d[1]) / (len * len);
+                            if t > 0.0 && t < 1.0 {
+                                at.push(t);
+                            }
+                        }
+                    }
+                }
+            }
+            at.sort_by(f64::total_cmp);
+            for w in at.windows(2) {
+                if (w[1] - w[0]) * len < 1e-3 {
+                    continue;
+                }
+                let p = |t: f64| [a[0] + t * d[0], a[1] + t * d[1]];
+                let (inside, near) = within(other, p(0.5 * (w[0] + w[1])));
+                if inside || near < 0.02 {
+                    out.push((p(w[0]), p(w[1]), n, near < 0.02));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The edges of every place two parts lie on each other.
+fn edges(a: &Body, b: &Body) -> Vec<Edge> {
+    let mut out: Vec<Edge> = Vec::new();
+    let mut patch = 0;
+    let (ba, bb) = (a.all_face_bounds(), b.all_face_bounds());
+    let apart = |i: usize, j: usize| match (&ba[i], &bb[j]) {
+        (Some((l, h)), Some((m, k))) => (0..3).any(|c| [l.x, l.y, l.z][c] > [k.x, k.y, k.z][c] + 0.5 || [m.x, m.y, m.z][c] > [h.x, h.y, h.z][c] + 0.5),
+        _ => false,
+    };
+    for i in 0..a.faces.len() {
+        for j in (0..b.faces.len()).filter(|&j| !apart(i, j)) {
+            let (fa, fb) = (FaceId(i as u32), FaceId(j as u32));
+            match (a.surface_of(fa), b.surface_of(fb)) {
+                (Surface::Plane { frame: pa }, Surface::Plane { frame: pb }) => {
+                    let (na, nb) = (a.face_normal(fa, 0.0, 0.0), b.face_normal(fb, 0.0, 0.0));
+                    if na.dot(nb) > -0.99999 || (pb.origin - pa.origin).dot(na).abs() > ON {
+                        continue;
+                    }
+                    let o = pa.origin;
+                    let x = pa.x;
+                    let y = na.cross(x);
+                    let flat = |ls: Vec<Vec<Vec3>>, turn: bool| -> Vec<Vec<[f64; 2]>> {
+                        ls.into_iter().map(|l| { let mut r: Vec<[f64; 2]> = l.into_iter().map(|p| v2(p, o, x, y)).collect(); if turn { r.reverse(); } r }).collect()
+                    };
+                    let (ra, rb) = (flat(loops(a, fa), false), flat(loops(b, fb), true));
+                    let from = out.len();
+                    for (first, mine, other, up) in [(true, &ra, &rb, nb), (false, &rb, &ra, na)] {
+                        for (p, q, ring, flush) in cut(mine, other) {
+                            // (One that both share is counted once.)
+                            if flush && !first {
+                                continue;
+                            }
+                            let s = |p: [f64; 2]| o + x * p[0] + y * p[1];
+                            let d = (s(q) - s(p)).normalized();
+                            out.push(Edge { ends: [s(p), s(q)], up, out: d.cross(na), first, bore: ring > 0, flush, patch });
+                        }
+                    }
+                    patch += (out.len() > from) as usize;
+                }
+                // A round part through a hole, or in one.
+                (Surface::Cylinder { frame: ca, radius: r }, Surface::Cylinder { frame: cb, radius: s }) => {
+                    let off = cb.origin - ca.origin;
+                    let inner = |f: &ploceus_kernel::Body, i: usize| !f.faces[i].sense;
+                    if ca.z.dot(cb.z).abs() < 0.9999 || (off - ca.z * off.dot(ca.z)).length() > 0.3 || (r - s).abs() > 0.3 || inner(a, i) == inner(b, j) {
+                        continue;
+                    }
+                    let reach = |b: &Body, f: FaceId| loops(b, f).into_iter().flatten().map(|p| (p - ca.origin).dot(ca.z)).fold((f64::INFINITY, f64::NEG_INFINITY), |m, z| (m.0.min(z), m.1.max(z)));
+                    let (za, zb) = (reach(a, fa), reach(b, fb));
+                    let ends = (za.0.max(zb.0), za.1.min(zb.1));
+                    if ends.1 - ends.0 < 0.5 {
+                        continue;
+                    }
+                    let (rod, rad) = (inner(b, j), 0.5 * (r + s));
+                    let from = out.len();
+                    for (z, way, hole_ends) in [(ends.0, -1.0, zb.0 >= za.0), (ends.1, 1.0, zb.1 <= za.1)] {
+                        // Which of the two ends there: the hole's part (the rod goes on out of it), or
+                        // the rod's (inside the hole).
+                        let flush = if way < 0.0 { (za.0 - zb.0).abs() < ON } else { (za.1 - zb.1).abs() < ON };
+                        let hole_ends = if rod { hole_ends } else { !hole_ends };
+                        let n = ((std::f64::consts::TAU * rad / 4.0).ceil() as usize).clamp(24, 96);
+                        for k in 0..n {
+                            let at = |k: f64| { let t = std::f64::consts::TAU * k / n as f64; ca.x * t.dcos() + ca.y * t.dsin() };
+                            let p = |k: f64| ca.origin + ca.z * z + at(k) * rad;
+                            let round = at(k as f64 + 0.5);
+                            // The rod stands on the hole's part, or that stands on the rod's end.
+                            out.push(Edge { ends: [p(k as f64), p(k as f64 + 1.0)], up: ca.z * way, out: if hole_ends { round } else { -round }, first: hole_ends == rod, bore: false, flush, patch });
+                        }
+                    }
+                    patch += (out.len() > from) as usize;
+                }
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+/// How thick a body is from its surface at `p` going in along `d`.
+fn deep(b: &Body, p: Vec3, d: Vec3) -> Option<f64> {
+    ploceus_kernel::ray_hits(b, p + d * 0.02, d).into_iter().map(|h| h.0).filter(|t| *t > 0.05).min_by(f64::total_cmp).map(|t| t + 0.02)
+}
+
+fn p3(v: Vec3) -> [f64; 3] {
+    [v.x, v.y, v.z]
+}
+fn vec(p: [f64; 3]) -> Vec3 {
+    Vec3 { x: p[0], y: p[1], z: p[2] }
+}
+
+fn middle(mut v: Vec<f64>) -> Option<f64> {
+    v.sort_by(f64::total_cmp);
+    v.get(v.len() / 2).copied()
+}
+
+/// A bead as long as this at most is judged as one.
+const STEP: f64 = 6.0;
+
+/// The beads of a fillet of this leg, with how much of the corner has less room than that, mm.
+fn fillet(a: &Body, b: &Body, leg: f64, on: Option<&[crate::loads::FacePatch]>) -> (Vec<(Bead, usize)>, f64) {
+    let inside = crate::inside_body;
+    let (mut beads, mut tight) = (Vec::new(), 0.0);
+    for e in edges(a, b).into_iter().filter(|e| !e.flush) {
+        let (stands, base) = if e.first { (a, b) } else { (b, a) };
+        let (from, d) = (e.ends[0], e.ends[1] - e.ends[0]);
+        let n = (d.length() / STEP).ceil().max(1.0);
+        for k in 0..n as usize {
+            let at = |k: f64| from + d * (k / n);
+            let (p, q) = (at(k as f64), at(k as f64 + 1.0));
+            let mid = (p + q) * 0.5;
+            let named = on.map(|ps| ps.iter().any(|f| (f.nearest(mid) - mid).length() < ON + 0.3));
+            // (Inside a tube nobody gets to weld, unless it is asked for.)
+            if named == Some(false) || (named.is_none() && e.bore) {
+                continue;
+            }
+            const IN: f64 = 0.35;
+            let room = |l: f64| {
+                inside(base, mid + e.out * (0.97 * l) - e.up * 0.05)
+                    && inside(stands, mid + e.up * (0.97 * l) - e.out * IN.min(0.45 * leg))
+                    && ![stands, base].iter().any(|b| inside(b, mid + (e.out + e.up) * (0.4 * l)))
+            };
+            let Some(l) = [1.0, 0.8, 0.6, 0.4].into_iter().map(|k| k * leg).find(|l| room(*l)) else {
+                tight += (q - p).length();
+                continue;
+            };
+            if l < leg {
+                tight += (q - p).length();
+            }
+            beads.push((Bead { ends: [p3(p), p3(q)], up: p3(e.up), out: p3(e.out), throat: l * std::f64::consts::FRAC_1_SQRT_2, counts: 1.0 }, e.patch));
+        }
+    }
+    count(&mut beads);
+    (beads, tight)
+}
+
+/// A run of weld that starts and stops is not full size for a throat's length at each end (EN
+/// 1993-1-8, 4.5.1).
+fn count(beads: &mut [(Bead, usize)]) {
+    let near = |a: [f64; 3], b: [f64; 3]| (vec(a) - vec(b)).length() < 0.05;
+    let mut run: Vec<usize> = (0..beads.len()).collect();
+    let mut open = vec![0usize; beads.len()];
+    for i in 0..beads.len() {
+        for e in beads[i].0.ends {
+            let mut met = false;
+            for j in (0..beads.len()).filter(|&j| j != i) {
+                if beads[j].0.ends.iter().any(|&f| near(e, f)) {
+                    met = true;
+                    let (x, y) = (run[i], run[j]);
+                    run.iter_mut().filter(|r| **r == x.max(y)).for_each(|r| *r = x.min(y));
+                }
+            }
+            open[i] += !met as usize;
+        }
+    }
+    for r in 0..beads.len() {
+        let of: Vec<usize> = (0..beads.len()).filter(|&i| run[i] == r).collect();
+        let long: f64 = of.iter().map(|&i| beads[i].0.length()).sum();
+        let ends: usize = of.iter().map(|&i| open[i]).sum();
+        for &i in &of {
+            beads[i].0.counts = (1.0 - ends as f64 * beads[i].0.throat / long).max(0.1);
+        }
+    }
+}
+
+// ---- The lines -----------------------------------------------------------------------------
+
+/// Every `weld` line against the built parts, and the problems with them.
+pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<Weld>, Vec<Diag>) {
+    let (mut out, mut diags) = (Vec::new(), Vec::new());
+    for it in &file.items {
+        let Item::Weld { a, b, kind, size, checked, on, span } = it else { continue };
+        if let Err(d) = line(ev, (a, b), &kind.name, size.as_ref(), *checked, on.as_ref(), *span, &mut diags).map(|w| out.push(w)) {
+            diags.extend(d);
+        }
+    }
+    (out, diags)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn line(ev: &Ev, (a, b): (&Expr, &Expr), kind: &str, size: Option<&Expr>, checked: bool, on: Option<&Expr>, span: Span, warn: &mut Vec<Diag>) -> Result<Weld, Option<Diag>> {
+    let bad = |m: String, fix: String| Some(Diag::error("E0645", m, span).fix(fix));
+    let value = |e: &Expr| ev.eval(e, None, false).map_err(|f| if let crate::Fail::D(d) = f { Some(d) } else { None });
+    let part = |e: &Expr| -> Result<usize, Option<Diag>> {
+        match value(e)? {
+            Value::Part(i) => Ok(i),
+            Value::Feature(PartRef::Other(i), _) | Value::Faces(PartRef::Other(i), _, _) => Err(bad(format!("`{}` is not a part: a weld joins two parts", crate::expr::render(e)), format!("name the part, `{}`, and the faces it goes by after `on`", ev.parts[i].name))),
+            o => Err(bad(format!("a weld joins two parts, got {}", o.describe()), "e.g. `weld arm to base fillet 4 mm`".into())),
+        }
+    };
+    let (i, j) = (part(a)?, part(b)?);
+    let (pa, pb) = (&ev.parts[i], &ev.parts[j]);
+    if i == j {
+        return Err(bad(format!("`{}` is one part: a weld joins two", pa.name), "make the piece that is welded on a `part` of its own, touching this one".into()));
+    }
+    let (Some(ba), Some(bb)) = (&pa.body, &pb.body) else { return Err(None) };
+    let mat = |p: &crate::PartModel| crate::material::of(p).map(|o| o.row.clone()).ok_or(None);
+    let rule = Rule::of(&mat(pa)?, &mat(pb)?).map_err(|why| bad(format!("`{}` and `{}` cannot be welded: {why}", pa.name, pb.name), "give both a steel (`material S235`), both stainless (`material ss304`) or both aluminium (`material al6061`, 6082, 6063, 5052 or 3003), or join them with screws".into()))?;
+    let mut w = Weld { parts: (i, j), names: (pa.name.clone(), pb.name.clone()), kind: Kind::Butt { checked }, beads: Vec::new(), length: 0.0, thick: (0.0, 0.0), rule, span };
+    let apart = || bad(format!("`{}` and `{}` do not lie on each other, so there is nothing to weld", w.names.0, w.names.1), "move one until a face of it lies on a flat face of the other, or its round end goes through a hole that fits it".into());
+    let title = w.title();
+    let mut warned = |m: String, fix: String| warn.push(Diag::warning("W0645", format!("weld {title}: {m}"), span).fix(fix));
+    if kind == "butt" {
+        let es = edges(ba, bb);
+        if es.is_empty() {
+            return Err(apart());
+        }
+        for e in &es {
+            let up = p3(e.up);
+            w.beads.push((Bead { ends: e.ends.map(p3), up, out: p3(e.out), throat: 1.0, counts: 1.0 }, e.patch));
+        }
+        w.length = w.beads.iter().map(|b| b.0.length()).sum();
+        // Across the seam, at the middle of each stretch of its edge.
+        let mut across: Vec<(f64, f64)> = es.iter().filter_map(|e| {
+            let mid = (e.ends[0] + e.ends[1]) * 0.5;
+            Some((deep(if e.first { ba } else { bb }, mid + e.up * 0.3, -e.out)?, (e.ends[1] - e.ends[0]).length()))
+        }).collect();
+        across.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let half = 0.5 * across.iter().map(|x| x.1).sum::<f64>();
+        let mut so_far = 0.0;
+        let t = across.iter().find(|x| { so_far += x.1; so_far >= half }).map_or(0.0, |x| x.0);
+        w.thick = (t, t);
+        return Ok(w);
+    }
+    let Some(size) = size else {
+        return Err(bad("a fillet weld needs its size: how long its legs are".into(), "e.g. `fillet 4 mm`: about as long as the thinner part is thick".into()));
+    };
+    let leg = match value(size)? {
+        Value::Num(x, d) if (d.is_none() || d == Some(Dim::LENGTH) || d.is_some_and(|d| d.is_none())) && x > 0.5 && x <= 50.0 => x,
+        o => return Err(bad(format!("a fillet weld's size is how long its legs are, 1 to 50 mm, got {}", o.describe()), "e.g. `fillet 4 mm`".into())),
+    };
+    let on = on.map(|e| -> Result<Vec<_>, Option<Diag>> {
+        let each: Vec<&Expr> = if let ExprKind::List(v) = &e.kind { v.iter().collect() } else { vec![e] };
+        each.into_iter().map(|e| crate::loads::faces_named(ev, e).map(|x| x.1)).collect()
+    }).transpose()?;
+    w.kind = Kind::Fillet(leg);
+    let (beads, tight) = fillet(ba, bb, leg, on.as_deref());
+    if beads.is_empty() {
+        if edges(ba, bb).is_empty() {
+            return Err(apart());
+        }
+        return Err(bad(
+            format!("there is no corner between `{}` and `{}` with room for a fillet{}", w.names.0, w.names.1, if on.is_some() { " by those faces" } else { "" }),
+            if on.is_some() { "name faces that stand up from the other part, or leave out `on` for all round".into() } else { "where they end flush, or lie end to end, it is `butt`; a fillet needs one to stand on the other with a few mm to spare round it".into() },
+        ));
+    }
+    w.length = beads.iter().map(|b| b.0.length()).sum();
+    let thick = |up: bool| {
+        middle(beads.iter().filter_map(|(b, _)| {
+            let (mid, up_, out) = (vec(b.at(0.5)), vec(b.up), vec(b.out));
+            // (Which of the two stands there, by where there is something.)
+            let probe = mid + up_ * (0.5 * leg) - out * 0.35;
+            let (stands, base) = if crate::inside_body(ba, probe) { (ba, bb) } else { (bb, ba) };
+            if up { deep(stands, mid + up_ * (0.5 * leg), -out) } else { deep(base, mid + out * (0.5 * leg), -up_) }
+        }).collect()).unwrap_or(leg)
+    };
+    w.thick = (thick(true), thick(false));
+    w.beads = beads;
+    let thinner = w.thick.0.min(w.thick.1);
+    let least = rules::least_leg(thinner);
+    let mm = |x: f64| trim((10.0 * x).round() / 10.0);
+    if leg < least - 0.01 && leg < thinner - 0.01 {
+        warned(format!("a {} mm bead is too small for parts {} mm thick: they take its heat away before it melts in", mm(leg), mm(thinner)), format!("`fillet {} mm` or more", mm(least)));
+    } else if leg > 1.2 * thinner + 0.01 {
+        warned(format!("a {} mm bead is large for a part {} mm thick: it melts through or warps it, and adds nothing to its strength", mm(leg), mm(thinner)), format!("`fillet {} mm`", mm(thinner.max(1.0))));
+    }
+    if tight > 0.02 * (w.length + tight) {
+        warned(format!("{} mm of its {} mm has no room for a {} mm bead", mm(tight), mm(w.length + tight), mm(leg)), "make the bead smaller, or leave room for it: the part it lies on has to go on for a leg's length past the corner, and the other to stand as high".into());
+    }
+    Ok(w)
+}
+
+// ---- How hard it works ---------------------------------------------------------------------
+
+/// A margin is told up to this.
+const MOST: f64 = 1000.0;
+
+/// One weld under a load case.
+#[derive(Clone, Debug)]
+pub struct Use {
+    /// Which of the design's.
+    pub weld: usize,
+    /// Of each of its beads, at both its ends: how much is used (1: all of it) of what it takes, or of
+    /// what the metal beside it there does; once, or over and over, as was asked.
+    pub used: Vec<[f32; 2]>,
+    /// What it takes, over the loads on it, and where that is least.
+    pub safety: (f64, Vec3),
+    /// The stress there across its throat, MPa, and what it may be.
+    pub stress: (f64, f64),
+    /// What goes through it, N.
+    pub force: f64,
+    /// Of aluminium: what the softened metal beside it takes over what is on it there, where, and
+    /// of which part.
+    pub beside: Option<(f64, Vec3, usize)>,
+    /// Over and over: how many times these loads it takes, where, and whether the part beside it
+    /// is what gives.
+    pub tires: Option<(f64, Vec3, bool)>,
+}
+
+impl Use {
+    /// The least there is: of the weld or, of aluminium, of what is beside it.
+    pub fn least(&self) -> (f64, Vec3, bool) {
+        match self.beside {
+            Some((s, at, _)) if s < self.safety.0 => (s, at, true),
+            _ => (self.safety.0, self.safety.1, false),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Welded {
+    pub together: Together,
+    pub welds: Vec<Use>,
+}
+
+/// Every weld between `part` and what holds it, and between those, under one case (`cycles`: and how
+/// often they take it).
+pub fn welded(model: &crate::Model, part: &str, case: &str, cycles: Option<f64>, fine: bool) -> Res<Welded> {
+    work(&Shop::of(model), part, case, cycles, fine, true)
+}
+
+pub(crate) fn work(shop: &Shop, part: &str, case: &str, cycles: Option<f64>, fine: bool, all: bool) -> Res<Welded> {
+    let mut mine: Vec<usize> = (0..shop.welds.len()).filter(|&i| shop.welds[i].names.0 == part || shop.welds[i].names.1 == part).collect();
+    if mine.is_empty() {
+        return Err(format!("`{part}` is not welded to anything: `weld {part} to <part> fillet 4 mm`"));
+    }
+    let t = studies::hold(shop, part, case, &Glued::None, None, fine)?;
+    if all {
+        mine = (0..shop.welds.len()).filter(|&i| t.parts.contains(&shop.welds[i].parts.0) && t.parts.contains(&shop.welds[i].parts.1)).collect();
+    }
+    let mut welds = Vec::new();
+    for i in mine {
+        let w = &shop.welds[i];
+        let place = |p: usize| t.parts.iter().position(|&m| m == p).ok_or_else(|| format!("`{}` is not among the parts solved", shop.parts[p].name));
+        let (a, b) = (place(w.parts.0)?, place(w.parts.1)?);
+        let j = t.result.joints.iter().find(|j| j.parts == (a, b) || j.parts == (b, a)).ok_or_else(|| format!("nothing goes through weld {}", w.title()))?;
+        // Each place they touch by itself: what goes through it is what is nearest to its beads.
+        // (Two welds between the same parts share what goes through.)
+        let twins: Vec<&Weld> = shop.welds.iter().filter(|o| o.joins(&w.names.0, &w.names.1)).collect();
+        let beads: Vec<(Bead, usize, bool)> = twins.iter().enumerate().flat_map(|(k, o)| o.beads.iter().map(move |b| (b.0, b.1, std::ptr::eq(*o, w), k))).map(|(b, p, own, _)| (b, p, own)).collect();
+        let whose = |at: Vec3| beads.iter().min_by(|x, y| (vec(x.0.at(0.5)) - at).length().total_cmp(&(vec(y.0.at(0.5)) - at).length())).map_or(0, |b| b.1);
+        let mut through: std::collections::BTreeMap<usize, (Vec3, Vec3, Vec<([f64; 3], f64)>)> = Default::default();
+        for s in &j.spots {
+            let e = through.entry(whose(vec(s.at))).or_insert((Vec3::ZERO, Vec3::ZERO, Vec::new()));
+            let f = vec(s.push);
+            e.0 += f;
+            e.1 += vec(s.at).cross(f);
+            if s.gap.abs() <= ON {
+                e.2.push((s.at, s.area));
+            }
+        }
+        let own: Vec<&(Bead, usize)> = w.beads.iter().collect();
+        let mut u = Use { weld: i, used: vec![[0.0; 2]; own.len()], safety: (f64::INFINITY, vec(own[0].0.at(0.5))), stress: (0.0, w.rule.holds), force: 0.0, beside: None, tires: None };
+        let mut worst = 0.0f64;
+        for (patch, (f, m, face)) in &through {
+            u.force += f.length();
+            let here: Vec<Bead> = beads.iter().filter(|b| b.1 == *patch).map(|b| b.0).collect();
+            let butt = matches!(w.kind, Kind::Butt { .. });
+            let c = if butt { rules::carry_face(face, p3(*f), p3(*m), [0.0; 3]) } else { rules::carry(&here, p3(*f), p3(*m), [0.0; 3]) };
+            for (n, (bead, _)) in own.iter().enumerate().filter(|b| b.1.1 == *patch) {
+                for (e, k) in [(0, 0.0), (2, 0.5), (1, 1.0)] {
+                    let (at, t) = (vec(bead.at(k)), if butt { c.butt(bead.at(k), bead.up) } else { c.throat(bead, k) });
+                    let used = if butt { t.whole() / w.rule.butt } else { t.used(&w.rule) };
+                    let mut much = used;
+                    if used > worst {
+                        worst = used;
+                        u.safety = (1.0 / used, at);
+                        u.stress = (t.whole(), if butt { w.rule.butt } else { w.rule.holds });
+                    }
+                    if let Some(c) = cycles {
+                        let how = match w.kind { Kind::Butt { checked } => Tires::Butt { checked }, _ => Tires::Root };
+                        let s = how.takes(t, c, w.rule.aluminium);
+                        much = 1.0 / s;
+                        if u.tires.is_none_or(|x| s < x.0) {
+                            u.tires = Some((s, at, false));
+                        }
+                    }
+                    if let Some(x) = u.used[n].get_mut(e) {
+                        *x = much as f32;
+                    }
+                }
+            }
+        }
+        // What the parts themselves carry beside it, past the bead: of the same solve. Each place is
+        // told by the bead it is nearest to.
+        let leg = if let Kind::Fillet(l) = w.kind { l } else { 0.5 * w.thick.0 };
+        for (k, p, thick) in [(a, w.parts.0, w.thick.0), (b, w.parts.1, w.thick.1)] {
+            let r = &t.result.bodies[k];
+            let top = r.max_von_mises_away_from_sharp_edges.unwrap_or(r.max_von_mises).value * 1.000001;
+            let soft = w.rule.soft.map(|holds| (holds, Rule::soft_for(thick)));
+            // (The class of a butt weld has the metal beside it in it.)
+            let toe = cycles.filter(|_| matches!(w.kind, Kind::Fillet(_))).map(|c| (c, leg + thick.max(2.0)));
+            let reach = soft.map_or(0.0, |s| s.1).max(toe.map_or(0.0, |t| t.1));
+            // For each place: the bead by it, and how much of what it takes is used, softened and tired.
+            let found = ploceus_sim::pool::map(r.mesh.nodes.len(), |n| {
+                let s = r.von_mises[n];
+                let (d, bead) = own.iter().enumerate().map(|(i, b)| (off(r.mesh.nodes[n], &b.0), i)).min_by(|x, y| x.0.total_cmp(&y.0))?;
+                if d < leg || d > reach || s > top {
+                    return None;
+                }
+                let once = soft.filter(|x| d <= x.1).map_or(0.0, |x| s / x.0);
+                let tired = toe.filter(|x| d <= x.1).map_or(0.0, |(c, _)| {
+                    let long = length_along(&own, own[bead].1, leg, crate::sim::fea::principal_dir(&r.stress[n]));
+                    1.0 / Tires::Toe(long).takes(ploceus_sim::welds::Throat { pull: s, ..Default::default() }, c, w.rule.aluminium)
+                });
+                Some((bead, once, tired))
+            });
+            for (n, (bead, once, tired)) in found.into_iter().enumerate().filter_map(|(n, f)| Some((n, f?))) {
+                let at = vec(r.mesh.nodes[n]);
+                if once > 0.0 && u.beside.is_none_or(|x| 1.0 / once < x.0) {
+                    u.beside = Some((1.0 / once, at, p));
+                }
+                if tired > 0.0 && u.tires.is_none_or(|x| 1.0 / tired < x.0) {
+                    u.tires = Some((1.0 / tired, at, true));
+                }
+                let e = own[bead].0.ends.map(|e| (vec(e) - at).length());
+                let x = &mut u.used[bead][(e[1] < e[0]) as usize];
+                *x = x.max(if cycles.is_some() { tired } else { once } as f32);
+            }
+        }
+        // (Next to nothing goes through it: no margin worth telling apart.)
+        u.safety.0 = u.safety.0.min(MOST);
+        u.beside = u.beside.map(|x| (x.0.min(MOST), x.1, x.2));
+        u.tires = u.tires.map(|x| (x.0.min(MOST), x.1, x.2));
+        welds.push(u);
+    }
+    Ok(Welded { together: t, welds })
+}
+
+/// How long what is welded on is along `way`, mm, by the beads of one place: the longer, the more
+/// stress goes round through it.
+fn length_along(beads: &[&(Bead, usize)], place: usize, leg: f64, way: Vec3) -> f64 {
+    let on = beads.iter().filter(|b| b.1 == place).flat_map(|(b, _)| {
+        b.ends.into_iter().flat_map(|e| { let e = vec(e); [e, e + vec(b.up) * leg, e + vec(b.out) * leg] })
+    });
+    let (lo, hi) = on.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p.dot(way)), hi.max(p.dot(way))));
+    (hi - lo).max(0.0)
+}
+
+/// How far a point is from a bead's line.
+fn off(p: [f64; 3], b: &Bead) -> f64 {
+    let (p, a, d) = (vec(p), vec(b.ends[0]), vec(b.ends[1]) - vec(b.ends[0]));
+    (a + d * ((p - a).dot(d) / d.dot(d).max(1e-12)).clamp(0.0, 1.0) - p).length()
+}
+
+pub fn digest_lines(m: &crate::Model) -> String {
+    if m.welds.is_empty() {
+        return String::new();
+    }
+    let mut o = String::from("\nwelds\n");
+    for w in &m.welds {
+        o += &format!("  {}: {}; {}{}\n", w.title(), w.said(), w.rule.judged, w.rule.care.iter().map(|c| format!("; {c}")).collect::<String>());
+    }
+    o
+}

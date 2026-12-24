@@ -13,9 +13,10 @@
 //! (its front at 0, the hook toward +x), y across its width, z out of the face it stands on;
 //! the holding face runs from (0, l − hold) to (overlap, l), facing back toward the root.
 
+use ploceus_sim::material::Material;
 use ploceus_geom::math::Math;
 use crate::checks::pt;
-use crate::{Ev, Model};
+use crate::{Ev, Model, PartModel};
 use ploceus_geom::{Frame, Vec3, v3};
 use ploceus_lang::Diag;
 use ploceus_lang::ast::{Arg, File};
@@ -104,13 +105,13 @@ fn print_up(side: &str) -> Vec3 {
     }
 }
 
-/// ploceus-sim's cantilever snap for a hook of `material` printed with layers stacking `up`.
-/// The material's name as used, and whether it was assumed.
-fn sim(h: &Hook, frame: &Frame, material: Option<&str>, up: Vec3) -> (ploceus_sim::fasteners::SnapResult, &'static str, bool) {
-    let (m, assumed) = match material.and_then(ploceus_sim::material::lookup) {
-        Some(m) => (m, false),
-        None => (ploceus_sim::material::lookup("PLA").expect("PLA is in the table"), true),
-    };
+/// What a hook of `pm` is made of.
+fn made_of(pm: &PartModel) -> Option<&'static Material> {
+    crate::material::of(pm).map(|o| o.row)
+}
+
+/// ploceus-sim's cantilever snap for a hook of `m` whose layers (if it is printed) stack `up`.
+fn sim(h: &Hook, frame: &Frame, m: &'static Material, up: Vec3) -> ploceus_sim::fasteners::SnapResult {
     let arm = ploceus_sim::fasteners::SnapArm {
         length: h.l,
         root_thickness: h.t,
@@ -124,8 +125,7 @@ fn sim(h: &Hook, frame: &Frame, material: Option<&str>, up: Vec3) -> (ploceus_si
     };
     let pf = m.printed(up);
     let along = frame.z;
-    let r = ploceus_sim::fasteners::snap_fit(&arm, &pf, along).expect("a built hook has positive sizes");
-    (r, m.name, assumed)
+    ploceus_sim::fasteners::snap_fit(&arm, &pf, along).expect("a built hook has positive sizes")
 }
 
 /// A copy of a snap hook that pulls off by hand (a sloped holding face), latched on another
@@ -159,7 +159,7 @@ pub(crate) fn sloped_holds(ev: &Ev, model: &Model, a: usize, other: &ploceus_ker
             continue;
         }
         let Some(fi) = pm.feats.iter().find(|x| x.name == f.name) else { continue };
-        let material = pm.material.clone().or_else(|| model.printer.given.contains(&"material").then(|| model.printer.material.clone()));
+        let Some(material) = made_of(pm) else { continue };
         let up = print_up(&crate::printing::side_for(pm, &model.loads, None).0);
         let n = fi.instances.len();
         for inst in &fi.instances {
@@ -167,7 +167,7 @@ pub(crate) fn sloped_holds(ev: &Ev, model: &Model, a: usize, other: &ploceus_ker
             if !matches!(latch(&fr, &h, h.hold(), other), Latch::Engaged { .. }) {
                 continue;
             }
-            let Some(force) = sim(&h, &fr, material.as_deref(), up).0.release_force else { continue };
+            let Some(force) = sim(&h, &fr, material, up).release_force else { continue };
             let which = if n > 1 { format!("[{}]", inst.number) } else { String::new() };
             out.push(Holding {
                 part: a,
@@ -184,8 +184,8 @@ pub(crate) fn sloped_holds(ev: &Ev, model: &Model, a: usize, other: &ploceus_ker
 }
 
 /// The repeated-use strain allowed along the arm.
-fn repeated(material: &str, up: Vec3, along: Vec3) -> f64 {
-    ploceus_sim::material::lookup(material).map_or(0.0, |m| m.printed(up).strain_repeated_along(along))
+fn repeated(material: &Material, up: Vec3, along: Vec3) -> f64 {
+    material.printed(up).strain_repeated_along(along)
 }
 
 /// Every snap hook of every made part: a note each, and W0586 for one that cracks going on.
@@ -197,13 +197,14 @@ pub(crate) fn facts(ev: &mut Ev, file: &File, model: &Model) -> Vec<crate::Note>
             let Some(h) = Hook::parse(&f.summary) else { continue };
             let Some(fi) = pm.feats.iter().find(|x| x.name == f.name) else { continue };
             let Some(first) = fi.instances.first() else { continue };
-            let material = pm.material.clone().or_else(|| model.printer.given.contains(&"material").then(|| model.printer.material.clone()));
+            let Some(material) = made_of(pm) else { continue };
+            let (mname, layered) = (material.name, material.grain == ploceus_sim::material::Grain::Layers);
             let side = crate::printing::side_for(pm, &model.loads, None).0;
             let up = print_up(&side);
             let fr = true_frame(pm.body.as_ref(), &first.frame, &h);
-            let (r, mname, assumed) = sim(&h, &fr, material.as_deref(), up);
-            let rep = repeated(mname, up, fr.z);
-            let across = fr.z.dot(up).abs() > 0.7;
+            let r = sim(&h, &fr, material, up);
+            let rep = repeated(material, up, fr.z);
+            let across = layered && fr.z.dot(up).abs() > 0.7;
             let n = fi.instances.len();
             let copies = if n > 1 { format!(" x{n}") } else { String::new() };
             // Each copy: its root, and its holding face (where it sits and which way it faces).
@@ -223,15 +224,15 @@ pub(crate) fn facts(ev: &mut Ev, file: &File, model: &Model) -> Vec<crate::Note>
                 .collect();
             let more = if n > 4 { format!("; and {} more", n - 4) } else { String::new() };
             let face_dir = if hold > 0.0 { "slopes back toward the root" } else { "faces back toward the root" };
-            let mat = if assumed { format!("{mname} assumed (name the material: `part {} material PETG`)", pm.name) } else { mname.to_string() };
             let layers = if across { "the arm runs across the layers, the weak way" } else { "the arm runs along the layers" };
-            let when = if across { "with the arm across the layers" } else { "along the layers" };
+            let lies = if layered { format!("printed lying on its {side} side ({layers})") } else { crate::material::of(pm).map_or("", |o| o.made.word()).to_string() };
+            let when = if across { ", with the arm across the layers" } else if layered { ", along the layers" } else { "" };
             let off = match r.release_force {
                 Some(p) => format!("{} N to pull off", r1(p)),
                 None => format!("does not pull off: it comes off only by pushing the hook back {} mm {}", r2(h.overlap), dir_name(-fr.x)),
             };
             notes.push(crate::Note::new("N0307", format!(
-                "snap hooks: `{}.{}`{copies}: arm {} thick, {} wide, {} long out along {}, bending toward {} as it goes on; catch {} mm toward {}, its holding face {face_dir} ({}); {}{more}. {mat}, printed lying on its {side} side ({layers}): {}% strain at the root (it takes {}% once, {}% over and over), {} N to bend it clear, {} N to push on (lead-in {} deg), {off} (ploceus-sim cantilever snap)",
+                "snap hooks: `{}.{}`{copies}: arm {} thick, {} wide, {} long out along {}, bending toward {} as it goes on; catch {} mm toward {}, its holding face {face_dir} ({}); {}{more}. {mname}, {lies}: {}% strain at the root (it takes {}% once, {}% over and over), {} N to bend it clear, {} N to push on (lead-in {} deg), {off} (ploceus-sim cantilever snap)",
                 pm.name,
                 f.name,
                 r2(h.t),
@@ -264,7 +265,7 @@ pub(crate) fn facts(ev: &mut Ev, file: &File, model: &Model) -> Vec<crate::Note>
                     Diag::warning(
                         "W0586",
                         format!(
-                            "the snap hook `{}.{}` strains {}% at its root going on, more than {mname} takes even once ({}% {when}): it cracks the first time it snaps in",
+                            "the snap hook `{}.{}` strains {}% at its root going on, more than {mname} takes even once ({}%{when}): it cracks the first time it snaps in",
                             pm.name,
                             f.name,
                             r2(r.strain * 100.0),
@@ -375,7 +376,7 @@ pub(crate) fn check_latched(ev: &Ev, args: &[Arg]) -> Result<(bool, String), Str
     let gap = good.iter().map(|g| g.0).fold(0.0, f64::max);
     let over = good.iter().map(|g| g.1).fold(f64::INFINITY, f64::min);
     let first_fr = fi.instances.iter().find(|i| copy.is_none_or(|k| i.number == k)).map(|i| true_frame(pa.body.as_ref(), &i.frame, &h)).unwrap_or_else(|| true_frame(pa.body.as_ref(), &fi.instances[0].frame, &h));
-    let off = if h.release >= 89.999 || sim(&h, &first_fr, None, first_fr.z).0.release_force.is_none() { format!("it comes off only by pushing the hook back {} mm toward {}", r2(h.overlap), dir_name(-first_fr.x)) } else { format!("its {} deg holding face lets it pull off", trim(h.release)) };
+    let off = if h.release >= 89.999 || made_of(pa).is_some_and(|m| sim(&h, &first_fr, m, first_fr.z).release_force.is_none()) { format!("it comes off only by pushing the hook back {} mm toward {}", r2(h.overlap), dir_name(-first_fr.x)) } else { format!("its {} deg holding face lets it pull off", trim(h.release)) };
     let held = if pbs.len() > 1 {
         let each: Vec<String> = on.iter().map(|(k, p)| format!("[{k}] on `{p}`")).collect();
         format!("{} ({})", target, each.join(", "))

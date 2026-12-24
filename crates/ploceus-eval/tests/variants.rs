@@ -11,7 +11,7 @@ const TRAY: &str = "\
 param width = 60 in 30..120
 param wall = 2 in 0.6..4
 
-part tray {
+part tray material PLA {
   body = box(width, 40, h: 15)
   cavity = cut pocket(inset: wall, depth: 12) on body.top
 }
@@ -95,7 +95,7 @@ fn bad_variant_lines_parse_with_fixes() {
 #[test]
 fn variants_build_quickly_from_the_cache() {
     // Parts that do not read a changed param come straight from the rebuild cache.
-    let src = format!("{TRAY}part lid {{\n  plate = box(30, 30, h: 2) at {{x: 0, y: 0, z: 40}}\n}}\nvariant small {{ width: 40 }}\n");
+    let src = format!("{TRAY}part lid material PLA {{\n  plate = box(30, 30, h: 2) at {{x: 0, y: 0, z: 40}}\n}}\nvariant small {{ width: 40 }}\n");
     let m = evaluate(&src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, &src));
     assert_eq!(m.variants[0].parts.len(), 2);

@@ -1133,7 +1133,7 @@ pub(crate) fn thin_walls(ev: &mut Ev, file: &File) {
         .parts
         .iter()
         .enumerate()
-        .filter(|(_, p)| !p.reference)
+        .filter(|(_, p)| !p.reference && crate::material::is_printed(p))
         .filter_map(|(i, pm)| Some((pm, pm.body.as_ref()?, spans.iter().find(|(n, _)| *n == pm.name)?.1, i)))
         .collect();
     // Each part's walls on its own thread; reported in part order. Two lines of the printer's
@@ -1338,7 +1338,7 @@ pub(crate) fn check_measure_args(name: &str, args: &[Arg]) -> Result<(), String>
     Ok(())
 }
 
-pub(crate) const MEASURES: &[&str] = &["visible", "min_wall", "volume", "width", "depth", "height", "bottom", "top", "gap", "tip_angle", "water_held", "moves", "mass", "stackup", "stackup_rss", "clearance", "overhang_area", "printed_mass", "filament"];
+pub(crate) const MEASURES: &[&str] = &["visible", "min_wall", "volume", "width", "depth", "height", "bottom", "top", "gap", "tip_angle", "water_held", "moves", "mass", "stackup", "stackup_rss", "clearance", "overhang_area", "printed_mass", "filament", "setups", "flat_length", "flat_width"];
 
 impl Ev {
     /// The material a `mass` check weighed, for its detail.
@@ -1346,7 +1346,7 @@ impl Ev {
         let Some(first) = args.iter().find(|a| a.name.is_none()) else { return String::new() };
         let Ok((pm, _)) = self.measure_target(&first.value) else { return String::new() };
         match crate::matprops::mass(pm) {
-            Some((_, name, true)) => format!(" ({name} assumed: name the material, `part {} material PETG`, or give `printer {{ material: … }}`; solid, as modelled)", pm.name),
+            Some((_, name, true)) => format!(" ({name} assumed: say its material, `part {} material …`; solid, as modelled)", pm.name),
             Some((_, name, false)) => format!(" ({name}, solid as modelled)"),
             None => String::new(),
         }
@@ -1637,6 +1637,13 @@ impl Ev {
             }
         }
         let (pm, feat) = if name == "gap" { self.gap_target(first)? } else { self.measure_target(first)? };
+        if name == "setups" {
+            return crate::making::setups(pm).map(|n| (n, Dim::NONE));
+        }
+        // Laid flat: the longer side of what it is cut from, and the shorter.
+        if let "flat_length" | "flat_width" = name {
+            return crate::making::laid(pm).map(|s| (if name == "flat_length" { s.x.max(s.y) } else { s.x.min(s.y) }, Dim::LENGTH));
+        }
         // As printed: the support it needs, its printed mass and filament (`printing`).
         if crate::printing::MEASURES.contains(&name) {
             if let Some(f) = &feat {
@@ -1660,7 +1667,7 @@ impl Ev {
                     return Err(format!("`mass` weighs a whole part: write `mass({})`, not `mass({}.{f})`", pm.name, pm.name));
                 }
                 body()?;
-                let (m, _, _) = crate::matprops::mass(pm).ok_or_else(|| format!("`{}` is made of `{}`, whose density Ploceus does not know: give a material it knows (PLA, PETG, ABS, …)", pm.name, pm.material.clone().unwrap_or_default()))?;
+                let (m, _, _) = crate::matprops::mass(pm).ok_or_else(|| crate::material::untold(pm))?;
                 Ok((m, Dim::MASS))
             }
             "volume" => match feat {
@@ -1707,7 +1714,7 @@ impl Ev {
                 let mut bodies = Vec::new();
                 for p in &group {
                     let b = p.body.as_ref().ok_or_else(|| format!("`{}` did not build", p.name))?;
-                    let w = crate::material::weight_of(p).ok_or_else(|| format!("`{}`: unknown material, so no mass", p.name))?;
+                    let w = crate::material::weight_of(p).ok_or_else(|| crate::material::untold(p))?;
                     bodies.push((b, w));
                 }
                 tip_angle(&bodies).map(|a| (a, Dim::ANGLE))
@@ -2357,7 +2364,7 @@ impl Ev {
 
     fn release(&self, s: &MotionSetup) -> Result<crate::rigid::Outcome, String> {
         let body = s.moving.body.as_ref().ok_or_else(|| format!("`{}` did not build", s.moving.name))?;
-        let w = crate::material::weight_of(s.moving).ok_or_else(|| format!("`{}`: unknown material, so no weight", s.moving.name))?;
+        let w = crate::material::weight_of(s.moving).ok_or_else(|| crate::material::untold(s.moving))?;
         let (mass, com) = (w.grams, w.at);
         let mut fixed: Vec<crate::rigid::Fixed> = s.fixed.iter().map(|p| crate::rigid::Fixed { name: &p.name, body: p.body.as_ref().unwrap(), mesh: None }).collect();
         // Its screws hold it, as they do on every build (`screwpins`).

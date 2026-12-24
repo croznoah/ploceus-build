@@ -1,5 +1,5 @@
 design t "t"
-part a {
+part a material PLA {
   body = polygon([0,0],[30,0],[0,10], h: 5) at {x:0,y:0,z:0} along -y
   hk = add polygon([0,0],[20,0],[0,5], h: 4) at {x:0,y:0,z:20} along +x
   b = add box(x: 2, y: 3, z: 4) at {x: 50, y: 0, z: 0}

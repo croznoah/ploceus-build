@@ -324,6 +324,29 @@ pub enum Load {
     Gravity { g: P3 },
     /// The part is warmer or cooler than when it was made and held.
     Warmth(Warmth),
+    /// It is moved about, and its own mass pushes back.
+    Pull(Pull),
+}
+
+/// What pulls on each bit of a part's mass, and on the weights it carries: gravity that is not the
+/// same all over, as when the part swings.
+#[derive(Clone)]
+pub struct Pull {
+    /// mm/s2.
+    pub at: std::sync::Arc<dyn Fn(P3) -> P3 + Send + Sync>,
+    pub carried: Vec<crate::modal::Carried>,
+}
+
+impl std::fmt::Debug for Pull {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Pull {{ carried: {:?} }}", self.carried)
+    }
+}
+
+impl PartialEq for Pull {
+    fn eq(&self, o: &Pull) -> bool {
+        self.carried == o.carried && std::sync::Arc::ptr_eq(&self.at, &o.at)
+    }
 }
 
 /// How warm a part is, and what that does to it: it grows, and gets softer.
@@ -370,6 +393,7 @@ impl Load {
             Load::Force { name, .. } | Load::Pressure { name, .. } | Load::Point { name, .. } => name,
             Load::Gravity { .. } => "gravity",
             Load::Warmth(_) => "warmth",
+            Load::Pull(_) => "swinging",
         }
     }
 }
@@ -405,6 +429,8 @@ pub struct FeaOptions {
     pub first_max_tets: Option<usize>,
     /// The most an element may be across, in thicknesses of the wall it is in ([`TetMeshOptions::walls`]).
     pub walls: f64,
+    /// How much larger elements may be for each mm further from small ones ([`TetMeshOptions::grade`]).
+    pub grade: f64,
     /// When a refined mesh runs out of time, answer with the first mesh (its result says so in
     /// [`FeaResult::first_mesh_only`]) instead of refusing. The first mesh is fixed by the
     /// geometry and the options, so that answer is the same on any machine: time decides only
@@ -450,6 +476,7 @@ impl Default for FeaOptions {
             work_tets: (2.0 * TETS_PER_S) as usize,
             first_max_tets: None,
             walls: 1.0,
+            grade: 0.3,
             first_mesh_on_timeout: false,
             surface: None,
         }
@@ -1458,8 +1485,8 @@ fn mesh_of(problem: &FeaProblem, size: &SizeGrid, opts: &TetMeshOptions) -> Resu
     let SizeGrid { origin, cell, dims, vals } = size;
     key.nums(origin.iter().chain([cell]).chain(vals));
     dims.iter().for_each(|&n| key.word(n as u64));
-    let TetMeshOptions { max_tets, max_rounds, deadline: _, strict_cap, walls } = opts;
-    key.word(walls.to_bits());
+    let TetMeshOptions { max_tets, max_rounds, deadline: _, strict_cap, walls, grade } = opts;
+    key.nums([walls, grade]);
     [*max_tets, *max_rounds, *strict_cap as usize].iter().for_each(|&n| key.word(n as u64));
 
     let kept = || MESHES.lock().unwrap_or_else(|e| e.into_inner());
@@ -1572,7 +1599,7 @@ pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadlin
             }
         }
     }
-    let lin = mesh_of(problem, size, &TetMeshOptions { max_tets, deadline: mesh_deadline, strict_cap, walls: problem.options.walls, ..Default::default() })?;
+    let lin = mesh_of(problem, size, &TetMeshOptions { max_tets, deadline: mesh_deadline, strict_cap, walls: problem.options.walls, grade: problem.options.grade, ..Default::default() })?;
     let mut mesh = QuadMesh::from_linear(&lin);
     let curved = match &problem.options.surface {
         Some(sf) => curve_to_surface(&mut mesh, sf.0.as_ref()),
@@ -1795,6 +1822,18 @@ pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadlin
             Load::Warmth(_) => {
                 let mut own = vec![0.0; f.len()];
                 grow(&mesh, &d, &mut own);
+                applied_size += own.chunks_exact(3).map(|c| norm([c[0], c[1], c[2]])).sum::<f64>();
+                f.iter_mut().zip(&own).for_each(|(f, o)| *f += o);
+            }
+            Load::Pull(p) => {
+                let mass = crate::modal::Mass::new(&mesh, problem.material.density, crate::modal::on_nodes(&mesh, &p.carried));
+                let pulls: Vec<f64> = mesh.nodes.iter().flat_map(|&x| (p.at)(x)).collect();
+                let mut own = vec![0.0; f.len()];
+                mass.mul(&pulls, &mut own);
+                // (kg mm/s2 is a thousandth of a newton.)
+                own.iter_mut().for_each(|x| *x *= 1e-3);
+                let all = own.chunks_exact(3).fold([0.0; 3], |s, c| add(s, [c[0], c[1], c[2]]));
+                applied_total = add(applied_total, all);
                 applied_size += own.chunks_exact(3).map(|c| norm([c[0], c[1], c[2]])).sum::<f64>();
                 f.iter_mut().zip(&own).for_each(|(f, o)| *f += o);
             }
@@ -2083,6 +2122,14 @@ pub fn peak_off_edges(problem: &FeaProblem, mesh: &QuadMesh, of: &[f64], skip: &
     order.sort_unstable_by(|&a, &b| of[b].total_cmp(&of[a]));
     let i = order.iter().copied().find(|&i| !sharp.near(mesh.nodes[i], h)).or(order.first().copied()).unwrap_or(0);
     Peak { value: of[i], at: mesh.nodes[i] }
+}
+
+/// Which nodes are off sharp inside edges and the rims of what holds the part: at those the stress
+/// has no finite value.
+pub(crate) fn off_edges(model: &Model, problem: &FeaProblem, size: &SizeGrid) -> Vec<bool> {
+    let sharp = SharpEdges::find(&problem.vertices, &problem.triangles, problem.options.surface.as_ref().map(|s| s.0.as_ref()));
+    let clamps = near_clamps(model, problem);
+    crate::pool::runs(model.mesh.nodes.len(), 512, |i| !clamps[i] && !sharp.near(model.mesh.nodes[i], size.at(model.mesh.nodes[i])))
 }
 
 /// The energy an element stores moved so (twice over: `u K u`), and its mean von Mises stress.

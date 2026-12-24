@@ -99,11 +99,6 @@ pub fn printer_value(src: &str, key: &str, value: &str) -> Edit {
     (src.len()..src.len(), format!("{sep}printer {{ {key}: {value} }}\n"))
 }
 
-/// A material's name as the language reads it: one word.
-pub fn material_word(m: &ploceus_eval::material::Material) -> &str {
-    if m.name.chars().all(|c| c.is_ascii_alphanumeric()) { m.name } else { m.aliases.first().copied().unwrap_or(m.name) }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,7 +136,7 @@ mod tests {
         let s = apply(&s, printer_value(&s, "infill", "40"));
         let s = apply(&s, printer_value(&s, "infill", "25"));
         assert!(s.contains("infill: 25,") && !s.contains("40,"));
-        assert!(apply("part a { b = box(1, 1, 1) }", printer_value("part a { b = box(1, 1, 1) }", "walls", "3")).ends_with("\nprinter { walls: 3 }\n"));
+        assert!(apply("part a material PLA { b = box(1, 1, 1) }", printer_value("part a material PLA { b = box(1, 1, 1) }", "walls", "3")).ends_with("\nprinter { walls: 3 }\n"));
         assert!(part_word(SRC, "nobody", "print", Some("-x")).is_none());
     }
 
@@ -154,9 +149,9 @@ mod tests {
 
     #[test]
     fn every_material_offered_is_one_the_build_knows() {
-        for m in ploceus_eval::material::MATERIALS.iter() {
-            let w = material_word(m);
-            assert_eq!(ploceus_eval::material::lookup(w).map(|x| x.name), Some(m.name), "{w}");
+        for m in ploceus_eval::material::all() {
+            let w = m.word();
+            assert_eq!(ploceus_eval::material::lookup(w.trim_matches('"')).map(|x| x.name), Some(m.name), "{w}");
             assert!(parse(&format!("part a material {w} {{ b = box(1, 1, 1) }}")).1.is_empty(), "{w}");
         }
     }

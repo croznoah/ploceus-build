@@ -33,7 +33,7 @@ fn check<'a>(m: &'a Model, i: usize) -> (Option<bool>, &'a str) {
 /// motion keeps the area of every cross-section), and twists by h tan β / rp.
 #[test]
 fn helical_gear_keeps_its_section_and_twists() {
-    let src = "part a {\n  g = gear(teeth: 20, module: 2, h: 10, helix: 20 deg)\n}\npart b {\n  g = gear(teeth: 20, module: 2, h: 10, helix: -20 deg) at {x: 50, y: 0, z: 0}\n}\n";
+    let src = "part a material PLA {\n  g = gear(teeth: 20, module: 2, h: 10, helix: 20 deg)\n}\npart b material PLA {\n  g = gear(teeth: 20, module: 2, h: 10, helix: -20 deg) at {x: 50, y: 0, z: 0}\n}\n";
     let t = Instant::now();
     let m = evaluate(src);
     let ms = t.elapsed().as_millis();
@@ -65,7 +65,7 @@ fn helical_gear_keeps_its_section_and_twists() {
 /// Rack, ring and bevel volumes from their exact outlines.
 #[test]
 fn rack_ring_and_bevel_volumes() {
-    let src = "part r {\n  rack1 = rack(teeth: 8, module: 1.5, h: 6)\n}\npart ring {\n  g = ring_gear(teeth: 48, module: 1, h: 5)\n}\npart bev {\n  g = bevel_gear(teeth: 20, module: 2, mate: 20, face: 8)\n}\n";
+    let src = "part r material PLA {\n  rack1 = rack(teeth: 8, module: 1.5, h: 6)\n}\npart ring material PLA {\n  g = ring_gear(teeth: 48, module: 1, h: 5)\n}\npart bev material PLA {\n  g = bevel_gear(teeth: 20, module: 2, mate: 20, face: 8)\n}\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", shown(&m, src));
     let a = 20f64.to_radians();
@@ -94,7 +94,7 @@ fn rack_ring_and_bevel_volumes() {
 /// and wrong modules fail with the change that fixes them.
 #[test]
 fn gears_mesh_or_say_why_not() {
-    let ok = "part a {\n  g = gear(teeth: 20, module: 2, h: 8)\n}\npart b {\n  g = gear(teeth: 40, module: 2, h: 8) at {x: 60, y: 0, z: 0} spin 4.5\n}\ncheck meshes(a.g, b.g)\n";
+    let ok = "part a material PLA {\n  g = gear(teeth: 20, module: 2, h: 8)\n}\npart b material PLA {\n  g = gear(teeth: 40, module: 2, h: 8) at {x: 60, y: 0, z: 0} spin 4.5\n}\ncheck meshes(a.g, b.g)\n";
     let m = evaluate(ok);
     let (p, d) = check(&m, 0);
     assert_eq!(p, Some(true), "{d}");
@@ -110,7 +110,7 @@ fn gears_mesh_or_say_why_not() {
     assert_eq!(p, Some(false), "{d}");
     assert!(d.contains("meets a tooth") && d.contains("4.5"), "{d}");
     // Helical gears on parallel shafts need opposite hands.
-    let hel = "part a {\n  g = gear(teeth: 20, module: 2, h: 8, helix: 15 deg)\n}\npart b {\n  g = gear(teeth: 30, module: 2, h: 8, helix: 15 deg) at {x: 51.76, y: 0, z: 0} spin 6\n}\ncheck meshes(a.g, b.g)\n";
+    let hel = "part a material PLA {\n  g = gear(teeth: 20, module: 2, h: 8, helix: 15 deg)\n}\npart b material PLA {\n  g = gear(teeth: 30, module: 2, h: 8, helix: 15 deg) at {x: 51.76, y: 0, z: 0} spin 6\n}\ncheck meshes(a.g, b.g)\n";
     let m = evaluate(hel);
     let (p, d) = check(&m, 0);
     assert_eq!(p, Some(false), "{d}");
@@ -119,12 +119,12 @@ fn gears_mesh_or_say_why_not() {
     let m = evaluate(&fixed);
     assert_eq!(check(&m, 0).0, Some(true), "{}", check(&m, 0).1);
     // A pinion inside a ring.
-    let ring = "part r {\n  g = ring_gear(teeth: 60, module: 1, h: 6)\n}\npart p {\n  g = gear(teeth: 20, module: 1, h: 6) at {x: 20, y: 0, z: 0}\n}\ncheck meshes(p.g, r.g)\n";
+    let ring = "part r material PLA {\n  g = ring_gear(teeth: 60, module: 1, h: 6)\n}\npart p material PLA {\n  g = gear(teeth: 20, module: 1, h: 6) at {x: 20, y: 0, z: 0}\n}\ncheck meshes(p.g, r.g)\n";
     let m = evaluate(ring);
     assert_eq!(m.errors(), 0, "{}", shown(&m, ring));
     assert_eq!(check(&m, 0).0, Some(true), "{}", check(&m, 0).1);
     // A gear on a rack.
-    let rack = "part r {\n  t = rack(teeth: 10, module: 2, h: 8)\n}\npart p {\n  g = gear(teeth: 15, module: 2, h: 8) at {x: 0, y: 15, z: 0}\n}\ncheck meshes(p.g, r.t)\n";
+    let rack = "part r material PLA {\n  t = rack(teeth: 10, module: 2, h: 8)\n}\npart p material PLA {\n  g = gear(teeth: 15, module: 2, h: 8) at {x: 0, y: 15, z: 0}\n}\ncheck meshes(p.g, r.t)\n";
     let m = evaluate(rack);
     // Tooth on tooth as written: the check finds the turn that clears, and with it the pair meshes.
     let (p, d) = check(&m, 0);
@@ -147,7 +147,7 @@ fn gears_mesh_or_say_why_not() {
 #[test]
 fn bevels_and_worms_mesh() {
     // Two 20-tooth bevels at right angles: apexes at 20 mm up each axis.
-    let src = "part a {\n  g = bevel_gear(teeth: 20, module: 2, mate: 20, face: 8)\n}\npart b {\n  g = bevel_gear(teeth: 20, module: 2, mate: 20, face: 8) at {x: -20, y: 0, z: 20} along +x spin 9\n}\ncheck meshes(a.g, b.g)\n";
+    let src = "part a material PLA {\n  g = bevel_gear(teeth: 20, module: 2, mate: 20, face: 8)\n}\npart b material PLA {\n  g = bevel_gear(teeth: 20, module: 2, mate: 20, face: 8) at {x: -20, y: 0, z: 20} along +x spin 9\n}\ncheck meshes(a.g, b.g)\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", shown(&m, src));
     assert_eq!(check(&m, 0).0, Some(true), "{}", check(&m, 0).1);
@@ -160,7 +160,7 @@ fn bevels_and_worms_mesh() {
     assert_eq!(check(&m, 0).0, Some(false), "{}", check(&m, 0).1);
     assert!(check(&m, 0).1.contains("apexes are 2 mm apart"), "{}", check(&m, 0).1);
     // A worm along x under a 30-tooth wheel; the wheel's numbers come from the worm's note.
-    let worm = "part w {\n  s = worm(module: 1.5, d: 16, l: 30) at {x: -15, y: 0, z: 0} along +x\n}\npart wheel {\n  g = gear(teeth: 30, module: 1.4935, h: 6, helix: 5.36 deg) at {x: 0, y: -3, z: 30.5} along +y spin -0.3\n}\ncheck meshes(wheel.g, w.s)\n";
+    let worm = "part w material PLA {\n  s = worm(module: 1.5, d: 16, l: 30) at {x: -15, y: 0, z: 0} along +x\n}\npart wheel material PLA {\n  g = gear(teeth: 30, module: 1.4935, h: 6, helix: 5.36 deg) at {x: 0, y: -3, z: 30.5} along +y spin -0.3\n}\ncheck meshes(wheel.g, w.s)\n";
     let t = Instant::now();
     let m = evaluate(worm);
     eprintln!("worm pair built in {} ms", t.elapsed().as_millis());
@@ -179,13 +179,13 @@ fn bevels_and_worms_mesh() {
 /// Refusals with a fix that builds.
 #[test]
 fn gear_refusals_have_fixes_that_build() {
-    let m = evaluate("part a {\n  g = bevel_gear(teeth: 20, module: 2, face: 8)\n}\n");
+    let m = evaluate("part a material PLA {\n  g = bevel_gear(teeth: 20, module: 2, face: 8)\n}\n");
     let d = m.diags.iter().find(|d| d.code == "E0682").expect("E0682");
     let fix = d.fix.clone().unwrap();
     let line = fix.split('`').nth(1).unwrap();
-    let m2 = evaluate(&format!("part a {{\n  g = {line}\n}}\n"));
+    let m2 = evaluate(&format!("part a material PLA {{\n  g = {line}\n}}\n"));
     assert_eq!(m2.errors(), 0, "{line}: {:?}", m2.diags);
-    let m = evaluate("part a {\n  g = gear(teeth: 20, module: 2, h: 8, helix: 60 deg)\n}\n");
+    let m = evaluate("part a material PLA {\n  g = gear(teeth: 20, module: 2, h: 8, helix: 60 deg)\n}\n");
     assert!(codes(&m).contains(&"E0681"), "{:?}", codes(&m));
 }
 
@@ -220,17 +220,17 @@ fn compression_spring_rate_and_travel() {
     assert_eq!(m2.errors(), 0, "{again}\n{}", shown(&m2, &again));
     assert!(!codes(&m2).contains(&"W0680"), "{again}\n{}", shown(&m2, &again));
     // Coils closer than the printer's clearance are refused, with a spring that prints.
-    let tight = "part s {\n  sp = spring(d: 12, wire: 1.6, turns: 12, l: 20)\n}\n";
+    let tight = "part s material PLA {\n  sp = spring(d: 12, wire: 1.6, turns: 12, l: 20)\n}\n";
     let m = evaluate(tight);
     let e = m.diags.iter().find(|d| d.code == "E0686").expect("E0686");
     let line = e.fix.clone().unwrap().split('`').nth(1).unwrap().to_string();
-    let m2 = evaluate(&format!("part s {{\n  sp = {line}\n}}\n"));
+    let m2 = evaluate(&format!("part s material PLA {{\n  sp = {line}\n}}\n"));
     assert_eq!(m2.errors(), 0, "{line}");
 }
 
 #[test]
 fn torsion_and_flat_springs() {
-    let src = "part t {\n  sp = torsion_spring(d: 10, wire: 1.5, turns: 4, leg: 12, angle: 60)\n}\npart f {\n  sp = flat_spring(l: 30, w: 14, t: 1.2, h: 6, legs: 6)\n}\n";
+    let src = "part t material PLA {\n  sp = torsion_spring(d: 10, wire: 1.5, turns: 4, leg: 12, angle: 60)\n}\npart f material PLA {\n  sp = flat_spring(l: 30, w: 14, t: 1.2, h: 6, legs: 6)\n}\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", shown(&m, src));
     let mat = ploceus_sim::material::lookup("PLA").unwrap();
@@ -320,7 +320,7 @@ fn flexure_reports_stiffness() {
 fn print_in_place_pin() {
     // A knuckle on its side: the pin out of the block's +x side through the arm's bore, both
     // standing on the bed.
-    let src = "part base {\n  block = box(10, 20, h: 10)\n  pin = add pin_joint(d: 5, l: 4) on block.side(+x) at {z: 5}\n}\npart arm {\n  bar = box(x: 4, y: 12, z: 10) at {x: 7.3, y: 0, z: 0}\n  bore = cut pin_joint(d: 5, l: 4) on bar.side(-x) at {z: 5}\n}\n";
+    let src = "part base material PLA {\n  block = box(10, 20, h: 10)\n  pin = add pin_joint(d: 5, l: 4) on block.side(+x) at {z: 5}\n}\npart arm material PLA {\n  bar = box(x: 4, y: 12, z: 10) at {x: 7.3, y: 0, z: 0}\n  bore = cut pin_joint(d: 5, l: 4) on bar.side(-x) at {z: 5}\n}\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", shown(&m, src));
     let n = note(&m, "print in place: pin `base.pin` turns in `arm.bore`");
@@ -344,7 +344,7 @@ fn print_in_place_pin() {
 
 #[test]
 fn side_loaded_nut_trap_runs_to_the_edge() {
-    let src = "part block {\n  b = box(30, 20, h: 12)\n  trap = cut nut_trap(M3, side_load: +x, roof: 3) on b.top\n  hole = cut hole(M3 clearance) on b.bottom through\n}\n";
+    let src = "part block material PLA {\n  b = box(30, 20, h: 12)\n  trap = cut nut_trap(M3, side_load: +x, roof: 3) on b.top\n  hole = cut hole(M3 clearance) on b.bottom through\n}\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", shown(&m, src));
     let pm = m.parts.iter().find(|p| p.name == "block").unwrap();
@@ -354,10 +354,10 @@ fn side_loaded_nut_trap_runs_to_the_edge() {
     assert!((hi.z - 9.0).abs() < 1e-6 && (lo.z - (9.0 - 2.7)).abs() < 1e-6, "{lo:?} {hi:?}");
     assert!((hi.y - lo.y - 5.8).abs() < 1e-6, "{lo:?} {hi:?}");
     // A roof with no way in is refused with a fix that builds.
-    let m = evaluate("part block {\n  b = box(30, 20, h: 12)\n  trap = cut nut_trap(M3, roof: 3) on b.top\n}\n");
+    let m = evaluate("part block material PLA {\n  b = box(30, 20, h: 12)\n  trap = cut nut_trap(M3, roof: 3) on b.top\n}\n");
     let e = m.diags.iter().find(|d| d.code == "E0691").expect("E0691");
     let line = e.fix.clone().unwrap().split('`').nth(1).unwrap().to_string();
-    let m2 = evaluate(&format!("part block {{\n  b = box(30, 20, h: 12)\n  trap = cut {line} on b.top\n}}\n"));
+    let m2 = evaluate(&format!("part block material PLA {{\n  b = box(30, 20, h: 12)\n  trap = cut {line} on b.top\n}}\n"));
     assert_eq!(m2.errors(), 0, "{line}");
 }
 
@@ -367,7 +367,7 @@ fn side_loaded_nut_trap_runs_to_the_edge() {
 /// core being the inside deeper than the skin.
 #[test]
 fn gyroid_core_volume() {
-    let src = "part brick {\n  b = box(40, 40, h: 40)\n  core = cut gyroid(cell: 10, wall: 1, skin: 2)\n}\n";
+    let src = "part brick material PLA {\n  b = box(40, 40, h: 40)\n  core = cut gyroid(cell: 10, wall: 1, skin: 2)\n}\n";
     let slow = timing::starved();
     let t = Instant::now();
     let m = evaluate(src);
@@ -388,7 +388,7 @@ fn gyroid_core_volume() {
 /// closed (every edge shared by two triangles), and its volume the printed volume.
 #[test]
 fn cored_part_exports_a_closed_mesh() {
-    let src = "part brick {\n  b = box(30, 30, h: 30)\n  core = cut lattice(cell: 6, strut: 1.2, skin: 2)\n}\n";
+    let src = "part brick material PLA {\n  b = box(30, 30, h: 30)\n  core = cut lattice(cell: 6, strut: 1.2, skin: 2)\n}\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", shown(&m, src));
     let pm = m.parts.iter().find(|p| p.name == "brick").unwrap();
@@ -416,7 +416,7 @@ fn cored_part_exports_a_closed_mesh() {
 
 // ----------------------------------------------------------------------------- captive nuts
 
-const NUT_SRC: &str = "part base {\n  b = box(30, 20, h: 12)\n  hole = cut hole(M3 clearance) on b.top through\n  trap = cut nut_trap(M3, side_load: +x, roof: 4) on b.top\n}\npart lid {\n  plate = box(30, 20, h: 3) on base.b.top\n  screw = cut hole(M3 clearance) on plate.top through\n}\nhardware M3x12 socket x1 at lid.screw nut: base.trap\n";
+const NUT_SRC: &str = "part base material PLA {\n  b = box(30, 20, h: 12)\n  hole = cut hole(M3 clearance) on b.top through\n  trap = cut nut_trap(M3, side_load: +x, roof: 4) on b.top\n}\npart lid material PLA {\n  plate = box(30, 20, h: 3) on base.b.top\n  screw = cut hole(M3 clearance) on plate.top through\n}\nhardware M3x12 socket x1 at lid.screw nut: base.trap\n";
 
 /// `nut:` matches each screw with the trap on its axis and says where the nut sits; a screw
 /// too short to pass through it warns with a length that does.
@@ -448,7 +448,7 @@ fn screws_into_captive_nuts() {
 /// A nut in a pocket open toward the screw's head is pulled out by tightening.
 #[test]
 fn nut_pocket_open_toward_the_head() {
-    let src = "part base {\n  b = box(30, 20, h: 12)\n  hole = cut hole(M3 clearance) on b.top through\n  nut = cut hex(M3 nut) on b.top\n}\npart lid {\n  plate = box(30, 20, h: 3) on base.b.top\n  screw = cut hole(M3 clearance) on plate.top through\n}\nhardware M3x16 socket x1 at lid.screw nut: base.nut\n";
+    let src = "part base material PLA {\n  b = box(30, 20, h: 12)\n  hole = cut hole(M3 clearance) on b.top through\n  nut = cut hex(M3 nut) on b.top\n}\npart lid material PLA {\n  plate = box(30, 20, h: 3) on base.b.top\n  screw = cut hole(M3 clearance) on plate.top through\n}\nhardware M3x16 socket x1 at lid.screw nut: base.nut\n";
     let m = evaluate(src);
     assert!(m.diags.iter().any(|d| d.code == "W0584" && d.message.contains("tightening pulls it out")), "{}", shown(&m, src));
     // Opened on the far face, it holds.
@@ -462,7 +462,7 @@ fn nut_pocket_open_toward_the_head() {
 /// and the note says the two moves.
 #[test]
 fn slides_then_lifts_out() {
-    let src = "part base {\n  b = box(40, 20, h: 10)\n  channel = cut box(x: 30, y: 12, z: 6) at {x: 0, y: 0, z: 2}\n  mouth = cut box(x: 12, y: 12, z: 3) at {x: 7, y: 0, z: 7}\n}\npart slider {\n  s = box(x: 6, y: 8, z: 4) at {x: -8, y: 0, z: 3}\n}\n";
+    let src = "part base material PLA {\n  b = box(40, 20, h: 10)\n  channel = cut box(x: 30, y: 12, z: 6) at {x: 0, y: 0, z: 2}\n  mouth = cut box(x: 12, y: 12, z: 3) at {x: 7, y: 0, z: 7}\n}\npart slider material PLA {\n  s = box(x: 6, y: 8, z: 4) at {x: -8, y: 0, z: 3}\n}\n";
     let m = evaluate(src);
     assert!(!codes(&m).contains(&"W0577"), "{}", shown(&m, src));
     let n = note(&m, "comes apart: `slider` comes off `base` in two moves");
@@ -542,7 +542,7 @@ fn nut_trap_roof_through_the_far_face_is_refused() {
     let m2 = evaluate(&fixed);
     assert_eq!(m2.errors(), 0, "{fixed}\n{}", shown(&m2, &fixed));
     // A trap with no hole under it still runs its slot out to the edge.
-    let plain = "part block {\n  b = box(30, 20, h: 12)\n  trap = cut nut_trap(M3, side_load: -x, roof: 3) on b.top\n}\n";
+    let plain = "part block material PLA {\n  b = box(30, 20, h: 12)\n  trap = cut nut_trap(M3, side_load: -x, roof: 3) on b.top\n}\n";
     let m = evaluate(plain);
     let pm = m.parts.iter().find(|p| p.name == "block").unwrap();
     let (lo, _) = pm.features.iter().find(|f| f.name == "trap").unwrap().extent.unwrap();
@@ -553,10 +553,10 @@ fn nut_trap_roof_through_the_far_face_is_refused() {
 /// loaded from their own sides, no warning.
 #[test]
 fn nut_slots_through_each_other_warn() {
-    let src = "part base {\n  b = box(60, 40, h: 10)\n  traps = cut nut_trap(M3, side_load: +y, roof: 3) on b.top at [{x: 20, y: -12}, {x: 20, y: 12}]\n}\n";
+    let src = "part base material PLA {\n  b = box(60, 40, h: 10)\n  traps = cut nut_trap(M3, side_load: +y, roof: 3) on b.top at [{x: 20, y: -12}, {x: 20, y: 12}]\n}\n";
     let m = evaluate(src);
     assert!(m.diags.iter().any(|d| d.code == "W0686" && d.fix.as_ref().unwrap().contains("side_load: -y")), "{}", shown(&m, src));
-    let split = "part base {\n  b = box(60, 40, h: 10)\n  near = cut nut_trap(M3, side_load: +y, roof: 3) on b.top at {x: 20, y: 12}\n  far = cut nut_trap(M3, side_load: -y, roof: 3) on b.top at {x: 20, y: -12}\n}\n";
+    let split = "part base material PLA {\n  b = box(60, 40, h: 10)\n  near = cut nut_trap(M3, side_load: +y, roof: 3) on b.top at {x: 20, y: 12}\n  far = cut nut_trap(M3, side_load: -y, roof: 3) on b.top at {x: 20, y: -12}\n}\n";
     let m = evaluate(split);
     assert!(!codes(&m).contains(&"W0686"), "{}", shown(&m, split));
 }
@@ -565,7 +565,7 @@ fn nut_slots_through_each_other_warn() {
 /// it the pair meshes.
 #[test]
 fn bevel_apex_fix_builds() {
-    let src = "part a {\n  g = bevel_gear(teeth: 15, module: 2, mate: 30, face: 6) spin 12\n}\npart b {\n  g = bevel_gear(teeth: 30, module: 2, mate: 15, face: 6) at {x: -30, y: 0, z: 15} along +x\n}\ncheck meshes(a.g, b.g)\n";
+    let src = "part a material PLA {\n  g = bevel_gear(teeth: 15, module: 2, mate: 30, face: 6) spin 12\n}\npart b material PLA {\n  g = bevel_gear(teeth: 30, module: 2, mate: 15, face: 6) at {x: -30, y: 0, z: 15} along +x\n}\ncheck meshes(a.g, b.g)\n";
     let m = evaluate(src);
     let (p, d) = check(&m, 0);
     assert_eq!(p, Some(false), "{d}");
@@ -580,7 +580,7 @@ fn bevel_apex_fix_builds() {
 /// printed teeth some, and those centres pass.
 #[test]
 fn ring_pair_centre_distance_direction() {
-    let src = "part r {\n  g = ring_gear(teeth: 48, module: 1, h: 6)\n}\npart p {\n  g = gear(teeth: 12, module: 1, h: 6) at {x: 0, y: Y, z: 0}\n}\ncheck meshes(p.g, r.g)\n";
+    let src = "part r material PLA {\n  g = ring_gear(teeth: 48, module: 1, h: 6)\n}\npart p material PLA {\n  g = gear(teeth: 12, module: 1, h: 6) at {x: 0, y: Y, z: 0}\n}\ncheck meshes(p.g, r.g)\n";
     let m = evaluate(&src.replace("Y", "18.2"));
     let (p, d) = check(&m, 0);
     assert_eq!(p, Some(false), "{d}");

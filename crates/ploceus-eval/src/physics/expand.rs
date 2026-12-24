@@ -119,20 +119,25 @@ pub(crate) fn check(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
     }
     let (a, b) = (cx.part_arg(pos[0])?, cx.part_arg(pos[1])?);
     let (t_low, t_high) = temp_range(cx, pos[2])?;
-    let (ma, ga) = super::thermal_material(cx, a);
-    let (mb, gb) = super::thermal_material(cx, b);
+    let (ma, ga) = super::thermal_material(cx, a)?;
+    let (mb, gb) = super::thermal_material(cx, b)?;
+    for (m, i) in [(&ma, a), (&mb, b)] {
+        if !m.cte.is_finite() {
+            return Err(super::lacks(super::made_of(&cx.ev.parts[i])?.0, "expansion", "23.6e-6"));
+        }
+    }
     let mut assumed = Vec::new();
     for (g, i) in [(ga, a), (gb, b)] {
         if g {
-            assumed.push(format!("`{}` is PLA (no material given)", cx.ev.parts[i].name));
+            assumed.push(format!("`{}` is PLA (it does not say)", cx.ev.parts[i].name));
         }
     }
     let assumed = if assumed.is_empty() { String::new() } else { format!("; assumes {}", assumed.join(", ")) };
     // Past a plastic's glass transition the part itself goes soft: no fit holds its size there.
     let mut soft = Vec::new();
-    for (m, i) in [(ma, a), (mb, b)] {
+    for (m, i) in [(&ma, a), (&mb, b)] {
         if let Some((lim, what)) = ploceus_sim::softening::softening_limit(m, ploceus_sim::softening::Load::None) {
-            if t_high > lim {
+            if m.hdt_045_c.is_some() && t_high > lim {
                 soft.push(format!(
                     "`{}` ({}) goes soft at {} °C, its {what}, below the {} °C top of the range: it creeps and deforms, so the fit is not kept; keep the range under {} °C or make `{}` of a material that takes the heat (`check keeps_shape({}, in: …)` names some)",
                     cx.ev.parts[i].name, m.name, trim(lim), trim(t_high), trim(lim), cx.ev.parts[i].name, cx.ev.parts[i].name
@@ -165,19 +170,19 @@ pub(crate) fn check(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
             Some(s) => (s.max(0.0), "the screw holes' play"),
             None => (0.1, "0.1 mm of play assumed (no screw holes)"),
         };
-        let r = span(&format!("{} on {}", cx.ev.parts[a].name, cx.ev.parts[b].name), length, ma, mb, 20.0, t_low, t_high, slack);
+        let r = span(&format!("{} on {}", cx.ev.parts[a].name, cx.ev.parts[b].name), length, &ma, &mb, 20.0, t_low, t_high, slack);
         let line = match &soft { Some(w) => format!("{}; FAIL: {w}", r.line), None => r.line.clone() };
         return Ok(Answer::Verdict(r.ok && soft.is_none(), format!("no round fit between them; as a span fixed at both ends over {} mm with {play}: {line} [{tier}{assumed}]", trim(length.round()))));
     }
     let mut pass = true;
     let mut lines = Vec::new();
     for (sh, ho, sp, hp, len, mid) in &found {
-        let (msh, mho) = if *sp == a { (ma, mb) } else { (mb, ma) };
+        let (msh, mho) = if *sp == a { (&ma, &mb) } else { (&mb, &ma) };
         let (sd, hd) = (2.0 * sh.r, 2.0 * ho.r);
         let press = hd < sd - 1e-9;
         let intent = if press { FitIntent::Press { min: 0.0, max: None } } else { FitIntent::Clearance { min: 0.0, max: None } };
         let hub = hub_d(cx, *hp, *mid, ho.z, ho.r);
-        let yield_ = cx.ev.parts[*hp].material.as_deref().and_then(crate::matprops::props).map(|p| p.yield_mpa);
+        let yield_ = crate::material::of(&cx.ev.parts[*hp]).filter(|o| !o.assumed).map(|o| o.row.yield_xy);
         let fit = RoundFit { name: format!("{} in {}", sh.name, ho.name), shaft: msh, shaft_d: sd, hole: mho, hole_d: hd, at_c: 20.0, intent, hub_d: hub, length: Some(*len), friction: 0.3, hub_yield_mpa: yield_ };
         let rep = fit.check(t_low, t_high);
         pass &= rep.verdict == FitVerdict::Pass;

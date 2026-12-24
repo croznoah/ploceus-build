@@ -69,8 +69,8 @@ fn close(a: f64, b: f64, tol: f64, what: &str) {
 /// A feature at `at` on the side of `shape`: its foot lies on the side, its axis along the
 /// side's normal; returns the foot.
 fn placed(shape: &str, face: &str, at: &str) -> Vec3 {
-    let base = clean(&format!("part p {{\n  body = {shape}\n}}\n"));
-    let m = clean(&format!("part p {{\n  body = {shape}\n  peg = add cylinder(d: 2, h: 3) on {face} at {at}\n}}\n"));
+    let base = clean(&format!("part p material PLA {{\n  body = {shape}\n}}\n"));
+    let m = clean(&format!("part p material PLA {{\n  body = {shape}\n  peg = add cylinder(d: 2, h: 3) on {face} at {at}\n}}\n"));
     let (p, z) = foot(body(&m), "peg", 3.0);
     let (q, n) = on_side(body(&base), p);
     assert!(p.distance(q) < 1e-6, "{at}: foot {p:?} is {} off the face", p.distance(q));
@@ -101,7 +101,7 @@ fn spots_on_a_revolved_spline() {
     // Three: the nearest point of the face, square below the point.
     let at = v3(-10.0, -30.0, 10.0);
     let p = placed(VASE, "body.side(2)", "{x: -10, y: -30, z: 10}");
-    let (_, n) = on_side(&body(&clean(&format!("part p {{\n  body = {VASE}\n}}\n"))).clone(), p);
+    let (_, n) = on_side(&body(&clean(&format!("part p material PLA {{\n  body = {VASE}\n}}\n"))).clone(), p);
     assert!((at - p).cross(n).length() < 1e-6 * (at - p).length(), "the point is square out from its spot");
     // No `at`: the middle of the face, half way up at angle 0.
     placed(VASE, "body.side(2)", "{angle: 0}");
@@ -122,7 +122,7 @@ fn spots_on_a_smooth_loft() {
 fn organic_details() {
     // Eyes, a nose and an ear on a revolved spline head; a knob and a dimple on a loft.
     let m = clean(&format!(
-        "part cat {{\n  body = {VASE}\n  eyes = add sphere(d: 8) on body.side(2) at {{angle: -20, z: 45}}, {{angle: 20, z: 45}}\n  nose = cut sphere(d: 4) on body.side(2) at {{angle: 0, z: 38}}\n  ear = add cone(d1: 10, d2: 2, h: 8) on body.side(2) at {{angle: 0, z: 60}}\n}}\n"
+        "part cat material PLA {{\n  body = {VASE}\n  eyes = add sphere(d: 8) on body.side(2) at {{angle: -20, z: 45}}, {{angle: 20, z: 45}}\n  nose = cut sphere(d: 4) on body.side(2) at {{angle: 0, z: 38}}\n  ear = add cone(d1: 10, d2: 2, h: 8) on body.side(2) at {{angle: 0, z: 60}}\n}}\n"
     ));
     let b = body(&m);
     // The ear stands where it was asked even after the nose cut the seam at angle 0.
@@ -130,20 +130,20 @@ fn organic_details() {
     assert!(p.x > 10.0 && p.y.abs() < 1e-6, "ear at {p:?}");
     // An eye centred on the face: the add and the cut of the same ball agree with its volume.
     let at = "on body.side(2) at {angle: 70, z: 30}";
-    let v = |op: &str| ploceus_kernel::mass_props(body(&clean(&format!("part p {{\n  body = {VASE}\n  e = {op} sphere(d: 9) {at}\n}}\n")))).volume;
+    let v = |op: &str| ploceus_kernel::mass_props(body(&clean(&format!("part p material PLA {{\n  body = {VASE}\n  e = {op} sphere(d: 9) {at}\n}}\n")))).volume;
     let ball = 4.0 / 3.0 * std::f64::consts::PI * 4.5f64.powi(3);
     close(v("add") - ball, v("cut"), 1e-6 * v("cut"), "add - ball = cut");
-    let m = clean(&format!("part p {{\n  body = {PEBBLE}\n  knob = add sphere(d: 12) on body.side at {{angle: 90, z: 20}}\n  dent = cut cylinder(d: 6, depth: 2) on body.side at {{y: -20}}\n}}\n"));
+    let m = clean(&format!("part p material PLA {{\n  body = {PEBBLE}\n  knob = add sphere(d: 12) on body.side at {{angle: 90, z: 20}}\n  dent = cut cylinder(d: 6, depth: 2) on body.side at {{y: -20}}\n}}\n"));
     assert!(ploceus_kernel::mass_props(body(&m)).volume > 0.0);
     // On a fillet's rolling-ball face: a vent through the round.
-    clean("part p {\n  body = box(40, 30, h: 20)\n  r = fillet body.top.edges(along: x) 6\n  vent = cut cylinder(d: 2) on r.face at {x: 5, y: 12} through wall\n}\n");
+    clean("part p material PLA {\n  body = box(40, 30, h: 20)\n  r = fillet body.top.edges(along: x) 6\n  vent = cut cylinder(d: 2) on r.face at {x: 5, y: 12} through wall\n}\n");
 }
 
 #[test]
 fn refusals_say_where_the_face_is() {
-    fails_with(&format!("part p {{\n  body = {VASE}\n  e = add sphere(d: 4) on body.side(2) at {{x: 200, z: 30}}\n}}\n"), "E0536", "the face spans");
-    fails_with(&format!("part p {{\n  body = {VASE}\n  e = add sphere(d: 4) on body.side(2) at {{lat: 30}}\n}}\n"), "E0535", "x, y, z");
-    fails_with(&format!("part p {{\n  body = {VASE}\n  e = add sphere(d: 4) on body.side(2) at {{angle: 10, x: 3}}\n}}\n"), "E0537", "not both");
-    fails_with(&format!("part p {{\n  body = {VASE}\n  e = cut pocket(inset: 2, depth: 2) on body.side(2)\n}}\n"), "E0534", "pocket");
-    fails_with(&format!("part p {{\n  body = {VASE}\n  e = add box(5, 5, h: 3) on body.top up_to body.side(2)\n}}\n"), "E0516", "flat face");
+    fails_with(&format!("part p material PLA {{\n  body = {VASE}\n  e = add sphere(d: 4) on body.side(2) at {{x: 200, z: 30}}\n}}\n"), "E0536", "the face spans");
+    fails_with(&format!("part p material PLA {{\n  body = {VASE}\n  e = add sphere(d: 4) on body.side(2) at {{lat: 30}}\n}}\n"), "E0535", "x, y, z");
+    fails_with(&format!("part p material PLA {{\n  body = {VASE}\n  e = add sphere(d: 4) on body.side(2) at {{angle: 10, x: 3}}\n}}\n"), "E0537", "not both");
+    fails_with(&format!("part p material PLA {{\n  body = {VASE}\n  e = cut pocket(inset: 2, depth: 2) on body.side(2)\n}}\n"), "E0534", "pocket");
+    fails_with(&format!("part p material PLA {{\n  body = {VASE}\n  e = add box(5, 5, h: 3) on body.top up_to body.side(2)\n}}\n"), "E0516", "flat face");
 }

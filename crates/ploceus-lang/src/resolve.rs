@@ -134,6 +134,22 @@ pub fn resolve_with(file: &File, outside: &Outside) -> Vec<Diag> {
                     }
                 }
             }
+            Item::Weld { a, b, size, on, .. } => {
+                for v in [Some(a), Some(b), size.as_ref(), on.as_ref()].into_iter().flatten() {
+                    check_expr(v, &values, &globals, &mut diags, None);
+                }
+            }
+            Item::Precise { of, word, value, .. } => {
+                // (The faces a length is between are the arguments of a call, `distance(a, b)`.)
+                if let ExprKind::Call { args, .. } = &of.kind {
+                    args.iter().filter(|a| matches!(a.value.kind, ExprKind::Name(_))).for_each(|a| check_expr(&a.value, &values, &globals, &mut diags, None));
+                }
+                // (`general fine`: a class, not a value.)
+                let value = value.as_ref().filter(|_| word.as_ref().is_none_or(|w| w.name != "general"));
+                for v in [Some(of), value].into_iter().flatten() {
+                    check_expr(v, &values, &globals, &mut diags, None);
+                }
+            }
             // Names inside a sketch are its own points: checked when it is solved.
             Item::Sketch { name, .. } => define(&mut values, &globals, name, &mut diags, &used),
             Item::Design { .. } | Item::Accept { .. } => {}

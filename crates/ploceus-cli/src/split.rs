@@ -343,12 +343,12 @@ fn plan(src: &str, file: &File) -> Result<Vec<(String, String)>, String> {
     }
     for (i, it) in items.iter().enumerate() {
         match it {
-            Item::Design { .. } | Item::Assembly { .. } | Item::Hardware { .. } | Item::Use { .. } => dest[i] = Some(Dest::Design),
+            Item::Design { .. } | Item::Assembly { .. } | Item::Hardware { .. } | Item::Weld { .. } | Item::Use { .. } => dest[i] = Some(Dest::Design),
             // The loads, the printer, how it is mounted and what is accepted are the whole
             // design's, and so are the checks that read the loads.
             Item::Loads { .. } | Item::Settings { .. } | Item::Accept { .. } => dest[i] = Some(Dest::Design),
             Item::Check { expr, .. } if ploceus_eval::reads_loads(expr) => dest[i] = Some(Dest::Design),
-            Item::Check { .. } => {
+            Item::Check { .. } | Item::Precise { .. } => {
                 let gs: BTreeSet<usize> = names_parts[i].iter().map(|&k| group[k]).collect();
                 dest[i] = Some(if gs.len() == 1 { Dest::Group(*gs.iter().next().unwrap()) } else { Dest::Design });
             }
@@ -661,7 +661,7 @@ mod tests {
     /// A `require` on a param that only one part reads goes with that part, and the param with it.
     #[test]
     fn a_require_follows_its_param() {
-        let src = "design t\nparam w = 20 in 10..40\nparam t = 2 in 1..4\npart a { body = box(w, w, h: 5) }\npart b { body = plate(10, 10, t: t) on a.body.top }\nrequire t >= 1.5\n";
+        let src = "design t\nparam w = 20 in 10..40\nparam t = 2 in 1..4\npart a material PLA { body = box(w, w, h: 5) }\npart b material PLA { body = plate(10, 10, t: t) on a.body.top }\nrequire t >= 1.5\n";
         let d = folder("req", src);
         run(d.join("design.weave").to_str().unwrap(), true, &mut String::new()).unwrap();
         let b = std::fs::read_to_string(d.join("parts/b.weave")).unwrap();

@@ -1,5 +1,5 @@
 design standoff
-part standoff {
+part standoff material PLA {
   body = cylinder(d: 8, h: 15)
   bore = cut hole(M3 clearance) on body.top through
 }

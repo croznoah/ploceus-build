@@ -80,6 +80,10 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         }
         if let Some(mat) = &p.material {
             tags.push(mat.clone());
+            // (How it is made, where it is not printed or the design says so.)
+            if let Some(o) = p.of.filter(|o| !p.reference && (p.made.is_some() || o.made != crate::material::Made::Printed)) {
+                tags.push(o.made.word().to_string());
+            }
         }
         let tags = if tags.is_empty() { String::new() } else { format!(" ({})", tags.join(", ")) };
         let shape = match &p.body {
@@ -203,6 +207,8 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         o.push('\n');
     }
     o += &crate::loads::digest_lines(m);
+    o += &crate::welds::digest_lines(m);
+    o += &crate::precision::digest_lines(m);
     o += &crate::variant::digest_lines(m, src);
     if !m.diags.is_empty() {
         o += "\nproblems\n";
@@ -326,10 +332,11 @@ pub fn json(m: &Model) -> String {
                 .collect();
             let from = m.part_file(i).map(|f| format!(",\"file\":{}", s(f))).unwrap_or_default();
             format!(
-                "{{\"name\":{}{from},\"reference\":{},\"material\":{},{},\"features\":[{}]}}",
+                "{{\"name\":{}{from},\"reference\":{},\"material\":{},\"made\":{},{},\"features\":[{}]}}",
                 s(&p.name),
                 p.reference,
                 p.material.as_deref().map_or("null".into(), s),
+                crate::material::of(p).filter(|_| !p.reference).map_or("null".into(), |o| s(o.made.word())),
                 geo,
                 feats.join(",")
             )

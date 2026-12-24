@@ -17,7 +17,7 @@ let odd   = i % 2                          // remainder (inside a `for i in …`
 let peg(d, h: 6) = cylinder(d: d, h: h)    // a function of your own: `pin = add peg(4) at …`, `peg(4, h: 9)`
 
 part box material PETG { ... features ... }
-part lid { ... }
+part lid material PETG { ... }
 
 check single_solid(box, lid)               // each part is one piece
 check fits_bed(box, lid, bed: size(220, 220, 250))
@@ -69,7 +69,7 @@ Write items in this order: `design`, `printer`, `param`, `let`, `part`, then loa
 - One value or another: `param depth = if lid > 3 then 12 else 8`, anywhere a value goes (`if a > b then x else if … then … else y`); only the one taken is worked out.
 - How high a face lies: `body.top.z` (`.x`, `.y` on faces across those axes; a level face only), as in `at {z: base.top.z + 4}`.
 - Points from a formula: `[for i in 0..8: [i * 5, 3 * sin(i * 45)]]` is a list with one item for each whole number, **both ends included** (here 9 points). Two at once, for a field of points: `[for i in 0..2, j in 0..3: {x: i * 20, y: j * 15}]`. It works wherever a list does, and mixes with written items: `polygon([[0, 0], for i in 0..8: [i * 5, 10 + sin(i * 45)], [40, 0]], h: 4)`, `at [for i in 0..5: {x: i * 8, y: i * i}]`. For a closed outline round a circle stop one short: `spline([for i in 0..23: [20 * cos(i * 15), 20 * sin(i * 15)]], h: 5)`. The ends can be params (`0..n`). To go backwards, subtract: `for i in 0..n: [n - i, 0]`. Use this instead of working coordinates out elsewhere and pasting them, so the params still change the shape.
-- **The same lines for each number**: `for i in 1..8 { … }` round whole lines writes them once per number (both ends included; a single line can follow a colon: `for i in 1..3: rib[i] = add …`), at the top level, inside a part and inside `assembly`. A name with the number in brackets is one name for each: `part blade[i] { … }` makes `blade1` to `blade8`, and `blade[3]` names one of them anywhere. In quotes, `"{i}"` is the number:
+- **The same lines for each number**: `for i in 1..8 { … }` round whole lines writes them once per number (both ends included; a single line can follow a colon: `for i in 1..3: rib[i] = add …`), at the top level, inside a part and inside `assembly`. A name with the number in brackets is one name for each: `part blade[i] material PETG { … }` makes `blade1` to `blade8`, and `blade[3]` names one of them anywhere. In quotes, `"{i}"` is the number:
 
 ```
 for i in 1..3 {
@@ -121,7 +121,7 @@ load 5 N at clip.tip cycles: 10000 for: 1 year   // comes and goes; stays on (fa
 
 Faces are named as anywhere else (`part.feature.face`; `part.feature` is all its faces); a point `{x, y, z}` is put on the nearest part's surface. `fixed` and `gravity` lines outside a `loadcase` hold in every case; other lines outside one make the case `main`. The digest's `loads` block lists each case with each load's point or face area, its direction and what the loads add up to.
 
-Every build solves them: a `structural:` note per loaded, held part and case gives deflection, peak stress and safety factor, which model answered (a beam, plate or pressure vessel found from the shape, in milliseconds; or FEA), its assumptions and the print orientation it read; a `stress concentration:` note or W0644 names a sharp inside corner where the section steps and the fillet that brings it down. Strength depends on how it is printed: `part hook print: -z { … }` says which side is down (default: as modelled, -z; `print: auto` picks one), and pulling across the layers is weaker. A part is taken as solid until `printer { infill: 15, walls: 2 }` says otherwise: then its walls and that infill carry the load, and more walls help more than more infill. Gyroid or lattice cores are not in the numbers, so leave margin.
+Every build solves them: a `structural:` note per loaded, held part and case gives deflection, peak stress and safety factor, which model answered (a beam, plate or pressure vessel found from the shape, in milliseconds; or FEA), its assumptions and the print orientation it read; a `stress concentration:` note or W0644 names a sharp inside corner where the section steps and the fillet that brings it down. Strength depends on how it is printed: `part hook material PETG print: -z { … }` says which side is down (default: as modelled, -z; `print: auto` picks one), and pulling across the layers is weaker. A part is taken as solid until `printer { infill: 15, walls: 2 }` says otherwise: then its walls and that infill carry the load, and more walls help more than more infill. Gyroid or lattice cores are not in the numbers, so leave margin.
 
 ```
 check deflection(bracket, at: bracket.lip.top) <= 1 mm
@@ -139,7 +139,7 @@ check assembly_safety(arm) >= 2                     // with the parts it is scre
 check spare_material(bracket) <= 0.3                // what carries nothing, and holes that take it away
 ```
 
-Shaking at a motor's speed (`natural_frequency`, `resonance_gap`), strength when hot (`heat_safety`) and arms or TPU that bend far (`flex_force`, `flex_strain`) are in `ploceus-sims`.
+Shaking by a motor, a fan or a ride (`natural_frequency`, `resonance_gap`, `shake_safety`), strength when hot (`heat_safety`) and arms or TPU that bend far (`flex_force`, `flex_strain`) are in `ploceus-sims`.
 
 Each says which tier answered. FEA runs when the part is not a clean beam, plate or vessel, or the fast answer is within 30% of the limit, and is cached (the next build with the same shape and loads is instant); a check it cannot answer quickly gets a finer run by itself. `fine: true` asks for up to 20 s. Small details too fine to solve (lettering, tiny rounds, screw holes, each under 2% of the part) are left out by the build itself, which says so. To choose them yourself: `check safety_factor(cage, ignore: [heads, label]) >= 2` solves the part as if those lines were not written. No simplified copy of the part is needed. A part held only by `rests` stands: it is solved as long as the loads press it down inside its feet, and the build says when they tip it over. When no solve answers, the check is skipped and says what hand formulas give ("at most 40"): that is not proof, so make the shape easier to mesh (fewer tiny faces, no slivers where shapes nearly line up) or say in your reply that it is not proven. A `rests` wall is as stiff as plastic 10 mm thick. A wall bracket is held by its screws and `rests` on the wall: `fixed` on its whole back would let the wall pull, which no wall does. A failed check carries a fix line.
 
@@ -168,18 +168,18 @@ Each `part` is a separate solid, built on its own. Features refer only to faces 
 
 ```
 param height = 30
-part box {
+part box material PETG {
   body  = rounded_box(60, 40, h: height, r: 3)
   walls = shell body.top 2
 }
-part lid {
+part lid material PETG {
   plate = rounded_box(60, 40, h: 2, r: 3) at {x: 0, y: 0, z: height}     // sits on the box
   lip   = add rounded_box(60 - 4.4, 40 - 4.4, h: 3, r: 1) on plate.bottom // drops into the opening, 0.2 mm clearance
 }
-part wheel {
+part wheel material POM {
   body = gear(teeth: 24, module: 1.5, h: 6) at {x: 0, y: 60}
 }
-part pinion {
+part pinion material POM {
   body = gear(teeth: 12, module: 1.5, h: 6) at {x: 1.5 * (12 + 24) / 2, y: 60} spin 180 / 12  // centre distance from the wheel, turned half a tooth so teeth meet gaps
 }
 ```
@@ -195,7 +195,7 @@ part pi reference {
   pcb   = plate(85, 56, t: 1.6) at {x: 0, y: 0, z: floor + standoff}
   holes = cut hole(d: 2.7) on pcb.top at {x: -42.5 + 3.5, y: -24.5}, {x: -42.5 + 61.5, y: -24.5}, {x: -42.5 + 3.5, y: 24.5}, {x: -42.5 + 61.5, y: 24.5} through
 }
-part case {
+part case material PETG {
   body  = rounded_box(93, 64, h: 30, r: 3)
   cav   = cut pocket(inset: 2, depth: 28, r: 1) on body.top
   posts = add cylinder(d: 6, h: standoff) on cav.floor at pi.holes    // points from another part

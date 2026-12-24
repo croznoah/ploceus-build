@@ -55,7 +55,7 @@ fn no_warning_where_nothing_held_has_a_socket() {
 
 #[test]
 fn a_library_device_carries_its_socket_and_it_is_checked() {
-    let stand = "part stand {\n  base = box(90, 60, h: 10)\n  back = add box(90, 8, h: 60) on base.top at {y: 20}\n}\n";
+    let stand = "part stand material PLA {\n  base = box(90, 60, h: 10)\n  back = add box(90, 8, h: 60) on base.top at {y: 20}\n}\n";
     // Modelled by hand: W0549, whose fix names the library part with these sizes.
     let m = ploceus_eval::evaluate(&format!("{stand}part phone reference {{\n  p = box(75, 9, h: 150) at {{x: 0, y: 10, z: 10}}\n}}\n"));
     let d = m.diags.iter().find(|d| d.code == "W0549").expect("hand-made phone flagged");
@@ -65,7 +65,7 @@ fn a_library_device_carries_its_socket_and_it_is_checked() {
     assert!(!m.diags.iter().any(|d| d.code == "W0549"));
     assert!(m.diags.iter().any(|d| d.code == "W0545" && d.message.contains("`phone.usb`") && d.message.contains("`stand`")), "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
     // Raised on a post that leaves the socket open (a plug-sized gap under it): no warning.
-    let m = ploceus_eval::evaluate("part stand {\n  base = box(90, 60, h: 10)\n  back = add box(90, 8, h: 60) on base.top at {y: 20}\n  shelf = add box(90, 14, h: 40) on base.top at {y: 10}\n  gap = cut box(30, 14, h: 40) on base.top at {y: 10}\n}\npart phone reference {\n  p = std.phone(w: 75, h: 150, t: 9) at {x: 0, y: 10, z: 50}\n}\n");
+    let m = ploceus_eval::evaluate("part stand material PLA {\n  base = box(90, 60, h: 10)\n  back = add box(90, 8, h: 60) on base.top at {y: 20}\n  shelf = add box(90, 14, h: 40) on base.top at {y: 10}\n  gap = cut box(30, 14, h: 40) on base.top at {y: 10}\n}\npart phone reference {\n  p = std.phone(w: 75, h: 150, t: 9) at {x: 0, y: 10, z: 50}\n}\n");
     assert!(!m.diags.iter().any(|d| d.code == "W0549"), "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
     // Leaning in the stand, the fix still gives the phone's own sizes, not its tilted box.
     let m = ploceus_eval::evaluate(&format!("{stand}part phone reference {{\n  p = box(75, 9, h: 150) at {{x: 0, y: 10, z: 10}} tilt 20 toward +y\n}}\n"));
@@ -82,7 +82,7 @@ fn a_library_device_carries_its_socket_and_it_is_checked() {
 fn the_fix_keeps_the_way_the_device_is_held() {
     // A tablet held landscape (250 wide, 175 tall), leaning back: the fix keeps it landscape
     // (a portrait `std.tablet(w: 175, h: 250, …)` would change the design it replaces).
-    let src = "part stand {\n  base = box(200, 120, h: 8)\n  back = add box(200, 10, h: 110) on base.top at {y: 10} tilt 20 toward +y\n}\npart ipad reference {\n  slab = box(250, 7, h: 175) at {x: 0, y: -30, z: 8} tilt 20 toward +y\n}\n";
+    let src = "part stand material PLA {\n  base = box(200, 120, h: 8)\n  back = add box(200, 10, h: 110) on base.top at {y: 10} tilt 20 toward +y\n}\npart ipad reference {\n  slab = box(250, 7, h: 175) at {x: 0, y: -30, z: 8} tilt 20 toward +y\n}\n";
     let m = ploceus_eval::evaluate(src);
     let fix = m.diags.iter().find(|d| d.code == "W0549").and_then(|d| d.fix.clone()).expect("held tablet flagged");
     assert!(fix.contains("std.tablet(w: 250, h: 17"), "{fix}");
@@ -91,7 +91,7 @@ fn the_fix_keeps_the_way_the_device_is_held() {
     let m = ploceus_eval::evaluate(&fixed);
     assert!(m.diags.iter().all(|d| d.code != "W0549" && !d.code.starts_with('E')), "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
     // A phone lying flat on a charging pad: thickness upright, so `h` is its long side.
-    let src = "part pad {\n  disc = cylinder(d: 90, h: 10)\n}\npart phone reference {\n  p = box(75, 160, h: 8) at {x: 0, y: 0, z: 10}\n}\n";
+    let src = "part pad material PLA {\n  disc = cylinder(d: 90, h: 10)\n}\npart phone reference {\n  p = box(75, 160, h: 8) at {x: 0, y: 0, z: 10}\n}\n";
     let m = ploceus_eval::evaluate(src);
     let fix = m.diags.iter().find(|d| d.code == "W0549").and_then(|d| d.fix.clone()).expect("phone on a pad flagged");
     assert!(fix.contains("std.phone(w: 75, h: 160, t: 8)") && fix.contains("at {x: 0, y: -80, z: 14} along +y"), "{fix}");

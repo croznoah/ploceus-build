@@ -109,7 +109,7 @@ fn corner_cut(r: f64) -> (f64, f64) {
 #[test]
 fn a_g2_round_on_a_box_edge() {
     for r in [2.0, 5.0] {
-        let m = clean(&format!("part p {{\n  body = box(40, 30, h: 20)\n  r = fillet edges(body.top, body.side(+y)) {r} continuity: G2\n}}\n"));
+        let m = clean(&format!("part p material PLA {{\n  body = box(40, 30, h: 20)\n  r = fillet edges(body.top, body.side(+y)) {r} continuity: G2\n}}\n"));
         let (a, _) = corner_cut(r);
         let want = 40.0 * 30.0 * 20.0 - 40.0 * a;
         assert!((volume(&m) - want).abs() < 1e-6 * want, "r {r}: {} != {want}", volume(&m));
@@ -122,7 +122,7 @@ fn a_g2_round_on_a_box_edge() {
             }
         }
         // The G1 round, for contrast: the ball's 1/r there.
-        let m = clean(&format!("part p {{\n  body = box(40, 30, h: 20)\n  r = fillet edges(body.top, body.side(+y)) {r} continuity: G1\n}}\n"));
+        let m = clean(&format!("part p material PLA {{\n  body = box(40, 30, h: 20)\n  r = fillet edges(body.top, body.side(+y)) {r} continuity: G1\n}}\n"));
         let want = 40.0 * 30.0 * 20.0 - 40.0 * (1.0 - PI / 4.0) * r * r;
         assert!((volume(&m) - want).abs() < 1e-6 * want);
         assert!(m.parts[0].features[1].summary.starts_with("fillet 2") || m.parts[0].features[1].summary.starts_with("fillet 5"));
@@ -133,7 +133,7 @@ fn a_g2_round_on_a_box_edge() {
 fn a_g2_round_on_a_disc() {
     // Round the top rim of a disc: Pappus, the section's area swept round its centroid.
     let (rad, h, r) = (20.0, 10.0, 3.0);
-    let m = clean(&format!("part p {{\n  disc = cylinder(d: {}, h: {h})\n  r = fillet disc.top.edges {r} continuity: G2\n}}\n", 2.0 * rad));
+    let m = clean(&format!("part p material PLA {{\n  disc = cylinder(d: {}, h: {h})\n  r = fillet disc.top.edges {r} continuity: G2\n}}\n", 2.0 * rad));
     let (a, c) = corner_cut(r);
     let want = PI * rad * rad * h - 2.0 * PI * (rad - c) * a;
     assert!((volume(&m) - want).abs() < 1e-6 * want, "{} != {want}", volume(&m));
@@ -152,10 +152,10 @@ const FIGURE: &str = "  neck = cylinder(d: 14, h: 30)\n  head = add sphere(d: 30
 #[test]
 fn a_head_blended_into_its_neck() {
     let centre = Vec3 { x: 0.0, y: 0.0, z: 40.0 };
-    let bare = clean(&format!("part p {{\n{FIGURE}}}\n"));
+    let bare = clean(&format!("part p material PLA {{\n{FIGURE}}}\n"));
     let mut added = Vec::new();
     for (tier, line) in [("G2", "smooth = blend head to neck 4"), ("G1", "smooth = blend head to neck r: 4 continuity: G1")] {
-        let m = clean(&format!("part p {{\n{FIGURE}  {line}\n}}\n"));
+        let m = clean(&format!("part p material PLA {{\n{FIGURE}  {line}\n}}\n"));
         let s = &m.parts[0].features[2].summary;
         assert!(s.starts_with(&format!("blend {tier} 4 where `head` meets `neck`, on")), "{s}");
         added.push(volume(&m) - volume(&bare));
@@ -190,21 +190,21 @@ fn a_head_blended_into_its_neck() {
 
 #[test]
 fn blends_that_cannot_be() {
-    fails_with(&format!("part p {{\n{FIGURE}  s = blend head to head 4\n}}\n"), "E0551", "into itself");
-    fails_with(&format!("part p {{\n{FIGURE}  s = blend head to neck 4 continuity: G3\n}}\n"), "E0551", "G1 or G2");
-    fails_with("part p {\n  body = box(20, 20, h: 10)\n  c = chamfer body.top.edges 1 continuity: G2\n}\n", "E0551", "no `continuity`");
-    fails_with("part p {\n  body = box(20, 20, h: 10)\n  far = add box(5, 5, h: 5) at {x: 40}\n  s = blend body to far 2\n}\n", "E0551", "do not meet");
-    fails_with("part p {\n  body = box(20, 20, h: 10)\n  hole = cut cylinder(d: 4, h: 10) continuity: G2\n}\n", "E0551", "fillet or a blend");
-    fails_with(&format!("part p {{\n{FIGURE}  s = blend head neck 4\n}}\n"), "E01", "to");
+    fails_with(&format!("part p material PLA {{\n{FIGURE}  s = blend head to head 4\n}}\n"), "E0551", "into itself");
+    fails_with(&format!("part p material PLA {{\n{FIGURE}  s = blend head to neck 4 continuity: G3\n}}\n"), "E0551", "G1 or G2");
+    fails_with("part p material PLA {\n  body = box(20, 20, h: 10)\n  c = chamfer body.top.edges 1 continuity: G2\n}\n", "E0551", "no `continuity`");
+    fails_with("part p material PLA {\n  body = box(20, 20, h: 10)\n  far = add box(5, 5, h: 5) at {x: 40}\n  s = blend body to far 2\n}\n", "E0551", "do not meet");
+    fails_with("part p material PLA {\n  body = box(20, 20, h: 10)\n  hole = cut cylinder(d: 4, h: 10) continuity: G2\n}\n", "E0551", "fillet or a blend");
+    fails_with(&format!("part p material PLA {{\n{FIGURE}  s = blend head neck 4\n}}\n"), "E01", "to");
     // A ball on a cylinder's side: the crease turns back at its ends, where no ball is solved
     // yet; said so, rather than asking for a smaller size that would not help.
     for c in ["G1", "G2"] {
-        fails_with(&format!("part p {{\n  body = cylinder(d: 40, h: 70)\n  ball = add sphere(d: 16) at {{x: 18, y: 0, z: 40}}\n  s = blend ball to body 1 continuity: {c}\n}}\n"), "E0904", "turns back on itself");
+        fails_with(&format!("part p material PLA {{\n  body = cylinder(d: 40, h: 70)\n  ball = add sphere(d: 16) at {{x: 18, y: 0, z: 40}}\n  s = blend ball to body 1 continuity: {c}\n}}\n"), "E0904", "turns back on itself");
     }
     // A ball on a revolved spline whose crease crosses the smooth edge between the ball's
     // pieces: said so, not 'use a smaller fillet'.
     let vase = "revolve(polygon([0, 0], [15, 0], spline([22, 20], [18, 45], [10, 60]), [8, 75], [0, 75]))";
-    fails_with(&format!("part p {{\n  body = {vase}\n  ball = add sphere(d: 16) at {{x: 20, y: 0, z: 40}}\n  s = blend ball to body 2\n}}\n"), "E0904", "is not built yet");
+    fails_with(&format!("part p material PLA {{\n  body = {vase}\n  ball = add sphere(d: 16) at {{x: 20, y: 0, z: 40}}\n  s = blend ball to body 2\n}}\n"), "E0904", "is not built yet");
 }
 
 #[test]
@@ -213,7 +213,7 @@ fn g2_round_a_rounded_outline() {
     // take the section's area per unit length; each quarter corner sweeps it round the
     // corner's axis at the centroid's distance (Pappus).
     let (w, d, h, rc, r) = (60.0, 40.0, 10.0, 5.0, 3.0);
-    let m = clean(&format!("part p {{\n  body = box({w}, {d}, h: {h})\n  v = fillet body.edges(along: z) {rc}\n  r = fillet body.top.edges {r} continuity: G2\n}}\n"));
+    let m = clean(&format!("part p material PLA {{\n  body = box({w}, {d}, h: {h})\n  v = fillet body.edges(along: z) {rc}\n  r = fillet body.top.edges {r} continuity: G2\n}}\n"));
     let (a, c) = corner_cut(r);
     let base = w * d * h - 4.0 * (1.0 - PI / 4.0) * rc * rc * h;
     let straight = 2.0 * (w - 2.0 * rc) + 2.0 * (d - 2.0 * rc);
@@ -230,7 +230,7 @@ fn g2_rounds_meet_in_a_mitre_at_a_sharp_corner() {
     // (Pappus for a mitred outline): the centroid lies c in from both faces, so the line runs
     // 2c short of the edge.
     for (w, d, h, r) in [(60.0, 40.0, 10.0, 3.0), (40.0, 30.0, 20.0, 2.0), (25.0, 25.0, 10.0, 4.5)] {
-        let src = format!("part p {{\n  body = box({w}, {d}, h: {h})\n  r = fillet body.top.edges {r} continuity: G2\n}}\n");
+        let src = format!("part p material PLA {{\n  body = box({w}, {d}, h: {h})\n  r = fillet body.top.edges {r} continuity: G2\n}}\n");
         let slow = timing::starved();
         let t = std::time::Instant::now();
         let m = clean(&src);
@@ -253,7 +253,7 @@ fn g2_rounds_meet_in_a_mitre_at_a_sharp_corner() {
         }
     }
     // The bottom outline the same way.
-    let m = clean("part p {\n  body = box(40, 30, h: 20)\n  r = fillet body.bottom.edges 2 continuity: G2\n}\n");
+    let m = clean("part p material PLA {\n  body = box(40, 30, h: 20)\n  r = fillet body.bottom.edges 2 continuity: G2\n}\n");
     let (a, c) = corner_cut(2.0);
     let want = 40.0 * 30.0 * 20.0 - a * (140.0 - 8.0 * c);
     assert!((volume(&m) - want).abs() < 1e-6 * want, "{} != {want}", volume(&m));
@@ -263,14 +263,14 @@ fn g2_rounds_meet_in_a_mitre_at_a_sharp_corner() {
 fn g2_where_three_edges_meet_is_refused_with_a_fix_that_builds() {
     // All twelve edges of a box: three G2 rounds meet at each corner (a suitcase corner),
     // which is not built; the refusal names the corner and that the G1 round builds there.
-    let src = "part p {\n  body = box(60, 40, h: 10)\n  r = fillet body.edges 3 continuity: G2\n}\n";
+    let src = "part p material PLA {\n  body = box(60, 40, h: 10)\n  r = fillet body.edges 3 continuity: G2\n}\n";
     fails_with(src, "E0904", "three of its edges meet");
     let m = evaluate(src);
     let r = rendered(&m, src);
     assert!(r.contains("`continuity: G1` in place of G2 builds here"), "{r}");
     clean(&src.replace("G2", "G1"));
     // A single edge of it (no corner met) builds G2, as above.
-    clean("part p {\n  body = box(60, 40, h: 10)\n  r = fillet edges(body.top, body.side(+x)) 3 continuity: G2\n}\n");
+    clean("part p material PLA {\n  body = box(60, 40, h: 10)\n  r = fillet edges(body.top, body.side(+x)) 3 continuity: G2\n}\n");
 }
 
 #[test]
@@ -279,10 +279,10 @@ fn a_spout_blended_into_a_revolved_spline() {
     // the spline side, at any angle round the body (not only clear of its seam).
     let vase = "revolve(polygon([0, 0], [15, 0], spline([22, 20], [18, 45], [10, 60]), [8, 75], [0, 75]))";
     for at in ["{angle: 130, z: 30}", "{angle: 0, z: 50}", "{angle: 300, z: 40}"] {
-        let bare = clean(&format!("part p {{\n  body = {vase}\n  spout = add cylinder(d: 8, h: 12) on body.side(2) at {at}\n}}\n"));
+        let bare = clean(&format!("part p material PLA {{\n  body = {vase}\n  spout = add cylinder(d: 8, h: 12) on body.side(2) at {at}\n}}\n"));
         let mut added = Vec::new();
         for c in ["G2", "G1"] {
-            let m = clean(&format!("part p {{\n  body = {vase}\n  spout = add cylinder(d: 8, h: 12) on body.side(2) at {at}\n  s = blend spout to body 2 continuity: {c}\n}}\n"));
+            let m = clean(&format!("part p material PLA {{\n  body = {vase}\n  spout = add cylinder(d: 8, h: 12) on body.side(2) at {at}\n  s = blend spout to body 2 continuity: {c}\n}}\n"));
             let s = &m.parts[0].features[2].summary;
             assert!(s.starts_with(&format!("blend {c} 2 where `spout` meets `body`")), "{s}");
             added.push(volume(&m) - volume(&bare));

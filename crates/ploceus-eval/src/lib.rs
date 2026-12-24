@@ -54,6 +54,7 @@ mod removal;
 pub mod loads;
 pub mod matprops;
 pub mod variant;
+pub mod making;
 pub mod printing;
 mod facing;
 pub mod everyday;
@@ -78,6 +79,8 @@ pub mod loops;
 pub mod sim;
 pub mod physics;
 pub mod studies;
+pub mod welds;
+pub mod precision;
 mod kept;
 mod neartree;
 mod stroke;
@@ -140,10 +143,16 @@ pub struct Model {
     pub printer: printer::Printer,
     /// Loads and supports, by load case (`load …`, `fixed …`, `loadcase name { … }`).
     pub loads: Vec<loads::LoadCase>,
+    /// How parts are welded to each other (`weld arm to base fillet 4 mm`).
+    pub welds: Vec<welds::Weld>,
+    /// How exact its parts are to be made: datums, tolerances, surface finish.
+    pub precise: Vec<precision::Precise>,
     /// Each `variant name { param: value }`, built and checked like the design.
     pub variants: Vec<variant::VariantReport>,
     /// Each made part as it prints: its side down, what it needs there, its mass.
     pub prints: Vec<printing::PartPrint>,
+    /// Each part made another way, looked over for that.
+    pub makings: Vec<making::Making>,
     /// Each loaded, held part's strength, by load case (empty when nothing is loaded).
     pub strength: Vec<sim::Strength>,
     /// How hot each part gets, by load case (empty when nothing heats them).
@@ -195,6 +204,12 @@ pub struct PartModel {
     pub reference: bool,
     pub fixed: bool,
     pub material: Option<String>,
+    /// How the design says it is made (`made: machined`, or `print:`), and which way its grain
+    /// runs (`grain: x`).
+    pub made: Option<material::Made>,
+    pub grain: Option<char>,
+    /// What its material is, made so ([`material::of`]); `None` where it names none Ploceus knows.
+    pub of: Option<material::Of>,
     /// `color "#e8823a"`: how the part is drawn, as `#rrggbb`; none draws it in the default.
     pub color: Option<String>,
     pub body: Option<Body>,
@@ -231,11 +246,16 @@ impl PartModel {
     pub(crate) fn empty(p: &ploceus_lang::ast::Part) -> PartModel {
         let said = |w: &str| p.modifiers.iter().find(|(k, _)| k.name == w);
         let value = |w: &str| said(w).and_then(|(_, v)| v.as_ref().map(|v| v.name.clone()));
+        let material = value("material");
+        let (made, grain) = material::said(p);
         PartModel {
             name: p.name.name.clone(),
             reference: said("reference").is_some(),
             fixed: said("fixed").is_some(),
-            material: value("material"),
+            of: material.as_ref().and_then(|m| material::settle(m, made, false)),
+            material,
+            made,
+            grain,
             color: value("color"),
             body: None,
             features: Vec::new(),
@@ -252,6 +272,13 @@ impl PartModel {
             mechs: Vec::new(),
             moved: Vec::new(),
         }
+    }
+    /// How its first line starts, for a fix that writes that line anew: "part lid material al6061"
+    /// (without the material the printer gives every part).
+    pub(crate) fn opening(&self) -> String {
+        let own = self.material.as_ref().filter(|m| printer::current().material.as_ref() != Some(m));
+        let material = own.map(|m| format!(" material {m}")).unwrap_or_default();
+        format!("part {}{material}", self.name)
     }
     pub(crate) fn measured(&self) -> Option<&(ploceus_kernel::MassProps, ploceus_kernel::Topology)> {
         let b = self.body.as_ref()?;
@@ -437,6 +464,8 @@ pub(crate) struct Ev {
     pub held_loads: Vec<(String, String)>,
     /// Pairs of parts screws join (a part with itself: screws into nothing).
     pub screwed: Vec<(String, String)>,
+    /// How exact the parts are made (`tolerance …`), once every part is built.
+    pub precise: std::sync::Arc<Vec<precision::Precise>>,
 }
 
 pub fn evaluate(src: &str) -> Model {
@@ -509,6 +538,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         endless: HashMap::new(),
         held_loads: Vec::new(),
         screwed: Vec::new(),
+        precise: Default::default(),
         sim_variant: variant.is_some(),
         mounted: file.items.iter().any(|i| matches!(i, Item::Settings { kind, .. } if kind.name == "mounted")),
     };
@@ -531,20 +561,29 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         part_files: Vec::new(),
         printer: printer::Printer::default(),
         loads: Vec::new(),
+        welds: Vec::new(),
+        precise: Vec::new(),
         variants: Vec::new(),
         prints: Vec::new(),
+        makings: Vec::new(),
         strength: Vec::new(),
         heat: Vec::new(),
         studied: Vec::new(),
         accepted: Vec::new(),
     };
-    // The printer is read first: the checks made while parts are built read it.
-    let (mut pr, pd) = if syntax_errors { (printer::Printer::default(), Vec::new()) } else { printer::read(&ev, &file) };
+    // The printer is read first: the checks made while parts are built read it. Before it, the
+    // materials the design gives itself, which it may name.
+    let (own, md) = if syntax_errors { (Vec::new(), Vec::new()) } else { material::read(&ev, &std::iter::once(&file).chain(plan.others()).collect::<Vec<_>>()) };
+    ev.diags.extend(md);
+    let saved_printer = printer::set(printer::Printer { own: own.clone(), ..Default::default() });
+    let (pr, pd) = if syntax_errors { (printer::Printer::default(), Vec::new()) } else { printer::read(&ev, &file) };
+    let mut pr = printer::Printer { own, ..pr };
     ev.diags.extend(pd);
     if !plan.single() {
-        pr.sides = printer::sides(&plan.merged().0);
+        let all = plan.merged().0;
+        (pr.sides, pr.said) = (printer::sides(&all), printer::said(&all));
     }
-    let saved_printer = printer::set(pr.clone());
+    printer::set(pr.clone());
     model.printer = pr;
     let mut todo = Vec::new();
     if !syntax_errors {
@@ -664,6 +703,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     // line's values are those of its own file.
     let merged = (!plan.single()).then(|| plan.merged());
     let file = merged.as_ref().map_or(file, |m| &m.0);
+    material::demand(ev, file);
     let units: Vec<usize> = merged.as_ref().map_or_else(Vec::new, |m| m.1.clone());
     let ahead = early.unwrap_or_else(|| ahead::Phases::new(ev, src, file, &units, model));
     after(ev, src, file, &units, model, &|p| ahead.at(p), None);
@@ -676,9 +716,10 @@ pub fn reads_loads(check: &ploceus_lang::ast::Expr) -> bool {
 
 /// Made parts that name no material are made of the printer's (`printer { material: … }`).
 pub(crate) fn printer_material(ev: &mut Ev, model: &Model) {
-    if model.printer.given.contains(&"material") {
+    if let Some(m) = &model.printer.material {
         for p in ev.parts.iter_mut().filter(|p| !p.reference && !p.fixed && p.material.is_none()) {
-            p.material = Some(model.printer.material.clone());
+            p.of = material::settle(m, p.made, true);
+            p.material = Some(m.clone());
         }
     }
 }
@@ -746,6 +787,11 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     // loads written on it.
     let (cases, load_diags) = if go(Phase::Loads) { loads::read(ev, file) } else { Default::default() };
     model.loads = cases;
+    let (seams, weld_diags) = if go(Phase::Loads) { by_file(ev, file, units, welds::read) } else { Default::default() };
+    model.welds = seams;
+    let (precise, precise_diags) = if go(Phase::Loads) { by_file(ev, file, units, precision::read) } else { Default::default() };
+    model.precise = precise.clone();
+    ev.precise = std::sync::Arc::new(precise);
     lap("phase: loads");
     if go(Phase::Walls) {
         let hooks = snaps::facts(ev, file, model);
@@ -761,7 +807,9 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     lap("phase: use notes");
     progress::keep(ev, model, true);
     model.joints = joints;
-    let screwed = screw_paths(ev, file, model);
+    let mut screwed = screw_paths(ev, file, model);
+    // (Welded parts stay together too.)
+    screwed.extend(model.welds.iter().map(|w| w.names.clone()));
     lap("phase: screw paths");
     progress::keep(ev, model, true);
     if go(Phase::Openings) {
@@ -824,16 +872,25 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         checked.push(format!("{moving} joint{} through {} range of motion", if moving == 1 { "" } else { "s" }, if moving == 1 { "its" } else { "their" }));
     }
     let thin = if ev.diags.iter().any(|d| d.code == "W0530") { ": not everywhere, see W0530" } else { "" };
-    checked.push(format!("walls at least {} mm thick{thin}", ploceus_lang::units::trim(model.printer.min_wall())));
+    let made = |printed: bool| ev.parts.iter().any(|p| !p.reference && !p.fixed && p.body.is_some() && material::is_printed(p) == printed);
+    let (any_printed, any_made) = (made(true), made(false));
+    if any_printed || !any_made {
+        checked.push(format!("walls at least {} mm thick{thin}", ploceus_lang::units::trim(model.printer.min_wall())));
+    }
     checked.push("standing water and tipping over, as modelled".to_string());
-    checked.push("how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints)".to_string());
+    if any_printed || !any_made {
+        checked.push("how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints)".to_string());
+    }
+    if any_made {
+        checked.push("whether the parts that are not printed can be made the way they say (tool reach, inside corners, bends, draft, walls)".to_string());
+    }
     if let_go > 0 {
         checked.push(format!("{let_go} part{} let go where modelled (held parts with what rests on them, dropped reference parts)", if let_go == 1 { "" } else { "s" }));
     }
     // Strength: solved for the load cases written (`sim`), not for loads nobody wrote.
     let loaded = file.items.iter().any(|i| matches!(i, Item::Loads { .. }));
     let strength = if loaded { "strength beyond the load cases written" } else { "strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them)" };
-    let mut not = vec![strength, "slicing and print time (the slicer's job)", "whether it does its job (write measurable needs as `check` lines; render it and look)"];
+    let mut not = vec![strength, if any_printed || !any_made { "slicing and print time (the slicer's job)" } else { "tool paths, cost and the shop's own limits" }, "whether it does its job (write measurable needs as `check` lines; render it and look)"];
     if !has_ref {
         not.insert(0, "fit to anything not modelled (add the phone, board or shaft as a `reference` part)");
     }
@@ -930,10 +987,13 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     let bed = printer::bed_fit(ev, file, &model.printer);
     ev.diags.extend(bed);
     ev.diags.extend(load_diags);
+    ev.diags.extend(weld_diags);
+    ev.diags.extend(precise_diags);
     // Printing: how each part lies, what it needs, its mass; checks that read it, again with
     // the loads (before the simulations fill in the checks that waited for them).
     if go(Phase::Printing) {
         printing::finish(ev, file, model, &meshes);
+        making::finish(ev, file, model);
     }
     lap("phase: printing");
     progress::keep(ev, model, true);
@@ -948,11 +1008,11 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         physics::run(ev, file, units, model);
     }
     lap("phase: physics");
-    if ev.parts.iter().any(|p| p.body.is_some() && !p.reference) {
+    if (any_printed || model.printer.written) && ev.parts.iter().any(|p| p.body.is_some() && !p.reference) {
         // Parts that all name their own material: the printer's is not used.
         let mut own: Vec<&str> = Vec::new();
         let all = ev.parts.iter().filter(|p| p.body.is_some() && !p.reference).all(|p| p.material.as_deref().inspect(|m| if !own.contains(m) { own.push(m) }).is_some());
-        let text = if all && !model.printer.given.contains(&"material") { model.printer.summary_with(&own.join(", ")) } else { model.printer.summary() };
+        let text = if all && model.printer.material.is_none() { model.printer.summary_with(&own.join(", ")) } else { model.printer.summary() };
         model.notes.push(Note::new("N0103", text));
     }
     if ev.parts.iter().any(|p| p.body.is_some()) {
@@ -2861,6 +2921,27 @@ fn scoped<T>(ev: &mut Ev, file: &File, units: &[usize], mut f: impl FnMut(&mut E
     out
 }
 
+/// As [`scoped`], all lines of a file at once: some name others of the same file.
+fn by_file<T>(ev: &mut Ev, file: &File, units: &[usize], f: impl Fn(&Ev, &File) -> (Vec<T>, Vec<Diag>)) -> (Vec<T>, Vec<Diag>) {
+    if units.is_empty() {
+        return f(ev, file);
+    }
+    let (mut out, mut diags) = (Vec::new(), Vec::new());
+    let saved = ev.vars.clone();
+    let mut each = units.to_vec();
+    each.sort_unstable();
+    each.dedup();
+    for u in each {
+        let own = File { items: file.items.iter().zip(units).filter(|(it, of)| **of == u && !matches!(it, Item::Part(_))).map(|x| x.0.clone()).collect() };
+        ev.vars = ev.scopes[u].clone();
+        let (o, d) = f(ev, &own);
+        out.extend(o);
+        diags.extend(d);
+    }
+    ev.vars = saved;
+    (out, diags)
+}
+
 /// Build a unit: the design's own file (0), or a file it includes, with the values its
 /// `include` line gives (`over`). Its parts are pushed in order; a file it includes is built
 /// where its `include` line is.
@@ -2874,7 +2955,7 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
         let (vars, comps) = (reads::Vars::new(&ev.reads), reads::Comps::new(&ev.reads));
         let s = (std::mem::replace(&mut ev.vars, vars), std::mem::replace(&mut ev.components, comps), std::mem::take(&mut ev.comp_cache), std::mem::take(&mut ev.comp_origin), ev.base_dir.clone(), ev.around);
         ev.base_dir = unit.dir.clone();
-        s
+        (s, printer::speaking_of(printer::said(&unit.ast)))
     });
     let (base, text) = match unit.file {
         Some(i) => (plan.sources.files[i].base, plan.sources.files[i].text.as_str()),
@@ -2968,7 +3049,7 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
             // Joints are read once every part is built (see `run`); mates place parts here.
             Item::Assembly { .. } => mate::place(ev, &File { items: vec![item.clone()] }, (text, base), model, &mut mates_later),
             // Checked once every part is built (see `run`).
-            Item::Hardware { .. } => {}
+            Item::Hardware { .. } | Item::Weld { .. } | Item::Precise { .. } => {}
             // The printer is read before anything is built; variants after the design; loads
             // once every part is built; `accept` lines last (see `build`, `run`, `accept`).
             Item::Settings { .. } | Item::Loads { .. } | Item::Accept { .. } => {}
@@ -2999,7 +3080,8 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
         ev.diags.extend(d);
     }
     ev.scopes[u] = ev.vars.clone();
-    if let Some((vars, comps, cache_c, origin, dir, around)) = saved {
+    if let Some(((vars, comps, cache_c, origin, dir, around), said)) = saved {
+        printer::speaking_of(said);
         ev.around = around;
         ev.vars = vars;
         ev.comp_cache = cache_c;

@@ -484,7 +484,7 @@ mod tests {
             "cd /work; sed -i 's/x/y/' a.weave && ploceus build a.weave 2>&1 | tail -30",
             "time PLOCEUS_X=1 timeout -k 5 95 /opt/bin/ploceus build \"parts/a.weave\" --json",
             "for i in 1 2; do\n  ploceus build a.weave; done",
-            "cat > a.weave <<'EOF'\n// the lid's edge; don't cut\npart a {}\nEOF\nploceus build a.weave",
+            "cat > a.weave <<'EOF'\n// the lid's edge; don't cut\npart a material PLA {}\nEOF\nploceus build a.weave",
             "ploceus build a.weave; ploceus render a.weave a.png",
             "ploceus render b.weave b.png && ploceus build a.weave",
             "ploceus build \\\n  a.weave",

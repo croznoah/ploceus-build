@@ -34,7 +34,7 @@ fn near(got: f64, want: f64, rel: f64, what: &str) {
     assert!((got - want).abs() <= rel * want.abs(), "{what}: got {got}, closed form {want} (within {}%)", rel * 100.0);
 }
 
-fn mat(n: &str) -> &'static ploceus_sim::material::PrintedMaterial {
+fn mat(n: &str) -> &'static ploceus_sim::material::Material {
     ploceus_sim::material::lookup(n).unwrap()
 }
 
@@ -187,7 +187,7 @@ fn the_fea_budget_is_shared_so_every_part_gets_an_answer() {
     ploceus_eval::sim::fea::clear_memo();
     // Three L brackets: none is a clean beam, so each stress check needs FEA. The first run must
     // not take the whole 2 s and leave the others unanswered.
-    let l = |n: &str, x: f64| format!("part {n} {{\n  up = box(10, 6, h: 50) at {{x: {x}}}\n  out = add box(10, 6, h: 30) on up.side(+y) at {{z: 47}}\n}}\nfixed {n}.up.bottom\nload 10 N at {n}.out.top toward -z\ncheck stress({n}) <= 30 MPa\n");
+    let l = |n: &str, x: f64| format!("part {n} material PLA {{\n  up = box(10, 6, h: 50) at {{x: {x}}}\n  out = add box(10, 6, h: 30) on up.side(+y) at {{z: 47}}\n}}\nfixed {n}.up.bottom\nload 10 N at {n}.out.top toward -z\ncheck stress({n}) <= 30 MPa\n");
     let src = format!("printer {{ material: PETG }}\n{}{}{}", l("a", 0.0), l("b", 40.0), l("c", 80.0));
     let slow = timing::starved().max(budget_scale);
     let t0 = std::time::Instant::now();
@@ -206,7 +206,7 @@ fn the_fea_budget_is_shared_so_every_part_gets_an_answer() {
 #[test]
 fn a_point_off_the_part_and_a_floppy_part_are_said_so() {
     let _g = one();
-    let src = "part a {\n  bar = box(80, 10, h: 4)\n}\npart b material: TPU {\n  bar = box(80, 10, h: 4) at {y: 30}\n}\nfixed a.bar.side(-x)\nfixed b.bar.side(-x)\nload 5 N at a.bar.side(+x) toward -z\nload 5 N at b.bar.side(+x) toward -z\ncheck deflection(a, at: b.bar.top) <= 1 mm\ncheck deflection(b) <= 10 mm\n";
+    let src = "part a material PLA {\n  bar = box(80, 10, h: 4)\n}\npart b material: TPU {\n  bar = box(80, 10, h: 4) at {y: 30}\n}\nfixed a.bar.side(-x)\nfixed b.bar.side(-x)\nload 5 N at a.bar.side(+x) toward -z\nload 5 N at b.bar.side(+x) toward -z\ncheck deflection(a, at: b.bar.top) <= 1 mm\ncheck deflection(b) <= 10 mm\n";
     let m = evaluate(src);
     // Another part's face is not a place on `a`.
     assert_eq!(m.checks[0].pass, None, "{}", m.checks[0].detail);

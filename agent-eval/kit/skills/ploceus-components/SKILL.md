@@ -13,7 +13,7 @@ component standoff(h, d: 7) {             // h must be given; d defaults to 7
   bore = cut hole(M3 tap, depth: h - 1) on body.top
 }
 
-part box {
+part box material PETG {
   body  = box(80, 60, h: 30)
   cav   = cut pocket(inset: 2, depth: 28) on body.top
   posts = add standoff(h: 6) on cav.floor at corners(60, 40)    // four of them
@@ -30,7 +30,7 @@ Inside the braces are ordinary feature lines. The component is built in its own 
 
 - `add comp(…) on face at points`: stands on the face, one copy per point, like any shape.
 - `cut comp(…) on face at …`: sunk into the face; the component's +z goes into the part. Draw the material to remove as if it stood on the face (a vent grille: `slots = box(30, 3, h: 2) at [{y: -4}, {y: 0}, {y: 4}]`).
-- First line of a part: `part spacer { body = standoff(h: 25) }` makes a part from it. A family of sizes is one part per size, each with its own line.
+- First line of a part: `part spacer material PETG { body = standoff(h: 25) }` makes a part from it. A family of sizes is one part per size, each with its own line.
 
 Edit the component once to change every use.
 

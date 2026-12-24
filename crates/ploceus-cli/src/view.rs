@@ -874,7 +874,7 @@ fn ghosted(parts: &[Part]) -> bool {
 
 /// `ploceus docs colours`: the filament colours a part can be drawn in.
 pub fn colours_doc() -> String {
-    let mut o = String::from("FILAMENT COLOURS\n  part body color \"galaxy black\" {     // by name, or a hex colour: color \"#e8823a\"\n  Renders draw the part in it (studio style shows it as printed: soft light, ground shadow).\n\n");
+    let mut o = String::from("FILAMENT COLOURS\n  part body material PLA color \"galaxy black\" {     // by name, or a hex colour: color \"#e8823a\"\n  Renders draw the part in it (studio style shows it as printed: soft light, ground shadow).\n\n");
     for (name, hex) in ploceus_lang::filament::FILAMENTS {
         o += &format!("  {name:<18} {hex}\n");
     }
@@ -1104,7 +1104,7 @@ mod tests {
 
     #[test]
     fn reference_parts_are_ghosts_and_skip_the_palette() {
-        let m = ploceus_eval::evaluate("reference shaft {\n  s = cylinder(d: 6, h: 20)\n}\npart knob {\n  k = cylinder(d: 30, h: 15)\n}\npart cap {\n  c = cylinder(d: 10, h: 5) on knob.k.top\n}\n");
+        let m = ploceus_eval::evaluate("reference shaft {\n  s = cylinder(d: 6, h: 20)\n}\npart knob material PLA {\n  k = cylinder(d: 30, h: 15)\n}\npart cap material PLA {\n  c = cylinder(d: 10, h: 5) on knob.k.top\n}\n");
         let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: p.reference, color: Part::rgb(p.color.as_deref()), bought: false }).collect();
         assert_eq!(colour_names(&parts), ["GRAY GHOST", "BLUE", "ORANGE"]);
         // Alone, a reference part is drawn solid.
@@ -1186,7 +1186,7 @@ mod tests {
 
     #[test]
     fn filament_colours_are_drawn_and_named() {
-        let m = ploceus_eval::evaluate("part a color \"signal red\" {\n  b = box(30, 20, h: 10)\n}\npart b {\n  c = box(10, 10, h: 10) at {x: 40, y: 0, z: 0}\n}\n");
+        let m = ploceus_eval::evaluate("part a material PLA color \"signal red\" {\n  b = box(30, 20, h: 10)\n}\npart b material PLA {\n  c = box(10, 10, h: 10) at {x: 40, y: 0, z: 0}\n}\n");
         assert_eq!(m.errors(), 0);
         let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: p.reference, color: Part::rgb(p.color.as_deref()), bought: false }).collect();
         assert_eq!(colour_names(&parts), ["SIGNAL RED", "ORANGE"]);
@@ -1199,7 +1199,7 @@ mod tests {
 
     #[test]
     fn studio_shot_reads_a_dark_filament_and_casts_a_shadow() {
-        let m = ploceus_eval::evaluate("part a color \"galaxy black\" {\n  b = rounded_box(size(40, 30), h: 20, r: 6)\n}\n");
+        let m = ploceus_eval::evaluate("part a material PLA color \"galaxy black\" {\n  b = rounded_box(size(40, 30), h: 20, r: 6)\n}\n");
         let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: p.reference, color: Part::rgb(p.color.as_deref()), bought: false }).collect();
         let img = render(&parts, &[View::Iso], &opts(Style::Studio));
         let lum = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -1217,7 +1217,7 @@ mod tests {
 
     #[test]
     fn display_meshes_follow_the_view() {
-        let m = ploceus_eval::evaluate("part a {\n  b = cylinder(d: 30, h: 10)\n  h = cut hole(d: 3) on b.top at {x: 8, y: 0} through\n}\n");
+        let m = ploceus_eval::evaluate("part a material PLA {\n  b = cylinder(d: 30, h: 10)\n  h = cut hole(d: 3) on b.top at {x: 8, y: 0} through\n}\n");
         let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: false, color: None, bought: false }).collect();
         let offsets = vec![v3(0.0, 0.0, 0.0)];
         let job = |pw: usize, ph: usize, zoom: Option<f64>| Job { px: 0, py: 0, pw, ph, view: View::Iso, opts: Options { zoom, ..opts(Style::Engineering) }, single: true, parts: 0..1 };

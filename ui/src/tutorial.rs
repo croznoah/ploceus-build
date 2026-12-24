@@ -92,7 +92,7 @@ const LESSONS: [Lesson; 8] = [
         tab: "Export",
         icon: icons::DOWNLOAD,
         title: "From model to workshop",
-        text: "Press M and pick two points to check a distance. Review the checks in chat, then use Export, in the menu at the top right, for STL, 3MF or STEP files, or a drawing.",
+        text: "Press M and pick two points to check a distance. Review the checks in chat, then use Export, in the menu at the top right, for STL, 3MF, STEP or DXF files, or a drawing.",
         prompt: "Add tolerances for the bearing seat and put the mounting hole dimensions on the drawing.",
     },
 ];
@@ -101,10 +101,11 @@ const REFERENCES: [&str; 3] = ["Search", "Drawing", "3D view"];
 const HARDWARE: [&str; 2] = ["Bearing", "Screws"];
 const FIELDS: [&str; 2] = ["Displacement", "Stress"];
 const THICKNESS: [&str; 2] = ["8 mm", "12 mm"];
-const FORMATS: [(&str, &str); 3] = [
+const FORMATS: [(&str, &str); 4] = [
     ("STL", "For printing, one file per part"),
     ("3MF", "All parts on one slicer plate"),
     ("STEP", "Exact solids for another CAD tool"),
+    ("DXF", "Flat patterns of sheet parts, to cut"),
 ];
 
 /// `simulation-view.js` palette, low to high.

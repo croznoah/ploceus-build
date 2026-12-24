@@ -86,6 +86,7 @@ enum Kind {
     Sketch,
     Loadcase,
     Variant,
+    Material,
     Printer,
     Assembly,
     /// An `assembly` line, by the part it moves.
@@ -358,7 +359,7 @@ fn find(src: &str, file: &File, target: &str) -> Result<Target, String> {
     }
 }
 
-const LINE_KINDS: &[&str] = &["check", "require", "hardware", "load", "pressure", "torque", "fixed", "rests", "gravity", "heat", "ambient", "fan", "use", "include"];
+const LINE_KINDS: &[&str] = &["check", "require", "hardware", "weld", "datum", "tolerance", "finish", "load", "pressure", "torque", "fixed", "rests", "gravity", "heat", "ambient", "fan", "use", "include"];
 
 fn not_found(target: &str, all: &[Target]) -> String {
     let names: Vec<String> = all
@@ -407,7 +408,7 @@ fn targets(src: &str, file: &File) -> Vec<Target> {
             Item::Sketch { name, span, .. } => out.push(Target { kind: Kind::Sketch, name: name.name.clone(), span: *span, name_span: Some(name.span) }),
             Item::Loads { case: Some(c), span, .. } => out.push(Target { kind: Kind::Loadcase, name: c.name.clone(), span: *span, name_span: Some(c.span) }),
             Item::Settings { kind, name, span, .. } => match name {
-                Some(n) => out.push(Target { kind: Kind::Variant, name: n.name.clone(), span: *span, name_span: Some(n.span) }),
+                Some(n) => out.push(Target { kind: if kind.name == "material" { Kind::Material } else { Kind::Variant }, name: n.name.clone(), span: *span, name_span: Some(n.span) }),
                 None => out.push(Target { kind: Kind::Printer, name: kind.name.clone(), span: *span, name_span: None }),
             },
             Item::Assembly { lines, span } => {
@@ -429,6 +430,12 @@ fn line_kind(it: &Item) -> Option<&'static str> {
         Item::Check { .. } => "check",
         Item::Require { .. } => "require",
         Item::Hardware { .. } => "hardware",
+        Item::Weld { .. } => "weld",
+        Item::Precise { kind, .. } => match kind.name.as_str() {
+            "datum" => "datum",
+            "finish" => "finish",
+            _ => "tolerance",
+        },
         Item::Use { .. } => "use",
         Item::Include { .. } => "include",
         Item::Loads { case: None, lines, .. } => match lines.first().map(|l| l.kind.name.as_str()) {
@@ -535,7 +542,9 @@ fn references(src: &str, file: &File, t: &Target) -> Vec<(Span, String)> {
             if t.kind == Kind::Param {
                 // A variant's fields are the params it changes.
                 for it in &file.items {
-                    if let Item::Settings { name: Some(v), fields, .. } = it {
+                    if let Item::Settings { kind, name: Some(v), fields, .. } = it
+                        && kind.name != "material"
+                    {
                         for (k, _) in fields.iter().filter(|(k, _)| k.name == name) {
                             out.push((k.span, format!("variant `{}`", v.name)));
                         }
@@ -764,6 +773,16 @@ fn each_expr<'a>(file: &'a File, f: &mut dyn FnMut(&'a Expr, &Scope<'a>)) {
             Item::Check { expr, .. } => walk(expr, &Scope::Top("a check"), f),
             Item::Require { expr, .. } => walk(expr, &Scope::Top("a require"), f),
             Item::Hardware { clauses: cs, .. } => clauses(cs, &Scope::Top("a hardware line"), f),
+            Item::Weld { a, b, size, on, .. } => {
+                for e in [Some(a), Some(b), size.as_ref(), on.as_ref()].into_iter().flatten() {
+                    walk(e, &Scope::Top("a weld"), f);
+                }
+            }
+            Item::Precise { of, value, .. } => {
+                for e in [Some(of), value.as_ref()].into_iter().flatten() {
+                    walk(e, &Scope::Top("a tolerance"), f);
+                }
+            }
             Item::Include { args, clauses: cs, .. } => {
                 // Its args are named after the included file's params; their values are ours.
                 for a in args {
@@ -824,7 +843,7 @@ fn top_name(file: &File, to: &str) -> Option<String> {
             Item::Component(c) => ("a component", &c.name.name),
             Item::Sketch { name, .. } => ("a sketch", &name.name),
             Item::Loads { case: Some(c), .. } => ("a loadcase", &c.name),
-            Item::Settings { name: Some(n), .. } => ("a variant", &n.name),
+            Item::Settings { kind, name: Some(n), .. } => (if kind.name == "material" { "a material" } else { "a variant" }, &n.name),
             _ => return None,
         };
         (n == to).then(|| k.to_string())
@@ -998,7 +1017,7 @@ fn is_ident(s: &str) -> bool {
 
 /// The `}` closing a block target.
 fn block_close(src: &str, t: &Target) -> Option<usize> {
-    if !matches!(t.kind, Kind::Part | Kind::Component | Kind::Assembly | Kind::Loadcase | Kind::Sketch | Kind::Printer | Kind::Variant) {
+    if !matches!(t.kind, Kind::Part | Kind::Component | Kind::Assembly | Kind::Loadcase | Kind::Sketch | Kind::Printer | Kind::Variant | Kind::Material) {
         return None;
     }
     let text = &src[t.span.start as usize..t.span.end as usize];
@@ -1033,7 +1052,7 @@ part box material PETG {
   round  = fillet body.bottom.edges 1
 }
 
-part lid {
+part lid material PLA {
   plate = rounded_plate(outer, t: 2, r: 3) at {x: 0, y: 0, z: h}
   pins  = add cylinder(d: 2, h: 2) on plate.bottom at corners(20, 10)
 }
@@ -1217,7 +1236,7 @@ check gap(lid, box.cavity) >= 0
     #[test]
     fn rename_follows_names_inside_strings() {
         // A joint's part named in a `pose:` string, a load case quoted in `case:`.
-        let src = "part box {\n  b = box(70, 50, h: 30)\n}\npart lid {\n  l = box(70, 50, h: 4) at {x: 0, y: 0, z: 30}\n}\nassembly {\n  lid hinge -x at {x: 0, y: 25, z: 34} range [0, 110]\n}\nloadcase drop {\n  load 10 N on lid.l.top toward -z\n}\ncheck tip_angle(box, pose: \"lid=110\") >= 15 deg\ncheck tip_angle(box, pose: \"lid = 60\", case: \"drop\") >= 10 deg\n";
+        let src = "part box material PLA {\n  b = box(70, 50, h: 30)\n}\npart lid material PLA {\n  l = box(70, 50, h: 4) at {x: 0, y: 0, z: 30}\n}\nassembly {\n  lid hinge -x at {x: 0, y: 25, z: 34} range [0, 110]\n}\nloadcase drop {\n  load 10 N on lid.l.top toward -z\n}\ncheck tip_angle(box, pose: \"lid=110\") >= 15 deg\ncheck tip_angle(box, pose: \"lid = 60\", case: \"drop\") >= 10 deg\n";
         let a = apply(src, &[Op::Rename { target: "lid".into(), to: "cover".into() }], None).unwrap_or_else(|e| panic!("{e}"));
         assert!(a.src.contains("pose: \"cover=110\"") && a.src.contains("pose: \"cover = 60\""), "{}", a.src);
         assert!(!a.src.contains("lid"), "{}", a.src);
@@ -1230,9 +1249,9 @@ check gap(lid, box.cavity) >= 0
 
     #[test]
     fn crlf_files_keep_crlf_on_new_lines() {
-        let src = "param w = 20\r\npart p {\r\n  body = box(w, 10, h: 5)   // base\r\n}\r\n";
+        let src = "param w = 20\r\npart p material PLA {\r\n  body = box(w, 10, h: 5)   // base\r\n}\r\n";
         let a = apply(src, &[Op::InsertAfter { target: "p.body".into(), text: "rim = add box(4, 4, h: 2) on body.top\ncap = add box(2, 2, h: 2) on rim.top".into() }, Op::Append { target: "p".into(), text: "ch = chamfer body.bottom.edges 0.4".into() }], None).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(a.src.matches('\n').count(), a.src.matches("\r\n").count(), "{:?}", a.src);
-        assert_eq!(a.src, "param w = 20\r\npart p {\r\n  body = box(w, 10, h: 5)   // base\r\n  rim = add box(4, 4, h: 2) on body.top\r\n  cap = add box(2, 2, h: 2) on rim.top\r\n  ch = chamfer body.bottom.edges 0.4\r\n}\r\n");
+        assert_eq!(a.src, "param w = 20\r\npart p material PLA {\r\n  body = box(w, 10, h: 5)   // base\r\n  rim = add box(4, 4, h: 2) on body.top\r\n  cap = add box(2, 2, h: 2) on rim.top\r\n  ch = chamfer body.bottom.edges 0.4\r\n}\r\n");
     }
 }
