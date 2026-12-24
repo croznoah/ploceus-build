@@ -984,3 +984,19 @@ r8 was 362 s and $14.95. What they turned up, now fixed:
 - The guides: a new one for sheet, laser and router parts (`ploceus-sheet`); every example fenced as `weave` is now built by a test, which found one with its motor 4 mm in the air.
 
 Left: strength of hinge and lid assemblies with many small parts (say which are costly, `only: [..]`); engraving and vents that make the mesh heavy; a check for snap-in clips and O-ring seals; notes, section views and stock faces on drawings; vibration mounts; loose balls with a driven joint.
+
+## Agent round r12 (agent-r12, Opus 5.6 medium, 2026-12-24): 14/14 pass
+
+New prompts from a pet tag to a trailer hitch step; judged by eye, every designer interviewed. Mean 163 s, median 176 s, slowest 320 s, $9.60 ($0.69 each).
+
+What it turned up, now fixed (`round_twelve.rs`, `thin_sheet.rs`, `thermal.rs`, `layer.rs`):
+
+- Wrong pass, dangerous: heat that glows from one part to another was not counted, so a sheet 16 mm off a 350 °C barrel read 30.6 °C. Parts now radiate at each other. Following the rays costs time: a build with a heat check on parts that face each other takes about 0.1 s longer.
+- No answer: the strength of thin bent sheet. A part of one thickness all over is now solved as a sheet. A turned handle and a clip that had no answer in this round now have one; the handle's designer had given up on it, and it is too weak for its own checks (2.1 and 1.2 against 3).
+- Could not be written: a sum or a loop's name in text, `if` in a list or a loop, how many screws from a param, an included file turned over with its joints. All in `LANGUAGE_LOG.md`.
+- Refused, though it was a fair guess: `ratio lead / 360`; a tolerance on a bore with a set screw or a slit in it; `z:` on a circle of points.
+- `chamfer body.top.edges` also takes the rims of the holes, and the error did not say so. It now leads with the outline alone.
+- False warnings: hollows that open downward hold no water (N0101), a part lying flat on another (W0755), a nut on a plain face (W0584), `eye` in a name (W0599), "drive these first" for screws through a fan. Notes that say the same of many copies are now one.
+- Hidden: a collision with a rigid part was folded into the note about a soft one.
+
+Left: a duct of lofted walls has no strength answer, only a bound; the message for a build cut short does not name the check it was at; weld beads are not drawn; `fixed` on the wall of a folded tray holds only its edge faces.

@@ -1,0 +1,43 @@
+design coffee_funnel "Magnetic dosing funnel for a 58 mm portafilter"
+
+param basket_id = 58.5 in 57..61      // inside of the basket at its rim: measure yours
+param rim_od    = 70 in 68..72        // outside of the basket's rolled rim
+param fit       = 0.2 in 0.15..0.4    // gap per side, spigot to basket, between the ribs
+param press     = 0.1 in 0..0.3       // how far each grip rib presses into the basket wall: more = tighter
+param height    = 20 in 16..40        // overall, spigot included
+param spigot    = 2.5 in 1.5..4       // how far it drops into the basket
+param wall      = 2 in 1.6..3
+
+let rim_z = 26                        // top of the basket rim
+let z0 = rim_z - spigot
+let z1 = z0 + height
+let ro = basket_id/2 - fit            // spigot outside
+let ri = ro - 1.7                     // throat
+let mag_r = ro + 3.6                  // magnets over the flat of the rim
+let rf = max(rim_od/2 + 2.2, mag_r + 4.6)               // locating flange, a finger hold as well
+let rt = rf + 1.6                     // mouth outside
+let zt = z1 - 1.2
+let foot_x = 22                       // half width of the flat foot, before its corners are rounded
+let foot_a = 2*atan(foot_x/rt)        // where the foot runs out tangent to the mouth
+let rib_r = ro + fit + press - 0.8    // middle of the 1.6 mm ribs
+
+part basket reference {
+  shell = revolve(polygon([0, 0], [basket_id/2 + 0.6, 0], [basket_id/2 + 0.6, rim_z - 1.2], [rim_od/2, rim_z - 1.2], [rim_od/2, rim_z], [basket_id/2, rim_z], [basket_id/2, 1], [0, 1]))
+}
+
+part funnel material PETG print: flipped color "#2b2d31" {
+  body = revolve(polygon([0, z0], [ro - 0.6, z0], [ro, z0 + 0.6], [ro, rim_z], [rf, rim_z, r: 0.6], [rf, rim_z + 4.6, r: 1], [rf - 3.4, rim_z + 8.4, r: 3], [rt, zt - 1, r: 2], [rt, z1], [0, z1]))
+  foot = add polygon([0, 0], [-rt*sin(foot_a), -rt*cos(foot_a)], [-foot_x, -rt, r: 6], [foot_x, -rt, r: 6], [rt*sin(foot_a), -rt*cos(foot_a)], h: z1 - rim_z) at {x: 0, y: 0, z: rim_z}
+  bore = cut revolve(polygon([0, z0 - 1], [ri, z0 - 1], [ri, rim_z + 0.5, r: 4], [rt - wall + 0.8, z1], [rt - wall + 0.8, z1 + 1], [0, z1 + 1])) at {x: 0, y: 0, z: 0}
+  rib  = add cylinder(d: 1.6, h: spigot - 1) at [for i in 0..5: {x: rib_r*cos(i*60), y: rib_r*sin(i*60), z: z0 + 1}]
+  lead = add cone(0.8, 1.6, h: 1) at [for i in 0..5: {x: rib_r*cos(i*60), y: rib_r*sin(i*60), z: z0}]
+  mags = cut hole(6x3 disc magnet) on body.side(4) at circle(8, r: mag_r)
+}
+
+hardware 6x3 disc magnet x8 at funnel.mags "glued in flush"
+
+check single_solid(funnel)
+check min_wall(funnel) >= 1.2
+check height(funnel) == height
+check depth(funnel) <= 2*rt + 0.01
+accept W0520 basket "the six grip ribs are meant to press 0.1 mm into the basket wall"

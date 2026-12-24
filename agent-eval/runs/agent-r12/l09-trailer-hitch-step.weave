@@ -1,0 +1,73 @@
+design hitch_step "welded steel step for a 50 x 50 mm hitch receiver"
+
+param opening = 50 in 48..52       // inside of the receiver, measured
+param slack = 0.5 in 0.3..1        // shank to receiver, each side
+param tube_t = 5 in 4..6           // wall left when a 50 x 50 x 6 tube is skimmed to size
+param reach = 250 in 200..300      // receiver mouth to the end of the step
+param pin_in = 65 in 40..90        // receiver mouth to the middle of the pin hole: measure yours
+param tread_w = 300 in 200..400
+param tread_d = 140 in 120..180
+param plate_t = 5 in 4..8          // tread, front plate, ribs
+param bead = 4 in 3..5             // fillet weld leg
+param person = 110 in 60..150      // kg
+
+let insert = 145                   // length inside the receiver
+let tube_w = opening - 2*slack
+let hw = tube_w / 2
+let deck = hw + 8                  // underside of the tread: clear of the tube, so it drains and the front plate is welded all round
+let front_x = reach - 10           // back face of the front plate
+let rib_x = reach - tread_d + 6
+let ty = tread_w / 2 - 8           // ribs and front plate stop short of the tread's ends
+// stepping on hard counts twice; the push is centred 5 mm in from the end, so scaled to act as at the end
+let force = person * 9.81 * 2 * reach / (reach - 5)
+
+part receiver reference {
+  body = rounded_box(opening + 13, opening + 13, h: 170, r: 5) at {x: -170, y: 0, z: 0} along +x
+  bore = cut box(opening, opening, h: 170) at {x: -170, y: 0, z: 0} along +x
+  pin  = cut hole(d: 16) at {x: -pin_in, y: 0, z: 0} along +y through
+}
+part shank material s355 {
+  body = rounded_box(tube_w, tube_w, h: insert + front_x, r: 6) at {x: -insert, y: 0, z: 0} along +x
+  bore = cut rounded_box(tube_w - 2*tube_t, tube_w - 2*tube_t, h: insert + front_x, r: 2) at {x: -insert, y: 0, z: 0} along +x
+  pin  = cut hole(d: 16) at {x: -pin_in, y: 0, z: 0} along +y through
+}
+part tread material s235 {
+  plate = rounded_box(tread_d, tread_w, h: plate_t, r: 4) at {x: reach - tread_d/2, y: 0, z: deck}
+  soft  = chamfer plate.top.edges 1
+}
+part front material s235 {         // closes the tube and carries the tread's end
+  plate = polygon([-ty, deck], [-ty, deck - 14], [-34, -hw - 7, r: 8], [34, -hw - 7, r: 8], [ty, deck - 14], [ty, deck], h: plate_t) at {x: front_x, y: 0, z: 0} along +x
+}
+part rib_l material s235 {
+  plate = polygon([hw, deck], [hw, -hw + 12], [hw + 8, -hw + 12], [ty, deck - 14], [ty, deck], h: plate_t) at {x: rib_x, y: 0, z: 0} along +x
+}
+part rib_r material s235 {
+  plate = polygon([-hw, deck], [-hw, -hw + 12], [-hw - 8, -hw + 12], [-ty, deck - 14], [-ty, deck], h: plate_t) at {x: rib_x, y: 0, z: 0} along +x
+}
+
+weld front to shank fillet bead
+weld front to tread fillet bead
+weld rib_l to shank fillet bead on [rib_l.plate.top, rib_l.plate.bottom]
+weld rib_r to shank fillet bead on [rib_r.plate.top, rib_r.plate.bottom]
+weld rib_l to tread fillet bead
+weld rib_r to tread fillet bead
+
+fixed shank.body.side(-z) within x -10..0      // the mouth pushes up here
+fixed shank.body.side(+z) within x -145..-130  // the roof pushes down here
+loadcase end { load force * 1 N on tread.plate.top within x reach-10..reach toward -z }
+loadcase corner { load force * 1 N on tread.plate.top within x reach-10..reach, y tread_w/2-50..tread_w/2 toward -z }
+
+check weld_safety(shank) >= 1.5
+check weld_safety(tread) >= 1.5
+check weld_safety(front) >= 1.5
+check weld_safety(rib_l) >= 1.5
+check weld_safety(rib_r) >= 1.5
+check weld_fatigue(shank, cycles: 100000) >= 1
+check weld_fatigue(tread, cycles: 100000) >= 1
+check weld_fatigue(front, cycles: 100000) >= 1
+check assembly_safety(shank) >= 1.5
+check assembly_safety(tread) >= 1.5
+check assembly_safety(front) >= 1.5
+check assembly_safety(rib_l) >= 1.5
+check gap(shank, receiver) >= 0.4
+check width(shank.pin) >= 16

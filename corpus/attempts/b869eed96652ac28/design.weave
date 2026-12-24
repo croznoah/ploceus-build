@@ -1,0 +1,87 @@
+design iron_stand "Folded stainless stand for a soldering iron, with a round place for brass wool"
+
+param handle_d = 20 mm            // measure yours
+param iron_l = 200 mm             // whole iron, tip to cord
+param barrel_l = 90 mm in 60..95  // tip to the front of the handle: ASSUMED, measure yours
+param wool_d = 50 mm
+param t = 1.5 mm                  // sheet
+param axis_z = 50 mm              // middle of the iron over the base
+param guard_z = 66 mm             // top of the guards
+
+let rb = 1.5 * t                  // bend radius at the middle of the sheet
+let tip_x = -100
+let grip_x = tip_x + barrel_l     // front of the handle
+let front_x = grip_x + 16         // front cradle, on the handle, not on the hot barrel
+let rear_x = 85
+let nose_x = tip_x - 14           // guard before the tip
+let cradle_w = 42
+let cradle_h = axis_z + 9
+let notch = handle_d + 1
+let wall_y = -36                  // guard on the open side
+let inner_y = 30                  // guard on the wool side
+let hole_d = wool_d + 2
+let wool_x = -62
+let wool_y = inner_y + 8 + hole_d/2
+let leg_y = wool_y + hole_d/2 + 8
+let edge_y = leg_y + 16
+let shelf_z = 20                  // middle of the shelf's sheet
+let shelf_w = 72
+let screw_pts = [[wool_x - 25, leg_y + 9], [wool_x + 25, leg_y + 9]]
+let foot_pts = [[nose_x + 14, wall_y + 14], [rear_x - 12, wall_y + 14], [nose_x + 14, edge_y - 10], [rear_x - 12, edge_y - 10]]
+
+part iron reference {
+  handle = cylinder(d: handle_d, h: iron_l - barrel_l) at {x: grip_x, y: 0, z: axis_z - 0.5} along +x
+  barrel = add cylinder(d: 8, h: barrel_l - 15) at {x: tip_x + 15, y: 0, z: axis_z - 0.5} along +x
+  bit    = add cone(2, 6, h: 15.5) at {x: tip_x, y: 0, z: axis_z - 0.5} along +x
+}
+part wool reference color "#c9a040" {
+  pad = cylinder(d: wool_d, h: 30) at {x: wool_x, y: wool_y, z: t}
+}
+part feet soft material rubber {
+  pads = cylinder(d: 12, h: 6) at [for p in foot_pts: {x: p[1], y: p[2], z: -6}]
+}
+
+part base material ss304 made: sheet {
+  plate  = box(x: rear_x - nose_x - 2*rb, y: edge_y - wall_y - rb, z: t) at {x: (rear_x + nose_x)/2, y: (edge_y + wall_y + rb)/2, z: 0}
+  corners_r = fillet plate.edges(z) 5
+  window = cut box(cradle_h + 4, cradle_w + 4, h: 10) at {x: front_x - rb - 1.5 + (cradle_h + 4)/2, y: 0, z: -4}
+  front  = add stroke([front_x - 12, t/2], [front_x, t/2], [front_x, cradle_h], w: t, r: rb, h: cradle_w) at {x: 0, y: cradle_w/2, z: 0} along -y
+  rear   = add stroke([rear_x - 8, t/2], [rear_x, t/2], [rear_x, cradle_h], w: t, r: rb, h: cradle_w) at {x: 0, y: cradle_w/2, z: 0} along -y
+  nose   = add stroke([nose_x + 12, t/2], [nose_x, t/2], [nose_x, guard_z], w: t, r: rb, h: 50) at {x: 0, y: 25, z: 0} along -y
+  side_g = add stroke([wall_y + 12, t/2], [wall_y, t/2], [wall_y, guard_z], w: t, r: rb, h: front_x - 12 - (nose_x + 8)) at {x: nose_x + 8, y: 0, z: 0} along +x
+  seats  = cut cylinder(d: notch, h: 200) at {x: front_x - 5, y: 0, z: axis_z} along +x
+  mouths = cut box(200, notch, h: 30) at {x: front_x + 95, y: 0, z: axis_z}
+  screws = cut hole(M3 clearance) on plate.bottom at screw_pts through
+  tops   = fillet edges(front.side(end), [front.top, front.bottom]), edges(rear.side(end), [rear.top, rear.bottom]), edges(nose.side(end), [nose.top, nose.bottom]), edges(side_g.side(end), [side_g.top, side_g.bottom]) 5
+}
+part wool_ring material ss304 made: sheet {
+  fold   = stroke([edge_y - 1, 1.5*t], [leg_y, 1.5*t], [leg_y, shelf_z], [inner_y, shelf_z], [inner_y, guard_z], w: t, r: rb, h: shelf_w) at {x: wool_x - shelf_w/2, y: 0, z: 0} along +x
+  round  = cut cylinder(d: hole_d, h: 20) at {x: wool_x, y: wool_y, z: 12}
+  screws = cut hole(M3 clearance) on fold.side(1) at screw_pts through 4
+  tops   = fillet edges(fold.side(end), [fold.top, fold.bottom]) 5
+}
+hardware M3x6 pan x2 at wool_ring.screws "ring to base"
+hardware M3 nut x2 at base.screws "under the base"
+accept W0584 base.screws "plain nut on flat sheet, held with a spanner"
+
+fixed feet.pads.bottom
+check single_solid(base)
+check single_solid(wool_ring)
+check makeable(base, wool_ring)
+check gap(iron.barrel, base) >= 15
+check gap(iron.barrel, wool_ring) >= 15
+check flat_length(base) <= 400
+
+// a hand leaning on it: 30 N sideways on a cradle, 30 N down on the wool shelf
+load 30 N on base.rear.side(end) toward +x
+loadcase press { load 30 N on wool_ring.fold.side(end) }
+check assembly_safety(base) >= 2
+check assembly_safety(wool_ring) >= 2
+
+// iron left on: the metal barrel at 350 degrees all along (worse than real)
+ambient 25 degC
+heat 350 degC on iron.barrel.side
+heat 350 degC on iron.bit.side
+check temperature(base) <= 200 degC
+check temperature(wool_ring) <= 200 degC
+check temperature(feet) <= 80 degC

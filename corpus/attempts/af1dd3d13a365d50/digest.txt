@@ -1,0 +1,76 @@
+fan_duct: 120 mm fan to a 200 x 15 mm slot, blowing across a print bed
+built in 3467 ms, 2 parts, 1 error, 1 warning (1 accepted); 4 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0598 duct.lead_in, W0751 duct (each with its fix under `problems` at the end)
+
+part fan (reference): 120 x 25 x 120 mm (x -60..60, y 0..25, z 0..120), 164,554 mm³, 63 faces, 8 holes or loops through
+  (7 features built; --detail fan lists them)
+
+part duct (PETG, printed): 204.8 x 165 x 120 mm (x -102.4..102.4, y -165..0, z 0..120), 218,279 mm³, 169 faces, 10 holes or loops through
+  flange   rounded_box 120x120x5 r6 at … along -y             +71,845.5 mm³  [x -60..60, y -5..0, z 0..120]
+  neck     loft rect 119.8x119.8 r59.8 to rect 119.8x119.8 r59.8 to rect 204.8x19.8 r5.4 to rect 204.8x19.8 r5.4 (ruled) h165 at … along -y    +1,391,672 mm³  [x -102.4..102.4, y -165..-5, z 0.1..119.9]
+  air      loft rect 115x115 r57.4 to rect 115x115 r57.4 to rect 200x15 r3 to rect 200x15 r3 (ruled) h165 at … along -y    −1,288,268 mm³  [x -100..100, y -165..0, z 2.5..117.5]
+  vane1    loft rect 1.6x94.798 to rect 1.6x91.343 to rect 1.6x87.081 to rect 1.6x81.852 to rect 1.6x71.586 to rect 1.6x57.4 to rect 1.6x37.4 to rect 1.6x17.4 (ruled) h130 at … along -y     +12,587.5 mm³  [x -67.47..-33.5, y -140..-10, z 13.22..106.78]
+  tail1    box x1.6 y17 z17.4 at …                                 +408 mm³  [x -67.47..-65.87, y -157..-140, z 52.5..67.5]
+  vane2    loft rect 1.6x110.928 to rect 1.6x105.159 to rect 1.6x97.269 to rect 1.6x87.4 to rect 1.6x72.4 to rect 1.6x57.4 to rect 1.6x37.4 to rect 1.6x17.4 (ruled) h130 at … along -y     +13,411.6 mm³  [x -34.13..-18.3, y -140..-10, z 5.46..114.54]
+  tail2    box x1.6 y17 z17.4 at …                                 +408 mm³  [x -34.13..-32.53, y -157..-140, z 52.5..67.5]
+  vane3    loft rect 1.6x117.4 to rect 1.6x107.4 to rect 1.6x97.4 to rect 1.6x87.4 to rect 1.6x72.4 to rect 1.6x57.4 to rect 1.6x37.4 to rect 1.6x17.4 (ruled) h130 at … along -y       +13,520 mm³  [x -0.8..0.8, y -140..-10, z 2.5..117.5]
+  tail3    box x1.6 y17 z17.4 at …                                 +408 mm³  [x -0.8..0.8, y -157..-140, z 52.5..67.5]
+  vane4    loft rect 1.6x110.928 to rect 1.6x105.159 to rect 1.6x97.269 to rect 1.6x87.4 to rect 1.6x72.4 to rect 1.6x57.4 to rect 1.6x37.4 to rect 1.6x17.4 (ruled) h130 at … along -y     +13,411.6 mm³  [x 18.3..34.13, y -140..-10, z 5.46..114.54]
+  tail4    box x1.6 y17 z17.4 at …                                 +408 mm³  [x 32.53..34.13, y -157..-140, z 52.5..67.5]
+  vane5    loft rect 1.6x94.798 to rect 1.6x91.343 to rect 1.6x87.081 to rect 1.6x81.852 to rect 1.6x71.586 to rect 1.6x57.4 to rect 1.6x37.4 to rect 1.6x17.4 (ruled) h130 at … along -y     +12,587.5 mm³  [x 33.5..67.47, y -140..-10, z 13.22..106.78]
+  tail5    box x1.6 y17 z17.4 at …                                 +408 mm³  [x 65.87..67.47, y -157..-140, z 52.5..67.5]
+  lead_in  loft rect 112x112 r55.9 to rect 140.7x2 r0.9 (ruled) h54.6 at … along -y     −23,798.1 mm³  [x -48.69..48.69, y -64.6..-10, z 4..116]
+  holes    hole d4.5 (M4 clearance) on flange.side(+y) through flange_t x4      −318.1 mm³  [x -54.75..54.75, y -5..0, z 5.25..114.75]
+  traps    hex af7.3 (M4 nut, 7 across flats) on flange.side(-y) x4, also opens through holes.bore[1], holes.bore[2], holes.bore[3], holes.bore[4]      −411.3 mm³  [x -56.71..56.71, y -5..-1.6, z 3.85..116.15]
+
+checks
+  pass  single_solid(duct)  [C0101]
+  pass  min_wall(duct) >= 1.5  (min_wall(duct) is 1.553 mm, between `vane5.side(+x)` and `vane5.side(-x)` near (40.1, -33.4, 25))  [C0201]
+  pass  fits_bed(duct, bed: size(220, 220, 250))  [C0102]
+  pass  width(duct.air) >= slot_w  (width(duct.air) is 200 mm)  [C0204]
+note[N0200] screws: M4 through `duct.holes`: `fan` sits over 4 of 4 (24.95 mm out), so drive them before it goes on
+note[N0201] hardware: M4x35 pan screws into captive nuts in `duct.traps`: the nut's middle is 28.2 mm below the hole's face and the screw passes 5.2 mm beyond it
+note[N0201] hardware: 4x M4x35 pan at `fan.holes`: 35 mm long from under the head; held by the captive nuts in `duct.traps`
+note[N0202] bill of materials: make duct (277.2 g PETG, 218.3 cm³); buy 4x M4x35 pan (fan screws, from the intake side), 4x M4 nut (captive in `duct.traps`); not made here (reference) fan
+note[N0110] gaps between parts: `fan` touches `duct` over x -60..60, y 0, z 0..120
+note[N0604] print: `duct` lies on its +y side (`print: +y`): 204.8 x 120 x 165 mm, 3920.5 mm² on the bed; needs support under 4 faces (22.2 mm²): `vane5.bottom` a flat underside sticking out 1.9 mm over nothing (held at one end only, so it is no bridge), 6 mm² at [x 33.5..35.1, y -10, z 13.2..106.8]; `vane1.bottom` a flat underside sticking out 1.9 mm over nothing (held at one end only, so it is no bridge), 6 mm² at … [more: --detail N0604]
+note[N0602] material: `duct` PETG 277.2 g solid, about 277.2 g printed, 90.75 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0590] accepted W0755 `duct` ("the fan lies flat against this face; nothing fits inside anything here"): the sharp bottom edge of `duct` on the bed (`flange.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `fan` is 0.02 mm beside it at (51.8, 0, 0): the flare closes the gap there, so the fit binds (`flange.bottom` faces +y)
+
+problems
+error[E0598] duct.lead_in: `duct` is not a valid solid after `lead_in` (faces pass through each other): faces vane1.side(+x) and lead_in.corner(-x+y) pass through each other near (-38.44, -29.83, 93.53) (by 0.05 mm) (and 5 more like it)
+  --> design.weave:46:3
+   |  lead_in = cut loft(rect(mouth_d - 3, mouth_d - 3, r: r0 - 1.5), rect(2*hw(scoop) - 10, 2, r: 0.9), h: scoop*taper) at {x: 0, y: -collar, z: zc} along -y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shape runs through itself there: make `lead_in` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+warning[W0751] duct: `duct` lying on its +y side needs support under 22.2 mm²: `vane5.bottom` a flat underside sticking out 1.9 mm over nothing (held at one end only, so it is no bridge), 6 mm² at [x 33.5..35.1, y -10, z 13.2..106.8]; `vane1.bottom` a flat underside sticking out 1.9 mm over nothing (held at one end only, so it is no bridge), 6 mm² at [x -35.1..-33.5, y -10, z 13.2..106.8]; `vane4.bottom` a flat underside sticking out 1.6 mm over nothing (held at one end only, so it is no bridge), 5.1 mm² at [x 18.3..19.9, y -10, z 5.5..114.5] (`vane5.bottom` faces +y, `vane1.bottom` faces +y, `vane4.bottom` faces +y)
+  --> design.weave:37:6
+   |  part duct material PETG print: +y {
+   |       ^^^^
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+summarised: the full digest is 8216 characters, over the budget of 8000; shortened: feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 1 warning; 4 checks pass; first error[E0598] duct.lead_in; fix: the shape runs through itself there: make `lead_in` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path …; all of them, with fixes, under `problems` above
+== slot_w=140
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0598 duct.lead_in, W0751 duct (each with its fix under `problems` at the end)
+end: 1 error, 1 warning; 4 checks pass; first error[E0598] duct.lead_in; fix: the shape runs through itself there: make `lead_in` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path …; all of them, with fixes, under `problems` above
+== slot_h=25
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0598 duct.lead_in, W0751 duct (each with its fix under `problems` at the end)
+end: 1 error, 1 warning; 4 checks pass; first error[E0598] duct.lead_in; fix: the shape runs through itself there: make `lead_in` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path …; all of them, with fixes, under `problems` above
+== taper=100
+problems: W0751 duct (each with its fix under `problems` at the end)
+end: 0 errors, 1 warning; 4 checks pass; first warning[W0751] duct; fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper; all of them, with fixes, under `problems` above
+fan_duct: 120 mm fan to a 200 x 15 mm slot, blowing across a print bed
+built in 2154 ms, 2 parts, 1 error, 1 warning (1 accepted); 4 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0598] duct.lead_in: `duct` is not a valid solid after `lead_in` (faces pass through each other): faces vane1.side(+x) and lead_in.corner(-x+y) pass through each other near (-38.44, -29.83, 93.53) (by 0.05 mm) (and 5 more like it)
+  --> design.weave:46:3
+   |  lead_in = cut loft(rect(mouth_d - 3, mouth_d - 3, r: r0 - 1.5), rect(2*hw(scoop) - 10, 2, r: 0.9), h: scoop*taper) at {x: 0, y: -collar, z: zc} along -y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shape runs through itself there: make `lead_in` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+warning[W0751] duct: `duct` lying on its +y side needs support under 22.2 mm²: `vane5.bottom` a flat underside sticking out 1.9 mm over nothing (held at one end only, so it is no bridge), 6 mm² at [x 33.5..35.1, y -10, z 13.2..106.8]; `vane1.bottom` a flat underside sticking out 1.9 mm over nothing (held at one end only, so it is no bridge), 6 mm² at [x -35.1..-33.5, y -10, z 13.2..106.8]; `vane4.bottom` a flat underside sticking out 1.6 mm over nothing (held at one end only, so it is no bridge), 5.1 mm² at [x 18.3..19.9, y -10, z 5.5..114.5] (`vane5.bottom` faces +y, `vane1.bottom` faces +y, `vane4.bottom` faces +y)
+wrote a.png (4 views, drawn on the CPU in 292 ms)
+wrote b.png (1 view, drawn on the CPU in 614 ms)
+wrote c.png (1 view, drawn on the CPU in 216 ms)

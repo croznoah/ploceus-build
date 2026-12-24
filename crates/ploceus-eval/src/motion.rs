@@ -481,6 +481,9 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
         return Err(d);
     };
     let _ = pi;
+    // Ways and points written out are those of the file they are in, which may have been placed.
+    let here = ev.here;
+    let way = |d: Vec3| here.map_or(d, |f| f.dir_to_world(d));
     let mut kind = None;
     let mut axis: Option<Vec3> = None;
     let mut point: Option<Vec3> = None;
@@ -510,7 +513,7 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
                 if c.value.is_some() {
                     let (v, s) = val(ev, c)?;
                     match v {
-                        Value::Dir(d) => axis = Some(dir_vec(&d)),
+                        Value::Dir(d) => axis = Some(way(dir_vec(&d))),
                         other => return Err(err("E0572", format!("`ball` takes the way it rests (+z), got {}", other.describe()), s).fix(format!("`{part} ball +z at {{x: 0, y: 0, z: 20}} range [0, 30]`"))),
                     }
                 }
@@ -551,7 +554,7 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
                 });
                 let (v, s) = val(ev, c)?;
                 match v {
-                    Value::Dir(d) => axis = Some(dir_vec(&d)),
+                    Value::Dir(d) => axis = Some(way(dir_vec(&d))),
                     Value::List(xs) => {
                         let nums: Vec<f64> = xs.iter().filter_map(|x| if let Value::Num(n, _) = x { Some(*n) } else { None }).collect();
                         if nums.len() != 3 || xs.len() != 3 {
@@ -562,7 +565,7 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
                         if v.length() < 1e-9 {
                             return Err(err("E0572", "direction vector cannot be zero", s));
                         }
-                        axis = Some(v.normalized());
+                        axis = Some(way(v.normalized()));
                     }
                     // The axis of a feature: a pin, a hole, a boss.
                     Value::Feature(pr, f) | Value::Faces(pr, f, _) => {
@@ -592,7 +595,8 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
                     Value::Point(p) => p,
                     Value::Record(fields) => {
                         let g = |n: &str| fields.iter().find(|(k, _)| k == n).and_then(|(_, v)| if let Value::Num(x, _) = v { Some(*x) } else { None }).unwrap_or(0.0);
-                        v3(g("x"), g("y"), g("z"))
+                        let p = v3(g("x"), g("y"), g("z"));
+                        here.map_or(p, |f| f.to_world(p))
                     }
                     other => return Err(err("E0573", format!("`at` takes the point the axis goes through, like {{y: 30, z: 40}}, got {}", other.describe()), s)),
                 });
@@ -1628,7 +1632,70 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
     for ji in 0..joints.len() {
         checked += along(ev, model, joints, loops, cycles, &spans, &parts, &solids, ji, &mut snapped);
     }
+    model.notes.extend(ends_together(ev, file, &trunk, &solids));
     (checked, snapped)
+}
+
+/// Each joint is swept with the others where they were modelled. What only meets when all are at
+/// their ends at once (a chain curled up, two flaps folded in): said, as a design may never get
+/// there.
+fn ends_together(ev: &Ev, file: &ploceus_lang::ast::File, joints: &[Joint], solids: &[Option<Solid>]) -> Option<crate::Note> {
+    let free: Vec<&Joint> = joints.iter().filter(|j| j.follows.is_none() && !j.endless && j.stops.is_some() && j.kind != JointKind::Ball && j.range.1 > j.range.0).collect();
+    if free.len() < 2 || joints.len() > 60 || joints.iter().any(|j| j.cam.is_some()) {
+        return None;
+    }
+    let soft: Vec<&str> = file.items.iter().filter(|i| crate::accept::is_soft(i)).filter_map(|i| if let Item::Part(p) = i { Some(p.name.name.as_str()) } else { None }).collect();
+    let n = ev.parts.len().min(solids.len());
+    let poses = |values: &std::collections::HashMap<&str, f64>| -> Vec<Frame> { (0..n).map(|k| world_pose(joints, &ev.parts[k].name, values)).collect() };
+    let meet = |at: &[Frame], i: usize, j: usize| -> bool {
+        let (Some(a), Some(b)) = (&solids[i], &solids[j]) else { return false };
+        let (Some(ba), Some(bb)) = (posed_box(a, &at[i]), posed_box(b, &at[j])) else { return false };
+        (0..3).all(|k| ba.0[k] < bb.1[k] - 1e-3 && bb.0[k] < ba.1[k] - 1e-3) && crate::swept::meets(a.bvh(), b.bvh(), 1, |_| (at[i], at[j]))[0]
+    };
+    let mut said: Vec<String> = Vec::new();
+    for far in [true, false] {
+        let end = |j: &Joint| if far { j.range.1 } else { j.range.0 };
+        let values = |only: Option<&str>| -> std::collections::HashMap<&str, f64> {
+            joints.iter().filter_map(|j| {
+                let root = j.follows.as_ref().map(|_| free.iter().find(|r| follow_chain(joints, j, &r.part).is_some()));
+                match root {
+                    None if free.iter().any(|f| f.part == j.part) && only.is_none_or(|o| o == j.part) => Some((j.part.as_str(), end(j))),
+                    Some(Some(r)) if only.is_none_or(|o| o == r.part) => Some((j.part.as_str(), chained_value(joints, j, &r.part, end(r)))),
+                    _ => None,
+                }
+            }).collect()
+        };
+        let at = poses(&values(None));
+        let home = vec![Frame::WORLD; n];
+        // (Not what one of them alone does: that is said of it.)
+        let alone: Vec<Vec<Frame>> = free.iter().map(|j| poses(&values(Some(&j.part)))).collect();
+        let mut pairs = Vec::new();
+        for i in 0..n {
+            for j in i + 1..n {
+                let (a, b) = (&ev.parts[i], &ev.parts[j]);
+                let still = at[i] == at[j];
+                if still || (a.reference && b.reference) || soft.iter().any(|s| *s == a.name || *s == b.name) || !meet(&at, i, j) || meet(&home, i, j) || alone.iter().any(|p| meet(p, i, j)) {
+                    continue;
+                }
+                pairs.push((i, j));
+            }
+        }
+        let hit: Vec<String> = pairs.iter().take(6).filter(|&&(i, j)| {
+            let (Some(a), Some(b)) = (&solids[i], &solids[j]) else { return false };
+            overlap(&posed(a.own, &at[i]), &posed(b.own, &at[j])).is_some_and(|o| o.0 > 1.0)
+        }).map(|&(i, j)| format!("`{}` meets `{}`", ev.parts[i].name, ev.parts[j].name)).collect();
+        if !hit.is_empty() {
+            let who = if free.len() <= 4 { free.iter().map(|j| format!("`{}` at {}{}", j.part, trim(r2(end(j))), if j.turns() { "°" } else { " mm" })).collect::<Vec<_>>().join(", ") } else { format!("all {} joints at their {} ends", free.len(), if far { "upper" } else { "lower" }) };
+            said.push(format!("with {who}, {}", hit.join(", ")));
+        }
+    }
+    (!said.is_empty()).then(|| crate::Note::new("N0313", format!("several joints at their ends at once: {}. Each moves freely on its own; if they can get there together, limit a range or make room", said.join("; "))))
+}
+
+/// The box round a part moved to `pose`, from its box where it was built.
+fn posed_box(s: &Solid, pose: &Frame) -> Option<(Vec3, Vec3)> {
+    let (lo, hi) = s.bounds()?;
+    (0..8).map(|k| pose.to_world(v3(if k & 1 == 0 { lo.x } else { hi.x }, if k & 2 == 0 { lo.y } else { hi.y }, if k & 4 == 0 { lo.z } else { hi.z }))).map(|p| (p, p)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
 }
 
 /// What a follower is swept against: the driving part, a follower before it, or a part that
@@ -2105,7 +2172,7 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
                     _ if turns > 1.0 => format!("; checked over {seen} of `{}`", j.part),
                     _ => String::new(),
                 };
-                model.notes.push(crate::Note::new("N0300", format!("motion: {}{follow_note}: moves freely, hits nothing{ends}{short}", j.describe())));
+                model.notes.push(crate::Note::new("N0300", format!("motion: {}{follow_note}: moves freely, hits nothing{}{ends}{short}", j.describe(), if ends.starts_with("; stopped") { " on the way" } else { "" })));
             }
         }
     } else {
@@ -2561,7 +2628,7 @@ impl Near<'_> {
             return out;
         }
         out.push = crate::cache::memo(|| self.ask("push past a catch"), || push_snap(a, b, ba, bb).map(|s| (s.clone(), snap_strain(a, b, &s))));
-        if out.push.is_some() || self.bought {
+        if self.bought {
             return out;
         }
         out.close = crate::cache::memo(
@@ -2689,6 +2756,24 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             // groove): a snap fit, which comes apart by bending.
             if let Some((snap, strain)) = push {
                 let (d, depth) = (snap.d, snap.depth);
+                // Both on the bed with room all round (a chain's links): printed together, they
+                // never have to go on.
+                let side = sides.get(i).cloned().unwrap_or_else(|| "-z".into());
+                let f = on_bed(&side);
+                let foot = |b: &Body| b.placed(&f).bounds().map_or(0.0, |x| x.0.z);
+                if !pair.bought && close.0 >= 0.3 - 1e-6 && close.0 < 2.0 && sides.get(j) == Some(&side) && (foot(a) - foot(b)).abs() < 0.1 {
+                    let faults = crate::cache::memo(
+                        || Fp::new("print in place").key(ask("")).str(&side).str(&na).str(&nb).end(),
+                        || in_place_faults(&[(&na, &a.placed(&f)), (&nb, &b.placed(&f))], foot(a).min(foot(b))),
+                    );
+                    if faults.is_empty() {
+                        notes.push(crate::Note::new("N0302", format!(
+                            "print in place: `{nb}` and `{na}` interlock and print together, already assembled{}: they are {} mm apart at the closest, both stand on the bed, and nothing flat lies over a thin gap. Pulled hard {} it comes off past a catch {} mm deep",
+                            if side == "-z" { String::new() } else { format!(" (printed on their {side} side)") }, trim(r2(close.0)), crate::checks::heading(-d), trim(r2(depth))
+                        )));
+                        continue;
+                    }
+                }
                 // How hard that bend is, on the part that gives more.
                 let bend = strain.map_or(String::new(), |(t, l, e, k)| {
                     format!(

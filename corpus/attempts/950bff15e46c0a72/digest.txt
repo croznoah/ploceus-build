@@ -1,0 +1,54 @@
+pet_tag: Milled brass dog tag, engraved both sides
+built in 293 ms, 1 part, 1 error, 2 warnings; 2 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 tag.body.side(-y), W0603 tag.name, W0603 tag.phone (each with its fix under `problems` at the end)
+
+part tag (c360, machined): 32 x 32 x 2 mm (x -16..16, y -16..16, z 0..2), 1,502 mm³, 175 faces, 1 hole or loop through
+  body   cylinder d32 h2                                     +1,608.5 mm³  [x -16..16, y -16..16, z 0..2]
+  ring   hole d4.5 on body.top at … through                     −31.8 mm³  [x -2.25..2.25, y 9..13.5, z 0..2]
+  rim    chamfer 0.4 on 1 edge                                     −8 mm³
+  rim2   chamfer 0.4 on 1 edge                                     −8 mm³
+  eye    chamfer 0.4 on 1 edge                                   −1.2 mm³
+  eye2   chamfer 0.4 on 1 edge                                   −1.2 mm³
+  name   text "BRUNO" size 6.2 bold spacing 0.4 h0.3 on body.top at … (reads toward +x, its top toward +y), also opens through rim.face         −27.7 mm³  [x -15.88..15.84, y -5.22..1.19, z 1.7..2]
+  phone  text "0171\n555 2210" size 5 bold spacing 0.3 h0.3 on body.bottom at … (reads toward +x, its top toward -y), also opens through rim2.face         −28.6 mm³  [x -15.61..15.78, y -8.58..4.59, z 0..0.3]
+
+checks
+  pass  single_solid(tag)  [C0101]
+  pass  min_wall(tag) >= 1.2  (min_wall(tag) is 1.7 mm, between `body.bottom` and `name.floor` near (-15.5, 0.7, 0.9))  [C0201]
+  skip  safety_factor(tag) >= 2  (nothing holds `tag` where it is loaded: add the faces it is held by, `fixed tag.<feature>.<face>`)  [C0303]
+note[N0111] sharp outside edges running into the rounds on `tag`: 10 (3 slanted [x -15.5..-15.3, y -0.5..1.5, z 0] [x -15.2..-14.9, y 3.3..3.4, z 0] [x -15.4..-14.7, y 2.3..2.4, z 0]; 5 curved within [x -15..15.6, y -5.2..4.6, z 0..2]; 2 along x [x -15.6..-13.8, y 1.1, z 2] [x -14.7..-13.5, y -5.1, z 2])
+note[N0760] making: `tag`, machined, of Brass C360: held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, 1 hole a drill makes, walls 0.8 mm or more
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 0 supports; the loads add up to 100 N toward +y
+    force 100 N over tag.ring.bore (17 mm², 1 face) toward +y on `tag`
+
+problems
+error[E0641] `tag.body.side(-y)`: `tag.body` has no face `side(-y)`
+  --> design.weave:25:7
+   |  fixed tag.body.side(-y)
+   |        ^^^^^^^^^^^^^^^^^
+   = fix: a round side is one face: write `tag.body.side`, and for a load the way it pushes, `load … on tag.body.side toward +y`
+warning[W0603] tag.name: text "BRUNO" runs off face `body.top`, or over an opening in it: it is 31.8 mm long along +x and 6.4 mm high, and part of its letters has nothing under it (`body.top` faces +z)
+  --> design.weave:20:3
+   |  name  = cut text("BRUNO", size: name_size, depth: engrave, bold: true, spacing: 0.4) on body.top at {x: 0, y: -2}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make it `size: 5.5`, the largest that stays on here, or move it with `at`
+warning[W0603] tag.phone: text "0171\n555 2210" runs off face `body.bottom`, or over an opening in it: it is 31.6 mm long along +x and 13.2 mm high, and part of its letters has nothing under it (`body.bottom` faces -z)
+  --> design.weave:21:3
+   |  phone = cut text("0171\n555 2210", size: phone_size, depth: engrave, bold: true, spacing: 0.3) on body.bottom at {x: 0, y: -2}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make it `size: 4.5`, the largest that stays on here, or move it with `at`
+end: 1 error, 2 warnings; 2 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] tag.body.side(-y); fix: a round side is one face: write `tag.body.side`, and for a load the way it pushes, `load … on tag.body.side toward +y`; all of them, with fixes, under `problems` above
+pet_tag: Milled brass dog tag, engraved both sides
+built in 313 ms, 1 part, 1 error, 2 warnings; 2 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0641] `tag.body.side(-y)`: `tag.body` has no face `side(-y)`
+  --> design.weave:25:7
+   |  fixed tag.body.side(-y)
+   |        ^^^^^^^^^^^^^^^^^
+   = fix: a round side is one face: write `tag.body.side`, and for a load the way it pushes, `load … on tag.body.side toward +y`
+warning[W0603] tag.name: text "BRUNO" runs off face `body.top`, or over an opening in it: it is 31.8 mm long along +x and 6.4 mm high, and part of its letters has nothing under it (`body.top` faces +z)
+warning[W0603] tag.phone: text "0171\n555 2210" runs off face `body.bottom`, or over an opening in it: it is 31.6 mm long along +x and 13.2 mm high, and part of its letters has nothing under it (`body.bottom` faces -z)
+wrote a.png (4 views, drawn on the CPU in 103 ms)

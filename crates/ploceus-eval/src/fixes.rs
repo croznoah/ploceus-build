@@ -603,6 +603,8 @@ pub fn verify(model: &mut Model, src: &str, dir: Option<&Path>, budget: Duration
                 let whole = fix.find(BOTH_LINES).is_some_and(|at| offered(&fix[at..]).len() == 1);
                 fix = if fix.is_empty() {
                     lead
+                } else if let Some((outline, _)) = fix.split_once(crate::part::FOR_ALL) {
+                    format!("{outline}. For all of them: {lead}")
                 } else if whole {
                     format!("{fix}. Or, smaller: {lead}")
                 } else {

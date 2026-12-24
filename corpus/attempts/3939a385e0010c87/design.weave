@@ -1,0 +1,39 @@
+design dowel_jig "Saddle jig: 8 mm dowel holes centred in the edge of 18 mm boards"
+
+param board_t = 18 in 12..40        // measured board thickness
+param fit = 0.2 in 0..0.6           // total slack between the cheeks
+param drill_d = 8 in 5..12
+param drill_play = 0.2 in 0..0.5    // guide bore over drill size
+param spacing = 32 in 24..64        // between the two holes
+param guide_h = 34 in 25..45        // block height above the board edge
+param cheek = 7 in 5..12
+param grip = 28 in 20..40           // how far the cheeks reach down the board
+
+let length = spacing + 44
+let width = board_t + fit + 2*cheek
+let edge_z = 80                     // height of the board edge being drilled
+let holes = [[-spacing/2, 0], [spacing/2, 0]]
+
+part board reference {
+  wood = box(200, board_t, h: edge_z)
+}
+
+part jig material PETG print: flipped {
+  body = rounded_box(length, width, h: guide_h + grip, r: 5) at {x: 0, y: 0, z: edge_z - grip}
+  channel = cut box(length + 10, board_t + fit, h: grip) at {x: 0, y: 0, z: edge_z - grip}
+  guides = cut hole(d: drill_d + drill_play) on body.top at holes through
+  // windows: see the drill tip and let chips out
+  for i in 1..2: window[i] = cut box(x: 12, y: width + 10, z: 10) at {x: holes[i][1], y: 0, z: edge_z - 3}
+  // V notches: line up with a pencil mark on the board face
+  for i in 1..2: mark[i] = cut polygon([-3, -1], [3, -1], [0, 5], h: width + 10) at {x: holes[i][1], y: width/2 + 5, z: edge_z - grip} along -y
+  lead = chamfer guides.edges 0.8
+  soft = chamfer body.top.edges 1.2
+}
+
+fixed jig.channel.side(+y)
+load 50 N on jig.body.top toward +y   // leaning on the drill
+check single_solid(jig)
+check min_wall(jig) >= 3
+check safety_factor(jig) >= 2
+check deflection(jig) <= 0.2 mm
+check fits_bed(jig, bed: size(220, 220, 250))

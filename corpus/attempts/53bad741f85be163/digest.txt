@@ -1,0 +1,24 @@
+lighthouse_tap_handle: Lighthouse beer tap handle, 180 mm tall, 3/8-16 insert in the base
+built in 7 ms, 1 part, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0341 handle.body (each with its fix under `problems` at the end)
+
+part handle (PETG): nothing built
+  body         revolve(polygon(…, …, …, …, …, …, …, …, …, …, …, …, …, …, …, …, …, …, …, …, …, …, …, spline(…, …), …, spline(…, …), …, …))                                                              FAILED (see problems)
+  insert_hole  hole d11.9 (Heat-set insert 3/8-16x12.7)          skipped: uses `body`, which failed
+  stud_room    cylinder d10.4 h30                                skipped: uses `body`, which failed
+  door         polygon 7 points h10                              skipped: uses `body`, which failed
+
+problems
+error[E0341] handle.body: the corner at point 23 is next to a smooth run, so it cannot be rounded (a run meets its corners at an angle)
+  --> design.weave:21:18
+   |  body = revolve(polygon(
+   |                 ^^^^^^^^
+   = fix: `body = revolve(polygon([0, 0], [foot_r - 1, 0], [foot_r, 1], [foot_r, 6, r: 1.5], [r(z0) + 1.5, 9.5, r: 2], [r(z0), z0], [r(z0 + step), z0 + step], [r(z0 + step) + b, z0 + step + b], [r(z0 + 2*step) + b, z0 + 2*step - b], [r(z0 + 2*step), z0 + 2*step], [r(z0 + 3*step), z0 + 3*step], [r(z0 + 3*step) + b, z0 + 3*step + b], [r(z0 + 4*step) + b, z0 + 4*step - b], [r(z0 + 4*step), z0 + 4*step], [tower_r1, z1], [18, zg], [18, zl + 6, r: 0.8], [15.4, zl + 6, r: 0.8], [15.4, zl], [10.5, zl], [10.5, ze - 3], [13.5, ze], spline([13.5, ze + 2], [11.2, ze + 8], [7, ze + 13.5]), [3, ze + 16], spline([4.4, ze + 20], [3.6, ze + 23.4]), [1.5, total_h], [0, total_h]))` (tried: it builds): point 23 listed inside the smooth run beside it, so the outline runs through it smoothly. Or: a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the sides on both sides of it straight to keep the radius; or drop its radius and leave the corner sharp
+   = downstream: skipped `handle.insert_hole`, `handle.stud_room`, `handle.door`; everything else was built, so fixing this line is the whole fix for them
+end: 1 error, 0 warnings; first error[E0341] handle.body; fix: `body = revolve(polygon([0, 0], [foot_r - 1, 0], [foot_r, 1], [foot_r, 6, r: 1.5], [r(z0) + 1.5, 9.5, r: 2], [r(z0), z0], [r(z0 + step), z0 + step], [r(z0 + ste…; all of them, with fixes, under `problems` above
+nothing to render
+33:- It goes wherever `polygon` does: `along -y` to draw it from the side, `cut stroke(…, w: 4, depth: 2) on lid.top` for a groove.
+40:- `along +y` or `along -y`: points are (x, z), as in the front view.
+117:handle = add revolve(polygon([13, -6, 6], [25, -6, 6], [25, 6, 6], [13, 6, 6]), angle: 180, start: -90) at {x: 38.5, y: 0, z: 50} along -y
+47:- `repeat 6 around z` turns the whole feature about an axis, 6 in all: `tooth = add polygon([12, -3], [20, 0], [12, 3], h: 10) at {x: 0, y: 0, z: 0} repeat 6 around z`. The axis is `x`, `y` or `z` through 0, 0, 0 (of the whole design, not the part's middle), a round face's own (`repeat 4 around hub.side`), or the one through a point (`repeat 4 around {x: 40, y: 0}`: upright there). Use it for spokes, teeth, slots and any shape placed freely; `tooth[2]` is the second copy.

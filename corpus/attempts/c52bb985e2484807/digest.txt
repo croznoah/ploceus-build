@@ -1,0 +1,34 @@
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0107] hardware needs a count like `x4` after its words, before `at`
+end: 1 error, 0 warnings; first error[E0107] x4; fix: the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`; all of them, with fixes, under `problems` above
+== basket_id = 61
+built in 3 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0107] hardware needs a count like `x4` after its words, before `at`
+end: 1 error, 0 warnings; first error[E0107] x4; fix: the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`; all of them, with fixes, under `problems` above
+== basket_id = 57
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0107] hardware needs a count like `x4` after its words, before `at`
+end: 1 error, 0 warnings; first error[E0107] x4; fix: the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`; all of them, with fixes, under `problems` above
+== height = 16
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0107] hardware needs a count like `x4` after its words, before `at`
+end: 1 error, 0 warnings; first error[E0107] x4; fix: the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`; all of them, with fixes, under `problems` above
+== magnets = 4
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0107] hardware needs a count like `x4` after its words, before `at`
+end: 1 error, 0 warnings; first error[E0107] x4; fix: the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`; all of them, with fixes, under `problems` above
+== spigot = 4
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0107] hardware needs a count like `x4` after its words, before `at`
+end: 1 error, 0 warnings; first error[E0107] x4; fix: the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`; all of them, with fixes, under `problems` above
+== wall = 3
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0107] hardware needs a count like `x4` after its words, before `at`
+end: 1 error, 0 warnings; first error[E0107] x4; fix: the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`; all of them, with fixes, under `problems` above

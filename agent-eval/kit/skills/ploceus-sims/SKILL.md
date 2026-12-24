@@ -175,6 +175,7 @@ Sizing by simulation (`ploceus optimize`, `ploceus sweep`; any check constrains 
 ```
 
 - A bought metal thing (a heatsink, an aluminium plate) is its own part with its metal: `part sink reference material aluminium { … }`. A reference part with no material conducts like a circuit board, so a heatsink drawn as part of the board does nothing.
+- Parts that face each other across air also glow at each other (a hot barrel and the sheet round it), which the build counts: a shield between them is a part like any other, bare metal takes and gives little.
 - Give the heat where it is made (`heat 2.5 W on board.chip.top`), not to the whole board, when a chip runs hot.
 
 # A case for a powered board, with a fan

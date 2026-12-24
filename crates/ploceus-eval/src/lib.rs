@@ -450,6 +450,10 @@ pub(crate) struct Ev {
     pub homes: HashMap<usize, (reads::Comps, HashMap<String, (String, String, ploceus_lang::diag::Span)>, Option<std::path::PathBuf>)>,
     /// The values and placement each included unit was built with.
     pub unit_built: HashMap<usize, (Vec<String>, Option<Frame>)>,
+    /// Where each unit that was moved went in the end (a file included by one that is itself
+    /// placed goes with it), and where the unit whose lines are being read did.
+    pub unit_at: HashMap<usize, Frame>,
+    pub here: Option<Frame>,
     /// Structural checks waiting for the loads (`sim`).
     pub sim_checks: Vec<sim::Deferred>,
     /// `mounted on wall`: the design stands on no table.
@@ -534,6 +538,8 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         part_unit: Vec::new(),
         homes: HashMap::new(),
         unit_built: HashMap::new(),
+        unit_at: HashMap::new(),
+        here: None,
         sim_checks: Vec::new(),
         endless: HashMap::new(),
         held_loads: Vec::new(),
@@ -803,6 +809,9 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         model.notes.extend(checks::thread_pairs(ev, file));
     }
     let (uses, meshes) = if go(Phase::Uses) { checks::use_notes(ev) } else { (Vec::new(), ev.parts.iter().map(|_| None).collect()) };
+    // (Welded to another, or held by a `fixed` line, it stands on more than its own footprint.)
+    let stood = |n: &str| model.welds.iter().any(|w| w.names.0 == n || w.names.1 == n) || model.loads.iter().any(|c| c.supports.iter().any(|s| s.part == n));
+    let uses: Vec<Note> = uses.into_iter().filter(|n| n.code != "N0305" || !n.text.split('`').nth(1).is_some_and(stood)).collect();
     model.notes.extend(uses);
     lap("phase: use notes");
     progress::keep(ev, model, true);
@@ -1989,7 +1998,11 @@ fn on_the_table(ev: &mut Ev, file: &File) -> Option<Note> {
     let rolling: Vec<&((String, String, u32), Vec3, Vec3)> = each.iter().filter(|e| line(e.1, e.2)).collect();
     let rollers: std::collections::BTreeSet<&String> = rolling.iter().map(|e| &e.0.0).collect();
     let flat: Vec<&((String, String, u32), Vec3, Vec3)> = each.iter().filter(|e| !rollers.contains(&e.0.0) && (e.2.x - e.1.x) > 2.0 && (e.2.y - e.1.y) > 2.0).collect();
-    if rolling.len() >= 2 && !flat.is_empty() {
+    // (Only what the design says turns: round bars and handles lie on a table too.)
+    let named = |p: &str| ["wheel", "roll", "caster", "castor", "tire", "tyre", "ball", "drum", "track"].iter().any(|w| p.to_lowercase().contains(w));
+    let turns = file.items.iter().any(|i| matches!(i, Item::Assembly { lines, .. } if lines.iter().any(|l| rollers.contains(&l.subject.name) && l.clauses.iter().any(|c| c.kw.name == "hinge"))));
+    let turns = turns || rolling.iter().any(|e| named(&e.0.0) || named(&e.0.1));
+    if turns && rolling.len() >= 2 && !flat.is_empty() {
         let names = |v: &[&((String, String, u32), Vec3, Vec3)]| {
             let mut n: Vec<String> = v.iter().map(|e| format!("`{}.{}`", e.0.0, e.0.1)).collect();
             n.dedup();
@@ -2484,6 +2497,39 @@ fn same_motions(model: &mut Model) {
         }
         k += 1;
     }
+    // A chain's links (each on the one before, at a place of its own) differ in names and places
+    // alone: the first in full, the others named.
+    let alike = |n: &Note| {
+        // (Parts that lie the same way and need nothing: the first with its size.)
+        if n.code == "N0604" && n.text.ends_with("on the bed; needs no support") {
+            let (name, side) = n.text.strip_prefix("print: `")?.split_once("` ")?;
+            return Some((name.to_string(), side.split_once(':')?.0.to_string() + " no support"));
+        }
+        if n.code == "N0111" {
+            return Some((n.text.split('`').nth(1)?.to_string(), format!("N0111 {}", n.text.split_once("`: ")?.1.split(" (").next()?)));
+        }
+        if !matches!(n.code, "N0300" | "N0301" | "N0302") {
+            return None;
+        }
+        let name = n.text.split('`').nth(1)?.to_string();
+        let places: String = n.text.split(" through (").enumerate().map(|(i, r)| if i == 0 { r } else { r.split_once(')').map_or(r, |x| x.1) }).collect();
+        let places = places.split(" (around ").enumerate().map(|(i, r)| if i == 0 { r } else { r.split_once(')').map_or(r, |x| x.1) }).collect::<String>();
+        Some((name, places.split('`').step_by(2).collect::<Vec<_>>().join("`")))
+    };
+    let mut k = 0;
+    while k < model.notes.len() {
+        if let Some((_, key)) = alike(&model.notes[k]) {
+            let more: Vec<usize> = (k + 1..model.notes.len()).filter(|&j| alike(&model.notes[j]).is_some_and(|x| x.1 == key)).collect();
+            if more.len() >= 3 {
+                let names: Vec<String> = more.iter().filter_map(|&j| alike(&model.notes[j])).map(|x| format!("`{}`", x.0)).collect();
+                model.notes[k].text += &format!(". The same, each at its own place: {}", names.join(", "));
+                more.into_iter().rev().for_each(|j| {
+                    model.notes.remove(j);
+                });
+            }
+        }
+        k += 1;
+    }
 }
 
 /// Where each screw through a clearance hole first bites: follow its path past the hole and
@@ -2654,7 +2700,11 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                         );
                     }
                 }
-                format!("go into nothing in the design (as screws into a wall should)")
+                if file.items.iter().any(|i| matches!(i, Item::Hardware { words, .. } if words.iter().any(|w| w == "nut" || w == "nuts") && words.iter().any(|w| w.eq_ignore_ascii_case(size)))) {
+                    format!("go into the {size} nuts on the hardware list")
+                } else {
+                    format!("go into nothing in the design (as screws into a wall should)")
+                }
             } else {
                 let (lo, hi) = hits.iter().fold((f64::INFINITY, 0.0f64), |(l, h), (t, _)| (l.min(*t), h.max(*t)));
                 let mut parts: Vec<&str> = hits.iter().map(|(_, p)| p.as_str()).collect();
@@ -2738,7 +2788,7 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
             for (i, fr) in frames.iter().enumerate() {
                 // A screw driven through another part's hole on the same axis, further out,
                 // is not driven from this one: no driver comes here, so nothing blocks it.
-                if let Some(other) = mech_driven_through(ev, &pm.name, fr) {
+                if let Some(other) = mech_driven_through(ev, &pm.name, fr).or_else(|| clamped_over(ev, pi, fr, head)) {
                     through.get_or_insert(other);
                     continue;
                 }
@@ -2816,6 +2866,20 @@ fn mech_driven_through(ev: &Ev, part: &str, fr: &Frame) -> Option<String> {
     None
 }
 
+/// A part lying right on the hole's face with a hole of its own round the screw's axis, open all
+/// the way out (a fan on its duct): the screw goes in through it.
+fn clamped_over(ev: &Ev, part: usize, fr: &Frame, head: f64) -> Option<String> {
+    let o = fr.origin + fr.z * 0.05;
+    (0..ev.parts.len()).filter(|&q| q != part).find(|&q| {
+        ev.rays(q, o, fr.z).is_empty()
+            && (0..8).all(|k| {
+                let a = std::f64::consts::FRAC_PI_4 * k as f64;
+                let side = fr.x * a.dcos() + fr.y * a.dsin();
+                [1.0, 1.5, 2.2].iter().any(|r| ev.parts[q].body.as_ref().is_some_and(|b| crate::inside_body(b, o + side * (head * r) + fr.z * 0.3)))
+            })
+    }).map(|q| ev.parts[q].name.clone())
+}
+
 /// Parts share one coordinate system and are placed where they are assembled, so two parts
 /// filling the same space is almost always a mistake: say where, and how much.
 fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
@@ -2873,6 +2937,8 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
         let (na, nb) = (ev.parts[i].name.clone(), ev.parts[j].name.clone());
         clashes += 1;
         let fix = checks::step_fix(ev, i, j).unwrap_or_else(|| "parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`".to_string());
+        // (A few tenths into each other may be a press fit.)
+        let fix = if (hi.x - lo.x).min(hi.y - lo.y).min(hi.z - lo.z) <= 0.4 { format!("{fix}; a press fit that is meant to be this tight: `accept W0520 {nb} \"press fit\"`") } else { fix };
         ev.diags.push(
             Diag::warning(
                 "W0520",
@@ -2913,11 +2979,13 @@ fn scoped<T>(ev: &mut Ev, file: &File, units: &[usize], mut f: impl FnMut(&mut E
         let group = File { items: file.items[i..j].iter().filter(|it| !matches!(it, Item::Part(_))).cloned().collect() };
         if !group.items.is_empty() {
             ev.vars = ev.scopes[u].clone();
+            ev.here = ev.unit_at.get(&u).copied();
             out.extend(f(ev, &group));
         }
         i = j;
     }
     ev.vars = saved;
+    ev.here = None;
     out
 }
 
@@ -2934,11 +3002,13 @@ fn by_file<T>(ev: &mut Ev, file: &File, units: &[usize], f: impl Fn(&Ev, &File) 
     for u in each {
         let own = File { items: file.items.iter().zip(units).filter(|(it, of)| **of == u && !matches!(it, Item::Part(_))).map(|x| x.0.clone()).collect() };
         ev.vars = ev.scopes[u].clone();
+        ev.here = ev.unit_at.get(&u).copied();
         let (o, d) = f(ev, &own);
         out.extend(o);
         diags.extend(d);
     }
     ev.vars = saved;
+    ev.here = None;
     (out, diags)
 }
 
@@ -2950,6 +3020,7 @@ fn by_file<T>(ev: &mut Ev, file: &File, units: &[usize], f: impl Fn(&Ev, &File) 
 fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: files::Overrides, model: &mut Model, mut early: Option<(&File, &mut Option<ahead::Phases>)>) {
     let unit = &plan.units[u];
     let main = u == 0;
+    let first = ev.parts.len();
     // An included file has values, components and a folder of its own.
     let saved = (!main).then(|| {
         let (vars, comps) = (reads::Vars::new(&ev.reads), reads::Comps::new(&ev.reads));
@@ -2982,6 +3053,7 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
     let mut uses_seen = Vec::new();
     let mut mates_later = mate::Deferred::default();
     let mut ahead = ahead::Ahead::default();
+    let mut checking = false;
     let asks_from = early.as_ref().filter(|_| plan.single()).and_then(|_| ahead::asks_only_from(&unit.ast.items, written));
     for (at, item) in unit.ast.items.iter().enumerate() {
         if asks_from == Some(at)
@@ -3055,6 +3127,11 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
             Item::Settings { .. } | Item::Loads { .. } | Item::Accept { .. } => {}
             Item::Sketch { name, lines, .. } => sketch::solve(ev, name, lines, model),
             Item::Check { expr, .. } | Item::Require { expr, .. } => {
+                // (The parts are done, or a long search begins: what is known by now is kept for
+                // sure, or a build stopped in there would tell less than it had.)
+                if !std::mem::replace(&mut checking, true) || ahead::is_timed(&cache::written(text, base, expr.span, expr)) {
+                    progress::keep(ev, model, false);
+                }
                 ahead.checks(ev, &unit.ast.items, at, (text, base));
                 let r = ploceus_kernel::times::timed(|| format!("check: {}", src.get(expr.span.start as usize..expr.span.end as usize).unwrap_or("?")), || ev.check_kept(expr, &cache::written(text, base, expr.span, expr)));
                 if sim::is_sim_check(expr) {
@@ -3096,12 +3173,19 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
             }
         };
         if let Some(fr) = &frame {
-            for i in 0..ev.parts.len() {
-                if ev.part_unit[i] == u {
-                    stdparts::move_part(&mut ev.parts[i], fr);
-                    ev.parts[i].moved.push((true, *fr));
-                    ev.parts[i].measured = std::sync::OnceLock::new();
-                }
+            // (With what the files it includes made on the way.)
+            let mut units = vec![u];
+            for i in first..ev.parts.len() {
+                stdparts::move_part(&mut ev.parts[i], fr);
+                ev.parts[i].moved.push((true, *fr));
+                ev.parts[i].measured = std::sync::OnceLock::new();
+                units.push(ev.part_unit[i]);
+            }
+            units.sort_unstable();
+            units.dedup();
+            for k in units {
+                let at = ev.unit_at.get(&k).map_or(*fr, |a| fr.compose(a));
+                ev.unit_at.insert(k, at);
             }
         }
         let given: Vec<String> = over.iter().map(|o| format!("{}={:?}", o.0, o.1)).collect();

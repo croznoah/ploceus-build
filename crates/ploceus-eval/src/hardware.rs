@@ -272,8 +272,9 @@ fn target_frames(pm: &crate::PartModel, feat: &str) -> Vec<Frame> {
 /// `nut:` added when given: a fix that can be tried as it is.
 fn line_with(words: &[String], count: u32, clauses: &[ploceus_lang::ast::Clause], note: &Option<String>, size: &str, nut: Option<&str>) -> String {
     let words: Vec<String> = words.iter().map(|w| if screw_size(std::slice::from_ref(w)).is_some() { size.to_string() } else { w.clone() }).collect();
+    let count = clauses.iter().find(|c| c.kw.name == "count").and_then(|c| c.value.as_ref()).map_or(count.to_string(), |v| format!("{{{}}}", crate::expr::render(v)));
     let mut out = format!("hardware {} x{count}", words.join(" "));
-    for c in clauses {
+    for c in clauses.iter().filter(|c| c.kw.name != "count") {
         let Some(v) = &c.value else { continue };
         let sep = if c.kw.name == "at" { " " } else { ": " };
         out += &format!(" {}{sep}{}", c.kw.name, crate::expr::render(v));
@@ -442,6 +443,23 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
     for item in &file.items {
         let Item::Hardware { words, custom, count, clauses, note, span } = item else { continue };
         let what = words.join(" ");
+        // `x{n}`: worked out.
+        let sum = match clauses.iter().find(|c| c.kw.name == "count").and_then(|c| c.value.as_ref()) {
+            None => None,
+            Some(e) => match ev.eval(e, None, false) {
+                Ok(Value::Num(v, None)) if v.fract().abs() < 1e-9 && (1.0..=10_000.0).contains(&v) => Some(v as u32),
+                Ok(v) => {
+                    ev.diags.push(Diag::error("E0328", format!("a hardware count is a whole number of at least 1, got {}", v.show()), e.span).fix("e.g. `x{n}` with `param n = 6 in 4..12`"));
+                    continue;
+                }
+                Err(Fail::D(d)) => {
+                    ev.diags.push(d);
+                    continue;
+                }
+                Err(_) => continue,
+            },
+        };
+        let count = &sum.unwrap_or(*count);
         close(model, open.replace(model.notes.len()));
         let th = thing(words, *custom, &own);
         model.hardware.push(line(&th, *span, *count, &what, note));
@@ -527,6 +545,12 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                 let (base, _) = crate::value::split_copy(feat);
                 let summary = pm.features.iter().find(|f| f.name == base).map(|f| f.summary.as_str()).unwrap_or("");
                 let is_trap = summary.contains("hex") || summary.contains("nut");
+                // On the face round a plain hole through: a loose nut, turned with a spanner.
+                let loose = summary.starts_with("hole") && summary.contains("through") && bore_radius(pm, base, &frames[0]).is_some_and(|r| 2.0 * r >= d - 0.05 && 2.0 * r <= 1.4 * d);
+                if loose {
+                    model.notes.push(crate::Note::new("N0201", format!("hardware: {count}x {what} at `{path}`: loose on the face there (no pocket holds it, so it needs a spanner; `cut hex(M{} nut) on <face>` makes one)", trim(d))));
+                    continue;
+                }
                 let fr = frames[0];
                 let open_dir = axis_word(fr.z);
                 if !is_trap {
@@ -658,8 +682,8 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             && !fits(d)
         {
             let dd = trim(d);
-            // Its own tapped hole: right as it is, and what it holds down is not known here.
-            let tapped = bore.is_some_and(|r| 2.0 * r < d && crate::catalog::thread(&format!("M{}", trim(d))).is_some_and(|t| (2.0 * r - t.tap).abs() < 0.02));
+            // Its own tapped hole (a printed one is cut 0.1 wider): right as it is, and what it holds down is not known here.
+            let tapped = bore.is_some_and(|r| 2.0 * r < d && crate::catalog::thread(&format!("M{}", trim(d))).is_some_and(|t| [0.0, 0.1].iter().any(|more| (2.0 * r - t.tap - more).abs() < 0.02)));
             let why = match bore {
                 Some(r) => format!("`{path}` is a plain d{} hole, {} an M{dd}", trim((2000.0 * r).round() / 1000.0), if 2.0 * r < d { "narrower than" } else { "much wider than" }),
                 None => format!("`{path}` is not a round hole"),
@@ -1024,6 +1048,12 @@ fn seats(ev: &mut Ev, it: &Bought, what: &str, places: &[(usize, String, Vec<Fra
         };
         let words = what.to_string();
         let need = if hi - lo > 0.05 { format!("d{} to d{} by make", trim(lo), trim(hi)) } else { format!("d{}", trim(lo)) };
+        // A shoulder screw's shoulder passes the part that turns; its thread goes in a tapped hole.
+        let thread = it.value("shoulder_d").and(it.value("d"));
+        if thread.is_some_and(|t| crate::catalog::thread(&format!("M{}", trim(t))).is_some_and(|x| d >= x.tap - 0.15 && d <= t + 0.1)) {
+            said = format!(": its M{} thread goes in here", trim(thread.unwrap_or(0.0)));
+            continue;
+        }
         if d < lo - under || d > hi + over {
             let how = if d < lo { "too small" } else { "too large" };
             warns.push(

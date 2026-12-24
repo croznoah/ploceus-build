@@ -524,7 +524,7 @@ impl Loader {
                 (n.clone(), to)
             })
             .collect();
-        if own.is_empty() {
+        if own.is_empty() && !f.items.iter().any(|i| matches!(i, Item::Include { .. })) {
             self.plan.diags.push(Diag::warning("W0564", format!("`{path}` has no parts to build"), at).fix("`include` builds a file's parts; for its params, lets and components write `use`"));
         }
         let c = self.plan.units.len();
@@ -851,8 +851,8 @@ impl Ev {
         if clauses.is_empty() {
             return Ok(None);
         }
-        if let Some(c) = clauses.iter().find(|c| !matches!(c.kw.name.as_str(), "on" | "at" | "spin" | "tilt")) {
-            return Err(Diag::error("E0568", format!("`{}` does not place an included file", c.kw.name), c.kw.span).fix("place its parts with `on`, `at`, `spin` and `tilt`, as a part's first line is placed"));
+        if let Some(c) = clauses.iter().find(|c| !matches!(c.kw.name.as_str(), "on" | "at" | "spin" | "tilt" | "toward" | "along")) {
+            return Err(Diag::error("E0568", format!("`{}` does not place an included file", c.kw.name), c.kw.span).fix("place its parts with `on`, `at`, `spin`, `along` (which way its +z goes: `along -z` turns it upside down) and `tilt … toward …`"));
         }
         let num = |v: f64| Expr { kind: ExprKind::Num { value: v, unit: None }, span: at };
         let shape = Expr {

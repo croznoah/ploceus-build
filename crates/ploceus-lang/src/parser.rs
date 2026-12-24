@@ -1158,6 +1158,10 @@ impl Parser {
         if matches!(self.t.get(self.pos + 1).map(|t| &t.tok), Some(Tok::Sym("."))) {
             return true;
         }
+        // `ratio lead / 360`: a number by that name.
+        if kw == "ratio" || matches!(self.t.get(self.pos + 1).map(|t| &t.tok), Some(Tok::Sym("/" | "*" | "%"))) {
+            return true;
+        }
         // These name a part, so a part of the file by that name is what is meant.
         self.in_assembly
             && matches!(kw, "with" | "follows" | "on" | "gear" | "belt" | "cam")
@@ -1639,7 +1643,19 @@ impl Parser {
         let custom = self.opt_str();
         let is_custom = custom.is_some();
         words.extend(custom);
+        let mut sum = None;
         while !self.is_word("at") {
+            // `x{n}`: worked out.
+            if self.is_word("x") && matches!(self.peek2(), Tok::Sym("{" | "(")) {
+                let kw = self.ident("the count")?;
+                let close = if self.is_sym("{") { "}" } else { ")" };
+                self.bump();
+                let value = self.expr()?;
+                self.expect_sym(close, "after the count")?;
+                sum = Some(Clause { kw: Ident { name: "count".into(), span: kw.span }, value: Some(value) });
+                count = Some(0);
+                break;
+            }
             let Some(w) = self.spec_word() else { break };
             if let Some(n) = w.strip_prefix('x').and_then(|n| n.parse::<u32>().ok()) {
                 count = Some(n);
@@ -1650,9 +1666,10 @@ impl Parser {
         let Some(count) = count else {
             let here = describe(self.peek());
             return Err(Diag::error("E0107", format!("hardware needs a count like `x4` after its words, before {here}"), start.to(self.prev_span()))
-                .fix("the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`"));
+                .fix("the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`; a count from a param is `x{n}`"));
         };
-        let clauses = self.clauses()?;
+        let mut clauses = self.clauses()?;
+        clauses.extend(sum);
         let note = self.opt_str();
         Ok(Item::Hardware { words, custom: is_custom, count, clauses, note, span: start.to(self.prev_span()) })
     }
@@ -1855,7 +1872,7 @@ impl Parser {
 
     /// `for i in 0..8: [i * 5, 0]`, an item of a list.
     fn for_item(&mut self) -> PResult<Expr> {
-        const FORM: &str = "write it like `[for i in 0..8: [i * 5, 0]]` (i is 0, 1, … 8, both ends included), or `[for p in pts: [p[1], 5]]` for each item of a list";
+        const FORM: &str = "write it like `[for i in 0..8: [i * 5, 0]]` (i is 0, 1, … 8, both ends included), or `[for p in pts: [p[1], 5]]` for each item of a list; `[for i in 0..8 if i != 4: …]` leaves some out";
         let start = self.bump().span;
         self.for_names(start, FORM)
     }
@@ -1872,13 +1889,28 @@ impl Parser {
             ExprKind::Range { lo, hi } => (lo, Some(hi)),
             _ => (Box::new(range), None),
         };
-        let body = if self.is_sym(",") && matches!(self.peek2(), Tok::Ident(_)) {
+        // `if i % 5 != 0: …`: only those of them.
+        let when = if self.is_word("if") {
+            let at = self.bump().span;
+            Some((self.expr()?, at))
+        } else {
+            None
+        };
+        let body = if when.is_none() && self.is_sym(",") && matches!(self.peek2(), Tok::Ident(_)) {
             self.bump();
             self.for_names(start, form)?
         } else if self.eat_sym(":") {
             self.list_item()?
         } else {
             return Err(self.unexpected("`:` after the range").fix(form));
+        };
+        // (An `if` with no `else`: read as an item of a list.)
+        let body = match when {
+            Some((when, at)) => Expr {
+                span: at.to(body.span),
+                kind: ExprKind::Call { callee: Box::new(Expr { kind: ExprKind::Name("if".into()), span: at }), args: [when, body].into_iter().map(|value| Arg { name: None, value }).collect() },
+            },
+            None => body,
         };
         Ok(Expr { span: start.to(body.span), kind: ExprKind::For { var, lo, hi, body: Box::new(body) } })
     }

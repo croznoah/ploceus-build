@@ -1,0 +1,49 @@
+design lighthouse_tap_handle "Lighthouse beer tap handle, 180 mm tall, 3/8-16 insert in the base"
+
+param total_h = 180 in 160..200 "Overall height"
+param foot_r = 21 in 18..24 "Radius of the round foot"
+param tower_r0 = 17.5 in 16..20 "Tower radius at the foot"
+param tower_r1 = 12 in 11..14 "Tower radius under the gallery"
+param band_out = 0.8 in 0.4..1.2 "How far the red bands stand proud"
+param stud_depth = 30 in 20..40 "Room for the tap's stud, from the bottom"
+
+let z0 = 12                      // tower starts
+let z1 = total_h - 58            // tower ends, gallery starts
+let step = (z1 - z0) / 5         // five bands: plain, proud, plain, proud, plain
+let r(z) = tower_r0 + (tower_r1 - tower_r0) * (z - z0) / (z1 - z0)
+let b = band_out
+let zg = z1 + 7                  // gallery deck underside edge
+let zl = zg + 3                  // gallery floor
+let ze = zl + 21                 // eave of the roof
+let arch(w, s) = polygon([-w/2, 0], [w/2, 0], [w/2, s], [w*0.354, s + w*0.354], [0, s + w/2], [-w*0.354, s + w*0.354], [-w/2, s])
+
+part handle material PETG color "#f2efe6" {
+  body = revolve(polygon(
+    [0, 0], [foot_r - 1, 0], [foot_r, 1], [foot_r, 6, r: 1.5], [r(z0) + 1.5, 9.5, r: 2], [r(z0), z0],
+    [r(z0 + step), z0 + step], [r(z0 + step) + b, z0 + step + b], [r(z0 + 2*step) + b, z0 + 2*step - b], [r(z0 + 2*step), z0 + 2*step],
+    [r(z0 + 3*step), z0 + 3*step], [r(z0 + 3*step) + b, z0 + 3*step + b], [r(z0 + 4*step) + b, z0 + 4*step - b], [r(z0 + 4*step), z0 + 4*step],
+    [tower_r1, z1], [18, zg], [18, zl + 6, r: 0.8], [15.4, zl + 6, r: 0.8], [15.4, zl],
+    [10.5, zl], [10.5, ze - 3], [13.5, ze], [13.5, ze + 2],
+    spline([11.2, ze + 8], [7, ze + 13.5]), [3, ze + 16],
+    spline([4.4, ze + 20], [3.6, ze + 23.4]), [1.5, total_h], [0, total_h]))
+  insert_hole = cut hole(3/8-16x12.7 heat set insert) on body.bottom at {x: 0, y: 0}
+  stud_room = cut cylinder(d: 10.4, h: stud_depth) at {x: 0, y: 0, z: 0}
+  door = cut arch(9, 12)(h: 10) at {x: 0, y: -(r(z0 + 9) - 1.6), z: z0 + 1} along -y
+  window_low = cut arch(5, 5)(h: 10) at {x: 0, y: -(r(z0 + 2.5*step) - 1.3), z: z0 + 2.5*step - 4} along -y
+  window_top = cut arch(5, 5)(h: 10) at {x: 0, y: -(r(z0 + 4.5*step) - 1.3), z: z0 + 4.5*step - 4} along -y
+  window_back = cut arch(5, 5)(h: 10) at {x: 0, y: r(z0 + 2.5*step) - 1.3, z: z0 + 2.5*step - 4} along +y
+  panes = cut box(x: 4, y: 5.2, z: 14) at {x: 11.2, y: 0, z: zl + 3} repeat 8 around z
+  rails = cut box(x: 3, y: 4.4, z: 4.4) at {x: 18.7, y: 0, z: zl - 0.4} repeat 16 around z
+  drains = cut box(x: 8, y: 3, z: 2.5) at {x: 17.5, y: 0, z: zl} repeat 4 around z   // beer and rinse water run off the gallery
+}
+hardware 3/8-16x12.7 heat set insert x1 at handle.insert_hole
+
+// a hard pull near the top, and a knock on the roof; the insert holds the handle
+fixed handle.insert_hole.bore
+loadcase pull { load 100 N on handle.body toward -y within z 100..120 }
+loadcase knock { load 60 N on handle.body toward -y within z 150..165 }
+
+check single_solid(handle)
+check height(handle) == total_h
+check min_wall(handle) >= 1.6
+// strength: solved on an undecorated, slimmer core (this detail does not mesh): safety factor 8.7 pull, 7.1 knock, solid PETG

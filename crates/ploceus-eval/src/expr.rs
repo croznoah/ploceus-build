@@ -490,6 +490,17 @@ impl Ev {
     fn list_item(&self, x: &Expr, cur: Option<&PartModel>, out: &mut Vec<Value>) -> R<()> {
         // Far more than any outline needs, and few enough that a slip answers at once.
         const MOST: usize = 2000;
+        // `for i in 0..8 if i != 4: …`: nothing for that one.
+        if let ExprKind::Call { callee, args } = &x.kind
+            && let [when, body] = args.as_slice()
+            && matches!(&callee.kind, ExprKind::Name(n) if n == "if")
+        {
+            return match self.eval(&when.value, cur, false)? {
+                Value::Bool(true) => self.list_item(&body.value, cur, out),
+                Value::Bool(false) => Ok(()),
+                v => Err(Fail::D(Diag::error("E0303", format!("`if` takes what is true or not, got {}", v.describe()), when.value.span).fix("e.g. `[for i in 0..8 if i != 4: [i * 5, 0]]`"))),
+            };
+        }
         let ExprKind::For { var, lo, hi, body } = &x.kind else {
             out.push(self.eval(x, cur, false)?);
             return Ok(());
@@ -1081,6 +1092,25 @@ impl Ev {
             return Ok(Value::Shape(Box::new(crate::value::Shape { kind: ShapeKind::Component { name: n.to_string(), args: out }, h: None, desc: format!("{n}({})", shown.join(", ")) })));
         }
         let mut a = self.args(n, args, s, cur)?;
+        // `circle(6, d: 40, z: 12)`: the pattern lies level at that height, not on a face.
+        if matches!(n, "circle" | "corners" | "row" | "grid" | "hexgrid")
+            && let Some(z) = a.len("z", None)?
+        {
+            let args: Vec<Arg> = args.iter().filter(|a| a.name.as_ref().is_none_or(|n| n.name != "z")).cloned().collect();
+            return Ok(match self.call(n, ns, &args, s, cur)? {
+                Value::LocalPoints(p) => Value::Points(p.iter().map(|q| v3(q.x, q.y, z)).collect()),
+                Value::Points(p) => Value::Points(p.iter().map(|q| v3(q.x, q.y, z)).collect()),
+                Value::Extra(e) => match *e {
+                    crate::everyday::Extra::Moved { points, by, mut centre } => {
+                        centre.retain(|c| c.0 != "z");
+                        centre.push(("z".into(), z));
+                        Value::Extra(Box::new(crate::everyday::Extra::Moved { points, by, centre }))
+                    }
+                    e => Value::Extra(Box::new(e)),
+                },
+                v => v,
+            });
+        }
         let v = match n {
             "size" => {
                 let mut v = Vec::new();
@@ -1609,7 +1639,13 @@ fn with_value(e: &Expr, var: &str, v: &ExprKind) -> Expr {
 
 pub(crate) fn render(e: &Expr) -> String {
     match &e.kind {
-        ExprKind::For { var, lo, hi, body } => format!("for {} in {}{}: {}", var.name, render(lo), hi.as_ref().map_or(String::new(), |h| format!("..{}", render(h))), render(body)),
+        ExprKind::For { var, lo, hi, body } => {
+            let range = format!("for {} in {}{}", var.name, render(lo), hi.as_ref().map_or(String::new(), |h| format!("..{}", render(h))));
+            match &body.kind {
+                ExprKind::Call { callee, args } if args.len() == 2 && matches!(&callee.kind, ExprKind::Name(n) if n == "if") => format!("{range} if {}: {}", render(&args[0].value), render(&args[1].value)),
+                _ => format!("{range}: {}", render(body)),
+            }
+        }
         ExprKind::Num { value, unit } => format!("{}{}", exact(*value), unit.as_ref().map(|u| format!(" {u}")).unwrap_or_default()),
         // Bare x, y, z are directions; `+x` parses to `x`, so put the sign back.
         ExprKind::Name(n) if matches!(n.as_str(), "x" | "y" | "z") => format!("+{n}"),
@@ -1923,8 +1959,8 @@ impl Args {
                     ("outer", "od"), ("inner", "id"), ("h", "t"), ("depth", "t"), ("height", "t"),
                 ];
                 let alias = ALIASES.iter().find(|(a, t)| a == n && allowed.contains(t)).map(|x| x.1);
-                if n == "z" && matches!(self.f.as_str(), "circle" | "corners" | "row" | "grid" | "hexgrid") {
-                    return Err(Fail::D(d.fix(format!("these points have no height of their own: they lie on the face the feature is `on`, e.g. `cut hole(d: 3) on ring.top at {}(…)`", self.f))));
+                if matches!(n.as_str(), "x" | "y" | "z") && matches!(self.f.as_str(), "rounded_box" | "rounded_plate") {
+                    return Err(Fail::D(d.fix(format!("`{}`: its width, depth and height as it stands on the face it is on", if self.f == "rounded_box" { "rounded_box(w: 40, d: 30, h: 20, r: 3)" } else { "rounded_plate(w: 40, d: 30, t: 3, r: 3)" }))));
                 }
                 return Err(Fail::D(match alias.or_else(|| suggest(n, allowed.iter().copied())) {
                     Some(x) => d.fix(format!("did you mean `{x}:`?")),
@@ -1966,9 +2002,6 @@ impl Args {
                 return Err(Fail::D(Diag::error("E0321", format!("`{}` has no second argument `{n}`: it takes `{n}:` once", self.f), ns).fix(format!("keep one `{n}:`"))));
             }
             let d = Diag::error("E0321", format!("`{}` has no argument `{n}`", self.f), ns);
-            if n == "z" && matches!(self.f.as_str(), "circle" | "corners" | "row" | "grid" | "hexgrid") {
-                return Err(Fail::D(d.fix(format!("these points have no height of their own: they lie on the face the feature is `on`, e.g. `cut hole(d: 3) on ring.top at {}(…)`", self.f))));
-            }
             return Err(Fail::D(match suggest(&n, allowed.iter().copied()) {
                 Some(x) => d.fix(format!("did you mean `{x}:`?")),
                 None if allowed.is_empty() => d.fix("remove it"),

@@ -1,0 +1,101 @@
+[
+ {
+  "id": "l01-dowel-jig",
+  "kind": "easy",
+  "steps": [
+   "Simple jig to drill 8 mm dowel holes centred in the edge of 18 mm boards."
+  ]
+ },
+ {
+  "id": "l02-pet-tag",
+  "kind": "easy",
+  "steps": [
+   "Dog tag with BRUNO on the front and 0171 555 2210 on the back, brass, I have it milled."
+  ]
+ },
+ {
+  "id": "l03-lens-cap",
+  "kind": "easy",
+  "steps": [
+   "Lens cap for a 77 mm filter thread that clips on by pinching it."
+  ]
+ },
+ {
+  "id": "l04-monitor-riser-sheet",
+  "kind": "medium",
+  "steps": [
+   "Monitor riser bent from one sheet of 3 mm aluminium, 500 wide, 220 deep, 100 high, monitor weighs 7 kg. It should not sag more than half a millimetre or so."
+  ]
+ },
+ {
+  "id": "l05-tap-handle",
+  "kind": "medium",
+  "steps": [
+   "Beer tap handle shaped like a lighthouse, 180 mm tall, takes a 3/8-16 threaded insert at the bottom."
+  ]
+ },
+ {
+  "id": "l06-funnel-coffee",
+  "kind": "medium",
+  "steps": [
+   "Dosing funnel for a 58 mm espresso portafilter, magnets hold it on, 20 mm high.",
+   "It is loose. And can it have a flat side so I can lay it down?"
+  ]
+ },
+ {
+  "id": "l07-linear-stage",
+  "kind": "hard",
+  "steps": [
+   "A small linear stage with 50 mm of travel, T8 lead screw with a NEMA 11 motor, two 8 mm rods with LM8UU bearings. Frame from milled aluminium plates, the carriage printed."
+  ]
+ },
+ {
+  "id": "l08-pressure-pot",
+  "kind": "hard",
+  "steps": [
+   "Lid for a pressure pot, inside diameter 200 mm, 3 bar, bolted with M8 round the edge onto a flange. Aluminium. How thick does it have to be and how many bolts?"
+  ]
+ },
+ {
+  "id": "l09-trailer-hitch-step",
+  "kind": "hard",
+  "steps": [
+   "A step that goes into a 50 x 50 mm trailer hitch receiver, welded from steel, someone of 110 kg steps on it at the end 250 mm out. Pin hole 16 mm. Check the welds."
+  ]
+ },
+ {
+  "id": "l10-snake-puzzle",
+  "kind": "medium",
+  "steps": [
+   "Print in place articulated snake with a cute head, about 200 mm, 15 segments."
+  ]
+ },
+ {
+  "id": "l11-tensile-grips",
+  "kind": "hard",
+  "steps": [
+   "Pair of wedge grips to pull test strips 20 mm wide and up to 3 mm thick with 2 kN. From steel, fits a 12 mm pin on top. Must have a drawing for each piece."
+  ]
+ },
+ {
+  "id": "l12-rain-gauge",
+  "kind": "medium",
+  "steps": [
+   "Rain gauge for the garden with a scale in mm I can read, tips out easily, on a stake or a post."
+  ]
+ },
+ {
+  "id": "l13-fan-duct",
+  "kind": "hard",
+  "steps": [
+   "Duct that takes the air of a 120 mm fan and sends it to a slot 200 x 15 mm, for blowing at a print bed. Air should come out evenly along the slot."
+  ]
+ },
+ {
+  "id": "l14-multi-ask",
+  "kind": "medium",
+  "steps": [
+   "I want a holder for my soldering iron. It gets 350 degrees at the tip. The iron is 20 mm thick at the handle and 200 mm long. Also a place for the brass wool, 50 mm round. What material would you use?"
+  ]
+ }
+]

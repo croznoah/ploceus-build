@@ -1,0 +1,128 @@
+grip: One wedge grip: strip hangs down, 12 mm pin on top
+built in 446 ms, 10 parts, 3 errors, 6 warnings; 7 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0646 general, E0206 cover, W0520 jaw1, W0520 jaw2, W0570 jaw1, W0570 jaw2 (each with its fix under `problems` at the end)
+problems
+error[E0646] `general` is for a whole part
+  --> grip.weave:117:3
+   |  tolerance cover[i] general medium
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: e.g. `tolerance arm general medium`
+error[E0206] unknown name `cover`
+  --> grip.weave:117:13
+   |  tolerance cover[i] general medium
+   |            ^^^^^
+   = fix: did you mean `cover1` (tried: it builds)?
+error[E0206] unknown name `cover`
+  --> grip.weave:123:18
+   |  check makeable(cover[i])
+   |                 ^^^^^
+   = fix: did you mean `cover1` (tried: it builds)?
+warning[W0520] parts `jaw1` and `knob1` overlap: 353.555 mm³ of both, within x -5..14.75, y 4.25..10.75, z 21.75..28.25
+  --> grip.weave:69:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0520] parts `jaw1` and `knob2` overlap: 353.555 mm³ of both, within x -14.75..5, y 4.25..10.75, z 21.75..28.25
+  --> grip.weave:72:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0520] parts `jaw2` and `knob3` overlap: 353.555 mm³ of both, within x -5..14.75, y -10.75..-4.25, z 21.75..28.25
+  --> grip.weave:75:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0520] parts `jaw2` and `knob4` overlap: 353.555 mm³ of both, within x -14.75..5, y -10.75..-4.25, z 21.75..28.25
+  --> grip.weave:78:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0570] jaw1: `jaw1` runs into `cover1` over its whole -8.707..5 mm (114.22 mm³ at most): `knob1.socket`, `knob1.screw` against `cover1.tracks`, `cover1.holes` within [x 15..19.25, y 3.41..13.37, z 25.8..34.91]; not a snap: they are in contact over the whole range, never free on either side of a catch; also runs into `cover2` over its whole -8.707..5 mm (114.22 mm³ at most): `knob1.socket`, `knob1.screw` against `cover2.tracks`, `cover2.holes` within [x -19.25..-15, y 3.37..13.31, z 25.8.
+  --> grip.weave:87:3
+   = fix: if `cover1` is fixed to `jaw1` (screwed to it, sitting in it) and moves with it, say so in the assembly: `cover1 with jaw1`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+warning[W0570] jaw2: `jaw2` runs into `cover1` over its whole -8.707..5 mm (114.22 mm³ at most): `knob3.socket`, `knob3.screw` against `cover1.track2`, `cover1.holes` within [x 15..19.25, y -13.31..-3.37, z 25.8..34.91]; not a snap: they are in contact over the whole range, never free on either side of a catch; also runs into `cover2` over its whole -8.707..5 mm (114.22 mm³ at most): `knob3.socket`, `knob3.screw` against `cover2.track2`, `cover2.holes` within [x -19.25..-15, y -13.37..-3.41, z 2
+  --> grip.weave:88:3
+   = fix: if `cover1` is fixed to `jaw2` (screwed to it, sitting in it) and moves with it, say so in the assembly: `cover1 with jaw2`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+summarised: the full digest is 13721 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 6 warnings; 7 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0646] general; fix: e.g. `tolerance arm general medium`; all of them, with fixes, under `problems` above
+=======
+ploceus: fine FEA of `upper_body` in case thick took 3.1 s (28,200 tetrahedra)
+tensile_grips: Pair of wedge grips for 20 mm wide test strips up to 3 mm thick, 2 kN
+built in 5716 ms, 21 parts, 4 errors, 14 warnings; 2 of 21 checks FAILED, 4 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+built in 5716 ms, 21 parts, 4 errors, 14 warnings; 2 of 21 checks FAILED, 4 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+checks
+  FAIL  safety_factor(upper_body) >= 2  (safety_factor(upper_body) is 1.97 (against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; peak 376 MPa at (2.5, 16.6, 85.6)) in case thin [FEA: 24,074 quadratic tets, 1837 ms; fine FEA: the quick one could not answer]; fix: make `upper_body` about 1.01× deeper in the direction it bends near (2.5, 16.6, 85.6) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  FAIL  deflection(upper_body) <= 0.2 mm  (deflection(upper_body) is 0.23 mm at (3, 32, 37) in case thin [FEA: 24,074 quadratic tets, 1837 ms; fine FEA: the quick one could not answer]; fix: make `upper_body` about 1.05× deeper in the direction it bends near (3, 32, 37) (deflection goes as 1/depth³), or shorten the span, or add a rib along it)  [C0301]
+note[N0300] motion: `upper_jaw1` slide along (0, 0.17, 0.98), -8.707..5 mm: see W0570 (the same for `lower_jaw1`)
+note[N0300] motion: `upper_jaw2` slide along (0, -0.17, 0.98), -8.707..5 mm: see W0570
+note[N0300] motion: `lower_jaw2` slide along (0, -0.17, 0.98), -8.707..5 mm: see W0570
+note[N0201] hardware: 4x 6.5x10 shoulder screw, ISO 7379, M5 thread (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 4x 6.5x10 shoulder screw, ISO 7379, M5 thread (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make upper_body (760.4 g Steel 4140 (pre-hardened), 96.9 cm³), upper_jaw1 (100.2 g Tool steel O1 (60 HRC), 12.8 cm³), upper_jaw2 (100.2 g Tool steel O1 (60 HRC), 12.8 cm³), upper_cover1 (136.4 g Steel 1018 (cold drawn), 17.3 cm³), upper_cover2 (136.4 g Steel 1018 (cold drawn), 17.3 cm³), lower_body (760.4 g Steel 4140 (pre-hardened), 96.9 cm³), lower_jaw1 (100.2 g Tool steel O1 (60 HRC), 12.8 cm³), lower_jaw2 (100.2 g Tool steel O1 (60 HRC), 12.8 cm³), lower_cover1 (136.4 g Steel 1018 (cold drawn), 17.3 cm³), lower_cover2 (136.4 g Steel 1018 (cold drawn), 17.3 cm³); buy 4x M5x12 socket head screw (cover plate), 4x M5x12 socket head screw (cover plate), 0.63x5.5
+note[N0600] structural: `upper_body` case thick, FEA: 28,200 quadratic tets, 2686 ms: deflection 0.201 mm at (0, 32, 37) toward +y tilted 14° toward +z; stress 327 MPa at (-5, 16.6, 85.6); safety factor 2.26 against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; note: stopped refining at 28200 tets (the next mesh, ~310048 tets, would pass the run's allowance of 40000 tets over all its meshes); peak stress may still change; note: 59 element(s) on curved faces were curved only part of the way onto the exact surface (all the way would fold them); the surface there is between their facets and the true one; fine FEA meshed the inside rounds and holes as coarsely as the build doe
+note[N0600] structural: `upper_body` case thin, FEA: 24,074 quadratic tets, 1837 ms: deflection 0.23 mm at (3, 32, 37) toward +y tilted 14° toward +z; stress 376 MPa at (2.5, 16.6, 85.6); safety factor 1.97 against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; note: stopped refining at 24074 tets (the next mesh, ~253419 tets, would pass the run's allowance of 40000 tets over all its meshes); peak stress may still change; note: 62 element(s) on curved faces were curved only part of the way onto the exact surface (all the way would fold them); the surface there is between their facets and the true one; fine FEA meshed the inside rounds and holes as coarsely as the build does
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 155 pairs of parts for overlap (37 overlap); 4 joints through their range of motion; standing water and tipping over, as modelled; whether the parts that are not printed can be made the way they say (tool reach, inside corners, bends, draft, walls); 1 part let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: strength beyond the load cases written, tool paths, cost and the shop's own limits, whether it does its job (write measurable needs as `check` lines; render it and look)
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case thick: 4 loads, 1 support; the loads add up to 2000 N toward -z
+  case thin: 4 loads, 1 support; the loads add up to 2000 N toward -z
+   |  check makeable(cover[i])
+end: 4 errors, 14 warnings; 2 of 21 checks FAILED; 4 checks NOT RUN (`skip` under `checks` says why); first error[E0646] general; fix: e.g. `tolerance arm general medium`; all of them, with fixes, under `problems` above
+problems
+error[E0646] `general` is for a whole part
+  --> grip.weave:117:3
+   |  tolerance cover[i] general medium
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: e.g. `tolerance arm general medium`
+   = included at design.weave:10
+error[E0206] unknown name `cover`
+  --> grip.weave:117:13
+   |  tolerance cover[i] general medium
+   |            ^^^^^
+   = fix: did you mean `cover1`?
+   = included at design.weave:10
+error[E0206] unknown name `cover`
+  --> grip.weave:123:18
+   |  check makeable(cover[i])
+   |                 ^^^^^
+   = fix: did you mean `cover1`?
+   = included at design.weave:10
+error[E0568] `toward` does not place an included file
+  --> design.weave:11:120
+   |  include "grip.weave" (strip_t: strip_t, pin_d: pin_d, tongue_t: tongue_t) as lower at {x: 0, y: 0, z: -reach} tilt 180 toward +y
+   |                                                                                                                         ^^^^^^
+   = fix: place its parts with `on`, `at`, `spin` and `tilt`, as a part's first line is placed
+warning[W0520] parts `upper_body` and `lower_body` overlap: 32620.548 mm³ of both, within x -15..15, y -32..32, z 37..102
+  --> grip.weave:31:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = included at design.weave:10
+warning[W0520] parts `upper_body` and `lower_jaw1` overlap: 557.006 mm³ of both, within x -14.75..14.75, y 9.5..16.553, z 37..40
+  --> grip.weave:43:8
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = included at design.weave:10
+warning[W0520] parts `upper_cover1` and `lower_cover1` overlap: 5975.531 mm³ of both, within x 15..20, y -32..32, z 40..63
+  --> grip.weave:53:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = included at design.weave:10
+warning[W0520] parts `upper_cover2` and `lower_cover2` overlap: 5975.531 mm³ of both, within x -20..-15, y -32..32, z 40..63
+  --> grip.weave:61:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = included at design.weave:10
+warning[W0520] parts `upper_jaw1` and `upper_knob1` overlap: 353.555 mm³ of both, within x -5..14.75, y 4.25..10.75, z 58.75..65.25
+  --> grip.weave:69:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = included at design.weave:10
+warning[W0520] parts `upper_jaw1` and `upper_knob2` overlap: 353.555 mm³ of both, within x -14.75..5, y 4.25..10.75, z 58.75..65.25
+  --> grip.weave:72:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = included at design.weave:10
+warning[W0520] parts `upper_jaw2` and `upper_knob3` overlap: 353.555 mm³ of both, within x -5..14.75, y -10.75..-4.25, z 58.75..65.25
+  --> grip.weave:75:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = included at design.weave:10
+warning[W0520] parts `upper_jaw2` and `upper_knob4` overlap: 353.555 mm³ of both, within x -14.75..5, y -10.75..-4.25, z 58.75..65.25
+  --> grip.weave:78:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = included at design.weave:10
+warning[W0520] parts `upper_body` and `lower_pin` overlap: 1696.46 mm³ of both, within x -15..15, y -6..6, z 87..93
+warning[W0570] upper_jaw1: `upper_jaw1` runs into `upper_cover1` over its whole -8.707..5 mm (114.22 mm³ at most): `upper_knob1.socket`, `upper_knob1.screw` against … [more: --detail upper_jaw1]
+warning[W0570] upper_jaw2: `upper_jaw2` runs into `upper_cover1` over its whole -8.707..5 mm (114.22 mm³ at most): `upper_knob3.socket`, `upper_knob3.screw` against … [more: --detail upper_jaw2]
+warning[W0581] upper_cover1.holes: the M5x12 socket head screw screws are 12 mm too long: the hole in `lower_cover1` ends 0 mm below the head
+warning[W0581] upper_cover2.holes: the M5x12 socket head screw screws are 12 mm too long: the hole in `lower_cover2` ends 0 mm below the head
+warning[W0520] parts `lower_body` and `strip` overlap: 1391.249 mm³ of both, within x -10..10, y -1.5..1.5, z 50..75
+summarised: the full digest is 37586 characters, over the budget of 8000; shortened: feature tables, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 4 errors, 14 warnings; 2 of 21 checks FAILED; 4 checks NOT RUN (`skip` under `checks` says why); first error[E0646] general; fix: e.g. `tolerance arm general medium`; all of them, with fixes, under `problems` above

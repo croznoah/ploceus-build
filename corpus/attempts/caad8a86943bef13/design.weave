@@ -1,0 +1,36 @@
+design fan_duct "120 mm fan to a 200 x 15 mm slot, blowing across a print bed"
+// The air travels toward -y: fan at the back, slot at the front.
+
+param slot_w = 200 in 120..240
+param slot_h = 15 in 8..30
+param wall = 2.4 in 1.6..4
+param vane_t = 1.6 in 1.2..2.4
+param taper = 130 in 90..180      // round-to-slot length
+param land = 25 in 15..40         // straight run before the mouth
+let mouth_d = 116                 // fan's air opening
+let collar = 10                   // straight round run behind the flange
+let flange_t = 5
+let zc = 60                       // middle of fan and slot
+let total = collar + taper + land
+let r0 = mouth_d/2 - 0.1
+let r1 = 3
+let screws = [[-52.5, zc - 52.5], [52.5, zc - 52.5], [-52.5, zc + 52.5], [52.5, zc + 52.5]]
+
+// inside section at share t of the taper: half width, half height, corner radius
+let hw(t) = mouth_d/2 + (slot_w - mouth_d)/2*t
+let hh(t) = mouth_d/2 + (slot_h - mouth_d)/2*t
+let cr(t) = r0 + (r1 - r0)*t
+// vane i (-2..2): starts where it splits the fan's ring of air into equal shares, ends at equal slot widths
+let vx(i, t) = sign(i)*(abs(i) == 2 ? 36.5 : abs(i) == 1 ? 20 : 0)*(1 - t) + i*slot_w/6*t
+let over(i, t) = max(0, abs(vx(i, t)) - hw(t) + cr(t))
+let vh(i, t) = 2*(hh(t) - cr(t) + sqrt(cr(t)^2 - over(i, t)^2) + wall/2)
+
+part fan reference {
+  body = std.fan("120x25") at {x: 0, y: 25, z: zc} along -y
+}
+
+part duct material PETG print: +y {
+  flange = rounded_box(x: 120, y: flange_t, z: 120, r: 6) at {x: 0, y: -flange_t/2, z: 0}
+  neck = add loft(rect(mouth_d + 2*wall, mouth_d + 2*wall, r: r0 + wall), rect(mouth_d + 2*wall, mouth_d + 2*wall, r: r0 + wall), rect(slot_w + 2*wall, slot_h + 2*wall, r: r1 + wall), rect(slot_w + 2*wall, slot_h + 2*wall, r: r1 + wall), at: [0, collar, collar + taper, total], ruled: true) at {x: 0, y: 0, z: zc} along -y
+  air = cut loft(rect(mouth_d, mouth_d, r: r0), rect(mouth_d, mouth_d, r: r0), rect(slot_w, slot_h, r: r1), rect(slot_w, slot_h, r: r1), at: [0, collar, collar + taper, total], ruled: true) at {x: 0, y: 0, z: zc} along -y
+}

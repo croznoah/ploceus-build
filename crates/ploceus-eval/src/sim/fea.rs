@@ -245,6 +245,8 @@ enum Failed {
     /// The first mesh's estimated tetrahedra, the most that solve in the budget, and the
     /// faces whose small facets need the small elements; and whether it is thin all over instead.
     TooBig(usize, usize, (Vec<String>, bool)),
+    /// Not of one thickness all over after all ([`one_layer`]).
+    NoLayer,
 }
 
 /// Solve part `pm` under `case`, or say why it cannot be solved.
@@ -343,9 +345,17 @@ pub fn field(model: &crate::Model, part: &str, case: &str, fine: bool) -> Result
 #[allow(clippy::too_many_arguments)]
 fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, t0: std::time::Instant, mut field: Option<&mut Option<ploceus_sim::fea::FeaResult>>) -> Result<FeaOut, String> {
     let _doing = ploceus_kernel::times::doing(|| format!("strength of `{}` in load case {}", pm.name, case.name));
-    match run_with(pm, body, case, mat, probes, eff, eff.fine, 1.0, 1.0, 1.0, field.as_deref_mut()) {
+    if let Some(t) = one_layer(body) {
+        match run_with(pm, body, case, mat, probes, eff, false, 1.0, 1.0, 1.0, Some(t), field.as_deref_mut()) {
+            Ok(o) => return Ok(o),
+            Err(Failed::Msg(m)) if m != NOT_CACHED => return Err(m),
+            Err(_) => {}
+        }
+    }
+    match run_with(pm, body, case, mat, probes, eff, eff.fine, 1.0, 1.0, 1.0, None, field.as_deref_mut()) {
         Ok(o) => Ok(o),
         Err(Failed::Msg(m)) => Err(m),
+        Err(Failed::NoLayer) => Err("FEA could not run".into()),
         // Fine FEA on a part whose small rounds are faceted finely (a 0.8 mm fillet in 0.16 mm
         // strips) needs a first mesh far past what solves in the budget: facet the curved
         // faces as the build's FEA does instead, and say so.
@@ -364,7 +374,7 @@ fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat:
             for _ in 0..4 {
                 start = (start * 0.5 * cap as f64 / est as f64).max(1.0 / 8.0);
                 let left = Effort { budget: eff.budget.saturating_sub(t0.elapsed()), ..eff };
-                match run_with(pm, body, case, mat, probes, left, false, start, 2.0, 0.6, field.as_deref_mut()) {
+                match run_with(pm, body, case, mat, probes, left, false, start, 2.0, 0.6, None, field.as_deref_mut()) {
                     Ok(mut o) => {
                         o.notes.push(format!(
                             "fine FEA meshed the inside rounds and holes as coarsely as the build does (two elements to a quarter turn, curved onto the exact faces) and started from a coarser mesh: as asked, its first mesh would need about {} tetrahedra, more than mesh and solve in its {} s",
@@ -374,6 +384,7 @@ fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat:
                         return Ok(o);
                     }
                     Err(Failed::Msg(m)) => return Err(m),
+                    Err(Failed::NoLayer) => return Err("FEA could not run".into()),
                     Err(Failed::TooBig(n2, _, f)) => {
                         // the small facets set the count, not the start (each try now
                         // places the mesh's points, seconds): no use going on
@@ -797,7 +808,91 @@ pub(crate) fn setting(pm: &crate::PartModel, case: &LoadCase, mat: &SimMat, tets
     Ok(Setting { problem: FeaProblem { vertices, triangles, material, supports, loads, options }, key: (h.0, h.1), face_of, skipped })
 }
 
-fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, fine_facets: bool, start: f64, walls: f64, cap_frac: f64, field: Option<&mut Option<ploceus_sim::fea::FeaResult>>) -> Result<FeaOut, Failed> {
+/// The faces that make up the largest skin of a part: smooth from one to the next.
+fn skin_faces(body: &Body, area: &[f64]) -> Vec<bool> {
+    let mut on = vec![false; area.len()];
+    let Some(first) = (0..area.len()).max_by(|&a, &b| area[a].total_cmp(&area[b]).then(b.cmp(&a))) else { return on };
+    let mut todo = vec![first];
+    on[first] = true;
+    while let Some(f) = todo.pop() {
+        for e in body.edges_of_face(ploceus_kernel::topo::FaceId(f as u32)) {
+            if !ploceus_kernel::edge_is_smooth(body, e) {
+                continue;
+            }
+            for g in body.edge_faces(e) {
+                if !std::mem::replace(&mut on[g.ix()], true) {
+                    todo.push(g.ix());
+                }
+            }
+        }
+    }
+    on
+}
+
+fn face_areas(body: &Body, mesh: &ploceus_kernel::Mesh) -> Vec<f64> {
+    let mut area = vec![0.0; body.faces.len()];
+    for (t, f) in mesh.triangles.iter().zip(&mesh.tri_face) {
+        let [a, b, c] = t.map(|k| mesh.positions[k as usize]);
+        area[f.ix()] += 0.5 * (b - a).cross(c - a).length();
+    }
+    area
+}
+
+/// That skin's triangles.
+fn skin(body: &Body, mesh: &ploceus_kernel::Mesh) -> Vec<u32> {
+    let on = skin_faces(body, &face_areas(body, mesh));
+    mesh.tri_face.iter().enumerate().filter(|(_, f)| on[f.ix()]).map(|(i, _)| i as u32).collect()
+}
+
+/// How thick a part is that is as thick all over (sheet, bent or flat, or a thin shell), where it
+/// is too thin for its size to be meshed as a solid within the build's budget.
+fn one_layer(body: &Body) -> Option<f64> {
+    let mesh = ploceus_kernel::tessellate(body, &MeshParams { chord_tol: 0.2, max_angle: 0.4 });
+    let volume = mesh.volume().abs();
+    let area = face_areas(body, &mesh);
+    let on = skin_faces(body, &area);
+    let one: f64 = area.iter().zip(&on).filter(|x| *x.1).map(|x| x.0).sum();
+    // Two skins and little else.
+    let about = volume / one.max(1e-9);
+    if 2.0 * one < 0.7 * area.iter().sum::<f64>() || ploceus_sim::layer::as_solid(volume, about) <= BUILD_MAX_TETS {
+        return None;
+    }
+    // Under its larger triangles, how far it is to the other side.
+    let corners = |t: usize| mesh.triangles[t].map(|k| mesh.positions[k as usize]);
+    let size = |t: usize| { let [a, b, c] = corners(t); (b - a).cross(c - a).length() };
+    let mut large: Vec<usize> = (0..mesh.triangles.len()).filter(|&t| on[mesh.tri_face[t].ix()]).collect();
+    large.sort_by(|&a, &b| size(b).total_cmp(&size(a)).then(a.cmp(&b)));
+    let mut deep: Vec<f64> = large
+        .iter()
+        .take(15)
+        .filter_map(|&t| {
+            let [a, b, c] = corners(t);
+            let n = (b - a).cross(c - a).try_normalized()?;
+            let p = a * 0.41 + b * 0.33 + c * 0.26;
+            (0..mesh.triangles.len())
+                .filter_map(|k| {
+                    let [a, b, c] = corners(k);
+                    let m = (b - a).cross(c - a);
+                    let along = m.dot(n);
+                    if k == t || along >= -1e-12 {
+                        return None;
+                    }
+                    let d = (p - a).dot(m) / along;
+                    let q = p - n * d;
+                    let inside = [(a, b), (b, c), (c, a)].iter().all(|(u, v)| (*v - *u).cross(q - *u).dot(m) >= 0.0);
+                    (d > 1e-6 && inside).then_some(d)
+                })
+                .min_by(f64::total_cmp)
+        })
+        .collect();
+    deep.sort_by(f64::total_cmp);
+    let t = *deep.get(deep.len() / 2)?;
+    // (A bend has more of it outside than in.)
+    ((about / t - 1.0).abs() < 0.12).then_some(t)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, fine_facets: bool, start: f64, walls: f64, cap_frac: f64, layer: Option<f64>, field: Option<&mut Option<ploceus_sim::fea::FeaResult>>) -> Result<FeaOut, Failed> {
     // Curved faces in near-equilateral triangles (fine: inside rounds and holes four to a
     // quarter turn), no longer than the first mesh's elements: a small round then sets small
     // elements only near it, not in strips all along it. The elements are curved onto the
@@ -806,8 +901,16 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     // stress raisers) take one.
     let initial_tets = ((if eff.fine { 15_000.0 } else { 2_500.0 }) * start) as usize;
     let volume = ploceus_kernel::mass::mass_props(body).volume.abs();
-    let h0 = ploceus_sim::fea::auto_size(volume, initial_tets);
-    let mesh = faceted(body, if eff.fine && fine_facets { MeshParams { chord_tol: 0.02, max_angle: 0.4 } } else { MeshParams { chord_tol: 0.2, max_angle: 0.8 } }, volume, h0);
+    // (Of a sheet: enough to answer well already.)
+    let h0 = match layer {
+        Some(t) => ploceus_sim::layer::size_for(volume, t, if eff.fine { 5_000 } else { 3_000 }),
+        None => ploceus_sim::fea::auto_size(volume, initial_tets),
+    };
+    let mesh = match layer {
+        // (Facets as long as a bend: its elements may be too, it does not curve that way.)
+        Some(_) => ploceus_kernel::tessellate(body, &MeshParams { chord_tol: 0.3, max_angle: 0.55 }),
+        None => faceted(body, if eff.fine && fine_facets { MeshParams { chord_tol: 0.02, max_angle: 0.4 } } else { MeshParams { chord_tol: 0.2, max_angle: 0.8 } }, volume, h0),
+    };
     let Given { mesh, vertices, triangles, supports, loads, skipped, mut h, load } = given(pm, body, case, mesh, h0);
     if supports.iter().all(|s| s.kind == ploceus_sim::fea::SupportKind::Pushes) && !stands(pm, case)? {
         return Err(Failed::Msg(format!("nothing holds `{}` in case {}{}", pm.name, case.name, if supports.is_empty() { "" } else { ": `rests` only pushes back, so and nothing presses it on there, so add what holds it, `fixed` on its screw holes or seats" })));
@@ -831,10 +934,12 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         budget: if eff.buckling { eff.budget.mul_f64(0.4) } else { eff.budget },
         initial_tets,
         adaptive: true,
-        max_refinements: if eff.fine { 4 } else { 1 },
+        max_refinements: if eff.fine { 4 } else if layer.is_some() { 2 } else { 1 },
         // A part so thin for its size that its first mesh is past this cannot be solved inside
         // the build's budget (meshing alone would overrun it): refused, with `fine: true`.
-        max_tets: if eff.fine { FeaOptions::default().max_tets } else { BUILD_MAX_TETS },
+        max_tets: if eff.fine { FeaOptions::default().max_tets } else if layer.is_some() { 2 * BUILD_MAX_TETS } else { BUILD_MAX_TETS },
+        size: layer.map(|_| h0),
+        layer: layer.map(|t| ploceus_sim::layer::Layer { side: skin(body, &mesh), t }),
         work_tets: work_tets(eff),
         first_max_tets: eff.fine.then(|| (cap_frac * share * super::FINE_BUDGET.as_secs_f64() * FINE_TETS_PER_S).max(BUILD_MAX_TETS as f64) as usize),
         walls,
@@ -843,6 +948,10 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         ..FeaOptions::default()
     };
     h.bytes(format!("{} {} {} {} {}", options.initial_tets, options.max_refinements, eff.fine, eff.buckling, options.work_tets).as_bytes());
+    if let Some(t) = layer {
+        h.bytes(b"one layer 1");
+        h.f(t);
+    }
     if walls != 1.0 {
         h.bytes(b"walls");
         h.f(walls);
@@ -895,6 +1004,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
             use ploceus_sim::fea::FeaError;
             use ploceus_sim::tetmesh::MeshError;
             match &e {
+                FeaError::Mesh(MeshError::NotConforming { .. } | MeshError::TooManyElements { .. }) if layer.is_some() => return Failed::NoLayer,
                 FeaError::Mesh(MeshError::TooManyElements { estimated, cap, .. }) if eff.fine => {
                     let h0 = ploceus_sim::fea::auto_size(ploceus_sim::tetmesh::enclosed_volume(&problem.vertices, &problem.triangles).abs(), problem.options.initial_tets);
                     return Failed::TooBig(*estimated, *cap, fine_faces(pm, body, &mesh, h0));

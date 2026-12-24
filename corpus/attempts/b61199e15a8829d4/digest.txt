@@ -1,0 +1,156 @@
+snake: Print-in-place articulated snake: a head, 13 body links and a tail, 15 segments
+built in 2101 ms, 15 parts, 1 error, 2 warnings; 6 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0341 tail.body, W0599 head.eyes, W0585 link3 (each with its fix under `problems` at the end)
+
+part head (PLA): 34.024 x 23 x 15.2 mm (x 73.976..108, y -11.5..11.5, z 0..15.2), 4,922.4 mm³, 45 faces
+  (10 features built; --detail head lists them)
+
+part link2 (PLA): 20.024 x 16.8 x 11 mm (x 61.776..81.8, y -8.4..8.4, z 0..11), 1,613.2 mm³, 55 faces
+  (9 features built; --detail link2 lists them)
+
+part link3 (PLA): 20.024 x 16.533 x 11 mm (x 49.576..69.6, y -8.267..8.267, z 0..11), 1,594.1 mm³, 55 faces
+  (9 features built; --detail link3 lists them)
+
+part link4 (PLA): 20.024 x 16.267 x 11 mm (x 37.376..57.4, y -8.133..8.133, z 0..11), 1,575 mm³, 55 faces
+  (9 features built; --detail link4 lists them)
+
+part link5 (PLA): 20.024 x 16 x 11 mm (x 25.176..45.2, y -8..8, z 0..11), 1,555.9 mm³, 55 faces
+  (9 features built; --detail link5 lists them)
+
+part link6 (PLA): 20.024 x 15.733 x 11 mm (x 12.976..33, y -7.867..7.867, z 0..11), 1,536.7 mm³, 55 faces
+  (9 features built; --detail link6 lists them)
+
+part link7 (PLA): 20.024 x 15.467 x 11 mm (x 0.776..20.8, y -7.733..7.733, z 0..11), 1,517.6 mm³, 55 faces
+  (9 features built; --detail link7 lists them)
+
+part link8 (PLA): 20.024 x 15.2 x 11 mm (x -11.424..8.6, y -7.6..7.6, z 0..11), 1,498.5 mm³, 55 faces
+  (9 features built; --detail link8 lists them)
+
+part link9 (PLA): 20.024 x 14.933 x 11 mm (x -23.624..-3.6, y -7.467..7.467, z 0..11), 1,479.3 mm³, 55 faces
+  (9 features built; --detail link9 lists them)
+
+part link10 (PLA): 20.024 x 14.667 x 11 mm (x -35.824..-15.8, y -7.333..7.333, z 0..11), 1,460.1 mm³, 55 faces
+  (9 features built; --detail link10 lists them)
+
+part link11 (PLA): 20.024 x 14.4 x 11 mm (x -48.024..-28, y -7.2..7.2, z 0..11), 1,441 mm³, 55 faces
+  (9 features built; --detail link11 lists them)
+
+part link12 (PLA): 20.024 x 14.133 x 11 mm (x -60.224..-40.2, y -7.067..7.067, z 0..11), 1,421.8 mm³, 55 faces
+  (9 features built; --detail link12 lists them)
+
+part link13 (PLA): 20.024 x 13.867 x 11 mm (x -72.424..-52.4, y -6.933..6.933, z 0..11), 1,402.6 mm³, 55 faces
+  (9 features built; --detail link13 lists them)
+
+part link14 (PLA): 20.024 x 13.6 x 11 mm (x -84.624..-64.6, y -6.8..6.8, z 0..11), 1,383.4 mm³, 55 faces
+  (9 features built; --detail link14 lists them)
+
+part tail (PLA): 11.5 x 7.6 x 11 mm (x -88.3..-76.8, y -3.8..3.8, z 0..11), 437.1 mm³, 9 faces
+  body   polygon(…, …, spline(…, …), …, …, spline(…), …, …, h: h)                    FAILED (see problems)
+  slope  polygon 5 points h30                              skipped: uses `body`, which failed
+  front  cylinder d12.6 h11                                skipped: uses `body`, which failed
+  spot   polygon 4 points h1                               skipped: uses `body`, which failed
+  (2 more features built; --detail tail lists them)
+
+checks
+  pass  single_solid(head)  [C0101]
+  pass  single_solid(tail)  [C0101]
+  pass  gap(head, link2) >= 0.3  (gap(head, link2) is 0.341 mm at the closest, near (75.6, 3.2, 5.4), between `head.socket` and `link2.knob`)  [C0202]
+  pass  gap(link7, link8) >= 0.3  (gap(link7, link8) is 0.341 mm at the closest, near (2.4, 3.2, 5.6), between `link7.socket` and `link8.knob`)  [C0202]
+  pass  gap(link14, tail) >= 0.3  (gap(link14, tail) is 0.341 mm at the closest, near (-83, 3.2, 5.4), between `link14.socket` and `tail.knob`)  [C0202]
+  pass  min_wall(link14) >= 1.2  (min_wall(link14) is 1.203 mm, between `knob.side(5)` and `spot.side(3)` near (-66.3, 0.6, 10.5))  [C0201]
+note[N0300] motion: `link2` hinge about +z through (78, 0, 0), -25..25°: moves freely, hits nothing; stopped at -25° (`link2` meets `head`) and 25° (`link2` meets `head`)
+note[N0300] motion: `link3` hinge about +z through (65.8, 0, 0), -25..25° on `link2`: moves freely, hits nothing; stopped at -25° (`link3` meets `link2`) and 25° (`link3` meets `link2`)
+note[N0300] motion: `link4` hinge about +z through (53.6, 0, 0), -25..25° on `link3`: moves freely, hits nothing; stopped at -25° (`link4` meets `link3`) and 25° (`link4` meets `link3`)
+note[N0300] motion: `link5` hinge about +z through (41.4, 0, 0), -25..25° on `link4`: moves freely, hits nothing; stopped at -25° (`link5` meets `link4`) and 25° (`link5` meets `link4`)
+note[N0300] motion: `link6` hinge about +z through (29.2, 0, 0), -25..25° on `link5`: moves freely, hits nothing; stopped at -25° (`link6` meets `link5`) and 25° (`link6` meets `link5`)
+note[N0300] motion: `link7` hinge about +z through (17, 0, 0), -25..25° on `link6`: moves freely, hits nothing; stopped at -25° (`link7` meets `link6`) and 25° (`link7` meets `link6`)
+note[N0300] motion: `link8` hinge about +z through (4.8, 0, 0), -25..25° on `link7`: moves freely, hits nothing; stopped at -25° (`link8` meets `link7`) and 25° (`link8` meets `link7`)
+note[N0300] motion: `link9` hinge about +z through (-7.4, 0, 0), -25..25° on `link8`: moves freely, hits nothing; stopped at -25° (`link9` meets `link8`) and 25° (`link9` meets `link8`)
+note[N0300] motion: `link10` hinge about +z through (-19.6, 0, 0), -25..25° on `link9`: moves freely, hits nothing; stopped at -25° (`link10` meets `link9`) and 25° (`link10` meets `link9`)
+note[N0300] motion: `link11` hinge about +z through (-31.8, 0, 0), -25..25° on `link10`: moves freely, hits nothing; stopped at -25° (`link11` meets `link10`) and 25° (`link11` meets `link10`)
+note[N0300] motion: `link12` hinge about +z through (-44, 0, 0), -25..25° on `link11`: moves freely, hits nothing; stopped at -25° (`link12` meets `link11`) and 25° (`link12` meets `link11`)
+note[N0300] motion: `link13` hinge about +z through (-56.2, 0, 0), -25..25° on `link12`: moves freely, hits nothing; stopped at -25° (`link13` meets `link12`) and 25° (`link13` meets `link12`)
+note[N0300] motion: `link14` hinge about +z through (-68.4, 0, 0), -25..25° on `link13`: moves freely, hits nothing; stopped at -25° (`link14` meets `link13`) and 25° (`link14` meets `link13`)
+note[N0300] motion: `tail` hinge about +z through (-80.6, 0, 0), -25..25° on `link14`: moves freely, hits nothing; stopped at -25° (`tail` meets `link14`) and 25° (`tail` meets `link14`)
+note[N0301] snaps: `link2` comes off `head` toward -x past a catch 0.65 mm deep: something must bend that far each time it goes on and comes off (see Snap fits … [more: --detail N0301]
+note[N0301] snaps: `link3` comes off `link2` toward -x past a catch 0.65 mm deep: something must bend that far each time it goes on and comes off (see Snap … [more: --detail N0301]
+note[N0301] snaps: `link4` comes off `link3` toward -x past a catch 0.65 mm deep: something must bend that far each time it goes on and comes off (see Snap … [more: --detail N0301]
+note[N0301] snaps: `link5` comes off `link4` toward -x past a catch 0.65 mm deep: something must bend that far each time it goes on and comes off (see Snap … [more: --detail N0301]
+note[N0301] snaps: `link6` comes off `link5` toward -x past a catch 0.65 mm deep: something must bend that far each time it goes on and comes off (see Snap … [more: --detail N0301]
+note[N0301] snaps: `link7` comes off `link6` toward -x past a catch 0.65 mm deep: something must bend that far each time it goes on and comes off (see Snap … [more: --detail N0301]
+note[N0301] snaps: `link8` comes off `link7` toward -x past a catch 0.65 mm deep: something must bend that far each time it goes on and comes off (see Snap … [more: --detail N0301]
+note[N0301] snaps: `link9` comes off `link8` toward -x past a catch 0.65 mm deep: something must bend that far each time it goes on and comes off (see Snap … [more: --detail N0301]
+note[N0301] snaps: `link10` comes off `link9` toward -x past a catch 0.65 mm deep: something must bend that far each time it goes on and comes off (see Snap … [more: --detail N0301]
+note[N0301] snaps: `link11` comes off `link10` toward -x past a catch 0.65 mm deep: something must bend that far each time it goes on and comes off (see Snap … [more: --detail N0301]
+note[N0301] snaps: `link12` comes off `link11` toward -x past a catch 0.65 mm deep: something must bend that far each time it goes on and comes off (see Snap … [more: --detail N0301]
+note[N0301] snaps: `link13` comes off `link12` toward -x past a catch 0.65 mm deep: something must bend that far each time it goes on and comes off (see Snap … [more: --detail N0301]
+note[N0301] snaps: `link14` comes off `link13` toward -x past a catch 0.65 mm deep: something must bend that far each time it goes on and comes off (see Snap … [more: --detail N0301]
+note[N0301] snaps: `tail` comes off `link14` toward -x past a catch 0.65 mm deep: something must bend that far each time it goes on and comes off (see Snap … [more: --detail N0301]
+note[N0112] outline: `head` front fills 90% of its hull, 2.24 wide per tall, 2 notches (bottom-right 6% of the hull, 22% deep; top-left 4% of the hull, 24% … [more: --detail N0112]
+note[N0112] outline: `link2` front fills 98% of its hull, 1.80 wide per tall, no notches, 0 holes; right fills 100% of its hull, 1.53 wide per tall, no … [more: --detail N0112]
+note[N0112] outline: `link3` front fills 98% of its hull, 1.80 wide per tall, no notches, 0 holes; right fills 100% of its hull, 1.51 wide per tall, no … [more: --detail N0112]
+note[N0102] stands on the table (z 0) on: `head.skull` within x 80.5..100.9, y -10.5..10.5; `head.rear` within x 74..108, y -10.5..10.5; `head.tongue` within x … [more: --detail N0102]
+note[N0202] bill of materials: make head (6.1 g PLA, 4.9 cm³), link2 (2 g PLA, 1.6 cm³), link3 (2 g PLA, 1.6 cm³), link4 (2 g PLA, 1.6 cm³), link5 (1.9 g PLA, … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `link2`: 10 (6 along z within [x 61.8..74, y -7.8..7.8, z 0..9.6]; 2 slanted [x 62.7..63.6, y … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `link3`: 10 (6 along z within [x 49.6..61.8, y -7.7..7.7, z 0..9.6]; 2 slanted [x 50.5..51.4, y … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `link4`: 10 (6 along z within [x 37.4..49.6, y -7.5..7.5, z 0..9.6]; 2 slanted [x 38.3..39.2, y … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `link5`: 10 (6 along z within [x 25.2..37.4, y -7.4..7.4, z 0..9.6]; 2 slanted [x 26.1..27, y … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `link6`: 10 (6 along z within [x 13..25.2, y -7.3..7.3, z 0..9.6]; 2 slanted [x 13.9..14.8, y … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `link7`: 10 (6 along z within [x 0.8..13, y -7.1..7.1, z 0..9.6]; 2 slanted [x 1.7..2.6, y 2.3..3.3, … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `link8`: 10 (6 along z within [x -11.4..0.8, y -7..7, z 0..9.6]; 2 slanted [x -10.5..-9.6, y … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `link9`: 10 (6 along z within [x -23.6..-11.4, y -6.9..6.9, z 0..9.6]; 2 slanted [x -22.7..-21.8, y … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `link10`: 10 (6 along z within [x -35.8..-23.6, y -6.7..6.7, z 0..9.6]; 2 slanted [x -34.9..-34, y … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `link11`: 10 (6 along z within [x -48..-35.8, y -6.6..6.6, z 0..9.6]; 2 slanted [x -47.1..-46.2, y … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `link12`: 10 (6 along z within [x -60.2..-48, y -6.5..6.5, z 0..9.6]; 2 slanted [x -59.3..-58.4, y … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `link13`: 10 (6 along z within [x -72.4..-60.2, y -6.3..6.3, z 0..9.6]; 2 slanted [x -71.5..-70.6, y … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `link14`: 10 (6 along z within [x -84.6..-72.4, y -6.2..6.2, z 0..9.6]; 2 slanted [x -83.7..-82.8, y … [more: --detail N0111]
+note[N0110] gaps between parts: `head` to `link2` 0.35 mm at the closest, near (81.8, -0.2, 5.1); `head` to `link3` 5.44 mm at the closest, near (71.6, 3, … [more: --detail N0110]
+note[N0610] print: `head` (6.2 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: … [more: --detail N0610]
+note[N0604] print: `head` lies on its -z side as modelled: 34 x 23 x 15.2 mm, 406.9 mm² on the bed; needs support under 1 face (6.2 mm²): `smile.side` … [more: --detail N0604]
+note[N0604] print: `link2` lies on its -z side as modelled: 20 x 16.8 x 11 mm, 148.2 mm² on the bed; needs no support
+note[N0604] print: `link3` lies on its -z side as modelled: 20 x 16.5 x 11 mm, 146.4 mm² on the bed; needs no support
+note[N0604] print: `link4` lies on its -z side as modelled: 20 x 16.3 x 11 mm, 144.7 mm² on the bed; needs no support
+note[N0604] print: `link5` lies on its -z side as modelled: 20 x 16 x 11 mm, 142.9 mm² on the bed; needs no support
+note[N0604] print: `link6` lies on its -z side as modelled: 20 x 15.7 x 11 mm, 141.1 mm² on the bed; needs no support
+note[N0604] print: `link7` lies on its -z side as modelled: 20 x 15.5 x 11 mm, 139.4 mm² on the bed; needs no support
+note[N0604] print: `link8` lies on its -z side as modelled: 20 x 15.2 x 11 mm, 137.6 mm² on the bed; needs no support
+note[N0604] print: `link9` lies on its -z side as modelled: 20 x 14.9 x 11 mm, 135.9 mm² on the bed; needs no support
+note[N0604] print: `link10` lies on its -z side as modelled: 20 x 14.7 x 11 mm, 134.1 mm² on the bed; needs no support
+note[N0604] print: `link11` lies on its -z side as modelled: 20 x 14.4 x 11 mm, 132.4 mm² on the bed; needs no support
+note[N0604] print: `link12` lies on its -z side as modelled: 20 x 14.1 x 11 mm, 130.6 mm² on the bed; needs no support
+note[N0604] print: `link13` lies on its -z side as modelled: 20 x 13.9 x 11 mm, 128.9 mm² on the bed; needs no support
+note[N0604] print: `link14` lies on its -z side as modelled: 20 x 13.6 x 11 mm, 127.1 mm² on the bed; needs no support
+note[N0604] print: `tail` lies on its -z side as modelled: 11.5 x 7.5 x 11 mm, 36.3 mm² on the bed; needs no support
+note[N0602] material: `head` PLA 6.1 g solid, about 6.1 g printed, 2.05 m of filament; `link2` PLA 2 g solid, about 2 g printed, 0.67 m of filament; `link3` … [more: --detail N0602]
+note[N0703] balance: `link2` with `link3`, `link4`, `link5`, `link6`, `link7`, `link8`, `link9`, `link10`, `link11`, `link12`, `link13`, `link14`, `tail` … [more: --detail N0703]
+note[N0703] balance: `link3` with `link4`, `link5`, `link6`, `link7`, `link8`, `link9`, `link10`, `link11`, `link12`, `link13`, `link14`, `tail` (22.696 g) … [more: --detail N0703]
+note[N0703] balance: `link4` with `link5`, `link6`, `link7`, `link8`, `link9`, `link10`, `link11`, `link12`, `link13`, `link14`, `tail` (20.719 g) turns about … [more: --detail N0703]
+note[N0703] balance: `link5` with `link6`, `link7`, `link8`, `link9`, `link10`, `link11`, `link12`, `link13`, `link14`, `tail` (18.766 g) turns about the z … [more: --detail N0703]
+note[N0703] balance: `link6` with `link7`, `link8`, `link9`, `link10`, `link11`, `link12`, `link13`, `link14`, `tail` (16.837 g) turns about the z axis through … [more: --detail N0703]
+note[N0703] balance: `link7` with `link8`, `link9`, `link10`, `link11`, `link12`, `link13`, `link14`, `tail` (14.931 g) turns about the z axis through (17, 0, … [more: --detail N0703]
+note[N0703] balance: `link8` with `link9`, `link10`, `link11`, `link12`, `link13`, `link14`, `tail` (13.049 g) turns about the z axis through (4.8, 0, 0): … [more: --detail N0703]
+note[N0703] balance: `link9` with `link10`, `link11`, `link12`, `link13`, `link14`, `tail` (11.191 g) turns about the z axis through (-7.4, 0, 0): centre of … [more: --detail N0703]
+note[N0703] balance: `link10` with `link11`, `link12`, `link13`, `link14`, `tail` (9.357 g) turns about the z axis through (-19.6, 0, 0): centre of mass … [more: --detail N0703]
+note[N0703] balance: `link11` with `link12`, `link13`, `link14`, `tail` (7.546 g) turns about the z axis through (-31.8, 0, 0): centre of mass (-58.6, 0, 5.4) at 26.8 mm from the axis, inertia 7292 g·mm² about it
+note[N0703] balance: `link12` with `link13`, `link14`, `tail` (5.76 g) turns about the z axis through (-44, 0, 0): centre of mass (-64.8, 0, 5.4) at 20.8 mm from the axis, inertia 3369 g·mm² about it
+note[N0703] balance: `link13` with `link14`, `tail` (3.997 g) turns about the z axis through (-56.2, 0, 0): centre of mass (-70.9, 0, 5.4) at 14.7 mm from the axis, inertia 1196 g·mm² about it
+note[N0703] balance: `link14` with `tail` (2.257 g) turns about the z axis through (-68.4, 0, 0): centre of mass (-76.9, 0, 5.5) at 8.5 mm from the axis, inertia 248 g·mm² about it
+note[N0703] balance: `tail` (0.542 g) turns about the z axis through (-80.6, 0, 0): centre of mass (-82.1, 0, 5.5) at 1.5 mm from the axis, inertia 7 g·mm² about it
+
+problems
+error[E0341] tail.body: the corner at point 5 is next to a smooth run, so it cannot be rounded (a run meets its corners at an angle)
+  --> design.weave:51:11
+   |  body  = polygon([-4, -6], [-6.4, -6.4], spline([-12, -4.2], [-17, -2.2]), [-19, 0, r: 1.5], [-17, 2.2], spline([-12, 4.2]), [-6.4, 6.4], [-4, 6], h: h) at {x: xt, y: 0}
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the sides on both sides of it straight to keep the radius; or drop its radius and leave the corner sharp
+   = downstream: skipped `tail.slope`, `tail.front`, `tail.spot`; everything else was built, so fixing this line is the whole fix for them
+warning[W0599] the design is a figure (`head.eyes`, `head.tongue`, `head.pupils`, `head.smile`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:23:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {`)
+warning[W0585] `link3` snaps onto `link2` past a 0.65 mm catch, but `link2` is too stiff to bend that far: it is 2.3 mm thick there with 5.3 mm free to bend, so it strains about 8% (printed plastic cracks or will not go on past about 5%)
+  --> design.weave:36:8
+   = fix: make what bends thinner and longer (strain goes with thickness / length²: about 1.1 mm thick over 5.3 mm free gives under 4% for this catch), split it with a slot so a tongue flexes on its own, or make the catch shallower
+summarised: the full digest is 41011 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 6 checks pass; first error[E0341] tail.body; fix: a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the side…; all of them, with fixes, under `problems` above
+wrote o.png (4 views, drawn on the CPU in 283 ms)

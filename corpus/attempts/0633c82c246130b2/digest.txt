@@ -1,0 +1,59 @@
+fan_duct: 120 mm fan to a 200 x 15 mm slot, blowing across a print bed
+built in 2829 ms, 2 parts, 1 error, 2 warnings; 3 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0598 duct.lead_in, W0755 duct, W0685 fan.holes (each with its fix under `problems` at the end)
+
+part fan (reference): 120 x 25 x 120 mm (x -60..60, y 0..25, z 0..120), 164,554 mm³, 63 faces, 8 holes or loops through
+  (7 more features built; --detail fan lists them)
+
+part duct (PETG, printed): 204.8 x 165 x 120 mm (x -102.4..102.4, y -165..0, z 0..120), 217,551 mm³, 169 faces, 10 holes or loops through
+  (16 more features built; --detail duct lists them)
+
+checks
+  skip  safety_factor(duct) >= 2  (it is held in part by something that only pushes (`rests`); and FEA did not run: FEA would need about 420,684 tetrahedra for `duct` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: the small facets of `duct.air.corner(+x+y)` and `duct.air.corner(-x-y)` need elements about as small all along them; `air` is too much of the part to leave out, so its strength is not to be had this way: go by a plain stand-in, a part of its own with the same walls and no curves (a box or tube), loaded alike; hand formulas only say it is at most 241 (the section through (0, -7.1, 60) (120 x 120 mm, 884 mm²) carries all the load past it to the supports: 0.124 MPa at (0.1, -7, 0.1) by beam bending, so its peak stress is at least that (safety factor at most 241)), so its strength is not proven)  [C0303]
+  skip  deflection(duct) <= 1 mm  (it is held in part by something that only pushes (`rests`); and FEA did not run: FEA would need about 420,684 tetrahedra for `duct` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: the small facets of `duct.air.corner(+x+y)` and `duct.air.corner(-x-y)` need elements about as small all along them; `air` is too much of the part to leave out, so its strength is not to be had this way: go by a plain stand-in, a part of its own with the same walls and no curves (a box or tube), loaded alike)  [C0301]
+  pass  single_solid(duct)  [C0101]
+  pass  min_wall(duct) >= 1.5  (min_wall(duct) is 1.553 mm, between `vane1.side(+x)` and `vane1.side(-x)` near (-41.8, -40.2, 28.1))  [C0201]
+  pass  fits_bed(duct, bed: size(220, 220, 250))  [C0102]
+note[N0200] screws: M4 through `duct.holes` x4 go into nothing in the design (as screws into a wall should); `fan` sits over 4 of 4 (24.95 mm out), so drive them before it goes on
+note[N0201] hardware: M4x30 pan screws into captive nuts in `duct.traps`: the nut's middle is 28.2 mm below the hole's face and the screw passes 0.2 mm beyond it
+note[N0201] hardware: 4x M4x30 pan at `fan.holes`: 30 mm long from under the head; too short to pass through the captive nuts in `duct.traps` (W0685)
+note[N0202] bill of materials: make duct (276.3 g PETG, 217.6 cm³); buy 4x M4x30 pan (fan screws, from the intake side), 4x M4 nut (captive in `duct.traps`); not made here (reference) fan
+note[N0110] gaps between parts: `fan` touches `duct` over x -60..60, y 0, z 0..120
+note[N0604] print: `duct` lies on its +y side (`print: +y`): 204.8 x 120 x 165 mm, 3920.5 mm² on the bed; needs no support; bridges `lead_in.top` 2 mm, … [more: --detail N0604]
+note[N0602] material: `duct` PETG 276.3 g solid, about 276.3 g printed, 90.45 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `duct` case main: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (0, -7.1, … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 2 supports; the loads add up to 20 N toward -z
+    force 20 N over duct.neck.top (1,037.7 mm², 1 face) toward -z on `duct`
+    fixed duct.holes on `duct` (90.5 mm², 1 face, facing several ways)
+    rests on duct.flange.side(+y) on `duct` (3,908.7 mm², 1 face, facing +y)
+
+problems
+error[E0598] duct.lead_in: `duct` is not a valid solid after `lead_in` (faces pass through each other): faces vane4.side(-x) and lead_in.corner(+x+y) pass through each other near (19.17, -17.94, 108.47) (by 0.04 mm)
+  --> design.weave:46:3
+   |  lead_in = cut loft(rect(mouth_d - 0.2, mouth_d - 0.2, r: r0 - 0.1), rect(2*hw(scoop) - 2, 2, r: 0.9), h: scoop*taper) at {x: 0, y: -collar, z: zc} along -y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shape runs through itself there: make `lead_in` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+warning[W0755] duct: the sharp bottom edge of `duct` on the bed (`flange.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `fan` is 0.02 mm beside it at (51.8, 0, 0): the flare closes the gap there, so the fit binds (`flange.bottom` faces +y)
+  --> design.weave:37:6
+   = fix: a 0.4 to 0.6 mm chamfer on these edges does not clear it (checked on a copy); widen the gap to 0.3 mm or more: move `fan` about 0.28 mm further off, or where it sits in a hole, open the hole by about 0.55 mm across
+warning[W0685] fan.holes: the M4x30 pan screws at `fan.holes` do not pass through their nuts in `duct.traps`: they end 0.2 mm past the nut's far face, and should stand 1 mm out of it so the thread takes the nut's whole height
+  --> design.weave:51:1
+   = fix: use M4x35: replace the line with `hardware M4x35 pan x4 at fan.body.holes nut: duct.traps "fan screws, from the intake side"` (not tried in time, so build it to check)
+summarised: the full digest is 10585 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 3 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0598] duct.lead_in; fix: the shape runs through itself there: make `lead_in` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path …; all of them, with fixes, under `problems` above
+fan_duct: 120 mm fan to a 200 x 15 mm slot, blowing across a print bed
+built in 2830 ms, 2 parts, 1 error, 2 warnings; 3 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0598] duct.lead_in: `duct` is not a valid solid after `lead_in` (faces pass through each other): faces vane4.side(-x) and lead_in.corner(+x+y) pass through each other near (19.17, -17.94, 108.47) (by 0.04 mm)
+  --> design.weave:46:3
+   |  lead_in = cut loft(rect(mouth_d - 0.2, mouth_d - 0.2, r: r0 - 0.1), rect(2*hw(scoop) - 2, 2, r: 0.9), h: scoop*taper) at {x: 0, y: -collar, z: zc} along -y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shape runs through itself there: make `lead_in` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+warning[W0755] duct: the sharp bottom edge of `duct` on the bed (`flange.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `fan` is 0.02 mm beside it at (51.8, 0, 0): the flare closes the gap there, so the fit binds (`flange.bottom` faces +y)
+warning[W0685] fan.holes: the M4x30 pan screws at `fan.holes` do not pass through their nuts in `duct.traps`: they end 0.2 mm past the nut's far face, and should stand 1 mm out of it so the thread takes the nut's whole height
+wrote a.png (4 views, drawn on the CPU in 123 ms)
+wrote b.png (1 view, drawn on the CPU in 297 ms)
+wrote c.png (1 view, drawn on the CPU in 216 ms)

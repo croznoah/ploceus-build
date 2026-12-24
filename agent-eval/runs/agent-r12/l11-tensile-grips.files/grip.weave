@@ -1,0 +1,137 @@
+design grip "One wedge grip: strip hangs down, 12 mm pin on top"
+
+param strip_t  = 3 in 0..3 @user "Thickness of the strip in the jaws (moves the jaws, changes no part)"
+param pin_d    = 12 in 10..16 @user "Pin of the test machine"
+param tongue_t = 16 in 10..30 @user "Tongue that goes into the machine's fork"
+param body_d   = 72 in 68..80
+param taper    = 10 deg in 8..12
+param body_w   = 30 in 28..40
+param jaw_l    = 40 in 30..50
+param jaw_t    = 8 in 7..12 "Thin end of a jaw"
+param lift     = 5 in 3..6 "Jaws pushed back this far to let a 3 mm strip in"
+param strip_in = 0 in 0..1 "1: a strip is between the jaws"
+param up       = 1 in -1..1 "-1 where the grip is used upside down (direction of the jaws' travel)"
+param plate_t  = 5 in 4..6
+
+let k       = tan(taper)
+let jaw_w   = body_w - 0.5              // 0.25 a side to the cover plates
+let g       = strip_t / 2               // jaw face from the middle
+let drop    = (3 - strip_t) / 2 / k     // a thinner strip lets the jaws slide further down
+let zj      = -drop                     // underside of the jaws
+let mouth   = 1.5 + jaw_t               // half the pocket at its narrow end
+let crown_z = jaw_l + 2 * lift          // roof of the pocket
+let block_h = crown_z + 20
+let pin_z   = block_h + 22
+let grip_y  = 6                         // shoulder screw, from the jaw's face
+let grip_z  = 25                        // and from its underside
+let low     = 1.5 / k + 0.3             // slot runs on past the empty, closed jaws
+let down    = if strip_in > 0 then 0 else low - 0.1 - drop   // a strip stops them, else the slots do
+let screws  = [[-body_d/2 + 7, 12], [body_d/2 - 7, 12], [-body_d/2 + 7, crown_z + 10], [body_d/2 - 7, crown_z + 10]]
+let wedge(m) = polygon([0, 0], [m * jaw_t, 0], [m * (jaw_t + jaw_l * k), jaw_l], [0, jaw_l], h: jaw_w)
+let notch(m) = polygon([-0.2 * m, -0.7], [0.5 * m, 0], [-0.2 * m, 0.7], h: jaw_w + 2)   // 90 degree V, 0.5 deep
+let track(m) = stroke([m * (1.5 + grip_y - low * k), grip_z - low], [m * (1.5 + grip_y + lift * k), grip_z + lift], w: 7, round: true, h: plate_t + 2)
+
+part body material aisi4140 made: machined color "#6f7a86" {
+  block  = box(body_w, body_d, h: block_h)
+  tongue = add box(tongue_t, 30, h: pin_z - block_h) on block.top
+  tip    = add cylinder(d: 30, h: tongue_t) at {x: -tongue_t/2, y: 0, z: pin_z} along +x
+  pocket = cut polygon([-mouth, 0], [mouth, 0], [mouth + crown_z * k, crown_z, r: 5], [-mouth - crown_z * k, crown_z, r: 5], h: body_w + 2) at {x: -body_w/2 - 1, y: 0, z: 0} along +x
+  bore   = cut hole(d: pin_d) at {x: -tongue_t/2, y: 0, z: pin_z} along +x through
+  taps_a = cut hole(M5 tap, depth: 10) on block.side(+x) at screws
+  taps_b = cut hole(M5 tap, depth: 10) on block.side(-x) at screws
+  root   = fillet edges(block.top, tongue) 3
+}
+
+for i, m in [1, -1] {
+  part jaw[i] material o1 made: machined color "#c9a35a" {
+    blank  = wedge(m) at {x: -jaw_w/2, y: m * g, z: zj} along +x
+    relief = chamfer edges(blank.side(2), blank.side(3)) 1.5      // clear of the pocket's rounded corner
+    seat   = cut hole(d: 6, depth: 8) on blank.side(+z) at {x: 0, y: m * (g + 7)}      // spring
+    taps_a = cut hole(M5 tap, depth: 11) on blank.top at {y: m * (g + grip_y), z: zj + grip_z}
+    taps_b = cut hole(M5 tap, depth: 11) on blank.bottom at {y: m * (g + grip_y), z: zj + grip_z}
+    marks  = cut box(0.4, 2.5, h: 0.4) at [{x: -10, y: m * (g + 1.25), z: zj}, {x: 10, y: m * (g + 1.25), z: zj}]   // where the edges of a 20 mm strip go
+    teeth  = cut notch(m) at [for n in 0..30: {x: -jaw_w/2 - 1, y: m * g, z: zj + 1.25 + n * 1.25}] along +x
+  }
+}
+
+part cover1 material aisi1018 made: machined color "#9aa7b3" {
+  plate  = box(plate_t, body_d, h: block_h - 6) at {x: (body_w + plate_t) / 2, y: 0, z: 3}
+  tracks = cut track(1) at {x: (body_w + plate_t) / 2 - plate_t/2 - 1, y: 0, z: 0} along +x
+  track2 = cut track(-1) at {x: (body_w + plate_t) / 2 - plate_t/2 - 1, y: 0, z: 0} along +x
+  holes  = cut hole(M5 clearance) on plate.side(+x) at screws through
+  ease   = chamfer edges(plate.side(+x), plate) 0.5
+}
+
+part cover2 material aisi1018 made: machined color "#9aa7b3" {
+  plate  = box(plate_t, body_d, h: block_h - 6) at {x: -(body_w + plate_t) / 2, y: 0, z: 3}
+  tracks = cut track(1) at {x: -(body_w + plate_t) / 2 - plate_t/2 - 1, y: 0, z: 0} along +x
+  track2 = cut track(-1) at {x: -(body_w + plate_t) / 2 - plate_t/2 - 1, y: 0, z: 0} along +x
+  holes  = cut hole(M5 clearance) on plate.side(-x) at screws through
+  ease   = chamfer edges(plate.side(-x), plate) 0.5
+}
+
+part knob1 reference {                 // shoulder screw, without its thread
+  shank = cylinder(d: 6.5, h: 10) at {x: jaw_w/2, y: 1 * (g + grip_y), z: zj + grip_z} along +x
+  head  = add cylinder(d: 10, h: 4.5) on shank.top
+}
+part knob2 reference {                 // shoulder screw, without its thread
+  shank = cylinder(d: 6.5, h: 10) at {x: -jaw_w/2, y: 1 * (g + grip_y), z: zj + grip_z} along -x
+  head  = add cylinder(d: 10, h: 4.5) on shank.top
+}
+part knob3 reference {                 // shoulder screw, without its thread
+  shank = cylinder(d: 6.5, h: 10) at {x: jaw_w/2, y: -1 * (g + grip_y), z: zj + grip_z} along +x
+  head  = add cylinder(d: 10, h: 4.5) on shank.top
+}
+part knob4 reference {                 // shoulder screw, without its thread
+  shank = cylinder(d: 6.5, h: 10) at {x: -jaw_w/2, y: -1 * (g + grip_y), z: zj + grip_z} along -x
+  head  = add cylinder(d: 10, h: 4.5) on shank.top
+}
+
+part pin reference {
+  rod = cylinder(d: pin_d, h: 50) at {x: -25, y: 0, z: pin_z} along +x
+}
+
+assembly {
+  jaw1 slide [0, up * k, up] range [-down, lift + drop] "push back to open"
+  jaw2 slide [0, -up * k, up] range [-down, lift + drop]
+  knob1 with jaw1
+  knob2 with jaw1
+  knob3 with jaw2
+  knob4 with jaw2
+}
+hardware M5x12 socket head screw x4 at cover1.holes "cover plate"
+hardware M5x12 socket head screw x4 at cover2.holes "cover plate"
+for i in 1..2 { hardware 0.63x5.5x27 compression spring x1 at jaw[i].seat "pushes the jaw closed" }
+hardware "6.5x10 shoulder screw, ISO 7379, M5 thread" x4 "finger grips and stops, in the jaws' side holes"
+
+mounted on ceiling                      // hangs from the pin
+datum A body.block.side(+x)
+datum B body.bore
+tolerance body.bore limits [0.03, 0.08]          // a 12 mm pin goes in by hand
+tolerance body.bore perpendicularity 0.05 to A
+tolerance body.pocket.side(2) angularity 0.05 to B, A
+tolerance body.pocket.side(4) angularity 0.05 to B, A
+tolerance width(body) limits [0, 0.1]
+finish body.pocket Ra 0.8
+tolerance body general medium
+tolerance cover1 general medium
+tolerance cover2 general medium
+datum C jaw1.blank.side(2)
+datum D jaw2.blank.side(2)
+tolerance jaw1.blank.side(4) angularity 0.05 to C
+tolerance jaw2.blank.side(4) angularity 0.05 to D
+for i in 1..2 {
+  finish jaw[i].blank.side(2) Ra 0.8
+  tolerance width(jaw[i]) limits [-0.1, 0]
+  tolerance jaw[i] general medium
+}
+
+for i in 1..2 {
+  check single_solid(jaw[i])
+  check makeable(jaw[i])
+}
+check single_solid(body)
+check makeable(cover1)
+check makeable(cover2)
+check makeable(body)
+check gap(cover1, jaw1) >= 0.2

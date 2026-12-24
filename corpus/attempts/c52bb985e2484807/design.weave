@@ -1,0 +1,35 @@
+design coffee_funnel "Magnetic dosing funnel for a 58 mm portafilter"
+
+param basket_id = 58.5 in 57..61      // inside of the basket at its rim: measure yours
+param rim_od    = 70 in 68..72        // outside of the basket's rolled rim
+param fit       = 0.3 in 0.15..0.6    // gap per side, spigot to basket
+param height    = 20 in 16..40        // overall, spigot included
+param spigot    = 2.5 in 1.5..4       // how far it drops into the basket
+param wall      = 2 in 1.6..3
+param magnets   = 8 in 4..10
+
+let rim_z = 26                        // top of the basket rim
+let z0 = rim_z - spigot
+let z1 = z0 + height
+let ro = basket_id/2 - fit            // spigot outside
+let ri = ro - 1.7                     // throat
+let mag_r = ro + 3.6                  // magnets over the flat of the rim
+let rf = max(rim_od/2 + 2.2, mag_r + 4.6)               // locating flange, a finger hold as well
+let rt = rf + 1.6                     // mouth outside
+let zt = z1 - 1.2
+
+part basket reference {
+  shell = revolve(polygon([0, 0], [basket_id/2 + 0.6, 0], [basket_id/2 + 0.6, rim_z - 1.2], [rim_od/2, rim_z - 1.2], [rim_od/2, rim_z], [basket_id/2, rim_z], [basket_id/2, 1], [0, 1]))
+}
+
+part funnel material PETG print: flipped color "#2b2d31" {
+  body = revolve(polygon([ri, z0], [ro - 0.6, z0], [ro, z0 + 0.6], [ro, rim_z], [rf, rim_z, r: 0.6], [rf, rim_z + 4.6, r: 1], [rf - 3.4, rim_z + 8.4, r: 3], [rt, zt - 1, r: 2], [rt, z1], [rt - wall + 0.8, z1], [ri, z0 + 3, r: 4]))
+  mags = cut hole(6x3 disc magnet) on body.side(4) at circle(magnets, r: mag_r)
+}
+
+hardware 6x3 disc magnet at funnel.mags "glued in flush"
+
+check single_solid(funnel)
+check min_wall(funnel) >= 1.2
+check height(funnel) == height
+check gap(funnel, basket) >= 0

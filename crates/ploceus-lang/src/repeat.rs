@@ -11,7 +11,10 @@
 //! }
 //! ```
 //!
-//! In quotes, `"{i}"` is the number too: `n[i] = cut text("{i}", …) on drum.side(i)`.
+//! In quotes, `"{i}"` is the number too, and `"{i * 5}"` what it comes to:
+//! `n[i] = cut text("{i}", …) on drum.side(i)`.
+//!
+//! `for i in 1..8 if i != 3 {` leaves some out.
 //!
 //! Over a list, with the number (from 1) if two names are given:
 //! `for i, day in ["Mon", "Tue"] { part lid[i] { … name = cut text(day) } }`.
@@ -149,7 +152,10 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
         let Some(open) = (if t.get(from).is_some_and(|x| x.tok == Tok::Sym("[")) { items(t, from).map_or(from, |x| x.1) } else { from }..t.len()).take_while(|&j| !matches!(t[j].tok, Tok::Newline { .. } | Tok::Eof)).find(|&j| matches!(t[j].tok, Tok::Sym("{" | ":"))) else {
             return Err(Diag::error("E0101", "a `for` round lines needs `{` at the end of its line", start).fix(eg));
         };
-        let range = &t[from..open];
+        // `if i % 5 != 0`: only those of them.
+        let only = (from..open).find(|&j| matches!(&t[j].tok, Tok::Ident(w) if w == "if"));
+        let when = only.map(|j| &t[j + 1..open]);
+        let range = &t[from..only.unwrap_or(open)];
         // Over a list: its items, in place of the second name (or of the only one).
         let over = match range {
             [Token { tok: Tok::Sym("["), .. }, ..] => items(t, from).map(|x| x.0),
@@ -209,9 +215,26 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
             copy.push(Token { tok: Tok::Newline { indent: outer }, span: start });
             let item: Option<&[Token]> = over.as_ref().map(|v| v[n as usize - 1].as_slice());
             let counted = item.is_none() || two;
+            if let Some(when) = when {
+                let mut c = consts.clone();
+                if counted {
+                    c.insert(var.clone(), n as f64);
+                }
+                if let Some([Token { tok: Tok::Num(v, None), .. }]) = item {
+                    c.insert(named.clone(), *v);
+                }
+                match holds(when, &c) {
+                    Some(true) => {}
+                    Some(false) => continue,
+                    None => {
+                        let at = when.first().map_or(start, |p| p.span.to(when[when.len() - 1].span));
+                        return Err(Diag::error("E0303", "`if` after a `for` round lines compares whole numbers known before the build", at).fix("e.g. `for i in 1..20 if i % 5 != 0 {`"));
+                    }
+                }
+            }
             for (j, x) in body.iter().enumerate() {
                 // Not a field or an argument that happens to have its name.
-                let stands = crate::scope::stands(body, j);
+                let stands = crate::scope::stands(body, j) && !way(body, j);
                 if let (Some(it), Tok::Ident(w)) = (item, &x.tok)
                     && w == named
                     && stands
@@ -233,7 +256,7 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
                     Tok::Str(w) if w.contains('{') => {
                         let mut w = w.clone();
                         if counted {
-                            w = w.replace(&format!("{{{var}}}"), &n.to_string());
+                            w = in_braces(&w, var, &n.to_string());
                         }
                         if let Some([Token { tok, .. }]) = item {
                             let said = match tok {
@@ -241,7 +264,9 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
                                 Tok::Num(v, None) => v.to_string(),
                                 _ => String::new(),
                             };
-                            if !said.is_empty() {
+                            if matches!(tok, Tok::Num(..)) {
+                                w = in_braces(&w, named, &said);
+                            } else if !said.is_empty() {
                                 w = w.replace(&format!("{{{named}}}"), &said);
                             }
                         }
@@ -293,6 +318,61 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
     Ok(())
 }
 
+/// Whether the word at `j` is a way to go, `along +x`, though a loop counts with an `x` of its own.
+fn way(t: &[Token], j: usize) -> bool {
+    let word = |k: usize| if let Some(Tok::Ident(w)) = t.get(k).map(|t| &t.tok) { w.as_str() } else { "" };
+    matches!(word(j), "x" | "y" | "z")
+        && j >= 2
+        && matches!(t[j - 1].tok, Tok::Sym("+" | "-"))
+        && (matches!(word(j - 2), "along" | "toward" | "slide" | "hinge" | "around") || t[j - 2].tok == Tok::Sym("(") && j >= 3 && word(j - 3) == "side")
+}
+
+/// The number in place of the name in every `{…}` of a text; what is only the number is said.
+fn in_braces(text: &str, name: &str, n: &str) -> String {
+    let (mut out, mut rest) = (String::with_capacity(text.len()), text);
+    while let Some((before, after)) = rest.split_once('{') {
+        let Some((inside, left)) = after.split_once('}') else { break };
+        out += before;
+        rest = left;
+        if inside.trim() == name {
+            out += n;
+            continue;
+        }
+        let (mut made, mut word) = (String::new(), String::new());
+        for c in inside.chars().chain([' ']) {
+            if c.is_alphanumeric() || c == '_' {
+                word.push(c);
+                continue;
+            }
+            if word == name && !made.ends_with('.') {
+                made += &if n.starts_with('-') { format!("({n})") } else { n.to_string() };
+            } else {
+                made += &word;
+            }
+            word.clear();
+            made.push(c);
+        }
+        made.pop();
+        out += &format!("{{{made}}}");
+    }
+    out + rest
+}
+
+/// Whether `i % 5 != 0` holds.
+fn holds(t: &[Token], consts: &HashMap<String, f64>) -> Option<bool> {
+    let k = t.iter().position(|x| matches!(x.tok, Tok::Sym("<" | "<=" | ">" | ">=" | "==" | "!=")))?;
+    let (a, b) = (value(&t[..k], consts)?, value(&t[k + 1..], consts)?);
+    let same = (a - b).abs() < 1e-9;
+    Some(match t[k].tok {
+        Tok::Sym("<") => a < b && !same,
+        Tok::Sym("<=") => a < b || same,
+        Tok::Sym(">") => a > b && !same,
+        Tok::Sym(">=") => a > b || same,
+        Tok::Sym("==") => same,
+        _ => !same,
+    })
+}
+
 /// `[3]`, `[2 + 1]` at `k`: the whole number in it and where it ends.
 fn index(t: &[Token], k: usize) -> Option<(i64, usize)> {
     let end = (k + 1..t.len()).take_while(|&j| !matches!(t[j].tok, Tok::Newline { .. } | Tok::Eof)).find(|&j| t[j].tok == Tok::Sym("]"))?;
@@ -339,10 +419,14 @@ fn value(t: &[Token], consts: &HashMap<String, f64>) -> Option<f64> {
     }
     fn product(t: &[Token], k: &mut usize, c: &HashMap<String, f64>) -> Option<f64> {
         let mut v = atom(t, k, c)?;
-        while let Some(Tok::Sym(s @ ("*" | "/"))) = t.get(*k).map(|t| &t.tok) {
+        while let Some(Tok::Sym(s @ ("*" | "/" | "%"))) = t.get(*k).map(|t| &t.tok) {
             *k += 1;
             let w = atom(t, k, c)?;
-            v = if *s == "*" { v * w } else { v / w };
+            v = match *s {
+                "*" => v * w,
+                "/" => v / w,
+                _ => v.rem_euclid(w),
+            };
         }
         Some(v)
     }
@@ -373,6 +457,15 @@ mod tests {
     fn lines_are_repeated_and_named() {
         let src = "let n = 3\nfor i in 1..n {\n  part b[i] material PETG {\n    body = box(4, 4, h: i)\n    for k in 0..1 {\n      pin[k] = add cylinder(d: 1, h: 2) on body.top at {x: k, y: 0}\n    }\n    tip = fillet pin[1].top.edges 0.2\n  }\n}\npart c { a = box(1, 1, h: 1) }\ncheck gap(b[1], b[2 + 1]) >= 1\n";
         assert_eq!(parts(src), ["b1:body,pin0,pin1,tip", "b2:body,pin0,pin1,tip", "b3:body,pin0,pin1,tip", "c:a"]);
+    }
+
+    #[test]
+    fn some_are_left_out_and_sums_in_texts_are_filled() {
+        assert_eq!(parts("for i in 1..6 if i % 3 != 0 {\n  part b[i] { a = box(1, 1, h: 1) }\n}\nfor i, w in [4, 9] if w > 5: part c[i] { a = box(1, 1, h: 1) }\n"), ["b1:a", "b2:a", "b4:a", "b5:a", "c2:a"]);
+        assert_eq!(super::in_braces("{i} of {i * 5} {pi} {a.i}", "i", "3"), "3 of {3 * 5} {pi} {a.i}");
+        // `x` is the number here, and still a way to go.
+        assert_eq!(parts("part p {\n  for x in 1..2 {\n    a[x] = box(1, 1, h: x) at {x: x} along +x\n  }\n}\n"), ["p:a1,a2"]);
+        assert_eq!(crate::parser::parse("for i in 1..6 if w {\n}\n").1[0].code, "E0303");
     }
 
     #[test]

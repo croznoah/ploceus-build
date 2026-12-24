@@ -1,0 +1,76 @@
+Compression spring, stainless 0.4x2.9x19.5
+  size:      wire 0.4, outside 2.9, free l 19.5, solid l 8.6, short l 9.95, rod d 1.8, hole d 3.3 mm, coils 20.5, rate 0.775 N/mm, force 7.4 N
+  source:    Federnfabrik Schmid, Normfedern catalogue 2019 (Baumann / DIN 2098 style), pp.20-27; https://federnfabrikschmid.com/assets/images/products/Federnfabrik-Schmid_Normfedern_Katalog.pdf
+  note:      Named wire x outside x free length. rate is in N/mm; short_l is as short as it may be pressed, at force_n. It goes in a hole of hole_d or over a rod of rod_d.
+  buy it:    hardware 0.4x2.9x19.5 stainless spring x1 at part.hole
+  model it:  part it reference { body = std.compression_spring_stainless("0.4x2.9x19.5") }
+lens_cap_77: Centre-pinch lens cap for a 77 mm filter thread (M77x0.75)
+built in 81 ms, 4 parts, 1 error, 3 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 shell.lead, W0600 shell.size, W0520 shell, W0755 jaw1 (each with its fix under `problems` at the end)
+
+part lens (reference): 82 x 82 x 7 mm (x -41..41, y -41..41, z -7..0), 4,832.1 mm³, 28 faces, 1 hole or loop through
+  ring     tube d82/76.188 at …               +5,054.6 mm³  [x -41..41, y -41..41, z -7..0]
+  groove0  revolve polygon 6 points at …         −37.1 mm³  [x -38.5..38.5, y -38.5..38.5, z -0.88..-0.22]
+  groove1  revolve polygon 6 points at …         −37.1 mm³  [x -38.5..38.5, y -38.5..38.5, z -1.63..-0.97]
+  groove2  revolve polygon 6 points at …         −37.1 mm³  [x -38.5..38.5, y -38.5..38.5, z -2.38..-1.72]
+  groove3  revolve polygon 6 points at …         −37.1 mm³  [x -38.5..38.5, y -38.5..38.5, z -3.13..-2.47]
+  groove4  revolve polygon 6 points at …         −37.1 mm³  [x -38.5..38.5, y -38.5..38.5, z -3.88..-3.22]
+  groove5  revolve polygon 6 points at …         −37.1 mm³  [x -38.5..38.5, y -38.5..38.5, z -4.63..-3.97]
+
+part shell (PETG, printed): 82 x 82 x 6.5 mm (x -41..41, y -41..41, z -2.4..4.1), 10,423.8 mm³, 61 faces, 2 holes or loops through
+  rim     cylinder d82 h4.1 at …                             +21,652.2 mm³  [x -41..41, y -41..41, z 0..4.1]
+  skirt   cylinder d75.488 h2.9 at …                         +10,741.3 mm³  [x -37.74..37.74, y -37.74..37.74, z -2.4..0]
+  cavity  cylinder d71.888 h4.9 at …                         −19,888.4 mm³  [x -35.94..35.94, y -35.94..35.94, z -2.4..2.5]
+  gate    box 86x34.8x2.4 at …                                  −313.2 mm³  [x -33.49..33.49, y -17.4..17.4, z -2.4..0]
+  wells   rounded_box 19.4x32.4x3.6 r3 x2                     −1,986.7 mm³  [x -30.2..30.2, y -16.2..16.2, z 2.5..4.1]
+  posts   cylinder d5 h3.5 x4                                   +259.2 mm³  [x -9.5..9.5, y -32.94..32.94, z -0.8..2.5]
+  pilots  hole d1.6 along +z x4                                  −31.4 mm³  [x -7.8..7.8, y -31.24..31.24, z -0.8..3.1]
+  size    text "77" size 7 h0.5 on rim.top at … (reads toward +x, its top toward +y)          −9.3 mm³  [x -5.01..5.01, y -3.5..3.5, z 3.6..4.1]
+  lead    chamfer                                           FAILED (see problems)
+
+part jaw1 (PETG, printed): 36.264 x 34 x 7.2 mm (x 2.1..38.364, y -17..17, z -2.3..4.9), 2,967.6 mm³, 22 faces
+  plate   revolve polygon 4 points at …          +6,402.3 mm³  [x -35.14..35.14, y -35.14..35.14, z -0.65..1]
+  tongue  box 20x34x3 at …                           +918 mm³  [x -4..16, y -17..17, z 1..2.35]
+  hook    revolve polygon 9 points at …            +2,133 mm³  [x -38.36..38.36, y -38.36..38.36, z -2.3..-0.25]
+  trim    box 60x34x12 at …                      −6,703.9 mm³  [x 2.1..38.36, y -17..17, z -0.65..2.35]
+  grip    polygon 4 points h3 at … along -x        +218.3 mm³  [x 13..16, y -15.55..15.55, z 2.35..4.9]
+
+part jaw2 (PETG, printed): the same as `jaw1`, at x -38.36..-2.1, y -17..17, z -2.3..4.9
+note[N0655] comes apart: `jaw1` comes off `lens` in two moves: toward -x 2.3 mm, then up (it goes on the other way round: down, then toward +x 2.3 mm)
+note[N0655] comes apart: `jaw2` comes off `lens` in two moves: toward +x 2.3 mm, then up (it goes on the other way round: down, then toward -x 2.3 mm)
+note[N0102] stands on the table (z -2.4) on: `shell.skirt` within x -33.5..33.5, y -37.7..37.7; `shell.cavity` within x -31.5..31.5, y -35.9..35.9; `shell.gate` within x -33.5..33.5, y -17.4..17.4
+note[N0202] bill of materials: make shell (13.2 g PETG, 10.4 cm³), jaw1 (3.8 g PETG, 3 cm³), jaw2 (3.8 g PETG, 3 cm³); not made here (reference) lens
+note[N0110] gaps between parts: `lens` touches `shell` over x -41..41, y -41..41, z 0; `lens` to `jaw1` 0.05 mm at the closest, near (38.1, 0.9, -1.6); `lens` to `jaw2` 0.05 mm at the closest, near (-38.1, -0.9, -1.7); `jaw1` to `jaw2` 4.2 mm at the closest, near (0, -17, -0.6)
+note[N0604] print: `shell` lies on its +z side (`print: +z`): 82 x 82 x 6.5 mm, 4013 mm² on the bed; needs no support; bridges `size.floor` 1.2 mm, `size.floor` 1.2 mm (within the 15 mm it spans)
+note[N0604] print: `jaw1` lies on its -y side (`print: -y`): 36.3 x 7.2 x 34 mm, 76.9 mm² on the bed; needs no support
+note[N0604] print: `jaw2` lies on its -y side (`print: -y`): 36.2 x 7.2 x 34 mm, 76.9 mm² on the bed; needs no support
+note[N0602] material: `shell` PETG 13.2 g solid, about 13.2 g printed, 4.33 m of filament; `jaw1` PETG 3.8 g solid, about 3.8 g printed, 1.23 m of filament; `jaw2` PETG 3.8 g solid, about 3.8 g printed, 1.23 m of filament; in all PETG 20.8 g, 6.8 m (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+
+problems
+error[E0520] shell.lead: a chamfer of 1 mm does not fit on the edge between size.side and rim.top: size.side is only 0.5 mm wide there
+  --> design.weave:48:3
+   |  lead   = chamfer rim.top.edges 1
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `lead   = chamfer rim.top.edges 0.5` (tried: it builds): the largest of 0.75, 0.5, 0.45, 0.3 that does. Or: the largest chamfer that fits there is just under 0.5 mm
+   = kernel: chamfer, blend-size (face-too-narrow): size.side (plane), rim.top (plane), edge 32 (line); size 1; width 0.5; largest 0.5
+warning[W0600] shell.size: text "77" at size 7 has strokes down to 0.77 mm (2.3 mm from its left end); gaps down to 0.72 mm (5 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:47:16
+   |  size   = cut text("{thread_d}", size: 7, depth: 0.5) on rim.top at {x: 0, y: 0}
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make it size: 8 or more (11 mm wide then; `\n` in the words starts a new line), or `bold: true` (thicker strokes); `spacing: 0.4` opens the gaps between letters
+   = may only come from `shell.lead` failing: fix that first, then look at this again
+warning[W0520] parts `shell` and `jaw1` overlap: 52.873 mm³ of both, within x 4.5..9.5, y -2.5..2.5, z -0.65..2.35
+  --> design.weave:55:8
+   |  part jaw[i] material PETG color "#d8dadd" print: -y {
+   |       ^^^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `shell.lead` failing: fix that first, then look at this again
+warning[W0755] jaw1: the sharp bottom edges of `jaw1` on the bed (`tongue.side(-y)`) flare out about 0.2 mm in the first layer (elephant foot), and 3 edges have another part beside them closer than 0.3 mm: `tongue` edge 0.15 mm from `shell` at (16, -17, 2.4), `trim` edge 0.15 mm from `shell` at (2.1, -17, 2.4), `hook` edge 0.05 mm from `lens` at (34.1, -17, -1.8); at the nearest the flare closes the gap, so the fit binds
+  --> design.weave:55:8
+   |  part jaw[i] material PETG color "#d8dadd" print: -y {
+   |       ^^^^^^
+   = fix: a 0.4 to 0.6 mm chamfer on these edges does not clear it (checked on a copy); widen the gap to 0.3 mm or more: move `lens` about 0.25 mm further off, or where it sits in a hole, open the hole by about 0.49 mm across
+   = may only come from `shell.lead` failing: fix that first, then look at this again
+end: 1 error, 3 warnings; first error[E0520] shell.lead; fix: `lead   = chamfer rim.top.edges 0.5` (tried: it builds): the largest of 0.75, 0.5, 0.45, 0.3 that does. Or: the largest chamfer that fits there is just under 0.…; all of them, with fixes, under `problems` above
+wrote o.png (4 views, drawn on the CPU in 71 ms)

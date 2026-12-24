@@ -1,0 +1,55 @@
+dowel_jig: Saddle jig: 8 mm dowel holes centred in the edge of 18 mm boards
+built in 677 ms, 2 parts, 1 error, 0 warnings; 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 jig.soft (each with its fix under `problems` at the end)
+
+part board (reference): 200 x 18 x 80 mm (x -100..100, y -9..9, z 0..80), 288,000 mm³, 6 faces
+  wood  box 200x18x80    +288,000 mm³  [x -100..100, y -9..9, z 0..80]
+
+part jig (PETG, printed): 76 x 32.2 x 62 mm (x -38..38, y -16.1..16.1, z 52..114), 102,011 mm³, 44 faces, 6 holes or loops through
+  body     rounded_box 76x32.2x62 r5 at …                      +150,395 mm³  [x -38..38, y -16.1..16.1, z 52..114]
+  channel  box 86x18.2x28 at …                                −38,729.6 mm³  [x -38..38, y -9.1..9.1, z 52..80]
+  guides   hole d8.2 on body.top through x2                    −3,591.1 mm³  [x -20.1..20.1, y -4.1..4.1, z 80..114]
+  window1  box x12 y42.2 z10 at …                              −2,839.1 mm³  [x -22..-10, y -16.1..16.1, z 77..87]
+  window2  box x12 y42.2 z10 at …                              −2,839.1 mm³  [x 10..22, y -16.1..16.1, z 77..87]
+  mark1    polygon 3 points h42.2 at … along -y                    −175 mm³  [x -18.5..-13.5, y -16.1..16.1, z 52..57]
+  mark2    polygon 3 points h42.2 at … along -y                    −175 mm³  [x 13.5..18.5, y -16.1..16.1, z 52..57]
+  lead     chamfer 0.8 on 4 edges (2 along `body`, 1 along `window1`, 1 along `window2`)       −35.1 mm³
+  soft     chamfer                                           FAILED (see problems)
+
+checks
+  pass  single_solid(jig)  [C0101]
+  pass  min_wall(jig) >= 3  (min_wall(jig) is 5.486 mm, between `body.corner(+x-y)` and `channel.side(-y)` near (35.8, -11.6, 72.7))  [C0201]
+  pass  safety_factor(jig) >= 2  (safety_factor(jig) is 11.8 (against PETG yield 30 MPa in the peak's direction; peak 2.53 MPa at (10, 16.1, 79.5)) in case main [FEA: 15,113 quadratic tets, 609 ms; it is not a clean beam, plate or pressure vessel (material reaches 25.2 mm behind the held face: it … [more: --detail all]
+  pass  deflection(jig) <= 0.2 mm  (deflection(jig) is 0.158 mm at (12.8, -16.1, 114) in case main [FEA: 15,113 quadratic tets, 609 ms; it is not a clean beam, plate or pressure vessel (material reaches 25.2 mm behind the held face: it is held part way along, not at an end)]; assumes solid, as the … [more: --detail all]
+  pass  fits_bed(jig, bed: size(220, 220, 250))  [C0102]
+note[N0202] bill of materials: make jig (129.6 g PETG, 102 cm³); not made here (reference) board
+note[N0110] gaps between parts: `board` touches `jig` in 3 places: [x -38..-22, y -9..9, z 80], [x -10..10, y -9..9, z 80], [x 22..38, y -9..9, z 80]
+note[N0604] print: `jig` lies on its +z side (`print: +z`): 76 x 32.2 x 62 mm, 2276 mm² on the bed; needs no support; bridges `window1.floor` 12 mm, `window1.floor` 12 mm, `window2.floor` 12 mm (within the 15 mm it spans); the load path from `jig.channel.side(+y)` to `jig.body.top` crosses the layers, where a printed part is about half as strong: lying on its -x side (`print: -x`) the layers run along it
+note[N0602] material: `jig` PETG 129.6 g solid, about 129.6 g printed, 42.41 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `jig` case main, FEA: 15,113 quadratic tets, 609 ms: deflection 0.158 mm at (12.8, -16.1, 114) toward +y tilted 38.3° toward +z; stress 2.53 MPa at (10, 16.1, 79.5); safety factor 11.8 against PETG yield 30 MPa in the peak's direction; pulls its layers apart at 0.0769 MPa near (38, 0.1, 93.9); note: stopped refining at 15113 tets (the next mesh, ~81703 tets, would pass the run's allowance of … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 50 N toward +y
+    force 50 N over jig.body.top (2,274.9 mm², 1 face) toward +y on `jig`
+    fixed jig.channel.side(+y) on `jig` (2,031 mm², 1 face, facing -y)
+
+problems
+error[E0520] jig.soft: a chamfer of 1.2 mm does not fit on the edge between lead.face and body.top: it would reach past the edge of lead.face near (-12.02, 0.74, 113.15)
+  --> design.weave:30:3
+   |  soft = chamfer body.top.edges 1.2
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller chamfer
+   = kernel: chamfer, blend-trace (reaches-past): lead.face (cone), body.top (plane); size 1.2; at (-12.018, 0.744, 113.151)
+end: 1 error, 0 warnings; 5 checks pass; first error[E0520] jig.soft; fix: use a smaller chamfer; all of them, with fixes, under `problems` above
+dowel_jig: Saddle jig: 8 mm dowel holes centred in the edge of 18 mm boards
+built in 193 ms, 2 parts, 1 error, 0 warnings; 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0520] jig.soft: a chamfer of 1.2 mm does not fit on the edge between lead.face and body.top: it would reach past the edge of lead.face near (-12.02, 0.74, 113.15)
+  --> design.weave:30:3
+   |  soft = chamfer body.top.edges 1.2
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller chamfer
+   = kernel: chamfer, blend-trace (reaches-past): lead.face (cone), body.top (plane); size 1.2; at (-12.018, 0.744, 113.151)
+wrote a.png (4 views, drawn on the CPU in 206 ms)
+wrote b.png (4 views, drawn on the CPU in 250 ms)

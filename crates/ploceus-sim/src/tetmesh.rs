@@ -644,6 +644,8 @@ pub struct TetMesh {
     pub tets: Vec<[u32; 4]>,
     pub boundary: Vec<BoundaryFace>,
     pub stats: MeshStats,
+    /// Of one layer of elements ([`crate::layer`]): which way is through it, at each point.
+    pub through: Vec<P3>,
 }
 
 // ---------------------------------------------------------------------------------------
@@ -962,12 +964,12 @@ impl TriIndex {
 // ---------------------------------------------------------------------------------------
 // Surface refinement
 
-struct SurfMesh {
-    pts: Vec<P3>,
-    tris: Vec<[u32; 3]>,
+pub(crate) struct SurfMesh {
+    pub(crate) pts: Vec<P3>,
+    pub(crate) tris: Vec<[u32; 3]>,
     edges: HashMap<(u32, u32), [u32; 2]>,
     /// Stop refining, flipping and protecting at this time (the caller then gives up).
-    deadline: Option<std::time::Instant>,
+    pub(crate) deadline: Option<std::time::Instant>,
     /// Edges to look at again, for each thing done to them: new, or a triangle beside them is.
     /// What was found of any other still holds (points do not move but in `jitter`).
     to_flip: Vec<(u32, u32)>,
@@ -975,6 +977,8 @@ struct SurfMesh {
     to_refine: Vec<(u32, u32)>,
     /// Edges that cannot be flipped only because the edge flipping would make is there.
     blocked: HashMap<(u32, u32), Vec<(u32, u32)>>,
+    /// The cosine between two triangles that are taken to lie in one plane.
+    pub(crate) level: f64,
 }
 
 #[inline]
@@ -983,7 +987,7 @@ fn ekey(a: u32, b: u32) -> (u32, u32) {
 }
 
 impl SurfMesh {
-    fn new(pts: Vec<P3>, tris: Vec<[u32; 3]>) -> SurfMesh {
+    pub(crate) fn new(pts: Vec<P3>, tris: Vec<[u32; 3]>) -> SurfMesh {
         let mut edges: HashMap<(u32, u32), [u32; 2]> = HashMap::with_capacity_and_hasher(tris.len() * 2, Default::default());
         for (ti, t) in tris.iter().enumerate() {
             for k in 0..3 {
@@ -992,7 +996,7 @@ impl SurfMesh {
             }
         }
         let all: Vec<(u32, u32)> = edges.keys().copied().collect();
-        SurfMesh { pts, tris, edges, deadline: None, to_flip: all.clone(), to_protect: all.clone(), to_refine: all, blocked: HashMap::default() }
+        SurfMesh { pts, tris, edges, deadline: None, to_flip: all.clone(), to_protect: all.clone(), to_refine: all, blocked: HashMap::default(), level: 1.0 - 1e-12 }
     }
 
     /// Edges to look at again.
@@ -1039,7 +1043,7 @@ impl SurfMesh {
         let key = ekey(a, b);
         let [t0, t1] = *self.edges.get(&key)?;
         if t1 == u32::MAX {
-            return None;
+            return self.split_rim(t0, a, b, s);
         }
         // orient: t1 has a->b
         let (ta, tb) = if self.apex(t0, a, b).is_some() { (t0, t1) } else { (t1, t0) };
@@ -1062,6 +1066,25 @@ impl SurfMesh {
         self.replace_tri_on_edge(ekey(b, c), ta, t3);
         self.replace_tri_on_edge(ekey(a, d), tb, t4);
         self.touch(&[(a, m), (m, b), (m, c), (m, d), (b, c), (a, d), (a, c), (b, d)].map(|(a, b)| ekey(a, b)));
+        Some(m)
+    }
+
+    /// The same for an edge with a triangle on one side only (of an open surface).
+    fn split_rim(&mut self, t: u32, a: u32, b: u32, s: f64) -> Option<u32> {
+        let m = self.pts.len() as u32;
+        let (pa, pb) = (self.pts[a as usize], self.pts[b as usize]);
+        let (a, b) = if self.apex(t, a, b).is_some() { (a, b) } else { (b, a) };
+        let c = self.apex(t, a, b)?;
+        self.pts.push(add(pa, scale(sub(pb, pa), s)));
+        let t2 = self.tris.len() as u32;
+        self.tris[t as usize] = [a, m, c];
+        self.tris.push([m, b, c]);
+        self.remove_edge(ekey(a, b));
+        self.edges.insert(ekey(a, m), [t, u32::MAX]);
+        self.edges.insert(ekey(m, b), [t2, u32::MAX]);
+        self.edges.insert(ekey(m, c), [t, t2]);
+        self.replace_tri_on_edge(ekey(b, c), t, t2);
+        self.touch(&[(a, m), (m, b), (m, c), (b, c), (a, c)].map(|(a, b)| ekey(a, b)));
         Some(m)
     }
 
@@ -1090,7 +1113,7 @@ impl SurfMesh {
         let n1 = self.normal(ta);
         let n2 = self.normal(tb);
         let (l1, l2) = (norm(n1), norm(n2));
-        if l1 == 0.0 || l2 == 0.0 || dot3(n1, n2) < (1.0 - 1e-12) * l1 * l2 {
+        if l1 == 0.0 || l2 == 0.0 || dot3(n1, n2) < self.level * l1 * l2 {
             return false;
         }
         let p = |i: u32| self.pts[i as usize];
@@ -1128,7 +1151,7 @@ impl SurfMesh {
 
     /// Passes over the edges there are at the start of each, in order, flipping what can be, until
     /// one flips nothing.
-    fn flip_all(&mut self) {
+    pub(crate) fn flip_all(&mut self) {
         // This pass's edges that were not there at its start, and those there then that are gone.
         let (mut born, mut gone): (HashMap<(u32, u32), ()>, HashMap<(u32, u32), ()>) = Default::default();
         for _ in 0..20 {
@@ -1481,8 +1504,30 @@ impl SurfMesh {
         }
     }
 
+    /// Split the rims and creases longer than the size field allows, and nothing else: in a long
+    /// strip between two of them the edges across are longer still, and splitting those first
+    /// leaves ever thinner triangles.
+    pub(crate) fn refine_creases(&mut self, size: &SizeGrid, cap: usize) {
+        let mut todo: Vec<(u32, u32)> = self.edges.iter().filter(|(_, t)| t[1] == u32::MAX || {
+            let (n1, n2) = (self.normal(t[0]), self.normal(t[1]));
+            dot3(n1, n2) < self.level * norm(n1) * norm(n2)
+        }).map(|e| *e.0).collect();
+        todo.sort_unstable();
+        while let Some((a, b)) = todo.pop() {
+            let (pa, pb) = (self.pts[a as usize], self.pts[b as usize]);
+            if dist(pa, pb) <= size.at(mid(pa, pb)) * 1.25 || self.pts.len() > cap {
+                continue;
+            }
+            if let Some(m) = self.split(a, b) {
+                todo.push(ekey(a, m));
+                todo.push(ekey(m, b));
+            }
+        }
+        self.flip_all();
+    }
+
     /// Split every edge longer than the size field allows, longest first.
-    fn refine(&mut self, size: &SizeGrid, cap: usize) {
+    pub(crate) fn refine(&mut self, size: &SizeGrid, cap: usize) {
         loop {
             if self.late() {
                 return;
@@ -2196,7 +2241,7 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
 /// The caller's size field, lowered near finely tessellated parts of the surface so surface
 /// triangles can be made near-equilateral (a 0.2 mm wide facet next to 2 mm elements would
 /// force flat tetrahedra), then graded smoothly.
-fn surface_adapted(size: &SizeGrid, v: &[P3], t: &[[u32; 3]], lo: P3, hi: P3, index: &TriIndex, walls: f64, grade: f64) -> SizeGrid {
+pub(crate) fn surface_adapted(size: &SizeGrid, v: &[P3], t: &[[u32; 3]], lo: P3, hi: P3, index: &TriIndex, walls: f64, grade: f64) -> SizeGrid {
     let hmax = size.vals.iter().copied().fold(0.0f64, f64::max);
     let mut g = if size.vals.len() == 1 {
         let ext = sub(hi, lo);
@@ -2304,7 +2349,7 @@ fn wall_thickness(index: &TriIndex, p: P3, n: P3, limit: f64) -> Option<f64> {
 }
 
 /// Merge vertices that are exactly equal, and drop degenerate triangles that result.
-fn weld(v: &[P3], t: &[[u32; 3]]) -> (Vec<P3>, Vec<[u32; 3]>) {
+pub(crate) fn weld(v: &[P3], t: &[[u32; 3]]) -> (Vec<P3>, Vec<[u32; 3]>) {
     let mut map: HashMap<[u64; 3], u32> = HashMap::with_capacity_and_hasher(v.len(), Default::default());
     let mut remap = Vec::with_capacity(v.len());
     let mut out = Vec::with_capacity(v.len());
@@ -2338,7 +2383,7 @@ fn each<R: Send>(n: usize, f: impl Fn(usize) -> R + Sync) -> Vec<R> {
 
 /// The smallest angle between faces of any of the tetrahedra, and how many have one under 5
 /// degrees.
-fn shapes(tets: &[[u32; 4]], points: &[P3]) -> (f64, usize) {
+pub(crate) fn shapes(tets: &[[u32; 4]], points: &[P3]) -> (f64, usize) {
     each(tets.len(), |t| min_dihedral_deg(tets[t].map(|x| points[x as usize]))).into_iter().fold((180.0f64, 0), |(least, poor), d| (least.min(d), poor + (d < 5.0) as usize))
 }
 
@@ -2499,7 +2544,7 @@ fn build_once(started: &mut Option<Started>, surf: &SurfMesh, interior: &[P3], i
     let (min_dih, poor) = shapes(&tets, &points);
     let surface_points = (0..ns).filter(|&i| id_of[i] != NONE && newid[id_of[i] as usize] != NONE).count();
     let stats = MeshStats { tets: tets.len(), points: points.len(), surface_points, min_dihedral_deg: min_dih, poor_tets: poor, ..Default::default() };
-    Some((TetMesh { points, tets, boundary, stats }, uncovered, off_faces))
+    Some((TetMesh { points, tets, boundary, stats, through: Vec::new() }, uncovered, off_faces))
 }
 
 /// Local fixes to the inside/outside split: a tetrahedron is moved to the other side when

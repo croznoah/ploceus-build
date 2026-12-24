@@ -108,6 +108,8 @@ pub fn figure(file: &File) -> Option<(Vec<String>, Span)> {
     // (So has a clamp with ears, a jaw and a nose.)
     let clamp = found.iter().all(|(a, _, _)| ["nose", "ear"].contains(a)) && whole.is_empty();
     let shafts = clamp || found.iter().all(|(a, _, _)| ["nose", "tail", "tooth", "teeth", "tongue", "mouth"].contains(a));
+    // (An eye that takes a pin, with nothing else only a creature has.)
+    let shafts = shafts || !found.iter().any(|(a, _, _)| *a != "eye" && ONLY_ANATOMY.contains(a)) && !found.iter().any(|(a, _, _)| ["ear", "mouth", "wing", "horn", "antenna", "brow", "claw"].contains(a));
     (found.len() >= 2 && !shafts && (on_one || !whole.is_empty()) && found.iter().any(|(a, _, _)| ONLY_ANATOMY.contains(a))).then(|| (found.iter().map(|(_, n, _)| n.clone()).collect(), found[0].2))
 }
 

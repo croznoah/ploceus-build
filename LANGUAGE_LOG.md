@@ -41,6 +41,11 @@ Status: **done** = built, tried and working · **planned** = not written yet
 | An opening a router can cut (rounds 9 to 11) | `cut routed_box(80, 18, h: 20, bit: 6)`: a small round relief in each corner, so a square tab goes in | The place of each relief was worked out by hand | done |
 | Honeycomb of points (rounds 9 to 11) | `cut hex(af: 12, h: 4) at hexgrid(14, d: 70, along: y)`, or `w:` and `h:` for a rectangle | Rows and offsets were written as two loops | done |
 | How high a weight stands (rounds 9 to 11) | `load 1.2 kg on arm.top height 35 mm` | A motor or pump was taken as lying flat on its bracket, which then seemed to shake at twice its real speed | done |
+| Leaving some out of a list or a loop (round 12) | `[for i in 0..8 if i != 4: {x: i * 10}]`, `for i in 1..12 if i % 3 != 0 { … }` | Tick marks without the numbered ones, or holes without the middle one, were written out by hand | done |
+| Sums in a looped text (round 12) | `for i in 1..5: n[i] = cut text("{i * 5}", …)` | A rain gauge's scale needed a list of its numbers beside the loop | done |
+| A count from a param (round 12) | `hardware M3x12 socket x{n} at lid.screws`, `x{2 * n}` | Counts had to be plain numbers, so a design whose number of magnets or bolts can be changed got its shopping list wrong | done |
+| A pattern at a height (round 12) | `at circle(6, d: 40, z: 12)`, also `row`, `grid`, `corners`, `hexgrid` | Points in the air had to be worked out with `cos` and `sin` | done |
+| Turning an included file over (round 12) | `include "grip.weave" as low at {z: -50} along -z` | The lower of two equal grips could not be placed upside down | done |
 
 ## Shorter or more natural ways to write things
 
@@ -151,6 +156,10 @@ Before that:
 - **Small shoulders print:** a ledge or slope up to four lines wide (1.6 mm with a 0.4 mm nozzle), and slopes up to 50°, no longer count as needing support.
 - **Longer bridges are fine:** a flat ceiling may span 20 mm in PLA and 15 mm in PETG (was 15 and 10) before it is flagged; every USB opening was.
 - **Rough strength estimates never pass a check.** When the stress solver cannot answer, `safety_factor` says "at most N, not proven".
+- **`along x`, `hinge x`, `around z` in a loop** whose name is `x`, `y` or `z` stay directions (round 12).
+- **A file placed with `include … at …` takes its joints along,** and the files it includes itself (round 12). Hinges written with `at {…}` stayed where the file had them.
+- **`ratio lead / 360`** needs no brackets (round 12).
+- **`tolerance` on a bore that a set screw or a slit breaks into** (round 12); it was "not round".
 
 ## Planned
 

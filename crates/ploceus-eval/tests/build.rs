@@ -241,12 +241,14 @@ assembly {\n  yoke hinge +z at {x: 0, y: 0, z: 8} range [0, 360]\n  cradle hinge
 
 #[test]
 fn hardware_lists_and_nut_traps() {
-    let src = "part base material PLA {\n  b = box(60, 60, h: 8)\n  h1 = cut hole(M3 clearance) on b.top at {x: -20, y: 0} through\n  h2 = cut hole(M3 clearance) on b.top at {x: 20, y: 0} through\n  n1 = cut hex(M8 nut) on b.top at {x: 0, y: 0}\n  bad = cut hole(M8 clearance) on b.top at {x: 0, y: 20} through\n}\nhardware M3x10 socket x2 at [base.h1, base.h2]\nhardware M8 nut x1 at base.n1\nhardware M8 nut x1 at base.bad\n";
+    let src = "part base material PLA {\n  b = box(60, 60, h: 8)\n  h1 = cut hole(M3 clearance) on b.top at {x: -20, y: 0} through\n  h2 = cut hole(M3 clearance) on b.top at {x: 20, y: 0} through\n  n1 = cut hex(M8 nut) on b.top at {x: 0, y: 0}\n  bad = cut hole(M8 clearance) on b.top at {x: 0, y: 20} through\n  sq = cut box(13.4, 13.4, 5) on b.top at {x: 0, y: -20}\n}\nhardware M3x10 socket x2 at [base.h1, base.h2]\nhardware M8 nut x1 at base.n1\nhardware M8 nut x1 at base.bad\nhardware M8 nut x1 at base.sq\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
     assert!(m.notes.iter().any(|n| n.contains("base.h1") && n.contains("base.h2")), "notes: {:?}", m.notes);
     assert!(m.notes.iter().any(|n| n.contains("1x M8 nut at `base.n1`: pocket opens +z")), "notes: {:?}", m.notes);
-    assert!(m.diags.iter().any(|d| d.code == "W0584"), "expected W0584 on round hole nut trap, got: {:?}", m.diags);
+    assert!(m.diags.iter().any(|d| d.code == "W0584" && d.message.contains("base.sq")), "{:?}", m.diags);
+    // On the face round a plain hole it is a loose nut: said, not warned of.
+    assert!(m.notes.iter().any(|n| n.contains("base.bad") && n.contains("loose on the face")) && !m.diags.iter().any(|d| d.message.contains("base.bad")), "{:?}", m.diags);
 }
 
 #[test]

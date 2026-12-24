@@ -51,6 +51,31 @@ fn ran_into(msg: &str) -> Vec<String> {
     out
 }
 
+/// What a W0570 says of runs into other things than the soft part (each run begins with what
+/// moves, or `also`), as a warning of its own: how a pad hits the frame is not for the spring
+/// beside it to excuse.
+fn hard_runs(d: &Diag, named: &str, within: &str) -> Option<(Diag, Diag)> {
+    let msg = d.message.split(" (").last().filter(|t| t.ends_with(" collisions over its range, each listed)")).map_or(d.message.as_str(), |t| d.message[..d.message.len() - t.len() - 2].trim_end());
+    if d.code != "W0570" || msg.starts_with(named) {
+        return None;
+    }
+    let mover = msg.split('`').nth(1)?;
+    let mut runs: Vec<String> = Vec::new();
+    for (i, r) in msg.split("; also ").enumerate() {
+        runs.push(match r {
+            r if i == 0 => r.to_string(),
+            r if r.starts_with("runs into `") => format!("`{mover}` {r}"),
+            r => r.to_string(),
+        });
+    }
+    let (soft, hard): (Vec<String>, Vec<String>) = runs.into_iter().partition(|r| r.contains(named) || r.contains(within));
+    if soft.is_empty() || hard.is_empty() {
+        return None;
+    }
+    let with = |v: Vec<String>| Diag { message: v.join("; "), ..d.clone() };
+    Some((with(soft), with(hard)))
+}
+
 /// Whether a reason names a part, as a word of its own.
 fn reason_names(reason: &str, part: &str) -> bool {
     reason.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|w| w == part)
@@ -75,6 +100,13 @@ pub fn apply<'a>(items: impl IntoIterator<Item = &'a Item>, model: &mut Model, s
             let within = format!("`{}.", p.name.name);
             for d in std::mem::take(&mut model.diags) {
                 if matches!(d.code, "W0520" | "W0570") && (d.message.contains(&named) || d.message.contains(&within)) {
+                    let d = match hard_runs(&d, &named, &within) {
+                        Some((soft, hard)) => {
+                            model.diags.push(hard);
+                            soft
+                        }
+                        None => d,
+                    };
                     model.notes.push(Note::new("N0593", format!("{named} is soft and gives way: {}", d.message.lines().next().unwrap_or(""))));
                     model.accepted.push(Accepted { diag: d, reason: format!("{named} is soft") });
                 } else {

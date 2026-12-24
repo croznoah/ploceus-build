@@ -445,6 +445,8 @@ pub struct FeaOptions {
     /// (a round faceted coarsely is still round). None: straight-sided elements on the
     /// triangles.
     pub surface: Option<SurfaceRef>,
+    /// The part is this thick all over: meshed one element through ([`crate::layer`]).
+    pub layer: Option<crate::layer::Layer>,
 }
 
 /// The exact surface behind an input triangulation (the kernel's B-rep faces).
@@ -483,6 +485,7 @@ impl Default for FeaOptions {
             grade: 0.3,
             first_mesh_on_timeout: false,
             surface: None,
+            layer: None,
         }
     }
 }
@@ -574,6 +577,8 @@ pub struct QuadMesh {
     pub scale: Vec<f64>,
     /// Each node's free growth from its warmth, a strain (empty: none).
     pub grown: Vec<f64>,
+    /// Of one layer of elements ([`crate::layer`]): which way is through it, at each node.
+    pub through: Vec<P3>,
 }
 
 impl QuadMesh {
@@ -610,7 +615,16 @@ impl QuadMesh {
                 Face6 { v: [a, b, c, midnode(a, b, &mut nodes), midnode(b, c, &mut nodes), midnode(c, a, &mut nodes)], source_tri: f.source_tri }
             })
             .collect();
-        let mut qm = QuadMesh { nodes, tets, boundary, corners, curved: Vec::new(), printed: None, scale: Vec::new(), grown: Vec::new() };
+        let mut qm = QuadMesh { nodes, tets, boundary, corners, curved: Vec::new(), printed: None, scale: Vec::new(), grown: Vec::new(), through: Vec::new() };
+        if !m.through.is_empty() {
+            qm.through = vec![[0.0; 3]; qm.nodes.len()];
+            qm.through[..corners].copy_from_slice(&m.through);
+            for t in &qm.tets {
+                for (k, &(a, b)) in TET10_EDGES.iter().enumerate() {
+                    qm.through[t[4 + k] as usize] = unit(add(m.through[t[a] as usize], m.through[t[b] as usize]));
+                }
+            }
+        }
         qm.reorder();
         qm
     }
@@ -646,6 +660,9 @@ impl QuadMesh {
             newid[o as usize] = n as u32;
         }
         self.nodes = order.iter().map(|&o| self.nodes[o as usize]).collect();
+        if !self.through.is_empty() {
+            self.through = order.iter().map(|&o| self.through[o as usize]).collect();
+        }
         for t in &mut self.tets {
             for v in t.iter_mut() {
                 *v = newid[*v as usize];
@@ -1506,6 +1523,10 @@ fn mesh_of(problem: &FeaProblem, size: &SizeGrid, opts: &TetMeshOptions) -> Resu
     let SizeGrid { origin, cell, dims, vals } = size;
     key.nums(origin.iter().chain([cell]).chain(vals));
     dims.iter().for_each(|&n| key.word(n as u64));
+    if let Some(l) = &problem.options.layer {
+        key.nums([&l.t]);
+        l.side.iter().for_each(|&t| key.word(t as u64));
+    }
     let TetMeshOptions { max_tets, max_rounds, deadline: _, strict_cap, walls, grade } = opts;
     key.nums([walls, grade]);
     [*max_tets, *max_rounds, *strict_cap as usize].iter().for_each(|&n| key.word(n as u64));
@@ -1515,7 +1536,11 @@ fn mesh_of(problem: &FeaProblem, size: &SizeGrid, opts: &TetMeshOptions) -> Resu
         key.0,
         || kept().iter().find(|m| m.0 == key.0).map(|m| m.1.clone()),
         || {
-            let made = tetmesh::tetrahedralize(&problem.vertices, &problem.triangles, size, opts).map(std::sync::Arc::new);
+            let made = match &problem.options.layer {
+                Some(l) => crate::layer::mesh(&problem.vertices, &problem.triangles, l, size, opts),
+                None => tetmesh::tetrahedralize(&problem.vertices, &problem.triangles, size, opts),
+            }
+            .map(std::sync::Arc::new);
             if !matches!(made, Err(MeshError::Budget { .. })) {
                 let mut all = kept();
                 all.push((key.0, made.clone()));
@@ -1531,7 +1556,7 @@ fn mesh_of(problem: &FeaProblem, size: &SizeGrid, opts: &TetMeshOptions) -> Resu
 /// The equations of a mesh held as `proj` says, or those another load case is solving just now:
 /// what cases differ in is mostly the load. (Too big to keep once nobody is, but for the last one
 /// if it is small: a part's cases are solved one after another.)
-pub(crate) fn system_of(mesh: &QuadMesh, d: &[[f64; 6]; 6], proj: &[[f64; 9]], springs: &[(u32, [f64; 9])], threads: usize) -> std::sync::Arc<System> {
+pub(crate) fn system_of(mesh: &QuadMesh, d: &[[f64; 6]; 6], proj: &[[f64; 9]], springs: &[(u32, [f64; 9])], threads: usize, factors: Option<crate::direct::Factor>) -> std::sync::Arc<System> {
     #[allow(clippy::type_complexity)]
     static SYSTEMS: std::sync::Mutex<Vec<([u64; 2], std::sync::Weak<System>)>> = std::sync::Mutex::new(Vec::new());
     let mut key = Key::new();
@@ -1541,6 +1566,7 @@ pub(crate) fn system_of(mesh: &QuadMesh, d: &[[f64; 6]; 6], proj: &[[f64; 9]], s
     key.nums(mesh.nodes.iter().flatten().chain(d.iter().flatten()).chain(proj.iter().flatten()).chain(springs.iter().flat_map(|s| &s.1)));
     springs.iter().for_each(|s| key.word(s.0 as u64));
     key.nums(&mesh.scale);
+    key.word(!mesh.through.is_empty() as u64);
     if let Some(p) = &mesh.printed {
         p.walls.iter().for_each(|&w| key.word(w));
         key.word(p.core.stiff.to_bits());
@@ -1551,9 +1577,15 @@ pub(crate) fn system_of(mesh: &QuadMesh, d: &[[f64; 6]; 6], proj: &[[f64; 9]], s
     const LAST_TETS: usize = 12_000;
     let last = || LAST.lock().unwrap_or_else(|e| e.into_inner());
     let live = || SYSTEMS.lock().unwrap_or_else(|e| e.into_inner());
+    // (One given its factors is kept for nobody else: the last digits of its answers are
+    // not those of its own.)
+    let borrows = factors.is_some();
+    if borrows {
+        key.word(1);
+    }
     crate::pool::once(
         key.0,
-        || live().iter().find(|s| s.0 == key.0).and_then(|s| s.1.upgrade()),
+        || live().iter().find(|s| s.0 == key.0 && !borrows).and_then(|s| s.1.upgrade()),
         || {
             let c = tensor_of(d);
             // Each spring goes with one element of its node.
@@ -1579,7 +1611,10 @@ pub(crate) fn system_of(mesh: &QuadMesh, d: &[[f64; 6]; 6], proj: &[[f64; 9]], s
                 }
                 el
             };
-            let made = std::sync::Arc::new(System::new(&Elements { nodes: mesh.nodes.len(), tets: &mesh.tets, blocks: &blocks, free: proj, at: &mesh.nodes }, threads));
+            let made = std::sync::Arc::new(System::new(&Elements { nodes: mesh.nodes.len(), tets: &mesh.tets, blocks: &blocks, free: proj, at: &mesh.nodes, thin: !mesh.through.is_empty() }, threads));
+            if let Some(f) = factors {
+                made.takes(f);
+            }
             made.prepare();
             let mut all = live();
             all.retain(|s| s.1.strong_count() > 0);
@@ -1676,12 +1711,30 @@ pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadlin
                 SupportKind::Pushes => unreachable!("done above"),
                 SupportKind::Directions(ds) => ds.iter().map(|d| unit(*d)).collect(),
             };
-            for &v in &face.v {
+            // A sheet held by its rim: by its middle layer in every way, by its skins only along it,
+            // so that it can still be as thick as it wants to be (held rigid through its thickness
+            // too, it is a fifth too stiff right where it bends the most).
+            let rim = problem.supports[si].kind == SupportKind::Fixed && mesh.through.get(face.v[0] as usize).is_some_and(|w| dot3(*w, nrm).abs() < 0.5);
+            let middle = |k: usize| k >= 3 && {
+                let (a, b) = (face.v[k - 3], face.v[(k - 2) % 3]);
+                let e = sub(mesh.nodes[a as usize], mesh.nodes[b as usize]);
+                problem.options.layer.as_ref().is_some_and(|l| dot3(e, mesh.through[a as usize]).abs() > 0.5 * l.t)
+            };
+            for (k, &v) in face.v.iter().enumerate() {
                 let v = v as usize;
+                let along;
+                let dirs = if rim && !middle(k) {
+                    let w = mesh.through[v];
+                    let a = unit(cross(w, if w[0].abs() < 0.8 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }));
+                    along = vec![a, cross(w, a)];
+                    &along
+                } else {
+                    &dirs
+                };
                 if node_support[v] == usize::MAX {
                     node_support[v] = si;
                 }
-                for dd in &dirs {
+                for dd in dirs {
                     node_dirs[v].push((si, *dd));
                     for a in 0..3 {
                         for b in 0..3 {
@@ -1892,7 +1945,7 @@ pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadlin
     }
 
     // stiffness
-    let system = system_of(&mesh, &d, &proj, &springs, threads);
+    let system = system_of(&mesh, &d, &proj, &springs, threads, None);
     let f_full = f.clone();
     // project the load
     for v in 0..n {
@@ -2116,6 +2169,19 @@ pub(crate) fn element_stresses(mesh: &QuadMesh, d: &[[f64; 6]; 6], u: &[P3], thr
                     let t = &mesh.tets[e];
                     let ue: [P3; 10] = std::array::from_fn(|a| u[t[a] as usize]);
                     let scale = mesh.scale_of(e);
+                    // Nothing presses a sheet from both sides: it is as thick as it wants to be,
+                    // also where it is held. (By how a strain through it goes over in stress.)
+                    let free = (!mesh.through.is_empty()).then(|| {
+                        let w = unit(t[..4].iter().fold([0.0; 3], |s, &v| add(s, mesh.through[v as usize])));
+                        let n = [w[0] * w[0], w[1] * w[1], w[2] * w[2], w[1] * w[2], w[0] * w[2], w[0] * w[1]];
+                        let to = mat6_vec(d, &std::array::from_fn(|k| if k < 3 { n[k] } else { 2.0 * n[k] }));
+                        let out = move |s: &[f64; 6]| (0..6).map(|k| if k < 3 { n[k] * s[k] } else { 2.0 * n[k] * s[k] }).sum::<f64>();
+                        let own = out(&to);
+                        move |s: &mut [f64; 6]| {
+                            let by = out(s) / own;
+                            (0..6).for_each(|k| s[k] -= by * to[k]);
+                        }
+                    });
                     let stress = |l: [f64; 4], mut strain: [f64; 6]| {
                         if !mesh.grown.is_empty() {
                             let free: f64 = shape_values(l).iter().zip(t).map(|(n, &v)| n * mesh.grown[v as usize]).sum();
@@ -2124,6 +2190,9 @@ pub(crate) fn element_stresses(mesh: &QuadMesh, d: &[[f64; 6]; 6], u: &[P3], thr
                         let mut s = mat6_vec(d, &strain);
                         if scale != 1.0 {
                             s.iter_mut().for_each(|v| *v *= scale);
+                        }
+                        if let Some(free) = &free {
+                            free(&mut s);
                         }
                         s
                     };
@@ -2241,7 +2310,10 @@ pub(crate) fn recover(mesh: &QuadMesh, es: &[[[f64; 6]; 4]]) -> Recovered {
             wsum[v] += vols[e];
         }
     }
-    let stress: Vec<[f64; 6]> = acc.iter().zip(&wsum).map(|(s, w)| s.map(|x| x / w.max(1e-300))).collect();
+    let mut stress: Vec<[f64; 6]> = acc.iter().zip(&wsum).map(|(s, w)| s.map(|x| x / w.max(1e-300))).collect();
+    if !mesh.through.is_empty() {
+        crate::layer::slopes(mesh, es, &vols, &mut stress);
+    }
     let mut elem_err = vec![0.0; mesh.tets.len()];
     let mut total = 0.0;
     let mut norm2 = 0.0;
@@ -2857,13 +2929,75 @@ pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<I
         // touched in the mesh before this one.)
         let mut firm: &[f64] = if touching.is_some() { &[1.0] } else { &[0.01, 0.1, 1.0] };
         let mut away = touching.map_or_else(|| vec![false; model.mesh.nodes.len()], |t| rests.as_before(&model, t));
+        // A sheet as its resting points see it, all else worked out: a round is one small solve.
+        let few = !model.mesh.through.is_empty() && (1..=1100).contains(&rests.0.len());
+        if few {
+            let last: Vec<u32> = rests.0.iter().map(|r| r.0).collect();
+            let bare = system_of(&model.mesh, &model.d, &model.proj, &[], model.threads, None);
+            let springs: HashMap<u32, [f64; 9]> = model.springs.iter().copied().collect();
+            let (mut factors, seen) = bare.ending_in(&last).expect("a thin mesh");
+            let push = bare.left_for_last(&factors, &model.f);
+            let n = push.len();
+            let with = |firm: f64, away: &[bool]| {
+                let mut a = seen.clone();
+                for (k, &v) in last.iter().enumerate() {
+                    if let (false, Some(s)) = (away[v as usize], springs.get(&v)) {
+                        (0..9).for_each(|t| a[(3 * k + t % 3) * n + 3 * k + t / 3] += firm * s[t]);
+                    }
+                }
+                a
+            };
+            let mut best = (f64::INFINITY, away.clone());
+            let (mut been, mut one_by_one) = (std::collections::HashSet::new(), false);
+            for _ in 0..60 {
+                let x = crate::direct::dense(with(firm[0], &away), &push);
+                last.iter().enumerate().for_each(|(k, &v)| u[3 * v as usize..3 * v as usize + 3].copy_from_slice(&x[3 * k..3 * k + 3]));
+                let wrong = rests.wrong(&u, &away);
+                if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
+                    eprintln!("contact: {:.3}% of the push on the wrong side, firm {}, {} points", 100.0 * wrong, firm[0], last.len());
+                }
+                if firm.len() == 1 && wrong < best.0 {
+                    best = (wrong, away.clone());
+                }
+                if firm.len() == 1 && wrong < 2e-3 {
+                    break;
+                }
+                if firm.len() > 1 && wrong < 0.1 {
+                    firm = &firm[1..];
+                }
+                if deadline.is_some_and(|d| Instant::now() > d) {
+                    break;
+                }
+                // (Round in a circle: near enough, or from here on only the worst point at a time.)
+                if firm.len() == 1 && !been.insert(away.clone()) {
+                    if best.0 < 1e-2 || one_by_one {
+                        break;
+                    }
+                    one_by_one = true;
+                    been.clear();
+                }
+                if one_by_one {
+                    let worst = Rests::into(&rests, &u).filter(|&(v, x, _)| away[v as usize] != (x < 0.0)).max_by(|a, b| (a.2 * a.1.abs()).total_cmp(&(b.2 * b.1.abs())));
+                    worst.iter().for_each(|w| away[w.0 as usize] = !away[w.0 as usize]);
+                } else {
+                    away = rests.away(&u, model.mesh.nodes.len());
+                }
+            }
+            away = best.1;
+            factors.change_last(with(1.0, &away));
+            model.springs.retain(|s| !away[s.0 as usize]);
+            rests.0.iter().filter(|r| away[r.0 as usize]).for_each(|r| model.node_support[r.0 as usize] = usize::MAX);
+            model.system = system_of(&model.mesh, &model.d, &model.proj, &model.springs, model.threads, Some(factors));
+            u.fill(0.0);
+            cg = solve_system(&model, &model.f, &mut u, tol, deadline);
+        }
         // Only the springs change from round to round.
         let (firmest, holds) = (model.springs.clone(), model.node_support.clone());
         let mut last = 1.0;
-        for _ in 0..40 {
+        for _ in 0..if few { 0 } else { 40 } {
             model.springs = firmest.iter().filter(|s| !away[s.0 as usize]).map(|&(v, k)| (v, k.map(|x| x * firm[0]))).collect();
             firmest.iter().for_each(|s| model.node_support[s.0 as usize] = if away[s.0 as usize] { usize::MAX } else { holds[s.0 as usize] });
-            model.system = system_of(&model.mesh, &model.d, &model.proj, &model.springs, model.threads);
+            model.system = system_of(&model.mesh, &model.d, &model.proj, &model.springs, model.threads, None);
             // Which side each is on shows long before the solve is exact: roughly at first,
             // closer where the answer starts from.
             cg = solve_system(&model, &model.f, &mut u, tol.max(if firm.len() > 1 || last > 0.05 { 3e-2 } else { 1e-3 }), deadline);
@@ -2871,6 +3005,7 @@ pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<I
             if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
                 eprintln!("contact: {:.3}% of the push on the wrong side after {} iterations, firm {}", 100.0 * wrong, cg.iterations, firm[0]);
             }
+            cg.timed_out |= deadline.is_some_and(|d| Instant::now() > d);
             if cg.timed_out {
                 break;
             }
@@ -3421,6 +3556,12 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
                 continue;
             }
             let mut target = he * 0.55;
+            if let Some(l) = &opts.layer {
+                if size.at(c) <= 1.1 * l.least() {
+                    continue;
+                }
+                target = target.max(l.least());
+            }
             if let Some(fs) = curved.facet_size_near(c, 1.5 * he) {
                 if he <= 1.2 * fs {
                     continue;
@@ -3436,7 +3577,8 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         {
             let at = if clamp_note.is_some() { tracked.at } else { away.map(|a| a.at).unwrap_or(pv.at) };
             let hp = size.at(at);
-            let target = (0.6 * hp).max(curved.facet_size_near(at, 1.5 * hp).unwrap_or(0.0));
+            let least = opts.layer.as_ref().map_or(0.0, |l| l.least());
+            let target = (0.6 * hp).max(curved.facet_size_near(at, 1.5 * hp).unwrap_or(0.0)).max(least);
             if iteration > 0 && sharp.near(at, 1.5 * hp) {
                 if refined == 0 {
                     break;
@@ -3447,7 +3589,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             } else if refined == 0 {
                 // every element worth refining already matches the facets of the curved
                 // faces around it: a finer mesh would only resolve the tessellation
-                facet_limited = true;
+                facet_limited = opts.layer.is_none();
                 break;
             }
         }
@@ -3458,7 +3600,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         }
         // the next round's elements, estimated from the size fields: past the allowance of
         // work (a count, so the same on any machine at any load), stop here
-        let est_tets = estimate_next(&size, &new_size, last_tets);
+        let est_tets = estimate_next(&size, &new_size, last_tets, if opts.layer.is_some() { 2 } else { 3 });
         if work + est_tets > opts.work_tets {
             budget_exhausted = true;
             notes.push(format!(
@@ -3526,7 +3668,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             result.stats.straight_tets
         ));
     }
-    if result.stats.min_dihedral_deg < 1.0 {
+    if result.stats.min_dihedral_deg < 1.0 && opts.layer.is_none() {
         notes.push(format!("note: mesh has very flat elements (min dihedral {:.2} deg); results are still valid but the solve was slower", result.stats.min_dihedral_deg));
     }
     // equilibrium check: reactions balance loads
@@ -3540,9 +3682,9 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
     Ok(result)
 }
 
-fn estimate_next(old: &SizeGrid, new: &SizeGrid, last_tets: usize) -> usize {
-    // ratio of integrated 1/h^3 over the grid
-    let s = |g: &SizeGrid| g.vals.iter().map(|h| 1.0 / (h * h * h)).sum::<f64>();
+fn estimate_next(old: &SizeGrid, new: &SizeGrid, last_tets: usize, ways: i32) -> usize {
+    // ratio of integrated 1/h^3 over the grid (one layer: 1/h^2)
+    let s = |g: &SizeGrid| g.vals.iter().map(|h| 1.0 / h.powi(ways)).sum::<f64>();
     (last_tets as f64 * s(new) / s(old).max(1e-300)) as usize
 }
 
@@ -3664,7 +3806,7 @@ mod tests {
         let far = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max) / b.iter().fold(0.0, |m: f64, b| m.max(b.abs()));
         let load = held(&(0..3 * n).map(|i| ((i * 7919) % 13) as f64 - 6.0).collect::<Vec<f64>>());
         for threads in [1, 4] {
-            let system = System::new(&Elements { nodes: n, tets: &mesh.tets, blocks: &|e| stiffness(&mesh, e, &c), free: &free, at: &mesh.nodes }, threads);
+            let system = System::new(&Elements { nodes: n, tets: &mesh.tets, blocks: &|e| stiffness(&mesh, e, &c), free: &free, at: &mesh.nodes, thin: false }, threads);
             let mut y = vec![0.0; 3 * n];
             system.mul(&load, &mut y);
             assert!(far(&held(&y), &sum(&load)) < 1e-12, "{}", far(&held(&y), &sum(&load)));

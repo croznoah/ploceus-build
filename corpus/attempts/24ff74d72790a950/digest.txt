@@ -1,0 +1,47 @@
+Let each piece go well into the body (a third of its size), clear of the next one. If a fillet is refused, move that piece 2 or 3 mm along the body, or leave that join sharp. A smooth outline that is not round is a `loft` of `ellipse(…)`s instead (ploceus-freeform).
+
+# Text and outlines on a curved face
+
+Text placed on a round face (`on mug.side`, a cone, a ball) is wrapped onto it: each letter keeps its size along the face, and cut text's floors follow the face at the same depth everywhere (a cylinder `depth` smaller). A flat outline (`box`, `slot`, `polygon`, `spline` outlines) wraps the same way when you write `wrap` after it; without `wrap` it is placed straight, as before.
+
+```
+part mug material PLA {
+  body = cylinder(d: 80, h: 95)
+  inside = cut cylinder(d: 72, depth: 90) on body.top
+  name = cut text("PLOCEUS", size: 12, depth: 0.8) on body.side at {angle: 0, z: 50}
+}
+check volume(mug.inside) >= 350 ml
+```
+
+```
+part dome material PLA {
+  body  = sphere(d: 50)
+  badge = add rect(16, 10, h: 1) on body.side wrap
+}
+```
+
+A shape longer than the way round the face would lap over itself, and is refused, as is a depth past the face's centre of curvature.
+
+# Textures
+
+One line covers a whole face with copies, and builds them as one tool (one boolean, however many copies), so a few hundred dimples are quick.
+
+- `cut knurl(pitch:, depth:, angle:)`: V grooves `pitch` apart. On a flat face, a 30 degree diamond by default (`angle: 0` for straight grooves). On a cylinder or cone, straight grooves down its length by default, all the way round or over the part of the way round the face goes (a D-shaped shaft, half a cylinder); `angle: 30 deg` gives a diamond of helical grooves both ways (the digest says the angle it settled on, and on a cone how pitch and angle run end to end).
+- `cut dimples(d:, depth:, pitch:)`: round hollows `d` across, in staggered rows `pitch` apart (default 1.5 d), on flat faces, cylinders and cones (whole or part of the way round), and balls.
+ploceus-sims/SKILL.md:87:  check assembly_safety(arm) >= 2              only one of them needs `fixed`
+ploceus-sims/SKILL.md:140:  check water_held(dish, pose: "tray=20") <= 1 ml
+ploceus-params/SKILL.md:34:- `volume(part)`: the solid's volume; `volume(part.feature)`: what that feature added or removed when it was made (the room a cavity gives for things put in it). It does not see later cuts: for how much liquid it holds, use `water_held(part)`. Units `mm3`, `cm3`, `ml`.
+ploceus-params/SKILL.md:41:- `water_held(part)`: the water left standing on it after rinsing from above, as it sits on a flat counter, and where it pools. Water in a through-hole stays when the part sits flat on the counter (it has nowhere to go); it runs away only through a gap under the part (feet, a raised base, a channel out to the edge). `check water_held(soap_dish) <= 0.5 ml`.
+ploceus-params/SKILL.md:140:check assembly_safety(arm) >= 2                     // with the parts it is screwed to or lies on
+ploceus-freeform/SKILL.md:40:check water_held(mug) >= 350 ml     // what it holds as it stands, every cut and handle included
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0101 : (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected `:` after the range, found `if`
+  --> design.weave:26:78
+   |  ones  = add rect(7, 0.9, h: 0.7) on body.side(-y) at [for i in 0..max_rain if i % 5 != 0: {x: -9.5, z: wall + i * k}] wrap
+   |                                                                             ^^
+   = fix: write it like `[for i in 0..8: [i * 5, 0]]` (i is 0, 1, … 8, both ends included), or `[for p in pts: [p[1], 5]]` for each item of a list
+end: 1 error, 0 warnings; first error[E0101] :; fix: write it like `[for i in 0..8: [i * 5, 0]]` (i is 0, 1, … 8, both ends included), or `[for p in pts: [p[1], 5]]` for each item of a list; all of them, with fixes, under `problems` above

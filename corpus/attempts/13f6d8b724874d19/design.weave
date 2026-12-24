@@ -1,0 +1,36 @@
+design tensile_grips "Pair of wedge grips for 20 mm wide test strips up to 3 mm thick, 2 kN"
+
+param strip_t = 3 in 0.2..3 @user "Thickness of the strip shown"
+param pull    = 2000 N in 500..2000
+param strip_l = 150 in 120..300 "Length of the strip shown"
+param pin_d   = 12 in 10..16 @user "Pin of the test machine"
+param tongue_t = 16 in 10..30 @user "Tongue that goes into the machine's fork"
+let reach = strip_l / 2 - 38            // 38 of the strip goes in each grip
+
+include "grip.weave" (strip_t: strip_t, pin_d: pin_d, tongue_t: tongue_t) as upper at {x: 0, y: 0, z: reach}
+include "grip.weave" (strip_t: strip_t, pin_d: pin_d, tongue_t: tongue_t) as lower at {x: 0, y: 0, z: -reach} tilt 180
+
+part strip reference {
+  body = box(20, strip_t, h: strip_l) at {x: 0, y: 0, z: -strip_l / 2}
+}
+mounted on ceiling                      // hangs in the test machine
+
+// The pull goes half through each jaw. With no friction on the slopes a jaw pushes its leg out hardest.
+let out = pull / 2 / tan(10)
+fixed upper_body.bore
+loadcase thick {
+  load out on upper_body.pocket.side(2) toward +y within z reach..reach + 40
+  load out on upper_body.pocket.side(4) toward -y within z reach..reach + 40
+  load pull / 2 on upper_body.pocket.side(2) toward -z within z reach..reach + 40
+  load pull / 2 on upper_body.pocket.side(4) toward -z within z reach..reach + 40
+}
+loadcase thin {                         // jaws 8.5 lower, standing out of the mouth
+  load out on upper_body.pocket.side(2) toward +y within z reach..reach + 31
+  load out on upper_body.pocket.side(4) toward -y within z reach..reach + 31
+  load pull / 2 on upper_body.pocket.side(2) toward -z within z reach..reach + 31
+  load pull / 2 on upper_body.pocket.side(4) toward -z within z reach..reach + 31
+}
+check safety_factor(upper_body) >= 2
+check deflection(upper_body) <= 0.2 mm
+// friction the teeth need so the strip pulls the jaws tight and does not slip, greased slopes (0.12)
+check tan(10 + atan(0.12)) <= 0.35

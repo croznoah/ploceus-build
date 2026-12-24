@@ -645,6 +645,7 @@ pub(crate) fn run(ev: &mut Ev, file: &File, units: &[usize], model: &mut Model) 
             }
             let mut own = ev.copy();
             own.vars = ev.scopes[u].clone();
+            own.here = ev.unit_at.get(&u).copied();
             let parts = File { items: file.items.iter().zip(units).filter(|(it, of)| **of == u && matches!(it, Item::Part(_))).map(|x| x.0.clone()).collect() };
             let was = crate::printer::speaking_of(crate::printer::said(&parts));
             let mut there = Cx::new(&own, snapshot);

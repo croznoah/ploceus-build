@@ -224,6 +224,11 @@ pub(crate) fn balance_facts(cx: &Cx) -> Vec<String> {
         let with: Vec<String> = set.iter().skip(1).map(|&i| format!("`{}`", cx.ev.parts[i].name)).collect();
         let who = if with.is_empty() { format!("`{}`", j.part) } else { format!("`{}` with {}", j.part, with.join(", ")) };
         let full = j.range.1 - j.range.0 >= 359.0 || j.follows.is_some();
+        // (Swung part of the way about an upright axis, neither weight nor spin asks anything of it:
+        // no line for each link of a chain.)
+        if !full && j.axis.cross(Vec3::Z).length() < 1e-6 && cx.model.joints.len() > 4 {
+            continue;
+        }
         let mut s = format!(
             "balance: {who} ({}) turns about {} through {}: centre of mass {} at {} mm from the axis, inertia {} g·mm² about it",
             show(m * 1e-3, Dim::MASS),

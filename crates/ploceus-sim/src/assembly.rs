@@ -515,6 +515,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
                     },
                     free: &proj,
                     at: &nodes,
+                    thin: false,
                 },
                 0,
             );

@@ -10,7 +10,9 @@ pub mod pool;       // threads lent to the solvers
 pub mod material;   // what parts are made of: the material type, the printed plastics, strength by direction
 pub mod stock;      // metals, stock and moulded plastics, wood, composites, rubber
 pub mod tetmesh;    // tetrahedral mesher from a closed triangle mesh
-pub mod fea;        // linear static FEA, quadratic tets, sparse solver, adaptive refinement
+pub mod fea;
+pub mod glow;
+pub mod layer;        // linear static FEA, quadratic tets, sparse solver, adaptive refinement
 pub mod sparse;     // sparse matrices, preconditioned CG, Lanczos/eigen
 pub mod multigrid;  // the FEA solver's preconditioner and the solver around it
 pub mod reduced;    // beams/plates/shells found from geometry: fast deflection/stress
@@ -31,6 +33,7 @@ pub mod airflow;    // network model of openings, ducts and fans
 pub mod airflow_cfd; // coarse potential-flow CFD of an enclosure's air, on request
 pub mod water;      // drainage, pooling, flow paths
 pub mod expansion;  // thermal expansion between parts
+pub mod direct;
 pub mod dynamics;   // rigid bodies with momentum, contact
 pub mod kinematics; // mechanism kinematics, forces through mechanisms
 pub mod solidmesh;  // closed triangle meshes of parts in place, for the thermal and water solvers

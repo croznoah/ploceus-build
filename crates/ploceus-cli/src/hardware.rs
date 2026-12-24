@@ -100,7 +100,24 @@ fn one(it: &Item, all: bool) -> String {
     if it.cutout().is_some() || it.cutout_d().is_some() {
         let _ = writeln!(o, "  its panel opening: cut cutout({w}) on body.side(-y) through");
     }
-    let _ = writeln!(o, "  model it:  part it reference {{ body = std.{} }}", it.call());
+    // (Its first line has a name the entry leaves free, and it builds: it is built here.)
+    let design = it.design();
+    if let Some(line) = design.lines().find(|l| l.contains(&format!("std.{}", it.call()))) {
+        let _ = writeln!(o, "  model it:  part it reference {{ {} }}", line.trim());
+    }
+    let m = ploceus_eval::evaluate(&design);
+    if let (0, Some(p)) = (m.errors(), m.parts.first()) {
+        let n = ploceus_lang::units::trim;
+        let near = |v: f64| n((v * 100.0).round() / 100.0);
+        if let Some((lo, hi)) = p.body.as_ref().and_then(|b| b.bounds()) {
+            let _ = writeln!(o, "  it fills:  x {}..{}, y {}..{}, z {}..{}, standing on the origin as it comes (`along` says where its +z goes)", near(lo.x), near(hi.x), near(lo.y), near(hi.y), near(lo.z), near(hi.z));
+        }
+        let named: Vec<String> = p.features.iter().map(|f| match f.extent {
+            Some((lo, hi)) => format!("{} (z {}..{})", f.name, near(lo.z), near(hi.z)),
+            None => f.name.clone(),
+        }).collect();
+        let _ = writeln!(o, "  features:  {}", named.join(", "));
+    }
     let sizes = &it.entry.sizes;
     if sizes.len() > 1 {
         let shown = if all { sizes.len() } else { 30.min(sizes.len()) };

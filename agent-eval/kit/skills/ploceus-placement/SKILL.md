@@ -38,7 +38,7 @@ The shape's own x and y lie in the face:
 - `at [{x: -12}, {x: 12}]` (or `at {x: -12}, {x: 12}`) makes one copy per point.
 - `at row(6, 20)` gives 6 points 20 mm apart along the face's x, centred on the face. `at grid(5, 2, 10, 8)` gives 5 x 2 points, 10 mm apart along x and 8 mm along y. To move a row or grid off-centre, add a coordinate (`at grid(4, 6, 10, 8) + {x: 5}`, part coordinates; `- {y: 3}`), put its middle at a point (`grid(…, center: {x: 12})`), or measure it from a face (`grid(…, from: body.side(-x) - 5)`, rows across).
 - `at row(3, 10, from: body.side(-x) - 5)` measures the row from another face: the first point 5 mm into the part from that side, the rest going on away from it (`+ 3.5` is out of the face: `from: post.top + 3.5` starts 3.5 above the post's top, up the wall). `up_to lid.bottom - 0.5` stops 0.5 short of a face the same way.
-- `at circle(6, d: 40)` gives 6 points evenly around a 40 mm circle centred on the face (a bolt circle), the first on +x; `start: 30` turns the first to 30°.
+- `at circle(6, d: 40)` gives 6 points evenly around a 40 mm circle centred on the face (a bolt circle), the first on +x; `start: 30` turns the first to 30°. `z: 12` puts them at a height (`row`, `grid`, `corners` and `hexgrid` too).
 - `at corners(w, d)` gives 4 points: the corners of a w x d rectangle centred on the face, in the face's directions. Keep reusable point sets in a `let`: `let holes = corners(34, 24)`.
 - `at posts` gives one point per copy of the feature `posts`, so the new feature lines up with each post. The points the posts were made with do the same (`posts … at pts`, then `cut hole(…) on posts.top at pts`).
 - A set's middle elsewhere than the face's: `corners(58, 49, center: {x: -10})` (also `row`, `grid`).

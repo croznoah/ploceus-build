@@ -1,0 +1,11 @@
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0106 at (each with its fix under `problems` at the end)
+
+problems
+error[E0106] `at` is on this line twice
+  --> design.weave:20:83
+   |  holes  = cut cylinder(d: 9, h: flange_t + 2) at circle(n_bolts, d: bolt_circle) at {z: -flange_t - 1}
+   |                                                                                  ^^
+   = fix: keep one: several places are a list, `at [{x: 0, y: 5}, {x: 20, y: 5}]`, and a pattern is moved with its `center:`
+end: 1 error, 0 warnings; first error[E0106] at; fix: keep one: several places are a list, `at [{x: 0, y: 5}, {x: 20, y: 5}]`, and a pattern is moved with its `center:`; all of them, with fixes, under `problems` above

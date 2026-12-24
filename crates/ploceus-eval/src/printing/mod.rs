@@ -935,6 +935,11 @@ fn foot_hits(sharp: &[BedEdge], trees: &[(usize, std::sync::Arc<crate::KeptTree>
                 if !(side > 0.7 * d.max(1e-9) && d > 1e-4) {
                     continue;
                 }
+                // Beside the edge, not just under it: a fan lying flat on the face that was on
+                // the bed does not bind on its rim.
+                if tree.nearest_tri(pt + up * 0.25, d + 0.15).is_none() {
+                    continue;
+                }
                 match out.iter_mut().find(|h| h.face == name && h.feat == *feat) {
                     Some(h) if d < h.d - 1e-9 => {
                         h.d = d;

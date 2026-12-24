@@ -1,0 +1,62 @@
+design lens_cap_77 "Centre-pinch lens cap for a 77 mm filter thread (M77x0.75)"
+
+// z = 0 is the front rim of the lens; +z points away from the lens (the front of the cap).
+// x is the pinch direction. The jaws are drawn where they sit clipped into the thread.
+
+// --- the lens thread, M77x0.75 internal (ISO 261) ---
+param thread_d = 77            // nominal filter size: 67, 72, 82 ... also work
+let pitch   = 0.75
+let r_minor = thread_d/2 - 0.5413*pitch      // crest of the lens thread
+
+// --- fit ---
+param skirt_gap = 0.35 in 0.2..0.6           // skirt to thread crests, per side
+param bite      = 0.27 in 0.15..0.35         // how far the ridges reach into the thread, per side
+param stroke_in = 1.8 in 1.4..2.0            // pinch travel per jaw
+param spring_out = 0.4 in 0.2..0.6           // jaws spring out this much further off the lens
+
+// --- thicknesses ---
+param face_t  = 1.6 in 1.2..2.4
+param skirt_h = 2.4 in 1.8..3                // depth into the thread
+param back_t  = 1.6 in 1.6..2
+let z_in    = 2.5                            // underside of the face
+let z_front = z_in + face_t
+let z_back  = -skirt_h + back_t              // top of the back plate
+let r_skirt = r_minor - skirt_gap
+let r_cav   = r_skirt - 1.8
+let r_rim   = thread_d/2 + 2.5
+let r_tip   = r_minor + bite
+let jaw_w   = 34
+let post_x  = 7
+let post_d  = 5
+let side_y  = r_cav - 5.5
+let screws  = [{x: post_x, y: 0}, {x: -post_x, y: 0}, {x: 0, y: side_y}, {x: 0, y: -side_y}]
+
+part lens reference {                        // front ring of the lens, thread drawn as rings
+  ring = tube(od: thread_d + 5, id: 2*r_minor, h: 7) at {x: 0, y: 0, z: -7}
+  for i in 0..5: groove[i] = cut revolve(polygon([r_minor - 0.2, -0.45], [r_minor, -0.33], [thread_d/2, -0.05], [thread_d/2, 0.05], [r_minor, 0.33], [r_minor - 0.2, 0.45])) at {x: 0, y: 0, z: -0.55 - i*pitch}
+}
+
+part shell material PETG color "#26282b" print: flipped {
+  rim    = cylinder(r: r_rim, h: z_front) at {x: 0, y: 0, z: 0}
+  skirt  = add cylinder(r: r_skirt, h: skirt_h + 0.5) at {x: 0, y: 0, z: -skirt_h}
+  cavity = cut cylinder(r: r_cav, h: skirt_h + z_in) at {x: 0, y: 0, z: -skirt_h}
+  gate   = cut box(2*r_rim + 4, jaw_w + 0.8, h: skirt_h) at {x: 0, y: 0, z: -skirt_h}
+  wells  = cut rounded_box(19.4, 32.4, h: face_t + 2, r: 3) at [{x: 20.5, y: 0, z: z_in - 1}, {x: -20.5, y: 0, z: z_in - 1}]
+  posts  = add cylinder(d: post_d, h: z_in - z_back + 0.2) at [for s in screws: {x: s.x, y: s.y, z: z_back}]
+  pilots = cut hole(d: 1.6, depth: z_in - z_back + 0.6) at [for s in screws: {x: s.x, y: s.y, z: z_back}] along +z
+  size   = cut text("{thread_d}", size: 7, depth: 0.5) on rim.top at {x: 0, y: 0}
+  lead   = chamfer rim.top.edges 1
+}
+
+// One jaw, on the +x side. Cross-section drawn in x-z, prints standing on its flat end.
+let jaw_top = z_in - 0.15
+let jaw_bot = z_back + 0.15
+for i, s in [1, -1] {
+  part jaw[i] material PETG color "#d8dadd" print: -y {
+    plate  = revolve(polygon([0, jaw_bot], [r_cav - 0.8, jaw_bot], [r_cav - 0.8, 1], [0, 1])) at {x: 0, y: 0, z: 0}
+    tongue = add box(20, jaw_w, h: jaw_top - jaw_bot) at {x: s*6, y: 0, z: jaw_bot}
+    hook   = add revolve(polygon([33, -skirt_h + 0.1], [r_tip - 0.7, -skirt_h + 0.1], [r_tip - 0.45, -2.05 - 0.25], [r_tip, -2.05], [r_tip - 0.4, -1.675], [r_tip, -1.3], [r_tip - 0.45, -1.04], [r_tip - 0.45, -0.25], [33, -0.25])) at {x: 0, y: 0, z: 0}
+    trim   = intersect box(60, jaw_w, h: 12) at {x: s*(2.1 + 30), y: 0, z: -4}
+    grip   = add polygon([-17, 0.9], [17, 0.9], [13, 4.9, r: 1], [-13, 4.9, r: 1], h: 3) at {x: s*14.5 + 1.5, y: 0, z: 0} along -x
+  }
+}

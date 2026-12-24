@@ -1,0 +1,182 @@
+design linear_stage "Linear stage: 50 mm travel, T8 lead screw, NEMA 11, two 8 mm rods on LM8UU bearings"
+
+// Travel runs along x. x = 0 is the inner face of the bearing plate; the motor is on the -x side.
+param travel = 50 in 20..150 @user
+param motor_l = 45 in 30..55 @user     // body length of your NEMA 11
+param lead = 8 in 1..12 @user          // mm a turn; the Tr8x8 nut and screw are 8
+param t = 10 in 8..15                  // aluminium plate thickness
+param w = 80 in 80..120                // frame width
+param rod_y = 23 in 23..30             // rods either side of the screw
+param axis_h = 16 in 15.5..25          // screw and rods above the base plate
+param groove = 1.5 in 1..3             // locating grooves in the base
+param car_l = 58 in 56..90             // carriage length
+param gap_end = 3 in 2..10             // carriage to plate at each end of the travel
+param chamber = 26 in 26..40           // room for the coupling
+
+let za = t + axis_h                    // height of the screw and rods
+let plate_h = 2 * axis_h + groove      // uprights, from the groove floor
+let z0 = t - groove
+let mx = -t - chamber - t              // motor flange face
+let c0 = gap_end                       // carriage, near end
+let c1 = c0 + car_l
+let ex = c1 + travel + gap_end         // inner face of the end plate
+let xs = [mx + t/2, -t/2, ex + t/2]    // middles of the three uprights
+let base_l = ex + t + 16 - mx
+let foot_y = 30                        // screws up into the uprights
+let cy = 34.2                          // carriage clamp screws
+let nut_x = c1 - 7                     // the face the nut's flange sits on
+let bc = [c0 + 13, c1 - 13]            // middles of the linear bearings
+
+// ---------- bought ----------
+part motor reference {
+  body = std.nema11(length: motor_l) at {x: mx, y: 0, z: za} along -x
+}
+part coupling reference color "#8a6fb0" {
+  body = std.flexible_coupling("5x8") at {x: mx + 9, y: 0, z: za} along +x
+}
+part screw_t8 reference color "#b08d3c" {
+  body = std.lead_screw("Tr8x8P2", l: ex + 8 - (mx + 22)) at {x: mx + 22, y: 0, z: za} along +x
+}
+for i, s in [-1, 1] {
+  part rod[i] reference color "#c8ccd2" {
+    body = cylinder(d: 8, h: ex + 2*t) at {x: -t, y: s * rod_y, z: za} along +x
+    ends = chamfer body.edges 0.5
+  }
+}
+part thrust_a reference { outer = std.flanged_bearing("F688") at {x: -t - 1, y: 0, z: za} along +x }
+part thrust_b reference { outer = std.flanged_bearing("F688") at {x: 1, y: 0, z: za} along -x }
+part collar reference { ring = std.shaft_collar_din705("8") at {x: 2, y: 0, z: za} along +x }
+part end_bearing reference { outer = std.ball_bearing("688") at {x: ex, y: 0, z: za} along +x }
+part lead_nut reference color "#c9a227" {
+  flange = std.lead_nut("Tr8x8") at {x: nut_x, y: 0, z: za} along +x
+}
+for i in 1..2 {
+  part lm_l[i] reference { shell = std.linear_bearing("LM8UU") at {x: bc[i] - 12, y: -rod_y, z: za} along +x }
+  part lm_r[i] reference { shell = std.linear_bearing("LM8UU") at {x: bc[i] - 12, y: rod_y, z: za} along +x }
+}
+
+// ---------- milled aluminium ----------
+part base material al6061 made: machined {
+  body    = box(base_l, w, h: t) at {x: mx + base_l/2, y: 0}
+  grooves = cut box(x: t, y: w, z: groove) at [for x in xs: {x: x, y: 0, z: z0}]
+  feet    = cut hole(M4 counterbore) on body.bottom at [for x in xs, s in [-1, 1]: {x: x, y: s * foot_y}] through
+  mounts  = cut hole(M5 clearance) on body.top at [for x in [-t - chamber/2, ex + t + 8], s in [-1, 1]: {x: x, y: s * 32}] through
+  ease    = chamfer body.side(+x).edges 0.5
+}
+part motor_plate material al6061 made: machined {
+  body   = box(t, w, h: plate_h) at {x: xs[1], y: 0, z: z0}
+  pilot  = cut hole(d: 22.2) on body.side(-x) at {y: 0, z: za} through
+  screws = cut hole(d: 2.9, cbore: 5, cbore_depth: 3) on body.side(+x) at [for a in [-11.5, 11.5], b in [-11.5, 11.5]: {y: a, z: za + b}] through
+  feet   = cut hole(M4 tap, depth: 12) on body.bottom at [{x: xs[1], y: -foot_y}, {x: xs[1], y: foot_y}]
+  ease   = chamfer body.top.edges 0.5
+}
+part bearing_plate material al6061 made: machined {
+  body  = box(t, w, h: plate_h) at {x: xs[2], y: 0, z: z0}
+  seat  = cut hole(d: 16) on body.side(+x) at {y: 0, z: za} through
+  grubs = cut hole(M4 tap, depth: axis_h - 3) on body.top at [{x: xs[2], y: -rod_y}, {x: xs[2], y: rod_y}]
+  rods  = cut hole(d: 8, depth: 3) on body.side(+x) at [{y: -rod_y, z: za}, {y: rod_y, z: za}]      // the length the grub screws do not break into
+  rods_back = cut hole(d: 8, depth: t - 3) on body.side(-x) at [{y: -rod_y, z: za}, {y: rod_y, z: za}]
+  feet  = cut hole(M4 tap, depth: 12) on body.bottom at [{x: xs[2], y: -foot_y}, {x: xs[2], y: foot_y}]
+  ease  = chamfer body.top.edges 0.5
+}
+part end_plate material al6061 made: machined {
+  body  = box(t, w, h: plate_h) at {x: xs[3], y: 0, z: z0}
+  seat  = cut hole(688 ball bearing) on body.side(-x) at {y: 0, z: za}
+  exit  = cut hole(d: 13.5) on body.side(-x) at {y: 0, z: za} through
+  grubs = cut hole(M4 tap, depth: axis_h - 3) on body.top at [{x: xs[3], y: -rod_y}, {x: xs[3], y: rod_y}]
+  rods  = cut hole(d: 8, depth: 3) on body.side(-x) at [{y: -rod_y, z: za}, {y: rod_y, z: za}]      // the length the grub screws do not break into
+  rods_back = cut hole(d: 8, depth: t - 3) on body.side(+x) at [{y: -rod_y, z: za}, {y: rod_y, z: za}]
+  feet  = cut hole(M4 tap, depth: 12) on body.bottom at [{x: xs[3], y: -foot_y}, {x: xs[3], y: foot_y}]
+  ease  = chamfer body.top.edges 0.5
+}
+for i, sx in [-t - 2, 1] {
+  part spacer[i] material al6061 made: machined {        // touches only the bearing's inner ring
+    body = tube(od: 10, id: 8.1, h: 1) at {x: sx, y: 0, z: za} along +x
+  }
+}
+
+// ---------- printed ----------
+part carriage material PETG print: -x color "#e8772e" {
+  body = box(car_l, 79, h: 31) at {x: (c0 + c1)/2, y: 0, z: za - 11}
+  keel = add box(car_l, 28, h: 3) on body.bottom
+  // linear bearings, one from each end against a shoulder in the middle
+  bores  = cut cylinder(d: 12, h: car_l) at [{x: c0, y: -rod_y, z: za}, {x: c0, y: rod_y, z: za}] along +x
+  seat_a = cut cylinder(d: 15.2, h: 25) at [{x: c0, y: -rod_y, z: za}, {x: c0, y: rod_y, z: za}] along +x
+  seat_b = cut cylinder(d: 15.2, h: 25) at [{x: c1, y: -rod_y, z: za}, {x: c1, y: rod_y, z: za}] along -x
+  lead_in = cut cone(14.2, 12, h: 1.1) at [{x: c0 + 25, y: -rod_y, z: za}, {x: c0 + 25, y: rod_y, z: za}] along +x   // prints without support
+  slits  = cut box(car_l, 14, h: 1.6) at {x: (c0 + c1)/2, y: rod_y + 12, z: za - 0.8} mirror y
+  clamps = cut hole(d: 3.4, cbore: 6.5, cbore_depth: 12) on body.top at [for x in bc, s in [-1, 1]: {x: x, y: s * cy}] through
+  traps  = cut hex(M3 nut, depth: 3) on body.bottom at [for x in bc, s in [-1, 1]: {x: x, y: s * cy}] spin 30
+  // lead nut from the far end; the near end swallows the shaft collar
+  nut_seat = cut cylinder(d: 22.8, h: 7) at {x: c1, y: 0, z: za} along -x
+  nut_bore = cut cylinder(d: 10.4, h: car_l) at {x: c0, y: 0, z: za} along +x
+  relief   = cut cylinder(d: 19, h: nut_x - 14 - c0) at {x: c0, y: 0, z: za} along +x
+  funnel   = cut cone(19, 10.4, h: 4.3) at {x: nut_x - 14, y: 0, z: za} along +x
+  nut_taps = cut hole(M3 tap printed, depth: 9) on nut_seat.floor at lead_nut.mounts
+  payload  = cut hole(M4x8.1 heat set insert) on body.top at [for x in [-20, 20], y in [-20, 20]: {x: (c0 + c1)/2 + x, y: y}]
+}
+
+assembly {
+  screw_t8 hinge +x at {y: 0, z: za} range [0, travel / lead * 360] "motor turns the screw"
+  coupling with screw_t8
+  collar with screw_t8
+  spacer1 with screw_t8
+  spacer2 with screw_t8
+  carriage slide +x range [0, travel] follows screw_t8 ratio (lead / 360) "travel"
+  lead_nut with carriage
+  for i in 1..2 {
+    lm_l[i] with carriage
+    lm_r[i] with carriage
+  }
+}
+
+hardware M2.5x10 socket x4 at motor_plate.screws "motor"
+hardware M4x12 socket x6 at base.feet "uprights, from below"
+hardware M4x8 set screw x2 at bearing_plate.grubs "hold the rods"
+hardware M4x8 set screw x2 at end_plate.grubs "hold the rods"
+hardware M3x12 socket x4 at carriage.nut_taps "lead nut"
+hardware M3x20 socket x4 at carriage.clamps nut: carriage.traps "pinch the LM8UU"
+hardware M3 nut x4 at carriage.traps
+hardware M4x8.1 heat set insert x4 at carriage.payload "payload"
+
+tolerance bearing_plate.seat H7
+tolerance end_plate.seat H7
+tolerance bearing_plate.rods H7
+tolerance end_plate.rods H7
+datum A bearing_plate.body.bottom
+datum B end_plate.body.bottom
+tolerance bearing_plate.rods position 0.05 to A
+tolerance end_plate.rods position 0.05 to B
+
+check single_solid(base, motor_plate, bearing_plate, end_plate, carriage)
+check min_wall(carriage) >= 1.4
+check fits_bed(carriage, bed: size(220, 220, 250))
+check gap(carriage, bearing_plate, pose: "screw_t8=min") >= 2
+check gap(carriage, end_plate, pose: "screw_t8=max") >= 2
+check gap(carriage, base) >= 1.5
+check gap(carriage, collar) >= 1
+check gap(coupling, motor_plate) >= 0.5
+check makeable(base)
+check makeable(motor_plate)
+check makeable(bearing_plate)
+check makeable(end_plate)
+check assembly_order()
+
+// 5 kg payload, 60 N along the screw (about what a NEMA 11 gives on an 8 mm lead)
+fixed carriage.seat_a, carriage.seat_b
+fixed bearing_plate.feet
+fixed end_plate.feet
+loadcase payload {
+  load 5 kg on carriage.body.top
+  load 25 N on bearing_plate.rods toward -z
+  load 25 N on end_plate.rods toward -z
+}
+loadcase drive {
+  load 60 N on carriage.nut_seat.floor toward -x
+  load 60 N on bearing_plate.seat toward -x
+}
+check safety_factor(carriage) >= 2
+check deflection(carriage) <= 0.1 mm
+check safety_factor(bearing_plate) >= 2
+check deflection(bearing_plate) <= 0.05 mm
+check safety_factor(end_plate, case: payload) >= 2

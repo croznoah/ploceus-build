@@ -816,7 +816,7 @@ impl Ev {
                 return Err(Fail::D(Diag::error("E0538", format!("`tilt` must be more than 0 and at most 75 degrees (got {})", trim(theta.to_degrees())), *ts).fix(if theta <= 0.0 {
                     "for no lean leave out `tilt ... toward ...` (a param that can be 0 can choose it: `tilt max(lean, 1) toward +x`, or start its range above 0)"
                 } else {
-                    "lean it at most 75 degrees, or turn it with `spin` and lean the other way"
+                    "lean it at most 75 degrees; to turn it on its side or over, say which way it goes: `along +x`, `along -z`"
                 })));
             }
             let Some((dv, ds)) = &toward else {
@@ -2225,7 +2225,26 @@ impl Ev {
             (Some((d, _, _)), None) => Size::along(size_lo, size_hi, *d),
             (None, None) => Size::range(size_lo, size_hi),
         }, name).map_err(|e| {
-            if e.fault.kind.is_not_built() {
+            // Where it failed is by something cut into the face, not at its outline: `body.top.edges`
+            // takes the rims of its holes too, and the outline alone is most often meant.
+            let rims: Vec<&str> = groups.iter().map(|g| g.0.as_str()).filter(|g| !mine.contains(g)).collect();
+            let at_rim = e.fault.entities.iter().filter_map(|x| x.tag.as_ref()).any(|t| rims.contains(&t.feature.as_str()));
+            let outline = match shown.as_slice() {
+                [one] if at_rim && rims.len() < groups.len() && one.ends_with(".edges") => {
+                    let face = one.trim_end_matches(".edges");
+                    let own = face.split('.').next().unwrap_or(face);
+                    Some(format!("`{one}` takes the edges of what is cut into that face too ({breakdown}). For its outline alone: `{kind} edges({face}, {own}) {}`{}", trim(size_mm), FOR_ALL.trim_end_matches(": ")))
+                }
+                _ => None,
+            };
+            let told = |f: Fail| match (f, outline) {
+                (Fail::D(mut d), Some(o)) if d.code == "E0520" => {
+                    d.fix = Some(d.fix.take().map_or(o.trim_end_matches(FOR_ALL.trim_end_matches(": ")).to_string(), |f| format!("{o}: {f}")));
+                    Fail::D(d)
+                }
+                (f, _) => f,
+            };
+            told(if e.fault.kind.is_not_built() {
                 // Not built: the part lacks something asked for, so it counts as an error.
                 // One of the rounded edges at the corner is an earlier round: say how to reorder.
                 // The features of the faces the kernel's record names at that place.
@@ -2334,7 +2353,7 @@ impl Ev {
                 }
             } else {
                 kernel(e, span)
-            }
+            })
         })?;
         // A round that is closed and valid but leaves a fin or slit (its end running out on a
         // curved face beside a notch): refused here, not left for the wall check to find.
@@ -4944,6 +4963,9 @@ pub(crate) fn with_fault(d: Diag, e: &ploceus_kernel::KernelError) -> Diag {
     }
     d.kernel(f.summary(), f.signature())
 }
+
+/// After the outline alone, offered where the edges of a face take in its holes'.
+pub(crate) const FOR_ALL: &str = ". For all of them: ";
 
 const MEET_AT_CORNER: &str = "meet at the corner, and made one after the other the second has no room";
 

@@ -104,6 +104,8 @@ impl Ev {
             part_unit: self.part_unit.clone(),
             homes: self.homes.clone(),
             unit_built: self.unit_built.clone(),
+            unit_at: self.unit_at.clone(),
+            here: self.here,
             sim_checks: Vec::new(),
             sim_variant: self.sim_variant,
             mounted: self.mounted,
@@ -114,6 +116,11 @@ impl Ev {
             reads,
         }
     }
+}
+
+/// Whether a line runs for a stretch of time of its own ([`TIMED`]).
+pub(crate) fn is_timed(text: &str) -> bool {
+    words(text).iter().any(|w| TIMED.contains(w))
 }
 
 /// The names in a piece of design text.
@@ -241,7 +248,7 @@ pub(crate) fn physics(ev: &Ev, model: &Model, file: &File, climates: &[(String, 
 /// from there on the phases after the build have all they read.
 pub(crate) fn asks_only_from<'a>(items: &[Item], written: impl Fn(ploceus_lang::Span) -> &'a str) -> Option<usize> {
     let last = items.iter().rposition(|it| match it {
-        Item::Check { expr, .. } | Item::Require { expr, .. } => words(written(expr.span)).iter().any(|w| TIMED.contains(w)),
+        Item::Check { expr, .. } | Item::Require { expr, .. } => is_timed(written(expr.span)),
         Item::Settings { .. } | Item::Loads { .. } | Item::Accept { .. } | Item::Hardware { .. } | Item::Weld { .. } | Item::Precise { .. } | Item::Design { .. } | Item::Component(_) => false,
         Item::Param(_) | Item::Let { .. } | Item::Part(_) | Item::Assembly { .. } | Item::Use { .. } | Item::Include { .. } | Item::Sketch { .. } => true,
     })?;

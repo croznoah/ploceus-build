@@ -59,8 +59,8 @@ pub const FAR: f64 = 50.0;
 /// A grid of cells, some of them solid, with z up.
 ///
 /// What lies across from a surface is as warm as it when both are of one part (fins), so that they
-/// warm the same air and radiate at each other to no end. Another part there is taken to be about
-/// as warm as the air: it shares the air of an upright gap, and takes what is radiated at it.
+/// warm the same air and radiate at each other to no end. Another part there shares the air of an
+/// upright gap; what the two radiate at each other is [`crate::glow`]'s to say.
 pub struct Cells<'a> {
     pub n: [usize; 3],
     /// mm.

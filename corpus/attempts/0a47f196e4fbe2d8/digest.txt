@@ -1,0 +1,43 @@
+tensile_grips: Pair of wedge grips for 20 mm wide test strips up to 3 mm thick, 2 kN
+built in 1959 ms, 21 parts, 1 error, 9 warnings; 21 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0515 body.bottom, W0520 strip, W0520 upper_body, W0520 upper_cover1, W0520 upper_cover2, W0570 upper_jaw1 and 3 more (each with its fix under `problems` at the end)
+part lower_body (from grip.weave, aisi4140, machined): the same as `upper_body`, at x -15..15, y -36..36, z 0..107
+  pass  safety_factor(upper_body) >= 2  (safety_factor(upper_body) is 3.11 (against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; peak 238 MPa at (1.4, 15.4, 86)) in case thin [FEA: 39,792 quadratic tets, 790 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  deflection(upper_body) <= 0.2 mm  (deflection(upper_body) is 0.127 mm at (1.8, -36, 37) in case thin [FEA: 39,792 quadratic tets, 790 ms; fine FEA: the quick one could not answer])  [C0301]
+note[N0300] motion: `upper_jaw1` slide along (0, 0.17, 0.98), -8.707..5 mm: see W0570 (the same for `lower_jaw1`)
+note[N0300] motion: `upper_jaw2` slide along (0, -0.17, 0.98), -8.707..5 mm: see W0570
+note[N0300] motion: `lower_jaw2` slide along (0, -0.17, 0.98), -8.707..5 mm: see W0570
+note[N0202] bill of materials: make upper_body (969 g Steel 4140 (pre-hardened), 123.4 cm³), upper_jaw1 (100.2 g Tool steel O1 (60 HRC), 12.8 cm³), upper_jaw2 (100.2 g Tool steel O1 (60 HRC), 12.8 cm³), upper_cover1 (166.6 g Steel 1018 (cold drawn), 21.2 cm³), upper_cover2 (166.6 g Steel 1018 (cold drawn), 21.2 cm³), lower_body (969 g Steel 4140 (pre-hardened), 123.4 cm³), lower_jaw1 (100.2 g Tool steel O1 (60 HRC), 
+note[N0600] structural: `upper_body` case thick, FEA: 28,413 quadratic tets, 834 ms: deflection 0.111 mm at (1.9, 36, 37) toward +y tilted 16.5° toward +z; stress 205 MPa at (-1.4, -15.4, 86); safety factor 3.61 against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; note: stopped refining at 28413 tets (the next mesh, ~623496 tets, would pass the run's allowance of 40000 tets over all its meshes); p
+note[N0600] structural: `upper_body` case thin, FEA: 39,792 quadratic tets, 790 ms: deflection 0.127 mm at (1.8, -36, 37) toward -y tilted 16.6° toward +z; stress 238 MPa at (1.4, 15.4, 86); safety factor 3.11 against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; note: stopped refining at 39792 tets (the next mesh, ~397401 tets, would pass the run's allowance of 40000 tets over all its meshes); pea
+problems
+error[E0515] face `body.bottom` no longer exists
+  --> design.weave:15:87
+   |  include "grip.weave" (strip_t: strip_t, pin_d: pin_d, tongue_t: tongue_t) as lower on strip.body.bottom
+   |                                                                                        ^^^^^^^^^^^^^^^^^
+   = fix: a later feature covered or cut it away, or the cut ran out of the part there and left no such face; over its middle the face facing the same way is now `tail.top` (38 mm further out): write `on tail.top`, or place this feature before the one that removed it
+warning[W0520] parts `strip` and `lower_body` overlap: 1451.249 mm³ of both, within x -10..10, y -1.5..1.5, z 50..75
+  --> grip.weave:31:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = included at design.weave:14
+warning[W0520] parts `upper_body` and `lower_jaw1` overlap: 557.006 mm³ of both, within x -14.75..14.75, y 9.5..16.553, z 37..40
+  --> grip.weave:43:8
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = included at design.weave:14
+warning[W0520] parts `upper_cover1` and `lower_cover1` overlap: 8048.313 mm³ of both, within x 15..20, y -36..36, z 40..67
+  --> grip.weave:53:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = included at design.weave:14
+warning[W0520] parts `upper_cover2` and `lower_cover2` overlap: 8048.313 mm³ of both, within x -20..-15, y -36..36, z 40..67
+  --> grip.weave:61:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = included at design.weave:14
+warning[W0520] parts `upper_body` and `lower_pin` overlap: 3257.873 mm³ of both, within x -15..15, y -6..6, z 87..98
+  --> grip.weave:86:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = included at design.weave:14
+warning[W0570] upper_jaw1: `upper_jaw1` runs into `strip` from -8.707 mm to -0.14 mm, free again after (1054.31 mm³ at most): `upper_jaw1.teeth`, `upper_jaw1.marks` against `strip` within [x -10..10, y -0.01..1.5, z 28.43..68.43]; not a snap: they are in contact from the start of its range (-8.71 mm), so there is no free side before a catch; also runs into `lower_body` over its whole -8.707..5 mm (8405.17 mm³ at most): `upper_jaw1.seat`, `upper_j
+  --> grip.weave:91:3
+   = fix: if `strip` is fixed to `upper_jaw1` (screwed to it, sitting in it) and moves with it, say so in the assembly: `strip with upper_jaw1`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+   = included at design.weave:14

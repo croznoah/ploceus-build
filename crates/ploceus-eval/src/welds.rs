@@ -449,7 +449,8 @@ fn line(ev: &Ev, (a, b): (&Expr, &Expr), kind: &str, size: Option<&Expr>, checke
     w.thick = (thick(true), thick(false));
     w.beads = beads;
     let thinner = w.thick.0.min(w.thick.1);
-    let least = rules::least_leg(thinner);
+    // (No more than the thinner part takes.)
+    let least = rules::least_leg(thinner).min((12.0 * thinner).floor() / 10.0);
     let mm = |x: f64| trim((10.0 * x).round() / 10.0);
     if leg < least - 0.01 && leg < thinner - 0.01 {
         warned(format!("a {} mm bead is too small for parts {} mm thick: they take its heat away before it melts in", mm(leg), mm(thinner)), format!("`fillet {} mm` or more", mm(least)));
@@ -461,7 +462,7 @@ fn line(ev: &Ev, (a, b): (&Expr, &Expr), kind: &str, size: Option<&Expr>, checke
         warned(format!("the two are flush for {} mm of where they touch, which leaves a corner on one side only: {} mm of bead in one line, which bends open about that line", mm(flush), mm(w.length)), "let the one it stands on go on past it by a few mm more than the bead, so that there is a corner on both sides, or weld it right through: `butt`".into());
     }
     if tight > 0.02 * (w.length + tight) {
-        warned(format!("{} mm of its {} mm has no room for a {} mm bead", mm(tight), mm(w.length + tight), mm(leg)), "make the bead smaller, or leave room for it: the part it lies on has to go on for a leg's length past the corner, and the other to stand as high".into());
+        warned(format!("{} mm of its {} mm has no room for a {} mm bead", mm(tight), mm(w.length + tight), mm(leg)), "make the bead smaller, or leave room for it: the part it lies on has to go on for a leg's length past the corner, and the other to stand as high. By a rounded corner (a tube's) there is a groove, not a corner, and its weld is not counted: put the edge on the flat of the wall".into());
     }
     Ok(w)
 }

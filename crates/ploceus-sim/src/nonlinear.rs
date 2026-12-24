@@ -523,6 +523,7 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
                 },
                 free: &model.proj,
                 at: &now,
+                thin: !mesh.through.is_empty(),
             },
             model.threads,
         )

@@ -1,0 +1,170 @@
+linear_stage: Linear stage: 50 mm travel, T8 lead screw, NEMA 11, two 8 mm rods on LM8UU bearings
+built in 2018 ms, 21 parts, 5 errors, 1 warning; 18 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0540 spacer1.body, E0646 bearing_plate.rods, E0646 end_plate.rods, W0751 carriage (each with its fix under `problems` at the end)
+
+part motor (reference): 65 x 28 x 28 mm (x -91..-26, y -14..14, z 12..40), 36,156.9 mm³, 22 faces
+  (4 features built; --detail motor lists them)
+
+part coupling (reference): 25 x 20 x 20 mm (x -37..-12, y -10..10, z 16..36), 6,629.6 mm³, 23 faces
+  (5 features built; --detail coupling lists them)
+
+part screw_t8 (reference): 146 x 8 x 8 mm (x -24..122, y -4..4, z 22..30), 7,323.7 mm³, 5 faces
+  (2 features built; --detail screw_t8 lists them)
+
+part rod1 (reference): 134 x 8 x 8 mm (x -10..124, y -27..-19, z 22..30), 6,729.6 mm³, 5 faces
+  (2 features built; --detail rod1 lists them)
+
+part rod2 (reference): the same as `rod1`, at x -10..124, y 19..27, z 22..30
+
+part thrust_a (reference): 4 x 18 x 18 mm (x -11..-7, y -9..9, z 17..35), 622.8 mm³, 14 faces, 1 hole or loop through
+  (4 features built; --detail thrust_a lists them)
+
+part thrust_b (reference): the same as `thrust_a`, at x -3..1, y -9..9, z 17..35
+
+part collar (reference): 8 x 16 x 16 mm (x 2..10, y -8..8, z 18..34), 1,155.3 mm³, 5 faces, 2 holes or loops through
+  (2 features built; --detail collar lists them)
+
+part end_bearing (reference): 4 x 16 x 16 mm (x 114..118, y -8..8, z 18..34), 569.4 mm³, 12 faces, 1 hole or loop through
+  (3 features built; --detail end_bearing lists them)
+
+part lead_nut (reference): 15 x 22 x 22 mm (x 44..59, y -11..11, z 15..37), 1,345 mm³, 12 faces, 5 holes or loops through
+  (5 features built; --detail lead_nut lists them)
+
+part lm_l1 (reference): 24 x 15 x 15 mm (x 4..28, y -30.5..-15.5, z 18.5..33.5), 2,919 mm³, 8 faces, 1 hole or loop through
+  (2 features built; --detail lm_l1 lists them)
+
+part lm_r1 (reference): the same as `lm_l1`, at x 4..28, y 15.5..30.5, z 18.5..33.5
+
+part lm_l2 (reference): the same as `lm_l1`, at x 36..60, y -30.5..-15.5, z 18.5..33.5
+
+part lm_r2 (reference): the same as `lm_l1`, at x 36..60, y 15.5..30.5, z 18.5..33.5
+
+part base (al6061, machined): 186 x 80 x 10 mm (x -46..140, y -40..40, z 0..10), 142,509 mm³, 42 faces, keeps 2.6 ml of water standing after a rinse (10 mm deep), 10 holes or loops through
+  (5 features built; --detail base lists them)
+
+part motor_plate (al6061, machined): 10 x 80 x 33.5 mm (x -46..-36, y -40..40, z 8.5..42), 22,281.1 mm³, 27 faces, 5 holes or loops through
+  (5 features built; --detail motor_plate lists them)
+
+part bearing_plate (al6061, machined): 10 x 80 x 33.5 mm (x -10..0, y -40..40, z 8.5..42), 23,346.9 mm³, 21 faces, 5 holes or loops through
+  (6 features built; --detail bearing_plate lists them)
+
+part end_plate (al6061, machined): 10 x 80 x 33.5 mm (x 114..124, y -40..40, z 8.5..42), 23,694.4 mm³, 23 faces, 5 holes or loops through
+  (7 features built; --detail end_plate lists them)
+
+part spacer1 (al6061, machined): nothing built
+  body  tube d10/8.1  FAILED (see problems)
+
+part spacer2 (al6061, machined): nothing built
+  body  tube d10/8.1  FAILED (see problems)
+
+part carriage (PETG, printed): 58 x 79 x 34 mm (x 3..61, y -39.5..39.5, z 12..46), 106,786 mm³, 91 faces, keeps 0.9 ml of water standing after a rinse (9.1 mm deep), 9 holes or loops through
+  (14 more features built; --detail carriage lists them)
+
+checks
+  pass  single_solid(base, motor_plate, bearing_plate, end_plate, carriage)  [C0101]
+  pass  min_wall(carriage) >= 1.4  (min_wall(carriage) is 1.55 mm, between `nut_bore.side` and `nut_taps.bore[1]` near (48, 4.2, 30.2))  [C0201]
+  pass  fits_bed(carriage, bed: size(220, 220, 250))  [C0102]
+  pass  gap(carriage, bearing_plate, pose: "screw_t8=min") >= 2  (gap is 3 mm at the closest, near (1.5, -39.5, 15), between `carriage.body` and `bearing_plate.body`, posed screw_t8=0, carriage=0 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(carriage, end_plate, pose: "screw_t8=max") >= 2  (gap is 3 mm at the closest, near (112.5, -39.5, 15), between `carriage.body` and `end_plate.body`, posed screw_t8=2250, carriage=50 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(carriage, base) >= 1.5  (gap(carriage, base) is 2 mm at the closest, near (61, -14, 11), between `carriage.body` and `base.body`)  [C0202]
+  pass  gap(carriage, collar) >= 1  (gap(carriage, collar) is 1.5 mm at the closest, near (7.3, -6.3, 32.1), between `carriage.relief` and `collar.ring`)  [C0202]
+  pass  gap(coupling, motor_plate) >= 0.5  (gap(coupling, motor_plate) is 1.081 mm at the closest, near (-37, 10.5, 26), between `coupling.body` and `motor_plate.pilot`)  [C0202]
+  pass  makeable(base)  (`base` can be machined: held 2 ways up, cut from -z, +z)  [C0109]
+  pass  makeable(motor_plate)  (`motor_plate` can be machined: held 3 ways up, cut from +x, -x, -z)  [C0109]
+  pass  makeable(bearing_plate)  (`bearing_plate` can be machined: held 4 ways up, cut from -x, +x, -z, +z)  [C0109]
+  pass  makeable(end_plate)  (`end_plate` can be machined: held 4 ways up, cut from -x, +x, -z, +z)  [C0109]
+  pass  assembly_order()  (1. start with `base`; 2. `end_plate`: in from +z (1.5 mm along -z); 3. `lm_r2`: in from +z (23.5 mm along -z); 4. `lm_l2`: in from +z (23.5 mm along -z); 5. `end_bearing`: in from -x (164 mm along +x); 6. `lead_nut`: in from +z (26.99 mm along -z); 7. `carriage`: in from … [more: --detail all]
+  pass  safety_factor(carriage) >= 2  (safety_factor(carriage) is 191 (against PETG yield 33.4 MPa in the peak's direction; peak 0.175 MPa at (54, -10.6, 21.8)) in case drive [FEA: 42,542 quadratic tets, 596 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill … [more: --detail all]
+  pass  deflection(carriage) <= 0.1 mm  (deflection(carriage) is 0.002 mm at (54, 0, 20.8) in case drive [FEA: 42,542 quadratic tets, 596 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0301]
+  pass  safety_factor(bearing_plate) >= 2  (safety_factor(bearing_plate) is 93.7 (against Aluminium 6061-T6 yield 276 MPa in the peak's direction; peak 2.94 MPa at (-3.4, 30, 8.5)) in case drive [FEA: 15,430 quadratic tets, 238 ms; it is not a clean beam, plate or pressure vessel … [more: --detail all]
+  pass  deflection(bearing_plate) <= 0.05 mm  (deflection(bearing_plate) is 0.002 mm at (-5.1, 0, 42) in case drive [FEA: 15,430 quadratic tets, 238 ms; it is not a clean beam, plate or pressure vessel (`bearing_plate.feet` faces several ways: a beam needs a flat end)])  [C0301]
+  pass  safety_factor(end_plate, case: payload) >= 2  (safety_factor(end_plate, case: payload) is 1559 (against Aluminium 6061-T6 yield 276 MPa in the peak's direction; peak 0.177 MPa at (119.6, -26.9, 26.6)) in case payload [FEA: 18,647 quadratic tets, 342 ms; fine FEA: the quick one could not answer])  [C0303]
+note[N0311] mechanism: driven by `screw_t8` from 0° to 2250°; `carriage` ranges 0 mm to 50 mm; `carriage` follows it at 0.022 times its motion (the same way round)
+note[N0300] motion: `screw_t8` hinge about +x through (0, 0, 26), 0..2250° (with `carriage` following at 0.0222x): moves freely, hits nothing; checked over 6.3 turns of `screw_t8`
+note[N0200] screws: M5 through `base.mounts` x4 go into nothing in the design (as screws into a wall should)
+note[N0102] stands on the table (z 0) on: `base.body` within x -46..139.5, y -40..40; `base.feet` (6 copies) within x -45..123, y -34..34; `base.mounts` (4 copies) within x -25.7..134.8, y -34.7..34.7
+note[N0201] hardware: 4x M2.5x10 socket at `motor_plate.screws`: 10 mm long from its seat, 0 mm down; thread 3 mm into `motor`
+note[N0201] hardware: 6x M4x12 socket at `base.feet`: 12 mm long from its seat, 4.4 mm down; thread 7.9 mm into `motor_plate`
+note[N0201] hardware: 2x M4x8 set screw at `bearing_plate.grubs`
+note[N0201] hardware: 2x M4x8 set screw at `end_plate.grubs`
+note[N0201] hardware: 4x M3x12 socket at `carriage.nut_taps`: length not checked (`carriage.nut_taps` is a plain d2.6 hole, narrower than an M3; cut it … [more: --detail N0201]
+note[N0201] hardware: M3x20 socket screws into captive nuts in `carriage.traps`: the nut's middle is 17.2 mm below the hole's face and the screw passes 1.6 mm beyond it
+note[N0201] hardware: 4x M3x20 socket at `carriage.clamps`: 20 mm long from under the head; held by the captive nuts in `carriage.traps`
+note[N0201] hardware: 4x M3 nut at `carriage.traps`: pocket opens -z
+note[N0201] hardware: 4x M4x8.1 heat set insert at `carriage.payload`: the screws through `base.feet` thread into them
+note[N0202] bill of materials: make base (384.8 g Aluminium 6061-T6, 142.5 cm³), motor_plate (60.2 g Aluminium 6061-T6, 22.3 cm³), bearing_plate (63 g … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `base`: 4 (4 along x [x -46..139.5, y -40, z 0] [x 124..139.5, y -40, z 10] [x -46..139.5, y 40, z 0] [x 124..139.5, y 40, z 10])
+note[N0111] sharp outside edges running into the rounds on `motor_plate`: 4 (4 along z [x -36, y -40, z 8.5..41.5] [x -46, y -40, z 8.5..41.5] [x -36, y 40, z 8.5..41.5] [x -46, y 40, z 8.5..41.5])
+note[N0111] sharp outside edges running into the rounds on `bearing_plate`: 4 (4 along z [x 0, y -40, z 8.5..41.5] [x -10, y -40, z 8.5..41.5] [x 0, y 40, z 8.5..41.5] [x -10, y 40, z 8.5..41.5])
+note[N0111] sharp outside edges running into the rounds on `end_plate`: 4 (4 along z [x 124, y -40, z 8.5..41.5] [x 114, y -40, z 8.5..41.5] [x 124, y 40, z 8.5..41.5] [x 114, y 40, z 8.5..41.5])
+note[N0110] gaps between parts: `motor` to `base` 3.5 mm at the closest, near (-46, 12, 10.3); `motor` touches `motor_plate` over x -46, y -14..14, z 12..40; … [more: --detail N0110]
+note[N0604] print: `carriage` lies on its -x side (`print: -x`): 79 x 34 x 58 mm, 1862.8 mm² on the bed; needs support under 10 faces (211.4 mm²): … [more: --detail N0604]
+note[N0602] material: `carriage` PETG 135.6 g solid, about 135.6 g printed, 44.4 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0760] making: `base`, machined, of Aluminium 6061-T6: held 2 ways up, cut from -z, +z; a cutter reaches every face, no sharp inside corners, 16 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `motor_plate`, machined, of Aluminium 6061-T6: held 3 ways up, cut from +x, -x, -z; a cutter reaches every face, no sharp inside corners, 11 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `bearing_plate`, machined, of Aluminium 6061-T6: held 4 ways up, cut from -x, +x, -z, +z; a cutter reaches every face, no sharp inside corners, 7 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `end_plate`, machined, of Aluminium 6061-T6: held 4 ways up, cut from -x, +x, -z, +z; a cutter reaches every face, no sharp inside corners, 8 holes a drill makes, walls 0.8 mm or more
+note[N0600] structural: `carriage` case payload, FEA: 42,542 quadratic tets, 868 ms: deflection 0.000275 mm at (61, 0, 46) toward -z tilted 23.9° toward +x; … [more: --detail N0600]
+note[N0600] structural: `bearing_plate` case payload, FEA: 15,430 quadratic tets, 305 ms: deflection 0.0000379 mm at (0, 0, 15.8) toward (0.011, -0.001, -1); … [more: --detail N0600]
+note[N0600] structural: `end_plate` case payload, FEA: 18,647 quadratic tets, 342 ms: deflection 0.0000369 mm at (124, 0.6, 16.8) toward (0.039, -0.002, … [more: --detail N0600]
+note[N0600] structural: `carriage` case drive, FEA: 42,542 quadratic tets, 596 ms: deflection 0.0018 mm at (54, 0, 20.8) toward -x tilted 6.8° toward +z; … [more: --detail N0600]
+note[N0600] structural: `bearing_plate` case drive, FEA: 15,430 quadratic tets, 238 ms: deflection 0.00184 mm at (-5.1, 0, 42) toward (-1, 0, -0.002); stress … [more: --detail N0600]
+note[N0705] simulations: 2 checks simulated after the build (2 pass, 0 fail); each says which tier answered it
+note[N0702] water: `carriage` fills with up to 2.44 ml in 8 basin(s), 2.01 ml stays after draining: basin 1 on `carriage.clamps.seat`: 0.39 ml, 12 mm deep, … [more: --detail N0702]
+note[N0703] balance: `screw_t8` with `coupling`, `collar` (18.735 g) turns about the x axis through (0, 0, 26): centre of mass (13.3, -0.1, 26) at 0.1 mm from … [more: --detail N0703]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case payload: 3 loads, 4 supports; the loads add up to 99.033 N toward -z
+    force 49.033 N over carriage.body.top (4,350.7 mm², 1 face) toward -z on `carriage`
+    force 25 N over bearing_plate.rods (485.2 mm², 1 face) toward -z on `bearing_plate`
+    force 25 N over end_plate.rods (485.2 mm², 1 face) toward -z on `end_plate`
+    fixed carriage.seat_a on `carriage` (2,439.1 mm², 4 faces, facing -x)
+    fixed carriage.seat_b on `carriage` (2,439.1 mm², 4 faces, facing +x)
+    fixed bearing_plate.feet on `bearing_plate` (265.9 mm², 4 faces, facing -z)
+    fixed end_plate.feet on `end_plate` (265.9 mm², 4 faces, facing -z)
+  case drive: 2 loads, 4 supports; the loads add up to 120 N toward -x
+    force 60 N over carriage.nut_seat.floor (302.1 mm², 1 face) toward -x on `carriage`
+    force 60 N over bearing_plate.seat (502.7 mm², 1 face) toward -x on `bearing_plate`
+    fixed carriage.seat_a on `carriage` (2,439.1 mm², 4 faces, facing -x)
+    fixed carriage.seat_b on `carriage` (2,439.1 mm², 4 faces, facing +x)
+    fixed bearing_plate.feet on `bearing_plate` (265.9 mm², 4 faces, facing -z)
+    fixed end_plate.feet on `end_plate` (265.9 mm², 4 faces, facing -z)
+
+precision (on the drawing)
+  bearing_plate.seat: Ø16 H7 (+0.018/0): 16 to 16.018 mm
+  end_plate.seat: Ø16 H7 (+0.018/0): 16 to 16.018 mm
+  bearing_plate.body.bottom: datum A
+  end_plate.body.bottom: datum B
+
+problems
+error[E0540] spacer1.body: `along` takes a direction like +x or -y, a vector like [1, 0, 1], a flat face (out of it), or `outward`; got a number
+  --> design.weave:92:70
+   |  body = tube(od: 10, id: 8.1, h: 1) at {x: x, y: 0, z: za} along +x
+   |                                                                   ^
+error[E0646] `bearing_plate.rods` has no one size across: only something round does
+  --> design.weave:141:1
+   |  tolerance bearing_plate.rods H7
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: for a length write `tolerance distance(bearing_plate.rods, <the face across from it>) 0.05`, `width(…)`, `depth(…)` or `height(…)`; for the face itself, `flatness 0.05`
+error[E0646] `end_plate.rods` has no one size across: only something round does
+  --> design.weave:142:1
+   |  tolerance end_plate.rods H7
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: for a length write `tolerance distance(end_plate.rods, <the face across from it>) 0.05`, `width(…)`, `depth(…)` or `height(…)`; for the face itself, `flatness 0.05`
+error[E0646] position is of something round, and `bearing_plate.rods` is not one
+  --> design.weave:145:1
+   |  tolerance bearing_plate.rods position 0.05 to A
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: name a hole or a round boss; of a flat face say `flatness`, or `profile 0.1 to A` for where it is
+error[E0646] position is of something round, and `end_plate.rods` is not one
+  --> design.weave:146:1
+   |  tolerance end_plate.rods position 0.05 to B
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: name a hole or a round boss; of a flat face say `flatness`, or `profile 0.1 to A` for where it is
+warning[W0751] carriage: `carriage` lying on its -x side needs support under 211.4 mm²: `seat_a.floor[1]` a flat underside sticking out 1.6 mm over nothing (held at one end only, so it is no bridge), 65.6 mm² at [x 28, y -30.6..-15.4, z 18.4..33.6]; `seat_a.floor[2]` a flat underside sticking out 1.6 mm over nothing (held at one end only, so it is no bridge), 65.5 mm² at [x 28, y 15.4..30.6, z 18.4..33.6]; `traps.side(6)[4]` overhangs at 60 deg from upright (50 prints), 10 mm² at [x 49.7..51.3, y 34.2..37.1, z 15..18]
+  --> design.weave:97:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+summarised: the full digest is 25690 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 5 errors, 1 warning; 18 checks pass; first error[E0540] spacer1.body; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 215 ms)

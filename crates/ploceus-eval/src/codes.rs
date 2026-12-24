@@ -435,6 +435,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("N0306", "wheels: what carries the design on the floor"),
     ("N0309", "imported together: parts of one STEP file, whose fit with each other is taken from the file"),
     ("N0310", "mate: a part placed by its mates, how it moved, and what is still free"),
+    ("N0313", "several joints at their ends at once: parts that meet only then"),
     ("N0311", "mechanism: a mechanism traced from its driving joint (each joint's range, couplings, dead points)"),
     ("N0307", "snap hooks: each hook's arm, catch and holding face in the world, its strain against its material, and the force to put it on and take it off"),
     ("N0308", "cable: a check on a cable's way out that stopped at its budget without a verdict"),

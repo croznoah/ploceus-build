@@ -1019,6 +1019,8 @@ pub struct Elements<'a> {
     pub free: &'a [M3],
     /// Where the nodes are.
     pub at: &'a [[f64; 3]],
+    /// One layer of elements, much wider than thick: solved outright ([`crate::direct`]).
+    pub thin: bool,
 }
 
 /// An element's stiffness ([`Elements::blocks`]).
@@ -1311,6 +1313,9 @@ pub struct System {
     rigid: Vec<[[f64; 6]; 3]>,
     threads: usize,
     ready: std::sync::OnceLock<Cycle>,
+    /// Of a thin mesh, its elements and nodes by their new numbers, and its factors.
+    thin: Option<(Vec<[u32; 10]>, Vec<[f64; 3]>)>,
+    whole: std::sync::OnceLock<crate::direct::Factor>,
 }
 
 /// The preconditioner.
@@ -1502,7 +1507,8 @@ impl System {
         if dbg {
             eprintln!("    system: {} nodes, {} blocks of {} colours, {threads} threads; order {t1:?}, pattern {:?}, elements {:?}", e.nodes, a.parts.len(), order.colours.len(), t2 - t1, t.elapsed() - t2);
         }
-        System { order, a, corner, flat, ends, held, rigid, threads, ready: std::sync::OnceLock::new() }
+        let thin = e.thin.then(|| (e.tets.iter().map(|t| t.map(|v| order.new[v as usize])).collect(), order.old.iter().map(|&v| e.at[v as usize]).collect()));
+        System { order, a, corner, flat, ends, held, rigid, threads, ready: std::sync::OnceLock::new(), thin, whole: std::sync::OnceLock::new() }
     }
 
     fn cycle(&self, team: &Team) -> Cycle {
@@ -1560,6 +1566,47 @@ impl System {
         Cycle { fine, corner, middles: (ptr, list), below }
     }
 
+    /// A thin mesh's factors that work the nodes `last` out after all others, and what the matrix
+    /// comes to as those see it ([`crate::direct::Factor::ending_in`]).
+    pub fn ending_in(&self, last: &[u32]) -> Option<(crate::direct::Factor, Vec<f64>)> {
+        let (tets, at) = self.thin.as_ref()?;
+        let last: Vec<u32> = last.iter().map(|&v| self.order.new[v as usize]).collect();
+        Some(crate::direct::Factor::ending_in(&last, &|v| at[v], at.len(), tets, &|put| self.entries(put)))
+    }
+
+    /// What `b` comes to as those nodes see it.
+    pub fn left_for_last(&self, f: &crate::direct::Factor, b: &[f64]) -> Vec<f64> {
+        f.left_for_last(&self.there(b))
+    }
+
+    /// Has these for its factors, unless it has some.
+    pub fn takes(&self, f: crate::direct::Factor) {
+        let _ = self.whole.set(f);
+    }
+
+    fn entries(&self, put: &mut dyn FnMut(crate::direct::Entry)) {
+        for (k, s) in self.a.parts.iter().enumerate() {
+            for (r, own) in s.own.iter().enumerate() {
+                let i = (self.a.from[k] + r) as u32;
+                put((i, i, own));
+                (s.ptr[r] as usize..s.ptr[r + 1] as usize).for_each(|q| put((i, s.cols[q], &s.vals[q])));
+            }
+        }
+    }
+
+    /// A thin mesh's factors, made when first asked for.
+    fn whole(&self) -> Option<&crate::direct::Factor> {
+        let (tets, at) = self.thin.as_ref()?;
+        Some(self.whole.get_or_init(|| {
+            let t = Instant::now();
+            let f = crate::direct::Factor::new(&|v| at[v], at.len(), tets, &|put| self.entries(put));
+            if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
+                eprintln!("    solved outright: {} nodes, {} numbers, {:?}", at.len(), f.size(), t.elapsed());
+            }
+            f
+        }))
+    }
+
     fn there(&self, v: &[f64]) -> Vec<f64> {
         self.order.old.iter().flat_map(|&i| [v[3 * i as usize], v[3 * i as usize + 1], v[3 * i as usize + 2]]).collect()
     }
@@ -1599,6 +1646,10 @@ impl System {
 
     /// Makes the preconditioner now.
     pub fn prepare(&self) {
+        // (A thin mesh's factors: once something is solved with them.)
+        if self.thin.is_some() {
+            return;
+        }
         Team::with(self.threads, |team| {
             self.ready.get_or_init(|| self.cycle(team));
         });
@@ -1623,10 +1674,11 @@ impl System {
         let dbg = std::env::var_os("PLOCEUS_SIM_DEBUG").is_some();
         let t = Instant::now();
         let (b, mut y) = (self.there(b), self.there(x));
+        let whole = if plain { None } else { self.whole() };
         let rep = Team::with(self.threads, |team| {
-            let cycle = (!plain).then(|| self.ready.get_or_init(|| self.cycle(team)));
+            let cycle = (!plain && whole.is_none()).then(|| self.ready.get_or_init(|| self.cycle(team)));
             let t1 = t.elapsed();
-            let rep = self.iterate(team, cycle, &b, &mut y, opts, more, aid);
+            let rep = self.iterate(team, cycle, whole, &b, &mut y, opts, more, aid);
             if dbg {
                 eprintln!("multigrid setup {t1:?}; pcg {:?} ({} it)", t.elapsed() - t1, rep.iterations);
             }
@@ -1636,7 +1688,7 @@ impl System {
         rep
     }
 
-    fn iterate(&self, team: &Team, cycle: Option<&Cycle>, b: &[f64], y: &mut [f64], opts: &CgOptions, more: Option<&(dyn Fn(&[f64], &mut [f64]) + Sync)>, aid: Option<&(dyn Fn(Each, &[f64], &mut [f64]) + Sync)>) -> CgReport {
+    fn iterate(&self, team: &Team, cycle: Option<&Cycle>, whole: Option<&crate::direct::Factor>, b: &[f64], y: &mut [f64], opts: &CgOptions, more: Option<&(dyn Fn(&[f64], &mut [f64]) + Sync)>, aid: Option<&(dyn Fn(Each, &[f64], &mut [f64]) + Sync)>) -> CgReport {
         let n = b.len();
         let from = &self.a.from;
         let ns = self.a.parts.len();
@@ -1663,6 +1715,7 @@ impl System {
         times(y, &mut r);
         r.iter_mut().zip(b).for_each(|(r, b)| *r = b - *r);
         let mut room = Room::new(self, cycle);
+        let mut solved = if whole.is_some() { vec![0.0; n] } else { Vec::new() };
         let mut helped = if aid.is_some() { (vec![0.0; n], vec![0.0; n]) } else { Default::default() };
         let (mut p, mut q) = (vec![0.0; n], vec![0.0; n]);
         let enough = (opts.tol * size).powi(2);
@@ -1678,9 +1731,13 @@ impl System {
             }
             // In units of the residual, so nothing gets too small for single precision.
             let unit = rr.sqrt();
-            match cycle {
-                Some(c) => self.precondition(team, c, &r, 1.0 / unit, &mut room),
-                None => {
+            match (cycle, whole) {
+                (Some(c), _) => self.precondition(team, c, &r, 1.0 / unit, &mut room),
+                (None, Some(f)) => {
+                    f.solve(&r, &mut solved);
+                    room.x.iter_mut().zip(&solved).for_each(|(x, s)| *x = (s / unit) as f32);
+                }
+                (None, None) => {
                     let z = Shared::of(&mut room.x);
                     team.run(ns, |k| {
                         for (i, own) in self.a.parts[k].own.iter().enumerate() {

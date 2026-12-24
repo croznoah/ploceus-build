@@ -238,7 +238,7 @@ pub fn lighten(cases: &[FeaProblem], allowed: &[Allowed], opts: &LightenOptions)
         for (c, m) in models.iter().enumerate() {
             // (Held the same way as the one before: the same equations.)
             if c == 0 || m.proj != models[c - 1].proj {
-                system = Some(System::new(&Elements { nodes: mesh.nodes.len(), tets: &mesh.tets, blocks: &scaled, free: &m.proj, at: &mesh.nodes }, m.threads));
+                system = Some(System::new(&Elements { nodes: mesh.nodes.len(), tets: &mesh.tets, blocks: &scaled, free: &m.proj, at: &mesh.nodes, thin: !mesh.through.is_empty() }, m.threads));
             }
             let rep = system.as_ref().expect("made for the first").solve(&m.f, &mut u[c], &CgOptions { tol: 1e-4, max_iter: 1500, deadline: Some(deadline), threads: m.threads }, false);
             if rep.timed_out || Instant::now() > deadline {

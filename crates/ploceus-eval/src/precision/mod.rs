@@ -375,7 +375,10 @@ impl Line<'_> {
     /// `general fine`: the word was read as the value's name.
     fn general(&self, value: Option<&Expr>) -> Told<Precise> {
         let words = General::ALL.map(General::word).join(", ");
-        let Some(i) = self.part()? else { return Err(self.bad("`general` is for a whole part", "e.g. `tolerance arm general medium`")) };
+        let Some(i) = self.part()? else {
+            self.eval(self.of)?;
+            return Err(self.bad("`general` is for a whole part", "e.g. `tolerance arm general medium`"));
+        };
         let said = value.and_then(|v| if let ExprKind::Name(n) = &v.kind { Some(n.as_str()) } else { None });
         match General::ALL.iter().find(|g| Some(g.word()) == said) {
             Some(g) => Ok(self.made(i, None, What::General(*g))),
@@ -557,7 +560,7 @@ fn shape(b: &Body, faces: &mut Vec<usize>) -> Shape {
         if matches!(surface(f), Surface::Cylinder { .. })
             && let Some(r) = ploceus_kernel::round_place(b, &[FaceId(f as u32)])
         {
-            corner |= r.mid != Vec3::ZERO;
+            corner |= !ploceus_kernel::goes_round(b, FaceId(f as u32));
             round.push((f, r.radius, r.axis.origin, r.axis.z.normalized(), !r.convex));
         }
     }

@@ -1,0 +1,66 @@
+design rain_gauge "Rain gauge with a magnified mm scale; lifts out of an open fork to tip out; on a stake or screwed to a post"
+
+param catch_d = 100 in 80..120 "inside diameter of the rim: the rain it catches"
+param tube_d = 50 in 40..60 "inside diameter of the measuring tube"
+param max_rain = 40 in 20..45 "top of the scale, mm of rain"
+param wall = 2.4 in 2..3.2
+param stake_len = 260 in 180..280 "260 lies diagonally on a 220 mm bed"
+param fit = 0.8 in 0.4..1.5 "tube to fork, each side"
+
+let k = (catch_d / tube_d) * (catch_d / tube_d)   // mm of water in the tube per mm of rain
+let ri = tube_d / 2
+let ro = ri + wall
+let ci = catch_d / 2
+let zi = wall + max_rain * k + 5                  // the funnel starts just above the scale
+let zo = zi - wall * 0.414                        // same 45 degree cone, outside
+let rim = zi + (ci - ri) + 18                     // straight rim keeps splashes in
+let back = ci + wall + 4                          // post face stands clear of the funnel
+let ftop = zo + 10
+let fbot = zo - 4
+let slot_r = ro + fit
+let ground = -50
+
+// Print in clear / natural PETG so the water line shows
+part gauge material PETG color "#cfe6f2" {
+  body  = revolve(polygon([0, 0], [ro - 0.8, 0], [ro, 0.8], [ro, zo], [ci + wall, zo + ci - ri], [ci + wall, rim - 1.6], [ci + 0.8, rim], [ci, rim], [ci, zi + ci - ri], [ri, zi], [ri, wall], [0, wall]))
+  ones  = add rect(7, 0.9, h: 0.7) on body.side(-y) at [for i in 0..max_rain if i % 5 != 0: {x: -9.5, z: wall + i * k}] wrap
+  fives = add rect(14, 1.4, h: 0.7) on body.side(-y) at [for i in 0..max_rain / 5: {x: -6, z: wall + i * 5 * k}] wrap
+  for i in 1..max_rain / 5: num[i] = add text("{i * 5}", size: 9, h: 0.7) on body.side(-y) at {x: 10, z: wall + i * 5 * k}
+  unit  = add text("mm", size: 6, h: 0.7) on body.side(-y) at {x: 10, z: wall + 6}
+}
+
+part bracket material PETG color "#3f6b4f" print: +y {
+  spine = box(x: 36, y: 6, z: ftop - 12) at {x: 0, y: back - 3, z: 12}
+  fork  = add polygon([-42, -22, r: 4], [42, -22, r: 4], [42, 20, r: 8], [18, back], [-18, back], [-42, 20, r: 8], h: ftop - fbot) at {x: 0, y: 0, z: fbot}
+  ribs  = add polygon([back - 6, 12], [back - 6, fbot + 1], [ro + 4, fbot + 1], [ro + 4, fbot - 6], [back - 16, fbot - 26], [back - 16, 22], h: 4) at [{x: -18, y: 0, z: 0}, {x: 14, y: 0, z: 0}] along +x
+  bay   = cut stroke([0, 0], [0, -60], w: 2 * slot_r, h: 40, round: true) at {x: 0, y: 0, z: fbot - 10}
+  seat  = cut cone(d1: 2 * ro, d2: 2 * ro + 40, h: 20) at {x: 0, y: 0, z: zo}
+  holes = cut hole(M4 countersunk) on spine.side(-y) at [{x: 0, z: 28}, {x: 0, z: 58}, {x: 0, z: 138}] through
+}
+
+part stake material PETG color "#3f6b4f" print: -y {
+  bar   = polygon([-13, 72], [13, 72], [13, 142 - stake_len], [2, 72 - stake_len], [-2, 72 - stake_len], [-13, 142 - stake_len], h: 16) at {x: 0, y: back + 16, z: 0} along -y
+  bolts = cut hole(M4 clearance) on bar.top at [{x: 0, z: 28}, {x: 0, z: 58}] through
+  nuts  = cut hex(M4 nut, depth: 4.2) on bar.bottom at [{x: 0, z: 28}, {x: 0, z: 58}]
+}
+
+hardware M4x20 countersunk x2 at stake.bolts "stake bolts, stainless"
+hardware M4 hex nut x2 at stake.nuts "stainless"
+
+assembly {
+  gauge slide +z range [0, 25] "lift, then pull forward to tip out"
+}
+
+check single_solid(gauge, bracket, stake)
+check min_wall(gauge) >= 1.6
+check min_wall(bracket) >= 1.6
+check water_held(gauge) >= 314 ml
+check visible(gauge.body.side(-y)) >= 60
+check fits_bed(gauge, bracket, stake, bed: size(220, 220, 250))
+check printable(gauge, bracket, stake)
+
+// Full of water plus a 20 N knock on the fork
+fixed stake.bar within z -190..-50
+load 6 N on bracket.fork.top
+loadcase knock { load 20 N on bracket.fork.side(-y) toward +y }
+check assembly_safety(bracket) >= 2

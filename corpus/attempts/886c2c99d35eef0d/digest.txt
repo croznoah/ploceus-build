@@ -1,0 +1,82 @@
+fan_duct: 120 mm fan to a 200 x 15 mm slot, blowing across a print bed
+built in 124 ms, 2 parts, 1 error, 6 warnings; 3 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0321 duct.flange, W0541 duct, W0755 duct, W0670 duct, W0510 duct.vane1, W0510 duct.tail1 and 1 more (each with its fix under `problems` at the end)
+
+part fan (reference): 120 x 25 x 120 mm (x -60..60, y 0..25, z 0..120), 164,554 mm³, 63 faces, 8 holes or loops through
+  (7 features built; --detail fan lists them)
+
+part duct (PETG, printed): 204.8 x 165 x 120.8 mm (x -102.4..102.4, y -165..0, z -0.4..120.4), 1,462,932 mm³, 26 faces
+  flange   rounded_box(x: 120, y: flange_t, z: 120, r: 6)    FAILED (see problems)
+  air      loft rect 116x116 r57.9 to rect 116x116 r57.9 to rect 200x15 r3 to rect 200x15 r3 (ruled) h165  skipped: uses `flange`, which failed
+  lead_in  loft rect 115.8x115.8 r57.8 to rect 149.28x2 r0.9 (ruled) h54.6  skipped: uses `flange`, which failed
+  holes    hole d4.5 (M4 clearance)                          skipped: uses `flange`, which failed
+  traps    hex af7.3 (M4 nut, 7 across flats)                skipped: uses `flange`, which failed
+  (11 more features built; --detail duct lists them)
+
+checks
+  skip  safety_factor(duct) >= 2  (nothing holds `duct` where it is loaded: add the faces it is held by, `fixed duct.<feature>.<face>`)  [C0303]
+  skip  deflection(duct) <= 1 mm  (nothing holds `duct` where it is loaded: add the faces it is held by, `fixed duct.<feature>.<face>`)  [C0301]
+  pass  single_solid(duct)  [C0101]
+  pass  min_wall(duct) >= 1.5  (min_wall(duct) is 19.8 mm, between `neck.side(-z)` and `neck.side(+z)` near (32.3, -148.3, 60))  [C0201]
+  pass  fits_bed(duct, bed: size(220, 220, 250))  [C0102]
+note[N0201] hardware: 4x M4x30 pan at `fan.holes`: 30 mm long from under the head; bites into nothing in the design, its tip 5 mm out past the far side of the 25 mm stack it passes through
+note[N0202] bill of materials: make duct (1857.9 g PETG, 1462.9 cm³); buy 4x M4x30 pan (fan screws, from the intake side); not made here (reference) fan
+note[N0110] gaps between parts: `fan` touches `duct` over x -60..60, y 0, z 0..120
+note[N0604] print: `duct` lies on its +y side (`print: +y`): 204.8 x 120.8 x 165 mm, 11459.7 mm² on the bed; needs no support
+note[N0602] material: `duct` PETG 1857.9 g solid, about 1857.9 g printed, 608.22 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 0 supports; the loads add up to 20 N toward -z
+    force 20 N over duct.neck.top (4,030 mm², 1 face) toward -z on `duct`
+
+problems
+error[E0321] duct.flange: `rounded_box` has no argument `x`
+  --> design.weave:38:24
+   |  flange = rounded_box(x: 120, y: flange_t, z: 120, r: 6) at {x: 0, y: -flange_t/2, z: 0}
+   |                       ^
+   = fix: did you mean `w:` (tried: as written it does not build here, so adapt it)?
+   = downstream: skipped `duct.air`, `duct.lead_in`, `duct.holes`, `duct.traps`; everything else was built, so fixing this line is the whole fix for them
+warning[W0541] `duct` comes loose from `fan`: under its own weight it slides down along `fan.body`
+  --> design.weave:37:6
+   = fix: nothing grips in the model: a press or crush fit gives no grip force, and friction counts only where its weight presses faces together, so on a vertical rod, post or bundle only shape holds it: a lip, hook or shoulder under it, or a face it sits on. hook it on: a peg needs a lip or a hook behind the board (a straight peg levers out), a shelf on pins needs holes as deep as the pins, a clip needs a lip past the edge it holds. If it is screwed on, model the screw holes (`cut hole(M3 clearance) …`) so the build knows; `check moves(part, load: …)` gives how far it goes
+   = may only come from `duct.flange` failing: fix that first, then look at this again
+warning[W0755] duct: the sharp bottom edge of `duct` on the bed (`neck.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `fan` is 0.1 mm beside it at (-5.8, 0, -0.1): the flare closes the gap there, so the fit binds (`neck.bottom` faces +y)
+  --> design.weave:37:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(neck.bottom, neck) 0.5` (tried: it builds but does not clear this, so adapt it) as the part's last line
+   = may only come from `duct.flange` failing: fix that first, then look at this again
+warning[W0670] duct: `duct` is 1.858 kg of solid PETG as modelled, and 71% of it is more than 5 mm from any surface: weight no wall needs. With 3 mm walls it would be about 328.333 g; printed solid it takes that much filament and time (with 15% infill, about 390.322 g)
+  --> design.weave:37:6
+   = fix: hollow it: add `void = shell 3` (tried: it builds but does not clear this, so adapt it) as the last line of `duct` (a sealed hollow; `shell <face> 3` leaves it open there), or if the weight is wanted (a base that must not tip), say so with `check mass(duct) >= 1.672 kg` (tried: it builds)
+   = may only come from `duct.flange` failing: fix that first, then look at this again
+warning[W0510] duct.vane1: `vane1` does not change the part
+  --> design.weave:42:5
+   = fix: the added shape lies inside the body
+   = may only come from `duct.flange` failing: fix that first, then look at this again
+warning[W0510] duct.tail1: `tail1` does not change the part
+  --> design.weave:43:5
+   = fix: the added shape lies inside the body
+   = may only come from `duct.flange` failing: fix that first, then look at this again
+warning[W0640] load case `main` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+  --> design.weave:55:1
+   = fix: add the faces it is held by: `fixed duct.<feature>.<face>` (where it is screwed or clamped), or, for something that only stands there, `rests duct.<feature>.bottom` with loads that press it down
+summarised: the full digest is 10201 characters, over the budget of 8000; shortened: feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 6 warnings; 3 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0321] duct.flange; fix: did you mean `w:` (tried: as written it does not build here, so adapt it)?; all of them, with fixes, under `problems` above
+fan_duct: 120 mm fan to a 200 x 15 mm slot, blowing across a print bed
+built in 124 ms, 2 parts, 1 error, 6 warnings; 3 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0321] duct.flange: `rounded_box` has no argument `x`
+  --> design.weave:38:24
+   |  flange = rounded_box(x: 120, y: flange_t, z: 120, r: 6) at {x: 0, y: -flange_t/2, z: 0}
+   |                       ^
+   = fix: did you mean `w:` (tried: as written it does not build here, so adapt it)?
+   = downstream: skipped `duct.air`, `duct.lead_in`, `duct.holes`, `duct.traps`; everything else was built, so fixing this line is the whole fix for them
+warning[W0541] `duct` comes loose from `fan`: under its own weight it slides down along `fan.body`
+warning[W0755] duct: the sharp bottom edge of `duct` on the bed (`neck.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `fan` is 0.1 mm beside it at (-5.8, 0, -0.1): the flare closes the gap there, so the fit binds (`neck.bottom` faces +y)
+warning[W0670] duct: `duct` is 1.858 kg of solid PETG as modelled, and 71% of it is more than 5 mm from any surface: weight no wall needs. With 3 mm walls it would be about 328.333 g; printed solid it takes that much filament and time (with 15% infill, about 390.322 g)
+warning[W0510] duct.vane1: `vane1` does not change the part
+warning[W0510] duct.tail1: `tail1` does not change the part
+warning[W0640] load case `main` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+wrote a.png (4 views, drawn on the CPU in 68 ms)
+wrote b.png (1 view, drawn on the CPU in 158 ms)
+wrote c.png (1 view, drawn on the CPU in 129 ms)

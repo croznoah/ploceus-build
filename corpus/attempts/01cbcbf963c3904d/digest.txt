@@ -1,0 +1,42 @@
+built in 0 ms, 0 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0107 x4 (each with its fix under `problems` at the end)
+
+problems
+error[E0107] hardware needs a count like `x4` after its words, before `{`
+  --> design.weave:30:1
+   |  hardware M8x40 hex bolt x{n_bolts} at lid.bolts "8.8, 20 Nm"
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`
+error[E0107] hardware needs a count like `x4` after its words, before `{`
+  --> design.weave:31:1
+   |  hardware M8 washer x{2*n_bolts} "under head and nut"
+   |  ^^^^^^^^^^^^^^^^^^^^
+   = fix: the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`
+error[E0107] hardware needs a count like `x4` after its words, before `{`
+  --> design.weave:32:1
+   |  hardware M8 nut x{n_bolts} at pot.holes "class 8"
+   |  ^^^^^^^^^^^^^^^^^
+   = fix: the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`
+end: 3 errors, 0 warnings; first error[E0107] x4; fix: the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`; all of them, with fixes, under `problems` above
+built in 0 ms, 0 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0107] hardware needs a count like `x4` after its words, before `{`
+  --> design.weave:30:1
+   |  hardware M8x40 hex bolt x{n_bolts} at lid.bolts "8.8, 20 Nm"
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`
+error[E0107] hardware needs a count like `x4` after its words, before `{`
+  --> design.weave:31:1
+   |  hardware M8 washer x{2*n_bolts} "under head and nut"
+   |  ^^^^^^^^^^^^^^^^^^^^
+   = fix: the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`
+error[E0107] hardware needs a count like `x4` after its words, before `{`
+  --> design.weave:32:1
+   |  hardware M8 nut x{n_bolts} at pot.holes "class 8"
+   |  ^^^^^^^^^^^^^^^^^
+   = fix: the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`
+nothing to render
+302:hardware M4x25 socket x1 at arm.pivot nut: arm.trap
+48:hardware M5 nut x1 at plate.trap
+243:hardware M3 nut x4 "behind the fan"

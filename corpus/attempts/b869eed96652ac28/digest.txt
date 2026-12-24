@@ -1,0 +1,47 @@
+iron_stand: Folded stainless stand for a soldering iron, with a round place for brass wool
+built in 14954 ms, 5 parts, 1 error, 0 warnings (1 accepted); 9 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+checks
+  pass  single_solid(base)  [C0101]
+  pass  single_solid(wool_ring)  [C0101]
+  pass  makeable(base, wool_ring)  (`base` can be bent from sheet: 1.5 mm sheet, 4 bends, 319.9 × 214 mm flat, `wool_ring` can be bent from sheet: 1.5 mm sheet, 3 bends, 142.9 × 72 mm flat)  [C0109]
+  pass  gap(iron.barrel, base) >= 15  (gap(iron.barrel, base) is 16.384 mm at the closest, near (-2.4, -0.2, 42.5), between `iron.barrel` and `base.front`)  [C0202]
+  pass  gap(iron.barrel, wool_ring) >= 15  (gap(iron.barrel, wool_ring) is 25.25 mm at the closest, near (-85, 16.6, 49.5), between `iron.barrel` and `wool_ring.fold`)  [C0202]
+  pass  flat_length(base) <= 400  (flat_length(base) is 319.909 mm)  [C0220]
+  skip  assembly_safety(base) >= 2  (How the parts round of `base` could not be worked out: did not finish within its budget (14.0 s, stopped solving for how the parts press on each other); a run that cannot finish gives no figure rather than a different one; for a run of up to 20 s (cached once done), put `fine: true` in the check's brackets)  [C0439]
+  skip  assembly_safety(wool_ring) >= 2  (How the parts round of `base` could not be worked out: did not finish within its budget (14.0 s, stopped solving for how the parts press on each other); a run that cannot finish gives no figure rather than a different one; for a run of up to 20 s (cached once done), put `fine: true` in the check's brackets)  [C0439]
+  pass  temperature(base) <= 200 degC  (temperature is 30.6 °C at (5.2, 11, 53.3) (mean 25.4 °C) with `heat 350 degC on iron.barrel.side`, `heat 350 degC on iron.bit.side`, in a 25 °C room [tier: steady conduction on 9653 cells of 2.89 mm (cached by geometry and heat); still air and radiation take … [more: --detail all]
+  pass  temperature(wool_ring) <= 200 degC  (temperature is 25.2 °C at (-26.6, 97.7, 4.1) (mean 25.1 °C) with `heat 350 degC on iron.barrel.side`, `heat 350 degC on iron.bit.side`, in a 25 °C room [tier: steady conduction on 9653 cells of 2.89 mm (cached by geometry and heat); still air and … [more: --detail all]
+  pass  temperature(feet) <= 80 degC  (temperature is 25.2 °C at (71.7, -23.7, -1.7) (mean 25.1 °C) with `heat 350 degC on iron.barrel.side`, `heat 350 degC on iron.bit.side`, in a 25 °C room [tier: steady conduction on 9653 cells of 2.89 mm (cached by geometry and heat); still air and radiation … [more: --detail all]
+note[N0200] screws: M3 through `base.screws` x2 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M3 through `wool_ring.screws` x2 go into nothing in the design (as screws into a wall should)
+note[N0201] hardware: 2x M3x6 pan at `wool_ring.screws`: 6 mm long from under the head; bites into nothing in the design, its tip 3 mm out past the far side of the 3 mm stack it passes through
+note[N0201] hardware: 2x M3 nut at `base.screws` (not a hex nut trap)
+note[N0202] bill of materials: make feet (3.4 g Nitrile rubber 70A, 2.7 cm³), base (480.9 g Stainless 304, 60.1 cm³), wool_ring (98.5 g Stainless 304, 12.3 … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `base`: 42 (8 along x within [x -106.8..77.8, y -36.8..114, z 0..66]; 18 along y within [x … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `wool_ring`: 6 (4 along z [x -98, y 30.8, z 22.3..61] [x -26, y 30.8, z 22.3..61] [x -98, y 29.3, z … [more: --detail N0111]
+note[N0110] gaps between parts: `iron` touches `base` in 2 places: [x 5.3..6.8, y -3.7..3.4, z 39.5..40.2], [x 84.3..85.8, y -3.7..3.3, z 39.5..40.2]; `wool` … [more: --detail N0110]
+note[N0760] making: `feet`, moulded, of Nitrile rubber 70A: a mould that opens along z; to look at: 6 mm thick at `pads.top` (2 of them) and `pads.bottom[2]`, … [more: --detail N0760]
+note[N0760] making: `base`, bent from sheet, of Stainless 304: 1.5 mm sheet, 4 bends, 319.9 × 214 mm flat; one thickness, bends it takes, holes and strips wide enough
+note[N0760] making: `wool_ring`, bent from sheet, of Stainless 304: 1.5 mm sheet, 3 bends, 142.9 × 72 mm flat; one thickness, bends it takes, holes and strips wide enough
+note[N0705] simulations: 5 checks simulated after the build (3 pass, 0 fail), not answered: `assembly_safety(base) >= 2`, `assembly_safety(wool_ring) >= 2`; each says which tier answered it
+note[N0700] heat: `heat 350 degC on iron.barrel.side`, `heat 350 degC on iron.bit.side`, in a 25 °C room; hottest 350 °C in `iron` at (-98.8, -0.6, 50.4) … [more: --detail N0700]
+note[N0700] heat: note: `feet` (~3.0 mm), `base` (~1.5 mm), `wool_ring` (~1.4 mm) get under 2 cells across at 2.89 mm cells: temperatures through their … [more: --detail N0700]
+note[N0700] heat: note: `base`, `wool_ring` have walls thinner than a 2.89 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+note[N0590] accepted W0584 `base.screws` ("plain nut on flat sheet, held with a spanner"): the M3 nut is placed at `base.screws` (hole d3.4 (M3 clearance) on … [more: --detail N0590]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed feet.pads.bottom on `feet` (452.4 mm², 1 face, facing -z)
+  case press: 1 load, 1 support; the loads add up to 30 N toward -z
+    force 30 N over wool_ring.fold.side(end) (93 mm², 1 face) toward -z on `wool_ring`
+    fixed feet.pads.bottom on `feet` (452.4 mm², 1 face, facing -z)
+
+problems
+error[E0641] `base.rear.side(end)`: that face is flush with a neighbour's and is one with it now (`base.rear.side(end)` faces +z)
+  --> design.weave:76:14
+   |  load 30 N on base.rear.side(end) toward +x
+   |               ^^^^^^^^^^^^^^^^^^^
+   = fix: name the face it is part of, `base.rear.side(3)`, and the stretch meant with `within` (`base.rear.side(3)` faces +z)
+summarised: the full digest is 10236 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 0 warnings; 9 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0641] base.rear.side(end); fix: name the face it is part of, `base.rear.side(3)`, and the stretch meant with `within` (`base.rear.side(3)` faces +z); all of them, with fixes, under `problems` above

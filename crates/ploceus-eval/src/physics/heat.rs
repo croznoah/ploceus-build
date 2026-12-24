@@ -204,7 +204,8 @@ impl HeatRun {
             self.r.still.map_or(String::new(), |s| {
                 // (Told apart where the gaps matter.)
                 let gaps = s.gaps.filter(|g| g.2 > 0.25).map_or(String::new(), |(h, wide, _)| format!(", {} between walls {} mm apart", r1(h), r1(wide)));
-                format!("; still air and radiation take {} W/m²K off its surfaces{gaps}", r1(s.all))
+                let across = if self.r.glow > 0.01 * self.r.watts_out.abs() { format!("; {} W pass from part to part by radiation alone (warm air rising from one onto another is not counted)", r1(self.r.glow)) } else { String::new() };
+                format!("; still air and radiation take {} W/m²K off its surfaces{gaps}{across}", r1(s.all))
             }),
             if self.assumed.is_empty() { String::new() } else { format!("; assumes {}", self.assumed.join(", ")) }
         )

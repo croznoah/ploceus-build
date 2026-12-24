@@ -234,15 +234,26 @@ fn buckling_near_the_limit_never_reports_a_cut_short_eigen_solve() {
 fn a_part_too_thin_to_mesh_in_the_budget_is_refused_at_once() {
     let (_g, budget_scale) = one();
     ploceus_eval::sim::fea::clear_memo();
-    // A 2 mm plate 100 mm across held by its whole bottom: not a clean case, and its first mesh
-    // is far past what solves in 2 s. Refused before meshing, with `fine: true` to ask for it.
-    let src = "printer { material: PLA }\npart lid {\n  p = box(100, 100, h: 2)\n}\nfixed lid.p.bottom\npressure 0.01 MPa on lid.p.top\ncheck deflection(lid) <= 1 mm\n";
+    // A 1 mm plate 160 mm across with ribs under it: not a clean case nor one thickness, and its
+    // first mesh is far past what solves in 2 s. Refused before meshing, with `fine: true` to ask
+    // for it.
+    let src = "printer { material: PLA }\npart lid {\n  p = box(160, 160, h: 1)\n  ribs = add box(160, 1, h: 5) on p.top at [for i in 0..11: {x: 0, y: -77 + i*14}]\n}\nfixed lid.p.bottom\npressure 0.01 MPa on lid.ribs.top\ncheck deflection(lid) <= 1 mm\n";
     let slow = timing::starved().max(budget_scale);
     let t0 = std::time::Instant::now();
     let m = evaluate(src);
     assert!(t0.elapsed().as_secs_f64() < timing::scale(1.5, slow), "{:?}", t0.elapsed());
     assert_eq!(m.checks[0].pass, None, "{}", m.checks[0].detail);
     assert!(m.checks[0].detail.contains("tetrahedra") && m.checks[0].detail.contains("`fine: true`"), "{}", m.checks[0].detail);
+}
+
+#[test]
+fn a_thin_plate_held_all_under_is_answered_one_element_through() {
+    let _g = one();
+    ploceus_eval::sim::fea::clear_memo();
+    let m = evaluate("printer { material: PLA }\npart lid {\n  p = box(100, 100, h: 2)\n}\nfixed lid.p.bottom\npressure 0.01 MPa on lid.p.top\ncheck deflection(lid) <= 1 mm\ncheck stress(lid) <= 1 MPa\n");
+    assert_eq!(m.checks[0].pass, Some(true), "{}", m.checks[0].detail);
+    // It is only pressed: no more than the pressure itself.
+    assert!((0.004..0.013).contains(&value(&m.checks[1])), "{}", m.checks[1].detail);
 }
 
 #[test]

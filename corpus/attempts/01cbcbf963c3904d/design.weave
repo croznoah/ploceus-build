@@ -1,0 +1,41 @@
+design pressure_pot_lid "Bolted flat aluminium lid for a 200 mm pressure pot at 3 bar"
+
+param pot_id = 200 in 150..300        // inside diameter of the pot
+param t = 12 in 8..20                 // lid thickness
+param n_bolts = 12 in 8..16
+param bolt_circle = 240 in 236..280
+param lid_od = 264 in 260..310
+param ring_id = 210                   // O-ring 210 x 5
+param ring_cs = 5
+param groove_w = 6.6
+param groove_d = 4
+param flange_t = 15                   // assumed: measure your own flange
+
+let groove_od = ring_id + 2*ring_cs   // pressure pushes the ring against this wall
+
+part pot reference {
+  flange = cylinder(d: lid_od, h: flange_t) at {x: 0, y: 0, z: -flange_t}
+  wall   = add cylinder(d: pot_id + 12, h: 100) at {x: 0, y: 0, z: -110}
+  bore   = cut cylinder(d: pot_id, h: 105) at {x: 0, y: 0, z: -105}
+  holes  = cut hole(M8 clearance) on flange.top at circle(n_bolts, d: bolt_circle) through
+}
+
+part lid material al6082 made: machined {
+  body   = cylinder(d: lid_od, h: t)
+  groove = cut tube(od: groove_od, id: groove_od - 2*groove_w, h: groove_d) at {x: 0, y: 0, z: 0}
+  bolts  = cut hole(M8 clearance) on body.top at circle(n_bolts, d: bolt_circle) through
+  rim    = chamfer edges(body.top, body.side) 1
+}
+
+hardware M8x40 hex bolt x{n_bolts} at lid.bolts "8.8, 20 Nm"
+hardware M8 washer x{2*n_bolts} "under head and nut"
+hardware M8 nut x{n_bolts} at pot.holes "class 8"
+
+fixed lid.bolts
+pressure 0.3 MPa on lid.body.bottom
+loadcase test { pressure 0.45 MPa on lid.body.bottom }
+
+check single_solid(lid)
+check min_wall(lid) >= 5
+check safety_factor(lid) >= 3
+check deflection(lid) <= 0.5 mm

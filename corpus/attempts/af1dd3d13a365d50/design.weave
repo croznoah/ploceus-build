@@ -1,0 +1,59 @@
+design fan_duct "120 mm fan to a 200 x 15 mm slot, blowing across a print bed"
+// The air travels toward -y: fan at the back, slot at the front.
+
+param slot_w = 200 in 120..240
+param slot_h = 15 in 8..30
+param wall = 2.4 in 1.6..4
+param vane_t = 1.6 in 1.2..2.4
+param taper = 130 in 90..180      // round-to-slot length
+param land = 25 in 15..40         // straight run before the mouth
+let mouth_d = 115                 // fan's air opening
+let collar = 10                   // straight round run behind the flange
+let flange_t = 5
+let zc = 60                       // middle of fan and slot
+let total = collar + taper + land
+let r0 = mouth_d/2 - 0.1
+let r1 = 3
+let screws = [[-52.5, zc - 52.5], [52.5, zc - 52.5], [-52.5, zc + 52.5], [52.5, zc + 52.5]]
+
+// inside section at share t of the taper: half width, half height, corner radius
+let hw(t) = mouth_d/2 + (slot_w - mouth_d)/2*t
+let hh(t) = mouth_d/2 + (slot_h - mouth_d)/2*t
+let cr(t) = r0 + (r1 - r0)*t
+// vanes [start x, end x]: they split the fan's ring of air into six equal shares and end at equal slot widths
+let vanes = [[-34.3, -slot_w/3], [-19.1, -slot_w/6], [0, 0], [19.1, slot_w/6], [34.3, slot_w/3]]
+let vx(a, b, t) = a + (b - a)*t
+let over(a, b, t) = max(0, abs(vx(a, b, t)) - hw(t) + cr(t))
+// vane height at share t, reaching half a wall into the duct's walls
+let vh(a, b, t) = 2*(hh(t) - cr(t) + sqrt(cr(t)*cr(t) - over(a, b, t)*over(a, b, t))) + wall
+let vr(a, b, t) = rect(vane_t, vh(a, b, t))
+let vp(a, b, t) = [vx(a, b, t), 0, taper*t]
+let scoop = 0.42                  // share of the taper where the vanes reach full depth
+
+part fan reference {
+  body = std.fan("120x25") at {x: 0, y: 0, z: zc} along +y
+}
+
+part duct material PETG print: +y {
+  flange = rounded_box(120, 120, h: flange_t, r: 6) at {x: 0, y: 0, z: zc} along -y
+  neck = add loft(rect(mouth_d + 2*wall, mouth_d + 2*wall, r: r0 + wall), rect(mouth_d + 2*wall, mouth_d + 2*wall, r: r0 + wall), rect(slot_w + 2*wall, slot_h + 2*wall, r: r1 + wall), rect(slot_w + 2*wall, slot_h + 2*wall, r: r1 + wall), at: [0, collar, collar + taper, total], ruled: true) at {x: 0, y: 0, z: zc} along -y
+  air = cut loft(rect(mouth_d, mouth_d, r: r0), rect(mouth_d, mouth_d, r: r0), rect(slot_w, slot_h, r: r1), rect(slot_w, slot_h, r: r1), at: [0, collar, collar + taper, total], ruled: true) at {x: 0, y: 0, z: zc} along -y
+  for i, v in vanes {
+    vane[i] = add loft(vr(v[1], v[2], 0), vr(v[1], v[2], 0.1), vr(v[1], v[2], 0.2), vr(v[1], v[2], 0.3), vr(v[1], v[2], 0.45), vr(v[1], v[2], 0.6), vr(v[1], v[2], 0.8), vr(v[1], v[2], 1), at: [for t in [0, 0.1, 0.2, 0.3, 0.45, 0.6, 0.8, 1]: vp(v[1], v[2], t)], ruled: true) at {x: 0, y: -collar, z: zc} along -y
+    tail[i] = add box(x: vane_t, y: land - 8, z: slot_h + wall) at {x: v[2], y: -collar - taper - (land - 8)/2, z: zc - (slot_h + wall)/2}
+  }
+  // leading edges rise at about 45 degrees from the walls: printable without support, and clear of the fan's hub
+  lead_in = cut loft(rect(mouth_d - 3, mouth_d - 3, r: r0 - 1.5), rect(2*hw(scoop) - 10, 2, r: 0.9), h: scoop*taper) at {x: 0, y: -collar, z: zc} along -y
+  holes = cut hole(M4 clearance) on flange.side(+y) at screws through flange_t
+  traps = cut hex(M4 nut, depth: 3.4) on flange.side(-y) at screws
+}
+
+hardware M4x35 pan x4 at fan.body.holes nut: duct.traps "fan screws, from the intake side"
+
+mounted on wall     // held by the fan's screws, not standing on a table
+
+check single_solid(duct)
+check min_wall(duct) >= 1.5
+check fits_bed(duct, bed: size(220, 220, 250))
+check width(duct.air) >= slot_w
+accept W0755 duct.flange "the fan lies flat against this face; nothing fits inside anything here"

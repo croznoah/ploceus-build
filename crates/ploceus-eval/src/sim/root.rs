@@ -31,12 +31,13 @@ impl Bound {
     /// What it says, for a skip or a fact.
     pub fn text(&self) -> String {
         format!(
-            "the section through {} ({}) carries all the load past it to the supports: {} MPa at {} by beam bending, so its peak stress is at least that (safety factor at most {})",
+            "the section through {} ({}) carries all the load past it to the supports: {} MPa at {} by beam bending, so its peak stress is at least that{}",
             fmt_pt(self.centre),
             self.size,
             g(self.stress),
             fmt_pt(self.at),
-            g(self.yield_ / self.stress.max(1e-12))
+            // (A bound no design comes near says nothing.)
+            Some(self.yield_ / self.stress.max(1e-12)).filter(|s| *s < 100.0).map_or(String::new(), |s| format!(" (safety factor at most {})", g(s)))
         )
     }
 }

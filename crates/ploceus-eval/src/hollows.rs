@@ -67,7 +67,7 @@ pub(crate) fn find(ev: &Ev, file: &File, src: &str, moving: &[String]) -> Vec<St
             let moves = moving.iter().any(|m| *m == pm.name);
             // Open at both ends (a slot through a plate, a window through a wall, a channel
             // out to the edges): not a cup. Probed last, only when it decides.
-            if up && !measured && !moves && !pm.body.as_ref().is_some_and(|b| through(b, &boxes)) {
+            if up && !measured && !moves && !pm.body.as_ref().is_some_and(|b| through(b, &boxes) || roofed(b, &boxes)) {
                 empty.push(what);
             }
         }
@@ -141,6 +141,27 @@ fn through(b: &ploceus_kernel::Body, boxes: &[(u32, Box3)]) -> bool {
                 !crate::inside_body(b, at(lo[k] - 0.05)) && !crate::inside_body(b, at(hi[k] + 0.05))
             })
         })
+    })
+}
+
+/// Whether the part itself lies over most of every copy: cut into its underside (a stud's bore, an
+/// O-ring's groove in a lid), it opens down, however the cut was placed.
+fn roofed(b: &ploceus_kernel::Body, boxes: &[(u32, Box3)]) -> bool {
+    let step = boxes.len().div_ceil(12).max(1);
+    boxes.iter().step_by(step).all(|(_, (lo, hi))| {
+        let (mut empty, mut under) = (0, 0);
+        for i in 0..5 {
+            for j in 0..5 {
+                let at = |a: f64, b: f64, k: i32| a + (b - a) * (f64::from(k) + 0.5) / 5.0;
+                let p = Vec3 { x: at(lo.x, hi.x, i), y: at(lo.y, hi.y, j), z: 0.5 * (lo.z + hi.z) };
+                if crate::inside_body(b, p) {
+                    continue;
+                }
+                empty += 1;
+                under += usize::from(!ploceus_kernel::ray_hits(b, p, Vec3::Z).is_empty());
+            }
+        }
+        empty > 0 && 2 * under > empty
     })
 }
 

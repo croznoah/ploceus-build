@@ -1,0 +1,30 @@
+design pet_tag "Milled brass dog tag, engraved both sides"
+
+param tag_d = 32 in 25..40        // disc diameter
+param tag_t = 2 in 1.5..3         // thickness
+param ring_d = 4.5 in 3..6        // hole for the split ring
+param ring_wall = 2.5 in 2..4     // brass left outside the hole
+param engrave = 0.3 in 0.2..0.5   // engraving depth
+param name_size = 6.2 in 4..8     // capital height, front
+param phone_size = 5 in 4..6      // digit height, back
+
+let hole_y = tag_d/2 - ring_wall - ring_d/2
+
+part tag material c360 made: machined {
+  body = cylinder(d: tag_d, h: tag_t)
+  ring = cut hole(d: ring_d) on body.top at {x: 0, y: hole_y} through
+  rim  = chamfer edges(body.top, body.side) 0.4
+  rim2 = chamfer edges(body.bottom, body.side) 0.4
+  eye  = chamfer edges(body.top, ring) 0.4
+  eye2 = chamfer edges(body.bottom, ring) 0.4
+  name  = cut text("BRUNO", size: name_size, depth: engrave, bold: true, spacing: 0.4) on body.top at {x: 0, y: -2}
+  phone = cut text("0171\n555 2210", size: phone_size, depth: engrave, bold: true, spacing: 0.3) on body.bottom at {x: 0, y: -2}
+}
+
+// dog caught by its tag: 100 N pull at the ring, held at the lower rim
+fixed tag.body.side(-y)
+load 100 N on tag.ring.bore toward +y
+
+check single_solid(tag)
+check min_wall(tag) >= 1.2
+check safety_factor(tag) >= 2

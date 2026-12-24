@@ -1,0 +1,20 @@
+# File structure
+~/Documents/ploceus-agent-tests/rounds/agent-r12/kit/skills/ploceus-assembly/SKILL.md:104:- What stops and goes (a Geneva wheel, an indexing table) follows in steps: `wheel hinge +z at {x: c, y: 0} follows crank steps [[0, 0], [135, 0], [225, 90], [360, 90]]`: pairs of the crank's angle (rising, within 0..360) and where the wheel is then (degrees; mm for a slide), straight in between; it stays put before the first pair and after the last, and the next turn goes on from there. The build turns both and says where they run into each other. Where a pin moves the wheel in a slot the motion is not straight: give a pair every 5° from the geometry. For a Geneva of n slots, centres c apart, pin circle r = c * sin(180 / n), the pin at the far side (-r, 0) as built and a slot at 180 / n to either side of the line of centres (4 slots: 45°): `let at_pin(a) = -180 / n - atan2(r * sin(a), c - r * cos(a))`, then `steps [for k in -9..9: [180 + 5 * k, at_pin(5 * k)]]` (4 slots: the pin is in from 135° to 225°).
+~/Documents/ploceus-agent-tests/rounds/agent-r12/kit/skills/ploceus-files/SKILL.md:93:`use "params.weave"` brings in another file's params, lets, functions (`let peg(d) = …`) and components (not its parts). A `for` can count over its lists and numbers. Every file that needs the shared sizes uses the same params file, so the assembly and the part files agree. A name defined both here and in the used file is E0201: change it in the used file, or set it per include with `(name: value)`.
+~/Documents/ploceus-agent-tests/rounds/agent-r12/kit/skills/ploceus-params/SKILL.md:17:let peg(d, h: 6) = cylinder(d: d, h: h)    // a function of your own: `pin = add peg(4) at …`, `peg(4, h: 9)`
+~/Documents/ploceus-agent-tests/rounds/agent-r12/kit/skills/ploceus-params/SKILL.md:162:- A function saves writing the same shape or formula again: `let name(a, b: 5) = …` with a shape, an outline, a number or a point; `b: 5` is what `b` is when left out. It may use params and other functions, and counts in the file it is written in. In its text `"{a}"` is the value given.
+~/Documents/ploceus-agent-tests/rounds/agent-r12/kit/skills/ploceus-outlines/SKILL.md:16:- Coordinates can be expressions: `[cos(30) * 20, sin(30) * 20]` (trig functions take degrees; also `tan`, `asin`, `acos`, `atan`, `atan2(y, x)`, `sqrt`, `abs`, `min`, `max`). For a curve from a formula write `[for i in 0..8: [i * 5, 3 * sin(i * 45)]]` (9 points: both ends included).
+~/Documents/ploceus-agent-tests/rounds/agent-r12/kit/skills/ploceus-params/SKILL.md:68:- Functions: `min(a, b)`, `max(a, b)`, `abs(x)`, `round_down(x)`, `round_up(x)` (to a whole number; `floor` and `ceil` are the same), `sqrt(x)`, `pow(x, 3)`, `sin(x)`, `cos(x)`, `tan(x)`, `asin(x)`, `acos(x)`, `atan(x)`, `atan2(y, x)`, `pi`.
+built in 2 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0003 ? (each with its fix under `problems` at the end)
+
+problems
+error[E0003] unexpected character `?`
+  --> design.weave:24:37
+   |  let vx(i, t) = sign(i)*(abs(i) == 2 ? 36.5 : abs(i) == 1 ? 20 : 0)*(1 - t) + i*slot_w/6*t
+   |                                      ^
+   = fix: one value or the other is `if a > b then 4 else 2`
+end: 1 error, 0 warnings; first error[E0003] ?; fix: one value or the other is `if a > b then 4 else 2`; all of them, with fixes, under `problems` above
+19.08171
+34.29279

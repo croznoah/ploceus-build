@@ -269,3 +269,32 @@ fn a_short_budget_refuses_or_gives_the_same_temperatures() {
     }
     assert!(refused >= 1, "a 0 ms budget must refuse");
 }
+
+/// Two upright plates 100 mm square, one held at 300 °C: the other is warmed by radiation alone.
+/// How much of it lands there is the textbook's view factor for two squares (Howell C-11), and
+/// how warm it gets is where that is what it gives the air and the room, worked out by hand.
+#[test]
+fn a_hot_plate_warms_the_one_across_from_it() {
+    let plate = |x: f64| SolidMesh::cuboid(v3(x, 0.0, 0.0), v3(x + 4.0, 100.0, 100.0));
+    let with = |eps: f64, gap: f64| {
+        let part = |n: &str, x: f64| ThermalPart { emissivity: eps, ..ThermalPart::new(n, plate(x), 15.0) };
+        let mut s = ThermalSetup::new(vec![part("hot", 0.0), part("cold", 4.0 + gap)], 25.0);
+        s.still = true;
+        s.boundaries.push(Boundary::Fixed { region: Region::Box { lo: v3(-1.0, -1.0, -1.0), hi: v3(4.01, 101.0, 101.0) }, temp_c: 300.0 });
+        solve(&s, &opts(2.0)).unwrap()
+    };
+    let t4 = |c: f64| (c + 273.15).powi(4);
+    for (gap, factor, by_hand) in [(10.0, 0.827, 135.5), (20.0, 0.690, 121.5), (60.0, 0.354, 83.4), (100.0, 0.200, 61.6)] {
+        let r = with(0.9, gap);
+        let cold = r.parts[1].mean_c;
+        // (Its rims, left out by hand, cool it a little more.)
+        assert!(cold < by_hand + 1.0 && cold > by_hand - 6.0, "{gap}: {cold} for {by_hand}");
+        // Two greys of 0.9 pass 0.818 of what two blacks would.
+        let seen = r.glow / (0.01 * 0.818 * SIGMA * (t4(300.0) - t4(cold)));
+        assert!((seen - factor).abs() < 0.02, "{gap}: sees {seen} for {factor}");
+        // All of it comes from the held plate, and goes to the room.
+        assert!(near(r.watts_out, -r.watts_to_fixed, 0.01) && near(r.glow, r.watts_out, 0.02), "{gap}: {} W out, {} held, {} across", r.watts_out, r.watts_to_fixed, r.glow);
+    }
+    // Bare metal gives and takes far less.
+    assert!(with(0.1, 10.0).parts[1].mean_c < 60.0);
+}

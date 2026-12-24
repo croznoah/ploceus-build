@@ -181,7 +181,8 @@ Parts printed together already assembled (a spinner's ring round its hub, a lid 
 - Gaps between the parts at least 0.3 mm everywhere (0.4 is safer). A small round pin in its bore (up to about 6 mm radius) bridges; a flat face over a thin gap fuses.
 - A captured ring (a spinner, a bearing): both start on the bed; hold the ring on with a V-shaped ridge round the hub and a matching V-groove in the ring's bore (45-degree faces), not with flat flanges above and below it.
 - Printed on another side: when it works better on its side or upside down, keep it modelled the way it is used and say which side lies on the bed on every part printed together: `part body material PLA print: -y {` (`print: flipped` is upside down, its top on the bed). The checks turn the parts that way first.
-- The build checks it: `print in place: … print together, already assembled: they are 0.4 mm apart at the closest…` when it works, W0577 with what fuses or prints on air when it does not.
+- The build checks it: `print in place: … print together, already assembled: they are 0.4 mm apart at the closest…` when it works, W0577 with what fuses or prints on air when it does not. A chain gets one such line for all its links.
+- Each joint is swept on its own, the others where they are modelled. What meets only with all of them at their ends (a snake curled up) is said in a note, `several joints at their ends at once` (N0313).
 
 A chain, or a tail that wiggles: a knob with a ridge half way up in a socket the same shape 0.4 mm larger. The ridge keeps the links from lifting apart, and its slopes are steeper than 45 degrees, so nothing needs support. The tail of an animal is this with other outlines; keep the knob, the socket, the mouth and the round front.
 
@@ -304,7 +305,7 @@ hardware 608 bearing x2 at arm.seats
 hardware "felt pad" x4
 ```
 
-Words first (size `M3x12` = M3, 12 mm long; then the kind), then the count `x4`, then `at part.feature` (the holes it goes in), then an optional note. The build checks:
+Words first (size `M3x12` = M3, 12 mm long; then the kind), then the count `x4` (`x{n}`, `x{2 * n}` from params), then `at part.feature` (the holes it goes in), then an optional note. The build checks:
 - the count against the places of that feature (W0580);
 - for screws: the head goes where the hole starts (the face it is `on`, or its `at` point) and the screw points the way the hole runs; the length from under the head (a countersunk screw's length counts from the face) against the material along the path: too long for a blind hole (W0581), too little thread in the part it holds (W0582: want about twice the diameter in plastic);
 - threaded inserts (`M3 heat-set insert`, `M3x5.7 insert`): screws of that size on their axis count as threaded into them; W0584 when the holes do not line up;

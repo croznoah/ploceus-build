@@ -194,13 +194,13 @@ fn placing_an_include() {
         "place",
         &[
             ("knob.weave", "part knob material PLA {\n  k = cylinder(d: 10, h: 5)\n}\n"),
-            ("main.weave", "part base material PLA {\n  b = box(40, 40, h: 8)\n}\ninclude \"knob.weave\" on base.b.top at {x: 10}\ninclude \"knob.weave\" as k2 along +x\n"),
+            ("main.weave", "part base material PLA {\n  b = box(40, 40, h: 8)\n}\ninclude \"knob.weave\" on base.b.top at {x: 10}\ninclude \"knob.weave\" as k2 through\n"),
         ],
     );
     let (m, r) = d.build("main.weave");
     let (lo, hi) = bounds(&m, "knob");
     assert!((lo.z - 8.0).abs() < 1e-9 && ((lo.x + hi.x) / 2.0 - 10.0).abs() < 1e-9, "{lo:?} {hi:?}");
-    assert!(r.contains("E0568") && r.contains("`along` does not place an included file"), "{r}");
+    assert!(r.contains("E0568") && r.contains("`through` does not place an included file"), "{r}");
 }
 
 /// One copy of a feature made several times: `sockets[2]`, here and from another file.

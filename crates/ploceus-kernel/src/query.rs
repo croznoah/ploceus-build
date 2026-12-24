@@ -152,6 +152,24 @@ pub fn round_place(b: &Body, faces: &[FaceId]) -> Option<RoundPlace> {
     Some(RoundPlace { axis: frame, radius, slope, h0, h1, convex: b.faces[f0.ix()].sense, mid })
 }
 
+/// Whether a cylinder's or cone's face goes most of the way round it: a bore or a pin, also one
+/// that another hole or a slit breaks into, and no rounded corner.
+pub fn goes_round(b: &Body, f: FaceId) -> bool {
+    let (Surface::Cylinder { frame, .. } | Surface::Cone { frame, .. }) = *b.surface_of(f) else { return false };
+    let mut at: Vec<f64> = Vec::new();
+    for &l in &b.faces[f.ix()].loops {
+        for &ce in &b.loops[l.ix()].coedges {
+            let e = &b.edges[b.coedges[ce.ix()].edge.ix()];
+            let k = e.curve.segments_for(e.t1 - e.t0, 1e-3, 0.05);
+            at.extend((0..=k).map(|j| e.curve.eval(e.t0 + (e.t1 - e.t0) * j as f64 / k as f64) - frame.origin).map(|p| p.dot(frame.y).datan2(p.dot(frame.x))));
+        }
+    }
+    at.sort_unstable_by(f64::total_cmp);
+    let (Some(first), Some(last)) = (at.first(), at.last()) else { return false };
+    let widest = at.windows(2).map(|w| w[1] - w[0]).fold(first + std::f64::consts::TAU - last, f64::max);
+    widest < 0.9 * std::f64::consts::PI
+}
+
 /// A box round a flat, cylindrical or conical face's boundary curves (lines by their ends,
 /// circles whole, splines by their control points): None for other faces, or a boundary
 /// curve of another kind.
