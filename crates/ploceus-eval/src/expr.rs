@@ -152,7 +152,7 @@ impl Ev {
                     };
                 }
                 // Each thing given is a part these check, never silently dropped.
-                if matches!(n.as_str(), "single_solid" | "printable" | "fits_bed")
+                if matches!(n.as_str(), "single_solid" | "printable" | "makeable" | "fits_bed")
                     && let Some(a) = args.iter().filter(|a| a.name.is_none()).find(|a| !matches!(&a.value.kind, ExprKind::Name(p) if self.part_index.get(p).is_some_and(|&i| self.parts.built(i))))
                 {
                     let what = crate::expr::render(&a.value);
@@ -357,6 +357,7 @@ impl Ev {
                 Some((bad.is_empty(), bad.join(", ")))
             }
             "printable" => Some(crate::printing::check_printable(&parts, &crate::printing::loads())),
+            "makeable" => Some(crate::making::check(&parts)),
             "fits_bed" => {
                 // Without `bed:`, the printer's bed (`printer { bed: … }`, or the default).
                 let b = match args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == "bed")) {
@@ -2150,7 +2151,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
                     ));
                 }
                 // Cut for a hole standing upright; turned to the way it lies once placed.
-                let k = crate::printing::fits::cut(d, crate::printing::fits::class(&class).unwrap_or(0.0), crate::printer::current().nozzle, crate::printer::current().layer, &crate::printer::current().material, true);
+                let k = crate::printing::fits::cut(d, crate::printing::fits::class(&class).unwrap_or(0.0), crate::printer::current().nozzle, crate::printer::current().layer, &crate::printer::current().material.unwrap_or_default(), true);
                 return Ok(Shape { kind: ShapeKind::Prism(Profile::circle(k.d / 2.0, "bore")), h: depth, desc: format!("hole d{} fit {class}{note}", trim(d)) });
             }
             // A D-shaft bore: `flat` is across the flat, from the flat to the far side.

@@ -150,7 +150,7 @@ mod tests {
 
     #[test]
     fn a_page_for_each_part_and_every_object_where_it_says() {
-        let m = ploceus_eval::evaluate("design d \"Two — parts\"\npart a {\n  b = box(40, 20, h: 10)\n  h = cut hole(d: 4) on b.top through\n}\npart c {\n  b = box(5, 5, h: 5) at {x: 60}\n}\n");
+        let m = ploceus_eval::evaluate("design d \"Two — parts\"\npart a material PLA {\n  b = box(40, 20, h: 10)\n  h = cut hole(d: 4) on b.top through\n}\npart c material PLA {\n  b = box(5, 5, h: 5) at {x: 60}\n}\n");
         assert_eq!(m.errors(), 0);
         let parts = drawn(&m);
         let docs: Vec<Doc> = parts.iter().enumerate().map(|(i, p)| drawing(&m, p, &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (i + 1, parts.len()) }).unwrap()).collect();

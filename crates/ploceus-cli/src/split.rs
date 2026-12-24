@@ -457,7 +457,7 @@ mod tests {
     /// A `require` on a param that only one part reads goes with that part, and the param with it.
     #[test]
     fn a_require_follows_its_param() {
-        let src = "design t\nparam w = 20 in 10..40\nparam t = 2 in 1..4\npart a { body = box(w, w, h: 5) }\npart b { body = plate(10, 10, t: t) on a.body.top }\nrequire t >= 1.5\n";
+        let src = "design t\nparam w = 20 in 10..40\nparam t = 2 in 1..4\npart a material PLA { body = box(w, w, h: 5) }\npart b material PLA { body = plate(10, 10, t: t) on a.body.top }\nrequire t >= 1.5\n";
         let d = folder("req", src);
         run(d.join("design.weave").to_str().unwrap(), true, &mut String::new()).unwrap();
         let b = std::fs::read_to_string(d.join("parts/b.weave")).unwrap();

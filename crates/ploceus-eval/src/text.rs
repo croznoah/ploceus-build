@@ -156,7 +156,7 @@ pub(crate) fn build(t: &TextSpec, h: Option<f64>, feature: &str, cutting: bool, 
 
 /// Warnings about the lettering itself, given when the feature is built: strokes or gaps
 /// too thin to print (W0600), characters the font does not have (W0601).
-pub(crate) fn notes(sh: &Shape, path: &str, span: Span) -> Vec<Diag> {
+pub(crate) fn notes(sh: &Shape, path: &str, span: Span, printed: bool) -> Vec<Diag> {
     let ShapeKind::Freeform(spec) = &sh.kind else { return Vec::new() };
     let Spec::Text(t) = spec.as_ref() else { return Vec::new() };
     let mut out = Vec::new();
@@ -165,7 +165,7 @@ pub(crate) fn notes(sh: &Shape, path: &str, span: Span) -> Vec<Diag> {
     let (ink, gap) = ploceus_kernel::text::thin_spots(&t.outline, min_stroke);
     // Where, as a distance along the line from the left end of the ink.
     let at = |p: ploceus_geom::Vec2| format!("{} mm from its left end", trim(((p.x - t.outline.lo.x) * 10.0).round() / 10.0));
-    if ink.is_some() || gap.is_some() {
+    if printed && (ink.is_some() || gap.is_some()) {
         let mut parts = Vec::new();
         if let Some((w, p)) = ink {
             parts.push(format!("strokes down to {} mm ({})", trim((w * 100.0).round() / 100.0), at(p)));
@@ -185,7 +185,7 @@ pub(crate) fn notes(sh: &Shape, path: &str, span: Span) -> Vec<Diag> {
     }
     // Raised or sunk less than one layer, the lettering does not show in the print.
     let printer = crate::printer::current();
-    if let Some(h) = sh.h.filter(|h| *h > 0.0 && *h < printer.layer - 1e-9) {
+    if let Some(h) = sh.h.filter(|h| printed && *h > 0.0 && *h < printer.layer - 1e-9) {
         out.push(
             Diag::warning("W0602", format!("text \"{}\" is {} mm high or deep, less than one {} mm layer{}: it will not show in the print", t.text, trim(h), trim(printer.layer), if printer.given.contains(&"layer") { "" } else { " (assumed: no `printer { layer: … }`)" }), span)
                 .path(path.to_string())

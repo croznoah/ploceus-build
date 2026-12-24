@@ -19,7 +19,7 @@ let tongue_h = floor_t + slot_d - body_h
 let tongue_in = wall + fit
 let lid_h  = floor_t + card_h + 1 + wall - body_h
 
-reference part cards {
+reference part cards material PLA {
   c = box(card_l, card_t, card_h) at {x: 0, y: 0, z: floor_t}
 }
 

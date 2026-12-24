@@ -23,7 +23,7 @@ fn w0524(m: &Model) -> &ploceus_lang::Diag {
 /// side faces may be left, each listed with its own faces.
 #[test]
 fn an_extruded_profile_rounds_both_cap_outlines() {
-    let src = "part body {\n  shell = polygon([-46, 0], [70, 0, 10], [86, 16, 8], [86, 70], spline([80, 88], [66, 96], [25, 101], [-20, 94], [-50, 70], [-62, 45], [-58, 22]), [-52, 10], h: 50) at {x: 0, y: -25, z: 0} along +y\n  soft  = fillet outside 10\n}\n";
+    let src = "part body material PLA {\n  shell = polygon([-46, 0], [70, 0, 10], [86, 16, 8], [86, 70], spline([80, 88], [66, 96], [25, 101], [-20, 94], [-50, 70], [-62, 45], [-58, 22]), [-52, 10], h: 50) at {x: 0, y: -25, z: 0} along +y\n  soft  = fillet outside 10\n}\n";
     let m = build(src);
     let r = ploceus_eval::digest(&m, src, "whale.weave");
     assert_eq!(m.errors(), 0, "{r}");
@@ -53,7 +53,7 @@ fn an_extruded_profile_rounds_both_cap_outlines() {
 /// wall under the printable minimum is left.
 #[test]
 fn a_round_that_leaves_a_fin_is_not_kept() {
-    let src = "part body {\n  shell  = polygon([-60, 0], [80, 0], [80, 70], spline([25, 101], [-20, 94]), [-60, 60], h: 50) at {x: 0, y: -25, z: 0} along +y\n  well_o = cut box(x: 70, y: 23, z: 80) at {x: 0, y: 0, z: 50}\n  pin_l  = cut box(x: 6.5, y: 29, z: 80) at {x: 0, y: 0, z: 50}\n  soft   = fillet outside 10\n}\ncheck min_wall(body) >= 1.6\n";
+    let src = "part body material PLA {\n  shell  = polygon([-60, 0], [80, 0], [80, 70], spline([25, 101], [-20, 94]), [-60, 60], h: 50) at {x: 0, y: -25, z: 0} along +y\n  well_o = cut box(x: 70, y: 23, z: 80) at {x: 0, y: 0, z: 50}\n  pin_l  = cut box(x: 6.5, y: 29, z: 80) at {x: 0, y: 0, z: 50}\n  soft   = fillet outside 10\n}\ncheck min_wall(body) >= 1.6\n";
     let m = build(src);
     let r = ploceus_eval::digest(&m, src, "notch.weave");
     assert_eq!(m.errors(), 0, "{r}");
@@ -70,7 +70,7 @@ fn a_round_that_leaves_a_fin_is_not_kept() {
 /// four with "…".
 #[test]
 fn edges_left_sharp_are_listed_longest_first_and_in_full_on_asking() {
-    let src = "part body {\n  shell  = polygon([-60, 0], [80, 0], [80, 70], spline([25, 101], [-20, 94]), [-60, 60], h: 50) at {x: 0, y: -25, z: 0} along +y\n  well_o = cut box(x: 70, y: 23, z: 80) at {x: 0, y: 0, z: 50}\n  pin_l  = cut box(x: 6.5, y: 29, z: 80) at {x: 0, y: 0, z: 50}\n  soft   = fillet outside 10\n}\n";
+    let src = "part body material PLA {\n  shell  = polygon([-60, 0], [80, 0], [80, 70], spline([25, 101], [-20, 94]), [-60, 60], h: 50) at {x: 0, y: -25, z: 0} along +y\n  well_o = cut box(x: 70, y: 23, z: 80) at {x: 0, y: 0, z: 50}\n  pin_l  = cut box(x: 6.5, y: 29, z: 80) at {x: 0, y: 0, z: 50}\n  soft   = fillet outside 10\n}\n";
     let m = build(src);
     let w = w0524(&m);
     let long = |t: &str| -> Vec<f64> { t.split(" mm long").filter_map(|a| a.rsplit(' ').next()?.parse::<f64>().ok()).collect() };
@@ -113,7 +113,7 @@ fn cap_edges_left_sharp(m: &Model, feat: &str) -> Vec<String> {
 /// The caps are kept; the rim goes with the rest.
 #[test]
 fn a_profile_with_an_open_well_still_rounds_its_cap_outlines() {
-    let src = "part body {\n  shell  = polygon([-46, 0], [70, 0, 10], [86, 16, 8], [86, 70], spline([80, 88], [66, 96], [25, 101], [-20, 94], [-50, 70], [-62, 45], [-58, 22]), [-52, 10], h: 50) at {x: 0, y: -25, z: 0} along +y\n  well   = cut cylinder(d: 70, h: 23) at {x: 0, y: -11.5, z: 50} along +y\n  well_o = cut box(x: 70, y: 23, z: 80) at {x: 0, y: 0, z: 50}\n  soft   = fillet outside 10\n}\n";
+    let src = "part body material PLA {\n  shell  = polygon([-46, 0], [70, 0, 10], [86, 16, 8], [86, 70], spline([80, 88], [66, 96], [25, 101], [-20, 94], [-50, 70], [-62, 45], [-58, 22]), [-52, 10], h: 50) at {x: 0, y: -25, z: 0} along +y\n  well   = cut cylinder(d: 70, h: 23) at {x: 0, y: -11.5, z: 50} along +y\n  well_o = cut box(x: 70, y: 23, z: 80) at {x: 0, y: 0, z: 50}\n  soft   = fillet outside 10\n}\n";
     let m = build(src);
     let r = ploceus_eval::digest(&m, src, "well.weave");
     assert_eq!(m.errors(), 0, "{r}");
@@ -126,7 +126,7 @@ fn a_profile_with_an_open_well_still_rounds_its_cap_outlines() {
 /// so both caps were left sharp. The longest go first; both caps round.
 #[test]
 fn a_grooved_profile_rounds_both_caps() {
-    let src = "part body {\n  plate = polygon([0, 0], [100, 0], [100, 10], spline([70, 40], [40, 110]), [0, 120], h: 30) at {x: 0, y: -15, z: 0} along +y\n  groove = cut box(x: 40, y: 4, z: 20) at {x: 50, y: 0, z: 0}\n  soft = fillet outside 5\n}\n";
+    let src = "part body material PLA {\n  plate = polygon([0, 0], [100, 0], [100, 10], spline([70, 40], [40, 110]), [0, 120], h: 30) at {x: 0, y: -15, z: 0} along +y\n  groove = cut box(x: 40, y: 4, z: 20) at {x: 50, y: 0, z: 0}\n  soft = fillet outside 5\n}\n";
     let m = build(src);
     let r = ploceus_eval::digest(&m, src, "bookend.weave");
     assert_eq!(m.errors(), 0, "{r}");
@@ -139,7 +139,7 @@ fn a_grooved_profile_rounds_both_caps() {
 /// edge of a 50 mm thick part reads as false: the agent accepted it. It says where they meet.
 #[test]
 fn an_outline_left_sharp_for_zero_thickness_says_where() {
-    let src = "part body {\n  shell = polygon([-46, 0], [70, 0, 10], [86, 16, 8], [86, 70], spline([80, 88], [66, 96], [25, 101], [-20, 94], [-50, 70], [-62, 45], [-58, 22]), [-52, 10], h: 50) at {x: 0, y: -25, z: 0} along +y\n  eye_l = cut cylinder(d: 6, h: 1.5) on shell.bottom at {x: 58, z: 76}\n  eye_r = cut cylinder(d: 6, h: 1.5) on shell.top at {x: 58, z: 76}\n  soft  = fillet outside 10\n}\n";
+    let src = "part body material PLA {\n  shell = polygon([-46, 0], [70, 0, 10], [86, 16, 8], [86, 70], spline([80, 88], [66, 96], [25, 101], [-20, 94], [-50, 70], [-62, 45], [-58, 22]), [-52, 10], h: 50) at {x: 0, y: -25, z: 0} along +y\n  eye_l = cut cylinder(d: 6, h: 1.5) on shell.bottom at {x: 58, z: 76}\n  eye_r = cut cylinder(d: 6, h: 1.5) on shell.top at {x: 58, z: 76}\n  soft  = fillet outside 10\n}\n";
     let m = build(src);
     let w = w0524(&m);
     let all = format!("{}\n{}", w.message, w.detail.as_deref().unwrap_or(""));

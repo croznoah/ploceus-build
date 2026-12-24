@@ -77,7 +77,7 @@ pub fn plates(model: &Model, parts: &[(usize, Mesh)]) -> Vec<OnPlate> {
             name: p.name.clone(),
             mesh: placed(&posed[k], rot, s.x, s.y),
             colour: p.color.as_deref().and_then(hex).unwrap_or(DEFAULT),
-            material: pps[k].map_or_else(|| model.printer.material.clone(), |pp| pp.material.clone()),
+            material: pps[k].map_or_else(|| ploceus_eval::printing::material_of(p, &model.printer), |pp| pp.material.clone()),
         });
     }
     out
@@ -173,7 +173,7 @@ pub fn run(model: &Model, args: &[String]) -> Result<bool, String> {
             if !as_modelled {
                 println!("reference parts included: parts written where they are modelled, not laid out on the bed");
             }
-            ok.iter().map(|(i, m, c)| OnPlate { plate: 0, name: model.parts[*i].name.clone(), mesh: m.clone(), colour: *c, material: model.parts[*i].material.clone().unwrap_or_else(|| model.printer.material.clone()) }).collect()
+            ok.iter().map(|(i, m, c)| OnPlate { plate: 0, name: model.parts[*i].name.clone(), mesh: m.clone(), colour: *c, material: model.parts[*i].material.clone().or_else(|| model.printer.material.clone()).unwrap_or_default() }).collect()
         } else {
             let colours: Vec<[f64; 3]> = ok.iter().map(|x| x.2).collect();
             let mut v = plates(model, &ok.into_iter().map(|(i, m, _)| (i, m)).collect::<Vec<_>>());

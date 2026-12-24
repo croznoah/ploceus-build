@@ -13,6 +13,7 @@ use crate::loads::{LoadCase, LoadKind};
 use ploceus_geom::math::Math;
 use ploceus_geom::{Vec3, v3};
 use ploceus_kernel::{Body, MeshParams};
+use ploceus_sim::material::Grain;
 use ploceus_sim::fea::{Elastic, FeaOptions, FeaProblem, Load, Support};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -32,6 +33,9 @@ pub(crate) struct FeaOut {
     /// The peak at a sharp edge, when it is higher than `vm`.
     pub sharp_peak: Option<(f64, Vec3)>,
     pub layer_tension: Option<(f64, Vec3)>,
+    /// Of a material with a grain or plies: the most along that way, across it, and sliding along
+    /// it, off the spikes, and where.
+    pub ways: Option<[(f64, Vec3); 3]>,
     pub tets: usize,
     pub ms: f64,
     pub converged: bool,
@@ -68,6 +72,7 @@ impl FeaOut {
             vm: self.vm * k,
             sharp_peak: self.sharp_peak.map(|(x, p)| (x * k, p)),
             layer_tension: self.layer_tension.map(|(x, p)| (x * k, p)),
+            ways: self.ways.map(|w| w.map(|(x, p)| (x * k, p))),
             probes: self.probes.into_iter().map(|(p, d)| (p, d * k)).collect(),
             buckling: self.buckling.map(|b| b / k),
             load,
@@ -294,7 +299,7 @@ pub struct Endurance {
 pub fn endurance(model: &crate::Model, part: &str, cycles: f64, reversed: bool) -> Option<Endurance> {
     let pm = model.parts.iter().find(|p| p.name == part)?;
     let m = material(model, pm).ok()?;
-    m.printed.then(|| Endurance { swing: ploceus_sim::fatigue::allowed_amplitude(&m.m, cycles, 0.0), breaks: m.m.tensile_xy, reversed })
+    m.m.fatigue.is_some().then(|| Endurance { swing: ploceus_sim::fatigue::allowed_amplitude(&m.m, cycles, 0.0), breaks: m.m.tensile_xy, reversed })
 }
 
 impl Endurance {
@@ -312,8 +317,7 @@ impl Endurance {
 pub fn holds(model: &crate::Model, part: &str, r: &ploceus_sim::fea::FeaResult) -> Option<Vec<f32>> {
     let pm = model.parts.iter().find(|p| p.name == part)?;
     let m = material(model, pm).ok()?;
-    let frame = m.frame();
-    Some(r.stress.iter().map(|s| (frame.strength_along(principal_dir(s)) / m.m.tensile_xy) as f32).collect())
+    Some(r.stress.iter().zip(&r.von_mises).map(|(s, v)| (m.takes(s, *v) / m.m.yield_xy) as f32).collect())
 }
 
 /// Solve one case for interactive inspection. Summary caches omit nodal values,
@@ -705,8 +709,8 @@ fn given(pm: &crate::PartModel, body: &Body, case: &LoadCase, mut mesh: ploceus_
 fn elastic(mat: &SimMat) -> Elastic {
     let m = &mat.m;
     let density = m.density * 1000.0;
-    if mat.printed && (m.e_xy - m.e_z).abs() > 1e-9 {
-        Elastic::transversely_isotropic(m.e_xy, m.poisson, m.e_z, m.poisson * m.e_z / m.e_xy, m.g_z(), [mat.up.x, mat.up.y, mat.up.z], density)
+    if m.grain != Grain::Even {
+        Elastic::transversely_isotropic(m.e_xy, m.poisson, m.e_z, m.nu_z(), m.g_z(), [mat.up.x, mat.up.y, mat.up.z], density)
     } else {
         Elastic::isotropic(m.e_xy, m.poisson, density)
     }
@@ -927,7 +931,22 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         let mut notes: Vec<String> = r.notes.iter().filter(|n| !n.contains("is under the point load") && !n.contains("the peak von Mises stress")).cloned().collect();
         notes.extend(load_note);
         notes.extend(skipped);
+        let ways = matches!(mat.m.grain, Grain::Along | Grain::Sheet).then(|| {
+            let mut most = [(0.0, vm_at); 3];
+            for ((s, v), n) in r.stress.iter().zip(&r.von_mises).zip(&r.mesh.nodes) {
+                if *v > vm * 1.000001 {
+                    continue;
+                }
+                for (m, x) in most.iter_mut().zip(mat.parts_of(s)) {
+                    if x > m.0 {
+                        *m = (x, pv(*n));
+                    }
+                }
+            }
+            most
+        });
         let mut out = FeaOut {
+            ways,
             max_disp: r.max_displacement.value,
             disp_at,
             disp_dir,
@@ -935,7 +954,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
             vm_at,
             vm_dir,
             sharp_peak: sharp,
-            layer_tension: r.max_layer_tension.map(|p| (p.value, pv(p.at))),
+            layer_tension: r.max_layer_tension.filter(|_| mat.parts_across()).map(|p| (p.value, pv(p.at))),
             tets: r.stats.tets,
             ms: 0.0,
             converged: r.converged,
@@ -1052,6 +1071,9 @@ fn encode(o: &FeaOut) -> String {
     if let Some((x, p)) = o.layer_tension {
         s += &format!("layer {x} {}\n", v(p));
     }
+    if let Some(w) = o.ways {
+        s += &format!("ways {}\n", w.map(|(x, p)| format!("{x} {}", v(p))).join(" "));
+    }
     s += &format!("run {} {} {} {}\n", o.tets, o.ms, o.converged, o.budget_hit);
     s += &format!("load {}\n", o.load);
     if let Some(b) = o.buckling {
@@ -1103,6 +1125,7 @@ fn decode(t: &str) -> Option<FeaOut> {
             }
             "sharp" => o.sharp_peak = Some((f(0)?, p(1)?)),
             "layer" => o.layer_tension = Some((f(0)?, p(1)?)),
+            "ways" => o.ways = Some([(f(0)?, p(1)?), (f(4)?, p(5)?), (f(8)?, p(9)?)]),
             "run" => {
                 o.tets = w.first()?.parse().ok()?;
                 o.ms = f(1)?;
@@ -1127,10 +1150,18 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
     if let Some((lt, _)) = o.layer_tension
         && lt > 0.0
         && mat.printed
+        && mat.parts_across()
         && mat.m.tensile_z / lt < safety
     {
         safety = mat.m.tensile_z / lt;
         why = format!("against the layer bond: {} MPa of tension across the layers, {} holds {} MPa", g(lt), mat.m.name, g(mat.m.tensile_z));
+    }
+    // Wood and sheets give way whichever is nearest its limit, not where the stress is highest.
+    if let Some(ways) = o.ways {
+        let said = if mat.m.grain == Grain::Along { ["along the grain", "across the grain", "splitting along the grain"] } else { ["pulling its plies apart", "along the sheet", "its plies sliding over each other"] };
+        let ((x, _), (h, said)) = ways.iter().zip(mat.holds_of().into_iter().zip(said)).min_by(|a, b| (a.1.0 / a.0.0.max(1e-12)).total_cmp(&(b.1.0 / b.0.0.max(1e-12)))).expect("three ways");
+        safety = if *x > 0.0 { h / x } else { f64::INFINITY };
+        why = format!("{said}: {} MPa, and {} holds {} MPa that way", g(*x), mat.m.name, g(h));
     }
     let mut notes = o.notes.clone();
     if let Some((x, p)) = o.sharp_peak {
@@ -1208,6 +1239,7 @@ mod tests {
             vm_dir: Vec3::X,
             sharp_peak: Some((40.0, v3(1.0, 1.0, 1.0))),
             layer_tension: None,
+            ways: Some([(1.0, Vec3::X), (2.0, Vec3::Y), (0.5, Vec3::Z)]),
             tets: 4000,
             ms: 300.0,
             converged: true,
@@ -1222,6 +1254,7 @@ mod tests {
         let d = decode(&encode(&o)).unwrap();
         assert_eq!(d.tets, 4000);
         assert_eq!(d.vm, 12.5);
+        assert_eq!(d.ways, o.ways);
         assert_eq!(d.probes, o.probes);
         assert_eq!(d.sharp_peak, o.sharp_peak);
         assert_eq!(d.buckling, Some(3.5));

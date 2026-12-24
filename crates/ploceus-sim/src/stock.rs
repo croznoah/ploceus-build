@@ -1,0 +1,632 @@
+//! The materials that are not printed: metals, stock and moulded plastics, wood, composites,
+//! rubber, glass and porcelain. Printed plastics are in [`crate::material`], with the type itself.
+//!
+//! Every number is a typical value for the named grade and temper at room temperature (a structural
+//! steel's yield is the least its standard allows), and each row's `sources` say where its numbers
+//! come from; `docs/material-sources.md` has the pages themselves, and where they disagree. Not
+//! design allowables: a real part of a real batch is checked against its own certificate.
+//!
+//! **Fatigue.** A published fatigue strength is for a small polished bar. A part is cut, sawn or
+//! cast, so a metal's is lowered for a machined face by Shigley's surface factor, `4.51 ·
+//! Sut^-0.265`, and the curve runs from there up to 0.9 of the strength at a thousand cycles
+//! ([`SnCurve::through`]). A steel keeps what it was tested to; the rest lose more for ever. Where
+//! only a stronger temper was tested, the row takes the same share of its own strength.
+//!
+//! **Heat.** Metals, wood and most composites have no heat-deflection temperature: `warm` is the
+//! highest they are commonly used at, loaded, for a long time.
+//!
+//! **Creep.** A plastic's comes from its published stiffness after 1000 hours, with the time
+//! exponent and loss of strength the printed plastics share. Wood's comes from Eurocode 5 (`kdef`
+//! indoors, over 50 years) and what holds ten years (about 60 % of the strength).
+//!
+//! **Glass** does not sag, but small cracks grow while it is loaded: over fifty years it holds
+//! about a third of what it holds for a minute.
+//!
+//! **Friction** of metals, and of what has no figure in its row, is taken as 0.4: low for dry
+//! metal, so a joint that relies on it is judged on the safe side. A plastic's is against steel.
+//!
+//! **Rubber** has no yield: its `yield_xy` is the stress at 35 % stretch, as far as it is commonly
+//! worked, and its stiffness follows from its hardness (Gent). Both are for small stretches.
+
+use crate::material::{Class, CreepLaw, Grain, Made, Material, SnCurve};
+use ploceus_geom::math::Math;
+use std::sync::LazyLock;
+
+/// A row with nothing in it but what every material of its kind has.
+pub fn blank(class: Class) -> Material {
+    Material {
+        name: "",
+        aliases: &[],
+        density: f64::NAN,
+        e_xy: f64::NAN,
+        e_z: f64::NAN,
+        poisson: match class {
+            Class::Rubber => 0.48,
+            Class::Ceramic => 0.22,
+            Class::Plastic => 0.38,
+            _ => 0.30,
+        },
+        tensile_xy: f64::NAN,
+        tensile_z: f64::NAN,
+        yield_xy: f64::NAN,
+        elongation_xy: 0.02,
+        elongation_z: 0.02,
+        glass_transition: f64::INFINITY,
+        hdt: f64::INFINITY,
+        softening: f64::INFINITY,
+        thermal_conductivity: f64::NAN,
+        specific_heat: f64::NAN,
+        cte: f64::NAN,
+        fatigue: None,
+        creep: None,
+        friction: if class == Class::Rubber { 0.8 } else { 0.4 },
+        strain_single: 0.0,
+        strain_repeated: 0.0,
+        sources: "",
+        class,
+        made: Made::Machined,
+        grain: Grain::Even,
+        g_z: None,
+        shear_z: None,
+        poisson_z: None,
+        warm: (f64::INFINITY, f64::INFINITY),
+        semi_crystalline: false,
+        wear: None,
+        brittle: false,
+        prints: false,
+        solid: None,
+        bend: None,
+        creeps_cold: false,
+    }
+}
+
+/// Fill in what follows from the rest of a row: an even material is the same every way, and how
+/// far it bends follows from what it takes. `anew`: work the strains out again.
+pub fn finish(m: &mut Material, anew: bool) {
+    if m.grain == Grain::Even {
+        (m.e_z, m.tensile_z, m.elongation_z) = (m.e_xy, m.tensile_xy, m.elongation_xy);
+    }
+    let (e, y) = if m.grain == Grain::Along { (m.e_z, m.tensile_z) } else { (m.e_xy, m.yield_xy) };
+    if m.strain_single == 0.0 || anew {
+        // It springs back: the strain it yields at.
+        m.strain_single = y / e;
+    }
+    if m.strain_repeated == 0.0 || anew {
+        // What it takes a million times, or half of that strain where nothing says.
+        m.strain_repeated = m.fatigue.map_or(0.5 * y, |f| f.at(1e6).min(y)) / e;
+    }
+}
+
+/// A metal's fatigue from its published strength `at` so many cycles (polished), for a machined
+/// face. `keeps`: it loses no more past those cycles.
+fn cut(tensile: f64, at: f64, cycles: f64, keeps: bool) -> Option<SnCurve> {
+    let face = (4.51 * tensile.dpowf(-0.265)).min(1.0);
+    Some(SnCurve::through(tensile, at * face, cycles, keeps.then_some(cycles)))
+}
+
+pub static STOCK: LazyLock<Vec<Material>> = LazyLock::new(|| {
+    let mut v = rows();
+    v.iter_mut().for_each(|m| finish(m, false));
+    v
+});
+
+/// A plastic's fatigue: as published, with nothing off for a machined face.
+fn flexed(tensile: f64, at: f64, cycles: f64) -> Option<SnCurve> {
+    Some(SnCurve::through(tensile, at, cycles, None))
+}
+
+/// Creep from the stiffness left after 1000 hours.
+fn sags(e: f64, after: f64, tensile: f64) -> Option<CreepLaw> {
+    Some(CreepLaw { a: (e / after - 1.0) / 1000f64.dpowf(0.25), n: 0.25, sigma_n: 0.4 * tensile, rupture_k: 0.07, cracks: None })
+}
+
+/// Wood's creep: `kdef` more over fifty years, and 60 % of its strength for ten.
+fn settles(kdef: f64, strong: f64) -> Option<CreepLaw> {
+    Some(CreepLaw { a: kdef / 438_000f64.dpowf(0.25), n: 0.25, sigma_n: strong, rupture_k: 0.0576, cracks: None })
+}
+
+/// Glass does not creep, but a load left on it breaks it in time ([`CreepLaw::cracks`]).
+fn cracks(n: f64, sure: f64) -> Option<CreepLaw> {
+    Some(CreepLaw { a: 0.0, n: 1.0, sigma_n: f64::INFINITY, rupture_k: 0.0, cracks: Some((n, sure)) })
+}
+
+#[rustfmt::skip]
+fn rows() -> Vec<Material> {
+    vec![
+        // Aluminium
+        Material {
+            name: "Aluminium 6061-T6",
+            aliases: &["aluminium", "aluminum", "al", "alu", "al6061", "6061", "6061t6", "aluminium6061", "aluminum6061"],
+            density: 2.7, e_xy: 68900.0, poisson: 0.33, yield_xy: 276.0, tensile_xy: 310.0, elongation_xy: 0.12,
+            thermal_conductivity: 167.0, specific_heat: 896.0, cte: 23.6e-6, fatigue: cut(310.0, 97.0, 5e8, false), warm: (80.0, 80.0), bend: Some(2.5),
+            sources: "ASM; bend United Aluminum (3.2 mm sheet); 80 °C: Eurocode 9 lowers its strength above that",
+            ..blank(Class::Aluminium)
+        },
+        Material {
+            name: "Aluminium 6063-T5",
+            aliases: &["al6063", "6063", "6063t5", "aluminium6063", "aluminum6063"],
+            density: 2.7, e_xy: 68900.0, poisson: 0.33, yield_xy: 145.0, tensile_xy: 186.0, elongation_xy: 0.12,
+            thermal_conductivity: 209.0, specific_heat: 900.0, cte: 23.4e-6, fatigue: cut(186.0, 69.0, 5e8, false), warm: (80.0, 80.0),
+            sources: "ASM; 80 °C: Eurocode 9 lowers its strength above that",
+            ..blank(Class::Aluminium)
+        },
+        Material {
+            name: "Aluminium 6082-T6",
+            aliases: &["al6082", "6082", "6082t6", "aluminium6082", "aluminum6082"],
+            density: 2.71, e_xy: 70000.0, poisson: 0.33, yield_xy: 250.0, tensile_xy: 290.0, elongation_xy: 0.08,
+            thermal_conductivity: 172.0, specific_heat: 897.0, cte: 23.1e-6, fatigue: cut(290.0, 103.0, 1e9, false), warm: (80.0, 80.0), bend: Some(3.5),
+            sources: "Hydro (EN 755-2 minimum strength); fatigue Metals 2025, 15(2), 127; bend EN 485-2; 80 °C: Eurocode 9 lowers its strength above that",
+            ..blank(Class::Aluminium)
+        },
+        Material {
+            name: "Aluminium 5052-H32",
+            aliases: &["al5052", "5052", "5052h32", "aluminium5052", "aluminum5052"],
+            density: 2.68, e_xy: 70300.0, poisson: 0.33, yield_xy: 193.0, tensile_xy: 228.0, elongation_xy: 0.12,
+            thermal_conductivity: 138.0, specific_heat: 880.0, cte: 23.8e-6, fatigue: cut(228.0, 117.0, 5e8, false), warm: (80.0, 80.0), bend: Some(1.5),
+            made: Made::Sheet,
+            sources: "ASM; bend United Aluminum (3.2 mm sheet); 80 °C: Eurocode 9 lowers its strength above that",
+            ..blank(Class::Aluminium)
+        },
+        Material {
+            name: "Aluminium 7075-T6",
+            aliases: &["al7075", "7075", "7075t6", "aluminium7075", "aluminum7075"],
+            density: 2.81, e_xy: 71700.0, poisson: 0.33, yield_xy: 503.0, tensile_xy: 572.0, elongation_xy: 0.11,
+            thermal_conductivity: 130.0, specific_heat: 960.0, cte: 23.6e-6, fatigue: cut(572.0, 159.0, 5e8, false), warm: (80.0, 80.0), bend: Some(6.0),
+            sources: "ASM; bend United Aluminum (3.2 mm sheet); 80 °C: Eurocode 9 lowers its strength above that",
+            ..blank(Class::Aluminium)
+        },
+        Material {
+            name: "Aluminium 2024-T3",
+            aliases: &["al2024", "2024", "2024t3", "aluminium2024", "aluminum2024"],
+            density: 2.78, e_xy: 73100.0, poisson: 0.33, yield_xy: 345.0, tensile_xy: 483.0, elongation_xy: 0.18,
+            thermal_conductivity: 121.0, specific_heat: 875.0, cte: 23.2e-6, fatigue: cut(483.0, 138.0, 5e8, false), warm: (80.0, 80.0), bend: Some(5.0),
+            sources: "ASM; bend United Aluminum (3.2 mm sheet); 80 °C: Eurocode 9 lowers its strength above that",
+            ..blank(Class::Aluminium)
+        },
+        Material {
+            name: "Aluminium A356-T6 (cast)",
+            aliases: &["a356", "al356", "a356t6", "356", "castaluminium", "castaluminum"],
+            density: 2.67, e_xy: 72400.0, poisson: 0.33, yield_xy: 165.0, tensile_xy: 234.0, elongation_xy: 0.035,
+            thermal_conductivity: 152.0, specific_heat: 963.0, cte: 21.5e-6, fatigue: cut(234.0, 90.0, 5e8, false), warm: (80.0, 80.0), made: Made::Cast,
+            sources: "MatWeb (sand cast); conductivity MIL-HDBK-5J; expansion Xometry; fatigue Matmatch; 80 °C as wrought aluminium",
+            ..blank(Class::Aluminium)
+        },
+        Material {
+            name: "Aluminium A380 (die cast)",
+            aliases: &["a380", "al380", "380", "diecastaluminium", "diecastaluminum"],
+            density: 2.71, e_xy: 71000.0, poisson: 0.33, yield_xy: 159.0, tensile_xy: 324.0, elongation_xy: 0.035,
+            thermal_conductivity: 96.0, specific_heat: 963.0, cte: 21.8e-6, fatigue: cut(324.0, 138.0, 5e8, false), warm: (80.0, 80.0), made: Made::Cast,
+            sources: "Dynacast and NADCA; stiffness Xometry; fatigue OSTI 751030; 80 °C as wrought aluminium",
+            ..blank(Class::Aluminium)
+        },
+        // Steel
+        Material {
+            name: "Steel S235",
+            aliases: &["steel", "s235", "s235jr", "a36", "mildsteel", "carbonsteel", "structuralsteel"],
+            density: 7.85, e_xy: 210000.0, poisson: 0.3, yield_xy: 235.0, tensile_xy: 360.0, elongation_xy: 0.26,
+            thermal_conductivity: 54.0, specific_heat: 461.0, cte: 11.1e-6, fatigue: cut(360.0, 136.0, 1e7, true), warm: (150.0, 150.0), bend: Some(1.5),
+            sources: "thyssenkrupp S235J (EN 10025-2, least strength); fatigue Materials 2023, 16(2), 884, by its share of the strength; bend AISI RP98-1 (A36 plate); 150 °C: MIL-HDBK-5J 2.2, long exposure above that embrittles carbon steel",
+            ..blank(Class::Steel)
+        },
+        Material {
+            name: "Steel S355",
+            aliases: &["s355", "s355jr", "a572"],
+            density: 7.85, e_xy: 210000.0, poisson: 0.3, yield_xy: 355.0, tensile_xy: 470.0, elongation_xy: 0.22,
+            thermal_conductivity: 54.0, specific_heat: 461.0, cte: 11.5e-6, fatigue: cut(470.0, 200.0, 2e7, true), warm: (150.0, 150.0), bend: Some(1.7),
+            sources: "thyssenkrupp S355J (EN 10025-2, least strength); fatigue Granta, the lower of two; bend EN 10025-2 via Kalmar; 150 °C: MIL-HDBK-5J 2.2, long exposure above that embrittles carbon steel",
+            ..blank(Class::Steel)
+        },
+        Material {
+            name: "Steel 1018 (cold drawn)",
+            aliases: &["1018", "aisi1018", "c15", "lowcarbonsteel"],
+            density: 7.87, e_xy: 200000.0, poisson: 0.29, yield_xy: 370.0, tensile_xy: 440.0, elongation_xy: 0.15,
+            thermal_conductivity: 51.9, specific_heat: 486.0, cte: 12e-6, fatigue: cut(440.0, 185.0, 1e7, true), warm: (150.0, 150.0), bend: Some(1.5),
+            sources: "MatWeb; expansion Abrams; fatigue of C15E+C, Materials 2023, 16(2), 884, by its share of the strength; bend AISI RP98-1 (A36 plate); 150 °C: MIL-HDBK-5J 2.2, long exposure above that embrittles carbon steel",
+            ..blank(Class::Steel)
+        },
+        Material {
+            name: "Steel 1045 (cold drawn)",
+            aliases: &["1045", "aisi1045", "c45", "mediumcarbonsteel"],
+            density: 7.85, e_xy: 200000.0, poisson: 0.29, yield_xy: 510.0, tensile_xy: 627.0, elongation_xy: 0.08,
+            thermal_conductivity: 44.9, specific_heat: 486.0, cte: 12.5e-6, fatigue: cut(627.0, 286.0, 1e7, true), warm: (150.0, 150.0),
+            sources: "voestalpine and Alro; thermal Abrams; Poisson AZoM; fatigue UPB Sci. Bull., by its share of the strength; 150 °C: MIL-HDBK-5J 2.2, long exposure above that embrittles carbon steel",
+            ..blank(Class::Steel)
+        },
+        Material {
+            name: "Steel 4140 (pre-hardened)",
+            aliases: &["4140", "aisi4140", "42crmo4", "chromoly", "alloysteel"],
+            density: 7.85, e_xy: 210000.0, poisson: 0.29, yield_xy: 740.0, tensile_xy: 930.0, elongation_xy: 0.12,
+            thermal_conductivity: 42.6, specific_heat: 470.0, cte: 11.6e-6, fatigue: cut(930.0, 428.0, 1e7, true), warm: (150.0, 150.0),
+            sources: "voestalpine (hardened and tempered, 269 to 331 HB); thermal and fatigue Swiss Steel 42CrMoS4, by its share of the strength; 150 °C MIL-HDBK-5J Fig 2.3.1.1.1",
+            ..blank(Class::Steel)
+        },
+        Material {
+            name: "Spring steel 1095",
+            aliases: &["springsteel", "1095", "c100s", "bluespringsteel", "ck101"],
+            density: 7.85, e_xy: 210000.0, poisson: 0.29, yield_xy: 1450.0, tensile_xy: 1600.0, elongation_xy: 0.05,
+            thermal_conductivity: 49.0, specific_heat: 461.0, cte: 10.4e-6, fatigue: cut(1600.0, 700.0, 1e6, true), warm: (120.0, 120.0), made: Made::Cut,
+            sources: "Alleima 20C strip over 1 mm; stiffness Matthey Ck75; stretch taken as 0.05; fatigue Shigley (700 MPa for a steel over 1400 MPa); 120 °C Coiling Technologies",
+            ..blank(Class::Steel)
+        },
+        Material {
+            name: "Galvanised steel DX51D",
+            aliases: &["galvanisedsteel", "galvanizedsteel", "galvanised", "galvanized", "dx51d", "galv", "galvanisedsheet"],
+            density: 7.85, e_xy: 210000.0, poisson: 0.3, yield_xy: 140.0, tensile_xy: 270.0, elongation_xy: 0.22,
+            thermal_conductivity: 54.0, specific_heat: 461.0, cte: 11.1e-6, fatigue: cut(270.0, 103.0, 1e7, true), warm: (200.0, 200.0), bend: Some(1.0),
+            made: Made::Sheet,
+            sources: "ArcelorMittal E20 (EN 10346, least strength); yield Total Materia; thermal, fatigue share and bend as S235; 200 °C American Galvanizers Association",
+            ..blank(Class::Steel)
+        },
+        // Stainless steel
+        Material {
+            name: "Stainless 304",
+            aliases: &["stainless", "stainlesssteel", "ss", "ss304", "304", "304l", "stainless304", "inox", "a2", "1.4301"],
+            density: 8.0, e_xy: 193000.0, poisson: 0.29, yield_xy: 215.0, tensile_xy: 505.0, elongation_xy: 0.7,
+            thermal_conductivity: 16.2, specific_heat: 500.0, cte: 17e-6, fatigue: cut(505.0, 241.0, 1e7, true), warm: (425.0, 425.0), bend: Some(0.5),
+            sources: "ASM (annealed); expansion ASM and Cleveland-Cliffs; fatigue Cleveland-Cliffs (cycles not given, taken as 1e7); bend Aperam; 425 °C thyssenkrupp. Its yield is a quarter less at 100 °C",
+            ..blank(Class::Stainless)
+        },
+        Material {
+            name: "Stainless 316",
+            aliases: &["ss316", "316", "316l", "stainless316", "a4", "marinestainless", "1.4401"],
+            density: 8.0, e_xy: 193000.0, poisson: 0.3, yield_xy: 290.0, tensile_xy: 580.0, elongation_xy: 0.5,
+            thermal_conductivity: 16.3, specific_heat: 500.0, cte: 16e-6, fatigue: cut(580.0, 207.0, 1e7, true), warm: (425.0, 425.0), bend: Some(0.5),
+            sources: "ASTM A240 and ASM (annealed); fatigue onlinemetals.com (cycles not given, taken as 1e7); bend Aperam; 425 °C as 304. Its yield is a fifth less at 100 °C",
+            ..blank(Class::Stainless)
+        },
+        Material {
+            name: "Stainless 17-4 PH (H900)",
+            aliases: &["174ph", "17-4", "174", "stainless174", "630", "ss630"],
+            density: 7.8, e_xy: 197000.0, poisson: 0.272, yield_xy: 1275.0, tensile_xy: 1379.0, elongation_xy: 0.09,
+            thermal_conductivity: 17.8, specific_heat: 460.0, cte: 10.8e-6, fatigue: cut(1379.0, 655.0, 1e7, true), warm: (100.0, 100.0),
+            sources: "Cleveland-Cliffs; conductivity ATI; fatigue Boeing 1968 via Waterloo; 100 °C MIL-HDBK-5J Fig 2.6.9.1.2 (the mill says 316 °C, a quarter weaker)",
+            ..blank(Class::Stainless)
+        },
+        Material {
+            name: "Stainless 430",
+            aliases: &["ss430", "430", "stainless430", "ferriticstainless"],
+            density: 7.7, e_xy: 200000.0, poisson: 0.29, yield_xy: 310.0, tensile_xy: 483.0, elongation_xy: 0.28,
+            thermal_conductivity: 23.9, specific_heat: 460.0, cte: 10.4e-6, fatigue: cut(483.0, 179.0, 1e7, true), warm: (340.0, 340.0), bend: Some(0.5),
+            sources: "Cleveland-Cliffs (annealed); conductivity and fatigue ATI, onlinemetals.com; bend Aperam; 340 °C Austral Wright",
+            ..blank(Class::Stainless)
+        },
+        // Other metals
+        Material {
+            name: "Brass C360",
+            aliases: &["brass", "c360", "c36000", "freecuttingbrass", "360"],
+            density: 8.49, e_xy: 97000.0, poisson: 0.31, yield_xy: 310.0, tensile_xy: 386.0, elongation_xy: 0.2,
+            thermal_conductivity: 115.0, specific_heat: 380.0, cte: 20.5e-6, fatigue: cut(386.0, 138.0, 1e8, false), warm: (120.0, 120.0),
+            sources: "National Bronze and Protolabs (half hard; a bar over 25 mm yields at 170 MPa); fatigue the copper trade's 1e8-cycle figure; 120 °C MakeItFrom",
+            ..blank(Class::Metal)
+        },
+        Material {
+            name: "Phosphor bronze C510",
+            aliases: &["phosphorbronze", "c510", "c51000", "springbronze"],
+            density: 8.85, e_xy: 117000.0, poisson: 0.34, yield_xy: 372.0, tensile_xy: 455.0, elongation_xy: 0.24,
+            thermal_conductivity: 82.0, specific_heat: 377.0, cte: 17.8e-6, fatigue: cut(455.0, 150.0, 1e7, false), warm: (120.0, 120.0), bend: Some(0.0),
+            sources: "Wieland B15 and National Bronze (half hard); fatigue Wieland (a third of the strength at 1e7); 120 °C and bend Wieland",
+            ..blank(Class::Metal)
+        },
+        Material {
+            name: "Bearing bronze C932",
+            aliases: &["bronze", "bearingbronze", "c932", "c93200", "sae660", "gunmetal"],
+            density: 8.93, e_xy: 100000.0, poisson: 0.34, yield_xy: 125.0, tensile_xy: 240.0, elongation_xy: 0.2,
+            thermal_conductivity: 59.0, specific_heat: 377.0, cte: 18e-6, fatigue: cut(240.0, 110.0, 1e8, false), warm: (232.0, 232.0), friction: 0.4,
+            sources: "AZoM and Concast (cast bar); fatigue AZoM, rotating beam; 232 °C McMaster-Carr",
+            ..blank(Class::Metal)
+        },
+        Material {
+            name: "Copper C110",
+            aliases: &["copper", "cu", "c110", "c11000", "etpcopper"],
+            density: 8.91, e_xy: 117000.0, poisson: 0.34, yield_xy: 248.0, tensile_xy: 290.0, elongation_xy: 0.14,
+            thermal_conductivity: 391.0, specific_heat: 385.0, cte: 17e-6, fatigue: cut(290.0, 90.0, 1e8, false), warm: (120.0, 120.0), bend: Some(0.5),
+            sources: "National Bronze and Aurubis (half hard); bend Aurubis, across the worse way; 120 °C taken as phosphor bronze",
+            ..blank(Class::Metal)
+        },
+        Material {
+            name: "Titanium grade 2",
+            aliases: &["titaniumgrade2", "tigrade2", "cptitanium", "ti2", "purtitanium", "puretitanium"],
+            density: 4.51, e_xy: 105000.0, poisson: 0.34, yield_xy: 345.0, tensile_xy: 485.0, elongation_xy: 0.28,
+            thermal_conductivity: 21.8, specific_heat: 520.0, cte: 8.6e-6, fatigue: cut(485.0, 232.0, 1e7, false), warm: (425.0, 425.0), bend: Some(2.5),
+            sources: "TIMET Timetal 50A (annealed); 425 °C and bend TIMET",
+            ..blank(Class::Metal)
+        },
+        Material {
+            name: "Titanium Ti-6Al-4V",
+            aliases: &["titanium", "ti", "ti64", "ti6al4v", "titaniumgrade5", "tigrade5", "grade5titanium"],
+            density: 4.42, e_xy: 107000.0, poisson: 0.31, yield_xy: 828.0, tensile_xy: 895.0, elongation_xy: 0.12,
+            thermal_conductivity: 6.6, specific_heat: 580.0, cte: 9e-6, fatigue: cut(895.0, 500.0, 1e7, false), warm: (350.0, 350.0), bend: Some(4.5),
+            sources: "TIMET Timetal 6-4 (annealed, least strength); fatigue TIMET Fig. 29; 350 °C and bend TIMET",
+            ..blank(Class::Metal)
+        },
+        Material {
+            name: "Grey cast iron",
+            aliases: &["castiron", "iron", "greyiron", "grayiron", "gjl200", "graycastiron", "class30"],
+            density: 7.2, e_xy: 103000.0, poisson: 0.26, yield_xy: 207.0, tensile_xy: 207.0, elongation_xy: 0.005,
+            thermal_conductivity: 50.0, specific_heat: 460.0, cte: 10.5e-6, fatigue: Some(SnCurve::through(207.0, 97.0, 1e7, None)), warm: (343.0, 343.0), brittle: true,
+            made: Made::Cast,
+            sources: "class 30, EN-GJL-200: Total Materia, AZoM, Matmatch; fatigue MakeItFrom (cycles not given, taken as 1e7); 343 °C ASTM A278-53. It takes over three times as much squeezed as pulled",
+            ..blank(Class::Metal)
+        },
+        Material {
+            name: "Magnesium AZ31B-H24",
+            aliases: &["magnesium", "az31", "az31b", "mg"],
+            density: 1.77, e_xy: 45000.0, poisson: 0.35, yield_xy: 180.0, tensile_xy: 270.0, elongation_xy: 0.05,
+            thermal_conductivity: 96.0, specific_heat: 990.0, cte: 26e-6, fatigue: cut(270.0, 80.0, 1e7, false), warm: (150.0, 150.0), bend: Some(8.0),
+            sources: "AZoM and Smiths; fatigue University of Waterloo; bend The Fabricator (cold; 2 when hot); 150 °C MakeItFrom",
+            ..blank(Class::Metal)
+        },
+        Material {
+            name: "Zinc Zamak 3",
+            aliases: &["zamak", "zamak3", "zinc", "zn", "diecastzinc"],
+            density: 6.6, e_xy: 85500.0, poisson: 0.27, yield_xy: 221.0, tensile_xy: 283.0, elongation_xy: 0.1,
+            thermal_conductivity: 113.0, specific_heat: 419.0, cte: 27.4e-6, fatigue: cut(283.0, 48.0, 5e8, false), warm: (95.0, 95.0), made: Made::Cast,
+            creeps_cold: true,
+            sources: "Lakeside Casting and the zinc association; fatigue rotating bend; 95 °C MakeItFrom. It creeps in a warm room",
+            ..blank(Class::Metal)
+        },
+        // Plastics, moulded or as stock
+        Material {
+            name: "Acetal (POM)",
+            aliases: &["pom", "acetal", "delrin", "pomc", "pomh"],
+            density: 1.41, e_xy: 2850.0, poisson: 0.35, yield_xy: 64.0, tensile_xy: 64.0, elongation_xy: 0.3,
+            hdt: 160.0, softening: 160.0, warm: (160.0, 104.0), thermal_conductivity: 0.31, specific_heat: 1470.0, cte: 110e-6,
+            glass_transition: -60.0, semi_crystalline: true, friction: 0.3, fatigue: flexed(64.0, 20.0, 1e7), creep: sags(2850.0, 1300.0, 64.0),
+            sources: "copolymer, Celanese Hostaform C 9021; friction Bayer",
+            ..blank(Class::Plastic)
+        },
+        Material {
+            name: "Nylon 66",
+            aliases: &["pa66", "nylon66", "zytel", "polyamide66"],
+            density: 1.14, e_xy: 1400.0, poisson: 0.43, yield_xy: 55.0, tensile_xy: 55.0, elongation_xy: 0.5,
+            hdt: 190.0, softening: 190.0, warm: (190.0, 70.0), thermal_conductivity: 0.24, specific_heat: 1680.0, cte: 105e-6,
+            glass_transition: 40.0, semi_crystalline: true, friction: 0.35, fatigue: flexed(55.0, 22.0, 1e6), creep: sags(1400.0, 600.0, 55.0), strain_single: 0.06,
+            strain_repeated: 0.03,
+            sources: "at 50 % humidity, DuPont Zytel 101L; heat dry; fatigue DuPont Zytel guide; creep BASF Ultramid Fig. 20; strains DuPont; friction Bayer",
+            ..blank(Class::Plastic)
+        },
+        Material {
+            name: "Nylon 66 GF30",
+            aliases: &["pa66gf30", "nylon66gf30", "glassfillednylon", "gf30", "pa66gf"],
+            density: 1.36, e_xy: 6600.0, poisson: 0.35, yield_xy: 120.0, tensile_xy: 120.0, elongation_xy: 0.074,
+            hdt: 260.0, softening: 260.0, warm: (260.0, 240.0), thermal_conductivity: 0.39, specific_heat: 1200.0, cte: 88e-6,
+            glass_transition: 70.0, semi_crystalline: true, friction: 0.35, fatigue: flexed(120.0, 46.0, 1e6), strain_single: 0.015, strain_repeated: 0.01,
+            made: Made::Moulded, brittle: true,
+            sources: "30 % glass, at 50 % humidity, BASF Ultramid A3EG6; heat dry; thermal Ensinger; expansion across the flow; fatigue and strains DuPont guide; friction as nylon 66. Along the flow of the melt: less across it",
+            ..blank(Class::Plastic)
+        },
+        Material {
+            name: "Polycarbonate",
+            aliases: &["pc", "polycarbonate", "lexan", "makrolon"],
+            density: 1.2, e_xy: 2400.0, poisson: 0.37, yield_xy: 66.0, tensile_xy: 70.0, elongation_xy: 1.3,
+            hdt: 137.0, softening: 137.0, warm: (137.0, 125.0), thermal_conductivity: 0.2, specific_heat: 1200.0, cte: 65e-6,
+            glass_transition: 145.0, friction: 0.5, creep: sags(2400.0, 1900.0, 70.0), strain_single: 0.04, strain_repeated: 0.024, prints: true,
+            sources: "Covestro Makrolon 2805; friction Bayer; strains Bayer",
+            ..blank(Class::Plastic)
+        },
+        Material {
+            name: "PC/ABS",
+            aliases: &["pcabs", "pc-abs", "bayblend", "cycoloy"],
+            density: 1.13, e_xy: 2350.0, poisson: 0.35, yield_xy: 54.0, tensile_xy: 54.0, elongation_xy: 0.5,
+            hdt: 122.0, softening: 122.0, warm: (122.0, 102.0), thermal_conductivity: 0.2, specific_heat: 1260.0, cte: 82e-6,
+            glass_transition: 105.0, friction: 0.55, strain_single: 0.025, strain_repeated: 0.015, made: Made::Moulded,
+            sources: "Covestro Bayblend T65 XF; Poisson and conductivity SABIC Cycoloy; heat held as ABS; strains Bayer; friction as ABS; its glass transition is taken as ABS's",
+            ..blank(Class::Plastic)
+        },
+        Material {
+            name: "ABS (moulded)",
+            aliases: &["mouldedabs", "moldedabs", "absmoulded", "absmolded"],
+            density: 1.04, e_xy: 2300.0, poisson: 0.35, yield_xy: 45.0, tensile_xy: 45.0, elongation_xy: 0.1,
+            hdt: 99.0, softening: 99.0, warm: (99.0, 94.0), thermal_conductivity: 0.17, specific_heat: 1260.0, cte: 95e-6,
+            glass_transition: 105.0, friction: 0.55, strain_single: 0.018, strain_repeated: 0.011, made: Made::Moulded,
+            sources: "INEOS Terluran GP-22; heat held NETZSCH; friction Bayer; strains Bayer's rule for a glassy plastic",
+            ..blank(Class::Plastic)
+        },
+        Material {
+            name: "Polypropylene",
+            aliases: &["pp", "polypropylene", "polyprop"],
+            density: 0.905, e_xy: 1500.0, poisson: 0.42, yield_xy: 34.0, tensile_xy: 35.5, elongation_xy: 4.0,
+            hdt: 85.0, softening: 85.0, warm: (85.0, 60.0), thermal_conductivity: 0.2, specific_heat: 1700.0, cte: 90e-6,
+            glass_transition: -10.0, semi_crystalline: true, friction: 0.28, made: Made::Moulded, prints: true,
+            sources: "homopolymer, Borealis HF136MO; thermal INEOS; friction Bayer",
+            ..blank(Class::Plastic)
+        },
+        Material {
+            name: "HDPE",
+            aliases: &["hdpe", "pe", "polyethylene", "pehd"],
+            density: 0.95, e_xy: 1100.0, poisson: 0.46, yield_xy: 23.0, tensile_xy: 23.0, elongation_xy: 3.0,
+            hdt: 75.0, softening: 75.0, warm: (75.0, 43.0), thermal_conductivity: 0.38, specific_heat: 1900.0, cte: 180e-6,
+            glass_transition: -100.0, semi_crystalline: true, friction: 0.25,
+            sources: "SIMONA and Roechling sheet; friction Bayer",
+            ..blank(Class::Plastic)
+        },
+        Material {
+            name: "Acrylic (PMMA)",
+            aliases: &["acrylic", "pmma", "perspex", "plexiglass", "plexiglas", "lucite"],
+            density: 1.19, e_xy: 3300.0, poisson: 0.37, yield_xy: 80.0, tensile_xy: 80.0, elongation_xy: 0.055,
+            hdt: 105.0, softening: 105.0, warm: (105.0, 95.0), thermal_conductivity: 0.19, specific_heat: 1470.0, cte: 70e-6,
+            glass_transition: 105.0, friction: 0.5, fatigue: flexed(80.0, 18.0, 1e6), brittle: true, made: Made::Cut,
+            sources: "cast sheet, Roehm Plexiglas GS; heat Professional Plastics; fatigue of sheet, flexed; friction Bayer",
+            ..blank(Class::Plastic)
+        },
+        Material {
+            name: "PTFE",
+            aliases: &["ptfe", "teflon"],
+            density: 2.16, e_xy: 500.0, poisson: 0.46, yield_xy: 9.0, tensile_xy: 31.0, elongation_xy: 4.0,
+            hdt: 73.0, softening: 73.0, warm: (73.0, 45.0), thermal_conductivity: 0.25, specific_heat: 1400.0, cte: 124e-6,
+            semi_crystalline: true, friction: 0.08, creep: sags(500.0, 170.0, 31.0),
+            sources: "DuPont Teflon PTFE handbook; Poisson Professional Plastics. It creeps a great deal",
+            ..blank(Class::Plastic)
+        },
+        Material {
+            name: "PEEK",
+            aliases: &["peek", "victrex"],
+            density: 1.3, e_xy: 4000.0, poisson: 0.4, yield_xy: 98.0, tensile_xy: 98.0, elongation_xy: 0.45,
+            hdt: 260.0, softening: 260.0, warm: (260.0, 152.0), thermal_conductivity: 0.29, specific_heat: 1100.0, cte: 55e-6,
+            glass_transition: 143.0, semi_crystalline: true, friction: 0.3, fatigue: flexed(98.0, 39.6, 1e7), creep: sags(4000.0, 3200.0, 98.0),
+            sources: "Victrex 450G; heat held Ensinger; fatigue Victrex guide (amplitude, pulled 5 times a second)",
+            ..blank(Class::Plastic)
+        },
+        Material {
+            name: "HIPS",
+            aliases: &["hips", "polystyrene", "ps"],
+            density: 1.05, e_xy: 1700.0, poisson: 0.41, yield_xy: 19.0, tensile_xy: 19.0, elongation_xy: 0.35,
+            hdt: 84.0, softening: 84.0, warm: (84.0, 82.0), thermal_conductivity: 0.16, specific_heat: 1400.0, cte: 80e-6,
+            glass_transition: 100.0, friction: 0.45, made: Made::Moulded, prints: true,
+            sources: "sheet, 3A Composites; Poisson and heat held MakeItFrom; friction Bayer",
+            ..blank(Class::Plastic)
+        },
+        Material {
+            name: "Photopolymer resin",
+            aliases: &["resin", "sla", "photopolymer", "standardresin"],
+            density: 1.21, e_xy: 2750.0, poisson: 0.37, yield_xy: 60.0, tensile_xy: 60.0, elongation_xy: 0.08,
+            hdt: 74.0, softening: 74.0, warm: (74.0, 59.0), thermal_conductivity: 0.54, specific_heat: 1800.0, cte: 114e-6,
+            glass_transition: 96.0, made: Made::Printed, prints: true, brittle: true,
+            sources: "Formlabs Clear V5, cured 15 min at 60 °C; Poisson taken as acrylic's",
+            ..blank(Class::Plastic)
+        },
+        // Wood
+        Material {
+            name: "Oak",
+            aliases: &["oak", "whiteoak", "hardwood"],
+            density: 0.76, e_z: 13530.0, e_xy: 1330.0, tensile_z: 105.0, tensile_xy: 5.5, yield_xy: 5.5,
+            elongation_z: 0.0078, elongation_xy: 0.0041, g_z: Some(1058.0), shear_z: Some(13.8), poisson_z: Some(0.4), thermal_conductivity: 0.19,
+            specific_heat: 1620.0, cte: 36e-6, fatigue: flexed(5.5, 1.65, 3e7), creep: settles(0.6, 105.0), warm: (66.0, 66.0), grain: Grain::Along,
+            brittle: true,
+            sources: "white oak, clear and straight, 12 % damp: Wood Handbook FPL-GTR-282 and FPL-GTR-190; strength along the grain is in bending; expansion across the grain",
+            ..blank(Class::Wood)
+        },
+        Material {
+            name: "Pine",
+            aliases: &["pine", "wood", "softwood", "ponderosapine", "lumber", "timber"],
+            density: 0.45, e_z: 9790.0, e_xy: 900.0, tensile_z: 65.0, tensile_xy: 2.9, yield_xy: 2.9,
+            elongation_z: 0.0066, elongation_xy: 0.0032, g_z: Some(1130.0), shear_z: Some(7.8), poisson_z: Some(0.37), thermal_conductivity: 0.12,
+            specific_heat: 1620.0, cte: 27e-6, fatigue: flexed(2.9, 0.87, 3e7), creep: settles(0.6, 65.0), warm: (66.0, 66.0), grain: Grain::Along,
+            brittle: true,
+            sources: "ponderosa pine, clear and straight, 12 % damp: Wood Handbook FPL-GTR-282 and FPL-GTR-190; strength along the grain is in bending; expansion across the grain",
+            ..blank(Class::Wood)
+        },
+        Material {
+            name: "Birch plywood",
+            aliases: &["plywood", "ply", "birchplywood", "birchply"],
+            density: 0.68, e_xy: 8750.0, e_z: 890.0, tensile_xy: 35.0, yield_xy: 35.0, tensile_z: 6.3,
+            elongation_xy: 0.004, elongation_z: 0.0071, g_z: Some(170.0), shear_z: Some(2.22), thermal_conductivity: 0.147, specific_heat: 1620.0,
+            cte: 5e-6, fatigue: flexed(35.0, 10.5, 3e7), creep: settles(0.8, 35.0), warm: (100.0, 100.0), grain: Grain::Sheet, made: Made::Cut,
+            brittle: true,
+            sources: "12 mm, Handbook of Finnish Plywood (least strengths, the weaker way of the sheet); through the thickness, yellow birch in the Wood Handbook; heat held and fatigue as solid wood; expansion Metsa Kerto",
+            ..blank(Class::Wood)
+        },
+        Material {
+            name: "MDF",
+            aliases: &["mdf", "fibreboard", "fiberboard"],
+            density: 0.74, e_xy: 2200.0, e_z: 59.9, tensile_xy: 20.0, yield_xy: 20.0, tensile_z: 0.55,
+            elongation_xy: 0.0091, elongation_z: 0.0092, poisson: 0.25, poisson_z: Some(0.0086), g_z: Some(135.7), thermal_conductivity: 0.125,
+            specific_heat: 1700.0, cte: 12e-6, fatigue: flexed(20.0, 6.0, 1e6), creep: settles(2.25, 20.0), warm: (66.0, 66.0), grain: Grain::Sheet,
+            made: Made::Cut, brittle: true,
+            sources: "12 to 19 mm, EN 622-5 (least strengths, in bending); through the thickness, Laval University; heat MakeItFrom; fatigue Bao and Eckelman; 66 °C as solid wood",
+            ..blank(Class::Wood)
+        },
+        // Composites
+        Material {
+            name: "Carbon fibre sheet",
+            aliases: &["carbonfibre", "carbonfiber", "cfrp", "carbon", "carbonfibersheet", "carbonfibresheet"],
+            density: 1.41, e_xy: 39000.0, e_z: 10000.0, tensile_xy: 503.0, yield_xy: 503.0, tensile_z: 43.0,
+            elongation_xy: 0.013, elongation_z: 0.0043, poisson: 0.32, shear_z: Some(43.2), thermal_conductivity: 0.77, specific_heat: 1030.0,
+            cte: 2.1e-6, fatigue: flexed(503.0, 102.0, 1e7), warm: (80.0, 80.0), glass_transition: 80.0, grain: Grain::Sheet, made: Made::Cut,
+            brittle: true,
+            sources: "woven, laid evenly every way: Easy Composites infused sheet, 2 mm; Poisson and shear (hot and damp) NCAMP AS4/8552; through the thickness Hexcel and ASTM STP1002; heat Hind, uOttawa; expansion Goodfellow; fatigue of T800S sheet with a hole",
+            ..blank(Class::Composite)
+        },
+        Material {
+            name: "Glass epoxy G10/FR4",
+            aliases: &["g10", "fr4", "g10fr4", "garolite", "glassepoxy", "fibreglass", "fiberglass", "glassfibre"],
+            density: 1.85, e_xy: 21000.0, e_z: 10000.0, tensile_xy: 241.0, yield_xy: 241.0, tensile_z: 30.0,
+            elongation_xy: 0.0115, elongation_z: 0.003, poisson: 0.13, shear_z: Some(30.0), thermal_conductivity: 0.3, specific_heat: 977.0,
+            cte: 14e-6, warm: (130.0, 130.0), grain: Grain::Sheet, made: Made::Cut, brittle: true,
+            sources: "Acculam (crosswise, the weaker way) and Gund; stiffness, Poisson and conductivity Wikipedia FR-4; heat held NIST; shear EN 60893; through the thickness, strength taken as its shear and stiffness as carbon sheet",
+            ..blank(Class::Composite)
+        },
+        // Rubber
+        Material {
+            name: "Silicone rubber 50A",
+            aliases: &["silicone", "siliconerubber", "vmq", "silicone50a"],
+            density: 1.15, e_xy: 2.46, tensile_xy: 8.0, yield_xy: 0.86, elongation_xy: 3.7, thermal_conductivity: 0.24,
+            specific_heat: 1400.0, cte: 180e-6, strain_single: 0.5, strain_repeated: 0.15, warm: (200.0, 200.0), made: Made::Moulded,
+            sources: "TYM and Viking; stiffness from its hardness; heat held a search summary; expansion Parker; stretch Sebesan 2019",
+            ..blank(Class::Rubber)
+        },
+        Material {
+            name: "Nitrile rubber 70A",
+            aliases: &["nitrile", "nbr", "buna", "bunan", "nitrilerubber", "rubber"],
+            density: 1.24, e_xy: 5.52, tensile_xy: 14.3, yield_xy: 1.93, elongation_xy: 3.45, thermal_conductivity: 0.24,
+            specific_heat: 1950.0, cte: 112e-6, strain_single: 0.5, strain_repeated: 0.15, warm: (100.0, 100.0), made: Made::Moulded,
+            friction: 1.1,
+            sources: "Freudenberg NB702717; stiffness from its hardness; heat held NETZSCH; expansion Parker; friction MNRubber; stretch Sebesan 2019",
+            ..blank(Class::Rubber)
+        },
+        Material {
+            name: "EPDM rubber 70A",
+            aliases: &["epdm", "epdmrubber"],
+            density: 1.13, e_xy: 5.52, tensile_xy: 11.5, yield_xy: 1.93, elongation_xy: 3.8, thermal_conductivity: 0.26,
+            specific_heat: 1900.0, cte: 160e-6, strain_single: 0.5, strain_repeated: 0.15, warm: (110.0, 110.0), made: Made::Moulded,
+            friction: 0.57,
+            sources: "Freudenberg EP704808; stiffness from its hardness; conductivity NETZSCH; expansion Parker; friction MNRubber; stretch Sebesan 2019",
+            ..blank(Class::Rubber)
+        },
+        // Glass and ceramic: the strength is in bending.
+        Material {
+            name: "Glass",
+            aliases: &["glass", "floatglass", "sodalime", "sodalimeglass"],
+            density: 2.5, e_xy: 70000.0, tensile_xy: 41.0, yield_xy: 41.0, elongation_xy: 0.00059, thermal_conductivity: 0.94,
+            specific_heat: 720.0, cte: 9e-6, creep: cracks(16.0, 19.0 / 41.0), warm: (110.0, 110.0), made: Made::Cut, brittle: true,
+            sources: "annealed float glass: Pilkington ATS-129 (mean strength over a minute; 8 in 1000 break at 19 MPa); stiffness, expansion and specific heat EN 572-1 by AGC Planibel; 110 °C Continental Trade; load left on, Bedon and Amadio 2017",
+            ..blank(Class::Ceramic)
+        },
+        Material {
+            name: "Porcelain",
+            aliases: &["porcelain", "ceramic"],
+            density: 2.4, e_xy: 60000.0, tensile_xy: 40.0, yield_xy: 40.0, elongation_xy: 0.00067, thermal_conductivity: 1.4,
+            specific_heat: 825.0, cte: 5.3e-6, warm: (1000.0, 1000.0), made: Made::Moulded, brittle: true,
+            sources: "quartz porcelain, EN 60672-3 by the German ceramics association (least strength, unglazed); density, heat and 1000 °C glazed Morgan Haldenwanger C 110; Poisson as glass",
+            ..blank(Class::Ceramic)
+        },
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every row says enough for the checks to use it, and its numbers hang together.
+    #[test]
+    fn every_row_is_whole() {
+        for m in STOCK.iter() {
+            let n = m.name;
+            assert!(m.density > 0.4 && m.density < 10.0, "{n}");
+            for x in [m.e_xy, m.e_z, m.tensile_xy, m.tensile_z, m.yield_xy, m.thermal_conductivity, m.specific_heat, m.cte, m.elongation_xy, m.elongation_z, m.strain_single, m.strain_repeated] {
+                assert!(x.is_finite() && x > 0.0, "{n}: {x} in {m:?}");
+            }
+            assert!(m.yield_xy <= m.tensile_xy, "{n} yields after it breaks");
+            assert!(m.strain_repeated <= m.strain_single, "{n}");
+            assert!(m.warm.1.is_finite() && m.warm.1 <= m.warm.0, "{n}: how warm it may get");
+            assert!(!m.sources.is_empty() && !m.aliases.is_empty(), "{n}");
+            assert!(m.class != Class::Plastic || m.hdt.is_finite(), "{n}");
+            if let Some(f) = m.fatigue {
+                assert!(f.b < 0.0 && f.at(1e3) <= m.tensile_xy && f.at(1e7) < 0.65 * m.tensile_xy, "{n}: {f:?}");
+            }
+            // Stiff every way it can be pushed.
+            assert!(crate::material::invert6(&m.printed(ploceus_geom::Vec3::Z).compliance_local()).is_some_and(|c| (0..6).all(|i| c[i][i] > 0.0)), "{n}");
+        }
+    }
+
+    /// No two rows answer to one name.
+    #[test]
+    fn names_are_not_shared() {
+        let all: Vec<_> = crate::material::all().collect();
+        for m in &all {
+            for a in std::iter::once(&m.name).chain(m.aliases) {
+                assert_eq!(crate::material::lookup(a).map(|x| x.name), Some(m.name), "`{a}`");
+            }
+        }
+    }
+}

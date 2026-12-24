@@ -1,5 +1,5 @@
 design rail
-part rail {
+part rail material PLA {
   bar   = box(120, 20, h: 6)
   holes = cut hole(M4 clearance) on bar.top at [{x: -50}, {x: -30}, {x: -10}, {x: 10}, {x: 30}, {x: 50}] through
   lip   = add box(120, 4, h: 8) on bar.top at {y: -8}

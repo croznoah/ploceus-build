@@ -1,2 +1,2 @@
 design t "t"
-part a { w = worm(module: 1.5, d: 18, l: 30) }
+part a material PLA { w = worm(module: 1.5, d: 18, l: 30) }

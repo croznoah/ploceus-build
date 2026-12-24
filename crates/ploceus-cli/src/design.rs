@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn compact_studies_keep_placement_braces() {
-        let src = sketch("part a { base = box(40,40,h: 6)\n rest = add cylinder(d: 15,h: 12) on base.top at {x: 4} }");
+        let src = sketch("part a material PLA { base = box(40,40,h: 6)\n rest = add cylinder(d: 15,h: 12) on base.top at {x: 4} }");
         let m = ploceus_eval::evaluate(&src);
         assert_eq!(m.errors(), 0, "{}", ploceus_eval::digest(&m, &src, "a"));
         let part = Part { name: "a", body: m.parts[0].body.as_ref().unwrap(), reference: false, color: None, bought: false };
@@ -156,7 +156,7 @@ mod tests {
 
     #[test]
     fn occupancy_is_advisory() {
-        let m = ploceus_eval::evaluate("part p {\n  base = box(10,20,h: 30)\n}\n");
+        let m = ploceus_eval::evaluate("part p material PLA {\n  base = box(10,20,h: 30)\n}\n");
         let part = Part { name: "p", body: m.parts[0].body.as_ref().unwrap(), reference: false, color: None, bought: false };
         let obs = observations(&part);
         assert!(obs.contains("100.0%") && obs.contains("600 mm²") && obs.contains("100/100/100%") && obs.contains("50% up"), "{obs}");

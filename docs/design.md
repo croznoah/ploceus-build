@@ -147,7 +147,7 @@ design <name> "<title>"
 param <name> = <value> [in <lo>..<hi>] [@<source>] ["doc"]   // tunable, shown in Parameters panel
 let   <name> = <expr>                                        // derived value
 
-part <name> [reference] [material X] [print: …] {
+part <name> [reference] [material X] [made: machined] [print: …] {
   <feature> = <op>(…) [placement] [modifiers]                // one feature per line
 }
 

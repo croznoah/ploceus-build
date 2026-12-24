@@ -5,6 +5,6 @@ component standoff(h, af: 7) {
   bore = cut hole(M3 clearance) on body.top through
 }
 
-part standoff_10 { body = standoff(h: 10) at {x: 0} }
-part standoff_15 { body = standoff(h: 15) at {x: 12} }
-part standoff_25 { body = standoff(h: 25) at {x: 24} }
+part standoff_10 material PLA { body = standoff(h: 10) at {x: 0} }
+part standoff_15 material PLA { body = standoff(h: 15) at {x: 12} }
+part standoff_25 material PLA { body = standoff(h: 25) at {x: 24} }

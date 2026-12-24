@@ -1,5 +1,5 @@
 design spacer "Round spacer"
-part body {
+part body material PLA {
   s = cylinder(d: 20, h: 12)
   c = chamfer s.top.edges 1
   c2 = chamfer s.bottom.edges 1

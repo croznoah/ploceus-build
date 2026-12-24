@@ -1055,7 +1055,7 @@ impl ChatState {
                 status: Status::Running,
                 writing: false,
                 args: None,
-                output: Some("part body {\n  box(79, 31.8, 29) |> shell(2.0, open: top)\n  …\n}".into()),
+                output: Some("part body material PLA {\n  box(79, 31.8, 29) |> shell(2.0, open: top)\n  …\n}".into()),
                 error: false,
                 built: None,
             });

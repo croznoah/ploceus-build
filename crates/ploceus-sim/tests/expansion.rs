@@ -8,7 +8,7 @@ fn near(a: f64, b: f64, rel: f64) -> bool {
     (a - b).abs() <= rel * b.abs().max(1e-12)
 }
 
-fn fit(shaft: &str, sd: f64, hole: &str, hd: f64, intent: FitIntent) -> RoundFit {
+fn fit(shaft: &str, sd: f64, hole: &str, hd: f64, intent: FitIntent) -> RoundFit<'static> {
     RoundFit {
         name: "f".into(),
         shaft: material(shaft).unwrap(),
@@ -28,7 +28,7 @@ fn fit(shaft: &str, sd: f64, hole: &str, hd: f64, intent: FitIntent) -> RoundFit
 fn steel_in_aluminium_clearance_swing() {
     let f = fit("steel", 10.0, "aluminium", 10.02, FitIntent::Clearance { min: 0.005, max: Some(0.05) });
     let r = f.check(-40.0, 80.0);
-    let slope = 10.02 * 23e-6 - 10.0 * 12e-6;
+    let slope = 10.02 * 23.6e-6 - 10.0 * 11.1e-6;
     assert!(near(r.per_degree, slope, 1e-9));
     assert!(near(r.clearance_low, 0.02 - 60.0 * slope, 1e-9));
     assert!(near(r.clearance_high, 0.02 + 60.0 * slope, 1e-9));
@@ -39,9 +39,9 @@ fn steel_in_aluminium_clearance_swing() {
 fn pla_shaft_in_aluminium_binds_when_hot() {
     // PLA grows faster than aluminium: binds above 20 + (0.05 - 0.1) / slope.
     let f = fit("PLA", 20.0, "aluminium", 20.1, FitIntent::Clearance { min: 0.05, max: None });
-    let slope: f64 = 20.1 * 23e-6 - 20.0 * 68e-6;
+    let slope: f64 = 20.1 * 23.6e-6 - 20.0 * 68e-6;
     let t_bind: f64 = 20.0 + (0.05 - 0.1) / slope;
-    assert!((t_bind - 75.7).abs() < 0.1);
+    assert!((t_bind - 76.5).abs() < 0.1);
     let ok = f.check(-10.0, 70.0);
     assert_eq!(ok.verdict, FitVerdict::Pass);
     let r = f.check(-10.0, 90.0);
@@ -49,7 +49,7 @@ fn pla_shaft_in_aluminium_binds_when_hot() {
     assert!(near(r.binds_from_c.unwrap(), t_bind, 1e-9));
     let text = r.lines.join("\n");
     eprintln!("{text}");
-    assert!(text.contains("too tight above 76 °C") && text.contains("grows into the aluminium hole"), "{text}");
+    assert!(text.contains("too tight above 76 °C") && text.contains("grows into the Aluminium 6061-T6 hole"), "{text}");
     // The fix opens the hole just enough.
     let grow = 0.05 - r.clearance_high;
     assert!(text.contains(&format!("to {:.3} mm", 20.1 + grow)), "{text}");
@@ -64,24 +64,24 @@ fn press_fit_pressure_holding_force_and_split_hub() {
     let mut f = fit("steel", 5.0, "PLA", 4.9, FitIntent::Press { min: 0.02, max: None });
     f.hub_d = Some(12.0);
     f.length = Some(8.0);
-    f.hub_yield_mpa = Some(50.0);
+    f.hub_yield_mpa = Some(45.0);
     let r = f.check(20.0, 20.0);
     // Lamé by hand.
     let k = (144.0 + 25.0) / (144.0 - 25.0);
-    let p = 0.1 / (5.0 * ((k + 0.36) / 3500.0 + (1.0 - 0.29) / 200_000.0));
+    let p = 0.1 / (5.0 * ((k + 0.35) / 3000.0 + (1.0 - 0.3) / 210_000.0));
     assert!(near(r.pressure_mpa.unwrap().1, p, 1e-9), "{:?} vs {p}", r.pressure_mpa);
     assert!(near(r.hoop_mpa.unwrap(), p * k, 1e-9));
     assert!(near(r.hold_n.unwrap().1, 0.3 * p * std::f64::consts::PI * 5.0 * 8.0, 1e-9));
-    // 39 MPa on the bore puts 55 MPa of hoop stress into PLA: it splits.
+    // 34 MPa on the bore puts 48 MPa of hoop stress into PLA: it splits.
     assert_eq!(r.verdict, FitVerdict::Binds);
     let text = r.lines.join("\n");
     eprintln!("{text}");
-    assert!(text.contains("the hub splits") && text.contains(&format!("at most {:.3} mm interference", 0.1 * 50.0 / (p * k))), "{text}");
-    // A gentler fit holds and lets go only when hot: interference falls 2.73e-4 mm/°C.
+    assert!(text.contains("the hub splits") && text.contains(&format!("at most {:.3} mm interference", 0.1 * 45.0 / (p * k))), "{text}");
+    // A gentler fit holds and lets go only when hot: interference falls 2.82e-4 mm/°C.
     let mut g = fit("steel", 5.0, "PLA", 4.96, FitIntent::Press { min: 0.02, max: None });
     g.hub_d = Some(12.0);
     let r = g.check(-20.0, 140.0);
-    let t_loose = 20.0 + (0.04 - 0.02) / (5.0 * 12e-6 - 4.96 * 68e-6) * -1.0;
+    let t_loose = 20.0 + (0.04 - 0.02) / (5.0 * 11.1e-6 - 4.96 * 68e-6) * -1.0;
     assert_eq!(r.verdict, FitVerdict::Loosens);
     assert!(near(r.loosens_from_c.unwrap(), t_loose, 1e-6), "{:?} vs {t_loose}", r.loosens_from_c);
 }
@@ -97,13 +97,13 @@ fn a_swing_wider_than_the_window_has_no_hole_size() {
 #[test]
 fn bracket_on_a_rail() {
     // 300 mm PLA bracket on an aluminium rail, fixed at both ends with 0.2 mm of play,
-    // 20 to 70 °C: ΔL = 300 (68 - 23) e-6 · 50 = 0.675 mm.
+    // 20 to 70 °C: ΔL = 300 (68 - 23.6) e-6 · 50 = 0.666 mm.
     let pla = material("PLA").unwrap();
     let al = material("aluminium").unwrap();
     let r = span("rail", 300.0, pla, al, 20.0, 20.0, 70.0, 0.2);
-    assert!(near(r.mismatch, 0.675, 1e-9));
+    assert!(near(r.mismatch, 0.666, 1e-9));
     assert!(!r.ok);
-    assert!(near(r.stress_mpa, 0.475 / 300.0 * 3500.0, 1e-9));
+    assert!(near(r.stress_mpa, 0.466 / 300.0 * 3000.0, 1e-9));
     assert!(r.line.contains("slot the holes"), "{}", r.line);
     assert!(span("rail", 300.0, pla, al, 20.0, 20.0, 70.0, 0.7).ok);
 }

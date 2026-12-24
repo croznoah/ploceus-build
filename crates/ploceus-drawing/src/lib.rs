@@ -1765,7 +1765,7 @@ mod tests {
 
     #[test]
     fn a_cylinder_seen_from_the_side_has_its_outline() {
-        let (m, i) = part("part rod {\n  r = cylinder(d: 10, h: 20)\n}\n");
+        let (m, i) = part("part rod material PLA {\n  r = cylinder(d: 10, h: 20)\n}\n");
         let prep = Prep::new(m.parts[i].body.as_ref().unwrap());
         let p = project(&prep, ViewKind::Front, true);
         // Top and bottom edges, and the two silhouette lines at x = ±5.
@@ -1783,7 +1783,7 @@ mod tests {
     #[test]
     fn countersinks_counterbores_and_blind_holes() {
         let (m, i) = part(
-            "part p {\n  b = box(60, 30, h: 10)\n  c = cut hole(M3 countersunk) on b.top at {x: -20, y: 0} through\n  d = cut hole(M3 counterbore) on b.top at {x: 0, y: 0} through\n  e = cut hole(M3 tap, depth: 6) on b.top at {x: 20, y: 0}\n}\n",
+            "part p material PLA {\n  b = box(60, 30, h: 10)\n  c = cut hole(M3 countersunk) on b.top at {x: -20, y: 0} through\n  d = cut hole(M3 counterbore) on b.top at {x: 0, y: 0} through\n  e = cut hole(M3 tap, depth: 6) on b.top at {x: 20, y: 0}\n}\n",
         );
         let prep = Prep::new(m.parts[i].body.as_ref().unwrap());
         let mut r = rounds(&prep, Some(&m.parts[i]));

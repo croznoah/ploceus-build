@@ -118,11 +118,12 @@ pub(super) fn show(ui: &mut Ui, at: &Place, sim: &mut Sim, t: &Theme, frame: &Fr
         let out = egui::ScrollArea::vertical().id_salt(("checks-scroll", page)).auto_shrink([false, false]).show(&mut c, |ui| {
             egui::Frame::NONE.inner_margin(egui::Margin::symmetric(PAD as i8, 0)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                if !frame.valid && !sim.historical() {
+                // (A missing material has a row of its own, on the list.)
+                if !frame.valid && !sim.historical() && (page != Page::List || frame.build.diags.iter().any(|d| d.error && d.code != "E0622")) {
                     broken(ui, t, frame.build);
                 }
                 match page {
-                    Page::List => list(ui, t, sim, frame),
+                    Page::List => list(ui, t, sim, frame, actions),
                     Page::Group(Group::Strength) => strength::show(ui, t, sim, frame, log, actions),
                     Page::Group(g) => other(ui, t, sim, frame, g, log, actions),
                 }
@@ -343,13 +344,32 @@ pub(super) fn mark(s: Status) -> &'static str {
     }
 }
 
-fn list(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>) {
+fn list(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, actions: &mut Actions) {
     let of = |f: fn(Status) -> bool| frame.summary.groups.iter().filter(|a| f(a.status)).collect::<Vec<_>>();
     let trouble = of(Status::trouble);
     let fine = of(|s| matches!(s, Status::Pass | Status::Measured));
     let rest = of(|s| s == Status::NotTested);
     let mut open = None;
     ui.add_space(6.);
+    // Without a material there is nothing to weigh or load: ask for it, before the answers.
+    let bare: Vec<_> = frame.build.parts.iter().filter(|p| p.ours && p.of.is_none()).map(|p| p.name).collect();
+    if let Some(first) = bare.first() {
+        ui.add_space(8.);
+        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 52.), Sense::click());
+        let lit = widgets::hover_css(ui, &resp);
+        let p = ui.painter();
+        p.rect_filled(r, 12., t.warn_bg);
+        icons::paint(p, icons::BOX, r.left_center() + vec2(22., 0.), 15., t.warn);
+        icons::paint(p, icons::CHEVRON_RIGHT, r.right_center() + vec2(-15. + 2. * lit, 0.), 13., t.warn);
+        let of = if bare.len() == 1 { runs::pretty(first) } else { format!("{} parts", bare.len()) };
+        widgets::put(p, r.left_center() + vec2(41., -9.), Align2::LEFT_CENTER, widgets::galley_elide(ui, &format!("{of}: no material"), sans(13., 600), t.text, r.width() - 70.));
+        widgets::put(p, r.left_center() + vec2(41., 9.), Align2::LEFT_CENTER, widgets::galley(ui, "Ask the agent to choose one", sans(12.5, 400), t.text2));
+        if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            let names: Vec<String> = bare.iter().map(|n| format!("`{n}`")).collect();
+            actions.ask = Some(format!("Choose a material for {}, and how each is made. Ask me if it depends on how I will use it.", names.join(", ")));
+        }
+        ui.add_space(10.);
+    }
     for (name, some) in [("Needs attention", &trouble), ("Results", &fine)] {
         if some.is_empty() {
             continue;
@@ -512,6 +532,9 @@ fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, log
         places(ui, t, sim, "Needs support", "Area", &spots);
         ui.add_space(8.);
     }
+    if g == Group::Making {
+        making(ui, t, sim, b, &spots);
+    }
     match (sim.source.clone(), g) {
         (Some(Source::Wear(l)), Group::Fatigue) if !spots.is_empty() => {
             let times = answers::figures(l.cycles);
@@ -597,7 +620,9 @@ fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, log
         forms::push_test(ui, t, sim, b, actions);
         ui.add_space(14.);
     }
-    warnings(ui, t, sim, b, a);
+    if g != Group::Making {
+        warnings(ui, t, sim, b, a);
+    }
     if section(ui, t, icons::BOOK_OPEN, "Build details", None, sim.build_open) {
         sim.build_open = !sim.build_open;
     }
@@ -606,6 +631,50 @@ fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, log
         build_notes(ui, t, frame, log);
         ui.add_space(12.);
     });
+}
+
+/// A sentence of the engine with its names as words: "`bosses.side(+x)`" → "bosses side +x".
+fn spoken(s: &str) -> String {
+    let words = |(i, x): (usize, &str)| if i % 2 == 1 { x.replace(['.', '_', '('], " ").replace(')', "") } else { x.to_string() };
+    runs::pretty(&s.split('`').enumerate().map(words).collect::<String>())
+}
+
+/// How the parts are made: each on a card, what is wrong with them as places to go to, what to do
+/// about the one picked, and what is fine as it is.
+fn making(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, spots: &[Spot]) {
+    let title = |m: &ploceus_eval::making::Making| crate::model_view::menu::made_title(m.made).to_string();
+    let lines: Vec<(String, String)> = match b.makings.as_slice() {
+        [m] => vec![("Made".into(), title(m)), ("Of".into(), m.material.into())],
+        many => many.iter().map(|m| (runs::pretty(&m.part), title(m))).collect(),
+    };
+    cards(ui, t, &lines);
+    ui.add_space(14.);
+    if !spots.is_empty() {
+        rule(ui, t);
+        ui.add_space(9.);
+        places(ui, t, sim, "To change", if b.makings.len() > 1 { "Part" } else { "" }, spots);
+        ui.add_space(6.);
+        if let Some((_, f)) = answers::unmade(b).get(sim.spot) {
+            let r = ui.available_rect_before_wrap();
+            let w = r.width() - 24.;
+            let says = widgets::galley_lh(ui, &spoken(&f.says), sans(12.5, 500), t.text, w, 17., 5);
+            let fix = widgets::galley_lh(ui, &spoken(&f.fix), sans(12.5, 400), t.text2, w, 17., 5);
+            let (r, _) = ui.allocate_exact_size(vec2(r.width(), says.size().y + fix.size().y + 28.), Sense::hover());
+            tile(ui.painter(), t, r, 12., 0.);
+            let y = says.size().y;
+            widgets::put(ui.painter(), r.min + vec2(12., 11.), Align2::LEFT_TOP, says);
+            widgets::put(ui.painter(), r.min + vec2(12., 17. + y), Align2::LEFT_TOP, fix);
+        }
+        ui.add_space(14.);
+    }
+    // Of the part the picked one is on.
+    let on = answers::unmade(b).get(sim.spot).map(|x| x.0).or(b.makings.first().filter(|_| b.makings.len() == 1));
+    if let Some(m) = on.filter(|m| !m.good.is_empty()) {
+        let good: Vec<String> = m.good.iter().map(|g| runs::pretty(g)).collect();
+        let title = if b.makings.len() > 1 { format!("Fine on the {}", m.part.replace('_', " ")) } else { "Fine as it is".into() };
+        tags(ui, t, &title, &good);
+        ui.add_space(14.);
+    }
 }
 
 /// Whether the heat page shows where the heat ends up, or how it gets there.
@@ -739,7 +808,7 @@ fn figures_of(b: &Build, reads: &[Read], a: &Answer, part: Option<&str>) -> Vec<
     of.truncate(2);
     if of.is_empty() && a.group == Group::Size {
         let made: Vec<_> = b.parts.iter().filter(|p| !p.reference).collect();
-        let grams: f64 = b.prints.iter().filter_map(|p| p.estimate.as_ref()).map(|e| e.solid).sum();
+        let grams = b.grams();
         let mut add = |label: &str, value: f64, unit: &str| of.push((false, Stat { label: label.into(), value: value as f32, unit: unit.into(), sub: "No limit set".into(), bad: false }));
         if grams > 0. {
             add("Weight, solid", grams, "g");

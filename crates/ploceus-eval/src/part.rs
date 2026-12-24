@@ -330,10 +330,12 @@ impl Ev {
                     }
                     return crate::sculpt::apply(pm, name, sc, f.span).map_err(|e| (summary, e));
                 }
-                let notes = crate::text::notes(&sh, &format!("{}.{name}", pm.name), shape.span);
+                let notes = crate::text::notes(&sh, &format!("{}.{name}", pm.name), shape.span, crate::material::is_printed(pm));
                 self.diags.extend(notes);
                 self.diags.extend(crate::import::notes(&sh, &format!("{}.{name}", pm.name), shape.span));
-                self.diags.extend(crate::texture::notes(&sh, &format!("{}.{name}", pm.name), shape.span));
+                if crate::material::is_printed(pm) {
+                    self.diags.extend(crate::texture::notes(&sh, &format!("{}.{name}", pm.name), shape.span));
+                }
                 let r = self.build_feature(pm, name, *mode, &sh, clauses, f.span);
                 match r {
                     Ok(extra) => Ok(format!("{summary}{extra}")),
@@ -911,7 +913,7 @@ impl Ev {
         }
 
         // A fit hole (`hole(d: 8, fit: slide)`) is cut for the way it lies on the bed.
-        let (fitted, fit_note) = crate::printing::fits::orient(sh, frames.first().map(|f| f.0.z), &pm.name, pm.material.as_deref());
+        let (fitted, fit_note) = crate::printing::fits::orient(sh, frames.first().map(|f| f.0.z), pm);
         let sh = fitted.as_ref().unwrap_or(sh);
         let flipped = |start: &Frame, len: f64| Frame { origin: start.origin + start.z * len, x: start.x, y: -start.y, z: -start.z };
         // Which way is up when this part is printed (for holes printed sideways).

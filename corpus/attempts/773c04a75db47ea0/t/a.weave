@@ -1,6 +1,6 @@
 design a "t"
 let nv = [0, -cos(25), sin(25)]
-part p {
+part p material PLA {
   b = polygon([0, 0], [100, 0], [100, 20], [0, 60], h: 3) at {x: 0, y: 0, z: 50} along nv
   r = add polygon([0, 0], [100, 0], [100, 5], h: 8) at {x: 0, y: 0, z: 50} along nv
 }

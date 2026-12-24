@@ -326,18 +326,26 @@ fn assumptions(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, index: 
             sim.hide_held = !sim.hide_held;
         }
     }
-    let print = b.prints.iter().find(|p| p.part == part);
-    if let Some(p) = print {
+    if let Some(p) = b.part(part) {
+        let print = b.prints.iter().find(|p| p.part == part);
+        let (said, ink) = match (p.of, print) {
+            (Some(_), Some(p)) => (format!("{}, {}", p.material, answers::lies(p)), t.text),
+            (Some(of), None) => (format!("{}, {}", of.row.name, answers::lower(crate::model_view::menu::made_title(of.made))), t.text),
+            _ => ("Not set".into(), t.warn),
+        };
         let (r, from) = fact_line(ui, t, Some(icons::BOX), "Material");
-        let g = widgets::galley_elide(ui, &format!("{}, {}", p.material, answers::lies(p)), sans(13., 560), t.text, r.right() - from - 14.);
+        let g = widgets::galley_elide(ui, &said, sans(13., 560), ink, r.right() - from - 14.);
         let at = Align2::RIGHT_CENTER.anchor_size(r.right_center(), g.size());
-        let resp = ui.interact(at.expand2(vec2(4., 5.)), ui.scope_id().with("printed-in"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-        let lit = widgets::hover_css(ui, &resp);
-        ui.painter().rect_filled(at.expand2(vec2(5., 4.)), 7., alpha(t.bg2, lit));
-        widgets::put(ui.painter(), r.right_center(), Align2::RIGHT_CENTER, g);
-        if resp.on_hover_text("Change the material and how it prints").clicked() {
-            actions.printer = Some(part.into());
+        // (How it prints is set with the printer.)
+        if print.is_some() {
+            let resp = ui.interact(at.expand2(vec2(4., 5.)), ui.scope_id().with("printed-in"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+            let lit = widgets::hover_css(ui, &resp);
+            ui.painter().rect_filled(at.expand2(vec2(5., 4.)), 7., alpha(t.bg2, lit));
+            if resp.on_hover_text("Change how it prints").clicked() {
+                actions.printer = Some(part.into());
+            }
         }
+        widgets::put(ui.painter(), r.right_center(), Align2::RIGHT_CENTER, g);
     }
     let stiff = b.analysis.as_ref().and_then(|m| ploceus_eval::sim::fea::stiffness(m, part));
     if let Some(a) = found.and_then(|s| s.answer.as_ref()) {

@@ -37,14 +37,14 @@ fn length() -> f64 {
 
 #[test]
 fn equal_circles_along_a_bent_path_are_a_sweep() {
-    let m = clean(&format!("part p {{\n  tube = loft(circle(d: 20), circle(d: 20), along: {PATH})\n}}\n"));
+    let m = clean(&format!("part p material PLA {{\n  tube = loft(circle(d: 20), circle(d: 20), along: {PATH})\n}}\n"));
     let want = PI * 100.0 * length();
     assert!((volume(&m) - want).abs() < 1e-5 * want, "{} != {want}", volume(&m));
 }
 
 #[test]
 fn a_circle_shrinking_along_the_path() {
-    let m = clean(&format!("part p {{\n  horn = loft(circle(d: 20), circle(d: 10), along: {PATH})\n}}\n"));
+    let m = clean(&format!("part p material PLA {{\n  horn = loft(circle(d: 20), circle(d: 10), along: {PATH})\n}}\n"));
     let want = PI * length() * (100.0 + 50.0 + 25.0) / 3.0;
     assert!((volume(&m) - want).abs() < 1e-5 * want, "{} != {want}", volume(&m));
     // The ends: the bottom flat on the face (normal -z) at the origin, the top square to the
@@ -65,25 +65,25 @@ fn a_circle_shrinking_along_the_path() {
 #[test]
 fn outlines_placed_along_the_path() {
     // Square to round to hex, smooth through all three, the middle one at 30 mm along.
-    clean(&format!("part p {{\n  grip = loft(rect(20, 14, r: 3), circle(d: 16), hex(af: 12), along: {PATH}, at: [0, 30, {}])\n}}\n", length()));
+    clean(&format!("part p material PLA {{\n  grip = loft(rect(20, 14, r: 3), circle(d: 16), hex(af: 12), along: {PATH}, at: [0, 30, {}])\n}}\n", length()));
     // A square standing part way along, the rest of the path unused.
-    let m = clean("part p {\n  neck = loft(circle(d: 20), rect(10, 10), along: path([0, 0, 0], [0, 0, 30], [30, 0, 60], [30, 0, 90], r: 12), at: [0, 50])\n}\n");
+    let m = clean("part p material PLA {\n  neck = loft(circle(d: 20), rect(10, 10), along: path([0, 0, 0], [0, 0, 30], [30, 0, 60], [30, 0, 90], r: 12), at: [0, 50])\n}\n");
     assert!(volume(&m) > 50.0 * 100.0 && volume(&m) < 50.0 * PI * 100.0);
 }
 
 #[test]
 fn lofts_along_paths_that_cannot_be() {
-    fails_with(&format!("part p {{\n  t = loft(circle(d: 20), circle(d: 10), along: {PATH}, h: 30)\n}}\n"), "E0575", "not `h:`");
-    fails_with(&format!("part p {{\n  t = loft(circle(d: 20), circle(d: 10), along: {PATH}, at: [20, 10])\n}}\n"), "E0575", "must go up");
-    fails_with(&format!("part p {{\n  t = loft(circle(d: 20), circle(d: 10), along: {PATH}, at: [0, 500])\n}}\n"), "E0575", "its length");
-    fails_with("part p {\n  t = loft(circle(d: 50), circle(d: 10), along: path([0, 0, 0], [0, 0, 40], [40, 0, 40], r: 10))\n}\n", "E0520", "bends tighter");
+    fails_with(&format!("part p material PLA {{\n  t = loft(circle(d: 20), circle(d: 10), along: {PATH}, h: 30)\n}}\n"), "E0575", "not `h:`");
+    fails_with(&format!("part p material PLA {{\n  t = loft(circle(d: 20), circle(d: 10), along: {PATH}, at: [20, 10])\n}}\n"), "E0575", "must go up");
+    fails_with(&format!("part p material PLA {{\n  t = loft(circle(d: 20), circle(d: 10), along: {PATH}, at: [0, 500])\n}}\n"), "E0575", "its length");
+    fails_with("part p material PLA {\n  t = loft(circle(d: 50), circle(d: 10), along: path([0, 0, 0], [0, 0, 40], [40, 0, 40], r: 10))\n}\n", "E0520", "bends tighter");
 }
 
 /// A rail the outline reaches all along: equal circles with a straight rail leaning out
 /// from radius 10 to 15 make the frustum, pi h (r0^2 + r0 r1 + r1^2) / 3.
 #[test]
 fn a_rail_makes_a_frustum_of_equal_circles() {
-    let m = clean("part p {\n  cone = loft(circle(d: 20), circle(d: 20), h: 40, rail: path([10, 0, 0], [15, 0, 40]))\n}\n");
+    let m = clean("part p material PLA {\n  cone = loft(circle(d: 20), circle(d: 20), h: 40, rail: path([10, 0, 0], [15, 0, 40]))\n}\n");
     let want = PI * 40.0 * (100.0 + 150.0 + 225.0) / 3.0;
     assert!((volume(&m) - want).abs() < 1e-5 * want, "{} != {want}", volume(&m));
     let s = &m.parts[0].features[0].summary;
@@ -93,7 +93,7 @@ fn a_rail_makes_a_frustum_of_equal_circles() {
 /// A bottle whose shoulder follows a curved rail: the rail lies on the side all along.
 #[test]
 fn a_rail_lies_on_the_side() {
-    let m = clean("part p {\n  bottle = loft(circle(d: 30), rect(20, 20, r: 4), h: 60, rail: path([15, 0, 0], [18, 0, 25], [10, 0, 60], smooth: true))\n}\n");
+    let m = clean("part p material PLA {\n  bottle = loft(circle(d: 30), rect(20, 20, r: 4), h: 60, rail: path([15, 0, 0], [18, 0, 25], [10, 0, 60], smooth: true))\n}\n");
     let b = m.parts[0].body.as_ref().unwrap();
     let rail = ploceus_geom::SplineCurve::interpolate(&[ploceus_geom::v3(15.0, 0.0, 0.0), ploceus_geom::v3(18.0, 0.0, 25.0), ploceus_geom::v3(10.0, 0.0, 60.0)], false);
     let sides: Vec<FaceId> = (0..b.faces.len()).map(|i| FaceId(i as u32)).filter(|&f| b.faces[f.ix()].tag.role != "top" && b.faces[f.ix()].tag.role != "bottom").collect();
@@ -113,14 +113,14 @@ fn a_rail_lies_on_the_side() {
 
 #[test]
 fn rails_that_cannot_be() {
-    fails_with("part p {\n  t = loft(circle(d: 20), circle(d: 20), h: 60, rail: path([10, 0, 0], [10, 0, 20]))\n}\n", "E0520", "rail");
-    fails_with("part p {\n  t = loft(circle(d: 20), circle(d: 20), at: [[0, 0, 0], [5, 0, 30]], rail: path([10, 0, 0], [10, 0, 30]))\n}\n", "E0575", "heights");
+    fails_with("part p material PLA {\n  t = loft(circle(d: 20), circle(d: 20), h: 60, rail: path([10, 0, 0], [10, 0, 20]))\n}\n", "E0520", "rail");
+    fails_with("part p material PLA {\n  t = loft(circle(d: 20), circle(d: 20), at: [[0, 0, 0], [5, 0, 30]], rail: path([10, 0, 0], [10, 0, 30]))\n}\n", "E0575", "heights");
 }
 
 #[test]
 fn refusals_whose_fix_builds() {
     // Distances that do not go up: the fix gives one per outline, and it builds.
-    let src = "part p {\n  body = loft(circle(d: 20), rect(10, 10), along: path([0, 0, 0], [0, 0, 40], [40, 0, 40], r: 20), at: [-5, 60])\n}\n";
+    let src = "part p material PLA {\n  body = loft(circle(d: 20), rect(10, 10), along: path([0, 0, 0], [0, 0, 40], [40, 0, 40], r: 20), at: [-5, 60])\n}\n";
     fails_with(src, "E0575", "must go up");
     let m = evaluate(src);
     let r = rendered(&m, src);
@@ -129,7 +129,7 @@ fn refusals_whose_fix_builds() {
     clean(&src.replace("at: [-5, 60]", at));
     // One rail per loft: a second is named as such.
     fails_with(
-        "part p {\n  body = loft(circle(d: 40), circle(d: 20), h: 80, rail: path([20, 0, 0], [26, 0, 30], [10, 0, 80], smooth: true), rail: path([-20, 0, 0], [-26, 0, 30], [-10, 0, 80], smooth: true))\n}\n",
+        "part p material PLA {\n  body = loft(circle(d: 40), circle(d: 20), h: 80, rail: path([20, 0, 0], [26, 0, 30], [10, 0, 80], smooth: true), rail: path([-20, 0, 0], [-26, 0, 30], [-10, 0, 80], smooth: true))\n}\n",
         "E0321",
         "takes `rail:` once",
     );

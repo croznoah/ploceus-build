@@ -1088,7 +1088,7 @@ mod tests {
 
     #[test]
     fn a_feature_is_measured_whole() {
-        let src = "part plate {\n  body = box(40, 20, h: 5)\n  holes = cut hole(d: 4) on body.top at [{x: -10}, {x: 10}] through\n}\n";
+        let src = "part plate material PLA {\n  body = box(40, 20, h: 5)\n  holes = cut hole(d: 4) on body.top at [{x: -10}, {x: 10}] through\n}\n";
         let b = crate::real::build(src, std::path::Path::new("measure.weave"));
         assert_eq!(b.errors, 0, "{}", b.digest);
         let p = b.part("plate").unwrap();

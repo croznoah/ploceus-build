@@ -1,6 +1,6 @@
 design bracket
 // Same 50 x 30 x 30 envelope; thicker base/wall and a big inner fillet stiffen the corner.
-part bracket {
+part bracket material PLA {
   base = box(50, 30, h: 4)
   wall = add box(50, 4, h: 26) on base.top at {y: 13}
   rib  = fillet edges(base.top, wall.side(-y)) 8

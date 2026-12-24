@@ -37,20 +37,20 @@ param d = 60
 param h = 30
 let ay = d/2 + 7          // hinge axis: 7 mm behind the back wall
 let az = h + 1.5          // level with the middle of the lid
-part box {
+part box material PETG {
   body = box(w, d, h)
   hollow = shell body.top 2
   knuckles = add cylinder(d: 7, h: 12) at [{x: -w/2 + 4, y: ay, z: az}, {x: w/2 - 16, y: ay, z: az}] along +x
   arms = add box(12, 7, h: 2) at [{x: -w/2 + 10, y: d/2 + 3.5, z: h - 2}, {x: w/2 - 10, y: d/2 + 3.5, z: h - 2}]
   bore = cut hole(d: 3.4, depth: w) at {x: -w/2, y: ay, z: az} along +x
 }
-part lid {
+part lid material PETG {
   plate = box(w, d, h: 3) on box.body.top
   knuckle = add cylinder(d: 7, h: 40) at {x: -20, y: ay, z: az} along +x
   arm = add box(40, 7.5, h: 3) at {x: 0, y: d/2 + 3.25, z: h}
   bore = cut hole(d: 3.4, depth: w) at {x: -w/2, y: ay, z: az} along +x
 }
-part pin {
+part pin material steel {
   body = cylinder(d: 3, h: w - 8) at {x: -w/2 + 4, y: ay, z: az} along +x
 }
 assembly {
@@ -257,7 +257,7 @@ Each box knuckle is held by a web from the bed to its top (no thin slot between 
 part meter reference {
   body = rounded_box(75, 30, h: 150, r: 4) at {x: 0, y: 0, z: 10}
 }
-part holder {
+part holder material PETG {
   base = box(90, 50, h: 40)
   slot = cut fit(meter, 0.4)      // the meter, 0.4 mm bigger all round, where it is
 }
@@ -271,7 +271,7 @@ part holder {
 part board reference {
   body = import("pi4.step")                     // the maker's model, next to the design
 }
-part case {
+part case material PETG {
   base = box(95, 66, 3) at {x: 42.5, y: 28, z: -3}
   gap = cut fit(board, 0.5)
 }
@@ -282,13 +282,13 @@ part case {
 An assembly (a file of several solids) comes in as parts, one for each solid, with `include`:
 
 ```
-include "gripper.step" as grip at {z: 40}       // grip_base, grip_jaw_1, grip_jaw_2, …
+include "gripper.step" as grip material al6061 at {z: 40}       // grip_base, grip_jaw_1, grip_jaw_2, …
 assembly {
   grip_jaw_1 slide +x at {x: 0, y: 0, z: 52} range [0, 12]
 }
 ```
 
-Each part has the name and colour the file gives it (copies numbered `_1`, `_2`), where the file puts it; the build's digest lists them. They are parts like any other: joints move them, other parts sit on them and are checked against them. How they fit each other is taken from the file (N0309): exact-size bolts in holes are not reported as locked. To change one, write it as a part of its own instead: `part jaw { body = import("gripper.step", solid: 2) … }`, its number from the digest (`solid 2 of 7`), then `cut`, `add` and the rest. A plain `import("gripper.step")` of such a file is all of it as one shape, for a bought thing that only takes up room; its solids touch, so expect E0598 where they run into each other.
+Each part has the name and colour the file gives it (copies numbered `_1`, `_2`), where the file puts it, and the material written here (or write `reference` for a bought thing); the build's digest lists them. They are parts like any other: joints move them, other parts sit on them and are checked against them. How they fit each other is taken from the file (N0309): exact-size bolts in holes are not reported as locked. To change one, write it as a part of its own instead: `part jaw material PETG { body = import("gripper.step", solid: 2) … }`, its number from the digest (`solid 2 of 7`), then `cut`, `add` and the rest. A plain `import("gripper.step")` of such a file is all of it as one shape, for a bought thing that only takes up room; its solids touch, so expect E0598 where they run into each other.
 
 # Hardware and the bill of materials
 

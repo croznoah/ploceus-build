@@ -39,7 +39,7 @@ fn corpus(path: &str) -> Model {
 /// removes exactly the corner section swept up to the cylinder.
 #[test]
 fn a_rib_fillet_ends_on_a_round_body() {
-    let src = "part p {\n  body = cylinder(d: 40, h: 30)\n  rib = add box(6, 20, h: 10) at {x: 0, y: -25, z: 10}\n  r = fillet edges(rib.top, rib.side(+x)) 1.5\n}\n";
+    let src = "part p material PLA {\n  body = cylinder(d: 40, h: 30)\n  rib = add box(6, 20, h: 10) at {x: 0, y: -25, z: 10}\n  r = fillet edges(rib.top, rib.side(+x)) 1.5\n}\n";
     let m = evaluate(src);
     clean(&m);
     let r = 1.5;
@@ -54,7 +54,7 @@ fn a_rib_fillet_ends_on_a_round_body() {
 /// on the cylinder.
 #[test]
 fn a_rib_rounded_all_round_ends_on_a_round_body() {
-    let src = "part p {\n  body = cylinder(d: 40, h: 30)\n  rib = add box(6, 20, h: 10) at {x: 0, y: -25, z: 10}\n  r = fillet edges(rib.top, rib) 1.5\n}\n";
+    let src = "part p material PLA {\n  body = cylinder(d: 40, h: 30)\n  rib = add box(6, 20, h: 10) at {x: 0, y: -25, z: 10}\n  r = fillet edges(rib.top, rib) 1.5\n}\n";
     let m = evaluate(src);
     clean(&m);
     assert!(volume(&m, "p") < PI * 400.0 * 30.0 + 6.0 * 10.0 * 20.0);
@@ -64,7 +64,7 @@ fn a_rib_rounded_all_round_ends_on_a_round_body() {
 /// walls, cut with no run-on.
 #[test]
 fn a_ledge_fillet_ends_in_a_rounded_corner() {
-    let src = "part p {\n  body = rounded_box(60, 40, h: 40, r: 6)\n  ledge = add box(60, 15, h: 10) at {x: 0, y: -25, z: 0}\n  r = fillet edges(ledge.top, ledge) 2\n}\n";
+    let src = "part p material PLA {\n  body = rounded_box(60, 40, h: 40, r: 6)\n  ledge = add box(60, 15, h: 10) at {x: 0, y: -25, z: 0}\n  r = fillet edges(ledge.top, ledge) 2\n}\n";
     let m = evaluate(src);
     clean(&m);
 }
@@ -74,7 +74,7 @@ fn a_ledge_fillet_ends_in_a_rounded_corner() {
 /// they touch). Pappus for the corners: the removed section has area (1 - pi/4) r^2.
 #[test]
 fn a_dish_rim_rounds_inside_and_out() {
-    let src = "part d {\n  body = rounded_box(44, 44, h: 20, r: 8) at {x: 82.5, y: -27.5, z: 14}\n  hollow = shell body.top 2\n  rim = fillet body.top.edges 0.8\n}\n";
+    let src = "part d material PLA {\n  body = rounded_box(44, 44, h: 20, r: 8) at {x: 82.5, y: -27.5, z: 14}\n  hollow = shell body.top 2\n  rim = fillet body.top.edges 0.8\n}\n";
     let m = evaluate(src);
     clean(&m);
     let rr = |w: f64, r: f64| w * w - (4.0 - PI) * r * r;
@@ -89,7 +89,7 @@ fn a_dish_rim_rounds_inside_and_out() {
 /// side: those faces only touch there.
 #[test]
 fn a_foot_fillet_runs_on_into_a_tangent_ear_round() {
-    let src = "part p {\n  body = rounded_box(75, 55, h: 18, r: 5)\n  ears = add box(20, 4, h: 14) on body.side(+x, -x) at {z: 2}\n  ear_r = fillet ears.edges(along: z) 4\n  base_r = fillet edges(body.bottom, body) 2\n}\n";
+    let src = "part p material PLA {\n  body = rounded_box(75, 55, h: 18, r: 5)\n  ears = add box(20, 4, h: 14) on body.side(+x, -x) at {z: 2}\n  ear_r = fillet ears.edges(along: z) 4\n  base_r = fillet edges(body.bottom, body) 2\n}\n";
     let m = evaluate(src);
     clean(&m);
 }
@@ -136,7 +136,7 @@ fn integral_round(c: f64, h: f64, f: impl Fn(f64) -> f64) -> f64 {
 /// (a flat cap there left a notch the checks did not see, 0.44 mm³ short).
 #[test]
 fn a_foot_fillet_fills_up_to_a_round_boss() {
-    let src = "part p {\n  base = box(80, 60, h: 5)\n  boss = add cylinder(d: 16, h: 25) at {z: 5}\n  gus = add box(4, 25, h: 15) at {x: 0, y: -15, z: 5}\n  r = fillet edges(gus.side(+x), base) 3\n}\n";
+    let src = "part p material PLA {\n  base = box(80, 60, h: 5)\n  boss = add cylinder(d: 16, h: 25) at {z: 5}\n  gus = add box(4, 25, h: 15) at {x: 0, y: -15, z: 5}\n  r = fillet edges(gus.side(+x), base) 3\n}\n";
     let m = evaluate(src);
     clean(&m);
     let plain = evaluate(&src.replace("  r = fillet edges(gus.side(+x), base) 3\n", ""));
@@ -149,7 +149,7 @@ fn a_foot_fillet_fills_up_to_a_round_boss() {
 /// (flat caps left a step 0.03 mm³ the checks did not see).
 #[test]
 fn a_tab_fillet_ends_on_the_bore_it_spans() {
-    let src = "part p {\n  body = box(60, 40, h: 30)\n  hole = cut cylinder(d: 20, h: 30) at {x: 0, y: 0, z: 0}\n  tab = add box(30, 6, h: 30) at {x: -15, y: 0, z: 0}\n  r = fillet edges(tab.top, tab) 1\n}\n";
+    let src = "part p material PLA {\n  body = box(60, 40, h: 30)\n  hole = cut cylinder(d: 20, h: 30) at {x: 0, y: 0, z: 0}\n  tab = add box(30, 6, h: 30) at {x: -15, y: 0, z: 0}\n  r = fillet edges(tab.top, tab) 1\n}\n";
     let m = evaluate(src);
     clean(&m);
     let plain = evaluate(&src.replace("  r = fillet edges(tab.top, tab) 1\n", ""));
@@ -169,7 +169,7 @@ fn a_tab_fillet_ends_on_the_bore_it_spans() {
 /// it runs into a round body: the half round ends on the body exactly.
 #[test]
 fn a_full_round_ends_on_a_round_body() {
-    let base = "part p {\n  body = cylinder(d: 40, h: 30)\n  rib = add box(4, 20, h: 10) at {x: 0, y: -25, z: 10}\n";
+    let base = "part p material PLA {\n  body = cylinder(d: 40, h: 30)\n  rib = add box(4, 20, h: 10) at {x: 0, y: -25, z: 10}\n";
     let plain = volume(&evaluate(&format!("{base}}}\n")), "p");
     let full = evaluate(&format!("{base}  r = fillet rib.top full\n}}\n"));
     clean(&full);
@@ -187,7 +187,7 @@ fn a_full_round_ends_on_a_round_body() {
 /// ridge that ends on the body, mitred with the free end's bevel.
 #[test]
 fn a_full_chamfer_ends_on_a_round_body() {
-    let base = "part p {\n  body = cylinder(d: 40, h: 30)\n  rib = add box(6, 20, h: 10) at {x: 0, y: -25, z: 10}\n";
+    let base = "part p material PLA {\n  body = cylinder(d: 40, h: 30)\n  rib = add box(6, 20, h: 10) at {x: 0, y: -25, z: 10}\n";
     let plain = volume(&evaluate(&format!("{base}}}\n")), "p");
     let m = evaluate(&format!("{base}  r = chamfer edges(rib.top, rib) 3\n}}\n"));
     clean(&m);
@@ -199,15 +199,15 @@ fn a_full_chamfer_ends_on_a_round_body() {
 /// ending on a cone and on a ball build valid too.
 #[test]
 fn full_rounds_end_on_posts_cones_and_balls() {
-    let src = "part p {\n  a = cylinder(d: 30, h: 30)\n  b2 = add cylinder(d: 30, h: 30) at {x: 50}\n  rib = add box(30, 4, h: 10) at {x: 25, y: 0, z: 15}\n  r = fillet rib.top full\n}\n";
+    let src = "part p material PLA {\n  a = cylinder(d: 30, h: 30)\n  b2 = add cylinder(d: 30, h: 30) at {x: 50}\n  rib = add box(30, 4, h: 10) at {x: 25, y: 0, z: 15}\n  r = fillet rib.top full\n}\n";
     let m = evaluate(src);
     clean(&m);
     let plain = evaluate(&src.replace("  r = fillet rib.top full\n", ""));
     let round = integral_round(0.0, 2.0, |y| (2.0 - (4.0 - y * y).max(0.0).sqrt()) * (50.0 - 2.0 * (225.0 - y * y).sqrt()));
     close(volume(&plain, "p") - volume(&m, "p"), round, 1e-6);
     for src in [
-        "part p {\n  body = cone(d1: 60, d2: 30, h: 40)\n  rib = add box(4, 30, h: 8) at {x: 0, y: -35, z: 10}\n  r = fillet edges(rib.top, rib) 2\n}\n",
-        "part p {\n  body = sphere(d: 40)\n  rib = add box(4, 30, h: 8) at {x: 0, y: -25, z: -4}\n  r = fillet rib.top full\n}\n",
+        "part p material PLA {\n  body = cone(d1: 60, d2: 30, h: 40)\n  rib = add box(4, 30, h: 8) at {x: 0, y: -35, z: 10}\n  r = fillet edges(rib.top, rib) 2\n}\n",
+        "part p material PLA {\n  body = sphere(d: 40)\n  rib = add box(4, 30, h: 8) at {x: 0, y: -25, z: -4}\n  r = fillet rib.top full\n}\n",
     ] {
         let m = evaluate(src);
         clean(&m);
@@ -220,6 +220,6 @@ fn full_rounds_end_on_posts_cones_and_balls() {
 /// face with them) is still no full round.
 #[test]
 fn a_full_round_of_a_wider_face_still_refuses() {
-    let m = evaluate("part p {\n  a = cylinder(d: 30, h: 30)\n  b2 = add cylinder(d: 30, h: 30) at {x: 50}\n  rib = add box(30, 4, h: 10) at {x: 25, y: 0, z: 20}\n  r = fillet rib.top full\n}\n");
+    let m = evaluate("part p material PLA {\n  a = cylinder(d: 30, h: 30)\n  b2 = add cylinder(d: 30, h: 30) at {x: 50}\n  rib = add box(30, 4, h: 10) at {x: 25, y: 0, z: 20}\n  r = fillet rib.top full\n}\n");
     assert!(m.diags.iter().any(|d| d.code == "E0544" && d.message.contains("four straight sides")), "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
 }

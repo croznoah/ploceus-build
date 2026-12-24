@@ -1,5 +1,5 @@
 design tower
-part tower {
+part tower material PLA {
   base   = box(40, 40, h: 5)
   column = add cylinder(d: 20, h: 40) on base.top
   cap    = add box(30, 30, h: 4) on column.top

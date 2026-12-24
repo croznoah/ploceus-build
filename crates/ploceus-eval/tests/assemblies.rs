@@ -26,11 +26,11 @@ fn no_errors(m: &Model) {
     assert!(errs.is_empty(), "{errs:#?}");
 }
 
-const BASE: &str = "part base {\n  body = box(40, 30, h: 20)\n  rim = add box(40, 30, h: 2) on body.top\n}\n";
+const BASE: &str = "part base material PLA {\n  body = box(40, 30, h: 20)\n  rim = add box(40, 30, h: 2) on body.top\n}\n";
 
 #[test]
 fn a_lid_mated_to_a_rim_sits_on_it_and_stays_free_in_its_plane() {
-    let src = format!("{BASE}part lid {{\n  plate = box(40, 30, h: 3)\n}}\nassembly {{\n  mate lid.plate to base.rim\n}}\n");
+    let src = format!("{BASE}part lid material PLA {{\n  plate = box(40, 30, h: 3)\n}}\nassembly {{\n  mate lid.plate to base.rim\n}}\n");
     let m = build(&src);
     no_errors(&m);
     let (lo, hi) = bounds(&m, "lid");
@@ -46,7 +46,7 @@ fn a_lid_mated_to_a_rim_sits_on_it_and_stays_free_in_its_plane() {
 
 #[test]
 fn a_lid_built_off_to_one_side_is_centred_on_the_face_it_is_mated_to() {
-    let src = format!("{BASE}part lid {{\n  plate = box(40, 30, h: 3) at {{x: 70, y: -20, z: 5}}\n}}\nassembly {{\n  mate lid.plate to base.rim\n}}\n");
+    let src = format!("{BASE}part lid material PLA {{\n  plate = box(40, 30, h: 3) at {{x: 70, y: -20, z: 5}}\n}}\nassembly {{\n  mate lid.plate to base.rim\n}}\n");
     let m = build(&src);
     no_errors(&m);
     let (lo, hi) = bounds(&m, "lid");
@@ -57,7 +57,7 @@ fn a_lid_built_off_to_one_side_is_centred_on_the_face_it_is_mated_to() {
 #[test]
 fn faces_named_that_face_the_same_way_turn_the_part_over() {
     // The lid's top is to lie on the rim: it is turned over (a half turn), top down at z 22.
-    let src = format!("{BASE}part lid {{\n  plate = box(40, 30, h: 3)\n  knob = add cylinder(d: 6, h: 4) on plate.top\n}}\nassembly {{\n  mate lid.knob.top to base.rim.top\n}}\n");
+    let src = format!("{BASE}part lid material PLA {{\n  plate = box(40, 30, h: 3)\n  knob = add cylinder(d: 6, h: 4) on plate.top\n}}\nassembly {{\n  mate lid.knob.top to base.rim.top\n}}\n");
     let m = build(&src);
     no_errors(&m);
     let (lo, hi) = bounds(&m, "lid");
@@ -66,7 +66,7 @@ fn faces_named_that_face_the_same_way_turn_the_part_over() {
     assert!(note(&m, "mate: `lid`").contains("turned 180 degrees"), "{}", note(&m, "mate: `lid`"));
 }
 
-const BOX: &str = "part box {\n  body = box(80, 60, h: 30)\n  cavity = cut pocket(inset: 3, depth: 27) on body.top\n  posts = add cylinder(d: 7, h: 6) on cavity.floor at corners(60, 40)\n  pilots = cut hole(d: 2.5, depth: 6) on posts.top\n}\n";
+const BOX: &str = "part box material PLA {\n  body = box(80, 60, h: 30)\n  cavity = cut pocket(inset: 3, depth: 27) on body.top\n  posts = add cylinder(d: 7, h: 6) on cavity.floor at corners(60, 40)\n  pilots = cut hole(d: 2.5, depth: 6) on posts.top\n}\n";
 
 #[test]
 fn a_board_on_posts_and_aligned_to_their_holes_is_fully_located() {
@@ -105,7 +105,7 @@ fn holes_that_do_not_line_up_are_refused_with_how_far_off_they_are() {
 #[test]
 fn a_part_mated_to_a_mated_part_follows_it() {
     // The lid is mated to the box, which is mated onto a base: the box is placed first.
-    let src = "part base {\n  b = box(100, 100, h: 10)\n}\npart box {\n  body = box(40, 30, h: 20) at {x: 0, y: 0, z: 50}\n}\npart lid {\n  plate = box(40, 30, h: 3)\n}\nassembly {\n  mate lid.plate to box.body\n  box on base.b.top\n}\n";
+    let src = "part base material PLA {\n  b = box(100, 100, h: 10)\n}\npart box material PLA {\n  body = box(40, 30, h: 20) at {x: 0, y: 0, z: 50}\n}\npart lid material PLA {\n  plate = box(40, 30, h: 3)\n}\nassembly {\n  mate lid.plate to box.body\n  box on base.b.top\n}\n";
     let m = build(src);
     no_errors(&m);
     let (blo, _) = bounds(&m, "box");
@@ -116,17 +116,17 @@ fn a_part_mated_to_a_mated_part_follows_it() {
 
 #[test]
 fn parts_mated_to_each_other_in_a_ring_are_refused() {
-    let src = "part a {\n  b = box(10, 10, h: 10)\n}\npart b {\n  b = box(10, 10, h: 10) at {x: 0, y: 0, z: 30}\n}\nassembly {\n  a on b.b.top\n  b on a.b.top\n}\n";
+    let src = "part a material PLA {\n  b = box(10, 10, h: 10)\n}\npart b material PLA {\n  b = box(10, 10, h: 10) at {x: 0, y: 0, z: 30}\n}\nassembly {\n  a on b.b.top\n  b on a.b.top\n}\n";
     let m = build(src);
     assert!(m.diags.iter().any(|d| d.code == "E0712"), "{:#?}", m.diags);
 }
 
 #[test]
 fn mate_lines_that_cannot_be_read_say_what_to_write() {
-    let src = format!("{BASE}part lid {{\n  plate = box(40, 30, h: 3)\n}}\nassembly {{\n  mate lid.plate base.rim\n}}\n");
+    let src = format!("{BASE}part lid material PLA {{\n  plate = box(40, 30, h: 3)\n}}\nassembly {{\n  mate lid.plate base.rim\n}}\n");
     let m = build(&src);
     assert!(m.diags.iter().any(|d| d.code == "E0106" && d.message.contains("`mate` needs `to` before `base`")), "{:#?}", m.diags);
-    let src = format!("{BASE}part lid {{\n  plate = box(40, 30, h: 3)\n}}\nassembly {{\n  mate lid.plate\n  mate lid.nothing to base.rim\n  align lid.plate to base.rim\n}}\n");
+    let src = format!("{BASE}part lid material PLA {{\n  plate = box(40, 30, h: 3)\n}}\nassembly {{\n  mate lid.plate\n  mate lid.nothing to base.rim\n  align lid.plate to base.rim\n}}\n");
     let m = build(&src);
     assert!(m.diags.iter().any(|d| d.code == "E0710" && d.message.contains("needs what it goes to")), "{:#?}", m.diags);
     assert!(m.diags.iter().any(|d| d.code == "E0309" || d.code == "E0308"), "{:#?}", m.diags);
@@ -136,7 +136,7 @@ fn mate_lines_that_cannot_be_read_say_what_to_write() {
 fn a_mated_part_drives_parts_placed_from_it_below_the_assembly() {
     // A cover built after the block reads the mated lid where it went.
     let src = format!(
-        "{BASE}part lid {{\n  plate = box(40, 30, h: 3)\n}}\nassembly {{\n  mate lid.plate to base.rim\n}}\npart cap reference {{\n  c = cylinder(d: 10, h: 5) on lid.plate.top\n}}\n"
+        "{BASE}part lid material PLA {{\n  plate = box(40, 30, h: 3)\n}}\nassembly {{\n  mate lid.plate to base.rim\n}}\npart cap reference {{\n  c = cylinder(d: 10, h: 5) on lid.plate.top\n}}\n"
     );
     let m = build(&src);
     no_errors(&m);
@@ -151,7 +151,7 @@ fn joint<'a>(m: &'a Model, part: &str) -> &'a ploceus_eval::motion::Joint {
     m.joints.iter().find(|j| j.part == part).unwrap_or_else(|| panic!("no joint for {part}: {:#?}", m.diags))
 }
 
-const GEARS: &str = "part pinion {\n  g = gear(teeth: 20, module: 1.5, h: 5)\n}\npart wheel {\n  g = gear(teeth: 40, module: 1.5, h: 5) at {x: WX, y: 0, z: 0} SPIN\n}\nassembly {\n  pinion hinge +z at {x: 0, y: 0, z: 0} range [0, 90]\n  wheel gear pinion\n}\n";
+const GEARS: &str = "part pinion material PLA {\n  g = gear(teeth: 20, module: 1.5, h: 5)\n}\npart wheel material PLA {\n  g = gear(teeth: 40, module: 1.5, h: 5) at {x: WX, y: 0, z: 0} SPIN\n}\nassembly {\n  pinion hinge +z at {x: 0, y: 0, z: 0} range [0, 90]\n  wheel gear pinion\n}\n";
 
 #[test]
 fn a_gear_takes_its_axis_and_ratio_from_its_teeth() {
@@ -190,7 +190,7 @@ fn gears_too_far_apart_are_told_where_the_axis_goes() {
 
 #[test]
 fn a_belt_turns_the_driven_pulley_by_the_ratio_of_their_radii() {
-    let src = "part drive {\n  p = cylinder(d: 20, h: 8)\n}\npart big {\n  p = cylinder(d: 40, h: 8) at {x: 60, y: 0, z: 0}\n}\nassembly {\n  drive hinge +z at {x: 0, y: 0, z: 0} range [0, 360]\n  big belt drive\n}\n";
+    let src = "part drive material PLA {\n  p = cylinder(d: 20, h: 8)\n}\npart big material PLA {\n  p = cylinder(d: 40, h: 8) at {x: 60, y: 0, z: 0}\n}\nassembly {\n  drive hinge +z at {x: 0, y: 0, z: 0} range [0, 360]\n  big belt drive\n}\n";
     let m = build(src);
     no_errors(&m);
     let (_, ratio) = joint(&m, "big").follows.clone().unwrap();
@@ -202,7 +202,7 @@ fn a_belt_turns_the_driven_pulley_by_the_ratio_of_their_radii() {
 fn a_cam_lifts_its_follower_by_its_outline() {
     // An eccentric disc: 30 mm across, its centre 5 mm off the shaft. A flat follower above it
     // rises by 5 sin(angle): +5 mm at 90 degrees, -5 mm at 270.
-    let src = "part shaft {\n  disc = cylinder(d: 30, h: 6) at {x: 5, y: 0, z: 0}\n}\npart lifter {\n  rod = box(8, 10, h: 6) at {x: 0, y: 20, z: 0}\n}\nassembly {\n  shaft hinge +z at {x: 0, y: 0, z: 0} range [0, 360]\n  lifter cam shaft\n}\n";
+    let src = "part shaft material PLA {\n  disc = cylinder(d: 30, h: 6) at {x: 5, y: 0, z: 0}\n}\npart lifter material PLA {\n  rod = box(8, 10, h: 6) at {x: 0, y: 20, z: 0}\n}\nassembly {\n  shaft hinge +z at {x: 0, y: 0, z: 0} range [0, 360]\n  lifter cam shaft\n}\n";
     let m = build(src);
     no_errors(&m);
     let f = joint(&m, "lifter");
@@ -219,7 +219,7 @@ fn a_cam_lifts_its_follower_by_its_outline() {
 
 #[test]
 fn a_cam_follower_clear_of_the_cam_says_how_far() {
-    let src = "part shaft {\n  disc = cylinder(d: 30, h: 6) at {x: 5, y: 0, z: 0}\n}\npart lifter {\n  rod = box(8, 10, h: 6) at {x: 0, y: 22, z: 0}\n}\nassembly {\n  shaft hinge +z at {x: 0, y: 0, z: 0}\n  lifter cam shaft\n}\n";
+    let src = "part shaft material PLA {\n  disc = cylinder(d: 30, h: 6) at {x: 5, y: 0, z: 0}\n}\npart lifter material PLA {\n  rod = box(8, 10, h: 6) at {x: 0, y: 22, z: 0}\n}\nassembly {\n  shaft hinge +z at {x: 0, y: 0, z: 0}\n  lifter cam shaft\n}\n";
     let m = build(src);
     let w = m.diags.iter().find(|d| d.code == "W0710").unwrap_or_else(|| panic!("{:#?}", m.diags));
     assert!(w.message.contains("2 mm clear of it"), "{}", w.message);
@@ -227,7 +227,7 @@ fn a_cam_follower_clear_of_the_cam_says_how_far() {
 
 #[test]
 fn a_screw_advances_by_its_lead_as_it_turns() {
-    let src = "part bolt {\n  shank = cylinder(d: 6, h: 30)\n}\npart nut {\n  n = hex(af: 10, h: 5) at {x: 0, y: 0, z: 2}\n  bore = cut hole(d: 7) on n.top through\n}\nassembly {\n  nut screw +z at {x: 0, y: 0, z: 0} lead 1.5 range [0, 720]\n}\n";
+    let src = "part bolt material PLA {\n  shank = cylinder(d: 6, h: 30)\n}\npart nut material PLA {\n  n = hex(af: 10, h: 5) at {x: 0, y: 0, z: 2}\n  bore = cut hole(d: 7) on n.top through\n}\nassembly {\n  nut screw +z at {x: 0, y: 0, z: 0} lead 1.5 range [0, 720]\n}\n";
     let m = build(src);
     no_errors(&m);
     let j = joint(&m, "nut");
@@ -244,7 +244,7 @@ fn a_screw_advances_by_its_lead_as_it_turns() {
 #[test]
 fn a_ball_joint_is_checked_tilting_every_way() {
     // An arm on a ball at z 20, with a post beside it toward +x: tilting toward +x it hits the post.
-    let src = "part base {\n  b = box(60, 60, h: 5) at {x: 0, y: 0, z: -5}\n  post = add box(4, 4, h: 40) on b.top at {x: 14, y: 0}\n}\npart arm {\n  a = cylinder(d: 6, h: 30) at {x: 0, y: 0, z: 20}\n}\nassembly {\n  arm ball at {x: 0, y: 0, z: 20} range [0, 40]\n}\n";
+    let src = "part base material PLA {\n  b = box(60, 60, h: 5) at {x: 0, y: 0, z: -5}\n  post = add box(4, 4, h: 40) on b.top at {x: 14, y: 0}\n}\npart arm material PLA {\n  a = cylinder(d: 6, h: 30) at {x: 0, y: 0, z: 20}\n}\nassembly {\n  arm ball at {x: 0, y: 0, z: 20} range [0, 40]\n}\n";
     let m = build(src);
     no_errors(&m);
     let tilts: Vec<&ploceus_eval::Note> = m.notes.iter().filter(|n| n.starts_with("motion: `arm` ball at (0, 0, 20), tilting up to 40° from +z every way")).collect();
@@ -261,14 +261,14 @@ fn check<'a>(m: &'a Model, start: &str) -> &'a ploceus_eval::CheckReport {
 
 #[test]
 fn a_lid_resting_on_a_box_goes_on_from_above_in_one_move() {
-    let src = format!("{BASE}part lid {{\n  plate = box(40, 30, h: 3)\n}}\nassembly {{\n  mate lid.plate to base.rim\n}}\ncheck assembles(lid, base)\n");
+    let src = format!("{BASE}part lid material PLA {{\n  plate = box(40, 30, h: 3)\n}}\nassembly {{\n  mate lid.plate to base.rim\n}}\ncheck assembles(lid, base)\n");
     let m = build(&src);
     let c = check(&m, "assembles(lid, base)");
     assert_eq!(c.pass, Some(true), "{c:?}");
     assert!(c.detail.contains("in 1 move: in from +z"), "{c:?}");
 }
 
-const HOUSING: &str = "part housing {\n  body = box(60, 30, h: 30)\n  inner = cut box(50, 20, h: 20) at {x: 0, y: 0, z: 5} along +z\n  HATCH\n}\npart block reference {\n  b = box(10, 16, h: 8) at {x: -15, y: 0, z: 5}\n}\ncheck assembles(block, housing)\n";
+const HOUSING: &str = "part housing material PLA {\n  body = box(60, 30, h: 30)\n  inner = cut box(50, 20, h: 20) at {x: 0, y: 0, z: 5} along +z\n  HATCH\n}\npart block reference {\n  b = box(10, 16, h: 8) at {x: -15, y: 0, z: 5}\n}\ncheck assembles(block, housing)\n";
 
 #[test]
 fn a_block_under_a_roof_slides_to_the_hatch_and_lifts_out() {
@@ -288,7 +288,7 @@ fn a_block_sealed_in_has_no_way_in_and_says_what_stops_it() {
     assert_eq!(c.pass, Some(false), "{c:?}");
     assert!(c.detail.contains("`block` is sealed inside `housing`"), "{c:?}");
     // Not sealed, but closed in by a ring it cannot pass: the search finds no way and says what stops it.
-    let src = "part ring {\n  body = cylinder(d: 40, h: 10)\n  bore = cut hole(d: 20) on body.top through\n}\npart cap {\n  top = cylinder(d: 30, h: 3) at {x: 0, y: 0, z: 10}\n  stem = add cylinder(d: 16, h: 10) on top.bottom\n  foot = add cylinder(d: 26, h: 3) on stem.top\n}\ncheck assembles(cap, ring)\n";
+    let src = "part ring material PLA {\n  body = cylinder(d: 40, h: 10)\n  bore = cut hole(d: 20) on body.top through\n}\npart cap material PLA {\n  top = cylinder(d: 30, h: 3) at {x: 0, y: 0, z: 10}\n  stem = add cylinder(d: 16, h: 10) on top.bottom\n  foot = add cylinder(d: 26, h: 3) on stem.top\n}\ncheck assembles(cap, ring)\n";
     let m = build(src);
     let c = check(&m, "assembles(cap, ring)");
     assert_eq!(c.pass, Some(false), "{c:?}");
@@ -298,7 +298,7 @@ fn a_block_sealed_in_has_no_way_in_and_says_what_stops_it() {
 #[test]
 fn a_bar_turns_to_pass_a_slot() {
     // A bar across a slot in the roof of a cage: it has to be turned to get through.
-    let src = "part cage {\n  body = box(60, 60, h: 20)\n  inner = cut box(40, 40, h: 12) at {x: 0, y: 0, z: 3} along +z\n  slot = cut box(30, 6, h: 10) at {x: 0, y: 0, z: 12} along +z\n}\npart bar reference {\n  b = box(4, 20, h: 4) at {x: 0, y: 0, z: 5}\n}\ncheck assembles(bar, cage)\n";
+    let src = "part cage material PLA {\n  body = box(60, 60, h: 20)\n  inner = cut box(40, 40, h: 12) at {x: 0, y: 0, z: 3} along +z\n  slot = cut box(30, 6, h: 10) at {x: 0, y: 0, z: 12} along +z\n}\npart bar reference {\n  b = box(4, 20, h: 4) at {x: 0, y: 0, z: 5}\n}\ncheck assembles(bar, cage)\n";
     let m = build(src);
     let c = check(&m, "assembles(bar, cage)");
     assert_eq!(c.pass, Some(true), "{c:?}");
@@ -313,7 +313,7 @@ fn shown_value(c: &ploceus_eval::CheckReport) -> f64 {
     c.detail.split(" is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|v| v.parse().ok()).unwrap_or_else(|| panic!("no value in {c:?}"))
 }
 
-const STACK: &str = "part pcb reference {\n  board = plate(70, 50, t: 1.6) at {x: 0, y: 0, z: 40}\n  mount = cut hole(d: 3.2) on board.top at corners(60, 40) through\n}\npart lid {\n  plate = box(80, 60, h: 3) at {x: 0, y: 0, z: 60}\n}\nassembly {\n  pcb on box.posts.top\n  align pcb.mount to box.pilots\n  mate lid.plate to box.body\n}\n";
+const STACK: &str = "part pcb reference {\n  board = plate(70, 50, t: 1.6) at {x: 0, y: 0, z: 40}\n  mount = cut hole(d: 3.2) on board.top at corners(60, 40) through\n}\npart lid material PLA {\n  plate = box(80, 60, h: 3) at {x: 0, y: 0, z: 60}\n}\nassembly {\n  pcb on box.posts.top\n  align pcb.mount to box.pilots\n  mate lid.plate to box.body\n}\n";
 
 #[test]
 fn a_stack_up_adds_each_length_s_tolerance_worst_case_and_statistically() {
@@ -340,7 +340,7 @@ fn a_stack_up_adds_each_length_s_tolerance_worst_case_and_statistically() {
 
 #[test]
 fn a_stack_up_without_touching_parts_says_to_name_the_chain() {
-    let src = "part a {\n  b = box(10, 10, h: 10)\n}\npart b {\n  b = box(10, 10, h: 10) at {x: 0, y: 0, z: 15}\n}\ncheck stackup(a, b) >= 1\n";
+    let src = "part a material PLA {\n  b = box(10, 10, h: 10)\n}\npart b material PLA {\n  b = box(10, 10, h: 10) at {x: 0, y: 0, z: 15}\n}\ncheck stackup(a, b) >= 1\n";
     let m = build(src);
     let c = check(&m, "stackup(a, b)");
     assert_eq!(c.pass, None, "{c:?}");
@@ -350,7 +350,7 @@ fn a_stack_up_without_touching_parts_says_to_name_the_chain() {
 // ---------------------------------------------------------------------------------------------
 // Assembly order.
 
-const SCREWED: &str = "part pcb reference {\n  board = plate(70, 50, t: 1.6) at {x: 0, y: 0, z: 9}\n  mount = cut hole(M3 clearance) on board.top at corners(60, 40) through\n}\npart lid {\n  plate = box(80, 60, h: 3) at {x: 0, y: 0, z: 30}\n}\n";
+const SCREWED: &str = "part pcb reference {\n  board = plate(70, 50, t: 1.6) at {x: 0, y: 0, z: 9}\n  mount = cut hole(M3 clearance) on board.top at corners(60, 40) through\n}\npart lid material PLA {\n  plate = box(80, 60, h: 3) at {x: 0, y: 0, z: 30}\n}\n";
 
 #[test]
 fn the_order_puts_the_screws_in_before_the_lid_that_covers_them() {
@@ -401,7 +401,7 @@ fn the_enclosure_example_goes_together_box_first_and_its_board_has_room_over_it(
 fn a_side_face_mate_slides_the_part_into_place_without_turning_it() {
     // Faces that already face each other: the bracket only slides; the turn about the wall's
     // normal is left free and kept as built (it was being turned 95 degrees by the centring).
-    let src = "part wall {\n  body = box(100, 10, h: 80)\n}\npart bracket {\n  plate = box(30, 4, h: 40) at {x: 200, y: 50, z: 10}\n  shelf = add box(30, 4, h: 20) on plate.top\n}\nassembly {\n  mate bracket.plate.side(+y) to wall.body.side(-y)\n}\n";
+    let src = "part wall material PLA {\n  body = box(100, 10, h: 80)\n}\npart bracket material PLA {\n  plate = box(30, 4, h: 40) at {x: 200, y: 50, z: 10}\n  shelf = add box(30, 4, h: 20) on plate.top\n}\nassembly {\n  mate bracket.plate.side(+y) to wall.body.side(-y)\n}\n";
     let m = build(src);
     no_errors(&m);
     let (lo, hi) = bounds(&m, "bracket");
@@ -418,7 +418,7 @@ fn a_side_face_mate_slides_the_part_into_place_without_turning_it() {
     assert!(near(flo.x, -15.0) && near(fhi.y, -5.0) && near(flo.z, 10.0), "{flo:?} {fhi:?}");
 }
 
-const TRAIN: &str = "part a {\n  g = gear(teeth: 20, module: 2, h: 6)\n}\npart b {\n  g = gear(teeth: 30, module: 2, h: 6) at {x: 50, y: 0, z: 0}BSPIN\n}\npart c {\n  g = gear(teeth: 10, module: 2, h: 6) at {x: 90, y: 0, z: 0}\n}\nassembly {\n  a hinge +z at {x: 0, y: 0, z: 0} range [0, 180]\n  b gear a\n  c gear b\n}\n";
+const TRAIN: &str = "part a material PLA {\n  g = gear(teeth: 20, module: 2, h: 6)\n}\npart b material PLA {\n  g = gear(teeth: 30, module: 2, h: 6) at {x: 50, y: 0, z: 0}BSPIN\n}\npart c material PLA {\n  g = gear(teeth: 10, module: 2, h: 6) at {x: 90, y: 0, z: 0}\n}\nassembly {\n  a hinge +z at {x: 0, y: 0, z: 0} range [0, 180]\n  b gear a\n  c gear b\n}\n";
 
 #[test]
 fn a_gear_train_turns_each_gear_by_the_teeth_down_the_train() {
@@ -454,7 +454,7 @@ fn gear_train_phase_advice_holds_when_all_of_it_is_taken() {
 #[test]
 fn a_block_under_a_roof_finds_a_hatch_round_a_corner_in_three_moves() {
     // The hatch is 4 mm wider than the block, off in a corner: slide along x, along y, lift out.
-    let src = "part housing {\n  body = box(60, 60, h: 30)\n  inner = cut box(50, 50, h: 20) at {x: 0, y: 0, z: 5} along +z\n  hatch = cut box(14, 14, h: 10) at {x: 17, y: 17, z: 22} along +z\n}\npart block reference {\n  b = box(10, 10, h: 8) at {x: -15, y: -15, z: 5}\n}\ncheck assembles(block, housing)\n";
+    let src = "part housing material PLA {\n  body = box(60, 60, h: 30)\n  inner = cut box(50, 50, h: 20) at {x: 0, y: 0, z: 5} along +z\n  hatch = cut box(14, 14, h: 10) at {x: 17, y: 17, z: 22} along +z\n}\npart block reference {\n  b = box(10, 10, h: 8) at {x: -15, y: -15, z: 5}\n}\ncheck assembles(block, housing)\n";
     let m = build(src);
     let c = check(&m, "assembles(block, housing)");
     assert_eq!(c.pass, Some(true), "{c:?}");
@@ -463,7 +463,7 @@ fn a_block_under_a_roof_finds_a_hatch_round_a_corner_in_three_moves() {
 
 #[test]
 fn a_wheel_on_a_shaft_between_two_cheeks_goes_in_before_the_shaft() {
-    let src = "part frame {\n  base = box(60, 40, h: 4)\n  left = add box(4, 40, h: 40) on base.top at {x: -28, y: 0}\n  right = add box(4, 40, h: 40) on base.top at {x: 28, y: 0}\n  bore = cut hole(d: 8.4) on right.side(+x) at {y: 0, z: 25} through 70\n}\npart wheel {\n  w = cylinder(d: 30, h: 10) at {x: 0, y: 0, z: 25} along +x\n  hub = cut hole(d: 8.2) on w.top through\n}\npart shaft reference {\n  s = cylinder(d: 8, h: 70) at {x: -35, y: 0, z: 25} along +x\n}\ncheck assembly_order()\n";
+    let src = "part frame material PLA {\n  base = box(60, 40, h: 4)\n  left = add box(4, 40, h: 40) on base.top at {x: -28, y: 0}\n  right = add box(4, 40, h: 40) on base.top at {x: 28, y: 0}\n  bore = cut hole(d: 8.4) on right.side(+x) at {y: 0, z: 25} through 70\n}\npart wheel material PLA {\n  w = cylinder(d: 30, h: 10) at {x: 0, y: 0, z: 25} along +x\n  hub = cut hole(d: 8.2) on w.top through\n}\npart shaft reference {\n  s = cylinder(d: 8, h: 70) at {x: -35, y: 0, z: 25} along +x\n}\ncheck assembly_order()\n";
     let m = build(src);
     let c = check(&m, "assembly_order()");
     assert_eq!(c.pass, Some(true), "{c:?}");
@@ -485,7 +485,7 @@ fn a_stack_up_along_a_shaft_adds_each_part_s_length_from_the_printer() {
 
 #[test]
 fn a_face_name_the_feature_does_not_have_is_told_the_faces_it_has() {
-    let src = "part wall {\n  body = box(100, 10, h: 80)\n}\npart bracket {\n  plate = box(30, 4, h: 40) at {x: 200, y: 50, z: 10}\n}\nassembly {\n  mate bracket.plate.front to wall.body.side(-y)\n}\n";
+    let src = "part wall material PLA {\n  body = box(100, 10, h: 80)\n}\npart bracket material PLA {\n  plate = box(30, 4, h: 40) at {x: 200, y: 50, z: 10}\n}\nassembly {\n  mate bracket.plate.front to wall.body.side(-y)\n}\n";
     let m = build(src);
     let e = m.diags.iter().find(|d| d.code == "E0710").unwrap_or_else(|| panic!("{:#?}", m.diags));
     let fix = e.fix.as_deref().unwrap_or("");
@@ -496,7 +496,7 @@ fn a_face_name_the_feature_does_not_have_is_told_the_faces_it_has() {
 fn a_ball_joint_meets_a_post_between_the_directions_its_tilts_are_checked_in() {
     // A thin post 22.5 degrees round from +x: the arm misses it tilting toward +x and toward
     // the 45 degree diagonal, but hits it on the way between; swinging round tilted finds it.
-    let src = "part base {\n  b = box(60, 60, h: 5) at {x: 0, y: 0, z: -5}\n  post = add box(2, 2, h: 40) on b.top at {x: 12.93, y: 5.36}\n}\npart arm {\n  a = cylinder(d: 6, h: 30) at {x: 0, y: 0, z: 20}\n}\nassembly {\n  arm ball at {x: 0, y: 0, z: 20} range [0, 40]\n}\n";
+    let src = "part base material PLA {\n  b = box(60, 60, h: 5) at {x: 0, y: 0, z: -5}\n  post = add box(2, 2, h: 40) on b.top at {x: 12.93, y: 5.36}\n}\npart arm material PLA {\n  a = cylinder(d: 6, h: 30) at {x: 0, y: 0, z: 20}\n}\nassembly {\n  arm ball at {x: 0, y: 0, z: 20} range [0, 40]\n}\n";
     let m = build(src);
     assert!(m.diags.iter().any(|d| d.code == "W0570" && d.message.contains("`arm` runs into `base`") && d.message.contains("base.post")), "{:#?}", m.diags);
     assert!(m.notes.iter().any(|n| n.contains("tilted 40° from +z and swung all the way round it")), "{:#?}", m.notes);
@@ -504,7 +504,7 @@ fn a_ball_joint_meets_a_post_between_the_directions_its_tilts_are_checked_in() {
 
 /// A shaft with a collar and a wheel on each side of it, between two walls with slots open at the
 /// top: none of the three comes out by itself, all together lift out.
-const SHAFT: &str = "part frame {\n  floor = box(60, 40, h: 4)\n  left = add box(4, 40, h: 40) on floor.top at {x: -28, y: 0}\n  right = add box(4, 40, h: 40) on floor.top at {x: 28, y: 0}\n  slots = cut box(70, 6.6, h: 24) at {x: 0, y: 0, z: 25}\n}\npart shaft {\n  rod = cylinder(d: 6, h: 70) at {x: -35, y: 0, z: 30} along +x\n  collar = add cylinder(d: 12, h: 6) at {x: -3, y: 0, z: 30} along +x\n}\npart wheel_a {\n  w = cylinder(d: 24, h: 20) at {x: -24, y: 0, z: 30} along +x\n  b = cut cylinder(d: 6.3, h: 30) at {x: -30, y: 0, z: 30} along +x\n}\npart wheel_b {\n  w = cylinder(d: 24, h: 20) at {x: 4, y: 0, z: 30} along +x\n  b = cut cylinder(d: 6.3, h: 30) at {x: 0, y: 0, z: 30} along +x\n}\ncheck assembly_order(first: frame)\n";
+const SHAFT: &str = "part frame material PLA {\n  floor = box(60, 40, h: 4)\n  left = add box(4, 40, h: 40) on floor.top at {x: -28, y: 0}\n  right = add box(4, 40, h: 40) on floor.top at {x: 28, y: 0}\n  slots = cut box(70, 6.6, h: 24) at {x: 0, y: 0, z: 25}\n}\npart shaft material PLA {\n  rod = cylinder(d: 6, h: 70) at {x: -35, y: 0, z: 30} along +x\n  collar = add cylinder(d: 12, h: 6) at {x: -3, y: 0, z: 30} along +x\n}\npart wheel_a material PLA {\n  w = cylinder(d: 24, h: 20) at {x: -24, y: 0, z: 30} along +x\n  b = cut cylinder(d: 6.3, h: 30) at {x: -30, y: 0, z: 30} along +x\n}\npart wheel_b material PLA {\n  w = cylinder(d: 24, h: 20) at {x: 4, y: 0, z: 30} along +x\n  b = cut cylinder(d: 6.3, h: 30) at {x: 0, y: 0, z: 30} along +x\n}\ncheck assembly_order(first: frame)\n";
 
 #[test]
 fn a_shaft_with_its_wheels_goes_in_as_one_piece() {
@@ -523,7 +523,7 @@ fn a_shaft_with_its_wheels_goes_in_as_one_piece() {
 #[test]
 fn what_is_screwed_from_inside_is_screwed_before_it_goes_on() {
     // The knob on the lid, its screw from below: the box's floor is in the driver's way.
-    let src = "part tub {\n  body = box(60, 60, h: 30)\n  room = cut box(54, 54, h: 26) on body.top\n}\npart lid {\n  plate = box(60, 60, h: 4) at {x: 0, y: 0, z: 30}\n  screw = cut hole(M3 clearance) on plate.bottom through\n}\npart knob {\n  grip = cylinder(d: 16, h: 14) at {x: 0, y: 0, z: 34}\n  pilot = cut hole(d: 2.5, depth: 10) on grip.bottom\n}\ncheck assembly_order(first: tub)\n";
+    let src = "part tub material PLA {\n  body = box(60, 60, h: 30)\n  room = cut box(54, 54, h: 26) on body.top\n}\npart lid material PLA {\n  plate = box(60, 60, h: 4) at {x: 0, y: 0, z: 30}\n  screw = cut hole(M3 clearance) on plate.bottom through\n}\npart knob material PLA {\n  grip = cylinder(d: 16, h: 14) at {x: 0, y: 0, z: 34}\n  pilot = cut hole(d: 2.5, depth: 10) on grip.bottom\n}\ncheck assembly_order(first: tub)\n";
     let m = evaluate(src);
     let c = check(&m, "assembly_order(first: tub)");
     assert_eq!(c.pass, Some(true), "{}", c.detail);

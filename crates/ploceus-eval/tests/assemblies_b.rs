@@ -74,7 +74,7 @@ fn a_lid_off_its_rim_or_into_it_is_not_seated() {
 /// Clearance of a pin in a bore is the radial play, exact on the curved faces.
 #[test]
 fn clearance_of_a_pin_in_a_bore_is_its_radial_play() {
-    let src = "part base {\n  b = box(30, 30, h: 10)\n  bore = cut hole(d: 6.4, depth: 8) on b.top\n}\npart pin {\n  p = cylinder(d: 6, h: 12) at {x: 0, y: 0, z: 2}\n}\ncheck seated(pin, base)\ncheck clearance(pin, base) >= 0.1\n";
+    let src = "part base material PLA {\n  b = box(30, 30, h: 10)\n  bore = cut hole(d: 6.4, depth: 8) on b.top\n}\npart pin material PLA {\n  p = cylinder(d: 6, h: 12) at {x: 0, y: 0, z: 2}\n}\ncheck seated(pin, base)\ncheck clearance(pin, base) >= 0.1\n";
     let m = evaluate(src);
     let c = check(&m, "clearance(");
     assert!((value(c) - 0.2).abs() < 0.005, "{}", c.detail);
@@ -189,7 +189,7 @@ fn latched_needs_the_catch_behind_the_ledge() {
 #[test]
 fn a_collision_says_why_it_is_not_a_snap() {
     // A door that runs into a post over the rest of its swing: in contact at the end of its range.
-    let src = "part frame {\n  f = box(120, 20, h: 4)\n  post = add box(4, 4, h: 30) on f.top at {x: -45, y: 5}\n}\npart door {\n  d = box(4, 40, h: 20) at {x: -20, y: 25, z: 6}\n}\nassembly {\n  door hinge +z at {x: -20, y: 5} range [0, 90]\n}\n";
+    let src = "part frame material PLA {\n  f = box(120, 20, h: 4)\n  post = add box(4, 4, h: 30) on f.top at {x: -45, y: 5}\n}\npart door material PLA {\n  d = box(4, 40, h: 20) at {x: -20, y: 25, z: 6}\n}\nassembly {\n  door hinge +z at {x: -20, y: 5} range [0, 90]\n}\n";
     let m = evaluate(src);
     let w = m.diags.iter().find(|d| d.code == "W0570").unwrap_or_else(|| panic!("{:?}", msgs(&m)));
     assert!(w.message.contains("not a snap: they are still in contact at the end of its range (90"), "{}", w.message);

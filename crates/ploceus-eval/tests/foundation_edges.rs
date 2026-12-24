@@ -47,7 +47,7 @@ fn min_and_max_compare_like_kinds_only() {
 
 #[test]
 fn a_check_on_a_misspelt_name_says_what_was_meant() {
-    let src = "check material(PTEG).yield > 1 MPa\ncheck material.yeild > 1 MPa\n";
+    let src = "part a material PETG { b = box(5, 5, h: 5) }\ncheck material(PTEG).yield > 1 MPa\ncheck material.yeild > 1 MPa\n";
     let m = evaluate(src);
     assert!(check(&m, "material(PTEG).yield > 1 MPa").1.contains("did you mean `PETG`?"), "{:?}", m.checks);
     assert!(check(&m, "material.yeild > 1 MPa").1.contains("did you mean `.yield`?"), "{:?}", m.checks);
@@ -56,33 +56,33 @@ fn a_check_on_a_misspelt_name_says_what_was_meant() {
 #[test]
 fn the_bed_fix_names_a_side_that_fits_and_fits_bed_reads_print() {
     // Too tall standing; lying on its -y side it is 40 x 200 x 30 on a 250 x 250 x 60 bed.
-    let src = "printer { bed: size(250, 250, 60) }\npart p {\n  b = box(40, 30, h: 200)\n}\ncheck fits_bed(p)\n";
+    let src = "printer { bed: size(250, 250, 60) }\npart p material PLA {\n  b = box(40, 30, h: 200)\n}\ncheck fits_bed(p)\n";
     let m = evaluate(src);
     let r = rendered(&m, src);
-    assert!(r.contains("W0620") && r.contains("`part p print: -y {` (40 x 200 x 30 mm on the bed, which fits)"), "{r}");
+    assert!(r.contains("W0620") && r.contains("`part p material PLA print: -y {` (40 x 200 x 30 mm on the bed, which fits)"), "{r}");
     assert_eq!(m.checks[0].pass, Some(false));
     // Printed that way, the warning goes and `fits_bed` passes.
-    let src = src.replace("part p {", "part p print: -y {");
+    let src = src.replace("part p material PLA {", "part p material PLA print: -y {");
     let m = evaluate(&src);
     assert!(!m.diags.iter().any(|d| d.code == "W0620"), "{}", rendered(&m, &src));
     assert_eq!(m.checks[0].pass, Some(true), "{:?}", m.checks);
     // Printed on a side where it does not fit: `fits_bed` says how it lies, the fix says to
     // print it as modelled.
-    let src = "printer { bed: size(200, 200, 50) }\npart p print: -y {\n  b = box(40, 80, h: 30)\n}\ncheck fits_bed(p)\n";
+    let src = "printer { bed: size(200, 200, 50) }\npart p material PLA print: -y {\n  b = box(40, 80, h: 30)\n}\ncheck fits_bed(p)\n";
     let m = evaluate(src);
     let r = rendered(&m, src);
     assert!(r.contains("print it as modelled (remove `print: -y`)"), "{r}");
     assert_eq!(m.checks[0].pass, Some(false));
     assert!(m.checks[0].detail.contains("40 x 30 x 80 mm with its -y side down"), "{:?}", m.checks);
     // Too big every way: no side is offered.
-    let src = "printer { bed: size(100, 100, 100) }\npart p {\n  b = box(150, 150, h: 150)\n}\n";
+    let src = "printer { bed: size(100, 100, 100) }\npart p material PLA {\n  b = box(150, 150, h: 150)\n}\n";
     let r = rendered(&evaluate(src), src);
     assert!(r.contains("it does not fit lying on any side") && !r.contains("print: -"), "{r}");
 }
 
 #[test]
 fn a_variant_value_of_the_wrong_kind_is_an_error_where_it_is_written() {
-    let src = "param wall = 2 mm in 0.5..5\npart p {\n  b = box(20, 20, h: wall)\n}\nvariant hot { wall: 3 MPa }\n";
+    let src = "param wall = 2 mm in 0.5..5\npart p material PLA {\n  b = box(20, 20, h: wall)\n}\nvariant hot { wall: 3 MPa }\n";
     let m = evaluate(src);
     let r = rendered(&m, src);
     assert!(r.contains("E0402") && r.contains("`wall` is a length, got a pressure or stress") && r.contains("t.weave:5:21"), "{r}");
@@ -92,7 +92,7 @@ fn a_variant_value_of_the_wrong_kind_is_an_error_where_it_is_written() {
 
 #[test]
 fn a_failing_variant_is_said_under_the_first_line() {
-    let src = "param w = 30 in 10..100\npart p {\n  b = box(w, 20, h: 10)\n}\ncheck width(p) <= 50\nvariant big { w: 80 }\nvariant small { w: 20 }\n";
+    let src = "param w = 30 in 10..100\npart p material PLA {\n  b = box(w, 20, h: 10)\n}\ncheck width(p) <= 50\nvariant big { w: 80 }\nvariant small { w: 20 }\n";
     let m = evaluate(src);
     assert_eq!(m.checks[0].pass, Some(true));
     let d = digest(&m, src, "t.weave");
@@ -109,7 +109,7 @@ fn a_failing_variant_is_said_under_the_first_line() {
 fn loads_add_up_in_closed_form() {
     // A 2 kg weight on a 40 x 20 top: 19.6133 N straight down, spread over 800 mm².
     // Self-weight: 40 x 20 x 10 of PLA (1.24 g/cm³) is 9.92 g.
-    let src = "part s {\n  b = box(40, 20, h: 10)\n}\nfixed s.b.bottom\ngravity\nload 2 kg on s.b.top\ntorque 3 N*m on s.b.side(+x)\n";
+    let src = "part s material PLA {\n  b = box(40, 20, h: 10)\n}\nfixed s.b.bottom\ngravity\nload 2 kg on s.b.top\ntorque 3 N*m on s.b.side(+x)\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
     let c = &m.loads[0];
@@ -140,7 +140,7 @@ fn check_text_keeps_the_brackets_that_change_its_meaning() {
 #[test]
 fn curved_faces_carry_their_exact_area() {
     // A round pocket 30 across and 45 deep: its walls cancel, its floor (π·15²) takes the push.
-    let src = "part tank {\n  shell = cylinder(d: 40, h: 50)\n  inside = cut cylinder(d: 30, h: 45) on shell.top\n}\nfixed tank.shell.bottom\npressure 0.1 MPa on tank.inside\n";
+    let src = "part tank material PLA {\n  shell = cylinder(d: 40, h: 50)\n  inside = cut cylinder(d: 30, h: 45) on shell.top\n}\nfixed tank.shell.bottom\npressure 0.1 MPa on tank.inside\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
     let pi = std::f64::consts::PI;
@@ -155,7 +155,7 @@ fn curved_faces_carry_their_exact_area() {
     let s = &m.loads[0].supports[0].faces;
     assert!((s.area - pi * 400.0).abs() < 1e-6, "{}", s.area);
     // Two cases called `main`, and two `gravity` lines in one case, are errors.
-    let src = "part s {\n  b = box(10, 10, h: 10)\n}\nfixed s.b.bottom\nload 5 N on s.b.top\nloadcase main {\n  gravity\n}\nloadcase drop {\n  gravity\n  gravity 2\n}\n";
+    let src = "part s material PLA {\n  b = box(10, 10, h: 10)\n}\nfixed s.b.bottom\nload 5 N on s.b.top\nloadcase main {\n  gravity\n}\nloadcase drop {\n  gravity\n  gravity 2\n}\n";
     let m = evaluate(src);
     let r = rendered(&m, src);
     assert!(r.contains("`main` is the load case of the lines outside any `loadcase`") && r.contains("a load case has one `gravity` line"), "{r}");

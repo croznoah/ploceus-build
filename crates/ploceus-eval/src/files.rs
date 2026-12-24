@@ -165,6 +165,13 @@ impl Plan {
         out
     }
 
+    /// The files the design uses and includes, as parsed.
+    pub fn others(&self) -> impl Iterator<Item = &File> {
+        let mut used: Vec<_> = self.used.iter().collect();
+        used.sort_by_key(|u| u.0);
+        used.into_iter().map(|u| u.1).chain(self.units.iter().skip(1).map(|u| &u.ast))
+    }
+
     /// Whether the design reads only its own file and the files it uses (no includes).
     pub fn single(&self) -> bool {
         self.units.len() == 1
@@ -337,8 +344,8 @@ impl Loader {
                     self.use_file(dir.as_deref(), shown_dir, path, *span, &mut seen, &mut names, true);
                     outside.uses.insert(span.start, (path.clone(), names));
                 }
-                Item::Include { path, name, span, args, clauses } => {
-                    if let Some((key, names)) = self.include(u, dir.as_deref(), shown_dir, path, name.as_ref(), args, clauses, *span) {
+                Item::Include { path, name, span, args, modifiers, clauses } => {
+                    if let Some((key, names)) = self.include(u, dir.as_deref(), shown_dir, path, name.as_ref(), args, (modifiers, clauses), *span) {
                         outside.includes.insert(span.start, (key, names));
                     }
                 }
@@ -412,7 +419,7 @@ impl Loader {
     /// An `include` line of unit `u`: the unit it builds (or the one already building those
     /// parts), and the parts it brings into `u`'s file with the file's key.
     #[allow(clippy::too_many_arguments)]
-    fn include(&mut self, u: usize, dir: Option<&Path>, shown_dir: &Path, path: &str, name: Option<&Ident>, args: &[Arg], clauses: &[Clause], at: Span) -> Option<(String, Vec<String>)> {
+    fn include(&mut self, u: usize, dir: Option<&Path>, shown_dir: &Path, path: &str, name: Option<&Ident>, args: &[Arg], (modifiers, clauses): (&[(Ident, Option<Ident>)], &[Clause]), at: Span) -> Option<(String, Vec<String>)> {
         let full = dir.map_or_else(|| PathBuf::from(path), |d| d.join(path));
         let shown = normal(&shown_dir.join(path));
         let key = std::fs::canonicalize(&full).unwrap_or_else(|_| normal(&full));
@@ -474,6 +481,12 @@ impl Loader {
         let mut ast = f.clone();
         if !map.is_empty() {
             rename_file(&mut ast, &map);
+        }
+        for it in &mut ast.items {
+            let Item::Part(p) = it else { continue };
+            let says = |w: &str| p.modifiers.iter().any(|(k, _)| k.name == w);
+            let new: Vec<_> = modifiers.iter().filter(|(k, _)| !says(&k.name)).cloned().collect();
+            p.modifiers.extend(new);
         }
         self.plan.units.push(Unit {
             file: Some(i),
@@ -766,7 +779,7 @@ impl Ev {
             span: at,
         };
         let probe = Feature { name: Ident { name: "placed".into(), span: at }, op: FeatureOp::Shape { mode: Mode::Base, shape, clauses: clauses.to_vec() }, span: at };
-        let mut pm = PartModel { name: "include".into(), reference: true, fixed: false, material: None, color: None, body: None, features: Vec::new(), feats: Vec::new(), failed: Vec::new(), screws: Vec::new(), last_extent: None, last_volume: None, added: Vec::new(), threads: Vec::new(), water: None, settles: None, measured: std::sync::OnceLock::new(), mechs: Vec::new() };
+        let mut pm = PartModel { name: "include".into(), reference: true, fixed: false, material: None, made: None, grain: None, of: None, color: None, body: None, features: Vec::new(), feats: Vec::new(), failed: Vec::new(), screws: Vec::new(), last_extent: None, last_volume: None, added: Vec::new(), threads: Vec::new(), water: None, settles: None, measured: std::sync::OnceLock::new(), mechs: Vec::new() };
         let mark = self.diags.len();
         self.run_feature(&mut pm, "include", &probe);
         let diags = self.diags.split_off(mark);

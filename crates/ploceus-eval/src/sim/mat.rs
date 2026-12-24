@@ -6,22 +6,23 @@
 
 use crate::PartModel;
 use crate::printing::How;
-use ploceus_geom::Vec3;
+use ploceus_geom::{Vec3, v3};
 use ploceus_sim::infill::Core;
-use ploceus_sim::material::{PrintFrame, PrintedMaterial};
+use ploceus_sim::material::{Grain, Made, Material, PrintFrame};
 
 /// A part's material for the simulations.
 #[derive(Clone, Debug)]
 pub(crate) struct SimMat {
-    /// The table's row, or an isotropic stand-in for a material with no layer data (metals).
-    pub m: PrintedMaterial,
+    /// The table's row, as the part is made.
+    pub m: Material,
     /// As the digest names it (`PETG`, `PLA (assumed)`).
     pub name: String,
-    /// From the printed-material table (layer data, S-N curve, creep law).
+    /// Made in layers.
     pub printed: bool,
-    /// The print's build direction (across the layers).
+    /// The way it is not as the others: up off the bed, across the layers; along the grain; through
+    /// a sheet.
     pub up: Vec3,
-    /// How it lies on the bed, for the digest: "printed on its -y side (`print: -y`)".
+    /// How it is made and lies, for the digest: "printed on its -y side (`print: -y`)".
     pub lies: String,
     /// The infill inside its walls; `None` for a part that is solid.
     pub core: Option<Core>,
@@ -67,9 +68,70 @@ impl SimMat {
     pub fn density(&self) -> f64 {
         self.m.density * 1e-9
     }
-    /// Whether `dir` runs mostly across the layers.
+    /// Whether `dir` runs mostly across the layers of a print.
     pub fn across_layers(&self, dir: Vec3) -> bool {
-        self.printed && dir.try_normalized().is_some_and(|d| d.dot(self.up).abs() > 0.7)
+        self.m.grain == Grain::Layers && self.weak(dir)
+    }
+    /// Whether `dir` is the way it is weak.
+    fn weak(&self, dir: Vec3) -> bool {
+        let near = dir.try_normalized().is_some_and(|d| d.dot(self.up).abs() > 0.7);
+        match self.m.grain {
+            Grain::Even => false,
+            Grain::Layers | Grain::Sheet => near,
+            Grain::Along => !near,
+        }
+    }
+    /// Which way `dir` runs in it: "along the layers", "across the grain"; nothing for one that is
+    /// the same every way.
+    pub fn way(&self, dir: Vec3) -> &'static str {
+        match (self.m.grain, self.weak(dir)) {
+            (Grain::Even, _) => "",
+            (Grain::Layers, false) => "along the layers",
+            (Grain::Layers, true) => "across the layers",
+            (Grain::Sheet, false) => "along the sheet",
+            (Grain::Sheet, true) => "through the sheet",
+            (Grain::Along, false) => "along the grain",
+            (Grain::Along, true) => "across the grain",
+        }
+    }
+    /// The same in brackets after something, or nothing.
+    pub fn way_note(&self, dir: Vec3) -> String {
+        Some(self.way(dir)).filter(|w| !w.is_empty()).map_or(String::new(), |w| format!(" ({w})"))
+    }
+    /// What a spot stressed so works against, of a material with a grain or plies: along that way,
+    /// across it, and sliding along it (MPa, either sign).
+    pub fn parts_of(&self, s: &[f64; 6]) -> [f64; 3] {
+        let a = self.up;
+        // Voigt [xx, yy, zz, yz, xz, xy].
+        let t = v3(s[0] * a.x + s[5] * a.y + s[4] * a.z, s[5] * a.x + s[1] * a.y + s[3] * a.z, s[4] * a.x + s[3] * a.y + s[2] * a.z);
+        let along = t.dot(a);
+        let slide = t - a * along;
+        // The two pulls in the plane across it.
+        let u: Vec3 = if a.x.abs() < 0.9 { Vec3::X } else { Vec3::Y }.cross(a).normalized();
+        let w = a.cross(u);
+        let on = |p: Vec3, q: Vec3| -> f64 {
+            let m = v3(s[0] * p.x + s[5] * p.y + s[4] * p.z, s[5] * p.x + s[1] * p.y + s[3] * p.z, s[4] * p.x + s[3] * p.y + s[2] * p.z);
+            m.dot(q)
+        };
+        let (uu, ww, uw) = (on(u, u), on(w, w), on(u, w));
+        let r: f64 = (0.25 * (uu - ww) * (uu - ww) + uw * uw).sqrt();
+        [along.abs(), (0.5 * (uu + ww)).abs() + r, slide.length()]
+    }
+    /// What it holds of each of those.
+    pub fn holds_of(&self) -> [f64; 3] {
+        [self.m.tensile_z, self.m.yield_xy, self.m.shear_strength_z()]
+    }
+    /// The von Mises stress `vm` of a spot stressed so could be before it gives way there.
+    pub fn takes(&self, s: &[f64; 6], vm: f64) -> f64 {
+        if !matches!(self.m.grain, Grain::Along | Grain::Sheet) {
+            return self.yield_along(super::fea::principal_dir(s));
+        }
+        let used = self.parts_of(s).iter().zip(self.holds_of()).map(|(x, h)| x / h).fold(0.0, f64::max);
+        if used > 1e-12 { vm / used } else { self.m.tensile_xy.max(self.m.tensile_z) }
+    }
+    /// It comes apart along a plane: between layers, or plies.
+    pub fn parts_across(&self) -> bool {
+        matches!(self.m.grain, Grain::Layers | Grain::Sheet)
     }
 }
 
@@ -79,51 +141,52 @@ pub(crate) fn side_name(d: Vec3) -> String {
     format!("{}{}", if v >= 0.0 { "+" } else { "-" }, ["x", "y", "z"][i])
 }
 
-/// The part's material, printed with its `side` down (decided `how`), or why there is none.
+/// The part's material as it is made: a printed one with its `side` down (decided `how`). Or why
+/// there is none.
 pub(crate) fn of(pm: &PartModel, pr: &crate::printer::Printer, side: &str, how: How) -> Result<SimMat, String> {
-    let (name, assumed) = match &pm.material {
-        Some(m) => (m.clone(), false),
-        None => (pr.material.clone(), !pr.given.contains(&"material")),
-    };
-    let row = crate::material::lookup(&name).ok_or_else(|| format!("`{}` is made of `{name}`, which Ploceus has no strength data for: name a material it knows (PLA, PETG, ABS, ASA, TPU, nylon, PLA-CF, …)", pm.name))?;
-    let (m, printed) = match row.printed {
-        Some(p) => (p.clone(), true),
-        None => {
-            let p = crate::matprops::props(row.name).ok_or_else(|| format!("`{}` is made of {}, which Ploceus has no strength data for", pm.name, row.name))?;
-            let e = p.e * 1000.0;
-            // Isotropic: the same along and across; fatigue and creep are not known.
-            let base = ploceus_sim::material::lookup("PLA").expect("PLA is in the table");
-            (
-                PrintedMaterial {
-                    name: p.name,
-                    aliases: &[],
-                    density: p.density,
-                    e_xy: e,
-                    e_z: e,
-                    poisson: p.poisson,
-                    tensile_xy: p.yield_mpa,
-                    tensile_z: p.yield_mpa * 0.999_999,
-                    yield_xy: p.yield_mpa,
-                    elongation_xy: 0.1,
-                    elongation_z: 0.099_999,
-                    sources: "typical bulk values; isotropic",
-                    ..base.clone()
-                },
-                false,
-            )
+    let o = crate::material::of(pm).ok_or_else(|| crate::material::untold(pm))?;
+    let m = o.row.clone();
+    let printed = o.made == Made::Printed;
+    let shown = if o.assumed { format!("{} (assumed)", m.name) } else { m.name.to_string() };
+    // Printed, the odd way is up off the bed; else the way the grain runs, or through the sheet.
+    let (up, lies) = match (printed, m.grain) {
+        (true, _) => {
+            let lies = match how {
+                How::Written => format!("printed on its {side} side (`print: {side}`)"),
+                How::Auto => format!("printed on its {side} side (picked by `print: auto`)"),
+                How::Modelled => format!("taken as printed as modelled, its {side} side down (say `print: auto` or another side on the part)"),
+            };
+            (-crate::printing::pose::side_dir(side), lies)
         }
-    };
-    let shown = if assumed { format!("{} (assumed)", row.name) } else { row.name.to_string() };
-    let up = -crate::printing::pose::side_dir(side);
-    let lies = match how {
-        How::Written => format!("printed on its {side} side (`print: {side}`)"),
-        How::Auto => format!("printed on its {side} side (picked by `print: auto`)"),
-        How::Modelled => format!("taken as printed as modelled, its {side} side down (say `print: auto` or another side on the part)"),
+        (false, Grain::Even) => (Vec3::Z, format!("{}, as strong every way", o.made.word())),
+        (false, grain) => {
+            let (axis, said) = grain_of(pm, grain == Grain::Along);
+            let name = ["x", "y", "z"][axis];
+            let what = if grain == Grain::Along { format!("with its grain along {name}") } else { format!("out of sheet that lies across {name}") };
+            ([Vec3::X, Vec3::Y, Vec3::Z][axis], if said { format!("{} {what} (`grain: {name}`)", o.made.word()) } else { format!("{} {what}, by its shape (say `grain: x`, y or z on the part if not)", o.made.word()) })
+        }
     };
     // (A gyroid or lattice core is the part's own inside.)
     let i = Inside::of(pr);
     let core = if printed && !crate::infill::has_core(pm) { Core::new(i.infill, [up.x, up.y, up.z], i.sides, i.flats) } else { None };
     Ok(SimMat { m, name: shown, printed, up, lies, core, inside: printed.then_some(i) })
+}
+
+/// Which way a part's grain runs, or its sheet is thin (0, 1, 2 for x, y, z), and whether the
+/// design says so: else along the longest of its box, and through the thinnest.
+fn grain_of(pm: &PartModel, along: bool) -> (usize, bool) {
+    if let Some(g) = pm.grain {
+        return (match g { 'x' => 0, 'y' => 1, _ => 2 }, true);
+    }
+    let Some((lo, hi)) = pm.body.as_ref().and_then(|b| b.bounds()) else { return (2, false) };
+    let d = hi - lo;
+    let mut best = 0;
+    for k in 1..3 {
+        if if along { d[k] > d[best] + 1e-6 } else { d[k] < d[best] - 1e-6 } {
+            best = k;
+        }
+    }
+    (best, false)
 }
 
 /// What a printed part's strength takes it to be inside, for the digest. `None` for a material

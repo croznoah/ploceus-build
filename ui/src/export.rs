@@ -159,8 +159,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ploceus-export-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("cube.weave");
-        let src = "design cube \"A 1/2in cube\"\npart cube {\n  body = box(10, 10, 10)\n}\n".to_string();
-        let two = format!("{src}part other {{\n  body = box(5, 5, 5) at {{x: 30}}\n}}\n");
+        let src = "design cube \"A 1/2in cube\"\npart cube material PLA {\n  body = box(10, 10, 10)\n}\n".to_string();
+        let two = format!("{src}part other material PLA {{\n  body = box(5, 5, 5) at {{x: 30}}\n}}\n");
         for (f, ..) in super::FORMATS {
             for src in [&src, &two] {
                 let r = super::run(f, src, &path);
@@ -170,7 +170,7 @@ mod tests {
         for f in ["A 1 2in cube STL/cube.stl", "A 1 2in cube.3mf", "A 1 2in cube.step", "A 1 2in cube.pdf"] {
             assert!(dir.join("exports").join(f).exists(), "{f}");
         }
-        assert!(super::run("STL", "part x {\n  body = nope(1)\n}\n", &path).is_err());
+        assert!(super::run("STL", "part x material PLA {\n  body = nope(1)\n}\n", &path).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

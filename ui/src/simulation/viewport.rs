@@ -42,6 +42,9 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
     let turned = sim.below != below;
     sim.below = below;
     sim.refit |= turned;
+    let making = valid && sim.page == Page::Group(answers::Group::Making);
+    let made = sim.lit.get(sim.spot).filter(|_| making && !sim.spots.is_empty()).cloned();
+    let made = made.as_ref();
     // The colours come in over the plain shape, which bends as they do.
     let bloom = widgets::tween(&ctx, id.with("bloom"), if field_on { 1. } else { 0. }, if field_on { 0.7 } else { 0.3 }, widgets::ease);
     // (They stay drawn while they fade.)
@@ -93,6 +96,12 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
             if focus && p.reference {
                 opts.opaque_refs = true;
             }
+            // (How one part is made: the others stand aside.)
+            let aside = made.is_some_and(|m| m.0 != p.name);
+            let aside = widgets::tween(&ctx, id.with(("aside", p.name)), if aside { 1. } else { 0. }, 0.3, widgets::ease);
+            if aside > 0. && faint.is_none() {
+                opts.opacity.push((p.name, 1. - 0.86 * aside));
+            }
             if drawn && sim.study.result.as_ref().is_some_and(|f| f.parts.is_empty() || f.parts.iter().any(|w| w.name == p.name && f.veiled(p.name).is_none())) {
                 opts.hidden.push(p.name);
             }
@@ -123,6 +132,9 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
                     }
                 }
             }
+        }
+        if let Some((part, faces)) = made {
+            opts.glows.push((*part, faces.clone(), hex(0xe0a03c), 0.8));
         }
         // Which faces a load takes, while one is added. (The marks say the rest.)
         if sim.loading.open
@@ -267,13 +279,13 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
         }
     }
     // The place picked, with what was read there.
-    let marked = (sim.selected.is_none() || field_on) && !sim.picking() && (field_on || (sim.below && valid));
+    let marked = (sim.selected.is_none() || field_on) && !sim.picking() && (field_on || making || (sim.below && valid));
     let place = if field_on && k == field::Metric::Displacement {
         sim.study.result.as_ref().map(|f| (f.peak(1, 0.), f.peak(1, scale) - f.peak(1, 0.), format!("{} mm", answers::bend(f.range[1].1 as f64))))
     } else {
         sim.spots.get(sim.spot).map(|s| {
             let moved = sim.study.result.as_ref().filter(|_| field_on).and_then(|f| s.node.map(|n| f.move_of(n) * scale)).unwrap_or_default();
-            (s.at, moved, s.value.clone())
+            (s.at, moved, if making { s.name.clone() } else { s.value.clone() })
         })
     };
     let ck = widgets::tween(&ctx, id.with("callout"), if marked && place.is_some() { 1. } else { 0. }, 0.3, widgets::ease);

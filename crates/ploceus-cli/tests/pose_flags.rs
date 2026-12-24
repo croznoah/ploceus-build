@@ -9,7 +9,7 @@ fn run(dir: &std::path::Path, args: &[&str]) -> (i32, String, String) {
 }
 
 /// A four-bar: crank 15 from (0, 0), coupler to (40, 35), rocker 35 from (40, 0).
-const FOUR_BAR: &str = "part crank {\n  arm = box(6, 21, h: 4) at {x: 0, y: 7.5, z: 0}\n}\npart rocker {\n  arm = box(6, 41, h: 4) at {x: 40, y: 17.5, z: 0}\n}\npart coupler {\n  bar = polygon([-3, 13], [3, 12], [43, 32], [37, 38], h: 4) at {z: 4}\n}\nassembly {\n  crank hinge +z at {x: 0, y: 0} range [0, 360]\n  coupler hinge +z at {x: 0, y: 15} on crank\n  rocker hinge +z at {x: 40, y: 0}\n  coupler hinge +z at {x: 40, y: 35} on rocker\n}\n";
+const FOUR_BAR: &str = "part crank material PLA {\n  arm = box(6, 21, h: 4) at {x: 0, y: 7.5, z: 0}\n}\npart rocker material PLA {\n  arm = box(6, 41, h: 4) at {x: 40, y: 17.5, z: 0}\n}\npart coupler material PLA {\n  bar = polygon([-3, 13], [3, 12], [43, 32], [37, 38], h: 4) at {z: 4}\n}\nassembly {\n  crank hinge +z at {x: 0, y: 0} range [0, 360]\n  coupler hinge +z at {x: 0, y: 15} on crank\n  rocker hinge +z at {x: 40, y: 0}\n  coupler hinge +z at {x: 40, y: 35} on rocker\n}\n";
 
 #[test]
 fn pose_solves_the_loop_and_unknown_options_are_refused() {

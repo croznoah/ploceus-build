@@ -28,7 +28,7 @@ fn close(a: f64, b: f64, rel: f64) {
 #[test]
 fn embossed_and_engraved_volumes_are_exact() {
     let src = r#"
-part tag {
+part tag material PLA {
   plate = box(80, 24, 4)
   name = add text("Ploceus 8", size: 8, h: 1) on plate.top
   back = cut text("Hello", size: 7, depth: 0.6, bold: true) on plate.bottom
@@ -53,7 +53,7 @@ fn engraving_is_not_mirrored() {
     for (face, n) in [("top", ploceus_geom::v3(0.0, 0.0, 1.0)), ("side(-y)", ploceus_geom::v3(0.0, -1.0, 0.0)), ("side(+x)", ploceus_geom::v3(1.0, 0.0, 0.0))] {
         // The letter's own centroid, from the part's less the box's.
         let ink = |op: &str| {
-            let src = format!("part a {{\n  b = box(40, 30, 20)\n  t = {op} on b.{face}\n}}\n");
+            let src = format!("part a material PLA {{\n  b = box(40, 30, 20)\n  t = {op} on b.{face}\n}}\n");
             let m = evaluate(&src);
             assert!(m.errors() == 0, "{}", rendered(&m, &src));
             let p = ploceus_kernel::mass_props(part(&m, "a").body.as_ref().unwrap());
@@ -72,7 +72,7 @@ fn engraving_is_not_mirrored() {
 #[test]
 fn thin_text_warns_once() {
     let src = r#"
-part tag {
+part tag material PLA {
   plate = box(40, 12, 3)
   small = cut text("tiny print", size: 2.5, depth: 0.6) on plate.top
 }
@@ -82,7 +82,7 @@ part tag {
     assert!(c.contains(&"W0600"), "{}", rendered(&m, src));
     assert!(!c.contains(&"W0530"), "W0530 repeats W0600: {}", rendered(&m, src));
     // Large bold text is fine.
-    let src = "part tag {\n  plate = box(80, 20, 3)\n  big = add text(\"OK 42\", size: 10, h: 1, bold: true) on plate.top\n}\n";
+    let src = "part tag material PLA {\n  plate = box(80, 20, 3)\n  big = add text(\"OK 42\", size: 10, h: 1, bold: true) on plate.top\n}\n";
     let m = evaluate(src);
     assert!(!codes(&m).contains(&"W0600"), "{}", rendered(&m, src));
 }
@@ -97,11 +97,11 @@ fn text_mistakes_are_explained() {
         ("add txt(\"AB\", size: 5, h: 1) on rod.top", "E0316"),
     ];
     for (line, code) in cases {
-        let src = format!("part p {{\n  rod = cylinder(d: 30, h: 20)\n  t = {line}\n}}\n");
+        let src = format!("part p material PLA {{\n  rod = cylinder(d: 30, h: 20)\n  t = {line}\n}}\n");
         let m = evaluate(&src);
         assert!(codes(&m).contains(&code), "{line}: {}", rendered(&m, &src));
     }
-    let src = "part p {\n  rod = cylinder(d: 30, h: 20)\n  t = add text(\"AB\", size: 5, h: 1) on rod.side\n}\n";
+    let src = "part p material PLA {\n  rod = cylinder(d: 30, h: 20)\n  t = add text(\"AB\", size: 5, h: 1) on rod.side\n}\n";
     // Text on a round face is wrapped round it (it used to be refused with E0920): built,
     // its letters standing 1 mm off the cylinder.
     let m = evaluate(src);
@@ -115,7 +115,7 @@ fn text_mistakes_are_explained() {
 /// face directly, not through a general boolean).
 #[test]
 fn twenty_character_label_is_quick() {
-    let src = "part label {\n  plate = box(140, 20, 3)\n  name = cut text(\"Ploceus Label 20\", size: 8, depth: 0.8) on plate.top\n}\n";
+    let src = "part label material PLA {\n  plate = box(140, 20, 3)\n  name = cut text(\"Ploceus Label 20\", size: 8, depth: 0.8) on plate.top\n}\n";
     let slow = timing::starved();
     let t = std::time::Instant::now();
     let m = evaluate(src);
@@ -130,7 +130,7 @@ fn twenty_character_label_is_quick() {
 /// Text that overhangs its face's edge falls back to the general boolean and is still exact.
 #[test]
 fn text_over_an_edge_still_builds() {
-    let src = "part p {\n  b = box(20, 20, 5)\n  t = add text(\"WIDE\", size: 8, h: 1) on b.top\n}\n";
+    let src = "part p material PLA {\n  b = box(20, 20, 5)\n  t = add text(\"WIDE\", size: 8, h: 1) on b.top\n}\n";
     let m = evaluate(src);
     assert!(m.errors() == 0, "{}", rendered(&m, src));
     let b = part(&m, "p").body.as_ref().unwrap();
@@ -153,7 +153,7 @@ part board reference {
 part moved reference {
   body = import("assembly.step") at {x: 0, y: 50, z: 0}
 }
-part case {
+part case material PLA {
   outer = box(40, 30, 14) at {x: 15, y: 10, z: -2}
   pocket = cut import("plate_hole.step") at {x: -5, y: -5, z: 6}
 }
@@ -179,7 +179,7 @@ part case {
 /// of spheres with a pole at a corner, which are turned so the pole is off the face.
 #[test]
 fn fit_round_an_imported_part() {
-    let src = "part board reference {\n  body = import(\"rounded_box.step\")\n}\npart case {\n  base = box(40, 30, 6) at {x: 15, y: 10, z: -3}\n  gap = cut fit(board, 0.5)\n}\n";
+    let src = "part board reference {\n  body = import(\"rounded_box.step\")\n}\npart case material PLA {\n  base = box(40, 30, 6) at {x: 15, y: 10, z: -3}\n  gap = cut fit(board, 0.5)\n}\n";
     let m = evaluate_in(src, Some(&occ()));
     assert!(m.errors() == 0, "{}", rendered(&m, src));
     let b = part(&m, "case").body.as_ref().unwrap();

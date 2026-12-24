@@ -1,6 +1,6 @@
 // Use one soft continuous shoulder between a narrow foot and a wide mouth. A rolled rim catches the light.
 param lip = 44 in 38..48
-part pebble {
+part pebble material PLA {
   dish = revolve(polygon([0,0],[27,0],spline([34,3],[lip,14]),[lip,18],[lip-3,18],spline([lip-4,14],[31,6]),[25,5],[0,5]))
 }
 check single_solid(pebble)

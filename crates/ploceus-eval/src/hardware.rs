@@ -789,7 +789,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             // Into metal (a nut, an insert) a screw holds with its standard nut's height of
             // thread, about 0.8 of its diameter; the rule of twice the diameter is for plastic.
             let metal = |n: &str| {
-                ev.parts.iter().find(|p| p.name == n).and_then(|p| p.material.as_deref()).and_then(crate::material::lookup).is_some_and(|m| m.density > 2.5)
+                ev.parts.iter().find(|p| p.name == n).filter(|p| p.material.is_some()).and_then(crate::material::of).is_some_and(|o| o.row.class.is_metal())
             };
             // (A bought part's own holes are tapped by its maker, as deep as they are.)
             let bought = |n: &str| ev.parts.iter().any(|p| p.name == n && p.reference && p.material.is_none());
@@ -1070,7 +1070,7 @@ pub(crate) fn part_lines(ev: &Ev) -> Vec<BomLine> {
             let (v, cored) = (v * kept, if kept < 1.0 { " printed with its core" } else { "" });
             let what = match crate::material::mass_of(p) {
                 Some((g, mat)) => format!("{} ({} g {mat}, {} cm³{cored})", p.name, trim(r1(g * kept)), trim(r1(v))),
-                None => format!("{} ({} cm³ of {}, density unknown)", p.name, trim(r1(v)), p.material.clone().unwrap_or_default()),
+                None => format!("{} ({} cm³, material not known)", p.name, trim(r1(v))),
             };
             lines.push(BomLine { count: 1, what, kind: BomKind::Made });
         }

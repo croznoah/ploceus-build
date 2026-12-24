@@ -39,7 +39,7 @@ fn no_cache() -> ploceus_eval::sim::fea::TestTurn {
     g
 }
 
-fn pla() -> &'static ploceus_sim::material::PrintedMaterial {
+fn pla() -> &'static ploceus_sim::material::Material {
     ploceus_sim::material::lookup("PLA").unwrap()
 }
 
@@ -182,9 +182,9 @@ fn materials_are_one_table() {
         let Some(sim) = ploceus_sim::material::lookup(name) else { continue };
         let ev = ploceus_eval::material::lookup(name).unwrap_or_else(|| panic!("{name} missing from ploceus_eval"));
         assert!((ev.density - sim.density).abs() < 1e-9, "{name} density");
-        let p = ploceus_eval::matprops::props(name).unwrap();
-        assert!((p.yield_mpa - sim.yield_xy).abs() < 1e-9, "{name} yield");
-        assert!((p.e * 1000.0 - sim.e_xy).abs() < 1e-6, "{name} modulus");
+        assert!(std::ptr::eq(sim, ev), "{name} is one row");
+        let m = evaluate(&format!("check material(\"{name}\").yield <= {} MPa\ncheck material(\"{name}\").E >= {} MPa\n", sim.yield_xy + 1e-6, sim.e_xy - 1e-6));
+        assert!(m.checks.iter().all(|c| c.pass == Some(true)), "{name}: {:?}", m.checks);
     }
 }
 
@@ -265,15 +265,15 @@ fn fatigue_and_creep_read_cycles_and_time() {
 #[test]
 fn structural_checks_say_what_is_missing() {
     let _one = no_cache();
-    let src = "part arm {\n  bar = box(80, 10, h: 4)\n}\ncheck stress(arm) <= 10 MPa\n";
+    let src = "part arm material PLA {\n  bar = box(80, 10, h: 4)\n}\ncheck stress(arm) <= 10 MPa\n";
     let m = evaluate(src);
     assert_eq!(m.checks[0].pass, None);
     assert!(m.checks[0].detail.contains("nothing loads `arm`") && m.checks[0].detail.contains("fixed arm."), "{}", m.checks[0].detail);
-    let src = "part arm {\n  bar = box(80, 10, h: 4)\n}\nload 5 N at arm.bar.side(+x) toward -z\ncheck stress(arm) <= 10 MPa\n";
+    let src = "part arm material PLA {\n  bar = box(80, 10, h: 4)\n}\nload 5 N at arm.bar.side(+x) toward -z\ncheck stress(arm) <= 10 MPa\n";
     let m = evaluate(src);
     assert!(m.checks[0].detail.contains("nothing holds `arm`"), "{}", m.checks[0].detail);
     // A load case by name.
-    let src = "part arm {\n  bar = box(80, 10, h: 4)\n}\nfixed arm.bar.side(-x)\nload 5 N at arm.bar.side(+x) toward -z\nloadcase drop {\n  load 50 N at arm.bar.side(+x) toward -z\n}\ncheck stress(arm, case: main) <= 100 MPa\ncheck stress(arm, case: drop) <= 100 MPa\ncheck stress(arm, case: nope) <= 100 MPa\n";
+    let src = "part arm material PLA {\n  bar = box(80, 10, h: 4)\n}\nfixed arm.bar.side(-x)\nload 5 N at arm.bar.side(+x) toward -z\nloadcase drop {\n  load 50 N at arm.bar.side(+x) toward -z\n}\ncheck stress(arm, case: main) <= 100 MPa\ncheck stress(arm, case: drop) <= 100 MPa\ncheck stress(arm, case: nope) <= 100 MPa\n";
     let m = evaluate(src);
     near(value(&m.checks[1]) / value(&m.checks[0]), 10.0, 0.02, "ten times the load");
     assert!(m.checks[2].detail.contains("no load case `nope`"), "{}", m.checks[2].detail);

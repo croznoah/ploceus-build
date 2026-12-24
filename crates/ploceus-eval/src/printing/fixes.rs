@@ -30,7 +30,7 @@ fn trial(ev: &mut Ev, i: usize, pp: &PartPrint, line: &str, s: &Settings) -> Opt
 
 /// Several lines built in turn on one copy of part `i`, as `trial`.
 fn trial_lines(ev: &mut Ev, i: usize, pp: &PartPrint, lines: &[&str], s: &Settings) -> Option<Analysis> {
-    let (f, d) = ploceus_lang::parser::parse(&format!("part {} {{\n{}}}\n", pp.part, lines.iter().map(|l| format!("  {l}\n")).collect::<String>()));
+    let (f, d) = ploceus_lang::parser::parse(&format!("part {} material PLA {{\n{}}}\n", pp.part, lines.iter().map(|l| format!("  {l}\n")).collect::<String>()));
     if !d.is_empty() {
         return None;
     }

@@ -850,7 +850,12 @@ fn flat_outline(sp: &SpringSpec) -> Result<Profile, String> {
 pub(crate) fn resolve(sh: &Shape, pm: &PartModel, span: Span) -> R<Option<Shape>> {
     let Some(spec) = spec_of(&sh.kind) else { return Ok(None) };
     let printer = crate::printer::current();
-    let (mat, _) = material(pm);
+    if !matches!(spec.as_ref(), MechSpec::Hinge(_) | MechSpec::Flexure(_)) {
+        return Ok(None);
+    }
+    let Some(mat) = material(pm) else {
+        return Err(Fail::D(Diag::error("E0622", format!("{}, which decides the size of this", crate::material::untold(pm).split(':').next().unwrap_or_default()), span).fix(format!("`part {} material PP` (or PETG, TPU, …)", pm.name))));
+    };
     let frame = mat.printed(Vec3::Z);
     let out = match spec.as_ref() {
         MechSpec::Hinge(hs) => {
@@ -1025,13 +1030,9 @@ fn side_up(side: &str) -> Vec3 {
     -(axis * sign)
 }
 
-/// The part's printed material (the printer's when it names none), and whether it was assumed.
-fn material(pm: &PartModel) -> (&'static ploceus_sim::material::PrintedMaterial, bool) {
-    let name = pm.material.clone().unwrap_or_else(|| crate::printer::current().material);
-    match ploceus_sim::material::lookup(&name) {
-        Some(m) => (m, pm.material.is_none()),
-        None => (ploceus_sim::material::lookup("PLA").unwrap(), true),
-    }
+/// The part's material (the printer's when it names none).
+fn material(pm: &PartModel) -> Option<&'static ploceus_sim::material::Material> {
+    crate::material::of(pm).map(|o| o.row)
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1094,13 +1095,13 @@ fn undercut_teeth(g: &GearSpec) -> f64 {
 
 fn spring_facts(pm: &PartModel, r: &MechRec, sp: &SpringSpec, out: &mut Vec<crate::Note>, diags: &mut Vec<Diag>) {
     let path = format!("{}.{}", pm.name, r.feature);
-    let (mat, assumed) = material(pm);
+    let Some(mat) = material(pm) else { return };
     let e = mat.e_xy;
     let g_mod = mat.g_xy();
     let eps = mat.strain_repeated;
     let sigma_ok = e * eps;
     let tau_ok = sigma_ok / 3f64.sqrt();
-    let matname = format!("{}{}", mat.name, if assumed { " (assumed)" } else { "" });
+    let matname = mat.name;
     match sp.kind {
         SpringKind::Compression => {
             let (d, w, n) = (sp.d, sp.wire, sp.turns);
@@ -1240,13 +1241,13 @@ pub(crate) fn facts(ev: &mut Ev, model: &mut Model) {
                 MechSpec::Pin(_) | MechSpec::NutTrap(_) => {}
                 MechSpec::Infill(sp) => {
                     if let Some(c) = core_of(pm) {
-                        let (mat, assumed) = material(pm);
+                        let Some(mat) = material(pm) else { continue };
                         let solid = pm.mass_props().map_or(0.0, |m| m.volume);
                         let printed = solid - c.void_volume;
                         notes.push(crate::Note::new("N0654", format!(
-                            "infill: `{}.{}` {} core, cell {}, {} {}, {} skin: {}% of the core is solid; the part is {} cm³ as modelled and {} cm³ printed ({}% lighter), {} g in {}{}. Exported meshes carry the core; the views show the outside",
+                            "infill: `{}.{}` {} core, cell {}, {} {}, {} skin: {}% of the core is solid; the part is {} cm³ as modelled and {} cm³ printed ({}% lighter), {} g in {}. Exported meshes carry the core; the views show the outside",
                             pm.name, r.feature, if sp.kind == InfillKind::Gyroid { "gyroid" } else { "cubic lattice" }, trim(sp.cell), if sp.kind == InfillKind::Gyroid { "walls" } else { "struts" }, trim(sp.wall), trim(sp.skin),
-                            t1(c.solid_fraction * 100.0), t2(solid / 1000.0), t2(printed / 1000.0), t1(c.void_volume / solid.max(1e-9) * 100.0), t1(printed / 1000.0 * mat.density), mat.name, if assumed { " (assumed)" } else { "" }
+                            t1(c.solid_fraction * 100.0), t2(solid / 1000.0), t2(printed / 1000.0), t1(c.void_volume / solid.max(1e-9) * 100.0), t1(printed / 1000.0 * mat.density), mat.name
                         )));
                         if c.core_volume <= 0.0 {
                             diags.push(
@@ -1279,15 +1280,15 @@ fn spur_from_summary(s: &str) -> Option<GearSpec> {
 
 fn hinge_facts(pm: &PartModel, r: &MechRec, hs: &HingeSpec, up: Vec3, out: &mut Vec<crate::Note>, diags: &mut Vec<Diag>) {
     let path = format!("{}.{}", pm.name, r.feature);
-    let (mat, assumed) = material(pm);
+    let Some(mat) = material(pm) else { return };
     let (t, l) = (hs.t.unwrap_or(0.4), hs.l.unwrap_or(4.0));
     let frame = mat.printed(up);
     let along = r.frame.x;
     match ploceus_sim::fasteners::living_hinge(&frame, along, t, l, hs.w, hs.fold.to_degrees(), hs.cycles) {
         Ok(h) => {
             out.push(crate::Note::new("N0652", format!(
-                "hinges: `{path}` living hinge in {}{}: strip {} thick and {} across the fold, {} along it; folded {} deg it strains {}% (allowed {}% repeated), {} N·mm holds it folded{}. Assumes the strip bends to an even arc (ε = tθ/2L)",
-                mat.name, if assumed { " (assumed)" } else { "" }, trim(t), trim(l), trim(hs.w), t1(hs.fold.to_degrees()), t2(h.strain * 100.0), t2(h.allowed_strain * 100.0), t1(h.moment),
+                "hinges: `{path}` living hinge in {}: strip {} thick and {} across the fold, {} along it; folded {} deg it strains {}% (allowed {}% repeated), {} N·mm holds it folded{}. Assumes the strip bends to an even arc (ε = tθ/2L)",
+                mat.name, trim(t), trim(l), trim(hs.w), t1(hs.fold.to_degrees()), t2(h.strain * 100.0), t2(h.allowed_strain * 100.0), t1(h.moment),
                 h.fatigue.as_ref().map(|f| format!(", lasts {}", f.cycles_text())).unwrap_or_default()
             )));
             let across = along.dot(up).abs();
@@ -1313,7 +1314,7 @@ fn hinge_facts(pm: &PartModel, r: &MechRec, hs: &HingeSpec, up: Vec3, out: &mut 
 
 fn flex_facts(pm: &PartModel, r: &MechRec, fs: &FlexSpec, up: Vec3, out: &mut Vec<crate::Note>) {
     let path = format!("{}.{}", pm.name, r.feature);
-    let (mat, assumed) = material(pm);
+    let Some(mat) = material(pm) else { return };
     let (t, l) = (fs.t.unwrap_or(1.0), fs.l.unwrap_or(10.0));
     let frame = mat.printed(up);
     let e = frame.modulus_along(r.frame.z);
@@ -1333,8 +1334,8 @@ fn flex_facts(pm: &PartModel, r: &MechRec, fs: &FlexSpec, up: Vec3, out: &mut Ve
     };
     let allowed = frame.strain_repeated_along(r.frame.z);
     out.push(crate::Note::new("N0653", format!(
-        "flexures: `{path}` {} blade in {}{}: {} thick, {} wide, {} long; stiffness {} N/mm, {} N to move it {} mm{}; strain {}% (allowed {}% repeated)",
-        if fs.guided { "guided (parallel)" } else { "cantilever" }, mat.name, if assumed { " (assumed)" } else { "" }, trim(t), trim(fs.w), trim(l), t2(k), t2(k * fs.travel), trim(fs.travel),
+        "flexures: `{path}` {} blade in {}: {} thick, {} wide, {} long; stiffness {} N/mm, {} N to move it {} mm{}; strain {}% (allowed {}% repeated)",
+        if fs.guided { "guided (parallel)" } else { "cantilever" }, mat.name, trim(t), trim(fs.w), trim(l), t2(k), t2(k * fs.travel), trim(fs.travel),
         big.map(|f| format!(" (large-deflection model {} N)", t2(f))).unwrap_or_default(), t2(strain * 100.0), t2(allowed * 100.0)
     )));
 }

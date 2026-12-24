@@ -15,4 +15,4 @@ for i in 1..6 {
   let ri[i] = 0.8 * ro[i]                        // knuckle, above and below the ridge
   let hh[i] = 0.95 * rr[i]                       // height there
 }
-part seg[1] { body = box(jx[1], rr[1], h: hh[1]) }
+part seg[1] material PLA { body = box(jx[1], rr[1], h: hh[1]) }

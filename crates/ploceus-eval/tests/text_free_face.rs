@@ -25,11 +25,11 @@ fn valid(m: &Model) {
     }
 }
 
-const VASE: &str = "part vase {\n  body = revolve(polygon([0, 0], [30, 0], spline([36, 30], [26, 60]), [30, 90], [0, 90]))\n  label = LINE\n}\n";
+const VASE: &str = "part vase material PLA {\n  body = revolve(polygon([0, 0], [30, 0], spline([36, 30], [26, 60]), [30, 90], [0, 90]))\n  label = LINE\n}\n";
 
 /// The same lettering cut into a flat face: its volume, for comparing.
 fn flat_volume(text: &str, size: f64, depth: f64) -> f64 {
-    let src = format!("part p {{\n  body = box(80, 80, h: 10)\n  label = cut text(\"{text}\", size: {size}, depth: {depth}) on body.top\n}}\n");
+    let src = format!("part p material PLA {{\n  body = box(80, 80, h: 10)\n  label = cut text(\"{text}\", size: {size}, depth: {depth}) on body.top\n}}\n");
     -delta(&ok(&src), "label")
 }
 
@@ -86,7 +86,7 @@ fn the_engraving_floor_is_the_face_moved_in() {
 
 #[test]
 fn text_on_a_loft_side_and_at_the_default_spot() {
-    let src = "part l {\n  body = loft(rect(40, 30), circle(d: 30), h: 40)\n  label = add text(\"HI\", size: 8, h: 0.6) on body.side(-y)\n}\n";
+    let src = "part l material PLA {\n  body = loft(rect(40, 30), circle(d: 30), h: 40)\n  label = add text(\"HI\", size: 8, h: 0.6) on body.side(-y)\n}\n";
     let m = ok(src);
     valid(&m);
     assert!(delta(&m, "label") > 0.0);

@@ -110,7 +110,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ploceus-edit-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("d.weave");
-        let src = "param w = 20\n\npart p {\n  body = box(w, 10, h: 5)   // base\n  hole = cut hole(d: 3) on body.top through\n}\n";
+        let src = "param w = 20\n\npart p material PLA {\n  body = box(w, 10, h: 5)   // base\n  hole = cut hole(d: 3) on body.top through\n}\n";
         std::fs::write(&f, src).unwrap();
         let fs = f.to_string_lossy().into_owned();
         let (mut o, mut e) = (String::new(), String::new());

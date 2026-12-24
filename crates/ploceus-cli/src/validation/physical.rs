@@ -463,7 +463,7 @@ mod tests {
 
     #[test]
     fn test_comments_are_found() {
-        let src = "part a {\n  b = box(1, 1, h: 1)\n}\n// test: hang 2 kg from the tip\n// for a minute\ncheck width(a) >= 1\n";
+        let src = "part a material PLA {\n  b = box(1, 1, h: 1)\n}\n// test: hang 2 kg from the tip\n// for a minute\ncheck width(a) >= 1\n";
         assert_eq!(test_above(src, |l| l.starts_with("check width")), "hang 2 kg from the tip for a minute");
     }
 }

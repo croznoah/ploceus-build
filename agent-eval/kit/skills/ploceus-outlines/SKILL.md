@@ -44,7 +44,7 @@ Many objects are easiest to draw as seen from the side and then made as wide as 
 
 ```
 param width = 80
-part rib {
+part rib material PETG {
   // Seen from the right: (y, z). A T-shaped section, run 80 along -x.
   body = polygon([-20, 0], [20, 0], [20, 5], [3, 5], [3, 40], [-3, 40], [-3, 5], [-20, 5], h: width) at {x: width/2, y: 0, z: 0} along -x
 }
@@ -75,7 +75,7 @@ sketch side {
   angle(c, d, 135)           // the line c to d points 135 degrees from +x
   outline(a, b, c, round(d, 5), e)
 }
-part bracket {
+part bracket material al6061 {
   body = polygon(side, h: 4)
 }
 ```

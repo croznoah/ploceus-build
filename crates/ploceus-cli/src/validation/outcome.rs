@@ -351,14 +351,14 @@ mod tests {
 
     #[test]
     fn a_plain_block_is_valid() {
-        let o = of("design t\npart a {\n  b = box(10, 10, h: 5)\n}\n");
+        let o = of("design t\npart a material PLA {\n  b = box(10, 10, h: 5)\n}\n");
         assert_eq!(o.status, Status::Valid, "{o:?}");
         assert!(o.codes.is_empty());
     }
 
     #[test]
     fn a_fillet_too_large_is_a_precise_refusal() {
-        let o = of("design t\npart a {\n  b = box(10, 10, h: 5)\n  c = fillet b.top.edges 30\n}\n");
+        let o = of("design t\npart a material PLA {\n  b = box(10, 10, h: 5)\n  c = fillet b.top.edges 30\n}\n");
         assert_eq!(o.status, Status::Refused, "{o:?}");
         assert_eq!(o.codes, vec!["E0520".to_string()]);
         assert!(o.detail.contains("fix:"), "{o:?}");
@@ -366,7 +366,7 @@ mod tests {
 
     #[test]
     fn a_failed_check_is_still_valid_geometry_with_an_unmet_need() {
-        let o = of("design t\npart a {\n  b = box(10, 10, h: 5)\n}\ncheck width(a) >= 20\n");
+        let o = of("design t\npart a material PLA {\n  b = box(10, 10, h: 5)\n}\ncheck width(a) >= 20\n");
         assert_eq!(o.status, Status::Valid, "{o:?}");
         assert_eq!(o.unmet, 1);
     }

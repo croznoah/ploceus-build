@@ -25,6 +25,7 @@ pub use ploceus_sim::fea::QuadMesh;
 use ploceus_sim::assembly::{self, AssemblyOptions, AssemblyResult, Bolt, Joint};
 use ploceus_sim::fea::{FeaError, FeaResult, Load, Support, Warmth};
 pub use ploceus_sim::lighten::Hole;
+use ploceus_sim::material::Grain;
 use ploceus_sim::lighten::{self, Allowed, LightenOptions, Lightened};
 use ploceus_sim::modal::{self, Carried, CarriedOn, ModalOptions, ModalResult};
 use ploceus_sim::nonlinear::{self, LargeOptions, LargeResult, Law, Moved};
@@ -311,7 +312,7 @@ pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, fine
     let case = shop.case(case)?;
     let time = budget(fine, 6.0);
     let (mat, mut s) = shop.setting(part, case, if fine { 14_000 } else { 3_000 }, fine, time)?;
-    let tm: &'static ThermalMaterial = crate::physics::thermal_of(shop.part(part)?).0;
+    let tm: ThermalMaterial = crate::physics::thermal_of(shop.part(part)?)?.0;
     let mut k = key(22, &s);
     k.text(tm.name);
     let at: Arc<dyn Fn([f64; 3]) -> f64 + Send + Sync> = match warm {
@@ -329,14 +330,14 @@ pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, fine
         }
     };
     let made = || -> Res<Arc<HeatStress>> {
-        s.problem.loads.push(Load::Warmth(Warmth { at: at.clone(), from: ROOM, growth: tm.cte, stiff: Arc::new(move |t| softening::keeps(tm, t)) }));
+        s.problem.loads.push(Load::Warmth(Warmth { at: at.clone(), from: ROOM, growth: tm.cte, stiff: Arc::new(move |t| softening::keeps(&tm, t)) }));
         let r = ploceus_sim::fea::solve(&s.problem).map_err(|e| said("What heat does", part, e, fine))?;
         let n = r.mesh.nodes.len();
         let temps: Vec<f64> = r.mesh.nodes.iter().map(|p| at(*p)).collect();
-        let keeps: Vec<f64> = temps.iter().map(|t| softening::keeps(tm, *t)).collect();
+        let keeps: Vec<f64> = temps.iter().map(|t| softening::keeps(&tm, *t)).collect();
         // (A spike at a sharp corner or a clamp's rim has no finite value: judged off it.)
         let peak = r.max_von_mises_away_from_sharp_edges.map_or(r.max_von_mises.value, |a| a.value);
-        let takes: Vec<f64> = (0..n).map(|i| mat.yield_along(principal_dir(&r.stress[i])) * keeps[i]).collect();
+        let takes: Vec<f64> = (0..n).map(|i| mat.takes(&r.stress[i], r.von_mises[i]) * keeps[i]).collect();
         let safety: Vec<f64> = (0..n).map(|i| takes[i] / r.von_mises[i].min(peak).max(1e-9)).collect();
         let i = (0..n).filter(|&i| r.von_mises[i] <= peak * 1.000001).min_by(|&a, &b| safety[a].total_cmp(&safety[b])).unwrap_or(0);
         let weakest = Weak { safety: safety[i], at: vec(r.mesh.nodes[i]), stress: r.von_mises[i], temp: temps[i], takes: takes[i] };
@@ -445,7 +446,7 @@ impl Together {
     pub fn used(&self, model: &Model, k: usize) -> Res<Vec<f32>> {
         let mat = fea::material(model, &model.parts[self.parts[k]])?;
         let r = &self.result.bodies[k];
-        Ok(r.von_mises.iter().zip(&r.stress).map(|(v, s)| (v / mat.yield_along(principal_dir(s))) as f32).collect())
+        Ok(r.von_mises.iter().zip(&r.stress).map(|(v, s)| (v / mat.takes(s, *v)) as f32).collect())
     }
 }
 
@@ -590,6 +591,12 @@ pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Op
 /// How strong a solved part is where it is weakest, as the build's own strength checks have it.
 fn strength(r: &FeaResult, m: &SimMat) -> (f64, f64, Vec3, String) {
     let peak = r.max_von_mises_away_from_sharp_edges.unwrap_or(r.max_von_mises);
+    // (Wood and sheets give way where they are weak, which may be off the peak.)
+    if matches!(m.m.grain, Grain::Along | Grain::Sheet)
+        && let Some((safety, i)) = (0..r.stress.len()).filter(|&i| r.von_mises[i] <= peak.value * 1.000001).map(|i| (m.takes(&r.stress[i], r.von_mises[i]) / r.von_mises[i].max(1e-9), i)).min_by(|a, b| a.0.total_cmp(&b.0))
+    {
+        return (safety, peak.value, vec(r.mesh.nodes[i]), format!("against what {} holds along and across it", m.m.name));
+    }
     let dir = r.stress_at(peak.at).map_or(Vec3::X, |s| principal_dir(&s));
     let takes = m.yield_along(dir);
     let mut out = (takes / peak.value.max(1e-9), peak.value, vec(peak.at), format!("against {} yield {} MPa", m.m.name, g(takes)));
@@ -826,7 +833,7 @@ pub(crate) fn proven(ev: &crate::Ev, file: &ploceus_lang::ast::File, model: &Mod
     let whole = file.items.iter().find_map(|it| if let Item::Part(p) = it { (p.name.name == part).then_some(p) } else { None }).ok_or_else(|| format!("`{part}` is not written out in this file, so the holes were not tried"))?;
     let i = ev.parts.iter().position(|p| p.name == part).ok_or("it did not build")?;
     shrunk_until_strong(&Shop::building(ev, model), part, cases, s, |lines| {
-        let text = format!("part {part} {{\n{}\n}}\n", lines.join("\n"));
+        let text = format!("part {part} material PLA {{\n{}\n}}\n", lines.join("\n"));
         let (made, bad) = ploceus_lang::parser::parse(&text);
         let Some(Item::Part(extra)) = made.items.first().filter(|_| bad.is_empty()) else { return Err("the holes could not be written".into()) };
         let mut lighter = whole.clone();

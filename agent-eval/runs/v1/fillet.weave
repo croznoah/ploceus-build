@@ -1,5 +1,5 @@
 design plate
-part plate {
+part plate material PLA {
   base  = rounded_plate(60, 40, t: 4, r: 3)
   holes = cut hole(M3 clearance) on base.top at corners(50, 30) through
 }

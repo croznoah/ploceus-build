@@ -31,7 +31,7 @@ part strip { s = box(100, 12, h: 4) at {x: 50, y: 0, z: 0} }
 fixed strip.s.side(-x)
 ";
 
-fn pla() -> &'static ploceus_sim::material::PrintedMaterial {
+fn pla() -> &'static ploceus_sim::material::Material {
     ploceus_sim::material::lookup("PLA").unwrap()
 }
 

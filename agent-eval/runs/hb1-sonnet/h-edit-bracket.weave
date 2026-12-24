@@ -1,5 +1,5 @@
 design bracket
-part bracket {
+part bracket material PLA {
   base = box(50, 30, h: 3)
   wall = add box(50, 3, h: 27) on base.top at {y: 13.5}
   bend = fillet edges(base.top, wall.side(-y)) 8

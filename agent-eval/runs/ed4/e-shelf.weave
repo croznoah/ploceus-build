@@ -1,5 +1,5 @@
 design shelf
-part shelf {
+part shelf material PLA {
   back   = box(60, 4, h: 50)
   ledge  = add box(60, 4, h: 60) on back.side(-y) at {z: 22}
   lip    = add box(60, 2, h: 6) at {x: 0, y: -61, z: 24}

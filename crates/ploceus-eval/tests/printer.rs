@@ -8,7 +8,7 @@ fn rendered(m: &Model, src: &str) -> String {
 }
 
 /// A plate with a 1 mm fin: a wall for a 0.6 mm nozzle, fine for a 0.4 mm one.
-const FIN: &str = "part p {\n  plate = box(30, 20, h: 4)\n  fin = add box(1, 20, h: 10) on plate.top\n}\n";
+const FIN: &str = "part p material PLA {\n  plate = box(30, 20, h: 4)\n  fin = add box(1, 20, h: 10) on plate.top\n}\n";
 
 #[test]
 fn the_thinnest_wall_follows_the_nozzle() {
@@ -31,21 +31,21 @@ fn the_thinnest_wall_follows_the_nozzle() {
 fn defaults_are_stated_in_the_digest() {
     let m = evaluate(FIN);
     let d = digest(&m, FIN, "t.weave");
-    assert!(d.contains("note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA"), "{d}");
+    assert!(d.contains("note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA (as the parts say)"), "{d}");
     let src = format!("printer {{ nozzle: 0.4 mm, layer: 0.2 mm }}\n{FIN}");
     let m = evaluate(&src);
     let d = digest(&m, &src, "t.weave");
-    assert!(d.contains("note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA (bed, material assumed)"), "{d}");
+    assert!(d.contains("note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA (as the parts say) (bed assumed)"), "{d}");
     // A block over several lines reads the same.
     let src = format!("printer {{\n  nozzle: 0.4 mm\n  layer: 0.12 mm\n  bed: size(256, 256, 256)\n  material: PETG\n}}\n{FIN}");
     let m = evaluate(&src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, &src));
-    assert_eq!((m.printer.layer, m.printer.bed, m.printer.material.as_str()), (0.12, [256.0, 256.0, 256.0], "PETG"));
+    assert_eq!((m.printer.layer, m.printer.bed, m.printer.material.as_deref()), (0.12, [256.0, 256.0, 256.0], Some("PETG")));
 }
 
 #[test]
 fn the_bed_is_checked_and_used_by_fits_bed() {
-    let big = "part long {\n  b = box(340, 30, h: 10)\n}\n";
+    let big = "part long material PLA {\n  b = box(340, 30, h: 10)\n}\n";
     // No printer: the default bed is a guess, so no warning; `fits_bed` uses it and says so.
     let src = format!("{big}check fits_bed(long)\n");
     let m = evaluate(&src);
@@ -63,16 +63,16 @@ fn the_bed_is_checked_and_used_by_fits_bed() {
     assert_eq!(m.checks[0].pass, Some(false));
     // Longer than the bed, it still fits corner to corner; a square that long does not.
     for (y, ok) in [(30, true), (100, false)] {
-        let m = evaluate(&format!("printer {{ bed: size(200, 200, 200) }}\npart p {{\n  b = box(240, {y}, h: 10)\n}}\ncheck fits_bed(p)\n"));
+        let m = evaluate(&format!("printer {{ bed: size(200, 200, 200) }}\npart p material PLA {{\n  b = box(240, {y}, h: 10)\n}}\ncheck fits_bed(p)\n"));
         assert_eq!((m.checks[0].pass, m.diags.iter().any(|d| d.code == "W0620")), (Some(ok), !ok), "{y}");
     }
     // Turned a quarter turn it fits: 210 long on a 220 x 150 bed, along y.
-    let src = "printer { bed: size(150, 220, 100) }\npart p {\n  b = box(210, 30, h: 10)\n}\ncheck fits_bed(p)\n";
+    let src = "printer { bed: size(150, 220, 100) }\npart p material PLA {\n  b = box(210, 30, h: 10)\n}\ncheck fits_bed(p)\n";
     let m = evaluate(src);
     assert!(!m.diags.iter().any(|d| d.code == "W0620"), "{}", rendered(&m, src));
     assert_eq!(m.checks[0].pass, Some(true));
     // Printed on its side, its height is its depth.
-    let src = "printer { bed: size(200, 200, 50) }\npart p print: -y {\n  b = box(40, 80, h: 30)\n}\n";
+    let src = "printer { bed: size(200, 200, 50) }\npart p material PLA print: -y {\n  b = box(40, 80, h: 30)\n}\n";
     let m = evaluate(src);
     let r = rendered(&m, src);
     assert!(r.contains("W0620") && r.contains("printed with its -y side down: 40 x 30 x 80 mm on the bed"), "{r}");
@@ -90,7 +90,7 @@ fn parts_without_a_material_are_made_of_the_printers() {
 
 #[test]
 fn lettering_follows_the_nozzle_and_the_layer() {
-    let text = "part p {\n  plate = box(60, 20, h: 3)\n  t = add text(\"PLOCEUS\", size: 6, h: 0.3) on plate.top\n}\n";
+    let text = "part p material PLA {\n  plate = box(60, 20, h: 3)\n  t = add text(\"PLOCEUS\", size: 6, h: 0.3) on plate.top\n}\n";
     let m = evaluate(text);
     assert!(!m.diags.iter().any(|d| d.code == "W0602"), "{}", rendered(&m, text));
     let src = format!("printer {{ nozzle: 0.4 mm, layer: 0.32 mm }}\n{text}");

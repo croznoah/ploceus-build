@@ -26,7 +26,7 @@ fn valid(m: &Model) {
     assert!(r.is_valid(), "{r:?}");
 }
 
-const CORNER: &str = "part b {\n  base = box(40, 20, h: 3)\n  wall = add box(40, 3, h: 22) on base.top at {y: 8.5}\n  ribs = add rib(size: 10, t: 3) between base.top and wall.side(-y) DRAFT\n}\n";
+const CORNER: &str = "part b material PLA {\n  base = box(40, 20, h: 3)\n  wall = add box(40, 3, h: 22) on base.top at {y: 8.5}\n  ribs = add rib(size: 10, t: 3) between base.top and wall.side(-y) DRAFT\n}\n";
 
 /// A right-triangle rib with legs `la` (floor) and `lb` (up the wall), `t` thick at the floor,
 /// its sides leaning `deg` each: area times (t - 2 tan(a) * mean height lb/3).
@@ -65,7 +65,7 @@ fn a_drafted_rib_keeps_its_side_names_and_takes_a_root() {
 
 #[test]
 fn a_web_with_draft_thins_going_up() {
-    let src = "part f {\n  base = box(60, 40, h: 4)\n  a = add box(4, 40, h: 30) on base.top at {x: -20}\n  b = add box(4, 40, h: 30) on base.top at {x: 20}\n  w = add web(t: 3) between a.side(+x) and b.side(-x) draft auto\n}\n";
+    let src = "part f material PLA {\n  base = box(60, 40, h: 4)\n  a = add box(4, 40, h: 30) on base.top at {x: -20}\n  b = add box(4, 40, h: 30) on base.top at {x: 20}\n  w = add web(t: 3) between a.side(+x) and b.side(-x) draft auto\n}\n";
     let m = ok(src);
     assert!(codes(&m).is_empty(), "{}", digest(&m, src, "t.weave"));
     let (gap, h, t) = (36.0, 30.0, 3.0);
@@ -76,7 +76,7 @@ fn a_web_with_draft_thins_going_up() {
     valid(&m);
 }
 
-const TALL: &str = "part b {\n  base = box(60, 50, h: 3)\n  wall = add box(60, 3, h: 45) on base.top at {y: 23.5}\n  r = add rib(size: 40, t: 1.6) between base.top and wall.side(-y) DRAFT\n}\n";
+const TALL: &str = "part b material PLA {\n  base = box(60, 50, h: 3)\n  wall = add box(60, 3, h: 45) on base.top at {y: 23.5}\n  r = add rib(size: 40, t: 1.6) between base.top and wall.side(-y) DRAFT\n}\n";
 
 #[test]
 fn draft_auto_eases_off_to_keep_a_tall_thin_rib_printable() {
@@ -124,7 +124,7 @@ fn drafted_ribs_fuzz_valid_with_closed_form_volumes() {
     // Sizes, thicknesses and angles an agent writes: every one builds valid, and the volume is
     // the closed form (or the eased draft's, said in the line).
     for &(size, t, deg) in &[(6.0, 2.0, 1.0), (8.0, 2.5, 2.0), (10.0, 4.0, 5.0), (12.0, 3.0, 3.0), (5.0, 1.6, 0.5), (9.0, 2.2, 1.5)] {
-        let src = format!("part b {{\n  base = box(40, 20, h: 3)\n  wall = add box(40, 3, h: 22) on base.top at {{y: 8.5}}\n  ribs = add rib(size: {size}, t: {t}) between base.top and wall.side(-y) draft {deg}\n}}\n");
+        let src = format!("part b material PLA {{\n  base = box(40, 20, h: 3)\n  wall = add box(40, 3, h: 22) on base.top at {{y: 8.5}}\n  ribs = add rib(size: {size}, t: {t}) between base.top and wall.side(-y) draft {deg}\n}}\n");
         let m = ok(&src);
         valid(&m);
         let tip = t - 2.0 * size * f64::to_radians(deg).tan();

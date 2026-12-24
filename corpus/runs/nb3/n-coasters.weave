@@ -6,6 +6,8 @@ design coaster_set "Four 90 mm round coasters and a stacking holder"
 // - finger notch in the wall so the stack can be pinched/lifted out
 // - holder stands flat, prints as one solid
 
+material cork { kind: wood, density: 0.2 g/cm3, E: 20 MPa, yield: 0.7 MPa }
+
 param coaster_d = 90 in 60..120
 param coaster_t = 5 in 3..8
 param clr = 1 in 0.5..2

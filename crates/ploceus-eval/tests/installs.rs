@@ -13,7 +13,7 @@ const CABLES: &str = "part cables reference {\n  bundle = box(20, 8, h: 80) at {
 #[test]
 fn a_cap_with_a_closed_slot_cannot_go_on_over_cables_in_place() {
     // The nb15 cap: a 34 x 14 slot in the middle, closed all round.
-    let src = format!("part cap {{\n  plate = cylinder(d: 66, h: 3)\n  slot = cut slot(34, 14, h: 3) on plate.top through\n}}\n{CABLES}check installs_over(cap, cables)\n");
+    let src = format!("part cap material PLA {{\n  plate = cylinder(d: 66, h: 3)\n  slot = cut slot(34, 14, h: 3) on plate.top through\n}}\n{CABLES}check installs_over(cap, cables)\n");
     let c = check(&src, "installs_over(cap, cables)");
     assert_eq!(c.pass, Some(false), "{}", c.detail);
     // A 20 x 8 bundle: the least it is blocked is its 8 mm thickness, sliding along the slot;
@@ -25,14 +25,14 @@ fn a_cap_with_a_closed_slot_cannot_go_on_over_cables_in_place() {
     assert!(c.detail.contains("not threaded over an end"), "{}", c.detail);
     // The same cap without the cables modelled as endless would slide off their end: that is
     // what `assembles` (finite parts) finds, and why this check exists.
-    let m = ploceus_eval::evaluate(&format!("part cap {{\n  plate = cylinder(d: 66, h: 3)\n  slot = cut slot(34, 14, h: 3) on plate.top through\n}}\n{CABLES}check assembles(cap, cables)\n"));
+    let m = ploceus_eval::evaluate(&format!("part cap material PLA {{\n  plate = cylinder(d: 66, h: 3)\n  slot = cut slot(34, 14, h: 3) on plate.top through\n}}\n{CABLES}check assembles(cap, cables)\n"));
     assert_eq!(m.checks[0].pass, Some(true), "{}", m.checks[0].detail);
 }
 
 #[test]
 fn a_slot_open_to_the_edge_goes_on_through_its_opening() {
     // The slot runs from the middle out through the rim at +y.
-    let src = format!("part cap {{\n  plate = cylinder(d: 66, h: 3)\n  slot = cut box(24, 40, h: 3) on plate.top at {{y: 15}} through\n}}\n{CABLES}check installs_over(cap, cables)\ncheck installs_over(cap, cables, opening: +y)\ncheck installs_over(cap, cables, opening: -y)\n");
+    let src = format!("part cap material PLA {{\n  plate = cylinder(d: 66, h: 3)\n  slot = cut box(24, 40, h: 3) on plate.top at {{y: 15}} through\n}}\n{CABLES}check installs_over(cap, cables)\ncheck installs_over(cap, cables, opening: +y)\ncheck installs_over(cap, cables, opening: -y)\n");
     let c = check(&src, "installs_over(cap, cables)");
     assert_eq!(c.pass, Some(true), "{}", c.detail);
     assert!(c.detail.contains("opening facing +y") && c.detail.contains("moving +y onto it"), "{}", c.detail);
@@ -45,7 +45,7 @@ fn a_slot_open_to_the_edge_goes_on_through_its_opening() {
 fn a_clip_too_narrow_at_its_mouth_must_flex_by_the_difference() {
     // A C clip round a 4 mm cable lying along x, its mouth 3.4 mm wide facing +z (from the
     // cable's middle up, so the 0.6 mm it is narrower than the cable is all that blocks it).
-    let src = "part clip {\n  ring = cylinder(d: 8, h: 10) at {x: -5, y: 0, z: 5} along +x\n  bore = cut cylinder(d: 4.2, h: 12) at {x: -6, y: 0, z: 5} along +x\n  mouth = cut box(12, 3.4, h: 5) at {x: 0, y: 0, z: 5}\n}\npart cable reference {\n  c = cylinder(d: 4, h: 60) at {x: -30, y: 0, z: 5} along +x\n}\ncheck installs_over(clip, cable)\n";
+    let src = "part clip material PLA {\n  ring = cylinder(d: 8, h: 10) at {x: -5, y: 0, z: 5} along +x\n  bore = cut cylinder(d: 4.2, h: 12) at {x: -6, y: 0, z: 5} along +x\n  mouth = cut box(12, 3.4, h: 5) at {x: 0, y: 0, z: 5}\n}\npart cable reference {\n  c = cylinder(d: 4, h: 60) at {x: -30, y: 0, z: 5} along +x\n}\ncheck installs_over(clip, cable)\n";
     let c = check(src, "installs_over(clip, cable)");
     assert_eq!(c.pass, Some(false), "{}", c.detail);
     assert!(c.detail.contains("facing +z"), "{}", c.detail);
@@ -60,7 +60,7 @@ fn a_clip_too_narrow_at_its_mouth_must_flex_by_the_difference() {
 fn a_rod_bracket_opening_away_from_the_wall_does_not_let_the_rod_lift_out_upward() {
     // nb1: the wall is z = 0, +y is up; the bracket's ring opens toward +z (out of the wall),
     // the user wanted the rod lifted out from above (+y).
-    let src = "part bracket {\n  plate = box(40, 80, h: 5)\n  arm = add box(16, 20, h: 45) on plate.top\n  ring = add cylinder(d: 42, h: 16) at {x: -8, y: 0, z: 66} along +x\n  bore = cut cylinder(d: 32.6, h: 18) at {x: -9, y: 0, z: 66} along +x\n  opening = cut box(20, 32.6, h: 25) at {x: 0, y: 0, z: 66}\n}\npart rod reference {\n  r = cylinder(d: 32, h: 200) at {x: -100, y: 0, z: 66} along +x\n}\ncheck installs_over(bracket, rod)\ncheck installs_over(bracket, rod, opening: +y)\n";
+    let src = "part bracket material PLA {\n  plate = box(40, 80, h: 5)\n  arm = add box(16, 20, h: 45) on plate.top\n  ring = add cylinder(d: 42, h: 16) at {x: -8, y: 0, z: 66} along +x\n  bore = cut cylinder(d: 32.6, h: 18) at {x: -9, y: 0, z: 66} along +x\n  opening = cut box(20, 32.6, h: 25) at {x: 0, y: 0, z: 66}\n}\npart rod reference {\n  r = cylinder(d: 32, h: 200) at {x: -100, y: 0, z: 66} along +x\n}\ncheck installs_over(bracket, rod)\ncheck installs_over(bracket, rod, opening: +y)\n";
     let c = check(src, "installs_over(bracket, rod)");
     assert_eq!(c.pass, Some(true), "{}", c.detail);
     assert!(c.detail.contains("facing +z"), "{}", c.detail);
@@ -70,7 +70,7 @@ fn a_rod_bracket_opening_away_from_the_wall_does_not_let_the_rod_lift_out_upward
 
 #[test]
 fn refusals_say_what_to_write() {
-    let src = "part cap {\n  plate = cylinder(d: 66, h: 3)\n}\npart lump reference {\n  b = box(20, 20, h: 20) at {x: 0, y: 0, z: 10}\n}\ncheck installs_over(cap, lump)\ncheck installs_over(cap)\n";
+    let src = "part cap material PLA {\n  plate = cylinder(d: 66, h: 3)\n}\npart lump reference {\n  b = box(20, 20, h: 20) at {x: 0, y: 0, z: 10}\n}\ncheck installs_over(cap, lump)\ncheck installs_over(cap)\n";
     let c = check(src, "installs_over(cap, lump)");
     assert_eq!(c.pass, None);
     assert!(c.detail.contains("along: z"), "{}", c.detail);
@@ -83,7 +83,7 @@ fn refusals_say_what_to_write() {
 fn a_part_off_to_one_side_is_not_said_to_go_on() {
     // A spare cap modelled 150 mm away slides away from the cables in almost any direction;
     // that says nothing about it going on over them, so the check asks for it to be placed.
-    let src = format!("part cap {{\n  disc = cylinder(d: 64, h: 3) at {{x: 150, z: 25}}\n}}\n{CABLES}check installs_over(cap, cables)\n");
+    let src = format!("part cap material PLA {{\n  disc = cylinder(d: 64, h: 3) at {{x: 150, z: 25}}\n}}\n{CABLES}check installs_over(cap, cables)\n");
     let c = check(&src, "installs_over(cap, cables)");
     assert_eq!(c.pass, None, "{}", c.detail);
     assert!(c.detail.contains("not round `cables` as modelled") && c.detail.contains("Place `cap` where it sits"), "{}", c.detail);

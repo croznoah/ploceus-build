@@ -5,7 +5,7 @@ param gusset = 3  in 2..5     // gusset rib thickness
 param g_leg  = 18 in 10..22   // gusset leg length along base and up the wall
 param wall_pitch = 30 in 20..40   // spacing of the two wall holes
 
-part bracket {
+part bracket material PLA {
   base = box(50, 30, h: t)
   wall = add box(50, t, h: 30 - t) on base.top at {y: 15 - t/2}
   ribs = add polygon([0, 0], [-g_leg, 0], [0, g_leg], h: gusset)

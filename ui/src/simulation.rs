@@ -80,6 +80,8 @@ struct Sim {
     /// The places the page lists, what they were worked out for, and the one picked.
     spots: Vec<answers::Spot>,
     spots_of: Option<(Page, u128)>,
+    /// The faces each of them is about, on the page of how the parts are made.
+    lit: Vec<answers::Lit>,
     spot: usize,
     /// Turn to the place picked (true: and go up to it).
     look: Option<bool>,
@@ -818,13 +820,13 @@ fn list_spots(sim: &mut Sim, b: &Build, now: f64) {
         (Page::Group(g), Some(run)) if (g.studied() || matches!(g, answers::Group::Strength | answers::Group::Fatigue | answers::Group::Heat)) && sim.study.result.is_some() && sim.source.is_some() => {
             Some((sim.page, run.id))
         }
-        (Page::Group(answers::Group::Printability), _) => Some((sim.page, 0)),
+        (Page::Group(answers::Group::Printability | answers::Group::Making), _) => Some((sim.page, 0)),
         _ => None,
     };
     if of == sim.spots_of {
         return;
     }
-    let told = |f: &field::Field| of.is_some_and(|o| o.0 != Page::Group(answers::Group::Printability)).then(|| f.told.clone()).flatten();
+    let told = |f: &field::Field| of.is_some_and(|o| !matches!(o.0, Page::Group(answers::Group::Printability | answers::Group::Making))).then(|| f.told.clone()).flatten();
     if let Some(t) = sim.study.result.as_ref().and_then(told) {
         sim.spots = t.spots.clone();
         sim.spots_of = of;
@@ -837,10 +839,18 @@ fn list_spots(sim: &mut Sim, b: &Build, now: f64) {
             let m = if g == answers::Group::Fatigue { field::Metric::Wear } else { field::Metric::Stress };
             answers::stressed(b.part(&run.part).filter(|_| !sim.historical()), f, m)
         }
+        (Some((Page::Group(answers::Group::Making), _)), ..) => {
+            let (spots, lit) = answers::unmade_spots(b);
+            sim.lit = lit;
+            sim.look = Some(false);
+            spots
+        }
         (Some(_), ..) => answers::overhangs(b),
         _ => Vec::new(),
     };
-    sim.spots.truncate(4);
+    if sim.page != Page::Group(answers::Group::Making) {
+        sim.spots.truncate(4);
+    }
     sim.spots_of = of;
     sim.spot = 0;
 }
@@ -1341,7 +1351,7 @@ mod tests {
 
     #[test]
     fn a_new_load_builds_and_is_solved() {
-        let part = "part arm {\n  a = box(60, 10, 6)\n}\n";
+        let part = "part arm material PLA {\n  a = box(60, 10, 6)\n}\n";
         let build = |s: &str| crate::real::build(s, std::path::Path::new("design.weave"));
         let b = build(part);
         // Light loads: far from the limit both cases use the same formula, so they compare.

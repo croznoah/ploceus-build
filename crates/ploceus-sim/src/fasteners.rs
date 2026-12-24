@@ -23,7 +23,7 @@
 use ploceus_geom::math::Math;
 use crate::budget::Budget;
 use crate::fatigue::{fatigue_from_strain, FatigueResult, MeanStress};
-use crate::material::{PrintFrame, PrintedMaterial};
+use crate::material::{Class, Grain, Material, PrintFrame};
 use crate::reduced::{g, Beam, Section, Support};
 use ploceus_geom::Vec3;
 
@@ -402,15 +402,17 @@ pub fn thread_torque(f: f64, d_pitch: f64, pitch: f64, mu: f64, r_head: f64) -> 
 
 /// Self-tapping (thread-forming) screw of major diameter `d` and `pitch` engaged `length` mm
 /// in printed `mat`.
-pub fn self_tapping(mat: &PrintedMaterial, d: f64, pitch: f64, length: f64) -> ScrewHold {
+pub fn self_tapping(mat: &Material, d: f64, pitch: f64, length: f64) -> ScrewHold {
     let d_p = d - 0.6495 * pitch;
     let area = std::f64::consts::PI * d_p * length;
     let f = area * mat.shear_strength();
     let t = thread_torque(f, d_p, pitch, mat.friction, 0.8 * d);
     let mut notes = vec![format!(
-        "assumes pull-out by shearing the plastic on the pitch cylinder (⌀{} × {} mm) at the across-layer shear strength {} MPa; walls at least the screw diameter",
+        "assumes pull-out by shearing the {} on the pitch cylinder (⌀{} × {} mm) at {} shear strength {} MPa; walls at least the screw diameter",
+        if mat.class == Class::Plastic { "plastic" } else { "material" },
         g(d_p),
         g(length),
+        if mat.grain == Grain::Layers { "the across-layer" } else { "its" },
         g(mat.shear_strength())
     )];
     if length < 2.0 * d {
@@ -421,7 +423,7 @@ pub fn self_tapping(mat: &PrintedMaterial, d: f64, pitch: f64, length: f64) -> S
 
 /// Machine screw in a printed (tapped or modelled) internal thread: thread-stripping area
 /// 0.875·π·d·L.
-pub fn internal_thread(mat: &PrintedMaterial, d: f64, pitch: f64, length: f64) -> ScrewHold {
+pub fn internal_thread(mat: &Material, d: f64, pitch: f64, length: f64) -> ScrewHold {
     let d2 = d - 0.6495 * pitch;
     let area = std::f64::consts::PI * d * length * (0.5 + 0.57735 * (d - d2) / pitch);
     let f = area * mat.shear_strength();
@@ -431,13 +433,13 @@ pub fn internal_thread(mat: &PrintedMaterial, d: f64, pitch: f64, length: f64) -
         strip_torque: t,
         tighten_torque: 0.5 * t,
         shear_area: area,
-        notes: vec!["assumes the plastic thread shears at its root (ISO 898 shear area), across-layer shear strength".into()],
+        notes: vec![format!("assumes the {} thread shears at its root (ISO 898 shear area){}", if mat.class == Class::Plastic { "plastic" } else { "cut" }, if mat.grain == Grain::Layers { ", across-layer shear strength" } else { "" })],
     }
 }
 
 /// Heat-set insert of outer (knurl) diameter `od` and length `length`, in a boss of outer
 /// diameter `boss_od` (if known).
-pub fn heat_set_insert(mat: &PrintedMaterial, od: f64, length: f64, boss_od: Option<f64>) -> ScrewHold {
+pub fn heat_set_insert(mat: &Material, od: f64, length: f64, boss_od: Option<f64>) -> ScrewHold {
     let k = 0.6;
     let area = std::f64::consts::PI * od * length;
     let f = k * area * mat.shear_strength();

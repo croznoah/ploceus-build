@@ -959,9 +959,9 @@ fn tier(a: &AirRun) -> String {
 pub(crate) fn wall_ua(cx: &Cx, part: usize, lo: Vec3, hi: Vec3) -> f64 {
     let d = (hi - lo) * 1e-3;
     let area = 2.0 * (d.x * d.y + d.y * d.z + d.z * d.x);
-    let (m, _) = super::thermal_material(cx, part);
+    let k = super::thermal_material(cx, part).map_or(0.2, |m| m.0.k);
     let t = cx.ev.parts[part].mass_props().map_or(2.0, |p| (2.0 * p.volume / p.area.max(1e-9)).clamp(0.8, 10.0)) * 1e-3;
-    area / (1.0 / 4.0 + t / m.k + 1.0 / 8.0)
+    area / (1.0 / 4.0 + t / k + 1.0 / 8.0)
 }
 
 /// The enclosure of a part (its walls hold it).

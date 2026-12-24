@@ -129,7 +129,7 @@ fn latched_takes_one_copy_or_a_list_of_parts() {
 
 #[test]
 fn latched_on_a_hook_that_failed_says_so() {
-    let src = "part base {\n  b = box(x: 40, y: 40, z: 4)\n  hooks = add snap_hook(w: 8, overlap: 1.0, l: 10, release: 50) on b.top at [{x: -10, y: 0}, {x: 10, y: 0}] toward +x\n}\npart cap { c = box(x: 30, y: 10, z: 3) at {x: 0, y: 0, z: 20} }\ncheck latched(base.hooks, cap)\n";
+    let src = "part base material PLA {\n  b = box(x: 40, y: 40, z: 4)\n  hooks = add snap_hook(w: 8, overlap: 1.0, l: 10, release: 50) on b.top at [{x: -10, y: 0}, {x: 10, y: 0}] toward +x\n}\npart cap material PLA { c = box(x: 30, y: 10, z: 3) at {x: 0, y: 0, z: 20} }\ncheck latched(base.hooks, cap)\n";
     let m = evaluate(src);
     assert!(m.diags.iter().any(|d| d.code == "E0577"), "{:?}", msgs(&m));
     assert_eq!(m.checks[0].pass, None);
@@ -138,7 +138,7 @@ fn latched_on_a_hook_that_failed_says_so() {
 
 #[test]
 fn the_digest_names_its_problems_first_and_ends_with_the_first_fix() {
-    let src = "part base {\n  b = box(x: 40, y: 40, z: 4)\n  c = cut hole(d: 3) on b.tp at {x: 0, y: 12}\n}\n";
+    let src = "part base material PLA {\n  b = box(x: 40, y: 40, z: 4)\n  c = cut hole(d: 3) on b.tp at {x: 0, y: 12}\n}\n";
     let m = evaluate(src);
     let d = digest(&m, src, "e.weave");
     let lines: Vec<&str> = d.lines().collect();
@@ -151,7 +151,7 @@ fn the_digest_names_its_problems_first_and_ends_with_the_first_fix() {
     let short = digest_with(&m, src, "e.weave", &DigestOpts { budget: 300, detail: vec![] });
     assert_eq!(short.lines().last(), Some(*last), "{short}");
     // A clean build ends with its counts.
-    let m = evaluate("part p {\n  b = box(10, 10, h: 5)\n}\ncheck height(p) >= 5\n");
+    let m = evaluate("part p material PLA {\n  b = box(10, 10, h: 5)\n}\ncheck height(p) >= 5\n");
     let d = digest(&m, "", "p.weave");
     assert_eq!(d.lines().last(), Some("end: 0 errors, 0 warnings; 1 check pass"), "{d}");
     assert!(!d.contains("\nproblems:"), "{d}");

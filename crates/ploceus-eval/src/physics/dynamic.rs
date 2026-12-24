@@ -361,8 +361,8 @@ pub(crate) fn survives_drop(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         None => return Err("from how high? `survives_drop(case, from: 1 m)`".into()),
     };
     let i = g.parts[0];
-    let props = cx.ev.parts[i].material.as_deref().and_then(crate::matprops::props).or_else(|| crate::matprops::props("PLA")).ok_or("no material table")?;
-    let assumed = if cx.ev.parts[i].material.is_none() { "; assumes PLA (no material given)" } else { "" };
+    let (props, guessed) = super::made_of(&cx.ev.parts[i])?;
+    let assumed = if guessed { "; assumes PLA (no material given)" } else { "" };
     let energy = g.mass * G * hgt; // N·mm
     let v = (2.0 * dynamics::G * hgt).sqrt();
     // Land it as modelled and on a corner; keep the hardest first contact.
@@ -402,7 +402,7 @@ pub(crate) fn survives_drop(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     let (_, at, how, down) = best.unwrap_or((0.0, v3(c.x, c.y, g.floor), "as modelled".into(), v3(0.0, 0.0, -1.0)));
     let m = cx.mesh(i).ok_or("did not build")?;
     let near = volume_near(&m, at, 10.0);
-    let u = props.yield_mpa * props.yield_mpa / (2.0 * props.e * 1000.0); // N·mm per mm³
+    let u = props.yield_xy * props.yield_xy / (2.0 * props.e_xy); // N·mm per mm³
     let can = u * near;
     let pass = energy <= can;
     let face = super::face_toward(cx, i, at, down).map(|f| format!(" (`{f}`)")).unwrap_or_default();

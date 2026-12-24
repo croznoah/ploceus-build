@@ -28,13 +28,13 @@ Paths:
 - `helix(d: 16, pitch: 5, turns: 4)`: a spring round the feature's axis (start at +x, right hand). The outline's +x points away from the axis and its +y **down** the axis: a rib that leans up is drawn leaning down.
 
 ```
-part mug {
+part mug material porcelain {
   body   = cylinder(d: 80, h: 95)
   cavity = cut cylinder(d: 72, depth: 90) on body.top
   handle = add sweep(rect(12, 8, r: 3), along: path([0, 0, 0], [0, 0, 25], [0, 60, 25], [0, 60, 0], r: 12))
              on body.side at {angle: 90, z: 20}
 }
-part spring {
+part spring material PETG {
   coil = sweep(circle(d: 2), along: helix(d: 16, pitch: 5, turns: 6)) at {x: 70, y: 0, z: 0}
 }
 check water_held(mug) >= 350 ml     // what it holds as it stands, every cut and handle included

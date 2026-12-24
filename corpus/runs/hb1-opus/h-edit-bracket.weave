@@ -5,7 +5,7 @@ param gusset = 4   in 2..6      // gusset rib thickness
 param root_r = 4   in 1..6      // fillet in the inside corner
 param wall_pitch = 30 in 20..32 // centre distance of the two holes in the upright
 
-part bracket {
+part bracket material PLA {
   base = box(50, 30, h: t)
   wall = add box(50, t, h: 30 - t) on base.top at {y: 15 - t/2}
   root = fillet edges(base.top, wall.side(-y)) root_r

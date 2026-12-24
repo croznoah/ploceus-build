@@ -16,7 +16,7 @@ fn built(src: &str) -> Model {
 /// skipped because of the failed base, as they are when nothing else builds.
 #[test]
 fn cuts_after_a_failed_base_are_skipped_even_beside_an_independent_add() {
-    let src = "part body {\n  shell  = polygon([0, 0], [80, 0], [80, 60, 14], spline([40, 80]), [0, 60], h: 50) at {x: 0, y: -25, z: 0} along +y\n  fin    = add box(x: 10, y: 10, z: 10) at {x: -20, y: 0, z: 90}\n  well   = cut cylinder(d: 30, h: 20) at {x: 40, y: -10, z: 30} along +y\n  ballast = cut box(x: 40, y: 30, z: 8) at {x: 40, y: 0, z: 0}\n}\n";
+    let src = "part body material PLA {\n  shell  = polygon([0, 0], [80, 0], [80, 60, 14], spline([40, 80]), [0, 60], h: 50) at {x: 0, y: -25, z: 0} along +y\n  fin    = add box(x: 10, y: 10, z: 10) at {x: -20, y: 0, z: 90}\n  well   = cut cylinder(d: 30, h: 20) at {x: 40, y: -10, z: 30} along +y\n  ballast = cut box(x: 40, y: 30, z: 8) at {x: 40, y: 0, z: 0}\n}\n";
     let m = evaluate_in(src, None);
     let r = ploceus_eval::digest(&m, src, "base.weave");
     assert!(m.diags.iter().any(|d| d.code == "E0341"), "{r}");
@@ -33,7 +33,7 @@ fn cuts_after_a_failed_base_are_skipped_even_beside_an_independent_add() {
 /// point is part of the run: tried, and it builds.
 #[test]
 fn a_rounded_corner_beside_a_smooth_run_gets_a_fix_that_builds() {
-    let src = "part body {\n  shell  = polygon([0, 0], [80, 0], [80, 60, 14], spline([40, 80]), [0, 60], h: 50) at {x: 0, y: -25, z: 0} along +y\n}\n";
+    let src = "part body material PLA {\n  shell  = polygon([0, 0], [80, 0], [80, 60, 14], spline([40, 80]), [0, 60], h: 50) at {x: 0, y: -25, z: 0} along +y\n}\n";
     let m = built(src);
     let d = m.diags.iter().find(|d| d.code == "E0341").expect("E0341");
     let fix = d.fix.as_deref().unwrap_or("");
@@ -51,7 +51,7 @@ fn a_rounded_corner_beside_a_smooth_run_gets_a_fix_that_builds() {
 /// the base's. It now names the base's point, and how to make it smooth beside a run.
 #[test]
 fn a_round_refused_at_another_features_corner_names_that_corner() {
-    let src = "part body {\n  shell = polygon([-46, 0], [70, 0], [86, 70], spline([25, 101], [-20, 94]), [-48, 72], [-62, 50], spline([-60, 30]), [-52, 10], h: 50) at {x: 0, y: -25, z: 0} along +y\n  tail  = add polygon([-48, 72], spline([-66, 62], [-80, 74]), [-88, 101], [-98, 101], spline([-96, 70], [-80, 42]), [-55, 22], h: 26) at {x: 0, y: -13, z: 0} along +y\n  tl_r  = fillet tail.top.edges 4\n}\n";
+    let src = "part body material PLA {\n  shell = polygon([-46, 0], [70, 0], [86, 70], spline([25, 101], [-20, 94]), [-48, 72], [-62, 50], spline([-60, 30]), [-52, 10], h: 50) at {x: 0, y: -25, z: 0} along +y\n  tail  = add polygon([-48, 72], spline([-66, 62], [-80, 74]), [-88, 101], [-98, 101], spline([-96, 70], [-80, 42]), [-55, 22], h: 26) at {x: 0, y: -13, z: 0} along +y\n  tl_r  = fillet tail.top.edges 4\n}\n";
     let m = evaluate_in(src, None);
     let d = m.diags.iter().find(|d| d.code == "E0904").expect("E0904");
     let fix = d.fix.as_deref().unwrap_or("");
@@ -73,7 +73,7 @@ fn a_round_refused_at_another_features_corner_names_that_corner() {
 /// largest smaller size that builds.
 #[test]
 fn an_explicit_round_that_leaves_a_fin_is_refused_with_a_size_that_builds() {
-    let src = "part body {\n  shell  = polygon([-60, 0], [80, 0], [80, 70], spline([25, 101], [-20, 94]), [-60, 60], h: 50) at {x: 0, y: -25, z: 0} along +y\n  well_o = cut box(x: 70, y: 23, z: 80) at {x: 0, y: 0, z: 50}\n  pin_l  = cut box(x: 6.5, y: 29, z: 80) at {x: 0, y: 0, z: 50}\n  soft   = fillet edges(pin_l, well_o) 2.5\n}\n";
+    let src = "part body material PLA {\n  shell  = polygon([-60, 0], [80, 0], [80, 70], spline([25, 101], [-20, 94]), [-60, 60], h: 50) at {x: 0, y: -25, z: 0} along +y\n  well_o = cut box(x: 70, y: 23, z: 80) at {x: 0, y: 0, z: 50}\n  pin_l  = cut box(x: 6.5, y: 29, z: 80) at {x: 0, y: 0, z: 50}\n  soft   = fillet edges(pin_l, well_o) 2.5\n}\n";
     let m = built(src);
     let r = ploceus_eval::digest(&m, src, "notch.weave");
     let d = m.diags.iter().find(|d| d.code == "E0700").expect("E0700");
@@ -91,7 +91,7 @@ fn an_explicit_round_that_leaves_a_fin_is_refused_with_a_size_that_builds() {
 /// thinner one.
 #[test]
 fn the_checked_note_does_not_claim_walls_w0530_found_too_thin() {
-    let src = "part plate {\n  body = box(20, 0.5, h: 10)\n}\n";
+    let src = "part plate material PLA {\n  body = box(20, 0.5, h: 10)\n}\n";
     let m = evaluate_in(src, None);
     let r = ploceus_eval::digest(&m, src, "plate.weave");
     assert!(m.diags.iter().any(|d| d.code == "W0530"), "{r}");
@@ -104,7 +104,7 @@ fn the_checked_note_does_not_claim_walls_w0530_found_too_thin() {
 /// (`rect(40, 40, r: 4)`), which no point can take there. It says what that corner is.
 #[test]
 fn a_round_refused_where_two_features_meet_does_not_ask_for_a_radius() {
-    let src = "part body {\n  shell = polygon([-46, 0], [70, 0], [86, 70], spline([25, 101], [-20, 94]), [-48, 72], spline([-62, 50], [-60, 30]), [-52, 10], h: 50) at {x: 0, y: -25, z: 0} along +y\n  tail  = add polygon([-48, 72], spline([-66, 62], [-80, 74]), [-88, 101], [-98, 101], spline([-96, 70], [-80, 42]), [-55, 22], h: 26) at {x: 0, y: -13, z: 0} along +y\n  tl_r  = fillet tail.top.edges 4\n}\n";
+    let src = "part body material PLA {\n  shell = polygon([-46, 0], [70, 0], [86, 70], spline([25, 101], [-20, 94]), [-48, 72], spline([-62, 50], [-60, 30]), [-52, 10], h: 50) at {x: 0, y: -25, z: 0} along +y\n  tail  = add polygon([-48, 72], spline([-66, 62], [-80, 74]), [-88, 101], [-98, 101], spline([-96, 70], [-80, 42]), [-55, 22], h: 26) at {x: 0, y: -13, z: 0} along +y\n  tl_r  = fillet tail.top.edges 4\n}\n";
     let m = built(src);
     let r = ploceus_eval::digest(&m, src, "seam.weave");
     let d = m.diags.iter().find(|d| d.code == "E0904").unwrap_or_else(|| panic!("E0904 expected\n{r}"));

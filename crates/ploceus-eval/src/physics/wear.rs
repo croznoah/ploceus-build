@@ -20,13 +20,14 @@ fn pt(p: Vec3) -> String {
     format!("({}, {}, {})", r1(p.x), r1(p.y), r1(p.z))
 }
 
-/// Specific wear rate of a part's material (the printer's when it names none), and the name.
-pub(crate) fn rate_of(cx: &Cx, part: Option<usize>) -> (f64, String) {
-    let name = part.and_then(|i| cx.ev.parts[i].material.clone()).unwrap_or_else(|| cx.model.printer.material.clone());
-    match wear::wear_rate(&name) {
-        Some(k) => (k, name),
-        None => (wear::wear_rate("PLA").unwrap_or(2e-4), format!("{name} (wear rate of PLA assumed)")),
-    }
+/// Specific wear rate of a part's material (the printer's for no part in particular), and the name.
+pub(crate) fn rate_of(cx: &Cx, part: Option<usize>) -> Res<(f64, String)> {
+    let m = match part {
+        Some(i) => super::made_of(&cx.ev.parts[i])?.0,
+        None => cx.model.printer.material.as_deref().and_then(crate::material::lookup).ok_or("nothing says what it wears against: name both parts")?,
+    };
+    let k = m.wear.ok_or_else(|| format!("Ploceus has no wear rate for {}: a hinge or slide of it wants a bushing or grease, not a dry pin", m.name))?;
+    Ok((k, m.name.to_string()))
 }
 
 fn fmt_k(k: f64) -> String {
@@ -166,9 +167,12 @@ pub(crate) fn check(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
         if turn < 1e-9 {
             continue;
         }
-        let (ka, ma) = rate_of(cx, pa);
-        let (kb, mb) = rate_of(cx, pb);
-        let (kk, mat) = if pa.is_none() || kb >= ka { (kb, mb) } else { (ka, ma) };
+        let (kb, mb) = rate_of(cx, pb)?;
+        // (Against the frame, the part that turns is the one looked at.)
+        let (kk, mat) = match pa.map(|_| rate_of(cx, pa)).transpose()? {
+            Some((ka, ma)) if ka > kb => (ka, ma),
+            _ => (kb, mb),
+        };
         let depth = pin.depth(kk, &steps, cycles * passes);
         let volume = pin.volume(kk, &steps, cycles * passes);
         rows.push(Row {
@@ -216,7 +220,7 @@ pub(crate) fn check(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
         }
         seen.push((r.a.clone(), r.b.clone()));
         let per = r.sliding * passes;
-        let (kk, _) = rate_of(cx, cx.ev.part_index.get(&r.a).copied());
+        let Ok((kk, _)) = rate_of(cx, cx.ev.part_index.get(&r.a).copied()) else { continue };
         parts.push(format!(
             "`{}` rubs {} near {} (no joint there), sliding {} mm a cycle: {} mm³ worn per newton pressing them together over {} cycles",
             r.a,
@@ -248,7 +252,8 @@ pub(crate) fn check(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
 /// A run with momentum's rubbing, for the digest: where, peak force, time in contact, how far,
 /// and the volume it wears (k of the parts' material).
 pub(crate) fn rubbing(cx: &Cx, r: &Report, parts: &[usize]) -> String {
-    let (k, mat) = rate_of(cx, parts.first().copied());
+    // (Where they rub is worth saying of a material with no wear rate too.)
+    let rate = rate_of(cx, parts.first().copied()).ok();
     let lines: Vec<String> = r
         .wear
         .iter()
@@ -256,14 +261,13 @@ pub(crate) fn rubbing(cx: &Cx, r: &Report, parts: &[usize]) -> String {
         .take(2)
         .map(|w| {
             format!(
-                "rubs {} near {}: slides {} mm, peak {} N, {} s in contact, wears {} mm³ ({mat}, Archard k {})",
+                "rubs {} near {}: slides {} mm, peak {} N, {} s in contact{}",
                 w.other,
                 pt(w.at),
                 r1(w.sliding),
                 trim((w.peak_force * 100.0).round() / 100.0),
                 trim((w.contact_time * 100.0).round() / 100.0),
-                sci(wear::volume(k, 1.0, w.force_slide)),
-                fmt_k(k)
+                rate.as_ref().map_or(String::new(), |(k, mat)| format!(", wears {} mm³ ({mat}, Archard k {})", sci(wear::volume(*k, 1.0, w.force_slide)), fmt_k(*k)))
             )
         })
         .collect();

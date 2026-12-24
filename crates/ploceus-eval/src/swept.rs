@@ -475,9 +475,9 @@ mod tests {
     #[test]
     fn whole_motions_give_what_each_pose_gives() {
         let m = crate::evaluate(
-            "design t \"\"\npart wheel {\n  g = gear(teeth: 14, module: 2, h: 8)\n  bore = cut hole(d: 6) on g.top through\n}\n\
-             part pin {\n  b = cylinder(d: 5.8, h: 30)\n}\npart plate {\n  b = box(60, 40, 6)\n  h = cut hole(d: 12) on b.top at {x: 10, y: 5} through\n}\n\
-             part bolt {\n  b = hex_bolt(M8, 25)\n}\npart ball {\n  b = sphere(d: 14)\n}\n",
+            "design t \"\"\npart wheel material PLA {\n  g = gear(teeth: 14, module: 2, h: 8)\n  bore = cut hole(d: 6) on g.top through\n}\n\
+             part pin material PLA {\n  b = cylinder(d: 5.8, h: 30)\n}\npart plate material PLA {\n  b = box(60, 40, 6)\n  h = cut hole(d: 12) on b.top at {x: 10, y: 5} through\n}\n\
+             part bolt material PLA {\n  b = hex_bolt(M8, 25)\n}\npart ball material PLA {\n  b = sphere(d: 14)\n}\n",
         );
         let trees: Vec<Bvh> = m.parts.iter().filter_map(|p| p.body.as_ref()).map(|b| Bvh::new(ploceus_kernel::tessellate(b, &MeshParams { chord_tol: 0.05, max_angle: 0.3 }))).collect();
         assert!(trees.len() >= 4, "{:?}", m.diags);

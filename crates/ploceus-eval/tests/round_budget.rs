@@ -5,7 +5,7 @@
 
 use ploceus_eval::evaluate;
 
-const KNOB: &str = "part knob {\n  body  = cylinder(d: 30, h: 15)\n  grip  = cut cylinder(d: 5, depth: 15) on body.top at circle(12, d: 31)\n  stem  = add thread(M10, l: 15, real: true) on body.bottom\n  round = fillet outside 1\n}\n";
+const KNOB: &str = "part knob material PLA {\n  body  = cylinder(d: 30, h: 15)\n  grip  = cut cylinder(d: 5, depth: 15) on body.top at circle(12, d: 31)\n  stem  = add thread(M10, l: 15, real: true) on body.bottom\n  round = fillet outside 1\n}\n";
 
 #[test]
 fn thread_edges_are_left_as_modelled_and_the_budget_is_kept() {

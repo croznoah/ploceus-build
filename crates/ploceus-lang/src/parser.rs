@@ -7,7 +7,7 @@ use crate::lexer::{SAME_LINE, Tok, Token, lex};
 
 /// Words that start a clause after a feature's shape.
 pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with", "follows", "ratio", "continuity", "wrap", "between"];
-const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "catalog", "sketch", "assembly", "check", "require", "hardware", "accept", "printer", "variant", "load", "pressure", "torque", "fixed", "rests", "gravity", "loadcase", "heat", "ambient", "fan", "mounted"];
+const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "catalog", "sketch", "assembly", "check", "require", "hardware", "accept", "printer", "variant", "load", "pressure", "torque", "fixed", "rests", "gravity", "loadcase", "heat", "ambient", "fan", "mounted", "material"];
 /// The fields of a `catalog` besides its table.
 pub const CATALOG_FIELDS: &[&str] = &["kind", "words", "group", "hole", "depth", "fit", "hex", "cutout", "corner", "sits", "look", "usual", "example", "note"];
 /// Words after a load line's value: where it acts and which way.
@@ -445,6 +445,8 @@ impl Parser {
             "hardware" => self.hardware()?,
             "accept" => self.accept()?,
             "printer" | "variant" => self.settings()?,
+            // `material walnut { … }`, `material my_alloy from al6061 { yield: 310 MPa }`.
+            "material" if matches!(self.peek2(), Tok::Ident(_) | Tok::Str(_)) => self.settings()?,
             // `heat`, `ambient` and `fan` are the thermal and airflow lines (ploceus-eval `sim`).
             "load" | "pressure" | "torque" | "fixed" | "rests" | "gravity" | "heat" | "ambient" | "fan" => {
                 let line = self.load_line()?;
@@ -573,9 +575,9 @@ impl Parser {
                 modifiers.push((Ident { name: "print".into(), span: key.span }, Some(Ident { name: "+z".into(), span: key.span })));
                 continue;
             }
-            if !matches!(key.name.as_str(), "reference" | "fixed" | "material" | "print" | "dropped" | "soft" | "color" | "colour" | "endless") {
+            if !matches!(key.name.as_str(), "reference" | "fixed" | "material" | "made" | "grain" | "print" | "dropped" | "soft" | "color" | "colour" | "endless") {
                 return Err(Diag::error("E0108", format!("`{}` is not something a part can be", key.name), key.span)
-                    .fix("after the part's name come only `reference` (a bought object), `fixed` (immovable world geometry like a desk or wall), `material PETG`, `print: -y` (the side on the bed, when not its bottom) and `dropped` (moved to where it comes to rest), `soft` (it gives way where others press into it: a rubber tube, a gasket, a spring arm) and `color \"#e8823a\"` (how it is drawn) and `endless: y` (a reference that goes on past the model along y, like a cable bundle or a rail): `part phone reference dropped {`, `part box material PETG color \"#e8823a\" {`"));
+                    .fix("after the part's name come only `reference` (a bought object), `fixed` (immovable world geometry like a desk or wall), `material al6061`, `made: machined` (or sheet, cut, moulded, cast, printed), `grain: x` (wood), `print: -y` (the side on the bed, when not its bottom) and `dropped` (moved to where it comes to rest), `soft` (it gives way where others press into it: a rubber tube, a gasket, a spring arm) and `color \"#e8823a\"` (how it is drawn) and `endless: y` (a reference that goes on past the model along y, like a cable bundle or a rail): `part phone reference dropped {`, `part box material PETG color \"#e8823a\" {`"));
             }
             let value = if matches!(key.name.as_str(), "color" | "colour") {
                 // `color "#e8823a"`: how the part is drawn (and exported). Parts without one
@@ -623,7 +625,26 @@ impl Parser {
                     return Err(Diag::error("E0108", format!("`print: {sign}{}` is not a side", axis.name), at.to(axis.span)).fix("`print: -y` (the -y side on the bed): one of +x, -x, +y, -y, +z, -z, `flipped` (upside down), a flat face of the part (`print: body.side(+x)`), or `auto` (picked for support, strength and bed contact)"));
                 }
                 Some(Ident { name: format!("{sign}{}", axis.name), span: at.to(axis.span) })
-            } else if self.eat_sym(":") || key.name == "material" {
+            } else if key.name == "material" {
+                self.eat_sym(":");
+                Some(self.material_name()?)
+            } else if matches!(key.name.as_str(), "made" | "grain") {
+                self.eat_sym(":");
+                let (what, known, ex): (_, &[&str], _) = if key.name == "made" {
+                    ("a way to make a part", &["machined", "sheet", "cut", "moulded", "molded", "cast", "printed"], "`made: machined` (from a block or bar), `sheet` (bent from flat sheet), `cut` (out of flat sheet), `moulded`, `cast` or `printed`")
+                } else {
+                    ("a direction for the grain", &["x", "y", "z"], "`grain: x`: the way the grain runs, x, y or z (for plywood and other sheets, the way through the thickness)")
+                };
+                let v = self.ident(what)?;
+                if !known.contains(&v.name.as_str()) {
+                    let d = Diag::error("E0108", format!("`{}` is not {what}", v.name), v.span);
+                    return Err(match suggest(&v.name, known.iter().copied()) {
+                        Some(s) => d.fix(format!("did you mean `{}: {s}`?", key.name)),
+                        None => d.fix(ex),
+                    });
+                }
+                Some(v)
+            } else if self.eat_sym(":") {
                 Some(self.ident("a value")?)
             } else {
                 None
@@ -1199,8 +1220,20 @@ impl Parser {
         } else {
             None
         };
+        // `material al6061`, `reference`: for each part that does not say what it is itself.
+        let mut modifiers = Vec::new();
+        while self.is_word("material") || self.is_word("reference") {
+            let key = self.ident("material")?;
+            let value = if key.name == "material" {
+                self.eat_sym(":");
+                Some(self.material_name()?)
+            } else {
+                None
+            };
+            modifiers.push((key, value));
+        }
         let clauses = self.clauses()?;
-        Ok(Item::Include { path, args, name, clauses, span: start.to(self.prev_span()) })
+        Ok(Item::Include { path, args, name, modifiers, clauses, span: start.to(self.prev_span()) })
     }
 
     /// `tie.bottom`, `body.side(-z)`, `holes[2]`: a name as warnings and faces are written.
@@ -1232,23 +1265,44 @@ impl Parser {
         Ok(Ident { name, span })
     }
 
+    /// A material's name: a word, or in quotes where it is not one (`"6061-T6"`).
+    fn material_name(&mut self) -> PResult<Ident> {
+        let span = self.span();
+        match self.opt_str() {
+            Some(name) => Ok(Ident { name, span }),
+            None => self.ident("a material, like PETG, al6061 or \"6061-T6\""),
+        }
+    }
+
     /// `printer { nozzle: 0.4 mm, layer: 0.2 mm }` or `variant small { width: 40 }`: `key: value`
     /// pairs, separated by commas or line breaks.
     fn settings(&mut self) -> PResult<Item> {
-        let kw = self.ident("printer or variant")?;
+        let kw = self.ident("printer, variant or material")?;
         let start = kw.span;
         let name = if kw.name == "variant" {
             Some(self.ident("a variant name, like `variant small { width: 40 }`")?)
+        } else if kw.name == "material" {
+            Some(self.ident("a name for the material, like `material walnut { … }`")?)
         } else {
             None
         };
+        let mut fields: Vec<(Ident, Expr)> = Vec::new();
+        // `from al6061`: what it is like, but for the values given.
+        if kw.name == "material" && matches!(self.peek(), Tok::Ident(w) if w == "from") {
+            let from = self.ident("from")?;
+            let base = self.material_name()?;
+            let span = base.span;
+            fields.push((from, Expr { kind: ExprKind::Name(base.name), span }));
+            if !self.is_sym("{") && self.at_line_end() {
+                return Ok(Item::Settings { kind: kw, name, fields, span: start.to(self.prev_span()) });
+            }
+        }
         if !self.is_sym("{") {
-            let ex = if kw.name == "variant" { "`variant small { width: 40, wall: 2 }`" } else { "`printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }`" };
+            let ex = if kw.name == "material" { "`material my_alloy from al6061 { yield: 310 MPa }`, or without `from` give its density, E and yield" } else if kw.name == "variant" { "`variant small { width: 40, wall: 2 }`" } else { "`printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }`" };
             return Err(self.unexpected("`{`").fix(format!("write {ex}")));
         }
         self.bump();
         let outer = self.stmt_indent;
-        let mut fields: Vec<(Ident, Expr)> = Vec::new();
         loop {
             self.skip_newlines();
             match &self.t[self.pos].tok {

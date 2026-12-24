@@ -1,5 +1,5 @@
 design bracket
-part bracket {
+part bracket material PLA {
   base = box(50, 30, h: 3)
   wall = add box(50, 3, h: 27) on base.top at {y: 13.5}
   gl   = add polygon([13, 2], [13, 24], [-8, 2], h: 4) at {x: -24, y: 0, z: 0} along +x

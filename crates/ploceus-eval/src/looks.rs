@@ -172,7 +172,7 @@ pub(crate) fn unstated(src: &str, model: &Model, file: &File) -> Option<Diag> {
     }
     asked(src, file).map(|(span, message)| {
         Diag::warning("W0599", message, span)
-            .fix("write the look as the plain shapes someone would see in each view, `check looks(\"front: …; side: …\")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body color \"galaxy black\" {`)")
+            .fix("write the look as the plain shapes someone would see in each view, `check looks(\"front: …; side: …\")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color \"galaxy black\" {`)")
     })
 }
 
@@ -282,18 +282,18 @@ mod tests {
 
     #[test]
     fn figures_by_their_parts() {
-        let (f, _) = ploceus_lang::parser::parse("part cat {\n  body = box(40, 30, h: 20)\n  ear_l = add box(5, 5, h: 8) on body.top\n  eyes = cut hole(d: 4, depth: 1) on body.side(-y) at [{x: -8, z: 12}, {x: 8, z: 12}]\n}\n");
+        let (f, _) = ploceus_lang::parser::parse("part cat material PLA {\n  body = box(40, 30, h: 20)\n  ear_l = add box(5, 5, h: 8) on body.top\n  eyes = cut hole(d: 4, depth: 1) on body.side(-y) at [{x: -8, z: 12}, {x: 8, z: 12}]\n}\n");
         let (names, _) = figure(&f).expect("a figure");
         assert_eq!(names, ["cat.ear_l", "cat.eyes"]);
         // One such name is not a figure (a "nose" on a pliers holder), nor are reference parts.
-        let (f, _) = ploceus_lang::parser::parse("part holder {\n  body = box(40, 30, h: 20)\n  nose = cut box(10, 10, h: 5) on body.top\n}\npart cat reference {\n  ears = box(5, 5, h: 8)\n  tail = add box(5, 5, h: 8) on ears.top\n}\n");
+        let (f, _) = ploceus_lang::parser::parse("part holder material PLA {\n  body = box(40, 30, h: 20)\n  nose = cut box(10, 10, h: 5) on body.top\n}\npart cat reference {\n  ears = box(5, 5, h: 8)\n  tail = add box(5, 5, h: 8) on ears.top\n}\n");
         assert!(figure(&f).is_none());
         // Mechanical names that are also anatomy: a clip's mouth and teeth, a drone's wing and
         // antenna, a bracket's mounting ears and a tongue. Not figures.
         for src in [
-            "part clip {\n  body = box(20, 12, h: 15)\n  mouth = cut box(6, 12, h: 8) on body.top\n  teeth = add box(1, 12, h: 1) on mouth.bottom\n}\n",
-            "part arm {\n  body = box(120, 14, h: 8)\n  wing = add box(30, 40, h: 3) on body.top\n  antenna = cut hole(d: 3, depth: 8) on body.top\n}\n",
-            "part mount {\n  body = box(60, 14, h: 8)\n  ears = add box(80, 14, h: 3)\n  tongue = add box(10, 4, h: 6) on body.top\n}\n",
+            "part clip material PLA {\n  body = box(20, 12, h: 15)\n  mouth = cut box(6, 12, h: 8) on body.top\n  teeth = add box(1, 12, h: 1) on mouth.bottom\n}\n",
+            "part arm material PLA {\n  body = box(120, 14, h: 8)\n  wing = add box(30, 40, h: 3) on body.top\n  antenna = cut hole(d: 3, depth: 8) on body.top\n}\n",
+            "part mount material PLA {\n  body = box(60, 14, h: 8)\n  ears = add box(80, 14, h: 3)\n  tongue = add box(10, 4, h: 6) on body.top\n}\n",
         ] {
             let (f, _) = ploceus_lang::parser::parse(src);
             assert!(figure(&f).is_none(), "{src}");

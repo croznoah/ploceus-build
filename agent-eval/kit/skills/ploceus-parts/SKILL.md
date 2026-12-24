@@ -35,7 +35,7 @@ ploceus hardware 608 bearing     # one: sizes, source, its hole, how to write it
 The same words work everywhere:
 
 ```
-part plate {
+part plate material al6061 {
   body = box(120, 80, h: 12)
   seat = cut hole(608 bearing) on body.top at {x: -30, y: 0}      // the size, depth and fit it needs
   mag  = cut hole(6x3 magnet) on body.top at {x: 0, y: 20}
@@ -115,7 +115,7 @@ Your own device's sizes (measure it); the library adds its USB-C socket as a `po
 part pi reference {
   board = std.raspberry_pi_4b(pcb_t: 1.4) at {x: 0, y: 0, z: 6}
 }
-part case {
+part case material PETG {
   floor  = box(95, 70, h: 2)
   posts  = add cylinder(d: 5, h: 4) on floor.top at pi.holes          // under the board's holes, wherever they are
   wall   = add box(95, 2, h: 20) at {x: 0, y: -34, z: 0}
@@ -141,7 +141,7 @@ catalog knob "Volume knob" @"https://example.com/knob.pdf" {
   cap  = cylinder(d: d, h: 8)
   post = add cylinder(d: shank, h: 5) on cap.bottom
 }
-part panel {
+part panel material al6061 {
   body = box(60, 40, h: 8)
   seat = cut hole(large volume knob) on body.top
 }

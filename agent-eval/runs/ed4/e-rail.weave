@@ -1,5 +1,5 @@
 design rail
-part rail {
+part rail material PLA {
   bar   = box(200, 20, h: 6)
   holes = cut hole(M4 countersunk) on bar.top at [{x: -90}, {x: -70}, {x: -50}, {x: -30}, {x: -10}, {x: 10}, {x: 30}, {x: 50}, {x: 70}, {x: 90}] through
 }

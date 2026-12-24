@@ -77,12 +77,12 @@ fn explain_gives_the_kernel_call_its_operands_and_a_test_that_fails_the_same() {
     }
     // A design that builds: nothing to explain.
     let ok = d.join("ok.weave");
-    std::fs::write(&ok, "design ok\npart a {\n  b = box(10, 10, h: 5)\n}\n").unwrap();
+    std::fs::write(&ok, "design ok\npart a material PLA {\n  b = box(10, 10, h: 5)\n}\n").unwrap();
     let (code, text) = run(&["explain", s(&ok), "--no-render", "--out", s(&out)]);
     assert_eq!((code, text.trim()), (0, "nothing to explain: the design builds with no errors"));
     // An evaluator refusal: no kernel call, the part before the line.
     let face = d.join("face.weave");
-    std::fs::write(&face, "design f\npart a {\n  b = box(10, 10, h: 5)\n  c = add box(2, 2, h: 2) on b.nowhere\n}\n").unwrap();
+    std::fs::write(&face, "design f\npart a material PLA {\n  b = box(10, 10, h: 5)\n  c = add box(2, 2, h: 2) on b.nowhere\n}\n").unwrap();
     let (code, text) = run(&["explain", s(&face), "--no-render", "--out", s(&out)]);
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("no kernel operation failed for it") && text.contains("== operand part: 10 x 10 x 5 mm"), "{text}");
@@ -121,7 +121,7 @@ fn reduce_keeps_the_refusal_and_drops_the_rest() {
     assert!(left.is_empty(), "{left:?}");
     // A design that does not show the problem is said, exit 2.
     let ok = d.join("ok.weave");
-    std::fs::write(&ok, "design ok\npart a {\n  b = box(10, 10, h: 5)\n}\n").unwrap();
+    std::fs::write(&ok, "design ok\npart a material PLA {\n  b = box(10, 10, h: 5)\n}\n").unwrap();
     let (code, text) = run(&["reduce", s(&ok), "--keep", "E0520"]);
     assert_eq!(code, 2, "{text}");
     assert!(text.starts_with("not reproduced: ") && text.contains("came to valid"), "{text}");
@@ -209,7 +209,7 @@ fn builds_that_run_on_are_stopped() {
     let stale = d.join(".ploceus-reduce-4294967-3.tmp");
     std::fs::write(&stale, "x").unwrap();
     let ok = d.join("ok.weave");
-    std::fs::write(&ok, "design ok\npart a {\n  b = box(10, 10, h: 5)\n}\n").unwrap();
+    std::fs::write(&ok, "design ok\npart a material PLA {\n  b = box(10, 10, h: 5)\n}\n").unwrap();
     let _ = run(&["reduce", s(&ok), "--keep", "E0520"]);
     if Path::new("/proc/self").exists() {
         assert!(!stale.exists(), "the stale try is still there");

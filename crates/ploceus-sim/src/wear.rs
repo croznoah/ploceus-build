@@ -6,39 +6,25 @@
 //! depths mm.
 //!
 //! The rates are the wear-rate column of the printed-material table (`material::MATERIALS`),
-//! kept here so the table's rows stay as they are: order-of-magnitude fits [LIT] from
+//! order-of-magnitude fits [LIT] from
 //! pin-on-disc and journal tests of printed polymers against themselves or steel, dry, at low
 //! speed (Bustillos 2018 for PLA; Mohamed 2017 and Hanon 2020 for ABS, PETG, PLA; nylon and
 //! CF-nylon from Lin 2019 and Ferreira 2020; TPU abrasion from Arifvianto 2021). Real wear varies
 //! about three times either way with speed, heat, lubrication, debris and print settings, so a
 //! result is a guide to which joint goes first and roughly when, not a lifetime promise.
 
-use crate::material::{MATERIALS, PrintedMaterial};
+use crate::material::Material;
 
-/// Specific wear rate (mm³/(N·m)) by table name.
-pub const WEAR_RATES: &[(&str, f64)] = &[
-    ("PLA", 2.0e-4),
-    ("PETG", 1.5e-4),
-    ("ABS", 2.5e-4),
-    ("ASA", 2.5e-4),
-    ("TPU", 1.0e-4),
-    ("Nylon PA12", 2.0e-5),
-    ("Nylon PA6", 1.5e-5),
-    ("PLA-CF", 1.5e-4),
-    ("PETG-CF", 1.0e-4),
-    ("PA-CF", 8.0e-6),
-];
-
-impl PrintedMaterial {
-    /// Specific wear rate k (mm³/(N·m)) of this material sliding on itself, dry.
-    pub fn wear_rate(&self) -> f64 {
-        WEAR_RATES.iter().find(|(n, _)| *n == self.name).map_or(2.0e-4, |(_, k)| *k)
+impl Material {
+    /// Specific wear rate k (mm³/(N·m)) of this material sliding on itself, dry, where known.
+    pub fn wear_rate(&self) -> Option<f64> {
+        self.wear
     }
 }
 
 /// The wear rate of a material by any of its spellings (`PLA`, `petg`, `nylon`), or None.
 pub fn wear_rate(name: &str) -> Option<f64> {
-    crate::material::lookup(name).map(|m| m.wear_rate())
+    crate::material::lookup(name)?.wear
 }
 
 /// Volume worn (mm³): rate k (mm³/(N·m)), normal force (N), sliding (mm).
@@ -80,18 +66,13 @@ impl Journal {
     }
 }
 
-/// Every material in the table has a wear rate.
-pub fn table_complete() -> bool {
-    MATERIALS.iter().all(|m| WEAR_RATES.iter().any(|(n, _)| *n == m.name))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn every_material_has_a_wear_rate() {
-        assert!(table_complete(), "materials without a wear rate: {:?}", MATERIALS.iter().filter(|m| !WEAR_RATES.iter().any(|(n, _)| *n == m.name)).map(|m| m.name).collect::<Vec<_>>());
+    fn every_printed_plastic_has_a_wear_rate() {
+        assert!(crate::material::MATERIALS.iter().all(|m| m.wear.is_some()));
         // Nylons wear far less than PLA (why printed bushings are nylon).
         assert!(wear_rate("nylon").unwrap() < 0.2 * wear_rate("PLA").unwrap());
     }

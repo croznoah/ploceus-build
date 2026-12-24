@@ -3,9 +3,9 @@ mounted on wall
 part servo reference {
   body = std.servo_outline("MG996R") at {x: -10, y: 0, z: 0} along +y
 }
-part r {
+part r material PLA {
   k = rack(teeth: 12, module: 1.5, h: 10, back: 14) at {x: -18.85, y: 60, z: 15} along +y
 }
-part p {
+part p material PLA {
   g = gear(teeth: 20, module: 1.5, h: 10, backlash: 0.2) at {x: 0, y: 60, z: 0} along +y
 }

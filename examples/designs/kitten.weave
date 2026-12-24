@@ -1,7 +1,7 @@
 // Keep the face on the front apron, below the device. The ears flank its edges.
 // The back tapers toward the seat. The cable leaves through an open arch.
 param phone_w = 75 in 68..78
-part kitten {
+part kitten material PLA {
   cheek = polygon([-54,0,19],[54,0,19],[58,34,12],[52,70,4],[32,41,7],[-32,41,7],[-52,70,4],[-58,34,12],h: 16) at {y: -30} along +y
   rest = add rounded_box(96,59,h: 52,r: 10) at {y: 9} draft 4 deg
   seat = cut box(phone_w+3,12,depth: 9) on rest.top at {y: -4} tilt 7 toward -y

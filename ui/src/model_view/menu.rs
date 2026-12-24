@@ -11,6 +11,8 @@ use std::collections::{HashMap, HashSet};
 
 use egui::{Align2, Color32, CursorIcon, Id, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
+use ploceus_eval::material::Made;
+
 use super::measure::{Measurement, badge};
 use super::reveal::Target;
 use super::{ORANGE, PartRow, UNITS, cover, length_text};
@@ -203,6 +205,34 @@ pub(super) enum Ask {
     Details(usize, Rect),
     /// Pick the unit, from a menu here.
     Unit(Pos2),
+}
+
+/// A material's name and its grade: "Aluminium 6061-T6" is aluminium, 6061-T6.
+fn grade(name: &str) -> (&str, &str) {
+    let at = name.match_indices(' ').map(|(k, _)| k).find(|&k| name[k + 1..].split(' ').next().is_some_and(|w| w.contains(|c: char| c.is_ascii_digit())));
+    at.map_or((name, ""), |k| (&name[..k], &name[k + 1..]))
+}
+
+/// "7.4", "103".
+fn figure(x: f64) -> String {
+    if x < 10.0 { format!("{x:.1}") } else { format!("{x:.0}") }
+}
+
+fn upper(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+}
+
+/// How a part is made, as a label.
+pub(crate) fn made_title(m: Made) -> &'static str {
+    match m {
+        Made::Printed => "3D printed",
+        Made::Machined => "Machined",
+        Made::Sheet => "Bent sheet",
+        Made::Cut => "Cut sheet",
+        Made::Moulded => "Moulded",
+        Made::Cast => "Cast",
+    }
 }
 
 /// "nuts_front" → "Nuts front".
@@ -529,11 +559,12 @@ impl Page<'_> {
         let mut above = 0.0;
         if d == 1 {
             self.info(ui, Rect::from_min_size(view.min, vec2(view.width(), INFO)));
-            fixed = INFO;
+            let top = INFO + self.specs(ui, pos2(view.left(), view.top() + INFO), view.width());
+            fixed = top;
             let h = self.measured_height(ui, menu);
             menu.measured_h = h;
-            if view.height() - INFO - h >= LEAST.min(menu.heights[1] - INFO - h) {
-                let r = Rect::from_min_size(pos2(view.left(), view.top() + INFO), vec2(view.width(), h));
+            if view.height() - top - h >= LEAST.min(menu.heights[1] - top - h) {
+                let r = Rect::from_min_size(pos2(view.left(), view.top() + top), vec2(view.width(), h));
                 self.measured(ui, r, menu);
                 fixed += h;
             } else {
@@ -770,6 +801,50 @@ impl Page<'_> {
         put(ui.painter(), pos2(x, r.center().y + 10.5), Align2::LEFT_CENTER, galley_elide(ui, &size, sans(12.0, 500), alpha(t.muted, fade), w));
         self.eye(ui, eye, row.name);
         widgets::hline(ui.painter(), r.left() + 1.0, r.right() - 1.0, r.bottom() - 0.5, t.line);
+    }
+
+    /// What the part is made of and how, side by side under `at` like the readings on a check's
+    /// page. Returns their height (none for a part that is only there for reference).
+    fn specs(&mut self, ui: &mut Ui, at: Pos2, width: f32) -> f32 {
+        const H: f32 = 90.0;
+        let t = self.v.t;
+        let Some((b, part)) = self.place.part.and_then(|p| self.v.build.and_then(|b| Some((b, b.part(p)?)))).filter(|(_, p)| p.ours) else { return 0.0 };
+        let row = part.of.map(|of| of.row);
+        // "Aluminium", and its grade under it: "6061-T6". (The temper, "(cold drawn)", on hover.)
+        let whole = row.map(|m| if m.name.contains('_') { pretty(m.name) } else { m.name.to_string() });
+        let (name, grade) = whole.as_deref().map(|n| grade(n.split(" (").next().unwrap_or(n))).unzip();
+        let print = b.prints.iter().find(|p| p.part == part.name);
+        let grams = print.and_then(|p| p.estimate.as_ref().map(|e| e.printed)).or(part.grams());
+        let weight = grams.map(|g| if g < 1000.0 { format!("{} g", figure(g)) } else { format!("{} kg", figure(g / 1000.0)) });
+        let of = [grade.unwrap_or_default().to_string(), weight.unwrap_or_default()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+        let made = part.made.or(part.of.map(|of| of.made));
+        let how = match (b.makings.iter().find(|m| m.part == part.name), print) {
+            (Some(m), _) if m.made == Made::Machined && !m.setups.is_empty() => format!("{} setup{}", m.setups.len(), if m.setups.len() == 1 { "" } else { "s" }),
+            (Some(m), _) => m.takes.split(',').next().unwrap_or_default().into(),
+            (None, Some(_)) if made.is_none() => String::new(),
+            (None, Some(_)) if b.machine.infill > 0.999 => "Solid".into(),
+            (None, Some(_)) => format!("{:.0}% infill", b.machine.infill * 100.0),
+            _ => String::new(),
+        };
+        let half = width / 2.0;
+        for (i, (what, value, sub)) in [("Material", name, of), ("Made", made.map(made_title), how)].into_iter().enumerate() {
+            let (x, room) = (at.x + 16.0 + i as f32 * half, half - 24.0);
+            let p = ui.painter().clone();
+            if i > 0 {
+                p.vline(x - 16.0, at.y + 15.0..=at.y + H - 15.0, Stroke::new(1.0, t.line));
+            }
+            put(&p, pos2(x, at.y + 14.0), Align2::LEFT_TOP, galley(ui, what, sans(12.5, 500), t.text2));
+            let (word, ink) = value.map_or(("Not set", ORANGE), |v| (v, t.text));
+            let large = galley(ui, word, sans(19.0, 600), ink);
+            let g = if large.size().x <= room { large } else { widgets::galley_elide(ui, word, sans(15.0, 600), ink, room) };
+            put(&p, pos2(x, at.y + 46.0), Align2::LEFT_CENTER, g);
+            put(&p, pos2(x, at.y + H - 13.0), Align2::LEFT_BOTTOM, widgets::galley_elide(ui, &upper(&sub), sans(12.0, 500), t.text2, room));
+        }
+        if let Some(n) = whole {
+            ui.interact(Rect::from_min_size(at, vec2(half, H)), self.id.with(("spec", part.name)), Sense::hover()).on_hover_text(n);
+        }
+        widgets::hline(ui.painter(), at.x + 1.0, at.x + width - 1.0, at.y + H - 0.5, t.line);
+        H
     }
 
     /// The part's features: one clicked is measured, one pointed at lights up on the model.
@@ -1064,7 +1139,7 @@ mod tests {
         b
     }
 
-    const TWO: &str = "part plate {\n  body = box(40, 20, h: 5)\n  holes = cut hole(d: 4) on body.top at [{x: -10}, {x: 10}] through\n}\npart block { body = box(10, 10, h: 10) }\n";
+    const TWO: &str = "part plate material PLA {\n  body = box(40, 20, h: 5)\n  holes = cut hole(d: 4) on body.top at [{x: -10}, {x: 10}] through\n}\npart block material PLA { body = box(10, 10, h: 10) }\n";
 
     #[test]
     fn roles_read_as_words() {
@@ -1077,7 +1152,7 @@ mod tests {
 
     #[test]
     fn clicks_on_the_model_go_in_and_esc_comes_back() {
-        let b = build("part plate { body = box(40, 20, h: 5) }\npart block { body = box(10, 10, h: 10) }\n");
+        let b = build("part plate material PLA { body = box(40, 20, h: 5) }\npart block material PLA { body = box(10, 10, h: 10) }\n");
         let list = Place::default();
         assert_eq!(list.clicked(&b, None), list);
         let part = list.clicked(&b, Some(("plate", 3)));

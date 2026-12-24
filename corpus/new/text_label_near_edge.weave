@@ -5,7 +5,7 @@ design text_label_near_edge "A label engraved close to a plate's edge (a known m
 // until the tessellator closes it.
 param label_y = 7 in 6..7.5
 
-part plate {
+part plate material PLA {
   body  = box(80, 20, h: 6)
   label = cut text("0.6", size: 6, depth: 0.6) on body.top at {x: 0, y: label_y}
 }

@@ -7,7 +7,8 @@
 
 pub mod budget;     // time/step budgets shared by every solver
 pub mod pool;       // threads lent to the solvers
-pub mod material;   // printed-material table (orthotropic, S-N, creep, thermal)
+pub mod material;   // what parts are made of: the material type, the printed plastics, strength by direction
+pub mod stock;      // metals, stock and moulded plastics, wood, composites, rubber
 pub mod tetmesh;    // tetrahedral mesher from a closed triangle mesh
 pub mod fea;        // linear static FEA, quadratic tets, sparse solver, adaptive refinement
 pub mod sparse;     // sparse matrices, preconditioned CG, Lanczos/eigen

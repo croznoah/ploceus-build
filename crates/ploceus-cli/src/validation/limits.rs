@@ -318,7 +318,7 @@ mod tests {
 
     #[test]
     fn finds_sizes_and_replaces_one() {
-        let src = "design t\nparam r = 2 in 1..4\npart a {\n  b = box(20, 20, h: 10)\n  f = fillet b.top.edges r   // round\n  c = chamfer b.bottom.edges 0.5\n  w = shell b.top 1.2\n  s = fillet outside 1\n}\n";
+        let src = "design t\nparam r = 2 in 1..4\npart a material PLA {\n  b = box(20, 20, h: 10)\n  f = fillet b.top.edges r   // round\n  c = chamfer b.bottom.edges 0.5\n  w = shell b.top 1.2\n  s = fillet outside 1\n}\n";
         let t = targets(src);
         let names: Vec<(&str, &str, f64)> = t.iter().map(|(_, n, k, v)| (n.as_str(), *k, *v)).collect();
         assert_eq!(names, vec![("f", "fillet", 2.0), ("c", "chamfer", 0.5), ("w", "shell", 1.2), ("s", "fillet", 1.0)]);

@@ -18,7 +18,7 @@ part clip material PETG {
   top_c   = chamfer body.top.edges 0.6
 }
 
-reference part cables {
+reference part cables material PLA {
   c = cylinder(d: cable_d, h: 60) at [{x: -pitch, y: -30, z: chan_z}, {x: 0, y: -30, z: chan_z}, {x: pitch, y: -30, z: chan_z}] along +y
 }
 

@@ -25,7 +25,7 @@ fn close(a: f64, b: f64, tol: f64) {
 /// and a rocker 35 long: a crank-rocker, its gears in a layer of their own.
 fn geared_linkage(motor: &str) -> String {
     format!(
-        "part motor {{\n  g = gear(teeth: 12, module: 1, h: 4, backlash: 0.2) at {{x: -24, z: 12}}\n}}\npart crank {{\n  g = gear(teeth: 36, module: 1, h: 4) at {{z: 12}} spin 5\n  arm = add box(6, 21, h: 12) at {{x: 0, y: 7.5, z: 0}}\n}}\npart rocker {{\n  arm = box(6, 41, h: 4) at {{x: 40, y: 17.5, z: -10}}\n}}\npart coupler {{\n  bar = polygon([-3, 13], [3, 12], [43, 32], [37, 38], h: 4) at {{z: -5}}\n}}\nassembly {{\n  motor hinge +z at {{x: -24}} {motor}\n  crank hinge +z at {{x: 0, y: 0}} gear motor\n  coupler hinge +z at {{x: 0, y: 15}} on crank\n  rocker hinge +z at {{x: 40, y: 0}}\n  coupler hinge +z at {{x: 40, y: 35}} on rocker\n}}\n"
+        "part motor material PLA {{\n  g = gear(teeth: 12, module: 1, h: 4, backlash: 0.2) at {{x: -24, z: 12}}\n}}\npart crank material PLA {{\n  g = gear(teeth: 36, module: 1, h: 4) at {{z: 12}} spin 5\n  arm = add box(6, 21, h: 12) at {{x: 0, y: 7.5, z: 0}}\n}}\npart rocker material PLA {{\n  arm = box(6, 41, h: 4) at {{x: 40, y: 17.5, z: -10}}\n}}\npart coupler material PLA {{\n  bar = polygon([-3, 13], [3, 12], [43, 32], [37, 38], h: 4) at {{z: -5}}\n}}\nassembly {{\n  motor hinge +z at {{x: -24}} {motor}\n  crank hinge +z at {{x: 0, y: 0}} gear motor\n  coupler hinge +z at {{x: 0, y: 15}} on crank\n  rocker hinge +z at {{x: 40, y: 0}}\n  coupler hinge +z at {{x: 40, y: 35}} on rocker\n}}\n"
     )
 }
 
@@ -72,7 +72,7 @@ fn a_linkage_that_locks_is_told_by_its_motor() {
     assert!(!i.endless && i.range.1 < 1080.0, "{i:?}");
 }
 
-const TWO_GEARS: &str = "part a {\n  g = gear(teeth: 12, module: 1, h: 5, backlash: 0.2)\n}\npart b {\n  g = gear(teeth: 24, module: 1, h: 5) at {x: 18} spin 7.5\n}\n";
+const TWO_GEARS: &str = "part a material PLA {\n  g = gear(teeth: 12, module: 1, h: 5, backlash: 0.2)\n}\npart b material PLA {\n  g = gear(teeth: 24, module: 1, h: 5) at {x: 18} spin 7.5\n}\n";
 
 #[test]
 fn a_hinge_with_no_stops_is_endless_and_one_with_stops_is_not() {
@@ -116,13 +116,13 @@ fn axes_that_point_opposite_ways_count_the_same_turn_the_same() {
 
 #[test]
 fn a_ring_turns_the_way_of_the_pinion_in_it() {
-    let m = evaluate("part a {\n  g = gear(teeth: 12, module: 1, h: 5, backlash: 0.2) at {x: 12}\n}\npart b {\n  g = ring_gear(teeth: 36, module: 1, h: 5)\n}\nassembly {\n  a hinge +z at {x: 12} continuous\n  b gear a\n}\n");
+    let m = evaluate("part a material PLA {\n  g = gear(teeth: 12, module: 1, h: 5, backlash: 0.2) at {x: 12}\n}\npart b material PLA {\n  g = ring_gear(teeth: 36, module: 1, h: 5)\n}\nassembly {\n  a hinge +z at {x: 12} continuous\n  b gear a\n}\n");
     close(follows(&m, "b"), 1.0 / 3.0, 1e-9);
 }
 
 #[test]
 fn a_pinion_slides_a_rack_and_a_rack_turns_a_pinion() {
-    let parts = "part pinion {\n  g = gear(teeth: 20, module: 1.5, h: 6, backlash: 0.2)\n}\npart bar {\n  r = rack(teeth: 20, module: 1.5, h: 6) at {y: -15}\n}\n";
+    let parts = "part pinion material PLA {\n  g = gear(teeth: 20, module: 1.5, h: 6, backlash: 0.2)\n}\npart bar material PLA {\n  r = rack(teeth: 20, module: 1.5, h: 6) at {y: -15}\n}\n";
     let mm = 15.0 * std::f64::consts::PI / 180.0;
     let m = evaluate(&format!("{parts}assembly {{\n  pinion hinge +z at {{}} range [-90, 90]\n  bar gear pinion\n}}\n"));
     close(follows(&m, "bar"), mm, 1e-9);
@@ -140,7 +140,7 @@ fn a_pinion_slides_a_rack_and_a_rack_turns_a_pinion() {
 #[test]
 fn a_compound_gear_is_driven_by_one_and_drives_by_the_other() {
     let src = |c: &str| {
-        format!("part a {{\n  g = gear(teeth: 12, module: 1, h: 5, backlash: 0.2)\n}}\npart b {{\n  big = gear(teeth: 36, module: 1, h: 5) at {{x: 24}} spin 5\n  small = add gear(teeth: 10, module: 1, h: 6, backlash: 0.2) at {{x: 24, z: 5}}\n}}\npart c {{\n  g = gear(teeth: 40, module: 1, h: 5) at {{x: 49, z: 6}} spin 4.5\n}}\nassembly {{\n  a hinge +z at {{}} continuous\n  b gear a\n  {c}\n}}\n")
+        format!("part a material PLA {{\n  g = gear(teeth: 12, module: 1, h: 5, backlash: 0.2)\n}}\npart b material PLA {{\n  big = gear(teeth: 36, module: 1, h: 5) at {{x: 24}} spin 5\n  small = add gear(teeth: 10, module: 1, h: 6, backlash: 0.2) at {{x: 24, z: 5}}\n}}\npart c material PLA {{\n  g = gear(teeth: 40, module: 1, h: 5) at {{x: 49, z: 6}} spin 4.5\n}}\nassembly {{\n  a hinge +z at {{}} continuous\n  b gear a\n  {c}\n}}\n")
     };
     for c in ["c gear b", "c gear b.small"] {
         let m = evaluate(&src(c));
@@ -154,7 +154,7 @@ fn a_compound_gear_is_driven_by_one_and_drives_by_the_other() {
 #[test]
 fn a_cam_lifts_a_linkage() {
     // An off-centre disc under a slide that carries one end of a link; the link swings an arm.
-    let src = "part shaft {\n  cam = cylinder(d: 20, h: 6) at {x: 4}\n}\npart lift {\n  foot = box(6, 40, h: 6) at {y: 34.5, x: 0}\n}\npart arm {\n  bar = box(40, 6, h: 4) at {x: 20, y: 60, z: 8}\n}\npart link {\n  bar = box(6, 30, h: 4) at {x: 0, y: 47, z: 14}\n}\nassembly {\n  shaft hinge +z at {} continuous\n  lift slide +y cam shaft\n  link hinge +z at {x: 0, y: 40} on lift\n  arm hinge +z at {x: 40, y: 60}\n  link hinge +z at {x: 0, y: 60} on arm\n}\n";
+    let src = "part shaft material PLA {\n  cam = cylinder(d: 20, h: 6) at {x: 4}\n}\npart lift material PLA {\n  foot = box(6, 40, h: 6) at {y: 34.5, x: 0}\n}\npart arm material PLA {\n  bar = box(40, 6, h: 4) at {x: 20, y: 60, z: 8}\n}\npart link material PLA {\n  bar = box(6, 30, h: 4) at {x: 0, y: 47, z: 14}\n}\nassembly {\n  shaft hinge +z at {} continuous\n  lift slide +y cam shaft\n  link hinge +z at {x: 0, y: 40} on lift\n  arm hinge +z at {x: 40, y: 60}\n  link hinge +z at {x: 0, y: 60} on arm\n}\n";
     let m = evaluate(src);
     let i = input(&m, "shaft");
     assert!(i.endless, "{i:?} {:#?}", msgs(&m));
@@ -191,21 +191,21 @@ fn a_linkage_that_needs_many_turns_of_its_input_is_followed_until_it_repeats() {
 #[test]
 fn a_slide_the_linkage_moves_needs_no_range_and_a_free_one_does() {
     let crank = |range: &str| {
-        format!("part crank {{\n  b = box(30, 6, h: 4) at {{x: 10}}\n}}\npart rod {{\n  b = box(60, 6, h: 4) at {{x: 50, z: 5}}\n}}\npart slider {{\n  b = box(10, 10, h: 4) at {{x: 80, z: 10}}\n}}\nassembly {{\n  crank hinge +z continuous\n  rod hinge +z at {{x: 20}} on crank\n  rod hinge +z at {{x: 80}} on slider\n  slider slide +x{range}\n}}\n")
+        format!("part crank material PLA {{\n  b = box(30, 6, h: 4) at {{x: 10}}\n}}\npart rod material PLA {{\n  b = box(60, 6, h: 4) at {{x: 50, z: 5}}\n}}\npart slider material PLA {{\n  b = box(10, 10, h: 4) at {{x: 80, z: 10}}\n}}\nassembly {{\n  crank hinge +z continuous\n  rod hinge +z at {{x: 20}} on crank\n  rod hinge +z at {{x: 80}} on slider\n  slider slide +x{range}\n}}\n")
     };
     let m = evaluate(&crank(""));
     assert!(!has(&m, "E0574"), "{:#?}", msgs(&m));
     let j = m.joints.iter().find(|j| j.part == "slider").unwrap();
     close(j.range.0, -40.0, 0.2);
     close(j.range.1, 0.0, 0.2);
-    let m = evaluate("part a {\n  b = box(9, 9, h: 9)\n}\nassembly {\n  a slide +x\n}\n");
+    let m = evaluate("part a material PLA {\n  b = box(9, 9, h: 9)\n}\nassembly {\n  a slide +x\n}\n");
     assert!(m.diags.iter().any(|d| d.code == "E0574" && d.message.contains("`a`") && d.fix.is_some()), "{:#?}", msgs(&m));
     assert!(!note(&m, "N0300").contains("moves freely"), "{}", note(&m, "N0300"));
 }
 
 #[test]
 fn teeth_that_clash_are_told_once() {
-    let pair = |spin: &str| format!("part g {{\n  t = gear(teeth: 12, module: 1.5, h: 5, backlash: 0.2)\n}}\npart k {{\n  t = gear(teeth: 24, module: 1.5, h: 5) at {{x: 27}}{spin}\n}}\nassembly {{\n  g hinge +z continuous\n  k gear g\n}}\n");
+    let pair = |spin: &str| format!("part g material PLA {{\n  t = gear(teeth: 12, module: 1.5, h: 5, backlash: 0.2)\n}}\npart k material PLA {{\n  t = gear(teeth: 24, module: 1.5, h: 5) at {{x: 27}}{spin}\n}}\nassembly {{\n  g hinge +z continuous\n  k gear g\n}}\n");
     let m = evaluate(&pair(""));
     let bad: Vec<_> = msgs(&m).into_iter().filter(|t| ["W0520", "W0570", "W0710"].iter().any(|c| t.starts_with(c))).collect();
     assert_eq!(bad.len(), 1, "{bad:#?}");
@@ -219,7 +219,7 @@ fn teeth_that_clash_are_told_once() {
 #[test]
 fn what_is_fixed_to_a_fixed_part_turns_with_the_shaft() {
     let m = evaluate(
-        "part shaft {\n  b = cylinder(d: 8, h: 20)\n}\npart crank {\n  b = box(30, 8, h: 4) at {x: 11, z: 20}\n}\npart knob {\n  b = cylinder(d: 8, h: 12) at {x: 22, z: 24}\n}\nassembly {\n  shaft hinge +z continuous\n  crank with shaft\n  knob with crank\n}\ncheck right(knob, pose: \"shaft=180\") <= 0\n",
+        "part shaft material PLA {\n  b = cylinder(d: 8, h: 20)\n}\npart crank material PLA {\n  b = box(30, 8, h: 4) at {x: 11, z: 20}\n}\npart knob material PLA {\n  b = cylinder(d: 8, h: 12) at {x: 22, z: 24}\n}\nassembly {\n  shaft hinge +z continuous\n  crank with shaft\n  knob with crank\n}\ncheck right(knob, pose: \"shaft=180\") <= 0\n",
     );
     assert!(!m.diags.iter().any(|d| d.code.starts_with('E')), "{:#?}", msgs(&m));
     let at = loops::pose(&m, &[("shaft".into(), 90.0)]).unwrap();
@@ -232,7 +232,7 @@ fn what_is_fixed_to_a_fixed_part_turns_with_the_shaft() {
 #[test]
 fn a_gear_on_a_motors_own_shaft_does_not_run_into_the_motor() {
     let m = evaluate(
-        "part motor reference {\n  body = std.tt_motor(\"TT\")\n}\npart g {\n  t = gear(teeth: 16, module: 1.5, h: 5) at {z: 19.5}\n  hole = cut box(5.7, 3.9, h: 30) at {z: 10}\n}\nassembly {\n  g hinge +z continuous\n}\n",
+        "part motor reference {\n  body = std.tt_motor(\"TT\")\n}\npart g material PLA {\n  t = gear(teeth: 16, module: 1.5, h: 5) at {z: 19.5}\n  hole = cut box(5.7, 3.9, h: 30) at {z: 10}\n}\nassembly {\n  g hinge +z continuous\n}\n",
     );
     assert!(!has(&m, "W0570"), "{:#?}", msgs(&m));
     assert!(note(&m, "N0300").contains("hits nothing"), "{}", note(&m, "N0300"));
@@ -242,7 +242,7 @@ fn a_gear_on_a_motors_own_shaft_does_not_run_into_the_motor() {
 fn what_stops_a_movement_is_named() {
     // A drawer that comes against the back of its case at 0 and against a lip at 20.
     let m = evaluate(
-        "part case {\n  floor = box(60, 20, h: 3)\n  back = add box(4, 20, h: 13) at {x: -28}\n  lip = add box(4, 20, h: 13) at {x: 28}\n}\npart drawer {\n  b = box(32, 18, h: 8) at {x: -10, z: 3.2}\n}\nassembly {\n  drawer slide +x range [0, 20]\n}\n",
+        "part case material PLA {\n  floor = box(60, 20, h: 3)\n  back = add box(4, 20, h: 13) at {x: -28}\n  lip = add box(4, 20, h: 13) at {x: 28}\n}\npart drawer material PLA {\n  b = box(32, 18, h: 8) at {x: -10, z: 3.2}\n}\nassembly {\n  drawer slide +x range [0, 20]\n}\n",
     );
     let n = note(&m, "N0300");
     assert!(n.contains("stopped at 0 mm") && n.contains("20 mm"), "{n}\n{:#?}", msgs(&m));
@@ -251,7 +251,7 @@ fn what_stops_a_movement_is_named() {
 
 /// Two 12-tooth bevels at right angles, one on a shaft with a hub behind its teeth.
 fn bevels(hub: &str, trim: &str) -> String {
-    format!("part a {{\n  g = bevel_gear(teeth: 12, module: 2.25, mate: 12, face: 6, backlash: 0.2) at {{z: 13.5}} along -z spin 15\n}}\npart b {{\n  g = bevel_gear(teeth: 12, module: 2.25, mate: 12, face: 6) at {{x: -13.5}} along +x\n  hub = add {hub} at {{x: -13.5}} along -x\n{trim}}}\nassembly {{\n  a hinge +z continuous\n  b hinge +x gear a\n}}\ncheck meshes(a.g, b.g)\n")
+    format!("part a material PLA {{\n  g = bevel_gear(teeth: 12, module: 2.25, mate: 12, face: 6, backlash: 0.2) at {{z: 13.5}} along -z spin 15\n}}\npart b material PLA {{\n  g = bevel_gear(teeth: 12, module: 2.25, mate: 12, face: 6) at {{x: -13.5}} along +x\n  hub = add {hub} at {{x: -13.5}} along -x\n{trim}}}\nassembly {{\n  a hinge +z continuous\n  b hinge +x gear a\n}}\ncheck meshes(a.g, b.g)\n")
 }
 
 #[test]
@@ -278,14 +278,14 @@ fn gears_whose_teeth_are_gone_do_not_mesh() {
 fn a_gear_fixed_to_a_shaft_drives_as_the_shaft_turns() {
     // `a` has the teeth and `ax` the joint, and `b` two gears of which one meshes.
     let m = evaluate(
-        "part ax {\n  b = cylinder(d: 5, h: 5) at {z: 6}\n}\npart a {\n  g = gear(teeth: 20, module: 1.5, h: 5, backlash: 0.2)\n}\npart b {\n  g = gear(teeth: 30, module: 1.5, h: 5) at {x: 37.5} spin 6\n  low = add gear(teeth: 10, module: 1.5, h: 5) at {x: 37.5, z: 5}\n}\npart c {\n  g = gear(teeth: 20, module: 1.5, h: 5, backlash: 0.2) at {x: 60, z: 5} spin 9\n}\nassembly {\n  ax hinge +z continuous\n  a with ax\n  b gear a\n  c gear b\n}\n",
+        "part ax material PLA {\n  b = cylinder(d: 5, h: 5) at {z: 6}\n}\npart a material PLA {\n  g = gear(teeth: 20, module: 1.5, h: 5, backlash: 0.2)\n}\npart b material PLA {\n  g = gear(teeth: 30, module: 1.5, h: 5) at {x: 37.5} spin 6\n  low = add gear(teeth: 10, module: 1.5, h: 5) at {x: 37.5, z: 5}\n}\npart c material PLA {\n  g = gear(teeth: 20, module: 1.5, h: 5, backlash: 0.2) at {x: 60, z: 5} spin 9\n}\nassembly {\n  ax hinge +z continuous\n  a with ax\n  b gear a\n  c gear b\n}\n",
     );
     assert!(!m.diags.iter().any(|d| d.code.starts_with('E') || d.code == "W0570" || d.code == "W0710"), "{:#?}", msgs(&m));
     close(follows(&m, "b"), -2.0 / 3.0, 1e-9);
     close(follows(&m, "c"), -0.5, 1e-9);
     assert!(note(&m, "N0300").contains("hits nothing"), "{}", note(&m, "N0300"));
     // Tooth on tooth, told of the part with the teeth.
-    let m = evaluate("part ax {\n  b = cylinder(d: 5, h: 5) at {z: 6}\n}\npart a {\n  g = gear(teeth: 20, module: 1.5, h: 5, backlash: 0.2)\n}\npart b {\n  g = gear(teeth: 30, module: 1.5, h: 5) at {x: 37.5}\n}\nassembly {\n  ax hinge +z continuous\n  a with ax\n  b gear a\n}\n");
+    let m = evaluate("part ax material PLA {\n  b = cylinder(d: 5, h: 5) at {z: 6}\n}\npart a material PLA {\n  g = gear(teeth: 20, module: 1.5, h: 5, backlash: 0.2)\n}\npart b material PLA {\n  g = gear(teeth: 30, module: 1.5, h: 5) at {x: 37.5}\n}\nassembly {\n  ax hinge +z continuous\n  a with ax\n  b gear a\n}\n");
     let bad: Vec<_> = msgs(&m).into_iter().filter(|t| ["W0520", "W0570", "W0710"].iter().any(|c| t.starts_with(c))).collect();
     assert!(bad.len() == 1 && bad[0].contains("`b` and `a`") && bad[0].contains("spin 6"), "{bad:#?}");
 }
@@ -294,7 +294,7 @@ fn a_gear_fixed_to_a_shaft_drives_as_the_shaft_turns() {
 fn what_is_round_about_the_axis_is_asked_once_and_a_key_all_round() {
     // A shaft standing in a bore on its floor: round, so it touches the same way all round.
     let src = |more: &str, still: &str| {
-        format!("part base {{\n  b = box(40, 40, h: 20)\n  bore = cut cylinder(d: 10.4, h: 30) at {{z: 5}}\n{still}}}\npart shaft {{\n  s = cylinder(d: 10, h: 30) at {{z: 5}}\n{more}}}\nassembly {{\n  shaft hinge +z continuous\n}}\n")
+        format!("part base material PLA {{\n  b = box(40, 40, h: 20)\n  bore = cut cylinder(d: 10.4, h: 30) at {{z: 5}}\n{still}}}\npart shaft material PLA {{\n  s = cylinder(d: 10, h: 30) at {{z: 5}}\n{more}}}\nassembly {{\n  shaft hinge +z continuous\n}}\n")
     };
     let m = evaluate(&src("", ""));
     assert!(!has(&m, "W0570") && note(&m, "N0300").contains("hits nothing"), "{:#?}", msgs(&m));
@@ -314,7 +314,7 @@ fn what_is_round_about_the_axis_is_asked_once_and_a_key_all_round() {
 /// much was looked at, and the range it gives covers the whole turn.
 #[test]
 fn the_motion_note_says_how_far_a_slow_part_was_turned() {
-    let src = "part a {\n  g = gear(teeth: 12, module: 2, h: 6, backlash: 0.2)\n}\npart b {\n  g = gear(teeth: 48, module: 2, h: 6) at {x: 60, y: 0, z: 0} spin 3.75\n}\nassembly {\n  a hinge +z at {x: 0, y: 0, z: 0} continuous\n  b gear a\n}\n";
+    let src = "part a material PLA {\n  g = gear(teeth: 12, module: 2, h: 6, backlash: 0.2)\n}\npart b material PLA {\n  g = gear(teeth: 48, module: 2, h: 6) at {x: 60, y: 0, z: 0} spin 3.75\n}\nassembly {\n  a hinge +z at {x: 0, y: 0, z: 0} continuous\n  b gear a\n}\n";
     let note = |src: &str| {
         let m = evaluate(src);
         assert_eq!(m.errors(), 0, "{:#?}", msgs(&m));
@@ -332,14 +332,14 @@ fn the_motion_note_says_how_far_a_slow_part_was_turned() {
 /// A gear that did not build is not "not made with a gear shape" as well.
 #[test]
 fn a_gear_that_failed_is_told_once() {
-    let m = evaluate("part a {\n  g = gear(teeth: 12, module: 2, h: 6)\n}\npart b {\n  g = gear(teeth: 24, module: 2, h: 6, chamfer: 3) at {x: 36, y: 0, z: 0}\n}\nassembly {\n  a hinge +z continuous\n  b gear a\n}\n");
+    let m = evaluate("part a material PLA {\n  g = gear(teeth: 12, module: 2, h: 6)\n}\npart b material PLA {\n  g = gear(teeth: 24, module: 2, h: 6, chamfer: 3) at {x: 36, y: 0, z: 0}\n}\nassembly {\n  a hinge +z continuous\n  b gear a\n}\n");
     assert!(has(&m, "E0680") && !has(&m, "E0713"), "{:#?}", msgs(&m));
 }
 
 /// Two wheels made by one component that starts with a bevel gear.
 fn component_bevels(hub: &str) -> String {
     format!(
-        "component wheel(turn: 0) {{\n  g = bevel_gear(teeth: 16, module: 1.5, mate: 16, face: 5, backlash: 0.15) spin turn\n  hub = add cylinder({hub}) along -z\n}}\npart a {{\n  g = wheel(turn: 0) at {{x: 0, y: 0, z: -12}}\n}}\npart b {{\n  g = wheel(turn: 11.25) at {{x: 12, y: 0, z: 0}} along -x\n}}\nassembly {{\n  a hinge +z at {{x: 0, y: 0, z: 0}} continuous\n  b gear a\n}}\ncheck meshes(a.g, b.g)\n"
+        "component wheel(turn: 0) {{\n  g = bevel_gear(teeth: 16, module: 1.5, mate: 16, face: 5, backlash: 0.15) spin turn\n  hub = add cylinder({hub}) along -z\n}}\npart a material PLA {{\n  g = wheel(turn: 0) at {{x: 0, y: 0, z: -12}}\n}}\npart b material PLA {{\n  g = wheel(turn: 11.25) at {{x: 12, y: 0, z: 0}} along -x\n}}\nassembly {{\n  a hinge +z at {{x: 0, y: 0, z: 0}} continuous\n  b gear a\n}}\ncheck meshes(a.g, b.g)\n"
     )
 }
 
@@ -357,7 +357,7 @@ fn a_gear_in_a_component_turns_its_mate() {
 /// checked (it took minutes of clashes that were not there) and not said to be free.
 #[test]
 fn motion_waits_for_a_gear_that_is_not_known() {
-    let m = evaluate("part a {\n  g = gear(teeth: 12, module: 2, h: 6)\n}\npart b {\n  g = cylinder(d: 48, h: 6) at {x: 36, y: 0, z: 0}\n}\nassembly {\n  a hinge +z continuous\n  b gear a\n}\n");
+    let m = evaluate("part a material PLA {\n  g = gear(teeth: 12, module: 2, h: 6)\n}\npart b material PLA {\n  g = cylinder(d: 48, h: 6) at {x: 36, y: 0, z: 0}\n}\nassembly {\n  a hinge +z continuous\n  b gear a\n}\n");
     assert!(has(&m, "E0713") && !has(&m, "W0570"), "{:#?}", msgs(&m));
     assert!(m.notes.iter().any(|n| n.text.contains("not checked, since how `b` turns with it is not known")), "{:#?}", msgs(&m));
 }
@@ -378,7 +378,7 @@ fn a_gear_turned_through_a_still_one_is_told_soon() {
 /// against the formula, to a ten-thousandth of a millimetre.
 #[test]
 fn a_loop_is_exact_between_its_steps() {
-    let src = "part crank {\n  c = cylinder(d: 6, h: 3)\n}\npart rod {\n  c = cylinder(d: 6, h: 3) at {x: 10, y: 0, z: 4}\n}\npart piston {\n  c = cylinder(d: 6, h: 3) at {x: 40, y: 0, z: 8}\n}\nassembly {\n  crank hinge +z at {x: 0, y: 0, z: 0} continuous\n  rod hinge +z at {x: 10, y: 0, z: 0} on crank\n  piston slide +x\n  rod hinge +z at {x: 40, y: 0, z: 0} on piston\n}\n";
+    let src = "part crank material PLA {\n  c = cylinder(d: 6, h: 3)\n}\npart rod material PLA {\n  c = cylinder(d: 6, h: 3) at {x: 10, y: 0, z: 4}\n}\npart piston material PLA {\n  c = cylinder(d: 6, h: 3) at {x: 40, y: 0, z: 8}\n}\nassembly {\n  crank hinge +z at {x: 0, y: 0, z: 0} continuous\n  rod hinge +z at {x: 10, y: 0, z: 0} on crank\n  piston slide +x\n  rod hinge +z at {x: 40, y: 0, z: 0} on piston\n}\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{:#?}", msgs(&m));
     let moves = Moves { joints: &m.joints, cycles: &m.cycles };
@@ -393,7 +393,7 @@ fn a_loop_is_exact_between_its_steps() {
 /// A sun (20 teeth), a planet (16) on a carrier and a ring (52) round them, with the joint lines
 /// given.
 fn planets(joints: &str) -> Model {
-    let src = "part sun {\n  g = gear(teeth: 20, module: 1, h: 6, backlash: 0.2)\n}\npart planet {\n  g = gear(teeth: 16, module: 1, h: 6, backlash: 0.2) at {x: 18} spin 180/16\n  bore = cut hole(d: 5.6) on g.top through\n}\npart ring {\n  g = ring_gear(teeth: 52, module: 1, h: 6, rim: 4, backlash: 0.2) at {x: 0, y: 0, z: 0} spin 0\n}\npart carrier {\n  plate = cylinder(d: 44, h: 4) at {z: 7}\n  pin = add cylinder(d: 5, h: 6) at {x: 18, z: 1}\n}\n";
+    let src = "part sun material PLA {\n  g = gear(teeth: 20, module: 1, h: 6, backlash: 0.2)\n}\npart planet material PLA {\n  g = gear(teeth: 16, module: 1, h: 6, backlash: 0.2) at {x: 18} spin 180/16\n  bore = cut hole(d: 5.6) on g.top through\n}\npart ring material PLA {\n  g = ring_gear(teeth: 52, module: 1, h: 6, rim: 4, backlash: 0.2) at {x: 0, y: 0, z: 0} spin 0\n}\npart carrier material PLA {\n  plate = cylinder(d: 44, h: 4) at {z: 7}\n  pin = add cylinder(d: 5, h: 6) at {x: 18, z: 1}\n}\n";
     evaluate(&format!("{src}assembly {{\n{joints}}}\n"))
 }
 
@@ -449,7 +449,7 @@ fn a_gear_on_a_carrier_that_cannot_be_worked_out_is_told_why() {
 /// Tooth on tooth on a carrier is told with the turn that cures it.
 #[test]
 fn a_planet_tooth_on_tooth_is_told_its_spin() {
-    let src = "part sun {\n  g = gear(teeth: 20, module: 1, h: 6, backlash: 0.2)\n}\npart planet {\n  g = gear(teeth: 16, module: 1, h: 6, backlash: 0.2) at {x: 18} spin SPIN\n}\npart carrier {\n  plate = cylinder(d: 44, h: 4) at {z: 7}\n}\nassembly {\n  carrier hinge +z at {x: 0, y: 0} continuous\n  planet hinge +z at {x: 18, y: 0} on carrier gear sun\n}\n";
+    let src = "part sun material PLA {\n  g = gear(teeth: 20, module: 1, h: 6, backlash: 0.2)\n}\npart planet material PLA {\n  g = gear(teeth: 16, module: 1, h: 6, backlash: 0.2) at {x: 18} spin SPIN\n}\npart carrier material PLA {\n  plate = cylinder(d: 44, h: 4) at {z: 7}\n}\nassembly {\n  carrier hinge +z at {x: 0, y: 0} continuous\n  planet hinge +z at {x: 18, y: 0} on carrier gear sun\n}\n";
     let m = evaluate(&src.replace("SPIN", "0"));
     let d = m.diags.iter().find(|d| d.code == "W0710").unwrap_or_else(|| panic!("{:#?}", msgs(&m)));
     assert!(d.fix.as_deref().unwrap().contains("add `spin "), "{:#?}", msgs(&m));

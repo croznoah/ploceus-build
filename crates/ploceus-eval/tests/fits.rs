@@ -156,7 +156,7 @@ fn skill_examples_build() {
 
 #[test]
 fn snap_hooks_are_sized_and_pointed() {
-    let base = "part lid {\n  plate = box(40, 30, h: 2)\n  hooks = add snap_hook(w: 8, overlap: 0.8) on plate.bottom at {x: 0, y: 12} toward +y\n}\n";
+    let base = "part lid material PLA {\n  plate = box(40, 30, h: 2)\n  hooks = add snap_hook(w: 8, overlap: 0.8) on plate.bottom at {x: 0, y: 12} toward +y\n}\n";
     let m = evaluate(base);
     assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
     let f = &m.parts[0].features[1];
@@ -176,7 +176,7 @@ fn snap_hooks_are_sized_and_pointed() {
 #[test]
 fn wheels_that_do_not_reach_below_the_body_drag() {
     let car = |axle_z: f64| format!(
-        "part body {{\n  b = box(60, 30, h: 20)\n}}\npart w1 {{\n  w = cylinder(d: 20, h: 4) at {{x: -18, y: 19, z: {axle_z}}} along +y\n}}\npart w2 {{\n  w = cylinder(d: 20, h: 4) at {{x: 18, y: 19, z: {axle_z}}} along +y\n}}\nassembly {{\n  w1 hinge +y at {{x: -18, z: {axle_z}}} range [0, 360]\n  w2 hinge +y at {{x: 18, z: {axle_z}}} range [0, 360]\n}}\n"
+        "part body material PLA {{\n  b = box(60, 30, h: 20)\n}}\npart w1 material PLA {{\n  w = cylinder(d: 20, h: 4) at {{x: -18, y: 19, z: {axle_z}}} along +y\n}}\npart w2 material PLA {{\n  w = cylinder(d: 20, h: 4) at {{x: 18, y: 19, z: {axle_z}}} along +y\n}}\nassembly {{\n  w1 hinge +y at {{x: -18, z: {axle_z}}} range [0, 360]\n  w2 hinge +y at {{x: 18, z: {axle_z}}} range [0, 360]\n}}\n"
     );
     let m = evaluate(&car(10.0));
     assert!(m.notes.iter().any(|n| n.starts_with("wheels:") && n.contains("but `body` reaches it too")), "{:?}", m.notes);
@@ -186,12 +186,12 @@ fn wheels_that_do_not_reach_below_the_body_drag() {
 
 #[test]
 fn print_says_which_side_lies_on_the_bed() {
-    let m = evaluate("part a print: flipped {\n  b = box(10, 10, h: 10)\n}\n");
+    let m = evaluate("part a material PLA print: flipped {\n  b = box(10, 10, h: 10)\n}\n");
     assert_eq!(m.errors(), 0, "`print: flipped` is upside down");
-    let m = evaluate("part a print: y {\n  b = box(10, 10, h: 10)\n}\n");
+    let m = evaluate("part a material PLA print: y {\n  b = box(10, 10, h: 10)\n}\n");
     assert!(m.diags.iter().any(|d| d.code == "E0108" && d.message.contains("is not a side")), "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
     // A ring floating round a pin: printed on two different sides, it cannot print together.
-    let src = "part base print: -y {\n  plate = box(30, 30, h: 3)\n  pin = add cylinder(d: 6, h: 12) on plate.top\n  head = add cylinder(d: 12, h: 2) at {x: 0, y: 0, z: 15}\n}\npart ring print: -z {\n  r = cylinder(d: 20, h: 4) at {x: 0, y: 0, z: 6}\n  bore = cut cylinder(d: 7, h: 4) at {x: 0, y: 0, z: 6}\n}\n";
+    let src = "part base material PLA print: -y {\n  plate = box(30, 30, h: 3)\n  pin = add cylinder(d: 6, h: 12) on plate.top\n  head = add cylinder(d: 12, h: 2) at {x: 0, y: 0, z: 15}\n}\npart ring material PLA print: -z {\n  r = cylinder(d: 20, h: 4) at {x: 0, y: 0, z: 6}\n  bore = cut cylinder(d: 7, h: 4) at {x: 0, y: 0, z: 6}\n}\n";
     let m = evaluate(src);
     assert!(m.diags.iter().any(|d| d.code == "W0577" && d.message.contains("printed together they lie the same way")), "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
     // Both on -y: turned, the plate's -y edge is the bed and the ring's message says so.
@@ -201,7 +201,7 @@ fn print_says_which_side_lies_on_the_bed() {
 
 #[test]
 fn a_part_with_another_moves_with_it() {
-    let src = "part a {\n  b = box(10, 10, h: 10)\n}\npart c {\n  b = box(4, 4, h: 4) at {x: 0, y: 0, z: 10}\n}\nassembly {\n  a slide +z range [0, 5]\n}\n";
+    let src = "part a material PLA {\n  b = box(10, 10, h: 10)\n}\npart c material PLA {\n  b = box(4, 4, h: 4) at {x: 0, y: 0, z: 10}\n}\nassembly {\n  a slide +z range [0, 5]\n}\n";
     let m = evaluate(src);
     assert!(m.diags.iter().any(|d| d.code == "W0570" && d.message.contains("runs into `c`")), "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
     let m = evaluate(&src.replace("range [0, 5]\n", "range [0, 5]\n  c with a\n"));
@@ -228,7 +228,7 @@ fn a_dropped_part_is_placed_where_it_rests() {
 
 #[test]
 fn a_cut_by_coordinates_leans_its_top_the_way_it_says() {
-    let src = "part a {\n  body = box(100, 100, h: 60)\n  c = cut box(10, 10, h: 30) at {x: -20, y: 0, z: 20} tilt 30 toward +y\n}\n";
+    let src = "part a material PLA {\n  body = box(100, 100, h: 60)\n  c = cut box(10, 10, h: 30) at {x: -20, y: 0, z: 20} tilt 30 toward +y\n}\n";
     let m = evaluate(src);
     let r = &m.parts[0].features[1];
     // Standing at z 20 and reaching up, its top end moves to +y (as an added box's does).
@@ -275,22 +275,22 @@ fn a_plug_must_reach_its_port() {
 fn a_box_sized_by_axis_is_the_same_however_it_is_placed() {
     let ext = |m: &ploceus_eval::Model, k: usize| m.parts[0].features[k].extent.unwrap();
     // Lying along +y: still 2 wide, 60 deep, 3 tall.
-    let m = evaluate("part a {\n  body = box(100, 100, h: 10)\n  bar = add box(x: 2, y: 60, z: 3) at {x: 0, y: -30, z: 11.5} along +y\n}\n");
+    let m = evaluate("part a material PLA {\n  body = box(100, 100, h: 10)\n  bar = add box(x: 2, y: 60, z: 3) at {x: 0, y: -30, z: 11.5} along +y\n}\n");
     let (lo, hi) = ext(&m, 1);
     assert!(((hi.x - lo.x) - 2.0).abs() < 1e-6 && ((hi.y - lo.y) - 60.0).abs() < 1e-6 && ((hi.z - lo.z) - 3.0).abs() < 1e-6, "{lo:?} {hi:?}");
     // On a side face: a flat tab, 14 wide, sticking 12 out, 3 thick.
-    let m = evaluate("part a {\n  body = box(60, 40, h: 20)\n  tab = add box(x: 14, y: 12, z: 3) on body.side(-y) at {x: 0, z: 1.5}\n}\n");
+    let m = evaluate("part a material PLA {\n  body = box(60, 40, h: 20)\n  tab = add box(x: 14, y: 12, z: 3) on body.side(-y) at {x: 0, z: 1.5}\n}\n");
     assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
     let (lo, hi) = ext(&m, 1);
     assert!(((hi.x - lo.x) - 14.0).abs() < 1e-6 && ((hi.y - lo.y) - 12.0).abs() < 1e-6 && ((hi.z - lo.z) - 3.0).abs() < 1e-6 && lo.z.abs() < 1e-6, "{lo:?} {hi:?}");
     // Tilted, its axes are not the world's: refused, with the way out.
-    let m = evaluate("part a {\n  body = box(60, 40, h: 20)\n  t = add box(x: 4, y: 4, z: 10) on body.top tilt 20 toward +x\n}\n");
+    let m = evaluate("part a material PLA {\n  body = box(60, 40, h: 20)\n  t = add box(x: 4, y: 4, z: 10) on body.top tilt 20 toward +x\n}\n");
     assert!(m.diags.iter().any(|d| d.code == "E0329"), "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
 }
 
 #[test]
 fn points_go_on_the_faces_they_lie_on() {
-    let src = "part a {\n  body = box(100, 40, h: 10)\n  tabs = add box(16, 12, h: 4) on body.top at [{x: -40}, {x: 40}]\n  holes = cut hole(d: 3) on tabs.top at tabs through\n}\n";
+    let src = "part a material PLA {\n  body = box(100, 40, h: 10)\n  tabs = add box(16, 12, h: 4) on body.top at [{x: -40}, {x: 40}]\n  holes = cut hole(d: 3) on tabs.top at tabs through\n}\n";
     let m = evaluate(src);
     assert!(!codes(&m).contains(&"W0515"), "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
     assert!(m.parts[0].features[2].summary.contains("x2"), "{}", m.parts[0].features[2].summary);
@@ -307,7 +307,7 @@ fn an_empty_holder_is_noted_until_something_or_a_check_fills_it() {
 
 #[test]
 fn a_build_with_an_error_says_its_digest_is_partial() {
-    let m = evaluate("part a {\n  body = box(20, 20, h: 5)\n  c = cut box(5, 5, depth: 2) on body.sid(+x)\n}\n");
+    let m = evaluate("part a material PLA {\n  body = box(20, 20, h: 5)\n  c = cut box(5, 5, depth: 2) on body.sid(+x)\n}\n");
     let d = ploceus_eval::digest(&m, "", "x.weave");
     assert!(d.contains("\npartial: "), "{d}");
 }
@@ -326,7 +326,7 @@ fn plugs_in_checks_a_port() {
 
 #[test]
 fn a_look_is_counted_to_judge_not_passed() {
-    let src = "part p {\n  body = box(10, 10, h: 5)\n}\ncheck single_solid(p)\ncheck looks(\"a soft rounded pebble\")\n";
+    let src = "part p material PLA {\n  body = box(10, 10, h: 5)\n}\ncheck single_solid(p)\ncheck looks(\"a soft rounded pebble\")\n";
     let m = evaluate(src);
     assert_eq!(m.checks[1].look.as_deref(), Some("a soft rounded pebble"));
     let d = ploceus_eval::digest(&m, src, "x.weave");

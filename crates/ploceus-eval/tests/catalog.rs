@@ -277,7 +277,7 @@ fn sizes_are_said_with_their_units() {
 /// `round_down` and `round_up`.
 #[test]
 fn rounding_leaves_everyday_names_free() {
-    let m = evaluate("let floor = 0.3 / 0.1\nlet ceil = 2.1\npart p {\n  body = box(10 * round_down(floor), 10 * round_up(ceil), h: floor)\n}\n");
+    let m = evaluate("let floor = 0.3 / 0.1\nlet ceil = 2.1\npart p material PLA {\n  body = box(10 * round_down(floor), 10 * round_up(ceil), h: floor)\n}\n");
     assert!(m.diags.is_empty(), "{:?}", m.diags);
     let (lo, hi) = m.parts[0].body.as_ref().unwrap().bounds().unwrap();
     assert_eq!((hi.x - lo.x, hi.y - lo.y), (30.0, 30.0));

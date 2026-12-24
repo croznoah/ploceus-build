@@ -109,7 +109,7 @@ mod tests {
 
     #[test]
     fn ranged_params_are_found() {
-        let src = "design t\nparam w = 50 in 40..80 \"width\"\nparam t = 4\nparam a = 30 deg in 10..60\npart p {\n  b = box(w, 10, h: t)\n}\n";
+        let src = "design t\nparam w = 50 in 40..80 \"width\"\nparam t = 4\nparam a = 30 deg in 10..60\npart p material PLA {\n  b = box(w, 10, h: t)\n}\n";
         let r = ranged(src);
         assert_eq!(r.len(), 2, "{r:?}");
         assert_eq!(r[0], Ranged { name: "w".into(), value: 50.0, lo: 40.0, hi: 80.0 });

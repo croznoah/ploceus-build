@@ -8,7 +8,7 @@ param spine_h = 24 in 14..35
 
 let hs = span / 2
 
-part fairing {
+part fairing material PLA {
   // plan view: rounded nose, wing tips swept back, trailing edge curving in to a tail
   plan = spline([0, 40], [14, 41], [30, 35], [48, 20], [64, 2], [hs, -20], [hs - 7, -25], [54, -20],
                 [36, -21], [20, -32], [8, -52], [4, -72], [2, -92], [-2, -92], [-4, -72], [-8, -52], [-20, -32], [-36, -21],

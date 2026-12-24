@@ -2,7 +2,7 @@
 
 CAD made to be written, by people and by AI models. You describe a part in a short `.weave` file;
 Ploceus builds an exact solid, checks it against what you asked for, and says in plain text what
-it made and what is wrong. It is aimed at 3D printing first.
+it made and what is wrong. Parts can be machined, bent from sheet, cut, moulded, cast or printed.
 
 ![A two-part sensor box, taken apart](docs/images/sensor_box.png)
 
@@ -26,6 +26,9 @@ the simulations.
 
 - **Exact solids.** Planes, cylinders, cones, spheres, tori and splines, with real fillets, not
   a mesh. Exports STEP, STL and 3MF, and reads STEP.
+- **Real materials.** Metals, plastics, wood, composites, rubber and filaments, each number with
+  its source, or your own. Weight, strength and heat follow the material, and `made: machined`
+  checks that a cutter reaches every face, `made: sheet` that no bend cracks.
 - **A catalogue of bought parts.** Over 300 kinds in 7,000 sizes, from screws and bearings to
   motors, rails, switches and boards, each with its source. `cut hole(608 bearing)` cuts the
   right hole, `hardware 608 bearing x2 at arm.seats` lists it and checks it fits, and

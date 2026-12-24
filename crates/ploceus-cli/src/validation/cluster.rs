@@ -235,8 +235,8 @@ mod tests {
         assert_eq!(signature::kind("could not rebuild face b.side(-x): edges cross without a shared vertex near Vec3 { x: 2.4, y: 1 }"), "could not rebuild face <face>: edges cross without a shared vertex near");
         assert_eq!(signature::kind("the result would have zero thickness along an edge near (6.464, 3.964, 15.000)"), "the result would have zero thickness along an edge near");
         assert_eq!(signature::stage("Union: mesh not watertight"), "mesh");
-        assert_eq!(signature::feature_op("part a {\n  b = box(1, 1, h: 1)\n  r = fillet b.top.edges 2\n}\n", "a.r"), "fillet");
-        let r = signature::design_record("sweep", "x", "refused", &["E0520".into()], "E0520 a.r: the result would have zero thickness along an edge; fix: smaller", Some("part a {\n  r = fillet b.edges 2\n}"), "-");
+        assert_eq!(signature::feature_op("part a material PLA {\n  b = box(1, 1, h: 1)\n  r = fillet b.top.edges 2\n}\n", "a.r"), "fillet");
+        let r = signature::design_record("sweep", "x", "refused", &["E0520".into()], "E0520 a.r: the result would have zero thickness along an edge; fix: smaller", Some("part a material PLA {\n  r = fillet b.edges 2\n}"), "-");
         assert_eq!((r.op.as_str(), r.stage.as_str(), r.class.as_str()), ("fillet", "E0520 thickness", "E0520"));
     }
 

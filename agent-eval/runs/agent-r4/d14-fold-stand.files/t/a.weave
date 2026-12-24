@@ -1,13 +1,13 @@
 design t "t"
-part a {
+part a material PLA {
   body = box(100,100,h:100) at {x:0,y:0,z:-50}
   c = cut polygon([10, 10], [30, 10], [30, 20], [10, 20], h: 20) at {x: -10, y: 0, z: 0} along +x
 }
-part b {
+part b material PLA {
   body = box(100,100,h:100) at {x:200,y:0,z:-50}
   c = cut polygon([10, 10], [30, 10], [30, 20], [10, 20], h: 20) at {x: 190, y: 0, z: 0} along +x spin 90
 }
-part d {
+part d material PLA {
   body = box(100,100,h:100) at {x:400,y:0,z:-50}
   c = cut polygon([30, -43], [40, -43], [40, -11], [30, -11], h: 20) at [{x: 390, y: 0, z: 0},{x: 420, y: 0, z: 0}] along +x spin 20
 }

@@ -31,7 +31,9 @@ pub enum Item {
     Use { path: String, span: Span },
     /// `include "parts/gear.weave" (teeth: 24) as gear_a at {x: 30}`: the parts of another
     /// design file, built here with these params, named and placed.
-    Include { path: String, args: Vec<Arg>, name: Option<Ident>, clauses: Vec<Clause>, span: Span },
+    /// `include "robot.step" material al6061` (`modifiers`): what is said of each of its parts
+    /// that does not say it itself.
+    Include { path: String, args: Vec<Arg>, name: Option<Ident>, modifiers: Vec<(Ident, Option<Ident>)>, clauses: Vec<Clause>, span: Span },
     /// `sketch name { a = point(0, 0) … horizontal(a, b) … outline(a, b, c) }`: points
     /// placed by constraints, solved into an outline.
     Sketch { name: Ident, lines: Vec<(Option<Ident>, Expr)>, span: Span },

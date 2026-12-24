@@ -29,7 +29,7 @@ fn boss_with_root(rr: f64, h: f64, r: f64) -> f64 {
 #[test]
 fn a_boss_root_auto_is_a_quarter_of_its_diameter_capped_by_its_height() {
     for &(d, h, r) in &[(8.0, 10.0, 2.0), (12.0, 6.0, 2.0), (6.0, 20.0, 1.5)] {
-        let src = format!("part p {{\n  base = box(60, 40, h: 3)\n  b = add boss(d: {d}, h: {h}, root: auto) on base.top\n}}\n");
+        let src = format!("part p material PLA {{\n  base = box(60, 40, h: 3)\n  b = add boss(d: {d}, h: {h}, root: auto) on base.top\n}}\n");
         let m = ok(&src);
         assert!(codes(&m).is_empty(), "{}", digest(&m, &src, "t.weave"));
         let got = delta(&m, "b");
@@ -41,24 +41,24 @@ fn a_boss_root_auto_is_a_quarter_of_its_diameter_capped_by_its_height() {
 
 #[test]
 fn a_boss_drafted_auto_leans_one_degree() {
-    let src = "part p {\n  base = box(60, 40, h: 3)\n  b = add boss(d: 8, h: 10) on base.top draft auto\n}\n";
+    let src = "part p material PLA {\n  base = box(60, 40, h: 3)\n  b = add boss(d: 8, h: 10) on base.top draft auto\n}\n";
     let m = ok(src);
     let (r0, h) = (4.0, 10.0);
     let r1 = r0 - h * 1f64.to_radians().tan();
     let want = PI * h / 3.0 * (r0 * r0 + r0 * r1 + r1 * r1);
     assert!((delta(&m, "b") - want).abs() < 1e-6 * want, "{} against {want}", delta(&m, "b"));
     // Any straight-sided shape takes it too.
-    let src = "part p {\n  base = box(60, 40, h: 3)\n  post = add box(10, 10, h: 10) on base.top draft auto\n}\n";
+    let src = "part p material PLA {\n  base = box(60, 40, h: 3)\n  post = add box(10, 10, h: 10) on base.top draft auto\n}\n";
     ok(src);
 }
 
 #[test]
 fn ribs_and_webs_take_an_automatic_root() {
-    let src = "part b {\n  base = box(40, 20, h: 3)\n  wall = add box(40, 3, h: 22) on base.top at {y: 8.5}\n  ribs = add rib(size: 10, t: 3, root: auto) between base.top and wall.side(-y)\n}\n";
+    let src = "part b material PLA {\n  base = box(40, 20, h: 3)\n  wall = add box(40, 3, h: 22) on base.top at {y: 8.5}\n  ribs = add rib(size: 10, t: 3, root: auto) between base.top and wall.side(-y)\n}\n";
     let m = ok(src);
     assert!(!codes(&m).contains(&"W0651"), "{}", digest(&m, src, "t.weave"));
     assert!(delta(&m, "ribs") > 150.0 + 0.1, "{}", delta(&m, "ribs"));
-    let src = "part f {\n  base = box(60, 40, h: 4)\n  a = add box(4, 40, h: 30) on base.top at {x: -20}\n  b = add box(4, 40, h: 30) on base.top at {x: 20}\n  w = add web(t: 3, root: auto) between a.side(+x) and b.side(-x)\n}\n";
+    let src = "part f material PLA {\n  base = box(60, 40, h: 4)\n  a = add box(4, 40, h: 30) on base.top at {x: -20}\n  b = add box(4, 40, h: 30) on base.top at {x: 20}\n  w = add web(t: 3, root: auto) between a.side(+x) and b.side(-x)\n}\n";
     let m = ok(src);
     assert!(!codes(&m).contains(&"W0651"), "{}", digest(&m, src, "t.weave"));
     assert!(delta(&m, "w") > 36.0 * 30.0 * 3.0);
@@ -66,7 +66,7 @@ fn ribs_and_webs_take_an_automatic_root() {
 
 #[test]
 fn a_boss_whose_root_is_its_height_is_warned_with_a_fix_that_builds() {
-    let src = "part p {\n  base = box(60, 40, h: 3)\n  b = add boss(d: 8, h: 2, root: 2) on base.top\n}\n";
+    let src = "part p material PLA {\n  base = box(60, 40, h: 3)\n  b = add boss(d: 8, h: 2, root: 2) on base.top\n}\n";
     let m = ok(src);
     let w = m.diags.iter().find(|d| d.code == "W0652").unwrap_or_else(|| panic!("{}", digest(&m, src, "t.weave")));
     let fix = w.fix.clone().unwrap();
@@ -85,7 +85,7 @@ fn a_boss_whose_root_is_its_height_is_warned_with_a_fix_that_builds() {
 fn an_automatic_root_shrinks_to_fit_beside_a_wall() {
     // Bosses 1 mm from a pocket's walls: the usual r1.5 does not fit there, so `root: auto`
     // takes the largest smaller round that does, and says so; no W0651.
-    let src = "part e {\n  body = box(60, 40, h: 20)\n  cav = cut pocket(inset: 2, depth: 18) on body.top\n  b = add boss(d: 6, h: 8, root: auto) on cav.floor at corners(48, 28)\n}\n";
+    let src = "part e material PLA {\n  body = box(60, 40, h: 20)\n  cav = cut pocket(inset: 2, depth: 18) on body.top\n  b = add boss(d: 6, h: 8, root: auto) on cav.floor at corners(48, 28)\n}\n";
     let m = ok(src);
     assert!(!codes(&m).contains(&"W0651"), "{}", digest(&m, src, "t.weave"));
     let line = &m.parts[0].features.iter().find(|f| f.name == "b").unwrap().summary;

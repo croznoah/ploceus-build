@@ -386,7 +386,7 @@ pub(crate) fn solve(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
     let yld = mat.yield_along(e);
     let mut assumptions = vec![
         "Euler-Bernoulli bending with Timoshenko shear, sections cut from the solid every ".to_string() + &g(ds) + " mm",
-        format!("E {} MPa along the beam ({} {})", g(e_mod), mat.m.name, if mat.across_layers(e) { "across the layers" } else { "along the layers" }),
+        format!("E {} MPa along the beam ({}{})", g(e_mod), mat.m.name, mat.way_note(e).replace(['(', ')'], "")),
         if both { "fully fixed at both held faces".into() } else { "fully fixed at the held face".into() },
         "linear elastic, small deflection; each part on its own".into(),
     ];
@@ -410,7 +410,7 @@ pub(crate) fn solve(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
         stress_dir: e,
         layer_tension: None,
         safety: if smax > 0.0 { yld / smax } else { f64::INFINITY },
-        safety_why: format!("against {} yield {} MPa along the beam ({})", mat.m.name, g(yld), if mat.across_layers(e) { "across the layers" } else { "along the layers" }),
+        safety_why: format!("against {} yield {} MPa along the beam{}", mat.m.name, g(yld), mat.way_note(e)),
         assumptions,
         notes,
         probe: Probe::Beam { origin, e, profile },
@@ -565,7 +565,7 @@ pub(crate) fn corner_text(c: &Corner, part: &str, yield_: f64) -> (String, Optio
         (None, Some(m)) => format!("at the root of `{part}.{m}`"),
         _ => "at a step in its section".to_string(),
     };
-    let rtxt = if c.sharp { format!("printed sharp (taken as r {} mm, half the nozzle's line)", g(c.r)) } else { format!("a {} mm round", g(c.r)) };
+    let rtxt = if c.sharp { format!("left sharp (taken as r {} mm, half a nozzle's line)", g(c.r)) } else { format!("a {} mm round", g(c.r)) };
     let mut msg = format!(
         "{what}, {} {}, the section steps from {} to {} mm deep with the inside corner {rtxt}: stress concentration Kt {}{} raises the {} MPa there to about {} MPa{}",
         "near",

@@ -27,7 +27,7 @@ fn ruled_loft(shape: &str, h: f64, top: f64) -> (f64, f64) {
         .map(|f| {
             let z = f * h;
             let cut = if *f < 1.0 { format!("  off = cut box(200, 200, h: 100) at {{x: 0, y: 0, z: {z}}}\n") } else { String::new() };
-            volume(&format!("part p {{\n  body = {shape}\n{cut}}}\n"))
+            volume(&format!("part p material PLA {{\n  body = {shape}\n{cut}}}\n"))
         })
         .collect();
     // Solve V(z_k) for (A0, b, c) from the first three, test the fourth and A(h).
@@ -90,6 +90,6 @@ fn a_smooth_run_split_to_match_a_square() {
 
 #[test]
 fn a_smooth_loft_through_a_spline_a_circle_and_another_spline() {
-    let v = volume(&format!("part p {{\n  body = loft({BLOB}, circle(d: 30), spline([20, 0], [0, 20], [-20, 0], [0, -20], [10, -10]), at: [0, 20, 40])\n}}\n"));
+    let v = volume(&format!("part p material PLA {{\n  body = loft({BLOB}, circle(d: 30), spline([20, 0], [0, 20], [-20, 0], [0, -20], [10, -10]), at: [0, 20, 40])\n}}\n"));
     assert!(v > 25000.0 && v < 45000.0, "{v}");
 }

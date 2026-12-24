@@ -31,23 +31,23 @@ let planet_n = 15
 let ring_n = sun_n + 2 * planet_n       // so the teeth fit; (sun_n + ring_n) / 3 is whole, so 3 planets space evenly
 let rc = m * (sun_n + planet_n) / 2     // from the middle to a planet's
 
-part housing {
+part housing material PETG {
   floor = cylinder(d: 86, h: 3)
   teeth = add ring_gear(teeth: ring_n, module: m, h: 12, rim: 7) on floor.top
   post  = add cylinder(d: 8, h: 8) on floor.top
 }
-part sun {
+part sun material POM {
   g     = gear(teeth: sun_n, module: m, h: 10, chamfer: 0.4) at {x: 0, y: 0, z: 3.4}
   shaft = add hex(af: 10, h: 14) on g.top
   bore  = cut hole(d: 8.5, depth: 8) on g.bottom
 }
 for i in 1..3 {
-  part planet[i] {
+  part planet[i] material PETG {
     g    = gear(teeth: planet_n, module: m, h: 10, backlash: 0.3, chamfer: 0.4) at {x: rc * cos(i * 120), y: rc * sin(i * 120), z: 3.4}
     bore = cut hole(d: 8.5) on g.top through
   }
 }
-part carrier flipped {
+part carrier material PETG flipped {
   disc = cylinder(d: 66, h: 4) at {x: 0, y: 0, z: 15.3}
   pins = add cylinder(d: 8, h: 11) on disc.bottom at circle(3, r: rc)
   bore = cut hole(d: 14) on disc.top through
@@ -73,10 +73,10 @@ let worm_d = 16
 let teeth = 36
 let lead = atan(m / worm_d)                       // of a worm with 1 start; 2 starts: atan(2*m / worm_d)
 let apart = worm_d/2 + m*teeth/2                  // between the two axes
-part screw {
+part screw material steel {
   thread = worm(module: m, d: worm_d, l: 28) at {x: -14, y: -apart, z: 6} along +x
 }
-part wheel {
+part wheel material POM {
   g = gear(teeth: teeth, module: m * cos(lead), h: 12, helix: lead, backlash: 0.2) spin 3.06
 }
 assembly {

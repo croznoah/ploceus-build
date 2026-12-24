@@ -36,7 +36,7 @@ fn volume(src: &str) -> Result<f64, String> {
 /// A point on the body's surface (or near it) to centre a sphere at: a random ray from
 /// inside the body out to its skin, then a random distance in or out.
 fn spots(body: &str, n: usize, seed: u64) -> Vec<(f64, f64, f64, f64)> {
-    let m = evaluate(&format!("part p {{\n  body = {body}\n}}\n"));
+    let m = evaluate(&format!("part p material PLA {{\n  body = {body}\n}}\n"));
     let b = m.parts[0].body.as_ref().expect("body");
     let (lo, hi) = b.bounds().expect("bounds");
     let c = (lo + hi) * 0.5;
@@ -64,12 +64,12 @@ fn spheres_on_spline_bodies() {
     let mut grazes = Vec::new();
     let mut n = 0;
     for (k, (name, body)) in BODIES.iter().enumerate() {
-        let base = volume(&format!("part p {{\n  body = {body}\n}}\n")).expect("base");
+        let base = volume(&format!("part p material PLA {{\n  body = {body}\n}}\n")).expect("base");
         for (x, y, z, r) in spots(body, 25, 17 + k as u64) {
             n += 1;
             let at = format!("at {{x: {x:.4}, y: {y:.4}, z: {z:.4}}}");
-            let add = volume(&format!("part p {{\n  body = {body}\n  ball = add sphere(r: {r:.4}) {at}\n}}\n"));
-            let cut = volume(&format!("part p {{\n  body = {body}\n  ball = cut sphere(r: {r:.4}) {at}\n}}\n"));
+            let add = volume(&format!("part p material PLA {{\n  body = {body}\n  ball = add sphere(r: {r:.4}) {at}\n}}\n"));
+            let cut = volume(&format!("part p material PLA {{\n  body = {body}\n  ball = cut sphere(r: {r:.4}) {at}\n}}\n"));
             match (add, cut) {
                 (Ok(a), Ok(c)) => {
                     let ball = 4.0 / 3.0 * PI * r.powi(3);

@@ -3,6 +3,40 @@
 Every change made to the checks since the `checks-ui` branch, newest first. Each entry says what
 changed, what it does to results, and where the code is. Add to the top when the checks change.
 
+## Materials, and how parts are made
+
+- **One table of materials.** Strength, weight, heat, fatigue, creep, wear and expansion all read
+  the same rows: 60 or so metals, plastics, woods, composites, rubbers, glass, porcelain and filaments. Each
+  number has a source in `docs/material-sources.md`. Weight and strength no longer disagree about one.
+- **A material is required.** A made part with none, its own or the printer's, is an error (E0622),
+  and so is a name Ploceus does not know. Nothing counts as PLA any more, except a reference part
+  that does not say what it is. A STEP file's parts get theirs where it is included:
+  `include "arm.step" material al6061`, or `reference`. A plain `material.yield` in a check now means the
+  one material all the parts are of; where they differ it is an error that says how to name one.
+- **Suggested fixes** that turn a part (`part lid material PETG print: -y {`) keep its material.
+- **Your own.** `material my_alloy from al6061 { yield: 310 MPa }`, and `part arm material my_alloy`.
+- **Printed rules only for printed parts.** Layers, infill, supports, the bed and filament are left
+  out for a part that is machined, bent, cut, moulded or cast. The same plastic moulded is as strong
+  every way.
+- **How it's made**, a new card: `makeable(part)` and `setups(part)`, and W0760 to W0772. Machining
+  looks for sharp inside corners, faces no cutter reaches, deep pockets and holes, thin walls. Sheet
+  looks at thickness, bend radius, short legs and holes by a bend. Moulding and casting look at
+  draft, thick and thin walls and what is caught in the mould. With `made:` on the part they are
+  warnings; without it, a note.
+- **Fatigue** has curves for most metals, some plastics and wood. A load over what the part takes
+  even once now says so, and each answer names where its curve is from.
+- **Heat**: metals are judged by the temperature they are used up to, not a softening point. Up to
+  100 °C over it is a warning, beyond that a fail. `material.softening` of a metal or wood reads as
+  that temperature, so a design changed from plastic to metal keeps its checks.
+- **Glass** left under a load is judged by how long: it does not sag, but bears 19 MPa for a minute
+  and about 7 for ten years, as the glass design rules say. Its safety factor says that a few in a
+  thousand break at less than half the mean. Glass and porcelain were read again from the makers'
+  own sheets: glass is used up to 110 °C, not 300, and stoneware is gone for want of a source.
+- **Creep** leaves metals alone at room temperature, but for zinc, which does creep.
+- Code: `crates/ploceus-sim/src/material.rs` and `stock.rs` (the table), `crates/ploceus-eval/src/`
+  `material.rs` (`demand` is the error), `matprops.rs`, `making/`, and in the app `specs` in
+  `ui/src/model_view/menu.rs` (Material and Made on a part's page) and `making` in `ui/src/simulation/panel.rs` and `answers.rs`.
+
 ## Merged into `master`
 
 - The new studies use the project's own maths functions, as every other check does, so they answer

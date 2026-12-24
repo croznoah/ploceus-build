@@ -6,7 +6,7 @@ use std::process::Command;
 
 /// A quick part and a quick check, then a long search: a bent key in a cage with one small hole
 /// has thousands of places to be and no way out.
-const SLOW: &str = "part tray {\n  body = box(60, 40, h: 20) at {x: 200}\n}\npart cage {\n  body = box(80, 80, h: 80)\n  room = cut box(74, 74, h: 74) at {z: 3}\n  eye = cut hole(d: 12) on body.top through 10\n}\npart key {\n  a = box(30, 6, h: 6) at {z: 20}\n  b = add box(6, 30, h: 6) at {x: 12, y: 12, z: 20}\n  c = add box(6, 6, h: 30) at {x: 12, y: 24, z: 20}\n}\ncheck width(tray) >= 60\ncheck assembles(key, cage, budget: 60 s)\ncheck gap(tray, cage) >= 1\n";
+const SLOW: &str = "part tray material PLA {\n  body = box(60, 40, h: 20) at {x: 200}\n}\npart cage material PLA {\n  body = box(80, 80, h: 80)\n  room = cut box(74, 74, h: 74) at {z: 3}\n  eye = cut hole(d: 12) on body.top through 10\n}\npart key material PLA {\n  a = box(30, 6, h: 6) at {z: 20}\n  b = add box(6, 30, h: 6) at {x: 12, y: 12, z: 20}\n  c = add box(6, 6, h: 30) at {x: 12, y: 24, z: 20}\n}\ncheck width(tray) >= 60\ncheck assembles(key, cage, budget: 60 s)\ncheck gap(tray, cage) >= 1\n";
 
 fn build(name: &str, src: &str, limit: &str, extra: &str) -> (i32, String) {
     let dir = std::env::temp_dir().join(format!("ploceus-limit-{name}-{}", std::process::id()));
@@ -27,13 +27,13 @@ fn a_build_at_its_limit_says_what_it_knew() {
     assert!(out.contains("running when it stopped: ") && out.contains("check: assembles(key, cage, budget: 60 s)"), "{out}");
     assert!(out.contains("`gap(tray, cage) >= 1`") && out.contains("to get further: "), "{out}");
     // The part built and the check run before it are told; it does not read as a whole build.
-    assert!(out.contains("part tray: 60 x 40 x 20 mm") && out.contains("1 check pass"), "{out}");
+    assert!(out.contains("part tray (PLA): 60 x 40 x 20 mm") && out.contains("1 check pass"), "{out}");
     assert!(!out.contains("\nend: ") && !out.contains("built in "), "{out}");
 }
 
 #[test]
 fn a_build_within_its_limit_is_told_as_without_one() {
-    let src = "part tray {\n  body = box(60, 40, h: 20)\n}\ncheck width(tray) >= 60\n";
+    let src = "part tray material PLA {\n  body = box(60, 40, h: 20)\n}\ncheck width(tray) >= 60\n";
     let plain = |s: String| s.lines().map(|l| if l.starts_with("built in ") { l.split_once(", ").unwrap().1.to_string() } else { l.to_string() }).collect::<Vec<_>>();
     let (a, free) = build("free", src, "", "");
     let (b, limited) = build("limited", src, "ulimit -t 60;", "");

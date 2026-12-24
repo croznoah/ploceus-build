@@ -13,7 +13,7 @@
 //! the usual conservative choice for polymers.
 
 use ploceus_geom::math::Math;
-use crate::material::{PrintFrame, PrintedMaterial};
+use crate::material::{Grain, Material, PrintFrame};
 use crate::reduced::g;
 use ploceus_geom::Vec3;
 
@@ -133,7 +133,7 @@ pub fn fatigue_life(frame: &PrintFrame, dir: Vec3, smin: f64, smax: f64, method:
     let m = frame.material;
     let ratio = frame.strength_along(dir) / m.tensile_xy;
     let mut r = life_core(m, ratio, smin, smax, method);
-    if ratio < 0.95 {
+    if ratio < 0.95 && m.grain == Grain::Layers {
         r.notes.push(format!(
             "the stress runs across the layers, where strength and fatigue life are lower ({}% of along-layer strength): print so it runs along the layers",
             (ratio * 100.0).round()
@@ -143,17 +143,20 @@ pub fn fatigue_life(frame: &PrintFrame, dir: Vec3, smin: f64, smax: f64, method:
 }
 
 /// Fatigue life along the layers (the best case).
-pub fn fatigue_life_xy(m: &PrintedMaterial, smin: f64, smax: f64, method: MeanStress) -> FatigueResult {
+pub fn fatigue_life_xy(m: &Material, smin: f64, smax: f64, method: MeanStress) -> FatigueResult {
     life_core(m, 1.0, smin, smax, method)
 }
 
-fn life_core(m: &PrintedMaterial, ratio: f64, smin: f64, smax: f64, method: MeanStress) -> FatigueResult {
+fn life_core(m: &Material, ratio: f64, smin: f64, smax: f64, method: MeanStress) -> FatigueResult {
     let (lo, hi) = if smin <= smax { (smin, smax) } else { (smax, smin) };
     let sa = 0.5 * (hi - lo);
     let sm = 0.5 * (hi + lo);
     let uts = m.tensile_xy * ratio;
     let yld = m.yield_xy * ratio;
-    let sf = m.fatigue.sf * ratio;
+    let Some(sn) = m.fatigue else {
+        return FatigueResult { amplitude: sa, mean: sm, equivalent_amplitude: f64::NAN, cycles: f64::NAN, strength: uts, static_failure: false, method, notes: vec![format!("no fatigue data for {}", m.name)] };
+    };
+    let sf = sn.sf * ratio;
     let mut notes = Vec::new();
     let peak = hi.abs().max(lo.abs());
     if peak >= uts {
@@ -172,7 +175,9 @@ fn life_core(m: &PrintedMaterial, ratio: f64, smin: f64, smax: f64, method: Mean
         notes.push(format!("peak stress {} MPa is past yield {} MPa: it takes a set, and life is shorter than shown", g(peak), g(yld)));
     }
     let (sar, cycles) = match equivalent_amplitude(sa, sm, uts, yld, method) {
-        Ok(sar) => (sar, basquin_cycles(sf, m.fatigue.b, sar)),
+        // (Under what a steel takes for ever, for ever.)
+        Ok(sar) if sn.knee.is_some_and(|k| sar <= sn.at(k) * ratio) => (sar, f64::INFINITY),
+        Ok(sar) => (sar, basquin_cycles(sf, sn.b, sar)),
         Err(e) => {
             notes.push(e);
             (f64::INFINITY, 0.0)
@@ -180,17 +185,22 @@ fn life_core(m: &PrintedMaterial, ratio: f64, smin: f64, smax: f64, method: Mean
     };
     let static_failure = cycles == 0.0;
     notes.push(format!(
-        "assumes Basquin S-N for printed {} (σf' {} MPa, b {}), {:?} mean-stress correction, smooth surface away from notches",
+        "assumes Basquin S-N for {}{} (σf' {} MPa, b {}), {:?} mean-stress correction, smooth surface away from notches",
+        if m.grain == Grain::Layers { "printed " } else { "" },
         m.name,
         g(sf),
-        m.fatigue.b,
+        trim_b(sn.b),
         method
     ));
     FatigueResult { amplitude: sa, mean: sm, equivalent_amplitude: sar, cycles, strength: uts, static_failure, method, notes }
 }
 
+fn trim_b(b: f64) -> f64 {
+    (b * 1e4).round() / 1e4
+}
+
 /// The largest stress amplitude (MPa) for `cycles` at mean stress `sm` (Goodman), along the layers.
-pub fn allowed_amplitude(m: &PrintedMaterial, cycles: f64, sm: f64) -> f64 {
+pub fn allowed_amplitude(m: &Material, cycles: f64, sm: f64) -> f64 {
     let sar = m.fatigue_strength(cycles);
     if sm <= 0.0 { sar } else { (sar * (1.0 - sm / m.tensile_xy)).max(0.0) }
 }
@@ -204,7 +214,7 @@ pub fn fatigue_from_strain(frame: &PrintFrame, dir: Vec3, emin: f64, emax: f64, 
 
 /// Miner's rule: damage per repeat of a block of loads `(min, max, count)` in MPa, and how many
 /// repeats until failure (damage 1).
-pub fn miner(m: &PrintedMaterial, blocks: &[(f64, f64, f64)], method: MeanStress) -> (f64, f64) {
+pub fn miner(m: &Material, blocks: &[(f64, f64, f64)], method: MeanStress) -> (f64, f64) {
     let mut d = 0.0;
     for &(lo, hi, n) in blocks {
         let r = life_core(m, 1.0, lo, hi, method);

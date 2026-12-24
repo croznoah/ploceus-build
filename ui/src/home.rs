@@ -256,7 +256,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let logo = Rect::from_min_size(pos2(left, top + 52.0), vec2(44.0, 44.0));
     icons::logo(&p, logo, t.dark);
     put(&p, pos2(logo.right() + 15.0, logo.center().y), Align2::LEFT_CENTER, galley(ui, "Ploceus Build", sans(33.0, 700), t.h_ink));
-    put(&p, pos2(left, top + 121.0), Align2::LEFT_CENTER, galley(ui, "Design printable parts with agents", sans(17.0, 500), t.h_muted));
+    put(&p, pos2(left, top + 121.0), Align2::LEFT_CENTER, galley(ui, "Design parts with agents", sans(17.0, 500), t.h_muted));
     let y = top + 157.0;
     let open = button(ui, &t, pos2(left, y), "home-open", icons::FOLDER_OPEN, "Open design…", true);
     if open.clicked() {
@@ -917,7 +917,9 @@ mod tests {
         assert_eq!(folder, designs.join("Pin holder"));
         let src = std::fs::read_to_string(folder.join(ENTRY)).unwrap();
         let m = ploceus_eval::evaluate_in(&src, Some(&folder));
-        assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+        // (The file does not say what they are made of: that is all that is missing.)
+        let errors: Vec<_> = m.diags.iter().filter(|d| d.severity == ploceus_lang::Severity::Error).map(|d| d.message.as_str()).collect();
+        assert_eq!(errors, ["`block_1`, `block_2` and `pin` have no material"]);
         assert_eq!(m.parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["block_1", "block_2", "pin"]);
         assert_eq!(file_title(&folder.join(ENTRY)), "Pin holder");
         // The same file again: the same design, its changes kept.

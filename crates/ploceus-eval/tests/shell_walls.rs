@@ -26,27 +26,27 @@ fn fails_with(src: &str, code: &str, want: &str) {
 #[test]
 fn walls_of_their_own() {
     // A box: each side its own wall.
-    let v = volume("part p {\n  body = box(40, 30, h: 20)\n  w = shell body.top 2 with body.side(+x): 4, body.side(-x): 1, body.bottom: 3\n}\n");
+    let v = volume("part p material PLA {\n  body = box(40, 30, h: 20)\n  w = shell body.top 2 with body.side(+x): 4, body.side(-x): 1, body.bottom: 3\n}\n");
     close(v, 40.0 * 30.0 * 20.0 - (40.0 - 5.0) * (30.0 - 4.0) * (20.0 - 3.0));
     // Rounded corners follow, the floor heavier: the inside is a rounded rect (r - 2) 30 deep.
-    let v = volume("part p {\n  body = rounded_box(80, 60, h: 35, r: 6)\n  w = shell body.top 2 with body.bottom: 5\n}\n");
+    let v = volume("part p material PLA {\n  body = rounded_box(80, 60, h: 35, r: 6)\n  w = shell body.top 2 with body.bottom: 5\n}\n");
     let outer = 80.0 * 60.0 - (4.0 - PI) * 36.0;
     let inner = 76.0 * 56.0 - (4.0 - PI) * 16.0;
     close(v, outer * 35.0 - inner * 30.0);
     // A cup: thin side, thick base.
-    let v = volume("part p {\n  body = cylinder(d: 50, h: 60)\n  w = shell body.top 1.5 with body.bottom: 6\n}\n");
+    let v = volume("part p material PLA {\n  body = cylinder(d: 50, h: 60)\n  w = shell body.top 1.5 with body.bottom: 6\n}\n");
     close(v, PI * 625.0 * 60.0 - PI * 23.5f64.powi(2) * 54.0);
     // Several faces of one feature by name, and a closed hollow with a thick floor.
-    let v = volume("part p {\n  body = box(40, 30, h: 20)\n  w = shell 2 with body.bottom: 4\n}\n");
+    let v = volume("part p material PLA {\n  body = box(40, 30, h: 20)\n  w = shell 2 with body.bottom: 4\n}\n");
     close(v, 40.0 * 30.0 * 20.0 - 36.0 * 26.0 * 14.0);
     // Thinner than the rest too.
-    let v = volume("part p {\n  body = box(40, 30, h: 20)\n  w = shell body.top 3 with body.side(+y): 1\n}\n");
+    let v = volume("part p material PLA {\n  body = box(40, 30, h: 20)\n  w = shell body.top 3 with body.side(+y): 1\n}\n");
     close(v, 40.0 * 30.0 * 20.0 - 34.0 * 26.0 * 17.0);
 }
 
 #[test]
 fn the_digest_says_which_walls() {
-    let src = "part p {\n  body = box(40, 30, h: 20)\n  w = shell body.top 2 with body.bottom: 5\n}\n";
+    let src = "part p material PLA {\n  body = box(40, 30, h: 20)\n  w = shell body.top 2 with body.bottom: 5\n}\n";
     let m = evaluate(src);
     let f = &m.parts[0].features[1];
     assert!(f.summary.contains("shell 2 open body.top (body.bottom 5 thick)"), "{}", f.summary);
@@ -54,10 +54,10 @@ fn the_digest_says_which_walls() {
 
 #[test]
 fn walls_that_cannot_be() {
-    fails_with("part p {\n  body = box(40, 30, h: 20)\n  w = shell body.top 2 with body.top: 4\n}\n", "E0550", "opened by this shell");
-    fails_with("part p {\n  body = box(40, 30, h: 20)\n  w = shell body.top 2 with body.bottom: 0\n}\n", "E0550", "more than 0");
-    fails_with("part p {\n  body = box(40, 30, h: 20)\n  w = shell body.top 2 with body.botom: 3\n}\n", "E0514", "bottom");
-    fails_with("part p {\n  body = box(40, 30, h: 20)\n  w = shell body.top 2 with body.bottom 3\n}\n", "E01", "with body.bottom: 4");
+    fails_with("part p material PLA {\n  body = box(40, 30, h: 20)\n  w = shell body.top 2 with body.top: 4\n}\n", "E0550", "opened by this shell");
+    fails_with("part p material PLA {\n  body = box(40, 30, h: 20)\n  w = shell body.top 2 with body.bottom: 0\n}\n", "E0550", "more than 0");
+    fails_with("part p material PLA {\n  body = box(40, 30, h: 20)\n  w = shell body.top 2 with body.botom: 3\n}\n", "E0514", "bottom");
+    fails_with("part p material PLA {\n  body = box(40, 30, h: 20)\n  w = shell body.top 2 with body.bottom 3\n}\n", "E01", "with body.bottom: 4");
 }
 
 /// A fillet whose radius runs from 2 to 5 along one straight edge removes, per unit length,
@@ -65,7 +65,7 @@ fn walls_that_cannot_be() {
 #[test]
 fn a_fillet_that_grows_along_its_edge() {
     let base = 40.0 * 30.0 * 20.0;
-    let v = volume("part p {\n  body = box(40, 30, h: 20)\n  r = fillet edges(body.top, body.side(+y)) 2..5\n}\n");
+    let v = volume("part p material PLA {\n  body = box(40, 30, h: 20)\n  r = fillet edges(body.top, body.side(+y)) 2..5\n}\n");
     let (a, b) = (2.0f64, 5.0f64);
     let removed = (1.0 - PI / 4.0) * 40.0 * (a * a + a * b + b * b) / 3.0;
     assert!((base - v - removed).abs() < 1e-5 * removed, "{} != {removed}", base - v);
@@ -75,7 +75,7 @@ fn a_fillet_that_grows_along_its_edge() {
 fn a_smooth_run_takes_one_thickness() {
     // A rounded corner thicker than the sides it runs into smoothly: the offsets would not
     // meet inside. Refused naming both, with every face of the run in the fix; the fix builds.
-    let src = "part p {\n  body = box(80, 60, h: 40)\n  r = fillet body.edges(along: z) 8\n  w = shell body.top 2 with r.face: 4\n}\n";
+    let src = "part p material PLA {\n  body = box(80, 60, h: 40)\n  r = fillet body.edges(along: z) 8\n  w = shell body.top 2 with r.face: 4\n}\n";
     fails_with(src, "E0550", "runs on smoothly into");
     let m = evaluate(src);
     let r = rendered(&m, src);

@@ -1,5 +1,5 @@
 design t "t"
 let a = asin(6/58)
-part p {
+part p material PLA {
   b = polygon([0,0], [20,0], [20,5], [0,5], h: 4) at {x: 0, y: 0, z: 0} along +y
 }

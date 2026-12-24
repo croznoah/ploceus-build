@@ -21,7 +21,7 @@ let block_h  = wall + cable_d + wall
 let block_w  = 2*pitch + cable_d + 2*3
 let axis_z   = -plate_t - wall - cable_d/2
 
-reference part desk {
+reference part desk material PLA {
   top = plate(120, 80, t: 18)
 }
 

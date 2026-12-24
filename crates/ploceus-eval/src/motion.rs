@@ -2860,7 +2860,7 @@ mod tests {
         // A ridge all round a plug in a groove round its hole: from one that snaps past to one that is locked.
         for ridge in [0.3, 0.6, 0.9, 1.4, 2.5] {
             let m = crate::evaluate(&format!(
-                "part cup {{\n  body = cylinder(d: 30, h: 12)\n  hole = cut hole(d: 20.2, depth: 10) on body.top\n  groove = cut cylinder(d: {}, h: 2) at {{x: 0, y: 0, z: 5}}\n}}\npart plug {{\n  stem = cylinder(d: 20, h: 13) at {{x: 0, y: 0, z: 2.1}}\n  ridge = add cylinder(d: {}, h: 1.6) at {{x: 0, y: 0, z: 5.2}}\n}}\n",
+                "part cup material PLA {{\n  body = cylinder(d: 30, h: 12)\n  hole = cut hole(d: 20.2, depth: 10) on body.top\n  groove = cut cylinder(d: {}, h: 2) at {{x: 0, y: 0, z: 5}}\n}}\npart plug material PLA {{\n  stem = cylinder(d: 20, h: 13) at {{x: 0, y: 0, z: 2.1}}\n  ridge = add cylinder(d: {}, h: 1.6) at {{x: 0, y: 0, z: 5.2}}\n}}\n",
                 20.4 + 2.0 * ridge, 20.0 + 2.0 * ridge
             ));
             let [cup, plug] = ["cup", "plug"].map(|n| m.parts.iter().find(|p| p.name == n).and_then(|p| p.body.clone()).expect("builds"));
@@ -2879,11 +2879,11 @@ mod tests {
     #[test]
     fn part_by_part_is_as_joined() {
         let m = crate::evaluate(
-            "design t \"\"\npart arm {\n  b = box(40, 8, 6) at {x: 20, y: 0, z: 0}\n  e = add cylinder(d: 12, h: 6) at {x: 0, y: 0, z: 0}\n}\n\
-             part knob {\n  k = cylinder(d: 10, h: 12) at {x: 34, y: 0, z: 4}\n}\n\
-             part post {\n  p = cylinder(d: 8, h: 30) at {x: 0, y: 34, z: -10}\n}\n\
-             part wall {\n  w = box(6, 30, 30) at {x: -38, y: 4, z: -6}\n}\n\
-             part shaft {\n  s = cylinder(d: 12.4, h: 30) at {x: 0, y: 0, z: -20}\n}\n",
+            "design t \"\"\npart arm material PLA {\n  b = box(40, 8, 6) at {x: 20, y: 0, z: 0}\n  e = add cylinder(d: 12, h: 6) at {x: 0, y: 0, z: 0}\n}\n\
+             part knob material PLA {\n  k = cylinder(d: 10, h: 12) at {x: 34, y: 0, z: 4}\n}\n\
+             part post material PLA {\n  p = cylinder(d: 8, h: 30) at {x: 0, y: 34, z: -10}\n}\n\
+             part wall material PLA {\n  w = box(6, 30, 30) at {x: -38, y: 4, z: -6}\n}\n\
+             part shaft material PLA {\n  s = cylinder(d: 12.4, h: 30) at {x: 0, y: 0, z: -20}\n}\n",
         );
         let body = |n: &str| m.parts.iter().find(|p| p.name == n).and_then(|p| p.body.as_ref()).unwrap_or_else(|| panic!("{n}: {:?}", m.diags));
         let solids: Vec<Solid> = ["arm", "knob", "post", "wall", "shaft"].iter().map(|n| Solid::new(body(n))).collect();

@@ -24,7 +24,7 @@ class DesignTests(unittest.TestCase):
     def test_board(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
-            script = "part base {\n a = box(30,20,h: 10)\n}\n"
+            script = "part base material PLA {\n a = box(30,20,h: 10)\n}\n"
             runs = [folder / "one", folder / "two"]
             for d in runs:
                 d.mkdir()
@@ -53,7 +53,7 @@ class DesignTests(unittest.TestCase):
 
     def test_mcp_studies_and_styles(self):
         with tempfile.TemporaryDirectory() as tmp:
-            script = "part base {\n a = box(30,20,h: 10)\n}\n"
+            script = "part base material PLA {\n a = box(30,20,h: 10)\n}\n"
             (Path(tmp) / "design.weave").write_text(script)
             cases = [{"concepts": [script, script]}, {"inspire": "charging dock"}, {"style": "silhouette"},
                      {"style": "studio"}, {"view": "front"}]

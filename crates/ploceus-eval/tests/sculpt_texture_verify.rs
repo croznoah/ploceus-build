@@ -44,7 +44,7 @@ fn count(s: &str, word: &str) -> usize {
 #[test]
 fn a_knurl_stops_short_of_a_boss_standing_on_the_face() {
     // Grooves used to run on through the boss's foot (cutting it and tunnelling under it).
-    let src = "part plate {\n  body = box(40, 30, h: 5)\n  boss = add cylinder(d: 10, h: 8) on body.top\n  grip = cut knurl(pitch: 2, depth: 0.5) on body.top\n}\n";
+    let src = "part plate material PLA {\n  body = box(40, 30, h: 5)\n  boss = add cylinder(d: 10, h: 8) on body.top\n  grip = cut knurl(pitch: 2, depth: 0.5) on body.top\n}\n";
     let m = clean(src);
     let s = summary(&m, "plate", "grip");
     assert!(s.contains("stopped short of features standing on the face"), "{s}");
@@ -61,7 +61,7 @@ fn a_knurl_stops_short_of_a_boss_standing_on_the_face() {
 
 #[test]
 fn a_knurl_round_a_knob_stops_at_its_flange() {
-    let src = "part knob {\n  body = cylinder(d: 30, h: 15)\n  flange = add cylinder(d: 40, h: 3) on body.top\n  grip = cut knurl(pitch: 2, depth: 0.5) on body.side\n}\n";
+    let src = "part knob material PLA {\n  body = cylinder(d: 30, h: 15)\n  flange = add cylinder(d: 40, h: 3) on body.top\n  grip = cut knurl(pitch: 2, depth: 0.5) on body.side\n}\n";
     let m = clean(src);
     let s = summary(&m, "knob", "grip");
     assert_eq!(count(s, "grooves"), 47, "{s}");
@@ -82,7 +82,7 @@ fn a_knurl_round_a_knob_stops_at_its_flange() {
 fn a_part_bent_twice_keeps_its_volume() {
     // The second bend's thickness is the plate's (4), not the height of the end the first
     // bend stood up (which made it bend round the wrong radius and grow by 10%).
-    let src = "part tray {\n  body = box(40, 20, h: 4)\n  b1 = bend(90 deg, toward: +z, r: 3, at: 10)\n  b2 = bend(90 deg, toward: +z, r: 3, at: -10)\n}\n";
+    let src = "part tray material PLA {\n  body = box(40, 20, h: 4)\n  b1 = bend(90 deg, toward: +z, r: 3, at: 10)\n  b2 = bend(90 deg, toward: +z, r: 3, at: -10)\n}\n";
     let m = clean(src);
     let v = volume(&m, "tray");
     assert!((v - 3200.0).abs() < 1e-6, "{v}");
@@ -100,7 +100,7 @@ fn text_wrapped_on_and_off_the_seam_gives_the_same_engraving() {
     // narrowed by the curve, exactly, and both floors are the exact cylinder 0.8 in.
     let mut removed = Vec::new();
     for angle in [0, 180] {
-        let src = format!("part mug {{\n  body = cylinder(d: 80, h: 95)\n  inside = cut cylinder(d: 72, depth: 90) on body.top\n  name = cut text(\"PLOCEUS\", size: 12, depth: 0.8) on body.side at {{angle: {angle}, z: 50}}\n}}\ncheck volume(mug.inside) >= 350 ml\n");
+        let src = format!("part mug material PLA {{\n  body = cylinder(d: 80, h: 95)\n  inside = cut cylinder(d: 72, depth: 90) on body.top\n  name = cut text(\"PLOCEUS\", size: 12, depth: 0.8) on body.side at {{angle: {angle}, z: 50}}\n}}\ncheck volume(mug.inside) >= 350 ml\n");
         let m = clean(&src);
         removed.push(PI * 1600.0 * 95.0 - PI * 1296.0 * 90.0 - volume(&m, "mug"));
         let b = body(&m, "mug");
@@ -118,14 +118,14 @@ fn text_wrapped_on_and_off_the_seam_gives_the_same_engraving() {
         assert!((r - exact).abs() < 1e-8 * exact, "{removed:?} {exact}");
     }
     // Raised text and a wrapped badge on a ball, the same way.
-    let src = "part cup {\n  body = cylinder(d: 60, h: 80)\n  name = add text(\"HELLO\", size: 8, h: 0.8) on body.side at {angle: 180, z: 40}\n}\n";
+    let src = "part cup material PLA {\n  body = cylinder(d: 60, h: 80)\n  name = add text(\"HELLO\", size: 8, h: 0.8) on body.side at {angle: 180, z: 40}\n}\n";
     let m = clean(src);
     assert!(volume(&m, "cup") > PI * 900.0 * 80.0 + 10.0);
 }
 
 #[test]
 fn text_too_long_for_the_way_round_gets_a_size_that_fits() {
-    let src = "part ring {\n  body = cylinder(d: 20, h: 8)\n  name = cut text(\"A VERY LONG NAME HERE OK\", size: 6, depth: 0.5) on body.side at {z: 4}\n}\n";
+    let src = "part ring material PLA {\n  body = cylinder(d: 20, h: 8)\n  name = cut text(\"A VERY LONG NAME HERE OK\", size: 6, depth: 0.5) on body.side at {z: 4}\n}\n";
     let m = evaluate(src);
     let d = m.diags.iter().find(|d| d.code == "E0663").expect("refused");
     let fix = d.fix.clone().expect("a fix");
@@ -139,7 +139,7 @@ fn text_too_long_for_the_way_round_gets_a_size_that_fits() {
 #[test]
 fn copies_and_second_lines_wrapped_round_a_cylinder_or_a_ball_match_their_closed_forms() {
     // Eight 10 x 3 slots round a drum, 0.8 deep: each removes its area * depth * (1 - d/2r).
-    let src = "part drum {\n  body = cylinder(d: 50, h: 30)\n  marks = cut slot(10, 3, depth: 0.8) on body.side at around(8) wrap\n}\n";
+    let src = "part drum material PLA {\n  body = cylinder(d: 50, h: 30)\n  marks = cut slot(10, 3, depth: 0.8) on body.side at around(8) wrap\n}\n";
     let m = clean(src);
     let slot = 7.0 * 3.0 + PI * 2.25;
     let removed = PI * 625.0 * 30.0 - volume(&m, "drum");
@@ -148,7 +148,7 @@ fn copies_and_second_lines_wrapped_round_a_cylinder_or_a_ball_match_their_closed
     assert_eq!(body(&m, "drum").faces.iter().filter(|f| f.tag.feature == "marks" && f.tag.role == "floor").map(|f| f.tag.instance).collect::<std::collections::BTreeSet<_>>().len(), 8);
     // Two lines of raised text, one above the other: the second goes on the face the first
     // left (with the first one's letter islands on the same cylinder).
-    let src = "part tag {\n  body = cylinder(d: 30, h: 20)\n  a = add text(\"ONE\", size: 5, h: 0.6) on body.side at {angle: 0, z: 6}\n  b = add text(\"TWO\", size: 5, h: 0.6) on body.side at {angle: 0, z: 14}\n}\n";
+    let src = "part tag material PLA {\n  body = cylinder(d: 30, h: 20)\n  a = add text(\"ONE\", size: 5, h: 0.6) on body.side at {angle: 0, z: 6}\n  b = add text(\"TWO\", size: 5, h: 0.6) on body.side at {angle: 0, z: 14}\n}\n";
     let m = evaluate(src);
     let o = |w: &str| ploceus_kernel::text::outline(ploceus_kernel::text::bundled(false), w, &ploceus_kernel::text::TextStyle { size: 5.0, spacing: 0.0, align: ploceus_kernel::text::Align::Center }).unwrap().profiles.iter().map(|p| p.area()).sum::<f64>();
     let added = volume(&m, "tag") - PI * 225.0 * 20.0;
@@ -156,7 +156,7 @@ fn copies_and_second_lines_wrapped_round_a_cylinder_or_a_ball_match_their_closed
     assert!((added - exact).abs() < 1e-8 * exact, "{added} {exact}");
     // Engraved on a ball, off its pole: area * depth * (1 - d/R + d^2/3R^2) less the
     // azimuthal map's shrink, under 1%.
-    let src = "part dome {\n  body = sphere(d: 60)\n  logo = cut text(\"HI\", size: 10, depth: 0.8) on body.side at {angle: 90, z: 40}\n}\n";
+    let src = "part dome material PLA {\n  body = sphere(d: 60)\n  logo = cut text(\"HI\", size: 10, depth: 0.8) on body.side at {angle: 90, z: 40}\n}\n";
     let m = clean(src);
     let removed = 4.0 / 3.0 * PI * 27000.0 - volume(&m, "dome");
     let r: f64 = 30.0;
@@ -168,7 +168,7 @@ fn copies_and_second_lines_wrapped_round_a_cylinder_or_a_ball_match_their_closed
 fn a_knurl_too_fine_both_ways_says_both_and_the_fix_clears_it() {
     // Too shallow and with ridges too thin: the digest keeps one warning per line and code,
     // so both facts must be in it, and the fix it gives must build clean.
-    let src = "part plate {\n  body = box(30, 20, h: 4)\n  grip = cut knurl(pitch: 1, depth: 0.35, angle: 0) on body.top\n}\n";
+    let src = "part plate material PLA {\n  body = box(30, 20, h: 4)\n  grip = cut knurl(pitch: 1, depth: 0.35, angle: 0) on body.top\n}\n";
     let m = evaluate(src);
     let w: Vec<_> = m.diags.iter().filter(|d| d.code == "W0661").collect();
     assert_eq!(w.len(), 1, "{}", rendered(&m, src));

@@ -7,7 +7,7 @@ use ploceus_eval::{Model, digest, evaluate, json};
 
 /// A slot cut along a wall that prints upside down: its roof bridges 39 mm (W0752).
 const SLOT: &str = "design s \"slot bridge\"
-part flipped print: flipped {
+part flipped material PLA print: flipped {
   plate  = box(78, 20, h: 3) at {x: 0, y: 40, z: 14.5}
   cheek  = add box(67, 3, h: 8.5) at {x: 0, y: 45, z: 6}
   track  = cut slot(42.6, 3.4) on cheek.side(+y) at {x: 7, z: 10} through
@@ -65,7 +65,7 @@ fn errors_notes_and_checks_cannot_be_accepted() {
         assert!(d.contains(says) && d.contains("= fix: remove this `accept` line"), "{d}");
     }
     // An error stays an error whatever an accept says.
-    let broken = format!("{SLOT}part bad {{\n  b = box(10, 10, h: -1)\n}}\naccept E0324 bad \"why\"\n");
+    let broken = format!("{SLOT}part bad material PLA {{\n  b = box(10, 10, h: -1)\n}}\naccept E0324 bad \"why\"\n");
     let m = evaluate(&broken);
     assert!(m.errors() > 0 && m.accepted.is_empty(), "{}", digest(&m, &broken, "s.weave"));
 }

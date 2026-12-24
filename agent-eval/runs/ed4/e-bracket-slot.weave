@@ -1,5 +1,5 @@
 design bracket
-part bracket {
+part bracket material PLA {
   base = box(50, 30, h: 3)
   wall = add box(50, 3, h: 27) on base.top at {y: 13.5}
   gusset_l = add polygon([13, 2.5], [13, 27], [-5, 2.5], h: 3) at {x: -25, y: 0, z: 0} along +x
@@ -9,7 +9,7 @@ part bracket {
 }
 
 // Left-hand version: mirror image in y (upright on the -y edge), placed beside the first at x +60
-part bracket_left {
+part bracket_left material PLA {
   base = box(50, 30, h: 3) at {x: 60, y: 0, z: 0}
   wall = add box(50, 3, h: 27) on base.top at {y: -13.5}
   gusset_l = add polygon([-13, 2.5], [-13, 27], [5, 2.5], h: 3) at {x: 35, y: 0, z: 0} along +x

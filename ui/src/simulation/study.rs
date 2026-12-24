@@ -663,7 +663,7 @@ fn spares(b: &Build, m: &Model, src: &str, dir: Option<&std::path::Path>, a: &As
         })
         .collect();
     let can = 100. * (1. - r.kept);
-    let grams = b.prints.iter().find(|x| x.part == a.part).and_then(|x| x.estimate.as_ref()).map(|e| e.solid);
+    let grams = b.part(a.part).and_then(crate::real::Part::grams);
     let mut t = Told { spots, list: ("Holes to cut", "Depth"), holes, larger: 1., ..Default::default() };
     t.title = match &tried {
         Ok(t) => format!("{}% lighter, still {} stronger than its load", figures((100. * (1. - t.weighs)).round()), times(t.safety)),

@@ -71,6 +71,13 @@ fn tolerance(ev: &Ev, pm: &PartModel, len: f64, n: Vec3, base: Option<f64>) -> (
         let t = base.unwrap_or(0.1);
         return (t, format!("±{} bought", trim(r3(t))));
     }
+    if let Some(o) = crate::material::of(pm).filter(|o| o.made != crate::material::Made::Printed) {
+        // ISO 2768-1: medium (m) for cut metal, coarse (c) for a casting.
+        let (class, table) = if o.made == crate::material::Made::Cast { ("c", [0.2, 0.3, 0.5, 0.8, 1.2, 2.0, 3.0]) } else { ("m", [0.1, 0.1, 0.2, 0.3, 0.5, 0.8, 1.2]) };
+        let k = [3.0, 6.0, 30.0, 120.0, 400.0, 1000.0].iter().position(|x| len.abs() <= *x).unwrap_or(6);
+        let t = base.unwrap_or(table[k]);
+        return (t, if base.is_some() { format!("±{} {}", trim(r3(t)), o.made.word()) } else { format!("±{} {} (ISO 2768-{class})", trim(r3(t)), o.made.word()) });
+    }
     // Along the layers or across them: the way the part lies on the bed.
     let side = crate::printing::side_for(pm, &crate::printing::loads(), None).0.trim_start_matches(['-', '+']).to_string();
     let up = match side.as_str() {
@@ -78,7 +85,7 @@ fn tolerance(ev: &Ev, pm: &PartModel, len: f64, n: Vec3, base: Option<f64>) -> (
         "y" => Vec3::Y,
         _ => Vec3::Z,
     };
-    let material = pm.material.clone().unwrap_or_else(|| pr.material.clone());
+    let material = crate::printing::material_of(pm, &pr);
     let (k, mname) = shrink(&material);
     let (b, along) = if n.dot(up).abs() > 0.7 { (base.unwrap_or(pr.layer / 2.0), "half a layer") } else { (base.unwrap_or(pr.nozzle / 4.0), "a quarter nozzle") };
     let t = b + k * len.abs();
