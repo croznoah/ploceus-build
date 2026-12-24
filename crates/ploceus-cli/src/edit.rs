@@ -359,7 +359,7 @@ fn find(src: &str, file: &File, target: &str) -> Result<Target, String> {
     }
 }
 
-const LINE_KINDS: &[&str] = &["check", "require", "hardware", "weld", "load", "pressure", "torque", "fixed", "rests", "gravity", "heat", "ambient", "fan", "use", "include"];
+const LINE_KINDS: &[&str] = &["check", "require", "hardware", "weld", "datum", "tolerance", "finish", "load", "pressure", "torque", "fixed", "rests", "gravity", "heat", "ambient", "fan", "use", "include"];
 
 fn not_found(target: &str, all: &[Target]) -> String {
     let names: Vec<String> = all
@@ -431,6 +431,11 @@ fn line_kind(it: &Item) -> Option<&'static str> {
         Item::Require { .. } => "require",
         Item::Hardware { .. } => "hardware",
         Item::Weld { .. } => "weld",
+        Item::Precise { kind, .. } => match kind.name.as_str() {
+            "datum" => "datum",
+            "finish" => "finish",
+            _ => "tolerance",
+        },
         Item::Use { .. } => "use",
         Item::Include { .. } => "include",
         Item::Loads { case: None, lines, .. } => match lines.first().map(|l| l.kind.name.as_str()) {
@@ -771,6 +776,11 @@ fn each_expr<'a>(file: &'a File, f: &mut dyn FnMut(&'a Expr, &Scope<'a>)) {
             Item::Weld { a, b, size, on, .. } => {
                 for e in [Some(a), Some(b), size.as_ref(), on.as_ref()].into_iter().flatten() {
                     walk(e, &Scope::Top("a weld"), f);
+                }
+            }
+            Item::Precise { of, value, .. } => {
+                for e in [Some(of), value.as_ref()].into_iter().flatten() {
+                    walk(e, &Scope::Top("a tolerance"), f);
                 }
             }
             Item::Include { args, clauses: cs, .. } => {

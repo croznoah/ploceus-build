@@ -187,6 +187,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("E0713", "a joint that cannot be set up: a gear, belt or cam line without the part it follows, a cam follower that does not slide, a screw without its lead"),
     ("E0720", "a second joint line that cannot close a loop: a coupling instead of a hinge, slide or ball, a closing hinge without its point, or a part joined to itself or twice the same way"),
     ("E0645", "a weld that cannot be made: the parts do not touch, their materials do not weld to each other, there is no corner for a bead, or its size is missing"),
+    ("E0646", "a datum, tolerance or finish line that cannot be read: no such fit, a face where a hole is needed, a datum that is missing, or an angle the part does not have as drawn"),
     ("E0644", "`cycles` or `for` on a load line is not a count of times or a time"),
     ("E0903", "`…` is not built yet"),
     ("E0904", "this … … only part of …; the rest of the outline could not be … after it"),
@@ -292,6 +293,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0769", "a sheet part has holes or strips too narrow for how thick it is"),
     ("W0770", "a moulded or cast part has walls straight along the way the mould opens: with no draft they stick"),
     ("W0771", "a moulded or cast part has walls too thin to fill, too thick to cool without sinking, or uneven"),
+    ("W0773", "a tolerance or surface finish finer than the way the part is made holds without another step"),
     ("W0772", "a moulded or cast part has faces that catch in the mould whichever way it opens"),
     ("W0640", "load case `…` has loads but nothing holding the parts still, so deflection and stress cannot be worked out"),
     ("W0740", "a loaded part has no `fixed` of its own and is not let go on what holds it: neither its strength nor whether it stays on under the load is checked"),
@@ -310,6 +312,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0730", "a screw that ends inside the stack it passes through with nothing to bite into (no thread, nut or part): it holds nothing"),
     ("W0731", "a cut (before or after the hole) that breaks into, or leaves under 1 mm of, the wall of a hole a bolt, screw or hinge goes through"),
     ("W0645", "a weld bead that is too small or too large for the parts it joins, does not fit all the way, or is shorter than counts"),
+    ("W0646", "a tolerance on a printed part tighter than its printer holds"),
     ("W0644", "a sharp inside corner where a loaded part's section steps concentrates stress (Kt): the fillet that brings it down"),
     // Added with the round-diagnostics work.
     ("E0700", "a round of … leaves a wall … mm thick between … and … near …: a fin or slit, refused"),

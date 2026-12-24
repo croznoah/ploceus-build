@@ -222,7 +222,7 @@ impl Plan {
                         self.merge_into(*c, items, from);
                     }
                 }
-                Item::Part(_) | Item::Assembly { .. } | Item::Hardware { .. } | Item::Weld { .. } => {
+                Item::Part(_) | Item::Assembly { .. } | Item::Hardware { .. } | Item::Weld { .. } | Item::Precise { .. } => {
                     items.push(it.clone());
                     from.push(u);
                 }
@@ -410,7 +410,7 @@ impl Loader {
         }
         if self.resolved.insert(i) {
             // Parts of a used file are not built here, so only its values are checked.
-            let values = File { items: f.items.iter().filter(|i| !matches!(i, Item::Part(_) | Item::Include { .. } | Item::Assembly { .. } | Item::Check { .. } | Item::Require { .. } | Item::Hardware { .. } | Item::Weld { .. })).cloned().collect() };
+            let values = File { items: f.items.iter().filter(|i| !matches!(i, Item::Part(_) | Item::Include { .. } | Item::Assembly { .. } | Item::Check { .. } | Item::Require { .. } | Item::Hardware { .. } | Item::Weld { .. } | Item::Precise { .. })).cloned().collect() };
             let d = ploceus_lang::resolve::resolve_with(&values, &outside);
             self.plan.diags.extend(d);
         }
@@ -567,6 +567,12 @@ fn rename_file(f: &mut File, map: &HashMap<String, String>) {
             Item::Weld { a, b, size, on, .. } => {
                 for e in [Some(a), Some(b), size.as_mut(), on.as_mut()].into_iter().flatten() {
                     rename_expr(e, map);
+                }
+            }
+            Item::Precise { of, value, .. } => {
+                rename_expr(of, map);
+                if let Some(v) = value {
+                    rename_expr(v, map);
                 }
             }
             Item::Accept { path, .. } => {

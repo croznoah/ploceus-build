@@ -80,6 +80,7 @@ pub mod sim;
 pub mod physics;
 pub mod studies;
 pub mod welds;
+pub mod precision;
 mod kept;
 mod neartree;
 mod stroke;
@@ -144,6 +145,8 @@ pub struct Model {
     pub loads: Vec<loads::LoadCase>,
     /// How parts are welded to each other (`weld arm to base fillet 4 mm`).
     pub welds: Vec<welds::Weld>,
+    /// How exact its parts are to be made: datums, tolerances, surface finish.
+    pub precise: Vec<precision::Precise>,
     /// Each `variant name { param: value }`, built and checked like the design.
     pub variants: Vec<variant::VariantReport>,
     /// Each made part as it prints: its side down, what it needs there, its mass.
@@ -455,6 +458,8 @@ pub(crate) struct Ev {
     pub held_loads: Vec<(String, String)>,
     /// Pairs of parts screws join (a part with itself: screws into nothing).
     pub screwed: Vec<(String, String)>,
+    /// How exact the parts are made (`tolerance …`), once every part is built.
+    pub precise: std::sync::Arc<Vec<precision::Precise>>,
 }
 
 pub fn evaluate(src: &str) -> Model {
@@ -526,6 +531,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         endless: HashMap::new(),
         held_loads: Vec::new(),
         screwed: Vec::new(),
+        precise: Default::default(),
         sim_variant: variant.is_some(),
         mounted: file.items.iter().any(|i| matches!(i, Item::Settings { kind, .. } if kind.name == "mounted")),
     };
@@ -549,6 +555,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         printer: printer::Printer::default(),
         loads: Vec::new(),
         welds: Vec::new(),
+        precise: Vec::new(),
         variants: Vec::new(),
         prints: Vec::new(),
         makings: Vec::new(),
@@ -766,6 +773,9 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     model.loads = cases;
     let (seams, weld_diags) = if go(Phase::Loads) { welds::read(ev, file) } else { Default::default() };
     model.welds = seams;
+    let (precise, precise_diags) = if go(Phase::Loads) { precision::read(ev, file) } else { Default::default() };
+    model.precise = precise.clone();
+    ev.precise = std::sync::Arc::new(precise);
     lap("phase: loads");
     if go(Phase::Walls) {
         let hooks = snaps::facts(ev, file, model);
@@ -962,6 +972,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     ev.diags.extend(bed);
     ev.diags.extend(load_diags);
     ev.diags.extend(weld_diags);
+    ev.diags.extend(precise_diags);
     // Printing: how each part lies, what it needs, its mass; checks that read it, again with
     // the loads (before the simulations fill in the checks that waited for them).
     if go(Phase::Printing) {
@@ -3001,7 +3012,7 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
             // Joints are read once every part is built (see `run`); mates place parts here.
             Item::Assembly { .. } => mate::place(ev, &File { items: vec![item.clone()] }, (text, base), model, &mut mates_later),
             // Checked once every part is built (see `run`).
-            Item::Hardware { .. } | Item::Weld { .. } => {}
+            Item::Hardware { .. } | Item::Weld { .. } | Item::Precise { .. } => {}
             // The printer is read before anything is built; variants after the design; loads
             // once every part is built; `accept` lines last (see `build`, `run`, `accept`).
             Item::Settings { .. } | Item::Loads { .. } | Item::Accept { .. } => {}

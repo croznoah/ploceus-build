@@ -7,7 +7,8 @@
 //! is as accurate as the part is made: a printed length is off by up to the printer's
 //! tolerance (a quarter of the nozzle across layers, half a layer along them) plus the
 //! material's shrink over the length; a bought part's by its drawing's tolerance (0.1 mm
-//! assumed). The worst case adds them all; the statistical (RSS) case takes the square root of
+//! assumed); and where the part says how exact that length is (`tolerance height(box) 0.05`, or
+//! `general fine`), by that. The worst case adds them all; the statistical (RSS) case takes the square root of
 //! the sum of squares (each tolerance taken as 3 standard deviations). `stackup` is the gap in
 //! the worst case, `stackup_rss` the statistical one; both name every length and tolerance.
 //!
@@ -65,18 +66,18 @@ struct Term {
 }
 
 /// The tolerance of a length `len` of part `pm` along `n` (± mm), and how it was made up.
-fn tolerance(ev: &Ev, pm: &PartModel, len: f64, n: Vec3, base: Option<f64>) -> (f64, String) {
+fn tolerance(pm: &PartModel, len: f64, n: Vec3, base: Option<f64>) -> (f64, String) {
     let pr = crate::printer::current();
     if pm.reference || pm.fixed {
         let t = base.unwrap_or(0.1);
         return (t, format!("±{} bought", trim(r3(t))));
     }
+    use crate::precision::General;
     if let Some(o) = crate::material::of(pm).filter(|o| o.made != crate::material::Made::Printed) {
         // ISO 2768-1: medium (m) for cut metal, coarse (c) for a casting.
-        let (class, table) = if o.made == crate::material::Made::Cast { ("c", [0.2, 0.3, 0.5, 0.8, 1.2, 2.0, 3.0]) } else { ("m", [0.1, 0.1, 0.2, 0.3, 0.5, 0.8, 1.2]) };
-        let k = [3.0, 6.0, 30.0, 120.0, 400.0, 1000.0].iter().position(|x| len.abs() <= *x).unwrap_or(6);
-        let t = base.unwrap_or(table[k]);
-        return (t, if base.is_some() { format!("±{} {}", trim(r3(t)), o.made.word()) } else { format!("±{} {} (ISO 2768-{class})", trim(r3(t)), o.made.word()) });
+        let class = if o.made == crate::material::Made::Cast { General::Coarse } else { General::Medium };
+        let t = base.unwrap_or(class.at(len));
+        return (t, if base.is_some() { format!("±{} {}", trim(r3(t)), o.made.word()) } else { format!("±{} {} (ISO 2768-{})", trim(r3(t)), o.made.word(), class.letter()) });
     }
     // Along the layers or across them: the way the part lies on the bed.
     let side = crate::printing::side_for(pm, &crate::printing::loads(), None).0.trim_start_matches(['-', '+']).to_string();
@@ -89,8 +90,12 @@ fn tolerance(ev: &Ev, pm: &PartModel, len: f64, n: Vec3, base: Option<f64>) -> (
     let (k, mname) = shrink(&material);
     let (b, along) = if n.dot(up).abs() > 0.7 { (base.unwrap_or(pr.layer / 2.0), "half a layer") } else { (base.unwrap_or(pr.nozzle / 4.0), "a quarter nozzle") };
     let t = b + k * len.abs();
-    let _ = ev;
     (t, format!("±{} printed ({} {along} + {}% {mname} shrink)", trim(r3(t)), trim(r3(b)), trim(r2(k * 100.0))))
+}
+
+/// How far off a printed length is, plus or minus mm.
+pub(crate) fn printed(pm: &PartModel, len: f64, n: Vec3) -> f64 {
+    tolerance(pm, len, n, None).0
 }
 
 /// Where `a` touches `b` going along `d` (a contact within 0.06 mm): a point at the contact,
@@ -254,10 +259,18 @@ pub(crate) fn measure(ev: &Ev, args: &[Arg], rss: bool) -> Result<(f64, String),
         };
         // What the length adds to the gap: from `a`'s side the gap closes as `a` grows.
         let len = to_h - from_h;
-        let signed = if ci == 0 { -len } else { len };
+        let mut signed = if ci == 0 { -len } else { len };
         // A length of nothing (its contact is the face the gap is to: a flat lid on a rim)
         // is one face, not a size, so it adds no tolerance.
-        let (tol, how) = if len.abs() < 1e-3 { (0.0, "the same face, no size to be off".to_string()) } else { tolerance(ev, pm, len, n, base) };
+        let (tol, how) = if len.abs() < 1e-3 {
+            (0.0, "the same face, no size to be off".to_string())
+        } else if let Some((lo, hi, how)) = crate::precision::along(ev, pm, from_h, to_h, n) {
+            // Its own line, or class: about the middle of what that allows.
+            signed += (lo + hi) / 2.0 * signed.signum();
+            ((hi - lo) / 2.0, how)
+        } else {
+            tolerance(pm, len, n, base)
+        };
         terms.push(Term { part: pm.name.clone(), signed, tol, from, to, how });
     }
     let nominal: f64 = terms.iter().map(|t| t.signed).sum();

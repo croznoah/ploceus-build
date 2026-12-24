@@ -357,7 +357,7 @@ impl Ev {
                 Some((bad.is_empty(), bad.join(", ")))
             }
             "printable" => Some(crate::printing::check_printable(&parts, &crate::printing::loads())),
-            "makeable" => Some(crate::making::check(&parts)),
+            "makeable" => Some(crate::making::check(self, &parts)),
             "fits_bed" => {
                 // Without `bed:`, the printer's bed (`printer { bed: … }`, or the default).
                 let b = match args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == "bed")) {

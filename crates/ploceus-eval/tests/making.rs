@@ -37,6 +37,15 @@ fn a_pocket_with_sharp_corners_cannot_be_milled_and_a_rounded_one_can() {
     assert_eq!(codes(&m), ["W0761"]);
 }
 
+/// Shallow or deep, narrow or wide: a pocket open at the top has only its corners told.
+#[test]
+fn a_cutter_reaches_the_walls_of_every_open_pocket() {
+    for (w, depth) in [(6, 2.0), (6, 3.0), (6, 3.5), (8, 2.0), (8, 5.0), (12, 1.0), (20, 9.0)] {
+        let m = build(&format!("part b material al6061 made: machined {{\n  s = box(80, 50, h: 12)\n  p = cut box(10, {w}, depth: {depth}) on s.top at {{x: 28, y: 0}}\n}}\n"));
+        assert_eq!(codes(&m), ["W0760"], "{w} wide, {depth} deep: {:?}", only(&m).found);
+    }
+}
+
 #[test]
 fn a_step_is_not_a_sharp_corner() {
     // Open to two sides, a flat-ended cutter leaves it.

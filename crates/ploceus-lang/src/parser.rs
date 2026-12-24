@@ -7,7 +7,7 @@ use crate::lexer::{SAME_LINE, Tok, Token, lex};
 
 /// Words that start a clause after a feature's shape.
 pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with", "follows", "ratio", "continuity", "wrap", "between"];
-const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "catalog", "sketch", "assembly", "check", "require", "hardware", "weld", "accept", "printer", "variant", "load", "pressure", "torque", "fixed", "rests", "gravity", "loadcase", "heat", "ambient", "fan", "mounted", "material"];
+const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "catalog", "sketch", "assembly", "check", "require", "hardware", "weld", "datum", "tolerance", "finish", "accept", "printer", "variant", "load", "pressure", "torque", "fixed", "rests", "gravity", "loadcase", "heat", "ambient", "fan", "mounted", "material"];
 /// The fields of a `catalog` besides its table.
 pub const CATALOG_FIELDS: &[&str] = &["kind", "words", "group", "hole", "depth", "fit", "hex", "cutout", "corner", "sits", "look", "usual", "example", "note"];
 /// Words after a load line's value: where it acts and which way.
@@ -444,6 +444,7 @@ impl Parser {
             }
             "hardware" => self.hardware()?,
             "weld" => self.weld()?,
+            "datum" | "tolerance" | "finish" => self.precise()?,
             "accept" => self.accept()?,
             "printer" | "variant" => self.settings()?,
             // `material walnut { … }`, `material my_alloy from al6061 { yield: 310 MPa }`.
@@ -1542,6 +1543,41 @@ impl Parser {
             )));
         };
         Ok(Item::Accept { code, path, reason, span: start.to(self.prev_span()) })
+    }
+
+    fn precise(&mut self) -> PResult<Item> {
+        let kind = self.ident("datum, tolerance or finish")?;
+        let start = kind.span;
+        let how = match kind.name.as_str() {
+            "datum" => "`datum A arm.base.bottom`: a letter, then the face or hole the part is measured from",
+            "finish" => "`finish arm.base.top Ra 1.6` (in \u{b5}m), or `finish arm Ra 3.2` for the whole part",
+            _ => "`tolerance arm.bore H7` (a fit), `tolerance arm.bore 0.05` (plus or minus), `tolerance arm.bore limits [0, 0.02]`, `tolerance width(arm) 0.1`, `tolerance arm.base.top flatness 0.05`, `tolerance arm.bore position 0.1 to A, B`",
+        };
+        let word = if kind.name == "datum" { Some(self.ident("a letter for the datum").map_err(|d| d.fix(how))?) } else { None };
+        if self.at_line_end() {
+            return Err(self.unexpected("what it is of").fix(how));
+        }
+        let of = self.additive()?;
+        if kind.name == "datum" {
+            return Ok(Item::Precise { kind, of, word, value: None, to: Vec::new(), span: start.to(self.prev_span()) });
+        }
+        if self.at_line_end() {
+            return Err(self.unexpected("how exact it is").fix(how));
+        }
+        let word = if matches!(self.peek(), Tok::Ident(_)) { Some(self.ident("how exact it is")?) } else { None };
+        let value = if self.at_line_end() || self.is_word("to") { None } else { Some(self.additive()?) };
+        let mut to = Vec::new();
+        if self.is_word("to") {
+            self.bump();
+            to.push(self.ident("a datum's letter").map_err(|d| d.fix(how))?);
+            while self.eat_sym(",") {
+                to.push(self.ident("a datum's letter").map_err(|d| d.fix(how))?);
+            }
+        }
+        if !self.at_line_end() {
+            return Err(self.unexpected("the end of the line").fix(how));
+        }
+        Ok(Item::Precise { kind, of, word, value, to, span: start.to(self.prev_span()) })
     }
 
     fn weld(&mut self) -> PResult<Item> {

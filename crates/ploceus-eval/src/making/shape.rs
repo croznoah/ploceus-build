@@ -78,6 +78,9 @@ impl<'a> Shape<'a> {
                 if u + v > 1.0 {
                     (u, v) = (1.0 - u, 1.0 - v);
                 }
+                // Never on the triangle's own edge: a line from there runs along the next wall.
+                let inner = |x: f64| 1.0 / 3.0 + (x - 1.0 / 3.0) * 0.96;
+                (u, v) = (inner(u), inner(v));
                 spots.push(Spot { p: p + (q - p) * u + (r - p) * v, n, area: area / k as f64, face: *f });
             }
         }

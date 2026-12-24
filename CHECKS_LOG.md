@@ -3,6 +3,21 @@
 Every change made to the checks since the `checks-ui` branch, newest first. Each entry says what
 changed, what it does to results, and where the code is. Add to the top when the checks change.
 
+## Tolerances, and drawings laid out again
+
+- **How exact a part has to be.** `datum A arm.base.bottom`, `tolerance arm.bore H7` (or `0.05`, `limits [0, 0.02]`, `position 0.1 to A, B`,
+  a length, a general class) and `finish arm.base.top Ra 1.6`. A line that cannot be meant is an error with the line to write (E0646).
+- **Too fine to make.** A tolerance or finish finer than milling, sheet, moulding or casting holds is told (W0773), and `check makeable`
+  fails until it is loosened. On a printed part it is W0646.
+- **`stackup`** takes these lines, then the part's general class, before its own guess for a length.
+- **A cutter does reach the walls of a pocket.** Shallow square pockets in machined parts could be told "no straight cutter reaches" their
+  walls (W0762), and fail `makeable`, though they are open at the top. The spots tested could sit exactly in a corner.
+- **In the app** one too fine to make shows on How it's made, or Printability for a printed part. The rest are on the drawing.
+- **Drawings** have the tolerance frames, datums and finish marks, and a new layout: the largest scale that fits, views spread over the
+  sheet, long parts lying along it, each size once, notes in a column with lines that do not cross, no view that repeats another.
+- Where the numbers are from: `docs/tolerance-sources.md`. Code: `crates/ploceus-eval/src/precision/`, `making/shape.rs`, and
+  `exact.rs` and `layout.rs` in `crates/ploceus-drawing/src/`.
+
 ## Welds, shaking and quicker vibration
 
 - **Welds.** `weld arm to base fillet 5 mm` or `weld a to b butt` joins two parts. The build finds the corner between them,

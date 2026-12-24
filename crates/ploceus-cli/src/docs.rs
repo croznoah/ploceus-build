@@ -11,6 +11,7 @@ pub const TOPICS: &[(&str, &str)] = &[
     ("checks", "check and require lines"),
     ("sims", "loads, supports, load cases, strength checks; heat, air, water, motion"),
     ("materials", "every material by name, giving your own, how a part is made (`made: machined`)"),
+    ("tolerances", "how exact: fits (`H7`), limits, `datum`s, shape and position, surface `finish`, the drawing"),
     ("printing", "`printer { }`, the side a part prints on, fits, mass and filament"),
     ("params", "units, params and lets, `variant`s"),
     ("freeform", "splines, revolve, loft, sweep, draft, threads, bend/twist/bulge/pinch, wrapped text, textures"),
@@ -33,11 +34,18 @@ pub fn topic(name: &str) -> String {
         "freeform" | "loft" | "sweep" | "revolve" | "spline" | "sculpt" => FREEFORM.to_string(),
         "params" | "units" | "variant" | "variants" | "param" => PARAMS.to_string(),
         "materials" | "material" | "making" | "machining" | "machined" | "sheet" | "moulding" | "casting" | "metal" => materials(),
+        "tolerances" | "tolerance" | "datum" | "datums" | "finish" | "fit" | "drawing" | "drawings" => tolerances().to_string(),
         "edit" | "edits" => EDIT.to_string(),
         "assemblies" | "mates" | "joints" => crate::docs_text("assembly").to_string(),
         "topics" => listing(),
         other => crate::docs_text(other).to_string(),
     }
+}
+
+/// The skill the agent loads is the topic too: one text to keep right.
+fn tolerances() -> &'static str {
+    let all = include_str!("../../../agent-eval/kit/skills/ploceus-drawings/SKILL.md");
+    all.splitn(3, "---\n").nth(2).unwrap_or(all).trim_start()
 }
 
 /// The materials there are, and how to say one.
@@ -96,6 +104,7 @@ FLAT PATTERNS
   layers CUT, BEND_UP, BEND_DOWN; `ploceus drawing` adds a sheet with a table of the bends.
   What is not cut through (a thread, a countersink) is named as left for after cutting.
   check flat_length(arm) <= 300 mm        // the longer side of the blank; flat_width the shorter
+  tolerance arm.bore H7                   // how exact it has to be: `ploceus docs tolerances`
   A bend uses up 90 deg x (r + k_factor x t); a shop that measured its own gives `k_factor: 0.42`.
 ";
 
@@ -224,6 +233,24 @@ mod tests {
         assert!(tokens(&k) <= 9000, "system.md is {} tokens", tokens(&k));
     }
 
+    /// The designs the tolerance text shows build as they stand, with nothing to warn of.
+    #[test]
+    fn the_tolerance_examples_build_clean() {
+        let doc = topic("tolerances");
+        assert!(doc.starts_with("# How exact"), "{}", &doc[..60]);
+        let shown: Vec<&str> = doc.split("```weave\n").skip(1).map(|x| x.split("```").next().unwrap()).collect();
+        assert_eq!(shown.len(), 2);
+        for src in shown {
+            let m = ploceus_eval::evaluate(src);
+            let bad: Vec<_> = m.diags.iter().filter(|d| d.code.starts_with(['E', 'W'])).collect();
+            assert!(bad.is_empty() && m.precise.len() > 7 && m.checks.iter().all(|c| c.pass == Some(true)), "{bad:?}");
+        }
+        // Every kind of tolerance there is, is in it.
+        for k in ploceus_eval::precision::Kind::ALL {
+            assert!(doc.contains(&format!("`{}", k.word())), "{} is not taught", k.word());
+        }
+    }
+
     /// Each recent area is reachable from the core reference: a word of it there, a pointer to
     /// its topic, and the topic itself teaching that word.
     #[test]
@@ -239,6 +266,8 @@ mod tests {
             ("printer", "printing"),
             ("print:", "printing"),
             ("made:", "materials"),
+            ("tolerance", "tolerances"),
+            ("datum", "tolerances"),
             ("variant", "params"),
             ("mate", "assembly"),
             ("hinge", "assembly"),

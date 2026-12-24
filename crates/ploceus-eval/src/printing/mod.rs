@@ -1419,7 +1419,7 @@ pub(crate) fn measure_note(name: &str, pm: &PartModel) -> String {
 fn uses_printing(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Call { callee, args } => {
-            matches!(&callee.kind, ExprKind::Name(n) if n == "printable" || n == "fits_bed" || n == "stackup" || n == "stackup_rss" || MEASURES.contains(&n.as_str())) || args.iter().any(|a| uses_printing(&a.value))
+            matches!(&callee.kind, ExprKind::Name(n) if n == "printable" || n == "fits_bed" || n == "stackup" || n == "stackup_rss" || n == "makeable" || MEASURES.contains(&n.as_str())) || args.iter().any(|a| uses_printing(&a.value))
         }
         ExprKind::Binary { lhs, rhs, .. } => uses_printing(lhs) || uses_printing(rhs),
         _ => false,
@@ -1428,9 +1428,9 @@ fn uses_printing(e: &Expr) -> bool {
 
 /// Checks that use the printing measures were run as their lines came, before the loads were
 /// read: run them again now, so an automatic orientation weighs the load paths the same way
-/// as the note does.
+/// as the note does. So were those that read how exact a part is made (`tolerance …`).
 fn recheck(ev: &mut Ev, file: &File, model: &mut Model) {
-    if model.loads.iter().all(|c| c.loads.is_empty()) {
+    if model.loads.iter().all(|c| c.loads.is_empty()) && ev.precise.is_empty() {
         return;
     }
     LOADS.with(|l| *l.borrow_mut() = model.loads.clone());

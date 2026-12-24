@@ -67,7 +67,7 @@ Before finishing, resolve warnings and check that every requested interface has 
 - `--view front` (`iso`, `iso-back`, `front`, `back`, `left`, `right`, `top`, `bottom`) or `--azimuth <deg> [--elevation <deg>]` draws one large view; `--part lid` draws one part; `--apart` lays parts side by side; `--pose door=60` poses jointed parts.
 - `ploceus probe design.weave x,y,z x,y,z …` says whether each point is inside a part, on its surface, or empty. Use it to check that a cavity is open where something goes in, that two parts do not overlap, or that a hole goes through.
 - `ploceus split design.weave` splits a one-file design into files (one per part, shared sizes in `params.weave`, `design.weave` the assembly), checking that no part changes.
-- `ploceus docs [syntax|std|assembly|checks|features|mechanisms|sim|materials|printing|cli]` prints a concise quick reference.
+- `ploceus docs [syntax|std|assembly|checks|features|mechanisms|sim|materials|tolerances|printing|cli]` prints a concise quick reference.
 
 # The language in one example
 
@@ -135,6 +135,7 @@ Before you write something you are unsure of, load the skill that covers it. Eac
 - `ploceus-files`: working in a design that is in several files (after `ploceus split`, or one you were given): what lives where, `include "parts/lid.weave"`, `include "gear.weave" (teeth: 40) as wheel at {x: 45}`, shared sizes in `params.weave`; building either kind.
 - `ploceus-parts`: the catalogue of bought parts, 7,000 sizes from their makers' sheets (screws, inserts, bearings, magnets, rails, profiles, springs, motors, servos, fans, batteries, switches, displays, boards, connectors): `ploceus hardware 608 bearing` looks one up, `cut hole(608 bearing)` cuts its hole, `hardware 608 bearing x1 at plate.seat` lists and checks it, `board = std.raspberry_pi_4b(pcb_t: 1.4)` models it (then `at pi.holes`).
 - `ploceus-assembly`: bought parts from STEP files (`body = import("pi4.step")` in a `reference` part), cavities shaped like another part (`cut fit(phone, 0.3)`), bought hardware, snap fits (`snap_hook`, a catch that clicks shut and is sized not to crack) and print-in-place mechanisms (hinges, spinners), with a worked hinged box.
+- `ploceus-drawings`: how exact a part has to be made: fits and limits (`tolerance arm.bore H7`), `datum`s, position and squareness, surface `finish`, which to pick for a bearing, a pin or a bolt pattern, and the drawing (`ploceus drawing`). For parts going to a machine shop.
 - `ploceus-mechanisms`: gears beyond the spur (helical, bevel, rack, worm, ring) and `check meshes(a.g, b.g)`, springs, living hinges, flexures, print-in-place pins, nut traps and captive nuts (`hardware … nut: base.traps`), lattice and gyroid cores.
 - `ploceus-errors`: the digest, every diagnostic code and its fix, and what is not built yet. Every result has one shape, `level[CODE] where: message`, then `--> file:line`, `= fix:`; a failed feature also says what it took `downstream`, and a `recovery:` note names the edit since the last good build that broke it. Codes are stable: `ploceus docs codes`. A long digest is summarised: ask for more with `ploceus build design.weave --detail <part | part.feature | code | notes | all>`.
 

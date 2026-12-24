@@ -154,9 +154,16 @@ fn thin(s: &shape::Shape, least: f64) -> Vec<(f64, Vec3, String)> {
     w
 }
 
+/// With what its own lines ask that its way of making does not hold.
+fn exact(ev: &Ev, pm: &PartModel, m: Option<Making>) -> Option<Making> {
+    let mut m = m?;
+    m.found.extend(crate::precision::too_fine(ev, pm));
+    Some(m)
+}
+
 /// Notes and warnings for every part that is not printed.
 pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model) {
-    let looked = ploceus_kernel::par::map(&ev.parts.iter().collect::<Vec<_>>(), |pm| of(pm));
+    let looked = ploceus_kernel::par::map(&ev.parts.iter().collect::<Vec<_>>(), |pm| exact(ev, pm, of(pm)));
     let span_of = |name: &str| file.items.iter().find_map(|it| if let Item::Part(q) = it && q.name.name == name { Some(q.name.span) } else { None }).unwrap_or_default();
     for m in looked.into_iter().flatten() {
         // (A part with a feature missing is judged once it is whole.)
@@ -165,7 +172,8 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model) {
         }
         // Warnings on a part that says how it is made; for one that leaves it open, only a note.
         let says = ev.parts.iter().any(|p| p.name == m.part && p.made.is_some());
-        for f in m.found.iter().filter(|_| says) {
+        // (A tolerance is asked for, however the part came to be made.)
+        for f in m.found.iter().filter(|f| says || f.code == "W0773") {
             ev.diags.push(Diag::warning(f.code, format!("`{}` ({}, {}): {}", m.part, m.material, how(m.made), f.says), span_of(&m.part)).path(m.part.clone()).fix(f.fix.clone()));
         }
         let mut good = if m.good.is_empty() { String::new() } else { format!("; {}", m.good.join(", ")) };
@@ -179,7 +187,7 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model) {
 
 /// `check makeable(a, b)`: each part can be made the way it is (a printed one: it prints without
 /// support and fits the bed).
-pub(crate) fn check(parts: &[&PartModel]) -> (bool, String) {
+pub(crate) fn check(ev: &Ev, parts: &[&PartModel]) -> (bool, String) {
     let (mut bad, mut good) = (Vec::new(), Vec::new());
     for pm in parts {
         if crate::material::is_printed(pm) {
@@ -187,7 +195,7 @@ pub(crate) fn check(parts: &[&PartModel]) -> (bool, String) {
             if ok { good.push(why) } else { bad.push(why) }
             continue;
         }
-        match of(pm) {
+        match exact(ev, pm, of(pm)) {
             Some(m) if m.found.is_empty() => good.push(format!("`{}` can be {}: {}", pm.name, how(m.made), m.takes)),
             Some(m) => bad.push(format!("`{}`, {}: {}", pm.name, how(m.made), m.found.iter().map(|f| f.says.as_str()).collect::<Vec<_>>().join("; "))),
             None => bad.push(format!("`{}` did not build", pm.name)),

@@ -322,7 +322,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
         args.extend(["--style".into(),"studio".into()]);
     }
     let usage = "usage: ploceus build <file.weave> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--dxf <dir>] [--as-modelled] [--with-reference] [--allow-partial] [--allow-invalid] [--json] [--sim fine]\n       ploceus build <file.weave> --look [out.png] [render options]\n       ploceus check <file.weave>\n       ploceus probe <file.weave> x,y,z [x,y,z ...] [--pose part=value,...]\n       ploceus render <file.weave> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--no-hardware] [--pose part=value,...]\n       ploceus drawing <file.weave> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       ploceus hardware [words] [--all] [--weave]
-  ploceus docs [syntax|std|assembly|checks|sims|materials|printing|params|freeform|features|mechanisms|edit|cli|codes|colours|topics]\n       ploceus inspire <keywords> out.png\n       ploceus compare out.png a.weave b.weave [c.weave]\n       ploceus split <design.weave> [--dry-run]\n       ploceus edit <file.weave> replace|insert-after|insert-before|append|delete|rename|set <target> [text] [--then ...] [--dry-run]\n       ploceus search <keywords>\n       ploceus inspect|verify <file.weave> [--json] [--set name=value]\n       ploceus sweep <file.weave> --param name=start:end:step\n       ploceus optimize <file.weave> --vary name,... --minimize volume|mass [--require checks] [--require \"<check>\"] [--time 30s]\n       ploceus mcp";
+  ploceus docs [syntax|std|assembly|checks|sims|materials|tolerances|printing|params|freeform|features|mechanisms|edit|cli|codes|colours|topics]\n       ploceus inspire <keywords> out.png\n       ploceus compare out.png a.weave b.weave [c.weave]\n       ploceus split <design.weave> [--dry-run]\n       ploceus edit <file.weave> replace|insert-after|insert-before|append|delete|rename|set <target> [text] [--then ...] [--dry-run]\n       ploceus search <keywords>\n       ploceus inspect|verify <file.weave> [--json] [--set name=value]\n       ploceus sweep <file.weave> --param name=start:end:step\n       ploceus optimize <file.weave> --vary name,... --minimize volume|mass [--require checks] [--require \"<check>\"] [--time 30s]\n       ploceus mcp";
     if args.first().is_some_and(|a| a == "docs") {
         let topic = args.get(1).map(String::as_str).unwrap_or("all");
         let _ = write!(o, "{}", docs::topic(topic));
@@ -888,7 +888,7 @@ SYNTAX
   // Freeform (`ploceus docs freeform`): polygon(..., spline(...)), revolve, sweep(..., along: path(...)),
   //   loft(a, b, h:), draft, thread, bend/twist/bulge/pinch, wrapped text, knurl/dimples/bumps, blends
   // Long tails, one topic each: `ploceus docs sims` (loads, supports, load cases, heat, water, motion),
-  //   `assembly` (joints, mates), `printing` (printer, print sides, fits), `params` (units, variants),
+  //   `assembly` (joints, mates), `printing` (printer, print sides, fits), `params` (units, variants), `tolerances` (`tolerance arm.bore H7`, datums, finish),
   //   `freeform`, `features`, `mechanisms`, `edit` (changing lines by name), `codes`; `ploceus docs topics`
   // Rules:
   //   First feature in a part makes the body (no verb); later features MUST start with add|cut|intersect (bend/twist/bulge/pinch excepted).
@@ -990,7 +990,7 @@ CLI COMMANDS
                reduced models, confirmed with the full tiered simulations; reports the values and the ACTIVE constraints
   ploceus inspire <keywords> out.png | ploceus search <keywords> | ploceus compare out.png a.weave b.weave
   ploceus edit <file.weave> replace|insert-after|insert-before|append|delete|rename|set <target> [text] [--then ...]
-  ploceus docs [syntax|std|assembly|checks|sims|materials|printing|params|freeform|features|mechanisms|edit|cli|codes|colours|topics]
+  ploceus docs [syntax|std|assembly|checks|sims|materials|tolerances|printing|params|freeform|features|mechanisms|edit|cli|codes|colours|topics]
   ploceus warm [status|stop]   the background helper that makes the next build quick (PLOCEUS_WARM=off: none is kept)
   Validation (developers, not the design loop; corpus/README.md):
   ploceus corpus [--sample] [--record] [--baseline] [--update] [--jobs n]   build the corpus, valid/refused/failed/timeout
@@ -1061,7 +1061,7 @@ EVERYDAY FEATURES
         "mechanisms" | "gears" | "springs" | "infill" => include_str!("../../../agent-eval/kit/skills/ploceus-mechanisms/SKILL.md"),
         "printing" | "print" | "fits" => ploceus_eval::printing::DOC,
         _ => concat!(
-            "PLOCEUS QUICK REFERENCE (`ploceus docs syntax|std|assembly|checks|sims|materials|printing|params|freeform|features|mechanisms|edit|cli|codes|colours`; `ploceus docs topics` lists them)\n\n",
+            "PLOCEUS QUICK REFERENCE (`ploceus docs syntax|std|assembly|checks|sims|materials|tolerances|printing|params|freeform|features|mechanisms|edit|cli|codes|colours`; `ploceus docs topics` lists them)\n\n",
             "SYNTAX\n  design name \"desc\"\n  param p = 2.4 in 1.6..5 @user\n  let x = 2 * p\n  part p [reference] [fixed] [material PETG] [color \"galaxy black\"|\"#e8823a\"] [print: flipped] [dropped] { feat = [add|cut] shape(...) [on face] [at pt|row|grid|circle|corners|around] [through [wall|<len>]] }\n  shapes: box, rounded_box, plate, rounded_plate, cylinder, tube, sphere, cone, hex, slot, pocket, hole, port, gear, polygon(..., spline(...)), revolve, loft, sweep(prof, along: path(..., r:)), fillet, chamfer, shell\n  note: `on <face> at {x, y}` uses world coordinates on that face plane.\n\n",
             "STD LIBRARY\n  `ploceus hardware [words]` searches 7,000 sizes of bought parts and prints how to write each: cut hole(608 bearing), hex(M5 nut), cutout(IEC inlet); hardware 608 bearing x1 at body.seat; m = std.nema17(length: 40), std.raspberry_pi_4b(pcb_t: 1.4), std.phone(w: 75, h: 160, t: 9)\n\n",
             "ASSEMBLY & HARDWARE\n  assembly {\n    lid slide +z range [0, 40]\n    pinion hinge +z at {x: 0, y: 0, z: 11} continuous   // round and round; stops: range [0, 90]\n    cradle hinge +x at {x: 0, y: 0, z: 36} range [-45, 45] on pinion\n    wheel gear pinion   // driven (also belt, cam, follows pinion ratio -0.5)\n    rod hinge +z at {x: 52, y: 0} on wheel\n    slider slide +x range [-12, 12]\n    rod hinge +z at {x: 90, y: 0} on slider   // a second line closes a linkage; the wheel drives it\n    fan with lid\n  }\n  hardware M3x12 countersunk x4 at lid.screws   // or list: at [a.h1, b.h2]; into a nut trap: nut: base.trap\n\n",

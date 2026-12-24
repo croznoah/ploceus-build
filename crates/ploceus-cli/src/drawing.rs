@@ -61,8 +61,13 @@ pub fn to_png(doc: &Doc, k: f64) -> Vec<u8> {
                     along += len;
                 }
             }
-            Item::Arrow { tip, dir } => {
-                let p = arrow_pts(*tip, *dir).map(|(x, y)| (x * k, y * k));
+            Item::Arrow { .. } | Item::Fill { .. } => {
+                let p = match it {
+                    Item::Arrow { tip, dir } => arrow_pts(*tip, *dir),
+                    Item::Fill { pts } => *pts,
+                    _ => unreachable!(),
+                };
+                let p = p.map(|(x, y)| (x * k, y * k));
                 let (x0, x1) = (p.iter().map(|q| q.0).fold(f64::INFINITY, f64::min), p.iter().map(|q| q.0).fold(f64::NEG_INFINITY, f64::max));
                 let (y0, y1) = (p.iter().map(|q| q.1).fold(f64::INFINITY, f64::min), p.iter().map(|q| q.1).fold(f64::NEG_INFINITY, f64::max));
                 let side = |a: (f64, f64), b: (f64, f64), q: (f64, f64)| (b.0 - a.0) * (q.1 - a.1) - (b.1 - a.1) * (q.0 - a.0);

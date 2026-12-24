@@ -109,8 +109,11 @@ fn content(d: &Doc, fonts: &[Font; 2], used: &mut [BTreeMap<u16, char>; 2]) -> S
         o += " S\n";
     }
     for it in &d.items {
-        let Item::Arrow { tip, dir } = it else { continue };
-        let [a, b, c] = arrow_pts(*tip, *dir);
+        let [a, b, c] = match it {
+            Item::Arrow { tip, dir } => arrow_pts(*tip, *dir),
+            Item::Fill { pts } => *pts,
+            _ => continue,
+        };
         let _ = writeln!(o, "{:.3} {:.3} m {:.3} {:.3} l {:.3} {:.3} l f", a.0, a.1, b.0, b.1, c.0, c.1);
     }
     // A white halo behind text keeps it readable where it crosses a line.

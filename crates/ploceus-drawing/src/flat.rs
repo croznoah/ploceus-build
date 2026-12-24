@@ -1,6 +1,7 @@
 //! The sheet a flat pattern is drawn on: what is cut, where it is bent and how, for the shop that
 //! folds it. (The cutter reads the DXF.)
 
+use crate::layout::round_call;
 use crate::*;
 use ploceus_eval::making::pattern::{Cut, Flat};
 
@@ -15,15 +16,104 @@ fn letter(i: usize) -> String {
 }
 
 pub fn flat_drawing(model: &Model, part: &PartModel, f: &Flat, opts: &Options) -> Doc {
-    let (sw, sh) = opts.sheet.size();
-    let frame = Rect { x0: 10.0, y0: 10.0, x1: sw - 10.0, y1: sh - 10.0 };
-    let tb = Rect { x0: frame.x1 - 170.0, y0: frame.y1 - 28.0, x1: frame.x1, y1: frame.y1 };
-    let region = Rect { x0: frame.x0 + 3.0, y0: frame.y0 + 3.0, x1: frame.x1 - 3.0, y1: tb.y0 - 3.0 };
-    let table = if f.folds.is_empty() { 0.0 } else { COLS.iter().map(|c| c.1).sum::<f64>() + 6.0 };
+    let paper = Paper::of(opts.sheet);
+    let (region, tb, frame) = (paper.region, paper.title, paper.frame);
+    let table = if f.folds.is_empty() { 0.0 } else { COLS.iter().map(|c| c.1).sum::<f64>() + 8.0 };
+    let (wide, high) = (region.x1 - region.x0, region.y1 - region.y0);
+    // Under the table of bends across the whole sheet, or beside it: how far down it starts, and
+    // the room it has there.
+    let head = if table > 0.0 { (f.folds.len() + 1) as f64 * ROW + 6.0 } else { 0.0 };
+    let places = [(head, (wide, high - head)), (0.0, (wide - table, high))];
+    // The largest scale it fits at with its sizes, in the first of those that has the room.
+    let mut last = None;
+    'all: for (s, scale) in SCALES.iter() {
+        if s * f.size.x > wide || s * f.size.y > high {
+            continue;
+        }
+        let p = pattern(f, *s);
+        let e = p.extent();
+        for (down, room) in places {
+            if e.x1 - e.x0 <= room.0 && e.y1 - e.y0 <= room.1 {
+                last = Some((p, e, *scale, down, room));
+                break 'all;
+            }
+        }
+    }
+    let (p, e, scale, down, room) = last.unwrap_or_else(|| {
+        let (s, scale) = SCALES[SCALES.len() - 1];
+        let p = pattern(f, s);
+        let e = p.extent();
+        (p, e, scale, 0.0, places[1].1)
+    });
+    let mut b = Builder::local(region);
+    b.line(paper.border(), Pen::Frame);
+    title_block(&mut b, tb, model, part, opts, scale);
+    let (dx, dy) = ((region.x0 + (room.0 - (e.x1 - e.x0)) / 2.0).max(region.x0) - e.x0, region.y0 + down + ((room.1 - (e.y1 - e.y0)) / 2.0).max(0.0) - e.y0);
+    b.items.extend(p.moved(dx, dy));
+
+    // The bends, down the right.
+    if table > 0.0 {
+        let tx = region.x1 - table + 8.0;
+        let most = (((region.y1 - region.y0) / ROW) as usize).saturating_sub(1).max(1);
+        let rows = f.folds.len().min(most);
+        let mut y = region.y0;
+        let row = |b: &mut Builder, y: f64, cells: [&str; 4], head: bool| {
+            let mut x = tx;
+            for (c, (_, w)) in cells.iter().zip(COLS) {
+                b.label(x + 1.2, y + ROW - 1.6, c, if head { 2.0 } else { DIM * 0.95 }, Anchor::Start, !head);
+                x += w;
+            }
+            b.line(vec![(tx, y + ROW), (x, y + ROW)], Pen::Thin);
+        };
+        row(&mut b, y, COLS.map(|c| c.0), true);
+        for (i, fold) in f.folds.iter().take(rows).enumerate() {
+            y += ROW;
+            let angle = format!("{}°", num((fold.angle * 10.0).round() / 10.0));
+            row(&mut b, y, [&letter(i), &angle, if fold.up { "UP" } else { "DOWN" }, &num(fold.r)], false);
+        }
+    }
+
+    // What the pattern does not show, left of the title block.
+    let mut notes = vec![format!("SHEET {} mm THICK", num(f.t))];
+    notes.extend(f.after.iter().take(4).map(|a| format!("AFTER CUTTING: {}", a.replace('`', ""))));
+    for (i, n) in notes.iter().enumerate() {
+        let size = 2.5f64.min((tb.x0 - frame.x0 - 5.0) / (1.06 * text_w(n, 1.0)).max(1e-6));
+        b.label(frame.x0 + 3.0, tb.y0 + 4.0 + i as f64 * 5.0, n, size, Anchor::Start, i == 0);
+    }
+    Doc { w: paper.w, h: paper.h, items: b.items, scale: scale.to_string() }
+}
+
+/// The pattern with its sizes, its outline's top left corner at (0, 0).
+fn pattern(f: &Flat, s: f64) -> Builder {
+    let r = Rect { x0: 0.0, y0: 0.0, x1: s * f.size.x, y1: s * f.size.y };
+    let on = |p: Vec2| (s * p.x, r.y1 - s * p.y);
+    let mut b = Builder::local(r);
+    for c in &f.cuts {
+        let mut pts: Vec<(f64, f64)> = c.points(0.02 / s).into_iter().map(on).collect();
+        pts.extend(pts.first().copied());
+        b.line(pts, Pen::Visible);
+    }
+    for c in &f.cuts {
+        let Cut::Circle { at, r } = c else { continue };
+        let ((x, y), m) = (on(*at), s * r + 1.5);
+        b.line(vec![(x - m, y), (x + m, y)], Pen::Centre);
+        b.line(vec![(x, y - m), (x, y + m)], Pen::Centre);
+    }
+    for (i, fold) in f.folds.iter().enumerate() {
+        let (p, q) = (on(fold.from), on(fold.to));
+        b.line(vec![p, q], Pen::Hidden);
+        // Its letter a quarter of the way along, off the crossings in the middle, beside the line.
+        let (dx, dy) = (q.0 - p.0, q.1 - p.1);
+        let long = dx.dhypot(dy).max(1e-9);
+        // To the right of an upright line, over a level one.
+        let n = (dy / long, -dx / long);
+        let turn = if (n.0.abs() > n.1.abs() && n.0 < 0.0) || (n.0.abs() <= n.1.abs() && n.1 > 0.0) { -DIM } else { DIM };
+        let at = (p.0 + 0.25 * dx + n.0 * turn, p.1 + 0.25 * dy + n.1 * turn + DIM * 0.4);
+        b.text(at.0, at.1, &letter(i), DIM * 1.2, Anchor::Middle, false, TextKind::Label);
+    }
 
     // Where the bends and the round holes are, from the lower left corner.
-    let mut hs = vec![0.0];
-    let mut vs = vec![0.0];
+    let (mut hs, mut vs) = (vec![0.0], vec![0.0]);
     for b in &f.folds {
         if (b.from.x - b.to.x).abs() < 1e-3 {
             hs.push(b.from.x);
@@ -44,109 +134,32 @@ pub fn flat_drawing(model: &Model, part: &PartModel, f: &Flat, opts: &Options) -
             x.clear();
         }
     }
-    let widest = |x: &[f64]| x.iter().map(|v| text_w(&num(*v), DIM)).fold(0.0, f64::max);
-    let (left, bottom) = (13.0, 18.0);
-    let (right, top) = (if vs.is_empty() { 6.0 } else { 10.0 + widest(&vs) }, if hs.is_empty() { 6.0 } else { 10.0 + widest(&hs) });
-    let (aw, ah) = (region.x1 - region.x0 - table - left - right, region.y1 - region.y0 - top - bottom);
-    let (s, scale) = pick_scale((aw / f.size.x).min(ah / f.size.y).max(1e-4));
-    let x0 = region.x0 + left + ((aw - s * f.size.x) / 2.0).max(0.0);
-    let y1 = region.y0 + top + s * f.size.y + ((ah - s * f.size.y) / 2.0).max(0.0);
-    let on = |p: Vec2| (x0 + s * p.x, y1 - s * p.y);
-    let r = Rect { x0, y0: y1 - s * f.size.y, x1: x0 + s * f.size.x, y1 };
-    let mut b = Builder { items: Vec::new(), taken: Vec::new(), views: vec![r], region };
+    b.places_under(&hs.iter().map(|x| (s * x, num(*x), false)).collect::<Vec<_>>());
+    b.places_beside(&vs.iter().rev().map(|y| (r.y1 - s * y, num(*y), false)).collect::<Vec<_>>());
+    // Its size on the sides those leave free.
+    let (y, at) = if hs.is_empty() { (r.y1, r.y1 + 8.0) } else { (r.y0, r.y0 - 8.0) };
+    b.hdim(r.x0, r.x1, y, at, &num(f.size.x));
+    let (x, at) = if vs.is_empty() { (r.x0, r.x0 - 8.0) } else { (r.x1, r.x1 + 11.0) };
+    b.vdim(r.y0, r.y1, x, at, &num(f.size.y));
 
-    b.line(vec![(frame.x0, frame.y0), (frame.x1, frame.y0), (frame.x1, frame.y1), (frame.x0, frame.y1), (frame.x0, frame.y0)], Pen::Frame);
-    title_block(&mut b, tb, model, part, opts, scale);
-    b.taken.push(tb);
-    for c in &f.cuts {
-        let mut pts: Vec<(f64, f64)> = c.points(0.02 / s).into_iter().map(on).collect();
-        pts.extend(pts.first().copied());
-        b.line(pts, Pen::Visible);
-    }
-    for c in &f.cuts {
-        let Cut::Circle { at, r } = c else { continue };
-        let ((x, y), m) = (on(*at), s * r + 1.5);
-        b.line(vec![(x - m, y), (x + m, y)], Pen::Centre);
-        b.line(vec![(x, y - m), (x, y + m)], Pen::Centre);
-    }
-    for (i, fold) in f.folds.iter().enumerate() {
-        let (p, q) = (on(fold.from), on(fold.to));
-        b.line(vec![p, q], Pen::Hidden);
-        // Its letter a quarter of the way along, off the crossings in the middle.
-        let at = (p.0 + 0.25 * (q.0 - p.0), p.1 + 0.25 * (q.1 - p.1) + DIM * 0.4);
-        b.text(at.0, at.1, &letter(i), DIM * 1.2, Anchor::Middle, false, TextKind::Label);
-    }
-
-    b.hdim(r.x0, r.x1, r.y1, r.y1 + 8.0, &num(f.size.x));
-    b.vdim(r.y0, r.y1, r.x0, r.x0 - 8.0, &num(f.size.y));
-    b.label((r.x0 + r.x1) / 2.0, r.y1 + 15.5, "FLAT PATTERN", 2.5, Anchor::Middle, false);
-    if !hs.is_empty() {
-        let want: Vec<f64> = hs.iter().map(|x| r.x0 + x * s).collect();
-        for ((x, xt), v) in want.iter().zip(spread(&want, DIM + 1.2)).zip(&hs) {
-            b.line(vec![(*x, r.y0 - 1.0), (*x, r.y0 - 3.0), (xt, r.y0 - 5.0)], Pen::Thin);
-            b.text(xt + DIM * 0.35, r.y0 - 6.0, &num(*v), DIM, Anchor::Start, true, TextKind::Dim);
-        }
-        b.views.push(Rect { x0: r.x0 - 2.0, y0: r.y0 - 7.0 - widest(&hs), x1: r.x1 + 2.0, y1: r.y0 });
-    }
-    if !vs.is_empty() {
-        let want: Vec<f64> = vs.iter().rev().map(|y| r.y1 - y * s).collect();
-        for ((y, yt), v) in want.iter().zip(spread(&want, DIM + 1.2)).zip(vs.iter().rev()) {
-            b.line(vec![(r.x1 + 1.0, *y), (r.x1 + 3.0, *y), (r.x1 + 5.0, yt)], Pen::Thin);
-            b.text(r.x1 + 6.0, yt + DIM * 0.35, &num(*v), DIM, Anchor::Start, false, TextKind::Dim);
-        }
-        b.views.push(Rect { x0: r.x1, y0: r.y0 - 2.0, x1: r.x1 + 7.0 + widest(&vs), y1: r.y1 + 2.0 });
-    }
-
-    // The bends, down the right.
-    if table > 0.0 {
-        let tx = region.x1 - table + 6.0;
-        let most = (((region.y1 - region.y0) / ROW) as usize).saturating_sub(1).max(1);
-        let rows = f.folds.len().min(most);
-        let mut y = region.y0;
-        let row = |b: &mut Builder, y: f64, cells: [&str; 4], head: bool| {
-            let mut x = tx;
-            for (c, (_, w)) in cells.iter().zip(COLS) {
-                b.label(x + 1.2, y + ROW - 1.6, c, if head { 2.0 } else { DIM * 0.95 }, Anchor::Start, !head);
-                x += w;
-            }
-            b.line(vec![(tx, y + ROW), (x, y + ROW)], Pen::Thin);
-        };
-        row(&mut b, y, COLS.map(|c| c.0), true);
-        for (i, fold) in f.folds.iter().take(rows).enumerate() {
-            y += ROW;
-            let angle = format!("{}°", num((fold.angle * 10.0).round() / 10.0));
-            row(&mut b, y, [&letter(i), &angle, if fold.up { "UP" } else { "DOWN" }, &num(fold.r)], false);
-        }
-        b.taken.push(Rect { x0: tx, y0: region.y0, x1: region.x1, y1: y + ROW });
-    }
-
-    // Round holes by size, on the first of each.
-    let mut sizes: Vec<(f64, Vec2, usize)> = Vec::new();
+    // Round holes by size.
+    let mut sizes: Vec<(f64, Vec<Vec2>)> = Vec::new();
     for c in &f.cuts[1..] {
         if let Cut::Circle { at, r } = c {
             match sizes.iter_mut().find(|x| (x.0 - r).abs() < 0.005) {
-                Some(x) => x.2 += 1,
-                None => sizes.push((*r, *at, 1)),
+                Some(x) => x.1.push(*at),
+                None => sizes.push((*r, vec![*at])),
             }
         }
     }
-    let mid = ((r.x0 + r.x1) / 2.0, (r.y0 + r.y1) / 2.0);
-    for (rad, at, n) in sizes {
-        let c = on(at);
-        let d = (c.0 - mid.0, c.1 - mid.1);
-        let l = d.0.dhypot(d.1).max(1e-6);
-        let says = if n > 1 { format!("{n}x Ø{}", num(2.0 * rad)) } else { format!("Ø{}", num(2.0 * rad)) };
-        b.callout(c, s * rad, &[says], (d.0 / l, d.1 / l));
-    }
-
-    // What the pattern does not show, left of the title block.
-    let mut notes = vec![format!("SHEET {} mm THICK", num(f.t))];
-    notes.extend(f.after.iter().take(4).map(|a| format!("AFTER CUTTING: {}", a.replace('`', ""))));
-    for (i, n) in notes.iter().enumerate() {
-        let size = 2.5f64.min((tb.x0 - frame.x0 - 5.0) / (n.chars().count() as f64 * CHAR_W));
-        b.label(frame.x0 + 3.0, tb.y0 + 4.0 + i as f64 * 5.0, n, size, Anchor::Start, i == 0);
-    }
-    Doc { w: sw, h: sh, items: b.items, scale: scale.to_string() }
+    let calls = sizes.into_iter().map(|(rad, at)| {
+        let says = format!("Ø{}", num(2.0 * rad));
+        round_call(if at.len() > 1 { format!("{}x {says}", at.len()) } else { says }, at.into_iter().map(|p| (on(p), s * rad)).collect(), &r)
+    });
+    b.callouts(calls.collect());
+    let y = b.extent().y1 + 6.0;
+    b.name_view("FLAT PATTERN", y);
+    b
 }
 
 /// The sheets of these parts: each part, and after it its flat pattern when it is bent. (One cut
@@ -183,6 +196,11 @@ mod tests {
         for want in ["79.75", "20", "53.02", "A", "90°", "UP", "3", "Ø5", "A4 2/3", "FLAT PATTERN", "SHEET 2 mm THICK"] {
             assert!(says.contains(&want), "{want}: {says:?}");
         }
+        // As large as fits, and the letter clear of its line.
+        assert_eq!(all[1].2.scale, "2:1");
+        let letter = all[1].2.items.iter().find_map(|i| match i { Item::Text { x, y, s, size, anchor, vertical, .. } if s == "A" && *size > DIM => Some(Builder::text_rect(*x, *y, s, *size, *anchor, *vertical)), _ => None }).unwrap();
+        let on = |p: &(f64, f64)| p.0 > letter.x0 && p.0 < letter.x1;
+        assert!(!all[1].2.items.iter().any(|i| matches!(i, Item::Line { pts, pen: Pen::Hidden } if pts.iter().any(on))));
         let dxf = to_dxf(m.makings[0].flat.as_ref().unwrap().as_ref().unwrap());
         // Pairs of lines all through, one closed outline, one hole, one bend; no layer with nothing on it.
         assert_eq!(dxf.lines().count() % 2, 0);

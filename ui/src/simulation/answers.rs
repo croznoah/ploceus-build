@@ -238,8 +238,8 @@ fn warned(code: &str) -> Option<Group> {
     let n: u32 = code.strip_prefix('W')?.parse().ok()?;
     Some(match n {
         640 | 644 | 740 | 585 | 586 | 680..=682 => Group::Strength,
-        516 | 530 | 536 | 598 | 600 | 602 | 620 | 621 | 630 | 653 | 683 | 750..=758 => Group::Printability,
-        760..=772 => Group::Making,
+        516 | 530 | 536 | 598 | 600 | 602 | 620 | 621 | 630 | 646 | 653 | 683 | 750..=758 => Group::Printability,
+        760..=773 => Group::Making,
         670 => Group::Size,
         540..=544 | 548 | 552 | 556 => Group::Stability,
         520..=522 | 525 | 527..=529 | 531 | 532 | 545 | 546 | 549 | 554 | 558 | 577 | 581..=584 | 685 | 686 | 730 | 731 => Group::Fit,
