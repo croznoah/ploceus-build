@@ -65,7 +65,7 @@ fn words(summary: &str) -> String {
 }
 
 fn gear_note(name: &str, g: &ploceus_eval::mech::GearSpec) -> String {
-    let deg = |r: f64| num(r.to_degrees());
+    let deg = |r: f64| plain(r.to_degrees());
     let mut s = vec![match g.kind {
         GearKind::Spur => "SPUR GEAR",
         GearKind::Helical => "HELICAL GEAR",
@@ -75,7 +75,7 @@ fn gear_note(name: &str, g: &ploceus_eval::mech::GearSpec) -> String {
         GearKind::Ring => "RING GEAR",
     }.to_string()];
     s.push(if g.kind == GearKind::Worm { format!("{} START{}", g.starts, if g.starts == 1 { "" } else { "S" }) } else { format!("{} TEETH", g.teeth) });
-    s.push(format!("MODULE {}", num(g.m)));
+    s.push(format!("MODULE {}{}", plain(g.m), if ploceus_eval::precision::inches() { " mm" } else { "" }));
     s.push(format!("PRESSURE ANGLE {}°", deg(g.alpha)));
     if g.helix.abs() > 1e-9 {
         s.push(format!("HELIX {}° {} HAND", deg(g.helix.abs()), if g.helix > 0.0 { "RIGHT" } else { "LEFT" }));

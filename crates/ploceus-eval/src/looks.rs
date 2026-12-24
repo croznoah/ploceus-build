@@ -107,6 +107,9 @@ pub fn figure(file: &File) -> Option<(Vec<String>, Span)> {
     // (A shaft has a `tail` and a crank a `nose`: those two alone are a machine.)
     // (So has a clamp with ears, a jaw and a nose.)
     let clamp = found.iter().all(|(a, _, _)| ["nose", "ear"].contains(a)) && whole.is_empty();
+    // (And a lifting frame with ears, an eye and, on another part, a finger's nose.)
+    let on = |x: &str| found.iter().find(|(a, _, _)| *a == x).map(|(_, n, _)| n.split('.').next().unwrap_or(n).to_string());
+    let clamp = clamp || whole.is_empty() && found.iter().all(|(a, _, _)| ["nose", "ear", "eye"].contains(a)) && on("nose").zip(on("eye")).is_some_and(|(n, e)| n != e);
     let shafts = clamp || found.iter().all(|(a, _, _)| ["nose", "tail", "tooth", "teeth", "tongue", "mouth"].contains(a));
     // (An eye that takes a pin, with nothing else only a creature has.)
     let shafts = shafts || !found.iter().any(|(a, _, _)| *a != "eye" && ONLY_ANATOMY.contains(a)) && !found.iter().any(|(a, _, _)| ["ear", "mouth", "wing", "horn", "antenna", "brow", "claw"].contains(a));
@@ -210,6 +213,8 @@ fn said(src: &str) -> Option<(Span, String)> {
             continue;
         };
         let Some(word) = asks_for_look(said) else { continue };
+        // ("-shaped" is part of a word: say which.)
+        let word = if word == "-shaped" { said.split(|c: char| c.is_whitespace() || matches!(c, '"' | ',' | '.' | '(' | ')')).find(|w| w.to_lowercase().ends_with(word)).unwrap_or(word) } else { word };
         let lead = line.len() - t.len();
         let span = Span::new(start + lead, start + line.trim_end().len());
         let quoted: String = said.trim().trim_end_matches('"').chars().take(80).collect();

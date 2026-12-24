@@ -686,7 +686,12 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
                 let Some(mut t) = pairs.filter(|t| t.len() >= 2) else {
                     return Err(err("E0575", format!("`steps` takes pairs of numbers, got {}", v.describe()), s).fix(eg));
                 };
-                if t[0].0 < 0.0 || t[t.len() - 1].0 > 360.0 + 1e-9 || t.windows(2).any(|w| w[1].0 <= w[0].0) {
+                if let Some(w) = t.windows(2).find(|w| w[1].0 <= w[0].0) {
+                    let (a, b) = (trim(w[0].0), trim(w[1].0));
+                    let how = if w[0].0 == w[1].0 { format!("{a} is there twice, at [{a}, {}] and [{b}, {}]: a step takes a degree or more, `[{a}, …], [{}, …]`", trim(w[0].1), trim(w[1].1), trim(w[1].0 + 1.0)) } else { format!("{b} comes after {a}") };
+                    return Err(err("E0575", format!("the first numbers of `steps` are angles that only go up: {how}"), s).fix(eg));
+                }
+                if t[0].0 < 0.0 || t[t.len() - 1].0 > 360.0 + 1e-9 {
                     return Err(err("E0575", "the first numbers of `steps` go up from 0 to 360 at most: they are angles over one turn", s).fix(eg));
                 }
                 // It stays as it is before the first and after the last.
@@ -2527,7 +2532,9 @@ fn samples(b: &Body, chord_tol: f64) -> (crate::checks::Bvh, Vec<Vec3>) {
         let [a, b, c] = t.map(|i| m.positions[i as usize]);
         let n = (b - a).cross(c - a);
         let len = n.length();
-        if len < 1e-12 {
+        // (A sliver's normal is anyone's guess, and the step in would be a step out.)
+        let long = (b - a).length().max((c - b).length()).max((a - c).length());
+        if len < 1e-12 || len < 0.05 * long || len < 0.02 * long * long {
             continue;
         }
         let inward = -n / len * 0.02;
@@ -2599,7 +2606,7 @@ impl Near<'_> {
         let own: [std::cell::OnceCell<Points>; 2] = Default::default();
         let points = |k: usize| if k == 0 { made.get(&i).unwrap_or_else(|| own[0].get_or_init(|| samples(a, 0.05))) } else { made.get(&j).unwrap_or_else(|| own[1].get_or_init(|| samples(b, 0.05))) };
         out.free = crate::cache::memo(
-            || self.ask("free"),
+            || self.ask("free 2"),
             || {
                 let ((ta, sa), (tb, sb)) = (points(0), points(1));
                 if tries.iter().any(|&d| !blocked(ta, sa, tb, sb, d, ba, bb)) {
@@ -2707,7 +2714,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             // Straight out along x, y or z, or along the axes of either part's features (a phone
             // leaning in a slot cut tilted comes out along the slot).
             let own = |k: usize| -> Vec<Vec3> {
-                ev.parts[k].feats.iter().filter_map(|f| f.instances.first()).flat_map(|i| {
+                ev.parts[k].feats.iter().flat_map(|f| f.instances.iter().take(6)).flat_map(|i| {
                     let f = i.frame;
                     [f.x, -f.x, f.y, -f.y, f.z, -f.z]
                 }).collect()
@@ -2816,7 +2823,9 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             }
             let side = sides.get(i).cloned().unwrap_or_else(|| "-z".into());
             let other_side = sides.get(j).cloned().unwrap_or_else(|| "-z".into());
-            let mut faults = if bought.is_some() {
+            // (A machined finger in its bore is not printed with it either.)
+            let apart_made = bought.is_some() || ![i, j].iter().all(|&k| crate::material::is_printed(&ev.parts[k]));
+            let mut faults = if apart_made {
                 Vec::new()
             } else if side != other_side {
                 vec![format!("printed together they lie the same way, but `{na}` says `print: {side}` and `{nb}` `print: {other_side}`")]
@@ -2835,14 +2844,14 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             let printed = if side == "-z" { String::new() } else { format!(" (printed on its {side} side)") };
             // Printed together, every gap must print open.
             let mut closest = f64::INFINITY;
-            if bought.is_none() {
+            if !apart_made {
                 let m;
                 (closest, m) = close;
                 if closest < 0.3 - 1e-6 {
                     faults.insert(0, format!("they come within {} mm of each other near ({}, {}, {}), and under 0.3 mm the gap fuses", trim(r2(closest)), trim(r2(m.x)), trim(r2(m.y)), trim(r2(m.z))));
                 }
             }
-            if bought.is_none() && faults.is_empty() {
+            if !apart_made && faults.is_empty() {
                 notes.push(crate::Note::new("N0302", format!(
                     "print in place: `{nb}` and `{na}` interlock (around x {}..{}, y {}..{}, z {}..{}) and print together, already assembled{printed}: they are {} mm apart at the closest, each stands on the bed or on the other, and nothing flat lies over a thin gap. Printed as separate parts they could not be put together",
                     trim(r2(lo[0])), trim(r2(hi[0])), trim(r2(lo[1])), trim(r2(hi[1])), trim(r2(lo[2])), trim(r2(hi[2])),
@@ -2867,9 +2876,23 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             let tail = if let Some(r) = &bought {
                 // A bought part is not printed: it has to go in or on, so this is a fit problem.
                 format!("`{r}` cannot be put in place or taken out as modelled.{stop}")
+            } else if apart_made {
+                format!("They cannot be put together as modelled.{stop}")
             } else {
                 format!("They can only be printed together, already assembled, and as modelled{printed} that print fails: {}.{stop}", faults.join("; "))
             };
+            // Copies of a part held the same way: said once, for all of them.
+            if let Some(d) = ev.diags.iter_mut().find(|d| d.code == "W0577" && d.span == spans[j]) {
+                let head = "are locked together";
+                if let Some(at) = d.message.find(head).map(|k| k + head.len()) {
+                    if d.message[at..].starts_with(" (and ") {
+                        d.message.insert_str(at + 6, &format!("`{nb}`, "));
+                    } else {
+                        d.message.insert_str(at, &format!(" (and `{nb}` the same way: one `accept` covers them)"));
+                    }
+                }
+                continue;
+            }
             ev.diags.push(
                 Diag::warning(
                     "W0577",
@@ -2879,7 +2902,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
                     ),
                     spans[j],
                 )
-                .fix(if bought.is_some() {
+                .fix(if apart_made {
                     "make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid. If it bends its way in (a zip tie, a strap, a cable), say so: `part … reference soft`. If the printed part snaps on, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0577` with that as the reason".to_string()
                 } else {
                     "make a way in where it stops: a separate pin pushed in from the end, an open-sided (C-shaped) knuckle that snaps on, or a lip it slides past; or, if they are printed together already assembled (print in place), keep every gap between them at least 0.3 mm, stand every part on the bed (z = 0) or on another's faces sloped 45 degrees or more, and never across a flat gap (a flat face over a 0.3 mm gap fuses as it prints). If they print better lying on another side, say so on both parts: `print: -y`. If one snaps onto the other, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0577` with that as the reason".to_string()

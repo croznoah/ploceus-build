@@ -1,0 +1,196 @@
+design solar_tilt_mount "Ballasted tilting mount for a 670 x 540 x 30 mm solar panel: 20, 35 or 50 degrees, no roof drilling"
+
+// ---------- settings ----------
+param setting = 2 in 1..3 @user "1 = 20 deg, 2 = 35 deg, 3 = 50 deg"
+let angles = [20, 35, 50]
+let tilt = angles[setting]
+
+// ---------- bought things it has to fit ----------
+param panel_w = 670 in 500..800 "panel, across"
+param panel_l = 540 in 480..560 "panel, up the slope"
+param panel_t = 30 in 25..40
+param slab = 400 in 390..405 "paving slab, square"
+param slab_t = 40 in 35..50
+param n_slab = 4 in 4..4
+
+// ---------- aluminium angle 40 x 40 x 4 ----------
+param leg = 40 in 40..50
+param t = 4 in 3..5
+param gauge = 22 in 20..26 "hole line, from the heel of the angle"
+param pad_t = 10 in 8..20 "rubber pad under the base"
+
+// ---------- frame ----------
+param pin_l = 360 in 300..400 "pivot to strut bolt, along the rail"
+param strut_l = 300 in 285..330 "strut, hole to hole"
+param bar_l = 866 "all eight long bars are cut to this"
+let xb = bar_l / 2 + 1            // inside face of the base rail's upright leg
+let pin_n = leg - 14              // pivot line above the underside of an angle
+let zp = pad_t + pin_n            // pivot height above the roof
+let foot(a) = pin_l * cos(a) + sqrt(pow(strut_l, 2) - pow(pin_l * sin(a), 2))
+let feet = [foot(20), foot(35), foot(50)]
+let y_front = -15
+let row_y = [12, 426]             // front of each slab tray
+let tray_l = 412
+let cross_y = [row_y[1], row_y[1] + tray_l, row_y[2], row_y[2] + tray_l]
+let cross_d = [1, -1, 1, -1]      // which way each lower leg points
+let joint_y = [for i in 1..4: cross_y[i] + cross_d[i] * gauge]
+let x_joint = xb + t - gauge
+let x_flange = xb + 2 * t - gauge
+
+// tilted plane: s along the slope from the pivot, n square to it
+let py(s, n) = s * cos(tilt) - n * sin(tilt)
+let pz(s, n) = zp + s * sin(tilt) + n * cos(tilt)
+let tilted(s1, s2, n1, n2) = polygon([py(s1, n1), pz(s1, n1)], [py(s2, n1), pz(s2, n1)], [py(s2, n2), pz(s2, n2)], [py(s1, n2), pz(s1, n2)])
+let lo(g, a, b) = if g > 0 then a else -b
+let n_top = 14 + 4 * 2 + (leg - 40)   // underside of the rail's upper leg = back of the panel
+let s_low = -10                   // lower edge of the panel
+let s_cross = [140, 400]          // bolt line of the two panel bars
+let up = [0, -sin(tilt), cos(tilt)]
+let down = [0, sin(tilt), -cos(tilt)]
+
+// strut: from its foot to the rail
+let fy = feet[setting]
+let uy = (py(pin_l, 0) - fy) / strut_l
+let uz = (pz(pin_l, 0) - zp) / strut_l
+// q along the strut from the foot, r square to it (towards the back and up)
+let sy(q, r) = fy + q * uy + r * uz
+let sz(q, r) = zp + q * uz - r * uy
+let strut_box(r1, r2) = polygon([sy(-16, r1), sz(-16, r1)], [sy(strut_l + 16, r1), sz(strut_l + 16, r1)], [sy(strut_l + 16, r2), sz(strut_l + 16, r2)], [sy(-16, r2), sz(-16, r2)])
+
+material concrete_slab from Glass { density: 2.3 g/cm3 }
+material panel_average from al6061 { density: 0.3685 g/cm3 }
+
+// ---------- made parts ----------
+for k, g in [1, -1] {
+  part base[k] material al6063 {
+    upright = box(x: t, y: bar_l, z: leg) at {x: g * (xb + t/2), y: y_front + bar_l/2, z: pad_t}
+    foot_leg = add box(x: leg, y: bar_l, z: t) at {x: g * (xb + t - leg/2), y: y_front + bar_l/2, z: pad_t}
+    pivot = cut cylinder(d: 8.4, h: t) at {x: g * xb, y: 0, z: zp} along [g, 0, 0]
+    studs = cut cylinder(d: 8.4, h: t) at [for f in feet: {x: g * xb, y: f, z: zp}] along [g, 0, 0]
+    joints = cut cylinder(d: 9, h: t) at [for y in joint_y: {x: g * x_joint, y: y, z: pad_t}] along +z
+  }
+  part rail[k] material al6063 {
+    web = tilted(-16, 440, n_top + t - leg, n_top + t, h: t) at {x: lo(g, xb + t, xb + 2*t), y: 0, z: 0} along +x
+    flange = add tilted(-16, 440, n_top, n_top + t, h: leg) at {x: lo(g, xb + 2*t - leg, xb + 2*t), y: 0, z: 0} along +x
+    pivot = cut cylinder(d: 8.4, h: t) at {x: g * (xb + t), y: 0, z: zp} along [g, 0, 0]
+    pin = cut cylinder(d: 8.4, h: t) at {x: g * (xb + t), y: py(pin_l, 0), z: pz(pin_l, 0)} along [g, 0, 0]
+    joints = cut cylinder(d: 9, h: t) at [for s in s_cross: {x: g * x_flange, y: py(s, n_top + t), z: pz(s, n_top + t)}] along down
+  }
+  part strut[k] material al6063 {
+    web = strut_box(gauge - leg, gauge, h: t) at {x: lo(g, xb + 2*t, xb + 3*t), y: 0, z: 0} along +x
+    flange = add strut_box(gauge - t, gauge, h: leg) at {x: lo(g, xb + 2*t, xb + 2*t + leg), y: 0, z: 0} along +x
+    foot_hole = cut cylinder(d: 8.4, h: t) at {x: g * (xb + 2*t), y: fy, z: zp} along [g, 0, 0]
+    top_hole = cut cylinder(d: 8.4, h: t) at {x: g * (xb + 2*t), y: py(pin_l, 0), z: pz(pin_l, 0)} along [g, 0, 0]
+  }
+}
+for i in 1..4 {
+  part tray_bar[i] material al6063 {
+    lower = box(x: bar_l, y: leg, z: t) at {x: 0, y: cross_y[i] + cross_d[i] * leg/2, z: pad_t + t}
+    stop = add box(x: bar_l, y: t, z: leg) at {x: 0, y: cross_y[i] + cross_d[i] * t/2, z: pad_t + t}
+    joints = cut cylinder(d: 9, h: t) at [for g in [1, -1]: {x: g * x_joint, y: joint_y[i], z: pad_t + t}] along +z
+  }
+}
+let x_clamp = panel_w/2 + 10
+for i in 1..2 {
+  part panel_bar[i] material al6063 {
+    face = tilted(s_cross[i] + gauge - leg, s_cross[i] + gauge, n_top - t, n_top, h: bar_l) at {x: -bar_l/2, y: 0, z: 0} along +x
+    web = add tilted(s_cross[i] + gauge - t, s_cross[i] + gauge, n_top - leg, n_top, h: bar_l) at {x: -bar_l/2, y: 0, z: 0} along +x
+    joints = cut cylinder(d: 9, h: t) at [for g in [1, -1]: {x: g * x_flange, y: py(s_cross[i], n_top), z: pz(s_cross[i], n_top)}] along down
+    clamps = cut cylinder(d: 9, h: t) at [for g in [1, -1]: {x: g * x_clamp, y: py(s_cross[i], n_top), z: pz(s_cross[i], n_top)}] along down
+  }
+}
+// hold-down clamps: 40 mm pieces of the same angle, heel leg trimmed so it pinches the panel
+for i in 1..2, k in 1..2 {
+  part clamp[i][k] material al6063 {
+    let g = [1, -1][k]
+    let nt = n_top + panel_t
+    lip = tilted(s_cross[i] - 20, s_cross[i] + 20, nt, nt + t, h: leg) at {x: lo(g, panel_w/2 - 8, panel_w/2 - 8 + leg), y: 0, z: 0} along +x
+    heel = add tilted(s_cross[i] - 20, s_cross[i] + 20, n_top + 0.5, nt + t, h: t) at {x: lo(g, panel_w/2 - 8 + leg - t, panel_w/2 - 8 + leg), y: 0, z: 0} along +x
+    bolt = cut cylinder(d: 9, h: t) at {x: g * x_clamp, y: py(s_cross[i], nt + t), z: pz(s_cross[i], nt + t)} along down
+  }
+}
+// pads: loose bolt heads sit in their holes
+let pad_y = [joint_y[1], (joint_y[2] + joint_y[3]) / 2, joint_y[4]]
+for j in 1..3, k in 1..2 {
+  part pad[j][k] material epdm made: cut color "#303030" {
+    let g = [1, -1][k]
+    body = box(x: 80, y: if j == 2 then 130 else 90, z: pad_t) at {x: g * (x_joint - 6), y: pad_y[j], z: 0}
+    heads = cut cylinder(d: 24, h: pad_t) at [for y in joint_y if abs(y - pad_y[j]) < 40: {x: g * x_joint, y: y, z: 0}] along +z
+  }
+}
+
+// ---------- bought ----------
+part panel reference material panel_average color "#1d2f57" {
+  body = tilted(s_low, s_low + panel_l, n_top, n_top + panel_t, h: panel_w) at {x: -panel_w/2, y: 0, z: 0} along +x
+}
+for r in 1..2, c in 1..2 {
+  part paving[r][c] reference material concrete_slab color "#b9b4a8" {
+    body = box(x: slab, y: slab, z: slab_t) at {x: [1, -1][c] * (slab/2 + 0.5), y: row_y[r] + tray_l/2, z: pad_t + 2*t}
+  }
+}
+// thin nuts: lock the three foot bolts in the base for good, and space the strut out past the rail
+for k, g in [1, -1] {
+  for m in 1..3 {
+    part stud_nut[k][m] reference material steel {
+      body = std.thin_nut("M8") at {x: g * (xb + t), y: feet[m], z: zp} along [g, 0, 0]
+    }
+  }
+  hardware M8x25 hex head screw x1 at base[k].pivot "pivot"
+  hardware M8x25 hex head screw x3 at base[k].studs "foot bolts, stay in the base"
+  hardware M8x25 hex head screw x4 at base[k].joints "base joints, head down in the pad"
+  hardware M8x25 hex head screw x1 at rail[k].pin "strut top"
+  hardware M8x25 hex head screw x2 at rail[k].joints "panel bars"
+}
+for i in 1..2, k in 1..2 {
+  hardware M8x55 hex head screw x1 at clamp[i][k].bolt "panel clamp"
+}
+hardware M8 lock nut x22
+hardware M8 washer x48
+
+// ---------- wind and ballast (hand formulas, worst direction: from behind, lifting) ----------
+param wind = 25 in 10..40 @user "peak gust at the panel, m/s"
+param cf = 1.4 in 1.0..2.0 "net force coefficient of a free-standing tilted plate"
+param grip = 0.5 in 0.2..0.8 "friction, rubber pad on the roof, damp"
+param slab_kg = 14.5 in 10..30 "weigh one"
+param rest_kg = 11 "panel, aluminium and bolts"
+let f_wind = 0.5 * 1.25 * pow(wind, 2) * panel_w * panel_l / 1000000 * cf      // N, square to the panel
+let weight_n = (n_slab * slab_kg + rest_kg) * 9.81
+let slide_factor = (weight_n - f_wind * cos(tilt)) * grip / (f_wind * sin(tilt))
+let s_mid = s_low + panel_l / 2
+let tip_factor = weight_n * 425 / (f_wind * (s_mid + zp * sin(tilt) + 15 * cos(tilt)))
+require slide_factor >= 1.5
+require tip_factor >= 1.5
+// each side carries half; strut force from moments about the pivot
+let f_side = f_wind / 2
+let strut_n = f_side * s_mid / (pin_l * (fy * sin(tilt) / strut_l))
+
+// left and right are mirror images: one side is solved
+fixed rail[1].pivot, rail[1].pin
+fixed strut[1].foot_hole
+for i in 1..2 {
+  fixed panel_bar[i].joints
+}
+// wind from the front gives the same forces the other way round, so one case covers both
+loadcase wind_behind {
+  load f_side * 1 N on rail[1].joints toward up
+  load strut_n * 1 N on strut[1].top_hole toward [0, uy, uz]
+  for i in 1..2 { load f_side * 1 N on panel_bar[i].clamps toward up }
+}
+// somebody leaning 300 N straight down on the top edge: the panel levers over the upper bar
+let lean_n = 300
+let s_top = s_low + panel_l
+let lean_bar = lean_n * (s_top - s_cross[1]) / (s_cross[2] - s_cross[1])
+let lean_strut = lean_n / 2 * cos(tilt) * s_top / (pin_l * (fy * sin(tilt) / strut_l))
+loadcase lean {
+  load lean_bar * 1 N on panel_bar[2].clamps toward -z
+  load lean_bar / 2 * 1 N at {x: x_flange, y: py(s_cross[2], n_top + t), z: pz(s_cross[2], n_top + t)} on rail[1] toward -z
+  load lean_strut * 1 N on strut[1].top_hole toward [0, -uy, -uz]
+}
+check safety_factor(rail[1]) >= 2
+check safety_factor(strut[1]) >= 2
+for i in 1..2 { check safety_factor(panel_bar[i]) >= 2 }
+check deflection(panel_bar[2]) <= 4 mm
+check buckling(strut[1]) >= 3
+
+variant deg20 { setting: 1 }
+variant deg50 { setting: 3 }

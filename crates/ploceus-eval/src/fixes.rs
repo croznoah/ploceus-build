@@ -642,6 +642,8 @@ pub fn unmarked(d: &ploceus_lang::Diag, src: &str) -> Vec<String> {
             let code = &fix[a + 1..b - 1];
             !is_pattern(code)
                 && ![BUILDS, DOES_NOT, NOT_CURED, NOT_TRIED, NEW_PROBLEM_START, REVEALS_START].iter().any(|m| fix[*b..].starts_with(m))
+                // (Tried where the fix was made.)
+                && !fix[*b..].contains("(built and checked")
                 && apply_snippet(code, &fix[..*a], d, src, &file, pd.is_empty()).is_some_and(|n| n != src)
         })
         .map(|(a, b)| fix[a + 1..b - 1].to_string())

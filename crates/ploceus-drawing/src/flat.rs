@@ -16,6 +16,7 @@ fn letter(i: usize) -> String {
 }
 
 pub fn flat_drawing(model: &Model, part: &PartModel, f: &Flat, opts: &Options) -> Doc {
+    let _inches = ploceus_eval::precision::in_inches(model.inches);
     let paper = Paper::of(opts.sheet);
     let (region, tb, frame) = (paper.region, paper.title, paper.frame);
     let table = if f.folds.is_empty() { 0.0 } else { COLS.iter().map(|c| c.1).sum::<f64>() + 8.0 };
@@ -68,13 +69,13 @@ pub fn flat_drawing(model: &Model, part: &PartModel, f: &Flat, opts: &Options) -
         row(&mut b, y, COLS.map(|c| c.0), true);
         for (i, fold) in f.folds.iter().take(rows).enumerate() {
             y += ROW;
-            let angle = format!("{}°", num((fold.angle * 10.0).round() / 10.0));
+            let angle = format!("{}°", plain((fold.angle * 10.0).round() / 10.0));
             row(&mut b, y, [&letter(i), &angle, if fold.up { "UP" } else { "DOWN" }, &num(fold.r)], false);
         }
     }
 
     // What the pattern does not show, left of the title block.
-    let mut notes = vec![format!("SHEET {} mm THICK", num(f.t))];
+    let mut notes = vec![format!("SHEET {} {} THICK", num(f.t), if model.inches { "INCH" } else { "mm" })];
     notes.extend(f.after.iter().take(4).map(|a| format!("AFTER CUTTING: {}", a.replace('`', ""))));
     for (i, n) in notes.iter().enumerate() {
         let size = 2.5f64.min((tb.x0 - frame.x0 - 5.0) / (1.06 * text_w(n, 1.0)).max(1e-6));
@@ -235,12 +236,16 @@ mod tests {
         let letter = all[1].doc.items.iter().find_map(|i| match i { Item::Text { x, y, s, size, anchor, vertical, .. } if s == "A" && *size > DIM => Some(Builder::text_rect(*x, *y, s, *size, *anchor, *vertical)), _ => None }).unwrap();
         let on = |p: &(f64, f64)| p.0 > letter.x0 && p.0 < letter.x1;
         assert!(!all[1].doc.items.iter().any(|i| matches!(i, Item::Line { pts, pen: Pen::Hidden } if pts.iter().any(on))));
-        let dxf = to_dxf(m.makings[0].flat.as_ref().unwrap().as_ref().unwrap());
+        let dxf = to_dxf(m.makings[0].flat.as_ref().unwrap().as_ref().unwrap(), false);
         // Pairs of lines all through, one closed outline, one hole, one bend; no layer with nothing on it.
         assert_eq!(dxf.lines().count() % 2, 0);
         let count = |w: &str| dxf.lines().filter(|l| *l == w).count();
         assert_eq!((count("POLYLINE"), count("CIRCLE"), count("LINE"), count("VERTEX")), (1, 1, 1, 4));
         assert_eq!((count("BEND_UP"), count("BEND_DOWN")), (2, 0));
         assert!(dxf.ends_with("  0\nEOF\n"));
+        // In inches: said so in the header, and sized so.
+        let inch = to_dxf(m.makings[0].flat.as_ref().unwrap().as_ref().unwrap(), true);
+        assert!(dxf.contains("$INSUNITS\n 70\n4\n") && inch.contains("$INSUNITS\n 70\n1\n"), "{}", &inch[..200]);
+        assert!(inch.contains("3.139") && !inch.contains("79.75"), "{inch}");
     }
 }

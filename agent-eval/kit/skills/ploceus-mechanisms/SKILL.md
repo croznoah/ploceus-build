@@ -103,7 +103,7 @@ Write `check meshes(a.g, b.g)` for each pair that runs together: it checks modul
 ## Nut traps and captive nuts
 
 - `cut nut_trap(M3, side_load: +x, roof: 1.6) on b.top`: a hex pocket under `roof` of material, with a slot out to the edge toward `side_load` to slide the nut in. Without `roof` it is a pocket open on the face. A roof so deep the pocket reaches the far face is refused with one that fits (E0691); traps whose slots run through each other warn (W0686): load each from its nearer side.
-- `hardware M3x16 socket x4 at lid.screws nut: base.traps`: screws into captive nuts. Each screw needs a trap on its axis; the build says where the nut sits and warns (W0685) when the screw is too short to pass through it (with the length that does), when the trap is for another size, or (W0584) when the pocket opens toward the head. The nuts go in the bill of materials.
+- `hardware M3x16 socket x4 at lid.screws nut: base.traps`: screws into captive nuts. Each screw needs a trap on its axis; the build says where the nut sits and warns (W0685) when the screw is too short to pass through it (with the length that does), when the trap is for another size, or (W0584) when the pocket opens toward the head. The nuts go in the bill of materials. A loose nut on the bolt's end is `nut: lock` (see Hardware in ploceus-assembly).
 
 ## Cores
 

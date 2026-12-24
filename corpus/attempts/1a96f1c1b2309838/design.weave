@@ -1,0 +1,38 @@
+design leaf_spoon_rest "Leaf-shaped spoon rest: the spoon's head lies in the leaf, its handle in the stem"
+
+param height = 16 in 14..20          // rim above the counter
+param floor_t = 5 in 4..7            // under the dish
+param groove_low = 10.5 in 9..12       // stem groove where it runs into the dish
+param groove_d = 20 in 16..22        // round bottom for the spoon's handle
+param vein_deep = 1.2 in 0.6..1.6    // shallow and round, so they rinse clean
+let vein_d = 7
+let vein_z = floor_t + vein_d/2 - vein_deep    // middle line of a vein's round cutter
+
+part leaf material porcelain made: cast color "#7fa56b" {
+  // each loft runs from its lower outline to its upper one
+  body  = loft(spline([-92, -5.7], [-87.8956, -11.8], [-74.6703, -12.8], [-60.0769, -14.2], [-44.5714, -25.4], [-23.5934, -35.4], [-0.791209, -35.4], [24.7473, -26.5], [48.4615, -10.8], [65.7912, 1.6], [74, 7.0], [65.7912, 12.1], [48.4615, 23.2], [24.7473, 35.5], [-0.791209, 39.6], [-23.5934, 34.6], [-44.5714, 20.6], [-60.0769, 6.8], [-74.6703, 3.2], [-87.8956, 0.7]),
+               spline([-100, -6.0], [-95.5, -18.3], [-81, -21.2], [-65, -22.6], [-48, -33.7], [-25, -43.5], [0, -43.3], [28, -34.2], [54, -18.6], [73, -3.5], [82, 7.0], [73, 17.5], [54, 31.4], [28, 43.8], [0, 47.7], [-25, 42.5], [-48, 28.3], [-65, 14.4], [-81, 10.8], [-95.5, 6.7]), h: height)
+  dish  = cut loft(spline([-49, -2.8], [-44.5, -11.4], [-36, -19.1], [-21, -27.6], [0, -28.3], [23, -20.6], [41, -9.8], [53, -2.1], [59, 6.6], [53, 14.9], [41, 21.2], [23, 29.4], [0, 32.7], [-21, 27.4], [-36, 15.9], [-44.5, 6.6]),
+                   spline([-58, -3.5], [-53, -16.1], [-43, -27.2], [-24, -36.4], [0, -36.3], [27, -27.3], [49, -13.3], [64, -2.7], [70, 6.9], [64, 16.3], [49, 25.7], [27, 36.7], [0, 40.7], [-24, 35.6], [-43, 22.8], [-53, 9.9]), h: height - floor_t) at {x: 0, y: 0, z: floor_t}
+  cove  = fillet dish.bottom.edges 4
+  foot  = fillet edges(body.bottom, body.side) 1
+  // falls toward the dish, so drips run in and not onto the counter
+  stem  = cut sweep(circle(d: groove_d), along: path([-112, -6.3, groove_low + 2 + groove_d/2], [-38, -1.8, groove_low + groove_d/2 - 0.6])) at {x: 0, y: 0, z: 0}
+  lip   = fillet body.top.edges, edges(stem, body.side), edges(stem, dish) 1.5
+  // room for a fingertip under the stem, and the clay stays even in thickness
+  arch  = cut cylinder(d: 49, h: 60) at {x: -68.5, y: -35, z: -19} along +y
+  midrib = cut sweep(circle(d: vein_d), along: spline([-42, -2.1, vein_z + vein_deep + 0.3], [-25, -0.5, vein_z + -0.2], [5, 2.7, vein_z + -0.2], [30, 4.9, vein_z + 0], [48, 6.1, vein_z + vein_deep + 0.3])) at {x: 0, y: 0, z: 0}
+  vein1 = cut sweep(circle(d: vein_d), along: spline([-34.0, -1.4, vein_z], [-21.0, 10.3, vein_z + 0.2], [-12.0, 23.9, vein_z + vein_deep + 0.3])) at {x: 0, y: 0, z: 0}
+  vein2 = cut sweep(circle(d: vein_d), along: spline([-34.0, -1.4, vein_z], [-21.0, -10.7, vein_z + 0.2], [-12.0, -22.1, vein_z + vein_deep + 0.3])) at {x: 0, y: 0, z: 0}
+  vein3 = cut sweep(circle(d: vein_d), along: spline([-10.0, 1.1, vein_z], [4.0, 12.3, vein_z + 0.2], [14.0, 25.6, vein_z + vein_deep + 0.3])) at {x: 0, y: 0, z: 0}
+  vein4 = cut sweep(circle(d: vein_d), along: spline([-10.0, 1.1, vein_z], [4.0, -7.7, vein_z + 0.2], [14.0, -18.4, vein_z + vein_deep + 0.3])) at {x: 0, y: 0, z: 0}
+  vein5 = cut sweep(circle(d: vein_d), along: spline([14.0, 3.6, vein_z], [26.0, 11.4, vein_z + 0.2], [34.0, 21.3, vein_z + vein_deep + 0.3])) at {x: 0, y: 0, z: 0}
+  vein6 = cut sweep(circle(d: vein_d), along: spline([14.0, 3.6, vein_z], [26.0, -2.6, vein_z + 0.2], [34.0, -10.7, vein_z + vein_deep + 0.3])) at {x: 0, y: 0, z: 0}
+}
+
+check single_solid(leaf)
+check min_wall(leaf) >= 3
+check water_held(leaf) >= 25 ml
+check keeps_shape(leaf, in: dishwasher)
+check makeable(leaf)
+check looks("top: a pointed leaf with a short stem, a midrib and three pairs of side veins; side: a low dish")

@@ -1,0 +1,71 @@
+design doorbell_box "wall box 120 x 80 x 40 for a doorbell transformer, cover on two screws"
+
+param width = 120 in 110..160    // outside, left to right
+param height = 80 in 76..120     // outside, up the wall
+param depth = 40 in 36..80       // outside, off the wall, cover included
+param wall = 2.4 in 2..4
+param cover_t = 3 in 2.6..4
+// the transformer: measure yours and change these
+param tr_w = 60 in 30..64        // block without its lugs
+param tr_h = 50 in 30..60
+param tr_d = 28 in 15..60
+param tr_holes = 70 in 40..76    // between its two fixing holes
+
+let lift = 3.4                   // air behind the transformer
+let front = -(depth - cover_t)   // the box's rim
+let mid = height / 2
+let cover_pts = [{x: -(width/2 - 7), z: mid}, {x: width/2 - 7, z: mid}]
+let wall_pts = [{x: -45, z: height - 14}, {x: 45, z: height - 14}, {x: -45, z: 24}, {x: 45, z: 24}]
+let tr_pts = [{x: -tr_holes/2, z: mid}, {x: tr_holes/2, z: mid}]
+let cable_y = front / 2
+
+mounted on wall
+
+part body material PC print: +y {
+  shell   = rounded_box(width, height, h: depth - cover_t, r: 6) at {x: 0, y: 0, z: mid} along -y
+  cavity  = cut pocket(inset: wall, depth: depth - cover_t - wall, r: 3.6) on shell.top
+  bosses  = add cylinder(d: 9.6, h: depth - cover_t - wall) on cavity.floor at cover_pts
+  pads    = add cylinder(d: 9, h: lift) on cavity.floor at tr_pts
+  inserts = cut hole(M3x5.7 heat set insert, depth: 9) on bosses.top at cover_pts
+  tr_s    = cut hole(M3 tap, depth: lift + 0.6) on pads.top at tr_pts
+  mounts  = cut hole(d: 4.5) on cavity.floor at wall_pts through
+  mains   = cut hole(d: 12.5) on shell.side(-z) at {x: -44, y: cable_y} through wall
+  bell    = cut hole(d: 5) on shell.side(-z) at {x: 44, y: cable_y} through wall
+  low     = cut box(x: 2.4, y: 24, z: 10) at [for i in 0..12: {x: (i - 6) * 5, y: cable_y, z: -3}]
+  high    = cut box(x: 2.4, y: 24, z: 10) at [for i in 0..12: {x: (i - 6) * 5, y: cable_y, z: height - 5}]
+}
+part cover material PC print: -y {
+  plate  = rounded_box(width, height, h: cover_t, r: 6) at {x: 0, y: front, z: mid} along -y
+  lip    = add rounded_box(width - 2*wall - 0.6, height - 2*wall - 0.6, h: 2.5, r: 3.3) at {x: 0, y: front, z: mid} along +y
+  hollow = cut rounded_box(width - 2*wall - 4.6, height - 2*wall - 4.6, h: 2.5, r: 1.3) at {x: 0, y: front, z: mid} along +y
+  reliefs = cut cylinder(d: 10.4, h: 2.5) at [for p in cover_pts: {x: p.x, y: front, z: p.z}] along +y
+  screws = cut hole(M3 countersunk) on plate.top at cover_pts through
+  soft   = chamfer plate.top.edges 0.8
+}
+material winding_block from steel { conductivity: 5 W/m/K, emissivity: 0.9 }   // iron and copper in resin, a cautious guess
+part transformer material winding_block reference {
+  core = box(x: tr_w, y: tr_d, z: tr_h) at {x: 0, y: -(wall + lift + tr_d/2), z: mid - tr_h/2}
+  lugs = add box(x: tr_holes + 9, y: 1.5, z: 12) at {x: 0, y: -(wall + lift + 0.75), z: mid - 6}
+  holes = cut hole(d: 3.4) on lugs.side(-y) at tr_pts through
+}
+assembly {
+  cover slide -y range [0, 60] "lift the cover off"
+}
+hardware M3x10 countersunk x2 at cover.screws "cover screws"
+hardware M3x5.7 heat set insert x2 at body.inserts "cover inserts"
+
+fixed body.mounts
+load 50 N on body.mains toward -z      // a tug on the mains cable
+ambient 35 degC
+heat 3 W in transformer
+check single_solid(body)
+check single_solid(cover)
+check min_wall(body) >= 1.6
+check width(body) == width
+check gap(transformer, cover) >= 3
+check safety_factor(body) >= 2
+check temperature(transformer) <= 75 degC
+check air_rise(body) <= 25 K
+check keeps_shape(body)
+check keeps_shape(cover)
+accept W0753 body.mains "2 mm of support or a slight sag; the gland flange covers it"

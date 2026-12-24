@@ -202,7 +202,7 @@ impl<'a> Marks<'a> {
         let mut from = Vec::new();
         for i in is {
             rows.push(match &self.all[i].what {
-                What::Finish(ra) => (0, Row::Finish(format!("Ra {}", num(*ra)))),
+                What::Finish(ra) => (0, Row::Finish(ploceus_eval::precision::roughness(*ra))),
                 What::Form { kind, zone, round, to } => (1, Row::Frame(*kind, format!("{}{}", if *round { "Ø" } else { "" }, ploceus_eval::precision::num(*zone)), to.clone())),
                 What::Datum(c) => (2, Row::Datum(*c)),
                 _ => continue,

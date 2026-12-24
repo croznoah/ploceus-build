@@ -1,0 +1,102 @@
+[
+ {
+  "id": "n01-plant-label",
+  "kind": "easy",
+  "steps": [
+   "Plant labels for my herb bed: basil, thyme, mint, sage and parsley. Should survive a summer outside."
+  ]
+ },
+ {
+  "id": "n02-curtain-weight",
+  "kind": "easy",
+  "steps": [
+   "A small weight to clip on the hem of my shower curtain so it stops blowing in. I have M10 nuts lying around to use as the weight."
+  ]
+ },
+ {
+  "id": "n03-tv-foot",
+  "kind": "medium",
+  "steps": [
+   "One foot of my TV broke. 42 inch, 9 kg, the foot is held by two M4 screws 20 mm apart, one behind the other, 35 mm deep channel. Make me a pair of new feet, 250 mm front to back, 60 mm high."
+  ]
+ },
+ {
+  "id": "n04-inch-bracket",
+  "kind": "medium",
+  "steps": [
+   "Shelf bracket in 1/8\" steel plate, 6 in x 8 in, laser cut and bent, 1/4-20 bolts to the wall, carries 80 lb. Need a flat pattern and a drawing in inches."
+  ]
+ },
+ {
+  "id": "n05-ratchet-strap",
+  "kind": "hard",
+  "steps": [
+   "Ratchet winder for a clothes line: crank handle, turns one way only, a lever lets it go again. 4 mm line, about 10 m of it."
+  ]
+ },
+ {
+  "id": "n06-oring-lid",
+  "kind": "hard",
+  "steps": [
+   "Waterproof case for a GPS logger 60 x 40 x 18 mm, 2 m under water, O-ring seal, screwed lid. How sure are you that it stays dry?"
+  ]
+ },
+ {
+  "id": "n07-owl-bookend",
+  "kind": "medium",
+  "steps": [
+   "Pair of owl bookends, a cute one and a grumpy one. They should hold back a row of paperbacks."
+  ]
+ },
+ {
+  "id": "n08-pulley-tower",
+  "kind": "hard",
+  "steps": [
+   "Desk demo of a block and tackle with 4 lines, so students feel the difference between 1:1 and 4:1. 200 g weight, sheaves on 5 mm rod."
+  ]
+ },
+ {
+  "id": "n09-snap-battery",
+  "kind": "medium",
+  "steps": [
+   "Battery box for 4 AA cells side by side with a snap on lid, no screws. My kid opens it a lot."
+  ]
+ },
+ {
+  "id": "n10-tilt-solar",
+  "kind": "hard",
+  "steps": [
+   "Tilting mount for a 50 W solar panel (670 x 540 x 30 mm, 4 kg) on a flat roof, aluminium angle and bolts, settings 20, 35 and 50 degrees. Wind up to 25 m/s. Weighted with paving slabs, no drilling."
+  ]
+ },
+ {
+  "id": "n11-heat-ssr",
+  "kind": "medium",
+  "steps": [
+   "Heatsink for a solid state relay that loses 18 W, relay base 57 x 45 mm, fits a 90 mm wide space in a cabinet at 40 C. Keep the relay base below 80 C, no fan."
+  ]
+ },
+ {
+  "id": "n12-edit-box",
+  "kind": "medium",
+  "steps": [
+   "Wall box 120 x 80 x 40 for a doorbell transformer with a cover on two screws.",
+   "The cable comes from below, 7 mm, please add something that holds it. And the box should be 20 mm wider.",
+   "Actually make the cover hinge at the top instead, one screw at the bottom."
+  ]
+ },
+ {
+  "id": "n13-lathe-steady",
+  "kind": "hard",
+  "steps": [
+   "Small steady rest for a mini lathe: centre height 90 mm, holds bars 6 to 40 mm with three bronze fingers I can adjust one by one, opens at the top. Flat bed 80 mm wide with a 12 mm slot. Milled from aluminium."
+  ]
+ },
+ {
+  "id": "n14-spoon-rest",
+  "kind": "easy",
+  "steps": [
+   "Spoon rest in the shape of a leaf, food safe, dishwasher."
+  ]
+ }
+]

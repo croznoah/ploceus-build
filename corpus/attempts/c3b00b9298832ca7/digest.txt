@@ -1,0 +1,37 @@
+== design.weave
+  pass  slide_factor >= 1.5  (slide_factor is 2.268)  [C0001]
+  pass  tip_factor >= 1.5  (tip_factor is 4.963)  [C0001]
+  pass  safety_factor(rail1) >= 2  (safety_factor(rail1) is 14.2 (against Aluminium 6063-T5 yield 145 MPa in the peak's direction; peak 10.2 MPa at (438, 292.1, 245.7), where `web.bottom` meets `pin.side`, at a face that is held) in case wind_behind [FEA: 25,599 quadratic tets, from the cache; it … [more: --detail all]
+  pass  safety_factor(strut1) >= 2  (safety_factor(strut1) is 37.9 (against Aluminium 6063-T5 yield 145 MPa in the peak's direction; peak 3.83 MPa at (445, 297.6, 245.7), on `top_hole.side`) in case lean [FEA: 17,339 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel … [more: --detail all]
+  pass  safety_factor(panel_bar1) >= 2  (safety_factor(panel_bar1) is 15.9 (against Aluminium 6063-T5 yield 145 MPa in the peak's direction; peak 9.11 MPa at (-343.1, 101, 128.7), where `face.side(1)` meets `clamps.side[2]`) in case wind_behind [FEA: 14,445 quadratic tets, from the cache; fine FEA: … [more: --detail all]
+  pass  safety_factor(panel_bar2) >= 2  (safety_factor(panel_bar2) is 3.63 (against Aluminium 6063-T5 yield 145 MPa in the peak's direction; peak 40 MPa at (-416.2, 317, 284.8), where `face.side(3)` meets `joints.side[2]`, at a face that is held) in case lean [FEA: 12,542 quadratic tets, from the … [more: --detail all]
+  pass  deflection(panel_bar2) <= 4 mm  (deflection(panel_bar2) is 0.517 mm at (0.1, 300.3, 273.1) in case lean [FEA: 12,542 quadratic tets, from the cache; fine FEA: the quick one could not answer])  [C0301]
+  skip  buckling(strut1) >= 3  (`strut1` is not loaded in compression in case wind_behind, so it does not buckle (nothing to work out))  [C0304]
+note[N0110] gaps between parts: `base1` touches `rail1` over x 438, y -15..44, z 15.4..50; `base1` to `strut1` 4 mm at the closest, near (440, 516.7, 36); … [more: --detail N0110]
+error[E0641] the point (420, 312.7, 286.7) is 4.5 mm from the nearest part, `rail1` (its surface is nearest at (415.6, 313.3, 287.1))
+end: 1 error, 0 warnings; 7 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] rail1; fix: a load acts on a part: put the point on its surface, or name a face (`rail1.<feature>.<face>`); all of them, with fixes, under `problems` above
+== /tmp/s1.weave
+  pass  slide_factor >= 1.5  (slide_factor is 3.628)  [C0001]
+  pass  tip_factor >= 1.5  (tip_factor is 5.077)  [C0001]
+  pass  safety_factor(rail1) >= 2  (safety_factor(rail1) is 14.5 (against Aluminium 6063-T5 yield 145 MPa in the peak's direction; peak 9.99 MPa at (438, 337.7, 163.3), where `web.bottom` meets `pin.side`, at a face that is held) in case wind_behind [FEA: 25,523 quadratic tets, from the cache; it … [more: --detail all]
+  pass  safety_factor(strut1) >= 2  (safety_factor(strut1) is 24.3 (against Aluminium 6063-T5 yield 145 MPa in the peak's direction; peak 5.97 MPa at (442, 337.7, 155), where `web.bottom` meets `top_hole.side`) in case lean [FEA: 17,291 quadratic tets, from the cache; it is not a clean beam, plate … [more: --detail all]
+  pass  safety_factor(panel_bar1) >= 2  (safety_factor(panel_bar1) is 15.8 (against Aluminium 6063-T5 yield 145 MPa in the peak's direction; peak 9.18 MPa at (-343.1, 120.2, 103.2), where `face.side(3)` meets `clamps.side[2]`) in case wind_behind [FEA: 14,482 quadratic tets, from the cache; fine … [more: --detail all]
+  pass  safety_factor(panel_bar2) >= 2  (safety_factor(panel_bar2) is 3.58 (against Aluminium 6063-T5 yield 145 MPa in the peak's direction; peak 40.5 MPa at (-343.1, 364.5, 192.1), where `face.side(3)` meets `clamps.side[2]`) in case lean [FEA: 14,480 quadratic tets, from the cache; fine FEA: the … [more: --detail all]
+  pass  deflection(panel_bar2) <= 4 mm  (deflection(panel_bar2) is 0.551 mm at (0.2, 351.4, 187.3) in case lean [FEA: 14,480 quadratic tets, from the cache; fine FEA: the quick one could not answer])  [C0301]
+  skip  buckling(strut1) >= 3  (`strut1` is not loaded in compression in case wind_behind, so it does not buckle (nothing to work out))  [C0304]
+note[N0110] gaps between parts: `base1` touches `rail1` over x 438, y -15..78.9, z 17.4..50; `base1` to `strut1` 4 mm at the closest, near (440, 616.1, 36); … [more: --detail N0110]
+error[E0641] the point (420, 367, 197.2) is 4.5 mm from the nearest part, `rail1` (its surface is nearest at (416.4, 364.4, 196.3))
+end: 1 error, 0 warnings; 7 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] rail1; fix: a load acts on a part: put the point on its surface, or name a face (`rail1.<feature>.<face>`); all of them, with fixes, under `problems` above
+== /tmp/s3.weave
+  pass  slide_factor >= 1.5  (slide_factor is 1.813)  [C0001]
+  pass  tip_factor >= 1.5  (tip_factor is 4.892)  [C0001]
+  pass  safety_factor(rail1) >= 2  (safety_factor(rail1) is 13.8 (against Aluminium 6063-T5 yield 145 MPa in the peak's direction; peak 10.5 MPa at (438, 228.7, 315), where `web.bottom` meets `pin.side`, at a face that is held) in case wind_behind [FEA: 25,390 quadratic tets, from the cache; it is … [more: --detail all]
+  pass  safety_factor(strut1) >= 2  (safety_factor(strut1) is 44.1 (against Aluminium 6063-T5 yield 145 MPa in the peak's direction; peak 3.29 MPa at (442, 227.4, 310.6), where `web.bottom` meets `top_hole.side`) in case lean [FEA: 17,277 quadratic tets, from the cache; it is not a clean beam, … [more: --detail all]
+  pass  safety_factor(panel_bar1) >= 2  (safety_factor(panel_bar1) is 13.9 (against Aluminium 6063-T5 yield 145 MPa in the peak's direction; peak 10.4 MPa at (415.5, 73.1, 157.4), where `face.side(3)` meets `joints.side[1]`, at a face that is held) in case wind_behind [FEA: 14,387 quadratic tets, … [more: --detail all]
+  pass  safety_factor(panel_bar2) >= 2  (safety_factor(panel_bar2) is 4.47 (against Aluminium 6063-T5 yield 145 MPa in the peak's direction; peak 32.4 MPa at (-417.1, 242.4, 359.2), where `face.side(3)` meets `joints.side[2]`, at a face that is held) in case lean [FEA: 14,391 quadratic tets, from … [more: --detail all]
+  pass  deflection(panel_bar2) <= 4 mm  (deflection(panel_bar2) is 0.45 mm at (0.2, 228.7, 342.8) in case lean [FEA: 14,391 quadratic tets, from the cache; fine FEA: the quick one could not answer])  [C0301]
+  skip  buckling(strut1) >= 3  (`strut1` is not loaded in compression in case wind_behind, so it does not buckle (nothing to work out))  [C0304]
+note[N0110] gaps between parts: `base1` touches `rail1` over x 438, y -15..29.9, z 14.7..50; `base1` to `strut1` 4 mm at the closest, near (440, 353.7, 36); … [more: --detail N0110]
+error[E0641] the point (420, 237.2, 359.1) is 4.5 mm from the nearest part, `rail1` (its surface is nearest at (415.6, 236.8, 358.6))
+end: 1 error, 0 warnings; 7 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] rail1; fix: a load acts on a part: put the point on its surface, or name a face (`rail1.<feature>.<face>`); all of them, with fixes, under `problems` above
+wrote c.png (1 view, drawn on the CPU in 409 ms)

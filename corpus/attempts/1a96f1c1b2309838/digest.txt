@@ -1,0 +1,83 @@
+leaf_spoon_rest: Leaf-shaped spoon rest: the spoon's head lies in the leaf, its handle in the stem
+built in 1248 ms, 1 part, 1 error, 1 warning; 5 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 leaf.lip, W0553 (each with its fix under `problems` at the end)
+
+part leaf (porcelain, cast): 180.726 x 92.268 x 16 mm (x -98.726..82, y -44.51..47.759, z 0..16), 74,380.9 mm³, 24 faces, keeps 38.2 ml of water standing after a rinse (8.6 mm deep)
+  body    loft spline outline through 20 points to spline outline through 20 points (ruled) h16    +143,979 mm³  [x -100..82, y -44.51..47.76, z 0..16]
+  dish    loft spline outline through 16 points to spline outline through 16 points (ruled) h11 at …     −64,066.5 mm³  [x -58..70, y -37.53..40.76, z 5..16]
+  cove    fillet 4 on 1 edge                                    +148.2 mm³
+  foot    fillet 1 on 1 edge                                     −23.2 mm³
+  stem    sweep circle d20 along path of 2 points at …        −2,472.9 mm³  [x -98.73..-53.29, y -13.47..6.11, z 10.44..16]
+  lip     fillet                                            FAILED (see problems)
+  arch    cylinder d49 h60 at … along +y                      −2,373.9 mm³  [x -83.97..-53.03, y -18.32..11.89, z 0..5.5]
+  midrib  sweep circle d7 along spline path through 5 points at …        −398.4 mm³  [x -39.72..45.21, y -3.47..7.6, z 3.33..5]
+  vein1   sweep circle d7 along spline path through 3 points at …           −84 mm³  [x -35.65..-13.27, y -3.48..21.35, z 3.78..5]
+  vein2   sweep circle d7 along spline path through 3 points at …         −76.4 mm³  [x -35.39..-13.29, y -20..-1.25, z 3.77..5]
+  vein3   sweep circle d7 along spline path through 3 points at …         −75.5 mm³  [x -10.42..12.5, y 2.98..23.1, z 3.77..5]
+  vein4   sweep circle d7 along spline path through 3 points at …         −70.7 mm³  [x -10.03..12.46, y -16.45..-0.17, z 3.77..5]
+  vein5   sweep circle d7 along spline path through 3 points at …         −53.6 mm³  [x 13.52..32.93, y 4.95..19.52, z 3.77..5]
+  vein6   sweep circle d7 along spline path through 3 points at …         −51.7 mm³  [x 13.95..32.89, y -9.32..2.66, z 3.76..5]
+
+checks
+  pass  single_solid(leaf)  [C0101]
+  pass  min_wall(leaf) >= 3  (min_wall(leaf) is 3.325 mm, between `body.bottom` and `midrib.side` near (-14.8, 0.6, 1.7))  [C0201]
+  pass  water_held(leaf) >= 25 ml  (water_held(leaf) is 38217 mm³ (38.2 ml), up to 8.6 mm deep, within x -90.2..65.7, y -33.7..37.5, z 3.4..12)  [C0211]
+  pass  keeps_shape(leaf, in: dishwasher)  (`leaf` (Porcelain, unloaded) at 70 °C in a dishwasher's hot cycle: PASS, 930 °C below its highest temperature it is used at (1000 °C) [tier: reduced (heat-deflection table)])  [C0401]
+  pass  makeable(leaf)  (`leaf` can be cast: a die that opens along z)  [C0109]
+  look  looks("top: a pointed leaf with a short stem, a midrib and three pairs of side veins; side: a low dish")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+note[N0112] outline: `leaf` front fills 95% of its hull, 11.50 wide per tall, 1 notch (bottom-left 4% of the hull, 14% deep), 0 holes; right fills 99% of its hull, 5.75 wide per tall, no notches, 0 holes; top fills 94% of its hull, 1.96 wide per tall, 2 notches (top-left 2% of the hull, 23% deep; bottom-left 2% of the hull, 19% deep), 0 holes. The outline is what reads at a glance: compare it with the look (`ploceus … [more: --detail N0112]
+note[N0111] sharp outside edges running into the rounds on `leaf`: 4 (2 curved [x -83.2..-53.7, y -18.3..-13.6, z 0.5..5.5] [x -83.2..-53.7, y 2.9..11.8, z 0.5..5.5]; 2 along y [x -84, y -12.5..1.7, z 0] [x -53, y -17.7..11.3, z 0])
+note[N0705] simulations: 1 check simulated after the build (1 pass, 0 fail); each says which tier answered it
+note[N0702] water: `leaf` fills with up to 38.53 ml in 1 basin(s), 38.53 ml stays after draining: basin 1 on `leaf.midrib.side`: 38.53 ml, 8.6 mm deep, lowest at (-16.6, 0, 3.4); overflows at (64.7, 10.6, 12) off the part near (-97.9, -6, 12) over `leaf.stem.side`; no drain: it holds it all (a drain hole at (-16.6, 0, 3.4) or a floor sloping to an edge empties it); most rain (100%) leaves over the edge near (-8.3, … [more: --detail N0702]
+
+problems
+error[E0520] leaf.lip: a fillet of 1.5 mm does not fit on the edge between stem.side and body.side: it would reach past the edge of stem.side near (-94.79, 3.23, 16.55)
+  --> design.weave:21:3
+   |  lip   = fillet body.top.edges, edges(stem, body.side), edges(stem, dish) 1.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet (smaller sizes tried (1.15, 0.75, 0.45) do not build either)
+   = kernel: fillet, blend-trace (reaches-past): stem.side (cylinder), body.side (spline); size 1.5; at (-94.792, 3.226, 16.548)
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:38:7
+   |  check looks("top: a pointed leaf with a short stem, a midrib and three pairs of side veins; side: a low dish")
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+end: 1 error, 1 warning; 5 checks pass; first error[E0520] leaf.lip; fix: use a smaller fillet (smaller sizes tried (1.15, 0.75, 0.45) do not build either); all of them, with fixes, under `problems` above
+problems: E0904 leaf.lip, E0904 leaf.lip2, W0553 (each with its fix under `problems` at the end)
+
+part leaf (porcelain, cast): 180.726 x 92.268 x 16 mm (x -98.726..82, y -44.51..47.759, z 0..16), 74,380.3 mm³, 28 faces, keeps 38.2 ml of water standing after a rinse (8.6 mm deep)
+  body    loft spline outline through 20 points to spline outline through 20 points (ruled) h16    +143,979 mm³  [x -100..82, y -44.51..47.76, z 0..16]
+  dish    loft spline outline through 16 points to spline outline through 16 points (ruled) h11 at …     −64,066.5 mm³  [x -58..70, y -37.53..40.76, z 5..16]
+  cove    fillet 4 on 1 edge                                    +148.2 mm³
+  foot    fillet 1 on 1 edge                                     −23.2 mm³
+  stem    sweep circle d20 along path of 2 points at …        −2,472.9 mm³  [x -98.73..-53.29, y -13.47..6.11, z 10.44..16]
+  lip     fillet                                            not built yet (see problems)
+  lip2    fillet                                            not built yet (see problems)
+  lip3    fillet 1 on 2 edges                                     −0.5 mm³
+  arch    cylinder d49 h60 at … along +y                      −2,373.9 mm³  [x -83.97..-53.03, y -18.32..11.89, z 0..5.5]
+  midrib  sweep circle d7 along spline path through 5 points at …        −398.4 mm³  [x -39.72..45.21, y -3.47..7.6, z 3.33..5]
+  vein1   sweep circle d7 along spline path through 3 points at …           −84 mm³  [x -35.65..-13.27, y -3.48..21.35, z 3.78..5]
+  vein2   sweep circle d7 along spline path through 3 points at …         −76.4 mm³  [x -35.39..-13.29, y -20..-1.25, z 3.77..5]
+  vein3   sweep circle d7 along spline path through 3 points at …         −75.5 mm³  [x -10.42..12.5, y 2.98..23.1, z 3.77..5]
+  vein4   sweep circle d7 along spline path through 3 points at …         −70.7 mm³  [x -10.03..12.46, y -16.45..-0.17, z 3.77..5]
+  vein5   sweep circle d7 along spline path through 3 points at …         −53.6 mm³  [x 13.52..32.93, y 4.95..19.52, z 3.77..5]
+--
+error[E0904] leaf.lip: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-98.73, -13.47, 16.00), where body.side and stem.side meet
+  --> t.weave:21:16
+   |  lip = fillet body.top.edges 1.5
+   |               ^^^^^^^^^^^^^^
+   = fix: that corner is where `body` and `stem` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): body.side (spline), stem.side (cylinder); at (-98.726, -13.472, 16)
+error[E0904] leaf.lip2: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-98.41, 2.54, 16.00), where body.side and body.top meet
+  --> t.weave:22:17
+   |  lip2 = fillet edges(stem, body.side) 0.8
+   |                ^^^^^^^^^^^^^^^^^^^^^^
+   = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): body.side (spline), body.top (plane); at (-98.407, 2.54, 16)
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> t.weave:40:7
+   |  check looks("top: a pointed leaf with a short stem, a midrib and three pairs of side veins; side: a low dish")
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+--
+end: 2 errors, 1 warning; 5 checks pass; first error[E0904] leaf.lip; fix: that corner is where `body` and `stem` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edg…; all of them, with fixes, under `problems` above

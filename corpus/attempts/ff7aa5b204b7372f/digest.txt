@@ -1,0 +1,50 @@
+leaf_spoon_rest: Leaf-shaped spoon rest: the spoon's head lies in the leaf, its handle in the stem
+built in 6120 ms, 1 part, 1 error, 2 warnings; 2 of 5 checks FAILED; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 leaf.cove, W0524 leaf.soft, W0553 (each with its fix under `problems` at the end)
+
+part leaf (porcelain, cast): 180.605 x 92.238 x 16 mm (x -98.605..82, y -44.516..47.722, z 0..16), 79,257.8 mm³, 34 faces, keeps 36.5 ml of water standing after a rinse (8.1 mm deep)
+  body    loft spline outline through 20 points to spline outline through 20 points (ruled) h16    +148,137 mm³  [x -100..82, y -44.52..47.72, z 0..16]
+  dish    loft spline outline through 16 points to spline outline through 16 points (ruled) h11 at …     −65,295.5 mm³  [x -59..71, y -38.07..41.21, z 5..16]
+  cove    fillet                                            FAILED (see problems)
+  stem    sweep circle d20 along path of 2 points at …        −2,762.4 mm³  [x -98.61..-54.2, y -13.8..6.28, z 10..16]
+  midrib  sweep circle d7 along spline path through 5 points at …        −408.1 mm³  [x -43.15..50.26, y -3.64..7.72, z 3.39..5]
+  vein1   sweep circle d7 along spline path through 3 points at …         −82.1 mm³  [x -35.65..-13.27, y -3.23..21.35, z 3.78..5]
+  vein2   sweep circle d7 along spline path through 3 points at …           −75 mm³  [x -35.39..-13.29, y -20..-1.27, z 3.77..5]
+  vein3   sweep circle d7 along spline path through 3 points at …         −75.7 mm³  [x -10.47..12.5, y 2.89..23.1, z 3.77..5]
+  vein4   sweep circle d7 along spline path through 3 points at …           −71 mm³  [x -10.09..12.46, y -16.45..-0.11, z 3.77..5]
+  vein5   sweep circle d7 along spline path through 3 points at …         −54.2 mm³  [x 13.47..32.93, y 4.8..19.52, z 3.77..5]
+  vein6   sweep circle d7 along spline path through 3 points at …         −52.3 mm³  [x 13.91..32.89, y -9.32..2.77, z 3.76..5]
+  soft    fillet 1.5 on outside: 34 edges, 28 left sharp          −3.1 mm³
+
+checks
+  pass  single_solid(leaf)  [C0101]
+  FAIL  min_wall(leaf) >= 3  (min_wall(leaf) is 2.273 mm, between `body.side` and `stem.side` near (-94.2, 4, 15.1))  [C0201]
+  pass  water_held(leaf) >= 25 ml  (water_held(leaf) is 36525 mm³ (36.5 ml), up to 8.1 mm deep, within x -91.2..67.9, y -34.8..37.4, z 3.4..11.5)  [C0211]
+  pass  keeps_shape(leaf, in: dishwasher)  (`leaf` (Porcelain, unloaded) at 70 °C in a dishwasher's hot cycle: PASS, 930 °C below its highest temperature it is used at (1000 °C) [tier: reduced (heat-deflection table)])  [C0401]
+  FAIL  makeable(leaf)  (`leaf`, cast: a wall 2.27 mm thick at `body.side`: under 3 mm Porcelain does not fill; 13.1 mm thick at `dish.side`, `stem.side`, `body.bottom` and 1 more, where most of it is 5 mm: it cools last, and sinks or holds voids)  [C0109]
+  look  looks("top: a pointed leaf with a short stem, a midrib and three pairs of side veins; side: a low dish")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+note[N0112] outline: `leaf` front fills 100% of its hull, 11.50 wide per tall, no notches, 0 holes; right fills 99% of its hull, 5.75 wide per tall, no notches, 0 holes; top fills 93% of its hull, 1.96 wide per tall, 2 notches (top-left 3% of the hull, 27% deep; bottom-left 2% of the hull, 19% deep), 0 holes. The outline is what reads at a glance: compare it with the look (`ploceus render --style silhouette` draws … [more: --detail N0112]
+note[N0111] sharp outside edges running into the rounds on `leaf`: 12 (12 curved within [x -35.6..50.3, y -20..23.1, z 3.8..5])
+note[N0705] simulations: 1 check simulated after the build (1 pass, 0 fail); each says which tier answered it
+note[N0702] water: `leaf` fills with up to 36.75 ml in 1 basin(s), 36.75 ml stays after draining: basin 1 on `leaf.midrib.side`: 36.75 ml, 8.1 mm deep, lowest at (-16.5, 0, 3.4); overflows at (40.7, 25.6, 11.5) off the part near (-97.8, -6, 11.5) over `leaf.stem.side`; no drain: it holds it all (a drain hole at (-16.5, 0, 3.4) or a floor sloping to an edge empties it); most rain (100%) leaves over the edge near … [more: --detail N0702]
+
+problems
+error[E0520] leaf.cove: a fillet of 4 mm does not fit on the edge between dish.bottom and dish.side: no ball fits near (63.98, 6.57, 5.00)
+  --> design.weave:17:3
+   |  cove  = fillet dish.bottom.edges 4
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet
+   = kernel: fillet, blend-trace; size 4
+warning[W0524] leaf.soft: 28 outside edges left sharp (the longest 410 mm): 1 between body.side and body.top (no room: body.bottom is narrower than the fillet there), 410 mm long, near (82, 7.1, 16); 1 between body.side and body.bottom (no room: body.bottom is narrower than the fillet there), 394 mm long, near (76.9, 7.3, 0); 1 between body.top and dish.side (no room: body.bottom is narrower than the fillet there), 302 mm long, near (71, 6.6, 16); 7 between dish.bottom and midrib.side (not tried
+  --> design.weave:27:3
+   |  soft  = fillet outside 1.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a face under 0.5 mm wide is a sliver, left where a feature overhangs or almost lines up with another face (it sticks past a rounded corner, or sits a hair off flush): move that feature to line up exactly or to sit well inside, and the round fits; edges not tried in the time budget are not refused, only not reached: round them in a line of their own after this one (`fillet edges(body.side, grip) 1` with the two faces or features named there; a pattern copy's face listed as `grip.side[2]
+   = may only come from `leaf.cove` failing: fix that first, then look at this again
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:35:7
+   |  check looks("top: a pointed leaf with a short stem, a midrib and three pairs of side veins; side: a low dish")
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+end: 1 error, 2 warnings; 2 of 5 checks FAILED; first error[E0520] leaf.cove; fix: use a smaller fillet; all of them, with fixes, under `problems` above

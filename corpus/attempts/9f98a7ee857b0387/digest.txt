@@ -1,0 +1,67 @@
+built in 623 ms, 3 parts, 1 error, 0 warnings; 8 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 foot1.soft (each with its fix under `problems` at the end)
+  pass  safety_factor(foot1) >= 2  (safety_factor(foot1) is 4.33 (against PETG yield 43.5 MPa in the peak's direction; peak 10 MPa at (-350, -73.2, 16), on `body.side(10)`) in case toe [FEA: 15,342 quadratic tets, from the cache; it is held in part by something that only pushes (`rests`)]; assumes … [more: --detail all]
+  pass  deflection(foot1, case: toe) <= 2 mm  (deflection(foot1, case: toe) is 1.44 mm at (-350, -125, 0) in case toe [FEA: 15,342 quadratic tets, from the cache; it is held in part by something that only pushes (`rests`)]; assumes 5 walls (2.25 mm) and 4 top and bottom layers (0.8 mm) round 40% infill)  [C0301]
+  pass  single_solid(foot1, foot2)  [C0101]
+  pass  min_wall(foot1, foot2) >= 1.6  (min_wall(foot1, foot2) is 10 mm in `foot1` (thinnest of 2 parts; `foot2` 10 mm), between `channels.bore[1]` and `channels.bore[2]` near (-350, 0, 23.3))  [C0201]
+  pass  fits_bed(foot1, bed: size(256, 256, 256))  [C0102]
+  pass  height(foot1) == height  (height(foot1) is 60 mm)  [C0206]
+  pass  depth(foot1) == length  (depth(foot1) is 250 mm)  [C0205]
+  pass  tip_angle(foot1, with: …) >= 10 deg  (tip_angle(foot1, with: …) is 21.9 deg)  [C0210]
+note[N0305] stability: `foot2` with `tv` on it falls over as it stands (its centre of mass is past the edge of its footprint near x 334, y 0). A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower
+note[N0201] hardware: 2x M4x35 socket head screw at `foot1.holes`: 35 mm long from under the head; thread 10 mm into `tv`
+note[N0201] hardware: 2x M4x35 socket head screw at `foot2.holes`: 35 mm long from under the head; thread 10 mm into `tv`
+note[N0604] print: `foot1` lies on its -z side as modelled: 32 x 250 x 60 mm, 7844.9 mm² on the bed; needs no support; bridges `channels.floor[1]` 9.9 mm, `channels.floor[2]` 9.9 mm (within the 15 mm it spans); the load path from `foot1.body.side(+z)` to `foot1.body.side(-z)` crosses the layers, where a printed part is about hal
+note[N0604] print: `foot2` lies on its -z side as modelled: 32 x 250 x 60 mm, 7844.9 mm² on the bed; needs no support; bridges `channels.floor[1]` 9.9 mm, `channels.floor[2]` 9.9 mm (within the 15 mm it spans)
+note[N0602] material: `foot1` PETG 281.3 g solid, about 155.6 g printed, 50.93 m of filament; `foot2` PETG 281.3 g solid, about 155.6 g printed, 50.93 m of filament; in all PETG 311.2 g, 101.86 m (printed with 5 walls, 4 top and bottom layers and 40% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no prin
+note[N0600] structural: `foot1` case shove, FEA: 12,089 quadratic tets, from the cache: deflection 0.103 mm at (-366, 125, 0) toward (0.962, 0.099, -0.255); stress 0.57 MPa at (-334, -22, 57); safety factor 52.7 against PETG yield 30 MPa in the peak's direction; pulls its layers apart at 0.151 MPa near (-366, -36.9, 36.5); note:
+problems
+error[E0904] foot1.soft: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-366.00, 22.00, 54.00), where body.side(3) and body.side(7) meet
+end: 1 error, 0 warnings; 8 checks pass; first error[E0904] foot1.soft; fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp (smaller sizes tried (1.15, 0…; all of them, with fixes, under `problems` above
+design tv_feet "Pair of screw-on feet for a 42 inch, 9 kg TV"
+
+param length = 250 in 200..250 @user        // front to back
+param height = 60 in 50..80 @user           // table to underside of TV
+param pitch = 20 in 15..30 @user            // between the two M4 screws, front to back
+param channel = 35 in 20..48 @user          // how far the screw heads sit up inside the foot
+param width = 32 in 26..45                  // across the foot
+param bore = 10 in 9..11                    // channel: M4 washer (9 mm) and hex key
+param span = 700 in 300..900                // between the feet; only for the picture and the tipping check
+let seat = height - channel                 // plastic each screw clamps
+let post = pitch + 24                       // front to back at the TV
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG, infill: 40, walls: 5 }
+
+// 9 kg stand-in, solid at PLA density so its weight is right
+part tv reference material PLA {
+  housing = box(800, 30, h: 58) at {x: 0, y: 5, z: height}
+  panel = add box(950, 11, h: 560) at {x: 0, y: -15.5, z: height}
+  threads = cut hole(M4 tap, depth: 14) on housing.bottom at [for i in [-1, 1], j in [-1, 1]: {x: i*span/2, y: j*pitch/2}]
+}
+
+for i in 1..2 {
+  part foot[i] material PETG color "#26282b" {
+    body = polygon([-length/2, 0], [length/2, 0], [length/2, 5], spline([length/2 - 4, 9], [length/2 - 45, 15], [post/2 + 22, 30]), [post/2, height - 6], [post/2, height], [-post/2, height], [-post/2, height - 6], spline([-post/2 - 22, 30], [-length/2 + 45, 15], [-length/2 + 4, 9]), [-length/2, 5], h: width) at {x: (2*i - 3)*span/2 - width/2, y: 0, z: 0} along +x
+    channels = cut hole(d: bore, depth: channel) on body.side(-z) at [for j in [-1, 1]: {x: (2*i - 3)*span/2, y: j*pitch/2}]
+    holes = cut hole(M4 clearance) on channels.floor at [for j in [-1, 1]: {x: (2*i - 3)*span/2, y: j*pitch/2}] through
+    soft = chamfer body.side(+x).edges, body.side(-x).edges 1.5
+  }
+  hardware M4x35 socket head screw x2 at foot[i].holes "foot to TV"
+}
+
+// Worst cases: the whole TV (9 kg) on one toe of one foot as it starts to tip,
+// and a 50 N sideways shove taken by one foot. The screws hold it to the TV.
+fixed foot[1].channels.floor
+rests foot[1].body.side(+z)
+loadcase toe { load 90 N on foot[1].body.side(-z) toward +z within y -125..-105 }
+loadcase shove { load 50 N on foot[1].body.side(-z) toward +x }
+check safety_factor(foot[1]) >= 2
+check deflection(foot[1], case: toe) <= 2 mm
+
+check single_solid(foot[1], foot[2])
+check min_wall(foot[1], foot[2]) >= 1.6
+check fits_bed(foot[1], bed: size(256, 256, 256))
+check height(foot[1]) == height
+check depth(foot[1]) == length
+check tip_angle(foot[1], with: [foot[2], tv]) >= 10 deg

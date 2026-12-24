@@ -1,0 +1,53 @@
+leaf_spoon_rest: Leaf-shaped spoon rest: the spoon's head lies in the leaf, its handle in the stem
+built in 13 ms, 1 part, 1 error, 1 warning; 2 of 5 checks FAILED, 3 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 leaf.body, W0599 (each with its fix under `problems` at the end)
+
+part leaf (porcelain, cast): nothing built
+  body    spline outline through 20 points h16              FAILED (see problems)
+  dish    spline outline through 16 points h11              skipped: uses `body`, which failed
+  cove    fillet                                            skipped: uses `body`, which failed
+  stem    sweep circle d20 along path of 2 points           skipped: uses `body`, which failed
+  midrib  sweep circle d7 along spline path through 5 points  skipped: uses `body`, which failed
+  vein1   sweep circle d7 along spline path through 3 points  skipped: uses `body`, which failed
+  vein2   sweep circle d7 along spline path through 3 points  skipped: uses `body`, which failed
+  vein3   sweep circle d7 along spline path through 3 points  skipped: uses `body`, which failed
+  vein4   sweep circle d7 along spline path through 3 points  skipped: uses `body`, which failed
+  vein5   sweep circle d7 along spline path through 3 points  skipped: uses `body`, which failed
+  vein6   sweep circle d7 along spline path through 3 points  skipped: uses `body`, which failed
+  soft    fillet                                            skipped: uses `body`, which failed
+
+checks
+  FAIL  single_solid(leaf)  (leaf has 0 solids)  [C0101]
+  skip  min_wall(leaf) >= 3  (`leaf` did not build)  [C0201]
+  skip  water_held(leaf) >= 25 ml  (`leaf` did not build)  [C0211]
+  skip  keeps_shape(leaf, in: dishwasher)  (`leaf` did not build)  [C0401]
+  FAIL  makeable(leaf)  (`leaf` did not build)  [C0109]
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `keeps_shape(leaf, in: dishwasher)`; each says which tier answered it
+
+problems
+error[E0520] leaf.body: the draft is too steep for this outline: a tight bend of the spline closes up
+  --> design.weave:12:3
+   |  body  = spline([-100, -6.0], [-96, -16.4], [-80, -18.6], [-64, -21.0], [-48, -33.7], [-25, -43.5], [0, -43.3], [28, -33.2], [54, -16.6], [74, -1.5], [82, 7.0], [74, 15.5], [54, 29.4], [28, 42.8], [0, 47.7], [-25, 42.5], [-48, 28.3], [-64, 13.0], [-80, 8.4], [-96, 4.6], h: height) at {x: 0, y: 0, z: height} along -z draft 20
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller draft angle or a shorter feature, or ease the bend
+   = downstream: skipped `leaf.dish`, `leaf.cove`, `leaf.stem`, `leaf.midrib`, `leaf.vein1`, `leaf.vein2`, `leaf.vein3`, `leaf.vein4` and 3 more; 3 checks not run (`min_wall(leaf) >= 3`, `water_held(leaf) >= 25 ml`, `keeps_shape(leaf, in: dishwasher)`); everything else was built, so fixing this line is the whole fix for them
+warning[W0599] the requirements ask for a look ("Leaf-shaped spoon rest: the spoon's head lies in the leaf, its handle in the ste": "-shaped"), but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:1:1
+   |  design leaf_spoon_rest "Leaf-shaped spoon rest: the spoon's head lies in the leaf, its handle in the stem"
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {`)
+end: 1 error, 1 warning; 2 of 5 checks FAILED; 3 checks NOT RUN (`skip` under `checks` says why); first error[E0520] leaf.body; fix: use a smaller draft angle or a shorter feature, or ease the bend; all of them, with fixes, under `problems` above
+leaf_spoon_rest: Leaf-shaped spoon rest: the spoon's head lies in the leaf, its handle in the stem
+built in 13 ms, 1 part, 1 error, 1 warning; 2 of 5 checks FAILED, 3 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  single_solid(leaf)  (leaf has 0 solids)  [C0101]
+  FAIL  makeable(leaf)  (`leaf` did not build)  [C0109]
+error[E0520] leaf.body: the draft is too steep for this outline: a tight bend of the spline closes up
+  --> design.weave:12:3
+   |  body  = spline([-100, -6.0], [-96, -16.4], [-80, -18.6], [-64, -21.0], [-48, -33.7], [-25, -43.5], [0, -43.3], [28, -33.2], [54, -16.6], [74, -1.5], [82, 7.0], [74, 15.5], [54, 29.4], [28, 42.8], [0, 47.7], [-25, 42.5], [-48, 28.3], [-64, 13.0], [-80, 8.4], [-96, 4.6], h: height) at {x: 0, y: 0, z: height} along -z draft 20
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller draft angle or a shorter feature, or ease the bend
+   = downstream: skipped `leaf.dish`, `leaf.cove`, `leaf.stem`, `leaf.midrib`, `leaf.vein1`, `leaf.vein2`, `leaf.vein3`, `leaf.vein4` and 3 more; 3 checks not run (`min_wall(leaf) >= 3`, `water_held(leaf) >= 25 ml`, `keeps_shape(leaf, in: dishwasher)`); everything else was built, so fixing this line is the whole fix for them
+warning[W0599] the requirements ask for a look ("Leaf-shaped spoon rest: the spoon's head lies in the leaf, its handle in the ste": "-shaped"), but no `check looks(…)` says what it is, so nothing holds the design to it
+nothing to render

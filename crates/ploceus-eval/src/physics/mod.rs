@@ -775,7 +775,7 @@ fn answer(cx: &Cx, e: &Expr, text: String) -> CheckReport {
                     CheckReport { text, pass: Some(b), detail: shown, look: None }
                 }
                 Ok(_) => CheckReport { text, pass: None, detail: "a check compares with <, <=, >, >= or ==".into(), look: None },
-                Err(_) => CheckReport { text, pass: None, detail: format!("{shown}; compare it with {dim}"), look: None },
+                Err(_) => CheckReport { text, pass: None, detail: format!("{shown}; {}", crate::expr::unread_limit(cx.ev, rhs, dim)), look: None },
             }
         }
     }

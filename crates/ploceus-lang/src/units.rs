@@ -223,17 +223,24 @@ fn base(word: &str) -> Option<(f64, Dim)> {
         "cm" => (10.0, Dim::LENGTH),
         "m" => (1000.0, Dim::LENGTH),
         "inch" => (25.4, Dim::LENGTH),
+        "ft" => (304.8, Dim::LENGTH),
         "deg" => (PI / 180.0, Dim::ANGLE),
         "rad" => (1.0, Dim::ANGLE),
         "ml" => (1000.0, Dim::VOLUME),
         "g" => (1e-6, Dim::MASS),
         "kg" => (1e-3, Dim::MASS),
+        // (A pound is a mass, as a kilogram is: as a load, each is what it weighs.)
+        "lb" => (0.45359237e-3, Dim::MASS),
+        "oz" => (28.349523125e-6, Dim::MASS),
+        "lbf" => (4.4482216152605, Dim::FORCE),
         "N" => (1.0, Dim::FORCE),
         "kN" => (1000.0, Dim::FORCE),
         "Pa" => (1e-6, Dim::PRESSURE),
         "kPa" => (1e-3, Dim::PRESSURE),
         "MPa" => (1.0, Dim::PRESSURE),
         "GPa" => (1000.0, Dim::PRESSURE),
+        "psi" => (6.894757293168361e-3, Dim::PRESSURE),
+        "ksi" => (6.894757293168361, Dim::PRESSURE),
         "J" => (1000.0, Dim::ENERGY),
         "W" => (1000.0, Dim::POWER),
         "kW" => (1e6, Dim::POWER),
@@ -277,12 +284,12 @@ pub fn is_unit(word: &str) -> bool {
 
 /// Whether `word` can start a unit after a number (the lexer reads compounds from here).
 pub fn is_unit_word(word: &str) -> bool {
-    word == "degC" || (word != "1" && powered(word).is_some())
+    matches!(word, "degC" | "degF") || (word != "1" && powered(word).is_some())
 }
 
 /// (scale to internal units, dimension) of a unit, for units without an offset.
 pub fn unit(word: &str) -> Option<(f64, Dim)> {
-    if word == "degC" {
+    if matches!(word, "degC" | "degF") {
         return None;
     }
     let mut k = 1.0;
@@ -313,6 +320,9 @@ pub fn unit(word: &str) -> Option<(f64, Dim)> {
 pub fn quantity(value: f64, word: &str) -> Option<(f64, Dim)> {
     if word == "degC" {
         return Some((value + ZERO_C, Dim::TEMPERATURE));
+    }
+    if word == "degF" {
+        return Some(((value - 32.0) / 1.8 + ZERO_C, Dim::TEMPERATURE));
     }
     let (k, d) = unit(word)?;
     Some((value * k, d))

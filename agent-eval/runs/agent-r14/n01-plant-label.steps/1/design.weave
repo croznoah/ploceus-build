@@ -1,0 +1,38 @@
+design herb_labels "five push-in plant labels for an outdoor herb bed"
+
+param head_w  = 80 in 70..110      // sign width
+param head_h  = 28 in 22..40       // sign height
+param t       = 4 in 3..6          // thickness of sign and stake
+param stake_w = 14 in 10..20       // stake width at the sign
+param stake_l = 110 in 80..160     // tip to underside of sign
+param buried  = 70 in 50..100      // how deep it is pushed in
+param letter  = 14 in 10..18       // letter size
+param raise   = 1 in 0.6..1.6      // letters stand proud by this
+param pitch   = 90 in 80..130      // spacing in the row
+
+let top_z = stake_l + head_h
+let outline = polygon(
+  [-1.5, 0], [1.5, 0], [stake_w/2, 28], [stake_w/2, stake_l, r: 5],
+  [head_w/2, stake_l, r: 5], [head_w/2, top_z, r: 5],
+  [-head_w/2, top_z, r: 5], [-head_w/2, stake_l, r: 5],
+  [-stake_w/2, stake_l, r: 5], [-stake_w/2, 28])
+
+for i, herb in ["Basil", "Thyme", "Mint", "Sage", "Parsley"] {
+  part label[i] material ASA print: +y color "#3f6b45" {
+    body = outline(h: t) at {x: (i - 3)*pitch, y: 0, z: 0} along -y
+    name = add text(herb, size: letter, h: raise, bold: true) on body.top at {x: (i - 3)*pitch, z: stake_l + head_h/2 + 0.15*letter}  // lifted so the tails of y, g and p clear the edge
+    ease = chamfer edges(body.top, body) 0.6
+  }
+}
+
+// a knock or a tug on the sign while the stake is held by the soil
+fixed label[5].body.top within z 0..buried
+fixed label[5].body.bottom within z 0..buried
+load 10 N on label[5].body.bottom within z stake_l..top_z
+check safety_factor(label[5]) >= 2
+
+for i in 1..5 {
+  check single_solid(label[i])
+  check min_wall(label[i]) >= 1.2
+  check fits_bed(label[i], bed: size(220, 220, 250))
+}

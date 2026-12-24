@@ -7,7 +7,7 @@ use crate::lexer::{SAME_LINE, Tok, Token, lex};
 
 /// Words that start a clause after a feature's shape.
 pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with", "follows", "ratio", "continuity", "wrap", "between"];
-const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "catalog", "sketch", "assembly", "check", "require", "hardware", "weld", "datum", "tolerance", "finish", "accept", "printer", "variant", "load", "pressure", "torque", "fixed", "rests", "gravity", "loadcase", "heat", "ambient", "fan", "mounted", "material"];
+const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "catalog", "sketch", "assembly", "check", "require", "hardware", "weld", "datum", "tolerance", "finish", "accept", "printer", "variant", "load", "pressure", "torque", "fixed", "rests", "gravity", "loadcase", "heat", "ambient", "fan", "mounted", "drawing", "material"];
 /// The fields of a `catalog` besides its table.
 pub const CATALOG_FIELDS: &[&str] = &["kind", "words", "group", "hole", "depth", "fit", "hex", "cutout", "corner", "sits", "look", "usual", "example", "note"];
 /// Words after a load line's value: where it acts and which way.
@@ -52,7 +52,7 @@ pub fn parse_knowing(src: &str, base: u32, there: &Elsewhere) -> (File, Vec<Diag
             return (File { items: vec![] }, vec![d]);
         }
     };
-    let mut p = Parser { src: src.to_string(), base, t: tokens, pos: 0, depth: 0, stmt_indent: 0, lets: vec![], diags: vec![], in_assembly: false, part_name: String::new(), accepts: vec![] };
+    let mut p = Parser { src: src.to_string(), base, t: tokens, pos: 0, depth: 0, stmt_indent: 0, lets: vec![], diags: vec![], in_assembly: false, in_hardware: false, part_name: String::new(), accepts: vec![] };
     let mut items = p.file();
     items.append(&mut p.accepts);
     (File { items: values_first(items) }, p.diags)
@@ -206,6 +206,8 @@ struct Parser {
     diags: Vec<Diag>,
     /// Inside an `assembly` block: its own clause words count too (`ASSEMBLY_WORDS`).
     in_assembly: bool,
+    /// In a `hardware` line, where `washer:` is a clause.
+    in_hardware: bool,
     /// The part whose features are being read (for fix lines that name it).
     part_name: String,
     /// `accept` lines written inside parts: lines of the design, naming the part.
@@ -463,6 +465,15 @@ impl Parser {
                 Item::Loads { case: None, span: line.span, lines: vec![line] }
             }
             "loadcase" => self.load_case()?,
+            // `drawing inch`: what its drawings and flat patterns are written in.
+            "drawing" => {
+                let kw = self.ident("drawing")?;
+                if self.is_word("in") {
+                    self.bump();
+                }
+                let unit = self.ident("`inch` or `mm`: `drawing inch`")?;
+                Item::Settings { kind: kw, name: Some(unit), fields: Vec::new(), span: start.to(self.prev_span()) }
+            }
             // `mounted on wall`: nothing stands on a table.
             "mounted" => {
                 let kw = self.ident("mounted")?;
@@ -1084,7 +1095,9 @@ impl Parser {
                 let mut d = Diag::error("E0106", format!("`{w}` is not a clause"), span);
                 // Sizes go inside the shape's parentheses, not after it.
                 const SIZES: &[&str] = &["depth", "h", "height", "d", "r", "w", "t", "thickness", "width", "length"];
-                d = if w == "around" {
+                d = if self.in_hardware && (w.contains("nut") || matches!(w.as_str(), "lock" | "nylock" | "nyloc")) {
+                    d.fix("a nut on the bolt's end is `nut: lock` (or `plain`, `thin`, `flange`, `wing`, `cap`), its size the bolt's; a nut in a pocket is named by the pocket, `nut: base.traps`")
+                } else if w == "around" {
                     d.fix("copies turned about an axis are written `repeat 6 around z` (6 in all, about the part's z axis); on a round face, `on hub.side at around(6)`")
                 } else if matches!(w.as_str(), "rotate" | "rotated" | "rotation" | "angle" | "turn" | "turned") {
                     d.fix("turned about the way it faces it is `spin 90`; leaned over it is `tilt 20 toward +x`")
@@ -1143,7 +1156,7 @@ impl Parser {
     }
 
     fn is_clause_word(&self, w: &str) -> bool {
-        CLAUSE_WORDS.contains(&w) || (self.in_assembly && ASSEMBLY_WORDS.contains(&w))
+        CLAUSE_WORDS.contains(&w) || (self.in_assembly && ASSEMBLY_WORDS.contains(&w)) || (self.in_hardware && matches!(w, "washer" | "washers" | "depth"))
     }
 
     fn at_clause_word(&mut self) -> bool {
@@ -1674,10 +1687,18 @@ impl Parser {
         }
         let Some(count) = count else {
             let here = describe(self.peek());
+            // `M4x{grip}`: a size is one that is sold.
+            if self.is_sym("{") && words.last().is_some_and(|w| w.ends_with(['x', 'X'])) {
+                return Err(Diag::error("E0107", format!("a size like `{}…` is written in figures: hardware comes in the sizes it is sold in, not worked out from a param", words.last().map_or("", |w| w.as_str())), start.to(self.prev_span()))
+                    .fix("write the length, `hardware M4x20 socket head screw x4 at lid.screws`: the build says when it is too short or too long, and names the length that fits. A count can come from a param: `x{n}`"));
+            }
             return Err(Diag::error("E0107", format!("hardware needs a count like `x4` after its words, before {here}"), start.to(self.prev_span()))
                 .fix("the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`; a count from a param is `x{n}`"));
         };
-        let mut clauses = self.clauses()?;
+        self.in_hardware = true;
+        let clauses = self.clauses();
+        self.in_hardware = false;
+        let mut clauses = clauses?;
         clauses.extend(sum);
         let note = self.opt_str();
         Ok(Item::Hardware { words, custom: is_custom, count, clauses, note, span: start.to(self.prev_span()) })
@@ -1737,7 +1758,23 @@ impl Parser {
                 _ => return Ok(lhs),
             };
             self.bump();
-            let rhs = self.unary()?;
+            let mut rhs = self.unary()?;
+            // `3/8 inch` is a fraction of an inch, as it is said, not 3 for every 8 inches.
+            if op == BinOp::Div
+                && let ExprKind::Num { value, unit } = &mut rhs.kind
+                && value.fract() == 0.0
+                && unit.as_deref().is_some_and(|u| matches!(u, "inch" | "ft"))
+            {
+                let over = match &mut lhs.kind {
+                    ExprKind::Binary { op: BinOp::Mul, rhs, .. } => &mut rhs.kind,
+                    k => k,
+                };
+                if let ExprKind::Num { value: v, unit: none @ None } = over
+                    && v.fract() == 0.0
+                {
+                    *none = unit.take();
+                }
+            }
             let span = lhs.span.to(rhs.span);
             lhs = Expr { kind: ExprKind::Binary { op, lhs: Box::new(lhs), rhs: Box::new(rhs) }, span };
         }

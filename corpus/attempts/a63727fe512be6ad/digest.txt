@@ -1,0 +1,80 @@
+gps_dive_case: O-ring sealed case for a 60 x 40 x 18 mm GPS logger, 2 m under water
+built in 199 ms, 4 parts, 1 error, 0 warnings; 7 checks pass, 4 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 pressure (each with its fix under `problems` at the end)
+
+part logger (reference): 60 x 40 x 18 mm (x -30..30, y -20..20, z 4..22), 43,200 mm³, 6 faces
+  unit  box 60x40x18 at …       +43,200 mm³  [x -30..30, y -20..20, z 4..22]
+
+part body (PETG): 93 x 73 x 23 mm (x -46.5..46.5, y -36.5..36.5, z 0..23), 89,328.8 mm³, 73 faces
+  base     rounded_box 93x73x23 r11                            +153,758 mm³  [x -46.5..46.5, y -36.5..36.5, z 0..23]
+  under    chamfer 9 on 8 edges                               −11,917.8 mm³
+  groove   rounded_box 76x56x2.31 r13 at …                     −9,496.2 mm³  [x -38..38, y -28..28, z 20.69..23]
+  island   rounded_box 68x48x2.31 r9 at …                      +7,379.2 mm³  [x -34..34, y -24..24, z 20.69..23]
+  cavity   rounded_box 62x42x19 r3 at …                       −49,329.2 mm³  [x -31..31, y -21..21, z 4..23]
+  inserts  hole d4 (Heat-set insert M3x5.7) on base.top x10    −1,005.3 mm³  [x -44..44, y -34..34, z 15..23]
+  pry      box 10x5x1.2 x2                                          −60 mm³  [x -5..5, y -36.5..36.5, z 21.8..23]
+
+part seal (reference): 74.12 x 54.12 x 2.31 mm (x -37.06..37.06, y -27.06..27.06, z 20.69..23), 1,598.6 mm³, 18 faces, 1 hole or loop through
+  (2 features built; --detail seal lists them)
+
+part lid (PETG): 93 x 73 x 7 mm (x -46.5..46.5, y -36.5..36.5, z 23..30), 46,004.9 mm³, 28 faces, 10 holes or loops through
+  plate   rounded_box 93x73x7 r11 at …                       +46,795.9 mm³  [x -46.5..46.5, y -36.5..36.5, z 23..30]
+  screws  hole d3.4 (M3 clearance) on plate.top through x10      −635.5 mm³  [x -43.7..43.7, y -33.7..33.7, z 23..30]
+  soft_e  chamfer 1 on 8 edges                                  −155.5 mm³
+
+checks
+  pass  single_solid(body, lid)  [C0101]
+  pass  min_wall(body) >= 1.6  (min_wall(body) is 1.763 mm, between `island.corner(+x-y)` and `cavity.corner(+x-y)` near (30.9, -20.5, 22.2))  [C0201]
+  pass  fits_bed(body, lid)  (on the 220 x 220 x 250 mm printer bed)  [C0102]
+  pass  assembles(logger, body)  (`logger` goes into place past `body` in 1 move: in from +z (19 mm along -z). (Out: out toward +z (clear after 19 mm); searched 1 poses in 0 ms))  [C0110]
+  pass  stretch >= 0  (stretch is 0.014 mm)  [C0001]
+  pass  stretch <= 0.03  (stretch is 0.014 mm)  [C0001]
+  pass  fill <= 0.85  (fill is 0.765)  [C0001]
+  skip  safety_factor(lid) >= 2  (it is not a clean beam, plate or pressure vessel (it is held by `lid.screws`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end); and FEA did not run: FEA would need about 147,932 tetrahedra for `lid` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: the small facets of `lid.screws.bore` and `lid.plate.corner(+x-y)` need elements about as small all along them; a larger radius there (wider facets), or a chamfer, meshes far coarser)  [C0303]
+  skip  safety_factor(body) >= 2  (nothing loads `body`: add what pushes on it and what holds it, `load 20 N at body.<feature>.top toward -z` and `fixed body.<feature>.<face>`)  [C0303]
+  skip  deflection(lid, case: ring_push) <= 0.15 mm  (it is not a clean beam, plate or pressure vessel (it is held by `lid.screws`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end); and FEA did not run: FEA would need about 147,932 tetrahedra for `lid` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: the small facets of `lid.screws.bore` and `lid.plate.corner(+x-y)` need elements about as small all along them; a larger radius there (wider facets), or a chamfer, meshes far coarser)  [C0301]
+  skip  deflection(body, case: water) <= 0.3 mm  (load case `water` does not both load and hold `body`)  [C0301]
+note[N0300] motion: `lid` slide along +z, 0..40 mm: moves freely, hits nothing; nothing stops it at 40 mm: it slides on past it, so it stays at an end only if something holds it there (a face it comes to rest against, a detent bump it clicks over, a snug pin; free play does not); past 0 mm it runs on 0.5 to 2 mm until `lid` meets `logger`
+note[N0201] hardware: 10x M3x5.7 heat set insert at `body.inserts`: the screws through `lid.screws` thread into them
+note[N0201] hardware: 10x M3x12 socket head screw at `lid.screws`: 12 mm long from under the head; held by an insert, 5 mm of it past the mouth of the insert in `body.inserts`
+note[N0201] hardware: 1x 68x3 o ring at `body.groove`
+note[N0202] bill of materials: make body (113.4 g PETG, 89.3 cm³), lid (58.4 g PETG, 46 cm³); buy 10x M3x5.7 heat set insert (inserts), 10x M3x12 socket head screw (lid screws, stainless A4), 68x3 o ring (seal, NBR or silicone, 50-70 Shore A); not made here (reference) logger, seal
+note[N0110] gaps between parts: `logger` touches `body` over x -30..30, y -20..20, z 4; `logger` to `lid` 1 mm at the closest, near (-30, -20, 22.5); `body` … [more: --detail N0110]
+note[N0604] print: `body` lies on its -z side as modelled: 93 x 73 x 23 mm, 4121.4 mm² on the bed; needs no support
+note[N0604] print: `lid` lies on its -z side as modelled: 93 x 73 x 7 mm, 6593.8 mm² on the bed; needs no support; the load paths from `lid.screws` to `lid.plate.bottom` run along the layers (the strong way)
+note[N0602] material: `body` PETG 113.4 g solid, about 113.4 g printed, 37.14 m of filament; `lid` PETG 58.4 g solid, about 58.4 g printed, 19.13 m of filament; in all PETG 171.9 g, 56.27 m (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `lid` case ring_push: not a clean beam, plate or pressure vessel (it is held by `lid.screws`, round or many-sided faces (holes, pins, a … [more: --detail N0600]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case ring_push: 4 loads, 2 supports; the loads add up to 700 N toward +z
+    force 210 N over lid.plate.bottom (240 mm², 1 face) toward +z on `lid`
+    force 210 N over lid.plate.bottom (240 mm², 1 face) toward +z on `lid`
+    force 140 N over lid.plate.bottom (160 mm², 1 face) toward +z on `lid`
+    force 140 N over lid.plate.bottom (160 mm², 1 face) toward +z on `lid`
+    fixed lid.screws on `lid` (747.7 mm², 1 face, facing several ways)
+    fixed body.inserts on `body` (1,131 mm², 20 faces, facing +z)
+  case water: 0 loads, 2 supports
+    fixed lid.screws on `lid` (747.7 mm², 1 face, facing several ways)
+    fixed body.inserts on `body` (1,131 mm², 20 faces, facing +z)
+
+problems
+error[E0641] one `pressure` line loads one part, and these faces are of two
+  --> design.weave:76:54
+   |  loadcase water { pressure 0.05 MPa on lid.plate.top, body.base.bottom }
+   |                                                       ^^^^^^^^^^^^^^^^
+   = fix: write a line for each part, with its share of the load
+summarised: the full digest is 8177 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 0 warnings; 7 checks pass; 4 checks NOT RUN (`skip` under `checks` says why); first error[E0641] pressure; fix: write a line for each part, with its share of the load; all of them, with fixes, under `problems` above
+gps_dive_case: O-ring sealed case for a 60 x 40 x 18 mm GPS logger, 2 m under water
+built in 194 ms, 4 parts, 1 error, 0 warnings; 7 checks pass, 4 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0641] one `pressure` line loads one part, and these faces are of two
+  --> design.weave:76:54
+   |  loadcase water { pressure 0.05 MPa on lid.plate.top, body.base.bottom }
+   |                                                       ^^^^^^^^^^^^^^^^
+   = fix: write a line for each part, with its share of the load
+wrote a.png (1 view, drawn on the CPU in 137 ms)
+wrote b.png (4 views, drawn on the CPU in 92 ms)
+wrote c.png (4 views, drawn on the CPU in 96 ms)

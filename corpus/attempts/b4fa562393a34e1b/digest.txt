@@ -1,0 +1,24 @@
+97:`printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }`, once per design (constants only). Walls under two nozzle lines warn (W0530), lettering thinner than that (W0600) or under one layer (W0602) warns, a made part larger than the bed warns (W0620, as it lies when printed, `print: -y` included), `fits_bed(part)` uses its bed, and parts with no `material` are made of its material. Without it the digest's `printer:` note says what was assumed (0.4 mm, 0.2 mm, 220 
+127:Every build solves them: a `structural:` note per loaded, held part and case gives deflection, peak stress and safety factor, which model answered (a beam, plate or pressure vessel found from the shape, in milliseconds; or FEA), its assumptions and the print orientation it read; a `stress concentration:` note or W0644 names a sharp inside corner where the section steps and the fillet that brings it down. Strength depends on how it is printed: `part hook material PETG print: -z { … }` says wh
+built in 1 ms, 0 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0108 color, E0101 then, E0101 } (each with its fix under `problems` at the end)
+
+problems
+error[E0108] `color` takes a filament colour or a hex colour in quotes
+  --> design.weave:73:26
+   |  part book[i] reference color shades[(i - 1) % 7 + 1] {
+   |                         ^^^^^
+   = fix: write it out, `part lid color "galaxy black" {` or `part lid color "#e8823a" {`: it cannot be worked out or picked from a list, so parts of different colours are written as parts of their own
+error[E0101] expected `then`, found `or`
+  --> design.weave:74:115
+   |  pages = box(book_t - 0.2, book_d, h: book_h) at {x: -half + (i - 0.5)*book_t, y: 0, z: if (i - 1)*book_t < tl or i*book_t > 2*half - tl then tongue_t else 0}
+   |                                                                                                                ^^
+   = fix: one value or the other is `if a > b then 4 else 2`, both always written; for more than two, another `if` after `else`
+error[E0101] expected an item (design, param, let, part, assembly, check, require, hardware), found `}`
+  --> design.weave:75:3
+   |  }
+   |  ^
+   = fix: nothing is open here: remove this `}`, or the earlier one that closed the block too soon
+end: 3 errors, 0 warnings; first error[E0108] color; fix: write it out, `part lid color "galaxy black" {` or `part lid color "#e8823a" {`: it cannot be worked out or picked from a list, so parts of different colours ar…; all of them, with fixes, under `problems` above
+nothing to render

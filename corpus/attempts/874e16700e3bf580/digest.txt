@@ -1,0 +1,50 @@
+Hex nut M10
+  size:      diameter 10, pitch 1.5, flats 16, height 8.4, corners 17.77 mm
+  source:    ISO 4032:2012 Tables 1 and 2, https://cdn.standards.iteh.ai/samples/61668/93b89b8502a943499386155c44018aaa/ISO-4032-2012.pdf
+  buy it:    hardware M10 hex nut x1 at part.hole
+  its pocket: cut hex(M10 hex nut) on body.top
+  model it:  part it reference { body = std.hex_nut("M10") }
+  it fills:  x -9.24..9.24, y -8..8, z 0..8.4, standing on the origin as it comes (`along` says where its +z goes)
+  features:  body (z 0..8.4), bore (z 0..8.4)
+  sizes:     M1.6, M2, M2.5, M3, M3.5, M4, M5, M6, M8, M10, M12, M14, M16, M18, M20
+136:check snap_strain(lid.clip) <= 0.02                 // a snap_hook as it passes its catch
+137-check hinge_strain(box.hinge, angle: 180 deg) <= 0.05
+138-check pullout(lid.screws) >= 200 N                  // the hardware line's screws or inserts
+139-check strip_torque(lid.screws) >= 0.5 N*m
+140-check bearing(strap.holes, load: 300 N, toward: +x) >= 2
+141-check assembly_safety(arm) >= 2                     // with the parts it is screwed to or lies on
+142-check spare_material(bracket) <= 0.3                // what carries nothing, and holes that take it away
+143-```
+144-
+145:Shaking by a motor, a fan or a ride (`natural_frequency`, `resonance_gap`, `shake_safety`), strength when hot (`heat_safety`) and arms or TPU that bend far (`flex_force`, `flex_strain`) are in `ploceus-sims`.
+146-
+147-Each says which tier answered. FEA runs when the part is not a clean beam, plate or vessel, or the fast answer is within 30% of the limit, and is cached (the next build with the same shape and loads is instant); a check it cannot answer quickly gets a finer run by itself. `fine: true` asks for up to 20 s. Small details too fine to solve (lettering, tiny rounds, screw holes, each under 2% of the part) are left out by the build itself, which says so. To choose them yourself: `check safety_factor(cage, ignore: [heads, label]) >= 2` solves the part as if those lines were not written (also `deflection`, `stress`, `buckling`, `creep`, `fatigue`; not `flex_` or heat checks). No simplified copy of the part is needed. A part held only by `rests` stands: it is solved as long as the loads press it down inside its feet, and the build says when they tip it over. When no solve answers, the check is skipped and says what hand formulas give ("at most 40"): that is not proof, so make the shape easier to mesh (fewer tiny faces, no slivers where shapes nearly line up) or say in your reply that it is not proven. A `rests` wall is as stiff as plastic 10 mm thick. A wall bracket is held by its screws and `rests` on the wall: `fixed` on its whole back would let the wall pull, which no wall does. A failed check carries a fix line.
+148-
+149-A mechanism's housing is loaded by what its parts push on it: the stop takes the hand's force, the pivot the hand's force and the stop's together (a lever pressed down with 30 N, 60 mm in front of its pivot, its tail held down by a stop 20 mm behind the pivot: the tail pushes the stop up with 30·60/20 = 90 N, and the pivot takes 30 + 90 = 120 N down).
+150-
+151-```
+152-fixed body.mount                                      // its screws
+153-rests body.back.side(+y)                              // the wall behind
+154-loadcase pressed { load 90 N on body.stop.bottom toward +z
+155-                   load 120 N on body.pivot.side toward -z }
+156-check safety_factor(body, case: pressed) >= 2
+157-```
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0101 (each with its fix under `problems` at the end)
+
+problems
+error[E0101] `part nut_ref[…]` is for a part made in a `for`
+  --> design.weave:29:13
+   |  part nut_ref[1] reference { body = box(1,1,h:1) at {x: 0, y: 6, z: 10} }
+   |              ^
+   = fix: inside `for i in 1..6 { … }` write `part nut_ref[i]`; a part of its own is `part nut_ref1`, and is `nut_ref1` wherever it is named
+end: 1 error, 0 warnings; first error[E0101] `part nut_ref[…]` is for a part made in a `for`; fix: inside `for i in 1..6 { … }` write `part nut_ref[i]`; a part of its own is `part nut_ref1`, and is `nut_ref1` wherever it is named; all of them, with fixes, under `problems` above
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0101] `part nut_ref[…]` is for a part made in a `for`
+  --> design.weave:29:13
+   |  part nut_ref[1] reference { body = box(1,1,h:1) at {x: 0, y: 6, z: 10} }
+   |              ^
+   = fix: inside `for i in 1..6 { … }` write `part nut_ref[i]`; a part of its own is `part nut_ref1`, and is `nut_ref1` wherever it is named
+nothing to render

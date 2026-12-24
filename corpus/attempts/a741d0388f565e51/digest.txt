@@ -1,0 +1,101 @@
+   |  check stays_upright(base, push: 3 N, at: 212 mm, with: [post, head, sheave, rod])
+  pass  gap(weight2, post2) >= 5  (gap(weight2, post2) is 9 mm at the closest, near (44.6, 22.5, 67), between `weight2.mass` and `post2.bar`)  [C0202]
+  pass  safety_factor(post2) >= 2  (safety_factor(post2) is 5.69 (against PLA yield 48.6 MPa in the peak's direction; peak 8.55 MPa at (33.3, 27.6, 47.8), where `tick4.side(+y)` meets `tick4.floor`) in case lean [FEA: 94,213 quadratic tets, 2836 ms; fine FEA: the quick one could not answer]; … [more: --detail all]
+  skip  stays_upright(base, push: 3 N, at: 212 mm, with: …)  (no part `post`: did you mean `post1`?)  [C0410]
+end: 3 errors, 4 warnings; 10 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0206] post; fix: did you mean `posts` (not tried in time, so build it to check)?; all of them, with fixes, under `problems` above
+error[E0206] unknown name `post`
+error[E0206] unknown name `rod`
+error[E0206] unknown name `sheave`
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `stays_upright(base, push: 3 N, at: 212 mm, with: …)`; each says which tier answered it
+problems: E0206 post, E0206 sheave, E0206 rod, W0600 post1.num2, W0541 hook1, W0755 hook1 and 1 more (each with its fix under `problems` at the end)
+warning[W0541] `hook1` comes loose from `weight1`, `cord_1`: under its own weight it turns 20.3 deg about `weight1.ring` near (-38.1, -3.4, 72)
+warning[W0577] `weight1` and `hook1` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x -49..-27, y -3..3, z 76..85.9). `weight1` cannot be put in place or taken out as modelled. Moved up it stops after 6.18 mm: `weight1.neck`, `weight1.ring` against `hook1.bend` within [x -40.5..-35.5, y -3..3, z 76..77.88].
+warning[W0600] post1.num2: text "40" at size 5.5 has gaps down to 0.57 mm (4.8 mm from its left end): under 0.8 mm will not print cleanly
+warning[W0755] hook1: the sharp bottom edge of `hook1` on the bed (`eye.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `weight1` is 0.01 mm beside it at (-39.1, 3, 82.1): the flare closes the gap there, so the fit binds (`eye.bottom` faces +y)
+   = fix: did you mean `posts` (not tried in time, so build it to check)?
+   = fix: did you mean `sheave1` (not tried in time, so build it to check)?
+   = fix: did you mean `rod1` (not tried in time, so build it to check)?
+   = fix: make it size: 8 or more (14 mm wide then; `\n` in the words starts a new line); `spacing: 0.4` opens the gaps between letters
+   = fix: hook it on: a peg needs a lip or a hook behind the board (a straight peg levers out), a shelf on pins needs holes as deep as the pins, a clip needs a lip past the edge it holds. If it is screwed on, model the screw holes (`cut hole(M3 clearance) …`) so the build knows; if something outside the model holds it, say where: `fixed hook1.<feature>.<face>`; `check moves(part, load: …)` gives h
+   = fix: chamfer the bottom edge: `foot = chamfer edges(eye.bottom, bend) 0.4` (not tried in time, so build it to check) as the part's last line
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid. If it bends its way in (a zip tie, a strap, a cable), say so: `part … reference soft`. If the printed part snaps on, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check fl
+end: 3 errors, 4 warnings; 10 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0206] post; fix: did you mean `posts` (not tried in time, so build it to check)?; all of them, with fixes, under `problems` above
+== 0
+   |  check stays_upright(base, push: 3 N, at: 212 mm, with: [post, head, sheave, rod])
+  pass  gap(weight2, post2) >= 5  (gap(weight2, post2) is 9.005 mm at the closest, near (44.6, 22.5, 53), between `weight2.mass` and `post2.bar`)  [C0202]
+  pass  safety_factor(post2) >= 2  (safety_factor(post2) is 5.69 (against PLA yield 48.6 MPa in the peak's direction; peak 8.55 MPa at (33.3, 27.6, 47.8), where `tick4.side(+y)` meets `tick4.floor`) in case lean [FEA: 94,213 quadratic tets, from the cache; fine FEA: the quick one could not answer]; … [more: --detail all]
+  skip  stays_upright(base, push: 3 N, at: 212 mm, with: …)  (no part `post`: did you mean `post2`?)  [C0410]
+end: 3 errors, 4 warnings; 10 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0206] post; fix: did you mean `posts` (tried: it builds)?; all of them, with fixes, under `problems` above
+error[E0206] unknown name `post`
+error[E0206] unknown name `rod`
+error[E0206] unknown name `sheave`
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `stays_upright(base, push: 3 N, at: 212 mm, with: …)`; each says which tier answered it
+problems: E0206 post, E0206 sheave, E0206 rod, W0600 post1.num2, W0541 hook1, W0755 hook1 and 1 more (each with its fix under `problems` at the end)
+warning[W0541] `hook1` comes loose from `weight1`, `cord_1`: under its own weight it turns 20.3 deg about `weight1.ring` near (-38.1, -3.4, 57)
+warning[W0577] `weight1` and `hook1` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x -49..-27, y -3..3, z 61..70.9). `weight1` cannot be put in place or taken out as modelled. Moved up it stops after 6.18 mm: `weight1.neck`, `weight1.ring` against `hook1.bend` within [x -40.5..-35.5, y -3..3, z 61..62.88].
+warning[W0600] post1.num2: text "40" at size 5.5 has gaps down to 0.57 mm (4.8 mm from its left end): under 0.8 mm will not print cleanly
+warning[W0755] hook1: the sharp bottom edge of `hook1` on the bed (`eye.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `weight1` is 0.01 mm beside it at (-39.1, 3, 67.1): the flare closes the gap there, so the fit binds (`eye.bottom` faces +y)
+== 40
+   |  check stays_upright(base, push: 3 N, at: 212 mm, with: [post, head, sheave, rod])
+  pass  gap(weight2, post2) >= 5  (gap(weight2, post2) is 9 mm at the closest, near (44.6, 22.5, 66.6), between `weight2.mass` and `post2.bar`)  [C0202]
+  pass  safety_factor(post2) >= 2  (safety_factor(post2) is 5.69 (against PLA yield 48.6 MPa in the peak's direction; peak 8.55 MPa at (33.3, 27.6, 47.8), where `tick4.side(+y)` meets `tick4.floor`) in case lean [FEA: 94,213 quadratic tets, from the cache; fine FEA: the quick one could not answer]; … [more: --detail all]
+  skip  stays_upright(base, push: 3 N, at: 212 mm, with: …)  (no part `post`: did you mean `post2`?)  [C0410]
+end: 3 errors, 5 warnings; 10 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0206] post; fix: did you mean `posts` (not tried in time, so build it to check)?; all of them, with fixes, under `problems` above
+error[E0206] unknown name `post`
+error[E0206] unknown name `rod`
+error[E0206] unknown name `sheave`
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `stays_upright(base, push: 3 N, at: 212 mm, with: …)`; each says which tier answered it
+problems: E0206 post, E0206 sheave, E0206 rod, W0600 post1.num2, W0541 hook1, W0755 hook1 and 2 more (each with its fix under `problems` at the end)
+warning[W0541] `hook1` comes loose from `weight1`, `cord_1`: under its own weight it turns 20.3 deg about `weight1.ring` near (-38.1, -3.4, 97)
+warning[W0556] toggle2: `toggle2` is made, but modelled 5.2 mm above where it comes to rest on `base.plate`: nothing holds it there, so its fit, gaps and screws are all checked 5.2 mm away from where it will be
+warning[W0577] `weight1` and `hook1` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x -49..-27, y -3..3, z 101..110.9). `weight1` cannot be put in place or taken out as modelled. Moved up it stops after 6.18 mm: `weight1.neck`, `weight1.ring` against `hook1.bend` within [x -40.5..-35.5, y -3..3, z 101..102.88].
+warning[W0600] post1.num2: text "40" at size 5.5 has gaps down to 0.57 mm (4.8 mm from its left end): under 0.8 mm will not print cleanly
+warning[W0755] hook1: the sharp bottom edge of `hook1` on the bed (`eye.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `weight1` is 0.01 mm beside it at (-39.1, 3, 107.1): the flare closes the gap there, so the fit binds (`eye.bottom` faces +y)
+pulley_tower: Desk block and tackle: 1:1 pulley beside a 4-line tackle, 200 g weights
+built in 1692 ms, 27 parts, 3 errors, 5 warnings; 10 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0206] unknown name `post`
+  --> l40.weave:172:57
+   |  check stays_upright(base, push: 3 N, at: 212 mm, with: [post, head, sheave, rod])
+   |                                                          ^^^^
+   = fix: did you mean `posts` (not tried in time, so build it to check)?
+error[E0206] unknown name `sheave`
+  --> l40.weave:172:69
+   |  check stays_upright(base, push: 3 N, at: 212 mm, with: [post, head, sheave, rod])
+   |                                                                      ^^^^^^
+   = fix: did you mean `sheave1` (not tried in time, so build it to check)?
+error[E0206] unknown name `rod`
+  --> l40.weave:172:77
+   |  check stays_upright(base, push: 3 N, at: 212 mm, with: [post, head, sheave, rod])
+   |                                                                              ^^^
+   = fix: did you mean `rod1` (not tried in time, so build it to check)?
+warning[W0600] post1.num2: text "40" at size 5.5 has gaps down to 0.57 mm (4.8 mm from its left end): under 0.8 mm will not print cleanly
+warning[W0541] `hook1` comes loose from `weight1`, `cord_1`: under its own weight it turns 20.3 deg about `weight1.ring` near (-38.1, -3.4, 97)
+warning[W0755] hook1: the sharp bottom edge of `hook1` on the bed (`eye.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `weight1` is 0.01 mm beside it at (-39.1, 3, 107.1): the flare closes the gap there, so the fit binds (`eye.bottom` faces +y)
+warning[W0577] `weight1` and `hook1` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x -49..-27, y -3..3, z 101..110.9). `weight1` cannot be put in place or taken out as modelled. Moved up it stops after 6.18 mm: `weight1.neck`, `weight1.ring` against `hook1.bend` within [x -40.5..-35.5, y -3..3, z 101..102.88].
+warning[W0556] toggle2: `toggle2` is made, but modelled 5.2 mm above where it comes to rest on `base.plate`: nothing holds it there, so its fit, gaps and screws are all checked 5.2 mm away from where it will be
+wrote a.png (2 views, drawn on the CPU in 248 ms)
+pulley_tower: Desk block and tackle: 1:1 pulley beside a 4-line tackle, 200 g weights
+built in 2875 ms, 27 parts, 3 errors, 4 warnings (1 accepted); 10 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0206] unknown name `post`
+  --> design.weave:172:57
+   |  check stays_upright(base, push: 3 N, at: 212 mm, with: [post, head, sheave, rod])
+   |                                                          ^^^^
+   = fix: did you mean `posts` (not tried in time, so build it to check)?
+error[E0206] unknown name `sheave`
+  --> design.weave:172:69
+   |  check stays_upright(base, push: 3 N, at: 212 mm, with: [post, head, sheave, rod])
+   |                                                                      ^^^^^^
+   = fix: did you mean `sheave1` (not tried in time, so build it to check)?
+error[E0206] unknown name `rod`
+  --> design.weave:172:77
+   |  check stays_upright(base, push: 3 N, at: 212 mm, with: [post, head, sheave, rod])
+   |                                                                              ^^^
+   = fix: did you mean `rod2` (not tried in time, so build it to check)?
+warning[W0600] post1.num2: text "40" at size 5.5 has gaps down to 0.57 mm (4.8 mm from its left end): under 0.8 mm will not print cleanly
+warning[W0541] `hook1` comes loose from `weight1`, `cord_1`: under its own weight it turns 20.3 deg about `weight1.ring` near (-38.1, -3.4, 72)
+warning[W0755] hook1: the sharp bottom edge of `hook1` on the bed (`eye.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `weight1` is 0.01 mm beside it at (-39.1, 3, 82.1): the flare closes the gap there, so the fit binds (`eye.bottom` faces +y)
+warning[W0577] `weight1` and `hook1` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x -49..-27, y -3..3, z 76..85.9). `weight1` cannot be put in place or taken out as modelled. Moved up it stops after 6.18 mm: `weight1.neck`, `weight1.ring` against `hook1.bend` within [x -40.5..-35.5, y -3..3, z 76..77.88].
+wrote c.png (4 views, drawn on the CPU in 246 ms)
+wrote d.png (1 view, drawn on the CPU in 516 ms)

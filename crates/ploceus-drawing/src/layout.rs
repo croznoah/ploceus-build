@@ -467,6 +467,7 @@ fn same_lines(a: &Proj, b: &Proj, diag: f64) -> bool {
 /// A part's sheets: all of it on the first where that is clear, and the views too busy for that each
 /// on one of their own.
 pub fn drawing(model: &Model, part: &PartModel, opts: &Options) -> Vec<Doc> {
+    let _inches = ploceus_eval::precision::in_inches(model.inches);
     let Some(body) = &part.body else { return Vec::new() };
     let prep = Prep::new(body);
     let rounds = rounds(&prep, Some(part));
@@ -1196,7 +1197,7 @@ impl<'a> Job<'a> {
     /// Notes, bottom left: what the sheet is read by, and what found no room on its views. What
     /// they have no room for themselves is given back.
     fn notes(&self, b: &mut Builder, marks: &Marks, more: Vec<String>, holes: bool, from_datums: bool) -> Vec<String> {
-        let mut all = vec!["DIMENSIONS IN MILLIMETRES".to_string()];
+        let mut all = vec![if self.model.inches { "DIMENSIONS IN INCHES" } else { "DIMENSIONS IN MILLIMETRES" }.to_string()];
         if holes {
             all.push(if from_datums { "POSITIONS FROM THE ZEROS OF EACH VIEW, ON ITS DATUMS" } else { "POSITIONS FROM THE LOWER LEFT CORNER OF EACH VIEW" }.into());
         }
@@ -1204,7 +1205,7 @@ impl<'a> Job<'a> {
             all.push(format!("SIZES WITH NO TOLERANCE: ISO 2768-1:1989, CLASS {}", g.letter()));
         }
         if let Some(ra) = marks.overall() {
-            all.push(format!("SURFACE FINISH Ra {} µm WHERE NOTHING ELSE IS SAID", num(ra)));
+            all.push(format!("SURFACE FINISH {}{} WHERE NOTHING ELSE IS SAID", ploceus_eval::precision::roughness(ra), if self.model.inches { "" } else { " µm" }));
         }
         all.extend(marks.standards());
         all.extend(more);

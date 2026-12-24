@@ -1,0 +1,53 @@
+design curtain_weight "Clip-on shower curtain hem weight, loaded with M10 nuts"
+
+param nuts = 3 in 2..5            // how many M10 nuts it carries
+param nut_af = 17 in 16..17       // across flats: 17 (DIN 934) or 16 (ISO 4032)
+param nut_t = 8.4 in 8..8.4       // nut thickness
+param grip_gap = 0.4 in 0.3..1.5  // gap at the pinch line; smaller than the hem
+param arm_t = 1.6 in 1.4..2.2     // spring arm thickness
+param wall = 2 in 1.6..3
+
+let corner = nut_af / cos(30)
+let ch_h = nut_af + 0.5
+let ch_t = nut_t + 0.5
+let row_l = nuts * corner + 0.6
+let hook_l = 3.6
+let len = wall + row_l + hook_l
+let ht = ch_h + 2*wall
+let th = ch_t + 2*wall
+let x0 = -len/2
+let mouth = x0 + wall + row_l     // where the last nut ends
+let mz = ht/2
+let fl = 26                       // latch finger length
+
+let yi = th - wall                // inner face of the latch wall
+
+// The curtain hangs in the xz plane at y < 0; the nuts sit behind it.
+part clip material PETG print: -x {
+  body = polygon([0, 0, r: 1], [th, 0, r: 2.5], [th, ht, r: 2.5], [0, ht, r: 1.5], h: len) at {x: x0, y: 0, z: 0} along +x
+  arm = add stroke([1.2, arm_t/2], [-3.4, arm_t/2], [-3.4, 8], [0.13 - grip_gap - arm_t/2, ht - 4], [-4.6, ht + 4], w: arm_t, r: 2.4, h: len, round: true) at {x: x0, y: 0, z: 0} along +x
+  channel = cut box(x: row_l + hook_l + 1, y: ch_t, z: ch_h) at {x: x0 + wall + (row_l + hook_l + 1)/2, y: th/2, z: wall}
+  // latch finger: springs outward as a nut goes past, then holds the row in
+  slits = cut box(x: fl + 1, y: wall + 1, z: 1.2) at [for s in [-1, 1]: {x: len/2 - fl/2 + 0.5, y: yi + wall/2 + 0.25, z: mz + s*5.5 - 0.6}]
+  hook = add polygon([mouth + 0.3, yi + 0.5], [mouth + 0.3, yi], [mouth + 1.1, yi - 1.8], [mouth + 1.7, yi - 1.8], [len/2, yi - 0.2], [len/2, yi + 0.5], h: 9) at {x: 0, y: 0, z: mz - 4.5}
+  drains = cut cylinder(d: 5, h: wall + 2) at [for i in 1..nuts: {x: x0 + wall + (i - 0.5)*corner, y: th/2, z: -1}]
+}
+for i in 1..nuts {
+  part nut[i] material steel reference {
+    body = hex(af: nut_af, h: nut_t) at {x: x0 + wall + 0.1 + (i - 0.5)*corner, y: wall + 0.25, z: mz} along +y
+    bore = cut cylinder(d: 10, h: nut_t + 2) at {x: x0 + wall + 0.1 + (i - 0.5)*corner, y: wall - 0.75, z: mz} along +y
+  }
+}
+
+mounted on wall                   // it hangs from the curtain, nothing stands
+
+fixed clip.body.side(3)
+// a thick 1.6 mm hem opens the arm by 1.2 mm
+// (latch finger, solved apart as a plain 27 x 9.8 x 2 mm strip: 1.8 mm takes 3.2 N, 0.7% strain)
+loadcase hem { load 1.2 mm on {x: 0, y: -4.6 - arm_t/2, z: ht + 3} toward -y }
+check single_solid(clip)
+check min_wall(clip) >= 1.4
+check flex_strain(clip, case: hem, fine: true) <= 0.02
+check fits_bed(clip, bed: size(180, 180, 180))
+accept W0751 clip "1.8 mm deep hook underside, kept steep so it holds the nuts; prints without support"
+accept W0577 nut1 "nuts snap in past the latch finger, which bends 1.8 mm"

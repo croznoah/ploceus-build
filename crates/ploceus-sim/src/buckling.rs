@@ -19,6 +19,13 @@ use crate::sparse::{self, BlockCsr};
 use crate::tetmesh::{P3, SizeGrid, norm};
 use std::time::{Duration, Instant};
 
+/// What presses is this share of what pulls at most: such a part is pulled, not pressed.
+const PULLED: f64 = 0.02;
+/// Freedoms from which a part is too big to wait for that to settle; smaller ones get the whole answer.
+const BIG: usize = 20_000;
+/// What a result says whose factor is only the least it can be.
+pub const PULLS: &str = "buckling: these loads pull far more than they press, so its factor is at least this";
+
 #[derive(Clone, Debug)]
 pub struct BucklingOptions {
     /// How many buckling factors to report (lowest first).
@@ -197,6 +204,7 @@ pub fn buckling(problem: &FeaProblem, opts: &BucklingOptions) -> Result<Buckling
     let mut ritz: Vec<(f64, Vec<f64>)> = Vec::new();
     let want = opts.modes.max(1);
     let mut timed_out = false;
+    let mut at_least = None;
     for j in 0..opts.max_steps.min(dim) {
         neg_kg(&vs[j], &mut tmp);
         let a = sparse::dot(&vs[j], &tmp);
@@ -230,6 +238,15 @@ pub fn buckling(problem: &FeaProblem, opts: &BucklingOptions) -> Result<Buckling
         ritz = pos.iter().take(want).map(|&(mu, i)| (mu, vecs[i].clone())).collect();
         // residual estimate for each wanted pair: |beta_{m+1} * y_m| / mu
         let all_ok = ritz.len() >= want.min(m) && ritz.iter().all(|(mu, y)| (b * y[m - 1]).abs() <= opts.tolerance * mu.abs());
+        // Loads that pull have next to nothing to find here, and it settles slowly: once what
+        // presses is shown to be a small share of what pulls, the least the factor can be will do.
+        let pulls = vals.iter().copied().fold(0.0f64, f64::min).abs();
+        let (mu, res) = ritz.first().map_or((0.0, b), |(mu, y)| (*mu, (b * y[m - 1]).abs()));
+        if dim > BIG && m >= 8 && mu + 2.0 * res <= PULLED * pulls {
+            at_least = Some(1.0 / (mu + 2.0 * res).max(1e-300));
+            converged = true;
+            break;
+        }
         let breakdown = b <= 1e-12 * a.abs().max(1e-300);
         if (all_ok && m >= 2.min(dim)) || breakdown {
             converged = !ritz.is_empty() || breakdown;
@@ -249,7 +266,13 @@ pub fn buckling(problem: &FeaProblem, opts: &BucklingOptions) -> Result<Buckling
         // a factor from fewer Lanczos steps than the run needs would depend on machine load
         return Err(FeaError::OutOfTime { stage: format!("after {} Lanczos steps", alpha.len()), budget, used: None });
     }
-    let factors: Vec<f64> = ritz.iter().map(|(mu, _)| 1.0 / mu).collect();
+    let factors: Vec<f64> = match at_least {
+        Some(f) => {
+            notes.push(PULLS.into());
+            vec![f]
+        }
+        None => ritz.iter().map(|(mu, _)| 1.0 / mu).collect(),
+    };
     // first mode shape
     let (mode_shape, mode_peak) = match ritz.first() {
         Some((_, y)) => {
@@ -272,7 +295,7 @@ pub fn buckling(problem: &FeaProblem, opts: &BucklingOptions) -> Result<Buckling
         }
         None => (vec![[0.0; 3]; n], None),
     };
-    if factors.len() < want && !factors.is_empty() {
+    if at_least.is_none() && factors.len() < want && !factors.is_empty() {
         notes.push(format!("note: only {} of {} buckling factors found", factors.len(), want));
     }
     let _ = TET10_EDGES;

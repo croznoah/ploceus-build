@@ -298,7 +298,7 @@ fn blend_sized_once(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, fea
                     faces.join(" and ")
                 )).place(p).at_stage(crate::FaultOp::of_blend(kind), crate::Stage::BlendTerminate, crate::FaultKind::SharpCurvedCorner)
                 .faces(b, &b.edge_faces(o), "corner")
-                .hint("give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp"),
+                .hint("give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly (a point of a `polygon` or `stroke` takes one: `[34, 20, r: 4]`), then round it whole; or leave these edges sharp"),
             )
         };
         // Where a boolean lost track of the topology (edges crossing, a face it could not

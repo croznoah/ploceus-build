@@ -1,0 +1,68 @@
+2:param t = 0.125 inch                       // 1/8 in plate
+3:param arm = 8 inch                         // out from the wall
+4:param drop = 6 inch                        // down the wall
+5:param flange = 1.5 inch                    // width of both flanges, outside
+6:param nose = 1.25 inch                     // height of the bracket at its front end
+7:param load_n = 356 N                       // 80 lb
+8:let r = 0.19 inch                          // inside bend radius
+9:let rm = r + t/2                           // to the middle of the sheet
+10:let relief = 0.375 inch                    // open corner where the two bends would meet
+11:let hole_x = 0.95 inch                     // all holes this far from the web's outer face
+12:let join = 0.75 inch                       // where the bent strips run into the web
+19:  bolts = cut hole(1/4-20 clearance) on back.side(-y) at [{x: hole_x, z: -1 inch}, {x: hole_x, z: -5.25 inch}] through 0.25 inch
+22:hardware 1/4-20x1in inch hex bolt x2 at bracket.bolts "wall bolts"
+24:fixed bracket.bolts
+shelf_bracket: Steel shelf bracket: 8 in under the shelf, 6 in down the wall, one web with two bent flanges
+built in 95 ms, 1 part, 1 error, 2 warnings; 2 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0514 bracket.bolts, W0640 main, W0640 front (each with its fix under `problems` at the end)
+
+part bracket (s235, sheet): 38.1 x 203.2 x 152.4 mm (x 0..38.1, y -203.2..0, z -152.4..0), 97,008.7 mm³, 19 faces, 2 holes or loops through
+  web           polygon 5 points h3.175 at … along +x              +52,585.8 mm³  [x 0..3.18, y -203.2..-9.52, z -152.4..-9.52]
+  top           stroke 3 points w3.175 h193.675 at … along -y      +25,640.4 mm³  [x 0..38.1, y -203.2..-9.52, z -8..0]
+  back          stroke 3 points w3.175 h142.875 at …               +18,915.1 mm³  [x 0..38.1, y -9.52..0, z -152.4..-9.53]
+  bolts         hole d6.76 (1/4-20 clearance)                     FAILED (see problems)
+  shelf_screws  hole d5.156 on top.side(+z) through 0.25 inch x2      −132.6 mm³  [x 21.55..26.71, y -180.38..-48.22, z -3.18..0]
+
+checks
+  pass  makeable(bracket)  (`bracket` can be bent from sheet: 3.18 mm sheet, 2 bends, 234.7 × 183.9 mm flat)  [C0109]
+  pass  single_solid(bracket)  [C0101]
+  skip  safety_factor(bracket) >= 2  (it is held in part by something that only pushes (`rests`); and FEA did not run: nothing holds `bracket` in case main: `rests` only pushes back, so and nothing presses it on there, so add what holds it, `fixed` on its screw holes or seats; hand formulas only say it is at most 4.27 (the section through (1.6, -42.1, -60.2) (6.23 x 128 mm, 411 mm²) carries all the load past it to the supports: 55 MPa at (6.4, -3.5, -9.5) by beam bending, so its peak stress is at least that (safety factor at most 4.27); the 3.18 mm wall pushed at (23, -106.3, 0) bends there to about 29.9 MPa, as a plate), so its strength is not proven)  [C0303]
+  skip  deflection(bracket) <= 1.5 mm  (it is held in part by something that only pushes (`rests`); and FEA did not run: nothing holds `bracket` in case main: `rests` only pushes back, so and nothing presses it on there, so add what holds it, `fixed` on its screw holes or seats)  [C0301]
+note[N0202] bill of materials: make bracket (761.5 g Steel S235, 97 cm³); buy 2x 1/4-20x1in inch hex bolt (wall bolts)
+note[N0600] structural: `bracket` case main: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (1.6, -42.1, -60.2) (6.23 x 128 mm, 411 mm²) carries all the load past it to the supports: 55 MPa at (6.4, -3.5, -9.5) by beam bending, so its peak stress is at least that (safety factor at most 4.27); FEA runs when a check reads it (`check stress(bracket) <= … [more: --detail N0600]
+note[N0600] structural: `bracket` case front: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (1.7, -31.1, -67.2) (6.28 x 129 mm, 415 mm²) carries all the load past it to the supports: 35.5 MPa at (6.5, -3.5, -9.5) by beam bending, so its peak stress is at least that (safety factor at most 6.62); FEA runs when a check reads it (`check stress(bracket) <= … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+
+precision (on the drawing)
+  bracket: ISO 2768-1 class m
+
+problems
+error[E0514] bracket.bolts: `back` has no face `side(-y)`
+  --> design.weave:19:41
+   |  bolts = cut hole(1/4-20 clearance) on back.side(-y) at [{x: hole_x, z: -1 inch}, {x: hole_x, z: -5.25 inch}] through 0.25 inch
+   |                                        ^^^^^^^^^^^^^
+   = fix: did you mean `back.side(2)` (not tried in time, so build it to check)? (it faces -y)
+warning[W0640] load case `main` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+  --> design.weave:24:1
+   |  fixed bracket.bolts
+   |  ^^^^^^^^^^^^^^^^^^^
+   = fix: add the faces it is held by: `fixed bracket.<feature>.<face>` (where it is screwed or clamped), or, for something that only stands there, `rests bracket.<feature>.bottom` with loads that press it down
+warning[W0640] load case `front` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+  --> design.weave:27:10
+   |  loadcase front { load load_n on bracket.top.side(+z) within y -203.2..-135 }
+   |           ^^^^^
+   = fix: add the faces it is held by: `fixed bracket.<feature>.<face>` (where it is screwed or clamped), or, for something that only stands there, `rests bracket.<feature>.bottom` with loads that press it down
+end: 1 error, 2 warnings; 2 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0514] bracket.bolts; fix: did you mean `back.side(2)` (not tried in time, so build it to check)? (it faces -y); all of them, with fixes, under `problems` above
+shelf_bracket: Steel shelf bracket: 8 in under the shelf, 6 in down the wall, one web with two bent flanges
+built in 80 ms, 1 part, 1 error, 2 warnings; 2 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0514] bracket.bolts: `back` has no face `side(-y)`
+  --> design.weave:19:41
+   |  bolts = cut hole(1/4-20 clearance) on back.side(-y) at [{x: hole_x, z: -1 inch}, {x: hole_x, z: -5.25 inch}] through 0.25 inch
+   |                                        ^^^^^^^^^^^^^
+   = fix: did you mean `back.side(2)` (not tried in time, so build it to check)? (it faces -y)
+warning[W0640] load case `main` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+warning[W0640] load case `front` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+wrote o.png (4 views, drawn on the CPU in 26 ms)

@@ -261,11 +261,13 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
     }
     a.area = area.iter().sum();
     let level = |n: Vec3| n.z < -0.9995;
-    // A round side that dips a hair below a flat foot is pressed level with it.
+    // A round side that dips a hair below a flat foot (its facets' error, at most) is pressed level
+    // with it: under half a layer the first layer takes it up.
+    let hair = (0.6 * s.layer).clamp(0.06, 0.15);
     let foot = (0..n_tri)
         .filter(|&i| level(normal[i]))
         .map(|i| (m.triangles[i].iter().map(|&v| q[v as usize].z).fold(f64::MIN, f64::max), area[i]))
-        .filter(|&(z, _)| z < bed + 0.06)
+        .filter(|&(z, _)| z < bed + hair)
         .collect::<Vec<(f64, f64)>>();
     // (The foot is all that lies at one height, of however many triangles or legs.)
     let foot = {

@@ -1,0 +1,90 @@
+design owl_bookends "A cute owl and a grumpy owl that hold up a row of paperbacks"
+
+param book_h = 178 in 150..215 "Paperback height"
+param book_d = 110 in 100..140 "Paperback depth, spine to page edge"
+param book_t = 25 in 10..45 "One paperback's thickness"
+param books = 7 in 4..14 "Books drawn in the row"
+param tongue_l = 75 in 60..95 "Length of the plate under the books"
+param tongue_t = 2.4 in 2..3 "Plate thickness"
+param panel_t = 5 in 4..8 "Upright against the books"
+param panel_h = 128 in 110..135 "Height of the upright"
+
+let half = books * book_t / 2
+let tl = min(tongue_l, half - 2)   // the two plates never meet
+let cy = -10                // owls' middle, front to back
+let ca = -(half + 48)       // cute owl's middle
+let gr = half + 48          // grumpy owl's middle
+
+printer { nozzle: 0.4, infill: 15, walls: 4 }
+
+part cute material PLA color "#f2b8a0" print: -z {
+  body   = ellipsoid(90, 76, h: 128) at {x: ca, y: cy, z: 52}
+  head   = add ellipsoid(94, 76, h: 72) at {x: ca, y: cy, z: 102}
+  neck   = fillet edges(body, head) 8
+  tufts  = add ellipsoid(22, 18, h: 40) at {x: ca - 27, y: cy, z: 128} tilt 22 toward -x
+  tuft_r = add ellipsoid(22, 18, h: 40) at {x: ca + 27, y: cy, z: 128} tilt 22 toward +x
+  wing_l = add ellipsoid(16, 48, h: 76) at {x: ca - 40, y: cy - 2, z: 50} tilt 6 toward -x
+  wing_r = add ellipsoid(16, 48, h: 76) at {x: ca + 40, y: cy - 2, z: 50} tilt 6 toward +x
+  tummy  = add ellipsoid(62, 72, h: 96) at {x: ca, y: cy - 5, z: 48}
+  fluff  = cut ellipsoid(6, 5, h: 8) at [for p in [[-14, 64], [0, 64], [14, 64], [-7, 53], [7, 53], [-14, 42], [0, 42], [14, 42], [-7, 31], [7, 31]]: {x: ca + p[1], y: cy - 5 - 36.0*sqrt(1 - pow(p[1]/31.0, 2) - pow((p[2] - 48)/48.0, 2)), z: p[2]}]
+  toes   = add ellipsoid(10, 22, h: 16) at [for i in [-20, -11, 11, 20]: {x: ca + i, y: cy - 25, z: 1}]
+  mask   = add cylinder(d: 45, h: 28) at [{x: ca - 17, y: cy - 4, z: 104}, {x: ca + 17, y: cy - 4, z: 104}] along -y
+  eyes   = add cone(d1: 45, d2: 33, h: 6) at [{x: ca - 17, y: cy - 32, z: 104}, {x: ca + 17, y: cy - 32, z: 104}] along -y
+  pupils = cut cylinder(d: 23, h: 10) at [{x: ca - 16, y: cy - 34.5, z: 104}, {x: ca + 16, y: cy - 34.5, z: 104}] along -y
+  shine  = add cylinder(d: 8, h: 4) at [{x: ca - 20, y: cy - 35, z: 108.5}, {x: ca + 12, y: cy - 35, z: 108.5}] along -y
+  beak   = add ellipsoid(12, 16, h: 26) at {x: ca, y: cy - 35, z: 92}
+  foot   = cut box(400, 300, h: 60) at {x: ca, y: 0, z: -60}
+  // the bookend itself
+  panel  = add polygon([-50, 0], [50, 0], [50, panel_h, r: 30], [-50, panel_h, r: 30], h: panel_t) at {x: -half, y: 0, z: 0} along -x
+  tongue = add box(tl + panel_t, 100, h: tongue_t) at {x: -half + (tl - panel_t)/2, y: 0, z: 0}
+  flat   = cut box(60, 300, h: 300) at {x: -half + 30, y: 0, z: tongue_t}
+  lead   = chamfer edges(tongue.top, tongue.side(+x)) 1.4
+  pads   = cut cylinder(d: 13, h: 1.2) at [{x: ca - 9, y: cy - 11, z: 0}, {x: ca - 9, y: cy + 11, z: 0}]   // 12 mm stick-on rubber feet
+}
+
+part grumpy material PLA color "#6f7f95" print: -z {
+  body   = ellipsoid(94, 78, h: 124) at {x: gr, y: cy, z: 50}
+  head   = add ellipsoid(98, 76, h: 66) at {x: gr, y: cy, z: 98}
+  neck   = fillet edges(body, head) 8
+  wing_l = add ellipsoid(16, 50, h: 78) at {x: gr - 42, y: cy - 4, z: 48} tilt 4 toward -x
+  wing_r = add ellipsoid(16, 50, h: 78) at {x: gr + 42, y: cy - 4, z: 48} tilt 4 toward +x
+  chest  = add ellipsoid(64, 74, h: 96) at {x: gr, y: cy - 5, z: 46}
+  vee_l  = cut ellipsoid(3.6, 5, h: 11) at [for p in [[-16.5, 66], [-2.5, 62], [11.5, 66], [-16.5, 52], [-2.5, 48], [11.5, 52], [-16.5, 38], [-2.5, 34], [11.5, 38]]: {x: gr + p[1], y: cy - 5 - 37.0*sqrt(1 - pow(p[1]/32.0, 2) - pow((p[2] - 46)/48.0, 2)), z: p[2]}] tilt 40 toward -x
+  vee_r  = cut ellipsoid(3.6, 5, h: 11) at [for p in [[-11.5, 66], [2.5, 62], [16.5, 66], [-11.5, 52], [2.5, 48], [16.5, 52], [-11.5, 38], [2.5, 34], [16.5, 38]]: {x: gr + p[1], y: cy - 5 - 37.0*sqrt(1 - pow(p[1]/32.0, 2) - pow((p[2] - 46)/48.0, 2)), z: p[2]}] tilt 40 toward +x
+  toes   = add ellipsoid(11, 24, h: 16) at [for i in [-21, -11, 11, 21]: {x: gr + i, y: cy - 26, z: 1}]
+  mask   = add cylinder(d: 45, h: 28) at [{x: gr - 17, y: cy - 4, z: 100}, {x: gr + 17, y: cy - 4, z: 100}] along -y
+  eyes   = add cone(d1: 45, d2: 33, h: 6) at [{x: gr - 17, y: cy - 32, z: 100}, {x: gr + 17, y: cy - 32, z: 100}] along -y
+  whites = cut cylinder(d: 26, h: 10) at [{x: gr - 17, y: cy - 35, z: 100}, {x: gr + 17, y: cy - 35, z: 100}] along -y
+  pupils = add cylinder(d: 10, h: 4) at [{x: gr - 13, y: cy - 36, z: 98}, {x: gr + 13, y: cy - 36, z: 98}] along -y
+  brow_l = add ellipsoid(17, 26, h: 62) at {x: gr - 23, y: cy - 28, z: 118} tilt 60 toward -x
+  brow_r = add ellipsoid(17, 26, h: 62) at {x: gr + 23, y: cy - 28, z: 118} tilt 60 toward +x
+  beak   = add ellipsoid(16, 20, h: 34) at {x: gr, y: cy - 34, z: 88}
+  foot   = cut box(400, 300, h: 60) at {x: gr, y: 0, z: -60}
+  // the bookend itself
+  panel  = add polygon([-50, 0], [50, 0], [50, panel_h, r: 30], [-50, panel_h, r: 30], h: panel_t) at {x: half, y: 0, z: 0} along +x
+  tongue = add box(tl + panel_t, 100, h: tongue_t) at {x: half - (tl - panel_t)/2, y: 0, z: 0}
+  flat   = cut box(60, 300, h: 300) at {x: half - 30, y: 0, z: tongue_t}
+  lead   = chamfer edges(tongue.top, tongue.side(-x)) 1.4
+  pads   = cut cylinder(d: 13, h: 1.2) at [{x: gr + 9, y: cy - 11, z: 0}, {x: gr + 9, y: cy + 11, z: 0}]   // 12 mm stick-on rubber feet
+}
+
+let shades = ["#b5483a", "#e0b04c", "#3f7f74", "#e9e2d0", "#c96f3b", "#45587a", "#8d9f5c"]
+for i in 1..books {
+  part book[i] reference color shades[(i - 1) % 7 + 1] {
+    pages = box(book_t - 0.2, book_d, h: book_h) at {x: -half + (i - 0.5)*book_t, y: 0, z: if (i - 1)*book_t < tl or i*book_t > 2*half - tl then tongue_t else 0}
+  }
+}
+
+// a heavy row leaning on one end, or a shove along the shelf: 20 N on the upright, plate held down by the books
+fixed cute.tongue.top
+fixed grumpy.tongue.top
+load 20 N on cute.flat.side(-x) toward -x
+load 20 N on grumpy.flat.side(+x) toward +x
+
+check single_solid(cute)
+check single_solid(grumpy)
+check fits_bed(cute, bed: size(220, 220, 250))
+check fits_bed(grumpy, bed: size(220, 220, 250))
+check safety_factor(cute) >= 2
+check safety_factor(grumpy) >= 2
+check looks("front: left owl has two big round eyes with a highlight, small beak, two rounded ear tufts, wings and a dotted tummy; right owl has two slanted brows meeting low over the beak, half-covered eyes with small pupils, large beak and V marks on the chest; books stand between them")

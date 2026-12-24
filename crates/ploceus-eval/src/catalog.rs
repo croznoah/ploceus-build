@@ -138,7 +138,13 @@ fn split_words(s: &str) -> Vec<String> {
             if w.bytes().any(|c| c.is_ascii_digit()) {
                 out.push(w.to_string());
             } else {
-                out.extend(w.split(['-', '/']).filter(|x| !x.is_empty()).map(singular));
+                for x in w.split(['-', '/']).filter(|x| !x.is_empty()).map(singular) {
+                    // Run together: `locknut`, `setscrew`, `eyebolt`.
+                    match ["nut", "screw", "bolt", "washer"].iter().find_map(|k| x.strip_suffix(k).filter(|a| matches!(*a, "lock" | "wing" | "cap" | "flange" | "set" | "grub" | "thumb" | "machine" | "wood" | "eye" | "hex" | "spring")).map(|a| (a, *k))) {
+                        Some((a, k)) => out.extend([a.to_string(), k.to_string()]),
+                        None => out.push(x),
+                    }
+                }
             }
         }
     }

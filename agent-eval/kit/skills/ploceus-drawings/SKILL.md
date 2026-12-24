@@ -131,4 +131,6 @@ slope has its size and place, and gears, threads, knurls and lettering are in th
 `-2`, `-3`: a view on its own, larger, or for lofts, sweeps and other curved shapes tables of points along outlines (within the
 distance the notes say). Send them all. Fewer odd sizes and plain shapes in place of curved ones make a drawing a shop can work from. It lays itself out: front, top and right views at the largest scale that fits,
 long parts lying along the sheet, each size given once, holes counted and called out, then these lines where they belong.
-There is nothing to place. Look at the PNG before you hand it over. What has no room or shows in no view is in the notes, in words.
+There is nothing to place. Look at the PNG before you hand it over.
+A line `drawing inch` in the design (under the `design` line) gives the sheets, the flat pattern and its DXF in inches, the mass in
+pounds and roughness in µin; the design itself may still mix units (`3/8 inch`, `6 mm`, `load 20 lbf …`). What has no room or shows in no view is in the notes, in words.

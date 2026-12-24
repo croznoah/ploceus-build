@@ -40,6 +40,7 @@ assembly {
   rod    hinge +z at {x: 90, y: 0} on slider   // a second line closes a linkage: the wheel drives it
 }
 hardware M3x12 countersunk x4 at lid.screws "lid bolts"
+hardware M8x50 hex bolt x1 at lug.hole nut: lock washer: both
 check single_solid(body)
 check min_wall(body) >= 1.6
 ```

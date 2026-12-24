@@ -130,7 +130,7 @@ fn run(format: &str, src: &str, path: &Path) -> Result<String, String> {
             std::fs::create_dir_all(&folder).map_err(|e| format!("Cannot create {}: {e}", folder.display()))?;
             for (part, pattern) in &flat {
                 let f = folder.join(format!("{part}.dxf"));
-                std::fs::write(&f, ploceus_drawing::to_dxf(pattern)).map_err(|e| format!("Cannot write {}: {e}", f.display()))?;
+                std::fs::write(&f, ploceus_drawing::to_dxf(pattern, model.inches)).map_err(|e| format!("Cannot write {}: {e}", f.display()))?;
             }
             let left = if not.is_empty() { String::new() } else { format!(". Not {}", not.join("; ")) };
             Ok(format!("Exported {} DXF file{} to {}{left}", flat.len(), if flat.len() == 1 { "" } else { "s" }, folder.display()))

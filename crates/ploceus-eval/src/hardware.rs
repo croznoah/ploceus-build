@@ -248,7 +248,7 @@ fn axis_word(d: Vec3) -> String {
 }
 
 /// Material spans along a ray, from each body's entries and exits.
-fn spans(b: &Body, o: Vec3, dir: Vec3) -> Vec<(f64, f64)> {
+pub(crate) fn spans(b: &Body, o: Vec3, dir: Vec3) -> Vec<(f64, f64)> {
     let mut ts: Vec<f64> = ray_hits(b, o, dir).into_iter().map(|(t, _)| t).filter(|t| *t > 0.0).collect();
     ts.sort_by(|a, b| a.total_cmp(b));
     ts.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
@@ -440,6 +440,8 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
         }
     }
     let inserts = inserts(ev, file);
+    // Nuts and washers put on bolts (`nut: lock`): lines of their own, after all that are written.
+    let mut put_on: Vec<Line> = Vec::new();
     for item in &file.items {
         let Item::Hardware { words, custom, count, clauses, note, span } = item else { continue };
         let what = words.join(" ");
@@ -508,7 +510,8 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             let path = format!("{}.{feat}", pm.name);
             let mut frames = target_frames(pm, &feat);
             // A screw in a plain bore: where it goes in, whichever end the bore was placed from.
-            if let Some((d, _)) = th.screw
+            let grub = th.item.as_ref().ok().filter(|it| it.entry.kind == "set_screw").and_then(|it| it.value("d"));
+            if let Some(d) = th.screw.map(|s| s.0).or(grub)
                 && !pm.screws.iter().any(|s| s.0 == crate::value::split_copy(&feat).0)
             {
                 frames = frames.into_iter().map(|fr| entry_of(ev, pi, fr, d)).collect();
@@ -635,13 +638,85 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             model.notes.push(crate::Note::new("N0201", text));
             continue;
         }
+        // How far down a set screw goes (`depth: 5`), or until it presses on something.
+        let down = clauses.iter().find(|c| c.kw.name == "depth").and_then(|c| c.value.as_ref());
+        let is_set = th.item.as_ref().is_ok_and(|it| it.entry.kind == "set_screw");
+        if let Some(e) = down.filter(|_| !is_set) {
+            ev.diags.push(Diag::error("E0580", format!("`depth:` on a `hardware` line says how far down its tapped hole a set screw goes; a {what} sits where its hole says"), e.span).fix("leave `depth:` out, or put it on the hole"));
+        }
+        let down = match down.filter(|_| is_set).map(|e| (ev.eval(e, None, false), e.span)) {
+            Some((Ok(Value::Num(v, _)), _)) => Some(v),
+            Some((Err(Fail::D(d)), _)) => {
+                ev.diags.push(d);
+                None
+            }
+            Some((Ok(v), at)) => {
+                ev.diags.push(Diag::error("E0580", format!("`depth:` is how far below the face the set screw's end sits, in mm; got {}", v.describe()), at).fix("e.g. `depth: 5`"));
+                None
+            }
+            _ => None,
+        };
+        if let (Ok(it), true) = (&th.item, is_set)
+            && let (Some(d), Some(l)) = (it.value("d"), it.value("l"))
+            && all_frames.iter().all(|(pi, f, fr)| bore_radius(&ev.parts[*pi], crate::value::split_copy(f).0, &fr[0]).is_some_and(|r| 2.0 * r < d + 0.02))
+        {
+            let sat: Vec<(usize, Frame, Option<(f64, String)>)> = all_frames.iter().flat_map(|(pi, _, fr)| fr.iter().map(|f| (*pi, *f))).map(|(pi, f)| (pi, f, crate::seals::set_screw(ev, pi, &f, (d, l), down))).collect();
+            if let Some((_, _, Some((_, said)))) = sat.first() {
+                model.notes.push(crate::Note::new("N0201", format!("hardware: {count}x {what} at `{path_list}`{said}")));
+                if let Some(m) = model.hardware.last_mut() {
+                    m.placed = sat.iter().map(|(pi, f, s)| (ev.parts[*pi].name.clone(), Frame { origin: f.origin - f.z * s.as_ref().map_or(0.0, |s| s.0), ..*f })).collect();
+                }
+                continue;
+            }
+        }
+        // An O-ring lies along its groove.
+        if let Ok(it) = &th.item
+            && crate::seals::is_ring(it)
+        {
+            let lie: Vec<(usize, Vec<crate::seals::Seal>)> = all_frames.iter().map(|(pi, f, _)| (*pi, crate::seals::rings(ev, it, &what, *pi, f, *span))).collect();
+            let unread = lie.iter().any(|x| x.1.is_empty());
+            let all: Vec<(usize, crate::seals::Seal)> = lie.into_iter().flat_map(|(pi, v)| v.into_iter().map(move |s| (pi, s))).collect();
+            let mut said: Vec<String> = Vec::new();
+            for (_, s) in &all {
+                if !said.contains(&s.said) {
+                    said.push(s.said.clone());
+                    ev.diags.extend(s.diags.iter().cloned());
+                }
+            }
+            if unread {
+                said.push("squeeze not checked (no groove with a floor of one width all the way round)".into());
+            }
+            model.notes.push(crate::Note::new("N0201", format!("hardware: {count}x {what} at `{path_list}`: {}", said.join("; "))));
+            if let (Some(m), Some((_, first))) = (model.hardware.last_mut(), all.first())
+                && all.iter().all(|(_, s)| s.design == first.design)
+            {
+                m.look = vec![("body".into(), "rubber".into())];
+                m.placed = all.iter().map(|(pi, s)| (ev.parts[*pi].name.clone(), s.at)).collect();
+                m.design = Some(first.design.clone());
+            }
+            continue;
+        }
         if let (Ok(it), None) = (&th.item, th.screw) {
             let found = seats(ev, it, &what, &all_frames, *span);
             model.notes.push(crate::Note::new("N0201", format!("hardware: {count}x {what} at `{path_list}`{found}")));
             continue;
         }
+        // Nuts and washers on the bolts themselves.
+        let asked = if th.screw.is_some() { crate::boltstack::asked(ev, clauses) } else { None };
+        let on_bolt = asked.as_ref().zip(th.screw).and_then(|(a, s)| crate::boltstack::put(ev, a, words, s, &all_frames, *count, *span, &|size| line_with(words, *count, clauses, note, size, None)));
+        let mut under_head = 0.0;
+        if let Some(p) = &on_bolt {
+            under_head = p.out;
+            if let Some(l) = model.hardware.last_mut().filter(|_| p.out > 0.0) {
+                l.placed.iter_mut().for_each(|x| x.1.origin = x.1.origin + x.1.z * p.out);
+            }
+            bom.extend(p.lines.iter().map(|l| BomLine { count: l.count, what: format!("{} ({})", l.words, l.note.as_deref().unwrap_or_default()), kind: BomKind::Bought }));
+            put_on.extend(p.lines.iter().cloned());
+        }
+        let nutted = asked.as_ref().is_some_and(|a| a.nut());
         let mut captive: Option<(String, bool)> = None;
-        if let Some((d, len)) = th.screw {
+        let whats = if ["screw", "bolt", "screws", "bolts"].iter().any(|w| what.ends_with(w)) { format!("{}s", what.trim_end_matches('s')) } else { format!("{what} screws") };
+        if let Some((d, len)) = th.screw.filter(|_| !nutted) {
             let named = clauses.iter().any(|c| c.kw.name == "nut");
             // No `nut:`: a nut trap on the screws' axis is their nut all the same.
             let found = if named { Vec::new() } else { crate::captive::traps_on_axis(ev, d, &all_frames, &|o, x, dir, near| reaches(ev, o, x * (0.5 * d + 0.8), dir, near)) };
@@ -709,7 +784,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                 || pm.body.as_ref().is_some_and(|b| b.faces.iter().any(|f| f.tag.feature == base && f.tag.role.rsplit('.').next() == Some("countersink")));
             if countersunk && !has_csk {
                 ev.diags.push(
-                    Diag::warning("W0583", format!("the {what} screws are countersunk, but `{path}` is not a countersunk hole: the screw head will sit above the face"), *span)
+                    Diag::warning("W0583", format!("the {whats} are countersunk, but `{path}` is not a countersunk hole: the screw head will sit above the face"), *span)
                         .path(path.clone())
                         .fix("make the hole countersunk (`cut hole(M3 countersunk) …`), or use a socket-head or pan-head screw"),
                 );
@@ -717,7 +792,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             // Under the head: a counterbore's floor, or the face itself.
             let seat = head_seat(pm, &feat, &fr, d);
             let start = fr.origin - dir * 0.01;
-            let tip = seat + len + 0.01;
+            let tip = seat + len - under_head + 0.01;
             let names: Vec<String> = ev.parts.iter().map(|p| p.name.clone()).collect();
             // Thread: material just inside the screw's outside; the hole's floor: on its axis.
             let mut bites: Vec<(String, f64)> = Vec::new();
@@ -763,10 +838,15 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                         last_end = last_end.max(max_end);
                     }
                 }
-                if n > 1e-6 && k != pi {
+                // Its own part again further on, tapped there (the far jaw of a clamp): material
+                // beside the axis with the hole still open on it.
+                let axis = if k == pi { spans(b, start, dir).first().map_or(f64::INFINITY, |s| s.0) } else { 0.0 };
+                let again = if k == pi && registered { spans(b, start + side, dir).first().map(|s| s.0).filter(|s| *s > seat + 0.5 && *s < tip) } else { None };
+                let jaw = again.is_some_and(|s| axis > s + 0.5);
+                if n > 1e-6 && (k != pi || jaw) {
                     bites.push((names[k].clone(), n));
                 }
-                if k != pi
+                if (k != pi || again.is_some())
                     && let Some(&(a, _)) = spans(b, start, dir).first()
                     && a < tip + 20.0
                     && floor.as_ref().is_none_or(|(f, _)| a < *f)
@@ -794,6 +874,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                     (Some((t, true)), false) => format!("thread {held}, then too short to pass through the captive nuts in `{t}` (W0685)"),
                     (Some((t, false)), true) => format!("held by the captive nuts in `{t}`"),
                     (Some((t, false)), false) => format!("thread {held}, then the captive nuts in `{t}`"),
+                    (None, _) if on_bolt.as_ref().is_some_and(|p| nutted && !p.said.is_empty()) => on_bolt.as_ref().map_or(String::new(), |p| p.said.clone()),
                     (None, true) if insert.is_some() => "held by an insert".to_string(),
                     (None, true) => "bites into nothing in the design".to_string(),
                     (None, false) => format!("thread {held}"),
@@ -803,7 +884,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                 && *f < tip - 0.01
             {
                 ev.diags.push(
-                    Diag::warning("W0581", format!("the {what} screws are {} mm too long: the hole in `{n}` ends {} mm below the head", trim(r1(tip - f)), trim(r1(f - seat))), *span)
+                    Diag::warning("W0581", format!("the {whats} are {} mm too long: the hole in `{n}` ends {} mm below the head", trim(r1(tip - f)), trim(r1(f - seat))), *span)
                         .path(path.clone())
                         .fix(if f - seat < 4.0 {
                             // No screw is that short: the hole more likely runs the other way.
@@ -825,7 +906,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                 text += &format!(", {} mm of it past the mouth of the insert in `{}`", trim(r1(l.max(0.0))), x.path);
                 if *l < 0.8 * d - 1e-6 {
                     ev.diags.push(
-                        Diag::warning("W0582", format!("the {what} screws reach only {} mm into the inserts in `{}`: a thread in brass wants about {} mm", trim(r1(l.max(0.0))), x.path, trim(r1(0.8 * d))), *span)
+                        Diag::warning("W0582", format!("the {whats} reach only {} mm into the inserts in `{}`: a thread in brass wants about {} mm", trim(r1(l.max(0.0))), x.path, trim(r1(0.8 * d))), *span)
                             .path(path.clone())
                             .fix(format!("use a screw {} mm longer or more", (0.8 * d - l).ceil().max(1.0))),
                     );
@@ -834,18 +915,19 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             // A captive nut holds it: what it passes through on the way need not hold a thread.
             if !in_metal
                 && captive.is_none()
+                && !nutted
                 && insert.is_none()
                 && let Some((n, l)) = bites.iter().filter(|(n, _)| !metal(n)).max_by(|a, b| a.1.total_cmp(&b.1))
                 && *l < 2.0 * d - 1e-6
             {
                 ev.diags.push(
-                    Diag::warning("W0582", format!("the {what} screws bite only {} mm into `{n}`: in plastic a screw wants about twice its diameter ({} mm) of thread", trim(r1(*l)), trim(2.0 * d)), *span)
+                    Diag::warning("W0582", format!("the {whats} bite only {} mm into `{n}`: in plastic a screw wants about twice its diameter ({} mm) of thread", trim(r1(*l)), trim(2.0 * d)), *span)
                         .path(path.clone())
                         .fix("use a longer screw, a deeper boss under the hole, a heat-set insert, or take it through and put a nut on the far side (a nut trap holds it: `cut hex(M3 nut) on …`)"),
                 );
             }
             // Nothing it threads into: the stack it clamps is all there is to it.
-            let stacked = if bites.is_empty() && captive.is_none() { stack(ev, start, fr.x * (0.5 * d + 0.8), dir) } else { None };
+            let stacked = if bites.is_empty() && captive.is_none() && !nutted { stack(ev, start, fr.x * (0.5 * d + 0.8), dir) } else { None };
             match stacked {
                 Some((end, names)) if floor.is_none() && end > tip + 0.5 => {
                     let dd = trim(d);
@@ -862,9 +944,9 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                             )),
                     );
                 }
-                Some((end, _)) if floor.is_none() && tip > end + 0.5 => text += &format!(", its tip {} mm out past the far side of the {} mm stack it passes through", trim(r1(tip - end)), trim(r1(end - seat))),
+                Some((end, _)) if floor.is_none() && tip > end + 0.5 => text += &format!(", its tip {} mm out past the far side of the {} mm stack it passes through: `nut: lock` on this line puts a nut there", trim(r1(tip - end)), trim(r1(end - seat))),
                 _ => {
-                    if bites.is_empty() && floor.is_none() && last_end > 0.0 && last_end < tip - 0.5 {
+                    if bites.is_empty() && !nutted && floor.is_none() && last_end > 0.0 && last_end < tip - 0.5 {
                         text += &format!(", its tip {} mm out past the last material", trim(r1(tip - last_end)));
                     }
                 }
@@ -873,6 +955,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
         model.notes.push(crate::Note::new("N0201", text));
     }
     close(model, open);
+    model.hardware.extend(put_on);
     // Reference parts that are catalogue things are bought too, unless a line buys them.
     for item in &file.items {
         let Item::Part(p) = item else { continue };
@@ -907,7 +990,7 @@ fn close(model: &mut Model, notes: Option<usize>) {
     l.found = (!said.is_empty()).then(|| said.join("; "));
 }
 
-fn line(th: &Thing, span: Span, count: u32, what: &str, note: &Option<String>) -> Line {
+pub(crate) fn line(th: &Thing, span: Span, count: u32, what: &str, note: &Option<String>) -> Line {
     let it = th.item.as_ref().ok();
     Line {
         span,

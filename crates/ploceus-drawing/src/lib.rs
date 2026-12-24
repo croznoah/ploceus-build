@@ -716,7 +716,7 @@ impl Round {
             None => lines.push(size),
         }
         if let Some((cd, a)) = self.csk {
-            lines.push(format!("CSK Ø{} x {}°{}", num(cd), num(a.round()), if self.csk_ends > 1 { " BOTH ENDS" } else { "" }));
+            lines.push(format!("CSK Ø{} x {}°{}", num(cd), plain(a.round()), if self.csk_ends > 1 { " BOTH ENDS" } else { "" }));
         }
         if let Some((cd, depth)) = self.cbore {
             lines.push(format!("CBORE Ø{}{} x {} DEEP", num(cd), limits(cd), num(depth)));
@@ -1191,7 +1191,21 @@ fn pick_scale(max: f64) -> (f64, &'static str) {
     SCALES.iter().copied().find(|s| s.0 <= max + 1e-9).unwrap_or(SCALES[SCALES.len() - 1])
 }
 
+/// A length as a drawing writes it: millimetres to a hundredth, or inches to a thousandth (a
+/// whole number of 64ths, as plate and drills come, to a ten-thousandth).
 pub fn num(x: f64) -> String {
+    if !ploceus_eval::precision::inches() {
+        return plain(x);
+    }
+    let x = x / 25.4;
+    let parts = x * 64.0;
+    let s = if (parts - parts.round()).abs() < 1e-3 { format!("{x:.4}") } else { format!("{x:.3}") };
+    let s = s.trim_end_matches('0').trim_end_matches('.').to_string();
+    if s == "-0" { "0".into() } else { s }
+}
+
+/// A number that is no length (an angle), or one always in millimetres (a gear's module).
+pub fn plain(x: f64) -> String {
     let r = (x * 100.0).round() / 100.0;
     let s = format!("{r:.2}");
     let s = s.trim_end_matches('0').trim_end_matches('.').to_string();
@@ -1199,7 +1213,9 @@ pub fn num(x: f64) -> String {
 }
 
 pub fn mass_text(g: f64) -> String {
-    if g >= 1000.0 {
+    if ploceus_eval::precision::inches() {
+        format!("{:.3} lb", g / 453.59237)
+    } else if g >= 1000.0 {
         format!("{:.3} kg", g / 1000.0)
     } else if g >= 100.0 {
         format!("{:.0} g", g)
@@ -1329,7 +1345,7 @@ fn title_block(b: &mut Builder, tb: Rect, model: &Model, part: &PartModel, opts:
     cell(b, tb.x0 + 0.76 * w, tb.x1, rows[1], rows[2], "MASS", &mass, 3.0);
     let xs = [tb.x0, tb.x0 + 0.17 * w, tb.x0 + 0.32 * w, tb.x0 + 0.55 * w, tb.x0 + 0.76 * w, tb.x1];
     cell(b, xs[0], xs[1], rows[2], rows[3], "SCALE", scale, 3.0);
-    cell(b, xs[1], xs[2], rows[2], rows[3], "UNITS", "mm", 3.0);
+    cell(b, xs[1], xs[2], rows[2], rows[3], "UNITS", if ploceus_eval::precision::inches() { "inch" } else { "mm" }, 3.0);
     cell(b, xs[2], xs[3], rows[2], rows[3], "DATE", &opts.date, 3.0);
     cell(b, xs[3], xs[4], rows[2], rows[3], "SHEET", &format!("{} {}/{}", opts.sheet.name(), opts.page.0, opts.page.1), 3.0);
     b.items.push(Item::Line { pts: vec![(xs[4], rows[2]), (xs[4], rows[3])], pen: Pen::Thin });

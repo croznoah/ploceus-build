@@ -1,0 +1,58 @@
+design aa_box "Pocket box for 4 AA cells side by side, with a snap-on lid and no screws"
+
+param cell_d   = 14.5            // AA, largest diameter
+param cell_l   = 50.5            // AA, longest, with its nub
+param play     = 0.6 in 0.4..1   // bore over cell, so cells drop in and lift out
+param web      = 1.6 in 1.2..3   // between cells
+param neck_w   = 1.8 in 1.6..3   // neck wall, front and back
+param neck_end = 2.4 in 2.2..4   // neck wall at the ends, where the catch groove is
+param lid_w    = 1.8 in 1.6..2.4 // lid wall, and thickness of the snap tongues
+param c        = 0.25 in 0.15..0.4 // lid to neck, each side
+param floor_t  = 2
+param split_z  = 28              // where the lid meets the box
+param neck_h   = 8
+param bump     = 0.85 in 0.6..1.1 // snap bump; raise for a firmer click
+param tongue_w = 10
+
+let bore   = cell_d + play
+let pitch  = bore + web
+let neck   = size(3*pitch + bore + 2*neck_end, bore + 2*neck_w)
+let cavity = size(neck.x + 2*c, neck.y + 2*c)
+let outer  = size(cavity.x + 2*lid_w, cavity.y + 2*lid_w)
+let roof_z = floor_t + cell_l + 0.7
+let top_z  = roof_z + 2
+let snap_z = split_z + 4         // middle of the bump
+let flex_l = 14                  // free length of the tongue, bump to top of the slits
+let root_z = snap_z + flex_l
+
+part box material PETG color "#2f6db5" {
+  base   = rounded_box(outer, h: split_z, r: 5)
+  neck_b = add rounded_box(neck, h: neck_h, r: 3) on base.top
+  bores  = cut hole(d: bore, depth: split_z + neck_h - floor_t) on neck_b.top at row(4, pitch)
+  groove = cut polygon([neck.x/2 + 1, snap_z - 2.6], [neck.x/2, snap_z - 1.6], [neck.x/2 - 0.7, snap_z - 0.5], [neck.x/2 - 0.7, snap_z + 0.35], [neck.x/2, snap_z + 1.05], [neck.x/2 + 1, snap_z + 2.05], h: tongue_w + 1) at {y: (tongue_w + 1)/2} along -y mirror x
+  lead   = chamfer edges(neck_b.top, neck_b) 0.8
+  foot   = chamfer base.bottom.edges 0.8
+}
+
+part lid material PETG color "#f2b632" print: flipped {
+  shell  = rounded_box(outer, h: top_z - split_z, r: 5) at {x: 0, y: 0, z: split_z}
+  room   = cut rounded_box(cavity, h: roof_z - split_z, r: 3.25) at {x: 0, y: 0, z: split_z}
+  // Slits free a tongue in each end wall; their round tops keep it from tearing.
+  slits  = cut box(8, 1.2, h: root_z - split_z) at [for i in 0..1, j in 0..1: {x: (2*i - 1)*outer.x/2, y: (2*j - 1)*(tongue_w/2 + 0.6), z: split_z}]
+  ends   = cut cylinder(d: 2, h: 8) at [for j in 0..1: {x: outer.x/2 - 4, y: (2*j - 1)*(tongue_w/2 + 0.6), z: root_z}] along +x mirror x
+  bumps  = add polygon([cavity.x/2 + 0.3, snap_z - 1.5], [cavity.x/2, snap_z - 1.5], [cavity.x/2 - bump, snap_z - 0.3], [cavity.x/2 - bump, snap_z + 0.2], [cavity.x/2, snap_z + 0.2 + bump], [cavity.x/2 + 0.3, snap_z + 0.2 + bump], h: tongue_w) at {y: tongue_w/2} along -y mirror x
+  grip_f = add polygon([-0.3, -1.4], [0, -1.4], [0.8, -0.6], [0.8, 0.6], [0, 1.4], [-0.3, 1.4], h: 44) at [for i in 0..2: {x: -22, y: outer.y/2, z: 35 + 5*i}] along +x mirror y
+  crown  = chamfer shell.top.edges 0.8
+}
+
+for i in 1..4 {
+  part cell[i] reference { body = std.battery("AA") at {x: (i - 2.5)*pitch, y: 0, z: floor_t} }
+}
+
+assembly { lid slide +z range [0, 45] "pull off" }
+
+check 1.5 * lid_w * (bump - c) / pow(flex_l, 2) <= 0.01   // strain at the tongue root each time it opens; PETG takes about 2% over and over
+check single_solid(box)
+check single_solid(lid)
+check min_wall(box) >= 1.5
+check min_wall(lid) >= 1.6

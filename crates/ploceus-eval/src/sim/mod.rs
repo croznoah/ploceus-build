@@ -477,7 +477,7 @@ impl<'a> Sim<'a> {
             return None;
         }
         if budget < Duration::from_secs(1) {
-            self.fea.insert(tried, Err(format!("the time a build has for longer runs went on the other cases and parts before case {} of `{}`: build again and it goes on from there (what is solved is kept), or put `fine: true` on this check", case.name, ev.parts[i].name)));
+            self.fea.insert(tried, Err(format!("the time a build has for longer runs went on the other cases and parts before case {} of `{}`: build again and it goes on with this one (what is solved is kept); {}", case.name, ev.parts[i].name, fea::LONGER)));
             return None;
         }
         let m = self.mat(ev, i).ok()?;
@@ -1067,7 +1067,7 @@ fn check(ev: &mut Ev, sim: &mut Sim, cases: &[LoadCase], e: &Expr) -> CheckRepor
         }
     }
     let shown = format!("{} is {}{}", crate::expr::check_text(lhs), value, m.detail);
-    match crate::expr::binary(*op, Value::Num(m.value, Some(m.dim)), limit_v, e.span) {
+    match crate::expr::binary(*op, Value::Num(m.value, Some(m.dim)), limit_v.clone(), e.span) {
         Ok(Value::Bool(b)) => {
             let detail = match (&m.fix, b) {
                 (Some(f), false) => format!("{shown}; fix: {f}"),
@@ -1076,7 +1076,7 @@ fn check(ev: &mut Ev, sim: &mut Sim, cases: &[LoadCase], e: &Expr) -> CheckRepor
             CheckReport { text, pass: Some(b), detail, look: None }
         }
         Ok(_) => skip("a check compares with <, <=, >, >= or ==".into()),
-        Err(_) => skip(format!("{shown}; compare it with {}", m.dim)),
+        Err(_) => skip(format!("{shown}; {}", crate::expr::other_limit(m.dim, &limit_v))),
     }
 }
 
@@ -1291,6 +1291,8 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
     let m = sim.mat(ev, i)?;
     // The value each case gives, by the tier the rule picks.
     let mut worst: Option<(f64, String, Answer, String, Option<String>)> = None;
+    // The cases that do not press on it: nothing to buckle in those, whatever the others do.
+    let mut pulled: Vec<String> = Vec::new();
     for c in cs {
         let (cyc, hours) = sim.case_extra.get(&c.name).cloned().unwrap_or((None, None));
         let metric: Box<dyn Fn(&Answer) -> Option<f64>> = match n {
@@ -1377,7 +1379,17 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
                     let fix = limit.filter(|l| *b < *l).map(|l| format!("make the column stiffer across its thinnest direction: buckling load goes as the least second moment (thickness³ × width) over length², so about {}× the least I, or a shorter or braced span", g(l / b)));
                     (*b, format!(" ({how})"), fix)
                 }
-                None => return Err(format!("`{pname}` is not loaded in compression in case {}, so it does not buckle (nothing to work out)", c.name)),
+                // Only the beam's own formula knows that nothing presses along it. A plate's has
+                // no word on buckling, and FEA without a figure did not finish: neither may be
+                // passed over for the other cases' answers.
+                None if !a.fea && a.tier.contains(" beam ") => {
+                    pulled.push(c.name.clone());
+                    continue;
+                }
+                None => {
+                    let own = a.notes.iter().find(|n| n.contains("uckling")).cloned();
+                    return Err(format!("no buckling figure for `{pname}` in case {}: {}", c.name, own.unwrap_or(why)));
+                }
             },
             "fatigue" => {
                 let cycles = match named(args, "cycles") {
@@ -1463,7 +1475,13 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
             worst = Some((v, body, a, c.name.clone(), fix));
         }
     }
-    let (v, body, a, _case, fix) = worst.ok_or("no load case")?;
+    let Some((v, body, a, _case, fix)) = worst else {
+        return Err(match pulled.as_slice() {
+            [] => "no load case".into(),
+            [c] => format!("`{pname}` is not loaded in compression in case {c}, so it does not buckle (nothing to work out)"),
+            cs => format!("`{pname}` is not loaded in compression in any case ({}), so it does not buckle (nothing to work out)", cs.join(", ")),
+        });
+    };
     let dim = match n {
         "deflection" | "creep" => Dim::LENGTH,
         "stress" => Dim::PRESSURE,

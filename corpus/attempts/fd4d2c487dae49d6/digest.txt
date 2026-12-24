@@ -1,0 +1,32 @@
+built in 1 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0108 from, E0101 = (each with its fix under `problems` at the end)
+
+problems
+error[E0108] `from` is not something a part can be
+  --> design.weave:32:50
+   |  part paste reference soft material thermal_paste from g10 { conductivity: 1 W/m/K } {
+   |                                                   ^^^^
+   = fix: after the part's name come only `reference` (a bought object), `fixed` (immovable world geometry like a desk or wall), `material al6061`, `made: machined` (or sheet, cut, moulded, cast, printed), `grain: x` (wood), `print: -y` (the side on the bed, when not its bottom) and `dropped` (moved to where it comes to rest), `soft` (it gives way where others press into it: a rubber tube, a gasket, a spring arm) and `color "#e8823a"` (how it is drawn) and `endless: y` (a reference that goes on past the model along y, like a cable bundle or a rail): `part phone reference dropped {`, `part box material PETG color "#e8823a" {`
+error[E0101] expected `=` after the feature name, found `:`
+  --> design.weave:32:73
+   |  part paste reference soft material thermal_paste from g10 { conductivity: 1 W/m/K } {
+   |                                                                          ^
+   = fix: every feature line is `conductivity = <shape or operation> …`
+end: 2 errors, 0 warnings; first error[E0108] from; fix: after the part's name come only `reference` (a bought object), `fixed` (immovable world geometry like a desk or wall), `material al6061`, `made: machined` (or s…; all of them, with fixes, under `problems` above
+built in 1 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0108] `from` is not something a part can be
+  --> design.weave:32:50
+   |  part paste reference soft material thermal_paste from g10 { conductivity: 1 W/m/K } {
+   |                                                   ^^^^
+   = fix: after the part's name come only `reference` (a bought object), `fixed` (immovable world geometry like a desk or wall), `material al6061`, `made: machined` (or sheet, cut, moulded, cast, printed), `grain: x` (wood), `print: -y` (the side on the bed, when not its bottom) and `dropped` (moved to where it comes to rest), `soft` (it gives way where others press into it: a rubber tube, a gasket, a spring arm) and `color "#e8823a"` (how it is drawn) and `endless: y` (a reference that goes on past the model along y, like a cable bundle or a rail): `part phone reference dropped {`, `part box material PETG color "#e8823a" {`
+error[E0101] expected `=` after the feature name, found `:`
+  --> design.weave:32:73
+   |  part paste reference soft material thermal_paste from g10 { conductivity: 1 W/m/K } {
+   |                                                                          ^
+   = fix: every feature line is `conductivity = <shape or operation> …`
+nothing to render
+  expansion, conductivity, specific_heat, friction, bend, k_factor, E_across, strength_across,
+  A `sheet` or `cut` part is also laid flat, read off the finished shape: its outline, what is cut
+~/Documents/ploceus-agent-tests/rounds/agent-r14/kit/skills/ploceus-sims/SKILL.md:30:  past warm faces, and heat leaves by it and by glow (bare metal glows little: painted or anodised

@@ -1,4 +1,4 @@
-//! A flat pattern as DXF, for a laser, router or waterjet: millimetres, closed lines, and layers
+//! A flat pattern as DXF, for a laser, router or waterjet: millimetres (or inches: `drawing inch`), closed lines, and layers
 //! `CUT`, `BEND_UP` and `BEND_DOWN`.
 //!
 //! The oldest version every cutting shop's software reads (R12): `POLYLINE` with bulges for arcs,
@@ -7,22 +7,26 @@
 use ploceus_eval::making::pattern::{Cut, Flat};
 use std::fmt::Write;
 
-pub fn to_dxf(f: &Flat) -> String {
+pub fn to_dxf(f: &Flat, inches: bool) -> String {
     let mut o = String::new();
     let mut put = |code: i32, v: &str| {
         let _ = writeln!(o, "{code:>3}\n{v}");
     };
     // A length: a ten-thousandth of a millimetre is plenty.
-    let n = |x: f64| { let s = format!("{:.4}", if x.abs() < 5e-5 { 0.0 } else { x }); s };
+    // (In inches one digit more says as much.)
+    let n = |x: f64| {
+        let x = if x.abs() < 5e-5 { 0.0 } else { x };
+        if inches { format!("{:.6}", x / 25.4) } else { format!("{x:.4}") }
+    };
     put(0, "SECTION");
     put(2, "HEADER");
     put(9, "$ACADVER");
     put(1, "AC1009");
-    // Millimetres.
+    // Inches or millimetres, and which kind of measure.
     put(9, "$INSUNITS");
-    put(70, "4");
+    put(70, if inches { "1" } else { "4" });
     put(9, "$MEASUREMENT");
-    put(70, "1");
+    put(70, if inches { "0" } else { "1" });
     for (name, x, y) in [("$EXTMIN", 0.0, 0.0), ("$EXTMAX", f.size.x, f.size.y)] {
         put(9, name);
         put(10, &n(x));
@@ -47,9 +51,9 @@ pub fn to_dxf(f: &Flat) -> String {
     put(3, "__ __ __");
     put(72, "65");
     put(73, "2");
-    put(40, "6.0");
-    put(49, "4.0");
-    put(49, "-2.0");
+    put(40, &n(6.0));
+    put(49, &n(4.0));
+    put(49, &n(-2.0));
     put(0, "ENDTAB");
     // Only the layers there is something on.
     let has = |up: bool| f.folds.iter().any(|b| b.up == up);

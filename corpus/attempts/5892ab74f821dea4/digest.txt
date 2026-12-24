@@ -1,0 +1,154 @@
+ploceus: fine FEA of `frame` in case main gave no result (5.6 s)
+ploceus: fine FEA of `frame` in case main gave no result (6.2 s)
+lathe_steady_rest: Three-finger steady rest for a mini lathe, opens at the top
+built in 8909 ms, 14 parts, 1 error, 7 warnings; 1 of 7 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0321 frame.window, W0522 frame.stud, W0599 top.ear, W0577 finger2, W0520 frame, W0570 finger1 and 1 more (each with its fix under `problems` at the end)
+
+part bed (reference): 80 x 120 x 15 mm (x -40..40, y -60..60, z -15..0), 122,400 mm³, 12 faces, 2 SEPARATE SOLIDS (not joined)
+  (2 features built; --detail bed lists them)
+
+part bar (reference): 20 x 160 x 20 mm (x -10..10, y -80..80, z 80..100), 50,265.5 mm³, 3 faces
+  rod  cylinder d20 h160 at … along +y     +50,265.5 mm³  [x -10..10, y -80..80, z 80..100]
+
+part frame (al6082, machined): 125.315 x 44 x 101 mm (x -62.658..62.658, y -22..22, z -4..97), 208,760 mm³, 60 faces, 6 holes or loops through
+  window   rounded_box(x: 44, y: foot_d + 2, z: centre_h - 44 - foot_t, r: 6)  FAILED (see problems)
+  (16 more features built; --detail frame lists them)
+
+part top (al6082, machined): 123.658 x 24 x 73 mm (x -61..62.658, y -12..12, z 83..156), 63,383.8 mm³, 23 faces, 4 holes or loops through
+  (12 features built; --detail top lists them)
+
+part finger1 (c932, machined): 9.98 x 9.98 x 38 mm (x -4.99..4.99, y -4.99..4.99, z 100..138), 2,762.5 mm³, 12 faces
+  (4 more features built; --detail finger1 lists them)
+
+part pusher1 (reference): 12 x 12 x 12 mm (x -6..6, y -6..6, z 138..150), 1,155.4 mm³, 11 faces
+  (3 features built; --detail pusher1 lists them)
+
+part lockscrew1 (reference): 20 x 23.5 x 20 mm (x -10..10, y -27..-3.5, z 114..134), 2,081.3 mm³, 7 faces
+  (3 features built; --detail lockscrew1 lists them)
+
+part finger2 (c932, machined): the same as `finger1`, at x -43.81..-7.17, y -4.99..4.99, z 61.93..88.32
+
+part pusher2 (reference): the same as `pusher1`, at x -54.96..-39.44, y -6..6, z 54.8..70.32
+
+part lockscrew2 (reference): the same as `lockscrew1`, at x -39.44..-19.44, y -27..-3.5, z 63..83
+
+part finger3 (c932, machined): the same as `finger1`, at x 7.17..43.81, y -4.99..4.99, z 61.93..88.32
+
+part pusher3 (reference): the same as `pusher1`, at x 39.44..54.96, y -6..6, z 54.8..70.32
+
+part lockscrew3 (reference): the same as `lockscrew1`, at x 19.44..39.44, y -27..-3.5, z 63..83
+
+part clamp_bar (al6082, machined): 40 x 30 x 14 mm (x -20..20, y -15..15, z -29..-15), 13,894.1 mm³, 16 faces, 1 hole or loop through
+  (4 features built; --detail clamp_bar lists them)
+
+checks
+  pass  single_solid(frame, top, clamp_bar)  [C0101]
+  pass  min_wall(frame, top) >= 1.6  (min_wall(frame, top) is 3.975 mm in `top` (thinnest of 2 parts; `frame` 4 mm), between `eye.side` and `pin.bore` near (-56.9, -1.3, 85.9))  [C0201]
+  FAIL  makeable(frame)  (`frame`, machined: no straight cutter reaches `thread2.bore`, `thread3.bore`, `thread3.floor` and 1 more from any side: 799.5 mm²)  [C0109]
+  pass  makeable(top)  (`top` can be machined: held 3 ways up, cut from +z, -z, -y)  [C0109]
+  skip  safety_factor(frame) >= 3  (it is held in part by something that only pushes (`rests`); and FEA did not run: FEA of `frame` did not finish within its budget (4.98 s: meshing failed: ran out of time building the volume mesh); a larger radius there (wider facets), or a chamfer, meshes far coarser; so its strength is not proven)  [C0303]
+  pass  safety_factor(top) >= 3  (safety_factor(top) is 36.5 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 6.86 MPa at (50.7, 0, 90), where `half.opening` meets `clamp.bore`, at a face that is held) in case lift [FEA: 28,776 quadratic tets, 1351 ms; it is not a clean beam, … [more: --detail all]
+  skip  deflection(frame) <= 0.05 mm  (it is held in part by something that only pushes (`rests`); and FEA did not run: FEA of `frame` did not finish within its budget (4.98 s: meshing failed: ran out of time building the volume mesh); a larger radius there (wider facets), or a chamfer, meshes far coarser)  [C0301]
+note[N0300] motion: `top` hinge about -y through (-54, 0, 90), 0..94°: moves freely, hits nothing on the way; stopped at 0° (`top` meets `bar`) and 94° (`top` meets `frame`)
+note[N0300] motion: `finger1` slide along +z, -7..10 mm on `top`: see W0570
+note[N0300] motion: `finger2` slide along (-0.87, 0, -0.5), -7..10 mm: see W0570
+note[N0300] motion: `finger3` slide along (0.87, 0, -0.5), -7..10 mm: see W0570
+note[N0200] screws: M8 through `frame.stud` x1 go into nothing in the design (as screws into a wall should); DRIVER BLOCKED for 1 of 1: straight out of the … [more: --detail N0200]
+note[N0200] screws: M8 through `clamp_bar.stud` x1 go into nothing in the design (as screws into a wall should); driven through `frame.stud`
+note[N0112] outline: `frame` front fills 78% of its hull, 1.24 wide per tall, 3 notches (top 14% of the hull, 32% deep; left 3% of the hull, 16% deep; right 3% … [more: --detail N0112]
+note[N0112] outline: `top` front fills 50% of its hull, 1.70 wide per tall, 3 notches (bottom 24% of the hull, 44% deep; right 13% of the hull, 41% deep; left … [more: --detail N0112]
+note[N0112] outline: `clamp_bar` front fills 86% of its hull, 2.88 wide per tall, 1 notch (bottom 14% of the hull, 44% deep), 0 holes; right fills 100% of its … [more: --detail N0112]
+note[N0102] stands on the table (z -29) on: `clamp_bar.bar` within x -20..20, y -15..15; `clamp_bar.groove` within x -6.6..6.6, y -15..15
+note[N0201] hardware: 1x 6x24 dowel pin at `frame.pin`: in a d6 hole right through
+note[N0201] hardware: 1x M6x25 thumb screw at `top.clamp`: 25 mm long from under the head; thread 11 mm into `frame`
+note[N0201] hardware: 1x M8x50 hex head screw at `clamp_bar.stud`: 50 mm long from its seat, 0.4 mm down; bites into nothing in the design, its tip 42.4 mm out past the far side of the 7.6 mm stack it passes through
+note[N0202] bill of materials: make frame (565.7 g Aluminium 6082-T6, 208.8 cm³), top (171.8 g Aluminium 6082-T6, 63.4 cm³), finger1 (24.7 g Bearing bronze … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `frame`: 10 (8 along z within [x -40..40, y -22..22, z 0..30]; 2 along x [x -37..37, y -22, z 14] [x -37..37, y 22, z 14])
+note[N0111] sharp outside edges running into the rounds on `clamp_bar`: 4 (4 along z [x 20, y -15, z -29..-15.5] [x -20, y -15, z -29..-15.5] [x 20, y 15, z -29..-15.5] [x -20, y 15, z -29..-15.5])
+note[N0110] gaps between parts: `bed` touches `frame` in 2 places: [x -40..-6, y -22..22, z 0], [x 6..40, y -22..22, z 0]; `bed` touches `clamp_bar` in 2 … [more: --detail N0110]
+note[N0760] making: `top`, machined, of Aluminium 6082-T6: held 3 ways up, cut from +z, -z, -y; a cutter reaches every face, no sharp inside corners, 4 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `finger1`, machined, of Bearing bronze C932: held 3 ways up, cut from -z, -y, +z; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0760] making: `finger2`, machined, of Bearing bronze C932: held 2 ways up, cut from -y, +y; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0760] making: `finger3`, machined, of Bearing bronze C932: held 2 ways up, cut from -y, +y; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0760] making: `clamp_bar`, machined, of Aluminium 6082-T6: held 2 ways up, cut from -z, +z; a cutter reaches every face, no sharp inside corners, 1 hole a drill makes, walls 0.8 mm or more
+note[N0600] structural: `frame` case main: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (0, 0, 30) … [more: --detail N0600]
+note[N0600] structural: `frame` case side: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (0, 0, … [more: --detail N0600]
+note[N0600] structural: `top` case lift, FEA: 28,776 quadratic tets, 1351 ms: deflection 0.0021 mm at (-11, 12, 156) toward (0.362, -0.103, 0.926); stress 6.86 … [more: --detail N0600]
+note[N0703] balance: `top` with `lockscrew1`, `finger1`, `pusher1` (200.453 g) turns about the y axis through (-54, 0, 90): centre of mass (3.4, -0.2, 116.4) … [more: --detail N0703]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 4 supports; the loads add up to 400 N toward -z
+    force 400 N over frame.bore2 and frame.bore3 (885.4 mm², 4 faces) toward -z on `frame`
+    fixed frame.stud on `frame` (466.5 mm², 2 faces, facing -z)
+    rests on frame.foot.bottom on `frame` (3,194.7 mm², 1 face, facing -z)
+    fixed top.pin on `top` (148.3 mm², 1 face, facing several ways)
+    fixed top.clamp on `top` (290.3 mm², 1 face, facing several ways)
+  case side: 1 load, 4 supports; the loads add up to 300 N toward +x
+    force 300 N over frame.bore3 (442.7 mm², 2 faces) toward +x on `frame`
+    fixed frame.stud on `frame` (466.5 mm², 2 faces, facing -z)
+    rests on frame.foot.bottom on `frame` (3,194.7 mm², 1 face, facing -z)
+    fixed top.pin on `top` (148.3 mm², 1 face, facing several ways)
+    fixed top.clamp on `top` (290.3 mm², 1 face, facing several ways)
+  case lift: 1 load, 4 supports; the loads add up to 300 N toward +z
+    force 300 N over top.bore (401.8 mm², 1 face) toward +z on `top`, along the face: it drags on it and does not push into it
+    fixed frame.stud on `frame` (466.5 mm², 2 faces, facing -z)
+    rests on frame.foot.bottom on `frame` (3,194.7 mm², 1 face, facing -z)
+    fixed top.pin on `top` (148.3 mm², 1 face, facing several ways)
+    fixed top.clamp on `top` (290.3 mm², 1 face, facing several ways)
+
+problems
+error[E0321] frame.window: `rounded_box` has no argument `x`
+  --> design.weave:41:28
+   |  window = cut rounded_box(x: 44, y: foot_d + 2, z: centre_h - 44 - foot_t, r: 6) at {x: 0, y: 0, z: foot_t}
+   |                           ^
+   = fix: `rounded_box(w: 40, d: 30, h: 20, r: 3)`: its width, depth and height as it stands on the face it is on
+warning[W0522] frame.stud: no straight screwdriver path to `frame.stud` (copy 1): `frame` itself is in the way 49.95 mm out from the hole
+  --> design.weave:35:6
+   = fix: move the hole where a driver can reach it straight on, or cut an access hole in front of it
+   = may only come from `frame.window` failing: fix that first, then look at this again
+warning[W0599] the design is a figure (`top.ear`, `top.eye`, `finger1.nose`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:58:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {`)
+warning[W0577] `finger2` and `frame` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x -43.81..-7.17, y -4.99..4.99, z 61.93..88.32). They can only be printed together, already assembled, and as modelled that print fails: they come within 0.01 mm of each other near (-25.44, -4.02, 71.91), and under 0.3 mm the gap fuses; 5 mm² of `finger2`'s underside lies flat over `frame` across 0.42 mm and fuses to it; `finger2` starts 65.93 mm above the bed, with 46 mm² of its underside over air (nothing within 1 mm under it): it prints on air.
+  --> design.weave:70:8
+   = fix: make a way in where it stops: a separate pin pushed in from the end, an open-sided (C-shaped) knuckle that snaps on, or a lip it slides past; or, if they are printed together already assembled (print in place), keep every gap between them at least 0.3 mm, stand every part on the bed (z = 0) or on another's faces sloped 45 degrees or more, and never across a flat gap (a flat face over a 0.3 mm gap fuses as it prints). If they print better lying on another side, say so on both parts: `print: -y`. If one snaps onto the other, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0577` with that as the reason
+   = may only come from `frame.window` failing: fix that first, then look at this again
+warning[W0520] parts `frame` and `pusher2` overlap: 335.433 mm³ of both, within x -54.962..-39.755, y -6..6, z 54.804..70.321
+  --> design.weave:76:8
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `frame.window` failing: fix that first, then look at this again
+warning[W0520] parts `frame` and `lockscrew2` overlap: 42.073 mm³ of both, within x -31.945..-26.945, y -12..-4.33, z 70.5..75.5
+  --> design.weave:79:8
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `frame.window` failing: fix that first, then look at this again
+warning[W0570] finger1: `finger1` runs into `bar` from -7 mm to -0.38 mm, free again after (468.08 mm³ at most): `finger1.nose`, `finger1.rod` against `bar.rod` within [x -4.99..4.99, y -4.99..4.99, z 93..100]; not a snap: they are in contact from the start of its range (-7 mm), so there is no free side before a catch; also runs into `top` over its whole -7..10 mm (335.43 mm³ at most): `pusher1.socket`, `pusher1.body` against `top.thread`, `top.boss` within [x -6..6, y -5.91..5.91, z 137.85..149] (2 collisions over its range, each listed)
+  --> design.weave:93:3
+   = fix: if `bar` is fixed to `finger1` (screwed to it, sitting in it) and moves with it, say so in the assembly: `bar with finger1`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+warning[W0570] finger2: `finger2` runs into `bar` from -7 mm to -0.38 mm, free again after (468.08 mm³ at most): `finger2.nose`, `finger2.rod` against `bar.rod` within [x -10..-1.11, y -4.99..4.99, z 81.35..91.82]; not a snap: they are in contact from the start of its range (-7 mm), so there is no free side before a catch; also runs into `frame` over its whole -7..10 mm (335.43 mm³ at most): `pusher2.socket`, `pusher2.body` against `frame.thread2`, `frame.body` within [x -58.38..-43.22, y -6..6, z 52.88..68.24] (2 collisions over its range, each listed)
+  --> design.weave:97:5
+   = fix: if `bar` is fixed to `finger2` (screwed to it, sitting in it) and moves with it, say so in the assembly: `bar with finger2`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+   = may only come from `frame.window` failing: fix that first, then look at this again
+summarised: the full digest is 23090 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 7 warnings; 1 of 7 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0321] frame.window; fix: `rounded_box(w: 40, d: 30, h: 20, r: 3)`: its width, depth and height as it stands on the face it is on; all of them, with fixes, under `problems` above
+ploceus: fine FEA of `frame` in case main gave no result (3 s)
+ploceus: fine FEA of `frame` in case main gave no result (5.5 s)
+lathe_steady_rest: Three-finger steady rest for a mini lathe, opens at the top
+built in 7595 ms, 14 parts, 1 error, 7 warnings; 1 of 7 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  makeable(frame)  (`frame`, machined: no straight cutter reaches `thread2.bore`, `thread3.bore`, `thread3.floor` and 1 more from any side: 799.5 mm²)  [C0109]
+error[E0321] frame.window: `rounded_box` has no argument `x`
+  --> design.weave:41:28
+   |  window = cut rounded_box(x: 44, y: foot_d + 2, z: centre_h - 44 - foot_t, r: 6) at {x: 0, y: 0, z: foot_t}
+   |                           ^
+   = fix: `rounded_box(w: 40, d: 30, h: 20, r: 3)`: its width, depth and height as it stands on the face it is on
+warning[W0522] frame.stud: no straight screwdriver path to `frame.stud` (copy 1): `frame` itself is in the way 49.95 mm out from the hole
+warning[W0599] the design is a figure (`top.ear`, `top.eye`, `finger1.nose`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+warning[W0577] `finger2` and `frame` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x -43.81..-7.17, y -4.99..4.99, z 61.93..88.32). They can only be printed together, already assembled, and as modelled that print fails: they come within 0.01 mm of each other near (-25.44, -4.02, 71.91), and under 0.3 mm the gap fuses; 5 mm² of `finger2`'s underside lies flat over `frame` across 0.42 mm and fuses to it; `finger2` starts 65.93 mm above the bed, with 46 mm² of its underside over air (nothing within 1 mm under it): it prints on air.
+warning[W0520] parts `frame` and `pusher2` overlap: 335.433 mm³ of both, within x -54.962..-39.755, y -6..6, z 54.804..70.321
+warning[W0520] parts `frame` and `lockscrew2` overlap: 42.073 mm³ of both, within x -31.945..-26.945, y -12..-4.33, z 70.5..75.5
+warning[W0570] finger1: `finger1` runs into `bar` from -7 mm to -0.38 mm, free again after (468.08 mm³ at most): `finger1.nose`, `finger1.rod` against `bar.rod` within [x -4.99..4.99, y -4.99..4.99, z 93..100]; not a snap: they are in contact from the start of its range (-7 mm), so there is no free side before a catch; also runs into `top` over its whole -7..10 mm (335.43 mm³ at most): `pusher1.socket`, `pusher1.body` against `top.thread`, `top.boss` within [x -6..6, y -5.91..5.91, z 137.85..149] (2 collisions over its range, each listed)
+warning[W0570] finger2: `finger2` runs into `bar` from -7 mm to -0.38 mm, free again after (468.08 mm³ at most): `finger2.nose`, `finger2.rod` against `bar.rod` within [x -10..-1.11, y -4.99..4.99, z 81.35..91.82]; not a snap: they are in contact from the start of its range (-7 mm), so there is no free side before a catch; also runs into `frame` over its whole -7..10 mm (335.43 mm³ at most): `pusher2.socket`, `pusher2.body` against `frame.thread2`, `frame.body` within [x -58.38..-43.22, y -6..6, z 52.88..68.24] (2 collisions over its range, each listed)
+wrote a.png (2 views, drawn on the CPU in 79 ms)
+wrote b.png (1 view, drawn on the CPU in 150 ms)
+wrote c.png (2 views, drawn on the CPU in 74 ms)

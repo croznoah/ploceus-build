@@ -848,8 +848,14 @@ fn turning_points(samples: &[Sample], j: usize, periodic: bool, range: Option<(f
                     let f = ra / (ra - rb);
                     let dd = db - da;
                     let value = va + dd * f * (ra + (rb - ra) * f * 0.5);
-                    let value = if ra > 0.0 { value.max(va).max(vb) } else { value.min(va).min(vb) };
-                    (da + dd * f, value)
+                    let far = if ra > 0.0 { va.max(vb) } else { va.min(vb) };
+                    // A joint that follows in steps turns at a corner: no curve to read a value
+                    // past both samples from.
+                    if (value - far).abs() > 0.05 * span && (value - far).signum() == ra.signum() {
+                        (if far == va { da } else { db }, far)
+                    } else {
+                        (da + dd * f, if ra > 0.0 { value.max(far) } else { value.min(far) })
+                    }
                 };
                 // (`period` is negative when it is driven backwards.)
                 let past = |x: f64| (x - samples[0].drive) * period.signum() >= period.abs();

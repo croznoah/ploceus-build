@@ -1017,3 +1017,31 @@ What it turned up, now fixed (`round_thirteen.rs`):
 - Strength results name the faces at the peak.
 
 Left: a strength answer for a whole clock case with its gears (some 200,000 elements); the peak next to a face that is held is too high, and only said to be there; a quick answer for thin trays is about 15% low against a fine one; tubes bent on a sweep do not weld; a cut list and an assembly drawing for frames; glued halves; a tolerance on a slot; a point part way along a body.
+
+## Agent round r14 (agent-r14, Opus 5.6 medium, 2026-12-24): 14/14 pass
+
+Mean 244 s, median 172 s, slowest 711 s (two owl bookends whose strength checks never finished); $11.85, about $0.85 each. Every
+design judged from its pictures: 14 good, with one wish that could not be met (a US shop's bracket asked for with inch drawings).
+
+Fixed after it, wrong answers first:
+
+- **Buckling** answered for the wrong case: a strut pushed in one case and pulled in the other read "not loaded in compression".
+  Pulled cases are told apart early (a bound, "at least", in a second instead of a time-out) and the worst pressed case is given.
+- **"Locked together"** of a finger 0.01 mm loose in its bore with a slot milled in it: samples on sliver triangles stepped out of
+  the part instead of into it. All copies are named in one warning; no printing advice for machined parts.
+- **A clamp's own thread** was not counted: a screw through one jaw into the other, tapped, jaw "held nothing" (W0730), while a note
+  said where it bit. A screw drawn in its own tapped hole was a collision (W0520).
+- **"0 mm² on the bed"** for a flat-bottomed owl: its toes' facets dipped 0.02 mm below the flat.
+- **A lever that follows in steps** "turned back at -47°": the fit between samples overshot.
+- Curved parts too fine to mesh get a last try with their smallest facets merged.
+
+New in the language (LANGUAGE_LOG.md): `drawing inch`, US units, `3/8 inch`, a nut and washers on a bolt's end, O-rings that follow
+their groove and say whether they seal, set screws that go in until they press.
+
+Messages that sent designers the wrong way, rewritten: E0107 (a size from a param), E0575 (which two steps), E0904, W0751 (two
+contradictory remarks), W0599 (machine words: ear, eye, nose), limits that are no temperature, where `fine: true` goes.
+
+Open: emissivity and finish of a material of one's own, thin paste as a resistance; cords over sheaves; a snap tongue cut in a wall;
+pinned hinges; the force of a clip round a bar; stock angle with a cut list; a mirrored copy of a part; two flex checks share their
+time without saying so; of two very detailed parts one strength check may need a second build. Every agent writes to the same `/tmp`
+in the harness: one overwrote another's file once.

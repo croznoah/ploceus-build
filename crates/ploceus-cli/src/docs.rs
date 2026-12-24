@@ -178,8 +178,8 @@ pub const PARAMS: &str = "\
 PARAMS, UNITS AND VARIANTS (more: the ploceus-params skill)
   param wall = 2.4 in 1.6..5 @user \"note\"      // adjustable, with its allowed range and source
   let outer = size(40 + 2*wall, 30)               // worked out
-  Units: mm cm m inch, deg rad, mm2 cm2 mm3 cm3 ml, g kg, N kN, Pa kPa MPa GPa, N*mm N*m,
-         s min h day year, degC K, W, rpm, g/cm3, m/s2. A bare number takes the unit its use expects.
+  Units: mm cm m inch ft, deg rad, mm2 cm2 mm3 cm3 ml, g kg lb oz, N kN lbf, Pa kPa MPa GPa psi ksi,
+         N*mm N*m, s min h day year, degC degF K, W, rpm, g/cm3, m/s2. A bare number takes the unit its use expects.
   material(PETG).yield, box.material.softening    // material properties as values
   variant small { width: 40, wall: 1.6 }          // the design with those params changed:
                                                   // built and checked with it every build

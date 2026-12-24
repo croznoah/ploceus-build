@@ -1,0 +1,102 @@
+design gps_dive_case "O-ring sealed case for a 60 x 40 x 18 mm GPS logger, 2 m under water"
+
+param logger_l = 60 @user
+param logger_w = 40 @user
+param logger_h = 18 @user
+param play     = 1 in 0.5..2 "free room each side of the logger, and above it"
+param floor_t  = 4 in 3..8
+param lid_t    = 7 in 5..10
+param rib      = 3 in 2.4..5 "wall between the logger room and the O-ring groove"
+param cord     = 3 "O-ring 68 x 3 mm: inside diameter 68, cord 3"
+param ring_id  = 68
+param squeeze  = 0.23 in 0.18..0.28 "share of the cord pressed flat when the lid touches the body"
+param groove_w = 4 in 3.6..4.4
+param groove_r = 9 "inner corner radius: 3 x cord, so the ring does not kink"
+
+let cav      = size(logger_l + 2*play, logger_w + 2*play)
+let cav_h    = logger_h + play
+let body_h   = floor_t + cav_h
+let groove_d = cord * (1 - squeeze)
+let gi       = size(cav.x + 2*rib, cav.y + 2*rib)              // inner wall of the groove
+let go       = size(gi.x + 2*groove_w, gi.y + 2*groove_w)      // outer wall of the groove
+let bx       = go.x/2 + 4                                      // screw lines, outside the seal
+let by       = go.y/2 + 4
+let outer    = size(2*bx + 9, 2*by + 9)
+let bolts    = [[bx - 3.5, by - 3.5], [-bx + 3.5, by - 3.5], [bx - 3.5, -by + 3.5], [-bx + 3.5, -by + 3.5], [13, by], [-13, by], [13, -by], [-13, -by], [bx, 0], [-bx, 0]]
+let gi_len   = 2*(gi.x + gi.y) - 1.71681*groove_r
+let stretch  = gi_len / (3.14159*ring_id) - 1
+let fill     = 0.785398*cord*cord / (groove_d*groove_w)
+let ring_w   = 0.785398*cord*cord / groove_d                   // width of the pressed ring
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+part logger reference {
+  unit = box(logger_l, logger_w, h: logger_h) at {x: 0, y: 0, z: floor_t}
+}
+
+part body material PETG print: -z color "#e8823a" {
+  base    = rounded_box(outer, h: body_h, r: 11)
+  under   = chamfer base.bottom.edges 9
+  groove  = cut rounded_box(go, h: groove_d, r: groove_r + groove_w) at {x: 0, y: 0, z: body_h - groove_d}
+  island  = add rounded_box(gi, h: groove_d, r: groove_r) at {x: 0, y: 0, z: body_h - groove_d}
+  cavity  = cut rounded_box(cav, h: cav_h, r: 3) at {x: 0, y: 0, z: floor_t}
+  inserts = cut hole(M3x5.7 heat set insert, depth: 8) on base.top at bolts
+  pry     = cut box(10, 5, h: 1.2) at [{x: 0, y: outer.y/2, z: body_h - 1.2}, {x: 0, y: -outer.y/2, z: body_h - 1.2}]
+}
+
+part oring_68x3 reference soft color "#222222" {   // buy: 68 x 3 mm O-ring, NBR or silicone, 50-70 Shore A; drawn pressed, as when closed
+  ring = rounded_box(gi.x + 2*ring_w, gi.y + 2*ring_w, h: groove_d, r: groove_r + ring_w) at {x: 0, y: 0, z: body_h - groove_d}
+  mid  = cut rounded_box(gi, h: groove_d, r: groove_r) at {x: 0, y: 0, z: body_h - groove_d}
+}
+
+part lid material PETG print: -z color "#3a4a58" {
+  plate  = rounded_box(outer, h: lid_t, r: 11) at {x: 0, y: 0, z: body_h}
+  screws = cut hole(M3 clearance) on plate.top at bolts through
+  soft_e = chamfer edges(plate.top, plate) 1
+}
+
+assembly {
+  lid slide +z range [0, 40] "lift off"
+}
+
+hardware M3x5.7 heat set insert x10 at body.inserts "inserts"
+hardware M3x12 socket head screw x10 at lid.screws "lid screws, stainless A4"
+
+// the pressed ring pushes the lid up, about 3 N per mm of its length; the screws hold it
+// held under the screw heads
+fixed lid.plate.top within x 36.0..41.0, y 26.0..31.0
+fixed lid.plate.top within x -41.0..-36.0, y 26.0..31.0
+fixed lid.plate.top within x 36.0..41.0, y -31.0..-26.0
+fixed lid.plate.top within x -41.0..-36.0, y -31.0..-26.0
+fixed lid.plate.top within x 10.5..15.5, y 29.5..34.5
+fixed lid.plate.top within x -15.5..-10.5, y 29.5..34.5
+fixed lid.plate.top within x 10.5..15.5, y -34.5..-29.5
+fixed lid.plate.top within x -15.5..-10.5, y -34.5..-29.5
+fixed lid.plate.top within x 39.5..44.5, y -2.5..2.5
+fixed lid.plate.top within x -44.5..-39.5, y -2.5..2.5
+loadcase ring_push {
+  load 210 N on lid.plate.bottom within x -30..30, y 24..28 toward +z
+  load 210 N on lid.plate.bottom within x -30..30, y -28..-24 toward +z
+  load 140 N on lid.plate.bottom within x 34..38, y -20..20 toward +z
+  load 140 N on lid.plate.bottom within x -38..-34, y -20..20 toward +z
+}
+// 5 m of water: 2 m, and room for waves and a drop in
+fixed body.base.top
+loadcase water {
+  pressure 0.05 MPa on lid.plate.top
+  pressure 0.05 MPa on body.base.bottom
+}
+
+check single_solid(body, lid)
+check min_wall(body) >= 1.6
+check fits_bed(body, lid)
+check assembles(logger, body)
+check printable(body)
+check printable(lid)
+require stretch >= 0.0
+require stretch <= 0.03
+require fill <= 0.85
+check safety_factor(lid, ignore: [screws, soft_e]) >= 2
+check safety_factor(body, ignore: [inserts, pry]) >= 2
+check deflection(lid, case: ring_push, ignore: [screws, soft_e]) <= 0.15 mm
+check deflection(body, case: water, ignore: [inserts, pry]) <= 0.3 mm

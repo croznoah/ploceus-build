@@ -14,6 +14,8 @@ pub mod codes;
 pub mod finding;
 mod recover;
 mod round_budget;
+mod boltstack;
+mod seals;
 mod blend_walls;
 mod refs;
 pub mod budget;
@@ -141,6 +143,8 @@ pub struct Model {
     pub part_files: Vec<Option<usize>>,
     /// The printer the design is made on (`printer { … }`, or the defaults when absent).
     pub printer: printer::Printer,
+    /// `drawing inch`: its drawings and flat patterns are in inches.
+    pub inches: bool,
     /// Loads and supports, by load case (`load …`, `fixed …`, `loadcase name { … }`).
     pub loads: Vec<loads::LoadCase>,
     /// How parts are welded to each other (`weld arm to base fillet 4 mm`).
@@ -481,6 +485,29 @@ pub fn evaluate_in(src: &str, dir: Option<&std::path::Path>) -> Model {
     build(src, dir, None)
 }
 
+/// Whether `drawing inch` is in the design; what else it says is an error.
+fn drawn_in(ev: &mut Ev, file: &File) -> bool {
+    let mut said = None;
+    for i in &file.items {
+        let Item::Settings { kind, name: Some(unit), span, .. } = i else { continue };
+        if kind.name != "drawing" {
+            continue;
+        }
+        let is = match unit.name.as_str() {
+            "inch" | "inches" => true,
+            "mm" | "millimetres" | "millimeters" => false,
+            other => {
+                ev.diags.push(Diag::error("E0621", format!("a drawing is in `inch` or `mm`, not `{other}`"), unit.span).fix("write `drawing inch`"));
+                continue;
+            }
+        };
+        if said.replace(is).is_some_and(|was| was != is) {
+            ev.diags.push(Diag::error("E0621", "the drawings of a design are all in one unit", *span).fix("keep one `drawing` line"));
+        }
+    }
+    said.unwrap_or(false)
+}
+
 /// Build a design, or one of its variants (`variant`: its name and param values).
 pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&variant::Given>) -> Model {
     let t0 = Instant::now();
@@ -566,6 +593,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         sources: plan.sources.clone(),
         part_files: Vec::new(),
         printer: printer::Printer::default(),
+        inches: drawn_in(&mut ev, &file),
         loads: Vec::new(),
         welds: Vec::new(),
         precise: Vec::new(),
@@ -2771,6 +2799,8 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                 } else if let Some(th) = own
                     && lo - th >= 2.0
                     && !held
+                    // (A clamp's jaws are one part: the slit between them is what closes.)
+                    && !parts.iter().all(|p| *p == pm.name)
                 {
                     warns.push(
                         Diag::warning("W0521", format!("the {size} screws through `{}.{feat}` cross a {} mm gap before they reach `{}`: nothing holds them there", pm.name, t(lo - th), parts.join("`, `")), span_of(&pm.name))
@@ -2924,6 +2954,10 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
             return mech::sampled_overlap(ma, mb, alo.max(blo), ahi.min(bhi));
         }
         let common = ploceus_kernel::boolean(parts[i].body.as_ref()?, parts[j].body.as_ref()?, ploceus_kernel::BoolOp::Intersect).ok()?;
+        // A screw drawn at its full diameter in its own tapped hole is where it belongs.
+        if (parts[i].reference || parts[j].reference) && seals::only_threads(&common) {
+            return None;
+        }
         let (lo, hi) = common.bounds().unwrap_or_default();
         Some((ploceus_kernel::mass_props(&common).volume, lo, hi))
     });

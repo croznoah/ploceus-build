@@ -128,7 +128,9 @@ pub fn resolve_with(file: &File, outside: &Outside) -> Vec<Diag> {
                 }
             }
             Item::Hardware { clauses, .. } => {
-                for c in clauses {
+                // (`washer: both` and `nut: lock` are words; `nut: base.traps` names a feature.)
+                let word = |c: &&Clause| matches!(c.kw.name.as_str(), "washer" | "washers") || (c.kw.name == "nut" && matches!(c.value.as_ref().map(|v| &v.kind), Some(ExprKind::Name(_))));
+                for c in clauses.iter().filter(|c| !word(c)) {
                     if let Some(v) = &c.value {
                         check_expr(v, &values, &globals, &mut diags, None);
                     }

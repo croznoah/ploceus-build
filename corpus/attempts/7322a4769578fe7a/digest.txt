@@ -1,0 +1,40 @@
+built in 0 ms, 0 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0103 soft, E0107 x4, E0101 } (each with its fix under `problems` at the end)
+
+problems
+error[E0103] `soft` does not start an item
+  --> design.weave:29:5
+   |  soft = fillet edges(body.side(+x), body), edges(body.side(-x), body) 2
+   |  ^^^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0107] hardware needs a count like `x4` after its words, before `{`
+  --> design.weave:31:3
+   |  hardware M4x{grip} socket head screw x2 at foot[i].holes "foot to TV"
+   |  ^^^^^^^^^^^^
+   = fix: the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`; a count from a param is `x{n}`
+error[E0101] expected an item (design, param, let, part, assembly, check, require, hardware), found `}`
+  --> design.weave:32:1
+   |  }
+   |  ^
+   = fix: nothing is open here: remove this `}`, or the earlier one that closed the block too soon
+end: 3 errors, 0 warnings; first error[E0103] soft; fix: features go inside a part { … } block; top-level values use `let` or `param`; all of them, with fixes, under `problems` above
+nothing to render
+built in 1 ms, 0 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0103] `soft` does not start an item
+  --> design.weave:29:5
+   |  soft = fillet edges(body.side(+x), body), edges(body.side(-x), body) 2
+   |  ^^^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0107] hardware needs a count like `x4` after its words, before `{`
+  --> design.weave:31:3
+   |  hardware M4x{grip} socket head screw x2 at foot[i].holes "foot to TV"
+   |  ^^^^^^^^^^^^
+   = fix: the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`; a count from a param is `x{n}`
+error[E0101] expected an item (design, param, let, part, assembly, check, require, hardware), found `}`
+  --> design.weave:32:1
+   |  }
+   |  ^
+   = fix: nothing is open here: remove this `}`, or the earlier one that closed the block too soon
+no part `foot1`: there are 

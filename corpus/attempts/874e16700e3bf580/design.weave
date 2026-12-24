@@ -1,0 +1,29 @@
+design curtain_weight "Clip-on shower curtain hem weight, loaded with M10 nuts"
+
+param nuts = 3 in 2..5            // how many M10 nuts it carries
+param nut_af = 17 in 16..17       // across flats: 17 (DIN 934) or 16 (ISO 4032)
+param nut_t = 8.4 in 8..8.4       // nut thickness
+param grip_gap = 0.4 in 0.3..1.5  // gap at the pinch line; smaller than the hem
+param arm_t = 1.6 in 1.4..2.2     // spring arm thickness
+param wall = 2 in 1.6..3
+
+let corner = nut_af / cos(30)
+let ch_h = nut_af + 0.5
+let ch_t = nut_t + 0.5
+let row_l = nuts * corner + 0.6
+let hook_l = 3.6
+let len = wall + row_l + hook_l
+let ht = ch_h + 2*wall
+let th = ch_t + 2*wall
+let x0 = -len/2
+let mouth = x0 + wall + row_l     // where the last nut ends
+let mz = ht/2
+let fl = 26                       // latch finger length
+
+// curtain hangs in the xz plane at y < 0; the nuts sit behind it
+part clip material PETG print: -x {
+  body = rounded_box(x: len, y: th, z: ht, r: 2) at {x: 0, y: th/2, z: 0}
+  arm = add stroke([1.2, arm_t/2], [-3.4, arm_t/2], [-3.4, 8], [-grip_gap - arm_t/2, ht - 4], [-4.6, ht + 4], w: arm_t, r: 2.4, h: len, round: true) at {x: x0, y: 0, z: 0} along +x
+  channel = cut box(x: row_l + hook_l + 1, y: ch_t, z: ch_h) at {x: x0 + wall + (row_l + hook_l + 1)/2, y: th/2, z: wall}
+}
+part nut_ref[1] reference { body = box(1,1,h:1) at {x: 0, y: 6, z: 10} }

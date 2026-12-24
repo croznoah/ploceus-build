@@ -1,0 +1,35 @@
+leaf_spoon_rest: Leaf-shaped spoon rest: the spoon's head lies in the leaf, its handle in the stem
+built in 2663 ms, 1 part, 1 error, 1 warning; 5 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 leaf.soft, W0553 (each with its fix under `problems` at the end)
+
+part leaf (porcelain, cast): 177.302 x 89.771 x 16 mm (x -96.538..80.764, y -43.271..46.501, z 0..16), 72,732.7 mm³, 28 faces, keeps 36.6 ml of water standing after a rinse (8.3 mm deep)
+  body    loft spline outline through 20 points to spline outline through 20 points (ruled) h16    +143,979 mm³  [x -100..82, y -44.51..47.76, z 0..16]
+  dish    loft spline outline through 16 points to spline outline through 16 points (ruled) h11 at …     −64,066.5 mm³  [x -58..70, y -37.53..40.76, z 5..16]
+  cove    fillet 4 on 1 edge                                    +148.2 mm³
+  foot    fillet 1 on 1 edge                                     −23.2 mm³
+  lip     fillet 2 on 2 edges (1 along `body`, 1 along `dish`)    −1,137.4 mm³
+  stem    sweep circle d26 along path of 3 points at …        −2,983.7 mm³  [x -96.54..-52.95, y -15.36..7.27, z 8.54..16]
+  soft    fillet                                            not built yet (see problems)
+  arch    cylinder d49 h60 at … along +y                      −2,373.9 mm³  [x -83.97..-53.03, y -18.32..11.89, z 0..5.5]
+  midrib  sweep circle d7 along spline path through 5 points at …        −398.4 mm³  [x -39.72..45.21, y -3.47..7.6, z 3.33..5]
+
+checks
+  pass  single_solid(leaf)  [C0101]
+  pass  min_wall(leaf) >= 3  (min_wall(leaf) is 3.325 mm, between `body.bottom` and `midrib.side` near (-14.8, 0.6, 1.7))  [C0201]
+  pass  water_held(leaf) >= 25 ml  (water_held(leaf) is 36566 mm³ (36.6 ml), up to 8.3 mm deep, within x -86..64.7, y -33.8..37.1, z 3.4..11.7)  [C0211]
+  pass  keeps_shape(leaf, in: dishwasher)  (`leaf` (Porcelain, unloaded) at 70 °C in a dishwasher's hot cycle: PASS, 930 °C below its highest temperature it is used at (1000 °C) [tier: reduced (heat-deflection table)])  [C0401]
+  pass  makeable(leaf)  (`leaf` can be cast: a die that opens along z)  [C0109]
+
+problems
+error[E0904] leaf.soft: a fillet along a curved edge that ends where two rounded edges meet at a sharp corner is not built yet: the corner is at (-53.97, -13.47, 15.32), between lip.face and stem.side
+  --> design.weave:22:18
+   |  soft  = fillet edges(stem, dish) 1
+   |                 ^^^^^^^^^^^^^^^^^
+   = fix: `lip` already rounded an edge that runs into this corner: make `stem` before `lip` and round these edges together with `lip`'s (one fillet with both selections, or `fillet outside <size>` for every outside edge), or fillet these edges before `lip`
+   = kernel: fillet, blend-terminate (not-built): lip.face (spline), stem.side (spline), edge 17 (spline); at (-53.972, -13.469, 15.316)
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:39:7
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+end: 1 error, 1 warning; 5 checks pass; first error[E0904] leaf.soft; fix: `lip` already rounded an edge that runs into this corner: make `stem` before `lip` and round these edges together with `lip`'s (one fillet with both selections,…; all of them, with fixes, under `problems` above

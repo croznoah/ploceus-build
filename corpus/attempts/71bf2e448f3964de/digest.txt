@@ -1,0 +1,27 @@
+built in 125 ms, 3 parts, 3 errors, 0 warnings; 6 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0514 foot1.channels, E0641 foot1.trim.top (each with its fix under `problems` at the end)
+  channels  hole d10                                          FAILED (see problems)
+  holes     hole d4.5 (M4 clearance)                          skipped: uses `channels`, which failed
+  channels  hole d10                                          FAILED (see problems)
+  holes     hole d4.5 (M4 clearance)                          skipped: uses `channels`, which failed
+  pass  single_solid(foot1, foot2)  [C0101]
+  pass  min_wall(foot1, foot2) >= 1.6  (min_wall(foot1, foot2) is 13.086 mm in `foot1` (thinnest of 2 parts; `foot2` 13.09 mm), between `body.side(10)` and `trim.opening` near (-345.3, -113.7, 5.9))  [C0201]
+  pass  fits_bed(foot1, bed: size(256, 256, 256))  [C0102]
+  pass  height(foot1) == height  (height(foot1) is 60 mm)  [C0206]
+  pass  depth(foot1) == length  (depth(foot1) is 250 mm)  [C0205]
+  pass  tip_angle(foot1, with: …) >= 10 deg  (tip_angle(foot1, with: …) is 21.9 deg)  [C0210]
+note[N0305] stability: `foot2` with `tv` on it falls over as it stands (its centre of mass is past the edge of its footprint near x 334, y 0). A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower
+note[N0604] print: `foot1` lies on its -z side as modelled: 32 x 250 x 60 mm, 7996.4 mm² on the bed; needs no support
+note[N0604] print: `foot2` lies on its -z side as modelled: 32 x 250 x 60 mm, 7996.4 mm² on the bed; needs no support
+note[N0602] material: `foot1` PETG 288.7 g solid, about 152.8 g printed, 50.03 m of filament; `foot2` PETG 288.7 g solid, about 152.8 g printed, 50.03 m of filament; in all PETG 305.6 g, 100.05 m (printed with 5 walls, 4 top and bottom layers and 40% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no prin
+problems
+error[E0514] foot1.channels: `trim` has no face `top`
+   = fix: its faces are: side(-y) (faces +y), side(+x) (faces -x), side(+y) (faces -y), side(-x) (faces +x), floor (faces +z), opening (faces -z)
+error[E0641] `foot1.trim.top`: `foot1.trim` has no face `top`
+   = fix: its faces are: foot1.trim.opening
+   = may only come from `foot1.channels` failing: fix that first, then look at this again
+error[E0641] `foot1.trim.top`: `foot1.trim` has no face `top`
+   = fix: its faces are: foot1.trim.opening
+   = may only come from `foot1.channels` failing: fix that first, then look at this again
+end: 3 errors, 0 warnings; 6 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0514] foot1.channels; fix: its faces are: side(-y) (faces +y), side(+x) (faces -x), side(+y) (faces -y), side(-x) (faces +x), floor (faces +z), opening (faces -z); all of them, with fixes, under `problems` above

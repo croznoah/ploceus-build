@@ -1,0 +1,145 @@
+design ratchet_winder "Wall or post mounted ratchet winder for 10 m of 4 mm clothes line: crank clockwise to tighten, flip the lever up to let the line go"
+
+// Seen from the front: the axle points out of the wall along -y, the line leaves to the left (-x)
+// off the top of the drum, the crank winds clockwise.
+
+// ---- what it has to take ----
+param line_d   = 4 in 3..5           // clothes line
+param line_l   = 10000 in 5000..12000   // line on the drum
+param pull     = 300                 // N, line tension the ratchet holds (wet washing on a tight line)
+param hand     = 100                 // N, a hard push on the crank
+// ---- drum ----
+param core_d   = 50 in 46..60
+param drum_w   = 36 in 28..45
+param flange_d = 104 in 90..104
+// ---- ratchet ----
+param teeth    = 24
+param wheel_t  = 12 in 8..14
+param tip_r    = 60
+param root_r   = 52
+// ---- crank ----
+param reach    = 95 in 85..110       // axle to grip
+param crank_t  = 8 in 6..10
+// ---- base and running clearances ----
+param plate_t  = 8 in 7..12
+param run      = 0.4 in 0.3..0.6     // per side between things that turn
+
+let y_wheel = -plate_t - 1            // back of the ratchet wheel, on a 1 mm thrust ring
+let y_drum  = y_wheel - wheel_t       // the line winds from here ...
+let y_crank = y_drum - drum_w         // ... to the back of the crank disc
+let y_face  = y_crank - crank_t
+let y_post  = y_crank + 14            // end of the axle post: washer and nut sit inside the drum
+let axle_d  = 24
+let px = -45                          // lever pivot
+let pz = 62
+let step = 360 / teeth
+let arm_a = -50                       // the crank arm as drawn
+let gx = reach * cos(arm_a)
+let gz = reach * sin(arm_a)
+let y_grip_end = y_face - 78          // end of the grip's post
+let screws4 = [for i in 0..3: {x: 20.5 * cos(i * 90 + 40), z: 20.5 * sin(i * 90 + 40)}]
+let wall_pts = [{x: -57, z: -57}, {x: 57, z: -57}, {x: 57, z: 57}, {x: -71, z: 58}]
+
+// line volume at 70 % packing (hand wound) gives how far out the full drum reaches
+let full_d = sqrt(core_d * core_d + line_l * line_d * line_d / 0.7 / drum_w)
+
+mounted on wall
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+part base material PETG print: +y color "#3c4a57" {
+  plate  = polygon([-68, -68, r: 12], [68, -68, r: 12], [68, 68, r: 12], [-24, 92, r: 12], [-84, 92, r: 12], [-84, 46, r: 12], [-68, 26, r: 12], h: plate_t) at {x: 0, y: 0, z: 0} along -y
+  soften = chamfer plate.top.edges 1.2
+  thrust = add cylinder(d: 32, h: 1) at {x: 0, y: -plate_t, z: 0} along -y
+  axle   = add cylinder(d: axle_d, h: -y_post - plate_t) at {x: 0, y: -plate_t, z: 0} along -y
+  thrust2 = add cylinder(d: 24, h: 1) at {x: px, y: -plate_t, z: pz} along -y
+  pivot  = add cylinder(d: 14, h: wheel_t + 1 + run) at {x: px, y: -plate_t, z: pz} along -y
+  stop   = add cylinder(d: 10, h: wheel_t) at {x: -72.8, y: -plate_t, z: 80.2} along -y
+  axle_hole  = cut hole(d: 10.4, depth: 200) at {x: 0, y: 1, z: 0} along -y
+  axle_head  = cut hex(af: 16.4, h: 6.9) at {x: 0, y: 0, z: 0} along -y
+  pivot_hole = cut hole(d: 6.4, depth: 200) at {x: px, y: 1, z: pz} along -y
+  pivot_head = cut hex(af: 10.4, h: 4.5) at {x: px, y: 0, z: pz} along -y
+  screws = cut hole(d: 5.5, csk: 10.5, depth: 20) at [for p in wall_pts: {x: p.x, y: -plate_t, z: p.z}] along +y
+}
+
+part spool material PETG print: +y color "#e8e4da" {
+  // steep faces stop the wheel turning back, the long slopes lift the pawl
+  wheel = polygon([for k in 0..teeth - 1, j in 0..1: [[tip_r, root_r][j + 1] * cos(k * step), [tip_r, root_r][j + 1] * sin(k * step)]], h: wheel_t) at {x: 0, y: y_wheel, z: 0} along -y
+  drum  = add cylinder(d: core_d, h: drum_w) at {x: 0, y: y_drum, z: 0} along -y
+  bore  = cut hole(d: axle_d + 2 * run, depth: 200) at {x: 0, y: 1, z: 0} along -y
+  nut_room = cut cylinder(d: 32, h: 14 + run) at {x: 0, y: y_crank, z: 0} along +y
+  ties  = cut hole(d: 4.5, depth: 200) at [for p in screws4: {x: p.x, y: 0, z: p.z}] along -y
+  traps = cut hex(af: 7.3, h: 9.5) at [for p in screws4: {x: p.x, y: y_wheel, z: p.z}] along -y
+}
+
+part crank material PETG print: +y color "#d9622b" {
+  disc = cylinder(d: flange_d, h: crank_t) at {x: 0, y: y_crank, z: 0} along -y
+  arm  = add stroke([0, 0], [gx, gz], w: 34, h: crank_t, round: true) at {x: 0, y: y_crank, z: 0} along -y
+  soften = fillet disc.top.edges 2
+  post = add cylinder(d: 13, h: 78) at {x: gx, y: y_face, z: gz} along -y
+  nut_room = cut cylinder(d: 28, h: 3) at {x: 0, y: y_crank, z: 0} along -y
+  ties = cut hole(M4 countersunk, depth: 20) at [for p in screws4: {x: p.x, y: y_face, z: p.z}] along +y
+  line_hole = cut hole(d: line_d + 1.5, depth: 20) at {x: 31 * cos(130), y: y_face, z: 31 * sin(130)} along +y
+  grip_hole = cut hole(d: 6.4, depth: 200) at {x: gx, y: 0, z: gz} along -y
+  grip_head = cut hex(af: 10.4, h: 4.5) at {x: gx, y: y_crank, z: gz} along -y
+}
+
+part grip material PETG print: +y color "#3c4a57" {
+  body = revolve(polygon([0, 0], [12, 0], [14, 2], spline([16, 28], [15, 60]), [14.5, 84], [12.5, 87], [0, 87])) at {x: gx, y: y_face - 0.5, z: gz} along -y
+  bore = cut hole(d: 13 + 2 * run, depth: 200) at {x: gx, y: 0, z: gz} along -y
+  nut_room = cut cylinder(d: 20, h: 30) at {x: gx, y: y_grip_end + run, z: gz} along -y
+}
+
+part lever material PETG print: +y color "#d9622b" {
+  hub  = cylinder(d: 29, h: wheel_t) at {x: px, y: y_wheel, z: pz} along -y
+  body = add polygon([-0.4, 53], [-0.4, 63, r: 2], [24, 69, r: 20], [60, 86, r: 4], [56, 97, r: 5], [20, 82, r: 30], [px + 2, pz + 14.4], [px, pz], [px + 8, pz - 11], [-16, 60.4, r: 4], h: wheel_t) at {x: 0, y: y_wheel, z: 0} along -y
+  pad  = add stroke([44, 84.6], [55.5, 90], w: 9, h: 26, round: true) at {x: 0, y: y_wheel, z: 0} along -y
+  bore = cut hole(d: 14 + 2 * run, depth: 200) at {x: px, y: 0, z: pz} along -y
+}
+
+// ---- the line, drawn as the full drum ----
+part line reference soft color "#8fb7d6" {
+  coil = cylinder(d: full_d, h: drum_w - 1) at {x: 0, y: y_drum - 0.5, z: 0} along -y
+  core = cut cylinder(d: core_d + 0.2, h: 200) at {x: 0, y: 1, z: 0} along -y
+}
+
+hardware M10x50 hex head screw x1 at base.axle_hole "axle bolt"
+hardware M10 large washer x1 at base.axle_hole
+hardware M10 lock nut x1 at base.axle_hole
+hardware M6x25 hex head screw x1 at base.pivot_hole "lever pivot bolt"
+hardware M6 large washer x1 at base.pivot_hole
+hardware M6 lock nut x1 at base.pivot_hole
+hardware M6x90 hex head screw x1 at crank.grip_hole "grip bolt"
+hardware M6 large washer x1 at crank.grip_hole
+hardware M6 lock nut x1 at crank.grip_hole
+hardware M4x50 countersunk socket screw x4 at crank.ties nut: spool.traps "crank to drum"
+hardware 5x60 wood screw x4 at base.screws "to the wall or post"
+
+assembly {
+  spool hinge +y at {x: 0, z: 0} continuous "wind (clockwise)"
+  crank with spool
+  line  with spool
+  grip  with crank
+  // the pawl end rides each tooth and drops behind it
+  lever hinge -y at {x: px, z: pz} follows spool steps [for k in 0..teeth - 1, j in 1..4: [(k + [0, 0.9, 0.985, 1][j]) * step, [0, 11, 11, 0][j]]]
+}
+
+// ---- strength ----
+fixed base.screws
+rests base.plate.bottom
+load pull N on base.axle.side toward -x
+load pull * 0.9 N on base.pivot.side toward -x
+fixed lever.bore
+load pull * 0.9 N on lever.body.side(1) toward -x
+fixed crank.ties
+load hand N on crank.post.side toward +x
+fixed spool.bore
+load pull * 0.9 N on spool.wheel.side(13) toward +x
+
+check safety_factor(base) >= 2
+check safety_factor(lever) >= 2
+check safety_factor(crank) >= 2
+check safety_factor(spool) >= 2
+check single_solid(base, spool, crank, grip, lever)
+check min_wall(base, spool, crank, grip, lever) >= 1.6
+check fits_bed(base, spool, crank, grip, lever, bed: size(220, 220, 250))
+require full_d <= flange_d - 6

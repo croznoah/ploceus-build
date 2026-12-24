@@ -482,7 +482,7 @@ impl Asked<'_, '_> {
         let clear = self.limit.is_none_or(|l| (value - l).abs() > off * l.abs());
         if r.reached < 0.6 || !clear {
             let why = if clear { "too early to judge by" } else { "too close to the limit to judge by" };
-            let more = if self.fine { String::new() } else { format!("; {}", crate::sim::fea::LONGER) };
+            let more = if self.fine { "; the longest run there is stopped too, so solve what bends as a plain part of its own: a strip as long, wide and thick as it, held at its root".to_string() } else { format!("; {}", crate::sim::fea::LONGER) };
             return Err(format!("How it bends of `{}` did not finish within its budget: {so_far}, {why}{more}", self.part));
         }
         let dim = match self.name {

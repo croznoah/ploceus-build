@@ -50,6 +50,11 @@ Status: **done** = built, tried and working · **planned** = not written yet
 | Named sides in the lines for a shop (round 13) | `datum A arm.base.side(toe)`, also in `tolerance` and `finish` | Only sides called by their direction worked there | done |
 | Outlines of your own with a height (round 13) | `let wing(s) = polygon(…)`, then `add wing(20, h: 3)` | `h:` was refused, so the height had to be one of the function's own values | done |
 | Turning an included file over (round 12) | `include "grip.weave" as low at {z: -50} along -z` | The lower of two equal grips could not be placed upside down | done |
+| Drawings in inches (round 14) | `drawing inch` under the `design` line: sheets, flat pattern and DXF in inches, mass in pounds, roughness in µin | A US shop's bracket was asked for with inch drawings; they only came in mm | done |
+| US units (round 14) | `3/8 inch`, `load 20 lbf on arm.tip toward -z`, `3 lb`, `4 oz`, `2 ft`, `300 psi`, `36 ksi`, `180 degF` | Pounds had to be turned into newtons by hand | done |
+| Nut and washers on a bolt (round 14) | `hardware M8x50 hex bolt x1 at fork.hole nut: lock washer: both`. Also `plain`, `thin`, `flange`, `wing`, `cap`; `washer: nut`, `head` or `[large, nut]` | Three designs bolted right through; the nut was not drawn, bought or checked, and the bolt "bit into nothing". Now the length and the room for the nut are checked | done |
+| O-rings that follow their groove (round 14) | `hardware 68x3 o ring x1 at body.groove`, for a groove of any outline, round a shaft or in a bore. Says how far it is pressed, stretched and how full the groove is; W0594 when it does not seal, with the size that does | A sealed case's ring was drawn round, sticking out through the walls of its rounded groove, with no warning | done |
+| Set screws where they press (round 14) | `hardware M5x10 set screw x1 at hub.tap` goes in until its tip meets the shaft; `depth: 3` puts it 3 mm below the face | It always sat level with the face, so its length and thread went unchecked | done |
 
 ## Shorter or more natural ways to write things
 
@@ -170,6 +175,11 @@ Before that:
 - **Two loads that cancel out** (W0648) and **a bend past what the material takes** (W0649) are warnings (round 13). The checks passed without a word.
 - **Welded frames of up to 32 parts** get a strength answer (round 13); it was 12, and frames of thin tube ran out of time.
 - **Strength results name the place:** "where `post.side(-x)` meets `body.top`", not only its coordinates (round 13).
+- **A screw drawn in its own tapped hole** is no longer a collision, only one in the wrong thread is (round 14).
+- **A clamp's own thread counts** (round 14): a screw through one jaw into the tapped other jaw of the same part "held nothing".
+- **Buckling judges every case that presses** (round 14) and gives the worst; a strut that is only pulled gets "at least" at once. It said "not loaded in compression" for a strut that was.
+- **"Locked together" is said once for all copies**, is no longer printing advice for machined parts, and is no longer said of a close-fitting rod with a slot in it (round 14).
+- **A flat foot stays the foot** when the curved toes beside it dip a hair lower (round 14); it said "0 mm² on the bed".
 
 ## Planned
 
@@ -178,7 +188,6 @@ Before that:
 | Threads for jars and bottles | A jar profile, tapered ends and a fit in one line |
 | Ratchets | A pawl that lets a wheel turn one way only. Asked for in rounds 5 and 7. Until then the pawl can follow the wheel in `steps` |
 | Snap-in clips for a round bar | A check for the force to push it in and pull it out. Asked for in rounds 5, 6 and 7 |
-| Bolt stacks | One line for bolt, washers, clamped parts and nut, with its direction |
 | A tilted working frame | Build several features as if a slanted face were flat |
 | A pin or feature as a stop | A joint that says which moulded pin stops it |
 | Friction | Whether a clamp, wedge or strap slips under its load |

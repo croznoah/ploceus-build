@@ -301,6 +301,9 @@ Each part has the name and colour the file gives it (copies numbered `_1`, `_2`)
 hardware M3x12 countersunk x4 at lid.screws "into the posts"
 hardware M3 heat-set insert x4 at box.inserts
 hardware M4x25 socket x1 at arm.pivot nut: arm.trap
+hardware M8x50 hex bolt x1 at fork.hole nut: lock washer: both
+hardware 68x3 o ring x1 at body.groove
+hardware M5x10 set screw x2 at hub.taps
 hardware 608 bearing x2 at arm.seats
 hardware "felt pad" x4
 ```
@@ -310,6 +313,9 @@ Words first (size `M3x12` = M3, 12 mm long; then the kind), then the count `x4` 
 - for screws: the head goes where the hole starts (the face it is `on`, or its `at` point) and the screw points the way the hole runs; the length from under the head (a countersunk screw's length counts from the face) against the material along the path: too long for a blind hole (W0581), too little thread in the part it holds (W0582: want about twice the diameter in plastic);
 - threaded inserts (`M3 heat-set insert`, `M3x5.7 insert`): screws of that size on their axis count as threaded into them; W0584 when the holes do not line up;
 - a bolt into a nut trap (`nut: arm.trap`, or a hex pocket found on its axis): whether it reaches through the nut (W0685, with the length that does); a bolt that ends inside the parts it passes with nothing to bite into (W0730);
+- a bolt right through, with a nut on its end: `nut: lock` (or `plain`, `thin`, `flange`, `wing`, `cap`), and `washer: both` (under the head and the nut), `washer: nut` or `washer: head` (`washer: [large, nut]` for wide ones). `at` names the hole under the head only; the build finds the far side of all the bolt passes through, draws the nut and washers there, puts them on the list, and warns when the bolt is too short (W0685, with the length that does) or the nut has no room or no flat to pull against (W0584). They are drawn and bought, not parts: a `gap` or motion check does not see them, so leave them room;
+- an O-ring in a groove, of any outline in a flat face (`cut` the outer outline, `add` the island back inside it), or round a shaft or a bore: how far what closes the groove presses it, how far it is stretched and how full the groove is, with a warning (W0594) and the size or depth that seals. Start with a groove 0.75 of the cord deep and 1.4 cords wide, corners of 3 cords or more on the inside, and a ring 1 to 3 % shorter than the groove's inner wall;
+- a set screw in its tapped hole (`hole(M5 tap)`): screwed in until its tip presses on what lies on its axis, or as far below the face as `depth: 3` says, with how much thread holds it;
 - a bearing, magnet, insert, pin or other part of the catalogue: its hole's size (W0588) and depth (W0589). `cut hole(608 bearing)` cuts the right one;
 - words the catalogue does not have (W0587). `ploceus hardware <words>` searches its 7,000 sizes; a thing of your own goes in quotes;
 - a cut that breaks into the wall of a hole a bolt, screw or hinge goes through (W0731).

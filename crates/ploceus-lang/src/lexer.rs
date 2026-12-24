@@ -148,7 +148,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
                             while k < b.len() && (b[k].is_ascii_alphanumeric() || b[k] == b'_') {
                                 k += 1;
                             }
-                            if crate::units::is_unit_word(&src[s0..k]) && src[s0..k] != *"degC" && crate::units::is_unit(&src[ws..k]) {
+                            if crate::units::is_unit_word(&src[s0..k]) && !matches!(&src[s0..k], "degC" | "degF") && crate::units::is_unit(&src[ws..k]) {
                                 j = k;
                                 continue;
                             }

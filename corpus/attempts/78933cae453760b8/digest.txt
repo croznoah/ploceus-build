@@ -1,0 +1,85 @@
+25:  lever  std.washer_large("M6")  FAILED (see problems)
+29:  lever   std.lock_nut("M6")                    FAILED (see problems)
+33:  nut     std.lock_nut("M8")  FAILED (see problems)
+37:  pass  safety_factor(base) >= 2  (safety_factor(base) is 6.17 (against PETG yield 39.5 MPa in the peak's direction; peak 6.41 MPa at (54.9, 0, 55.2), where `plate.bottom` meets `screws.bore[3]`, at a face that is held) in case main [FEA: 22,777 quadratic tets, 3305 ms; it is held in part by … [more: --detail all]
+38:  pass  safety_factor(lever) >= 2  (safety_factor(lever) is 4.26 (against PETG yield 45 MPa in the peak's direction; peak 10.6 MPa at (-16, -15, 60), on `body.round(10)`) in case main [FEA: 12,899 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (it is held by … [more: --detail all]
+39:  pass  safety_factor(crank) >= 2  (safety_factor(crank) is 2.12 (against PETG yield 40.1 MPa in the peak's direction; peak 18.9 MPa at (16.3, -65, -19.3), where `disc.top` meets `ties.countersink[4]`, at a face that is held) in case main [FEA: 32,573 quadratic tets, 6226 ms; it is not a clean … [more: --detail all]
+40:  pass  safety_factor(spool) >= 2  (safety_factor(spool) is 4.97 (against PETG yield 45 MPa in the peak's direction; peak 9.04 MPa at (4.2, -20.3, 56.9), on `wheel.side(12)`) in case main [FEA: 16,723 quadratic tets, 780 ms; fine FEA: the quick one could not answer]; assumes solid, as the design … [more: --detail all]
+41:  pass  single_solid(base, spool, crank, grip, lever)  [C0101]
+42:  pass  min_wall(base, spool, crank, grip, lever) >= 1.6  (min_wall(base, spool, crank, grip, lever) is 2.25 mm in `spool` (thinnest of 5 parts; `base` 3.8 mm, `crank` 4.3 mm, `grip` 3.41 mm, `lever` 6.86 mm), between `drum.side` and `ties.bore[2]` near (-15.3, -31.9, 18.3))  [C0201]
+43:  pass  fits_bed(base, spool, crank, grip, lever, bed: size(220, 220, 250))  [C0102]
+44:  pass  full_d <= flange_d - 6  (full_d is 94.07)  [C0001]
+45:note[N0311] mechanism: driven by `spool` from 0° to 360°, round and round; `lever` ranges -0° to 11°; turns back at -47.3° at `spool` = 3.9°, 9° at `spool` = … [more: --detail N0311]
+46:note[N0300] motion: `spool` hinge about +y through (0, 0, 0), 0..360° (with `lever` following in steps, 0° a turn): moves freely, hits nothing
+54:note[N0202] bill of materials: make base (233.1 g PETG, 183.6 cm³), spool (196.2 g PETG, 154.5 cm³), crank (119.3 g PETG, 93.9 cm³), grip (62 g PETG, 48.8 … [more: --detail N0202]
+86:error[E0581] washers.lever: a standard part is a whole part: use it as a part's first line
+90:   = fix: e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }
+91:error[E0581] nuts.lever: a standard part is a whole part: use it as a part's first line
+95:   = fix: e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }
+96:error[E0581] grip_fixings.nut: a standard part is a whole part: use it as a part's first line
+100:   = fix: e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }
+102:end: 3 errors, 0 warnings; 8 checks pass; first error[E0581] washers.lever; fix: e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }; all of them, with fixes, under `problems` above
+problems: E0581 washers.lever, E0581 nuts.lever, E0581 grip_fixings.nut, W0570 lever (each with its fix under `problems` at the end)
+note[N0300] motion: `spool` hinge about +y through (0, 0, 0), 0..1°: moves freely, hits nothing on the way; stopped at 0° (`spool` meets `lever`) and 1° (`spool` meets `lever`)
+note[N0300] motion: `lever` hinge about -y through (-45, 0, 62), 0..110°: see W0570
+warning[W0570] lever: `lever` runs into `spool` from 3° (free up to there) to 7.8°, free again after (4.81 mm³ at most): `lever.body` against `spool.wheel` within [x 0..0.33, y -21..-9, z 58.06..60]; free on both sides, but contact extends past the 15 mm snap window from the modelled pose; also runs into `base` from 106.51° (free up to there) to the end of its range (110°) (97.55 mm³ at most): `lever.body` against `base.stop` within [x -71.41..-67.8, y -20..-9, z 78.19..85] (2 collisions over it
+   = fix: make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+end: 3 errors, 1 warning; 8 checks pass; first error[E0581] washers.lever; fix: e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }; all of them, with fixes, under `problems` above
+ratchet_winder: Wall or post mounted ratchet winder for 10 m of 4 mm clothes line: crank clockwise to tighten, flip the lever up to let the line go
+built in 283 ms, 9 parts, 3 errors, 1 warning (1 accepted); 8 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0581] washers.lever: a standard part is a whole part: use it as a part's first line
+  --> rel.weave:110:15
+   |  lever = add std.washer_large("M6") at {x: px, y: y_wheel - wheel_t - run, z: pz} along -y
+   |              ^^^
+   = fix: e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }
+error[E0581] nuts.lever: a standard part is a whole part: use it as a part's first line
+  --> rel.weave:114:15
+   |  lever = add std.lock_nut("M6") at {x: px, y: y_wheel - wheel_t - run - 1.6, z: pz} along -y
+   |              ^^^
+   = fix: e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }
+error[E0581] grip_fixings.nut: a standard part is a whole part: use it as a part's first line
+  --> rel.weave:118:16
+   |  nut    = add std.lock_nut("M8") at {x: gx, y: y_grip_end - 2, z: gz} along -y
+   |               ^^^
+   = fix: e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }
+warning[W0570] lever: `lever` runs into `spool` from 3° (free up to there) to 7.8°, free again after (4.81 mm³ at most): `lever.body` against `spool.wheel` within [x 0..0.33, y -21..-9, z 58.06..60]; free on both sides, but contact extends past the 15 mm snap window from the modelled pose; also runs into `base` from 106.51° (free up to there) to the end of its range (110°) (97.55 mm³ at most): `lever.body` against `base.stop` within [x -71.41..-67.8, y -20..-9, z 78.19..85] (2 collisions over its range, each listed)
+wrote r1.png (1 view, drawn on the CPU in 114 ms)
+ratchet_winder: Wall or post mounted ratchet winder for 10 m of 4 mm clothes line: crank clockwise to tighten, flip the lever up to let the line go
+built in 272 ms, 9 parts, 3 errors, 0 warnings (1 accepted); 8 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0581] washers.lever: a standard part is a whole part: use it as a part's first line
+  --> design.weave:110:15
+   |  lever = add std.washer_large("M6") at {x: px, y: y_wheel - wheel_t - run, z: pz} along -y
+   |              ^^^
+   = fix: e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }
+error[E0581] nuts.lever: a standard part is a whole part: use it as a part's first line
+  --> design.weave:114:15
+   |  lever = add std.lock_nut("M6") at {x: px, y: y_wheel - wheel_t - run - 1.6, z: pz} along -y
+   |              ^^^
+   = fix: e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }
+error[E0581] grip_fixings.nut: a standard part is a whole part: use it as a part's first line
+  --> design.weave:118:16
+   |  nut    = add std.lock_nut("M8") at {x: gx, y: y_grip_end - 2, z: gz} along -y
+   |               ^^^
+   = fix: e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }
+wrote r2.png (1 view, drawn on the CPU in 123 ms)
+ratchet_winder: Wall or post mounted ratchet winder for 10 m of 4 mm clothes line: crank clockwise to tighten, flip the lever up to let the line go
+built in 280 ms, 9 parts, 3 errors, 0 warnings (1 accepted); 8 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0581] washers.lever: a standard part is a whole part: use it as a part's first line
+  --> design.weave:110:15
+   |  lever = add std.washer_large("M6") at {x: px, y: y_wheel - wheel_t - run, z: pz} along -y
+   |              ^^^
+   = fix: e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }
+error[E0581] nuts.lever: a standard part is a whole part: use it as a part's first line
+  --> design.weave:114:15
+   |  lever = add std.lock_nut("M6") at {x: px, y: y_wheel - wheel_t - run - 1.6, z: pz} along -y
+   |              ^^^
+   = fix: e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }
+error[E0581] grip_fixings.nut: a standard part is a whole part: use it as a part's first line
+  --> design.weave:118:16
+   |  nut    = add std.lock_nut("M8") at {x: gx, y: y_grip_end - 2, z: gz} along -y
+   |               ^^^
+   = fix: e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }
+wrote r3.png (1 view, drawn on the CPU in 87 ms)

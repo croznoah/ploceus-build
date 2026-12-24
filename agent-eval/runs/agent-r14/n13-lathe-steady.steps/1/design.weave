@@ -1,0 +1,143 @@
+design lathe_steady_rest "Three-finger steady rest for a mini lathe, opens at the top"
+
+param centre_h = 90 in 80..110 "Bed top to spindle axis"
+param bar_d    = 20 in 6..40 "Bar the fingers are drawn closed on"
+param bed_w    = 80 in 70..100 "Flat bed width"
+param bed_slot = 12 in 11.5..14 "Slot in the bed"
+param bed_t    = 15 in 8..20 "Bed thickness at the slot (assumed: measure yours)"
+
+let web     = 24        // thickness of the ring along the lathe axis
+let ring_r  = 26        // clear inside radius
+let arch_r  = 44
+let boss_r  = 66        // outer face of the finger bosses
+let boss_w  = 22
+let fin_l   = 38
+let lock_r  = 34        // where the lock screws press on the fingers
+let ear_x   = 54        // hinge pin and clamp screw, either side
+let foot_t  = 14
+let foot_d  = 44
+let ang     = [90, 210, 330]
+let tip     = bar_d / 2
+let bx      = boss_r * cos(30)
+let bz      = centre_h - boss_r * sin(30)
+let hw      = boss_w / 2
+let edge_x  = bx + hw * sin(30)
+
+part bed reference fixed {
+  slab = box(bed_w, 120, h: bed_t) at {x: 0, y: 0, z: -bed_t}
+  gap  = cut box(bed_slot, 130, h: bed_t + 2) at {x: 0, y: 0, z: -bed_t - 1}
+}
+
+part bar reference {
+  rod = cylinder(d: bar_d, h: 160) at {x: 0, y: -80, z: centre_h} along +y
+}
+
+part frame material al6082 made: machined {
+  body = polygon([-bed_w/2, 0], [bed_w/2, 0], [bed_w/2, 30], [bx - hw*sin(30), bz - hw*cos(30)], [edge_x, bz + hw*cos(30)], [edge_x, centre_h], [-edge_x, centre_h], [-edge_x, bz + hw*cos(30)], [-bx + hw*sin(30), bz - hw*cos(30)], [-bed_w/2, 30], h: web) at {x: 0, y: web/2, z: 0} along -y
+  foot = add box(bed_w, foot_d, h: foot_t) at {x: 0, y: 0, z: 0}
+  root = fillet edges(foot.top, body) 3
+  lugs = add cylinder(d: 14, h: web) at {x: -ear_x, y: web/2, z: centre_h} along -y
+  ring = cut cylinder(d: 2*ring_r, h: web + 2) at {x: 0, y: web/2 + 1, z: centre_h} along -y
+  window = cut polygon([-22, foot_t, r: 6], [22, foot_t, r: 6], [22, centre_h - 44, r: 6], [-22, centre_h - 44, r: 6], h: foot_d + 2) at {x: 0, y: foot_d/2 + 1, z: 0} along -y
+  fork = cut slot(40, 8, h: 30) at {x: -62, y: 0, z: centre_h - 7.5}
+  key  = add box(bed_slot - 0.1, 11, h: 4) at [{x: 0, y: -16.5, z: -4}, {x: 0, y: 16.5, z: -4}]
+  stud = cut hole(M8 clearance) on foot.top at {x: 0, y: 0} through
+  pin  = cut hole(d: 6) on body.top at {x: -ear_x, z: centre_h} through
+  clamp = cut hole(M6 tap, depth: 17) at {x: ear_x, y: 0, z: centre_h} along -z
+  for i in 2..3 {
+    bore[i]   = cut cylinder(d: 10, h: boss_r - 20) at {x: 20*cos(ang[i]), y: 0, z: centre_h + 20*sin(ang[i])} along [cos(ang[i]), 0, sin(ang[i])]
+    thread[i] = cut hole(M12 tap, depth: 27) at {x: boss_r*cos(ang[i]), y: 0, z: centre_h + boss_r*sin(ang[i])} along [-cos(ang[i]), 0, -sin(ang[i])]
+    lock[i]   = cut hole(M5 tap, depth: web/2) at {x: lock_r*cos(ang[i]), y: -web/2, z: centre_h + lock_r*sin(ang[i])} along +y
+  }
+}
+
+part top material al6082 made: machined {
+  arch = cylinder(d: 2*arch_r, h: web) at {x: 0, y: web/2, z: centre_h} along -y
+  half = cut box(120, web + 2, h: 60) at {x: 0, y: 0, z: centre_h - 60}
+  boss = add box(boss_w, web, h: boss_r - 34) at {x: 0, y: 0, z: centre_h + 34}
+  tab  = add box(x: edge_x - 36, y: web, z: 14) at {x: (edge_x + 36)/2, y: 0, z: centre_h}
+  knuckle = add cylinder(d: 14, h: 7.8) at {x: -ear_x, y: 3.9, z: centre_h} along -y
+  neck = add box(x: 23, y: 7.8, z: 7) at {x: -ear_x + 4.5, y: 0, z: centre_h}   // its back corner stops the swing on the fork floor
+  ring = cut cylinder(d: 2*ring_r, h: web + 2) at {x: 0, y: web/2 + 1, z: centre_h} along -y
+  pin  = cut hole(d: 6.05) at {x: -ear_x, y: -web/2, z: centre_h} along +y through
+  clamp = cut hole(M6 clearance) on tab.top at {x: ear_x, y: 0} through
+  bore = cut cylinder(d: 10, h: boss_r - 20) at {x: 0, y: 0, z: centre_h + 20}
+  thread = cut hole(M12 tap, depth: 27) on boss.top at {x: 0, y: 0}
+  lock = cut hole(M5 tap, depth: web/2) at {x: 0, y: -web/2, z: centre_h + lock_r} along +y
+}
+
+for i in 1..3 {
+  part finger[i] material c932 made: machined {
+    rod  = cylinder(d: 9.98, h: fin_l) at {x: tip*cos(ang[i]), y: 0, z: centre_h + tip*sin(ang[i])} along [cos(ang[i]), 0, sin(ang[i])]
+    cone = chamfer rod.bottom.edges 2
+    back = chamfer rod.top.edges 0.5
+    way  = cut stroke([(tip + 12.5)*cos(ang[i]), centre_h + (tip + 12.5)*sin(ang[i])], [(tip + 31.5)*cos(ang[i]), centre_h + (tip + 31.5)*sin(ang[i])], w: 5.5, h: 4, round: true) at {x: 0, y: -3.5, z: 0} along -y
+  }
+  // screws drawn at thread-root size, so they do not overlap the tapped holes
+  part pusher[i] reference {
+    body = cylinder(d: 10.1, h: 12) at {x: (tip + fin_l)*cos(ang[i]), y: 0, z: centre_h + (tip + fin_l)*sin(ang[i])} along [cos(ang[i]), 0, sin(ang[i])]
+    key  = cut hex(af: 6, h: 6) on body.top
+  }
+  part lockscrew[i] reference {
+    shank = cylinder(d: 4.1, h: 12.1) at {x: lock_r*cos(ang[i]), y: -3.5, z: centre_h + lock_r*sin(ang[i])} along -y
+    collar = add cylinder(d: 10, h: 7.5) at {x: lock_r*cos(ang[i]), y: -15.5, z: centre_h + lock_r*sin(ang[i])} along -y
+    knob = add cylinder(d: 20, h: 4) at {x: lock_r*cos(ang[i]), y: -23, z: centre_h + lock_r*sin(ang[i])} along -y
+  }
+}
+
+part clamp_bar material al6082 made: machined {
+  bar    = box(40, 30, h: 14) at {x: 0, y: 0, z: -bed_t - 14}
+  groove = cut box(13.2, 32, h: 6) at {x: 0, y: 0, z: -bed_t - 14}
+  stud   = cut hole(M8 clearance) on bar.top at {x: 0, y: 0} through
+  ease   = chamfer bar.top.edges 0.5
+}
+
+part hinge_pin reference {
+  pin = cylinder(d: 6, h: 24) at {x: -ear_x, y: 12, z: centre_h} along -y
+}
+part bed_bolt reference {
+  bolt = std.hex_head_screw("M8", l: 50) at {x: 0, y: 0, z: -bed_t - 8} along -z spin 90
+}
+part bed_nut reference {
+  washer = cylinder(d: 16, h: 1.6) at {x: 0, y: 0, z: foot_t}
+  nut    = add hex(af: 13, h: 6.8) at {x: 0, y: 0, z: foot_t + 1.6}
+  bore   = cut cylinder(d: 8, h: 20) at {x: 0, y: 0, z: foot_t - 2}
+}
+
+assembly {
+  top hinge -y at {x: -ear_x, z: centre_h} range [0, 94] "swing the top open"
+  finger[1] slide [0, 0, 1] on top range [0, 21 - tip] "top finger"
+  pusher[1] with finger[1]
+  lockscrew[1] with top
+  for i in 2..3 {
+    finger[i] slide [cos(ang[i]), 0, sin(ang[i])] range [0, 21 - tip] "lower finger"
+    pusher[i] with finger[i]
+  }
+}
+
+hardware 6x24 dowel pin x1 "hinge pin"
+hardware M6x25 thumb screw x1 at top.clamp "top clamp"
+hardware M8x50 hex head screw x1 "bed bolt, head in the groove"
+
+hardware M12x12 set screw x3 "finger adjusters, 6 mm hex key"
+hardware M5x12 thumb screw x3 "finger locks"
+hardware M8 nut x1 "bed bolt, inside the window"
+hardware M8 washer x1 "bed bolt, inside the window"
+
+fixed frame.stud
+rests frame.foot.bottom
+load 400 N on frame.bore[2], frame.bore[3] toward -z
+loadcase side { load 300 N on frame.bore[3] toward +x }
+fixed top.pin, top.clamp
+loadcase lift { load 300 N on top.bore toward +z }
+
+check single_solid(frame, top, clamp_bar)
+check min_wall(frame, top) >= 1.6
+check makeable(frame)
+check makeable(top)
+check safety_factor(frame) >= 3
+check safety_factor(top) >= 3
+check deflection(frame) <= 0.05 mm
+
+accept W0577 finger[2] "slides out along its own bore once its lock screw and M12 adjuster are out"
+accept W0521 frame.stud "the gap is the bed: the M8 bolt passes up its slot to the nut in the window"

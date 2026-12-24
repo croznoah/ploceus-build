@@ -117,8 +117,37 @@ pub struct Precise {
     pub span: Span,
 }
 
-/// `0.0105`, `8`: a length to a tenth of a micron.
+thread_local! {
+    static INCHES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While it lives, lengths are written in inches on this thread (a drawing is made; see
+/// [`in_inches`]).
+pub struct Inches(bool);
+
+impl Drop for Inches {
+    fn drop(&mut self) {
+        INCHES.set(self.0);
+    }
+}
+
+/// Write lengths in inches (or, with `false`, in millimetres) until the guard goes.
+pub fn in_inches(on: bool) -> Inches {
+    Inches(INCHES.replace(on))
+}
+
+pub fn inches() -> bool {
+    INCHES.get()
+}
+
+/// `Ra 1.6`, or on a drawing in inches `Ra 63 µin`.
+pub fn roughness(ra: f64) -> String {
+    if inches() { format!("Ra {} µin", (ra / 0.0254).round()) } else { format!("Ra {}", num(ra)) }
+}
+
+/// `0.0105`, `8`: a length to a tenth of a micron (in inches: to a ten-thousandth).
 pub fn num(x: f64) -> String {
+    let x = if inches() { x / 25.4 } else { x };
     let s = format!("{x:.4}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" { "0".into() } else { s.into() }
@@ -151,7 +180,7 @@ impl Precise {
                 let to = to.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(", ");
                 format!("{} {}{}{to}", kind.word().replace('_', " "), num(*zone), if to.is_empty() { "" } else { " to " })
             }
-            What::Finish(ra) => format!("Ra {}", num(*ra)),
+            What::Finish(ra) => roughness(*ra),
             What::General(g) => format!("ISO 2768-1 class {}", g.letter()),
         }
     }

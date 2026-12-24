@@ -96,7 +96,7 @@ fn flats(model: &Model, dir: &std::path::Path, o: &mut String, ew: &mut String) 
         match f {
             Ok(f) => {
                 let file = dir.join(format!("{}.dxf", m.part));
-                std::fs::write(&file, ploceus_drawing::to_dxf(f)).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+                std::fs::write(&file, ploceus_drawing::to_dxf(f, model.inches)).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
                 let _ = writeln!(o, "wrote {} ({})", file.display(), told(f));
             }
             Err(why) => {

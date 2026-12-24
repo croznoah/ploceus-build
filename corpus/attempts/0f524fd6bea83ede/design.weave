@@ -1,0 +1,32 @@
+design shelf_bracket "Steel shelf bracket: 8 in under the shelf, 6 in down the wall, one web with two bent flanges"
+param t = 0.125 inch                       // 1/8 in plate
+param arm = 8 inch                         // out from the wall
+param drop = 6 inch                        // down the wall
+param flange = 1.5 inch                    // width of both flanges, outside
+param nose = 1.25 inch                     // height of the bracket at its front end
+param load_n = 356 N                       // 80 lb
+let r = 0.19 inch                          // inside bend radius
+let rm = r + t/2                           // to the middle of the sheet
+let relief = 0.375 inch                    // open corner where the two bends would meet
+let hole_x = 0.95 inch                     // all holes this far from the web's outer face
+let join = 0.75 inch                       // where the bent strips run into the web
+
+// wall at y = 0, underside of the shelf at z = 0
+part bracket material s235 made: sheet {
+  web = polygon([-relief, -relief], [-relief, -drop], [-join, -drop], [-arm, -nose], [-arm, -relief], h: t) at {x: 0, y: 0, z: 0} along +x
+  top = add stroke([t/2, -join], [t/2, -t/2], [flange, -t/2], w: t, r: rm, h: arm - relief) at {x: 0, y: -relief, z: 0} along -y
+  back = add stroke([t/2, -join], [t/2, -t/2], [flange, -t/2], w: t, r: rm, h: drop - relief) at {x: 0, y: 0, z: -drop}
+  bolts = cut hole(1/4-20 clearance) on back.side(-y) at [{x: hole_x, z: -1 inch}, {x: hole_x, z: -5.25 inch}] through 0.25 inch
+  shelf_screws = cut hole(d: 0.203 inch) on top.side(+z) at [{x: hole_x, y: -2 inch}, {x: hole_x, y: -7 inch}] through 0.25 inch
+}
+hardware 1/4-20x1in inch hex bolt x2 at bracket.bolts "wall bolts"
+mounted on wall
+fixed bracket.bolts
+rests bracket.back.side(+y)
+load load_n on bracket.top.side(+z)
+loadcase front { load load_n on bracket.top.side(+z) within y -203.2..-135 }
+check makeable(bracket)
+check single_solid(bracket)
+check safety_factor(bracket) >= 2
+check deflection(bracket) <= 1.5 mm
+tolerance bracket general medium

@@ -298,7 +298,7 @@ impl Ev {
             return match judged {
                 Ok(Value::Bool(b)) => CheckReport { text, pass: Some(b), detail: shown + &no_unit, look: None },
                 Ok(_) => CheckReport { text, pass: None, detail: "a check compares with <, <=, >, >= or ==".into(), look: None },
-                Err(_) => CheckReport { text, pass: None, detail: format!("{shown}; compare it with {dim}"), look: None },
+                Err(_) => CheckReport { text, pass: None, detail: format!("{shown}; {}", unread_limit(self, rhs, dim)), look: None },
             };
         }
         if let ExprKind::Binary { lhs, .. } = &e.kind
@@ -1702,6 +1702,23 @@ pub(crate) fn render(e: &Expr) -> String {
         ExprKind::Range { lo, hi } => format!("{}..{}", render(lo), render(hi)),
         _ => "…".into(),
     }
+}
+
+/// Why a limit does not go with what is measured.
+pub(crate) fn unread_limit(ev: &crate::Ev, limit: &Expr, dim: Dim) -> String {
+    match ev.eval(limit, None, false) {
+        Ok(v) => other_limit(dim, &v),
+        Err(Fail::D(d)) => {
+            let how = if dim == Dim::TEMPERATURE { "a temperature less a number of degrees is `80 degC - 3 K`, with a param `80 degC - drop * 1 K`".to_string() } else { d.fix.clone().unwrap_or_default() };
+            format!("its limit `{}`: {}{}{how}", check_text(limit), d.message, if how.is_empty() { "" } else { "; " })
+        }
+        Err(Fail::Cascade(f)) => format!("its limit depends on `{f}`, which failed"),
+    }
+}
+
+/// The same for a limit that is worked out, but is another kind of thing.
+pub(crate) fn other_limit(dim: Dim, limit: &Value) -> String {
+    format!("compare it with {dim}, not {}", limit.describe())
 }
 
 pub(crate) fn binary(op: BinOp, a: Value, b: Value, s: Span) -> R<Value> {

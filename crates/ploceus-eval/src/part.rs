@@ -1937,7 +1937,28 @@ impl Ev {
             let size: String = spec.chars().take_while(|c| !c.is_whitespace() && *c != ')' && *c != ',').collect();
             let passes = ["clearance", "countersunk", "counterbore"].iter().any(|w| spec.split(')').next().unwrap_or("").contains(w));
             if passes && let Some(d) = crate::catalog::thread(&size).map(|t| t.d) {
-                pm.screws.push((name.to_string(), size, d, frames.iter().map(|(f, _)| *f).collect()));
+                // (A hole through that stands on no face starts well outside the part: the screw's
+                // head is where it first meets material.)
+                let enters = |f: &Frame| {
+                    let Some(b) = &pm.body else { return *f };
+                    let gap = (0..24)
+                        .filter_map(|k| {
+                            let a = std::f64::consts::TAU * (k % 8) as f64 / 8.0 + 0.3;
+                            let r = d * [0.65, 1.0, 1.4][k / 8];
+                            let mut hits: Vec<f64> = ray_hits(b, f.origin + f.z * 0.01 + f.x * (r * a.dcos()) + f.y * (r * a.dsin()), -f.z).into_iter().map(|h| h.0 - 0.01).collect();
+                            hits.sort_by(f64::total_cmp);
+                            hits.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
+                            // (An odd one out: it starts in the material already.)
+                            if hits.len() % 2 == 1 { Some(0.0) } else { hits.first().copied() }
+                        })
+                        .min_by(f64::total_cmp);
+                    match gap {
+                        Some(g) if g > 0.5 => Frame { origin: f.origin - f.z * g, ..*f },
+                        _ => *f,
+                    }
+                };
+                let at = frames.iter().map(|(f, _)| if clauses.iter().any(|c| c.kw.name == "on") { *f } else { enters(f) }).collect();
+                pm.screws.push((name.to_string(), size, d, at));
             }
         }
         pm.feats.push(FeatInfo { name: name.to_string(), instances: insts });
@@ -3329,7 +3350,7 @@ impl Ev {
                         }
                         if skipped.iter().any(|(_, _, c)| *c == Sharp::Sides) {
                             fixes.push(format!(
-                                "edges along the sides of a loft or sweep (ploceus-edges, Not built yet, says which and the way round each): round each outline whole in one {kind}, not part of it; give sharp outline corners a radius (`rect(40, 40, r: 4)`); a smooth loft with a `circle` among three or more outlines needs `ruled: true`; a tapered box rounds fully as `rounded_box(…) draft 5`"
+                                "edges along the sides of a loft or sweep (ploceus-edges, Not built yet, says which and the way round each): round each outline whole in one {kind}, not part of it; give sharp outline corners a radius (`rect(40, 40, r: 4)`); a smooth loft with a `circle` among three or more outlines needs `ruled: true`; a tapered box rounds fully as `rounded_box(…) draft 5`; an outline with sharp corners or splines, rounded on top only: draw the body taller than it is below, fillet all its edges, then `cut box` the extra off flat, which leaves the bottom edges sharp"
                             ));
                         }
                         if fixes.is_empty() {

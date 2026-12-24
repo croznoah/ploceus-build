@@ -346,13 +346,13 @@ pub fn field(model: &crate::Model, part: &str, case: &str, fine: bool) -> Result
 fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, t0: std::time::Instant, mut field: Option<&mut Option<ploceus_sim::fea::FeaResult>>) -> Result<FeaOut, String> {
     let _doing = ploceus_kernel::times::doing(|| format!("strength of `{}` in load case {}", pm.name, case.name));
     if let Some(t) = one_layer(body) {
-        match run_with(pm, body, case, mat, probes, eff, false, 1.0, 1.0, 1.0, Some(t), field.as_deref_mut()) {
+        match run_with(pm, body, case, mat, probes, eff, false, 1.0, 1.0, 1.0, 0.0, Some(t), field.as_deref_mut()) {
             Ok(o) => return Ok(o),
             Err(Failed::Msg(m)) if m != NOT_CACHED => return Err(m),
             Err(_) => {}
         }
     }
-    match run_with(pm, body, case, mat, probes, eff, eff.fine, 1.0, 1.0, 1.0, None, field.as_deref_mut()) {
+    match run_with(pm, body, case, mat, probes, eff, eff.fine, 1.0, 1.0, 1.0, 0.0, None, field.as_deref_mut()) {
         Ok(o) => Ok(o),
         Err(Failed::Msg(m)) => Err(m),
         Err(Failed::NoLayer) => Err("FEA could not run".into()),
@@ -371,11 +371,20 @@ fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat:
             let mut start = 1.0;
             let mut est = n;
             let (mut faces, mut thin) = (Vec::new(), false);
-            for _ in 0..4 {
-                start = (start * 0.5 * cap as f64 / est as f64).max(1.0 / 8.0);
+            // Past that, what is left to give up is the detail itself: sides of facets shorter
+            // than a tenth of an element (where the lobes of a figure meet, its small dimples).
+            // (Far past what solves, a coarse start alone never gets it there: no time spent on it.)
+            let mut merge = if n > 4 * cap { 0.1 } else { 0.0 };
+            for k in 0..5 {
+                if merge == 0.0 || k == 0 {
+                    start = (start * 0.5 * cap as f64 / est as f64).max(1.0 / 8.0);
+                }
                 let left = Effort { budget: eff.budget.saturating_sub(t0.elapsed()), ..eff };
-                match run_with(pm, body, case, mat, probes, left, false, start, 2.0, 0.6, None, field.as_deref_mut()) {
+                match run_with(pm, body, case, mat, probes, left, false, start, 2.0, 0.6, merge, None, field.as_deref_mut()) {
                     Ok(mut o) => {
+                        if merge > 0.0 {
+                            o.notes.push("the smallest facets, where its curved faces meet, were merged for this run: a peak in such a corner may be higher".into());
+                        }
                         o.notes.push(format!(
                             "fine FEA meshed the inside rounds and holes as coarsely as the build does (two elements to a quarter turn, curved onto the exact faces) and started from a coarser mesh: as asked, its first mesh would need about {} tetrahedra, more than mesh and solve in its {} s",
                             crate::digest::thousands(n as f64),
@@ -391,13 +400,13 @@ fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat:
                         let stuck = n2 as f64 > 0.9 * est as f64;
                         est = n2;
                         (faces, thin) = f;
-                        if stuck {
-                            break;
+                        if stuck || start <= 1.0 / 8.0 {
+                            if merge > 0.0 {
+                                break;
+                            }
+                            merge = 0.1;
                         }
                     }
-                }
-                if start <= 1.0 / 8.0 {
-                    break;
                 }
             }
             let why = match faces.len() {
@@ -627,13 +636,14 @@ fn faceted(body: &Body, inside: MeshParams, volume: f64, h0: f64) -> ploceus_ker
     if (mesh.volume() - volume).abs() > 0.1 * volume { ploceus_kernel::tessellate(body, &MeshParams { chord_tol: 0.1, max_angle: 0.4 }) } else { mesh }
 }
 
-fn given(pm: &crate::PartModel, body: &Body, case: &LoadCase, mut mesh: ploceus_kernel::Mesh, h0: f64) -> Given {
+/// `merge`: the sides of facets merged away, as a share of `h0` (0: only the next to nothing ones).
+fn given(pm: &crate::PartModel, body: &Body, case: &LoadCase, mut mesh: ploceus_kernel::Mesh, h0: f64, merge: f64) -> Given {
     // The ends of the stretches held or pushed on (`within`) become edges of the mesh.
     let patches = case.supports.iter().filter(|s| s.part == pm.name).map(|s| &s.faces).chain(case.loads.iter().filter(|l| l.part == pm.name).filter_map(|l| l.faces.as_ref()));
     for f in patches {
         crate::loads::cut_mesh(&mut mesh, &f.within);
     }
-    ploceus_kernel::tidy(&mut mesh, (0.02 * h0).clamp(0.01, 0.1), 1e-3);
+    ploceus_kernel::tidy(&mut mesh, if merge > 0.0 { merge * h0 } else { (0.02 * h0).clamp(0.01, 0.1) }, 1e-3);
     if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
         let mut n: HashMap<usize, usize> = HashMap::new();
         mesh.tri_face.iter().for_each(|f| *n.entry(f.ix()).or_default() += 1);
@@ -798,7 +808,7 @@ pub(crate) fn setting(pm: &crate::PartModel, case: &LoadCase, mat: &SimMat, tets
         Some(_) => ploceus_kernel::tessellate(body, &MeshParams { chord_tol: 0.4, max_angle: 0.8 }),
         None => faceted(body, inside, volume, h0),
     };
-    let Given { mesh, vertices, triangles, supports, loads, skipped, mut h, load } = given(pm, body, case, mesh, h0);
+    let Given { mesh, vertices, triangles, supports, loads, skipped, mut h, load } = given(pm, body, case, mesh, h0, 0.0);
     // (What they find does not grow with the loads: twice the loads is another run.)
     h.f(load);
     let material = elastic(mat);
@@ -911,7 +921,7 @@ fn one_layer(body: &Body) -> Option<f64> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, fine_facets: bool, start: f64, walls: f64, cap_frac: f64, layer: Option<f64>, field: Option<&mut Option<ploceus_sim::fea::FeaResult>>) -> Result<FeaOut, Failed> {
+fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, fine_facets: bool, start: f64, walls: f64, cap_frac: f64, merge: f64, layer: Option<f64>, field: Option<&mut Option<ploceus_sim::fea::FeaResult>>) -> Result<FeaOut, Failed> {
     // Curved faces in near-equilateral triangles (fine: inside rounds and holes four to a
     // quarter turn), no longer than the first mesh's elements: a small round then sets small
     // elements only near it, not in strips all along it. The elements are curved onto the
@@ -930,7 +940,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         Some(_) => ploceus_kernel::tessellate(body, &MeshParams { chord_tol: 0.3, max_angle: 0.55 }),
         None => faceted(body, if eff.fine && fine_facets { MeshParams { chord_tol: 0.02, max_angle: 0.4 } } else { MeshParams { chord_tol: 0.2, max_angle: 0.8 } }, volume, h0),
     };
-    let Given { mesh, vertices, triangles, supports, loads, skipped, mut h, load } = given(pm, body, case, mesh, h0);
+    let Given { mesh, vertices, triangles, supports, loads, skipped, mut h, load } = given(pm, body, case, mesh, h0, merge);
     if supports.iter().all(|s| s.kind == ploceus_sim::fea::SupportKind::Pushes) && !stands(pm, case)? {
         return Err(Failed::Msg(format!("nothing holds `{}` in case {}{}", pm.name, case.name, if supports.is_empty() { "" } else { ": `rests` only pushes back, so and nothing presses it on there, so add what holds it, `fixed` on its screw holes or seats" })));
     }
@@ -970,6 +980,9 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     if let Some(t) = layer {
         h.bytes(b"one layer 1");
         h.f(t);
+    }
+    if eff.buckling {
+        h.bytes(b"buckling 2");
     }
     if walls != 1.0 {
         h.bytes(b"walls");
@@ -1152,7 +1165,10 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
                     settled = false;
                     out.notes.push(format!("FEA buckling did not converge (Lanczos stopped after {} steps), so it gives no factor; ask for it with `fine: true` on the check", b.lanczos_steps));
                 }
-                Err(e) => out.notes.push(format!("buckling could not run: {e}")),
+                Err(e) => {
+                    settled = false;
+                    out.notes.push(format!("buckling could not run: {e}"));
+                }
             }
         }
         out.ms = t0.elapsed().as_secs_f64() * 1e3;
@@ -1364,7 +1380,7 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
         assumptions: vec!["linear elastic, small deflection, quadratic tetrahedra curved onto the exact faces; held faces fully fixed; each part on its own".into()],
         notes,
         probe: Probe::Points(o.probes.clone()),
-        buckling: o.buckling.map(|b| (b, "linear eigenvalue buckling (FEA)".into())),
+        buckling: o.buckling.map(|b| (b, if o.notes.iter().any(|n| n == ploceus_sim::buckling::PULLS) { "at least: the loads pull far more than they press".into() } else { "linear eigenvalue buckling (FEA)".into() })),
         corners: Vec::new(),
     }
 }

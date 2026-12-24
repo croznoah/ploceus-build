@@ -1,0 +1,55 @@
+tv_feet: Pair of screw-on feet for a 42 inch, 9 kg TV
+built in 3497 ms, 3 parts, 1 error, 0 warnings; 8 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 foot1.soft (each with its fix under `problems` at the end)
+
+part tv (reference, PLA): 950 x 41 x 560 mm (x -475..475, y -21..20, z 60..620), 7,243,521 mm³, 18 faces
+  (3 features built; --detail tv lists them)
+
+part foot1 (PETG): 32 x 250 x 60 mm (x -366..-334, y -125..125, z 0..60), 221,533 mm³, 16 faces, 2 holes or loops through
+  body      polygon 14 points (6 smooth) h32 at … along +x      +227,826 mm³  [x -366..-334, y -125..125, z 0..60]
+  channels  hole d10 on body.side(-z) x2                        −5,497.8 mm³  [x -355..-345, y -15..15, z 0..35]
+  holes     hole d4.5 (M4 clearance) on channels.floor (facing -z) through x2      −795.2 mm³  [x -352.25..-347.75, y -12.25..12.25, z 35..60]
+  soft      fillet                                            not built yet (see problems)
+
+part foot2 (PETG): 32 x 250 x 60 mm (x 334..366, y -125..125, z 0..60), 221,533 mm³, 16 faces, 2 holes or loops through
+  body      polygon 14 points (6 smooth) h32 at … along +x      +227,826 mm³  [x 334..366, y -125..125, z 0..60]
+  channels  hole d10 on body.side(-z) x2                        −5,497.8 mm³  [x 345..355, y -15..15, z 0..35]
+  holes     hole d4.5 (M4 clearance) on channels.floor (facing -z) through x2      −795.2 mm³  [x 347.75..352.25, y -12.25..12.25, z 35..60]
+  soft      fillet                                            not built yet (see problems)
+
+checks
+  pass  safety_factor(foot1) >= 2  (safety_factor(foot1) is 4.33 (against PETG yield 43.5 MPa in the peak's direction; peak 10 MPa at (-350, -73.2, 16), on `body.side(10)`) in case toe [FEA: 15,342 quadratic tets, 2090 ms; it is held in part by something that only pushes (`rests`)]; assumes 5 walls … [more: --detail all]
+  pass  deflection(foot1, case: toe) <= 2 mm  (deflection(foot1, case: toe) is 1.44 mm at (-350, -125, 0) in case toe [FEA: 15,342 quadratic tets, 2090 ms; it is held in part by something that only pushes (`rests`)]; assumes 5 walls (2.25 mm) and 4 top and bottom layers (0.8 mm) round 40% infill)  [C0301]
+  pass  single_solid(foot1, foot2)  [C0101]
+  pass  min_wall(foot1, foot2) >= 1.6  (min_wall(foot1, foot2) is 10 mm in `foot1` (thinnest of 2 parts; `foot2` 10 mm), between `channels.bore[1]` and `channels.bore[2]` near (-350, 0, 23.3))  [C0201]
+  pass  fits_bed(foot1, bed: size(256, 256, 256))  [C0102]
+  pass  height(foot1) == height  (height(foot1) is 60 mm)  [C0206]
+  pass  depth(foot1) == length  (depth(foot1) is 250 mm)  [C0205]
+  pass  tip_angle(foot1, with: …) >= 10 deg  (tip_angle(foot1, with: …) is 21.9 deg)  [C0210]
+note[N0305] stability: `foot2` with `tv` on it falls over as it stands (its centre of mass is past the edge of its footprint near x 334, y 0). A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower
+note[N0102] stands on the table (z 0) on: `foot1.body` within x -366..-334, y -125..125; `foot1.channels` (2 copies) within x -355..-345, y -15..15; `foot2.body` within x 334..366, y -125..125; `foot2.channels` (2 copies) within x 345..355, y -15..15
+note[N0201] hardware: 2x M4x35 socket head screw at `foot1.holes`: 35 mm long from under the head; thread 10 mm into `tv`
+note[N0201] hardware: 2x M4x35 socket head screw at `foot2.holes`: 35 mm long from under the head; thread 10 mm into `tv`
+note[N0202] bill of materials: make foot1 (281.3 g PETG, 221.5 cm³), foot2 (281.3 g PETG, 221.5 cm³); buy 2x M4x35 socket head screw (foot to TV), 2x M4x35 socket head screw (foot to TV); not made here (reference) tv
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 256 x 256 x 256 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case toe: 1 load, 2 supports; the loads add up to 90 N toward +z
+    force 90 N over foot1.body.side(-z) (640 mm², 1 face) toward +z on `foot1`
+    fixed foot1.channels.floor on `foot1` (125.3 mm², 1 face, facing -z)
+    rests on foot1.body.side(+z) on `foot1` (1,376.2 mm², 1 face, facing +z)
+  case shove: 1 load, 2 supports; the loads add up to 50 N toward +x
+    force 50 N over foot1.body.side(-z) (7,842.9 mm², 1 face) toward +x on `foot1`, along the face: it drags on it and does not push into it
+    fixed foot1.channels.floor on `foot1` (125.3 mm², 1 face, facing -z)
+    rests on foot1.body.side(+z) on `foot1` (1,376.2 mm², 1 face, facing +z)
+
+problems
+error[E0904] foot1.soft: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-366.00, 125.00, 5.00), where body.side(2) and body.side(3) meet
+  --> design.weave:27:19
+   |  soft = fillet edges([body.side(+x), body.side(-x)], [body.side(2), body.side(3), body.side(7), body.side(8), body.side(9), body.side(10), body.side(14)]) 2
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: that corner is point 3 of `body`'s outline; it is next to a smooth run, so it takes no radius: list the point inside that `spline(…)` (without a radius) so the outline runs through it smoothly, then round the outline whole; or fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): body.side(2) (plane), body.side(3) (spline); at (-366, 125, 5)
+summarised: the full digest is 8491 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 0 warnings; 8 checks pass; first error[E0904] foot1.soft; fix: that corner is point 3 of `body`'s outline; it is next to a smooth run, so it takes no radius: list the point inside that `spline(…)` (without a radius) so the …; all of them, with fixes, under `problems` above

@@ -1,0 +1,163 @@
+design pulley_tower "Desk block and tackle: 1:1 pulley beside a 4-line tackle, 200 g weights"
+
+// Rope plane is y = 0. Lines of the 4:1 tackle hang at x = 0, d, 2d, 3d; its hand line at 4d.
+param lift = 15 mm in 0..40        // how far both weights are raised in the pictures
+param d = 30 mm in 28..30          // pitch diameter of every sheave, also the line spacing
+param rod_d = 5 mm in 5..5         // steel rod
+param run_fit = 0.3 mm in 0.2..0.5 // sheave bore over the rod
+param cord_d = 2 mm in 1.5..2
+param wt_d = 36 mm in 20..40       // 200 g weight
+param wt_h = 45 mm in 20..50
+
+let r = d / 2
+let rim = r + 2.5                  // sheave outside radius
+let sw = 9                         // sheave width
+let xl = -38                       // load line of the 1:1 side
+let hz = 212                       // fixed axles
+let base_t = 8
+let drop = 16                      // block axle to hook eye
+let eye_z = base_t + wt_h + 38.5 + lift
+let az = eye_z + drop              // moving axles
+let grip1 = 180 - lift
+let grip4 = 180 - 4 * lift
+let bx = 1.5 * d                   // middle of the moving block
+let posts = [xl, bx]
+let fixed_x = [xl - r, 1.5 * d, 3.5 * d]
+let py = 27                        // front of the posts, back of the head
+let hy = 14                        // front of the head
+let ci = 5.5                       // half the space between the cheeks
+let ct = 3                         // cheek thickness
+
+let sheave() = revolve(polygon([rod_d/2 + run_fit/2, 0], [rim, 0], [rim, 0.8], [r - 1, sw/2 - 0.8], [r - 1, sw/2 + 0.8], [rim, sw - 0.8], [rim, sw], [rod_d/2 + run_fit/2, sw]))
+
+part base material PLA color "#2f3e4e" {
+  plate = rounded_box(208, 110, h: base_t, r: 10) at {x: 26, y: 0}
+  for i, x in posts {
+    sleeve[i] = add rounded_box(33, 20.4, h: 26, r: 3) at {x: x, y: py + 6, z: base_t - 0.01}
+    socket[i] = cut box(24.4, 12.4, h: 40) at {x: x, y: py + 6, z: 3}
+    bolt[i] = cut hole(M3 clearance, depth: 14) on sleeve[i].side(+y) at {x: x, z: 22}
+    thread[i] = cut hole(M3 tap, depth: 22) on sleeve[i].side(+y) at {x: x, z: 22}
+  }
+  soft = chamfer edges(plate.top, plate) 1
+}
+
+for i, x in posts {
+  part post[i] material PLA color "#e9e4d8" print: +y {
+    bar = box(24, 12, h: 215) at {x: x, y: py + 6, z: 3}
+    foot = cut hole(d: 3.4) on bar.side(+y) at {x: x, z: 22} through
+    top = cut hole(M3 clearance) on bar.side(+y) at [{x: x, z: 203}, {x: x, z: 213}] through
+    for k in 4..18: tick[k] = cut box(x: if k % 2 == 0 then 10 else 6, y: 0.6, z: 0.8) at {x: x - 12 + (if k % 2 == 0 then 5 else 3), y: py + 0.3, z: base_t + 10 * k - 0.4}
+    for k in 2..9: num[k] = cut text("{k * 20}", size: 5, h: 0.6) on bar.side(-y) at {x: x + 5, z: base_t + 20 * k}
+  }
+}
+
+part head material PLA color "#e8823a" print: +y {
+  plate = rounded_box(208, 58, h: py - hy, r: 8) at {x: 26, y: py, z: hz + 15} along -y
+  for i, x in fixed_x {
+    boss[i] = add cone(d1: 16, d2: 9, h: hy - 5) on plate.top at {x: x, z: hz}
+    axle[i] = cut cylinder(d: rod_d, h: 40) at {x: x, y: py + 1, z: hz} along -y
+  }
+  anchor = add box(x: 11, y: hy + 5.5, z: 9) at {x: 0, y: (hy - 5.5) / 2, z: hz - 4.5}
+  knot = cut cylinder(d: cord_d + 0.6, h: 20) at {x: 0, y: 0, z: hz - 10}
+  for i, x in posts: screws[i] = cut hole(M3 tap, depth: 10) on plate.bottom at [{x: x, z: 203}, {x: x, z: 213}]
+  for i in 1..4: line[i] = add text("{i}", size: 8, h: 0.8) on plate.top at {x: (i - 1) * d, z: hz + 24}
+  one = add text("1:1", size: 12, h: 0.8) on plate.top at {x: xl - r, z: hz + 34}
+  four = add text("4:1", size: 12, h: 0.8) on plate.top at {x: 3.5 * d, z: hz + 34}
+}
+
+for i, x in fixed_x {
+  part sheave[i] material PLA color "#3b8ea5" {
+    wheel = sheave() at {x: x, y: sw/2, z: hz} along -y
+    windows = cut cylinder(d: 6, h: 20) at [for k in 0..4: {x: x + 8.5 * cos(72 * k), y: 10, z: hz + 8.5 * sin(72 * k)}] along -y
+  }
+  part rod[i] reference { bar = cylinder(d: rod_d, h: 38.5) at {x: x, y: py, z: hz} along -y }
+  part collar[i] reference { c = std.shaft_collar_din705("5") at {x: x, y: -5, z: hz} along -y }
+}
+
+for i in 1..2 {
+  part block_sheave[i] material PLA color "#3b8ea5" {
+    wheel = sheave() at {x: r + (i - 1) * 2 * d, y: sw/2, z: az} along -y
+    windows = cut cylinder(d: 6, h: 20) at [for k in 0..4: {x: r + (i - 1) * 2 * d + 8.5 * cos(72 * k), y: 10, z: az + 8.5 * sin(72 * k)}] along -y
+  }
+  part block_rod[i] reference { bar = cylinder(d: rod_d, h: 15.4) at {x: r + (i - 1) * 2 * d, y: 7.7, z: az} along -y }
+}
+
+// one cheek: a bar over both axles, a leg to the hook, an arm to each cord keeper
+let arm = rim + 3
+part block_back material PLA color "#e8823a" print: +y {
+  bar = stroke([bx - d, az], [bx + d, az], w: 12, h: ct, round: true) at {x: 0, y: ci + ct, z: 0} along -y
+  leg = add stroke([bx, az], [bx, eye_z], w: 12, h: ct, round: true) at {x: 0, y: ci + ct, z: 0} along -y
+  arms = add stroke([bx - d, az], [bx - d, az - arm], w: 7, h: ct, round: true) at [{x: 0, y: ci + ct, z: 0}, {x: 2 * d, y: ci + ct, z: 0}] along -y
+  rings = add cylinder(d: 9, h: 0.6) at [{x: bx - d, y: ci, z: az}, {x: bx + d, y: ci, z: az}] along -y
+  keepers = add cylinder(d: 4, h: 2 * ci) at [{x: bx - d, y: ci, z: az - arm}, {x: bx + d, y: ci, z: az - arm}] along -y
+  spacer = add cylinder(d: 9, h: 2 * ci) at {x: bx, y: ci, z: az} along -y
+  hook_ring = add cylinder(d: 9, h: ci - 3.2) at {x: bx, y: ci, z: eye_z} along -y
+  seats = cut cylinder(d: rod_d + 0.1, h: 10) at [{x: bx - d, y: 7.8, z: az}, {x: bx + d, y: 7.8, z: az}] along -y
+  screws = cut cylinder(d: 3.4, h: 40) at [{x: bx, y: 20, z: az}, {x: bx, y: 20, z: eye_z}] along -y
+}
+part block_front material PLA color "#e8823a" print: -y {
+  bar = stroke([bx - d, az], [bx + d, az], w: 12, h: ct, round: true) at {x: 0, y: -ci, z: 0} along -y
+  leg = add stroke([bx, az], [bx, eye_z], w: 12, h: ct, round: true) at {x: 0, y: -ci, z: 0} along -y
+  arms = add stroke([bx - d, az], [bx - d, az - arm], w: 7, h: ct, round: true) at [{x: 0, y: -ci, z: 0}, {x: 2 * d, y: -ci, z: 0}] along -y
+  rings = add cylinder(d: 9, h: 0.6) at [{x: bx - d, y: -ci, z: az}, {x: bx + d, y: -ci, z: az}] along +y
+  hook_ring = add cylinder(d: 9, h: ci - 3.2) at {x: bx, y: -ci, z: eye_z} along +y
+  seats = cut cylinder(d: rod_d + 0.1, h: 10) at [{x: bx - d, y: -7.8, z: az}, {x: bx + d, y: -7.8, z: az}] along +y
+  screws = cut cylinder(d: 3.4, h: 40) at [{x: bx, y: 20, z: az}, {x: bx, y: 20, z: eye_z}] along -y
+}
+
+for i, x in posts {
+  part hook[i] material PLA color "#d1495b" print: +y {
+    eye = cylinder(d: 10, h: 6) at {x: x, y: 3, z: eye_z} along -y
+    bend = add stroke([x, eye_z], [x, eye_z - 7], [x + 8, eye_z - 13], [x + 8, eye_z - 28], [x - 8, eye_z - 28], [x - 8, eye_z - 20], w: 5, r: 7.5, h: 6, round: true) at {x: 0, y: 3, z: 0} along -y
+    hole = cut cylinder(d: 3.4, h: 20) at {x: x, y: 10, z: eye_z} along -y
+  }
+  part weight[i] reference color "#b08d57" {
+    mass = cylinder(d: wt_d, h: wt_h) at {x: x, y: 0, z: base_t + lift}
+    ring = add tube(od: 16, id: 10, h: 3) at {x: x - 1.5, y: 0, z: eye_z - 30.5} along +x
+    neck = add cylinder(d: 5, h: 3) at {x: x, y: 0, z: base_t + lift + wt_h - 0.5}
+  }
+}
+
+let grips = [{x: xl - d, z: grip1}, {x: 4 * d, z: grip4}]
+for i, g in grips {
+  part toggle[i] material PLA color "#d1495b" {
+    body = loft(ellipse(12, 11, flat: 1), ellipse(15, 13, flat: 1), ellipse(12, 11, flat: 1), at: [[g.x, 23, g.z], [g.x, 0, g.z], [g.x, -23, g.z]])
+    hole = cut cylinder(d: cord_d + 0.6, h: 30) at {x: g.x, y: 0, z: g.z - 15}
+  }
+}
+
+part cord_1 reference soft color "#f2f2f2" {
+  line = sweep(circle(d: cord_d), along: path([xl - d, 0, grip1 - 6], [xl - d, 0, hz + r], [xl, 0, hz + r], [xl, 0, eye_z + 5], r: r - 0.01))
+}
+part cord_4 reference soft color "#f2f2f2" {
+  line = sweep(circle(d: cord_d), along: path([0, 0, hz + 6], [0, 0, az - r], [d, 0, az - r], [d, 0, hz + r], [2*d, 0, hz + r], [2*d, 0, az - r], [3*d, 0, az - r], [3*d, 0, hz + r], [4*d, 0, hz + r], [4*d, 0, grip4 - 6], r: r - 0.01))
+}
+
+assembly {
+  for i in 1..3: sheave[i] hinge +y at {x: fixed_x[i], y: 0, z: hz} continuous "sheave turns"
+  for i in 1..2: block_sheave[i] hinge +y at {x: r + (i - 1) * 2 * d, y: 0, z: az} continuous "sheave turns"
+}
+
+for i in 1..2 {
+  hardware M3x20 socket x1 at base.bolt[i] "post foot"
+  hardware M3x20 socket x2 at post[i].top "head to post"
+}
+hardware M3x25 socket x2 at block_front.screws "block bolts, M3 lock nut behind"
+
+// a student yanking 15 N on a jammed cord: 30 N on a fixed sheave, 60 N on the 4:1 hook
+fixed head.screws[1], head.screws[2]
+load 30 N on head.axle[1] toward -z
+load 30 N on head.axle[2] toward -z
+load 30 N on head.axle[3] toward -z
+fixed hook[2].hole
+load 60 N on hook[2].bend toward -z within z (eye_z - 31)..(eye_z - 25)
+check safety_factor(head) >= 2
+check safety_factor(hook[2]) >= 2
+check deflection(head) <= 1 mm
+
+check single_solid(base, head, block_back, block_front, hook[1], sheave[1])
+check min_wall(base, head, block_back, block_front, hook[1]) >= 1.6
+check fits_bed(base, head, post[1], bed: size(220, 220, 250))
+check gap(weight[2], post[2]) >= 5
+check gap(block_sheave[1], block_back) >= 0.1
+check gap(toggle[2], base) >= 2
