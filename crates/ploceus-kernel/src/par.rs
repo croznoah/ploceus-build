@@ -540,6 +540,12 @@ pub fn try_map<T: Sync, R: Send, E: Send>(items: &[T], f: impl Fn(&T) -> Result<
     .collect()
 }
 
+/// `f` of each of `0..n`, in order, on all cores, `run` of them to a core at a time.
+pub fn each<R: Send>(run: usize, n: usize, f: impl Fn(usize) -> R + Sync) -> Vec<R> {
+    let runs: Vec<usize> = (0..n.div_ceil(run)).collect();
+    map(&runs, |&k| (k * run..n.min((k + 1) * run)).map(&f).collect::<Vec<R>>()).into_iter().flatten().collect()
+}
+
 /// Both answers, `b` worked out by another thread meanwhile if one is free.
 pub fn both<A: Send, B: Send>(a: impl FnOnce() -> A + Send, b: impl FnOnce() -> B + Send) -> (A, B) {
     enum Side<A, B> {
@@ -568,6 +574,13 @@ mod tests {
             assert_eq!(sum(k), k * 6 * (199 * 200 / 2));
         }
         assert_eq!(with_threads(4, || map(&ns, |n| n * 2)), ns.iter().map(|n| n * 2).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn many_to_a_job_come_in_order() {
+        for (run, n) in [(1, 0), (1, 7), (8, 64), (8, 65), (100, 7)] {
+            assert_eq!(with_threads(4, || each(run, n, |i| 3 * i)), (0..n).map(|i| 3 * i).collect::<Vec<_>>());
+        }
     }
 
     #[test]

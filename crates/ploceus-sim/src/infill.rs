@@ -185,13 +185,20 @@ struct Facet {
     p: [P3; 3],
     n: P3,
     wall: f64,
+    /// The box of all that is so near it.
+    lo: P3,
+    hi: P3,
 }
 
-/// Which of each element's points are within a wall's thickness of the part's outside. `None` when
-/// all are: a part this thin prints solid.
-pub(crate) fn printed(mesh: &QuadMesh, core: &Core) -> Option<Printed> {
-    let sub = |a: P3, b: P3| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-    let dot = |a: P3, b: P3| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+fn sub(a: P3, b: P3) -> P3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn dot(a: P3, b: P3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// The outside of a mesh in flat pieces.
+fn facets(mesh: &QuadMesh, core: &Core) -> Vec<Facet> {
     let mut facets = Vec::with_capacity(mesh.boundary.len() * 2);
     for f in &mesh.boundary {
         let v = f.v.map(|i| mesh.nodes[i as usize]);
@@ -205,7 +212,11 @@ pub(crate) fn printed(mesh: &QuadMesh, core: &Core) -> Option<Printed> {
             let l = dot(n, n).sqrt();
             if l > 1e-12 {
                 let n = n.map(|x| x / l);
-                facets.push(Facet { p: [a, b, c], n, wall: core.wall(n) });
+                let wall = core.wall(n);
+                // (A little more, so that rounding never puts a point outside it that is near.)
+                let more = wall * (1.0 + 1e-9) + 1e-9;
+                let (lo, hi) = (std::array::from_fn(|k| a[k].min(b[k]).min(c[k]) - more), std::array::from_fn(|k| a[k].max(b[k]).max(c[k]) + more));
+                facets.push(Facet { p: [a, b, c], n, wall, lo, hi });
             }
         };
         if bent {
@@ -217,6 +228,13 @@ pub(crate) fn printed(mesh: &QuadMesh, core: &Core) -> Option<Printed> {
             add(v[0], v[1], v[2]);
         }
     }
+    facets
+}
+
+/// Which of each element's points are within a wall's thickness of the part's outside. `None` when
+/// all are: a part this thin prints solid.
+pub(crate) fn printed(mesh: &QuadMesh, core: &Core) -> Option<Printed> {
+    let facets = facets(mesh, core);
     // A grid of cells, each with the facets a point in it may be near.
     let reach = core.sides.max(core.flats);
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
@@ -248,34 +266,68 @@ pub(crate) fn printed(mesh: &QuadMesh, core: &Core) -> Option<Printed> {
     let walls = crate::pool::runs(mesh.tets.len(), 128, |e| {
         let x: [P3; 10] = std::array::from_fn(|a| mesh.nodes[mesh.tets[e][a] as usize]);
         let curved = mesh.curved.get(e) == Some(&true);
-        let mut mask = 0u64;
-        // The facet that had the last point has the next one, more often than not.
-        let mut last = u32::MAX;
+        let near = |p: P3, f: &Facet, wall: f64| {
+            if dot(sub(p, f.p[0]), f.n).abs() > wall {
+                return false;
+            }
+            let d = sub(p, crate::tetmesh::closest_on_tri(p, f.p[0], f.p[1], f.p[2]));
+            dot(d, d) <= wall * wall
+        };
+        let mut at = [[0.0; 64]; 3];
         for i in 0..64 {
-            let p: P3 = if curved {
-                std::array::from_fn(|k| (0..10).map(|a| shapes[i][a] * x[a][k]).sum())
-            } else {
-                std::array::from_fn(|k| (0..4).map(|a| POINTS.at[i][a] * x[a][k]).sum())
-            };
-            let near = |f: u32| {
-                let f = &facets[f as usize];
-                if dot(sub(p, f.p[0]), f.n).abs() > f.wall {
-                    return false;
-                }
-                let d = sub(p, crate::tetmesh::closest_on_tri(p, f.p[0], f.p[1], f.p[2]));
-                dot(d, d) <= f.wall * f.wall
-            };
-            let hit = if last != u32::MAX && near(last) { true } else {
-                let c = &cells[(index(p[0], 0) * n[1] + index(p[1], 1)) * n[2] + index(p[2], 2)];
-                match c.iter().find(|&&f| near(f)) {
-                    Some(&f) => {
-                        last = f;
-                        true
+            for k in 0..3 {
+                at[k][i] = if curved { (0..10).map(|a| shapes[i][a] * x[a][k]).sum() } else { (0..4).map(|a| POINTS.at[i][a] * x[a][k]).sum() };
+            }
+        }
+        // Whose wall may reach one of them: those whose box meets theirs, and whose plane is no
+        // farther from their middle than the farthest of them and a wall.
+        let (a, b): (P3, P3) = (at.map(|x| x.iter().fold(f64::INFINITY, |m, v| m.min(*v))), at.map(|x| x.iter().fold(f64::NEG_INFINITY, |m, v| m.max(*v))));
+        let mid: P3 = std::array::from_fn(|k| 0.5 * (a[k] + b[k]));
+        let round = (0..64).map(|i| (0..3).map(|k| (at[k][i] - mid[k]).powi(2)).sum::<f64>()).fold(0.0, f64::max).sqrt() * (1.0 + 1e-9) + 1e-9;
+        thread_local! {
+            /// Which facets this element has looked at.
+            static SEEN: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+        }
+        let mut some: Vec<u32> = Vec::new();
+        SEEN.with_borrow_mut(|seen| {
+            seen.clear();
+            seen.resize(facets.len().div_ceil(32), 0);
+            for i in index(a[0], 0)..=index(b[0], 0) {
+                for j in index(a[1], 1)..=index(b[1], 1) {
+                    for k in index(a[2], 2)..=index(b[2], 2) {
+                        for &i in &cells[(i * n[1] + j) * n[2] + k] {
+                            let (word, bit) = (&mut seen[i as usize / 32], 1 << (i % 32));
+                            let f = &facets[i as usize];
+                            if *word & bit != 0 || (0..3).any(|k| f.lo[k] > b[k] || f.hi[k] < a[k]) {
+                                continue;
+                            }
+                            *word |= bit;
+                            if dot(sub(mid, f.p[0]), f.n).abs() <= f.wall + round {
+                                some.push(i);
+                            }
+                        }
                     }
-                    None => false,
                 }
-            };
-            mask |= (hit as u64) << i;
+            }
+        });
+        let mut mask = 0u64;
+        for &f in &some {
+            let f = &facets[f as usize];
+            let mut left = 0u64;
+            for i in 0..64 {
+                let d = (at[0][i] - f.p[0][0]) * f.n[0] + (at[1][i] - f.p[0][1]) * f.n[1] + (at[2][i] - f.p[0][2]) * f.n[2];
+                left |= ((d.abs() <= f.wall) as u64) << i;
+            }
+            left &= !mask;
+            while left != 0 {
+                let i = left.trailing_zeros() as usize;
+                left &= left - 1;
+                let p = [at[0][i], at[1][i], at[2][i]];
+                mask |= (((0..3).all(|k| p[k] >= f.lo[k] && p[k] <= f.hi[k]) && near(p, f, f.wall)) as u64) << i;
+            }
+            if mask == u64::MAX {
+                break;
+            }
         }
         mask
     });
@@ -300,6 +352,31 @@ mod tests {
         // Half of one corner's side of it: more of that corner's `L`.
         let near: u64 = (0..64).filter(|&i| POINTS.at[i][0] > 0.5).map(|i| 1 << i).sum();
         assert_eq!(near.count_ones(), 8);
+    }
+
+    /// Which points are in the walls, against every point asked of every facet.
+    #[test]
+    fn points_in_the_walls_are_those_near_a_facet() {
+        let (mesh, ..) = crate::fea::tests::bar();
+        for (sides, flats, up) in [(0.9, 0.6, [0.0, 0.0, 1.0]), (1.7, 0.2, [0.0, 0.6, 0.8]), (0.3, 1.4, [1.0, 0.0, 0.0])] {
+            let core = Core { stiff: 0.1, fill: 0.2, up, sides, flats };
+            let got = printed(&mesh, &core).expect("not all of it is wall").walls;
+            let facets = facets(&mesh, &core);
+            let mut some = 0;
+            for (e, t) in mesh.tets.iter().enumerate() {
+                let x = t.map(|i| mesh.nodes[i as usize]);
+                for (i, l) in POINTS.at.iter().enumerate() {
+                    let p: P3 = std::array::from_fn(|k| if mesh.curved[e] { (0..10).map(|a| shape_values(*l)[a] * x[a][k]).sum() } else { (0..4).map(|a| l[a] * x[a][k]).sum() });
+                    let near = facets.iter().any(|f| {
+                        let c = crate::tetmesh::closest_on_tri(p, f.p[0], f.p[1], f.p[2]);
+                        (0..3).map(|k| (p[k] - c[k]).powi(2)).sum::<f64>() <= f.wall * f.wall
+                    });
+                    some += near as usize;
+                    assert_eq!(got[e] >> i & 1 == 1, near, "element {e} point {i}");
+                }
+            }
+            assert!(some > 1000 && some < 64 * mesh.tets.len() - 1000);
+        }
     }
 
     #[test]

@@ -19,7 +19,7 @@
 //! joints are added on the side, one product at a time.
 
 use crate::fea::{self, FeaError, FeaProblem, FeaResult, Model, shape_values};
-use crate::multigrid::{Each, Element, Elements, System, upper_index};
+use crate::multigrid::{Each, Elements, Kin, Link, System, upper_index, worth};
 use crate::sparse::{CgOptions, CgReport};
 use crate::tetmesh::{P3, SizeGrid, closest_on_tri, norm};
 use std::time::{Duration, Instant};
@@ -124,9 +124,6 @@ pub struct AssemblyResult {
 
 /// Faces this near lie on each other: what two round faces made of flat facets are off by.
 const ON: f64 = 0.05;
-
-/// Joined parts are worked out at once when that takes no more products than this.
-const OUTRIGHT: f64 = 3e11;
 
 /// How much more one part's face pushes back for each mm another goes into it, of its own
 /// stiffness (MPa a mm, a MPa).
@@ -418,12 +415,8 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
     let tensors: Vec<_> = models.iter().map(|m| fea::tensor_of(&m.d)).collect();
     let part_of = |e: usize| first_tet.partition_point(|&f| f <= e) - 1;
     // Each node's element, for what is held to it.
-    let mut home = vec![(u32::MAX, 0u8); n];
-    for (e, t) in tets.iter().enumerate() {
-        for (k, &v) in t.iter().enumerate() {
-            home[v as usize] = (e as u32, k as u8);
-        }
-    }
+    let mut home = vec![u32::MAX; n];
+    tets.iter().enumerate().for_each(|(e, t)| t.iter().for_each(|&v| home[v as usize] = e as u32));
     // Something very soft holds all of it, so that a loose part shows by how far it goes.
     let soft: Vec<f64> = (0..models.len())
         .flat_map(|i| {
@@ -433,10 +426,10 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             std::iter::repeat_n(k / m as f64, m)
         })
         .collect();
-    let blocks = crate::pool::runs(tets.len(), 64, |e| {
+    let blocks = |e: usize| {
         let i = part_of(e);
-        Box::new(fea::stiffness(&models[i].mesh, e - first_tet[i], &tensors[i]))
-    });
+        fea::stiffness(&models[i].mesh, e - first_tet[i], &tensors[i])
+    };
     // What rests on something outside: those nodes and their springs, and which way is in.
     let rests: Vec<(u32, [f64; 9], P3)> = made
         .iter()
@@ -465,9 +458,34 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
     // Mostly sheets and tubes of one layer of elements, which multigrid takes hundreds of steps for
     // (and thick parts, a few dozen).
     let layered: usize = made.iter().filter(|m| m.2.options.layer.is_some()).map(|m| m.0.mesh.tets.len()).sum();
-    let thin = rods.is_empty() && 2 * layered > tets.len();
-
-    let mut spine = crate::spine::Spine::new(&models.iter().map(|m| (&m.mesh.nodes[..], &m.mesh.tets[..])).collect::<Vec<_>>(), &proj);
+    let thin = 2 * layered > tets.len();
+    // (Every spot that may press at all, so one order does for every round.)
+    let kin = Kin::of(points.iter().map(|p| p.c.iter().map(|c| c.0).collect()).chain(rods.iter().map(|r| r.nodes.iter().map(|n| n.0).collect())).collect());
+    let mut system = System::new(
+        &Elements {
+            nodes: n,
+            tets: &tets,
+            blocks: &|e| {
+                let mut el = blocks(e);
+                for (k, &v) in tets[e].iter().enumerate().filter(|v| home[*v.1 as usize] == e as u32) {
+                    let to = &mut el.quadratic[upper_index(10, k, k)];
+                    (0..3).for_each(|t| to[4 * t] += soft[v as usize]);
+                }
+                el
+            },
+            free: &proj,
+            at: &nodes,
+            worth: if thin { worth::LAYER } else { worth::AGAIN },
+            kin: Some(&kin),
+            last: &[],
+            changes: true,
+        },
+        0,
+    );
+    // By multigrid, helped along by how the parts move as a whole.
+    let mut spine = (!system.direct()).then(|| crate::spine::Spine::new(&models.iter().map(|m| (&m.mesh.nodes[..], &m.mesh.tets[..])).collect::<Vec<_>>(), &proj, &nodes, &system));
+    // What was linked and resting in the round before.
+    let mut linked: (Vec<Link>, Vec<bool>) = Default::default();
     let mut u = vec![0.0; dim];
     let (mut rounds, mut iterations) = (0, 0);
     // How far the part that moved farthest went last round, over its own size.
@@ -491,102 +509,24 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
         for round in 0..60 {
             rounds += 1;
             let by = firm[0];
-            // The joints' own springs, each node's part of them within its element.
-            let mut at: std::collections::HashMap<u32, Vec<(u8, [f64; 9])>> = Default::default();
-            let mut lump = vec![[0.0; 9]; n];
             let springs: Vec<([f64; 9], P3)> = points.iter().filter(|p| p.on).map(|p| (p.spring().map(|x| by * x), p.n)).collect();
-            for (p, (s, _)) in points.iter().filter(|p| p.on).zip(&springs) {
-                let all: f64 = p.c.iter().map(|c| c.1.abs()).sum();
-                for &(v, c) in &p.c {
-                    (0..9).for_each(|t| lump[v as usize][t] += c.abs() * all * s[t]);
-                }
-            }
-            for r in &rods {
-                let s = Rod { along: if loaded { r.along } else { 0.0 }, nodes: Vec::new(), ..*r }.spring();
-                for &(v, c) in &r.nodes {
-                    (0..9).for_each(|t| lump[v as usize][t] += 2.0 * c.abs() * s[t]);
-                }
-            }
-            for v in 0..n {
-                let mut m = lump[v];
-                (0..3).for_each(|k| m[4 * k] += soft[v]);
-                at.entry(home[v].0).or_default().push((home[v].1, m));
-            }
-            for (r, _) in rests.iter().zip(&resting).filter(|r| *r.1) {
-                at.entry(home[r.0 as usize].0).or_default().push((home[r.0 as usize].1, r.1));
-            }
-            let system = System::new(
-                &Elements {
-                    nodes: n,
-                    tets: &tets,
-                    blocks: &|e| {
-                        let b = &blocks[e];
-                        let mut el = Element { quadratic: b.quadratic, linear: b.linear, curved: b.curved, share: b.share };
-                        if let Some(own) = at.get(&(e as u32)) {
-                            el.curved = true;
-                            for (k, m) in own {
-                                let to = &mut el.quadratic[upper_index(10, *k as usize, *k as usize)];
-                                (0..9).for_each(|t| to[t] += m[t]);
-                            }
-                        }
-                        el
-                    },
-                    free: &proj,
-                    at: &nodes,
-                    thin,
-                },
-                0,
-            );
-            // The rest of the joints: from node to node, less what is in there already.
-            let on: Vec<&Point> = points.iter().filter(|p| p.on).collect();
-            let held: Vec<usize> = (0..n).filter(|&v| lump[v] != [0.0; 9]).collect();
-            let more = |x: &[f64], y: &mut [f64]| {
-                for (p, (s, _)) in on.iter().zip(&springs) {
-                    let f = times(s, p.apart(x));
-                    for &(v, c) in &p.c {
-                        (0..3).for_each(|k| y[3 * v as usize + k] += c * f[k]);
-                    }
-                }
-                for r in &rods {
-                    let s = Rod { along: if loaded { r.along } else { 0.0 }, nodes: Vec::new(), ..*r }.spring();
-                    let f = times(&s, r.apart(x));
-                    for &(v, c) in &r.nodes {
-                        (0..3).for_each(|k| y[3 * v as usize + k] += c * f[k]);
-                    }
-                }
-                // (Nothing but these has a joint on it.)
-                for &v in &held {
-                    let f = times(&lump[v], [x[3 * v], x[3 * v + 1], x[3 * v + 2]]);
-                    let f = times(&proj[v], std::array::from_fn(|k| y[3 * v + k] - f[k]));
-                    y[3 * v..3 * v + 3].copy_from_slice(&f);
-                }
-            };
-            // (What was put into the nodes' own blocks of `system`: nothing of it is the parts' own.)
-            let mut put = lump.clone();
-            for v in 0..n {
-                (0..3).for_each(|k| put[v][4 * k] += soft[v]);
-            }
-            for (r, _) in rests.iter().zip(&resting).filter(|r| *r.1) {
-                (0..9).for_each(|t| put[r.0 as usize][t] += r.1[t]);
-            }
-            let whole: Vec<(Vec<(u32, f64)>, [f64; 9])> = (0..n)
-                .map(|v| (vec![(v as u32, 1.0)], std::array::from_fn(|t| if t % 4 == 0 { soft[v] } else { 0.0 })))
-                .chain(rests.iter().zip(&resting).filter(|r| *r.1).map(|(r, _)| (vec![(r.0, 1.0)], r.1)))
+            let links: Vec<Link> = points
+                .iter()
+                .filter(|p| p.on)
+                .zip(&springs)
+                .map(|(p, s)| Link { nodes: p.c.to_vec(), spring: s.0 })
+                .chain(rods.iter().map(|r| Link { nodes: r.nodes.clone(), spring: Rod { along: if loaded { r.along } else { 0.0 }, nodes: Vec::new(), ..*r }.spring() }))
                 .collect();
-            let screwed: Vec<[f64; 9]> = rods.iter().map(|r| Rod { along: if loaded { r.along } else { 0.0 }, nodes: Vec::new(), ..*r }.spring()).collect();
-            // Thin parts and few: all of it worked out at once. Else by multigrid, helped along by
-            // how the parts move as a whole.
-            let links: Vec<(&[(u32, f64)], [f64; 9])> = on.iter().zip(&springs).map(|(p, s)| (&p.c[..], s.0)).collect();
-            let outright = thin && system.joined(&links, &lump, &proj, OUTRIGHT);
-            if !outright {
-                spine.joined(
-                    &nodes,
-                    &system,
-                    &put,
-                    whole.iter().map(|w| (&w.0[..], w.1)).chain(on.iter().zip(&springs).map(|(p, s)| (&p.c[..], s.0))).chain(rods.iter().zip(&screwed).map(|(r, s)| (&r.nodes[..], *s))),
-                );
+            let held: Vec<(u32, [f64; 9])> = rests.iter().zip(&resting).filter(|r| *r.1).map(|(r, _)| (r.0, r.1)).collect();
+            if rounds == 1 || links != linked.0 || resting != linked.1 {
+                system.relink(&links, &held);
+                if let Some(s) = &mut spine {
+                    let held: Vec<([(u32, f64); 1], [f64; 9])> = held.iter().map(|h| ([(h.0, 1.0)], h.1)).collect();
+                    s.joined(&nodes, held.iter().map(|h| (&h.0[..], h.1)).chain(links.iter().map(|l| (&l.nodes[..], l.spring))));
+                }
+                linked = (links, resting.clone());
             }
-            let aid = |each: Each, r: &[f64], z: &mut [f64]| spine.go(each, &nodes, r, z);
+            let on: Vec<&Point> = points.iter().filter(|p| p.on).collect();
             let mut b = if loaded { load.clone() } else { vec![0.0; dim] };
             for (p, (s, _)) in on.iter().zip(&springs) {
                 if p.gap != 0.0 {
@@ -609,7 +549,8 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             let size = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>().sqrt();
             let rough = if loaded && tightened { (0.2 * size(&load) / size(&b).max(1e-300)).clamp(1e-6, 1e-3) } else { 1e-3 };
             let tol = if settling { rough } else if loaded { 1e-6 } else { 1e-5 };
-            cg = system.solve_with(&b, &mut u, &CgOptions { tol, max_iter: 3000, deadline: Some(deadline), threads: 0 }, false, Some(&more), if outright { None } else { Some(&aid) });
+            let aid = |each: Each, r: &[f64], z: &mut [f64]| { spine.iter().for_each(|s| s.go(each, &nodes, r, z)) };
+            cg = system.solve_with(&b, &mut u, &CgOptions { tol, max_iter: 3000, deadline: Some(deadline), threads: 0 }, false, spine.is_some().then_some(&aid));
             iterations += cg.iterations;
             if cg.timed_out || Instant::now() > deadline {
                 return Err(out_of_time("solving for how the parts press on each other"));

@@ -56,7 +56,8 @@ fn reach(s: &Shape, r: &mut Report) -> Vec<FaceId> {
     let bores: std::collections::HashMap<FaceId, Vec3> = s.holes().map(|h| (h.face, h.axis)).collect();
     let see = |d: &Vec3, of: &[usize]| -> Vec<usize> {
         // (Down a hole goes a drill, judged on its own.)
-        of.iter().copied().filter(|&i| seen(s, &s.spots[i], *d) && (bores.get(&s.spots[i].face).is_some_and(|a| a.dot(*d).abs() > 0.999) || !down_a_slot(s, &s.spots[i], *d))).collect()
+        let sees = |i: usize| seen(s, &s.spots[i], *d) && (bores.get(&s.spots[i].face).is_some_and(|a| a.dot(*d).abs() > 0.999) || !down_a_slot(s, &s.spots[i], *d));
+        of.iter().copied().zip(ploceus_kernel::par::each(64, of.len(), |k| sees(of[k]))).filter(|x| x.1).map(|x| x.0).collect()
     };
     let mut left: Vec<usize> = (0..s.spots.len()).collect();
     let total: f64 = s.spots.iter().map(|t| t.area).sum();
@@ -171,7 +172,7 @@ fn deep(s: &Shape, r: &mut Report, lost: &[FaceId]) {
         .filter(|c| c.hollow && c.turn < 0.75 * std::f64::consts::TAU && c.length > rules::REACH * 2.0 * c.r && !lost.contains(&c.face))
         .filter(|c| {
             // A round along the foot of a wall is left by the cutter's own rounded end, from above.
-            let mine: Vec<&Spot> = s.spots.iter().filter(|t| t.face == c.face).collect();
+            let mine: Vec<&Spot> = s.on(c.face).collect();
             !ways.iter().filter(|d| d.dot(c.axis).abs() < 0.02).any(|d| mine.iter().filter(|t| seen(s, t, *d)).count() * 10 >= mine.len() * 9)
         })
         .map(|c| (c.length / (2.0 * c.r), c.r, c.mid))

@@ -11,7 +11,7 @@ pub fn look(s: &Shape, m: &Material, made: Made, r: &mut Report) {
     let total: f64 = s.spots.iter().map(|x| x.area).sum();
     let ways: Vec<Vec3> = s.directions().into_iter().step_by(2).collect();
     // The way it opens: the least left caught, then the most of it looking that way (the shallowest).
-    let caught = |a: &Vec3| -> Vec<usize> { (0..s.spots.len()).filter(|&i| !seen(s, &s.spots[i], *a) && !seen(s, &s.spots[i], -*a)).collect() };
+    let caught = |a: &Vec3| -> Vec<usize> { s.each(|i| !seen(s, &s.spots[i], *a) && !seen(s, &s.spots[i], -*a)).into_iter().enumerate().filter(|x| x.1).map(|x| x.0).collect() };
     let each = ploceus_kernel::par::map(&ways, caught);
     let area = |v: &[usize]| -> f64 { v.iter().map(|&i| s.spots[i].area).sum() };
     let facing = |a: Vec3| -> f64 { s.spots.iter().map(|x| x.area * x.n.dot(a).abs()).sum() };
@@ -76,7 +76,10 @@ fn draft(s: &Shape, m: &Material, a: Vec3, caught: &[usize], r: &mut Report) {
 
 fn walls(s: &Shape, m: &Material, r: &mut Report) {
     let lim = rules::walls(m);
-    let mut t: Vec<(f64, f64, Vec3, FaceId)> = s.spots.iter().filter_map(|x| s.thick(x).map(|k| (k, x.area, x.p, x.face))).collect();
+    let mut t: Vec<(f64, f64, Vec3, FaceId)> = {
+        s.through();
+        s.spots.iter().zip(s.each(|i| s.thick(i))).filter_map(|(x, k)| k.map(|k| (k, x.area, x.p, x.face))).collect()
+    };
     t.sort_by(|a, b| a.0.total_cmp(&b.0));
     let total: f64 = t.iter().map(|x| x.1).sum();
     if total <= 0.0 {

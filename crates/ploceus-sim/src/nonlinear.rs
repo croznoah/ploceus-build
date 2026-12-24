@@ -168,6 +168,16 @@ fn respond(law: Law, d: &[[f64; 6]; 6], f: &M3) -> Option<([f64; 6], [[f64; 6]; 
     }
 }
 
+/// `to = k0 x0 + k1 x1 + ...`, in that order.
+#[inline(always)]
+fn six_times(to: &mut [f64], k: [f64; 6], x: [&[f64]; 6]) {
+    let n = to.len();
+    let [a, b, c, d, e, f] = x.map(|x| &x[..n]);
+    for i in 0..n {
+        to[i] = k[0] * a[i] + k[1] * b[i] + k[2] * c[i] + k[3] * d[i] + k[4] * e[i] + k[5] * f[i];
+    }
+}
+
 /// What a part rests on takes its first bit softly, mm: a node that comes to touch then does not
 /// turn the balance over at once.
 const GIVE: f64 = 0.002;
@@ -224,21 +234,33 @@ impl Body<'_> {
                 let sm: M3 = [[s[0], s[5], s[4]], [s[5], s[1], s[3]], [s[4], s[3], s[2]]];
                 std::array::from_fn(|a| std::array::from_fn(|i| (0..3).map(|j| sm[i][j] * n[a][j]).sum()))
             });
-            // Strain per move of each node.
-            let b: [[[f64; 3]; 6]; 10] = std::array::from_fn(|a| {
-                std::array::from_fn(|r| {
-                    let (p, q) = PAIRS[r];
-                    std::array::from_fn(|i| if p == q { f[i][p] * n[a][p] } else { f[i][p] * n[a][q] + f[i][q] * n[a][p] })
-                })
-            });
-            let db: [[[f64; 3]; 6]; 10] = std::array::from_fn(|a| std::array::from_fn(|r| std::array::from_fn(|i| w * (0..6).map(|c| d[r][c] * b[a][c][i]).sum::<f64>())));
+            // Strain per move of each node, and the stress that makes: a row for each strain, by node
+            // and way. (Whole rows at a time, their terms in order: many times faster than entry by
+            // entry, and the same to the last bit.)
+            let mut b = [[0.0f64; 30]; 6];
+            for (row, &(p, q)) in b.iter_mut().zip(&PAIRS) {
+                for a in 0..10 {
+                    for i in 0..3 {
+                        row[3 * a + i] = if p == q { f[i][p] * n[a][p] } else { f[i][p] * n[a][q] + f[i][q] * n[a][p] };
+                    }
+                }
+            }
+            let mut db = [[0.0f64; 30]; 6];
+            for (row, d) in db.iter_mut().zip(&d) {
+                six_times(row, *d, b.each_ref().map(|b| &b[..]));
+                row.iter_mut().for_each(|x| *x *= w);
+            }
             for a in 0..10 {
+                let mut rows = [[0.0f64; 30]; 3];
+                for (i, row) in rows.iter_mut().enumerate() {
+                    six_times(&mut row[3 * a..], b.each_ref().map(|b| b[3 * a + i]), db.each_ref().map(|d| &d[3 * a..]));
+                }
                 for c in a..10 {
                     let to = &mut k[upper_index(10, a, c)];
                     let geo = w * (0..3).map(|j| sn[a][j] * n[c][j]).sum::<f64>();
                     for i in 0..3 {
                         for j in 0..3 {
-                            to[3 * i + j] += (0..6).map(|r| b[a][r][i] * db[c][r][j]).sum::<f64>();
+                            to[3 * i + j] += rows[i][3 * c + j];
                         }
                         to[4 * i] += geo;
                     }
@@ -494,6 +516,7 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
         }
         handles.push(own);
     }
+    let kin = crate::multigrid::Kin::default();
     let elements = |ks: &[Box<[[f64; 9]; 55]>], u: &[f64], touching: &[(usize, [f64; 9])]| {
         let mut sprung: std::collections::HashMap<u32, [f64; 9]> = touching.iter().map(|(v, s)| (*v as u32, *s)).collect();
         let mut at: std::collections::HashMap<u32, Vec<(usize, [f64; 9])>> = Default::default();
@@ -523,7 +546,10 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
                 },
                 free: &model.proj,
                 at: &now,
-                thin: !mesh.through.is_empty(),
+                worth: if mesh.through.is_empty() { crate::multigrid::worth::AGAIN } else { crate::multigrid::worth::LAYER },
+                kin: Some(&kin),
+                last: &[],
+                changes: false,
             },
             model.threads,
         )
@@ -536,14 +562,23 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
     };
     // What the evenly pushed ones are pushed with, N.
     let mut pushes = vec![0.0; even.len()];
+    // How all of it goes with 1 N of each.
+    let mut each = vec![vec![0.0; dim]; even.len()];
     let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
     let mut u = vec![0.0; dim];
     let mut load = 0.0;
     let mut step = opts.first.clamp(0.01, 1.0);
     let mut done = vec![Step { load: 0.0, moved: 0.0, strain: 0.0, force: vec![0.0; opts.moved.len()], displacement: vec![[0.0; 3]; n], stretched: vec![0.0; n] }];
     let mut newton = 0;
-    // The tangent where it stands.
-    let mut tangent = body.all(&u, true, None).expect("nothing has moved yet").1;
+    // The tangent where it stands. (Made when a step starts from there: one that starts from a
+    // guess makes its own.)
+    let tangent = |u: &[f64], load: f64| {
+        let mut ks = body.all(u, true, None).expect("it was there before").1;
+        if load > 0.0 {
+            body.press_stiffness(u, load, &mut ks);
+        }
+        ks
+    };
     let out_of_time = |load: f64| FeaError::OutOfTime { stage: format!("with {:.0}% of the load on", 100.0 * load), budget, used: None };
     // What rests on something touches nowhere yet when nothing has moved: found first with all as
     // stiff as it is there. (That is as far off for twice the load, so it also says how much of it
@@ -552,10 +587,11 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
     if !body.rests.is_empty() && even.is_empty() && set.iter().all(|x| *x == 0.0) {
         let mut push = outside(1.0, &u);
         crate::modal::sparse_project(&model.proj, &mut push);
+        let ks = tangent(&u, 0.0);
         let mut on: Vec<(usize, [f64; 9])> = model.springs.iter().map(|s| (s.0 as usize, s.1)).collect();
         for _ in 0..5 {
             let mut x = vec![0.0; dim];
-            let rep = elements(&tangent, &u, &on).solve(&push, &mut x, &sparse::CgOptions { tol: 1e-2, max_iter: 600, deadline: Some(deadline), threads: model.threads }, false);
+            let rep = elements(&ks, &u, &on).solve(&push, &mut x, &sparse::CgOptions { tol: 1e-2, max_iter: 600, deadline: Some(deadline), threads: model.threads }, false);
             if rep.timed_out {
                 return Err(out_of_time(0.0));
             }
@@ -601,7 +637,7 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
         if let Some((a, w)) = guess.filter(|g| body.all(&g.0, false, None).is_some()) {
             (at, with, guessed) = (a, w, true);
         }
-        let mut ks = std::mem::take(&mut tangent);
+        let mut ks = if guessed { Vec::new() } else { tangent(&u, load) };
         let mut settled = None;
         // A thin part's stiffness goes by the stress in it; that of a step just taken, which stretches
         // it a little, is far off. So the stress goes its own way from step to step (Magisano et al.
@@ -660,18 +696,21 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
             newton += 1;
             let how = sparse::CgOptions { tol: (0.1 * off).clamp(1e-6, 1e-3), max_iter: 600, deadline: Some(deadline), threads: model.threads };
             let mut rep = sparse::CgReport { iterations: 0, rel_residual: 0.0, converged: true, timed_out: false };
-            if r.iter().any(|x| *x != 0.0) {
-                rep = sys.solve(&r, &mut dx, &how, false);
-            }
             // How much more the even pushes take: each one's own answer, by as much as brings all of
             // them where they are to be.
-            let mut each: Vec<Vec<f64>> = Vec::new();
-            for (c, _) in &even {
-                let mut x = vec![0.0; dim];
-                let one = sys.solve(c, &mut x, &sparse::CgOptions { tol: 1e-5, ..how.clone() }, false);
-                rep.converged &= one.converged;
-                rep.timed_out |= one.timed_out;
-                each.push(x);
+            // (As near as the step itself: whether it is in balance is looked at after. And from what
+            // it was the last time, which is much the same.)
+            // (All of them at once: they go through the same equations side by side.)
+            let asked: Vec<(&[f64], std::sync::Mutex<&mut Vec<f64>>)> = std::iter::once((&r[..], &mut dx)).filter(|(r, _)| r.iter().any(|x| *x != 0.0)).chain(even.iter().map(|e| &e.0[..]).zip(&mut each)).map(|(b, x)| (b, std::sync::Mutex::new(x))).collect();
+            let own = asked.len() > even.len();
+            let reps = crate::pool::map(asked.len(), |k| sys.solve(asked[k].0, asked[k].1.lock().expect("each once").as_mut_slice(), &how, false));
+            for (k, one) in reps.into_iter().enumerate() {
+                if k == 0 && own {
+                    rep = one;
+                } else {
+                    rep.converged &= one.converged;
+                    rep.timed_out |= one.timed_out;
+                }
             }
             if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
                 eprintln!("    bend: solved {rep:?}");
@@ -736,17 +775,11 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
             }
             // (Not on as it went, then: it is folding.)
             before = None;
-            tangent = body.all(&u, true, None).expect("it was there before").1;
-            if load > 0.0 {
-                body.press_stiffness(&u, load, &mut tangent);
-            }
             continue;
         };
         before = Some((load, std::mem::replace(&mut u, at), std::mem::replace(&mut pushes, with)));
         load = to;
-        let (inside, k) = body.all(&u, true, None).expect("it is in balance");
-        tangent = k;
-        body.press_stiffness(&u, load, &mut tangent);
+        let (inside, _) = body.all(&u, false, None).expect("it is in balance");
         let strains = body.strains(&u);
         let strain = strains.iter().flatten().copied().fold(0.0, f64::max);
         let displacement: Vec<P3> = u.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();

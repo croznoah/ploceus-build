@@ -195,7 +195,7 @@ pub fn lighten(cases: &[FeaProblem], allowed: &[Allowed], opts: &LightenOptions)
     let fixed = stays(cases, &mid, opts.keep, opts.along);
     // Each element's neighbours within a filter's reach: nothing thinner than that is left.
     let reach = 1.6 * h;
-    let near: Vec<Vec<(u32, f32)>> = {
+    let near: Vec<(Vec<(u32, f32)>, f32)> = {
         let flat = |p: P3| opts.along.map_or(p, |a| { let t = dot(p, a); [p[0] - t * a[0], p[1] - t * a[1], p[2] - t * a[2]] });
         let cell = |p: P3| flat(p).map(|x| (x / reach).floor() as i32);
         let mut grid: std::collections::HashMap<[i32; 3], Vec<u32>> = Default::default();
@@ -217,13 +217,24 @@ pub fn lighten(cases: &[FeaProblem], allowed: &[Allowed], opts: &LightenOptions)
             }
             let all: f32 = out.iter().map(|o| o.1).sum();
             out.iter_mut().for_each(|o| o.1 /= all);
-            out
+            (out, all)
         })
     };
+    // The filter's other way round: per element, those it counts for, and how much for each.
+    let all_of: Vec<f32> = near.iter().map(|n| n.1).collect();
+    let near: Vec<Vec<(u32, f32)>> = near.into_iter().map(|n| n.0).collect();
+    let far: Vec<Vec<(u32, f32)>> = crate::pool::runs(ne, 64, |i| {
+        let mut out: Vec<(u32, f32)> = near[i].iter().map(|&(e, _)| (e, ((reach - apart(sub(mid[i], mid[e as usize]), opts.along)) * vol[i]) as f32 / all_of[e as usize])).collect();
+        out.sort_unstable_by_key(|o| o.0);
+        out
+    });
     let smooth = |x: &[f64]| -> Vec<f64> { crate::pool::runs(ne, 128, |e| near[e].iter().map(|&(i, w)| f64::from(w) * x[i as usize]).sum()) };
+    let spread = |x: &[f64]| -> Vec<f64> { crate::pool::runs(ne, 128, |i| far[i].iter().map(|&(e, w)| f64::from(w) * x[e as usize]).sum()) };
+    let round = spread(&vol);
     let tensors: Vec<_> = models.iter().map(|m| fea::tensor_of(&m.d)).collect();
     let blocks = crate::pool::runs(ne, 64, |e| Box::new(fea::stiffness(&mesh, e, &tensors[0])));
     let mut u: Vec<Vec<f64>> = models.iter().map(|m| vec![0.0; m.f.len()]).collect();
+    let kin = crate::multigrid::Kin::default();
     let stiff = |d: f64| LEAST + (1.0 - LEAST) * d.powi(POWER);
     // Every case solved with that much of each element there: per element the energy it stores (as
     // if whole), and per case how stressed and how bent.
@@ -234,16 +245,23 @@ pub fn lighten(cases: &[FeaProblem], allowed: &[Allowed], opts: &LightenOptions)
             let (s, b) = (stiff(density[e]), &blocks[e]);
             crate::multigrid::Element { quadratic: b.quadratic.map(|m| m.map(|x| s * x)), linear: b.linear.map(|m| m.map(|x| s * x)), curved: b.curved, share: b.share }
         };
-        let mut system: Option<System> = None;
-        for (c, m) in models.iter().enumerate() {
-            // (Held the same way as the one before: the same equations.)
-            if c == 0 || m.proj != models[c - 1].proj {
-                system = Some(System::new(&Elements { nodes: mesh.nodes.len(), tets: &mesh.tets, blocks: &scaled, free: &m.proj, at: &mesh.nodes, thin: !mesh.through.is_empty() }, m.threads));
-            }
-            let rep = system.as_ref().expect("made for the first").solve(&m.f, &mut u[c], &CgOptions { tol: 1e-4, max_iter: 1500, deadline: Some(deadline), threads: m.threads }, false);
-            if rep.timed_out || Instant::now() > deadline {
+        // (Held the same way as the one before: the same equations, solved side by side.)
+        let mut c = 0;
+        while c < models.len() {
+            let m = &models[c];
+            let many = models[c..].iter().take_while(|n| n.proj == m.proj).count();
+            let system = System::new(&Elements { nodes: mesh.nodes.len(), tets: &mesh.tets, blocks: &scaled, free: &m.proj, at: &mesh.nodes, worth: if mesh.through.is_empty() { crate::multigrid::worth::ROUGHLY } else { crate::multigrid::worth::LAYER }, kin: Some(&kin), last: &[], changes: false }, m.threads);
+            let from: Vec<std::sync::Mutex<&mut Vec<f64>>> = u[c..c + many].iter_mut().map(std::sync::Mutex::new).collect();
+            let late = crate::pool::map(many, |k| {
+                let u = &mut **from[k].lock().unwrap_or_else(|e| e.into_inner());
+                system.solve(&models[c + k].f, u, &CgOptions { tol: 1e-4, max_iter: 1500, deadline: Some(deadline), threads: m.threads }, false).timed_out
+            });
+            if late.contains(&true) || Instant::now() > deadline {
                 return Err(out_of_time());
             }
+            c += many;
+        }
+        for (c, m) in models.iter().enumerate() {
             let at: Vec<P3> = u[c].chunks_exact(3).map(|x| [x[0], x[1], x[2]]).collect();
             let own = crate::pool::runs(ne, 64, |e| tet10_strain_energy(&mesh, e, &m.d, &at));
             let whole: f64 = own.iter().zip(density).map(|(o, d)| o.0 * stiff(*d)).sum();
@@ -280,13 +298,7 @@ pub fn lighten(cases: &[FeaProblem], allowed: &[Allowed], opts: &LightenOptions)
         // The usual rule: more where it saves the most for its size, a little at a time.
         let gain = {
             let raw: Vec<f64> = (0..ne).map(|e| f64::from(POWER) * density[e].powi(POWER - 1) * cost[e]).collect();
-            // (The filter's other way round.)
-            let mut g = vec![0.0; ne];
-            for (e, n) in near.iter().enumerate() {
-                n.iter().for_each(|&(i, w)| g[i as usize] += f64::from(w) * raw[e]);
-            }
-            let v: Vec<f64> = { let mut v = vec![0.0; ne]; for (e, n) in near.iter().enumerate() { n.iter().for_each(|&(i, w)| v[i as usize] += f64::from(w) * vol[e]); } v };
-            g.iter().zip(&v).map(|(g, v)| g / v).collect::<Vec<f64>>()
+            spread(&raw).iter().zip(&round).map(|(g, v)| g / v).collect::<Vec<f64>>()
         };
         let next = |by: f64| -> Vec<f64> { (0..ne).map(|e| if fixed[e] { 1.0 } else { (x[e] * (gain[e] / by).sqrt()).clamp((x[e] - 0.2).max(0.0), (x[e] + 0.2).min(1.0)) }).collect() };
         let (mut a, mut b) = (1e-300, gain.iter().fold(0.0, |m: f64, g| m.max(*g)) * 1e3);

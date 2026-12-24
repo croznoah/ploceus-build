@@ -626,8 +626,9 @@ pub(crate) fn rehearse(ev: &mut Ev, file: &File, checks: &[Deferred]) {
 }
 
 /// The force behind each `load 1.2 mm on …`: the case is solved with a guess, the forces scaled
-/// by how far they should have moved it and did, and again until they do. (Twice for one arm, or
-/// arms alike; a few times where they pull on each other or something lifts off its `rests`.)
+/// by how far they should have moved it and did, and again until they do. (Once where one push is
+/// all there is on the part, since how far it goes is then in proportion; twice for arms alike; a
+/// few times where they pull on each other or something lifts off its `rests`.)
 fn settle(ev: &Ev, file: &File, cases: &mut [LoadCase]) {
     for k in 0..cases.len() {
         let mut parts: Vec<String> = cases[k].loads.iter().filter(|l| l.moved.is_some()).map(|l| l.part.clone()).collect();
@@ -636,6 +637,7 @@ fn settle(ev: &Ev, file: &File, cases: &mut [LoadCase]) {
             let Some(i) = ev.parts.iter().position(|p| p.name == part) else { continue };
             cases[k].loads.iter_mut().filter(|l| l.part == part && l.moved.is_some()).for_each(|l| l.magnitude = 10.0);
             let mut why = Some("the pushed loads did not settle".to_string());
+            let alone = cases[k].loads.iter().filter(|l| l.part == part).count() == 1 && !cases[k].gravity.as_ref().is_some_and(|g| g.parts.iter().any(|p| p.0 == part));
             for _ in 0..6 {
                 let case = cases[k].clone();
                 let points: Vec<Vec3> = case.loads.iter().filter(|l| l.part == part && l.moved.is_some()).map(|l| l.point).collect();
@@ -663,7 +665,7 @@ fn settle(ev: &Ev, file: &File, cases: &mut [LoadCase]) {
                     off = off.max((went / want - 1.0).abs());
                     l.magnitude *= want / went;
                 }
-                if off < 0.03 {
+                if off < 0.03 || alone && off.is_finite() {
                     why = None;
                     break;
                 }

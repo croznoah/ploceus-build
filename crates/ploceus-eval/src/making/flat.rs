@@ -9,7 +9,7 @@ use ploceus_kernel::{EdgeId, FaceId};
 
 /// The thickness most of the part's skin has under it, and how much of the skin that is.
 pub(super) fn sheet(s: &Shape) -> Option<(f64, f64)> {
-    let mut far: Vec<(f64, f64)> = s.spots.iter().filter_map(|t| s.far(t.p - t.n * 1e-4, -t.n).map(|d| (d + 1e-4, t.area))).collect();
+    let mut far: Vec<(f64, f64)> = s.spots.iter().zip(s.through()).filter_map(|(t, d)| d.map(|d| (d + 1e-4, t.area))).collect();
     far.sort_by(|a, b| a.0.total_cmp(&b.0));
     let total: f64 = far.iter().map(|x| x.1).sum();
     // The narrow band of thicknesses with the most skin in it.
@@ -96,10 +96,10 @@ fn leg(s: &Shape, r: &Round, e: EdgeId) -> Option<Leg> {
 fn even(s: &Shape, t: f64, share: f64, r: &mut Report) -> bool {
     let total: f64 = s.spots.iter().map(|x| x.area).sum();
     let mut off: Vec<(f64, Vec3, f64, FaceId)> = Vec::new();
-    for x in &s.spots {
-        let Some(k) = s.thick(x) else { continue };
+    for ((x, d), k) in s.spots.iter().zip(s.through()).zip(s.each(|i| s.thick(i))) {
+        let Some(k) = k else { continue };
         // (A sharp fold is a little thicker in its corner; a ball near an edge is smaller.)
-        let thinner = k < 0.85 * t && s.far(x.p - x.n * 1e-4, -x.n).is_some_and(|d| d < 1.05 * k);
+        let thinner = k < 0.85 * t && d.is_some_and(|d| d < 1.05 * k);
         if k > 1.3 * t || thinner {
             off.push((x.area, x.p, k, x.face));
         }

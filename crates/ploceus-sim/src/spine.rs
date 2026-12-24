@@ -42,8 +42,9 @@ pub(crate) struct Spine {
 }
 
 impl Spine {
-    /// `parts`: each one's nodes and elements, one after another.
-    pub fn new(parts: &[(&[P3], &[[u32; 10]])], proj: &[[f64; 9]]) -> Spine {
+    /// `parts`: each one's nodes and elements, one after another in `nodes`; `system`: their
+    /// equations, with nothing joined yet.
+    pub fn new(parts: &[(&[P3], &[[u32; 10]])], proj: &[[f64; 9]], nodes: &[P3], system: &System) -> Spine {
         let mut s = Spine { of: Vec::new(), middle: Vec::new(), place: Vec::new(), arm: Vec::new(), proj: proj.to_vec(), own: Vec::new(), factor: Vec::new() };
         let most = (ALL / parts.len().max(1)).clamp(2, MOST);
         for (nodes, tets) in parts {
@@ -71,6 +72,7 @@ impl Spine {
                 (first + g as u32, [1.0 - (t - g as f64), t - g as f64])
             }));
         }
+        s.own = s.own(nodes, system);
         s
     }
 
@@ -96,9 +98,9 @@ impl Spine {
         [0, 1].map(|k| (first as usize + k, self.ways(nodes[v], first as usize + k, much[k]).map(|x| self.free(v, x))))
     }
 
-    /// Adds `c` times what `s` (a spring, or what is in a node's own block) makes between the
-    /// slices of some nodes held to each other with these shares.
-    fn add(&self, to: &mut [f64], nodes: &[P3], held: &[(u32, f64)], s: &[f64; 9], c: f64) {
+    /// Adds what the spring `s` makes between the slices of some nodes held to each other with
+    /// these shares.
+    fn add(&self, to: &mut [f64], nodes: &[P3], held: &[(u32, f64)], s: &[f64; 9]) {
         let n = self.size();
         let mut row: Vec<(usize, P3)> = Vec::new();
         for &(v, share) in held {
@@ -113,52 +115,51 @@ impl Spine {
             }
         }
         for (i, a) in &row {
-            let f: P3 = std::array::from_fn(|r| c * (s[r] * a[0] + s[3 + r] * a[1] + s[6 + r] * a[2]));
+            let f: P3 = std::array::from_fn(|r| s[r] * a[0] + s[3 + r] * a[1] + s[6 + r] * a[2]);
             for (j, b) in &row {
                 to[i * n + j] += f[0] * b[0] + f[1] * b[1] + f[2] * b[2];
             }
         }
     }
 
-    /// Takes the parts' stiffness from `system`, which also has `lumps` in its nodes' own blocks (once),
-    /// and the joints as they are now: nodes with shares, and the spring that holds them.
-    pub fn joined<'a>(&mut self, nodes: &[P3], system: &System, lumps: &[[f64; 9]], more: impl Iterator<Item = (&'a [(u32, f64)], [f64; 9])>) {
+    /// The parts' own stiffness between the slices.
+    fn own(&self, nodes: &[P3], system: &System) -> Vec<f64> {
         let n = self.size();
-        if self.own.is_empty() {
-            let mut own = vec![0.0; n * n];
-            let (mut x, mut y) = (vec![0.0; 3 * nodes.len()], vec![0.0; 3 * nodes.len()]);
-            for colour in 0..APART {
-                for w in 0..WAYS {
-                    x.fill(0.0);
-                    let mine = |s: usize| self.place[s] as usize % APART == colour;
-                    for v in 0..nodes.len() {
-                        for (s, ways) in self.node(nodes, v) {
-                            if mine(s) {
-                                (0..3).for_each(|k| x[3 * v + k] += ways[w][k]);
-                            }
+        let mut own = vec![0.0; n * n];
+        let (mut x, mut y) = (vec![0.0; 3 * nodes.len()], vec![0.0; 3 * nodes.len()]);
+        for colour in 0..APART {
+            for w in 0..WAYS {
+                x.fill(0.0);
+                let mine = |s: usize| self.place[s] as usize % APART == colour;
+                for v in 0..nodes.len() {
+                    for (s, ways) in self.node(nodes, v) {
+                        if mine(s) {
+                            (0..3).for_each(|k| x[3 * v + k] += ways[w][k]);
                         }
                     }
-                    system.product(&x, &mut y);
-                    for v in 0..nodes.len() {
-                        let f: P3 = [y[3 * v], y[3 * v + 1], y[3 * v + 2]];
-                        for (s, ways) in self.node(nodes, v) {
-                            // The one of this colour that is within reach of this slice.
-                            let Some(from) = (s.saturating_sub(2)..=(s + 2).min(self.middle.len() - 1)).find(|&t| mine(t) && self.place[t] as i64 - self.place[s] as i64 == t as i64 - s as i64) else { continue };
-                            for (u, x) in ways.iter().enumerate() {
-                                own[(WAYS * s + u) * n + WAYS * from + w] += f[0] * x[0] + f[1] * x[1] + f[2] * x[2];
-                            }
+                }
+                system.mul(&x, &mut y);
+                for v in 0..nodes.len() {
+                    let f: P3 = [y[3 * v], y[3 * v + 1], y[3 * v + 2]];
+                    for (s, ways) in self.node(nodes, v) {
+                        // The one of this colour that is within reach of this slice.
+                        let Some(from) = (s.saturating_sub(2)..=(s + 2).min(self.middle.len() - 1)).find(|&t| mine(t) && self.place[t] as i64 - self.place[s] as i64 == t as i64 - s as i64) else { continue };
+                        for (u, x) in ways.iter().enumerate() {
+                            own[(WAYS * s + u) * n + WAYS * from + w] += f[0] * x[0] + f[1] * x[1] + f[2] * x[2];
                         }
                     }
                 }
             }
-            for (v, m) in lumps.iter().enumerate().filter(|l| l.1.iter().any(|x| *x != 0.0)) {
-                self.add(&mut own, nodes, &[(v as u32, 1.0)], m, -1.0);
-            }
-            self.own = own;
         }
+        own
+    }
+
+    /// Takes the joints as they are now: nodes with shares, and the spring that holds them.
+    pub fn joined<'a>(&mut self, nodes: &[P3], more: impl Iterator<Item = (&'a [(u32, f64)], [f64; 9])>) {
+        let n = self.size();
         let mut all = self.own.clone();
         for (held, s) in more {
-            self.add(&mut all, nodes, held, &s, 1.0);
+            self.add(&mut all, nodes, held, &s);
         }
         let most = (0..n).map(|i| all[i * n + i]).fold(0.0, f64::max);
         // (One that is held fast goes nowhere.)

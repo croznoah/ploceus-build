@@ -10,10 +10,10 @@ pub mod pool;       // threads lent to the solvers
 pub mod material;   // what parts are made of: the material type, the printed plastics, strength by direction
 pub mod stock;      // metals, stock and moulded plastics, wood, composites, rubber
 pub mod tetmesh;    // tetrahedral mesher from a closed triangle mesh
-pub mod fea;
-pub mod glow;
-pub mod layer;        // linear static FEA, quadratic tets, sparse solver, adaptive refinement
+pub mod fea;        // linear static FEA, quadratic tets, sparse solver, adaptive refinement
+pub mod layer;      // one layer of elements through thin parts
 pub mod sparse;     // sparse matrices, preconditioned CG, Lanczos/eigen
+pub(crate) mod direct; // exact factors, for slender parts and equations solved many times
 pub mod multigrid;  // the FEA solver's preconditioner and the solver around it
 pub mod reduced;    // beams/plates/shells found from geometry: fast deflection/stress
 pub mod modal;      // natural frequencies and how a part moves at each
@@ -27,13 +27,14 @@ pub mod infill;     // solid walls round sparse infill, for the FEA
 pub mod creep;      // creep under constant load over time
 pub mod fasteners;  // pull-out, bearing, inserts, thread stripping, snap/hinge strain
 pub mod regions;    // connected regions of a grid of cells, for the thermal and airflow solvers
+pub mod glow;       // what surfaces radiate at each other
 pub mod still;      // how well still air cools a wall, a floor or a gap between fins
+pub(crate) mod cells;  // heat between the cells of a grid
 pub mod thermal;    // steady heat conduction
 pub mod airflow;    // network model of openings, ducts and fans
 pub mod airflow_cfd; // coarse potential-flow CFD of an enclosure's air, on request
 pub mod water;      // drainage, pooling, flow paths
 pub mod expansion;  // thermal expansion between parts
-pub mod direct;
 pub mod dynamics;   // rigid bodies with momentum, contact
 pub mod kinematics; // mechanism kinematics, forces through mechanisms
 pub mod solidmesh;  // closed triangle meshes of parts in place, for the thermal and water solvers

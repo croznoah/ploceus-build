@@ -25,6 +25,7 @@ use ploceus_geom::math::Math;
 use ploceus_eval::{Model, PartModel};
 use ploceus_geom::{Surface, Vec2, Vec3, v2, v3};
 use ploceus_kernel::font::{FIGTREE_BOLD, FIGTREE_REGULAR};
+use ploceus_kernel::par::map;
 use ploceus_kernel::topo::CoedgeId;
 use ploceus_kernel::uvpoly::{FacePoly, face_loops, point_on_face};
 use ploceus_kernel::{Body, EdgeId, FaceId, Mesh, MeshParams};
@@ -138,16 +139,14 @@ pub struct Prep<'a> {
     diag: f64,
     edge_faces: Vec<Vec<usize>>,
     smooth: Vec<bool>,
+    /// Each round face's normals on the grid its outline is looked for on: the same in every view.
+    normals: Vec<std::sync::OnceLock<Vec<Vec3>>>,
 }
 
 impl<'a> Prep<'a> {
     pub fn new(body: &'a Body) -> Prep<'a> {
-        let polys = (0..body.faces.len())
-            .map(|i| {
-                let f = FaceId(i as u32);
-                FacePoly::new(&face_loops(body, f), body.surface_of(f))
-            })
-            .collect();
+        let faces: Vec<FaceId> = (0..body.faces.len()).map(|i| FaceId(i as u32)).collect();
+        let polys = map(&faces, |&f| FacePoly::new(&face_loops(body, f), body.surface_of(f)));
         let mesh = ploceus_kernel::tessellate(body, &MeshParams::default());
         let (lo, hi) = body.bounds().unwrap_or_default();
         let diag = (hi - lo).length().max(1e-3);
@@ -155,8 +154,10 @@ impl<'a> Prep<'a> {
         for (i, c) in body.coedges.iter().enumerate() {
             edge_faces[c.edge.ix()].push(body.face_of_coedge(CoedgeId(i as u32)).ix());
         }
-        let smooth = (0..body.edges.len()).map(|e| ploceus_kernel::edge_is_smooth(body, EdgeId(e as u32))).collect();
-        Prep { body, polys, mesh, lo, hi, diag, edge_faces, smooth }
+        let edges: Vec<EdgeId> = (0..body.edges.len()).map(|e| EdgeId(e as u32)).collect();
+        let smooth = map(&edges, |&e| ploceus_kernel::edge_is_smooth(body, e));
+        let normals = faces.iter().map(|_| Default::default()).collect();
+        Prep { body, polys, mesh, lo, hi, diag, edge_faces, smooth, normals }
     }
 
     fn surface(&self, f: usize) -> Surface {
@@ -212,17 +213,21 @@ impl<'a> Prep<'a> {
         let nv = if linear_v { (((v1 - v0) / (self.diag / 200.0)).ceil() as usize).clamp(2, 300) } else { (((v1 - v0) / TAU * 144.0).ceil() as usize).clamp(6, 300) };
         let g = |uv: Vec2| s.normal(uv.x, uv.y).dot(d);
         let at = |i: usize, j: usize| v2(u0 + (u1 - u0) * i as f64 / nu as f64, v0 + (v1 - v0) * j as f64 / nv as f64);
-        let vals: Vec<f64> = (0..=nv).flat_map(|j| (0..=nu).map(move |i| (i, j))).map(|(i, j)| g(at(i, j))).collect();
-        if vals.iter().all(|x| x.abs() < 1e-12) {
+        // (A cylinder's is the same all along it.)
+        let same = matches!(s, Surface::Cylinder { .. });
+        let normals = self.normals[f].get_or_init(|| (0..=if same { 0 } else { nv }).flat_map(|j| (0..=nu).map(move |i| (i, j))).map(|(i, j)| { let q = at(i, j); s.normal(q.x, q.y) }).collect());
+        let along: Vec<f64> = normals.iter().map(|n| n.dot(d)).collect();
+        let vals = |i: usize, j: usize| along[if same { i } else { j * (nu + 1) + i }];
+        if along.iter().all(|x| x.abs() < 1e-12) {
             return Vec::new();
         }
-        let pos = |i: usize, j: usize| vals[j * (nu + 1) + i] > 0.0;
-        let mut memo: HashMap<(usize, usize, u8), Vec2> = HashMap::new();
+        let pos = |i: usize, j: usize| vals(i, j) > 0.0;
+        let mut memo: HashMap<(usize, usize, u8), f64, Quick> = HashMap::default();
         let mut cross = |i: usize, j: usize, dir: u8| -> Vec2 {
-            *memo.entry((i, j, dir)).or_insert_with(|| {
-                let a = at(i, j);
-                let b = if dir == 0 { at(i + 1, j) } else { at(i, j + 1) };
-                let sa = g(a) > 0.0;
+            let a = at(i, j);
+            let b = if dir == 0 { at(i + 1, j) } else { at(i, j + 1) };
+            let k = *memo.entry((i, if same { 0 } else { j }, dir)).or_insert_with(|| {
+                let sa = pos(i, j);
                 let (mut lo, mut hi) = (0.0, 1.0);
                 for _ in 0..40 {
                     let m = (lo + hi) / 2.0;
@@ -232,8 +237,9 @@ impl<'a> Prep<'a> {
                         hi = m;
                     }
                 }
-                a + (b - a) * ((lo + hi) / 2.0)
-            })
+                (lo + hi) / 2.0
+            });
+            a + (b - a) * k
         };
         let mut segs: Vec<(Vec2, Vec2)> = Vec::new();
         for j in 0..nv {
@@ -330,11 +336,16 @@ fn chain(segs: Vec<(Vec3, Vec3)>) -> Vec<Vec<Vec3>> {
 /// The tessellated body seen along a view, binned on a grid in the view plane: is anything
 /// in front of a point?
 struct Occ {
+    /// The nearest to the viewer first, by their nearest corners.
     tris: Vec<[Vec3; 3]>,
+    /// How near each comes, and what it is within (x, then y): a little more, for rounding.
+    within: Vec<(f64, [f64; 4])>,
     lo: Vec2,
     cell: f64,
     n: usize,
-    cells: Vec<Vec<u32>>,
+    /// Where each cell's triangles start in `of`, which has them in the order of `tris`.
+    starts: Vec<u32>,
+    of: Vec<u32>,
 }
 
 impl Occ {
@@ -346,24 +357,88 @@ impl Occ {
             lo = v2(lo.x.min(p.x), lo.y.min(p.y));
             hi = v2(hi.x.max(p.x), hi.y.max(p.y));
         }
-        let n = 160;
+        // (Many to a cell are slow to look through, many cells slow to fill.)
+        let n = ((1.2 * (mesh.triangles.len() as f64).sqrt()) as usize).clamp(24, 160);
         let cell = ((hi.x - lo.x).max(hi.y - lo.y) / n as f64).max(1e-6) * 1.0001;
-        let mut occ = Occ { tris: Vec::new(), lo, cell, n, cells: vec![Vec::new(); n * n] };
-        for t in &mesh.triangles {
+        let mut tris: Vec<(f64, [Vec3; 3])> = mesh.triangles.iter().filter_map(|t| {
             let [a, b, c] = t.map(|i| pts[i as usize]);
             let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-            if area.abs() < 1e-12 {
-                continue;
-            }
-            let k = occ.tris.len() as u32;
-            occ.tris.push([a, b, c]);
+            (area.abs() >= 1e-12).then(|| (a.z.max(b.z).max(c.z), [a, b, c]))
+        }).collect();
+        tris.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let more = |x: f64| 1e-9 * (1.0 + x.abs());
+        let within = tris.iter().map(|(near, [a, b, c])| {
+            let ends = |a: f64, b: f64, c: f64| { let (lo, hi) = (a.min(b).min(c), a.max(b).max(c)); (lo - more(lo), hi + more(hi)) };
+            let (x, y) = (ends(a.x, b.x, c.x), ends(a.y, b.y, c.y));
+            (near + more(*near), [x.0, x.1, y.0, y.1])
+        }).collect();
+        let mut occ = Occ { tris: tris.into_iter().map(|t| t.1).collect(), within, lo, cell, n, starts: vec![0; n * n + 1], of: Vec::new() };
+        // Each in the cells it reaches, but not where one before it fills the cell and is in front of
+        // all of it there: whatever it hides, that one does.
+        let (mut at, mut filled) = (Vec::with_capacity(4 * occ.tris.len()), vec![f64::NEG_INFINITY; n * n]);
+        let half = 0.5 * cell * (1.0 + 1e-6);
+        for (k, [a, b, c]) in occ.tris.iter().enumerate() {
             let (i0, j0) = occ.cell_of(v2(a.x.min(b.x).min(c.x), a.y.min(b.y).min(c.y)));
             let (i1, j1) = occ.cell_of(v2(a.x.max(b.x).max(c.x), a.y.max(b.y).max(c.y)));
+            let near = occ.within[k].0;
+            let one = i0 == i1 && j0 == j1;
+            let d = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+            // How much of each corner there is at a point (`w` of `hidden`), from the middle of the
+            // first cell on, and the height there.
+            let o = v2(lo.x + (i0 as f64 + 0.5) * cell, lo.y + (j0 as f64 + 0.5) * cell);
+            let w = [(b, c), (c, a), (a, b)].map(|(p, q)| (((p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x)) / d, (p.y - q.y) / d, (q.x - p.x) / d));
+            let z = (w[0].0 * a.z + w[1].0 * b.z + w[2].0 * c.z, w[0].1 * a.z + w[1].1 * b.z + w[2].1 * c.z, w[0].2 * a.z + w[1].2 * b.z + w[2].2 * c.z);
+            // (A sliver's are less exact.)
+            let far = [a, b, c].iter().map(|p| (p.x - o.x).abs().max((p.y - o.y).abs())).fold(cell * (i1 - i0).max(j1 - j0) as f64, f64::max);
+            let off = 1e-6 + 1e-13 * far * far / d.abs();
+            let r = |v: (f64, f64, f64)| half * (v.1.abs() + v.2.abs());
+            let last = (i1 - i0) as f64;
             for j in j0..=j1 {
-                for i in i0..=i1 {
-                    occ.cells[j * n + i].push(k);
+                let up = cell * (j - j0) as f64;
+                // The cells of the row it reaches into, and those it fills.
+                let (mut some, mut all) = ((0.0f64, last), (0.0f64, last));
+                if !one {
+                    for w in w {
+                        let (m, g, r) = (w.0 + w.2 * up, cell * w.1, r(w));
+                        for (to, least, slack) in [(&mut some, -off - r, -1e-6), (&mut all, off + r, 1e-6)] {
+                            // m + g i >= least
+                            let i = (least - m) / g;
+                            if g > 0.0 {
+                                to.0 = to.0.max(i + slack);
+                            } else if g < 0.0 {
+                                to.1 = to.1.min(i - slack);
+                            } else if m < least {
+                                to.1 = -1.0;
+                            }
+                        }
+                    }
+                }
+                if some.0 > some.1 {
+                    continue;
+                }
+                let (from, to) = (some.0.ceil() as usize, some.1.floor() as usize);
+                for i in from..=to {
+                    let (c, x) = (j * n + i0 + i, i as f64);
+                    if near <= filled[c] {
+                        continue;
+                    }
+                    if !one && x >= all.0 && x <= all.1 {
+                        let low = z.0 + cell * z.1 * x + z.2 * up - r(z);
+                        filled[c] = filled[c].max(low - 1e-6 * (1.0 + low.abs()));
+                    }
+                    at.push((c as u32, k as u32));
+                    occ.starts[c + 1] += 1;
                 }
             }
+        }
+        for c in 0..n * n {
+            occ.starts[c + 1] += occ.starts[c];
+        }
+        occ.of = vec![0; at.len()];
+        let mut next = occ.starts.clone();
+        for (c, k) in at {
+            occ.of[next[c as usize] as usize] = k;
+            next[c as usize] += 1;
         }
         occ
     }
@@ -385,8 +460,17 @@ impl Occ {
             return false;
         }
         let (i, j) = self.cell_of(v2(q.x, q.y));
-        for &k in &self.cells[j * self.n + i] {
-            let [a, b, c] = self.tris[k as usize];
+        let c = j * self.n + i;
+        for &k in &self.of[self.starts[c] as usize..self.starts[c + 1] as usize] {
+            let (near, [x0, x1, y0, y1]) = self.within[k as usize];
+            // No point of it, nor of any after it, is in front.
+            if near <= q.z + eps {
+                return false;
+            }
+            if q.x < x0 || q.x > x1 || q.y < y0 || q.y > y1 {
+                continue;
+            }
+            let [a, b, c] = &self.tris[k as usize];
             let d = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
             let w0 = ((b.x - q.x) * (c.y - q.y) - (b.y - q.y) * (c.x - q.x)) / d;
             let w1 = ((c.x - q.x) * (a.y - q.y) - (c.y - q.y) * (a.x - q.x)) / d;
@@ -461,12 +545,44 @@ fn len2(pl: &[Vec2]) -> f64 {
     pl.windows(2).map(|w| w[0].distance(w[1])).sum()
 }
 
+/// Hashes places on a grid: a multiply for each number (nobody picks them to collide).
+#[derive(Clone, Copy, Default)]
+struct Quick;
+struct Mixed(u64);
+impl std::hash::BuildHasher for Quick {
+    type Hasher = Mixed;
+    fn build_hasher(&self) -> Mixed {
+        Mixed(0)
+    }
+}
+impl std::hash::Hasher for Mixed {
+    fn write(&mut self, bytes: &[u8]) {
+        bytes.iter().for_each(|b| self.write_u64(*b as u64));
+    }
+    fn write_u64(&mut self, x: u64) {
+        let m = (self.0 ^ x) as u128 * 0x9e37_79b9_7f4a_7c15;
+        self.0 = (m as u64 ^ (m >> 64) as u64).wrapping_add(0xa409_3822_299f_31d1);
+    }
+    fn write_i64(&mut self, x: i64) {
+        self.write_u64(x as u64);
+    }
+    fn write_usize(&mut self, x: usize) {
+        self.write_u64(x as u64);
+    }
+    fn write_u8(&mut self, x: u8) {
+        self.write_u64(x as u64);
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
 /// Segments already drawn, on a grid, to drop lines drawn twice (a back edge behind a front
 /// edge, a hole's rim on the outline).
 struct Cover {
     cell: f64,
     tol: f64,
-    map: HashMap<(i64, i64), Vec<(Vec2, Vec2)>>,
+    map: HashMap<(i64, i64), Vec<(Vec2, Vec2)>, Quick>,
 }
 
 impl Cover {
@@ -589,39 +705,34 @@ pub fn project(prep: &Prep, view: impl Into<View>, with_hidden: bool) -> Proj {
     let step = prep.diag / 400.0;
     let jit = 2e-4 * prep.diag;
     let classify = |p: Vec3| if occ.hidden_robust(to3(p), eps, jit) { 2u8 } else { 1u8 };
-    let mut curves: Vec<(u8, Vec<Vec3>)> = Vec::new();
-    for e in 0..prep.body.edges.len() {
+    let edge = |e: usize| {
         let pts = prep.sample_edge(e, step);
-        if prep.smooth[e] {
-            // Smooth edges are drawn only where they are on the outline.
-            let Some(&f) = prep.edge_faces[e].first() else { continue };
-            let st = |p: Vec3| {
-                if prep.normal_at(f, p).dot(t).abs() < 0.02 {
-                    classify(p)
-                } else if with_tangent && classify(p) == 1 {
-                    3
-                } else {
-                    0
-                }
-            };
-            curves.extend(split_runs(&pts, &st));
-        } else {
-            curves.extend(split_runs(&pts, &classify));
+        if !prep.smooth[e] {
+            return split_runs(&pts, &classify);
         }
-    }
-    for f in 0..prep.body.faces.len() {
-        for pl in prep.silhouettes(f, t) {
-            let pl = densify(&pl, step);
-            curves.extend(split_runs(&pl, &classify));
-        }
-    }
+        // Smooth edges are drawn only where they are on the outline.
+        let Some(&f) = prep.edge_faces[e].first() else { return Vec::new() };
+        split_runs(&pts, &|p: Vec3| {
+            if prep.normal_at(f, p).dot(t).abs() < 0.02 {
+                classify(p)
+            } else if with_tangent && classify(p) == 1 {
+                3
+            } else {
+                0
+            }
+        })
+    };
+    let face = |f: usize| prep.silhouettes(f, t).iter().flat_map(|pl| split_runs(&densify(pl, step), &classify)).collect();
+    let edges = prep.body.edges.len();
+    let all: Vec<usize> = (0..edges + prep.body.faces.len()).collect();
+    let curves: Vec<(u8, Vec<Vec3>)> = map(&all, |&i| if i < edges { edge(i) } else { face(i - edges) }).into_iter().flatten().collect();
     let to2 = |pl: &[Vec3]| pl.iter().map(|p| v2(p.dot(r), p.dot(u))).collect::<Vec<Vec2>>();
     let mut vis: Vec<Vec<Vec2>> = curves.iter().filter(|c| c.0 == 1).map(|c| to2(&c.1)).collect();
     let mut hid: Vec<Vec<Vec2>> = if with_hidden { curves.iter().filter(|c| c.0 == 2).map(|c| to2(&c.1)).collect() } else { Vec::new() };
     vis.sort_by(|a, b| len2(b).total_cmp(&len2(a)));
     hid.sort_by(|a, b| len2(b).total_cmp(&len2(a)));
     let tol = 1e-4 * prep.diag + 1e-4;
-    let mut cover = Cover { cell: prep.diag / 64.0, tol, map: HashMap::new() };
+    let mut cover = Cover { cell: prep.diag / 64.0, tol, map: HashMap::default() };
     let simp = (1e-4 * prep.diag).min(0.005);
     let visible: Vec<Vec<Vec2>> = vis.iter().flat_map(|pl| cover.take(pl, step)).map(|pl| simplify(&pl, simp)).collect();
     let hidden: Vec<Vec<Vec2>> = hid.iter().flat_map(|pl| cover.take(pl, step)).map(|pl| simplify(&pl, simp)).collect();
@@ -1493,6 +1604,33 @@ mod tests {
 
     fn straight(pl: &[Vec2]) -> bool {
         pl.len() == 2
+    }
+
+    /// What is behind something, against every triangle asked.
+    #[test]
+    fn hidden_is_behind_some_triangle() {
+        let m = ploceus_eval::evaluate("design t \"t\"\npart a {\n  b = box(40, 30, h: 12)\n  c = add cylinder(d: 14, h: 20) on b.top\n  h = cut hole(d: 6) on c.top through\n  s = cut slot(12, 4) on b.top at {x: 12, y: -10} through\n  r = fillet b.top.edges 2\n}\n");
+        let mesh = ploceus_kernel::tessellate(m.parts[0].body.as_ref().unwrap(), &ploceus_kernel::MeshParams { chord_tol: 0.1, max_angle: 0.4 });
+        for kind in [ViewKind::Front, ViewKind::Top, ViewKind::Right, ViewKind::Iso] {
+            let (r, u, t) = kind.basis();
+            let occ = Occ::new(&mesh, (r, u, t));
+            let seen: Vec<Vec3> = mesh.positions.iter().map(|p| v3(p.dot(r), p.dot(u), p.dot(t))).collect();
+            let (mut behind, mut x) = (0, 7u64);
+            let mut next = |most: f64| { x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); ((x >> 40) as f64 / 8388608.0 - 1.0) * most };
+            for k in 0..4000 {
+                let q = seen[k * 31 % seen.len()] + v3(next(6.0), next(6.0), next(6.0));
+                let any = mesh.triangles.iter().any(|t| {
+                    let [a, b, c] = t.map(|i| seen[i as usize]);
+                    let d = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+                    if d.abs() < 1e-12 { return false }
+                    let (w0, w1) = (((b.x - q.x) * (c.y - q.y) - (b.y - q.y) * (c.x - q.x)) / d, ((c.x - q.x) * (a.y - q.y) - (c.y - q.y) * (a.x - q.x)) / d);
+                    w0 > 0.0 && w1 > 0.0 && w0 + w1 < 1.0 && w0 * a.z + w1 * b.z + (1.0 - w0 - w1) * c.z > q.z + 0.05
+                });
+                behind += any as usize;
+                assert_eq!(occ.hidden(q, 0.05), any, "{kind:?} {q:?}");
+            }
+            assert!(behind > 500 && behind < 3500, "{behind}");
+        }
     }
 
     #[test]

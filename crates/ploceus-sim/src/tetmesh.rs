@@ -2157,9 +2157,10 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
     let mut rounds = 0;
     let mut missing_before = usize::MAX;
     let mut started = None;
+    let mut judged = Judged::default();
     loop {
         let round_start = std::time::Instant::now();
-        let Some((mesh, uncovered, off_faces)) = build_once(&mut started, &surf, &interior, &index, lo, hi, scale_len, opts.deadline) else {
+        let Some((mesh, uncovered, off_faces)) = build_once(&mut started, &mut judged, &surf, &interior, &index, lo, hi, scale_len, opts.deadline) else {
             return Err(MeshError::Budget { stage: "building the volume mesh", missing: 0, at: None });
         };
         let done = uncovered.is_empty() && off_faces.is_empty();
@@ -2387,9 +2388,13 @@ pub(crate) fn shapes(tets: &[[u32; 4]], points: &[P3]) -> (f64, usize) {
     each(tets.len(), |t| min_dihedral_deg(tets[t].map(|x| points[x as usize]))).into_iter().fold((180.0f64, 0), |(least, poor), d| (least.min(d), poor + (d < 5.0) as usize))
 }
 
+/// Whether a face between surface points lies on the surface, and on which triangle: hardly any are
+/// new from one round to the next.
+type Judged = HashMap<[u32; 3], (bool, u32)>;
+
 /// One Delaunay build + classification. Returns the mesh, surface triangles not covered by
 /// the boundary, and centroids of boundary faces that do not lie on the surface.
-fn build_once(started: &mut Option<Started>, surf: &SurfMesh, interior: &[P3], index: &TriIndex, lo: P3, hi: P3, scale_len: f64, deadline: Option<std::time::Instant>) -> Option<(TetMesh, Vec<u32>, Vec<P3>)> {
+fn build_once(started: &mut Option<Started>, judged: &mut Judged, surf: &SurfMesh, interior: &[P3], index: &TriIndex, lo: P3, hi: P3, scale_len: f64, deadline: Option<std::time::Instant>) -> Option<(TetMesh, Vec<u32>, Vec<P3>)> {
     let ns = surf.pts.len();
     // Surface points go in creation order: every split point comes after the two ends of the
     // edge it split, so no tetrahedron can join three points of one straight edge (which
@@ -2409,6 +2414,8 @@ fn build_once(started: &mut Option<Started>, surf: &SurfMesh, interior: &[P3], i
         from = s.pts.len();
         id_of[..from].copy_from_slice(&s.id_of);
         (dt, failed) = (s.dt, s.failed);
+    } else {
+        judged.clear();
     }
     for (n, &(p, i)) in all.iter().enumerate().skip(from) {
         if n == ns {
@@ -2460,7 +2467,7 @@ fn build_once(started: &mut Option<Started>, surf: &SurfMesh, interior: &[P3], i
     for (&t, inside) in alive.iter().zip(inside) {
         keep[t as usize] = inside;
     }
-    let lies_on = repair_classification(&dt, &mut keep, &dt_is_surf, index, scale_len);
+    let lies_on = repair_classification(&dt, &mut keep, &dt_is_surf, index, scale_len, judged);
     // compact
     let mut newid = vec![NONE; dt.pts.len()];
     let mut points = Vec::new();
@@ -2520,15 +2527,15 @@ fn build_once(started: &mut Option<Started>, surf: &SurfMesh, interior: &[P3], i
         boundary.push(BoundaryFace { v: f.map(|x| newid[x as usize]), tet: tet_of[t as usize], source_tri: src });
     }
     // coverage of surface triangles
-    let mut uncovered = Vec::new();
     let bgrid = FaceGrid::new(&boundary, &points, scale_len);
-    for (ti, f) in surf.tris.iter().enumerate() {
+    let covered = each(surf.tris.len(), |ti| {
+        let f = surf.tris[ti];
         let ids = f.map(|x| id_of[x as usize]);
         if ids.iter().all(|&x| x != NONE) {
             let mut key = ids;
             key.sort_unstable();
             if bset.contains_key(&key) {
-                continue;
+                return true;
             }
         }
         let (a, b, c) = (surf.pts[f[0] as usize], surf.pts[f[1] as usize], surf.pts[f[2] as usize]);
@@ -2537,13 +2544,11 @@ fn build_once(started: &mut Option<Started>, surf: &SurfMesh, interior: &[P3], i
         // the triangle is not a face itself: it must be tiled by coplanar faces, so its
         // centre and edge midpoints must all be covered
         let samples = [cen, mid(a, b), mid(b, c), mid(c, a)];
-        if !samples.iter().all(|&q| bgrid.covers(q, nrm, &boundary, &points, tol)) {
-            uncovered.push(ti as u32);
-        }
-    }
-    let (min_dih, poor) = shapes(&tets, &points);
+        samples.iter().all(|&q| bgrid.covers(q, nrm, &boundary, &points, tol))
+    });
+    let uncovered: Vec<u32> = (0..surf.tris.len()).filter(|&t| !covered[t]).map(|t| t as u32).collect();
     let surface_points = (0..ns).filter(|&i| id_of[i] != NONE && newid[id_of[i] as usize] != NONE).count();
-    let stats = MeshStats { tets: tets.len(), points: points.len(), surface_points, min_dihedral_deg: min_dih, poor_tets: poor, ..Default::default() };
+    let stats = MeshStats { tets: tets.len(), points: points.len(), surface_points, ..Default::default() };
     Some((TetMesh { points, tets, boundary, stats, through: Vec::new() }, uncovered, off_faces))
 }
 
@@ -2555,7 +2560,9 @@ fn build_once(started: &mut Option<Started>, surf: &SurfMesh, interior: &[P3], i
 ///
 /// Gives, per tetrahedron and face, the surface triangle a face lies on where it was found
 /// (`NONE` elsewhere): it lies on the surface, facing the same way.
-fn repair_classification(dt: &Delaunay, keep: &mut [bool], is_surf: &[bool], index: &TriIndex, scale_len: f64) -> Vec<[u32; 4]> {
+///
+/// `before`: what the round before found, of the same surface points by the same numbers.
+fn repair_classification(dt: &Delaunay, keep: &mut [bool], is_surf: &[bool], index: &TriIndex, scale_len: f64, before: &mut Judged) -> Vec<[u32; 4]> {
     const FACE: [[usize; 3]; 4] = [[1, 2, 3], [0, 3, 2], [0, 1, 3], [0, 2, 1]];
     let tol = scale_len * 1e-7;
     let is_super = |t: u32| dt.tets[t as usize].iter().any(|&x| x < 4);
@@ -2586,9 +2593,15 @@ fn repair_classification(dt: &Delaunay, keep: &mut [bool], is_surf: &[bool], ind
     };
     // A face is asked about again and again: judged once. (0: not yet, 1: not good, 2: good.)
     let (mut judged, mut on) = (vec![[0u8; 4]; dt.tets.len()], vec![[NONE; 4]; dt.tets.len()]);
-    // Those on the boundary now first, on every thread.
-    let now: Vec<(u32, usize)> = dt.alive().filter(|&t| keep[t as usize]).flat_map(|t| (0..4).map(move |i| (t, i))).filter(|&(t, i)| !matches!(dt.nbr[t as usize][i], n if n != NONE && keep[n as usize])).collect();
-    for (&(t, i), (good, src)) in now.iter().zip(each(now.len(), |k| judge(face(now[k].0, now[k].1)))) {
+    let alive: Vec<u32> = dt.alive().collect();
+    let flat = each(alive.len(), |k| {
+        let v = dt.tets[alive[k] as usize];
+        v.iter().all(|&x| is_surf[x as usize]) && !is_super(alive[k]) && tet_quality(dt.p(v[0]), dt.p(v[1]), dt.p(v[2]), dt.p(v[3])) < 1e-3
+    });
+    // Those on the boundary now first, on every thread (but what an earlier round has judged).
+    let now: Vec<(u32, usize)> = alive.iter().filter(|&&t| keep[t as usize]).flat_map(|&t| (0..4).map(move |i| (t, i))).filter(|&(t, i)| !matches!(dt.nbr[t as usize][i], n if n != NONE && keep[n as usize])).collect();
+    let old = &*before;
+    for (&(t, i), (good, src)) in now.iter().zip(each(now.len(), |k| { let f = face(now[k].0, now[k].1); old.get(&f).copied().unwrap_or_else(|| judge(f)) })) {
         (judged[t as usize][i], on[t as usize][i]) = (1 + good as u8, src);
     }
     let known = std::cell::RefCell::new((judged, on));
@@ -2596,7 +2609,8 @@ fn repair_classification(dt: &Delaunay, keep: &mut [bool], is_surf: &[bool], ind
         let (judged, on) = &mut *known.borrow_mut();
         let j = &mut judged[t as usize][i];
         if *j == 0 {
-            let (good, src) = judge(face(t, i));
+            let f = face(t, i);
+            let (good, src) = old.get(&f).copied().unwrap_or_else(|| judge(f));
             (*j, on[t as usize][i]) = (1 + good as u8, src);
         }
         *j == 2
@@ -2643,8 +2657,7 @@ fn repair_classification(dt: &Delaunay, keep: &mut [bool], is_surf: &[bool], ind
     };
     for _round in 0..8 {
         let mut changed = false;
-        let alive: Vec<u32> = dt.alive().collect();
-        for &t in &alive {
+        for (&t, &flat) in alive.iter().zip(&flat) {
             if is_super(t) {
                 continue;
             }
@@ -2666,11 +2679,7 @@ fn repair_classification(dt: &Delaunay, keep: &mut [bool], is_surf: &[bool], ind
                     break;
                 }
             }
-            let flat = keep[t as usize] && {
-                let v = dt.tets[t as usize];
-                tet_quality(dt.p(v[0]), dt.p(v[1]), dt.p(v[2]), dt.p(v[3])) < 1e-3 && v.iter().all(|&x| is_surf[x as usize])
-            };
-            if bad_face || flat {
+            if bad_face || flat && keep[t as usize] {
                 if let Some(set) = toggle_set(keep, t) {
                     for s in set {
                         keep[s as usize] = !keep[s as usize];
@@ -2683,7 +2692,17 @@ fn repair_classification(dt: &Delaunay, keep: &mut [bool], is_surf: &[bool], ind
             break;
         }
     }
-    known.into_inner().1
+    let (judged, on) = known.into_inner();
+    before.clear();
+    for &t in &alive {
+        for i in (0..4).filter(|&i| judged[t as usize][i] != 0) {
+            let f = face(t, i);
+            if f.iter().all(|&x| is_surf[x as usize]) {
+                before.insert(f, (judged[t as usize][i] == 2, on[t as usize][i]));
+            }
+        }
+    }
+    on
 }
 
 /// Hash grid over boundary faces for coverage tests.
@@ -3511,6 +3530,40 @@ mod tests {
         let b = tetrahedralize(&v, &t, &SizeGrid::constant(1.7), &TetMeshOptions::default()).unwrap();
         assert_eq!(a.points, b.points);
         assert_eq!(a.tets, b.tets);
+    }
+
+    /// A round that goes on from the one before makes the mesh it would have made from nothing.
+    #[test]
+    fn a_later_round_is_as_from_the_start() {
+        // A box with a slot nearly through it: thin, with corners that point inwards.
+        let outline = [[0.0, 0.0], [20.0, 0.0], [20.0, 9.0], [10.4, 9.0], [10.1, 0.6], [9.7, 9.0], [0.0, 9.0]];
+        let n = outline.len() as u32;
+        let v: Vec<P3> = [0.0, 6.0].iter().flat_map(|&z| outline.iter().map(move |p| [p[0], p[1], z])).collect();
+        let mut t: Vec<[u32; 3]> = [[0, 1, 4], [1, 2, 3], [1, 3, 4], [0, 4, 5], [0, 5, 6]].iter().flat_map(|&[a, b, c]| [[a, c, b], [a + n, b + n, c + n]]).collect();
+        t.extend((0..n).flat_map(|i| { let j = (i + 1) % n; [[i, j, j + n], [i, j + n, i + n]] }));
+        check_closed(&v, &t).unwrap();
+        let (lo, hi, scale_len) = ([0.0; 3], [20.0, 9.0, 6.0], norm([20.0, 9.0, 6.0]));
+        let (index, size) = (TriIndex::new(&v, &t), SizeGrid::uniform(lo, hi, 1.5, 12));
+        let mut surf = SurfMesh::new(v.clone(), t.clone());
+        surf.refine(&size, 100_000);
+        surf.flip_all();
+        surf.jitter(v.len());
+        let interior = interior_points(&index, lo, hi, &size, 100_000);
+        assert!(!interior.is_empty());
+        let (mut started, mut judged) = (None, Judged::default());
+        for round in 0..5 {
+            let on = build_once(&mut started, &mut judged, &surf, &interior, &index, lo, hi, scale_len, None).unwrap();
+            let new = build_once(&mut None, &mut Judged::default(), &surf, &interior, &index, lo, hi, scale_len, None).unwrap();
+            let bits = |p: &[P3]| p.iter().flatten().map(|x| x.to_bits()).collect::<Vec<u64>>();
+            let faces = |m: &TetMesh| m.boundary.iter().map(|b| (b.v, b.tet, b.source_tri)).collect::<Vec<_>>();
+            assert!(on.0.tets == new.0.tets && bits(&on.0.points) == bits(&new.0.points) && faces(&on.0) == faces(&new.0), "round {round}");
+            assert!(on.1 == new.1 && bits(&on.2) == bits(&new.2), "round {round}");
+            assert!(started.is_some() && !judged.is_empty());
+            for k in 0..6 {
+                let f = surf.tris[(k * 97 + 31 * round) % surf.tris.len()];
+                surf.split(f[0], f[1]);
+            }
+        }
     }
 
     #[test]

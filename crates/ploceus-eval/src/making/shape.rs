@@ -1,5 +1,6 @@
 //! A part's faces, edges and thickness, as the ways of making it ask about them.
 
+use ploceus_kernel::par::each;
 use crate::checks::Bvh;
 use ploceus_geom::math::Math;
 use ploceus_geom::{Surface, Vec3};
@@ -49,6 +50,10 @@ pub struct Shape<'a> {
     pub skip: Vec<String>,
     pub spots: Vec<Spot>,
     pub rounds: Vec<Round>,
+    /// Each face's spots, by their places in `spots`.
+    of: Vec<Vec<u32>>,
+    /// How far it is through the part from each spot, straight in.
+    through: std::sync::OnceLock<Vec<Option<f64>>>,
     rays: Bvh,
     near: crate::TriTree,
 }
@@ -56,8 +61,7 @@ pub struct Shape<'a> {
 impl<'a> Shape<'a> {
     pub fn new(b: &'a Body, skip: Vec<String>) -> Shape<'a> {
         let mesh = ploceus_kernel::tessellate(b, &MeshParams { chord_tol: 0.03, max_angle: 0.2 });
-        let near = crate::TriTree::new(&mesh);
-        let mut spots = Vec::new();
+        let mut spots: Vec<Spot> = Vec::new();
         let corners = |t: &[u32; 3]| t.map(|k| mesh.positions[k as usize]);
         let total: f64 = mesh.triangles.iter().map(|t| { let [a, b, c] = corners(t); 0.5 * (b - a).cross(c - a).length() }).sum();
         let each = (total / SPOTS).max(1e-6);
@@ -84,7 +88,11 @@ impl<'a> Shape<'a> {
                 spots.push(Spot { p: p + (q - p) * u + (r - p) * v, n, area: area / k as f64, face: *f });
             }
         }
-        let mut s = Shape { b, skip, spots, rounds: Vec::new(), rays: Bvh::new(mesh), near };
+        let mut of = vec![Vec::new(); b.faces.len()];
+        spots.iter().enumerate().for_each(|(i, s)| of[s.face.ix()].push(i as u32));
+        let whole = mesh.clone();
+        let (near, rays) = ploceus_kernel::par::both(|| crate::TriTree::new(&whole), || Bvh::new(mesh));
+        let mut s = Shape { b, skip, spots, rounds: Vec::new(), of, through: Default::default(), rays, near };
         s.rounds = s.find_rounds();
         s
     }
@@ -114,11 +122,27 @@ impl<'a> Shape<'a> {
         self.rays.first_hit(p, d, 1e-6).map(|h| h.0)
     }
 
-    /// How thick the part is under a spot: the largest ball inside it that touches there (a
+    /// The spots on face `f`.
+    pub fn on(&self, f: FaceId) -> impl Iterator<Item = &Spot> {
+        self.of[f.ix()].iter().map(|&i| &self.spots[i as usize])
+    }
+
+    /// `f` of each spot (by its place in `spots`), in order, on all cores.
+    pub fn each<R: Send>(&self, f: impl Fn(usize) -> R + Sync) -> Vec<R> {
+        each(64, self.spots.len(), f)
+    }
+
+    /// How far it is through the part from each spot, straight in.
+    pub fn through(&self) -> &[Option<f64>] {
+        self.through.get_or_init(|| self.each(|i| { let s = &self.spots[i]; self.far(s.p - s.n * 1e-4, -s.n) }))
+    }
+
+    /// How thick the part is under spot `i`: the largest ball inside it that touches there (a
     /// shrinking ball). Nothing where the spot is close to an outside edge, where every ball is
     /// small.
-    pub fn thick(&self, s: &Spot) -> Option<f64> {
-        let t = self.far(s.p - s.n * 1e-4, -s.n)? + 1e-4;
+    pub fn thick(&self, i: usize) -> Option<f64> {
+        let s = &self.spots[i];
+        let t = self.through()[i]? + 1e-4;
         let mut r = 0.5 * t;
         for _ in 0..12 {
             let c = s.p - s.n * r;
@@ -182,8 +206,7 @@ impl<'a> Shape<'a> {
                 continue;
             }
             let (o, a) = (frame.origin, frame.z.normalized());
-            let mine: Vec<&Spot> = self.spots.iter().filter(|s| s.face == f).collect();
-            let Some(first) = mine.first() else { continue };
+            let Some(first) = self.on(f).next() else { continue };
             let radial = |p: Vec3| { let v = p - o; v - a * v.dot(a) };
             let hollow = radial(first.p).dot(first.n) < 0.0;
             // Its ends, from its edges.
@@ -228,9 +251,8 @@ impl<'a> Shape<'a> {
         for i in 0..self.b.faces.len() {
             let f = FaceId(i as u32);
             if let Surface::Plane { .. } = self.b.surface_of(f) {
-                let here: Vec<&Spot> = self.spots.iter().filter(|s| s.face == f).collect();
-                if let Some(s) = here.first() {
-                    let area: f64 = here.iter().map(|s| s.area).sum();
+                if let Some(s) = self.on(f).next() {
+                    let area: f64 = self.on(f).map(|s| s.area).sum();
                     put(&mut out, s.n, area);
                     put(&mut out, -s.n, 0.0);
                 }

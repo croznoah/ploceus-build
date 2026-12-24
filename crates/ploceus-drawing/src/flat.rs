@@ -4,6 +4,7 @@
 use crate::layout::{Mark, round_call};
 use crate::*;
 use ploceus_eval::making::pattern::{Cut, Flat};
+use ploceus_kernel::par::map;
 
 /// Rows of the table of bends, and its columns' widths.
 const ROW: f64 = 5.2;
@@ -195,13 +196,14 @@ pub fn sheets<'m>(model: &'m Model, parts: &[&'m PartModel], sheet: Sheet, date:
     let bent = |p: &PartModel| model.makings.iter().find(|m| m.part == p.name).and_then(|m| m.flat.as_ref()?.as_ref().ok()).filter(|f| !f.folds.is_empty());
     // (How many there are is known once they are drawn.)
     let opts = Options { sheet, date: date.into(), page: (0, 0) };
-    let mut out: Vec<Page> = Vec::new();
-    for &part in parts {
-        out.extend(drawing(model, part, &opts).into_iter().enumerate().map(|(i, doc)| Page { part, kind: Kind::Part(i), doc }));
+    let each = map(parts, |&part| {
+        let mut out: Vec<Page> = drawing(model, part, &opts).into_iter().enumerate().map(|(i, doc)| Page { part, kind: Kind::Part(i), doc }).collect();
         if let Some(f) = bent(part) {
             out.push(Page { part, kind: Kind::Flat, doc: flat_drawing(model, part, f, &opts) });
         }
-    }
+        out
+    });
+    let mut out: Vec<Page> = each.into_iter().flatten().collect();
     let count = out.len();
     let blank = format!("{} 0/0", sheet.name());
     for (i, p) in out.iter_mut().enumerate() {

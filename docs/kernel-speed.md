@@ -18,6 +18,11 @@ A round on the [motion and simulation engines alone](#the-motion-and-simulation-
 from bc548f5 with a 10× goal, made them 3.7× faster cold and 3.4× after an edit on new
 designs. The 10× goal is open, and out of reach on this machine for the reasons given there.
 
+A round on the [newer checks and language](#the-newer-checks-and-language-from-198cc92c), from
+198cc92c with a 10× goal: about 2× on whole builds of unseen designs in the app, 1.3 to 1.9× on
+whole `ploceus build` commands, 3 to 5× on drawings, and why 10× is out of reach of this
+kernel's methods.
+
 ## Protocol fixed before tuning
 
 - Tune on the 51 paths in crates/ploceus-cli/bench/budget.tsv. Use the edits example
@@ -493,3 +498,122 @@ edit does not reach is already reused.
 This is a floor for this pipeline on this machine. It does not prove that no other method
 could do better: a coarser stress mesh or a looser tolerance would be faster, but would
 change the answers.
+
+## The newer checks and language, from 198cc92c
+
+24 December 2026, Apple M1 (4 performance and 4 efficiency cores, 16 GB), Rust 1.100.1, goal
+10× for what CHECKS_LOG.md and LANGUAGE_LOG.md list: natural frequency, shaking, heat over time
+and heat stress, parts solved together, welds, flexing, buckling, infill, spare material, making
+checks, tolerances, drawings, flat patterns, and the newer language. Times are of the whole
+build (text to answers) and of the drawings after it, one design at a time, nothing reused from
+disk. "Edit" is the rebuild after changing one number on one line. Compiling the kernel is not
+timed. [Per-design measurements](kernel-speed-checks.tsv).
+
+Three sets: 35 development designs, tuned on; 36 unseen ones (24 of them complex: 60 lines or
+more), some of which were opened late in the round to find faults; and 16 complex ones written
+after that by an agent not told what had changed, not opened before they were first timed (2.12×
+cold, 1.32× as commands). Nothing was tuned on those; one last fix, to slowdowns seen on the first
+two sets, was checked on them too. Sums of the final build, with the geometric mean of each
+design's own gain in brackets:
+
+| | development, 35 | unseen, 36 | unseen and complex, 16 |
+|---|---:|---:|---:|
+| Whole build, cold | 42.1 → 15.8 s, 2.66× (1.90×) | 107.8 → 51.9 s, 2.08× (1.98×) | 40.1 → 18.5 s, 2.17× (2.36×) |
+| Rebuild after an edit | 40.8 → 17.1 s, 2.38× (1.79×) | 71.0 → 32.0 s, 2.22× (2.02×) | 33.9 → 16.5 s, 2.06× (2.16×) |
+| Drawings, cold | 1.84 → 0.44 s, 4.16× (4.53×) | 6.83 → 1.41 s, 4.85× (5.63×) | 3.05 → 1.05 s, 2.92× (5.22×) |
+| `ploceus build` | 45.8 → 18.6 s, 2.46× (1.86×) | 120.9 → 63.8 s, 1.90× (1.82×) | 79.1 → 60.2 s, 1.31× (1.46×) |
+
+The first three rows are the evaluator as the app calls it. `ploceus build` also gives checks the
+quick solve cannot answer a finer one, of up to 100,000 elements and 5 s each. Those gained least,
+and some of the time saved goes into checks that used to run out of it: two in f06 and one in f13
+now have an answer, one of them a part that fails, and one more in f13 has a full simulation
+where it had a simpler formula.
+
+Single designs run from no gain (those that are mostly geometry, such as u34) to 34×. None is more
+than 3% slower.
+
+### What was kept
+
+Solving:
+
+- A direct solver (`ploceus-sim/src/direct.rs`): nested dissection and a multifrontal Cholesky
+  factor, in single precision where that is enough, used where the factor costs less than the
+  multigrid steps it saves: by the mesh alone, never the clock (a mesh with nearly flat elements
+  takes about twice the steps, so there it may cost more). Frequencies, shaking, buckling
+  and contact ask the same equations tens of times and gain the most.
+- A load that gets on badly with multigrid looks at step 30 how many more it needs, and goes on
+  with a factor where that is cheaper. One mesh with thousands of nearly flat elements took 349
+  steps; now 30 and 13.
+- Up to four loads go through multigrid side by side, reading the matrix once
+  (`multigrid/together.rs`). Each answer is the same to the bit whoever is beside it.
+- The search for frequencies goes on from where it stopped when more are asked for, equations of
+  one mesh share their order and pattern, and one push alone is solved once and scaled.
+- Bending far: two right-hand sides at once, and a new tangent only when the old one is worn out.
+
+Meshing: a repair round remembers which faces it judged the round before (hardly any are new),
+and asks which surface triangles are covered on every thread.
+
+Drawings: a point of an edge asks only the triangles that come nearer than it, the nearest first
+and by their boxes, and the views of a sheet, and the sheets, are drawn side by side.
+
+The rest: water in flat columns, air walls side by side, infill walls facet by facet with a mask
+of points, making checks that find a face's spots once, moving parts asked about nearest first.
+
+### What was dropped
+
+- A coarse space that also bends (smoothed on the quadratic matrix): 53 steps to 47 and 60 to 44
+  at best, for 65 to 200 ms of setup.
+- A factor for everything: a chunky mesh of 57,000 nodes takes 82 billion multiplications, twice
+  as long as its 70 steps. The limits are where the two cross on the development set.
+- Old coarse levels in contact rounds (two to three times the steps), larger blocks in the
+  smoother, W-cycles for heat, more kept heat answers, finer grids for hidden lines: nothing, or slower.
+- Patches of flat elements solved exactly in every cycle: 68 steps to 52 on one design. The
+  factor does better where it matters.
+- Judging the faces beside the boundary ahead of time: twice as slow as asking when needed.
+- Scaling a kept answer to another load: its last digits would depend on what was asked before.
+
+### Output parity
+
+Drawings, solids and flat patterns byte for byte, and every line the build says, before and after:
+
+- 124 designs of the repository (248 builds): 2,938 files the same; 7 of 25,797 lines differ. One
+  strength check that ran out of time is answered, one part has a sixth frequency found, and a
+  warmest place moves between points of equal temperature.
+- The 36 unseen designs (180 builds): 3 of 2,215 files differ, one drawing at three edits, where
+  the new hidden lines are the right ones. 13 of 20,018 lines: ties between equally loaded places;
+  the forces in one joint, nearer now to a solve to more figures; and a frequency for a part with a
+  loose piece, a made-up number before and refused now.
+- The 16 complex ones, whole `ploceus build` reports: 12 the same. One has suggested fixes tried
+  that there was no time for, two have the answers above, and one the last digit of two forces.
+- 2 threads against 8, on the development and the unseen sets, finer solves included: no file and
+  no line differs.
+- `scripts/check full`: 1,868 passed, none failed.
+
+A processor without fused multiply-add works them out in software: the same answers, slowly.
+
+### The floor for this round
+
+The 16 complex designs, whole builds, by threads:
+
+| | before, 8 | after, 1 | 2 | 4 | 8 |
+|---|---:|---:|---:|---:|---:|
+| Cold | 40.1 s | 46.3 s | 32.7 s | 20.3 s | 18.5 s |
+| After an edit | 33.9 s | 40.8 s | 26.5 s | 17.8 s | 16.5 s |
+
+This computer does 5.83 times the plain arithmetic on eight threads that it does on one (four of
+its cores are slow ones), with nothing shared and nothing read from memory. So the work the kernel
+now does cannot take less than 46.3 / 5.83 = 7.9 s cold and 7.0 s after an edit, however it is
+shared out: **at most 5.1× cold and 4.9× after an edit**. 10× needs that, and half the work gone too.
+
+What is reached is nearer 2.9× at best: time against threads fits 14.0 s that does not shrink and
+33.0 s that does (after an edit 11.9 and 28.8 s, 2.9×). Solves wait for memory, which all cores
+share, and a mesh is made one point after another so that it is always the same mesh.
+
+This is a floor for these methods at this accuracy on this computer, not for every kernel there
+could be. The same sums on the first two sets, of a build shortly before the last, gave at most
+4.3 to 6.0×. An edit costs nearly what a cold build does because it was timed with no kept answers,
+and a changed number changes the mesh that most of the time goes into.
+
+The last things tried gave 0 to 4% each. What is left is mostly the finer solves of thin parts,
+where flat elements cost both repair rounds and steps. Fewer elements through a thin wall (shells)
+would be the next real gain, and would change answers.
