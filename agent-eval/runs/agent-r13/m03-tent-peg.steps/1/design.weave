@@ -1,0 +1,41 @@
+design sand_peg "200 mm printed tent peg for sand: a wide open channel that prints flat on its back"
+
+param length = 200 in 150..300
+param wall = 4 in 3..6            // thickness of back and wings
+param half_w = 22 in 14..28       // middle line of the wing edge, from the centre
+param back_w = 16 in 12..24       // flat back, on the bed
+param tip_l = 75 in 50..100       // length of the point
+param cord = 5 in 3..7            // notch width, for cord up to 4 mm
+
+let rise = half_w - back_w/2      // wings lean 45 degrees: no supports
+let edge = half_w + wall/2
+let notch_z = length - 26
+let head_l = 38                   // solid down past the notches, which would weaken the bare channel
+
+// The open side (+y) faces the tent; the flat back (-y) lies on the bed.
+part peg material PETG print: -y color "#ff6a13" {
+  body = stroke([-half_w, wall/2 + rise], [-back_w/2, wall/2], [back_w/2, wall/2], [half_w, wall/2 + rise], w: wall, r: 0, h: length, round: true)
+  head = add polygon([-back_w/2, wall/2], [back_w/2, wall/2], [half_w, wall/2 + rise], [-half_w, wall/2 + rise], h: head_l) at {x: 0, y: 0, z: length - head_l}
+  point = intersect polygon([-3, 0, r: 2], [3, 0, r: 2], [edge + 1, tip_l], [edge + 1, length + 1], [-edge - 1, length + 1], [-edge - 1, tip_l], h: 60) at {x: 0, y: 30, z: 0} along -y
+  // the cord goes round the back and sits in both notches; they climb inward, so an upward pull seats it
+  notch_r = cut stroke([edge + 6, notch_z - 10], [half_w - 3, notch_z], w: cord, h: 60, round: true) at {x: 0, y: 30, z: 0} along -y
+  notch_l = cut stroke([-edge - 6, notch_z - 10], [-half_w + 3, notch_z], w: cord, h: 60, round: true) at {x: 0, y: 30, z: 0} along -y
+  // middle hole: tie here to bury the peg sideways in very loose sand
+  bury = cut hole(d: 7) on body.side(2) at {x: 0, z: length/2} through
+  // thins the tip to an edge, from the open side so the back stays flat on the bed
+  bevel = cut polygon([1.6, -1], [wall + 0.4, 14], [30, 14], [30, -1], h: 60) at {x: -30, y: 0, z: 0} along +x
+  soft = chamfer head.top.edges 1
+}
+
+check single_solid(peg)
+check min_wall(peg) >= 1.6
+check height(peg) == length
+check fits_bed(peg, bed: size(220, 220, 250))
+
+// Assumed: sand packed around the lower 110 mm holds it, the top 55 mm above that has washed loose.
+fixed peg.body within z 0..110
+loadcase gust { load 150 N on peg.body.side(2) within z 168..180 toward +y }   // hard pull on the cord
+loadcase stamp { load 800 N on peg.head.top toward -z }                          // a heel, whole body weight
+check safety_factor(peg, case: gust) >= 2
+check safety_factor(peg, case: stamp) >= 2
+check deflection(peg, case: gust) <= 5 mm

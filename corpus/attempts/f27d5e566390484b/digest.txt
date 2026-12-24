@@ -1,0 +1,90 @@
+ploceus: fine FEA of `jaw` in case lock_jaw took 5.8 s (52,331 tetrahedra)
+ploceus: fine FEA of `jaw` in case lock_jaw took 5.7 s (52,331 tetrahedra)
+ploceus: fine FEA of `body` in case lock_body gave no result (7.5 s)
+ploceus: fine FEA of `body` in case lock_body gave no result (6.1 s)
+2:built in 15161 ms, 5 parts, 1 error, 1 warning; 8 checks pass, 2 not run
+3:partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+21:  pass  single_solid(body, jaw, plate)  [C0101]
+22:  pass  makeable(body)  (`body` can be machined: held 3 ways up, cut from +z, -z, +x)  [C0109]
+23:  pass  makeable(jaw)  (`jaw` can be machined: held 2 ways up, cut from -x, +x)  [C0109]
+24:  pass  makeable(plate)  (`plate` can be machined: held 4 ways up, cut from -z, +z, -x, +x)  [C0109]
+25:  pass  min_wall(body, jaw, plate) >= 2  (min_wall(body, jaw, plate) is 2.251 mm in `body` (thinnest of 3 parts; `jaw` 7 mm, `plate` 3.75 mm), between `base.side(2)` and `mounts.counterbore[4]` near (20.9, 9.9, 22.3))  [C0201]
+26:  pass  gap(plate, jaw) <= 0.01  (gap(plate, jaw) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(plate, jaw)`, and the play where they should not touch with `clearance(plate, jaw) >= …`)  [C0202]
+27:  pass  gap(plate, body) <= 0.01  (gap(plate, body) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(plate, body)`, and the play where they should not touch with `clearance(plate, body) >= …`)  [C0202]
+28:  skip  assembly_safety(plate, case: grab, fine: true) >= 3  (How the parts round of `plate` could not be worked out: did not finish within its budget (8.3 s, stopped solving for how the parts press on each other); a run that cannot finish gives no figure rather than a different one; a command here may use 90 s of processor time, all threads together, and a longer run would have ended the build: put `fine: true` on one check at a time (what is solved is kept for the next build), or ask it of a slice of the part)  [C0439]
+29:  pass  safety_factor(jaw, case: lock_jaw) >= 3  (safety_factor(jaw, case: lock_jaw) is 9.55 (against Aluminium 6061-T6 yield 276 MPa in the peak's direction; peak 28.9 MPa at (26.4, 19.1, 25.2)) in case lock_jaw [FEA: 52,331 quadratic tets, 4848 ms; fine FEA: the quick one could not answer])  [C0303]
+30:  skip  safety_factor(body, case: lock_body) >= 3  (it is held in part by something that only pushes (`rests`); and FEA did not run: FEA of `body` did not finish within its budget (2.2 s, stopped recovering the stresses; it had 15.8 s of processor time in 4.3 s, 1.0 s of it waiting for a core, the machine's load 12 on 8 cores: the machine was busy, so it may finish on a quieter build); a run that cannot finish gives no figure rather than a different one; a command here may use 90 s of processor time, all threads together, and a longer run would have ended the build: put `fine: true` on one check at a time (what is solved is kept for the next build), or ask it of a slice of the part; hand formulas only say it is at most 5.18 (the section through (-31.2, 0, 26.3) (11.6 x 60 mm, 695 mm²) carries all the load past it to the supports: 5.05 MPa at (-25.4, 29.6, 26.3) by beam bending, so its pe
+31:note[N0300] motion: `jaw` slide along +x, 0..0.9 mm: moves freely, hits nothing; nothing stops it at 0.9 mm: it slides on past it, so it stays at an end only … [more: --detail N0300]
+32:note[N0300] motion: `plate` slide along +y, -12..12 mm: moves freely, hits nothing; nothing stops it at -12 mm or 12 mm: it slides on past either, so it stays … [more: --detail N0300]
+33:note[N0300] motion: `knob` hinge about +x through (0, 0, 18), 0..360° on `jaw`: moves freely, hits nothing
+37:note[N0201] hardware: 1x M6 washer at `jaw.stud_way`
+38:note[N0201] hardware: 2x 6x30 dowel pin at `body.pin_holes`: in a d6 hole
+39:note[N0201] hardware: 4x M5x25 socket head screw at `body.mounts`: 25 mm long from its seat, 5.4 mm down; bites into nothing in the design, its tip 4.4 mm out past the far side of the 20.6 mm stack it passes through
+40:note[N0201] hardware: 2x M3x8 socket head screw at `plate.stops`: length not checked (`plate.stops` is the hole it threads into; put `at` on the clearance hole it goes in through, if one is modelled)
+41:note[N0201] hardware: 1x 1/4-20x0.5in inch socket head screw at `plate.screw_slot`: length not checked (`plate.screw_slot` is not a round hole; cut it … [more: --detail N0201]
+42:note[N0202] bill of materials: make body (250.5 g Aluminium 6061-T6, 92.8 cm³), jaw (69.9 g Aluminium 6061-T6, 25.9 cm³), plate (187.8 g Aluminium 6061-T6, … [more: --detail N0202]
+46:note[N0110] gaps between parts: `body` to `jaw` 1 mm at the closest, near (22.5, 29.6, 0); `body` touches `plate` over x -25..22, y -29.6..29.6, z 26..32; … [more: --detail N0110]
+50:note[N0600] structural: `jaw` case lock_jaw, FEA: 52,331 quadratic tets, 4848 ms: deflection 0.00455 mm at (20, 0, 32.5) toward +z tilted 41.7° toward +x; … [more: --detail N0600]
+51:note[N0600] structural: `body` case lock_body: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (-31.2, … [more: --detail N0600]
+52:note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `assembly_safety(plate, case: grab, fine: true) >= 3`; each says which tier answered it
+80:error[E0640] `height` is how far the middle of a weight is from the face it sits on, and this is no weight
+84:   = fix: give it in kg or g: `load 1.2 kg on deck.top height 35 mm`; a force acts where it is put
+85:warning[W0520] parts `body` and `stud` overlap: 120.951 mm³ of both, within x 8..22, y -3..3, z 15..21
+87:   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+88:summarised: the full digest is 14874 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+89:end: 1 error, 1 warning; 8 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0640] height; fix: give it in kg or g: `load 1.2 kg on deck.top height 35 mm`; a force acts where it is put; all of them, with fixes, under `problems` above
+let out   = e + 12                // outside of both jaws
+let pins  = clamp_l / 2 - 10
+let stop_y = plate_l / 2 - 5
+
+// polygon sides: 1 underside, 2 face to the jaw, 3 seat, 4 flank
+part body material al6061 made: machined color "#5b6168" {
+  base = polygon([-out, 0], [face, 0], [face, seat_z], [-e - 1, seat_z, r: 0.4], [-neck - 1, lip_z - 0.5], [-neck - 1, lip_z], [-out, lip_z], h: clamp_l) at {x: 0, y: clamp_l / 2, z: 0} along -y
+  pin_holes = cut hole(d: 6, depth: 17) on base.side(2) at [{y: -pins, z: knob_z}, {y: pins, z: knob_z}]
+  stud_hole = cut hole(M6 tap, depth: 17) on base.side(2) at {y: 0, z: knob_z}
+  mounts = cut hole(M5 counterbore) on base.side(3) at [for i in [-1, 1], j in [-1, 1]: {x: i * mount_x / 2, y: j * mount_y / 2}] through
+  soft = chamfer [edges(base.top, base), edges(base.bottom, base)] 0.4
+}
+
+// sides: 1 underside, 2 outside, 5 flank, 7 face to the body
+part jaw material al6061 made: machined color "#5b6168" {
+  base = polygon([face + gap_x, 0], [out, 0], [out, lip_z], [neck + 1, lip_z], [neck + 1, lip_z - 0.5], [e + 2, seat_z - 1, r: 0.4], [face + gap_x, seat_z - 1], h: clamp_l) at {x: 0, y: clamp_l / 2, z: 0} along -y
+  guides = cut hole(d: 6) on base.side(2) at [{y: -pins, z: knob_z}, {y: pins, z: knob_z}] through
+  stud_way = cut hole(M6 clearance) on base.side(2) at {y: 0, z: knob_z} through
+  soft = chamfer [edges(base.top, base), edges(base.bottom, base)] 0.4
+}
+
+// sides: 1 underside, 2 and 12 the 50 mm width, 3 and 11 flanks, 7 top
+part plate material al6061 made: machined color "#2f3338" {
+  base = polygon([-e, seat_z], [e, seat_z], [e, seat_z + land], [neck, seat_z + land + rise], [neck, deck_z], [30, deck_z], [30, top_z], [-30, top_z], [-30, deck_z], [-neck, deck_z], [-neck, seat_z + land + rise], [-e, seat_z + land], h: plate_l) at {x: 0, y: plate_l / 2, z: 0} along -y
+  recess = cut slot(48, 11, depth: 7) on base.side(1) at {x: 0, y: 0} spin 90
+  screw_slot = cut slot(43.6, 6.6) on recess.floor at {x: 0, y: 0} spin 90 through
+  stops = cut hole(M3 tap, depth: 9) on base.side(1) at [{x: 0, y: -stop_y}, {x: 0, y: stop_y}]
+  soft = chamfer [edges(base.top, base), edges(base.bottom, base)] 0.5
+}
+
+part stud reference {
+  body = std.threaded_rod("M6", l: 40) at {x: face - 14, y: 0, z: knob_z} along +x
+}
+part knob reference {
+  hub = std.star_knob("32-M6") at {x: out + 1.6, y: 0, z: knob_z} along +x
+}
+hardware M6 washer x1 at jaw.stud_way "under the knob"
+hardware 6x30 dowel pin x2 at body.pin_holes "pressed into the body, the jaw slides on them"
+hardware M5x25 socket head screw x4 at body.mounts "to the slider carriage"
+hardware M3x8 socket head screw x2 at plate.stops "end stops, fitted after the plate is in"
+hardware 1/4-20x0.5in inch socket head screw x1 at plate.screw_slot "camera screw"
+ploceus: fine FEA of `body` in case lock_body took 5.6 s (67,670 tetrahedra)
+ploceus: fine FEA of `body` in case lock_body took 5.3 s (67,670 tetrahedra)
+dovetail_clamp: 50 mm, 45 degree dovetail plate and one-knob clamp for a camera slider, 3 kg
+built in 11820 ms, 5 parts, 1 error, 1 warning; 9 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0640] `height` is how far the middle of a weight is from the face it sits on, and this is no weight
+  --> design.weave:82:53
+   |  load 150 N on plate.base.side(7) toward +x height 60 mm
+   |                                                    ^^^^^
+   = fix: give it in kg or g: `load 1.2 kg on deck.top height 35 mm`; a force acts where it is put
+warning[W0520] parts `body` and `stud` overlap: 120.951 mm³ of both, within x 8..22, y -3..3, z 15..21
+wrote s.png (1 view, drawn on the CPU in 126 ms)
+wrote t.png (1 view, drawn on the CPU in 123 ms)
+wrote u.png (2 views, drawn on the CPU in 118 ms)

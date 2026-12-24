@@ -713,7 +713,7 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 };
                 warns.push(
                     Diag::warning("W0541", format!("`{}` comes loose{from}{with}: under {weight} {what}{hooks}", pm.name), span_of(&pm.name))
-                        .fix(format!("{grip}{sloped}hook it on: a peg needs a lip or a hook behind the board (a straight peg levers out), a shelf on pins needs holes as deep as the pins, a clip needs a lip past the edge it holds. If it is screwed on, model the screw holes (`cut hole(M3 clearance) …`) so the build knows; `check moves(part, load: …)` gives how far it goes")),
+                        .fix(format!("{grip}{sloped}hook it on: a peg needs a lip or a hook behind the board (a straight peg levers out), a shelf on pins needs holes as deep as the pins, a clip needs a lip past the edge it holds. If it is screwed on, model the screw holes (`cut hole(M3 clearance) …`) so the build knows; if something outside the model holds it, say where: `fixed {}.<feature>.<face>`; `check moves(part, load: …)` gives how far it goes", pm.name)),
                 );
             }
             End::Overlaps => {}

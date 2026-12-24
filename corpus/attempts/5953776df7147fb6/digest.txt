@@ -1,0 +1,51 @@
+r("'flower':('#e87bb0',[","'flower':('#e87bb0',['neck = add 
+r("flex_strain(heart)","flex_strain(heart, fine: true)")
+r('clip")\\n','clip\\", seen: "top: red heart with two lobes
+open('/tmp/gen.py','w').write(s)
+built in 11563 ms, 7 parts, 2 errors, 0 warnings; 13 checks pass, 1 not run; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0904 cat.soft_top, E0904 fish.soft_top (each with its fix under `problems` at the end)
+
+part heart (PETG): 20.054 x 25.906 x 3.2 mm (x -42.027..-21.973, y 6.294..32.201, z 0..3.2), 810.3 mm³, 32 faces
+  (7 features built; --detail heart lists them)
+
+--
+  skip  flex_strain(heart, fine: true) <= 0.02  (How it bends of `heart` could not be worked out: did not finish within its budget (11.2 s, stopped with 0% of the load on); a run that cannot finish gives no figure rather than a different one; a command here may use 90 s of processor time, all threads together, and a longer run would have ended the build: put `fine: true` on one check at a time (what is solved is kept for the next build), or ask it of a slice of the part)  [C0436]
+  pass  gap(heart, glass_stem) >= 0.05  (gap(heart, glass_stem) is 0.117 mm at the closest, near (-35.5, 7.9, 2.7), between `heart.tip_b` and `glass_stem.rod`)  [C0202]
+  pass  single_solid(heart)  [C0101]
+  pass  min_wall(heart) >= arm - 0.1  (min_wall(heart) is 1.6 mm, between `ring.outside` and `ring.bore` near (-36.3, 12.5, 1.8))  [C0201]
+  pass  single_solid(star)  [C0101]
+--
+note[N0111] sharp outside edges running into the rounds on `heart`: 8 (6 slanted within [x -36.9..-27.1, y 7.9..14.9, z 3.2]; 2 along z [x -23.8, y 23.6, z 0..2.7] [x -40.2, y 23.6, z 0..2.7])
+note[N0111] sharp outside edges running into the rounds on `moon`: 9 (3 curved [x 22..31.7, y 15.2..34.8, z 0] [x 29..39.2, y 19.7..33.3, z 0] [x 34.7..40.1, y … [more: --detail N0111]
+note[N0110] gaps between parts: `heart` to `glass_stem` 0.1 mm at the closest, near (-28.5, 8, 0); 20 other pairs more than 10 mm apart
+note[N0604] print: `heart` lies on its -z side as modelled: 20.1 x 25.9 x 3.2 mm, 256.5 mm² on the bed; needs no support; the load paths from `heart.charm.top` to `heart.tip_b.side` run along the layers (the strong way)
+note[N0604] print: `star` lies on its -z side as modelled: 18.2 x 28.6 x 3.2 mm, 223.6 mm² on the bed; needs no support. The same, each at its own place: `moon`, `flower`, `cat`, `fish`
+note[N0602] material: `heart` PETG 1 g solid, about 1 g printed, 0.34 m of filament; `star` PETG 0.9 g solid, about 0.9 g printed, 0.29 m of filament; `moon` … [more: --detail N0602]
+--
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `flex_strain(heart, fine: true) <= 0.02`; each says which tier answered it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 1 support; the loads add up to 0.021 N toward -x
+    force 4.445 N (what pushing it 0.6 mm takes) over heart.tip_a.side (13.7 mm², 1 face) toward +x on `heart`
+    force 4.467 N (what pushing it 0.6 mm takes) over heart.tip_b.side (13.7 mm², 1 face) toward -x on `heart`
+    fixed heart.charm.top on `heart` (191.6 mm², 1 face, facing +z)
+
+problems
+error[E0904] cat.soft_top: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-2.50, -26.77, 3.20), where ring.outside and neck.side(-x) meet
+  --> design.weave:75:22
+   |  soft_top = chamfer charm.top.edges 0.5
+   |                     ^^^^^^^^^^^^^^^
+   = fix: that corner is where `ring` and `neck` meet, not a point of either outline, so no radius on a point rounds it: chamfer only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+--
+error[E0904] fish.soft_top: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (34.50, -26.77, 3.20), where ring.outside and neck.side(+x) meet
+  --> design.weave:87:22
+   |  soft_top = chamfer charm.top.edges 0.5
+   |                     ^^^^^^^^^^^^^^^
+   = fix: that corner is where `ring` and `neck` meet, not a point of either outline, so no radius on a point rounds it: chamfer only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+--
+end: 2 errors, 0 warnings; 13 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0904] cat.soft_top; fix: that corner is where `ring` and `neck` meet, not a point of either outline, so no radius on a point rounds it: chamfer only the edges that stop short of it (`ed…; all of them, with fixes, under `problems` above
+  pass  flex_strain(heart, fine: true) <= 0.02  (flex_strain is 0.018 (1.77% at (-29.4, 13.3, 1.6); PETG takes 2% over and over), pushed `heart.tip_a.side` 0.6 mm and `heart.tip_b.side` 0.6 mm with 11.5 N [followed in 3 steps as it turns, with its stiffness as when straight; 39068 quadratic tets]; … [more: --detail all]
+note[N0600] structural: `heart` case main: the force that pushes `heart.tip_a.side` 0.6 mm could not be worked out: `heart.tip_b.side` does not move that way … [more: --detail N0600]
+    force 4.937 N (to push it 0.6 mm: not worked out) over heart.tip_a.side (16.2 mm², 1 face) toward +x on `heart`
+    force 10 N (to push it 0.6 mm: not worked out) over heart.tip_b.side (16.2 mm², 1 face) toward -x on `heart`

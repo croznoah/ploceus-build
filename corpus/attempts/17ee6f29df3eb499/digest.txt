@@ -1,0 +1,19 @@
+
+real	0m0.023s
+user	0m0.003s
+sys	0m0.007s
+built in 5 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0560 membrane (each with its fix under `problems` at the end)
+
+problems
+error[E0560] `membrane` has no `h`
+  --> design.weave:37:18
+   |  wing_out = add membrane(-1, h: wing_t) at {x: -R-3, y: 0, z: H+lie+3} along -x tilt 16 toward +z
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `s` (tried: as written it does not build here, so adapt it)?
+end: 1 error, 0 warnings; first error[E0560] membrane; fix: did you mean `s` (tried: as written it does not build here, so adapt it)?; all of them, with fixes, under `problems` above
+nothing to render
+   |  wing_out = add membrane(-1, h: wing_t) at {x: -R-3, y: 0, z: H+lie+3} along -x tilt 16 toward +z
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `s` (tried: as written it does not build here, so adapt it)?

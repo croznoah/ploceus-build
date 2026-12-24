@@ -1,0 +1,102 @@
+[
+ {
+  "id": "m01-glass-marker",
+  "kind": "easy",
+  "steps": [
+   "6 wine glass markers with different little shapes so guests find their glass, clip on the stem."
+  ]
+ },
+ {
+  "id": "m02-drawer-knob",
+  "kind": "easy",
+  "steps": [
+   "Drawer knob turned from oak, 35 mm, M4 screw from behind."
+  ]
+ },
+ {
+  "id": "m03-tent-peg",
+  "kind": "easy",
+  "steps": [
+   "Tent peg for sand, printed, 200 mm."
+  ]
+ },
+ {
+  "id": "m04-laptop-vesa",
+  "kind": "medium",
+  "steps": [
+   "Tray that holds a 15 inch laptop (360 x 250 x 20 mm, 2 kg) on a VESA 100 arm, from sheet metal, open at the back for air. Rubber pads get glued on."
+  ]
+ },
+ {
+  "id": "m05-gear-clock",
+  "kind": "hard",
+  "steps": [
+   "Kitchen timer look alike: a hand driven clock gear train for teaching kids, the minute hand turns 12 times for one turn of the hour hand, both on the same axis. With a dial with numbers 1 to 12, 200 mm."
+  ]
+ },
+ {
+  "id": "m06-shaker-table",
+  "kind": "hard",
+  "steps": [
+   "Test table for shaking small electronics: a plate 150 x 150 mm on four leaf springs, driven by an eccentric on a 3000 rpm motor with 1 mm stroke. The plate should move straight and the springs must survive."
+  ]
+ },
+ {
+  "id": "m07-dragon-bowl",
+  "kind": "medium",
+  "steps": [
+   "A bowl for keys with a dragon curled round the rim."
+  ]
+ },
+ {
+  "id": "m08-crimp-die",
+  "kind": "hard",
+  "steps": [
+   "Set of dies for a hand press to bend 2 mm aluminium strips to 90 degrees with an inside radius of 3 mm, strips are 40 mm wide. From tool steel. How much force will I need?"
+  ]
+ },
+ {
+  "id": "m09-ski-wall",
+  "kind": "medium",
+  "steps": [
+   "Wall rack for 3 pairs of skis, each pair hangs by its tips, printed, screws to the wall. Each pair is 6 kg and 110 mm wide.",
+   "My wall is brick, and please make it hold 5 pairs. Bed is 250."
+  ]
+ },
+ {
+  "id": "m10-camera-gimbal-plate",
+  "kind": "medium",
+  "steps": [
+   "Dovetail plate and clamp from aluminium for a camera slider, 50 mm wide 45 degree dovetail, locked by one knob. 3 kg on top. Fits must slide without play, tolerances on the drawing."
+  ]
+ },
+ {
+  "id": "m11-water-wheel",
+  "kind": "hard",
+  "steps": [
+   "Water wheel for the kids at a creek, 250 mm, axle runs in two stands pushed in the ground, and it should lift a little bucket on a string."
+  ]
+ },
+ {
+  "id": "m12-truck-crate-feet",
+  "kind": "medium",
+  "steps": [
+   "Holder for a 4 kg measuring instrument 200 x 150 x 100 mm inside a shipping crate. Goes by truck, must not touch the crate walls. Which foam or rubber parts can I make myself?"
+  ]
+ },
+ {
+  "id": "m13-phone-amplifier",
+  "kind": "medium",
+  "steps": [
+   "Passive speaker for my phone (76 mm wide, 8 mm thick, speaker at the bottom), wooden, milled in two halves from walnut and glued. Horn inside."
+  ]
+ },
+ {
+  "id": "m14-weld-jig-cart",
+  "kind": "hard",
+  "steps": [
+   "Welded cart for a 50 kg compressor, footprint 500 x 400 mm, four wheels with plates 80 x 60 mm and holes 60 x 40, a push handle 900 mm high, from square tube 30x30x2. Give me a cut list and drawings.",
+   "Tube is only sold in 6 m lengths here, how many do I need? And make it narrower so it fits a 450 mm gap."
+  ]
+ }
+]

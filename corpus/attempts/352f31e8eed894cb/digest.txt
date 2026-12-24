@@ -1,0 +1,47 @@
+
+real	0m18.970s
+user	0m18.633s
+sys	0m0.658s
+dragon_key_bowl: key bowl with a dragon asleep round the rim
+built in 18809 ms, 1 part, 2 errors, 2 warnings; 2 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 bowl.leg_out1, E0520 bowl.leg_in1, W0599 bowl.wing_out, W0510 bowl.spine21 (each with its fix under `problems` at the end)
+
+part bowl (PLA, printed): 183.343 x 172.681 x 110.522 mm (x -100.343..83, y -89.52..83.161, z 0..110.522), 280,612 mm³, 232 faces, 3 sealed hollows (0.1 x 0.1 x 1 mm round (48.2, -57.4, 52.5), 0.5 x 1 x 0.9 mm round (-75, -9, 81.1), 0.5 x 1 x 0.9 mm round (-75, 9, 81.1)), keeps 594.1 ml of water standing after a rinse (48 mm deep), 5 holes or loops through
+  leg_out1   loft circle d13 to circle d10 to circle d7.5 to circle d8 (smooth) along spline path through 4 points (33.98 mm long)  FAILED (see problems)
+  leg_in1    loft circle d13 to circle d10 to circle d7.5 to circle d8 (smooth) along spline path through 4 points (31.01 mm long)  FAILED (see problems)
+  leg_out2   loft circle d13 to circle d10 to circle d7.5 to circle d8 (smooth) along spline path through 4 points (33.98 mm long)  FAILED (see problems)
+  leg_in2    loft circle d13 to circle d10 to circle d7.5 to circle d8 (smooth) along spline path through 4 points (31.01 mm long)  FAILED (see problems)
+  (63 more features built; --detail bowl lists them)
+
+checks
+note[N0112] outline: `bowl` front fills 79% of its hull, 1.67 wide per tall, 2 notches (top 18% of the hull, 42% deep; top-left 1% of the hull, 8% deep), 0 … [more: --detail N0112]
+note[N0604] print: `bowl` lies on its -z side (`print: -z`): 183.3 x 172.7 x 110.5 mm, 6930.2 mm² on the bed; needs support under 32 faces (1001.3 mm²): … [more: --detail N0604]
+note[N0602] material: `bowl` PLA 348 g solid, about 348 g printed, 116.67 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0702] water: `bowl` fills with up to 593.97 ml in 8 basin(s), 593.97 ml stays after draining: basin 1 on `bowl.head.side`: 0 ml, 0.4 mm deep, lowest at … [more: --detail N0702]
+
+problems
+error[E0520] bowl.leg_out1: the path bends tighter near (-79.9, -26.0, 53.0) (radius 3.160 mm) than the outlines reach from it (6.500 mm): the loft would run into itself
+  --> design.weave:26:5
+   |  leg_out[i] = add loft(circle(d: 13), circle(d: 10), circle(d: 7.5), circle(d: 8), along: spline([(R+3)*cos(a), (R+3)*sin(a), H+6], [(R+9)*cos(a-5), (R+9)*sin(a-5), H+1], [(R+7)*cos(a-3), (R+7)*sin(a-3), H-8], [(R+2.5)*cos(a+3), (R+2.5)*sin(a+3), H-17])) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+error[E0520] bowl.leg_in1: the path bends tighter near (-62.8, -20.4, 53.0) (radius 4.126 mm) than the outlines reach from it (6.500 mm): the loft would run into itself
+  --> design.weave:27:5
+   |  leg_in[i] = add loft(circle(d: 13), circle(d: 10), circle(d: 7.5), circle(d: 8), along: spline([(R-3)*cos(a), (R-3)*sin(a), H+6], [(R-9)*cos(a-5), (R-9)*sin(a-5), H+1], [(R-9.5)*cos(a-3), (R-9.5)*sin(a-3), H-8], [(R-9.5)*cos(a+3), (R-9.5)*sin(a+3), H-17])) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+   = may only come from `bowl.leg_out1` failing: fix that first, then look at this again
+warning[W0599] the design is a figure (`bowl.wing_out`, `bowl.horn1`, `bowl.cheek1`, `bowl.brow1`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:37:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {`)
+   = may only come from `bowl.leg_out1` failing: fix that first, then look at this again
+warning[W0510] bowl.spine21: `spine21` does not change the part
+  --> design.weave:49:5
+   = fix: the added shape lies inside the body
+   = may only come from `bowl.leg_out1` failing: fix that first, then look at this again
+summarised: the full digest is 16978 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 2 warnings; 2 checks pass; first error[E0520] bowl.leg_out1; fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines; all of them, with fixes, under `problems` above
+wrote a.png (1 view, drawn on the CPU in 452 ms)
+Form (advisory) bowl: 280.6 cm³ solid, 8.0% of axis-aligned box, volume centroid 40% up, largest planar face 6940 mm². Approx. silhouette fill front/right/top 54/61/72%. Outline (the silhouette's shape): front fills 79% of its hull, 1.66 wide per tall, 2 notches (top 18% of the hull, 41% deep; top-left 1% of the hull, 8% deep), 0 holes; right fills 76% of its hull, 1.56 wide per tall, 3 notches (top-left 12% of the hull, 41% deep; top-right 8% of the hull, 35% deep; top 2% of the hull, 10% deep), 0 holes; top fills 97% of its hull, 1.06 wide per tall, 1 notch (top-left 1% of the hull, 20% deep), 0 holes.
+wrote b.png (4 views, drawn on the CPU in 242 ms)

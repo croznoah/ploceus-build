@@ -1,0 +1,39 @@
+4:built in 14786 ms, 7 parts, 3 errors, 3 warnings; 13 checks pass, 2 not run
+5:partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+23:  round   fillet                                            FAILED (see problems)
+24:  round2  fillet                                            FAILED (see problems)
+31:  pass  safety_factor(axle) >= 2  (safety_factor(axle) is 8.12 (against PETG yield 45 MPa in the peak's direction; peak 5.54 MPa at (-43, 0, 166)) in case stand_on [FEA: 17,583 quadratic tets, 551 ms; it is not a clean beam, plate or pressure vessel (`axle.rod.side` faces several ways: a beam needs … [more: --detail all]
+32:  skip  safety_factor(stand_b) >= 2  (nothing holds `stand_b` where it is loaded: add the faces it is held by, `fixed stand_b.<feature>.<face>`)  [C0303]
+33:  skip  safety_factor(wheel) >= 2  (it is not a clean beam, plate or pressure vessel (`wheel.bore` faces several ways: a beam needs a flat end); and FEA did not run: FEA of `wheel` did not finish within its budget (4.9 s, stopped solving the first mesh; it had 19.0 s of processor time in 7.4 s, 2.8 s of it waiting for a core, the machine's load 12 on 8 cores: the machine was busy, so it may finish on a quieter build); a run that cannot finish gives no figure rather than a different one; a command here may use 90 s of processor time, all threads together, and a longer run would have ended th
+34:  pass  safety_factor(spool) >= 2  (safety_factor(spool) is 337 (against PETG yield 43.6 MPa in the peak's direction; peak 0.129 MPa at (98, -5.1, 156.4)) in case tug [FEA: 13,965 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (`spool.bore` faces several ways: a … [more: --detail all]
+46:note[N0311] mechanism: driven by `axle` from -177.2° to 236.27°; `bucket` ranges -30 mm to 40 mm; `bucket` follows it at 0.169 times its motion (the same way round)
+47:note[N0300] motion: `axle` hinge about +x through (0, 0, 160), -177.203..236.271° (with `bucket` following at 0.17x): moves freely, hits nothing; checked over 1.1 turns of `axle`
+51:note[N0201] hardware: 1x M3x25 socket at `spool.pin`: 25 mm long from under the head; bites into nothing in the design, its tip 5 mm out past the far side of the 20 mm stack it passes through
+65:note[N0600] structural: `spool` case tug, FEA: 13,965 quadratic tets, from the cache: deflection 0.000935 mm at (98, 20, 160) toward (0.009, -0.002, -1); … [more: --detail N0600]
+66:note[N0600] structural: `axle` case stand_on, FEA: 17,583 quadratic tets, 551 ms: deflection 0.177 mm at (0.8, -6, 160.4); stress 5.54 MPa at (-43, 0, 166); … [more: --detail N0600]
+79:error[E0520] bucket.round: a fillet of 3 mm does not fit on the edge between ears.top[1] and ears.side(+x)[1]: ears.top[1] is only 2.01 mm wide there
+83:   = fix: the largest fillet that fits there is just under 2.01 mm
+85:error[E0520] bucket.round2: a fillet of 3 mm does not fit on the edge between ears.top[1] and ears.side(-x)[1]: ears.top[1] is only 2.01 mm wide there
+89:   = fix: the largest fillet that fits there is just under 2.01 mm
+92:error[E0641] nothing of `stand_b.legs.side(12)` lies within that stretch of `stand_b` (`stand_b.legs.side(12)` faces -z)
+96:   = fix: it runs from (45, -41, 0) to (57, -33, 0)
+97:warning[W0541] `stand_b` comes loose from `axle`: under its own weight and the loads of case `lean` (60 N toward +y on `stand_b.eye`) it slides toward -y along `axle.rod`
+99:   = fix: hook it on: a peg needs a lip or a hook behind the board (a straight peg levers out), a shelf on pins needs holes as deep as the pins, a clip needs a lip past the edge it holds. If it is screwed on, model the screw holes (`cut hole(M3 clearance) …`) so the build knows; `check moves(part, load: …)` gives how far it goes
+100:warning[W0520] parts `bucket` and `cord` overlap: 4.197 mm³ of both, within x 87.3..88.7, y -33.883..14.483, z 84.327..86.159
+102:   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+104:warning[W0740] `stand_b` is loaded in case `sideways` (30 N), but nothing holds it in the model: no `fixed` on it, and the build does not let it go on what it rests or hangs on, so neither its strength nor whether it stays on is checked
+106:   = fix: add `fixed stand_b.<feature>.<face>` where it bears on what holds it (its stress is then solved), or `check assembly_safety(stand_b) >= 2` (not tried in time, so build it to check) to solve it with the parts it touches, and `check moves(stand_b, load: …)` for whether it stays on
+107:summarised: the full digest is 20874 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+108:end: 3 errors, 3 warnings; 13 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0520] bucket.round; fix: the largest fillet that fits there is just under 2.01 mm; all of them, with fixes, under `problems` above
+Nylon insert lock nut M3
+  size:      diameter 3, pitch 0.5, flats 5.5, height 4, hex h 2.4 mm
+  source:    Westfield Fasteners product specification DIN 985, Table 1, https://www.westfieldfasteners.co.uk/Standards/Nut-HexNy-M.pdf
+  buy it:    hardware M3 lock nut x1 at part.hole
+  its pocket: cut hex(M3 lock nut) on body.top
+  model it:  part it reference { body = std.lock_nut("M3") }
+  it fills:  x -3.18..3.18, y -2.75..2.75, z 0..4, standing on the origin as it comes (`along` says where its +z goes)
+  features:  body (z 0..2.4), collar (z 2.4..3.6), insert (z 3.6..4), bore (z 0..4)
+  sizes:     M3, M4, M5, M6, M8, M10, M12, M14, M16, M18, M20
+94:  nut screw +z at {x: 0, y: 0, z: 0} lead 1.5 range [0, 720]   // turns and advances 1.5 mm a turn (or the thread's pitch)
+303:hardware M4x25 socket x1 at arm.pivot nut: arm.trap
+312:- a bolt into a nut trap (`nut: arm.trap`, or a hex pocket found on its axis): whether it reaches through the nut (W0685, with the length that does); a bolt that ends inside the parts it passes with nothing to bite into (W0730);

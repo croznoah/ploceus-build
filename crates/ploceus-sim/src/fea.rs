@@ -2922,7 +2922,11 @@ pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<I
     // that come away, until each is on its side. The mesh is the same one throughout.
     let mut touched = Vec::new();
     if pushes {
-        let rests = Rests::of(&model, problem);
+        let mut rests = Rests::of(&model, problem);
+        if !model.mesh.through.is_empty() && rests.0.len() > 1100 {
+            rests.gather(&mut model, 900);
+        }
+        let rests = rests;
         let tol = problem.options.solver_tolerance;
         // Soft springs first: which part of the face is pressed then settles in a few rounds,
         // where against firm ones it comes away a row of elements a round. (Or from what
@@ -2931,11 +2935,12 @@ pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<I
         let mut away = touching.map_or_else(|| vec![false; model.mesh.nodes.len()], |t| rests.as_before(&model, t));
         // A sheet as its resting points see it, all else worked out: a round is one small solve.
         let few = !model.mesh.through.is_empty() && (1..=1100).contains(&rests.0.len());
-        if few {
-            let last: Vec<u32> = rests.0.iter().map(|r| r.0).collect();
-            let bare = system_of(&model.mesh, &model.d, &model.proj, &[], model.threads, None);
+        let last: Vec<u32> = rests.0.iter().map(|r| r.0).collect();
+        let bare = few.then(|| system_of(&model.mesh, &model.d, &model.proj, &[], model.threads, None));
+        let ending = bare.as_ref().and_then(|b| Some((b, b.ending_in(&last)?)));
+        let few = ending.is_some();
+        if let Some((bare, (mut factors, seen))) = ending {
             let springs: HashMap<u32, [f64; 9]> = model.springs.iter().copied().collect();
-            let (mut factors, seen) = bare.ending_in(&last).expect("a thin mesh");
             let push = bare.left_for_last(&factors, &model.f);
             let n = push.len();
             let with = |firm: f64, away: &[bool]| {
@@ -3058,6 +3063,56 @@ impl Rests {
             s == usize::MAX || problem.supports[s].kind == SupportKind::Pushes
         };
         Rests(at.into_iter().filter(|x| own(x.0) && norm(x.1) > 0.0).map(|(v, n)| (v, unit(n), k * norm(n))).collect())
+    }
+
+    /// Has fewer of them, `most` at the most, each for those around it: a sheet that lies on
+    /// something wide does so at more points than it can bend between.
+    fn gather(&mut self, model: &mut Model, most: usize) {
+        let at = |v: u32| model.mesh.nodes[v as usize];
+        let whole: f64 = self.0.iter().map(|r| r.2).sum();
+        let (lo, hi) = self.0.iter().fold(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]), |(lo, hi), r| {
+            let p = at(r.0);
+            (std::array::from_fn(|k| f64::min(lo[k], p[k])), std::array::from_fn(|k| f64::max(hi[k], p[k])))
+        });
+        let mut wide = norm(sub(hi, lo)) / (most as f64).sqrt() / 2.0;
+        let boxes = loop {
+            let mut boxes: std::collections::BTreeMap<[i64; 3], Vec<usize>> = Default::default();
+            for (i, r) in self.0.iter().enumerate() {
+                let p = at(r.0);
+                boxes.entry(std::array::from_fn(|k| ((p[k] - lo[k]) / wide) as i64)).or_default().push(i);
+            }
+            if boxes.len() <= most || !(whole > 0.0 && wide > 0.0) {
+                break boxes;
+            }
+            wide *= 1.15;
+        };
+        let mut springs: HashMap<u32, [f64; 9]> = model.springs.iter().copied().collect();
+        let mut kept = Vec::new();
+        for of in boxes.values() {
+            let k: f64 = of.iter().map(|&i| self.0[i].2).sum();
+            let mid = scale(of.iter().fold([0.0; 3], |s, &i| add(s, scale(at(self.0[i].0), self.0[i].2))), 1.0 / k);
+            let n = unit(of.iter().fold([0.0; 3], |s, &i| add(s, scale(self.0[i].1, self.0[i].2))));
+            // (The one nearest the middle of them; of two as near, the first.)
+            let far = |i: usize| norm(sub(at(self.0[i].0), mid));
+            let one = of.iter().copied().fold(of[0], |a, b| if far(b) < far(a) - 1e-9 { b } else { a });
+            let mut sum = [0.0; 9];
+            for &i in of {
+                let v = self.0[i].0;
+                if let Some(s) = springs.remove(&v) {
+                    (0..9).for_each(|q| sum[q] += s[q]);
+                }
+                if i != one {
+                    model.node_support[v as usize] = usize::MAX;
+                }
+            }
+            springs.insert(self.0[one].0, sum);
+            kept.push((self.0[one].0, n, k));
+        }
+        kept.sort_unstable_by_key(|r| r.0);
+        self.0 = kept;
+        let mut springs: Vec<(u32, [f64; 9])> = springs.into_iter().collect();
+        springs.sort_unstable_by_key(|s| s.0);
+        model.springs = springs;
     }
 
     /// How far each goes in.

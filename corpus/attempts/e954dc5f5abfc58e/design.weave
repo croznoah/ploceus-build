@@ -1,0 +1,54 @@
+design compressor_cart "Welded push cart for a 50 kg compressor, 30x30x2 square tube"
+
+param len = 500 in 400..900            // frame length, x
+param wid = 400 in 300..700            // frame width, y
+param handle_h = 900 in 800..1100      // floor to the top of the handle
+param tube_w = 30 in 25..40
+param tube_t = 2 in 1.5..3
+param castor_h = 100 in 70..160        // floor to the top of the castor plate: measure yours
+param foot_x = 250 in 120..380         // compressor feet, middle to middle along the cart
+param pad_t = 10 in 8..12
+param inset = 6 in 5..10               // pad set back from the frame edge: room for its weld
+
+let z0 = castor_h + pad_t              // underside of the frame
+let z1 = z0 + tube_w                   // top of the frame
+let up_l = handle_h - tube_w - z1
+let cross_l = wid - 2*tube_w
+let ro = 2*tube_t
+let px = len/2 - inset - 40            // castor middles
+let py = wid/2 - inset - 30
+let ex = len/2 - tube_w/2
+let ey = wid/2 - tube_w/2
+let pads = [[-px, -py], [-px, py], [px, -py], [px, py]]
+let bars = [-ex, -foot_x/2, foot_x/2, ex]
+let sec = rect(tube_w, tube_w, r: ro)
+let bore = rect(tube_w - 2*tube_t, tube_w - 2*tube_t, r: tube_t)
+
+for i, s in [-1, 1] {
+  part rail[i] material s235 color "#4a6078" {
+    tube = sweep(sec, along: path([-len/2, s*ey, z0 + tube_w/2], [len/2, s*ey, z0 + tube_w/2]))
+    hollow = cut sweep(bore, along: path([-len/2, s*ey, z0 + tube_w/2], [len/2, s*ey, z0 + tube_w/2]))
+  }
+}
+for i, x in bars {
+  part cross[i] material s235 color "#5b7690" {
+    tube = sweep(sec, along: path([x, -cross_l/2, z0 + tube_w/2], [x, cross_l/2, z0 + tube_w/2]))
+    hollow = cut sweep(bore, along: path([x, -cross_l/2, z0 + tube_w/2], [x, cross_l/2, z0 + tube_w/2]))
+  }
+}
+for i, s in [-1, 1] {
+  part upright[i] material s235 color "#4a6078" {
+    tube = rounded_box(tube_w, tube_w, h: up_l, r: ro) at {x: -ex, y: s*ey, z: z1}
+    hollow = cut rounded_box(tube_w - 2*tube_t, tube_w - 2*tube_t, h: up_l, r: tube_t) at {x: -ex, y: s*ey, z: z1}
+  }
+}
+part handle material s235 color "#5b7690" {
+  tube = sweep(sec, along: path([-ex, -wid/2, handle_h - tube_w/2], [-ex, wid/2, handle_h - tube_w/2]))
+  hollow = cut sweep(bore, along: path([-ex, -wid/2, handle_h - tube_w/2], [-ex, wid/2, handle_h - tube_w/2]))
+}
+for i, p in pads {
+  part pad[i] material s235 color "#8a5a3a" {
+    base = box(80, 60, h: pad_t) at {x: p[1], y: p[2], z: castor_h}
+    holes = cut hole(M8 tap) on base.bottom at corners(60, 40) through
+  }
+}

@@ -1,0 +1,80 @@
+design crate_cushions "eight foam corner cushions that hold a 4 kg instrument clear of a shipping crate"
+
+// ---- the instrument
+param inst_l = 200 in 50..600
+param inst_w = 150 in 50..600
+param inst_h = 100 in 80..400
+// ---- the foam: one plank thickness for everything
+param foam   = 50 in 30..80       // plank thickness = distance to the crate
+param pad    = 50 in 30..70       // how far a cushion reaches along the instrument's long edges
+param pad_h  = 45 in 20..45       // how far it reaches up or down the sides
+param squeeze = 1 in 0..3         // each cushion is pressed this much when the lid is shut
+// ---- the crate (assumed: 12 mm plywood)
+param ply    = 12 in 6..20
+
+let gapw = foam - squeeze
+let in_l = inst_l + 2*gapw
+let in_w = inst_w + 2*gapw
+let in_h = inst_h + 2*gapw
+let side = foam + pad
+
+// 35 kg/m3 closed-cell PE foam as it acts when pressed about a quarter (typical figure, not a test)
+material pe35 from pefoam { E: 0.22 MPa, density: 0.035 g/cm3 }
+
+part crate reference material plywood {
+  body  = box(in_l + 2*ply, in_w + 2*ply, h: in_h + ply) at {x: 0, y: 0, z: -ply}
+  room  = cut box(in_l, in_w, h: in_h + 1) at {x: 0, y: 0, z: 0}
+}
+part lid reference material plywood {
+  board = box(in_l + 2*ply, in_w + 2*ply, h: ply) at {x: 0, y: 0, z: in_h}
+}
+part instrument reference color "#40566b" {
+  body = box(inst_l, inst_w, h: inst_h) at {x: 0, y: 0, z: gapw}
+}
+
+let sx = [1, -1, -1, 1, 1, -1, -1, 1]
+let sy = [1, 1, -1, -1, 1, 1, -1, -1]
+
+// lower four, glued to the crate floor
+for i in 1..4 {
+  part low[i] material pe35 soft color "#e8e4d8" {
+    base  = box(side, side, h: foam) at {x: sx[i]*(inst_l/2 - pad + side/2), y: sy[i]*(inst_w/2 - pad + side/2), z: -squeeze}
+    long  = add box(side, foam, h: pad_h) at {x: sx[i]*(inst_l/2 - pad + side/2), y: sy[i]*(inst_w/2 + foam/2), z: gapw}
+    short = add box(foam, pad, h: pad_h) at {x: sx[i]*(inst_l/2 + foam/2), y: sy[i]*(inst_w/2 - pad/2), z: gapw}
+  }
+}
+// upper four: the same part upside down, glued to the lid
+for i in 1..4 {
+  part up[i] material pe35 soft color "#e8e4d8" {
+    base  = box(side, side, h: foam) at {x: sx[i]*(inst_l/2 - pad + side/2), y: sy[i]*(inst_w/2 - pad + side/2), z: gapw + inst_h}
+    long  = add box(side, foam, h: pad_h) at {x: sx[i]*(inst_l/2 - pad + side/2), y: sy[i]*(inst_w/2 + foam/2), z: gapw + inst_h - pad_h}
+    short = add box(foam, pad, h: pad_h) at {x: sx[i]*(inst_l/2 + foam/2), y: sy[i]*(inst_w/2 - pad/2), z: gapw + inst_h - pad_h}
+  }
+}
+
+assembly {
+  lid        slide +z range [0, 200] "lift the lid"
+  up[1] with lid
+  up[2] with lid
+  up[3] with lid
+  up[4] with lid
+  instrument slide +z range [0, 160] "lift the instrument out"
+}
+
+// A rough truck jolt of 10 g: 4 kg x 10 g = 392 N, shared by four cushions
+fixed low[1].base.bottom
+loadcase jolt_down { load 98 N on low[1].base.top within x 50..100, y 25..75 }
+loadcase jolt_end  {
+  rests low[1].short.side(+x)
+  load 98 N on low[1].short.side(-x) toward +x
+}
+loadcase jolt_side {
+  rests low[1].long.side(+y)
+  load 98 N on low[1].long.side(-y) within x 50..100 toward +y
+}
+check flex(low[1], case: jolt_down) <= 25 mm
+check flex(low[1], case: jolt_end) <= 25 mm
+check flex(low[1], case: jolt_side) <= 25 mm
+check single_solid(low[1])
+check gap(instrument, crate) >= 45
+check gap(low[1], up[1]) >= 8

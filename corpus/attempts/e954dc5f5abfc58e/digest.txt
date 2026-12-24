@@ -1,0 +1,54 @@
+c: c
+built in 2 ms, 1 part, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0582 a.plate (each with its fix under `problems` at the end)
+
+part a (reference): nothing built
+  plate  std.castor  FAILED (see problems)
+
+problems
+error[E0582] a.plate: `std.castor` has no setting `plate_l`
+  --> c.weave:2:53
+   |  part a reference { plate = std.castor("LH-SPO-75G", plate_l: 80, plate_w: 60, hole_x: 60, hole_y: 40, height: 100) }
+   |                                                      ^^^^^^^
+   = fix: `std.castor` takes no settings
+end: 1 error, 0 warnings; first error[E0582] a.plate; fix: `std.castor` takes no settings; all of them, with fixes, under `problems` above
+STANDARD LIBRARY (std.*)
+  Invoke inside a part block:
+    part motor reference { m = std.nema17() at {x: 0, y: 0, z: 0} along -z }
+
+  Bought parts, 7,000 sizes from their makers' sheets: screws, inserts, pins, bearings, magnets,
+  rails, profiles, springs, motors, servos, fans, batteries, switches, displays, boards, connectors.
+    ploceus hardware                     // what there is, by group
+    ploceus hardware rail block          // search
+    ploceus hardware 608 bearing         // one: sizes, source, its hole, how to write it
+  The same words in a design:
+    seat = cut hole(608 bearing) on plate.top     // the size and depth it needs; also hex(M5 nut), cutout(IEC inlet)
+    hardware 608 bearing x1 at body.seat          // to buy, checked against its hole
+    part motor reference { m = std.dc_motor("RS-540RH/SH") }     // the thing itself: std.<entry>("size")
+  Boards and devices:
+    std.raspberry_pi_4b(pcb_t) / std.raspberry_pi_5(pcb_t) / std.raspberry_pi_zero_2_w(pcb_t)
+    std.raspberry_pi_pico() / std.arduino_uno_r3(pcb_t) / std.arduino_nano() / std.pcb(w, d, t: 1.6)
+    std.phone(w, h, t) / std.tablet(w, h, t) / std.earbuds_case(w, d, h)      // `usb` is a port
+    std.usb_c_receptacle() / std.micro_usb_receptacle() / std.barrel_jack()   // `socket` is a port
+  One the catalogue does not have: `catalog name "Title" @"source" { sizes: [d, h]  "small": [12, 6]  … }` (skill ploceus-parts)
+
+  Reference features directly across parts:
+    m3_h = cut hole(M3 clearance) on plate.top at motor.holes through
+usage: ploceus build <file.weave> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--dxf <dir>] [--as-modelled] [--with-reference] [--allow-partial] [--allow-invalid] [--json] [--sim fine]
+       ploceus build <file.weave> --look [out.png] [render options]
+       ploceus check <file.weave>
+       ploceus probe <file.weave> x,y,z [x,y,z ...] [--pose part=value,...]
+       ploceus render <file.weave> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--no-hardware] [--pose part=value,...]
+       ploceus drawing <file.weave> <out.svg> [--part name] [--sheet A4|A3] [--png]
+       ploceus hardware [words] [--all] [--weave]
+  ploceus docs [syntax|std|assembly|checks|sims|materials|tolerances|printing|params|freeform|features|mechanisms|edit|cli|codes|colours|topics]
+       ploceus inspire <keywords> out.png
+       ploceus compare out.png a.weave b.weave [c.weave]
+       ploceus split <design.weave> [--dry-run]
+       ploceus edit <file.weave> replace|insert-after|insert-before|append|delete|rename|set <target> [text] [--then ...] [--dry-run]
+       ploceus search <keywords>
+       ploceus inspect|verify <file.weave> [--json] [--set name=value]
+       ploceus sweep <file.weave> --param name=start:end:step
+       ploceus optimize <file.weave> --vary name,... --minimize volume|mass [--require checks] [--require "<check>"] [--time 30s]
+       ploceus mcp

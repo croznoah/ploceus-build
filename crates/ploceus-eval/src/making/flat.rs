@@ -157,7 +157,7 @@ pub fn bent(s: &Shape, m: &Material, r: &mut Report) {
                 "Bends too tight",
                 &tight.iter().map(|b| b.inside.mid).collect::<Vec<_>>(),
                 format!("{} tighter than {} takes: {} mm inside, where {} mm sheet needs {} mm or it cracks", plural(tight.len(), "bend"), m.name, mm(b.inside.r), mm(t), mm(least)),
-                format!("{} mm inside and {} mm outside, or a softer grade (5052 for aluminium)", mm(least), mm(least + t)),
+                format!("{} mm inside and {} mm outside{}", mm(least), mm(least + t), if m.name.starts_with("Aluminium") && !m.name.contains("5052") && !m.name.contains("3003") { ", or a softer grade (5052)" } else { "" }),
             );
         } else if !bends.is_empty() && folds.is_empty() {
             r.ok("bends it takes");

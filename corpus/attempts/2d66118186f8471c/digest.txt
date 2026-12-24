@@ -1,0 +1,120 @@
+glass_markers: Six wine glass markers: a different little shape on each, all with the same clip for the stem
+built in 1096 ms, 7 parts, 3 errors, 3 warnings; 14 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0904 heart.soft_top, E0341 cat.charm, E0904 fish.soft_top, W0599 heart.mouth_, W0526 star.charm, W0511 flower.charm (each with its fix under `problems` at the end)
+
+part heart (PETG): 19.273 x 25.634 x 4 mm (x -41.636..-22.364, y 6..31.634, z 0..4), 1,055.1 mm³, 12 faces
+  soft_top  chamfer                                  not built yet (see problems)
+  (6 more features built; --detail heart lists them)
+
+part star (PETG): 18.246 x 28.939 x 4 mm (x -9.123..9.123, y 6..34.939, z 0..4), 902.3 mm³, 55 faces
+  (7 more features built; --detail star lists them)
+
+part moon (PETG): 19.468 x 28.8 x 4 mm (x 22..41.468, y 6..34.8, z 0..4), 817 mm³, 19 faces
+  (7 features built; --detail moon lists them)
+
+part flower (PETG): 20.393 x 28.616 x 4 mm (x -42.197..-21.803, y -36..-7.384, z 0..4), 1,205.6 mm³, 27 faces, 1 hole or loop through
+  (8 more features built; --detail flower lists them)
+
+part cat (PETG): 12 x 10 x 4 mm (x -6..6, y -36..-26, z 0..4), 177.5 mm³, 7 faces
+  charm     polygon(…, spline(…, …, …), …, …, …, …, …, spline(…, …), h: thick)                        FAILED (see problems)
+  eyes      hole d2.8                                         skipped: uses `charm`, which failed
+  soft_top  chamfer                                           skipped: uses `charm`, which failed
+  (4 more features built; --detail cat lists them)
+
+part fish (PETG): 22.523 x 21.831 x 4 mm (x 21..43.523, y -36..-14.169, z 0..4), 907 mm³, 19 faces, 1 hole or loop through
+  soft_top  chamfer                                 not built yet (see problems)
+  (6 more features built; --detail fish lists them)
+
+part glass_stem (reference): 8 x 8 x 30 mm (x -36..-28, y 6..14, z 0..30), 1,508 mm³, 3 faces
+  rod  cylinder d8 h30 at …        +1,508 mm³  [x -36..-28, y 6..14, z 0..30]
+
+checks
+  pass  flex_strain(heart) <= 0.025  (flex_strain is 0.025 (2.45% at (-34.6, 13.3, 3); PETG takes 3% once and 2% over and over: it will not last many times), pushed `heart.tip_a.side` 0.7 mm and `heart.tip_b.side` 0.7 mm with 24.9 N [followed in 3 steps as it turns, with its stiffness as when … [more: --detail all]
+  pass  gap(heart, glass_stem) >= 0.05  (gap(heart, glass_stem) is 0.103 mm at the closest, near (-35.4, 7.8, 0.8), between `heart.tip_b` and `glass_stem.rod`)  [C0202]
+  pass  single_solid(heart)  [C0101]
+  pass  min_wall(heart) >= 1.6  (min_wall(heart) is 1.8 mm, between `ring.outside` and `ring.bore` near (-36.9, 8.6, 2.7))  [C0201]
+  pass  single_solid(star)  [C0101]
+  pass  min_wall(star) >= 1.6  (min_wall(star) is 1.8 mm, between `ring.outside` and `ring.bore` near (2.4, 14.5, 2.3))  [C0201]
+  pass  single_solid(moon)  [C0101]
+  pass  min_wall(moon) >= 1.6  (min_wall(moon) is 1.8 mm, between `ring.outside` and `ring.bore` near (27.1, 8.6, 2.3))  [C0201]
+  pass  single_solid(flower)  [C0101]
+  pass  min_wall(flower) >= 1.6  (min_wall(flower) is 1.8 mm, between `ring.outside` and `ring.bore` near (-28.9, -28, 2.3))  [C0201]
+  pass  single_solid(cat)  [C0101]
+  pass  min_wall(cat) >= 1.6  (min_wall(cat) is 1.8 mm, between `ring.outside` and `ring.bore` near (-4.9, -33.4, 2.7))  [C0201]
+  pass  single_solid(fish)  [C0101]
+  pass  min_wall(fish) >= 1.6  (min_wall(fish) is 1.8 mm, between `ring.outside` and `ring.bore` near (34.1, -27.4, 2.7))  [C0201]
+note[N0112] outline: `flower` front fills 100% of its hull, 5.11 wide per tall, no notches, 0 holes; right fills 100% of its hull, 7.08 wide per tall, no … [more: --detail N0112]
+note[N0112] outline: `moon` front fills 100% of its hull, 4.84 wide per tall, no notches, 0 holes; right fills 100% of its hull, 7.08 wide per tall, no … [more: --detail N0112]
+note[N0112] outline: `star` front fills 100% of its hull, 4.60 wide per tall, no notches, 0 holes; right fills 100% of its hull, 7.08 wide per tall, no … [more: --detail N0112]
+note[N0102] stands on the table (z 0) on: `heart.ring` within x -41.6..-22.4, y 6..31.6; `heart.charm` within x -41.6..-22.4, y 17.6..31.6; `heart.neck` within … [more: --detail N0102]
+note[N0202] bill of materials: make heart (1.3 g PETG, 1.1 cm³), star (1.1 g PETG, 0.9 cm³), moon (1 g PETG, 0.8 cm³), flower (1.5 g PETG, 1.2 cm³), cat (0.2 g … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `moon`: 2 (2 along z [x 34.6, y 34.5, z 0..3.5] [x 41.5, y 21.6, z 0..3.5])
+note[N0110] gaps between parts: `heart` to `glass_stem` 0.1 mm at the closest, near (-35.5, 7.9, 1); 20 other pairs more than 10 mm apart
+note[N0604] print: `heart` lies on its -z side as modelled: 19.3 x 25.6 x 4 mm, 262.9 mm² on the bed; needs no support; the load paths from `heart.charm.top` to `heart.tip_a.side` run along the layers (the strong way)
+note[N0604] print: `star` lies on its -z side as modelled: 18.2 x 28.9 x 4 mm, 228.8 mm² on the bed; needs no support. The same, each at its own place: `moon`, `flower`, `cat`, `fish`
+note[N0602] material: `heart` PETG 1.3 g solid, about 1.3 g printed, 0.44 m of filament; `star` PETG 1.1 g solid, about 1.1 g printed, 0.38 m of filament; … [more: --detail N0602]
+note[N0600] structural: `heart` case main: the force that pushes `heart.tip_a.side` 0.7 mm could not be worked out: `heart.tip_b.side` does not move that way … [more: --detail N0600]
+note[N0705] simulations: 1 check simulated after the build (1 pass, 0 fail); each says which tier answered it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 1 support; the loads add up to 0.329 N toward +x
+    force 10.329 N (to push it 0.7 mm: not worked out) over heart.tip_a.side (21.8 mm², 1 face) toward +x on `heart`
+    force 10 N (to push it 0.7 mm: not worked out) over heart.tip_b.side (21.8 mm², 1 face) toward -x on `heart`
+    fixed heart.charm.top on `heart` (225.2 mm², 1 face, facing +z)
+
+problems
+error[E0904] heart.soft_top: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-32.00, 28.40, 4.00), where charm.side(1) and charm.side(7) meet
+  --> design.weave:26:22
+   |  soft_top = chamfer charm.top.edges 0.5
+   |                     ^^^^^^^^^^^^^^^
+   = fix: that corner is point 1 of `charm`'s outline; it is next to a smooth run, so it takes no radius: list the point inside that `spline(…)` (without a radius) so the outline runs through it smoothly, then round the outline whole; or chamfer only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp (smaller sizes tried (0.4, 0.25, 0.15) do not build either)
+   = kernel: chamfer, blend-terminate (sharp-curved-corner): charm.side(1) (spline), charm.side(7) (spline); at (-32, 28.4, 4)
+error[E0341] cat.charm: the corner at point 5 is next to a smooth run, so it cannot be rounded (a run meets its corners at an angle)
+  --> design.weave:67:15
+   |  charm = add polygon([0, 4.8], spline([5, 6], [8.6, 10], [9, 14]), [8.4, 23, r: 1], [3.4, 19.2, r: 1], [-3.4, 19.2, r: 1], [-8.4, 23, r: 1], [-9, 14], spline([-8.6, 10], [-5, 6]), h: thick) at {x: cx, y: cy + lift, z: 0}
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the sides on both sides of it straight to keep the radius; or drop its radius and leave the corner sharp
+   = downstream: skipped `cat.eyes`, `cat.soft_top`; everything else was built, so fixing this line is the whole fix for them
+error[E0904] fish.soft_top: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (33.93, -26.32, 4.00), where ring.outside and charm.side(1) meet
+  --> design.weave:82:22
+   |  soft_top = chamfer charm.top.edges 0.5
+   |                     ^^^^^^^^^^^^^^^
+   = fix: that corner is where `ring` and `charm` meet, not a point of either outline, so no radius on a point rounds it: chamfer only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp (smaller sizes tried (0.4, 0.25, 0.15) do not build either)
+   = kernel: chamfer, blend-terminate (sharp-curved-corner): ring.outside (cylinder), charm.side(1) (spline); at (33.928, -26.318, 4)
+warning[W0599] the design is a figure (`heart.mouth_`, `flower.eye`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:21:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {`)
+warning[W0526] star.charm: `charm` stops 2.85 mm short of `ring` near (-3.6, 16.5, 0) without touching it
+  --> design.weave:33:3
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+warning[W0511] flower.charm: `charm` is not connected to the rest of the part
+  --> design.weave:55:3
+   = fix: place it on a face of the part (`on …`), or check its position
+summarised: the full digest is 16356 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 3 warnings; 14 checks pass; first error[E0904] heart.soft_top; fix: that corner is point 1 of `charm`'s outline; it is next to a smooth run, so it takes no radius: list the point inside that `spline(…)` (without a radius) so the…; all of them, with fixes, under `problems` above
+glass_markers: Six wine glass markers: a different little shape on each, all with the same clip for the stem
+built in 153 ms, 7 parts, 3 errors, 3 warnings; 14 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0904] heart.soft_top: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-32.00, 28.40, 4.00), where charm.side(1) and charm.side(7) meet
+  --> design.weave:26:22
+   |  soft_top = chamfer charm.top.edges 0.5
+   |                     ^^^^^^^^^^^^^^^
+   = fix: that corner is point 1 of `charm`'s outline; it is next to a smooth run, so it takes no radius: list the point inside that `spline(…)` (without a radius) so the outline runs through it smoothly, then round the outline whole; or chamfer only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp (smaller sizes tried (0.4, 0.25, 0.15) do not build either)
+   = kernel: chamfer, blend-terminate (sharp-curved-corner): charm.side(1) (spline), charm.side(7) (spline); at (-32, 28.4, 4)
+error[E0341] cat.charm: the corner at point 5 is next to a smooth run, so it cannot be rounded (a run meets its corners at an angle)
+  --> design.weave:67:15
+   |  charm = add polygon([0, 4.8], spline([5, 6], [8.6, 10], [9, 14]), [8.4, 23, r: 1], [3.4, 19.2, r: 1], [-3.4, 19.2, r: 1], [-8.4, 23, r: 1], [-9, 14], spline([-8.6, 10], [-5, 6]), h: thick) at {x: cx, y: cy + lift, z: 0}
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the sides on both sides of it straight to keep the radius; or drop its radius and leave the corner sharp
+   = downstream: skipped `cat.eyes`, `cat.soft_top`; everything else was built, so fixing this line is the whole fix for them
+error[E0904] fish.soft_top: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (33.93, -26.32, 4.00), where ring.outside and charm.side(1) meet
+  --> design.weave:82:22
+   |  soft_top = chamfer charm.top.edges 0.5
+   |                     ^^^^^^^^^^^^^^^
+   = fix: that corner is where `ring` and `charm` meet, not a point of either outline, so no radius on a point rounds it: chamfer only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp (smaller sizes tried (0.4, 0.25, 0.15) do not build either)
+   = kernel: chamfer, blend-terminate (sharp-curved-corner): ring.outside (cylinder), charm.side(1) (spline); at (33.928, -26.318, 4)
+warning[W0599] the design is a figure (`heart.mouth_`, `flower.eye`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+warning[W0526] star.charm: `charm` stops 2.85 mm short of `ring` near (-3.6, 16.5, 0) without touching it
+warning[W0511] flower.charm: `charm` is not connected to the rest of the part
+wrote o.png (2 views, drawn on the CPU in 75 ms)

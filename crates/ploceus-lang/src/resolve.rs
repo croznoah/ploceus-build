@@ -141,7 +141,10 @@ pub fn resolve_with(file: &File, outside: &Outside) -> Vec<Diag> {
             }
             Item::Precise { of, word, value, .. } => {
                 // (The faces a length is between are the arguments of a call, `distance(a, b)`.)
-                if let ExprKind::Call { args, .. } = &of.kind {
+                // (`arm.base.side(toe)` names a side, which the faces know.)
+                if let ExprKind::Call { args, callee } = &of.kind
+                    && matches!(callee.kind, ExprKind::Name(_))
+                {
                     args.iter().filter(|a| matches!(a.value.kind, ExprKind::Name(_))).for_each(|a| check_expr(&a.value, &values, &globals, &mut diags, None));
                 }
                 // (`general fine`: a class, not a value.)

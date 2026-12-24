@@ -69,7 +69,7 @@ Write items in this order: `design`, `printer`, `param`, `let`, `part`, then loa
 - One value or another: `param depth = if lid > 3 then 12 else 8`, anywhere a value goes (`if a > b then x else if … then … else y`); only the one taken is worked out.
 - How high a face lies: `body.top.z` (`.x`, `.y` on faces across those axes; a level face only), as in `at {z: base.top.z + 4}`.
 - Points from a formula: `[for i in 0..8: [i * 5, 3 * sin(i * 45)]]` is a list with one item for each whole number, **both ends included** (here 9 points). Two at once, for a field of points: `[for i in 0..2, j in 0..3: {x: i * 20, y: j * 15}]`. It works wherever a list does, and mixes with written items: `polygon([[0, 0], for i in 0..8: [i * 5, 10 + sin(i * 45)], [40, 0]], h: 4)`, `at [for i in 0..5: {x: i * 8, y: i * i}]`. For a closed outline round a circle stop one short: `spline([for i in 0..23: [20 * cos(i * 15), 20 * sin(i * 15)]], h: 5)`. The ends can be params (`0..n`). To go backwards, subtract: `for i in 0..n: [n - i, 0]`. To leave some out: `[for i in 0..8 if i != 4: {x: i * 10}]`. Use this instead of working coordinates out elsewhere and pasting them, so the params still change the shape.
-- **The same lines for each number**: `for i in 1..8 { … }` round whole lines writes them once per number (both ends included; a single line can follow a colon: `for i in 1..3: rib[i] = add …`), at the top level, inside a part and inside `assembly`. A name with the number in brackets is one name for each: `part blade[i] material PETG { … }` makes `blade1` to `blade8`, and `blade[3]` names one of them anywhere. `for i in 1..8 if i % 3 != 0 {` leaves some out. In quotes, `"{i}"` is the number and `"{i * 5}"` a sum:
+- **The same lines for each number**: `for i in 1..8 { … }` round whole lines writes them once per number (both ends included; a single line can follow a colon: `for i in 1..3: rib[i] = add …`), at the top level, inside a part and inside `assembly`. A name with the number in brackets is one name for each: `part blade[i] material PETG { … }` makes `blade1` to `blade8`, and `blade[3]` names one of them anywhere. `for i in 1..8 if i % 3 != 0 {` leaves some out. Two counters at once: `for i in 1..3, j in 1..4: key[i][j] = cut …` makes `key1_1` to `key3_4`. A name cannot hold a number below 0: count from 0 and subtract in the sums. In quotes, `"{i}"` is the number and `"{i * 5}"` a sum:
 
 ```
 for i in 1..3 {
@@ -114,6 +114,7 @@ load 5 N at {x: 9, y: 0, z: 4} on pinion toward -x   // at a point of one part, 
 load 2 kg on shelf.top                       // a weight, spread over the face, down
 load 1.2 kg on shelf.top height 35 mm        // the same with its middle 35 mm above the face (matters when it shakes or leans)
 load 60 N on wheel.tyre.side toward +y       // a round side is one face: say which way it pushes
+load 80 N on tray.pad_l.top, tray.pad_r.top  // one load shared by several faces of one part, by their size
 pressure 0.2 MPa on tank.cavity.walls        // pushes into the faces
 torque 2 N*m on shaft.end around +z          // axis: the face's normal if left out
 gravity                                      // the made parts' own weight (`gravity toward -y`)
@@ -159,7 +160,7 @@ check safety_factor(body, case: pressed) >= 2
 
 - `param name = value in lo..hi`: the build fails if the value is outside the range, which is in the value's unit (`param tilt = 80 deg in 60..90`). Mark a value a user is expected to set with `@user` after it.
 - A `let` written in a part belongs to that part, and one in a `for` round parts to that pass (`for i in 1..3 { let w = [46, 22, 36][i] … }`): two parts can each have their own `a`. One written at the top level counts everywhere. Lists count from 1.
-- A function saves writing the same shape or formula again: `let name(a, b: 5) = …` with a shape, an outline, a number or a point; `b: 5` is what `b` is when left out. It may use params and other functions, and counts in the file it is written in. In its text `"{a}"` is the value given.
+- A function saves writing the same shape or formula again: `let name(a, b: 5) = …` with a shape, an outline, a number or a point; `b: 5` is what `b` is when left out. One that gives an outline takes its height where it is used: `let wing(s) = polygon([0, 0], [s, 0], [0, s])`, then `add wing(20, h: 3)`. It may use params and other functions, and counts in the file it is written in. In its text `"{a}"` is the value given.
 - An outline with a name is given its height where it is used: `let key = polygon(…)`, then `body = key(h: 5)` in one part and `nest = cut key(grow: 0.3, depth: 5) on lid.top` in the other: `grow:` moves every side out (minus: in), so the pocket has the same gap all round.
 - Give every dimension a user might ask to change its own `param`, and derive the rest from it with `let`, so one edit updates everything.
 - Names are lower_snake_case. A feature cannot have the same name as a param, nor a word of the language (`slot`, `hole`, `row`, `size`: write `slot_` or `slots`).

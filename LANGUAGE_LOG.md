@@ -45,6 +45,10 @@ Status: **done** = built, tried and working · **planned** = not written yet
 | Sums in a looped text (round 12) | `for i in 1..5: n[i] = cut text("{i * 5}", …)` | A rain gauge's scale needed a list of its numbers beside the loop | done |
 | A count from a param (round 12) | `hardware M3x12 socket x{n} at lid.screws`, `x{2 * n}` | Counts had to be plain numbers, so a design whose number of magnets or bolts can be changed got its shopping list wrong | done |
 | A pattern at a height (round 12) | `at circle(6, d: 40, z: 12)`, also `row`, `grid`, `corners`, `hexgrid` | Points in the air had to be worked out with `cos` and `sin` | done |
+| A loop with two counters (round 13) | `for i in 1..3, j in 1..4: key[i][j] = cut …` makes `key1_1` to `key3_4`; also three, and with `if` | Fields of parts or named holes took a loop inside a loop | done |
+| One load on several faces (round 13) | `load 80 N on tray.pad_l.top, tray.pad_r.top` | A weight on two pads was split by hand into two loads | done |
+| Named sides in the lines for a shop (round 13) | `datum A arm.base.side(toe)`, also in `tolerance` and `finish` | Only sides called by their direction worked there | done |
+| Outlines of your own with a height (round 13) | `let wing(s) = polygon(…)`, then `add wing(20, h: 3)` | `h:` was refused, so the height had to be one of the function's own values | done |
 | Turning an included file over (round 12) | `include "grip.weave" as low at {z: -50} along -z` | The lower of two equal grips could not be placed upside down | done |
 
 ## Shorter or more natural ways to write things
@@ -160,6 +164,12 @@ Before that:
 - **A file placed with `include … at …` takes its joints along,** and the files it includes itself (round 12). Hinges written with `at {…}` stayed where the file had them.
 - **`ratio lead / 360`** needs no brackets (round 12).
 - **`tolerance` on a bore that a set screw or a slit breaks into** (round 12); it was "not round".
+- **`tilt` without `on`** keeps a plate as thick as written (round 13). It was made a little longer, to reach the face it stands on, also where there was none.
+- **A set screw or threaded rod** may be longer than its hole is deep: it is drawn standing out, and the build says by how much (round 13).
+- **A sweep along one straight line** has flat faces like a box (round 13), so tubes made that way can be welded.
+- **Two loads that cancel out** (W0648) and **a bend past what the material takes** (W0649) are warnings (round 13). The checks passed without a word.
+- **Welded frames of up to 32 parts** get a strength answer (round 13); it was 12, and frames of thin tube ran out of time.
+- **Strength results name the place:** "where `post.side(-x)` meets `body.top`", not only its coordinates (round 13).
 
 ## Planned
 

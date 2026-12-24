@@ -1,0 +1,203 @@
+design shaker_table "Shaker table: 150 x 150 mm plate on four leaf springs, 1 mm stroke at 3000 rpm"
+
+printer { material: al6061 }
+
+// ---- what it has to do
+param plate_w   = 150 in 100..200           // square plate
+param stroke    = 1.0 in 0.4..1.6 @user     // end to end; the eccentric is half of it
+param speed_hz  = 50 in 10..60              // 3000 rpm
+param payload_kg = 0.3 in 0..0.5 @user      // the electronics on the plate
+// ---- leaf springs (1095 spring steel strip)
+param leaf_t    = 0.5 in 0.3..1.0
+param leaf_w    = 30 in 15..40
+param leaf_l    = 55 in 40..90              // free length between the clamps
+param leaf_x    = 64 in 55..64              // clamped face, from the middle
+param leaf_y    = 38 in 30..42
+// ---- plates and blocks
+param plate_t   = 6 in 5..10
+param base_t    = 10 in 8..15
+param clamp_h   = 16 in 14..20
+param block_t   = 14 in 12..14
+param bar_t     = 6 in 5..6
+
+let ecc     = stroke / 2
+let leaf_z0 = base_t + clamp_h              // free length starts
+let leaf_z1 = leaf_z0 + leaf_l              // and ends
+let plate_z = leaf_z1 + clamp_h             // underside of the plate
+let block_l = 2 * leaf_y + leaf_w + 2
+let axis_x  = -22                           // eccentric shaft
+let axis_z  = 64
+let rod_x   = 34                            // where the rod is bolted to the bracket
+let hang_t  = 14
+let motor_y = -57                           // front face of the motor
+let base_y  = -20                           // middle of the base: the motor sticks out at -y
+let bolt_y  = [-leaf_y - 9, -leaf_y + 9, leaf_y - 9, leaf_y + 9]
+
+part base material s235 made: machined color "#4a5058" {
+  body    = rounded_box(200, 230, h: base_t, r: 8) at {x: 0, y: base_y, z: 0}
+  bench   = cut hole(M6 clearance) on body.top at [for i in [-1, 1], j in [-1, 1]: {x: i * 89, y: base_y + j * 104}] through
+  blocks  = cut hole(M5 countersunk) on body.bottom at [for i in [-1, 1], j in [-1, 1]: {x: i * (leaf_x - block_t / 2), y: j * leaf_y}] through
+  drive   = cut hole(M5 countersunk) on body.bottom at [for i in [-1, 1], y in [14, -14]: {x: axis_x + i * 13, y: y}] through
+  drive_m = cut hole(M5 countersunk) on body.bottom at [{x: axis_x - 16, y: motor_y + 14}, {x: axis_x + 16, y: motor_y + 14}] through
+}
+
+for i, s in [-1, 1] {
+  part foot_block[i] material al6061 made: machined color "#9aa4ae" {
+    body = box(block_t, block_l, h: clamp_h) at {x: s * (leaf_x - block_t / 2), y: 0, z: base_t}
+    pull = cut hole(M5 tap, depth: 12) on body.bottom at [{x: s * (leaf_x - block_t / 2), y: -leaf_y}, {x: s * (leaf_x - block_t / 2), y: leaf_y}]
+    grip = cut hole(M4 tap, depth: 11) at [for y in bolt_y: {x: s * leaf_x, y: y, z: base_t + clamp_h / 2}] along [-s, 0, 0]
+  }
+  part top_block[i] material al6061 made: machined color "#9aa4ae" {
+    body = box(block_t, block_l, h: clamp_h) at {x: s * (leaf_x - block_t / 2), y: 0, z: leaf_z1}
+    pull = cut hole(M4 tap, depth: 12) on body.top at [{x: s * (leaf_x - block_t / 2), y: -leaf_y}, {x: s * (leaf_x - block_t / 2), y: leaf_y}]
+    grip = cut hole(M4 tap, depth: 11) at [for y in bolt_y: {x: s * leaf_x, y: y, z: leaf_z1 + clamp_h / 2}] along [-s, 0, 0]
+  }
+  part foot_bar[i] material al6061 made: machined color "#c3cad1" {
+    body = box(bar_t, block_l, h: clamp_h) at {x: s * (leaf_x + leaf_t + bar_t / 2), y: 0, z: base_t}
+    grip = cut hole(M4 clearance, depth: bar_t) at [for y in bolt_y: {x: s * (leaf_x + leaf_t + bar_t), y: y, z: base_t + clamp_h / 2}] along [-s, 0, 0]
+  }
+  part top_bar[i] material al6061 made: machined color "#c3cad1" {
+    body = box(bar_t, block_l, h: clamp_h) at {x: s * (leaf_x + leaf_t + bar_t / 2), y: 0, z: leaf_z1}
+    grip = cut hole(M4 clearance, depth: bar_t) at [for y in bolt_y: {x: s * (leaf_x + leaf_t + bar_t), y: y, z: leaf_z1 + clamp_h / 2}] along [-s, 0, 0]
+  }
+  hardware M4x16 socket x4 at foot_bar[i].grip "leaf clamps, foot"
+  hardware M4x16 socket x4 at top_bar[i].grip "leaf clamps, plate"
+}
+
+// leaf 1, 2 on the -x side, 3, 4 on the +x side
+for i in 1..4 {
+  let sx = [-1, -1, 1, 1][i]
+  let sy = [-1, 1, -1, 1][i]
+  part leaf[i] soft material c100s made: cut color "#3f6fb5" {
+    strip = box(leaf_t, leaf_w, h: leaf_l + 2 * clamp_h) at {x: sx * (leaf_x + leaf_t / 2), y: sy * leaf_y, z: base_t}
+    holes = cut hole(M4 clearance, depth: 1) at [for j in [-1, 1], z in [base_t + clamp_h / 2, leaf_z1 + clamp_h / 2]: {x: sx * (leaf_x + leaf_t), y: sy * leaf_y + j * 9, z: z}] along [-sx, 0, 0]
+  }
+}
+
+part table material al6061 made: machined color "#d9dde1" {
+  body   = rounded_box(plate_w, plate_w, h: plate_t, r: 6) at {x: 0, y: 0, z: plate_z}
+  grid_m3 = cut hole(M3 tap) on body.top at grid(5, 7, 20, 20) through
+  blocks = cut hole(M4 countersunk) on body.top at [for i in [-1, 1], j in [-1, 1]: {x: i * (leaf_x - block_t / 2), y: j * leaf_y}] through
+  hang   = cut hole(M4 countersunk) on body.top at [{x: rod_x + hang_t / 2, y: -10}, {x: rod_x + hang_t / 2, y: 10}] through
+  soften = chamfer edges(body.top, body) 0.6
+}
+
+part bracket material al6061 made: machined color "#9aa4ae" {
+  body = box(hang_t, 44, h: plate_z - axis_z + 10) at {x: rod_x + hang_t / 2, y: 0, z: axis_z - 10}
+  pull = cut hole(M4 tap, depth: 12) on body.top at [{x: rod_x + hang_t / 2, y: -10}, {x: rod_x + hang_t / 2, y: 10}]
+  rod  = cut hole(M4 clearance, depth: hang_t) at [{x: rod_x + hang_t, y: -14, z: axis_z}, {x: rod_x + hang_t, y: 14, z: axis_z}] along -x
+}
+
+// ---- the drive
+part housing material al6061 made: machined color "#7f8a95" {
+  foot    = box(44, 40, h: 12) at {x: axis_x, y: 0, z: base_t}
+  cheeks  = add box(44, 12, h: axis_z - base_t + 16) at [{x: axis_x, y: 14, z: base_t}, {x: axis_x, y: -14, z: base_t}]
+  bore    = cut cylinder(d: 18, h: 44) at {x: axis_x, y: 22, z: axis_z} along -y
+  seat_a  = cut hole(608 ball bearing) at {x: axis_x, y: 20, z: axis_z} along -y
+  seat_b  = cut hole(608 ball bearing) at {x: axis_x, y: -20, z: axis_z} along +y
+  pull    = cut hole(M5 tap, depth: 14) on foot.bottom at [for i in [-1, 1], y in [14, -14]: {x: axis_x + i * 13, y: y}]
+}
+
+part motor_mount material al6061 made: machined color "#7f8a95" {
+  foot  = box(50, 22, h: 12) at {x: axis_x, y: motor_y + 11, z: base_t}
+  wall  = add box(50, 6, h: axis_z - base_t + 22) at {x: axis_x, y: motor_y + 3, z: base_t}
+  boss  = cut cylinder(d: 15.3, h: 20) at {x: axis_x, y: motor_y + 10, z: axis_z} along -y
+  screw = cut hole(M4 clearance, depth: 6) at [{x: axis_x - 14.5, y: motor_y + 6, z: axis_z}, {x: axis_x + 14.5, y: motor_y + 6, z: axis_z}] along -y
+  pull  = cut hole(M5 tap, depth: 10) on foot.bottom at [{x: axis_x - 16, y: motor_y + 14}, {x: axis_x + 16, y: motor_y + 14}]
+}
+
+part shaft material aisi4140 made: machined color "#b8860b" {
+  main    = cylinder(d: 8, h: 56.5) at {x: axis_x, y: 20, z: axis_z} along -y
+  journal = add cylinder(d: 10, h: 25.8) at {x: axis_x, y: 12.9, z: axis_z + ecc} along -y
+}
+part brg_a reference { outer = std.ball_bearing("608") at {x: axis_x, y: 20, z: axis_z} along -y }
+part brg_b reference { outer = std.ball_bearing("608") at {x: axis_x, y: -20, z: axis_z} along +y }
+part brg_rod reference { outer = std.ball_bearing("6800") at {x: axis_x, y: 2.5, z: axis_z + ecc} along -y }
+
+// one piece: ring round the bearing, a 1 mm neck that bends in place of a wrist pin, foot
+part rod soft material al7075 made: machined color "#c0392b" {
+  ring  = cylinder(d: 27, h: 10) at {x: axis_x, y: 5, z: axis_z + ecc} along -y
+  shank = add box(24, 10, h: 9) at {x: axis_x + 22, y: 0, z: axis_z - 4.5}
+  neck  = add box(18, 10, h: 1) at {x: rod_x - 13, y: 0, z: axis_z - 0.5}
+  foot  = add box(7, 40, h: 16) at {x: rod_x - 3.5, y: 0, z: axis_z - 8}
+  seat  = cut cylinder(d: 19, h: 7.5) at {x: axis_x, y: 5, z: axis_z + ecc} along -y
+  eye   = cut cylinder(d: 16, h: 20) at {x: axis_x, y: 10, z: axis_z + ecc} along -y
+  taps  = cut hole(M4 tap) at [{x: rod_x, y: -14, z: axis_z}, {x: rod_x, y: 14, z: axis_z}] along -x through
+  round_foot  = fillet edges(neck, foot) 1.5
+  round_shank = fillet edges(neck, shank) 1.5
+}
+part coupling reference { body = std.beam_coupling("20-5x8") at {x: axis_x, y: motor_y + 7, z: axis_z} along +y }
+part motor reference { body = std.dc_motor_ring("RS-775VC/WC") at {x: axis_x, y: motor_y, z: axis_z} along -y }
+
+hardware M5x16 countersunk x4 at base.blocks "foot blocks"
+hardware M5x20 countersunk x4 at base.drive "bearing housing"
+hardware M5x16 countersunk x2 at base.drive_m "motor mount"
+hardware M4x14 countersunk x4 at table.blocks "plate to the leaf clamps"
+hardware M4x14 countersunk x2 at table.hang "plate to the drive bracket"
+hardware M4x20 socket x2 at bracket.rod "rod, from behind"
+hardware M4x10 socket x2 at motor_mount.screw "motor"
+hardware 20-5x8 beam coupling x1 "motor 5 mm to shaft 8 mm"
+hardware 608 ball bearing x1 at housing.seat_a
+hardware 608 ball bearing x1 at housing.seat_b
+hardware 6800 ball bearing x1 at rod.seat
+
+mounted on bench
+
+assembly {
+  shaft  hinge +y at {x: axis_x, y: 0, z: axis_z} continuous "motor turns the eccentric"
+  rod    hinge +y at {x: axis_x, y: 0, z: axis_z + ecc} on shaft
+  table  slide +x
+  rod    hinge +y at {x: rod_x - 13, y: 0, z: axis_z} on table
+  brg_rod with rod
+  coupling with shaft
+  bracket with table
+  for i in 1..2 { top_block[i] with table
+                  top_bar[i] with table }
+}
+
+// ---- how it shakes (hand formulas, so they follow the params)
+let moving_kg = 0.68 + payload_kg                                  // plate, top clamps, bracket, rod, screws
+let leaf_k    = 210000 * leaf_w * pow(leaf_t, 3) / pow(leaf_l, 3)  // N/mm, one leaf, both ends clamped
+let free_hz   = sqrt(4 * leaf_k * 1000 / moving_kg) / (2 * pi)     // plate on its leaves, rod off
+let rod_n     = (moving_kg * pow(2 * pi * speed_hz, 2) / 1000 - 4 * leaf_k) * ecc
+let leaf_mpa  = 3 * 210000 * leaf_t * ecc / pow(leaf_l, 2)         // at the clamp, each way
+let lift_mm   = 0.6 * pow(ecc, 2) / leaf_l                         // how far the plate dips at the ends of the stroke
+let leaf_hold = pow(pi, 2) * 210000 * leaf_w * pow(leaf_t, 3) / 12 / pow(leaf_l, 2)   // N each before it buckles sideways
+let neck_mpa  = 60 / (10 * 1)                                      // push and pull in the rod's neck
+let neck_hold = pow(pi, 2) * 71000 * 10 / 12 / pow(18, 2)          // N before the neck buckles
+check 4 * leaf_hold >= 3 * 150                                     // 150 N leaning on the plate
+check neck_mpa <= 10
+check neck_hold >= 10 * 60
+check free_hz <= 0.7 * speed_hz
+check rod_n <= 60
+check leaf_mpa <= 150
+check lift_mm <= 0.01
+
+// ---- strength, over 1000 million strokes (5500 h)
+// The solver leaves the leaf's top free to tilt, which halves the bending; it also counts fatigue
+// from nothing to full load, not both ways. So 4 x the real 0.5 mm stands for the clamped leaf going both ways.
+fixed leaf1.strip.side(-x) within z 10..26
+loadcase swing { load 2 mm on leaf1.strip.side(+x) toward +x within z 81..97 }
+check fatigue(leaf1, case: swing, cycles: 1000000000) >= 2
+fixed housing.foot.bottom
+loadcase run { load 60 N on housing.bore.side toward +x }
+check fatigue(housing, case: run, cycles: 1000000000) >= 3
+check deflection(housing, case: run) <= 0.01 mm
+fixed rod.foot.side(+x)
+loadcase rod_bend { load 1 mm on rod.seat.side toward -z }         // drawn with the eccentric up: 1 mm down from here
+check fatigue(rod, case: rod_bend, cycles: 1000000000) >= 1.5
+fixed shaft.main.side within y 13..20, y -20..-13
+loadcase turn { load 60 N on shaft.journal.side toward +x }
+check fatigue(shaft, case: turn, cycles: 1000000000) >= 3
+fixed bracket.body.top
+loadcase pull { load 60 N on bracket.rod toward +x }
+check fatigue(bracket, case: pull, cycles: 1000000000) >= 3
+check deflection(bracket, case: pull) <= 0.02 mm
+fixed table.blocks
+loadcase carry { load 0.5 kg on table.body.top height 20 mm }
+check resonance_gap(table, at: 3000 rpm, case: carry) >= 0.2
+
+accept W0720 rod "the 1 mm neck bends by this angle; the foot itself stays flat on the bracket"
+accept W0519 table.grid_m3 "blind over the bracket: use M3 screws that reach 6 mm or less"
+accept W0581 motor_mount.screw "the motor takes screws 5 mm deep, 4 mm are used"
+accept W0582 motor_mount.screw "the motor's own limit is 5 mm"

@@ -35,42 +35,87 @@ pub struct Factor {
 /// An entry of the matrix: `row`, `col` (either half, once) and its block by rows.
 pub type Entry<'a> = (u32, u32, &'a [f64; 9]);
 
-/// Cuts the elements `of` in two along the fewest nodes that `front` has not placed yet.
+/// Cuts the elements `of` in two along few nodes that `front` has not placed yet. (A large lot is
+/// also tried off its middle: through a frame's tubes and not along one.)
 fn halves(tets: &[[u32; 10]], mid: &[[f64; 3]], of: &[u32], front: &[u32], seen: &mut [u32], tick: &mut u32) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
-    let mut best: Option<(Vec<u32>, Vec<u32>, Vec<u32>)> = None;
+    let places: &[usize] = if of.len() > 1500 { &[10, 7, 8, 9, 11, 12, 13] } else { &[10] };
+    let mut best: Option<(usize, Vec<u32>, usize, Vec<u32>)> = None;
     for k in 0..3 {
         let mut by = of.to_vec();
         by.sort_unstable_by(|&a, &b| mid[a as usize][k].total_cmp(&mid[b as usize][k]).then(a.cmp(&b)));
-        let b = by.split_off(by.len() / 2);
-        *tick += 2;
-        for &e in &by {
-            tets[e as usize].iter().for_each(|&v| seen[v as usize] = *tick);
-        }
-        let mut cut = Vec::new();
-        for &v in b.iter().flat_map(|&e| &tets[e as usize]) {
-            if seen[v as usize] == *tick && front[v as usize] == u32::MAX {
-                seen[v as usize] = *tick + 1;
-                cut.push(v);
+        for place in places {
+            let at = by.len() * place / 20;
+            *tick += 2;
+            for &e in &by[..at] {
+                tets[e as usize].iter().for_each(|&v| seen[v as usize] = *tick);
+            }
+            let mut cut = Vec::new();
+            for &v in by[at..].iter().flat_map(|&e| &tets[e as usize]) {
+                if seen[v as usize] == *tick && front[v as usize] == u32::MAX {
+                    seen[v as usize] = *tick + 1;
+                    cut.push(v);
+                }
+            }
+            // (Off the middle it has to be fewer by as much.)
+            let cost = cut.len() * (10 + place.abs_diff(10));
+            if best.as_ref().is_none_or(|x| cost < x.0) {
+                best = Some((cost, by.clone(), at, cut));
             }
         }
-        if best.as_ref().is_none_or(|x| cut.len() < x.2.len()) {
-            best = Some((by, b, cut));
+    }
+    let (_, mut by, at, cut) = best.expect("three ways");
+    let b = by.split_off(at);
+    (by, b, cut)
+}
+
+/// The elements `of` in the lots that nodes `front` has not placed yet hold together, each in the
+/// order given: the stubs of a frame's tubes between cuts have nothing to do with each other.
+fn lots(tets: &[[u32; 10]], of: &[u32], front: &[u32], first: &mut [u32]) -> Vec<Vec<u32>> {
+    fn top(up: &mut [u32], mut i: u32) -> u32 {
+        while up[i as usize] != i {
+            up[i as usize] = up[up[i as usize] as usize];
+            i = up[i as usize];
+        }
+        i
+    }
+    let mut up: Vec<u32> = (0..of.len() as u32).collect();
+    for (i, &e) in of.iter().enumerate() {
+        for &v in tets[e as usize].iter().filter(|&&v| front[v as usize] == u32::MAX) {
+            let f = &mut first[v as usize];
+            if *f == u32::MAX {
+                *f = i as u32;
+            } else {
+                let (a, b) = (top(&mut up, *f), top(&mut up, i as u32));
+                up[a.max(b) as usize] = a.min(b);
+            }
         }
     }
-    best.expect("three ways")
+    of.iter().flat_map(|&e| &tets[e as usize]).for_each(|&v| first[v as usize] = u32::MAX);
+    let mut out: Vec<Vec<u32>> = Vec::new();
+    let mut at = vec![u32::MAX; of.len()];
+    for (i, &e) in of.iter().enumerate() {
+        let t = top(&mut up, i as u32) as usize;
+        if at[t] == u32::MAX {
+            at[t] = out.len() as u32;
+            out.push(Vec::new());
+        }
+        out[at[t] as usize].push(e);
+    }
+    out
 }
 
 impl Factor {
-    /// `at`: where each node is. `entries(put)`: gives every entry of one half of the matrix.
-    pub fn new(at: &dyn Fn(usize) -> [f64; 3], nodes: usize, tets: &[[u32; 10]], entries: &dyn Fn(&mut dyn FnMut(Entry))) -> Factor {
-        Factor::ending_in(&[], at, nodes, tets, entries).0
+    /// `None`: there is no memory for it, or it takes more than `most` products. `at`: where each
+    /// node is. `entries(put)`: gives every entry of one half of the matrix.
+    pub fn new(at: &dyn Fn(usize) -> [f64; 3], nodes: usize, tets: &[[u32; 10]], most: f64, entries: &dyn Fn(&mut dyn FnMut(Entry))) -> Option<Factor> {
+        Some(Factor::ending_in(&[], at, nodes, tets, most, entries)?.0)
     }
 
     /// The same with the nodes `last` worked out after all others: also what the rest of the
     /// matrix comes to as those see it (a full square by columns, its lower half good), before
     /// they are worked out. (Without `last`: nothing.)
     #[allow(clippy::type_complexity)]
-    pub fn ending_in(last: &[u32], at: &dyn Fn(usize) -> [f64; 3], nodes: usize, tets: &[[u32; 10]], entries: &dyn Fn(&mut dyn FnMut(Entry))) -> (Factor, Vec<f64>) {
+    pub fn ending_in(last: &[u32], at: &dyn Fn(usize) -> [f64; 3], nodes: usize, tets: &[[u32; 10]], most: f64, entries: &dyn Fn(&mut dyn FnMut(Entry))) -> Option<(Factor, Vec<f64>)> {
         let mid: Vec<[f64; 3]> = tets.iter().map(|t| std::array::from_fn(|k| t[..4].iter().map(|&v| at(v as usize)[k]).sum::<f64>())).collect();
         // From the whole down; each cut's own number, and its parent's.
         let mut front = vec![u32::MAX; nodes];
@@ -82,7 +127,15 @@ impl Factor {
             todo[0].1 = 0;
         }
         let (mut seen, mut tick) = (vec![0u32; nodes], 0);
+        let mut first = vec![u32::MAX; nodes];
         while let Some((of, parent)) = todo.pop() {
+            if of.len() > FEW {
+                let each = lots(tets, &of, &front, &mut first);
+                if each.len() > 1 {
+                    todo.extend(each.into_iter().map(|l| (l, parent)));
+                    continue;
+                }
+            }
             let me = cuts.len();
             let own = if of.len() <= FEW {
                 let mut own: Vec<u32> = of.iter().flat_map(|&e| tets[e as usize]).filter(|&v| front[v as usize] == u32::MAX).collect();
@@ -134,12 +187,38 @@ impl Factor {
                 below[up].push(k);
             }
         }
-        // Those of a height at once.
+        // What it takes: the numbers kept, and at the worst height what is left there and below it
+        // with the largest fronts being worked out, one to a thread.
+        let top = height.iter().copied().max().unwrap_or(0);
+        let work: f64 = fronts.iter().map(|f| { let (own, all) = (3.0 * f.own.len() as f64, 3.0 * (f.own.len() + f.rim.len()) as f64); own * (all * (all - own) + own * own / 3.0) }).sum();
+        if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
+            eprintln!("    outright: {:.1e} products, most {most:.1e}", work);
+        }
+        if work > most {
+            return None;
+        }
+        let (mut kept, mut at_once) = (0u64, vec![(0u64, Vec::new()); top + 1]);
+        for (f, &h) in fronts.iter().zip(&height) {
+            let (own, all) = (3 * f.own.len() as u64, 3 * (f.own.len() + f.rim.len()) as u64);
+            kept += 4 * own * all;
+            at_once[h].0 += 8 * (all - own) * (all - own);
+            at_once[h].1.push(8 * (all * all + (all - own) * (all - own)));
+        }
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let worst = (0..=top)
+            .map(|h| {
+                let mut each = at_once[h].1.clone();
+                each.sort_unstable_by_key(|x| std::cmp::Reverse(*x));
+                at_once[h].0 + if h > 0 { at_once[h - 1].0 } else { 0 } + each.iter().take(threads).sum::<u64>()
+            })
+            .max()
+            .unwrap_or(0);
         if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
             let mut large: Vec<(usize, usize)> = fronts.iter().map(|f| (3 * f.own.len(), 3 * f.rim.len())).collect();
             large.sort_unstable_by_key(|f| std::cmp::Reverse(f.0 + f.1));
-            eprintln!("    fronts (own, rim): {:?} of {}", &large[..large.len().min(6)], fronts.len());
+            eprintln!("    fronts (own, rim): {:?} of {}; {} MB kept, {} MB more at once", &large[..large.len().min(6)], fronts.len(), kept >> 20, worst >> 20);
         }
+        let _room = crate::budget::Room::of((kept + worst) / 8 * 9)?;
         let mut left: Vec<Option<Vec<f64>>> = vec![None; fronts.len()];
         let mut levels = Vec::new();
         let mut seen_by_last = Vec::new();
@@ -165,7 +244,7 @@ impl Factor {
                 left[k] = Some(rest);
             }
         }
-        (Factor { fronts, levels, end, nodes }, seen_by_last)
+        Some((Factor { fronts, levels, end, nodes }, seen_by_last))
     }
 
     /// What `b` comes to as the `last` nodes see it (in their order there).

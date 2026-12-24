@@ -764,7 +764,16 @@ fn answer(cx: &Cx, e: &Expr, text: String) -> CheckReport {
         (Ok(Answer::Measure(v, dim, how)), Some((op, rhs))) => {
             let shown = format!("{name} is {}{how}", shown(v, dim));
             match cx.ev.eval(rhs, None, false).and_then(|r| crate::expr::binary(op, Value::Num(v, Some(dim)), r, e.span)) {
-                Ok(Value::Bool(b)) => CheckReport { text, pass: Some(b), detail: shown, look: None },
+                Ok(Value::Bool(b)) => {
+                    // What it measures holds, of a part that would no longer be whole.
+                    if b && how.contains(studies::TEARS) {
+                        cx.diags.borrow_mut().push(
+                            Diag::warning("W0649", format!("`{text}` holds, but bent that far the material is stretched past what it takes even once: it cracks or stays bent, and what is worked out past that is not to be trusted"), e.span)
+                                .fix("thin or lengthen what bends, or round its root, until `check flex_strain(…)` is under what the material takes (the check's line says how much), or use a stretchier one"),
+                        );
+                    }
+                    CheckReport { text, pass: Some(b), detail: shown, look: None }
+                }
                 Ok(_) => CheckReport { text, pass: None, detail: "a check compares with <, <=, >, >= or ==".into(), look: None },
                 Err(_) => CheckReport { text, pass: None, detail: format!("{shown}; compare it with {dim}"), look: None },
             }

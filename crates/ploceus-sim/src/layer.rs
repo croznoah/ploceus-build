@@ -37,8 +37,9 @@ pub fn size_for(volume: f64, t: f64, n: usize) -> f64 {
 
 /// The sizes asked for, smaller at the rim's rounds: a fifth of the radius around holes and in
 /// notches, where stress gathers over about that much, and about as large as the facets where the
-/// rim is rounded off.
-fn sizes(size: &SizeGrid, layer: &Layer, pts: &[P3], side: &[[u32; 3]], lo: P3, hi: P3) -> SizeGrid {
+/// rim is rounded off. `wider`: that many times as large there, down to half the radius, for a
+/// sheet with more holes than its mesh may have elements for.
+fn sizes(size: &SizeGrid, wider: f64, layer: &Layer, pts: &[P3], side: &[[u32; 3]], lo: P3, hi: P3) -> SizeGrid {
     let ext = sub(hi, lo);
     let longest = ext[0].max(ext[1]).max(ext[2]);
     let most = size.vals.iter().copied().fold(0.0, f64::max);
@@ -70,7 +71,7 @@ fn sizes(size: &SizeGrid, layer: &Layer, pts: &[P3], side: &[[u32; 3]], lo: P3, 
             continue;
         }
         let radius = 0.5 * (l + m) / turn.abs();
-        let h = if turn < 0.0 { (radius / 5.0).max(0.3 * layer.t) } else { (1.5 * l.max(m)).max(0.75 * layer.t) };
+        let h = if turn < 0.0 { (radius / 5.0).max(0.3 * layer.t).max((wider * radius / 5.0).min(radius / 2.0)) } else { (1.5 * l.max(m)).max(0.75 * layer.t) };
         if h < most {
             fine.refine_ball(q, 0.5 * l.max(m), h);
         }
@@ -104,14 +105,23 @@ pub fn mesh(vertices: &[P3], triangles: &[[u32; 3]], layer: &Layer, size: &SizeG
     }
     let index = TriIndex::new(vertices, triangles);
     let (lo, hi) = crate::fea::bbox(vertices);
-    let size = sizes(size, layer, &pts, &side, lo, hi);
-    let mut skin = SurfMesh::new(pts, side);
-    skin.deadline = opts.deadline;
-    // (Slivers are off the plane they are in by rounding alone. Facets of a bend are 30 degrees apart.)
-    skin.level = 0.9986;
-    skin.flip_all();
-    skin.refine_creases(&size, opts.max_tets / 2);
-    skin.refine(&size, opts.max_tets / 2);
+    let made = |wider: f64| {
+        let size = sizes(size, wider, layer, &pts, &side, lo, hi);
+        let mut skin = SurfMesh::new(pts.clone(), side.clone());
+        skin.deadline = opts.deadline;
+        // (Slivers are off the plane they are in by rounding alone. Facets of a bend are 30 degrees apart.)
+        skin.level = 0.9986;
+        skin.flip_all();
+        skin.refine_creases(&size, opts.max_tets / 2);
+        skin.refine(&size, opts.max_tets / 2);
+        (size, skin)
+    };
+    let (mut size, mut skin) = made(1.0);
+    for wider in [1.6, 2.5] {
+        if 3 * skin.tris.len() > opts.max_tets && opts.deadline.is_none_or(|d| std::time::Instant::now() < d) {
+            (size, skin) = made(wider);
+        }
+    }
     if opts.deadline.is_some_and(|d| std::time::Instant::now() > d) {
         return Err(MeshError::Budget { stage: "refining the sheet's skin", missing: 0, at: None });
     }

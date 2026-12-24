@@ -1,0 +1,37 @@
+design general_arrangement "Compressor cart: weld-up, where each piece goes"
+
+// Sizes are copied from design.weave: change them in both.
+param len = 500 in 400..900            // frame length, x
+param wid = 400 in 300..700            // frame width, y
+param handle_h = 900 in 800..1100      // floor to the top of the handle
+param tube_w = 30 in 25..40
+param tube_t = 2 in 1.5..3
+param castor_h = 100 in 70..160        // floor to the top of the castor plate: measure yours
+param foot_x = 250 in 120..380         // compressor feet, middle to middle along the cart
+param pad_t = 10 in 8..12
+param inset = 6 in 5..10               // pad set back from the frame edge: room for its weld
+
+let z0 = castor_h + pad_t              // underside of the frame
+let z1 = z0 + tube_w                   // top of the frame
+let up_l = handle_h - tube_w - z1
+let cross_l = wid - 2*tube_w
+let ro = 2*tube_t
+let px = len/2 - inset - 40            // castor middles
+let py = wid/2 - inset - 30
+let ex = len/2 - tube_w/2
+let ey = wid/2 - tube_w/2
+let pads = [[-px, -py], [-px, py], [px, -py], [px, py]]
+let bars = [-ex, -foot_x/2, foot_x/2, ex]
+
+// Tubes are drawn solid to keep the sheet clear; this density gives the true weight of the hollow frame, 8.5 kg.
+material s235_tube from s235 { density: 2.14 g/cm3 }
+
+part weldment material s235_tube {
+  rail_a = box(len, tube_w, h: tube_w) at {x: 0, y: -ey, z: z0}
+  rail_b = add box(len, tube_w, h: tube_w) at {x: 0, y: ey, z: z0}
+  cross = add box(tube_w, cross_l, h: tube_w) at [for x in bars: {x: x, y: 0, z: z0}]
+  uprights = add box(tube_w, tube_w, h: up_l) at [{x: -ex, y: -ey, z: z1}, {x: -ex, y: ey, z: z1}]
+  handle = add box(tube_w, wid, h: tube_w) at {x: -ex, y: 0, z: handle_h - tube_w}
+  pads_ = add box(80, 60, h: pad_t) at [for p in pads: {x: p[1], y: p[2], z: castor_h}]
+}
+accept W0670 weldment "drawn solid for the drawing only; the real tubes are hollow"

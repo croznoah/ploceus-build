@@ -1,0 +1,19 @@
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0101 , (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected the end of this load line, found `,`
+  --> design.weave:55:46
+   |  loadcase resting { load 2 kg on pad1.body.top, pad2.body.top, pad3.body.top, pad4.body.top }
+   |                                               ^
+   = fix: one line loads one face: write a `load` line for each, with its share of the load
+end: 1 error, 0 warnings; first error[E0101] ,; fix: one line loads one face: write a `load` line for each, with its share of the load; all of them, with fixes, under `problems` above
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0101] expected the end of this load line, found `,`
+  --> design.weave:55:46
+   |  loadcase resting { load 2 kg on pad1.body.top, pad2.body.top, pad3.body.top, pad4.body.top }
+   |                                               ^
+   = fix: one line loads one face: write a `load` line for each, with its share of the load
+nothing to render

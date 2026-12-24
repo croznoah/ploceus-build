@@ -272,6 +272,38 @@ impl FacePatch {
         self
     }
 
+    /// Several as one (a face named twice counts once).
+    fn joined(all: Vec<FacePatch>) -> FacePatch {
+        let mut p = FacePatch::default();
+        let (mut c, mut n) = (Vec3::ZERO, Vec3::ZERO);
+        let mut seen = std::collections::HashSet::new();
+        for q in all {
+            let fresh: Vec<usize> = (0..q.triangles.len()).filter(|&i| seen.insert(corner_bits(&q.triangles[i]))).collect();
+            if fresh.is_empty() {
+                continue;
+            }
+            // (Its middle as worked out exactly, when all of it counts.)
+            let whole = fresh.len() == q.triangles.len();
+            let area: f64 = if whole { q.area } else { fresh.iter().map(|&i| q.areas[i]).sum() };
+            c = c + if whole { q.centroid * q.area } else { fresh.iter().fold(Vec3::ZERO, |s, &i| s + (q.triangles[i][0] + q.triangles[i][1] + q.triangles[i][2]) * (q.areas[i] / 3.0)) };
+            p.area += area;
+            for i in fresh {
+                n = n + q.normals[i] * q.areas[i];
+                p.triangles.push(q.triangles[i]);
+                p.normals.push(q.normals[i]);
+                p.face_of.push(q.face_of[i]);
+                p.areas.push(q.areas[i]);
+            }
+            p.names.extend(q.names);
+            p.within = q.within;
+        }
+        if p.area > 0.0 {
+            p.centroid = c * (1.0 / p.area);
+            p.normal = if n.length() > 1e-6 * p.area { n.normalized() } else { Vec3::ZERO };
+        }
+        p
+    }
+
     fn from_mesh(m: &Mesh, keep: impl Fn(usize) -> bool, names: Vec<String>) -> FacePatch {
         let mut p = FacePatch { names, ..FacePatch::default() };
         let mut c = Vec3::ZERO;
@@ -730,6 +762,26 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
                 );
             }
         }
+        // Pushed as hard one way as the other at one place: nothing is left of either.
+        for (i, a) in case.loads.iter().enumerate() {
+            for b in &case.loads[i + 1..] {
+                if a.kind != LoadKind::Force || b.kind != LoadKind::Force || a.part != b.part || a.moved.or(b.moved).is_some() || a.direction.dot(b.direction) > -0.999 || (a.magnitude - b.magnitude).abs() > 0.1 * a.magnitude.max(b.magnitude) {
+                    continue;
+                }
+                let corners = |f: &FacePatch| f.triangles.iter().map(corner_bits).collect::<std::collections::HashSet<_>>();
+                let one_place = match (&a.faces, &b.faces) {
+                    (Some(f), Some(g)) if a.spread && b.spread => corners(f) == corners(g),
+                    _ if !a.spread && !b.spread => (a.point - b.point).length() < 0.5,
+                    _ => false,
+                };
+                if one_place && !diags.iter().any(|d: &Diag| d.code == "W0648" && d.span == b.span) {
+                    diags.push(
+                        Diag::warning("W0648", format!("in case `{name}`, `{}` and `{}` push the same place opposite ways: they cancel, so the part is solved as if neither were there", a.text, b.text), b.span)
+                            .fix("if they come one at a time, give each a case of its own: `loadcase left { … }`, `loadcase right { … }`; if they pull the part apart or squeeze it, put each on the face it acts on"),
+                    );
+                }
+            }
+        }
         out.push(case);
     }
     (out, diags)
@@ -903,7 +955,25 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                     return Err(vec![Diag::error("E0640", format!("`{kind}` needs where it acts"), l.kind.span).fix(format!("e.g. `{ex}`"))]);
                 }
             };
-            let spot = r.spot(target);
+            let spot = match &target.kind {
+                ExprKind::List(v) if spread => {
+                    let (mut part, mut all) = (None, Vec::new());
+                    for e in v {
+                        match r.spot(e).map_err(err1)? {
+                            Spot::Faces(i, _) if part.is_some_and(|p| p != i) => {
+                                return Err(vec![Diag::error("E0641", format!("one `{kind}` line loads one part, and these faces are of two"), e.span).fix("write a line for each part, with its share of the load")]);
+                            }
+                            Spot::Faces(i, f) => {
+                                part = Some(i);
+                                all.push(f);
+                            }
+                            Spot::Point(..) => return Err(vec![Diag::error("E0641", "several places on one line are faces, not points", e.span).fix("name faces, or write a line for each point, with its share of the load")]),
+                        }
+                    }
+                    Ok(Spot::Faces(part.expect("the parser gives two or more"), FacePatch::joined(all)))
+                }
+                _ => r.spot(target),
+            };
             r.only = None;
             let spot = spot.map_err(err1)?;
             let (part, point, faces) = match spot {
@@ -929,6 +999,12 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                 }
             };
             let normal = faces.as_ref().map(|f| f.normal).filter(|n| n.length() > 0.5);
+            // (Several faces that look different ways have no one way into them.)
+            let apart = matches!(target.kind, ExprKind::List(_)) && faces.as_ref().is_some_and(|f| f.normals.iter().any(|n| n.dot(f.normal) < 0.999));
+            if kind != "pressure" && given.is_none() && !is_mass && apart {
+                let ask = if kind == "torque" { "`around +z` (or another axis)" } else { "`toward -z` (or another direction)" };
+                return Err(vec![Diag::error("E0642", "these faces look different ways, so which way does it push?", target.span).fix(format!("add {ask} after them, or write a line for each with its share"))]);
+            }
             let direction = match (kind, given) {
                 (_, Some(d)) => d,
                 // A pressure pushes into the faces; its mean direction is for the digest.
@@ -962,7 +1038,7 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                     v => return Err(vec![Diag::error("E0640", format!("`height` takes how far the middle of the weight is from the face, got {}", v.describe()), e.span).fix("e.g. `load 1.2 kg on deck.top height 35 mm`")]),
                 },
             };
-            let load = Load { kind, part: r.ev.parts[part].name.clone(), what: crate::expr::render(target), point, faces, spread, direction, magnitude: mag, moved, bare, weight: is_mass, high, of_height: false, text, span: l.span };
+            let load = Load { kind, part: r.ev.parts[part].name.clone(), what: match &target.kind { ExprKind::List(v) if spread => v.iter().map(crate::expr::render).collect::<Vec<_>>().join(" and "), _ => crate::expr::render(target) }, point, faces, spread, direction, magnitude: mag, moved, bare, weight: is_mass, high, of_height: false, text, span: l.span };
             // Off to one side of where it sits (on a wall) it twists that too.
             let twist = high.cross(direction * mag);
             let more = (twist.length() > 1e-6 * mag).then(|| Load { kind: LoadKind::Torque, direction: twist.normalized(), magnitude: twist.length(), weight: false, high: Vec3::ZERO, of_height: true, ..load.clone() });
@@ -994,7 +1070,9 @@ pub fn digest_lines(m: &crate::Model) -> String {
                     let how = l.moved.map_or(String::new(), |d| if c.refused.is_some() { format!(" (to push it {} mm: not worked out)", trim(d)) } else { format!(" (what pushing it {} mm takes)", trim(d)) });
                     let twist = l.high.cross(l.resultant()).length();
                     let high = if l.high == Vec3::ZERO { String::new() } else { format!(", its middle {} mm off that{}", trim((l.high.length() * 100.0).round() / 100.0), if twist > 1e-6 * l.magnitude { format!(", which twists it with {}", show(twist, Dim::TORQUE)) } else { String::new() }) };
-                    format!("force {}{how} {on} toward {} on `{}`{high}", show(l.magnitude, Dim::FORCE), dir_text(l.direction), l.part)
+                    // (Glue and friction do that; a thing that sits on the face does not.)
+                    let drags = if l.spread && !l.weight && l.faces.as_ref().is_some_and(|f| f.normal.length() > 0.5 && f.normal.dot(l.direction).abs() < 0.05) { ", along the face: it drags on it and does not push into it" } else { "" };
+                    format!("force {}{how} {on} toward {} on `{}`{high}{drags}", show(l.magnitude, Dim::FORCE), dir_text(l.direction), l.part)
                 }
                 LoadKind::Pressure => {
                     let r = l.resultant();

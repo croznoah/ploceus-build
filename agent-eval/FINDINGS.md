@@ -1000,3 +1000,20 @@ What it turned up, now fixed (`round_twelve.rs`, `thin_sheet.rs`, `thermal.rs`, 
 - Hidden: a collision with a rigid part was folded into the note about a soft one.
 
 Left: a duct of lofted walls has no strength answer, only a bound; the message for a build cut short does not name the check it was at; weld beads are not drawn; `fixed` on the wall of a folded tray holds only its edge faces.
+
+## Agent round r13 (agent-r13, Opus 5.6 medium, 2026-12-24): 14/14 pass
+
+New prompts from a glass marker to a welded jig cart and a gear clock; judged by eye, every designer interviewed. Mean 258 s, median 256 s, slowest 557 s, $12.55 ($0.90 each). The designs were longer than in r12 (163 s), and more of the time went to strength answers that did not come or changed.
+
+What it turned up, now fixed (`round_thirteen.rs`):
+
+- Wrong pass: two equal loads against each other on one face cancel, and the check held with nothing on the part (now W0648). A bend past what the material takes once also passed (W0649).
+- Unsteady: the same part read 2.47, then 1.97, as a quick run had more or less time by how busy the machine was. How long it may take no longer hangs on that.
+- No answer: a welded frame of 13 tubes (over 12 parts was refused, and it ran out of time). Its tubes are now one layer of elements, and thin joined parts are worked out at once instead of step by step: 7 s, all checks answered. For a welded tee the peak was 86 MPa where a fine solid mesh gives 188; it is 177 now.
+- Ended by the system: two `fine: true` runs asked for more than the 4 GB an agent's shell has. The solver now asks what it may have first, and waits or takes the slower way.
+- Could not be written: a loop with two counters, one load on several faces, named sides in `datum`, `tolerance` and `finish`, `h:` on an outline of one's own.
+- Wrong shape: a plate tilted in the air came out thicker than written.
+- False warnings: set screws and threaded rods longer than their hole, a lock nut in its own trap, `made:` advice for a grade already used, infill on steel, swept tubes that "cannot be welded".
+- Strength results name the faces at the peak.
+
+Left: a strength answer for a whole clock case with its gears (some 200,000 elements); the peak next to a face that is held is too high, and only said to be there; a quick answer for thin trays is about 15% low against a fine one; tubes bent on a sweep do not weld; a cut list and an assembly drawing for frames; glued halves; a tolerance on a slot; a point part way along a body.

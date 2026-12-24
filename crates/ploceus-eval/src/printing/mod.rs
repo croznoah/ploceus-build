@@ -590,7 +590,7 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
             let over = pick(&|k| matches!(k, Kind::Overhang { .. } | Kind::Ledge { .. }));
             let long = pick(&|k| matches!(k, Kind::Bridge { .. }));
             let holes = pick(&|k| matches!(k, Kind::Hole { .. }));
-            let list = |v: &[&analyse::Issue]| v.iter().take(3).map(|i| issue_text(i, &s)).collect::<Vec<_>>().join("; ");
+            let list = |v: &[&analyse::Issue]| v.iter().take(3).map(|i| issue_text(i, &s)).collect::<Vec<_>>().join("; ") + &if v.len() > 3 { format!("; and {} more", v.len() - 3) } else { String::new() };
             if !islands.is_empty() {
                 diags.push(
                     Diag::warning("W0750", format!("`{}` lying on its {} side has {} that {} in mid-air and {} without support: {}", pp.part, pp.side, if islands.len() == 1 { "an island".to_string() } else { format!("{} islands", islands.len()) }, if islands.len() == 1 { "starts" } else { "start" }, if islands.len() == 1 { "fails" } else { "fail" }, list(&islands)), span)

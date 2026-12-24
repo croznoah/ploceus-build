@@ -1,0 +1,157 @@
+ploceus: fine FEA of `wheel` in case grab gave no result (3.1 s)
+water_wheel: Creek water wheel that winds up a little bucket
+built in 3556 ms, 7 parts, 1 error, 3 warnings; 1 of 14 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0574 cord.bail, W0520 axle, W0751 bucket, W0570 axle (each with its fix under `problems` at the end)
+
+part wheel (PETG, printed): 76 x 250 x 250 mm (x -38..38, y -125..125, z 35..285), 322,213 mm³, 75 faces, 6 holes or loops through
+  (7 features built; --detail wheel lists them)
+
+part axle (PETG, printed): 161 x 24 x 16.5 mm (x -64..97, y -12..12, z 155.5..172), 18,142.8 mm³, 9 faces, 1 hole or loop through
+  (5 more features built; --detail axle lists them)
+
+part stand_a (PETG, printed): 18 x 88 x 272 mm (x -57..-39, y -44..44, z -95..177), 118,764 mm³, 34 faces, 1 hole or loop through
+  (5 features built; --detail stand_a lists them)
+
+part stand_b (PETG, printed): 18 x 88 x 272 mm (x 39..57, y -44..44, z -95..177), 118,233 mm³, 33 faces, 2 holes or loops through
+  (5 features built; --detail stand_b lists them)
+
+part spool (PETG, printed): 40 x 40 x 40 mm (x 58..98, y -20..20, z 140..180), 16,655.8 mm³, 18 faces, 5 holes or loops through
+  (7 features built; --detail spool lists them)
+
+part bucket (PETG): 48 x 48 x 58 mm (x 64..112, y -33.7..14.3, z 30..88), 15,859.3 mm³, 35 faces, keeps 54.5 ml of water standing after a rinse (46 mm deep), 2 holes or loops through
+  (6 more features built; --detail bucket lists them)
+
+part cord (reference): 1.4 x 1.4 x 58 mm (x 87.3..88.7, y -10.4..-9, z 102..160), 89.3 mm³, 3 faces
+  bail  sweep circle d1.4 along path of 3 points  FAILED (see problems)
+  (1 more feature built; --detail cord lists them)
+
+checks
+  pass  safety_factor(stand_b) >= 2  (safety_factor(stand_b) is 5.01 (against PETG yield 45 MPa in the peak's direction; peak 8.97 MPa at (45, -24, 17.7)) in case sideways [FEA: 7,510 quadratic tets, 274 ms; it is not a clean beam, plate or pressure vessel (it is held in 2 places that are not one … [more: --detail all]
+  skip  safety_factor(wheel) >= 2  (it is not a clean beam, plate or pressure vessel (`wheel.bore` faces several ways: a beam needs a flat end); and FEA did not run: FEA of `wheel` did not finish within its budget (5 s: meshing failed: ran out of time placing the inside points); a larger radius there (wider facets), or a chamfer, meshes far coarser; hand formulas only say it is at most 2.57 (the section through (4.2, 0, 277.4) (2.4 x 69.2 mm, 166 mm²) carries all the load past it to the supports: 3.31 MPa at (38, -1.2, 270) by beam bending, so its peak stress is at least that (safety factor at most 12.9); the 2.4 mm wall pushed at (26, 1.2, 280) bends there to about 16.6 MPa, as a plate), so its strength is not proven)  [C0303]
+  pass  safety_factor(spool) >= 2  (safety_factor(spool) is 337 (against PETG yield 43.6 MPa in the peak's direction; peak 0.129 MPa at (98, -5.1, 156.4)) in case tug [FEA: 13,965 quadratic tets, 1342 ms; it is not a clean beam, plate or pressure vessel (`spool.bore` faces several ways: a beam … [more: --detail all]
+  pass  single_solid(wheel)  [C0101]
+  pass  single_solid(spool)  [C0101]
+  pass  single_solid(bucket)  [C0101]
+  pass  single_solid(stand_a)  [C0101]
+  pass  min_wall(wheel) >= 1.6  (min_wall(wheel) is 2.4 mm, between `blades.bottom[3]` and `blades.top[3]` near (10.1, -88.4, 188.7))  [C0201]
+  FAIL  min_wall(bucket) >= 1.6  (min_wall(bucket) is 1.32 mm, between `ears.side(+y)[2]` and `inside.side` near (88.3, 12.9, 79.8))  [C0201]
+  pass  water_held(bucket) >= 45 ml  (water_held(bucket) is 54484 mm³ (54.5 ml), up to 46 mm deep, within x 66.3..109.5, y -31.1..11.7, z 32..78)  [C0211]
+  pass  gap(wheel, stand_b) >= 0.8  (gap(wheel, stand_b) is 1 mm at the closest, near (38.5, 12, 160), between `wheel.hub` and `stand_b.boss`)  [C0202]
+  pass  gap(bucket, stand_b) >= 4  (gap(bucket, stand_b) is 7.02 mm at the closest, near (60.5, -10.7, 78), between `bucket.cup` and `stand_b.legs`)  [C0202]
+  pass  bottom(wheel) >= 20  (bottom(wheel) is 35 mm)  [C0208]
+  pass  fits_bed(wheel, stand_a, axle, spool, bucket, bed: size(256, 256, 256))  [C0102]
+note[N0311] mechanism: driven by `axle` from -177.2° to 236.27°; `bucket` ranges -30 mm to 40 mm; `bucket` follows it at 0.169 times its motion (the same way round)
+note[N0300] motion: `axle` hinge about +x through (0, 0, 160), -177.203..236.271°: see W0570
+note[N0102] stands on the table (z -95) on: `stand_a.legs` within x -57..-45, y -26..26; `stand_b.legs` within x 45..57, y -26..26
+note[N0201] hardware: 1x M3x25 socket at `spool.pin`: 25 mm long from under the head; bites into nothing in the design, its tip 5 mm out past the far side of the 20 mm stack it passes through
+note[N0202] bill of materials: make wheel (409.2 g PETG, 322.2 cm³), axle (23 g PETG, 18.1 cm³), stand_a (150.8 g PETG, 118.8 cm³), stand_b (150.2 g PETG, … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `axle`: 2 (2 along x [x -58..96, y -4, z 155.5] [x -58..96, y 4, z 155.5])
+note[N0111] sharp outside edges running into the rounds on `bucket`: 12 (8 along z within [x 83..93, y -33..13.6, z 78..85]; 4 along x [x 86..90, y -33, z 88] … [more: --detail N0111]
+note[N0110] gaps between parts: `wheel` to `axle` 0.24 mm at the closest, near (-37.1, -4.1, 164.6); `wheel` to `stand_a` 1 mm at the closest, near (-38.5, 12, … [more: --detail N0110]
+note[N0604] print: `wheel` lies on its -x side (`print: -x`): 250 x 250 x 76 mm, 33182.7 mm² on the bed; needs no support; the load paths from `wheel.bore`, `wheel.key` to `…` run along the layers (the strong way)
+note[N0604] print: `axle` lies on its -z side (`print: -z`): 161 x 24 x 16.5 mm, 1346.9 mm² on the bed; needs no support
+note[N0604] print: `stand_a` lies on its -x side (`print: -x`): 88 x 272 x 18 mm, 9692.5 mm² on the bed; needs no support; bridges `bore.floor` 12.9 mm (within the 15 mm it spans)
+note[N0604] print: `stand_b` lies on its +x side (`print: +x`): 88 x 272 x 18 mm, 9692.5 mm² on the bed; needs no support; the load paths from … [more: --detail N0604]
+note[N0604] print: `spool` lies on its +x side (`print: +x`): 40 x 40 x 40 mm, 1134.3 mm² on the bed; needs no support; the load path from `spool.key` to … [more: --detail N0604]
+note[N0604] print: `bucket` lies on its -z side as modelled: 48 x 48 x 58 mm, 1130.3 mm² on the bed; needs support under 1 face (29.7 mm²): `inside.top` a flat … [more: --detail N0604]
+note[N0602] material: `wheel` PETG 409.2 g solid, about 409.2 g printed, 133.96 m of filament; `axle` PETG 23 g solid, about 23 g printed, 7.54 m of filament; … [more: --detail N0602]
+note[N0603] plates: the parts take 4 plates of the 256 x 256 x 256 mm bed, each in its print pose (plate 1: `wheel`; plate 2: `stand_a`; plate 3: `stand_b`; … [more: --detail N0603]
+note[N0600] structural: `stand_b` case lean, FEA: 7,510 quadratic tets, 717 ms: deflection 0.36 mm at (57, 0.5, 177) toward (-0.001, 0.997, -0.083); stress … [more: --detail N0600]
+note[N0600] structural: `stand_b` case sideways, FEA: 7,510 quadratic tets, 274 ms: deflection 4.92 mm at (57, 0.5, 177) toward (0.999, -0.002, -0.049); stress … [more: --detail N0600]
+note[N0600] structural: `wheel` case grab: not a clean beam, plate or pressure vessel (`wheel.bore` faces several ways: a beam needs a flat end), so no fast … [more: --detail N0600]
+note[N0600] structural: `spool` case tug, FEA: 13,965 quadratic tets, 1342 ms: deflection 0.000935 mm at (98, 20, 160) toward (0.009, -0.002, -1); stress 0.129 … [more: --detail N0600]
+note[N0702] water: `bucket` fills with up to 54.48 ml in 1 basin(s), 54.48 ml stays after draining: basin 1 on `bucket.inside.bottom`: 54.48 ml, 46 mm deep, … [more: --detail N0702]
+note[N0703] balance: `axle` with `wheel`, `spool` (453.405 g) runs true: its centre of mass is on its axis, inertia 2889823 g·mm² about it
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 256 x 256 x 256 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case lean: 1 load, 12 supports; the loads add up to 60 N toward +y
+    force 60 N over stand_b.eye (775.3 mm², 1 face) toward +y on `stand_b`
+    fixed stand_a.legs.side(6) on `stand_a` (26.6 mm², 1 face, facing -z)
+    fixed stand_a.legs.side(8) on `stand_a` (336 mm², 1 face, facing -z)
+    fixed stand_a.legs.side(10) on `stand_a` (26.6 mm², 1 face, facing -z)
+    fixed stand_a.legs.side(12) on `stand_a` (96 mm², 1 face, facing -z)
+    fixed stand_b.legs.side(6) on `stand_b` (26.6 mm², 1 face, facing -z)
+    fixed stand_b.legs.side(8) on `stand_b` (336 mm², 1 face, facing -z)
+    fixed stand_b.legs.side(10) on `stand_b` (26.6 mm², 1 face, facing -z)
+    fixed stand_b.legs.side(12) on `stand_b` (96 mm², 1 face, facing -z)
+    fixed wheel.bore on `wheel` (2,312.4 mm², 1 face, facing -z)
+    fixed wheel.key on `wheel` (617.4 mm², 1 face, facing +z)
+    fixed spool.bore on `spool` (1,207.9 mm², 1 face, facing -z)
+    fixed spool.key on `spool` (315.9 mm², 1 face, facing +z)
+  case sideways: 1 load, 12 supports; the loads add up to 30 N toward +x
+    force 30 N over stand_b.eye (775.3 mm², 1 face) toward +x on `stand_b`
+    fixed stand_a.legs.side(6) on `stand_a` (26.6 mm², 1 face, facing -z)
+    fixed stand_a.legs.side(8) on `stand_a` (336 mm², 1 face, facing -z)
+    fixed stand_a.legs.side(10) on `stand_a` (26.6 mm², 1 face, facing -z)
+    fixed stand_a.legs.side(12) on `stand_a` (96 mm², 1 face, facing -z)
+    fixed stand_b.legs.side(6) on `stand_b` (26.6 mm², 1 face, facing -z)
+    fixed stand_b.legs.side(8) on `stand_b` (336 mm², 1 face, facing -z)
+    fixed stand_b.legs.side(10) on `stand_b` (26.6 mm², 1 face, facing -z)
+    fixed stand_b.legs.side(12) on `stand_b` (96 mm², 1 face, facing -z)
+    fixed wheel.bore on `wheel` (2,312.4 mm², 1 face, facing -z)
+    fixed wheel.key on `wheel` (617.4 mm², 1 face, facing +z)
+    fixed spool.bore on `spool` (1,207.9 mm², 1 face, facing -z)
+    fixed spool.key on `spool` (315.9 mm², 1 face, facing +z)
+  case grab: 1 load, 12 supports; the loads add up to 30 N toward -y
+    force 30 N at (26, 1.2, 280) toward -y on `wheel`
+    fixed stand_a.legs.side(6) on `stand_a` (26.6 mm², 1 face, facing -z)
+    fixed stand_a.legs.side(8) on `stand_a` (336 mm², 1 face, facing -z)
+    fixed stand_a.legs.side(10) on `stand_a` (26.6 mm², 1 face, facing -z)
+    fixed stand_a.legs.side(12) on `stand_a` (96 mm², 1 face, facing -z)
+    fixed stand_b.legs.side(6) on `stand_b` (26.6 mm², 1 face, facing -z)
+    fixed stand_b.legs.side(8) on `stand_b` (336 mm², 1 face, facing -z)
+    fixed stand_b.legs.side(10) on `stand_b` (26.6 mm², 1 face, facing -z)
+    fixed stand_b.legs.side(12) on `stand_b` (96 mm², 1 face, facing -z)
+    fixed wheel.bore on `wheel` (2,312.4 mm², 1 face, facing -z)
+    fixed wheel.key on `wheel` (617.4 mm², 1 face, facing +z)
+    fixed spool.bore on `spool` (1,207.9 mm², 1 face, facing -z)
+    fixed spool.key on `spool` (315.9 mm², 1 face, facing +z)
+  case tug: 1 load, 12 supports; the loads add up to 30 N toward -z
+    force 30 N over spool.body (5,735.8 mm², 7 faces) toward -z on `spool`
+    fixed stand_a.legs.side(6) on `stand_a` (26.6 mm², 1 face, facing -z)
+    fixed stand_a.legs.side(8) on `stand_a` (336 mm², 1 face, facing -z)
+    fixed stand_a.legs.side(10) on `stand_a` (26.6 mm², 1 face, facing -z)
+    fixed stand_a.legs.side(12) on `stand_a` (96 mm², 1 face, facing -z)
+    fixed stand_b.legs.side(6) on `stand_b` (26.6 mm², 1 face, facing -z)
+    fixed stand_b.legs.side(8) on `stand_b` (336 mm², 1 face, facing -z)
+    fixed stand_b.legs.side(10) on `stand_b` (26.6 mm², 1 face, facing -z)
+    fixed stand_b.legs.side(12) on `stand_b` (96 mm², 1 face, facing -z)
+    fixed wheel.bore on `wheel` (2,312.4 mm², 1 face, facing -z)
+    fixed wheel.key on `wheel` (617.4 mm², 1 face, facing +z)
+    fixed spool.bore on `spool` (1,207.9 mm², 1 face, facing -z)
+    fixed spool.key on `spool` (315.9 mm², 1 face, facing +z)
+
+problems
+error[E0574] cord.bail: the path has a sharp corner at point 2: give it a radius ([x, y, z, r] or `r:` for all corners)
+  --> design.weave:83:3
+   |  bail = add sweep(circle(d: 1.4), along: path([cord_x, cord_y - 25, bz + 53], [cord_x, cord_y, bz + 72], [cord_x, cord_y + 25, bz + 53])) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: e.g. path([0, 0, 0], [0, 0, 20], [30, 0, 20], r: 6): corners rounded at radius 6, larger than the outline's reach
+warning[W0520] parts `axle` and `stand_a` overlap: 419.751 mm³ of both, within x -43..-39, y -6..6, z 155.5..166
+  --> design.weave:46:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0751] bucket: `bucket` lying on its -z side needs support under 29.7 mm²: `inside.top` a flat underside sticking out 1.7 mm over nothing (held at one end only, so it is no bridge), 29.7 mm² at [x 83..93, y -31.7..12.3, z 80] (`inside.top` faces -z)
+  --> design.weave:72:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0570] axle: `axle` runs into `stand_a` over its whole -177.203..236.271° (419.75 mm³ at most): `axle.rod`, `axle.level` against `stand_a.boss` within [x -43..-39, y -5.96..5.94, z 154.01..164.69]; not a snap: they are in contact over the whole range, never free on either side of a catch
+  --> design.weave:87:3
+   = fix: if `stand_a` is fixed to `axle` (screwed to it, sitting in it) and moves with it, say so in the assembly: `stand_a with axle`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+summarised: the full digest is 21080 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 3 warnings; 1 of 14 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0574] cord.bail; fix: e.g. path([0, 0, 0], [0, 0, 20], [30, 0, 20], r: 6): corners rounded at radius 6, larger than the outline's reach; all of them, with fixes, under `problems` above
+ploceus: fine FEA of `wheel` in case grab gave no result (7 s)
+ploceus: fine FEA of `wheel` in case grab gave no result (13 s)
+water_wheel: Creek water wheel that winds up a little bucket
+built in 13597 ms, 7 parts, 1 error, 3 warnings; 1 of 14 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  min_wall(bucket) >= 1.6  (min_wall(bucket) is 1.32 mm, between `ears.side(+y)[2]` and `inside.side` near (88.3, 12.9, 79.8))  [C0201]
+error[E0574] cord.bail: the path has a sharp corner at point 2: give it a radius ([x, y, z, r] or `r:` for all corners)
+  --> design.weave:83:3
+   |  bail = add sweep(circle(d: 1.4), along: path([cord_x, cord_y - 25, bz + 53], [cord_x, cord_y, bz + 72], [cord_x, cord_y + 25, bz + 53])) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: e.g. path([0, 0, 0], [0, 0, 20], [30, 0, 20], r: 6): corners rounded at radius 6, larger than the outline's reach
+warning[W0520] parts `axle` and `stand_a` overlap: 419.751 mm³ of both, within x -43..-39, y -6..6, z 155.5..166
+warning[W0751] bucket: `bucket` lying on its -z side needs support under 29.7 mm²: `inside.top` a flat underside sticking out 1.7 mm over nothing (held at one end only, so it is no bridge), 29.7 mm² at [x 83..93, y -31.7..12.3, z 80] (`inside.top` faces -z)
+warning[W0570] axle: `axle` runs into `stand_a` over its whole -177.203..236.271° (419.75 mm³ at most): `axle.rod`, `axle.level` against `stand_a.boss` within [x -43..-39, y -5.96..5.94, z 154.01..164.69]; not a snap: they are in contact over the whole range, never free on either side of a catch
+wrote a.png (4 views, drawn on the CPU in 127 ms)

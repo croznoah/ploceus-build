@@ -64,6 +64,8 @@ A face keeps its name when later features trim it or merge it with a flush neigh
 | E0640–E0643, W0640 | a load line with the wrong kind of amount (a pressure in `load`), a face the part does not have left, a point far from every part, a direction that is not one, a load case named twice (or `main`, the name of the lines outside any `loadcase`), two `gravity` lines in one case; loads with nothing `fixed` | follow the fix line; faces are named as anywhere else, and the error says which way each points |
 | E0644, W0644 | `cycles` that is not a count or `for` that is not a time on a load line; a sharp inside corner where a loaded part's section steps, raising the stress by Kt | `cycles: 10000`, `for: 1 year`; add the fillet line the fix gives as the part's last line |
 | W0647 | a load on the faces that are `fixed`: it goes straight into what holds the part | hold it where it is screwed or clamped, load the face that is pushed on |
+| W0648 | two loads of one case on the same face pull against each other: together they do nothing | put each on its own side, or in a `loadcase` of its own |
+| W0649 | a bending check holds, though the material is stretched past what it takes even once | a longer or thinner arm, less travel, or a material that stretches further |
 | E0505 | `pocket` without `on` | pockets are cut into a face |
 | E0507 | cut without depth | add `depth:`, `through` or `through wall` |
 | E0509 | add without height | add `h:` or `up_to <face>` |

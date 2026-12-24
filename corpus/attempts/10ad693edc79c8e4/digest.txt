@@ -1,0 +1,107 @@
+
+real	0m0.171s
+user	0m0.749s
+sys	0m0.125s
+2:built in 140 ms, 18 parts, 12 errors, 2 warnings; 2 checks pass, 6 not run
+3:partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+4:problems: E0645 cross1, E0645 upright1, E0645 handle, E0645 pad1, E0645 pad2, E0645 pad3 and 3 more (each with its fix under `problems` at the end)
+50:checks
+62:note[N0640] let go: only the first 4 parts held up by others are let go each build; not checked whether `upright1`, `upright2`, `handle` stay on (check one with `check moves(part, load: …)`)
+64:note[N0201] hardware: 4x M8 spring washer (not placed: add `at part.holes` to check it against the holes it goes in)
+66:note[N0201] hardware: 4x M8 spring washer (not placed: add `at part.holes` to check it against the holes it goes in)
+68:note[N0201] hardware: 4x M8 spring washer (not placed: add `at part.holes` to check it against the holes it goes in)
+70:note[N0201] hardware: 4x M8 spring washer (not placed: add `at part.holes` to check it against the holes it goes in)
+71:note[N0201] hardware: 6x plastic end cap for 30x30x2 square tube (not placed: add `at part.holes` to check it against the holes it goes in)
+80:note[N0705] simulations: 4 checks simulated after the build (0 pass, 0 fail), not answered: `assembly_safety(handle, case: push) >= 2`, … [more: --detail N0705]
+82:loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+97:problems
+161:warning[W0740] `cross3` is loaded in case `carry` (500 N), but nothing holds it in the model: no `fixed` on it, and the build does not let it go on what it rests or hangs on, so neither its strength nor whether it stays on is checked
+163:   = fix: add `fixed cross3.<feature>.<face>` where it bears on what holds it (its stress is then solved), or `check assembly_safety(cross3) >= 2` (tried: it builds) to solve it with the parts it touches, and `check moves(cross3, load: …)` for whether it stays on
+165:end: 12 errors, 2 warnings; 2 checks pass; 6 checks NOT RUN (`skip` under `checks` says why); first error[E0645] cross1; fix: move one until a face of it lies on a flat face of the other, or its round end goes through a hole that fits it; all of them, with fixes, under `problems` above
+problems
+error[E0645] `cross1` and `rail1` do not lie on each other, so there is nothing to weld
+  --> design.weave:76:16
+   |  for i in 1..4: weld cross[i] to rail[1] fillet 2 mm
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move one until a face of it lies on a flat face of the other, or its round end goes through a hole that fits it
+error[E0645] `cross1` and `rail2` do not lie on each other, so there is nothing to weld
+  --> design.weave:77:16
+   |  for i in 1..4: weld cross[i] to rail[2] fillet 2 mm
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move one until a face of it lies on a flat face of the other, or its round end goes through a hole that fits it
+error[E0645] `upright1` and `rail1` do not lie on each other, so there is nothing to weld
+  --> design.weave:78:16
+   |  for i in 1..2: weld upright[i] to rail[i] fillet 2 mm
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move one until a face of it lies on a flat face of the other, or its round end goes through a hole that fits it
+error[E0645] `handle` and `upright1` do not lie on each other, so there is nothing to weld
+  --> design.weave:79:16
+   |  for i in 1..2: weld handle to upright[i] fillet 2 mm
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move one until a face of it lies on a flat face of the other, or its round end goes through a hole that fits it
+error[E0645] `pad1` and `rail1` do not lie on each other, so there is nothing to weld
+  --> design.weave:80:1
+   |  weld pad[1] to rail[1] fillet 2 mm
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move one until a face of it lies on a flat face of the other, or its round end goes through a hole that fits it
+error[E0645] `pad2` and `rail2` do not lie on each other, so there is nothing to weld
+  --> design.weave:81:1
+   |  weld pad[2] to rail[2] fillet 2 mm
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move one until a face of it lies on a flat face of the other, or its round end goes through a hole that fits it
+error[E0645] `pad3` and `rail1` do not lie on each other, so there is nothing to weld
+  --> design.weave:82:1
+   |  weld pad[3] to rail[1] fillet 2 mm
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move one until a face of it lies on a flat face of the other, or its round end goes through a hole that fits it
+error[E0645] `pad4` and `rail2` do not lie on each other, so there is nothing to weld
+  --> design.weave:83:1
+   |  weld pad[4] to rail[2] fillet 2 mm
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move one until a face of it lies on a flat face of the other, or its round end goes through a hole that fits it
+error[E0645] `pad1` and `cross1` do not lie on each other, so there is nothing to weld
+  --> design.weave:84:1
+   |  weld pad[1] to cross[1] fillet 2 mm
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move one until a face of it lies on a flat face of the other, or its round end goes through a hole that fits it
+error[E0645] `pad2` and `cross1` do not lie on each other, so there is nothing to weld
+  --> design.weave:85:1
+   |  weld pad[2] to cross[1] fillet 2 mm
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move one until a face of it lies on a flat face of the other, or its round end goes through a hole that fits it
+error[E0645] `pad3` and `cross4` do not lie on each other, so there is nothing to weld
+  --> design.weave:86:1
+   |  weld pad[3] to cross[4] fillet 2 mm
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move one until a face of it lies on a flat face of the other, or its round end goes through a hole that fits it
+error[E0645] `pad4` and `cross4` do not lie on each other, so there is nothing to weld
+  --> design.weave:87:1
+   |  weld pad[4] to cross[4] fillet 2 mm
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move one until a face of it lies on a flat face of the other, or its round end goes through a hole that fits it
+warning[W0519] pad1.holes: `pad1.holes` (3 of 4) comes out flat against `cross1`, `rail1`: as assembled, nothing gets through it (water, air, a cable)
+  --> design.weave:50:8
+   = fix: leave a way out past it: raise the part on feet or ribs, cut a matching hole or channel in the part it sits against, or move the opening clear of it
+warning[W0740] `cross3` is loaded in case `carry` (500 N), but nothing holds it in the model: no `fixed` on it, and the build does not let it go on what it rests or hangs on, so neither its strength nor whether it stays on is checked
+  --> design.weave:93:3
+   = fix: add `fixed cross3.<feature>.<face>` where it bears on what holds it (its stress is then solved), or `check assembly_safety(cross3) >= 2` (tried: it builds) to solve it with the parts it touches, and `check moves(cross3, load: …)` for whether it stays on
+summarised: the full digest is 16961 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 12 errors, 2 warnings; 2 checks pass; 6 checks NOT RUN (`skip` under `checks` says why); first error[E0645] cross1; fix: move one until a face of it lies on a flat face of the other, or its round end goes through a hole that fits it; all of them, with fixes, under `problems` above
+wrote /tmp/b.csv (parts list)
+type,count,item,size,source,use
+buy,16,"Hex head screw, threaded to the head M8x12","diameter 8, pitch 1.25, flats 13, corners 14.38, head h 5.3, length 12 mm","IS 1364 (Part 2):2002, identical to ISO 4017:1999, Tables 1 and 2, https://law.resource.org/pub/in/bis/S01/is.1364.2.2002.pdf","from below, through the castor plate into the tapped pad"
+buy,16,Split spring washer M8,"diameter 8, inside 8.1, outside 14.8, thickness 2, free h 4 mm","Westfield Fasteners product specification DIN 127 B, Table 1, https://www.westfieldfasteners.co.uk/Standards/Washer-SprgRec-M.pdf",
+buy,6,plastic end cap for 30x30x2 square tube,,,
+make,1,"rail1 (838.8 g Steel S235, 106.8 cm³)",,,
+make,1,"rail2 (838.8 g Steel S235, 106.8 cm³)",,,
+make,1,"cross1 (570.4 g Steel S235, 72.7 cm³)",,,
+make,1,"cross2 (570.4 g Steel S235, 72.7 cm³)",,,
+make,1,"cross3 (570.4 g Steel S235, 72.7 cm³)",,,
+make,1,"cross4 (570.4 g Steel S235, 72.7 cm³)",,,
+make,1,"upright1 (1224.6 g Steel S235, 156 cm³)",,,
+make,1,"upright2 (1224.6 g Steel S235, 156 cm³)",,,
+make,1,"handle (671 g Steel S235, 85.5 cm³)",,,
+make,1,"pad1 (365.4 g Steel S235, 46.5 cm³)",,,
+make,1,"pad2 (365.4 g Steel S235, 46.5 cm³)",,,
+make,1,"pad3 (365.4 g Steel S235, 46.5 cm³)",,,
+make,1,"pad4 (365.4 g Steel S235, 46.5 cm³)",,,

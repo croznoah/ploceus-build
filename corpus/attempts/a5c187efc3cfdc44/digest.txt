@@ -1,0 +1,67 @@
+Set screw, flat point M6x40
+  size:      diameter 6, pitch 1, point d 4, drive 3, drive depth 3.5, short depth 2, short l 6, length 40 mm
+  source:    ISO 4026:2003 Table 1, https://cdn.standards.iteh.ai/samples/36431/f53ced64ab1946679bd80f0a0e6cac63/ISO-4026-2003.pdf
+  buy it:    hardware M6x40 set screw x1 at part.hole
+  model it:  part it reference { body = std.set_screw("M6", l: 40) }
+  it fills:  x -3..3, y -3..3, z -40..0, standing on the origin as it comes (`along` says where its +z goes)
+  features:  body (z -40..0), socket (z -2..0), point
+  sizes:     M1.6, M2, M2.5, M3, M4, M5, M6, M8, M10, M12, M16, M20
+dovetail_clamp: 50 mm, 45 degree dovetail plate and one-knob clamp for a camera slider, 3 kg
+built in 1284 ms, 4 parts, 1 error, 0 warnings; 10 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0646 jaw.guide_slot (each with its fix under `problems` at the end)
+built in 1284 ms, 4 parts, 1 error, 0 warnings; 10 checks pass
+  pass  single_solid(body, jaw, plate)  [C0101]
+  pass  makeable(body)  (`body` can be machined: held 3 ways up, cut from +z, -z, +x)  [C0109]
+  pass  makeable(jaw)  (`jaw` can be machined: held 2 ways up, cut from -x, +x)  [C0109]
+  pass  makeable(plate)  (`plate` can be machined: held 3 ways up, cut from +x, -x, -z)  [C0109]
+  pass  min_wall(body, jaw, plate) >= 2  (min_wall(body, jaw, plate) is 2.251 mm in `body` (thinnest of 3 parts; `jaw` 6.5 mm, `plate` 3.75 mm), between `base.side(2)` and `mounts.counterbore[4]` near (20.9, 9.9, 22.3))  [C0201]
+  pass  gap(plate, jaw) <= 0.01  (gap(plate, jaw) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(plate, jaw)`, and the play where they should not touch with `clearance(plate, jaw) >= …`)  [C0202]
+  pass  gap(plate, body) <= 0.01  (gap(plate, body) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(plate, body)`, and the play where they should not touch with `clearance(plate, body) >= …`)  [C0202]
+  pass  safety_factor(plate, case: grab) >= 3  (safety_factor(plate, case: grab) is 1139 (against Aluminium 6061-T6 yield 276 MPa in the peak's direction; peak 0.242 MPa at (-19, 11.1, 33.2)) in case grab [FEA: 63,656 quadratic tets, 785 ms; fine FEA: the quic
+  pass  safety_factor(jaw, case: lock_jaw) >= 3  (safety_factor(jaw, case: lock_jaw) is 6.12 (against Aluminium 6061-T6 yield 276 MPa in the peak's direction; peak 45.1 MPa at (26.4, 19.6, 25.2)) in case lock_jaw [FEA: 52,028 quadratic tets, 1070 ms; fine FEA:
+  pass  safety_factor(body, case: lock_body) >= 3  (safety_factor(body, case: lock_body) is 9.56 (against Aluminium 6061-T6 yield 276 MPa in the peak's direction; peak 28.9 MPa at (-25.4, -28.3, 26.2)) in case lock_body [FEA: 67,670 quadratic tets, from the ca
+note[N0200] screws: M5 through `body.mounts` x4 go into nothing in the design (as screws into a wall should); `plate` sits over 4 of 4 (6.7 mm out), so drive them before it goes on
+note[N0200] screws: M6 through `jaw.stud_way` x1 first bite into `body` 15 mm below the hole's face (through 14 mm of `jaw`, then a 1 mm gap); `knob` sits over 1 of 1 (1.55 mm out), so drive them before it goes on
+note[N0201] hardware: 4x M5x25 socket head screw at `body.mounts`: 25 mm long from its seat, 5.4 mm down; bites into nothing in the design, its tip 4.4 mm out past the far side of the 20.6 mm stack it passes through
+note[N0110] gaps between parts: `body` to `jaw` 1 mm at the closest, near (22.5, 29.6, 0); `body` touches `plate` over x -25..22, y -29.6..29.6, z 26..32; … [more: --detail N0110]
+end: 1 error, 0 warnings; 10 checks pass; first error[E0646] jaw.guide_slot; fix: for a length write `tolerance distance(jaw.guide_slot, <the face across from it>) 0.05`, `width(…)`, `depth(…)` or `height(…)`; for the face itself, `flatness 0…; all of them, wi
+precision (on the drawing)
+  body.base.side(1): datum A
+  body.base.side(4): datum B
+  body.base.side(3): parallelism 0.03 to A
+  body.base.side(3): flatness 0.02
+  body.base.side(4): angularity 0.03 to A
+  body.base.side(2): datum F
+  body.pin_holes: Ø6 N7 (-0.004/-0.016): 5.984 to 5.996 mm
+  body.pin_holes: perpendicularity 0.01 to F
+  body.pin_holes: position 0.04 to A, B
+problems: E0646 jaw.guide_slot (each with its fix under `problems` at the end)
+    fixed jaw.guide on `jaw` (263.9 mm², 1 face, facing several ways)
+    fixed jaw.guide_slot on `jaw` (291.9 mm², 4 faces, facing several ways)
+  jaw.guide: Ø6 D8 (+0.048/+0.03): 6.03 to 6.048 mm
+  jaw.guide: perpendicularity 0.01 to C
+  jaw.guide: position 0.04 to C, D
+  jaw.guide: Ra 0.8
+error[E0646] `jaw.guide_slot` has no one size across: only something round does
+   |  tolerance jaw.guide_slot D8
+   = fix: for a length write `tolerance distance(jaw.guide_slot, <the face across from it>) 0.05`, `width(…)`, `depth(…)` or `height(…)`; for the face itself, `flatness 0.05`
+end: 1 error, 0 warnings; 10 checks pass; first error[E0646] jaw.guide_slot; fix: for a length write `tolerance distance(jaw.guide_slot, <the face across from it>) 0.05`, `width(…)`, `depth(…)` or `height(…)`; for the face itself, `flatness 0…; all of them, with fixes, under `problems` above
+problems
+error[E0646] `jaw.guide_slot` has no one size across: only something round does
+  --> design.weave:118:1
+   |  tolerance jaw.guide_slot D8
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: for a length write `tolerance distance(jaw.guide_slot, <the face across from it>) 0.05`, `width(…)`, `depth(…)` or `height(…)`; for the face itself, `flatness 0.05`
+summarised: the full digest is 13513 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 0 warnings; 10 checks pass; first error[E0646] jaw.guide_slot; fix: for a length write `tolerance distance(jaw.guide_slot, <the face across from it>) 0.05`, `width(…)`, `depth(…)` or `height(…)`; for the face itself, `flatness 0…; all of them, with fixes, under `problems` above
+wrote dr-plate.png
+dovetail_clamp: 50 mm, 45 degree dovetail plate and one-knob clamp for a camera slider, 3 kg
+built in 216 ms, 4 parts, 1 error, 0 warnings; 10 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0646] `jaw.guide_slot` has no one size across: only something round does
+  --> design.weave:118:1
+   |  tolerance jaw.guide_slot D8
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: for a length write `tolerance distance(jaw.guide_slot, <the face across from it>) 0.05`, `width(…)`, `depth(…)` or `height(…)`; for the face itself, `flatness 0.05`
+wrote o.png (2 views, drawn on the CPU in 92 ms)

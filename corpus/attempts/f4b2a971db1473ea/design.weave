@@ -1,0 +1,40 @@
+design drawer_knob "Oak drawer knob, 35 mm, turned on the lathe, M4 screw from behind"
+
+param knob_d = 35 in 25..50        // widest diameter
+param reach = 28 in 24..40         // front face of the drawer to the front of the knob
+param foot_d = 19 in 16..24        // where it sits on the drawer
+param neck_d = 15 in 14..20        // thinnest place, room for fingers behind the head
+param front_t = 18 in 12..22       // thickness of the drawer front
+param insert_sink = 0.5            // insert sits this far below the foot, so the foot pulls up tight
+
+let R = knob_d / 2
+let widest = reach - 8.5           // height of the widest ring
+
+// The drawer front, only to show the fit
+part front reference material oak grain: x {
+  panel = box(90, front_t, h: 90) at {x: 0, y: front_t / 2, z: -45}
+  bore  = cut hole(d: 4.5) on panel.side(+y) at {x: 0, z: 0} through
+}
+
+// Turned between centres: grain runs along the axis (y)
+part knob material oak grain: y made: machined {
+  body = revolve(polygon([0, 0], [foot_d / 2, 0, r: 0.6], [foot_d / 2, 2, r: 0.6],
+    spline([neck_d / 2, 7], [neck_d / 2 + 1.6, 11.5], [R - 3, widest - 3.8], [R, widest], [R - 2.6, reach - 3.4], [R * 0.5, reach - 0.7]),
+    [2, reach], [0, reach])) at {x: 0, y: 0, z: 0} along -y
+  sink = cut hole(d: 9, depth: insert_sink) on body.bottom
+  seat = cut hole(M4x10-EZ800407 wood insert) on sink.floor
+  tip  = cut hole(d: 4.5, depth: 13.5) on sink.floor      // room for the end of the screw
+}
+
+hardware M4x10-EZ800407 wood insert x1 at knob.seat "threaded insert"
+hardware M4x25 pan head screw x1 at front.bore "from inside the drawer"
+
+// A stuck drawer pulled hard, and a knock from the side
+fixed knob.seat
+rests knob.body.bottom
+load 150 N on knob.body toward -y
+loadcase knock { load 100 N on knob.body toward -z }
+
+check single_solid(knob)
+check min_wall(knob) >= 3 mm
+check safety_factor(knob) >= 3

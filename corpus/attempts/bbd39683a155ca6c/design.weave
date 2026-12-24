@@ -1,0 +1,56 @@
+design ski_rack "Wall rack for 3 pairs of skis: one two-armed bracket per pair, hung by the flared tips"
+
+param ski_w   = 110 in 80..140 @user   // widest part of a ski (measured across the tip)
+param gap_w   = 34 in 26..50 @user     // between the arms: wider than two skis base to base, narrower than the spread tips
+param pitch   = 240 in 200..400 @user  // bracket to bracket: room for bindings either side
+param arm_w   = 24 in 18..36
+param arm_h   = 30 in 24..45
+param back_h  = 100 in 80..140         // height of the wall plate
+param back_t  = 12 in 8..16
+param standoff = 32 in 25..60          // wall to ski edge, so brakes and edges clear the wall
+param lip_h   = 16 in 10..25
+param round_r = 8 in 4..10             // arm edge the skis bear on
+
+let bay   = standoff + ski_w + 6       // where the front lip starts
+let reach = bay + 14
+let xs    = [-pitch, 0, pitch]
+let dz    = 0
+let full_w = gap_w + 2*arm_w
+
+mounted on wall
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG, infill: 40, walls: 5 }
+
+for i in 1..3 {
+  part bracket[i] material PETG print: -z color "#2f4858" {
+    // side outline [y, z] of one arm: plate, sloping web, flat bearing length, front lip
+    arm  = polygon([0, 0], [-reach + 8, 0], [-reach, 8], [-reach, arm_h + lip_h, r: 5], [-bay - 6, arm_h + lip_h, r: 4], [-bay, arm_h, r: 5], [-standoff + 2, arm_h, r: 12], [-back_t, back_h, r: 6], [0, back_h], h: arm_w) at {x: xs[i] + gap_w/2, y: 0, z: 0} along +x
+    arm2 = add polygon([0, 0], [-reach + 8, 0], [-reach, 8], [-reach, arm_h + lip_h, r: 5], [-bay - 6, arm_h + lip_h, r: 4], [-bay, arm_h, r: 5], [-standoff + 2, arm_h, r: 12], [-back_t, back_h, r: 6], [0, back_h], h: arm_w) at {x: xs[i] - gap_w/2 - arm_w, y: 0, z: 0} along +x
+    web  = add box(gap_w, back_t, h: back_h) at {x: xs[i], y: -back_t/2, z: 0}
+    root = fillet edges(web.side(-y), [arm, arm2]) 8          // stiff corner where arm meets plate
+    bear = fillet [edges(arm.side(6), arm.bottom), edges(arm2.side(6), arm2.top)] round_r   // rounded edge the skis rest on
+    soft = fillet outside 2
+    screws = cut hole(d: 5.5, csk: 11) on web.side(-y) at [{x: xs[i], z: 18}, {x: xs[i], z: back_h - 16}] through
+  }
+  part skis[i] reference color "#c8553d" {   // top end of one pair, base to base
+    a = stroke([5, -260], [5, 9.2 + dz], [60, 119.2 + dz], w: 8, r: 60, h: ski_w) at {x: xs[i], y: -standoff - 3, z: 0} along -y
+    b = add stroke([-5, -260], [-5, 9.2 + dz], [-60, 119.2 + dz], w: 8, r: 60, h: ski_w) at {x: xs[i], y: -standoff - 3, z: 0} along -y
+  }
+}
+
+hardware 5x60 wood screw x6 at [bracket1.screws, bracket2.screws, bracket3.screws] "into studs or wall plugs"
+
+// 6 kg pair, taken twice over for hanging up and knocks. The spread tips wedge the
+// arms apart, so each arm also gets twice its weight share sideways.
+fixed bracket2.screws
+rests bracket2.web.side(+y)
+loadcase skis_hung {
+  load 60 N on bracket2.bear toward -z
+  load 120 N on bracket2.arm.side(6) toward +x
+  load 120 N on bracket2.arm2.side(6) toward -x
+}
+loadcase pulled_on { load 200 N on bracket2.arm.side(4) toward -z }   // someone leans on one arm's end
+check safety_factor(bracket2) >= 2
+check deflection(bracket2) <= 3 mm
+check single_solid(bracket2)
+check fits_bed(bracket2, bed: size(220, 220, 250))
+check gap(bracket1, bracket2) >= 100

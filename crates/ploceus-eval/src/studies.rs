@@ -965,7 +965,7 @@ pub fn together(model: &Model, part: &str, case: &str, glued: &Glued, tight: Opt
 pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f64>, fine: bool) -> Res<Together> {
     match hold_with(shop, part, case, glued, tight, fine, false) {
         // (Tubes and sheet metal take hundreds of thousands of elements as fine as their walls.)
-        Err(No { big: true, why }) => hold_with(shop, part, case, glued, tight, fine, true).map_err(|n| if n.big { why } else { n.why }),
+        Err(No { big: true, why }) => hold_with(shop, part, case, glued, tight, fine, true).map_err(|n| if n.why.is_empty() { why } else { n.why }),
         r => r.map_err(|n| n.why),
     }
 }
@@ -987,6 +987,8 @@ impl From<String> for No {
 fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f64>, fine: bool, coarse: bool) -> Result<Together, No> {
     static KEPT: Kept<Result<Arc<AssemblyResult>, No>> = Kept::new(12);
     const NEAR: f64 = 0.5;
+    // (A welded frame of tubes is a dozen or two.)
+    const MOST: usize = 32;
     shop.part(part)?;
     let case = shop.case(case)?;
     if let Some(why) = &case.refused {
@@ -1057,8 +1059,8 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     if members.len() < 2 {
         return Err(No::from(format!("`{part}` touches no other part and is screwed to none, so there is nothing to hold together: `stress({part})` is its own strength")));
     }
-    if members.len() > 12 {
-        return Err(No::from(format!("{} parts touch each other here, more than are solved at once (12)", members.len())));
+    if members.len() > MOST {
+        return Err(No::from(format!("{} parts touch each other here, more than are solved at once ({MOST})", members.len())));
     }
     let time = budget(fine, 14.0);
     let tets = (if fine { 24_000 } else { 7_000 } / members.len()).clamp(700, 6_000);
@@ -1113,7 +1115,8 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     crate::kept::told(&key)?;
     let r = KEPT.get_or_failed(
         key,
-        || assembly::solve(&problems, &joints, &bolts, &AssemblyOptions { budget: time, max_tets: if fine || coarse { 120_000 } else { 36_000 }, ..Default::default() }).map(Arc::new).map_err(|e| No { big: matches!(e, FeaError::Mesh(ploceus_sim::tetmesh::MeshError::TooManyElements { .. })), why: said("How the parts round", part, e, fine) }),
+        || assembly::solve(&problems, &joints, &bolts, &AssemblyOptions { budget: time, max_tets: if fine || coarse { 120_000 } else { 36_000 }, ..Default::default() }).map(Arc::new).map_err(|e| No { big: matches!(e, FeaError::Mesh(ploceus_sim::tetmesh::MeshError::TooManyElements { .. })), // (Too many even so are too many for a fine run as well.)
+            why: said("How the parts round", part, e, fine || coarse) }),
         |r| r.is_ok(),
     );
     let result = (*r).clone()?;

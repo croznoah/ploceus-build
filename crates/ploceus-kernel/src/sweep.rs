@@ -35,6 +35,26 @@ pub struct Path {
     pub tol: f64,
 }
 
+impl Path {
+    /// Where it starts and how long it is, when it runs in one line without turning on the way.
+    fn straight(&self) -> Option<(Frame, f64)> {
+        let (first, last) = (*self.p.first()?, *self.p.last()?);
+        let length = (last - first).length();
+        let z = (last - first).try_normalized()?;
+        let near = |a: Vec3, b: Vec3| (a - b).length() < 1e-9;
+        let (x, y) = (self.x[0], self.y[0]);
+        let mut far = -1e-9;
+        for (k, p) in self.p.iter().enumerate() {
+            let t = (*p - first).dot(z);
+            if t < far - 1e-9 || !near(first + z * t, *p) || !near(self.x[k], x) || !near(self.y[k], y) {
+                return None;
+            }
+            far = t;
+        }
+        (near(x.cross(y), z)).then_some((Frame { origin: first, x, y, z }, length))
+    }
+}
+
 fn rot(v: Vec3, n: Vec3, a: f64) -> Vec3 {
     let (s, c) = a.dsin_cos();
     v * c + n.cross(v) * s + n * (n.dot(v) * (1.0 - c))
@@ -587,6 +607,10 @@ fn sweep_inner(profile: &Profile, path: &Path, names: &SweepNames) -> Result<Bod
             at.x, at.y, at.z, bend, r
         ))
         .hint("use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or a smaller outline"));
+    }
+    // Straight and unturned it is the outline pulled out: planes and cylinders, not splines.
+    if let Some((frame, length)) = path.straight() {
+        return crate::extrude(&frame, &profile, length, &crate::ExtrudeNames { feature: names.feature, top: names.end, bottom: names.start });
     }
     let nv = path.p.len();
     let mut loops = Vec::new();

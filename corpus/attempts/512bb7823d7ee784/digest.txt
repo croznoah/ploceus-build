@@ -1,0 +1,301 @@
+: 1 sharp inside corner no round cutter leaves, the deepest 59.2 mm, between `base.side(5)` and `base.side(6)`)  [C0109]
+  pass  makeable(plate)  (`plate` can be machined: held 4 ways up, cut from -z, +z, -x, +x)  [C0109]
+  pass  min_wall(body, jaw, plate) >= 2  (min_wall(body, jaw, plate) is 2.255 mm in `body` (thinnest of 3 parts; `jaw` 7 mm, `plate` 3.75 mm), between `base.side(2)` and `mounts.counterbore[3]` near (20.9, -10.2, 24.2))  [C0201]
+  skip  distance(plate.base.side(flank_r), jaw.base.side(flank)) <= 0.01  (`distance` is not a measure: checks measure visible, min_wall, volume, width, depth, height, bottom, top, gap, tip_angle, water_held, moves, mass, stackup, stackup_rss, clearance, overhang_area, printed_mass, filament, setups, flat_length, flat_width)  [C0999]
+  skip  assembly_safety(plate, case: grab) >= 3  (How the parts round of `plate` could not be worked out: did not finish within its budget (14.0 s, stopped solving for how the parts press on each other); a run that cannot finish gives no figure rather than a different one; for a run of up to 20 s (cached once done), put `fine: true` in the check's brackets)  [C0439]
+  pass  safety_factor(jaw, case: lock_jaw) >= 3  (safety_factor(jaw, case: lock_jaw) is 23 (against Aluminium 6061-T6 yield 276 MPa in the peak's direction; peak 12 MPa at (26.8, 18.8, 24.1)) in case lock_jaw [FEA: 37,083 quadratic tets, 1472 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  safety_factor(body, case: lock_body) >= 3  (safety_factor(body, case: lock_body) is 52 (against yield 276 MPa along the part, by beam bending: the section through (-31.5, 0, 26.1) (11.1 x 60 mm, 666 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 5.31 MPa at … [more: --detail all]
+note[N0300] motion: `jaw` slide along +x, 0..0.9 mm: moves freely, hits nothing; nothing stops it at 0.9 mm: it slides on past it, so it stays at an end only … [more: --detail N0300]
+note[N0300] motion: `plate` slide along +y, -12..12 mm: moves freely, hits nothing; nothing stops it at -12 mm or 12 mm: it slides on past either, so it stays … [more: --detail N0300]
+note[N0300] motion: `knob` hinge about +x through (0, 0, 18), 0..360° on `jaw`: moves freely, hits nothing
+note[N0200] screws: M5 through `body.mounts` x4 go into nothing in the design (as screws into a wall should); `plate` sits over 4 of 4 (6.7 mm out), so drive them before it goes on
+note[N0200] screws: M6 through `jaw.stud_way` x1 first bite into `body` 15 mm below the hole's face (through 14 mm of `jaw`, then a 1 mm gap); `knob` sits over 1 of 1 (1.55 mm out), so drive them before it goes on
+note[N0102] stands on the table (z 0) on: `body.base` within x -37..22, y -29.6..29.6; `body.mounts` (4 copies) within x -17.7..17.8, y -12.7..12.7; `jaw.base` within x 23..37, y -29.6..29.6
+note[N0201] hardware: 1x M6 washer at `jaw.stud_way`
+note[N0201] hardware: 4x M5x25 socket head screw at `body.mounts`: 25 mm long from its seat, 5.4 mm down; bites into nothing in the design, its tip 4.4 mm out past the far side of the 20.6 mm stack it passes through
+note[N0201] hardware: 2x M3x8 socket head screw at `plate.stops`: length not checked (`plate.stops` is the hole it threads into; put `at` on the clearance hole it goes in through, if one is modelled)
+note[N0201] hardware: 1x 1/4-20x0.5in inch socket head screw at `plate.screw_slot`: length not checked (`plate.screw_slot` is not a round hole; cut it … [more: --detail N0201]
+note[N0202] bill of materials: make body (254 g Aluminium 6061-T6, 94.1 cm³), jaw (69.9 g Aluminium 6061-T6, 25.9 cm³), plate (187.8 g Aluminium 6061-T6, 69.6 … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `body`: 6 (6 along y within [x -37..22, y -29.6..29.6, z 0..32.5])
+note[N0111] sharp outside edges running into the rounds on `jaw`: 6 (6 along y within [x 20..37, y -29.6..29.6, z 0..32.5])
+note[N0111] sharp outside edges running into the rounds on `plate`: 8 (8 along y within [x -30..30, y -49.5..49.5, z 26..40.5])
+note[N0110] gaps between parts: `body` to `jaw` 1 mm at the closest, near (22.5, 29.6, 0); `body` touches `plate` over x -25..22, y -29.6..29.6, z 26..32; … [more: --detail N0110]
+note[N0760] making: `jaw`, machined, of Aluminium 6061-T6: held 2 ways up, cut from -x, +x; a cutter reaches every face, 3 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `plate`, machined, of Aluminium 6061-T6: held 4 ways up, cut from -z, +z, -x, +x; a cutter reaches every face, no sharp inside corners, 2 holes a drill makes, walls 0.8 mm or more
+note[N0600] structural: `jaw` case lock_jaw, FEA: 37,083 quadratic tets, 1472 ms: deflection 0.00451 mm at (20, 0, 32.5) toward +z tilted 41.8° toward +x; … [more: --detail N0600]
+note[N0600] structural: `body` case lock_body, FEA: 30,510 quadratic tets, 2850 ms: deflection 0.00308 mm at (-20, 24.8, 32.5) toward (-0.601, -0.002, 0.8); … [more: --detail N0600]
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `assembly_safety(plate, case: grab) >= 3`; each says which tier answered it
+note[N0703] balance: `knob` (9.966 g) runs true: its centre of mass is on its axis, inertia 1008 g·mm² about it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case camera: 1 load, 2 supports; the loads add up to 29.42 N toward -z
+    force 29.42 N over plate.base.side(deck) (5,661.6 mm², 1 face) toward -z on `plate`, its middle 60 mm off that
+    rests on body.base.side(foot) on `body` (3,397.9 mm², 1 face, facing -z)
+    fixed body.mounts on `body` (2,256.9 mm², 12 faces, facing +z)
+  case grab: 2 loads, 2 supports; the loads add up to 152.858 N toward +x tilted 11.1° toward -z
+    force 29.42 N over plate.base.side(deck) (5,661.6 mm², 1 face) toward -z on `plate`, its middle 60 mm off that
+    force 150 N over plate.base.side(deck) (5,661.6 mm², 1 face) toward +x on `plate`
+    rests on body.base.side(foot) on `body` (3,397.9 mm², 1 face, facing -z)
+    fixed body.mounts on `body` (2,256.9 mm², 12 faces, facing +z)
+  case lock_jaw: 2 loads, 3 supports; the loads add up to 707.107 N toward +x tilted 45° toward +z
+    force 500 N over jaw.base.side(flank) (586.1 mm², 1 face) toward +x on `jaw`
+    force 500 N over jaw.base.side(flank) (586.1 mm², 1 face) toward +z on `jaw`
+    rests on body.base.side(foot) on `body` (3,397.9 mm², 1 face, facing -z)
+    fixed body.mounts on `body` (2,256.9 mm², 12 faces, facing +z)
+    fixed jaw.guides on `jaw` (527.8 mm², 1 face, facing several ways)
+  case lock_body: 2 loads, 2 supports; the loads add up to 707.107 N toward -x tilted 45° toward +z
+    force 500 N over body.base.side(flank) (502.3 mm², 1 face) toward -x on `body`
+    force 500 N over body.base.side(flank) (502.3 mm², 1 face) toward +z on `body`
+    rests on body.base.side(foot) on `body` (3,397.9 mm², 1 face, facing -z)
+    fixed body.mounts on `body` (2,256.9 mm², 12 faces, facing +z)
+
+precision (on the drawing)
+  body.base.side(foot): datum A
+  body.base.side(flank): datum B
+  body.base.side(seat): parallelism 0.03 to A
+  body.base.side(seat): flatness 0.02
+  body.base.side(flank): angularity 0.03 to A
+  body: ISO 2768-1 class m
+  body.base.side(seat): Ra 1.6
+  body.base.side(flank): Ra 1.6
+  jaw.base.side(inner): datum C
+  jaw.base.side(foot): datum D
+  jaw.guides: Ø6 E7 (+0.032/+0.02): 6.02 to 6.032 mm
+  jaw.guides: perpendicularity 0.02 to C
+  jaw.guides: position 0.04 to C, D
+  jaw.base.side(flank): angularity 0.03 to D
+  jaw: ISO 2768-1 class m
+  jaw.guides: Ra 0.8
+  jaw.base.side(flank): Ra 1.6
+  plate.base.side(under): datum E
+  plate.base.side(under): flatness 0.02
+  distance(plate.base.side(land_l), plate.base.side(land_r)): 50 ±0.05: 49.95 to 50.05 mm
+  plate.base.side(flank_r): angularity 0.02 to E
+  plate.base.side(flank_l): angularity 0.02 to E
+  plate: ISO 2768-1 class m
+  plate.base.side(under): Ra 1.6
+  plate.base.side(flank_r): Ra 1.6
+  plate.base.side(flank_l): Ra 1.6
+
+problems
+error[E0514] body.pin_holes: `base` has no face `side(22)`
+  --> design.weave:26:44
+   |  pin_holes = cut hole(d: 6, depth: 17) on base.side(face) at [{y: -pins, z: knob_z}, {y: pins, z: knob_z}]
+   |                                           ^^^^^^^^^^^^^^^
+   = fix: did you mean `base.side(2)` (not tried in time, so build it to check)? (`base.side(2)` faces +x)
+error[E0514] body.stud_hole: `base` has no face `side(22)`
+  --> design.weave:27:46
+   |  stud_hole = cut hole(M6 tap, depth: 17) on base.side(face) at {y: 0, z: knob_z}
+   |                                             ^^^^^^^^^^^^^^^
+   = fix: did you mean `base.side(2)` (not tried in time, so build it to check)? (`base.side(2)` faces +x)
+   = may only come from `body.pin_holes` failing: fix that first, then look at this again
+error[E0206] unknown name `foot`
+  --> design.weave:95:24
+   |  datum A body.base.side(foot)
+   |                         ^^^^
+   = fix: define it first with `param foot = …` or `let foot = …`
+error[E0206] unknown name `flank`
+  --> design.weave:96:24
+   |  datum B body.base.side(flank)
+   |                         ^^^^^
+   = fix: define it first with `param flank = …` or `let flank = …`
+error[E0206] unknown name `seat`
+  --> design.weave:97:26
+   |  tolerance body.base.side(seat) parallelism 0.03 to A
+   |                           ^^^^
+   = fix: did you mean `seat_z` (not tried in time, so build it to check)?
+error[E0206] unknown name `seat`
+  --> design.weave:98:26
+   |  tolerance body.base.side(seat) flatness 0.02
+   |                           ^^^^
+   = fix: did you mean `seat_z` (not tried in time, so build it to check)?
+error[E0206] unknown name `flank`
+  --> design.weave:99:26
+   |  tolerance body.base.side(flank) angularity 0.03 to A
+   |                           ^^^^^
+   = fix: define it first with `param flank = …` or `let flank = …`
+error[E0206] unknown name `seat`
+  --> design.weave:103:23
+   |  finish body.base.side(seat) Ra 1.6
+   |                        ^^^^
+   = fix: did you mean `seat_z` (not tried in time, so build it to check)?
+error[E0206] unknown name `flank`
+  --> design.weave:104:23
+   |  finish body.base.side(flank) Ra 1.6
+   |                        ^^^^^
+   = fix: define it first with `param flank = …` or `let flank = …`
+error[E0206] unknown name `inner`
+  --> design.weave:106:23
+   |  datum C jaw.base.side(inner)
+   |                        ^^^^^
+   = fix: if you mean edges: an inside corner is where two features meet, `edges(body, rib)`; the rim of a hole is `hole.edges`
+error[E0206] unknown name `foot`
+  --> design.weave:107:23
+   |  datum D jaw.base.side(foot)
+   |                        ^^^^
+   = fix: define it first with `param foot = …` or `let foot = …`
+error[E0206] unknown name `flank`
+  --> design.weave:111:25
+   |  tolerance jaw.base.side(flank) angularity 0.03 to D
+   |                          ^^^^^
+   = fix: define it first with `param flank = …` or `let flank = …`
+error[E0206] unknown name `flank`
+  --> design.weave:114:22
+   |  finish jaw.base.side(flank) Ra 1.6
+   |                       ^^^^^
+   = fix: define it first with `param flank = …` or `let flank = …`
+error[E0206] unknown name `under`
+  --> design.weave:116:25
+   |  datum E plate.base.side(under)
+   |                          ^^^^^
+   = fix: define it first with `param under = …` or `let under = …`
+error[E0206] unknown name `under`
+  --> design.weave:117:27
+   |  tolerance plate.base.side(under) flatness 0.02
+   |                            ^^^^^
+   = fix: define it first with `param under = …` or `let under = …`
+error[E0206] unknown name `flank_r`
+  --> design.weave:119:27
+   |  tolerance plate.base.side(flank_r) angularity 0.02 to E
+   |                            ^^^^^^^
+   = fix: define it first with `param flank_r = …` or `let flank_r = …`
+error[E0206] unknown name `flank_l`
+  --> design.weave:120:27
+   |  tolerance plate.base.side(flank_l) angularity 0.02 to E
+   |                            ^^^^^^^
+   = fix: define it first with `param flank_l = …` or `let flank_l = …`
+error[E0206] unknown name `under`
+  --> design.weave:122:24
+   |  finish plate.base.side(under) Ra 1.6
+   |                         ^^^^^
+   = fix: define it first with `param under = …` or `let under = …`
+error[E0206] unknown name `flank_r`
+  --> design.weave:123:24
+   |  finish plate.base.side(flank_r) Ra 1.6
+   |                         ^^^^^^^
+   = fix: define it first with `param flank_r = …` or `let flank_r = …`
+error[E0206] unknown name `flank_l`
+  --> design.weave:124:24
+   |  finish plate.base.side(flank_l) Ra 1.6
+   |                         ^^^^^^^
+   = fix: define it first with `param flank_l = …` or `let flank_l = …`
+warning[W0760] jaw: `jaw` (Aluminium 6061-T6, machined): 1 sharp inside corner no round cutter leaves, the deepest 59.2 mm, between `base.side(5)` and `base.side(6)` (`base.side(5)` faces -x tilted 45° toward -z, `base.side(6)` faces +z)
+  --> design.weave:32:6
+   = fix: round them: `fillet(12 mm)` on those edges, or a relief hole in each corner
+warning[W0520] parts `body` and `stud` overlap: 395.841 mm³ of both, within x 8..22, y -3..3, z 15..21
+  --> design.weave:47:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `body.pin_holes` failing: fix that first, then look at this again
+summarised: the full digest is 18686 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 20 errors, 2 warnings; 2 of 9 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0514] body.pin_holes; fix: did you mean `base.side(2)` (not tried in time, so build it to check)? (`base.side(2)` faces +x); all of them, with fixes, under `problems` above
+dovetail_clamp: 50 mm, 45 degree dovetail plate and one-knob clamp for a camera slider, 3 kg
+built in 14711 ms, 5 parts, 20 errors, 2 warnings; 2 of 9 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  makeable(body)  (`body`, machined: 1 sharp inside corner no round cutter leaves, the deepest 59.2 mm, between `base.side(3)` and `base.side(4)`)  [C0109]
+  FAIL  makeable(jaw)  (`jaw`, machined: 1 sharp inside corner no round cutter leaves, the deepest 59.2 mm, between `base.side(5)` and `base.side(6)`)  [C0109]
+error[E0514] body.pin_holes: `base` has no face `side(22)`
+  --> design.weave:26:44
+   |  pin_holes = cut hole(d: 6, depth: 17) on base.side(face) at [{y: -pins, z: knob_z}, {y: pins, z: knob_z}]
+   |                                           ^^^^^^^^^^^^^^^
+   = fix: did you mean `base.side(2)` (not tried in time, so build it to check)? (`base.side(2)` faces +x)
+error[E0514] body.stud_hole: `base` has no face `side(22)`
+  --> design.weave:27:46
+   |  stud_hole = cut hole(M6 tap, depth: 17) on base.side(face) at {y: 0, z: knob_z}
+   |                                             ^^^^^^^^^^^^^^^
+   = fix: did you mean `base.side(2)` (not tried in time, so build it to check)? (`base.side(2)` faces +x)
+   = may only come from `body.pin_holes` failing: fix that first, then look at this again
+error[E0206] unknown name `foot`
+  --> design.weave:95:24
+   |  datum A body.base.side(foot)
+   |                         ^^^^
+   = fix: define it first with `param foot = …` or `let foot = …`
+error[E0206] unknown name `flank`
+  --> design.weave:96:24
+   |  datum B body.base.side(flank)
+   |                         ^^^^^
+   = fix: define it first with `param flank = …` or `let flank = …`
+error[E0206] unknown name `seat`
+  --> design.weave:97:26
+   |  tolerance body.base.side(seat) parallelism 0.03 to A
+   |                           ^^^^
+   = fix: did you mean `seat_z` (not tried in time, so build it to check)?
+error[E0206] unknown name `seat`
+  --> design.weave:98:26
+   |  tolerance body.base.side(seat) flatness 0.02
+   |                           ^^^^
+   = fix: did you mean `seat_z` (not tried in time, so build it to check)?
+error[E0206] unknown name `flank`
+  --> design.weave:99:26
+   |  tolerance body.base.side(flank) angularity 0.03 to A
+   |                           ^^^^^
+   = fix: define it first with `param flank = …` or `let flank = …`
+error[E0206] unknown name `seat`
+  --> design.weave:103:23
+   |  finish body.base.side(seat) Ra 1.6
+   |                        ^^^^
+   = fix: did you mean `seat_z` (not tried in time, so build it to check)?
+error[E0206] unknown name `flank`
+  --> design.weave:104:23
+   |  finish body.base.side(flank) Ra 1.6
+   |                        ^^^^^
+   = fix: define it first with `param flank = …` or `let flank = …`
+error[E0206] unknown name `inner`
+  --> design.weave:106:23
+   |  datum C jaw.base.side(inner)
+   |                        ^^^^^
+   = fix: if you mean edges: an inside corner is where two features meet, `edges(body, rib)`; the rim of a hole is `hole.edges`
+error[E0206] unknown name `foot`
+  --> design.weave:107:23
+   |  datum D jaw.base.side(foot)
+   |                        ^^^^
+   = fix: define it first with `param foot = …` or `let foot = …`
+error[E0206] unknown name `flank`
+  --> design.weave:111:25
+   |  tolerance jaw.base.side(flank) angularity 0.03 to D
+   |                          ^^^^^
+   = fix: define it first with `param flank = …` or `let flank = …`
+error[E0206] unknown name `flank`
+  --> design.weave:114:22
+   |  finish jaw.base.side(flank) Ra 1.6
+   |                       ^^^^^
+   = fix: define it first with `param flank = …` or `let flank = …`
+error[E0206] unknown name `under`
+  --> design.weave:116:25
+   |  datum E plate.base.side(under)
+   |                          ^^^^^
+   = fix: define it first with `param under = …` or `let under = …`
+error[E0206] unknown name `under`
+  --> design.weave:117:27
+   |  tolerance plate.base.side(under) flatness 0.02
+   |                            ^^^^^
+   = fix: define it first with `param under = …` or `let under = …`
+error[E0206] unknown name `flank_r`
+  --> design.weave:119:27
+   |  tolerance plate.base.side(flank_r) angularity 0.02 to E
+   |                            ^^^^^^^
+   = fix: define it first with `param flank_r = …` or `let flank_r = …`
+error[E0206] unknown name `flank_l`
+  --> design.weave:120:27
+   |  tolerance plate.base.side(flank_l) angularity 0.02 to E
+   |                            ^^^^^^^
+   = fix: define it first with `param flank_l = …` or `let flank_l = …`
+error[E0206] unknown name `under`
+  --> design.weave:122:24
+   |  finish plate.base.side(under) Ra 1.6
+   |                         ^^^^^
+   = fix: define it first with `param under = …` or `let under = …`
+error[E0206] unknown name `flank_r`
+  --> design.weave:123:24
+   |  finish plate.base.side(flank_r) Ra 1.6
+   |                         ^^^^^^^
+   = fix: define it first with `param flank_r = …` or `let flank_r = …`
+error[E0206] unknown name `flank_l`
+  --> design.weave:124:24
+   |  finish plate.base.side(flank_l) Ra 1.6
+   |                         ^^^^^^^
+   = fix: define it first with `param flank_l = …` or `let flank_l = …`
+warning[W0760] jaw: `jaw` (Aluminium 6061-T6, machined): 1 sharp inside corner no round cutter leaves, the deepest 59.2 mm, between `base.side(5)` and `base.side(6)` (`base.side(5)` faces -x tilted 45° toward -z, `base.side(6)` faces +z)
+warning[W0520] parts `body` and `stud` overlap: 395.841 mm³ of both, within x 8..22, y -3..3, z 15..21
+wrote o.png (2 views, drawn on the CPU in 106 ms)
+wrote s.png (4 views, drawn on the CPU in 108 ms)
+wrote t.png (4 views, drawn on the CPU in 170 ms)

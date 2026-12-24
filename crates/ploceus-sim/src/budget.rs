@@ -9,6 +9,51 @@
 use std::fmt;
 use std::time::{Duration, Instant};
 
+/// Bytes that solves under way have asked for and may not have yet ([`Room`]).
+static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Room in memory for one large piece of work, until this is dropped.
+pub(crate) struct Room(u64);
+
+impl Room {
+    /// `None`: this process may not have so much more, and would be ended for asking. (While other
+    /// work has room that it will give back, this waits for it, a few seconds at the most.)
+    pub(crate) fn of(bytes: u64) -> Option<Room> {
+        use std::sync::atomic::Ordering::Relaxed;
+        let start = Instant::now();
+        loop {
+            let before = ASKED.fetch_add(bytes, Relaxed);
+            let room = Room(bytes);
+            let left = memory_left();
+            if left.is_none_or(|left| before + bytes <= left) {
+                return Some(room);
+            }
+            drop(room);
+            if before == 0 || left.is_some_and(|left| bytes > left + before) || start.elapsed() > Duration::from_secs(3) {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+impl Drop for Room {
+    fn drop(&mut self) {
+        ASKED.fetch_sub(self.0, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// How much more memory this process may have, where that is limited (an agent's shell gives each
+/// command so much, and a process that asks for more is ended with all it knew).
+fn memory_left() -> Option<u64> {
+    // (Linux alone tells it so; elsewhere nothing here limits it.)
+    let limits = std::fs::read_to_string("/proc/self/limits").ok()?;
+    let most: u64 = limits.lines().find_map(|l| l.strip_prefix("Max address space"))?.split_whitespace().next()?.parse().ok()?;
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let kb: u64 = status.lines().find_map(|l| l.strip_prefix("VmSize:"))?.split_whitespace().next()?.parse().ok()?;
+    Some(most.saturating_sub(1024 * kb))
+}
+
 /// A time limit and/or step limit, the time used so far, and notes on what was skipped.
 #[derive(Clone, Debug)]
 pub struct Budget {

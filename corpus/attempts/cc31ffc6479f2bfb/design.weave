@@ -1,0 +1,62 @@
+design laptop_vesa_tray "Folded aluminium tray for a 15 inch laptop on a VESA 100 arm, open at the back"
+
+param laptop_w = 360 mm in 300..400
+param laptop_d = 250 mm in 200..280
+param laptop_h = 20 mm in 12..30
+param play = 2 mm in 1..5            // each side, and in front
+param t = 2 mm in 1.5..3             // sheet
+param pad_t = 4 mm in 3..6           // rubber; lifts the laptop over the screw heads
+param grip = 10 mm in 6..12          // how far the tall lips reach up the laptop
+param low_lip = 9 mm in 8..12        // outside height beside the ports and at the finger gap
+param back_short = 15 mm in 0..30    // floor ends this far before the laptop's back
+param finger_gap = 130 mm in 80..200
+param side_grip = 60 mm in 40..100   // tall part of the side lips, from the front
+
+let vesa = 100
+let arm_t = 3
+let tray_w = laptop_w + 2*(play + t)
+let lip_h = t + pad_t + grip
+let front_y = -laptop_d/2 - play - t
+let back_y = laptop_d/2 - back_short
+let long_d = laptop_d + 80           // folded with a back wall, which is then cut off
+let far = 100
+let pad_x = laptop_w/2 - 45
+let pad_y1 = -laptop_d/2 + 32
+let pad_y2 = back_y - 18
+
+part tray material al5052 made: sheet {
+  body = folded_tray(tray_w, long_d, h: lip_h, t: t, r: t) at {x: 0, y: front_y + long_d/2, z: 0}
+  open_back = cut box(tray_w + 20, far, h: 60) at {x: 0, y: back_y + far/2, z: -10}
+  ports = cut box(tray_w + 20, 400, h: 40) at {x: 0, y: front_y + side_grip + 200, z: low_lip}
+  fingers = cut box(finger_gap, 20, h: 40) at {x: 0, y: front_y, z: low_lip}
+  vesa_holes = cut hole(M4 clearance) on body.bottom at [for sx in [-1, 1], sy in [-1, 1]: {x: sx*vesa/2, y: sy*vesa/2}] through 5
+  vents_side = cut slot(70, 9) on body.bottom at [for sx in [-1, 1], j in 0..6: {x: sx*112, y: -60 + j*20}] through 5
+  vents_mid = cut slot(50, 9) on body.bottom at [for sx in [-1, 1], y in [-94, -74, 74, 94]: {x: sx*32, y: y}] through 5
+}
+for i, p in [[-1, pad_y1], [1, pad_y1], [-1, pad_y2], [1, pad_y2]] {
+  part pad[i] material epdm soft made: cut {
+    body = box(50, 15, h: pad_t) at {x: p[1]*pad_x, y: p[2], z: t}
+  }
+}
+part laptop reference {
+  body = rounded_box(laptop_w, laptop_d, h: laptop_h, r: 8) at {x: 0, y: 0, z: t + pad_t}
+}
+part arm_plate reference {
+  body = rounded_box(120, 120, h: arm_t, r: 6) at {x: 0, y: 0, z: -arm_t}
+  holes = cut hole(M4 clearance) on body.top at [for sx in [-1, 1], sy in [-1, 1]: {x: sx*vesa/2, y: sy*vesa/2}] through
+}
+
+hardware M4x12 button x4 at tray.vesa_holes "tray to arm plate, heads on top"
+hardware M4 locknut x4 "under the arm plate"
+
+fixed tray.vesa_holes
+rests tray.body.bottom within x -60..60, y -60..60
+// 2 kg laptop, and a hand leaning with 50 N on one front corner
+loadcase resting { load 2 kg on pad1.body.top, pad2.body.top, pad3.body.top, pad4.body.top }
+loadcase leaning { load 2 kg on tray.body.top
+                   load 50 N at {x: pad_x, y: pad_y1, z: t} on tray toward -z }
+check safety_factor(tray, case: leaning) >= 2
+check deflection(tray, case: leaning) <= 4 mm
+check makeable(tray)
+check single_solid(tray)
+check gap(tray, laptop) >= 1.5

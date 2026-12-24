@@ -1,0 +1,69 @@
+ploceus: fine FEA of `peg` in case stamp took 3.6 s (107,451 tetrahedra)
+sand_peg: 200 mm printed tent peg for sand: a wide open channel that prints flat on its back
+built in 3683 ms, 1 part, 1 error, 0 warnings; 1 of 7 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 peg.smooth (each with its fix under `problems` at the end)
+
+part peg (PETG, printed): 44 x 16 x 200 mm (x -22..22, y 0..16, z 0..200), 44,135.8 mm³, 44 faces, 1 hole or loop through
+  body     stroke 4 points w4 h200                            +42,466.2 mm³  [x -22..22, y 0..16, z 0..200]
+  head     polygon 4 points h38 at …                           +9,250.4 mm³  [x -17.17..17.17, y 4..14, z 162..200]
+  point    polygon 6 points h60 at … along -y                    −6,821 mm³  [x -22..22, y 0..16, z 0..71.25]
+  notch_r  stroke 2 points w5 h60 at … along -y                  −225.2 mm³  [x 14.5..22, y 5.67..16, z 166.08..176.5]
+  notch_l  stroke 2 points w5 h60 at … along -y                  −225.2 mm³  [x -22..-14.5, y 5.67..16, z 166.08..176.5]
+  bury     hole d7 on body.side(2) (facing -y) at … through        −153.9 mm³  [x -3.5..3.5, y 0..4, z 96.5..103.5]
+  bevel    polygon 4 points h60 at … along +x                    −104.4 mm³  [x -6.16..6.16, y 1.79..4, z 0..11.86]
+  smooth   fillet                                            not built yet (see problems)
+  soft     chamfer 1 on 10 edges                                    −51 mm³
+
+checks
+  pass  single_solid(peg)  [C0101]
+  pass  min_wall(peg) >= 1.6  (min_wall(peg) is 1.753 mm, between `body.side(2)` and `bevel.side(1)` near (-1.7, 0.9, -0.1))  [C0201]
+  pass  height(peg) == length  (height(peg) is 200 mm)  [C0206]
+  pass  fits_bed(peg, bed: size(220, 220, 250))  [C0102]
+  FAIL  safety_factor(peg, case: gust) >= 2  (safety_factor(peg, case: gust) is 1.78 (against PETG yield 45 MPa in the peak's direction; peak 25.3 MPa at (19.5, 15.9, 110.7)) in case gust [FEA: 42,523 quadratic tets, 1677 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `peg` about 1.07× deeper in the direction it bends near (19.5, 15.9, 110.7) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  pass  safety_factor(peg, case: stamp) >= 2  (safety_factor(peg, case: stamp) is 3.46 (against PETG yield 44.9 MPa in the peak's direction; peak 13 MPa at (-14.7, 13.2, 172.9)) in case stamp [FEA: 107,451 quadratic tets, 3305 ms; fine FEA: the quick one could not answer]; assumes solid, as the … [more: --detail all]
+  pass  deflection(peg, case: gust) <= 5 mm  (deflection(peg, case: gust) is 2.74 mm at (-20, 15, 200) in case gust [FEA: 42,523 quadratic tets, 1677 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0301]
+note[N0111] sharp outside edges running into the rounds on `peg`: 2 (2 along z [x -8.8, y 0, z 21.9..199] [x 8.8, y 0, z 21.9..199])
+note[N0604] print: `peg` lies on its -y side (`print: -y`): 44 x 200 x 16 mm, 3347.4 mm² on the bed; needs no support; the load path from `peg.body` to `peg.body.side(2)` runs along the layers (the strong way)
+note[N0602] material: `peg` PETG 56.1 g solid, about 56.1 g printed, 18.35 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `peg` case gust, FEA: 42,523 quadratic tets, 1677 ms: deflection 2.74 mm at (-20, 15, 200) toward (0.001, 0.993, -0.119); stress 25.3 MPa at (19.5, 15.9, 110.7); safety factor 1.78 against PETG yield 45 MPa in the peak's direction; pulls its layers apart at 2.89 MPa near (-5.4, 2.3, 109.9); note: stopped refining at 42523 tets (the next mesh, ~233701 tets, would pass the run's allowance of … [more: --detail N0600]
+note[N0600] structural: `peg` case stamp, FEA: 107,451 quadratic tets, 3305 ms: deflection 0.757 mm at (20, 15, 200) toward (0.007, 0.94, -0.342); stress 13 MPa at (-14.7, 13.2, 172.9); safety factor 3.46 against PETG yield 44.9 MPa in the peak's direction; pulls its layers apart at 2.03 MPa near (16.4, 14, 162); note: stopped refining at 107451 tets (the next mesh, ~4282836 tets, would pass the run's allowance of … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case gust: 1 load, 1 support; the loads add up to 150 N toward +y
+    force 150 N over peg.body.side(2) (211.9 mm², 1 face) toward +y on `peg`
+    fixed peg.body on `peg` (8,337.9 mm², 12 faces, facing -y tilted 2.8° toward -z)
+  case stamp: 1 load, 1 support; the loads add up to 800 N toward -z
+    force 800 N over peg.head.top (331.8 mm², 1 face) toward -z on `peg`
+    fixed peg.body on `peg` (8,337.9 mm², 12 faces, facing -y tilted 2.8° toward -z)
+
+problems
+error[E0904] peg.smooth: a fillet along the edge between body.round(4) and notch_r.side(3) is not built yet where it would roll across the smooth edge between body.round(4) and body.round(5), near (21.40, 15.43, 166.05)
+  --> design.weave:27:19
+   |  smooth = fillet notch_r.edges, notch_l.edges 0.8   // no sharp edge on the cord
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a smaller size does not help where the crease itself crosses that edge; leave this edge sharp, or blend a shape whose face the crease stays on (a cylinder standing out of the body blends round its foot)
+   = kernel: fillet, blend-trace (not-built): body.round(4) (cylinder), notch_r.side(3) (plane), body.round(5) (cylinder); at (21.398, 15.43, 166.05)
+end: 1 error, 0 warnings; 1 of 7 checks FAILED; first error[E0904] peg.smooth; fix: a smaller size does not help where the crease itself crosses that edge; leave this edge sharp, or blend a shape whose face the crease stays on (a cylinder stand…; all of them, with fixes, under `problems` above
+sand_peg: 200 mm printed tent peg for sand: a wide open channel that prints flat on its back
+built in 407 ms, 1 part, 1 error, 0 warnings; 1 of 7 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  safety_factor(peg, case: gust) >= 2  (safety_factor(peg, case: gust) is 1.78 (against PETG yield 45 MPa in the peak's direction; peak 25.3 MPa at (19.5, 15.9, 110.7)) in case gust [FEA: 42,523 quadratic tets, from the cache; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `peg` about 1.07× deeper in the direction it bends near (19.5, 15.9, 110.7) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+error[E0904] peg.smooth: a fillet along the edge between body.round(4) and notch_r.side(3) is not built yet where it would roll across the smooth edge between body.round(4) and body.round(5), near (21.40, 15.43, 166.05)
+  --> design.weave:27:19
+   |  smooth = fillet notch_r.edges, notch_l.edges 0.8   // no sharp edge on the cord
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a smaller size does not help where the crease itself crosses that edge; leave this edge sharp, or blend a shape whose face the crease stays on (a cylinder standing out of the body blends round its foot)
+   = kernel: fillet, blend-trace (not-built): body.round(4) (cylinder), notch_r.side(3) (plane), body.round(5) (cylinder); at (21.398, 15.43, 166.05)
+wrote a.png (2 views, drawn on the CPU in 49 ms)
+sand_peg: 200 mm printed tent peg for sand: a wide open channel that prints flat on its back
+built in 989 ms, 1 part, 1 error, 0 warnings; 1 of 7 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  safety_factor(peg, case: gust) >= 2  (safety_factor(peg, case: gust) is 1.78 (against PETG yield 45 MPa in the peak's direction; peak 25.3 MPa at (19.5, 15.9, 110.7)) in case gust [FEA: 42,523 quadratic tets, from the cache; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `peg` about 1.07× deeper in the direction it bends near (19.5, 15.9, 110.7) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+error[E0904] peg.smooth: a fillet along the edge between body.round(4) and notch_r.side(3) is not built yet where it would roll across the smooth edge between body.round(4) and body.round(5), near (21.40, 15.43, 166.05)
+  --> design.weave:27:19
+   |  smooth = fillet notch_r.edges, notch_l.edges 0.8   // no sharp edge on the cord
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a smaller size does not help where the crease itself crosses that edge; leave this edge sharp, or blend a shape whose face the crease stays on (a cylinder standing out of the body blends round its foot)
+   = kernel: fillet, blend-trace (not-built): body.round(4) (cylinder), notch_r.side(3) (plane), body.round(5) (cylinder); at (21.398, 15.43, 166.05)
+wrote b.png (1 view, drawn on the CPU in 167 ms)

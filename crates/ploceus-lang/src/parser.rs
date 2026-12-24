@@ -1468,9 +1468,18 @@ impl Parser {
                 clauses.push(Clause { kw, value: Some(Expr { kind: ExprKind::Record(sides), span: start.to(self.prev_span()) }) });
                 continue;
             }
-            let value = self.additive()?;
-            if self.is_sym(",") && matches!(kw.name.as_str(), "on" | "at") {
-                return Err(self.unexpected("the end of this load line").fix(format!("one line loads one face: write a `{}` line for each, with its share of the load", kind.name)));
+            let mut value = self.additive()?;
+            // `load 2 kg on tray.floor, tray.lip`: one load over all of them.
+            if self.is_sym(",") && kw.name == "on" {
+                let mut items = vec![value];
+                while self.eat_sym(",") {
+                    items.push(self.additive()?);
+                }
+                let span = items[0].span.to(items[items.len() - 1].span);
+                value = Expr { kind: ExprKind::List(items), span };
+            }
+            if self.is_sym(",") && kw.name == "at" {
+                return Err(self.unexpected("the end of this load line").fix(format!("a load acts at one point: write a `{0}` line for each, with its share of the load, or spread one over several faces: `{0} … on a.top, a.lip`", kind.name)));
             }
             clauses.push(Clause { kw, value: Some(value) });
         }

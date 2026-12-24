@@ -1,0 +1,131 @@
+design gear_clock "Teaching clock in the look of a kitchen timer: turn the knob, the hour hand follows 12:1"
+
+// Faces -y. Depths are written as y = -(distance in front of the inside of the back wall).
+param dial_d = 200 in 180..200        // the dial
+param m      = 1.5                    // module of all four gears
+param wall   = 3.2 in 2.4..4          // drum wall
+param play   = 0.3 in 0.2..0.4        // running gap per side on shafts
+param tip_m  = 86 in 80..88           // minute hand, axis to tip
+param tip_h  = 60 in 50..64           // hour hand, axis to tip
+
+// 15:45 is 3:1, 12:48 is 4:1, together 12:1; both pairs add up to 60 teeth, so one centre distance
+let n1 = 15
+let n2 = 45
+let n3 = 12
+let n4 = 48
+let cd = m * (n1 + n2) / 2
+let foot_t = 8
+let zc  = foot_t + 108                // height of the axis
+let ri  = dial_d/2 + 0.4              // inside of the drum
+let ro  = ri + wall
+let pin = 8
+let rs  = dial_d/2 - 4.7              // dial screws
+let dial_pts = [for a in [45, 135, 225, 315]: {x: rs * cos(a), z: zc + rs * sin(a)}]
+let foot_pts = [[-34, -5], [34, -5], [-34, -22], [34, -22]]
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+part case material PETG print: +y color "#d8402f" {
+  drum   = cylinder(r: ro, h: 33) at {x: 0, y: 3, z: zc} along -y
+  foot   = add box(x: 90, y: 33, z: 40) at {x: 0, y: -13.5, z: foot_t}
+  inside = cut cylinder(r: ri, h: 40) at {x: 0, y: 0, z: zc} along -y
+  posts  = add cylinder(d: 12, h: 24.5) at [for p in dial_pts: {x: p.x, y: 0.5, z: p.z}] along -y
+  pads   = add cylinder(d: 14, h: 2.5) at [{x: 0, y: 0.5, z: zc}, {x: cd, y: 0.5, z: zc}] along -y
+  pin_m  = add cylinder(d: pin, h: 10) at {x: 0, y: 0.5, z: zc} along -y
+  pin_i  = add cylinder(d: pin, h: 23) at {x: cd, y: 0.5, z: zc} along -y
+  // windows to watch the gears from behind: 5 mm, narrower than a child's finger
+  for i in 1..17: win_t[i] = cut stroke([9.5*(i-9), 14], [9.5*(i-9), sqrt(6400 - pow(9.5*(i-9), 2)) - 2], w: 5, h: 10, round: true) at {x: 0, y: 5, z: zc} along -y
+  for i in 1..17: win_b[i] = cut stroke([9.5*(i-9), -14], [9.5*(i-9), 2 - sqrt(6400 - pow(9.5*(i-9), 2))], w: 5, h: 10, round: true) at {x: 0, y: 5, z: zc} along -y
+  dial_s = cut hole(M3 tap, depth: 12) on posts.top at [for p in dial_pts: {x: p.x, z: p.z}]
+  foot_s = cut hole(M4 tap, depth: 10.5) on foot.bottom at foot_pts
+}
+
+part stand material PETG color "#f4efe4" {
+  plate = rounded_box(150, 110, h: foot_t, r: 24) at {x: 0, y: -13.5, z: 0}
+  s     = cut hole(M4 countersunk) on plate.bottom at foot_pts through
+  soft  = fillet plate.top.edges 3
+}
+
+part dial material PETG print: +y color "#fbf8ee" {
+  disc  = cylinder(d: dial_d, h: 4) at {x: 0, y: -24, z: zc} along -y
+  bore  = cut hole(d: 18 + 2*play) on disc.top through
+  s     = cut hole(M3 countersunk) on disc.top at [for p in dial_pts: {x: p.x, z: p.z}] through
+  for i in 1..12: num[i] = add text("{i}", size: 14, h: 1) at {x: 74 * sin(i*30), y: -28, z: zc + 74 * cos(i*30)} along -y
+  for i in 1..12: hour_tick[i] = add box(2.4, 6, h: 1) at {x: 88 * sin(i*30), y: -28, z: zc + 88 * cos(i*30)} along -y spin -30*i
+  for i in 1..60 if i % 5 != 0: tick[i] = add box(1.2, 4, h: 1) at {x: 89 * sin(i*6), y: -28, z: zc + 89 * cos(i*6)} along -y spin -6*i
+  foot  = chamfer edges(disc.bottom, disc) 0.5
+}
+
+part arbor material PETG print: +y color "#2f6fb5" {
+  g     = gear(teeth: n1, module: m, h: 9, chamfer: 0.4) at {x: 0, y: -2.2, z: zc} along -y
+  shaft = add cylinder(d: 10, h: 22.4) on g.top
+  stub  = add cylinder(d: 8, h: 11.4) on shaft.top
+  flat  = cut box(x: 12, y: 20, z: 5) at {x: 0, y: -43.6, z: zc - 8}
+  bore  = cut hole(d: pin + 2*play, depth: 9) at {x: 0, y: -2.2, z: zc} along -y
+  tap   = cut hole(M3 tap, depth: 10) on stub.top
+  mark  = cut hole(d: 1.6, depth: 0.8) on g.top at {x: 7.6, z: zc}
+}
+
+part middle material PETG print: +y color "#f2b632" {
+  big   = gear(teeth: n2, module: m, h: 8, backlash: 0.3, chamfer: 0.4) at {x: cd, y: -2.4, z: zc} along -y
+  small = add gear(teeth: n3, module: m, h: 13.1) on big.top
+  bore  = cut hole(d: pin + 2*play) on small.top through
+  mark_big   = cut hole(d: 1.6, depth: 0.8) on big.top at {x: cd - 29.5, z: zc}
+  mark_small = cut hole(d: 1.2, depth: 0.8) on small.top at {x: cd - 6.1, z: zc}
+}
+
+part hour_wheel material PETG print: +y color "#3f9b57" {
+  g    = gear(teeth: n4, module: m, h: 8, backlash: 0.3, chamfer: 0.4) at {x: 0, y: -11.7, z: zc} along -y spin 180/n4
+  hub  = add cylinder(d: 26, h: 3.8) on g.top
+  tube = add cylinder(d: 18, h: 6) on hub.top
+  stub = add cylinder(d: 16, h: 3.5) on tube.top
+  flat = cut box(x: 20, y: 3.5, z: 5) at {x: 0, y: -31.25, z: zc - 12}
+  bore = cut hole(d: 10 + 2*play) on stub.top through
+  mark = cut hole(d: 1.6, depth: 0.8) on g.top at {x: 31.5, z: zc}
+}
+
+part hour_hand material PETG print: +y color "#d8402f" {
+  hub  = cylinder(d: 26, h: 3.4) at {x: 0, y: -29.5, z: zc} along -y
+  hand = add polygon([-9.5, 0], [9.5, 0], [9.5, tip_h - 15, r: 2], [0, tip_h, r: 2], [-9.5, tip_h - 15, r: 2], h: 3.4) at {x: 0, y: -29.5, z: zc} along -y
+  bore = cut hole(d: 16.2, flat: 15.2) on hub.top at {x: 0, z: zc} through spin 180
+}
+
+part minute_hand material PETG print: +y color "#2f6fb5" {
+  disc = cylinder(d: 40, h: 9) at {x: 0, y: -33.8, z: zc} along -y
+  hand = add polygon([-7, 0], [7, 0], [4, tip_m - 8, r: 2], [0, tip_m, r: 1.5], [-4, tip_m - 8, r: 2], h: 4) at {x: 0, y: -33.8, z: zc} along -y
+  grip = add rounded_box(14, 40, h: 13, r: 6.5) on disc.top
+  soft = fillet grip.top.edges 2
+  bore = cut hole(d: 8.4, flat: 7.4, depth: 11.2) on disc.bottom at {x: 0, z: zc} spin 180
+  s    = cut hole(M3 clearance) on grip.top at {x: 0, z: zc} through
+  head = cut hole(d: 6.6, depth: 6.8) on grip.top at {x: 0, z: zc}
+  lead = cut cylinder(d: 9.4, h: 0.5) at {x: 0, y: -33.8, z: zc} along -y   // room for first-layer flare
+}
+
+assembly {
+  arbor       hinge +y at {x: 0, z: zc} continuous "turn the knob"
+  minute_hand with arbor
+  middle      hinge +y at {x: cd, z: zc} gear arbor
+  hour_wheel  hinge +y at {x: 0, z: zc} gear middle.small
+  hour_hand   with hour_wheel
+}
+
+hardware M3x12 countersunk x4 at dial.s "dial to case"
+hardware M4x16 countersunk x4 at stand.s "stand to case, from below"
+hardware M3x12 socket x1 at minute_hand.head "knob to arbor"
+
+check meshes(arbor.g, middle.big)
+check meshes(middle.small, hour_wheel.g)
+check single_solid(case)
+check single_solid(dial)
+check single_solid(minute_hand)
+check assembly_order(budget: 8 s)
+check fits_bed(case, bed: size(220, 220, 250))
+check fits_bed(dial, bed: size(220, 220, 250))
+check looks("front: a round red drum with a cream dial, numbers 1 to 12, 60 minute ticks, and in the middle a big blue turn knob with a raised grip bar like an oven or kitchen timer; side: a flat drum upright on a wide low foot", seen: "front: red ring round a cream disc, numbers 1 to 12 upright, ticks at the rim, blue round knob with a grip bar, blue long hand and red short hand; side: flat red drum on a red block and a low cream plate, the knob standing out in front")
+
+// a child pulling a hand by its tip
+fixed minute_hand.bore
+fixed hour_hand.bore
+loadcase tip_pull { load 10 N at {x: 0, y: -37.8, z: zc + tip_m - 8} on minute_hand toward -y; load 10 N at {x: 0, y: -32.9, z: zc + tip_h - 8} on hour_hand toward -y }
+check safety_factor(minute_hand, case: tip_pull) >= 2
+check safety_factor(hour_hand, case: tip_pull) >= 2

@@ -1,0 +1,38 @@
+phone_horn: Passive walnut phone speaker: two milled halves, glued, folded horn inside
+built in 1887 ms, 4 parts, 1 error, 2 warnings (1 accepted); 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 front.foot, W0760 back, W0520 back (each with its fix under `problems` at the end)
+
+--
+  foot   fillet                                            FAILED (see problems)
+  duct   loft rect 66x24 r6 to rect 62x13 r4 to rect 57x8 r3 to rect 52x5 r2 (smooth) h35 at …      −9,722.5 mm³  [x -33..33, y -12..0, z 49..82.46]
+--
+  foot    fillet 4 on 2 edges                                    +30.9 mm³
+  bowl    loft rect 60x10 r4 to rect 68x26 r8 to rect 67x31 r8 to rect 60x18 r5 to rect 52x5 r2 (smooth) h56 at …     −33,135.2 mm³  [x -34.51..34.51, y 0..15.73, z 28..82]
+--
+  pass  safety_factor(back) >= 4  (safety_factor(back) is 14.4 (across the grain: 0.333 MPa, and Walnut holds 4.8 MPa that way; peak 0.311 MPa at (-75.6, 0, 0.2)) in case main [FEA: 56,833 quadratic tets, 1611 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  single_solid(front)  [C0101]
+  pass  single_solid(back)  [C0101]
+  pass  min_wall(front) >= 5  (min_wall(front) is 10.002 mm, between `body.side(-x)` and `pins.bore[1]` near (-75, -5.3, 50.2))  [C0201]
+  pass  min_wall(back) >= 5  (min_wall(back) is 10.002 mm, between `body.side(-x)` and `pins.bore[1]` near (-75, 10.7, 49.8))  [C0201]
+note[N0102] stands on the table (z 0) on: `front.body` within x -74..74, y -39..0; `back.body` within x -74..74, y 0..26
+note[N0202] bill of materials: make front (322.8 g Walnut, 520.6 cm³), back (287.5 g Walnut, 463.6 cm³); not made here (reference) dowel, phone
+note[N0111] sharp outside edges running into the rounds on `front`: 8 (1 curved [x -16.8..16.8, y -45, z 89.5..94]; 2 along z [x 80, y 0, z 6..94] [x -80, y 0, z 6..94]; 3 along x [x -74..74, y 0, z 0] [x -74..-39, y 0, z 100] [x 39..74, y 0, z 100]; 2 along y [x 34, y -39..-1.4, z 100] [x -34, y -39..-1.4, z 100])
+--
+note[N0760] making: `back`, machined, of Walnut: held 3 ways up, cut from -y, +y, +z; a cutter reaches every face, 2 holes a drill makes, walls 1.5 mm or more
+note[N0600] structural: `back` case main, FEA: 56,833 quadratic tets, 1611 ms: deflection 0.033 mm at (0, 7.7, 100) toward +y tilted 7.6° toward +z; stress … [more: --detail N0600]
+note[N0590] accepted W0549 `phone` ("stands on its socket: it plays from the battery, not while charging"): `phone` is held by `front` and is a phone that … [more: --detail N0590]
+
+--
+error[E0520] front.foot: a fillet of 4 mm does not fit on the edge between slot.side(+x) and slot.floor: slot.side(+x) is only 3.19 mm wide there
+  --> design.weave:30:3
+   |  foot  = fillet edges(slot.floor, [slot.side(+x), slot.side(-x)]) 4   // 8 mm cutter; phone corners are rounder
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+--
+warning[W0760] back: `back` (Walnut, machined): 4 sharp inside corners no round cutter leaves, the deepest 1.59 mm, between `bowl.side(+x)` and `bowl_r.end` (`bowl_r.end` faces +y)
+  --> design.weave:40:6
+--
+warning[W0520] parts `back` and `phone` overlap: 2.877 mm³ of both, within x -38..38, y 1.977..3.961, z 81.36..82.987
+  --> design.weave:54:6
+--
+end: 1 error, 2 warnings; 5 checks pass; first error[E0520] front.foot; fix: the largest fillet that fits there is just under 3.19 mm; all of them, with fixes, under `problems` above

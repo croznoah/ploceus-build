@@ -1,0 +1,42 @@
+built in 6295 ms, 7 parts, 1 error, 0 warnings; 14 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 fish.soft_top (each with its fix under `problems` at the end)
+
+part heart (PETG): 20.054 x 25.906 x 3.8 mm (x -42.027..-21.973, y 6.294..32.201, z 0..3.8), 944 mm³, 16 faces
+  (7 features built; --detail heart lists them)
+
+--
+  pass  flex_strain(heart, fine: true) <= 0.02  (flex_strain is 0.018 (1.75% at (-29.7, 13.5, 1.6); PETG takes 2% over and over), pushed `heart.tip_a.side` 0.6 mm and `heart.tip_b.side` 0.6 mm with 11.5 N [followed in 3 steps as it turns, with its stiffness as when straight; 48841 quadratic tets]; … [more: --detail all]
+  pass  gap(heart, glass_stem) >= 0.05  (gap(heart, glass_stem) is 0.117 mm at the closest, near (-35.5, 7.9, 0), between `heart.ring` and `glass_stem.rod`)  [C0202]
+  pass  single_solid(heart)  [C0101]
+  pass  min_wall(heart) >= arm - 0.1  (min_wall(heart) is 1.6 mm, between `ring.outside` and `ring.bore` near (-36.3, 12.5, 1.1))  [C0201]
+  pass  single_solid(star)  [C0101]
+--
+  look  looks("top: a heart, a five-pointed star, a crescent moon, a five-petal flower, a cat head with two ears and two eyes, and a fish with an eye and a tail, each on an open C-shaped clip", seen: "top: red heart with two lobes and a point, yellow five-pointed star, blue crescent open to the upper right, pink flower of five round petals round a hole, grey cat head with two pointed ears and two eye holes, teal fish with an eye hole and a forked tail; each on a short neck over a C clip open at the bottom")  (observation recorded, visual match unverified)  [C0105]
+note[N0112] outline: `flower` front fills 100% of its hull, 5.41 wide per tall, no notches, 0 holes; right fills 97% of its hull, 7.67 wide per tall, 1 notch … [more: --detail N0112]
+note[N0112] outline: `star` front fills 100% of its hull, 4.84 wide per tall, no notches, 0 holes; right fills 97% of its hull, 7.67 wide per tall, 1 notch … [more: --detail N0112]
+note[N0112] outline: `moon` front fills 100% of its hull, 4.84 wide per tall, no notches, 0 holes; right fills 97% of its hull, 7.67 wide per tall, 1 notch … [more: --detail N0112]
+note[N0102] stands on the table (z 0) on: `heart.ring` within x -42..-22, y 6.3..32.2; `heart.neck` within x -34.5..-29.5, y 15.2..17.9; `heart.charm` within x … [more: --detail N0102]
+--
+note[N0111] sharp outside edges running into the rounds on `heart`: 3 (3 along z [x -23.8, y 23.6, z 0..3.3] [x -32, y 15.4, z 3.2..3.3] [x -40.2, y 23.6, z 0..3.3])
+note[N0111] sharp outside edges running into the rounds on `moon`: 3 (3 curved [x 22..31.7, y 15.2..34.8, z 0] [x 29..39.2, y 19.7..33.3, z 0] [x 34.7..40.1, y 15.2..19, z 0])
+note[N0111] sharp outside edges running into the rounds on `cat`: 2 (2 along z [x 9.2, y -17.5, z 0..3.3] [x -9.2, y -17.5, z 0..3.3])
+note[N0110] gaps between parts: `heart` to `glass_stem` 0.1 mm at the closest, near (-28.5, 8, 0.8); 20 other pairs more than 10 mm apart
+note[N0604] print: `heart` lies on its -z side as modelled: 20.1 x 25.9 x 3.8 mm, 256.5 mm² on the bed; needs no support; the load paths from `heart.charm.top` to `heart.tip_b.side` run along the layers (the strong way)
+note[N0604] print: `star` lies on its -z side as modelled: 18.2 x 28.6 x 3.8 mm, 223.6 mm² on the bed; needs no support. The same, each at its own place: `moon`, `flower`, `cat`, `fish`
+note[N0602] material: `heart` PETG 1.2 g solid, about 1.2 g printed, 0.39 m of filament; `star` PETG 1 g solid, about 1 g printed, 0.34 m of filament; `moon` … [more: --detail N0602]
+--
+problems
+error[E0904] fish.soft_top: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (39.00, -21.20, 3.80), where charm.side(2) and charm.side(6) meet
+  --> design.weave:88:22
+   |  soft_top = chamfer charm.top.edges 0.5
+   |                     ^^^^^^^^^^^^^^^
+   = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp
+--
+end: 1 error, 0 warnings; 14 checks pass; first error[E0904] fish.soft_top; fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp; all of them, with fixes, under `problems` above
+built in 10877 ms, 7 parts, 1 error, 0 warnings; 1 of 14 checks FAILED; 1 look to judge in the picture
+  FAIL  flex_strain(heart, fine: true) <= 0.02  (flex_strain is 0.02 (2% at (-30, 13, 1.9); PETG takes 3% once and 2% over and over: it will not last many times), pushed `heart.tip_a.side` 0.6 mm and `heart.tip_b.side` 0.6 mm with 15.5 N; fix: make the bending arm longer or thinner, or round its root [followed in 3 steps as it turns, with its stiffness as when straight; 49157 quadratic tets]; PETG taken as printed as modelled, its -z side down (say `print: auto` or another side on the part); assumes solid, as the design gives no infill (a sparse print is much weaker) [case main])  [C0436]
+end: 1 error, 0 warnings; 1 of 14 checks FAILED; first error[E0904] fish.soft_top; fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp; all of them, with fixes, under `problems` above
+built in 11629 ms, 7 parts, 1 error, 0 warnings; 14 checks pass; 1 look to judge in the picture
+  pass  flex_strain(heart, fine: true) <= 0.02  (flex_strain is 0.012, an estimate: time ran out with 65% of the load on, heading for about 1.21% of stretch (if it does not fold before) [2 steps; 47092 quadratic tets]; PETG taken as printed as modelled, its -z side down (say `print: auto` or … [more: --detail all]
+end: 1 error, 0 warnings; 14 checks pass; first error[E0904] fish.soft_top; fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp; all of them, with fixes, under `problems` above

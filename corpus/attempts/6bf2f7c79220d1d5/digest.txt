@@ -1,0 +1,123 @@
+MATERIALS
+  part arm material al6061 { … }          // weight, strength, heat and making all follow it
+  material my_alloy from al6061 { yield: 310 MPa }        // your own, from one of the table
+  material ash { kind: wood, density: 0.67 g/cm3, E: 12 GPa, E_across: 1.2 GPa,
+                 strength: 103 MPa, strength_across: 6.5 MPa }                     // or from nothing
+  It takes density, E, yield, strength, fatigue, shear, poisson, elongation, softening, service,
+  expansion, conductivity, specific_heat, friction, bend, k_factor, E_across, strength_across,
+  kind, made, from.
+  Give what you have a source for; a check that needs more says what is missing.
+  part shelf material oak grain: x { … }  // wood is strong along its grain, weak across: say which way
+  arm.material.yield, material(al6061).E  // as values in checks
+  Every part has one: its own, or the printer's (`printer { material: PETG }`), else E0622. Only
+  a `reference` or `fixed` part may leave it out.
+  include "arm.step" material al6061      // for each part of a file that names none (or `reference`)
+HOW A PART IS MADE
+  part arm material al6061 made: machined { … }
+  machined   cutters reach every face, inside corners rounded, holes a drill makes, walls that stand
+  sheet      one thickness, bends no tighter than the metal takes, holes clear of the bends
+  cut        flat sheet, cut straight through: holes and strips wide enough
+  moulded    draft, even walls, nothing caught in the mould (cast: the same for metal)
+  printed    layers, supports, the bed: `ploceus docs printing`
+  Without `made:` it is made the material's usual way, and what would be in the way is only a note;
+  with it, a warning (W0760 to W0772, each with its fix). Infill, layers and supports are for
+  printed parts only.
+  check makeable(arm, lid)                // nothing in the way of making them so
+  check setups(arm) <= 2                  // how many ways up a machine has to hold it
+FLAT PATTERNS
+  A `sheet` or `cut` part is also laid flat, read off the finished shape: its outline, what is cut
+  through, and a line where it bends. `ploceus build x.weave --dxf dir` writes one per part, mm,
+  layers CUT, BEND_UP, BEND_DOWN; `ploceus drawing` adds a sheet with a table of the bends.
+crate_cushions: eight foam corner cushions that hold a 4 kg instrument clear of a shipping crate
+built in 426 ms, 11 parts, 1 error, 2 warnings; 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0623 modulus, W0768 low1, W0768 up1 (each with its fix under `problems` at the end)
+
+part crate (reference, plywood): 322 x 272 x 210 mm (x -161..161, y -136..136, z -12..198), 3,759,648 mm³, 11 faces
+  (2 features built; --detail crate lists them)
+
+part lid (reference, plywood): 322 x 272 x 12 mm (x -161..161, y -136..136, z 198..210), 1,051,008 mm³, 6 faces
+  board  box 322x272x12 at …    +1,051,008 mm³  [x -161..161, y -136..136, z 198..210]
+
+part instrument (reference): 200 x 150 x 100 mm (x -100..100, y -75..75, z 49..149), 3,000,000 mm³, 6 faces
+  body  box 200x150x100 at …    +3,000,000 mm³  [x -100..100, y -75..75, z 49..149]
+
+part low1 (pe35, cut): 100 x 100 x 85 mm (x 50..150, y 25..125, z -1..84), 762,500 mm³, 9 faces
+  base   box 100x100x50 at …      +500,000 mm³  [x 50..150, y 25..125, z -1..49]
+  long   box 100x50x35 at …       +175,000 mm³  [x 50..150, y 75..125, z 49..84]
+  short  box 50x50x35 at …         +87,500 mm³  [x 100..150, y 25..75, z 49..84]
+
+part low2 (pe35, cut): the same as `low1`, at x -150..-50, y 25..125, z -1..84
+
+part low3 (pe35, cut): the same as `low1`, at x -150..-50, y -125..-25, z -1..84
+
+part low4 (pe35, cut): the same as `low1`, at x 50..150, y -125..-25, z -1..84
+
+part up1 (pe35, cut): the same as `low1`, at x 50..150, y 25..125, z 114..199
+
+part up2 (pe35, cut): the same as `low1`, at x -150..-50, y 25..125, z 114..199
+
+part up3 (pe35, cut): the same as `low1`, at x -150..-50, y -125..-25, z 114..199
+
+part up4 (pe35, cut): the same as `low1`, at x 50..150, y -125..-25, z 114..199
+
+checks
+  pass  flex(low1, case: jolt_down) <= 25 mm  (flex is 2.58 mm at (50, 25, 49); stretched 2.36% at most, pe35 takes 10% over and over [followed in 3 steps as it turns, as rubber; 1506 quadratic tets] [case jolt_down])  [C0435]
+  pass  flex(low1, case: jolt_end) <= 25 mm  (flex is 3.64 mm at (100, 25, 84); stretched 2.66% at most, pe35 takes 10% over and over [followed in 3 steps as it turns, as rubber; 3949 quadratic tets] [case jolt_end])  [C0435]
+  pass  single_solid(low1)  [C0101]
+  pass  gap(instrument, crate) >= 45  (gap(instrument, crate) is 49 mm at the closest, near (-124.5, -75, 49), between `instrument.body` and `crate.room`)  [C0202]
+  pass  gap(low1, up1) >= 20  (gap(low1, up1) is 30 mm at the closest, near (150, 25, 99), between `low1.base` and `up1.base`)  [C0202]
+note[N0300] motion: `lid` slide along +z, 0..200 mm: see W0570
+note[N0300] motion: `instrument` slide along +z, 0..160 mm: see W0570
+note[N0102] stands on the table (z -1) on: `low1.base` within x 50..150, y 25..125; `low2.base` within x -150..-50, y 25..125; `low3.base` within x -150..-50, y -125..-25; `low4.base` within x 50..150, y -125..-25
+note[N0202] bill of materials: make low1 (26.7 g pe35, 762.5 cm³), low2 (26.7 g pe35, 762.5 cm³), low3 (26.7 g pe35, 762.5 cm³), low4 (26.7 g pe35, 762.5 cm³), up1 (26.7 g pe35, 762.5 cm³), up2 (26.7 g pe35, 762.5 cm³), up3 (26.7 g pe35, 762.5 cm³), up4 (26.7 g pe35, 762.5 cm³); not made here (reference) crate, lid, instrument
+note[N0110] gaps between parts: `instrument` touches `low1` over x 50..100, y 25..75, z 49..84; `instrument` touches `low2` over x -100..-50, y 25..75, z … [more: --detail N0110]
+note[N0760] making: `low1`, cut from sheet, of pe35: 85 mm sheet; holes and strips wide enough (the same for `low2`, `low3`, `low4`, `up1`, `up2`, `up3`, `up4`)
+note[N0600] structural: `low1` case jolt_down: not a clean beam, plate or pressure vessel (it reaches 50 mm but is 100 mm deep: under 4 times its depth, too … [more: --detail N0600]
+note[N0600] structural: `low1` case jolt_end: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (80.8, 71.8, 49.3) (104 x 117 mm, 8507 mm²) carries all the load past it to the supports: 0.0283 MPa at (129.8, 25, 84) by beam bending, so its peak stress is at least that (safety factor at most 3.21); FEA runs when a check reads it (`check stress(low1) <= … [more: --detail N0600]
+note[N0705] simulations: 2 checks simulated after the build (2 pass, 0 fail); each says which tier answered it
+note[N0593] `low1` is soft and gives way: parts `crate` and `low1` overlap: 26716 mm³ of both, within x 50..150, y 25..125, z -1..84
+note[N0593] `up1` is soft and gives way: parts `crate` and `up1` overlap: 16716 mm³ of both, within x 50..150, y 25..125, z 114..198
+note[N0593] `up1` is soft and gives way: `lid` runs into `crate` from 0 mm to 83.33 mm, free again after (66864 mm³ at most): `up1.short`, `up1.long` against … [more: --detail N0593]
+note[N0593] `up1` is soft and gives way: `instrument` runs into `up1` as soon as it moves (they touch where modelled), to 146.67 mm, free again after (125000 mm³ at most): `instrument.body` against `up1.base` within [x 50..100, y 25..75, z 149..199]; free on both sides, but too big to be a snap: 50 mm the way it moves, where a catch is 2 mm at most
+note[N0593] `up2` is soft and gives way: `instrument` runs into `up2` as soon as it moves (they touch where modelled), to 146.67 mm, free again after (125000 mm³ at most): `instrument.body` against `up2.base` within [x -100..-50, y 25..75, z 149..199]; `instrument` runs into `up3` as soon as it moves (they touch where modelled), to 146.67 mm, free again after (125000 mm³ at most): `instrument.body` against … [more: --detail N0593]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case jolt_down: 1 load, 1 support; the loads add up to 98 N toward -z
+    force 98 N over low1.base.top (2,500 mm², 1 face) toward -z on `low1`
+    fixed low1.base.bottom on `low1` (10,000 mm², 1 face, facing -z)
+  case jolt_end: 1 load, 2 supports; the loads add up to 98 N toward +x
+    force 98 N over low1.short.side(-x) (1,750 mm², 1 face) toward +x on `low1`
+    fixed low1.base.bottom on `low1` (10,000 mm², 1 face, facing -z)
+    rests on low1.short.side(+x) on `low1` (1,750.1 mm², 1 face, facing +x)
+
+problems
+error[E0623] a material has no `modulus`
+  --> design.weave:22:29
+   |  material pe35 from pefoam { modulus: 0.22 MPa, density: 0.035 g/cm3 }
+   |                              ^^^^^^^
+   = fix: a material takes density, E, yield, strength, fatigue, shear, poisson, elongation, E_across, strength_across, softening, service, expansion, conductivity, specific_heat, friction, bend, k_factor, kind, made, from
+warning[W0768] low1: `low1` (pe35, cut from sheet): not straight through the 85 mm sheet, so machined after it is cut out: `base.top` (`base.top` faces +z)
+  --> design.weave:40:8
+   |  part low[i] material pe35 made: cut soft color "#e8e4d8" {
+   |       ^^^^^^
+   = fix: take it through, or say `made: machined`
+warning[W0768] up1: `up1` (pe35, cut from sheet): not straight through the 85 mm sheet, so machined after it is cut out: `base.bottom` (`base.bottom` faces -z)
+  --> design.weave:48:8
+   |  part up[i] material pe35 made: cut soft color "#e8e4d8" {
+   |       ^^^^^
+   = fix: take it through, or say `made: machined`
+summarised: the full digest is 8489 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 5 checks pass; first error[E0623] modulus; fix: a material takes density, E, yield, strength, fatigue, shear, poisson, elongation, E_across, strength_across, softening, service, expansion, conductivity, speci…; all of them, with fixes, under `problems` above
+crate_cushions: eight foam corner cushions that hold a 4 kg instrument clear of a shipping crate
+built in 93 ms, 11 parts, 1 error, 2 warnings; 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0623] a material has no `modulus`
+  --> design.weave:22:29
+   |  material pe35 from pefoam { modulus: 0.22 MPa, density: 0.035 g/cm3 }
+   |                              ^^^^^^^
+   = fix: a material takes density, E, yield, strength, fatigue, shear, poisson, elongation, E_across, strength_across, softening, service, expansion, conductivity, specific_heat, friction, bend, k_factor, kind, made, from
+warning[W0768] low1: `low1` (pe35, cut from sheet): not straight through the 85 mm sheet, so machined after it is cut out: `base.top` (`base.top` faces +z)
+warning[W0768] up1: `up1` (pe35, cut from sheet): not straight through the 85 mm sheet, so machined after it is cut out: `base.bottom` (`base.bottom` faces -z)
+wrote a.png (2 views, drawn on the CPU in 92 ms)
+wrote b.png (1 view, drawn on the CPU in 123 ms)

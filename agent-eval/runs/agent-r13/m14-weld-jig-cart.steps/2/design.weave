@@ -1,0 +1,117 @@
+design compressor_cart "Welded push cart for a 50 kg compressor, 30x30x2 square tube"
+
+param len = 500 in 400..900            // frame length, x
+param wid = 360 in 300..700            // frame width, y
+param handle_h = 900 in 800..1100      // floor to the top of the handle
+param tube_w = 30 in 25..40
+param tube_t = 2 in 1.5..3
+param castor_h = 100 in 70..160        // floor to the top of the castor plate: measure yours
+param foot_x = 250 in 120..380         // compressor feet, middle to middle along the cart
+param pad_t = 10 in 8..12
+param gus = 80 in 50..90               // gusset legs, upright to rail
+param inset = 6 in 5..10               // pad set back from the frame edge: room for its weld
+
+let z0 = castor_h + pad_t              // underside of the frame
+let z1 = z0 + tube_w                   // top of the frame
+let up_l = handle_h - tube_w - z0       // uprights run down to the pads
+let rail_l = len - tube_w               // rails butt against them
+let cross_l = wid - 2*tube_w
+let ro = 2*tube_t
+let px = len/2 - inset - 40            // castor middles
+let py = wid/2 - inset - 30
+let ex = len/2 - tube_w/2
+let ey = wid/2 - tube_w/2
+let pads = [[-px, -py], [-px, py], [px, -py], [px, py]]
+let bars = [-ex, -foot_x/2, foot_x/2, ex]
+let iw = tube_w - 2*tube_t
+
+for i, s in [-1, 1] {
+  part rail[i] material s235 color "#4a6078" {
+    tube = rounded_box(tube_w, tube_w, h: rail_l, r: ro) at {x: -len/2 + tube_w, y: s*ey, z: z0 + tube_w/2} along +x
+    hollow = cut rounded_box(iw, iw, h: rail_l, r: tube_t) at {x: -len/2 + tube_w, y: s*ey, z: z0 + tube_w/2} along +x
+  }
+}
+for i, x in bars {
+  part cross[i] material s235 color "#5b7690" {
+    tube = rounded_box(tube_w, tube_w, h: cross_l, r: ro) at {x: x, y: -cross_l/2, z: z0 + tube_w/2} along +y
+    hollow = cut rounded_box(iw, iw, h: cross_l, r: tube_t) at {x: x, y: -cross_l/2, z: z0 + tube_w/2} along +y
+  }
+}
+for i, s in [-1, 1] {
+  part upright[i] material s235 color "#4a6078" {
+    tube = rounded_box(tube_w, tube_w, h: up_l, r: ro) at {x: -ex, y: s*ey, z: z0} along +z
+    hollow = cut rounded_box(iw, iw, h: up_l, r: tube_t) at {x: -ex, y: s*ey, z: z0} along +z
+  }
+}
+part handle material s235 color "#5b7690" {
+    tube = rounded_box(tube_w, tube_w, h: wid, r: ro) at {x: -ex, y: -wid/2, z: handle_h - tube_w/2} along +y
+    hollow = cut rounded_box(iw, iw, h: wid, r: tube_t) at {x: -ex, y: -wid/2, z: handle_h - tube_w/2} along +y
+}
+for i, p in pads {
+  part pad[i] material s235 color "#8a5a3a" {
+    base = box(80, 60, h: pad_t) at {x: p[1], y: p[2], z: castor_h}
+    holes = cut hole(M8 tap) on base.bottom at corners(60, 40) through
+  }
+}
+
+for i, s in [-1, 1] {
+  part gusset[i] material s235 color "#8a5a3a" {      // on the tube's middle line; inner corner clipped clear of the weld
+    base = polygon([8, 0], [gus, 0], [gus, 10], [10, gus], [0, gus], [0, 8], h: 4) at {x: -len/2 + tube_w, y: s*ey + 2, z: z1} along -y
+  }
+}
+
+// Bought, drawn as stand-ins: 75 mm wheel, plate 80x60, holes 60x40. Swivel at the handle, fixed in front.
+for i, p in pads {
+  part castor[i] reference {
+    plate = box(80, 60, h: 3) at {x: p[1], y: p[2], z: castor_h - 3}
+    holes = cut hole(d: 9) on plate.bottom at corners(60, 40) through
+    head = add cylinder(d: 44, h: 12) at {x: p[1], y: p[2], z: castor_h - 15}
+    fork = add box(24, 34, h: castor_h - 15 - 38 + 6) at {x: p[1] - (if i < 3 then 12 else 0), y: p[2], z: 32}
+    wheel = add cylinder(d: 75, h: 25) at {x: p[1] - (if i < 3 then 30 else 0), y: p[2] - 12.5, z: 37.5} along +y
+  }
+}
+part compressor reference color "#b8bcc0" {
+  body = box(400, 300, h: 400) at {x: 15, y: 0, z: z1}
+}
+for i in 1..4 {
+  hardware M8x12 hex head screw x4 at castor[i].holes "from below, through the castor plate into the tapped pad"
+  hardware M8 spring washer x4
+}
+hardware "plastic end cap for 30x30x2 square tube" x4
+
+// Welds. Tube to tube: butt, right through the 2 mm wall, all round, ground flush where faces run level.
+// The uprights' open lower ends only stand on the pads.
+// Pads: 2 mm fillet along the outer edges and across the ends (these are counted), and a bead in the groove at the inner edges.
+for i in 2..4: weld cross[i] to rail[1] butt
+for i in 2..4: weld cross[i] to rail[2] butt
+for i in 1..2: weld cross[1] to upright[i] butt
+for i in 1..2: weld rail[i] to upright[i] butt
+for i in 1..2: weld handle to upright[i] butt
+for i in 1..2: weld gusset[i] to rail[i] fillet 2 mm
+for i in 1..2: weld gusset[i] to upright[i] fillet 2 mm
+weld pad[1] to rail[1] fillet 2 mm on [pad[1].base.side(-y), pad[1].base.side(+x)]
+weld pad[2] to rail[2] fillet 2 mm on [pad[2].base.side(+y), pad[2].base.side(+x)]
+weld pad[3] to rail[1] fillet 2 mm on [pad[3].base.side(-y), pad[3].base.side(-x)]
+weld pad[4] to rail[2] fillet 2 mm on [pad[4].base.side(+y), pad[4].base.side(-x)]
+weld pad[1] to cross[1] fillet 2 mm on [pad[1].base.side(-x), pad[1].base.side(+y)]
+weld pad[2] to cross[1] fillet 2 mm on [pad[2].base.side(-x), pad[2].base.side(-y)]
+weld pad[3] to cross[4] fillet 2 mm on [pad[3].base.side(+x), pad[3].base.side(+y)]
+weld pad[4] to cross[4] fillet 2 mm on [pad[4].base.side(+x), pad[4].base.side(-y)]
+
+// 50 kg, doubled for kerbs and bumps: 500 N on each of the two bars. 300 N push, half on each upright.
+loadcase carry {
+  fixed cross[2].tube.top
+  fixed cross[2].tube.bottom
+  load 500 N on cross[2].tube.side(+z)
+}
+loadcase push {
+  fixed upright[1].tube.bottom       // the tube on its own; the welded corner was solved apart
+  load 150 N on upright[1].tube.top toward +x
+}
+check safety_factor(cross[2], case: carry) >= 2
+check deflection(cross[2], case: carry) <= 1 mm
+check safety_factor(upright[1], case: push) >= 2
+check deflection(upright[1], case: push) <= 5 mm
+check height(rail[1]) == tube_w
+check top(handle) == handle_h
+accept W0519 pad[1].holes "threads end against the tube; the bolts stop 3 mm short of it"

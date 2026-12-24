@@ -213,7 +213,7 @@ fn a_part_with_another_moves_with_it() {
 
 #[test]
 fn a_dropped_part_is_placed_where_it_rests() {
-    let src = "part stand material PLA {\n  body = rounded_box(90, 70, h: 30, r: 6)\n  slot = cut box(84, 12, h: 30) at {x: 0, y: 5, z: 14} tilt 20 toward +y\n}\npart phone reference dropped {\n  ph = box(78, 9, h: 160) at {x: 0, y: 14.5, z: 40} tilt 20 toward +y\n}\ncheck tip_angle(stand, with: phone) >= 10 deg\n";
+    let src = "part stand material PLA {\n  body = rounded_box(90, 70, h: 30, r: 6)\n  slot = cut box(84, 12, h: 30) at {x: 0, y: 5, z: 14} tilt 20 toward +y\n}\npart phone reference dropped {\n  ph = box(78, 9, h: 160) at {x: 0, y: 9, z: 25} tilt 20 toward +y\n}\ncheck tip_angle(stand, with: phone) >= 10 deg\n";
     let m = evaluate(src);
     // The one warning: a held phone with no socket modelled (W0549); nothing about the drop.
     assert_eq!(m.diags.iter().map(|d| d.code).collect::<Vec<_>>(), ["W0549"], "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
@@ -222,7 +222,7 @@ fn a_dropped_part_is_placed_where_it_rests() {
     let lo = m.parts[1].body.as_ref().unwrap().bounds().unwrap().0;
     assert!(lo.z < 20.0, "{lo:?}");
     // Modelled inside the stand, it is refused.
-    let m = evaluate(&src.replace("y: 14.5, z: 40", "y: 0, z: 10"));
+    let m = evaluate(&src.replace("y: 9, z: 25", "y: 0, z: 10"));
     assert!(m.diags.iter().any(|d| d.code == "E0541"), "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
 }
 

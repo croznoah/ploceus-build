@@ -1,0 +1,112 @@
+design glass_markers "Six wine glass markers: a different little shape on each, all with the same clip for the stem"
+
+param stem  = 8 mm in 6..11 @user "thickness of your glass stem where the marker sits"
+param thick = 3.8 mm in 3..6 "thickness of the shapes"
+param arm   = 1.6 mm in 1.2..2.6 "thickness of the springy clip arms"
+param grip  = 1.2 mm in 0.8..2 "how much narrower the mouth is than the stem"
+
+let clip_h = thick - 0.6              // the shape stands a little proud of its clip
+let bore  = stem + 0.4                 // loose enough to turn, does not press on the glass
+let mouth = stem - grip                // the stem snaps through this
+let tip_d = arm + 0.6                  // round tips: they lead the stem in and do not scratch
+let tip_r = bore / 2 + arm / 2 + 0.2   // the tips' middles, from the stem's axis
+let open_a = asin((mouth + tip_d) / 2 / tip_r)
+let lift  = bore / 2 - 4.2             // moves the shapes out with a thicker stem
+
+let mouth_cut = polygon([0, 0], [20 * sin(open_a), -20 * cos(open_a)], [-20 * sin(open_a), -20 * cos(open_a)])
+
+part heart material PETG color "#d8344a" {
+  let cx = -32
+  let cy = 10
+  ring  = tube(od: bore + 2 * arm, id: bore, h: clip_h) at {x: cx, y: cy, z: 0}
+  mouth_ = cut mouth_cut(h: thick) at {x: cx, y: cy, z: 0}
+  neck = add box(5, 5, h: clip_h) at {x: cx, y: cy + lift + 7, z: 0}
+  charm = add polygon([0, 5.4], [8.2, 13.6], spline([10, 17.2], [8.8, 20.8], [5.2, 22.2], [1.8, 20.8], [0, 19], [-1.8, 20.8], [-5.2, 22.2], [-8.8, 20.8], [-10, 17.2]), [-8.2, 13.6], h: thick) at {x: cx, y: cy + lift, z: 0}
+  tip_a = add cylinder(d: tip_d, h: clip_h) at {x: cx + tip_r * sin(open_a), y: cy - tip_r * cos(open_a), z: 0}
+  tip_b = add cylinder(d: tip_d, h: clip_h) at {x: cx - tip_r * sin(open_a), y: cy - tip_r * cos(open_a), z: 0}
+  soft_top = chamfer charm.top.edges 0.5
+}
+part star material PETG color "#f0b429" {
+  let cx = 0
+  let cy = 10
+  ring  = tube(od: bore + 2 * arm, id: bore, h: clip_h) at {x: cx, y: cy, z: 0}
+  mouth_ = cut mouth_cut(h: thick) at {x: cx, y: cy, z: 0}
+  neck = add box(5, 7, h: clip_h) at {x: cx, y: cy + lift + 8, z: 0}
+  charm = add polygon([0.00, 26.20, r: 1], [3.17, 19.77, r: 0.8], [10.27, 18.74, r: 1], [5.14, 13.73, r: 0.8], [6.35, 6.66, r: 1], [0.00, 10.00, r: 0.8], [-6.35, 6.66, r: 1], [-5.14, 13.73, r: 0.8], [-10.27, 18.74, r: 1], [-3.17, 19.77, r: 0.8], h: thick) at {x: cx, y: cy + lift, z: 0}
+  tip_a = add cylinder(d: tip_d, h: clip_h) at {x: cx + tip_r * sin(open_a), y: cy - tip_r * cos(open_a), z: 0}
+  tip_b = add cylinder(d: tip_d, h: clip_h) at {x: cx - tip_r * sin(open_a), y: cy - tip_r * cos(open_a), z: 0}
+  soft_top = chamfer charm.top.edges 0.5
+}
+part moon material PETG color "#5b6fd6" {
+  let cx = 32
+  let cy = 10
+  ring  = tube(od: bore + 2 * arm, id: bore, h: clip_h) at {x: cx, y: cy, z: 0}
+  mouth_ = cut mouth_cut(h: thick) at {x: cx, y: cy, z: 0}
+  neck = add box(5, 5, h: clip_h) at {x: cx, y: cy + lift + 7, z: 0}
+  charm = add cylinder(d: 20, h: thick) at {x: cx, y: cy + lift + 14.8, z: 0}
+  bite = cut cylinder(d: 15, h: thick) at {x: cx + 4.5, y: cy + lift + 17.2, z: 0}
+  horns = fillet edges(charm.side, bite.side) 0.8
+  tip_a = add cylinder(d: tip_d, h: clip_h) at {x: cx + tip_r * sin(open_a), y: cy - tip_r * cos(open_a), z: 0}
+  tip_b = add cylinder(d: tip_d, h: clip_h) at {x: cx - tip_r * sin(open_a), y: cy - tip_r * cos(open_a), z: 0}
+  soft_top = chamfer charm.top.edges 0.5
+}
+part flower material PETG color "#e87bb0" {
+  let cx = -32
+  let cy = -32
+  ring  = tube(od: bore + 2 * arm, id: bore, h: clip_h) at {x: cx, y: cy, z: 0}
+  mouth_ = cut mouth_cut(h: thick) at {x: cx, y: cy, z: 0}
+  neck = add box(5, 5, h: clip_h) at {x: cx, y: cy + lift + 7, z: 0}
+  petals = add cylinder(d: 8.6, h: thick) at [for i in 0..4: {x: cx + 6.2 * cos(270 + i * 72), y: cy + lift + 15.3 + 6.2 * sin(270 + i * 72), z: 0}]
+  charm = add cylinder(d: 10, h: thick) at {x: cx, y: cy + lift + 15.3, z: 0}
+  eye = cut hole(d: 5) on charm.top at {x: cx, y: cy + lift + 15.3} through
+  tip_a = add cylinder(d: tip_d, h: clip_h) at {x: cx + tip_r * sin(open_a), y: cy - tip_r * cos(open_a), z: 0}
+  tip_b = add cylinder(d: tip_d, h: clip_h) at {x: cx - tip_r * sin(open_a), y: cy - tip_r * cos(open_a), z: 0}
+  soft_top = chamfer charm.top.edges 0.5
+}
+part cat material PETG color "#4a4a52" {
+  let cx = 0
+  let cy = -32
+  ring  = tube(od: bore + 2 * arm, id: bore, h: clip_h) at {x: cx, y: cy, z: 0}
+  mouth_ = cut mouth_cut(h: thick) at {x: cx, y: cy, z: 0}
+  neck = add box(5, 5, h: clip_h) at {x: cx, y: cy + lift + 7, z: 0}
+  charm = add polygon([9.2, 14.5], [8.6, 23.5, r: 1], [3.4, 19.2, r: 1], [-3.4, 19.2, r: 1], [-8.6, 23.5, r: 1], [-9.2, 14.5], spline([-8.4, 10.4], [-5, 6.9], [0, 5.8], [5, 6.9], [8.4, 10.4]), h: thick) at {x: cx, y: cy + lift, z: 0}
+  eyes = cut hole(d: 2.8) on charm.top at [{x: cx - 3.6, y: cy + lift + 13.6}, {x: cx + 3.6, y: cy + lift + 13.6}] through
+  tip_a = add cylinder(d: tip_d, h: clip_h) at {x: cx + tip_r * sin(open_a), y: cy - tip_r * cos(open_a), z: 0}
+  tip_b = add cylinder(d: tip_d, h: clip_h) at {x: cx - tip_r * sin(open_a), y: cy - tip_r * cos(open_a), z: 0}
+  soft_top = chamfer charm.top.edges 0.5
+}
+part fish material PETG color "#2fa39a" {
+  let cx = 32
+  let cy = -32
+  ring  = tube(od: bore + 2 * arm, id: bore, h: clip_h) at {x: cx, y: cy, z: 0}
+  mouth_ = cut mouth_cut(h: thick) at {x: cx, y: cy, z: 0}
+  neck = add box(5, 5, h: clip_h) at {x: cx, y: cy + lift + 7, z: 0}
+  charm = add polygon([-11.4, 11.3, r: 1.2], [-8.4, 8], spline([-5.6, 5.9], [-1, 4.8], [4, 7]), [7, 9.8], [12.5, 5.6, r: 1], [10.6, 11.3, r: 1], [12.5, 17, r: 1], [7, 12.8], spline([4, 15.6], [-1, 17.7], [-5.6, 16.7]), [-8.4, 14.6], h: thick) at {x: cx, y: cy + lift + 1, z: 0}
+  eye = cut hole(d: 2.6) on charm.top at {x: cx - 6, y: cy + lift + 13.8} through
+  tip_a = add cylinder(d: tip_d, h: clip_h) at {x: cx + tip_r * sin(open_a), y: cy - tip_r * cos(open_a), z: 0}
+  tip_b = add cylinder(d: tip_d, h: clip_h) at {x: cx - tip_r * sin(open_a), y: cy - tip_r * cos(open_a), z: 0}
+  soft_top = chamfer charm.top.edges 0.5
+}
+part glass_stem reference {              // one stem, to show and check the fit: not printed
+  rod = cylinder(d: stem, h: 30) at {x: -32, y: 10, z: 0}
+}
+
+// Snapping on: each arm bends out by half of the grip
+fixed heart.charm.top
+load grip / 2 on heart.tip_a.side toward +x
+load grip / 2 on heart.tip_b.side toward -x
+check flex_strain(heart, fine: true) <= 0.02
+check gap(heart, glass_stem) >= 0.05
+check single_solid(heart)
+check min_wall(heart)   >= arm - 0.1
+check single_solid(star)
+check min_wall(star)   >= arm - 0.1
+check single_solid(moon)
+check min_wall(moon)   >= arm - 0.1
+check single_solid(flower)
+check min_wall(flower)   >= arm - 0.1
+check single_solid(cat)
+check min_wall(cat)   >= arm - 0.1
+check single_solid(fish)
+check min_wall(fish)   >= arm - 0.1
+check looks("top: a heart, a five-pointed star, a crescent moon, a five-petal flower, a cat head with two ears and two eyes, and a fish with an eye and a tail, each on an open C-shaped clip", seen: "top: red heart with two lobes and a point, yellow five-pointed star, blue crescent open to the upper right, pink flower of five round petals round a hole, grey cat head with two pointed ears and two eye holes, teal fish with an eye hole and a forked tail; each on a short neck over a C clip open at the bottom")

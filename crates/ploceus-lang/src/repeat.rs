@@ -1,6 +1,7 @@
 //! `for i in 1..8 { … }` round whole lines: the lines written once for each number, before they
 //! are parsed. A name made in it with the number in brackets (`part blade[i]`, `slot[i] = cut …`)
-//! is one name for each: `blade[3]` is the part `blade3`, inside the block and after it.
+//! is one name for each: `blade[3]` is the part `blade3`, inside the block and after it. With two
+//! counters (`for i in 1..3, j in 1..4`) `hole[i][j]` is `hole1_2`.
 //!
 //! ```text
 //! for i in 1..8 {
@@ -51,10 +52,43 @@ pub(crate) fn expand(mut tokens: Vec<Token>, there: &Elsewhere) -> Result<Vec<To
     }
     consts.nums.extend(consts_of(&tokens));
     consts.lists.extend(lists(&tokens));
+    let tokens = pairs(tokens);
     let mut out = Vec::with_capacity(tokens.len());
     let mut made = made.clone();
     blocks(&tokens, &consts, &mut out, &mut made)?;
     Ok(named(out, &made))
+}
+
+/// `for i in 1..3, j in 1..2 {` as `for i in 1..3: for j in 1..2 {`.
+fn pairs(mut t: Vec<Token>) -> Vec<Token> {
+    let (mut k, mut inside) = (0, 0i32);
+    while k < t.len() {
+        match t[k].tok {
+            Tok::Sym("(" | "[") => inside += 1,
+            Tok::Sym(")" | "]") => inside -= 1,
+            _ => {}
+        }
+        if inside == 0 && opens(&t, k) {
+            let (mut depth, mut j) = (0i32, k + 3);
+            while j < t.len() {
+                match t[j].tok {
+                    Tok::Sym("(" | "[") => depth += 1,
+                    Tok::Sym(")" | "]") => depth -= 1,
+                    Tok::Sym("{" | ":") | Tok::Newline { .. } | Tok::Eof if depth == 0 => break,
+                    Tok::Sym(",") if depth == 0 && j > k + 2 && matches!(t.get(j + 1).map(|x| &x.tok), Some(Tok::Ident(_))) && matches!(t.get(j + 2).map(|x| &x.tok), Some(Tok::Ident(w)) if w == "in") => {
+                        let span = t[j].span;
+                        t.splice(j..=j, [Token { tok: Tok::Sym(":"), span }, Token { tok: Tok::Ident("for".into()), span }]);
+                        // (Past the next one's name and `in`: there may be a third.)
+                        j += 3;
+                    }
+                    _ => {}
+                }
+                j += 1;
+            }
+        }
+        k += 1;
+    }
+    t
 }
 
 /// `let n = 8`: every value that is one plain number.
@@ -200,7 +234,8 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
                 _ => {}
             }
             depth == 0
-        }) else {
+        // (The line may be all of what an outer one repeats.)
+        }).or(line.then_some(t.len())) else {
             return Err(Diag::error("E0105", "this `for` is not closed", start).fix("add `}` after the last line it repeats"));
         };
         let body = &t[open + 1..close];
@@ -295,7 +330,17 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
                 if !matches!(out.get(j + 1).map(|t| &t.tok), Some(Tok::Sym("["))) {
                     continue;
                 }
-                let Some((v, end)) = index(out, j + 1) else { continue };
+                let Some((v, end)) = indices(out, j + 1).pop() else {
+                    // `up[-2] = …`: said here, or the parser would only miss an `=`.
+                    if matches!(out[j - 1].tok, Tok::Newline { .. })
+                        && let Some(end) = (j + 2..out.len()).take_while(|&e| !matches!(out[e].tok, Tok::Newline { .. } | Tok::Eof)).find(|&e| out[e].tok == Tok::Sym("]"))
+                        && value(&out[j + 2..end], &HashMap::new()).is_some_and(|v| v < 0.0)
+                    {
+                        return Err(Diag::error("E0303", format!("`{w}[{}]`: the numbers in names are 0 or more", value(&out[j + 2..end], &HashMap::new()).unwrap_or(0.0)), out[j].span.to(out[end].span))
+                            .fix("count from 1 and work the place out from it: `for i in 1..5: up[i] = … at {x: (i - 3) * 10}`"));
+                    }
+                    continue;
+                };
                 let after_kind = j > 0 && matches!(&out[j - 1].tok, Tok::Ident(k) if matches!(k.as_str(), "part" | "let" | "param"));
                 let line = j > 0 && matches!(out[j - 1].tok, Tok::Newline { .. }) && matches!(out.get(end + 1).map(|t| &t.tok), Some(Tok::Sym("=")));
                 if after_kind || line {
@@ -305,7 +350,7 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
         }
         if line {
             k = close;
-            if t[k].tok == Tok::Sym("}") {
+            if t.get(k).is_some_and(|x| x.tok == Tok::Sym("}")) {
                 out.push(Token { tok: Tok::Newline { indent: outer }, span: t[k].span });
             }
             continue;
@@ -375,9 +420,24 @@ fn holds(t: &[Token], consts: &HashMap<String, f64>) -> Option<bool> {
 
 /// `[3]`, `[2 + 1]` at `k`: the whole number in it and where it ends.
 fn index(t: &[Token], k: usize) -> Option<(i64, usize)> {
+    if t.get(k)?.tok != Tok::Sym("[") {
+        return None;
+    }
     let end = (k + 1..t.len()).take_while(|&j| !matches!(t[j].tok, Tok::Newline { .. } | Tok::Eof)).find(|&j| t[j].tok == Tok::Sym("]"))?;
     let v = value(&t[k + 1..end], &HashMap::new()).filter(|v| v.fract() == 0.0 && *v >= 0.0)?;
     Some((v as i64, end))
+}
+
+/// `[2]`, `[2][3]`, …: how each stretch from `k` goes on from a name (`2`, `2_3`), shortest first,
+/// and where it ends.
+fn indices(t: &[Token], k: usize) -> Vec<(String, usize)> {
+    let mut out: Vec<(String, usize)> = Vec::new();
+    let mut k = k;
+    while let Some((v, end)) = index(t, k) {
+        out.push((out.last().map_or(v.to_string(), |p| format!("{}_{v}", p.0)), end));
+        k = end + 1;
+    }
+    out
 }
 
 /// `blade[3]` as the name `blade3`, wherever a block made one.
@@ -386,9 +446,7 @@ fn named(t: Vec<Token>, made: &HashSet<String>) -> Vec<Token> {
     let mut k = 0;
     while k < t.len() {
         if let Tok::Ident(w) = &t[k].tok
-            && matches!(t.get(k + 1).map(|t| &t.tok), Some(Tok::Sym("[")))
-            && let Some((v, end)) = index(&t, k + 1)
-            && made.contains(&format!("{w}{v}"))
+            && let Some((v, end)) = indices(&t, k + 1).into_iter().rfind(|(v, _)| made.contains(&format!("{w}{v}")))
         {
             out.push(Token { tok: Tok::Ident(format!("{w}{v}")), span: Span { start: t[k].span.start, end: t[end].span.end } });
             k = end + 1;

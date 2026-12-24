@@ -125,6 +125,9 @@ pub struct AssemblyResult {
 /// Faces this near lie on each other: what two round faces made of flat facets are off by.
 const ON: f64 = 0.05;
 
+/// Joined parts are worked out at once when that takes no more products than this.
+const OUTRIGHT: f64 = 3e11;
+
 /// How much more one part's face pushes back for each mm another goes into it, of its own
 /// stiffness (MPa a mm, a MPa).
 const FIRM: f64 = 0.1;
@@ -341,7 +344,15 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
         size.limit_gradation(0.6);
         let mut q = p.clone();
         q.options.surface = None;
-        fea::build_model_of(&q, &size, Some(deadline), opts.max_tets, false, true).map(|m| (m.0, size, q))
+        match fea::build_model_of(&q, &size, Some(deadline), opts.max_tets, false, true) {
+            // (No sheet after all: as the solid it is.)
+            Err(FeaError::Mesh(_)) if q.options.layer.is_some() => {
+                q.options.layer = None;
+                fea::build_model_of(&q, &size, Some(deadline), opts.max_tets, false, true)
+            }
+            m => m,
+        }
+        .map(|m| (m.0, size, q))
     });
     let made = made.into_iter().collect::<Result<Vec<_>, _>>()?;
     let models: Vec<&Model> = made.iter().map(|m| &m.0).collect();
@@ -451,6 +462,11 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             .collect()
     };
 
+    // Mostly sheets and tubes of one layer of elements, which multigrid takes hundreds of steps for
+    // (and thick parts, a few dozen).
+    let layered: usize = made.iter().filter(|m| m.2.options.layer.is_some()).map(|m| m.0.mesh.tets.len()).sum();
+    let thin = rods.is_empty() && 2 * layered > tets.len();
+
     let mut spine = crate::spine::Spine::new(&models.iter().map(|m| (&m.mesh.nodes[..], &m.mesh.tets[..])).collect::<Vec<_>>(), &proj);
     let mut u = vec![0.0; dim];
     let (mut rounds, mut iterations) = (0, 0);
@@ -458,6 +474,8 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
     let mut went = 0.0;
     let mut cg = CgReport { iterations: 0, rel_residual: 1.0, converged: false, timed_out: false };
     let tightened = bolts.iter().any(|b| b.preload > 0.0);
+    // (Of a welded frame, what only lies on it settles as soon without a soft start.)
+    let mostly_glued = joints.iter().all(|j| j.glued) || rods.is_empty() && 5 * points.iter().filter(|p| !joints[p.joint].glued).count() <= points.len();
     // First the screws alone, then everything.
     for loaded in if tightened { vec![false, true] } else { vec![true] } {
         if loaded && tightened {
@@ -467,7 +485,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             }
         }
         // (Soft first: which points press then settles in a few rounds.)
-        let mut firm: &[f64] = if loaded && tightened || joints.iter().all(|j| j.glued) { &[1.0] } else { &[0.05, 1.0] };
+        let mut firm: &[f64] = if loaded && tightened || mostly_glued { &[1.0] } else { &[0.05, 1.0] };
         // (With nothing that could come apart there is nothing to find out first.)
         let mut last = if rods.is_empty() && rests.is_empty() && joints.iter().all(|j| j.glued) { 0.0 } else { 1.0 };
         for round in 0..60 {
@@ -515,7 +533,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
                     },
                     free: &proj,
                     at: &nodes,
-                    thin: false,
+                    thin,
                 },
                 0,
             );
@@ -556,12 +574,19 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
                 .chain(rests.iter().zip(&resting).filter(|r| *r.1).map(|(r, _)| (vec![(r.0, 1.0)], r.1)))
                 .collect();
             let screwed: Vec<[f64; 9]> = rods.iter().map(|r| Rod { along: if loaded { r.along } else { 0.0 }, nodes: Vec::new(), ..*r }.spring()).collect();
-            spine.joined(
-                &nodes,
-                &system,
-                &put,
-                whole.iter().map(|w| (&w.0[..], w.1)).chain(on.iter().zip(&springs).map(|(p, s)| (&p.c[..], s.0))).chain(rods.iter().zip(&screwed).map(|(r, s)| (&r.nodes[..], *s))),
-            );
+            // Thin parts and few: all of it worked out at once. Else by multigrid, helped along by
+            // how the parts move as a whole.
+            let links: Vec<(&[(u32, f64)], [f64; 9])> = on.iter().zip(&springs).map(|(p, s)| (&p.c[..], s.0)).collect();
+            let outright = thin && system.joined(&links, &lump, &proj, OUTRIGHT);
+            if !outright {
+                spine.joined(
+                    &nodes,
+                    &system,
+                    &put,
+                    whole.iter().map(|w| (&w.0[..], w.1)).chain(on.iter().zip(&springs).map(|(p, s)| (&p.c[..], s.0))).chain(rods.iter().zip(&screwed).map(|(r, s)| (&r.nodes[..], *s))),
+                );
+            }
+            let aid = |each: Each, r: &[f64], z: &mut [f64]| spine.go(each, &nodes, r, z);
             let mut b = if loaded { load.clone() } else { vec![0.0; dim] };
             for (p, (s, _)) in on.iter().zip(&springs) {
                 if p.gap != 0.0 {
@@ -584,7 +609,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             let size = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>().sqrt();
             let rough = if loaded && tightened { (0.2 * size(&load) / size(&b).max(1e-300)).clamp(1e-6, 1e-3) } else { 1e-3 };
             let tol = if settling { rough } else if loaded { 1e-6 } else { 1e-5 };
-            cg = system.solve_with(&b, &mut u, &CgOptions { tol, max_iter: 3000, deadline: Some(deadline), threads: 0 }, false, Some(&more), Some(&|each: Each, r: &[f64], z: &mut [f64]| spine.go(each, &nodes, r, z)));
+            cg = system.solve_with(&b, &mut u, &CgOptions { tol, max_iter: 3000, deadline: Some(deadline), threads: 0 }, false, Some(&more), if outright { None } else { Some(&aid) });
             iterations += cg.iterations;
             if cg.timed_out || Instant::now() > deadline {
                 return Err(out_of_time("solving for how the parts press on each other"));

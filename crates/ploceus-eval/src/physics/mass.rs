@@ -107,6 +107,10 @@ pub(crate) fn heavy_solids(cx: &Cx, file: &File) {
         }
         // (Solid, as modelled.)
         let Some((g, mat)) = crate::material::mass_of(p) else { continue };
+        // (Solid stock is what a block, a bar or a casting is.)
+        if crate::material::of(p).is_some_and(|o| o.made != crate::material::Made::Printed) {
+            continue;
+        }
         if g < HEAVY_G || weighed.iter().any(|w| w.contains(&format!("mass({})>", p.name))) {
             continue;
         }

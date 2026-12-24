@@ -1,0 +1,114 @@
+shaker_table: Shaker table: 150 x 150 mm plate on four leaf springs, 1 mm stroke at 3000 rpm
+built in 674 ms, 22 parts, 1 error, 4 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0308 table.soften, W0519 table.grid_m3, W0522 housing.m_screw, W0762 housing, W0520 housing (each with its fix under `problems` at the end)
+
+part base (s235, machined): 200 x 230 x 10 mm (x -100..100, y -135..95, z 0..10), 455,338 mm³, 32 faces, keeps 4.2 ml of water standing after a rinse (10 mm deep), 13 holes or loops through
+  (5 features built; --detail base lists them)
+
+part foot_block1 (al6061, machined): 14 x 108 x 16 mm (x -64..-50, y -54..54, z 10..26), 23,483.2 mm³, 18 faces
+  (3 features built; --detail foot_block1 lists them)
+
+part top_block1 (al6061, machined): 14 x 108 x 16 mm (x -64..-50, y -54..54, z 81..97), 23,610.4 mm³, 18 faces
+  (3 features built; --detail top_block1 lists them)
+
+part foot_bar1 (al6061, machined): 6 x 108 x 16 mm (x -70.5..-64.5, y -54..54, z 10..26), 9,986.3 mm³, 10 faces, 4 holes or loops through
+  (2 features built; --detail foot_bar1 lists them)
+
+part top_bar1 (al6061, machined): the same as `foot_bar1`, at x -70.5..-64.5, y -54..54, z 81..97
+
+part foot_block2 (al6061, machined): the same as `foot_block1`, at x 50..64, y -54..54, z 10..26
+
+part top_block2 (al6061, machined): the same as `top_block1`, at x 50..64, y -54..54, z 81..97
+
+part foot_bar2 (al6061, machined): the same as `foot_bar1`, at x 64.5..70.5, y -54..54, z 10..26
+
+part top_bar2 (al6061, machined): the same as `foot_bar1`, at x 64.5..70.5, y -54..54, z 81..97
+
+part leaf1 (c100s, cut): 0.5 x 30 x 87 mm (x -64.5..-64, y -53..-23, z 10..97), 1,273.2 mm³, 10 faces, 4 holes or loops through
+  (2 features built; --detail leaf1 lists them)
+
+part leaf2 (c100s, cut): the same as `leaf1`, at x -64.5..-64, y 23..53, z 10..97
+
+part leaf3 (c100s, cut): the same as `leaf1`, at x 64..64.5, y -53..-23, z 10..97
+
+part leaf4 (c100s, cut): the same as `leaf1`, at x 64..64.5, y 23..53, z 10..97
+
+part table (al6061, machined): 150 x 150 x 6 mm (x -75..75, y -75..75, z 97..103), 132,864 mm³, 57 faces, 41 holes or loops through
+  soften   chamfer                                           FAILED (see problems)
+  (4 more features built; --detail table lists them)
+
+part bracket (al6061, machined): 14 x 44 x 43 mm (x 34..48, y -22..22, z 54..97), 25,837.4 mm³, 12 faces, 2 holes or loops through
+  (3 features built; --detail bracket lists them)
+
+part housing (al6061, machined): 44 x 74 x 74 mm (x -44..0, y -54..20, z 10..84), 106,990 mm³, 33 faces, 5 holes or loops through
+  (10 more features built; --detail housing lists them)
+
+part shaft (aisi4140, machined): 10 x 57 x 10 mm (x -27..-17, y -37..20, z 59.5..69.5), 3,594.6 mm³, 7 faces
+  (2 features built; --detail shaft lists them)
+
+part brg_a (reference): 22 x 7 x 22 mm (x -33..-11, y 13..20, z 53..75), 2,179.8 mm³, 12 faces, 1 hole or loop through
+  (3 features built; --detail brg_a lists them)
+
+part brg_b (reference): the same as `brg_a`, at x -33..-11, y -20..-13, z 53..75
+
+part brg_rod (reference): 19 x 5 x 19 mm (x -31.5..-12.5, y -2.5..2.5, z 55..74), 967.5 mm³, 12 faces, 1 hole or loop through
+  (3 features built; --detail brg_rod lists them)
+
+part rod (al7075, machined): 69.5 x 40 x 27 mm (x -35.5..34, y -20..20, z 51..78), 9,448.2 mm³, 46 faces, 3 holes or loops through
+  (9 features built; --detail rod lists them)
+
+part motor (reference): 35.8 x 70 x 35.8 mm (x -39.9..-4.1, y -71..-1, z 46.1..81.9), 51,242.7 mm³, 13 faces
+  (5 features built; --detail motor lists them)
+note[N0655] comes apart: `brg_b` comes off `housing` in two moves: toward -y 7 mm, then toward +x (it goes on the other way round: toward -x, then toward +y 7 mm)
+note[N0200] screws: M6 through `base.bench` x4 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M5 through `base.blocks` x4 first bite into `foot_block1`, `foot_block2` 10 mm below the hole's face
+note[N0200] screws: M5 through `base.drive` x4 first bite into `housing` 10 mm below the hole's face
+note[N0200] screws: M5 through `base.drive_m` x1 first bite into `housing` 10 mm below the hole's face
+note[N0200] screws: M4 through `foot_bar1.grip` x4 go into nothing in the design (as screws into a wall should) (the same for `top_bar1`, `foot_bar2`, `top_bar2`)
+note[N0200] screws: M4 through `leaf1.holes` x4 go into nothing in the design (as screws into a wall should); driven through `foot_bar1.grip` (the same for `leaf2`, `leaf4`)
+note[N0200] screws: M4 through `leaf3.holes` x4 first bite into `housing` 23.982 mm below the hole's face; 2 of 4 meet nothing within 40 mm; driven through `foot_bar1.grip`
+note[N0200] screws: M4 through `table.blocks` x4 first bite into `top_block1`, `top_block2` 6 mm below the hole's face
+note[N0200] screws: M4 through `table.hang` x2 first bite into `bracket` 6 mm below the hole's face
+note[N0200] screws: M4 through `bracket.rod` x2 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M3 through `housing.m_screw` x2 first bite into `motor` 6 mm below the hole's face; DRIVER BLOCKED for 2 of 2: straight out of the hole, … [more: --detail N0200]
+note[N0102] stands on the table (z 0) on: `base.body` within x -100..100, y -135..95; `base.bench` (4 copies) within x -92.3..92.3, y -127.3..87.3; … [more: --detail N0102]
+note[N0201] hardware: 4x M4x16 socket at `foot_bar1.grip`: 16 mm long from under the head; bites into nothing in the design (the same for `top_bar1`, `foot_bar2`, `top_bar2`)
+note[N0202] bill of materials: make base (3574.4 g Steel S235, 455.3 cm³), foot_block1 (63.4 g Aluminium 6061-T6, 23.5 cm³), top_block1 (63.7 g Aluminium … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `rod`: 8 (2 curved [x -35.5..-9.1, y 5, z 51..78] [x -35.5..-9.1, y -5, z 51..78]; 4 along x [x … [more: --detail N0111]
+note[N0110] gaps between parts: `base` touches `foot_block1` over x -64..-50, y -54..54, z 10; `base` touches `foot_bar1` over x -70.5..-64.5, y -54..54, z 10; … [more: --detail N0110]
+note[N0760] making: `base`, machined, of Steel S235: held 2 ways up, cut from -z, +z; a cutter reaches every face, no sharp inside corners, 13 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `foot_block1`, machined, of Aluminium 6061-T6: held 3 ways up, cut from -x, +x, -z; a cutter reaches every face, no sharp inside corners, 6 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `top_block1`, machined, of Aluminium 6061-T6: held 3 ways up, cut from -x, +x, +z; a cutter reaches every face, no sharp inside corners, 6 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `foot_bar1`, machined, of Aluminium 6061-T6: held 2 ways up, cut from +x, -x; a cutter reaches every face, no sharp inside corners, 4 holes … [more: --detail N0760]
+note[N0760] making: `foot_block2`, machined, of Aluminium 6061-T6: held 3 ways up, cut from +x, -x, -z; a cutter reaches every face, no sharp inside corners, 6 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `top_block2`, machined, of Aluminium 6061-T6: held 3 ways up, cut from +x, -x, +z; a cutter reaches every face, no sharp inside corners, 6 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `leaf1`, cut from sheet, of Spring steel 1095: 0.5 mm sheet, 87 × 30 mm flat; flat, cut straight through, holes and strips wide enough (the same for `leaf2`, `leaf3`, `leaf4`)
+note[N0760] making: `bracket`, machined, of Aluminium 6061-T6: held 3 ways up, cut from +x, -x, +z; a cutter reaches every face, no sharp inside corners, 4 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `housing`, machined, of Aluminium 6061-T6: held 4 ways up, cut from +z, -z, +y, -y; no sharp inside corners, 12 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `shaft`, machined, of Steel 4140 (pre-hardened): held 2 ways up, cut from -y, +y; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0760] making: `rod`, machined, of Aluminium 7075-T6: held 3 ways up, cut from +y, -y, +x; a cutter reaches every face, no sharp inside corners, 4 holes a drill makes, walls 0.8 mm or more
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material al6061 (nozzle, layer, bed assumed); walls under 0.8 mm are flagged
+
+problems
+error[E0308] table.soften: face `body.top` has no `.outline` (`body.top` faces +z)
+  --> design.weave:81:29
+   |  soften = chamfer body.top.outline 0.6
+   |                            ^^^^^^^
+   = fix: the edges round it are `body.top.edges`
+warning[W0519] table.grid_m3: `table.grid_m3` (3 of 35) comes out flat against `bracket`: as assembled, nothing gets through it (water, air, a cable)
+  --> design.weave:76:6
+   = fix: leave a way out past it: raise the part on feet or ribs, cut a matching hole or channel in the part it sits against, or move the opening clear of it
+   = may only come from `table.soften` failing: fix that first, then look at this again
+warning[W0522] housing.m_screw: no straight screwdriver path to `housing.m_screw` (copy 1): `housing` itself is in the way 27.95 mm out from the hole
+  --> design.weave:91:6
+   = fix: move the hole where a driver can reach it straight on, or cut an access hole in front of it
+warning[W0762] housing: `housing` (Aluminium 6061-T6, machined): no straight cutter reaches `seat_b.bore` and `seat_b.floor` from any side: 586.3 mm² (`seat_b.floor` faces -y)
+  --> design.weave:91:6
+   = fix: open it to one side, split the part there, or leave it to a T-slot cutter where the slot is plain
+warning[W0520] parts `housing` and `motor` overlap: 13008.756 mm³ of both, within x -39.9..-4.1, y -54..-8, z 46.1..81.9
+  --> design.weave:124:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+summarised: the full digest is 17167 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 4 warnings; first error[E0308] table.soften; fix: the edges round it are `body.top.edges`; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 168 ms)

@@ -68,7 +68,7 @@ Tolerance both sides of a fit when you model both. A bought bearing or pin comes
 
 ## Datums: where it is measured from
 
-`datum A arm.base.bottom` names a flat face, or a hole or pin (its middle line). Letters are capitals, each used
+`datum A arm.base.bottom` names a flat face (also a side the outline names, `arm.base.side(toe)`), or a hole or pin (its middle line). Letters are capitals, each used
 once, on the face the part really sits on or is held by. A line's datums come in order: `to A, B, C` rests it on A first,
 then against B, then C. They may be written below the lines that name them.
 

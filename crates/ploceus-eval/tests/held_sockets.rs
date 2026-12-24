@@ -70,9 +70,8 @@ fn a_library_device_carries_its_socket_and_it_is_checked() {
     // Leaning in the stand, the fix still gives the phone's own sizes, not its tilted box.
     let m = ploceus_eval::evaluate(&format!("{stand}part phone reference {{\n  p = box(75, 9, h: 150) at {{x: 0, y: 10, z: 10}} tilt 20 toward +y\n}}\n"));
     let d = m.diags.iter().find(|d| d.code == "W0549").expect("leaning phone flagged");
-    // (A box tilted at a point leans as a slanted prism, its sides 150 / cos-ish long: 151.6.)
     let fix = d.fix.as_deref().unwrap_or("");
-    assert!(fix.contains("std.phone(w: 75, h: 151.6, t: 9)"), "{fix}");
+    assert!(fix.contains("std.phone(w: 75, h: 150, t: 9)"), "{fix}");
     // A phone off on its own, for scale, is not held.
     let m = ploceus_eval::evaluate(&format!("{stand}part phone reference {{\n  p = box(75, 9, h: 150) at {{x: 200, y: 0, z: 0}}\n}}\n"));
     assert!(!m.diags.iter().any(|d| d.code == "W0549"));

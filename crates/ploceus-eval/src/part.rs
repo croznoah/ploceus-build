@@ -1074,7 +1074,8 @@ impl Ev {
                 }
                 None => ext.length(),
             };
-            let sag = sag + if lean > 0.0 { reach * lean + 1e-3 } else { 0.0 };
+            // (Placed freely there is no face to meet, and a plate is as thick as it says.)
+            let sag = sag + if lean > 0.0 && (on.is_some() || cutting_mode) { reach * lean + 1e-3 } else { 0.0 };
             // Text on a curved face, or a flat outline told to `wrap`: drawn flat and wrapped
             // onto the face, its depth along the face's normal everywhere.
             if crate::wrap::wraps(sh, t.round.is_some() || t.ball.is_some() || t.free.is_some(), wrap.is_some()) {

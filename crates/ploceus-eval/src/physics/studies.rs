@@ -38,6 +38,9 @@ pub(crate) fn only(name: &str, args: &[Arg], takes: &[&str]) -> Res<()> {
     }
 }
 
+/// How a bend past what the material takes is said.
+pub(crate) const TEARS: &str = ": it cracks or stays bent";
+
 /// Worked out, with its value: more of it is worse, or less is.
 struct Found {
     value: f64,
@@ -417,7 +420,7 @@ impl Asked<'_, '_> {
             let takes = match strain {
                 s if s <= often => format!("{} takes {}% over and over", b.material, g(100.0 * often)),
                 s if s <= once => format!("{} takes {}% once and {}% over and over: it will not last many times", b.material, g(100.0 * once), g(100.0 * often)),
-                _ => format!("{} takes {}% once: it cracks or stays bent", b.material, g(100.0 * once)),
+                _ => format!("{} takes {}% once{TEARS}", b.material, g(100.0 * once)),
             };
             let force: f64 = r.steps.last().map_or(0.0, |s| s.force.iter().sum());
             let pushed = if b.pushed.is_empty() { String::new() } else { format!(", pushed {} with {} N", b.pushed.iter().map(|(w, by)| format!("`{w}` {} mm", g(*by))).collect::<Vec<_>>().join(" and "), g(force)) };
@@ -622,10 +625,10 @@ impl Asked<'_, '_> {
                     let how = || if welded { "thicken it there, a gusset or a plate at the joint, or a shorter reach" } else { "spread the load over more screws or a larger washer, thicken it round them, or add a rib" }.to_string();
                     if n == "assembly_stress" {
                         let v = if off { f64::INFINITY } else { *stress };
-                        more(v, Dim::PRESSURE, format!(" at {}{loose}{}{tier}", pt(*at), self.fix(v, |_| how())))
+                        more(v, Dim::PRESSURE, format!(" at {}{}{loose}{}{tier}", pt(*at), crate::sim::whereabouts(&self.cx.ev.parts[t.parts[me]], c, *at), self.fix(v, |_| how())))
                     } else {
                         let v = if off { 0.0 } else { *safety };
-                        more(v, Dim::NONE, format!(" at {} ({why}; peak {} MPa){loose}{}{tier}", pt(*at), g(*stress), self.fix(v, |_| how())))
+                        more(v, Dim::NONE, format!(" at {}{} ({why}; peak {} MPa){loose}{}{tier}", pt(*at), crate::sim::whereabouts(&self.cx.ev.parts[t.parts[me]], c, *at), g(*stress), self.fix(v, |_| how())))
                     }
                 }
             })

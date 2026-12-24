@@ -1,0 +1,55 @@
+ski_rack: Wall rack for 3 pairs of skis: one two-armed bracket per pair, hung by the flared tips
+built in 1619 ms, 6 parts, 1 error, 1 warning; 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 bracket1.bear, W0520 bracket1 (each with its fix under `problems` at the end)
+
+part bracket1 (PETG, printed): 82 x 171 x 100 mm (x -281..-199, y -171..0, z 0..100), 414,871 mm³, 40 faces, 2 holes or loops through
+  u       polygon 8 points h100 at …                          +860,527 mm³  [x -281..-199, y -171..0, z 0..100]
+  side_   polygon 9 points h82 at … along +x                  −444,911 mm³  [x -281..-199, y -171..-16.69, z 0..100]
+  bear    fillet                                            FAILED (see problems)
+  screws  hole d5.5 csk d11 on u.side(4) (facing -y) through x2, screw heads on the -y side, screws pointing +y      −744.4 mm³  [x -245.5..-234.5, y -12..0, z 12.5..89.5]
+
+part skis1 (reference): 127.155 x 110 x 388.116 mm (x -303.578..-176.422, y -148.5..-38.5, z -260..128.116), 701,890 mm³, 20 faces, 2 SEPARATE SOLIDS (not joined)
+  (2 features built; --detail skis1 lists them)
+
+part bracket2 (PETG, printed): 82 x 171 x 100 mm (x -41..41, y -171..0, z 0..100), 414,871 mm³, 40 faces, 2 holes or loops through
+--
+  bear    fillet                                            FAILED (see problems)
+  screws  hole d5.5 csk d11 on u.side(4) (facing -y) through x2, screw heads on the -y side, screws pointing +y      −744.4 mm³  [x -5.5..5.5, y -12..0, z 12.5..89.5]
+
+part skis2 (reference): the same as `skis1`, at x -63.58..63.58, y -148.5..-38.5, z -260..128.12
+
+part bracket3 (PETG, printed): 82 x 171 x 100 mm (x 199..281, y -171..0, z 0..100), 414,871 mm³, 40 faces, 2 holes or loops through
+  u       polygon 8 points h100 at …                          +860,527 mm³  [x 199..281, y -171..0, z 0..100]
+--
+  bear    fillet                                            FAILED (see problems)
+  screws  hole d5.5 csk d11 on u.side(4) (facing -y) through x2, screw heads on the -y side, screws pointing +y      −744.4 mm³  [x 234.5..245.5, y -12..0, z 12.5..89.5]
+
+part skis3 (reference): the same as `skis1`, at x 176.42..303.58, y -148.5..-38.5, z -260..128.12
+
+checks
+  pass  safety_factor(bracket2) >= 2  (safety_factor(bracket2) is 3.92 (against PETG yield 42.8 MPa in the peak's direction; peak 10.9 MPa at (-18.7, -35.8, 34.1)) in case pulled_on [FEA: 20,665 quadratic tets, 703 ms; it is held in part by something that only pushes (`rests`)]; assumes 5 walls … [more: --detail all]
+  pass  deflection(bracket2) <= 3 mm  (deflection(bracket2) is 2.44 mm at (-21, -170.9, 45.1) in case pulled_on [FEA: 20,665 quadratic tets, 703 ms; it is held in part by something that only pushes (`rests`)]; assumes 5 walls (2.25 mm) and 4 top and bottom layers (0.8 mm) round 40% infill)  [C0301]
+  pass  single_solid(bracket2)  [C0101]
+  pass  fits_bed(bracket2, bed: size(220, 220, 250))  [C0102]
+  pass  gap(bracket1, bracket2) >= 100  (gap(bracket1, bracket2) is 158 mm at the closest, near (-120, -166, 3), between `bracket1.u` and `bracket2.u`)  [C0202]
+note[N0201] hardware: 6x 5x60 wood screw at `bracket1.screws`, `bracket2.screws`, `bracket3.screws`
+--
+note[N0600] structural: `bracket2` case skis_hung, FEA: 20,665 quadratic tets, 891 ms: deflection 0.592 mm at (-21, -170.9, 45.1) toward (0.172, -0.207, … [more: --detail N0600]
+note[N0600] structural: `bracket2` case pulled_on, FEA: 20,665 quadratic tets, 703 ms: deflection 2.44 mm at (-21, -170.9, 45.1) toward (0.13, -0.239, -0.962); … [more: --detail N0600]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case skis_hung: 3 loads, 2 supports; the loads add up to 120 N toward -z
+    force 120 N over bracket2.side_.side(6) (5,341.6 mm², 1 face) toward -z on `bracket2`
+--
+problems
+error[E0520] bracket1.bear: a fillet of 4 mm does not fit on the edge between side_.round(4) and u.round(2): no ball of that size touches both faces near (-276.00, -171.00, 44.00)
+  --> design.weave:30:5
+   |  bear = fillet edges([side_.side(4), side_.side(5), side_.side(6), side_.side(7), side_.side(8), side_.round(4), side_.round(5), side_.round(6), side_.round(7), side_.round(8)], u) round_r   // rounded edges the skis rest on
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet
+   = kernel: fillet, blend-trace; size 4; at (-276, -171, 44)
+warning[W0520] parts `bracket1` and `skis1` overlap: 376.756 mm³ of both, within x -258.309..-221.691, y -148.5..-38.5, z 31.383..34
+  --> design.weave:33:8
+   |  part skis[i] reference color "#c8553d" {   // top end of one pair, base to base

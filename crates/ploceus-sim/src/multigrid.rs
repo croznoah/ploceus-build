@@ -1315,7 +1315,7 @@ pub struct System {
     ready: std::sync::OnceLock<Cycle>,
     /// Of a thin mesh, its elements and nodes by their new numbers, and its factors.
     thin: Option<(Vec<[u32; 10]>, Vec<[f64; 3]>)>,
-    whole: std::sync::OnceLock<crate::direct::Factor>,
+    whole: std::sync::OnceLock<Option<crate::direct::Factor>>,
 }
 
 /// The preconditioner.
@@ -1571,7 +1571,7 @@ impl System {
     pub fn ending_in(&self, last: &[u32]) -> Option<(crate::direct::Factor, Vec<f64>)> {
         let (tets, at) = self.thin.as_ref()?;
         let last: Vec<u32> = last.iter().map(|&v| self.order.new[v as usize]).collect();
-        Some(crate::direct::Factor::ending_in(&last, &|v| at[v], at.len(), tets, &|put| self.entries(put)))
+        crate::direct::Factor::ending_in(&last, &|v| at[v], at.len(), tets, f64::INFINITY, &|put| self.entries(put))
     }
 
     /// What `b` comes to as those nodes see it.
@@ -1581,7 +1581,49 @@ impl System {
 
     /// Has these for its factors, unless it has some.
     pub fn takes(&self, f: crate::direct::Factor) {
+        let _ = self.whole.set(Some(f));
+    }
+
+    /// Works the matrix out with springs between nodes in it: `links`, each its nodes with how they
+    /// count and the spring; `less`: what of each node's own block is not to be in it; `free`: the
+    /// ways each node can go. Whether that took no more than `most` products (without it, it is
+    /// solved the slower way).
+    pub fn joined(&self, links: &[(&[(u32, f64)], [f64; 9])], less: &[[f64; 9]], free: &[[f64; 9]], most: f64) -> bool {
+        let Some((tets, at)) = &self.thin else { return false };
+        let new = |v: u32| self.order.new[v as usize];
+        // To the cuts a link is elements: of ten nodes, so that every two of its nodes share one.
+        let mut all = tets.clone();
+        let mut met = std::collections::HashSet::new();
+        for (c, _) in links {
+            let mut own: Vec<u32> = c.iter().filter(|c| c.1 != 0.0).map(|c| new(c.0)).collect();
+            own.sort_unstable();
+            if own.is_empty() || own.len() > 12 || !met.insert(own.clone()) {
+                continue;
+            }
+            for leave in 0..if own.len() > 10 { 3 } else { 1 } {
+                let some: Vec<u32> = own.iter().enumerate().filter(|(i, _)| own.len() <= 10 || i * 6 / own.len() != leave).map(|x| *x.1).collect();
+                all.push(std::array::from_fn(|i| some[i.min(some.len() - 1)]));
+            }
+        }
+        let by = |a: &[f64; 9], b: &[f64; 9]| -> [f64; 9] { std::array::from_fn(|t| (0..3).map(|k| a[3 * (t / 3) + k] * b[3 * k + t % 3]).sum()) };
+        let f = crate::direct::Factor::new(&|v| at[v], at.len(), &all, most, &|put| {
+            self.entries(put);
+            for (v, l) in less.iter().enumerate().filter(|l| *l.1 != [0.0; 9]) {
+                let own = by(&by(&free[v], l), &free[v]).map(|x| -x);
+                put((new(v as u32), new(v as u32), &own));
+            }
+            for (c, s) in links {
+                for (k, &(i, a)) in c.iter().enumerate().filter(|c| c.1 .1 != 0.0) {
+                    for &(j, b) in c[k..].iter().filter(|c| c.1 != 0.0) {
+                        let own = by(&by(&free[i as usize], s), &free[j as usize]).map(|x| a * b * x);
+                        put((new(i), new(j), &own));
+                    }
+                }
+            }
+        });
+        let some = f.is_some();
         let _ = self.whole.set(f);
+        some
     }
 
     fn entries(&self, put: &mut dyn FnMut(crate::direct::Entry)) {
@@ -1597,14 +1639,15 @@ impl System {
     /// A thin mesh's factors, made when first asked for.
     fn whole(&self) -> Option<&crate::direct::Factor> {
         let (tets, at) = self.thin.as_ref()?;
-        Some(self.whole.get_or_init(|| {
+        // (Without the memory for them: the slower way.)
+        self.whole.get_or_init(|| {
             let t = Instant::now();
-            let f = crate::direct::Factor::new(&|v| at[v], at.len(), tets, &|put| self.entries(put));
+            let f = crate::direct::Factor::new(&|v| at[v], at.len(), tets, f64::INFINITY, &|put| self.entries(put));
             if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
-                eprintln!("    solved outright: {} nodes, {} numbers, {:?}", at.len(), f.size(), t.elapsed());
+                eprintln!("    solved outright: {} nodes, {} numbers, {:?}", at.len(), f.as_ref().map_or(0, |f| f.size()), t.elapsed());
             }
             f
-        }))
+        }).as_ref()
     }
 
     fn there(&self, v: &[f64]) -> Vec<f64> {

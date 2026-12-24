@@ -774,6 +774,8 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                     floor = Some((a, names[k].clone()));
                 }
             }
+            // An insert on its axis takes the thread: how much of the screw reaches past its mouth.
+            let insert = inserts.iter().filter(|x| x.part != pi).find_map(|x| x.on_axis(d, start, dir).map(|a| (x, tip - a)));
             let held = bites.iter().map(|(n, l)| format!("{} mm into `{n}`", trim(r1(*l)))).collect::<Vec<_>>().join(", ");
             text += &format!(
                 ": {} mm long from {}; {}",
@@ -792,6 +794,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                     (Some((t, true)), false) => format!("thread {held}, then too short to pass through the captive nuts in `{t}` (W0685)"),
                     (Some((t, false)), true) => format!("held by the captive nuts in `{t}`"),
                     (Some((t, false)), false) => format!("thread {held}, then the captive nuts in `{t}`"),
+                    (None, true) if insert.is_some() => "held by an insert".to_string(),
                     (None, true) => "bites into nothing in the design".to_string(),
                     (None, false) => format!("thread {held}"),
                 }
@@ -818,8 +821,6 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             // (A bought part's own holes are tapped by its maker, as deep as they are.)
             let bought = |n: &str| ev.parts.iter().any(|p| p.name == n && p.reference && p.material.is_none());
             let in_metal = bites.iter().any(|(n, l)| (metal(n) || bought(n)) && *l >= 0.6 * d);
-            // An insert on its axis takes the thread: how much of the screw reaches past its mouth.
-            let insert = inserts.iter().filter(|x| x.part != pi).find_map(|x| x.on_axis(d, start, dir).map(|a| (x, tip - a)));
             if let Some((x, l)) = &insert {
                 text += &format!(", {} mm of it past the mouth of the insert in `{}`", trim(r1(l.max(0.0))), x.path);
                 if *l < 0.8 * d - 1e-6 {
@@ -1016,6 +1017,11 @@ pub fn drawn(model: &Model) -> Vec<(String, Body)> {
 /// goes in a seat on its floor, or level with the face when the hole goes through.
 fn sits(pm: &crate::PartModel, feat: &str, fr: &Frame, it: &Bought) -> Frame {
     let down = match it.word("sits") {
+        // A headless screw in a hole shallower than it is long stands out of it.
+        _ if it.entry.kind == "set_screw" => match (it.value("l"), it.value("d")) {
+            (Some(l), Some(d)) => floor_under(pm, fr, 0.4 * d).map_or(0.0, |f| (f - l).min(0.0)),
+            _ => 0.0,
+        },
         Some("flush" | "face") => 0.0,
         _ if it.entry.kind == "screw" => counterbore(pm, feat, fr),
         _ => {
@@ -1029,6 +1035,19 @@ fn sits(pm: &crate::PartModel, feat: &str, fr: &Frame, it: &Bought) -> Frame {
 
 /// Check the holes a bought thing sits in against the size it needs, and say how it sits.
 fn seats(ev: &mut Ev, it: &Bought, what: &str, places: &[(usize, String, Vec<Frame>)], span: Span) -> String {
+    if matches!(it.entry.kind.as_str(), "set_screw" | "rod")
+        && let (Some(d), Some(l), Some((pi, feat, frames))) = (it.value("d"), it.value("l"), places.first())
+    {
+        let pm = &ev.parts[*pi];
+        // Its tapped hole: how much of it goes in.
+        if bore_radius(pm, crate::value::split_copy(feat).0, &frames[0]).is_some_and(|r| 2.0 * r < d + 0.02) {
+            return match floor_under(pm, &frames[0], 0.4 * d) {
+                Some(f) if f < l - 0.05 => format!(": {} mm long in a hole {} mm deep, so {} mm of it stands out of the face", trim(l), trim(r1(f)), trim(r1(l - f))),
+                Some(f) => format!(": {} mm long, all of it in a hole {} mm deep", trim(l), trim(r1(f))),
+                None => format!(": {} mm long, threaded into a hole right through", trim(l)),
+            };
+        }
+    }
     let Some((lo, hi)) = it.holes() else { return String::new() };
     // An insert holds by its knurl, so its hole is the maker's within the printer's error; the
     // rest may have room round them.

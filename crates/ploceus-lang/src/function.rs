@@ -214,6 +214,13 @@ fn value(t: &[Token]) -> bool {
     })
 }
 
+/// Whether it is one call and nothing else: `polygon([0, 0], …)`, with no height of its own.
+fn one_shape(t: &[Token]) -> bool {
+    matches!(t.first().map(|x| &x.tok), Some(Tok::Ident(_)))
+        && t.get(1).is_some_and(|x| x.tok == Tok::Sym("("))
+        && between(t, 1).is_some_and(|(given, close)| close + 1 == t.len() && !given.is_empty() && !given.iter().any(|g| labelled(g).is_some_and(|l| l.0 == "h")))
+}
+
 /// `t` with every call as what it stands for. `at`: where the call round it is.
 fn calls(t: &[Token], all: &HashMap<String, Function>, deep: usize, at: Option<Span>, out: &mut Vec<Token>) -> Result<(), Diag> {
     let mut k = 0;
@@ -233,11 +240,19 @@ fn calls(t: &[Token], all: &HashMap<String, Function>, deep: usize, at: Option<S
         }
         let names = || f.params.iter().map(|p| p.0.as_str()).collect::<Vec<_>>().join(", ");
         let mut values: Vec<Option<Vec<Token>>> = vec![None; f.params.len()];
+        // `leaf(2, h: 3)` of an outline: how high it goes, handed on to the shape it is.
+        let mut high: Option<Vec<Token>> = None;
         for (i, g) in given.iter().enumerate() {
             let label = if let Some((n, v)) = labelled(g) { Some((n, v)) } else { None };
             let (at_param, v) = match label {
                 Some((n, v)) => match f.params.iter().position(|p| p.0 == n) {
                     Some(p) => (p, v),
+                    None if n == "h" && high.is_none() && one_shape(&f.body) => {
+                        let mut own = Vec::new();
+                        calls(v, all, deep + 1, at, &mut own)?;
+                        high = Some(own);
+                        continue;
+                    }
                     None => {
                         let near = suggest(n, f.params.iter().map(|p| p.0.as_str()));
                         return Err(Diag::error("E0560", format!("`{name}` has no `{n}`"), here).fix(near.map_or(format!("it takes: {}", names()), |x| format!("did you mean `{x}`?"))));
@@ -271,6 +286,12 @@ fn calls(t: &[Token], all: &HashMap<String, Function>, deep: usize, at: Option<S
         let body: Vec<Token> = filled(&f.body, &put).into_iter().map(|x| Token { tok: x.tok, span: here }).collect();
         let mut inside = Vec::new();
         calls(&body, all, deep + 1, Some(here), &mut inside)?;
+        if let Some(h) = high {
+            let end = inside.pop();
+            inside.extend([Tok::Sym(","), Tok::Ident("h".into()), Tok::Sym(":")].map(|tok| Token { tok, span: here }));
+            inside.extend(h);
+            inside.extend(end);
+        }
         let wrap = value(&inside) && sums(&inside);
         if wrap {
             out.push(Token { tok: Tok::Sym("("), span: here });

@@ -1,0 +1,72 @@
+Parts together (every part it touches or is screwed to, solved at once: faces press, slip with
+friction and come apart; screws through one part into another are found and tightened):
+  check assembly_safety(arm) >= 2              only one of them needs `fixed`
+  check assembly_stress(base) <= 20 MPa
+  check joint_gap(lid, box) <= 0.1 mm          how far the joint opens under the loads
+  `glued: true` or `glued: [lid, box]` glues them (the answer says how hard the glue is pulled),
+  `tight: 300 N` is each screw's tension (else snug for its size in plastic, said as assumed).
+
+Welds (one line for each pair that is welded; the build finds the corner between them):
+  weld arm to base fillet 5 mm                 a bead all round, its leg 5 mm (about as thick as the
+                                               thinner part); `on arm.rib.side(+y)`: that side only
+  weld a to b butt                             right through, end to end; `butt checked`: looked
+phone_horn: Passive walnut phone speaker: two milled halves, glued, folded horn inside
+built in 3117 ms, 4 parts, 2 errors, 0 warnings (1 accepted); 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0514 front.foot, E0514 back.foot (each with its fix under `problems` at the end)
+
+part front (walnut, machined): 160 x 45 x 100 mm (x -80..80, y -45..0, z 0..100), 520,580 mm³, 50 faces, 1 hole or loop through
+  ends   fillet 6 on 4 edges                                 −1,390.6 mm³
+  round  fillet 6 on 8 edges (4 along `body`, 4 along `ends`)    −3,872.7 mm³
+  foot   fillet                                            FAILED (see problems)
+  dip    polygon 9 points (5 smooth) h60 on body.side(-y) at …, also opens through slot.side(-y), round.face     −16,189.2 mm³  [x -34..34, y -45..-1.4, z 89.5..100]
+  pins   hole d8 on body.side(+y) x2                         −1,608.5 mm³  [x -70..70, y -16..0, z 46..54]
+  lip    fillet 2 on 8 edges                                    −61.4 mm³
+
+part back (walnut, machined): 160 x 32 x 100 mm (x -80..80, y 0..32, z 0..100), 463,612 mm³, 36 faces
+  ends    fillet 6 on 4 edges                                   −988.9 mm³
+  round   fillet 6 on 8 edges (4 along `body`, 4 along `ends`)    −3,872.7 mm³
+  foot    fillet                                            FAILED (see problems)
+  bowl_r  fillet 3 on 2 edges (1 mm each, part of the `bowl.bottom` outline: 67 mm long)        +0.7 mm³
+  pins    hole d8 on body.side(-y) x2                         −1,608.5 mm³  [x -70..70, y 0..16, z 46..54]
+
+part dowel (reference, beech): 140 x 30 x 8 mm (x -70..70, y -15..15, z 46..54), 3,015.9 mm³, 6 faces, 2 SEPARATE SOLIDS (not joined)
+  body  cylinder d8 h30 along +y x2    +3,015.9 mm³  [x -70..70, y -15..15, z 46..54]
+
+part phone (reference): 76 x 35.785 x 159.654 mm (x -38..38, y -3.932..31.853, z 81.36..241.014), 96,937.9 mm³, 22 faces
+  body     rounded_box 76x8x160 r2 at … tilt lean toward +y     +97,157.6 mm³  [x -38..38, y -3.93..31.85, z 81.36..241.01]
+  corners  fillet 8 on 4 edges (4 mm each, part of the `body.bottom` and `body.top` outlines: 165 mm round each)      −219.8 mm³
+
+checks
+  pass  safety_factor(back) >= 4  (safety_factor(back) is 14.4 (across the grain: 0.333 MPa, and Walnut holds 4.8 MPa that way; peak 0.303 MPa at (-75.6, 0, 0.2)) in case main [FEA: 53,933 quadratic tets, 2850 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  single_solid(front)  [C0101]
+  pass  single_solid(back)  [C0101]
+  pass  min_wall(front) >= 5  (min_wall(front) is 10.002 mm, between `body.side(-x)` and `pins.bore[1]` near (-75, -5.3, 50.2))  [C0201]
+  pass  min_wall(back) >= 5  (min_wall(back) is 10.002 mm, between `body.side(-x)` and `pins.bore[1]` near (-75, 10.7, 49.8))  [C0201]
+note[N0102] stands on the table (z 0) on: `front.body` within x -74..74, y -39..0; `back.body` within x -74..74, y 0..26
+note[N0303] drops: `phone`, let go where it is modelled, does not stay: it moves 3.6 mm and comes to rest on `back.slot`, `front.slot`, `back.body` with its centre at (0, 17.5, 160.7) (held by something that is not modelled, like a pole or a wall? Write `part phone reference fixed`)
+note[N0202] bill of materials: make front (322.8 g Walnut, 520.6 cm³), back (287.4 g Walnut, 463.6 cm³); not made here (reference) dowel, phone
+note[N0111] sharp outside edges running into the rounds on `front`: 8 (1 curved [x -16.8..16.8, y -45, z 89.5..94]; 2 along z [x 80, y 0, z 6..94] [x -80, y 0, z 6..94]; 3 along x [x -74..74, y 0, z 0] [x -74..-39, y 0, z 100] [x 39..74, y 0, z 100]; 2 along y [x 34, y -39..-1.4, z 100] [x -34, y -39..-1.4, z 100])
+note[N0111] sharp outside edges running into the rounds on `back`: 8 (4 along x [x -74..74, y 0, z 0] [x 39..74, y 0, z 100] [x -28.4..28.4, y 0, z 28] [x -74..-39, y 0, z 100]; 2 along z [x 80, y 0, z 6..94] [x -80, y 0, z 6..94]; 2 curved [x 26.3..34.5, y 0, z 29.3..82] [x -34.5..-26.3, y 0, z 29.3..82])
+note[N0110] gaps between parts: `front` touches `back` over x -80..80, y 0, z 0..100; `front` touches `dowel` in 2 places: [x -70..-62, y -15..0, z 46..54], [x 62..70, y -15..0, z 46..54]; `front` to `phone` 0.05 mm at the closest, near (26.2, -0.5, 82.1); `back` touches `dowel` in 2 places: [x -70..-62, y 0..15, z 46..54], [x 62..70, y 0..15, z 46..54]; `back` to `phone` 0.05 mm at the closest, near (27.3, 3.3, 81.4)
+note[N0600] structural: `back` case main, FEA: 53,933 quadratic tets, 2850 ms: deflection 0.0329 mm at (0, 7.7, 100) toward +y tilted 7.6° toward +z; stress 0.303 MPa at (-75.6, 0, 0.2); safety factor 14.4 across the grain: 0.333 MPa, and Walnut holds 4.8 MPa that way; note: stopped refining at 53933 tets (the next mesh, ~907762 tets, would pass the run's allowance of 40000 tets over all its meshes); peak stress may … [more: --detail N0600]
+note[N0590] accepted W0549 `phone` ("stands on its socket: it plays from the battery, not while charging"): `phone` is held by `front` and is a phone that charges through a socket, but no `port` is modelled on it: whether a plug fits, whether `front` or the table is in its way and whether its cable gets out are untested, so do not claim it charges in place
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 2 supports; the loads add up to 30 N toward +y
+    force 30 N over back.slot.side(+y) (1,487.5 mm², 1 face) toward +y on `back`
+    fixed front.body.bottom on `front` (5,772 mm², 1 face, facing -z)
+    fixed back.body.bottom on `back` (3,848 mm², 1 face, facing -z)
+
+problems
+error[E0514] front.foot: `slot` has no face `bottom`
+  --> design.weave:30:18
+   |  foot  = fillet edges(slot.bottom, [slot.side(+x), slot.side(-x)]) 4   // 8 mm cutter; phone corners are rounder
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `slot.floor` (not tried in time, so build it to check)? (`slot.floor` faces +z tilted 10° toward +y)
+error[E0514] back.foot: `slot` has no face `bottom`
+  --> design.weave:45:18
+   |  foot  = fillet edges(slot.bottom, [slot.side(+x), slot.side(-x)]) 4   // 8 mm cutter; phone corners are rounder
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `slot.floor` (not tried in time, so build it to check)? (`slot.floor` faces +z tilted 10° toward +y)
+end: 2 errors, 0 warnings; 5 checks pass; first error[E0514] front.foot; fix: did you mean `slot.floor` (not tried in time, so build it to check)? (`slot.floor` faces +z tilted 10° toward +y); all of them, with fixes, under `problems` above

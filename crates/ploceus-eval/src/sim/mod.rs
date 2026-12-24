@@ -519,8 +519,11 @@ impl<'a> Sim<'a> {
         if let Some(why) = &case.refused {
             return Err(why.clone());
         }
-        // A fair share of what is left, but never so little a run cannot finish its first mesh.
-        let budget = if fine { scaled(fine_budget()) } else { (self.fea_left / self.pending.max(1) as u32).max(self.fea_left.min(scaled(MIN_SHARE))) };
+        // A fair share of what is left; but as long as the build has time for longer runs, as much
+        // as one of those: were it turned to the longer run instead, or stopped early,
+        // which of the two answers a check gets would hang on how busy the machine is.
+        let share = (self.fea_left / self.pending.max(1) as u32).max(self.fea_left.min(scaled(MIN_SHARE)));
+        let budget = if fine { scaled(fine_budget()) } else if self.variant || reduced_only() { share } else { share.max(scaled(PATIENT_RUN).min(self.patience).min(processor_left())) };
         let r = if budget < Duration::from_millis(150) && !self.variant && !reduced_only() {
             let by = if self.fea_used_by.is_empty() { String::new() } else { format!(" by FEA of {}", self.fea_used_by.join(", ")) };
             Err(format!("the build's {} s simulation budget was used{by}; {}, or build with `--sim fine`", trim(BUDGET.as_secs_f64()), fea::LONGER))
@@ -537,6 +540,7 @@ impl<'a> Sim<'a> {
                 o => o,
             };
             if !fine && out.as_ref().is_ok_and(|o| !o.cached) {
+                self.patience = self.patience.saturating_sub(t0.elapsed().saturating_sub(self.fea_left));
                 self.fea_left = self.fea_left.saturating_sub(t0.elapsed());
                 self.fea_used_by.push(format!("`{}` (case {})", pm.name, case.name));
             }
@@ -770,7 +774,9 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
                     } else {
                         (", but nothing holds it in the model: no `fixed` on it, and the build does not let it go on what it rests or hangs on, so neither its strength nor whether it stays on is checked".to_string(), format!("add `fixed {p}.<feature>.<face>` where it bears on what holds it (its stress is then solved), or `check assembly_safety({p}) >= 2` to solve it with the parts it touches, and `check moves({p}, load: …)` for whether it stays on"))
                     };
-                    ev.diags.push(Diag::warning("W0740", format!("`{p}` is loaded in case `{}` ({} N){held}", c.name, g(n)), l.span).fix(fix));
+                    let turns = c.loads.iter().filter(|l| l.part == p && l.kind == crate::loads::LoadKind::Torque).map(|l| l.magnitude).fold(0.0, f64::max);
+                    let how_much = if n < 1e-6 && turns > 0.0 { ploceus_lang::units::show(turns, ploceus_lang::units::Dim::TORQUE) } else { format!("{} N", g(n)) };
+                    ev.diags.push(Diag::warning("W0740", format!("`{p}` is loaded in case `{}` ({how_much}){held}", c.name), l.span).fix(fix));
                 }
                 continue;
             }
@@ -1358,13 +1364,13 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
             }
             "stress" => {
                 let fix = limit.filter(|l| *l > 0.0 && a.stress > *l).map(|l| stiffen_fix(ev, i, &a, &m, a.stress / l, 2.0, "stress"));
-                (a.stress, format!(" at {}", fmt_pt(a.stress_at)), fix)
+                (a.stress, format!(" at {}{}", fmt_pt(a.stress_at), whereabouts(&ev.parts[i], c, a.stress_at)), fix)
             }
             "safety_factor" => {
                 let fix = limit.filter(|l| a.safety < *l).map(|l| stiffen_fix(ev, i, &a, &m, l / a.safety.max(1e-9), 2.0, "stress"));
                 // No two panes are as strong: a factor of 1 breaks half of them.
                 let sure = m.m.creep.and_then(|c| c.cracks).map(|(_, s)| format!("; that is the mean, and a few in a thousand break at {} MPa: ask for {} or more, and `creep({pname}, for: 10 years)` for a load that stays on", g(m.m.tensile_xy * s), g((10.0 / s).ceil() / 10.0)));
-                (a.safety, format!(" ({}; peak {} MPa at {}{})", a.safety_why, g(a.stress), fmt_pt(a.stress_at), sure.unwrap_or_default()), fix)
+                (a.safety, format!(" ({}; peak {} MPa at {}{}{})", a.safety_why, g(a.stress), fmt_pt(a.stress_at), whereabouts(&ev.parts[i], c, a.stress_at), sure.unwrap_or_default()), fix)
             }
             "buckling" => match &a.buckling {
                 Some((b, how)) => {
@@ -1535,6 +1541,36 @@ fn wall_bending(ev: &Ev, i: usize, c: &LoadCase) -> Option<(f64, f64, Vec3)> {
         }
     }
     most
+}
+
+/// Which face of a part a spot is on, or between which two, by the names a design has for them:
+/// `, where `arm.side(+x)` meets `base.top``. Empty when it is inside, or nothing is near.
+pub(crate) fn whereabouts(pm: &crate::PartModel, case: &LoadCase, p: Vec3) -> String {
+    let Some(body) = &pm.body else { return String::new() };
+    let mesh = ploceus_kernel::tessellate(body, &ploceus_kernel::MeshParams { chord_tol: 0.2, max_angle: 0.5 });
+    let mut near: Vec<(f64, usize)> = Vec::new();
+    for (t, f) in mesh.triangles.iter().zip(&mesh.tri_face) {
+        let [a, b, c] = t.map(|v| mesh.positions[v as usize]);
+        let d = (crate::loads::closest_on_triangle(p, a, b, c) - p).length();
+        match near.iter_mut().find(|n| n.1 == f.ix()) {
+            Some(n) => n.0 = n.0.min(d),
+            None => near.push((d, f.ix())),
+        }
+    }
+    near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    // (A solve's own facets are off by so much.)
+    let size = mesh.positions.iter().fold(0.0f64, |m, v| m.max((*v - mesh.positions[0]).length()));
+    let off = (0.004 * size).clamp(0.1, 0.5);
+    near.retain(|n| n.0 < off);
+    let mut names: Vec<String> = near.iter().map(|n| body.faces[n.1].tag.to_string()).collect();
+    names.dedup();
+    let held = near.iter().take(2).any(|n| case.supports.iter().any(|s| s.part == pm.name && s.faces.face_of.contains(&n.1)));
+    let held = if held { ", at a face that is held" } else { "" };
+    match &names[..] {
+        [] => String::new(),
+        [a] => format!(", on `{a}`{held}"),
+        [a, b, ..] => format!(", where `{a}` meets `{b}`{held}"),
+    }
 }
 
 #[cfg(test)]

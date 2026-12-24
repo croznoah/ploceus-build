@@ -1,0 +1,87 @@
+ski_rack: Wall rack for 3 pairs of skis: one two-armed bracket per pair, hung by the flared tips
+built in 745 ms, 6 parts, 1 error, 3 warnings; 3 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 bracket1.root, W0524 bracket1.soft, W0533 soft, W0520 bracket1 (each with its fix under `problems` at the end)
+
+part bracket1 (PETG, printed): 82 x 162 x 100 mm (x -281..-199, y -162..0, z 0..100), 346,705 mm³, 102 faces, 2 holes or loops through
+  root    fillet                                            FAILED (see problems)
+  (6 more features built; --detail bracket1 lists them)
+
+part skis1 (reference): 127.155 x 110 x 380.989 mm (x -303.578..-176.422, y -145..-35, z -260..120.989), 689,347 mm³, 20 faces, 2 SEPARATE SOLIDS (not joined)
+  (2 features built; --detail skis1 lists them)
+
+part bracket2 (PETG, printed): 82 x 162 x 100 mm (x -41..41, y -162..0, z 0..100), 346,705 mm³, 102 faces, 2 holes or loops through
+  root    fillet                                            FAILED (see problems)
+  (6 more features built; --detail bracket2 lists them)
+
+part skis2 (reference): the same as `skis1`, at x -63.58..63.58, y -145..-35, z -260..120.99
+
+part bracket3 (PETG, printed): 82 x 162 x 100 mm (x 199..281, y -162..0, z 0..100), 346,705 mm³, 102 faces, 2 holes or loops through
+  root    fillet                                            FAILED (see problems)
+  (6 more features built; --detail bracket3 lists them)
+
+part skis3 (reference): the same as `skis1`, at x 176.42..303.58, y -145..-35, z -260..120.99
+
+checks
+  skip  safety_factor(bracket2) >= 2  (it is held in part by something that only pushes (`rests`); and FEA did not run: FEA would need about 123,521 tetrahedra for `bracket2` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: the small facets of `bracket2.soft.face` and `bracket2.bear.face` need elements about as small all along them; if what they do is not what is being checked, leave them out of it: `ignore: [soft]` in the check's brackets; or give them a larger radius; hand formulas only say it is at most 135 (the section through (0, -17.3, 25.1) (54.4 x 82 mm, 2717 mm²) carries all the load past it to the supports: 0.312 MPa at (-39, -24.1, 52.8) by beam bending, so its peak stress is at least that; the 22.3 mm wall pushed at (17.2, -91.9, 23.6) bends there to about 0.102 MPa, as a plate), so its strength is not proven)  [C0303]
+  skip  deflection(bracket2) <= 3 mm  (it is held in part by something that only pushes (`rests`); and FEA did not run: FEA would need about 123,521 tetrahedra for `bracket2` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: the small facets of `bracket2.soft.face` and `bracket2.bear.face` need elements about as small all along them; if what they do is not what is being checked, leave them out of it: `ignore: [soft]` in the check's brackets; or give them a larger radius)  [C0301]
+  pass  single_solid(bracket2)  [C0101]
+  pass  fits_bed(bracket2, bed: size(220, 220, 250))  [C0102]
+  pass  gap(bracket1, bracket2) >= 100  (gap(bracket1, bracket2) is 158 mm at the closest, near (-120, -157, 44), between `bracket1.arm` and `bracket2.arm2`)  [C0202]
+note[N0201] hardware: 6x 5x60 wood screw at `bracket1.screws`, `bracket2.screws`, `bracket3.screws`
+note[N0111] sharp outside edges running into the rounds on `bracket1`: 6 (2 along y [x -257, y -10..-7.3, z 100] [x -223, y -10..-7.3, z 100]; 2 curved [x … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `bracket2`: 6 (2 along y [x -17, y -10..-7.3, z 100] [x 17, y -10..-7.3, z 100]; 2 curved [x 17, y … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `bracket3`: 6 (2 along y [x 223, y -10..-7.3, z 100] [x 257, y -10..-7.3, z 100]; 2 curved [x 257, y … [more: --detail N0111]
+note[N0604] print: `bracket1` lies on its -z side (`print: -z`): 82 x 162 x 100 mm, 6350.9 mm² on the bed; needs support under 1 face (617.5 mm²): `soft.face` … [more: --detail N0604]
+note[N0604] print: `bracket2` lies on its -z side (`print: -z`): 82 x 162 x 100 mm, 6350.9 mm² on the bed; needs support under 1 face (617.5 mm²): `soft.face` … [more: --detail N0604]
+note[N0604] print: `bracket3` lies on its -z side (`print: -z`): 82 x 162 x 100 mm, 6350.9 mm² on the bed; needs support under 1 face (617.5 mm²): `soft.face` … [more: --detail N0604]
+note[N0600] structural: `bracket2` case skis_hung: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (0, … [more: --detail N0600]
+note[N0600] structural: `bracket2` case pulled_on: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (0, … [more: --detail N0600]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case skis_hung: 3 loads, 2 supports; the loads add up to 60 N toward -z
+    force 60 N over bracket2.bear (2,696.2 mm², 6 faces) toward -z on `bracket2`
+    force 120 N over bracket2.arm.side(6) (1,473.2 mm², 1 face) toward +x on `bracket2`
+    force 120 N over bracket2.arm2.side(6) (1,473.2 mm², 1 face) toward -x on `bracket2`
+    fixed bracket2.screws on `bracket2` (521.3 mm², 4 faces, facing -y)
+    rests on bracket2.web.side(+y) on `bracket2` (3,216.8 mm², 1 face, facing +y)
+  case pulled_on: 1 load, 2 supports; the loads add up to 200 N toward -z
+    force 200 N over bracket2.arm.side(4) (4.6 mm², 1 face) toward -z on `bracket2`
+    fixed bracket2.screws on `bracket2` (521.3 mm², 4 faces, facing -y)
+    rests on bracket2.web.side(+y) on `bracket2` (3,216.8 mm², 1 face, facing +y)
+
+problems
+error[E0520] bracket1.root: a fillet of 8 mm does not fit on the edge between arm.bottom and web.side(-y): arm.bottom is only 3.71 mm wide there
+  --> design.weave:29:5
+   |  root = fillet edges(web.side(-y), [arm, arm2]) 8          // stiff corner where arm meets plate
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 3.71 mm
+   = kernel: fillet, blend-size (face-too-narrow): arm.bottom (plane), web.side(-y) (plane), edge 51 (line); size 8; width 3.7118; largest 3.7118
+warning[W0524] bracket1.soft: 8 outside edges left sharp (the longest 6 mm): 1 between arm.bottom and bear.end (no room: bear.end is only 0.04 mm wide), 6 mm long, near (-223, -144.5, 25); 1 between arm.bottom and bear.start (no room: bear.start is only 0.04 mm wide), 6 mm long, near (-223, -39.3, 25); 1 between arm2.top and bear.start (no room: bear.start is only 0.04 mm wide), 6 mm long, near (-257, -39.3, 25); 1 between arm2.top and bear.end (no room: bear.end is only 0.04 mm wide), 6 mm long, near (-257, -144.5, 25); and 4 more groups (`--detail W0524` lists every one)
+  --> design.weave:31:5
+   = fix: a face under 0.5 mm wide is a sliver, left where a feature overhangs or almost lines up with another face (it sticks past a rounded corner, or sits a hair off flush): move that feature to line up exactly or to sit well inside, and the round fits; where there is no room the part is thinner than two fillets: leave them sharp, use a smaller fillet for the whole part, or make the wall thicker
+   = may only come from `bracket1.root` failing: fix that first, then look at this again
+warning[W0533] `soft` meets `bear` in a visible step at 4 ends: `bear` is 8 mm there and `soft` 2 mm, and the end of `bear` stays as a flat notch between them
+  --> design.weave:31:5
+   = fix: for a round that changes size with no step, replace both with one fillet round the whole outline whose size follows position (such as `fillet body.top.edges 1..4 along x`: 1 mm at the outline's lowest x, 4 mm at its highest, smooth all the way round); or give `soft` the size it meets (8 mm)
+warning[W0520] parts `bracket1` and `skis1` overlap: 77.127 mm³ of both, within x -260.271..-219.729, y -145..-35, z 24.256..30.799
+  --> design.weave:34:8
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `bracket1.root` failing: fix that first, then look at this again
+summarised: the full digest is 13403 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 3 warnings; 3 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0520] bracket1.root; fix: the largest fillet that fits there is just under 3.71 mm; all of them, with fixes, under `problems` above
+wrote o.png (4 views, drawn on the CPU in 90 ms)
+ski_rack: Wall rack for 3 pairs of skis: one two-armed bracket per pair, hung by the flared tips
+built in 722 ms, 6 parts, 1 error, 3 warnings; 3 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0520] bracket1.root: a fillet of 8 mm does not fit on the edge between arm.bottom and web.side(-y): arm.bottom is only 3.71 mm wide there
+  --> design.weave:29:5
+   |  root = fillet edges(web.side(-y), [arm, arm2]) 8          // stiff corner where arm meets plate
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 3.71 mm
+   = kernel: fillet, blend-size (face-too-narrow): arm.bottom (plane), web.side(-y) (plane), edge 51 (line); size 8; width 3.7118; largest 3.7118
+warning[W0524] bracket1.soft: 8 outside edges left sharp (the longest 6 mm): 1 between arm.bottom and bear.end (no room: bear.end is only 0.04 mm wide), 6 mm long, near (-223, -144.5, 25); 1 between arm.bottom and bear.start (no room: bear.start is only 0.04 mm wide), 6 mm long, near (-223, -39.3, 25); 1 between arm2.top and bear.start (no room: bear.start is only 0.04 mm wide), 6 mm long, near (-257, -39.3, 25); 1 between arm2.top and bear.end (no room: bear.end is only 0.04 mm wide), 6 mm long, near (-257, -144.5, 25); and 4 more groups (`--detail W0524` lists every one)
+warning[W0533] `soft` meets `bear` in a visible step at 4 ends: `bear` is 8 mm there and `soft` 2 mm, and the end of `bear` stays as a flat notch between them
+warning[W0520] parts `bracket1` and `skis1` overlap: 77.127 mm³ of both, within x -260.271..-219.729, y -145..-35, z 24.256..30.799
+wrote a.png (4 views, drawn on the CPU in 85 ms)

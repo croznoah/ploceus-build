@@ -312,6 +312,8 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0730", "a screw that ends inside the stack it passes through with nothing to bite into (no thread, nut or part): it holds nothing"),
     ("W0731", "a cut (before or after the hole) that breaks into, or leaves under 1 mm of, the wall of a hole a bolt, screw or hinge goes through"),
     ("W0647", "`…` is pushed on and held still at once: … of this load goes straight into what holds it and strains nothing"),
+    ("W0648", "two loads of one case push the same place opposite ways, so they cancel and nothing is solved of either"),
+    ("W0649", "a bending check that holds, though on the way the material is stretched past what it takes even once"),
     ("W0645", "a weld bead that is too small or too large for the parts it joins, does not fit all the way, or is shorter than counts"),
     ("W0646", "a tolerance on a printed part tighter than its printer holds"),
     ("W0644", "a sharp inside corner where a loaded part's section steps concentrates stress (Kt): the fillet that brings it down"),

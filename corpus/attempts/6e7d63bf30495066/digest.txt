@@ -1,0 +1,31 @@
+built in 3953 ms, 24 parts, 1 error, 1 warning (4 accepted); 14 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  pass  4 * leaf_hold >= 3 * 150  (4 * leaf_hold is 856.453)  [C0001]
+  pass  neck_mpa <= 10  (neck_mpa is 6)  [C0001]
+  pass  neck_hold >= 10 * 60  (neck_hold is 1802.32)  [C0001]
+  pass  free_hz <= 0.7 * speed_hz  (free_hz is 22.122)  [C0001]
+  pass  rod_n <= 60  (rod_n is 38.894)  [C0001]
+  pass  leaf_mpa <= 150  (leaf_mpa is 52.066)  [C0001]
+  pass  lift_mm <= 0.01  (lift_mm is 0.003)  [C0001]
+  pass  fatigue(leaf1, case: swing, cycles: 1000000000) >= 2  (fatigue(leaf1, case: swing, cycles: 1000000000) is 6.56 for 1000 million cycles from nothing to the full load (fatigue factor: the amplitude Spring steel 1095 allows over the 68.1 MPa it gets; it lasts over 10⁸ cycles (beyond the S-N … [more: --detail all]
+  pass  fatigue(housing, case: run, cycles: 1000000000) >= 3  (fatigue(housing, case: run, cycles: 1000000000) is 326 for 1000 million cycles from nothing to the full load (fatigue factor: the amplitude Aluminium 6061-T6 allows over the 0.277 MPa it gets; it lasts over 10⁸ cycles (beyond the S-N … [more: --detail all]
+  pass  deflection(housing, case: run) <= 0.01 mm  (deflection(housing, case: run) is 0.001 mm at (-44, 8, 80) in case run [FEA: 11,360 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (12.3 mm out from where it is held it is in 2 separate pieces (two arms or legs … [more: --detail all]
+  pass  fatigue(rod, case: rod_bend, cycles: 1000000000) >= 1.5  (fatigue(rod, case: rod_bend, cycles: 1000000000) is 3.06 for 1000 million cycles from nothing to the full load (fatigue factor: the amplitude Aluminium 7075-T6 allows over the 40.5 MPa it gets; it lasts over 10⁸ cycles (beyond the … [more: --detail all]
+  skip  fatigue(shaft, case: turn, cycles: 1000000000) >= 3  (load case `turn` does not both load and hold `shaft`)  [C0305]
+  pass  fatigue(bracket, case: pull, cycles: 1000000000) >= 3  (fatigue(bracket, case: pull, cycles: 1000000000) is 80.3 for 1000 million cycles from nothing to the full load (fatigue factor: the amplitude Aluminium 6061-T6 allows over the 1.13 MPa it gets; it lasts over 10⁸ cycles (beyond the S-N … [more: --detail all]
+  pass  deflection(bracket, case: pull) <= 0.02 mm  (deflection(bracket, case: pull) is 0.002 mm at (34, -17.1, 54) in case pull [FEA: 10,116 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (30.9 mm out from where it is held it is in 3 separate pieces (two arms or … [more: --detail all]
+  pass  resonance_gap(table, at: 3000 rpm, case: carry) >= 0.2  (resonance_gap is 28.2 (2825% above 3000 rpm (50 Hz): it rings at 1462 Hz there, and is shaken 1× as far as the same push would move it standing still, with 1% damping), 860 g with 500 g at `table.body.top`, its middle 20 mm off it on … [more: --detail all]
+problems
+error[E0641] nothing of `shaft.main.side` lies within that stretch of `shaft`
+  --> design.weave:189:30
+   |  fixed shaft.main.side within y 13..20, y -20..-13
+   |                               ^^^^^^^^^^^^^^^^^^^^
+   = fix: it runs from (-26, -36.5, 60) to (-18, 20, 68)
+warning[W0740] `shaft` is loaded in case `turn` (60 N) and moves on a joint: the solver does not carry loads across joints and there is no `fixed` on it, so its strength under this load is not checked
+  --> design.weave:190:17
+   = fix: add `fixed shaft.<feature>.<face>` where the joint carries it (its stress is then solved)
+summarised: the full digest is 26934 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 1 warning; 14 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] shaft.main.side; fix: it runs from (-26, -36.5, 60) to (-18, 20, 68); all of them, with fixes, under `problems` above
+  pass  resonance_gap(table, at: 3000 rpm, case: carry) >= 0.2  (resonance_gap is 28.2 (2825% above 3000 rpm (50 Hz): it rings at 1462 Hz there, and is shaken 1× as far as the same push would move it standing still, with 1% damping), 860 g with 500 g at `table.body.top`, its middle 20 mm off it on … [more: --detail all]
+note[N0311] mechanism: closed loop `shaft`, `rod`, `table` (closed by the second line joining `rod` to `table`); driven by `shaft` from 0° to 360°; `shaft` … [more: --detail N0311]
+note[N0590] accepted W0720 `rod` ("the 1 mm neck bends by this angle; the foot itself stays flat on the bracket"): over the cycle `rod` runs into `table` from `shaft` = 66° to 294°, up to 0.18 mm deep near (34.2, 20, 56.3) (deepest at 180°)

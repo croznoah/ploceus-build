@@ -1,0 +1,19 @@
+
+real	0m0.003s
+user	0m0.001s
+sys	0m0.003s
+1:built in 1 ms, 0 parts, 1 error, 0 warnings
+2:partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+3:problems: E0303 for (each with its fix under `problems` at the end)
+5:problems
+6:error[E0303] `for` round lines counts in whole numbers known before the build
+11:end: 1 error, 0 warnings; first error[E0303] for; fix: write the numbers, or the name of a `let` or `param` that is one number (`let n = 8`); all of them, with fixes, under `problems` above
+problems
+error[E0303] `for` round lines counts in whole numbers known before the build
+  --> design.weave:76:13
+   |  for i in 1..4, j in 1..2: weld cross[i] to rail[j] fillet 2 mm
+   |              ^^^^^^^^^^^^
+   = fix: write the numbers, or the name of a `let` or `param` that is one number (`let n = 8`)
+end: 1 error, 0 warnings; first error[E0303] for; fix: write the numbers, or the name of a `let` or `param` that is one number (`let n = 8`); all of them, with fixes, under `problems` above
+wrote /tmp/b.csv (parts list)
+type,count,item,size,source,use

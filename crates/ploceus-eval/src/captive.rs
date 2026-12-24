@@ -216,7 +216,8 @@ pub(crate) fn check_traps(ev: &mut Ev, model: &mut Model, what: &str, d: f64, le
                 }
             }
             if let Some(sz) = &n.size
-                && !sz.eq_ignore_ascii_case(&size)
+                // (A lock nut takes the same screw.)
+                && !sz.split_whitespace().next().unwrap_or(sz).eq_ignore_ascii_case(&size)
             {
                 ev.diags.push(Diag::warning("W0685", format!("the {what} screws go into `{}`, a trap for an {sz} nut", n.path), span).path(n.path.clone()).fix(format!("make the trap `nut_trap({size}, …)`")));
             }

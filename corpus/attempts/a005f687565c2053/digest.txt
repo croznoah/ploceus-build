@@ -1,0 +1,93 @@
+phone_horn: Passive walnut phone speaker: two milled halves, glued, folded horn inside
+built in 28 ms, 3 parts, 4 errors, 2 warnings; 2 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0205 horn, E0520 front.horn, E0520 back.horn, W0520 front, W0549 phone (each with its fix under `problems` at the end)
+
+part front (walnut, machined): 160 x 45 x 100 mm (x -80..80, y -45..0, z 0..100), 710,408 mm³, 18 faces
+  body   box 160x45x100 at …                                 +720,000 mm³  [x -80..80, y -45..0, z 0..100]
+  sides  fillet 6 on 4 edges                                 −3,934.5 mm³
+  slot   box 78x9x60 at … tilt lean toward +y                −4,048.1 mm³  [x -39..39, y -4.43..0, z 82..100]
+  horn   loft rect 52x5 r2 to rect 56x8 r3 to rect 70x19 r6 to rect 94x34 r12 to rect 136x58 r22 (smooth) along path of 3 points (78.56 mm long)  FAILED (see problems)
+  pins   hole d8 on body.side(+y) x2                         −1,608.5 mm³  [x -70..70, y -16..0, z 46..54]
+
+part back (walnut, machined): 160 x 32 x 100 mm (x -80..80, y 0..32, z 0..100), 497,674 mm³, 18 faces
+  body   box 160x32x100 at …                                 +512,000 mm³  [x -80..80, y 0..32, z 0..100]
+  sides  fillet 6 on 4 edges                                 −3,934.5 mm³
+  slot   box 78x9x60 at … tilt lean toward +y                −8,782.8 mm³  [x -39..39, y 0..7.74, z 81.22..100]
+  horn   loft rect 52x5 r2 to rect 56x8 r3 to rect 70x19 r6 to rect 94x34 r12 to rect 136x58 r22 (smooth) along path of 3 points (78.56 mm long)  FAILED (see problems)
+  pins   hole d8 on body.side(-y) x2                         −1,608.5 mm³  [x -70..70, y 0..16, z 46..54]
+
+part phone (reference): 76 x 35.785 x 159.654 mm (x -38..38, y -4.062..31.723, z 80.61..240.264), 97,157.6 mm³, 10 faces
+  body  rounded_box 76x8x160 r2 at … tilt lean toward +y     +97,157.6 mm³  [x -38..38, y -4.06..31.72, z 80.61..240.26]
+
+checks
+  pass  single_solid(front)  [C0101]
+  pass  single_solid(back)  [C0101]
+note[N0305] stability: `back` with `phone` on it tips over if tilted 7.9 deg, over the edge of its footprint near x 0, y 27. A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower
+note[N0102] stands on the table (z 0) on: `front.body` within x -80..80, y -39..0; `back.body` within x -80..80, y 0..26
+note[N0202] bill of materials: make front (440.5 g Walnut, 710.4 cm³), back (308.6 g Walnut, 497.7 cm³); not made here (reference) phone
+note[N0111] sharp outside edges running into the rounds on `front`: 4 (4 along y [x 80, y -39..0, z 0] [x 80, y -39..0, z 100] [x -80, y -39..0, z 0] [x -80, y -39..0, z 100])
+note[N0111] sharp outside edges running into the rounds on `back`: 4 (4 along y [x 80, y 0..26, z 0] [x 80, y 0..26, z 100] [x -80, y 0..26, z 0] [x -80, y 0..26, z 100])
+note[N0110] gaps between parts: `front` touches `back` over x -80..80, y 0, z 0..100
+
+problems
+error[E0205] feature `horn` has the same name as a `param` or `let` of the design
+  --> design.weave:30:3
+   |  horn  = cut horn() at {x: 0, y: 0, z: floor_z + 1}
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0520] front.horn: the path bends tighter near (0.0, -3.6, -32.0) (radius 22.000 mm) than the outlines reach from it (68.529 mm): the loft would run into itself
+  --> design.weave:30:3
+   |  horn  = cut horn() at {x: 0, y: 0, z: floor_z + 1}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+error[E0205] feature `horn` has the same name as a `param` or `let` of the design
+  --> design.weave:37:3
+   |  horn  = cut horn() at {x: 0, y: 0, z: floor_z + 1}
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0520] back.horn: the path bends tighter near (0.0, -3.6, -32.0) (radius 22.000 mm) than the outlines reach from it (68.529 mm): the loft would run into itself
+  --> design.weave:37:3
+   |  horn  = cut horn() at {x: 0, y: 0, z: floor_z + 1}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+warning[W0520] parts `front` and `phone` overlap: 216.848 mm³ of both, within x -38..38, y -4.062..0, z 81.283..82.695
+  --> design.weave:40:6
+   |  part phone reference {
+   |       ^^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `front.horn` failing: fix that first, then look at this again
+warning[W0549] phone: `phone` is held by `front` and is a phone that charges through a socket, but no `port` is modelled on it: whether a plug fits, whether `front` or the table is in its way and whether its cable gets out are untested, so do not claim it charges in place
+  --> design.weave:40:6
+   |  part phone reference {
+   |       ^^^^^
+   = fix: make it the library device, which carries its socket, as `phone`'s first line: `body = std.phone(w: 76, h: 160.7, t: 8)` (tried: it builds, but then W0545 on phone.usb warns, so adapt it) (then `on`/`at`/`tilt` as before; `port_x:` if the socket is off-centre); or cut its socket where it really is, `usb = cut port(8.34, 2.56) on <its face>`. The build then checks the plug and its cable every time
+   = may only come from `front.horn` failing: fix that first, then look at this again
+end: 4 errors, 2 warnings; 2 checks pass; first error[E0205] horn; fix: rename the feature, or the `param` or `let`; all of them, with fixes, under `problems` above
+phone_horn: Passive walnut phone speaker: two milled halves, glued, folded horn inside
+built in 25 ms, 3 parts, 4 errors, 2 warnings; 2 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0205] feature `horn` has the same name as a `param` or `let` of the design
+  --> design.weave:30:3
+   |  horn  = cut horn() at {x: 0, y: 0, z: floor_z + 1}
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0520] front.horn: the path bends tighter near (0.0, -3.6, -32.0) (radius 22.000 mm) than the outlines reach from it (68.529 mm): the loft would run into itself
+  --> design.weave:30:3
+   |  horn  = cut horn() at {x: 0, y: 0, z: floor_z + 1}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+error[E0205] feature `horn` has the same name as a `param` or `let` of the design
+  --> design.weave:37:3
+   |  horn  = cut horn() at {x: 0, y: 0, z: floor_z + 1}
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0520] back.horn: the path bends tighter near (0.0, -3.6, -32.0) (radius 22.000 mm) than the outlines reach from it (68.529 mm): the loft would run into itself
+  --> design.weave:37:3
+   |  horn  = cut horn() at {x: 0, y: 0, z: floor_z + 1}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+warning[W0520] parts `front` and `phone` overlap: 216.848 mm³ of both, within x -38..38, y -4.062..0, z 81.283..82.695
+warning[W0549] phone: `phone` is held by `front` and is a phone that charges through a socket, but no `port` is modelled on it: whether a plug fits, whether `front` or the table is in its way and whether its cable gets out are untested, so do not claim it charges in place
+wrote a.png (4 views, drawn on the CPU in 48 ms)
+wrote b.png (1 view, drawn on the CPU in 82 ms)

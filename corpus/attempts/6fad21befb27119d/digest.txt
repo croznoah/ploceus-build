@@ -1,0 +1,33 @@
+problems
+error[E0520] bowl.toe_in12: the result would have zero thickness along an edge near (-60.552, -30.812, 38.576)
+  --> design.weave:34:7
+   |  toe_in[i*10+k] = add loft(circle(d: 5.5), circle(d: 4.5), circle(d: 1.2), along: spline([(R-9.5)*cos(c), (R-9.5)*sin(c), H-14], [(R-9.5)*cos(e), (R-9.5)*sin(e), H-20], [(R-10)*cos(e), (R-10)*sin(e), H-27])) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shapes only touch there; move one so they overlap by a visible amount (0.1 mm or more) or stand apart
+   = kernel: union, zero-thickness (zero-thickness): toe_in12.side (spline); the solids touch along an edge; at (-60.552, -30.812, 38.576)
+error[E0598] bowl.wing_out: `bowl` is not a valid solid after `wing_out` (faces pass through each other): faces body.side and wing_out.bottom pass through each other near (-76.16, 3.18, 66.4) (by 0.04 mm)
+  --> design.weave:39:3
+   |  wing_out = add membrane(-1, h: wing_t) at {x: -R-3, y: 0, z: H+lie+3} along [-cos(lean), 0, sin(lean)]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shape runs through itself there: make `wing_out` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+   = may only come from `bowl.toe_in12` failing: fix that first, then look at this again
+error[E0520] bowl.wing_in: could not rebuild face wing_out.top: edges cross without a shared vertex near (-75, 16.825, 80.621)
+  --> design.weave:40:3
+   |  wing_in  = add membrane(1, h: wing_t) at {x: -R+3, y: 0, z: H+lie+3} along [cos(lean), 0, sin(lean)]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (crossing-edges): wing_out.top (plane); pieces 15; at (-75, 16.825, 80.621)
+   = may only come from `bowl.toe_in12` failing: fix that first, then look at this again
+warning[W0599] the design is a figure (`bowl.wing_out`, `bowl.horn1`, `bowl.cheek1`, `bowl.brow1`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:39:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the l
+   = may only come from `bowl.toe_in12` failing: fix that first, then look at this again
+summarised: the full digest is 17332 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 1 warning; 2 checks pass; first error[E0520] bowl.toe_in12; fix: the shapes only touch there; move one so they overlap by a visible amount (0.1 mm or more) or stand apart; all of them, with fixes, under `problems` above
+dragon_key_bowl: key bowl with a dragon asleep round the rim
+built in 13561 ms, 1 part, 3 errors, 1 warning; 2 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 bowl.toe_in12, E0598 bowl.wing_out, E0520 bowl.wing_in, W0599 bowl.wing_out (each with its fix under `problems` at the end)
+
+note[N0604] print: `bowl` lies on its -z side (`print: -z`): 169.2 x 177 x 110.5 mm, 6930.2 mm² on the bed; needs support under 38 faces (929.7 mm²): … [more: --detail N0604]
+wrote c.png (1 view, drawn on the CPU in 398 ms)

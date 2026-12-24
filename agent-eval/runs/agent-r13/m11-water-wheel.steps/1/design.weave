@@ -1,0 +1,123 @@
+design water_wheel "Creek water wheel that winds up a little bucket"
+
+// z = 0 is the creek bed, x runs along the axle
+param wheel_d  = 250 in 180..250
+param wheel_w  = 76 in 50..80        // paddle width
+param paddles  = 10 in 8..12
+param axle_z   = 160 in 145..170     // axle above the creek bed
+param spike    = 95 in 70..100       // length pushed into the ground
+param axle_d   = 12 in 10..14
+param play     = 1.0 in 0.6..1.6     // axle play in the stands: sand and grit pass
+param drum_d   = 18 in 18..24        // winding drum: small = stronger pull
+param paddle_t = 3 in 2..4
+
+let half    = wheel_w/2
+let r_out   = wheel_d/2
+let r_drum  = r_out - 48
+let flat    = 0.75 * axle_d/2        // axle middle down to its flat
+let st_in   = half + 7               // inner face of the stand plates
+let st_t    = 12
+let st_out  = st_in + st_t
+let sp      = st_out + 1             // where the spool starts
+let cord_x  = sp + 30
+let cord_y  = -(drum_d/2 + 0.7)
+let bz      = 30                     // bucket bottom as drawn
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }
+
+part wheel material PETG print: -x color "#2f8fd0" {
+  hub    = cylinder(d: 24, h: wheel_w) at {x: -half, y: 0, z: axle_z} along +x
+  drum   = add tube(od: 2*r_drum, id: 2*r_drum - 4.8, h: wheel_w) at {x: -half, y: 0, z: axle_z} along +x
+  ring   = add tube(od: wheel_d, id: 2*r_drum - 4.8, h: 2.4) at {x: -half, y: 0, z: axle_z} along +x
+  webs   = add box(x: 42, y: 4, z: r_drum - 10) at {x: -half + 21, y: 0, z: axle_z + 9} repeat 5 around hub.side
+  blades = add polygon([-half, r_drum - 1.5], [half, r_drum - 1.5], [half, r_out - 0.2, r: 10], [-half, r_out - 0.2], h: paddle_t) at {x: 0, y: paddle_t/2, z: axle_z} along -y repeat paddles around hub.side
+  bore   = cut cylinder(d: axle_d + 0.5, h: wheel_w + 2) at {x: -half - 1, y: 0, z: axle_z} along +x
+  key    = add box(x: wheel_w, y: 10, z: 3) at {x: 0, y: 0, z: axle_z - flat - 0.25 - 3}
+}
+
+part axle material PETG print: -z color "#f2b632" {
+  rod   = cylinder(d: axle_d, h: 2*st_out + 41) at {x: -st_out - 1, y: 0, z: axle_z} along +x
+  head  = add cylinder(d: 24, h: 6) at {x: -st_out - 7, y: 0, z: axle_z} along +x
+  level = cut box(x: 400, y: 60, z: 30) at {x: 0, y: 0, z: axle_z - flat - 30}
+  pin   = cut hole(d: 3.4) at {x: sp + 6, y: 0, z: axle_z} along +z through
+  ease  = chamfer rod.top 1
+}
+
+part stand_a material PETG print: -x color "#4c9a52" {
+  legs   = polygon([-14, axle_z + 5], [14, axle_z + 5], [44, 14, r: 6], [44, 0, r: 3], [33, 0], [27, -spike, r: 1.5], [22, -spike, r: 1.5], [14, 0], [-14, 0], [-22, -spike, r: 1.5], [-27, -spike, r: 1.5], [-33, 0], [-44, 0, r: 3], [-44, 14, r: 6], h: st_t) at {x: -st_out, y: 0, z: 0} along +x
+  eye    = add cylinder(d: 34, h: st_t) at {x: -st_out, y: 0, z: axle_z} along +x
+  boss   = add cylinder(d: 24, h: 6.01) at {x: -st_in - 0.01, y: 0, z: axle_z} along +x
+  window = cut polygon([0, axle_z - 34, r: 3], [-25, 14, r: 4], [25, 14, r: 4], h: st_t + 2) at {x: -st_out - 1, y: 0, z: 0} along +x
+  bore   = cut cylinder(d: axle_d + play, h: st_t + 16) at {x: -st_out - 8, y: 0, z: axle_z} along +x
+}
+
+part stand_b material PETG print: +x color "#4c9a52" {
+  legs   = polygon([-14, axle_z + 5], [14, axle_z + 5], [44, 14, r: 6], [44, 0, r: 3], [33, 0], [27, -spike, r: 1.5], [22, -spike, r: 1.5], [14, 0], [-14, 0], [-22, -spike, r: 1.5], [-27, -spike, r: 1.5], [-33, 0], [-44, 0, r: 3], [-44, 14, r: 6], h: st_t) at {x: st_in, y: 0, z: 0} along +x
+  eye    = add cylinder(d: 34, h: st_t) at {x: st_in, y: 0, z: axle_z} along +x
+  boss   = add cylinder(d: 24, h: 6.01) at {x: st_in - 6, y: 0, z: axle_z} along +x
+  window = cut polygon([0, axle_z - 34, r: 3], [-25, 14, r: 4], [25, 14, r: 4], h: st_t + 2) at {x: st_in - 1, y: 0, z: 0} along +x
+  bore   = cut cylinder(d: axle_d + play, h: st_t + 16) at {x: st_in - 8, y: 0, z: axle_z} along +x
+}
+
+part spool material PETG print: +x color "#e2574c" {
+  collar = cylinder(d: 26, h: 14) at {x: sp, y: 0, z: axle_z} along +x
+  body   = add revolve(polygon([0, 0], [20, 0], [20, 2], [drum_d/2, 22 - drum_d/2], [drum_d/2, 25], [20, 25], [20, 28], [0, 28])) at {x: sp + 12, y: 0, z: axle_z} along +x
+  flats  = cut box(x: 12, y: 30, z: 5) at [{x: sp + 6, y: 0, z: axle_z + 12}, {x: sp + 6, y: 0, z: axle_z - 17}]
+  bore   = cut cylinder(d: axle_d + 0.5, h: 60) at {x: sp - 5, y: 0, z: axle_z} along +x
+  key    = add box(x: 40, y: 9, z: 2) at {x: sp + 20, y: 0, z: axle_z - flat - 0.25 - 2}
+  pin    = cut hole(d: 3.4) at {x: sp + 6, y: 0, z: axle_z} along +z through
+  trap   = cut hex(M3 lock nut, h: 4.2) at {x: sp + 6, y: 0, z: axle_z - 7.8} along -z spin 30
+  tie    = cut hole(d: 2.5) at {x: sp + 38, y: 0, z: axle_z + 14.5} along +x through
+}
+
+part bucket material PETG color "#e2574c" {
+  cup    = cone(38, 49, h: 48) at {x: cord_x, y: cord_y, z: bz}
+  ears   = add box(x: 10, y: 3.6, z: 16) at [{x: cord_x, y: cord_y - 22.6, z: bz + 42}, {x: cord_x, y: cord_y + 22.6, z: bz + 42}]
+  inside = cut cone(34, 44, h: 48) at {x: cord_x, y: cord_y, z: bz + 2}
+  clear  = cut cylinder(d: 44, h: 20) at {x: cord_x, y: cord_y, z: bz + 49}
+  holes  = cut hole(d: 4) at {x: cord_x, y: cord_y - 40, z: bz + 53} along +y through
+}
+
+part cord reference color "#eeeeee" {          // any 1-2 mm string
+  line = cylinder(d: 1.4, h: axle_z - bz - 72) at {x: cord_x, y: cord_y, z: bz + 72}
+  bail = add sweep(circle(d: 1.4), along: path([cord_x, cord_y - 21.2, bz + 54], [cord_x, cord_y, bz + 72], [cord_x, cord_y + 21.2, bz + 54], r: 4)) at {x: 0, y: 0, z: 0}
+}
+
+assembly {
+  axle   hinge +x at {y: 0, z: axle_z} continuous "water turns the wheel"
+  wheel  with axle
+  spool  with axle
+  bucket slide +z range [-bz, 40] follows axle ratio 3.1416 * (drum_d + 1.4) / 360 "bucket goes up"
+  cord   with bucket
+}
+
+hardware M3x25 socket x1 at spool.pin "spool screw, with an M3 lock nut"
+hardware M3 lock nut x1 at spool.trap
+
+// Wheel and stands: a child leaning on them, far more than the creek does
+fixed stand_b.legs.side(5), stand_b.legs.side(7), stand_b.legs.side(9), stand_b.legs.side(11) within z -spike..-30   // loose top 30 mm of the bed holds nothing
+fixed axle.rod.side within x -st_out..-st_in
+fixed axle.rod.side within x st_in..st_out
+fixed wheel.bore, wheel.key
+fixed spool.bore, spool.key
+loadcase lean { load 60 N on stand_b.eye toward +y }
+loadcase sideways { load 30 N on stand_b.eye toward +x }
+loadcase grab { load 30 N at {x: half - 14, y: paddle_t/2, z: axle_z + r_out - 12} on wheel toward -y }
+loadcase tug { load 30 N on spool.body toward -z }
+loadcase stand_on { load 100 N on axle.rod.side toward -z within x -half..half }
+check safety_factor(axle) >= 2
+check safety_factor(stand_b) >= 2
+check safety_factor(wheel) >= 2
+check safety_factor(spool) >= 2
+
+check single_solid(wheel)
+check single_solid(spool)
+check single_solid(bucket)
+check single_solid(stand_a)
+check min_wall(wheel) >= 1.6
+check min_wall(bucket) >= 1.6
+check water_held(bucket) >= 45 ml
+check gap(wheel, stand_b) >= 0.8
+check gap(bucket, stand_b) >= 4
+check bottom(wheel) >= 20
+check fits_bed(wheel, stand_a, axle, spool, bucket, bed: size(256, 256, 256))

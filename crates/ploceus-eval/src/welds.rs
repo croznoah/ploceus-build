@@ -104,9 +104,43 @@ fn loops(b: &Body, f: FaceId) -> Vec<Vec<Vec3>> {
                 }
                 out.extend(ts[..ts.len() - 1].iter().map(|&t| e.curve.eval(t)));
             }
-            out
+            straight(out)
         })
         .collect()
+}
+
+/// Without the points that lie on the line between the ones beside them (a swept part's straight
+/// edges come in many short steps).
+fn straight(p: Vec<Vec3>) -> Vec<Vec3> {
+    let mut out: Vec<Vec3> = Vec::with_capacity(p.len());
+    for (i, &q) in p.iter().enumerate() {
+        let (a, b) = (*out.last().unwrap_or(&p[p.len() - 1]), p[(i + 1) % p.len()]);
+        let along = (b - a).try_normalized();
+        if along.is_none_or(|d| (q - a).cross(d).length() > 1e-7 || (q - a).dot(d) <= 0.0) {
+            out.push(q);
+        }
+    }
+    if out.len() < 3 { p } else { out }
+}
+
+/// A flat face: a point of it, a way along it and the way it looks. (A swept part's flat sides
+/// are not planes by name.)
+fn flat(b: &Body, f: FaceId) -> Option<(Vec3, Vec3, Vec3)> {
+    match b.surface_of(f) {
+        Surface::Plane { frame } => Some((frame.origin, frame.x, b.face_normal(f, 0.0, 0.0))),
+        Surface::Spline(s) => {
+            let (u, v) = (s.domain_u(), s.domain_v());
+            let n = b.face_normal(f, 0.5 * (u.0 + u.1), 0.5 * (v.0 + v.1));
+            let o = s.ctrl[0];
+            if s.ctrl.iter().any(|c| (*c - o).dot(n).abs() > 1e-6) {
+                return None;
+            }
+            let far = s.ctrl.iter().copied().max_by(|a, b| (*a - o).length().total_cmp(&(*b - o).length()))?;
+            let x = far - o;
+            Some((o, (x - n * x.dot(n)).try_normalized()?, n))
+        }
+        _ => None,
+    }
 }
 
 /// Whether a point is in the area some rings go round, and how far it is from their edge.
@@ -197,6 +231,8 @@ fn edges(a: &Body, b: &Body) -> Vec<Edge> {
     let mut out: Vec<Edge> = Vec::new();
     let mut patch = 0;
     let (ba, bb) = (a.all_face_bounds(), b.all_face_bounds());
+    let of = |b: &Body| (0..b.faces.len()).map(|i| flat(b, FaceId(i as u32))).collect::<Vec<_>>();
+    let flats = (of(a), of(b));
     let apart = |i: usize, j: usize| match (&ba[i], &bb[j]) {
         (Some((l, h)), Some((m, k))) => (0..3).any(|c| [l.x, l.y, l.z][c] > [k.x, k.y, k.z][c] + 0.5 || [m.x, m.y, m.z][c] > [h.x, h.y, h.z][c] + 0.5),
         _ => false,
@@ -205,13 +241,11 @@ fn edges(a: &Body, b: &Body) -> Vec<Edge> {
         for j in (0..b.faces.len()).filter(|&j| !apart(i, j)) {
             let (fa, fb) = (FaceId(i as u32), FaceId(j as u32));
             match (a.surface_of(fa), b.surface_of(fb)) {
-                (Surface::Plane { frame: pa }, Surface::Plane { frame: pb }) => {
-                    let (na, nb) = (a.face_normal(fa, 0.0, 0.0), b.face_normal(fb, 0.0, 0.0));
-                    if na.dot(nb) > -0.99999 || (pb.origin - pa.origin).dot(na).abs() > ON {
+                _ if let (Some((o, x, na)), Some((ob, _, nb))) = (&flats.0[i], &flats.1[j]) => {
+                    let (o, x, na, nb) = (*o, *x, *na, *nb);
+                    if na.dot(nb) > -0.99999 || (*ob - o).dot(na).abs() > ON {
                         continue;
                     }
-                    let o = pa.origin;
-                    let x = pa.x;
                     let y = na.cross(x);
                     let flat = |ls: Vec<Vec<Vec3>>, turn: bool| -> Vec<Vec<[f64; 2]>> {
                         ls.into_iter().map(|l| { let mut r: Vec<[f64; 2]> = l.into_iter().map(|p| v2(p, o, x, y)).collect(); if turn { r.reverse(); } r }).collect()

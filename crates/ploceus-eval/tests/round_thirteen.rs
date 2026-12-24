@@ -1,0 +1,122 @@
+//! What the designs of round 13 wanted to write and could not, or got a wrong answer for.
+
+use ploceus_eval::{Model, digest, evaluate};
+
+fn built(src: &str) -> (Model, String) {
+    let m = evaluate(src);
+    let said = digest(&m, src, "t.weave");
+    assert_eq!(m.errors(), 0, "{said}");
+    (m, said)
+}
+
+fn volume(m: &Model, i: usize) -> f64 {
+    ploceus_kernel::tessellate(m.parts[i].body.as_ref().unwrap(), &Default::default()).volume()
+}
+
+const POST: &str = "part p material PETG {\n  body = box(60, 40, h: 10)\n  post = add box(10, 10, h: 40) on body.top\n}\nfixed p.body.bottom\n";
+
+#[test]
+fn a_load_goes_on_several_faces_at_once() {
+    let two = "part p material PETG {\n  body = box(60, 40, h: 10)\n  post = add box(10, 10, h: 20) on body.top at [{x: -20}, {x: 20}]\n}\nfixed p.body.bottom\nload 20 N on p.post[1].top, p.post[2].top toward -z\ncheck safety_factor(p) >= 2\n";
+    let (m, said) = built(two);
+    assert_eq!(m.loads.iter().map(|c| c.loads.len()).sum::<usize>(), 1, "{said}");
+    assert!(said.contains("p.post[1].top and p.post[2].top"), "{said}");
+    // Of two parts it is two loads: say so.
+    let m = evaluate("part a material PLA { b = box(10, 10, 10) }\npart c material PLA { b = box(10, 10, 10) at {x: 30} }\nload 20 N on a.b.top, c.b.top toward -z\n");
+    assert!(m.errors() > 0);
+}
+
+#[test]
+fn loads_that_cancel_or_only_drag_are_told() {
+    let both = format!("{POST}load 120 N on p.post.side(+x) toward +x\nload 120 N on p.post.side(+x) toward -x\ncheck safety_factor(p) >= 2\n");
+    assert!(built(&both).0.diags.iter().any(|d| d.code == "W0648"));
+    let one = format!("{POST}load 120 N on p.post.side(+x) toward +x\nload 120 N on p.post.side(-x) toward -x\ncheck safety_factor(p) >= 2\n");
+    assert!(!built(&one).0.diags.iter().any(|d| d.code == "W0648"));
+    assert!(built(&format!("{POST}load 100 N on p.post.side(+x) toward -z\n")).1.contains("drags on it"));
+    assert!(!built(&format!("{POST}load 100 N on p.post.side(+x) toward -x\n")).1.contains("drags on it"));
+}
+
+#[test]
+fn a_named_side_is_a_face_in_a_precision_line() {
+    let (m, said) = built("part p material al6061 made: machined {\n  body = polygon([0,0], heel: [40,0], toe: [40,20], [0,20], h: 10)\n}\ndatum A p.body.side(toe)\ntolerance p.body.side(heel) flatness 0.05\nfinish p.body.side(heel) Ra 1.6\n");
+    assert_eq!(m.diags.len(), 0, "{said}");
+}
+
+#[test]
+fn loops_count_with_two_and_below_nothing() {
+    let (m, _) = built("for i in 1..2, j in 1..2: part b[i][j] material PETG { body = box(10, 10, h: 5) at {x: i*20, y: j*20} }\npart q material PETG {\n  body = box(60, 60, h: 5) at {x: 100}\n  for i in 0..2, j in 0..2 if i != j { h[i][j] = cut hole(d: 3) on body.top at {x: 80 + i * 15, y: (j - 1) * 15} through }\n}\n");
+    let names: Vec<&str> = m.parts.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["b1_1", "b1_2", "b2_1", "b2_2", "q"]);
+    assert_eq!(m.parts[4].features.iter().filter(|f| f.name.starts_with('h')).count(), 6);
+    let m = evaluate("part p material PETG {\n  body = box(60, 40, h: 10)\n  for i in -2..2: up[i] = cut hole(d: 3) on body.top at {x: i * 10} through\n}\n");
+    assert!(m.diags.iter().any(|d| d.code == "E0303"), "{:?}", m.diags);
+}
+
+#[test]
+fn an_outline_of_a_function_takes_its_height() {
+    let (m, _) = built("part p material PLA {\n  let wing(s) = polygon([0,0], [s*20,0], [s*20,10], [0,10])\n  body = box(60, 40, h: 10)\n  w = add wing(1, h: 3) on body.top\n}\n");
+    assert!((volume(&m, 0) - 24000.0 - 600.0).abs() < 1.0, "{}", volume(&m, 0));
+}
+
+#[test]
+fn a_tilted_plate_in_the_air_is_as_thick_as_written() {
+    let (m, _) = built("part p material PLA {\n  w = box(20, 40, h: 3) at {z: 30} tilt 40 toward +x\n}\n");
+    assert!((volume(&m, 0) - 2400.0).abs() < 1.0, "{}", volume(&m, 0));
+}
+
+#[test]
+fn a_set_screw_stands_out_of_a_short_hole() {
+    for kind in ["set screw", "threaded rod"] {
+        let (m, said) = built(&format!("part p material al6061 made: machined {{\n  body = box(60, 40, h: 30)\n  stud = cut hole(M6 tap, depth: 17) on body.top\n}}\nhardware M6x40 {kind} x1 at p.stud\n"));
+        assert!(!m.diags.iter().any(|d| d.code == "W0588"), "{said}");
+        assert!(said.contains("stands out") || said.contains(" out"), "{said}");
+    }
+}
+
+#[test]
+fn a_lock_nut_fits_its_own_trap() {
+    let (_, said) = built("part spool material PETG {\n  body = box(20, 30, h: 16)\n  bore = cut hole(M3 clearance) on body.top through\n  trap = cut nut_trap(M3 lock nut) on body.bottom\n}\nhardware M3x20 socket x1 at spool.bore nut: spool.trap\n");
+    assert!(!said.contains("a trap for an M3 lock nut"), "{said}");
+}
+
+#[test]
+fn a_tube_swept_straight_is_flat_and_welds() {
+    let (m, said) = built("part a material s235 { tube = sweep(rect(30, 30), path([0,0,0],[200,0,0])) }\npart b material s235 { tube = sweep(rect(30, 30), path([100,15,0],[100,200,0])) }\nweld b to a fillet 3 mm\n");
+    assert!(!m.diags.iter().any(|d| d.code == "E0645"), "{said}");
+    let body = m.parts[0].body.as_ref().unwrap();
+    let flat = (0..body.faces.len()).filter(|&f| matches!(body.surface_of(ploceus_kernel::topo::FaceId(f as u32)), ploceus_geom::Surface::Plane { .. })).count();
+    assert_eq!(flat, 6);
+}
+
+#[test]
+fn a_passing_bend_past_what_the_material_takes_is_told() {
+    let _turn = ploceus_eval::sim::fea::test_turn(4.0);
+    let at = |mm: f64| format!("part clip material petg {{\n  base = box(12, 20, 3)\n  arm = add box(3, 20, 40) on base.top\n}}\nfixed clip.base.bottom\nload {mm} mm on clip.arm.side(+x) toward +x within z 38..43\ncheck flex(clip) <= 25 mm\n");
+    assert!(built(&at(13.0)).0.diags.iter().any(|d| d.code == "W0649"));
+    assert!(!built(&at(1.0)).0.diags.iter().any(|d| d.code == "W0649"));
+}
+
+#[test]
+fn a_peak_is_said_by_the_names_of_its_faces() {
+    let _turn = ploceus_eval::sim::fea::test_turn(4.0);
+    let (_, said) = built(&format!("{POST}load 100 N on p.post.side(-x) toward +x within z 45..50\ncheck stress(p) <= 100 MPa\n"));
+    let line = said.lines().find(|l| l.contains("stress(p) is")).unwrap_or_else(|| panic!("{said}"));
+    assert!(line.contains("`body.top`") || line.contains("`post.side("), "{line}");
+}
+
+#[test]
+fn a_welded_frame_of_tubes_gets_an_answer() {
+    let _turn = ploceus_eval::sim::fea::test_turn(4.0);
+    // Two rails with rungs between them: a ladder of square tube, more parts than a dozen.
+    let src = "for i in 1..2: part rail[i] material s235 {\n  tube = rounded_box(30, 30, h: 900, r: 4) at {x: 0, y: i * 330, z: 0} along +x\n  hollow = cut rounded_box(26, 26, h: 900, r: 2) at {x: 0, y: i * 330, z: 0} along +x\n}\nfor i in 1..11: part rung[i] material s235 {\n  tube = rounded_box(30, 30, h: 300, r: 4) at {x: i * 75, y: 345, z: 0} along +y\n  hollow = cut rounded_box(26, 26, h: 300, r: 2) at {x: i * 75, y: 345, z: 0} along +y\n}\nfor i in 1..11, j in 1..2: weld rung[i] to rail[j] fillet 2 mm\nfixed rail1.tube.bottom\nfixed rail2.tube.bottom\nload 300 N on rung6.tube.side(+x) toward -z\ncheck weld_safety(rung6) >= 1.5\n";
+    let (m, said) = built(src);
+    let line = said.lines().find(|l| l.contains("weld_safety(rung6)")).unwrap_or_else(|| panic!("{said}"));
+    assert!(line.contains("pass  weld_safety(rung6)"), "{line}\n{:?}", m.diags);
+}
+
+#[test]
+fn a_force_on_faces_that_look_different_ways_needs_its_way() {
+    let with = |way: &str| evaluate(&format!("part a material PETG {{ p = box(80, 20, h: 6) }}\nfixed a.p.side(-x)\nload 30 N on a.p.top, a.p.side(+x) {way}\n"));
+    assert!(with("").diags.iter().any(|d| d.code == "E0642"));
+    assert_eq!(with("toward -z").errors(), 0);
+}

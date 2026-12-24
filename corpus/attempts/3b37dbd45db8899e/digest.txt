@@ -1,0 +1,32 @@
+problems
+error[E0904] front.foot: the fillet would reach outside the part (to (-39.00, 0.52, 84.95)): it is not built yet for these edges
+  --> design.weave:30:18
+   |  foot  = fillet edges(slot.floor, [slot.side(+x), slot.side(-x)]) 3   // 6 mm cutter
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one fillet with the round they run into, or use `fillet outside 3`, which rounds what it can and lists what it left sharp
+   = kernel: fillet, junction-check (reaches-outside); reach outside the part (to (-39.00, 0.52, 84.95)); at (-39, 0.521, 84.954)
+end: 1 error, 0 warnings; 5 checks pass; first error[E0904] front.foot; fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one fillet with the…; all of them, with fixes, under `problems` above
+built in 2322 ms, 4 parts, 1 error, 0 warnings (1 accepted); 5 checks pass
+problems: E0904 front.foot (each with its fix under `problems` at the end)
+  foot   fillet                                            not built yet (see problems)
+  foot   fillet 3 on 2 edges                                    +17.4 mm³
+  pass  safety_factor(back) >= 4  (safety_factor(back) is 14.3 (across the grain: 0.335 MPa, and Walnut holds 4.8 MPa that way; peak 0.305 MPa at (-75.6, 0, 0.2)) in case main [FEA: 59,126 quadratic tets, 2066 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  single_solid(front)  [C0101]
+  pass  single_solid(back)  [C0101]
+  pass  min_wall(front) >= 5  (min_wall(front) is 10.002 mm, between `body.side(-x)` and `pins.bore[1]` near (-75, -5.3, 50.2))  [C0201]
+  pass  min_wall(back) >= 5  (min_wall(back) is 10.002 mm, between `body.side(-x)` and `pins.bore[1]` near (-75, 10.7, 49.8))  [C0201]
+note[N0303] drops: `phone`, let go where it is modelled, does not stay: it moves 3.6 mm and comes to rest on `front.slot`, `back.slot`, `back.body` with its centre at (0, 17.5, 160.7), after touching `front.body` (held by something that is not modelled, like a pole or a wall? Write `part phone reference fixed`)
+note[N0202] bill of materials: make front (322.8 g Walnut, 520.6 cm³), back (287.5 g Walnut, 463.6 cm³); not made here (reference) dowel, phone
+note[N0110] gaps between parts: `front` touches `back` over x -80..80, y 0, z 0..100; `front` touches `dowel` in 2 places: [x -70..-62, y -15..0, z 46..54], [x 62..70, y -15..0, z 46..54]; `front` to `phone` 0.05 mm at the closest, near (26.2, -0.5, 82.1); `back` touches `dowel` in 2 places: [x -70..-62, y 0..15, z 46..54], [x 62..70, y 0..15, z 46..54]; `back` to `phone` 0.05 mm at the closest, near (27.3, 0, 82)
+note[N0760] making: `front`, machined, of Walnut: held 2 ways up, cut from -y, +y; a cutter reaches every face, no sharp inside corners, 2 holes a drill makes, walls 1.5 mm or more
+note[N0760] making: `back`, machined, of Walnut: held 3 ways up, cut from -y, +y, +z; a cutter reaches every face, no sharp inside corners, 2 holes a drill makes, walls 1.5 mm or more
+note[N0600] structural: `back` case main, FEA: 59,126 quadratic tets, 2066 ms: deflection 0.0329 mm at (0, 7.7, 100) toward +y tilted 7.7° toward +z; stress 0.305 MPa at (-75.6, 0, 0.2); safety factor 14.3 across the grain: 0.335 MPa, and Walnut holds 4.8 MPa that way; note: stopped refining at 59126 tets (the next mesh, ~979209 tets, would pass the run's allowance of 40000 tets over all its meshes); peak stress may … [more: --detail N0600]
+error[E0904] front.foot: the fillet would reach outside the part (to (-39.00, 0.52, 84.95)): it is not built yet for these edges
+   |  foot  = fillet edges(slot.floor, [slot.side(+x), slot.side(-x)]) 3   // 6 mm cutter
+end: 1 error, 0 warnings; 5 checks pass; first error[E0904] front.foot; fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one fillet with the…; all of them, with fixes, under `problems` above
+ploceus: fine FEA of `back` in case main took 3 s (54,196 tetrahedra)
+ploceus: fine FEA of `back` in case main took 3.3 s (54,196 tetrahedra)
+end: 1 error, 1 warning; 5 checks pass; first error[E0904] front.foot; fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one fillet with the…; all of them, with fixes, under `problems` above
+ploceus: fine FEA of `back` in case main took 4.3 s (56,986 tetrahedra)
+ploceus: fine FEA of `back` in case main took 4.2 s (56,986 tetrahedra)
+end: 1 error, 0 warnings; 5 checks pass; first error[E0904] front.foot; fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one fillet with the…; all of them, with fixes, under `problems` above

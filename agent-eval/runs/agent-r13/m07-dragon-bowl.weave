@@ -1,0 +1,71 @@
+design dragon_key_bowl "key bowl with a dragon asleep round the rim"
+
+param R = 75 in 70..90 "radius of the rim's middle line, where the dragon lies"
+param H = 52 in 46..65 "height of the rim"
+param girth = 20 in 17..21 "thickest part of the dragon's body"
+param wing_t = 4.2 in 3.6..5 "wing membrane thickness"
+
+// The body runs anticlockwise from the tail tip (angle a0) to the neck
+let a0 = -50
+let sweep_a = 303
+let steps = 24
+let lean = 16                                // wings lean apart, degrees
+let lie = 5                                  // body's middle above the rim
+
+// s mirrors a wing, so both have their finger bones on the outside
+let membrane(s, h) = polygon([s*-9, 0], spline([s*-11, 18]), [s*-6, 36], spline([s*12, 47]), [s*34, 51], spline([s*25.5, 41]), [s*25, 31], spline([s*17.5, 24.5]), [s*17, 17], spline([s*12.5, 9]), [s*12, 0], h: h)
+let bone(s, x, z, h) = stroke([s*-6, 35], [s*x, z], w: 2.6, h: h)
+
+part bowl material PLA print: -z color "#3f7f6b" {
+  dish = revolve(polygon([0, 0], [R-28, 0], spline([R-15.5, 14], [R-3, 30]), [R+8, H-2], [R+7, H], [R-7, H], [R-8, H-2], spline([R-8, 30], [R-19, 13]), [R-34, 4], [0, 4]))
+
+  body = add loft(circle(d: 3), circle(d: 7), circle(d: 0.7*girth), circle(d: girth), circle(d: 0.95*girth), circle(d: 0.7*girth), circle(d: 0.72*girth), at: [0, 0.15, 0.4, 0.6, 0.75, 0.92, 1], along: spline([for i in 0..steps: [R*cos(a0 + i*sweep_a/steps), R*sin(a0 + i*sweep_a/steps), H + 0.4 + (lie - 0.4)*min(1, i/14)]])) at {x: 0, y: 0, z: 0}
+  spade = add polygon([13, 0], spline([5, 4]), [-5, 8], [-2.5, 0], [-5, -8], spline([5, -4]), h: 4) at {x: R*cos(a0), y: R*sin(a0), z: H-1} spin a0-90
+
+  // legs: one pair at the shoulder, one at the hip, each gripping both sides of the rim
+  for i, a in [203, 100] {
+    haunch[i]  = add ellipsoid(23, 23, h: 15) at {x: R*cos(a), y: R*sin(a), z: H+6}
+    leg_out[i] = add loft(circle(d: 10), circle(d: 9), circle(d: 7), circle(d: 8.5), along: spline([(R+3)*cos(a-5), (R+3)*sin(a-5), H+7], [(R+8.5)*cos(a-4), (R+8.5)*sin(a-4), H-2], [(R+2.5)*cos(a+3), (R+2.5)*sin(a+3), H-17])) at {x: 0, y: 0, z: 0}
+    leg_in[i]  = add loft(circle(d: 10), circle(d: 9), circle(d: 7), circle(d: 8.5), along: spline([(R-4)*cos(a-5), (R-4)*sin(a-5), H+7], [(R-9)*cos(a-4), (R-9)*sin(a-4), H-2], [(R-9.5)*cos(a+3), (R-9.5)*sin(a+3), H-17])) at {x: 0, y: 0, z: 0}
+    for k in 1..3 {
+      let c = a + 3 + (k-2)*3
+      let e = a + 5 + (k-2)*6
+      toe_out[i*10+k] = add loft(circle(d: 5.5), circle(d: 4.5), circle(d: 1.2), along: spline([(R+2.5)*cos(c), (R+2.5)*sin(c), H-14], [(R-1)*cos(e), (R-1)*sin(e), H-21], [(R-6.3)*cos(e), (R-6.3)*sin(e), H-28])) at {x: 0, y: 0, z: 0}
+      toe_in[i*10+k] = add loft(circle(d: 5), circle(d: 4.3), circle(d: 1.2), along: spline([(R-9.8)*cos(c), (R-9.8)*sin(c), H-14.5], [(R-9.8)*cos(e+0.4), (R-9.8)*sin(e+0.4), H-21], [(R-9.7)*cos(e+0.4), (R-9.7)*sin(e+0.4), H-28])) at {x: 0, y: 0, z: 0}
+    }
+  }
+
+  // wings, half raised, leaning apart
+  wing_out = add membrane(-1, h: wing_t) at {x: -R-2.5, y: 0, z: H+lie+3} along [-cos(lean), 0, -sin(lean)]
+  wing_in  = add membrane(1, h: wing_t) at {x: -R+2.5, y: 0, z: H+lie+3} along [cos(lean), 0, -sin(lean)]
+  for k, p in [[-9, 2], [33, 50.2], [24, 31], [16, 17]] {
+    bone_out[k] = add bone(-1, p[1], p[2], h: wing_t+0.8) at {x: -R-2.5, y: 0, z: H+lie+3} along [-cos(lean), 0, -sin(lean)]
+    bone_in[k]  = add bone(1, p[1], p[2], h: wing_t+0.8) at {x: -R+2.5, y: 0, z: H+lie+3} along [cos(lean), 0, -sin(lean)]
+  }
+
+  // spines down the back, sized with the body
+  for i in 2..27 {
+    let q = i/28
+    let a = a0 + q*sweep_a
+    let r = girth/2 * (if q < 0.4 then 0.25 + 1.1*q else if q < 0.6 then 0.7 + 1.5*(q-0.4) else if q < 0.75 then 1 else 1 - 1.5*(q-0.75))
+    spine[i] = add loft(ellipse(4 + 0.6*r, 3), ellipse(1.4, 1), at: [[0, 0, 0], [-1 - 0.4*r, 0, 1.65*r + 2]]) at {x: R*cos(a), y: R*sin(a), z: H + 0.4 + (lie-0.4)*min(1, q*steps/14)} spin a+90
+  }
+
+  // head, chin on the rim
+  jaw  = add loft(ellipse(15, 11), ellipse(18, 11), ellipse(11, 8), ellipse(8.5, 6), ellipse(2.5, 1.6), at: [[0, 0, 0], [0, 0, 10], [0, 0, 26], [0, 0, 36.5], [0, 0.5, 38.5]]) at {x: -20, y: -R, z: H+2.6} along +x
+  head = add loft(ellipse(14, 14), ellipse(21, 16), ellipse(18, 14), ellipse(12, 9), ellipse(12, 8.5), ellipse(8.5, 6), ellipse(3, 2), at: [[0, -1, 0], [0, 1.5, 11], [0, 1.5, 19], [0, 0, 28], [0, 0, 36], [0, -0.5, 41.5], [0, -1, 43.5]]) at {x: -22, y: -R, z: H+9} along +x
+  for i, s in [-1, 1] {
+    horn[i]    = add loft(circle(d: 6.5), circle(d: 4.5), circle(d: 1.4), along: spline([-7, s*5 - R, H+13], [-15, s*8 - R, H+21], [-22, s*9 - R, H+32])) at {x: 0, y: 0, z: 0}
+    cheek[i]   = add loft(circle(d: 5), circle(d: 1.2), along: path([-10, s*7 - R, H+8], [-20, s*14 - R, H+15])) at {x: 0, y: 0, z: 0}
+    brow[i]    = add loft(circle(d: 3), circle(d: 4), circle(d: 1.5), along: spline([-9, s*8 - R, H+16.5], [-3, s*7.5 - R, H+16], [5, s*4 - R, H+13])) at {x: 0, y: 0, z: 0}
+    eye[i]     = add sphere(d: 5.5) at {x: -1.5, y: s*7.3 - R, z: H+12.5}
+    nostril[i] = add sphere(d: 3.6) at {x: 15, y: s*3.4 - R, z: H+12}
+  }
+}
+
+check single_solid(bowl)
+check fits_bed(bowl, bed: size(220, 220, 250))
+
+check looks("iso: a round bowl with a dragon lying along the rim, horned head meeting its arrow-tipped tail, two raised wings, clawed feet over the rim; left: a scalloped bat wing above the body, claws down the outside", seen: "iso: a round bowl, a smooth body with a row of spikes lying on the rim, horned head with brows, eyes and nostrils facing an arrow-shaped tail tip, two wings standing up in a V; left: scalloped wing with finger bones, a leg with three claws reaching down the outside")
+accept W0750 bowl "horn, cheek and wing-bone tips start as specks a millimetre or two across: print with tree supports"
+accept W0751 bowl "under the chin, cheeks and finger bones only: print with tree supports"

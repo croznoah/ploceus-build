@@ -1,0 +1,63 @@
+Wood insert M4x10-EZ800407
+  size:      diameter 4, pitch 0.7, outside 5.953, length 10, hole min 5.953, hole max 5.953 mm
+  source:    https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf
+  note:      where the maker gives no outside size it is drawn at the hole size
+  buy it:    hardware M4x10-EZ800407 wood insert x1 at part.hole
+  its hole:  cut hole(M4x10-EZ800407 wood insert) on body.top
+  model it:  part it reference { body = std.wood_insert("M4x10-EZ800407") }
+  it fills:  x -2.98..2.98, y -2.98..2.98, z -10..0, standing on the origin as it comes (`along` says where its +z goes)
+  features:  body (z -10..0), ring (z -6.2..-5), bore (z -10..0)
+  sizes:     M2.5x8-040, M3x8-040, M3.5x8.5-040, M4x9-040, M5x10-040, M6x12-040, M8x16-040, M3x9-240, M4x11-240, M5x12-240, M6x16-240, M8x20-240, M3x9.525-EZ400, M4x9.525-EZ400, M5x12.7-EZ400, M6x12.7-EZ400, M8x15.875-EZ400, M10x15.875-EZ400, #4-40x9.525-EZ400, #6-32x9.525-EZ400, #8-32x9.525-EZ400, #10-24x12.7-EZ400, #10-32x12.7-EZ400, 1/4-20x12.7-EZ400, 1/4-20x19.05-EZ400, 5/16-18x15.875-EZ400, 3/8-16x15.875-EZ400, M4x10-EZ800407, M4x10-EZ900407F, M6x13-EZ800610, … (63 in all: --all)
+Pan head screw M4x25
+  size:      diameter 4, pitch 0.7, head d 8, head h 3.1, recess 2, cross w 4.4, cross depth 2.4, length 25 mm
+  source:    ISO 7045:2011 Table 1, https://cdn.standards.iteh.ai/samples/57372/fafe91d8504049fc8953281401736c79/ISO-7045-2011.pdf
+  buy it:    hardware M4x25 pan head screw x1 at part.hole
+  model it:  part it reference { head = std.pan_head_screw("M4", l: 25) }
+  it fills:  x -4..4, y -4..4, z -25..3.1, standing on the origin as it comes (`along` says where its +z goes)
+  features:  head (z 0..3.1), slot_a (z 0.7..3.1), slot_b (z 0.7..3.1), shank (z -25..0)
+  sizes:     M1.6, M2, M2.5, M3, M3.5, M4, M5, M6, M8, M10
+drawer_knob: Oak drawer knob, 35 mm, turned on the lathe, M4 screw from behind
+built in 4 ms, 2 parts, 1 error, 0 warnings; 1 of 3 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0341 knob.body (each with its fix under `problems` at the end)
+
+part front (reference, oak): 90 x 18 x 90 mm (x -45..45, y 0..18, z -45..45), 145,513 mm³, 7 faces, 1 hole or loop through
+  panel  box 90x18x90 at …                             +145,800 mm³  [x -45..45, y 0..18, z -45..45]
+  bore   hole d4.5 on panel.side(+y) at … through        −286.3 mm³  [x -2.25..2.25, y 0..18, z -2.25..2.25]
+
+part knob (oak, machined): nothing built
+  body  revolve(polygon(…, …, …, spline(…, …, …, …, …, …), …, …))                        FAILED (see problems)
+  sink  hole d9                                           skipped: uses `body`, which failed
+  seat  hole d5.953 (Wood insert M4x10-EZ800407)          skipped: uses `body`, which failed
+  tip   hole d4.5                                         skipped: uses `body`, which failed
+
+checks
+  FAIL  single_solid(knob)  (knob has 0 solids)  [C0101]
+  skip  min_wall(knob) >= 3 mm  (`knob` did not build)  [C0201]
+  skip  safety_factor(knob) >= 3  (`knob` did not build)  [C0303]
+note[N0201] hardware: 1x M4x25 pan head screw at `front.bore`: 25 mm long from under the head; bites into nothing in the design, its tip 7 mm out past the far side of the 18 mm stack it passes through
+note[N0202] bill of materials: make nothing; buy M4x10-EZ800407 wood insert (threaded insert), M4x25 pan head screw (from inside the drawer); not made here (reference) front
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 0 supports
+  case knock: 0 loads, 0 supports
+
+problems
+error[E0341] knob.body: the corner at point 3 is next to a smooth run, so it cannot be rounded (a run meets its corners at an angle)
+  --> design.weave:21:18
+   |  body = revolve(polygon([0, 0], [foot_d / 2, 0, r: 0.6], [foot_d / 2, 2, r: 0.6],
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the sides on both sides of it straight to keep the radius; or drop its radius and leave the corner sharp
+   = downstream: skipped `knob.sink`, `knob.seat`, `knob.tip`; 2 checks not run (`min_wall(knob) >= 3 mm`, `safety_factor(knob) >= 3`); everything else was built, so fixing this line is the whole fix for them
+end: 1 error, 0 warnings; 1 of 3 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0341] knob.body; fix: a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the side…; all of them, with fixes, under `problems` above
+drawer_knob: Oak drawer knob, 35 mm, turned on the lathe, M4 screw from behind
+built in 3 ms, 2 parts, 1 error, 0 warnings; 1 of 3 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  single_solid(knob)  (knob has 0 solids)  [C0101]
+error[E0341] knob.body: the corner at point 3 is next to a smooth run, so it cannot be rounded (a run meets its corners at an angle)
+  --> design.weave:21:18
+   |  body = revolve(polygon([0, 0], [foot_d / 2, 0, r: 0.6], [foot_d / 2, 2, r: 0.6],
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the sides on both sides of it straight to keep the radius; or drop its radius and leave the corner sharp
+   = downstream: skipped `knob.sink`, `knob.seat`, `knob.tip`; 2 checks not run (`min_wall(knob) >= 3 mm`, `safety_factor(knob) >= 3`); everything else was built, so fixing this line is the whole fix for them
+`knob` did not build, so there is nothing of it to draw

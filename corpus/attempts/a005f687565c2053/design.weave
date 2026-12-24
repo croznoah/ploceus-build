@@ -1,0 +1,44 @@
+design phone_horn "Passive walnut phone speaker: two milled halves, glued, folded horn inside"
+
+// phone
+param phone_w = 76 in 60..90
+param phone_t = 8 in 6..14
+param phone_h = 160 in 120..180
+param lean = 10 in 0..15            // degrees back from upright
+param slack_w = 2 in 1..4           // total, side to side
+param slack_t = 1 in 0.6..3         // total, front to back
+param slot_d = 18 in 14..24
+// block
+param w = 160 in 140..200
+param h = 100 in 95..120
+param front_t = 45 in 40..50        // 8/4 stock, planed
+param back_t = 32 in 28..45
+param axis_z = 41 in 38..46         // height of the horn's mouth centre
+
+let floor_z = h - slot_d
+let run = floor_z + 1 - axis_z      // straight drop to the horn axis
+let edge = 18
+
+// the glue face is y = 0; both halves are cut by the same slot and horn
+let phone_slot = box(phone_w + slack_w, phone_t + slack_t, h: 60)
+let horn = loft(rect(52, 5, r: 2), rect(56, 8, r: 3), rect(70, 19, r: 6), rect(94, 34, r: 12), rect(136, 58, r: 22), along: path([0, 0, 0], [0, 0, -run], [0, -front_t - 1, -run], r: 22), at: [0, 0.2, 0.5, 0.75, 1])
+
+part front material walnut made: machined grain: x color "#6b4329" {
+  body  = box(w, front_t, h: h) at {x: 0, y: -front_t / 2, z: 0}
+  sides = fillet body.side(-y).edges 6
+  slot  = cut phone_slot() at {x: 0, y: 0, z: floor_z} tilt lean toward +y
+  horn  = cut horn() at {x: 0, y: 0, z: floor_z + 1}
+  pins  = cut hole(d: 8, depth: 16) on body.side(+y) at [[-66, 50], [66, 50]]
+}
+part back material walnut made: machined grain: x color "#6b4329" {
+  body  = box(w, back_t, h: h) at {x: 0, y: back_t / 2, z: 0}
+  sides = fillet body.side(+y).edges 6
+  slot  = cut phone_slot() at {x: 0, y: 0, z: floor_z} tilt lean toward +y
+  horn  = cut horn() at {x: 0, y: 0, z: floor_z + 1}
+  pins  = cut hole(d: 8, depth: 16) on body.side(-y) at [[-66, 50], [66, 50]]
+}
+part phone reference {
+  body = rounded_box(phone_w, phone_t, h: phone_h, r: 2) at {x: 0, y: 0, z: floor_z} tilt lean toward +y
+}
+check single_solid(front)
+check single_solid(back)

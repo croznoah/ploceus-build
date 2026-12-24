@@ -792,7 +792,12 @@ pub(crate) fn setting(pm: &crate::PartModel, case: &LoadCase, mat: &SimMat, tets
         (_, true) => MeshParams { chord_tol: 0.1, max_angle: 0.55 },
         _ => MeshParams { chord_tol: 0.2, max_angle: 0.8 },
     };
-    let mesh = faceted(body, inside, volume, h0);
+    // (A tube or a sheet of a frame, in one layer of elements: a tenth of what it takes as a solid.)
+    let sheet = if plain { one_layer(body) } else { None };
+    let mesh = match sheet {
+        Some(_) => ploceus_kernel::tessellate(body, &MeshParams { chord_tol: 0.4, max_angle: 0.8 }),
+        None => faceted(body, inside, volume, h0),
+    };
     let Given { mesh, vertices, triangles, supports, loads, skipped, mut h, load } = given(pm, body, case, mesh, h0);
     // (What they find does not grow with the loads: twice the loads is another run.)
     h.f(load);
@@ -804,7 +809,21 @@ pub(crate) fn setting(pm: &crate::PartModel, case: &LoadCase, mat: &SimMat, tets
         tri_face: face_of.clone(),
         surfaces: body.faces.iter().enumerate().map(|(i, _)| body.surface_of(ploceus_kernel::topo::FaceId(i as u32)).clone()).collect(),
     }));
-    let options = FeaOptions { budget, initial_tets: tets, adaptive: false, max_tets: if fine { 120_000 } else { 2 * BUILD_MAX_TETS }, surface: Some(surface), walls: if plain { 2.0 } else { 1.0 }, grade: if plain { 1.0 } else { 0.3 }, ..FeaOptions::default() };
+    if sheet.is_some() {
+        h.bytes(b"one layer");
+    }
+    let options = FeaOptions {
+        budget,
+        initial_tets: tets,
+        adaptive: false,
+        max_tets: if fine { 120_000 } else { 2 * BUILD_MAX_TETS },
+        surface: Some(surface),
+        walls: if plain { 2.0 } else { 1.0 },
+        grade: if plain { 1.0 } else { 0.3 },
+        size: sheet.map(|t| ploceus_sim::layer::size_for(volume, t, tets)),
+        layer: sheet.map(|t| ploceus_sim::layer::Layer { side: skin(body, &mesh), t }),
+        ..FeaOptions::default()
+    };
     Ok(Setting { problem: FeaProblem { vertices, triangles, material, supports, loads, options }, key: (h.0, h.1), face_of, skipped })
 }
 
@@ -937,7 +956,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         max_refinements: if eff.fine { 4 } else if layer.is_some() { 2 } else { 1 },
         // A part so thin for its size that its first mesh is past this cannot be solved inside
         // the build's budget (meshing alone would overrun it): refused, with `fine: true`.
-        max_tets: if eff.fine { FeaOptions::default().max_tets } else if layer.is_some() { 2 * BUILD_MAX_TETS } else { BUILD_MAX_TETS },
+        max_tets: if eff.fine && layer.is_some() { 3 * BUILD_MAX_TETS } else if eff.fine { FeaOptions::default().max_tets } else if layer.is_some() { 2 * BUILD_MAX_TETS } else { BUILD_MAX_TETS },
         size: layer.map(|_| h0),
         layer: layer.map(|t| ploceus_sim::layer::Layer { side: skin(body, &mesh), t }),
         work_tets: work_tets(eff),

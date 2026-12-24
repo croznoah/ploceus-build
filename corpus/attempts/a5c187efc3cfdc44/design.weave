@@ -1,0 +1,134 @@
+design dovetail_clamp "50 mm, 45 degree dovetail plate and one-knob clamp for a camera slider, 3 kg"
+
+// x across the dovetail, y along the slide, z up. Drawn clamped.
+param dove_w  = 50 in 40..60      // widest part of the dovetail
+param plate_l = 100 in 80..160
+param clamp_l = 60 in 50..80
+param seat_z  = 26 in 25..32      // the plate's underside
+param knob_z  = 18 in 17..20      // knob, stud and guide pins
+param gap_x   = 1.0 in 0.6..1.5   // jaw to body when clamped: what the knob can still take up
+param mount_x = 30 in 24..32      // screw pattern to the slider carriage
+param mount_y = 20 in 18..22
+let land  = 1.0                   // blunt edge of the dovetail, clears the cutter's corner radius
+let rise  = 6.0                   // height of the 45 degree flank
+let e     = dove_w / 2
+let neck  = e - rise
+let lip_z = seat_z + 6.5          // top of the jaws
+let deck_z = seat_z + 7.5         // underside of the deck
+let top_z = deck_z + 7
+let face  = e - 3                 // side of the body the jaw closes on
+let out   = e + 12                // outside of both jaws
+let pins  = clamp_l / 2 - 10
+let stop_y = plate_l / 2 - 5
+
+// polygon sides: 1 underside, 2 face to the jaw, 3 seat, 4 flank
+part body material al6061 made: machined color "#5b6168" {
+  base = polygon([-out, 0], [face, 0], [face, seat_z], [-e - 1, seat_z, r: 0.4], [-neck - 1, lip_z - 0.5], [-neck - 1, lip_z], [-out, lip_z], h: clamp_l) at {x: 0, y: clamp_l / 2, z: 0} along -y
+  pin_holes = cut hole(d: 6, depth: 17) on base.side(2) at [{y: -pins, z: knob_z}, {y: pins, z: knob_z}]
+  stud_hole = cut hole(M6 tap, depth: 17) on base.side(2) at {y: 0, z: knob_z}
+  mounts = cut hole(M5 counterbore) on base.side(3) at [for i in [-1, 1], j in [-1, 1]: {x: i * mount_x / 2, y: j * mount_y / 2}] through
+  soft = chamfer [edges(base.top, base), edges(base.bottom, base)] 0.4
+}
+
+// sides: 1 underside, 2 outside, 5 flank, 7 face to the body
+part jaw material al6061 made: machined color "#5b6168" {
+  base = polygon([face + gap_x, 0], [out, 0], [out, lip_z], [neck + 1, lip_z], [neck + 1, lip_z - 0.5], [e + 2, seat_z - 1, r: 0.4], [face + gap_x, seat_z - 1], h: clamp_l) at {x: 0, y: clamp_l / 2, z: 0} along -y
+  guide = cut hole(d: 6) on base.side(2) at {y: -pins, z: knob_z} through
+  // a slot, so the spacing of the pins cannot make the jaw bind
+  guide_slot = cut slot(7, 6) on base.side(2) at {y: pins, z: knob_z} through
+  stud_way = cut hole(M6 clearance) on base.side(2) at {y: 0, z: knob_z} through
+  soft = chamfer [edges(base.top, base), edges(base.bottom, base)] 0.4
+}
+
+// sides: 1 underside, 3 and 11 flanks, 7 top
+part plate material al6061 made: machined color "#2f3338" {
+  base = polygon([-e, seat_z], [e, seat_z], [e, seat_z + land], [neck, seat_z + land + rise], [neck, deck_z], [e, deck_z], [e, top_z], [-e, top_z], [-e, deck_z], [-neck, deck_z], [-neck, seat_z + land + rise], [-e, seat_z + land], h: plate_l) at {x: 0, y: plate_l / 2, z: 0} along -y
+  recess = cut slot(48, 11, depth: 7) on base.side(1) at {x: 0, y: 0} spin 90
+  screw_slot = cut slot(43.6, 6.6) on recess.floor at {x: 0, y: 0} spin 90 through
+  stops = cut hole(M3 tap, depth: 9) on base.side(1) at [{x: 0, y: -stop_y}, {x: 0, y: stop_y}]
+  soft = chamfer [edges(base.top, base), edges(base.bottom, base)] 0.5
+}
+
+part knob reference {
+  hub = std.star_knob("32-M6") at {x: out + 1.6, y: 0, z: knob_z} along +x
+}
+hardware M6 washer x1 at jaw.stud_way "under the knob"
+hardware M6x40 set screw x1 at body.stud_hole "stud, fixed with threadlocker"
+hardware 6x30 dowel pin x2 at body.pin_holes "pressed into the body, the jaw slides on them"
+hardware M5x25 socket head screw x4 at body.mounts "to the slider carriage"
+hardware M3x8 socket head screw x2 at plate.stops "end stops, fitted after the plate is in"
+hardware 1/4-20x0.5in inch socket head screw x1 at plate.screw_slot "camera screw"
+
+assembly {
+  jaw slide +x range [0, 0.9] "opens when the knob is loosened"
+  plate slide +y range [-12, 12] "balance the camera"
+  knob hinge +x at {y: 0, z: knob_z} on jaw continuous "turn to lock"
+}
+
+check single_solid(body, jaw, plate)
+check makeable(body)
+check makeable(jaw)
+check makeable(plate)
+check min_wall(body, jaw, plate) >= 2
+check gap(plate, jaw) <= 0.01
+check gap(plate, body) <= 0.01
+
+// ---- strength, part by part
+// 3 kg with its middle 60 mm above the plate, and a hand pulling the camera sideways there with 150 N:
+// 150 N x 60 mm = 9 N*m on the plate, and about 250 N more on one flank
+loadcase grab {
+  fixed plate.base.side(3), plate.base.side(11)
+  load 3 kg on plate.base.side(7) height 60 mm
+  load 150 N on plate.base.side(7) toward +x
+  torque 9 N*m on plate.base.side(7) around +y
+}
+// 0.6 N*m on the knob pulls about 500 N; a 45 degree flank pushes back as much outward as up. With the grab: 750 N
+loadcase lock_jaw {
+  fixed jaw.guide, jaw.guide_slot
+  load 750 N on jaw.base.side(5) toward +x
+  load 750 N on jaw.base.side(5) toward +z
+}
+loadcase lock_body {
+  fixed body.mounts
+  rests body.base.side(1)
+  load 750 N on body.base.side(4) toward -x
+  load 750 N on body.base.side(4) toward +z
+}
+check safety_factor(plate, case: grab) >= 3
+check safety_factor(jaw, case: lock_jaw) >= 3
+check safety_factor(body, case: lock_body) >= 3
+
+// ---- how exact
+datum A body.base.side(1)
+datum B body.base.side(4)
+tolerance body.base.side(3) parallelism 0.03 to A
+tolerance body.base.side(3) flatness 0.02
+tolerance body.base.side(4) angularity 0.03 to A
+datum F body.base.side(2)
+tolerance body.pin_holes N7                              // an m6 dowel presses in
+tolerance body.pin_holes perpendicularity 0.01 to F
+tolerance body.pin_holes position 0.04 to A, B
+tolerance body general medium
+finish body.base.side(3) Ra 1.6
+finish body.base.side(4) Ra 1.6
+
+datum C jaw.base.side(7)
+datum D jaw.base.side(1)
+tolerance jaw.guide D8                                   // on an m6 dowel: 0.018 to 0.044 free
+tolerance jaw.guide_slot D8
+tolerance jaw.guide perpendicularity 0.01 to C
+tolerance jaw.guide position 0.04 to C, D
+tolerance jaw.base.side(5) angularity 0.03 to D
+tolerance jaw general medium
+finish jaw.guide Ra 0.8
+finish jaw.base.side(5) Ra 1.6
+
+datum E plate.base.side(1)
+tolerance plate.base.side(1) flatness 0.02
+tolerance width(plate) 0.05
+tolerance plate.base.side(3) angularity 0.02 to E
+tolerance plate.base.side(11) angularity 0.02 to E
+tolerance plate general medium
+finish plate.base.side(1) Ra 1.6
+finish plate.base.side(3) Ra 1.6
+finish plate.base.side(11) Ra 1.6

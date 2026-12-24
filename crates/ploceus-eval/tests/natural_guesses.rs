@@ -74,7 +74,7 @@ fn a_load_goes_along_a_direction_too() {
     let of = |w: &str| format!("{:?}", built(&format!("part a material PETG {{ p = box(80, 20, h: 6) }}\nfixed a.p.side(-x)\nload 30 N on a.p.top {w} -z\n")).loads[0].loads[0].direction);
     assert_eq!(of("along"), of("toward"));
     let said = refused("part a material PETG { p = box(80, 20, h: 6) }\nfixed a.p.side(-x)\nload 30 N on a.p.top, a.p.side(+x)\n");
-    assert!(said.contains("line for each"), "{said}");
+    assert!(said.contains("look different ways") && said.contains("line for each"), "{said}");
 }
 
 #[test]
