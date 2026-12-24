@@ -67,10 +67,11 @@ pub const MATERIALS: &str = "\
 MATERIALS
   part arm material al6061 { … }          // weight, strength, heat and making all follow it
   material my_alloy from al6061 { yield: 310 MPa }        // your own, from one of the table
-  material walnut { kind: wood, density: 0.61 g/cm3, E: 11.6 GPa, E_across: 0.9 GPa,
-                    strength: 101 MPa, strength_across: 4.8 MPa }                  // or from nothing
+  material ash { kind: wood, density: 0.67 g/cm3, E: 12 GPa, E_across: 1.2 GPa,
+                 strength: 103 MPa, strength_across: 6.5 MPa }                     // or from nothing
   It takes density, E, yield, strength, fatigue, shear, poisson, elongation, softening, service,
-  expansion, conductivity, specific_heat, friction, bend, E_across, strength_across, kind, made, from.
+  expansion, conductivity, specific_heat, friction, bend, k_factor, E_across, strength_across,
+  kind, made, from.
   Give what you have a source for; a check that needs more says what is missing.
   part shelf material oak grain: x { … }  // wood is strong along its grain, weak across: say which way
   arm.material.yield, material(al6061).E  // as values in checks
@@ -89,6 +90,13 @@ HOW A PART IS MADE
   printed parts only.
   check makeable(arm, lid)                // nothing in the way of making them so
   check setups(arm) <= 2                  // how many ways up a machine has to hold it
+FLAT PATTERNS
+  A `sheet` or `cut` part is also laid flat, read off the finished shape: its outline, what is cut
+  through, and a line where it bends. `ploceus build x.weave --dxf dir` writes one per part, mm,
+  layers CUT, BEND_UP, BEND_DOWN; `ploceus drawing` adds a sheet with a table of the bends.
+  What is not cut through (a thread, a countersink) is named as left for after cutting.
+  check flat_length(arm) <= 300 mm        // the longer side of the blank; flat_width the shorter
+  A bend uses up 90 deg x (r + k_factor x t); a shop that measured its own gives `k_factor: 0.42`.
 ";
 
 /// The topic list.

@@ -27,7 +27,11 @@ use ploceus_kernel::{Body, EdgeId, FaceId, Mesh, MeshParams};
 use std::collections::HashMap;
 use std::f64::consts::TAU;
 
+mod dxf;
+mod flat;
 mod pdf;
+pub use dxf::to_dxf;
+pub use flat::{flat_drawing, sheets};
 pub use pdf::to_pdf;
 
 // ---------------------------------------------------------------- views

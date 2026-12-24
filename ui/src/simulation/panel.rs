@@ -667,6 +667,15 @@ fn making(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, spots: &[Spot]) {
         }
         ui.add_space(14.);
     }
+    // The part laid flat: the one the picked spot is on, or each in turn.
+    let picked = answers::unmade(b).get(sim.spot).map(|x| x.0.part.clone());
+    let flat: Vec<_> = b.makings.iter().filter_map(|m| Some((m, m.flat.as_ref()?.as_ref().ok()?))).collect();
+    let at = flat.iter().position(|(m, _)| Some(&m.part) == picked.as_ref()).unwrap_or(0);
+    let shown = if flat.len() > 3 { at..at + 1 } else { 0..flat.len() };
+    for (m, f) in &flat[shown] {
+        pattern(ui, t, if flat.len() > 1 { Some(&m.part) } else { None }, f);
+        ui.add_space(14.);
+    }
     // Of the part the picked one is on.
     let on = answers::unmade(b).get(sim.spot).map(|x| x.0).or(b.makings.first().filter(|_| b.makings.len() == 1));
     if let Some(m) = on.filter(|m| !m.good.is_empty()) {
@@ -675,6 +684,46 @@ fn making(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, spots: &[Spot]) {
         tags(ui, t, &title, &good);
         ui.add_space(14.);
     }
+}
+
+/// A part laid flat: its outline and holes, a dashed line where it is bent, and its size.
+fn pattern(ui: &mut Ui, t: &Theme, part: Option<&str>, f: &ploceus_eval::making::pattern::Flat) {
+    const TALL: f32 = 150.;
+    let head = caption(ui, t, &part.map_or("Laid flat".into(), |p| format!("{} laid flat", runs::pretty(p))), None);
+    let size = format!("{} × {} mm", ploceus_drawing::num((f.size.x * 10.).round() / 10.), ploceus_drawing::num((f.size.y * 10.).round() / 10.));
+    ui.painter().text(head.right_center(), Align2::RIGHT_CENTER, size, sans(12.5, 500), t.text2);
+    let w = ui.available_width();
+    let k = ((w - 28.) / f.size.x as f32).min((TALL - 28.) / f.size.y as f32);
+    let (r, resp) = ui.allocate_exact_size(vec2(w, f.size.y as f32 * k + 28.), Sense::hover());
+    tile(ui.painter(), t, r, 12., 0.);
+    let zero = r.center() + vec2(-0.5 * f.size.x as f32 * k, 0.5 * f.size.y as f32 * k);
+    let on = |p: ploceus_geom::Vec2| zero + vec2(p.x as f32 * k, -p.y as f32 * k);
+    let p = ui.painter();
+    for c in &f.cuts {
+        let pts: Vec<Pos2> = c.points(0.2 / k as f64).into_iter().map(on).collect();
+        p.add(egui::Shape::closed_line(pts, Stroke::new(1.25, t.text)));
+    }
+    let near = resp.hover_pos();
+    let mut told = None;
+    for b in &f.folds {
+        let (x, y) = (on(b.from), on(b.to));
+        // The one pointed at says how it is bent.
+        let lit = near.is_some_and(|n| (nearest(x, y, n) - n).length() < 6.) && told.is_none();
+        if lit {
+            told = Some(format!("{}° {}, {} mm inside", ploceus_drawing::num((b.angle * 10.).round() / 10.), if b.up { "up" } else { "down" }, ploceus_drawing::num(b.r)));
+        }
+        let ink = if b.up { t.accent } else { ink(t, t.warn) };
+        p.extend(egui::Shape::dashed_line(&[x, y], Stroke::new(if lit { 2. } else { 1.25 }, ink), 5., 3.5));
+    }
+    if let Some(s) = told {
+        resp.on_hover_text_at_pointer(s);
+    }
+}
+
+/// The point of the line from `a` to `b` nearest to `p`.
+fn nearest(a: Pos2, b: Pos2, p: Pos2) -> Pos2 {
+    let d = b - a;
+    a + d * ((p - a).dot(d) / d.length_sq().max(1e-6)).clamp(0., 1.)
 }
 
 /// Whether the heat page shows where the heat ends up, or how it gets there.

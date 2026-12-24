@@ -395,6 +395,8 @@ pub const CODES: &[(&str, &str)] = &[
     ("C0108", "printable: each part prints lying as it is told, without support, islands or too long a bridge, and fits the bed"),
     ("C0109", "makeable: each part can be made the way it is: machined, bent, cut out, moulded, cast or printed"),
     ("C0219", "setups: how many ways up a machined part is held to cut all of it"),
+    ("C0220", "flat_length: the longer side of what a part out of sheet is cut from, laid flat"),
+    ("C0221", "flat_width: the shorter side of what a part out of sheet is cut from, laid flat"),
     ("C0218", "overhang_area: the area that needs print support, lying the way the part prints"),
     ("C0215", "printed_mass: a part's mass as printed, with walls and infill"),
     ("C0216", "filament: the filament a part takes, as printed"),

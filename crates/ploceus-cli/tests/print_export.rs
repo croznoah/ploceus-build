@@ -136,3 +136,22 @@ fn a_part_of_two_solids_is_not_exported() {
     assert!(dir.join("out.3mf").exists() && dir.join("stl/one.stl").exists() && !dir.join("stl/two.stl").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_bent_part_is_exported_and_drawn_laid_flat() {
+    let dir = tmp("flat");
+    std::fs::write(dir.join("a.weave"), "part tray material al5052 made: sheet {\n  b = box(60, 40, h: 2)\n  bore = cut hole(d: 6) on b.top at {x: -15, y: 0} through\n  up = bend(90 deg, toward: +z, r: 3, at: 10)\n}\npart knob material PLA {\n  k = cylinder(d: 10, h: 10) at {x: 0, y: 0, z: 40}\n}\n").unwrap();
+    let (code, out, err) = run(&dir, "a.weave", &["--dxf", "flat"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let files: Vec<_> = std::fs::read_dir(dir.join("flat")).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+    assert_eq!(files, ["tray.dxf"], "{out}{err}");
+    let dxf = std::fs::read_to_string(dir.join("flat/tray.dxf")).unwrap();
+    assert!(dxf.contains("BEND_UP") && dxf.contains("CIRCLE") && dxf.trim_end().ends_with("EOF"), "{dxf}");
+    // (It says what it wrote, through the helper that keeps builds warm too.)
+    let drawn = Command::new(env!("CARGO_BIN_EXE_ploceus")).current_dir(&dir).args(["drawing", "a.weave", "a.svg", "--part", "tray"]).env("PLOCEUS_WARM_DIR", dir.join("run")).output().unwrap();
+    let said = String::from_utf8_lossy(&drawn.stdout).into_owned() + &String::from_utf8_lossy(&drawn.stderr);
+    let _ = Command::new(env!("CARGO_BIN_EXE_ploceus")).args(["warm", "stop"]).env("PLOCEUS_WARM_DIR", dir.join("run")).output();
+    assert!(drawn.status.success() && said.contains("flat"), "{said}");
+    assert!(std::fs::read_dir(&dir).unwrap().any(|f| f.unwrap().file_name().to_string_lossy().contains("-flat")), "{said}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

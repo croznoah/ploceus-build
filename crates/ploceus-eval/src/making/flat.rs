@@ -1,14 +1,14 @@
 //! Parts out of sheet: bent on a press, or only cut out flat.
 
 use super::cutter::names;
-use super::shape::{Round, Shape};
+use super::shape::{Corner, Round, Shape};
 use super::{Report, mm, plural, rules, thin};
 use crate::material::Material;
 use ploceus_geom::{Surface, Vec3};
 use ploceus_kernel::{EdgeId, FaceId};
 
 /// The thickness most of the part's skin has under it, and how much of the skin that is.
-fn sheet(s: &Shape) -> Option<(f64, f64)> {
+pub(super) fn sheet(s: &Shape) -> Option<(f64, f64)> {
     let mut far: Vec<(f64, f64)> = s.spots.iter().filter_map(|t| s.far(t.p - t.n * 1e-4, -t.n).map(|d| (d + 1e-4, t.area))).collect();
     far.sort_by(|a, b| a.0.total_cmp(&b.0));
     let total: f64 = far.iter().map(|x| x.1).sum();
@@ -125,6 +125,14 @@ fn even(s: &Shape, t: f64, share: f64, r: &mut Report) -> bool {
     true
 }
 
+/// Bends left with no radius: inside corners between flats, longer than the sheet is thick (or they
+/// are only corners of its outline), the longest first.
+pub(super) fn folds(s: &Shape, t: f64) -> Vec<Corner> {
+    let mut folds: Vec<_> = s.sharp_inside().into_iter().filter(|c| c.length > 2.0 * t && c.faces.iter().all(|f| matches!(s.b.surface_of(*f), Surface::Plane { .. }))).collect();
+    folds.sort_by(|a, b| b.length.total_cmp(&a.length));
+    folds
+}
+
 pub fn bent(s: &Shape, m: &Material, r: &mut Report) {
     let Some((t, share)) = sheet(s) else { return };
     r.takes = format!("{} mm sheet", mm(t));
@@ -134,8 +142,7 @@ pub fn bent(s: &Shape, m: &Material, r: &mut Report) {
     let bends = bends(s, t);
     r.takes = format!("{} mm sheet, {}", mm(t), if bends.is_empty() { "no bends".to_string() } else { plural(bends.len(), "bend") });
     // Folds left sharp: longer than the sheet is thick, or they are only corners of its outline.
-    let mut folds: Vec<_> = s.sharp_inside().into_iter().filter(|c| c.length > 2.0 * t && c.faces.iter().all(|f| matches!(s.b.surface_of(*f), Surface::Plane { .. }))).collect();
-    folds.sort_by(|a, b| b.length.total_cmp(&a.length));
+    let folds = folds(s, t);
     let least = m.bend.map(|b| (b * t).max(0.1 * t));
     let want = least.unwrap_or(t).max(0.5 * t);
     if !folds.is_empty() {
@@ -200,14 +207,20 @@ fn small(s: &Shape, t: f64, hole: f64, web: f64, r: &mut Report) {
     }
 }
 
-pub fn cut(s: &Shape, _m: &Material, r: &mut Report) {
-    // Flat: every face looks along one way, or stands along it.
+/// Which way flat stock lies, how thick it is, and how much of its skin is slanted to that: every
+/// face of it looks along one way, or stands along it.
+pub(super) fn lies(s: &Shape) -> Option<(Vec3, f64, f64)> {
     let total: f64 = s.spots.iter().map(|x| x.area).sum();
     let off = |a: Vec3| -> f64 { s.spots.iter().filter(|x| { let c = x.n.dot(a).abs(); c > 0.02 && c < 0.999 }).map(|x| x.area).sum() };
     let thick = |a: Vec3| { let z: Vec<f64> = s.spots.iter().map(|x| x.p.dot(a)).collect(); z.iter().copied().fold(f64::NEG_INFINITY, f64::max) - z.iter().copied().fold(f64::INFINITY, f64::min) };
     let ways: Vec<Vec3> = s.directions().into_iter().step_by(2).collect();
-    let Some((a, slant)) = ways.iter().map(|a| (*a, off(*a))).min_by(|a, b| (a.1 > 0.02 * total).cmp(&(b.1 > 0.02 * total)).then(thick(a.0).total_cmp(&thick(b.0)))) else { return };
-    let t = thick(a);
+    let Some((a, slant)) = ways.iter().map(|a| (*a, off(*a))).min_by(|a, b| (a.1 > 0.02 * total).cmp(&(b.1 > 0.02 * total)).then(thick(a.0).total_cmp(&thick(b.0)))) else { return None };
+    Some((a, thick(a), slant))
+}
+
+pub fn cut(s: &Shape, _m: &Material, r: &mut Report) {
+    let Some((a, t, slant)) = lies(s) else { return };
+    let total: f64 = s.spots.iter().map(|x| x.area).sum();
     r.takes = format!("{} mm sheet", mm(t));
     let (lo, hi) = s.spots.iter().map(|x| x.p.dot(a)).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), z| (l.min(z), h.max(z)));
     // Faces between the two sides of the sheet, and slanted ones: not cut straight through.

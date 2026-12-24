@@ -1338,7 +1338,7 @@ pub(crate) fn check_measure_args(name: &str, args: &[Arg]) -> Result<(), String>
     Ok(())
 }
 
-pub(crate) const MEASURES: &[&str] = &["visible", "min_wall", "volume", "width", "depth", "height", "bottom", "top", "gap", "tip_angle", "water_held", "moves", "mass", "stackup", "stackup_rss", "clearance", "overhang_area", "printed_mass", "filament", "setups"];
+pub(crate) const MEASURES: &[&str] = &["visible", "min_wall", "volume", "width", "depth", "height", "bottom", "top", "gap", "tip_angle", "water_held", "moves", "mass", "stackup", "stackup_rss", "clearance", "overhang_area", "printed_mass", "filament", "setups", "flat_length", "flat_width"];
 
 impl Ev {
     /// The material a `mass` check weighed, for its detail.
@@ -1639,6 +1639,10 @@ impl Ev {
         let (pm, feat) = if name == "gap" { self.gap_target(first)? } else { self.measure_target(first)? };
         if name == "setups" {
             return crate::making::setups(pm).map(|n| (n, Dim::NONE));
+        }
+        // Laid flat: the longer side of what it is cut from, and the shorter.
+        if let "flat_length" | "flat_width" = name {
+            return crate::making::laid(pm).map(|s| (if name == "flat_length" { s.x.max(s.y) } else { s.x.min(s.y) }, Dim::LENGTH));
         }
         // As printed: the support it needs, its printed mass and filament (`printing`).
         if crate::printing::MEASURES.contains(&name) {

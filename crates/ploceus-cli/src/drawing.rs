@@ -1,5 +1,6 @@
 //! `ploceus drawing`: a part's 2D engineering drawing (crates/ploceus-drawing), as SVG and
-//! optionally PNG. With several parts each gets its own file, `out-<part>.svg`.
+//! optionally PNG. With several parts each gets its own file, `out-<part>.svg`;
+//! a bent part gets a second, `…-flat.svg`, of its flat pattern.
 
 use crate::font::{FIGTREE_BOLD, FIGTREE_REGULAR};
 use ploceus_drawing::*;
@@ -147,11 +148,13 @@ fn text_png(img: &mut crate::view::Image, f: &crate::font::Font, s: &str, px: f6
     }
 }
 
-/// `ploceus drawing <file.weave> <out.svg> [--part name] [--sheet A4|A3] [--png]`
-pub fn run(args: &[String], src: &str, path: &str, name: &str) -> ExitCode {
+/// `ploceus drawing <file.weave> <out.svg> [--part name] [--sheet A4|A3] [--png]`. What it says goes in `o` and `ew`: it may
+/// run in the helper, whose own output nobody sees.
+pub fn run(args: &[String], src: &str, path: &str, name: &str, o: &mut String, ew: &mut String) -> ExitCode {
+    use std::fmt::Write;
     let usage = "usage: ploceus drawing <file.weave> <out.svg> [--part name] [--sheet A4|A3] [--png]";
     let Some(out) = args.get(2).filter(|a| !a.starts_with("--")) else {
-        eprintln!("{usage}");
+        let _ = writeln!(ew, "{usage}");
         return ExitCode::from(2);
     };
     let opt = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
@@ -160,14 +163,14 @@ pub fn run(args: &[String], src: &str, path: &str, name: &str) -> ExitCode {
         Some(s) if s == "A4" => Sheet::A4,
         Some(s) if s == "A3" => Sheet::A3,
         Some(_) => {
-            eprintln!("--sheet is A4 or A3");
+            let _ = writeln!(ew, "--sheet is A4 or A3");
             return ExitCode::from(2);
         }
     };
     let png = args.iter().any(|a| a == "--png");
     let model = ploceus_eval::evaluate_in(src, std::path::Path::new(path).parent());
     if model.errors() > 0 {
-        print!("{}", ploceus_eval::digest(&model, src, name));
+        let _ = write!(o, "{}", ploceus_eval::digest(&model, src, name));
     }
     let only = opt("--part");
     // Reference parts stand for bought things: drawn only when asked for by name.
@@ -176,27 +179,27 @@ pub fn run(args: &[String], src: &str, path: &str, name: &str) -> ExitCode {
         None => drawn(&model),
     };
     if parts.is_empty() {
-        eprintln!("{}", if only.is_some() { "no such part (or it did not build)" } else { "nothing to draw" });
+        let _ = writeln!(ew, "{}", if only.is_some() { "no such part (or it did not build)" } else { "nothing to draw" });
         return ExitCode::FAILURE;
     }
     let stem = out.strip_suffix(".svg").unwrap_or(out);
     let date = today();
-    for (i, p) in parts.iter().enumerate() {
-        let file = if parts.len() == 1 { format!("{stem}.svg") } else { format!("{stem}-{}.svg", p.name) };
-        let Some(doc) = drawing(&model, p, &Options { sheet, date: date.clone(), page: (i + 1, parts.len()) }) else { continue };
+    for (p, flat, doc) in sheets(&model, &parts, sheet, &date) {
+        let of = if parts.len() == 1 { String::new() } else { format!("-{}", p.name) };
+        let file = format!("{stem}{of}{}.svg", if flat { "-flat" } else { "" });
         if let Err(e) = std::fs::write(&file, to_svg(&doc)) {
-            eprintln!("cannot write {file}: {e}");
+            let _ = writeln!(ew, "cannot write {file}: {e}");
             return ExitCode::from(2);
         }
         let mass = ploceus_eval::material::mass_of(p).map_or("mass unknown (material not in the table)".to_string(), |(g, m)| format!("{} {m}", mass_text(g)));
-        println!("wrote {file} (part {}, {} {}, {mass})", p.name, sheet.name(), doc.scale);
+        let _ = writeln!(o, "wrote {file} ({} {}, {} {}, {mass})", if flat { "flat pattern of" } else { "part" }, p.name, sheet.name(), doc.scale);
         if png {
             let pf = format!("{}.png", file.strip_suffix(".svg").unwrap_or(&file));
             if let Err(e) = std::fs::write(&pf, to_png(&doc, 7.0)) {
-                eprintln!("cannot write {pf}: {e}");
+                let _ = writeln!(ew, "cannot write {pf}: {e}");
                 return ExitCode::from(2);
             }
-            println!("wrote {pf}");
+            let _ = writeln!(o, "wrote {pf}");
         }
     }
     ExitCode::SUCCESS

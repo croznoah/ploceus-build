@@ -3,6 +3,25 @@
 Every change made to the checks since the `checks-ui` branch, newest first. Each entry says what
 changed, what it does to results, and where the code is. Add to the top when the checks change.
 
+## Flat patterns, more materials and better numbers
+
+- **Laid flat.** A bent part's How it's made page draws what it is cut from, with its folds. New
+  checks `flat_length(part)` and `flat_width(part)` say whether it fits the sheet. Each bend's
+  length comes from the material's K factor (`k_factor` of your own material replaces it).
+- **DXF.** `ploceus build x.weave --dxf dir`, or Export in the app: one file for each part made of sheet, full
+  size, with cuts and bend lines on layers of their own. `ploceus drawing` adds a sheet with a bend table.
+- **19 more materials**: 3003 aluminium, O1, A2 and D2 tool steel, ductile iron, PVC, UHMW,
+  polyurethane, natural rubber, polyethylene and XPS foam, maple, walnut, cherry, beech, Douglas fir,
+  toughened glass, borosilicate glass and alumina.
+- **Numbers seen only in search results were looked for at their source.** What changed answers most: cast
+  A356 bears 55 MPa over and over, not 90. Grey iron 50, not 97. HIPS softens at 93 °C, not 84. Nitrile
+  and EPDM rubber are used up to 115 and 121 °C. Rubber is held to 40 % for good, not 50. Acrylic,
+  PC and glass epoxy have fatigue curves from tests, and ABS, HDPE and PP now creep by data sheets.
+- What was not found is said in each material's `sources`: tool steel O1 and A2 take D2's strength
+  across the bar, and moulded HDPE, PP and HIPS have no fatigue curve.
+- Code: `crates/ploceus-eval/src/making/pattern.rs` (unfolding), `crates/ploceus-drawing/src/dxf.rs` and
+  `flat.rs`, `crates/ploceus-sim/src/stock.rs`, `pattern` in `ui/src/simulation/panel.rs`.
+
 ## Materials, and how parts are made
 
 - **One table of materials.** Strength, weight, heat, fatigue, creep, wear and expansion all read

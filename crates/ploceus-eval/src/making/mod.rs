@@ -9,6 +9,7 @@
 mod cutter;
 mod flat;
 mod mould;
+pub mod pattern;
 pub mod rules;
 mod shape;
 
@@ -47,6 +48,8 @@ pub struct Making {
     pub takes: String,
     /// The directions a cutter comes from to reach all of it, the most useful first.
     pub setups: Vec<Vec3>,
+    /// Laid flat, to be cut out (sheet, bent or not), or why it cannot be.
+    pub flat: Option<Result<pattern::Flat, String>>,
 }
 
 /// Look `pm` over; `None` for a printed part, one bought in, or one that did not build.
@@ -57,11 +60,11 @@ pub fn of(pm: &PartModel) -> Option<Making> {
     }
     let b = pm.body.as_ref()?;
     let key = || Fp::new("making").key(body_key(b)).debug(&o).debug(&threads(pm)).end();
-    let (found, good, takes, setups) = crate::cache::memo(key, || look(pm, b, &o));
-    Some(Making { part: pm.name.clone(), made: o.made, material: o.row.name, found, good, takes, setups })
+    let (found, good, takes, setups, flat) = crate::cache::memo(key, || look(pm, b, &o));
+    Some(Making { part: pm.name.clone(), made: o.made, material: o.row.name, found, good, takes, setups, flat })
 }
 
-type Seen = (Vec<Finding>, Vec<String>, String, Vec<Vec3>);
+type Seen = (Vec<Finding>, Vec<String>, String, Vec<Vec3>, Option<Result<pattern::Flat, String>>);
 
 /// Faces that are not judged: threads, which a tap or die cuts, and lettering, which is engraved.
 fn threads(pm: &PartModel) -> Vec<String> {
@@ -79,7 +82,19 @@ fn look(pm: &PartModel, b: &ploceus_kernel::Body, o: &Of) -> Seen {
         Made::Moulded | Made::Cast => mould::look(&s, o.row, o.made, &mut r),
         Made::Printed => {}
     }
-    (r.found, r.good, r.takes, r.setups)
+    let taps: Vec<(Vec3, Vec3, String)> = pm.threads.iter().filter(|t| t.internal).map(|t| (t.origin, t.dir, format!("tap `{}` {}", t.feature, t.size))).collect();
+    let flat = match o.made {
+        Made::Sheet => Some(pattern::bent(&s, o.row, &taps)),
+        Made::Cut => flat::lies(&s).map(|(a, t, _)| pattern::cut(&s, a, t, &taps)),
+        _ => None,
+    };
+    if let Some(Ok(f)) = &flat {
+        if o.made == Made::Sheet {
+            r.takes = format!("{} mm sheet, {}", mm(f.t), if f.folds.is_empty() { "no bends".into() } else { plural(f.folds.len(), "bend") });
+        }
+        r.takes += &format!(", {} × {} mm flat", mm(f.size.x.max(f.size.y)), mm(f.size.x.min(f.size.y)));
+    }
+    (r.found, r.good, r.takes, r.setups, flat)
 }
 
 #[derive(Default)]
@@ -179,6 +194,15 @@ pub(crate) fn check(parts: &[&PartModel]) -> (bool, String) {
         }
     }
     if bad.is_empty() { (true, good.join(", ")) } else { (false, bad.join("; ")) }
+}
+
+/// The size of what a part out of sheet is cut from, laid flat.
+pub(crate) fn laid(pm: &PartModel) -> Result<ploceus_geom::Vec2, String> {
+    match of(pm).and_then(|m| m.flat) {
+        Some(Ok(f)) => Ok(f.size),
+        Some(Err(why)) => Err(format!("`{}` has no flat pattern: {why}", pm.name)),
+        None => Err(format!("a flat pattern is for a part out of sheet, and `{}` is not one: say `made: sheet` (bent) or `made: cut` on it", pm.name)),
+    }
 }
 
 /// `setups(part)`: how many ways up a machined part is held.

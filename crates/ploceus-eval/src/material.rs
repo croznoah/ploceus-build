@@ -188,6 +188,7 @@ const KEYS: &[(&str, &str)] = &[
     ("specific_heat", "896 J/kg/K"),
     ("friction", "0.4"),
     ("bend", "1.5"),
+    ("k_factor", "0.42"),
     ("kind", "aluminium"),
     ("made", "machined"),
     ("from", "al6061"),
@@ -354,6 +355,7 @@ fn one(ev: &Ev, own: &[&'static Material], name: &Ident, fields: &[(Ident, Expr)
             "softening" | "service" => x > -50.0,
             "expansion" | "bend" => x >= 0.0,
             "friction" => (0.0..3.0).contains(&x),
+            "k_factor" => (0.0..=0.5).contains(&x),
             _ => x > 0.0,
         };
         if !fits {
@@ -377,6 +379,7 @@ fn one(ev: &Ev, own: &[&'static Material], name: &Ident, fields: &[(Ident, Expr)
     if let Some(b) = get("bend") {
         m.bend = Some(b);
     }
+    m.neutral = get("k_factor").or(m.neutral);
     // Along and across: a base with a grain keeps the share it had across, unless it is given.
     let old = (m.e_xy, m.tensile_xy, m.yield_xy);
     let across = |m: &Material| m.grain == Grain::Along;

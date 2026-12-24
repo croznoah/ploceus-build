@@ -26,7 +26,9 @@ the simulations.
 
 - **Exact solids.** Planes, cylinders, cones, spheres, tori and splines, with real fillets, not
   a mesh. Exports STEP, STL and 3MF, and reads STEP.
-- **Real materials.** Metals, plastics, wood, composites, rubber and filaments, each number with
+- **Flat patterns.** A bent part is unfolded for the laser: a DXF with its bend lines, and a
+  drawing with a table of the bends.
+- **Real materials.** Over 70 metals, plastics, woods, composites, rubbers, ceramics and filaments, each number with
   its source, or your own. Weight, strength and heat follow the material, and `made: machined`
   checks that a cutter reaches every face, `made: sheet` that no bend cracks.
 - **A catalogue of bought parts.** Over 300 kinds in 7,000 sizes, from screws and bearings to

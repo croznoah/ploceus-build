@@ -259,6 +259,9 @@ pub struct Material {
     pub prints: bool,
     /// Bent as sheet: the least inside radius, in thicknesses.
     pub bend: Option<f64>,
+    /// The layer of bent sheet that keeps its length: its share of the thickness from the inside
+    /// (the K-factor). `None`: DIN 6935, by how tight the bend is.
+    pub neutral: Option<f64>,
     /// A metal that creeps in a warm room (zinc).
     pub creeps_cold: bool,
 }
@@ -301,6 +304,7 @@ const PRINTED: Material = Material {
     solid: None,
     prints: true,
     bend: None,
+    neutral: None,
     creeps_cold: false,
 };
 
