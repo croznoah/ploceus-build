@@ -56,12 +56,14 @@ cargo run --release
 | `history.rs` | The History pane |
 | `pages.rs` | The window with its pages down the side that Settings and Properties are |
 | `properties.rs` | Properties: General and Printer (`properties/printer.rs`) |
-| `model_view.rs` | Model tab: toolbar, view cube, section, clicking parts and faces, showing the open part alone |
+| `model_view.rs` | Model tab: toolbar, view cube, section, clicking parts and faces, showing the open part alone; and Parts, Motion and Checks, which share its camera, section and hidden parts |
+| `model_view/deck.rs` | The one card at the left of the Model tab: the switch between Parts, Motion and Checks on its top line, folding it to that line, and how it goes from what one of the three shows to the next (the Assembly tab's card folds the same way) |
+| `model_view/fit.rs` | Framing the model in the room beside the card, and keeping it fitted as that room changes |
 | `model_view/menu.rs` | The parts menu: every part, and a page for each with what is measured of it over its features |
 | `model_view/measure.rs` | What a feature, a face or two faces measure (size, area, diameter, distance, angle), and the dimensions drawn on the model |
 | `model_view/reveal.rs` | Which parts to see through so that what the parts menu is on can be seen |
-| `tween.rs`, `assembly.rs` | Timing functions and tweens; the Motion tab's card (the design's joints posed through `ploceus_eval::motion`, W0570 ranges marked) |
-| `simulation.rs` (Checks), `browser.rs` | The other stage tabs |
+| `assembly.rs` | Motion: the card with the design's joints, posed through `ploceus_eval::motion`, W0570 ranges marked |
+| `simulation.rs` (Checks), `browser.rs` | Checks, drawn over the Model tab's view; the Browser tab |
 | `assemble.rs` | The Assembly tab. `assemble/plan.rs` sorts a build's parts by how each is made and what is bought, off the UI thread, and lays the printed ones on beds; `setup.rs` and `beds.rs` are Setup, `dialog.rs` a part's window (the part to turn, its drawing by `sheet.rs`, what is wrong with it, its files) and what an export writes, `guide.rs` the build guide (its steps come from `ploceus_eval::guide`, worked out from the design alone), `files.rs` what it exports, `kept.rs` what it keeps between runs (`assembly.json` in the settings folder: what is ticked off, the print colour, bed and file type) |
 | `hardware.rs` | What a design buys, as the parts menu and the Assembly tab show it: pictures drawn on worker threads by `hardware/shelf.rs` when first seen and kept; a click opens one in `hardware/detail.rs`: its sizes, where it goes, and the part in 3D to turn and measure |
 | `files.rs` | File icons, size labels and Ploceus syntax colours for the Code tab (which lists the design's real folder), and shared CSS-like motion |
@@ -81,8 +83,8 @@ cargo run --release
 
 ## Checks
 
-Open `examples/loaded_bracket.weave` from the repository root and select
-**Checks**. A card over the model lists each question the build answers
+Open `examples/loaded_bracket.weave` from the repository root and switch the Model tab to
+**Checks**, at the top of the card over the model. It lists each question the build answers
 (Strength, Fatigue, Printability, Fit & clearance, Size & weight, Heat, Heat stress,
 Parts together, Flexing, Vibration, Material to spare, Stability, Water, Motion, and
 Other when the design has such checks), what needs
@@ -92,7 +94,7 @@ or **Not tested**. `simulation/answers.rs` sorts every check and warning into it
 row and words the answers. Its test fails when a check in `ploceus_eval::codes`
 has no row.
 
-Click a row for its page; the arrow at the card's top folds it. **Strength**
+Click a row for its page; the arrow at the card's top folds the card to the switch. **Strength**
 (`simulation/strength.rs`) shows one load case at a time: its safety factor and
 largest displacement beside what the design's checks ask for, and the places most
 stressed, named after the feature they are on. The model is coloured by a 3D solve
@@ -345,13 +347,15 @@ Other hooks:
   For a study: `warming`, `cooling`, `left`, `spot:2` (the third place), `at:0.6` (so far through), `of:1` (the second check).
   `chat:strength` puts a chat about what the design holds beside it, with its own solved numbers; `chat:again` the one
   after it was made to hold.
+- `PLOCEUS_AGENTS=none` (or `all`) has no agent signed in (or Codex too) in a scene.
+- `PLOCEUS_SHOT_MS=17000,17100` takes a picture at each of those milliseconds after launch, as `out-0.png`, `out-1.png`: motion seen in one run.
 - `PLOCEUS_WINDOW=1036x660` takes the screenshot in a window of that size.
 - `assembly:setup` or a group (`assembly:printed`, `cut`, `bent`, `machined`, `moulded`, `cast`, `hardware`) opens that page of Assembly;
-  `assembly:bed=2` a bed, `:top` from above, `:color=1` all in one colour, `:part=3` a part's window (then `:sheet=2` its drawing opened up, that near, `:page=2`, `:drawing` in a narrow window, `:turn=60`, `:formats` the Export menu), `:export` what an export writes, `:write` writes it,
+  `assembly:bed=2` a bed, `:glide=0.4` stopped that far on its way open, `:top` from above, `:color=1` all in one colour, `:part=3` a part's window (then `:sheet=2` its drawing opened up, that near, `:page=2`, `:drawing` in a narrow window, `:turn=60`, `:formats` the Export menu), `:export` what an export writes, `:write` writes it,
   `:ready=2` ticks the first two, `:fold` folds the card. `assembly:step=6` is the guide at a step, `:at=6.3` part of the way through it, `:play=6` playing it,
   `:finish` past the last; `:parts`, `:speeds` and (in a low window) `:steps` open its lists, `:tuck` folds the card that says what to do (in a window too small for it to be in the timeline).
 - `part-details:0` opens the first bought part; `pick:f3+e0` measures a face and an edge of it. `locate:0` shows it where it sits in the model.
-- Opened files: acts wait until they have built. `joint:lid=60` opens the Motion tab with that joint moved. `tab:assembly` (or `motion`, `simulation`, `code`, `history`) switches the stage tab.
+- Opened files: acts wait until they have built. `joint:lid=60` opens Motion with that joint moved. `tab:assembly` (or `model`, `code`, `history`) switches the stage tab; `tab:motion` and `tab:simulation` are the Model tab switched to Motion and Checks.
 
 ## Backdrop blur
 

@@ -246,9 +246,7 @@ pub struct ChatState {
     fake: bool,
     /// The CLIs the agent can run on, and what they offer.
     pub providers: Providers,
-    /// The user picked the model (now or before): it is not chosen for them.
-    picked: bool,
-    /// The picker was asked for a provider that is not signed in: the app opens Settings.
+    /// An agent is to be connected: the app opens Settings.
     pub open_settings: bool,
     /// Designs whose chats changed since saved, and when each was last saved.
     dirty: HashSet<u32>,
@@ -269,7 +267,6 @@ impl Default for ChatState {
             list: false,
             designs: HashMap::new(),
             text: String::new(),
-            picked: model.is_some(),
             model: model.unwrap_or_else(|| "claude:sonnet".into()),
             providers,
             open_settings: false,
@@ -379,7 +376,7 @@ impl ChatState {
 
     /// Another model or effort for new messages, kept for the next time.
     fn pick(&mut self, model: String, effort: String) {
-        (self.model, self.effort, self.picked) = (model, effort, true);
+        (self.model, self.effort) = (model, effort);
         self.keep_choice();
     }
 
@@ -423,29 +420,26 @@ impl ChatState {
 
     /// The models a tab of the picker lists.
     fn listed(&self, tab: usize) -> Vec<String> {
-        use crate::providers::State;
-        let ready = |id: &String| self.providers.of(id).state == State::Ready && self.providers.model(id).is_some();
         if tab > 0 {
-            return self.providers.list.get(tab - 1).filter(|p| p.state != State::NotInstalled && p.state != State::SignedOut && p.state != State::NotSetUp).map(|p| p.models.iter().map(|m| m.id.clone()).collect()).unwrap_or_default();
+            return self.providers.list.get(tab - 1).filter(|p| p.connected()).map(|p| p.models.iter().map(|m| m.id.clone()).collect()).unwrap_or_default();
         }
         // (The one picked is there from the start, before anything was sent to it.)
-        let mut l: Vec<String> = self.recent.iter().filter(|m| ready(m)).cloned().collect();
-        if !l.contains(&self.model) {
+        let mut l: Vec<String> = self.recent.iter().filter(|m| self.providers.has(m)).cloned().collect();
+        if !l.contains(&self.model) && self.providers.has(&self.model) {
             l.insert(0, self.model.clone());
         }
         l
     }
 
-    /// Keep to a model that is there: the first signed-in CLI's, until the user picks one, and
-    /// never one its CLI stopped offering.
+    /// Keep to a model that can be used: never one whose agent is not connected, or that its CLI
+    /// stopped offering, while there is another.
     fn settle_model(&mut self) {
         use crate::providers::State;
         let p = self.providers.of(&self.model);
-        let gone = p.state == State::Ready && self.providers.label(&self.model).is_none();
-        let other = if gone {
+        let other = if p.connected() && self.providers.label(&self.model).is_none() {
             p.models.iter().find(|m| m.default).or(p.models.first()).map(|m| m.id.clone())
-        } else if (!self.picked || p.state == State::NotSetUp) && matches!(p.state, State::NotInstalled | State::SignedOut | State::NotSetUp) {
-            self.providers.first_choice().map(String::from)
+        } else if !p.connected() && p.state != State::Checking {
+            self.recent.iter().find(|m| self.providers.has(m)).cloned().or_else(|| self.providers.first_choice().map(String::from))
         } else {
             None
         };
@@ -4413,16 +4407,30 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         eg = effort(ui, String::new());
     }
     let trig = Rect::from_min_size(pos2(tx, cy - 14.0), vec2(wide(&eg).min(send_r.left() - 6.0 - tx), 28.0));
-    let tresp = widgets::click_area(ui, trig, "model-picker").on_hover_text("Model and effort for the next message");
-    let th = tb(ui, tresp.id.with("hover"), tresp.hovered() || st.picker.is_some(), 0.15, EASE);
-    p.rect_filled(trig, cr(14.0), alpha(t.bg3, th));
-    let nr = put(&p, pos2(trig.left() + 9.0, cy), Align2::LEFT_CENTER, galley(ui, shown_label, nf, lerp_color(t.text2, t.text, th)));
-    let er = if eg.size().x > 0.0 { put(&p, pos2(nr.right() + 6.0, cy), Align2::LEFT_CENTER, eg) } else { nr };
-    let open_k = tb(ui, tresp.id.with("open"), st.picker.is_some(), 0.22, EASE);
-    paint_rot(&p, icons::CHEVRON_DOWN, pos2(er.right() + 4.0 + 6.0, cy), 14.0, t.muted, open_k * std::f32::consts::PI);
-    if tresp.clicked() {
-        st.picker = if st.picker.is_some() { None } else { Some(Picker::new(now)) };
-    }
+    let has_model = st.providers.has(&st.model);
+    let trig = if has_model {
+        let tresp = widgets::click_area(ui, trig, "model-picker").on_hover_text("Model and effort for the next message");
+        let th = tb(ui, tresp.id.with("hover"), tresp.hovered() || st.picker.is_some(), 0.15, EASE);
+        p.rect_filled(trig, cr(14.0), alpha(t.bg3, th));
+        let nr = put(&p, pos2(trig.left() + 9.0, cy), Align2::LEFT_CENTER, galley(ui, shown_label, nf, lerp_color(t.text2, t.text, th)));
+        let er = if eg.size().x > 0.0 { put(&p, pos2(nr.right() + 6.0, cy), Align2::LEFT_CENTER, eg) } else { nr };
+        let open_k = tb(ui, tresp.id.with("open"), st.picker.is_some(), 0.22, EASE);
+        paint_rot(&p, icons::CHEVRON_DOWN, pos2(er.right() + 4.0 + 6.0, cy), 14.0, t.muted, open_k * std::f32::consts::PI);
+        if tresp.clicked() {
+            st.picker = if st.picker.is_some() { None } else { Some(Picker::new(now)) };
+        }
+        trig
+    } else {
+        st.picker = None;
+        if st.providers.checking() {
+            put(&p, pos2(tx + 9.0, cy), Align2::LEFT_CENTER, galley(ui, "Looking for models…", sans(13.0, 450), t.muted))
+        } else {
+            // None is connected: that comes before anything can be sent.
+            let b = widgets::Pill::new("Connect an agent").height(30.0).show_at(ui, pos2(tx + 3.0, cy), Align2::LEFT_CENTER);
+            st.open_settings |= b.clicked();
+            b.rect
+        }
+    };
 
     // While Ploceus works: what Enter and Esc do, if there's room.
     if let Some(born) = appear(&mut st.seen_c, "keys".into(), steering, now) {
@@ -4453,7 +4461,10 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
 
-    if send && can_send {
+    if send && can_send && !steering && !has_model && !st.providers.checking() {
+        // (What was written stays, to be sent once there is an agent.)
+        st.open_settings = true;
+    } else if send && can_send {
         let text = st.text.trim().to_string();
         st.text.clear();
         if steering && how == WhileWorking::Queue {
@@ -4570,7 +4581,6 @@ fn attach_card(ctx: &egui::Context, t: &Theme, card: Rect, seam: f32, rise: f32,
 /// over all of them, and the effort. The search has the keyboard: the arrows move through the
 /// list, Enter picks, Esc closes.
 fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, trig: Rect, panel: Rect) {
-    use crate::providers::State;
     let width = panel.width();
     const TABS: f32 = 50.0;
     const FIND: f32 = 44.0;
@@ -4578,11 +4588,14 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
     const SHOWN: f32 = 6.5;
     const EFFORT: f32 = 84.0;
     let Some(mut pk) = st.picker.take() else { return };
+    // Only those that are connected have a tab.
+    let tabs: Vec<usize> = std::iter::once(0).chain(st.providers.list.iter().enumerate().filter(|(_, p)| p.connected()).map(|(i, _)| i + 1)).collect();
+    if !tabs.contains(&pk.tab) {
+        pk.tab = 0;
+    }
     let query = pk.query.trim().to_string();
     let searching = !query.is_empty();
     let rows: Vec<String> = if searching { st.providers.search(&query).iter().map(|m| m.id.clone()).collect() } else { st.listed(pk.tab) };
-    // An agent that is not signed in has something to do instead of a list.
-    let away = (!searching && pk.tab > 0).then(|| &st.providers.list[pk.tab - 1]).filter(|p| matches!(p.state, State::NotInstalled | State::SignedOut | State::NotSetUp)).map(|p| (p.name, p.state));
 
     // The keyboard, before the search box sees it.
     let key = |k| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, k));
@@ -4604,7 +4617,7 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
         close = true;
     }
 
-    let want = if away.is_some() { 104.0 } else { 12.0 + ROW * (n.max(1) as f32).min(SHOWN) };
+    let want = 12.0 + ROW * (n.max(1) as f32).min(SHOWN);
     pk.tall = pk.tall.max(want);
     let list_h = tween(ctx, gid(("picker-h", pk.opened.to_bits())), pk.tall, 0.22, 0.0, EASE);
     let size = vec2(width, TABS + FIND + list_h + EFFORT);
@@ -4624,22 +4637,16 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
         // ---- the tabs, and Settings
         let cy = rect.top() + TABS / 2.0;
         let cell = |i: usize| Rect::from_center_size(pos2(rect.left() + 12.0 + 18.0 + 42.0 * i as f32, cy), vec2(36.0, 34.0));
-        for i in 0..=st.providers.list.len() {
-            let r = cell(i);
+        for (at, &i) in tabs.iter().enumerate() {
+            let r = cell(at);
             let who = i.checked_sub(1).map(|i| &st.providers.list[i]);
             let resp = ui.interact(r, gid(("picker-tab", i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(who.map_or("Used lately", |p| p.name));
             let h = tb(ui, resp.id.with("hover"), resp.hovered(), 0.14, CSS_EASE);
             p.rect_filled(r, cr(10.0), alpha(t.bg2, h));
             let current = pk.tab == i && !searching;
-            let mut ip = p.clone();
             match who {
-                None => paint(&ip, icons::CLOCK3, r.center(), 19.0, if current { t.text } else { t.text2 }),
-                Some(w) => {
-                    if matches!(w.state, State::NotInstalled | State::SignedOut | State::NotSetUp) {
-                        ip.multiply_opacity(0.4);
-                    }
-                    w.paint_mark(&ip, r.center(), 19.0, t);
-                }
+                None => paint(&p, icons::CLOCK3, r.center(), 19.0, if current { t.text } else { t.text2 }),
+                Some(w) => w.paint_mark(&p, r.center(), 19.0, t),
             }
             if resp.clicked() {
                 (pk.tab, pk.at) = (i, None);
@@ -4647,7 +4654,7 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
             }
         }
         // The line under the tab shown slides to it, and goes while searching.
-        let ux = tween(ui.ctx(), gid("picker-under"), cell(pk.tab).center().x - rect.left(), 0.26, 0.0, EASE) + rect.left();
+        let ux = tween(ui.ctx(), gid("picker-under"), cell(tabs.iter().position(|i| *i == pk.tab).unwrap_or(0)).center().x - rect.left(), 0.26, 0.0, EASE) + rect.left();
         let uk = tb(ui, gid("picker-under-on"), !searching, 0.16, EASE);
         let gear = Rect::from_center_size(pos2(rect.right() - 12.0 - 17.0, cy), vec2(34.0, 34.0));
         let resp = ui.interact(gear, gid("picker-settings"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Agents and sign-ins");
@@ -4681,16 +4688,7 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
 
         // ---- the list
         let view = Rect::from_min_size(pos2(rect.left() + 6.0, find.bottom() + 6.0), vec2(width - 12.0, list_h - 12.0));
-        if let Some((name, state)) = away {
-            let (what, act) = match state {
-                State::NotInstalled => (format!("{name} isn’t installed"), "Open Settings"),
-                State::NotSetUp => ("OpenRouter, a gateway, or a model server of your own".into(), "Set it up in Settings"),
-                _ if name == "Custom endpoint" => ("The endpoint needs a look".into(), "Open Settings"),
-                _ => (format!("{name} isn’t signed in"), "Open Settings"),
-            };
-            put(&p, pos2(view.center().x, view.top() + 24.0), Align2::CENTER_CENTER, galley_elide(ui, &what, sans(13.5, 480), t.text2, view.width() - 24.0));
-            settings |= widgets::Pill::new(act).height(32.0).show_at(ui, pos2(view.center().x, view.top() + 60.0), Align2::CENTER_CENTER).clicked();
-        } else if rows.is_empty() {
+        if rows.is_empty() {
             let none = if searching { "No model matches" } else { "Looking for its models…" };
             put(&p, pos2(view.center().x, view.top() + ROW / 2.0), Align2::CENTER_CENTER, galley(ui, none, sans(13.5, 480), t.muted));
         }
@@ -4906,6 +4904,29 @@ mod tests {
         st.model = "claude:haiku".into();
         assert_eq!(st.listed(0)[0], "claude:haiku");
         assert_eq!((st.listed(1).len(), st.listed(2).len()), (3, 0));
+    }
+
+    #[test]
+    fn only_a_connected_agents_model_is_chosen_and_listed() {
+        let mut st = super::ChatState { providers: crate::providers::Providers::new(true), ..Default::default() };
+        // Codex is not signed in: a model of its that was picked before gives way.
+        st.model = "codex:".into();
+        assert!(!st.listed(0).contains(&st.model));
+        st.settle_model();
+        assert_eq!(st.model, "claude:sonnet", "the CLI's own first choice");
+        // To one used lately, when there is.
+        (st.model, st.recent) = ("codex:".into(), vec!["codex:".into(), "claude:opus".into()]);
+        st.settle_model();
+        assert_eq!(st.model, "claude:opus");
+        assert_eq!(st.listed(0), ["claude:opus"]);
+        // With none connected nothing is offered, and nothing is chosen instead.
+        st.providers.list[0].state = crate::providers::State::SignedOut;
+        st.settle_model();
+        assert!(!st.providers.has(&st.model) && !st.providers.checking() && st.listed(0).is_empty() && st.listed(1).is_empty());
+        // Asked again, one that was connected stays so until it says otherwise.
+        st.providers.list[0].state = crate::providers::State::Checking;
+        st.settle_model();
+        assert!(st.providers.has("claude:opus") && st.listed(1).len() == 3);
     }
 
     #[test]

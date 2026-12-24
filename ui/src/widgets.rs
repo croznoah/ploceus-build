@@ -86,11 +86,6 @@ pub fn css_ease(t: f32) -> f32 {
     bezier(0.25, 0.1, 0.25, 1.0, t)
 }
 
-/// CSS `ease-out`.
-pub fn ease_out(t: f32) -> f32 {
-    bezier(0.0, 0.0, 0.58, 1.0, t)
-}
-
 pub fn linear(t: f32) -> f32 {
     t.clamp(0.0, 1.0)
 }
@@ -372,7 +367,7 @@ mod tests {
         assert!((css_ease(0.5) - 0.8024).abs() < 5e-4, "{}", css_ease(0.5));
         let peak = (0..=100).map(|i| spring(i as f32 / 100.0)).fold(0.0f32, f32::max);
         assert!(peak > 1.05 && peak < 1.15, "{peak}");
-        assert!((ease_out(0.5) - 0.6847).abs() < 5e-4, "{}", ease_out(0.5));
+        assert!((bezier(0.0, 0.0, 0.58, 1.0, 0.5) - 0.6847).abs() < 5e-4, "{}", bezier(0.0, 0.0, 0.58, 1.0, 0.5));
     }
 }
 
@@ -765,7 +760,7 @@ pub fn tabs(ui: &mut Ui, left_center: Pos2, id_salt: &str, opts: &[SegOpt], sele
         .enumerate()
         .map(|(i, o)| {
             if iconic(i, o) {
-                return 11.0 * 2.0 + isz;
+                return (11.0 * 2.0 + isz) * o.scale.clamp(0.0, 1.0);
             }
             let mut w = 32.0;
             if o.icon.is_some() {
@@ -832,7 +827,7 @@ pub struct SegOpt<'a> {
     pub icon: Option<Icon>,
     pub label: &'a str,
     pub badge: bool,
-    /// How much of the option shows, 0..1: `tabs` grows options in and shrinks them away.
+    /// How much of the option shows, 0..1: options grow in and shrink away.
     pub scale: f32,
 }
 
@@ -845,7 +840,7 @@ impl<'a> SegOpt<'a> {
         Self { icon: None, label, badge: false, scale: 1.0 }
     }
     pub fn both(icon: impl Into<Icon>, label: &'a str) -> Self {
-        Self { icon: Some(icon.into()), label, badge: false, scale: 1.0 }
+        Self { icon: Some(icon.into()), ..Self::label(label) }
     }
 }
 
@@ -860,7 +855,7 @@ fn seg_widths(ui: &Ui, opts: &[SegOpt], sm: bool) -> Vec<f32> {
         .map(|o| {
             let icon = if o.icon.is_some() { isz } else { 0.0 };
             let label = if o.label.is_empty() { 0.0 } else { text_width(ui, o.label, font.clone()) };
-            pad * 2.0 + icon + label + if icon > 0.0 && label > 0.0 { 7.0 } else { 0.0 }
+            (pad * 2.0 + icon + label + if icon > 0.0 && label > 0.0 { 7.0 } else { 0.0 }) * o.scale
         })
         .collect()
 }
@@ -873,6 +868,31 @@ pub fn segmented_width(ui: &Ui, opts: &[SegOpt], sm: bool) -> f32 {
 /// `Segmented.svelte`: a pill track with a sliding thumb. Returns the control's rect.
 pub fn segmented(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts: &[SegOpt], selected: &mut usize, sm: bool) -> Rect {
     segmented_with(ui, pos, align, id_salt, opts, selected, sm, false)
+}
+
+/// The pill what is over a view stands on: its tools, and its switches.
+/// `.tools { background: var(--raised); backdrop-filter: blur(12px); box-shadow: var(--shadow-sm) }`.
+pub fn tools_ground(p: &Painter, t: &Theme, r: Rect) {
+    let round = r.height() / 2.0;
+    shadows(p, r, cr(round), &t.shadow_sm());
+    backdrop_blur(p, r, round, 12.0);
+    p.rect_filled(r, cr(round), t.raised);
+}
+
+/// A switch over a view, on a pill of its own: as the tools at its foot look.
+pub fn switch(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts: &[SegOpt], selected: &mut usize) -> Rect {
+    let r = align.anchor_size(pos, vec2(segmented_width(ui, opts, true), SWITCH));
+    ui.interact(r, ui.scope_id().with(("switch", id_salt)), Sense::click_and_drag());
+    tools_ground(ui.painter(), &theme(ui.ctx()), r);
+    segmented_with(ui, r.min, Align2::LEFT_TOP, id_salt, opts, selected, true, true)
+}
+
+/// The height of a switch over a view, and of the tools there.
+pub const SWITCH: f32 = 34.0;
+
+/// Whether option `i` of the switch drawn as `id_salt` was clicked, the one it is on too.
+pub fn segment_clicked(ui: &Ui, id_salt: &str, i: usize) -> bool {
+    ui.ctx().read_response(ui.scope_id().with(("seg", id_salt)).with(i)).is_some_and(|r| r.clicked())
 }
 
 /// `segmented`, optionally `bare`: with no track of its own, in a pill it shares with other tools.
@@ -903,7 +923,16 @@ pub fn segmented_with(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts
     p.rect(thumb, cr(h / 2.0), t.thumb(), Stroke::new(1.0, t.line2), StrokeKind::Inside);
     for (i, o) in opts.iter().enumerate() {
         let r = Rect::from_min_size(pos2(xs[i], rect.top() + 4.0), vec2(widths[i], h));
+        if o.scale <= 0.0 {
+            continue;
+        }
         let resp = ui.interact(r, id.with(i), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        // (One growing in or going stays inside its own room.)
+        let mut p = p.clone();
+        if o.scale < 1.0 {
+            p = p.with_clip_rect(r.intersect(p.clip_rect()));
+            p.multiply_opacity(o.scale);
+        }
         // The hover background has no transition; the colour eases over 0.2s.
         if i != sel && resp.hovered() {
             p.rect_filled(r, cr(h / 2.0), t.accent_bg);

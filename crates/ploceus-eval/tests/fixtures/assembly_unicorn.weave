@@ -1,0 +1,179 @@
+design walking_unicorn "Walking unicorn"
+
+// A geared unicorn on wheels with a motor inside, for trying the Assembly tab: it has parts printed,
+// cut, bent, machined, moulded and cast, and hardware to buy.
+// Requirements
+// - Seen from the front its nose is to the right. The ground is z = 0.
+// - A gear motor in the body turns the middle gear, which turns the two side gears.
+// - Four legs hang on two pins through the body and stand on two axles with a wheel at each end.
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(180, 180, 180), material: PLA }
+
+param body_t = 16   in 12..24       // the body, front to back
+param tooth  = 1.5  in 1..1.6       // module of the gears
+param hip_x  = 50   in 48..54       // hips and axles, either side of the motor
+param hip_z  = 80   in 76..84
+param axle_z = 22   in 20..26       // half a wheel
+param leg_y  = 23   in 22..26       // the middle of a leg, out from the middle of the body
+
+let n_drive = 16
+let n_side  = 26
+let gear_x  = tooth * (n_drive + n_side) / 2
+let gear_z  = 64
+let face    = body_t / 2            // the body's front and back
+let plate_t = 2
+let gear_y  = face + plate_t + 0.5  // where the gears begin
+let wheel_y = leg_y + 3.5           // where a wheel begins
+let wheel_t = 3.6
+let wing_z  = 96
+let snug    = 0.2
+
+// The body and what is printed --------------------------------------------------------------
+
+part body material PLA print: +y color "#eceaf2" {
+  shape = polygon([-66, 60, r: 13], [-44, 44, r: 26], [4, 38, r: 50], [46, 48, r: 18], [60, 72, r: 14], [57, 100, r: 9], [82, 88, r: 8], [94, 102, r: 7], [63, 140, r: 14], [46, 145, r: 4], [35, 160, r: 2], [27, 142, r: 6], [18, 106, r: 22], [-52, 99, r: 16], [-70, 82, r: 13], h: body_t) at {x: 0, y: face, z: 0} along -y
+  motor = cut rounded_box(12.6, 10.6, depth: body_t - 2, r: 0.5) on shape.bottom at {x: 0, z: gear_z}
+  shaft = cut hole(d: 5) on shape.top at {x: 0, z: gear_z} through
+  gears = cut hole(d: 4 + snug, depth: 12) on shape.top at [{x: -gear_x, z: gear_z}, {x: gear_x, z: gear_z}]
+  hips  = cut hole(d: 4 + snug) on shape.top at [{x: -hip_x, z: hip_z}, {x: hip_x, z: hip_z}] through
+  wing  = cut hole(d: 4 + snug) on shape.top at {x: 2, z: wing_z} through
+  eye_f = cut hole(d: 6 + snug, depth: 5) on shape.top at {x: 62, z: 122}
+  eye_b = cut hole(d: 6 + snug, depth: 5) on shape.bottom at {x: 62, z: 122}
+  mane_f = cut hole(d: 4 + snug, depth: 5) on shape.top at [{x: 28, z: 108}, {x: 40, z: 130}]
+  mane_b = cut hole(d: 4 + snug, depth: 5) on shape.bottom at [{x: 28, z: 108}, {x: 40, z: 130}]
+  seat  = cut box(18, body_t + 2, h: 20) at {x: 53, y: 0, z: 141}
+  horn  = cut hole(d: 8 + snug, depth: 8) on seat.floor
+  sink  = chamfer edges(seat.floor, horn) 3
+  tail  = cut cylinder(d: 4 + snug, h: 18) at {x: -78, y: 0, z: 80} along +x
+}
+
+let mane = polygon([18, 100, r: 4], [34, 95, r: 6], [46, 106, r: 7], [45, 122, r: 6], [52, 133, r: 5], [46, 141, r: 3], [38, 136, r: 2.5], [31, 141, r: 3], [30, 130, r: 2.5], [22, 131, r: 3], [23, 119, r: 2.5], [15, 117, r: 3], [19, 108, r: 2])
+part mane_front material PLA print: -y color "#e05a98" {
+  hair = mane(h: 3) at {x: 0, y: -face, z: 0} along -y
+  pegs = add cylinder(d: 4, h: 4) on hair.bottom at [{x: 28, z: 108}, {x: 40, z: 130}]
+}
+part mane_back material PLA print: +y color "#e05a98" {
+  hair = mane(h: 3) at {x: 0, y: face, z: 0} along +y
+  pegs = add cylinder(d: 4, h: 4) on hair.bottom at [{x: 28, z: 108}, {x: 40, z: 130}]
+}
+part tail material PLA print: +y color "#e05a98" {
+  hair = polygon([-71, 74, r: 2.5], [-71, 86, r: 3], [-84, 98, r: 8], [-100, 90, r: 9], [-106, 60, r: 10], [-100, 34, r: 2], [-94, 48, r: 2], [-88, 40, r: 2], [-86, 62, r: 7], [-82, 72, r: 4], h: 8) at {x: 0, y: 4, z: 0} along -y
+  bore = cut cylinder(d: 4 + snug, h: 12) at {x: -82, y: 0, z: 80} along +x
+}
+part horn material resin color "#f0b429" {
+  cone  = revolve(polygon([0, 0], [7, 0], [6.1, 5], [6.6, 5.6], [5, 11], [5.4, 11.6], [3.8, 17], [4.2, 17.6], [2.6, 23], [3, 23.6], [0, 36])) at {x: 53, y: 0, z: 141}
+  peg   = add cylinder(d: 8, h: 7) on cone.bottom
+  brace = chamfer edges(cone.bottom, peg) 2.9
+  foot  = chamfer edges(peg.top, peg) 0.6
+}
+
+// Sheet, cut flat ---------------------------------------------------------------------------
+
+component leg() {
+  body = polygon([-6, -64, r: 5.5], [6, -64, r: 5.5], [8, -52, r: 7], [5, -40, r: 20], [6, 6, r: 5.5], [-6, 6, r: 5.5], [-5, -40, r: 20], [-8, -52, r: 7], h: 5)
+  hip  = cut hole(d: 4 + snug) on body.top at {x: 0, y: 0} through
+  axle = cut hole(d: 4 + snug) on body.top at {x: 0, y: axle_z - hip_z} through
+}
+part leg_front_left  material plywood made: cut color "#dcd8e2" { l = leg() at {x: -hip_x, y: -leg_y + 2.5, z: hip_z} along -y }
+part leg_front_right material plywood made: cut color "#dcd8e2" { l = leg() at {x: hip_x, y: -leg_y + 2.5, z: hip_z} along -y }
+part leg_back_left   material plywood made: cut color "#dcd8e2" { l = leg() at {x: -hip_x, y: leg_y + 2.5, z: hip_z} along -y }
+part leg_back_right  material plywood made: cut color "#dcd8e2" { l = leg() at {x: hip_x, y: leg_y + 2.5, z: hip_z} along -y }
+
+component wing() {
+  body = polygon([12, 2, r: 7], [6, 14, r: 10], [-24, 30, r: 24], [-62, 40, r: 2.5], [-40, 25, r: 1.5], [-68, 28, r: 2.5], [-42, 16, r: 1.5], [-68, 14, r: 2.5], [-40, 7, r: 1.5], [-58, 0, r: 2.5], [-20, -8, r: 16], [6, -8, r: 7], h: 3.6)
+  root = cut hole(d: 4 + snug) on body.top at {x: 0, y: 0} through
+}
+part wing_front material acrylic made: cut color "#f4f2fa" { w = wing() at {x: 2, y: -(face + 3.4), z: wing_z} along -y }
+part wing_back  material acrylic made: cut color "#f4f2fa" { w = wing() at {x: 2, y: face + 7, z: wing_z} along -y }
+
+// Sheet, bent -------------------------------------------------------------------------------
+
+part drive_plate material dx51d made: sheet color "#45a9d8" {
+  plate = rounded_box(116, 34, h: plate_t, r: 6) at {x: 0, y: -face, z: 69} along -y
+  shaft = cut hole(d: 5) on plate.top at {x: 0, z: gear_z} through
+  gears = cut hole(d: 4 + snug) on plate.top at [{x: -gear_x, z: gear_z}, {x: gear_x, z: gear_z}] through
+  hips  = cut hole(d: 4 + snug) on plate.top at [{x: -hip_x, z: hip_z}, {x: hip_x, z: hip_z}] through
+}
+part motor_mount material al5052 made: sheet color "#45a9d8" {
+  plate = rounded_box(116, 32, h: plate_t, r: 5) at {x: 0, y: face, z: 72} along +y
+  motor = cut rounded_box(12.8, 10.8, depth: plate_t, r: 0.5) on plate.top at {x: 0, z: gear_z} through
+  hips  = cut hole(d: 4 + snug) on plate.top at [{x: -hip_x, z: hip_z}, {x: hip_x, z: hip_z}] through
+}
+
+// Machined ----------------------------------------------------------------------------------
+
+component pin(l) {
+  rod = cylinder(d: 4, h: l)
+  tip = chamfer rod.top.edges, rod.bottom.edges 0.4
+}
+part gear_pin_left  material ss304 made: machined color "#f0b429" { p = pin(l: gear_y + 6 + 3.5 - (face - 11)) at {x: -gear_x, y: -(face - 11), z: gear_z} along -y }
+part gear_pin_right material ss304 made: machined color "#f0b429" { p = pin(l: gear_y + 6 + 3.5 - (face - 11)) at {x: gear_x, y: -(face - 11), z: gear_z} along -y }
+part hip_pin_left   material ss304 made: machined color "#f0b429" { p = pin(l: 2 * leg_y + 12) at {x: -hip_x, y: leg_y + 6, z: hip_z} along -y }
+part hip_pin_right  material ss304 made: machined color "#f0b429" { p = pin(l: 2 * leg_y + 12) at {x: hip_x, y: leg_y + 6, z: hip_z} along -y }
+part wing_pin       material ss304 made: machined color "#f0b429" { p = pin(l: 2 * face + 21) at {x: 2, y: face + 10.5, z: wing_z} along -y }
+part tail_stud      material ss304 made: machined color "#f0b429" { p = pin(l: 20) at {x: -81, y: 0, z: 80} along +x }
+
+component side_gear() {
+  g      = gear(teeth: n_side, module: tooth, h: 6, backlash: 0.15)
+  bore   = cut hole(d: 4 + snug) on g.top at {x: 0, y: 0} through
+  lights = cut hole(d: 6) on g.top at circle(5, r: 11) through
+}
+part side_gear_left  material acetal color "#45a9d8" { g = side_gear() at {x: -gear_x, y: -gear_y, z: gear_z} along -y }
+part side_gear_right material acetal color "#45a9d8" { g = side_gear() at {x: gear_x, y: -gear_y, z: gear_z} along -y }
+
+// Cast --------------------------------------------------------------------------------------
+
+part drive_gear material zamak3 color "#f0b429" {
+  g    = gear(teeth: n_drive, module: tooth, h: 6, backlash: 0.15) at {x: 0, y: -gear_y, z: gear_z} along -y spin 180 / n_drive
+  bore = cut hole(d: 3.1) on g.top at {x: 0, z: gear_z} through
+}
+
+// Moulded -----------------------------------------------------------------------------------
+
+component cap() {
+  ring = cone(d1: 10, d2: 9.6, h: 3)
+  bore = cut hole(d: 4) on ring.top through
+}
+part gear_cap_left  material mouldedabs color "#e05a98" { c = cap() at {x: -gear_x, y: -(gear_y + 6.2), z: gear_z} along -y }
+part gear_cap_right material mouldedabs color "#e05a98" { c = cap() at {x: gear_x, y: -(gear_y + 6.2), z: gear_z} along -y }
+part hip_cap_front_left  material mouldedabs color "#e05a98" { c = cap() at {x: -hip_x, y: -(leg_y + 2.7), z: hip_z} along -y }
+part hip_cap_front_right material mouldedabs color "#e05a98" { c = cap() at {x: hip_x, y: -(leg_y + 2.7), z: hip_z} along -y }
+part hip_cap_back_left   material mouldedabs color "#e05a98" { c = cap() at {x: -hip_x, y: leg_y + 2.7, z: hip_z} along +y }
+part hip_cap_back_right  material mouldedabs color "#e05a98" { c = cap() at {x: hip_x, y: leg_y + 2.7, z: hip_z} along +y }
+part wing_collar_front material mouldedabs color "#e05a98" { c = cap() at {x: 2, y: -(face + 7.2), z: wing_z} along -y }
+part wing_collar_back  material mouldedabs color "#e05a98" { c = cap() at {x: 2, y: face + 7.2, z: wing_z} along +y }
+
+component wheel() {
+  tyre   = cone(d1: 2 * axle_z, d2: 2 * axle_z - 0.4, h: wheel_t)
+  bore   = cut hole(d: 4 + snug) on tyre.top through draft 1
+  lights = cut hole(d: 7) on tyre.top at circle(6, r: 13) through draft 2
+}
+part wheel_front_left  material pp made: moulded color "#9a6bd8" { w = wheel() at {x: -hip_x, y: -wheel_y, z: axle_z} along -y }
+part wheel_front_right material pp made: moulded color "#9a6bd8" { w = wheel() at {x: hip_x, y: -wheel_y, z: axle_z} along -y }
+part wheel_back_left   material pp made: moulded color "#9a6bd8" { w = wheel() at {x: -hip_x, y: wheel_y, z: axle_z} along +y }
+part wheel_back_right  material pp made: moulded color "#9a6bd8" { w = wheel() at {x: hip_x, y: wheel_y, z: axle_z} along +y }
+
+// Bought ------------------------------------------------------------------------------------
+
+catalog safety_eye "Safety eye" @"measured" {
+  kind:  eye
+  words: ["safety eye"]
+  look:  black_plastic
+  sizes: [d, post_l]
+  "6 mm": [6, 5]
+  // (It goes in to the floor of its hole, and half a ball stands out of it.)
+  ball = sphere(d: d) at {x: 0, y: 0, z: post_l}
+  flat = intersect cylinder(d: d + 2, h: d) at {x: 0, y: 0, z: post_l}
+  post = add cylinder(d: d, h: post_l) at {x: 0, y: 0, z: 0}
+}
+part motor reference { n20 = std.gear_motor_n20("N20-HPCB") at {x: 0, y: -(face - 2.8), z: gear_z} along +y }
+part axle_left  reference { b = std.hex_head_bolt("M4", l: 70) at {x: -hip_x, y: wheel_y + wheel_t, z: axle_z} along +y }
+part axle_right reference { b = std.hex_head_bolt("M4", l: 70) at {x: hip_x, y: wheel_y + wheel_t, z: axle_z} along +y }
+part locknut_left  reference { n = std.lock_nut("M4") at {x: -hip_x, y: -(wheel_y + wheel_t), z: axle_z} along -y }
+part locknut_right reference { n = std.lock_nut("M4") at {x: hip_x, y: -(wheel_y + wheel_t), z: axle_z} along -y }
+hardware 6 mm safety eye x2 at [body.eye_f, body.eye_b]
+
+check meshes(drive_gear.g, side_gear_left.g)
+check meshes(drive_gear.g, side_gear_right.g)
+check single_solid(body, tail, horn)
+check looks("front: a unicorn standing on two wheels, nose to the right, a pointed horn on its head and a mane down its neck, a feathered wing swept back over three meshed gears, a tail behind; side: a thin body between two wings, legs and wheels either side of it; top: long and narrow, the wings either side", seen: "front: a unicorn on two purple wheels with its nose to the right, a ridged pointed horn, a pink mane down the neck, a wing with feathered tips swept back above three meshed gears, a pink tail behind; side: a thin body with a wing, a leg and a wheel on each side; top: long and narrow, a wing along each side")

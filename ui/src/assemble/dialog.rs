@@ -453,10 +453,6 @@ fn part_window(ctx: &Context, d: &mut Dialog, cx: &mut Cx, w: Way, lots: &[Lot],
                 out = Done::Files(ex.rect);
             }
         }
-        if at_sheet.is_some() {
-            let x = if wide { pane.left() } else { l } - 7.0;
-            sheet::pager(ui, pos2(x + sheet::PAGER, y), &mut sheets.2, &t);
-        }
         (out, close)
     });
     let gone = drawn.is_none();

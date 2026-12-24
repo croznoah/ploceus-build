@@ -113,6 +113,8 @@ pub struct Check {
     pub text: String,
     pub pass: Option<bool>,
     pub detail: String,
+    /// How it is to look: for eyes to judge, not for the build.
+    pub look: bool,
 }
 
 /// A `hardware` line, or a reference part from the catalogue, as written and as checked.
@@ -310,7 +312,7 @@ pub fn build(src: &str, path: &Path) -> Build {
         warnings: diags.len() - errors,
         errors,
         diags,
-        checks: model.checks.iter().map(|c| Check { text: c.text.clone(), pass: c.pass, detail: c.detail.clone() }).collect(),
+        checks: model.checks.iter().map(|c| Check { text: c.text.clone(), pass: c.pass, detail: c.detail.clone(), look: c.look.is_some() }).collect(),
         notes,
         digest,
         total_ms: t0.elapsed().as_secs_f64() * 1000.0,

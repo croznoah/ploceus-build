@@ -52,7 +52,7 @@ const LESSONS: [Lesson; 8] = [
         tab: "Model",
         icon: icons::BOXES,
         title: "Take the assembly apart",
-        text: "Drag the slider to separate the parts. In Model, explode multi-part designs or cut a section to see hidden features. In Motion, move a joint and watch for collisions marked in red.",
+        text: "Drag the slider to separate the parts. In Model, explode multi-part designs or cut a section to see hidden features. Switch to Motion there to move a joint and watch for collisions marked in red.",
         prompt: "Add a pivoting base. Link the joints and check that the arm clears the base through its full swing.",
     },
     Lesson {
@@ -68,7 +68,7 @@ const LESSONS: [Lesson; 8] = [
         tab: "Motion",
         icon: icons::COG,
         title: "Make two gears move together",
-        text: "Turn the orange gear and watch the white marks on the hubs. The blue gear has twice as many teeth, so it turns half as far in reverse. Ask Ploceus to link the joints of gears or hinged mechanisms, then move them in Motion.",
+        text: "Turn the orange gear and watch the white marks on the hubs. The blue gear has twice as many teeth, so it turns half as far in reverse. Ask Ploceus to link the joints of gears or hinged mechanisms, then move them under Motion in Model.",
         prompt: "Build a 2∶1 gear pair with 20 and 40 teeth, raised hubs and six cutouts per gear. Link their rotations.",
     },
     Lesson {
@@ -76,7 +76,7 @@ const LESSONS: [Lesson; 8] = [
         tab: "Checks",
         icon: icons::LIST_CHECKS,
         title: "See where the arm bends",
-        text: "Tell Ploceus the material, supports and load in chat. Every build works out whether it holds. Checks gives the answer in a sentence; open Strength to see where the arm is stressed, change the load, or show the numbers behind it.",
+        text: "Tell Ploceus the material, supports and load in chat. Every build works out whether it holds. Checks, in Model, gives the answer in a sentence; open Strength to see where the arm is stressed, change the load, or show the numbers behind it.",
         prompt: "Fix the left end face of the 8 mm 6061 aluminum arm. Apply 100 N downward across the right end face.",
     },
     Lesson {

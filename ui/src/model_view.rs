@@ -1,8 +1,12 @@
 //! The Model tab (`ModelView.svelte` + `ViewCube.svelte`): the 3D viewport with
-//! its floating toolbar (assembled or exploded, section), view cube and parts menu
-//! (`menu.rs`). Clicking a part opens its page in the menu, with the other parts out of
+//! its floating toolbar (assembled or exploded, section), view cube, and the switch between
+//! the design's parts (`menu.rs`), what moves (`assembly.rs`) and its checks (`simulation.rs`),
+//! each in the same card (`deck.rs`). The camera, the section and the parts hidden are the same
+//! in all three; what each has open is as it was left. Clicking a part opens its page in the menu, with the other parts out of
 //! the way; clicking one of its features there, or a side of it here, measures that.
 
+pub(crate) mod deck;
+pub(crate) mod fit;
 pub(crate) mod measure;
 pub(crate) mod menu;
 mod reveal;
@@ -16,6 +20,9 @@ use crate::app::App;
 use crate::data::{self, ModelKind};
 use crate::icons;
 use crate::theme::{Theme, alpha, hex, mix, mono, sans};
+pub(crate) use deck::Mode;
+use deck::{Deck, EDGE, GAP, Slot, TOOLS};
+use fit::{Fit, Framer};
 use crate::viewer::{self, Camera, RenderOpts};
 use crate::widgets::{self, MenuItem, SegOpt, anim, cr, galley, galley_elide, lerp_color, put, theme};
 use measure::{MeasureKey, Measurement, draw_measure, measure, measure_feature};
@@ -57,12 +64,26 @@ pub struct ModelState {
     /// 0 assembled, 1 exploded
     pub layout: usize,
     pub section: Option<Section>,
-    /// The Motion tab is up: this view with its joints to move, and none of the Model tab's tools.
-    motion: bool,
+    /// Parts, Motion or Checks, and the card of the one picked.
+    pub deck: Deck,
     /// Its joints or its exploded parts are on their way somewhere.
     moving: bool,
-    /// The other tab's layout and section, for when it comes back.
-    aside: (usize, Option<Section>),
+    /// The view as it was left exploded, for when the parts come apart again.
+    kept: Option<Camera>,
+    /// Motion has the view, and where it was before.
+    in_motion: bool,
+    before_motion: Option<Camera>,
+    /// What each design's view was last fitted to.
+    fits: HashMap<u32, Vec<Fit>>,
+    /// Checks has the view, and what it last said of it: the room its scale takes, what a section
+    /// there cuts, and whether the mesh shows. The tools pressed for it to act on.
+    checking: bool,
+    checks_k: f32,
+    legend: f32,
+    low: f32,
+    cut: Option<(Vec3, Vec3)>,
+    mesh: bool,
+    press: (bool, bool),
     pub assembly: crate::assembly::AssemblyState,
     menu: Menu,
     hidden: HashMap<u32, HashSet<&'static str>>,
@@ -130,7 +151,17 @@ fn faces_of(part: &crate::real::Part, feature: &str) -> Vec<u32> {
 impl ModelState {
     /// The view of `design`, once its camera has stopped moving.
     pub fn at_rest(&self, design: u32) -> Option<&crate::viewer::View> {
-        self.views.get(&design).filter(|v| v.still() && !self.moving && !self.glide.contains_key(&design))
+        self.views.get(&design).filter(|v| v.still() && !self.travels(design))
+    }
+
+    /// Fold the card, or unfold it (screenshots).
+    pub fn fold_card(&mut self) {
+        self.deck.flip();
+    }
+
+    /// Its parts or its camera are on their way somewhere.
+    pub fn travels(&self, design: u32) -> bool {
+        self.moving || self.glide.contains_key(&design)
     }
 
     /// Show where a `hardware` line's things are (none: back to all of it).
@@ -138,6 +169,7 @@ impl ModelState {
         self.spot = line.map(|l| (l, true));
         if line.is_some() {
             self.no_bought = false;
+            self.deck.mode = Mode::Parts;
             self.layout = 0;
             self.menu.at = Place::default();
         }
@@ -223,29 +255,28 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
         "compare" => st.menu.go(Place { comparing: true, ..st.menu.at.clone() }, now),
         "search" => st.menu.search = Some(arg.to_string()),
         "section" => st.section = if st.section.is_some() { None } else { Some(Section::default()) },
-        "parts" => st.menu.open = Some(!st.menu.open.unwrap_or(true)),
+        "parts" => st.deck.unfold(),
         "layout" => st.layout = 1 - st.layout,
-        "motion" => app.editor.tab = if app.editor.tab == "motion" { "model" } else { "motion" },
         // `hover:lid`, `hover:box.cavity`: as pointing at that row of the parts menu.
         "hover" => {
             let (part, feature) = arg.split_once('.').map_or((arg, None), |(p, f)| (p, Some(f.to_string())));
             st.held = (!part.is_empty()).then(|| Target { feature, ..Target::part(crate::real::intern(part)) });
         }
-        // `joint:lid=60`: open the Motion tab with a joint moved.
+        // `joint:lid=60`: open Motion with a joint moved.
         "joint" => {
-            app.editor.tab = "motion";
+            (app.editor.tab, st.deck.mode) = ("model", Mode::Motion);
             if let Some((j, v)) = arg.split_once('=') {
                 st.assembly.values.insert(j.to_string(), v.parse().unwrap_or(0.0));
             }
         }
         // `moves:axle`: with the parts it moves folded out.
         "moves" => {
-            app.editor.tab = "motion";
+            (app.editor.tab, st.deck.mode) = ("model", Mode::Motion);
             st.assembly.unfolded = Some(arg.to_string());
         }
-        // `play:axle`: open the Motion tab with a joint turning by itself.
+        // `play:axle`: open Motion with a joint turning by itself.
         "play" => {
-            app.editor.tab = "motion";
+            (app.editor.tab, st.deck.mode) = ("model", Mode::Motion);
             st.assembly.playing.insert(arg.to_string(), true);
         }
         "explode" => st.layout = 1,
@@ -331,20 +362,21 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         conflict: d.conflict,
     });
     let menu_up = app.menu.is_some() || app.details.is_some();
+    // (What moves is known once the design is built.)
+    if app.editor.model.deck.mode == Mode::Motion && real.is_some() && !crate::assembly::moves(kind) {
+        app.editor.model.deck.mode = Mode::Parts;
+    }
+    let motion = app.editor.model.deck.mode == Mode::Motion;
+    crate::assembly::step(app, &ctx, motion);
     let (Some(rs), Some(renderer)) = (app.rs.clone(), app.renderer.as_mut()) else { return };
     let st = &mut app.editor.model;
-    // (Fading out for another tab, the view stays the one it was.)
-    let motion = match app.editor.tab {
-        "motion" => true,
-        "model" => false,
-        _ => st.motion,
-    };
-    if st.motion != motion {
-        st.motion = motion;
-        std::mem::swap(&mut st.layout, &mut st.aside.0);
-        std::mem::swap(&mut st.section, &mut st.aside.1);
-    }
-    let mut actions = vec![];
+    let (was, mode) = (st.deck.was, st.deck.mode);
+    st.deck.step(&ctx, now);
+    let (parts_on, checks_on) = (mode == Mode::Parts, mode == Mode::Checks);
+    // Checks is drawn over the model as the others show it: the one goes into the other.
+    let fresh = st.checks_k <= 0.0;
+    let checks_k = widgets::tween(&ctx, ui.scope_id().with("checks-k"), if checks_on { 1.0 } else { 0.0 }, 0.3, widgets::ease);
+    st.checks_k = checks_k;
     let bought_rows: Vec<(crate::hardware::Row, crate::hardware::Picture)> = real
         .as_ref()
         .map(|b| crate::hardware::rows(b))
@@ -391,20 +423,35 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // The cards and tools over the view leave for a screenshot, by the edge each is at.
     let away = app.editor.away;
     let here = 1.0 - away;
-    if !typing && has_parts && !motion && !menu_up && ui.input(|i| i.key_pressed(egui::Key::Escape) && !i.modifiers.any()) {
+    if !typing && has_parts && parts_on && !menu_up && ui.input(|i| i.key_pressed(egui::Key::Escape) && !i.modifiers.any()) {
         st.menu.escape(now);
     }
 
+    // ------------------------------------------------ what is over it
+    // The card is at the top left, the tools at the foot of the view: the model is in the middle
+    // of what the card leaves, over the scale of Checks.
+    let moves = widgets::anim(ui, ui.scope_id().with("deck-moves"), crate::assembly::moves(kind), 0.28);
+    let slot = st.deck.slot(ui, ws, moves, !has_parts && !checks_on);
+    let (free, settled) = (st.deck.free(ws, &slot, slot.open), st.deck.free(ws, &slot, if slot.on { 1.0 } else { 0.0 }));
+    let under = EDGE + TOOLS + GAP;
+    let low_to = if checks_on { st.low.max(under) } else { under + if st.section.is_some() { SECTION + 8.0 } else { 0.0 } };
+    let low = widgets::tween(&ctx, ui.scope_id().with("deck-low"), low_to, 0.34, widgets::ease);
+    // The room the model is in the middle of, and the one it will have.
+    let room = deck::room(free, low).translate(-ws.min.to_vec2());
+    let room_to = deck::room(settled, low_to).translate(-ws.min.to_vec2());
+
     // ------------------------------------------------ scene
     let hidden = st.hidden.entry(project.id).or_default().clone();
-    // `motionWeight`: the joints are posed only in the Motion tab (Model shows the
-    // design at rest), easing in and out over 220ms (cubicOut).
-    let weight = widgets::tween(&ctx, ui.scope_id().with("motion-weight"), if motion { 1.0 } else { 0.0 }, 0.22, widgets::cubic_out);
+    // `motionWeight`: the joints are posed only in Motion (the others show the design at
+    // rest), easing in and out.
+    let weight = widgets::tween(&ctx, ui.scope_id().with("motion-weight"), if motion { 1.0 } else { 0.0 }, 0.42, widgets::cubic_in_out);
     // The exploded view: the printed parts glide apart from the middle and back
-    // (650ms, ease in and out), the camera gliding to frame where they end up.
-    let ek = widgets::tween(&ctx, ui.scope_id().with(("explode", project.id)), if st.layout == 1 { 1.0 } else { 0.0 }, 0.65, widgets::cubic_in_out);
+    // (650ms, ease in and out), the camera gliding to frame where they end up. They are apart on
+    // Parts only: they come back together for the others, and are as they were left after.
+    let layout = if parts_on { st.layout } else { 0 };
+    let ek = widgets::tween(&ctx, ui.scope_id().with(("explode", project.id)), if layout == 1 { 1.0 } else { 0.0 }, 0.65, widgets::cubic_in_out);
     let explode_now = explode_offsets(&rows, ek);
-    st.moving = [(weight, motion), (ek, st.layout == 1)].iter().any(|(k, on)| *k != if *on { 1.0 } else { 0.0 });
+    st.moving = [(weight, motion), (ek, layout == 1), (checks_k, checks_on)].iter().any(|(k, on)| *k != if *on { 1.0 } else { 0.0 });
     // Joint poses from the motion card: a rotation per moved part, its translation added to the offset.
     let poses = crate::assembly::poses(&st.assembly, kind, weight);
     let add_poses = |mut offs: Vec<(&'static str, Vec3)>| {
@@ -418,18 +465,20 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     };
     let offsets = add_poses(explode_now.clone());
     // Where the parts are headed, for framing, the section's span and the view cube.
-    let target_offsets = add_poses(explode_offsets(&rows, if st.layout == 1 { 1.0 } else { 0.0 }));
+    let target_offsets = add_poses(explode_offsets(&rows, if layout == 1 { 1.0 } else { 0.0 }));
     // Measurements are of the design as assembled (posed, not pulled apart).
     let pose_offsets = add_poses(vec![]);
     let rotations: Vec<(&'static str, glam::Quat)> = poses.iter().map(|(n, q, _)| (*n, *q)).collect();
     // The part the menu is on is shown alone, with the one it is compared to: the rest fade
     // out, and back in, thin, while a face to compare to is picked.
-    let alone: Vec<&'static str> = if motion || rows.len() < 2 { vec![] } else { st.menu.at.parts() };
+    let alone: Vec<&'static str> = if !parts_on || rows.len() < 2 { vec![] } else { st.menu.at.parts() };
     let alone = if alone.iter().any(|p| hidden.contains(p)) { vec![] } else { alone };
-    let comparing = st.menu.at.comparing && !motion;
+    let comparing = st.menu.at.comparing && parts_on;
     let shown = |r: &PartRow| !hidden.contains(r.name) && (alone.is_empty() || comparing || alone.contains(&r.name));
     let (clo, chi) = content_box(&rows, &target_offsets, |_| true);
+    let framer = Framer { build: real.as_deref(), rows: &rows, rotations: &rotations, offsets: &target_offsets, size: ws.size(), room: room_to, moving: motion.then(|| (st.assembly.values.clone(), kind)) };
 
+    let fits = st.fits.entry(project.id).or_default();
     let view = st.views.entry(project.id).or_default();
     // A file's first build lands after the (empty) view was framed: frame its parts.
     if has_parts && view.fitted && !st.framed_parts.contains(&project.id) && matches!(kind, ModelKind::File { .. }) {
@@ -439,14 +488,34 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         st.framed_parts.insert(project.id);
     }
     if !view.fitted {
-        view.cam = if has_parts { frame_box(clo, chi, Camera::iso().dir()) } else { view.framed(renderer, kind, project.theme, Camera::iso().dir()) };
+        view.cam = if has_parts { fit::add(fits, framer.all(&Camera::iso())) } else { view.framed(renderer, kind, project.theme, Camera::iso().dir()) };
         view.fitted = true;
-        st.framed_for.insert(project.id, st.layout);
-    } else if has_parts && st.framed_for.get(&project.id).is_some_and(|l| *l != st.layout) {
-        // Switching layouts frames the new layout from the iso direction, gliding there.
-        let to = if alone.is_empty() { frame_box(clo, chi, Camera::iso().dir()) } else { frame_parts(&rows, &target_offsets, &alone, &view.cam) };
+        st.framed_for.insert(project.id, layout);
+    }
+    let switched = was.is_some_and(|w| w != mode);
+    // Checks gives back the view a page of it had turned.
+    let checking = checks_on && has_parts;
+    if st.checking && !checking {
+        let at = st.glide.get(&project.id).map_or(view.cam, |g| g.1);
+        if let Some(to) = app.editor.simulation.leave(project.id, at) {
+            st.glide.insert(project.id, (view.cam, to, now));
+        }
+    }
+    if has_parts && st.framed_for.get(&project.id).is_some_and(|l| *l != layout) {
+        // Switching layouts frames the new layout from the iso direction, gliding there. Going
+        // to another mode and back, the view stays on the side it is on, and is as it was left.
+        let at = st.glide.get(&project.id).map_or(view.cam, |g| g.1);
+        let to = match (switched, layout, st.kept.take()) {
+            (true, 1, Some(kept)) => kept,
+            (true, 0, _) => {
+                st.kept = Some(at);
+                fit::add(fits, framer.all(&view.cam))
+            }
+            _ if alone.is_empty() => fit::add(fits, framer.all(&Camera::iso())),
+            _ => fit::add(fits, framer.parts(&alone, &view.cam)),
+        };
         st.glide.insert(project.id, (view.cam, to, now));
-        st.framed_for.insert(project.id, st.layout);
+        st.framed_for.insert(project.id, layout);
         st.home = None;
     }
     // A part shown alone is framed too, from the side it is seen from; going back to all of
@@ -454,7 +523,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if st.alone != alone && has_parts {
         let to = if alone.is_empty() {
             let (target, dist) = st.home.take().unwrap_or_else(|| {
-                let all = frame_box(clo, chi, view.cam.dir());
+                let all = fit::add(fits, framer.all(&view.cam));
                 (all.target, all.dist)
             });
             Camera { target, dist, ..view.cam }
@@ -463,13 +532,44 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 let c = st.glide.get(&project.id).map_or(view.cam, |g| g.1);
                 st.home = Some((c.target, c.dist));
             }
-            frame_parts(&rows, &target_offsets, &alone, &view.cam)
+            fit::add(fits, framer.parts(&alone, &view.cam))
         };
         st.glide.insert(project.id, (view.cam, to, now));
         st.alone = alone.clone();
+        // (Back on a part of the exploded view, that is not what all of them are framed by.)
+        if switched && layout == 1 {
+            st.home = None;
+        }
     }
+    // On Motion all that the parts pass through is in view, and after it what was before (but a
+    // view turned or zoomed by hand is left alone).
+    if has_parts && st.in_motion != motion {
+        st.in_motion = motion;
+        let at = st.glide.get(&project.id).map_or(view.cam, |g| g.1);
+        let to = match st.before_motion.take() {
+            None if motion && fit::fitted(fits, &at) => {
+                st.before_motion = Some(at);
+                Some(fit::add(fits, framer.all(&at)))
+            }
+            Some(before) if !motion && fits.iter().any(|f| f.reach && f.shows(&at)) => Some(before),
+            _ => None,
+        };
+        if let Some(to) = to {
+            st.glide.insert(project.id, (view.cam, to, now));
+        }
+    }
+    if checking && !st.checking {
+        let at = st.glide.get(&project.id).map_or(view.cam, |g| g.1);
+        if let Some(to) = app.editor.simulation.enter(project.id, at) {
+            st.glide.insert(project.id, (view.cam, to, now));
+        }
+    }
+    st.checking = checking;
     // The camera glide (`viewOrbit`); dragging or zooming stops it.
-    if let Some((from, to, start)) = st.glide.get(&project.id).copied() {
+    if let Some((from, to, start)) = st.glide.get_mut(&project.id).map(|g| {
+        fit::keep(fits, &mut g.1, ws.size(), room_to);
+        *g
+    }) {
         let k = (widgets::elapsed(&ctx, start) / GLIDE).clamp(0.0, 1.0);
         view.stop_tween();
         view.cam = glide_at(&from, &to, k);
@@ -478,9 +578,15 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         } else {
             ctx.request_repaint();
         }
+    } else if has_parts {
+        fit::keep(fits, &mut view.cam, ws.size(), room);
     }
 
-    let section_span = st.section.map(|s| (clo[s.axis], chi[s.axis]));
+    view.cam.shift = Camera::shift_to(ws.size(), room);
+
+    // (On Checks, what is cut is what is shown there.)
+    let span = st.cut.filter(|_| checks_on).unwrap_or((clo, chi));
+    let section_span = st.section.map(|s| (span.0[s.axis], span.1[s.axis]));
     if let (Some(s), Some((lo, hi))) = (st.section.as_mut(), section_span) {
         if s.at.is_nan() {
             s.at = ((lo + hi) / 2.0 * 100.0).round() / 100.0;
@@ -498,11 +604,11 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     st.pick_cache.entry(kind).or_insert_with(|| pick_parts(kind));
     let pointed = st.held.clone().or_else(|| st.listed.clone()).filter(|p| rows.iter().any(|r| r.name == p.part && shown(r)));
     let over = st.hovered.filter(|(p, _)| rows.iter().any(|r| r.name == *p && shown(r)));
-    let depth = if motion { 0 } else { st.menu.at.depth() };
+    let depth = if parts_on { st.menu.at.depth() } else { 0 };
     // What the menu is on stays in sight while the pointer is elsewhere. (Its own part turns
     // see-through only if it hides it whole: the edges of a hole show where it is.)
     let on: Vec<Target> = match &st.menu.at {
-        _ if motion => vec![],
+        _ if !parts_on => vec![],
         at if !at.faces.is_empty() => at.faces.iter().map(|&(part, face)| Target { face: Some(face), ..Target::part(part) }).collect(),
         Place { part: Some(part), feature: Some(f), .. } => vec![Target { feature: Some(f.clone()), ..Target::part(part) }],
         _ => vec![],
@@ -514,7 +620,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         .map(|t| (t, look(0.15)))
         .or(on.first().map(|t| (t.clone(), look(0.03))))
         .filter(|_| depth > 0)
-        .map(|(target, look)| RevealKey { target, kind, layout: st.layout, hidden: hidden_list.clone(), look });
+        .map(|(target, look)| RevealKey { target, kind, layout, hidden: hidden_list.clone(), look });
     // Turning the view keeps what is in sight in sight.
     if ui.input(|i| i.pointer.any_down()) {
         next = st.revealed.as_ref().map(|r| r.0.clone());
@@ -627,14 +733,14 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let has_bought = real.as_deref().is_some_and(crate::hardware::has_placed);
     let bought = match &real {
         Some(b) if has_bought && !st.no_bought => {
-            let lit = st.spot.map(|s| s.0).or(st.menu.line.filter(|_| depth == 0 && !motion));
+            let lit = st.spot.map(|s| s.0).or(st.menu.line.filter(|_| depth == 0 && parts_on));
             st.bought.surfaces(&rs.device, &ctx, kind, b, lit.map(|l| (l, ORANGE)), |i| bought_rows.iter().any(|(r, _)| r.line == i && hidden.contains(r.part.unwrap_or(r.key))))
         }
         _ => vec![],
     };
     if let (Some((line, true)), Some(b)) = (st.spot, &real) {
         if let Some((lo, hi)) = crate::hardware::bounds(b, line) {
-            let to = frame_box(lo, hi, view.cam.dir());
+            let to = fit::add(fits, framer.span(lo, hi, &view.cam));
             st.glide.insert(project.id, (view.cam, to, now));
         }
         st.spot = Some((line, false));
@@ -644,7 +750,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         background: Some(t.viewer),
         dark: t.dark,
         edges,
-        hidden: hidden_list,
+        // (Those set aside for one shown alone fade instead.)
+        hidden: rows.iter().filter(|r| hidden.contains(r.name)).map(|r| r.name).collect(),
         clip,
         offsets: offsets.clone(),
         rotations: rotations.clone(),
@@ -655,14 +762,19 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         pixels: ctx.pixels_per_point(),
         ..Default::default()
     };
-    let resp = ui.interact(ws, ui.scope_id().with("viewport"), Sense::click_and_drag());
-    if resp.dragged() || (resp.hovered() && ui.input(crate::viewer::gesturing)) {
+    // (On Checks the view over it takes the pointer.)
+    let resp = ui.interact(ws, ui.scope_id().with("viewport"), if checks_on { Sense::hover() } else { Sense::click_and_drag() });
+    if !checks_on && (resp.dragged() || (resp.hovered() && ui.input(crate::viewer::gesturing))) {
         st.glide.remove(&project.id);
     }
     if resp.clicked() || (st.spot.is_some() && !menu_up && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
         st.spot = None;
     }
-    view.show(ui, renderer, &rs, ws, &resp, kind, project.theme, o);
+    view.backdrop = !checks_on;
+    let base = (checks_k > 0.0).then(|| o.clone());
+    if checks_k < 1.0 || !built {
+        view.show(ui, renderer, &rs, ws, &resp, kind, project.theme, o);
+    }
     let cam = view.cam;
     // `.canvas { animation: fade 0.5s var(--ease) }` as the editor mounts: the
     // picture fades in from the card's background.
@@ -684,7 +796,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // ------------------------------------------------ picking and measuring
     // What is under the pointer (not while orbiting).
     let picks = &st.pick_cache[&kind];
-    let hit = resp.hover_pos().filter(|_| !resp.dragged() && !motion).and_then(|pos| {
+    let hit = resp.hover_pos().filter(|_| !resp.dragged() && parts_on).and_then(|pos| {
         let (o, d) = cam.ray(pos - ws.min.to_vec2(), ws.size());
         // (Of the parts left thin while comparing, only what shows past the ones in view.)
         let behind = |n: &str| !alone.is_empty() && !alone.contains(&n);
@@ -696,12 +808,12 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
     // A click opens the part, then measures its sides; on nothing, it goes back.
     if resp.clicked()
-        && !motion
+        && parts_on
         && let Some(b) = real.as_deref()
     {
         let to = st.menu.at.clicked(b, hit);
         if hit.is_some() {
-            st.menu.open = Some(true);
+            st.deck.set_open(ws, true);
         }
         st.menu.go(to, now);
     }
@@ -709,7 +821,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let at = &st.menu.at;
     // The whole feature, when none of its faces is picked.
     let feature = at.part.zip(at.feature.clone()).filter(|_| at.faces.is_empty());
-    if !motion && (!at.faces.is_empty() || feature.is_some()) {
+    if parts_on && (!at.faces.is_empty() || feature.is_some()) {
         let key = MeasureKey::new(kind, &at.faces, feature.clone(), &rotations, &pose_offsets);
         if st.measure_cache.as_ref().is_none_or(|(k, _)| *k != key) {
             let m = match &feature {
@@ -737,79 +849,201 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // and tools drawn over the view below set their own cursors after this one.
     if resp.dragged() || resp.is_pointer_button_down_on() {
         ctx.set_cursor_icon(CursorIcon::Grabbing);
+    } else if checks_on {
     } else if resp.hovered() && hit.is_some() {
         ctx.set_cursor_icon(CursorIcon::PointingHand);
     } else if resp.hovered() {
         ctx.set_cursor_icon(CursorIcon::Grab);
     }
 
-    // ------------------------------------------------ toolbar
-    // `.toolbar { animation: rise 0.4s var(--ease) }` and the blank-canvas hint's
-    // `rise 0.5s`, as the editor mounts: up 8px and in.
-    let rise_ui = |ui: &mut Ui, salt: &str, dur: f32| {
-        let k = widgets::play(&ctx, mounted, 0.0, dur, widgets::ease);
-        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt(salt));
-        c.multiply_opacity(k * here);
-        (c, vec2(0.0, 8.0 * (1.0 - k)))
+    // ------------------------------------------------ over it
+    let st = &mut app.editor.model;
+    let sk = widgets::tween(&ctx, ui.scope_id().with("section-up"), if st.section.is_some() { 1.0 } else { 0.0 }, 0.24, widgets::ease);
+    let o = Over {
+        t: &t,
+        ws,
+        now,
+        mounted,
+        away,
+        project: &project,
+        real: real.as_deref(),
+        rows: &rows,
+        bought: &bought_rows,
+        status: doc_status.as_ref(),
+        built,
+        can_explode,
+        has_bought,
+        mode,
+        slot,
+        free,
+        span,
+        framer: &framer,
+        lit: over.as_ref(),
+        measured: measurement.as_ref(),
     };
-    // Out past the view's edge for a screenshot, `by` that far, and no further over what is beside it.
-    let leave = |ui: &mut Ui, rise: egui::Vec2, by: egui::Vec2| {
-        let to = rise + by * away;
-        if away > 0.0 {
-            ui.set_clip_rect(ws.intersect(ui.clip_rect()).translate(-to));
-        }
-        egui::emath::TSTransform::from_translation(to)
-    };
-    // The Model tab's tools fade out for the Motion tab, and back.
-    let tools = widgets::tween(&ctx, ui.scope_id().with("model-tools"), if motion { 0.0 } else { 1.0 }, 0.22, widgets::ease);
-    // The parts menu is at the top left, and the cube at the top right: the toolbar and the cards
-    // under it are in the middle of the view, or as near to it as clears them.
-    let (menu_w, menu_k) = st.menu.beside;
-    let menu_w = if has_parts { (14.0 + menu_w) * tools } else { 0.0 };
-    let bar_w = toolbar_width(ui, can_explode, has_bought);
-    let bar_x = between(ws, menu_w, 14.0 + 118.0, bar_w);
-    // (With no room for it up there, it is at the bottom, and the menu stops short of it.)
-    let low = has_parts && bar_x.is_none();
-    let bar_at = match bar_x {
-        Some(x) => pos2(x - bar_w / 2.0, ws.top() + 14.0),
-        // Down and out for a screenshot, as the rest of the tools go up.
-        None => pos2(ws.center().x - bar_w / 2.0, ws.bottom() - 14.0 - 34.0 + 210.0 * away),
-    };
-    // (Folded, the menu is over the cards, not beside them.)
-    let card_room = |w: f32| match between(ws, menu_w * menu_k, 0.0, w) {
-        Some(x) => Rect::from_center_size(pos2(x, ws.center().y), vec2(w + 28.0, ws.height())),
-        None if ws.width() - menu_w * menu_k > 300.0 => Rect::from_min_max(pos2(ws.left() + menu_w * menu_k, ws.top()), ws.max),
-        None => ws,
-    };
-    if away >= 1.0 {
-        // All of it is out of the way.
-    } else if has_parts {
-        let (mut tui, rise) = rise_ui(ui, "toolbar", 0.4);
-        let tf = leave(&mut tui, rise, vec2(0.0, -150.0));
-        tui.with_visual_transform(tf, |ui| {
-            if tools > 0.0 {
-                let mut bar = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt("model-tools"));
-                bar.multiply_opacity(tools);
-                if motion {
-                    bar.disable();
-                }
-                toolbar(&mut bar, &t, bar_at, st, can_explode, has_bought);
+    let leaving = st.deck.leaving().filter(|_| has_parts);
+    if let Some(base) = base.filter(|_| built) {
+        let mut cam = cam;
+        let mut glide = st.glide.remove(&project.id);
+        let mut fits = std::mem::take(st.fits.entry(project.id).or_default());
+        let (press_mesh, press_fit) = std::mem::take(&mut st.press);
+        let mut stage = crate::simulation::Stage {
+            slot,
+            free,
+            settled,
+            foot: ws.bottom() - EDGE - TOOLS - GAP - (SECTION + 8.0) * sk,
+            base,
+            cam: &mut cam,
+            fits: &mut fits,
+            glide: &mut glide,
+            live: checks_on,
+            fresh,
+            k: checks_k,
+            apart: ek.max(weight),
+            away,
+            low,
+            legend: st.legend,
+            cut: None,
+            mesh: st.mesh,
+            press_mesh: press_mesh && checks_on,
+            press_fit: press_fit && checks_on,
+        };
+        crate::simulation::show(app, ui, ws, &mut stage, &mut |app, ui| {
+            let y = over_view(app, ui, &o);
+            if !checks_on && has_parts {
+                card(app, ui, &o, mode);
             }
-            match view_cube(ui, &t, ws, st.views.get_mut(&project.id).unwrap(), (clo, chi)) {
-                Cube::Turn(to) => {
-                    let from = st.views[&project.id].cam;
-                    st.glide.insert(project.id, (from, to, now));
-                }
-                Cube::Dragged => {
-                    st.glide.remove(&project.id);
-                }
-                Cube::Idle => {}
-            }
+            y
         });
-    } else if !built {
+        let (legend, takes, cut, mesh) = (stage.legend, stage.takes(), stage.cut, stage.mesh);
+        let st = &mut app.editor.model;
+        if checks_on {
+            (st.legend, st.low, st.cut, st.mesh) = (legend, takes, cut, mesh);
+            if let Some(v) = st.views.get_mut(&project.id) {
+                v.cam = cam;
+            }
+        }
+        st.fits.entry(project.id).or_default().splice(0..0, fits);
+        // (The tools drawn meanwhile may have turned the view as well.)
+        if let Some(g) = glide {
+            st.glide.entry(project.id).or_insert(g);
+        }
+    } else {
+        over_view(app, ui, &o);
+        if has_parts {
+            card(app, ui, &o, mode);
+        }
+    }
+    // (What goes is drawn over the card of what comes.)
+    if let Some(gone) = leaving.filter(|m| *m != Mode::Checks) {
+        card(app, ui, &o, gone);
+    }
+    if built && away < 1.0 {
+        // (It leaves as the card under it does.)
+        let (mut cui, tf) = o.layer(ui, "deck-top", 0.24, vec2(if checks_on { 0.0 } else { -400.0 }, 0.0));
+        let deck = &mut app.editor.model.deck;
+        let covered = if parts_on { app.editor.model.menu.searching * slot.open } else { 0.0 };
+        cui.with_visual_transform(tf, |ui| deck.top(ui, &t, ws, &slot, moves, !has_parts && !checks_on, covered));
+    }
+    let st = &mut app.editor.model;
+    if deck::narrow(ws) && checks_on && st.deck.is_open(ws) && !typing && !menu_up && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        st.deck.set_open(ws, false);
+    }
+    if let Some(i) = app.take_pick("length-unit") {
+        app.editor.model.unit = i;
+    }
+}
+
+/// What is over the view is drawn from.
+struct Over<'a> {
+    t: &'a Theme,
+    ws: Rect,
+    now: f64,
+    /// When the editor came up: the tools rise with it.
+    mounted: f64,
+    /// How far it all has left the view, for a screenshot.
+    away: f32,
+    project: &'a crate::data::Project,
+    real: Option<&'a crate::real::Build>,
+    rows: &'a [PartRow],
+    bought: &'a [(crate::hardware::Row, crate::hardware::Picture)],
+    status: Option<&'a DocStatus>,
+    built: bool,
+    can_explode: bool,
+    has_bought: bool,
+    mode: Mode,
+    slot: Slot,
+    free: Rect,
+    /// What a section cuts, and all of the design.
+    span: (Vec3, Vec3),
+    framer: &'a Framer<'a>,
+    lit: Option<&'a Target>,
+    measured: Option<&'a Measurement>,
+}
+
+impl Over<'_> {
+    /// A layer over the view that rises as the editor mounts, and leaves for a screenshot `by`
+    /// that far (and no further over what is beside the view).
+    fn layer(&self, ui: &mut Ui, salt: &str, dur: f32, by: egui::Vec2) -> (Ui, egui::emath::TSTransform) {
+        let k = widgets::play(ui.ctx(), self.mounted, 0.0, dur, widgets::ease);
+        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(self.ws).id_salt(salt));
+        c.multiply_opacity(k * (1.0 - self.away));
+        let to = vec2(0.0, 8.0 * (1.0 - k)) + by * self.away;
+        if self.away > 0.0 {
+            c.set_clip_rect(self.ws.intersect(ui.clip_rect()).translate(-to));
+        }
+        (c, egui::emath::TSTransform::from_translation(to))
+    }
+}
+
+/// The view cube, the tools and the notes: the same on Parts, Motion and Checks.
+/// Where the next line at the top of the view goes comes back.
+fn over_view(app: &mut App, ui: &mut Ui, o: &Over) -> f32 {
+    let (t, ws) = (o.t, o.ws);
+    let slim = deck::narrow(ws);
+    let mut y = ws.top() + EDGE;
+    if o.away >= 1.0 {
+        return y;
+    }
+    let has_parts = !o.rows.is_empty();
+    let id = o.project.id;
+    // (In a narrow view the folded card is there.)
+    if slim && o.built {
+        y += TOOLS + GAP;
+    }
+    if has_parts {
+        let (mut cui, tf) = o.layer(ui, "deck-cube", 0.4, vec2(0.0, -190.0));
+        // Under the folded card where that reaches it.
+        let drop = if slim && o.slot.card(0.0).right() + GAP > ws.right() - EDGE - CUBE { TOOLS + GAP } else { 0.0 };
+        let st = &mut app.editor.model;
+        let turned = cui.with_visual_transform(tf, |ui| view_cube(ui, t, ws.with_min_y(ws.top() + drop), st.views.get_mut(&id).unwrap())).inner;
+        match turned {
+            Cube::Turn(dir) => {
+                let from = st.views[&id].cam;
+                // (Checks stays on what it shows; the others show all of the design.)
+                let to = if o.mode == Mode::Checks {
+                    let side = Camera::from_dir(dir);
+                    Camera { yaw: side.yaw, pitch: side.pitch, ..from }
+                } else {
+                    fit::add(st.fits.entry(id).or_default(), o.framer.all(&Camera::from_dir(dir)))
+                };
+                st.glide.insert(id, (from, to, o.now));
+                ui.ctx().request_repaint();
+            }
+            Cube::Dragged => {
+                st.glide.remove(&id);
+            }
+            Cube::Idle => {}
+        }
+        let (mut bui, tf) = o.layer(ui, "toolbar", 0.4, vec2(0.0, 60.0));
+        bui.with_visual_transform(tf, |ui| toolbar(ui, o, st));
+        // The section's card is over the tools.
+        let mut sui = widgets::child(ui, ws, "section-over");
+        sui.multiply_opacity(1.0 - o.away);
+        section_overlay(&mut sui, t, o.free, ws.bottom() - EDGE - TOOLS - 8.0 - SECTION, &mut st.section, &mut st.section_last, o.span);
+    } else if !o.built {
         // Blank canvas hint (a file that built with nothing to show has the error card instead).
-        let (mut hui, rise) = rise_ui(ui, "hint", 0.5);
-        let tf = leave(&mut hui, rise, vec2(0.0, 60.0));
+        let (mut hui, tf) = o.layer(ui, "hint", 0.5, vec2(0.0, 60.0));
         hui.with_visual_transform(tf, |ui| {
             let g = galley(ui, "Blank canvas", sans(12.5, 500), t.muted);
             let r = Rect::from_center_size(pos2(ws.center().x, ws.bottom() - 22.0 - 16.0), vec2(g.size().x + 32.0, 32.0));
@@ -819,113 +1053,118 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             put(ui.painter(), r.center(), Align2::CENTER_CENTER, g);
         });
     }
-
-    // ------------------------------------------------ instructions
-    // Cards stacked under the toolbar: the build status and the section card (flying from
-    // y−5 and back, `fly` 180ms cubicOut, playing its outro with the state it had).
-    let mut iy = ws.top() + 60.0;
-    let mut motion_top = 14.0;
-    let mut cards = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt("cards"));
-    cards.multiply_opacity(here);
-    if away < 1.0
-        && let Some(ds) = &doc_status
-        && let Some(h) = status_card(&mut cards, &t, card_room(396.0), iy, ds, &mut actions)
-    {
-        iy += h + 8.0;
-        // Where the build status, in the middle, would run into the motion card, that goes under it.
-        if ws.width() < 1040.0 {
-            motion_top = iy - ws.top();
-        }
-    }
-    if away < 1.0 {
-        section_overlay(&mut cards, &t, card_room(388.0), iy, &mut st.section, &mut st.section_last, (clo, chi));
-    }
-
-    // ------------------------------------------------ the parts menu
-    let menu_open = st.menu.open.unwrap_or(st.section.is_none() && ws.width() >= 720.0);
-    // It rises (`rise 240ms var(--ease)`), as the editor mounts.
-    let (mut asks, mut custom, mut details) = (vec![], None, None);
-    if tools == 0.0 || away >= 1.0 {
-        if !motion {
-            st.listed = None;
-        }
-    } else if has_parts {
-        let k = widgets::play(&ctx, mounted, 0.0, 0.24, widgets::ease);
-        let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt("parts"));
-        cui.multiply_opacity(k * tools * here);
-        if motion {
-            cui.disable();
-        }
-        let room = if low { ws.with_max_y(ws.bottom() - 34.0 - 14.0) } else { ws };
-        let none = HashSet::new();
-        let shown = menu::Shown {
-            t: &t,
-            project: &project,
-            rows: &rows,
-            hardware: &bought_rows,
-            build: real.as_deref(),
-            previews: &st.previews,
-            hidden: st.hidden.get(&project.id).unwrap_or(&none),
-            lit: over.as_ref(),
-            measured: measurement.as_ref(),
-            unit: st.unit,
+    // The build status, beside the card and the cube.
+    // (The card says what is wrong with it on Checks.)
+    if let Some(ds) = o.status.filter(|d| o.mode != Mode::Checks || d.building.is_some() || d.conflict) {
+        let mut cui = widgets::child(ui, ws, "cards");
+        cui.multiply_opacity(1.0 - o.away);
+        let left = if slim { 0.0 } else { (o.free.left() - ws.left()).max(0.0) };
+        let place = match between(ws, left, if o.status.is_some_and(|_| has_parts && !slim) { EDGE + CUBE } else { 0.0 }, 396.0).or_else(|| {
+            // (Under it where there is no room beside.)
+            y += if has_parts && !slim { CUBE } else { 0.0 };
+            between(ws, left, 0.0, 396.0)
+        }) {
+            Some(x) => Rect::from_center_size(pos2(x, ws.center().y), vec2(396.0 + 28.0, ws.height())),
+            None if ws.width() - left > 300.0 => ws.with_min_x(ws.left() + left),
+            None => ws,
         };
-        let tf = leave(&mut cui, vec2(0.0, 8.0 * (1.0 - k)), vec2(-340.0, 0.0));
-        let (on, asked) = cui.with_visual_transform(tf, |ui| menu::show(ui, &shown, room, &mut st.menu, menu_open)).inner;
-        asks = asked;
-        if on != st.listed {
-            st.listed = on;
-            ctx.request_repaint();
+        let mut actions = vec![];
+        if let Some(h) = status_card(&mut cui, t, place, y, ds, &mut actions) {
+            y += h + 8.0;
         }
+        for a in actions {
+            match a {
+                Action::OpenCode => app.editor.tab = "code",
+            }
+        }
+    }
+    y
+}
+
+/// The card on Parts or on Motion (Checks draws its own).
+fn card(app: &mut App, ui: &mut Ui, o: &Over, mode: Mode) {
+    let live = mode == o.mode;
+    if o.away >= 1.0 {
+        return;
+    }
+    let (mut cui, tf) = o.layer(ui, "deck-card", 0.24, vec2(-400.0, 0.0));
+    let mut open = false;
+    let mut on = None;
+    let (mut asks, mut custom, mut details) = (vec![], None, None);
+    match mode {
+        Mode::Parts => {
+            let none = HashSet::new();
+            let st = &mut app.editor.model;
+            let shown = menu::Shown {
+                t: o.t,
+                project: o.project,
+                rows: o.rows,
+                hardware: o.bought,
+                build: o.real,
+                previews: &st.previews,
+                hidden: st.hidden.get(&o.project.id).unwrap_or(&none),
+                lit: o.lit,
+                measured: o.measured,
+                unit: st.unit,
+            };
+            if !live {
+                cui.disable();
+            }
+            (on, asks) = cui.with_visual_transform(tf, |ui| menu::show(ui, &shown, &o.slot, &mut st.deck, &mut st.menu)).inner;
+        }
+        Mode::Motion => {
+            if !live {
+                cui.disable();
+            }
+            // A part pointed at lights up, as in the parts menu.
+            on = cui.with_visual_transform(tf, |ui| crate::assembly::show(app, ui, &o.slot)).inner.map(Target::part);
+        }
+        Mode::Checks => {}
+    }
+    if !live {
+        return;
+    }
+    let st = &mut app.editor.model;
+    if on != st.listed {
+        st.listed = on;
+        ui.ctx().request_repaint();
     }
     for a in asks {
-        ctx.request_repaint();
+        ui.ctx().request_repaint();
         match a {
             Ask::Go(to) => {
                 // (Opening a hidden part from the list shows it.)
                 if st.menu.at.depth() == 0
                     && let Some(p) = to.part
                 {
-                    st.hidden.entry(project.id).or_default().remove(p);
+                    st.hidden.entry(o.project.id).or_default().remove(p);
                 }
-                st.menu.go(to, now);
+                st.menu.go(to, o.now);
             }
             Ask::Eye(part) => {
-                let hidden = st.hidden.entry(project.id).or_default();
+                let hidden = st.hidden.entry(o.project.id).or_default();
                 if !hidden.remove(part) {
                     hidden.insert(part);
                 }
             }
-            Ask::Details(line, at) => details = bought_rows.iter().find(|r| r.0.line == line).map(|r| (r.0.clone(), at)),
+            Ask::Details(line, at) => details = o.bought.iter().find(|r| r.0.line == line).map(|r| (r.0.clone(), at)),
             Ask::Unit(pos) => {
                 let unit = st.unit;
                 let items = UNITS.iter().enumerate().map(|(i, u)| MenuItem::plain(format!("{} ({})", u.1, u.0)).checked(i == unit)).collect();
                 custom = Some(("length-unit", items, pos));
             }
+            Ask::Open => open = true,
         }
+    }
+    if open {
+        st.deck.set_open(o.ws, true);
+        ui.ctx().request_repaint();
     }
     if let Some((row, at)) = details {
         crate::hardware::detail::open(app, ui.ctx(), row, at, at);
     }
     if let Some((key, items, pos)) = custom {
         app.open_custom_menu(ui.ctx(), key, items, pos, false);
-    }
-
-    if motion || app.editor.model.assembly.shown() {
-        // A part pointed at in the motion card lights up, as in the parts menu.
-        let on = crate::assembly::show(app, ui, ws, motion, motion_top).map(Target::part);
-        if motion && app.editor.model.listed != on {
-            app.editor.model.listed = on;
-            ctx.request_repaint();
-        }
-    }
-    for a in actions {
-        match a {
-            Action::OpenCode => app.editor.tab = "code",
-        }
-    }
-    if let Some(i) = app.take_pick("length-unit") {
-        app.editor.model.unit = i;
     }
 }
 
@@ -983,14 +1222,6 @@ pub fn frame_box(lo: Vec3, hi: Vec3, dir: Vec3) -> Camera {
     let radius = ((hi - lo).length() / 2.0).max(15.0);
     cam.dist = radius / 16f32.to_radians().sin() * 1.18;
     cam
-}
-
-/// The camera of `cam`'s side that frames `parts` where `offsets` puts them, with room for their
-/// dimensions round them.
-fn frame_parts(rows: &[PartRow], offsets: &[(&'static str, Vec3)], parts: &[&'static str], cam: &Camera) -> Camera {
-    let (lo, hi) = content_box(rows, offsets, |r| parts.contains(&r.name));
-    let radius = ((hi - lo).length() / 2.0).max(1.5);
-    Camera { target: (lo + hi) / 2.0, dist: (radius / 16f32.to_radians().sin() * 1.35).max(5.0), ..*cam }
 }
 
 /// The faces to light for `what`; none for a whole part.
@@ -1083,114 +1314,123 @@ fn between(ws: Rect, left: f32, right: f32, w: f32) -> Option<f32> {
 
 const LAYOUTS: [SegOpt; 2] = [SegOpt::label("Assembled"), SegOpt::label("Exploded")];
 
-/// How far the layout control is shown: it goes for a design of one part.
-fn layout_shown(ui: &Ui, can_explode: bool) -> f32 {
-    widgets::tween(ui.ctx(), egui::Id::NULL.with("layout-seg"), if can_explode { 1.0 } else { 0.0 }, 0.24, widgets::ease)
+/// The height of the section's card, over the tools.
+const SECTION: f32 = 44.0;
+
+/// A tool of the view: its icon, whether it is on, what it does, and how much of it shows.
+struct Tool {
+    icon: &'static str,
+    on: bool,
+    tip: &'static str,
+    k: f32,
 }
 
-/// The layout control's room in the toolbar's pill, with the rule after it.
-fn layout_width(ui: &Ui, can_explode: bool) -> f32 {
-    (widgets::segmented_width(ui, &LAYOUTS, true) + 3.0) * layout_shown(ui, can_explode)
-}
-
-fn toolbar_width(ui: &Ui, can_explode: bool, bought: bool) -> f32 {
-    layout_width(ui, can_explode) + if bought { 34.0 + 31.0 } else { 34.0 }
-}
-
-/// One pill: assembled or exploded, for designs of more than one part, then the section tool and,
-/// for designs with bought parts to draw, whether those show.
-fn toolbar(ui: &mut Ui, t: &Theme, at: Pos2, st: &mut ModelState, can_explode: bool, bought: bool) {
-    let lead = layout_width(ui, can_explode);
-    let on = st.section.is_some();
-    let mut tools = vec![Some((icons::SCISSORS, on, if on { "Remove section" } else { "Section view" }))];
-    if bought {
-        tools.push(Some((icons::SCREW, st.no_bought, if st.no_bought { "Show hardware" } else { "Hide hardware" })));
+/// One pill at the foot of the view: assembled or exploded, on Parts and for designs of more than
+/// one part, then what is there on all three: the section, bought parts, and all of it in view.
+/// Checks has its mesh as well. What comes and goes grows and shrinks its place.
+fn toolbar(ui: &mut Ui, o: &Over, st: &mut ModelState) {
+    let t = o.t;
+    let ctx = ui.ctx().clone();
+    let show = |salt: &str, on: bool| widgets::tween(&ctx, egui::Id::NULL.with(("deck-tool", salt)), if on { 1.0 } else { 0.0 }, 0.3, widgets::ease);
+    let (parts, checks) = (o.mode == Mode::Parts, o.mode == Mode::Checks);
+    let sk = show("layout", parts && o.can_explode);
+    let lead = (widgets::segmented_width(ui, &LAYOUTS, true) + 3.0) * sk;
+    let cut = st.section.is_some();
+    let tools = [
+        Tool { icon: icons::GRID3_X3, on: checks && st.mesh && st.legend <= 0.0, tip: if st.mesh { "Hide mesh" } else { "Show mesh" }, k: show("mesh", checks) },
+        Tool { icon: icons::SCISSORS, on: cut, tip: if cut { "Remove section" } else { "Section view" }, k: 1.0 },
+        Tool { icon: icons::SCREW, on: st.no_bought, tip: if st.no_bought { "Show hardware" } else { "Hide hardware" }, k: show("bought", o.has_bought) },
+        Tool { icon: icons::MAXIMIZE, on: false, tip: "Fit in view", k: 1.0 },
+    ];
+    let w = lead + 3.0 + tools.iter().map(|x| 31.0 * x.k).sum::<f32>();
+    let y = o.ws.bottom() - EDGE - TOOLS;
+    let x = (o.free.center().x - w / 2.0).min(o.ws.right() - EDGE - w).max(o.ws.left() + EDGE);
+    let pill = Rect::from_min_size(pos2(x, y), vec2(w, TOOLS));
+    let p = ui.painter().clone();
+    cover(ui, pill, "tools");
+    widgets::tools_ground(&p, t, pill);
+    let mut x = pill.left() + lead + 3.0;
+    let cy = pill.center().y;
+    let mut clicked = None;
+    for (i, tool) in tools.iter().enumerate() {
+        if tool.k <= 0.0 {
+            continue;
+        }
+        let r = Rect::from_min_size(pos2(x + 28.0 * (tool.k - 1.0) / 2.0, cy - 14.0), vec2(28.0, 28.0));
+        let id = ui.scope_id().with(("tool", i));
+        let sense = if tool.k < 1.0 { Sense::hover() } else { Sense::click() };
+        let resp = ui.interact(r, id, sense).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tool.tip);
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tool.tip));
+        // `.tool { transition: color 150ms, background-color 150ms, scale 160ms var(--ease) }`,
+        // `:active { scale: .9 }`.
+        let bg = if tool.on { t.accent } else if resp.hovered() { t.bg2 } else { alpha(t.bg2, 0.0) };
+        let bg = widgets::tween_color(ui.ctx(), id.with("bg"), bg, 0.15, widgets::css_ease);
+        let fg = if tool.on { t.on_accent } else if resp.hovered() { t.text } else { t.text2 };
+        let fg = widgets::tween_color(ui.ctx(), id.with("fg"), fg, 0.15, widgets::css_ease);
+        let press = anim(ui, id.with("press"), resp.is_pointer_button_down_on(), 0.16);
+        widgets::scaled(ui, r.center(), (1.0 - 0.1 * press) * (0.6 + 0.4 * tool.k), |ui| {
+            ui.painter().rect_filled(r, cr(14.0), alpha(bg, tool.k));
+            icons::paint(ui.painter(), tool.icon, r.center(), 15.0, alpha(fg, tool.k * tool.k));
+        });
+        if resp.clicked() {
+            clicked = Some(i);
+        }
+        x += 31.0 * tool.k;
     }
-    let (pill, clicked) = tools_pill(ui, t, at, lead, &tools, "tools");
     match clicked {
-        Some(0) => st.section = if on { None } else { Some(Section::default()) },
-        Some(_) => st.no_bought = !st.no_bought,
+        Some(0) => st.press.0 = true,
+        Some(1) => st.section = if cut { None } else { Some(Section::default()) },
+        Some(2) => st.no_bought = !st.no_bought,
+        Some(_) if checks => st.press.1 = true,
+        Some(_) => {
+            let id = o.project.id;
+            let from = st.views[&id].cam;
+            let to = fit::add(st.fits.entry(id).or_default(), o.framer.parts(&st.alone, &from));
+            st.glide.insert(id, (from, to, o.now));
+        }
         None => {}
     }
-    // The control's thumb slides over (and the parts glide) as it changes; with one part it fades
-    // and the pill shrinks to the tool.
-    let sk = layout_shown(ui, can_explode);
+    if clicked.is_some() {
+        ctx.request_repaint();
+    }
+    // The control's thumb slides over (and the parts glide) as it changes; it goes with Parts,
+    // and for a design of one part.
     if sk > 0.0 {
+        let on = parts && o.can_explode;
         let mut layout = st.layout;
         let mut sui = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt("layout-seg-ui"));
         sui.multiply_opacity(sk);
-        if !can_explode {
+        if !on {
             sui.disable();
         }
         if sk < 1.0 {
-            sui.set_clip_rect(pill.intersect(ui.clip_rect()));
+            sui.set_clip_rect(pill.with_max_x(pill.left() + lead).intersect(ui.clip_rect()));
         }
         let x = pill.left() + lead - 2.0;
-        sui.painter().line_segment([pos2(x, pill.center().y - 8.0), pos2(x, pill.center().y + 8.0)], Stroke::new(1.0, t.line2));
-        widgets::segmented_with(&mut sui, at, Align2::LEFT_TOP, "layout", &LAYOUTS, &mut layout, true, true);
-        if can_explode {
+        sui.painter().line_segment([pos2(x, cy - 8.0), pos2(x, cy + 8.0)], Stroke::new(1.0, t.line2));
+        widgets::segmented_with(&mut sui, pill.min, Align2::LEFT_TOP, "layout", &LAYOUTS, &mut layout, true, true);
+        if on {
             st.layout = layout;
         }
     }
 }
 
-/// The view's tools pill (`.tools`): round 28px tools on a raised, blurred
-/// pill, 3px padding and gaps; `None` is a divider. Shared by the model and
-/// simulation views. `lead` is left free before the tools. Returns the pill and the index of the tool clicked.
-pub(crate) fn tools_pill(ui: &mut Ui, t: &Theme, at: Pos2, lead: f32, tools: &[Option<(&'static str, bool, &'static str)>], salt: &str) -> (Rect, Option<usize>) {
-    let n_tools = tools.iter().filter(|x| x.is_some()).count();
-    let w = lead + 6.0 + n_tools as f32 * 28.0 + (tools.len() - n_tools) as f32 * 5.0 + (tools.len().max(1) - 1) as f32 * 3.0;
-    let pill = Rect::from_min_size(at, vec2(w, 34.0));
-    let p = ui.painter().clone();
-    // `.tools { background: var(--raised); backdrop-filter: blur(12px); box-shadow: var(--shadow-sm) }`.
-    widgets::shadows(&p, pill, cr(17.0), &t.shadow_sm());
-    cover(ui, pill, salt);
-    widgets::backdrop_blur(&p, pill, 17.0, 12.0);
-    p.rect_filled(pill, cr(17.0), t.raised);
-    let mut x = pill.left() + lead + 3.0;
-    let cy = pill.center().y;
-    let mut clicked = None;
-    for (i, tool) in tools.iter().enumerate() {
-        let Some((ic, on, tip)) = *tool else {
-            p.line_segment([pos2(x + 2.5, cy - 8.0), pos2(x + 2.5, cy + 8.0)], Stroke::new(1.0, t.line2));
-            x += 5.0 + 3.0;
-            continue;
-        };
-        let r = Rect::from_min_size(pos2(x, cy - 14.0), vec2(28.0, 28.0));
-        let id = ui.scope_id().with((salt, "tool", i));
-        let resp = ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip);
-        // `.tool { transition: color 150ms, background-color 150ms, scale 160ms var(--ease) }`,
-        // `:active { scale: .9 }`.
-        let bg = if on { t.accent } else if resp.hovered() { t.bg2 } else { alpha(t.bg2, 0.0) };
-        let bg = widgets::tween_color(ui.ctx(), id.with("bg"), bg, 0.15, widgets::css_ease);
-        let fg = if on { t.on_accent } else if resp.hovered() { t.text } else { t.text2 };
-        let fg = widgets::tween_color(ui.ctx(), id.with("fg"), fg, 0.15, widgets::css_ease);
-        let press = anim(ui, id.with("press"), resp.is_pointer_button_down_on(), 0.16);
-        widgets::scaled(ui, r.center(), 1.0 - 0.1 * press, |ui| {
-            ui.painter().rect_filled(r, cr(14.0), bg);
-            icons::paint(ui.painter(), ic, r.center(), 15.0, fg);
-        });
-        if resp.clicked() {
-            clicked = Some(i);
-        }
-        x += 28.0 + 3.0;
-    }
-    (pill, clicked)
-}
-
 // ---------------------------------------------------------------- view cube
+
+/// How much of the view's top right corner it takes.
+const CUBE: f32 = 118.0;
 
 /// The orbiting cube at the top right (`ViewCube.svelte`): CSS 3D faces,
 /// projected orthographically, labels drawn on each face.
 enum Cube {
     Idle,
     Dragged,
-    /// A face was clicked: glide to this camera.
-    Turn(Camera),
+    /// A face was clicked: look from there.
+    Turn(Vec3),
 }
 
-fn view_cube(ui: &mut Ui, t: &Theme, ws: Rect, view: &mut viewer::View, (lo, hi): (Vec3, Vec3)) -> Cube {
-    let widget = Rect::from_min_size(pos2(ws.right() - 14.0 - 118.0, ws.top() + 14.0), vec2(118.0, 108.0));
+fn view_cube(ui: &mut Ui, t: &Theme, ws: Rect, view: &mut viewer::View) -> Cube {
+    let widget = Rect::from_min_size(pos2(ws.right() - EDGE - 118.0, ws.top() + EDGE), vec2(118.0, 108.0));
     let c = widget.center();
     let cam = view.cam;
     // Cube rotation: rotateX(-pitch) rotateY(-(yaw + 90°)), CSS axes (y down, z to the viewer).
@@ -1328,7 +1568,7 @@ fn view_cube(ui: &mut Ui, t: &Theme, ws: Rect, view: &mut viewer::View, (lo, hi)
                 "Top" => vec3(0.0, -0.001, 1.0),
                 _ => vec3(0.0, -0.001, -1.0),
             };
-            return Cube::Turn(frame_box(lo, hi, dir));
+            return Cube::Turn(dir);
         }
     }
     Cube::Idle
@@ -1374,9 +1614,8 @@ fn done_pill(ui: &mut Ui, t: &Theme, right: f32, cy: f32, label: &str, salt: &st
 
 /// The section card centred over the view at `top`, flying in from 5px up and
 /// back out (`fly` 180ms cubicOut) with the state it had. `last` keeps that
-/// state for the outro; `(lo, hi)` is what the cut spans. Shared by the model
-/// and simulation views.
-pub(crate) fn section_overlay(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, section: &mut Option<Section>, last: &mut Option<Section>, (lo, hi): (Vec3, Vec3)) {
+/// state for the outro; `(lo, hi)` is what the cut spans.
+fn section_overlay(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, section: &mut Option<Section>, last: &mut Option<Section>, (lo, hi): (Vec3, Vec3)) {
     if let Some(s) = section.as_mut() {
         if s.at.is_nan() && lo.is_finite() && hi.is_finite() {
             s.at = ((lo[s.axis] + hi[s.axis]) / 2.0 * 100.0).round() / 100.0;
@@ -1399,23 +1638,13 @@ pub(crate) fn section_overlay(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, sectio
     }
 }
 
-/// Where a section cuts: the plane's normal and offset (what is past it is cut away).
-pub(crate) fn section_clip(s: Section) -> Option<(Vec3, f32)> {
-    if s.at.is_nan() {
-        return None;
-    }
-    let mut n = Vec3::ZERO;
-    n[s.axis] = 1.0;
-    Some(if s.flip { (-n, -s.at) } else { (n, s.at) })
-}
-
 fn section_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, section: &mut Option<Section>, (lo, hi): (f32, f32)) {
     let Some(mut s) = *section else { return };
     let at_text = format!("{} mm", mm(s.at));
     let at_w = widgets::text_width(ui, &at_text, mono(11.5, 500));
     let seg_w = 3.0 * 26.0 + 8.0;
     let w = 4.0 + seg_w + 8.0 + 150.0 + 8.0 + at_w + 8.0 + 28.0 + 2.0 + 28.0 + 8.0;
-    let r = Rect::from_min_size(pos2(ws.center().x - w / 2.0, top), vec2(w, 44.0));
+    let r = Rect::from_min_size(pos2(ws.center().x - w / 2.0, top), vec2(w, SECTION));
     let p = ui.painter().clone();
     // `.section-card`: backdrop-filter blur(14px).
     widgets::card_blur(&p, r, 22.0, t.raised, Some(t.line), &t.shadow(), 14.0);

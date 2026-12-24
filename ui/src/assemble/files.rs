@@ -384,7 +384,7 @@ fn turned_copy(a: &PartModel, b: &PartModel) -> bool {
         let mut r = Rot::for_side(s);
         for _ in 0..4 {
             turns.push(r);
-            r = r.turned();
+            r = r.spun(90.0);
         }
     }
     let key = |p: Vec3| [p.x, p.y, p.z].map(|x| (x * 200.0).round() as i64);
@@ -401,7 +401,7 @@ mod tests {
     use super::*;
 
     fn order(want: Want, stl: bool, one: bool) -> Order {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/walking_unicorn.weave");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/ploceus-eval/tests/fixtures/assembly_unicorn.weave");
         let b = crate::real::build(&std::fs::read_to_string(&path).unwrap(), &path);
         let p = plan::make(&b).unwrap();
         Order {

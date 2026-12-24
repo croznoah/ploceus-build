@@ -9,12 +9,14 @@ use ploceus_drawing::{Anchor, Doc, Item, Pen, arrow_pts, pen_style};
 use super::files;
 use crate::icons;
 use crate::real::Build;
-use crate::theme::{Theme, sans};
+use crate::theme::{Theme, mix, sans};
 use crate::widgets::{self, IconBtn, ease, galley, galley_elide, put};
 
 /// A sheet is shown without its blank edge: its frame is this far in, mm, less half its line.
 const TRIM: f32 = 9.7;
-/// As near as one can go, of the whole sheet.
+/// How near a click goes, of the whole sheet.
+const NEAR: f32 = 3.0;
+/// As near as one can go.
 const NEAREST: f32 = 14.0;
 
 /// A drawing, once it is made.
@@ -108,6 +110,13 @@ struct At {
     k: f32,
 }
 
+impl At {
+    /// The sheet's frame.
+    fn frame(self, doc: &Doc) -> Rect {
+        Rect::from_min_max(self.min + vec2(10.0, 10.0) * self.k, self.min + vec2(doc.w as f32 - 10.0, doc.h as f32 - 10.0) * self.k)
+    }
+}
+
 fn fit(doc: &Doc, r: Rect) -> At {
     let (w, h) = (doc.w as f32, doc.h as f32);
     let k = (r.width() / (w - 2.0 * TRIM)).min(r.height() / (h - 2.0 * TRIM));
@@ -182,26 +191,37 @@ fn colors(t: &Theme) -> (Color32, Color32) {
     (t.text, t.tile)
 }
 
-/// How wide the pager is.
-pub const PAGER: f32 = 94.0;
+/// How tall the buttons over a sheet are, and how far in from its frame.
+const OVER: f32 = 32.0;
+const IN: f32 = 10.0;
 
-/// Which sheet of several, and the buttons to the others, ending at `right`. Returns its left.
-pub fn pager(ui: &mut Ui, right: Pos2, s: &mut Sheets, t: &Theme) -> f32 {
+/// A button over a sheet: a little stronger than what it is on while the pointer is there.
+fn over_button(icon: &'static str, t: &Theme) -> IconBtn {
+    IconBtn::new(icon).size(OVER).color(t.text).hover_bg(mix(t.bg3, 0.9, t.text))
+}
+
+/// Which sheet of several, and the buttons to the others, in a pill over the sheet with its top
+/// right corner at `corner`.
+fn pager(ui: &mut Ui, corner: Pos2, s: &mut Sheets, t: &Theme) {
     let n = s.docs.len();
     if n < 2 {
-        return right.x;
+        return;
     }
-    let mut at = right.x - 15.0;
-    if IconBtn::new(icons::CHEVRON_RIGHT).size(30.0).icon_size(16.0).enabled(s.page + 1 < n).show(ui, pos2(at, right.y), "sheet-next").on_hover_text("Next sheet").clicked() {
-        s.page += 1;
-    }
-    at -= 19.0;
-    let g = put(ui.painter(), pos2(at, right.y), Align2::RIGHT_CENTER, galley(ui, format!("{} / {n}", s.page + 1), sans(12.5, 560), t.text2));
-    at = g.left() - 19.0;
-    if IconBtn::new(icons::CHEVRON_LEFT).size(30.0).icon_size(16.0).enabled(s.page > 0).show(ui, pos2(at, right.y), "sheet-back").on_hover_text("Previous sheet").clicked() {
+    // (As wide on every sheet, so that a button stays under the pointer.)
+    let room = widgets::text_width(ui, &format!("{n} / {n}"), sans(12.5, 560)).ceil();
+    let r = Rect::from_min_size(corner - vec2(room + 2.0 * OVER, 0.0), vec2(room + 2.0 * OVER, OVER));
+    // (A click beside a button, or on one that is off, is not one on the sheet.)
+    ui.interact(r, ui.scope_id().with("sheet-pager"), Sense::click_and_drag());
+    ui.painter().rect_filled(r, OVER / 2.0, t.bg3);
+    let y = r.center().y;
+    let button = |icon| over_button(icon, t).icon_size(16.0);
+    if button(icons::CHEVRON_LEFT).enabled(s.page > 0).show(ui, pos2(r.left() + OVER / 2.0, y), "sheet-back").on_hover_text("Previous sheet").clicked() {
         s.page -= 1;
     }
-    at - 15.0
+    if button(icons::CHEVRON_RIGHT).enabled(s.page + 1 < n).show(ui, pos2(r.right() - OVER / 2.0, y), "sheet-next").on_hover_text("Next sheet").clicked() {
+        s.page += 1;
+    }
+    put(ui.painter(), r.center(), Align2::CENTER_CENTER, galley(ui, format!("{} / {n}", s.page + 1), sans(12.5, 560), t.text));
 }
 
 /// The drawing in `r` of the part's window. True when it is to be opened up.
@@ -223,17 +243,17 @@ pub fn small(ui: &mut Ui, r: Rect, s: &mut Sheets, t: &Theme) -> bool {
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Open the drawing"));
     let mut p = ui.painter().clone();
     p.multiply_opacity(k);
-    paint(&p, doc, fit(doc, r), ink, paper);
-    let mut open = resp.clicked();
-    let h = widgets::hover_css(ui, &resp);
-    if h > 0.0 {
-        // Over the sheet's corner while the pointer is on it.
-        let c = r.right_top() + vec2(-24.0, 24.0);
-        let mut over = widgets::child(ui, r, "sheet-open");
-        over.multiply_opacity(h);
-        over.painter().circle_filled(c, 16.0, t.bg3);
-        open |= IconBtn::new(icons::MAXIMIZE_2).size(32.0).icon_size(15.0).color(t.text).show(&mut over, c, "sheet-large").on_hover_text("Open the drawing").clicked();
-    }
+    let at = fit(doc, r);
+    paint(&p, doc, at, ink, paper);
+    // Over the sheet's corner: opening it up, and its other sheets.
+    let corner = at.frame(doc).right_top() + vec2(-IN, IN);
+    let mut over = widgets::child(ui, r, "sheet-over");
+    over.multiply_opacity(k);
+    let c = corner + vec2(-OVER, OVER) / 2.0;
+    over.painter().circle_filled(c, OVER / 2.0, t.bg3);
+    let large = over_button(icons::MAXIMIZE_2, t).icon_size(15.0).show(&mut over, c, "sheet-large").on_hover_text("Open the drawing");
+    pager(&mut over, corner - vec2(OVER + 6.0, 0.0), s, t);
+    let open = resp.clicked() || large.clicked();
     open
 }
 
@@ -241,15 +261,22 @@ pub fn small(ui: &mut Ui, r: Rect, s: &mut Sheets, t: &Theme) -> bool {
 pub struct Large {
     opened: f64,
     closing: Option<(f64, f32)>,
-    /// How near, of the whole sheet; what a button is taking it to; and what is in the middle, mm.
+    /// How near, of the whole sheet; what a click is taking it to, and about what place, from the
+    /// middle of the window; and what is in the middle, mm.
     near: f32,
     to: f32,
+    about: Vec2,
     mid: Vec2,
 }
 
 impl Large {
     pub fn new() -> Large {
-        Large { opened: f64::NAN, closing: None, near: 1.0, to: 1.0, mid: Vec2::ZERO }
+        Large { opened: f64::NAN, closing: None, near: 1.0, to: 1.0, about: Vec2::ZERO, mid: Vec2::ZERO }
+    }
+
+    /// Closer than all of it, or on the way there: a click goes back.
+    fn is_near(&self) -> bool {
+        self.to > 1.05
     }
 
     /// Straight to a place on it (screenshot scenes).
@@ -284,12 +311,15 @@ impl Large {
             const TOP: f32 = 56.0;
             let area = rect.with_min_y(rect.top() + TOP * k).shrink2(vec2(24.0, 0.0) * k).with_max_y(rect.bottom() - 24.0 * k);
             let resp = ui.interact(area, ui.scope_id().with("sheet"), Sense::click_and_drag());
+            let mut corner = None;
             if let Some(doc) = s.doc() {
                 self.look(ui, doc, area, &resp);
                 let whole = fit(doc, area);
                 let scale = whole.k * self.near;
                 let at = At { min: area.center() - (vec2(doc.w as f32, doc.h as f32) / 2.0 + self.mid) * scale, k: scale };
                 paint(&ui.painter().with_clip_rect(rect.shrink(1.0).with_min_y(area.top() - 1.0)), doc, at, ink, paper);
+                // (In the corner of what is seen of it, once it is larger than there is room for.)
+                corner = Some(at.frame(doc).intersect(area).right_top() + vec2(-IN, IN));
             }
             // ---- the top row
             let mut top = widgets::child(ui, rect, "top");
@@ -300,14 +330,10 @@ impl Large {
             if IconBtn::new(icons::X).icon_size(17.0).show(ui, pos2(x, y), "sheet-close").on_hover_text("Close").clicked() {
                 close = true;
             }
-            if IconBtn::new(icons::PLUS).icon_size(17.0).enabled(self.to < NEAREST).show(ui, pos2(x - 46.0, y), "sheet-in").on_hover_text("Zoom in").clicked() {
-                self.to = (self.to * 1.5).min(NEAREST);
+            put(ui.painter(), pos2(rect.left() + 24.0, y), Align2::LEFT_CENTER, galley_elide(ui, name, sans(16.0, 650), t.text, x - 32.0 - rect.left() - 24.0));
+            if let Some(c) = corner {
+                pager(ui, c, s, t);
             }
-            if IconBtn::new(icons::MINUS).icon_size(17.0).enabled(self.to > 1.0).show(ui, pos2(x - 82.0, y), "sheet-out").on_hover_text("Zoom out").clicked() {
-                self.to = (self.to / 1.5).max(1.0);
-            }
-            let left = pager(ui, pos2(x - 112.0, y), s, t);
-            put(ui.painter(), pos2(rect.left() + 24.0, y), Align2::LEFT_CENTER, galley_elide(ui, name, sans(16.0, 650), t.text, left - rect.left() - 48.0));
         });
         close |= ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         if close && self.closing.is_none() {
@@ -317,8 +343,8 @@ impl Large {
         true
     }
 
-    /// Go closer and move about: the wheel or a pinch, towards the pointer; a drag; a double click
-    /// closer, and back to all of it.
+    /// Go closer and move about: a click closer to where it is, and the next back to all of it; the
+    /// wheel or a pinch, towards the pointer; a drag.
     fn look(&mut self, ui: &Ui, doc: &Doc, area: Rect, resp: &egui::Response) {
         let base = fit(doc, area).k;
         let toward = |me: &mut Large, near: f32, at: Vec2| {
@@ -342,18 +368,14 @@ impl Large {
         if resp.dragged() {
             self.mid -= resp.drag_delta() / (base * self.near);
         }
-        if resp.double_clicked() {
-            if self.near > 1.05 {
-                self.to = 1.0;
-            } else {
-                toward(self, 3.0, at);
-                self.to = 3.0;
-            }
+        if resp.clicked() {
+            self.about = resp.interact_pointer_pos().map_or(at, |p| p - area.center());
+            self.to = if self.is_near() { 1.0 } else { NEAR };
         }
         if (self.to / self.near - 1.0).abs() > 0.002 {
             let dt = ui.input(|i| i.stable_dt).clamp(0.0, 0.1);
             let near = self.near * (self.to / self.near).powf(1.0 - 0.8f32.powf(dt * 60.0));
-            toward(self, near, Vec2::ZERO);
+            toward(self, near, self.about);
             ui.ctx().request_repaint();
         } else {
             self.near = self.to;
@@ -362,7 +384,11 @@ impl Large {
         let (half, room) = (vec2(doc.w as f32, doc.h as f32) / 2.0, area.size() / (2.0 * base * self.near));
         let most = (half - vec2(TRIM, TRIM) - room).max(Vec2::ZERO);
         self.mid = self.mid.clamp(-most, most);
-        ui.ctx().set_cursor_icon(if resp.dragged() { CursorIcon::Grabbing } else if resp.hovered() && self.near > 1.0 { CursorIcon::Grab } else { return });
+        if resp.dragged() && self.is_near() {
+            ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        } else if resp.hovered() {
+            ui.ctx().set_cursor_icon(if self.is_near() { CursorIcon::ZoomOut } else { CursorIcon::ZoomIn });
+        }
     }
 }
 
@@ -383,5 +409,41 @@ mod tests {
         assert!(r.iter().all(|p| (10.0..=287.0).contains(&p.0) && (10.0..=200.0).contains(&p.1)));
         let title = [(117.0, 172.0), (287.0, 172.0)];
         assert_eq!(rounded(&doc, &title), title);
+    }
+    #[test]
+    fn a_click_goes_closer_to_where_it_is_and_the_next_goes_back() {
+        let doc = Doc { w: 297.0, h: 210.0, items: vec![], scale: String::new() };
+        let area = Rect::from_min_size(Pos2::ZERO, vec2(1386.0, 953.0));
+        let (ctx, mut large, mut time) = (Context::default(), Large::new(), 0.0);
+        let at = pos2(500.0, 400.0);
+        let mut frame = |large: &mut Large, down: Option<bool>| {
+            time += 1.0 / 60.0;
+            let mut events = vec![egui::Event::PointerMoved(at)];
+            events.extend(down.map(|pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }));
+            let mut out = ctx.run_ui(egui::RawInput { time: Some(time), screen_rect: Some(area), events, ..Default::default() }, |ui| {
+                let resp = ui.interact(area, Id::NULL.with("sheet"), Sense::click_and_drag());
+                large.look(ui, &doc, area, &resp);
+            });
+            out.textures_delta.clear();
+            out.platform_output.cursor_icon
+        };
+        // What is under the pointer, mm from the middle of the sheet.
+        let under = |l: &Large| l.mid + (at - area.center()) / (fit(&doc, area).k * l.near);
+        let mut click = |l: &mut Large| {
+            frame(l, None);
+            let before = frame(l, None);
+            frame(l, Some(true));
+            frame(l, Some(false));
+            for _ in 0..90 {
+                frame(l, None);
+            }
+            (before, frame(l, None))
+        };
+        let was = under(&large);
+        assert_eq!(click(&mut large), (CursorIcon::ZoomIn, CursorIcon::ZoomOut));
+        assert_eq!(large.near, NEAR);
+        assert!((under(&large) - was).length() < 0.5, "{:?} was {was:?}", under(&large));
+        assert_eq!(click(&mut large), (CursorIcon::ZoomOut, CursorIcon::ZoomIn));
+        assert_eq!((large.near, large.mid), (1.0, Vec2::ZERO));
     }
 }

@@ -7,7 +7,9 @@ use crate::icons;
 use crate::widgets::{cr, hover, lerp_color, theme};
 
 /// Room macOS's traffic lights take at a header's left (`--lights`); they don't grow with the app.
-pub const LIGHTS: f32 = 88.0 / crate::app::SCALE;
+pub fn lights(ctx: &egui::Context) -> f32 {
+    88.0 / ctx.zoom_factor()
+}
 
 pub const fn is_mac() -> bool {
     cfg!(target_os = "macos")

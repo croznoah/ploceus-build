@@ -59,9 +59,6 @@ pub struct EditorState {
     pub away: f32,
     /// The divider is being dragged (no width transitions meanwhile).
     dragging: bool,
-    /// The Simulation pane has been opened in this editor (it mounts shown, so
-    /// its first appearance doesn't fade).
-    sim_opened: bool,
     shown_tab: &'static str,
     /// The design whose views the fields above hold; every other open design's
     /// are kept here, so each design tab keeps its own stage tab and views.
@@ -69,8 +66,8 @@ pub struct EditorState {
     stash: std::collections::HashMap<u32, Views>,
 }
 
-/// One design's own views: the stage tab it was on and its Model, Code, History
-/// and Simulation panes (camera, layout, section, open panels, picks …).
+/// One design's own views: the stage tab it was on and its Model (with its checks), Code,
+/// History and Assembly panes (camera, layout, section, open panels, picks …).
 #[derive(Default)]
 struct Views {
     tab: &'static str,
@@ -80,7 +77,6 @@ struct Views {
     history: history::HistoryState,
     simulation: simulation::SimulationState,
     assemble: assemble::AssembleState,
-    sim_opened: bool,
 }
 
 impl EditorState {
@@ -102,9 +98,25 @@ impl EditorState {
         std::mem::swap(&mut self.history, &mut next.history);
         std::mem::swap(&mut self.simulation, &mut next.simulation);
         std::mem::swap(&mut self.assemble, &mut next.assemble);
-        std::mem::swap(&mut self.sim_opened, &mut next.sim_opened);
         if let Some(old) = self.for_design.replace(design) {
             self.stash.insert(old, next);
+        }
+    }
+
+    /// Go to the stage tab `name`: `motion` and `simulation` are the Model tab on those.
+    pub fn go(&mut self, name: &str) {
+        let (tab, mode) = match name {
+            "motion" => ("model", Some(model_view::Mode::Motion)),
+            "simulation" | "checks" => ("model", Some(model_view::Mode::Checks)),
+            "assembly" => ("assembly", None),
+            "browser" => ("browser", None),
+            "files" | "code" => ("code", None),
+            "history" => ("history", None),
+            _ => ("model", Some(model_view::Mode::Parts)),
+        };
+        self.tab = tab;
+        if let Some(mode) = mode {
+            self.model.deck.mode = mode;
         }
     }
 
@@ -144,7 +156,6 @@ impl Default for EditorState {
             away: 0.0,
             dragging: false,
             float_moved: None,
-            sim_opened: false,
             shown_tab: "model",
             for_design: None,
             stash: Default::default(),
@@ -153,9 +164,9 @@ impl Default for EditorState {
 }
 
 /// `--inset`: the editor's padding at the window edges.
-const INSET: f32 = 12.0;
+const INSET: f32 = 5.0;
 /// The gap between the side card and the stage.
-const SPLIT: f32 = 13.0;
+const SPLIT: f32 = 5.0;
 /// The header of the side card and of the stage, so that their rules line up.
 pub const HEAD: f32 = 62.0;
 
@@ -171,7 +182,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let strip = top_bar(app, ui, Rect::from_min_size(full.min, vec2(full.width(), TOP_H)));
 
     // ------------------------------------------------ body
-    let body = Rect::from_min_max(pos2(full.left() + INSET, full.top() + TOP_H), pos2(full.right() - INSET, full.bottom() - 12.0));
+    let body = Rect::from_min_max(pos2(full.left() + INSET, full.top() + TOP_H), pos2(full.right() - INSET, full.bottom() - INSET));
     // `.side, .divider { transition: width 0.28s var(--ease) }`, off while dragging.
     let oid = ui.scope_id().with("side-open");
     let target = if app.editor.side_open { 1.0 } else { 0.0 };
@@ -329,21 +340,11 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
         "side" if arg == "2" => properties::open(app),
         "side" => e.tab = "history",
         "collapse" => e.side_open = !e.side_open,
-        "tab" => {
-            e.tab = match arg {
-                "motion" => "motion",
-                "assembly" => "assembly",
-                "simulation" => "simulation",
-                "browser" => "browser",
-                "files" => "code",
-                "history" => "history",
-                "code" => "code",
-                _ => "model",
-            }
-        }
+        "tab" => e.go(arg),
         // `assembly:step=6`: the Assembly tab, there.
         "assembly" => assemble::act(app, ctx, arg),
-        // `check:strength`: a page of the Checks tab.
+        // `check:strength`: a page of Checks. (`check:fold` folds its card, as on Parts and Motion.)
+        "check" if arg == "fold" => e.model.fold_card(),
         "check" => {
             if let Some(id) = app.active {
                 e.simulation.act(id, arg);
@@ -384,7 +385,7 @@ const MENU: &str = "menu-app";
 const ADD: &str = "menu-add";
 
 /// The top row's height, and one of its tabs'.
-const TOP_H: f32 = 62.0;
+const TOP_H: f32 = TAB_H + 2.0 * INSET;
 const TAB_H: f32 = 38.0;
 const TAB_GAP: f32 = 6.0;
 
@@ -399,7 +400,7 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) -> Rect {
     // Left: the chat's toggle, and a rule before the tabs.
     let mut x = rect.left() + INSET;
     if chrome::is_mac() {
-        x = x.max(rect.left() + chrome::LIGHTS);
+        x = x.max(rect.left() + chrome::lights(ui.ctx()));
     }
     let icon = if crate::prefs::get().chat == ChatPosition::Right { icons::PANEL_RIGHT } else { icons::PANEL_LEFT };
     let toggle = IconBtn::new(icon).size(36.0).icon_size(18.0).show(ui, pos2(x + 18.0, cy), "side").on_hover_text(if app.editor.side_open { "Hide the chat (Ctrl+B)" } else { "Show the chat (Ctrl+B)" });
@@ -459,6 +460,24 @@ fn round_button(ui: &mut Ui, icon: &'static str, r: Rect, salt: &str, open: bool
     p.rect(r, cr(r.height() / 2.0), lerp_color(t.surface, t.bg3, h), Stroke::new(1.0, t.line), StrokeKind::Inside);
     icons::paint(p, icon, r.center(), if r.height() < 30.0 { 14.0 } else { 16.0 }, lerp_color(t.text2, t.text, h));
     resp
+}
+
+/// The + after the tabs: a round one of them, as high as they are and drawn as the active tab is.
+fn add_button(ui: &mut Ui, r: Rect, open: bool) -> egui::Response {
+    let t = theme(ui.ctx());
+    let resp = ui.interact(r, ui.scope_id().with("add-tab"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    let h = anim(ui, resp.id.with("hover"), resp.hovered() || open, 0.16);
+    tab_card(ui.painter(), r, &t, r.height() / 2.0, h);
+    icons::paint(ui.painter(), icons::PLUS, r.center(), 16.0, lerp_color(t.text2, t.text, h));
+    resp
+}
+
+/// What the active tab is drawn on, `h` of the way to being under the pointer.
+fn tab_card(p: &egui::Painter, r: Rect, t: &crate::theme::Theme, round: f32, h: f32) {
+    let (fill, lit) = if t.dark { (t.bg3, t.line2) } else { (t.bg, t.bg2) };
+    widgets::shadows(p, r, cr(round), &t.shadow_sm());
+    p.rect(r, cr(round), fill, Stroke::NONE, StrokeKind::Inside);
+    p.rect(r, cr(round), alpha(lit, h), Stroke::new(1.0, t.line), StrokeKind::Inside);
 }
 
 /// The + menu: a new design or one from disk, and those opened lately.
@@ -666,7 +685,7 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
         })
         .collect();
     let total: f32 = tabs.iter().map(|x| x.3).sum::<f32>() + TAB_GAP * tabs.len().saturating_sub(1) as f32 + 6.0;
-    let room = (strip.width() - 6.0 - 34.0).max(0.0);
+    let room = (strip.width() - 3.0 - TAB_H).max(0.0);
     let max_scroll = (total - room).max(0.0);
     let strip_resp = ui.interact(strip, ui.scope_id().with("strip"), Sense::hover());
     if strip_resp.hovered() {
@@ -706,8 +725,7 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
         // `.design-tab:hover` has no transition.
         let h = if resp.hovered() { 1.0 } else { 0.0 };
         if active {
-            widgets::shadows(&p, *r, cr(12.0), &t.shadow_sm());
-            p.rect(*r, cr(12.0), if t.dark { t.bg3 } else { t.bg }, Stroke::new(1.0, t.line), StrokeKind::Inside);
+            tab_card(&p, *r, &t, 12.0, 0.0);
         } else if h > 0.0 {
             p.rect_filled(*r, cr(12.0), alpha(t.bg2, h));
         }
@@ -758,9 +776,10 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
             p.add(mesh);
         }
     }
-    let add = Rect::from_center_size(pos2(clip.right() + 6.0 + 17.0, cy), vec2(34.0, 34.0));
+    // (As far after the last tab as the tabs are apart.)
+    let add = Rect::from_min_size(pos2(clip.right() - 3.0 + TAB_GAP, cy - TAB_H / 2.0), vec2(TAB_H, TAB_H));
     let up = app.menu_open(ADD);
-    if round_button(ui, icons::PLUS, add, ADD, up).on_hover_text("New or open").clicked() && !just_closed(app, ADD, widgets::now(ui)) {
+    if add_button(ui, add, up).on_hover_text("New or open").clicked() && !just_closed(app, ADD, widgets::now(ui)) {
         let items = add_items(app);
         app.open_custom_menu(ui.ctx(), ADD, items, pos2(add.left(), add.bottom() + 8.0), false);
     }
@@ -887,7 +906,6 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(stage).id_salt("stage-card"));
     let ui = &mut ui;
     let p = ui.painter().clone();
-    widgets::shadows(&p, stage, cr(22.0), &t.shadow_sm());
     p.rect(stage, cr(22.0), t.bg, Stroke::NONE, StrokeKind::Inside);
 
     let real = app.current().is_some_and(|p| p.file.is_some());
@@ -913,25 +931,15 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
     let opts: Vec<SegOpt> = tabs.iter().zip(&shown).map(|(x, k)| SegOpt::both(x.icon, x.label).scale(*k)).collect();
     let mut sel = tabs.iter().position(|x| x.id == app.editor.tab).unwrap_or(0);
     let count: f32 = shown.iter().sum();
-    let strip = widgets::tabs(ui, pos2(bar.left() + 12.0, bar.center().y), "stage-tabs", &opts, &mut sel, stage.width() < count * 122.0);
+    widgets::tabs(ui, pos2(bar.left() + 12.0, bar.center().y), "stage-tabs", &opts, &mut sel, stage.width() < count * 122.0);
     app.editor.tab = tabs[sel].id;
-    // How much there is to put together, beside them.
-    if let Some(n) = app.editor.assemble.count().filter(|_| app.editor.tab == "assembly") {
-        let g = widgets::galley(ui, assemble::parts_word(n), sans(12.5, 500), t.muted);
-        let x = bar.right() - 20.0 - g.size().x;
-        if x - 26.0 > strip.right() + 14.0 {
-            widgets::put(&p, pos2(x, bar.center().y), Align2::LEFT_CENTER, g);
-            icons::paint(&p, icons::BOX, pos2(x - 15.0, bar.center().y), 15.0, t.muted);
-        }
-    }
     // Leaving the History tab ends a version preview.
     if app.editor.tab != "history" {
         history::end_preview(app);
     }
 
     // Panes cross-fade (`.pane`: opacity 0.22s `--ease`, the leaving one visible
-    // until it has faded). Assembly mounts shown and unmounts at once; Simulation
-    // mounts the first time it is opened, so that first showing doesn't fade.
+    // until it has faded). Assembly mounts shown and unmounts at once.
     let body = Rect::from_min_max(pos2(stage.left() + 1.0, bar.bottom()), pos2(stage.right() - 1.0, stage.bottom() - 1.0));
     let sid = ui.scope_id();
     let cur = app.editor.tab;
@@ -940,13 +948,10 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
         if prev == "assembly" {
             widgets::tween_set(&ctx, sid.with(("stage-op", prev)), 0.0);
         }
-        if cur == "assembly" || (cur == "simulation" && !app.editor.sim_opened) {
+        if cur == "assembly" {
             widgets::tween_set(&ctx, sid.with(("stage-op", cur)), 1.0);
         }
         app.editor.shown_tab = cur;
-    }
-    if cur == "simulation" {
-        app.editor.sim_opened = true;
     }
     // Taking a screenshot, the tools over the 3D view leave it, and come back after. Esc, or
     // another tab, ends it.
@@ -962,11 +967,7 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
     for x in &tabs {
         if frozen { break; }
         let id = x.id;
-        // Motion is the Model pane with its joints in hand: the view stays as the tools change.
-        if id == "motion" {
-            continue;
-        }
-        let on = id == cur || (id == "model" && cur == "motion");
+        let on = id == cur;
         let op = widgets::tween(&ctx, sid.with(("stage-op", id)), if on { 1.0 } else { 0.0 }, 0.22, widgets::ease);
         if op <= 0.0 {
             continue;
@@ -976,7 +977,6 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
         bui.multiply_opacity(op);
         match id {
             "assembly" => assemble::show(app, &mut bui, body),
-            "simulation" => simulation::show(app, &mut bui, body),
             "browser" => browser::show(app, &mut bui, body),
             "history" => history::show(app, &mut bui, body),
             "code" if real => code::show(app, &mut bui, body),
@@ -992,7 +992,13 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
     }
     if let Some(design) = app.active {
         let e = &mut app.editor;
-        let view = if drawn { e.model.at_rest(design) } else { None };
+        // (On Checks, with its colours.)
+        let view = match e.model.deck.mode {
+            _ if !drawn => None,
+            model_view::Mode::Checks if e.model.travels(design) => None,
+            model_view::Mode::Checks => e.simulation.view(design).or_else(|| e.model.at_rest(design)),
+            _ => e.model.at_rest(design),
+        };
         if let Some(note) = e.chat.capture_stage(ui, body, design, view, !frozen, app.renderer.as_mut(), app.rs.as_ref()) {
             app.notify(note);
         }
@@ -1008,13 +1014,9 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
 
 /// Every stage tab this design can show (View turns some off).
 fn stage_tabs() -> Vec<StageTab> {
-    let mut tabs = vec![StageTab { id: "model", label: "Model", icon: icons::BOX }, StageTab { id: "motion", label: "Motion", icon: icons::MOVE3D }];
-    tabs.push(StageTab { id: "simulation", label: "Checks", icon: icons::LIST_CHECKS });
-    tabs.push(StageTab { id: "assembly", label: "Assembly", icon: icons::LAYERS });
-    tabs.push(StageTab { id: "browser", label: "Browser", icon: icons::GLOBE });
-    tabs.push(StageTab { id: "history", label: "History", icon: icons::HISTORY });
-    tabs.push(StageTab { id: "code", label: "Code", icon: icons::FILE_CODE });
-    tabs
+    [("model", "Model", icons::BOX), ("assembly", "Assembly", icons::LAYERS), ("browser", "Browser", icons::GLOBE), ("history", "History", icons::HISTORY), ("code", "Code", icons::FILE_CODE)]
+        .map(|(id, label, icon)| StageTab { id, label, icon })
+        .into()
 }
 
 /// Mask a card's square-clipped content to its rounded corners by painting the
@@ -1046,6 +1048,19 @@ pub fn round_corners(p: &egui::Painter, rect: Rect, r: f32, page: Color32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn motion_and_checks_are_the_model_tab_and_stay_as_left() {
+        let mut e = EditorState::default();
+        for (name, mode) in [("motion", model_view::Mode::Motion), ("simulation", model_view::Mode::Checks), ("checks", model_view::Mode::Checks), ("model", model_view::Mode::Parts)] {
+            e.go(name);
+            assert!(e.tab == "model" && e.model.deck.mode == mode, "{name}");
+        }
+        e.go("checks");
+        e.go("history");
+        assert!(e.tab == "history" && e.model.deck.mode == model_view::Mode::Checks);
+        assert_eq!(stage_tabs().iter().map(|t| t.id).collect::<Vec<_>>(), ["model", "assembly", "browser", "history", "code"]);
+    }
 
     #[test]
     fn the_floating_chat_stays_whole_inside() {

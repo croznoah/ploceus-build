@@ -168,9 +168,6 @@ impl Plan {
         self.guide.stages.len() > 1 || self.guide.stages.iter().any(|s| s.pieces.len() > 1)
     }
 
-    pub fn total(&self) -> u32 {
-        self.groups.iter().map(Group::count).sum()
-    }
     pub fn group(&self, w: Way) -> Option<&Group> {
         self.groups.iter().find(|g| g.way == w)
     }
@@ -327,29 +324,25 @@ pub fn beds(b: &Build, plan: &Plan, size: [f64; 2], one_color: bool) -> Vec<Bed>
     let mut out = vec![];
     for (material, color, parts) in runs {
         let rots: Vec<Rot> = parts.iter().map(|p| b.prints.iter().find(|x| x.part == p.name).map_or(Rot::IDENTITY, |x| x.rot())).collect();
-        let boxed = |p: &Part, r: &Rot| {
-            let m = turn(r);
-            p.tris.iter().flatten().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), v| (lo.min(m * *v), hi.max(m * *v)))
-        };
-        let sizes: Vec<[f64; 2]> = parts.iter().zip(&rots).map(|(p, r)| boxed(p, r)).map(|(lo, hi)| [(hi.x - lo.x) as f64, (hi.y - lo.y) as f64]).collect();
+        let outlines: Vec<_> = parts
+            .iter()
+            .zip(&rots)
+            .map(|(p, r)| {
+                let m = turn(r);
+                layout::outline(p.tris.iter().flatten().map(|v| m * *v).map(|v| [v.x as f64, v.y as f64]))
+            })
+            .collect();
         let first = out.len();
-        for s in layout::pack(&sizes, size) {
+        for s in layout::pack(&outlines, size) {
             while out.len() <= first + s.plate {
                 out.push(Bed { material: material.to_string(), color, parts: vec![], over: false });
             }
-            let rot = if s.turned { rots[s.item].turned() } else { rots[s.item] };
-            let (lo, _) = boxed(parts[s.item], &rot);
+            let rot = rots[s.item].spun(s.turn);
+            let m = turn(&rot);
+            let lo = parts[s.item].tris.iter().flatten().fold(Vec3::MAX, |lo, v| lo.min(m * *v));
             let bed: &mut Bed = &mut out[first + s.plate];
             bed.over |= !s.fits;
-            bed.parts.push(Lying { part: parts[s.item].name, rot, to: vec3(s.x as f32, s.y as f32, 0.0) - lo });
-        }
-        // What is on a bed lies in the middle of it.
-        for bed in &mut out[first..] {
-            let (lo, hi) = bed.parts.iter().filter_map(|l| Some((l, b.part(l.part)?))).map(|(l, p)| (boxed(p, &l.rot), l.to)).fold((Vec3::MAX, Vec3::MIN), |(lo, hi), ((a, z), to)| (lo.min(a + to), hi.max(z + to)));
-            let mid = (lo + hi) / 2.0;
-            for l in &mut bed.parts {
-                l.to -= vec3(mid.x, mid.y, 0.0);
-            }
+            bed.parts.push(Lying { part: parts[s.item].name, rot, to: vec3((s.x - size[0] / 2.0) as f32, (s.y - size[1] / 2.0) as f32, 0.0) - lo });
         }
     }
     out
@@ -476,7 +469,7 @@ mod tests {
     use super::*;
 
     fn unicorn() -> Build {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/walking_unicorn.weave");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/ploceus-eval/tests/fixtures/assembly_unicorn.weave");
         crate::real::build(&std::fs::read_to_string(&path).unwrap(), &path)
     }
 
@@ -487,7 +480,7 @@ mod tests {
         let plan = make(&b).unwrap();
         let counts: Vec<(Way, u32)> = plan.groups.iter().map(|g| (g.way, g.count())).collect();
         assert_eq!(counts, [(Way::Printed, 5), (Way::Cut, 6), (Way::Bent, 2), (Way::Machined, 8), (Way::Moulded, 12), (Way::Cast, 1), (Way::Hardware, 7)]);
-        assert_eq!(plan.total(), 41);
+        assert_eq!(plan.groups.iter().map(|g| g.count()).sum::<u32>(), 41);
         let hw: Vec<(String, String, u32)> = plan.group(Way::Hardware).unwrap().lots.iter().map(|l| (l.name.clone(), l.material.clone(), l.qty)).collect();
         assert!(hw.contains(&("Hex head bolt".into(), "M4 × 70 mm, part threaded".into(), 2)), "{hw:?}");
         assert!(hw.contains(&("Nylon insert lock nut".into(), "M4".into(), 2)), "{hw:?}");

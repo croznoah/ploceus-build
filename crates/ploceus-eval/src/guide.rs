@@ -1324,7 +1324,7 @@ mod tests {
     /// from one side stays one move.
     #[test]
     fn each_side_is_seen_from_its_own() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/walking_unicorn.weave");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/assembly_unicorn.weave");
         let m = crate::evaluate_in(&std::fs::read_to_string(&path).unwrap(), path.parent());
         let g = guide(&m, 3000.0);
         for s in &g.stages {

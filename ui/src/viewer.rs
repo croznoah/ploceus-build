@@ -366,6 +366,12 @@ impl Camera {
     /// As near as these points fit the part `free` of a view `size` big, seen as it looks now, and
     /// in the middle of it.
     pub fn frame(&mut self, points: &[Vec3], size: egui::Vec2, free: egui::Rect) {
+        // (A small thing by itself does not fill the view.)
+        self.frame_near(points, size, free, 40.0);
+    }
+
+    /// `frame`, but no nearer than `nearest`.
+    pub fn frame_near(&mut self, points: &[Vec3], size: egui::Vec2, free: egui::Rect, nearest: f32) {
         let (lo, hi) = points.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
         if points.is_empty() || free.width() < 8.0 || free.height() < 8.0 {
             return;
@@ -383,8 +389,7 @@ impl Camera {
             let k = ((b - a) / 2.0 / half).max_element();
             self.dist *= k.clamp(0.2, 5.0);
         }
-        // (A small thing by itself does not fill the view.)
-        self.dist = self.dist.max(40.0);
+        self.dist = self.dist.max(nearest);
     }
 
     /// The `shift` that puts the target in the middle of `free`.

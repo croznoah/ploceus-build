@@ -151,6 +151,8 @@ fn part_rows(ui: &mut Ui, page: &mut Page, prints: &[PartPrint], at: usize, text
     let materials: Vec<String> = printable.iter().map(|m| m.name.to_string()).collect();
     let sides: Vec<String> = SIDES.iter().map(|s| s.0.to_string()).collect();
     let written = match p.how {
+        // (Laid better than it is modelled, where nothing says how it prints.)
+        How::Modelled if p.lay != p.side => Some("auto"),
         How::Modelled => None,
         How::Auto => Some("auto"),
         How::Written if p.side == "+z" => Some("flipped"),
@@ -162,7 +164,7 @@ fn part_rows(ui: &mut Ui, page: &mut Page, prints: &[PartPrint], at: usize, text
     let (mut to_part, mut to_material, mut to_side) = (at, material.unwrap_or(usize::MAX), side);
     let mut note = "Supports, export and strength all use this side.".to_string();
     if written == Some("auto") {
-        note = format!("Picked: {}. {note}", simulation::side_words(&p.side));
+        note = format!("Picked: {}. {note}", simulation::side_words(&p.lay));
     }
     let mut rows = Vec::new();
     if prints.len() > 1 {
@@ -177,7 +179,8 @@ fn part_rows(ui: &mut Ui, page: &mut Page, prints: &[PartPrint], at: usize, text
     if let Some(m) = printable.get(to_material).filter(|_| Some(to_material) != material) {
         return source::part_word(text, &p.part, "material", Some(&m.word()));
     }
-    if to_side != side { source::part_word(text, &p.part, "print", SIDES[to_side].1) } else { None }
+    // (As modelled is said: with nothing said, it lies as it prints best.)
+    if to_side != side { source::part_word(text, &p.part, "print", SIDES[to_side].1.or(Some("-z"))) } else { None }
 }
 
 /// A whole number with a button to either side. Returns the number a press asks for.

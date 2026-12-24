@@ -1,103 +1,80 @@
-//! The Checks card, over the view at its right: the list of questions, sorted into what needs
-//! attention and what is fine, and a page for each that slides in over it. Its top line stays,
-//! and so do its buttons at the foot; what is between scrolls when it has to. Edits are queued
+//! What the Model tab's card (`model_view/deck.rs`) holds on Checks: the list of questions, sorted into what needs
+//! attention and what is fine, and a page for each that slides in over it. Its buttons stay at
+//! the foot; what is between scrolls when it has to. Edits are queued
 //! until the borrowed build has been drawn.
 use super::answers::{self, Answer, Group, Spot, Status};
 use super::*;
+use crate::model_view::deck::{BACK, Deck, HEAD, Mode, Slot as Room};
 use crate::theme::alpha;
 use egui::StrokeKind;
 
-const WIDTH: f32 = 358.;
-const HEAD: f32 = 50.;
-const HEAD_FOLDED: f32 = 38.;
 const FOOT: f32 = 70.;
-/// From the card to the edges of the view.
-const MARGIN: f32 = 14.;
 /// From the card's edge to what is in it.
 pub(super) const PAD: f32 = 19.;
 /// How long a page takes to slide in, and how far it comes.
 const SLIDE: f32 = 0.34;
 const TRAVEL: f32 = 36.;
 
-/// Where the card goes in the view, and what is left of it for the model.
+/// Where the card goes in the view.
 pub(super) struct Place {
     pub card: Rect,
-    pub free: Rect,
-    /// How far it is unfolded, 0..1.
-    open: f32,
+    slot: Room,
     /// How far the page has slid in, eased.
     slide: f32,
-    /// Too narrow for a card at the side: it lies along the bottom.
-    low: bool,
 }
 
-pub(super) fn place(ui: &Ui, rect: Rect, sim: &mut Sim) -> Place {
-    let ctx = ui.ctx();
-    let id = ui.scope_id().with("checks-card");
-    let low = rect.width() < 640.;
-    let open = widgets::tween(ctx, id.with("fold"), if sim.folded { 0. } else { 1. }, if sim.folded { 0.24 } else { 0.28 }, widgets::ease);
-    let slide = sim.leaving.map_or(1., |(_, at)| widgets::play(ctx, at, 0., SLIDE, widgets::ease));
+pub(super) fn place(ui: &Ui, slot: Room, sim: &mut Sim) -> Place {
+    let slide = sim.leaving.map_or(1., |(_, at)| widgets::play(ui.ctx(), at, 0., SLIDE, widgets::ease));
     if slide >= 1. {
         sim.leaving = None;
     }
-    let tall = |p: &Page| sim.heights.get(p).copied().unwrap_or(260.);
+    let tall = |p: &Page| sim.heights.get(p).copied().unwrap_or(260.) + p.over();
     let body = sim.leaving.map_or(tall(&sim.page), |(p, _)| tall(&p) + (tall(&sim.page) - tall(&p)) * slide);
-    let title = 14. + 24. + widgets::text_width(ui, sim.page.title(), sans(14., 650)) + 10. + 26. + 8.;
-    let full = if low { rect.width() - 2. * MARGIN } else { WIDTH };
-    let room = (if low { rect.height() * 0.56 } else { rect.height() - 2. * MARGIN } - HEAD - FOOT).max(60.);
-    let size = vec2(title + (full - title) * open, HEAD_FOLDED + (HEAD - HEAD_FOLDED + body.min(room) + FOOT) * open);
-    let card = if low {
-        Rect::from_min_max(pos2(rect.right() - MARGIN - size.x, rect.bottom() - MARGIN - size.y), rect.max - vec2(MARGIN, MARGIN))
-    } else {
-        Rect::from_min_size(pos2(rect.right() - MARGIN - size.x, rect.top() + MARGIN), size)
-    };
-    let mut free = rect;
-    if low {
-        free.max.y = card.top();
-    } else {
-        free.max.x -= (full + MARGIN) * open;
-    }
-    Place { card, free, open, slide, low }
-}
-
-impl Place {
-    /// The middle of the view cube: beside the card, or under its top line when it is folded.
-    pub fn cube(&self, rect: Rect) -> Pos2 {
-        if self.low {
-            return rect.right_top() + vec2(-62., 60.);
-        }
-        pos2(self.free.right() - 58., rect.top() + 60. + (HEAD_FOLDED + 12.) * (1. - self.open))
-    }
+    let room = (slot.room - HEAD - FOOT).max(60.);
+    let card = slot.card(body.min(room) + FOOT);
+    Place { card, slot, slide }
 }
 
 impl Page {
-    fn title(self) -> &'static str {
-        match self {
-            Page::List => "Checks",
-            Page::Group(g) => g.name(),
-        }
+    /// What the way back takes, over a page of its own.
+    fn over(self) -> f32 {
+        if self == Page::List { 0. } else { BACK }
     }
 }
 
-pub(super) fn show(ui: &mut Ui, at: &Place, sim: &mut Sim, t: &Theme, frame: &Frame<'_>, log: &[crate::real::BuildLog], actions: &mut Actions) {
-    let card = at.card;
+/// The card.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn show(ui: &mut Ui, at: &Place, deck: &mut Deck, sim: &mut Sim, t: &Theme, frame: &Frame<'_>, log: &[crate::real::BuildLog], actions: &mut Actions) {
+    // (Its tab picked again: back to the list.)
+    let first = deck.mode == Mode::Checks && std::mem::take(&mut deck.first);
+    let (card, open) = (at.card, at.slot.open);
     let sid = ui.scope_id().with(("checks-card", frame.project.id));
+    let face = deck.face(ui, t, Mode::Checks, &at.slot, card);
     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(card).id_salt(("checks-card", frame.project.id)));
+    ui.set_clip_rect(face.clip.shrink(1.).intersect(ui.clip_rect()));
+    ui.multiply_opacity(face.opacity);
+    if !face.live {
+        ui.disable();
+    }
     let ui = &mut ui;
-    widgets::card_blur(ui.painter(), card, 18. + 2. * at.open, t.raised, Some(t.line), &t.shadow(), 12.);
-    // Over the 3D view: takes drags too, so the view shows no grab through it.
-    ui.interact(card, sid.with("cover"), Sense::click_and_drag());
-    head(ui, at, sim, t, frame, sid);
-    if at.open <= 0. {
+    if open <= 0. {
         return;
     }
+    if frame.building && open > 0.5 {
+        let head = Rect::from_min_size(card.min, vec2(card.width(), at.slot.head()));
+        widgets::spinner(ui, at.slot.beside(head), 14., t.text2);
+    }
+    let mut home = first && sim.page != Page::List;
     if frame.building {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
     }
-    let top = card.top() + HEAD_FOLDED + (HEAD - HEAD_FOLDED) * at.open;
-    let foot = Rect::from_min_max(pos2(card.left(), (card.bottom() - FOOT).max(top)), card.max);
-    let body = Rect::from_min_max(pos2(card.left(), top), pos2(card.right(), foot.top()));
-    let edge = |ui: &Ui, y: f32| widgets::hline(ui.painter(), card.left() + 1., card.right() - 1., y, alpha(t.line, at.open));
+    let top = card.top() + at.slot.head();
+    // (The buttons stay at the card's foot while it grows out of another, or shrinks.)
+    let bottom = face.clip.bottom();
+    let foot = Rect::from_min_max(pos2(card.left(), (bottom - FOOT).max(top)), pos2(card.right(), bottom));
+    let body = Rect::from_min_max(pos2(card.left(), top), pos2(card.right(), (card.bottom() - FOOT).max(top)));
+    let seen = body.with_max_y(body.bottom().min(foot.top()));
+    let edge = |ui: &Ui, y: f32| widgets::hline(ui.painter(), card.left() + 1., card.right() - 1., y, alpha(t.line, open));
     edge(ui, top - 0.5);
 
     // The page left goes as the one opened comes: back to the list, the other way.
@@ -111,9 +88,17 @@ pub(super) fn show(ui: &mut Ui, at: &Place, sim: &mut Sim, t: &Theme, frame: &Fr
             continue;
         }
         let gone = page != sim.page;
+        if let Page::Group(g) = page {
+            let line = body.with_max_y(top + BACK).translate(vec2(dx, 0.));
+            let mut c = widgets::child(ui, line, "back");
+            c.set_clip_rect(face.clip.intersect(ui.clip_rect()));
+            c.multiply_opacity(op * open);
+            home |= deck::back(&mut c, t, line, g.name(), "All checks", !gone);
+        }
+        let (body, seen) = (body.with_min_y((top + page.over()).min(body.bottom())), seen.with_min_y((top + page.over()).min(seen.bottom())));
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(body.translate(vec2(dx, 0.))).id_salt("body"));
-        c.set_clip_rect(body.intersect(ui.clip_rect()));
-        c.multiply_opacity(op * at.open);
+        c.set_clip_rect(seen.intersect(ui.clip_rect()));
+        c.multiply_opacity(op * open);
         c.spacing_mut().item_spacing = vec2(8., 0.);
         let out = egui::ScrollArea::vertical().id_salt(("checks-scroll", page)).auto_shrink([false, false]).show(&mut c, |ui| {
             egui::Frame::NONE.inner_margin(egui::Margin::symmetric(PAD as i8, 0)).show(ui, |ui| {
@@ -137,79 +122,23 @@ pub(super) fn show(ui: &mut Ui, at: &Place, sim: &mut Sim, t: &Theme, frame: &Fr
         // More below the fold: what is there fades out over the foot's rule.
         let below = tall - out.state.clamped_offset().y - body.height();
         if below > 1. {
-            fade(ui, body, (below / 24.).min(1.) * op * at.open, t);
+            deck::fade(ui, seen, (below / 24.).min(1.) * op * open, t);
         }
         let mut c = widgets::child(ui, foot.translate(vec2(dx * 0.5, 0.)), ("foot", page));
         c.set_clip_rect(foot.intersect(ui.clip_rect()));
-        c.multiply_opacity(op * at.open);
+        c.multiply_opacity(op * open);
         buttons(&mut c, t, sim, frame, page, foot.translate(vec2(dx * 0.5, 0.)), actions);
         if gone {
             ui.interact(card.with_min_y(top), sid.with("gone"), Sense::click_and_drag());
         }
     }
     edge(ui, foot.top() + 0.5);
-    if at.low && ui.input(|i| i.key_pressed(egui::Key::Escape)) && sim.edit.is_none() {
-        sim.folded = true;
-    }
-}
-
-/// The bottom of what scrolls, going out into the card.
-fn fade(ui: &Ui, body: Rect, k: f32, t: &Theme) {
-    let r = body.with_min_y((body.bottom() - 22.).max(body.top())).shrink2(vec2(1., 0.));
-    let solid = Color32::from_rgb(t.raised.r(), t.raised.g(), t.raised.b());
-    let mut m = Mesh::default();
-    for (y, a) in [(r.top(), 0.), (r.bottom(), 0.85 * k)] {
-        m.colored_vertex(pos2(r.left(), y), alpha(solid, a));
-        m.colored_vertex(pos2(r.right(), y), alpha(solid, a));
-    }
-    m.add_triangle(0, 1, 2);
-    m.add_triangle(1, 2, 3);
-    ui.painter().add(Shape::mesh(m));
-}
-
-fn head(ui: &mut Ui, at: &Place, sim: &mut Sim, t: &Theme, frame: &Frame<'_>, sid: Id) {
-    let h = HEAD_FOLDED + (HEAD - HEAD_FOLDED) * at.open;
-    let head = Rect::from_min_size(at.card.min, vec2(at.card.width(), h));
-    let y = head.center().y;
-    let x = head.left() + 13. + (PAD - 13.) * at.open;
-    let hit = ui.interact(head, sid.with("head"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-    let way = if sim.page == Page::List { -1. } else { 1. };
-    let mut titles = vec![(sim.page, 18. * way * (1. - at.slide), at.slide)];
-    if let Some((was, _)) = sim.leaving {
-        titles.push((was, -18. * way * at.slide, (1. - at.slide * 1.8).max(0.)));
-    }
-    let clip = head.with_max_x(head.right() - 38.);
-    for (page, dx, op) in titles {
-        let p = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
-        if page == Page::List {
-            icons::paint(&p, icons::LIST_CHECKS, pos2(x + 8. + dx, y), 15., alpha(t.text, op));
-        }
-        widgets::put(&p, pos2(x + 25. + dx, y), Align2::LEFT_CENTER, widgets::galley(ui, page.title(), sans(14., 650), alpha(t.text, op)));
-    }
-    let round = |ui: &mut Ui, c: Pos2, icon: &'static str, turn: f32, op: f32, salt: &str, tip: &str| {
-        let r = Rect::from_center_size(c, vec2(28., 28.));
-        let resp = ui.interact(r, sid.with(salt), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-        let lit = widgets::hover_css(ui, &resp);
-        ui.painter().rect_filled(r, 9., alpha(t.bg2, lit * op));
-        icons::paint_rotated(ui.painter(), icon, c, 15., alpha(lerp_color(t.text2, t.text, lit), op), turn);
-        resp.on_hover_text(tip).clicked()
-    };
-    if sim.page != Page::List && round(ui, pos2(x + 8. - 6. * (1. - at.slide), y), icons::ARROW_LEFT, 0., at.slide, "back", "All checks") {
+    if home {
         if sim.historical() {
             sim.reset_field();
             sim.refit = true;
         }
         sim.go(Page::List, widgets::now(ui));
-    }
-    // It points the way the card goes.
-    let turn = (1. - at.open) * std::f32::consts::PI * if at.low { -1. } else { 1. };
-    let fold = round(ui, pos2(head.right() - 12. - 7. * at.open - 7., y), if at.low { icons::CHEVRON_DOWN } else { icons::CHEVRON_UP }, turn, 1., "fold", if sim.folded { "Open" } else { "Fold away" });
-    if frame.building && at.open > 0.5 {
-        widgets::spinner(ui, pos2(head.right() - 52., y), 14., t.text2);
-    }
-    if fold || hit.clicked() {
-        sim.folded = !sim.folded;
-        ui.ctx().request_repaint();
     }
 }
 
@@ -239,9 +168,12 @@ fn buttons(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, page: Page,
         }
         Page::Group(g) => {
             let (word, ask) = asks(sim, frame, g);
-            let side = (row.width() / 2. - 5.).min(export("Export").width(ui) + 44.);
+            let ask_for = widgets::Pill::new(word).icon(icons::MESSAGE_SQUARE).primary().height(38.);
+            // (The words of the first may need more than its half.)
+            let own = export("Export").width(ui);
+            let side = (row.width() / 2. - 5.).min(own + 44.).min(row.width() - 10. - ask_for.width(ui)).max(own);
             let left = row.with_max_x(row.right() - side - 10.);
-            if widgets::Pill::new(word).icon(icons::MESSAGE_SQUARE).primary().height(38.).show_in(ui, left).clicked() {
+            if ask_for.show_in(ui, left).clicked() {
                 actions.ask = Some(ask);
             }
             if export("Export").show_in(ui, row.with_min_x(row.right() - side)).on_hover_text("A report of every check").clicked() {
@@ -308,7 +240,8 @@ fn asks(sim: &Sim, frame: &Frame<'_>, g: Group) -> (&'static str, String) {
 fn broken(ui: &mut Ui, t: &Theme, b: &Build) {
     ui.add_space(14.);
     box_frame(ui, t.bad_bg, |ui| {
-        ui.label(RichText::new("Build failed · showing last good geometry").font(sans(12.5, 600)).color(ink(t, t.bad)));
+        let shown = if b.parts.is_empty() { "Build failed" } else { "Build failed · showing last good geometry" };
+        ui.label(RichText::new(shown).font(sans(12.5, 600)).color(ink(t, t.bad)));
         for d in b.diags.iter().filter(|d| d.error) {
             note(ui, t, &d.message);
             if let Some(f) = &d.fix {
@@ -422,6 +355,8 @@ fn row(ui: &mut Ui, t: &Theme, a: &Answer, rule: bool) -> bool {
         widgets::hline(ui.painter(), x, r.right(), r.top(), alpha(t.line, 1. - lit));
     }
     ui.painter().rect_filled(r.expand2(vec2(9., -2.)), 13., alpha(t.bg2, 0.6 * lit));
+    let w = r.right() - 32. - word.size().x - 8. - x - 10.;
+    let cut = widgets::text_width(ui, &a.short, sans(12.5, 400)) > w;
     widgets::scaled(ui, r.center(), 1. - 0.012 * press, |ui| {
         let p = ui.painter();
         let tile = Rect::from_min_size(pos2(r.left(), r.center().y - 15.5), vec2(31., 31.));
@@ -431,13 +366,17 @@ fn row(ui: &mut Ui, t: &Theme, a: &Answer, rule: bool) -> bool {
         p.rect_filled(pill, 10.5, bg);
         widgets::put(p, pill.center(), Align2::CENTER_CENTER, word.clone());
         icons::paint(p, icons::CHEVRON_RIGHT, pos2(r.right() - 6. + 2. * lit, r.center().y), 13., lerp_color(t.muted, t.text, lit));
-        let w = pill.left() - x - 10.;
         widgets::put(p, pos2(x, r.center().y - 9.5), Align2::LEFT_CENTER, widgets::galley_elide(ui, a.group.name(), sans(13., 600), t.text, w));
         widgets::put(p, pos2(x, r.center().y + 9.5), Align2::LEFT_CENTER, widgets::galley_elide(ui, &a.short, sans(12.5, 400), t.text2, w));
     });
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{}: {}", a.group.name(), a.status.word())));
     let clicked = resp.clicked();
-    let tip = if a.short == a.line || a.line.is_empty() { String::new() } else { a.line.clone() };
+    // (All of it, where the row has less.)
+    let tip = match a.line.is_empty() {
+        true if cut => a.short.clone(),
+        false if cut || a.short != a.line => a.line.clone(),
+        _ => String::new(),
+    };
     let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
     if !tip.is_empty() {
         resp.on_hover_text(tip);
@@ -934,7 +873,7 @@ pub(super) fn checks(ui: &mut Ui, t: &Theme, frame: &Frame<'_>, sim: &mut Sim, a
         let status = match c.pass {
             Some(true) => Status::Pass,
             Some(false) => Status::Fail,
-            None if c.detail.trim().is_empty() => Status::NotTested,
+            None if c.look || c.detail.trim().is_empty() => Status::NotTested,
             None => Status::Error,
         };
         let selected = sim.selected == Some(i);

@@ -1,4 +1,4 @@
-//! The parts menu, at the top left of the Model tab: one card with two pages. The first lists
+//! The parts menu, in the Model tab's card (`deck.rs`): one card with two pages. The first lists
 //! the design's parts, with a search. A part (clicked here or on the model) has a page of its
 //! own: its size, then what is measured of it, then its features. A feature clicked there is
 //! measured whole; a side clicked on the model by itself, or to another.
@@ -13,9 +13,10 @@ use egui::{Align2, Color32, CursorIcon, Id, Pos2, Rect, Response, Sense, Stroke,
 
 use ploceus_eval::material::Made;
 
+use super::deck::{self, BACK, Deck, HEAD, Mode, Slot};
 use super::measure::{Measurement, badge};
 use super::reveal::Target;
-use super::{ORANGE, PartRow, UNITS, cover, length_text};
+use super::{ORANGE, PartRow, UNITS, length_text};
 use crate::data::{ModelKind, Project};
 use crate::icons;
 use crate::real::{Build, Part};
@@ -23,11 +24,6 @@ use crate::theme::{Theme, alpha, mono, sans};
 use crate::viewer;
 use crate::widgets::{self, cr, galley, galley_elide, lerp_color, put};
 
-/// The card's width, open.
-const WIDTH: f32 = 300.0;
-/// The top line's height, open and folded.
-const HEAD: f32 = 44.0;
-const HEAD_FOLDED: f32 = 36.0;
 /// A part in the list, a feature found under it, and a feature on its part's page.
 const ROW: f32 = 42.0;
 const SUB: f32 = 28.0;
@@ -122,12 +118,12 @@ impl Place {
 #[derive(Default)]
 pub(super) struct Menu {
     pub at: Place,
-    /// The page sliding away: where it was, since when, and the card's height and width then.
-    from: Option<(Place, f64, f32, f32)>,
-    /// Folded to its top line or not; None follows the default.
-    pub open: Option<bool>,
+    /// The page sliding away: where it was, since when, and the card's height then.
+    from: Option<(Place, f64, f32)>,
     /// What is searched for, while the search is open.
     pub search: Option<String>,
+    /// How far its field is open.
+    pub searching: f32,
     /// Bring the measured feature's row into view.
     seek: bool,
     scroll: [f32; 2],
@@ -137,9 +133,7 @@ pub(super) struct Menu {
     heights: [f32; 2],
     /// How much of the part's page is what is measured.
     measured_h: f32,
-    shown: (f32, f32),
-    /// The card's width as last drawn, and how far it is unfolded, for what is beside it.
-    pub beside: (f32, f32),
+    shown: f32,
     /// What was last measured, for it to fade out.
     measured: Option<(Place, Measurement)>,
     /// What was just copied, and when.
@@ -158,7 +152,7 @@ impl Menu {
         }
         let (was, is) = (self.at.depth(), to.depth());
         if was != is {
-            self.from = Some((self.at.clone(), now, self.shown.0, self.shown.1));
+            self.from = Some((self.at.clone(), now, self.shown));
             if is > was {
                 self.scroll[is] = 0.0;
             }
@@ -205,6 +199,8 @@ pub(super) enum Ask {
     Details(usize, Rect),
     /// Pick the unit, from a menu here.
     Unit(Pos2),
+    /// Unfold the card.
+    Open,
 }
 
 /// A material's name and its grade: "Aluminium 6061-T6" is aluminium, 6061-T6.
@@ -295,21 +291,19 @@ fn within(ui: &mut Ui, clip: Rect, salt: impl std::hash::Hash + std::fmt::Debug,
     c
 }
 
-/// Draw the menu in the view `ws`: what the pointer is on, and what was asked for.
-pub(super) fn show(ui: &mut Ui, v: &Shown, ws: Rect, menu: &mut Menu, open: bool) -> (Option<Target>, Vec<Ask>) {
+/// Draw the menu where `slot` has it: what the pointer is on, and what was asked for.
+pub(super) fn show(ui: &mut Ui, v: &Shown, slot: &Slot, deck: &mut Deck, menu: &mut Menu) -> (Option<Target>, Vec<Ask>) {
     let id = ui.scope_id().with("parts-menu");
     let ctx = ui.ctx().clone();
     if let Some(m) = v.measured {
         menu.measured = Some((menu.at.clone(), m.clone()));
     }
-    // Folding: width 240ms, padding and radius 200ms (`--ease`); the page's height 240ms and
-    // opacity 160ms ease-out opening, 220ms and 100ms closing; the chevron 220ms.
-    let k = widgets::anim(ui, id.with("open"), open, 0.24);
-    let kp = widgets::anim(ui, id.with("pad"), open, 0.2);
-    let on = if open { 1.0 } else { 0.0 };
-    let kh = widgets::tween(&ctx, id.with("page-h"), on, if open { 0.24 } else { 0.22 }, widgets::ease);
-    let ko = widgets::tween(&ctx, id.with("page-op"), on, if open { 0.16 } else { 0.1 }, widgets::ease_out);
+    let k = slot.open;
 
+    // (Its tab picked again: back to the list.)
+    if deck.mode == Mode::Parts && std::mem::take(&mut deck.first) {
+        menu.go(Place::default(), ui.input(|i| i.time));
+    }
     let place = menu.at.clone();
     let depth = place.depth();
     let slide = menu.from.as_ref().map_or(1.0, |f| widgets::play(&ctx, f.1, 0.0, SLIDE, widgets::ease));
@@ -317,30 +311,26 @@ pub(super) fn show(ui: &mut Ui, v: &Shown, ws: Rect, menu: &mut Menu, open: bool
         menu.from = None;
     }
     // A part's page may take the view's whole height; the list keeps to two thirds of it.
-    let most = if depth == 0 { ws.height() * 0.66 } else { ws.height() - 28.0 - HEAD };
+    let most = if depth == 0 { slot.room * 0.68 } else { slot.room - HEAD };
     // (The measurement's part of it as it is now, for the card to grow with it, not after it.)
     if depth == 1 {
-        let page = Page { v, id: id.with(("page", depth)), live: true, place: &place, fold: (k, open), target: None, asks: vec![] };
+        let page = Page { v, id: id.with(("page", depth)), live: true, place: &place, fold: slot, target: None, asks: vec![] };
         let h = page.measured_height(ui, menu);
         menu.heights[1] += h - std::mem::replace(&mut menu.measured_h, h);
     }
-    let settled = menu.heights[depth].min(most.max(120.0));
-    let open_w = WIDTH.min(ws.width() - 28.0);
-    let folded_w = if depth == 0 { list_head_width(ui, v).min(ws.width() - 28.0) } else { open_w };
-    let (was_h, was_w) = menu.from.as_ref().map_or((settled, folded_w), |f| (f.2, f.3));
+    // (A page within has the way back over it.)
+    let over = |d: usize| if d > 0 { BACK } else { 0.0 };
+    let settled = (menu.heights[depth] + over(depth)).min(most.max(120.0));
+    let open_w = slot.width;
+    let was_h = menu.from.as_ref().map_or(settled, |f| f.2);
     let page_h = was_h + (settled - was_h) * slide;
-    let folded_w = was_w + (folded_w - was_w) * slide;
-    menu.shown = (page_h, folded_w);
+    menu.shown = page_h;
 
-    let w = folded_w + (open_w - folded_w) * k;
-    let head_h = HEAD_FOLDED + (HEAD - HEAD_FOLDED) * kp;
-    let h = head_h + page_h * kh;
-    let r = Rect::from_min_size(ws.min + vec2(14.0, 14.0), vec2(w, h));
-    menu.beside = (w, k);
-    widgets::card_blur(ui.painter(), r, 18.0, v.t.raised, Some(v.t.line), &v.t.shadow(), 12.0);
-    cover(ui, r, "parts-menu");
-    if kh > 0.0 {
-        widgets::hline(ui.painter(), r.left() + 1.0, r.right() - 1.0, r.top() + head_h - 0.5, alpha(v.t.line, ko));
+    let r = slot.card(page_h);
+    let (w, head_h) = (r.width(), slot.head());
+    let face = deck.face(ui, v.t, Mode::Parts, slot, r);
+    if k > 0.0 {
+        widgets::hline(ui.painter(), r.left() + 1.0, r.right() - 1.0, r.top() + head_h - 0.5, alpha(v.t.line, k * face.opacity));
     }
 
     let out = menu.from.as_ref().map(|f| f.0.clone());
@@ -353,16 +343,26 @@ pub(super) fn show(ui: &mut Ui, v: &Shown, ws: Rect, menu: &mut Menu, open: bool
             continue;
         }
         let dx = if inwards { dx } else { -dx };
-        let mut page = Page { v, id: id.with(("page", place.depth())), live, place, fold: (k, open), target: None, asks: vec![] };
-        let mut pui = within(ui, r.shrink(1.0), ("page", place.depth()), op);
+        let mut page = Page { v, id: id.with(("page", place.depth())), live, place, fold: slot, target: None, asks: vec![] };
+        let mut pui = within(ui, face.clip.shrink(1.0), ("page", place.depth()), op * face.opacity);
         pui.with_visual_transform(egui::emath::TSTransform::from_translation(vec2(dx, 0.0)), |ui| {
             let head = Rect::from_min_size(r.min, vec2(w, head_h));
-            if place.depth() == 0 { page.list_head(ui, head, menu) } else { page.crumbs(ui, head, menu) }
-            if kh <= 0.0 && ko <= 0.0 {
+            if place.depth() == 0 {
+                page.list_head(ui, head, menu);
+            }
+            if k <= 0.0 {
                 return;
             }
-            let view = Rect::from_min_size(pos2(r.left(), head.bottom()), vec2(open_w, if live { settled } else { page_h }));
-            let mut bui = within(ui, Rect::from_min_max(view.min, r.max - vec2(1.0, 1.0)), "body", ko);
+            let up = over(place.depth());
+            let view = Rect::from_min_size(pos2(r.left(), head.bottom() + up), vec2(open_w, if live { settled } else { page_h } - up));
+            if up > 0.0 {
+                let mut lui = within(ui, face.clip.shrink(1.0), "back", k);
+                let line = Rect::from_min_size(pos2(r.left(), head.bottom()), vec2(open_w, up));
+                if deck::back(&mut lui, v.t, line, "All parts", "Esc", live) {
+                    page.asks.push(Ask::Go(Place::default()));
+                }
+            }
+            let mut bui = within(ui, Rect::from_min_max(view.min, face.clip.max - vec2(1.0, 1.0)), "body", k);
             let h = page.body(&mut bui, view, menu);
             let d = place.depth();
             if menu.heights[d] != h {
@@ -391,21 +391,6 @@ impl Shown<'_> {
     }
 }
 
-/// The list's title, "48 Parts", and what folded it says of those hidden.
-fn list_title(v: &Shown) -> (String, String) {
-    let count = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
-    // (The hardware and the references are counted where they are listed.)
-    let title = count(v.rows.iter().filter(|r| !r.reference).count(), "Part");
-    let hidden = v.rows.iter().map(|r| r.name).chain(v.hardware.iter().map(|(h, _)| h.key)).filter(|n| v.hidden.contains(n)).count();
-    (title, if hidden > 0 { format!(" · {hidden} hidden") } else { String::new() })
-}
-
-/// The card folded to the list's title.
-fn list_head_width(ui: &Ui, v: &Shown) -> f32 {
-    let (title, hidden) = list_title(v);
-    14.0 + 14.0 + 8.0 + widgets::text_width(ui, &(title + &hidden), sans(13.5, 650)) + 6.0 + 26.0 + 8.0
-}
-
 /// One page of the card, drawn once a frame (twice while two slide past each other).
 struct Page<'a> {
     v: &'a Shown<'a>,
@@ -413,8 +398,8 @@ struct Page<'a> {
     /// Takes the pointer: not the one sliding away.
     live: bool,
     place: &'a Place,
-    /// How far the card is unfolded, and whether it is to be.
-    fold: (f32, bool),
+    /// The card's place: how far it is unfolded, and whether it is to be.
+    fold: &'a Slot,
     target: Option<Target>,
     asks: Vec<Ask>,
 }
@@ -443,55 +428,33 @@ impl Page<'_> {
         resp.clicked()
     }
 
-    /// The chevron that folds the card, at the right of every page's top line.
-    fn fold_button(&self, ui: &mut Ui, head: Rect, menu: &mut Menu) {
-        let turn = widgets::anim(ui, ui.scope_id().with("menu-chevron"), self.fold.1, 0.22);
-        let c = pos2(head.right() - 8.0 - 13.0, head.center().y);
-        if self.button(ui, c, "fold", icons::CHEVRON_RIGHT, 14.0, turn * std::f32::consts::FRAC_PI_2, "") {
-            menu.open = Some(!self.fold.1);
-        }
-    }
-
     // ------------------------------------------------------------ top lines
 
-    /// How many parts, and the search, whose field opens over them.
+    /// The search, whose field opens over the modes.
     fn list_head(&mut self, ui: &mut Ui, head: Rect, menu: &mut Menu) {
         let t = self.v.t;
         let ctx = ui.ctx().clone();
         let cy = head.center().y;
-        let searching = menu.search.is_some() && self.fold.1;
+        let searching = menu.search.is_some() && self.fold.on;
         let ks = widgets::anim(ui, self.id.with("search-k"), searching, 0.26);
-        let x = head.left() + 14.0;
-        if !searching {
-            let resp = self.press(ui, head, self.id.with("head"));
-            if resp.clicked() {
-                menu.open = Some(!self.fold.1);
-            }
-        }
-        let mut p = ui.painter().clone();
-        p.multiply_opacity(1.0 - ks);
-        let (title, hidden) = list_title(self.v);
-        icons::paint(&p, icons::LAYERS, pos2(x + 7.0, cy), 14.0, t.text);
-        let g = put(&p, pos2(x + 22.0, cy), Align2::LEFT_CENTER, galley(ui, title, sans(13.5, 650), t.text));
-        // (Unfolded, the rows show which are hidden.)
-        p.multiply_opacity(1.0 - self.fold.0);
-        put(&p, pos2(g.right(), cy), Align2::LEFT_CENTER, galley(ui, hidden, sans(13.5, 650), t.muted));
+        menu.searching = ks;
+        let x = head.left() + 12.0;
 
         // The magnifier slides to the left end as the field opens; a cross takes its place.
-        let right = head.right() - 8.0 - 26.0 - 2.0 - 13.0;
-        if self.v.rows.len() + self.v.hardware.len() > 1 && self.fold.0 > 0.0 {
-            let mut sui = within(ui, head, "search", self.fold.0);
-            let at = pos2(right + (x + 7.0 - right) * ks, cy);
+        let right = self.fold.beside(head).x;
+        if self.v.rows.len() + self.v.hardware.len() > 1 && self.fold.open > 0.0 {
+            let mut sui = within(ui, head, "search", self.fold.open);
+            let at = pos2(right + (x + 8.0 - right) * ks, cy);
             if searching {
                 icons::paint(sui.painter(), icons::SEARCH, at, 14.0, t.muted);
             } else if self.button(&mut sui, at, "search", icons::SEARCH, 14.0, 0.0, "Search parts and features") {
                 menu.search = Some(String::new());
-                menu.open = Some(true);
+                self.asks.push(Ask::Open);
                 ctx.memory_mut(|m| m.request_focus(self.id.with("search-field")));
             }
             if let Some(text) = menu.search.as_mut().filter(|_| searching) {
                 sui.multiply_opacity(ks);
-                let field = Rect::from_min_max(pos2(x + 22.0, head.top() + 4.0), pos2(right - 17.0, head.bottom() - 4.0));
+                let field = Rect::from_min_max(pos2(x + 25.0, head.top() + 4.0), pos2(right - 17.0, head.bottom() - 4.0));
                 let edit = egui::TextEdit::singleline(text)
                     .id(self.id.with("search-field"))
                     .frame(egui::Frame::NONE)
@@ -505,26 +468,6 @@ impl Page<'_> {
                     menu.search = None;
                 }
             }
-        }
-        self.fold_button(ui, head, menu);
-    }
-
-    /// The way back to the list.
-    fn crumbs(&mut self, ui: &mut Ui, head: Rect, menu: &mut Menu) {
-        let t = self.v.t;
-        let cy = head.center().y;
-        self.fold_button(ui, head, menu);
-        // The way back.
-        let x = head.left() + 8.0;
-        let g = galley(ui, "Parts", sans(13.0, 600), t.text);
-        let br = Rect::from_min_size(pos2(x, cy - 14.0), vec2(g.size().x + 32.0, 28.0));
-        let resp = self.press(ui, br, self.id.with("back")).on_hover_text("All parts (Esc)");
-        let hv = widgets::hover_css(ui, &resp);
-        ui.painter().rect_filled(br, cr(9.0), alpha(t.accent_bg, hv));
-        icons::paint(ui.painter(), icons::CHEVRON_LEFT, pos2(x + 12.0 - 1.5 * hv, cy), 14.0, t.text);
-        put(ui.painter(), pos2(x + 22.0, cy), Align2::LEFT_CENTER, g);
-        if resp.clicked() {
-            self.asks.push(Ask::Go(Place::default()));
         }
     }
 

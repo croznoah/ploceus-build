@@ -1,17 +1,33 @@
-//! The model under the Checks card: what is stressed in colour, with the load, what holds it and
-//! the place picked marked over it, and the scale those colours are on. The model sits in the
-//! middle of what the card leaves free, and glides when that or what is shown changes.
-use super::panel::Place;
+//! The model on Checks: as it is on the other modes of the Model tab, and drawn over that, so the
+//! one goes into the other. What is stressed is in colour (the parts turn gray for it), with the
+//! load, what holds it and the place picked marked over it, and the scale those colours are on.
 use super::*;
-use crate::model_view::{GLIDE, glide_at};
 use crate::theme::alpha;
 use crate::viewer::Camera;
 
+/// The parts while colours are shown, and what a place without a value is drawn in.
+const GRAY: Color32 = hex(0xb7c4d6);
+
 #[allow(clippy::too_many_arguments)]
-pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut Sim, t: &Theme, frame: &Frame<'_>, b: Option<&Build>, ask: &mut Option<String>) {
+pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>, sim: &mut Sim, t: &Theme, frame: &Frame<'_>, b: Option<&Build>, ask: &mut Option<String>) {
     let (shape, theme) = (frame.project.model, frame.project.theme);
     let (case, valid, reads) = (frame.case, frame.valid, frame.reads);
-    let resp = ui.interact(rect.shrink(5.), ui.scope_id().with("viewport"), Sense::click_and_drag());
+    // The Model tab's own camera: what is done to it here is done to that.
+    sim.view.cam = *stage.cam;
+    sim.view.fitted = true;
+    sim.view.backdrop = stage.live;
+    let id = ui.scope_id().with("checks-view");
+    let mut vui = widgets::child(ui, rect, "checks-view");
+    vui.multiply_opacity(stage.k);
+    if !stage.live {
+        vui.disable();
+    }
+    let ui = &mut vui;
+    let resp = ui.interact(rect.shrink(5.), id.with("viewport"), Sense::click_and_drag());
+    // Colours and marks are of the design as it is built: they wait for the parts to be back.
+    let together = !stage.live || stage.apart <= 0.;
+    let near = if stage.live { (1. - stage.apart * 4.).max(0.) } else { 1. };
+    let user_hidden = stage.base.hidden.clone();
     let on_strength = sim.page == Page::Group(answers::Group::Strength);
     let heat = matches!(sim.source, Some(Source::Heat(..)));
     let kind = sim.study.result.as_ref().map(|f| f.kind).unwrap_or_default();
@@ -19,19 +35,20 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
     let many = heat || sim.study.result.as_ref().is_some_and(|f| !f.parts.is_empty());
     // (Away from the strength page the colours are all there is to see: a check opened there leaves them.)
     let plain = sim.selected.is_none() || !on_strength;
-    let field_on = if on_strength { valid || sim.historical() } else { valid && sim.source.is_some() } && sim.study.result.as_ref().is_some_and(|f| sim.metric != field::Metric::Wear || f.worn()) && plain && !sim.picking();
+    let field_on = if on_strength { valid || sim.historical() } else { valid && sim.source.is_some() } && sim.study.result.as_ref().is_some_and(|f| sim.metric != field::Metric::Wear || f.worn()) && plain && !sim.picking() && together;
     let group = match sim.page {
         Page::Group(g) => frame.summary.get(g),
         _ => None,
     };
-    ui.painter().rect_filled(rect, 0., t.viewer);
     let ctx = ui.ctx().clone();
-    let id = ui.scope_id().with("checks-view");
-    // The model's own part of the view: beside the card, under the tools and over the legend.
-    let legend_k = widgets::tween(&ctx, id.with("legend"), if field_on && at.free.width() > 218. && at.free.height() > 330. { 1. } else { 0. }, 0.34, widgets::ease);
-    let mut free = at.free;
-    free.min.y += 12.;
-    free.max.y -= 12. + legend_k * (LEGEND + 14. + if kind.plays() || matches!(kind, field::Kind::Stress | field::Kind::Hot | field::Kind::Holds | field::Kind::Welds) { CONTROLS } else { 0. });
+    // The model's own part of the view: beside the card, and over the scale (with the tools under it).
+    let has_legend = field_on && stage.free.width() > 218. && stage.free.height() > 330.;
+    let legend_k = widgets::tween(&ctx, id.with("legend"), if has_legend { 1. } else { 0. }, 0.34, widgets::ease);
+    let more = kind.plays() || matches!(kind, field::Kind::Stress | field::Kind::Hot | field::Kind::Holds | field::Kind::Welds);
+    stage.legend = if has_legend { LEGEND + if more { CONTROLS } else { 0. } } else { 0. };
+    let free = stage.free.with_max_y(stage.free.max.y - stage.low);
+    // What is over the foot of the view ends here.
+    let foot = stage.foot;
     let focus_part = frame.parts.first().copied().filter(|_| field_on && !many);
     if sim.framed_part != focus_part && b.is_some_and(|b| b.parts.len() > 1) {
         sim.refit = true;
@@ -47,11 +64,26 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
     let making = valid && sim.page == Page::Group(answers::Group::Making);
     let made = sim.lit.get(sim.spot).filter(|_| making && !sim.spots.is_empty()).cloned();
     let made = made.as_ref();
-    // The colours come in over the plain shape, which bends as they do.
-    let bloom = widgets::tween(&ctx, id.with("bloom"), if field_on { 1. } else { 0. }, if field_on { 0.7 } else { 0.3 }, widgets::ease);
+    // The parts turn gray first (the others go, when it is about one), then the colours come in
+    // over the plain shape, which bends as they do; and back the same way.
+    let solved = valid && sim.study.result.is_some() && !sim.historical();
+    if stage.fresh && !together {
+        sim.bloom = 0.;
+        widgets::tween_set(&ctx, id.with("bloom"), 0.);
+        widgets::tween_set(&ctx, id.with("gray"), 0.);
+    }
+    let gray = widgets::tween(&ctx, id.with("gray"), if field_on || sim.bloom > 0.01 { 1. } else { 0. }, 0.26, widgets::ease);
+    let ripe = field_on && gray >= 1.;
+    let bloom = widgets::tween(&ctx, id.with("bloom"), if ripe { 1. } else { 0. }, if ripe { 0.7 } else { 0.3 }, widgets::ease);
+    sim.bloom = bloom;
+    if field_on {
+        sim.only = focus_part;
+    }
     // (They stay drawn while they fade.)
-    let drawn = field_on || bloom > 0.01 && valid && sim.study.result.is_some() && !sim.historical();
-    let mut opts = RenderOpts { background: Some(t.viewer), dark: t.dark, wire: sim.wire, edges: (!drawn || many || kind == field::Kind::Spares && sim.metric != field::Metric::Left) && !sim.wire, ..Default::default() };
+    let drawn = ripe || bloom > 0.01 && solved;
+    let mut opts = stage.base.clone();
+    opts.wire = sim.wire;
+    opts.edges = if drawn { many || kind == field::Kind::Spares && sim.metric != field::Metric::Left } else { opts.edges } && !sim.wire;
     opts.light_below = below;
     opts.field_in = bloom;
     opts.field_mesh = widgets::tween(&ctx, id.with("mesh"), if if heat { !sim.wire } else { sim.hide_mesh || sim.metric == field::Metric::Left || kind == field::Kind::Welds && sim.metric == field::Metric::Used } { 0. } else { 0.5 }, 0.24, widgets::ease);
@@ -62,6 +94,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
     }
     let mut lo = Vec3::splat(f32::INFINITY);
     let mut hi = -lo;
+    let mut bent = None;
     if let Some(b) = b {
         for p in &b.parts {
             if focus_part.is_none_or(|n| n == p.name) {
@@ -77,24 +110,23 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
                 });
             let faint = sim.study.result.as_ref().filter(|_| drawn).and_then(|f| {
                 let (lo, hi) = f.scale(sim.metric);
-                f.veiled(p.name).map(|w| if w.mean.is_nan() { hex(0xb7c4d6) } else { field::palette((w.mean - lo) / (hi - lo)) })
+                f.veiled(p.name).map(|w| if w.mean.is_nan() { GRAY } else { field::palette((w.mean - lo) / (hi - lo)) })
             });
             if faint.is_some() {
-                opts.opacity.push((p.name, 1. - 0.84 * bloom));
+                opts.opacity.insert(0, (p.name, 1. - 0.84 * bloom));
+            } else if gray > 0. && sim.only.is_some_and(|n| n != p.name) {
+                opts.opacity.insert(0, (p.name, 1. - gray));
             }
-            opts.tints.push((
-                p.name,
-                if let Some(c) = faint {
-                    lerp_color(hex(0xb7c4d6), c, bloom)
-                } else if failed {
-                    mix(t.bad, 0.6, hex(0xb7c4d6))
-                } else if focus {
-                    hex(0x74a2e9)
-                } else {
-                    hex(0xb7c4d6)
-                },
-                1.,
-            ));
+            // What the page is about: what fails on it, or the check picked.
+            let fail = widgets::tween(&ctx, id.with(("fails", p.name)), if failed && group.is_some() { 0.75 } else { 0. }, 0.3, widgets::ease);
+            let pick = widgets::tween(&ctx, id.with(("picked", p.name)), if focus && !failed { 0.8 } else { 0. }, 0.3, widgets::ease);
+            let ground = faint.map_or(GRAY, |c| lerp_color(GRAY, c, bloom));
+            let (ink, k) = if fail > 0. { (t.bad, fail) } else { (hex(0x74a2e9), pick) };
+            if gray > 0. {
+                opts.tints.insert(0, (p.name, lerp_color(if k > 0. { ink } else { GRAY }, ground, gray), gray.max(k)));
+            } else if k > 0. {
+                opts.tints.insert(0, (p.name, ink, k));
+            }
             if focus && p.reference {
                 opts.opaque_refs = true;
             }
@@ -102,7 +134,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
             let aside = made.is_some_and(|m| m.0 != p.name);
             let aside = widgets::tween(&ctx, id.with(("aside", p.name)), if aside { 1. } else { 0. }, 0.3, widgets::ease);
             if aside > 0. && faint.is_none() {
-                opts.opacity.push((p.name, 1. - 0.86 * aside));
+                opts.opacity.insert(0, (p.name, 1. - 0.86 * aside));
             }
             if drawn && sim.study.result.as_ref().is_some_and(|f| f.parts.is_empty() || f.parts.iter().any(|w| w.name == p.name && f.veiled(p.name).is_none())) {
                 opts.hidden.push(p.name);
@@ -110,15 +142,10 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
         }
         if drawn && !heat && let Some(bounds) = sim.study.bounds {
             (lo, hi) = bounds;
+            bent = Some(bounds);
         }
-        if lo.is_finite() {
-            if let Some(s) = sim.section.as_mut()
-                && s.at.is_nan()
-            {
-                s.at = ((lo[s.axis] + hi[s.axis]) / 2.0 * 100.0).round() / 100.0;
-            }
-            opts.clip = sim.section.and_then(crate::model_view::section_clip);
-        }
+        // (A cut goes through what is shown.)
+        stage.cut = (drawn && sim.only.is_some() && lo.is_finite()).then_some((lo, hi));
         // What needs support, on the page that says so.
         if valid && below {
             for print in &b.prints {
@@ -169,11 +196,10 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
         if !field_on
             && resp.hovered()
             && !resp.dragged()
-            && sim.view.fitted
             && let Some(pos) = resp.hover_pos()
         {
             let (o, d) = sim.view.cam.ray((pos - rect.min).to_pos2(), rect.size());
-            if let Some((i, f)) = pick(b, o, d, opts.clip) {
+            if let Some((i, f)) = pick(b, o, d, opts.clip, &user_hidden) {
                 opts.highlights.push((b.parts[i].name, f, t.accent, 0.3));
             }
         }
@@ -220,11 +246,26 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
             opts.field = Some((f.surface(&rs.device, k), scale));
         }
         if lo.is_finite() && lo != hi {
-            aim(ui, sim, &resp, (lo, hi), rect.size(), free.translate(-rect.min.to_vec2()), below, turned);
+            // (Into the room there will be, once the scale is there.)
+            let room = deck::room(stage.settled, stage.takes()).translate(-rect.min.to_vec2());
+            // (What is drawn bent or grown is there as well as what it was.)
+            let points = |dir: Vec3| -> Vec<Vec3> {
+                let own = b.iter().flat_map(|b| &b.parts).filter(|p| focus_part.is_none_or(|n| n == p.name));
+                own.flat_map(|p| crate::assemble::plan::extremes(p, dir)).chain(bent.into_iter().flat_map(|(lo, hi)| fit::corners(lo, hi))).collect()
+            };
+            aim(ui, sim, stage, points, rect.size(), room, below, turned);
         }
-        sim.view.cam.shift = Camera::shift_to(rect.size(), free.translate(-rect.min.to_vec2()));
+        sim.view.cam.shift = Camera::shift_to(rect.size(), deck::room(stage.free, stage.low).translate(-rect.min.to_vec2()));
         sim.view.show(ui, renderer, rs, rect, &resp, shape, theme, opts);
+        if stage.live {
+            if resp.dragged() || (resp.hovered() && ui.input(crate::viewer::gesturing)) {
+                *stage.glide = None;
+            }
+            *stage.cam = sim.view.cam;
+        }
     }
+    // The marks are not in a screenshot, nor on parts that are still on their way.
+    ui.multiply_opacity(near * (1. - stage.away));
     let painter = ui.painter().clone();
     let project = |p: Vec3| sim.view.cam.project(p, rect.size()).map(|s| rect.min + s.to_vec2()).filter(|_| clip.is_none_or(|(n, d)| n.dot(p) <= d));
     let hovered = resp.hovered() && !resp.dragged();
@@ -253,7 +294,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
         for h in sim.held.iter().filter(|_| show_held > 0.) {
             let at = h.mouth(sim.view.cam.dir());
             let Some(pt) = project(at).filter(|p| rect.contains(*p)) else { continue };
-            let dim = if hidden(b, &sim.view.cam, at, clip) { 0.5 } else { 1. };
+            let dim = if behind(b, &sim.view.cam, at, clip, &user_hidden) { 0.5 } else { 1. };
             taken.push(Rect::from_center_size(pt, vec2(34., 34.)));
             badge(ui, t, pt, show_held * dim);
         }
@@ -330,7 +371,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
             }
         }
         if let Some((point, v)) = sim.sample {
-            let pin = pos2(free.center().x, free.bottom() - 12.);
+            let pin = pos2(free.center().x, foot - stage.legend - 14.);
             let text = format!("{name}  ·  {}", say(v));
             if widgets::Pill::new(&text).icon_right(icons::ARROW_UP_RIGHT).show_at(ui, pin, Align2::CENTER_CENTER).clicked() {
                 let case = sim.study.current.as_ref().map(|r| format!(" in the {} case", answers::lower(&answers::case_name(&r.case)))).unwrap_or_default();
@@ -346,7 +387,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
             && resp.clicked()
         {
             let (o, d) = sim.view.cam.ray((p - rect.min).to_pos2(), rect.size());
-            sim.probe = pick(b, o, d, clip);
+            sim.probe = pick(b, o, d, clip, &user_hidden);
             if let Some(slot) = sim.pick
                 && let Some((i, face)) = sim.probe
                 && !b.parts[i].reference
@@ -393,7 +434,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
         {
             let text = format!("{} · {} · {} mm²", part.face_name(face), f.surface, trim(f.area));
             let mut probe =
-                widgets::child(ui, Rect::from_center_size(pos2(free.center().x, at.free.bottom() - 32.), vec2((free.width() - 24.).min(390.), 42.)), "probe");
+                widgets::child(ui, Rect::from_center_size(pos2(free.center().x, foot - 21.), vec2((free.width() - 24.).min(390.), 42.)), "probe");
             probe.horizontal_centered(|ui| {
                 if ui.button("×").clicked() {
                     sim.probe = None;
@@ -409,9 +450,19 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, at: &Place, sim: &mut
         }
     }
     if legend_k > 0. {
-        legend(ui, t, sim, at.free, legend_k);
+        legend(ui, t, sim, stage.free.with_max_y(foot), legend_k);
     }
-    toolbar(ui, rect, at, sim, t, (lo, hi), &hint(sim), field_on && !heat);
+    // Over the colours, the mesh is the one solved.
+    let own = field_on && !heat;
+    stage.mesh = if own { !sim.hide_mesh } else { sim.wire };
+    if std::mem::take(&mut stage.press_mesh) {
+        if own { sim.hide_mesh = !sim.hide_mesh } else { sim.wire = !sim.wire }
+        ctx.request_repaint();
+    }
+    if std::mem::take(&mut stage.press_fit) {
+        sim.refit = true;
+        ctx.request_repaint();
+    }
 }
 
 /// The legend's height, with the controls for how it bends folded, and what those take.
@@ -438,42 +489,40 @@ fn ring(p: &egui::Painter, project: &impl Fn(Vec3) -> Option<Pos2>, eye: Vec3, h
 
 /// The part of the view a mark may be in: all of it but what the card and the legend cover.
 fn at_free(rect: Rect, free: Rect) -> Rect {
-    Rect::from_min_max(rect.min, pos2(free.right().max(rect.left()), free.bottom() + 12.))
+    Rect::from_min_max(pos2(free.left(), rect.top()), pos2(rect.right(), free.bottom()))
 }
 
-/// Point the camera: at the whole model at first and when what is shown changes, and at a place
-/// that was picked. It glides there; a hand on the view stops it.
+/// Point the camera: at the whole of what is shown when that changes, and at a place that was
+/// picked. It glides there; a hand on the view stops it.
 #[allow(clippy::too_many_arguments)]
-fn aim(ui: &Ui, sim: &mut Sim, resp: &egui::Response, (lo, hi): (Vec3, Vec3), size: egui::Vec2, free: Rect, below: bool, turned: bool) {
+fn aim(ui: &Ui, sim: &mut Sim, stage: &mut Stage<'_>, points: impl Fn(Vec3) -> Vec<Vec3>, size: egui::Vec2, room: Rect, below: bool, turned: bool) {
     let now = widgets::now(ui);
+    if !stage.live || (!sim.refit && sim.look.is_none()) {
+        return;
+    }
     let mut all = sim.view.cam;
-    if !sim.view.fitted || turned {
-        all = Camera { fov: 9., ..Camera::iso() };
+    if turned {
+        all = Camera { fov: all.fov, ..Camera::iso() };
         if below {
             all.pitch = -all.pitch;
         }
     }
     // (With little room, more of it for the marks.)
-    all.fit_in(lo, hi, size, free, if free.height() < 260. { 1.25 } else { 1.12 });
-    if !sim.view.fitted {
-        sim.view.cam = all;
-        sim.view.fitted = true;
-        sim.refit = false;
-        sim.look = None;
-        sim.tween = None;
-        return;
-    }
-    let glide = |sim: &mut Sim, to: Camera| {
+    let all = fit::add(stage.fits, Fit::new(points(all.dir()), &all, size, room, if room.height() < 260. { 0.08 } else { 0.03 }, 5.));
+    // The view goes where the page needs it: it is put back as Checks is left.
+    let glide = |sim: &mut Sim, stage: &mut Stage<'_>, to: Camera| {
         sim.view.stop_tween();
-        sim.tween = Some((now, sim.view.cam, to));
+        sim.steered = true;
+        *stage.glide = Some((sim.view.cam, to, now));
+        ui.ctx().request_repaint();
     };
     if std::mem::take(&mut sim.refit) {
-        glide(sim, all);
+        glide(sim, stage, all);
     }
     if let Some(near) = sim.look.take()
         && let Some(s) = sim.spots.get(sim.spot)
     {
-        let mut to = sim.tween.map_or(sim.view.cam, |t| t.2);
+        let mut to = stage.glide.map_or(sim.view.cam, |g| g.1);
         // Seen from its own side when it faces away.
         if s.normal.dot(to.dir()) < if near { 0.35 } else { 0.1 } {
             let d = (s.normal * 1.1 + to.dir() * 0.7).normalize_or(to.dir());
@@ -486,19 +535,7 @@ fn aim(ui: &Ui, sim: &mut Sim, resp: &egui::Response, (lo, hi): (Vec3, Vec3), si
             to.dist = all.dist * 0.42;
         }
         if to != sim.view.cam {
-            glide(sim, to);
-        }
-    }
-    if resp.dragged() || (resp.hovered() && ui.input(crate::viewer::gesturing)) {
-        sim.tween = None;
-    }
-    if let Some((since, from, to)) = sim.tween {
-        let k = widgets::elapsed(ui.ctx(), since) / GLIDE;
-        sim.view.cam = glide_at(&from, &to, k.min(1.));
-        if k >= 1. {
-            sim.tween = None;
-        } else {
-            ui.ctx().request_repaint();
+            glide(sim, stage, to);
         }
     }
 }
@@ -566,11 +603,11 @@ fn holds(b: &Build, c: &Case, part: &str) -> Vec<Hold> {
 }
 
 /// Whether the model is in front of a point, by more than the point's own feature is deep.
-fn hidden(b: &Build, cam: &Camera, at: Vec3, clip: Option<(Vec3, f32)>) -> bool {
+fn behind(b: &Build, cam: &Camera, at: Vec3, clip: Option<(Vec3, f32)>, hidden: &[&'static str]) -> bool {
     let dir = cam.dir();
     let size = b.parts.iter().map(|p| (p.hi - p.lo).length()).fold(0., f32::max);
     let from = at + dir * size * 3.;
-    b.parts.iter().any(|p| p.tris.iter().any(|t| intersection(*t, from, -dir, clip).is_some_and(|(d, ..)| d < size * 3. - size * 0.06)))
+    b.parts.iter().filter(|p| !hidden.contains(&p.name)).any(|p| p.tris.iter().any(|t| intersection(*t, from, -dir, clip).is_some_and(|(d, ..)| d < size * 3. - size * 0.06)))
 }
 
 /// Held here: a lock on a dark round.
@@ -594,7 +631,7 @@ fn callout(ui: &mut Ui, t: &Theme, at: Pos2, text: &str, k: f32, free: Rect, tak
         Rect::from_center_size(end + vec2(size.x / 2. * way, 0.), size)
     };
     let ways = [(1., -88.), (1., -44.), (-1., -88.), (1., 60.), (-1., -44.), (-1., 60.), (1., -150.), (-1., -150.)];
-    let room = Rect::from_min_max(free.min + vec2(8., 58.), free.max - vec2(8., 8.));
+    let room = Rect::from_min_max(free.min + vec2(8., deck::EDGE), free.max - vec2(8., 8.));
     let clear = |w: &(f32, f32)| {
         let r = place(*w);
         room.contains_rect(r) && !taken.iter().any(|t| t.intersects(r.expand(4.)))
@@ -625,7 +662,7 @@ fn callout(ui: &mut Ui, t: &Theme, at: Pos2, text: &str, k: f32, free: Rect, tak
     resp.on_hover_text("Go to it").clicked()
 }
 
-/// What the view is waiting for, beside the tools.
+/// What the view is waiting for.
 fn hint(sim: &Sim) -> Option<&'static str> {
     if sim.picking() {
         return Some("Click a face on the model");
@@ -643,7 +680,7 @@ fn legend(ui: &mut Ui, t: &Theme, sim: &mut Sim, free: Rect, k: f32) {
     let bends = matches!(kind, field::Kind::Stress | field::Kind::Hot | field::Kind::Holds | field::Kind::Welds);
     let more = widgets::anim(ui, id.with("bend"), bends || plays, 0.28);
     let size = vec2((free.width() - 28.).min(360.), LEGEND + CONTROLS * more);
-    let card = Rect::from_min_size(pos2(free.center().x - size.x / 2., free.bottom() - 14. - size.y + 12. * (1. - k)), size);
+    let card = Rect::from_min_size(pos2(free.center().x - size.x / 2., free.bottom() - size.y + 12. * (1. - k)), size);
     let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(card).id_salt("legend"));
     lui.multiply_opacity(k);
     let ui = &mut lui;
@@ -837,29 +874,13 @@ pub(crate) fn track(ui: &mut Ui, t: &Theme, r: Rect, id: &str, value: &mut f32, 
     drag.on_hover_text(format!("{percent:.0}%"))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn toolbar(ui: &mut Ui, rect: Rect, at: &Place, sim: &mut Sim, t: &Theme, bounds: (Vec3, Vec3), hint: &Option<&'static str>, field_on: bool) {
-    let top = rect.min + vec2(16., 16.);
-    // The same tools pill as the model view's. Over the colours, the mesh is the one solved.
-    let mesh = if field_on { !sim.hide_mesh } else { sim.wire };
-    let tools = [
-        Some((icons::GRID3_X3, mesh && !field_on, if mesh { "Hide mesh" } else { "Show mesh" })),
-        Some((icons::SCISSORS, sim.section.is_some(), if sim.section.is_some() { "Remove section" } else { "Section view" })),
-        Some((icons::MAXIMIZE, false, "Fit in view")),
-    ];
-    let (pill, clicked) = crate::model_view::tools_pill(ui, t, top, 0.0, &tools, "sim-tools");
-    match clicked {
-        Some(0) if field_on => sim.hide_mesh = !sim.hide_mesh,
-        Some(0) => sim.wire = !sim.wire,
-        Some(1) => sim.section = if sim.section.is_some() { None } else { Some(crate::model_view::Section::default()) },
-        Some(2) => sim.refit = true,
-        _ => {}
-    }
-    // What the view waits for, for as long as it does.
+/// Under the switch, at `y`: what the view waits for, for as long as it does.
+pub(super) fn waits(ui: &mut Ui, x: f32, y: f32, sim: &Sim, t: &Theme) {
+    let hint = hint(sim);
     let id = ui.scope_id().with("sim-hint");
     let last = ui.data_mut(|d| {
         if let Some(h) = hint {
-            d.insert_temp(id, *h);
+            d.insert_temp(id, h);
         }
         d.get_temp::<&'static str>(id)
     });
@@ -868,7 +889,8 @@ fn toolbar(ui: &mut Ui, rect: Rect, at: &Place, sim: &mut Sim, t: &Theme, bounds
     {
         let busy = said.ends_with('…');
         let g = widgets::galley(ui, said, sans(12.5, 560), alpha(t.text, k));
-        let r = Rect::from_min_size(pos2(pill.right() + 8. - 5. * (1. - k), pill.top()), vec2(g.size().x + if busy { 46. } else { 28. }, 34.));
+        let w = g.size().x + if busy { 46. } else { 28. };
+        let r = Rect::from_min_size(pos2(x - w / 2., y - 5. * (1. - k)), vec2(w, 34.));
         let p = ui.painter().clone();
         let sh: Vec<_> = t.shadow_sm().into_iter().map(|s| egui::Shadow { color: alpha(s.color, k), ..s }).collect();
         widgets::shadows(&p, r, widgets::cr(17.), &sh);
@@ -878,25 +900,12 @@ fn toolbar(ui: &mut Ui, rect: Rect, at: &Place, sim: &mut Sim, t: &Theme, bounds
         }
         widgets::put(&p, r.right_center() - vec2(14., 0.), Align2::RIGHT_CENTER, g);
     }
-    // The section card, centred under the toolbar as in the model view.
-    crate::model_view::section_overlay(ui, t, at.free, rect.top() + 16. + 34. + 10., &mut sim.section, &mut sim.section_last, bounds);
-    // The cube is beside the card, and under it when that is folded to its top line.
-    if at.free.width() < 330. {
-        return;
-    }
-    let corner = at.cube(rect);
-    if let Some(face) = view_cube(ui, &mut sim.view.cam, corner, t, &mut sim.cube_drag, &mut sim.tween) {
-        let mut to = sim.view.cam;
-        to.face(face);
-        sim.view.stop_tween();
-        sim.tween = Some((widgets::now(ui), sim.view.cam, to));
-    }
 }
 
-fn pick(b: &Build, o: Vec3, d: Vec3, clip: Option<(Vec3, f32)>) -> Option<(usize, u32)> {
+fn pick(b: &Build, o: Vec3, d: Vec3, clip: Option<(Vec3, f32)>, hidden: &[&'static str]) -> Option<(usize, u32)> {
     let mut best = None;
     let mut nearest = f32::INFINITY;
-    for (i, p) in b.parts.iter().enumerate() {
+    for (i, p) in b.parts.iter().enumerate().filter(|(_, p)| !hidden.contains(&p.name)) {
         for (tri, face) in p.tris.iter().zip(&p.tri_face) {
             if let Some((dist, _, _)) = intersection(*tri, o, d, clip)
                 && dist < nearest

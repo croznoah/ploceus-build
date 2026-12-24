@@ -509,6 +509,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         if k < 1.0 {
             ui.ctx().request_repaint();
         }
+        // (The Model tab has it beside its card.)
+        view.cam.shift = glam::Vec2::ZERO;
         let shift = -(rect.right() - free.right()) / 2.0 * k;
         view.cam.pan(shift, 0.0, rect.height());
         let o = RenderOpts { background: Some(t.viewer), dark: t.dark, edges: app.editor.edges, ..Default::default() };

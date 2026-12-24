@@ -56,6 +56,9 @@ pub struct PartPrint {
     pub how: How,
     /// The side down.
     pub side: String,
+    /// The side it is laid on for printing: `side`, unless nothing says how it prints and it lies
+    /// clearly better on another ([`laid`]).
+    pub lay: String,
     /// What it needs lying that way.
     pub analysis: Analysis,
     /// Each side's support area and islands, in [`SIDES`] order (for the digest and tests).
@@ -74,7 +77,7 @@ pub struct PartPrint {
 impl PartPrint {
     /// The rotation into print pose.
     pub fn rot(&self) -> Rot {
-        Rot::for_side(&self.side)
+        Rot::for_side(&self.lay)
     }
 }
 
@@ -326,7 +329,40 @@ pub(crate) fn part_print(pm: &PartModel, loads: &[LoadCase], seed: Option<&Mesh>
         mass::estimate(mp.volume, flat, (mp.area - flat).max(0.0), p.nozzle, p.layer, m.density, &r)
     });
     let along = if ps.is_empty() { Vec::new() } else { SIDES.iter().filter(|s| across(&ps, s) < 0.25).map(|s| s.to_string()).collect() };
-    Some(PartPrint { part: pm.name.clone(), opening: pm.opening(), how, side, analysis, sides, small_feet, strength, along, material, estimate })
+    let mut pp = PartPrint { part: pm.name.clone(), opening: pm.opening(), how, lay: side.clone(), side, analysis, sides, small_feet, strength, along, material, estimate };
+    let loaded = loads.iter().any(|c| c.supports.iter().any(|s| s.part == pm.name) || c.loads.iter().any(|l| l.part == pm.name));
+    if how == How::Modelled && !loaded && !holes_know_up(pm) {
+        pp.lay = laid(pm, key, &pp, &p);
+    }
+    Some(pp)
+}
+
+/// Whether the part has holes sized or pointed for the way it is modelled, which another side
+/// down would spoil (W0757, W0758).
+fn holes_know_up(pm: &PartModel) -> bool {
+    pm.features.iter().any(|f| [" fit on a d", " print teardrop", " print diamond", " print auto"].iter().any(|k| f.summary.contains(k)))
+}
+
+/// The side to lay a part on that nothing says how to print and that carries no load. A design
+/// drawn (or imported) as it goes together has nuts on their edges and bolts on their tips: such a
+/// part lies on the side `print: auto` would pick. One that prints well as modelled stays so.
+fn laid(pm: &PartModel, key: Key, pp: &PartPrint, p: &Printer) -> String {
+    let a = &pp.analysis;
+    let holds = |a: &Analysis| !small_foot(a) && crate::printer::fits(&a.size, &p.bed);
+    let sound = |a: &Analysis| a.issues.is_empty() && holds(a);
+    let cost = |a: &Analysis| (score(a, &[], &p.bed) * 10.0).round() / 10.0;
+    let mut ways: Vec<(String, Analysis)> = SIDES.iter().filter(|s| **s != pp.side).filter_map(|s| Some((s.to_string(), known(key, s)?))).collect();
+    if sound(a) {
+        // Nothing wrong with it: only a plate stood on its edge is laid flat.
+        if a.size[2] < 4.0 * a.size[0].min(a.size[1]) {
+            return pp.side.clone();
+        }
+        ways.retain(|(_, b)| sound(b) && b.contact > 2.5 * a.contact && b.size[2] < 0.5 * a.size[2]);
+    } else {
+        ways.extend(flat_of_its_own(pm, pp).and_then(|f| pose::on_face(pm, &f)).and_then(|s| Some((s.clone(), analysis(pm, &s, None)?))));
+        ways.retain(|(_, b)| holds(b) && cost(b) < cost(a) - 5.0);
+    }
+    ways.into_iter().min_by(|x, y| cost(&x.1).total_cmp(&cost(&y.1))).map_or(pp.side.clone(), |w| w.0)
 }
 
 /// The infill inside a printed part's walls; `None` for one that is solid (metal, 100% infill, or
@@ -472,6 +508,9 @@ fn note(pp: &PartPrint, p: &Printer) -> String {
         } else {
             t += &format!("; lying on its {side} side it needs {} mm² (`print: {side}`, or `print: auto` to pick)", r1(sup));
         }
+    }
+    if pp.lay != pp.side {
+        t += &format!("; on the bed and in a 3MF it is laid on its {} side (`print: -z` keeps it as modelled)", pose::plain(&pp.lay));
     }
     t
 }
@@ -759,8 +798,19 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         model.notes.push(crate::Note::new("N0602", format!("material: {}{more}{total} ({made}; no print time, that needs a slicer)", lines.join("; "))));
     }
     // Plates, when they take more than one.
-    let pps: Vec<PartPrint> = prints.into_iter().map(|x| x.1).collect();
-    let spots = layout::pack(&pps.iter().map(|x| [x.analysis.size[0], x.analysis.size[1]]).collect::<Vec<_>>(), [p.bed[0], p.bed[1]]);
+    let (at, pps): (Vec<usize>, Vec<PartPrint>) = prints.into_iter().unzip();
+    let outlines: Vec<Vec<[f64; 2]>> = pps
+        .iter()
+        .zip(&at)
+        .map(|(x, i)| {
+            let r = x.rot();
+            match meshes.get(*i).and_then(|m| m.as_ref()) {
+                Some(m) => layout::outline(m.positions.iter().map(|v| r.apply(*v)).map(|v| [v.x, v.y])),
+                None => layout::outline([[0.0, 0.0], [x.analysis.size[0], 0.0], [0.0, x.analysis.size[1]], [x.analysis.size[0], x.analysis.size[1]]]),
+            }
+        })
+        .collect();
+    let spots = layout::pack(&outlines, [p.bed[0], p.bed[1]]);
     let plates = spots.iter().map(|s| s.plate + 1).max().unwrap_or(0);
     if plates > 1 {
         let each: Vec<String> = (0..plates).map(|k| format!("plate {}: {}", k + 1, spots.iter().filter(|s| s.plate == k).map(|s| format!("`{}`", pps[s.item].part)).collect::<Vec<_>>().join(", "))).collect();
@@ -1462,6 +1512,8 @@ pub const DOC: &str = "\
 PRINTING (the design side; slicing and print time are the slicer's)
   part bracket print: -y { … }     // the side on the bed: +x -x +y -y +z -z, or flipped (+z)
   part bracket print: auto { … }   // picked: least support, load paths along the layers, bed contact
+  // Nothing said: judged as modelled (-z), but laid on the bed and in a 3MF on a side it prints
+  // clearly better on, unless it carries a load or has holes sized for the way it is modelled.
   printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG,
             infill: 15, walls: 2, filament: 1.75 mm }   // infill and walls: for strength, weight and heat; solid without
   Without `infill` a part is taken as solid. Slicers often print 15%: a loaded part is then much
@@ -1494,5 +1546,6 @@ EXPORT
   ploceus build d.weave --3mf out.3mf      // each part in its print pose, laid out on the bed, one file
                                          // per plate (out-plate2.3mf, …), material and colour per part
   --stl <dir> writes each part in its print pose too; --as-modelled keeps assembly positions.
+  Parts too long for the bed lie corner to corner on it, turned as far as they need.
   A part that is not one solid, or whose mesh is not closed and manifold, is not exported.
 ";

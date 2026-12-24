@@ -336,7 +336,13 @@ fn answer(group: Group, b: &Build, reads: &[Read]) -> Answer {
     };
     let failed = checks.iter().copied().find(|&i| b.checks[i].pass == Some(false));
     let said = |n: usize| {
-        let mut s: Vec<String> = checks.iter().filter(|&&i| b.checks[i].pass != Some(false)).take(n).map(|&i| sentence(&b.checks[i], &reads[i])).collect();
+        // (Two pairs of gears say the same thing: once is enough.)
+        let mut s: Vec<String> = vec![];
+        for x in checks.iter().filter(|&&i| b.checks[i].pass != Some(false)).map(|&i| sentence(&b.checks[i], &reads[i])) {
+            if s.len() < n && !s.contains(&x) {
+                s.push(x);
+            }
+        }
         for x in s.iter_mut().skip(1) {
             *x = lower(x);
         }
@@ -396,6 +402,7 @@ fn answer(group: Group, b: &Build, reads: &[Read]) -> Answer {
         title = match status {
             Status::Measured | Status::NotTested if group == Group::Size => "No size or weight limits yet".into(),
             Status::Error => checks.iter().find(|&&i| unanswered(&b.checks[i])).map(|&i| why_not(&b.checks[i])).unwrap_or_default(),
+            Status::NotTested if !checks.is_empty() && checks.iter().all(|&i| b.checks[i].look) => "How it looks is for you to judge".into(),
             Status::NotTested if !checks.is_empty() => format!("{}: not measured yet", group.name()),
             Status::NotTested => format!("{} is not tested", group.name()),
             _ if group == Group::Size => "Within the limits".into(),
@@ -406,9 +413,10 @@ fn answer(group: Group, b: &Build, reads: &[Read]) -> Answer {
     Answer { group, status, title, line, short, checks, warnings }
 }
 
-/// A check that could not be worked out, with the reason in its detail.
+/// A check that could not be worked out, with the reason in its detail. (A look is for eyes to
+/// judge: nothing went wrong with it.)
 fn unanswered(c: &Check) -> bool {
-    c.pass.is_none() && !c.detail.trim().is_empty()
+    c.pass.is_none() && !c.look && !c.detail.trim().is_empty()
 }
 
 /// The build stopped solving it to stay quick: asked again it goes on from what is solved.
@@ -1341,6 +1349,9 @@ fn softening(text: &str) -> Option<(String, Option<String>)> {
 /// One check as a sentence: what it measured, and against what.
 pub fn sentence(c: &Check, r: &Read) -> String {
     let Some(pass) = c.pass else {
+        if c.look {
+            return "How it looks is for you to judge".into();
+        }
         let name = measure(&c.text).map(runs::pretty).unwrap_or_else(|| c.text.clone());
         return if unanswered(c) { format!("{name}: {}", lower(&why_not(c))) } else { format!("{name}: not measured yet") };
     };
@@ -1576,7 +1587,7 @@ loadcase heavy_pull { load 12 N at hook.arm.top toward -z }
         assert_eq!(place("bracket.arm.side(+z)", "bracket"), "Top of the arm");
         assert_eq!(place("hook.tip", "hook"), "The tip");
         let b = Build::crashed(String::new());
-        let c = Check { text: "stress(hook) <= hook.material.yield / 2".into(), pass: Some(true), detail: "stress(hook) is 14.9 MPa at (2.5, 5, 13) in case main".into() };
+        let c = Check { text: "stress(hook) <= hook.material.yield / 2".into(), pass: Some(true), detail: "stress(hook) is 14.9 MPa at (2.5, 5, 13) in case main".into(), look: false };
         assert_eq!(sentence(&c, &read(&c, &b)), "Stress of 14.9 MPa, within its limit");
     }
 
