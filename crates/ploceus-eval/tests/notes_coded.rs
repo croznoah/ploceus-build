@@ -57,7 +57,11 @@ fn every_note_in_every_design_has_its_own_live_code() {
         // The digest shows each note with its own code.
         let d = ploceus_eval::digest(&m, &src, "x.weave");
         for n in &m.notes {
-            assert!(d.contains(&format!("note[{}] {}", n.code, n.text.lines().next().unwrap_or(""))), "{}: {n}", path.display());
+            let first = n.text.lines().next().unwrap_or("");
+            // (What it says of a second part just like the first is named with the first's.)
+            let part = first.split('`').nth(1).and_then(|p| p.split('.').next()).unwrap_or("");
+            let named = d.lines().filter(|l| l.starts_with(&format!("note[{}]", n.code))).filter_map(|l| l.split_once("(the same for ")).any(|(_, same)| same.contains(&format!("`{part}`")));
+            assert!(d.contains(&format!("note[{}] {first}", n.code)) || named, "{}: {n}", path.display());
         }
     }
     assert!(seen.len() >= 8, "the designs should cover many kinds of note, saw {seen:?}");

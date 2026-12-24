@@ -1,7 +1,7 @@
 # The desktop UI. Its own workspace, so it builds apart from the kernel and
 # language crates (own Cargo.lock and target dir). It links the kernel, language and
 # evaluator by path to open real `.weave` files; panels the kernel does not feed
-# yet (simulation, hardware, chat) still show dummy data.
+# yet (simulation, chat) still show dummy data.
 [workspace]
 # The browser process builds on its own: cargo build -p ploceus-browser.
 members = [".", "browser"]

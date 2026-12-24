@@ -43,6 +43,7 @@ pub mod material;
 mod sketch;
 mod text;
 mod validate;
+pub mod guide;
 pub mod hardware;
 pub mod motion;
 pub mod catalog;

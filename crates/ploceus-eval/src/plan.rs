@@ -123,6 +123,44 @@ impl Solid {
         Some(Solid { name: pm.name.clone(), bvh: Bvh::new(m), normals, samples, sample_tri, tri_feature, lo, hi, centre, axes, tri_shell, voids, endless: None })
     }
 
+    /// Whether some of its outside is within `gap` of another part.
+    pub(crate) fn touches(&self, o: &Solid, gap: f64) -> bool {
+        let g = v3(gap, gap, gap);
+        let (lo, hi) = (o.lo - g, o.hi + g);
+        if (0..3).any(|k| self.hi[k] < lo[k] || self.lo[k] > hi[k]) {
+            return false;
+        }
+        self.samples.iter().zip(&self.sample_tri).any(|(s, &t)| (0..3).all(|k| s[k] >= lo[k] && s[k] <= hi[k]) && o.bvh.first_hit_before(*s, self.normals[t], 1e-9, gap + 0.02).is_some())
+    }
+
+    /// Which way it lies against another part, if it is by faces that all look much the same way:
+    /// from it toward the other.
+    pub(crate) fn facing(&self, o: &Solid, gap: f64) -> Option<Vec3> {
+        let (mut sum, mut n) = (Vec3::ZERO, 0.0);
+        for (s, &t) in self.samples.iter().zip(&self.sample_tri) {
+            let d = self.normals[t];
+            if (0..3).all(|k| s[k] >= o.lo[k] - gap && s[k] <= o.hi[k] + gap) && o.bvh.first_hit_before(*s, d, 1e-9, gap + 0.02).is_some() {
+                let [a, b, c] = self.bvh.m.triangles[t].map(|i| self.bvh.m.positions[i as usize]);
+                let w = (b - a).cross(c - a).length();
+                sum += d * w;
+                n += w;
+            }
+        }
+        (n > 0.0 && sum.length() > 0.7 * n).then(|| sum.normalized())
+    }
+
+    /// Whether a ray meets its outside within `reach`, coming from where there is none of it.
+    pub(crate) fn walled(&self, o: Vec3, d: Vec3, reach: f64) -> bool {
+        self.bvh.first_hit_where(o, d, 1e-6, reach, |_| true).is_some_and(|(_, tri)| self.normals[tri].dot(d) < 0.0)
+    }
+
+    /// Up to `most` points spread over its outside, each with the way out of it.
+    pub(crate) fn outside(&self, most: usize) -> Vec<(Vec3, Vec3)> {
+        let n = self.sample_tri.len().min(self.samples.len());
+        let step = (n / most.max(1)).max(1);
+        (0..n).step_by(step).map(|i| (self.samples[i], self.normals[self.sample_tri[i]])).collect()
+    }
+
     /// Whether point `p` is inside one of its sealed hollows (a ray from it crosses that
     /// hollow's faces an odd number of times).
     pub(crate) fn sealed_around(&self, p: Vec3) -> bool {

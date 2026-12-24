@@ -1062,8 +1062,7 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
             let (x0, x1, h) = (rail - 16.0, rail + 3.0, 7.0);
             // (Past its corners the page shows, so that no line touches it.)
             rp.rect_filled(Rect::from_min_max(pos2(x0 - 1.0, my - h - 2.0), pos2(x1 + 1.0, my + h + 2.0)), 0.0, t.bg);
-            rp.rect_filled(Rect::from_min_max(pos2(x0, my - h), pos2(x1 - 6.0, my + h)), cr(3.5), t.accent);
-            rp.add(egui::Shape::convex_polygon(vec![pos2(x1 - 10.0, my - h), pos2(x1 - 6.0, my - h), pos2(x1, my), pos2(x1 - 6.0, my + h), pos2(x1 - 10.0, my + h)], t.accent, Stroke::NONE));
+            widgets::ruler_marker(&rp, pos2(x1, my), vec2(1.0, 0.0), t.accent);
         }
 
         for (i, r) in cards {

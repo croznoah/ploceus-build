@@ -18,6 +18,7 @@ use glam::{Vec3, vec3};
 use crate::data::ModelKind;
 
 /// One B-rep face: its Ploceus name and what the face cards show.
+#[derive(Clone)]
 pub struct Face {
     pub feature: String,
     pub role: String,
@@ -33,12 +34,14 @@ pub struct Face {
     pub radius: Option<f64>,
 }
 
+#[derive(Clone)]
 pub struct Feature {
     pub name: String,
     /// "" when built, else why not ("failed", "skipped: ...", "not built yet").
     pub status: String,
 }
 
+#[derive(Clone)]
 pub struct Part {
     pub name: &'static str,
     pub reference: bool,
@@ -161,6 +164,8 @@ pub struct Build {
     pub loads: Vec<LoadCase>,
     /// Retained for on-demand field solves, shared with the motion card.
     pub analysis: Option<Arc<ploceus_eval::Model>>,
+    /// The build itself, for the Assembly tab: its guide and what it exports.
+    pub model: Option<Arc<ploceus_eval::Model>>,
     /// Fingerprint of all sources read by this build for simulation history.
     pub revision: String,
     /// What there is to move by hand, and each closed loop solved over its motion: the motion
@@ -206,7 +211,7 @@ impl Build {
         }
     }
 
-    fn empty() -> Build {
+    pub(crate) fn empty() -> Build {
         Build {
             design: None,
             parts: vec![],
@@ -227,6 +232,7 @@ impl Build {
             strength: vec![],
             loads: vec![],
             analysis: None,
+            model: None,
             revision: String::new(),
             inputs: vec![],
             cycles: vec![],
@@ -319,7 +325,8 @@ pub fn build(src: &str, path: &Path) -> Build {
         loads: load_cases(&model),
         inputs: model.inputs.clone(),
         cycles: model.cycles.clone(),
-        analysis: (!model.loads.is_empty() || !model.heat.is_empty()).then_some(model),
+        analysis: (!model.loads.is_empty() || !model.heat.is_empty()).then(|| model.clone()),
+        model: Some(model),
         revision: revision.digest().to_string(),
     }
 }

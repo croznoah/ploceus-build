@@ -1,5 +1,5 @@
 //! Bought parts to look at: each built from its catalogue design, once, off the UI thread, and
-//! kept. The Hardware tab draws them with the small software rasteriser here, the 3D view puts
+//! kept. Cards and lists draw them with the small software rasteriser here, the 3D view puts
 //! them where the design does.
 
 use std::collections::HashMap;

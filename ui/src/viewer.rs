@@ -19,7 +19,7 @@ const SAMPLES: u32 = 4;
 const SLOT: u64 = 256;
 const SHADOW_TAPS: usize = 16;
 /// Uniform slots for per-part draws (offset, tint), after the shadow taps.
-const MAX_PARTS: usize = 48;
+const MAX_PARTS: usize = 512;
 /// Faces drawn again highlighted (a load's, what a check points at).
 const MAX_HIGHLIGHTS: usize = 6;
 /// Groups of faces lit together (what the parts menu shows, and what fades after it).
@@ -335,6 +335,36 @@ impl Camera {
         let half = (self.vfov(size.x / size.y) / 2.0).tan() * free.width().min(free.height()) / size.y;
         self.dist = (hi - lo).length() / 2.0 / half.atan().sin() * margin;
         self.shift = Self::shift_to(size, free);
+    }
+
+    /// Looking from `dir`.
+    pub fn from_dir(dir: Vec3) -> Self {
+        let d = dir.normalize_or(Self::iso().dir());
+        Self { yaw: d.y.atan2(d.x), pitch: d.z.clamp(-1.0, 1.0).asin().clamp(-1.55, 1.55), ..Self::iso() }
+    }
+
+    /// As near as these points fit the part `free` of a view `size` big, seen as it looks now, and
+    /// in the middle of it.
+    pub fn frame(&mut self, points: &[Vec3], size: egui::Vec2, free: egui::Rect) {
+        let (lo, hi) = points.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        if points.is_empty() || free.width() < 8.0 || free.height() < 8.0 {
+            return;
+        }
+        self.fit_in(lo, hi, size, free, 1.2);
+        let half = glam::vec2(free.width() / size.x, free.height() / size.y);
+        for _ in 0..8 {
+            let vp = self.view_proj(size.x / size.y);
+            let (a, b) = points.iter().fold((glam::Vec2::MAX, glam::Vec2::MIN), |(a, b), p| {
+                let n = vp.project_point3(*p).truncate();
+                (a.min(n), b.max(n))
+            });
+            let off = (a + b) / 2.0 - self.shift;
+            self.pan(-off.x * size.x / 2.0, off.y * size.y / 2.0, size.y);
+            let k = ((b - a) / 2.0 / half).max_element();
+            self.dist *= k.clamp(0.2, 5.0);
+        }
+        // (A small thing by itself does not fill the view.)
+        self.dist = self.dist.max(40.0);
     }
 
     /// The `shift` that puts the target in the middle of `free`.
@@ -1320,6 +1350,11 @@ const DAMPING: f32 = 0.09;
 const COAST: f32 = 3.0;
 
 impl View {
+    /// One whose camera is set by who shows it.
+    pub fn aimed(backdrop: bool) -> Self {
+        Self { fitted: true, backdrop, ..Default::default() }
+    }
+
     /// Not coasting on from a drag.
     pub fn still(&self) -> bool {
         self.inertia == Default::default()
@@ -1513,9 +1548,9 @@ fn outline(p: &ModelPart) -> Vec<Vec3> {
 
 /// A thumbnail's camera and size in pixels, for a design with these outermost points: its longer
 /// side is `size_pt` points, and [`THUMB_PAD`] is left around it.
-fn frame_thumb(points: &[Vec3], size_pt: f32, ppp: f32) -> (Camera, [u32; 2]) {
+fn frame_thumb(points: &[Vec3], from: Camera, size_pt: f32, ppp: f32) -> (Camera, [u32; 2]) {
     let (lo, hi) = points.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
-    let mut cam = Camera::iso();
+    let mut cam = from;
     cam.fit(lo, hi, 1.0, 1.0);
     let ext = |cam: &Camera| {
         let vp = cam.view_proj(1.0);
@@ -1559,11 +1594,21 @@ impl Renderer {
         self.thumbnail_of(rs, kind, theme, size_pt, ppp, None)
     }
 
+    /// The same of some parts of a design, in the view of `cam`, all that they have in `points`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn thumbnail_from(&mut self, rs: &egui_wgpu::RenderState, kind: ModelKind, theme: Color32, points: &[Vec3], cam: Camera, size_pt: f32, ppp: f32, shadow: f32, o: RenderOpts) -> (Target, egui::Vec2) {
+        let (cam, [w_px, h_px]) = frame_thumb(if points.is_empty() { &[Vec3::ZERO, Vec3::ONE] } else { points }, cam, size_pt, ppp);
+        let mut target = None;
+        let o = RenderOpts { shadow: Some((5.4 * ppp * shadow, 7.0 * ppp * shadow)), opaque_refs: true, ..o };
+        self.render(rs, &mut target, [w_px, h_px], kind, theme, &cam, &o);
+        (target.unwrap(), egui::vec2(w_px as f32, h_px as f32) / ppp - egui::Vec2::splat(2.0 * THUMB_PAD))
+    }
+
     /// A thumbnail of one part (the parts list), or of the whole design.
     pub fn thumbnail_of(&mut self, rs: &egui_wgpu::RenderState, kind: ModelKind, theme: Color32, size_pt: f32, ppp: f32, solo: Option<&str>) -> (Target, egui::Vec2) {
         // (What is drawn below: one part, or all but the references.)
         let points: Vec<Vec3> = self.model(&rs.device, kind, theme).parts.iter().filter(|p| solo.map_or(!p.reference, |n| p.name == n)).flat_map(|p| p.outline.iter().copied()).collect();
-        let (cam, [w_px, h_px]) = frame_thumb(if points.is_empty() { &[Vec3::ZERO, Vec3::ONE] } else { &points }, size_pt, ppp);
+        let (cam, [w_px, h_px]) = frame_thumb(if points.is_empty() { &[Vec3::ZERO, Vec3::ONE] } else { &points }, Camera::iso(), size_pt, ppp);
         let mut target = None;
         // Reference parts (a downtube, a motor) stay out of thumbnails.
         let parts = &self.models[&(kind, u32::from_be_bytes(theme.to_array()))].parts;
@@ -1604,7 +1649,7 @@ mod tests {
     fn thumbnails_fit_the_outline() {
         let boxed = |x: f32, y: f32, z: f32| (0..8).map(|i| vec3(if i & 1 == 0 { 0.0 } else { x }, if i & 2 == 0 { 0.0 } else { y }, if i & 4 == 0 { 0.0 } else { z })).collect::<Vec<_>>();
         for (points, tall) in [(boxed(6.0, 6.0, 120.0), true), (boxed(200.0, 200.0, 2.0), false), (boxed(300.0, 5.0, 5.0), false), (boxed(20.0, 20.0, 20.0), true)] {
-            let (cam, [w, h]) = frame_thumb(&points, 64.0, 2.0);
+            let (cam, [w, h]) = frame_thumb(&points, Camera::iso(), 64.0, 2.0);
             assert_eq!(w.max(h), 168, "the longer side: 64 pt and the pad at 2x");
             assert_eq!(h >= w, tall, "{w}x{h}");
             let vp = cam.view_proj(w as f32 / h as f32);

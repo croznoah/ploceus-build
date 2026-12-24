@@ -937,7 +937,7 @@ fn badge(ui: &Ui, p: &Painter, id: Id, on: bool, c: Pos2, color: Color32) {
 
 // ---------------------------------------------------------------- choices
 
-fn popup_frame(t: &Theme) -> egui::Frame {
+pub(crate) fn popup_frame(t: &Theme) -> egui::Frame {
     egui::Frame::NONE.fill(t.surface).stroke(Stroke::new(1., t.line2)).inner_margin(6).corner_radius(13.).shadow(t.shadow()[0])
 }
 
@@ -1387,3 +1387,21 @@ pub fn page_radius(ctx: &egui::Context) -> f32 {
     let (w, p) = window_frame(ctx);
     if w == p { 0.0 } else { WINDOW_RADIUS }
 }
+
+/// The marker on a ruler: a tag with a point, its tip at `tip`, pointing along `to` (right, or
+/// down). Its size is `MARKER` along and across.
+pub fn ruler_marker(p: &egui::Painter, tip: Pos2, to: Vec2, c: Color32) {
+    let (long, h, r) = (MARKER.x, MARKER.y / 2.0, 3.5);
+    let side = vec2(-to.y, to.x);
+    let at = |back: f32, across: f32| tip - to * back + side * across;
+    let mut l = vec![at(6.0, -h), at(0.0, 0.0), at(6.0, h)];
+    for (s, turn) in [(1.0, 0.0f32), (-1.0, 1.0)] {
+        for k in 0..=6 {
+            let a = (turn + if turn > 0.0 { -1.0 } else { 1.0 } * k as f32 / 6.0) * std::f32::consts::FRAC_PI_2;
+            l.push(at(long - r + r * a.sin(), s * (h - r + r * a.cos())));
+        }
+    }
+    p.add(egui::Shape::convex_polygon(l, c, Stroke::NONE));
+}
+
+pub const MARKER: Vec2 = vec2(19.0, 14.0);

@@ -111,6 +111,8 @@ pub struct App {
     pub rename: Option<crate::rename::RenameState>,
     /// A bought part looked at closely.
     pub details: Option<crate::hardware::detail::Detail>,
+    /// What is open over the Assembly tab.
+    pub assemble: Option<crate::assemble::dialog::Dialog>,
     /// The page behind an open modal, blurred (`::backdrop { backdrop-filter: blur(6px) }`).
     page_blur: crate::backdrop::PageBlur,
     pub toast: Option<Toast>,
@@ -172,6 +174,7 @@ impl App {
             tutorial: None,
             rename: None,
             details: None,
+            assemble: None,
             page_blur: Default::default(),
             toast: None,
             renderer: None,
@@ -279,7 +282,7 @@ impl App {
                 if let Some(tab) = s.strip_prefix("panel-") {
                     e.tab = match tab {
                         "motion" => "motion",
-                        "hardware" => "hardware",
+                        "assembly" => "assembly",
                         "simulation" => "simulation",
                         "browser" => "browser",
                         "files" | "code" => "code",
@@ -879,9 +882,9 @@ impl App {
                 let m = if self.theme(ctx).dark { ThemeMode::Light } else { ThemeMode::Dark };
                 self.navigate(ctx, Nav::Theme(m));
             }
-            // `tab:hardware`: switch the stage tab once the opened files have built.
+            // `tab:assembly`: switch the stage tab once the opened files have built.
             "tab" => {
-                if let Some(t) = ["model", "motion", "code", "hardware", "simulation", "history", "browser"].into_iter().find(|t| *t == arg) {
+                if let Some(t) = ["model", "motion", "code", "assembly", "simulation", "history", "browser"].into_iter().find(|t| *t == arg) {
                     self.editor.tab = t;
                 }
             }
@@ -1211,7 +1214,7 @@ impl eframe::App for App {
 
         // A modal's backdrop: the page just painted, blurred (only when it changed).
         // (The tour has a plain shadow, no blur.)
-        if self.settings.is_some() || self.rename.is_some() || self.props_window.is_some() || self.details.is_some() {
+        if self.settings.is_some() || self.rename.is_some() || self.props_window.is_some() || self.details.is_some() || self.assemble.is_some() {
             if let (Some(rs), Some(r)) = (&self.rs, &self.renderer) {
                 self.page_blur.update(ctx, rs, &r.blur, root_layer);
             }
@@ -1237,6 +1240,9 @@ impl eframe::App for App {
         }
         if self.details.is_some() {
             crate::hardware::detail::show(self, ctx);
+        }
+        if self.assemble.is_some() {
+            crate::assemble::dialog::show(self, ctx);
         }
         if let Some(st) = &mut self.rename {
             match crate::rename::show(ctx, st, &t) {

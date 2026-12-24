@@ -30,6 +30,21 @@ pub struct Job {
 }
 
 impl Job {
+    /// Write files on a thread of their own.
+    pub fn start(ctx: &egui::Context, write: impl FnOnce() -> Result<String, String> + Send + 'static) -> Job {
+        let (tx, rx) = mpsc::channel();
+        let c = ctx.clone();
+        std::thread::Builder::new()
+            .name("ploceus-export".into())
+            .spawn(move || {
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(write)).unwrap_or_else(|_| Err("the exporter crashed".into()));
+                let _ = tx.send(r);
+                c.request_repaint();
+            })
+            .expect("spawn export thread");
+        Job { rx }
+    }
+
     pub fn poll(&self) -> Option<Result<String, String>> {
         match self.rx.try_recv() {
             Ok(r) => Some(r),
@@ -41,17 +56,7 @@ impl Job {
 
 /// Start exporting `src` (the design at `path`) as `format` (one of [`FORMATS`]).
 pub fn start(ctx: &egui::Context, format: &'static str, src: String, path: PathBuf) -> Job {
-    let (tx, rx) = mpsc::channel();
-    let c = ctx.clone();
-    std::thread::Builder::new()
-        .name("ploceus-export".into())
-        .spawn(move || {
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(format, &src, &path))).unwrap_or_else(|_| Err("the exporter crashed".into()));
-            let _ = tx.send(r);
-            c.request_repaint();
-        })
-        .expect("spawn export thread");
-    Job { rx }
+    Job::start(ctx, move || run(format, &src, &path))
 }
 
 /// What a design's files are called: its title (as the app shows it), else its name, else what

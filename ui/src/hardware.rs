@@ -1,20 +1,20 @@
-//! Hardware stage tab: a card per bought thing of the design (its `hardware` lines, and its
-//! reference parts from the catalogue), with its picture and name. A click opens it (`detail`):
+//! What the design buys (its `hardware` lines, and its reference parts from the catalogue), as the
+//! parts menu and the Assembly tab show it: a picture and a name each. A click opens it (`detail`):
 //! its sizes, where it goes, what the build found, and the thing itself to turn and measure.
 //! The pictures are the catalogue's own designs, built and drawn off the UI thread (`shelf`).
 
 use std::collections::HashMap;
 use std::sync::{Arc, mpsc};
 
-use egui::{Align2, Color32, ColorImage, CursorIcon, Rect, Sense, Stroke, StrokeKind, TextureHandle, TextureId, TextureOptions, Ui, Vec2, pos2, vec2};
+use egui::{Color32, ColorImage, Rect, TextureHandle, TextureId, TextureOptions, Ui, Vec2, pos2, vec2};
 use glam::{Mat3, Vec3, vec3};
 
 use crate::app::App;
 use crate::data::ModelKind;
 use crate::icons;
-use crate::theme::{Theme, sans};
+use crate::theme::Theme;
 use crate::viewer::FieldSurface;
-use crate::widgets::{self, cr, theme};
+use crate::widgets;
 
 pub mod detail;
 pub mod shelf;
@@ -112,11 +112,6 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
     }
 }
 
-/// Whether the design buys anything.
-pub fn has_rows(kind: ModelKind) -> bool {
-    crate::real::get(kind).is_some_and(|b| !b.hardware.is_empty())
-}
-
 // ---------------------------------------------------------------- in the 3D view
 
 /// The design's bought parts as last put together for the 3D view.
@@ -201,7 +196,7 @@ fn locate(app: &mut App, line: usize) {
 
 // ---------------------------------------------------------------- rows
 
-/// A bought thing of the design, as the cards, the parts menu and its details show it.
+/// A bought thing of the design, as the Assembly tab, the parts menu and its details show it.
 #[derive(Clone)]
 pub struct Row {
     /// Which `hardware` line it is.
@@ -210,6 +205,16 @@ pub struct Row {
     pub key: &'static str,
     pub words: String,
     pub name: String,
+    /// The name without its size, and the size: "Hex head bolt" and "M4 × 70 mm".
+    pub short: String,
+    pub spec: String,
+    /// Screw, nut, motor, …
+    pub kind: String,
+    /// The nuts its line's screws need, which no line buys.
+    pub nut: bool,
+    /// Every line that buys the same, and the reference parts that stand for them (`bought`).
+    pub lines: Vec<usize>,
+    pub parts: Vec<&'static str>,
     pub qty: u32,
     design: Option<String>,
     look: Vec<(String, String)>,
@@ -238,11 +243,19 @@ pub fn rows(b: &crate::real::Build) -> Vec<Row> {
             let l = &h.line;
             let n = nth.entry(&l.words).or_default();
             *n += 1;
+            let name = l.title.clone().unwrap_or_else(|| crate::model_view::pretty(&l.words));
+            let (short, spec) = name_and_size(&name);
             Row {
                 line: i,
                 key: crate::real::intern(&format!("hardware:{}:{n}", l.words)),
                 words: l.words.clone(),
-                name: l.title.clone().unwrap_or_else(|| crate::model_view::pretty(&l.words)),
+                name,
+                short,
+                spec,
+                kind: l.kind.clone(),
+                nut: false,
+                lines: vec![i],
+                parts: l.part.iter().map(|p| crate::real::intern(p)).collect(),
                 qty: l.count,
                 design: l.design.clone(),
                 look: l.look.clone(),
@@ -260,81 +273,80 @@ pub fn rows(b: &crate::real::Build) -> Vec<Row> {
         .collect()
 }
 
-// ---------------------------------------------------------------- the cards
-
-const GAP: f32 = 16.0;
-const TITLE: f32 = 50.0;
-
-pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
-    let t = theme(ui.ctx());
-    let build = app.current().map(|p| p.model).and_then(crate::real::get);
-    let rows = build.as_ref().map(|b| rows(b)).unwrap_or_default();
-    ui.painter().rect_filled(rect, 0.0, t.bg1);
-    let pad = (ui.ctx().content_rect().width() * 0.03).clamp(16.0, 36.0);
-    let section_w = rect.width().min(1240.0);
-    let left = rect.center().x - section_w / 2.0 + pad;
-    let inner_w = section_w - pad * 2.0;
-    let mut c = widgets::child(ui, rect, "hardware");
-    c.style_mut().spacing.scroll.bar_outer_margin = 3.0;
-    // grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap 16px
-    let cols = (((inner_w + GAP) / (220f32.min(inner_w) + GAP)).floor() as usize).max(1);
-    let w = (inner_w - GAP * (cols - 1) as f32) / cols as f32;
-    let h = (w * 0.68).round() + TITLE;
-    let mut open = None;
-    egui::ScrollArea::vertical().id_salt("hardware-scroll").auto_shrink([false, false]).show_viewport(&mut c, |ui, _| {
-        let top = ui.max_rect().top() + pad.min(24.0);
-        let avail = ui.available_width();
-        if rows.is_empty() {
-            let msg = if build.is_some() { "This design uses no hardware." } else { "The design has not built yet." };
-            widgets::text(ui, ui.painter(), pos2(left, top + 14.0), Align2::LEFT_CENTER, msg, sans(13.0, 400), t.muted);
+/// What there is to buy: the lines that buy the same thing as one, and the nuts that go with
+/// screws and have no line.
+pub fn bought(b: &crate::real::Build) -> Vec<Row> {
+    let mut out: Vec<Row> = vec![];
+    let mut add = |r: Row| match out.iter_mut().find(|o| o.name == r.name) {
+        Some(o) => {
+            o.qty += r.qty;
+            o.lines.extend(r.lines);
+            o.parts.extend(r.parts);
+            o.problems.extend(r.problems);
         }
-        for (i, row) in rows.iter().enumerate() {
-            let card = Rect::from_min_size(pos2(left + (i % cols) as f32 * (w + GAP), top + (i / cols) as f32 * (h + GAP)), vec2(w, h));
-            // What is open comes out of its card, and goes back to it.
-            let out = app.details.as_mut().filter(|d| d.is(row)).map(|d| d.home(card, picture_rect(card))).is_some();
-            if !out && ui.is_rect_visible(card.expand(12.0)) && card_ui(ui, &mut app.editor.hardware, card, row, &t) {
-                open = Some((row.clone(), card));
+        None => out.push(r),
+    };
+    for (r, h) in rows(b).into_iter().zip(&b.hardware) {
+        let nuts = h.line.nuts.as_ref().map(|(design, at)| {
+            let d = h.line.dims.iter().find(|d| d.0 == "diameter").map_or(String::new(), |d| format!("M{}", crate::assemble::plan::num(d.1)));
+            Row {
+                key: crate::real::intern(&format!("nut:{d}")),
+                words: format!("{d} nut"),
+                name: format!("Nut {d}"),
+                short: "Nut".into(),
+                spec: d,
+                kind: "nut".into(),
+                nut: true,
+                parts: vec![],
+                part: None,
+                qty: at.len() as u32,
+                design: Some(design.clone()),
+                look: vec![],
+                dims: vec![],
+                note: None,
+                assumed: false,
+                found: None,
+                source: None,
+                problems: vec![],
+                placed: false,
+                ..r.clone()
             }
-        }
-        let lines = rows.len().div_ceil(cols) as f32;
-        ui.allocate_exact_size(vec2(avail, top + lines * (h + GAP) - GAP + pad - ui.max_rect().top()), Sense::hover());
-    });
-    if let Some((row, card)) = open {
-        detail::open(app, ui.ctx(), row, card, picture_rect(card));
+        });
+        add(r);
+        nuts.into_iter().for_each(&mut add);
     }
+    out
 }
 
-fn picture_rect(card: Rect) -> Rect {
-    card.with_max_y(card.bottom() - TITLE)
-}
-
-/// A card: what it looks like and what it is called. True when clicked.
-fn card_ui(ui: &mut Ui, st: &mut HardwareState, card: Rect, row: &Row, t: &Theme) -> bool {
-    let id = ui.scope_id().with(("hw-card", row.key));
-    let resp = ui.interact(card, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-    let hv = widgets::anim(ui, id.with("hover"), resp.hovered(), 0.22);
-    let down = widgets::anim(ui, id.with("press"), resp.is_pointer_button_down_on(), 0.16);
-    widgets::scaled(ui, card.center(), 1.0 + 0.012 * hv - 0.03 * down, |ui| {
-        let p = ui.painter().clone();
-        widgets::shadows(&p, card, cr(16.0), &t.shadow_sm());
-        p.rect_filled(card, cr(16.0), t.surface);
-        let r = picture_rect(card);
-        let pic = st.picture(ui.ctx(), row, r.size(), 1.0, Color32::TRANSPARENT);
-        p.rect_filled(r, egui::CornerRadius { nw: 16, ne: 16, sw: 0, se: 0 }, t.tile);
-        paint_picture(ui, pic, r, t);
-        let g = widgets::galley_elide(ui, &row.name, sans(14.5, 600), t.text, card.width() - 32.0);
-        let cut = g.elided;
-        widgets::put(&p, pos2(card.left() + 16.0, card.bottom() - TITLE / 2.0), Align2::LEFT_CENTER, g);
-        p.rect_stroke(card, cr(16.0), Stroke::new(1.0, widgets::lerp_color(t.line, t.line2, hv)), StrokeKind::Inside);
-        if cut {
-            resp.clone().on_hover_text(&row.name);
-        }
-    });
-    resp.clicked()
+/// A thing's title in two: "Hex head bolt, part threaded M4x70" is a "Hex head bolt" of
+/// "M4 × 70 mm, part threaded".
+fn name_and_size(title: &str) -> (String, String) {
+    let words: Vec<&str> = title.split_whitespace().collect();
+    let sized = |w: &str| w == "mm" || w.chars().any(|c| c.is_ascii_digit());
+    let mut from = words.len();
+    while from > 1 && sized(words[from - 1]) {
+        from -= 1;
+    }
+    let mut size = words[from..].to_vec();
+    // (The motor N20 N20-HPCB is an N20-HPCB.)
+    if size.len() > 1 && size[size.len() - 1].starts_with(size[size.len() - 2]) {
+        size.remove(size.len() - 2);
+    }
+    let size = size
+        .iter()
+        .map(|w| match w.strip_prefix('M').and_then(|r| r.split_once('x')) {
+            Some((d, l)) if d.parse::<f64>().is_ok() && l.parse::<f64>().is_ok() => format!("M{d} × {l} mm"),
+            _ => w.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let name = words[..from].join(" ");
+    let (name, more) = name.split_once(',').map_or((name.as_str(), ""), |(a, b)| (a, b.trim()));
+    (name.to_string(), [size.as_str(), more].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(", "))
 }
 
 /// A picture in `r`, or what stands for it.
-fn paint_picture(ui: &Ui, pic: Picture, r: Rect, t: &Theme) {
+pub(crate) fn paint_picture(ui: &Ui, pic: Picture, r: Rect, t: &Theme) {
     let p = ui.painter();
     match pic {
         Picture::Ready(tex) => {
@@ -349,6 +361,20 @@ fn paint_picture(ui: &Ui, pic: Picture, r: Rect, t: &Theme) {
 mod tests {
     use super::*;
     use ploceus_eval::catalog::{self, Item};
+
+    #[test]
+    fn a_title_is_a_name_and_a_size() {
+        for (title, name, size) in [
+            ("Hex head bolt, part threaded M4x70", "Hex head bolt", "M4 × 70 mm, part threaded"),
+            ("Micro metal gear motor, N20 N20-HPCB", "Micro metal gear motor", "N20-HPCB"),
+            ("Nylon insert lock nut M4", "Nylon insert lock nut", "M4"),
+            ("Safety eye 6 mm", "Safety eye", "6 mm"),
+            ("Rubber feet", "Rubber feet", ""),
+            ("608", "608", ""),
+        ] {
+            assert_eq!(name_and_size(title), (name.to_string(), size.to_string()));
+        }
+    }
 
     #[test]
     fn a_model_is_coloured_by_what_it_is_made_of() {
