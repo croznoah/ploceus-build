@@ -10,6 +10,7 @@ import asyncio
 import io
 import json
 import os
+import shlex
 import sys
 import tempfile
 import unittest
@@ -475,8 +476,7 @@ class EnvTest(unittest.TestCase):
 
 # A CLI that speaks JSON-RPC: answers by method from ANSWERS (a list of lines to send; "$id" is
 # the request's), and writes what it gets to a log.
-FAKE_CLI = """#!{python}
-import json, sys
+FAKE_CLI = """import json, sys
 ANSWERS = json.loads({answers!r})
 if sys.argv[1:] == ["--version"]:
     print("9.9.9"); sys.exit()
@@ -504,7 +504,9 @@ class CliTest(unittest.IsolatedAsyncioTestCase):
 
     def agent(self, module, cls, answers):
         exe, self.log = self.dir / "cli", self.dir / "log"
-        exe.write_text(FAKE_CLI.format(python=sys.executable, answers=json.dumps(answers), log=str(self.log)))
+        # (Started by the shell: a `#!` line can't name a Python whose path has a space, as the app's has.)
+        (self.dir / "cli.py").write_text(FAKE_CLI.format(answers=json.dumps(answers), log=str(self.log)))
+        exe.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(self.dir / "cli.py"))} "$@"\n')
         exe.chmod(0o755)
         p = patch.object(module, "cli", return_value=str(exe))
         p.start()

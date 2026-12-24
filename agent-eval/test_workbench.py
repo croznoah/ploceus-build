@@ -171,13 +171,19 @@ ploceus render design.weave a.png --view iso --max-dim 672x476 --then b.png --vi
         self.assertIn("it was running: echo started; sleep 5", txt)
         self.assertIn("started", txt)
 
-    @unittest.skipUnless(wb.bash() and os.name != "nt", "requires POSIX")
+    @unittest.skipUnless(wb.bash() and os.name != "nt" and wb.shutil.which("cc"), "requires POSIX and a C compiler")
     def test_a_command_out_of_time_gets_a_last_word(self):
         old = wb.WALL_LIMIT
         wb.WALL_LIMIT = 1
         try:
-            # Something called `ploceus`, its output through a pipe.
-            out = self.b.shell({"command": "printf '%s\\n' '#!/bin/bash' 'trap \"echo last word; exit\" TERM; while :; do sleep 0.05; done' > ploceus; chmod +x ploceus; ./ploceus build d.weave | cat"})
+            # Something called `ploceus`, its output through a pipe. (A program, not a script:
+            # macOS knows a running script by its interpreter's name, not its own.)
+            src = self.s.mirror / "said.c"
+            src.write_text('#include <signal.h>\n#include <unistd.h>\n'
+                           'void end(int s) { write(1, "last word\\n", 10); _exit(0); }\n'
+                           'int main(void) { signal(SIGTERM, end); for (;;) pause(); }\n')
+            subprocess.run(["cc", "-o", str(src.with_name("ploceus")), str(src)], check=True)
+            out = self.b.shell({"command": "./ploceus build d.weave | cat"})
         finally:
             wb.WALL_LIMIT = old
         self.assertRegex(out[0]["text"], r"(?m)^last word$")
