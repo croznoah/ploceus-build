@@ -84,7 +84,8 @@ Welds (one line for each pair that is welded; the build finds the corner between
                                                it), and aluminium's soft metal beside it
   check weld_fatigue(arm, cycles: 1000000) >= 1    the load comes and goes that often
   Both parts of a material that welds: S235, S355, 1018, 1045, 4140, galvanised; stainless 304, 316,
-  430; aluminium 6061, 6082, 6063, 5052, 3003. Welded parts are solved as one piece in `assembly_` checks.
+  430; aluminium 6061, 6082, 6063, 5052, 3003. Welded parts are solved as one piece in
+  `assembly_` checks and where they ring or shake (`natural_frequency`, `shake_` …), whichever is held.
 
 Material to spare (an answer of up to about 6 s):
   check spare_material(bracket) <= 0.3         the share that carries next to nothing under all its

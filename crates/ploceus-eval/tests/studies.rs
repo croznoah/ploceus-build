@@ -374,6 +374,28 @@ fn an_answer_is_kept_for_the_next_command() {
     assert_eq!(again, first);
 }
 
+/// Welded parts ring and shake as the one piece they are, whichever of them is held: just as one
+/// part of the same shape does.
+#[test]
+fn a_welded_part_shakes_with_what_it_is_welded_to() {
+    let ask = |p: &str| format!("check natural_frequency({p}) >= 40 Hz\ncheck shake_distance({p}, at: 50 Hz, by: 2 gee) <= 1 mm\ncheck shake_safety({p}, at: 50 Hz, by: 2 gee) >= 2\n");
+    let (plate, post, foot) = ("box(120, 80, h: 6) at {x: 0, y: 0, z: 0}", "box(40, 6, h: 150) at {x: 0, y: 0, z: 6}", "box(30, 80, h: 10) at {x: 75, y: 0, z: 0}");
+    let one = built(&format!("part all material S235 {{ plate = {plate}\npost = add {post}\nfoot = add {foot} }}\nfixed all.foot.bottom\nload 300 g on all.post.top\n{}", ask("all")));
+    let src = format!("part post material S235 {{ p = {post} }}\npart plate material S235 {{ p = {plate} }}\npart foot material S235 {{ p = {foot} }}\nweld post to plate fillet 4 mm\nweld plate to foot butt\nfixed foot.p.bottom\nload 300 g on post.p.top\n");
+    let three = built(&format!("{src}{}{}", ask("post"), ask("foot")));
+    for (k, n) in ["natural_frequency", "shake_distance", "shake_safety"].iter().enumerate() {
+        for from in [0, 3] {
+            // (The most stress is at the foot of the post, a sharp corner, where the mesh has a say.)
+            near(value(&three.checks[from + k]), value(check(&one, n)), if k == 2 { 0.12 } else { 0.02 }, n);
+        }
+    }
+    let said = &three.checks[0].detail;
+    assert!(said.contains("one piece with `plate` and `foot`, welded to it") && said.contains("with 300 g at"), "{said}");
+    // With no weld nothing holds it, as before.
+    let loose = built(&format!("{}{}", src.replace("weld post to plate fillet 4 mm\n", ""), ask("post")));
+    assert!(loose.checks[0].pass.is_none() && loose.checks[0].detail.contains("nothing holds `post`"), "{}", loose.checks[0].detail);
+}
+
 /// What a material of the design's own bears, and how large a bead is, is in no solve: an answer kept
 /// from before either changed is not the answer now.
 #[test]

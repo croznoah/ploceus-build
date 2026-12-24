@@ -1,0 +1,16 @@
+[
+ {"id": "i03-hose-reducer", "kind": "easy", "steps": ["Adapter from my shop vac hose (outside 38 mm, slides into the adapter) to the sander port (outside 27 mm, the adapter goes over it). Slightly tapered so it grips."]},
+ {"id": "i06-tpu-feet", "kind": "medium", "steps": ["TPU vibration feet for my 3D printer, it weighs 12 kg and stands on 4 of them. They push onto the 2020 extrusion frame from below. I'd like them to give about 1-2 mm under the weight."]},
+ {"id": "i08-motor-mount", "kind": "medium", "steps": ["Mount for a NEMA 17 stepper on a 2020 extrusion with a belt tensioner: the motor slides 8 mm along the belt and is locked with two screws. Belt pull is 40 N. The motor gets to 60 degrees, so pick a material that survives."]},
+ {"id": "i11-camera-dolly", "kind": "hard", "steps": ["Motorised table dolly for a phone: three wheels, steerable so it drives in a circle, driven by a small N20 gear motor on one wheel, 18650 battery inside, power switch. Phone stands upright in a holder on top."]},
+ {"id": "i13-pcb-stack", "kind": "hard", "steps": ["Housing for a stack of two boards, 100 x 60 mm each, M3 holes 4 mm from the corners, 25 mm apart. The lower one has a DC jack and RJ45 on a short side, the upper one a 50 x 30 mm display that shows through the lid. 5 W total, sits in a cupboard at 35 degrees. DIN rail clip on the back. Split the design into sensible files."]},
+ {"id": "i14-marble-machine", "kind": "hard", "steps": ["A desktop marble machine: a hand crank lifts 16 mm steel marbles with a wheel to the top, they roll down a zigzag track and collect at the bottom to go round again. Everything printed, bed 256 x 256."]},
+ {"id": "j01-coaster", "kind": "easy", "steps": ["Set of round coasters with a hexagon pattern, 95 mm, with a rim so drips stay on it."]},
+ {"id": "j02-switch-guard", "kind": "easy", "steps": ["Cover that goes over a rocker light switch so my toddler cannot flip it, switch plate is 80 x 80 mm. I should still be able to reach it from the top."]},
+ {"id": "j03-alu-heatsink", "kind": "medium", "steps": ["Aluminium heatsink for a 15 W LED, 60 x 60 mm base, as tall as it needs to be, no fan, room is 30 degrees and the LED should stay under 80. Four M3 holes at 50 mm spacing."]},
+ {"id": "j04-tray-sheet", "kind": "medium", "steps": ["Drip tray folded from 1.5 mm stainless sheet, 300 x 200, 25 mm high, open corners are fine if I can weld them. One corner needs a 10 mm drain hole. DXF for the laser please."]},
+ {"id": "j05-fox-mask", "kind": "medium", "steps": ["A fox mask for a 9 year old, light, with holes at the sides for an elastic band."]},
+ {"id": "j06-hinge-steel", "kind": "hard", "steps": ["Strike plate and heavy strap hinge for a garden gate, 45 kg, 1.1 m wide. From steel plate, cut and welded, pin 12 mm. It has to last outside."]},
+ {"id": "j07-bearing-block", "kind": "hard", "steps": ["Bearing block for a 608 bearing, milled from aluminium, two M5 screws from below into a plate. The bearing should be a light press fit. I need the drawing with the fits for the shop.", "The shop says they charge per setup. Can it be made in fewer?"]},
+ {"id": "j08-drone-camera-mount", "kind": "hard", "steps": ["Vibration-proof mount for an action camera (150 g, 71 x 50 x 34 mm) under a drone. The motors shake it at 90 to 200 Hz. Print it in whatever makes sense."]}
+]

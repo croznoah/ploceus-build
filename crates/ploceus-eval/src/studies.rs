@@ -148,6 +148,29 @@ impl<'a> Shop<'a> {
             _ => Ok(held),
         }
     }
+    /// [`Shop::cases`] of a part and all that is welded to it: any of them may be the one held.
+    pub fn cases_of_piece(&self, part: &str, named: Option<&str>) -> Res<Vec<&'a LoadCase>> {
+        let piece = self.piece(part);
+        piece.iter().find_map(|p| self.cases(p, named, false).ok()).map_or_else(|| self.cases(part, named, false), |_| {
+            Ok(self.loads.iter().filter(|c| named.is_none_or(|n| c.name == n)).filter(|c| c.supports.iter().any(|s| piece.contains(&s.part.as_str()))).collect())
+        })
+    }
+    /// A part, and the parts welded to it, straight or through others.
+    pub fn piece<'n>(&'n self, part: &'n str) -> Vec<&'n str> {
+        let mut out = vec![part];
+        let mut i = 0;
+        while i < out.len() {
+            for w in self.welds {
+                for (a, b) in [(&w.names.0, &w.names.1), (&w.names.1, &w.names.0)] {
+                    if a == out[i] && !out.contains(&b.as_str()) {
+                        out.push(b);
+                    }
+                }
+            }
+            i += 1;
+        }
+        out
+    }
     /// The nut the design's hardware lines put on a screw's axis: how far along the screw its
     /// near face is, and the part it lies against.
     fn nut_on(&self, head: Vec3, way: Vec3, d: f64) -> Option<(f64, usize)> {
@@ -182,6 +205,75 @@ impl<'a> Shop<'a> {
         let mat = (self.mat)(pm)?;
         let s = fea::setting(pm, case, &mat, tets, fine, plain, budget)?;
         Ok((mat, s))
+    }
+}
+
+/// Parts welded to each other as the one part they are to whatever shakes them, under the name of
+/// the one asked about: held where any of them is, with the loads of them all.
+struct Piece {
+    part: PartModel,
+    case: LoadCase,
+    mat: SimMat,
+    }
+
+impl Piece {
+    /// `None`: nothing is welded to it.
+    fn of(shop: &Shop, part: &str, case: &str) -> Res<Option<Piece>> {
+        let names = shop.piece(part);
+        if names.len() < 2 {
+            return Ok(None);
+        }
+        // (Each face says whose it is, to be found again in the whole.)
+        const OF: char = '\u{1}';
+        let mut whole: Option<ploceus_kernel::Body> = None;
+        let mut faces: Vec<Vec<ploceus_kernel::Tag>> = Vec::new();
+        for (k, n) in names.iter().enumerate() {
+            let mut b = shop.part(n)?.body.clone().expect("it has a body");
+            for f in b.faces.iter_mut() {
+                f.tag.feature = format!("{k}{OF}{}", f.tag.feature);
+            }
+            faces.push(b.faces.iter().map(|f| f.tag.clone()).collect());
+            whole = Some(match whole {
+                None => b,
+                Some(a) => ploceus_kernel::boolean::union_apart(&a, &b).map_err(|e| format!("`{n}` could not be joined to what it is welded to, to shake them as one piece: {e}"))?,
+            });
+        }
+        let whole = whole.expect("there are two at least");
+        let now = |k: usize, f: usize| -> Vec<usize> {
+            let was = &faces[k][f];
+            whole.faces.iter().enumerate().filter(|(_, f)| f.tag == *was).map(|(i, _)| i).collect()
+        };
+        // (The solver takes the mesh's triangles on these faces, not the patch's own.)
+        let patch = |k: usize, p: &crate::loads::FacePatch| {
+            let mut all: Vec<usize> = p.face_of.clone();
+            all.sort_unstable();
+            all.dedup();
+            crate::loads::FacePatch { face_of: all.into_iter().flat_map(|f| now(k, f)).collect(), ..p.clone() }
+        };
+        let member = |n: &str| names.iter().position(|m| *m == n);
+        let mut case = shop.case(case)?.clone();
+        case.supports = case.supports.iter().filter_map(|s| member(&s.part).map(|k| crate::loads::Support { part: part.into(), faces: patch(k, &s.faces), ..s.clone() })).collect();
+        case.loads = case.loads.iter().filter_map(|l| member(&l.part).map(|k| crate::loads::Load { part: part.into(), faces: l.faces.as_ref().map(|f| patch(k, f)), ..l.clone() })).collect();
+        if let Some(g) = &mut case.gravity {
+            for p in &mut g.parts {
+                if member(&p.0).is_some() {
+                    p.0 = part.into();
+                }
+            }
+        }
+        // (Metals that weld to each other are as stiff and heavy as each other; the weakest is judged.)
+        let mut mat = (shop.mat)(shop.part(part)?)?;
+        for n in &names[1..] {
+            let m = (shop.mat)(shop.part(n)?)?;
+            if m.m.yield_xy < mat.m.yield_xy {
+                mat = m;
+            }
+        }
+        let part = PartModel { body: Some(whole), measured: Default::default(), ..shop.part(part)?.clone() };
+        Ok(Some(Piece { part, case, mat }))
+    }
+    fn shop(&self) -> Shop<'_> {
+        Shop { parts: std::slice::from_ref(&self.part), loads: std::slice::from_ref(&self.case), hardware: &[], welds: &[], mat: Box::new(|_| Ok(self.mat.clone())) }
     }
 }
 
@@ -242,6 +334,9 @@ pub fn vibration(model: &Model, part: &str, case: &str, at: Option<f64>, fine: b
 }
 
 pub(crate) fn ring(shop: &Shop, part: &str, case: &str, at: Option<f64>, fine: bool) -> Res<Vibration> {
+    if let Some(p) = Piece::of(shop, part, case)? {
+        return ring(&p.shop(), part, case, at, fine);
+    }
     let r = match rung(shop, part, case, at.unwrap_or(0.0), fine, For::Itself) {
         Err(e) if fine && !crate::kept::is_told(&e) => return ring(shop, part, case, at, false).map(|v| Vibration { quick: true, ..v }).map_err(|_| e),
         r => r?,
@@ -438,6 +533,9 @@ pub fn shaking(model: &Model, part: &str, case: &str, by: &Shaking, fine: bool) 
 
 pub(crate) fn shake(shop: &Shop, part: &str, case: &str, by: &Shaking, fine: bool) -> Res<Arc<Shaken>> {
     static KEPT: Kept<Res<Arc<Shaken>>> = Kept::new(16);
+    if let Some(p) = Piece::of(shop, part, case)? {
+        return shake(&p.shop(), part, case, by, fine);
+    }
     let case = shop.case(case)?;
     let time = budget(fine, 8.0);
     // How it swings, on a plain mesh; and the stress of that, on one that has its rounds.

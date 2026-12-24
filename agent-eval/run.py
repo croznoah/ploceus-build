@@ -12,7 +12,7 @@ own HOME and config dir, no MCP servers, no user settings, and Bash limited to `
     python3 agent-eval/run.py --label v1 --repeat 2 --tasks bracket,edit
 
 Token: put the output of `claude setup-token` in ~/.config/ploceus-eval/oauth-token (chmod 600),
-or export CLAUDE_CODE_OAUTH_TOKEN. The script never prints it.
+or export PLOCEUS_EVAL_TOKEN or CLAUDE_CODE_OAUTH_TOKEN. The script never prints it.
 """
 
 import argparse
@@ -57,7 +57,8 @@ def claude_bin() -> str:
 
 
 def token() -> str:
-    t = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")
+    # (A name of its own in a cloud environment, so the session there does not sign in with it.)
+    t = os.environ.get("PLOCEUS_EVAL_TOKEN") or os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")
     p = Path(os.path.expanduser("~/.config/ploceus-eval/oauth-token"))
     if not t and p.exists():
         t = p.read_text().strip()

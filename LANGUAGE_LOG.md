@@ -34,6 +34,7 @@ Status: **done** = built, tried and working · **planned** = not written yet
 | What a part is made of, and how (materials) | `part arm material al6061 made: machined { … }`, `grain: x` for wood, `include "arm.step" material al6061` | Weight, strength and heat need to know it, and `made:` checks that a shop can make it | done |
 | A material of your own (materials) | `material my_alloy from al6061 { yield: 310 MPa }` | Only the built-in table could be named | done |
 | Welds (materials) | `weld arm to base fillet 5 mm`, `weld a to b butt checked`, `check weld_safety(arm) >= 1.5` | Welded parts could only be glued together in a check | done |
+| Shaking welded parts (before round 9) | `weld rib to base fillet 5 mm` then `check shake_safety(rib, by: truck) >= 2`, with only `base` held | "Nothing holds `rib`": a weld did not count | done |
 | How exact a part has to be (materials) | `datum A arm.base.bottom`, `tolerance arm.bore H7`, `tolerance arm.holes position 0.2 to A`, `finish arm.base.top Ra 1.6` | A shop could not be told | done |
 | A range of speeds (materials) | `check shake_distance(arm, at: 2000 rpm..4000 rpm, by: 0.2 mm) <= 0.5 mm` | Shaking could not be checked | done |
 

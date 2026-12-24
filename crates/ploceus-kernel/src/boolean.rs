@@ -160,6 +160,16 @@ fn run_on(a: &Body, b: &Body, op: BoolOp, shells: bool) -> Result<Body, KernelEr
     }
 }
 
+/// The union of two solids with their flush faces left apart, so that each face of the result is
+/// (a piece of) one face of one of them: for what has to know whose a face was.
+pub fn union_apart(a: &Body, b: &Body) -> Result<Body, KernelError> {
+    run_mended(BoolOp::Union, || {
+        let mut f = Fuse::new(a, b, Some(BoolOp::Union))?;
+        (f.shells, f.apart) = (true, true);
+        Ok(f)
+    })
+}
+
 /// `a` with its faces split where the plane through `origin` square to `normal` crosses
 /// them: the same solid, with new edges along the plane (an imprint). Each face then lies on
 /// one side of the plane. Used to give a piecewise map (a bend's straight and curved parts) a
@@ -1114,6 +1124,8 @@ struct Fuse {
     touching: Vec<(Surface, Surface)>,
     /// Keep every piece of the first body and none of the second (`split_by_plane`).
     imprint: bool,
+    /// Faces that end up flush stay apart, each under its own name (`boolean_apart`).
+    apart: bool,
     /// Solids of the result touching only along a line or at a point are kept as separate
     /// shells (`split_contacts`), not refused.
     shells: bool,
@@ -1222,7 +1234,7 @@ impl Fuse {
             same_domain: vec![Vec::new(); nf],
             surfaces: [a.surfaces.to_vec(), b.surfaces.to_vec()],
             touching: Vec::new(),
-            imprint: false,
+            imprint: false, apart: false,
             shells: false,
             mending: false,
             debug,
@@ -1388,7 +1400,7 @@ impl Fuse {
             }
         }
         if prof { eprintln!("  zero_thickness {:?}", clock.elapsed()); }
-        let kept = if self.imprint { kept } else { self.merge_coplanar(kept, &pieces)? };
+        let kept = if self.imprint || self.apart { kept } else { self.merge_coplanar(kept, &pieces)? };
         let kept = merge_collinear(kept, &mut pieces, &self.faces, &self.pool);
         if prof { eprintln!("  merges {:?}", clock.elapsed()); }
         let body = self.build(&kept, &pieces);

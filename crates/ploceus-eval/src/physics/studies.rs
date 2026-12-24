@@ -159,6 +159,14 @@ impl Asked<'_, '_> {
         (self.shop.mat)(pm).ok().and_then(|m| Some(format!("; {} {}{}", m.name, m.lies, crate::sim::mat::inside_note(pm, &m).map(|n| format!("; assumes {n}"))?))).unwrap_or_default()
     }
 
+    /// What it shakes as one piece with.
+    fn piece(&self) -> String {
+        match &self.shop.piece(self.part)[1..] {
+            [] => String::new(),
+            with => format!("; one piece with {}, welded to it", with.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(" and ")),
+        }
+    }
+
     // ---- How it rings
 
     fn rings(&self) -> Res<Found> {
@@ -167,7 +175,8 @@ impl Asked<'_, '_> {
             (_, None) => None,
             (_, Some(e)) => Some(self.speed(e)?),
         };
-        let cases = self.shop.cases(self.part, self.case, false)?;
+        let cases = self.shop.cases_of_piece(self.part, self.case)?;
+        let piece = self.piece();
         self.worst(&cases, true, |c| {
             self.asks(c, Ask::Rings(at.as_ref().map(|a| a.0)));
             let v = studies::ring(self.shop, self.part, &c.name, at.as_ref().map(|a| a.0), self.fine)?;
@@ -186,7 +195,7 @@ impl Asked<'_, '_> {
                 (_, true) => "; time ran out before the next ones",
                 _ => "",
             };
-            let tier = format!(" [its slowest ways to ring: {} Hz; {} quadratic tets{short}]{}", all.join(", "), v.result.mesh.tets.len(), self.inside());
+            let tier = format!(" [its slowest ways to ring: {} Hz; {} quadratic tets{short}{piece}]{}", all.join(", "), v.result.mesh.tets.len(), self.inside());
             // (One it did not get to may be nearer.)
             if let Some((hz, said)) = at.as_ref().filter(|a| v.result.cut && v.result.modes.last().is_some_and(|m| m.hz < a.0)) {
                 return Err(format!("How it rings of `{}` did not finish within its budget: it rings at {} Hz, and the ones near {said} ({} Hz) were not reached; {}", self.part, all.join(", "), g(*hz), crate::sim::fea::LONGER));
@@ -290,10 +299,11 @@ impl Asked<'_, '_> {
 
     fn shakes(&self) -> Res<Found> {
         let (by, said) = self.shaking()?;
-        let mut cases = self.shop.cases(self.part, self.case, false)?;
+        let mut cases = self.shop.cases_of_piece(self.part, self.case)?;
+        let (piece, all) = (self.piece(), self.shop.piece(self.part));
         // (Its loads shake it: a case with none says nothing of that, unless no case has any.)
         if matches!(by.by, ShakenBy::Loads(_)) && self.case.is_none() {
-            let some: Vec<&LoadCase> = cases.iter().copied().filter(|c| c.loads.iter().any(|l| l.part == self.part && !l.weight)).collect();
+            let some: Vec<&LoadCase> = cases.iter().copied().filter(|c| c.loads.iter().any(|l| all.contains(&l.part.as_str()) && !l.weight)).collect();
             if !some.is_empty() {
                 cases = some;
             }
@@ -313,7 +323,7 @@ impl Asked<'_, '_> {
             let near = r.rings.iter().copied().min_by(|a, b| (a / r.hz - 1.0).abs().total_cmp(&(b / r.hz - 1.0).abs())).unwrap_or(0.0);
             let what = if ride { format!("{said}{way}, judged at 3× its mean as such shaking is; it goes to and fro {} times a second", g(r.hz)) } else { format!("{said}{way}; worst at {} Hz, and it rings at {} Hz", g(r.hz), g(near)) };
             let with = if r.carried.is_empty() { String::new() } else { format!(", with {} on it", r.carried.iter().map(|(w, kg)| format!("{} g at `{w}`", g(1000.0 * kg))).collect::<Vec<_>>().join(" and ")) };
-            let tier = format!(" [{} ways of ringing, {}% damping{}; {} quadratic tets]{}{}", r.rings.len(), trim(100.0 * r.damping), if by.damping.is_none() { format!(" (assumed for {}; `damping: 0.03` to say)", r.material) } else { String::new() }, r.swing.mesh.tets.len(), r.skipped.iter().map(|s| format!("; {s}")).collect::<String>(), self.inside());
+            let tier = format!(" [{} ways of ringing, {}% damping{}; {} quadratic tets{piece}]{}{}", r.rings.len(), trim(100.0 * r.damping), if by.damping.is_none() { format!(" (assumed for {}; `damping: 0.03` to say)", r.material) } else { String::new() }, r.swing.mesh.tets.len(), r.skipped.iter().map(|s| format!("; {s}")).collect::<String>(), self.inside());
             let ask = || Ask::Shakes(by.clone());
             // (Close to where it rings, being stiffer helps far more than being thicker does.)
             let ease = || {
