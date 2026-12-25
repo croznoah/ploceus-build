@@ -1,0 +1,148 @@
+design cherry_pitter "Lever pitter for 6 cherries: slide-out cup tray, pit bin, stainless pins, spring return"
+
+// Cherries
+param cherry = 28 in 22..28          // largest cherry it takes
+param pitch  = 33 in 32..34          // between cups
+param pit_hole = 13 in 12..14        // a pit drops through, a 20 mm cherry does not
+// Drive
+param stroke = 41 in 38..42
+param reach  = 64 in 60..70          // pivot to pin head
+param handle = 176 in 160..180       // pivot to grip: the leverage is handle / reach
+param play   = 0.4 in 0.3..0.6       // sliding gap each side
+
+// Heights
+let rail  = 34                       // tray stands here
+let deck0 = rail + 31                // underside of deck, clear of the biggest cherry
+let deck1 = deck0 + 8
+let up    = stroke                   // drawn at rest: head up
+let hold0 = deck1 + 2 + up           // retainer plate
+let body0 = hold0 + 7
+let body1 = body0 + 14
+let cross = body1 + 21.5             // cross bolt
+let pz    = cross - stroke/2         // lever pivot, level with the cross bolt at mid stroke
+let py    = reach
+let th    = asin(stroke / 2 / reach) // lever tilt at rest
+let ceil  = deck1 + 33 + up          // spring seat in the head's ears
+let ear1  = ceil + 16
+
+// Plan
+let cups  = [for i in [-1, 0, 1], j in [-1, 1]: {x: i*pitch, y: j*pitch/2}]
+let posts = [{x: -66, y: 22}, {x: 66, y: -22}]
+let bolts = [{x: -68, y: -22}, {x: -68, y: 66}, {x: 68, y: 22}, {x: 68, y: 66}]
+let clamps = corners(92, 32)
+let front = -114
+let ly(u, v) = py - u*cos(th) + v*sin(th)      // lever: u from pivot to grip, v up from its middle
+let lz(u, v) = pz + u*sin(th) + v*cos(th)
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+part base material PETG color "#f3f1ec" {
+  floor = box(122, 194, h: 3) at {x: 0, y: front + 97, z: 0}
+  low   = add box(13, 194, h: rail - 3) at [{x: -54.5, y: front + 97, z: 3}, {x: 54.5, y: front + 97, z: 3}]
+  guide = add box(6.5, 194, h: 6) at [{x: -57.75, y: front + 97, z: rail}, {x: 57.75, y: front + 97, z: rail}]
+  walls = add box(6.5, 118, h: deck0 - rail) at [{x: -57.75, y: 21, z: rail}, {x: 57.75, y: 21, z: rail}]
+  back  = add box(120, 5, h: deck0) at {x: 0, y: 39.5, z: 0}
+  piers = add box(19, 25, h: deck0) at [for s in [-1, 1], y in [-22, 22, 66]: {x: s*69.5, y: y, z: 0}]
+  soft  = fillet piers.side(+x).edges 1.5
+  heads = cut hex(af: 13.4, h: 5.4) at [for p in posts: {x: p.x, y: p.y, z: deck0 - 5.4}]
+  taps  = cut hole(M4 tap, depth: 20) at [for p in bolts: {x: p.x, y: p.y, z: deck0}] along -z
+  // the tray rides over these and drops behind them: it is then under the pins
+  click = add cylinder(d: 3, h: 6.5) at [{x: -54.5, y: -36.3, z: rail - 0.7}, {x: 48, y: -36.3, z: rail - 0.7}] along +x
+}
+
+part tray material PETG color "#c9302c" {
+  body = rounded_box(108.2, 69, h: 14, r: 3) at {x: 0, y: 0, z: rail}
+  tab  = add rounded_box(54, 22, h: 6, r: 5) at {x: 0, y: -42, z: rail + 4}
+  drop = cut cylinder(d: pit_hole, h: 20) at [for c in cups: {x: c.x, y: c.y, z: rail - 1}]
+  cone1 = cut cone(pit_hole, cherry + 1.5, h: (cherry + 1.5 - pit_hole)/2) at [for c in cups: {x: c.x, y: c.y, z: rail + 2}]
+  cup  = cut cylinder(d: cherry + 1.5, h: 14) at [for c in cups: {x: c.x, y: c.y, z: rail + 2 + (cherry + 1.5 - pit_hole)/2}]
+  lead = chamfer body.bottom.edges 1.2
+}
+
+part bin material PETG color "#f3f1ec" {
+  body  = rounded_box(95, 149, h: 28, r: 4) at {x: 0, y: front + 75, z: 3}
+  room  = cut pocket(inset: 2, depth: 26, r: 3) on body.top
+  pull  = add rounded_box(50, 16, h: 4, r: 5) at {x: 0, y: front - 5, z: 27}
+  clear = cut box(91, 6, h: 26) at {x: 0, y: front + 5.5, z: 5}
+}
+
+part deck material PETG color "#f3f1ec" {
+  plate = rounded_box(158, 118, h: 8, r: 6) at {x: 0, y: 21, z: deck0}
+  cheeks = add polygon([44, deck1], [80, deck1], [py + 11, pz], [py + 11, pz + 11, r: 10], [py - 11, pz + 11, r: 10], [py - 11, pz], h: 10) at [{x: -29, y: 0, z: 0}, {x: 19, y: 0, z: 0}] along +x
+  web   = add box(40, 5, h: pz - deck1 - 14) at {x: 0, y: py + 8, z: deck1}
+  strip = cut cylinder(d: 7.4, h: 10) at [for c in cups: {x: c.x, y: c.y, z: deck0 - 1}]
+  post  = cut cylinder(d: 8.2, h: 10) at [for p in posts: {x: p.x, y: p.y, z: deck0 - 1}]
+  pivot = cut cylinder(d: 8.4, h: 60) at {x: -30, y: py, z: pz} along +x
+  screws = cut hole(M4 clearance) on plate.top at bolts through
+  soft  = fillet plate.top.edges 1.5
+}
+
+part head material PETG color "#c9302c" {
+  body  = rounded_box(104, 50, h: 14, r: 6) at {x: 0, y: 0, z: body0}
+  arms  = add box(24, 22, h: 14) at [{x: -55, y: 22, z: body0}, {x: 55, y: -22, z: body0}]
+  ears  = add cylinder(d: 22, h: ear1 - body0) at [for p in posts: {x: p.x, y: p.y, z: body0}]
+  lugs  = add polygon([-11, body1 - 1], [11, body1 - 1], [11, cross + 11, r: 10], [-11, cross + 11, r: 10], h: 10) at [{x: -29, y: 0, z: 0}, {x: 19, y: 0, z: 0}] along +x
+  wells = cut cylinder(d: 15.4, h: ceil - body0 + 1) at [for p in posts: {x: p.x, y: p.y, z: body0 - 1}]
+  guide = cut cylinder(d: 8.4, h: 30) at [for p in posts: {x: p.x, y: p.y, z: ceil - 2}]
+  bore  = cut cylinder(d: 8.4, h: 60) at {x: -30, y: 0, z: cross} along +x
+  seats = cut cylinder(d: 10.6, h: 3.1) at [for c in cups: {x: c.x, y: c.y, z: body0 - 1}]
+  screws = cut hole(M4 clearance) on body.top at clamps through 14
+}
+
+part retainer material PETG color "#c9302c" {
+  plate = rounded_box(104, 50, h: 7, r: 6) at {x: 0, y: 0, z: hold0}
+  bores = cut cylinder(d: 6.2, h: 10) at [for c in cups: {x: c.x, y: c.y, z: hold0 - 1}]
+  taps  = cut hole(M4 tap, depth: 6.2) on plate.top at clamps
+}
+
+part lever material PETG color "#c9302c" {
+  arms  = stroke([ly(0, 0), lz(0, 0)], [ly(handle, 0), lz(handle, 0)], w: 22, h: 10, round: true) at [{x: -40, y: 0, z: 0}, {x: 30, y: 0, z: 0}] along +x
+  brace = add stroke([ly(100, -4), lz(100, -4)], [ly(114, -4), lz(114, -4)], w: 14, h: 62) at {x: -31, y: 0, z: 0} along +x
+  grip  = add stroke([ly(handle - 7, 0), lz(handle - 7, 0)], [ly(handle + 7, 0), lz(handle + 7, 0)], w: 22, h: 112, round: true) at {x: -56, y: 0, z: 0} along +x
+  pivot = cut cylinder(d: 8.4, h: 90) at {x: -45, y: py, z: pz} along +x
+  slots = cut stroke([ly(reach - 0.6, 0), lz(reach - 0.6, 0)], [ly(reach/cos(th) + 0.6, 0), lz(reach/cos(th) + 0.6, 0)], w: 8.5, h: 90, round: true) at {x: -45, y: 0, z: 0} along +x
+  soft  = fillet edges(grip.side(start), grip) 4
+}
+
+// Bought, stainless A2 / A4
+for i, c in cups {
+  part pin[i] reference color "#b8bcc2" { p = std.clevis_pin("6", l: 55) at {x: c.x, y: c.y, z: body0} }
+  part fruit[i] reference soft color "#7a0f22" { ball = sphere(d: 25) at {x: c.x, y: c.y, z: rail + 2 + 12.5*sqrt(2) - pit_hole/2} }
+}
+for i, p in posts {
+  part post[i] reference color "#b8bcc2" {
+    bolt = std.hex_head_bolt("M8", l: 110) at {x: p.x, y: p.y, z: deck0} along -z
+    wash = add tube(od: 16, id: 8, h: 1.6) at {x: p.x, y: p.y, z: ear1}
+    nut  = add hex(af: 13, h: 8) at {x: p.x, y: p.y, z: ear1 + 1.6}
+  }
+  part coil[i] reference soft color "#8d939b" { s = tube(od: 13.7, id: 11.2, h: ceil - deck1) at {x: p.x, y: p.y, z: deck1} }
+}
+for i, q in [[py, pz], [0, cross]] {
+  part axle[i] reference color "#b8bcc2" {
+    bolt  = std.hex_head_bolt("M8", l: 100) at {x: -42, y: q[1], z: q[2]} along -x
+    wash  = add tube(od: 16, id: 8, h: 1.6) at [{x: -42, y: q[1], z: q[2]}, {x: 40.4, y: q[1], z: q[2]}] along +x
+    nut   = add hex(af: 13, h: 8) at {x: 42, y: q[1], z: q[2]} along +x
+  }
+}
+hardware M4x25 socket x4 at deck.screws "deck to base, A2"
+hardware M4x20 socket x4 at head.screws "pin retainer, A2"
+hardware "M8 nylon insert lock nut, A2" x4
+hardware "M8 washer, A2" x6
+hardware "Stainless compression spring 1.25 x 13.7 x 90.5 mm, 0.875 N/mm" x2
+hardware "stick-on rubber foot" x4
+
+assembly {
+  lever hinge -x at {y: py, z: pz} range [-2*th, 0] "press the handle"
+  head  slide +z
+  axle[2] hinge +x at {y: 0, z: cross} on head
+  axle[2] slide [0, -cos(th), sin(th)] on lever
+  retainer with head
+  for i in 1..6 { pin[i] with head; fruit[i] with tray }
+  tray slide -y range [0, 78] "load and empty"
+  bin  slide -y range [0, 160] "empty the pits"
+}
+
+check single_solid(base, tray, bin, deck, head, retainer, lever)
+check fits_bed(base, deck, lever, bed: size(220, 220, 250))
+check min_wall(tray, bin, head, deck, lever) >= 1.6
+check gap(tray, deck) >= 2

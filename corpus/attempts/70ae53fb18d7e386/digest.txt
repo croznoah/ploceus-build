@@ -1,0 +1,134 @@
+s the camera level, gym-plate counterweight, splits into 1 m lengths
+built in 5142 ms, 51 parts, 2 errors, 13 warnings; 12 checks pass, 4 not run
+problems: E0580 nut:, W0755 yoke, W0751 hub1, W0753 hub1, W0541 pin_spacer1_1, W0763 tube_rear and 8 more (each with its fix under `problems` at the end)
+  body  tube d16/12.3 at …      +2,138.2 mm³  [x -8..8, y -8..8, z 1144..1170]
+  body  tube d12/8.3 at … along -y      +2,713.6 mm³  [x -6..6, y -23..23, z 1272..1284]
+  w  tube d16/8.4        +233 mm³  [x -8..8, y -31.65..-30.05, z 1270..1286]
+  body  tube d12/6.4 at … along +y        +2,185 mm³  [x -6..6, y -31.6..-4.6, z 1342..1354]
+  body  tube d12/10 at … along +x     +16,311.1 mm³  [x 25..497, y -6..6, z 1342..1354]
+  body  tube d12/10 at … along +x     +31,032.7 mm³  [x 503..1401, y -6..6, z 1342..1354]
+checks
+  pass  safety_factor(yoke) >= 2.5  (safety_factor(yoke) is 8.83 (against the layer bond: 3.62 MPa of tension across the layers, PETG holds 32 MPa; peak 2.76 MPa at (2, 29.5, 1199.6), on `channel.side(1)`) in case knock [FEA: 20,676 quadratic tets, 800 ms; it is not a clean beam, plate or pressure … [more: --detail all]
+  pass  safety_factor(head) >= 2.5  (safety_factor(head) is 33 (against PETG yield 43.7 MPa in the peak's direction; peak 1.32 MPa at (1429, -31.7, 1349.1), where `channel.side(-y)` meets `pin.bore`, at a face that is held) in case use [FEA: 10,943 quadratic tets, 589 ms; it is not a clean beam, … [more: --detail all]
+  pass  safety_factor(splice) >= 2.5  (safety_factor(splice) is 4.81 (against the layer bond: 6.65 MPa of tension across the layers, PETG holds 32 MPa; peak 6.23 MPa at (530.6, -19.3, 1244.8), where `slit.floor` meets `quick.bore[1]`) in case use [FEA: 29,662 quadratic tets, 1435 ms; fine FEA: the … [more: --detail all]
+  pass  safety_factor(weight_block) >= 2.5  (safety_factor(weight_block) is 54.6 (against PETG yield 30 MPa in the peak's direction; peak 0.55 MPa at (-347, 45, 1261), where `top_.side(+y)` meets `top_.bottom`) in case use [FEA: 13,641 quadratic tets, 803 ms; fine FEA: the quick one could not … [more: --detail all]
+  pass  safety_factor(weight_bar) >= 2.5  (safety_factor(weight_bar) is 64.2 (against Steel S235 yield 235 MPa in the peak's direction; peak 3.66 MPa at (-346.4, 45.6, 1290.5), on `body.outside`, at a face that is held) in case use [FEA: 43,341 quadratic tets, 1907 ms; fine FEA: the quick one could … [more: --detail all]
+  pass  safety_factor(tube_front) >= 4  (safety_factor(tube_front) is 19.3 (along the sheet: 26.1 MPa, and cf_tube holds 503 MPa that way; peak 24.5 MPa at (594.4, 0.8, 1261), on `body.outside`, at a face that is held) in case use [FEA: 89,939 quadratic tets, 3049 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  deflection(tube_front) <= 10 mm  (deflection(tube_front) is 4.84 mm at (1500, 0, 1261) in case use [FEA: 89,939 quadratic tets, 3049 ms; fine FEA: the quick one could not answer])  [C0301]
+  pass  arm + 45 + 60 <= tail_l - 20 + 30  (arm + 45 + 60 is 452.015)  [C0001]
+  pass  arm - plate_d / 2 >= hub_hl + 20  (arm - plate_d / 2 is 252.015)  [C0001]
+  skip  abs(height(head, pose: "tube_rear=max") - height(head)) <= 0.05  (`height(head, pose: "tube_rear=max")` in a pose is compared with a value on its own: `check height(head, pose: "tube_rear=max") >= …`)  [C0001]
+  skip  abs(height(head, pose: "tube_rear=min") - height(head)) <= 0.05  (`height(head, pose: "tube_rear=min")` in a pose is compared with a value on its own: `check height(head, pose: "tube_rear=min") >= …`)  [C0001]
+  skip  abs(depth(head, pose: "tube_rear=max") - depth(head)) <= 0.05  (`depth(head, pose: "tube_rear=max")` in a pose is compared with a value on its own: `check depth(head, pose: "tube_rear=max") >= …`)  [C0001]
+  pass  gap(gym_plate1, tripod, pose: "tube_rear=max") >= 15  (gap is 100 mm (100.5 mm) at the closest, near (-118.9, -24.9, 967.2), between `gym_plate1.disc` and `tripod.legs`, posed tube_rear=45, weight_block=0, head=-45, link_rear=45 [tier: joints posed, closed loops solved])  [C0202]
+  skip  top(head, pose: "tube_rear=max") - top(head, pose: "tube_rear=min") >= 1900  (`top(head, pose: "tube_rear=max")` in a pose is compared with a value on its own: `check top(head, pose: "tube_rear=max") >= …`)  [C0207]
+  pass  single_solid(yoke, head, splice, weight_block)  [C0101]
+  pass  fits_bed(yoke, head, splice, weight_block, hub1, hub_cap1, pan_base, foot_plate)  (on the 250 x 220 x 250 mm printer bed)  [C0102]
+note[N0300] motion: `tripod` hinge about +z through (0, 0, 0), 0..360°: moves freely, hits nothing
+note[N0311] mechanism: closed loop `tube_rear`, `head`, `link_rear` (closed by the second line joining `link_rear` to `head`); driven by `tube_rear` from -45° … [more: --detail N0311]
+note[N0102] stands on `tripod` (z 1100) on: `foot_plate.disc` within x -42..42, y -42..42; `foot_plate.stud` within x -5.1..5.1, y -5.1..5.1; `foot_plate.screws` (4 copies) within x -36.2..36.2, y -36.2..36.2
+note[N0303] drops: `knob3`, let go where it is modelled, falls clear of everything near x -374.7, y -26.2
+note[N0303] drops: `knob4`, let go where it is modelled, falls clear of everything near x -324.6, y -26.1
+note[N0201] hardware: 1x 3/8-16 inch hex nut at `foot_plate.nut_`: pocket opens +z
+note[N0201] hardware: M5x30 countersunk screws into captive nuts in `pan_base.traps`: the nut's middle is 27.4 mm below the hole's face and the screw passes 0.3 mm beyond it
+note[N0201] hardware: 4x M5x30 countersunk at `foot_plate.screws`: 30 mm long, driven toward +z, from the face (head sunk in); too short to pass through the captive nuts in `pan_base.traps` (W0685)
+note[N0201] hardware: 1x M12x70 hex bolt at `pan_base.bolt`: 70 mm long, driven toward -z, from under the head; held by a lock nut against `pan_base`, 14 mm from the face it goes in at, 44 mm of the bolt past it
+note[N0201] hardware: 1x M8x100 hex bolt at `yoke.pivot`: 100 mm long, driven toward -y, from under the head; held by a lock nut and washer against `yoke`, 85.4 mm from the face it goes in at, 3.4 mm of the bolt past it
+note[N0201] hardware: 1x M8x100 hex bolt at `head.pivot`: 100 mm long, driven toward -y, from under the head; held by a lock nut and washer against `head`, 83.4 mm from the face it goes in at, 5.4 mm of the bolt past it
+note[N0201] hardware: 1x M6x100 hex bolt at `yoke.pin`: 100 mm long, driven toward -y, from under the head; held by a lock nut and washer against `yoke`, 85.4 mm from the face it goes in at, 5.4 mm of the bolt past it
+note[N0201] hardware: 1x M6x100 hex bolt at `head.pin`: 100 mm long, driven toward -y, from under the head; held by a lock nut and washer against `head`, 83.4 mm from the face it goes in at, 7.4 mm of the bolt past it
+note[N0201] hardware: 8x M5x45 socket at `hub_cap1.bolts`, `hub_cap2.bolts`: 45 mm long, driven toward +z, from its seat, 5.4 mm down; held by a lock nut … [more: --detail N0201]
+note[N0201] hardware: 2x M6x50 hex bolt at `splice.tight`: 50 mm long, driven toward -z, from its seat, 4.5 mm down; held by a lock nut and washer against … [more: --detail N0201]
+note[N0201] hardware: 2x M6x50 hex bolt at `splice.quick`: 50 mm long, driven toward -z, from its seat, 4.5 mm down; thread 7.2 mm into `knob1`
+note[N0201] hardware: 2x M6x50 hex bolt at `weight_block.bolts`: 50 mm long, driven toward +z, from under the head; bites into nothing in the design, its tip … [more: --detail N0201]
+note[N0201] hardware: 1x 6x50 clevis pin at `splice.pin`: in a d6.2 hole right through
+note[N0201] hardware: 1x M5x16 socket at `weight_block.lock`: 16 mm long, driven toward -z, from under the head; thread 2.6 mm into `weight_bar`
+note[N0201] hardware: 1x M4x40 socket at `tail_stop.screw_`: 40 mm long, driven toward -y, from under the head; held by a lock nut against `tube_rear`, 27.9 mm from the face it goes in at, 7.2 mm of the bolt past it
+note[N0201] hardware: 1x M6x30 set screw at `link_plug2.thread_`: 30 mm long, level with the face, 25 mm of thread held
+note[N0201] hardware: 1x 1/4-20 x 5/8 in camera screw (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make foot_plate (93.8 g PETG, 73.9 cm³), pan_base (144.4 g PETG, 113.7 cm³), pan_spacer (2.7 g PETG, 2.1 cm³), yoke (594.3 g … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `splice`: 6 (4 along y [x 590, y -31..25, z 1224] [x 590, y -31..25, z 1268] [x 410, y -31..25, z … [more: --detail N0111]
+note[N0110] gaps between parts: `tripod` touches `foot_plate` over x -37.5..37.5, y -37.5..37.5, z 1100; `tripod` to `pan_base` 4.93 mm at the closest, near … [more: --detail N0110]
+note[N0101] hollows open to the top with nothing modelled in them: `pan_base.relief` 32 x 32 x 1 mm. If one holds something, compare its real size with these, … [more: --detail N0101]
+note[N0602] material: `foot_plate` PETG 93.8 g solid, about 93.8 g printed, 30.71 m of filament; `pan_base` PETG 144.4 g solid, about 144.4 g printed, 47.26 m … [more: --detail N0602]
+note[N0603] plates: the parts take 3 plates of the 250 x 220 x 250 mm bed, each in its print pose (plate 1: `pan_spacer`, `hub1`, `hub_cap1`, `race_spacer1`, … [more: --detail N0603]
+note[N0600] structural: `yoke` case use, FEA: 20,676 quadratic tets, 926 ms: deflection 0.0297 mm at (7.6, 42.7, 1362) toward (0.023, 0.84, -0.542); stress … [more: --detail N0600]
+note[N0600] structural: `head` case use, FEA: 10,943 quadratic tets, 589 ms: deflection 0.0591 mm at (1538, 0.1, 1371) toward -z tilted 9.9° toward +x; stress … [more: --detail N0600]
+note[N0600] structural: `splice` case use, FEA: 29,662 quadratic tets, 1435 ms: deflection 0.715 mm at (590, -31, 1244.8) toward (0.151, -0.058, -0.987); … [more: --detail N0600]
+note[N0600] structural: `weight_block` case use, FEA: 13,641 quadratic tets, 803 ms: deflection 0.0074 mm at (-345.6, -45, 1265.4) toward (0.037, -0.158, … [more: --detail N0600]
+note[N0600] structural: `weight_bar` case use, FEA: 43,341 quadratic tets, 1907 ms: deflection 0.000937 mm at (-347, 105, 1290.5) toward -z tilted 10.1° toward … [more: --detail N0600]
+note[N0600] structural: `tube_front` case use, FEA: 89,939 quadratic tets, 3049 ms: deflection 4.84 mm at (1500, 0, 1261) toward -z tilted 1.4° toward +x; … [more: --detail N0600]
+note[N0600] structural: `yoke` case knock, FEA: 20,676 quadratic tets, 800 ms: deflection 2.22 mm at (7.6, -42.7, 1362) toward +y tilted 2.4° toward +z; stress … [more: --detail N0600]
+note[N0705] simulations: 1 check simulated after the build (1 pass, 0 fail); each says which tier answered it
+note[N0702] water: `splice` fills with up to 1.63 ml in 4 basin(s), 1.62 ml stays after draining: basin 1 on `splice.heads.floor`: 0.4 ml, 4.5 mm deep, lowest … [more: --detail N0702]
+note[N0703] balance: `tripod` with `foot_plate`, `pan_base`, `pan_spacer` (5.241 kg) runs true: its centre of mass is on its axis, inertia 438958848 g·mm² about it
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 250 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case use: 7 loads, 8 supports; the loads add up to 750 N toward -z
+    force 300 N over yoke.pivot.bore (573.7 mm², 1 face) toward -z on `yoke`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side)
+    force 100 N over head.body.side(4) (8,792.6 mm², 1 face) toward -z on `head`; about its hinge that is 5.668 N·m around +y
+    force 420 N over splice.tube_.side (2,780.6 mm², 1 face) toward -z on `splice`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side); about `tube_rear`'s hinge that is 241.5 N·m around +y
+    force 420 N over splice.tube_.side (2,780.6 mm², 1 face) toward +z on `splice`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side); about `tube_rear`'s hinge that is 216.3 N·m around -y
+    force 220 N over weight_block.bar_.bore (5,341.2 mm², 1 face) toward -z on `weight_block`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side)
+    force 100 N over weight_bar.body.outside (3,141.6 mm², 1 face) toward -z on `weight_bar`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side)
+    force 30 N over tube_front.body.outside (13,194.6 mm², 1 face) toward -z on `tube_front`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side); about `tube_rear`'s hinge that is 42.9 N·m around +y
+    fixed yoke.up_seat.side on `yoke` (2,002.9 mm², 1 face, facing +z tilted 0.3° toward +x)
+    fixed yoke.low_seat.side on `yoke` (529.7 mm², 1 face, facing several ways)
+    fixed head.pivot on `head` (521.5 mm², 1 face, facing several ways)
+    fixed head.pin on `head` (395.8 mm², 1 face, facing several ways)
+    fixed splice.tube_.side on `splice` (8,341.8 mm², 1 face, facing -y)
+    fixed weight_block.tube_.side on `weight_block` (8,341.9 mm², 1 face, facing -y)
+    fixed weight_bar.body.outside on `weight_bar` (7,054.7 mm², 1 face, facing -z)
+    fixed tube_front.body.outside on `tube_front` (8,421.6 mm², 1 face, facing -x)
+  case knock: 1 load, 8 supports; the loads add up to 100 N toward +y
+    force 100 N over yoke.pivot.bore (573.7 mm², 1 face) toward +y on `yoke`, along those walls, as a thread or glue pulls: a thing that pushes there sits on a floor or a shoulder, so name that face
+    fixed yoke.up_seat.side on `yoke` (2,002.9 mm², 1 face, facing +z tilted 0.3° toward +x)
+    fixed yoke.low_seat.side on `yoke` (529.7 mm², 1 face, facing several ways)
+    fixed head.pivot on `head` (521.5 mm², 1 face, facing several ways)
+    fixed head.pin on `head` (395.8 mm², 1 face, facing several ways)
+    fixed splice.tube_.side on `splice` (8,341.8 mm², 1 face, facing -y)
+    fixed weight_block.tube_.side on `weight_block` (8,341.9 mm², 1 face, facing -y)
+    fixed weight_bar.body.outside on `weight_bar` (7,054.7 mm², 1 face, facing -z)
+    fixed tube_front.body.outside on `tube_front` (8,421.6 mm², 1 face, facing -x)
+problems
+error[E0580] `nut:` says which nut is on the screw
+  --> design.weave:229:52
+   |  hardware M6x50 hex bolt x2 at splice.quick washer: nut "with star knobs: undo these for the car"
+   |                                                     ^^^
+   = fix: a loose one on the far side is `nut: hex` or `nut: lock` (`washer: both` with washers); one that sits in a pocket is named by its trap, `nut: base.traps`
+error[E0580] `nut:` says which nut is on the screw
+  --> design.weave:230:58
+   |  hardware M6x50 hex bolt x2 at weight_block.bolts washer: nut "with star knobs"
+   |                                                           ^^^
+   = fix: a loose one on the far side is `nut: hex` or `nut: lock` (`washer: both` with washers); one that sits in a pocket is named by its trap, `nut: base.traps`
+warning[W0755] 5 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `yoke` (0.05 mm from `pan_bearing_low`), `hub1` (0.01 mm from `bearing1_2`), `hub2` (0.01 mm from `bearing2_2`), `splice` (0.15 mm from `tube_rear`), `weight_block` (0.05 mm from `gym_plate1`)
+  --> design.weave:80:6
+   = fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.2 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: `foot = chamfer edges(lift.opening, low_seat) 0.4` in `yoke`; `foot = chamfer edges(body.bottom, seat_a) 0.4` in `hub1`, `hub2`; `foot = chamfer edges(body.side(-x), [tube_, slit]) 0.4` in `splice`; `foot = chamfer edges(body.side(-x), [tube_, slit, top_]) 0.4` in `weight_block`
+warning[W0751] hub1: `hub1` lying on its +y side needs support under 228.9 mm²: `seat_a.floor` a flat underside sticking out 4.1 mm over nothing (held at one end only, or cut through on the way across, so it is no bridge), 228.9 mm² at [x -11.1..11.1, y 23, z 1267..1289] (`seat_a.floor` faces +y)
+  --> design.weave:94:8
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0753] hub1: `hub1` lying on its +y side has round holes lying level that are too big to bridge: `tube_.side` a d30.3 hole lying level: its top arc sags past 10 mm, 1631.5 mm² at [x -74..74, y -15.1..-10.1, z 1246.5..1257.3]
+  --> design.weave:94:8
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0541] `pin_spacer1_1` comes loose: under its own weight nothing holds it
+  --> design.weave:111:10
+   = fix: nothing grips in the model: a press or crush fit gives no grip force, and friction counts only where its weight presses faces together, so on a vertical rod, post or bundle only shape holds it: a lip, hook or shoulder under it, or a face it sits on. hook it on: a peg needs a lip or a hook behind the board (a straight peg levers out), a shelf on pins needs holes as deep as the pins, a clip needs a lip past the edge it holds. If it is screwed on, model the screw holes (`cut hole(M3 clearance) …`) so the build knows; if something outside the model holds it, say where: `fixed pin_spacer1_1.<feature>.<face>`; `check moves(part, load: …)` gives how far it goes
+warning[W0763] tube_rear: `tube_rear` (cf_tube, machined): 1 hole deeper than 10 times its width: `body.bore` is 26 mm wide and 1000 mm deep
+  --> design.weave:116:6
+   = fix: 100 mm wide or more, or drill it from both ends
+warning[W0763] tube_front: `tube_front` (cf_tube, machined): 1 hole deeper than 10 times its width: `body.bore` is 26 mm wide and 1000 mm deep
+  --> design.weave:120:6
+   = fix: 100 mm wide or more, or drill it from both ends
+warning[W0529] splice.tight: the M6 screw holes `splice.tight` come out of the part through `slit.floor`, at 180 deg to the screw: a nut, a screw head or the surface it screws into cannot sit flat there (`slit.floor` faces +z)
+  --> design.weave:124:6
+   = fix: end the holes on a face square to them: move them clear of the slope, or give them a flat seat (a counterbore down to flat material, or a boss with a flat face)
+warning[W0763] link_rear: `link_rear` (cf_tube, machined): 1 hole deeper than 10 times its width: `body.bore` is 10 mm wide and 472 mm deep
+  --> design.weave:141:6
+   = fix: 47.5 mm wide or more, or drill it from both ends
+warning[W0763] link_front: `link_front` (cf_tube, machined): 1 hole deeper than 10 times its width: `body.bore` is 10 mm wide and 898 mm deep
+warning[W0763] weight_bar: `weight_bar` (Steel S235, machined): 1 hole deeper than 10 times its width: `body.bore` is 20 mm wide and 210 mm deep
+warning[W0685] foot_plate.screws: the M5x30 countersunk screws at `foot_plate.screws` do not pass through their nuts in `pan_base.traps`: they end 0.3 mm past the nut's far face, … [more: --detail foot_plate.screws]
+warning[W0584] pan_base.bolt: no room for the lock nut on the M12x70 hex bolt at `pan_base.bolt`: it goes at (0, 0, 1122), 21.9 mm across, and `foot_plate` is in its way there
+warning[W0581] pan_base.bolt: the M12x70 hex bolts are 46 mm too long: the hole in `tripod` ends 24 mm below the head
+summarised: the full digest is 49405 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 13 warnings; 12 checks pass; 4 checks NOT RUN (`skip` under `checks` says why); first error[E0580] nut:; fix: a loose one on the far side is `nut: hex` or `nut: lock` (`washer: both` with washers); one that sits in a pocket is named by its trap, `nut: base.traps`; all of them, with fixes, under `problems` above

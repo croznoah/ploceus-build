@@ -1295,10 +1295,31 @@ fn seen_from(a: &Frame, b: &Frame) -> Frame {
 /// share at each of `poses`.
 fn own_thread(ev: &Ev, j: &Joint, a: Swept, b: Swept, poses: &[Frame]) -> bool {
     let Some(own) = ev.part_index.get(&j.part).map(|&k| &ev.parts[k]).filter(|_| j.kind == JointKind::Screw) else { return false };
+    let Some(other) = ev.part_index.get(b.name).map(|&k| &ev.parts[k]) else { return false };
     let axis = j.axis.normalized();
     let off = |p: Vec3| ((p - j.point) - axis * (p - j.point).dot(axis)).length();
     own.threads.iter().any(|t| !t.internal && !t.real && t.dir.dot(axis).abs() > 0.999 && off(t.origin) < 0.2 && (t.pitch - j.lead.abs()).abs() < 1e-6)
-        && poses.iter().all(|f| ploceus_kernel::boolean(&posed(a.solid.own, f), b.solid.own, ploceus_kernel::BoolOp::Intersect).is_ok_and(|c| c.faces.is_empty() || crate::seals::only_threads(&c)))
+        && poses.iter().all(|f| ploceus_kernel::boolean(&posed(a.solid.own, f), b.solid.own, ploceus_kernel::BoolOp::Intersect).is_ok_and(|c| c.faces.is_empty() || crate::seals::only_threads(&c, [own, other])))
+}
+
+/// A nut that slides as a screw turns in it (`ram slide +z follows spindle ratio net / 360`): the
+/// threads are drawn plain, and the nut moves along the screw by the thread's pitch for each of
+/// its turns. `at`: the screw's angle and where both are.
+fn nut_on_screw(ev: &Ev, j: &Joint, a: Swept, b: Swept, at: &[(f64, Frame, Frame)]) -> bool {
+    let part = |n: &str| ev.part_index.get(n).map(|&k| &ev.parts[k]);
+    let (Some(pa), Some(pb), Some(first), Some(last)) = (part(a.name), part(b.name), at.first(), at.last()) else { return false };
+    if !j.turns() {
+        return false;
+    }
+    let axis = j.axis.normalized();
+    let off = |p: Vec3| ((p - j.point) - axis * (p - j.point).dot(axis)).length();
+    let apart = |x: &(f64, Frame, Frame)| (x.1.origin - x.2.origin).dot(axis);
+    let (gone, turns) = ((apart(last) - apart(first)).abs(), (last.0 - first.0).abs() / 360.0);
+    let runs = |t: &crate::checks::ThreadRec| !t.internal && !t.real && t.dir.dot(axis).abs() > 0.999 && off(t.origin) < 0.2 && (gone - t.pitch * turns).abs() < 1e-3 * t.pitch * turns.max(1.0);
+    pa.threads.iter().chain(&pb.threads).any(runs)
+        && at.iter().all(|(_, f, g)| {
+            ploceus_kernel::boolean(&posed(a.solid.own, f), &posed(b.solid.own, g), ploceus_kernel::BoolOp::Intersect).is_ok_and(|c| c.faces.is_empty() || crate::seals::only_threads(&c, [pa, pb]))
+        })
 }
 
 /// Five of the steps `from..=to`, its ends among them.
@@ -2145,6 +2166,9 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
         for (ka, kb, w, c, thin, at) in runs {
             let k = match against {
                 Against::Leader => {
+                    if nut_on_screw(ev, j, mover, follower, &some_of(ka, kb).map(|k| (vals[k], itself(vals[k]), pose_f(vals[k]))).collect::<Vec<_>>()) {
+                        continue;
+                    }
                     hits.push((fj.part.clone(), vals[ka], vals[kb], w, c, thin, at));
                     continue;
                 }
@@ -2953,6 +2977,13 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             let (na, nb) = (ev.parts[i].name.clone(), ev.parts[j].name.clone());
             let Apart { free, two, push, close } = apart;
             if free {
+                continue;
+            }
+            // A screw drawn at its full diameter in the thread cut for it comes out by turning.
+            let turns = |p: &crate::PartModel| p.threads.iter().any(|t| !t.internal && !t.real);
+            if (turns(&ev.parts[i]) || turns(&ev.parts[j]))
+                && ploceus_kernel::boolean(a, b, ploceus_kernel::BoolOp::Intersect).is_ok_and(|c| !c.faces.is_empty() && crate::seals::only_threads(&c, [&ev.parts[i], &ev.parts[j]]))
+            {
                 continue;
             }
             if let Some((d1, t, d2)) = two {

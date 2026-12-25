@@ -1,0 +1,49 @@
+design drawer_pull "Turned brass drawer pull, 22 mm, M4 thread from behind"
+
+param head_d = 22 in 18..35        // largest diameter
+param reach = 22 in 20..32         // how far it stands off the drawer
+param neck_d = 9 in 8..12
+param foot_d = 13 in 11..16
+param thread_l = 10 in 8..11       // M4 thread depth from behind
+param front_t = 18 in 16..19       // example drawer front; M4x25 suits 16 to 19
+
+let mid = 40                       // height of the pull on the example drawer front
+
+part pull material c360 made: machined {
+  // lathe profile: [radius, distance from the drawer front]
+  body = revolve(polygon(
+    [0, 0],
+    [foot_d/2, 0, r: 0.3],
+    [foot_d/2, 1.8, r: 0.5],
+    [neck_d/2, 4.2, r: 4],
+    [neck_d/2, 9, r: 4],
+    [head_d/2, 14, r: 1.5],
+    [head_d/2, reach - 2.2, r: 3],
+    [head_d*0.2, reach, r: 18],
+    [0, reach])) at {x: 0, y: 0, z: mid} along -y
+  thread = cut hole(M4 tap, depth: thread_l) on body.bottom
+  drill = cut hole(d: 3.3, depth: thread_l + 2.5) on body.bottom   // run-out for the tap
+  lead_in = chamfer edges(body.bottom, thread) 0.5
+}
+
+part front reference material oak grain: x {
+  board = box(x: 100, y: front_t, z: 80) at {x: 0, y: front_t/2, z: 0}
+  hole = cut hole(M4 clearance) on board.side(+y) at {x: 0, z: mid} through
+}
+
+hardware M4x25 pan head screw x1 at front.hole "from inside the drawer"
+
+finish pull Ra 0.8
+tolerance pull general medium
+
+fixed pull.thread
+rests pull.body.bottom
+load 100 N on pull.body.top toward -y
+loadcase sideways { load 60 N on pull.body.top toward -z }
+
+check single_solid(pull)
+check min_wall(pull) >= 2
+check makeable(pull)
+check safety_factor(pull) >= 2
+check looks("small round turned knob: foot, slim neck, wide softly domed head",
+  seen: "side: flat foot disc, concave neck, wide head with rounded rim and shallow crown; iso: plain round knob, smooth all round")

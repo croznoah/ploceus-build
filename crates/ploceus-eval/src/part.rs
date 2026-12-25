@@ -463,7 +463,17 @@ impl Ev {
                 }
                 "along" => along = Some(val(self)?),
                 "between" => between = Some(val(self)?),
-                "mirror" => mirror = Some(val(self)?),
+                // (`mirror x mirror y` is `mirror [x, y]`.)
+                "mirror" => {
+                    let v = val(self)?;
+                    mirror = Some(match mirror.take() {
+                        None => v,
+                        Some((first, s)) => {
+                            let list = |v| if let Value::List(xs) = v { xs } else { vec![v] };
+                            (Value::List(list(first).into_iter().chain(list(v.0)).collect()), s.to(v.1))
+                        }
+                    });
+                }
                 // `draft auto`: the usual moulding draft (`crate::roots`).
                 "draft" if c.value.as_ref().is_some_and(|v| matches!(&v.kind, ploceus_lang::ast::ExprKind::Name(n) if n == "auto")) => draft = Some((Value::Words(vec!["auto".into()]), c.kw.span)),
                 "draft" => draft = Some(val(self)?),
@@ -1937,6 +1947,16 @@ impl Ev {
                 Diag::warning("W0537", format!("hole `{name}` breaks out along its side, through `{out}`: only part of its wall is left to hold a pin or a screw"), span)
                     .path(format!("{}.{name}", pm.name))
                     .fix("move it at least its radius plus 2 mm inside the edge, or make the part reach further round it; for an open notch on purpose, `cut cylinder(…)` or `cut slot(…)`"),
+            );
+        }
+        // `through` that runs on past the plate the hole is for and bites the edge of another.
+        if through.is_some() && pieces > 1 && matches!(mode, Mode::Cut) && sh.desc.starts_with("hole") && !pm.reference
+            && let Some((whole, out)) = notched(&new_body, name, &frames.iter().map(|f| f.0.z).collect::<Vec<_>>(), &pm.added)
+        {
+            self.diags.push(
+                Diag::warning("W0537", format!("hole `{name}` runs on `through` past {whole} and cuts a notch out of the part further along, open through `{out}`"), span)
+                    .path(format!("{}.{name}", pm.name))
+                    .fix("to stop at the first wall, write `through wall` (or a `depth:`); if a tool or bolt needs the notch, `cut` it as a shape of its own"),
             );
         }
         // A hole too near an edge or another hole: the web left would crack.
@@ -3594,6 +3614,9 @@ impl Ev {
                 if let Some(d) = gone_side(pm.body.as_ref(), &fs.feature, role, &known, s) {
                     return Err(Fail::D(d));
                 }
+                if let Some(d) = several_that_way(&fs.feature, role, &left(pm.body.as_ref(), &fs.feature, &fi.instances), s) {
+                    return Err(Fail::D(d));
+                }
                 let d = Diag::error("E0514", format!("`{}` has no face `{role}`", fs.feature), s);
                 return Err(Fail::D(match axis_role_hint(role, &fi.instances[0].faces) {
                     Some((x, dir)) => d.fix(format!("did you mean `{}.{x}`? (it faces {dir})", fs.feature)),
@@ -3672,6 +3695,9 @@ impl Ev {
             let known: Vec<&str> = fi.instances[0].faces.iter().map(|(r, _)| r.as_str()).collect();
             if !known.contains(&role.as_str()) {
                 if let Some(d) = gone_side(body, base, role, &known, s) {
+                    return Err(Fail::D(d));
+                }
+                if let Some(d) = several_that_way(feat, role, &left(body, base, &fi.instances), s) {
                     return Err(Fail::D(d));
                 }
                 let d = Diag::error("E0514", format!("`{feat}` has no face `{role}`"), s);
@@ -3951,7 +3977,22 @@ fn axis_role_hint(role: &str, faces: &[(String, Option<FacePlace>)]) -> Option<(
     }
 }
 
-/// The faces a feature has, each flat one with the way it points when its name does not say.
+/// `side(+x)` of a feature whose faces have other names, when more than one of them faces that way
+/// (both legs of a bracket drawn as a `stroke`): each, and where it is.
+fn several_that_way(feat: &str, role: &str, faces: &[(String, Option<FacePlace>)], s: Span) -> Option<Diag> {
+    let way = role.strip_prefix("side(")?.strip_suffix(')').filter(|d| matches!(*d, "+x" | "-x" | "+y" | "-y" | "+z" | "-z"))?;
+    let want = dir_of(way);
+    let mut found: Vec<(&String, &FacePlace)> = faces.iter().filter_map(|(n, p)| Some((n, p.as_ref()?))).filter(|(_, p)| p.frame.z.dot(want) > 0.99).collect();
+    // (A stroke's end has a number too, and is one face.)
+    let all = found.clone();
+    found.retain(|(n, p)| !all.iter().any(|(m, q)| m != n && (p.frame.origin - q.frame.origin).length() < 1e-6 && !m.bytes().any(|c| c.is_ascii_digit()) && n.bytes().any(|c| c.is_ascii_digit())));
+    let at: Vec<String> = found
+        .iter()
+        .map(|(n, p)| format!("`{feat}.{n}` (at {} {})", &way[1..], trim((p.frame.origin.dot(v3(want.x.abs(), want.y.abs(), want.z.abs())) * 100.0).round() / 100.0)))
+        .collect();
+    (at.len() > 1).then(|| Diag::error("E0514", format!("`{feat}` has no face `{role}`, and {} of its faces point toward {way}", at.len()), s).fix(format!("name the one you mean: {}", at.join(", "))))
+}
+
 /// The faces a feature was made with that the part still has (all of them, if it has none).
 fn left(body: Option<&Body>, feature: &str, made: &[Inst]) -> Vec<(String, Option<FacePlace>)> {
     let there = |r: &str| body.is_some_and(|b| made.iter().any(|i| b.has_tag(&Tag { feature: feature.to_string(), role: r.to_string(), instance: i.number })));
@@ -3963,6 +4004,7 @@ fn names_of(faces: &[(String, Option<FacePlace>)]) -> String {
     faces.iter().map(|f| f.0.as_str()).collect::<Vec<_>>().join(", ")
 }
 
+/// The faces a feature has, each flat one with the way it points when its name does not say.
 fn faces_and_ways(faces: &[(String, Option<FacePlace>)]) -> String {
     let said = |(r, fp): &(String, Option<FacePlace>)| match fp {
         Some(p) if !r.contains(&format!("({})", lean_name(p.frame.z))) => format!("{r} (faces {})", lean_name(p.frame.z)),
@@ -5254,6 +5296,33 @@ fn open_side(b: &Body, hole: &str, axes: &[Vec3], added: &[String]) -> Option<St
         }
     }
     open.into_iter().max_by(|a, b| a.0.total_cmp(&b.0)).filter(|o| o.0 > 0.6 * long).map(|o| o.1)
+}
+
+/// A hole that is whole in one piece of material and only a notch in the side of another along its
+/// way: the faces round the whole one's mouth, and the face the notch opens through.
+fn notched(b: &Body, hole: &str, axes: &[Vec3], added: &[String]) -> Option<(String, String)> {
+    let by_edge = faces_by_edge(b);
+    let bore = |f: FaceId| b.faces[f.ix()].tag.feature == hole && matches!(b.faces[f.ix()].tag.role.as_str(), "bore" | "side");
+    // Each piece of its wall: the longest edge along it onto a side face, and what it ends at.
+    let mut walls: std::collections::BTreeMap<FaceId, (Option<String>, Vec<String>)> = Default::default();
+    for (e, fs) in by_edge.iter().enumerate() {
+        let Some(&w) = fs.iter().find(|f| bore(**f)) else { continue };
+        let at = walls.entry(w).or_default();
+        let Some(other) = fs.iter().map(|f| &b.faces[f.ix()].tag).find(|t| t.feature != hole && added.contains(&t.feature)) else { continue };
+        let axis = axes.get((b.faces[w.ix()].tag.instance as usize).saturating_sub(1)).copied().unwrap_or(Vec3::Z);
+        match b.edges[e].curve {
+            ploceus_geom::Curve::Line { dir, .. } if dir.normalized().dot(axis).abs() > 1.0 - 1e-6 => at.0 = Some(other.to_string()),
+            _ => at.1.push(format!("`{other}`")),
+        }
+    }
+    let of = |f: &FaceId| b.faces[f.ix()].tag.instance;
+    walls.iter().find_map(|(f, (out, _))| {
+        let out = out.clone()?;
+        let mut ends = walls.iter().find(|(g, (o, _))| of(g) == of(f) && o.is_none())?.1.1.clone();
+        ends.dedup();
+        ends.truncate(2);
+        Some((ends.join(" and "), out))
+    })
 }
 
 fn faces_by_edge(b: &Body) -> Vec<Vec<FaceId>> {

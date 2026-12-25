@@ -1,0 +1,51 @@
+design post_cap "Pyramid rain cap for a 90 x 90 wooden fence post - print 6"
+
+param post     = 90 in 70..120       // measured width of the wooden post
+param play     = 1 in 0.5..2.5       // gap per side: wood swells when wet
+param wall     = 3.2 in 2.4..5
+param skirt_h  = 32 in 25..60        // how far the skirt reaches down the post
+param eave     = 4 in 2..8           // roof overhang past the skirt
+param fascia   = 2 in 1..4           // upright edge of the roof
+param tip      = 12 in 6..30         // flat on the peak
+
+let inner = post + 2*play
+let outer = inner + 2*wall
+let roof  = outer + 2*eave
+// roof and ceiling both slope 45 degrees, `wall` apart: prints without support
+let roof_z = skirt_h + wall*sqrt(2) - (roof - inner)/2
+let roof_h = (roof - tip)/2
+let ceil_h = roof_z + roof_h - wall - skirt_h
+let ceil_w = inner - 2*ceil_h        // small flat under the peak
+let screw_z = 11
+
+part wood_post reference {
+  timber = box(post, post, h: 150) at {x: 0, y: 0, z: skirt_h + play - 150}
+}
+
+part cap material ASA print: auto {
+  skirt   = rounded_box(outer, outer, h: roof_z, r: 2.5)
+  soffit  = add loft(rect(outer, outer, r: 2.5), rect(roof, roof, r: 2.5 + eave), h: eave) at {x: 0, y: 0, z: roof_z - fascia - eave}
+  edge    = add rounded_box(roof, roof, h: fascia, r: 2.5 + eave) at {x: 0, y: 0, z: roof_z - fascia}
+  roof_   = add loft(rect(roof, roof, r: 2.5 + eave), rect(tip, tip, r: 2), h: roof_h) at {x: 0, y: 0, z: roof_z}
+  cavity  = cut rounded_box(inner, inner, h: skirt_h, r: 2) at {x: 0, y: 0, z: 0}
+  ceiling = cut loft(rect(inner, inner, r: 2), rect(ceil_w, ceil_w, r: 1), h: ceil_h) at {x: 0, y: 0, z: skirt_h}
+  screw_l = cut hole(d: 4.5, csk: 8.6) on skirt.side(-x) at {y: 0, z: screw_z} through wall
+  screw_r = cut hole(d: 4.5, csk: 8.6) on skirt.side(+x) at {y: 0, z: screw_z} through wall
+  peak    = fillet roof_.top.edges 1.5
+  lead_in = chamfer edges(cavity, skirt.bottom) 1
+}
+
+hardware 4x30 wood screw x2 at cap.screw_l, cap.screw_r "stainless, one each side"
+
+// someone leaning on the peak, cap carried by the post's top edges
+fixed cap.screw_l, cap.screw_r
+rests cap.ceiling.side(+x) within z skirt_h..(skirt_h + 2)
+rests cap.ceiling.side(-x) within z skirt_h..(skirt_h + 2)
+rests cap.ceiling.side(+y) within z skirt_h..(skirt_h + 2)
+rests cap.ceiling.side(-y) within z skirt_h..(skirt_h + 2)
+load 500 N on cap.roof_.top
+check safety_factor(cap) >= 2
+check deflection(cap) <= 1 mm
+check single_solid(cap)
+check min_wall(cap) >= 1.6
+check fits_bed(cap, bed: size(220, 220, 250))

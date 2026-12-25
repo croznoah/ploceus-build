@@ -1,0 +1,173 @@
+design coffee_press "Hand differential screw press for 40 mm coffee-ground tablets, 2 kN on the puck"
+
+// Drawn at the end of the stroke, on a finished tablet. One turn: spindle 2.5 mm down, ram 1.5 mm up it = 1 mm net.
+param force   = 2000 in 500..3000     // N on the puck
+param d_tab   = 40 in 30..45          // tablet diameter
+param t_tab   = 12 in 8..18           // finished tablet thickness (about 15 g)
+param turns   = 22 in 20..24          // full range of the spindle
+param fit     = 0.1 in 0.05..0.2      // punch to die, per side
+param col_x   = 55 in 50..65          // columns from the middle
+param col_d   = 20 in 16..25
+param bar_l   = 180 in 140..220       // T-bar length
+
+let p_big   = 2.5                     // M20 coarse, spindle in crosshead
+let p_small = 1.5                     // M16x1.5, spindle in ram
+let net     = p_big - p_small         // mm per turn on the ram
+let stroke  = turns * net
+let seat    = 18                      // floor of the die seat
+let flange  = 6                       // bottom punch flange
+let spigot  = 4                       // bottom punch into the die
+let die_h   = 50
+let die_od  = d_tab + 20
+let eject_h = flange + spigot + t_tab + 2   // the tablet drops free 2 mm before the end of the stroke
+let z_puck  = seat + flange + spigot
+let z_face  = z_puck + t_tab          // top punch face
+let punch_l = 56
+let z_ram   = z_face + punch_l        // ram foot
+let ram_l   = 64
+let z_ramtop = z_ram + ram_l
+let in_ram  = turns * p_small + 16    // M16 engagement at the end; 16 mm left at the top of the stroke
+let z_neck  = z_ramtop + 2            // M20 starts here
+let z_head  = z_neck + turns * p_big + 1   // crosshead underside: M20 always fills it
+let head_t  = 25
+let z_hub   = z_head + head_t + 3
+let bar_z   = z_hub + 45
+let cols    = [[-col_x, 0], [col_x, 0]]
+
+// Torque, greased steel, friction 0.15
+let fr      = atan(0.15 / cos(30))
+let torque  = force * (9.188 * tan(fr + atan(p_big / (PI * 18.376))) + 7.513 * tan(fr - atan(p_small / (PI * 15.026)))) / 1000   // N m
+let hand    = torque * 1000 / (bar_l - 40)   // N at each hand
+
+part base material al6061 made: machined {
+  plate = rounded_box(170, 110, h: 20, r: 10)
+  seat_r = cut cylinder(d: die_od + 0.6, h: 20 - seat) on plate.top at {x: 0, y: 0}
+  bolts = cut hole(M10 counterbore) on plate.bottom at cols through
+  bench = cut hole(M8 clearance) on plate.top at corners(146, 86) through
+  ease  = chamfer plate.top.edges 1
+}
+
+for i, s in [-1, 1] {
+  part column[i] material aisi1045 made: machined {
+    bar = cylinder(d: col_d, h: z_head - 20) at {x: s * col_x, y: 0, z: 20}
+    low = cut thread(M10, depth: 25) on bar.bottom
+    top = cut thread(M10, depth: 25) on bar.top
+  }
+}
+
+part crosshead material aisi1018 made: machined {
+  block = rounded_box(150, 50, h: head_t, r: 10) at {x: 0, y: 0, z: z_head}
+  nut   = cut thread(M20, depth: head_t) on block.top at {x: 0, y: 0}
+  bolts = cut hole(M10 counterbore) on block.top at cols through
+  ease  = chamfer block.top.edges 1
+}
+
+part spindle material aisi1045 made: machined {
+  hub   = cylinder(d: 32, h: 60) at {x: 0, y: 0, z: z_hub}
+  big   = add thread(M20, l: z_hub - z_neck) on hub.bottom
+  small = add thread(d: 16, pitch: p_small, l: 2 + in_ram) on big.top
+  hexa  = add hex(af: 19, h: 12) on hub.top
+  cross = cut cylinder(d: 14.1, h: 40) at {x: -20, y: 0, z: bar_z} along +x
+  grub  = cut hole(M6 tap, depth: 14) on hub.side at {x: 0, y: -16, z: bar_z}
+  lead  = chamfer small.top.edges 1.2
+  ease  = chamfer hub.top.edges 1.5
+}
+
+part tbar material ss304 made: machined {
+  bar  = cylinder(d: 14, h: bar_l) at {x: -bar_l/2, y: 0, z: bar_z} along +x
+  ends = fillet bar.edges 4
+}
+
+part ram material aisi1018 made: machined {
+  body  = cylinder(d: 36, h: ram_l) at {x: 0, y: 0, z: z_ram}
+  disc  = add cylinder(d: 64, h: 9) at {x: 0, y: 0, z: z_ramtop - 26}
+  nut   = cut thread(d: 16, pitch: p_small, depth: in_ram + 4) on body.top
+  taps  = cut thread(M5, depth: 9) on disc.top at circle(4, d: 50)
+  ease  = chamfer body.bottom.edges 1
+}
+
+part yoke material c932 made: machined {
+  plate  = rounded_box(148, 70, h: 15, r: 12) at {x: 0, y: 0, z: z_ramtop - 17}
+  middle = cut cylinder(d: 36.2, h: 15) on plate.top at {x: 0, y: 0}
+  guides = cut cylinder(d: col_d + 0.3, h: 15) on plate.top at cols
+  screws = cut hole(M5 counterbore) on plate.top at circle(4, d: 50) through
+}
+
+part die material ss304 made: machined {
+  body = tube(od: die_od, id: d_tab, h: die_h) at {x: 0, y: 0, z: seat + flange}
+  lead = chamfer edges(body.top, body.bore) 1.5
+  ease = chamfer body.bottom.edges 0.4
+}
+
+part bottom_punch material ss304 made: machined {
+  foot = cylinder(d: die_od, h: flange) at {x: 0, y: 0, z: seat}
+  plug = add cylinder(d: d_tab - 2*fit, h: spigot) on foot.top
+}
+
+part top_punch material ss304 made: machined {
+  land   = cylinder(d: d_tab - 2*fit, h: 12) at {x: 0, y: 0, z: z_face}
+  shank  = add cylinder(d: d_tab - 1.5, h: punch_l - 12) on land.top
+  // Mark: level with the top of the die when the tablet is t_tab thick
+  mark   = cut tube(od: d_tab + 2, id: d_tab - 3, h: 0.8) at {x: 0, y: 0, z: seat + flange + die_h}
+  ease   = chamfer shank.top.edges 1
+}
+
+part puck reference color "#4a2e1c" { tablet = cylinder(d: d_tab, h: t_tab) at {x: 0, y: 0, z: z_puck} }
+
+// Goes under the die in place of the bottom punch, to push the tablet out. Drawn beside the press.
+part eject_ring material al6061 made: machined {
+  // the raised rim keeps the die centred
+  ring = revolve(polygon([d_tab/2 + 2.5, 0], [die_od/2, 0], [die_od/2, eject_h - 8], [die_od/2 + 5, eject_h - 8], [die_od/2 + 5, eject_h + 4], [die_od/2 + 0.3, eject_h + 4], [die_od/2 + 0.3, eject_h], [d_tab/2 + 2.5, eject_h])) at {x: 150, y: 0, z: 0}
+  door = cut box(d_tab, 40, h: t_tab + 2) at {x: 150, y: -30, z: 0}
+}
+
+hardware M10x30 socket x2 at base.bolts "columns, from below"
+hardware M10x30 socket x2 at crosshead.bolts "columns, from above"
+hardware M5x16 socket x4 at yoke.screws "yoke to ram"
+hardware M6x8 set screw x1 at spindle.grub "holds the T-bar"
+
+assembly {
+  spindle screw +z at {x: 0, y: 0, z: 0} lead p_big range [0, 360 * turns] "turn the T-bar"
+  tbar with spindle
+  ram  slide +z range [0, stroke] follows spindle ratio net / 360
+  yoke with ram
+}
+
+// Threads are drawn plain (cut with tap and die), so rod and tap drill overlap by the thread depth
+accept W0520 crosshead "M20 thread, drawn without its helix"
+accept W0520 spindle "M16x1.5 thread, drawn without its helix"
+accept W0570 spindle "the same two threads, turning in crosshead and ram"
+
+check single_solid(base, crosshead, spindle, ram, yoke, die, top_punch, bottom_punch, eject_ring)
+check gap(top_punch.land, die) >= 0.05
+check hand <= 60
+check stroke >= t_tab + spigot + 2       // enough to push the tablet out
+
+fixed crosshead.bolts.seat
+load force N on crosshead.nut toward +z
+check safety_factor(crosshead) >= 4
+
+fixed base.bolts.seat
+load force N on base.seat_r.floor
+check safety_factor(base) >= 4
+
+fixed ram.nut
+load force N on ram.body.bottom toward +z
+check safety_factor(ram) >= 4
+
+
+fixed spindle.small
+load force N on spindle.big toward -z
+check safety_factor(spindle) >= 4
+
+// Someone heaving on the bar: about 150 N a hand, 7 kN on the puck
+loadcase heave {
+  load 7000 N on crosshead.nut toward +z
+  load 7000 N on base.seat_r.floor
+  load 7000 N on ram.body.bottom toward +z
+  load 7000 N on spindle.big toward -z
+}
+check safety_factor(crosshead, case: heave) >= 1.5
+check safety_factor(base, case: heave) >= 1.5
+check safety_factor(ram, case: heave) >= 1.5
+check safety_factor(spindle, case: heave) >= 1.5

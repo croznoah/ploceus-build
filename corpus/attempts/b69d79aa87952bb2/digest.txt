@@ -1,0 +1,57 @@
+puffin: Shelf puffin, 12 cm tall, with a separate push-in beak
+built in 2668 ms, 2 parts, 2 errors, 2 warnings; 5 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0904 body.nape, E0904 body.web1, W0751 body, W0553 (each with its fix under `problems` at the end)
+
+part body (PLA): 68.057 x 78.094 x 120 mm (x -34.029..34.029, y -40.094..38, z 0..120), 256,135 mm³, 51 faces
+  torso   loft ellipse 42x38 to ellipse 54x49 to ellipse 62x58 to ellipse 56x53 to ellipse 42x42 to ellipse 36x36 (smooth) h95    +201,259 mm³  [x -31.01..31.01, y -30.04..28.08, z 0..95]
+  head    sphere d48 at …                                    +36,280.2 mm³  [x -24..24, y -28..20, z 83.24..120]
+  nape    fillet                                            not built yet (see problems)
+  bib     loft ellipse 20x30 to ellipse 38x30 to ellipse 49x30 to ellipse 45x30 to ellipse 32x30 to ellipse 16x26 (smooth) h82 at …      +2,769.6 mm³  [x -24.14..24.14, y -31.02..-18.22, z 6.71..66.96]
+  cheeks  ellipse 29x30 on head.side wrap x2, wrapped over the ball    +1,197.1 mm³  [x -24.9..24.9, y -24.79..1.45, z 82.15..109.71]
+  eyes    sphere d6 x2                                           +60.4 mm³  [x -23..23, y -19..-13.96, z 98.38..103.99]
+  wing1   loft ellipse 4x6 to ellipse 7x15 to ellipse 9x27 to ellipse 9x28 to ellipse 4x10 (smooth) h68 at …      +5,575.6 mm³  [x -34.03..-16.24, y -11.05..24.72, z 10.44..77]
+  foot1   polygon 7 points h5 at …, touches `torso`; 2.61 mm short of `bib` near (-4, -22.3, 6.2)      +1,854.3 mm³  [x -24.67..-2.99, y -40.09..-10, z 0..5]
+  web1    fillet                                            not built yet (see problems)
+  wing2   loft ellipse 4x6 to ellipse 7x15 to ellipse 9x27 to ellipse 9x28 to ellipse 4x10 (smooth) h68 at …      +5,575.6 mm³  [x 16.24..34.03, y -11.05..24.72, z 10.44..77]
+  foot2   polygon 7 points h5 at …, touches `torso`; 2.6 mm short of `bib` near (3.9, -22.4, 6.2)      +1,854.3 mm³  [x 2.99..24.67, y -40.09..-10, z 0..5]
+  web2    fillet                                            not built yet (see problems)
+  tail    loft ellipse 26x14 to ellipse 25x12 to ellipse 18x8 (smooth) h26 at …      +3,630.8 mm³  [x -13..13, y 22.12..38, z 0..21.11]
+  socket  ellipse 17.5x30.5 at … along -y                     −3,921.6 mm³  [x -8.75..8.75, y -26.45..-17, z 77.75..108.25]
+
+part beak (PLA, printed): 17.2 x 37 x 30.6 mm (x -8.6..8.6, y -54.2..-17.2, z 77.7..108.3), 10,447.9 mm³, 37 faces
+  (7 features built; --detail beak lists them)
+
+checks
+  pass  single_solid(body)  [C0101]
+  pass  single_solid(beak)  [C0101]
+  pass  height(body) >= 118  (height(body) is 120 mm)  [C0206]
+  pass  height(body) <= 124  (height(body) is 120 mm)  [C0206]
+  pass  gap(beak, body) >= 0.1  (gap(beak, body) is 0.213 mm at the closest, near (-8.3, -25.2, 89), between `beak.bill` and `body.socket`)  [C0202]
+  look  looks("front: plump upright bird, round head, raised bib, tall narrow beak; side: big deep triangular beak hooking down with a ridge and two grooves, round cheek with an eye, folded wing pointing down and back, short tail; low: two webbed feet with three toes")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+
+problems
+error[E0904] body.nape: a fillet running on smoothly from the edge between head.side and torso.side to the edge between head.side and torso.side is not built yet: the faces curve differently where they meet, near (-10.28, -21.74, 83.53)
+  --> design.weave:17:18
+   |  nape  = fillet edges(torso, head) 6
+   |                 ^^^^^^^^^^^^^^^^^^
+   = fix: round these edges in separate fillets, or leave one of them sharp
+   = kernel: fillet, blend-trace (not-built): head.side (sphere), torso.side (spline), head.side (sphere), torso.side (spline); at (-10.284, -21.742, 83.532)
+error[E0904] body.web1: the fillet would leave a step where a round's edge stops short (near (-18.83, -12.59, 5.00)): it is not built yet for these edges
+  --> design.weave:25:21
+   |  web[i] = fillet edges(foot[i].top, foot[i]) 1.2
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one fillet with the round they run into, or use `fillet outside 1.2`, which rounds what it can and lists what it left sharp
+   = kernel: fillet, junction-check (tool-step): web1.tool2 (plane); leave a step where a round's edge stops short (near (-18.83, -12.59, 5.00)); at (-18.828, -12.592, 5)
+warning[W0751] body: `body` lying on its -z side needs support under 72.5 mm²: `socket.side` overhangs at 89 deg from upright (50 prints), 72.5 mm² at [x -4.3..4.3, y -25.2..-17, z 106.3..108.2]
+  --> design.weave:14:6
+   |  part body material PLA color "#3b4048" {
+   |       ^^^^
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:46:7
+   |  check looks("front: plump upright bird, round head, raised bib, tall narrow beak; side: big deep triangular beak hooking down with a ridge and two grooves, round cheek with an eye, folded wing pointing down and back, short tail; low: two webbed feet with three toes")
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+summarised: the full digest is 9172 characters, over the budget of 8000; shortened: long notes, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 2 warnings; 5 checks pass; first error[E0904] body.nape; fix: round these edges in separate fillets, or leave one of them sharp; all of them, with fixes, under `problems` above

@@ -33,9 +33,13 @@ impl Ev {
         if let (Some((lo, hi)), Value::Num(x, d)) = (&p.range, &v) {
             if let (Ok(Value::Num(a, _)), Ok(Value::Num(b, _))) = (self.eval(lo, None, false), self.eval(hi, None, false))
                 && (*x < a || *x > b) {
+                    // `7 inch in 150..260`: the plain numbers were meant in mm.
+                    let inch = 25.4;
+                    let in_mm = *d == Some(Dim::LENGTH) && (a / inch..=b / inch).contains(x) && matches!(&p.value.kind, ExprKind::Num { unit: Some(u), .. } if matches!(u.as_str(), "in" | "inch"));
+                    let as_mm = if in_mm { format!("the range's plain numbers are taken in the value's own unit, inches: write `in {} mm..{} mm`; or ", trim(a / inch), trim(b / inch)) } else { String::new() };
                     self.diags.push(
                         Diag::error("E0401", format!("`{}` = {} is outside its range {}..{}", p.name.name, Value::Num(*x, *d).show(), Value::Num(a, *d).show(), Value::Num(b, *d).show()), p.value.span)
-                            .fix(format!("use a value in {}..{}, or widen the range if this is intended", Value::Num(a, *d).show(), Value::Num(b, *d).show())),
+                            .fix(format!("{as_mm}use a value in {}..{}, or widen the range if this is intended", Value::Num(a, *d).show(), Value::Num(b, *d).show())),
                     );
                 }
         }

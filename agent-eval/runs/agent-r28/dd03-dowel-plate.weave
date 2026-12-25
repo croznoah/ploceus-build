@@ -1,0 +1,34 @@
+design dowel_plate "Dowel making plate: drive split blanks through 12, 10, 8, 6 mm, cutting edge on top"
+
+param length = 140 in 120..200
+param width = 40 in 36..60
+param thick = 8 in 6..12
+param land = 3 in 2..5          // full-size cutting length under the top edge
+param relief = 1 in 0.6..2      // extra diameter below the land, lets the dowel fall free
+param pitch = 26 in 22..34
+param screw_x = 61 in 54..90
+
+let sizes = [12, 10, 8, 6]      // left to right, in the order they are used
+
+part plate material o1 made: machined {
+  body = rounded_box(length, width, h: thick, r: 5)
+  for i, d in sizes {
+    die[i] = cut hole(d: d, cbore: d + relief, cbore_depth: thick - land) on body.bottom at {x: (i - 2.5)*pitch, y: 0} through
+    label[i] = cut text("{d}", size: 6, depth: 0.4) on body.top at {x: (i - 2.5)*pitch, y: -13}
+  }
+  screws = cut hole(M5 countersunk) on body.top at [{x: -screw_x, y: 0}, {x: screw_x, y: 0}] through
+  // outside edges only: the die mouths stay sharp
+  ease_top = chamfer edges(body.top, body) 0.5
+  ease_bot = chamfer edges(body.bottom, body) 0.5
+}
+
+for i in 1..4 { tolerance plate.die[i].bore limits [0, 0.05] }
+finish plate.body.top Ra 0.8
+
+// mallet blow, taken as a steady push, plate carried by its two screws only
+fixed plate.screws
+load 3000 N on plate.body.top
+check safety_factor(plate) >= 3
+check single_solid(plate)
+check min_wall(plate) >= 3
+check makeable(plate)

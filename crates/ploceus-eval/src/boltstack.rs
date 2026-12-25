@@ -193,10 +193,17 @@ pub(crate) fn put(ev: &mut Ev, a: &Asked, words: &[String], (d, len): (f64, f64)
             // What its path goes through: the material round it, up to where something closes it.
             let floor = ev.parts.iter().filter_map(|q| q.body.as_ref()).flat_map(|b| along(b, fr.origin, dir)).map(|s| s.0).filter(|x| *x > -0.01).fold(f64::INFINITY, f64::min);
             let mut all: Vec<(f64, f64, usize)> = Vec::new();
-            for side in [fr.x, fr.y, -fr.x, -fr.y] {
-                for (k, q) in ev.parts.iter().enumerate() {
-                    let Some(b) = &q.body else { continue };
-                    all.extend(along(b, fr.origin + side * (0.5 * d + 0.8), dir).into_iter().filter(|s| s.0 < floor && s.1 > 0.05).map(|(x, z)| (x, z.min(floor), k)));
+            for (k, q) in ev.parts.iter().enumerate() {
+                let Some(b) = &q.body else { continue };
+                // (A wide clearance hole, an M12 in 14 mm: its wall is further out.)
+                for r in [0.5 * d + 0.8, 0.64 * d] {
+                    let before = all.len();
+                    for side in [fr.x, fr.y, -fr.x, -fr.y] {
+                        all.extend(along(b, fr.origin + side * r, dir).into_iter().filter(|s| s.0 < floor && s.1 > 0.05).map(|(x, z)| (x, z.min(floor), k)));
+                    }
+                    if all.len() > before || r >= 0.64 * d {
+                        break;
+                    }
                 }
             }
             all.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.total_cmp(&y.1)));

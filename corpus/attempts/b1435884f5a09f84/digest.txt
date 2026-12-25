@@ -1,0 +1,14 @@
+built in 1 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0101 . (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected a name after `.`, found `5`
+  --> design.weave:69:28
+   |  small = add thread(M16x1.5, l: 2 + in_ram) on big.bottom
+   |                           ^
+error[E0101] expected a name after `.`, found `5`
+  --> design.weave:85:28
+   |  nut   = cut thread(M16x1.5, depth: in_ram + 4) on body.top
+   |                           ^
+end: 2 errors, 0 warnings; first error[E0101] .; all of them, with fixes, under `problems` above

@@ -1,0 +1,220 @@
+design wood_vice "Quick-release woodworking vice, 7 inch wooden jaws, Tr20x4 screw, 5 kN, bolted under a 40 mm bench top"
+// Bench underside is z = 0, bench front edge is y = 0. The user stands at -y. Drawn closed.
+
+param bench_t = 40 in 30..60            // bench top thickness
+param jaw_w = 7 inch in 150..260        // jaw width
+param jaw_t = 20 in 16..30              // wood thickness of each jaw
+param travel = 180 in 100..200          // greatest opening
+param clamp_kN = 5 in 1..6              // design clamping force
+param opening = 0.15 in 0.1..0.3        // clearance a side where the half nut slides
+
+let F = clamp_kN * 1000
+let pt = 12                             // jaw plates
+let bar_d = 30
+let bx = 62                             // guide bars, either side of the middle
+let sz = -60                            // screw axis
+let rz = -96                            // release rod axis
+let rod_d = 16
+let drop = 3.5                          // half nut falls this far (thread is 2.25 deep)
+let wood_low = -35
+let plate_low = -126
+let plate_top = bench_t - 12            // steel stays 12 mm below the bench surface
+let frame_l = 160
+let nut_l = 50
+let ci = 22.15                          // inner faces of the cheeks
+let yb = -pt - 2*jaw_t                  // back face of the moving plate
+let yf = yb - pt                        // its front face
+let hub_y = yf - 10                     // the thrust bearing is 10 thick
+let end_y = 63 + travel + 7             // screw and rod still fill the nut at full opening
+let bar_end = frame_l + travel + 18
+let screw_z = [-20, bench_t - 24]
+let jaw_pts = [for i in [-1, 1], k in 1..2: {x: i * 65, z: screw_z[k]}]
+let bolts = [for i in [-1, 1], k in 0..2: {x: i * 100, y: 30 + 50 * k}]
+
+part bench reference {
+  top   = box(600, 420, h: bench_t) at {x: 0, y: 210, z: 0}
+  sink  = cut cylinder(d: 26, h: 12) at [for p in bolts: {x: p.x, y: p.y, z: bench_t - 12}]
+  holes = cut cylinder(d: 11, h: bench_t) at [for p in bolts: {x: p.x, y: p.y, z: 0}]
+}
+
+// ---------- fixed side: a welded frame ----------
+part back_plate material s355 {
+  plate = box(x: jaw_w, y: pt, z: plate_top - plate_low) at {x: 0, y: -pt/2, z: plate_low}
+  round = fillet edges(plate.side(+x), plate.bottom), edges(plate.side(-x), plate.bottom) 12
+  bars  = cut hole(d: bar_d + 0.3) on plate.side(-y) at [{x: -bx, z: sz}, {x: bx, z: sz}] through
+  screw = cut hole(d: 21) on plate.side(-y) at {x: 0, z: sz} through
+  rod   = cut hole(d: rod_d + 0.3) on plate.side(-y) at {x: 0, z: rz} through
+  taps  = cut hole(M6 tap) on plate.side(-y) at jaw_pts through
+}
+part mount_plate material s355 {
+  plate = box(x: 230, y: frame_l, z: 10) at {x: 0, y: frame_l/2, z: -10}
+  bolts = cut hole(M10 clearance) on plate.bottom at bolts through
+}
+part end_plate material s355 {
+  plate = box(x: jaw_w, y: pt, z: 80) at {x: 0, y: frame_l - pt/2, z: -90}
+  bars  = cut hole(d: bar_d + 0.3) on plate.side(+y) at [{x: -bx, z: sz}, {x: bx, z: sz}] through
+  screw = cut hole(d: 24) on plate.side(+y) at {x: 0, z: sz} through
+  rod   = cut box(x: 24, y: pt, z: 40) at {x: 0, y: frame_l - pt/2, z: rz - 12}
+}
+let block_bolts = [{y: 13, z: -39}, {y: 38, z: -39}, {y: 57, z: -39}, {y: 57, z: -80}]
+for i, s in [-1, 1] {
+  part cheek[i] material s355 {
+    plate = box(x: 10, y: frame_l - pt, z: 98) at {x: s * (ci + 5), y: (frame_l - pt)/2, z: -108}
+    holes = cut cylinder(d: 6.6, h: 10) at [for p in block_bolts: {x: s * (ci + 10), y: p.y, z: p.z}] along [-s, 0, 0]
+  }
+}
+
+// ---------- half nut and what holds it ----------
+part saddle material s355 {             // carries the screw from above: smooth, no thread
+  body = box(x: 2*ci, y: nut_l, z: 28) at {x: 0, y: 0.5 + nut_l/2, z: -58}
+  bore = cut cylinder(d: 20.4, h: nut_l + 4) at {x: 0, y: -1, z: sz} along +y
+  taps_l = cut hole(M6 tap, depth: 12) on body.side(-x) at [{y: 13, z: -39}, {y: 38, z: -39}]
+  taps_r = cut hole(M6 tap, depth: 12) on body.side(+x) at [{y: 13, z: -39}, {y: 38, z: -39}]
+}
+part stop_block material s355 {
+  body  = box(x: 2*ci, y: pt, z: 78) at {x: 0, y: 51 + pt/2, z: -108}
+  screw = cut hole(d: 21) on body.side(+y) at {x: 0, z: sz} through
+  rod   = cut hole(d: rod_d + 0.3) on body.side(+y) at {x: 0, z: rz} through
+  taps_l = cut hole(M6 tap, depth: 11) on body.side(-x) at [{y: 57, z: -39}, {y: 57, z: -80}]
+  taps_r = cut hole(M6 tap, depth: 11) on body.side(+x) at [{y: 57, z: -39}, {y: 57, z: -80}]
+}
+part half_nut material c932 {           // Tr20x4, lower half only
+  body = box(x: 2*ci - 2*opening, y: nut_l, z: sz - 0.4 - (rz + rod_d/2)) at {x: 0, y: 0.5 + nut_l/2, z: rz + rod_d/2}
+  bore = cut thread(d: 20, pitch: 4, depth: nut_l + 2) at {x: 0, y: -0.5, z: sz} along +y
+}
+
+// ---------- moving side ----------
+part front_plate material s355 {
+  plate = box(x: jaw_w, y: pt, z: plate_top - plate_low) at {x: 0, y: yf + pt/2, z: plate_low}
+  round = fillet edges(plate.side(+x), plate.bottom), edges(plate.side(-x), plate.bottom) 12
+  bars  = cut hole(d: bar_d) on plate.side(-y) at [{x: -bx, z: sz}, {x: bx, z: sz}] through
+  screw = cut hole(d: 20.5) on plate.side(-y) at {x: 0, z: sz} through
+  rod   = cut hole(d: rod_d + 0.3) on plate.side(-y) at {x: 0, z: rz} through
+  taps  = cut hole(M6 tap) on plate.side(+y) at jaw_pts through
+  stops = cut hole(d: 6, depth: 8) on plate.side(-y) at [{x: -10, z: rz - 20}, {x: 22, z: rz + 10}]
+  leg   = cut hole(d: 2.2, depth: 8) on plate.side(-y) at {x: -11.5, z: rz}
+  ease  = chamfer edges(plate.side(-y), plate) 1
+}
+for i, s in [-1, 1] {
+  part guide_bar[i] material s355 {
+    body = cylinder(d: bar_d, h: bar_end - yf + 6) at {x: s * bx, y: yf - 6, z: sz} along +y
+    ends = chamfer body.top.edges, body.bottom.edges 1.5
+  }
+  part bar_collar[i] reference { c = std.shaft_collar_din705("30") at {x: s * bx, y: frame_l + travel, z: sz} along +y }
+}
+
+// ---------- wooden jaws ----------
+part rear_jaw material Beech grain: x {
+  body  = box(x: jaw_w, y: jaw_t, z: bench_t - wood_low) at {x: 0, y: -pt - jaw_t/2, z: wood_low}
+  sink  = cut cylinder(d: 13, h: 9) at [for p in jaw_pts: {x: p.x, y: -pt - jaw_t, z: p.z}] along +y
+  holes = cut cylinder(d: 6.6, h: jaw_t) at [for p in jaw_pts: {x: p.x, y: -pt - jaw_t + 9, z: p.z}] along +y
+  ease  = chamfer body.top.edges 1
+}
+part front_jaw material Beech grain: x {
+  body  = box(x: jaw_w, y: jaw_t, z: bench_t - wood_low) at {x: 0, y: yb + jaw_t/2, z: wood_low}
+  sink  = cut cylinder(d: 13, h: 9) at [for p in jaw_pts: {x: p.x, y: yb + jaw_t, z: p.z}] along -y
+  holes = cut cylinder(d: 6.6, h: jaw_t) at [for p in jaw_pts: {x: p.x, y: yb + jaw_t - 9, z: p.z}] along -y
+  ease  = chamfer body.top.edges 1
+}
+
+// ---------- screw, hub, handle ----------
+let pin_y = hub_y - 12
+let bar_y = hub_y - 35
+part screw material aisi1045 {          // cut from Tr20x4 bar; the thread is not drawn as a helix
+  body = thread(d: 20, pitch: 4, l: end_y - (hub_y - 25)) at {x: 0, y: hub_y - 25, z: sz} along +y
+  pin  = cut cylinder(d: 8, h: 40) at {x: 0, y: pin_y, z: sz + 20} along -z
+}
+part hub material aisi1045 {
+  body = cylinder(d: 40, h: 50) at {x: 0, y: hub_y, z: sz} along -y
+  bore = cut hole(d: 20, depth: 25) on body.bottom
+  pin  = cut cylinder(d: 8, h: 40) at {x: 0, y: pin_y, z: sz + 20} along -z
+  bar  = cut cylinder(d: 14.5, h: 50) at {x: -25, y: bar_y, z: sz} along +x
+  ease = chamfer body.top.edges 2
+}
+part thrust reference { b = std.thrust_bearing("51104") at {x: 0, y: yf, z: sz} along -y }
+part collar reference { c = std.shaft_collar_din705("20") at {x: 0, y: yb + 0.3, z: sz} along +y }
+part handle material aisi1045 {
+  body = cylinder(d: 14, h: 230) at {x: -115, y: bar_y, z: sz} along +x
+  end_a = add thread(M8, l: 9) on body.top
+  end_b = add thread(M8, l: 9) on body.bottom
+}
+for i, s in [-1, 1] {
+  part knob[i] reference { ball = std.ball_knob("25-M8") at {x: s * 117.5, y: bar_y, z: sz} along [s, 0, 0] }
+}
+
+// ---------- quick release ----------
+let ly = yf - 16                        // front face of the lever
+part rod material aisi1045 {            // round side up holds the nut in, flat side up lets it fall
+  body   = cylinder(d: rod_d, h: end_y - ly) at {x: 0, y: ly, z: rz} along +y
+  flat   = cut box(x: 10, y: end_y + 5, z: 20) at {x: rod_d/2 - drop + 5, y: (end_y + 5)/2 - 4, z: rz - 10}
+  groove = cut tube(od: 20, id: 15.2, h: 1.1) at {x: 0, y: yb + 0.2, z: rz} along +y
+  pin    = cut cylinder(d: 4, h: 30) at {x: -15, y: ly + 5, z: rz} along +x
+}
+part lever material s355 {
+  body = cylinder(d: 26, h: 10) at {x: 0, y: ly, z: rz} along +y
+  arm  = add box(x: 14, y: 10, z: 75) at {x: 0, y: ly + 5, z: rz - 75}
+  pad  = add cylinder(d: 28, h: 10) at {x: 0, y: ly, z: rz - 75} along +y
+  boss = add cylinder(d: 20, h: 5.8) at {x: 0, y: ly + 10, z: rz} along +y
+  bore = cut cylinder(d: rod_d, h: 30) at {x: 0, y: ly - 5, z: rz} along +y
+  pin  = cut cylinder(d: 4, h: 30) at {x: -15, y: ly + 5, z: rz} along +x
+  leg  = cut cylinder(d: 2.2, h: 6) at {x: 0, y: ly + 10, z: rz - 11.5} along -y
+  soft = fillet pad.top.edges, pad.bottom.edges 2
+}
+part spring reference {                 // torsion spring; its second leg sits in the lever
+  coil = tube(od: 24.5, id: 21, h: 5) at {x: 0, y: yf - 5.3, z: rz} along +y
+  leg  = add cylinder(d: 1.6, h: 8) at {x: -11.5, y: yf - 2, z: rz} along +y
+}
+part ring reference { r = std.retaining_ring("16") at {x: 0, y: yb + 0.25, z: rz} along +y }
+part stop_pin reference { p = std.dowel_pin("6", l: 20) at [{x: -10, y: yf - 12, z: rz - 20}, {x: 22, y: yf - 12, z: rz + 10}] along +y }
+
+// How far the nut has fallen when the lever has turned a degrees: the rod's highest point
+let edge = acos((rod_d/2 - drop) / (rod_d/2))
+let fall(a) = if 90 - a >= edge then 0 else rod_d/2 * (1 - cos(edge - 90 + a))
+assembly {
+  front_plate slide -y range [0, travel] "open the jaw"
+  front_jaw with front_plate
+  for i in 1..2 { guide_bar[i] with front_plate; bar_collar[i] with front_plate }
+  thrust with front_plate
+  spring with front_plate
+  stop_pin with front_plate
+  screw hinge +y at {x: 0, z: sz} on front_plate continuous "turn to clamp"
+  hub with screw
+  collar with screw
+  handle with screw
+  for i in 1..2 { knob[i] with screw }
+  rod hinge -y at {x: 0, z: rz} on front_plate range [0, 90] "lift the lever to release"
+  lever with rod
+  ring with rod
+  half_nut slide -z follows rod steps [for k in 0..18: [k * 5, fall(k * 5)]]
+}
+
+weld mount_plate to back_plate fillet 6 mm
+weld mount_plate to end_plate fillet 6 mm
+for i in 1..2 {
+  weld cheek[i] to back_plate fillet 6 mm
+  weld cheek[i] to mount_plate fillet 6 mm
+  weld cheek[i] to end_plate fillet 6 mm
+  weld guide_bar[i] to front_plate fillet 6 mm
+}
+
+hardware M10x55 hex head screw x6 at bench.holes nut: lock washer: both "sunk 12 mm, plug the holes"
+hardware M6x20 socket x4 at rear_jaw.holes washer: head
+hardware M6x20 socket x4 at front_jaw.holes washer: head
+hardware M6x20 socket x4 at cheek1.holes
+hardware M6x20 socket x4 at cheek2.holes
+hardware 8x40 dowel pin x1 at hub.pin "with retaining compound"
+hardware 4x26 spring pin x1 at lever.pin
+hardware "torsion spring, 1.5 mm wire, 21 mm inside, 3 coils, about 0.15 N m at 90 degrees" x1
+
+// ---------- strength: the whole force on the top 25 mm or so of the jaws, the worst grip ----------
+let grip_z = bench_t - 18
+let M = F * (grip_z - sz)               // what the two bars have to take, N mm
+let R = M / (frame_l - pt)              // how hard they press in the frame, up behind and down in front
+fixed mount_plate.bolts
+rests back_plate.plate.side(+y) within z 0..40
+loadcase frame {
+  load (F) N on rear_jaw.body.side(-y) within z (2*grip_z - bench_t)..(bench_t) toward +y
+  load (F) N on back_plate.plate.side(+y) within x -22..22, z -88..-70 toward -y
+  load (R) N on back_plate.bars toward -z
+  load (R) N on end_plate.bars toward +z
+}

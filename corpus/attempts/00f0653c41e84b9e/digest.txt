@@ -1,0 +1,135 @@
+[x -11.5..11.5, y -28.3..-18.75, z 6..136]
+  cone_f  cone d44/66 h11 at …                                +8,498.9 mm³  [x -33..33, y -33..33, z 118..129]
+  flange  cylinder d66 h7 at …                               +12,121.7 mm³  [x -33..33, y -33..33, z 129..136]
+  ramp    polygon 4 points h23 at … along +x                 +91,719.6 mm³  [x -11.5..11.5, y -130.3..-28.3, z 6..50]
+  chan    polygon 6 points h17 at … along +x                 −16,962.9 mm³  [x -8.5..8.5, y -127.3..-27.8, z 30.3..90]
+  bore    cylinder d38 h300 at …                              −147,434 mm³  [x -19..19, y -19..19, z 6..136]
+  groove  box 17x25.3x300 at …                               −13,832.1 mm³  [x -8.5..8.5, y -25.3..-16.99, z 19..136]
+  entry   polygon 5 points h17 at … along +x                    −825.5 mm³  [x -8.5..8.5, y -28.4..-25.3, z 30..50.9]
+  window  box 4.8x10x54 at …                                    −705.6 mm³  [x -2.4..2.4, y -28.3..-25.3, z 60..114]
+  post    cylinder d8 h8 at …                                   +402.1 mm³  [x -4..4, y -4..4, z 6..14]
+  pins    cylinder d4 h2.5 x2                                    +62.8 mm³  [x -30..30, y -2..2, z 136..138.5]
+  taps    hole d2.5 (M3 tap) on flange.top x4                   −166.9 mm³  [x -21.05..21.05, y -21.05..21.05, z 127.5..136]
+  mount   hole d4.5 (M4 countersunk, d9.4) on plate.top through x4, screw heads on the +z side, screws pointing -z        −613 mm³  [x -58.7..58.7, y -138.7..48.7, z 0..6]
+
+part tower_up (PETG): 66 x 108.3 x 115.5 mm (x -33..33, y -75.3..33, z 136..251.5), 99,327 mm³, 44 faces, 6 holes or loops through
+  drum    cylinder d44 h115.5 at …                            +175,621 mm³  [x -22..22, y -22..22, z 136..251.5]
+  front   box 23x28.3x115.5 at …                             +19,518.9 mm³  [x -11.5..11.5, y -28.3..-18.75, z 136..251.5]
+  flange  cylinder d66 h5 at …                                +8,658.3 mm³  [x -33..33, y -33..33, z 136..141]
+  gus_a   loft circle d2 to circle d9 (ruled) h12 at …          +258.1 mm³  [x 21.83..30, y -4.5..4.5, z 226.21..237.5]
+  gus_b   loft circle d2 to circle d9 (ruled) h12 at …          +258.1 mm³  [x -4.5..4.5, y 21.83..30, z 226.21..237.5]
+  gus_c   loft circle d2 to circle d9 (ruled) h12 at …          +258.1 mm³  [x -30..-21.83, y -4.5..4.5, z 226.21..237.5]
+  boss    cylinder d9 h14 x3                                  +2,522.5 mm³  [x -30..30, y -4.5..30, z 237.5..251.5]
+  spout   polygon 6 points h23 at … along +x                 +53,699.2 mm³  [x -11.5..11.5, y -75.3..-28.3, z 172..251.5]
+  bore    cylinder d38 h300 at …                              −130,990 mm³  [x -19..19, y -19..19, z 136..251.5]
+  groove  box 17x25.3x300 at …                               −13,654.8 mm³  [x -8.5..8.5, y -25.3..-16.99, z 136..251.5]
+  exit    polygon 5 points h17 at … along +x                 −16,138.4 mm³  [x -8.5..8.5, y -75.3..-25.3, z 223.14..230]
+  window  box 4.8x10x16 at …                                    −230.4 mm³  [x -2.4..2.4, y -28.3..-25.3, z 148..164]
+  pinh    cylinder d4.4 h3 x2                                    −91.2 mm³  [x -30.2..30.2, y -2.2..2.2, z 136..139]
+  screws  hole d3.4 (M3 clearance) on flange.top through wall x4      −181.6 mm³  [x -21.5..21.5, y -21.5..21.5, z 136..141]
+  taps    hole d2.5 (M3 tap) on boss.top x3                     −176.7 mm³  [x -26.75..26.75, y -1.25..26.75, z 239.5..251.5]
+  lead    chamfer 0.5 on 3 edges                                  −4.3 mm³
+
+part screw_low (PETG): 37 x 37 x 143.5 mm (x -18.5..18.5, y -18.5..18.5, z 6.5..150), 61,498.3 mm³, 15 faces
+  core    cylinder d16 h129.5 at …                           +26,037.5 mm³  [x -8..8, y -8..8, z 6.5..136]
+  drum    cylinder d37 h14.5 at …                            +12,675.1 mm³  [x -18.5..18.5, y -18.5..18.5, z 6.5..21]
+  thread  polygon 12 points (7 smooth) h115 at …             +21,997.4 mm³  [x -7.54..18.13, y 0..14.25, z 21..136]
+  wind    twist 1293.75 deg about the part's middle along +z (from 21 to 136); 5 faces exact, 3 fitted within 8e-7 mm          ±0 mm³  [x -18.5..18.5, y -18.5..18.5, z 6.5..136]
+  peg     cylinder d11 h14 at …                               +1,330.5 mm³  [x -5.5..5.5, y -5.5..5.5, z 136..150]
+  slot    box 4x3.4x14 at …                                     −105.2 mm³  [x 3.2..5.23, y -1.7..1.7, z 136..150]
+  pivot   cylinder d8.5 h7.7 at …                               −436.9 mm³  [x -4.25..4.25, y -4.25..4.25, z 6.5..14.2]
+
+part screw_up (PETG): 37 x 37 x 136.5 mm (x -18.5..18.5, y -18.5..18.5, z 136..272.5), 48,241 mm³, 22 faces
+  core    cylinder d16 h114.5 at …                           +23,021.6 mm³  [x -8..8, y -8..8, z 136..250.5]
+  flare   cone d16/37 h10.5 at …                              +3,983.1 mm³  [x -18.5..18.5, y -18.5..18.5, z 240..250.5]
+  thread  polygon 12 points (7 smooth) h114.5 at …           +20,743.3 mm³  [x -13.68..10.04, y -16.78..1.87, z 136..250.3]
+  socket  cylinder d11.4 h14.5 at …                             −1,480 mm³  [x -5.7..5.7, y -5.7..5.7, z 136..150.5]
+  wind    twist 1288.13 deg about the part's middle along +z (from 136 to 250.5); 6 faces exact, 3 fitted within 8e-7 mm          ±0 mm³  [x -18.5..18.5, y -18.5..18.5, z 136..250.5]
+  rib     box 3x3x14.5                                      FAILED (see problems)
+  neck    cylinder d12 h10 at …                                 +1,131 mm³  [x -6..6, y -6..6, z 250.5..260.5]
+  drive   rounded_box 9x9x12 r1 at …                            +961.7 mm³  [x -4.5..4.5, y -4.5..4.5, z 260.5..272.5]
+  tap     hole d3.3 (M4 tap) on drive.top                       −119.7 mm³  [x -1.65..1.65, y -1.65..1.65, z 258.5..272.5]
+
+part cap (PETG): 62 x 62 x 6 mm (x -31..31, y -31..31, z 251.5..257.5), 17,075.1 mm³, 11 faces, 4 holes or loops through
+  disc    cylinder d62 h6 at …                               +18,114.4 mm³  [x -31..31, y -31..31, z 251.5..257.5]
+  hole    cylinder d12.5 h20 at …                               −736.3 mm³  [x -6.25..6.25, y -6.25..6.25, z 251.5..257.5]
+  screws  hole d3.4 (M3 countersunk, d6.3) on disc.top through x3, screw heads on the +z side, screws pointing -z      −206.7 mm³  [x -28.65..28.65, y -3.15..28.65, z 251.5..257.5]
+  soft    chamfer 1 on 1 edge                                    −96.3 mm³
+
+part crank (PETG): 67 x 24 x 36 mm (x -12..55, y -12..12, z 260.5..296.5), 19,282.5 mm³, 36 faces, 1 hole or loop through
+  hub      cylinder d24 h15 at …                          +6,785.8 mm³  [x -12..12, y -12..12, z 260.5..275.5]
+  arm      slot 65x20 at …                                +6,791.1 mm³  [x 6.63..55, y -10..10, z 260.5..268.5]
+  knob     cylinder d18 h36 at …                          +7,125.1 mm³  [x 36..54, y -9..9, z 268.5..296.5]
+  round_k  fillet 5 on 1 edge                               −265.7 mm³
+  socket   rounded_box 9.3x9.3x12.5 r1 at …               −1,070.4 mm³  [x -4.65..4.65, y -4.65..4.65, z 260.5..273]
+  foot     chamfer 0.4 on 8 edges                             −2.9 mm³
+  bolt     hole d4.5 (M4 clearance) on hub.top through       −39.8 mm³  [x -2.25..2.25, y -2.25..2.25, z 273..275.5]
+  arrow    polygon 7 points h0.8 on arm.top at …             −40.8 mm³  [x 19..29, y -7..6, z 267.7..268.5]
+
+part marble_up (reference): 16 x 16 x 16 mm (x -8..8, y -63.3..-47.3, z 228..244), 2,144.7 mm³, 3 faces
+  ball  sphere d16 at …      +2,144.7 mm³  [x -8..8, y -63.3..-47.3, z 228..244]
+
+part track (reference): 28 x 132 x 24 mm (x -14..14, y -205.3..-73.3, z 194..218), 22,430 mm³, 10 faces
+  body  polygon 4 points h28 at … along +x         +57,288 mm³  [x -14..14, y -205.3..-73.3, z 194..218]
+  way   polygon 4 points h23.5 at … along +x       −34,858 mm³  [x -11.75..11.75, y -201.3..-73.3, z 198..218]
+
+checks
+  pass  safety_factor(tower_low) >= 2  (safety_factor(tower_low) is 22.3 (against the layer bond: 1.44 MPa of tension across the layers, PETG holds 32 MPa; peak 1.91 MPa at (52.5, 36.5, 0), on `plate.bottom`) in case main [FEA: 37,775 quadratic tets, from the cache; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0303]
+  pass  safety_factor(tower_up) >= 2  (safety_factor(tower_up) is 9.46 (against PETG yield 40.4 MPa in the peak's direction; peak 4.27 MPa at (19.1, 17.7, 141), on `flange.top`) in case main [FEA: 34,425 quadratic tets, from the cache; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0303]
+  pass  safety_factor(crank) >= 2  (safety_factor(crank) is 14.9 (against PETG yield 44.9 MPa in the peak's direction; peak 3.02 MPa at (7.7, -10, 260.5), where `arm.side(-y)` meets `hub.bottom`) in case main [FEA: 20,733 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (`crank.socket` faces several ways: a beam needs a flat end)]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0303]
+  pass  single_solid(tower_low)  [C0101]
+  pass  single_solid(tower_up)  [C0101]
+  pass  single_solid(screw_low)  [C0101]
+  pass  single_solid(screw_up)  [C0101]
+  pass  min_wall(tower_low) >= 1.6  (min_wall(tower_low) is 2.5 mm, between `chan.side(1)` and `groove.side(-y)` near (2.8, -26.6, 56.1))  [C0201]
+  pass  min_wall(tower_up) >= 1.6  (min_wall(tower_up) is 2 mm, between `flange.top` and `pinh.opening[2]` near (-29.3, 0, 140))  [C0201]
+  pass  lands(marble_up, in: track)  (`marble_up` comes to rest on `track` with its centre at (0.8, -193.3, 207), after touching `tower_up.exit`, `tower_up.spout`)  [C0104]
+  pass  fits_bed(tower_low, bed: size(220, 220, 250))  [C0102]
+  pass  fits_bed(tower_up, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `screw_up` hinge about -z through (0, 0, 136), 0..360°: moves freely, hits nothing
+note[N0200] screws: M4 through `tower_low.mount` x4 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M3 through `tower_up.screws`: `cap` sits over 4 of 4 (110.45 mm out), so drive them before it goes on
+note[N0200] screws: M3 through `cap.screws`: `crank` sits over 1 of 3 (2.95 mm out), so drive them before it goes on
+note[N0102] stands on the table (z 0) on: `tower_low.plate` within x -65..65, y -145..55; `tower_low.mount` (4 copies) within x -56.2..56.3, y -136.2..46.2
+note[N0303] drops: `marble_up`, let go where it is modelled, does not stay: it moves 141.1 mm and comes to rest on `track.way` with its centre at (3.7, -193.3, 207), after touching `tower_up.exit`, `tower_up.spout` (held by something that is not modelled, like a pole or a wall? Write `part marble_up reference fixed`)
+note[N0201] hardware: 4x M3x12 at `tower_up.screws`: 12 mm long, driven toward -z, from under the head; thread 7 mm into `tower_low`
+note[N0201] hardware: 3x M3x14 countersunk at `cap.screws`: 14 mm long, driven toward -z, from the face (head sunk in); thread 8 mm into `tower_up`
+note[N0201] hardware: 1x M4x16 at `crank.bolt`: 16 mm long, driven toward -z, from under the head; thread 13 mm into `screw_up`
+note[N0202] bill of materials: make tower_low (389.8 g PETG, 306.9 cm³), tower_up (126.1 g PETG, 99.3 cm³), screw_low (78.1 g PETG, 61.5 cm³), screw_up (61.3 g PETG, 48.2 cm³), cap (21.7 g PETG, 17.1 cm³), crank (24.5 g PETG, 19.3 cm³); buy 4x M3x12 (joins the two tower halves), 3x M3x14 countersunk (cap), M4x16 (crank); not made here (reference) marble_up, track
+note[N0111] sharp outside edges running into the rounds on `tower_up`: 4 (2 curved [x -19..19, y -16.7..19, z 136] [x 9..19, y -16.7..0, z 136]; 2 along z [x 8.5, y -17, z 136.5..251.5] [x -8.5, y -17, z 136.5..251.5])
+note[N0110] gaps between parts: `tower_low` touches `tower_up` over x -33..33, y -33..33, z 136; `tower_low` to `screw_low` 0.2 mm at the closest, near (4, 0, 14.1); `tower_low` to `screw_up` 0.7 mm at the closest, near (-11.2, -14.9, 136); `tower_up` to `screw_low` 0.69 mm at the closest, near (-13.9, -12.4, 136); `tower_up` to `screw_up` 0.49 mm at the closest, near (-13.7, -12.8, 250.5); `tower_up` touches `cap` over x -30..30, y -29.8..30, z 251.5; `tower_up` to `crank` 9 mm at the closest, 
+note[N0604] print: `tower_low` lies on its -z side as modelled: 130 x 200 x 138.5 mm, 25766.6 mm² on the bed; needs no support; bridges `window.opening` 4.8 mm (within the 15 mm it spans); the load path from `tower_low.mount` to `tower_low.flange.top` crosses the layers, where a printed part is about half as strong: lying on its +y side (`print: +y`) the layers run along it
+note[N0604] print: `tower_up` lies on its -z side as modelled: 66 x 108.3 x 115.5 mm, 2082.1 mm² on the bed; needs no support; bridges `window.opening` 4.8 mm, `pinh.opening[1]` 4.4 mm, `pinh.opening[2]` 4.4 mm (within the 15 mm it spans); the load path from `tower_up.screws` to `tower_up.boss.top` crosses the layers, where a printed part is about half as strong: lying on its -y side (`print: -y`) the layers run along it
+note[N0604] print: `screw_low` lies on its -z side as modelled: 37 x 37 x 143.5 mm, 1015.5 mm² on the bed; needs no support; bridges `pivot.opening` 8.4 mm (within the 15 mm it spans)
+note[N0604] print: `screw_up` lies on its -z side as modelled: 37 x 37 x 136.5 mm, 289.7 mm² on the bed; needs no support; bridges `socket.opening` 11.3 mm (within the 15 mm it spans)
+note[N0604] print: `cap` lies on its -z side as modelled: 62 x 62 x 6 mm, 2864.5 mm² on the bed; needs no support
+note[N0604] print: `crank` lies on its -z side as modelled: 67 x 24 x 36 mm, 1198.3 mm² on the bed; needs no support; bridges `socket.opening` 9.3 mm (within the 15 mm it spans); the load path from `crank.socket` to `crank.knob.side` runs along the layers (the strong way)
+note[N0602] material: `tower_low` PETG 389.8 g solid, about 389.8 g printed, 127.59 m of filament; `tower_up` PETG 126.1 g solid, about 126.1 g printed, 41.3 m of filament; `screw_low` PETG 78.1 g solid, about 78.1 g printed, 25.57 m of filament; `screw_up` PETG 61.3 g solid, about 61.3 g printed, 20.06 m of filament; `cap` PETG 21.7 g solid, about 21.7 g printed, 7.1 m of filament; `crank` PETG 24.5 g solid, about 24.5 g printed, 8.02 m of filament; in all PETG 701.4 g, 229.63 m (printed solid,
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `tower_low`, `tower_up`, `screw_low`, `screw_up`, `crank`; plate 2: `cap`); export writes one 3MF per plate
+note[N0600] structural: `tower_low` case main, FEA: 37,775 quadratic tets, from the cache: deflection 0.894 mm at (-29.7, -1, 138.5); stress 1.91 MPa at (52.5, 36.5, 0); safety factor 22.3 against the layer bond: 1.44 MPa of tension across the layers, PETG holds 32 MPa; pulls its layers apart at 1.44 MPa near (-19.8, 9.6, 7.9); note: stopped refining at 37775 tets (the next mesh, ~608362 tets, would pass the run's allowance of 40000 tets over all its meshes); peak stress may still change; note: 
+note[N0600] structural: `tower_up` case main, FEA: 34,425 quadratic tets, from the cache: deflection 0.425 mm at (29.1, -2.7, 251.5) toward (0.954, 0.007, -0.298); stress 4.27 MPa at (19.1, 17.7, 141); safety factor 9.46 against PETG yield 40.4 MPa in the peak's direction; pulls its layers apart at 2.33 MPa near (-18.6, 18.1, 141); note: stopped refining at 34425 tets (the next mesh, ~577720 tets, would pass the run's allowance of 40000 tets over all its meshes); peak stress may still change; no
+note[N0600] structural: `crank` case main, FEA: 20,733 quadratic tets, from the cache: deflection 0.359 mm at (50.3, 0, 296.3) toward (-0.001, -1, 0.002); stress 3.02 MPa at (7.7, -10, 260.5); safety factor 14.9 against PETG yield 44.9 MPa in the peak's direction; pulls its layers apart at 0.57 MPa near (38.6, 7.6, 268.5); note: stopped refining at 20733 tets (the next mesh, ~71388 tets, would pass the run's allowance of 16000 tets over all its meshes); peak stress may still change; note: 439 el
+note[N0702] water: `tower_low` fills with up to 50.04 ml in 9 basin(s), 50.04 ml stays after draining: basin 1 on `tower_low.mount.countersink`: 0.09 ml, 2.2 mm deep, lowest at (-54.5, -136.4, 3.8); overflows at (-51.5, -129.4, 6) into basin 8; no drain: it holds it all (a drain hole at (-54.5, -136.4, 3.8) or a floor sloping to an edge empties it); basin 2 on `tower_low.mount.countersink`: 0.09 ml, 2.2 mm deep, lowest at (53.5, -136.4, 3.8); overflows at (56.5, -129.4, 6) into basin 9; no drain
+note[N0703] balance: `screw_up` with `screw_low`, `crank` (163.858 g) turns about the z axis through (0, 0, 136): centre of mass (4.1, 0, 146.1) at 4.1 mm from the axis, inertia 43683 g·mm² about it; it spins: unbalance 663.8 g·mm (at 600 rpm it shakes its bearing with 2.62 N; centre the mass on the axis to cut it)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG (as the parts say); walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 27 pairs of parts for overlap (0 overlap); 1 joint through its range of motion; walls at least 0.8 mm thick: not everywhere, see W0530; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints); 1 part let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: strength beyond th
+note[N0590] accepted W0530 ("the flight starts as a feather edge that lies flat on the bed and carries on the lower flight"): `screw_up` has a wall 0.03 mm thick between `core.bottom` and `thread.side(2)` near (-10.2, -8.5, 136) (39 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 3 loads, 3 supports; the loads add up to 67.082 N toward +x tilted 26.6° toward -y
+    force 30 N over tower_low.flange.top (2,122.7 mm², 1 face) toward +x on `tower_low`, along the face: it drags on it and does not push into it
+    force 30 N over tower_up.boss.top (55.6 mm², 1 face) toward +x on `tower_up`, along the face: it drags on it and does not push into it
+    force 30 N over crank.knob.side (1,300.6 mm², 1 face) toward -y on `crank`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side); about `screw_up`'s hinge that is 1.58 N·m around -z
+    fixed tower_low.mount on `tower_low` (503.4 mm², 8 faces, facing +z)
+    fixed tower_up.screws on `tower_up` (213.6 mm², 1 face, facing several ways)
+    fixed crank.socket on `crank` (499.1 mm², 9 faces, facing -z)
+
+problems
+error[E0520] screw_up.rib: the shapes meet too close to an edge or a corner to tell which way they pass it, near (6.000, 1.500, 136.000)
+  --> design.weave:101:3
+   = fix: move one shape by 0.01 mm or more, or change its size by as much
+   = kernel: union, classify-subface (near-touch); at (6, 1.5, 136)
+end: 1 error, 0 warnings; 12 checks pass; first error[E0520] screw_up.rib; fix: move one shape by 0.01 mm or more, or change its size by as much; all of them, with fixes, under `problems` above
+  rib     box 3x3x14.5                                      FAILED (see problems)
+note[N0300] motion: `screw_up` hinge about -z through (0, 0, 136), 0..360°: moves freely, hits nothing
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 27 pairs of parts for overlap (0 overlap); 1 joint through its range of motion; walls at least 0.8 mm thick: not everywhere, see W0530; standing water and tipping over, as modelled; how each part pr

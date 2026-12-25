@@ -30,6 +30,7 @@ s_hook = stroke([14, 8], [14, 0], [-10, 0], [-10, 32], [16, 32], [16, 62], [-12,
 
 - `r:` is the bend radius at the middle of the line, for every bend; `[x, y, r]` sets one. A U-turn is two square bends with `r:` half the distance between the legs. `round: true` puts half a disc round each end point: the shape reaches `w`/2 past it, so an eye for a pin is a hole at the end point.
 - `spline([x, y], …)` between two points runs through them smoothly (ends stay square then). Its first and last faces are `side(start)` and `side(end)`; a named point (`tip: [30, 0]`) names the bend there.
+- Its faces, walking from the first of its n points to the last: `side(1)` … `side(n-1)` are the right-hand side of each leg, `side(end)`, then back up the left: `side(n+1)` is the left of the last leg, `side(2n-1)` the left of the first, and `side(start)`. So the L `stroke([0, 0], [0, 40], [60, 40], w: 3)` has the inside of its upright at `side(1)` (facing +x) and the top of its arm at `side(4)`. A side named by direction, `side(-y)`, works when only one faces that way. The `loads` block says which way each loaded or held face looks: check it there.
 - It goes wherever `polygon` does: `along -y` to draw it from the side, `cut stroke(…, w: 4, depth: 2) on lid.top` for a groove.
 
 ## Shapes drawn from the side

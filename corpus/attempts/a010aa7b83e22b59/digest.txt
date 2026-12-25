@@ -1,0 +1,34 @@
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0108 weighs (each with its fix under `problems` at the end)
+
+problems
+error[E0108] `weighs` takes a weight written out as a number, not a param or a sum
+  --> design.weave:29:30
+   |  part kettle reference weighs (kettle_mass) kg {
+   |                               ^
+   = fix: `part kettle reference weighs 9 kg {` (g, kg, lb or oz)
+end: 1 error, 0 warnings; first error[E0108] weighs; fix: `part kettle reference weighs 9 kg {` (g, kg, lb or oz); all of them, with fixes, under `problems` above
+nothing to render
+8:`name = [add|cut] shape(...) on <face> at <points> [spin <angle>] [tilt <angle> toward <direction>] [through | through wall | up_to <face>]`, or freely: `name = [add|cut] shape(...) at {x, y, z} along <direction> [through]`
+21:- On a top or bottom face, the shape's x is the part's x. `box(20, 10)` on `body.top` is 20 along x and 10 along y.
+22:- A shape's first size runs along the face, its second across it, and `h`/`depth` straight out of (or into) the face. On a top or bottom face that is x, y, z. On a side face the first size is horizontal along the face, the second points up, and `h` sticks out sideways:
+39:- `at row(6, 20)` gives 6 points 20 mm apart along the face's x, centred on the face. `at grid(5, 2, 10, 8)` gives 5 x 2 points, 10 mm apart along x and 8 mm along y. To move a row or grid off-centre, add a coordinate (`at grid(4, 6, 10, 8) + {x: 5}`, part coordinates; `- {y: 3}`), put its middle
+58:`on shaft.side` stands the feature on the round surface, facing straight out from the axis (into the axis for a `cut`). The shape's y runs along the axis, its x around it.
+60:- `at {angle: 90, z: 12}`: `angle` turns around the axis, in degrees; the coordinate along the axis (z for an upright cylinder) sets the height. Angle 0 points along +x, and 90 along +y, for an upright cylinder; for one lying along x, 0 points along +y and 90 along +z; along y, 0 points along +x 
+62:- Without `at`: angle 0, half way along the face.
+64:- Depth is measured from the surface along the feature's axis. `through wall` stops at the bore of a tube; `through` goes right through.
+96:Smooth faces (a revolved `spline`, a smooth loft's or sweep's side, a fillet's `face`) take features too: eyes, ears and handles on organic bodies. The feature stands square to the surface at its spot (into it for a `cut`), its y up the face along the feature's axis, its x round it; an added shap
+99:- `at {z: 45}`: the spot at that height on the angle-0 side; `at {x: 8, z: 40}`: where the line along the third coordinate meets the face (the outer meeting); `at {x: -10, y: -30, z: 10}`: the nearest point of the face to that point.
+111:`spin 30` turns a feature about its own axis by 30 degrees, counter-clockwise seen from outside the face (for a free feature, looking back down its `along` direction). Use it for a slot or box at an angle across a face, a hexagon turned flat-to-flat, or a gear turned half a tooth to mesh.
+115:`tilt 30 toward +x` leans the feature's axis 30 degrees away from straight out of the face. Its far end moves towards the direction: a `cut` drills in heading towards +x, an `add` leans its top towards +x. The direction is one of +x, -x, +y, -y, +z, -z and must lie along the face (not straight o
+117:- The feature pivots about its point on the face (where `at` puts it): that point stays put and the far end swings towards the direction. Depth and height are measured along the tilted axis from that point; the shape still meets the face all round.
+118:- Up to 75 degrees. Works for plain holes, cylinders, boxes, slots, rounded boxes and polygons, on flat or round faces. A cone or revolve placed by coordinates leans too; on a face, and for countersinks, counterbores and pockets, use `at {x: …, y: …, z: …} along [0.5, 0, 1]` instead. `tilt 0` is
+127:## Free placement: `along`
+129:Without `on`, a feature stands at `at {x, y, z}` (z = 0 if left out), growing up +z; a `cut` there removes the shape standing at that point (with `through`, everything above and below it). To put a shape anywhere, lying any way, give its start point with all three coordinates and the direction i
+132:knuckles = add cylinder(d: 6, h: 8) at [{x: -20, y: 9.5, z: 3}, {x: -4, y: 9.5, z: 3}] along +x  // hinge knuckles lying along x
+133:pin      = cut hole(d: 2.2) at {y: 9.5, z: 3} along +x through     // through everything on that line
+134:bar      = add cylinder(d: 12, h: 96) at {x: -48, z: 19} along +x  // a handle bar from post to post
+135:rod      = cylinder(d: 10, h: 100) along +y                        // a first feature lying down: from the origin along +y
+138:- Directions: +x, -x, +y, -y, +z, -z, any vector (`along [1, 0, 1]`, `along {x: 1, y: 1}`), or a flat face, out of it (`along body.side(+x)`). For a box, `h` runs along the direction; with `along ±x` its `w` is along y and `d` along z.
+139:- `along outward` (or `inward`) points each copy away from (toward) the middle of all of them: `spokes = add cylinder(d: 4, h: 12) at circle(6, d: 16, centre: {z: 5}) along outward` (`centre:` puts the circle round that point; without it, round the origin at z 0). On a face, `spin outward` turns

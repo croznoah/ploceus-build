@@ -2506,7 +2506,14 @@ pub(crate) fn recover(mesh: &QuadMesh, es: &[[[f64; 6]; 4]]) -> Recovered {
     let mut wsum = vec![0.0; n];
     let vols: Vec<f64> = crate::pool::runs(mesh.tets.len(), 1024, |e| {
         let p = mesh.corner_points(e);
-        tetmesh::tet_volume(p[0], p[1], p[2], p[3])
+        let v = tetmesh::tet_volume(p[0], p[1], p[2], p[3]);
+        if v > 0.0 {
+            return v;
+        }
+        // A flat element curved onto the surface: its corners alone may turn it inside out, and
+        // weights that cancel make a mean of nothing.
+        let x: [P3; 10] = std::array::from_fn(|a| mesh.nodes[mesh.tets[e][a] as usize]);
+        (GAUSS4.iter().map(|l| iso_gradients(&x, *l).1).sum::<f64>() / 24.0).max(0.0)
     });
     for (e, t) in mesh.tets.iter().enumerate() {
         for a in 0..10 {
@@ -4012,6 +4019,39 @@ fn estimate_next(old: &SizeGrid, new: &SizeGrid, last_tets: usize, ways: i32) ->
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// A flat element whose corners alone turn it inside out has a volume once it is curved: the
+    /// stress at the nodes it shares is a mean of its own and its neighbour's.
+    #[test]
+    fn a_flat_curved_element_does_not_blow_the_stress_up() {
+        let element = |corners: [P3; 4], lift: f64| -> [P3; 10] {
+            std::array::from_fn(|a| {
+                if a < 4 {
+                    return corners[a];
+                }
+                let (i, j) = TET10_EDGES[a - 4];
+                let mut m = scale(add(corners[i], corners[j]), 0.5);
+                // (Its top's three edges bulge upward.)
+                if i == 3 || j == 3 {
+                    m[2] += lift;
+                }
+                m
+            })
+        };
+        let (o, x, y) = ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        let good = element([o, x, y, [0.0, 0.0, 0.01]], 0.0);
+        let flat = element([o, x, y, [0.0, 0.0, -0.01]], 0.05);
+        assert!(tetmesh::tet_volume(flat[0], flat[1], flat[2], flat[3]) < 0.0);
+        let mut nodes = good.to_vec();
+        // (They share the corner 0 only.)
+        nodes.extend(&flat[1..]);
+        let second: [u32; 10] = std::array::from_fn(|a| if a == 0 { 0 } else { 9 + a as u32 });
+        let mesh = QuadMesh { nodes, tets: vec![std::array::from_fn(|a| a as u32), second], boundary: vec![], corners: 4, curved: vec![false, true], printed: None, scale: vec![], grown: vec![], through: vec![] };
+        let of = |s: f64| [[s, 0.0, 0.0, 0.0, 0.0, 0.0]; 4];
+        let r = recover(&mesh, &[of(5.0), of(6.0)]).stress;
+        assert!((5.0..=6.0).contains(&r[0][0]), "{}", r[0][0]);
+        assert!(r[10..].iter().all(|s| (s[0] - 6.0).abs() < 1e-9), "{r:?}");
+    }
 
     #[test]
     fn a_shared_mesh_is_the_mesh_a_fresh_run_makes() {

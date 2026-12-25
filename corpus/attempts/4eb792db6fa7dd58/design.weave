@@ -1,0 +1,89 @@
+design microsd_keychain "Two-card microSD keychain case: squeeze-release tray in a closed sleeve"
+
+param card_l = 15 in 14.8..15.2        // microSD, long way
+param card_w = 11 in 10.8..11.2
+param card_gap = 0.4 in 0.2..0.8       // total play of a card in its pocket
+param wall = 1.6 in 1.6..2.4           // sleeve walls and pocket walls
+param fit = 0.2 in 0.15..0.35          // tray to sleeve, each side
+param tray_h = 3 in 2.8..4
+param catch = 1.2 in 0.8..1.4          // how far each tooth reaches into its window
+param arm_t = 2.6 in 2..3
+param flex = 2.2 in 1.8..3             // room behind each arm
+
+let pl = card_l + card_gap
+let pw = card_w + card_gap
+let core_w = pw + 2*wall
+let core_l = 2*wall + 2*pl             // the mouth is x = 0, the closed end is +x
+let tip = core_l + 3
+let arm_o = core_w/2 + flex + arm_t    // outer face of an arm
+let cav_w = 2*(arm_o + fit)
+let out_w = cav_w + 2*wall
+let out_l = tip + fit + 2
+let out_h = tray_h + 2*fit + 2*wall
+let z0 = wall + fit
+let c1 = wall + pl/2
+let c2 = c1 + pl + wall
+let tooth_x = 5
+let root = 23                          // the arms bend from here to the pads
+
+part sleeve material PETG print: +x color "#2f6f8f" {
+  body = polygon([0, -out_w/2], [out_l - 3.5, -out_w/2, r: 3], [out_l, 3.5 - out_w/2], [out_l, out_w/2 - 3.5], [out_l - 3.5, out_w/2, r: 3], [0, out_w/2], h: out_h)
+  bevel_top = chamfer body.top.edges 1
+  bevel_bot = chamfer body.bottom.edges 1
+  cavity = cut polygon([-1, -cav_w/2], [tip + fit - 3, -cav_w/2], [tip + fit, 3 - cav_w/2], [tip + fit, cav_w/2 - 3], [tip + fit - 3, cav_w/2], [-1, cav_w/2], h: tray_h + 2*fit) at {x: 0, y: 0, z: wall}
+  windows = cut box(5, out_w + 2, h: tray_h + 2*fit) at {x: tooth_x - 0.3 + 2.5, y: 0, z: wall}
+}
+
+part tray material PETG color "#f2a33a" {
+  core = box(core_l + 1, core_w, h: tray_h) at {x: (core_l + 1)/2, y: 0, z: z0}
+  web = add polygon([root, -arm_o], [tip - 3.2, -arm_o], [tip, 3.2 - arm_o], [tip, arm_o - 3.2], [tip - 3.2, arm_o], [root, arm_o], h: tray_h) at {x: 0, y: 0, z: z0}
+  neck = add box(12, 8, h: tray_h) at {x: -4, y: 0, z: z0}
+  eye = add cylinder(d: 11.5, h: tray_h) at {x: -9, y: 0, z: z0}
+  arm_l = add box(root + 9, arm_t, h: tray_h) at {x: (root - 7)/2, y: arm_o - arm_t/2, z: z0}
+  arm_r = add box(root + 9, arm_t, h: tray_h) at {x: (root - 7)/2, y: -(arm_o - arm_t/2), z: z0}
+  pad_l = add polygon([-10, arm_o - arm_t, r: 0.7], [-0.6, arm_o - arm_t], [-0.6, out_w/2, r: 0.6], [-10, out_w/2, r: 2], h: tray_h) at {x: 0, y: 0, z: z0}
+  pad_r = add polygon([-10, -(arm_o - arm_t), r: 0.7], [-0.6, -(arm_o - arm_t)], [-0.6, -out_w/2, r: 0.6], [-10, -out_w/2, r: 2], h: tray_h) at {x: 0, y: 0, z: z0}
+  tooth_l = add polygon([tooth_x, arm_o - 0.5], [tooth_x, arm_o + catch], [tooth_x + 0.8, arm_o + catch], [tooth_x + 3.4, arm_o], [tooth_x + 3.4, arm_o - 0.5], h: tray_h) at {x: 0, y: 0, z: z0}
+  tooth_r = add polygon([tooth_x, -(arm_o - 0.5)], [tooth_x, -(arm_o + catch)], [tooth_x + 0.8, -(arm_o + catch)], [tooth_x + 3.4, -arm_o], [tooth_x + 3.4, -(arm_o - 0.5)], h: tray_h) at {x: 0, y: 0, z: z0}
+  ring = cut cylinder(d: 5.5, h: tray_h + 2) at {x: -9, y: 0, z: z0 - 1}
+  pockets = cut box(pl, pw, h: 3) at [{x: c1, y: 0, z: z0 + tray_h - 1.2}, {x: c2, y: 0, z: z0 + tray_h - 1.2}]
+  roots = fillet edges(web, [core, arm_l, arm_r]) 1
+  push = cut cylinder(d: 8, h: tray_h + 2) at [{x: c1, y: 0, z: z0 - 1}, {x: c2, y: 0, z: z0 - 1}]
+  foot = chamfer edges(core.bottom, [web, arm_l, arm_r, pad_l, pad_r, tooth_l, tooth_r]) 0.4
+}
+
+for i, cx in [c1, c2] {
+  part card[i] reference color "#222222" {
+    sd = box(card_l, card_w, h: 1) at {x: cx, y: 0, z: z0 + tray_h - 1.2}
+  }
+}
+
+assembly {
+  tray slide -x range [0, 60] "squeeze both pads, pull out"
+  card[1] with tray
+  card[2] with tray
+}
+
+check single_solid(sleeve)
+check single_solid(tray)
+check min_wall(sleeve) >= 1.5
+
+// keys yanked with the case held: 40 N, all on ONE tooth; the sleeve wall backs the arm
+loadcase yank {
+  fixed tray.ring
+  rests tray.arm_l.side(+y)
+  load 40 N on tray.tooth_l.side(-x) toward +x
+}
+loadcase yank_sleeve {
+  fixed sleeve.body.side(+x)
+  load 40 N on sleeve.windows.side(-x) toward -x
+}
+// a full squeeze of one pad
+loadcase squeeze {
+  fixed tray.push
+  load 2.5 mm on tray.pad_l.side(+y) toward -y
+}
+check safety_factor(tray, case: yank) >= 2
+check safety_factor(sleeve, case: yank_sleeve) >= 2
+check flex_strain(tray, case: squeeze) <= 0.02
+check flex_force(tray, case: squeeze) >= 1.5 N

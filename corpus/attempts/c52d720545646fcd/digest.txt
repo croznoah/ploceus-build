@@ -1,0 +1,50 @@
+dustpan_hook: Small one-screw wall hook for a dustpan with a 9 mm hole
+built in 33 ms, 1 part, 1 error, 0 warnings; 3 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 hook.arm (each with its fix under `problems` at the end)
+
+part hook (PETG, printed): 14 x 5 x 46 mm (x -7..7, y -5..0, z 0..46), 3,069.4 mm³, 11 faces, 1 hole or loop through
+  plate  box 14x5x46 at …                                      +3,220 mm³  [x -7..7, y -5..0, z 0..46]
+  soft   chamfer 0.8 on 3 edges                                 −23.3 mm³
+  arm    sweep rect 6x6 r1.2 along path of 3 points        FAILED (see problems)
+  tip    chamfer                                           skipped: uses `arm`, which failed
+  root   fillet                                            skipped: uses `arm`, which failed
+  screw  hole d4.5 csk d9 on plate.side(-y) at … through, screw heads on the -y side, screws pointing +y        −127.2 mm³  [x -4.5..4.5, y -5..0, z 29.5..38.5]
+
+checks
+  pass  single_solid(hook)  [C0101]
+  pass  min_wall(hook) >= 1.6  (min_wall(hook) is 4.752 mm, between `plate.side(-x)` and `screw.bore` near (-4.6, -0.9, 33.9))  [C0201]
+  skip  safety_factor(hook) >= 2  (the line `load 30 N hook.arm` of case main could not be read, so nothing is solved without it: see `problems`)  [C0303]
+  skip  deflection(hook) <= 1 mm  (the line `load 30 N hook.arm` of case main could not be read, so nothing is solved without it: see `problems`)  [C0301]
+  pass  pan_hole - (sqrt(2) * (peg - 2.4) + 2.4) >= 1  (pan_hole - (sqrt(2) * (peg - 2.4) + 2.4) is 1.509)  [C0001]
+note[N0201] hardware: 1x 4x30 wood screw at `hook.screw`
+note[N0202] bill of materials: make hook (3.9 g PETG, 3.1 cm³); buy 4x30 wood screw (wall screw, with a plug to suit the wall)
+note[N0111] sharp outside edges running into the rounds on `hook`: 5 (1 along z [x -7, y -5, z 0.8..45.2]; 4 along y [x 7, y -4.2..0, z 0] [x 7, y -4.2..0, z 46] [x -7, y -4.2..0, z 0] [x -7, y -4.2..0, z 46])
+note[N0604] print: `hook` lies on its -x side (`print: -x`): 5 x 46 x 14 mm, 229.4 mm² on the bed; needs no support
+note[N0602] material: `hook` PETG 3.9 g solid, about 3.9 g printed, 1.28 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 2 supports
+    fixed hook.screw on `hook` (106.4 mm², 2 faces, facing -y)
+    rests on hook.plate.side(+y) on `hook` (628.1 mm², 1 face, facing +y)
+
+problems
+error[E0520] hook.arm: cannot intersect plate.side(-x) with arm.side(-x): a plane meets a spline surface off their common axis (no intersection curve found where they cross)
+  --> design.weave:22:3
+   |  arm = add sweep(rect(peg, peg, r: 1.2), along: path([arm_x, -1, peg_z], [arm_x, -reach + 6, peg_z], [arm_x, -reach - 3, tip_z + 2], r: 12))
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user
+   = kernel: union, intersect (cannot-intersect): plate.side(-x) (plane), arm.side(-x) (spline); pairs 12
+   = downstream: skipped `hook.tip`, `hook.root`; everything else was built, so fixing this line is the whole fix for them
+end: 1 error, 0 warnings; 3 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0520] hook.arm; fix: this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user; all of them, with fixes, under `problems` above
+dustpan_hook: Small one-screw wall hook for a dustpan with a 9 mm hole
+built in 45 ms, 1 part, 1 error, 0 warnings; 3 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0520] hook.arm: cannot intersect plate.side(-x) with arm.side(-x): a plane meets a spline surface off their common axis (no intersection curve found where they cross)
+  --> design.weave:22:3
+   |  arm = add sweep(rect(peg, peg, r: 1.2), along: path([arm_x, -1, peg_z], [arm_x, -reach + 6, peg_z], [arm_x, -reach - 3, tip_z + 2], r: 12))
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user
+   = kernel: union, intersect (cannot-intersect): plate.side(-x) (plane), arm.side(-x) (spline); pairs 12
+   = downstream: skipped `hook.tip`, `hook.root`; everything else was built, so fixing this line is the whole fix for them
+wrote o.png (4 views, drawn on the CPU in 51 ms)

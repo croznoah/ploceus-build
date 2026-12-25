@@ -1,0 +1,61 @@
+76:  skip  drive_torque(crank, case: half_full) <= 0.6 N*m  (load case `half_full` puts nothing on a moving part)  [C0420]
+118:note[N0705] simulations: 4 checks simulated after the build (3 pass, 0 fail), not answered: `drive_torque(crank, case: half_full) <= 0.6 N*m`; each says which tier answered it
+problems
+error[E0641] the point (100, -51, 83) is 8.7 mm from the nearest part, `tray1` (its surface is nearest at (94.1, -57.4, 83))
+  --> design.weave:213:17
+   |  load 7.7 N at {x: 100, y: -51, z: tb + 3} on tray[1] toward +z
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`tray1.<feature>.<face>`)
+warning[W0751] arm1: `arm1` lying on its +z side needs support under 395.8 mm²: `boss.side` overhangs at 86 deg from upright (50 prints), 290.1 mm² at [x 166..184.5, y -7.1..7.1, z 107.1..110]; `pivot.side` overhangs at 89 deg from upright (50 prints), 105.6 mm² at [x 184.5..194.5, y -4.8..5.4, z 104.5..107]
+  --> design.weave:56:8
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0527] arm1.screws: only 0.93 mm of material is left around screw hole `screws` (to the part's edge or another hole), near (166, -6.8, 108)
+  --> design.weave:62:5
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+warning[W0752] upright_drive: `upright_drive` lying on its -x side bridges too far: `seats.side(+x)[1]` a flat underside bridging 20.4 mm, more than the 15 mm the material spans, 392.8 mm² at [x 188, y -100.2..-79.8, z 3.8..24.2]; `seats.side(+x)[2]` a flat underside bridging 20.4 mm, more than the 15 mm the material spans, 392.8 mm² at [x 188, y 79.8..100.2, z 3.8..24.2]
+  --> design.weave:78:6
+   = fix: print it on its +x side, `part upright_drive print: +x {` (not tried in time, so build it to check) (0 mm² of support there), or narrow the opening to 15 mm or less, or add a rib across it
+warning[W0755] upright_drive: the sharp bottom edge of `upright_drive` on the bed (`plate.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `rail1` is 0.2 mm beside it at (185, -79.8, 4.8): the flare closes the gap there, so the fit binds (`plate.bottom` faces -x)
+  --> design.weave:78:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(plate.bottom, seats) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0527] upright_drive.bolts: only 0.8 mm of material is left around screw hole `bolts` (to the part's edge or another hole), near (185, 111.6, 45.7)
+  --> design.weave:84:3
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+warning[W0752] upright_far: `upright_far` lying on its +x side bridges too far: `seats.side(-x)[1]` a flat underside bridging 20.4 mm, more than the 15 mm the material spans, 392.8 mm² at [x -188, y -100.2..-79.8, z 3.8..24.2]; `seats.side(-x)[2]` a flat underside bridging 20.4 mm, more than the 15 mm the material spans, 392.8 mm² at [x -188, y 79.8..100.2, z 3.8..24.2]
+  --> design.weave:88:6
+   = fix: print it on its -x side, `part upright_far print: -x {` (not tried in time, so build it to check) (0 mm² of support there), or narrow the opening to 15 mm or less, or add a rib across it
+warning[W0755] upright_far: the sharp bottom edge of `upright_far` on the bed (`plate.top`) flares out about 0.2 mm in the first layer (elephant foot), and `rail1` is 0.2 mm beside it at (-185, -100.2, 4.8): the flare closes the gap there, so the fit binds (`plate.top` faces +x)
+  --> design.weave:88:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(plate.top, seats) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0753] housing: `housing` lying on its -x side has round holes lying level that are too big to bridge: `glands.bore[2]` a d12.5 hole lying level: its top arc sags past 10 mm, 23.5 mm² at [x 241.6..243.3, y 90.7..99.3, z 30.7..33.2]; `glands.bore[1]` a d12.5 hole lying level: its top arc sags past 10 mm, 23.5 mm² at [x 241.6..243.3, y 60.7..69.3, z 30.7..33.2]
+  --> design.weave:124:6
+   = fix: give the hole a 45 degree point on top: add `print: teardrop` inside the brackets of `glands = cut hole(…, print: teardrop)` (no support under its roof), or turn the part so the hole stands upright
+warning[W0527] housing.sw: only 0.85 mm of material is left around screw hole `sw` (to the part's edge or another hole), near (221, 68.9, 101.1)
+warning[W0582] switch_.holes: the M3x16 socket screws bite only 5.7 mm into `housing`: in plastic a screw wants about twice its diameter (6 mm) of thread
+summarised: the full digest is 36055 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 10 warnings; 13 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] tray1; fix: a load acts on a part: put the point on its surface, or name a face (`tray1.<feature>.<face>`); all of them, with fixes, under `problems` above
+note[N0311] mechanism: closed loop `crank`, `rod`, `tray1` (closed by the second line joining `rod` to `tray1`); driven by `crank` from 0° to 360°; `crank` … [more: --detail N0311]
+note[N0305] stability: `motor_plate` tips over if tilted 2.4 deg, over the edge of its footprint near x 254, y 80. A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower
+egg_turner: 24-egg incubator turner: one tray rocks 45 degrees each way, crank inside, motor in the dry outside the wall
+built in 2372 ms, 19 parts, 1 error, 10 warnings; 13 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0641] the point (100, -51, 83) is 8.7 mm from the nearest part, `tray1` (its surface is nearest at (94.1, -57.4, 83))
+  --> design.weave:213:17
+   |  load 7.7 N at {x: 100, y: -51, z: tb + 3} on tray[1] toward +z
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`tray1.<feature>.<face>`)
+warning[W0751] arm1: `arm1` lying on its +z side needs support under 395.8 mm²: `boss.side` overhangs at 86 deg from upright (50 prints), 290.1 mm² at [x 166..184.5, y -7.1..7.1, z 107.1..110]; `pivot.side` overhangs at 89 deg from upright (50 prints), 105.6 mm² at [x 184.5..194.5, y -4.8..5.4, z 104.5..107]
+warning[W0527] arm1.screws: only 0.93 mm of material is left around screw hole `screws` (to the part's edge or another hole), near (166, -6.8, 108)
+warning[W0752] upright_drive: `upright_drive` lying on its -x side bridges too far: `seats.side(+x)[1]` a flat underside bridging 20.4 mm, more than the 15 mm the material spans, 392.8 mm² at [x 188, y -100.2..-79.8, z 3.8..24.2]; `seats.side(+x)[2]` a flat underside bridging 20.4 mm, more than the 15 mm the material spans, 392.8 mm² at [x 188, y 79.8..100.2, z 3.8..24.2]
+warning[W0755] upright_drive: the sharp bottom edge of `upright_drive` on the bed (`plate.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `rail1` is 0.2 mm beside it at (185, -79.8, 4.8): the flare closes the gap there, so the fit binds (`plate.bottom` faces -x)
+warning[W0527] upright_drive.bolts: only 0.8 mm of material is left around screw hole `bolts` (to the part's edge or another hole), near (185, 111.6, 45.7)
+warning[W0752] upright_far: `upright_far` lying on its +x side bridges too far: `seats.side(-x)[1]` a flat underside bridging 20.4 mm, more than the 15 mm the material spans, 392.8 mm² at [x -188, y -100.2..-79.8, z 3.8..24.2]; `seats.side(-x)[2]` a flat underside bridging 20.4 mm, more than the 15 mm the material spans, 392.8 mm² at [x -188, y 79.8..100.2, z 3.8..24.2]
+warning[W0755] upright_far: the sharp bottom edge of `upright_far` on the bed (`plate.top`) flares out about 0.2 mm in the first layer (elephant foot), and `rail1` is 0.2 mm beside it at (-185, -100.2, 4.8): the flare closes the gap there, so the fit binds (`plate.top` faces +x)
+warning[W0753] housing: `housing` lying on its -x side has round holes lying level that are too big to bridge: `glands.bore[2]` a d12.5 hole lying level: its top arc sags past 10 mm, 23.5 mm² at [x 241.6..243.3, y 90.7..99.3, z 30.7..33.2]; `glands.bore[1]` a d12.5 hole lying level: its top arc sags past 10 mm, 23.5 mm² at [x 241.6..243.3, y 60.7..69.3, z 30.7..33.2]
+warning[W0527] housing.sw: only 0.85 mm of material is left around screw hole `sw` (to the part's edge or another hole), near (221, 68.9, 101.1)
+warning[W0582] switch_.holes: the M3x16 socket screws bite only 5.7 mm into `housing`: in plastic a screw wants about twice its diameter (6 mm) of thread
+wrote scratch/a.png (4 views, drawn on the CPU in 156 ms)
+wrote scratch/b.png (4 views, drawn on the CPU in 112 ms)
+(posed for the picture only: checks, notes, warnings and the hardware between parts are of the design as modelled)
+posed crank=69.84; moved with it: rod=-98.42, tray1=-45
+wrote scratch/c.png (1 view, drawn on the CPU in 332 ms)

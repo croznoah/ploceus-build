@@ -1,0 +1,111 @@
+problems: E0514 cover.notch_r (each with its fix under `problems` at the end)
+
+part gate (reference): 60 x 30 x 170 mm (x -60..0, y 0..30, z -84..86), 306,000 mm³, 6 faces
+  rail  box x60 y30 z170 at …      +306,000 mm³  [x -60..0, y 0..30, z -84..86]
+
+part post (reference): 70 x 60 x 170 mm (x 18..88, y 0..60, z -84..86), 714,000 mm³, 6 faces
+  rail  box x70 y60 z170 at …      +714,000 mm³  [x 18..88, y 0..60, z -84..86]
+
+part keeper (PETG, printed): 17 x 38.7 x 60 mm (x 18.75..35.75, y -38.7..0, z -19..41), 14,525.7 mm³, 23 faces, 2 holes or loops through
+  (3 more features built; --detail keeper lists them)
+
+part housing (PETG, printed): 105.5 x 43 x 114 mm (x -38..67.5, y -43..0, z -4..110), 218,513 mm³, 74 faces, 4 holes or loops through
+  (13 features built; --detail housing lists them)
+
+part cover (PETG, printed): 68 x 18.5 x 69.75 mm (x -6..62, y -26.5..-8, z 16.25..86), 35,500.9 mm³, 44 faces, 4 holes or loops through
+  notch_r  fillet                                            FAILED (see problems)
+  (6 more features built; --detail cover lists them)
+
+part pawl (PETG, printed): 20 x 22.7 x 51.5 mm (x 18..38, y -39..-16.3, z 16..67.5), 12,427 mm³, 40 faces, keeps 1.3 ml of water standing after a rinse (29.5 mm deep)
+  (3 features built; --detail pawl lists them)
+
+part lifter (PETG, printed): 69 x 22.6 x 75.5 mm (x -6.5..62.5, y -39.2..-16.6, z 34.5..110), 16,644.5 mm³, 38 faces
+  (10 features built; --detail lifter lists them)
+
+checks
+checks
+  pass  single_solid(keeper, housing, cover, pawl, lifter)  [C0101]
+  pass  single_solid(keeper, housing, cover, pawl, lifter)  [C0101]
+  pass  min_wall(keeper, housing, cover, pawl, lifter) >= 1.6  (min_wall(keeper, housing, cover, pawl, lifter) is 1.65 mm in `lifter` (thinnest of 5 parts; `keeper` 5.75 mm, `housing` 2.2 mm, `cover` 2.7 mm, `pawl` 1.9 mm), between `bar.side(+y)` and `seats.side[1]` near (13.1, -29.1, 40.8))  [C0201]
+  pass  min_wall(keeper, housing, cover, pawl, lifter) >= 1.6  (min_wall(keeper, housing, cover, pawl, lifter) is 1.65 mm in `lifter` (thinnest of 5 parts; `keeper` 5.75 mm, `housing` 2.2 mm, `cover` 2.7 mm, `pawl` 1.9 mm), between `bar.side(+y)` and `seats.side[1]` near (13.1, -29.1, 40.8))  [C0201]
+  pass  fits_bed(housing, cover, lifter, bed: size(220, 220, 250))  [C0102]
+  pass  fits_bed(housing, cover, lifter, bed: size(220, 220, 250))  [C0102]
+  FAIL  safety_factor(keeper, case: k) >= 2  (safety_factor(keeper, case: k) is 1.75 (against PETG yield 45 MPa in the peak's direction; peak 25.8 MPa at (26.5, -27.2, 14.1), on `body.round(5)`) in case k [FEA: 8,516 quadratic tets, 1306 ms; it is held in part by something that only pushes (`rests`)]; assumes 6 walls (2.7 mm) and 4 top and bottom layers (0.8 mm) round 40% infill; fix: make `keeper` about 1.07× deeper in the direction it bends near (26.5, -27.2, 14.1) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  FAIL  safety_factor(keeper, case: k) >= 2  (safety_factor(keeper, case: k) is 1.75 (against PETG yield 45 MPa in the peak's direction; peak 25.8 MPa at (26.5, -27.2, 14.1), on `body.round(5)`) in case k [FEA: 8,516 quadratic tets, 1306 ms; it is held in part by something that only pushes (`rests`)]; assumes 6 walls (2.7 mm) and 4 top and bottom layers (0.8 mm) round 40% infill; fix: make `keeper` about 1.07× deeper in the direction it bends near (26.5, -27.2, 14.1) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  FAIL  safety_factor(cover, case: c) >= 2  (safety_factor(cover, case: c) is 1.71 (against PETG yield 37.6 MPa in the peak's direction; peak 22 MPa at (45.1, -9.6, 27.3)) in case c [FEA: 67,138 quadratic tets, 2872 ms; fine FEA: the quick one could not answer]; assumes 6 walls (2.7 mm) and 4 top and bottom layers (0.8 mm) round 40% infill; fix: make `cover` about 1.09× deeper in the direction it bends near (45.1, -9.6, 27.3) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  FAIL  safety_factor(cover, case: c) >= 2  (safety_factor(cover, case: c) is 1.71 (against PETG yield 37.6 MPa in the peak's direction; peak 22 MPa at (45.1, -9.6, 27.3)) in case c [FEA: 67,138 quadratic tets, 2872 ms; fine FEA: the quick one could not answer]; assumes 6 walls (2.7 mm) and 4 top and bottom layers (0.8 mm) round 40% infill; fix: make `cover` about 1.09× deeper in the direction it bends near (45.1, -9.6, 27.3) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  pass  safety_factor(housing, case: h) >= 2  (safety_factor(housing, case: h) is 3.03 (against PETG yield 35.4 MPa in the peak's direction; peak 11.7 MPa at (-8.3, -3.1, 6.8)) in case h [FEA: 25,654 quadratic tets, 2963 ms; fine FEA: the quick one could not answer]; assumes 6 walls (2.7 mm) and 4 … [more: --detail all]
+  pass  safety_factor(housing, case: h) >= 2  (safety_factor(housing, case: h) is 3.03 (against PETG yield 35.4 MPa in the peak's direction; peak 11.7 MPa at (-8.3, -3.1, 6.8)) in case h [FEA: 25,654 quadratic tets, 2963 ms; fine FEA: the quick one could not answer]; assumes 6 walls (2.7 mm) and 4 … [more: --detail all]
+  pass  safety_factor(lifter, case: l) >= 2  (safety_factor(lifter, case: l) is 9.09 (against PETG yield 45 MPa in the peak's direction; peak 4.95 MPa at (-3, -27.7, 87.4), on `bar.side(-x)`) in case l [FEA: 13,321 quadratic tets, 412 ms; it is not a clean beam, plate or pressure vessel (material … [more: --detail all]
+  pass  safety_factor(lifter, case: l) >= 2  (safety_factor(lifter, case: l) is 9.09 (against PETG yield 45 MPa in the peak's direction; peak 4.95 MPa at (-3, -27.7, 87.4), on `bar.side(-x)`) in case l [FEA: 13,321 quadratic tets, 412 ms; it is not a clean beam, plate or pressure vessel (material … [more: --detail all]
+  pass  flex_strain(lifter, case: q) <= 0.012  (flex_strain is 0.004 (0.378% at (-3, -16.6, 45.9); PETG takes 2% over and over), pushed `lifter.wing_l.side(-x)` 4 mm and `lifter.wing_r.side(+x)` 4 mm with 5.52 N, every point of a pushed face by the same (it cannot tilt; a force lets it) [followed … [more: --detail all]
+  pass  flex_strain(lifter, case: q) <= 0.012  (flex_strain is 0.004 (0.378% at (-3, -16.6, 45.9); PETG takes 2% over and over), pushed `lifter.wing_l.side(-x)` 4 mm and `lifter.wing_r.side(+x)` 4 mm with 5.52 N, every point of a pushed face by the same (it cannot tilt; a force lets it) [followed … [more: --detail all]
+  pass  flex_force(lifter, case: q) <= 25 N  (flex_force is 5.52 N, pushed `lifter.wing_l.side(-x)` 4 mm and `lifter.wing_r.side(+x)` 4 mm with 5.52 N, every point of a pushed face by the same (it cannot tilt; a force lets it); stretched 0.378% at most, PETG takes 2% over and over [followed in 3 … [more: --detail all]
+  pass  flex_force(lifter, case: q) <= 25 N  (flex_force is 5.52 N, pushed `lifter.wing_l.side(-x)` 4 mm and `lifter.wing_r.side(+x)` 4 mm with 5.52 N, every point of a pushed face by the same (it cannot tilt; a force lets it); stretched 0.378% at most, PETG takes 2% over and over [followed in 3 … [more: --detail all]
+note[N0311] mechanism: driven by `lifter` from 0 mm to 10 mm; `pawl` ranges 0 mm to 10 mm; `pawl` follows it at 1 times its motion (the same way round)
+note[N0311] mechanism: driven by `lifter` from 0 mm to 10 mm; `pawl` ranges 0 mm to 10 mm; `pawl` follows it at 1 times its motion (the same way round)
+note[N0300] motion: `lifter` slide along +z, 0..10 mm: runs into nothing but what is soft (N0593)
+note[N0200] screws: 4x30 wood through `keeper.screw_up` x1 first bite into `post` 7 mm below the hole's face; `cover` sits over 1 of 1 (0.95 mm out), so drive them before it goes on
+note[N0200] screws: 4x30 wood through `keeper.screw_low` x1 first bite into `post` 7 mm below the hole's face
+note[N0200] screws: M3 through `cover.screws`: `post` sits over 2 of 4 (7.95 mm out), so drive them before it goes on
+note[N0303] drops: `gate`, let go where it is modelled, does not stay: it moves 58 mm and comes to rest on `housing.body`, `housing.seat` with its centre at … [more: --detail N0303]
+note[N0201] hardware: 1x 4x30 wood screw at `keeper.screw_up`: 23 mm into `post`
+note[N0201] hardware: 1x 4x30 wood screw at `keeper.screw_low`: 23 mm into `post`
+note[N0201] hardware: 4x M3x20 countersunk at `cover.screws`: 20 mm long, driven toward -y, from the face (head sunk in); thread 12 mm into `housing`
+note[N0201] hardware: 1x 0.63x6.9x54 din 2098 spring at `pawl.spring_bore`
+note[N0201] hardware: 2x 0.63x6.9x54 din 2098 spring at `lifter.seats`
+note[N0202] bill of materials: make keeper (18.4 g PETG, 14.5 cm³), housing (277.5 g PETG, 218.5 cm³), cover (45.1 g PETG, 35.5 cm³), pawl (15.8 g PETG, 12.4 … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `cover`: 8 (8 along y within [x -6..62, y -16..-8.4, z 16.3..86])
+note[N0111] sharp outside edges running into the rounds on `pawl`: 6 (6 along x within [x 18.5..37.5, y -39..-16.3, z 16..67.5])
+note[N0111] sharp outside edges running into the rounds on `lifter`: 8 (8 along x within [x -4..60, y -39.2..-16.6, z 88..110])
+note[N0110] gaps between parts: `gate` touches `housing` over x -38..-0.5, y 0, z -4..86; `gate` to `cover` 8 mm at the closest, near (-5.3, -4, 71); `post` … [more: --detail N0110]
+note[N0604] print: `keeper` lies on its -x side (`print: -x`): 38.7 x 60 x 17 mm, 873.3 mm² on the bed; needs no support; the load paths from … [more: --detail N0604]
+note[N0604] print: `housing` lies on its -y side (`print: -y`): 105.5 x 114 x 43 mm, 7596 mm² on the bed; needs no support; bridges `gate_heads.opening[1]` 9.9 … [more: --detail N0604]
+note[N0604] print: `cover` lies on its +y side (`print: +y`): 68 x 69.8 x 18.5 mm, 3998.2 mm² on the bed; needs no support; the load path from `cover.screws` … [more: --detail N0604]
+note[N0604] print: `pawl` lies on its -x side (`print: -x`): 22.7 x 51.5 x 20 mm, 618.7 mm² on the bed; needs no support
+note[N0604] print: `lifter` lies on its -y side (`print: -y`): 69 x 75.5 x 22.6 mm, 834.2 mm² on the bed; needs no support; the load paths from … [more: --detail N0604]
+note[N0602] material: `keeper` PETG 18.4 g solid, about 15.8 g printed, 5.19 m of filament; `housing` PETG 277.5 g solid, about 179.7 g printed, 58.82 m of … [more: --detail N0602]
+note[N0600] structural: `keeper` case k, FEA: 8,516 quadratic tets, 1306 ms: deflection 0.932 mm at (27.3, -38.6, 16.4) toward (0.001, -0.482, -0.876); stress … [more: --detail N0600]
+note[N0600] structural: `cover` case c, FEA: 67,138 quadratic tets, 2872 ms: deflection 0.326 mm at (28, -12.2, 28) toward +y tilted 1° toward -z; stress 22 … [more: --detail N0600]
+note[N0600] structural: `housing` case h, FEA: 25,654 quadratic tets, 2963 ms: deflection 1.34 mm at (67.5, -8, 86) toward (0.254, -0.966, 0.047); stress 11.7 … [more: --detail N0600]
+note[N0600] structural: `lifter` case l, FEA: 13,321 quadratic tets, 412 ms: deflection 0.576 mm at (-4, -39.2, 110) toward +x tilted 4.8° toward +z; stress … [more: --detail N0600]
+note[N0600] structural: `lifter` case q: not a clean beam, plate or pressure vessel (7.55 mm out from where it is held it is in 2 separate pieces (two arms or … [more: --detail N0600]
+note[N0705] simulations: 2 checks simulated after the build (2 pass, 0 fail); each says which tier answered it
+note[N0702] water: `pawl` fills with up to 1.3 ml in 1 basin(s), 1.3 ml stays after draining: basin 1 on `pawl.spring_bore.floor`: 1.3 ml, 29.5 mm deep, lowest … [more: --detail N0702]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG (as the parts say) (nozzle, layer, bed assumed); walls under 0.8 mm are flagged
+note[N0593] `lifter` is soft and gives way: `lifter` runs into `housing` from 0.51 mm (free up to there) to the end of its range (10 mm) (499.46 mm³ at most): … [more: --detail N0593]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case k: 1 load, 3 supports; the loads add up to 300 N toward -y
+    force 300 N over keeper.body.side(catch) (139.4 mm², 1 face) toward -y on `keeper`
+    fixed keeper.screw_up on `keeper` (134.6 mm², 2 faces, facing -y)
+    fixed keeper.screw_low on `keeper` (134.6 mm², 2 faces, facing -y)
+    rests on keeper.body.side(1) on `keeper` (988.2 mm², 1 face, facing +y)
+  case c: 1 load, 1 support; the loads add up to 400 N toward +y
+    force 400 N over cover.plate.side(-y) (160 mm², 1 face) toward +y on `cover`
+    fixed cover.screws on `cover` (404.8 mm², 8 faces, facing +y)
+  case h: 1 load, 2 supports; the loads add up to 300 N toward -y
+    force 300 N over housing.shaft.side(-y) (123.6 mm², 1 face) toward -y on `housing`
+    fixed housing.gate_screws on `housing` (693.7 mm², 1 face, facing several ways)
+    rests on housing.body.side(1) on `housing` (2,975 mm², 1 face, facing +y)
+  case l: 1 load, 2 supports; the loads add up to 100 N toward +z
+    force 100 N over lifter.wing_l.bottom and lifter.wing_r.bottom (45.2 mm², 2 faces) toward +z on `lifter`
+    fixed lifter.tooth_l.top on `lifter` (45.2 mm², 1 face, facing +z)
+    fixed lifter.tooth_r.top on `lifter` (45.2 mm², 1 face, facing +z)
+  case q: 2 loads, 1 support; the loads add up to 0.002 N toward -x
+    force 2.715 N (what pushing it 4 mm takes) over lifter.wing_l.side(-x) (299.2 mm², 1 face) toward +x on `lifter`
+    force 2.717 N (what pushing it 4 mm takes) over lifter.wing_r.side(+x) (299.2 mm², 1 face) toward -x on `lifter`
+    fixed lifter.bar.bottom on `lifter` (886.4 mm², 1 face, facing -z), with the ends of `roots`, `arms` level with it: they are held there too
+
+problems
+error[E0514] cover.notch_r: `notch` has no face `top`
+  --> design.weave:50:20
+   |  notch_r = fillet edges(notch.top, [notch.side(-x), notch.side(+x)]) 2.5
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: side(+x) (faces -x), side(-x) (faces +x), opening (faces -z)
+summarised: the full digest is 18298 characters, over the budget of 8000; shortened: long notes, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 0 warnings; 2 of 9 checks FAILED; first error[E0514] cover.notch_r; fix: its faces are: side(+x) (faces -x), side(-x) (faces +x), opening (faces -z); all of them, with fixes, under `problems` above
+wrote o.png (4 views, drawn on the CPU in 192 ms)
+49:note[N0201] hardware: 1x 0.63x6.9x54 din 2098 spring at `pawl.spring_bore`
+50:note[N0201] hardware: 2x 0.63x6.9x54 din 2098 spring at `lifter.seats`
+68:note[N0702] water: `pawl` fills with up to 1.3 ml in 1 basin(s), 1.3 ml stays after draining: basin 1 on `pawl.spring_bore.floor`: 1.3 ml, 29.5 mm deep, lowest … [more: --detail N0702]

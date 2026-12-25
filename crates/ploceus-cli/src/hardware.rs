@@ -39,6 +39,13 @@ pub fn text(query: &str, weave: bool, all: bool) -> Result<String, String> {
     }
     let hits = catalog::search(query);
     if hits.is_empty() {
+        // The thing is there, in other sizes.
+        if let Err(catalog::Miss::Size(title, sizes)) = catalog::find(&given, &[])
+            && !sizes.is_empty()
+        {
+            let near = sizes.iter().take(16).cloned().collect::<Vec<_>>().join(", ");
+            return Err(format!("`{query}` is not a size the catalogue has of {}. The nearest of its {}: {near}", title.to_lowercase(), sizes.len()));
+        }
         // The nearest: what has one of its words in its name.
         let mut near: Vec<&str> = Vec::new();
         for w in given.iter().filter(|w| given.len() > 1 && !w.bytes().any(|c| c.is_ascii_digit())) {

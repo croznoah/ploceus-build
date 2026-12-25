@@ -1,0 +1,122 @@
+ploceus: fine FEA of `base` in case push took 3.2 s (69,774 tetrahedra)
+ploceus: fine FEA of `base` in case push took 3.4 s (69,774 tetrahedra)
+desk_fan: Quiet tilting desk fan: 140 mm PC fan in a ducted head, USB PD board in the base
+built in 6428 ms, 13 parts, 1 error, 7 warnings; 3 of 13 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0201 s1, W0511 spokes.s1, W0545 pd_board.usb, W0751 shell, W0752 base, W0753 base and 2 more (each with its fix under `problems` at the end)
+
+part fan (reference): 140 x 25 x 140 mm (x -70..70, y -12.5..12.5, z 28.583..168.583), 172,592 mm³, 23 faces, 6 holes or loops through
+  (5 features built; --detail fan lists them)
+
+part pd_board (reference): 22 x 38 x 5 mm (x -11..11, y 19..57, z 4.4..9.4), 1,419.4 mm³, 19 faces
+  (3 more features built; --detail pd_board lists them)
+
+part shell (PETG, printed): 167 x 51.455 x 149 mm (x -83.5..83.5, y -25..26.455, z 24.083..173.083), 159,963 mm³, 252 faces, 42 holes or loops through
+  (26 more features built; --detail shell lists them)
+
+part guard (PETG, printed): 149 x 11 x 149 mm (x -74.5..74.5, y 14..25, z 24.083..173.083), 37,050.9 mm³, 222 faces, 44 holes or loops through
+  (10 features built; --detail guard lists them)
+
+part gasket (TPU, printed): 142 x 1.5 x 142 mm (x -71..71, y -14..-12.5, z 27.583..169.583), 7,702.9 mm³, 15 faces, 5 holes or loops through
+  (3 features built; --detail gasket lists them)
+
+part washer1 (TPU, printed): 11 x 1.5 x 11 mm (x -67.75..-56.75, y 12.5..14, z 30.833..41.833), 127.3 mm³, 4 faces, 1 hole or loop through
+  body  tube d11/3.6 at … along +y        +127.3 mm³  [x -67.75..-56.75, y 12.5..14, z 30.83..41.83]
+
+part washer2 (TPU, printed): the same as `washer1`, at x 56.75..67.75, y 12.5..14, z 30.83..41.83
+
+part washer3 (TPU, printed): the same as `washer1`, at x -67.75..-56.75, y 12.5..14, z 155.33..166.33
+
+part washer4 (TPU, printed): the same as `washer1`, at x 56.75..67.75, y 12.5..14, z 155.33..166.33
+
+part grip1 (TPU, printed): 1 x 27 x 27 mm (x -80.5..-79.5, y -13.5..13.5, z 85.083..112.083), 547.9 mm³, 4 faces, 1 hole or loop through
+  body  tube d27/5.6 at … along …          +547.9 mm³  [x -80.5..-79.5, y -13.5..13.5, z 85.08..112.08]
+
+part grip2 (TPU, printed): the same as `grip1`, at x 79.5..80.5, y -13.5..13.5, z 85.08..112.08
+
+part base (PETG): 177 x 120 x 112.583 mm (x -88.5..88.5, y -60..60, z 0..112.583), 333,903 mm³, 81 faces, 4 holes or loops through
+  (16 more features built; --detail base lists them)
+
+part cover (PETG): 81 x 62.2 x 6 mm (x -21..60, y -5..57.2, z 0..6), 12,488.6 mm³, 33 faces, 4 holes or loops through
+  (4 more features built; --detail cover lists them)
+
+checks
+  pass  safety_factor(base) >= 2  (safety_factor(base) is 4.6 (against PETG yield 30 MPa in the peak's direction; peak 6.52 MPa at (88.5, 11.1, 49.6), where `slab.side(+x)` meets `arm2.side(7)`) in case side [FEA: 72,402 quadratic tets, 2260 ms; fine FEA: the quick one could not answer]; assumes … [more: --detail all]
+  FAIL  deflection(base) <= 3 mm  (deflection(base) is 3.32 mm at (88.5, 0.1, 112.6) in case side [FEA: 72,402 quadratic tets, 2260 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `base` about 1.04× deeper in the direction it bends near (88.5, 0.1, 112.6) (deflection goes as 1/depth³), or shorten the span, or add a rib along it; it is strained across the layers: print it on its side, `part base print: -y` (the layers then run along it, 32 → 48 MPa))  [C0301]
+  FAIL  temperature(pd_board) <= 70 degC  (temperature is 74 °C at (0, 53.6, 7.4) (mean 60.8 °C) with `heat 0.7 W in pd_board`, in a 30 °C room [tier: steady conduction on 39463 cells of 3.34 mm (cached by geometry and heat); still air and radiation take 7.2 W/m²K off its surfaces, 5.1 between walls 9.5 mm apart; 0.2 W pass from part to part by radiation alone (warm air rising from one onto another is not counted); assumes `fan`, `pd_board` like a circuit board without its copper (0.3 W/m/K): a `material` on it says better (`aluminium`, or one of your own: a board with copper planes has `conductivity: 10 W/m/K` or more), parts that touch lie dry on each other (1 cm² of joint: 1 °C per watt; `contact paste between a, b`: 0.4), screws carry no heat across, air inside `guard` at 30 °C from the airflow network, faces inside losing 20 W/m²K to it (convection and radiation)])  [C0400]
+  pass  keeps_shape(base)  (`base` (PETG, lightly loaded) at 44 °C with its own heat, in a 30 °C room: PASS, 26 °C below its heat-deflection temperature at 0.45 MPa (70 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 39463 cells of 3.34 mm (cached by geometry and … [more: --detail all]
+  FAIL  plugs_in(pd_board.usb)  (`base` is in the way 0.5 mm out from it; it needs x -7.2..7.2, z 3.4..12 clear; `plug_room = cut fit(pd_board.usb)` in `base` makes that room)  [C0103]
+  pass  single_solid(shell)  [C0101]
+  pass  single_solid(guard)  [C0101]
+  pass  single_solid(base)  [C0101]
+  pass  min_wall(shell) >= 1.4  (min_wall(shell) is 1.5 mm, between `body.bottom` and `taps.floor[1]` near (-61.2, -24.3, 35.8))  [C0201]
+  pass  min_wall(guard) >= 1.6  (min_wall(guard) is 2 mm, between `ring3.outside` and `ring4.bore` near (-38.8, 24, 144.6))  [C0201]
+  pass  gapw <= 8  (gapw is 7.8)  [C0001]
+  pass  fits_bed(base)  (on the 220 x 220 x 250 mm printer bed)  [C0102]
+  pass  fits_bed(shell)  (on the 220 x 220 x 250 mm printer bed)  [C0102]
+note[N0300] motion: `shell` hinge about -x through (0, 0, 98.58), -15..40°: moves freely, hits nothing on the way; stopped at -15° (`shell` meets `base`) and 40° (`shell` meets `base`)
+note[N0655] comes apart: `base` comes off `shell` in two moves: toward +y 1.2 mm, then down (it goes on the other way round: up, then toward -y 1.2 mm)
+note[N0102] stands on the table (z 0) on: `base.slab` within x -88.5..88.5, y -60..60; `base.recess` within x -21.3..60.3, y -5.3..57.5; `cover.plate` within x … [more: --detail N0102]
+note[N0201] hardware: 4x M3x45 pan at `guard.screw`: 45 mm long, driven toward -y, from its seat, 0 mm down; thread 9 mm into `shell`
+note[N0201] hardware: 4x M3x8 countersunk at `cover.screw`: 8 mm long, driven toward +z, from the face (head sunk in); thread 5.6 mm into `base`
+note[N0201] hardware: 2x M5x16 socket cap at `base.bolt1`, `base.bolt2`: 16 mm long, driven toward +x, from its seat, 0 mm down; held by a lock nut against `shell`, 9.3 mm from the head's seat, 0.7 mm of the bolt past it
+note[N0201] hardware: 4x SJ5302 rubber foot (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make shell (203.2 g PETG, 160 cm³), guard (47.1 g PETG, 37.1 cm³), gasket (9.3 g TPU, 7.7 cm³), washer1 (0.2 g TPU, 0.1 cm³), … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `base`: 8 (4 along z [x 88.5, y 34, z 14.5..16] [x 88.5, y -34, z 14.5..16] [x -88.5, y -34, z … [more: --detail N0111]
+note[N0110] gaps between parts: `fan` to `shell` 1.5 mm at the closest, near (-64, 12.5, 27.8); `fan` to `guard` 1.5 mm at the closest, near (-60.1, 13.3, … [more: --detail N0110]
+note[N0604] print: `shell` lies on its -y side (`print: -y`): 167 x 149 x 51.5 mm, 10569.5 mm² on the bed; needs support under 12 faces (247.9 mm²): … [more: --detail N0604]
+note[N0604] print: `guard` lies on its +y side (`print: +y`): 149 x 149 x 11 mm, 10891.2 mm² on the bed; needs no support; bridges `screw.seat[1]` 6.5 mm, … [more: --detail N0604]
+note[N0604] print: `gasket` lies on its -y side (`print: -y`): 142 x 142 x 1.5 mm, 5149.2 mm² on the bed; needs no support. The same, each at its own place: `washer1`, `washer2`, `washer3`, `washer4`
+note[N0604] print: `grip1` lies on its +x side (`print: +x`): 27 x 27 x 1 mm, 545.5 mm² on the bed; needs no support (the same for `grip2`)
+note[N0604] print: `base` lies on its -z side as modelled: 177 x 120 x 112.6 mm, 15776.6 mm² on the bed; needs support under 4 faces (4916.6 mm²): … [more: --detail N0604]
+note[N0604] print: `cover` lies on its -z side as modelled: 81 x 62.2 x 6 mm, 4908.8 mm² on the bed; needs no support
+note[N0602] material: `shell` PETG 203.2 g solid, about 203.2 g printed, 66.51 m of filament; `guard` PETG 47.1 g solid, about 47.1 g printed, 15.4 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 4 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `washer1`, `washer2`, `washer3`, `washer4`, … [more: --detail N0603]
+note[N0600] structural: `base` case push, FEA: 69,774 quadratic tets, 3241 ms: deflection 0.368 mm at (-88.5, 0.1, 112.6); stress 2.57 MPa at (-88.5, 10.2, … [more: --detail N0600]
+note[N0600] structural: `base` case side, FEA: 72,402 quadratic tets, 2260 ms: deflection 3.32 mm at (88.5, 0.1, 112.6); stress 6.52 MPa at (88.5, 11.1, 49.6); … [more: --detail N0600]
+note[N0705] simulations: 2 checks simulated after the build (1 pass, 1 fail); each says which tier answered it
+note[N0700] heat: 0.7 W, in a 30 °C room; hottest 74 °C in `pd_board` at (0, 53.6, 7.4) (`pd_board` up to 74 °C, `shell` up to 31.1 °C, `guard` up to 31 °C, … [more: --detail N0700]
+note[N0700] heat: note: `pd_board` (~1.3 mm), `shell` (~3.8 mm), `guard` (~2.0 mm), `cover` (~2.2 mm) get under 2 cells across at 3.34 mm cells: temperatures through their thickness are averaged (peaks may read low)
+note[N0700] heat: note: `pd_board`, `shell`, `guard`, `gasket`, `washer1`, `washer2`, `washer3`, `washer4`, `grip1`, `grip2`, `cover` have walls thinner than a … [more: --detail N0700]
+note[N0701] airflow: `guard` encloses 136 ml of air with 0 W in it, its air 30 °C (0 K over the room), 117.31 m³/h through it: 140 mm fan (reference part `fan` … [more: --detail N0701]
+note[N0703] balance: `shell` with `guard`, `fan`, `gasket`, `washer1`, `washer2`, `washer3`, `washer4`, `grip1`, `grip2` (480.663 g) turns about the x axis … [more: --detail N0703]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case push: 1 load, 1 support; the loads add up to 30 N toward +y
+    force 30 N over base.eye1.top (538.8 mm², 1 face) toward +y on `base`, along the face: it drags on it and does not push into it
+    fixed base.slab.bottom on `base` (15,779.9 mm², 1 face, facing -z)
+  case side: 1 load, 1 support; the loads add up to 30 N toward +x
+    force 30 N over base.eye2.top (538.8 mm², 1 face) toward +x on `base`
+    fixed base.slab.bottom on `base` (15,779.9 mm², 1 face, facing -z)
+
+problems
+error[E0201] feature `s1` is defined twice in this part
+  --> design.weave:55:18
+   |  for i in 1..7: s[i] = add stroke([hub_r - 6, 0], [hub_r + 20, 9], [duct_r + 1.5, 0], w: 2.4, r: 40, h: h) at {x: 0, y: 0, z: 0} spin 45*i
+   |                 ^^^^
+   = fix: rename one
+warning[W0511] spokes.s1: `s1` is not connected to the rest of the part
+  --> design.weave:55:18
+   = fix: place it on a face of the part (`on …`), or check its position
+warning[W0545] pd_board.usb: a plug cannot go into `pd_board.usb`: `base` is in the way 0.5 mm out from it (a plug and its cable need about 3 mm round the port and 30 mm straight out of it; it needs x -7.2..7.2, z 3.4..12 clear)
+  --> design.weave:69:3
+   = fix: cut room for the plug in `base`: `plug_room = cut fit(pd_board.usb)` (not tried in time, so build it to check) as its last line, and leave a way out for its cable; or raise or turn what holds it so the port faces open space
+warning[W0751] shell: `shell` lying on its -y side needs support under 247.9 mm²: `root1_2.side` overhangs at 55 deg from upright (50 prints), 27.7 mm² at [x -79.5..-74.5, y -22.4..-18.6, z 82.6..88.9]; `root2_2.side` overhangs at 55 deg from upright (50 prints), 27.7 mm² at [x 74.5..79.5, y -22.4..-18.6, z 82.6..88.9]; `nut_l.side(6)` overhangs at 60 deg from upright (50 prints), 24.9 mm² at [x -76.7..-71.5, y 2.4..4.8, z 94.4..98.6]; and 9 more (`nut_l.side(6)` faces -y tilted 30° toward +z)
+  --> design.weave:72:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0752] base: `base` lying on its -z side bridges too far: `over.opening` a flat underside bridging 34 mm, more than the 15 mm the material spans, 2920.6 mm² at [x -11.3..50, y -1..57.3, z 11.5]; `recess.opening` a flat underside bridging 62.8 mm, more than the 15 mm the material spans, 1952.9 mm² at [x -21.3..60.3, y -5.3..57.5, z 2.4] (`over.opening` faces -z, `recess.opening` faces -z)
+  --> design.weave:120:6
+   = fix: print it on its -y side, `part base print: -y {` (not tried in time, so build it to check) (2361 mm² of support there), or narrow the opening to 15 mm or less, or add a rib across it
+warning[W0753] base: `base` lying on its -z side has round holes lying level that are too big to bridge: `bolt1.counterbore` a d11 hole lying level: its top arc sags past 10 mm, 21.5 mm² at [x -88.5..-86, y -3.9..3.9, z 102.5..104.1]; `bolt2.counterbore` a d11 hole lying level: its top arc sags past 10 mm, 21.5 mm² at [x 86..88.5, y -3.9..3.9, z 102.5..104.1]
+  --> design.weave:120:6
+   = fix: print it on its -y side, `part base print: -y {` (not tried in time, so build it to check) (2361 mm² of support there), or turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0582] cover.screw: the M3x8 countersunk screws bite only 5.6 mm into `base`: in plastic a screw wants about twice its diameter (6 mm) of thread
+  --> design.weave:155:1
+   = fix: use a longer screw, a deeper boss under the hole, a heat-set insert, or take it through and put a nut on the far side (a nut trap holds it: `cut hex(M3 nut) on …`)
+warning[W0584] base.bolt1: no room for the lock nut on the M5x16 socket cap at `base.bolt1`: it goes at (-76.7, 0, 98.6), 9.2 mm across, and `shell` is in its way there
+  --> design.weave:156:1
+   = fix: make `shell` clear it, or sink the nut in a pocket made for it: `cut hex(M5 nut) on` that face, named in `nut:`
+summarised: the full digest is 25889 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 7 warnings; 3 of 13 checks FAILED; first error[E0201] s1; fix: rename one; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 96 ms)

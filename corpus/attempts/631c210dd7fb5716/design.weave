@@ -1,0 +1,153 @@
+design marble_lift "hand-cranked screw lift: carries 16 mm marbles 200 mm up and rolls them onto a track"
+
+param marble = 16 in 15.5..16.5      // marble diameter
+param lift   = 200 in 120..200       // entry lip to exit lip
+param play   = 0.5 in 0.4..0.8       // screw to bore, each side
+
+// screw
+let pitch  = 2*marble                // one marble per turn of the flight
+let core_r = marble/2
+let fl_r   = core_r + 10.5           // flight radius
+let bore_r = fl_r + play
+let wall   = 3
+let body_r = bore_r + wall
+// groove the marbles ride up in
+let gw   = marble + 1                // groove and channel width
+let gy   = core_r + marble + 1.3     // groove's outer wall, from the axis
+let fy   = gy + wall                 // front face
+let w_out = gw + 2*wall
+// heights
+let floor_z = 6
+let drum_b  = floor_z + 0.5
+let drum_t  = drum_b + 14.5
+let entry_z = drum_t + 9
+let exit_z  = entry_z + lift
+let flare_t = exit_z + 20.5
+let top_z   = flare_t + 1
+let cap_t   = 6
+let crank_z = top_z + cap_t + 3
+let split_z = entry_z + lift*0.53
+let queue   = 105
+let spout_y = fy + 47
+let crank_r = 45
+
+let key    = polygon([-4, -4], [4, -4], [4, 1], [1, 4], [-4, 4])   // goes in one way only
+// Flight as a level section, twisted up the core: top slopes 0.7 mm outward, 2 mm rim, underside steep enough to print
+let a1 = 360*0.7/pitch
+let a2 = 360*2.7/pitch
+let a3 = 360*14.2/pitch
+let am = (a1 + a2)/2
+let rs = (fl_r - core_r)/7
+let flight(rot, h: 10) = polygon([0, 0], [core_r*cos(rot), core_r*sin(rot)], [fl_r*cos(rot + a1), fl_r*sin(rot + a1)], spline([fl_r*cos(rot + am), fl_r*sin(rot + am)]), [fl_r*cos(rot + a2), fl_r*sin(rot + a2)], spline([for k in 1..6: [(fl_r - rs*k)*cos(rot + a2 + (a3 - a2)*k/7), (fl_r - rs*k)*sin(rot + a2 + (a3 - a2)*k/7)]]), [core_r*cos(rot + a3), core_r*sin(rot + a3)], h: h)
+let turn_low = 360*(split_z - drum_t)/pitch
+let turn_up  = 360*(flare_t - split_z)/pitch
+let jd = 19.8                        // joint screws, 28 mm out at 45 degrees
+let jointPts = [{x: jd, y: jd}, {x: -jd, y: jd}, {x: -jd, y: -jd}, {x: jd, y: -jd}]
+let capPts = [{x: 25.5, y: 0}, {x: 0, y: 25.5}, {x: -25.5, y: 0}]
+
+part tower_low material PETG color "#3a7bd5" {
+  plate  = rounded_box(130, 200, h: floor_z, r: 14) at {x: 0, y: -45, z: 0}
+  drum   = add cylinder(r: body_r, h: split_z - 1) at {x: 0, y: 0, z: 1}
+  front  = add box(w_out, fy, h: split_z - 1) at {x: 0, y: -fy/2, z: 1}
+  cone_f = add cone(2*body_r, 66, h: 11) at {x: 0, y: 0, z: split_z - 16}
+  flange = add cylinder(d: 66, h: 5) at {x: 0, y: 0, z: split_z - 5}
+  ramp   = add polygon([-gy - 1, 1], [-gy - 1, entry_z + 10], [-gy - queue, entry_z + 20], [-gy - queue, 1], h: w_out) at {x: -w_out/2, y: 0, z: 0} along +x
+  chan   = cut polygon([-fy + 0.5, entry_z + 0.3], [-fy + 0.5, entry_z + 60], [-fy, entry_z + 60], [-fy, entry_z + 40], [-gy - queue + 3, entry_z + 40], [-gy - queue + 3, entry_z + 10], h: gw) at {x: -gw/2, y: 0, z: 0} along +x
+  bore   = cut cylinder(r: bore_r, h: 300) at {x: 0, y: 0, z: floor_z}
+  groove = cut box(gw, gy, h: 300) at {x: 0, y: -gy/2, z: drum_t - 2}
+  entry  = cut polygon([-gy + 1, entry_z], [-gy, entry_z], [-fy - 0.1, entry_z + 0.3], [-fy - 0.1, entry_z + marble + 1.5], [-gy + 1, entry_z + marble + 6], h: gw) at {x: -gw/2, y: 0, z: 0} along +x
+  window = cut box(4.8, 10, h: split_z - 22 - entry_z - 30) at {x: 0, y: -fy, z: entry_z + 30}
+  post   = add cylinder(d: 8, h: 8) at {x: 0, y: 0, z: floor_z}
+  pins   = add cylinder(d: 4, h: 2.5) at [{x: 28, y: 0, z: split_z}, {x: -28, y: 0, z: split_z}]
+  taps   = cut hole(M3 tap, depth: 12) on flange.top at jointPts
+  mount  = cut hole(M4 countersunk) on plate.top at [{x: 54, y: 44}, {x: -54, y: 44}, {x: 54, y: -134}, {x: -54, y: -134}] through
+}
+
+part tower_up material PETG color "#3a7bd5" {
+  drum   = cylinder(r: body_r, h: top_z - split_z) at {x: 0, y: 0, z: split_z}
+  front  = add box(w_out, fy, h: top_z - split_z) at {x: 0, y: -fy/2, z: split_z}
+  flange = add cylinder(d: 66, h: 5) at {x: 0, y: 0, z: split_z}
+  boss_c = add cone(1, 9, h: 8) at [for p in capPts: {x: p.x, y: p.y, z: top_z - 22}]
+  boss   = add cylinder(d: 9, h: 14) at [for p in capPts: {x: p.x, y: p.y, z: top_z - 14}]
+  spout  = add polygon([-gy - 1, exit_z - 58], [-fy, exit_z - 58], [-spout_y, exit_z - 11], [-spout_y, exit_z + 7], [-fy - 6, top_z], [-gy - 1, top_z], h: w_out) at {x: -w_out/2, y: 0, z: 0} along +x
+  bore   = cut cylinder(r: bore_r, h: 300) at {x: 0, y: 0, z: split_z - 1}
+  groove = cut box(gw, gy, h: 300) at {x: 0, y: -gy/2, z: split_z - 1}
+  exit   = cut polygon([-gy + 1, exit_z], [-gy, exit_z], [-spout_y - 1, exit_z - 7], [-spout_y - 1, top_z + 1], [-gy + 1, top_z + 1], h: gw) at {x: -gw/2, y: 0, z: 0} along +x
+  window = cut box(4.8, 10, h: exit_z - 66 - split_z - 12) at {x: 0, y: -fy, z: split_z + 12}
+  pinh   = cut cylinder(d: 4.4, h: 3) at [{x: 28, y: 0, z: split_z}, {x: -28, y: 0, z: split_z}]
+  screws = cut hole(M3 clearance) on flange.top at jointPts through wall
+  taps   = cut hole(M3 tap, depth: 12) on boss.top
+  lead   = chamfer edges(groove, drum.bottom) 0.5
+}
+
+part screw_low material PETG color "#f5a623" {
+  core   = cylinder(r: core_r, h: split_z - drum_b) at {x: 0, y: 0, z: drum_b}
+  drum   = add cylinder(r: fl_r, h: drum_t - drum_b) at {x: 0, y: 0, z: drum_b}
+  thread = add flight(0, h: split_z - drum_t) at {x: 0, y: 0, z: drum_t}
+  wind   = twist(turn_low, along: +z, from: drum_t, to: split_z)
+  peg    = add key(h: 14) at {x: 0, y: 0, z: split_z}
+  pivot  = cut cylinder(d: 8.5, h: 7.7) at {x: 0, y: 0, z: drum_b}
+}
+
+part screw_up material PETG color "#f5a623" {
+  core   = cylinder(r: core_r, h: flare_t - split_z) at {x: 0, y: 0, z: split_z}
+  flare  = add cone(2*core_r, 2*fl_r, h: fl_r - core_r) at {x: 0, y: 0, z: flare_t - fl_r + core_r}
+  thread = add flight(turn_low, h: flare_t - split_z) at {x: 0, y: 0, z: split_z}
+  wind   = twist(turn_up, along: +z, from: split_z, to: flare_t)
+  neck   = add cylinder(d: 12, h: crank_z - flare_t) at {x: 0, y: 0, z: flare_t}
+  drive  = add rounded_box(9, 9, h: 12, r: 1) at {x: 0, y: 0, z: crank_z}
+  socket = cut key(grow: 0.2, h: 14.5) at {x: 0, y: 0, z: split_z}
+  tap    = cut hole(M4 tap, depth: 14) on drive.top
+}
+
+part cap material PETG color "#3a7bd5" {
+  disc   = cylinder(d: 62, h: cap_t) at {x: 0, y: 0, z: top_z}
+  hole   = cut cylinder(d: 12.5, h: 20) at {x: 0, y: 0, z: top_z - 1}
+  screws = cut hole(M3 countersunk) on disc.top at capPts through
+  soft   = chamfer disc.top.edges 1
+}
+
+part crank material PETG color "#e94f37" {
+  hub    = cylinder(d: 24, h: 15) at {x: 0, y: 0, z: crank_z}
+  arm    = add slot(crank_r + 20, 20, h: 8) at {x: crank_r/2, y: 0, z: crank_z}
+  knob   = add cylinder(d: 18, h: 36) at {x: crank_r, y: 0, z: crank_z}
+  round_k = fillet knob.top.edges 5
+  socket = cut rounded_box(9.3, 9.3, h: 12.5, r: 1) at {x: 0, y: 0, z: crank_z}
+  foot   = chamfer edges(hub.bottom, socket) 0.4
+  bolt   = cut hole(M4 clearance) on hub.top through
+  arrow  = cut polygon([-1.5, 6], [1.5, 6], [1.5, -1], [5, -1], [0, -7], [-5, -1], [-1.5, -1], depth: 0.8) on arm.top at {x: 24, y: 0}
+}
+
+part marble_up reference color "#7bd17b" { ball = sphere(d: marble) at {x: 0, y: -spout_y + 20, z: exit_z + marble/2 - 2} }
+part track reference color "#c9a06a" {   // stand-in for the track you have
+  body = polygon([-spout_y + 2, exit_z - 21], [-spout_y - 130, exit_z - 36], [-spout_y - 130, exit_z - 14], [-spout_y + 2, exit_z - 12], h: 28) at {x: -14, y: 0, z: 0} along +x
+  way  = cut polygon([-spout_y + 3, exit_z - 17], [-spout_y - 126, exit_z - 32], [-spout_y - 126, exit_z], [-spout_y + 3, exit_z], h: 23.5) at {x: -11.75, y: 0, z: 0} along +x
+}
+
+assembly {
+  screw_up hinge -z at {x: 0, y: 0, z: split_z} continuous "turn the handle clockwise"
+  screw_low with screw_up
+  crank with screw_up
+}
+hardware M3x16 x4 at tower_up.screws "joins the two tower halves"
+hardware M3x14 countersunk x3 at cap.screws "cap"
+hardware M4x16 x1 at crank.bolt "crank"
+
+fixed tower_low.mount
+load 30 N on tower_low.flange.top toward +x
+fixed tower_up.screws
+load 30 N on tower_up.boss.top toward +x
+fixed crank.socket
+load 30 N on crank.knob.side toward -y
+check safety_factor(tower_low) >= 2
+check safety_factor(tower_up) >= 2
+check safety_factor(crank) >= 2
+check single_solid(tower_low)
+check single_solid(tower_up)
+check single_solid(screw_low)
+check single_solid(screw_up)
+check min_wall(tower_low) >= 1.6
+check min_wall(tower_up) >= 1.6
+check lands(marble_up, in: track)
+check fits_bed(tower_low, bed: size(220, 220, 250))
+check fits_bed(tower_up, bed: size(220, 220, 250))

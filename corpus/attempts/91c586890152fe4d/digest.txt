@@ -1,0 +1,79 @@
+post_cap: Pyramid rain cap for a 90 x 90 wooden fence post - print 6
+built in 2194 ms, 2 parts, 1 error, 1 warning; 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 cap.peak, W0520 wood_post (each with its fix under `problems` at the end)
+
+part wood_post (reference): 90 x 90 x 150 mm (x -45..45, y -45..45, z -117..33), 1,215,000 mm³, 6 faces
+  timber  box 90x90x150 at …    +1,215,000 mm³  [x -45..45, y -45..45, z -117..33]
+
+part cap (ASA, printed): 106.4 x 106.4 x 76.525 mm (x -53.2..53.2, y -53.2..53.2, z 0..76.525), 89,192 mm³, 63 faces, 2 holes or loops through
+  roof_    loft rect 106.4x106.4 r6.5 to rect 12x12 r2 (ruled) h47.2 at …      +199,670 mm³  [x -53.2..53.2, y -53.2..53.2, z 29.33..76.53]
+  ceiling  loft rect 92x92 r2 to rect 9.349x9.349 r1 (ruled) h41.325 at …      −129,562 mm³  [x -46..46, y -46..46, z 32..73.33]
+  screw_l  hole d4.5 csk d8.6 on skirt.side(-x) at … through wall, screw heads on the -x side, screws pointing +x         −89.6 mm³  [x -49.2..-46, y -4.3..4.3, z 6.7..15.3]
+  screw_r  hole d4.5 csk d8.6 on skirt.side(+x) at … through wall, screw heads on the +x side, screws pointing -x         −89.6 mm³  [x 46..49.2, y -4.3..4.3, z 6.7..15.3]
+  peak     fillet                                            FAILED (see problems)
+  lead_in  chamfer 1 on 8 edges                                  −183.3 mm³
+
+checks
+  pass  safety_factor(cap) >= 2  (safety_factor(cap) is 4.72 (against ASA yield 40 MPa in the peak's direction; peak 8.47 MPa at (43.2, 43.2, 34.2), on `ceiling.corner(+x+y)`) in case main [FEA: 52,219 quadratic tets, 1926 ms; fine FEA: the quick one could not answer]; assumes solid, as the design … [more: --detail all]
+  pass  deflection(cap) <= 1 mm  (deflection(cap) is 0.268 mm at (-0.5, 0.4, 74.9) in case main [FEA: 52,219 quadratic tets, 1926 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0301]
+  pass  single_solid(cap)  [C0101]
+  pass  min_wall(cap) >= 1.6  (min_wall(cap) is 2.729 mm, between `roof_.corner(+x-y)` and `ceiling.side(-y)` near (44.5, -46.3, 33.7))  [C0201]
+  pass  fits_bed(cap, bed: size(220, 220, 250))  [C0102]
+note[N0200] screws: 4x30 wood through `cap.screw_l` x1 first bite into `wood_post` 4.2 mm below the hole's face (through 3.2 mm of `cap`, then a 1 mm gap)
+note[N0200] screws: 4x30 wood through `cap.screw_r` x1 first bite into `wood_post` 4.2 mm below the hole's face (through 3.2 mm of `cap`, then a 1 mm gap)
+note[N0201] hardware: 2x 4x30 wood screw at `cap.screw_l`, `cap.screw_r`: 25.8 mm into `wood_post`
+note[N0202] bill of materials: make cap (95.4 g ASA, 89.2 cm³); buy 2x 4x30 wood screw (stainless, one each side); not made here (reference) wood_post
+note[N0604] print: `cap` lies on its -z side (picked by `print: auto`; as modelled it would need 628.4 mm² of support): 106.4 x 106.4 x 76.5 mm, 849 mm² on the bed; needs support under 4 faces (628.4 mm²): `ceiling.corner(+x+y)` overhangs at 54 deg from upright (50 prints), 157.1 mm² at [x 3.7..46, y 3.7..46, z 32..73.3]; `ceiling.corner(+x-y)` overhangs at 54 deg from upright (50 prints), 157.1 mm² at [x 3.7..46, y … [more: --detail N0604]
+note[N0602] material: `cap` ASA 95.4 g solid, about 95.4 g printed, 37.08 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `cap` case main, FEA: 52,219 quadratic tets, 1926 ms: deflection 0.268 mm at (-0.5, 0.4, 74.9) toward (0.003, -0.002, -1); stress 8.47 MPa at (43.2, 43.2, 34.2); safety factor 4.72 against ASA yield 40 MPa in the peak's direction; pulls its layers apart at 5.49 MPa near (-46, 0.9, 15.4); note: stopped refining at 52219 tets (the next mesh, ~1489497 tets, would pass the run's allowance of … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 6 supports; the loads add up to 500 N toward -z
+    force 500 N over cap.roof_.top (140.6 mm², 1 face) toward -z on `cap`
+    fixed cap.screw_l on `cap` (75.9 mm², 2 faces, facing -x)
+    fixed cap.screw_r on `cap` (75.9 mm², 2 faces, facing +x)
+    rests on cap.ceiling.side(+x) on `cap` (243.4 mm², 1 face, facing -x tilted 45° toward -z)
+    rests on cap.ceiling.side(-x) on `cap` (243.4 mm², 1 face, facing +x tilted 45° toward -z)
+    rests on cap.ceiling.side(+y) on `cap` (243.4 mm², 1 face, facing -y tilted 45° toward -z)
+    rests on cap.ceiling.side(-y) on `cap` (243.4 mm², 1 face, facing +y tilted 45° toward -z)
+
+problems
+error[E0520] cap.peak: a fillet of 1.5 mm does not fit on the edge between roof_.top and roof_.corner(+x-y): no ball of that size touches both faces near (4.00, -6.00, 76.53)
+  --> design.weave:34:3
+   |  peak    = fillet roof_.top.edges 1.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet
+   = kernel: fillet, blend-trace; size 1.5; at (4, -6, 76.525)
+warning[W0520] parts `wood_post` and `cap` overlap: 0.601 mm³ of both, within x -45..45, y -45..45, z 32.417..33
+  --> design.weave:25:6
+   |  part cap material ASA print: auto {
+   |       ^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `cap.peak` failing: fix that first, then look at this again
+end: 1 error, 1 warning; 5 checks pass; first error[E0520] cap.peak; fix: use a smaller fillet; all of them, with fixes, under `problems` above
+== 88
+built in 2388 ms, 2 parts, 1 error, 1 warning; 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  peak     fillet                                            FAILED (see problems)
+error[E0520] cap.peak: a fillet of 1.5 mm does not fit on the edge between roof_.top and roof_.corner(+x-y): no ball of that size touches both faces near (4.00, -6.00, 75.53)
+warning[W0520] parts `wood_post` and `cap` overlap: 0.6 mm³ of both, within x -44..44, y -44..44, z 32.417..33
+end: 1 error, 1 warning; 5 checks pass; first error[E0520] cap.peak; fix: use a smaller fillet; all of them, with fixes, under `problems` above
+== 92
+ploceus: fine FEA of `cap` in case main took 3.2 s (63,202 tetrahedra)
+ploceus: fine FEA of `cap` in case main took 3.2 s (63,202 tetrahedra)
+built in 3595 ms, 2 parts, 0 errors, 2 warnings; 5 checks pass
+warning[W0520] parts `wood_post` and `cap` overlap: 0.601 mm³ of both, within x -46..46, y -46..46, z 32.417..33
+warning[W0751] cap: `cap` lying on its -z side needs support under 643.6 mm²: `ceiling.corner(+x+y)` overhangs at 54 deg from upright (50 prints), 160.9 mm² at [x 3.7..47, y 3.7..47, z 32..74.3]; `ceiling.corner(+x-y)` overhangs at 54 deg from upright (50 prints), 160.9 mm² at [x 3.7..47, y -47..-3.7, z 32..74.3]; `ceiling.corner(-x+y)` overhangs at 54 deg from upright (50 prints), 160.9 mm² at [x -47..-3.7, y 3.7..47, z 32..74.3]; and 1 more
+end: 0 errors, 2 warnings; 5 checks pass; first warning[W0520] wood_post; fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeez…; all of them, with fixes, under `problems` above
+post_cap: Pyramid rain cap for a 90 x 90 wooden fence post - print 6
+built in 261 ms, 2 parts, 1 error, 1 warning; 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0520] cap.peak: a fillet of 1.5 mm does not fit on the edge between roof_.top and roof_.corner(+x-y): no ball of that size touches both faces near (4.00, -6.00, 76.53)
+  --> design.weave:34:3
+   |  peak    = fillet roof_.top.edges 1.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet
+   = kernel: fillet, blend-trace; size 1.5; at (4, -6, 76.525)
+warning[W0520] parts `wood_post` and `cap` overlap: 0.601 mm³ of both, within x -45..45, y -45..45, z 32.417..33
+wrote a.png (2 views, drawn on the CPU in 36 ms)

@@ -79,7 +79,7 @@ well = cut cylinder(d: 8, depth: 6) on base.top at {x: -20} draft 5
 
 # Threads
 
-`thread(M8, l: 12)` (added: an external thread) or `cut thread(M6, depth: 10)` (a tapped hole). Sizes M2 to M20 with coarse pitch; `M8x1` for a fine pitch; `thread(d: 8, pitch: 1.25, l: 12)` for any other.
+`thread(M8, l: 12)` (added: an external thread) or `cut thread(M6, depth: 10)` (a tapped hole). Sizes M2 to M20 with coarse pitch; `M8x1`, `M20x1.5` for a fine pitch; `thread(d: 8, pitch: 1.25, l: 12)` for any other.
 
 By default a thread is **cosmetic**: added, it is a plain cylinder at the major diameter; cut, it is a tap-drill hole at the minor diameter. The digest says `thread M8 (cosmetic: no helix)`: nothing screws onto it as built. Choose by how the thread will come to exist:
 

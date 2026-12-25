@@ -270,3 +270,22 @@ fn loft_bands_to_a_circle_meet_smoothly() {
     }
     assert_eq!(seams, 8);
 }
+
+/// An outline carried up a helix keeps its x pointing away from the axis and does not roll.
+#[test]
+fn a_helix_keeps_the_outline_facing_outward() {
+    let (r, pitch, turns) = (20.0, 30.0, 4.0);
+    let path = Path::helix(&Frame::WORLD, r, pitch, turns, 6.0).unwrap();
+    let c = pitch / TAU;
+    for k in 0..=200 {
+        // (Asked by where the frame stands: the path's parameter is its own business.)
+        let (t0, t1) = path.domain();
+        let f = path.frame_at(t0 + (t1 - t0) * k as f64 / 200.0);
+        let out = v3(f.origin.x, f.origin.y, 0.0).normalized();
+        assert!((v3(f.origin.x, f.origin.y, 0.0).length() - r).abs() < 1e-3);
+        assert!(f.x.dot(out) > 1.0 - 1e-5, "x leans {} at z {}", f.x.dot(out), f.origin.z);
+        assert!((f.y.z + r / (r * r + c * c).sqrt()).abs() < 1e-3, "y at z {}: {}", f.origin.z, f.y.z);
+    }
+    let bar = extrude_profile_square(2.0, v2(0.0, 0.0));
+    valid(&sweep(&bar, &path, &SweepNames::new("s")).unwrap());
+}

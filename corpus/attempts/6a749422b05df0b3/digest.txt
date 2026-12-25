@@ -1,0 +1,71 @@
+post_cap: Pyramid rain cap for a 90 x 90 wooden fence post - print 6
+built in 1073 ms, 2 parts, 2 errors, 0 warnings; 1 of 5 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 cap.peak, E0641 cap.ceiling.side (each with its fix under `problems` at the end)
+
+part wood_post (reference): 90 x 90 x 150 mm (x -45..45, y -45..45, z -117..33), 1,215,000 mm³, 6 faces
+  timber  box 90x90x150 at …    +1,215,000 mm³  [x -45..45, y -45..45, z -117..33]
+
+part cap (ASA): 106.4 x 106.4 x 76.525 mm (x -53.2..53.2, y -53.2..53.2, z 0..76.525), 89,009.3 mm³, 51 faces, 2 holes or loops through
+  skirt    rounded_box 98.4x98.4x29.325 r4                     +283,543 mm³  [x -49.2..49.2, y -49.2..49.2, z 0..29.33]
+  soffit   loft rect 98.4x98.4 r4 to rect 106.4x106.4 r5 (ruled) h4 at …      +3,219.3 mm³  [x -53.2..53.2, y -53.2..53.2, z 23.33..27.33]
+  edge     rounded_box 106.4x106.4x2 r5 at …                   +3,261.3 mm³  [x -53.2..53.2, y -53.2..53.2, z 27.33..29.33]
+  roof_    loft rect 106.4x106.4 r5 to rect 12x12 r2 (ruled) h47.2 at …      +199,943 mm³  [x -53.2..53.2, y -53.2..53.2, z 29.33..76.53]
+  cavity   box 92x92x32 at …                                   −270,848 mm³  [x -46..46, y -46..46, z 0..32]
+  ceiling  loft rect 92x92 to rect 6x6 (ruled) h43 at …        −129,745 mm³  [x -46..46, y -46..46, z 32..75]
+  screw_l  hole d4.5 csk d8.6 on skirt.side(-x) at … through wall, screw heads on the -x side, screws pointing +x         −89.6 mm³  [x -49.2..-46, y -4.3..4.3, z 6.7..15.3]
+  screw_r  hole d4.5 csk d8.6 on skirt.side(+x) at … through wall, screw heads on the +x side, screws pointing -x         −89.6 mm³  [x 46..49.2, y -4.3..4.3, z 6.7..15.3]
+  peak     fillet                                            FAILED (see problems)
+  lead_in  chamfer 1 on 4 edges                                  −185.3 mm³
+
+checks
+  skip  safety_factor(cap) >= 2  (the line `rests cap.ceiling.side` of case main could not be read, so nothing is solved without it: see `problems`)  [C0303]
+  skip  deflection(cap) <= 1 mm  (the line `rests cap.ceiling.side` of case main could not be read, so nothing is solved without it: see `problems`)  [C0301]
+  pass  single_solid(cap)  [C0101]
+  FAIL  min_wall(cap) >= 1.6  (min_wall(cap) is 1.525 mm, between `roof_.top` and `ceiling.top` near (2, -1.3, 75.8))  [C0201]
+  pass  fits_bed(cap, bed: size(220, 220, 250))  [C0102]
+note[N0200] screws: 4x30 wood through `cap.screw_l` x1 first bite into `wood_post` 4.2 mm below the hole's face (through 3.2 mm of `cap`, then a 1 mm gap)
+note[N0200] screws: 4x30 wood through `cap.screw_r` x1 first bite into `wood_post` 4.2 mm below the hole's face (through 3.2 mm of `cap`, then a 1 mm gap)
+note[N0201] hardware: 2x 4x30 wood screw at `cap.screw_l`, `cap.screw_r`: 25.8 mm into `wood_post`
+note[N0202] bill of materials: make cap (95.2 g ASA, 89 cm³); buy 2x 4x30 wood screw (stainless, one each side); not made here (reference) wood_post
+note[N0110] gaps between parts: `wood_post` touches `cap` over x -45..45, y -45..45, z 33
+note[N0610] print: `cap` (176.8 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `cap` lies on its -z side as modelled: 106.4 x 106.4 x 76.5 mm, 832.3 mm² on the bed; needs support under 4 faces (176.8 mm²): `soffit.corner(+x+y)` overhangs at 53 deg from upright (50 prints), 44.2 mm² at [x 45.2..53.2, y 45.2..53.2, z 23.3..27.3]; `soffit.corner(+x-y)` overhangs at 53 deg from upright (50 prints), 44.2 mm² at [x 45.2..53.2, y -53.2..-45.2, z 23.3..27.3]; `soffit.corner(-x+y)` … [more: --detail N0604]
+note[N0602] material: `cap` ASA 95.2 g solid, about 95.2 g printed, 37.01 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 0 supports; the loads add up to 500 N toward -z
+    force 500 N over cap.roof_.top (140.6 mm², 1 face) toward -z on `cap`
+
+problems
+error[E0520] cap.peak: a fillet of 2 mm does not fit on the edge between roof_.top and roof_.corner(+x-y): the blend surface needs too many cross-sections: the faces beside this edge turn too fast along it for a round of any size, so leave it sharp or draw it rounder
+  --> design.weave:33:3
+   |  peak    = fillet roof_.top.edges 2
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `peak    = fillet roof_.top.edges 1.5` (tried: it builds): the largest of 1.5, 1, 0.6 that does. Or: use a smaller fillet
+   = kernel: fillet, blend-trace; size 2
+error[E0641] `cap.ceiling.side`: `cap.ceiling` has no face `side`
+  --> design.weave:40:7
+   |  rests cap.ceiling.side
+   |        ^^^^^^^^^^^^^^^^
+   = fix: its faces are: cap.ceiling.side(+x), cap.ceiling.side(+y), cap.ceiling.side(-x), cap.ceiling.side(-y), cap.ceiling.top
+   = may only come from `cap.peak` failing: fix that first, then look at this again
+end: 2 errors, 0 warnings; 1 of 5 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0520] cap.peak; fix: `peak    = fillet roof_.top.edges 1.5` (tried: it builds): the largest of 1.5, 1, 0.6 that does. Or: use a smaller fillet; all of them, with fixes, under `problems` above
+post_cap: Pyramid rain cap for a 90 x 90 wooden fence post - print 6
+built in 1060 ms, 2 parts, 2 errors, 0 warnings; 1 of 5 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  min_wall(cap) >= 1.6  (min_wall(cap) is 1.525 mm, between `roof_.top` and `ceiling.top` near (2, -1.3, 75.8))  [C0201]
+error[E0520] cap.peak: a fillet of 2 mm does not fit on the edge between roof_.top and roof_.corner(+x-y): the blend surface needs too many cross-sections: the faces beside this edge turn too fast along it for a round of any size, so leave it sharp or draw it rounder
+  --> design.weave:33:3
+   |  peak    = fillet roof_.top.edges 2
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `peak    = fillet roof_.top.edges 1.5` (tried: it builds): the largest of 1.5, 1, 0.6 that does. Or: use a smaller fillet
+   = kernel: fillet, blend-trace; size 2
+error[E0641] `cap.ceiling.side`: `cap.ceiling` has no face `side`
+  --> design.weave:40:7
+   |  rests cap.ceiling.side
+   |        ^^^^^^^^^^^^^^^^
+   = fix: its faces are: cap.ceiling.side(+x), cap.ceiling.side(+y), cap.ceiling.side(-x), cap.ceiling.side(-y), cap.ceiling.top
+   = may only come from `cap.peak` failing: fix that first, then look at this again
+wrote a.png (2 views, drawn on the CPU in 20 ms)
+wrote b.png (4 views, drawn on the CPU in 30 ms)

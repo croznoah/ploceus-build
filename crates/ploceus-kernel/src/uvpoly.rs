@@ -210,6 +210,28 @@ impl FacePoly {
             let mid = (self.vmin + self.vmax) / 2.0;
             uv.y += ((mid - uv.y) / TAU).round() * TAU;
         }
+        // A face whose seam winds round with a twist reaches over more than a turn: the turn that
+        // is on it, or else nearest to it.
+        let wide = |on: bool, lo: f64, hi: f64| on && hi - lo > TAU + 1e-6;
+        let (wu, wv) = (wide(s.u_period().is_some(), self.umin, self.umax), wide(s.v_period().is_some(), self.vmin, self.vmax));
+        if (wu || wv) && !self.contains(uv) {
+            let turns = |w: bool, at: f64, lo: f64, hi: f64| if w { (((lo - at) / TAU).floor() as i32, ((hi - at) / TAU).ceil() as i32) } else { (0, 0) };
+            let (us, vs) = (turns(wu, uv.x, self.umin, self.umax), turns(wv, uv.y, self.vmin, self.vmax));
+            let mut near = (f64::INFINITY, uv);
+            for i in us.0..=us.1 {
+                for j in vs.0..=vs.1 {
+                    let at = v2(uv.x + i as f64 * TAU, uv.y + j as f64 * TAU);
+                    if self.contains(at) {
+                        return at;
+                    }
+                    let d = self.boundary_distance(at);
+                    if d < near.0 {
+                        near = (d, at);
+                    }
+                }
+            }
+            return near.1;
+        }
         uv
     }
 

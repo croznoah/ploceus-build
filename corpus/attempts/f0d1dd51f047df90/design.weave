@@ -1,0 +1,31 @@
+design baby_gate_latch "Self-latching baby gate latch: squeeze both wings and lift to open"
+
+// x: across the gap, gate edge at 0. y: 0 is the front face of gate and post, the gate opens toward -y. z: up.
+param gap = 18 in 14..22          // gate edge to post edge
+param wood_screw_d = 4 in 3.5..4.5
+param grip_overlap = 1.7 in 1.2..2.2   // how far each lock tooth sits under the ceiling
+param lift = 10 in 9..10.4        // travel of the lifter
+
+let mid = 28                      // x of pawl and lifter, over the post
+let back = -8                     // rear face of the housing in front of the post
+let hook_w = 16
+let hook_x = gap + 1.5
+let ceil = 78                     // underside of the housing ceiling
+let topz = 86
+let arm_out = 31                  // outer face of the springy arms, from mid
+let arm_t = 2.2
+
+part gate reference { rail = box(x: 60, y: 30, z: 170) at {x: -30, y: 15, z: -70} }
+part post reference { rail = box(x: 70, y: 60, z: 170) at {x: gap + 35, y: 30, z: -70} }
+
+part keeper material PETG color "#3f4a55" print: -x {
+  body = polygon([0, -16], [0, 41], [-7, 41], [-7, 14, r: 3], [-26.3, 14, r: 1], [-26.3, 24], [-27.8, 24, r: 1], [-36.7, 16.4, r: 1], [-36.7, 4, r: 3], [-7, 4, r: 3], [-7, -16], h: hook_w) at {x: hook_x, y: 0, z: 0} along +x
+  screws = cut hole(d: wood_screw_d + 0.5, csk: 9) on body.side(7) at [{x: hook_x + hook_w/2, y: -7, z: 33}] through
+  screw_low = cut hole(d: wood_screw_d + 0.5, csk: 9) on body.side(10) at [{x: hook_x + hook_w/2, y: -7, z: -8}] through
+}
+
+part housing material PETG color "#e9e6df" print: -y {
+  body = polygon([-38, 0], [-0.5, 0], [-0.5, back], [67.5, back], [67.5, -41, r: 6], [-9.5, -41, r: 6], [-38, -12.5, r: 3], h: 90) at {x: 0, y: 0, z: -4}
+  island = add box(x: 45, y: 33, z: 24.5) at {x: mid, y: -24.5, z: topz - 0.5}
+  isl_round = fillet island.side(-x).edges 0
+}

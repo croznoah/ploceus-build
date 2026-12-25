@@ -3052,7 +3052,7 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
         let common = ploceus_kernel::boolean(parts[i].body.as_ref()?, parts[j].body.as_ref()?, ploceus_kernel::BoolOp::Intersect).ok()?;
         // A screw drawn at its full diameter in its own tapped hole is where it belongs.
         let threaded = |p: &PartModel| p.reference || p.threads.iter().any(|t| !t.internal && !t.real);
-        if (threaded(&parts[i]) || threaded(&parts[j])) && seals::only_threads(&common) {
+        if (threaded(&parts[i]) || threaded(&parts[j])) && seals::only_threads(&common, [&parts[i], &parts[j]]) {
             return None;
         }
         let (lo, hi) = common.bounds().unwrap_or_default();
@@ -3253,6 +3253,19 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
                 if p.modifiers.iter().any(|(k, _)| k.name == "dropped") {
                     settle::drop_in_place(ev, &mut pm, p, model);
                     key = None;
+                }
+                // `weighs pack`: the value was worked out just before the part.
+                if let Some((_, Some(w))) = p.modifiers.iter().find(|(k, v)| k.name == "weighs" && v.as_ref().is_some_and(|v| v.name == "=")) {
+                    match ev.vars.get(&format!("weighs of {}", p.name.name)) {
+                        Some(Value::Num(t, Some(d))) if *d == ploceus_lang::units::Dim::MASS && *t > 0.0 => pm.weighs = Some(t * 1e6),
+                        // (No value: said where it was worked out.)
+                        None => {}
+                        Some(v) => {
+                            let d = Diag::error("E0108", format!("`weighs` takes a weight, got {}", v.describe()), w.span).fix("give it its unit: `param pack = 540 g`, or `weighs (n * 45) g`");
+                            ev.diags.push(d);
+                        }
+                    }
+                    key = key.map(|_| reads::part_key(&pm));
                 }
                 if hardware::wood_holes(&ev.components.own_entries(), &unit.ast.items, &mut pm) {
                     key = None;

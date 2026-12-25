@@ -333,7 +333,7 @@ Words first (size `M3x12` = M3, 12 mm long; then the kind), then the count `x4` 
 - words the catalogue does not have (W0587). `ploceus hardware <words>` searches its 7,000 sizes; a thing of your own goes in quotes;
 - a cut that breaks into the wall of a hole a bolt, screw or hinge goes through (W0731).
 
-The digest ends with `bill of materials: make … ; buy … ; not made here (reference) …`; `ploceus build design.weave --bom parts.csv` writes it as a table.
+The digest ends with `bill of materials: make … ; buy … ; not made here …`; `ploceus build design.weave --bom parts.csv` writes it as a table.
 
 # Mirrored copies
 

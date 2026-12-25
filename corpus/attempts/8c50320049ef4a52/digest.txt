@@ -1,0 +1,88 @@
+ploceus: fine FEA of `adapter` in case pipe_side_pull took 3.2 s (39,758 tetrahedra)
+pump_adapter: Adapter flange: 60x60 pump face (4x M5 on 50 mm square, 28 mm port) to DN25 PN16 pipe flange, 6 bar water
+built in 3479 ms, 4 parts, 1 error, 1 warning (2 accepted); 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0646 adapter.groove.floor, W0584 pipe_flange.holes (each with its fix under `problems` at the end)
+
+part adapter (al6082, machined): 115 x 115 x 70 mm (x -57.5..57.5, y -57.5..57.5, z 0..70), 235,827 mm³, 33 faces, 9 holes or loops through
+  (11 features built; --detail adapter lists them)
+
+part pump (reference): 60 x 60 x 30 mm (x -30..30, y -30..30, z -30..0), 91,830.3 mm³, 16 faces
+  (3 features built; --detail pump lists them)
+
+part gasket (reference): 71 x 71 x 2 mm (x -35.5..35.5, y -35.5..35.5, z 70..72), 6,102.5 mm³, 4 faces, 1 hole or loop through
+  body  tube d71/34 at …      +6,102.5 mm³  [x -35.5..35.5, y -35.5..35.5, z 70..72]
+
+part pipe_flange (reference): 115 x 115 x 18 mm (x -57.5..57.5, y -57.5..57.5, z 72..90), 152,809 mm³, 10 faces, 5 holes or loops through
+  (4 more features built; --detail pipe_flange lists them)
+
+checks
+  pass  single_solid(adapter)  [C0101]
+  pass  makeable(adapter)  (`adapter` can be machined: held 4 ways up, cut from -z, +z, +y, -y)  [C0109]
+  pass  min_wall(adapter) >= 2  (min_wall(adapter) is 2.25 mm, between `plate.corner(+x+y)` and `m5.bore[3]` near (26.5, 28.6, 3.3))  [C0201]
+  pass  safety_factor(adapter, case: pressure_test) >= 3  (safety_factor(adapter, case: pressure_test) is 39.5 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 6.33 MPa at (15.9, -16.2, 12.5), on `root_a.face`) in case pressure_test [FEA: 39,758 quadratic tets, 2587 ms; fine … [more: --detail all]
+  pass  safety_factor(adapter, case: pipe_side_pull) >= 3  (safety_factor(adapter, case: pipe_side_pull) is 25.1 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 9.95 MPa at (-18.5, -13.2, 12.5), on `root_a.face`) in case pipe_side_pull [FEA: 39,758 quadratic tets, 3032 ms; … [more: --detail all]
+  pass  safety_factor(adapter, case: bolting) >= 2  (safety_factor(adapter, case: bolting) is 8.07 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 31 MPa at (20.4, -27.2, 69), on `raised.side`) in case bolting [FEA: 39,758 quadratic tets, 2013 ms; fine FEA: the quick one … [more: --detail all]
+  pass  deflection(adapter, case: pipe_side_pull) <= 0.1 mm  (deflection(adapter, case: pipe_side_pull) is 0.014 mm at (-57.5, 0, 67) in case pipe_side_pull [FEA: 39,758 quadratic tets, 3032 ms; fine FEA: the quick one could not answer])  [C0301]
+note[N0200] screws: M5 through `adapter.m5`: DRIVER BLOCKED for 4 of 4: straight out of the hole, `adapter` is in the way 39.95 mm out (no matter if the head is held there and its nut is what you turn)
+note[N0201] hardware: 1x 35x3 o ring at `adapter.groove`: in a groove 4.1 mm wide and 2.25 mm deep; pressed 25 % of its cord by `pump`, squashed round by 6 %, the groove 77 % full
+note[N0201] hardware: 4x M5x20 socket head screw at `adapter.m5`: 20 mm long, driven toward -z, from under the head; thread 9 mm into `pump`
+note[N0201] hardware: 4x M12x60 hex bolt at `pipe_flange.holes`: 60 mm long, driven toward -z, from under the head; held by a hex nut and washer against `pipe_flange`, 16 mm from the face it goes in at, 28.2 mm of the bolt past it
+note[N0202] bill of materials: make adapter (639.1 g Aluminium 6082-T6, 235.8 cm³); buy 35x3 o ring (EPDM 70 for water), 4x M5x20 socket head screw (A2-70), 4x … [more: --detail N0202]
+note[N0110] gaps between parts: `adapter` touches `pump` in 2 places: [x -30..30, y -30..30, z 0], [x -16.4..16.4, y -16.4..16.4, z 0]; `adapter` touches … [more: --detail N0110]
+note[N0760] making: `adapter`, machined, of Aluminium 6082-T6: held 4 ways up, cut from -z, +z, +y, -y; a cutter reaches every face, no sharp inside corners, 10 holes a drill makes, walls 0.8 mm or more
+note[N0600] structural: `adapter` case pressure_test, FEA: 39,758 quadratic tets, 2587 ms: deflection 0.00311 mm at (-0.8, -57.5, 51) toward +z tilted 2.5° … [more: --detail N0600]
+note[N0600] structural: `adapter` case pipe_side_pull, FEA: 39,758 quadratic tets, 3032 ms: deflection 0.014 mm at (-57.5, 0, 67) toward +z tilted 41.2° toward … [more: --detail N0600]
+note[N0600] structural: `adapter` case bolting, FEA: 39,758 quadratic tets, 2013 ms: deflection 0.0263 mm at (21.3, 53.4, 51) toward (0.111, 0.294, 0.949); … [more: --detail N0600]
+note[N0590] accepted W0522 `adapter.m5` ("40 mm of room above the plate: M5x20 drops in and a 4 mm L-key (25 mm short leg) turns it, before the pipe is bolted … [more: --detail N0590]
+note[N0590] accepted W0594 `adapter.groove` ("water pushes from inside, so the ring is sized to the groove's outer wall (41 mm = ring outside), not its inner … [more: --detail N0590]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case pressure_test: 2 loads, 2 supports; the loads add up to 1188.232 N toward +z
+    pressure 0.9 MPa over adapter.bore (6,157.5 mm², 1 face) on `adapter`, net 0 N toward nowhere (it balances)
+    force 1188.232 N over adapter.raised.top (3,015.9 mm², 1 face) toward +z on `adapter`
+    fixed adapter.m5 on `adapter` (691.2 mm², 1 face, facing several ways)
+    rests on adapter.plate.bottom on `adapter` (2,392.5 mm², 1 face, facing -z)
+  case pipe_side_pull: 2 loads, 2 supports; the loads add up to 500 N toward +x
+    pressure 0.6 MPa over adapter.bore (6,157.5 mm², 1 face) on `adapter`, net 0 N toward nowhere (it balances)
+    force 500 N over adapter.raised.top (3,015.9 mm², 1 face) toward +x on `adapter`, along the face: it drags on it and does not push into it
+    fixed adapter.m5 on `adapter` (691.2 mm², 1 face, facing several ways)
+    rests on adapter.plate.bottom on `adapter` (2,392.5 mm², 1 face, facing -z)
+  case bolting: 1 load, 1 support; the loads add up to 40 kN toward +z
+    force 40 kN over adapter.dn25.bottom (7,122.8 mm², 1 face) toward +z on `adapter`
+    fixed adapter.raised.top on `adapter` (3,015.9 mm², 1 face, facing +z)
+
+precision (on the drawing)
+  adapter.plate.bottom: datum A
+  adapter.bore: datum B
+  adapter.raised.top: parallelism 0.1 to A
+  adapter.m5: position 0.3 to A, B
+  adapter.m12: position 0.5 to A, B
+  adapter: ISO 2768-1 class m
+  adapter.groove.floor: Ra 1.6
+  adapter.plate.bottom: Ra 1.6
+  adapter.raised.top: Ra 3.2
+
+problems
+error[E0646] `adapter.groove.floor` has no one size across: only something round does (`adapter.groove.floor` faces -z)
+  --> design.weave:75:1
+   |  tolerance adapter.groove.floor 0.05
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: for a length write `tolerance distance(adapter.groove.floor, <the face across from it>) 0.05`, `width(…)`, `depth(…)` or `height(…)`; for the face itself, `flatness 0.05`
+warning[W0584] pipe_flange.holes: no room for the hex nut on the M12x60 hex bolt at `pipe_flange.holes`: it goes at (30.1, 30.1, 74), 24 mm across, and `gasket` is in its way there
+  --> design.weave:67:1
+   = fix: make `gasket` clear it, or sink the nut in a pocket made for it: `cut hex(M12 nut) on` that face, named in `nut:`
+summarised: the full digest is 10680 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 1 warning; 7 checks pass; first error[E0646] adapter.groove.floor; fix: for a length write `tolerance distance(adapter.groove.floor, <the face across from it>) 0.05`, `width(…)`, `depth(…)` or `height(…)`; for the face itself, `flat…; all of them, with fixes, under `problems` above
+   = fix: for a length write `tolerance distance(adapter.groove.floor, <the face across from it>) 0.05`, `width(…)`, `depth(…)` or `height(…)`; for the face itself, `flatness 0.05`
+warning[W0584] pipe_flange.holes: no room for the hex nut on the M12x60 hex bolt at `pipe_flange.holes`: it goes at (30.1, 30.1, 74), 24 mm across, and `gasket` is in its way there
+--section is like x=0, y=12.5 or z=20
+warning[W0584] pipe_flange.holes: no room for the hex nut on the M12x60 hex bolt at `pipe_flange.holes`: it goes at (30.1, 30.1, 74), 24 mm across, and `gasket` is in its way there
+wrote b.png (1 view, drawn on the CPU in 239 ms)
+wrote c.png (3 views, drawn on the CPU in 101 ms)
+wrote a.png (4 views, drawn on the CPU in 122 ms)
+28,28,5: inside adapter
+-28,28,5: inside adapter
+30,30,60: empty (outside every part)
+0,18.5,1: empty (outside every part)
+0,18.5,2.4: inside adapter

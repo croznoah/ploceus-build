@@ -15,7 +15,8 @@ the build lays it flat itself (`note[N0760]` gives the flat size, `--dxf dir` wr
   A lid is the same shape turned over: `at {…} along -z`. That turns it about x, so its walls change places: `body.front` is then
   the one at +y, and left and right stay. Holes in a wall: name the face, `on body.front.side(+y)`; `on body.front` alone is all five faces of it.
 - **A bracket or channel**: `stroke([x, y], …, w: t, r: r + t/2, h: width)`, the middle line of the sheet, `r:` to the middle
-  of the bend. L: three points. U: four. Z: four.
+  of the bend. L: three points. U: four. Z: four. Its faces: `side(k)` is the right-hand side of leg k walking from the first
+  point, `side(end)` the last end, then the left-hand sides back again (see ploceus-outlines).
 - A part bent up on some sides only: a `box` for the flat, then one `add stroke` for each bent side.
 
 Limits the build checks (W0767 and its neighbours):

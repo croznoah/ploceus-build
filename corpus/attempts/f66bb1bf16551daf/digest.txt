@@ -1,0 +1,31 @@
+built in 2 ms, 0 parts, 5 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0101 ), E0106 pin2, E0106 pin, E0102 [ (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected `)` to close the parenthesis, found `i`
+  --> design.weave:109:81
+   |  part pin[i] reference color "#b8bcc2" { p = std.clevis_pin("6", l: 55) at {x: c.x, y: c.y, z: body0} }
+   |                                                                                ^
+   = fix: write `)` before this
+error[E0101] expected `)` to close the parenthesis, found `i`
+  --> design.weave:110:78
+   |  part fruit[i] reference soft color "#7a0f22" { ball = sphere(d: 25) at {x: c.x, y: c.y, z: rail + 2 + 12.5*sqrt(2) - pit_hole/2} }
+   |                                                                             ^
+   = fix: write `)` before this
+error[E0106] `pin2` is not a clause
+  --> design.weave:140:19
+   |  for i in 1..6 { pin[i] with head; fruit[i] with tray }
+   |                  ^^^^^^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+error[E0106] `pin` is not a clause
+  --> design.weave:140:19
+   |  for i in 1..6 { pin[i] with head; fruit[i] with tray }
+   |                  ^^^
+   = fix: did you mean `in` (tried: it builds)?
+error[E0102] unexpected `[` after this assembly line
+  --> design.weave:140:42
+   |  for i in 1..6 { pin[i] with head; fruit[i] with tray }
+   |                                         ^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+end: 5 errors, 0 warnings; first error[E0101] ); fix: write `)` before this; all of them, with fixes, under `problems` above

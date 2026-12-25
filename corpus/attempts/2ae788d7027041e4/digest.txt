@@ -1,0 +1,93 @@
+ploceus: fine FEA of `tray1` in case hand took 5 s (103,365 tetrahedra)
+ploceus: fine FEA of `tray1` in case hand took 3.3 s (103,365 tetrahedra)
+egg_turner: 24-egg incubator turner: one tray rocks 45 degrees each way, crank inside, motor in the dry outside the wall
+built in 5512 ms, 19 parts, 1 error, 10 warnings; 13 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 tray1, W0751 arm1, W0527 arm1.screws, W0752 upright_drive, W0755 upright_drive, W0527 upright_drive.bolts and 5 more (each with its fix under `problems` at the end)
+
+part tray1 (PETG): 156 x 205 x 36 mm (x 0..156, y -102.5..102.5, z 80..116), 211,809 mm³, 123 faces, 30 holes or loops through
+  (9 features built; --detail tray1 lists them)
+
+part arm1 (PETG, printed): 38.5 x 36 x 67 mm (x 156..194.5, y -18..18, z 51..118), 24,438.6 mm³, 23 faces, 5 holes or loops through
+  (7 more features built; --detail arm1 lists them)
+
+part tray2 (PETG): 156 x 205 x 36 mm (x -156..0, y -102.5..102.5, z 80..116), 211,809 mm³, 123 faces, 30 holes or loops through
+  (9 features built; --detail tray2 lists them)
+
+part arm2 (PETG, printed): 38.5 x 36 x 67 mm (x -194.5..-156, y -18..18, z 51..118), 24,438.6 mm³, 23 faces, 5 holes or loops through
+  (7 features built; --detail arm2 lists them)
+
+part splice (PETG, printed): 32 x 124 x 4 mm (x -16..16, y -62..62, z 76..80), 11,223.3 mm³, 42 faces, keeps 0.7 ml of water standing after a rinse (4 mm deep), 6 holes or loops through
+  (3 features built; --detail splice lists them)
+
+part eggs (reference): 299.02 x 197.02 x 57 mm (x -149.51..149.51, y -98.51..98.51, z 73.2..130.2), 1,386,209 mm³, 72 faces, 24 SEPARATE SOLIDS (not joined)
+  shell_  revolve polygon 10 points (6 smooth) x24  +1,386,209 mm³  [x -149.51..149.51, y -98.51..98.51, z 73.2..130.2]
+
+part upright_drive (PETG, printed): 10 x 216 x 118 mm (x 185..195, y -104..112, z 0..118), 162,564 mm³, 52 faces, 10 holes or loops through
+  (8 more features built; --detail upright_drive lists them)
+
+part upright_far (PETG, printed): 10 x 208 x 118 mm (x -195..-185, y -104..104, z 0..118), 118,485 mm³, 37 faces, 4 holes or loops through
+  (5 more features built; --detail upright_far lists them)
+
+part rail1 (reference, al6063): 376 x 20 x 20 mm (x -188..188, y -100..-80, z 4..24), 67,623.4 mm³, 47 faces, 1 hole or loop through
+  (6 features built; --detail rail1 lists them)
+
+part rail2 (reference, al6063): the same as `rail1`, at x -188..188, y 80..100, z 4..24
+
+part rod (PETG, printed): 8 x 84.254 x 52.268 mm (x 167..175, y -7..77.254, z 53..105.268), 9,825.1 mm³, 10 faces, 2 holes or loops through
+  (3 features built; --detail rod lists them)
+
+part crank (PETG, printed): 54.5 x 74 x 74 mm (x 176..230.5, y 43..117, z 34.716..108.716), 44,457.4 mm³, 14 faces, 1 hole or loop through
+  (5 features built; --detail crank lists them)
+
+part cam (PETG, printed): 28.5 x 40 x 40 mm (x 220.5..249, y 60..100, z 51.716..91.716), 16,701.2 mm³, 24 faces, 1 hole or loop through
+  (7 features built; --detail cam lists them)
+
+part housing (PETG, printed): 34.5 x 82 x 94 mm (x 215..249.5, y 39..121, z 30.716..124.716), 71,433.1 mm³, 41 faces, 9 holes or loops through
+  (9 more features built; --detail housing lists them)
+
+part motor_plate (PETG, printed): 4 x 82 x 94 mm (x 249.5..253.5, y 39..121, z 30.716..124.716), 29,943.7 mm³, 13 faces, 7 holes or loops through
+  (4 features built; --detail motor_plate lists them)
+
+part motor (reference): 21 x 69 x 50 mm (x 253.5..274.5, y 45.5..114.5, z 46.716..96.716), 41,435.4 mm³, 13 faces, 2 holes or loops through
+  (3 features built; --detail motor lists them)
+
+part motor_shaft (reference): 15 x 7 x 7 mm (x 238.5..253.5, y 76.5..83.5, z 68.216..75.216), 536.8 mm³, 5 faces
+  (2 features built; --detail motor_shaft lists them)
+
+part switch_ (reference): 10.3 x 27.8 x 24.1 mm (x 221..231.3, y 66.1..93.9, z 91.816..115.916), 4,515.1 mm³, 22 faces, 2 SEPARATE SOLIDS (not joined), 2 holes or loops through
+  (5 more features built; --detail switch_ lists them)
+
+part incubator_wall (reference): 20 x 270 x 230 mm (x 195..215, y -135..135, z 0..230), 1,232,135 mm³, 11 faces, 5 holes or loops through
+  (3 features built; --detail incubator_wall lists them)
+
+checks
+  pass  cycle(crank)  (mechanism: 4 joints, 1 free motion; driven by `crank`; `crank` turns all the way round; `rod` ranges -360° to 0°; `tray1` ranges -45° to 45°; turns back at -45° at `crank` = 69.9°, 45° at `crank` = 249.9° (toggle positions: driven from `tray1` these are dead points); `rod on … [more: --detail all]
+  pass  single_solid(tray1)  [C0101]
+  pass  single_solid(tray2)  [C0101]
+  pass  single_solid(upright_drive)  [C0101]
+  pass  single_solid(housing)  [C0101]
+  pass  fits_bed(upright_drive)  (on the 235 x 235 x 250 mm printer bed)  [C0102]
+  pass  fits_bed(tray1)  (on the 235 x 235 x 250 mm printer bed)  [C0102]
+  pass  bottom(tray1, pose: "crank={-a0}") >= 8  (bottom is 13.4 mm (13.379 mm) posed crank=-110.16, rod=81.58, tray1=45 [tier: joints posed, closed loops solved])  [C0208]
+  pass  bottom(tray1, pose: "crank={180 - a0}") >= 8  (bottom is 13.4 mm (13.379 mm) posed crank=69.84, rod=-98.42, tray1=-45 [tier: joints posed, closed loops solved])  [C0208]
+  pass  safety_factor(tray1, case: hand) >= 2  (safety_factor(tray1, case: hand) is 6.09 (against PETG yield 44.9 MPa in the peak's direction; peak 7.39 MPa at (12.1, 53.5, 91.1)) in case hand [FEA: 103,365 quadratic tets, 4309 ms; fine FEA: the quick one could not answer]; assumes 4 walls (1.8 mm) … [more: --detail all]
+  pass  safety_factor(arm1, case: hand) >= 2  (safety_factor(arm1, case: hand) is 20 (against yield 45 MPa along the part, by beam bending: the section through (166.5, 0, 100) (19.9 x 19.9 mm, 312 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 2.26 MPa at (166.5, … [more: --detail all]
+  pass  safety_factor(upright_drive, case: hand) >= 2  (safety_factor(upright_drive, case: hand) is 48.7 (against PETG yield 44.8 MPa in the peak's direction; peak 0.918 MPa at (188.4, -1.2, 87.1)) in case hand [FEA: 16,871 quadratic tets, 681 ms; it is not a clean beam, plate or pressure vessel … [more: --detail all]
+  pass  safety_factor(upright_far, case: hand) >= 2  (safety_factor(upright_far, case: hand) is 48 (against PETG yield 44.9 MPa in the peak's direction; peak 0.936 MPa at (-188.6, 4.3, 89.9)) in case hand [FEA: 6,652 quadratic tets, 350 ms; it is not a clean beam, plate or pressure vessel … [more: --detail all]
+  skip  drive_torque(crank, case: half_full) <= 0.6 N*m  (load case `half_full` puts nothing on a moving part)  [C0420]
+note[N0311] mechanism: closed loop `crank`, `rod`, `tray1` (closed by the second line joining `rod` to `tray1`); driven by `crank` from 0° to 360°; `crank` … [more: --detail N0311]
+note[N0305] stability: `motor_plate` tips over if tilted 2.4 deg, over the edge of its footprint near x 254, y 80. A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower
+note[N0200] screws: M4 through `arm1.screws`: `upright_drive` sits over 4 of 4 (18.95 mm out), so drive them before it goes on
+note[N0200] screws: M4 through `arm2.screws`: `upright_far` sits over 4 of 4 (18.95 mm out), so drive them before it goes on
+note[N0200] screws: M5 through `upright_drive.bolts`: `crank` sits over 4 of 4 (8.95 mm out), so drive them before it goes on
+note[N0200] screws: M5 through `upright_drive.rails`: `incubator_wall` sits over 2 of 2 (19.95 mm out), so drive them before it goes on
+note[N0200] screws: M5 through `crank.pin`: `upright_drive` sits over 1 of 1 (10.45 mm out), so drive them before it goes on
+note[N0200] screws: M3 through `cam.screw`: `motor_shaft` sits over 1 of 1 (1.95 mm out), so drive them before it goes on
+note[N0102] stands on the table (z 0) on: `upright_drive.plate` within x 185..195, y -100..108; `upright_far.plate` within x -195..-185, y -100..100
+note[N0201] hardware: 6x M4x12 countersunk at `splice.screws`: 12 mm long, driven toward +z, from the face (head sunk in); thread 8 mm into `tray2`
+note[N0201] hardware: 4x M4x20 countersunk at `arm1.screws`: 20 mm long, driven toward -x, from the face (head sunk in); thread 10 mm into `tray1`
+note[N0201] hardware: 4x M4x20 countersunk at `arm2.screws`: 20 mm long, driven toward +x, from the face (head sunk in); thread 8.8 mm into `tray2`
+note[N0201] hardware: 1x M5x25 hex bolt at `arm1.pin`: 25 mm long, driven toward +x, from under the head; held by a lock nut against `rod`, 19 mm from the face it goes in at, 1 mm of the bolt past it
+note[N0201] hardware: 1x M5x25 countersunk at `crank.pin`: 25 mm long, driven toward -x, from the face (head sunk in); held by a lock nut against `rod`, 17.5 mm from the face it goes in at, 2.5 mm of the bolt past it
+note[N0201] hardware: 2x M5x20 countersunk at `upright_drive.rails`: 20 mm 

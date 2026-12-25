@@ -1,0 +1,14 @@
+problems: E0101 . (each with its fix under `problems` at the end)
+error[E0101] expected a name after `.`, found `5`
+end: 1 error, 0 warnings; first error[E0101] .; all of them, with fixes, under `problems` above
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0101 . (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected a name after `.`, found `5`
+  --> design.weave:55:29
+   |  v_port = cut thread(M20x1.5, depth: cav_thread_l) at {x: -line_x, y: y_back, z: axis_z} along -y
+   |                            ^
+end: 1 error, 0 warnings; first error[E0101] .; all of them, with fixes, under `problems` above
+nothing to draw

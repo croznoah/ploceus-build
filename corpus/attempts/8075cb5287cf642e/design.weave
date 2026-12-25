@@ -1,0 +1,53 @@
+design squid_coat_hook "Wall squid whose three thick arms are coat hooks; the eyes hide two of the three wall screws"
+
+// Wall is the plane y = 0, the room is -y, z = 0 is the middle of the eyes.
+param arm_d   = 17 in 14..20      // hook arm thickness at the root
+param tip_d   = 11 in 9..14       // hook arm thickness at the tip
+param spread  = 66 in 60..75      // side hook distance from the middle
+param reach   = 48 in 42..56      // how far the hook tips stand off the wall
+param bend_r  = 18 in 16..20      // root bend: under 2.4 x arm radius it prints without support
+param pull    = 50 in 20..100     // N on each hook: a 2 kg coat and a tug
+
+let side_z = -58                  // height of the side hooks' low line
+let mid_z  = -84                  // the middle hook hangs lower, so coats stagger
+let rise   = reach - 28           // 45 degree lip
+
+mounted on wall
+
+part squid material PETG print: +y color "#e8705a" {
+  mantle = loft(ellipse(54, 34), ellipse(64, 42), ellipse(56, 38), ellipse(32, 26), ellipse(9, 10), at: [0, 28, 62, 92, 112]) at {x: 0, y: 0, z: 13}
+  fins   = add polygon([0, 126], spline([22, 122], [50, 98], [44, 82]), [20, 66], [-20, 66], spline([-44, 82], [-50, 98], [-22, 122]), h: 6) along -y at {x: 0, y: 0, z: 0}
+  head   = add ellipsoid(56, 36, h: 50) at {x: 0, y: 0, z: 0}
+
+  // the three hooks
+  hook_m = add loft(circle(d: arm_d), circle(d: arm_d), circle(d: tip_d), at: [0, 0.6, 1], along: path([0, 0, -5], [0, 0, mid_z], [0, -28, mid_z], [0, -reach, mid_z + rise], r: bend_r)) at {x: 0, y: 0, z: 0}
+  tip_m  = add sphere(d: tip_d + 3) at {x: 0, y: -reach, z: mid_z + rise}
+  for i, s in [-1, 1] {
+    hook[i] = add loft(circle(d: arm_d), circle(d: arm_d), circle(d: tip_d), at: [0, 0.7, 1], along: path([s*10, 0, -8], [s*spread, 0, -20], [s*spread, 0, side_z], [s*spread, -28, side_z], [s*spread, -reach, side_z + rise], r: bend_r)) at {x: 0, y: 0, z: 0}
+    tip[i]  = add sphere(d: tip_d + 3) at {x: s*spread, y: -reach, z: side_z + rise}
+    // the arms that only wave, flat on the wall
+    wave[i] = add loft(circle(d: 14), circle(d: 11), circle(d: 7), along: path([s*12, 0, -10], [s*27, 0, -45], [s*24, 0, -75], [s*38, 0, -92], [s*48, 0, -80], smooth: true)) at {x: 0, y: 0, z: 0}
+    wend[i] = add sphere(d: 8) at {x: s*48, y: 0, z: -80}
+    curl[i] = add loft(circle(d: 14), circle(d: 11), circle(d: 7), along: path([s*14, 0, -4], [s*48, 0, 6], [s*74, 0, 10], [s*86, 0, 28], [s*72, 0, 38], smooth: true)) at {x: 0, y: 0, z: 0}
+    cend[i] = add sphere(d: 8) at {x: s*72, y: 0, z: 38}
+    eye[i]  = add cylinder(d: 23, h: 21) along -y at {x: s*17, y: 0, z: 2}
+    lid[i]  = fillet eye[i].top.edges 3
+    screw[i] = cut hole(d: 4.8, csk: 10) on eye[i].top at {x: s*17, z: 2} through
+  }
+  back  = cut box(260, 60, h: 320) at {x: 0, y: 30, z: -150}
+  flat  = cut cylinder(d: 12, h: 30) along -y at {x: 0, y: -15, z: 92}
+  screw_t = cut hole(d: 4.8, csk: 10) on flat.floor at {x: 0, z: 92} through
+}
+
+fixed squid.screw[1], squid.screw[2], squid.screw_t
+rests squid.back
+
+load pull N on squid.tip_m toward -z
+load pull N on squid.tip[1] toward -z
+load pull N on squid.tip[2] toward -z
+
+check single_solid(squid)
+check min_wall(squid) >= 2
+check fits_bed(squid, bed: size(220, 220, 250))
+check safety_factor(squid) >= 2
+check deflection(squid) <= 2 mm

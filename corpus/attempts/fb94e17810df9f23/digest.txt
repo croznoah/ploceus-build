@@ -1,0 +1,49 @@
+dustpan_hook: Small one-screw wall hook for a dustpan with a 9 mm hole
+built in 651 ms, 1 part, 1 error, 0 warnings; 4 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 hook.arm_soft (each with its fix under `problems` at the end)
+
+part hook (PETG, printed): 14 x 29 x 46 mm (x -7..7, y -29..0, z 0..46), 4,039.6 mm³, 36 faces, 1 hole or loop through
+  plate     box 14x5x46 at …                                      +3,220 mm³  [x -7..7, y -5..0, z 0..46]
+  soft      chamfer 0.8 on outside: 12 edges                       −80.1 mm³
+  arm       stroke 3 points w6 h6 at … along +x                 +1,012.1 mm³  [x -7..-1, y -29..0, z 6..23]
+  arm_soft  chamfer                                           FAILED (see problems)
+  root      fillet 2 on 3 edges                                    +14.8 mm³
+  screw     hole d4.5 csk d9 on plate.side(-y) at … through, screw heads on the -y side, screws pointing +y        −127.2 mm³  [x -4.5..4.5, y -5..0, z 29.5..38.5]
+
+checks
+  pass  single_solid(hook)  [C0101]
+  pass  min_wall(hook) >= 1.6  (min_wall(hook) is 4.738 mm, between `soft.face` and `screw.countersink` near (-4.8, -1.9, 34))  [C0201]
+  pass  safety_factor(hook) >= 2  (safety_factor(hook) is 5.42 (against yield 45 MPa along the part, by beam bending: the section through (-4, -6.6, 9) (6.06 x 6.13 mm, 36.8 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 8.3 MPa at (-1, -6.6, 12.1), on `root.face`) … [more: --detail all]
+  pass  deflection(hook) <= 1 mm  (deflection(hook) is 0.449 mm at (-7, -28.6, 21.6) in case main [FEA: 18,714 quadratic tets, 592 ms; it is held in part by something that only pushes (`rests`)]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0301]
+note[N0201] hardware: 1x 4x30 wood screw at `hook.screw`
+note[N0202] bill of materials: make hook (5.1 g PETG, 4 cm³); buy 4x30 wood screw (wall screw, with a plug to suit the wall)
+note[N0111] sharp outside edges running into the rounds on `hook`: 6 (4 along y [x -7, y -11.9..-4.2, z 6] [x -7, y -11.9..-4.2, z 12] [x -1, y -11.9..-7, z 12] [x -1, y -11.9..-7, z 6]; 2 curved [x -7, y -0.8..0, z 9..11] [x -7, y -0.8..0, z 7..9])
+note[N0604] print: `hook` lies on its -x side (`print: -x`): 29 x 46 x 14 mm, 325.8 mm² on the bed; needs no support; the load paths from `hook.screw`, `hook.plate.side(+y)` to `hook.arm` run along the layers (the strong way)
+note[N0602] material: `hook` PETG 5.1 g solid, about 5.1 g printed, 1.68 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `hook` case main, FEA: 18,714 quadratic tets, 592 ms: deflection 0.449 mm at (-7, -28.6, 21.6); stress 8.3 MPa at (-1, -6.6, 12.1); safety factor 5.42 against yield 45 MPa along the part, by beam bending: the section through (-4, -6.6, 9) (6.06 x 6.13 mm, 36.8 mm²) carries all the load, more than FEA shows beside the sharp edge there; pulls its layers apart at 1.55 MPa near (0.8, -5, 13.2); … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 2 supports; the loads add up to 30 N toward -z
+    force 30 N over hook.arm (507.2 mm², 11 faces: `arm.side(1)`, `arm.round(2)`, `arm.side(2)`, `arm.round(3)`, `arm.round(4)`, …) toward -z on `hook`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side)
+    fixed hook.screw on `hook` (106.4 mm², 2 faces, facing -y)
+    rests on hook.plate.side(+y) on `hook` (534.7 mm², 1 face, facing +y)
+
+problems
+error[E0520] hook.arm_soft: a chamfer of 1 mm does not fit on the edge between arm.round(1) and plate.side(-x): `soft` already cut into arm.round(1) at this corner, leaving it only 0.18 mm wide there
+  --> design.weave:21:3
+   |  arm_soft = chamfer arm.top.edges, arm.bottom.edges 1
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `soft` and this chamfer meet at the corner, and made one after the other the second has no room: chamfer both sets of edges in one chamfer, at one size (`soft`'s), in place of both lines: `soft = chamfer [outside, arm.top.edges, arm.bottom.edges] 0.8` (tried: as written it does not build here, so adapt it) (smaller sizes tried (0.75, 0.5, 0.3) do not build either)
+   = kernel: chamfer, blend-size (face-too-narrow): arm.round(1) (cylinder), plate.side(-x) (plane), edge 29 (circle); size 1; width 0.1796; largest 0.1796
+end: 1 error, 0 warnings; 4 checks pass; first error[E0520] hook.arm_soft; fix: `soft` and this chamfer meet at the corner, and made one after the other the second has no room: chamfer both sets of edges in one chamfer, at one size (`soft`'…; all of them, with fixes, under `problems` above
+dustpan_hook: Small one-screw wall hook for a dustpan with a 9 mm hole
+built in 26 ms, 1 part, 1 error, 0 warnings; 4 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0520] hook.arm_soft: a chamfer of 1 mm does not fit on the edge between arm.round(1) and plate.side(-x): `soft` already cut into arm.round(1) at this corner, leaving it only 0.18 mm wide there
+  --> design.weave:21:3
+   |  arm_soft = chamfer arm.top.edges, arm.bottom.edges 1
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `soft` and this chamfer meet at the corner, and made one after the other the second has no room: chamfer both sets of edges in one chamfer, at one size (`soft`'s), in place of both lines: `soft = chamfer [outside, arm.top.edges, arm.bottom.edges] 0.8` (tried: as written it does not build here, so adapt it) (smaller sizes tried (0.75, 0.5, 0.3) do not build either)
+   = kernel: chamfer, blend-size (face-too-narrow): arm.round(1) (cylinder), plate.side(-x) (plane), edge 29 (circle); size 1; width 0.1796; largest 0.1796
+wrote o.png (4 views, drawn on the CPU in 33 ms)

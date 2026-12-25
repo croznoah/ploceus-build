@@ -1,0 +1,181 @@
+design telescopic_mast "Three-stage guyed anemometer mast: 35/30/25 mm aluminium tubes, printed clamps"
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: ASA, infill: 40, walls: 5 }
+
+// ---- what you may change
+param tube_len = 700 in 400..1000 @user
+param tube_wall = 1.5 in 1..2.5 @user
+param overlap = 120 in 90..200          // how far each tube stays inside the one below
+param wind_kmh = 120 in 40..160 @user
+param inst_g = 300 in 50..1500 @user    // instrument mass, grams
+param inst_cm2 = 150 in 20..400 @user   // ASSUMED frontal area of the instrument, cm2
+param inst_circle = 54 in 52..58 @user  // ASSUMED bolt circle, 3 x M4
+param guy_angle = 45 in 35..60          // guy to the ground, degrees
+param pretension = 50 in 20..150        // N in each guy, no wind
+param grip = 6 in 5..9                  // printed wall round the tubes
+param fit_d = 0.3 in 0.1..0.6           // on the diameter, clamp to tube
+
+// ---- levels
+let ods = [35, 30, 25]
+let ids = [ods[1] - 2*tube_wall, ods[2] - 2*tube_wall, ods[3] - 2*tube_wall]
+let half = 35                           // each half of a clamp
+let base_t = 14                          // foot plate
+let seat = base_t + 12                           // stage 1 stands here in the foot
+let foot_h = 80
+let foot_pin = 66
+let step_z = tube_len - overlap
+let zb = [seat, seat + step_z, seat + 2*step_z]      // tube bottoms
+let zt = zb[3] + tube_len                            // top of the top tube
+let sock = 55                                        // head's socket
+let head_pin = zt - 46
+let flange_top = zt + 10
+let eye_r = 28
+let eye_z = zt - 8
+let guy_run = eye_z / tan(guy_angle)                 // anchor distance beyond the eye
+let travel2 = step_z - 2*half                        // clamp 2 comes down on clamp 1
+let travel3 = tube_len + zb[3] - sock - (zb[2] + tube_len + half)
+
+// ---- wind on the mast (drag factor 1.2), mast taken as pinned or built-in at the foot, held at the guys
+let speed = wind_kmh / 3.6
+let q = 0.5 * 1.225 * speed * speed                  // Pa
+let f_inst = q * 1.2 * inst_cm2 / 10000              // N on the instrument
+let line = q * 1.2 * 0.035                           // N/m, the thickest tube's all the way up
+let span = zt / 1000                                 // m
+let h_top = f_inst * 1.1 + line * span / 2           // N, sideways at the guys
+let m_mast = line * span * span / 8 + f_inst * 0.1   // N m, largest bending
+let t_guy = pretension + h_top / cos(guy_angle)      // N, the windward guy
+let n_mast = 3 * pretension * sin(guy_angle) + h_top * tan(guy_angle) + 17 + inst_g * 0.00981   // N, down the mast
+let i25 = pi / 64 * (pow(ods[3], 4) - pow(ids[3], 4))
+let s25 = m_mast * 1000 * ods[3] / 2 / i25 + n_mast / (pi / 4 * (pow(ods[3], 2) - pow(ids[3], 2)))
+let pcr = pi * pi * 69000 * i25 / (zt * zt)          // N, as if the thin tube ran full length
+let f_joint = m_mast * 1000 / overlap + h_top        // N, sideways on a clamp
+
+let cross_z = [[foot_pin], [zb[2] + overlap + half/2], [zb[3] + overlap + half/2, head_pin]]
+// ---- tubes: cut to length, cross-drilled 5.3
+for i in 1..3 {
+  part stage[i] material al6063 made: machined color "#c9ced3" {
+    body = tube(od: ods[i], id: ids[i], h: tube_len) at {x: 0, y: 0, z: zb[i]}
+    cross = cut cylinder(d: 5.3, h: 60) at [for z in cross_z[i]: {x: 0, y: -30, z: z}] along +y
+  }
+}
+part foot material ASA color "#2f3437" {
+  plate = rounded_box(160, 160, h: base_t, r: 12)
+  body  = add cylinder(d: ods[1] + fit_d + 2*grip, h: foot_h) at {x: 0, y: 0, z: 0}
+  pad   = add box(14, ods[1] + 2*grip + 3, h: foot_h) at {x: 0, y: 0, z: 0}
+  ribs  = add polygon([15, 6], [82, 6], [82, 18], [22, 58], [15, 58], h: 8) at {x: 4 * sin(45), y: 4 * cos(45) * -1, z: 0} along [-1, 1, 0] repeat 4 around z
+  socket = cut cylinder(d: ods[1] + fit_d, h: foot_h) at {x: 0, y: 0, z: seat}
+  well  = cut cylinder(d: 26, h: 30) at {x: 0, y: 0, z: base_t}
+  cable = cut cylinder(d: 10, h: 60) at {x: 0, y: 0, z: base_t + 5.2} along -x   // cable out, rain out
+  pin   = cut hole(M5 clearance) on pad.side(-y) at {x: 0, z: foot_pin} through
+  screws = cut hole(M6 clearance) on plate.top at corners(132, 132) through
+}
+
+// ---- clamps: the shoulder stands on the lower tube's rim, the cross bolt carries the upper tube
+for i in 1..2 {
+  let rim = zb[i] + tube_len
+  let od = ods[i] + fit_d + 2*grip
+  part clamp[i] material ASA print: flipped color "#e8762c" {
+    body = cylinder(d: od, h: 2*half) at {x: 0, y: 0, z: rim - half}
+    ears = add box(od/2 + 15, 21, h: 2*half) at {x: (od/2 + 15)/2, y: 0, z: rim - half}
+    pad  = add box(14, od + 3, h: 2*half) at {x: 0, y: 0, z: rim - half}
+    low  = cut cylinder(d: ods[i] + fit_d, h: half) at {x: 0, y: 0, z: rim - half}
+    up   = cut cylinder(d: ods[i+1] + fit_d, h: 3*half) at {x: 0, y: 0, z: rim - half}
+    slit = cut box(60, 3, h: 2*half) at {x: 30, y: 0, z: rim - half}
+    pinch = cut hole(M5 clearance) on ears.side(-y) at [{x: od/2 + 7.5, z: rim - half/2}, {x: od/2 + 7.5, z: rim + half/2}] through
+    pin  = cut hole(M5 clearance) on pad.side(-y) at {x: 0, z: rim + half/2} through
+    lead = chamfer edges(body.top, [up, slit]) 0.5
+  }
+  // Guide in the lower end of the upper tube: takes up the 1 mm gap, and cannot pass the clamp
+  part guide[i] material ASA color "#2f3437" {
+    ring = cylinder(d: ids[i] - 0.4, h: 12) at {x: 0, y: 0, z: zb[i+1] - 12}
+    plug = add cylinder(d: ids[i+1] - 0.2, h: 25) at {x: 0, y: 0, z: zb[i+1]}
+    wire = cut cylinder(d: 14, h: 60) at {x: 0, y: 0, z: zb[i+1] - 15}
+    lead = chamfer edges(ring.bottom, ring) 0.5
+  }
+  hardware M5x30 socket x2 at clamp[i].pinch nut: lock washer: both "clamp bolts"
+}
+hardware M5x60 socket x1 at clamp1.pin nut: lock washer: both "stage 2 cross bolt"
+hardware M5x55 socket x1 at clamp2.pin nut: lock washer: both "stage 3 cross bolt"
+
+part head material ASA print: flipped color "#e8762c" {
+  body   = cylinder(d: ods[3] + fit_d + 2*grip, h: sock + 10) at {x: 0, y: 0, z: zt - sock}
+  pad    = add box(14, ods[3] + 2*grip + 3, h: sock + 10) at {x: 0, y: 0, z: zt - sock}
+  flange = add cylinder(d: 76, h: 6) at {x: 0, y: 0, z: zt + 4}
+  lugs   = add polygon([15, zt + 5], [36, zt + 5], [36, zt - 14], [18, zt - 38], [15, zt - 38], h: 8) at {x: 0, y: 4, z: 0} along -y repeat 3 around z
+  socket = cut cylinder(d: ods[3] + fit_d, h: sock) at {x: 0, y: 0, z: zt - sock}
+  wire   = cut cylinder(d: 12, h: 30) at {x: 0, y: 0, z: zt - 5}
+  eyes   = cut cylinder(d: 6.5, h: 12) at {x: eye_r, y: -6, z: eye_z} along +y repeat 3 around z
+  pin    = cut hole(M5 clearance) on pad.side(-y) at {x: 0, z: head_pin} through
+  mount  = cut hole(M4 clearance) on flange.top at [for k in 0..2: {x: inst_circle/2 * cos(60 + 120*k), y: inst_circle/2 * sin(60 + 120*k)}] through
+}
+hardware M5x50 socket x1 at head.pin nut: lock washer: both "head cross bolt"
+hardware M5x60 socket x1 at foot.pin nut: lock washer: both "foot cross bolt"
+
+part anemometer reference weighs 0.3 kg {
+  base = cylinder(d: 70, h: 6) at {x: 0, y: 0, z: flange_top}
+  body = add cylinder(d: 36, h: 60) on base.top
+  shaft = add cylinder(d: 8, h: 20) on body.top
+  arms = add box(80, 5, h: 5) at {x: 40, y: 0, z: flange_top + 75} repeat 3 around z
+  cups = add sphere(d: 44) at {x: 85, y: 0, z: flange_top + 77} repeat 3 around z
+  mount = cut hole(M4 clearance) on base.top at [for k in 0..2: {x: inst_circle/2 * cos(60 + 120*k), y: inst_circle/2 * sin(60 + 120*k)}] through
+}
+hardware M4x20 socket x3 at anemometer.mount nut: lock washer: both "instrument bolts"
+
+// Guy wires, drawn from just outside the shackle to the ground
+for k in 1..3 {
+  let a = 120 * (k - 1)
+  part guy[k] reference {
+    wire = cylinder(d: 2, h: (eye_z - 20) / sin(guy_angle)) at {x: (eye_r + 14) * cos(a), y: (eye_r + 14) * sin(a), z: eye_z - 14 * tan(guy_angle)} along [cos(a), sin(a), -tan(guy_angle)]
+  }
+}
+hardware "2 mm stainless wire rope guy with thimbles, about 2.8 m" x3
+hardware "M5 bow shackle" x3
+hardware "M6 turnbuckle, hook and eye" x3
+hardware "ground or roof anchor, 500 N or more" x3
+
+assembly {
+  stage2 slide -z range [0, travel2] "stage 2 down, cross bolt out"
+  guide1 with stage2
+  clamp2 with stage2
+  stage3 slide -z range [0, travel3] on stage2 "stage 3 down, cross bolt out"
+  guide2 with stage3
+  head with stage3
+  anemometer with stage3
+  for k in 1..3 { guy[k] with stage3 }   // slack, unhooked at the anchors, when lowered
+}
+
+// ---- loads
+fixed foot.screws
+rests foot.plate.bottom
+load (n_mast) N on foot.body.top
+load (line * span * 5 / 8) N on foot.body.top toward +x height (m_mast / (line * span * 5 / 8) * 1000) mm
+for i in 1..2 {
+  fixed clamp[i].low
+  load (n_mast) N on clamp[i].pin toward -z
+  load (f_joint) N on clamp[i].up toward -x
+}
+loadcase gust_back {
+  for i in 1..2 { load (f_joint) N on clamp[i].up toward +x }
+  load (n_mast) N on foot.body.top
+  load (line * span * 5 / 8) N on foot.body.top toward [-1, -1, 0] height (m_mast / (line * span * 5 / 8) * 1000) mm
+}
+fixed head.socket
+load (t_guy) N on head.eyes[1] toward [cos(guy_angle), 0, -sin(guy_angle)]
+load (f_inst) N on head.flange.top toward -x height 80 mm
+
+check safety_factor(foot) >= 3
+check safety_factor(clamp1) >= 3
+check safety_factor(clamp2) >= 3
+check safety_factor(head) >= 3
+require s25 <= 145 / 3            // MPa, thin tube bending and compression against 6063-T5
+require pcr >= 5 * n_mast         // buckling
+require t_guy <= 500
+require travel2 >= 0
+check single_solid(foot, clamp1, clamp2, head, guide1, guide2)
+check min_wall(foot, clamp1, clamp2, head, guide1, guide2) >= 1.6
+check fits_bed(foot, clamp1, clamp2, head, guide1, guide2)
+require overlap >= 3 * ods[1]
+check top(head) >= 1800
+check top(head, pose: "stage2=max,stage3=max") <= 950
+accept W0763 stage1 "bought extruded tube, only sawn and cross-drilled"
+accept W0529 clamp2.pin "crosses the tube bore; head and nut sit on the flat pads"
+accept W0529 head.pin "crosses the tube bore; head and nut sit on the flat pads"

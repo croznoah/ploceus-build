@@ -1,0 +1,96 @@
+design mixer_guard "Two-piece splash guard with a lift-out flour chute, for a mixer bowl"
+
+// ---- measured on the bowl
+param rim_od   = 238 in 180..300 @user "Bowl rim, outside"
+param rim_edge = 4 in 2..8 @user "Rolled edge, thickness"
+// ---- ASSUMED, measure on the mixer
+param hub_d    = 100 in 60..110 @user "Turning hub the beater hangs from, diameter"
+param head_w   = 120 in 80..122 @user "Width of the mixer head above the bowl"
+param head_gap = 25 in 8..60 @user "Bowl rim to underside of head"
+// ---- fits
+param rim_gap  = 0.6 in 0.3..1.5 @user "Play outside the rim, per side"
+param seam_gap = 0.2 in 0.1..0.5
+param plug_gap = 0.3 in 0.2..0.6 "Chute in its opening, per side"
+param deck_t   = 3 in 2.4..5
+param wall     = 2.4 in 1.6..4
+param chute_h  = 55 in 40..110 "Chute height above the deck"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+let rim_r  = rim_od/2
+let hub_r  = hub_d/2 + 12
+let lip_o  = rim_r - rim_edge - 1
+let lip_i  = lip_o - 2.2
+let skirt_i = rim_r + rim_gap
+let skirt_o = skirt_i + 2.6
+
+// chute plug, between hub opening and inner lip
+let plug_x1 = hub_r + 5
+let plug_x2 = lip_i - 6.8
+let plug_l  = plug_x2 - plug_x1
+let plug_x  = (plug_x1 + plug_x2)/2
+let plug_w  = 62
+let sh      = 2                      // shoulder that sits on the deck
+let mouth_l = plug_l + 2*sh + 12     // leans outward only, away from the head, and stays over the rim so pushing down cannot tip it
+let mouth_w = 96
+let lean    = 6
+
+// z = 0 is the top of the bowl's rolled edge. Both halves are cut from this ring.
+let ring = revolve(polygon([hub_r, deck_t], [hub_r, -5], [hub_r + 2.2, -5], [hub_r + 2.2, 0], [lip_i, 0], [lip_i, -8], [lip_o - 0.3, -8], [lip_o, 0], [skirt_i, 0], [skirt_i, -8.5], [skirt_i + 1, -10], [skirt_o, -10], [skirt_o, deck_t - 1], [skirt_o - 1, deck_t]))
+
+part bowl reference {
+  rim  = revolve(polygon([rim_r - rim_edge, -120], [rim_r - rim_edge + 1, -120], [rim_r - rim_edge + 1, -3], [rim_r - rim_edge, -3])) at {x: 0, y: 0, z: 0}
+  roll = add revolve(polygon([rim_r - rim_edge, -rim_edge, rim_edge/2 - 0.01], [rim_r, -rim_edge, rim_edge/2 - 0.01], [rim_r, 0, rim_edge/2 - 0.01], [rim_r - rim_edge, 0, rim_edge/2 - 0.01])) at {x: 0, y: 0, z: 0}
+}
+
+part mixer reference {
+  head  = box(head_w, 300, h: 90) at {x: 0, y: 40, z: head_gap}
+  hub   = add cylinder(d: hub_d, h: head_gap + 5) at {x: 0, y: 0, z: -4}
+  shaft = add cylinder(d: 14, h: 60) at {x: 25, y: 0, z: -60}
+}
+
+// right half (chute) goes on first; the left half's sloped edge lies on it and helps hold it down
+part guard_left material PETG print: flipped {
+  body = ring() at {x: 0, y: 0, z: 0}
+  half = cut polygon([-1.5 - seam_gap, -20], [-1.5 - seam_gap, 0], [deck_t - 1.5 - seam_gap, deck_t], [deck_t - 1.5 - seam_gap, 20], [200, 20], [200, -20], h: 300) at {x: 0, y: 150, z: 0} along -y
+}
+
+part guard_right material PETG print: flipped {
+  body = ring() at {x: 0, y: 0, z: 0}
+  half = cut polygon([-1.5 + seam_gap, -20], [-1.5 + seam_gap, 0], [deck_t - 1.5 + seam_gap, deck_t], [deck_t - 1.5 + seam_gap, 20], [-200, 20], [-200, -20], h: 300) at {x: 0, y: 150, z: 0} along -y
+  opening = cut rounded_box(plug_l + 2*plug_gap, plug_w + 2*plug_gap, h: 20, r: 6 + plug_gap) at {x: plug_x, y: 0, z: -10}
+}
+
+part chute material PETG print: flipped {
+  body = loft(rect(plug_l + 2*sh, plug_w + 2*sh, r: 8), rect(mouth_l, mouth_w, r: 12), at: [[0, 0, 0], [lean, 0, chute_h]]) at {x: plug_x, y: 0, z: deck_t}
+  plug = add rounded_box(plug_l, plug_w, h: deck_t + 12, r: 6) at {x: plug_x, y: 0, z: -12}
+  bore = cut rounded_box(plug_l - 2*wall, plug_w - 2*wall, h: deck_t + 13, r: 3.6) at {x: plug_x, y: 0, z: -13}
+  funnel = cut loft(rect(plug_l - 2*wall, plug_w - 2*wall, r: 3.6), rect(mouth_l - 2*wall, mouth_w - 2*wall, r: 9.6), at: [[0, 0, 0], [lean, 0, chute_h]]) at {x: plug_x, y: 0, z: deck_t}
+  soft = fillet body.top.edges 0.8
+}
+
+assembly {
+  chute slide +z range [0, 60] "lift the chute out to wash it"
+}
+
+// a hand leaning on the inner edge; an elbow or a heavy flour cup on the chute
+fixed guard_right.body.side(8)
+load 30 N on guard_right.body.side(4) toward -z
+fixed guard_left.body.side(8)
+load 30 N on guard_left.body.side(4) toward -z
+fixed chute.plug.side(+x), chute.plug.side(-x)
+load 20 N on chute.body.top
+check safety_factor(guard_right) >= 2
+check safety_factor(guard_left) >= 2
+check deflection(guard_right) <= 1.5 mm
+check safety_factor(chute) >= 2
+
+check single_solid(guard_left)
+check single_solid(guard_right)
+check single_solid(chute)
+check min_wall(chute) >= 1.6
+check min_wall(guard_right) >= 1.6
+check gap(chute, mixer) >= 3
+check gap(guard_right, mixer) >= 8
+check gap(guard_left, guard_right) >= 0.1
+check fits_bed(guard_left, guard_right, chute, bed: size(220, 220, 250))

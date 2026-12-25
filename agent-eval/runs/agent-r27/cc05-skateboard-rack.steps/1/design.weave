@@ -1,0 +1,97 @@
+design skateboard_rack "Wall rack for 3 skateboards, 15 mm birch plywood: two combs notched over three wall rails"
+// The wall is the plane y = 0, the rack stands out toward -y. Boards lie across the arms, wheels down,
+// the arms between the trucks, tilted so that a board slides back against the spine, never to the wall.
+
+param sheet     = 15 mm in 12..18 @user        // MEASURE your plywood: the notches follow it
+param deck_w    = 200 mm in 180..230 @user     // board width
+param play      = 12 mm in 6..25               // room for the deck between spine and lip
+param standoff  = 65 mm in 50..100             // wall to the back edge of the deck
+param tilt_up   = 8 deg in 4..15               // arms rise toward the front
+param pitch     = 190 mm in 170..240           // board to board
+param spacing   = 240 mm in 180..280           // middle to middle of the combs; must fit between the trucks
+param stud      = 400 mm in 340..620 @user     // wall screws, left to right
+param lip       = 20 mm in 14..30
+let fit    = 0.3                               // notch over rail, in height
+let arm_h  = 88
+let tip_h  = 36
+let rail_h = 100
+let reach  = deck_w + play
+let c = cos(tilt_up)
+let s = sin(tilt_up)
+let z1 = 130                                   // arm root, lowest board
+let rail_z = [for i in 1..3: z1 + (i - 1)*pitch - 20]      // one straight behind each arm
+let top_z  = rail_z[3] + rail_h + 35
+let rail_l = stud + 60
+// a point u out along arm i, v square to it
+let py(u, v) = -(standoff + u*c - v*s)
+let pz(i, u, v) = z1 + (i - 1)*pitch + u*s + v*c
+
+for k, sx in [-1, 1] {
+  part comb[k] material plywood made: cut grain: y {
+    body = polygon([
+      [0, 0], [0, rail_z[1]], [-sheet, rail_z[1]], [-sheet, rail_z[1] + rail_h + fit], [0, rail_z[1] + rail_h + fit],
+      [0, rail_z[2]], [-sheet, rail_z[2]], [-sheet, rail_z[2] + rail_h + fit], [0, rail_z[2] + rail_h + fit],
+      [0, rail_z[3]], [-sheet, rail_z[3]], [-sheet, rail_z[3] + rail_h + fit], [0, rail_z[3] + rail_h + fit],
+      [0, top_z], [-standoff, top_z, r: 20],
+      [-standoff, pz(3, 0, 0), r: 5], [py(reach, 0), pz(3, reach, 0), r: 6], [py(reach, lip), pz(3, reach, lip), r: 7],
+      [py(reach + 20, lip), pz(3, reach + 20, lip), r: 9], [py(reach + 20, -tip_h), pz(3, reach + 20, -tip_h), r: 16], [-standoff, pz(3, 0, 0) - arm_h, r: 25],
+      [-standoff, pz(2, 0, 0), r: 5], [py(reach, 0), pz(2, reach, 0), r: 6], [py(reach, lip), pz(2, reach, lip), r: 7],
+      [py(reach + 20, lip), pz(2, reach + 20, lip), r: 9], [py(reach + 20, -tip_h), pz(2, reach + 20, -tip_h), r: 16], [-standoff, pz(2, 0, 0) - arm_h, r: 25],
+      [-standoff, pz(1, 0, 0), r: 5], [py(reach, 0), pz(1, reach, 0), r: 6], [py(reach, lip), pz(1, reach, lip), r: 7],
+      [py(reach + 20, lip), pz(1, reach + 20, lip), r: 9], [py(reach + 20, -tip_h), pz(1, reach + 20, -tip_h), r: 16], [-standoff, pz(1, 0, 0) - arm_h, r: 25],
+      [-standoff, 0, r: 12]], h: sheet) at {x: sx*spacing/2 - sheet/2, y: 0, z: 0} along +x
+  }
+}
+
+for k in 1..3 {
+  part rail[k] material plywood made: cut grain: x {
+    body = box(rail_l, sheet, h: rail_h) at {x: 0, y: -sheet/2, z: rail_z[k]}
+    comb_screws = cut hole(d: 4.5, csk: 9) on body.side(+y) at [for x in [-spacing/2, spacing/2], dz in [-32, 0, 32]: {x: x, z: rail_z[k] + rail_h/2 + dz}] through
+    wall_screws = cut hole(d: 6.5, csk: 13) on body.side(-y) at [for x in [-stud/2, stud/2]: {x: x, z: rail_z[k] + rail_h/2}] through
+  }
+  hardware 4x50 wood screw x6 at rail[k].comb_screws "rail to combs, from behind"
+  hardware 6x60 wood screw x2 at rail[k].wall_screws "rail to stud or wall plug"
+}
+
+part wall_ reference fixed material pine {
+  body = box(1000, 60, h: 900) at {x: 0, y: 30, z: -150}
+}
+
+// a typical 800 x 200 board, 360 mm between the inner truck bolts, 54 mm wheels
+for i in 1..3 {
+  part board[i] reference weighs 3.5 kg {
+    deck = polygon([-215, 0], [215, 0], [390, 45], [388, 56], [214, 11], [-214, 11], [-388, 56], [-390, 45], h: deck_w) at {x: 0, y: py(6, 0), z: pz(i, 6, 0)} along [0, -c, s]
+    for e, q in [-1, 1] {
+      truck[e] = add polygon([q*163, 0], [q*245, 0], [q*215, -58], [q*195, -58], h: 80) at {x: 0, y: py(6 + deck_w/2 - 40, 0), z: pz(i, 6 + deck_w/2 - 40, 0)} along [0, -c, s]
+      axle[e] = add cylinder(d: 8, h: deck_w) at {x: q*205, y: py(6, -53), z: pz(i, 6, -53)} along [0, -c, s]
+      wheel_b[e] = add cylinder(d: 54, h: 32) at {x: q*205, y: py(6, -53), z: pz(i, 6, -53)} along [0, -c, s]
+      wheel_f[e] = add cylinder(d: 54, h: 32) at {x: q*205, y: py(6 + deck_w - 32, -53), z: pz(i, 6 + deck_w - 32, -53)} along [0, -c, s]
+    }
+  }
+}
+
+mounted on wall
+fixed comb2.body.side(3), comb2.body.side(7), comb2.body.side(11)   // floors of the notches, screwed and glued to the rails
+fixed rail1.wall_screws, rail2.wall_screws, rail3.wall_screws
+rests rail1.body.side(+y), rail2.body.side(+y), rail3.body.side(+y)
+loadcase boards {                              // 3 boards of 3.5 kg, half on each comb; comb1 is the same part
+  load 5.25 kg on comb2.body
+}
+loadcase lean {                                // somebody pulls down with 30 kg on one arm's tip
+  load 300 N at {x: spacing/2, y: py(reach + 8, lip), z: pz(3, reach + 8, lip)} on comb2 toward -z
+}
+loadcase bump {                                // a knock from the side on the same tip
+  load 80 N at {x: spacing/2 + sheet/2, y: py(reach + 10, 0), z: pz(3, reach + 10, 0)} on comb2 toward -x
+}
+// screws, joints and rails solved together take too long with the boards in: these answer for the comb itself
+check safety_factor(comb2, case: boards) >= 4
+check safety_factor(comb2, case: lean) >= 2
+check safety_factor(comb2, case: bump) >= 2
+check deflection(comb2, case: boards) <= 1 mm
+check single_solid(comb1, comb2, rail1, rail2, rail3)
+check makeable(comb1, comb2, rail1, rail2, rail3)
+for i in 1..3 {
+  check gap(board[i], wall_) >= 45             // trucks, wheels and deck stay off the wall
+  check gap(board[i], rail[i]) >= 20
+}
+check gap(board1, board2) >= 60                // room for a hand

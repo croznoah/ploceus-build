@@ -388,7 +388,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             let turns = match a.take(Some("turns"), Some(2)) {
                 Some((Value::Num(t, dim), _)) if dim.is_none_or(|d| d == Dim::NONE) => t,
                 Some((v, sp)) => return Err(err("E0328", format!("`turns` is a number, got {}", v.describe()), sp)),
-                None => return Err(Fail::D(Diag::error("E0320", "`helix` needs `turns`", s).fix("e.g. helix(d: 20, pitch: 5, turns: 4)"))),
+                None => return Err(Fail::D(Diag::error("E0320", "`helix` needs `turns`", s).fix("e.g. helix(d: 20, pitch: 5, turns: 4); for a height, `turns: height / pitch`"))),
             };
             a.finish(&["d", "pitch", "turns"])?;
             if !(d > 0.0 && pitch > 0.0 && turns > 0.0) {

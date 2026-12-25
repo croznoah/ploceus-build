@@ -1,0 +1,34 @@
+built in 1446 ms, 2 parts, 1 error, 0 warnings; 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  peak     chamfer                                           not built yet (see problems)
+  pass  safety_factor(cap) >= 2  (safety_factor(cap) is 4.71 (against the layer bond: 5.74 MPa of tension across the layers, ASA holds 27 MPa; peak 6.54 MPa at (0.2, 2.2, 76.5), on `roof_.top`) in case main [FEA: 29,091 quadratic tets, 1127 ms; fine FEA: the quick one could not answer]; assumes … [more: --detail all]
+  pass  deflection(cap) <= 1 mm  (deflection(cap) is 0.265 mm at (-0.5, 0.4, 74.9) in case main [FEA: 29,091 quadratic tets, 1127 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0301]
+  pass  single_solid(cap)  [C0101]
+  pass  min_wall(cap) >= 1.6  (min_wall(cap) is 2.006 mm, between `roof_.corner(+x-y)` and `ceiling.side(-y)` near (46, -45.6, 33.8))  [C0201]
+  pass  fits_bed(cap, bed: size(220, 220, 250))  [C0102]
+note[N0110] gaps between parts: `wood_post` touches `cap` over x -45..45, y -45..45, z 33
+note[N0604] print: `cap` lies on its -z side (picked by `print: auto`; as modelled it would need 0 mm² of support): 106.4 x 106.4 x 76.5 mm, 841 mm² on the bed; needs no support; bridges `ceiling.top` 9.3 mm (within the 15 mm it spans); the load path from `cap.screw_r` to `cap.roof_.top` crosses the layers, where a printed part is about half as strong
+note[N0602] material: `cap` ASA 95.2 g solid, about 95.2 g printed, 37 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+error[E0904] cap.peak: a chamfer running on smoothly from the edge between roof_.top and roof_.corner(-x-y) to the edge between roof_.top and roof_.side(-y) is not built yet: the faces curve differently where they meet, near (-4.00, -6.00, 76.53)
+end: 1 error, 0 warnings; 5 checks pass; first error[E0904] cap.peak; fix: a fillet runs on across here; or chamfer these edges in separate features, or leave one of them sharp (smaller sizes tried (0.75, 0.5, 0.3) do not build either); all of them, with fixes, under `problems` above
+== 88
+error[E0904] cap.peak: a chamfer running on smoothly from the edge between roof_.top and roof_.corner(-x-y) to the edge between roof_.top and roof_.side(-y) is not built yet: the faces curve differently where they meet, near (-4.00, -6.00, 75.53)
+end: 1 error, 0 warnings; 5 checks pass; first error[E0904] cap.peak; fix: a fillet runs on across here; or chamfer these edges in separate features, or leave one of them sharp; all of them, with fixes, under `problems` above
+== 92
+error[E0904] cap.peak: a chamfer running on smoothly from the edge between roof_.top and roof_.corner(-x-y) to the edge between roof_.top and roof_.side(-y) is not built yet: the faces curve differently where they meet, near (-4.00, -6.00, 77.53)
+end: 1 error, 0 warnings; 5 checks pass; first error[E0904] cap.peak; fix: a fillet runs on across here; or chamfer these edges in separate features, or leave one of them sharp; all of them, with fixes, under `problems` above
+== 95
+error[E0904] cap.peak: a chamfer running on smoothly from the edge between roof_.top and roof_.corner(-x-y) to the edge between roof_.top and roof_.side(-y) is not built yet: the faces curve differently where they meet, near (-4.00, -6.00, 79.03)
+end: 1 error, 0 warnings; 5 checks pass; first error[E0904] cap.peak; fix: a fillet runs on across here; or chamfer these edges in separate features, or leave one of them sharp; all of them, with fixes, under `problems` above
+post_cap: Pyramid rain cap for a 90 x 90 wooden fence post - print 6
+built in 318 ms, 2 parts, 1 error, 0 warnings; 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0904] cap.peak: a chamfer running on smoothly from the edge between roof_.top and roof_.corner(-x-y) to the edge between roof_.top and roof_.side(-y) is not built yet: the faces curve differently where they meet, near (-4.00, -6.00, 76.53)
+  --> design.weave:34:21
+   |  peak    = chamfer roof_.top.edges 1
+   |                    ^^^^^^^^^^^^^^^
+   = fix: a fillet runs on across here; or chamfer these edges in separate features, or leave one of them sharp (smaller sizes tried (0.75, 0.5, 0.3) do not build either)
+   = kernel: chamfer, blend-trace (not-built): roof_.top (plane), roof_.corner(-x-y) (spline), roof_.top (plane), roof_.side(-y) (plane); at (-4, -6, 76.525)
+Form (advisory) cap: 89.0 cm³ solid, 10.3% of axis-aligned box, volume centroid 42% up, largest planar face 3384 mm². Approx. silhouette fill front/right/top 70/70/100%. Outline (the silhouette's shape): front fills 98% of its hull, 1.39 wide per tall, no notches, 0 holes; right fills 98% of its hull, 1.39 wide per tall, no notches, 1 hole; top fills 100% of its hull, 1.00 wide per tall, no notches, 0 holes.
+wrote a.png (2 views, drawn on the CPU in 58 ms)
+wrote b.png (1 view, drawn on the CPU in 84 ms)

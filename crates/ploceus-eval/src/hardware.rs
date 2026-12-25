@@ -707,7 +707,8 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                 let off = |f: &Frame| {
                     screws
                         .iter()
-                        .filter(|(p, s)| s.z.dot(f.z).abs() > 0.999 && !all_frames.iter().any(|(pi, g, _)| *p == format!("{}.{g}", ev.parts[*pi].name)))
+                        // (Within a long screw's reach of it.)
+                        .filter(|(p, s)| s.z.dot(f.z).abs() > 0.999 && (s.origin - f.origin).dot(f.z).abs() < 12.0 * d && !all_frames.iter().any(|(pi, g, _)| *p == format!("{}.{g}", ev.parts[*pi].name)))
                         .map(|(p, s)| {
                             let q = s.origin - f.origin;
                             ((q - f.z * q.dot(f.z)).length(), p.clone())
@@ -723,7 +724,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                                 .fix("give both the same points: `at {x: …, y: …}` is in the design's coordinates, but a point set (`corners(…)`, `row(…)`) on a face counts from that face's middle, so faces with different middles put it in different places"),
                         );
                     }
-                    Some((_, p)) if near.len() == total_places => text += &format!(": the screws through `{p}` thread into them"),
+                    Some((o, p)) if *o <= 0.3 && near.len() == total_places => text += &format!(": the screws through `{p}` thread into them"),
                     _ => {}
                 }
             }
@@ -1072,6 +1073,29 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                                 format!("use a {} mm screw, or make the hole in `{n}` deeper", (f - seat).floor().max(1.0))
                             }
                         }),
+                );
+            }
+            // Some of the holes go on in what is behind them and others end on its solid face (a
+            // motor with two threads behind four holes).
+            let every = std::iter::once((pi, &feat, &frames)).chain(all_frames.iter().map(|(i, f, fr)| (*i, f, fr)));
+            let ends: Vec<(Vec3, Option<String>)> = every.flat_map(|(i, f, fr)| fr.iter().map(move |g| (i, f, *g))).map(|(i, f, g)| {
+                let (o, way, reach) = (g.origin + g.z * 0.01, -g.z, head_seat(&ev.parts[i], f, &g, d) + len - under_head);
+                let hit = ev.parts.iter().enumerate().filter(|(k, _)| *k != i).filter_map(|(_, q)| {
+                    let b = q.body.as_ref()?;
+                    let (on, beside) = (spans(b, o, way).first()?.0, spans(b, o + side_of(&g, d), way).first()?.0);
+                    ((on - beside).abs() < 0.05).then(|| (on, q.name.clone()))
+                });
+                (g.origin, hit.min_by(|a, b| a.0.total_cmp(&b.0)).filter(|h| h.0 < reach - 0.3).map(|h| h.1))
+            }).collect();
+            let blind: Vec<&(Vec3, Option<String>)> = ends.iter().filter(|e| e.1.is_some()).collect();
+            if captive.is_none() && !nutted && !blind.is_empty() && blind.len() < ends.len() {
+                let mut into: Vec<&str> = blind.iter().filter_map(|b| b.1.as_deref()).collect();
+                into.sort_unstable();
+                into.dedup();
+                ev.diags.push(
+                    Diag::warning("W0581", format!("{} of the {} holes for the {whats} at `{path_list}` meet no hole in `{}`: it is solid there, first at {}", blind.len(), ends.len(), into.join("`, `"), crate::checks::pt(blind[0].0)), *span)
+                        .path(path.clone())
+                        .fix(format!("cut holes only where `{}` has them (its own points: `at {}.<its holes>`, with its size and places in `ploceus hardware`), turn it so that they line up, or cut the missing ones in it", into[0], into[0])),
                 );
             }
             // Into metal (a nut, an insert) a screw holds with its standard nut's height of
@@ -1449,7 +1473,8 @@ pub(crate) fn part_lines(ev: &Ev) -> Vec<BomLine> {
         if p.body.is_none() {
             continue;
         }
-        if p.reference {
+        // (A `fixed` part that nothing says the material of is there already: a tank, a bench.)
+        if p.reference || p.fixed && p.material.is_none() {
             lines.push(BomLine { count: 1, what: p.name.clone(), kind: BomKind::Reference });
         } else {
             let v = p.mass_props().map_or(0.0, |m| m.volume) / 1000.0;
@@ -1478,7 +1503,7 @@ pub(crate) fn note(lines: &[BomLine]) -> Option<crate::Note> {
         s += &format!("; buy {}", bought.join(", "));
     }
     if !refs.is_empty() {
-        s += &format!("; not made here (reference) {}", refs.join(", "));
+        s += &format!("; not made here {}", refs.join(", "));
     }
     Some(crate::Note::new("N0202", s))
 }

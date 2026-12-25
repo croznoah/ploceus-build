@@ -1,0 +1,295 @@
+design camera_jib "2 m camera jib: 30 mm carbon boom, parallel link keeps the camera level, gym-plate counterweight, splits into 1 m lengths"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(250, 220, 250), material: PETG }
+material cf_tube from carbonfibre { E: 80 GPa, density: 1.6 g/cm3 }     // roll-wrapped tube, along its length
+
+// ---- what you may want to change ----
+param camera_kg   = 1.5 in 0.5..2.5 @user "camera with lens and plate"
+param plate_kg    = 2.5 @user "each gym plate; two go on each side"
+param plate_d     = 190 @user "outside of one gym plate"
+param plate_t     = 20 @user "thickness of one gym plate"
+param plate_bore  = 28 @user
+param tube_od     = 30 @user "measure yours"
+param tube_id     = 26
+param front_l     = 1000 in 500..1000 "front boom tube"
+param rear_l      = 1000 in 700..1000 "rear boom tube, runs through the pivot"
+param tail_l      = 500 in 350..600 "boom behind the pivot"
+param tripod_h    = 1100 "tripod top above the floor"
+param swing       = 45 "boom stops, up and down"
+param bore_play   = 0.15 "a side, tube in its clamps before tightening"
+param link_h      = 70 "link above the pivots, the same at both ends"
+
+// ---- worked out ----
+let drop   = 32                             // tube centre below the pivots
+let bore   = tube_od + 2 * bore_play
+let hub_w  = 60
+let hub_hl = 74                             // half length of a hub
+let hub_b  = drop + bore / 2 + 6.85         // pivot to underside of a hub
+let gap_w  = hub_w + 2 * 1.6 + 0.2          // between cheeks: hub and a washer each side
+let apex   = hub_b / sin(swing)             // roof the hub comes to rest on
+let zu     = 100                            // stack below the pivot: upper pan bearing's top
+let zy     = 142                            // underside of the yoke
+let zp     = tripod_h + zy + 2 + 20 + 14    // height of the pivots
+let zt     = zp - drop
+let zl     = zp + link_h
+let ycheek = 11
+let hcheek = 10
+let yw     = gap_w + 2 * ycheek
+let hw     = gap_w + 2 * hcheek
+let xs     = rear_l - tail_l                // splice
+let reach  = xs + front_l - hub_hl          // pivot to camera pivot
+let plat   = 9                              // camera platform
+let bar_d  = 25
+let block_w = 90                            // counterweight block, between the plates
+
+// Balance: everything in front of the pivot against what hangs behind (kg, mm)
+let front_moment = (camera_kg + 0.85) * reach + 0.281 * xs * xs / 2000 + 0.281 * front_l / 1000 * (xs + front_l / 2) + 0.55 * xs + 0.13 * reach / 2
+let tail_moment  = 0.281 * tail_l * tail_l / 2000
+let cw_kg  = 4 * plate_kg + 1.1             // plates, block, bar, collars
+let arm    = (front_moment - tail_moment) / cw_kg
+
+// ---- bought ----
+part tripod reference weighs 5 kg {
+  head = cylinder(d: 75, h: 40) at {x: 0, y: 0, z: tripod_h - 40}
+  legs = add cylinder(d: 26, h: 1190) at {x: 0, y: 0, z: tripod_h - 25} along [-0.5, 0, -1]
+  leg2 = add cylinder(d: 26, h: 1190) at {x: 0, y: 0, z: tripod_h - 25} along [0.25, 0.433, -1]
+  leg3 = add cylinder(d: 26, h: 1190) at {x: 0, y: 0, z: tripod_h - 25} along [0.25, -0.433, -1]
+  stud = add cylinder(d: 9.4, h: 12) at {x: 0, y: 0, z: tripod_h}
+}
+part pan_bearing_low reference { b = std.ball_bearing("6001") at {x: 0, y: 0, z: zp - zy} }
+part pan_bearing_up reference { b = std.ball_bearing("6001") at {x: 0, y: 0, z: zp - zu - 8} }
+
+// ---- tripod foot: two discs, a 3/8-16 nut and the pan bolt's head trapped between them ----
+part foot_plate material PETG color "#2b2f36" {
+  disc = cylinder(d: 84, h: 14) at {x: 0, y: 0, z: tripod_h}
+  nut_ = cut hex(af: 14.6, h: 9.4) on disc.top
+  stud = cut hole(d: 10.2) on disc.top at {x: 0, y: 0} through
+  screws = cut hole(M5 countersunk) on disc.bottom at circle(4, d: 62) through
+}
+part pan_base material PETG print: flipped color "#2b2f36" {
+  disc = cylinder(d: 84, h: 22) at {x: 0, y: 0, z: tripod_h + 14}
+  relief = cut tube(od: 32, id: 17, h: 1) on disc.top          // only the bearing's inner race touches
+  head = cut hex(af: 18.4, h: 8) on disc.bottom
+  bolt = cut hole(d: 12.3) on head.floor at {x: 0, y: 0} through
+  screws = cut hole(M5 clearance) on disc.bottom at circle(4, d: 62) through
+  traps = cut hex(M5 nut, depth: 12) on disc.top at circle(4, d: 62)
+}
+part pan_spacer material PETG print: -z { body = tube(od: 16, id: 12.3, h: zy - zu - 16) at {x: 0, y: 0, z: zp - zy + 8} }
+
+// ---- yoke: turns on the foot, carries the boom pivot and the link pin ----
+part yoke material PETG print: -z color "#e07a2c" {
+  body = polygon([-42, -zy], [42, -zy], [42, -115], [21, 0], [15, link_h + 14, r: 8], [-15, link_h + 14, r: 8], [-21, 0], [-42, -115], h: yw) at {x: 0, y: yw / 2, z: zp} along -y
+  lift = cut box(90, 90, h: 2) at {x: 0, y: 0, z: zp - zy}     // turns 2 mm clear of the foot
+  channel = cut polygon([0, -apex], [90, -apex - 90 * tan(swing)], [90, 120], [-90, 120], [-90, -apex - 90 * tan(swing)], h: gap_w) at {x: 0, y: gap_w / 2, z: zp} along -y
+  up_seat  = cut cylinder(d: 28.1, h: 60) at {x: 0, y: 0, z: zp - zu - 8}
+  low_seat = cut cylinder(d: 28.1, h: 8) at {x: 0, y: 0, z: zp - zy}
+  ease     = cut cone(25, 21, h: 2) at {x: 0, y: 0, z: zp - zy + 8}
+  shaft    = cut cylinder(d: 21, h: 60) at {x: 0, y: 0, z: zp - zy}
+  pivot = cut hole(d: 8.3) at {x: 0, y: yw / 2, z: zp} along -y through
+  pin   = cut hole(d: 6.3) at {x: 0, y: yw / 2, z: zl} along -y through
+}
+
+// ---- the same two-piece hub sits at the main pivot (1) and at the camera (2) ----
+for i, hx in [0, reach] {
+  part hub[i] material PETG print: body.bottom color "#e07a2c" {
+    body = polygon([-hub_hl, -drop + 0.5], [hub_hl, -drop + 0.5], [hub_hl, -9.85], [34, -9.85], [15, 17, r: 6], [-15, 17, r: 6], [-34, -9.85], [-hub_hl, -9.85], h: hub_w) at {x: hx, y: hub_w / 2, z: zp} along -y
+    tube_ = cut cylinder(d: bore, h: 200) at {x: hx - 100, y: 0, z: zt} along +x
+    axle  = cut cylinder(d: 18, h: hub_w) at {x: hx, y: hub_w / 2, z: zp} along -y
+    seat_a = cut cylinder(d: 22.1, h: 7) at {x: hx, y: hub_w / 2, z: zp} along -y
+    seat_b = cut cylinder(d: 22.1, h: 7) at {x: hx, y: -hub_w / 2, z: zp} along +y
+    bolts = cut hole(M5 clearance) at [{x: hx - 58, y: -22.5, z: zp}, {x: hx + 58, y: -22.5, z: zp}, {x: hx - 58, y: 22.5, z: zp}, {x: hx + 58, y: 22.5, z: zp}] along -z through
+  }
+  part hub_cap[i] material PETG print: -z color "#e07a2c" {
+    body  = box(2 * hub_hl, hub_w, h: hub_b - drop - 0.5) at {x: hx, y: 0, z: zp - hub_b}
+    tube_ = cut cylinder(d: bore, h: 200) at {x: hx - 100, y: 0, z: zt} along +x
+    bolts = cut hole(M5 counterbore) on body.bottom at [{x: hx - 58, y: -22.5}, {x: hx + 58, y: -22.5}, {x: hx - 58, y: 22.5}, {x: hx + 58, y: 22.5}] through
+  }
+  part race_spacer[i] material PETG print: body.bottom { body = tube(od: 12, id: 8.3, h: hub_w - 14) at {x: hx, y: hub_w / 2 - 7, z: zp} along -y }
+  for j, s in [-1, 1] {
+    part bearing[i][j] reference { b = std.ball_bearing("608") at {x: hx, y: s * (hub_w / 2 - 3.5) - 3.5, z: zp} along +y }
+    part washer[i][j] reference { w = std.washer("M8") at {x: hx, y: s * (hub_w / 2 + 0.85) - 0.8, z: zp} along +y }
+    part pin_spacer[i][j] material PETG print: body.bottom { body = tube(od: 12, id: 6.4, h: 27) at {x: hx, y: s * 18.1 - 13.5, z: zl} along +y }
+  }
+}
+
+// ---- boom ----
+part tube_rear material cf_tube made: machined color "#1c1c1e" {
+  body = tube(od: tube_od, id: tube_id, h: rear_l) at {x: -tail_l, y: 0, z: zt} along +x
+  stop_hole = cut hole(d: 4.3) at {x: -tail_l + 14, y: 20, z: zt} along -y through
+}
+part tube_front material cf_tube made: machined color "#1c1c1e" {
+  body = tube(od: tube_od, id: tube_id, h: front_l) at {x: xs, y: 0, z: zt} along +x
+  pin_hole = cut hole(d: 6.2) at {x: xs + 52.5, y: 0, z: zt + 20} along -z through
+}
+part splice material PETG print: -x color "#e07a2c" {
+  body = box(x: 180, y: 62, z: 44) at {x: xs, y: 0, z: zt - 22}
+  tube_ = cut cylinder(d: bore, h: 200) at {x: xs - 100, y: 0, z: zt} along +x
+  slit = cut box(x: 200, y: 40, z: 2.5) at {x: xs, y: -20, z: zt - 1.25}
+  tight = cut hole(M6 clearance) on body.top at {x: xs - 75, y: -22.5}, {x: xs - 30, y: -22.5} through
+  quick = cut hole(M6 clearance) on body.top at {x: xs + 30, y: -22.5}, {x: xs + 75, y: -22.5} through
+  heads = cut hex(af: 10.4, h: 4.5) on body.top at [for x in [-75, -30, 30, 75]: {x: xs + x, y: -22.5}] spin 30
+  pin = cut hole(d: 6.2) on body.top at {x: xs + 52.5, y: 0} through
+  soft = fillet edges(body.side(+y), [body.top, body.bottom]) 6
+}
+part tail_stop material PETG print: -x color "#e07a2c" {
+  flange = cylinder(d: 44, h: 6) at {x: -tail_l - 6, y: 0, z: zt} along +x
+  plug = add cylinder(d: tube_id - 0.3, h: 28) on flange.top
+  screw_ = cut hole(d: 4.3) at {x: -tail_l + 14, y: 20, z: zt} along -y through
+}
+
+// ---- link: 12 x 10 mm carbon tube, M6 rod ends, pulls apart in the middle at a pinned sleeve ----
+part link_rear material cf_tube made: machined color "#1c1c1e" { body = tube(od: 12, id: 10, h: xs - 25) at {x: 25, y: 0, z: zl} along +x }
+part link_front material cf_tube made: machined color "#1c1c1e" {
+  body = tube(od: 12, id: 10, h: reach - xs - 25) at {x: xs, y: 0, z: zl} along +x
+  pin_hole = cut hole(d: 4.2) at {x: xs + 18, y: 10, z: zl} along -y through
+}
+part link_sleeve material al6061 made: machined {     // glued on the rear half; the front half slides in and is pinned
+  body = tube(od: 16, id: 12.2, h: 60) at {x: xs - 30, y: 0, z: zl} along +x
+  pin_hole = cut hole(d: 4.2) at {x: xs + 18, y: 10, z: zl} along -y through
+}
+for i, e in [[22, 1], [reach - 22, -1]] {
+  part link_plug[i] material al6061 made: machined {
+    flange = cylinder(d: 12, h: 3) at {x: e[1], y: 0, z: zl} along [e[2], 0, 0]
+    body = add cylinder(d: 9.9, h: 22) on flange.top
+    thread_ = cut hole(M6 tap) on flange.bottom through
+  }
+}
+for i, e in [[0, 1], [reach, -1]] {
+  part rod_end[i] reference {
+    eye = cylinder(d: 20, h: 6.8) at {x: e[1], y: -3.4, z: zl} along +y
+    ball = add cylinder(d: 10, h: 9) at {x: e[1], y: -4.5, z: zl} along +y
+    shank = add cylinder(d: 5, h: 36) at {x: e[1], y: 0, z: zl} along [e[2], 0, 0]
+    eye_hole = cut cylinder(d: 6.1, h: 30) at {x: e[1], y: -15, z: zl} along +y
+  }
+}
+
+// ---- level camera head ----
+part head material PETG print: flipped color "#e07a2c" {
+  body = polygon([-14, -14, r: 10], [14, -14, r: 10], [112, link_h + 8], [112, link_h + 14 + plat], [2, link_h + 14 + plat], [-14, link_h + 8, r: 4], h: hw) at {x: reach, y: hw / 2, z: zp} along -y
+  channel = cut box(x: 200, y: gap_w, z: 200) at {x: reach + 40, y: 0, z: zl + 14 - 200}
+  pivot = cut hole(d: 8.3) at {x: reach, y: hw / 2, z: zp} along -y through
+  pin   = cut hole(d: 6.3) at {x: reach, y: hw / 2, z: zl} along -y through
+  window = cut polygon([22, 68], [50, 40], [78, 68], h: 100) at {x: reach, y: 50, z: zp} along -y
+  cam_slot = cut slot(46, 6.8, h: 40) at {x: reach + 56, y: 0, z: zl + 10}
+  ball_head = cut hole(d: 10) at {x: reach + 97, y: 0, z: zl + 10} through 40
+}
+part camera reference weighs 1.5 kg {
+  body = rounded_box(70, 130, h: 90, r: 8) at {x: reach + 56, y: 0, z: zl + 14 + plat}
+  lens = add cylinder(d: 70, h: 80) at {x: reach + 91, y: 0, z: zl + 14 + plat + 48} along +x
+  socket = cut hole(d: 6.4, depth: 7) on body.bottom at {x: reach + 56, y: 0}
+}
+
+// ---- counterweight: slides on the boom to balance ----
+part weight_block material PETG print: -x color "#e07a2c" {
+  body = box(x: 90, y: 62, z: 44) at {x: -arm, y: 0, z: zt - 22}
+  top_ = add box(x: 90, y: block_w, z: 36) at {x: -arm, y: 0, z: zt + 15}
+  tube_ = cut cylinder(d: bore, h: 200) at {x: -arm - 100, y: 0, z: zt} along +x
+  bar_ = cut hole(d: bar_d + 0.3, depth: 200, print: teardrop) at {x: -arm, y: -100, z: zp} along +y
+  slit = cut box(x: 200, y: 40, z: 2.5) at {x: -arm, y: -20, z: zt - 1.25}
+  bolts = cut hole(M6 clearance) on top_.top at [{x: -arm - 25, y: -22.5}, {x: -arm + 25, y: -22.5}] through
+  heads = cut hex(af: 10.4, h: 60) at [{x: -arm - 25, y: -22.5, z: zt + 17.5}, {x: -arm + 25, y: -22.5, z: zt + 17.5}] spin 30
+  lock = cut hole(M5 clearance, depth: 10) on top_.top at {x: -arm, y: 0}
+}
+part weight_bar material s235 made: machined {
+  body = tube(od: bar_d, id: 20, h: block_w + 4 * plate_t + 40) at {x: -arm, y: -block_w / 2 - 2 * plate_t - 20, z: zp} along +y
+  lock = cut hole(d: 4.2, depth: 6) at {x: -arm, y: 0, z: zp + 13} along -z
+}
+for i in 1..4 {
+  let s = if i > 2 then 1 else -1
+  let k = (i - 1) % 2
+  part gym_plate[i] reference weighs 2.5 kg color "#33363b" {
+    disc = cylinder(d: plate_d, h: plate_t - 0.1) at {x: -arm, y: s * (block_w / 2 + plate_t * (k + 0.5)) - plate_t / 2 + 0.05, z: zp - (plate_bore - bar_d) / 2 + 0.05} along +y
+    bore_ = cut hole(d: plate_bore) on disc.top through
+  }
+}
+for i, s in [-1, 1] {
+  part collar[i] reference { ring = std.clamp_collar("25") at {x: -arm, y: s * (block_w / 2 + 2 * plate_t + 7.6) - 7.5, z: zp} along +y }
+}
+
+for i, kx in [xs + 30, xs + 75, -arm - 25, -arm + 25] {
+  part knob[i] reference { k = std.star_knob("32-M6") at {x: kx, y: -22.5, z: zt - 23.7} along -z }
+}
+
+assembly {
+  tripod hinge +z at {x: 0, y: 0} continuous "pan (shown as the tripod turning under the jib)"
+  for p in [foot_plate, pan_base, pan_spacer] { p with tripod }
+  tube_rear hinge -y at {x: 0, z: zp} range [-swing, swing] "boom up and down"
+  for p in [hub1, hub_cap1, hub2, hub_cap2, tube_front, splice, tail_stop, race_spacer1, race_spacer2, bearing1_1, bearing1_2, bearing2_1, bearing2_2, knob1, knob2] { p with tube_rear }
+  weight_block slide +x on tube_rear range [-60, 120] "slide to balance"
+  for p in [weight_bar, gym_plate1, gym_plate2, gym_plate3, gym_plate4, collar1, collar2, knob3, knob4] { p with weight_block }
+  head hinge -y at {x: reach, z: zp} on tube_rear
+  for p in [camera, washer2_1, washer2_2, pin_spacer2_1, pin_spacer2_2] { p with head }
+  link_rear hinge -y at {x: 0, z: zl}
+  link_rear hinge -y at {x: reach, z: zl} on head
+  for p in [link_front, link_sleeve, link_plug1, link_plug2, rod_end1, rod_end2] { p with link_rear }
+}
+
+hardware 3/8-16 inch hex nut x1 at foot_plate.nut_ "takes the tripod's 3/8 stud"
+hardware M5x30 countersunk x4 at foot_plate.screws nut: pan_base.traps "foot discs together"
+hardware M12x70 hex bolt x1 at pan_base.bolt nut: lock "pan axle; snug, not tight"
+hardware M8x100 hex bolt x1 at yoke.pivot nut: lock washer: both "boom pivot"
+hardware M8x100 hex bolt x1 at head.pivot nut: lock washer: both "head pivot"
+hardware M6x100 hex bolt x1 at yoke.pin nut: lock washer: both "link, rear"
+hardware M6x100 hex bolt x1 at head.pin nut: lock washer: both "link, front"
+hardware M5x45 socket x8 at hub_cap1.bolts, hub_cap2.bolts nut: lock "hub clamps"
+hardware M6x50 hex bolt x2 at splice.tight nut: lock washer: nut "stays tight on the rear tube"
+hardware M6x50 hex bolt x2 at splice.quick "with star knobs: undo these for the car"
+hardware M6x50 hex bolt x2 at weight_block.bolts "with star knobs"
+hardware 6x50 clevis pin x1 at splice.pin "with a spring clip: locks the front tube"
+hardware M5x16 socket x1 at weight_block.lock "into the bar"
+hardware M4x40 socket x1 at tail_stop.screw_ nut: lock "stop on the tail"
+hardware 4x20 clevis pin x1 at link_sleeve.pin_hole "with a spring clip: joins the link halves"
+hardware "1/4-20 x 5/8 in camera screw" x1
+
+// ---- strength ----
+fixed yoke.up_seat.side, yoke.low_seat.side
+fixed head.pivot, head.pin
+fixed splice.tube_.side within x 410..500
+fixed weight_block.tube_.side
+fixed weight_bar.body.outside within y -45..45
+fixed tube_front.body.outside within x 500..590
+loadcase use {
+  load 300 N on yoke.pivot.bore toward -z                  // twice the whole swinging weight
+  load 100 N on head.body.side(4)                          // camera and a hand leaning on it
+  load 420 N on splice.tube_.side within x 560..590 toward -z   // the boom's bending at the joint
+  load 420 N on splice.tube_.side within x 500..530 toward +z
+  load 220 N on weight_block.bar_.bore toward -z
+  load 100 N on weight_bar.body.outside within y 45..85 toward -z
+  load 30 N on tube_front.body.outside within x 1360..1500 toward -z
+}
+loadcase stop {                                              // 50 N on the camera end with the boom on its stop
+  load 1150 N on yoke.channel.side(1)
+  load 1150 N on yoke.pivot.bore toward [0.707, 0, 0.707]
+}
+loadcase knock { load 100 N on yoke.pivot.bore toward +y }
+check safety_factor(yoke) >= 2.5
+check safety_factor(head) >= 2.5
+check safety_factor(splice) >= 2.5
+check safety_factor(weight_block) >= 2.5
+check safety_factor(weight_bar) >= 2.5
+check safety_factor(tube_front) >= 4
+check deflection(tube_front) <= 10 mm
+
+// ---- what it must do ----
+require arm + 45 + 60 <= tail_l - 20 + 30                  // the block can reach the balance point; else more plate
+require arm - plate_d / 2 >= hub_hl + 20
+let head_h = link_h + 28 + plat                             // any tilt makes the head's box taller than this
+check height(head, pose: "tube_rear=max") <= head_h + 0.05
+check height(head, pose: "tube_rear=min") <= head_h + 0.05
+check top(head, pose: "tube_rear=max") >= zp + 1000
+check top(head, pose: "tube_rear=min") <= zp - 850
+check gap(hub_cap1, yoke, pose: "tube_rear=max") <= 0.1      // the stops: hub lies on the yoke's roof
+check gap(hub_cap1, yoke, pose: "tube_rear=min") <= 0.1
+check gap(gym_plate1, tripod, pose: "tube_rear=max") >= 15
+check single_solid(yoke, head, splice, weight_block)
+check fits_bed(yoke, head, splice, weight_block, hub1, hub_cap1, pan_base, foot_plate)
+
+hardware M6 washer x4 "under the star knobs"
+accept W0755 "slicer: elephant foot compensation 0.2 mm"
+accept W0751 hub1 "bearing seat ledge, small support pulled out by hand"
+accept W0753 hub1 "tube trough printed on supports, open side: easy to clear"
+accept W0541 pin_spacer1_1 "the link bolt runs through it"
+accept W0763 "bought tube, only cut to length"
+accept W0529 splice.tight "crosses the clamp slit on purpose"
+accept W0584 pan_base.bolt "nut sits on the bearing's inner race, as it should"
+hardware M6 hex nut x2 "locks the rod ends against the link plugs"

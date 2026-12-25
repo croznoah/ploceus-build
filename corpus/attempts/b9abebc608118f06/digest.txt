@@ -1,0 +1,132 @@
+(How the parts round of `back_plate` could not be worked out: did not finish within its budget (6.4 s, stopped solving for how the parts press on each other); a run that cannot finish gives no figure rather than a different one; a command here may use 90 s of processor time, all threads together, and a longer run would have ended the build: put `fine: true` on one check at a time (what is solved is kept for the next build), or ask it of a slice of the part)  [C0439]
+  skip  assembly_safety(front_plate, case: jaw) >= 2  (How the parts round of `front_plate` could not be worked out: did not finish within its budget (6.4 s, stopped solving for how the parts press on each other); a run that cannot finish gives no figure rather than a different one; a command here may use 90 s of processor time, all threads together, and a longer run would have ended the build: put `fine: true` on one check at a time (what is solved is kept for the next build), or ask it of a slice of the part)  [C0439]
+  skip  deflection(front_plate, case: jaw) <= 1 mm  (load case `jaw` does not both load and hold `front_plate`)  [C0301]
+  pass  width(rear_jaw) >= 7 inch  (width(rear_jaw) is 177.8 mm)  [C0204]
+  pass  width(front_jaw) >= 7 inch  (width(front_jaw) is 177.8 mm)  [C0204]
+  pass  top(front_plate) <= bench_t - 10  (top(front_plate) is 28 mm)  [C0207]
+  pass  gap(front_jaw, rear_jaw, pose: "front_plate=max") >= travel  (gap is 180 mm at the closest, near (88.9, -122, -35), between `front_jaw.body` and `rear_jaw.body`, posed front_plate=180 [tier: joints posed, closed loops solved])  [C0202]
+  FAIL  gap(half_nut, screw, pose: "rod=90") >= 1  (gap is 0.006 mm at the closest, near (-6.9, 12.3, -67.2), between `half_nut.bore` and `screw.body`, posed rod=90, half_nut=3.5 [tier: joints posed, closed loops solved])  [C0202]
+  FAIL  assembly_order(budget: 20 s)  (`back_plate`, `half_nut`, `front_plate`, `screw`, `hub`, `thrust`, `collar`, `rod`, `lever`, `spring`, `ring` cannot be put together in any order found, by themselves or some of them first as one piece (2621 ms): `ring` finds no way out past the rest; `spring` finds no way out past the rest; `thrust` finds no way out past the rest; `collar` finds no way out past the rest; `lever` finds no way out past the rest; `hub` finds no way out past the rest; `half_nut` finds no way out past the rest; `rod` finds no way out past the rest; `screw` finds no way out past the rest; `front_plate` finds no way out past the rest. Open a way in for one of them, or change which part holds which. (Looked for with every part as drawn: one that goes in with its joint turned or slid elsewhere is not found; draw it there, or check the pair, `assembles(arm, shaft)`.))  [C011
+note[N0311] mechanism: driven by `rod` from 0° to 90°; `front_plate` ranges 0 mm to 0 mm; `screw` ranges 0° to 0°; `half_nut` ranges 0 mm to 3.5 mm; `half_nut` … [more: --detail N0311]
+note[N0300] motion: `front_plate` slide along -y, 0..180 mm: see W0570
+note[N0300] motion: `screw` hinge about +y through (0, 0, -60), 0..360° on `front_plate`: see W0570
+note[N0300] motion: `rod` hinge about -y through (0, 0, -96), 0..90° on `front_plate`: see W0570
+note[N0203] threads `screw.body` and `half_nut.bore` are both cosmetic: they screw together only after the hole is tapped and the rod cut with a die
+note[N0102] stands on the table (z -185) on: `lever.body` within x 0.9..0.9, y -80..-70; `lever.pad` within x 0.9..0.9, y -80..-70
+note[N0201] hardware: 6x M10x55 hex head screw at `bench.holes`: 55 mm long, driven toward -z, from under the head; held by a lock nut and washer against … [more: --detail N0201]
+note[N0201] hardware: 4x M6x20 socket at `rear_jaw.holes`: 20 mm long, driven toward +y, from under the head; thread 7.4 mm into `back_plate`
+note[N0201] hardware: 4x M6x20 socket at `front_jaw.holes`: 20 mm long, driven toward -y, from under the head; thread 7.4 mm into `front_plate`
+note[N0201] hardware: 4x M6x20 socket at `cheek1.holes`: 20 mm long, driven toward +x, from under the head; thread 10 mm into `saddle`
+note[N0201] hardware: 4x M6x20 socket at `cheek2.holes`: 20 mm long, driven toward -x, from under the head; thread 10 mm into `saddle`
+note[N0201] hardware: 1x 8x40 dowel pin at `hub.pin`: in a d8 hole right through
+note[N0201] hardware: 1x 4x26 spring pin at `lever.pin`: in a d4 hole right through
+note[N0201] hardware: 1x torsion spring, 1.5 mm wire, 21 mm inside, 3 coils, about 0.15 N m at 90 degrees (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make back_plate (2378 g Steel S355, 302.9 cm³), mount_plate (2844 g Steel S355, 362.3 cm³), end_plate (1116.4 g Steel S355, … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `back_plate`: 6 (2 along x [x -76.9..76.9, y -12, z -126] [x -76.9..76.9, y 0, z -126]; 4 along z [x … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `front_plate`: 5 (2 along z [x 88.9, y -52, z -114..28] [x -88.9, y -52, z -114..28]; 2 along y [x … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `rear_jaw`: 4 (4 along z [x 88.9, y -32, z -35..39] [x -88.9, y -32, z -35..39] [x 88.9, y -12, z -35..39] [x -88.9, y -12, z -35..39])
+note[N0111] sharp outside edges running into the rounds on `front_jaw`: 4 (4 along z [x 88.9, y -52, z -35..39] [x -88.9, y -52, z -35..39] [x 88.9, y -32, z -35..39] [x -88.9, y -32, z -35..39])
+note[N0110] gaps between parts: `bench` touches `back_plate` over x -88.9..88.9, y 0, z 0..28; `bench` touches `mount_plate` over x -115..115, y 0..160, z 0; … [more: --detail N0110]
+note[N0760] making: `back_plate`, machined, of Steel S355: held 2 ways up, cut from +y, -y; a cutter reaches every face, no sharp inside corners, 8 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `mount_plate`, machined, of Steel S355: held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, 6 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `end_plate`, machined, of Steel S355: held 2 ways up, cut from +y, -y; a cutter reaches every face, no sharp inside corners, 2 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `cheek1`, machined, of Steel S355: held 2 ways up, cut from -x, +x; a cutter reaches every face, no sharp inside corners, 4 holes a drill makes, walls 0.8 mm or more (the same for `cheek2`)
+note[N0760] making: `saddle`, machined, of Steel S355: held 4 ways up, cut from +y, -y, +x, -x; a cutter reaches every face, no sharp inside corners, 4 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `stop_block`, machined, of Steel S355: held 4 ways up, cut from -y, +y, +x, -x; a cutter reaches every face, no sharp inside corners, 6 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `half_nut`, machined, of Bearing bronze C932: held 2 ways up, cut from -z, +z; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0760] making: `front_plate`, machined, of Steel S355: held 2 ways up, cut from -y, +y; a cutter reaches every face, no sharp inside corners, 11 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `guide_bar1`, machined, of Steel S355: held 2 ways up, cut from +y, -y; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more (the same for `guide_bar2`)
+note[N0760] making: `rear_jaw`, machined, of Beech: held 2 ways up, cut from -y, +y; a cutter reaches every face, no sharp inside corners, 8 holes a drill makes, walls 1.5 mm or more
+note[N0760] making: `front_jaw`, machined, of Beech: held 2 ways up, cut from +y, -y; a cutter reaches every face, no sharp inside corners, 8 holes a drill makes, walls 1.5 mm or more
+note[N0760] making: `screw`, machined, of Steel 1045 (cold drawn): held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, 1 hole a drill makes, walls 0.8 mm or more
+note[N0760] making: `hub`, machined, of Steel 1045 (cold drawn): held 5 ways up, cut from +y, +x, -z, +z, -x; a cutter reaches every face, no sharp inside corners, 1 hole a drill makes, walls 0.8 mm or more
+note[N0760] making: `handle`, machined, of Steel 1045 (cold drawn): held 2 ways up, cut from -x, +x; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0760] making: `rod`, machined, of Steel 1045 (cold drawn): held 3 ways up, cut from +y, -x, +x; a cutter reaches every face, no sharp inside corners, 1 hole a drill makes, walls 0.8 mm or more
+note[N0641] structural: `rear_jaw` case frame: no `fixed` on it, so its strength under the 5000 N on it is not solved; it hangs on other parts, and whether it … [more: --detail N0641]
+note[N0600] structural: `back_plate` case frame: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (0, … [more: --detail N0600]
+note[N0705] simulations: 6 checks simulated after the build (1 pass, 1 fail), not answered: `weld_safety(back_plate, case: frame) >= 1.5`, … [more: --detail N0705]
+note[N0703] balance: `screw` with `hub`, `collar`, `handle`, `knob1`, `knob2` (1.536 kg) runs true: its centre of mass is on its axis, inertia 1765740 g·mm² about it
+note[N0703] balance: `rod` with `lever`, `ring` (586.725 g) turns about the y axis through (0, 0, -96): centre of mass (-0.7, 45.2, -105.6) at 9.6 mm from the … [more: --detail N0703]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case frame: 4 loads, 4 supports
+    force 5000 N over rear_jaw.body.side(-y) (5,957.6 mm², 1 face) toward +y on `rear_jaw`
+    force 5000 N over back_plate.plate.side(+y) (789.5 mm², 1 face) toward -y on `back_plate`
+    force 2770.27 N over back_plate.bars (2,284.6 mm², 1 face) toward -z on `back_plate`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side)
+    force 2770.27 N over end_plate.bars (2,284.6 mm², 1 face) toward +z on `end_plate`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side)
+    fixed mount_plate.bolts on `mount_plate` (2,073.5 mm², 1 face, facing several ways)
+    rests on back_plate.plate.side(+y) on `back_plate` (4,938.6 mm², 1 face, facing +y)
+    fixed guide_bar1.body.side on `guide_bar1` (15,079.6 mm², 1 face, facing several ways)
+    fixed guide_bar2.body.side on `guide_bar2` (15,079.6 mm², 1 face, facing several ways)
+  case jaw: 2 loads, 4 supports
+    force 5000 N over front_jaw.body.side(+y) (5,957.6 mm², 1 face) toward -y on `front_jaw`
+    force 5000 N over front_plate.screw (772.8 mm², 1 face) toward +y on `front_plate`, along those walls, as a thread or glue pulls: a thing that pushes there sits on a floor or a shoulder, so name that face
+    fixed mount_plate.bolts on `mount_plate` (2,073.5 mm², 1 face, facing several ways)
+    rests on back_plate.plate.side(+y) on `back_plate` (4,938.6 mm², 1 face, facing +y)
+    fixed guide_bar1.body.side on `guide_bar1` (15,079.6 mm², 1 face, facing several ways)
+    fixed guide_bar2.body.side on `guide_bar2` (15,079.6 mm², 1 face, facing several ways)
+
+welds
+  mount_plate to back_plate: fillet 6 mm (throat 4.2 mm), 376 mm long; Steel S355
+  mount_plate to end_plate: fillet 6 mm (throat 4.2 mm), 202 mm long; Steel S355
+  cheek1 to back_plate: fillet 6 mm (throat 4.2 mm), 216 mm long; Steel S355
+  cheek1 to mount_plate: fillet 6 mm (throat 4.2 mm), 306 mm long; Steel S355
+  cheek1 to end_plate: fillet 6 mm (throat 4.2 mm), 170 mm long; Steel S355
+  guide_bar1 to front_plate: fillet 6 mm (throat 4.2 mm), 188 mm long; Steel S355
+  cheek2 to back_plate: fillet 6 mm (throat 4.2 mm), 216 mm long; Steel S355
+  cheek2 to mount_plate: fillet 6 mm (throat 4.2 mm), 306 mm long; Steel S355
+  cheek2 to end_plate: fillet 6 mm (throat 4.2 mm), 170 mm long; Steel S355
+  guide_bar2 to front_plate: fillet 6 mm (throat 4.2 mm), 188 mm long; Steel S355
+
+problems
+error[E0401] `jaw_w` = 177.8 mm is outside its range 3810 mm..6604 mm
+  --> design.weave:5:15
+   |  param jaw_w = 7 inch in 150..260        // jaw width
+   |                ^^^^^^
+   = fix: use a value in 3810 mm..6604 mm, or widen the range if this is intended
+error[E0205] feature `bolts` has the same name as a `param` or `let` of the design
+  --> design.weave:51:3
+   |  bolts = cut hole(M10 clearance) on plate.bottom at bolts through
+   |  ^^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0520] lever.soft: a fillet of 2 mm does not fit on the edge between body.top and boss.side: body.top is only 0.4 mm wide there
+  --> design.weave:161:3
+   |  soft = fillet pad.top.edges, pad.bottom.edges 2
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 0.4 mm
+   = kernel: fillet, blend-size (face-too-narrow): body.top (plane), boss.side (cylinder), edge 12 (circle); size 2; width 0.4; largest 0.4
+error[E0582] stop_pin.p: `std.dowel_pin` is one part: place it at one point
+  --> design.weave:168:31
+   |  part stop_pin reference { p = std.dowel_pin("6", l: 20) at [{x: -10, y: yf - 12, z: rz - 20}, {x: 22, y: yf - 12, z: rz + 10}] along +y }
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make a part for each copy
+warning[W0520] parts `half_nut` and `screw` overlap: 2946.087 mm³ of both, within x -9.992..9.992, y 0.5..50.5, z -70..-60.4
+  --> design.weave:123:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0731] hub.pin: `pin` breaks into the wall of `bore` (the hole on the axis of the `screw` hinge "turn to clamp") near (-1.3, -82.2, -50.1): it bears on a split wall there and the part cracks or works loose
+  --> design.weave:130:3
+   = fix: move or shrink `pin` to stay 1 mm or more clear of `bore` (the least change: its x low side from -4 to 11 or more): `pin` spans x -4..4, y -90..-82, z -80..-40, `bore` x -10..10, y -99..-74, z -70..-50
+warning[W0731] lever.pin: `pin` breaks into the wall of `bore` (the hole on the axis of the `rod` hinge "lift the lever to release") near (7.8, -76.1, -94.3): it bears on a split wall there and the part cracks or works loose
+  --> design.weave:159:3
+   = fix: move or shrink `pin` to stay 1 mm or more clear of `bore` (the least change: its z top from -94 to -105 or less): `pin` spans x -13..13, y -77..-73, z -98..-94, `bore` x -8..8, y -80..-64.2, z -104..-88
+   = may only come from `lever.soft` failing: fix that first, then look at this again
+warning[W0520] parts `rod` and `ring` overlap: 11.51 mm³ of both, within x -7.6..7.586, y -51.75..-50.75, z -103.6..-88.4
+  --> design.weave:167:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0570] front_plate: `front_plate` runs into `half_nut` over its whole 0..180 mm (2946.09 mm³ at most): `bar_collar1.hole`, `guide_bar1.ends` against `half_nut.bore`, `half_nut.body` within [x -9.99..9.99, y 0.5..50.5, z -69.9..-60.4]; not a snap: they are in contact over the whole range, never free on either side of a catch
+  --> design.weave:174:3
+   = fix: if `half_nut` is moved out of the way first, write the order it is done in, with as many steps as it takes (one may lift a part a little and a later one lower it): `check sequence("half_nut=0", "front_plate=180")` (not tried in time, so build it to check) looks all along every step, and stands in for this warning. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name. If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason
+warning[W0570] screw: `screw` runs into `half_nut` all the way round (2946.09 mm³ at most): `screw.body` against `half_nut.bore`, `half_nut.body` within [x -9.99..9.99, y 0.5..50.5, z -69.9..-60.4]; not a snap: they are in contact over the whole range, never free on either side of a catch
+  --> design.weave:183:3
+   = fix: if `half_nut` is fixed to `screw` (screwed to it, sitting or lying in it) and moves with it, say so in the assembly: `half_nut with screw`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out); if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name. If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason
+warning[W0570] rod: `half_nut`, which `rod` moves, runs into `screw` over its whole 0..90° (2946.09 mm³ at most): `half_nut.bore`, `half_nut.body` against `screw.body` within [x -9.99..9.99, y 0.5..50.5, z -69.9..-60.4]; also runs into `half_nut` from 36.25° (free up to there) to 38.75°, free again after (0.03 mm³ at most): `rod.body` against `half_nut.body` within [x -0.5..-0.36, y 0.5..50.5, z -88.02..-88.01]; also runs into `half_nut` from 41.88° (free up to there) to 42.5°, free again after (0.01 mm³ at most): `rod.flat`, `rod.body` against `half_nut.body` within [x -1.2..-1.14, y 0.5..50.5, z -88.09..-88.08]; also runs into `half_nut` from 87.14° (free up to there) to 89.05°, free again after (0.01 mm³ at most): `rod.flat`, `rod.body` against `half_nut.body` within [x -6.48..-6.34, y 0.5..50.5, z -91.31] (4 collisions over its range, each listed)
+  --> design.weave:188:3
+   = fix: make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name. If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason
+warning[W0645] weld guide_bar1 to front_plate: 94 mm of its 281.9 mm has no room for a 6 mm bead
+  --> design.weave:200:3
+   = fix: make the bead smaller, or leave room for it: the part it lies on has to go on for a leg's length past the corner, and the other to stand as high. By a rounded corner (a tube's) there is a groove, not a corner, and its weld is not counted: put the edge on the flat of the wall
+warning[W0740] `end_plate` is loaded in case `frame` (2770 N) and welded to `mount_plate`, with no `fixed` on it, so its strength under this load is not checked yet
+warning[W0740] `front_jaw` is loaded in case `jaw` (5000 N), but nothing holds it in the model: no `fixed` on it, and the build does not let it go on what it rests or hangs on, so … [more: --detail W0740]
+summarised: the full digest is 37650 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 4 errors, 10 warnings; 2 of 17 checks FAILED; 5 checks NOT RUN (`skip` under `checks` says why); first error[E0401] jaw_w; fix: use a value in 3810 mm..6604 mm, or widen the range if this is intended; all of them, with fixes, under `problems` above
+wrote scratch/a.png (4 views, drawn on the CPU in 69 ms)

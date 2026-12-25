@@ -135,7 +135,7 @@ bar      = add cylinder(d: 12, h: 96) at {x: -48, z: 19} along +x  // a handle b
 rod      = cylinder(d: 10, h: 100) along +y                        // a first feature lying down: from the origin along +y
 ```
 
-- Directions: +x, -x, +y, -y, +z, -z, any vector (`along [1, 0, 1]`, `along {x: 1, y: 1}`), or a flat face, out of it (`along body.side(+x)`). For a box, `h` runs along the direction; with `along ±x` its `w` is along y and `d` along z.
+- Directions: +x, -x, +y, -y, +z, -z, any vector (`along [1, 0, 1]`, `along {x: 1, y: 1}`), or a flat face, out of it (`along body.side(+x)`). For a box, `h` runs along the direction; with `along ±x` its `w` is along y and `d` along z. Along a slanting way an outline's x lies level: `along [0, 0.1, 1]` turns it to -x, `along [0, -0.1, 1]` to +x. To lean a thing a little and keep its axes as they are, use `tilt 6 toward +y`.
 - `along outward` (or `inward`) points each copy away from (toward) the middle of all of them: `spokes = add cylinder(d: 4, h: 12) at circle(6, d: 16, centre: {z: 5}) along outward` (`centre:` puts the circle round that point; without it, round the origin at z 0). On a face, `spin outward` turns each copy so its length runs radially (slots round a disc).
 - `through` cuts the whole line, both ways from the point; or give `depth:`. Not with `on`, `through wall` or `pocket`.
 - Use it when no face of the part is where the feature starts. When there is one, `on` is shorter and its names stay valid.

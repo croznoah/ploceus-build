@@ -1,0 +1,18 @@
+  size:      wire 2, outside 27, leg 60, body l 6, rod d 20 mm, angle 90 deg, coils 2.25, torque 978.56 N mm, turn 60 deg
+  size:      wire 2, outside 18, leg 60, body l 6, rod d 12 mm, angle 90 deg, coils 2.25, torque 978.56 N mm, turn 39 deg
+built in 3 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0106 guide_bar2, E0106 thrust (each with its fix under `problems` at the end)
+
+problems
+error[E0106] `guide_bar2` is not a clause
+  --> design.weave:176:19
+   |  for i in 1..2 { guide_bar[i] with front_plate; bar_collar[i] with front_plate }
+   |                  ^^^^^^^^^^^^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+error[E0106] `thrust` is not a clause
+  --> design.weave:177:3
+   |  thrust with front_plate
+   |  ^^^^^^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+end: 2 errors, 0 warnings; first error[E0106] guide_bar2; fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity…; all of them, with fixes, under `problems` above

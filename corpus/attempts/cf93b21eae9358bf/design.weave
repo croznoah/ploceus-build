@@ -1,0 +1,168 @@
+design balance_bot "two-wheel self-balancing robot body: 25D gear motors, 80 mm wheels, 3S 2200 on top, crash ring"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG, infill: 30, walls: 4 }
+
+// What it carries: measure yours
+param batt_l  = 107 in 95..116      // 3S 2200 pack, along the axle
+param batt_w  = 35 in 30..36
+param batt_h  = 27 in 20..30
+param motor_l = 67 in 50..70        // gearbox face to encoder end
+param wheel_d = 80 in 70..90
+// Body
+param side  = 4 in 3.6..5           // side walls: the motors screw to these
+param back  = 3 in 2.4..4
+param top_z = 150 in 148..180       // top of the chassis; higher falls slower
+param crush = 13 in 10..18          // crash ring, how far it stands out
+
+let axle = wheel_d / 2
+let hw = 75                         // half the inside width
+let ow = 2*(hw + side)
+let od = 46
+let hy = od/2
+let bot = 20
+let face = hw + 0.6                 // motor faces, seated in the side walls
+let shelf_z = 60
+let floor_t = 5
+let box_h = floor_t + batt_h + 2
+let ledge = top_z + 17              // the crash ring sits here
+let ring_h = top_z + box_h + 3 - ledge
+let pi_z = 108.5                    // middle of the Pi
+let pi_x = 58.5
+let pi_y = hy - back - 5            // its underside
+let pi_holes = [for i in [-1, 1], j in [-1, 1]: {x: pi_x + i*11.5, z: pi_z + j*29}]
+let imu_holes = [{x: -7.62, z: 74}, {x: 7.62, z: 74}]
+let deck = [for i in [-1, 1], j in [-1, 1]: {x: i*71, y: j*14}]
+let cover_pts = [{x: -62, z: top_z - 5}, {x: 62, z: top_z - 5}, {x: -70, z: shelf_z + 2}, {x: 70, z: shelf_z + 2}]
+let m3 = [for a in [45, 135, 225, 315]: {y: 8.5*cos(a), z: axle + 8.5*sin(a)}]
+let oct(w, d, c) = polygon([-w/2 + c, -d/2], [w/2 - c, -d/2], [w/2, -d/2 + c], [w/2, d/2 - c], [w/2 - c, d/2], [-w/2 + c, d/2], [-w/2, d/2 - c], [-w/2, -d/2 + c])
+
+// ---- bought parts
+for i, s in [-1, 1] {
+  part motor[i] reference weighs 104 g {
+    body = std.gear_motor_25d("25D-34/47:1") at {x: s*face, y: 0, z: axle} along [-s, 0, 0]
+    encoder = add cylinder(d: 24, h: motor_l - 51.8) at {x: s*(face - 51.8), y: 0, z: axle} along [-s, 0, 0]
+  }
+  part wheel[i] reference weighs 25 g {
+    tyre = cylinder(d: wheel_d, h: 10) at {x: s*(hw + side + 3.3), y: 0, z: axle} along [s, 0, 0]
+    hub  = add cylinder(d: 10, h: 3) at {x: s*(hw + side + 1.5), y: 0, z: axle} along [s, 0, 0]
+    bore = cut cylinder(d: 4.1, h: 20) at {x: s*(hw + side), y: 0, z: axle} along [s, 0, 0]
+  }
+}
+part battery reference weighs 190 g {
+  pack = box(batt_l, batt_w, h: batt_h) at {x: 0, y: 0, z: top_z + floor_t}
+}
+part pi reference weighs 12 g {
+  b = std.raspberry_pi_zero_2_w(pcb_t: 1.6) at {x: pi_x, y: pi_y, z: pi_z} along -y spin 90
+}
+part imu reference weighs 3 g {
+  pcb = box(x: 21.2, y: 1.6, z: 16.4) at {x: 0, y: hy - back - 4.8, z: 71.5}
+  holes = cut hole(d: 3) on pcb.side(-y) at imu_holes through
+}
+part driver reference weighs 30 g {    // room kept for a motor driver and regulator on the hole grid
+  env = box(x: 50, y: 22, z: 45) at {x: -36, y: hy - back - 11, z: 92}
+}
+
+// ---- printed parts
+part chassis material PETG print: +y {
+  body = box(ow, od, h: top_z - bot) at {x: 0, y: 0, z: bot}
+  back_edges = chamfer edges(body.side(+y), [body.side(+x), body.side(-x)]) 3
+  low  = cut box(x: 2*hw, y: od - back, z: shelf_z - bot - 3) at {x: 0, y: -back/2, z: bot + 3}
+  bay  = cut box(x: 2*hw, y: od - back, z: top_z - 4 - shelf_z - 3) at {x: 0, y: -back/2, z: shelf_z + 3}
+  // blocks for the threaded inserts
+  ears = add box(x: 18, y: od - 1, z: 11) at [{x: -66.5, y: -0.5, z: top_z - 14}, {x: 66.5, y: -0.5, z: top_z - 14}]
+  lugs = add box(x: 10, y: od - 1, z: 10) at [{x: -70.5, y: -0.5, z: shelf_z}, {x: 70.5, y: -0.5, z: shelf_z}]
+  // saddles take the motors' weight in a crash, a cable tie closes each
+  saddles = add box(x: 8, y: 22, z: 39) at [{x: -36, y: 10, z: bot + 1}, {x: 36, y: 10, z: bot + 1}]
+  beds  = cut cylinder(d: 24.8, h: 12) at [{x: -42, y: 0, z: axle}, {x: 30, y: 0, z: axle}] along +x
+  clear = cut box(x: 12, y: 13, z: 24.8) at [{x: -36, y: -6.5, z: axle - 12.4}, {x: 36, y: -6.5, z: axle - 12.4}]
+  ties  = cut box(x: 4, y: 3, z: 45) at [{x: -36, y: 16.5, z: bot - 2}, {x: 36, y: 16.5, z: bot - 2}]
+  // motors: register in the wall, screws from outside
+  seats  = cut cylinder(d: 25.5, h: 0.6 + 1) at [{x: hw - 1, y: 0, z: axle}] along +x
+  seats2 = cut cylinder(d: 25.5, h: 0.6 + 1) at [{x: -hw + 1, y: 0, z: axle}] along -x
+  shafts = cut hole(d: 7.6) on [body.side(+x), body.side(-x)] at {y: 0, z: axle} through wall
+  screws = cut hole(M3 countersunk) on [body.side(+x), body.side(-x)] at m3 through wall
+  // electronics
+  pi_posts  = add cylinder(d: 6.5, h: 5) on bay.side(+y) at pi_holes
+  pi_pilot  = cut hole(M2.5 tap, depth: 6.6) on pi_posts.top at pi_holes
+  imu_posts = add cylinder(d: 6, h: 4) on bay.side(+y) at imu_holes
+  imu_pilot = cut hole(M2.5 tap, depth: 5.6) on imu_posts.top at imu_holes
+  grid_h = cut hole(M3 clearance) on body.side(+y) at [for i in 0..5, j in 0..3 if i != 5 or j > 0: {x: -66 + i*15, z: 82 + j*15}] through wall
+  hdmi_w = cut slot(18, 13) on body.side(+x) at {y: 11.5, z: pi_z - 20.1} spin 90 through wall
+  usb_w  = cut slot(27, 13) on body.side(+x) at {y: 11.5, z: pi_z + 15.2} spin 90 through wall
+  low_w  = cut slot(56, 20) on body.side(+y) at {x: 0, z: axle} through wall
+  wires  = cut rounded_box(24, 14, h: 8, r: 4) at {x: 0, y: -4, z: shelf_z - 2}
+  lead   = cut rounded_box(10, 18, h: 20, r: 3) at {x: -66, y: 0, z: top_z - 16}
+  deck_i = cut hole(M3x5.7 heat set insert, depth: 8) on body.top at deck
+  cover_i = cut hole(M3x5.7 heat set insert, depth: 8) on body.side(-y) at cover_pts
+}
+
+part cradle material PETG {
+  body  = box(ow, od, h: box_h) at {x: 0, y: 0, z: top_z}
+  edges_v = chamfer body.edges(along: z) 3
+  shelf = add box(ow + 6, od + 6, h: 5) at {x: 0, y: 0, z: ledge - 5}      // the crash ring sits on it
+  shelf_v = chamfer shelf.edges(along: z) 4
+  shelf_u = chamfer shelf.bottom.edges 2.9
+  bay   = cut rounded_box(2*hw, od - 8, h: box_h, r: 2) at {x: 0, y: 0, z: top_z + floor_t}
+  stops = add box(x: 3, y: 9, z: batt_h + 1) at [for i in [-1, 1], j in [-1, 1]: {x: i*(batt_l/2 + 2.5), y: j*(hy - 8), z: top_z + floor_t - 1}]
+  bosses = add box(x: 5, y: 12, z: box_h - floor_t + 1) at [{x: -73.5, y: 0, z: top_z + floor_t - 1}, {x: 73.5, y: 0, z: top_z + floor_t - 1}]
+  // two 20 mm hook-and-loop straps: under the floor and up inside the walls
+  under = cut box(x: 22, y: 42, z: 2) at [{x: -30, y: 0, z: top_z}, {x: 30, y: 0, z: top_z}]
+  rise  = cut box(x: 22, y: 2.6, z: box_h + 2) at [for i in [-1, 1], j in [-1, 1]: {x: i*30, y: j*19.7, z: top_z}]
+  lead  = cut rounded_box(10, 18, h: 20, r: 3) at {x: -66, y: 0, z: top_z - 5}
+  deck_h = cut hole(d: 3.4, depth: 6) at [for p in deck: {x: p.x, y: p.y, z: top_z + floor_t}] along -z
+  ring_i = cut hole(M3x5.7 heat set insert, depth: 7.5) on [body.side(+x), body.side(-x)] at {y: 0, z: ledge + ring_h/2}
+}
+part crash_ring material TPU soft {
+  body = oct(ow + 2*crush, od + 2*crush, 12)(h: ring_h) at {x: 0, y: 0, z: ledge}
+  hole = cut oct(ow + 0.4, od + 0.4, 3.1)(h: ring_h + 2) at {x: 0, y: 0, z: ledge - 1}
+  // hollow cells: these fold first
+  cells = cut rounded_box(19, crush - 5.6, h: ring_h + 2, r: 2.5) at [for i in -3..3, j in [-1, 1]: {x: i*22.4, y: j*(hy + 0.2 + (crush - 0.2)/2 - 0.3), z: ledge - 1}]
+  heads = cut cylinder(d: 7.5, h: crush) at [{x: ow/2 + 4.2, y: 0, z: ledge + ring_h/2}] along +x
+  heads2 = cut cylinder(d: 7.5, h: crush) at [{x: -ow/2 - 4.2, y: 0, z: ledge + ring_h/2}] along -x
+  screws = cut cylinder(d: 3.4, h: ow + 40) at {x: -ow/2 - 20, y: 0, z: ledge + ring_h/2} along +x
+  soft_e = chamfer [body.top.edges, body.bottom.edges] 1
+}
+part cover material PETG print: -y {
+  plate = box(x: ow, y: 2.4, z: top_z - shelf_z + 3) at {x: 0, y: -hy - 1.2, z: shelf_z - 3}
+  round_c = fillet plate.edges(along: y) 4
+  screws = cut hole(M3 clearance) on plate.side(-y) at cover_pts through
+  // vents, and which way is forward
+  eyes  = cut slot(24, 11) on plate.side(-y) at [{x: -26, z: 122}, {x: 26, z: 122}] spin 90 through
+  mouth = cut stroke([-34, 90], [-22, 80], [22, 80], [34, 90], w: 6, r: 14, h: 10, round: true) at {x: 0, y: -hy + 3, z: 0} along -y
+}
+
+hardware M3x6 countersunk x8 at chassis.screws "motor faces: no longer, they bottom at 3 mm"
+hardware M3x5.7 heat set insert x4 at chassis.deck_i "battery cradle"
+hardware M3x5.7 heat set insert x4 at chassis.cover_i "cover"
+hardware M3x5.7 heat set insert x2 at cradle.ring_i "crash ring"
+hardware M3x10 socket head x4 at cradle.deck_h "battery cradle"
+hardware M3x8 pan x4 at cover.screws "cover"
+hardware M3x10 pan x2 at crash_ring.heads, crash_ring.heads2 "crash ring"
+hardware M2.5x8 pan x4 at pi.b.holes "Pi"
+hardware M2.5x6 pan x2 at imu.holes "gyro board"
+
+assembly {
+  for i, s in [-1, 1] { wheel[i] hinge +x at {x: 0, y: 0, z: axle} continuous "drive" }
+}
+
+// A fall on its face, held at the axle
+fixed chassis.seats, chassis.seats2, cradle.deck_h
+loadcase face_plant {
+  load 300 N on chassis.body.top toward +y height 27 mm
+  load 300 N on cradle.body.side(-y) toward +y
+}
+loadcase side_fall { load 200 N on chassis.body.top toward +x height 27 mm }
+check safety_factor(chassis) >= 2
+check safety_factor(cradle) >= 2
+ambient 30 degC
+heat 1.5 W in pi
+heat 3 W in driver
+check temperature(pi) <= 75 degC
+check keeps_shape(chassis)
+check single_solid(chassis, cradle, crash_ring, cover)
+check min_wall(chassis, cradle, cover) >= 1.6
+check fits_bed(chassis, cradle, crash_ring, cover)
+check gap(motor1, motor2) >= 13       // room to shift a motor in until its shaft clears the wall
+check gap(wheel1, chassis) >= 1
+check gap(battery, cradle.stops) >= 0.5
+check bottom(chassis) >= 18

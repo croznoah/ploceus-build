@@ -51,6 +51,55 @@ pub struct Flat {
     pub after: Vec<String>,
 }
 
+impl Flat {
+    /// Turned to lie along its longest straight edge or another, whichever takes the smallest
+    /// rectangle of sheet: a part that stands askew in the design is not cut from a bigger one.
+    pub fn squared(mut self) -> Flat {
+        let outline = self.cuts[0].points(0.05);
+        let bounds = |a: f64| {
+            outline.iter().map(|p| turned(*p, a)).fold((v2(f64::INFINITY, f64::INFINITY), v2(f64::NEG_INFINITY, f64::NEG_INFINITY)), |(lo, hi), p| {
+                (v2(lo.x.min(p.x), lo.y.min(p.y)), v2(hi.x.max(p.x), hi.y.max(p.y)))
+            })
+        };
+        let takes = |a: f64| {
+            let (lo, hi) = bounds(a);
+            (hi.x - lo.x) * (hi.y - lo.y)
+        };
+        let Cut::Path(p) = &self.cuts[0] else { return self };
+        let mut best = (takes(0.0) * 0.98, 0.0);
+        for (i, (a, bulge)) in p.iter().enumerate() {
+            let e = p[(i + 1) % p.len()].0 - *a;
+            if *bulge != 0.0 || e.length() < 0.05 * self.size.x.max(self.size.y) {
+                continue;
+            }
+            // (By as little as it takes: within 45° either way.)
+            let quarter = std::f64::consts::FRAC_PI_2;
+            let way = e.y.datan2(e.x);
+            let turn = (way / quarter).round() * quarter - way;
+            if takes(turn) < best.0 - 1e-6 * best.0 {
+                best = (takes(turn), turn);
+            }
+        }
+        let a = best.1;
+        if a == 0.0 {
+            return self;
+        }
+        let (lo, hi) = bounds(a);
+        let to = |p: Vec2| turned(p, a) - lo;
+        for c in &mut self.cuts {
+            match c {
+                Cut::Circle { at, .. } => *at = to(*at),
+                Cut::Path(p) => p.iter_mut().for_each(|x| x.0 = to(x.0)),
+            }
+        }
+        for f in &mut self.folds {
+            (f.from, f.to) = (to(f.from), to(f.to));
+        }
+        self.size = hi - lo;
+        self
+    }
+}
+
 impl Cut {
     /// As points no further than `tol` from it, closed (the first is not repeated).
     pub fn points(&self, tol: f64) -> Vec<Vec2> {

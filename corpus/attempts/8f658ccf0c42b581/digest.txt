@@ -1,0 +1,90 @@
+pump_adapter: Adapter flange: 60x60 pump face (4x M5 on 50 mm square, 28 mm port) to DN25 PN16 pipe flange, 6 bar water
+built in 1829 ms, 4 parts, 3 errors, 2 warnings; 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0646 adapter.m12, E0641 adapter.groove.floor, W0522 adapter.m5, W0594 adapter.groove (each with its fix under `problems` at the end)
+
+part adapter (al6082, machined): 115 x 115 x 70 mm (x -57.5..57.5, y -57.5..57.5, z 0..70), 234,936 mm³, 37 faces, 5 holes or loops through
+  (11 more features built; --detail adapter lists them)
+
+part pump (reference): 60 x 60 x 30 mm (x -30..30, y -30..30, z -30..0), 91,830.3 mm³, 16 faces
+  (3 features built; --detail pump lists them)
+
+part gasket (reference): 71 x 71 x 2 mm (x -35.5..35.5, y -35.5..35.5, z 70..72), 6,102.5 mm³, 4 faces, 1 hole or loop through
+  body  tube d71/34 at …      +6,102.5 mm³  [x -35.5..35.5, y -35.5..35.5, z 70..72]
+
+part pipe_flange (reference): 115 x 115 x 18 mm (x -57.5..57.5, y -57.5..57.5, z 72..90), 152,118 mm³, 10 faces, 5 holes or loops through
+  (4 features built; --detail pipe_flange lists them)
+
+checks
+  pass  single_solid(adapter)  [C0101]
+  pass  makeable(adapter)  (`adapter` can be machined: held 4 ways up, cut from -z, +z, +y, -y)  [C0109]
+  pass  min_wall(adapter) >= 2  (min_wall(adapter) is 2.4 mm, between `bore.bore` and `groove.bore` near (-8, -12.9, 1.5))  [C0201]
+  pass  safety_factor(adapter, case: pressure_test) >= 3  (safety_factor(adapter, case: pressure_test) is 38.1 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 6.57 MPa at (15.9, -16.2, 12.5), on `root_a.face`) in case pressure_test [FEA: 38,887 quadratic tets, 1414 ms; fine … [more: --detail all]
+  pass  safety_factor(adapter, case: pipe_side_pull) >= 3  (safety_factor(adapter, case: pipe_side_pull) is 24.8 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 10.1 MPa at (-18.5, -13.2, 12.5), on `root_a.face`) in case pipe_side_pull [FEA: 38,887 quadratic tets, 1658 ms; … [more: --detail all]
+  pass  safety_factor(adapter, case: bolting) >= 2  (safety_factor(adapter, case: bolting) is 8.51 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 29.4 MPa at (16.1, 29.6, 68.2), where `raised.side` meets `dn25.top`) in case bolting [FEA: 40,008 quadratic tets, 1217 ms; fine … [more: --detail all]
+  pass  deflection(adapter, case: pipe_side_pull) <= 0.1 mm  (deflection(adapter, case: pipe_side_pull) is 0.014 mm at (-57.5, 0, 67) in case pipe_side_pull [FEA: 38,887 quadratic tets, 1658 ms; fine FEA: the quick one could not answer])  [C0301]
+note[N0200] screws: M5 through `adapter.m5`: DRIVER BLOCKED for 4 of 4: straight out of the hole, `adapter` is in the way 39.95 mm out (no matter if the head is held there and its nut is what you turn)
+note[N0201] hardware: 1x 35x3 o ring at `adapter.groove`: in a groove 4.1 mm wide and 2.25 mm deep; pressed 25 % of its cord by `pump`, squashed round by 6 %, the groove 77 % full
+note[N0201] hardware: 4x M5x20 socket head screw at `adapter.m5`: 20 mm long, driven toward -z, from under the head; thread 9 mm into `pump`
+note[N0201] hardware: 4x M12x65 hex bolt at `pipe_flange.holes`: length not checked (`pipe_flange.holes` is a plain d14 hole, much wider than an M12; cut it … [more: --detail N0201]
+note[N0202] bill of materials: make adapter (636.7 g Aluminium 6082-T6, 234.9 cm³); buy 35x3 o ring (EPDM 70 for water), 4x M5x20 socket head screw (A2-70), 4x … [more: --detail N0202]
+note[N0110] gaps between parts: `adapter` touches `pump` in 2 places: [x -30..30, y -30..30, z 0], [x -16.4..16.4, y -16.4..16.4, z 0]; `adapter` touches … [more: --detail N0110]
+note[N0760] making: `adapter`, machined, of Aluminium 6082-T6: held 4 ways up, cut from -z, +z, +y, -y; a cutter reaches every face, no sharp inside corners, 6 holes a drill makes, walls 0.8 mm or more
+note[N0600] structural: `adapter` case pressure_test, FEA: 38,887 quadratic tets, 1414 ms: deflection 0.00316 mm at (-57.5, 0.7, 51) toward (-0.043, 0, 0.999); … [more: --detail N0600]
+note[N0600] structural: `adapter` case pipe_side_pull, FEA: 38,887 quadratic tets, 1658 ms: deflection 0.0142 mm at (-57.5, 0, 67) toward +z tilted 41.3° … [more: --detail N0600]
+note[N0600] structural: `adapter` case bolting, FEA: 40,008 quadratic tets, 1217 ms: deflection 0.0263 mm at (21.3, 53.4, 51) toward (0.111, 0.294, 0.949); … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case pressure_test: 2 loads, 2 supports; the loads add up to 1188.232 N toward +z
+    pressure 0.9 MPa over adapter.bore (6,157.5 mm², 1 face) on `adapter`, net 0 N toward nowhere (it balances)
+    force 1188.232 N over adapter.raised.top (3,015.9 mm², 1 face) toward +z on `adapter`
+    fixed adapter.m5 on `adapter` (399.9 mm², 1 face, facing several ways)
+    rests on adapter.plate.bottom on `adapter` (2,303.3 mm², 1 face, facing -z)
+  case pipe_side_pull: 2 loads, 2 supports; the loads add up to 500 N toward +x
+    pressure 0.6 MPa over adapter.bore (6,157.5 mm², 1 face) on `adapter`, net 0 N toward nowhere (it balances)
+    force 500 N over adapter.raised.top (3,015.9 mm², 1 face) toward +x on `adapter`, along the face: it drags on it and does not push into it
+    fixed adapter.m5 on `adapter` (399.9 mm², 1 face, facing several ways)
+    rests on adapter.plate.bottom on `adapter` (2,303.3 mm², 1 face, facing -z)
+  case bolting: 1 load, 1 support; the loads add up to 40 kN toward +z
+    force 40 kN over adapter.dn25.bottom (7,122.8 mm², 1 face) toward +z on `adapter`
+    fixed adapter.raised.top on `adapter` (3,015.9 mm², 1 face, facing +z)
+
+precision (on the drawing)
+  adapter.plate.bottom: datum A
+  adapter.bore: datum B
+  adapter.raised.top: parallelism 0.1 to A
+  adapter.m5: position 0.3 to A, B
+  adapter: ISO 2768-1 class m
+  adapter.plate.bottom: Ra 1.6
+  adapter.raised.top: Ra 3.2
+
+problems
+error[E0646] position is of something round, and `adapter.m12` is not one
+  --> design.weave:74:1
+   |  tolerance adapter.m12 position 0.5 to A, B
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: name a hole or a round boss; of a flat face say `flatness`, or `profile 0.1 to A` for where it is
+error[E0641] `adapter.groove.floor`: `adapter.groove` has no face `floor` left in the finished part (cut away, or it ran out of the part) (`adapter.groove.floor` faces +z)
+  --> design.weave:75:11
+   |  tolerance adapter.groove.floor 0.05
+   |            ^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: adapter.groove.bore, adapter.groove.opening, adapter.groove.outside
+error[E0641] `adapter.groove.floor`: `adapter.groove` has no face `floor` left in the finished part (cut away, or it ran out of the part) (`adapter.groove.floor` faces +z)
+  --> design.weave:77:8
+   |  finish adapter.groove.floor Ra 1.6
+   |         ^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: adapter.groove.bore, adapter.groove.opening, adapter.groove.outside
+warning[W0522] adapter.m5: no straight screwdriver path to `adapter.m5` (copy 1): `adapter` itself is in the way 39.95 mm out from the hole
+  --> design.weave:35:6
+   = fix: move the hole where a driver can reach it straight on, or cut an access hole in front of it; where a short hex key or a spanner on the nut does it in 39.95 mm, `accept` it with that
+warning[W0594] adapter.groove: the 35x3 o ring in `adapter.groove` is 6 % longer than the way round: it buckles out of the groove
+  --> design.weave:65:1
+   = fix: the size for this groove: `32x3 o ring`
+summarised: the full digest is 11003 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 2 warnings; 7 checks pass; first error[E0646] adapter.m12; fix: name a hole or a round boss; of a flat face say `flatness`, or `profile 0.1 to A` for where it is; all of them, with fixes, under `problems` above
+warning[W0594] adapter.groove: the 35x3 o ring in `adapter.groove` is 6 % longer than the way round: it buckles out of the groove
+wrote a.png (2 views, drawn on the CPU in 55 ms)
+wrote b.png (4 views, drawn on the CPU in 54 ms)
+warning[W0522] adapter.m5: no straight screwdriver path to `adapter.m5` (copy 1): `adapter` itself is in the way 39.95 mm out from the hole
+warning[W0594] adapter.groove: the 35x3 o ring in `adapter.groove` is 6 % longer than the way round: it buckles out of the groove
+wrote c.png (2 views, drawn on the CPU in 33 ms)

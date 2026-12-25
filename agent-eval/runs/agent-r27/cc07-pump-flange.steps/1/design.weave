@@ -1,0 +1,111 @@
+design pump_adapter "Adapter flange: 60x60 pump face (4x M5 on 50 mm square, 28 mm port) to DN25 PN16 pipe flange, 6 bar water"
+
+// ---- pump side ----
+param face = 60 in 56..80          // square pump face
+param m5_square = 50 in 45..60     // M5 hole square
+param port_d = 28 in 20..28.5      // water way, straight through
+param plate_t = 10 in 8..16
+
+// ---- O-ring 35x3, in the pump-side face; inside pressure pushes it against the outer wall ----
+param groove_od = 41 in 40..43     // = O-ring outside diameter
+param groove_w = 4.1 in 3.8..4.5
+param groove_t = 2.25 in 2..2.6    // 25 % squeeze on 3 mm cord
+
+// ---- pipe side, EN 1092 DN25 PN16 ----
+param dn_od = 115
+param dn_pcd = 85
+param dn_hole = 14                 // 4x M12
+param raised_d = 68
+param raised_t = 2
+param dn_t = 18 in 14..24          // without the raised face
+
+// ---- neck ----
+param neck_d = 44 in 38..48
+param gap_l = 40 in 36..70         // room for M5 screws, hex key, M12 nuts
+
+param p_bar = 6                    // working pressure
+param test_factor = 1.5            // pressure test on top of it
+
+let gasket_t = 2
+let z_dn = plate_t + gap_l
+let z_seal = z_dn + dn_t + raised_t
+let b = dn_pcd / 2 * sin(45)       // M12 holes straddle the centre lines
+let dn_pts = [[b, b], [-b, b], [-b, -b], [b, -b]]
+
+part adapter material al6082 made: machined {
+  plate  = rounded_box(face, face, h: plate_t, r: 5)
+  neck   = add cylinder(d: neck_d, h: gap_l) on plate.top
+  dn25   = add cylinder(d: dn_od, h: dn_t) at {x: 0, y: 0, z: z_dn}
+  raised = add cylinder(d: raised_d, h: raised_t) on dn25.top
+  bore   = cut hole(d: port_d) on raised.top through
+  groove = cut tube(od: groove_od, id: groove_od - 2*groove_w, depth: groove_t) on plate.bottom
+  m5     = cut hole(M5 clearance) on plate.top at corners(m5_square, m5_square) through
+  m12    = cut hole(d: dn_hole, depth: dn_t) on dn25.top at dn_pts
+  root_a = fillet edges(neck.side, plate.top) 5
+  root_b = fillet edges(neck.side, dn25.bottom) 5
+  rim    = chamfer edges(dn25.side, dn25.top), edges(dn25.side, dn25.bottom) 1
+}
+
+// ---- what it bolts to (bought, for fit only) ----
+part pump reference {
+  body  = box(face, face, h: 30) at {x: 0, y: 0, z: -30}
+  port  = cut hole(d: port_d, depth: 25) on body.top at {x: 0, y: 0}
+  taps  = cut hole(M5 tap, depth: 14) on body.top at corners(m5_square, m5_square)
+}
+part gasket reference color "#3a7d44" {
+  body = tube(od: 71, id: 34, h: gasket_t) at {x: 0, y: 0, z: z_seal}
+}
+part pipe_flange reference {
+  raised = cylinder(d: raised_d, h: 2) at {x: 0, y: 0, z: z_seal + gasket_t}
+  body   = add cylinder(d: dn_od, h: 16) on raised.top
+  bore   = cut hole(d: 28.5) on body.top at {x: 0, y: 0} through
+  holes  = cut hole(M12 clearance) on body.top at dn_pts through
+}
+
+hardware 35x3 o ring x1 at adapter.groove "EPDM 70 for water"
+hardware M5x20 socket head screw x4 at adapter.m5 washer: head "A2-70"
+hardware M12x60 hex bolt x4 at pipe_flange.holes nut: plain washer: both "A2-70"
+
+// ---- drawing ----
+datum A adapter.plate.bottom
+datum B adapter.bore
+tolerance adapter.raised.top parallelism 0.1 to A
+tolerance adapter.m5 position 0.3 to A, B
+tolerance adapter.m12 position 0.5 to A, B
+tolerance distance(adapter.plate.bottom, adapter.groove.floor) 0.05
+tolerance adapter general medium
+finish adapter.groove.floor Ra 1.6
+finish adapter.plate.bottom Ra 1.6
+finish adapter.raised.top Ra 3.2
+
+// ---- strength ----
+let p_test = p_bar * test_factor / 10                        // MPa
+let thrust = p_test * 3.1416 / 4 * groove_od * groove_od     // N, end force of the water
+loadcase pressure_test {
+  fixed adapter.m5
+  rests adapter.plate.bottom
+  pressure (p_test) MPa on adapter.bore
+  load (thrust) N on adapter.raised.top toward +z
+}
+loadcase pipe_side_pull {
+  fixed adapter.m5
+  rests adapter.plate.bottom
+  pressure (p_bar / 10) MPa on adapter.bore
+  load 500 N on adapter.raised.top toward +x
+}
+loadcase bolting {                                           // 4x M12 at 10 kN each
+  fixed adapter.raised.top
+  load 40000 N on adapter.dn25.bottom toward +z
+}
+
+check single_solid(adapter)
+check makeable(adapter)
+check min_wall(adapter) >= 2
+check safety_factor(adapter, case: pressure_test) >= 3
+check safety_factor(adapter, case: pipe_side_pull) >= 3
+check safety_factor(adapter, case: bolting) >= 2
+check deflection(adapter, case: pipe_side_pull) <= 0.1 mm
+
+accept W0522 adapter.m5 "40 mm of room above the plate: M5x20 drops in and a 4 mm L-key (25 mm short leg) turns it, before the pipe is bolted on"
+accept W0594 adapter.groove "water pushes from inside, so the ring is sized to the groove's outer wall (41 mm = ring outside), not its inner one"
+accept W0584 pipe_flange.holes "adapter holes are the flange standard's 14 mm, too wide for the build to follow the bolt through; the nuts really sit in the 40 mm gap behind the adapter flange (tried with 13.5 mm holes: they fit, bolt 4 mm past the nut)"

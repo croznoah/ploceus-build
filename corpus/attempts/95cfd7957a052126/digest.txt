@@ -1,0 +1,70 @@
+  skip  temperature(board1, case: even) <= 75 degC  (the material `gap_pad` does not say its specific heat: add `specific_heat: 896 J/kg/K` to it)  [C0400]
+  skip  temperature(board2, case: even) <= 75 degC  (the material `gap_pad` does not say its specific heat: add `specific_heat: 896 J/kg/K` to it)  [C0400]
+  skip  temperature(board3, case: even) <= 75 degC  (the material `gap_pad` does not say its specific heat: add `specific_heat: 896 J/kg/K` to it)  [C0400]
+  skip  temperature(board4, case: even) <= 75 degC  (the material `gap_pad` does not say its specific heat: add `specific_heat: 896 J/kg/K` to it)  [C0400]
+  skip  temperature(board2, case: hot_spot) <= 75 degC  (the material `gap_pad` does not say its specific heat: add `specific_heat: 896 J/kg/K` to it)  [C0400]
+  skip  temperature(battery2, case: even) <= 45 degC  (the material `gap_pad` does not say its specific heat: add `specific_heat: 896 J/kg/K` to it)  [C0400]
+  skip  safety_factor(cradle2, case: push_cradle) >= 3  (load case `push_cradle` does not both load and hold `cradle2`)  [C0303]
+  pass  safety_factor(cradle2, case: pull_out) >= 3  (safety_factor(cradle2, case: pull_out) is 12.7 (against ASA yield 27.3 MPa in the peak's direction; peak 2.15 MPa at (-27.6, -67.1, 88.5), on `block.side(+y)`) in case pull_out [FEA: 60,848 quadratic tets, 
+  skip  safety_factor(housing1, case: push_housing) >= 3  (load case `push_housing` does not both load and hold `housing1`)  [C0303]
+  pass  keeps_shape(housing1)  (`housing1` (ASA, unloaded) at 35 °C in a 35 °C room: PASS, 65 °C below its glass transition (100 °C) [tier: reduced (heat-deflection table)])  [C0401]
+  pass  min_wall(housing1) >= 1.6  (min_wall(housing1) is 3 mm, between `block.side(-y)` and `room.side(-y)` near (-70.2, -65.6, 3.6))  [C0201]
+  pass  single_solid(housing1)  [C0101]
+  pass  fits_bed(housing1, bed: size(220, 220, 250))  [C0102]
+  pass  keeps_shape(housing2)  (`housing2` (ASA, unloaded) at 35 °C in a 35 °C room: PASS, 65 °C below its glass transition (100 °C) [tier: reduced (heat-deflection table)])  [C0401]
+  pass  min_wall(housing2) >= 1.6  (min_wall(housing2) is 3 mm, between `block.side(-y)` and `room.side(-y)` near (194, -65.6, 175.3))  [C0201]
+  pass  single_solid(housing2)  [C0101]
+  pass  fits_bed(housing2, bed: size(220, 220, 250))  [C0102]
+  pass  single_solid(cradle1)  [C0101]
+  pass  min_wall(cradle1) >= 1.6  (min_wall(cradle1) is 3 mm, between `chan.side(+y)` and `seat.side(-y)` near (-160, -71.6, 82.4))  [C0201]
+note[N0200] screws: 5x50 wood through `housing1.wall_s` x4 first bite into `garage_wall` 10 mm below the hole's face
+note[N0200] screws: M4 through `cradle1.screws`: `battery1` sits over 4 of 4 (72.65 mm out), so drive them before it goes on
+note[N0200] screws: M4 through `cradle2.screws` x4 first bite into `housing1` 6 mm below the hole's face; `battery2` sits over 4 of 4 (72.65 mm out), so drive them before it goes on
+note[N0200] screws: M4 through `cradle3.screws` x4 first bite into `housing2` 6 mm below the hole's face; `battery3` sits over 4 of 4 (72.65 mm out), so drive them before it goes on
+note[N0200] screws: M4 through `cradle4.screws` x4 first bite into `housing2` 6 mm below the hole's face; `battery4` sits over 4 of 4 (72.65 mm out), so drive them before it goes on
+note[N0303] drops: `board1`, let go where it is modelled, does not stay: it moves 8 mm and comes to rest on `pad1.sheet` with its centre at (-153.1, -35.1, … [more: --detail N0303]
+note[N0110] gaps between parts: `garage_wall` touches `housing1` in 2 places: [x -197..-174, y 0, z 0..220], [x -24..-1, y 0, z 0..220]; `garage_wall` touches … [more: --detail N0110]
+note[N0700] heat (case even): not solved: the material `gap_pad` does not say its specific heat: add `specific_heat: 896 J/kg/K` to it
+note[N0700] heat (case hot_spot): not solved: the material `gap_pad` does not say its specific heat: add `specific_heat: 896 J/kg/K` to it
+note[N0701] airflow (case even): `housing1` encloses 1540 ml of air with 18 W in it, its air 51.3 °C (16.3 K over the room), 2.54 m³/h through it: 4.73 W … [more: --detail N0701]
+note[N0701] airflow (case even): `housing2` encloses 1540 ml of air with 18 W in it, its air 52.2 °C (17.2 K over the room), 2.37 m³/h through it: 4.98 W … [more: --detail N0701]
+note[N0701] airflow (case hot_spot): `housing1` encloses 1540 ml of air with 18 W in it, its air 51.3 °C (16.3 K over the room), 2.54 m³/h through it: 4.73 W … [more: --detail N0701]
+note[N0701] airflow (case hot_spot): `housing2` encloses 1540 ml of air with 18 W in it, its air 52.2 °C (17.2 K over the room), 2.37 m³/h through it: 4.98 W … [more: --detail N0701]
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case push_cradle: 0 loads, 3 supports
+  case push_housing: 0 loads, 3 supports
+  case pull_out: 1 load, 3 supports; the loads add up to 60 N toward -y
+problems
+error[E0641] `cradle2.chan.bottom`: `cradle2.chan` has no face `bottom`
+  --> design.weave:130:37
+   |  loadcase push_cradle { load 90 N on cradle[2].chan.bottom toward -z }
+   |                                      ^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: cradle2.chan.floor, cradle2.chan.side(+x), cradle2.chan.side(+y), cradle2.chan.side(-x), cradle2.chan.side(-y)
+error[E0640] a height is over flat faces, and these look every way
+  --> design.weave:131:72
+   |  loadcase push_housing { load 180 N on housing[1].cb_t toward -z height 45 mm }
+   |                                                                         ^^^^^
+   = fix: name the flat face it sits on, or is held by
+warning[W0580] spreader1.screws: 14x M3x10 pan, but `spreader1.screws` has 7 places
+  --> design.weave:115:1
+   = fix: make the count match the holes (or the holes match the count)
+warning[W0580] cradle1.screws: 16x M4x16 countersunk, but `cradle1.screws` has 4 places
+  --> design.weave:116:1
+   = fix: make the count match the holes (or the holes match the count)
+warning[W0580] housing1.wall_s: 8x 5x50 wood screw, but `housing1.wall_s` has 4 places
+  --> design.weave:117:1
+   = fix: make the count match the holes (or the holes match the count)
+warning[W0730] housing1.wall_s: the 5x50 wood screw at `housing1.wall_s` is too long: its point comes 20 mm out of the far side of `garage_wall`
+  --> design.weave:117:1
+   = fix: `hardware 5x25 wood screw x8 at housing1.wall_s "to studs or 8 mm wall plugs"` (not tried in time, so build it to check), or thicker wood there
+summarised: the full digest is 22425 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 4 warnings; 11 checks pass; 8 checks NOT RUN (`skip` under `checks` says why); first error[E0641] cradle2.chan.bottom; fix: its faces are: cradle2.chan.floor, cradle2.chan.side(+x), cradle2.chan.side(+y), cradle2.chan.side(-x), cradle2.chan.side(-y); all of them, with fixes, under `problems` above
+error[E0641] `cradle2.chan.bottom`: `cradle2.chan` has no face `bottom`
+  --> design.weave:130:37
+   |  loadcase push_cradle { load 90 N on cradle[2].chan.bottom toward -z }
+   |                                      ^^^^^^^^^^^^^^^^^^^^^
+--
+error[E0640] a height is over flat faces, and these look every way
+  --> design.weave:131:72
+   |  loadcase push_housing { load 180 N on housing[1].cb_t toward -z height 45 mm }
+   |                                                                         ^^^^^

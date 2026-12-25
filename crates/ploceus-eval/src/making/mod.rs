@@ -139,7 +139,8 @@ fn look(pm: &PartModel, b: &ploceus_kernel::Body, o: &Of) -> Seen {
         Some(Err(stop)) => r.takes += &format!("{}no flat pattern: {}", if r.takes.is_empty() { "" } else { ", " }, stop.why),
         _ => {}
     }
-    let flat = flat.map(|f| f.map_err(|e| e.why));
+    // (Not where the way its grain runs is said: the pattern lies along that.)
+    let flat = flat.map(|f| f.map(|f| if pm.grain.is_none() { f.squared() } else { f }).map_err(|e| e.why));
     if let Some(Ok(f)) = &flat {
         if o.made == Made::Sheet {
             r.takes = format!("{} mm sheet, {}", mm(f.t), if f.folds.is_empty() { "no bends".into() } else { plural(f.folds.len(), "bend") });

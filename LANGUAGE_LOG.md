@@ -117,8 +117,22 @@ Status: **done** = built, tried and working · **planned** = not written yet
 | A unit after a bracket, anywhere (round 22) | `box(60, 40, h: (n * 2) mm)`, `fillet (leg) mm`, `check mass(a) <= (n * 100) g`, `<= (80 - drop) degC` | A unit had to stand right behind a number, so a param had to be written `x * 1 mm`, which does not work for a temperature. Worked on load lines since round 18. Asked for by four of 14 agents | done |
 | A bought hinge that turns (round 22) | `std.hinge_pin_leaf("50x50")` and `std.hinge_leaf("50x50")`: the two leaves as two catalogue parts, each on its own board; the joint turns about the drawn pin | The catalogue's hinge is one piece, open flat, so every folding design drew its leaves by hand. Asked for in rounds 19 to 22. Two catalogue entries, no new syntax | done |
 | Params in two more places (round 26) | `tolerance width(gauge) tol` with `param tol = 0.02`; `for i, d in [d_open, 20]: label[i] = cut text("{d}", …)` | Only a written number was taken in the first, and the text said `d` was unknown in the second | done |
+| A weight that is worked out (round 27) | `part pack reference weighs (cells * 45) g { … }`, `weighs m`, `weighs m * 2` | `weighs` took a written number only, so the weight of a pack of cells was worked out by hand and did not follow the param. Asked for since round 22 | done |
+| A fine thread as one word (round 28) | `thread(M20x1.5, l: 20)`, `cut thread(M20x1.5, depth: 12)` | It had to be `thread(d: 20, pitch: 1.5)`; `M20x1.5` is how it is written on a drawing | done |
+| Two mirrors in a row (round 28) | `mirror x mirror y`, the same as `mirror [x, y]`: four of them | The second took the place of the first without a word, so two of four were missing | done |
+| Joints on one line of a `for` (round 28) | `for i in 1..2 { arm[i] slide +z range [0, 5]; lid[i] slide +z range [0, 10] }` | The copies ran into each other: "`arm2` is not a clause". Three of 14 agents lost a build to it | done |
 
 ## Existing lines that now mean something else
+
+Since round 27:
+
+- **An outline swept along a `helix`** stays pointing away from the axis, as the guide always said. It rolled over as it climbed, so an auger's flight or a rib round a drum came out twisted. Round wire (springs) is as it was.
+- **`keeps_shape` with heat in load cases** looks at each of them and answers for the hottest. It looked only at heat outside of any case, and passed.
+- **The flat size of a sheet part that stands askew** is that of the smallest rectangle it is cut from. The same leg turned by 120 degrees was 123 × 81 mm where it is 134 × 20. A part with a `grain:` is left as it lies.
+- **A drawn thread in its own tapped hole** no longer collides with it (W0520, W0570), also for threads of no standard size, and for a nut that slides while its screw turns.
+- **A nut or a bolt's head** is sized up against the part it lies on also where the hole is much larger than the bolt: an M12 nut on a 14 mm hole was measured against the wrong part.
+- **`cut hole(…) through`** that runs on into another wall of the same part and leaves an open notch there is a warning (W0537).
+- **`body.side(+x)` where two faces look that way** names them with their numbers instead of saying that there is none.
 
 Since round 25:
 

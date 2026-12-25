@@ -710,12 +710,26 @@ impl Parser {
                 // `part tv reference weighs 9 kg`: what the real one weighs. (Kept in grams.)
                 self.eat_sym(":");
                 let at = self.span();
+                // `weighs pack`, `weighs (n * 45) g`: a value of the design, worked out with them.
+                if !(matches!(self.peek(), Tok::Num(..)) && matches!(self.peek2(), Tok::Sym("{") | Tok::Ident(_))) && !matches!(self.peek(), Tok::Sym("{")) {
+                    let value = self.expr()?;
+                    if let Tok::Ident(u) = self.peek().clone()
+                        && crate::units::is_unit(&u)
+                    {
+                        return Err(Diag::error("E0108", format!("`{u}` stands behind a name here"), self.span()).fix(format!("a unit goes behind a number or a bracket: `weighs (…) {u}`, or `param m = 9 kg` and `weighs m`")));
+                    }
+                    let hidden = format!("weighs of {}", name.name);
+                    let span = value.span;
+                    self.lets.push(Item::Let { name: Ident { name: hidden, span }, value, span });
+                    modifiers.push((key, Some(Ident { name: "=".into(), span })));
+                    continue;
+                }
                 let grams = match self.peek() {
                     Tok::Num(x, Some(u)) => crate::units::quantity(*x, u).filter(|q| q.1 == crate::units::Dim::MASS && q.0 > 0.0).map(|q| q.0 * 1e6),
                     _ => None,
                 };
                 let Some(grams) = grams else {
-                    return Err(Diag::error("E0108", "`weighs` takes a weight written out as a number, not a param or a sum", at).fix(format!("`part {} reference weighs 9 kg {{` (g, kg, lb or oz)", name.name)));
+                    return Err(Diag::error("E0108", "`weighs` takes a weight with its unit", at).fix(format!("`part {} reference weighs 9 kg {{` (g, kg, lb or oz)", name.name)));
                 };
                 self.bump();
                 modifiers.push((key, Some(Ident { name: format!("{grams}"), span: at })));
@@ -1287,6 +1301,15 @@ impl Parser {
         }
         // `ratio lead / 360`: a number by that name.
         if kw == "ratio" || matches!(self.t.get(self.pos + 1).map(|t| &t.tok), Some(Tok::Sym("/" | "*" | "%"))) {
+            return true;
+        }
+        // `at joint`, with `let joint = [ … ]` in the file and nothing after it that it would take.
+        let ends = match self.t.get(self.pos + 1).map(|t| &t.tok) {
+            None | Some(Tok::Newline { .. } | Tok::Eof | Tok::Str(_) | Tok::Sym("}")) => true,
+            Some(Tok::Ident(n)) => CLAUSE_WORDS.contains(&n.as_str()),
+            _ => false,
+        };
+        if ends && self.t.windows(3).any(|p| matches!((&p[0].tok, &p[1].tok, &p[2].tok), (Tok::Ident(k), Tok::Ident(b), Tok::Sym("=")) if (k == "let" || k == "param") && *b == w)) {
             return true;
         }
         // These name a part, so a part of the file by that name is what is meant.

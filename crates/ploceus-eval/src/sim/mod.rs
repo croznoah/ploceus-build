@@ -1135,6 +1135,21 @@ fn with_fine(text: &str) -> Option<String> {
     None
 }
 
+/// Why the build's quick solve gave no answer, in a few words.
+fn short_of(e: &str) -> &'static str {
+    if e.contains("did not finish within its budget") {
+        "ran out of its time"
+    } else if e.contains("tetrahedra") {
+        "would need more elements than it may take"
+    } else if e.contains("did not converge") || e.contains("no usable result") {
+        "did not settle on its coarser mesh"
+    } else if e.contains("went on the other cases") {
+        "had no time left after the other checks"
+    } else {
+        "could not mesh it"
+    }
+}
+
 fn show_value(v: f64, d: Dim) -> String {
     if !v.is_finite() {
         return "unbounded".into();
@@ -1281,7 +1296,7 @@ fn decide(ev: &Ev, sim: &mut Sim, i: usize, case: &LoadCase, limit: Option<f64>,
     };
     let f = match f {
         Err(e) if !fine => match sim.patient(ev, i, case, probes, buckling).filter(|a| metric(a).is_some()) {
-            Some(a) => return Ok((a, format!("fine FEA: the quick one {}", if e.contains("did not finish within its budget") { "ran out of its time" } else { "could not answer" }))),
+            Some(a) => return Ok((a, format!("fine FEA: the quick one {}", short_of(&e)))),
             // It was tried and cannot answer either: say that, not to ask for it.
             None => Err(match sim.fea.get(&format!("{i} {} patient {buckling}", case.name)) {
                 Some(Err(why)) => why.clone(),

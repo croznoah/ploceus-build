@@ -1,0 +1,181 @@
+: mantle.side (spline); pieces 64; at (22.988, 0, 89.806)
+error[E0520] squid.hook_m: could not rebuild face mantle.side: open boundary at (22.988, 0, 89.806)
+  --> design.weave:23:3
+   |  hook_m = add loft(circle(d: arm_d), circle(d: arm_d), circle(d: tip_d), at: [0, 0.6, 1], along: path([0, 0, -5], [0, 0, mid_z], [0, -28, mid_z], [0, -reach, mid_z + rise], r: bend_r)) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): mantle.side (spline); pieces 64; at (22.988, 0, 89.806)
+   = may only come from `squid.head` failing: fix that first, then look at this again
+error[E0520] squid.tip_m: could not rebuild face mantle.side: open boundary at (22.988, 0, 89.806)
+  --> design.weave:24:3
+   |  tip_m  = add sphere(d: tip_d + 3) at {x: 0, y: -reach, z: mid_z + rise}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): mantle.side (spline); pieces 64; at (22.988, 0, 89.806)
+   = may only come from `squid.head` failing: fix that first, then look at this again
+error[E0520] squid.hook1: could not rebuild face mantle.side: open boundary at (22.988, 0, 89.806)
+  --> design.weave:26:5
+   |  hook[i] = add loft(circle(d: arm_d), circle(d: arm_d), circle(d: tip_d), at: [0, 0.7, 1], along: path([s*10, 0, -8], [s*spread, 0, -20], [s*spread, 0, side_z], [s*spread, -28, side_z], [s*spread, -reach, side_z + rise], r: bend_r)) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): mantle.side (spline); pieces 64; at (22.988, 0, 89.806)
+   = may only come from `squid.head` failing: fix that first, then look at this again
+error[E0520] squid.tip1: could not rebuild face mantle.side: open boundary at (22.988, 0, 89.806)
+  --> design.weave:27:5
+   |  tip[i]  = add sphere(d: tip_d + 3) at {x: s*spread, y: -reach, z: side_z + rise}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): mantle.side (spline); pieces 64; at (22.988, 0, 89.806)
+   = may only come from `squid.head` failing: fix that first, then look at this again
+error[E0520] squid.wave1: the path bends tighter near (-38.0, 0.0, -92.0) (radius 4.180 mm) than the outlines reach from it (7.000 mm): the loft would run into itself
+  --> design.weave:29:5
+   |  wave[i] = add loft(circle(d: 14), circle(d: 11), circle(d: 7), along: path([s*12, 0, -10], [s*27, 0, -45], [s*24, 0, -75], [s*38, 0, -92], [s*48, 0, -80], smooth: true)) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+   = may only come from `squid.head` failing: fix that first, then look at this again
+error[E0520] squid.wend1: could not rebuild face mantle.side: open boundary at (22.988, 0, 89.806)
+  --> design.weave:30:5
+   |  wend[i] = add sphere(d: 8) at {x: s*48, y: 0, z: -80}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): mantle.side (spline); pieces 64; at (22.988, 0, 89.806)
+   = may only come from `squid.head` failing: fix that first, then look at this again
+error[E0520] squid.curl1: the path bends tighter near (-86.0, 0.0, 28.0) (radius 5.958 mm) than the outlines reach from it (7.000 mm): the loft would run into itself
+  --> design.weave:31:5
+   |  curl[i] = add loft(circle(d: 14), circle(d: 11), circle(d: 7), along: path([s*14, 0, -4], [s*48, 0, 6], [s*74, 0, 10], [s*86, 0, 28], [s*72, 0, 38], smooth: true)) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+   = may only come from `squid.head` failing: fix that first, then look at this again
+error[E0520] squid.cend1: could not rebuild face mantle.side: open boundary at (22.988, 0, 89.806)
+  --> design.weave:32:5
+   |  cend[i] = add sphere(d: 8) at {x: s*72, y: 0, z: 38}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): mantle.side (spline); pieces 64; at (22.988, 0, 89.806)
+   = may only come from `squid.head` failing: fix that first, then look at this again
+error[E0520] squid.eye1: could not rebuild face mantle.side: open boundary at (22.988, 0, 89.806)
+  --> design.weave:33:5
+   |  eye[i]  = add cylinder(d: 23, h: 21) along -y at {x: s*17, y: 0, z: 2}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): mantle.side (spline); pieces 67; at (22.988, 0, 89.806)
+   = downstream: skipped `squid.lid1`, `squid.screw1`; everything else was built, so fixing this line is the whole fix for them
+   = may only come from `squid.head` failing: fix that first, then look at this again
+error[E0520] squid.back: could not rebuild face mantle.side: open boundary at (22.988, 0, 89.806)
+  --> design.weave:37:3
+   |  back  = cut box(260, 60, h: 320) at {x: 0, y: 30, z: -150}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: subtract, build-subfaces (rebuild-face): mantle.side (spline); pieces 67; at (22.988, 0, 89.806)
+   = may only come from `squid.head` failing: fix that first, then look at this again
+error[E0520] squid.flat: could not rebuild face mantle.side: open boundary at (22.988, 0, 89.806)
+  --> design.weave:38:3
+   |  flat  = cut cylinder(d: 12, h: 30) along -y at {x: 0, y: -15, z: 92}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: subtract, build-subfaces (rebuild-face): mantle.side (spline); pieces 67; at (22.988, 0, 89.806)
+   = downstream: skipped `squid.screw_t`; everything else was built, so fixing this line is the whole fix for them
+   = may only come from `squid.head` failing: fix that first, then look at this again
+warning[W0598] squid.fins: `squid` has a sliver after `fins`: mantle.side and fins.bottom meet almost tangentially or almost line up: the edge between them, near (9.84, 0, 116.04), is only 1.4e-5 mm long (and 14 more like it)
+  --> design.weave:19:3
+   = fix: two faces nearly line up or graze each other there: give them the same value so they meet exactly, or move one 0.05 mm or more so they clearly cross or clearly miss
+   = may only come from `squid.head` failing: fix that first, then look at this again
+summarised: the full digest is 14663 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 12 errors, 1 warning; 3 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0520] squid.head; fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again; all of them, with fixes, under `problems` above
+squid_coat_hook: Wall squid whose three thick arms are coat hooks; the eyes hide two of the three wall screws
+built in 724 ms, 1 part, 12 errors, 1 warning; 3 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0520] squid.head: could not rebuild face mantle.side: open boundary at (22.988, 0, 89.806)
+  --> design.weave:20:3
+   |  head   = add ellipsoid(56, 36, h: 50) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): mantle.side (spline); pieces 64; at (22.988, 0, 89.806)
+error[E0520] squid.hook_m: could not rebuild face mantle.side: open boundary at (22.988, 0, 89.806)
+  --> design.weave:23:3
+   |  hook_m = add loft(circle(d: arm_d), circle(d: arm_d), circle(d: tip_d), at: [0, 0.6, 1], along: path([0, 0, -5], [0, 0, mid_z], [0, -28, mid_z], [0, -reach, mid_z + rise], r: bend_r)) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): mantle.side (spline); pieces 64; at (22.988, 0, 89.806)
+   = may only come from `squid.head` failing: fix that first, then look at this again
+error[E0520] squid.tip_m: could not rebuild face mantle.side: open boundary at (22.988, 0, 89.806)
+  --> design.weave:24:3
+   |  tip_m  = add sphere(d: tip_d + 3) at {x: 0, y: -reach, z: mid_z + rise}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): mantle.side (spline); pieces 64; at (22.988, 0, 89.806)
+   = may only come from `squid.head` failing: fix that first, then look at this again
+error[E0520] squid.hook1: could not rebuild face mantle.side: open boundary at (22.988, 0, 89.806)
+  --> design.weave:26:5
+   |  hook[i] = add loft(circle(d: arm_d), circle(d: arm_d), circle(d: tip_d), at: [0, 0.7, 1], along: path([s*10, 0, -8], [s*spread, 0, -20], [s*spread, 0, side_z], [s*spread, -28, side_z], [s*spread, -reach, side_z + rise], r: bend_r)) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): mantle.side (spline); pieces 64; at (22.988, 0, 89.806)
+   = may only come from `squid.head` failing: fix that first, then look at this again
+error[E0520] squid.tip1: could not rebuild face mantle.side: open boundary at (22.988, 0, 89.806)
+  --> design.weave:27:5
+   |  tip[i]  = add sphere(d: tip_d + 3) at {x: s*spread, y: -reach, z: side_z + rise}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): mantle.side (spline); pieces 64; at (22.988, 0, 89.806)
+   = may only come from `squid.head` failing: fix that first, then look at this again
+error[E0520] squid.wave1: the path bends tighter near (-38.0, 0.0, -92.0) (radius 4.180 mm) than the outlines reach from it (7.000 mm): the loft would run into itself
+  --> design.weave:29:5
+   |  wave[i] = add loft(circle(d: 14), circle(d: 11), circle(d: 7), along: path([s*12, 0, -10], [s*27, 0, -45], [s*24, 0, -75], [s*38, 0, -92], [s*48, 0, -80], smooth: true)) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+   = may only come from `squid.head` failing: fix that first, then look at this again
+error[E0520] squid.wend1: could not rebuild face mantle.side: open boundary at (22.988, 0, 89.806)
+  --> design.weave:30:5
+   |  wend[i] = add sphere(d: 8) at {x: s*48, y: 0, z: -80}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): mantle.side (spline); pieces 64; at (22.988, 0, 89.806)
+   = may only come from `squid.head` failing: fix that first, then look at this again
+error[E0520] squid.curl1: the path bends tighter near (-86.0, 0.0, 28.0) (radius 5.958 mm) than the outlines reach from it (7.000 mm): the loft would run into itself
+  --> design.weave:31:5
+   |  curl[i] = add loft(circle(d: 14), circle(d: 11), circle(d: 7), along: path([s*14, 0, -4], [s*48, 0, 6], [s*74, 0, 10], [s*86, 0, 28], [s*72, 0, 38], smooth: true)) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+   = may only come from `squid.head` failing: fix that first, then look at this again
+error[E0520] squid.cend1: could not rebuild face mantle.side: open boundary at (22.988, 0, 89.806)
+  --> design.weave:32:5
+   |  cend[i] = add sphere(d: 8) at {x: s*72, y: 0, z: 38}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): mantle.side (spline); pieces 64; at (22.988, 0, 89.806)
+   = may only come from `squid.head` failing: fix that first, then look at this again
+error[E0520] squid.eye1: could not rebuild face mantle.side: open boundary at (22.988, 0, 89.806)
+  --> design.weave:33:5
+   |  eye[i]  = add cylinder(d: 23, h: 21) along -y at {x: s*17, y: 0, z: 2}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): mantle.side (spline); pieces 67; at (22.988, 0, 89.806)
+   = downstream: skipped `squid.lid1`, `squid.screw1`; everything else was built, so fixing this line is the whole fix for them
+   = may only come from `squid.head` failing: fix that first, then look at this again
+error[E0520] squid.back: could not rebuild face mantle.side: open boundary at (22.988, 0, 89.806)
+  --> design.weave:37:3
+   |  back  = cut box(260, 60, h: 320) at {x: 0, y: 30, z: -150}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: subtract, build-subfaces (rebuild-face): mantle.side (spline); pieces 67; at (22.988, 0, 89.806)
+   = may only come from `squid.head` failing: fix that first, then look at this again
+error[E0520] squid.flat: could not rebuild face mantle.side: open boundary at (22.988, 0, 89.806)
+  --> design.weave:38:3
+   |  flat  = cut cylinder(d: 12, h: 30) along -y at {x: 0, y: -15, z: 92}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: subtract, build-subfaces (rebuild-face): mantle.side (spline); pieces 67; at (22.988, 0, 89.806)
+   = downstream: skipped `squid.screw_t`; everything else was built, so fixing this line is the whole fix for them
+   = may only come from `squid.head` failing: fix that first, then look at this again
+warning[W0598] squid.fins: `squid` has a sliver after `fins`: mantle.side and fins.bottom meet almost tangentially or almost line up: the edge between them, near (9.84, 0, 116.04), is only 1.4e-5 mm long (and 14 more like it)
+Form (advisory) squid: 176.3 cm³ solid, 36.8% of axis-aligned box, volume centroid 42% up, largest planar face 2692 mm². Approx. silhouette fill front/right/top 71/80/56%. Outline (the silhouette's shape): front fills 91% of its hull, 0.88 wide per tall, 2 notches (left 4% of the hull, 20% deep; right 4% of the hull, 20% deep), 0 holes; right fills 98% of its hull, 0.37 wide per tall, no notches, 0 holes; top fills 84% of its hull, 2.36 wide per tall, 4 notches (left 4% of the hull, 25% deep; right 4% of the hull, 25% deep; bottom-left 4% of the hull, 26% deep; bottom-right 4% of the hull, 26% deep), 0 holes.
+wrote a.png (4 views, drawn on the CPU in 47 ms)
+Chipboard screw, countersunk 4.5
+  size:      diameter 4.5, core 2.7, neck 3.2, thread p 2, head d 8.9, head h 2.8, length 30 mm
+  source:    ETA-11/0190 of 23 July 2018 (Wuerth self-tapping screws), annex 9 drawings, carbon steel; https://www.dibt.de/pdf_storage/2018/ETA-11!0190(8.06.03-125!17)e.pdf
+  buy it:    hardware 4.5x30 wood screw x1 at part.hole
+  model it:  part it reference { head = std.wood_screw("4.5") }
+  it fills:  x -4.45..4.45, y -4.45..4.45, z -30..0, standing on the origin as it comes (`along` says where its +z goes)
+  features:  head (z -0.28..0), taper (z -2.8..-0.28), cross (z -1.4..0), cross2 (z -1.4..0), shank (z -13.02..-2.8), thread (z -25.5..-10.5), point (z -30..-25.5)
+  sizes:     3, 3.5, 4, 4.5, 5, 6

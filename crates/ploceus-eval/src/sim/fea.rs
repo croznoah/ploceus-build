@@ -1096,6 +1096,16 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
             Some(a) if r.singular_peak || a.value < r.max_von_mises.value * 0.999 => (a.value, pv(a.at), Some((r.max_von_mises.value, pv(r.max_von_mises.at)))),
             _ => (r.max_von_mises.value, pv(r.max_von_mises.at), None),
         };
+        // A mesh with an element squeezed flat gives no stress at all: that is no result, not a
+        // part that breaks.
+        if !vm.is_finite() || !r.max_displacement.value.is_finite() {
+            let face = face_at(pm, body, &mesh, [vm_at.x, vm_at.y, vm_at.z]).map(|f| format!(" at `{f}`")).unwrap_or_default();
+            return Err(Failed::Msg(format!(
+                "FEA of `{}` has no usable result: its mesh came out with an element squeezed flat{face} (faces that meet at a very shallow angle, or nearly touch); move or blend one of them a little{}",
+                pm.name,
+                if eff.fine { "" } else { ", or ask for `fine: true` on the check" }
+            )));
+        }
         // A peak under a point load is its own case: not an edge to round, a load to spread.
         let mut load_note = None;
         if let Some(name) = &r.peak_under_point_load {

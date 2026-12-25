@@ -1,0 +1,187 @@
+design desk_fan "Quiet tilting desk fan: 140 mm PC fan in a ducted head, USB PD board in the base"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+// Bought parts (measure yours)
+param fan_w = 140 in 138..141
+param fan_t = 25 in 20..32 "fan thickness"
+param fan_pitch = 124.5 in 120..126 "screw hole spacing"
+param pd_l = 38 in 30..45 "PD board: USB-C on one short end"
+param pd_w = 22 in 16..26
+param pd_h = 5 in 4..8 "board and parts together"
+// Housing
+param wall = 3 in 2.4..4
+param gap_fan = 1.5 in 1..2.5 "round the fan, so it never touches the shell"
+param quiet = 8 in 5..15 "free air between blades and each grille"
+param pad = 1.5 in 1..3 "TPU between fan and housing"
+param up = 40 in 20..45 "tilt up, degrees"
+param down = 15 in 5..20 "tilt down, degrees"
+param base_d = 120 in 110..160
+param base_h = 17 in 17..24
+
+let grid_t = 3
+let bar = 2                                  // grille ring width
+let hub_r = 22
+let duct_r = fan_w/2 - 1
+let gapw = (duct_r - hub_r - 4*bar)/5        // finger gap between rings
+let in_w = fan_w + 2*gap_fan
+let out_w = in_w + 2*wall
+let yf = fan_t/2                             // fan faces at y = -yf (blows out), +yf
+let yb = yf + pad + quiet                    // inner faces of the grilles
+let ye = yb + grid_t                         // outer faces
+let zc = base_h + sqrt(out_w*out_w/4 + ye*ye) + 4       // tilt axis
+let c = fan_pitch/2
+let pts = [[-c, zc - c], [c, zc - c], [-c, zc + c], [c, zc + c]]
+let boss_h = 5
+let bx = out_w/2 + boss_h                    // outside of the tilt bosses
+let ax = bx + 1                              // inside of the arms
+let arm_t = 9
+let bay_h = 13.5                             // ceiling over the board
+let base_w = 2*(ax + arm_t)
+// tilt stops: pins on the head that meet the neck of the arm
+let neck = 9
+let pin_r = 3
+let stop_r = 20.6
+let meet = asin((neck + pin_r)/stop_r)
+// board
+let by = base_d/2 - 3 - pd_l/2               // middle of the board
+let bz = 5.2                                 // its underside
+let b0 = by - pd_l/2                         // its front end
+let cover_t = 2.4
+let cover_pts = [[-16, 2], [-16, 50], [38, 2], [38, 50]]
+let feet = [[-74, -46], [74, -46], [-74, 46], [74, 46]]
+
+component spokes(h) {
+  hub = cylinder(r: hub_r, h: h)
+  for i in 0..7: s[i] = add stroke([hub_r - 6, 0], [hub_r + 20, 9], [duct_r + 1.5, 0], w: 2.4, r: 40, h: h) at {x: 0, y: 0, z: 0} spin 45*i
+}
+
+// a small board with copper on both sides spreads heat
+material copper_board from g10 { conductivity: 10 W/m/K }
+
+part fan reference {
+  frame  = rounded_box(fan_w, fan_w, h: fan_t, r: 6) at {x: 0, y: yf, z: zc} along -y
+  duct   = cut cylinder(d: fan_w - 5, h: fan_t) at {x: 0, y: yf, z: zc} along -y
+  hub    = add cylinder(d: 48, h: fan_t - 2) at {x: 0, y: yf - 2, z: zc} along -y
+  struts = add box(x: fan_w - 3, y: 3, z: 4) at {x: 0, y: -yf + 3, z: zc} along -y
+  holes  = cut hole(d: 4.3) on frame.top at pts through
+}
+
+part pd_board reference material copper_board {
+  pcb  = box(pd_w, pd_l, h: 1.6) at {x: 0, y: by, z: bz}
+  usbc = add box(x: 9, y: 7.4, z: pd_h - 1.6) on pcb.top at {x: 0, y: by + pd_l/2 - 3.7}
+  usb  = cut port(8.4, 2.6) on usbc.side(+y)
+}
+
+part shell material PETG print: -y color "#e9e4da" {
+  body   = rounded_box(out_w, out_w, h: ye + yb, r: 12) at {x: 0, y: -ye, z: zc} along +y
+  soft   = chamfer body.bottom.edges 2
+  bay    = cut rounded_box(in_w, in_w, h: yb + yf + pad, r: 7) at {x: 0, y: yb, z: zc} along -y
+  duct   = cut cylinder(r: duct_r, h: quiet + 1) at {x: 0, y: -yb, z: zc} along +y
+  for i in 0..4: ring[i] = cut tube(od: 2*(hub_r + i*(gapw + bar) + gapw), id: 2*(hub_r + i*(gapw + bar)), h: grid_t + 2) at {x: 0, y: -ye - 1, z: zc} along +y
+  spoke  = add spokes(h: grid_t) at {x: 0, y: -ye, z: zc} along +y
+  taps   = cut hole(M3 tap, depth: 9.5) at [for p in pts: {x: p[1], y: -yf - pad, z: p[2]}] along -y
+  boss_r = add cone(d1: 38, d2: 28, h: boss_h) at {x: out_w/2, y: 0, z: zc} along +x
+  boss_l = add cone(d1: 38, d2: 28, h: boss_h) at {x: -out_w/2, y: 0, z: zc} along -x
+  for i, s in [-1, 1] {
+    for j, a in [up + meet, -down - meet] {
+      root[i][j] = add cone(d1: 16, d2: 6, h: boss_h) at {x: s*out_w/2, y: stop_r*sin(a), z: zc - stop_r*cos(a)} along [s, 0, 0]
+      stop[i][j] = add cylinder(r: pin_r, h: boss_h + 4) at {x: s*out_w/2, y: stop_r*sin(a), z: zc - stop_r*cos(a)} along [s, 0, 0]
+    }
+  }
+  trim_r = cut box(x: 20, y: 20, z: 60) at {x: out_w/2 + 10, y: yb, z: zc} along +y
+  trim_l = cut box(x: 20, y: 20, z: 60) at {x: -out_w/2 - 10, y: yb, z: zc} along +y
+  axle   = cut hole(M5 clearance, depth: out_w + 40) at {x: -out_w/2 - 20, y: 0, z: zc} along +x
+  nut_r  = cut hex(M5 lock nut, depth: 5.6) at {x: in_w/2, y: 0, z: zc} along +x spin 30
+  nut_l  = cut hex(M5 lock nut, depth: 5.6) at {x: -in_w/2, y: 0, z: zc} along -x spin 30
+  groove = cut box(x: 8, y: yb + yf + pad, z: 3) at {x: 45, y: -yf - pad, z: zc - in_w/2} along +y
+  exit   = cut box(x: 8, y: quiet, z: 3*wall) at {x: 45, y: yb - quiet, z: zc - out_w/2} along +y
+}
+
+part guard material PETG print: +y color "#e9e4da" {
+  plate = rounded_box(out_w, out_w, h: grid_t, r: 12) at {x: 0, y: yb, z: zc} along +y
+  soft  = chamfer plate.top.edges 1.2
+  for i in 0..4: ring[i] = cut tube(od: 2*(hub_r + i*(gapw + bar) + gapw), id: 2*(hub_r + i*(gapw + bar)), h: grid_t + 2) at {x: 0, y: yb - 1, z: zc} along +y
+  spoke = add spokes(h: grid_t) at {x: 0, y: yb, z: zc} along +y
+  posts = add cylinder(d: 11, h: quiet) on plate.bottom at pts
+  screw = cut hole(d: 3.4, cbore: 6.5, cbore_depth: 3) on plate.top at pts through
+}
+
+part gasket soft material TPU print: -y color "#333333" {
+  body  = rounded_box(in_w - 1, in_w - 1, h: pad, r: 6) at {x: 0, y: -yf - pad, z: zc} along +y
+  bore  = cut cylinder(r: duct_r, h: pad) at {x: 0, y: -yf - pad, z: zc} along +y
+  holes = cut hole(d: 3.6) on body.top at pts through
+}
+for i, p in pts {
+  part washer[i] soft material TPU print: -y color "#333333" {
+    body = tube(od: 11, id: 3.6, h: pad) at {x: p[1], y: yf, z: p[2]} along +y
+  }
+}
+for i, s in [-1, 1] {
+  part grip[i] soft material TPU print: +x color "#333333" {
+    body = tube(od: 27, id: 5.6, h: 1) at {x: s*bx, y: 0, z: zc} along [s, 0, 0]
+  }
+}
+
+part base material PETG color "#4a5a55" {
+  slab   = rounded_box(base_w, base_d, h: base_h, r: 20)
+  soft   = chamfer slab.top.edges 1.5
+  for i, s in [-1, 1] {
+    arm[i] = add polygon([-34, base_h - 3], [-34, base_h], spline([-15, base_h + 22]), [-neck, zc - 25], [-neck, zc], [neck, zc], [neck, zc - 25], spline([15, base_h + 22]), [34, base_h], [34, base_h - 3], h: arm_t) at {x: if s > 0 then ax else -ax - arm_t, y: 0, z: 0} along +x
+    eye[i] = add cylinder(d: 28, h: arm_t) at {x: s*ax, y: 0, z: zc} along [s, 0, 0]
+    bolt[i] = cut hole(d: 5.5, cbore: 9.5, cbore_depth: 2.5, depth: arm_t) at {x: s*(ax + arm_t), y: 0, z: zc} along [-s, 0, 0]
+  }
+  recess = cut rounded_box(64.6, 62.8, h: cover_t, r: 3) at {x: 11, y: 26.1, z: 0}
+  seat   = cut box(pd_w + 0.6, pd_l + 0.6, h: bz + 1.8) at {x: 0, y: by, z: 0}
+  over   = cut polygon([-pd_w/2 + 1.2, 0], [pd_w/2 - 1.2, 0], [pd_w/2 - 1.2, bay_h - 2.9], [pd_w/2 - 4.1, bay_h], [4.1 - pd_w/2, bay_h], [1.2 - pd_w/2, bay_h - 2.9], h: pd_l + 0.6) at {x: 0, y: by + pd_l/2 + 0.3, z: 0} along -y   // sloped shoulders print without support
+  front  = cut box(41, 14.5, h: bay_h) at {x: 10.5, y: b0 - 6.5, z: 0}
+  side   = cut box(15, 45, h: bay_h) at {x: 23.5, y: 27.7, z: 0}
+  cable  = cut slot(14, 9) on slab.top at {x: 23.5, y: 42} through 8
+  pads   = cut hole(d: 13.2, depth: 1) on slab.bottom at feet
+  taps   = cut hole(M3 tap, depth: 9) at [for p in cover_pts: {x: p[1], y: p[2], z: cover_t}]
+  plug_room = cut fit(pd_board.usb)
+}
+
+part cover material PETG color "#4a5a55" {
+  plate = rounded_box(64, 62.2, h: cover_t, r: 2.7) at {x: 11, y: 26.1, z: 0}
+  rails = add box(3, pd_l - 6, h: bz - cover_t) on plate.top at {x: -pd_w/2 + 2, y: by}, {x: pd_w/2 - 2, y: by}
+  stop  = add box(pd_w - 2, 2.4, h: bz + 1.4 - cover_t) on plate.top at {x: 0, y: b0 - 1.5}
+  screw = cut hole(M3 countersunk) on plate.bottom at cover_pts through
+}
+
+assembly {
+  shell hinge -x at {x: 0, y: 0, z: zc} range [-down, up] "tilts, held by the friction washers"
+  guard with shell
+  fan with shell
+  gasket with shell
+  for i in 1..4 { washer[i] with shell }
+  for i in 1..2 { grip[i] with shell }
+}
+
+hardware M3x45 pan x4 at guard.screw "through the fan"
+hardware M3x10 countersunk x4 at cover.screw "cover"
+hardware M5x16 socket cap x1 at base.bolt1 nut: shell.nut_l "tilt bolt, M5 lock nut"
+hardware M5x16 socket cap x1 at base.bolt2 nut: shell.nut_r "tilt bolt, M5 lock nut"
+hardware SJ5312 rubber foot x4 "stuck under the corners"
+
+fixed base.slab.bottom
+loadcase push { load 30 N on base.eye1.top toward +y }
+loadcase side { load 30 N on base.eye2.top toward +x }
+check safety_factor(base, fine: true) >= 2
+check deflection(base, fine: true) <= 3 mm
+heat 0.7 W in pd_board
+ambient 30 degC
+check temperature(pd_board) <= 70 degC
+check keeps_shape(base)
+check plugs_in(pd_board.usb)
+check single_solid(shell)
+check single_solid(guard)
+check single_solid(base)
+check min_wall(shell) >= 1.4
+check min_wall(guard) >= 1.6
+check gapw <= 8
+check fits_bed(base)
+check fits_bed(shell)
+accept W0751 shell "3.5 mm ends of the four stop pins: a speck of support or a slight sag, hidden behind the arms"
+accept W0751 base "roof of the wiring bay: support comes out through the open underside"
+accept W0752 base "cover recess and board ledges: 2 to 6 mm of support, reached from the open underside"

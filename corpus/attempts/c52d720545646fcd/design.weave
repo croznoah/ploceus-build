@@ -1,0 +1,37 @@
+design dustpan_hook "Small one-screw wall hook for a dustpan with a 9 mm hole"
+mounted on wall
+
+param pan_hole = 9 in 7..14        // hole in the dustpan
+param peg = 6 in 4.5..8            // peg thickness and width
+param plate_w = 14 in 12..24
+param plate_h = 46 in 40..70
+param plate_t = 5 in 4..8
+param reach = 24 in 16..40         // wall to middle of the upturned tip
+param peg_z = 9 in 7..14
+param tip_z = 19 in 14..24
+param screw_z = 34 in 28..60
+
+let arm_x = -plate_w/2 + peg/2
+
+// Wall is the plane y = 0, the hook comes out toward -y.
+// Plate and peg share the flat side at -x, which lies on the print bed.
+part hook material PETG print: -x {
+  plate = box(plate_w, plate_t, h: plate_h) at {x: 0, y: -plate_t/2, z: 0}
+  soft = chamfer edges(plate.side(-y), [plate.top, plate.bottom, plate.side(+x)]) 0.8
+  // gentle bend, so a thick handle also threads over it
+  arm = add sweep(rect(peg, peg, r: 1.2), along: path([arm_x, -1, peg_z], [arm_x, -reach + 6, peg_z], [arm_x, -reach - 3, tip_z + 2], r: 12))
+  tip = chamfer arm.end.edges 1
+  root = fillet edges(plate.side(-y), arm) 2
+  screw = cut hole(d: 4.5, csk: 9) on plate.side(-y) at {x: 0, z: screw_z} through
+}
+
+hardware 4x30 wood screw x1 at hook.screw "wall screw, with a plug to suit the wall"
+fixed hook.screw
+rests hook.plate.side(+y)
+load 30 N on hook.arm toward -z
+check single_solid(hook)
+check min_wall(hook) >= 1.6
+check safety_factor(hook) >= 2
+check deflection(hook) <= 1 mm
+// peg corner to corner (its corners are rounded 1.2) must pass the hole
+check pan_hole - (sqrt(2)*(peg - 2.4) + 2.4) >= 1

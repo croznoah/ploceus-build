@@ -1,0 +1,85 @@
+scratch
+CHECKS & REQUIREMENTS
+  check single_solid(box, lid)
+  check stress(bracket) <= bracket.material.yield / 2   // needs `load`/`fixed` lines; the rest: `ploceus docs sims`
+  check min_wall(box, lid) >= 1.6                 // each part measured; the thinnest named
+  check fits_bed(box, lid, bed: size(220, 220, 250))
+  check gap(motor.shaft, bracket) >= 1.0          // supports part.feature selectors
+  check width(box.cavity) >= 40                   // also depth(), height(), top(), bottom(), volume()
+  check tip_angle(stand, with: phone) >= 10 deg
+  check visible(phone.body.side(-y)) >= 90
+  check plugs_in(phone.usb)
+  check moves(hook, load: 2 kg at hook.tip) <= 1 mm
+  check lands(die, in: tray, against: [tower, tray])
+  check mass(box) <= 80 g                         // in its material
+  check printable(box)                            // prints without support (`ploceus docs printing`)
+  check makeable(arm)                             // can be made the way it says (`ploceus docs materials`)
+  check material(PETG).softening - 10 K >= 60 degC
+  check assembles(pcb, box)                       // a way in: slides, drops, turns
+  check assembly_order()                          // parts and screws in order, driver access
+  check stackup(pcb, lid) >= 1.5                  // gap less tolerances (stackup_rss: statistical)
+  require wall >= 1.6 @user
+  accept W0752 platform.track "slot was asked for"   // keep a warning that cannot clear without breaking a requirement: an accepted note, not counted
+3:description: Custom 2D outlines in Ploceus - `polygon([x, y], ...)` with rounded corners, `stroke([x, y], ..., w: 5)` for a bent strip of one width (hooks, clips, S and U shapes), extruded into prisms or cut as pockets, side outlines (stands, wedges, ramps, brackets drawn from the side), and `revolve(...)` for turned parts (shafts, knobs, pulleys, grooves), and constrained sketches (`sketch name { … }`: points placed by lengths, angles, horizontal/vertical instead of computed coordinates). Load when no built-in shape fits, or for anything round in profile.
+23:## A line of one width: `stroke`
+25:`stroke(p1, p2, …, w: )` is the outline of a line `w` wide through the points, which are its middle. For hooks, clips, S and U shapes, bent-strip brackets and winding channels: give the middle line, not both sides.
+28:s_hook = stroke([14, 8], [14, 0], [-10, 0], [-10, 32], [16, 32], [16, 62], [-12, 62], [-12, 54], w: 6, r: 12, h: 10, round: true)
+33:- It goes wherever `polygon` does: `along -y` to draw it from the side, `cut stroke(…, w: 4, depth: 2) on lid.top` for a groove.
+Chipboard screw, countersunk 4
+  size:      diameter 4, core 2.5, neck 2.85, thread p 1.8, head d 8, head h 2.5, length 30 mm
+  source:    ETA-11/0190 of 23 July 2018 (Wuerth self-tapping screws), annex 9 drawings, carbon steel; https://www.dibt.de/pdf_storage/2018/ETA-11!0190(8.06.03-125!17)e.pdf
+  buy it:    hardware 4x30 wood screw x1 at part.hole
+  model it:  part it reference { head = std.wood_screw("4") }
+  it fills:  x -4..4, y -4..4, z -30..0, standing on the origin as it comes (`along` says where its +z goes)
+  features:  head (z -0.25..0), taper (z -2.5..-0.25), cross (z -1.25..0), cross2 (z -1.25..0), shank (z -12.75..-2.5), thread (z -26..-10.5), point (z -30..-26)
+  sizes:     3, 3.5, 4, 4.5, 5, 6
+dustpan_hook: Small one-screw wall hook for a dustpan with a 9 mm hole
+built in 431 ms, 1 part, 1 error, 1 warning; 4 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 hook.soft, W0524 hook.soft (each with its fix under `problems` at the end)
+
+part hook (PETG, printed): 14 x 27.5 x 46 mm (x -7..7, y -27..0.5, z 0..46), 4,106.3 mm³, 25 faces, 1 hole or loop through
+  plate  box 14x5x46 at …                                      +3,220 mm³  [x -7..7, y -5..0, z 0..46]
+  arm    stroke 3 points w6 h6 at … along +x                 +1,027.4 mm³  [x -7..-1, y -27..0.5, z 6..22]
+  root   fillet 2 on 4 edges (1 along `plate`, 3 along `arm`)       −13.9 mm³
+  screw  hole d4.5 csk d9 on plate.side(-y) at … through, screw heads on the -y side, screws pointing +y        −127.2 mm³  [x -4.5..4.5, y -5..0, z 29.5..38.5]
+  soft   chamfer                                           FAILED (see problems)
+
+checks
+  pass  single_solid(hook)  [C0101]
+  pass  min_wall(hook) >= 1.6  (min_wall(hook) is 4.752 mm, between `plate.side(-x)` and `screw.bore` near (-4.6, -0.9, 33.9))  [C0201]
+  pass  safety_factor(hook) >= 2  (safety_factor(hook) is 2.84 (against PETG yield 43.4 MPa in the peak's direction; peak 15.3 MPa at (-1, -6.6, 12), on `root.face`) in case main [FEA: 13,436 quadratic tets, 401 ms; it is held in part by something that only pushes (`rests`)]; assumes solid, as the … [more: --detail all]
+  pass  deflection(hook) <= 1 mm  (deflection(hook) is 0.342 mm at (-7, -26.8, 20.1) in case main [FEA: 13,436 quadratic tets, 401 ms; it is held in part by something that only pushes (`rests`)]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0301]
+note[N0111] sharp outside edges running into the rounds on `hook`: 7 (1 along x [x -5..7, y -5, z 46]; 1 along z [x -7, y -5, z 0..4]; 5 along y within [x -7..-1, y -17..0, z 6..46])
+note[N0604] print: `hook` lies on its -x side (`print: -x`): 27.5 x 46 x 14 mm, 333.5 mm² on the bed; needs no support; the load paths from `hook.screw`, `hook.plate.side(+y)` to `hook.arm` run along the layers (the strong way)
+note[N0602] material: `hook` PETG 5.2 g solid, about 5.2 g printed, 1.71 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `hook` case main, FEA: 13,436 quadratic tets, 401 ms: deflection 0.342 mm at (-7, -26.8, 20.1); stress 15.3 MPa at (-1, -6.6, 12); safety factor 2.84 against PETG yield 43.4 MPa in the peak's direction; pulls its layers apart at 2.79 MPa near (-2.8, -5.9, 12.3); note: stopped refining at 13436 tets (the next mesh, ~73499 tets, would pass the run's allowance of 16000 tets over all its meshes); … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 2 supports; the loads add up to 30 N toward -z
+    force 30 N over hook.arm (529.7 mm², 11 faces: `arm.side(1)`, `arm.round(2)`, `arm.side(2)`, `arm.round(3)`, `arm.round(4)`, …) toward -z on `hook`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side)
+    fixed hook.screw on `hook` (106.4 mm², 2 faces, facing -y)
+    rests on hook.plate.side(+y) on `hook` (608.2 mm², 1 face, facing +y)
+
+problems
+error[E0520] hook.soft: no outside edge could be rounded with a chamfer of 0.8
+  --> design.weave:21:3
+   |  soft = chamfer outside 0.8
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: try a smaller chamfer (smaller sizes tried (0.6, 0.4, 0.25) do not build either)
+warning[W0524] hook.soft: 4 outside edges left sharp (the longest 3.8 mm): 2 between root.face and root.face (the kernel could not round it), 7.6 mm long in all, near (-0.4, -5.6, 5.4); 1 between arm.round(6) and arm.top (no room: arm.top is only 0.13 mm wide), 1.8 mm long, near (-1, 0.4, 8.1); 1 between arm.round(1) and arm.top (no room: arm.top is only 0.13 mm wide), 1.8 mm long, near (-1, 0.4, 9.9)
+  --> design.weave:21:3
+   |  soft = chamfer outside 0.8
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a face under 0.5 mm wide is a sliver, left where a feature overhangs or almost lines up with another face (it sticks past a rounded corner, or sits a hair off flush): move that feature to line up exactly or to sit well inside, and the round fits; where there is no room the part is thinner than two chamfers: leave them sharp, use a smaller chamfer for the whole part, or make the wall thicker
+end: 1 error, 1 warning; 4 checks pass; first error[E0520] hook.soft; fix: try a smaller chamfer (smaller sizes tried (0.6, 0.4, 0.25) do not build either); all of them, with fixes, under `problems` above
+dustpan_hook: Small one-screw wall hook for a dustpan with a 9 mm hole
+built in 34 ms, 1 part, 1 error, 1 warning; 4 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0520] hook.soft: no outside edge could be rounded with a chamfer of 0.8
+  --> design.weave:21:3
+   |  soft = chamfer outside 0.8
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: try a smaller chamfer (smaller sizes tried (0.6, 0.4, 0.25) do not build either)
+warning[W0524] hook.soft: 4 outside edges left sharp (the longest 3.8 mm): 2 between root.face and root.face (the kernel could not round it), 7.6 mm long in all, near (-0.4, -5.6, 5.4); 1 between arm.round(6) and arm.top (no room: arm.top is only 0.13 mm wide), 1.8 mm long, near (-1, 0.4, 8.1); 1 between arm.round(1) and arm.top (no room: arm.top is only 0.13 mm wide), 1.8 mm long, near (-1, 0.4, 9.9)
+wrote o.png (4 views, drawn on the CPU in 31 ms)

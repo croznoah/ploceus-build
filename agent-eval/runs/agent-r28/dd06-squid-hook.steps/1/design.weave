@@ -1,0 +1,60 @@
+design squid_coat_hook "Wall squid whose three thick arms are coat hooks; the eyes hide two of the three wall screws"
+
+// Wall is the plane y = 0, the room is -y, z = 0 is the middle of the eyes.
+param arm_d   = 25.2 in 23..27      // hook arm thickness at the root
+param tip_d   = 13 in 11..15       // hook arm thickness at the tip
+param spread  = 66 in 60..75      // side hook distance from the middle
+param reach   = 51 in 48..56      // how far the hook tips stand off the wall
+param bend_r  = 22 in 20..23      // root bend: under 2.4 x arm radius it prints without support
+param pull    = 50 in 20..100     // N on each hook: a 2 kg coat and a tug
+
+let side_z = -62                  // height of the side hooks' low line
+let mid_z  = -86                  // the middle hook hangs lower, so coats stagger
+let knee   = 32                    // where the lip starts to rise
+let rise   = reach - knee           // 45 degree lip
+
+mounted on wall
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), infill: 30, walls: 6 }
+
+part squid material PETG print: +y color "#e8705a" {
+  mantle = loft(ellipse(54, 34), ellipse(64, 42), ellipse(56, 38), ellipse(32, 26), ellipse(9, 10), at: [0, 25, 55, 82, 100]) at {x: 0, y: 0, z: 13}
+  fins   = add polygon([0, 115], spline([22, 111], [50, 87], [44, 71]), [20, 55], [-20, 55], spline([-44, 71], [-50, 87], [-22, 111]), h: 9) along -y at {x: 0, y: 3, z: 0}
+  head   = add ellipsoid(56, 36, h: 50) at {x: 0, y: 0, z: 0}
+
+  // the three hooks
+  hook_m = add loft(circle(d: arm_d), circle(d: arm_d), circle(d: tip_d), at: [0, 0.6, 1], along: path([0, 0, -5], [0, 0, mid_z], [0, -knee, mid_z], [0, -reach, mid_z + rise], r: bend_r)) at {x: 0, y: 0.4, z: 0}
+  tip_m  = fillet hook_m.top.edges tip_d*0.4
+  for i, s in [-1, 1] {
+    hook[i] = add loft(circle(d: arm_d), circle(d: arm_d), circle(d: tip_d), at: [0, 0.7, 1], along: path([s*10, 0, -8], [s*spread, 0, -20], [s*spread, 0, side_z], [s*spread, -knee, side_z], [s*spread, -reach, side_z + rise], r: bend_r)) at {x: 0, y: 0.4, z: 0}
+    tip[i]  = fillet hook[i].top.edges tip_d*0.4
+    // the arms that only wave, flat on the wall
+    wave[i] = add loft(circle(d: 14), circle(d: 11), circle(d: 7), along: path([s*12, 0, -10], [s*31, 0, -40, 24], [s*22, 0, -78, 16], [s*36, 0, -100, 9], [s*52, 0, -84], r: 9)) at {x: 0, y: 0.4, z: 0}
+    wend[i] = add sphere(d: 8) at {x: s*52, y: 0.4, z: -84}
+    curl[i] = add loft(circle(d: 14), circle(d: 11), circle(d: 7), along: path([s*14, 0, -4], [s*42, 0, 14, 24], [s*88, 0, 6, 14], [s*92, 0, 38, 10], [s*68, 0, 36], r: 10)) at {x: 0, y: 0.4, z: 0}
+    cend[i] = add sphere(d: 8) at {x: s*68, y: 0.4, z: 36}
+    eye[i]  = add cylinder(d: 23, h: 21) along -y at {x: s*17, y: 0, z: 2}
+    lid[i]  = fillet eye[i].top.edges 3
+    screw[i] = cut hole(d: 4.8, csk: 10) on eye[i].top at {x: s*17, z: 2} through
+  }
+  back  = cut box(260, 60, h: 320) at {x: 0, y: 30, z: -150}
+  recess = cut cylinder(d: 12, h: 30) along -y at {x: 0, y: -12, z: 80}
+  screw_t = cut hole(d: 4.8, csk: 10) at {x: 0, y: -12, z: 80} along +y through
+}
+
+fixed squid.screw[1], squid.screw[2], squid.screw_t
+// The wall behind also props the arms; the sums leave it out, so only the screws hold: the harder case.
+
+loadcase jackets {
+  load pull N on squid.tip_m toward -z
+  load pull N on squid.tip[1] toward -z
+  load pull N on squid.tip[2] toward -z
+}
+loadcase grab { load 100 N on squid.tip[2] toward -z }   // someone hangs on to one side hook
+
+hardware 4.5x60 wood screw x3 at [squid.screw[1], squid.screw[2], squid.screw_t] "into studs or wall plugs"
+
+check single_solid(squid)
+check min_wall(squid) >= 2
+check fits_bed(squid, bed: size(220, 220, 250))
+check printable(squid)
+check safety_factor(squid) >= 2

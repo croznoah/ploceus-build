@@ -517,7 +517,30 @@ pub(crate) fn how_long(cx: &Cx, name: &str, args: &[ploceus_lang::ast::Arg]) -> 
 /// `keeps_shape(part, in: car, load: light, margin: 10)`: its hottest temperature (an
 /// environment preset plus its own heat, or the heat solve) against the glass transition or
 /// heat-deflection temperature for how it is loaded.
+///
+/// With heat only in load cases and none named, each is looked at and the worst is the answer.
 pub(crate) fn keeps_shape(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
+    let (case, c) = cx.climate(args)?;
+    let hot: Vec<&(String, Climate)> = cx.climates.iter().filter(|(_, k)| !(k.sources.is_empty() && k.held.is_empty())).collect();
+    if named(args, "case").is_some() || !(c.sources.is_empty() && c.held.is_empty()) || hot.is_empty() {
+        return shape_in(cx, args, &case, &c).map(|a| a.0);
+    }
+    let mut worst: Option<(Answer, f64, &str)> = None;
+    for (n, k) in hot {
+        let (a, t) = shape_in(cx, args, n, k)?;
+        if worst.as_ref().is_none_or(|w| t > w.1) {
+            worst = Some((a, t, n));
+        }
+    }
+    let (a, _, n) = worst.expect("a case with heat");
+    Ok(match a {
+        Answer::Verdict(pass, s) => Answer::Verdict(pass, format!("{s} (load case `{n}`, the hottest)")),
+        a => a,
+    })
+}
+
+/// `keeps_shape` in one case, and how hot the part gets there.
+fn shape_in(cx: &Cx, args: &[ploceus_lang::ast::Arg], case: &str, c: &Climate) -> Res<(Answer, f64)> {
     let first = positional(args).into_iter().next().ok_or("`keeps_shape` needs a part: `keeps_shape(holder, in: car)`")?;
     let i = cx.part_arg(first)?;
     let name = cx.ev.parts[i].name.clone();
@@ -536,13 +559,12 @@ pub(crate) fn keeps_shape(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answe
             _ => Load::Stress(cx.num(e, Dim::PRESSURE, "load").map_err(|_| "`load:` is none, light (a clip, a cup holder), heavy (a bracket carrying a motor) or a stress in MPa".to_string())?),
         },
     };
-    let (case, c) = cx.climate(args)?;
     // Its own heat: how far the heat solve puts it above the room.
     let mut tier = "tier: reduced (heat-deflection table)".to_string();
     let rise = if c.sources.is_empty() && c.held.is_empty() {
         0.0
     } else {
-        let run = run(cx, &case, &c);
+        let run = run(cx, case, c);
         let h = run.as_ref().as_ref().map_err(|e| e.clone())?;
         let (t, _, _) = h.part(i).ok_or_else(|| format!("`{name}` is not in the heat solve"))?;
         tier = format!("{tier}; own heat from the {}", h.tier().trim_start_matches("tier: "));
@@ -573,7 +595,7 @@ pub(crate) fn keeps_shape(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answe
                 let h = run.as_ref().as_ref().map_err(|e| e.clone())?;
                 let (t, _, _) = h.part(i).ok_or_else(|| format!("`{name}` is not in the heat solve"))?;
                 tier = format!("tier: reduced (heat-deflection table); temperature from the {} with the room at {} °C", h.tier().trim_start_matches("tier: "), trim(env.temp_c));
-                softening::check(&name, &m, t, &format!("{} with {}", env.what, heat_list(&c)), load, margin)
+                softening::check(&name, &m, t, &format!("{} with {}", env.what, heat_list(c)), load, margin)
             }
         }
         None => {
@@ -584,8 +606,7 @@ pub(crate) fn keeps_shape(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answe
     };
     let pass = chk.verdict == softening::Verdict::Pass;
     let assumed = if guessed { format!("; assumes `{name}` is PLA (no material given)") } else { String::new() };
-    let _ = case;
-    Ok(Answer::Verdict(pass, format!("{} [{tier}{assumed}]", chk.message)))
+    Ok((Answer::Verdict(pass, format!("{} [{tier}{assumed}]", chk.message)), chk.temp_c))
 }
 
 /// The `heat:` facts: each case's solve, once there is heat.

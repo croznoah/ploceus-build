@@ -726,9 +726,28 @@ pub fn find<'a>(words: &[String], own: &'a [Entry]) -> Result<Item<'a>, Miss> {
         }
     }
     Err(match best {
-        Some((_, Err(e))) => Miss::Size(e.title.clone(), e.sizes.clone()),
+        Some((_, Err(e))) => Miss::Size(e.title.clone(), closest(&all, &e.sizes)),
         _ => Miss::Kind(near(&all, own)),
     })
+}
+
+/// The sizes of an entry, nearest first to the one asked for (`2.5x25` of the springs: those of
+/// 2.5 wire, then by how wide); as they are when there are few, or nothing to go by.
+fn closest(all: &[String], sizes: &[String]) -> Vec<String> {
+    use ploceus_geom::math::Math;
+    let numbers = |s: &str| -> Vec<f64> { s.split(|c: char| !c.is_ascii_digit() && c != '.').filter_map(|n| n.parse().ok()).filter(|n| *n > 0.0).collect() };
+    let want = all.iter().filter(|w| w.contains('x') || sizes.iter().any(|s| s.starts_with(w.as_str()))).map(|w| numbers(w)).max_by_key(Vec::len).unwrap_or_default();
+    if sizes.len() <= 24 || want.is_empty() {
+        return sizes.to_vec();
+    }
+    // (The first number says what it is, and counts most.)
+    let far = |s: &str| -> f64 {
+        let has = numbers(s);
+        want.iter().enumerate().map(|(k, w)| has.get(k).map_or(3.0, |h| (h / w).dln().abs()) / (k + 1) as f64 * if k == 0 { 4.0 } else { 1.0 }).sum()
+    };
+    let mut near: Vec<(f64, &String)> = sizes.iter().map(|s| (far(s), s)).collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    near.into_iter().map(|n| n.1.clone()).collect()
 }
 
 /// Entries whose words are close to these, to suggest: at most three, as they are written.
@@ -761,7 +780,7 @@ pub(crate) fn unknown(what: &str, miss: &Miss, span: ploceus_lang::diag::Span) -
         Miss::Size(title, sizes) => {
             let shown = sizes.iter().take(24).cloned().collect::<Vec<_>>().join(", ");
             Diag::warning("W0587", format!("`{what}` is not a size the catalogue has of {}, so nothing about it was checked", title.to_lowercase()), span)
-                .fix(if sizes.is_empty() { "give its size, like `6x3 magnet`".to_string() } else { format!("its sizes are: {shown}{}", if sizes.len() > 24 { ", …" } else { "" }) })
+                .fix(if sizes.is_empty() { "give its size, like `6x3 magnet`".to_string() } else { format!("{}: {shown}{}", if sizes.len() > 24 { "its nearest sizes are" } else { "its sizes are" }, if sizes.len() > 24 { ", …" } else { "" }) })
         }
     }
 }

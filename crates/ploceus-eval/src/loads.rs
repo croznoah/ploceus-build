@@ -544,6 +544,12 @@ impl Resolver<'_> {
                     format!("a round side is one face: write `{part}.{}.side`, and for a load the way it pushes, `load … on {part}.{}.side toward {into}`", sel.feature, sel.feature)
                 }
                 _ if let Some(j) = &joined => format!("name the face it is part of, `{j}`, and the stretch meant with `within`"),
+                // A cut's closed end is its `floor` when it goes in from a face, and its `opening`
+                // when it is drawn from its open end up (a groove in an underside, by coordinates).
+                (Some(r), false) if r.iter().any(|r| matches!(r.as_str(), "top" | "bottom" | "floor" | "opening")) && present.iter().filter(|p| matches!(p.as_str(), "floor" | "opening")).count() == 1 => {
+                    let end = present.iter().find(|p| matches!(p.as_str(), "floor" | "opening")).expect("one of them");
+                    format!("did you mean `{part}.{}.{end}`? That is the cut's closed end; its other faces: {}", sel.feature, present.iter().filter(|p| *p != end).cloned().collect::<Vec<_>>().join(", "))
+                }
                 _ if let Some(r) = &leaning => format!("did you mean `{part}.{}.{r}`? It is the one nearest to facing that way", sel.feature),
                 (_, true) => "name a face that is still there (the digest lists each feature)".to_string(),
                 (Some(r), false) => match r.first().and_then(|r| suggest(r, present.iter().map(String::as_str))) {

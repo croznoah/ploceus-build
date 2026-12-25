@@ -1,0 +1,51 @@
+design trailer_light_bracket "Bent steel bracket for a round 122 mm trailer light"
+
+// x: out from the frame face (x = 0), y: forward (the light looks to -y), z: up
+param reach = 90 mm in 80..120        // frame face to bracket tip
+param t = 4 mm in 3..6                // sheet
+param bolt_pitch = 45 mm              // the M6 pairs: light and frame
+param light_d = 122 mm
+param light_kg = 0.6                  // assumed: weigh yours
+param light_deep = 45 mm              // assumed
+let tall = 80
+let flange = 48
+let ri = 1.5*t                        // inside bend radius, S235
+let light_x = reach - 17              // light's middle: 12 mm of air to the frame
+let frame_y = 31                      // frame bolts, clear of the bend
+
+part frame reference {                // your trailer's member, 4 mm wall assumed
+  wall = box(4, 100, h: 120) at {x: -2, y: 20, z: -60}
+  holes = cut hole(M6 clearance) on wall.side(+x) at [for s in [-1, 1]: {y: frame_y, z: s*bolt_pitch/2}] through
+}
+
+part light reference weighs 0.6 kg color "#b3202a" {
+  body = cylinder(d: light_d, h: light_deep) at {x: light_x, y: 0, z: 0} along -y
+  studs = add cylinder(d: 6, h: 16) at [for s in [-1, 1]: {x: light_x, y: 0, z: s*bolt_pitch/2}] along +y
+}
+
+part bracket material S235 made: sheet {
+  body = stroke([t/2, flange], [t/2, t/2], [reach, t/2], w: t, r: ri + t/2, h: tall) at {x: 0, y: 0, z: -tall/2}
+  frame_holes = cut hole(M6 clearance) on body.side(+x) at [for s in [-1, 1]: {y: frame_y, z: s*bolt_pitch/2}] through
+  light_holes = cut hole(M6 clearance) on body.side(+y) at [for s in [-1, 1]: {x: light_x, z: s*bolt_pitch/2}] through
+  cable = cut hole(d: 16) on body.side(+y) at {x: light_x, z: 0} through
+  corners_tip = fillet edges(body.side(end), [body.top, body.bottom]) 14
+  corners_flange = fillet edges(body.side(start), [body.top, body.bottom]) 10
+}
+
+hardware M6x20 hex bolt x2 at bracket.frame_holes nut: lock washer: both "bracket to frame"
+hardware M6 lock nut x2 at bracket.light_holes "on the light's studs"
+
+fixed bracket.frame_holes
+load (light_kg) kg on bracket.body.side(-y) height 25 mm
+loadcase pothole { load (light_kg*9.81*10) N on bracket.body.side(-y) toward -z height 25 mm }
+loadcase jolt { load (light_kg*9.81*10) N on bracket.body.side(-y) toward -y }
+loadcase knock { load 200 N on bracket.body.side(end) toward +y }
+
+check single_solid(bracket)
+check makeable(bracket)
+check gap(light, frame) >= 8
+check safety_factor(bracket) >= 2
+check deflection(bracket) <= 1 mm
+check natural_frequency(bracket) >= 80 Hz
+check shake_safety(bracket, by: truck, lasts: 100 h) >= 2
+check shake_safety(bracket, at: 1800 rpm, by: 5 gee) >= 2

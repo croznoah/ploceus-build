@@ -1,0 +1,42 @@
+design pedal_riser "Back-row riser for 3 guitar pedals, folded from one 2 mm aluminium sheet"
+
+// What stands on it
+param pedal_w = 75 mm
+param pedal_d = 125 mm
+param pedal_h = 55 mm                  // body with knobs, only for the picture
+param gap = 30 mm in 20..50            // between pedals: side plugs and their cable slot
+param lift = 70 mm in 50..100          // front lower edge of the pedals over the board
+param tilt_deg = 12 in 5..20
+// The sheet
+param t = 2 mm
+param ri = 3 mm                        // inside bend radius, 1.5 t for 5052
+param foot_f = 30 mm
+param foot_b = 24 mm
+param end_margin = 17.5 mm
+
+let c = cos(tilt_deg)
+let s = sin(tilt_deg)
+let pitch = pedal_w + gap
+let w = 3*pedal_w + 2*gap + 2*end_margin
+let s0 = 6                             // deck corner to pedal: the front bend
+let len = s0 + pedal_d + 8             // sloped length, both bends clear of the pedals
+let zf = lift - s0*s                   // outer corner heights
+let zb = zf + len*s
+let yf = -len*c/2                      // outer faces of the legs
+let yb = len*c/2
+// middle line of the sheet
+let ym_f = yf + t/2
+let ym_b = yb - t/2
+let zm_f = zf + t/2*s/c - t/2/c
+let zm_b = zb - t/2*s/c - t/2/c
+let clear = t + ri + 2.5*t + ri + 1    // window edge from a leg's end
+let win_w = pedal_w - 3
+let ftop = zf - clear - 1
+let btop = zb - clear - 4
+let screw_f = yf + 20
+let screw_b = yb + 14
+
+part riser material al5052 made: sheet color "#b9bec4" {
+  body = stroke([ym_f + foot_f, t/2], [ym_f, t/2], [ym_f, zm_f], [ym_b, zm_b], [ym_b, t/2], [yb + foot_b, t/2], w: t, r: ri + t/2, h: w) at {x: -w/2, y: 0, z: 0} along +x
+  win_f = cut rounded_box(x: win_w, y: 20, z: ftop - clear, r: 8) at {x: 0, y: yf, z: clear}
+}

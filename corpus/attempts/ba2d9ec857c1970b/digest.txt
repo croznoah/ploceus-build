@@ -1,0 +1,133 @@
+19:- Name a point to name its faces: `polygon([0, 0], toe: [40, 0], [40, 8], …)` makes the side from it `side(toe)` (and a rounded corner there `round(toe)`). A named face stays the same face when points are added before it later; `side(i)` numbers still work. A sketch's points are named already (`body.side(b)` is the side from its point `b`).
+20:- Faces: `top`, `bottom`, and `side(i)`, the face swept by the segment from point i to point i + 1 (counted from 1; the last segment closes back to point 1). A rounded corner at point i is `round(i)`. A `side(i)` face takes features like any side face: a shape's first size runs along it, its second up, `h` out of it (`add box(6, 2, h: 1) on body.side(2)` on the segment from [40, 0] to [40, 10] lands at x 40..41, y 2..8).
+39:- `along +x` or `along -x`: points are (y, z), as in the right view; the shape runs that way from the `at` point.
+40:- `along +y` or `along -y`: points are (x, z), as in the front view.
+76:  outline(a, b, c, round(d, 5), e)
+83:Constraints: `horizontal(a, b)`, `vertical(a, b)`, `length(a, b, 40)`, `dx(a, b, 25)` / `dy(a, b, 25)` (b is that far from a along x / y), `angle(a, b, 30)`, `parallel(a, b, c, d)`, `perpendicular(a, b, c, d)`, `equal(a, b, c, d)` (same length), `midpoint(m, a, b)`, `on_line(p, a, b)`, `symmetric(a, b)` (mirror images across the y axis; `about: x` for the x axis), `fix(a)` or `fix(a, 10, 20)`. `outline(…)` lists the points in order round the shape; `round(p, r)` rounds that corner.
+98:- Faces are `side(i)` and `round(i)` as for polygon, one per segment (segments on the axis make no face). The flat end at the very top is also `top`, the one at the very bottom `bottom`. Look other faces up in the digest or the error fix line, which lists them.
+press_brake: Press brake insert for a 20 ton shop press: 200 mm of 3 mm steel, stands between the posts
+built in 2786 ms, 10 parts, 2 errors, 2 warnings; 11 checks pass, 3 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0641 beam.groove.top, W0525 beam.punch_screws, W0760 beam (each with its fix under `problems` at the end)
+
+part base (S355, machined): 320 x 200 x 30 mm (x -160..160, y -100..100, z 0..30), 1,895,489 mm³, 26 faces, 4 holes or loops through
+  (5 features built; --detail base lists them)
+
+part die (aisi4140, machined): 216 x 60 x 45 mm (x -108..108, y -30..30, z 30..75), 546,773 mm³, 18 faces
+  (2 features built; --detail die lists them)
+
+part punch (aisi4140, machined): 210 x 20 x 58.559 mm (x -105..105, y -10..10, z 100..158.559), 226,090 mm³, 12 faces, keeps 2.6 ml of water standing after a rinse (22 mm deep)
+  (2 features built; --detail punch lists them)
+
+part beam (S355, machined): 300 x 50 x 50 mm (x -150..150, y -25..25, z 152.559..202.559), 679,011 mm³, 27 faces, 4 holes or loops through
+  (6 more features built; --detail beam lists them)
+
+part pad (S355, machined): 80 x 50 x 45 mm (x -40..40, y -25..25, z 202.559..247.559), 168,559 mm³, 16 faces, 2 holes or loops through
+  (3 features built; --detail pad lists them)
+
+part rod1 (aisi1045, machined): 20 x 20 x 185.559 mm (x -140..-120, y -10..10, z 17..202.559), 55,299.7 mm³, 9 faces, keeps 1.6 ml of water standing after a rinse (28 mm deep)
+  (4 features built; --detail rod1 lists them)
+
+part spring1 (reference, c100s): 27.5 x 27.5 x 122.559 mm (x -143.75..-116.25, y -13.75..13.75, z 30..152.559), 24,064.5 mm³, 4 faces, 1 hole or loop through
+  coil  tube d27.5/22.5 at …     +24,064.5 mm³  [x -143.75..-116.25, y -13.75..13.75, z 30..152.56]
+
+part rod2 (aisi1045, machined): the same as `rod1`, at x 120..140, y -10..10, z 17..202.56
+
+part spring2 (reference, c100s): the same as `spring1`, at x 116.25..143.75, y -13.75..13.75, z 30..152.56
+
+part sheet (reference, S235): 200 x 160 x 3 mm (x -100..100, y -80..80, z 75..78), 96,000 mm³, 6 faces
+  flat  box 200x160x3 at …       +96,000 mm³  [x -100..100, y -80..80, z 75..78]
+
+checks
+  pass  width(base) <= post_gap - 40  (width(base) is 320 mm)  [C0204]
+  pass  gap(rod1, rod2) >= bend_w + 20  (gap(rod1, rod2) is 240 mm at the closest, near (0, 0, 17), between `rod1.bar` and `rod2.bar`)  [C0202]
+  pass  gap(spring1, sheet) >= 2  (gap(spring1, sheet) is 16.25 mm at the closest, near (-108.1, 0, 75.8), between `spring1.coil` and `sheet.flat`)  [C0202]
+  pass  depth(base) >= bed_gap + 40  (depth(base) is 200 mm)  [C0205]
+  pass  safety_factor(base, case: bend) >= 3  (safety_factor(base, case: bend) is 5.56 (against Steel S355 yield 355 MPa in the peak's direction; peak 63.9 MPa at (-64.5, 0, 30), where `plate.top` meets `die_screws.bore[1]`) in case bend [FEA: 33,907 quadratic tets, 1938 ms; fine FEA: the quick one … [more: --detail all]
+  pass  safety_factor(die, case: bend) >= 3  (safety_factor(die, case: bend) is 14 (against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; peak 52.7 MPa at (-104.1, -0.5, 62.9), on `body.round(5)`) in case bend [FEA: 55,278 quadratic tets, 2600 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  safety_factor(punch, case: bend) >= 3  (safety_factor(punch, case: bend) is 13.5 (against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; peak 54.7 MPa at (-105, -2.2, 101), where `body.side(5)` meets `body.round(1)`) in case bend [FEA: 46,391 quadratic tets, 1337 ms; fine … [more: --detail all]
+  skip  safety_factor(beam, case: bend) >= 3  (load case `bend` does not both load and hold `beam`)  [C0303]
+  pass  safety_factor(base, case: full) >= 1.2  (safety_factor(base, case: full) is 1.36 (against Steel S355 yield 355 MPa in the peak's direction; peak 261 MPa at (-64.5, 0, 30), where `plate.top` meets `die_screws.bore[1]`) in case full [FEA: 33,907 quadratic tets, 2395 ms; fine FEA: the quick … [more: --detail all]
+  pass  safety_factor(die, case: full) >= 1.2  (safety_factor(die, case: full) is 3.43 (against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; peak 216 MPa at (-104.1, -0.5, 62.9), on `body.round(5)`) in case full [FEA: 55,278 quadratic tets, 2582 ms; fine FEA: the quick one could … [more: --detail all]
+  pass  safety_factor(punch, case: full) >= 1.2  (safety_factor(punch, case: full) is 3.31 (against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; peak 224 MPa at (-105, -2.2, 101), where `body.side(5)` meets `body.round(1)`) in case full [FEA: 46,391 quadratic tets, 1338 ms; fine … [more: --detail all]
+  skip  safety_factor(beam, case: full) >= 1.2  (load case `full` does not both load and hold `beam`)  [C0303]
+  pass  safety_factor(pad, case: full) >= 1.2  (safety_factor(pad, case: full) is 5.5 (against Steel S355 yield 355 MPa in the peak's direction; peak 64.5 MPa at (33.9, 4.7, 224.1), on `screws.counterbore[2]`) in case full [FEA: 9,866 quadratic tets, 379 ms; fine FEA: the quick one could not answer])  [C0303]
+  skip  deflection(beam, case: bend) <= 0.3 mm  (load case `bend` does not both load and hold `beam`)  [C0301]
+note[N0300] motion: `beam` slide along -z, 0..36.155 mm: runs into nothing but what is soft (N0593)
+note[N0102] stands on the table (z 0) on: `base.plate` within x -160..160, y -100..100; `base.rod_screws` (2 copies) within x -138.8..138.8, y -8.7..8.7; `base.die_screws` (2 copies) within x -78.8..78.8, y -8.7..8.7
+note[N0201] hardware: 2x M10x35 socket head screw at `base.die_screws`: 35 mm long, driven toward +z, from its seat, 10.7 mm down; thread 15.7 mm into `die`
+note[N0201] hardware: 2x M10x25 socket head screw at `base.rod_screws`: 25 mm long, driven toward +z, from its seat, 10.7 mm down; thread 18.7 mm into `rod1`
+note[N0201] hardware: 2x M10x50 socket head screw at `beam.punch_screws`: 50 mm long, driven toward -z, from its seat, 10.7 mm down; thread 16.7 mm into `punch`
+note[N0201] hardware: 2x M8x35 socket head screw at `pad.screws`: 35 mm long, driven toward -z, from under the head; thread 15 mm into `beam`
+note[N0201] hardware: 2x M10x25 socket head screw at `rod1.high`, `rod2.high`: length not checked (`rod1.high` is the hole it threads into; put `at` on the clearance hole it goes in through, if one is modelled)
+note[N0201] hardware: 2x M10 large washer at `rod1.high`, `rod2.high`
+note[N0202] bill of materials: make base (14879.6 g Steel S355, 1895.5 cm³), die (4292.2 g Steel 4140 (pre-hardened), 546.8 cm³), punch (1774.8 g Steel 4140 … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `base`: 4 (4 along z [x 160, y -100, z 0..28.5] [x -160, y -100, z 0..28.5] [x 160, y 100, z 0..28.5] [x -160, y 100, z 0..28.5])
+note[N0111] sharp outside edges running into the rounds on `beam`: 4 (4 along z [x 150, y -25, z 152.6..201.1] [x -150, y -25, z 152.6..201.1] [x 150, y 25, z 152.6..201.1] [x -150, y 25, z 152.6..201.1])
+note[N0110] gaps between parts: `base` touches `die` over x -108..108, y -30..30, z 30; `base` touches `rod1` over x -140..-120, y -10..10, z 17..30; `base` … [more: --detail N0110]
+note[N0760] making: `base`, machined, of Steel S355: held 2 ways up, cut from -z, +z; a cutter reaches every face, no sharp inside corners, 10 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `die`, machined, of Steel 4140 (pre-hardened): held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, 2 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `punch`, machined, of Steel 4140 (pre-hardened): held 2 ways up, cut from -z, +z; a cutter reaches every face, no sharp inside corners, 2 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `beam`, machined, of Steel S355: held 2 ways up, cut from -z, +z; a cutter reaches every face, 8 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `pad`, machined, of Steel S355: held 3 ways up, cut from +z, -z, -y; a cutter reaches every face, no sharp inside corners, 4 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `rod1`, machined, of Steel 1045 (cold drawn): held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, 2 holes a drill makes, walls 0.8 mm or more (the same for `rod2`)
+note[N0600] structural: `base` case bend, FEA: 33,907 quadratic tets, 1938 ms: deflection 0.0162 mm at (-5.7, -0.9, 14.5) toward (-0.003, 0.002, -1); stress … [more: --detail N0600]
+note[N0600] structural: `die` case bend, FEA: 55,278 quadratic tets, 2600 ms: deflection 0.0017 mm at (-108, -8.7, 71.4) toward (-0.26, -0.701, -0.664); stress … [more: --detail N0600]
+note[N0600] structural: `punch` case bend, FEA: 46,391 quadratic tets, 1337 ms: deflection 0.00536 mm at (105, 0, 100) toward +z tilted 25.1° toward +x; stress … [more: --detail N0600]
+note[N0600] structural: `pad` case bend: the line `load (bend_n) N beam.groove.top` of case bend could not be read, so nothing is solved without it: see … [more: --detail N0600]
+note[N0600] structural: `base` case full, FEA: 33,907 quadratic tets, 2395 ms: deflection 0.0662 mm at (-5.7, -0.9, 14.5) toward (-0.003, 0.002, -1); stress … [more: --detail N0600]
+note[N0600] structural: `die` case full, FEA: 55,278 quadratic tets, 2582 ms: deflection 0.00698 mm at (-108, -8.7, 71.4) toward (-0.26, -0.701, -0.664); … [more: --detail N0600]
+note[N0600] structural: `punch` case full, FEA: 46,391 quadratic tets, 1338 ms: deflection 0.0219 mm at (105, 0, 100) toward +z tilted 25.1° toward +x; stress … [more: --detail N0600]
+note[N0600] structural: `pad` case full, FEA: 9,866 quadratic tets, 379 ms: deflection 0.0138 mm at (-40, 25, 247.6) toward (-0.23, 0.156, -0.961); stress 64.5 … [more: --detail N0600]
+note[N0702] water: `punch` fills with up to 2.43 ml in 2 basin(s), 2.43 ml stays after draining: basin 1 on `punch.taps.floor`: 1.21 ml, 22 mm deep, lowest at … [more: --detail N0702]
+note[N0702] water: `rod1` fills with up to 1.56 ml in 1 basin(s), 1.56 ml stays after draining: basin 1 on `rod1.high.floor`: 1.56 ml, 28 mm deep, lowest at … [more: --detail N0702]
+note[N0702] water: `rod2` fills with up to 1.56 ml in 1 basin(s), 1.56 ml stays after draining: basin 1 on `rod2.high.floor`: 1.56 ml, 28 mm deep, lowest at … [more: --detail N0702]
+note[N0593] `spring1` is soft and gives way: `beam` runs into `spring1` as soon as it moves (they touch where modelled), to the end of its range (36.155 mm) … [more: --detail N0593]
+note[N0593] `spring2` is soft and gives way: `beam` runs into `spring2` as soon as it moves (they touch where modelled), to the end of its range (36.155 mm) … [more: --detail N0593]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case bend: 5 loads, 6 supports; the loads add up to 95.85 kN toward -z
+    force 47.925 kN over base.plate.top (12,770 mm², 1 face) toward -z on `base`
+    force 35.469 kN over die.body.side(4) (3,127.6 mm², 1 face) toward +y tilted 42.5° toward -z on `die`
+    force 35.469 kN over die.body.side(5) (3,127.6 mm², 1 face) toward -y tilted 42.5° toward -z on `die`
+    force 47.925 kN over punch.body.round(1) (1,044.6 mm², 1 face) toward +z on `punch`
+    force 47.925 kN over pad.block.top (3,644.6 mm², 1 face) toward -z on `pad`
+    rests on base.plate.bottom on `base` (9,599.8 mm², 1 face, facing -z)
+    rests on base.plate.bottom on `base` (9,599.8 mm², 1 face, facing -z)
+    rests on die.body.side(-z) on `die` (12,846.5 mm², 1 face, facing -z)
+    fixed punch.body.side(+z) on `punch` (4,086.5 mm², 1 face, facing +z)
+    rests on beam.bar.top on `beam` (3,686.9 mm², 1 face, facing +z)
+    rests on pad.block.bottom on `pad` (3,872.8 mm², 1 face, facing -z)
+  case full: 5 loads, 6 supports; the loads add up to 392.28 kN toward -z
+    force 196.14 kN over base.plate.top (12,770 mm², 1 face) toward -z on `base`
+    force 145.162 kN over die.body.side(4) (3,127.6 mm², 1 face) toward +y tilted 42.5° toward -z on `die`
+    force 145.162 kN over die.body.side(5) (3,127.6 mm², 1 face) toward -y tilted 42.5° toward -z on `die`
+    force 196.14 kN over punch.body.round(1) (1,044.6 mm², 1 face) toward +z on `punch`
+    force 196.14 kN over pad.block.top (3,644.6 mm², 1 face) toward -z on `pad`
+    rests on base.plate.bottom on `base` (9,599.8 mm², 1 face, facing -z)
+    rests on base.plate.bottom on `base` (9,599.8 mm², 1 face, facing -z)
+    rests on die.body.side(-z) on `die` (12,846.5 mm², 1 face, facing -z)
+    fixed punch.body.side(+z) on `punch` (4,086.5 mm², 1 face, facing +z)
+    rests on beam.bar.top on `beam` (3,686.9 mm², 1 face, facing +z)
+    rests on pad.block.bottom on `pad` (3,872.8 mm², 1 face, facing -z)
+
+problems
+error[E0641] `beam.groove.top`: `beam.groove` has no face `top`
+  --> design.weave:126:20
+   |  load bend_n N on beam.groove.top toward +z
+   |                   ^^^^^^^^^^^^^^^
+   = fix: its faces are: beam.groove.opening, beam.groove.side(+x), beam.groove.side(+y), beam.groove.side(-x), beam.groove.side(-y)
+error[E0641] `beam.groove.top`: `beam.groove` has no face `top`
+  --> design.weave:134:20
+   |  load full_n N on beam.groove.top toward +z
+   |                   ^^^^^^^^^^^^^^^
+   = fix: its faces are: beam.groove.opening, beam.groove.side(+x), beam.groove.side(+y), beam.groove.side(-x), beam.groove.side(-y)
+warning[W0525] beam.punch_screws: the heads of the M10 screws through `beam.punch_screws` are sunk into the +z face, the one that `rests` on a wall or a table: once it is up, no screwdriver reaches them, and the screws point away from the wall
+  --> design.weave:67:6
+   = fix: cut the hole on the opposite face, the one a screwdriver reaches; if they do go in from there into something not modelled, model it as a `reference` part or `accept` this
+warning[W0760] beam: `beam` (Steel S355, machined): 4 sharp inside corners no round cutter leaves, the deepest 6 mm, between `groove.side(-y)` and `groove.side(-x)` (`groove.side(-y)` faces +y, `groove.side(-x)` faces +x)
+  --> design.weave:67:6
+   = fix: round them: `fillet(1.5 mm)` on those edges, or a relief hole in each corner
+summarised: the full digest is 20901 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 2 warnings; 11 checks pass; 3 checks NOT RUN (`skip` under `checks` says why); first error[E0641] beam.groove.top; fix: its faces are: beam.groove.opening, beam.groove.side(+x), beam.groove.side(+y), beam.groove.side(-x), beam.groove.side(-y); all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 45 ms)

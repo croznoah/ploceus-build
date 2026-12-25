@@ -169,18 +169,28 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
                 while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
                     i += 1;
                 }
-                // Metric screw sizes with a decimal (`M2.5`, `M1.6`) are one word.
-                if b[start] == b'M'
-                    && i - start >= 2
-                    && b[start + 1..i].iter().all(|c| c.is_ascii_digit())
-                    && i + 1 < b.len()
-                    && b[i] == b'.'
-                    && b[i + 1].is_ascii_digit()
-                {
-                    i += 1;
-                    while i < b.len() && b[i].is_ascii_digit() {
-                        i += 1;
+                // Metric screw sizes with a decimal (`M2.5`, `M1.6`, `M20x1.5`, `M2.5x0.45`) are one word.
+                let digits = |mut k: usize| {
+                    while k < b.len() && b[k].is_ascii_digit() {
+                        k += 1;
                     }
+                    k
+                };
+                let number = |k: usize| {
+                    let e = digits(k);
+                    if e > k && b.get(e) == Some(&b'.') && b.get(e + 1).is_some_and(u8::is_ascii_digit) { digits(e + 1) } else { e }
+                };
+                if b[start] == b'M' {
+                    let size = number(start + 1);
+                    let mut e = size;
+                    while e > start + 1 && b.get(e) == Some(&b'x') && b.get(e + 1).is_some_and(u8::is_ascii_digit) {
+                        e = number(e + 1);
+                    }
+                    // (Whole: of `M3x5.7mm` the size alone is a word.)
+                    if b.get(e).is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_') {
+                        e = size;
+                    }
+                    i = i.max(e);
                 }
                 out.push(Token { tok: Tok::Ident(src[start..i].to_string()), span: Span::new(start, i) });
             }

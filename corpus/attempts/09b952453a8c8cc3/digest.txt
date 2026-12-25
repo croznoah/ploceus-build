@@ -1,0 +1,133 @@
+marble_lift: hand-cranked screw lift: carries 16 mm marbles 200 mm up and rolls them onto a track
+built in 1080 ms, 8 parts, 4 errors, 8 warnings; 2 of 12 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0502 tower_low.taps, E0502 tower_up.screws, E0520 screw_low.thread, E0520 screw_up.thread, W0510 screw_low.trim, W0510 screw_up.trim and 6 more (each with its fix under `problems` at the end)
+
+part tower_low (PETG): 130 x 200 x 139.5 mm (x -65..65, y -145..55, z 0..139.5), 303,621 mm³, 52 faces, keeps 51 ml of water standing after a rinse (34.3 mm deep), 6 holes or loops through
+  taps    hole d2.5 (M3 tap)                                FAILED (see problems)
+  (14 more features built; --detail tower_low lists them)
+
+part tower_up (PETG): 66 x 108.3 x 115.5 mm (x -33..33, y -75.3..33, z 136..251.5), 99,267.2 mm³, 43 faces, 2 holes or loops through
+  screws  hole d3.4 (M3 clearance)              FAILED (see problems)
+  (13 more features built; --detail tower_up lists them)
+
+part screw_low (PETG): 37 x 37 x 143.5 mm (x -18.5..18.5, y -18.5..18.5, z 6.5..150), 39,120.1 mm³, 13 faces
+  thread  sweep polygon 4 points along helix d16 pitch 32 x7 turns  FAILED (see problems)
+  (5 more features built; --detail screw_low lists them)
+
+part screw_up (PETG): 37 x 37 x 136.5 mm (x -18.5..18.5, y -18.5..18.5, z 136..272.5), 28,025 mm³, 23 faces
+  thread  sweep polygon 4 points along helix d16 pitch 32 x7 turns  FAILED (see problems)
+  (7 more features built; --detail screw_up lists them)
+
+part cap (PETG, printed): 62 x 62 x 6 mm (x -31..31, y -31..31, z 251.5..257.5), 17,032.8 mm³, 18 faces, 4 holes or loops through
+  (4 more features built; --detail cap lists them)
+
+part crank (PETG): 67 x 24 x 36 mm (x -12..55, y -12..12, z 260.5..296.5), 18,229.1 mm³, 28 faces, 1 hole or loop through
+  (7 more features built; --detail crank lists them)
+
+part marble_up (reference): 16 x 16 x 16 mm (x -8..8, y -63.3..-47.3, z 228..244), 2,144.7 mm³, 3 faces
+  ball  sphere d16 at …      +2,144.7 mm³  [x -8..8, y -63.3..-47.3, z 228..244]
+
+part track (reference): 28 x 142 x 24 mm (x -14..14, y -205.3..-63.3, z 194..218), 22,385.8 mm³, 10 faces
+  (2 features built; --detail track lists them)
+
+checks
+  pass  safety_factor(tower_low) >= 2  (safety_factor(tower_low) is 7.25 (against PETG yield 41.7 MPa in the peak's direction; peak 5.75 MPa at (53.5, 38.8, 6), on `plate.top`) in case main [FEA: 30,510 quadratic tets, 660 ms; fine FEA: the quick one could not answer]; assumes solid, as the design … [more: --detail all]
+  skip  safety_factor(tower_up) >= 2  (the line `fixed tower_up.screws` of case main could not be read, so nothing is solved without it: see `problems`)  [C0303]
+  pass  safety_factor(crank) >= 2  (safety_factor(crank) is 14.7 (against PETG yield 44.8 MPa in the peak's direction; peak 3.05 MPa at (8.4, -10, 260.5), where `arm.side(-y)` meets `hub.bottom`) in case main [FEA: 18,542 quadratic tets, 308 ms; fine FEA: the quick one could not answer]; assumes … [more: --detail all]
+  pass  single_solid(tower_low)  [C0101]
+  pass  single_solid(tower_up)  [C0101]
+  pass  single_solid(screw_low)  [C0101]
+  pass  single_solid(screw_up)  [C0101]
+  pass  min_wall(tower_low) >= 1.6  (min_wall(tower_low) is 2.5 mm, between `chan.side(1)` and `groove.side(-y)` near (2.8, -26.6, 56.1))  [C0201]
+  FAIL  min_wall(tower_up) >= 1.6  (min_wall(tower_up) is 1 mm, between `flange.top` and `pinh.opening[2]` near (-29.3, 0, 140.5))  [C0201]
+  FAIL  lands(marble_up, in: track)  (`marble_up` falls clear of everything near x 1, y -215, missing `track`, after touching `tower_up.exit`, `tower_up.spout`)  [C0104]
+  pass  fits_bed(tower_low, bed: size(220, 220, 250))  [C0102]
+  pass  fits_bed(tower_up, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `screw_up` hinge about -z through (0, 0, 136), 0..360°: moves freely, hits nothing
+note[N0200] screws: M4 through `tower_low.mount` x4 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M3 through `cap.screws`: `crank` sits over 1 of 3 (2.95 mm out), so drive them before it goes on
+note[N0102] stands on the table (z 0) on: `tower_low.plate` within x -65..65, y -145..55; `tower_low.mount` (4 copies) within x -56.2..56.3, y -136.2..46.2
+note[N0303] drops: `marble_up`, let go where it is modelled, does not stay: it falls clear of everything near x 2.1, y -214.9, after touching `tower_up.exit`, … [more: --detail N0303]
+note[N0201] hardware: 3x M3x14 countersunk at `cap.screws`: 14 mm long, driven toward -z, from the face (head sunk in); thread 8 mm into `tower_up`
+note[N0201] hardware: 1x M4x16 at `crank.bolt`: 16 mm long, driven toward -z, from under the head; thread 15.5 mm into `screw_up`
+note[N0202] bill of materials: make tower_low (385.6 g PETG, 303.6 cm³), tower_up (126.1 g PETG, 99.3 cm³), screw_low (49.7 g PETG, 39.1 cm³), screw_up (35.6 g … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `tower_up`: 4 (2 curved [x -19..19, y -16.7..19, z 136] [x 9..19, y -16.7..0, z 136]; 2 along z [x 8.5, y -17, z 136.5..251.5] [x -8.5, y -17, z 136.5..251.5])
+note[N0110] gaps between parts: `tower_low` touches `tower_up` over x -33..33, y -33..33, z 136; `tower_low` touches `screw_low` over x -4..4, y -4..4, z 14; … [more: --detail N0110]
+note[N0610] print: `tower_up` (2.3 mm²) has no `print:`, so it is judged lying as modelled (-z down), where it needs support: add `print: auto` to it to have a side picked, or `print: <side>`
+note[N0604] print: `tower_low` lies on its -z side as modelled: 130 x 200 x 139.5 mm, 25766.6 mm² on the bed; needs no support; bridges `window.opening` 4.8 mm … [more: --detail N0604]
+note[N0604] print: `tower_up` lies on its -z side as modelled: 66 x 108.3 x 115.5 mm, 2117.9 mm² on the bed; needs support under 3 faces (2.3 mm²): … [more: --detail N0604]
+note[N0604] print: `screw_low` lies on its -z side as modelled: 37 x 37 x 143.5 mm, 1015.5 mm² on the bed; needs no support; bridges `pivot.opening` 8.4 mm (within the 15 mm it spans)
+note[N0604] print: `screw_up` lies on its -z side as modelled: 37 x 37 x 136.5 mm, 133.8 mm² on the bed; needs no support; bridges `socket.opening` 9.7 mm (within the 15 mm it spans)
+note[N0604] print: `cap` lies on its +z side (`print: +z`): 62 x 62 x 6 mm, 2497.5 mm² on the bed; needs support under 1 face (113.4 mm²): `soft.face` … [more: --detail N0604]
+note[N0604] print: `crank` lies on its -z side as modelled: 67 x 24 x 36 mm, 1213 mm² on the bed; needs no support; bridges `socket.opening` 9.3 mm (within the … [more: --detail N0604]
+note[N0602] material: `tower_low` PETG 385.6 g solid, about 385.6 g printed, 126.23 m of filament; `tower_up` PETG 126.1 g solid, about 126.1 g printed, 41.27 … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `tower_low`, `tower_up`, `screw_low`, `screw_up`, `crank`; plate 2: `cap`); export writes one 3MF per plate
+note[N0600] structural: `tower_low` case main, FEA: 30,510 quadratic tets, 660 ms: deflection 0.902 mm at (29.7, -1, 139.5); stress 5.75 MPa at (53.5, 38.8, … [more: --detail N0600]
+note[N0600] structural: `crank` case main, FEA: 18,542 quadratic tets, 308 ms: deflection 0.362 mm at (50.3, 0, 296.3); stress 3.05 MPa at (8.4, -10, 260.5); … [more: --detail N0600]
+note[N0702] water: `tower_low` fills with up to 49.9 ml in 5 basin(s), 49.9 ml stays after draining: basin 1 on `tower_low.mount.countersink`: 0.09 ml, 2.2 mm … [more: --detail N0702]
+note[N0703] balance: `screw_up` with `screw_low`, `crank` (108.425 g) turns about the z axis through (0, 0, 136): centre of mass (6.1, 0, 151.2) at 6.1 mm from … [more: --detail N0703]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 3 loads, 2 supports; the loads add up to 67.082 N toward +x tilted 26.6° toward -y
+    force 30 N over tower_low.flange.top (2,142.3 mm², 1 face) toward +x on `tower_low`, along the face: it drags on it and does not push into it
+    force 30 N over tower_up.boss.top (55.6 mm², 1 face) toward +x on `tower_up`, along the face: it drags on it and does not push into it
+    force 30 N over crank.knob.side (1,300.6 mm², 1 face) toward -y on `crank`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side); about `screw_up`'s hinge that is 1.58 N·m around -z
+    fixed tower_low.mount on `tower_low` (503.4 mm², 8 faces, facing +z)
+    fixed crank.socket on `crank` (495.5 mm², 9 faces, facing -z)
+
+problems
+error[E0502] tower_low.taps: `at` needs a value
+  --> design.weave:54:54
+   |  taps   = cut hole(M3 tap, depth: 12) on flange.top at joint
+   |                                                     ^^
+error[E0502] tower_up.screws: `at` needs a value
+  --> design.weave:70:49
+   |  screws = cut hole(M3 clearance) on flange.top at joint through wall
+   |                                                ^^
+error[E0520] screw_low.thread: the path bends tighter near (8.0, 0.3, 0.2) (radius 11.242 mm) than the outline reaches from it (14.335 mm): the sweep would run into itself
+  --> design.weave:78:3
+   |  thread = add flight at {x: 0, y: 0, z: drum_t}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or a smaller outline
+error[E0520] screw_up.thread: the path bends tighter near (8.0, 0.3, 0.2) (radius 11.242 mm) than the outline reaches from it (14.335 mm): the sweep would run into itself
+  --> design.weave:86:3
+   |  thread = add flight at {x: 0, y: 0, z: drum_t}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or a smaller outline
+warning[W0510] screw_low.trim: `trim` does not change the part
+  --> design.weave:79:3
+   = fix: a cut placed by `at` alone stands at its point and reaches up (+z), away from the body here: add `along -z`, or put it `on` the face it goes into
+   = may only come from `screw_low.thread` failing: fix that first, then look at this again
+warning[W0510] screw_up.trim: `trim` does not change the part
+  --> design.weave:88:3
+   = fix: the cutter misses the body: it cuts x -30..30, y -30..30, z -64..136, and the part is at x -18.5..18.5, y -18.5..18.5, z 136..250.5. Check `on`/`at` and the depth
+   = may only come from `screw_up.thread` failing: fix that first, then look at this again
+warning[W0751] cap: `cap` lying on its +z side needs support under 113.4 mm²: `soft.face` overhangs at 67 deg from upright (50 prints), 113.4 mm² at [x -29.7..29.7, y -4.1..29.6, z 256.8..257.5]
+  --> design.weave:95:6
+   = fix: print it on its -z side, `part cap material PETG print: -z {` (tried: it builds) (0 mm² of support there), or chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0530] `crank` has a wall 0.5 mm thick between `hub.top` and `socket.opening` near (-4.1, -4.5, 272.8) (91 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:102:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0755] crank: the sharp bottom edge of `crank` on the bed (`hub.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `screw_up` is 0.05 mm beside it at (-3.9, -4.6, 260.5): the flare closes the gap there, so the fit binds (`hub.bottom` faces -z)
+  --> design.weave:102:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(hub.bottom, socket) 0.4` (tried: it builds) as the part's last line
+   = may only come from `screw_up.thread` failing: fix that first, then look at this again
+warning[W0520] parts `tower_up` and `track` overlap: 701.548 mm³ of both, within x -11.5..11.5, y -69.01..-63.3, z 208.809..218
+  --> design.weave:113:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `tower_up.screws` failing: fix that first, then look at this again
+warning[W0581] crank.bolt: the M4x16 screws are 1.5 mm too long: the hole in `screw_up` ends 14.5 mm below the head
+  --> design.weave:125:1
+   = fix: use a 14 mm screw, or make the hole in `screw_up` deeper
+   = may only come from `screw_up.thread` failing: fix that first, then look at this again
+warning[W0740] `tower_up` is loaded in case `main` (30 N) and screwed to `cap`, with no `fixed` on it, so its strength under this load is not checked yet
+  --> design.weave:130:1
+   = fix: `check assembly_safety(tower_up) >= 2` (tried: it builds) solves it together with `cap`, its screws and the faces between them; or add `fixed tower_up.<feature>.<face>` on the face screwed to `cap` (quicker, as if the screws held that face rigidly)
+   = may only come from `tower_up.screws` failing: fix that first, then look at this again
+summarised: the full digest is 22175 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 4 errors, 8 warnings; 2 of 12 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0502] tower_low.taps; all of them, with fixes, under `problems` above
+
+real	0m1.448s
+user	0m5.822s
+sys	0m1.938s

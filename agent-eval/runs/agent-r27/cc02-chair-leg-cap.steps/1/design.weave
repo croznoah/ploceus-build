@@ -1,0 +1,45 @@
+design chair_leg_cap "Push-in TPU foot for 20x20x1.5 square chair leg, laminate floor"
+
+param tube_w = 20 in 15..40        // outside of the leg
+param tube_t = 1.5 in 1..3         // leg wall
+param foot_h = 4 in 3..12          // rubber under the leg
+param lip = 2 in 0..3              // foot wider than the leg, each side
+param plug_h = 20 in 12..35        // depth in the leg
+param squeeze = 0.3 in 0..0.6      // rib interference, each side: more = tighter
+param rib_h = 0.6 in 0.4..1        // room beside the plug for the weld seam
+param wall = 2.4 in 1.6..4
+
+let bore = tube_w - 2*tube_t
+let foot_w = tube_w + 2*lip
+let core = bore - 2*rib_h
+let reach = core/2 + rib_h + squeeze   // rib tip from the middle
+let rib_x = 4
+
+part leg reference {
+  tube = box(tube_w, tube_w, h: 60) at {x: 0, y: 0, z: foot_h}
+  inside = cut box(bore, bore, h: 60) at {x: 0, y: 0, z: foot_h}
+}
+
+part cap material TPU soft {
+  foot = rounded_box(foot_w, foot_w, h: foot_h, r: 2.5)
+  soft_edge = fillet foot.bottom.edges 1
+  top_edge = chamfer foot.top.edges 0.4
+  plug = add rounded_box(core, core, h: plug_h, r: 2) on foot.top
+  // two ribs a side, so the middle stays free for the weld seam; tapered tops lead in
+  for i, q in [-1, 1] {
+    rib[i] = add polygon([0, 1.5], [core/2 - 0.2, 1.5], [reach, 2.8], [reach, plug_h - 5], [core/2 - 0.2, plug_h - 1], [0, plug_h - 1], h: 1.6) at {x: 0, y: q*rib_x + 0.8, z: foot_h} along -y repeat 4 around z
+  }
+  hollow = cut rounded_box(core - 2*wall, core - 2*wall, h: plug_h, r: 1) at {x: 0, y: 0, z: foot_h + 3}
+}
+
+// 120 kg person tipped back on two legs: 600 N on each
+param leg_load = 600 in 200..1500
+fixed cap.foot.bottom
+load (leg_load) N on cap.foot.top
+
+check single_solid(cap)
+check min_wall(cap) >= 1.5
+check safety_factor(cap) >= 1.5
+check deflection(cap) <= 1 mm
+// the tube's rim alone presses on the rubber
+check leg_load * 1 N / ((tube_w*tube_w - bore*bore) * 1 mm2) <= cap.material.yield / 1.4

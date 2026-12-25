@@ -1,0 +1,99 @@
+design baby_gate_latch "Self-latching baby gate latch: squeeze both wings and lift to open"
+
+// x: across the gap, gate edge at 0. y: 0 is the front face of gate and post, the gate opens toward -y. z: up.
+param gap = 18 in 14..22                 // gate edge to post edge
+param lock_overlap = 1.7 in 1.2..2.0     // how far each lock tooth sits under the ceiling
+param lift = 10 in 9..10.4               // travel of the lifter (the tooth it clears is 8 high)
+
+let mid = 28                             // x of pawl and lifter, over the post
+let back = -8                            // rear face of the housing where it passes in front of the post
+let hook_w = 16
+let hook_x = gap + 1.5
+let ceil = 78                            // underside of the housing ceiling
+let topz = 86
+let arm_out = 31                         // outer face of the springy arms, from mid
+let arm_t = 2.2
+let slot_out = arm_out + 0.3
+
+printer { infill: 30, walls: 4 }
+mounted on wall
+
+part gate reference { rail = box(x: 60, y: 30, z: 170) at {x: -30, y: 15, z: -84} }
+part post reference { rail = box(x: 70, y: 60, z: 170) at {x: gap + 35, y: 30, z: -84} }
+
+part keeper material PETG color "#3f4a55" print: -x {
+  body = polygon([0, -18], [0, 41], up: [-7, 41], pocket: [-7, 14, r: 3], catch: [-26.3, 14, r: 1], [-26.3, 24], ramp: [-27.8, 24, r: 1], nose: [-36.7, 16.4, r: 1], under: [-36.7, 4, r: 3], low: [-7, 4, r: 3], [-7, -18], h: hook_w) at {x: hook_x, y: 0, z: 0} along +x
+  screw_up  = cut hole(4 wood screw) on body.side(up) at {x: hook_x + hook_w/2, z: 33} through
+  screw_low = cut hole(4 wood screw) on body.side(low) at {x: hook_x + hook_w/2, z: -9} through
+}
+
+part housing material PETG color "#e9e6df" print: -y {
+  body   = polygon([-38, 0], [-0.5, 0], [-0.5, back], [67.5, back], [67.5, -38], [64.5, -41], [-9.5, -41], [-38, -12.5], h: 90) at {x: 0, y: 0, z: -4}
+  island = add polygon([-22.5, back], [22.5, back], [22.5, -38], [19.5, -41], [-19.5, -41], [-22.5, -38], h: 24.5) at {x: mid, y: 0, z: topz - 0.5}
+  mouth  = cut box(x: 28, y: 35.5, z: 28) at {x: mid, y: -19.75, z: 0}
+  works  = cut box(x: 67, y: 40, z: ceil - 34) at {x: mid, y: -17.5, z: 34}
+  shaft  = cut box(x: 20.6, y: 30, z: 7) at {x: mid, y: -11, z: 27.5}
+  seat   = cut box(x: 73, y: 16, z: topz - 28) at {x: mid, y: -6, z: 28}
+  legs   = cut box(x: 73, y: 16, z: 13) at {x: mid, y: -6, z: 16}
+  arm_slots = cut box(x: slot_out - 25.6, y: 40, z: 12) at [{x: mid - (slot_out + 25.6)/2, y: -17.5, z: ceil - 1}, {x: mid + (slot_out + 25.6)/2, y: -17.5, z: ceil - 1}]
+  lift_seats = cut cylinder(d: 7.8, h: 3.5) at [{x: mid - 15, y: -31.7, z: ceil - 0.5}, {x: mid + 15, y: -31.7, z: ceil - 0.5}]
+  pawl_seat  = cut cylinder(d: 7.8, h: 3.5) at {x: mid, y: -20, z: ceil - 0.5}
+  cover_pilots = cut cylinder(d: 2.6, h: 13) at [for p in cover_pts: {x: p[1], y: -13.5, z: p[2]}] along -y
+  gate_screws = cut cylinder(d: 4.6, h: 60) at [for p in gate_pts: {x: p[1], y: 5, z: p[2]}] along -y
+  gate_heads  = cut cylinder(d: 10, h: 60) at [for p in gate_pts: {x: p[1], y: -9, z: p[2]}] along -y
+}
+
+part cover material PETG color "#cfcabf" print: +y {
+  plate  = box(x: 72.5, y: 6, z: topz - 16.2) at {x: mid, y: -11, z: 16.2}
+  notch  = cut box(x: 28, y: 20, z: 12) at {x: mid, y: -11, z: 16}
+  guides = add box(x: 3, y: 11.4, z: 31) at [{x: mid - 11.8, y: -19.5, z: 45}, {x: mid + 11.8, y: -19.5, z: 45}]
+  screws = cut hole(M3 countersunk) on plate.side(+y) at [for p in cover_pts: {x: p[1], z: p[2]}] through
+}
+
+part pawl material PETG color "#d9742b" print: -x {
+  body = polygon([-14.3, 20], [-14.3, 67.5], [-25.7, 67.5], [-25.7, 52, r: 1], [-37, 52, r: 1], lug: [-37, 42.2], [-25.7, 42.2, r: 1], latch: [-25.7, 16], [-18.3, 16], h: 20) at {x: mid - 10, y: 0, z: 0} along +x
+  spring_bore = cut cylinder(d: 7.8, h: 40) at {x: mid, y: -20, z: 38}
+}
+
+part lifter material PETG color "#d9742b" print: -y {
+  bar   = box(x: 2*arm_out, y: 10.9, z: 7.5) at {x: mid, y: -31.75, z: 34.5}
+  roots = add box(x: 9, y: 22.6, z: 7.5) at [{x: mid - arm_out + 4.5, y: -25.9, z: 34.5}, {x: mid + arm_out - 4.5, y: -25.9, z: 34.5}]
+  arms  = add box(x: arm_t, y: 22.6, z: 55) at [{x: mid - arm_out + arm_t/2, y: -25.9, z: 34.5}, {x: mid + arm_out - arm_t/2, y: -25.9, z: 34.5}]
+  tooth_l = add box(x: lock_overlap + 0.8, y: 22.6, z: 6.5) at {x: mid - arm_out - (lock_overlap + 0.3)/2 + 0.25, y: -25.9, z: 71}
+  tooth_r = add box(x: lock_overlap + 0.8, y: 22.6, z: 6.5) at {x: mid + arm_out + (lock_overlap + 0.3)/2 - 0.25, y: -25.9, z: 71}
+  wing_l = add rounded_box(28, 21.5, h: 5.7, r: 5) at {x: mid - arm_out + arm_t, y: -25.5, z: 99} along -x
+  wing_r = add rounded_box(28, 21.5, h: 5.7, r: 5) at {x: mid + arm_out - arm_t, y: -25.5, z: 99} along +x
+  seats = cut cylinder(d: 7.8, h: 10) at [{x: mid - 15, y: -31.7, z: 38.5}, {x: mid + 15, y: -31.7, z: 38.5}]
+}
+
+let cover_pts = [[7.5, 23], [48.5, 23], [mid - 18, 82], [mid + 18, 82]]
+let gate_pts = [[-30, 6], [-15, 6], [-30, 76], [-15, 76]]
+
+assembly {
+  lifter slide +z range [0, lift] "squeeze the wings, lift"
+  pawl   slide +z range [0, lift] follows lifter ratio 1   // rises by itself too when the gate shuts
+}
+
+hardware 4x30 wood screw x1 at keeper.screw_up
+hardware 4x30 wood screw x1 at keeper.screw_low
+hardware M3x16 countersunk x4 at cover.screws
+hardware 0.63x6.9x54 din 2098 spring x3 "one on the pawl, two on the lifter"
+
+check single_solid(keeper, housing, cover, pawl, lifter)
+check min_wall(keeper, housing, cover, pawl, lifter) >= 1.6
+check fits_bed(housing, cover, lifter, bed: size(220, 220, 250))
+
+// Child pulling or leaning on the shut gate: 300 N through the pawl
+loadcase k { fixed keeper.screw_up, keeper.screw_low
+  rests keeper.body.side(1)
+  load 300 N on keeper.body.side(catch) toward -y }
+loadcase c { fixed cover.screws
+  load 400 N on cover.plate.side(-y) toward +y within x 18..38, z 28..36 }
+loadcase h { fixed housing.gate_screws
+  load 300 N on housing.shaft.side(-y) toward -y }
+loadcase l { fixed lifter.tooth_l.top, lifter.tooth_r.top
+  load 100 N on lifter.wing_l.top, lifter.wing_r.top toward +z }
+check safety_factor(keeper, case: k) >= 2
+check safety_factor(cover, case: c) >= 2
+check safety_factor(housing, case: h) >= 2
+check safety_factor(lifter, case: l) >= 2

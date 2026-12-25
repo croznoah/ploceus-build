@@ -23,7 +23,7 @@
 //! (A list's `[for i in 0..7: …]` is an expression, and is read later.)
 
 use crate::diag::{Diag, Span};
-use crate::lexer::{Tok, Token};
+use crate::lexer::{SAME_LINE, Tok, Token};
 use std::collections::{HashMap, HashSet};
 
 /// The most lines a block may come to.
@@ -289,7 +289,7 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
                 .fix("many copies of one shape are one line, with a list of places: `ticks = add box(0.4, 3, h: 1) on b.top at [for i in 0..100: {x: i * 2, y: 0}]`, and a shape that changes from copy to copy is one outline with `for` in its points"));
         }
         // Lines in a `for` are indented like those round it (a deeper line would carry on the one before).
-        let inner = body.iter().find_map(|x| if let Tok::Newline { indent } = x.tok { Some(indent) } else { None }).filter(|_| !line).unwrap_or(outer);
+        let inner = body.iter().find_map(|x| if let Tok::Newline { indent } = x.tok { Some(indent).filter(|i| *i != SAME_LINE) } else { None }).filter(|_| !line).unwrap_or(outer);
         for n in lo..=hi {
             let mut copy: Vec<Token> = Vec::with_capacity(body.len() + 1);
             copy.push(Token { tok: Tok::Newline { indent: outer }, span: start });
@@ -359,6 +359,7 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
                         }
                         Tok::Str(w)
                     }
+                    Tok::Newline { indent: SAME_LINE } => Tok::Newline { indent: SAME_LINE },
                     Tok::Newline { indent } => Tok::Newline { indent: (outer + indent).saturating_sub(inner) },
                     t => t.clone(),
                 };

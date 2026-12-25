@@ -1353,3 +1353,37 @@ no strength for plates with some 200 holes, and no advice; `water_held` 10.72 ag
 
 Asked for again: **any check in a named pose** (r26, twice), whether something slips on a floor or in a clamp (r25, r26, twice), several of one part said once. New: a glued or taped support with its shear and
 peel; a universal joint and a pin in a slot as joints; a lead screw; the pull on a wall anchor for each hole; a fan on in one case and off in another; `assembly_safety` of chosen parts; tooth strength.
+
+## Agent rounds r27 and r28 (agent-r27, agent-r28, Opus 5.6 medium, 2026-12-25): 28/28 pass; a stress without bound, and a rib that rolled over on its helix
+
+Run at the same time on two computers. 28/28 passed and judged good by eye: mean 315 and 264 s, median 175 and 251 s, $16.41 and $15.42. Failed builds 25 of 100 and 22 of 89
+(25% each), 7 and 8 that ran out of time, six of 14 first builds clean in both. Wrong answers from the build in both, so neither counts as clean. The slowest, a marble lift (1523 s, 41 turns),
+wrote a simulation of its own to find why the marbles jammed: nothing here follows a loose thing through a mechanism.
+
+Fixed, the wrong answers first:
+- **Stress "without bound" in a squid's arm.** A flat element curved onto the surface can have corners that alone turn it inside out; its weight in the mean at a node was negative, and where
+  weights cancelled the mean was of nothing. It counts with the volume it has: 3.71. What still comes out without a number is no figure now, and says at which face the mesh is at fault.
+- **An outline swept along a `helix` rolled over as it climbed**, without a word and against the guide: the frame was carried without twist, which on a helix turns against the axis. It stays
+  pointing outward. The agent took it for its own mistake and built its auger from twisted blocks.
+- **A twisted body refused most cuts** ("boolean produced an invalid body"), down to a small blind hole in the flat end of a plain bar twisted by 180 degrees or more. The seam of its side winds round
+  with the twist, the side then reaches over more than a turn in its own angle, and only one turn of it was looked at to tell inside from outside. Ten of the marble lift's builds failed on it.
+- **`keeps_shape` passed with heat in load cases**, of which it looked at none. The hottest answers.
+- **`mirror x mirror y` made two of four**: the second took the first one's place.
+- **The flat size of a turned leg** read 123 × 81 mm where the same leg unturned is 134 × 20.
+- **An M12 nut on a 14 mm hole** was held against the wrong part, and warned of.
+- **A drawn thread in its own tapped hole collided with it**, for threads of no table size and for a nut that slides on its turning screw.
+- **A hole that runs on `through` into the next wall** and notches it said nothing (W0537).
+- A row of holes that is off the holes in the next part (W0581) says how many of them, and where the first is.
+- `for` with several joints on one line glued the copies together; a list named `joint` could not stand after `at`.
+- `weighs` with a sum, `M20x1.5` as one word.
+- Messages: `side(+x)` where two faces look that way names both; the "fine FEA" note says why the quick one had no answer; E0641 on a cut's open end names the closed one; `7 inch in 150..260`
+  says that the range is in inches; a hardware size that is not there names those nearest to it; what is `fixed` and has no material is not a thing to make.
+- Output cut off by `head` no longer ends in a panic.
+- Guides: the faces of a `stroke` by number; which way an outline lies along a slanting direction, and `tilt` to keep its axes.
+
+Open: a peak at the rounded edge of a held face is not set aside when another peak of the same size is elsewhere, though it is judged by the weaker way across the layers (0.65 for about 0.8 to 1.1 on a TPU foot);
+pins drawn beside their holes are not remarked on; springs drawn short of their seat are a note only; `rests` on four slopes is skipped;
+the brim of `fits_bed` for a turned part; W0594 knows only the inner wall of an O-ring's groove; and the open points of r26.
+
+Asked for in more than one round, and not there: springs as parts between two faces, with their force; a check in a named pose, or over a joint's range (tipping most of all); "print this part six times"; a
+latch that shuts by itself; a loose thing carried through a machine; a thread's engagement for two pitches at once; `made: turned`; names for the sides of a polygon; a whole part mirrored.

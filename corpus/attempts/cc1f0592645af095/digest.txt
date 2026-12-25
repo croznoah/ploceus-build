@@ -1,0 +1,56 @@
+puffin: Shelf puffin, 12 cm tall, with a separate push-in beak
+built in 1984 ms, 2 parts, 2 errors, 2 warnings; 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0904 body.nape, E0904 body.web1, W0751 body, W0599 body.cheeks (each with its fix under `problems` at the end)
+
+part body (PLA): 68.09 x 78.094 x 120 mm (x -34.045..34.045, y -40.094..38, z 0..120), 256,654 mm³, 53 faces
+  torso   loft ellipse 42x38 to ellipse 54x49 to ellipse 62x58 to ellipse 56x53 to ellipse 43x43 to ellipse 36x38 (smooth) h95    +202,160 mm³  [x -31.01..31.01, y -30.1..28.01, z 0..95]
+  head    sphere d48 at …                                    +35,850.8 mm³  [x -24..24, y -28..20, z 81.68..120]
+  nape    fillet                                            not built yet (see problems)
+  bib     loft ellipse 20x30 to ellipse 38x30 to ellipse 49x30 to ellipse 45x30 to ellipse 32x30 to ellipse 16x26 (smooth) h82 at …      +2,684.7 mm³  [x -24.05..24.05, y -31.02..-18.75, z 6.75..72.28]
+  cheeks  ellipse 29x30 on head.side wrap x2, wrapped over the ball      +1,213 mm³  [x -24.9..24.9, y -24.79..1.45, z 81.24..109.71]
+  eyes    sphere d6 x2                                           +60.4 mm³  [x -23..23, y -19..-13.96, z 98.38..103.99]
+  wing1   loft ellipse 4x6 to ellipse 7x15 to ellipse 9x27 to ellipse 9x28 to ellipse 4x10 (smooth) h67 at …      +5,600.2 mm³  [x -34.04..-16.7, y -11.05..24.75, z 10..77]
+  foot1   polygon 7 points h5 at …, touches `torso`; 2.62 mm short of `bib` near (-3.9, -22.4, 6.2)        +1,854 mm³  [x -24.67..-2.99, y -40.09..-10, z 0..5]
+  web1    fillet                                            not built yet (see problems)
+  wing2   loft ellipse 4x6 to ellipse 7x15 to ellipse 9x27 to ellipse 9x28 to ellipse 4x10 (smooth) h67 at …      +5,600.2 mm³  [x 16.7..34.04, y -11.05..24.75, z 10..77]
+  foot2   polygon 7 points h5 at …, touches `torso`; 2.64 mm short of `bib` near (3.9, -22.4, 6.2)        +1,854 mm³  [x 2.99..24.67, y -40.09..-10, z 0..5]
+  web2    fillet                                            not built yet (see problems)
+  tail    loft ellipse 26x14 to ellipse 25x12 to ellipse 18x8 (smooth) h26 at …      +3,626.9 mm³  [x -13..13, y 22.11..38, z 0..21.04]
+  socket  ellipse 17.5x30.5 at … along -y                     −3,850.5 mm³  [x -8.75..8.75, y -26.45..-17, z 77.75..108.25]
+
+part beak (PLA, printed): 17.2 x 37 x 30.6 mm (x -8.6..8.6, y -54.2..-17.2, z 77.7..108.3), 10,447.9 mm³, 37 faces
+  (7 features built; --detail beak lists them)
+
+checks
+  pass  single_solid(body)  [C0101]
+  pass  single_solid(beak)  [C0101]
+  pass  height(body) >= 118  (height(body) is 120 mm)  [C0206]
+  pass  height(body) <= 124  (height(body) is 120 mm)  [C0206]
+  pass  gap(beak, body) >= 0.1  (gap(beak, body) is 0.215 mm at the closest, near (6.9, -25.2, 102.2), between `beak.bill` and `body.socket`)  [C0202]
+
+problems
+error[E0904] body.nape: a fillet running on smoothly from the edge between head.side and torso.side to the edge between head.side and torso.side is not built yet: the faces curve differently where they meet, near (-10.35, -20.47, 81.95)
+  --> design.weave:17:18
+   |  nape  = fillet edges(torso, head) 6
+   |                 ^^^^^^^^^^^^^^^^^^
+   = fix: round these edges in separate fillets, or leave one of them sharp
+   = kernel: fillet, blend-trace (not-built): head.side (sphere), torso.side (spline), head.side (sphere), torso.side (spline); at (-10.351, -20.473, 81.946)
+error[E0904] body.web1: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-19.53, -12.11, 5.00), where torso.side and foot1.side(6) meet
+  --> design.weave:25:21
+   |  web[i] = fillet foot[i].top.edges 1.2
+   |                  ^^^^^^^^^^^^^^^^^
+   = fix: that corner is where `torso` and `foot1` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): torso.side (spline), foot1.side(6) (plane); at (-19.528, -12.112, 5)
+warning[W0751] body: `body` lying on its -z side needs support under 85 mm²: `socket.side` overhangs at 89 deg from upright (50 prints), 74.2 mm² at [x -4.4..4.3, y -25.3..-17, z 106.2..108.2]; `wing2.bottom` a flat underside sticking out 1.7 mm over nothing (held at one end only, or cut through on the way across, so it is no bridge), 5.4 mm² at [x 16.7..20, y 15.4..19, z 10]; `wing1.bottom` a flat underside sticking
+  --> design.weave:14:6
+   |  part body material PLA color "#3b4048" {
+   |       ^^^^
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0599] the design is a figure (`body.cheeks`, `body.eyes`, `body.wing1`, `body.tail`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:20:3
+   |  cheeks = add ellipse(29, 30, h: 0.9) on head.side at {angle: -22, z: head_z - 1}, {angle: 202, z: head_z - 1} wrap
+   |  ^^^^^^
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {` (not tried in time, so build it to check))
+summarised: the full digest is 9262 characters, over the budget of 8000; shortened: long notes, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 2 warnings; 5 checks pass; first error[E0904] body.nape; fix: round these edges in separate fillets, or leave one of them sharp; all of them, with fixes, under `problems` above

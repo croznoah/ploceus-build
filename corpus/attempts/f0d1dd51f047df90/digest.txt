@@ -1,0 +1,54 @@
+baby_gate_latch: Self-latching baby gate latch: squeeze both wings and lift to open
+built in 17 ms, 4 parts, 1 error, 2 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 housing.isl_round, W0512 keeper.screws, W0520 keeper (each with its fix under `problems` at the end)
+
+part gate (reference): 60 x 30 x 170 mm (x -60..0, y 0..30, z -70..100), 306,000 mm³, 6 faces
+  rail  box x60 y30 z170 at …      +306,000 mm³  [x -60..0, y 0..30, z -70..100]
+
+part post (reference): 70 x 60 x 170 mm (x 18..88, y 0..60, z -70..100), 714,000 mm³, 6 faces
+  rail  box x70 y60 z170 at …      +714,000 mm³  [x 18..88, y 0..60, z -70..100]
+
+part keeper (PETG, printed): 16 x 36.7 x 57 mm (x 19.5..35.5, y -36.7..0, z -16..41), 11,962 mm³, 22 faces, 2 holes or loops through
+  body       polygon 11 points h16 at … along +x                +12,292.5 mm³  [x 19.5..35.5, y -36.7..0, z -16..41]
+  screws     hole d4.5 csk d9 on body.side(7) (facing +z tilted 40.5° toward -y) at … through, screw heads on the +z tilted 40.5° toward -y side, screws pointing -z          −171.4 mm³  [x 25.25..29.75, y -7..0, z 21.34..36.46]
+  screw_low  hole d4.5 csk d9 on body.side(10) (facing -y) at … through, screw heads on the -y side, screws pointing +y          −159 mm³  [x 23..32, y -7..0, z -12.5..-3.5]
+
+part housing (PETG, printed): 105.5 x 41 x 114 mm (x -38..67.5, y -41..0, z -4..110), 338,641 mm³, 16 faces
+  body       polygon 7 points h90 at …      +303,001 mm³  [x -38..67.5, y -41..0, z -4..86]
+  island     box x45 y33 z24.5 at …          +35,640 mm³  [x 5.5..50.5, y -41..-8, z 86..110]
+  isl_round  fillet                       FAILED (see problems)
+note[N0202] bill of materials: make keeper (15.2 g PETG, 12 cm³), housing (430.1 g PETG, 338.6 cm³); not made here (reference) gate, post
+note[N0110] gaps between parts: `gate` touches `housing` over x -38..-0.5, y 0, z -4..86; `post` touches `keeper` over x 19.5..35.5, y 0, z -16..41; `post` to `housing` 8 mm at the closest, near (18, -4, 100); 1 other pair more than 10 mm apart
+note[N0604] print: `keeper` lies on its -x side (`print: -x`): 36.7 x 57 x 16 mm, 768.4 mm² on the bed; needs no support
+note[N0604] print: `housing` lies on its -y side (`print: -y`): 105.5 x 114 x 41 mm, 7246.3 mm² on the bed; needs support under 2 faces (846.7 mm²): `body.round(6)` overhangs at 86 deg from upright (50 prints), 423.4 mm² at [x -11.3..-7, y -41..-39.2, z -4..86]; `body.round(5)` overhangs at 86 deg from upright (50 prints), 423.2 mm² at [x 61.5..66.2, y -41..-38.7, z -4..86]; lying on its -z side it needs 0 mm² … [more: --detail N0604]
+note[N0602] material: `keeper` PETG 15.2 g solid, about 15.2 g printed, 4.97 m of filament; `housing` PETG 430.1 g solid, about 430.1 g printed, 140.79 m of filament; in all PETG 445.3 g, 145.76 m (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+
+problems
+error[E0520] housing.isl_round: fillet size must be positive (got 0 mm)
+  --> design.weave:30:3
+   |  isl_round = fillet island.side(-x).edges 0
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: for no fillet leave out the fillet line; a param that can be 0 needs its range to start above 0 (smaller sizes tried ((0) * 0.75, (0) * 0.5, (0) * 0.3) do not build either)
+warning[W0512] keeper.screws: `at` puts this point -6.663 mm off the face it is placed on (it faces (0, -0.649, 0.76)); the feature starts on the face instead
+  --> design.weave:23:71
+   |  screws = cut hole(d: wood_screw_d + 0.5, csk: 9) on body.side(7) at [{x: hook_x + hook_w/2, y: -7, z: 33}] through
+   |                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: on a face, give only the coordinates across it (on a top face: x and y); to start away from a face, leave out `on` and give x, y and z
+warning[W0520] parts `keeper` and `housing` overlap: 5702.064 mm³ of both, within x 19.5..35.5, y -36.7..-8, z 3.236..24
+  --> design.weave:27:6
+   |  part housing material PETG color "#e9e6df" print: -y {
+   |       ^^^^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `housing.isl_round` failing: fix that first, then look at this again
+end: 1 error, 2 warnings; first error[E0520] housing.isl_round; fix: for no fillet leave out the fillet line; a param that can be 0 needs its range to start above 0 (smaller sizes tried ((0) * 0.75, (0) * 0.5, (0) * 0.3) do not b…; all of them, with fixes, under `problems` above
+19:- Name a point to name its faces: `polygon([0, 0], toe: [40, 0], [40, 8], …)` makes the side from it `side(toe)` (and a rounded corner there `round(toe)`). A named face stays the same face when points are added before it later; `side(i)` numbers still work. A sketch's points are named already (`b
+20:- Faces: `top`, `bottom`, and `side(i)`, the face swept by the segment from point i to point i + 1 (counted from 1; the last segment closes back to point 1). A rounded corner at point i is `round(i)`. A `side(i)` face takes features like any side face: a shape's first size runs along it, its seco
+53:Its far end is `top` and its start `bottom`; its long faces are `side(i)` in point order, and a flat one that is the only face pointing its way also goes by that direction (`side(-y)`). Check the outline in the right or front view.
+98:- Faces are `side(i)` and `round(i)` as for polygon, one per segment (segments on the axis make no face). The flat end at the very top is also `top`, the one at the very bottom `bottom`. Look other faces up in the digest or the error fix line, which lists them.
+~/Documents/ploceus-agent-tests/rounds/agent-r28/kit/skills/ploceus-assembly/SKILL.md:24:- `slide <axis> range [from, to]`: moves along the axis (+x, `[x, y, z]`, or feature axis), in mm. Only a slide that a linkage, `gear`, `cam` or `follows` moves can leave the range out.
+~/Documents/ploceus-agent-tests/rounds/agent-r28/kit/skills/ploceus-assembly/SKILL.md:106:  tray slide +x range [0, 60] follows knob ratio 0.5           // anything else: 0.5 mm a degree of the knob
+~/Documents/ploceus-agent-tests/rounds/agent-r28/kit/skills/ploceus-assembly/SKILL.md:115:- A part fixed to a turning one (a wheel on its axle, a crank on a gear) is `with` it, also through another: `crank with shaft`, `knob with crank`. Name whichever part has the teeth, `on` or `gear`: with `wheel with shaft`, `pinion gear wheel` follows the shaft.
+~/Documents/ploceus-agent-tests/rounds/agent-r28/kit/skills/ploceus-assembly/SKILL.md:117:- What stops and goes (a Geneva wheel, an indexing table) follows in steps: `wheel hinge +z at {x: c, y: 0} follows crank steps [[0, 0], [135, 0], [225, 90], [360, 90]]`: pairs of the crank's angle (rising, within 0..360) and where the wheel is then (degrees; mm for a slide), straight in between
+~/Documents/ploceus-agent-tests/rounds/agent-r28/kit/skills/ploceus-assembly/SKILL.md:118:- A ratchet: write a hinge for the wheel and one for the pawl, then `check one_way(pawl, wheel)` (Ratchets, in ploceus-mechanisms). It says which way the wheel is held, and writes the `follows wheel steps […]` that lifts the pawl over each tooth, so the motion check turns both.
+~/Documents/ploceus-agent-tests/rounds/agent-r28/kit/skills/ploceus-assembly/SKILL.md:137:What drives a loop: the part of it that something outside turns (`gear`, `belt`, `cam`, `follows`), else its `continuous` line, else the line with a `range`. Give the other parts of the loop no range unless they have real stops, slides too: the `mechanism:` note says how far each one goes. A par

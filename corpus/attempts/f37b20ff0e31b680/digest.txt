@@ -1,0 +1,16 @@
+built in 810 ms, 8 parts, 1 error, 0 warnings (1 accepted); 12 checks pass
+  rib     box 3x2.9x12                                      FAILED (see problems)
+note[N0300] motion: `screw_up` hinge about -z through (0, 0, 136), 0..360°: moves freely, hits nothing
+note[N0110] gaps between parts: `tower_low` touches `tower_up` over x -33..33, y -33..33, z 136; `tower_low` to `screw_low` 0.2 mm at the closest, near (4, 0, 14.1); `tower_low` to `screw_up` 0.7 mm at the closest, near (-11.2, -14.9, 136); `tower_up` to `screw_low` 0.69 mm at the closest, near (-13.9, -12.4, 136); `tower_up` to `screw_up` 0.49 mm at the closest, near (-13.7, -12.8, 250.5); `tower
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 27 pairs of parts for overlap (0 overlap); 1 joint through its range of motion; walls at least 0.8 mm thick: not everywhere, see W0530; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints); 1 part let go where mod
+error[E0520] screw_up.rib: the result would have zero thickness along an edge near (5.512, 1.450, 142.805)
+   = fix: the shapes only touch there; move one so they overlap by a visible amount (0.1 mm or more) or stand apart
+end: 1 error, 0 warnings; 12 checks pass; first error[E0520] screw_up.rib; fix: the shapes only touch there; move one so they overlap by a visible amount (0.1 mm or more) or stand apart; all of them, with fixes, under `problems` above
+  pass  gap(m1, screw_low) >= 0  (gap(m1, screw_low) is 0.179 mm at the closest, near (2.5, -15.8, 77.3), between `m1.b` and `screw_low.thread`)  [C0202]
+  pass  gap(m1, tower_low) >= 0.1  (gap(m1, tower_low) is 0.529 mm at the closest, near (8.2, -17, 84.4), between `m1.b` and `tower_low.chan`)  [C0202]
+  pass  gap(m2, screw_up) >= 0  (gap(m2, screw_up) is 0.179 mm at the closest, near (2.5, -15.8, 205.3), between `m2.b` and `screw_up.thread`)  [C0202]
+  pass  gap(m2, tower_up) >= 0.1  (gap(m2, tower_up) is 0.511 mm at the closest, near (0.3, -25, 213.4), between `m2.b` and `tower_up.groove`)  [C0202]
+  pass  gap(m3, tower_low) >= 0  (gap(m3, tower_low) is 0.195 mm at the closest, near (0.1, -46.2, 32.2), between `m3.b` and `tower_low.chan`)  [C0202]
+error[E0520] screw_up.rib: the result would have zero thickness along an edge near (5.512, 1.450, 142.805)
+Form (advisory) screw_low: 61.5 cm³ solid, 31.3% of axis-aligned box, volume centroid 40% up, largest planar face 1018 mm². Approx. silhouette fill front/right/top 65/65/78%. Outline (the silhouette's shape): front fills 70% of its hull, 0.26 wide per tall, 9 notches (left 4% of the hull, 28% deep; top-left 4% of the hull, 20% deep; bottom-left 4% of the hull, 20% deep; right 4% of the hull, 28% deep; …), 0 holes; right fills 70% of its hull, 0.26 wide per tall, 9 notches (left 4% of the hull, 28% deep; left 4% of the hull, 28% deep; top-right 4% of the hull, 20% deep; right 4% of the hull, 28% deep; …), 0 holes; top fills 99% of its hull, 1.00 wide per tall, no notches, 0 holes.
+wrote b.png (1 view, drawn on the CPU in 192 ms)

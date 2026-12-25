@@ -1,0 +1,26 @@
+Potentiometer, 16 mm P160KNPx20
+  size:      diameter 16.5, plate d 17, body l 9.5, thread d 7, bushing l 6.5, shaft d 6, panel hole 7.5, tab r 7.8, pin pitch 5, pins end 13, length 20 mm
+  source:    TT Electronics / BI Technologies P160 datasheet, Outline Drawing and Shaft Types; https://cdn-shop.adafruit.com/datasheets/p160.pdf
+  note:      A small tab beside the shaft keeps it from turning: cut it a slot of its own in the panel, 3.2 x 1.6 mm, tab r from the middle along +y.
+  buy it:    hardware P160KNPx20 potentiometer x1 at part.hole
+  its hole:  cut hole(P160KNPx20 potentiometer) on body.top
+  model it:  part it reference { body = std.potentiometer("P160KNP", l: 20) }
+  it fills:  x -8.25..8.25, y -13..8.4, z -9.5..20, standing on the origin as it comes (`along` says where its +z goes)
+  features:  body (z -9.5..0), bushing (z 0..6.5), shaft (z 6.5..20), tab (z -0.2..2), pins (z -4..-3.4)
+  sizes:     P160KNP, P160KN
+nothing to render
+t: t
+built in 3 ms, 1 part, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0582 it.p (each with its fix under `problems` at the end)
+
+part it (reference): nothing built
+  p  std.potentiometer  FAILED (see problems)
+
+problems
+error[E0582] it.p: the library has no `potentiometer` in the size `P160KNPx20`
+  --> pot.weave:2:25
+   |  part it reference { p = std.potentiometer("P160KNPx20") }
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its sizes are: P160KNP, P160KN
+end: 1 error, 0 warnings; first error[E0582] it.p; fix: its sizes are: P160KNP, P160KN; all of them, with fixes, under `problems` above

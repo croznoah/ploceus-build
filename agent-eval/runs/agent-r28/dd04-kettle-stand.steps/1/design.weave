@@ -1,0 +1,67 @@
+design kettle_trivet "Bent flat-bar trivet: 160 mm cast iron kettle over three tealights"
+
+// ---- what it fits
+param kettle_d = 160 mm in 140..180       // kettle base
+param kettle_mass = 4 in 1..6             // kg, full; for the loads (the kettle part's `weighs` too)
+param flame_gap = 40 mm in 35..60         // tealight rim to kettle base
+param light_d = 39 mm                     // measure yours
+param light_h = 18 mm in 12..25
+
+// ---- the bar: 20 x 3 mm hot-rolled flat, all parts
+param t = 3 mm
+param bar_w = 20 mm
+param bend_r = 4.5 mm                     // inside radius of every bend
+
+let base_z = light_h + flame_gap          // underside of the kettle
+let ring_r = 56                           // centre to the ring's outer flats
+let foot_r = 106                          // centre to the toes
+let lip_in = kettle_d/2 + bend_r + 0.5    // inside of the lip; its bend stays clear of the kettle
+let lip_h = 10                            // above the kettle's base
+let ring_z = 31                           // middle of the ring
+let mid = bend_r + t/2
+let rm = ring_r - t/2                     // middle line of the ring
+let rc = rm / cos(30)                     // its corners
+let e = 16                                // ring runs this far past the front bolts
+let dirs = [90, 210, 330]
+let lights = [for a in [30, 150, 270]: {x: 24*cos(a), y: 24*sin(a), z: 0}]
+
+// ---- bought / existing things
+part kettle reference weighs 4 kg {
+  body = revolve(polygon([0, 0], [kettle_d/2 - 2, 0], [kettle_d/2, 2], spline([kettle_d/2 + 3, 25], [kettle_d/2 - 2, 60]), [45, 95], [0, 95])) at {x: 0, y: 0, z: base_z}
+}
+part tealights reference {
+  cups = cylinder(d: light_d, h: light_h) at lights
+}
+
+// ---- three identical legs: toe, upright, shelf, lip
+for i, a in dirs {
+  part leg[i] material s235 made: sheet color "#2b2b2d" {
+    body = stroke([foot_r, t/2], [ring_r + t/2, t/2], [ring_r + t/2, base_z - t/2], [lip_in + t/2, base_z - t/2], [lip_in + t/2, base_z + lip_h], w: t, r: mid, h: bar_w) at {x: -bar_w/2*sin(a), y: bar_w/2*cos(a), z: 0} along [sin(a), -cos(a), 0]
+    bolts = cut hole(M4 clearance) at [for z in [ring_z - 4.8, ring_z + 4.8]: {x: (ring_r + t)*cos(a), y: (ring_r + t)*sin(a), z: z}] along [-cos(a), -sin(a), 0] through 5
+    toe = fillet edges(body.side(start), [body.top, body.bottom]) 5
+    tip = fillet edges(body.side(end), [body.top, body.bottom]) 4
+  }
+}
+
+// ---- open hexagon ring, bent the easy way; its open side is the front
+part ring material s235 made: sheet color "#2b2b2d" {
+  body = stroke([rm*cos(210) + e*cos(300), rm*sin(210) + e*sin(300)], [rc*cos(180), rc*sin(180)], [rc*cos(120), rc*sin(120)], [rc*cos(60), rc*sin(60)], [rc, 0], [rm*cos(330) + e*cos(240), rm*sin(330) + e*sin(240)], w: t, r: mid, h: bar_w) at {x: 0, y: 0, z: ring_z - bar_w/2}
+for j, a in dirs {
+    bolts[j] = cut hole(M4 clearance) at [for z in [ring_z - 4.8, ring_z + 4.8]: {x: (ring_r + 1)*cos(a), y: (ring_r + 1)*sin(a), z: z}] along [-cos(a), -sin(a), 0] through 6
+  }
+}
+for i in 1..3 {
+  hardware M4x10 button head screw x2 at leg[i].bolts nut: hex "leg to ring"
+}
+
+// ---- load: the whole full kettle on each leg, so 3 x its weight in all (set down hard, or landing on one leg)
+fixed leg[1].body.side(-z), leg[2].body.side(-z), leg[3].body.side(-z)
+for i in 1..3 { load (kettle_mass*9.81) N on leg[i].body.side(+z) }
+
+loadcase knock { load 60 N on leg[1].body.side(end) toward +y }      // kettle shoved sideways into one lip
+
+check makeable(leg[1], ring)
+check gap(tealights, kettle) >= flame_gap - 0.01
+check assembly_safety(leg[1]) >= 2
+check assembly_safety(ring) >= 2
+check tip_angle(ring, with: [leg[1], leg[2], leg[3], kettle]) >= 15 deg

@@ -1,0 +1,66 @@
+note[N0311] mechanism: driven by `lifter` from 0 mm to 10 mm; `pawl` ranges 0 mm to 10 mm; `pawl` follows it at 1 times its motion (the same way round)
+note[N0300] motion: `lifter` slide along +z, 0..10 mm: see W0570
+note[N0200] screws: M3 through `cover.screws`: `post` sits over 2 of 4 (7.95 mm out), so drive them before it goes on
+note[N0303] drops: `gate`, let go where it is modelled, does not stay: it falls clear of everything near x -30, y 15, after touching `housing.body`, … [more: --detail N0303]
+note[N0201] hardware: 4x M3x16 countersunk at `cover.screws`: 16 mm long, driven toward -y, from the face (head sunk in); thread 10 mm into `housing`
+note[N0201] hardware: 3x 0.63x6.9x54 din 2098 spring (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make keeper (15.9 g PETG, 12.5 cm³), housing (257 g PETG, 202.4 cm³), cover (38.3 g PETG, 30.2 cm³), pawl (15.7 g PETG, 12.4 … [more: --detail N0202]
+note[N0110] gaps between parts: `gate` touches `housing` over x -38..-0.5, y 0, z -4..86; `gate` to `cover` 8 mm at the closest, near (0, -4, 86); `post` … [more: --detail N0110]
+note[N0604] print: `keeper` lies on its -x side (`print: -x`): 36.7 x 59 x 16 mm, 782.4 mm² on the bed; needs no support; the load path from … [more: --detail N0604]
+note[N0604] print: `housing` lies on its -y side (`print: -y`): 105.5 x 114 x 41 mm, 7596 mm² on the bed; needs no support; bridges `gate_heads.opening[1]` 9.9 … [more: --detail N0604]
+note[N0604] print: `cover` lies on its +y side (`print: +y`): 72.5 x 69.8 x 17.2 mm, 4607.3 mm² on the bed; needs no support; the load path from `cover.screws` … [more: --detail N0604]
+note[N0604] print: `pawl` lies on its -x side (`print: -x`): 22.7 x 51.5 x 20 mm, 690.1 mm² on the bed; needs no support
+note[N0604] print: `lifter` lies on its -y side (`print: -y`): 69 x 75.3 x 28 mm, 131.1 mm² on the bed; needs support under 5 faces (786.9 mm²): `bar.side(-y)` … [more: --detail N0604]
+note[N0602] material: `keeper` PETG 15.9 g solid, about 11.1 g printed, 3.62 m of filament; `housing` PETG 257 g solid, about 133.6 g printed, 43.74 m of … [more: --detail N0602]
+note[N0600] structural: `keeper` case k: the line `fixed …` of case k could not be read, so nothing is solved without it: see `problems`, so no fast answer; … [more: --detail N0600]
+note[N0600] structural: `cover` case c, FEA: 60,058 quadratic tets, 1393 ms: deflection 0.645 mm at (28, -11.1, 28) toward (0, 1, -0.007); stress 55.3 MPa at … [more: --detail N0600]
+note[N0600] structural: `housing` case h, FEA: 42,849 quadratic tets, 1275 ms: deflection 2.04 mm at (67.5, -8, 86) toward (0.239, -0.971, 0.02); stress 27.6 … [more: --detail N0600]
+note[N0600] structural: `lifter` case l, FEA: 14,939 quadratic tets, 307 ms: deflection 1.96 mm at (-6.5, -20.1, 109.8) toward (0.986, -0.001, 0.167); stress … [more: --detail N0600]
+note[N0702] water: `pawl` fills with up to 1.4 ml in 1 basin(s), 1.4 ml stays after draining: basin 1 on `pawl.spring_bore.floor`: 1.4 ml, 29.5 mm deep, lowest … [more: --detail N0702]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG (as the parts say) (nozzle, layer, bed assumed); walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case k: 1 load, 1 support; the loads add up to 300 N toward -y
+    force 300 N over keeper.body.side(catch) (144 mm², 1 face) toward -y on `keeper`
+    rests on keeper.body.side(1) on `keeper` (944 mm², 1 face, facing +y)
+  case c: 1 load, 1 support; the loads add up to 400 N toward +y
+    force 400 N over cover.plate.side(-y) (160 mm², 1 face) toward +y on `cover`
+    fixed cover.screws on `cover` (319.4 mm², 8 faces, facing +y)
+  case h: 1 load, 1 support; the loads add up to 300 N toward -y
+    force 300 N over housing.shaft.side(-y) (123.6 mm², 1 face) toward -y on `housing`
+    fixed housing.gate_screws on `housing` (520.2 mm², 1 face, facing several ways)
+  case l: 1 load, 2 supports; the loads add up to 100 N toward +z
+    force 100 N over lifter.wing_l.top and lifter.wing_r.top (1,161.1 mm², 2 faces: `wing_l.top`, `wing_r.top`) toward +z on `lifter`, along those walls, as a thread or glue pulls: a thing that pushes there sits on a floor or a shoulder, so name that face
+    fixed lifter.tooth_l.top on `lifter` (45.2 mm², 1 face, facing +z)
+    fixed lifter.tooth_r.top on `lifter` (45.2 mm², 1 face, facing +z)
+
+problems
+error[E0327] keeper.screw_up: Chipboard screw, countersunk 4 does not go in a round hole of its own
+  --> design.weave:26:24
+   |  screw_up  = cut hole(4 wood screw) on body.side(up) at {x: hook_x + hook_w/2, z: 33} through
+   |                       ^^^^^^^^^^^^
+   = fix: a screw's hole is `M3 clearance`, `M3 tap`, `M3 countersunk` or `M3 counterbore`; a bought part's is its name, `608 bearing` or `M3 insert`; or give `d: 3.4`
+error[E0327] keeper.screw_low: Chipboard screw, countersunk 4 does not go in a round hole of its own
+  --> design.weave:27:24
+   |  screw_low = cut hole(4 wood screw) on body.side(low) at {x: hook_x + hook_w/2, z: -9} through
+   |                       ^^^^^^^^^^^^
+   = fix: a screw's hole is `M3 clearance`, `M3 tap`, `M3 countersunk` or `M3 counterbore`; a bought part's is its name, `608 bearing` or `M3 insert`; or give `d: 3.4`
+   = may only come from `keeper.screw_up` failing: fix that first, then look at this again
+warning[W0755] cover: the sharp bottom edges of `cover` on the bed (`plate.side(+y)`) flare out about 0.2 mm in the first layer (elephant foot), and 2 edges have another part beside them closer than 0.3 mm: `plate` edge 0.2 mm from `housing` at (64.3, -8, 16.2), `notch` edge 0.2 mm from `housing` at (14, -8, 16.2); at the nearest the flare closes the gap, so the fit binds
+  --> design.weave:46:6
+   = fix: chamfer the bottom edges: `foot = chamfer edges(plate.side(+y), [plate, notch]) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0527] cover.screws: only 0.85 mm of material is left around screw hole `screws` (to the part's edge or another hole), near (10, -8, 85.6)
+  --> design.weave:50:3
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+warning[W0755] pawl: the sharp bottom edge of `pawl` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `lifter` is 0.12 mm beside it at (18, -26.2, 42.1): the flare closes the gap there, so the fit binds (`body.bottom` faces -x)
+  --> design.weave:53:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(body.bottom, body) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0751] lifter: `lifter` lying on its -y side needs support under 786.9 mm²: `bar.side(-y)` a flat underside sticking out 61.7 mm over nothing (held at one end only, or cut through on the way across, so it is no bridge), 698 mm² at [x -5..61, y -37.2, z 34.5..89]; `wing_r.corner(-x+y)` overhangs at 85 deg from upright (50 prints), 22.3 mm² at [x 56.8..62.5, y -39.5..-38, z 104.8..108.3]; `wing_l.corner(-x+y)` overhangs at 85 deg from upright (50 prints), 22.3 mm² at [x -6.5..-0.8, y -39.5..-38, z 104.8..108.3]; and 2 more
+  --> design.weave:58:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0570] lifter: `lifter` runs into `housing` from 0.51 mm (free up to there) to the end of its range (10 mm) (499.46 mm³ at most): `lifter.tooth_r`, `lifter.arms` against `housing.body` within [x 59.3..61, y -37.2..-14.6, z 79.5..86]; `lifter.tooth_l`, `lifter.arms` against `housing.body` within [x -5..-3.3, y -37.2..-14.6, z 79.5..86]; not a snap: they are still in contact at the end of its range (10 mm), so it never comes free past a catch
+  --> design.weave:73:3
+   = fix: make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name. If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason
+summarised: the full digest is 18852 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 5 warnings; 3 of 7 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0327] keeper.screw_up; fix: a screw's hole is `M3 clearance`, `M3 tap`, `M3 countersunk` or `M3 counterbore`; a bought part's is its name, `608 bearing` or `M3 insert`; or give `d: 3.4`; all of them, with fixes, under `problems` above
+wrote o.png (4 views, drawn on the CPU in 31 ms)

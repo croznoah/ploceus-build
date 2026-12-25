@@ -341,8 +341,9 @@ pub(crate) fn short_of(ev: &crate::Ev, pi: usize, fr: &Frame, l: f64, down: f64)
 }
 
 /// A thread drawn at its full diameter in its own tapped hole: the two share the rings of
-/// material the thread cuts, and nothing else.
-pub(crate) fn only_threads(common: &Body) -> bool {
+/// material the thread cuts, and nothing else. `own`: the parts whose threads they may be, for
+/// those of no size in the tables (`thread(d: 16, pitch: 1.5)`).
+pub(crate) fn only_threads(common: &Body, own: [&crate::PartModel; 2]) -> bool {
     let walls: Vec<(Frame, f64)> = common
         .faces
         .iter()
@@ -357,8 +358,13 @@ pub(crate) fn only_threads(common: &Body) -> bool {
     let rings: Vec<(Frame, f64, f64)> = walls
         .iter()
         .filter_map(|(f, r)| {
-            let tap = catalog::thread(&format!("M{}", trim(2.0 * r))).filter(|t| (t.d - 2.0 * r).abs() < 0.02)?.tap;
-            walls.iter().find(|(g, q)| (2.0 * q - tap).abs() < 0.16 && g.z.dot(f.z).abs() > 0.9999 && off(f, g.origin) < 0.02).map(|(_, q)| (*f, *q, *r))
+            let same = |d: f64| (d - 2.0 * r).abs() < 0.02;
+            let known = catalog::thread(&format!("M{}", trim(2.0 * r))).filter(|t| same(t.d)).map(|t| (t.tap, t.pitch));
+            let drawn = own.iter().flat_map(|p| &p.threads).filter(|t| !t.internal && !t.real && same(t.d)).map(|t| (t.d - t.pitch, t.pitch));
+            // (A hole is as wide as its drill, or as a cut thread's crests: a little less.)
+            let taps: Vec<(f64, f64)> = known.into_iter().chain(drawn).collect();
+            let fits = |q: f64| taps.iter().any(|(tap, p)| (-0.16 - 0.1 * p..0.16).contains(&(2.0 * q - tap)));
+            walls.iter().find(|(g, q)| fits(*q) && g.z.dot(f.z).abs() > 0.9999 && off(f, g.origin) < 0.02).map(|(_, q)| (*f, *q, *r))
         })
         .collect();
     !rings.is_empty()

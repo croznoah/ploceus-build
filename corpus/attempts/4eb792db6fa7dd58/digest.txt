@@ -1,0 +1,50 @@
+checks
+  pass  single_solid(sleeve)  [C0101]
+  pass  single_solid(tray)  [C0101]
+  pass  min_wall(sleeve) >= 1.5  (min_wall(sleeve) is 1.6 mm, between `body.side(1)` and `cavity.side(1)` near (26.2, -13.1, 2.7))  [C0201]
+  FAIL  safety_factor(tray, case: yank) >= 2  (safety_factor(tray, case: yank) is 0.729 (against PETG yield 44.4 MPa in the peak's direction; peak 60.8 MPa at (9.6, 12, 3.9), where `roots.face` meets `web.side(5)`) in case yank [FEA: 32,428 quadratic tets, 672 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `tray` about 1.66× deeper in the direction it bends near (9.6, 12, 3.9) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  pass  safety_factor(sleeve, case: yank_sleeve) >= 2  (safety_factor(sleeve, case: yank_sleeve) is 7.06 (against PETG yield 30 MPa in the peak's direction; peak 4.25 MPa at (5, 13.7, 1.6), on `cavity.floor`) in case yank_sleeve [FEA: 11,372 quadratic tets, 594 ms; it is not a clean beam, plate or … [more: --detail all]
+  pass  flex_strain(tray, case: squeeze) <= 0.02  (flex_strain is 0.012 (1.2% at (21.1, 12.1, 2.8); PETG takes 2% over and over), pushed `tray.pad_l.side(+y)` 2.5 mm with 2.14 N, every point of a pushed face by the same (it cannot tilt; a force lets it) [followed in 3 steps as it turns, with its … [more: --detail all]
+  pass  flex_force(tray, case: squeeze) >= 1.5 N  (flex_force is 2.14 N, pushed `tray.pad_l.side(+y)` 2.5 mm with 2.14 N, every point of a pushed face by the same (it cannot tilt; a force lets it); stretched 1.2% at most, PETG takes 2% over and over [followed in 3 steps as it turns, with its … [more: --detail all]
+note[N0300] motion: `tray` slide along -x, 0..60 mm: snaps past `sleeve`: from 0.38 mm to 7.88 mm it passes through 1 mm of it (`tray.tooth_l`, `tray.end_trim` … [more: --detail N0300]
+note[N0202] bill of materials: make sleeve (4.9 g PETG, 3.8 cm³), tray (3 g PETG, 2.3 cm³); not made here (reference) card1, card2
+note[N0111] sharp outside edges running into the rounds on `sleeve`: 4 (4 along z [x 0, y -13.9, z 1..5.6] [x 39.2, y -10.4, z 1..5.6] [x 39.2, y 10.4, z 1..5.6] [x 0, y 13.9, z 1..5.6])
+note[N0111] sharp outside edges running into the rounds on `tray`: 22 (8 along x within [x -9.3..22, y -9.5..9.5, z 1.8..4.8]; 4 along y [x 23, y 8.3..8.5, z … [more: --detail N0111]
+note[N0110] gaps between parts: `sleeve` to `tray` 0.2 mm at the closest, near (0, -12.2, 2.5); `sleeve` to `card1` 0.4 mm at the closest, near (1.8, -2.8, … [more: --detail N0110]
+note[N0604] print: `sleeve` lies on its +x side (`print: +x`): 27.8 x 6.6 x 39.2 mm, 95.7 mm² on the bed; needs no support; bridges `windows.side(-x)` 3.4 mm, … [more: --detail N0604]
+note[N0604] print: `tray` lies on its -z side as modelled: 51.8 x 27.8 x 3 mm, 834.5 mm² on the bed; needs no support; the load paths from `tray.ring`, … [more: --detail N0604]
+note[N0602] material: `sleeve` PETG 4.9 g solid, about 4.9 g printed, 1.6 m of filament; `tray` PETG 3 g solid, about 3 g printed, 0.97 m of filament; in all … [more: --detail N0602]
+note[N0600] structural: `tray` case yank, FEA: 32,428 quadratic tets, 672 ms: deflection 5.24 mm at (-10, 12.3, 1.8) toward (0.152, 0.987, 0.048); stress 60.8 … [more: --detail N0600]
+note[N0600] structural: `sleeve` case yank_sleeve, FEA: 11,372 quadratic tets, 594 ms: deflection 0.0231 mm at (4.7, 13.9, 3.3) toward (-0.999, 0.047, -0.007); … [more: --detail N0600]
+note[N0600] structural: `tray` case squeeze: not a clean beam, plate or pressure vessel (it is held by `tray.push`, round or many-sided faces (holes, pins, a … [more: --detail N0600]
+note[N0705] simulations: 2 checks simulated after the build (2 pass, 0 fail); each says which tier answered it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case yank: 1 load, 1 support; the loads add up to 40 N toward +x
+    force 40 N over tray.tooth_l.side(-x) (3.6 mm², 1 face) toward +x on `tray`
+    fixed tray.ring on `tray` (51.8 mm², 1 face, facing several ways)
+  case yank_sleeve: 1 load, 1 support; the loads add up to 40 N toward -x
+    force 40 N over sleeve.windows.side(-x) (10.9 mm², 1 face) toward -x on `sleeve`
+    fixed sleeve.body.side(+x) on `sleeve` (95.7 mm², 1 face, facing +x)
+  case squeeze: 1 load, 1 support; the loads add up to 2.494 N toward -y
+    force 2.494 N (what pushing it 2.5 mm takes) over tray.pad_l.side(+y) (20.4 mm², 1 face) toward -y on `tray`
+    fixed tray.push on `tray` (90.5 mm², 1 face, facing several ways)
+
+problems
+error[E0904] tray.foot: the chamfer would leave a step where a round's edge stops short (near (9.89, 11.41, 2.04)): it is not built yet for these edges
+  --> design.weave:52:18
+   |  foot = chamfer edges(core.bottom, [web, arm_l, arm_r, pad_l, pad_r, tooth_l, tooth_r]) 0.4
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one chamfer with the round they run into, or use `chamfer outside 0.4`, which rounds what it can and lists what it left sharp
+   = kernel: chamfer, junction-check (tool-step): foot.tool2 (plane); leave a step where a round's edge stops short (near (9.89, 11.41, 2.04)); at (9.895, 11.41, 2.037)
+error[E0641] `tray.arm_l.side(+y)`: that face is flush with a neighbour's and is one with it now
+  --> design.weave:74:9
+   |  rests tray.arm_l.side(+y)
+   |        ^^^^^^^^^^^^^^^^^^^
+   = fix: name the face it is part of, `tray.web.side(5)`, and the stretch meant with `within` (`tray.web.side(5)` faces +y)
+warning[W0755] tray: the sharp bottom edge of `tray` on the bed (`core.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `sleeve` is 0.2 mm beside it at (4.1, -12.1, 1.8): the flare closes the gap there, so the fit binds (`core.bottom` faces -z)
+  --> design.weave:37:6
+   = fix: chamfer the bottom edge: `foot2 = chamfer edges(core.bottom, web) 0.4` (not tried in time, so build it to check) as the part's last line
+summarised: the full digest is 11373 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 1 warning; 1 of 7 checks FAILED; first error[E0904] tray.foot; fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one chamfer with th…; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 40 ms)

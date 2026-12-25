@@ -1,0 +1,11 @@
+
+real	0m0.010s
+user	0m0.005s
+sys	0m0.003s
+problems
+error[E0101] expected a feature name (`name = …`), found `[`
+  --> design.weave:169:32
+   |  part stop_pin[i] reference { p = std.dowel_pin("6", l: 20) at {x: p[1], y: yf - 12, z: rz + p[2]} along +y }
+   |                               ^
+end: 1 error, 0 warnings; first error[E0101] expected a feature name (`name = …`), found `[`; all of them, with fixes, under `problems` above
+nothing to render

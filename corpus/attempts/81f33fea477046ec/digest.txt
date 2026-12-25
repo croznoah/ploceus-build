@@ -1,0 +1,127 @@
+ploceus: fine FEA of `die1` in case bend took 3.8 s (58,350 tetrahedra)
+ploceus: fine FEA of `die3` in case bend took 4.3 s (53,738 tetrahedra)
+ploceus: fine FEA of `die1` in case full took 4.2 s (58,350 tetrahedra)
+ploceus: fine FEA of `die2` in case bend took 4.7 s (67,686 tetrahedra)
+ploceus: fine FEA of `die2` in case full took 3.5 s (67,686 tetrahedra)
+ploceus: fine FEA of `die3` in case full took 3.2 s (53,738 tetrahedra)
+press_brake: Press brake insert for a 20 ton shop press: 200 mm of 3 mm steel, stands between the posts
+built in 5266 ms, 13 parts, 2 errors, 0 warnings (1 accepted); 24 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0206 die (each with its fix under `problems` at the end)
+
+part base (S355, machined): 320 x 200 x 35 mm (x -160..160, y -100..100, z 0..35), 2,146,220 mm³, 28 faces, keeps 16.1 ml of water standing after a rinse (31 mm deep), 2 holes or loops through
+  (6 features built; --detail base lists them)
+
+part die1 (aisi4140, machined): 216 x 60 x 49 mm (x -108..108, y -200..-140, z 0..49), 618,360 mm³, 48 faces
+  (3 features built; --detail die1 lists them)
+
+part die2 (aisi4140, machined): 216 x 60 x 49 mm (x -108..108, y -30..30, z 31..80), 599,461 mm³, 60 faces
+  (3 features built; --detail die2 lists them)
+
+part die3 (aisi4140, machined): 216 x 60 x 49 mm (x -108..108, y -290..-230, z 0..49), 573,013 mm³, 55 faces
+  (3 features built; --detail die3 lists them)
+
+part clamp (S355, machined): 50 x 36.3 x 13 mm (x -25..25, y 26..62.3, z 35..48), 19,986.7 mm³, 19 faces, 1 hole or loop through
+  (3 features built; --detail clamp lists them)
+
+part punch (aisi4140, machined): 210 x 20 x 58.559 mm (x -105..105, y -10..10, z 105..163.559), 226,090 mm³, 12 faces, keeps 2.6 ml of water standing after a rinse (22 mm deep)
+  (2 features built; --detail punch lists them)
+
+part beam (S355, machined): 300 x 50 x 60 mm (x -150..150, y -25..25, z 157.559..217.559), 814,172 mm³, 32 faces, 4 holes or loops through
+  (6 features built; --detail beam lists them)
+
+part pad (S355, machined): 80 x 50 x 60 mm (x -40..40, y -25..25, z 217.559..277.559), 223,258 mm³, 16 faces, 2 holes or loops through
+  (3 features built; --detail pad lists them)
+
+part rod1 (aisi1045, machined): 20 x 20 x 200.559 mm (x -140..-120, y -10..10, z 17..217.559), 60,012.1 mm³, 9 faces, keeps 1.6 ml of water standing after a rinse (28 mm deep)
+  (4 features built; --detail rod1 lists them)
+
+part spring1 (reference, c100s): 27.5 x 27.5 x 126.559 mm (x -143.75..-116.25, y -13.75..13.75, z 31..157.559), 24,849.9 mm³, 4 faces, 1 hole or loop through
+  coil  tube d27.5/22.5 at …     +24,849.9 mm³  [x -143.75..-116.25, y -13.75..13.75, z 31..157.56]
+
+part rod2 (aisi1045, machined): the same as `rod1`, at x 120..140, y -10..10, z 17..217.56
+
+part spring2 (reference, c100s): the same as `spring1`, at x 116.25..143.75, y -13.75..13.75, z 31..157.56
+
+part sheet (reference, S235): 200 x 160 x 3 mm (x -100..100, y -80..80, z 80..83), 96,000 mm³, 6 faces
+  flat  box 200x160x3 at …       +96,000 mm³  [x -100..100, y -80..80, z 80..83]
+
+checks
+  pass  width(base) <= post_gap - 40  (width(base) is 320 mm)  [C0204]
+  pass  gap(rod1, rod2) >= bend_w + 20  (gap(rod1, rod2) is 240 mm at the closest, near (0, 0, 17), between `rod1.bar` and `rod2.bar`)  [C0202]
+  pass  gap(spring1, sheet) >= 2  (gap(spring1, sheet) is 16.25 mm at the closest, near (-108.1, 0, 80.8), between `spring1.coil` and `sheet.flat`)  [C0202]
+  pass  depth(base) >= bed_gap + 40  (depth(base) is 200 mm)  [C0205]
+  pass  top(pad) - stroke_max >= beam_top + 12.5 + 5  (top(pad) - stroke_max is 237.039 mm; beam_top + 12.5 + 5 is 235.059; top(pad) is 277.559 mm)  [C0207]
+  pass  bend_n <= 0.6 * full_n  (bend_n is 63900)  [C0001]
+  pass  side_play <= 0.15  (side_play is 0.11)  [C0001]
+  skip  gap(punch, die[v_fit], pose: "beam=max") >= 0.3  (this measure takes the whole feature, `die`: one copy (`die[v_fit]`) is measured by width, depth, height, top, bottom)  [C0202]
+  skip  gap(clamp, die[v_fit], pose: "clamp=max") >= 0.5  (this measure takes the whole feature, `die`: one copy (`die[v_fit]`) is measured by width, depth, height, top, bottom)  [C0202]
+  pass  daylight >= die_seat + 10  (daylight is 25)  [C0001]
+  pass  spring_open - stroke_max >= spring_short + 5  (spring_open - stroke_max is 86.039)  [C0001]
+  pass  lift_n >= 1.5 * (volume(beam) + volume(punch) + volume(pad)) * 0.000008 * 9.81  (lift_n is 156.607; 1.5 * (volume(beam) + volume(punch) + volume(pad)) * 0.000008 * 9.81 is 145.953 mm³; volume(beam) is 814172.511 mm³; volume(punch) is 226090.037 mm³; volume(pad) is 223258.143 mm³)  [C0001]
+  pass  safety_factor(base, case: bend) >= 3  (safety_factor(base, case: bend) is 7.71 (against Steel S355 yield 355 MPa in the peak's direction; peak 46.1 MPa at (-120, 0, 31), where `die_groove.floor` meets `rod_seats.bore[1]`) in case bend [FEA: 29,564 quadratic tets, 1563 ms; fine FEA: the … [more: --detail all]
+  pass  safety_factor(die1, case: bend) >= 3  (safety_factor(die1, case: bend) is 9.63 (against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; peak 76.9 MPa at (-100.8, -169.9, 41.2), on `body.round(5)`) in case bend [FEA: 58,350 quadratic tets, 3668 ms; fine FEA: the quick one … [more: --detail all]
+  pass  safety_factor(die2, case: bend) >= 3  (safety_factor(die2, case: bend) is 10.4 (against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; peak 70.9 MPa at (-13.5, 0.5, 67.9), on `body.round(5)`) in case bend [FEA: 67,686 quadratic tets, 4586 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  safety_factor(die3, case: bend) >= 3  (safety_factor(die3, case: bend) is 13.1 (against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; peak 56.4 MPa at (1.2, -259.2, 33.1), on `body.round(5)`) in case bend [FEA: 53,738 quadratic tets, 4142 ms; fine FEA: the quick one could … [more: --detail all]
+  pass  safety_factor(punch, case: bend) >= 3  (safety_factor(punch, case: bend) is 9.98 (against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; peak 74.1 MPa at (-105, 2.2, 106), where `body.side(1)` meets `body.round(1)`) in case bend [FEA: 11,334 quadratic tets, 287 ms; it is … [more: --detail all]
+  pass  safety_factor(beam, case: bend) >= 3  (safety_factor(beam, case: bend) is 3.81 (against Steel S355 yield 355 MPa in the peak's direction; peak 93.2 MPa at (39.9, 21, 217.6), on `bar.top`, at a face that is held) in case bend [FEA: 30,152 quadratic tets, 1708 ms; fine FEA: the quick one … [more: --detail all]
+  pass  safety_factor(base, case: full) >= 1.2  (safety_factor(base, case: full) is 2.51 (against Steel S355 yield 355 MPa in the peak's direction; peak 141 MPa at (-120, 0, 31), where `die_groove.floor` meets `rod_seats.bore[1]`) in case full [FEA: 29,564 quadratic tets, 2527 ms; fine FEA: the … [more: --detail all]
+  pass  safety_factor(die1, case: full) >= 1.2  (safety_factor(die1, case: full) is 3.14 (against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; peak 236 MPa at (-100.8, -169.9, 41.2), on `body.round(5)`) in case full [FEA: 58,350 quadratic tets, 4222 ms; fine FEA: the quick one … [more: --detail all]
+  pass  safety_factor(die2, case: full) >= 1.2  (safety_factor(die2, case: full) is 3.4 (against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; peak 217 MPa at (-13.5, 0.5, 67.9), on `body.round(5)`) in case full [FEA: 67,686 quadratic tets, 3480 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  safety_factor(die3, case: full) >= 1.2  (safety_factor(die3, case: full) is 4.27 (against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; peak 173 MPa at (1.2, -259.2, 33.1), on `body.round(5)`) in case full [FEA: 53,738 quadratic tets, 3208 ms; fine FEA: the quick one … [more: --detail all]
+  pass  safety_factor(punch, case: full) >= 1.2  (safety_factor(punch, case: full) is 3.25 (against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; peak 228 MPa at (-105, 2.2, 106), where `body.side(1)` meets `body.round(1)`) in case full [FEA: 11,334 quadratic tets, from the … [more: --detail all]
+  pass  safety_factor(beam, case: full) >= 1.2  (safety_factor(beam, case: full) is 1.24 (against Steel S355 yield 355 MPa in the peak's direction; peak 286 MPa at (39.9, 21, 217.6), on `bar.top`, at a face that is held) in case full [FEA: 30,152 quadratic tets, from the cache; fine FEA: the quick … [more: --detail all]
+  pass  safety_factor(pad, case: full) >= 1.2  (safety_factor(pad, case: full) is 6.05 (against Steel S355 yield 355 MPa in the peak's direction; peak 58.7 MPa at (-28, 7.5, 239.2), on `screws.counterbore[1]`) in case full [FEA: 11,793 quadratic tets, 966 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  deflection(beam, case: bend) <= 0.3 mm  (deflection(beam, case: bend) is 0.056 mm at (-150, 0, 163.6) in case bend [FEA: 30,152 quadratic tets, 1708 ms; fine FEA: the quick one could not answer])  [C0301]
+note[N0300] motion: `beam` slide along -z, 0..36.155 mm: runs into nothing but what is soft (N0593)
+note[N0300] motion: `clamp` slide along +y, 0..5.5 mm: moves freely, hits nothing; nothing stops it at 5.5 mm: it slides on past it, so it stays at an end only … [more: --detail N0300]
+note[N0102] stands on the table (z 0) on: `base.plate` within x -160..160, y -100..100; `base.rod_screws` (2 copies) within x -138.8..138.8, y -8.7..8.7; … [more: --detail N0102]
+note[N0201] hardware: 1x M8x25 socket head screw at `base.clamp_tap`: length not checked (`base.clamp_tap` is the hole it threads into; put `at` on the clearance hole it goes in through, if one is modelled)
+note[N0201] hardware: 1x M8 washer at `base.clamp_tap`
+note[N0201] hardware: 2x M10x25 socket head screw at `base.rod_screws`: 25 mm long, driven toward +z, from its seat, 10.7 mm down; thread 18.7 mm into `rod1`
+note[N0201] hardware: 2x M10x60 socket head screw at `beam.punch_screws`: 60 mm long, driven toward -z, from its seat, 10.7 mm down; thread 16.7 mm into `punch`
+note[N0201] hardware: 2x M8x35 socket head screw at `pad.screws`: 35 mm long, driven toward -z, from under the head; thread 15 mm into `beam`
+note[N0201] hardware: 2x M10x25 socket head screw at `rod1.high`, `rod2.high`: length not checked (`rod1.high` is the hole it threads into; put `at` on the clearance hole it goes in through, if one is modelled)
+note[N0201] hardware: 2x 2.5x27.5x165 din 2098 spring (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 2x M10 large washer at `rod1.high`, `rod2.high`
+note[N0202] bill of materials: make base (16847.8 g Steel S355, 2146.2 cm³), die1 (4854.1 g Steel 4140 (pre-hardened), 618.4 cm³), die2 (4705.8 g Steel 4140 … [more: --detail N0202]
+note[N0110] gaps between parts: `base` touches `die2` over x -108..108, y -30..30, z 31..35; `base` touches `clamp` over x -25..25, y 30.3..62.3, z 35; `base` … [more: --detail N0110]
+note[N0705] simulations: 2 checks simulated after the build (0 pass, 0 fail), not answered: `gap(punch, die[v_fit], pose: "beam=max") >= 0.3`, `gap(clamp, … [more: --detail N0705]
+note[N0593] `spring1` is soft and gives way: `beam` runs into `spring1` as soon as it moves (they touch where modelled), to the end of its range (36.155 mm) … [more: --detail N0593]
+note[N0593] `spring2` is soft and gives way: `beam` runs into `spring2` as soon as it moves (they touch where modelled), to the end of its range (36.155 mm) … [more: --detail N0593]
+note[N0590] accepted W0525 `beam.punch_screws` ("the pad only covers x -40..40; these heads are outside it, open from above"): the heads of the M10 screws … [more: --detail N0590]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case bend: 10 loads, 8 supports; the loads add up to 191.7 kN toward -z
+    fixed punch.body.side(+z) on `punch` (4,086.5 mm², 1 face, facing +z)
+  case full: 10 loads, 8 supports; the loads add up to 588.42 kN toward -z
+    fixed punch.body.side(+z) on `punch` (4,086.5 mm², 1 face, facing +z)
+
+problems
+error[E0206] unknown name `die`
+  --> design.weave:149:18
+   |  check gap(punch, die[v_fit], pose: "beam=max") >= 0.3
+   |                   ^^^
+   = fix: did you mean `die2` (not tried in time, so build it to check)?
+error[E0206] unknown name `die`
+  --> design.weave:150:18
+   |  check gap(clamp, die[v_fit], pose: "clamp=max") >= 0.5       // clear of the die when slid back
+   |                   ^^^
+   = fix: did you mean `die2` (not tried in time, so build it to check)?
+summarised: the full digest is 30677 characters, over the budget of 8000; shortened: long notes, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 0 warnings; 24 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0206] die; fix: did you mean `die2` (not tried in time, so build it to check)?; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 49 ms)
+press_brake: Press brake insert for a 20 ton shop press: 200 mm of 3 mm steel, stands between the posts
+built in 409 ms, 13 parts, 2 errors, 0 warnings (1 accepted); 24 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0206] unknown name `die`
+  --> design.weave:149:18
+   |  check gap(punch, die[v_fit], pose: "beam=max") >= 0.3
+   |                   ^^^
+   = fix: did you mean `die1` (tried: it builds)?
+error[E0206] unknown name `die`
+  --> design.weave:150:18
+   |  check gap(clamp, die[v_fit], pose: "clamp=max") >= 0.5       // clear of the die when slid back
+   |                   ^^^
+   = fix: did you mean `die1` (tried: it builds)?
+wrote s.png (1 view, drawn on the CPU in 81 ms)

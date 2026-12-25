@@ -46,6 +46,15 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    // `ploceus build … | head`: who reads the output has had enough, which is no fault of ours.
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |p| {
+        let said = p.payload().downcast_ref::<String>().is_some_and(|s| s.contains("failed printing to std") && s.contains("roken pipe"));
+        if said {
+            std::process::exit(141);
+        }
+        hook(p);
+    }));
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(text) = help(&args) {
         print!("{text}");

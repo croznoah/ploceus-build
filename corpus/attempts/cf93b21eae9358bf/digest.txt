@@ -1,0 +1,113 @@
+part chassis (PETG, printed): 158 x 46 x 130 mm (x -79..79, y -23..23, z 20..150), 186,965 mm³, 167 faces, 1 sealed hollow (2.1 x 6.9 x 2.1 mm round (70, 18.2, 137.5)), 40 holes or loops through
+  (26 more features built; --detail chassis lists them)
+
+part cradle (PETG): 164 x 52 x 34 mm (x -82..82, y -26..26, z 150..184), 82,349.7 mm³, 94 faces, 9 holes or loops through
+  shelf_u  chamfer                                           FAILED (see problems)
+  (12 more features built; --detail cradle lists them)
+
+part crash_ring (TPU): 184 x 72 x 20 mm (x -92..92, y -36..36, z 167..187), 72,278.6 mm³, 392 faces, 17 holes or loops through
+  (7 more features built; --detail crash_ring lists them)
+
+part cover (PETG, printed): 158 x 2.4 x 93 mm (x -79..79, y -25.4..-23, z 57..150), 32,863.4 mm³, 36 faces, 7 holes or loops through
+  (5 more features built; --detail cover lists them)
+
+checks
+  pass  safety_factor(chassis) >= 2  (safety_factor(chassis) is 2.09 (against PETG yield 44.6 MPa in the peak's direction; peak 21.3 MPa at (-75.5, -9.2, 48.8), where `seats2.side` meets `seats2.floor`, at a face that is held) in case face_plant [FEA: 54,579 quadratic tets, 1968 ms; fine FEA: the … [more: --detail all]
+  pass  safety_factor(cradle) >= 2  (safety_factor(cradle) is 4.49 (against PETG yield 43.1 MPa in the peak's direction; peak 9.59 MPa at (-19, -18.7, 155), where `bay.floor` meets `under.side(+x)[1]`) in case face_plant [FEA: 36,312 quadratic tets, 1633 ms; fine FEA: the quick one could not … [more: --detail all]
+  FAIL  temperature(pi) <= 75 degC  (temperature is 86.7 °C at (48.3, 13.9, 104.8) (mean 78.4 °C) with `heat 1.5 W in pi`, `heat 3 W in driver`, in a 30 °C room [tier: steady conduction on 38796 cells of 3.77 mm (cached by geometry and heat); still air and radiation take 7.6 W/m²K off its surfaces, 5.9 between walls 21 mm apart; 2.6 W pass from part to part by radiation alone (warm air rising from one onto another is not counted); assumes `motor1`, `wheel1`, `motor2`, `wheel2`, `battery`, `pi`, `imu`, `driver` like a circuit board without its copper (0.3 W/m/K): a `material` on it says better (`aluminium`, or one of your own: a board with copper planes has `conductivity: 10 W/m/K` or more), 
+  FAIL  keeps_shape(chassis)  (`chassis` (PETG, lightly loaded) at 74 °C with its own heat, in a 30 °C room: FAIL, 4 °C over its heat-deflection temperature at 0.45 MPa (70 °C); it softens and sags under its load. Materials with 10 °C margin: Polypropylene (11 °C), HIPS (18 °C), ABS (21 °C), ASA (21 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 38796 cells of 3.77 mm (cached by geometry and heat); still air and radiation take 7.6 W/m²K off its surfaces, 5.9 between walls 21 mm apart; 2.6 W pass from part to part by radiation alone (warm air rising from one onto another is not counted); assumes `motor1`, `wheel1`, `motor2`, `wheel2`, `battery`, `pi`, `imu`
+  pass  single_solid(chassis, cradle, crash_ring, cover)  [C0101]
+  FAIL  min_wall(chassis, cradle, cover) >= 1.6  (min_wall(chassis, cradle, cover) is 0 mm in `chassis` (thinnest of 3 parts; `cradle` 0.5 mm, `cover` 2.4 mm), between `low.opening` and `cover_i.bore[3]` near (-70, -20.3, 60))  [C0201]
+  pass  fits_bed(chassis, cradle, crash_ring, cover)  (on the 220 x 220 x 250 mm printer bed)  [C0102]
+  pass  gap(motor1, motor2) >= 13  (gap(motor1, motor2) is 17.2 mm at the closest, near (0, 12, 40), between `motor1.encoder` and `motor2.encoder`)  [C0202]
+  pass  gap(wheel1, chassis) >= 1  (gap(wheel1, chassis) is 1.5 mm at the closest, near (-79.8, 4.7, 41.7), between `wheel1.hub` and `chassis.body`)  [C0202]
+  pass  gap(battery, cradle.stops) >= 0.5  (gap(battery, cradle.stops) is 1 mm at the closest, near (-54, -17.5, 155), between `battery.pack` and `cradle.stops`)  [C0202]
+  pass  bottom(chassis) >= 18  (bottom(chassis) is 20 mm)  [C0208]
+note[N0306] wheels: `wheel1`, `wheel2` turn on level axes and carry it on the floor (z = 0); nothing else reaches it
+note[N0300] motion: `wheel1` hinge about +x through (0, 0, 40), 0..360°: moves freely, hits nothing (the same for `wheel2`)
+note[N0655] comes apart: `chassis` comes off `motor1` in two moves: toward -x 13.7 mm, then toward +y (it goes on the other way round: toward -y, then toward +x 13.7 mm)
+note[N0655] comes apart: `chassis` comes off `motor2` in two moves: toward +x 13.7 mm, then toward +y (it goes on the other way round: toward -y, then toward -x 13.7 mm)
+note[N0200] screws: M3 through `chassis.screws`: `wheel2` sits over 8 of 8 (3.25 mm out), so drive them before it goes on
+note[N0200] screws: M3 through `chassis.grid_h` x23 first bite into `driver`, `imu` 3..7 mm below the hole's face; 13 of 23 meet nothing within 40 mm
+note[N0102] stands on the table (z 20) on: `chassis.body` within x -79..79, y -23..23; `chassis.ties` (2 copies) within x -38..38, y 15..18
+note[N0201] hardware: 8x M3x6 countersunk at `chassis.screws`: 6 mm long, driven toward -x, from the face (head sunk in); thread 2.6 mm into `motor2`
+note[N0201] hardware: 4x M3x5.7 heat set insert at `chassis.deck_i`
+note[N0201] hardware: 4x M3x5.7 heat set insert at `chassis.cover_i`: the screws through `cover.screws` thread into them
+note[N0201] hardware: 2x M3x5.7 heat set insert at `cradle.ring_i`: the screws through `chassis.screws` thread into them
+note[N0201] hardware: 4x M3x10 socket head at `cradle.deck_h`: 10 mm long, driven toward -z, from under the head; held by an insert, 5 mm of it past the mouth of the insert in `chassis.deck_i`
+note[N0201] hardware: 4x M3x8 pan at `cover.screws`: 8 mm long, driven toward +y, from under the head; held by an insert, 5.6 mm of it past the mouth of the insert in `chassis.cover_i`
+note[N0201] hardware: 2x M3x10 pan at `crash_ring.heads`, `crash_ring.heads2`: length not checked (`crash_ring.heads` is a plain d7.5 hole, much wider than an … [more: --detail N0201]
+note[N0201] hardware: 4x M2.5x8 pan at `pi.holes`: length not checked (`pi.holes` is a plain d1 hole, narrower than an M2.5; cut it `hole(M2.5 tap)` if the … [more: --detail N0201]
+note[N0201] hardware: 2x M2.5x6 pan at `imu.holes`: 6 mm long, driven toward +y, from under the head; thread 4.4 mm into `chassis`
+note[N0202] bill of materials: make chassis (237.4 g PETG, 187 cm³), cradle (104.6 g PETG, 82.3 cm³), crash_ring (87.5 g TPU, 72.3 cm³), cover (41.7 g PETG, … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `chassis`: 6 (4 along y [x 79, y -23..20, z 20] [x 79, y -23..20, z 150] [x -79, y -23..20, z 20] [x … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `cradle`: 16 (8 along x within [x -78..78, y -26..26, z 150..184]; 8 along y within [x -82..82, y -22..22, z 150..184])
+note[N0111] sharp outside edges running into the rounds on `crash_ring`: 8 (8 along z within [x -92..92, y -36..36, z 168..186])
+note[N0111] sharp outside edges running into the rounds on `cover`: 8 (4 along x [x -75..75, y -25.4, z 57] [x -75..75, y -25.4, z 150] [x -75..75, y -23, z … [more: --detail N0111]
+note[N0110] gaps between parts: `motor1` touches `chassis` over x -75.6, y -12.5..12.5, z 27.5..52.5; `wheel1` to `chassis` 1.5 mm at the closest, near (-79.8, … [more: --detail N0110]
+note[N0604] print: `chassis` lies on its +y side (`print: +y`): 158 x 130 x 46 mm, 18522.1 mm² on the bed; needs support under 7 faces (147.1 mm²): … [more: --detail N0604]
+note[N0604] print: `cradle` lies on its -z side as modelled: 164 x 52 x 34 mm, 5194.3 mm² on the bed; needs support under 3 faces (2865.2 mm²): `shelf.bottom` … [more: --detail N0604]
+note[N0604] print: `crash_ring` lies on its -z side as modelled: 184 x 72 x 20 mm, 2133 mm² on the bed; needs support under 2 faces (108.2 mm²): `heads.side` a … [more: --detail N0604]
+note[N0604] print: `cover` lies on its -y side (`print: -y`): 158 x 93 x 2.4 mm, 13695.8 mm² on the bed; needs no support
+note[N0602] material: `chassis` PETG 237.4 g solid, about 204.3 g printed, 66.89 m of filament; `cradle` PETG 104.6 g solid, about 89.3 g printed, 29.22 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `chassis`, `crash_ring`; plate 2: `cradle`, `cover`); export writes one 3MF per plate
+note[N0600] structural: `chassis` case face_plant: not a clean beam, plate or pressure vessel (`load 300 N on chassis.body.top toward +y height 27 mm` stands … [more: --detail N0600]
+note[N0600] structural: `cradle` case face_plant, FEA: 36,312 quadratic tets, 1633 ms: deflection 1.66 mm at (-3.2, -23, 184) toward (-0.001, 0.988, 0.158); … [more: --detail N0600]
+note[N0600] structural: `chassis` case side_fall: not a clean beam, plate or pressure vessel (`load 200 N on chassis.body.top toward +x height 27 mm` stands … [more: --detail N0600]
+note[N0705] simulations: 2 checks simulated after the build (0 pass, 2 fail); each says which tier answered it
+note[N0700] heat: 4.5 W, in a 30 °C room; hottest 86.7 °C in `pi` at (48.3, 13.9, 104.8) (`motor1` up to 32.7 °C, `wheel1` up to 31.3 °C, `motor2` up to 32.5 … [more: --detail N0700]
+note[N0700] heat: note: `pi` (~1.6 mm), `chassis` (~3.5 mm), `cradle` (~3.6 mm), `crash_ring` (~3.9 mm) get under 2 cells across at 3.77 mm cells: temperatures through their thickness are averaged (peaks may read low)
+note[N0700] heat: note: `motor1`, `motor2`, `pi`, `imu`, `chassis`, `cradle`, `cover` have walls thinner than a 3.77 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+note[N0701] airflow: `chassis` encloses 505 ml of air with 4.5 W in it, its air 48.9 °C (18.9 K over the room), 0.38 m³/h through it: 2.16 W leaves through the … [more: --detail N0701]
+note[N0703] balance: `wheel1` (25 g) runs true: its centre of mass is on its axis, inertia 19973 g·mm² about it (the same for `wheel2`)
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case face_plant: 3 loads, 3 supports; the loads add up to 600 N toward +y
+    force 300 N over chassis.body.top (7,036.5 mm², 1 face) toward +y on `chassis`, acting 27 mm off that, which twists it with 8.1 N·m, along the face: it drags on it and does not push into it
+    force 300 N over cradle.body.side(-y) (4,408 mm², 1 face) toward +y on `cradle`
+    fixed chassis.seats on `chassis` (477.1 mm², 2 faces, facing -x), with the ends of `low`, `bay` level with it: they are held there too
+    fixed chassis.seats2 on `chassis` (477.1 mm², 2 faces, facing +x), with the ends of `low`, `bay` level with it: they are held there too
+    fixed cradle.deck_h on `cradle` (213.6 mm², 1 face, facing several ways)
+  case side_fall: 2 loads, 3 supports; the loads add up to 200 N toward +x
+    force 200 N over chassis.body.top (7,036.5 mm², 1 face) toward +x on `chassis`, acting 27 mm off that, which twists it with 5.4 N·m, along the face: it drags on it and does not push into it
+    fixed chassis.seats on `chassis` (477.1 mm², 2 faces, facing -x), with the ends of `low`, `bay` level with it: they are held there too
+    fixed chassis.seats2 on `chassis` (477.1 mm², 2 faces, facing +x), with the ends of `low`, `bay` level with it: they are held there too
+    fixed cradle.deck_h on `cradle` (213.6 mm², 1 face, facing several ways)
+
+problems
+error[E0520] cradle.shelf_u: the result would have zero thickness along an edge near (0.000, -24.500, 162.000)
+  --> design.weave:104:3
+   |  shelf_u = chamfer shelf.bottom.edges 2.9
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: there, `shelf` and `body` are less than 5.8 mm apart (twice the chamfer), so the chamfer has no room: use a chamfer under half that gap (just under 1.5 mm), leave out the edges along `body` (`edges(face, feature)` picks edges between two features), or chamfer before `body` is made
+   = kernel: chamfer, junction-check (zero-thickness): shelf.bottom (plane), edge 2 (line), edge 48 (line); width 3; size 2.9; largest 1.5; the chamfers eat shelf.bottom whole; at (0, -24.5, 162)
+warning[W0520] parts `pi` and `chassis` overlap: 126.115 mm³ of both, within x 57.5..73.5, y 13.4..15, z 136..141
+  --> design.weave:66:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0530] `chassis` has a wall 0 mm thick between `low.opening` and `cover_i.bore[3]` near (-70, -20.3, 60) (8 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+  --> design.weave:66:6
+   = fix: two faces run into each other there and leave a sliver with no thickness: move one of the two features away from the other, let them overlap clearly, or leave one out
+warning[W0752] chassis: `chassis` lying on its +y side bridges too far: `wires.side(-y)` a flat underside bridging 16 mm, more than the 15 mm the material spans, 48 mm² at [x -8..8, y -11, z 60..63] (`wires.side(-y)` faces +y)
+  --> design.weave:66:6
+   = fix: narrow the opening to 15 mm or less, or add a rib across it
+warning[W0753] chassis: `chassis` lying on its +y side has round holes lying level that are too big to bridge: `hdmi_w.end(-x)` a d13 hole lying level: its top arc sags past 10 mm, 18.8 mm² at [x 75..79, y 5..6.6, z 81.6..85.9]; `usb_w.end(-x)` a d13 hole lying level: its top arc sags past 10 mm, 18.8 mm² at [x 75..79, y 5..6.6, z 112.4..116.7]; `hdmi_w.end(+x)` a d13 hole lying level: its top arc sags past 10 mm, 18.8 mm² at [x 75..79, y 5..6.6, z 90.9..95.2]; and 3 more
+  --> design.weave:66:6
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0527] chassis.pi_pilot: only 0.47 mm of material is left around screw hole `pi_pilot` (to the part's edge or another hole), near (70, 14.7, 136.2)
+  --> design.weave:86:3
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+warning[W0530] `cradle` has a wall 0.5 mm thick between `bosses.side(-x)[2]` and `ring_i.floor[1]` near (71.3, 2, 177) (12 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+  --> design.weave:99:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+   = may only come from `cradle.shelf_u` failing: fix that first, then look at this again
+warning[W0753] crash_ring: `crash_ring` lying on its -z side has round holes lying level that are too big to bridge: `heads.side` a d7.5 hole lying level: its top arc sags past 6 mm, 54.1 mm² at [x 83.2..92, y -2.7..3.1, z 179.1..180.7]; `heads2.side` a d7.5 hole lying level: its top arc sags past 6 mm, 54.1 mm² at [x -92..-83.2, y -2.7..3.1, z 179.1..180.7]
+  --> design.weave:115:6
+   = fix: turn the part so the hole stands upright, or make it 6 mm or less
+warning[W0581] chassis.screws: the M3x6 countersunk screws are 2.6 mm too long: the hole in `motor2` ends 3.4 mm below the head
+  --> design.weave:134:1
+   = fix: the head is at (79, 6, 46), where the hole starts, and the screw points toward -x: if that is the wrong side, start the hole at its other end; else make the hole in `motor2` deeper
+warning[W0582] imu.holes: the M2.5x6 pan screws bite only 4.4 mm into `chassis`: in plastic a screw wants about twice its diameter (5 mm) of thread
+summarised: the full digest is 29729 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 9 warnings; 3 of 11 checks FAILED; first error[E0520] cradle.shelf_u; fix: there, `shelf` and `body` are less than 5.8 mm apart (twice the chamfer), so the chamfer has no room: use a chamfer under half that gap (just under 1.5 mm), lea…; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 81 ms)

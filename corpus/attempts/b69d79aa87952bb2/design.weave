@@ -1,0 +1,46 @@
+design puffin "Shelf puffin, 12 cm tall, with a separate push-in beak"
+// Faces -y. The body prints standing on its feet; the beak prints on its flat back, tip up.
+
+param tall = 120 in 118..123      // top of the head
+param beak_w = 17 in 15..19       // beak width at the face
+param beak_h = 30 in 27..31       // beak height at the face
+param fit_gap = 0.25 in 0.15..0.4 // clearance per side of the beak in its socket
+
+let head_z = tall - 24
+let beak_z = head_z - 3
+let seat_y = -17                  // bottom of the socket
+let back_y = seat_y - 0.2         // back of the beak
+
+part body material PLA color "#3b4048" {
+  torso = loft(ellipse(42, 38), ellipse(54, 49), ellipse(62, 58), ellipse(56, 53), ellipse(42, 42), ellipse(36, 36), at: [[0, 0, 0], [0, 0, 12], [0, -1, 35], [0, -1, 60], [0, -4, 81], [0, -4, 95]])
+  head  = add sphere(d: 48) at {x: 0, y: -4, z: head_z}
+  nape  = fillet edges(torso, head) 6
+  // raised white areas: their edges are the paint lines
+  bib    = add loft(ellipse(20, 30), ellipse(38, 30), ellipse(49, 30), ellipse(45, 30), ellipse(32, 30), ellipse(16, 26), at: [[0, -2, 0], [0, -10.5, 12], [0, -16, 35], [0, -13.7, 58], [0, -10, 72], [0, -7, 82]]) at {x: 0, y: 0, z: 0}
+  cheeks = add ellipse(29, 30, h: 0.9) on head.side at {angle: -22, z: head_z - 1}, {angle: 202, z: head_z - 1} wrap
+  eyes   = add sphere(d: 6) at [{x: -20, y: -16, z: head_z + 5}, {x: 20, y: -16, z: head_z + 5}]
+  for i, s in [-1, 1] {
+    wing[i] = add loft(ellipse(4, 6), ellipse(7, 15), ellipse(9, 27), ellipse(9, 28), ellipse(4, 10), at: [[s*14.5, 15, 9], [s*26.5, 17, 25], [s*29.5, 9, 44], [s*27, 3, 62], [s*20.5, 0, 77]]) at {x: 0, y: 0, z: 0}
+    foot[i] = add polygon([s*6, -10], [s*2.5, -37, r: 1.8], [s*8.5, -33, r: 2], [s*13.5, -42, r: 1.8], [s*18.5, -33, r: 2], [s*25.5, -36, r: 1.8], [s*19, -10], h: 5) at {z: 0}
+    web[i] = fillet edges(foot[i].top, foot[i]) 1.2
+  }
+  tail   = add loft(ellipse(26, 14), ellipse(25, 12), ellipse(18, 8), at: [[0, 31, 0], [0, 27, 10], [0, 20, 26]]) at {x: 0, y: 0, z: 0}
+  socket = cut ellipse(beak_w + 2*fit_gap, beak_h + 2*fit_gap, h: 40) at {x: 0, y: seat_y, z: beak_z} along -y
+}
+
+part beak material PLA color "#f26a21" print: +y {
+  bill  = loft(ellipse(beak_w, beak_h), ellipse(beak_w, beak_h), ellipse(beak_w, beak_h), ellipse(beak_w - 2, beak_h - 1.5), ellipse(10.5, 21), ellipse(4, 6), at: [[0, 0, 0], [0, 0, 5], [0, 0, 10], [0, 0, 18], [0, -1.5, 28], [0, -6, 37]]) at {x: 0, y: back_y, z: beak_z} along -y
+  ridge = add ellipse(beak_w + 0.2, beak_h + 0.6, h: 2) at {x: 0, y: back_y - 14, z: beak_z} along -y
+  for i, s in [-1, 1] {
+    groove_a[i] = cut stroke([back_y - 19.5, beak_z + 13], [back_y - 23, beak_z - 1], [back_y - 19.5, beak_z - 15], w: 1.2, r: 20, h: 10) at {x: s*5.9} along [s, 0, 0]
+    groove_b[i] = cut stroke([back_y - 25, beak_z + 12], [back_y - 28.5, beak_z - 2], [back_y - 25, beak_z - 16], w: 1.2, r: 20, h: 10) at {x: s*4.3} along [s, 0, 0]
+  }
+  foot  = chamfer edges(bill.bottom, bill) 0.5
+}
+
+check single_solid(body)
+check single_solid(beak)
+check height(body) >= 118
+check height(body) <= 124
+check gap(beak, body) >= 0.1
+check looks("front: plump upright bird, round head, raised bib, tall narrow beak; side: big deep triangular beak hooking down with a ridge and two grooves, round cheek with an eye, folded wing pointing down and back, short tail; low: two webbed feet with three toes")

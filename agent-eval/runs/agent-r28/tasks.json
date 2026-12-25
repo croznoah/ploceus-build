@@ -1,0 +1,104 @@
+[
+ {
+  "id": "dd01-sd-card-key",
+  "kind": "easy",
+  "steps": [
+   "keychain case for 2 microsd cards, they shouldnt fall out"
+  ]
+ },
+ {
+  "id": "dd02-fence-post-cap",
+  "kind": "easy",
+  "steps": [
+   "fence post cap for 90x90 wooden posts, rain should run off, 6 pieces"
+  ]
+ },
+ {
+  "id": "dd03-dowel-plate",
+  "kind": "easy",
+  "steps": [
+   "steel dowel making plate, holes 6 8 10 and 12 mm, hardened after, 8 mm thick"
+  ]
+ },
+ {
+  "id": "dd04-kettle-stand",
+  "kind": "medium",
+  "steps": [
+   "trivet stand for a cast iron kettle 160 mm base, 4 kg full, above 3 tealights, flame needs 40 mm gap, bent from flat steel bar"
+  ]
+ },
+ {
+  "id": "dd05-guitar-pedal-riser",
+  "kind": "medium",
+  "steps": [
+   "Pedal board riser: 3 guitar pedals in the back row 70 mm up and tilted 12 degrees, 125x75 each, cable room under it, from 2 mm aluminium"
+  ]
+ },
+ {
+  "id": "dd06-squid-hook",
+  "kind": "medium",
+  "steps": [
+   "squid coat hook, the arms are the hooks, holds 3 jackets"
+  ]
+ },
+ {
+  "id": "dd07-hydraulic-block",
+  "kind": "medium",
+  "steps": [
+   "Hydraulic manifold block, steel, 160 bar, P and T on one side G3/8, A and B on top G1/4, one cartridge valve cavity M20x1.5 between P and A, tank line joins B"
+  ]
+ },
+ {
+  "id": "dd08-baby-gate-latch",
+  "kind": "medium",
+  "steps": [
+   "latch for a baby gate, gap 14 to 22 mm between gate and post, closes by itself when the gate falls shut, adults open it with one hand, kids of 2 don't"
+  ]
+ },
+ {
+  "id": "dd09-egg-turner",
+  "kind": "hard",
+  "steps": [
+   "Egg turner for an incubator: 24 hen eggs tilt 45 degrees both ways once an hour, one 5 rpm synchronous motor, crank inside, 38 C and wet in there"
+  ]
+ },
+ {
+  "id": "dd10-inverted-pendulum",
+  "kind": "hard",
+  "steps": [
+   "Self balancing robot body: two 25D gear motors 34:1, 80 mm wheels, 3S 2200 battery, raspberry pi zero, centre of mass above the axle, falls on its face a lot"
+  ]
+ },
+ {
+  "id": "dd11-camera-crane-cable",
+  "kind": "hard",
+  "steps": [
+   "2 meter camera jib from 30 mm carbon tube, 1.5 kg camera stays level all the way up and down, counterweight from gym plates 28 mm bore, comes apart for the car"
+  ]
+ },
+ {
+  "id": "dd12-wood-vice",
+  "kind": "hard",
+  "steps": [
+   "bench vice for woodworking, 7 inch wooden jaws, quick release, tr20x4 screw, clamps with 5 kN, bolts under a 40 mm bench top"
+  ]
+ },
+ {
+  "id": "dd13-aquaponic-siphon-edits",
+  "kind": "medium",
+  "steps": [
+   "bell siphon for a grow bed 200 mm deep, 25 mm drain pipe",
+   "gravel keeps getting in",
+   "it should start at 150 mm water and stop at 30"
+  ]
+ },
+ {
+  "id": "dd14-press-brake-die-edits",
+  "kind": "hard",
+  "steps": [
+   "Small press brake for my 20 ton shop press, bends 200 mm wide 3 mm steel, frame gap between the press posts is 480",
+   "upper tool must line up by itself and come back up",
+   "make the V changeable: 16, 24 and 32 mm"
+  ]
+ }
+]

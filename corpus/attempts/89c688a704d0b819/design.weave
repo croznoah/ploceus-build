@@ -1,0 +1,96 @@
+design siphon "Bell siphon for a flood-and-drain grow bed"
+
+// ---- your bed and pipe ----
+param bed_depth   = 200 in 150..240    // floor to top of the media
+param water_level = 150 in 110..190    // flood height above the bed floor
+param pipe_od     = 25 in 20..34       // measure it: outside of the drain pipe
+param pipe_id     = 21 in 15..30       // inside of the drain pipe
+param fitting_d   = 52 in 30..58       // widest part of the pipe seal inside the bed
+param fitting_h   = 10 in 0..15
+// ---- siphon ----
+param fit      = 0.15 in 0..0.4        // pipe socket clearance per side
+param wall     = 2.4 in 1.6..4
+param bell_id  = 66 in 60..80
+param inlet_h  = 15 in 10..25          // water inlets at the foot of the bell
+param break_h  = 22 in 14..40          // low water: here the snorkel sucks air
+param slot_w   = 3 in 2..5             // guard slots, smaller than the media
+param guard_id = 106 in 100..130
+
+let mouth    = pipe_id + 19             // funnel mouth
+let flare    = 20
+let pipe_top = water_level - flare - 2  // cut the pipe here, above the bed floor
+let ri = bell_id/2
+let ro = ri + wall
+let zc = water_level + 6                // crown cone starts, 45 deg
+let zk = zc + ri - 7 + 1.414*wall       // where the knob leaves the cone
+let sn_w = 8                            // snorkel bore, across
+let sn_d = 7                            // and out from the bell
+let guard_h = bed_depth + 10
+let band = (water_level - 4)/3
+
+part pipe reference {
+  body = tube(od: pipe_od, id: pipe_id, h: pipe_top + 100) at {x: 0, y: 0, z: -100}
+}
+part seal reference {
+  body = tube(od: fitting_d, id: pipe_od, h: fitting_h)
+}
+part bed reference {
+  floor = box(260, 260, h: 5) at {x: 0, y: 0, z: -5}
+  bore  = cut hole(d: pipe_od) on floor.top at {x: 0, y: 0} through
+}
+
+// Funnel that pushes onto the cut pipe; fins keep the bell centred
+part funnel material PETG print: flipped color "#d98b3a" {
+  body = revolve(polygon(
+    [pipe_od/2 + fit, pipe_top - 25], [pipe_od/2 + fit, pipe_top], [pipe_id/2, pipe_top],
+    [pipe_id/2, pipe_top + 2], [mouth/2, water_level], [mouth/2 + 1.8, water_level],
+    [pipe_od/2 + fit + wall, pipe_top - 3], [pipe_od/2 + fit + wall, pipe_top - 25]))
+  fin = add polygon([-(mouth/2 + 0.8), water_level], [-(ri - 4), water_level], [-(ri - 1), water_level - 3],
+    [-(ri - 1), water_level - 12], [-(pipe_od/2 + fit + 1.2), pipe_top - 12], [-(pipe_od/2 + fit + 1.2), pipe_top - 3],
+    h: 2.4) at {x: 0, y: 1.2, z: 0} along -y repeat 3 around z
+}
+
+// Airtight bell with its air-break snorkel built in
+part bell material PETG color "#3f7f93" {
+  body = revolve(polygon(
+    [ri, 0], [ri, zc], [4, zc + ri - 4], [0, zc + ri - 4], [0, zk + 15],
+    [12, zk + 15, r: 2], [12, zk + 9, r: 2], [7, zk + 4], [7, zk], [ro, zc + 0.414*wall], [ro, 0]))
+  foot    = add tube(od: 2*ro + 12, id: bell_id, h: 3) at {x: 0, y: 0, z: 0}
+  snorkel = add box(x: sn_d + 2*wall, y: sn_w + 2*wall, z: zc + wall) at {x: ri + (sn_d + 2*wall)/2, y: 0, z: 0}
+  duct    = cut box(x: sn_d, y: sn_w, z: zc) at {x: ro + sn_d/2, y: 0, z: 0}
+  port    = cut box(x: wall + 2, y: sn_w, z: 9) at {x: ri + wall/2, y: 0, z: zc - 9}
+  breather = cut box(x: wall + 2, y: sn_w, z: break_h) at {x: ro + sn_d + wall/2, y: 0, z: 0}
+  inlets  = cut box(x: 14, y: 10, z: inlet_h) at {x: (ri + 4)*cos(22.5), y: (ri + 4)*sin(22.5), z: 0} spin 22.5 repeat 8 around z
+}
+
+// Keeps media and roots away; the bell lifts out of the open top
+part guard material PETG color "#5b6b4e" {
+  body = tube(od: guard_id + 2*wall, id: guard_id, h: guard_h)
+  foot = add tube(od: guard_id + 2*wall + 16, id: guard_id, h: 3) at {x: 0, y: 0, z: 0}
+  for k in 0..2 {
+    slots[k] = cut box(x: 10, y: slot_w, z: band - 6) at {x: guard_id/2 + wall/2, y: 0, z: 3.01 + k*band} repeat 24 around z
+  }
+}
+
+assembly {
+  bell slide +z range [0, 230] "lift out to clean"
+}
+
+// a hand or shifting gravel pushing the rim sideways; pulling the bell up by its knob
+fixed guard.foot.bottom
+load 50 N at {x: guard_id/2 + wall, y: 0, z: guard_h - 5} on guard toward -x
+
+check single_solid(funnel, bell, guard)
+check min_wall(funnel, bell, guard) >= 1.6
+check fits_bed(funnel, bell, guard, bed: size(220, 220, 250))
+check safety_factor(guard, fine: true) >= 2
+check gap(bell, seal) >= 5
+check gap(bell, guard) >= 5
+check gap(bell, funnel) >= 0.8
+require break_h >= inlet_h + 4
+require guard_h >= bed_depth
+require bed_depth - water_level >= 25
+// every passage at least as open as the pipe bore
+require 8*10*inlet_h >= 2*0.785*pipe_id*pipe_id
+require bell_id*bell_id - fitting_d*fitting_d >= 2*pipe_id*pipe_id
+require bell_id*bell_id - pow(mouth + 3.6, 2) >= 2*pipe_id*pipe_id

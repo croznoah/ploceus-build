@@ -1,0 +1,25 @@
+pedal_riser: Back-row riser for 3 guitar pedals, folded from one 2 mm aluminium sheet
+built in 10 ms, 1 part, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0321 riser.win_f (each with its fix under `problems` at the end)
+
+part riser (al5052, sheet): 320 x 159.963 x 96.478 mm (x -160..160, y -67.981..91.981, z 0..96.478), 222,138 mm³, 22 faces
+  body   stroke 6 points w2 h320 at … along +x               +222,138 mm³  [x -160..160, y -67.98..91.98, z 0..96.48]
+  win_f  rounded_box(x: win_w, y: 20, z: ftop - clear, r: 8)  FAILED (see problems)
+
+problems
+error[E0321] riser.win_f: `rounded_box` has no argument `x`
+  --> design.weave:41:27
+   |  win_f = cut rounded_box(x: win_w, y: 20, z: ftop - clear, r: 8) at {x: 0, y: yf, z: clear}
+   |                          ^
+   = fix: `rounded_box(w: 40, d: 30, h: 20, r: 3)`: its width, depth and height as it stands on the face it is on
+end: 1 error, 0 warnings; first error[E0321] riser.win_f; fix: `rounded_box(w: 40, d: 30, h: 20, r: 3)`: its width, depth and height as it stands on the face it is on; all of them, with fixes, under `problems` above
+pedal_riser: Back-row riser for 3 guitar pedals, folded from one 2 mm aluminium sheet
+built in 8 ms, 1 part, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0321] riser.win_f: `rounded_box` has no argument `x`
+  --> design.weave:41:27
+   |  win_f = cut rounded_box(x: win_w, y: 20, z: ftop - clear, r: 8) at {x: 0, y: yf, z: clear}
+   |                          ^
+   = fix: `rounded_box(w: 40, d: 30, h: 20, r: 3)`: its width, depth and height as it stands on the face it is on
+wrote scratch/a.png (2 views, drawn on the CPU in 51 ms)

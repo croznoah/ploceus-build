@@ -1,0 +1,133 @@
+ploceus: fine FEA of `ram` in case main took 3.1 s (61,094 tetrahedra)
+ploceus: fine FEA of `ram` in case heave took 3.1 s (61,094 tetrahedra)
+coffee_press: Hand differential screw press for 40 mm coffee-ground tablets, 2 kN on the puck
+built in 3293 ms, 13 parts, 1 error, 3 warnings; 11 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0515 spindle.small, W0520 crosshead, W0570 spindle, W0740 spindle (each with its fix under `problems` at the end)
+
+part base (al6061, machined): 170 x 110 x 20 mm (x -85..85, y -55..55, z 0..20), 353,652 mm³, 37 faces, keeps 18.1 ml of water standing after a rinse (20 mm deep), 6 holes or loops through
+  (6 features built; --detail base lists them)
+
+part column1 (aisi1045, machined): 20 x 20 x 198 mm (x -65..-45, y -10..10, z 20..218), 59,448.3 mm³, 7 faces
+  (3 features built; --detail column1 lists them)
+
+part column2 (aisi1045, machined): the same as `column1`, at x 45..65, y -10..10, z 20..218
+
+part crosshead (aisi1018, machined): 150 x 50 x 25 mm (x -75..75, y -25..25, z 218..243), 170,945 mm³, 28 faces, 3 holes or loops through
+  (5 features built; --detail crosshead lists them)
+
+part spindle (aisi1045, machined): 32 x 32 x 156 mm (x -16..16, y -16..16, z 162..318), 73,315 mm³, 21 faces, 2 holes or loops through
+  small  thread d16 pitch 1.5 (cosmetic: no helix)         FAILED (see problems)
+  lead   chamfer                                           skipped: uses `small`, which failed
+  (6 more features built; --detail spindle lists them)
+
+part tbar (ss304, machined): 180 x 14 x 14 mm (x -90..90, y -7..7, z 284..298), 27,445.4 mm³, 5 faces
+  (2 features built; --detail tbar lists them)
+
+part ram (aisi1018, machined): 64 x 64 x 64 mm (x -32..32, y -32..32, z 96..160), 75,794.3 mm³, 14 faces, 4 holes or loops through
+  (5 features built; --detail ram lists them)
+
+part yoke (c932, machined): 148 x 70 x 15 mm (x -74..74, y -35..35, z 143..158), 126,972 mm³, 17 faces, 7 holes or loops through
+  (4 features built; --detail yoke lists them)
+
+part die (ss304, machined): 60 x 60 x 50 mm (x -30..30, y -30..30, z 24..74), 78,369.8 mm³, 7 faces, stays on `puck`, `bottom_punch` as modelled, 1 hole or loop through
+  (3 features built; --detail die lists them)
+
+part bottom_punch (ss304, machined): 60 x 60 x 10 mm (x -30..30, y -30..30, z 18..28), 21,941 mm³, 5 faces, stays on `die`, `puck`, `base` as modelled
+  (2 features built; --detail bottom_punch lists them)
+
+part top_punch (ss304, machined): 39.8 x 39.8 x 56 mm (x -19.9..19.9, y -19.9..19.9, z 40..96), 66,021.5 mm³, 10 faces, stays on `puck`, `ram` as modelled
+  (4 features built; --detail top_punch lists them)
+
+part puck (reference): 40 x 40 x 12 mm (x -20..20, y -20..20, z 28..40), 15,079.6 mm³, 3 faces
+  tablet  cylinder d40 h12 at …     +15,079.6 mm³  [x -20..20, y -20..20, z 28..40]
+
+part eject_ring (al6061, machined): 60 x 60 x 24 mm (x 120..180, y -30..30, z 0..24), 23,504.8 mm³, 7 faces, 1 hole or loop through
+  (2 features built; --detail eject_ring lists them)
+
+checks
+  pass  single_solid(base, crosshead, spindle, ram, yoke, die, top_punch, bottom_punch, eject_ring)  [C0101]
+  pass  gap(top_punch.land, die) >= 0.05  (gap(top_punch.land, die) is 0.1 mm at the closest, near (-17.8, 9.1, 41.8), between `top_punch.land` and `die.body`)  [C0202]
+  pass  hand <= 60  (hand is 43.73)  [C0001]
+  pass  stroke >= t_tab + spigot + 2  (stroke is 22)  [C0001]
+  pass  torque >= 0  (torque is 6.122)  [C0001]
+  pass  safety_factor(crosshead) >= 4  (safety_factor(crosshead) is 6.08 (against Steel 1018 (cold drawn) yield 370 MPa in the peak's direction; peak 60.9 MPa at (-46.2, 1.9, 233.7), on `sinks.side[1]`) in case heave [FEA: 15,850 quadratic tets, 1098 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  safety_factor(base) >= 4  (safety_factor(base) is 15.4 (against Aluminium 6061-T6 yield 276 MPa in the peak's direction; peak 18 MPa at (-2.8, -3.5, 0), on `plate.bottom`) in case heave [FEA: 36,795 quadratic tets, 1892 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  safety_factor(ram) >= 4  (safety_factor(ram) is 28.8 (against Steel 1018 (cold drawn) yield 370 MPa in the peak's direction; peak 12.8 MPa at (8.7, 1.4, 107.8)) in case heave [FEA: 61,094 quadratic tets, 3103 ms; fine FEA: the quick one could not answer])  [C0303]
+  skip  safety_factor(spindle) >= 4  (the line `fixed spindle.small` of case main could not be read, so nothing is solved without it: see `problems`)  [C0303]
+  pass  safety_factor(crosshead, case: heave) >= 1.5  (safety_factor(crosshead, case: heave) is 6.08 (against Steel 1018 (cold drawn) yield 370 MPa in the peak's direction; peak 60.9 MPa at (-46.2, 1.9, 233.7), on `sinks.side[1]`) in case heave [FEA: 15,850 quadratic tets, 1098 ms; fine FEA: the … [more: --detail all]
+  pass  safety_factor(base, case: heave) >= 1.5  (safety_factor(base, case: heave) is 15.4 (against Aluminium 6061-T6 yield 276 MPa in the peak's direction; peak 18 MPa at (-2.8, -3.5, 0), on `plate.bottom`) in case heave [FEA: 36,795 quadratic tets, 1892 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  safety_factor(ram, case: heave) >= 1.5  (safety_factor(ram, case: heave) is 28.8 (against Steel 1018 (cold drawn) yield 370 MPa in the peak's direction; peak 12.8 MPa at (8.7, 1.4, 107.8)) in case heave [FEA: 61,094 quadratic tets, 3103 ms; fine FEA: the quick one could not answer])  [C0303]
+  skip  safety_factor(spindle, case: heave) >= 1.5  (load case `heave` does not both load and hold `spindle`)  [C0303]
+note[N0311] mechanism: driven by `spindle` from 0° to 7920°; `spindle` advances 55 mm along +z over that (2.5 mm a turn); `ram` ranges 0 mm to 22 mm; `ram` follows it at 0.003 times its motion (the same way round)
+note[N0300] motion: `spindle` screw about +z through (0, 0, 0), 0..7920° at 2.5 mm a turn (55 mm along): see W0570
+note[N0203] threads `spindle.big` and `crosshead.nut` are both cosmetic: they screw together only after the hole is tapped and the rod cut with a die
+note[N0200] screws: M8 through `base.bench` x4 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M10 through `crosshead.bolts`: `tbar` sits over 2 of 2 (40.95 mm out), so drive them before it goes on
+note[N0200] screws: M5 through `yoke.screws`: `crosshead` sits over 4 of 4 (59.95 mm out), so drive them before it goes on
+note[N0102] stands on the table (z 0) on: `base.plate` within x -85..85, y -55..55; `base.sinks` (2 copies) within x -64..64, y -9..9; `base.bench` (4 copies) … [more: --detail N0102]
+note[N0201] hardware: 2x M10x30 socket at `base.bolts`: 30 mm long, driven toward +z, from its seat, 11 mm down; thread 21 mm into `column1`
+note[N0201] hardware: 2x M10x30 socket at `crosshead.bolts`: 30 mm long, driven toward -z, from its seat, 11 mm down; thread 16 mm into `column1`
+note[N0201] hardware: 4x M5x20 socket at `yoke.screws`: 20 mm long, driven toward -z, from under the head; thread 5 mm into `ram`
+note[N0201] hardware: 1x M6x10 set screw at `spindle.grub`: 10 mm long, standing 1 mm out of the face, its tip against `tbar`, 8.7 mm of thread held
+note[N0202] bill of materials: make base (954.9 g Aluminium 6061-T6, 353.7 cm³), column1 (466.7 g Steel 1045 (cold drawn), 59.4 cm³), column2 (466.7 g Steel … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `spindle`: 6 (6 along z within [x -11..11, y -9.5..9.5, z 307.5..318])
+note[N0110] gaps between parts: `base` touches `column1` over x -65..-45, y -10..10, z 20; `base` touches `column2` over x 45..65, y -10..10, z 20; `base` to … [more: --detail N0110]
+note[N0760] making: `base`, machined, of Aluminium 6061-T6: held 2 ways up, cut from -z, +z; a cutter reaches every face, no sharp inside corners, 9 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `column1`, machined, of Steel 1045 (cold drawn): held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more (the same for `column2`)
+note[N0760] making: `crosshead`, machined, of Steel 1018 (cold drawn): held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, 4 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `tbar`, machined, of Stainless 304: held 2 ways up, cut from +x, -x; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0760] making: `ram`, machined, of Steel 1018 (cold drawn): held 2 ways up, cut from -z, +z; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0760] making: `yoke`, machined, of Bearing bronze C932: held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, 7 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `die`, machined, of Stainless 304: held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, 1 hole a drill makes, walls 0.8 mm or more
+note[N0760] making: `bottom_punch`, machined, of Stainless 304: held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0760] making: `top_punch`, machined, of Stainless 304: held 4 ways up, cut from +z, -z, -y, +y; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0760] making: `eject_ring`, machined, of Aluminium 6061-T6: held 2 ways up, cut from -z, +z; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0600] structural: `crosshead` case main, FEA: 15,850 quadratic tets, 1040 ms: deflection 0.00354 mm at (0.9, -8.6, 228.3) toward (-0.004, -0.002, 1); … [more: --detail N0600]
+note[N0600] structural: `base` case main, FEA: 36,795 quadratic tets, 2008 ms: deflection 0.00906 mm at (-0.2, 55, 9.4) toward (0, -0.007, -1); stress 5.13 MPa … [more: --detail N0600]
+note[N0600] structural: `ram` case main, FEA: 61,094 quadratic tets, 3081 ms: deflection 0.000216 mm at (-14.7, -1.2, 96) toward (-0.272, -0.023, 0.962); … [more: --detail N0600]
+note[N0600] structural: `crosshead` case heave, FEA: 15,850 quadratic tets, 1098 ms: deflection 0.0124 mm at (0.9, -8.6, 228.3) toward (-0.004, -0.002, 1); … [more: --detail N0600]
+note[N0600] structural: `base` case heave, FEA: 36,795 quadratic tets, 1892 ms: deflection 0.0317 mm at (-0.2, 55, 9.4) toward (0, -0.007, -1); stress 18 MPa … [more: --detail N0600]
+note[N0600] structural: `ram` case heave, FEA: 61,094 quadratic tets, 3103 ms: deflection 0.000755 mm at (-14.7, -1.2, 96) toward (-0.272, -0.023, 0.962); … [more: --detail N0600]
+note[N0702] water: `base` fills with up to 6.36 ml in 7 basin(s), 6.36 ml stays after draining: basin 1 on `base.ease.face`: 0.07 ml, 0.8 mm deep, lowest at … [more: --detail N0702]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 4 loads, 3 supports
+    force 2000 N over crosshead.nut (1,303.9 mm², 1 face) toward +z on `crosshead`, along those walls, as a thread or glue pulls: a thing that pushes there sits on a floor or a shoulder, so name that face
+    force 2000 N over base.seat_r.floor (2,884.3 mm², 1 face) toward -z on `base`
+    force 2000 N over ram.body.bottom (907.9 mm², 1 face) toward +z on `ram`
+    force 2000 N over spindle.big (5,592 mm², 2 faces: `big.side`, `big.top`) toward -z on `spindle`
+    fixed crosshead.sinks.floor on `crosshead` (318.9 mm², 1 face, facing +z)
+    fixed base.sinks.floor on `base` (318.9 mm², 1 face, facing -z)
+    fixed ram.nut on `ram` (2,556 mm², 2 faces, facing +z), with the ends of `body` level with it: they are held there too
+  case heave: 4 loads, 3 supports
+    force 7000 N over crosshead.nut (1,303.9 mm², 1 face) toward +z on `crosshead`, along those walls, as a thread or glue pulls: a thing that pushes there sits on a floor or a shoulder, so name that face
+    force 7000 N over base.seat_r.floor (2,884.3 mm², 1 face) toward -z on `base`
+    force 7000 N over ram.body.bottom (907.9 mm², 1 face) toward +z on `ram`
+    force 7000 N over spindle.big (5,592 mm², 2 faces: `big.side`, `big.top`) toward -z on `spindle`
+    fixed crosshead.sinks.floor on `crosshead` (318.9 mm², 1 face, facing +z)
+    fixed base.sinks.floor on `base` (318.9 mm², 1 face, facing -z)
+    fixed ram.nut on `ram` (2,556 mm², 2 faces, facing +z), with the ends of `body` level with it: they are held there too
+
+problems
+error[E0515] spindle.small: `big.bottom` is the face `big` stands on, so it is inside the part (`big.bottom` faces +z)
+  --> design.weave:69:63
+   |  small = add thread(d: 16, pitch: p_small, l: 2 + in_ram) on big.bottom
+   |                                                              ^^^^^^^^^^
+   = fix: `big.top` is its far end; to work on the face below it, use the face `big` was placed on (`big.top` faces -z)
+   = downstream: skipped `spindle.lead`; everything else was built, so fixing this line is the whole fix for them
+warning[W0520] parts `crosshead` and `spindle` overlap: 1953.524 mm³ of both, within x -10..10, y -10..10, z 218..243
+  --> design.weave:66:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `spindle.small` failing: fix that first, then look at this again
+warning[W0570] spindle: `spindle` runs into `crosshead` over its whole 0..7920° (1953.52 mm³ at most): `spindle.big` against `crosshead.nut`, `crosshead.bolts` within [x -9.99..9.95, y -10..9.94, z 218..243]; not a snap: they are in contact over the whole range, never free on either side of a catch
+  --> design.weave:130:3
+   = fix: if `crosshead` is fixed to `spindle` (screwed to it, sitting or lying in it) and moves with it, say so in the assembly: `crosshead with spindle`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name. If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason
+   = may only come from `spindle.small` failing: fix that first, then look at this again
+warning[W0740] `spindle` is loaded in case `main` (2000 N) and screwed to `tbar`, with no `fixed` on it, so its strength under this load is not checked yet (the same in case `heave`)
+  --> design.weave:156:1
+   = fix: `check assembly_safety(spindle) >= 2` (not tried in time, so build it to check) solves it together with `tbar`, its screws and the faces between them; or add `fixed spindle.<feature>.<face>` on the face screwed to `tbar` (quicker, as if the screws held that face rigidly)
+   = may only come from `spindle.small` failing: fix that first, then look at this again
+summarised: the full digest is 22010 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 3 warnings; 11 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0515] spindle.small; fix: `big.top` is its far end; to work on the face below it, use the face `big` was placed on (`big.top` faces -z); all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 92 ms)

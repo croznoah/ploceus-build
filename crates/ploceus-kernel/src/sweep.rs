@@ -435,22 +435,26 @@ impl Path {
     }
 
     /// A helix about `axis` (through its origin, along its z): radius `r`, rising `pitch` per
-    /// turn, `turns` turns, starting on the axis frame's +x. Fitted; the profile is carried
-    /// without twist.
+    /// turn, `turns` turns, starting on the axis frame's +x. Fitted; the profile's x points away
+    /// from the axis all the way (a frame carried without twist would roll over as it climbs).
     pub fn helix(axis: &Frame, r: f64, pitch: f64, turns: f64, reach: f64) -> Result<Path, String> {
         if !(r > 0.0 && turns > 0.0) {
             return Err("a helix needs a positive diameter and number of turns".into());
         }
         let c = pitch / TAU;
+        let l = (r * r + c * c).sqrt();
         let f = move |t: f64| {
             let (s, co) = t.dsin_cos();
             (
                 axis.to_world(v3(r * co, r * s, c * t)),
                 axis.dir_to_world(v3(-r * s, r * co, c)),
-                axis.dir_to_world(v3(-r * co, -r * s, 0.0)),
+                axis.dir_to_world(v3(co, s, 0.0)),
+                axis.dir_to_world(v3(-s, co, 0.0)),
+                axis.dir_to_world(v3(-c * s / l, c * co / l, -r / l)),
+                axis.dir_to_world(v3(-c * co / l, -c * s / l, 0.0)),
             )
         };
-        Path::fitted(&f, 0.0, TAU * turns, axis.dir_to_world(v3(1.0, 0.0, 0.0)), reach, FIT_TOL)
+        Path::hermite_fit(&f, 0.0, TAU * turns, reach, FIT_TOL)
     }
 
     /// The smooth cubic through `pts` as a path (open).

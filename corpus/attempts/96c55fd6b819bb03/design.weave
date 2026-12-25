@@ -1,0 +1,122 @@
+design hydraulic_manifold "Manifold block, 160 bar: P - cartridge valve - A, and T - B straight through"
+
+// ---- block ----
+param block_w = 90 in 86..160 "x, along the P-T side"
+param block_d = 70 in 66..120 "y, from the P/T side to the valve side"
+param block_h = 55 in 50..100 "z"
+param line_x = 24 in 23..40 "P/valve/A line and T/B line, each this far from the middle"
+param axis_z = 24 in 20..40 "height of P, T and the valve above the mounting face"
+param working_bar = 160 in 10..250
+
+// ---- ports: BSPP (ISO 228), flat spotface for a bonded or ED seal ----
+param g38_drill = 15.25
+param g38_face = 28
+param g14_drill = 11.8
+param g14_face = 25
+param port_drill = 16 "tap drill depth below the spotface; full thread 12 min"
+param face_cut = 1 "spotface depth"
+
+// ---- passages ----
+param way_pt = 10 in 6..12
+param way_ab = 8 in 5..9
+
+// ---- valve cavity: CHECK AGAINST THE VALVE MAKER'S DATA SHEET ----
+// All depths are from the spotface floor.
+param cav_face = 32
+param cav_seat_d = 21.8 "O-ring chamfer, wide end"
+param cav_seat_h = 2.4 "O-ring chamfer, depth (15 deg)"
+param cav_drill = 18.5 "tap drill, M20x1.5"
+param cav_thread_l = 19 "tap drill depth; full thread 14 min"
+param cav_mid_d = 17 "side port (2) chamber, to A"
+param cav_mid_end = 29
+param cav_nose_d = 15 "nose bore, sealed by the cartridge, port (1) from P"
+param cav_nose_end = 41
+
+let y_front = -block_d/2 + face_cut
+let y_back = block_d/2 - face_cut
+let z_top = block_h - face_cut
+let y_ab = y_back - (cav_thread_l + cav_mid_end)/2
+let lead = 0.8
+
+part block material s355 made: machined {
+  base = box(block_w, block_d, h: block_h)
+
+  // P: G3/8, straight into the nose of the valve cavity
+  p_face = cut cylinder(d: g38_face, h: face_cut) at {x: -line_x, y: -block_d/2, z: axis_z} along +y
+  p_port = cut hole(G3/8x12 bsp thread, depth: port_drill) at {x: -line_x, y: y_front, z: axis_z} along +y
+  p_lead = cut cone(17.2, g38_drill, h: 1) at {x: -line_x, y: y_front, z: axis_z} along +y
+  p_way  = cut cylinder(d: way_pt, h: y_back - cav_nose_end - y_front + 1) at {x: -line_x, y: y_front, z: axis_z} along +y
+
+  // valve cavity M20x1.5, from the opposite side, on the P axis
+  v_face = cut cylinder(d: cav_face, h: face_cut) at {x: -line_x, y: block_d/2, z: axis_z} along -y
+  v_nose = cut cylinder(d: cav_nose_d, h: cav_nose_end) at {x: -line_x, y: y_back, z: axis_z} along -y
+  v_mid  = cut cylinder(d: cav_mid_d, h: cav_mid_end) at {x: -line_x, y: y_back, z: axis_z} along -y
+  v_step = cut cone(cav_mid_d, cav_nose_d, h: 2) at {x: -line_x, y: y_back - cav_mid_end, z: axis_z} along -y
+  v_port = cut thread(M20x1.5, depth: cav_thread_l) at {x: -line_x, y: y_back, z: axis_z} along -y
+  v_seat = cut cone(cav_seat_d, cav_seat_d - 2*cav_seat_h*tan(15), h: cav_seat_h) at {x: -line_x, y: y_back, z: axis_z} along -y
+
+  // A: G1/4 on top, down into the side-port chamber
+  a_face = cut cylinder(d: g14_face, h: face_cut) at {x: -line_x, y: y_ab, z: block_h} along -z
+  a_port = cut hole(G1/4x12 bsp thread, depth: port_drill) at {x: -line_x, y: y_ab, z: z_top} along -z
+  a_lead = cut cone(13.7, g14_drill, h: 1) at {x: -line_x, y: y_ab, z: z_top} along -z
+  a_way  = cut cylinder(d: way_ab, h: z_top - axis_z - 3) at {x: -line_x, y: y_ab, z: z_top} along -z
+
+  // T: G3/8, one blind drilling that B runs into
+  t_face = cut cylinder(d: g38_face, h: face_cut) at {x: line_x, y: -block_d/2, z: axis_z} along +y
+  t_port = cut hole(G3/8x12 bsp thread, depth: port_drill) at {x: line_x, y: y_front, z: axis_z} along +y
+  t_lead = cut cone(17.2, g38_drill, h: 1) at {x: line_x, y: y_front, z: axis_z} along +y
+  t_way  = cut hole(d: way_pt, depth: y_ab + way_ab/2 + 1 - y_front) at {x: line_x, y: y_front, z: axis_z} along +y
+
+  // B: G1/4 on top, down into the tank drilling
+  b_face = cut cylinder(d: g14_face, h: face_cut) at {x: line_x, y: y_ab, z: block_h} along -z
+  b_port = cut hole(G1/4x12 bsp thread, depth: port_drill) at {x: line_x, y: y_ab, z: z_top} along -z
+  b_lead = cut cone(13.7, g14_drill, h: 1) at {x: line_x, y: y_ab, z: z_top} along -z
+  b_way  = cut cylinder(d: way_ab, h: z_top - axis_z) at {x: line_x, y: y_ab, z: z_top} along -z
+
+  // two M8 screws down between the lines
+  mount = cut hole(M8 clearance) on base.top at [{x: 0, y: -22}, {x: 0, y: 22}] through
+
+  edge = chamfer base.edges 1
+
+  mark_p = cut text("P", size: 8, h: 0.5) on base.side(-y) at {x: -line_x, z: block_h - 9}
+  mark_t = cut text("T", size: 8, h: 0.5) on base.side(-y) at {x: line_x, z: block_h - 9}
+  mark_a = cut text("A", size: 8, h: 0.5) on base.top at {x: -line_x, y: y_ab - 20}
+  mark_b = cut text("B", size: 8, h: 0.5) on base.top at {x: line_x, y: y_ab - 20}
+}
+hardware M8x70 socket head screw x2 at block.mount "mounting screws"
+
+// ---- strength: full working pressure in every passage, tank line too, plus the thrust on each fitting ----
+fixed block.mount
+let mpa = working_bar / 10
+pressure (mpa) MPa on block.p_port, block.p_way, block.v_nose, block.v_mid, block.v_step, block.v_port, block.a_port, block.a_way, block.t_port, block.t_way, block.b_port, block.b_way
+load (mpa * pi/4 * pow(cav_seat_d, 2)) N on block.v_port toward +y
+load (mpa * pi/4 * pow(16.66, 2)) N on block.p_port toward -y
+load (mpa * pi/4 * pow(16.66, 2)) N on block.t_port toward -y
+load (mpa * pi/4 * pow(13.16, 2)) N on block.a_port toward +z
+load (mpa * pi/4 * pow(13.16, 2)) N on block.b_port toward +z
+
+// ---- for the shop ----
+datum A block.base.bottom
+datum B block.v_nose
+tolerance block.v_nose H8
+tolerance block.v_port coaxiality 0.05 to B
+finish block.v_nose Ra 0.8
+finish block.v_seat Ra 1.6
+finish block.v_face Ra 1.6
+finish block.p_face Ra 1.6
+finish block.t_face Ra 1.6
+finish block.a_face Ra 1.6
+finish block.b_face Ra 1.6
+tolerance block.base.bottom flatness 0.05
+tolerance block general medium
+
+check single_solid(block)
+// Steel left between the pressure passages and the outside or the screw holes. (min_wall(block) would read the
+// 1 mm ledge between the cavity thread and the A drilling, which has the same oil on both sides.)
+check line_x - cav_drill/2 - 4.5 >= 8            // cavity to mounting screw hole
+check block_w/2 - line_x - cav_drill/2 >= 8      // cavity to the end face
+check axis_z - cav_drill/2 >= 8                  // cavity to the mounting face
+check block_d/2 - y_ab - way_ab/2 - 1 >= 8       // end of the T drilling to the valve side
+check cav_mid_end - cav_thread_l >= way_ab       // A drilling opens wholly into the side-port chamber
+check safety_factor(block) >= 4
+check makeable(block)

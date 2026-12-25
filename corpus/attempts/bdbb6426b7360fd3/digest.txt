@@ -1,0 +1,55 @@
+chair_leg_cap: Push-in TPU foot for 20x20x1.5 square chair leg, laminate floor
+built in 429 ms, 2 parts, 1 error, 0 warnings; 1 of 5 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0205 bore (each with its fix under `problems` at the end)
+
+part leg (reference): 20 x 20 x 60 mm (x -10..10, y -10..10, z 5..65), 6,660 mm³, 10 faces, 1 hole or loop through
+  tube  box 20x20x60 at …       +24,000 mm³  [x -10..10, y -10..10, z 5..65]
+  bore  box 17x17x60 at …       −17,340 mm³  [x -8.5..8.5, y -8.5..8.5, z 5..65]
+
+part cap (TPU): 22 x 22 x 25 mm (x -11..11, y -11..11, z 0..25), 5,081.8 mm³, 76 faces, keeps 2.3 ml of water standing after a rinse (20 mm deep)
+  foot       rounded_box 22x22x5 r2.5                            +2,393.2 mm³  [x -11..11, y -11..11, z 0..5]
+  soft_edge  fillet 1 on 8 edges                                    −17.7 mm³
+  top_edge   chamfer 0.4 on 8 edges                                  −6.6 mm³
+  plug       rounded_box 15.8x15.8x20 r2 on foot.top             +4,924.1 mm³  [x -7.9..7.9, y -7.9..7.9, z 5..25]
+  rib1       polygon 5 points h1.6 at … along -y repeat … x4, turned about z           +95.8 mm³  [x -8.8..8.8, y -8.8..8.8, z 5..23.27]
+  rib2       polygon 5 points h1.6 at … along -y repeat … x4, turned about z           +95.8 mm³  [x -8.8..8.8, y -8.8..8.8, z 5..23.27]
+  hollow     rounded_box 11x11x20 r1 at …                        −2,402.8 mm³  [x -5.5..5.5, y -5.5..5.5, z 5..25]
+
+checks
+  pass  single_solid(cap)  [C0101]
+  pass  min_wall(cap) >= 1.5  (min_wall(cap) is 1.6 mm, between `rib2.bottom[2]` and `rib2.top[2]` near (-4, 8.2, 16.1))  [C0201]
+  FAIL  safety_factor(cap) >= 1.5  (safety_factor(cap) is 1.25 (against TPU yield 4.59 MPa in the peak's direction; peak 3.67 MPa at (8.1, 6.8, 5), on `foot.top`) in case main [FEA: 20,879 quadratic tets, 401 ms; it is not a clean beam, plate or pressure vessel (it reaches 5 mm but is 26.9 mm deep: under 4 times its depth, too stubby for beam theory)]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `cap` about 1.1× deeper in the direction it bends near (8.1, 6.8, 5) (stress goes as 1/depth²), or shorten the span, or add a rib along it; it is strained across the layers: print it on its side, `part cap print: -x` (the layers then run along it, 20 → 35 MPa))  [C0303]
+  pass  deflection(cap) <= 1 mm  (deflection(cap) is 0.745 mm at (-9.4, 9.3, 5) in case main [FEA: 20,879 quadratic tets, 401 ms; it is not a clean beam, plate or pressure vessel (it reaches 5 mm but is 26.9 mm deep: under 4 times its depth, too stubby for beam theory)]; assumes solid, as the … [more: --detail all]
+  pass  leg_load * 1 N / ((tube_w * tube_w - bore * bore) * 1 mm2) <= cap.material.yield / 1.4  (leg_load * 1 N / ((tube_w * tube_w - bore * bore) * 1 mm2) is 5.405 MPa)  [C0001]
+note[N0202] bill of materials: make cap (6.1 g TPU, 5.1 cm³); not made here (reference) leg
+note[N0604] print: `cap` lies on its -z side as modelled: 22 x 22 x 25 mm, 398 mm² on the bed; needs no support
+note[N0602] material: `cap` TPU 6.1 g solid, about 6.1 g printed, 2.11 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `cap` case main, FEA: 20,879 quadratic tets, 401 ms: deflection 0.745 mm at (-9.4, 9.3, 5) toward (-0.339, 0.343, -0.876); stress 3.67 MPa at (8.1, 6.8, 5); safety factor 1.25 against TPU yield 4.59 MPa in the peak's direction; pulls its layers apart at 1.01 MPa near (11, 7.7, 0.7); note: stopped refining at 20879 tets (the next mesh, ~626258 tets, would pass the run's allowance of 16000 tets … [more: --detail N0600]
+note[N0702] water: `cap` fills with up to 2.33 ml in 1 basin(s), 2.33 ml stays after draining: basin 1 on `cap.hollow.floor`: 2.33 ml, 20 mm deep, lowest at (-5.2, -5.2, 5); overflows at (4.8, 5.6, 25) off the part near (4.8, 10.8, 4.8) over `cap.top_edge.face`; no drain: it holds it all (a drain hole at (-5.2, -5.2, 5) or a floor sloping to an edge empties it); most rain (100%) leaves over the edge near (0, 0, 4.8) … [more: --detail N0702]
+note[N0593] `cap` is soft and gives way: parts `leg` and `cap` overlap: 59.695 mm³ of both, within x -8.8..8.8, y -8.8..8.8, z 5..21.091
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 600 N toward -z
+    force 600 N over cap.foot.top (187.9 mm², 1 face) toward -z on `cap`
+    fixed cap.foot.bottom on `cap` (398.1 mm², 1 face, facing -z)
+
+problems
+error[E0205] feature `bore` has the same name as a `param` or `let` of the design
+  --> design.weave:20:3
+   |  bore = cut box(bore, bore, h: 60) at {x: 0, y: 0, z: foot_h}
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+end: 1 error, 0 warnings; 1 of 5 checks FAILED; first error[E0205] bore; fix: rename the feature, or the `param` or `let`; all of them, with fixes, under `problems` above
+chair_leg_cap: Push-in TPU foot for 20x20x1.5 square chair leg, laminate floor
+built in 25 ms, 2 parts, 1 error, 0 warnings; 1 of 5 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  safety_factor(cap) >= 1.5  (safety_factor(cap) is 1.25 (against TPU yield 4.59 MPa in the peak's direction; peak 3.67 MPa at (8.1, 6.8, 5), on `foot.top`) in case main [FEA: 20,879 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (it reaches 5 mm but is 26.9 mm deep: under 4 times its depth, too stubby for beam theory)]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `cap` about 1.1× deeper in the direction it bends near (8.1, 6.8, 5) (stress goes as 1/depth²), or shorten the span, or add a rib along it; it is strained across the layers: print it on its side, `part cap print: -x` (the layers then run along it, 20 → 35 MPa))  [C0303]
+error[E0205] feature `bore` has the same name as a `param` or `let` of the design
+  --> design.weave:20:3
+   |  bore = cut box(bore, bore, h: 60) at {x: 0, y: 0, z: foot_h}
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+wrote a.png (4 views, drawn on the CPU in 43 ms)
+wrote b.png (4 views, drawn on the CPU in 64 ms)
+wrote c.png (4 views, drawn on the CPU in 51 ms)

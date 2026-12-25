@@ -91,8 +91,11 @@ fn a_bought_thing_weighs_what_the_design_says() {
     let src = "part tv reference weighs 9 kg {\n  b = box(700, 60, h: 400) at {x: 0, y: 0, z: 10}\n}\npart foot material al6061 {\n  b = box(300, 200, h: 10)\n}\ncheck mass(tv) == 9 kg\n";
     let (m, said) = built(src);
     assert!(m.checks.iter().all(|c| c.pass == Some(true)), "{said}");
-    let m = evaluate("part tv reference weighs heavy {\n  b = box(7, 6, h: 4)\n}\n");
+    let m = evaluate("part tv reference weighs 9 {\n  b = box(7, 6, h: 4)\n}\n");
     assert!(m.diags.iter().any(|d| d.code == "E0108" && d.fix.as_ref().unwrap().contains("weighs 9 kg")), "{:?}", m.diags);
+    // A weight may be a name of the design's own.
+    let m = evaluate("part tv reference weighs heavy {\n  b = box(7, 6, h: 4)\n}\n");
+    assert!(m.diags.iter().any(|d| d.code == "E0206" && d.message.contains("heavy")), "{:?}", m.diags);
 }
 
 fn volume(m: &Model, i: usize) -> f64 {

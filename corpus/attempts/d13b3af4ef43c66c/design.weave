@@ -1,0 +1,219 @@
+design egg_turner "24-egg incubator turner: one tray rocks 45 degrees each way, crank inside, motor in the dry outside the wall"
+
+// ---- what it fits -------------------------------------------------
+param egg_d   = 44 in 38..47          // egg drawn: 44 x 57 mm hen egg
+param cup_d   = 48 in 44..52          // cup bore
+param wall_t  = 20 in 3..60           // incubator wall thickness (the four M5 bolts are wall_t + 25 long)
+param m_shaft = 7 in 5..8             // motor shaft diameter
+param m_flat  = 6 in 4..8             // motor shaft across its flat
+param m_len   = 15 in 10..16          // motor shaft length from its mounting face
+param m_ears  = 60 in 40..70          // motor screw spacing
+param tilt    = 45 in 30..45
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(235, 235, 250), material: PETG, infill: 30, walls: 4 }
+
+// ---- tray ---------------------------------------------------------
+let pitch = 51
+let cup_o = 52
+let tray_h = 36
+let ax = 100                          // tilt axis above the incubator floor
+let tb = ax - 20                      // tray underside, level
+let tx = 156                          // tray end face
+let cups_y = [-76.5, -25.5, 25.5, 76.5]
+// ---- linkage: crank centre lies on the chord of the rocker pin, so both ways take the same half turn
+let R  = 40                           // rocker radius
+let r  = R * sin(tilt)                // crank radius
+let L  = 80                           // rod length
+let cy = L
+let cz = ax - R * cos(tilt)
+let k  = R - R * cos(tilt)
+let qa = 2 * L * r
+let qb = 2 * k * r
+let a0 = atan2(qb, qa) + acos(-(r*r + k*k) / sqrt(qa*qa + qb*qb))   // crank angle with the tray level
+let py = cy + r * cos(a0)
+let pz = cz + r * sin(a0)
+// ---- stations along x
+let ux = 185                          // inner face of the uprights
+let ut = 10
+let wo = ux + ut + wall_t             // outside of the incubator wall
+let bolt_pts = [[cy - 26, cz - 26], [cy + 26, cz - 26], [cy - 26, cz + 26], [cy + 26, cz + 26]]
+let lid_pts  = [[cy - 34, cz - 34], [cy + 34, cz - 34], [cy - 34, cz + 46], [cy + 34, cz + 46]]
+let rail_z = 14
+
+for i, s in [1, -1] {
+  part tray[i] material PETG color "#e8c468" {
+    tubes = cylinder(d: cup_o, h: tray_h) at [for x in [25.5, 76.5, 127.5], y in cups_y: {x: s*x, y: y, z: tb}]
+    endw  = add box(x: 5, y: 200, z: tray_h) at {x: s*(tx - 2.5), y: 0, z: tb}
+    hub   = add box(x: 14, y: 28, z: tray_h) at {x: s*(tx - 7), y: 0, z: tb}
+    lugs  = add box(x: 15, y: 26, z: 14) at [for y in [-51, 0, 51]: {x: s*7.5, y: y, z: tb}]
+    trim  = cut box(x: 10, y: 220, z: 60) at {x: -s*5, y: 0, z: tb - 5}
+    bores = cut cylinder(d: cup_d, h: 60) at [for x in [25.5, 76.5, 127.5], y in cups_y: {x: s*x, y: y, z: tb + 3}]
+    seats = cut cylinder(d: 32, h: 20) at [for x in [25.5, 76.5, 127.5], y in cups_y: {x: s*x, y: y, z: tb - 5}]
+    join  = cut hole(M4 tap, depth: 11) on endw.bottom at [for y in [-51, 0, 51]: {x: s*9, y: y}]
+    ends  = cut hole(M4 tap, depth: 12) on endw.side(if s > 0 then +x else -x) at [for y in [-10, 10], z in [-12, 12]: {y: y, z: ax + z}]
+  }
+
+  part arm[i] material PETG print: (if s > 0 then -x else +x) color "#c8553d" {
+    plate = box(x: 10, y: 36, z: 36) at {x: s*(tx + 5), y: 0, z: ax - 18}
+    tail  = add box(x: 10, y: 18, z: 26) at {x: s*(tx + 5), y: 0, z: ax - R}
+    eye   = add cylinder(d: 18, h: 10) at {x: (if s > 0 then tx else -tx - 10), y: 0, z: ax - R} along +x
+    boss  = add cylinder(d: 20, h: 18.5) at {x: (if s > 0 then tx + 10 else -tx - 28.5), y: 0, z: ax} along +x
+    pivot = add cylinder(d: 14, h: 10) at {x: (if s > 0 then tx + 28.5 else -tx - 38.5), y: 0, z: ax} along +x
+    screws = cut hole(M4 countersunk) on plate.side(if s > 0 then +x else -x) at [for y in [-10, 10], z in [-12, 12]: {y: y, z: ax + z}] through
+    pin   = cut hole(M5 clearance) on tail.side(if s > 0 then -x else +x) at {y: 0, z: ax - R} through
+  }
+}
+
+part splice material PETG print: flipped color "#c8553d" {
+  bar  = box(18, 124, h: 4) at {x: 0, y: 0, z: tb - 4}
+  pads = add box(32, 18, h: 4) at [for y in [-51, 0, 51]: {x: 0, y: y, z: tb - 4}]
+  screws = cut hole(M4 countersunk) on bar.bottom at [for x in [-9, 9], y in [-51, 0, 51]: {x: x, y: y}] through
+}
+
+part eggs reference weighs 1.56 kg color "#f3e6d8" {
+  shell_ = revolve(polygon([0, 0], [2, 0], spline([0.24*egg_d, 4], [0.364*egg_d, 10], [0.464*egg_d, 20], [0.5*egg_d, 32], [0.44*egg_d, 44], [0.3*egg_d, 52]), [2, 57], [0, 57])) at [for x in [-127.5, -76.5, -25.5, 25.5, 76.5, 127.5], y in cups_y: {x: x, y: y, z: tb + 3 - 9.8}]
+}
+
+// ---- frame --------------------------------------------------------
+part upright_drive material PETG print: -x color "#4f7f86" {
+  plate = polygon([-104, 0, r: 4], [112, 0, r: 4], [112, 112, r: 6], [40, 118, r: 8], [-14, 118, r: 10], [-104, 28, r: 6], h: ut) at {x: ux, y: 0, z: 0} along +x
+  win_a = cut polygon([-68, 30, r: 4], [-14, 30, r: 4], [-14, 82, r: 4], h: 30) at {x: ux - 10, y: 0, z: 0} along +x
+  win_b = cut polygon([0, 14, r: 4], [40, 14, r: 4], [40, 84, r: 4], [0, 84, r: 4], h: 30) at {x: ux - 10, y: 0, z: 0} along +x
+  pivot = cut hole(d: 14.6) on plate.bottom at {y: 0, z: ax} through
+  crank = cut hole(d: 16.6) on plate.bottom at {y: cy, z: cz} through
+  bolts = cut hole(M5 countersunk) on plate.bottom at [for p in bolt_pts: {y: p[1], z: p[2]}] through
+  seats = cut box(x: 6, y: 20.4, z: 20.4) at [for y in [-90, 90]: {x: ux, y: y, z: rail_z - 10.2}]
+  rails = cut hole(M5 countersunk) on plate.top at [for y in [-90, 90]: {y: y, z: rail_z}] through
+}
+part upright_far material PETG print: +x color "#4f7f86" {
+  plate = polygon([-104, 0, r: 4], [104, 0, r: 4], [104, 28, r: 6], [14, 118, r: 10], [-14, 118, r: 10], [-104, 28, r: 6], h: ut) at {x: -ux - ut, y: 0, z: 0} along +x
+  win   = cut polygon([-66, 30, r: 4], [66, 30, r: 4], [14, 82, r: 6], [-14, 82, r: 6], h: 30) at {x: -ux - 20, y: 0, z: 0} along +x
+  pivot = cut hole(d: 14.6) on plate.top at {y: 0, z: ax} through
+  seats = cut box(x: 6, y: 20.4, z: 20.4) at [for y in [-90, 90]: {x: -ux, y: y, z: rail_z - 10.2}]
+  rails = cut hole(M5 countersunk) on plate.bottom at [for y in [-90, 90]: {y: y, z: rail_z}] through
+}
+for i, s in [-1, 1] {
+  part rail[i] reference material al6063 {
+    body = std.v_slot("2020", length: 2*ux + 6) at {x: -ux - 3, y: s*90, z: rail_z} along +x
+  }
+}
+
+// ---- drive --------------------------------------------------------
+part rod material PETG print: -x color "#e0e0da" {
+  bar = stroke([0, ax - R], [py, pz], w: 14, h: 8, round: true) at {x: tx + 11, y: 0, z: 0} along +x
+  eye_a = cut hole(d: 5.4) on bar.bottom at {y: 0, z: ax - R} through
+  eye_b = cut hole(d: 5.4) on bar.bottom at {y: py, z: pz} through
+}
+part crank material PETG print: -x color "#c8553d" {
+  disc  = cylinder(d: 74, h: 8.5) at {x: tx + 20, y: cy, z: cz} along +x
+  shaft = add cylinder(d: 16, h: wo + 5.5 - ux + 0.5) at {x: ux - 0.5, y: cy, z: cz} along +x
+  key   = add box(x: 10, y: 10, z: 10) at {x: wo + 10.5, y: cy, z: cz - 5} 
+  pin   = cut hole(M5 countersunk) on disc.top at {y: py, z: pz} through
+  tap   = cut hole(M3 tap, depth: 14) on key.side(+x)
+}
+part cam material PETG print: -x color "#d9822b" {
+  disc  = cylinder(d: 40, h: 9) at {x: wo + 5.5, y: cy, z: cz} along +x
+  hub   = add cylinder(d: 22, h: 19) at {x: wo + 14.5, y: cy, z: cz} along +x
+  notch = cut cylinder(d: 12, h: 30) at [for n in [90, 270]: {x: wo, y: cy + 24*cos(a0 + n), z: cz + 24*sin(a0 + n)}] along +x
+  sq    = cut box(x: 10.5, y: 10.3, z: 10.3) at {x: wo + 10.75, y: cy, z: cz - 5.15}
+  bore  = cut cylinder(d: m_shaft + 0.3, h: 12.5) at {x: wo + 21.5, y: cy, z: cz} along +x
+  flat  = add box(x: 12.5, y: 8, z: 2) at {x: wo + 27.75, y: cy, z: cz + m_flat - m_shaft/2 + 0.15}
+  screw = cut hole(M3 countersunk) at {x: wo + 21.5, y: cy, z: cz} along -x through 6
+}
+
+part housing material PETG print: -x color "#4f7f86" {
+  body  = box(x: 34.5, y: 82, z: 94) at {x: wo + 17.25, y: cy, z: cz - 41}
+  cav   = cut box(x: 40, y: 77, z: 89) at {x: wo + 25, y: cy, z: cz - 38.5}
+  posts = add box(x: 34.5, y: 9, z: 9) at [for p in lid_pts: {x: wo + 17.25, y: p[1], z: p[2] - 4.5}]
+  pads  = add box(x: 6, y: 34, z: 17) at {x: wo + 3, y: cy, z: cz + 29}
+  bear  = cut hole(d: 16.6) on body.side(-x) at {y: cy, z: cz} through 5
+  bolts = cut hole(M5 clearance) on body.side(-x) at [for p in bolt_pts: {y: p[1], z: p[2]}] through 5
+  taps  = cut hole(M3 tap, depth: 12) on body.side(+x) at [for p in lid_pts: {y: p[1], z: p[2]}]
+  sw    = cut hole(M3 tap, depth: 6) at [for h in [[-11.1, 31.1], [11.1, 41.4]]: {x: wo + 6, y: cy + h[1], z: cz + h[2]}] along -x
+  glands = cut hole(d: 12.5) on body.side(-z) at [for y in [-15, 15]: {x: wo + 22, y: cy + y}] through 4
+}
+part motor_plate material PETG print: -x color "#4f7f86" {
+  plate = box(x: 4, y: 82, z: 94) at {x: wo + 36.5, y: cy, z: cz - 41}
+  hole_ = cut hole(d: 14) on plate.side(+x) at {y: cy, z: cz} through
+  ears  = cut hole(M4 clearance) on plate.side(+x) at [for y in [-m_ears/2, m_ears/2]: {y: cy + y, z: cz}] through
+  screws = cut hole(M3 clearance) on plate.side(+x) at [for p in lid_pts: {y: p[1], z: p[2]}] through
+}
+
+part motor reference weighs 0.12 kg {
+  can   = cylinder(d: 50, h: 21) at {x: wo + 38.5, y: cy, z: cz} along +x
+  ears  = add box(x: 1, y: m_ears + 9, z: 12) at {x: wo + 39, y: cy, z: cz - 6}
+  holes = cut hole(M4 clearance) on ears.side(+x) at [for y in [-m_ears/2, m_ears/2]: {y: cy + y, z: cz}] through
+}
+part motor_shaft reference {
+  shaft = cylinder(d: m_shaft, h: m_len) at {x: wo + 38.5 - m_len, y: cy, z: cz} along +x
+  flat  = cut box(x: m_len - 3, y: 8, z: 4) at {x: wo + 38.5 - m_len + (m_len - 3)/2, y: cy, z: cz + m_flat - m_shaft/2}
+}
+part switch_ reference {                 // V-size snap switch with a roller lever, 27.8 x 15.9 x 10.3
+  body  = box(x: 10.3, y: 27.8, z: 15.9) at {x: wo + 11.15, y: cy, z: cz + 28.3}
+  lever = add box(x: 4, y: 14, z: 0.5) at {x: wo + 11.15, y: cy + 5, z: cz + 24.9}
+  stem  = add box(x: 3, y: 2, z: 4) at {x: wo + 11.15, y: cy + 8, z: cz + 25}
+  roller = add cylinder(d: 4.8, h: 4) at {x: wo + 9.15, y: cy, z: cz + 22.5} along +x
+  holes = cut hole(d: 3.1) on body.side(+x) at [for h in [[-11.1, 31.1], [11.1, 41.4]]: {y: cy + h[1], z: cz + h[2]}] through
+}
+part incubator_wall reference color "#d8d2c4" {
+  sheet = box(x: wall_t, y: 270, z: 230) at {x: ux + ut + wall_t/2, y: 0, z: 0}
+  bore  = cut hole(d: 22) on sheet.side(+x) at {y: cy, z: cz} through
+  bolts = cut hole(d: 6) on sheet.side(+x) at [for p in bolt_pts: {y: p[1], z: p[2]}] through
+}
+
+assembly {
+  crank   hinge +x at {y: cy, z: cz} continuous "motor turns the crank, 5 rpm"
+  cam     with crank
+  motor_shaft with crank
+  rod     hinge +x at {y: py, z: pz} on crank
+  tray[1] hinge +x at {y: 0, z: ax} "tray rocks"
+  rod     hinge +x at {y: 0, z: ax - R} on tray[1]
+  tray[2] with tray[1]
+  arm[1]  with tray[1]
+  arm[2]  with tray[1]
+  splice  with tray[1]
+  eggs    with tray[1]
+}
+
+hardware M4x12 countersunk x6 at splice.screws "A4 stainless, into the tray halves"
+hardware M4x20 countersunk x4 at arm[1].screws "A4 stainless"
+hardware M4x20 countersunk x4 at arm[2].screws "A4 stainless"
+hardware M5x25 hex bolt x1 at arm[1].pin nut: lock "A4 stainless; nut just short of tight"
+hardware M5x25 countersunk x1 at crank.pin nut: lock "A4 stainless; nut just short of tight"
+hardware M5x20 countersunk x2 at upright_drive.rails "A4, into the rail ends, tapped M5"
+hardware M5x20 countersunk x2 at upright_far.rails "A4, into the rail ends, tapped M5"
+hardware M5x45 countersunk x4 at upright_drive.bolts nut: lock "A4, through the incubator wall"
+hardware M3x16 countersunk x1 at cam.screw
+hardware M3x16 socket x2 at switch_.holes
+hardware M3x12 socket x4 at motor_plate.screws
+hardware M4x12 socket x2 at motor.holes nut: lock
+
+// ---- checks -------------------------------------------------------
+check cycle(crank)
+for i in 1..2 { check single_solid(tray[i]) }
+check single_solid(upright_drive)
+check single_solid(housing)
+check fits_bed(upright_drive)
+check fits_bed(tray[1])
+check bottom(tray[1], pose: "crank={-a0}") >= 8
+check bottom(tray[1], pose: "crank={180 - a0}") >= 8
+
+ambient 38 degC
+fixed tray[1].join
+fixed arm[1].screws
+fixed upright_drive.rails, upright_drive.bolts
+fixed upright_far.rails
+loadcase hand {                         // eggs plus someone leaning 50 N on the middle of the tray: 33 N at each end
+  load 33 N on tray[1].ends toward +z
+  load 33 N on arm[1].pivot.side toward +z
+  load 33 N on upright_drive.pivot toward -z
+  load 33 N on upright_far.pivot toward -z
+}
+loadcase half_full {                    // the 12 eggs of one side taken out: worst out of balance
+  load 7.7 N at {x: 100, y: -51, z: tb + 3} on tray[1] toward +z
+}
+check safety_factor(tray[1], case: hand) >= 2
+check safety_factor(arm[1], case: hand) >= 2
+check safety_factor(upright_drive, case: hand) >= 2
+check safety_factor(upright_far, case: hand) >= 2
+check drive_torque(crank, case: half_full) <= 0.6 N*m

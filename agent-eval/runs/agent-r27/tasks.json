@@ -1,0 +1,104 @@
+[
+ {
+  "id": "cc01-dustpan-hook",
+  "kind": "easy",
+  "steps": [
+   "small wall hook for a dustpan, screw it in with one 4 mm screw, dustpan hole is 9 mm"
+  ]
+ },
+ {
+  "id": "cc02-chair-leg-cap",
+  "kind": "easy",
+  "steps": [
+   "caps for metal chair legs, square tube 20x20x1.5 inside, floor is laminate"
+  ]
+ },
+ {
+  "id": "cc03-brass-knob-turned",
+  "kind": "easy",
+  "steps": [
+   "brass drawer pull, turned on a lathe, 22 mm, M4 thread from behind"
+  ]
+ },
+ {
+  "id": "cc04-mixer-guard",
+  "kind": "medium",
+  "steps": [
+   "splash guard for my kitchen mixer, bowl rim is 238 mm outside with a 4 mm rolled edge, needs a chute to pour flour in while it runs"
+  ]
+ },
+ {
+  "id": "cc05-skateboard-rack",
+  "kind": "medium",
+  "steps": [
+   "wall rack for 3 skateboards, birch plywood 15 mm, laser or jigsaw, boards 200 wide, no trucks scratching the wall"
+  ]
+ },
+ {
+  "id": "cc06-puffin",
+  "kind": "medium",
+  "steps": [
+   "a puffin for my shelf, about 12 cm, with the coloured beak as a separate piece"
+  ]
+ },
+ {
+  "id": "cc07-pump-flange",
+  "kind": "medium",
+  "steps": [
+   "Adapter flange from a 60x60 pump face (4x M5 on a 50 mm square, 28 mm port) to a DN25 pipe flange PN16, aluminium, 6 bar water, o-ring on the pump side"
+  ]
+ },
+ {
+  "id": "cc08-trailer-light-bracket",
+  "kind": "medium",
+  "steps": [
+   "Bent steel bracket for a round trailer light 122 mm, two bolts M6 at 45 mm, sticks out 90 from the frame, must survive vibration on gravel roads"
+  ]
+ },
+ {
+  "id": "cc09-cherry-pitter",
+  "kind": "hard",
+  "steps": [
+   "Cherry pitter for 6 cherries at once with a lever, food safe, spring brings it back up"
+  ]
+ },
+ {
+  "id": "cc10-battery-swap-station",
+  "kind": "hard",
+  "steps": [
+   "Charging dock for four 18V tool batteries, each charger board makes 9 W heat, wall mounted, no fan, garage gets 35 C in summer, boards may not go over 75"
+  ]
+ },
+ {
+  "id": "cc11-coffee-press-screw",
+  "kind": "hard",
+  "steps": [
+   "Differential screw press for making 40 mm tablets out of coffee grounds, by hand, 2 kN on the puck"
+  ]
+ },
+ {
+  "id": "cc12-telescopic-mast",
+  "kind": "hard",
+  "steps": [
+   "3 stage telescopic mast for an anemometer, 25/30/35 mm aluminium tubes 1.5 mm wall, 700 mm each, printed clamps, guy wires at the top stage, 120 km/h wind on a 300 g instrument"
+  ]
+ },
+ {
+  "id": "cc13-marble-lift-edits",
+  "kind": "medium",
+  "steps": [
+   "marble lift for kids: turn a handle and it carries 16 mm marbles 200 mm up and drops them on a track",
+   "the marbles jam at the bottom, and i want 2 lanes",
+   "make the handle left handed and everything must fit a 180 mm bed"
+  ]
+ },
+ {
+  "id": "cc14-desk-fan-edits",
+  "kind": "hard",
+  "steps": [
+   "Quiet desk fan housing for a 140 mm PC fan with a USB PD board 38x22x5, tilts",
+   "add a knob with a 6 mm pot shaft and a hepa filter 140x140x20 that i can change",
+   "it falls over when tilted back, and my kid puts fingers in everything"
+  ]
+ }
+]

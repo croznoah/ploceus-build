@@ -282,3 +282,11 @@ fn rounding_leaves_everyday_names_free() {
     let (lo, hi) = m.parts[0].body.as_ref().unwrap().bounds().unwrap();
     assert_eq!((hi.x - lo.x, hi.y - lo.y), (30.0, 30.0));
 }
+
+/// A size the catalogue has not is answered with those nearest to it.
+#[test]
+fn a_size_that_is_not_there_names_the_nearest() {
+    let words: Vec<String> = "2.5x25 din 2098 spring".split(' ').map(str::to_string).collect();
+    let Err(ploceus_eval::catalog::Miss::Size(_, sizes)) = ploceus_eval::catalog::find(&words, &[]) else { panic!("found, or not known at all") };
+    assert!(sizes.len() > 24 && sizes[..5].iter().all(|s| s.starts_with("2.5x2")), "{:?}", &sizes[..5]);
+}

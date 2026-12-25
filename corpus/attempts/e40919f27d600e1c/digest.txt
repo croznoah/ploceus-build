@@ -1,0 +1,93 @@
+trailer_light_bracket: Bent steel bracket for a round 122 mm trailer light
+built in 32 ms, 3 parts, 3 errors, 1 warning; 3 checks pass, 5 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0514 bracket.frame_holes, E0514 bracket.light_holes, E0514 bracket.cable, W0520 light (each with its fix under `problems` at the end)
+
+part frame (reference): 4 x 100 x 120 mm (x -4..0, y -30..70, z -60..60), 47,726.3 mm³, 8 faces, 2 holes or loops through
+  wall   box 4x100x120 at …                                   +48,000 mm³  [x -4..0, y -30..70, z -60..60]
+  holes  hole d6.6 (M6 clearance) on wall.side(+x) through x2      −273.7 mm³  [x -4..0, y 27.7..34.3, z -25.8..25.8]
+
+part light (reference): 122 x 61 x 122 mm (x 12..134, y -45..16, z -61..61), 526,948 mm³, 7 faces
+  body   cylinder d122 h45 at … along -y      +526,044 mm³  [x 12..134, y -45..0, z -61..61]
+  studs  cylinder d6 h16 along +y x2            +904.8 mm³  [x 70..76, y 0..16, z -25.5..25.5]
+
+part bracket (S235, sheet): 90 x 48 x 80 mm (x 0..90, y 0..48, z -40..40), 41,273.1 mm³, 14 faces
+  body            stroke 3 points w4 h80 at …     +41,781.2 mm³  [x 0..90, y 0..48, z -40..40]
+  frame_holes     hole d6.6 (M6 clearance)       FAILED (see problems)
+  light_holes     hole d6.6 (M6 clearance)       FAILED (see problems)
+  cable           hole d16                       FAILED (see problems)
+  corners_tip     fillet 14 on 2 edges               −336.5 mm³
+  corners_flange  fillet 10 on 2 edges               −171.7 mm³
+
+checks
+  pass  single_solid(bracket)  [C0101]
+  pass  makeable(bracket)  (`bracket` can be bent from sheet: 4 mm sheet, 1 bend, 129.7 × 80 mm flat)  [C0109]
+  pass  gap(light, frame) >= 8  (gap(light, frame) is 12.02 mm at the closest, near (6, 0, 1.6), between `light.body` and `frame.wall`)  [C0202]
+  skip  safety_factor(bracket) >= 2  (the line `fixed bracket.frame_holes` of case main could not be read, so nothing is solved without it: see `problems`)  [C0303]
+  skip  deflection(bracket) <= 1 mm  (the line `fixed bracket.frame_holes` of case main could not be read, so nothing is solved without it: see `problems`)  [C0301]
+  skip  natural_frequency(bracket) >= 80 Hz  (the line `fixed bracket.frame_holes` of case main could not be read, so nothing is solved without it: see `problems`)  [C0433]
+  skip  shake_safety(bracket, by: truck, lasts: 100 h) >= 2  (the line `fixed bracket.frame_holes` of case main could not be read, so nothing is solved without it: see `problems`)  [C0444]
+  skip  shake_safety(bracket, at: 1800 rpm, by: 5 gee) >= 2  (the line `fixed bracket.frame_holes` of case main could not be read, so nothing is solved without it: see `problems`)  [C0444]
+note[N0200] screws: M6 through `frame.holes` (from the far side) x2 first bite into `bracket` 4 mm below the hole's face
+note[N0202] bill of materials: make bracket (324 g Steel S235, 41.3 cm³); buy 2x M6x20 hex bolt (bracket to frame), 2x M6 lock nut (on the light's studs); not made here (reference) frame, light
+note[N0111] sharp outside edges running into the rounds on `bracket`: 12 (4 along y [x 0, y 10..38, z -40] [x 0, y 10..38, z 40] [x 4, y 10..38, z -40] [x 4, y 10..38, z 40]; 4 along z [x 0, y 48, z -30..30] [x 90, y 0, z -26..26] [x 90, y 4, z -26..26] [x 4, y 48, z -30..30]; 4 along x [x 10..76, y 0, z -40] [x 10..76, y 0, z 40] [x 10..76, y 4, z -40] [x 10..76, y 4, z 40])
+note[N0110] gaps between parts: `frame` touches `bracket` over x 0, y 9.3..48, z -40..40
+note[N0705] simulations: 3 checks simulated after the build (0 pass, 0 fail), not answered: `natural_frequency(bracket) >= 80 Hz`, `shake_safety(bracket, by: truck, lasts: 100 h) >= 2`, `shake_safety(bracket, at: 1800 rpm, by: 5 gee) >= 2`; each says which tier answered it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 0 supports; the loads add up to 5.884 N toward -z
+    force 5.884 N over bracket.body.side(-y) (6,315.9 mm², 1 face) toward -z on `bracket`, acting 25 mm off that, which twists it with 147.1 N·mm
+  case pothole: 2 loads, 0 supports; the loads add up to 58.86 N toward -z
+    force 58.86 N over bracket.body.side(-y) (6,315.9 mm², 1 face) toward -z on `bracket`, acting 25 mm off that, which twists it with 1.472 N·m, along the face: it drags on it and does not push into it
+  case jolt: 1 load, 0 supports; the loads add up to 58.86 N toward -y
+    force 58.86 N over bracket.body.side(-y) (6,315.9 mm², 1 face) toward -y on `bracket`
+  case knock: 1 load, 0 supports; the loads add up to 200 N toward +y
+    force 200 N over bracket.body.side(end) (208 mm², 1 face) toward +y on `bracket`, along the face: it drags on it and does not push into it
+
+problems
+error[E0514] bracket.frame_holes: `body` has no face `side(+x)`
+  --> design.weave:28:43
+   |  frame_holes = cut hole(M6 clearance) on body.side(+x) at [for s in [-1, 1]: {y: frame_y, z: s*bolt_pitch/2}] through
+   |                                          ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(end)` (not tried in time, so build it to check)? (it faces +x)
+error[E0514] bracket.light_holes: `body` has no face `side(+y)`
+  --> design.weave:29:43
+   |  light_holes = cut hole(M6 clearance) on body.side(+y) at [for s in [-1, 1]: {x: light_x, z: s*bolt_pitch/2}] through
+   |                                          ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(4)` (tried: it builds)? (it faces +y)
+   = may only come from `bracket.frame_holes` failing: fix that first, then look at this again
+error[E0514] bracket.cable: `body` has no face `side(+y)`
+  --> design.weave:30:30
+   |  cable = cut hole(d: 16) on body.side(+y) at {x: light_x, z: 0} through
+   |                             ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(4)` (tried: it builds)? (it faces +y)
+   = may only come from `bracket.frame_holes` failing: fix that first, then look at this again
+warning[W0520] parts `light` and `bracket` overlap: 226.195 mm³ of both, within x 70..76, y 0..4, z -25.5..25.5
+  --> design.weave:26:6
+   |  part bracket material S235 made: sheet {
+   |       ^^^^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `bracket.frame_holes` failing: fix that first, then look at this again
+end: 3 errors, 1 warning; 3 checks pass; 5 checks NOT RUN (`skip` under `checks` says why); first error[E0514] bracket.frame_holes; fix: did you mean `body.side(end)` (not tried in time, so build it to check)? (it faces +x); all of them, with fixes, under `problems` above
+trailer_light_bracket: Bent steel bracket for a round 122 mm trailer light
+built in 43 ms, 3 parts, 3 errors, 1 warning; 3 checks pass, 5 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0514] bracket.frame_holes: `body` has no face `side(+x)`
+  --> design.weave:28:43
+   |  frame_holes = cut hole(M6 clearance) on body.side(+x) at [for s in [-1, 1]: {y: frame_y, z: s*bolt_pitch/2}] through
+   |                                          ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(end)` (not tried in time, so build it to check)? (it faces +x)
+error[E0514] bracket.light_holes: `body` has no face `side(+y)`
+  --> design.weave:29:43
+   |  light_holes = cut hole(M6 clearance) on body.side(+y) at [for s in [-1, 1]: {x: light_x, z: s*bolt_pitch/2}] through
+   |                                          ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(4)` (tried: it builds)? (it faces +y)
+   = may only come from `bracket.frame_holes` failing: fix that first, then look at this again
+error[E0514] bracket.cable: `body` has no face `side(+y)`
+  --> design.weave:30:30
+   |  cable = cut hole(d: 16) on body.side(+y) at {x: light_x, z: 0} through
+   |                             ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(4)` (tried: it builds)? (it faces +y)
+   = may only come from `bracket.frame_holes` failing: fix that first, then look at this again
+warning[W0520] parts `light` and `bracket` overlap: 226.195 mm³ of both, within x 70..76, y 0..4, z -25.5..25.5
+wrote a.png (4 views, drawn on the CPU in 185 ms)

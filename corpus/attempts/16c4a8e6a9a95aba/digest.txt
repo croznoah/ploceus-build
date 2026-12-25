@@ -1,0 +1,100 @@
+cherry_pitter: Lever pitter for 6 cherries: slide-out cup tray, pit bin, stainless pins, spring return
+built in 492 ms, 25 parts, 1 error, 9 warnings; 1 of 4 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0514 lever.soft, W0751 tray, W0751 bin, W0752 head, W0755 retainer, W0577 post1 and 4 more (each with its fix under `problems` at the end)
+
+part base (PETG): 158 x 194 x 65 mm (x -79..79, y -114..80, z 0..65), 485,524 mm³, 88 faces
+  (10 features built; --detail base lists them)
+
+part tray (PETG): 108.2 x 87.5 x 14 mm (x -54.1..54.1, y -53..34.5, z 34..48), 74,495.5 mm³, 51 faces, 6 holes or loops through
+  (6 more features built; --detail tray lists them)
+
+part bin (PETG): 95 x 162.5 x 28 mm (x -47.5..47.5, y -127..35.5, z 3..31), 55,638.6 mm³, 25 faces
+  (4 more features built; --detail bin lists them)
+
+part deck (PETG): 158 x 118 x 84 mm (x -79..79, y -38..80, z 65..149), 195,472 mm³, 86 faces, 14 holes or loops through
+  (8 more features built; --detail deck lists them)
+
+part head (PETG): 154 x 66 x 46.5 mm (x -77..77, y -33..33, z 123..169.5), 107,929 mm³, 64 faces, 8 holes or loops through
+  (9 more features built; --detail head lists them)
+
+part retainer (PETG): 104 x 50 x 7 mm (x -52..52, y -25..25, z 116..123), 34,703.6 mm³, 24 faces, 6 holes or loops through
+  (3 more features built; --detail retainer lists them)
+
+part lever (PETG): 112 x 195.358 x 80.617 mm (x -56..56, y -120.358..75, z 127..207.617), 160,138 mm³, 37 faces, 5 holes or loops through
+  soft   fillet                                    FAILED (see problems)
+  (5 more features built; --detail lever lists them)
+
+part pin1 (reference): 10 x 10 x 57 mm (x -38..-28, y -21.5..-11.5, z 68..125), 1,700.2 mm³, 6 faces, 1 hole or loop through
+  (3 features built; --detail pin1 lists them)
+
+part fruit1 (reference): 25 x 25 x 25 mm (x -45.5..-20.5, y -29..-4, z 34.678..59.678), 8,181.2 mm³, 3 faces
+  ball  sphere d25 at …      +8,181.2 mm³  [x -45.5..-20.5, y -29..-4, z 34.68..59.68]
+
+part pin2 (reference): the same as `pin1`, at x -38..-28, y 11.5..21.5, z 68..125
+
+part fruit2 (reference): the same as `fruit1`, at x -45.5..-20.5, y 4..29, z 34.68..59.68
+
+part pin3 (reference): the same as `pin1`, at x -5..5, y -21.5..-11.5, z 68..125
+
+part fruit3 (reference): the same as `fruit1`, at x -12.5..12.5, y -29..-4, z 34.68..59.68
+
+part pin4 (reference): the same as `pin1`, at x -5..5, y 11.5..21.5, z 68..125
+
+part fruit4 (reference): the same as `fruit1`, at x -12.5..12.5, y 4..29, z 34.68..59.68
+
+part pin5 (reference): the same as `pin1`, at x 28..38, y -21.5..-11.5, z 68..125
+
+part fruit5 (reference): the same as `fruit1`, at x 20.5..45.5, y -29..-4, z 34.68..59.68
+
+part pin6 (reference): the same as `pin1`, at x 28..38, y 11.5..21.5, z 68..125
+
+part fruit6 (reference): the same as `fruit1`, at x 20.5..45.5, y 4..29, z 34.68..59.68
+
+part post1 (reference): 16 x 16 x 115.3 mm (x -74..-58, y 14..30, z 59.7..175), 7,314.9 mm³, 21 faces
+  (4 features built; --detail post1 lists them)
+
+part coil1 (reference): 13.7 x 13.7 x 74 mm (x -72.85..-59.15, y 15.15..28.85, z 73..147), 3,617.9 mm³, 4 faces, 1 hole or loop through
+  s  tube d13.7/11.2 at …      +3,617.9 mm³  [x -72.85..-59.15, y 15.15..28.85, z 73..147]
+
+part post2 (reference): the same as `post1`, at x 58..74, y -30..-14, z 59.7..175
+
+part coil2 (reference): the same as `coil1`, at x 59.15..72.85, y -28.85..-15.15, z 73..147
+
+part axle1 (reference): 105.3 x 16 x 16 mm (x -47.3..58, y 56..72, z 130..146), 7,053.5 mm³, 23 faces
+  (4 features built; --detail axle1 lists them)
+
+part axle2 (reference): the same as `axle1`, at x -47.3..58, y -8..8, z 150.5..166.5
+
+checks
+  pass  single_solid(base, tray, bin, deck, head, retainer, lever)  [C0101]
+  pass  fits_bed(base, deck, lever, bed: size(220, 220, 250))  [C0102]
+  FAIL  min_wall(tray, bin, head, deck, lever) >= 1.6  (min_wall(tray, bin, head, deck, lever) is 1.591 mm in `bin` (thinnest of 5 parts; `tray` 3.25 mm, `head` 3.2 mm, `deck` 5 mm, `lever` 6.75 mm), between `body.corner(-x-y)` and `room.side(-x)` near (-46.3, -111.2, 12.3))  [C0201]
+  pass  gap(tray, deck) >= 2  (gap(tray, deck) is 17 mm at the closest, near (51.1, -34.5, 56.5), between `tray.body` and `deck.plate`)  [C0202]
+note[N0300] motion: `tray` slide along -y, 0..78 mm: see W0570
+note[N0300] motion: `bin` slide along -y, 0..160 mm: moves freely, hits nothing; nothing stops it at 160 mm: it slides on past it, so it stays at an end only … [more: --detail N0300]
+note[N0311] mechanism: closed loop `lever`, `head`, `axle2` (closed by the second line joining `axle2` to `lever`); driven by `lever` from -37.36° to 0°; … [more: --detail N0311]
+note[N0102] stands on the table (z 0) on: `base.floor` within x -79..77.5, y -114..80; `base.piers` (6 copies) within x -79..77.5, y -34.5..78.5
+note[N0201] hardware: 4x M4x25 socket at `deck.screws`: 25 mm long, driven toward -z, from its seat, 0.5 mm down; thread 17.5 mm into `base`
+note[N0201] hardware: 4x M4x20 socket at `head.screws`: 20 mm long, driven toward -z, from under the head; thread 6 mm into `retainer`
+note[N0201] hardware: 4x M8 nylon insert lock nut, A2 (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 6x M8 washer, A2 (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 2x Stainless compression spring 1.25 x 13.7 x 90.5 mm, 0.875 N/mm (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 4x stick-on rubber foot (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make base (616.6 g PETG, 485.5 cm³), tray (94.6 g PETG, 74.5 cm³), bin (70.7 g PETG, 55.6 cm³), deck (248.2 g PETG, 195.5 cm³), … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `base`: 12 (12 along x within [x 61..77.5, y -34.5..78.5, z 0..65])
+note[N0111] sharp outside edges running into the rounds on `deck`: 8 (4 along z [x -29, y 80, z 71.5..73] [x -19, y 80, z 71.5..73] [x 19, y 80, z 71.5..73] [x … [more: --detail N0111]
+note[N0110] gaps between parts: `base` touches `tray` in 2 places: [x -52.9..-48, y -33.3..33.3, z 34], [x 48..52.9, y -33.3..33.3, z 34]; `base` touches `bin` … [more: --detail N0110]
+note[N0604] print: `base` lies on its -z side as modelled: 158 x 194 x 65 mm, 26255.5 mm² on the bed; needs no support
+note[N0604] print: `tray` lies on its -z side as modelled: 108.2 x 87.5 x 14 mm, 5935.1 mm² on the bed; needs support under 1 face (987.6 mm²): `tab.bottom` a … [more: --detail N0604]
+note[N0604] print: `bin` lies on its -z side as modelled: 95 x 162.5 x 28 mm, 14140.7 mm² on the bed; needs support under 1 face (662.6 mm²): `pull.bottom` a … [more: --detail N0604]
+note[N0604] print: `deck` lies on its -z side as modelled: 158 x 118 x 84 mm, 18191.2 mm² on the bed; needs no support
+note[N0604] print: `head` lies on its -z side as modelled: 154 x 66 x 46.5 mm, 5367.4 mm² on the bed; needs support under 2 faces (260.2 mm²): … [more: --detail N0604]
+note[N0604] print: `retainer` lies on its -z side as modelled: 104 x 50 x 7 mm, 4989.7 mm² on the bed; needs no support
+note[N0604] print: `lever` lies on its -z side as modelled: 112 x 195.4 x 80.6 mm, 0 mm² on the bed; needs support under 6 faces (7068.2 mm²): … [more: --detail N0604]
+note[N0602] material: `base` PETG 616.6 g solid, about 616.6 g printed, 201.86 m of filament; `tray` PETG 94.6 g solid, about 94.6 g printed, 30.97 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 4 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `tray`, `head`, `lever`; plate 2: `base`; plate 3: … [more: --detail N0603]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+problems
+error[E0514] lever.soft: `grip` has no face `side(start)`
