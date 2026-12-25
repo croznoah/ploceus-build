@@ -1410,6 +1410,8 @@ Fixed, the wrong answers first:
 - **Threads were missing from drawings** when another bore crossed theirs, or when they are pipe threads.
 
 The kernel:
+- **A cut through a cone's very point left the cone whole, without a word**, and a quarter of drafted boxes with rounded corners took no round or chamfer along the bottom: where a flat face touches a
+  cone along a line, or passes its point, the curve was round-off over round-off. Exact lines now; 187 drafted boxes checked against the formula. (Found by the audit of the guides below.)
 - **A box cut into a gentle slope failed** (a tray's floor that falls 3 degrees to the middle): a tolerance grew with the cone's radius at the level the part starts from, and that is less than nothing
   when the cone's point is above it. Checked against direct integration for 21 slopes and places.
 - **A round wider than the round at the corner it runs over** left faces that narrow to a point, on which nothing more could be built.
@@ -1419,6 +1421,10 @@ The kernel:
 Messages: `if` before lines (its advice was always written over by another), a loop's name used for what is in it, `let` in `assembly`, `param … step`, a list where one part is measured, two spans on a
 `fixed` line, `at (1, 2)`, the figures offered for an unknown material said to be aluminium's, a loft that swells past its outlines, W0762 of a scrap of a drilled bore, `spin` of rods on two balls said once.
 Guides: the closed end of a cut, a cut's sides, a tube's faces, fine threads, countersinks by hand, a loft with two equal outlines in a row.
+
+The guides were then checked against the build by an agent of its own (about 230 small designs, every example). About 20 claims were wrong, most in the lists of what is "not built yet", which named
+things that have long been built; each was built again before it was changed, and the guides came out shorter. Not checked by it: heat strength, flexing, pull-out and strip torque, glued joints, half
+the table of errors, and the catalogue's sizes.
 
 Not a fault after all: "it closes on itself" of a folded hood. One of its mitres really was filled, by a skirt added after it.
 

@@ -21,7 +21,7 @@ the build lays it flat itself (`note[N0760]` gives the flat size, `--dxf dir` wr
 
 Limits the build checks (W0767 and its neighbours):
 - A bent-up leg is at least about 4 `t` long, measured outside. A hole this close to a bend counts as a short leg too.
-- A hole's edge stays `2.5 t + r` from the start of a bend; a hole is at least `t` across.
+- A hole's edge stays `2.5 t` from the start of a bend; a hole is at least `t` across.
 - Tapped holes need metal: a thread in sheet under 2 mm holds little. Use a rivet nut, a clinch nut or a flange with a nut.
 - Rivets are chosen by the thickness they hold: `hardware 3x6 blind rivet x4 at pan.hinge_h` says what it goes through and what its length takes (W0588 names the right one). Heads are twice the shank across: keep them apart.
 

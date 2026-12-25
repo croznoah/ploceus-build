@@ -98,6 +98,4 @@ screw = add thread(M10, l: 25, real: true) on head.top     // printed thread
 
 # Not built yet
 
-Fillets on some loft and sweep outlines (sharp outline corners where the sides are curved, the crease at a `ruled` loft's middle outline, a smooth loft with a `circle` among three or more outlines) and chamfers along loft and sweep outlines: `ploceus-edges` gives the way round each; revolving a smooth (spline) side that touches the axis; lofts between outlines whose sides cannot be matched by direction (L or U shapes against a different number of sides).
-
-Built now (they used to be listed here): `revolve(spline(…))` and polygons with smooth runs, full or part turns; lofts such as `loft(rect(40, 40), hex(af: 30), h: 30)` or 5 points to 7, and spline outlines against polygons, circles or other splines; drafts on sharp straight-to-curved corners, on `spline` outlines, and on shapes placed `along`; fillets across loft outlines between rounded outlines and at the root of a swept handle with rounded corners; a fillet along part of a loft outline, then the rest of it.
+Fillets on some loft and sweep outlines (sharp outline corners where the sides are curved, the crease at a `ruled` loft's middle outline, a smooth loft with a `circle` among three or more outlines) and some chamfers along them: `ploceus-edges` gives the way round each; revolving a smooth (spline) side that touches the axis; lofts between outlines whose sides cannot be matched by direction (L or U shapes against a different number of sides).

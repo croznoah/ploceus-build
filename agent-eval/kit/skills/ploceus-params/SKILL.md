@@ -37,7 +37,7 @@ Measures for `check` lines (each prints its value, pass or fail):
 - These can be added, subtracted, scaled and compared with each other: `check top(lid) - top(box) <= 0.5`, `check height(a) + height(b) <= 120`, `check volume(tray) >= 2 * volume(cup)`, `check abs(top(l) - top(r)) <= 0.1`. So can `gap`, `clearance`, `min_wall` and `mass`; any other check is compared with a value on its own.
 - `min_wall(part)`: the thinnest wall between opposite faces (thread ridges are left out).
 - `gap(a, b)`: the closest distance between two parts (0 when they touch or overlap).
-- `seated(lid, box)` (or `seated(lid, on: box)`; features too, `seated(lid.skirt, box.rim)`): for parts meant to touch, pass when they touch over some area and nowhere run into each other; the detail gives the touching area, or how far apart they are and which way to move. `clearance(lid, box)`: the play where they face each other but do not touch (a skirt in its opening, a pin in its bore), leaving out where they touch. A lid on its rim is `check seated(lid, box)` and `check clearance(lid, box) >= 0.2`, not `gap >= 0.2` (that is 0 when they touch).
+- `seated(lid, box)` (features too, `seated(lid.skirt, box.rim)`): for parts meant to touch, pass when they touch over some area and nowhere run into each other; the detail gives the touching area, or how far apart they are and which way to move. `clearance(lid, box)`: the play where they face each other but do not touch (a skirt in its opening, a pin in its bore), leaving out where they touch. A lid on its rim is `check seated(lid, box)` and `check clearance(lid, box) >= 0.2`, not `gap >= 0.2` (that is 0 when they touch).
 - `tip_angle(part)`, `tip_angle(part, with: phone)` or `with: [a, b]`: how far it can be tilted before it falls over, standing as modelled on its lowest points, with what it holds (reference parts) counted in. Negative means it falls over by itself. `check tip_angle(stand, with: phone) >= 10 deg`. Model it in the pose it is used in, and give the held object its real size and place. Masses come from each part's material; a part with none is taken as PLA, so a heavy held object counts too light.
 - `mass(part)`: the solid part's mass in its material (its own `material`, else the printer's, else PLA, said in the detail). `check mass(box) <= 80 g`.
 - `water_held(part)`: the water left standing on it after rinsing from above, as it sits on a flat counter, and where it pools. Water in a through-hole stays when the part sits flat on the counter (it has nowhere to go); it runs away only through a gap under the part (feet, a raised base, a channel out to the edge). `check water_held(soap_dish) <= 0.5 ml`.
@@ -77,7 +77,7 @@ Write items in this order: `design`, `printer`, `param`, `let`, `part`, then loa
 for i in 1..3 {
   part roller[i] material PETG {
     body = cylinder(d: 16, h: 10) at {x: 25 * cos(i * 120), y: 25 * sin(i * 120), z: 5}
-    mark = cut text("{i}", size: 5, depth: 0.6) on body.top
+    mark = cut text("{i}", size: 9, depth: 0.6) on body.top
   }
 }
 assembly {
@@ -127,7 +127,7 @@ load 5 N at clip.tip cycles: 10000 for: 1 year   // comes and goes; stays on (fa
 
 Faces are named as anywhere else (`part.feature.face`; `part.feature` is all its faces); a point `{x, y, z}` is put on the nearest part's surface. `fixed` and `gravity` lines outside a `loadcase` hold in every case; other lines outside one make the case `main`, and a check with no `case:` answers for the worst of all cases. The digest's `loads` block lists each case with each load's point or face area, its direction and what the loads add up to.
 
-Every build solves them: a `structural:` note per loaded, held part and case gives deflection, peak stress and safety factor, which model answered (a beam, plate or pressure vessel found from the shape, in milliseconds; or FEA), its assumptions and the print orientation it read; a `stress concentration:` note or W0644 names a sharp inside corner where the section steps and the fillet that brings it down. Strength depends on how it is printed: `part hook material PETG print: -z { … }` says which side is down (default: as modelled, -z; `print: auto` picks one), and pulling across the layers is weaker. A part is taken as solid until `printer { infill: 15, walls: 2 }` says otherwise: then its walls and that infill carry the load, and more walls help more than more infill. Gyroid or lattice cores are not in the numbers, so leave margin.
+Every build solves them: a `structural:` note per loaded, held part and case gives deflection, peak stress and safety factor, which model answered (a beam, plate or pressure vessel found from the shape, in milliseconds; FEA when a check asks), its assumptions and the print orientation it read; a `stress concentration:` note or W0644 names a sharp inside corner where the section steps and the fillet that brings it down. Strength depends on how it is printed: `part hook material PETG print: -z { … }` says which side is down (default: as modelled, -z; `print: auto` picks one), and pulling across the layers is weaker. A part is taken as solid until `printer { infill: 15, walls: 2 }` says otherwise: then its walls and that infill carry the load, and more walls help more than more infill. Gyroid or lattice cores are not in the numbers, so leave margin.
 
 ```
 check deflection(bracket, at: bracket.lip.top) <= 1 mm
@@ -168,7 +168,7 @@ check safety_factor(body, case: pressed) >= 2
 - A function saves writing the same shape or formula again: `let name(a, b: 5) = …` with a shape, an outline, a number or a point; `b: 5` is what `b` is when left out. One that gives an outline takes its height where it is used: `let wing(s) = polygon([0, 0], [s, 0], [0, s])`, then `add wing(20, h: 3)`. It may use params and other functions, and counts in the file it is written in. In its text `"{a}"` is the value given.
 - An outline with a name is given its height where it is used: `let key = polygon(…)`, then `body = key(h: 5)` in one part and `nest = cut key(grow: 0.3, depth: 5) on lid.top` in the other: `grow:` moves every side out (minus: in), so the pocket has the same gap all round.
 - Give every dimension a user might ask to change its own `param`, and derive the rest from it with `let`, so one edit updates everything.
-- Names are lower_snake_case. A feature cannot have the same name as a param, nor a word of the language (`slot`, `hole`, `row`, `size`: write `slot_` or `slots`).
+- Names are lower_snake_case. A feature cannot have the name of a param, nor a param or `let` a word of the language (`slot`, `hole`, `row`, `size`: write `slot_l`).
 
 ## Parts
 

@@ -902,7 +902,7 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
         }
     }
     for name in loose {
-        notes.push(format!("reference part `{name}` is not counted as a fan, as no opening is on its axis beside it: say where it blows, `fan 40 mm on <faces of the opening> toward <dir>` in a `climate` block"));
+        notes.push(format!("reference part `{name}` is not counted as a fan, as no opening is on its axis beside it: say where it blows, `fan 40 mm on <faces of the opening> toward <dir>`"));
     }
     for (k, f) in fans.iter().enumerate() {
         if !placed[k] {

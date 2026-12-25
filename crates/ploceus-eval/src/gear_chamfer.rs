@@ -16,7 +16,7 @@ pub(crate) fn arg(a: &mut Args, m: f64, h: f64, s: Span) -> R<f64> {
     let most = (0.3 * m).min(0.45 * h);
     if !(c > 0.0) || c > most + 1e-9 {
         return Err(Fail::D(
-            Diag::error("E0680", format!("a gear's `chamfer` runs round its bottom outline: it must be more than 0 and at most {} mm here (a third of the module, under half the face width), got {} mm", trim(most), trim(c)), s)
+            Diag::error("E0680", format!("a gear's `chamfer` runs round its bottom outline: it must be more than 0 and at most {} mm here (0.3 of the module, under half the face width), got {} mm", trim(most), trim(c)), s)
                 .fix(format!("`chamfer: {}` (two or three layers is enough for the elephant foot)", trim(0.4f64.min(most)))),
         ));
     }

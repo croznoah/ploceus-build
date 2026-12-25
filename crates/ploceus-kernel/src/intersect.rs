@@ -319,7 +319,7 @@ fn plane_revolution(pf: &Frame, s: &Surface) -> Option<Ssi> {
     }
     let (f, _) = revolution_meridian(s)?;
     if n.dot(f.z).abs() > PAR {
-        return None; // slanted: no closed form here
+        return cone_rulings(pf, s); // slanted: no other closed form here
     }
     let dist = (f.origin - pf.origin).dot(n);
     if dist.abs() > tol::LINEAR {
@@ -352,6 +352,45 @@ fn plane_revolution(pf: &Frame, s: &Surface) -> Option<Ssi> {
         }
         _ => None,
     }
+}
+
+/// A slanted plane through a cone's point: the two straight lines it cuts, or the one it
+/// touches the cone along (the side of a drafted box against its rounded corner). As a `Section`
+/// that touch is round-off over round-off: its angle hardly moves while its height runs anywhere.
+fn cone_rulings(pf: &Frame, s: &Surface) -> Option<Ssi> {
+    let Surface::Cone { frame: f, radius, half_angle } = *s else { return None };
+    let (sa, ca) = half_angle.dsin_cos();
+    if sa.abs() < 1e-9 {
+        return None;
+    }
+    let tip = f.origin - f.z * (radius * ca / sa);
+    if (tip - pf.origin).dot(pf.z).abs() > SEPARATE {
+        return None;
+    }
+    // The line at angle `t` from the normal's own direction round the axis lies in the plane
+    // where cos t is this.
+    let k = pf.z.dot(f.z);
+    let e = pf.z - f.z * k;
+    let across = e.length();
+    if across < PAR {
+        return None;
+    }
+    let (e, w) = (e / across, f.z.cross(e / across));
+    let c = -k * ca / (sa * across);
+    let line = |c: f64, s: f64| {
+        let out = e * c + w * s;
+        Curve::Line { origin: f.origin + out * radius, dir: (out * sa + f.z * ca).normalized() }
+    };
+    // (Closer to a touch than the first, the two lines are one: under 1e-6 of the radius apart.)
+    if (c.abs() - 1.0).abs() < 5e-13 {
+        return Some(Ssi::Curves(vec![line(c.signum(), 0.0)]));
+    }
+    // (Too near to one for the point's own round-off to be told from the angle between them.)
+    if c.abs() > 1.0 - 1e-6 {
+        return None;
+    }
+    let s = (1.0 - c * c).sqrt();
+    Some(Ssi::Curves(vec![line(c, s), line(c, -s)]))
 }
 
 fn plane_plane(a: &Frame, b: &Frame) -> Ssi {

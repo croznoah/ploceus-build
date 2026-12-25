@@ -101,7 +101,6 @@ include "parts/gear.weave" (teeth: z_large) as wheel at {x: centre} spin 180 / z
 
 ## When to split
 
-- Split with `ploceus split design.weave`, never by hand: when the user wants parts in separate files, or the file passes about ten parts.
 - The same part several times with different sizes: one part file, several `include … (…) as …` lines.
 - Keep the assembly short: includes, `assembly`, `hardware`, and the checks across parts. Checks of one part go in its own file.
 - `load`, `loadcase`, `fixed`, `rests`, `heat`, `ambient`, `fan`, `printer`, `accept` and `variant` lines go in the assembly (`design.weave`): in an included file they count only when that file is built alone. Checks that read them can stand in either.

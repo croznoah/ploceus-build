@@ -141,4 +141,4 @@ Before you write something you are unsure of, load the skill that covers it. Eac
 
 # Not built yet
 
-Fillets on some edges of loft and sweep sides (see `ploceus-edges`) and tilted countersinks or cones are not built yet. If a request needs one of them, build everything else and tell the user plainly what is missing. Do not imitate a missing feature with other features unless the result is the same shape (a list of points instead of a pattern is fine; holes standing in for a fillet are not).
+Fillets on some edges of loft and sweep sides (see `ploceus-edges`) are not built yet; a countersink or cone is tilted by `at {…} along [0.5, 0, -1]`, not `tilt`. If a request needs one of them, build everything else and tell the user plainly what is missing. Do not imitate a missing feature with other features unless the result is the same shape (a list of points instead of a pattern is fine; holes standing in for a fillet are not).

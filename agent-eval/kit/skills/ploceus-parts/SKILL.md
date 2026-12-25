@@ -96,7 +96,7 @@ Each stands on the board's top at the placed point, its mouth toward -y; sockets
 | `std.jst_ph_header(n: 2)` | (2(n-1) + 3.9) x 4.5 x 6 | `pins` on 2 |
 | `std.pin_header_254(n: 1)` | 2.54n x 2.54 x 2.54, posts 6 above (the Dupont jumper header) | `pins` 0.64 square on 2.54 |
 | `std.stepper_28byj48()` | dia 28 x 19, mounting face at the point, body +z | `tabs`, `holes` (dia 4.2 on 35, along x), `shaft` (dia 5, 10 out along -z, 8 off centre toward +y), `cover` (wires, toward -y) |
-| `std.pcb(w, d, t: 1.6)` | a bare FR-4 board; `t` one of 0.4, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0 | `board` |
+| `std.pcb(w, d, t: 1.6)` | a bare FR-4 board; `t` one of 0.4, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0 | |
 
 ## Held devices
 
@@ -104,9 +104,9 @@ Your own device's sizes (measure it); the library adds its USB-C socket as a `po
 
 | part | features |
 |---|---|
-| `std.phone(w: 75, h: 160, t: 9)` | `body`, `usb` |
-| `std.tablet(w: 250, h: 175, t: 7)` | `body`, `usb` |
-| `std.earbuds_case(w: 60, d: 25, h: 48)` | `body`, `usb` (underneath) |
+| `std.phone(w: 75, h: 160, t: 9)` | `usb` |
+| `std.tablet(w: 250, h: 175, t: 7)` | `usb` |
+| `std.earbuds_case(w: 60, d: 25, h: 48)` | `usb` (underneath) |
 
 
 ## Using a part's holes and connectors

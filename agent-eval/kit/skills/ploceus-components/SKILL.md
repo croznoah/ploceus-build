@@ -56,6 +56,4 @@ use "lib/hardware.weave"     // its components can now be used here
 - `use` brings in the `component` blocks of another file, and its params and lets (not its parts). The path is relative to this file. Library components should still get their sizes as arguments.
 - Put the parts the user keeps reusing in a library (standoffs, clips, hinge knuckles, feet, mounting bosses), and the design-specific parts in the design file.
 - If a library component fails, the error is shown at the `use` line, with the line number in the library. Build the library file on its own to see it in full.
-- A component library: once a group of features appears in more than one part, or in more than one design.
 - Parts in their own files: run `ploceus split design.weave` when the user wants them, or past about ten parts (load `ploceus-files`).
-- One file per part, an assembly that includes them, shared sizes in a params file: load `ploceus-files`.

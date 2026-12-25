@@ -75,7 +75,7 @@ A face keeps its name when later features trim it or merge it with a flush neigh
 | E0515 | that face no longer exists | a later feature cut it away; or it is an added feature's `bottom`, the face it stands on, which is inside the part (use its `top`, or the face it was placed on) |
 | E0516 | `up_to` a curved face (or one with no area left) | `up_to` a flat face |
 | E0517 | `at` got something that is not points | `{x: .., y: ..}`, `[..]`, `corners(w, d)` or a feature |
-| E0519 | `through wall` found no wall | use `through` or a depth |
+| E0519 | `through wall` found no wall | the point is off the face: move it onto it |
 | E0520 | the geometry kernel could not build it | follow the hint. If it says the case is not built yet, leave that feature out and tell the user: reordering does not help. "zero thickness": a cut stops exactly on another surface; make it a little shorter, or longer so it breaks through |
 | E0597 | a line ran out of its time budget (60 s) and was not built; the part is as it was before it | give it less to do: fewer edges or copies, a larger size where faces nearly touch, or split it into several lines |
 | E0598 | the part is not a valid solid after that line: faces pass through each other (a helix pitch under its outline's size, a sweep or path folding on itself, a solid wholly inside another), or an open or tangled boundary | follow the fix: make the shape smaller or move it so it does not cross itself; for a broken boundary change a size there a little. A part with E0598 is not exported |
@@ -106,7 +106,7 @@ A face keeps its name when later features trim it or merge it with a flush neigh
 | E0545 | a face was split by a later feature and named alone, so the feature would stand in the gap | `on body.top.piece(+x)` (the fix names each piece), or keep the name and give `at` a point on the piece you mean |
 | E0514 / E0532 in a fillet or chamfer | the edge selector names a missing face, or matches no sharp edges | see `ploceus-edges`; `body.top.edges`, `body.edges(along: z)`, `edges(a, b)` |
 | E0700 | a fillet or chamfer that would leave a fin or slit (a wall under half the printable minimum) | the largest smaller size the fix gives, or leave out the edges there |
-| E0520 "does not fit" | a fillet or chamfer is bigger than the face beside the edge, or than the corner it runs round | use a size under the largest one the hint gives |
+| E0520 "does not fit" | a fillet or chamfer is bigger than the face beside the edge, or a chamfer than the corner it runs round | use a size under the largest one the hint gives |
 | E0520 "the inside would fold over itself" | `shell` walls thicker than a curved (loft, sweep) side bends at some point; the message gives the point and the bend radius | walls thinner than that radius, or a gentler curve there |
 | E0543 | `fillet outside` (or `chamfer outside`) given a size range `lo..hi` | give one size, or pick the edges to vary along: `fillet body.top.edges 1..4 along x` |
 | E0530 / E0540 on `along` | `fillet … along x` without a size range, or a direction that is not `x`, `-y`, `[1, 1, 0]` | `fillet <edges> lo..hi along x`; see `ploceus-edges`, Sizes that follow position |
@@ -114,7 +114,7 @@ A face keeps its name when later features trim it or merge it with a flush neigh
 | E0550 | a shell's `with` names a face with no wall (not on the part, opened by the shell, or 0 thick), or one that runs on smoothly into a face of another thickness | `walls = shell body.top 2 with body.bottom: 5`: name faces the shell keeps; see `ploceus-shell` |
 | E0551 | `blend a to b` where they do not meet in a sharp edge, a feature into itself, `continuity` not G1/G2, or on a chamfer or shape | name two features that meet: `blend head to neck 3`; `continuity: G2` goes on fillets and blends; see `ploceus-edges`, Smooth blends |
 | W0510 | feature does not change the part | a cut that misses, or an add inside the body: check `on`, `at` and the depth |
-| W0511 | added shape is not connected | it floats: place it on a face of the part |
+| W0511 | the part is in separate pieces | what was added floats, or a cut parted it: place it on a face of the part |
 | W0536 | solids touch only along a line or at a point (zero thickness there): an added shape that just meets the part, or a cut that just reaches a face or another cut. It builds, touching with zero thickness there | apply the move in the fix (tried: it joins soundly, or leaves no zero wall), or leave a 1 mm gap |
 | W0516 | an added shape joins the part only along an edge or over a sliver (narrower than a third of its thickness): a tilted plate whose corner only just reaches a wall | sink it into what it joins by its thickness or more, or place it `on` that face so it sits flat against it; a tilted plate meets a wall along an edge unless it reaches into the wall |
 | W0526 | an added shape placed by coordinates touches nothing and stops just short of another feature, or leaves a slit under 0.2 mm beside one: usually an off-by-half in a worked-out coordinate | close the gap, or place it `on` that feature's face; a gap on purpose (a slot for a slat or card) is not warned about once what goes in it is a `reference` part written above |
@@ -156,7 +156,7 @@ A face keeps its name when later features trim it or merge it with a flush neigh
 | E0570–E0576 | a `sweep`, `loft`, `spline`, `path`, `helix` or `thread` given the wrong things (a 3D point where a 2D one goes, a path that is not one, too few outlines or points, a sharp path corner, an unknown thread size) | follow the fix line; see `ploceus-freeform` |
 | E0577 | `draft` not an angle, or outside 0–30 degrees | `draft 3` |
 | W0602 | lettering shallower than one printed layer | make `h:` at least the layer height |
-| E0907 | warning: `draft` on a shape that cannot take one yet (a revolve, sphere, hole, component, sweep; or placed `along`) | leave out the draft, or build the shape as a loft |
+| E0907 | warning: `draft` on a shape that cannot take one yet (a revolve, sphere, hole, component, sweep) | leave out the draft, or build the shape as a loft |
 | E0657, W0653 | a rib's draft so steep its sides meet before the tip (E0657), or leave the tip under the minimum wall (W0653) | the `draft` angle in the fix line, `draft auto`, or a thicker `t:` |
 | E0646 | a `datum`, `tolerance` or `finish` line that cannot be read or meant (a hole given a shaft's fit, a datum not there) | the line the fix gives; see `ploceus-drawings` |
 | W0774 | a bent sheet part laps over itself laid flat, so it cannot be cut from one sheet | cut back or shorten one of the two faces it names, or make it two parts |
@@ -165,4 +165,4 @@ A face keeps its name when later features trim it or merge it with a flush neigh
 
 # Not built yet
 
-Accepted but skipped with an E09xx warning: a fillet along some loft and sweep outlines (E0904: sharp outline corners where the sides are curved, a `ruled` loft's middle crease, a smooth loft with a `circle` among three or more outlines; chamfers along any of them; `ploceus-edges` gives the way round each), a curved edge that runs into the crease between two earlier fillets (E0904: blend in the other order), a G2 fillet where its edges meet in a sharp corner (E0904: round the corners first, or G1), a fillet or blend along a crease that turns back on itself, as where a ball meets a cylinder's side (E0904), and the clauses `repeat`, `mirror`, `align`, `joint`, `nut`. Not in the language yet: sketch constraints, revolving a spline outline, tilted countersinks, counterbores and cones, placing on spheres or tori, assemblies. Sweeps, lofts, splines, drafts and threads are in `ploceus-freeform`. Build what you can and tell the user what is missing.
+Fillets and chamfers along some loft and sweep outlines (E0904; `ploceus-edges` gives the way round each), a cone, countersink, counterbore, revolve or pocket with `tilt` on a face (E0906: place it `at {…} along [0.5, 0, -1]`), a smooth (spline) side that touches a revolve's axis, a curved edge that runs into the crease between two earlier fillets (E0904: blend in the other order), a G2 fillet where its edges meet in a sharp corner (E0904: round the corners first, or G1), and a fillet along a crease that turns back on itself, as where a ball meets a cylinder's side (E0904). Build what you can and tell the user what is missing.

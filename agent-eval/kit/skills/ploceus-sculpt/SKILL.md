@@ -15,7 +15,7 @@ part strap material PETG {
 }
 ```
 
-- `bend(angle, toward:, r:, at:, along:)`: curls the part toward `toward` round an inside radius `r` (default: the part's thickness). It bends along `along` (default: the part's longest side), starting `at` that coordinate (default: so the bend is centred). The part's middle layer keeps its length. A bend tighter than the part is thick folds it, and is refused.
+- `bend(angle, toward:, r:, at:, along:)`: curls the part toward `toward` round an inside radius `r` (default: the part's thickness). It bends along `along` (default: the part's longest side), starting `at` that coordinate (default: so the bend is centred). The part's middle layer keeps its length.
 - `twist(angle, along:, from:, to:)`: turns the part about its middle line along `along` (default: its longest side), evenly from `from` to `to` (default: end to end). Past `to` the part is turned through the whole angle.
 - `bulge(amount, along:, from:, to:)` / `pinch(amount, …)`: the sides move out (or in) by `amount` at most, half way between `from` and `to`, fading smoothly to nothing at both. A pinch that would squeeze the part to nothing is refused, and the fix says how much is possible.
 

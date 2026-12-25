@@ -28,7 +28,7 @@ The shape's own x and y lie in the face:
   | `add box(10, 4, h: 2) on body.side(-y) at {x: 10, z: 30}` | x 5..15, y -22..-20, z 28..32 |
 
   `slot(10, 5)` on `body.side(-x)` is 10 wide and 5 tall. On a bottom face the shape is seen from below: its x is world +x and its y is world −y (so a D-hole's flat, or a polygon's point [0, 5], lands on the −y side); `spin 180` turns it round. Every feature's line in the digest ends with where it landed, `[x …, y …, z …]`: read it after each build to confirm the sizes went the way you meant.
-- `at` on a face takes part coordinates; give only the ones across the face (on `side(+x)`: y and z). A point must be on the face: a cut whose point is off the face's edge has nothing behind it (E0519).
+- `at` on a face takes part coordinates; give only the ones across the face (on `side(+x)`: y and z). A point must be on the face: a cut whose point is off the face's edge has nothing behind it (E0519, W0510).
 - `on [a.top, b.top]` places the feature on each face in the list.
 - A feature's face names follow how it was placed: a block added on `body.side(-y)` has its `top` facing −y and its upper face is `side(+z)`. When in doubt, name a face by the way it faces in the world: `ledge.facing(+z)` (also `-z`, `±x`, `±y`). It works anywhere a face does (`on ledge.facing(+z)`, `ledge.facing(-y).edges`), and if no face points that way the error lists which way each one does. The digest adds `(facing -y)` to a feature placed on a face whose name does not say its direction.
 

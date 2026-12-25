@@ -1089,7 +1089,7 @@ EVERYDAY FEATURES
     body = polygon([0, 0], toe: [40, 0], [40, 8], [5, 8], [5, 30], top: [0, 30], h: 20)
     h1   = cut hole(d: 3, depth: 4) on body.side(toe)
   Offsets from a face (face + length, out of the face; - goes in), for rows and `up_to`:
-    holes  = cut hole(d: 2) on body.top at row(3, 10, from: body.side(-x) - 5)   // x -15, -5, 5
+    holes  = cut hole(d: 2, depth: 5) on body.top at row(3, 10, from: body.side(-x) - 5)   // x -15, -5, 5
     vents  = cut hole(d: 2) on wall.side(-y) at row(3, 6, from: post.top + 3.5) through wall
     pillar = add cylinder(d: 4) on base.top up_to lid_seat.top - 0.5
   One size law for several rounds: fixed ends, so features agree where they meet:

@@ -269,7 +269,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0603", "text \"…\" runs off the face it is on, or over an opening in it"),
     ("W0614", "an imported file needed mending on the way in: what was healed (joined gaps, faces turned over, splines refitted, faces split), and by how much"),
     ("W0661", "a texture's detail is finer than the printer draws: under two layers deep, or ridges and gaps under the nozzle's line width"),
-    ("W0620", "`…` does not fit the printer's bed, even turned a quarter turn"),
+    ("W0620", "`…` does not fit the printer's bed, whichever way it is turned"),
     ("W0621", "a layer more than 80% of the nozzle: layers that thick do not bond"),
     ("W0622", "a reference part's material is not one Ploceus knows: its weight and strength are not worked out"),
     ("W0630", "`…` does not fit the bed Ploceus assumed (no `bed:` given), even turned a quarter turn: write your printer's `bed:`"),

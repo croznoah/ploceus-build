@@ -113,7 +113,7 @@ Welds (one line for each pair that is welded; the build finds the corner between
   check weld_fatigue(arm, cycles: 1000000) >= 1    the load comes and goes that often
   Both parts of a material that welds: S235, S355, 1018, 1045, 4140, galvanised; stainless 304, 316,
   430; aluminium 6061, 6082, 6063, 5052, 3003. A fillet wants a leg
-  of at least 3 mm (5 from 6 mm thick, 6 from 13) or the thinner part's thickness, and at most 1.2 times that. Welded parts are solved as one piece in
+  of at least 3 mm (5 above 6 mm thick, 6 above 13) or the thinner part's thickness, and at most 1.2 times that. Welded parts are solved as one piece in
   `assembly_` checks and where they ring or shake (`natural_frequency`, `shake_` …), whichever is held.
 
 Material to spare (an answer of up to about 6 s):
@@ -143,7 +143,7 @@ Expansion:
       its hub; parts that only touch are checked as a span fixed at both ends.
 
 Standing and falling:
-  check stays_upright(lamp, push: 5 N)         `toward: +x`, `at: lamp.top` or `at: 90 mm`, `with: [shade]`,
+  check stays_upright(lamp, push: 5 N)         `toward: +x`, `at: lamp.shade.top` or `at: 90 mm`, `with: [shade]`,
                                                `dynamic: true` forces the run with momentum
   check stays_put(dish, slope: 10 deg)         slides, tips or rolls away on a tilted surface
   check survives_drop(case, from: 1 m)         hardest first contact against the elastic

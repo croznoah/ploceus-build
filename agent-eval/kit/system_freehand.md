@@ -18,7 +18,8 @@ let holes = corners(outer.x - 6, outer.y - 6)
 
 part board reference {                    // real bought object (ghost, not printed)
   pcb = box(40, 30, h: 1.6) at {x: 0, y: 0, z: 6}
-  usb = cut port(9, 3.2) on pcb.bottom
+  plug = add box(9, 7, h: 3.2) on pcb.top at {x: 0, y: -11.5}
+  usb = cut port(9, 3.2) on plug.side(-y)
 }
 part body material PETG {                 // modifiers: made: machined|sheet|cut|moulded|cast|printed (materials by name: `ploceus docs materials`) | reference | weighs 9 kg (a bought thing; or a param: `weighs pack`) | fixed | dropped | soft | print: -y (that side down on the bed)|flipped | color "#rrggbb"
   base   = rounded_box(outer, h: 20, r: 4)
@@ -48,7 +49,7 @@ check min_wall(body) >= 1.6
 - **Freeform exact syntax:**
   - `polygon([x, y], [x, y], spline([x, y], [x, y]), [x, y])` — square brackets for points, `[x, y, r: 3]` rounds that corner. `spline(…)` inside is a smooth run from the point written before it to the point written after it: those two stay corners (and take no radius). `along -y` lays the outline in the xz plane, and its `.top`/`.bottom` are then the two flat outline faces, not the upper and lower sides.
   - `stroke([0, 0], [0, 40], [30, 40], [30, 70], w: 6, r: 12, h: 10, round: true)` — a line of one width through points (its middle), for hooks, clips, S and U shapes, brackets, channels: `r:` rounds its bends, `round: true` puts half a disc round each end point, so an eye there is `cut hole(d: 5)` at the end point. Its faces: `side(k)` is the right-hand side of leg k walking from the first point, `side(end)`, then the left-hand sides coming back (`side(n+1)` that of the last leg), `side(start)` (with `round: true` they are rounds, `round(n)`: a load or a `fixed` there wants a flat end or a pad). Use it instead of working out both sides of a band.
-  - `revolve(polygon([0,0], [r,0], spline([r1,z1], [r2,z2]), [r3,z3], [0,z3]))` — `[r, z]` profile; straight flat segment into axis `r=0` (no spline/slant touching axis); add `at {x:0,y:0,z:0}` when using `add`.
+  - `revolve(polygon([0,0], [r,0], spline([r1,z1], [r2,z2]), [r3,z3], [0,z3]))` — `[r, z]` profile; straight flat segment into axis `r=0` (no spline touching the axis); add `at {x:0,y:0,z:0}` when using `add`.
   - `sweep(circle(d: 12), along: path([x,y,z], [x,y,z], ..., r: 18))` — or `rect(w, h, r: 2)`.
   - `loft(rect(40, 24, r: 6), circle(d: 20), at: [[0,0,0], [0,10,48]])` — heights must increase; add `at {x:0,y:0,z:0}` when using `add`.
   - Kernel limit: curved features off-axis on a `revolve(spline)` surface can fail (`E0520`) — don't nudge nearby coords repeatedly; switch approach (flat band, polygon, or simpler feature).

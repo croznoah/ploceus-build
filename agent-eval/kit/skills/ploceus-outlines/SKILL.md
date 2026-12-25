@@ -25,7 +25,7 @@ bracket = polygon([0, 0], [40, 0], [40, 5], [5, 5, 3], [5, 30], [0, 30], h: 20, 
 `stroke(p1, p2, …, w: )` is the outline of a line `w` wide through the points, which are its middle. For hooks, clips, S and U shapes, bent-strip brackets and winding channels: give the middle line, not both sides.
 
 ```
-s_hook = stroke([14, 8], [14, 0], [-10, 0], [-10, 32], [16, 32], [16, 62], [-12, 62], [-12, 54], w: 6, r: 12, h: 10, round: true)
+s_hook = stroke([14, 16], [14, 0], [-10, 0], [-10, 32], [16, 32], [16, 62], [-12, 62], [-12, 46], w: 6, r: 12, h: 10, round: true)
 ```
 
 - `r:` is the bend radius at the middle of the line, for every bend; `[x, y, r]` sets one. A U-turn is two square bends with `r:` half the distance between the legs. `round: true` puts half a disc round each end point: the shape reaches `w`/2 past it, so an eye for a pin is a hole at the end point.
@@ -120,4 +120,4 @@ handle = add revolve(polygon([13, -6, 6], [25, -6, 6], [25, 6, 6], [13, 6, 6]), 
 
   Put the ring's centre in the middle of the wall (here radius 38.5 in a wall from 37 to 40) so its flat ends sit inside the wall; add the handle after `shell`, or the shell hollows the handle too.
 - Smooth sides: `revolve(spline([10, 0], [20, -3], [24, 6], [15, 12]))`, or a polygon with a smooth run (`polygon([0, 0], [20, 0], spline([28, 25], [16, 50]), [12, 70], [0, 70])`, see `ploceus-freeform`). Smooth parts must stay off the axis; close the outline on the axis with straight lines.
-- Not yet: outlines that end in a sharp point on the axis, arcs other than corner roundings, holes in outlines. Use a small flat on the axis instead of a point. For a ball end or a rounded cap, end the outline flat and add `dome(d: …)` or `sphere(d: …)` on that end face (see `ploceus-shapes`).
+- Not yet: a smooth (spline) side that touches the axis (end it on a short straight side), arcs other than corner roundings, holes in outlines. For a ball end or a rounded cap, end the outline flat and add `dome(d: …)` or `sphere(d: …)` on that end face (see `ploceus-shapes`).

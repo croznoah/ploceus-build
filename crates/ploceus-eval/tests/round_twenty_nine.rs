@@ -290,3 +290,40 @@ fn lines_by_a_condition_and_a_note_before_the_nut() {
     let m = built("for i in 1..2 { part s[i] material PLA { b = box(10, 10, h: 10) at {x: i * 30, y: 0, z: 0} } }\nfor i in 1..2 { check gap(s[i], s[if i == 1 then 2 else 1]) >= 19.9 }\n");
     assert!(m.checks.len() == 2 && m.checks.iter().all(|c| c.pass == Some(true)), "{:#?}", m.checks);
 }
+
+/// A drafted box's flat sides touch the cones of its corners along one line each: its outlines
+/// take rounds and chamfers at whatever size, and lose what they should.
+#[test]
+fn a_drafted_box_takes_rounds_at_both_ends() {
+    for (r, d, h) in [(12.0, 11.0, 25.0), (10.0, 11.0, 25.0), (12.0, 3.0, 25.0), (9.0, 5.0, 40.0), (8.0, 5.0, 30.0)] {
+        let box_ = |more: &str| {
+            let m = built(&format!("part a material petg {{\n  b = rounded_box(110, 80, h: {h}, r: {r}) draft {d}\n{more}}}\n"));
+            assert!(m.diags.iter().all(|d| !d.code.starts_with('E')), "r {r} draft {d} h {h}: {:#?}", m.diags);
+            ploceus_kernel::body_volume(m.parts[0].body.as_ref().unwrap())
+        };
+        let whole = box_("");
+        // The corner cut off along the outline: a triangle with sides 1, leaning in by the draft,
+        // carried round at its own middle.
+        let a = (90.0f64 - d).to_radians();
+        let (area, inn) = (0.5 * a.sin(), (1.0 + a.cos()) / 3.0);
+        let round = 2.0 * (110.0 - 2.0 * r) + 2.0 * (80.0 - 2.0 * r) + std::f64::consts::TAU * (r - inn);
+        let lost = whole - box_("  e = chamfer b.bottom.edges 1\n");
+        assert!((lost - area * round).abs() < 0.01 * area * round, "r {r} draft {d} h {h}: {lost} for {}", area * round);
+        box_("  e = fillet b.bottom.edges 1\n  t = fillet b.top.edges 1\n");
+    }
+}
+
+/// A slanted cut through a cone's very point: it was left whole, without a word.
+#[test]
+fn a_cone_is_cut_through_its_point() {
+    for deg in [5.0f64, 15.0, 25.0] {
+        let a = deg.to_radians();
+        let m = built(&format!("part a material petg {{\n  b = cone(d1: 40, d2: 0, h: 40)\n  c = cut box(200, 200, h: 100) at {{x: 0, y: 0, z: 40}} along [{}, 0, {}]\n}}\n", a.cos(), a.sin()));
+        // Each level's disc keeps what is short of a line `c` of its radius out.
+        let c = 2.0 * a.tan();
+        let kept = 0.5 + (c.asin() + c * (1.0 - c * c).sqrt()) / std::f64::consts::PI;
+        let want = std::f64::consts::PI * 400.0 * 40.0 / 3.0 * kept;
+        let got = ploceus_kernel::body_volume(m.parts[0].body.as_ref().unwrap());
+        assert!((got - want).abs() < 1e-6 * want, "{deg}: {got} for {want}, {:#?}", m.diags);
+    }
+}

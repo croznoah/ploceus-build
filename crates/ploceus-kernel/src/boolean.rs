@@ -1897,7 +1897,10 @@ impl Fuse {
                     false
                 } else {
                     let len = s.curve.length(t0, t1);
-                    len <= TOL || (v0 == v1 && len <= 2.0 * self.pool.tol[v0])
+                    // (Back at the vertex it left without going further than a few of its balls: where
+                    // two faces touch at a point a march wanders about there, going nowhere.)
+                    let ball = self.pool.tol[v0];
+                    len <= TOL || (v0 == v1 && (len <= 2.0 * ball || (1..16).all(|k| s.curve.eval(t0 + (t1 - t0) * k as f64 / 16.0).distance(self.pool.pts[v0]) <= 4.0 * ball)))
                 };
                 if too_short {
                     continue;
