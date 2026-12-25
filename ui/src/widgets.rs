@@ -746,6 +746,18 @@ impl IconBtn {
 
 // ---------------------------------------------------------------- tabs
 
+/// The pill under the option that is on, in tabs and switches alike.
+fn picked(p: &Painter, t: &Theme, r: Rect) {
+    let round = cr(r.height() / 2.0);
+    shadows(p, r, round, &t.shadow_sm());
+    p.rect(r, round, t.thumb(), Stroke::new(1.0, t.line2), StrokeKind::Inside);
+}
+
+/// The words of the options that are not.
+fn idle(t: &Theme) -> Color32 {
+    mix(t.text2, 0.5, t.muted)
+}
+
 /// `Tabs.svelte`: text tabs with a pill that slides to the selected one, no track.
 /// `compact` shows only the icon of unselected tabs. `left_center` is the left
 /// edge's vertical middle. Returns the tabs' rect.
@@ -788,7 +800,7 @@ pub fn tabs(ui: &mut Ui, left_center: Pos2, id_salt: &str, opts: &[SegOpt], sele
     // `.thumb.ready { transition: transform 0.32s var(--ease), width 0.32s var(--ease) }`
     let tx = tween(ui.ctx(), id.with("tx"), xs[sel] - rect.left(), 0.32, ease) + rect.left();
     let tw = tween(ui.ctx(), id.with("tw"), widths[sel], 0.32, ease);
-    p.rect_filled(Rect::from_min_size(pos2(tx, rect.top()), vec2(tw, h)), cr(h / 2.0), t.bg2);
+    picked(&p, &t, Rect::from_min_size(pos2(tx, rect.top()), vec2(tw, h)));
     for (i, o) in opts.iter().enumerate() {
         if o.scale <= 0.0 {
             continue;
@@ -798,8 +810,11 @@ pub fn tabs(ui: &mut Ui, left_center: Pos2, id_salt: &str, opts: &[SegOpt], sele
         let p = p.with_clip_rect(r.intersect(p.clip_rect()));
         let resp = ui.interact(r, id.with(i), if o.scale < 1.0 { Sense::hover() } else { Sense::click() }).on_hover_cursor(CursorIcon::PointingHand);
         let resp = if iconic(i, o) { resp.on_hover_text(o.label) } else { resp };
-        // `color 0.2s var(--ease)`, for hover and selection alike.
-        let fg = tween_color(ui.ctx(), id.with(("fg", i)), if i == sel || resp.hovered() { t.text } else { t.muted }, 0.2, ease);
+        // The hover background has no transition; the colour eases over 0.2s.
+        if i != sel && resp.hovered() {
+            p.rect_filled(r, cr(h / 2.0), t.accent_bg);
+        }
+        let fg = tween_color(ui.ctx(), id.with(("fg", i)), if i == sel || resp.hovered() { t.text } else { idle(&t) }, 0.2, ease);
         let fg = alpha(fg, o.scale * o.scale);
         let full = widths[i] / o.scale.max(0.001);
         let content = full - if iconic(i, o) { 22.0 } else { 32.0 };
@@ -919,8 +934,7 @@ pub fn segmented_with(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts
     let tx = tween(ui.ctx(), id.with("tx"), xs[sel] - rect.left(), 0.32, ease) + rect.left();
     let tw = tween(ui.ctx(), id.with("tw"), widths[sel], 0.32, ease);
     let thumb = Rect::from_min_size(pos2(tx, rect.top() + 4.0), vec2(tw, h));
-    shadows(&p, thumb, cr(h / 2.0), &t.shadow_sm());
-    p.rect(thumb, cr(h / 2.0), t.thumb(), Stroke::new(1.0, t.line2), StrokeKind::Inside);
+    picked(&p, &t, thumb);
     for (i, o) in opts.iter().enumerate() {
         let r = Rect::from_min_size(pos2(xs[i], rect.top() + 4.0), vec2(widths[i], h));
         if o.scale <= 0.0 {
@@ -937,8 +951,7 @@ pub fn segmented_with(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts
         if i != sel && resp.hovered() {
             p.rect_filled(r, cr(h / 2.0), t.accent_bg);
         }
-        let idle = mix(t.text2, 0.5, t.muted);
-        let fg = tween_color(ui.ctx(), id.with(("fg", i)), if i == sel || resp.hovered() { t.text } else { idle }, 0.2, ease);
+        let fg = tween_color(ui.ctx(), id.with(("fg", i)), if i == sel || resp.hovered() { t.text } else { idle(&t) }, 0.2, ease);
         let mut cx = r.left() + pad;
         if let Some(ic) = o.icon {
             icons::paint(&p, ic, pos2(cx + isz / 2.0, r.center().y), isz, fg);

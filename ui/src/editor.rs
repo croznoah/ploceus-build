@@ -169,7 +169,7 @@ const INSET: f32 = 5.0;
 /// The gap between the side card and the stage.
 const SPLIT: f32 = 5.0;
 /// The header of the side card and of the stage, so that their rules line up.
-pub const HEAD: f32 = 62.0;
+pub const HEAD: f32 = 57.0;
 
 pub fn show(app: &mut App, ui: &mut Ui) {
     let t = theme(ui.ctx());
