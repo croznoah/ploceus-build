@@ -892,7 +892,7 @@ impl Ev {
             span: at,
         };
         let probe = Feature { name: Ident { name: "placed".into(), span: at }, op: FeatureOp::Shape { mode: Mode::Base, shape, clauses: clauses.to_vec() }, span: at };
-        let mut pm = PartModel { name: "include".into(), reference: true, fixed: false, material: None, made: None, grain: None, of: None, color: None, weighs: None, body: None, features: Vec::new(), feats: Vec::new(), failed: Vec::new(), screws: Vec::new(), last_extent: None, last_volume: None, added: Vec::new(), threads: Vec::new(), water: None, settles: None, measured: std::sync::OnceLock::new(), mechs: Vec::new(), marks: Vec::new(), moved: Vec::new() };
+        let mut pm = PartModel { name: "include".into(), reference: true, fixed: false, material: None, made: None, grain: None, of: None, color: None, weighs: None, body: None, features: Vec::new(), feats: Vec::new(), failed: Vec::new(), screws: Vec::new(), last_extent: None, last_volume: None, added: Vec::new(), trims: Vec::new(), cuts: Vec::new(), threads: Vec::new(), water: None, settles: None, measured: std::sync::OnceLock::new(), mechs: Vec::new(), marks: Vec::new(), moved: Vec::new() };
         let mark = self.diags.len();
         self.run_feature(&mut pm, "include", &probe);
         let diags = self.diags.split_off(mark);

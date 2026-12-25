@@ -28,14 +28,16 @@ fn covers(want: Option<&str>, d: &Diag) -> bool {
     let Some(g) = d.path.as_deref() else {
         // A warning about several parts (W0520) sits at none of them: it is named by any, or by
         // the feature it names.
-        return d.message.lines().next().is_some_and(|l| l.contains(&format!("`{w}`")));
+        // (`accept W0520 screw.shank`, where it says only which two parts they are.)
+        let of = w.split('.').next().unwrap_or(w);
+        return d.message.lines().next().is_some_and(|l| l.contains(&format!("`{w}`")) || of != w && d.code == "W0520" && l.contains(&format!("`{of}`")));
     };
     if g == w || g.strip_prefix(w).is_some_and(|r| r.starts_with('.')) {
         return true;
     }
     let Some((part, feat)) = w.split_once('.') else { return false };
     g == part
-        && d.message.match_indices(&format!("`{feat}")).any(|(i, m)| d.message[i + m.len()..].starts_with(['`', '.', '[', '(']))
+        && [format!("`{feat}"), format!("`{w}")].iter().any(|f| d.message.match_indices(f.as_str()).any(|(i, m)| d.message[i + m.len()..].starts_with(['`', '.', '[', '('])))
 }
 
 /// The parts a W0570 says are run into, each once.

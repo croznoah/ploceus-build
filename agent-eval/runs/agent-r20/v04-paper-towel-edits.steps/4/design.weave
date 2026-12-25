@@ -1,0 +1,100 @@
+design paper_towel_holder "Under-cabinet paper towel holder, roll changed with one hand: hook it on the left hub, push the right end up until the sprung arm clicks"
+
+// Origin: cabinet underside is z = 0, roll axis along x, front of the cabinet is -y.
+param roll_l = 280 in 200..320        // roll length
+param roll_d = 120 in 90..150         // full roll, across
+param core_d = 40 in 36..50           // inside of the cardboard core
+param hub_d = 32 in 28..34            // hubs, loose in the core so the roll can tilt on
+param hub_long = 25 in 20..28         // left hub, the one the roll hooks on
+param hub_short = 10 in 7..12         // right hub, how far it clicks into the core
+param arm_t = 3.4 in 3..5             // sprung arm thickness: thinner is easier to push
+param rigid_t = 10 in 8..14           // left bracket thickness
+param stop_gap = 14 in 13..15           // how far the arm can bend before it meets its stop; the click needs 12.2
+param stop_t = 10 in 8..14            // rigid stop behind the arm
+param arm_w = 22 in 18..23            // width of both arms, front to back
+param base_t = 9 in 6..10             // plate against the cabinet
+param roll_gap = 26 in 8..40          // full roll to plate; also gives the arm its length
+
+param wall_gap = 6 in 3..60            // full roll to the wall behind
+
+let wall_y = roll_d/2 + wall_gap      // wall behind; the front screws sit this far from it
+let hub_z = -(base_t + roll_gap + roll_d/2) + (core_d - hub_d)/2
+let roll_z = hub_z - (core_d - hub_d)/2    // the core hangs on top of the hubs
+let xl = -roll_l/2 - 0.5                   // left bracket's inner face
+let xr = roll_l/2 + 1                      // right arm's inner face
+let front = -arm_w/2
+let base_w = 56                            // plates reach further back than the arms
+let hr = hub_d/2
+
+mounted on ceiling
+
+part cabinet reference {
+  panel = box(420, 280, h: 18) at {x: 0, y: wall_y - 140, z: 0}
+}
+part wall reference {
+  face = box(x: 420, y: 10, z: 260) at {x: 0, y: wall_y + 5, z: -242}
+}
+part roll reference color "#f4f1ea" {
+  paper = tube(od: roll_d, id: core_d, h: roll_l) at {x: -roll_l/2, y: 0, z: roll_z} along +x
+}
+
+let brace = polygon([-front - 1, -base_t + 1], [front + base_w, -base_t + 1], [front + base_w, -base_t], [-front, hub_z + hr], [-front - 1, hub_z + hr])
+part bracket_l material PETG print: -y {
+  hub = cylinder(d: hub_d, h: hub_long + rigid_t) at {x: xl - rigid_t, y: 0, z: hub_z} along +x
+  nose = chamfer hub.top.edges 2
+  flats = intersect box(x: 200, y: arm_w, z: hub_d + 4) at {x: xl, y: 0, z: hub_z - hr - 2}
+  arm = add box(x: rigid_t, y: arm_w, z: -hub_z) at {x: xl - rigid_t/2, y: 0, z: hub_z}
+  base = add box(x: 40 + rigid_t, y: base_w, z: base_t) at {x: xl + 20 - rigid_t/2, y: front + base_w/2, z: -base_t}
+  screws = cut hole(d: 4.5, csk: 9) on base.bottom at [{x: xl + 13, y: 0}, {x: xl + 32, y: 0}, {x: xl + 13, y: 36}, {x: xl + 32, y: 36}] through
+  gusset = add brace(h: rigid_t) at {x: xl - rigid_t, y: 0, z: 0} along +x
+}
+
+// Hub is a little fatter at its tip, so weight draws the arm in; its slanted underside lets the roll push the arm out.
+let hub_side = polygon([xr + 1, hub_z + hr + 1], [xr - 1 - hub_short, hub_z + hr + 1], [xr - 1 - hub_short, hub_z + 4], [xr + 1, hub_z - hr])
+part bracket_r material PETG print: -y {
+  hub = cone(hub_d - 5, hub_d, h: hub_short + 2) at {x: xr + 1, y: 0, z: hub_z} along -x
+  ramp = intersect hub_side(h: arm_w) at {x: 0, y: -front, z: 0} along -y
+  arm = add stroke([xr + arm_t/2, 0], [xr + arm_t/2, hub_z - hr + 2], [xr + arm_t/2 + 14, hub_z - hr - 24], w: arm_t, r: 10, h: arm_w) at {x: 0, y: -front, z: 0} along -y
+  base = add box(x: 40 + arm_t + stop_gap + stop_t, y: base_w, z: base_t) at {x: xr - 20 + (arm_t + stop_gap + stop_t)/2, y: front + base_w/2, z: -base_t}
+  stop = add box(x: stop_t, y: arm_w, z: -hub_z + 2) at {x: xr + arm_t + stop_gap + stop_t/2, y: 0, z: hub_z - 2}
+  screws = cut hole(d: 4.5, csk: 9) on base.bottom at [{x: xr - 13, y: 0}, {x: xr - 32, y: 0}, {x: xr - 13, y: 36}, {x: xr - 32, y: 36}, {x: xr + arm_t + stop_gap/2, y: 36}] through
+  web = fillet edges(arm.side(1), base.bottom) 6
+  web2 = fillet edges(stop.side(-x), base.bottom) 6
+  thumb = chamfer [edges(arm.side(end), arm.top), edges(arm.side(end), arm.bottom)] 4
+}
+
+hardware 4x20 wood screw x4 at bracket_l.screws "into the cabinet"
+hardware 4x20 wood screw x5 at bracket_r.screws "into the cabinet"
+accept W0518 bracket_l.base "flats only trims the hub to the arm width; nothing passes through it"
+
+assembly {
+  roll hinge +x at {y: 0, z: roll_z} continuous "pull off paper"
+}
+
+fixed bracket_l.screws
+fixed bracket_r.screws
+loadcase tug_down { load 80 N on bracket_l.hub.side toward -z
+  load 40 N on bracket_r.hub.side toward -z
+  load 8 N on bracket_r.hub.side toward -x }   // the hub's slope turns weight into a pull inward
+loadcase tug_forward { load 60 N on bracket_l.hub.side toward -y
+  load 40 N on bracket_r.hub.side toward -y }
+// The whole 40 N yank on the right end alone
+loadcase yank_diagonal { load 28.3 N on bracket_r.hub.side toward -y
+  load 28.3 N on bracket_r.hub.side toward -z }
+loadcase yank_sideways { load 40 N on bracket_r.stop.side(-x) within z -90..-75 toward +x }   // arm lying on its stop
+loadcase at_stop { load 17.6 N on bracket_r.hub.top toward +x }   // what bends the arm the 14 mm to its stop, at the default sizes
+check safety_factor(bracket_r, case: at_stop) >= 1.3
+check stress(bracket_r, case: at_stop) <= 32 MPa   // about 1.5% stretch; PETG takes 2% over and over
+check safety_factor(bracket_r, case: yank_diagonal) >= 2
+check safety_factor(bracket_r, case: yank_sideways) >= 2
+check deflection(bracket_r, case: yank_sideways) <= 3 mm   // with the arm on its stop the 25 mm left hub is still about 6 mm in the core
+check safety_factor(bracket_l) >= 2
+check safety_factor(bracket_r, case: tug_down) >= 2
+check safety_factor(bracket_r, case: tug_forward) >= 2
+check deflection(bracket_r, case: tug_down) <= 6 mm   // of the 9 mm the hub sits in the core
+check gap(roll, wall) >= wall_gap
+check gap(bracket_l, wall) >= wall_gap
+check gap(bracket_r, wall) >= wall_gap
+check single_solid(bracket_l, bracket_r)
+check min_wall(bracket_l, bracket_r) >= 1.6
+check fits_bed(bracket_l, bracket_r, bed: size(220, 220, 250))

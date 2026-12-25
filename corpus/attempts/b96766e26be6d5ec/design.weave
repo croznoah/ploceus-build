@@ -1,0 +1,70 @@
+design hummingbird "Hummingbird hovering at a trumpet flower: a life-size desk ornament, about 12 cm tall"
+// Seven flat-bottomed pieces, each printed without support in its own colour, then glued.
+// Everything is drawn as assembled; the bird's middle plane is y = 0.
+
+printer { nozzle: 0.4 mm, layer: 0.16 mm, bed: size(220, 220, 250), material: PLA }
+
+param dihedral = 48 in 35..60      // how steeply the wings are raised, degrees
+param sweep_back = 20 in 5..35     // how far the wings lean back, degrees
+param stem_d = 5.6 in 4.5..7       // thickness of the stems at the foot
+param feather_cut = 0.4 in 0.3..0.5 // depth of the engraved feather lines
+param glue_gap = 0.3 in 0.15..0.4  // room per side in the glued joints
+
+let base_h = 10
+let stem_back = 1.45               // flat back of the stems (y), the side that lies on the bed
+
+// ---- the bird's shape ----
+let bird(g) = loft(circle(d: 5 + g), circle(d: 11 + g), circle(d: 18 + g), circle(d: 21.5 + g), circle(d: 19 + g), circle(d: 14.6 + g), circle(d: 15.6 + g), circle(d: 13 + g), circle(d: 5 + g), circle(d: 3 + g), circle(d: 2.5 + g), circle(d: 1.9 + g), along: path([-27, 0, 40], [-14, 0, 55], [7, 0, 94], [41, 0, 82.5], r: 13), at: [0, 0.1, 0.22, 0.35, 0.47, 0.56, 0.64, 0.70, 0.775, 0.82, 0.9, 1])
+let throat = polygon([24, 87.6], [15.5, 88.4], spline([9, 86.5], [3.5, 81]), [2, 74], spline([6, 71], [12, 68]), [30, 66], h: 40)
+let scale_ = stroke([-1.6, 1], [0, -0.9], [1.6, 1], w: 0.55, r: 1.1, h: 40)
+let scales = [for i in 0..5, j in 0..5: {x: 4.2 + i * 3.1 + 1.55 * (j % 2), y: 20, z: 86.2 - j * 2.7}]
+
+// tail fan: x across, y back to front; six feathers, so the glue seam is a gap between two
+let tail = polygon([-3, 6], [-15.5, -27], spline([-15.2, -30], [-12.8, -30.2]), [-10.6, -27.8], spline([-9.2, -31.6], [-6.4, -31.4]), [-5, -28.8], spline([-3.6, -32], [-1.2, -31.6]), [0, -29], spline([1.2, -31.6], [3.6, -32]), [5, -28.8], spline([6.4, -31.4], [9.2, -31.6]), [10.6, -27.8], spline([12.8, -30.2], [15.2, -30]), [15.5, -27], [3, 6])
+
+// wing: x root to tip, y toward the leading edge; m = -1 gives the other hand
+let wing(m) = polygon([-5, -2.4 * m], [-5, 2.4 * m], [0, 2.6 * m], spline([12, 6.6 * m], [30, 6 * m], [45, 0.5 * m]), [56, -8.5 * m], spline([54, -9.6 * m], [50.5, -8.6 * m]), [48, -7.4 * m], spline([46.5, -10.4 * m], [43, -10.6 * m]), [40.5, -8.6 * m], spline([39, -11.8 * m], [35.5, -12 * m]), [33, -9.6 * m], spline([31.5, -12.8 * m], [28, -12.8 * m]), [25.5, -10 * m], spline([24, -12.8 * m], [20.5, -12.4 * m]), [18.5, -9.4 * m], spline([17, -11.6 * m], [13.5, -10.8 * m]), [12, -7.8 * m], spline([10, -8.8 * m], [7, -7 * m]), [0, -2.6 * m])
+let vane = [[48, -7.4, 34, 3], [40.5, -8.6, 28, 2.4], [33, -9.6, 23, 1.4], [25.5, -10, 18.5, 0], [18.5, -9.4, 14, -1.6], [12, -7.8, 10, -3]]
+let covert(m) = polygon([1.5, -3 * m], [1.5, 2.6 * m], spline([12, 5.8 * m], [26, 5.4 * m]), [36, 3.2 * m], spline([33, 0.6 * m], [29.5, 1 * m]), [28, 1.6 * m], spline([25.5, -1.8 * m], [22.5, -1.4 * m]), [21, -0.6 * m], spline([18.5, -4 * m], [15.5, -3.4 * m]), [14, -2.4 * m], spline([11, -5.4 * m], [8, -4.6 * m]))
+let shoulder(m) = polygon([1.5, -1.6 * m], [1.5, 2.2 * m], spline([10, 4.8 * m], [18, 4.6 * m]), [23, 3.4 * m], spline([20.5, 1.2 * m], [17, 1.8 * m]), [15.5, 2.2 * m], spline([13, -0.8 * m], [10, -0.2 * m]), [8.5, 0.4 * m], spline([6, -2 * m], [4, -1.8 * m]))
+
+let lobes = spline([for i in 0..39: [(11.6 + 3.8 * cos(5 * i * 9)) * cos(i * 9), (11.6 + 3.8 * cos(5 * i * 9)) * sin(i * 9)]], h: 40)
+let calyx = {x: 57.2, y: 0, z: 77.0}     // back end of the flower
+
+part stand material PLA print: +y color "#4f7d3a" {
+  stem   = loft(circle(d: stem_d), circle(d: stem_d - 0.5), circle(d: 4.4), along: spline([26, 0, 5], [30, 0, 20], [46, 0, 36], [63, 0, 51], [69, 0, 66], [63.5, 0, 74.3], [54.4, 0, 77.9])) at {x: 0, y: 0, z: 0}
+  perch  = add loft(circle(d: stem_d), circle(d: 5), circle(d: 4.2), along: spline([22, 0, 5], [19, 0, 20], [8, 0, 34], [-1, 0, 46], [-3, 0, 57], [-3, 0, 64])) at {x: 0, y: 0, z: 0}
+  leaf_a = add polygon([44, 34], spline([52, 25], [62, 21]), [74, 23], spline([67, 34], [57, 38]), h: 2) at {x: 0, y: stem_back, z: 0} along -y
+  leaf_b = add polygon([14.5, 26], spline([24, 30], [30, 41]), [32, 55], spline([21, 49], [14, 38]), h: 2) at {x: 0, y: stem_back, z: 0} along -y
+  vein_a = cut stroke([50, 31.5], [58, 29], [70, 24.6], w: 0.7, r: 20, h: 20) at {x: 0, y: stem_back - 2 + feather_cut, z: 0} along -y
+  vein_b = cut stroke([18.5, 32], [24, 42], [29.8, 51.5], w: 0.7, r: 20, h: 20) at {x: 0, y: stem_back - 2 + feather_cut, z: 0} along -y
+  tenon  = add box(x: 16, y: stem_back + 2.5, z: 7) at {x: 24, y: (stem_back - 2.5) / 2, z: 3}
+  back   = cut box(200, 20, h: 200) at {x: 0, y: stem_back + 10, z: -20}
+}
+
+part base material PLA print: -z color "#5b4636" {
+  stone = loft(ellipse(74, 54), ellipse(78, 58), ellipse(75, 55), ellipse(58, 40), at: [0, 3, 6.5, base_h]) at {x: 14, y: 0, z: 0}
+  seat  = cut fit(stand, glue_gap)
+}
+
+part flower material PLA print: tube_.side(1) color "#d8432f" {
+  tube_  = revolve(polygon([0, 0], [4.4, 0], spline([5.6, 3.5], [4.5, 9], [5, 16], [7.4, 23], [11, 27.4]), [15.6, 32], [14.6, 33], spline([9.9, 28.7], [6.1, 23.6], [3.6, 16.5]), [2.8, 9], [0, 9])) at calyx along [-0.947, 0, 0.3203]
+  petals = intersect lobes at calyx along [-0.947, 0, 0.3203]
+  socket = cut fit(stand, glue_gap)
+}
+
+part wing_l material PLA print: vane_.bottom color "#2f7f8c" {
+  vane_    = wing(-1)(h: 1.4) at {x: -4, y: 7, z: 80} along [0, -sin(dihedral), cos(dihedral)] spin 90 + sweep_back
+}
+part wing_r material PLA print: vane_.bottom color "#2f7f8c" {
+  vane_    = wing(1)(h: 1.4) at {x: -4, y: -7, z: 80} along [0, sin(dihedral), cos(dihedral)] spin 90 - sweep_back
+}
+
+part body_l material PLA print: -y color "#1f8a5b" {
+  bib    = bird(1.1) at {x: 0, y: 0, z: 0}
+  edge   = intersect throat at {x: 0, y: 20, z: 0} along -y
+  plumes = cut scale_ at scales along -y
+  body   = add bird(0) at {x: 0, y: 0, z: 0}
+  fan    = add tail(h: 1.8) at {x: -14, y: 0, z: 55} along [-0.755, 0, 0.655]
+  half   = intersect box(200, 40, h: 200) at {x: 0, y: 20, z: 0}
+}

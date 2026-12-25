@@ -233,6 +233,10 @@ pub struct PartModel {
     pub(crate) last_volume: Option<f64>,
     /// Features that added material (the first one included).
     pub(crate) added: Vec<String>,
+    /// Features that trim it to their shape (`intersect`): their walls are its own outside.
+    pub(crate) trims: Vec<String>,
+    /// Features that cut material away.
+    pub(crate) cuts: Vec<String>,
     /// Thread features, where they are (for checking that mating threads fit).
     pub(crate) threads: Vec<checks::ThreadRec>,
     /// Water left standing on it after a rinse, as it sits: ml and deepest mm.
@@ -274,7 +278,7 @@ impl PartModel {
             screws: Vec::new(),
             last_extent: None,
             last_volume: None,
-            added: Vec::new(),
+            added: Vec::new(), trims: Vec::new(), cuts: Vec::new(),
             threads: Vec::new(),
             water: None,
             settles: None,
@@ -871,6 +875,8 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     let mut screwed = screw_paths(ev, file, model);
     // (Welded parts stay together too.)
     screwed.extend(model.welds.iter().map(|w| w.names.clone()));
+    // (And what a set screw holds on its shaft.)
+    screwed.extend(scoped(ev, file, units, hardware::grips));
     lap("phase: screw paths");
     progress::keep(ev, model, true);
     if go(Phase::Openings) {
@@ -908,6 +914,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     if let Some(phase) = spare {
         if phase == Phase::Physics {
             physics::run(ev, file, units, model);
+            solved_with(ev, model);
         }
         return;
     }
@@ -1067,6 +1074,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     // Heat, airflow, water, expansion, dynamics and mechanisms: deferred `check`s and facts.
     if go(Phase::Physics) {
         physics::run(ev, file, units, model);
+        solved_with(ev, model);
     }
     lap("phase: physics");
     if (any_printed || model.printer.written) && ev.parts.iter().any(|p| p.body.is_some() && !p.reference) {
@@ -3029,7 +3037,8 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
         }
         let common = ploceus_kernel::boolean(parts[i].body.as_ref()?, parts[j].body.as_ref()?, ploceus_kernel::BoolOp::Intersect).ok()?;
         // A screw drawn at its full diameter in its own tapped hole is where it belongs.
-        if (parts[i].reference || parts[j].reference) && seals::only_threads(&common) {
+        let threaded = |p: &PartModel| p.reference || p.threads.iter().any(|t| !t.internal && !t.real);
+        if (threaded(&parts[i]) || threaded(&parts[j])) && seals::only_threads(&common) {
             return None;
         }
         let (lo, hi) = common.bounds().unwrap_or_default();
@@ -3231,6 +3240,9 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
                     settle::drop_in_place(ev, &mut pm, p, model);
                     key = None;
                 }
+                if hardware::wood_holes(&ev.components.own_entries(), &unit.ast.items, &mut pm) {
+                    key = None;
+                }
                 plan::read_endless(ev, p, &pm);
                 ev.parts.push(pm, key);
                 ev.part_unit.push(u);
@@ -3399,6 +3411,18 @@ impl Ev {
     }
 }
 
+/// A part solved together with the one a check asks of is not unsolved (W0740): what is asked says
+/// which of the others is nearer its limit.
+fn solved_with(ev: &mut Ev, model: &Model) {
+    let done = |part: &str, case: &str| {
+        model.checks.iter().filter(|c| c.text.starts_with("assembly_") && c.detail.contains("parts solved together") && c.detail.contains(&format!("[case {case}]"))).any(|c| c.detail.contains(&format!("`{part}` on `")) || c.detail.contains(&format!(" on `{part}`")))
+    };
+    ev.diags.retain(|d| {
+        let named: Vec<&str> = d.message.split('`').collect();
+        !(d.code == "W0740" && named.len() > 3 && named[2].ends_with("case ") && done(named[1], named[3]))
+    });
+}
+
 /// "Not connected" is said when a feature is added; a later feature (an arm to a hinge knuckle,
 /// a rib to a boss) may join it to the part. Drop it for features that end up in the same solid
 /// as the part's first feature. (A near miss stays: joined elsewhere, the gap is still there.)
@@ -3415,6 +3439,13 @@ fn joined_later(ev: &mut Ev, pm: &PartModel, mark: usize) {
         // Something the part was to have is missing: what stood on it, or was held by it, is no
         // finding of its own until that is fixed.
         if d.code == "W0511" && !pm.failed.is_empty() {
+            continue;
+        }
+        // (A cut that parted it: until a later line joins the pieces.)
+        if d.code == "W0511" && d.message.contains("` cuts `") {
+            if ploceus_kernel::topology(b).solids > 1 {
+                ev.diags.push(d);
+            }
             continue;
         }
         if d.code == "W0511"

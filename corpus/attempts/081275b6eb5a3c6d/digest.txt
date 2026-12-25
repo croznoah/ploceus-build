@@ -1,0 +1,43 @@
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0514 ring.lead, W0751 blade1, W0570 knob (each with its fix under `problems` at the end)
+part duct (reference): 102 x 90 x 102 mm (x -51..51, y 0.5..90.5, z -51..51), 28,557.1 mm³, 4 faces, 1 hole or loop through
+part body (PETG, printed): 136 x 34.2 x 136 mm (x -68..68, y -5..29.2, z -68..68), 103,116 mm³, 64 faces, 7 holes or loops through
+part ring (PETG, printed): 98 x 12 x 98 mm (x -49..49, y 29.2..41.2, z -49..49), 23,538.9 mm³, 32 faces, 5 holes or loops through
+part blade1 (PETG, printed): 73.95 x 26.702 x 16.665 mm (x -36.975..36.975, y 10.098..36.8, z -40.165..-23.5), 3,271.4 mm³, 31 faces
+part blade2 (PETG, printed): 89.279 x 26.702 x 16.665 mm (x -44.639..44.639, y 10.098..36.8, z -23.165..-6.5), 4,150.5 mm³, 31 faces
+part blade3 (PETG, printed): the same as `blade2`, at x -44.64..44.64, y 10.1..36.8, z -6.17..10.5
+part blade4 (PETG, printed): the same as `blade1`, at x -36.97..36.97, y 10.1..36.8, z 10.83..27.5
+part bar (PETG, printed): 19.977 x 7.1 x 58.1 mm (x -16.977..3, y 9.548..16.648, z -40.715..17.385), 2,352.9 mm³, 23 faces, 5 holes or loops through
+part crank (PETG, printed): 15.126 x 17.398 x 23.665 mm (x -7.626..7.5, y -0.8..16.598, z -16.165..7.5), 1,349.9 mm³, 18 faces, 1 hole or loop through
+part knob (PETG, printed): 36 x 21 x 36 mm (x -18..18, y -19.2..1.8, z -18..18), 14,009.3 mm³, 55 faces
+note[N0311] mechanism: driven by `knob` from 0° to 150°; `blade1` ranges 0° to 80°; `blade2` ranges 0° to 80°; `blade3` ranges 0° to 80°; `blade4` ranges 0° to … [more: --detail N0311]
+note[N0300] motion: `knob` hinge about +y through (0, 0, 0), 0..150°: see W0570
+note[N0604] print: `body` lies on its -y side (`print: -y`): 136 x 135.9 x 34.2 mm, 9307 mm² on the bed; needs no support
+note[N0604] print: `ring` lies on its -y side (`print: -y`): 98 x 97.9 x 12 mm, 2469.7 mm² on the bed; needs no support
+note[N0604] print: `blade1` lies on its +z side (`print: +z`): 73.9 x 26.7 x 16.7 mm, 1167.4 mm² on the bed; needs support under 2 faces (45.8 mm²): … [more: --detail N0604]
+note[N0604] print: `blade2` lies on its +z side (`print: +z`): 89.3 x 26.7 x 16.7 mm, 1567.4 mm² on the bed; needs support under 2 faces (38.6 mm²): … [more: --detail N0604]
+note[N0604] print: `blade3` lies on its +z side (`print: +z`): 89.3 x 26.7 x 16.7 mm, 1567.4 mm² on the bed; needs support under 2 faces (36.2 mm²): … [more: --detail N0604]
+note[N0604] print: `blade4` lies on its +z side (`print: +z`): 73.9 x 26.7 x 16.7 mm, 1167.4 mm² on the bed; needs support under 2 faces (42.6 mm²): … [more: --detail N0604]
+note[N0604] print: `bar` lies on its +y side (`print: +y`): 20 x 58.1 x 7.1 mm, 393.2 mm² on the bed; needs no support
+note[N0604] print: `crank` lies on its -y side (`print: -y`): 15.1 x 23.7 x 17.4 mm, 206.4 mm² on the bed; needs no support; bridges `hex_s.floor` 7.3 mm (within the 15 mm it spans)
+note[N0604] print: `knob` lies on its -y side (`print: -y`): 36 x 36 x 21 mm, 879 mm² on the bed; needs no support; bridges `mark.side(+y)` 2 mm (within the 15 mm it spans)
+problems
+error[E0514] ring.lead: `sleeve` has no face `side`
+  --> design.weave:68:20
+   |  lead   = chamfer edges(sleeve.top, sleeve.side) 0.5
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `sleeve.outside` (tried: it builds)?
+warning[W0751] blade1: `blade1` lying on its +z side needs support under 45.8 mm²: `axle.side` overhangs at 80 deg from upright (50 prints), 28.5 mm² at [x -37..37, y 25.5..28.7, z -24.4..-23.5]; `pin.side` overhangs at 89 deg from upright (50 prints), 17.2 mm² at [x -3.3..2.7, y 11.8..14.5, z -36.2..-35.4]
+  --> design.weave:76:8
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0570] knob: `blade2`, which `knob` moves, runs into `ring` from 121.06° (free up to there) to the end of its range (150°) (5.32 mm³ at most): `blade2.plate` against `ring.ears`, `ring.holes` within [x 32.21..37.8, y 29.2..30.71, z -18.06..-17.6]; `blade2.plate` against `ring.ears`, `ring.holes` within [x -37.8..-32.21, y 29.2..30.71, z -18.06..-17.6]
+  --> design.weave:117:3
+   = fix: make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name. If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason
+   = may only come from `ring.lead` failing: fix that first, then look at this again
+summarised: the full digest is 18540 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 4 checks pass; first error[E0514] ring.lead; fix: did you mean `sleeve.outside` (tried: it builds)?; all of them, with fixes, under `problems` above
+posed knob=150; moved with it: blade1=80, blade2=80, blade3=80, blade4=80, bar=-80
+wrote b.png (2 views, drawn on the CPU in 55 ms)
+wrote c.png (1 view, drawn on the CPU in 111 ms)
+posed knob=150; moved with it: blade1=80, blade2=80, blade3=80, blade4=80, bar=-80
+wrote d.png (1 view, drawn on the CPU in 100 ms)

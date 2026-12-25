@@ -1,0 +1,120 @@
+step_stool: Folding step stool, 15 mm birch plywood, 230 mm high, folds to 46 mm flat
+built in 197 ms, 19 parts, 3 errors, 9 warnings; 9 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0312 side1.lock, E0312 side1.leaves, E0312 side1.pins, W0520 side1, W0570 step, W0570 side1 and 2 more (each with its fix under `problems` at the end)
+part back (plywood, machined): 458 x 15 x 230 mm (x -229..229, y -15..0, z 0..230), 1,301,021 mm³, 126 faces, 1 hole or loop through
+  (7 features built; --detail back lists them)
+part rail (plywood, machined): 458 x 29.5 x 15 mm (x -229..229, y -29.5..0, z 215..230), 155,698 mm³, 68 faces, stays on `back`, `step_hinge2`, `step_hinge1` and 2 more as modelled, 4 holes or loops through
+  (6 features built; --detail rail lists them)
+part side1 (plywood, machined): 15 x 212 x 215 mm (x -229..-214, y -227..-15, z 0..215), 553,021 mm³, 32 faces
+  lock    rounded_box 20x60x7.5 r3                          FAILED (see problems)
+  leaves  routed_box(w: 31, d: 45.5, h: 3, bit: 6)          FAILED (see problems)
+  pins    rounded_box 7x50.5x3.5 r3                         FAILED (see problems)
+  (5 more features built; --detail side1 lists them)
+part fork1 (plywood, machined): 33 x 15 x 28 mm (x -229..-196, y -147..-132, z 202..230), 11,380.5 mm³, 12 faces
+  (3 features built; --detail fork1 lists them)
+part side2 (plywood, machined): 15 x 212 x 215 mm (x 214..229, y -227..-15, z 0..215), 553,021 mm³, 32 faces
+  lock    rounded_box 20x60x7.5 r3                          FAILED (see problems)
+  leaves  routed_box(w: 31, d: 45.5, h: 3, bit: 6)          FAILED (see problems)
+  pins    rounded_box 7x50.5x3.5 r3                         FAILED (see problems)
+  (5 more features built; --detail side2 lists them)
+part fork2 (plywood, machined): the same as `fork1`, at x 196..229, y -147..-132, z 202..230
+part step (plywood, machined): 458 x 192 x 15 mm (x -229..229, y -224.5..-32.5, z 215..230), 1,299,388 mm³, 55 faces
+  (7 more features built; --detail step lists them)
+part step_hinge1 (reference): 45 x 18 x 6 mm (x -172.5..-127.5, y -34..-16, z 212..218), 2,160.2 mm³, 8 faces
+  (2 features built; --detail step_hinge1 lists them)
+part step_leaf1 (reference): 45 x 11.5 x 1.5 mm (x -172.5..-127.5, y -46..-34.5, z 216.5..218), 776.3 mm³, 6 faces
+  plate  box 45x11.5x1.5 at …        +776.3 mm³  [x -172.5..-127.5, y -46..-34.5, z 216.5..218]
+part step_hinge2 (reference): the same as `step_hinge1`, at x 127.5..172.5, y -34..-16, z 212..218
+part step_leaf2 (reference): the same as `step_leaf1`, at x 127.5..172.5, y -46..-34.5, z 216.5..218
+part side_hinge1 (reference): 18 x 6 x 45 mm (x -216.8..-198.8, y -18..-12, z 27.5..72.5), 2,160.2 mm³, 8 faces
+  (2 features built; --detail side_hinge1 lists them)
+part side_leaf1 (reference): 1.5 x 11.5 x 45 mm (x -216.8..-215.3, y -30..-18.5, z 27.5..72.5), 776.3 mm³, 6 faces
+  plate  box x1.5 y11.5 z45 at …        +776.3 mm³  [x -216.8..-215.3, y -30..-18.5, z 27.5..72.5]
+part side_hinge2 (reference): the same as `side_hinge1`, at x -216.8..-198.8, y -18..-12, z 142.5..187.5
+part side_leaf2 (reference): the same as `side_leaf1`, at x -216.8..-215.3, y -30..-18.5, z 142.5..187.5
+part side_hinge3 (reference): the same as `side_hinge1`, at x 198.8..216.8, y -18..-12, z 27.5..72.5
+part side_leaf3 (reference): the same as `side_leaf1`, at x 215.3..216.8, y -30..-18.5, z 27.5..72.5
+part side_hinge4 (reference): the same as `side_hinge1`, at x 198.8..216.8, y -18..-12, z 142.5..187.5
+part side_leaf4 (reference): the same as `side_leaf1`, at x 215.3..216.8, y -30..-18.5, z 142.5..187.5
+checks
+  pass  height(back) == height_up  (height(back) is 230 mm)  [C0206]
+  pass  makeable(back, rail, side1, step, fork1)  (`back` can be machined: held 2 ways up, cut from -y, +y, `rail` can be machined: held 2 ways up, cut from -z, +z, `side1` can be machined: held 2 ways up, cut from +x, -x, `step` can be machined: held 2 ways up, cut from -z, +z, `fork1` can be … [more: --detail all]
+  pass  gap(step, side2, pose: "step=-11,side2=1") > 0  (gap is 0.286 mm at the closest, near (228, -32.5, 215.1), between `step.body` and `side2.body`, posed step=-11, side2=1 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(fork2, side2, pose: "step=-11,side2=5") > 0  (gap is 6.51 mm (6.511 mm) at the closest, near (213.7, -132.6, 218.3), between `fork2.body` and `side2.body`, posed step=-11, side2=5 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(fork2, side2, pose: "step=-11,side2=45") > 0  (gap is 55.8 mm (55.758 mm) at the closest, near (176.5, -112.9, 218.7), between `fork2.body` and `side2.body`, posed step=-11, side2=45 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(step, side2, pose: "step=90,side1=90,side2=90") > 0  (gap is 0.8 mm at the closest, near (6.5, -30.6, 21.5), between `step.body` and `side2.body`, posed step=90, side1=90, side2=90 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(fork2, side2, pose: "step=90,side1=90,side2=90") > 0  (gap is 2.2 mm at the closest, near (194.9, -29.1, 101.3), between `fork2.body` and `side2.stow`, posed step=90, side1=90, side2=90 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(fork2, back, pose: "step=90,side1=90,side2=90") > 0  (gap is 3 mm at the closest, near (196, -16.5, 99), between `fork2.body` and `back.body`, posed step=90, side1=90, side2=90 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(side1, side2, pose: "side1=90,side2=90") > 0  (gap is 3.6 mm at the closest, near (0, -30.2, 0), between `side1.body` and `side2.body`, posed side1=90, side2=90 [tier: joints posed, closed loops solved])  [C0202]
+note[N0300] motion: `step` hinge about +x through (0, -31, 215), -11..90°: see W0570
+note[N0300] motion: `side1` hinge about +z through (-213.8, -15, 0), 0..90°: see W0570
+note[N0300] motion: `side2` hinge about -z through (213.8, -15, 0), 0..90°: see W0570
+note[N0102] stands on the table (z 0) on: `back.body` within x -229..229, y -15..0; `back.arch` within x -150..150, y -15..0; `side1.body` within x -229..-214, … [more: --detail N0102]
+note[N0303] drops: `step_hinge1`, let go where it is modelled, does not stay: it falls clear of everything near x -150, y -27.5, after touching `rail.leaves`, … [more: --detail N0303]
+note[N0303] drops: `step_hinge2`, let go where it is modelled, does not stay: it falls clear of everything near x 150, y -27.5, after touching `rail.leaves`, … [more: --detail N0303]
+note[N0201] hardware: 4x 4x50 wood screw at `rail.screws`
+note[N0201] hardware: 6x 30 x 45 mm steel butt hinge, 1.5 mm, 3 mm pin (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 36x 3 x 12 mm countersunk wood screw (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make back (884.7 g Birch plywood, 1301 cm³), rail (105.9 g Birch plywood, 155.7 cm³), side1 (376.1 g Birch plywood, 553 cm³), … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `step`: 5 (1 along x [x -217..217, y -224.5, z 215]; 4 along y [x 229, y -212.5..-147.1, z 215] [x … [more: --detail N0111]
+note[N0110] gaps between parts: `back` touches `rail` in 4 places: [x -229..-130.1, y -15..0, z 215], [x -69.9..-30.1, y -15..0, z 215], [x 30.1..69.9, y … [more: --detail N0110]
+note[N0760] making: `back`, machined, of Birch plywood: held 2 ways up, cut from -y, +y; a cutter reaches every face, no sharp inside corners, 12 holes a drill makes, walls 1.5 mm or more
+note[N0760] making: `rail`, machined, of Birch plywood: held 2 ways up, cut from -z, +z; a cutter reaches every face, no sharp inside corners, 10 holes a drill makes, walls 1.5 mm or more
+note[N0760] making: `fork1`, machined, of Birch plywood: held 2 ways up, cut from -y, +y; a cutter reaches every face, no sharp inside corners, walls 1.5 mm or more
+note[N0760] making: `fork2`, machined, of Birch plywood: held 2 ways up, cut from +y, -y; a cutter reaches every face, no sharp inside corners, walls 1.5 mm or more
+note[N0760] making: `step`, machined, of Birch plywood: held 2 ways up, cut from -z, +z; a cutter reaches every face, no sharp inside corners, 6 holes a drill makes, walls 1.5 mm or more
+note[N0705] simulations: 7 checks simulated after the build (7 pass, 0 fail); each says which tier answered it
+note[N0703] balance: `step` with `fork1`, `step_leaf1`, `fork2`, `step_leaf2` (900.987 g) turns about the x axis through (0, -31, 215): centre of mass (0, … [more: --detail N0703]
+note[N0703] balance: `side1` with `side_leaf1`, `side_leaf2` (377.98 g) turns about the z axis through (-213.8, -15, 0): centre of mass (-221.5, -110, 110.3) at 95.3 mm from the axis, inertia 4662104 g·mm² about it
+note[N0703] balance: `side2` with `side_leaf3`, `side_leaf4` (377.98 g) turns about the z axis through (213.8, -15, 0): centre of mass (221.5, -110, 110.3) at 95.3 mm from the axis, inertia 4662104 g·mm² about it
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case middle: 1 load, 3 supports; the loads add up to 980.665 N toward -z
+    force 980.665 N over step.body.top (18,900.1 mm², 1 face) toward -z on `step`
+    fixed back.body.bottom on `back` (2,370 mm², 1 face, facing -z)
+    rests on side1.body.side(1) on `side1` (1,380 mm², 1 face, facing -z)
+    rests on side2.body.side(1) on `side2` (1,380 mm², 1 face, facing -z)
+  case edge: 1 load, 3 supports; the loads add up to 980.665 N toward -z
+    force 980.665 N over step.body.top (7,150 mm², 1 face) toward -z on `step`
+    fixed back.body.bottom on `back` (2,370 mm², 1 face, facing -z)
+    rests on side1.body.side(1) on `side1` (1,380 mm², 1 face, facing -z)
+    rests on side2.body.side(1) on `side2` (1,380 mm², 1 face, facing -z)
+  case corner: 1 load, 3 supports; the loads add up to 980.665 N toward -z
+    force 980.665 N over step.body.top (11,576.4 mm², 1 face) toward -z on `step`
+    fixed back.body.bottom on `back` (2,370 mm², 1 face, facing -z)
+    rests on side1.body.side(1) on `side1` (1,380 mm², 1 face, facing -z)
+    rests on side2.body.side(1) on `side2` (1,380 mm², 1 face, facing -z)
+problems
+error[E0312] side1.lock: `side(…)` takes directions like +x or -y, or a point number of a polygon, got a list
+  --> design.weave:55:69
+   |  lock   = cut rounded_box(20, 60, h: sheet/2, r: 3) on body.side([s, 0, 0]) at {y: fork_y, z: zt - fork_h - 1.5 + 30}
+   |                                                                  ^^^^^^^^^
+error[E0312] side1.leaves: `side(…)` takes directions like +x or -y, or a point number of a polygon, got a list
+  --> design.weave:58:70
+   |  leaves = cut routed_box(2*leaf, hl, h: 3, bit: bit) on body.side([-s, 0, 0]) at [for z in side_z: {y: -sheet, z: z}]
+   |                                                                   ^^^^^^^^^^
+   = may only come from `side1.lock` failing: fix that first, then look at this again
+error[E0312] side1.pins: `side(…)` takes directions like +x or -y, or a point number of a polygon, got a list
+  --> design.weave:59:68
+   |  pins   = cut rounded_box(7, hl + 5, h: 3.5, r: 3) on body.side([-s, 0, 0]) at [for z in side_z: {y: -sheet, z: z}]
+   |                                                                 ^^^^^^^^^^
+   = may only come from `side1.lock` failing: fix that first, then look at this again
+warning[W0520] parts `side1` and `fork1` overlap: 1404 mm³ of both, within x -229..-221.8, y -147..-132, z 202..215
+  --> design.weave:62:8
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `side1.lock` failing: fix that first, then look at this again
+warning[W0520] parts `side1` and `side_hinge1` overlap: 291.106 mm³ of both, within x -216.8..-214, y -17.993..-15, z 27.5..72.5
+  --> design.weave:88:8
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `side1.lock` failing: fix that first, then look at this again
+warning[W0520] parts `side1` and `side_leaf1` overlap: 762.113 mm³ of both, within x -216.8..-215.3, y -30..-18.5, z 27.5..72.5
+  --> design.weave:92:8
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `side1.lock` failing: fix that first, then look at this again
+warning[W0570] step: `step` runs into `side1` from -7.32° (free up to there) to the end of its range (90°) (43995.63 mm³ at most): `step.front`, `step.body` against `side1.body`, `side1.arch` within [x -229..-214, y -83.2..-53.59, z 25.2..104.04]; `step.body`, `step.slots` against `side1.relief`, `side1.body` within [x -229..-214, y -65.35..-31.29, z 116.03..215]; `fork1.tenon`, `step.slots` against `side1.body` within [x -229..-214, y -68.29..-37.9, z 98.69..118.85]; not a snap: they are still in contact at the end of its range (90°), so it never comes free past a catch; also runs into `side2` from -7.32° (free up to there) to the end of its range (90°) (43995.63 mm³ at most): `step.front`, `step.body` against `side2.body`, `side2.arch` within [x 214..229, y -83.2..-53.59, z 25.2..104.04]; `step.body`, `step.slots` against `side2.relief`, `side2.body` within [x 214..229, y -65.35..-31.29, z 116.03..215]; `fork1.tenon`, `step.slots` against `side2.body` within [x 214..229, y -68.29..-37.9, z 98.69..118.85] (2 collisions over its range, each listed)
+  --> design.weave:96:3
+   = fix: if `side1` is fixed to `step` (screwed to it, sitting in it) and moves with it, say so in the assembly: `side1 with step`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name. If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason
+   = may only come from `side1.lock` failing: fix that first, then look at this again
+warning[W0570] side1: `side1` runs into `fork1` from 0° to 15°, free again after (2950.2 mm³ at most): `side1.body` against `fork1.body` within [x -213.7..-196.62, y -147..-132, z 202..215]; not a snap: they are in contact from the start of its range (0°), so there is no free side before a catch; also runs into `side_hinge1` over its whole 0..90° (291.11 mm³ at most): `side1.body` against `side_hinge1.pin` within [x -216.8..-214, y -17.99..-15, z 27.5..72.5]; also runs into `side_hinge2` over its whole 0..90° (291.11 mm³ at most): `side1.body` against `side_hinge2.pin` within [x -216.8..-214, y -17.99..-15, z 142.5..187.5] (3 collisions over its range, each listed)
+  --> design.weave:97:3
+   = fix: if `fork1` is fixed to `side1` (screwed to it, sitting in it) and moves with it, say so in the assembly: `fork1 with side1`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name. If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason

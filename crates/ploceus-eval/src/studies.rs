@@ -1044,7 +1044,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
                     let (Ok(own), Ok(m)) = ((shop.mat)(p), (shop.mat)(&shop.parts[j])) else { continue };
                     let head = std::f64::consts::FRAC_PI_4 * ((1.8 * d).powi(2) - (1.1 * d).powi(2));
                     let preload = tight.unwrap_or(if own.m.class.is_metal() && m.m.class.is_metal() { in_metal(own.m.yield_xy.min(m.m.yield_xy), *d, head) } else { 0.2 * own.m.yield_xy.min(m.m.yield_xy).min(60.0) * head });
-                    let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, free: (free - sunk).max(0.5), thread: 0.0, nut: true, preload, e: 200_000.0 };
+                    let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, free: (free - sunk).max(0.5), thread: 0.0, nut: true, preload, e: 200_000.0, by_hold: false };
                     screws.push(Screw { from: i, into: j, size: size.clone(), bolt });
                     continue;
                 }
@@ -1058,7 +1058,12 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
                 }).min_by(|a, b| a.0.total_cmp(&b.0));
                 let Some((free, deep, j)) = hit else { continue };
                 let (Ok(own), Ok(m)) = ((shop.mat)(p), (shop.mat)(&shop.parts[j])) else { continue };
-                let thread = deep.min(3.0 * d);
+                // (A wood screw is as long as its line says, all of it in the wood it reaches.)
+                let long = wood_screw(size);
+                let thread = long.map_or(deep.min(3.0 * d), |l| deep.min(l - free));
+                if thread <= 0.0 {
+                    continue;
+                }
                 let preload = tight.unwrap_or_else(|| {
                     // Snug: a fifth of what crushes the plastic under its head, and no more than a
                     // third of what pulls it out.
@@ -1068,10 +1073,14 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
                         let strips = std::f64::consts::PI * d * thread * 0.5 * 0.577 * m.m.yield_xy;
                         return in_metal(own.m.yield_xy, *d, head).min(strips / 3.0);
                     }
+                    // (A wood screw is drawn up tight, and lets go of most of it as the wood dries.)
+                    if long.is_some() && m.m.class == ploceus_sim::material::Class::Wood && own.m.class == ploceus_sim::material::Class::Wood {
+                        return holds_in_wood(*d, thread, own.m.density, m.m.density).0 / 6.0;
+                    }
                     let pull = ploceus_sim::fasteners::self_tapping(&m.m, *d, 0.15 * d, thread).pullout;
                     (0.2 * own.m.yield_xy.min(60.0) * head).min(pull / 3.0)
                 });
-                let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, free: (free - sunk).max(0.0), thread, nut: false, preload, e: 200_000.0 };
+                let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, free: (free - sunk).max(0.0), thread, nut: false, preload, e: 200_000.0, by_hold: long.is_some() && m.m.class == ploceus_sim::material::Class::Wood && own.m.class == ploceus_sim::material::Class::Wood };
                 screws.push(Screw { from: i, into: j, size: size.clone(), bolt });
             }
         }
@@ -1155,16 +1164,56 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     if coarse {
         notes.push("its walls are thin for its size, so its elements are up to 4 times as wide as a wall is thick: what goes through a joint is good to about 2%, the stress in the parts to about 10%".into());
     }
-    let strength = result.bodies.iter().zip(&mats).map(|(r, m)| strength(r, m)).collect();
+    let mut strength: Vec<(f64, f64, Vec3, String)> = result.bodies.iter().zip(&mats).enumerate().map(|(k, (r, m))| {
+        // (Wood gives a little under a screw's head and along its thread: there it is judged by
+        // what the screw holds, below.)
+        let near: Vec<&Bolt> = if m.m.class == ploceus_sim::material::Class::Wood { bolts.iter().filter(|b| b.parts.0 == k || b.parts.1 == k).collect() } else { Vec::new() };
+        strength(r, m, &|p| near.iter().any(|b| {
+            let v = p - vec(b.head);
+            let along = v.dot(vec(b.way));
+            along > -b.d && along < b.free + b.thread + b.d && (v - vec(b.way) * along).length() < 2.5 * b.d
+        }))
+    }).collect();
+    for ((b, s), pull) in bolts.iter().zip(&screws).zip(&result.bolts) {
+        if wood_screw(&s.size).is_none() || mats[b.parts.1].m.class != ploceus_sim::material::Class::Wood {
+            continue;
+        }
+        let (tears, shears) = holds_in_wood(b.d, b.thread, mats[b.parts.0].m.density, mats[b.parts.1].m.density);
+        let used = ((pull.tension / tears).powi(2) + (pull.shear / shears).powi(2)).sqrt().max(1e-9);
+        for k in [b.parts.0, b.parts.1] {
+            if 1.0 / used < strength[k].0 {
+                strength[k] = (1.0 / used, strength[k].1, vec(b.head), format!("the {} screw `{}`: pulled with {} N and pushed sideways with {} N, where it holds about {} N and {} N in this wood", s.size, b.name, g(pull.tension), g(pull.shear), g(tears), g(shears)));
+            }
+        }
+    }
     Ok(Together { parts: members, result, strength, screws: screws.into_iter().map(|s| (s.from, s.into, s.size, s.bolt.preload)).collect(), notes })
 }
 
+/// The length of a wood screw by its size (`4x30 wood`), as the hardware line gives it.
+fn wood_screw(size: &str) -> Option<f64> {
+    size.strip_suffix(" wood")?.split_once('x')?.1.parse().ok()
+}
+
+/// What a wood screw holds, N, pulled along itself and pushed sideways: the head through the one
+/// board or the thread out of the other, whichever gives first (9.4 N/mm² of the head, twice as wide
+/// as the screw, and 11 N/mm² of `d` times its length in the wood, for wood of 350 kg/m³: a little
+/// under the 13 and 12 that ETA-11/0190, annex 2, gives one maker's screws, and no more for wood
+/// over 590 kg/m³), and the screw bending as it crushes the wood (EN 1995-1-1, 8.2 and 8.3).
+fn holds_in_wood(d: f64, deep: f64, head_in: f64, thread_in: f64) -> (f64, f64) {
+    let more = |density: f64| (density.min(0.59) / 0.35).dpowf(0.8);
+    let tears = (9.4 * (2.0 * d).powi(2) * more(head_in)).min(11.0 * d * deep * more(thread_in));
+    let crush = 0.082 * 350.0 * d.dpowf(-0.3) * (head_in.min(thread_in) / 0.35);
+    let bends = 0.15 * 600.0 * d.dpowf(2.6);
+    (tears, (1.15 * (2.0 * bends * crush * d).sqrt()).min(crush * d * deep))
+}
+
 /// How strong a solved part is where it is weakest, as the build's own strength checks have it.
-fn strength(r: &FeaResult, m: &SimMat) -> (f64, f64, Vec3, String) {
+/// `left_out`: places that are not judged by their stress.
+fn strength(r: &FeaResult, m: &SimMat, left_out: &dyn Fn(Vec3) -> bool) -> (f64, f64, Vec3, String) {
     let peak = r.max_von_mises_away_from_sharp_edges.unwrap_or(r.max_von_mises);
     // (Wood and sheets give way where they are weak, which may be off the peak.)
     if matches!(m.m.grain, Grain::Along | Grain::Sheet)
-        && let Some((safety, i)) = (0..r.stress.len()).filter(|&i| r.von_mises[i] <= peak.value * 1.000001).map(|i| (m.takes(&r.stress[i], r.von_mises[i]) / r.von_mises[i].max(1e-9), i)).min_by(|a, b| a.0.total_cmp(&b.0))
+        && let Some((safety, i)) = (0..r.stress.len()).filter(|&i| r.von_mises[i] <= peak.value * 1.000001 && !left_out(vec(r.mesh.nodes[i]))).map(|i| (m.takes(&r.stress[i], r.von_mises[i]) / r.von_mises[i].max(1e-9), i)).min_by(|a, b| a.0.total_cmp(&b.0))
     {
         return (safety, peak.value, vec(r.mesh.nodes[i]), format!("against what {} holds along and across it", m.m.name));
     }

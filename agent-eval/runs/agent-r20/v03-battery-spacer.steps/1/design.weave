@@ -1,0 +1,35 @@
+design aa_to_c_adapter "Sleeve that lets an AA cell sit in a C battery bay, set of 4"
+
+param count = 4 in 1..8
+param c_d = 25.6 in 24.9..26.2        // outside: a C cell is 24.9 to 26.2
+param aa_d = 14.5 in 13.5..14.5       // largest AA
+param slip = 0.25 in 0.1..0.5         // room per side round the AA
+param sleeve_l = 46 in 40..47.5       // shorter than the shortest AA can (48.2), so both contacts stand clear
+param aa_l = 50.5 in 49.2..50.5       // AA over its contacts; a C is 48.6 to 50.0
+param pitch = 34 in 30..60
+
+let bore_d = aa_d + 2*slip
+let mid_r = (c_d + bore_d)/4
+let aa_z = (sleeve_l - (aa_l - 1))/2  // can centred in the sleeve
+let px(i) = ((i - 1) % 2) * pitch
+let py(i) = floor((i - 1)/2) * pitch
+
+for i in 1..count {
+  part cell[i] reference {
+    can = cylinder(d: aa_d, h: aa_l - 1) at {x: px(i), y: py(i), z: aa_z}
+    nub = add cylinder(d: 5.5, h: 1) on can.top
+  }
+  part sleeve[i] material PETG {
+    body = cylinder(d: c_d, h: sleeve_l) at {x: px(i), y: py(i), z: 0}
+    bore = cut hole(d: bore_d) on body.top through
+    plus_a = cut box(x: 3.6, y: 1, z: 0.6) on body.top at {x: px(i), y: py(i) - mid_r}
+    plus_b = cut box(x: 1, y: 3.6, z: 0.6) on body.top at {x: px(i), y: py(i) - mid_r}
+    lead = chamfer edges(body.top, bore), edges(body.bottom, bore) 0.6
+    rim = chamfer edges(body.top, body.side), edges(body.bottom, body.side) 0.8
+  }
+  check single_solid(sleeve[i])
+  check min_wall(sleeve[i]) >= 1.6
+  fixed sleeve[i].body.side             // the C battery bay holds it
+  check height(sleeve[i]) <= 47.7        // shortest AA is 48.2 without its nub
+  check gap(sleeve[i], cell[i]) >= 0.2
+}

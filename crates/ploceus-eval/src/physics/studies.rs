@@ -493,9 +493,12 @@ impl Asked<'_, '_> {
             y / x - b * x + b
         });
         let mut value = by_two.filter(|v| *v > 0.0).unwrap_or(line);
+        // (Straight on from here: where the two part, its peak has moved from one place to another.)
+        let mut straight = line;
         // (The most it is stretched, off its sharp corners, goes with the rest.)
         if self.name == "flex_strain" && y > 0.0 {
             value *= b.stretched.0 / y;
+            straight *= b.stretched.0 / y;
         }
         let off = 0.3f64.max(by_two.map_or(0.5, |v| (v / line - 1.0).abs()));
         let shown = match self.name {
@@ -504,7 +507,7 @@ impl Asked<'_, '_> {
             _ => format!("{} N", g(value)),
         };
         let so_far = format!("time ran out with {}% of the load on, heading for about {shown}", g((100.0 * r.reached).round()));
-        let clear = self.limit.is_none_or(|l| (value - l).abs() > off * l.abs());
+        let clear = self.limit.is_none_or(|l| (value - l).abs() > off * l.abs() && (straight - l).abs() > 0.3 * l.abs() && (value > l) == (straight > l));
         if r.reached < 0.6 || !clear {
             let why = if clear { "too early to judge by" } else { "too close to the limit to judge by" };
             let more = if self.fine { "; the longest run there is stopped too, so solve what bends as a plain part of its own: a strip as long, wide and thick as it, held at its root".to_string() } else { format!("; {}", crate::sim::fea::LONGER) };
@@ -653,7 +656,7 @@ impl Asked<'_, '_> {
                     // (Asked of one part: which of the others gives first.)
                     let weaker = t.strength.iter().enumerate().filter(|(k, x)| *k != me && !r.loose.contains(k) && x.0 < 0.95 * safety).min_by(|a, b| a.1.0.total_cmp(&b.1.0)).map_or(String::new(), |(k, x)| format!("; {} is nearer its limit, at {}: check it too", name(k), g(x.0)));
                     let welded = self.shop.welds.iter().any(|w| w.parts.0 == t.parts[me] || w.parts.1 == t.parts[me]);
-                    let how = || if welded { "thicken it there, a gusset or a plate at the joint, or a shorter reach" } else { "spread the load over more screws or a larger washer, thicken it round them, or add a rib" }.to_string();
+                    let how = || if why.contains(" wood screw `") { "more screws, thicker ones, or longer ones that go deeper into the wood behind; or tighten them less, if `tight:` is most of the pull" } else if welded { "thicken it there, a gusset or a plate at the joint, or a shorter reach" } else { "spread the load over more screws or a larger washer, thicken it round them, or add a rib" }.to_string();
                     if n == "assembly_stress" {
                         let v = if off { f64::INFINITY } else { *stress };
                         more(v, Dim::PRESSURE, format!(" at {}{}{loose}{}{tier}", pt(*at), crate::sim::whereabouts(&self.cx.ev.parts[t.parts[me]], c, *at), self.fix(v, |_| how())))

@@ -1,0 +1,95 @@
+  size:      wire 0.8, outside 10.8, free l 66, solid l 11.6, short l 15, rod d 8.6, hole d 11.6 mm, coils 14.5, rate 0.334 N/mm, force 17 N
+  size:      wire 0.8, outside 10.8, free l 96.5, solid l 16.4, short l 21, rod d 8.6, hole d 11.6 mm, coils 20.5, rate 0.226 N/mm, force 17 N
+  size:      wire 1, outside 11, free l 81.5, solid l 20.5, short l 25, rod d 8.4, hole d 11.8 mm, coils 20.5, rate 0.551 N/mm, force 31 N
+  size:      wire 1, outside 13.5, free l 80.5, solid l 14.5, short l 23, rod d 10.8, hole d 14.4 mm, coils 14.5, rate 0.417 N/mm, force 24 N
+  size:      wire 0.5, outside 4.5, free l 15, solid l 5.3, short l 6.4, rod d 3.1, hole d 5 mm, coils 10.5, rate 1.17 N/mm, force 10 N
+ratchet_bar_clamp: Ratcheting bar clamp on a 20 x 5 x 300 aluminium bar
+built in 750 ms, 11 parts, 2 errors, 16 warnings, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0341 rotor.wheel, E0520 lever.soft, W0755 rack_half0, W0752 fixed_jaw, W0530 carriage, W0751 carriage and 11 more (each with its fix under `problems` at the end)
+
+part bar (al6061, machined): 300 x 5 x 20 mm (x -137.814..162.186, y -2.5..2.5, z 18..38), 29,434.4 mm³, 15 faces, 9 holes or loops through
+  (4 features built; --detail bar lists them)
+
+part rack_half0 (PETG, printed): 125.564 x 20 x 21 mm (x -106.764..18.8, y -10..10, z 10..31), 34,349.4 mm³, 126 faces, 6 holes or loops through
+  (6 more features built; --detail rack_half0 lists them)
+
+part rack_half1 (PETG, printed): the same as `rack_half0`, at x 18.9..144.46, y -10..10, z 10..31
+
+part fixed_jaw (PETG, printed): 35 x 30 x 80 mm (x -142.814..-107.814, y -15..15, z 10..90), 63,622.1 mm³, 46 faces, 4 holes or loops through
+  (5 more features built; --detail fixed_jaw lists them)
+
+part carriage (PETG, printed): 87.917 x 39.9 x 202 mm (x -42..45.917, y -24.9..15, z -112..90), 237,838 mm³, 147 faces, 3 holes or loops through
+  (15 more features built; --detail carriage lists them)
+
+part rotor (PETG, printed): 29 x 26.1 x 29 mm (x -14.5..14.5, y -16.1..10, z -14.5..14.5), 12,839.8 mm³, 174 faces
+  wheel    polygon(…, h: 8)                                FAILED (see problems)
+  bore     hole d6.4                                       skipped: uses `wheel`, which failed
+  (3 more features built; --detail rotor lists them)
+
+part hold_pawl (PETG, printed): 48.877 x 18 x 20.132 mm (x -60.671..-11.794, y -34..-16, z 12.611..32.742), 3,853.4 mm³, 27 faces, 1 hole or loop through
+  (6 features built; --detail hold_pawl lists them)
+
+part lever (PETG, printed): 73.235 x 34.5 x 114.828 mm (x -13..60.235, y -31.5..3, z -101.828..13), 48,114.1 mm³, 32 faces, 1 hole or loop through
+  soft         chamfer                                 FAILED (see problems)
+  (9 more features built; --detail lever lists them)
+
+part drive_pawl (PETG, printed): 31.428 x 9 x 16.235 mm (x 6.628..38.056, y -25..-16, z -37.843..-21.608), 2,283.7 mm³, 15 faces, 1 hole or loop through
+  (5 features built; --detail drive_pawl lists them)
+
+part pad1 (TPU, printed): 13.9 x 30 x 38 mm (x -111.714..-97.814, y -15..15, z 51..89), 8,542.8 mm³, 35 faces, 5 holes or loops through
+  (5 more features built; --detail pad1 lists them)
+
+part pad2 (TPU, printed): 13.9 x 30 x 38 mm (x -52..-38.1, y -15..15, z 51..89), 8,542.8 mm³, 35 faces, 5 holes or loops through
+  (5 features built; --detail pad2 lists them)
+
+checks
+  skip  one_way(hold_pawl, rotor, free: +y)  (`hold_pawl` falls past `rotor` with nothing to land on (the wheel 0° on from where it is drawn): it does not reach the teeth)  [C0424]
+note[N0311] mechanism: driven by `lever` from 0° to 28°; `rotor` ranges 0° to 24°; `carriage` ranges 0 mm to 5.03 mm; `drive_pawl` ranges 0° to 7.5°; … [more: --detail N0311]
+note[N0300] motion: `lever` hinge about +y through (0, 0, 0), 0..28° on `carriage`: see W0570
+note[N0300] motion: `hold_pawl` hinge about +y through (-33.89, 0, 20.61), -7..0° on `carriage`: moves freely, hits nothing; nothing stops it at 0°: it swings … [more: --detail N0300]
+note[N0201] hardware: 2x M5x40 hex bolt at `fixed_jaw.bolts`: 40 mm long from under the head; held by a lock nut and washer against `fixed_jaw`, 30 mm from the face it goes in at, 3 mm of the bolt past it
+note[N0201] hardware: M3x14 socket screws into captive nuts in `rack_half0.traps`: the nut's middle is 12.4 mm below the hole's face and the screw passes 0.4 mm beyond it (the same for `rack_half1`)
+note[N0201] hardware: 3x M3x14 socket at `rack_half0.screws`: 14 mm long from under the head; too short to pass through the captive nuts in `rack_half0.traps` (W0685) (the same for `rack_half1`)
+note[N0201] hardware: 1x M6x55 hex bolt at `carriage.axle`: 55 mm long from under the head; held by a lock nut and washer against `carriage`, 4.7 mm from the face it goes in at, 41.1 mm of the bolt past it
+note[N0201] hardware: 1x M4x16 socket at `bar.stop_hole`: 16 mm long from under the head; held by a lock nut against `bar`, 5 mm from the face it goes in at, 6 mm of the bolt past it
+note[N0201] hardware: 1x M3x12 pan at `carriage.hold_tap`: length not checked (`carriage.hold_tap` is the hole it threads into; put `at` on the clearance hole it goes in through, if one is modelled)
+note[N0202] bill of materials: make bar (79.5 g Aluminium 6061-T6, 29.4 cm³), rack_half0 (43.6 g PETG, 34.3 cm³), rack_half1 (43.6 g PETG, 34.3 cm³), fixed_jaw … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `fixed_jaw`: 4 (2 along y [x -107.8, y -14..12, z 73] [x -107.8, y -14..12, z 65]; 2 slanted [x … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `carriage`: 11 (9 along y within [x -42..44.5, y -14.3..13.8, z -49.1..73]; 2 slanted [x … [more: --detail N0111]
+note[N0110] gaps between parts: `bar` touches `rack_half0` over x -106.8..18.8, y -2.5..2.5, z 18; `bar` touches `rack_half1` over x 18.9..144.5, y -2.5..2.5, … [more: --detail N0110]
+note[N0650] gears: `rotor.pinion` spur gear 12 teeth, module 2, pressure 20 deg: pitch d 24, tip d 28, root d 19, base d 22.55; under 18 teeth the cutter would … [more: --detail N0650]
+note[N0604] print: `rack_half0` lies on its +z side (`print: +z`): 125.6 x 20 x 21 mm, 1858.3 mm² on the bed; needs no support; bridges `seat.floor` 5.2 mm, … [more: --detail N0604]
+note[N0604] print: `fixed_jaw` lies on its +y side (`print: +y`): 35 x 80 x 30 mm, 2060.3 mm² on the bed; needs support under 1 face (565.9 mm²): … [more: --detail N0604]
+note[N0604] print: `carriage` lies on its +y side (`print: +y`): 87.9 x 202 x 39.9 mm, 8870.8 mm² on the bed; needs support under 4 faces (2248 mm²): … [more: --detail N0604]
+note[N0604] print: `rotor` lies on its -y side (`print: -y`): 29 x 28.9 x 26.1 mm, 657.5 mm² on the bed; needs no support
+note[N0604] print: `hold_pawl` lies on its +y side (`print: +y`): 48.9 x 20.1 x 18 mm, 361 mm² on the bed; needs no support
+note[N0604] print: `lever` lies on its -y side (`print: -y`): 73.2 x 114.8 x 34.5 mm, 2688.2 mm² on the bed; needs support under 1 face (84.6 mm²): … [more: --detail N0604]
+note[N0604] print: `drive_pawl` lies on its +y side (`print: +y`): 31.4 x 16.2 x 9 mm, 264.1 mm² on the bed; needs no support
+note[N0604] print: `pad1` lies on its +y side (`print: +y`): 13.9 x 38 x 30 mm, 250.2 mm² on the bed; needs support under 1 face (39.2 mm²): `key.bottom` a … [more: --detail N0604]
+note[N0604] print: `pad2` lies on its +y side (`print: +y`): 13.9 x 38 x 30 mm, 250.2 mm² on the bed; needs support under 1 face (39.2 mm²): `key.bottom` a … [more: --detail N0604]
+note[N0602] material: `rack_half0` PETG 43.6 g solid, about 43.6 g printed, 14.28 m of filament; `rack_half1` PETG 43.6 g solid, about 43.6 g printed, 14.28 m … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `fixed_jaw`, `carriage`, `rotor`, `hold_pawl`, … [more: --detail N0603]
+note[N0760] making: `bar`, machined, of Aluminium 6061-T6: held 2 ways up, cut from -y, +y; a cutter reaches every face, no sharp inside corners, 9 holes a drill makes, walls 0.8 mm or more
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `one_way(hold_pawl, rotor, free: +y)`; each says which tier answered it
+note[N0703] balance: `lever` with `drive_pawl` (64.005 g) turns about the y axis through (0, 0, 0): centre of mass (33.1, -17.6, -57.7) at 66.5 mm from the … [more: --detail N0703]
+note[N0703] balance: `rotor` (16.307 g) runs true: its centre of mass is on its axis, inertia 1433 g·mm² about it
+note[N0703] balance: `drive_pawl` (2.9 g) turns about the y axis through (30.1, 0, -29.6): centre of mass (23.5, -20.5, -30.5) at 6.6 mm from the axis, inertia … [more: --detail N0703]
+note[N0703] balance: `hold_pawl` (4.894 g) turns about the y axis through (-33.9, 0, 20.6): centre of mass (-39, -22.1, 21.6) at 5.2 mm from the axis, inertia … [more: --detail N0703]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+problems
+error[E0341] rotor.wheel: the outline crosses itself: the segment from point 1 meets the one from point 3
+  --> design.weave:111:11
+   |  wheel = polygon(for k in 0..clicks - 1, j in 1..3: pol([rt - 1.5, rt, rt][j], ah + k * step + [-0.3, 0, -0.8][4 - j - (if j == 1 then 2 else 0)]), h: 8) at {x: 0, y: -16, z: 0} along -y
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: for these values one side runs across another: move the points so the outline goes round once without crossing (work each point out from the params in order round the outline, so a long side cannot pass a short one)
+   = downstream: skipped `rotor.bore`; everything else was built, so fixing this line is the whole fix for them
+error[E0520] lever.soft: a chamfer of 1.2 mm does not fit on the edge between grip.bottom and grip.round(1): the edge turns round a corner of radius 1 mm, tighter than the chamfer
+  --> design.weave:131:3
+   |  soft = chamfer [grip.top.edges, grip.bottom.edges] 1.2
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest chamfer that fits there is just under 1 mm (round the corner more first, or use a smaller chamfer)
+   = kernel: chamfer, blend-size (too-tight): grip.bottom (plane), grip.round(1) (cylinder), edge 30 (circle); size 1.2; radius 1; largest 1
+warning[W0755] 3 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `rack_half0` (0.1 mm from `bar`), `rack_half1` (0.1 mm from `bar`), `drive_pawl` (0.09 mm from `lever`)
+  --> design.weave:72:8

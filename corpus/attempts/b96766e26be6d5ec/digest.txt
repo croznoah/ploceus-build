@@ -1,0 +1,90 @@
+hummingbird: Hummingbird hovering at a trumpet flower: a life-size desk ornament, about 12 cm tall
+built in 7401 ms, 6 parts, 2 errors, 8 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 base.seat, E0520 flower.socket, W0599, W0755 stand, W0520 stand, W0530 body_l and 2 more (each with its fix under `problems` at the end)
+
+part stand (PLA, printed): 79.209 x 4.25 x 77.03 mm (x -5.209..74, y -2.8..1.45, z 3..80.03), 4,257 mm³, 43 faces
+  (8 features built; --detail stand lists them)
+
+part base (PLA, printed): 78.403 x 58.317 x 10 mm (x -25.202..53.202, y -29.158..29.158, z 0..10), 31,343.8 mm³, 3 faces
+  seat   fit(stand, 0.3)                                   FAILED (see problems)
+  (1 more feature built; --detail base lists them)
+
+part flower (PLA, printed): 37.269 x 28.271 x 28.667 mm (x 21.341..58.61, y -15.4..12.871, z 72.654..101.321), 2,086.2 mm³, 10 faces
+  socket  fit(stand, 0.3)                                   FAILED (see problems)
+  (2 more features built; --detail flower lists them)
+
+part wing_l (PLA, printed): 31.484 x 38 x 41.984 mm (x -31.518..-0.035, y 2.266..40.266, z 75.898..117.883), 1,088.9 mm³, 13 faces
+  vane_  polygon 28 points (17 smooth) h1.4 at … along … spin 90 + sweep_back        +1,088.9 mm³  [x -31.52..-0.03, y 2.27..40.27, z 75.9..117.88]
+
+part wing_r (PLA, printed): 31.484 x 38 x 41.984 mm (x -31.518..-0.035, y -40.266..-2.266, z 75.898..117.883), 1,088.9 mm³, 13 faces
+  vane_  polygon 28 points (17 smooth) h1.4 at … along … spin 90 - sweep_back        +1,088.9 mm³  [x -31.52..-0.03, y -40.27..-2.27, z 75.9..117.88]
+
+part body_l (PLA, printed): 77.722 x 15.67 x 67.529 mm (x -36.418..41.304, y 0..15.67, z 30.727..98.256), 8,158.5 mm³, 135 faces, 2 SEPARATE SOLIDS (not joined)
+  (6 more features built; --detail body_l lists them)
+
+problems
+error[E0520] base.seat: could not offset the faces: the faces at the corner (57.432, -0.55, 28.811) no longer meet once moved
+  --> design.weave:47:3
+   |  seat  = cut fit(stand, glue_gap)
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: shell the main shape first and add ribs, bosses and other small outside details after the shell; the walls must also be thinner than half the narrowest part
+error[E0520] flower.socket: could not offset the faces: the faces at the corner (57.432, -0.55, 28.811) no longer meet once moved
+  --> design.weave:53:3
+   |  socket = cut fit(stand, glue_gap)
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: shell the main shape first and add ribs, bosses and other small outside details after the shell; the walls must also be thinner than half the narrowest part
+warning[W0599] the requirements ask for a look ("Hummingbird hovering at a trumpet flower: a life-size desk ornament, about 12 cm": "ornament"), but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:1:1
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {`)
+warning[W0755] 3 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.18 mm (elephant foot) and binds: `stand` (0.01 mm from `flower`), `wing_l` (0.02 mm from `body_l`), `body_l` (0.04 mm from `stand`)
+  --> design.weave:34:6
+   = fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.18 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: widen the gap to 0.28 mm in `stand`, `wing_l`; `foot = chamfer edges(half.side(-y), body) 0.4` in `body_l`
+   = may only come from `flower.socket` failing: fix that first, then look at this again
+warning[W0520] parts `stand` and `base` overlap: 447.133 mm³ of both, within x 16..32, y -2.8..1.45, z 3..10
+  --> design.weave:45:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `base.seat` failing: fix that first, then look at this again
+warning[W0520] parts `stand` and `flower` overlap: 40.07 mm³ of both, within x 53.849..57.957, y -2.223..1.45, z 75.025..80.03
+  --> design.weave:50:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `flower.socket` failing: fix that first, then look at this again
+warning[W0520] parts `stand` and `body_l` overlap: 51.726 mm³ of both, within x -5.209..-0.838, y 0..1.45, z 52.517..64.039
+  --> design.weave:63:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0530] `body_l` has a wall 0 mm thick between `bib.side` and `plumes.round(2)[19]` near (14.3, 3.5, 85.9) (1 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+  --> design.weave:63:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0751] body_l: `body_l` lying on its -y side needs support under 12.9 mm²: `fan.side(8)` overhangs at 78 deg from upright (50 prints), 4.7 mm² at [x -36..-33, y 0..1.1, z 31.2..34.3]; `fan.side(5)` overhangs at 74 deg from upright (50 prints), 4.6 mm² at [x -35.6..-32.9, y 5..6.2, z 31.7..34.4]; `fan.side(2)` overhangs at 61 deg from upright (50 prints), 3.7 mm² at [x -34.8..-32.2, y 10.6..11.9, z 32.6..35.2]
+  --> design.weave:63:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0514] body_l.plumes: 19 of the 36 copies of `plumes` cut nothing (copy 1 at (4.2, 20, 86.2) going in toward -y; copy 12 at (8.85, 20, 72.7) going in toward -y; copy 16 at (11.95, 20, 78.1) going in toward -y): they are in the air
+  --> design.weave:66:3
+   = fix: check the face and the points: copy 1, 12, 16, 17, 18, 21, 22, 23, 24, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36 starts off the body or goes in the wrong way. Name a face by the way it faces if unsure (`block.facing(+z)`), or move or drop those points
+summarised: the full digest is 13692 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 8 warnings; first error[E0520] base.seat; fix: shell the main shape first and add ribs, bosses and other small outside details after the shell; the walls must also be thinner than half the narrowest part; all of them, with fixes, under `problems` above
+hummingbird: Hummingbird hovering at a trumpet flower: a life-size desk ornament, about 12 cm tall
+built in 5234 ms, 6 parts, 2 errors, 8 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0520] base.seat: could not offset the faces: the faces at the corner (57.432, -0.55, 28.811) no longer meet once moved
+  --> design.weave:47:3
+   |  seat  = cut fit(stand, glue_gap)
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: shell the main shape first and add ribs, bosses and other small outside details after the shell; the walls must also be thinner than half the narrowest part
+error[E0520] flower.socket: could not offset the faces: the faces at the corner (57.432, -0.55, 28.811) no longer meet once moved
+  --> design.weave:53:3
+   |  socket = cut fit(stand, glue_gap)
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: shell the main shape first and add ribs, bosses and other small outside details after the shell; the walls must also be thinner than half the narrowest part
+warning[W0599] the requirements ask for a look ("Hummingbird hovering at a trumpet flower: a life-size desk ornament, about 12 cm": "ornament"), but no `check looks(…)` says what it is, so nothing holds the design to it
+warning[W0755] 3 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.18 mm (elephant foot) and binds: `stand` (0.01 mm from `flower`), `wing_l` (0.02 mm from `body_l`), `body_l` (0.04 mm from `stand`)
+warning[W0520] parts `stand` and `base` overlap: 447.133 mm³ of both, within x 16..32, y -2.8..1.45, z 3..10
+warning[W0520] parts `stand` and `flower` overlap: 40.07 mm³ of both, within x 53.849..57.957, y -2.223..1.45, z 75.025..80.03
+warning[W0520] parts `stand` and `body_l` overlap: 51.726 mm³ of both, within x -5.209..-0.838, y 0..1.45, z 52.517..64.039
+warning[W0530] `body_l` has a wall 0 mm thick between `bib.side` and `plumes.round(2)[19]` near (14.3, 3.5, 85.9) (1 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+warning[W0751] body_l: `body_l` lying on its -y side needs support under 12.9 mm²: `fan.side(8)` overhangs at 78 deg from upright (50 prints), 4.7 mm² at [x -36..-33, y 0..1.1, z 31.2..34.3]; `fan.side(5)` overhangs at 74 deg from upright (50 prints), 4.6 mm² at [x -35.6..-32.9, y 5..6.2, z 31.7..34.4]; `fan.side(2)` overhangs at 61 deg from upright (50 prints), 3.7 mm² at [x -34.8..-32.2, y 10.6..11.9, z 32.6..35.2]
+warning[W0514] body_l.plumes: 19 of the 36 copies of `plumes` cut nothing (copy 1 at (4.2, 20, 86.2) going in toward -y; copy 12 at (8.85, 20, 72.7) going in toward -y; copy 16 at (11.95, 20, 78.1) going in toward -y): they are in the air
+Form (advisory) stand: 4.3 cm³ solid, 16.4% of axis-aligned box, volume centroid 41% up, largest planar face 1371 mm². Approx. silhouette fill front/right/top 25/93/92%. Outline (the silhouette's shape): front fills 33% of its hull, 1.03 wide per tall, 4 notches (top 46% of the hull, 88% deep; bottom-right 11% of the hull, 38% deep; right 6% of the hull, 26% deep; bottom-left 4% of the hull, 26% deep), 0 holes; right fills 97% of its hull, 0.06 wide per tall, 1 notch (left 3% of the hull, 11% deep), 0 holes; top fills 99% of its hull, 19.50 wide per tall, no notches, 0 holes.
+Form (advisory) body_l: 8.2 cm³ solid, 9.9% of axis-aligned box, volume centroid 57% up, largest planar face 1233 mm². Approx. silhouette fill front/right/top 24/62/46%. Outline (the silhouette's shape): front fills 63% of its hull, 1.16 wide per tall, 4 notches (top-right 28% of the hull, 57% deep; bottom-left 4% of the hull, 21% deep; top-right 2% of the hull, 17% deep; bottom-left 2% of the hull, 19% deep), 0 holes; right fills 85% of its hull, 0.23 wide per tall, 2 notches (bottom-right 12% of the hull, 50% deep; top 2% of the hull, 20% deep), 0 holes; top fills 79% of its hull, 5.03 wide per tall, 3 notches (top-left 10% of the hull, 34% deep; bottom-right 8% of the hull, 35% deep; top-right 1% of the hull, 13% deep), 0 holes.
+Form (advisory) base: 31.3 cm³ solid, 68.6% of axis-aligned box, volume centroid 47% up, largest planar face 3138 mm². Approx. silhouette fill front/right/top 94/92/78%. Outline (the silhouette's shape): front fills 99% of its hull, 7.80 wide per tall, no notches, 0 holes; right fills 99% of its hull, 5.78 wide per tall, no notches, 0 holes; top fills 99% of its hull, 1.34 wide per tall, no notches, 0 holes.
+wrote a.png (2 views, drawn on the CPU in 112 ms)

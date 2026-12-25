@@ -97,8 +97,12 @@ fn flat_parts_are_cut_straight_through() {
     let m = build("part p material plywood made: cut {\n  s = box(80, 60, h: 6)\n  h = cut hole(d: 10) on s.top through\n}\ncheck makeable(p)\n");
     assert_eq!(codes(&m), [""; 0], "{:?}", m.diags);
     assert_eq!(m.checks[0].pass, Some(true));
-    let m = build("part p material plywood made: cut {\n  s = box(80, 60, h: 6)\n  h = cut hole(d: 10, depth: 3) on s.top\n  k = cut hole(d: 2) on s.top at {x: 20, y: 0} through\n}\n");
-    assert_eq!(codes(&m), ["W0768", "W0769"]);
+    let holes = |of: &str| build(&format!("part p material {of} made: cut {{\n  s = box(80, 60, h: 6)\n  h = cut hole(d: 10, depth: 3) on s.top\n  k = cut hole(d: 2) on s.top at {{x: 20, y: 0}} through\n}}\n"));
+    assert_eq!(codes(&holes("steel")), ["W0768", "W0769"]);
+    // In wood they are the drill's work, and the note says which.
+    let m = holes("plywood");
+    assert_eq!(codes(&m), [""; 0], "{:?}", m.diags);
+    assert!(m.notes.iter().any(|n| n.text.contains("then drilled: `h`")), "{:?}", m.notes.iter().map(|n| &n.text).collect::<Vec<_>>());
 }
 
 #[test]

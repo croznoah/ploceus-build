@@ -1,0 +1,170 @@
+ploceus: fine FEA of `plate` in case main gave no result (7.6 s)
+ploceus: fine FEA of `plate` in case main gave no result (7.6 s)
+ploceus: fine FEA of `plate` in case main gave no result (7.5 s)
+manometer: U-tube manometer holder for 6 mm OD tubing, wall mounted, -100 to 100 mm on both legs
+built in 8143 ms, 3 parts, 6 errors, 5 warnings; 4 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0201 minor, E0201 tens, E0201 major, E0201 num, E0513 scale.num, E0513 scale.unit and 5 more (each with its fix under `problems` at the end)
+
+part tube (reference, PVC): 66 x 6 x 264 mm (x -33..33, y -8..-2, z 6..270), 8,737.7 mm³, 4 faces, 1 hole or loop through
+  (2 features built; --detail tube lists them)
+
+part plate (PETG, printed): 152 x 8.2 x 250 mm (x -76..76, y -8.2..0, z 0..250), 183,215 mm³, 131 faces, 2 holes or loops through
+  (11 features built; --detail plate lists them)
+
+part scale (PETG, printed): 92 x 0.6 x 201.2 mm (x -46..46, y -5.6..-5, z 42.4..243.6), 736.3 mm³, 1218 faces, 203 SEPARATE SOLIDS (not joined)
+  num        text "-100" size 8 bold h0.6                      FAILED (see problems)
+  num        text "-80" size 8 bold h0.6                       FAILED (see problems)
+  num        text "-60" size 8 bold h0.6                       FAILED (see problems)
+  num        text "-40" size 8 bold h0.6                       FAILED (see problems)
+  num        text "-20" size 8 bold h0.6                       FAILED (see problems)
+  num        text "0" size 8 bold h0.6                         FAILED (see problems)
+  num        text "20" size 8 bold h0.6                        FAILED (see problems)
+  num        text "40" size 8 bold h0.6                        FAILED (see problems)
+  num        text "60" size 8 bold h0.6                        FAILED (see problems)
+  num        text "80" size 8 bold h0.6                        FAILED (see problems)
+  num        text "100" size 8 bold h0.6                       FAILED (see problems)
+  num        text "-100" size 8 bold h0.6                      FAILED (see problems)
+  num        text "-80" size 8 bold h0.6                       FAILED (see problems)
+  num        text "-60" size 8 bold h0.6                       FAILED (see problems)
+  num        text "-40" size 8 bold h0.6                       FAILED (see problems)
+  num        text "-20" size 8 bold h0.6                       FAILED (see problems)
+  num        text "0" size 8 bold h0.6                         FAILED (see problems)
+  num        text "20" size 8 bold h0.6                        FAILED (see problems)
+  num        text "40" size 8 bold h0.6                        FAILED (see problems)
+  num        text "60" size 8 bold h0.6                        FAILED (see problems)
+  num        text "80" size 8 bold h0.6                        FAILED (see problems)
+  num        text "100" size 8 bold h0.6                       FAILED (see problems)
+  unit       text "mm" size 8 bold h0.6                        FAILED (see problems)
+  (7 more features built; --detail scale lists them)
+
+checks
+  skip  safety_factor(plate) >= 2  (it is held in part by something that only pushes (`rests`); and FEA did not run: FEA of `plate` did not finish within its budget (4.9 s, stopped recovering the stresses; it had 49.2 s of processor time in 7.6 s, 1.6 s of it waiting for a core, the machine's load 4 on 8 cores: the machine was not busy: the run is too large for this budget); a run that cannot finish gives no figure rather than a different one; a command here may use 90 s of processor time, all threads together, and a longer run would have ended the build: put `fine: true` on one check at a time (what is solved is kept for the next build), or ask it of a slice of the part)  [C0303]
+  skip  deflection(plate) <= 1 mm  (it is held in part by something that only pushes (`rests`); and FEA did not run: FEA of `plate` did not finish within its budget (4.9 s, stopped recovering the stresses; it had 49.2 s of processor time in 7.6 s, 1.6 s of it waiting for a core, the machine's load 4 on 8 cores: the machine was not busy: the run is too large for this budget); a run that cannot finish gives no figure rather than a different one; a command here may use 90 s of processor time, all threads together, and a longer run would have ended the build: put `fine: true` on one check at a time (what is solved is kept for the next build), or ask it of a slice of the part)  [C0301]
+  pass  single_solid(plate)  [C0101]
+  pass  min_wall(plate) >= 1.3  (min_wall(plate) is 1.901 mm, between `base.side(+y)` and `channel.side` near (-20.3, -1, 17))  [C0201]
+  pass  fits_bed(plate)  (on the 256 x 256 x 256 mm printer bed)  [C0102]
+  pass  height(plate) == 250  (height(plate) is 250 mm)  [C0206]
+note[N0201] hardware: 1x 4x30 wood screw at `plate.screw_top`
+note[N0202] bill of materials: make plate (232.7 g PETG, 183.2 cm³), scale (0.9 g PETG, 0.7 cm³); buy 4x30 wood screw (pan head, into a wall plug); not made here (reference) tube
+note[N0111] sharp outside edges running into the rounds on `plate`: 9 (5 along x within [x -71..71, y -5..0, z 0..250]; 4 along z [x 76, y -5, z 5..245] [x … [more: --detail N0111]
+note[N0110] gaps between parts: `tube` to `plate` 0.07 mm at the closest, near (-33, -5, 38.8); `tube` to `scale` 0.99 mm at the closest, near (26.5, -5, 142.4)
+note[N0604] print: `plate` lies on its +y side (`print: +y`): 152 x 250 x 8.2 mm, 37912.5 mm² on the bed; needs no support; the load paths from … [more: --detail N0604]
+note[N0604] print: `scale` lies on its +y side (`print: +y`): 92 x 201.2 x 0.6 mm, 1227.2 mm² on the bed; needs no support
+note[N0602] material: `plate` PETG 232.7 g solid, about 232.7 g printed, 76.17 m of filament; `scale` PETG 0.9 g solid, about 0.9 g printed, 0.31 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 256 x 256 x 256 mm bed, each in its print pose (plate 1: `plate`; plate 2: `scale`); export writes one 3MF per plate
+note[N0600] structural: `plate` case main: held in part by something that only pushes (`rests`), so no fast answer; FEA runs when a check reads it (`check … [more: --detail N0600]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 256 x 256 x 256 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 3 supports; the loads add up to 30 N toward -y
+    force 30 N over plate.clips_l.side(-y) (179.2 mm², 1 face) toward -y on `plate`
+    fixed plate.screw_top on `plate` (70.7 mm², 1 face, facing several ways)
+    fixed plate.screw_low on `plate` (145.7 mm², 4 faces, facing several ways)
+    rests on plate.base.side(+y) on `plate` (37,913 mm², 1 face, facing +y)
+
+problems
+error[E0201] feature `minor` is defined twice in this part
+  --> design.weave:50:5
+   |  minor = add box(x: 5.5, y: mark_h, z: 0.8) at [for d in -10..9, j in 1..4: {x: s * (half + tick0 + 2.75), y: front - mark_h / 2, z: zero + 10 * d + 2 * j - 0.4}]
+   |  ^^^^^
+   = fix: rename one
+error[E0201] feature `tens` is defined twice in this part
+  --> design.weave:51:5
+   |  tens  = add box(x: 9, y: mark_h, z: 0.8) at [for d in -5..4: {x: s * (half + tick0 + 4.5), y: front - mark_h / 2, z: zero + 20 * d + 10 - 0.4}]
+   |  ^^^^
+   = fix: rename one
+error[E0201] feature `major` is defined twice in this part
+  --> design.weave:52:5
+   |  major = add box(x: 12, y: mark_h, z: 1.2) at [for d in -5..5: {x: s * (half + tick0 + 6), y: front - mark_h / 2, z: zero + 20 * d - 0.6}]
+   |  ^^^^^
+   = fix: rename one
+error[E0201] feature `num` is defined twice in this part
+  --> design.weave:54:7
+   |  num = add text("{k * 20}", size: digit, h: mark_h, bold: true) on plate.base.side(-y) at {x: s * (half + 30.5), z: zero + k * 20}
+   |  ^^^
+   = fix: rename one
+error[E0513] scale.num: `base` belongs to part `plate`
+  --> design.weave:54:73
+   |  num = add text("{k * 20}", size: digit, h: mark_h, bold: true) on plate.base.side(-y) at {x: s * (half + 30.5), z: zero + k * 20}
+   |                                                                    ^^^^^^^^^^^^^^^^^^^
+   = fix: only a part's first feature can stand on another part's face (its body then starts there); place this one on a face of `scale`
+error[E0513] scale.unit: `base` belongs to part `plate`
+  --> design.weave:57:64
+   |  unit = add text("mm", size: digit, h: mark_h, bold: true) on plate.base.side(-y) at {x: 0, z: zero + 12}
+   |                                                               ^^^^^^^^^^^^^^^^^^^
+   = fix: only a part's first feature can stand on another part's face (its body then starts there); place this one on a face of `scale`
+   = may only come from `scale.num` failing: fix that first, then look at this again
+warning[W0520] parts `plate` and `scale` overlap: 19.968 mm³ of both, within x -35.3..35.3, y -5.6..-5, z 49..237
+  --> design.weave:47:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {` (not tried in time, so build it to check)
+   = may only come from `scale.num` failing: fix that first, then look at this again
+warning[W0530] `scale` has a wall 0.6 mm thick between `zero_line.side(-y)` and `zero_line.side(+y)` near (8.7, -5.3, 142.8) (125 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+  --> design.weave:47:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+   = may only come from `scale.num` failing: fix that first, then look at this again
+warning[W0526] scale.minor: `minor` stops 1.2 mm short of `tens` near (-34, -5.6, 132), 1 mm short of `major` near (-39.5, -5.6, 84.1) without touching it
+  --> design.weave:50:5
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+   = may only come from `scale.num` failing: fix that first, then look at this again
+warning[W0526] scale.tens: `tens` stops 1.2 mm short of `minor` near (-34, -5.6, 134) without touching it
+  --> design.weave:51:5
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+   = may only come from `scale.num` failing: fix that first, then look at this again
+warning[W0526] scale.major: `major` stops 1 mm short of `minor` near (-34, -5.6, 84.1) without touching it
+  --> design.weave:52:5
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+   = may only come from `scale.num` failing: fix that first, then look at this again
+summarised: the full digest is 15484 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 6 errors, 5 warnings; 4 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0201] minor; fix: rename one; all of them, with fixes, under `problems` above
+ploceus: fine FEA of `plate` in case main took 7.2 s (29,611 tetrahedra)
+ploceus: fine FEA of `plate` in case main took 7.1 s (29,611 tetrahedra)
+manometer: U-tube manometer holder for 6 mm OD tubing, wall mounted, -100 to 100 mm on both legs
+built in 7669 ms, 3 parts, 6 errors, 5 warnings; 6 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0201] feature `minor` is defined twice in this part
+  --> design.weave:50:5
+   |  minor = add box(x: 5.5, y: mark_h, z: 0.8) at [for d in -10..9, j in 1..4: {x: s * (half + tick0 + 2.75), y: front - mark_h / 2, z: zero + 10 * d + 2 * j - 0.4}]
+   |  ^^^^^
+   = fix: rename one
+error[E0201] feature `tens` is defined twice in this part
+  --> design.weave:51:5
+   |  tens  = add box(x: 9, y: mark_h, z: 0.8) at [for d in -5..4: {x: s * (half + tick0 + 4.5), y: front - mark_h / 2, z: zero + 20 * d + 10 - 0.4}]
+   |  ^^^^
+   = fix: rename one
+error[E0201] feature `major` is defined twice in this part
+  --> design.weave:52:5
+   |  major = add box(x: 12, y: mark_h, z: 1.2) at [for d in -5..5: {x: s * (half + tick0 + 6), y: front - mark_h / 2, z: zero + 20 * d - 0.6}]
+   |  ^^^^^
+   = fix: rename one
+error[E0201] feature `num` is defined twice in this part
+  --> design.weave:54:7
+   |  num = add text("{k * 20}", size: digit, h: mark_h, bold: true) on plate.base.side(-y) at {x: s * (half + 30.5), z: zero + k * 20}
+   |  ^^^
+   = fix: rename one
+error[E0513] scale.num: `base` belongs to part `plate`
+  --> design.weave:54:73
+   |  num = add text("{k * 20}", size: digit, h: mark_h, bold: true) on plate.base.side(-y) at {x: s * (half + 30.5), z: zero + k * 20}
+   |                                                                    ^^^^^^^^^^^^^^^^^^^
+   = fix: only a part's first feature can stand on another part's face (its body then starts there); place this one on a face of `scale`
+error[E0513] scale.unit: `base` belongs to part `plate`
+  --> design.weave:57:64
+   |  unit = add text("mm", size: digit, h: mark_h, bold: true) on plate.base.side(-y) at {x: 0, z: zero + 12}
+   |                                                               ^^^^^^^^^^^^^^^^^^^
+   = fix: only a part's first feature can stand on another part's face (its body then starts there); place this one on a face of `scale`
+   = may only come from `scale.num` failing: fix that first, then look at this again
+warning[W0520] parts `plate` and `scale` overlap: 19.968 mm³ of both, within x -35.3..35.3, y -5.6..-5, z 49..237
+warning[W0530] `scale` has a wall 0.6 mm thick between `zero_line.side(-y)` and `zero_line.side(+y)` near (8.7, -5.3, 142.8) (125 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+warning[W0526] scale.minor: `minor` stops 1.2 mm short of `tens` near (-34, -5.6, 132), 1 mm short of `major` near (-39.5, -5.6, 84.1) without touching it
+warning[W0526] scale.tens: `tens` stops 1.2 mm short of `minor` near (-34, -5.6, 134) without touching it
+warning[W0526] scale.major: `major` stops 1 mm short of `minor` near (-34, -5.6, 84.1) without touching it
+wrote a.png (1 view, drawn on the CPU in 173 ms)
+wrote b.png (1 view, drawn on the CPU in 199 ms)
+
+Screws and bolts
+  Screw for plastic, pan head        2 … 10 (12 sizes)                    e.g. 4x12 plastic screw
+  Tapping screw, pan head            2.2 … 6.3 (8 sizes)                  e.g. 4.2x13 tapping screw
+
+Screws and bolts
+  Tapping screw, pan head            2.2 … 6.3 (8 sizes)                  e.g. 2.2x13 tapping screw
+  Screw for plastic, pan head        2 … 10 (12 sizes)                    e.g. 2x12 plastic screw

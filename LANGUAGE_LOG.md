@@ -111,6 +111,8 @@ Status: **done** = built, tried and working · **planned** = not written yet
 | `tilt` of 0 or less (round 16) | `tilt lean toward +x` with `param lean = 0 in -20..20` | A lean that can be none, or the other way, was an error | done |
 | A count worked out from the sizes (round 18) | `let n = floor((length - 10) / 8)`, then `for i in 1..n {` | Only a number written out worked; so the number of ribs could not follow the length | done |
 | Your own function in a text (round 18) | `cut text("{force(60)} N", …)` | "unknown function"; it had to be a `let` first | done |
+| Sums of measures in a check (round 20) | `check top(lid) - top(box) <= 0.5`, `check height(a) + height(b) <= 120`, `check volume(tray) >= 2 * volume(cup)` | Only one measure could be asked for at a time; the line was skipped, not refused. Works with `top`, `bottom`, `width`, `depth`, `height`, `gap`, `clearance`, `min_wall`, `volume` and `mass` | done |
+| The same `let` name in two loops (round 20) | `for i in 1..3 { let n = … }` twice, each with its own `n` | "`n` is defined twice", though each belongs to its own loop | done |
 
 ## Existing lines that now mean something else
 
@@ -200,6 +202,13 @@ Before that:
 - **`made: cut` boards and wood drawn at a slant** are as stiff as drawn level (round 19): the plies and the grain follow the board. They read weaker before.
 - **`check assembly_order()` lets a lid go on past its `snap_hook`s** (round 19) and names them; it said the lid could not be put on.
 - **Rivets on a `hardware` line** are held against the thickness they go through (round 19), and drawn set.
+- **`load 20 N on part.hole` or on a whole rib** has to say `toward` which way (round 20). The walls cancel, and the push went whichever way was left over: a rail was pushed sideways where down was meant.
+- **Wood screws on a `hardware` line hold** (round 20): boards screwed together no longer "come loose", the joined strength check judges each screw by its thread and head in that wood, and one too short, too long or crossing another is a warning.
+- **An argument a check does not have** is an error (round 20): `makeable(a, foo: 3)` passed as if it were not there.
+- **A part that a part it drives carries** (a lever on the carriage it moves) rides along (round 20); it was said to run into the whole carriage.
+- **A screw turning in its own tapped hole** is no collision, still or in motion (round 20).
+- **A cut that parts a part in two** is a warning (W0511, round 20).
+- **The parts list** counts catalogue parts that are drawn but on no `hardware` line (round 20).
 
 ## Planned
 

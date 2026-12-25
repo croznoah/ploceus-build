@@ -134,10 +134,35 @@ pub(crate) fn parts(t: &mut [Token]) {
     }
 }
 
+/// `let` names written more than once in a file with loops, and which loop starts where: two
+/// loops may each have an `n` of their own.
+#[derive(Debug, Default)]
+pub(crate) struct Again {
+    names: HashSet<String>,
+    loops: HashMap<usize, usize>,
+}
+
+pub(crate) fn again(t: &[Token], opens: impl Fn(usize) -> bool) -> Again {
+    let mut times: HashMap<String, usize> = HashMap::new();
+    for (n, _) in lets(t, 0, t.len()) {
+        *times.entry(written(&n).to_string()).or_default() += 1;
+    }
+    times.retain(|_, n| *n > 1);
+    if times.is_empty() {
+        return Again::default();
+    }
+    let loops = (0..t.len()).filter(|&k| opens(k)).enumerate().map(|(nth, k)| (t[k].span.start as usize, nth)).collect();
+    Again { names: times.into_keys().collect(), loops }
+}
+
 /// One pass of a `for` round lines: its `let`s are its own.
-pub(crate) fn pass(t: &mut [Token], n: i64) {
+pub(crate) fn pass(t: &mut [Token], n: i64, at: crate::Span, again: &Again) {
     let own: HashSet<String> = lets(t, 0, t.len()).into_iter().map(|x| x.0).collect();
     if !own.is_empty() {
+        let n = match again.loops.get(&(at.start as usize)) {
+            Some(nth) if own.iter().any(|w| again.names.contains(written(w))) => format!("{n}_for{nth}"),
+            _ => n.to_string(),
+        };
         let end = t.len();
         // (A pass of the loop round this one has marked it already: `wˑ1` is `wˑ1_2` here.)
         for tok in t.iter_mut().take(end) {
@@ -149,6 +174,6 @@ pub(crate) fn pass(t: &mut [Token], n: i64) {
             }
         }
         let bare: HashSet<String> = own.into_iter().filter(|w| !w.contains(MARK)).collect();
-        give(t, 0, end, &bare, &n.to_string());
+        give(t, 0, end, &bare, &n);
     }
 }

@@ -1,0 +1,106 @@
+[
+ {
+  "id": "v01-toothpaste-squeezer",
+  "kind": "easy",
+  "steps": [
+   "a thing to squeeze the last bit out of a toothpaste tube"
+  ]
+ },
+ {
+  "id": "v02-chair-glide",
+  "kind": "easy",
+  "steps": [
+   "Replacement end cap for the 22 mm round steel tube legs of my garden chairs, wall of the tube is 1.5 mm. They keep digging into the lawn so make the foot wider. TPU."
+  ]
+ },
+ {
+  "id": "v03-battery-spacer",
+  "kind": "easy",
+  "steps": [
+   "AA to C size battery adapter, need 4"
+  ]
+ },
+ {
+  "id": "v04-paper-towel-edits",
+  "kind": "medium",
+  "steps": [
+   "Paper towel holder for under a kitchen cabinet, roll is 280 mm long, 120 mm across, core 40 mm.",
+   "I need to be able to change the roll with one hand.",
+   "It wobbles in my head: can you check it survives someone yanking the paper with 40 N?",
+   "Make it 6 mm clear of the wall behind, and give me the shopping list."
+  ]
+ },
+ {
+  "id": "v05-ratchet-clamp",
+  "kind": "hard",
+  "steps": [
+   "Bar clamp for gluing, printed in PETG around a 20x5 mm aluminium flat bar 300 mm long. A lever ratchets the moving jaw closed a few mm per squeeze by turning a small toothed wheel that rolls on a rack, and a thumb release lets it slide back. It must not creep open under 150 N."
+  ]
+ },
+ {
+  "id": "v06-planter-ladder",
+  "kind": "medium",
+  "steps": [
+   "A leaning plant ladder in 18 mm pine for my balcony: three shelves, 600 wide, it leans against the wall at about 70 degrees, each shelf holds 8 kg. I have a circular saw and a drill. Shelves must be level."
+  ]
+ },
+ {
+  "id": "v07-hummingbird",
+  "kind": "medium",
+  "steps": [
+   "Hummingbird hovering at a flower as a small desk ornament, printable without it looking like a blob, around 12 cm tall"
+  ]
+ },
+ {
+  "id": "v08-sheet-toolbox",
+  "kind": "hard",
+  "steps": [
+   "Small steel tool tray with a handle, 350 x 180 x 90 mm, folded from 1 mm galvanised sheet and riveted together with 4 mm blind rivets, carrying 12 kg. I want flat patterns I can send to a laser shop."
+  ]
+ },
+ {
+  "id": "v09-poe-box",
+  "kind": "hard",
+  "steps": [
+   "Wall box for a Raspberry Pi 4 with a PoE hat, in a loft that gets to 45 C in summer. The Pi and hat burn about 7 W. Snap-on lid, no screws for the lid, ethernet out of the bottom. Will it survive the summer without a fan?"
+  ]
+ },
+ {
+  "id": "v10-syringe-pump",
+  "kind": "hard",
+  "steps": [
+   "Syringe pump for a 20 ml BD syringe (barrel 19.1 mm across, plunger travel 67 mm) driven by a NEMA 17 and an M8 threaded rod, on two 8 mm rods. Smallest dose 0.05 ml. Tell me how many motor steps that is."
+  ]
+ },
+ {
+  "id": "v11-bearing-puller",
+  "kind": "medium",
+  "steps": [
+   "Two jaw puller to get 608 and 6001 bearings off a shaft. Machined from steel, M10 centre screw. Has to pull 3 kN."
+  ]
+ },
+ {
+  "id": "v12-folding-step",
+  "kind": "hard",
+  "steps": [
+   "A folding step stool in 15 mm birch plywood, 230 mm high, folds flat for behind the door, holds a 100 kg person. CNC router with a 6 mm bit."
+  ]
+ },
+ {
+  "id": "v13-manometer",
+  "kind": "medium",
+  "steps": [
+   "U-tube manometer holder: holds 6 mm OD clear tubing in a U, 250 mm tall, with a scale in mm on both sides from -100 to 100, screws to a workshop wall, the numbers have to be readable from 1 m."
+  ]
+ },
+ {
+  "id": "v14-vent-louver-edits",
+  "kind": "hard",
+  "steps": [
+   "A round air vent for a 100 mm duct with louvres I can open and close with one knob, all blades move together.",
+   "The blades should overlap when closed so there is no light gap.",
+   "Add a mosquito mesh frame that clips on behind.",
+   "How hard is it to turn, and can I print everything without support?"
+  ]
+ }
+]

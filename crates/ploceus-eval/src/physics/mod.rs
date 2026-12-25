@@ -644,8 +644,17 @@ pub(crate) fn run(ev: &mut Ev, file: &File, units: &[usize], model: &mut Model) 
                 .collect()
         };
         let asked = of(&|u| u == 0);
-        crate::ahead::physics(ev, snapshot, file, &cx.climates, &asked);
-        let mut answers: Vec<(String, CheckReport)> = asked.iter().map(|(expr, text)| (text.clone(), answer(&cx, expr, text.clone()))).collect();
+        let tell = |(expr, text): &(&Expr, String)| {
+            let r = answer(&cx, expr, text.clone());
+            crate::progress::answered(text, &r);
+            r
+        };
+        // What is measured in a pose takes no solve: told first, so that it is known when a
+        // solve is stopped by a limit.
+        let mut early: Vec<Option<CheckReport>> = asked.iter().map(|a| call_of(a.0).is_some_and(|c| poses::POSED.contains(&c.0)).then(|| tell(a))).collect();
+        let slow: Vec<(&Expr, String)> = asked.iter().zip(&early).filter(|x| x.1.is_none()).map(|x| x.0.clone()).collect();
+        crate::ahead::physics(ev, snapshot, file, &cx.climates, &slow);
+        let mut answers: Vec<(String, CheckReport)> = asked.iter().zip(&mut early).map(|(a, e)| (a.1.clone(), e.take().unwrap_or_else(|| tell(a)))).collect();
         let mut others: Vec<usize> = units.iter().copied().filter(|&u| u != 0).collect();
         others.dedup();
         for u in others {

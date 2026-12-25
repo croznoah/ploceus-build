@@ -1191,3 +1191,32 @@ Open (the ratchet check that was missing in r7, r14, r17, r18 and r19 came right
 and latches as two parts that move; the grip of a gripper from its motor's torque; whether a part passes a hole of a given size; heat through screws (said in
 the note, not solved); rivet heads that touch each other; W0522 for a screw turned by a knob; W0731 for the opening over a hinge's axis; bought and not in the
 catalogue: servo horn, ball-lock pin, USB-C socket, nylon spacer. A digest cut at the length of a tool's answer makes agents build again to see the rest.
+
+## Agent round r20 (agent-r20, Opus 5.6 medium, 2026-12-24): 14/14 pass; wood, loads without a direction and driven carriages were answered wrong
+
+14/14 passed and judged good by eye: mean 311 s, median 244 s, $17.88. Failed builds 28 of 123 (23%) and 17 that ran out of time, four of 14 first builds clean.
+
+Fixed, the wrong answers first:
+- **Wood screws held nothing.** Only holes written `hole(M4 …)` counted as screw holes; `hole(d: 4.5, csk: 9)` with `hardware 4x30 wood screw` on it was a hole.
+  So boards screwed together "come loose" (W0541, and a FAIL of `assembly_safety`). The hardware line says it is one now: the screw is as long as its line says, in the
+  wood it reaches, and is judged by what its thread and head hold there (ETA-11/0190 annex 2, EN 1995-1-1), not by the stress at a point under its head. A
+  frame of 15 boards and 46 screws, which was refused as too big, takes 6 s. W0730 for one too short, too long, or running into a hole that crosses its way.
+- **`load 125 N on rail.pilots` pushed sideways.** Faces that look every way cancel, and what little was left over was taken as the direction (a safety of 0.36 for
+  a rail that holds). Where less than half of the faces' area looks one way, E0642 asks for `toward` and lists the faces. The digest names the faces of a load that takes in several.
+- **A carriage driven by the lever it carries** left the lever behind: W0570 for all of the lever's volume. The driver rides along.
+- **A thread turning in its own tapped hole** was a collision (W0520, W0570), and then "locked together". Its head driven into the part still is one.
+- The parts list left out catalogue parts drawn but on no `hardware` line, and gave a motor the wrong length.
+- A flex estimate that ran out of time was a FAIL while a second way to read it on lay on the other side of the limit. `makeable(a, foo: 3)` passed as if `foo` were not there.
+- `assembly_order` bent the bought board, not the case it snaps into; a set screw that stops short of its shaft held it, one that reaches it did not.
+- A flat pattern joined the bend lines of two tabs across the sheet between them.
+- `made: cut` in wood asked a saw or laser to make countersinks and holes drilled into an end. W0518 for a trimming `intersect` and for a hook set in its own root. W0599 for a `pawl` or a `lever`.
+- A cut that leaves a part in two pieces is a warning (W0511); only its line said so.
+- The strength fix names the hole at whose edge the stress peaks; "deeper" did not help there. W0740 stayed for a part that was solved together with the one asked about.
+- Posed gap checks are answered before the heavy solves, and each is kept as it comes: a folding step was built again and again without getting further.
+- Messages: two loops may each have a `let n`; "made again by each pass"; "a name takes one number"; how many lines a loop makes; E0581, W0530 at 0 mm, W0769 at a point, W0752 for a rod that
+  only passes through a slot, E0520 of a chamfer that spoke of a revolve's axis, `steps` after a slide.
+- Language: checks may add, subtract and compare measures (`check top(a) - top(b) <= 0.01` was skipped). Guides: boards screwed together, the flat pattern's picture, left and right parts in one loop, pockets are `machined`.
+
+Open: a folding or locking sequence as steps checked one after the other (asked for in r15 and r20); a rigid part pushed past a springy one, with the force; the force on a clamp per newton at its
+lever; a rack's teeth by name after `along`; `air_rise` puts all heat inside, also of a heatsink that reaches out (it says so now); strength checks on a variant; the density a bought
+roll or bag is taken at; hinges and their screws in the joined solve.

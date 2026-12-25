@@ -1,0 +1,97 @@
+design tool_tray "Folded and riveted steel tool tray with a carrying handle"
+
+param length = 350 mm in 250..450        // over the rolled rims
+param width  = 180 mm in 140..260        // over the rolled rims
+param height = 90 mm in 60..120          // tray, floor to rim
+param mass   = 12 in 1..15               // kg carried
+param jerk   = 2 in 1..3                 // snatching the tray up: times the still weight
+param hand_room = 60 mm in 45..90        // rim to underside of the grip
+
+let t  = 1 mm                            // sheet
+let ri = 1                               // inside bend radius
+let rm = ri + t/2                        // bend radius to the sheet's middle
+let b  = t + ri                          // wall face to start of bend
+let hem = 3                              // how far the rolled rim stands out
+let hem_leg = 9
+let bx = length/2 - hem                  // outside of the end walls
+let by = width/2 - hem                   // outside of the long walls
+let tab_y = by - t - 0.1                 // outside of the corner tabs, inside the long walls
+let tab = 24
+let tab_x = bx - 12                      // corner rivets
+let tab_z = [18, height/2 - 2, height - 22]
+
+let ux = bx - t                          // outside of the uprights = inside of the end walls
+let gz = height + hand_room              // underside of the grip
+let gw = 32                              // grip
+let gh = 24
+let uy = gw/2 - t - 0.1                  // outside of the upright's flanges, inside the grip
+let uf = 30                              // upright flange
+let rz = gz + gh/2                       // grip rivets
+let post_y = [-6.5, 6.5]
+let post_z = [22, height - 24]
+
+part pan material dx51d made: sheet {
+  floor = box(2*(bx - b), 2*(by - b), h: t)
+  for i, s in [-1, 1] {
+    long[i] = add stroke([s*(by - b), t/2], [s*(by - t/2), t/2], [s*(by - t/2), height - t/2], [s*(by - t/2 + hem), height - t/2], [s*(by - t/2 + hem), height - hem_leg], w: t, r: rm, h: 2*(bx - b)) at {x: -(bx - b), y: 0, z: 0} along +x
+    end[i] = add stroke([s*(bx - b), t/2], [s*(bx - t/2), t/2], [s*(bx - t/2), height - t/2], [s*(bx - t/2 + hem), height - t/2], [s*(bx - t/2 + hem), height - hem_leg], w: t, r: rm, h: 2*(tab_y - b)) at {x: 0, y: -(tab_y - b), z: 0} along +y
+    // right-hand tabs 0.02 further in: on one line, the flat pattern joins both bend lines across the floor
+    let ty = tab_y - (i - 1)*0.02
+    tabs[i] = add stroke([s*(bx - tab), -(ty - t/2)], [s*(bx - t/2), -(ty - t/2)], [s*(bx - t/2), ty - t/2], [s*(bx - tab), ty - t/2], w: t, r: rm, h: height - 18) at {x: 0, y: 0, z: 4}
+  }
+  relief = cut rounded_box(10, 10, h: 5, r: 1.5) at [for x in [-1, 1], y in [-1, 1]: {x: x*(bx - b + 2), y: y*(by - b + 2), z: -1}]   // bend relief, 3 mm into the floor
+  corner_f = cut hole(4x6 blind rivet) at [for x in [-tab_x, tab_x], z in tab_z: {x: x, y: -by, z: z}] along +y through 4
+  corner_b = cut hole(4x6 blind rivet) at [for x in [-tab_x, tab_x], z in tab_z: {x: x, y: by, z: z}] along -y through 4
+  post_l = cut hole(4x6 blind rivet) at [for y in post_y, z in post_z: {x: -bx, y: y, z: z}] along +x through 4
+  post_r = cut hole(4x6 blind rivet) at [for y in post_y, z in post_z: {x: bx, y: y, z: z}] along -x through 4
+  for i in 1..2 {                        // no sharp corners where the rim ends
+    rim_l[i] = fillet edges(long[i].side(end), [long[i].top, long[i].bottom]) 4
+    rim_e[i] = fillet edges(end[i].side(end), [end[i].top, end[i].bottom]) 4
+  }
+}
+
+for i, s in [-1, 1] {
+  part upright[i] material dx51d made: sheet {
+    body = stroke([s*(ux - uf), -(uy - t/2)], [s*(ux - t/2), -(uy - t/2)], [s*(ux - t/2), uy - t/2], [s*(ux - uf), uy - t/2], w: t, r: rm, h: gz + gh - 4 - 5) at {x: 0, y: 0, z: 5}
+    foot = cut hole(4x6 blind rivet) at [for y in post_y, z in post_z: {x: s*bx, y: y, z: z}] along [-s, 0, 0] through 4
+    top_f = cut hole(4x6 blind rivet) at [for x in [ux - 9, ux - 21]: {x: s*x, y: -gw/2, z: rz}] along +y through 4
+    top_b = cut hole(4x6 blind rivet) at [for x in [ux - 9, ux - 21]: {x: s*x, y: gw/2, z: rz}] along -y through 4
+  }
+}
+
+part grip material dx51d made: sheet {   // smooth web underneath, where the fingers pull
+  body = stroke([-7, gz + gh - t/2], [-(gw - t)/2, gz + gh - t/2], [-(gw - t)/2, gz + t/2], [(gw - t)/2, gz + t/2], [(gw - t)/2, gz + gh - t/2], [7, gz + gh - t/2], w: t, r: 2.5, h: 2*ux) at {x: -ux, y: 0, z: 0} along +x
+  open_ends = cut box(uf + 2, gw + 2, h: 4) at [{x: -(ux - uf/2), y: 0, z: gz - 1}, {x: ux - uf/2, y: 0, z: gz - 1}]
+  ears = fillet edges(open_ends, [body.top, body.bottom]) 5
+  riv_f = cut hole(4x6 blind rivet) at [for x in [ux - 9, ux - 21], s in [-1, 1]: {x: s*x, y: -gw/2, z: rz}] along +y through 4
+  riv_b = cut hole(4x6 blind rivet) at [for x in [ux - 9, ux - 21], s in [-1, 1]: {x: s*x, y: gw/2, z: rz}] along -y through 4
+}
+
+hardware 4x6 blind rivet x6 at pan.corner_f "front corners"
+hardware 4x6 blind rivet x6 at pan.corner_b "back corners"
+hardware 4x6 blind rivet x4 at pan.post_l "left upright"
+hardware 4x6 blind rivet x4 at pan.post_r "right upright"
+hardware 4x6 blind rivet x4 at grip.riv_f "grip, front"
+hardware 4x6 blind rivet x4 at grip.riv_b "grip, back"
+
+// Each part on its own, carried by the middle of the grip and snatched up (jerk times the still weight)
+let pull = mass * jerk * 9.81
+fixed grip.body.side(-z) within x -45..45      // the hand
+fixed upright1.foot, upright2.foot             // its rivets in the end wall
+fixed pan.post_l, pan.post_r
+load pull N on pan.floor.top toward -z
+load pull N on grip.riv_f, grip.riv_b toward -z
+load (pull/2) N on upright1.top_f, upright1.top_b toward +z
+
+check makeable(pan, upright1, upright2, grip)
+check single_solid(pan)
+check single_solid(grip)
+check width(pan) == length
+check depth(pan) == width
+check safety_factor(grip) >= 2
+check safety_factor(upright1) >= 2
+// The pan is solved with its corner tabs loose, which is worse than riveted: sag only.
+// Its strength was solved apart, with the tabs joined to the long walls.
+check deflection(pan, ignore: [rim_l, rim_e], fine: true) <= 3 mm
+accept W0526 pan.long2 "corner tabs lie 0.1 mm inside the long walls and are riveted to them"
+accept W0526 pan.tabs1 "corner tabs lie 0.1 mm inside the long walls and are riveted to them"

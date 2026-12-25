@@ -101,6 +101,14 @@ impl Ev {
         if crate::sim::is_sim_check(e) {
             return CheckReport { text, pass: None, detail: "not worked out: the build stopped before it came to the loads".into(), look: None };
         }
+        // A named argument the check does not have: nothing is judged as if it had been read.
+        let called = if let ExprKind::Binary { lhs, .. } = &e.kind { lhs } else { e };
+        if let ExprKind::Call { callee, args } = &called.kind
+            && let ExprKind::Name(n) = &callee.kind
+            && let Some(why) = crate::checks::stray_arg(n, args)
+        {
+            return CheckReport { text, pass: None, detail: why, look: None };
+        }
         // Simulated checks run once every part, load and joint is read (`physics::run`).
         if let Some(r) = crate::physics::defer(&text, e) {
             return r;
@@ -214,6 +222,12 @@ impl Ev {
         {
             let turned = Expr { kind: ExprKind::Binary { op: flip, lhs: rhs.clone(), rhs: lhs.clone() }, span: e.span };
             return CheckReport { text, ..self.check(&turned) };
+        }
+        // Measures added, subtracted or compared with each other: `top(cell) - top(sleeve) >= 1.5`.
+        if let ExprKind::Binary { op, lhs, rhs } = &e.kind
+            && (sums(lhs) || measured(rhs))
+        {
+            return self.check_sum(text, *op, lhs, rhs, e.span);
         }
         // A measure compared with a value: `min_wall(box) >= 1.6`, `volume(mug.cavity) >= 350 ml`.
         if let ExprKind::Binary { op, lhs, rhs } = &e.kind
@@ -349,6 +363,74 @@ impl Ev {
             }
             Err(Fail::Cascade(f)) => CheckReport { text, pass: None, detail: format!("depends on `{f}`, which failed"), look: None },
         }
+    }
+
+    /// A check that works with several measures, each put in as the number it came to.
+    fn check_sum(&self, text: String, op: BinOp, lhs: &Expr, rhs: &Expr, span: Span) -> CheckReport {
+        let mut each: Vec<String> = Vec::new();
+        let mut side = |e: &Expr| -> Result<Value, String> {
+            let e = self.with_measures(e, &mut each)?;
+            self.eval(&e, None, false).map_err(|f| match f {
+                Fail::D(d) => d.message,
+                Fail::Cascade(f) => format!("depends on `{f}`, which failed"),
+            })
+        };
+        let (l, r) = match side(lhs).and_then(|l| side(rhs).map(|r| (l, r))) {
+            Ok(x) => x,
+            Err(why) => return CheckReport { text, pass: None, detail: why, look: None },
+        };
+        // (Equal to within what a measured solid can say.)
+        let l = match (l, &r) {
+            (Value::Num(x, d), Value::Num(y, _)) if (x - y).abs() <= 1e-4 && d != Some(Dim::MASS) => Value::Num(*y, d),
+            (l, _) => l,
+        };
+        let part = |e: &Expr, v: &Value| (!matches!(e.kind, ExprKind::Num { .. })).then(|| format!("{} is {}", check_text(e), match v { Value::Num(x, d) => Value::Num((x * 1e7).round() / 1e7, *d).show(), v => v.show() }));
+        let mut said: Vec<String> = [part(lhs, &l), part(rhs, &r)].into_iter().flatten().collect();
+        said.extend(each.into_iter().filter(|t| !said.contains(t)).collect::<Vec<_>>());
+        match binary(op, l, r, span) {
+            Ok(Value::Bool(b)) => CheckReport { text, pass: Some(b), detail: said.join("; "), look: None },
+            Ok(_) => CheckReport { text, pass: None, detail: "a check compares with <, <=, >, >= or ==".into(), look: None },
+            Err(Fail::D(d)) => CheckReport { text, pass: None, detail: format!("{}; {}", said.join("; "), d.message), look: None },
+            Err(Fail::Cascade(f)) => CheckReport { text, pass: None, detail: format!("depends on `{f}`, which failed"), look: None },
+        }
+    }
+
+    /// `e` with each measure in it as its number; what each came to goes in `each`.
+    fn with_measures(&self, e: &Expr, each: &mut Vec<String>) -> Result<Expr, String> {
+        let kind = match &e.kind {
+            ExprKind::Binary { op, lhs, rhs } => ExprKind::Binary { op: *op, lhs: Box::new(self.with_measures(lhs, each)?), rhs: Box::new(self.with_measures(rhs, each)?) },
+            ExprKind::Neg(x) => ExprKind::Neg(Box::new(self.with_measures(x, each)?)),
+            ExprKind::Call { callee, args } => {
+                let ExprKind::Name(n) = &callee.kind else { return Ok(e.clone()) };
+                if !is_measure(n, args) {
+                    let args = args.iter().map(|a| Ok(Arg { value: self.with_measures(&a.value, each)?, ..a.clone() })).collect::<Result<_, String>>()?;
+                    return Ok(Expr { kind: ExprKind::Call { callee: callee.clone(), args }, span: e.span });
+                }
+                crate::checks::check_measure_args(n, args)?;
+                let written = check_text(e);
+                if !IN_SUMS.contains(&n.as_str()) {
+                    return Err(format!("`{n}` is compared with a value on its own: write `check {written} >= …` (what can be added and subtracted: {})", IN_SUMS.join(", ")));
+                }
+                if args.iter().any(|a| a.name.as_ref().is_some_and(|k| k.name == "pose")) {
+                    return Err(format!("`{written}` in a pose is compared with a value on its own: `check {written} >= …`"));
+                }
+                let (v, dim) = match n.as_str() {
+                    "gap" => (self.measure_gap(args)?.0, Dim::LENGTH),
+                    "clearance" => (crate::seat::clearance(self, args)?.0, Dim::LENGTH),
+                    _ => self.measure(n, args)?,
+                };
+                if let Some(vals) = self.copy_values(n, args)
+                    && vals.iter().any(|x| (x.1 - v).abs() > 1e-4)
+                {
+                    return Err(format!("`{written}` is of a feature made several times, each with its own: say which one, `{}[1]`", args.first().map_or(String::new(), |a| check_text(&a.value))));
+                }
+                each.push(format!("{written} is {}", Value::Num((v * 1e7).round() / 1e7, Some(dim)).show()));
+                let (value, unit) = if dim == Dim::MASS { (v / 1e-6, "g") } else if dim == Dim::VOLUME { (v / 1000.0, "ml") } else { (v, "mm") };
+                ExprKind::Num { value, unit: Some(unit.into()) }
+            }
+            _ => return Ok(e.clone()),
+        };
+        Ok(Expr { kind, span: e.span })
     }
 
     /// `check plugs_in(phone.usb)`: a plug and its cable can reach that `port`.
@@ -592,8 +674,8 @@ impl Ev {
             "material" => return crate::matprops::design_material(s),
             "std" => {
                 return Err(Fail::D(
-                    Diag::error("E0581", "a standard part is a whole part: use it as a part's first line", s)
-                        .fix("e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }"),
+                    Diag::error("E0581", "a standard part is a whole part: use it as a part's first line, one to a part", s)
+                        .fix("give each one a part of its own: `part lock_nut reference { nut = std.<name>(…) at {…} }`"),
                 ));
             }
             _ => {}
@@ -1510,7 +1592,7 @@ impl Ev {
                 cands.extend(crate::texture::NAMES);
                 cands.extend(crate::mech::NAMES);
                 if crate::checks::MEASURES.contains(&n) {
-                    return Err(Fail::D(Diag::error("E0316", format!("`{n}(…)` is a measure: a check compares one measure with a value, and they cannot be added, subtracted or used in a `let`"), ns)
+                    return Err(Fail::D(Diag::error("E0316", format!("`{n}(…)` is a measure: it is for a `check`, not for a size or a `let`"), ns)
                         .fix(format!("one `check` line for each, against a number worked out from the params: `check {n}(…) >= …`"))));
                 }
                 let d = Diag::error("E0316", format!("unknown shape or function `{n}`"), ns);
@@ -1726,6 +1808,29 @@ pub(crate) fn render(e: &Expr) -> String {
 }
 
 /// Why a limit does not go with what is measured.
+/// The measures a check can add, subtract and compare with each other.
+const IN_SUMS: &[&str] = &["top", "bottom", "width", "depth", "height", "gap", "clearance", "min_wall", "volume", "mass"];
+
+/// (`clearance(slide)`, one fit class, is the printing value; `clearance(a, b)` measures.)
+fn is_measure(n: &str, args: &[Arg]) -> bool {
+    crate::checks::MEASURES.contains(&n) && !(n == "clearance" && args.len() == 1)
+}
+
+/// Whether there is a measure in `e`.
+fn measured(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Binary { lhs, rhs, .. } => measured(lhs) || measured(rhs),
+        ExprKind::Neg(x) => measured(x),
+        ExprKind::Call { callee, args } => matches!(&callee.kind, ExprKind::Name(n) if is_measure(n, args)) || args.iter().any(|a| measured(&a.value)),
+        _ => false,
+    }
+}
+
+/// Whether `e` works with a measure, not only is one.
+fn sums(e: &Expr) -> bool {
+    measured(e) && !matches!(&e.kind, ExprKind::Call { callee, args } if matches!(&callee.kind, ExprKind::Name(n) if is_measure(n, args)))
+}
+
 pub(crate) fn unread_limit(ev: &crate::Ev, limit: &Expr, dim: Dim) -> String {
     match ev.eval(limit, None, false) {
         Ok(v) => other_limit(dim, &v),

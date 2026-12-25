@@ -1,0 +1,21 @@
+built in 1 ms, 0 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0101, E0102 [ (each with its fix under `problems` at the end)
+
+problems
+error[E0101] `part side_hinge[…]` is for a part made in a `for`
+  --> design.weave:88:20
+   |  part side_hinge[i, j] reference {
+   |                 ^
+   = fix: inside `for i in 1..6 { … }` write `part side_hinge[i]`; a part of its own is `part side_hinge1`, and is `side_hinge1` wherever it is named
+error[E0101] `part side_leaf[…]` is for a part made in a `for`
+  --> design.weave:92:19
+   |  part side_leaf[i, j] reference { leaf = box(x: 1.5, y: 11.5, z: 45) at {x: s*(xa + 2.25), y: -sheet - 9.25, z: z - 22.5} }
+   |                ^
+   = fix: inside `for i in 1..6 { … }` write `part side_leaf[i]`; a part of its own is `part side_leaf1`, and is `side_leaf1` wherever it is named
+error[E0102] unexpected `[` after this assembly line
+  --> design.weave:103:30
+   |  for j in 1..2 { side_leaf[i, j] with side[i] }
+   |                           ^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+end: 3 errors, 0 warnings; first error[E0101] `part side_hinge[…]` is for a part made in a `for`; fix: inside `for i in 1..6 { … }` write `part side_hinge[i]`; a part of its own is `part side_hinge1`, and is `side_hinge1` wherever it is named; all of them, with fixes, under `problems` above

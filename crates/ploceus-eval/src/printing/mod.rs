@@ -801,7 +801,10 @@ fn slid_through(ev: &Ev, i: usize, issue: &analyse::Issue, joints: &[crate::moti
             let (clo, chi) = m.positions.iter().fold((*first, *first), |(a, b), p| (a.min(*p), b.max(*p)));
             let ends = [j.axis * r0, j.axis * r1];
             let (slo, shi) = (clo + ends[0].min(ends[1]), chi + ends[0].max(ends[1]));
-            if (0..3).all(|a| slo[a] < hi[a] - 0.05 && lo[a] + 0.05 < shi[a]) && (0..3).all(|a| clo[a] < hi[a] + 0.5 && lo[a] - 0.5 < chi[a]) {
+            // (Across the travel it fills the opening at least one way: a rod that only passes
+            // through a wide one does not run in it.)
+            let fills = (0..3).any(|a| j.axis[a].abs() < 0.5 && clo[a] < lo[a] + 3.0 && chi[a] > hi[a] - 3.0);
+            if fills && (0..3).all(|a| slo[a] < hi[a] - 0.05 && lo[a] + 0.05 < shi[a]) && (0..3).all(|a| clo[a] < hi[a] + 0.5 && lo[a] - 0.5 < chi[a]) {
                 return Some((feature.to_string(), other.name.clone(), j.part.clone()));
             }
         }

@@ -1,0 +1,86 @@
+design paper_towel_holder "Under-cabinet paper towel holder: two screw-on brackets and two plugs that push into the roll's core"
+
+// Origin: cabinet underside is z = 0, roll axis along x, front of the cabinet is -y.
+param roll_l = 280 in 200..320        // roll length
+param roll_d = 120 in 90..150         // full roll, across
+param core_d = 40 in 34..50           // inside of the cardboard core
+param core_play = 0.4 in 0..2         // plug under core size, across
+param side_t = 6 in 4..10              // bracket side thickness
+param base_t = 6 in 5..10             // bracket top thickness
+param pin_d = 12 in 10..16            // axle pin
+param side_gap = 1.5 in 1..4          // free play each side
+param roll_gap = 8 in 5..30           // roll to bracket top while lifting it in
+
+let lift = pin_d + 2                  // seat depth: pin sits wholly below the entry
+let slot_w = pin_d + 1                // pin rests on the bottom of its seat
+let axis_z = -(base_t + roll_gap + lift + roll_d/2)
+let entry_z = axis_z + lift
+let x_in = roll_l/2 + 5 + side_gap    // inner face of each side plate
+let plug_len = 35
+let cr = core_d/2
+
+mounted on ceiling
+
+part cabinet reference {
+  panel = box(420, 280, h: 18) at {x: 0, y: 0, z: 0}
+}
+part roll reference color "#f4f1ea" {
+  paper = tube(od: roll_d, id: core_d, h: roll_l) at {x: -roll_l/2, y: 0, z: axis_z} along +x
+}
+
+let side_shape = polygon([-36, 0], [36, 0], [27, axis_z - 24, r: 22], [-27, axis_z - 24, r: 22])
+let plug_shape = polygon([cr - 2.8 - 1.5, 0], [cr - 1.5, 0], [cr - core_play/2, plug_len], [cr, plug_len], [cr + 3, plug_len + 3], [cr + 3, plug_len + 5], [pin_d/2, plug_len + 5], [pin_d/2, plug_len + 13], [pin_d/2 - 1, plug_len + 14], [0, plug_len + 14], [0, plug_len], [cr - 3.2, plug_len - cr + 3.2])
+
+let flare = polygon([-44, entry_z - 18], [-20, entry_z - slot_w/2], [-20, entry_z + slot_w/2], [-44, entry_z + 18])
+let screw_at = [[x_in - 14, -24], [x_in - 14, 24], [x_in - 32, -24], [x_in - 32, 24]]
+
+part bracket_l material PETG print: -x {
+  side = side_shape(h: side_t) at {x: -x_in - side_t, y: 0, z: 0} along +x
+  base = add box(x: 40 + side_t, y: 72, z: base_t) at {x: -(x_in - 20 + side_t/2), y: 0, z: -base_t}
+  entry = cut box(x: side_t + 2, y: 60, z: slot_w) at {x: -(x_in + side_t/2), y: -30, z: entry_z - slot_w/2}
+  seat = cut cylinder(d: slot_w, h: side_t + 2) at {x: -(x_in + side_t/2) - side_t/2 - 1, y: 0, z: axis_z + 0.5} along +x
+  drop = cut box(x: side_t + 2, y: slot_w, z: lift + slot_w/2) at {x: -(x_in + side_t/2), y: 0, z: axis_z}
+  mouth = cut flare(h: side_t + 2) at {x: -(x_in + side_t/2) - side_t/2 - 1, y: 0, z: 0} along +x
+  screws = cut hole(4 wood screw countersunk) on base.bottom at [for p in screw_at: {x: -p[1], y: p[2]}] through
+  web = fillet edges(side, base) 5
+  soft = chamfer side.bottom.edges 0.8
+}
+part plug_l material PETG print: +x {
+  body = revolve(plug_shape) at {x: -(roll_l/2 - plug_len), y: 0, z: axis_z} along [-1, 0, 0]
+}
+
+part bracket_r material PETG print: +x {
+  side = side_shape(h: side_t) at {x: x_in, y: 0, z: 0} along +x
+  base = add box(x: 40 + side_t, y: 72, z: base_t) at {x: (x_in - 20 + side_t/2), y: 0, z: -base_t}
+  entry = cut box(x: side_t + 2, y: 60, z: slot_w) at {x: (x_in + side_t/2), y: -30, z: entry_z - slot_w/2}
+  seat = cut cylinder(d: slot_w, h: side_t + 2) at {x: (x_in + side_t/2) - side_t/2 - 1, y: 0, z: axis_z + 0.5} along +x
+  drop = cut box(x: side_t + 2, y: slot_w, z: lift + slot_w/2) at {x: (x_in + side_t/2), y: 0, z: axis_z}
+  mouth = cut flare(h: side_t + 2) at {x: (x_in + side_t/2) - side_t/2 - 1, y: 0, z: 0} along +x
+  screws = cut hole(4 wood screw countersunk) on base.bottom at [for p in screw_at: {x: p[1], y: p[2]}] through
+  web = fillet edges(side, base) 5
+  soft = chamfer side.top.edges 0.8
+}
+part plug_r material PETG print: -x {
+  body = revolve(plug_shape) at {x: (roll_l/2 - plug_len), y: 0, z: axis_z} along [1, 0, 0]
+}
+
+assembly {
+  roll slide +z range [0, lift] "lift the roll out of its seats, then pull it forward"
+  plug_l with roll
+  plug_r with roll
+}
+hardware 4x16 wood screw x4 at bracket_l.screws "into the cabinet"
+hardware 4x16 wood screw x4 at bracket_r.screws "into the cabinet"
+
+// A hard tug on the paper, all of it on one bracket; and someone leaning on the empty holder
+fixed bracket_r.screws
+fixed bracket_l.screws
+loadcase tug_down { load 80 N on bracket_r.seat toward -z }
+loadcase tug_forward { load 60 N on bracket_r.drop.side(-y) toward -y }
+loadcase tug_sideways { load 30 N on bracket_r.seat toward +x }
+check safety_factor(bracket_r) >= 2
+check deflection(bracket_r) <= 1.5 mm
+check single_solid(bracket_l, bracket_r, plug_l, plug_r)
+check min_wall(bracket_l, bracket_r, plug_l, plug_r) >= 1.6
+check gap(roll, bracket_r) >= 4
+check fits_bed(bracket_l, bracket_r, plug_l, plug_r, bed: size(220, 220, 250))

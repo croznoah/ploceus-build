@@ -1,0 +1,20 @@
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0303 (each with its fix under `problems` at the end)
+
+problems
+error[E0303] `for i in -50..50` makes too many lines
+  --> design.weave:50:5
+   |  for i in -50..50 {
+   |  ^^^^^^^^^^^^^^^^^^
+   = fix: the first number is the lower one, and both ends count: `1..8` is eight times
+end: 1 error, 0 warnings; first error[E0303] `for i in -50..50` makes too many lines; fix: the first number is the lower one, and both ends count: `1..8` is eight times; all of them, with fixes, under `problems` above
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0303] `for i in -50..50` makes too many lines
+  --> design.weave:50:5
+   |  for i in -50..50 {
+   |  ^^^^^^^^^^^^^^^^^^
+   = fix: the first number is the lower one, and both ends count: `1..8` is eight times
+nothing to render
+25:- `on <parent>`: mounts a joint on another moving joint (e.g. a tilt cradle `on yoke` for a pan-tilt gimbal). `--pose yoke=45,cradle=30` composes both transforms.

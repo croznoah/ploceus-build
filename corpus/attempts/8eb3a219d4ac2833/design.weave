@@ -1,0 +1,94 @@
+design poe_pi_box "Vented wall box for a Raspberry Pi 4 with a PoE hat, snap-on lid"
+
+mounted on wall
+
+param wall = 2.4 in 2..4
+param side = 13 in 11..20        // board edge to side wall: air, and the wall screws
+param lift = 8 in 6..12          // air behind the board
+param hat_up = 13 in 11..16      // Pi board to hat board: the standoffs' length
+param front_room = 31 in 24..45  // Pi board to the lid: the hat and its tallest part
+param head = 24 in 16..50        // chimney above the board
+param vent_w = 3 in 2..4         // keeps wasps out
+param sink_h = 6 in 3..8         // stick-on heatsink on the processor
+
+let pcb = 1.4
+let iw = 56 + 2*side             // inside width
+let ih = 85 + 4 + head           // inside height: 4 is the jack's overhang and a gap
+let ow = iw + 2*wall
+let oh = ih + 2*wall
+let zc = wall + 4 + 42.5         // the board's middle
+let dep = wall + lift + pcb + front_room   // back to the lid's inner face
+let yb = -(wall + lift)          // back of the Pi's board
+let yf = yb - pcb                // front of the Pi's board
+let ho = 18                      // hook length
+let socx = 4.5
+let socz = zc + 13.25
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: ASA }
+material copper_board from g10 { conductivity: 15 W/m/K }   // copper planes, averaged
+
+part pi reference material copper_board {
+  board = std.raspberry_pi_4b(pcb_t: 1.4) at {x: 0, y: yb, z: zc} along -y spin -90
+  jack  = add box(x: 16, y: 13.5, z: 21.3) at {x: 17.75, y: yf - 13.5/2, z: zc - 45.5}
+  usb1  = add box(x: 13.2, y: 16, z: 17.5) at {x: -1, y: yf - 8, z: zc - 45.5}
+  usb2  = add box(x: 13.2, y: 16, z: 17.5) at {x: -19, y: yf - 8, z: zc - 45.5}
+  eth   = cut port(12, 9) on jack.side(-z)
+}
+part soc reference material aluminium {      // its metal lid
+  chip = box(x: 15, y: 2.4, z: 15) at {x: socx, y: yf - 1.2, z: socz - 7.5}
+}
+part sink reference material aluminium {
+  base = box(x: 14, y: sink_h, z: 14) at {x: socx, y: yf - 2.4 - sink_h/2, z: socz - 7}
+  fins = cut box(x: 1.6, y: sink_h - 1.5, z: 20) at [for i in 1..4: {x: socx - 7 + 2.8*i, y: yf - 2.4 - 1.5 - (sink_h - 1.5)/2, z: socz - 10}]
+}
+part hat reference material copper_board {
+  plate = box(x: 56, y: 1.6, z: 65) at {x: 0, y: yf - hat_up - 0.8, z: zc - 22.5}
+  parts = add box(x: 26, y: 9, z: 22) at {x: -8, y: yf - hat_up - 1.6 - 4.5, z: zc + 4}
+  holes = cut hole(d: 2.7) on plate.side(-y) at [for p in [[-24.5, 39], [24.5, 39], [-24.5, -19], [24.5, -19]]: {x: p[1], z: zc + p[2]}] through
+}
+part standoffs reference material brass {
+  posts = tube(od: 5, id: 2.1, h: hat_up) at [for p in [[-24.5, 39], [24.5, 39], [-24.5, -19], [24.5, -19]]: {x: p[1], y: yf, z: zc + p[2]}] along -y
+}
+
+part case material ASA print: +y {
+  body  = rounded_box(ow, oh, h: dep, r: 5) at {x: 0, y: 0, z: oh/2} along -y
+  room  = cut pocket(inset: wall, depth: dep - wall, r: 2.6) on body.top
+  posts = add cylinder(d: 7, h: lift) on room.floor at pi.holes
+  pilot = cut hole(M2.5 tap, depth: lift + 0.6) on posts.top at pi.holes
+  screws = cut hole(d: 4.5) on room.floor at [for p in [[-1, 14], [1, 14], [-1, oh - 14], [1, oh - 14]]: {x: p[1]*(iw/2 - 6), z: p[2]}] through wall
+  plug  = cut rounded_box(x: 22, y: 21, z: wall + 2, r: 2) at {x: 17.75, y: yf - 7, z: -1}
+  low   = cut box(x: vent_w, y: 32, z: wall + 2) at [for i in 0..6: {x: -36 + 6*i, y: -dep/2 - 1, z: -1}]
+  high  = cut box(x: wall + 2, y: 30, z: vent_w) at [for i in 0..4: {x: ow/2 - wall/2, y: -dep/2 + 1, z: oh - wall - 6 - 6*i}] mirror x
+  catch = cut box(x: wall + 2, y: 3.4, z: 11) at {x: ow/2 - wall/2, y: -dep + ho - 1.0, z: oh/2 - 5.5 - 8} mirror x
+}
+part lid material ASA print: -y {
+  plate = rounded_box(ow, oh, h: 2.4, r: 5) at {x: 0, y: -dep, z: oh/2} along -y
+  hooks = add snap_hook(w: 10, overlap: 0.9, l: ho, release: 50) on plate.bottom at {x: iw/2 - 0.3, z: oh/2 - 8} toward +x mirror x
+  stops = add box(x: 30, y: 4, z: 2) at [{x: 0, y: -dep + 2, z: wall + 0.3}, {x: 0, y: -dep + 2, z: oh - wall - 2.3}]
+  grips = add rounded_box(x: 5, y: 2.4, z: 30, r: 1) at {x: ow/2 + 1, y: -dep - 1.2, z: oh/2 - 15 - 8} mirror x
+  soft  = chamfer plate.top.edges 0.8
+}
+hardware M2.5x6 pan x4 at hat.holes "hat to standoffs"
+
+ambient 45 degC
+heat 4 W in soc
+heat 1 W in pi
+heat 2 W in hat
+contact paste between soc, sink
+contact paste between soc, pi
+check temperature(soc) <= 80 degC
+check temperature(hat) <= 85 degC
+check air_rise(case) <= 15 K
+check airflow(case) >= 2 m3/h
+check keeps_shape(case)
+check keeps_shape(lid)
+check plugs_in(pi.eth)
+check latched(lid.hooks, case)
+check single_solid(case)
+check single_solid(lid)
+check min_wall(case) >= 1.6
+check assembly_order()
+fixed case.screws
+load 40 N on lid.plate.top
+load 60 N on case.body.side(+z)
+check safety_factor(case) >= 2

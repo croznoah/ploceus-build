@@ -1468,6 +1468,18 @@ impl Ev {
         });
         let known = pm.features.iter().rev().find(|f| matches!(f.status, Status::Ok)).and_then(|f| f.volume);
         let before = pm.body.as_ref().map(|b| (known.unwrap_or_else(|| ploceus_kernel::body_volume(b)), b.shells.len()));
+        // The cuts made before that an added shape reaches into, and what their faces come to.
+        let walls = |b: &Body, f: &str| -> f64 { b.faces.iter().enumerate().filter(|x| *x.1.tag.feature == *f).map(|x| ploceus_kernel::mass::face_area(b, FaceId(x.0 as u32))).sum() };
+        let earlier: Vec<(usize, f64)> = match (&pm.body, tool_box) {
+            (Some(b), Some((lo, hi))) if matches!(mode, Mode::Add) && !pm.reference => pm
+                .features
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| matches!(r.status, Status::Ok) && pm.cuts.contains(&r.name) && r.extent.is_some_and(|(c0, c1)| (0..3).all(|k| lo[k] < c1[k] - 1e-6 && hi[k] > c0[k] + 1e-6)))
+                .map(|(k, r)| (k, walls(b, &r.name)))
+                .collect(),
+            _ => Vec::new(),
+        };
         let whole = (matches!(mode, Mode::Cut) && frames.len() > 1).then(|| pm.body.clone()).flatten();
         // The added shape's size, to judge how well it joins (W0516).
         // (Not for a texture: each bump stands on the face by construction.)
@@ -1533,12 +1545,33 @@ impl Ev {
                         .path(format!("{}.{name}", pm.name))
                         .fix("place it on a face of the part (`on …`), or check its position"),
                 );
+            } else if new_body.shells.len() > shells0
+                && cutting
+                && !pm.reference
+                && let n = ploceus_kernel::topology(&new_body).solids
+                && n > 1
+            {
+                // (Dropped again when a later line joins them: `joined_later`.)
+                self.diags.push(
+                    Diag::warning("W0511", format!("`{name}` cuts `{}` into {n} pieces that nothing joins", pm.name), span)
+                        .path(format!("{}.{name}", pm.name))
+                        .fix("make the cut shorter or shallower so that material is left beside it, or move it; two pieces that are meant to be apart are two parts"),
+                );
             } else if let Some(j) = joint {
                 self.diags.push(
                     Diag::warning("W0516", format!("`{name}` joins the rest of `{}` only {}: about {} mm wide where it is {} mm thick, it snaps off there when printed", pm.name, j.how, trim(j.width), trim(j.thick)), span)
                         .path(format!("{}.{name}", pm.name))
                         .fix("sink it into what it should join (overlap by its thickness or more), or put it `on` that face so it sits flat against it; a tilted plate meets a wall along an edge unless it reaches into the wall"),
                 );
+            }
+        }
+        // A cut that this fills in again (feather lines under the feathers laid over them): told
+        // where the digest says what the cut took away.
+        for (k, was) in earlier {
+            let left = walls(&new_body, &pm.features[k].name);
+            if was > 1e-6 && left < 0.7 * was {
+                let much = if left < 0.005 * was { "all".to_string() } else { format!("{}%", trim((100.0 * (1.0 - left / was)).round())) };
+                pm.features[k].summary.push_str(&format!(" ({much} filled by `{name}`, added later)"));
             }
         }
         // Material added across the mouth of an opening cut earlier (a tab over the lower half
@@ -1565,13 +1598,17 @@ impl Ev {
                                 continue;
                             }
                             let Some(fi2) = pm.feats.iter().find(|x| x.name == t.feature) else { continue };
-                            let opening = fi2.instances.first().is_some_and(|i| i.faces.iter().any(|(r, _)| r == "opening" || r == "bore"));
+                            let opening = fi2.instances.first().is_some_and(|i| i.faces.iter().any(|(r, _)| r == "opening" || r == "bore")) && !pm.trims.contains(&t.feature);
                             // Added inside the cut's own room (a divider in a pocket, a flat in a
                             // bore) fills it on purpose; outside it, in front of its mouth, it caps it.
                             let inside = match (pm.last_extent, pm.features.iter().find(|r| r.name == t.feature).and_then(|r| r.extent)) {
                                 (Some((a0, a1)), Some((c0, c1))) => {
                                     let m = (a0 + a1) * 0.5;
-                                    (0..3).all(|k| m[k] >= c0[k] - 1e-6 && m[k] <= c1[k] + 1e-6)
+                                    // (Or it reaches down into it: a hook whose root sits in its pocket.)
+                                    let ax = [pf.z.x.abs(), pf.z.y.abs(), pf.z.z.abs()];
+                                    let k = (0..3).max_by(|&i, &j| ax[i].total_cmp(&ax[j])).unwrap_or(2);
+                                    let sunk = a1[k].min(c1[k]) - a0[k].max(c0[k]);
+                                    (0..3).all(|k| m[k] >= c0[k] - 1e-6 && m[k] <= c1[k] + 1e-6) || sunk > 0.5 * (c1[k] - c0[k])
                                 }
                                 _ => false,
                             };
@@ -1856,6 +1893,10 @@ impl Ev {
         }
         if matches!(mode, Mode::Base | Mode::Add) {
             pm.added.push(name.to_string());
+        } else if matches!(mode, Mode::Intersect) {
+            pm.trims.push(name.to_string());
+        } else {
+            pm.cuts.push(name.to_string());
         }
         // A countersink or counterbore deeper than the material: the head goes through and
         // has nothing to clamp on. Then its seat (the counterbore's floor, the bore below a
@@ -2350,6 +2391,9 @@ impl Ev {
                     fix.push_str(&format!("; or round `{}` fully, side to side (radius {} mm): `{name} = fillet {} full`", sp.tag, trim(r.radius), sp.tag));
                 }
                 Fail::D(with_fault(Diag::error("E0520", e.message.clone(), span).fix(fix), &e))
+            } else if e.message.contains("touches the axis at a single point") {
+                // (The kernel turns a tool to blend a round edge; its outline is nobody's.)
+                Fail::D(with_fault(Diag::error("E0520", format!("a {kind} of {} mm does not fit on this round edge: it is as large as the round itself, whose middle it would reach", trim(size_mm)), span).fix(format!("a smaller {kind}, or name only the edges that have room for it")), &e))
             } else if let Some(other) = rebuilt_face(&e).map(|t| t.feature.as_str()).filter(|f| !adjacent.contains(f) && *f != name) {
                 // The blend runs into another feature's face: say so, rather than "smaller".
                 let other = other.to_string();

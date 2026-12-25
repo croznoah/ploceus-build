@@ -1,0 +1,66 @@
+built in 1211 ms, 13 parts, 1 error, 4 warnings; 1 of 17 checks FAILED
+problems: E0581 nuts_608.outer, W0751 carriage, W0530 syringe_block, W0752 syringe_block, W0755 syringe_block (each with its fix under `problems` at the end)
+  outer  std.lock_nut("M8")            FAILED (see problems)
+  pass  safety_factor(carriage) >= 2  (safety_factor(carriage) is 36.1 (against PETG yield 30 MPa in the peak's direction; peak 0.831 MPa at (73.4, 12, 61.8), on `slot.side(+y)`) in case carriage_push [FEA: 19,611 quadratic tets, 261 ms; fine FEA: the quick one could not answer]; assumes solid, as … [more: --detail all]
+  pass  deflection(carriage) <= 0.1 mm  (deflection(carriage) is 0.021 mm at (77, -9.5, 63) in case carriage_push [FEA: 19,611 quadratic tets, 261 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0301]
+  pass  safety_factor(syringe_block) >= 2  (safety_factor(syringe_block) is 79.2 (against the layer bond: 0.404 MPa of tension across the layers, PETG holds 32 MPa; peak 0.361 MPa at (154.7, -17, 56.5), on `slot.side(-y)`) in case block_push [FEA: 41,663 quadratic tets, 1038 ms; fine FEA: the quick … [more: --detail all]
+  pass  deflection(syringe_block) <= 0.1 mm  (deflection(syringe_block) is 0.005 mm at (155.4, 11.1, 59) in case block_push [FEA: 41,663 quadratic tets, 1038 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0301]
+  pass  single_solid(motor_mount, carriage, syringe_block, clamp)  [C0101]
+  pass  min_wall(motor_mount) >= 1.6  (min_wall(motor_mount) is 4 mm, between `body.bottom` and `bores.opening[1]` near (2, -34, 26.8))  [C0201]
+  pass  min_wall(carriage) >= 1.6  (min_wall(carriage) is 1.651 mm, between `bearings.bore[2]` and `keep.bore[2]` near (51, 21.7, 26.1))  [C0201]
+  FAIL  min_wall(syringe_block) >= 1.6  (min_wall(syringe_block) is 0.001 mm, between `body.round(4)` and `grubs.opening[2]` near (162.2, 31.4, 39))  [C0201]
+  pass  min_wall(clamp) >= 1.6  (min_wall(clamp) is 3.8 mm, between `body.side(-y)` and `screws.bore[1]` near (165, -22.1, 62.5))  [C0201]
+  pass  gap(carriage, rods) >= 0.5  (gap(carriage, rods) is 0.75 mm at the closest, near (69.8, 25.6, 26), between `carriage.rodway` and `rods.body`)  [C0202]
+  pass  gap(carriage, screw) >= 0.4  (gap(carriage, screw) is 0.5 mm at the closest, near (52.9, 0, 30.2), between `carriage.way` and `screw.body`)  [C0202]
+  pass  gap(carriage, coupling) >= 5  (gap(carriage, coupling) is 8 mm at the closest, near (41, 7.6, 26), between `carriage.body` and `coupling.body`)  [C0202]
+  pass  dose_full >= 10  (dose_full is 27.921)  [C0001]
+  pass  dose_micro >= 100  (dose_micro is 446.738)  [C0001]
+  pass  travel * area / 1000 >= 19  (travel * area / 1000 is 19.197)  [C0001]
+  pass  temperature(motor_mount) <= 65 degC  (temperature is 51.4 °C at (0.6, 2.2, 37.9) (mean 36.6 °C) with `heat 3 W in motor`, in a 30 °C room [tier: steady conduction on 20084 cells of 2.62 mm (cached by geometry and heat); still air and radiation take 7.9 W/m²K off its surfaces, 5.4 between … [more: --detail all]
+  pass  keeps_shape(motor_mount)  (`motor_mount` (PETG, unloaded) at 51 °C with its own heat, in a 30 °C room: PASS, 29 °C below its glass transition (80 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 20084 cells of 2.62 mm (cached by geometry and heat); still … [more: --detail all]
+note[N0311] mechanism: driven by `screw` from -19296° to 0°; `carriage` follows it at -0.003 times its motion (the other way round)
+note[N0300] motion: `screw` hinge about +x through (25, 0, 26), -19296..0° (with `carriage` following at -0.00347x): moves freely, hits nothing; checked over 53.6 turns of `screw`
+note[N0604] print: `motor_mount` lies on its -x side (`print: -x`): 82 x 50 x 20 mm, 3304.6 mm² on the bed; needs no support
+note[N0604] print: `carriage` lies on its -x side (`print: -x`): 82 x 50 x 32 mm, 2492.3 mm² on the bed; needs support under 3 faces (365 mm²): `slot.side(+x)` … [more: --detail N0604]
+note[N0604] print: `syringe_block` lies on its -x side (`print: -x`): 82 x 59 x 25 mm, 3683.3 mm² on the bed; needs support under 1 face (261.2 mm²): … [more: --detail N0604]
+note[N0604] print: `clamp` lies on its -z side as modelled: 14 x 48 x 16 mm, 352.5 mm² on the bed; needs no support
+note[N0705] simulations: 2 checks simulated after the build (2 pass, 0 fail); each says which tier answered it
+problems
+end: 1 error, 4 warnings; 1 of 17 checks FAILED; first error[E0581] nuts_608.outer; fix: e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }; all of them, with fixes, under `problems` above
+problems
+error[E0581] nuts_608.outer: a standard part is a whole part: use it as a part's first line
+  --> design.weave:85:15
+   |  outer = add std.lock_nut("M8") at {x: xbf, y: 0, z: zs} along +x
+   |              ^^^
+   = fix: e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }
+warning[W0751] carriage: `carriage` lying on its -x side needs support under 365 mm²: `slot.side(+x)` a flat underside sticking out 3.8 mm over nothing (held at one end only, so it is no bridge), 154.4 mm² at [x 74, y -12..12, z 44.2..63]; `bearings.floor[2]` a flat underside sticking out 2.8 mm over nothing (held at one end only, so it is no bridge), 105.3 mm² at [x 69, y 22.5..37.5, z 18.5..33.5]; `bearings.floor[1]` a flat underside sticking out 2.8 mm over nothing (held at one end only, so it is no bridge), 105.3 mm² at [x 69, y -37.5..-22.5, z 18.5..33.5] (`slot.side(+x)` faces -x)
+  --> design.weave:97:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0530] `syringe_block` has a wall 0 mm thick between `body.round(4)` and `grubs.opening[2]` near (162.2, 31.4, 39) (7 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+  --> design.weave:109:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0752] syringe_block: `syringe_block` lying on its -x side bridges too far: `slot.side(+x)` a flat underside bridging 34 mm, more than the 15 mm the material spans, 261.2 mm² at [x 155.4, y -17..17, z 43.7..59] (`slot.side(+x)` faces -x)
+  --> design.weave:109:6
+   = fix: `slot` is the slot `plunger` runs along as `carriage` slides (its slide joint), so narrowing it or a rib across it would stop it: keep the slot and give its roof a 45 degree point, which over 34 mm rises 17 mm; else support it in the slicer and clear the slot out for `plunger` (the material spans 15 mm)
+warning[W0755] syringe_block: the sharp bottom edge of `syringe_block` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `rods` is 0.1 mm beside it at (149.6, -31.5, 29.8): the flare closes the gap there, so the fit binds (`body.bottom` faces -x)
+  --> design.weave:109:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(body.bottom, bores) 0.4` (tried: it builds) as the part's last line
+summarised: the full digest is 21412 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 4 warnings; 1 of 17 checks FAILED; first error[E0581] nuts_608.outer; fix: e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 94 ms)
+syringe_pump: Syringe pump: 20 ml BD syringe, NEMA 17, M8 threaded rod, two 8 mm rods
+built in 184 ms, 13 parts, 1 error, 4 warnings; 1 of 17 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  min_wall(syringe_block) >= 1.6  (min_wall(syringe_block) is 0.001 mm, between `body.round(4)` and `grubs.opening[2]` near (162.2, 31.4, 39))  [C0201]
+error[E0581] nuts_608.outer: a standard part is a whole part: use it as a part's first line
+  --> design.weave:85:15
+   |  outer = add std.lock_nut("M8") at {x: xbf, y: 0, z: zs} along +x
+   |              ^^^
+   = fix: e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }
+warning[W0751] carriage: `carriage` lying on its -x side needs support under 365 mm²: `slot.side(+x)` a flat underside sticking out 3.8 mm over nothing (held at one end only, so it is no bridge), 154.4 mm² at [x 74, y -12..12, z 44.2..63]; `bearings.floor[2]` a flat underside sticking out 2.8 mm over nothing (held at one end only, so it is no bridge), 105.3 mm² at [x 69, y 22.5..37.5, z 18.5..33.5]; `bearings.floor[1]` a flat underside sticking out 2.8 mm over nothing (held at one end only, so it is no bridge), 105.3 mm² at [x 69, y -37.5..-22.5, z 18.5..33.5] (`slot.side(+x)` faces -x)
+warning[W0530] `syringe_block` has a wall 0 mm thick between `body.round(4)` and `grubs.opening[2]` near (162.2, 31.4, 39) (7 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+warning[W0752] syringe_block: `syringe_block` lying on its -x side bridges too far: `slot.side(+x)` a flat underside bridging 34 mm, more than the 15 mm the material spans, 261.2 mm² at [x 155.4, y -17..17, z 43.7..59] (`slot.side(+x)` faces -x)
+warning[W0755] syringe_block: the sharp bottom edge of `syringe_block` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `rods` is 0.1 mm beside it at (149.6, -31.5, 29.8): the flare closes the gap there, so the fit binds (`body.bottom` faces -x)
+wrote sec.png (1 view, drawn on the CPU in 100 ms)
+posed screw=-19296; moved with it: carriage=67
+wrote pose.png (1 view, drawn on the CPU in 200 ms)

@@ -210,6 +210,11 @@ fn tri_area(t: &[Vec3; 3]) -> f64 {
 }
 
 impl FacePatch {
+    /// How far its faces look one way: 1 for a flat face, 0 where they cancel (a hole's walls).
+    pub fn leans(&self) -> f64 {
+        let (n, a) = self.normals.iter().zip(&self.areas).fold((Vec3::ZERO, 0.0), |(n, s), (d, a)| (n + *d * *a, s + a));
+        n.length() / f64::max(a, 1e-12)
+    }
     /// What the triangles' areas add up to.
     pub fn mesh_area(&self) -> f64 {
         self.triangles.iter().map(tri_area).sum()
@@ -1097,6 +1102,18 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                 let ask = if kind == "torque" { "`around +z` (or another axis)" } else { "`toward -z` (or another direction)" };
                 return Err(vec![Diag::error("E0642", "these faces look different ways, so which way does it push?", target.span).fix(format!("add {ask} after them, or write a line for each with its share"))]);
             }
+            // The walls of a hole, or a whole rib with both its sides: they face every way, and what
+            // little is left over once they cancel is no direction anyone meant.
+            if kind == "load" && given.is_none() && !is_mass
+                && let Some(f) = faces.as_ref().filter(|f| f.leans() < 0.5)
+                && normal.is_some()
+            {
+                let part_name = &r.ev.parts[part].name;
+                let mut one: Vec<&String> = f.names.iter().collect();
+                one.dedup();
+                let one = if one.len() > 1 { format!(", or name the one face it pushes on: {}", one.iter().take(6).map(|n| format!("`{part_name}.{n}`")).collect::<Vec<_>>().join(", ")) } else { String::new() };
+                return Err(vec![Diag::error("E0642", format!("`{}` faces several ways, so which way does it push?", crate::expr::render(target)), target.span).fix(format!("add `toward -z` (or another direction) after it{one}"))]);
+            }
             let direction = match (kind, given) {
                 (_, Some(d)) => d,
                 // A pressure pushes into the faces; its mean direction is for the digest.
@@ -1174,7 +1191,12 @@ pub fn digest_lines(m: &crate::Model) -> String {
         let mut lines = Vec::new();
         for l in c.loads.iter().filter(|l| !l.of_height) {
             let on = match &l.faces {
-                Some(f) if l.spread => format!("over {} ({} mm², {} face{})", l.what, thousands(f.area), f.names.len(), if f.names.len() == 1 { "" } else { "s" }),
+                Some(f) if l.spread => {
+                    // (A feature's name takes its sides in too: which faces that is.)
+                    let mixed = f.names.len() > 1 && f.leans() < 0.95 && !matches!(l.kind, LoadKind::Torque);
+                    let which = if mixed { format!(": {}{}", f.names.iter().take(5).map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", "), if f.names.len() > 5 { ", …" } else { "" }) } else { String::new() };
+                    format!("over {} ({} mm², {} face{}{which})", l.what, thousands(f.area), f.names.len(), if f.names.len() == 1 { "" } else { "s" })
+                }
                 Some(_) => format!("at {} {}", l.what, p(l.point)),
                 None => format!("at {}", p(l.point)),
             };
@@ -1195,6 +1217,7 @@ pub fn digest_lines(m: &crate::Model) -> String {
                 }
                 LoadKind::Torque => format!("torque {} {on} around {} on `{}`", show(l.magnitude, Dim::TORQUE), dir_text(l.direction), l.part),
             };
+            let what = what + &about_hinge(m, l);
             let read = if l.bare { format!(" (no unit in `{}`: read as {})", l.text, match l.kind { LoadKind::Force => "N", LoadKind::Pressure => "MPa", LoadKind::Torque => "N*mm" }) } else { String::new() };
             lines.push(what + &read);
         }
@@ -1219,6 +1242,27 @@ pub fn digest_lines(m: &crate::Model) -> String {
         }
     }
     o
+}
+
+/// What a load on a part that turns does about its axis: a force some way off it turns it with
+/// its lever arm, which is what the hand, spring or motor there has to hold.
+fn about_hinge(m: &crate::Model, l: &Load) -> String {
+    let Some(j) = m.joints.iter().find(|j| j.kind == crate::motion::JointKind::Hinge && (j.part == l.part || j.carries.contains(&l.part))) else { return String::new() };
+    let axis = j.axis.normalized();
+    let turns = match l.kind {
+        LoadKind::Force => (l.point + l.high - j.point).cross(l.resultant()).dot(axis),
+        LoadKind::Torque => l.direction.dot(axis) * l.magnitude,
+        LoadKind::Pressure => return String::new(),
+    };
+    // (A torque about the hinge itself says so already.)
+    if l.kind == LoadKind::Torque && (turns.abs() - l.magnitude).abs() < 1e-6 * l.magnitude {
+        return String::new();
+    }
+    let whose = if j.part == l.part { "its".to_string() } else { format!("`{}`'s", j.part) };
+    if turns.abs() < 1e-3 * l.magnitude {
+        return format!("; it does not turn it about {whose} hinge");
+    }
+    format!("; about {whose} hinge that is {} around {}", show(turns.abs(), Dim::TORQUE), dir_text(axis * turns.signum()))
 }
 
 fn thousands(v: f64) -> String {

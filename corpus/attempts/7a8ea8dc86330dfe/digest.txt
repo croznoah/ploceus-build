@@ -1,0 +1,31 @@
+note[N0604] print: `body` lies on its -y side (`print: -y`): 136 x 135.9 x 34.2 mm, 9993 mm² on the bed; needs no support
+note[N0604] print: `ring` lies on its +y side (`print: +y`): 98 x 97.9 x 12.6 mm, 2560.9 mm² on the bed; needs no support; bridges `slots.side(-y)[1]` 3.4 mm, `slots.side(-y)[2]` 3.4 mm, `slots.side(-y)[3]` 3.4 mm (within the 15 mm it spans)
+note[N0604] print: `blade1` lies on its +z side (`print: +z`): 77 x 27.5 x 16.5 mm, 1317.2 mm² on the bed; needs support under 1 face (17.2 mm²): `pin.side` overhangs at 89 deg from upright (50 prints), 17.2 mm² at [x -3.3..2.7, y 11.4..14.2, z -36.5..-35.7]
+note[N0604] print: `blade2` lies on its +z side (`print: +z`): 89.3 x 27.5 x 16.5 mm, 1651.6 mm² on the bed; needs support under 1 face (17.2 mm²): `pin.side` overhangs at 89 deg from upright (50 prints), 17.2 mm² at [x -2.7..3.3, y 11.4..14.2, z -19.5..-18.7]
+note[N0604] print: `blade3` lies on its +z side (`print: +z`): 89.3 x 27.5 x 16.5 mm, 1651.6 mm² on the bed; needs support under 1 face (17.2 mm²): `pin.side` overhangs at 89 deg from upright (50 prints), 17.2 mm² at [x -2.7..3.3, y 11.4..14.2, z -2.5..-1.7]
+note[N0604] print: `blade4` lies on its +z side (`print: +z`): 77 x 27.5 x 16.5 mm, 1317.2 mm² on the bed; needs support under 1 face (17.2 mm²): `pin.side` overhangs at 89 deg from upright (50 prints), 17.2 mm² at [x -3.3..2.7, y 11.4..14.2, z 14.5..15.3]
+note[N0604] print: `mesh_frame` lies on its +y side (`print: +y`): 98 x 98 x 15.6 mm, 3262.8 mm² on the bed; needs no support
+note[N0604] print: `press_ring` lies on its +y side (`print: +y`): 80.2 x 80.2 x 2.4 mm, 466.8 mm² on the bed; needs no support
+note[N0604] print: `bar` lies on its +y side (`print: +y`): 20.3 x 58.1 x 7.1 mm, 394.9 mm² on the bed; needs no support
+note[N0604] print: `crank` lies on its -y side (`print: -y`): 15.2 x 24 x 17 mm, 209.5 mm² on the bed; needs no support; bridges `hex_s.floor` 7.3 mm (within the 15 mm it spans)
+note[N0604] print: `knob` lies on its -y side (`print: -y`): 36 x 36 x 21 mm, 879 mm² on the bed; needs no support; bridges `mark.side(+y)` 2 mm (within the 15 mm it spans)
+note[N0703] balance: `knob` with `crank` (19.516 g) turns about the y axis through (0, 0, 0): centre of mass (-0.1, -10.5, -0.5) at 0.5 mm from the axis, inertia 2843 g·mm² about it; gravity turns it with up to 0.098 N·mm (at 75°) and least, 0 N·mm, at 0°
+note[N0703] balance: `blade1` with `bar` (7.302 g) turns about the x axis through (0, 27, -25.5): centre of mass (-0.8, 20.1, -20.3) at 8.6 mm from the axis, inertia 2126 g·mm² about it; it spins: unbalance 62.8 g·mm (at 600 rpm it shakes its bearing with 0.25 N; centre the mass on the axis to cut it); gravity turns it with up t
+note[N0703] balance: `blade2` (5.214 g) turns about the x axis through (0, 27, -8.5): centre of mass (0.4, 25.9, -8.9) at 1.2 mm from the axis, inertia 246 g·mm² about it; it spins: unbalance 6.2 g·mm (at 600 rpm it shakes its bearing with 0.02 N; centre the mass on the axis to cut it); gravity turns it with up to 0.061 N·mm (at
+note[N0703] balance: `blade3` (5.214 g) turns about the x axis through (0, 27, 8.5): centre of mass (0.4, 26.1, 8.1) at 1 mm from the axis, inertia 246 g·mm² about it; it spins: unbalance 5.4 g·mm (at 600 rpm it shakes its bearing with 0.02 N; centre the mass on the axis to cut it); gravity turns it with up to 0.053 N·mm (at 205
+note[N0703] balance: `blade4` (4.303 g) turns about the x axis through (0, 27, 25.5): centre of mass (-0.5, 26.3, 24.9) at 0.9 mm from the axis, inertia 212 g·mm² about it; it spins: unbalance 3.9 g·mm (at 600 rpm it shakes its bearing with 0.02 N; centre the mass on the axis to cut it); gravity turns it with up to 0.038 N·mm (a
+note[N0703] balance: `bar` (2.999 g) turns about the x axis through (0, 12.7, -37.5): centre of mass (-1.2, 12.9, -12) at 25.5 mm from the axis, inertia 2721 g·mm² about it; it spins: unbalance 76.5 g·mm (at 600 rpm it shakes its bearing with 0.3 N; centre the mass on the axis to cut it); gravity turns it with up to 0.75 N·mm (a
+SKILL.md:116:- `check cycle(crank)` and `check drive_torque(crank, case: …)` drive the whole loop. `check wear(crank, cycles: 100000, case: …) <= 0.2 mm` gives how deep each pin wears over that many cycles (joint forces over the cycle, the material's wear rate: nylon wears about ten times less than PLA) and where parts rub without a joint.
+SKILL.md:3:description: Heat, fans and vents (`heat 2 W in board`, `ambient 35 degC`, `fan 40 mm on case.back`, `check temperature(board)`, `check air_rise(case)`), water and drains, thermal fits, tipping, sliding and drop checks, driving a mechanism (`cycle`, `drive_torque`, `wear`), shaking at a motor's speed, strength when hot, snap arms and TPU that bend far, parts screwed or glued together, and where mater
+SKILL.md:156:  check drive_torque(crank, case: lift) <= 200 N*mm    input effort for a load case + weight
+  pass  drive_torque(knob) <= 100 N*mm  (drive_torque is 0.611 N·mm at `knob` = 72° against the parts' weight; the most a joint carries is 0.22 N at `mesh_frame`; `mesh_frame` held where built (drive one joint at a time) [tier: quasi-static through the mechanism (virtual work), 91 positions])  [C0420]
+note[N0311] mechanism: driven by `knob` from 0° to 150°; `blade1` ranges 0° to 80°; `blade2` ranges 0° to 80°; `blade3` ranges 0° to 80°; `blade4` ranges 0° to … [more: --detail N0311]
+note[N0300] motion: `knob` hinge about +y through (0, 0, 0), 0..150° (with `blade1` following in steps, 80° a turn, `blade2` following in steps, 80° a turn, … [more: --detail N0300]
+note[N0300] motion: `mesh_frame` slide along +y, 0..20 mm: snaps past `ring`: from 0.38 mm to 9.75 mm it passes through 0.45 mm of it (`mesh_frame.hooks_t` … [more: --detail N0300]
+note[N0655] comes apart: `bar` comes off `body` in two moves: up 7.9 mm, then toward +y (it goes on the other way round: toward -y, then down 7.9 mm)
+error[E0102] unexpected `Nm` after this item
+  --> tq.weave:213:33
+   |  check drive_torque(knob) <= 0.1 Nm
+   |                                  ^^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+end: 1 error, 0 warnings; first error[E0102] Nm; fix: put each feature or item on its own line, and continuation lines indented deeper; all of them, with fixes, under `problems` above

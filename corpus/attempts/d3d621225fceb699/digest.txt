@@ -1,0 +1,51 @@
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0101 = (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected `=` after the feature name, found `{`
+  --> design.weave:22:11
+   |  cheek_{if s < 0 then "l" else "r"} = add polygon([-base_d/2 + 3, 0], [base_d/2 - 3, 0], [10.5, axis_z, r: 9], [10.5, axis_z + 10.5, r: 9], [-10.5, axis_z + 10.5, r: 9], [-10.5, axis_z, r: 9], h: cheek) at {x: s*(len/2 - cheek/2) - cheek/2, y: 0, z: 0} along +x
+   |        ^
+   = fix: every feature line is `cheek_ = <shape or operation> …`
+end: 1 error, 0 warnings; first error[E0101] =; fix: every feature line is `cheek_ = <shape or operation> …`; all of them, with fixes, under `problems` above
+nothing to render
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0101] expected `=` after the feature name, found `{`
+  --> design.weave:22:11
+   |  cheek_{if s < 0 then "l" else "r"} = add polygon([-base_d/2 + 3, 0], [base_d/2 - 3, 0], [10.5, axis_z, r: 9], [10.5, axis_z + 10.5, r: 9], [-10.5, axis_z + 10.5, r: 9], [-10.5, axis_z, r: 9], h: cheek) at {x: s*(len/2 - cheek/2) - cheek/2, y: 0, z: 0} along +x
+   |        ^
+   = fix: every feature line is `cheek_ = <shape or operation> …`
+nothing to render
+122:loadcase lean { load 150 N on bracket.arm.side(+z) }
+123-load 5 N at clip.tip cycles: 10000 for: 1 year   // comes and goes; stays on (fatigue, creep)
+124-```
+125-
+126:Faces are named as anywhere else (`part.feature.face`; `part.feature` is all its faces); a point `{x, y, z}` is put on the nearest part's surface. `fixed` and `gravity` lines outside a `loadcase` hold in every case; other lines outside one make the case `main`, and a check with no `case:` answers for the worst of all cases. The digest's `loads` block lists each case with each load's point or face area, its direction and what the loads add up to.
+127-
+128-Every build solves them: a `structural:` note per loaded, held part and case gives deflection, peak stress and safety factor, which model answered (a beam, plate or pressure vessel found from the shape, in milliseconds; or FEA), its assumptions and the print orientation it read; a `stress concentration:` note or W0644 names a sharp inside corner where the section steps and the fillet that brings it down. Strength depends on how it is printed: `part hook material PETG print: -z { … }` says which side is down (default: as modelled, -z; `print: auto` picks one), and pulling across the layers is weaker. A part is taken as solid until `printer { infill: 15, walls: 2 }` says otherwise: then its walls and that infill carry the load, and more walls help more than more infill. Gyroid or lattice cores are not in the numbers, so leave margin.
+129-
+130-```
+131-check deflection(bracket, at: bracket.lip.top) <= 1 mm
+132-check stress(bracket) <= bracket.material.yield / 2
+133-check safety_factor(bracket, case: lean) >= 2      // one case; otherwise the worst
+134-check buckling(post) >= 3
+135-check fatigue(clip, cycles: 10000) >= 1             // or `cycles:` on the load line
+136-check creep(shelf, for: 1 year) <= 2 mm             // or `for:` on the load line; `temp: 40 degC`
+137-check snap_strain(lid.clip) <= 0.02                 // a snap_hook as it passes its catch
+138-check hinge_strain(box.hinge, angle: 180 deg) <= 0.05
+--
+157:loadcase pressed { load 90 N on body.stop.bottom toward +z
+158-                   load 120 N on body.pivot.side toward -z }
+159-check safety_factor(body, case: pressed) >= 2
+160-```
+161-
+162-## Parameters
+163-
+164-- `param name = value in lo..hi`: the build fails if the value is outside the range, which is in the value's unit (`param tilt = 80 deg in 60..90`). Mark a value a user is expected to set with `@user` after it.
+165-- A `let` written in a part belongs to that part, and one in a `for` round parts to that pass (`for i in 1..3 { let w = [46, 22, 36][i] … }`): two parts can each have their own `a`. One written at the top level counts everywhere. Lists count from 1.
+166-- A function saves writing the same shape or formula again: `let name(a, b: 5) = …` with a shape, an outline, a number or a point; `b: 5` is what `b` is when left out. One that gives an outline takes its height where it is used: `let wing(s) = polygon([0, 0], [s, 0], [0, s])`, then `add wing(20, h: 3)`. It may use params and other functions, and counts in the file it is written in. In its text `"{a}"` is the value given.
+167-- An outline with a name is given its height where it is used: `let key = polygon(…)`, then `body = key(h: 5)` in one part and `nest = cut key(grow: 0.3, depth: 5) on lid.top` in the other: `grow:` moves every side out (minus: in), so the pocket has the same gap all round.
+168-- Give every dimension a user might ask to change its own `param`, and derive the rest from it with `let`, so one edit updates everything.
+169-- Names are lower_snake_case. A feature cannot have the same name as a param, nor a word of the language (`slot`, `hole`, `row`, `size`: write `slot_` or `slots`).

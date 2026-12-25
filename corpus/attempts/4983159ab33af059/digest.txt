@@ -1,0 +1,93 @@
+SKILL.md:20:| `hole(d: , depth: )` | for `cut`; or a screw size instead of `d` (below). Heads: `csk: <d>` (90° countersink) or `cbore: <d>, cbore_depth: <depth>` | `opening`, `floor`, round `bore`; with a head also round `countersink`, or `seat` and round `counterbore` |
+SKILL.md:54:Own sizes: `hole(d: 3.4, csk: 7)` or `hole(d: 3.4, cbore: 6, cbore_depth: 3)`. A countersink or counterbore is cut on the face the hole is placed on.
+paper_towel_holder: Under-cabinet paper towel holder: two screw-on brackets and two plugs that push into the roll's core
+built in 3867 ms, 6 parts, 2 errors, 0 warnings; 1 of 6 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0532 bracket_l.tabs, E0532 bracket_r.tabs (each with its fix under `problems` at the end)
+
+part cabinet (reference): 420 x 280 x 18 mm (x -210..210, y -140..140, z 0..18), 2,116,800 mm³, 6 faces
+  panel  box 420x280x18 at …    +2,116,800 mm³  [x -210..210, y -140..140, z 0..18]
+
+part roll (reference): 280 x 120 x 120 mm (x -140..140, y -60..60, z -148..-28), 2,814,867 mm³, 4 faces, 1 hole or loop through
+  paper  tube d120/40 at … along +x    +2,814,867 mm³  [x -140..140, y -60..60, z -148..-28]
+
+part bracket_l (PETG, printed): 46 x 72 x 112 mm (x -152.5..-106.5, y -36..36, z -112..0), 53,419.9 mm³, 72 faces, 4 holes or loops through
+  tabs    fillet                                            FAILED (see problems)
+  (10 more features built; --detail bracket_l lists them)
+
+part plug_l (PETG, printed): 49 x 46 x 46 mm (x -154..-105, y -23..23, z -111..-65), 28,956.8 mm³, 11 faces
+  body  revolve polygon 12 points at … along …       +28,956.8 mm³  [x -154..-105, y -23..23, z -111..-65]
+
+part bracket_r (PETG, printed): 46 x 72 x 112 mm (x 106.5..152.5, y -36..36, z -112..0), 53,419.9 mm³, 72 faces, 4 holes or loops through
+  tabs    fillet                                            FAILED (see problems)
+  (10 more features built; --detail bracket_r lists them)
+
+part plug_r (PETG, printed): the same as `plug_l`, at x 105..154, y -23..23, z -111..-65
+
+checks
+  pass  safety_factor(bracket_r) >= 2  (safety_factor(bracket_r) is 4.26 (against the layer bond: 7.51 MPa of tension across the layers, PETG holds 32 MPa; peak 8.01 MPa at (152.1, 6.9, -67.5), on `soft.face`) in case tug_sideways [FEA: 32,545 quadratic tets, 919 ms; it is not a clean beam, plate … [more: --detail all]
+  FAIL  deflection(bracket_r) <= 1.5 mm  (deflection(bracket_r) is 6.22 mm at (151.7, -13.3, -111) in case tug_sideways [FEA: 32,545 quadratic tets, 919 ms; it is not a clean beam, plate or pressure vessel (`bracket_r.screws` faces several ways: a beam needs a flat end)]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `bracket_r` about 1.61× deeper in the direction it bends near (151.7, -13.3, -111) (deflection goes as 1/depth³), or shorten the span, or add a rib along it)  [C0301]
+  pass  single_solid(bracket_l, bracket_r, plug_l, plug_r)  [C0101]
+  pass  min_wall(bracket_l, bracket_r, plug_l, plug_r) >= 1.6  (min_wall(bracket_l, bracket_r, plug_l, plug_r) is 2.523 mm in `plug_l` (thinnest of 4 parts; `bracket_l` 3.77 mm, `bracket_r` 3.77 mm, `plug_r` 2.52 mm), between `body.side(2)` and `body.side(12)` near (-116.8, -17.2, -83.7))  [C0201]
+  pass  gap(roll, bracket_r) >= 4  (gap(roll, bracket_r) is 6.5 mm at the closest, near (143.3, 20, -88), between `roll.paper` and `bracket_r.side`)  [C0202]
+  pass  fits_bed(bracket_l, bracket_r, plug_l, plug_r, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `roll` slide along +z, 0..14 mm: moves freely, hits nothing on the way; stopped at 0 mm (`roll` meets `bracket_l`); past 14 mm it runs on 0.5 to 2 mm until `roll` meets `bracket_l`
+note[N0201] hardware: 4x 4x16 wood screw at `bracket_l.screws`
+note[N0201] hardware: 4x 4x16 wood screw at `bracket_r.screws`
+note[N0202] bill of materials: make bracket_l (67.8 g PETG, 53.4 cm³), plug_l (36.8 g PETG, 29 cm³), bracket_r (67.8 g PETG, 53.4 cm³), plug_r (36.8 g PETG, 29 … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `bracket_l`: 14 (7 along x within [x -151.7..-111.5, y -36..36, z -88..-6]; 2 curved [x -146.5, y … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `bracket_r`: 14 (7 along x within [x 111.5..151.7, y -36..36, z -88..-6]; 2 curved [x 146.5, y … [more: --detail N0111]
+note[N0110] gaps between parts: `cabinet` touches `bracket_l` over x -148..-111, y -31.5..31.5, z 0; `cabinet` touches `bracket_r` over x 111..148, y … [more: --detail N0110]
+note[N0604] print: `bracket_l` lies on its -x side (`print: -x`): 72 x 112 x 46 mm, 5621.9 mm² on the bed; needs support under 1 face (325.8 mm²): `web.face` … [more: --detail N0604]
+note[N0604] print: `plug_l` lies on its +x side (`print: +x`): 46 x 46 x 49 mm, 300.2 mm² on the bed; needs no support
+note[N0604] print: `bracket_r` lies on its +x side (`print: +x`): 72 x 112 x 46 mm, 5621.9 mm² on the bed; needs support under 1 face (325.8 mm²): `web.face` … [more: --detail N0604]
+note[N0604] print: `plug_r` lies on its -x side (`print: -x`): 46 x 46 x 49 mm, 300.2 mm² on the bed; needs no support
+note[N0602] material: `bracket_l` PETG 67.8 g solid, about 67.8 g printed, 22.21 m of filament; `plug_l` PETG 36.8 g solid, about 36.8 g printed, 12.04 m of … [more: --detail N0602]
+note[N0600] structural: `bracket_r` case tug_down, FEA: 32,545 quadratic tets, 1654 ms: deflection 0.472 mm at (151.7, -24, -103.9) toward (-0.723, 0.267, … [more: --detail N0600]
+note[N0600] structural: `bracket_r` case tug_forward, FEA: 32,545 quadratic tets, 1157 ms: deflection 0.538 mm at (146.5, 14.9, -110.5) toward (-0.166, -0.982, … [more: --detail N0600]
+note[N0600] structural: `bracket_r` case tug_sideways, FEA: 32,545 quadratic tets, 919 ms: deflection 6.22 mm at (151.7, -13.3, -111) toward (0.999, 0.008, … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case tug_down: 1 load, 2 supports; the loads add up to 80 N toward -z
+    force 80 N over bracket_r.seat (101 mm², 1 face) toward -z on `bracket_r`
+    fixed bracket_r.screws on `bracket_r` (482 mm², 8 faces, facing -z)
+    fixed bracket_l.screws on `bracket_l` (482 mm², 8 faces, facing -z)
+  case tug_forward: 1 load, 2 supports; the loads add up to 60 N toward -y
+    force 60 N over bracket_r.drop.side(-y) (39 mm², 1 face) toward -y on `bracket_r`
+    fixed bracket_r.screws on `bracket_r` (482 mm², 8 faces, facing -z)
+    fixed bracket_l.screws on `bracket_l` (482 mm², 8 faces, facing -z)
+  case tug_sideways: 1 load, 2 supports; the loads add up to 30 N toward +x
+    force 30 N over bracket_r.seat (101 mm², 1 face) toward +x on `bracket_r`, along the face: it drags on it and does not push into it
+    fixed bracket_r.screws on `bracket_r` (482 mm², 8 faces, facing -z)
+    fixed bracket_l.screws on `bracket_l` (482 mm², 8 faces, facing -z)
+
+problems
+error[E0532] bracket_l.tabs: `edges(base.side(+x), base.side(-y)), edges(base.side(+x), base.side(+y))` matches no sharp edges of the part
+  --> design.weave:47:17
+   |  tabs = fillet [edges(base.side(+x), base.side(-y)), edges(base.side(+x), base.side(+y))] 8
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+error[E0532] bracket_r.tabs: `edges(base.side(-x), base.side(-y)), edges(base.side(-x), base.side(+y))` matches no sharp edges of the part
+  --> design.weave:64:17
+   |  tabs = fillet [edges(base.side(-x), base.side(-y)), edges(base.side(-x), base.side(+y))] 8
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+summarised: the full digest is 12652 characters, over the budget of 8000; shortened: long notes, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 0 warnings; 1 of 6 checks FAILED; first error[E0532] bracket_l.tabs; fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet; all of them, with fixes, under `problems` above
+paper_towel_holder: Under-cabinet paper towel holder: two screw-on brackets and two plugs that push into the roll's core
+built in 87 ms, 6 parts, 2 errors, 0 warnings; 1 of 6 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  deflection(bracket_r) <= 1.5 mm  (deflection(bracket_r) is 6.22 mm at (151.7, -13.3, -111) in case tug_sideways [FEA: 32,545 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (`bracket_r.screws` faces several ways: a beam needs a flat end)]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `bracket_r` about 1.61× deeper in the direction it bends near (151.7, -13.3, -111) (deflection goes as 1/depth³), or shorten the span, or add a rib along it)  [C0301]
+error[E0532] bracket_l.tabs: `edges(base.side(+x), base.side(-y)), edges(base.side(+x), base.side(+y))` matches no sharp edges of the part
+  --> design.weave:47:17
+   |  tabs = fillet [edges(base.side(+x), base.side(-y)), edges(base.side(+x), base.side(+y))] 8
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+error[E0532] bracket_r.tabs: `edges(base.side(-x), base.side(-y)), edges(base.side(-x), base.side(+y))` matches no sharp edges of the part
+  --> design.weave:64:17
+   |  tabs = fillet [edges(base.side(-x), base.side(-y)), edges(base.side(-x), base.side(+y))] 8
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+wrote o.png (4 views, drawn on the CPU in 77 ms)
+wrote p.png (1 view, drawn on the CPU in 70 ms)
+wrote q.png (4 views, drawn on the CPU in 76 ms)

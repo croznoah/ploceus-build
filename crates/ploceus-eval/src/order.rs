@@ -353,8 +353,10 @@ impl Work<'_> {
                 }
                 let (Some(a), Some(b)) = (&parts[i].body, &parts[j].body) else { return false };
                 match crate::motion::push_off(a, b) {
-                    Some((way, depth)) if way.dot(d) > 0.999 => {
-                        past.push(format!("a catch {} mm deep", trim((depth * 100.0).round() / 100.0)));
+                    // (A circuit board does not bend past a ledge, nor a thick wall round it.)
+                    Some((way, depth)) if way.dot(d) > 0.999 && let Some((k, strain)) = crate::motion::gives(a, b, [parts[i].reference, parts[j].reference]) => {
+                        let much = if strain >= 0.01 { format!(", about {}%", trim((strain * 100.0).round())) } else { String::new() };
+                        past.push(format!("a catch {} mm deep (`{}` bends for it{much})", trim((depth * 100.0).round() / 100.0), parts[[i, j][k]].name));
                         true
                     }
                     _ => false,

@@ -1,0 +1,132 @@
+design poe_pi_box "Vented wall box for a Raspberry Pi 4 with a PoE hat, snap-on lid"
+
+mounted on wall
+
+param wall = 2.4 in 2..4
+param side = 13 in 11..20        // board edge to side wall: air, and the wall screws
+param lift = 8 in 6..12          // air behind the board
+param hat_up = 13 in 11..16      // Pi board to hat board: the standoffs' length
+param front_room = 39 in 34..50  // Pi board to the lid: the hat and its tallest part
+param head = 52 in 20..60        // chimney above the board
+param vent_w = 3 in 2..4         // keeps wasps out
+param pad = 2 in 1.5..3          // soft thermal pad, processor to angle
+param fin_h = 30 in 15..40       // outside heatsink fins
+
+let pcb = 1.4
+let iw = 56 + 2*side             // inside width
+let ih = 85 + 5 + head           // inside height: 5 is the jack's overhang and a gap
+let ow = iw + 2*wall
+let oh = ih + 2*wall
+let zc = wall + 5 + 42.5         // the board's middle
+let dep = wall + lift + pcb + front_room   // back to the lid's inner face
+let yb = -(wall + lift)          // back of the Pi's board
+let yf = yb - pcb                // front of the Pi's board
+let ho = 20                      // hook length
+let socx = 4.5
+let socz = zc + 13.25
+let bar_t = 5                    // aluminium angle 60 x 30 x 5, cut 30 long
+let bar_z = socz + 2             // clear of the camera connector
+let bar_y = yf - 2.4 - pad       // the angle's face over the processor
+let sy = -dep/2 - 0.5            // the heatsink's middle
+let sz = oh/2 - 1
+let ledge_y = -dep + ho - 1.7 + 0.5
+let gapf = 8.4                   // fin pitch: a screw head goes between
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: ASA }
+material black_al from al6063 { finish: anodised }
+material thermal_pad from TPU { conductivity: 6 W/m/K }
+material copper_board from g10 { conductivity: 15 W/m/K }   // copper planes, averaged
+
+part pi reference material copper_board {
+  board = std.raspberry_pi_4b(pcb_t: 1.4) at {x: 0, y: yb, z: zc} along -y spin -90
+  jack  = add box(x: 16, y: 13.5, z: 21.3) at {x: 17.75, y: yf - 13.5/2, z: zc - 45.5}
+  usb1  = add box(x: 13.2, y: 16, z: 17.5) at {x: -1, y: yf - 8, z: zc - 45.5}
+  usb2  = add box(x: 13.2, y: 16, z: 17.5) at {x: -19, y: yf - 8, z: zc - 45.5}
+  eth   = cut port(12, 9) on jack.side(-z)
+}
+part soc reference material aluminium {      // its metal lid
+  chip = box(x: 15, y: 2.4, z: 15) at {x: socx, y: yf - 1.2, z: socz - 7.5}
+}
+part gap_pad reference soft material thermal_pad {
+  sheet = box(x: 15, y: pad, z: 15) at {x: socx, y: yf - 2.4 - pad/2, z: socz - 7.5}
+}
+part angle material black_al made: machined {
+  long  = box(x: ow/2 + 12, y: bar_t, z: 30) at {x: (12 - ow/2)/2, y: bar_y - bar_t/2, z: bar_z - 15}
+  short = add box(x: bar_t, y: 30, z: 30) at {x: -ow/2 + bar_t/2, y: bar_y - 15, z: bar_z - 15}
+  taps  = cut hole(M3 tap) on short.side(-x) at [{y: sy - gapf, z: bar_z - 9}, {y: sy - gapf, z: bar_z + 9}] through
+}
+part heatsink reference material black_al {
+  base  = box(x: 5, y: 44, z: 110) at {x: -ow/2 - 2.5, y: sy, z: sz - 55}
+  fins  = add box(x: fin_h, y: 2, z: 110) at [for i in 0..5: {x: -ow/2 - 5 - fin_h/2, y: sy - 21 + gapf*i, z: sz - 55}]
+  to_bar  = cut hole(M3 clearance) on base.side(-x) at [{y: sy - gapf, z: bar_z - 9}, {y: sy - gapf, z: bar_z + 9}] through
+  to_case = cut hole(M3 clearance) on base.side(-x) at [{y: sy, z: 26}, {y: sy, z: 98}] through
+}
+part hat reference material copper_board {
+  plate = box(x: 56, y: 1.6, z: 65) at {x: 0, y: yf - hat_up - 0.8, z: zc - 22.5}
+  parts = add box(x: 26, y: 9, z: 22) at {x: -8, y: yf - hat_up - 1.6 - 4.5, z: zc + 4}
+  holes = cut hole(d: 2.7) on plate.side(-y) at [for p in [[-24.5, 39], [24.5, 39], [-24.5, -19], [24.5, -19]]: {x: p[1], z: zc + p[2]}] through
+}
+part standoffs reference material brass {
+  posts = tube(od: 5, id: 2.1, h: hat_up) at [for p in [[-24.5, 39], [24.5, 39], [-24.5, -19], [24.5, -19]]: {x: p[1], y: yf, z: zc + p[2]}] along -y
+}
+
+part case material ASA print: +y {
+  body  = rounded_box(ow, oh, h: dep, r: 5) at {x: 0, y: 0, z: oh/2} along -y
+  room  = cut pocket(inset: wall, depth: dep - wall, r: 2.6) on body.top
+  posts = add cylinder(d: 7, h: lift) on room.floor at pi.holes
+  pilot = cut hole(M2.5 tap, depth: lift + 0.6) on posts.top at pi.holes
+  screws = cut hole(d: 4.5) on room.floor at [for p in [[-1, 14], [1, 14], [-1, oh - 14], [1, oh - 14]]: {x: p[1]*(iw/2 - 6), z: p[2]}] through wall
+  ribs  = add box(x: 8, y: -sy + 5, z: 9) at [for z in [26, 98]: {x: -iw/2 + 3.5, y: (sy - 5)/2 - 0.1, z: z - 4.5}]
+  taps  = cut hole(M3 tap, depth: 8) on body.side(-x) at [{y: sy, z: 26}, {y: sy, z: 98}]
+  notch = cut box(x: wall + 2, y: 60, z: 30.6) at {x: -ow/2 + wall/2, y: bar_y + 0.3 - 30, z: bar_z - 15.3}   // the angle drops in from the front
+  plug  = cut box(x: 22, y: 23, z: wall + 2) at {x: 17.75, y: yf - 8, z: -1}
+  plug_c = chamfer edges(plug.side(-y), [plug.side(+x), plug.side(-x)]) 4   // prints without a long bridge
+  low   = cut box(x: vent_w, y: dep - 16, z: wall + 2) at [for x in [-36, -31, -26, -21, -16, 33]: {x: x, y: -dep/2 + 3, z: -1}]
+  low_s = cut box(x: wall + 2, y: dep - 16, z: vent_w) at [for i in 0..5: {x: ow/2 - wall/2, y: -dep/2 + 2, z: 10 + 5*i}]
+  high  = cut box(x: wall + 2, y: dep - 16, z: vent_w) at [for i in 0..8: {x: ow/2 - wall/2, y: -dep/2 + 2, z: oh - wall - 7 - 5*i}]
+  ledge_lo = add box(x: 14, y: 3.4, z: 1.4) at {x: -4, y: ledge_y, z: wall - 0.1}   // the lid's hooks catch behind these
+  ledge_hi = add box(x: 14, y: 3.4, z: 1.4) at {x: -4, y: ledge_y, z: oh - wall - 1.3}
+  slope_lo = chamfer edges(ledge_lo.top, ledge_lo.side(+y)) 1.2
+  slope_hi = chamfer edges(ledge_hi.bottom, ledge_hi.side(+y)) 1.2
+}
+part lid material ASA print: -y {
+  plate = rounded_box(ow, oh, h: 2.4, r: 5) at {x: 0, y: -dep, z: oh/2} along -y
+  hooks = add snap_hook(w: 10, overlap: 0.9, l: ho, release: 50, t: 1.3) on plate.bottom at [{x: -4, z: oh - wall - 1.3 - 0.3}] toward +z
+  hooks_low = add snap_hook(w: 10, overlap: 0.9, l: ho, release: 50, t: 1.3) on plate.bottom at [{x: -4, z: wall + 1.3 + 0.3}] toward -z
+  stops = add box(x: 14, y: 4, z: 2) at [for x in [-32, 24], z in [wall + 0.3, oh - wall - 2.3]: {x: x, y: -dep + 1.9, z: z}]
+  upper = cut box(x: 60, y: 6, z: vent_w) at [for i in 0..9: {x: 0, y: -dep, z: oh - 14 - 5*i}]
+  lower = cut box(x: 60, y: 6, z: vent_w) at [for i in 0..5: {x: 0, y: -dep, z: 11 + 5*i}]
+  spine = add box(x: 4, y: 2.4, z: oh - 16) at {x: 0, y: -dep - 1.2, z: 8}   // stiffens the long bars
+  grips = add box(x: 30, y: 2.4, z: 6) at [{x: 0, y: -dep - 1.2, z: -4}, {x: 0, y: -dep - 1.2, z: oh - 2}]
+  soft  = chamfer plate.top.edges 0.8
+}
+hardware M2.5x6 pan x4 at hat.holes "hat to standoffs"
+
+hardware M3x10 pan x2 at heatsink.to_bar "heatsink to angle, paste between"
+hardware M3x12 pan x2 at heatsink.to_case "heatsink to case"
+
+ambient 45 degC
+heat 4 W in soc
+heat 1 W in pi
+heat 2 W in hat
+contact paste between angle, heatsink
+contact paste between soc, pi
+check temperature(soc) <= 80 degC
+check temperature(hat) <= 85 degC
+check air_rise(case) <= 15 K
+check keeps_shape(case)
+check keeps_shape(lid)
+check plugs_in(pi.eth)
+check latched(lid.hooks, case)
+check latched(lid.hooks_low, case)
+check keeps_shape(angle)
+check gap(angle, hat) >= 3
+check gap(angle, pi) >= 1
+check single_solid(case)
+check single_solid(lid)
+check min_wall(case) >= 1.6
+check assembly_order()
+fixed case.screws
+load 40 N on case.body.top
+load 60 N on case.body.side(+z)
+check safety_factor(case) >= 2

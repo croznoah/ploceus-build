@@ -53,6 +53,9 @@ pub struct Bolt {
     pub preload: f64,
     /// Its material's modulus, MPa.
     pub e: f64,
+    /// Judged by what it holds, not by the stress round it: a coarse run needs no fine mesh there
+    /// (a frame with dozens of wood screws).
+    pub by_hold: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -367,7 +370,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
         let longest = (0..3).map(|k| hi[k] - lo[k]).fold(0.0, f64::max);
         let mut size = SizeGrid::uniform(lo, hi, h, ((longest / (h * 0.5)).ceil() as usize).clamp(4, 96));
         for b in bolts {
-            let fine = (0.6 * b.d).min(h);
+            let fine = (if p.options.walls >= 4.0 && b.by_hold { 2.5 } else { 0.6 } * b.d).min(h);
             if b.parts.0 == i {
                 size.refine_ball(b.head, 1.2 * b.d, fine);
             }

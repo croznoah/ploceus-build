@@ -1,0 +1,101 @@
+louvre_vent: round louvre vent for a 100 mm duct: four linked blades, one knob
+built in 1044 ms, 10 parts, 1 error, 5 warnings; 4 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0323 blade1.plate, W0525 body.screws, W0755 body, W0751 ring, W0598 blade1.tip, W0755 bar (each with its fix under `problems` at the end)
+
+part duct (reference): 102 x 90 x 102 mm (x -51..51, y 0.5..90.5, z -51..51), 28,557.1 mm³, 4 faces, 1 hole or loop through
+  pipe  tube d102/100 at … along +y     +28,557.1 mm³  [x -51..51, y 0.5..90.5, z -51..51]
+
+part body (PETG, printed): 136 x 34.2 x 136 mm (x -68..68, y -5..29.2, z -68..68), 103,121 mm³, 63 faces, 7 holes or loops through
+  (17 more features built; --detail body lists them)
+
+part ring (PETG, printed): 98 x 12 x 98 mm (x -49..49, y 29.2..41.2, z -49..49), 21,491.8 mm³, 40 faces, 5 holes or loops through
+  (7 more features built; --detail ring lists them)
+
+part blade1 (PETG, printed): 73.95 x 18.902 x 16.665 mm (x -36.975..36.975, y 10.098..29, z -40.165..-23.5), 1,360.5 mm³, 21 faces
+  plate  polygon(…, …, h: t)                  FAILED (see problems)
+  (4 more features built; --detail blade1 lists them)
+
+part blade2 (PETG, printed): 89.279 x 18.902 x 16.665 mm (x -44.639..44.639, y 10.098..29, z -23.165..-6.5), 1,553.1 mm³, 21 faces
+  plate  polygon(…, …, h: t)                  FAILED (see problems)
+  (4 more features built; --detail blade2 lists them)
+
+part blade3 (PETG, printed): 89.279 x 18.902 x 16.665 mm (x -44.639..44.639, y 10.098..29, z -6.165..10.5), 1,553.1 mm³, 21 faces
+  plate  polygon(…, …, h: t)                  FAILED (see problems)
+  (4 more features built; --detail blade3 lists them)
+
+part blade4 (PETG, printed): 73.95 x 18.902 x 16.665 mm (x -36.975..36.975, y 10.098..29, z 10.835..27.5), 1,360.5 mm³, 21 faces
+  plate  polygon(…, …, h: t)                  FAILED (see problems)
+  (4 more features built; --detail blade4 lists them)
+
+part bar (PETG, printed): 19.977 x 7.1 x 58.1 mm (x -16.977..3, y 9.548..16.648, z -40.715..17.385), 2,356.2 mm³, 19 faces, 5 holes or loops through
+  (4 more features built; --detail bar lists them)
+
+part crank (PETG, printed): 15.126 x 17.398 x 23.665 mm (x -7.626..7.5, y -0.8..16.598, z -16.165..7.5), 1,349.9 mm³, 18 faces, 1 hole or loop through
+  (5 features built; --detail crank lists them)
+
+part knob (PETG, printed): 36 x 21 x 36 mm (x -18..18, y -19.2..1.8, z -18..18), 14,009.3 mm³, 55 faces
+  (7 features built; --detail knob lists them)
+
+checks
+  pass  single_solid(body, ring, bar, crank, knob)  [C0101]
+  pass  fits_bed(body, bed: size(220, 220, 250))  [C0102]
+  pass  min_wall(body, ring, bar, crank, knob) >= 1.5  (min_wall(body, ring, bar, crank, knob) is 1.601 mm in `ring` (thinnest of 5 parts; `body` 2.05 mm, `bar` 1.6 mm, `crank` 2.64 mm, `knob` 3.75 mm), between `bore.side` and `holes.bore[3]` near (0, 33.2, 43.2))  [C0201]
+  pass  safety_factor(body) >= 2  (safety_factor(body) is 3.18 (against PETG yield 44.4 MPa in the peak's direction; peak 14 MPa at (7, -5, -10.3), where `flange.bottom` meets `spine.side(+x)`) in case main [FEA: 40,376 quadratic tets, 687 ms; fine FEA: the quick one could not answer]; assumes … [more: --detail all]
+note[N0311] mechanism: driven by `knob` from 0° to 150°; `blade1` ranges 0° to 80°; `blade2` ranges 0° to 80°; `blade3` ranges 0° to 80°; `blade4` ranges 0° to … [more: --detail N0311]
+note[N0300] motion: `knob` hinge about +y through (0, 0, 0), 0..150° (with `blade1` following in steps, 80° a turn, `blade2` following in steps, 80° a turn, … [more: --detail N0300]
+note[N0200] screws: M4 through `body.screws` x4 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M3 through `crank.screw`: `bar` sits over 1 of 1 (5.298 mm out), so drive them before it goes on
+note[N0201] hardware: 4x M3x20 socket at `ring.holes`: 20 mm long from under the head; thread 8 mm into `body`
+note[N0201] hardware: 1x M3x10 countersunk at `crank.screw`: 10 mm long from the face (head sunk in); thread 7.6 mm into `knob`
+note[N0201] hardware: 4x 4 x 30 mm countersunk wood screw with wall plug (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make body (131 g PETG, 103.1 cm³), ring (27.3 g PETG, 21.5 cm³), blade1 (1.7 g PETG, 1.4 cm³), blade2 (2 g PETG, 1.6 cm³), … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `knob`: 38 (24 along y within [x -17.8..17.8, y -18.2..-5.2, z -17.8..17.8]; 14 curved within [x -16.6..16.6, y -19.2, z -16.6..16.6])
+note[N0110] gaps between parts: `duct` to `body` 0.5 mm at the closest, near (51, 0.3, 0); `duct` to `ring` 0.99 mm at the closest, near (0, 40.7, 49.5); … [more: --detail N0110]
+note[N0604] print: `body` lies on its -y side (`print: -y`): 136 x 135.9 x 34.2 mm, 9324 mm² on the bed; needs no support
+note[N0604] print: `ring` lies on its -y side (`print: -y`): 98 x 97.9 x 12 mm, 1466.5 mm² on the bed; needs support under 1 face (1003.9 mm²): … [more: --detail N0604]
+note[N0604] print: `blade1` lies on its +z side (`print: +z`): 73.9 x 18.9 x 16.6 mm, 22 mm² on the bed; needs support under 3 faces (193.9 mm²): `axle.side` … [more: --detail N0604]
+note[N0604] print: `blade2` lies on its +z side (`print: +z`): 89.3 x 18.9 x 16.6 mm, 26.6 mm² on the bed; needs support under 3 faces (225.9 mm²): `axle.side` … [more: --detail N0604]
+note[N0604] print: `blade3` lies on its +z side (`print: +z`): 89.3 x 18.9 x 16.6 mm, 26.6 mm² on the bed; needs support under 3 faces (225.9 mm²): `axle.side` … [more: --detail N0604]
+note[N0604] print: `blade4` lies on its +z side (`print: +z`): 73.9 x 18.9 x 16.6 mm, 22 mm² on the bed; needs support under 3 faces (193.9 mm²): `axle.side` … [more: --detail N0604]
+note[N0604] print: `bar` lies on its +y side (`print: +y`): 20 x 58.1 x 7.1 mm, 409.5 mm² on the bed; needs no support
+note[N0604] print: `crank` lies on its -y side (`print: -y`): 15.1 x 23.7 x 17.4 mm, 206.4 mm² on the bed; needs no support; bridges `hex_s.floor` 7.3 mm (within the 15 mm it spans)
+note[N0604] print: `knob` lies on its -y side (`print: -y`): 36 x 36 x 21 mm, 879 mm² on the bed; needs no support; bridges `mark.side(+y)` 2 mm (within the 15 mm it spans)
+note[N0602] material: `body` PETG 131 g solid, about 131 g printed, 42.87 m of filament; `ring` PETG 27.3 g solid, about 27.3 g printed, 8.94 m of filament; … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `body`, `blade1`, `blade2`, `blade3`, `blade4`, … [more: --detail N0603]
+note[N0600] structural: `body` case main, FEA: 40,376 quadratic tets, 687 ms: deflection 1.49 mm at (-12, -3, 0) toward +y; stress 14 MPa at (7, -5, -10.3); … [more: --detail N0600]
+note[N0703] balance: `knob` with `crank` (19.506 g) turns about the y axis through (0, 0, 0): centre of mass (-0.1, -10.5, -0.5) at 0.5 mm from the axis, … [more: --detail N0703]
+note[N0703] balance: `blade1` with `bar` (4.72 g) turns about the x axis through (0, 27, -25.5): centre of mass (-1.2, 17.2, -17.5) at 12.7 mm from the axis, … [more: --detail N0703]
+note[N0703] balance: `blade2` (1.972 g) turns about the x axis through (0, 27, -8.5): centre of mass (1.2, 24.2, -10.5) at 3.4 mm from the axis, inertia 102 … [more: --detail N0703]
+note[N0703] balance: `blade3` (1.972 g) turns about the x axis through (0, 27, 8.5): centre of mass (1.2, 24.2, 6.5) at 3.4 mm from the axis, inertia 102 g·mm² … [more: --detail N0703]
+note[N0703] balance: `blade4` (1.728 g) turns about the x axis through (0, 27, 25.5): centre of mass (-1.3, 23.8, 23.3) at 3.9 mm from the axis, inertia 101 … [more: --detail N0703]
+note[N0703] balance: `bar` (2.992 g) turns about the x axis through (0, 13.1, -37.2): centre of mass (-1.2, 13.3, -11.7) at 25.5 mm from the axis, inertia 2716 … [more: --detail N0703]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 60 N toward +y
+    force 60 N over body.hub.bottom (387.3 mm², 1 face) toward +y on `body`
+    fixed body.screws on `body` (446.8 mm², 8 faces, facing -y)
+
+problems
+error[E0323] blade1.plate: expected a length, got a list
+  --> design.weave:77:23
+   |  plate   = polygon([for k in -1..7: [hw(z0, max(0, k*c/7)), yp + o*(if k < 0 then -c else k*c/7)]], [for k in -7..1: [-hw(z0, max(0, -k*c/7)), yp + o*(if k > 0 then -c else -k*c/7)]], h: t) at {x: 0, y: 0, z: z0}
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+warning[W0525] body.screws: the M4 screws through `body.screws` point +y and come out of the part at y = 0, but `body` reaches 29.2 mm past that: a wall or panel they screw into would run into the part itself
+  --> design.weave:44:6
+   = fix: the heads are on the side that goes against the surface: put the countersinks or counterbores on the other face (the one a screwdriver reaches), so the screws point into the wall
+warning[W0755] body: the sharp bottom edge of `body` on the bed (`flange.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `knob` is 0.15 mm beside it at (1.7, -5, 4.9): the flare closes the gap there, so the fit binds (`flange.bottom` faces -y)
+  --> design.weave:44:6
+   = fix: chamfer the bottom edge with the earlier chamfer on `flange.bottom`, in one line (a second chamfer meets it at the corners): `edge = chamfer edges(flange.bottom, [flange.side, shaft_h]) 1.2` (tried: it builds) in place of `edge`'s line (`flange.bottom` faces -y)
+warning[W0751] ring: `ring` lying on its -y side needs support under 1003.9 mm²: `window.side(+y)` a flat underside sticking out 21.3 mm over nothing (held at one end only, so it is no bridge), 1003.9 mm² at [x -49..49, y 31.2, z -36..33.5] (`window.side(+y)` faces -y)
+  --> design.weave:60:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0598] blade1.tip: `blade1` has a sliver after `tip`: face ear.side(3) is a sliver only 1.6e-4 mm wide (4.7e-4 mm² over 6 mm of edge)
+  --> design.weave:80:5
+   = fix: two faces nearly line up or graze each other there: give them the same value so they meet exactly, or move one 0.05 mm or more so they clearly cross or clearly miss
+   = may only come from `blade1.plate` failing: fix that first, then look at this again
+warning[W0755] bar: the sharp bottom edge of `bar` on the bed (`body.side(+y)`) flares out about 0.2 mm in the first layer (elephant foot), and `crank` is 0.19 mm beside it at (-3.3, 16.6, -9): the flare closes the gap there, so the fit binds
+  --> design.weave:85:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(body.side(+y), track) 0.4` (tried: it builds) as the part's last line
+summarised: the full digest is 21120 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 5 warnings; 4 checks pass; first error[E0323] blade1.plate; all of them, with fixes, under `problems` above

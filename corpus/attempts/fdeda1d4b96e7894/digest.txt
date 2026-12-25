@@ -1,0 +1,122 @@
+top_line6` failing: fix that first, then look at this again
+error[E0520] wing_r.top_line1: the result would have zero thickness along an edge near (-27.371, -34.299, 112.709)
+  --> design.weave:71:5
+   |  top_line[k]   = cut feather_line(k, 1) at {x: -4, y: -7 + sin(dihedral) * (wing_t - feather_cut), z: 80 + cos(dihedral) * (wing_t - feather_cut)} along [0, sin(dihedral), cos(dihedral)] spin 90 - sweep_back
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the cut leaves a wall of zero thickness there; make the cut smaller, or bigger so it breaks through
+   = kernel: subtract, zero-thickness (zero-thickness): blade.side(10) (spline), blade.side(7) (spline), top_line1.side(4) (plane); the solids touch along an edge; at (-27.371, -34.299, 112.709)
+error[E0520] wing_r.under_line1: the result would have zero thickness along an edge near (-27.371, -35.339, 111.773)
+  --> design.weave:72:5
+   |  under_line[k] = cut feather_line(k, 1) at {x: -4, y: -7 + sin(dihedral) * (feather_cut - 20), z: 80 + cos(dihedral) * (feather_cut - 20)} along [0, sin(dihedral), cos(dihedral)] spin 90 - sweep_back
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the cut leaves a wall of zero thickness there; make the cut smaller, or bigger so it breaks through
+   = kernel: subtract, zero-thickness (zero-thickness): blade.side(10) (spline), blade.side(7) (spline), under_line1.side(4) (plane); the solids touch along an edge; at (-27.371, -35.339, 111.773)
+   = may only come from `wing_r.top_line1` failing: fix that first, then look at this again
+error[E0321] body_l.slit: `this outline` cannot grow by 0.3 mm: a side or a round of it would vanish, or it has a spline side
+  --> design.weave:85:17
+   |  slit    = cut wing(-1)(grow: glue_gap, h: wing_t + 2 * glue_gap) at {x: -4, y: 7 + sin(dihedral) * glue_gap, z: 80 - cos(dihedral) * glue_gap} along [0, -sin(dihedral), cos(dihedral)] spin 90 + sweep_back
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a smaller `grow:`, larger rounds, or a second outline drawn at the size wanted
+error[E0321] body_r.slit: `this outline` cannot grow by 0.3 mm: a side or a round of it would vanish, or it has a spline side
+  --> design.weave:98:17
+   |  slit    = cut wing(1)(grow: glue_gap, h: wing_t + 2 * glue_gap) at {x: -4, y: -7 - sin(dihedral) * glue_gap, z: 80 - cos(dihedral) * glue_gap} along [0, sin(dihedral), cos(dihedral)] spin 90 - sweep_back
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a smaller `grow:`, larger rounds, or a second outline drawn at the size wanted
+warning[W0599] the requirements ask for a look ("Hummingbird hovering at a trumpet flower: a life-size desk ornament, about 12 cm": "ornament"), but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:1:1
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {`)
+warning[W0755] 3 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.18 mm (elephant foot) and binds: `flower` (0.15 mm from `stand`), `wing_l` (0.04 mm from `body_l`), `wing_r` (0.02 mm from `body_r`)
+  --> design.weave:53:6
+   = fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.18 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: `foot = chamfer edges(tube_.bottom, socket) 0.4` in `flower`; `foot = chamfer edges(blade.bottom, blade) 0.4` in `wing_l`; widen the gap to 0.28 mm in `wing_r`
+   = may only come from `wing_l.top_line6` failing: fix that first, then look at this again
+warning[W0536] wing_l.top_line1: `top_line1` leaves a wall of `wing_l` pinched to nothing along a line near (-27.371, 34.299, 112.709): zero thickness there, so it prints with a crack or a hole there
+  --> design.weave:62:5
+   = fix: move `top_line1` by (-1, 1, -1) mm (x, y, z; tried: no wall of zero thickness is left)
+   = may only come from `wing_l.top_line6` failing: fix that first, then look at this again
+warning[W0536] wing_l.under_line1: `under_line1` leaves a wall of `wing_l` pinched to nothing along a line near (-27.371, 35.339, 111.773): zero thickness there, so it prints with a crack or a hole there
+  --> design.weave:63:5
+   = fix: move `under_line1` by (-1, -1, 1) mm (x, y, z; tried: no wall of zero thickness is left)
+   = may only come from `wing_l.top_line6` failing: fix that first, then look at this again
+warning[W0536] wing_r.top_line2: `top_line2` leaves a wall of `wing_r` pinched to nothing along a line near (-25.933, -29.308, 107.167): zero thickness there, so it prints with a crack or a hole there
+  --> design.weave:71:5
+   = fix: move `top_line2` by (-1, -1, -1) mm (x, y, z; tried: no wall of zero thickness is left)
+   = may only come from `wing_r.top_line1` failing: fix that first, then look at this again
+warning[W0536] wing_r.under_line2: `under_line2` leaves a wall of `wing_r` pinched to nothing along a line near (-25.933, -30.349, 106.23): zero thickness there, so it prints with a crack or a hole there
+  --> design.weave:72:5
+   = fix: move `under_line2` by (-1, 1, 1) mm (x, y, z; tried: no wall of zero thickness is left)
+   = may only come from `wing_r.top_line1` failing: fix that first, then look at this again
+warning[W0520] parts `wing_l` and `body_l` overlap: 66.306 mm³ of both, within x -7.823..-0.035, y 1.969..8.222, z 75.898..84.282
+  --> design.weave:77:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `wing_l.top_line6` failing: fix that first, then look at this again
+warning[W0530] `body_l` has a wall 0 mm thick between `bib.side` and `plumes.round(2)[19]` near (14.3, 3.6, 85.9) (1 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+  --> design.weave:77:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+   = may only come from `body_l.slit` failing: fix that first, then look at this again
+warning[W0514] body_l.plumes: 19 of the 36 copies of `plumes` cut nothing (copy 1 at (4.2, 20, 86.2) going in toward -y; copy 12 at (8.85, 20, 72.7) going in toward -y; copy 16 at … [more: --detail body_l.plumes]
+warning[W0520] parts `wing_r` and `body_r` overlap: 66.306 mm³ of both, within x -7.823..-0.035, y -8.222..-1.969, z 75.898..84.282
+warning[W0530] `body_r` has a wall 0 mm thick between `bib.side` and `plumes.round(2)[19]` near (14.3, -3.6, 85.9) (1 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm … [more: --detail W0530]
+warning[W0514] body_r.plumes: 19 of the 36 copies of `plumes` cut nothing (copy 1 at (4.2, 20, 86.2) going in toward -y; copy 12 at (8.85, 20, 72.7) going in toward -y; copy 16 at … [more: --detail body_r.plumes]
+summarised: the full digest is 31744 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 6 errors, 12 warnings; 2 of 9 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0520] wing_l.top_line6; fix: the cut leaves a wall of zero thickness there; make the cut smaller, or bigger so it breaks through; all of them, with fixes, under `problems` above
+hummingbird: Hummingbird hovering at a trumpet flower: a life-size desk ornament, about 12 cm tall
+built in 6981 ms, 7 parts, 6 errors, 12 warnings; 2 of 9 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  single_solid(body_l)  (body_l has 2 solids)  [C0101]
+  FAIL  single_solid(body_r)  (body_r has 2 solids)  [C0101]
+error[E0520] wing_l.top_line6: the result would have zero thickness along an edge near (-27.371, 35.339, 111.773)
+  --> design.weave:62:5
+   |  top_line[k]   = cut feather_line(k, -1) at {x: -4, y: 7 - sin(dihedral) * (wing_t - feather_cut), z: 80 + cos(dihedral) * (wing_t - feather_cut)} along [0, -sin(dihedral), cos(dihedral)] spin 90 + sweep_back
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the cut leaves a wall of zero thickness there; make the cut smaller, or bigger so it breaks through
+   = kernel: subtract, zero-thickness (zero-thickness): blade.side(7) (spline), blade.side(10) (spline), under_line1.side(4) (plane), under_line1.side(4) (plane); the solids touch along an edge; at (-27.371, 35.339, 111.773)
+error[E0520] wing_l.under_line6: the result would have zero thickness along an edge near (-27.371, 35.339, 111.773)
+  --> design.weave:63:5
+   |  under_line[k] = cut feather_line(k, -1) at {x: -4, y: 7 - sin(dihedral) * (feather_cut - 20), z: 80 + cos(dihedral) * (feather_cut - 20)} along [0, -sin(dihedral), cos(dihedral)] spin 90 + sweep_back
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the cut leaves a wall of zero thickness there; make the cut smaller, or bigger so it breaks through
+   = kernel: subtract, zero-thickness (zero-thickness): blade.side(7) (spline), blade.side(10) (spline), under_line1.side(4) (plane), under_line1.side(4) (plane); the solids touch along an edge; at (-27.371, 35.339, 111.773)
+   = may only come from `wing_l.top_line6` failing: fix that first, then look at this again
+error[E0520] wing_r.top_line1: the result would have zero thickness along an edge near (-27.371, -34.299, 112.709)
+  --> design.weave:71:5
+   |  top_line[k]   = cut feather_line(k, 1) at {x: -4, y: -7 + sin(dihedral) * (wing_t - feather_cut), z: 80 + cos(dihedral) * (wing_t - feather_cut)} along [0, sin(dihedral), cos(dihedral)] spin 90 - sweep_back
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the cut leaves a wall of zero thickness there; make the cut smaller, or bigger so it breaks through
+   = kernel: subtract, zero-thickness (zero-thickness): blade.side(10) (spline), blade.side(7) (spline), top_line1.side(4) (plane); the solids touch along an edge; at (-27.371, -34.299, 112.709)
+error[E0520] wing_r.under_line1: the result would have zero thickness along an edge near (-27.371, -35.339, 111.773)
+  --> design.weave:72:5
+   |  under_line[k] = cut feather_line(k, 1) at {x: -4, y: -7 + sin(dihedral) * (feather_cut - 20), z: 80 + cos(dihedral) * (feather_cut - 20)} along [0, sin(dihedral), cos(dihedral)] spin 90 - sweep_back
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the cut leaves a wall of zero thickness there; make the cut smaller, or bigger so it breaks through
+   = kernel: subtract, zero-thickness (zero-thickness): blade.side(10) (spline), blade.side(7) (spline), under_line1.side(4) (plane); the solids touch along an edge; at (-27.371, -35.339, 111.773)
+   = may only come from `wing_r.top_line1` failing: fix that first, then look at this again
+error[E0321] body_l.slit: `this outline` cannot grow by 0.3 mm: a side or a round of it would vanish, or it has a spline side
+  --> design.weave:85:17
+   |  slit    = cut wing(-1)(grow: glue_gap, h: wing_t + 2 * glue_gap) at {x: -4, y: 7 + sin(dihedral) * glue_gap, z: 80 - cos(dihedral) * glue_gap} along [0, -sin(dihedral), cos(dihedral)] spin 90 + sweep_back
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a smaller `grow:`, larger rounds, or a second outline drawn at the size wanted
+error[E0321] body_r.slit: `this outline` cannot grow by 0.3 mm: a side or a round of it would vanish, or it has a spline side
+  --> design.weave:98:17
+   |  slit    = cut wing(1)(grow: glue_gap, h: wing_t + 2 * glue_gap) at {x: -4, y: -7 - sin(dihedral) * glue_gap, z: 80 - cos(dihedral) * glue_gap} along [0, sin(dihedral), cos(dihedral)] spin 90 - sweep_back
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a smaller `grow:`, larger rounds, or a second outline drawn at the size wanted
+warning[W0599] the requirements ask for a look ("Hummingbird hovering at a trumpet flower: a life-size desk ornament, about 12 cm": "ornament"), but no `check looks(…)` says what it is, so nothing holds the design to it
+warning[W0755] 3 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.18 mm (elephant foot) and binds: `flower` (0.15 mm from `stand`), `wing_l` (0.04 mm from `body_l`), `wing_r` (0.02 mm from `body_r`)
+warning[W0536] wing_l.top_line1: `top_line1` leaves a wall of `wing_l` pinched to nothing along a line near (-27.371, 34.299, 112.709): zero thickness there, so it prints with a crack or a hole there
+warning[W0536] wing_l.under_line1: `under_line1` leaves a wall of `wing_l` pinched to nothing along a line near (-27.371, 35.339, 111.773): zero thickness there, so it prints with a crack or a hole there
+warning[W0536] wing_r.top_line2: `top_line2` leaves a wall of `wing_r` pinched to nothing along a line near (-25.933, -29.308, 107.167): zero thickness there, so it prints with a crack or a hole there
+warning[W0536] wing_r.under_line2: `under_line2` leaves a wall of `wing_r` pinched to nothing along a line near (-25.933, -30.349, 106.23): zero thickness there, so it prints with a crack or a hole there
+warning[W0520] parts `wing_l` and `body_l` overlap: 66.306 mm³ of both, within x -7.823..-0.035, y 1.969..8.222, z 75.898..84.282
+warning[W0530] `body_l` has a wall 0 mm thick between `bib.side` and `plumes.round(2)[19]` near (14.3, 3.6, 85.9) (1 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+warning[W0514] body_l.plumes: 19 of the 36 copies of `plumes` cut nothing (copy 1 at (4.2, 20, 86.2) going in toward -y; copy 12 at (8.85, 20, 72.7) going in toward -y; copy 16 at … [more: --detail body_l.plumes]
+warning[W0520] parts `wing_r` and `body_r` overlap: 66.306 mm³ of both, within x -7.823..-0.035, y -8.222..-1.969, z 75.898..84.282
+warning[W0530] `body_r` has a wall 0 mm thick between `bib.side` and `plumes.round(2)[19]` near (14.3, -3.6, 85.9) (1 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm … [more: --detail W0530]
+warning[W0514] body_r.plumes: 19 of the 36 copies of `plumes` cut nothing (copy 1 at (4.2, 20, 86.2) going in toward -y; copy 12 at (8.85, 20, 72.7) going in toward -y; copy 16 at … [more: --detail body_r.plumes]
+Form (advisory) stand: 4.3 cm³ solid, 16.5% of axis-aligned box, volume centroid 41% up, largest planar face 1372 mm². Approx. silhouette fill front/right/top 25/93/92%. Outline (the silhouette's shape): front fills 33% of its hull, 1.03 wide per tall, 4 notches (top 46% of the hull, 89% deep; bottom-right 11% of the hull, 38% deep; right 6% of the hull, 26% deep; bottom-left 4% of the hull, 26% deep), 0 holes; right fills 97% of its hull, 0.06 wide per tall, 1 notch (left 3% of the hull, 11% deep), 0 holes; top fills 99% of its hull, 19.50 wide per tall, no notches, 0 holes.
+Form (advisory) body_l: 8.1 cm³ solid, 9.8% of axis-aligned box, volume centroid 57% up, largest planar face 1180 mm². Approx. silhouette fill front/right/top 24/62/46%. Outline (the silhouette's shape): front fills 63% of its hull, 1.16 wide per tall, 4 notches (top-right 28% of the hull, 56% deep; bottom-left 4% of the hull, 21% deep; top-right 2% of the hull, 17% deep; bottom-left 2% of the hull, 19% deep), 0 holes; right fills 85% of its hull, 0.23 wide per tall, 2 notches (bottom-right 12% of the hull, 50% deep; top 2% of the hull, 20% deep), 0 holes; top fills 79% of its hull, 5.03 wide per tall, 3 notches (top-left 10% of the hull, 34% deep; bottom-right 8% of the hull, 31% deep; top-right 2% of the hull, 15% deep), 0 holes.
+Form (advisory) body_r: 8.1 cm³ solid, 9.8% of axis-aligned box, volume centroid 57% up, largest planar face 1180 mm². Approx. silhouette fill front/right/top 24/62/46%. Outline (the silhouette's shape): front fills 63% of its hull, 1.16 wide per tall, 4 notches (top-right 28% of the hull, 56% deep; bottom-left 4% of the hull, 21% deep; top-right 2% of the hull, 17% deep; bottom-left 2% of the hull, 19% deep), 0 holes; right fills 84% of its hull, 0.23 wide per tall, 2 notches (bottom-left 12% of the hull, 50% deep; top 2% of the hull, 20% deep), 0 holes; top fills 80% of its hull, 5.03 wide per tall, 3 notches (bottom-left 10% of the hull, 31% deep; top-right 7% of the hull, 32% deep; bottom 1% of the hull, 16% deep), 0 holes.
+wrote a.png (2 views, drawn on the CPU in 504 ms)
+Form (advisory) stand: 4.3 cm³ solid, 16.5% of axis-aligned box, volume centroid 41% up, largest planar face 1372 mm². Approx. silhouette fill front/right/top 25/93/92%. Outline (the silhouette's shape): front fills 33% of its hull, 1.03 wide per tall, 4 notches (top 46% of the hull, 89% deep; bottom-right 11% of the hull, 38% deep; right 6% of the hull, 26% deep; bottom-left 4% of the hull, 26% deep), 0 holes; right fills 97% of its hull, 0.06 wide per tall, 1 notch (left 3% of the hull, 11% deep), 0 holes; top fills 99% of its hull, 19.50 wide per tall, no notches, 0 holes.
+Form (advisory) body_l: 8.1 cm³ solid, 9.8% of axis-aligned box, volume centroid 57% up, largest planar face 1180 mm². Approx. silhouette fill front/right/top 24/62/46%. Outline (the silhouette's shape): front fills 63% of its hull, 1.16 wide per tall, 4 notches (top-right 28% of the hull, 56% deep; bottom-left 4% of the hull, 21% deep; top-right 2% of the hull, 17% deep; bottom-left 2% of the hull, 19% deep), 0 holes; right fills 85% of its hull, 0.23 wide per tall, 2 notches (bottom-right 12% of the hull, 50% deep; top 2% of the hull, 20% deep), 0 holes; top fills 79% of its hull, 5.03 wide per tall, 3 notches (top-left 10% of the hull, 34% deep; bottom-right 8% of the hull, 31% deep; top-right 2% of the hull, 15% deep), 0 holes.
+Form (advisory) body_r: 8.1 cm³ solid, 9.8% of axis-aligned box, volume centroid 57% up, largest planar face 1180 mm². Approx. silhouette fill front/right/top 24/62/46%. Outline (the silhouette's shape): front fills 63% of its hull, 1.16 wide per tall, 4 notches (top-right 28% of the hull, 56% deep; bottom-left 4% of the hull, 21% deep; top-right 2% of the hull, 17% deep; bottom-left 2% of the hull, 19% deep), 0 holes; right fills 84% of its hull, 0.23 wide per tall, 2 notches (bottom-left 12% of the hull, 50% deep; top 2% of the hull, 20% deep), 0 holes; top fills 80% of its hull, 5.03 wide per tall, 3 notches (bottom-left 10% of the hull, 31% deep; top-right 7% of the hull, 32% deep; bottom 1% of the hull, 16% deep), 0 holes.
+wrote b.png (1 view, drawn on the CPU in 735 ms)

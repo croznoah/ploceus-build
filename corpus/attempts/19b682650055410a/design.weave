@@ -1,0 +1,45 @@
+design paper_towel_holder "Under-cabinet paper towel holder: two screw-on brackets and two plugs that push into the roll's core"
+
+// Origin: cabinet underside is z = 0, roll axis along x, front of the cabinet is -y.
+param roll_l = 280 in 200..320        // roll length
+param roll_d = 120 in 90..150         // full roll, across
+param core_d = 40 in 34..50           // inside of the cardboard core
+param core_play = 0.4 in 0..2         // plug under core size, across
+param plate = 6 in 4..10              // bracket side thickness
+param base_t = 6 in 5..10             // bracket top thickness
+param pin_d = 12 in 10..16            // axle pin
+param side_gap = 1.5 in 1..4          // free play each side
+param roll_gap = 8 in 5..30           // roll to bracket top while lifting it in
+
+let lift = pin_d + 2                  // seat depth: pin sits wholly below the entry
+let slot_w = pin_d + 1
+let axis_z = -(base_t + roll_gap + lift + roll_d/2)
+let entry_z = axis_z + lift
+let x_in = roll_l/2 + 5 + side_gap    // inner face of each side plate
+let plug_l = 35
+let cr = core_d/2
+
+mounted on ceiling
+
+part cabinet reference {
+  panel = box(420, 280, h: 18) at {x: 0, y: 0, z: 0}
+}
+part roll reference color "#f4f1ea" {
+  paper = tube(od: roll_d, id: core_d, h: roll_l) at {x: -roll_l/2, y: 0, z: axis_z} along +x
+}
+
+let side_shape = polygon([-36, 0], [36, 0], [27, axis_z - 24, r: 22], [-27, axis_z - 24, r: 22])
+let plug_shape = polygon([cr - 2.8 - 1.5, 0], [cr - 1.5, 0], [cr - core_play/2, plug_l], [cr, plug_l], [cr + 3, plug_l + 3], [cr + 3, plug_l + 5], [pin_d/2, plug_l + 5], [pin_d/2, plug_l + 13], [pin_d/2 - 1, plug_l + 14], [0, plug_l + 14], [0, plug_l], [cr - 3.2, plug_l - cr + 3.2])
+
+for i, s in [-1, 1] {
+  part bracket[i] material PETG {
+    side = side_shape(h: plate) at {x: if s > 0 then x_in else -x_in - plate, y: 0, z: 0} along +x
+    base = add box(x: 46, y: 72, z: base_t) at {x: s*(x_in - 23 + plate), y: 0, z: -base_t}
+    entry = cut box(x: plate + 2, y: 60, z: slot_w) at {x: s*(x_in + plate/2), y: -30, z: entry_z - slot_w/2}
+    seat = cut cylinder(d: slot_w, h: plate + 2) at {x: s*(x_in + plate/2) - plate/2 - 1, y: 0, z: axis_z} along +x
+    drop = cut box(x: plate + 2, y: slot_w, z: lift + slot_w/2) at {x: s*(x_in + plate/2), y: 0, z: axis_z}
+  }
+  part plug[i] material PETG {
+    body = revolve(plug_shape) at {x: s*(roll_l/2 - plug_l), y: 0, z: axis_z} along [s, 0, 0]
+  }
+}

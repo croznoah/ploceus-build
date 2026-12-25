@@ -66,6 +66,18 @@ pub(crate) fn keep(ev: &Ev, model: &Model, often: bool) {
     *kept = Some(Kept { model: m, whole: false, at: Instant::now(), took: t.elapsed() });
 }
 
+/// A check answered after the build: known from here on, whatever stops the ones after it.
+pub(crate) fn answered(text: &str, r: &crate::CheckReport) {
+    if !times::followed() || ploceus_kernel::par::is_spare() {
+        return;
+    }
+    if let Some(k) = KEPT.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
+        && let Some(c) = k.model.checks.iter_mut().find(|c| c.text == text && c.detail == crate::physics::DEFERRED)
+    {
+        *c = r.clone();
+    }
+}
+
 /// The build is over: its model is what is known from here on.
 pub(crate) fn finished(model: &Model) {
     if times::followed() && !ploceus_kernel::par::is_spare() {

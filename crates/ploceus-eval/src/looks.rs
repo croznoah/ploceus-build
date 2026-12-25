@@ -62,6 +62,9 @@ const ONLY_ANATOMY: &[&str] = &["eye", "nose", "tail", "whisker", "paw", "snout"
 /// Anatomy words that machine parts have names from too.
 const ON_MACHINES: &[&str] = &["ear", "eye", "nose", "tail", "cheek", "mouth", "tongue", "tooth", "teeth"];
 
+/// Parts that only a machine has: what their features are called says nothing of a creature.
+const MACHINE_PARTS: &[&str] = &["pawl", "lever", "link", "rack", "pinion", "gear", "ratchet", "latch", "clamp", "crank", "shackle", "carriage", "bracket", "trigger", "slider", "rocker", "linkage", "cam"];
+
 /// What a mechanical feature is named for: `ear_pilots` are screw holes, not ears.
 const MECHANICAL: &[&str] = &["pilot", "screw", "bolt", "bore", "boss", "mount", "clearance", "relief", "seat", "pin", "gear", "tap", "nut"];
 
@@ -90,6 +93,10 @@ pub fn figure(file: &File) -> Option<(Vec<String>, Span)> {
     for i in &file.items {
         let Item::Part(p) = i else { continue };
         if p.modifiers.iter().any(|(k, _)| k.name == "reference") {
+            continue;
+        }
+        // (A pawl with an eye and a tail, a rack with teeth: named for what it is.)
+        if p.name.name.split(|c: char| c == '_' || c.is_ascii_digit()).any(|w| MACHINE_PARTS.contains(&w)) {
             continue;
         }
         whole.extend(anatomy(&p.name.name));
@@ -300,6 +307,10 @@ mod tests {
         let (f, _) = ploceus_lang::parser::parse("part cat material PLA {\n  body = box(40, 30, h: 20)\n  ear_l = add box(5, 5, h: 8) on body.top\n  eyes = cut hole(d: 4, depth: 1) on body.side(-y) at [{x: -8, z: 12}, {x: 8, z: 12}]\n}\n");
         let (names, _) = figure(&f).expect("a figure");
         assert_eq!(names, ["cat.ear_l", "cat.eyes"]);
+        // A pawl's eye and tail are a machine's; a cat that has a lever in it is still a cat.
+        let pawl = "part hold_pawl material PLA {\n  body = box(40, 12, h: 6)\n  eye = add cylinder(d: 12, h: 6) on body.top\n  tail = add box(20, 4, h: 6) on body.top\n}\n";
+        assert!(figure(&ploceus_lang::parser::parse(pawl).0).is_none());
+        assert!(figure(&ploceus_lang::parser::parse(&format!("{pawl}part cat material PLA {{\n  body = box(40, 30, h: 20)\n  ears = add box(5, 5, h: 8) on body.top\n  tail = add box(5, 5, h: 8) on body.top\n}}\n")).0).is_some());
         // One such name is not a figure (a "nose" on a pliers holder), nor are reference parts.
         let (f, _) = ploceus_lang::parser::parse("part holder material PLA {\n  body = box(40, 30, h: 20)\n  nose = cut box(10, 10, h: 5) on body.top\n}\npart cat reference {\n  ears = box(5, 5, h: 8)\n  tail = add box(5, 5, h: 8) on ears.top\n}\n");
         assert!(figure(&f).is_none());

@@ -1,0 +1,205 @@
+design paper_towel_holder "Under-cabinet paper towel holder: two screw-on brackets and two plugs that push into the roll's core"
+
+// Origin: cabinet underside is z = 0, roll axis along x, front of the cabinet is -y.
+param roll_l = 280 in 200..320        // roll length
+param roll_d = 120 in 90..150         // full roll, across
+param core_d = 40 in 34..50           // inside of the cardboard core
+param core_play = 0.4 in 0..2         // plug under core size, across
+param side_t = 6 in 4..10              // bracket side thickness
+param base_t = 6 in 5..10             // bracket top thickness
+param pin_d = 12 in 10..16            // axle pin
+param side_gap = 1.5 in 1..4          // free play each side
+param roll_gap = 8 in 5..30           // roll to bracket top while lifting it in
+
+let lift = pin_d + 2                  // seat depth: pin sits wholly below the entry
+let slot_w = pin_d + 1                // pin rests on the bottom of its seat
+let axis_z = -(base_t + roll_gap + lift + roll_d/2)
+let entry_z = axis_z + lift
+let x_in = roll_l/2 + 5 + side_gap    // inner face of each side plate
+let plug_len = 35
+let cr = core_d/2
+
+mounted on ceiling
+
+part cabinet reference {
+  panel = box(420, 280, h: 18) at {x: 0, y: 0, z: 0}
+}
+part roll reference color "#f4f1ea" {
+  paper = tube(od: roll_d, id: core_d, h: roll_l) at {x: -roll_l/2, y: 0, z: axis_z} along +x
+}
+
+let side_shape = polygon([-36, 0], [36, 0], [27, axis_z - 24, r: 22], [-27, axis_z - 24, r: 22])
+let plug_shape = polygon([cr - 2.8 - 1.5, 0], [cr - 1.5, 0], [cr - core_play/2, plug_len], [cr, plug_len], [cr + 3, plug_len + 3], [cr + 3, plug_len + 5], [pin_d/2, plug_len + 5], [pin_d/2, plug_len + 13], [pin_d/2 - 1, plug_len + 14], [0, plug_len + 14], [0, plug_len], [cr - 3.2, plug_len - cr + 3.2])
+
+let flare = polygon([-44, entry_z - 18], [-20, entry_z - slot_w/2], [-20, entry_z + slot_w/2], [-44, entry_z + 18])
+let screw_at = [[x_in - 14, -24], [x_in - 14, 24], [x_in - 32, -24], [x_in - 32, 24]]
+
+part bracket_l material PETG print: -x {
+  side = side_shape(h: side_t) at {x: -x_in - side_t, y: 0, z: 0} along +x
+  base = add box(x: 40 + side_t, y: 72, z: base_t) at {x: -(x_in - 20 + side_t/2), y: 0, z: -base_t}
+  entry = cut box(x: side_t + 2, y: 60, z: slot_w) at {x: -(x_in + side_t/2), y: -30, z: entry_z - slot_w/2}
+  seat = cut cylinder(d: slot_w, h: side_t + 2) at {x: -(x_in + side_t/2) - side_t/2 - 1, y: 0, z: axis_z + 0.5} along +x
+  drop = cut box(x: side_t + 2, y: slot_w, z: lift + slot_w/2) at {x: -(x_in + side_t/2), y: 0, z: axis_z}
+  mouth = cut flare(h: side_t + 2) at {x: -(x_in + side_t/2) - side_t/2 - 1, y: 0, z: 0} along +x
+  screws = cut hole(4 wood screw countersunk) on base.bottom at [for p in screw_at: {x: -p[1], y: p[2]}] through
+  web = fillet edges(side, base) 5
+  soft = chamfer side.bottom.edges 0.8
+}
+part plug_l material PETG print: +x {
+  body = revolve(plug_shape) at {x: -(roll_l/2 - plug_len), y: 0, z: axis_z} along [-1, 0, 0]
+}
+
+part bracket_r material PETG print: +x {
+  side = side_shape(h: side_t) at {x: x_in, y: 0, z: 0} along +x
+  base = add box(x: 40 + side_t, y: 72, z: base_t) at {x: (x_in - 20 + side_t/2), y: 0, z: -base_t}
+  entry = cut box(x: side_t + 2, y: 60, z: slot_w) at {x: (x_in + side_t/2), y: -30, z: entry_z - slot_w/2}
+  seat = cut cylinder(d: slot_w, h: side_t + 2) at {x: (x_in + side_t/2) - side_t/2 - 1, y: 0, z: axis_z + 0.5} along +x
+  drop = cut box(x: side_t + 2, y: slot_w, z: lift + slot_w/2) at {x: (x_in + side_t/2), y: 0, z: axis_z}
+  mouth = cut flare(h: side_t + 2) at {x: (x_in + side_t/2) - side_t/2 - 1, y: 0, z: 0} along +x
+  screws = cut hole(4 wood screw countersunk) on base.bottom at [for p in screw_at: {x: p[1], y: p[2]}] through
+  web = fillet edges(side, base) 5
+  soft = chamfer side.top.edges 0.8
+}
+part plug_r material PETG print: -x {
+  body = revolve(plug_shape) at {x: (roll_l/2 - plug_len), y: 0, z: axis_z} along [1, 0, 0]
+}
+
+assembly {
+  roll slide +z range [0, lift] "lift the roll out of its seats, then pull it forward"
+  plug_l with roll
+  plug_r with roll
+}
+hardware 4x16 wood screw x4 at bracket_l.screws "into the cabinet"
+hardware 4x16 wood screw x4 at bracket_r.screws "into the cabinet"
+
+// A hard tug on the paper, all of it on one bracket; and someone leaning on the empty holder
+fixed bracket_r.screws
+fixed bracket_l.screws
+loadcase tug_down { load 80 N on bracket_r.seat toward -z }
+loadcase tug_forward { load 60 N on bracket_r.drop.side(-y) toward -y }
+loadcase tug_sideways { load 30 N on bracket_r.seat toward +x }
+check safety_factor(bracket_r) >= 2
+check deflection(bracket_r) <= 1.5 mm
+check single_solid(bracket_l, bracket_r, plug_l, plug_r)
+check min_wall(bracket_l, bracket_r, plug_l, plug_r) >= 1.6
+check gap(roll, bracket_r) >= 4
+check fits_bed(bracket_l, bracket_r, plug_l, plug_r, bed: size(220, 220, 250))
+paper_towel_holder: Under-cabinet paper towel holder: two screw-on brackets and two plugs that push into the roll's core
+built in 171 ms, 6 parts, 4 errors, 2 warnings; 4 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0327 bracket_l.screws, E0520 bracket_l.web, E0327 bracket_r.screws, E0520 bracket_r.web, W0541 bracket_l, W0541 bracket_r (each with its fix under `problems` at the end)
+
+part cabinet (reference): 420 x 280 x 18 mm (x -210..210, y -140..140, z 0..18), 2,116,800 mm³, 6 faces
+  panel  box 420x280x18 at …    +2,116,800 mm³  [x -210..210, y -140..140, z 0..18]
+
+part roll (reference): 280 x 120 x 120 mm (x -140..140, y -60..60, z -148..-28), 2,814,867 mm³, 4 faces, 1 hole or loop through
+  paper  tube d120/40 at … along +x    +2,814,867 mm³  [x -140..140, y -60..60, z -148..-28]
+
+part bracket_l (PETG, printed): 46 x 72 x 112 mm (x -152.5..-106.5, y -36..36, z -112..0), 54,378.9 mm³, 42 faces
+  screws  hole(4 wood screw countersunk)                    FAILED (see problems)
+  web     fillet                                            FAILED (see problems)
+  (7 more features built; --detail bracket_l lists them)
+
+part plug_l (PETG, printed): 49 x 46 x 46 mm (x -154..-105, y -23..23, z -111..-65), 28,956.8 mm³, 11 faces
+  body  revolve polygon 12 points at … along …       +28,956.8 mm³  [x -154..-105, y -23..23, z -111..-65]
+
+part bracket_r (PETG, printed): 46 x 72 x 112 mm (x 106.5..152.5, y -36..36, z -112..0), 54,378.9 mm³, 42 faces
+  screws  hole(4 wood screw countersunk)                    FAILED (see problems)
+  web     fillet                                            FAILED (see problems)
+  (7 more features built; --detail bracket_r lists them)
+
+part plug_r (PETG, printed): the same as `plug_l`, at x 105..154, y -23..23, z -111..-65
+
+checks
+  skip  safety_factor(bracket_r) >= 2  (the line `fixed bracket_r.screws` of case tug_down could not be read, so nothing is solved without it: see `problems`)  [C0303]
+  skip  deflection(bracket_r) <= 1.5 mm  (the line `fixed bracket_r.screws` of case tug_down could not be read, so nothing is solved without it: see `problems`)  [C0301]
+  pass  single_solid(bracket_l, bracket_r, plug_l, plug_r)  [C0101]
+  pass  min_wall(bracket_l, bracket_r, plug_l, plug_r) >= 1.6  (min_wall(bracket_l, bracket_r, plug_l, plug_r) is 2.523 mm in `plug_l` (thinnest of 4 parts; `bracket_l` 6 mm, `bracket_r` 6 mm, `plug_r` 2.52 mm), between `body.side(2)` and `body.side(12)` near (-116.8, -17.2, -83.7))  [C0201]
+  pass  gap(roll, bracket_r) >= 4  (gap(roll, bracket_r) is 6.5 mm at the closest, near (143.3, 20, -88), between `roll.paper` and `bracket_r.side`)  [C0202]
+  pass  fits_bed(bracket_l, bracket_r, plug_l, plug_r, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `roll` slide along +z, 0..14 mm: moves freely, hits nothing on the way; stopped at 0 mm (`roll` meets `bracket_l`); past 14 mm it runs on 0.5 to 2 mm until `roll` meets `bracket_l`
+note[N0202] bill of materials: make bracket_l (69.1 g PETG, 54.4 cm³), plug_l (36.8 g PETG, 29 cm³), bracket_r (69.1 g PETG, 54.4 cm³), plug_r (36.8 g PETG, 29 … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `bracket_l`: 11 (11 along x within [x -151.7..-106.5, y -36..36, z -88..0])
+note[N0111] sharp outside edges running into the rounds on `bracket_r`: 11 (11 along x within [x 106.5..151.7, y -36..36, z -88..0])
+note[N0110] gaps between parts: `cabinet` touches `bracket_l` over x -151.7..-106.5, y -36..36, z 0; `cabinet` touches `bracket_r` over x 106.5..151.7, y … [more: --detail N0110]
+note[N0604] print: `bracket_l` lies on its -x side (`print: -x`): 72 x 112 x 46 mm, 5868.1 mm² on the bed; needs no support
+note[N0604] print: `plug_l` lies on its +x side (`print: +x`): 46 x 46 x 49 mm, 300.2 mm² on the bed; needs no support
+note[N0604] print: `bracket_r` lies on its +x side (`print: +x`): 72 x 112 x 46 mm, 5868.1 mm² on the bed; needs no support
+note[N0604] print: `plug_r` lies on its -x side (`print: -x`): 46 x 46 x 49 mm, 300.2 mm² on the bed; needs no support
+note[N0602] material: `bracket_l` PETG 69.1 g solid, about 69.1 g printed, 22.61 m of filament; `plug_l` PETG 36.8 g solid, about 36.8 g printed, 12.04 m of … [more: --detail N0602]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case tug_down: 1 load, 0 supports; the loads add up to 80 N toward -z
+    force 80 N over bracket_r.seat (101 mm², 1 face) toward -z on `bracket_r`
+  case tug_forward: 1 load, 0 supports; the loads add up to 60 N toward -y
+    force 60 N over bracket_r.drop.side(-y) (39 mm², 1 face) toward -y on `bracket_r`
+  case tug_sideways: 1 load, 0 supports; the loads add up to 30 N toward +x
+    force 30 N over bracket_r.seat (101 mm², 1 face) toward +x on `bracket_r`, along the face: it drags on it and does not push into it
+
+problems
+error[E0327] bracket_l.screws: Chipboard screw, countersunk 4 does not go in a round hole of its own
+  --> design.weave:44:21
+   |  screws = cut hole(4 wood screw countersunk) on base.bottom at [for p in screw_at: {x: -p[1], y: p[2]}] through
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a screw's hole is `M3 clearance`, `M3 tap`, `M3 countersunk` or `M3 counterbore`; a bought part's is its name, `608 bearing` or `M3 insert`; or give `d: 3.4`
+error[E0520] bracket_l.web: a fillet of 5 mm does not fit on the edge between base.bottom and side.side(4): base.bottom is only 0.48 mm wide there
+  --> design.weave:45:3
+   |  web = fillet edges(side, base) 5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 0.52 mm
+   = kernel: fillet, blend-size (face-too-narrow): base.bottom (plane), side.side(4) (plane), edge 3 (line); size 5; width 0.4821; largest 0.5224
+   = may only come from `bracket_l.screws` failing: fix that first, then look at this again
+error[E0327] bracket_r.screws: Chipboard screw, countersunk 4 does not go in a round hole of its own
+  --> design.weave:59:21
+   |  screws = cut hole(4 wood screw countersunk) on base.bottom at [for p in screw_at: {x: p[1], y: p[2]}] through
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a screw's hole is `M3 clearance`, `M3 tap`, `M3 countersunk` or `M3 counterbore`; a bought part's is its name, `608 bearing` or `M3 insert`; or give `d: 3.4`
+error[E0520] bracket_r.web: a fillet of 5 mm does not fit on the edge between base.bottom and side.side(4): base.bottom is only 0.48 mm wide there
+  --> design.weave:60:3
+   |  web = fillet edges(side, base) 5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 0.52 mm
+   = kernel: fillet, blend-size (face-too-narrow): base.bottom (plane), side.side(4) (plane), edge 3 (line); size 5; width 0.4821; largest 0.5224
+   = may only come from `bracket_r.screws` failing: fix that first, then look at this again
+warning[W0541] `bracket_l` comes loose from `cabinet`, `plug_l`: under its own weight it slides down along `cabinet.panel`
+  --> design.weave:37:6
+   = fix: nothing grips in the model: a press or crush fit gives no grip force, and friction counts only where its weight presses faces together, so on a vertical rod, post or bundle only shape holds it: a lip, hook or shoulder under it, or a face it sits on. hook it on: a peg needs a lip or a hook behind the board (a straight peg levers out), a shelf on pins needs holes as deep as the pins, a clip needs a lip past the edge it holds. If it is screwed on, model the screw holes (`cut hole(M3 clearance) …`) so the build knows; if something outside the model holds it, say where: `fixed bracket_l.<feature>.<face>`; `check moves(part, load: …)` gives how far it goes
+   = may only come from `bracket_l.screws` failing: fix that first, then look at this again
+warning[W0541] `bracket_r` comes loose from `cabinet`, `plug_r`: under its own weight it slides down along `cabinet.panel`
+  --> design.weave:52:6
+   = fix: nothing grips in the model: a press or crush fit gives no grip force, and friction counts only where its weight presses faces together, so on a vertical rod, post or bundle only shape holds it: a lip, hook or shoulder under it, or a face it sits on. hook it on: a peg needs a lip or a hook behind the board (a straight peg levers out), a shelf on pins needs holes as deep as the pins, a clip needs a lip past the edge it holds. If it is screwed on, model the screw holes (`cut hole(M3 clearance) …`) so the build knows; if something outside the model holds it, say where: `fixed bracket_r.<feature>.<face>`; `check moves(part, load: …)` gives how far it goes
+   = may only come from `bracket_r.screws` failing: fix that first, then look at this again
+summarised: the full digest is 11557 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 4 errors, 2 warnings; 4 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0327] bracket_l.screws; fix: a screw's hole is `M3 clearance`, `M3 tap`, `M3 countersunk` or `M3 counterbore`; a bought part's is its name, `608 bearing` or `M3 insert`; or give `d: 3.4`; all of them, with fixes, under `problems` above
+paper_towel_holder: Under-cabinet paper towel holder: two screw-on brackets and two plugs that push into the roll's core
+built in 137 ms, 6 parts, 4 errors, 2 warnings; 4 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0327] bracket_l.screws: Chipboard screw, countersunk 4 does not go in a round hole of its own
+  --> design.weave:44:21
+   |  screws = cut hole(4 wood screw countersunk) on base.bottom at [for p in screw_at: {x: -p[1], y: p[2]}] through
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a screw's hole is `M3 clearance`, `M3 tap`, `M3 countersunk` or `M3 counterbore`; a bought part's is its name, `608 bearing` or `M3 insert`; or give `d: 3.4`
+error[E0520] bracket_l.web: a fillet of 5 mm does not fit on the edge between base.bottom and side.side(4): base.bottom is only 0.48 mm wide there
+  --> design.weave:45:3
+   |  web = fillet edges(side, base) 5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 0.52 mm (smaller sizes tried (3.75, 2.5, 1.5, 0.5) do not build either)
+   = kernel: fillet, blend-size (face-too-narrow): base.bottom (plane), side.side(4) (plane), edge 3 (line); size 5; width 0.4821; largest 0.5224
+   = may only come from `bracket_l.screws` failing: fix that first, then look at this again
+error[E0327] bracket_r.screws: Chipboard screw, countersunk 4 does not go in a round hole of its own
+  --> design.weave:59:21
+   |  screws = cut hole(4 wood screw countersunk) on base.bottom at [for p in screw_at: {x: p[1], y: p[2]}] through
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a screw's hole is `M3 clearance`, `M3 tap`, `M3 countersunk` or `M3 counterbore`; a bought part's is its name, `608 bearing` or `M3 insert`; or give `d: 3.4`
+error[E0520] bracket_r.web: a fillet of 5 mm does not fit on the edge between base.bottom and side.side(4): base.bottom is only 0.48 mm wide there
+  --> design.weave:60:3
+   |  web = fillet edges(side, base) 5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 0.52 mm (smaller sizes tried (3.75, 2.5, 1.5, 0.5) do not build either)
+   = kernel: fillet, blend-size (face-too-narrow): base.bottom (plane), side.side(4) (plane), edge 3 (line); size 5; width 0.4821; largest 0.5224
+   = may only come from `bracket_r.screws` failing: fix that first, then look at this again
+warning[W0541] `bracket_l` comes loose from `cabinet`, `plug_l`: under its own weight it slides down along `cabinet.panel`
+warning[W0541] `bracket_r` comes loose from `cabinet`, `plug_r`: under its own weight it slides down along `cabinet.panel`
+wrote o.png (4 views, drawn on the CPU in 87 ms)
+wrote p.png (1 view, drawn on the CPU in 67 ms)
+wrote q.png (4 views, drawn on the CPU in 67 ms)

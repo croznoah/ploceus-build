@@ -1,0 +1,53 @@
+design chair_glide "wide lawn foot for a 22 mm round tube chair leg, print one per leg"
+
+param tube_od   = 22 in 15..40      // outside of the steel tube
+param tube_wall = 1.5 in 0.8..3
+param foot_d    = 60 in 40..90      // what stands on the grass
+param floor_t   = 10 in 5..14        // TPU under the tube end
+param grip      = 25 in 15..45      // how far the tube goes in
+param sleeve_t  = 3 in 2..5
+param edge_t    = 4 in 3..8         // thickness of the foot at its rim
+param slack     = 0.15 in 0..0.4    // sleeve to tube, per side
+param squeeze   = 0.35 in 0.1..0.7  // rib into tube bore, per side
+param leg_load  = 600 in 200..1200  // N: 120 kg sitter leaning back on two legs
+
+let bore   = tube_od - 2*tube_wall
+let sock_r = tube_od/2 + slack
+let out_r  = sock_r + sleeve_t
+let core_r = bore/2 - 0.7
+let rib_r  = bore/2 + squeeze
+let top_z  = floor_t + grip
+let drain_r = 2.5
+
+part tube reference material steel {
+  body = tube(od: tube_od, id: bore, h: 90) at {x: 0, y: 0, z: floor_t}
+}
+
+part foot material TPU soft {
+  // wide foot running up into a sleeve round the outside of the tube
+  body = revolve(polygon([0, 0], [foot_d/2 - 1, 0], [foot_d/2, 1], [foot_d/2, edge_t - 1.5, r: 1], [foot_d/2 - 1.5, edge_t, r: 1], [out_r, floor_t + 7, r: 12], [out_r, top_z, r: 1.2], [0, top_z]))
+  socket = cut cylinder(r: sock_r, h: grip + 1) at {x: 0, y: 0, z: floor_t}
+  lead   = cut cone(2*sock_r, 2*sock_r + 2, h: 1) at {x: 0, y: 0, z: top_z - 1}
+  // plug inside the tube, a little taller than the sleeve so it finds the tube first
+  plug   = add cylinder(r: core_r, h: grip + 4 + 1) at {x: 0, y: 0, z: floor_t - 1}
+  tip    = chamfer plug.top.edges 1.5
+  // barbed ribs: easy in, hard out
+  for i in 0..2 {
+    barb[i] = add cone(2*rib_r, 2*core_r, h: 3) at {x: 0, y: 0, z: floor_t + 6 + i*7}
+    under[i] = add cone(2*core_r, 2*rib_r, h: 1) at {x: 0, y: 0, z: floor_t + 5 + i*7}
+  }
+  // air out while pushing in, water out afterwards
+  vent   = cut cylinder(r: drain_r, h: top_z + 10) at {x: 0, y: 0, z: -1}
+  // channel through the plug at groove level: water reaches the vent, the loaded floor stays whole
+  drain  = cut cylinder(d: 3, h: 2*core_r + 0.4) at {x: -core_r - 0.2, y: 0, z: floor_t + 1.5} along +x
+}
+
+// lawn: the tube end holds, the ground pushes up on the whole foot
+fixed foot.socket.floor
+load leg_load N on foot.body.bottom toward +z
+
+check single_solid(foot)
+check min_wall(foot) >= 1.6
+check safety_factor(foot) >= 2
+check deflection(foot) <= 2.5 mm
+check fits_bed(foot, bed: size(220, 220, 250))

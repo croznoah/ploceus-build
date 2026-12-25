@@ -52,9 +52,11 @@ check clearance(lid, box) >= 0.2
 
 A box with a lid that lies flush: give the box a flange, a `stroke` with one more point (`[…, [x, h], [x - 12, h]]`), and lay a flat plate on it.
 
+To look at the flat pattern with its bends lettered: `ploceus drawing design.weave pan.svg --part pan --png`, then view `pan-flat.png`.
+
 # Cut from flat sheet
 
-`made: cut`: laser, water or router, straight through. A flat `box`, `polygon` or `rounded_box` as thick as the sheet, holes `through`.
+`made: cut`: laser, water, router or saw, straight through. A flat `box`, `polygon` or `rounded_box` as thick as the sheet, holes `through`. In wood, screw holes, countersinks and holes drilled into an end are fine too. A part with pockets or grooves (router to a depth) is `made: machined`.
 
 - **Router** (plywood, MDF, thick plastic): a round bit leaves a round inside corner, so a square tab does not go into a
   plain slot. `cut routed_box(w, d, h:, bit: 6)` is the opening with a small round relief in each corner (dogbones), placed as a `box` is.
@@ -88,4 +90,31 @@ fixed side1.body.bottom, side2.body.bottom
 load 15 kg on shelf.body.top
 check assembly_safety(shelf) >= 2
 check makeable(side1, side2, shelf)
+```
+
+# Boards screwed together
+
+Each board a part, `grain:` along its length; a clearance hole with a countersink through the one, and a line for the screw, `4x40` its diameter and length. The build says how deep it goes into the wood behind (4 times its diameter or more), and the joined strength check holds it by its thread and its head. Two rows that cross in one board pass each other: the cleat's screws and the shelf's sit at different places along it.
+
+```weave
+design shelf "Shelf board on two cleats, screwed to the uprights"
+let t = 18
+for i, s in [-1, 1] {
+  part upright[i] material pine made: cut grain: z {
+    body = box(t, 200, h: 400) at {x: s*300, y: 0, z: 0}
+  }
+  part cleat[i] material pine made: cut grain: y {
+    body = box(t, 180, h: 40) at {x: s*(300 - t), y: 0, z: 200}
+    holes = cut hole(d: 4.5, csk: 9) on body.side(if s < 0 then +x else -x) at [{y: -60, z: 220}, {y: 60, z: 220}] through
+  }
+  hardware 4x35 wood screw x2 at cleat[i].holes "cleat to upright"
+}
+part board material pine made: cut grain: x {
+  body = box(600 - t, 200, h: t) at {x: 0, y: 0, z: 240}
+  holes = cut hole(d: 4.5, csk: 9) on body.top at [for x in [-282, 282], y in [-30, 30]: {x: x, y: y}] through
+}
+hardware 4x40 wood screw x4 at board.holes "board to cleats"
+fixed upright[1].body.bottom, upright[2].body.bottom
+load 15 kg on board.body.top
+check assembly_safety(board) >= 2
 ```

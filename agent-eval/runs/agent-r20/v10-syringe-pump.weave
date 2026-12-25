@@ -1,0 +1,187 @@
+design syringe_pump "Syringe pump: 20 ml BD syringe, NEMA 17, M8 threaded rod, two 8 mm rods"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+// ---- syringe: measure yours and correct these ----
+param bore      = 19.1 in 10..25       // inside of the barrel: this sets the dose
+param travel    = 67 in 40..80         // plunger stroke
+param barrel_od = 21.6 in 19..23       // outside of the barrel (assumed)
+param flange_w  = 33 in 26..34         // finger flange, long way (assumed)
+param flange_d  = 24 in 22..25         // finger flange, short way (assumed)
+param flange_t  = 2.4 in 1.5..3.5      // finger flange thickness (assumed)
+param disc_d    = 23 in 18..24         // thumb disc of the plunger (assumed)
+param disc_t    = 2 in 1..3.5          // thumb disc thickness (assumed)
+param stem_min  = 12 in 11..20         // thumb disc to finger flange, syringe empty (assumed)
+
+// ---- drive ----
+param pitch      = 1.25                // M8 coarse, mm a turn
+param steps_rev  = 200                 // 1.8 degree motor
+param microsteps = 16 in [1, 2, 4, 8, 16, 32]
+param dose       = 0.05                // ml
+param motor_l    = 40 in 34..60
+let area       = pi / 4 * bore * bore              // mm2
+let dose_mm    = dose * 1000 / area                // plunger travel for one dose
+let dose_full  = dose_mm / pitch * steps_rev       // full steps
+let dose_micro = dose_full * microsteps
+
+// ---- layout: x along the pump, needle end +x ----
+param zs    = 26                       // height of the screw and rods
+param off   = 30                       // syringe axis above the screw
+param ry    = 30                       // rods either side
+param slack = 0.4                      // play of disc and flange in their slots
+let za     = zs + off
+let mount  = 20                        // motor mount length
+let cpl_x  = 12                        // coupling start
+let car_l  = 32
+let lip    = 3                         // lips that hold disc and flange
+let xc     = 45                        // carriage rear face, syringe full
+let xcf    = xc + car_l
+let disc_x = xcf - lip - slack/2 - disc_t
+let fl_x   = disc_x + disc_t + stem_min + travel     // finger flange rear face
+let xb     = fl_x - slack/2 - lip                    // syringe block rear face
+let blk    = 25
+let xbf    = xb + blk
+let push_x = lip + flange_t + slack    // from the block's rear to where the flange pushes
+let clamp_x = xb + (push_x + blk) / 2
+let rod_x  = 4
+let rod_l  = xbf - rod_x
+let scr_x  = 25
+let scr_l  = xbf + 10 - scr_x
+
+part motor reference material steel {
+  body = std.nema17(length: motor_l) at {x: 0, y: 0, z: zs} along -x
+}
+part rods reference material steel {
+  body = cylinder(d: 8, h: rod_l) at [{x: rod_x, y: -ry, z: zs}, {x: rod_x, y: ry, z: zs}] along +x
+}
+part coupling reference material al6061 {
+  body = std.flexible_coupling("5x8") at {x: cpl_x, y: 0, z: zs} along +x
+}
+part screw reference material steel {
+  body = cylinder(d: 8, h: scr_l) at {x: scr_x, y: 0, z: zs} along +x
+}
+part barrel reference material PP {
+  body   = cylinder(d: barrel_od, h: 88) at {x: fl_x, y: 0, z: za} along +x
+  flange = add box(x: flange_t, y: flange_w, z: flange_d) at {x: fl_x + flange_t/2, y: 0, z: za - flange_d/2}
+  tip    = add cylinder(d: 4.3, h: 10) at {x: fl_x + 88, y: 0, z: za} along +x
+  inside = cut cylinder(d: bore, h: 86) at {x: fl_x, y: 0, z: za} along +x
+}
+part plunger reference material PP {
+  disc   = cylinder(d: disc_d, h: disc_t) at {x: disc_x, y: 0, z: za} along +x
+  stem   = add box(x: stem_min + travel + 8, y: 16, z: 2) at {x: disc_x + disc_t + (stem_min + travel + 8)/2, y: 0, z: za - 1}
+  stem2  = add box(x: stem_min + travel + 8, y: 2, z: 16) at {x: disc_x + disc_t + (stem_min + travel + 8)/2, y: 0, z: za - 8}
+  piston = add cylinder(d: bore - 0.1, h: 7) at {x: disc_x + disc_t + stem_min + travel + 8, y: 0, z: za} along +x
+}
+
+// The spring pushes nut_b away from the drive nut, so the thread has no backlash.
+part spring reference material steel {
+  coil = tube(od: 11, id: 9, h: 10) at {x: xc + 11, y: 0, z: zs} along +x    // 17.5 free, pressed to 10: 19 N
+}
+part nut_b reference material steel {
+  body = std.hex_nut("M8") at {x: xc + 21, y: 0, z: zs} along +x
+}
+part nut_in reference material steel {
+  body = std.hex_nut("M8") at {x: xbf - 7, y: 0, z: zs} along -x
+}
+part nut_out reference material steel {
+  body = std.lock_nut("M8") at {x: xbf, y: 0, z: zs} along +x
+}
+
+part motor_mount material PETG print: -x {
+  body   = polygon([-41, 0], [41, 0], [41, 39, r: 6], [27, 39], [24, 50, r: 4], [-24, 50, r: 4], [-27, 39], [-41, 39, r: 6], h: mount) at {x: 0, y: 0, z: 0} along +x
+  room   = cut box(x: mount, y: 41, z: 60) at {x: 6 + mount/2, y: 0, z: 5}
+  pilot  = cut hole(d: 22.6) at {x: 6, y: 0, z: zs} along -x through
+  screws = cut hole(M3 clearance) at [{x: 6, y: -15.5, z: zs - 15.5}, {x: 6, y: 15.5, z: zs - 15.5}, {x: 6, y: -15.5, z: zs + 15.5}, {x: 6, y: 15.5, z: zs + 15.5}] along -x through
+  bores  = cut cylinder(d: 8.2, h: mount) at [{x: rod_x, y: -ry, z: zs}, {x: rod_x, y: ry, z: zs}] along +x
+  grubs  = cut hole(M4 tap, depth: 10) at [{x: 13, y: -ry, z: 39}, {x: 13, y: ry, z: 39}] along -z
+}
+
+part carriage material PETG print: -x {
+  body    = polygon([-41, 13, r: 3], [41, 13, r: 3], [41, 39, r: 6], [20, 39, r: 4], [17, za + 7, r: 2], [-17, za + 7, r: 2], [-20, 39, r: 4], [-41, 39, r: 6], h: car_l) at {x: xc, y: 0, z: 0} along +x
+  bearings = cut hole(LM8UU linear bearing) at [{x: xc, y: -ry, z: zs}, {x: xc, y: ry, z: zs}] along +x
+  rodway  = cut cylinder(d: 9.5, h: car_l) at [{x: xc, y: -ry, z: zs}, {x: xc, y: ry, z: zs}] along +x
+  keep    = cut hole(d: 2.6, depth: 9) at [{x: xc, y: -ry + 10.45, z: zs}, {x: xc, y: ry - 10.45, z: zs}] along +x
+  way     = cut cylinder(d: 9, h: car_l) at {x: xc, y: 0, z: zs} along +x
+  nut     = cut hex(af: 13.2, h: 7) at {x: xc, y: 0, z: zs} along +x
+  spring  = cut hex(af: 13.4, h: 21) at {x: xcf, y: 0, z: zs} along -x
+  slot    = cut box(x: disc_t + slack, y: disc_d + 1, z: 60) at {x: disc_x + disc_t/2, y: 0, z: za - disc_d/2 - 0.3}
+  notch   = cut polygon([-9.5, 40], [9.5, 40], [9.5, -4, r: 4], [-9.5, -4, r: 4], h: lip + 1) at {x: disc_x + disc_t, y: 0, z: za - 5} along +x
+}
+
+part syringe_block material PETG print: -x {
+  body   = polygon([-41, 0], [41, 0], [41, 39, r: 6], [25.5, 39], [25, za + 3, r: 2], [-25, za + 3, r: 2], [-25.5, 39], [-41, 39, r: 6], h: blk) at {x: xb, y: 0, z: 0} along +x
+  bores  = cut cylinder(d: 8.2, h: blk) at [{x: xb, y: -ry, z: zs}, {x: xb, y: ry, z: zs}] along +x
+  way    = cut cylinder(d: 16, h: blk) at {x: xb, y: 0, z: zs} along +x
+  seat   = cut hole(608 ball bearing) at {x: xbf, y: 0, z: zs} along -x
+  keep   = cut hole(d: 2.6, depth: 9) at [{x: xbf, y: -13.95, z: zs}, {x: xbf, y: 13.95, z: zs}] along -x
+  cradle = cut cylinder(d: barrel_od + 0.6, h: blk) at {x: xb, y: 0, z: za} along +x
+  open   = cut box(x: blk, y: barrel_od + 0.6, z: 20) at {x: xb + blk/2, y: 0, z: za}
+  slot   = cut box(x: flange_t + slack, y: flange_w + 1, z: 60) at {x: fl_x + flange_t/2, y: 0, z: za - flange_d/2 - 0.3}
+  grubs  = cut hole(M4 tap, depth: 10) at [{x: xb + 12, y: -ry, z: 39}, {x: xb + 12, y: ry, z: 39}] along -z
+  inserts = cut hole(M3x5.7 heat set insert) at [{x: clamp_x, y: -18.5, z: za + 3}, {x: clamp_x, y: 18.5, z: za + 3}] along -z
+  foot   = chamfer edges(body.bottom, bores) 0.4
+}
+
+part clamp material PETG {
+  body  = box(x: 14, y: 48, z: 16) at {x: clamp_x, y: 0, z: za + 4.5}
+  vee   = cut polygon([-24, -24 + barrel_od * 0.7071], [0, barrel_od * 0.7071], [24, -24 + barrel_od * 0.7071], h: 14) at {x: clamp_x - 7, y: 0, z: za} along +x
+  ears  = cut box(x: 14, y: 10, z: 20) at [{x: clamp_x, y: -20, z: za + 10.5}, {x: clamp_x, y: 20, z: za + 10.5}]
+  screws = cut hole(M3 clearance) at [{x: clamp_x, y: -18.5, z: za + 10.5}, {x: clamp_x, y: 18.5, z: za + 10.5}] along -z through
+}
+
+assembly {
+  screw    hinge +x at {x: scr_x, y: 0, z: zs} continuous "motor turns the M8 rod"
+  coupling with screw
+  carriage slide +x range [0, travel] follows screw ratio -pitch / 360 "dispenses"
+  plunger  with carriage
+  nut_b    with carriage
+  spring   with carriage
+  nut_in   with screw
+  nut_out  with screw
+}
+
+hardware M3x10 socket x4 at motor_mount.screws "into the motor"
+hardware M4x8 set screw x2 at motor_mount.grubs "hold the rods"
+hardware M4x8 set screw x2 at syringe_block.grubs "hold the rods"
+hardware LM8UU linear bearing x2 at carriage.bearings
+hardware M3x8 button x2 at carriage.keep washer: [large, head] "hold the LM8UU in"
+hardware M8 hex nut x1 at carriage.nut "drive nut, a drop of epoxy"
+hardware 608 ball bearing x1 at syringe_block.seat "takes the thrust"
+hardware M3x8 button x2 at syringe_block.keep washer: [large, head] "hold the 608 in"
+hardware M3x5.7 heat set insert x2 at syringe_block.inserts
+hardware M3x12 socket x2 at clamp.screws "barrel clamp"
+
+// 100 N on the plunger: 3.5 bar in this bore, well over a free-running line
+loadcase carriage_push {
+  fixed carriage.nut, carriage.bearings
+  load 100 N on carriage.slot.side(+x) toward -x
+}
+loadcase block_push {
+  fixed syringe_block.body.bottom, syringe_block.seat
+  load 100 N on syringe_block.slot.side(+x) toward +x
+}
+check safety_factor(carriage) >= 2
+check deflection(carriage) <= 0.1 mm
+check safety_factor(syringe_block) >= 2
+check deflection(syringe_block) <= 0.1 mm
+
+check single_solid(motor_mount, carriage, syringe_block, clamp)
+check min_wall(motor_mount) >= 1.6
+check min_wall(carriage) >= 1.6
+check min_wall(syringe_block) >= 1.6
+check min_wall(clamp) >= 1.6
+check gap(carriage, rods) >= 0.5
+check gap(carriage, screw) >= 0.4
+check gap(carriage, coupling) >= 5
+check dose_full >= 10           // the smallest dose is many whole steps, not a fraction of one
+check dose_micro >= 100
+check travel * area / 1000 >= 19
+
+// motor at a reduced holding current, about 3 W
+heat 3 W in motor
+ambient 30 degC
+check temperature(motor_mount) <= 65 degC
+check keeps_shape(motor_mount)
+
+accept W0751 carriage "support in the open thumb-disc slot lifts out; the bearing seats are 2.8 mm rings"
+accept W0752 syringe_block "support in the open flange slot lifts out; lying this way the 608 seat prints round"

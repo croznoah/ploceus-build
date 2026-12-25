@@ -1006,7 +1006,7 @@ fn solve_system(cx: &Cx, amb: f64, out: &mut [Enclosure], members: &[usize], inn
 
 fn tier(a: &AirRun) -> String {
     format!(
-        "tier: airflow network (each space one mixed air node; openings found on a {} mm grid, up to {} mm across (wider under a fan, and up to {} mm in a flat wall when a heat source is otherwise in no enclosure); sharp-edged, Cd 0.61; the heat put into the air leaves by the openings and through the walls (films 4 and 8 W/m²K))",
+        "tier: airflow network (each space one mixed air node; openings found on a {} mm grid, up to {} mm across (wider under a fan, and up to {} mm in a flat wall when a heat source is otherwise in no enclosure); sharp-edged, Cd 0.61; the heat put into the air leaves by the openings and through the walls (films 4 and 8 W/m²K); all of it is taken to go into the inside air, so a heatsink that reaches outside makes the real rise smaller)",
         trim((a.cell * 100.0).round() / 100.0),
         trim(2.0 * CLOSE),
         trim(2.0 * WIDE)

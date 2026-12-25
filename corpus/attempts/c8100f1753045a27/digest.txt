@@ -1,0 +1,131 @@
+Compression spring, stainless 1x11x17.5
+  size:      wire 1, outside 11, free l 17.5, solid l 5.5, short l 7.1, rod d 8.4, hole d 11.8 mm, coils 5.5, rate 2.5 N/mm, force 26 N
+  source:    Federnfabrik Schmid, Normfedern catalogue 2019 (Baumann / DIN 2098 style), pp.20-27; https://federnfabrikschmid.com/assets/images/products/Federnfabrik-Schmid_Normfedern_Katalog.pdf
+  note:      Named wire x outside x free length. rate is in N/mm; short_l is as short as it may be pressed, at force_n. It goes in a hole of hole_d or over a rod of rod_d.
+  buy it:    hardware 1x11x17.5 stainless spring x1 at part.hole
+  model it:  part it reference { coil = std.compression_spring_stainless("1x11x17.5") }
+  it fills:  x -5.5..5.5, y -5.5..5.5, z 0..17.5, standing on the origin as it comes (`along` says where its +z goes)
+  features:  coil (z 0..17.5)
+  sizes:     0.2x1.2x2, 0.2x1.2x2.8, 0.2x1.2x3.9, 0.2x1.2x5.5, 0.2x1.2x7.8, 0.2x1.4x2.3, 0.2x1.4x3.2, 0.2x1.4x4.6, 0.2x1.4x6.5, 0.2x1.4x9.3, 0.2x1.8x3, 0.2x1.8x4.4, 0.2x1.8x6.4, 0.2x1.8x9.2, 0.2x1.8x13.3, 0.2x2.2x4, 0.2x2.2x5.9, 0.2x2.2x8.7, 0.2x2.2x12.6, 0.2x2.2x18.3, 0.2x2.7x5.4, 0.2x2.7x8.2, 0.2x2.7x12.4, 0.2x2.7x17.9, 0.2x2.7x26.2, 0.25x1.4x2.4, 0.25x1.4x3.3, 0.25x1.4x4.7, 0.25x1.4x6.6, 0.25x1.4x9.4, … (374 in all: --all)
+Compression spring, DIN 2098 1x11x17.5
+  size:      wire 1, outside 11, free l 17.5, solid l 5.5, short l 6.85, rod d 8.4, hole d 11.8 mm, coils 5.5, rate 2.911 N/mm, force 31 N
+  source:    Federnfabrik Schmid, Normfedern catalogue 2019 (Baumann / DIN 2098 style), pp.13-19; https://federnfabrikschmid.com/assets/images/products/Federnfabrik-Schmid_Normfedern_Katalog.pdf
+  note:      Named wire x outside x free length. rate is in N/mm; short_l is as short as it may be pressed, at force_n. It goes in a hole of hole_d or over a rod of rod_d.
+  buy it:    hardware 1x11x17.5 din 2098 spring x1 at part.hole
+  model it:  part it reference { coil = std.compression_spring_din2098("1x11x17.5") }
+  it fills:  x -5.5..5.5, y -5.5..5.5, z 0..17.5, standing on the origin as it comes (`along` says where its +z goes)
+  features:  coil (z 0..17.5)
+  sizes:     0.5x3x4.4, 0.5x3x6.1, 0.5x3x9, 0.5x3x12.5, 0.5x3x18, 0.5x3.7x5.5, 0.5x3.7x7.9, 0.5x3.7x11.5, 0.5x3.7x16, 0.5x3.7x23.5, 0.5x4.5x7, 0.5x4.5x10, 0.5x4.5x15, 0.5x4.5x21.5, 0.5x4.5x31, 0.5x5.5x9.4, 0.5x5.5x14, 0.5x5.5x20.5, 0.5x5.5x30, 0.5x5.5x44.5, 0.5x6.8x13.5, 0.5x6.8x20, 0.5x6.8x30, 0.5x6.8x44, 0.5x6.8x65, 0.63x3.8x5.5, 0.63x3.8x7.8, 0.63x3.8x11, 0.63x3.8x16, 0.63x3.8x22.5, … (350 in all: --all)
+syringe_pump: Syringe pump: 20 ml BD syringe, NEMA 17, M8 threaded rod, two 8 mm rods
+built in 1741 ms, 10 parts, 1 error, 4 warnings; 1 of 17 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0205 seat, W0751 carriage, W0753 carriage, W0753 syringe_block, W0527 syringe_block.grubs (each with its fix under `problems` at the end)
+
+part motor (reference): 64 x 42.3 x 42.3 mm (x -40..24, y -21.15..21.15, z 4.85..47.15), 71,111.1 mm³, 22 faces
+  (4 features built; --detail motor lists them)
+
+part rods (reference, steel): 170.6 x 68 x 8 mm (x 4..174.6, y -34..34, z 22..30), 17,150.6 mm³, 6 faces, 2 SEPARATE SOLIDS (not joined)
+  body  cylinder d8 h170.6 along +x x2   +17,150.6 mm³  [x 4..174.6, y -34..34, z 22..30]
+
+part coupling (reference, al6061): 25 x 20 x 20 mm (x 12..37, y -10..10, z 16..36), 6,629.6 mm³, 23 faces
+  (5 features built; --detail coupling lists them)
+
+part screw (reference, steel): 159.6 x 8 x 8 mm (x 25..184.6, y -4..4, z 22..30), 8,022.4 mm³, 3 faces
+  body  cylinder d8 h159.6 at … along +x      +8,022.4 mm³  [x 25..184.6, y -4..4, z 22..30]
+
+part barrel (reference, PP): 98 x 33 x 24 mm (x 152.8..250.8, y -16.5..16.5, z 44..68), 8,772.1 mm³, 12 faces
+  (4 features built; --detail barrel lists them)
+
+part plunger (reference, PP): 96 x 23 x 23 mm (x 71.8..167.8, y -11.5..11.5, z 44.5..67.5), 8,035.7 mm³, 18 faces
+  (4 features built; --detail plunger lists them)
+
+part motor_mount (PETG, printed): 20 x 82 x 50 mm (x 0..20, y -41..41, z 0..50), 44,498.9 mm³, 29 faces, 7 holes or loops through
+  (6 features built; --detail motor_mount lists them)
+
+part carriage (PETG, printed): 32 x 82 x 50 mm (x 45..77, y -41..41, z 13..63), 79,755.8 mm³, 49 faces, 3 holes or loops through
+  (8 more features built; --detail carriage lists them)
+
+part syringe_block (PETG, printed): 25 x 82 x 59 mm (x 149.6..174.6, y -41..41, z 0..59), 89,566.9 mm³, 45 faces, 5 holes or loops through
+  (10 more features built; --detail syringe_block lists them)
+
+part clamp (PETG): 14 x 48 x 16 mm (x 158..172, y -24..24, z 60.5..76.5), 6,498.1 mm³, 15 faces, 2 holes or loops through
+  (4 features built; --detail clamp lists them)
+
+checks
+  pass  safety_factor(carriage) >= 2  (safety_factor(carriage) is 68 (against PETG yield 44.7 MPa in the peak's direction; peak 0.657 MPa at (73.4, -12, 61.4), on `slot.side(-y)`) in case carriage_push [FEA: 12,751 quadratic tets, 601 ms; it is not a clean beam, plate or pressure vessel … [more: --detail all]
+  pass  deflection(carriage) <= 0.1 mm  (deflection(carriage) is 0.021 mm at (77, 9.5, 63) in case carriage_push [FEA: 12,751 quadratic tets, 601 ms; it is not a clean beam, plate or pressure vessel (`carriage.nut` faces several ways: a beam needs a flat end)]; assumes solid, as the design gives no … [more: --detail all]
+  pass  safety_factor(syringe_block) >= 2  (safety_factor(syringe_block) is 102 (against PETG yield 44.1 MPa in the peak's direction; peak 0.434 MPa at (154.7, -17, 56.5), on `slot.side(-y)`) in case block_push [FEA: 34,649 quadratic tets, 1441 ms; fine FEA: the quick one could not answer]; assumes … [more: --detail all]
+  pass  deflection(syringe_block) <= 0.1 mm  (deflection(syringe_block) is 0.005 mm at (155.4, 11.1, 59) in case block_push [FEA: 34,649 quadratic tets, 1441 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0301]
+  pass  single_solid(motor_mount, carriage, syringe_block, clamp)  [C0101]
+  pass  min_wall(motor_mount) >= 1.6  (min_wall(motor_mount) is 4 mm, between `body.bottom` and `bores.opening[1]` near (2, -34, 26.8))  [C0201]
+  pass  min_wall(carriage) >= 1.6  (min_wall(carriage) is 3 mm, between `body.top` and `slot.side(+x)` near (75.5, 9.4, 46.7))  [C0201]
+  FAIL  min_wall(syringe_block) >= 1.6  (min_wall(syringe_block) is 1.501 mm, between `seat.bore` and `keep.bore[2]` near (171.6, 11.8, 26.1))  [C0201]
+  pass  min_wall(clamp) >= 1.6  (min_wall(clamp) is 3.8 mm, between `body.side(-y)` and `screws.bore[1]` near (165, -22.1, 62.5))  [C0201]
+  pass  gap(carriage, rods) >= 0.5  (gap(carriage, rods) is 0.75 mm at the closest, near (73.3, 25.6, 26), between `carriage.rodway` and `rods.body`)  [C0202]
+  pass  gap(carriage, screw) >= 0.4  (gap(carriage, screw) is 0.5 mm at the closest, near (52.9, 0, 30.2), between `carriage.way` and `screw.body`)  [C0202]
+  pass  gap(carriage, coupling) >= 5  (gap(carriage, coupling) is 8 mm at the closest, near (41, 7.6, 26), between `carriage.body` and `coupling.body`)  [C0202]
+  pass  dose_full >= 27.9  (dose_full is 27.921)  [C0001]
+  pass  dose_full <= 28  (dose_full is 27.921)  [C0001]
+  pass  dose_micro >= 446  (dose_micro is 446.738)  [C0001]
+  pass  dose_micro <= 447  (dose_micro is 446.738)  [C0001]
+  pass  travel * area / 1000 >= 19  (travel * area / 1000 is 19.197)  [C0001]
+note[N0311] mechanism: driven by `screw` from 0° to 19296°; `carriage` ranges 0 mm to 67 mm; `carriage` follows it at 0.003 times its motion (the same way round)
+note[N0300] motion: `screw` hinge about +x through (25, 0, 26), 0..19296° (with `carriage` following at 0.00347x): moves freely, hits nothing; checked over 53.6 turns of `screw`
+note[N0200] screws: M3 through `motor_mount.screws`: `carriage` sits over 4 of 4 (38.95 mm out), so drive them before it goes on
+note[N0102] stands on the table (z 0) on: `motor_mount.body` within x 0..20, y -41..41; `syringe_block.body` within x 149.6..174.6, y -41..41
+note[N0201] hardware: 4x M3x10 socket at `motor_mount.screws`: 10 mm long from under the head; thread 4 mm into `motor`
+note[N0201] hardware: 2x M4x8 set screw at `motor_mount.grubs`: 8 mm long, 1.1 mm down from the face, its tip against `rods`, 7.9 mm of thread held
+note[N0201] hardware: 2x M4x8 set screw at `syringe_block.grubs`: 8 mm long, 2 mm down from the face, its tip against `syringe_block`, 8 mm of thread held
+note[N0201] hardware: 2x LM8UU linear bearing at `carriage.bearings`: in a d15.1 hole, 0.5 mm below the face
+note[N0201] hardware: 1x M8 hex nut at `carriage.nut`: pocket opens -x
+note[N0201] hardware: 1x M8 hex nut (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x 1x11x17.5 stainless spring (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x 608 ball bearing at `syringe_block.seat`: in a d22 hole, level with the face
+note[N0201] hardware: 1x M8 hex nut (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x M8 lock nut (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 2x M3x8 button at `syringe_block.keep`: length not checked (`syringe_block.keep` is the hole it threads into; put `at` on the clearance hole it goes in through, if one is modelled)
+note[N0201] hardware: 2x M3x5.7 heat set insert at `syringe_block.inserts`: the screws through `clamp.screws` thread into them
+note[N0201] hardware: 2x M3x12 socket at `clamp.screws`: 12 mm long from under the head; held by an insert, 4.5 mm of it past the mouth of the insert in `syringe_block.inserts`
+note[N0202] bill of materials: make motor_mount (56.5 g PETG, 44.5 cm³), carriage (101.3 g PETG, 79.8 cm³), syringe_block (113.7 g PETG, 89.6 cm³), clamp (8.3 … [more: --detail N0202]
+note[N0110] gaps between parts: `motor` touches `motor_mount` over x 0, y -21.2..21.2, z 4.9..47.2; `rods` touches `motor_mount` in 2 places: [x 4, y -34..-26, … [more: --detail N0110]
+note[N0604] print: `motor_mount` lies on its -x side (`print: -x`): 82 x 50 x 20 mm, 3304.6 mm² on the bed; needs no support
+note[N0604] print: `carriage` lies on its -z side (`print: -z`): 32 x 82 x 50 mm, 2432 mm² on the bed; needs support under 4 faces (730.3 mm²): … [more: --detail N0604]
+note[N0604] print: `syringe_block` lies on its -z side (`print: -z`): 25 x 82 x 59 mm, 2050 mm² on the bed; needs support under 2 faces (358 mm²): `way.side` a … [more: --detail N0604]
+note[N0604] print: `clamp` lies on its -z side as modelled: 14 x 48 x 16 mm, 352.5 mm² on the bed; needs no support
+note[N0602] material: `motor_mount` PETG 56.5 g solid, about 56.5 g printed, 18.5 m of filament; `carriage` PETG 101.3 g solid, about 101.3 g printed, 33.16 m … [more: --detail N0602]
+note[N0600] structural: `carriage` case carriage_push, FEA: 12,751 quadratic tets, 601 ms: deflection 0.0207 mm at (77, 9.5, 63) toward (-0.927, -0.311, … [more: --detail N0600]
+note[N0600] structural: `syringe_block` case block_push, FEA: 34,649 quadratic tets, 1441 ms: deflection 0.00454 mm at (155.4, 11.1, 59) toward (0.951, -0.079, … [more: --detail N0600]
+note[N0703] balance: `screw` with `coupling` (80.875 g) runs true: its centre of mass is on its axis, inertia 1460 g·mm² about it
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case carriage_push: 1 load, 2 supports; the loads add up to 100 N toward -x
+    force 100 N over carriage.slot.side(+x) (154.1 mm², 1 face) toward -x on `carriage`
+    fixed carriage.nut on `carriage` (407.4 mm², 7 faces, facing -x)
+    fixed carriage.bearings on `carriage` (2,540.9 mm², 4 faces, facing -x)
+  case block_push: 1 load, 2 supports; the loads add up to 100 N toward +x
+    force 100 N over syringe_block.slot.side(+x) (260.1 mm², 1 face) toward +x on `syringe_block`
+    fixed syringe_block.body.bottom on `syringe_block` (3,679.3 mm², 1 face, facing -x)
+    fixed syringe_block.seat on `syringe_block` (662.9 mm², 2 faces, facing +x), with the ends of `body` level with it: they are held there too
+
+problems
+error[E0205] feature `seat` has the same name as a `param` or `let` of the design
+  --> design.weave:100:3
+   |  seat   = cut hole(608 ball bearing) at {x: xbf, y: 0, z: zs} along -x
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+warning[W0751] carriage: `carriage` lying on its -z side needs support under 150.4 mm²: `body.round(1)` overhangs at 85 deg from upright (50 prints), 75.2 mm² at [x 45..77, y -40.1..-38, z 13..13.9]; `body.round(2)` overhangs at 85 deg from upright (50 prints), 75.2 mm² at [x 45..77, y 38..40.1, z 13..13.9]
+  --> design.weave:85:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0753] carriage: `carriage` lying on its -z side has round holes lying level that are too big to bridge: `bearings.side[1]` a d15.1 hole lying level: its top arc sags past 10 mm, 289.9 mm² at [x 45..69.5, y -35.9..-24.1, z 30.7..33.6]; `bearings.side[2]` a d15.1 hole lying level: its top arc sags past 10 mm, 289.9 mm² at [x 45..69.5, y 24.1..35.9, z 30.7..33.6]
+  --> design.weave:85:6
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0753] syringe_block: `syringe_block` lying on its -z side has round holes lying level that are too big to bridge: `way.side` a d16 hole lying level: its top arc sags past 10 mm, 233.5 mm² at [x 149.6..167.6, y -5.8..6.4, z 30.8..34]; `seat.bore` a d22 hole lying level: its top arc sags past 10 mm, 124.4 mm² at [x 167.6..174.6, y -8.6..8, z 32.8..37]
+  --> design.weave:96:6
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0527] syringe_block.grubs: only 0.91 mm of material is left around screw hole `grubs` (to the part's edge or another hole), near (161.6, -31.9, 39)
+  --> design.weave:105:3
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+summarised: the full digest is 18606 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 4 warnings; 1 of 17 checks FAILED; first error[E0205] seat; fix: rename the feature, or the `param` or `let`; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 95 ms)

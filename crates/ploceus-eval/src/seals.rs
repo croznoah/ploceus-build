@@ -301,8 +301,9 @@ pub(crate) fn is_ring(it: &Bought) -> bool {
 }
 
 /// How far down its hole a set screw sits, and what is said of it. Asked for (`depth: 5`), or
-/// screwed in until its tip presses on what lies on its axis; else level with the face.
-pub(crate) fn set_screw(ev: &crate::Ev, pi: usize, fr: &Frame, (d, l): (f64, f64), depth: Option<f64>) -> Option<(f64, String)> {
+/// screwed in until its tip presses on what lies on its axis; else level with the face. Last, the
+/// other part it presses on.
+pub(crate) fn set_screw(ev: &crate::Ev, pi: usize, fr: &Frame, (d, l): (f64, f64), depth: Option<f64>) -> Option<(f64, String, Option<usize>)> {
     let dir = -fr.z;
     let o = fr.origin - dir * 0.01;
     // Its thread: material just outside a tapped hole's wall.
@@ -311,19 +312,32 @@ pub(crate) fn set_screw(ev: &crate::Ev, pi: usize, fr: &Frame, (d, l): (f64, f64
     let first = *hole.first()?;
     let tip_at = |k: usize| {
         let q = ev.parts[k].body.as_ref()?;
-        spans(q, o, dir).into_iter().map(|s| s.0 - 0.01).filter(|t| *t > 0.05).min_by(f64::total_cmp).map(|t| (t, ev.parts[k].name.clone()))
+        spans(q, o, dir).into_iter().map(|s| s.0 - 0.01).filter(|t| *t > 0.05).min_by(f64::total_cmp).map(|t| (t, k))
     };
     let stop = (0..ev.parts.len()).filter_map(tip_at).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|(t, _)| *t < first.1 + l - 0.8 * d);
     let down = depth.or(stop.as_ref().map(|s| s.0 - l)).unwrap_or(0.0);
     let held: f64 = hole.iter().map(|(a, z)| (z.min(down + l) - a.max(down)).max(0.0)).sum();
     let place = if down.abs() < 0.05 { "level with the face".to_string() } else if down > 0.0 { format!("{} mm down from the face", trim(r1(down))) } else { format!("standing {} mm out of the face", trim(r1(-down))) };
     let end = match &stop {
-        Some((t, n)) if (t - down - l).abs() < 0.05 => format!(", its tip against `{n}`"),
-        Some((t, n)) if down + l < *t => format!(", its tip {} mm short of `{n}`", trim(r1(t - down - l))),
-        Some((t, n)) => format!(", its tip {} mm into `{n}`", trim(r1(down + l - t))),
+        Some((t, n)) if (t - down - l).abs() < 0.05 => format!(", its tip against `{}`", ev.parts[*n].name),
+        Some((t, n)) if down + l < *t => format!(", its tip {} mm short of `{}`", trim(r1(t - down - l)), ev.parts[*n].name),
+        Some((t, n)) => format!(", its tip {} mm into `{}`", trim(r1(down + l - t)), ev.parts[*n].name),
         None => String::new(),
     };
-    Some((down, format!(": {} mm long, {place}{end}, {} mm of thread held", trim(l), trim(r1(held)))))
+    let on = stop.as_ref().filter(|(t, n)| *n != pi && *t <= down + l + 0.05).map(|s| s.1);
+    Some((down, format!(": {} mm long, {place}{end}, {} mm of thread held", trim(l), trim(r1(held))), on))
+}
+
+/// A set screw that stops on the part it is threaded in, short of the shaft further along its
+/// axis: how short, of which part, and how deep the hole has to be to let it through.
+pub(crate) fn short_of(ev: &crate::Ev, pi: usize, fr: &Frame, l: f64, down: f64) -> Option<(f64, String, f64)> {
+    let (dir, o) = (-fr.z, fr.origin + fr.z * 0.01);
+    let first = |k: usize, from: f64| spans(ev.parts[k].body.as_ref()?, o, dir).into_iter().map(|s| s.0 - 0.01).filter(|t| *t > from).min_by(f64::total_cmp);
+    let tip = down + l;
+    // (Within a screw's length of it: a shaft across the box is not what it is for.)
+    let (at, k) = (0..ev.parts.len()).filter(|&k| k != pi).filter_map(|k| Some((first(k, tip - 0.05)?, k))).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|x| x.0 - tip > 0.15 && x.0 - tip < l)?;
+    let own = first(pi, 0.05).is_some_and(|t| t < at - 0.05);
+    own.then(|| (at - tip, ev.parts[k].name.clone(), at))
 }
 
 /// A thread drawn at its full diameter in its own tapped hole: the two share the rings of

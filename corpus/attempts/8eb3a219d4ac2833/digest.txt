@@ -1,0 +1,111 @@
+Hex standoff, female-female M2.5x5
+  size:      diameter 2.5, pitch 0.45, flats 5, length 5 mm
+  source:    https://www.we-online.com/components/products/datasheet/970050151.pdf
+  buy it:    hardware M2.5x5 standoff x1 at part.hole
+  model it:  part it reference { body = std.standoff("M2.5x5") }
+  it fills:  x -2.89..2.89, y -2.5..2.5, z 0..5, standing on the origin as it comes (`along` says where its +z goes)
+  features:  body (z 0..5), bore (z 0..5)
+  sizes:     M2.5x5, M2.5x10, M3x6, M3x10, M3x20, M4x5, M4x10, M4x20, M5x20, M6x10
+
+Screws and bolts
+  Chipboard screw, countersunk       3 … 6 (6 sizes)                      e.g. 3x30 wood screw
+  Wood screw, DIN 7997               2 … 8 (11 sizes)                     e.g. 2x30 din 7997 wood screw
+  Tapping screw, pan head            2.2 … 6.3 (8 sizes)                  e.g. 2.2x13 tapping screw
+  Screw for plastic, pan head        2 … 10 (12 sizes)                    e.g. 2x12 plastic screw
+
+Threaded inserts
+  Wood insert                        M2.5x8-040 … 3/8-16x20-EZ903816F (63 sizes) e.g. M2.5x8-040 wood insert
+  Every part has one: its own, or the printer's (`printer { material: PETG }`), else E0622. Only
+  pcabs              PC/ABS                              54 MPa    2.4 GPa  1.13  102 C
+  mouldedabs         ABS (moulded)                       45 MPa    2.3 GPa  1.04   94 C
+  PETG               PETG                                45 MPa    2.0 GPa  1.27   64 C
+  ABS                ABS                                 40 MPa    2.1 GPa  1.04   88 C
+  ASA                ASA                                 40 MPa    2.0 GPa  1.07   85 C
+  petgcf             PETG-CF                             48 MPa    5.0 GPa  1.30   68 C
+151:| W0541 | a made part held up by another (on pegs, pins, a rim), let go with the reference parts resting on it, comes loose: it turns about an edge or slides off | a lip or hook behind the board (straight pegs lever out), pin holes as deep as the pins, a lip past the edge it clips on; or keep the load over its support. Screwed on? Model the screw holes so the build knows. Press and crush fits give no grip force in the model (friction counts only where weight presses faces together), so on a vertical rod or bundle only shape holds it: a lip, hook or shoulder |
+poe_pi_box: Vented wall box for a Raspberry Pi 4 with a PoE hat, snap-on lid
+built in 5822 ms, 7 parts, 2 errors, 2 warnings; 6 of 13 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0321 case.plug, E0321 lid.grips, W0520 case, W0740 lid (each with its fix under `problems` at the end)
+
+part pi (reference, copper_board): 56 x 17.4 x 88 mm (x -28..28, y -27.8..-10.4, z 3.4..91.4), 20,165.2 mm³, 62 faces, 4 holes or loops through
+  (12 features built; --detail pi lists them)
+
+part soc (reference, aluminium): 15 x 2.4 x 15 mm (x -3..12, y -14.2..-11.8, z 54.65..69.65), 540 mm³, 6 faces
+  chip  box x15 y2.4 z15 at …          +540 mm³  [x -3..12, y -14.2..-11.8, z 54.65..69.65]
+
+part sink (reference, aluminium): 14 x 6 x 14 mm (x -2.5..11.5, y -20.2..-14.2, z 55.15..69.15), 772.8 mm³, 22 faces
+  (2 features built; --detail sink lists them)
+
+part hat (reference, copper_board): 56 x 10.6 x 65 mm (x -28..28, y -35.4..-24.8, z 26.4..91.4), 10,935.4 mm³, 15 faces, 4 holes or loops through
+  (3 more features built; --detail hat lists them)
+
+part standoffs (reference, brass): 54 x 13 x 63 mm (x -27..27, y -24.8..-11.8, z 27.4..90.4), 840.9 mm³, 16 faces, 4 SEPARATE SOLIDS (not joined), 4 holes or loops through
+  posts  tube d5/2.1 along -y x4      +840.9 mm³  [x -27..27, y -24.8..-11.8, z 27.4..90.4]
+
+part case (ASA, printed): 86.8 x 42.8 x 117.8 mm (x -43.4..43.4, y -42.8..0, z 0..117.8), 59,614.2 mm³, 115 faces, keeps 1.6 ml of water standing after a rinse (2.4 mm deep), 23 holes or loops through
+  plug    rounded_box(x: 22, y: 21, z: wall + 2, r: 2)      FAILED (see problems)
+  (8 more features built; --detail case lists them)
+
+part lid (ASA, printed): 86.8 x 22.359 x 117.8 mm (x -43.4..43.4, y -45.2..-22.841, z 0..117.8), 25,507.6 mm³, 44 faces
+  grips  rounded_box(x: 5, y: 2.4, z: 30, r: 1)            FAILED (see problems)
+  (4 more features built; --detail lid lists them)
+
+checks
+  FAIL  temperature(soc) <= 80 degC  (temperature is 133.6 °C at (4.7, -12.8, 62.1) (mean 133.4 °C) with `heat 4 W in soc`, `heat 1 W in pi`, `heat 2 W in hat`, in a 45 °C room [tier: steady conduction on 23607 cells of 1.75 mm (cached by geometry and heat); still air and radiation take 10.2 W/m²K off its surfaces, 8.9 between walls 14 mm apart; 4.4 W pass from part to part by radiation alone (warm air rising from one onto another is not counted); assumes parts that touch lie dry on each other but for the `contact` lines (1 cm² of joint: 1 °C per watt; `contact paste between a, b`: 0.4), bare metal, which radiates next to nothing (painted or anodised it runs cooler: `material black from al6061 { finish: anodised }`): `soc`, `sink`, `standoffs`, air inside `case` at 74 °C from the airflow network])  [C0400]
+  FAIL  temperature(hat) <= 85 degC  (temperature is 99 °C at (-5.8, -28.6, 63.8) (mean 97.6 °C) with `heat 4 W in soc`, `heat 1 W in pi`, `heat 2 W in hat`, in a 45 °C room [tier: steady conduction on 23607 cells of 1.75 mm (cached by geometry and heat); still air and radiation take 10.2 W/m²K off its surfaces, 8.9 between walls 14 mm apart; 4.4 W pass from part to part by radiation alone (warm air rising from one onto another is not counted); assumes parts that touch lie dry on each other but for the `contact` lines (1 cm² of joint: 1 °C per watt; `contact paste between a, b`: 0.4), bare metal, which radiates next to nothing (painted or anodised it runs cooler: `material black from al6061 { finish: anodised }`): `soc`, `sink`, `standoffs`, air inside `case` at 74 °C from the airflow network])  [C0400]
+  FAIL  air_rise(case) <= 15 K  (air_rise is 29 K (7 W inside, 0.49 m³/h through it); 2.6 W leaves through the walls (0.09 W/K), 4.4 W with the air; opening 94 mm² at (-36.1, -22.3, 1) (`case.low.side(-x)`) in 0.06 m³/h (0.19 m/s); opening 94 mm² at (-30.2, -22.3, 1) (`case.low.side(-x)`) in 0.06 m³/h (0.19 m/s); opening 94 mm² at (-24.4, -22.3, 1) (`case.low.side(-x)`) in 0.06 m³/h (0.19 m/s); opening 94 mm² at (-17.6, -22.3, 1) (`case.low.side(+x)`) in 0.06 m³/h (0.19 m/s); opening 94 mm² at (-11.7, -22.3, 1) (`case.low.side(+x)`) in 0.06 m³/h (0.19 m/s); opening 94 mm² at (-5.9, -22.3, 1) (`case.low.side(+x)`) in 0.06 m³/h (0.19 m/s); opening 94 mm² at (0, -22.3, 1) (`case.low.side(-x)`) in 0.06 m³/h (0.19 m/s); opening 17 mm² at (-35, -1.4, 13.9) (`case.screws.bore`) in 0.01 m³/h (0.17 m/s); opening 17 mm² at (34.9, -1.4, 13.9) (`case.screws.bore`) in 0.01 m³/h (0.17 m/s); opening 38 mm² at (-41, -33.6, 51.2) (`lid.hooks.front`) in 0.01 m³/h (0.07 m/s); opening 38 mm² at (40.9, -33.6, 51.2) (`lid.hooks.front`) in 0.01 m³/h (0.07 m/s); opening 88 mm² at (-43.4, -20.4, 87.2) (`case.body.side(-x)`) out 0.04 m³/h (0.14 m/s); opening 88 mm² at (43.3, -20.4, 87.2) (`case.high.opening`) out 0.04 m³/h (0.14 m/s); opening 88 mm² at (-42.4, -20.4, 93.1) (`case.high.opening`) out 0.05 m³/h (0.15 m/s); opening 88 mm² at (42.3, -20.4, 93.1) (`case.high.opening`) out 0.05 m³/h (0.15 m/s); opening 88 mm² at (-42.4, -20.4, 98.9) (`case.high.floor`) out 0.05 m³/h (0.16 m/s); opening 88 mm² at (42.3, -20.4, 98.9) (`case.high.floor`) out 0.05 m³/h (0.16 m/s); opening 17 mm² at (-34.8, -1.4, 103.9) (`case.screws.bore`) out 0.01 m³/h (0.17 m/s); opening 20 mm² at (35, -1.4, 103.8) (`case.screws.bore`) out 0.01 m³/h (0.17 m/s); opening 88 mm² at (-42.4, -20.4, 104.7) (`case.high.floor`) out 0.06 m³/h (0.17 m/s); opening 88 mm² at (42.3, -20.4, 104.7) (`case.high.floor`) out 0.06 m³/h (0.17 m/s); opening 88 mm² at (-42.4, -20.4, 110.6) (`case.high.floor`) out 0.06 m³/h (0.18 m/s); opening 88 mm² at (42.3, -20.4, 110.6) (`case.high.floor`) out 0.06 m³/h (0.18 m/s) [tier: airflow network (each space one mixed air node; openings found on a 0.97 mm grid, up to 16 mm across (wider under a fan, and up to 48 mm in a flat wall when a heat source is otherwise in no enclosure); sharp-edged, Cd 0.61; the heat put into the air leaves by the openings and through the walls (films 4 and 8 W/m²K))])  [C0402]
+  FAIL  airflow(case) >= 2 m3/h  (airflow is 0.49 m³/h through 23 opening(s) with 7 W inside; 2.6 W leaves through the walls (0.09 W/K), 4.4 W with the air; opening 94 mm² at (-36.1, -22.3, 1) (`case.low.side(-x)`) in 0.06 m³/h (0.19 m/s); opening 94 mm² at (-30.2, -22.3, 1) (`case.low.side(-x)`) in 0.06 m³/h (0.19 m/s); opening 94 mm² at (-24.4, -22.3, 1) (`case.low.side(-x)`) in 0.06 m³/h (0.19 m/s); opening 94 mm² at (-17.6, -22.3, 1) (`case.low.side(+x)`) in 0.06 m³/h (0.19 m/s); opening 94 mm² at (-11.7, -22.3, 1) (`case.low.side(+x)`) in 0.06 m³/h (0.19 m/s); opening 94 mm² at (-5.9, -22.3, 1) (`case.low.side(+x)`) in 0.06 m³/h (0.19 m/s); opening 94 mm² at (0, -22.3, 1) (`case.low.side(-x)`) in 0.06 m³/h (0.19 m/s); opening 17 mm² at (-35, -1.4, 13.9) (`case.screws.bore`) in 0.01 m³/h (0.17 m/s); opening 17 mm² at (34.9, -1.4, 13.9) (`case.screws.bore`) in 0.01 m³/h (0.17 m/s); opening 38 mm² at (-41, -33.6, 51.2) (`lid.hooks.front`) in 0.01 m³/h (0.07 m/s); opening 38 mm² at (40.9, -33.6, 51.2) (`lid.hooks.front`) in 0.01 m³/h (0.07 m/s); opening 88 mm² at (-43.4, -20.4, 87.2) (`case.body.side(-x)`) out 0.04 m³/h (0.14 m/s); opening 88 mm² at (43.3, -20.4, 87.2) (`case.high.opening`) out 0.04 m³/h (0.14 m/s); opening 88 mm² at (-42.4, -20.4, 93.1) (`case.high.opening`) out 0.05 m³/h (0.15 m/s); opening 88 mm² at (42.3, -20.4, 93.1) (`case.high.opening`) out 0.05 m³/h (0.15 m/s); opening 88 mm² at (-42.4, -20.4, 98.9) (`case.high.floor`) out 0.05 m³/h (0.16 m/s); opening 88 mm² at (42.3, -20.4, 98.9) (`case.high.floor`) out 0.05 m³/h (0.16 m/s); opening 17 mm² at (-34.8, -1.4, 103.9) (`case.screws.bore`) out 0.01 m³/h (0.17 m/s); opening 20 mm² at (35, -1.4, 103.8) (`case.screws.bore`) out 0.01 m³/h (0.17 m/s); opening 88 mm² at (-42.4, -20.4, 104.7) (`case.high.floor`) out 0.06 m³/h (0.17 m/s); opening 88 mm² at (42.3, -20.4, 104.7) (`case.high.floor`) out 0.06 m³/h (0.17 m/s); opening 88 mm² at (-42.4, -20.4, 110.6) (`case.high.floor`) out 0.06 m³/h (0.18 m/s); opening 88 mm² at (42.3, -20.4, 110.6) (`case.high.floor`) out 0.06 m³/h (0.18 m/s) [tier: airflow network (each space one mixed air node; openings found on a 0.97 mm grid, up to 16 mm across (wider under a fan, and up to 48 mm in a flat wall when a heat source is otherwise in no enclosure); sharp-edged, Cd 0.61; the heat put into the air leaves by the openings and through the walls (films 4 and 8 W/m²K))])  [C0403]
+  FAIL  keeps_shape(case)  (`case` (ASA, lightly loaded) at 99 °C with its own heat, in a 45 °C room: FAIL, 4 °C over its heat-deflection temperature at 0.45 MPa (95 °C); it softens and sags under its load. Materials with 10 °C margin: Polycarbonate (38 °C), Nylon PA12 (41 °C), Nylon PA6 (61 °C), PA-CF (71 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 23607 cells of 1.75 mm (cached by geometry and heat); still air and radiation take 10.2 W/m²K off its surfaces, 8.9 between walls 14 mm apart; 4.4 W pass from part to part by radiation alone (warm air rising from one onto another is not counted); assumes parts that touch lie dry on each other but for the `contact` lines (1 cm² of joint: 1 °C per watt; `contact paste between a, b`: 0.4), bare metal, which radiates next to nothing (painted or anodised it runs cooler: `material black from al6061 { finish: anodised }`): `soc`, `sink`, `standoffs`, air inside `case` at 74 °C from the airflow network])  [C0401]
+  pass  keeps_shape(lid)  (`lid` (ASA, lightly loaded) at 68 °C with its own heat, in a 45 °C room: PASS, 27 °C below its heat-deflection temperature at 0.45 MPa (95 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 23607 cells of 1.75 mm (cached by geometry and … [more: --detail all]
+  pass  plugs_in(pi.eth)  (a plug and its cable have room in front of it (3 mm round, 30 mm straight out))  [C0103]
+  FAIL  latched(lid.hooks, case)  (`lid.hooks` x2 is not latched on `case`: copy [1]: nothing of `case` is within 1 mm of its holding face toward the root at (41.2, -25.2, 50.9) (the nearest is 2.32 mm back): the catch is not engaged; copy [2]: nothing of `case` is within 1 mm of its holding face toward the root at (-41.2, -25.2, 50.9) (the nearest is 2.32 mm back): the catch is not engaged; the holding face must rest against the far side of a ledge or window edge of `case`: move the hook (or the ledge) so the ledge sits right behind it, between the catch and the root. Where it catches copy [1]: material of `case` right behind the holding face at x 40.7..41.6, y -26.56..-25.56, z 45.9..55.9 (its face at the holding face), and room for the hook's head past it at x 40.5..43.6, y -25.66..-22.64, z 45.7..56.1: `window_1 = cut box(x: 3.1, y: 3.01, z: 10.4) at {x: 42.05, y: -24.15, z: 45.7}` in `case`; copy [2]: material of `case` right behind the holding face at x -41.6..-40.7, y -26.56..-25.56, z 45.9..55.9 (its face at the holding face), and room for the hook's head past it at x -43.6..-40.5, y -25.66..-22.64, z 45.7..56.1: `window_2 = cut box(x: 3.1, y: 3.01, z: 10.4) at {x: -42.05, y: -24.15, z: 45.7}` in `case`)  [C0107]
+  pass  single_solid(case)  [C0101]
+  pass  single_solid(lid)  [C0101]
+  pass  min_wall(case) >= 1.6  (min_wall(case) is 1.8 mm, between `body.bottom` and `pilot.floor[1]` near (-23.5, -0.9, 87.9))  [C0201]
+  pass  assembly_order()  (1. start with `case`; 2. `pi`: in from -y (32.4 mm along +y); 3. `standoffs`: in from -y (31 mm along +y); 4. `soc`: in from -y (31 mm along +y); 5. `sink`: in from -y (28.6 mm along +y); 6. `hat`: in from -y (18 mm along +y); 7. `lid`: in from -y, snapping on past … [more: --detail all]
+  pass  safety_factor(case) >= 2  (safety_factor(case) is 5.17 (against ASA yield 39.1 MPa in the peak's direction; peak 7.55 MPa at (-41, -35.4, 112), where `room.side(-x)` meets `high.side(-y)[6]`) in case main [FEA: 27,579 quadratic tets, 1955 ms; fine FEA: the quick one could not answer]; … [more: --detail all]
+note[N0307] snap hooks: `lid.hooks` x2: arm 1.6 thick, 10 wide, 18 long out along +y, bending toward -x as it goes on; catch 0.9 mm toward +x, its holding face … [more: --detail N0307]
+note[N0303] drops: `sink`, let go where it is modelled, does not stay: it moves 32.3 mm and comes to rest on `pi.usb1`, `pi.jack` with its centre at (3.3, … [more: --detail N0303]
+note[N0201] hardware: 4x M2.5x6 pan at `hat.holes`: 6 mm long from under the head; thread 4.4 mm into `standoffs`
+note[N0202] bill of materials: make case (63.8 g ASA, 59.6 cm³), lid (27.3 g ASA, 25.5 cm³); buy 4x M2.5x6 pan (hat to standoffs); not made here (reference) pi, soc, sink, hat, standoffs
+note[N0110] gaps between parts: `pi` touches `case` in 4 places: [x -28..-21, y -10.4, z 26.4..33.4], [x -28..-21, y -10.4, z 84.4..91.4], [x 21..28, y -10.4, … [more: --detail N0110]
+note[N0604] print: `case` lies on its +y side (`print: +y`): 86.8 x 117.8 x 42.8 mm, 10140 mm² on the bed; needs no support; bridges `low.side(-y)[1]` 3 mm, … [more: --detail N0604]
+note[N0604] print: `lid` lies on its -y side (`print: -y`): 86.8 x 117.8 x 22.4 mm, 9884.5 mm² on the bed; needs no support
+note[N0602] material: `case` ASA 63.8 g solid, about 63.8 g printed, 24.78 m of filament; `lid` ASA 27.3 g solid, about 27.3 g printed, 10.6 m of filament; in … [more: --detail N0602]
+note[N0600] structural: `case` case main, FEA: 27,579 quadratic tets, 1955 ms: deflection 1.47 mm at (0, -42.8, 117.8) toward -z tilted 3.9° toward -y; stress … [more: --detail N0600]
+note[N0705] simulations: 6 checks simulated after the build (1 pass, 5 fail); each says which tier answered it
+note[N0700] heat: 7 W, in a 45 °C room; hottest 133.6 °C in `soc` at (4.7, -12.8, 62.1) (`pi` up to 133.5 °C, `soc` up to 133.6 °C, `sink` up to 133.4 °C, … [more: --detail N0700]
+note[N0700] heat: note: `pi` (~2.8 mm), `soc` (~1.8 mm), `sink` (~1.3 mm), `hat` (~2.6 mm), `standoffs` (~1.3 mm), `case` (~2.2 mm), `lid` (~2.3 mm) get under … [more: --detail N0700]
+note[N0700] heat: note: `pi`, `sink`, `standoffs`, `lid` have walls thinner than a 1.75 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+note[N0701] airflow: `case` encloses 377 ml of air with 7 W in it, its air 74 °C (29 K over the room), 0.49 m³/h through it: 2.6 W leaves through the walls … [more: --detail N0701]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material ASA; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 1 support; the loads add up to 72.111 N toward -z tilted 33.7° toward +y
+    force 40 N over lid.plate.top (9,885.1 mm², 1 face) toward +y on `lid`
+    force 60 N over case.body.side(+z) (3,287 mm², 1 face) toward -z on `case`
+    fixed case.screws on `case` (135.7 mm², 1 face, facing several ways)
+
+problems
+error[E0321] case.plug: `rounded_box` has no argument `x`
+  --> design.weave:59:27
+   |  plug  = cut rounded_box(x: 22, y: 21, z: wall + 2, r: 2) at {x: 17.75, y: yf - 7, z: -1}
+   |                          ^
+   = fix: `rounded_box(w: 40, d: 30, h: 20, r: 3)`: its width, depth and height as it stands on the face it is on
+error[E0321] lid.grips: `rounded_box` has no argument `x`
+  --> design.weave:68:27
+   |  grips = add rounded_box(x: 5, y: 2.4, z: 30, r: 1) at {x: ow/2 + 1, y: -dep - 1.2, z: oh/2 - 15 - 8} mirror x
+   |                          ^
+   = fix: `rounded_box(w: 40, d: 30, h: 20, r: 3)`: its width, depth and height as it stands on the face it is on
+warning[W0520] parts `case` and `lid` overlap: 3.155 mm³ of both, within x -41.427..41.427, y -24.1..-23.361, z 45.9..55.9
+  --> design.weave:64:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `case.plug` failing: fix that first, then look at this again
+warning[W0740] `lid` is loaded in case `main` (40 N), but nothing holds it in the model: no `fixed` on it, and the build does not let it go on what it rests or hangs on, so neither its strength nor whether it stays on is checked
+  --> design.weave:92:1
+   = fix: add `fixed lid.<feature>.<face>` where it bears on what holds it (its stress is then solved), or `check assembly_safety(lid) >= 2` (not tried in time, so build it to check) to solve it with the parts it touches, and `check moves(lid, load: …)` for whether it stays on
+   = may only come from `lid.grips` failing: fix that first, then look at this again
+summarised: the full digest is 21952 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 2 warnings; 6 of 13 checks FAILED; first error[E0321] case.plug; fix: `rounded_box(w: 40, d: 30, h: 20, r: 3)`: its width, depth and height as it stands on the face it is on; all of them, with fixes, under `problems` above
+wrote o.png (4 views, drawn on the CPU in 195 ms)

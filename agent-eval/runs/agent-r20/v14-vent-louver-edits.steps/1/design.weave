@@ -1,0 +1,139 @@
+design louvre_vent "round louvre vent for a 100 mm duct: four linked blades, one knob"
+mounted on wall
+
+// The wall is the plane y = 0: the room is at -y, the duct runs to +y. Built in the open position.
+param duct_id   = 100 in 98..104   // inside of the duct
+param play      = 1   in 0.5..2    // spigot to duct, each side
+param flange_d  = 136 in 130..160
+param knob_d    = 36  in 34..44
+param shut      = 80  in 70..80    // degrees a blade turns from open to closed
+param turn      = 150 in 120..150  // degrees the knob turns for that
+
+let ro    = duct_id/2 - play        // spigot outside radius
+let wall  = 6.6                     // holds the M3 screws and the blade bearings
+let ri    = ro - wall               // air opening radius
+let ft    = 5                       // flange thickness
+let pitch = 17                      // between blades
+let c     = 9.8                     // half a blade's width
+let t     = 2                       // blade thickness
+let sweep_r = sqrt(c*c + t*t)       // circle a blade turns in
+let rb    = ri - 0.5
+let yp    = 27                      // blade axes
+let jd    = 4                       // blade journal
+let split = yp + 2.2                // where body and rear ring meet
+let ring_l = 12
+
+// linkage: blade ears swing evenly either side of straight ahead
+let eye   = 7.1                     // bar thickness round its 3.9 holes
+let arm   = (sweep_r + eye/2 + 0.35) / cos(shut/2)
+let ey    = arm*cos(shut/2)
+let ez    = arm*sin(shut/2)         // the bar goes from -ez to +ez
+let rc    = ez / sin(turn/2)        // knob crank radius
+let pin_d = 5
+let cx    = rc*cos(turn/2)
+let ck_f  = -0.8                    // crank front and back
+let ck_b  = 4.2
+
+let zb(i) = (i - 2.5)*pitch
+let hw(z, s) = sqrt(rb*rb - pow(abs(z) + sqrt(s*s + t*t), 2))   // half length that clears the bore all the way round
+
+part duct reference {
+  pipe = tube(od: duct_id + 2, id: duct_id, h: 90) at {x: 0, y: 0.5, z: 0} along +y
+}
+
+part body material PETG print: -y {
+  flange  = cylinder(d: flange_d, h: ft) at {x: 0, y: -ft, z: 0} along +y
+  spigot  = add cylinder(d: 2*ro, h: split) at {x: 0, y: 0, z: 0} along +y
+  bore    = cut cylinder(d: 2*ri, h: split + ft + 2) at {x: 0, y: -ft - 1, z: 0} along +y
+  spine   = add box(x: 14, y: 4, z: 2*ri + 4) at {x: 0, y: -ft/2 - 0.5, z: -ri - 2}
+  hub     = add cylinder(d: 24, h: 4) at {x: 0, y: -ft, z: 0} along +y
+  shaft_h = cut cylinder(d: 10.4, h: 8) at {x: 0, y: -ft - 1, z: 0} along +y
+  for i in 1..4 {
+    seat[i] = cut box(x: 2*(sqrt(ri*ri - pow(abs(zb(i)), 2)) + 3.4), y: 2.3, z: jd + 0.4) at {x: 0, y: yp + 1.15, z: zb(i) - jd/2 - 0.2}
+    round[i] = cut cylinder(d: jd + 0.4, h: 2*(sqrt(ri*ri - pow(abs(zb(i)), 2)) + 3.4)) at {x: -(sqrt(ri*ri - pow(abs(zb(i)), 2)) + 3.4), y: yp, z: zb(i)} along +x
+  }
+  taps    = cut hole(M3 tap, depth: 11) on spigot.top at [{x: ri + wall/2, z: 0}, {x: -ri - wall/2, z: 0}, {x: 0, z: ri + wall/2}, {x: 0, z: -ri - wall/2}]
+  screws  = cut hole(M4 countersunk) on flange.bottom at [for a in [45, 135, 225, 315]: {x: 60*cos(a), z: 60*sin(a)}] through
+  edge    = chamfer edges(flange.bottom, flange.side) 1.2
+  mouth   = chamfer edges(flange.bottom, shaft_h) 0.5
+}
+
+part ring material PETG print: -y {
+  // fixed plates close what the blades cannot reach
+  disc   = cylinder(d: 2*ri + 2, h: 2) at {x: 0, y: split, z: 0} along +y
+  window = cut box(x: 100, y: 4, z: 69.5) at {x: 0, y: split + 1, z: -36}
+  sleeve = add tube(od: 2*ro, id: 2*ri, h: ring_l) at {x: 0, y: split, z: 0} along +y
+  ears   = add box(x: 6, y: 2, z: 4.1) at [for s in [-1, 1], u in [-1, 1]: {x: s*(hw(zb(4), 0) + 3.6), y: split + 1, z: u*(zb(4) - 4.55) - 2.05}]
+  holes  = cut hole(M3 clearance) on sleeve.top at [{x: ri + wall/2, z: 0}, {x: -ri - wall/2, z: 0}, {x: 0, z: ri + wall/2}, {x: 0, z: -ri - wall/2}] through
+  lead   = chamfer edges(sleeve.top, sleeve.outside) 0.5
+}
+
+for i in 1..4 {
+  let z0 = zb(i)
+  let o  = if z0 > 0 then -1 else 1        // which edge comes to the rim when shut
+  let s  = if i == 1 or i == 4 then -1 else 1   // ears on both sides of the bar keep it in place
+  let jl = sqrt(ri*ri - z0*z0) + 3.1
+  part blade[i] material PETG print: flipped {
+    // outline: straight at the inner half, following the round opening at the outer half
+    plate   = polygon([for k in 0..17: [(if k < 9 then 1 else -1)*hw(z0, max(0, (min(k, 17 - k) - 1)*c/7)), yp + o*(if min(k, 17 - k) == 0 then -c else (min(k, 17 - k) - 1)*c/7)]], h: t) at {x: 0, y: 0, z: z0 - 0.5}
+    axle    = add cylinder(d: jd, h: 2*jl) at {x: -jl, y: yp, z: z0} along +x
+    flat    = cut box(100, 40, h: 3) at {x: 0, y: yp, z: z0 + 1.5}     // level with the plate, to lie on the bed
+    ear     = add polygon([yp + 2, z0 + 0.5], [yp - 9.4, z0 + 0.5], [yp - ey - 2.5, z0 - ez + 0.8], [yp - ey + 1.7, z0 - ez - 1.9], h: 3) at {x: if s > 0 then 3.3 else -6.3, y: 0, z: 0} along +x
+    tip     = add cylinder(d: 6, h: 3) at {x: if s > 0 then 3.3 else -6.3, y: yp - ey, z: z0 - ez} along +x
+    pin     = add cylinder(d: 3.5, h: 7) at {x: if s > 0 then -2.7 else -4.3, y: yp - ey, z: z0 - ez} along +x
+  }
+}
+
+part bar material PETG print: +y {
+  body  = box(x: 6, y: eye, z: 3*pitch + eye) at {x: 0, y: yp - ey, z: -1.5*pitch - eye/2 - ez}
+  lobe  = add box(x: rc + pin_d/2 + 2.4, y: eye/2, z: 9.8) at {x: -(rc + pin_d/2 + 2.4)/2, y: yp - ey + eye/4, z: -4.9 - ez}
+  track = cut box(x: rc - cx + pin_d + 0.4, y: eye + 2, z: pin_d + 0.3) at {x: -(rc + cx)/2, y: yp - ey, z: -pin_d/2 - 0.15 - ez}
+  eyes  = cut cylinder(d: 3.9, h: 10) at [for i in 1..4: {x: -5, y: yp - ey, z: zb(i) - ez}] along +x
+  foot  = chamfer edges(body.side(+y), track) 0.4
+}
+
+part crank material PETG print: -y {
+  hub   = cylinder(d: 15, h: ck_b - ck_f) at {x: 0, y: ck_f, z: 0} along +y
+  web   = add stroke([0, 0], [-cx, -ez], w: 9, h: ck_b - ck_f, round: true) at {x: 0, y: ck_f, z: 0} along +y
+  pin   = add cylinder(d: pin_d, h: yp - sweep_r - 0.4 - ck_b + 1) at {x: -cx, y: ck_b - 1, z: -ez} along +y
+  hex_s = cut hex(af: 7.3, h: 2.8) at {x: 0, y: ck_f, z: 0} along +y
+  screw = cut hole(M3 countersunk) on hub.top at {x: 0, z: 0} through
+}
+
+part knob material PETG print: -y {
+  cap    = cylinder(d: knob_d, h: 14) at {x: 0, y: -ft - 0.2 - 14, z: 0} along +y
+  shaft  = add cylinder(d: 10, h: ft + 0.2 + ck_f) on cap.top
+  key    = add hex(af: 7, h: 2.6) on shaft.top
+  tap    = cut hole(M3 tap, depth: 11) on key.top
+  grips  = cut cylinder(d: 5, h: 20) at [for k in 0..11: {x: (knob_d/2 + 1.3)*cos(15 + 30*k), y: -ft - 16, z: (knob_d/2 + 1.3)*sin(15 + 30*k)}] along +y
+  // points straight up when fully open
+  mark   = cut box(x: 2, y: 1.6, z: 12) at {x: 0, y: -ft - 14.2 + 0.4, z: 4} 
+  soft   = chamfer edges(cap.bottom, cap.side) 1
+}
+
+// blade angle for a knob angle: the crank pin rides in the bar's slot and lifts it by rc*sin
+let blade_at(k) = shut/2 + asin(rc*sin(k - turn/2)/arm)
+
+assembly {
+  knob  hinge +y at {x: 0, z: 0} range [0, turn] "turn clockwise to close"
+  crank with knob
+  for i in 1..4 {
+    blade[i] hinge -x at {y: yp, z: zb(i)} follows knob steps [for k in 0..30: [k*turn/30, blade_at(k*turn/30)]]
+  }
+  bar   hinge -x at {y: yp - ey, z: zb(1) - ez} on blade[1] follows blade[1] ratio -1   // stays upright
+}
+hardware M3x20 socket x4 at ring.holes "rear ring to body"
+hardware M3x10 countersunk x1 at crank.screw "crank to knob"
+hardware "4 x 30 mm countersunk wood screw with wall plug" x4
+
+check single_solid(body, ring, bar, crank, knob)
+check fits_bed(body, bed: size(220, 220, 250))
+check min_wall(body, ring, bar, crank, knob) >= 1.5
+check assembly_order()
+check gap(bar, body, pose: "knob=max") >= 0.3
+check gap(bar, body, pose: "knob=75") >= 0.3
+fixed body.screws
+load 60 N on body.hub.bottom toward +y      // a firm push on the knob
+check safety_factor(body) >= 2
+accept W0525 body.screws "the spigot passes into the duct opening; the screws go into the wall round it"
+accept W0751 blade1 "a small support under each 3.5 mm link pin; it snaps off"

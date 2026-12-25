@@ -1,0 +1,97 @@
+design plant_ladder "Leaning plant ladder in 18 mm pine: three level shelves, 600 wide, straight saw cuts and screws only"
+
+param sheet   = 18 mm in 15..22 @user "real thickness of the boards: measure yours"
+param width_o = 600 in 400..900 @user "over the rails"
+param lean    = 70 deg in 65..75 @user "rails to the floor"
+param height  = 1250 in 1000..1600 @user "floor to top"
+param rail_w  = 145 in 120..170 "rail board width"
+param slat_w  = 120 in 95..145 "shelf board width, two per shelf"
+param slat_gap = 10 in 5..20 "drain gap between them"
+param cleat_h = 44 in 40..60
+param tie_h   = 95 in 70..120 "wall rail board width"
+param pad_t   = 3 in 2..6 "rubber foot"
+param shelf_1 = 250 in 150..350 @user "top of the lowest shelf"
+param pitch   = 350 in 280..400 @user "shelf to shelf"
+param shelf_load = 8 in 1..15 @user "kg on each shelf"
+
+let slope  = sin(lean) / cos(lean)
+let slice  = rail_w / sin(lean)              // rail measured level, front to back
+let inner  = width_o - 2*sheet
+let depth_s = 2*slat_w + slat_gap
+let z_wall = height - tie_h                  // the back edge meets the wall here
+let back(z) = (z - z_wall) / slope           // back edge of a rail at height z; wall at y = 0
+let top_of(i) = shelf_1 + (i - 1)*pitch
+let cleat_z(i) = top_of(i) - sheet - cleat_h/2
+let mid(i) = back(cleat_z(i)) - slice/2      // shelf middle, on the rail's middle
+let slat_y = (slat_w + slat_gap) / 2
+let cleat_pts(i) = [{y: mid(i) - 50, z: cleat_z(i) - 7}, {y: mid(i), z: cleat_z(i) + 5}, {y: mid(i) + 50, z: cleat_z(i) - 7}]
+let tie_pts = [{y: -sheet/2, z: z_wall + 25}, {y: -sheet/2, z: height - 25}]
+let pilot = 2.5                              // drill for 4 mm screws in pine
+let sx = width_o/2 - sheet*1.5               // middle of a cleat's thickness
+
+for i, s in [-1, 1] {
+  part rail[i] material pine grain: z color "#d9b27c" {
+    body = polygon([back(pad_t), pad_t], [0, z_wall], [0, height], [back(height) - slice, height], [back(pad_t) - slice, pad_t], h: sheet) at {x: (if s < 0 then -width_o/2 else width_o/2 - sheet), y: 0, z: 0} along +x
+    tie_holes = cut hole(d: 4.5, csk: 8.5) on body.side(if s < 0 then -x else +x) at tie_pts through
+    for n in 1..3 { pilots[n] = cut hole(d: pilot, depth: 13) on body.side(if s < 0 then +x else -x) at cleat_pts(n) }
+  }
+  part foot[i] reference soft color "#333333" {
+    pad = box(sheet, slice, h: pad_t) at {x: s*(width_o - sheet)/2, y: back(pad_t) - slice/2, z: 0}
+  }
+}
+
+for j in 1..6 {
+  part cleat[j] material pine grain: y color "#c99f66" {
+    let n = floor((j + 1)/2)                  // shelf, from below
+    let s = if j == 2*n then 1 else -1       // right or left
+    body = box(sheet, depth_s, h: cleat_h) at {x: s*sx, y: mid(n), z: top_of(n) - sheet - cleat_h}
+    holes = cut hole(d: 4.5, csk: 8.5) on body.side(if s < 0 then +x else -x) at cleat_pts(n) through
+    pilots = cut hole(d: pilot, depth: 24) on body.top at [for d in [-slat_y - 40, -slat_y + 40, slat_y - 40, slat_y + 40]: {x: s*sx, y: mid(n) + d}]
+  }
+}
+
+for j in 1..6 {
+  part slat[j] material pine grain: x color "#e6c48f" {
+    let n = floor((j + 1)/2)                  // shelf, from below
+    let k = if j == 2*n then 1 else -1       // back or front board
+    body = box(inner, slat_w, h: sheet) at {x: 0, y: mid(n) + k*slat_y, z: top_of(n) - sheet}
+    holes = cut hole(d: 4.5, csk: 8.5) on body.top at corners(2*sx, 80) through
+  }
+}
+
+part tie material pine grain: x color "#e6c48f" {
+  body = box(inner, sheet, h: tie_h) at {x: 0, y: -sheet/2, z: z_wall}
+  pilots_l = cut hole(d: pilot, depth: 33) on body.side(-x) at tie_pts
+  pilots_r = cut hole(d: pilot, depth: 33) on body.side(+x) at tie_pts
+  wall_holes = cut hole(d: 6, csk: 11) on body.side(-y) at [{x: -200, z: z_wall + tie_h/2}, {x: 200, z: z_wall + tie_h/2}] through
+}
+
+for i in 1..2 { hardware 4x50 wood screw x2 at rail[i].tie_holes "rail to wall rail" }
+for j in 1..6 { hardware 4x30 wood screw x3 at cleat[j].holes "cleat to rail" }
+for j in 1..6 { hardware 4x40 wood screw x4 at slat[j].holes "shelf board to cleat" }
+
+// Strength: each part held at its own screws, middle shelf and one rail (the others are the same)
+for j in 1..6 { fixed cleat[j].holes }      // screwed to the rails
+fixed slat[3].holes, rail[1].body.side(5), rail[1].tie_holes
+loadcase plants {
+  load (shelf_load/2) kg on slat[3].body.top
+  load (shelf_load/2) kg on cleat[3].body.top
+  load (shelf_load*1.5) kg on rail[1].pilots1, rail[1].pilots2, rail[1].pilots3
+}
+loadcase lean_on {                            // a person leaning 25 kg on the front board
+  load 250 N on slat[3].body.top
+  load 125 N on cleat[3].body.top within y (mid(2) - depth_s/2)..(mid(2) - slat_gap/2)
+  load 125 N on rail[1].pilots2 toward -z
+}
+check safety_factor(slat[3], case: plants) >= 3
+check safety_factor(slat[3], case: lean_on) >= 2
+check safety_factor(cleat[3], case: plants) >= 3
+check safety_factor(cleat[3], case: lean_on) >= 2
+check safety_factor(rail[1], case: plants) >= 3
+check safety_factor(rail[1], case: lean_on) >= 2
+check deflection(slat[3], case: plants) <= 1 mm
+check gap(slat[6], tie) >= 5
+check top(slat[1].body) == shelf_1
+check top(slat[2].body) == shelf_1
+check -(mid(3) + depth_s/2) >= 10                         // top shelf clear of the wall
+check assembly_order()

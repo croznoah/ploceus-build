@@ -577,7 +577,7 @@ pub(crate) fn body_key(b: &Body) -> Key {
 /// A key of everything a part holds, but how long its features took and where in the text its
 /// mechanisms were written (two builds of the same lines agree on the rest).
 pub(crate) fn part_key(pm: &PartModel) -> Key {
-    let PartModel { name, reference, fixed, material, made, grain, of, color, body, features, feats, failed, screws, last_extent, last_volume, added, threads, water, settles, measured: _, mechs, marks, moved: _, weighs } = pm;
+    let PartModel { name, reference, fixed, material, made, grain, of, color, body, features, feats, failed, screws, last_extent, last_volume, added, threads, water, settles, measured: _, mechs, marks, moved: _, weighs, trims, cuts } = pm;
     let mut h = Fp::new("part");
     h.str(name).of(reference).of(fixed).debug(material).debug(made).debug(grain).debug(of).debug(color).debug(weighs);
     match body {
@@ -605,7 +605,7 @@ pub(crate) fn part_key(pm: &PartModel) -> Key {
             }
         }
     }
-    h.debug(failed).debug(screws).debug(added).debug(threads).debug(water).debug(settles).debug(marks);
+    h.debug(failed).debug(screws).debug(added).debug(trims).debug(cuts).debug(threads).debug(water).debug(settles).debug(marks);
     boxed(&mut h, last_extent);
     h.of(last_volume).int(mechs.len());
     for crate::mech::MechRec { feature, spec, cutting, frame, span: _ } in mechs {

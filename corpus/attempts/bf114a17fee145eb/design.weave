@@ -1,0 +1,128 @@
+design step_stool "Folding step stool, 15 mm birch plywood, 230 mm high, folds to 46 mm flat"
+
+// Measure your sheet: 15 mm birch is often 14.6 to 15.2. Slots follow it.
+param sheet = 15 mm in 14..16
+param height_up = 230 mm in 200..260
+param xi = 214 mm in 200..240        // middle to the inner face of a side
+param play = 0.3 mm in 0.1..0.6      // a side, in the lock
+let bit = 6                          // router bit
+let fit = 0.2                        // slots for glued tenons
+let zt = height_up - sheet           // underside of the step
+let xo = xi + sheet                  // half the width
+
+// Hinge lines. Hinges: 30 x 45 steel butt hinges, pin on the panels' faces.
+let xa = xi - 0.2                    // side hinges, at y = -sheet
+let ya = -(2*sheet + 1)              // step hinge, on its underside
+let hl = 45.5
+let leaf = 15.5                      // pocket, from the pin
+let side_z = [50, 165]
+let hinge_x = 150
+
+// Sides, measured forward from the back panel
+let top_d = 167
+let foot_d = xi - 2
+
+// The lock: a fork under the step drops over a tongue in each side's top edge
+let fork_y = ya - 108.5
+let fork_h = 13
+
+part back material plywood made: machined {
+  body   = box(2*xo, sheet, h: zt) at {x: 0, y: -sheet/2, z: 0}
+  tabs   = add box(60, sheet, h: sheet) at [{x: -100, y: -sheet/2, z: zt}, {x: 0, y: -sheet/2, z: zt}, {x: 100, y: -sheet/2, z: zt}]
+  arch   = cut slot(300, 80, h: sheet + 2) at {x: 0, y: 1, z: 0} along -y
+  grip   = cut slot(84, 30, h: sheet + 2) at {x: 0, y: 1, z: 182} along -y
+  leaves = cut routed_box(leaf + 3, hl, h: 3, bit: bit) on body.side(-y) at [for s in [-1, 1], z in side_z: {x: s*(xa - leaf/2 + 1.5), z: z}]
+  pins   = cut rounded_box(7, hl + 5, h: 3.5, r: 3) on body.side(-y) at [for s in [-1, 1], z in side_z: {x: s*xa, z: z}]
+  pilots = cut hole(d: 2, depth: 12) at [for s in [-1, 1], z in side_z, k in [-1, 0, 1]: {x: s*(xa - 9), y: -sheet, z: z + k*16.5}] along +y
+}
+
+part rail material plywood made: machined {
+  body    = box(2*xo, 2*sheet - 0.5, h: sheet) at {x: 0, y: -(sheet - 0.25), z: zt}
+  notches = cut routed_box(60 + fit, 2*(sheet + fit), h: sheet + 2, bit: bit) at [{x: -100, y: 0, z: zt - 1}, {x: 0, y: 0, z: zt - 1}, {x: 100, y: 0, z: zt - 1}]
+  leaves  = cut routed_box(hl, 2*leaf, h: 3, bit: bit) at [{x: -hinge_x, y: ya, z: zt}, {x: hinge_x, y: ya, z: zt}]
+  pins    = cut rounded_box(hl + 5, 7, h: 3.5, r: 3) at [{x: -hinge_x, y: ya, z: zt}, {x: hinge_x, y: ya, z: zt}]
+  pilots  = cut hole(d: 2, depth: 12) at [for s in [-1, 1], k in [-1, 0, 1]: {x: s*hinge_x + k*16.5, y: ya + 9, z: zt}] along +z
+  screws  = cut hole(d: 4.2, csk: 8.5) on body.top at [for x in [-205, -50, 50, 205]: {x: x, y: -sheet/2}] through
+}
+
+for i, s in [-1, 1] {
+  part side[i] material plywood made: machined {
+    body   = polygon([-sheet, 0], [-sheet - foot_d, 0], [-sheet - top_d, zt], [-sheet, zt], h: sheet) at {x: if s > 0 then xi else -xo, y: 0, z: 0} along +x
+    arch   = cut slot(120, 60, h: sheet + 2) at {x: s*(xi + sheet/2) - sheet/2 - 1, y: -sheet - foot_d/2, z: 0} along +x
+    // clears the step's hinges as it swings under them
+    relief = cut box(x: sheet + 2, y: 58, z: 8) at {x: s*(xi + sheet/2), y: -sheet - 64, z: zt - 4}
+    // half-depth pocket from the outside: the fork's outer prong
+    lock   = cut rounded_box(20, 60, h: sheet/2, r: 3) on body.side([s, 0, 0]) at {y: fork_y, z: zt - fork_h - 1.5 + 30}
+    // the fork goes in here when folded
+    stow   = cut routed_box(2*20, 20, h: sheet + 2, bit: bit) at {x: s*(xi + sheet/2) - sheet/2 - 1, y: -sheet, z: zt - 108.5} along +x
+    leaves = cut routed_box(2*leaf, hl, h: 3, bit: bit) on body.side([-s, 0, 0]) at [for z in side_z: {y: -sheet, z: z}]
+    pins   = cut rounded_box(7, hl + 5, h: 3.5, r: 3) on body.side([-s, 0, 0]) at [for z in side_z: {y: -sheet, z: z}]
+    pilots = cut hole(d: 2, depth: 12) at [for z in side_z, k in [-1, 0, 1]: {x: s*xi, y: -sheet - 9, z: z + k*16.5}] along [s, 0, 0]
+  }
+  part fork[i] material plywood made: machined {
+    body   = box(33, sheet, h: fork_h) at {x: s*(xo - 16.5), y: fork_y, z: zt - fork_h}
+    tenon  = add box(29, sheet, h: sheet) at {x: s*(xo - 14.5), y: fork_y, z: zt}
+    groove = cut box(sheet/2 + 2*play, sheet + 2, h: fork_h) at {x: s*(xi + sheet/4), y: fork_y, z: zt - fork_h}
+  }
+}
+
+part step material plywood made: machined {
+  body   = box(2*xo, 192, h: sheet) at {x: 0, y: ya - 1.5 - 96, z: zt}
+  slots  = cut routed_box(2*(29 + fit/2), sheet + fit, h: sheet + 2, bit: bit) at [{x: -xo, y: fork_y, z: zt - 1}, {x: xo, y: fork_y, z: zt - 1}]
+  leaves = cut routed_box(hl, 2*leaf, h: 3, bit: bit) at [{x: -hinge_x, y: ya, z: zt}, {x: hinge_x, y: ya, z: zt}]
+  pins   = cut rounded_box(hl + 5, 7, h: 3.5, r: 3) at [{x: -hinge_x, y: ya, z: zt}, {x: hinge_x, y: ya, z: zt}]
+  pilots = cut hole(d: 2, depth: 12) at [for s in [-1, 1], k in [-1, 0, 1]: {x: s*hinge_x + k*16.5, y: ya - 9, z: zt}] along +z
+  front  = fillet edges(body.side(-y), body.side(-x)), edges(body.side(-y), body.side(+x)) 12
+  soft   = fillet edges(body.side(-y), body.top) 3
+}
+
+// Bought hinges, each as its still leaf with the pin, and its moving leaf
+for i, s in [-1, 1] {
+  part step_hinge[i] reference {
+    pin  = cylinder(d: 6, h: 45) at {x: s*hinge_x - 22.5, y: ya, z: zt} along +x
+    plate = add box(45, 14.5, h: 1.5) at {x: s*hinge_x, y: ya + 7.75, z: zt + 1.5}
+  }
+  part step_leaf[i] reference { plate = box(45, 11.5, h: 1.5) at {x: s*hinge_x, y: ya - 9.25, z: zt + 1.5} }
+}
+for i, q in [[-1, 50], [-1, 165], [1, 50], [1, 165]] {
+  part side_hinge[i] reference {
+    pin  = cylinder(d: 6, h: 45) at {x: q[1]*xa, y: -sheet, z: q[2] - 22.5}
+    plate = add box(x: 14.5, y: 1.5, z: 45) at {x: q[1]*(xa - 7.75), y: -sheet + 2.25, z: q[2] - 22.5}
+  }
+  part side_leaf[i] reference { plate = box(x: 1.5, y: 11.5, z: 45) at {x: q[1]*(xa + 2.25), y: -sheet - 9.25, z: q[2] - 22.5} }
+}
+
+assembly {
+  step    hinge +x at {y: ya, z: zt} range [-11, 90] "lift to unlock, then let it hang"
+  side[1] hinge +z at {x: -xa, y: -sheet} range [0, 90] "fold in"
+  side[2] hinge -z at {x: xa, y: -sheet} range [0, 90] "fold in"
+  for i in 1..2 {
+    fork[i] with step
+    step_leaf[i] with step
+    side_leaf[i] with side[1]
+    side_leaf[i + 2] with side[2]
+  }
+}
+
+hardware 4x50 wood screw x4 at rail.screws "into the back's top edge"
+hardware "30 x 45 mm steel butt hinge, 1.5 mm, 3 mm pin" x6
+hardware "3 x 12 mm countersunk wood screw" x36
+
+// 100 kg, on one shoe's width
+fixed back.body.bottom
+rests side[1].body.side(1), side[2].body.side(1)
+loadcase middle { load 100 kg on step.body.top within x -50..50 }
+loadcase edge { load 100 kg on step.body.top within x -50..50, y -224..-150 }
+loadcase corner { load 100 kg on step.body.top within x 130..229, y -224..-100 }
+//SIM check assembly_safety(step) >= 2
+check height(back) == height_up
+check makeable(back, rail, side[1], step, fork[1])
+
+// Unfolding in order: step lifted 11 degrees, sides swing under it, step down
+check gap(step, side[2], pose: "step=-11,side2=1") > 0
+check gap(fork[2], side[2], pose: "step=-11,side2=5") > 0
+check gap(fork[2], side[2], pose: "step=-11,side2=45") > 0
+check gap(step, side[2], pose: "step=90,side1=90,side2=90") > 0
+check gap(fork[2], side[2], pose: "step=90,side1=90,side2=90") > 0
+check gap(fork[2], back, pose: "step=90,side1=90,side2=90") > 0
+check gap(side[1], side[2], pose: "side1=90,side2=90") > 0

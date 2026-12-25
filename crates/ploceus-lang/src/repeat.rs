@@ -45,7 +45,7 @@ pub(crate) fn expand(mut tokens: Vec<Token>, there: &Elsewhere) -> Result<Vec<To
     if !(0..tokens.len()).any(|k| opens(&tokens, k)) {
         return Ok(if made.is_empty() { tokens } else { named(tokens, made) });
     }
-    let mut consts = Known { nums: HashMap::new(), lists: HashMap::new() };
+    let mut consts = Known { nums: HashMap::new(), lists: HashMap::new(), again: std::rc::Rc::default() };
     for t in there.used.iter().filter_map(|u| crate::lexer::lex(u).ok()) {
         let own = consts_of(&t, &consts.nums);
         consts.nums.extend(own);
@@ -55,6 +55,7 @@ pub(crate) fn expand(mut tokens: Vec<Token>, there: &Elsewhere) -> Result<Vec<To
     consts.nums.extend(own);
     consts.lists.extend(lists(&tokens));
     let tokens = pairs(tokens);
+    consts.again = std::rc::Rc::new(crate::scope::again(&tokens, |k| opens(&tokens, k)));
     let mut out = Vec::with_capacity(tokens.len());
     let mut made = made.clone();
     blocks(&tokens, &consts, &mut out, &mut made)?;
@@ -146,6 +147,8 @@ fn consts_of(tokens: &[Token], known: &HashMap<String, f64>) -> HashMap<String, 
 struct Known {
     nums: HashMap<String, f64>,
     lists: HashMap<String, Vec<Vec<Token>>>,
+    /// The `let` names more than one loop has.
+    again: std::rc::Rc<crate::scope::Again>,
 }
 
 /// `let days = ["Mon", "Tue"]`: every value written as a list.
@@ -277,8 +280,13 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
         };
         let body = &t[open + 1..close];
         let lines = body.iter().filter(|x| matches!(x.tok, Tok::Newline { .. })).count().max(1);
-        if hi < lo || (hi - lo + 1) as usize * lines > MOST {
-            return Err(Diag::error("E0303", format!("`for {var} in {lo}..{hi}` {}", if hi < lo { "counts down: nothing is repeated" } else { "makes too many lines" }), start.to(t[open].span)).fix("the first number is the lower one, and both ends count: `1..8` is eight times"));
+        if hi < lo {
+            return Err(Diag::error("E0303", format!("`for {var} in {lo}..{hi}` counts down: nothing is repeated"), start.to(t[open].span)).fix("the first number is the lower one, and both ends count: `1..8` is eight times"));
+        }
+        let times = (hi - lo + 1) as usize;
+        if times * lines > MOST {
+            return Err(Diag::error("E0303", format!("`for {var} in {lo}..{hi}` makes {} lines ({times} times {lines}): {MOST} is the most", times * lines), start.to(t[open].span))
+                .fix("many copies of one shape are one line, with a list of places: `ticks = add box(0.4, 3, h: 1) on b.top at [for i in 0..100: {x: i * 2, y: 0}]`, and a shape that changes from copy to copy is one outline with `for` in its points"));
         }
         // Lines in a `for` are indented like those round it (a deeper line would carry on the one before).
         let inner = body.iter().find_map(|x| if let Tok::Newline { indent } = x.tok { Some(indent) } else { None }).filter(|_| !line).unwrap_or(outer);
@@ -350,13 +358,13 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
                 copy.push(Token { tok, span: x.span });
             }
             // Its own `let`s, and what they say about the loops inside it (`let n = i`).
-            crate::scope::pass(&mut copy, n);
+            crate::scope::pass(&mut copy, n, start, &known.again);
             let from = out.len();
             let own = consts_of(&copy, &known.nums);
             if own.is_empty() {
                 blocks(&copy, known, out, made)?;
             } else {
-                let mut inside = Known { nums: known.nums.clone(), lists: known.lists.clone() };
+                let mut inside = Known { nums: known.nums.clone(), lists: known.lists.clone(), again: known.again.clone() };
                 inside.nums.extend(own);
                 inside.lists.extend(lists(&copy));
                 blocks(&copy, &inside, out, made)?;
@@ -368,6 +376,16 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
                     continue;
                 }
                 let Some((v, end)) = indices(out, j + 1).pop() else {
+                    // `x[i, j] = …`: a name has one number.
+                    let named = matches!(&out[j - 1].tok, Tok::Newline { .. }) || matches!(&out[j - 1].tok, Tok::Ident(k) if matches!(k.as_str(), "part" | "let" | "param"));
+                    let close = (j + 2..out.len()).take_while(|&e| !matches!(out[e].tok, Tok::Newline { .. } | Tok::Eof | Tok::Sym("[" | "("))).find(|&e| out[e].tok == Tok::Sym("]"));
+                    if let (true, Some(end)) = (named, close)
+                        && out[j + 2..end].iter().any(|x| x.tok == Tok::Sym(","))
+                        && (matches!(&out[j - 1].tok, Tok::Ident(_)) || out.get(end + 1).is_some_and(|x| x.tok == Tok::Sym("=")))
+                    {
+                        return Err(Diag::error("E0101", format!("`{w}[…, …]` has two numbers: a name takes one"), out[j].span.to(out[end].span))
+                            .fix(format!("work one number out of the two: with `for i in 1..3, j in 1..4 {{` it is `{w}[(i - 1) * 4 + j]`, and `{w}5` is then the first of the second row")));
+                    }
                     // `up[-2] = …`: said here, or the parser would only miss an `=`.
                     if matches!(out[j - 1].tok, Tok::Newline { .. })
                         && let Some(end) = (j + 2..out.len()).take_while(|&e| !matches!(out[e].tok, Tok::Newline { .. } | Tok::Eof)).find(|&e| out[e].tok == Tok::Sym("]"))

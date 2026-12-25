@@ -55,8 +55,11 @@ pub fn resolve_with(file: &File, outside: &Outside) -> Vec<Diag> {
             _ => continue,
         };
         if let Some((_, prev)) = globals.insert(name.name.clone(), (kind, name.span)) {
-            let _ = prev;
-            diags.push(Diag::error("E0201", format!("`{}` is defined twice", name.name), name.span).fix("rename one of them"));
+            if prev != name.span {
+                diags.push(Diag::error("E0201", format!("`{}` is defined twice", name.name), name.span).fix("rename one of them"));
+            } else if !diags.iter().any(|d: &Diag| d.code == "E0201" && d.span == name.span) {
+                diags.push(each_pass(&name.name, if matches!(item, Item::Part(_)) { "part " } else { "component " }, name.span));
+            }
         }
     }
     // Parts from included files (a clash of names is reported where the files are read).
@@ -186,6 +189,12 @@ pub fn resolve_with(file: &File, outside: &Outside) -> Vec<Diag> {
     diags
 }
 
+/// A name made anew by each pass of a `for`, with no number to tell them apart.
+fn each_pass(name: &str, what: &str, at: Span) -> Diag {
+    Diag::error("E0201", format!("`{name}` is made again by each pass of the `for`"), at)
+        .fix(format!("number it by the loop: `{what}{name}[i]` (`for i, s in [-1, 1] {{` counts the passes in `i`, 1, 2, and has the item in `s`); one of them is then `{name}1`"))
+}
+
 fn define(values: &mut HashMap<String, Span>, globals: &HashMap<String, (Kind, Span)>, name: &Ident, diags: &mut Vec<Diag>, used: &HashMap<String, String>) {
     if let Some(path) = used.get(&name.name) {
         diags.push(
@@ -252,8 +261,13 @@ fn check_features(
                 }
             }
         }
-        if local.contains(&f.name.name) {
-            diags.push(Diag::error("E0201", format!("feature `{}` is defined twice in this part", f.name.name), f.name.span).fix("rename one"));
+        if local.iter().any(|n| *n == f.name.name) {
+            // (The same line twice: each pass of a `for` makes it.)
+            if !features.iter().any(|x| x.name.name == f.name.name && x.name.span == f.name.span && !std::ptr::eq(x, f)) {
+                diags.push(Diag::error("E0201", format!("feature `{}` is defined twice in this part", f.name.name), f.name.span).fix("rename one"));
+            } else if !diags.iter().any(|d| d.code == "E0201" && d.span == f.name.span) {
+                diags.push(each_pass(&f.name.name, "", f.name.span));
+            }
         } else if values.contains_key(&f.name.name) {
             diags.push(
                 Diag::error("E0205", format!("feature `{}` has the same name as a `param` or `let` of the design", f.name.name), f.name.span)

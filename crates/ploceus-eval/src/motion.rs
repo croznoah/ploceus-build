@@ -692,7 +692,7 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
                     return Err(err("E0575", format!("the first numbers of `steps` are angles that only go up: {how}"), s).fix(eg));
                 }
                 if t[0].0 < 0.0 || t[t.len() - 1].0 > 360.0 + 1e-9 {
-                    return Err(err("E0575", "the first numbers of `steps` go up from 0 to 360 at most: they are angles over one turn", s).fix(eg));
+                    return Err(err("E0575", "the first numbers of `steps` go up from 0 to 360 at most: they are angles over one turn of the part it follows", s).fix(format!("{eg}. After a part that slides there is no turn to go by: let a crank or a gear drive both, or use `follows <part> ratio …` where the motion is steady")));
                 }
                 // It stays as it is before the first and after the last.
                 if t[0].0 > 0.0 {
@@ -1192,6 +1192,23 @@ fn first_met(mover: Swept, still: Swept, poses: &[Frame]) -> Option<usize> {
 /// Frame `b` as it is in `a`'s own coordinates.
 fn seen_from(a: &Frame, b: &Frame) -> Frame {
     Frame { origin: a.to_local(b.origin), x: a.dir_to_local(b.x), y: a.dir_to_local(b.y), z: a.dir_to_local(b.z) }
+}
+
+/// A screw drawn as a plain rod (`thread(M10, l: 60)`) that turns down its own tapped hole: the
+/// rod is as wide as the thread, the hole as narrow as its drill, and that ring is all they
+/// share at each of `poses`.
+fn own_thread(ev: &Ev, j: &Joint, a: Swept, b: Swept, poses: &[Frame]) -> bool {
+    let Some(own) = ev.part_index.get(&j.part).map(|&k| &ev.parts[k]).filter(|_| j.kind == JointKind::Screw) else { return false };
+    let axis = j.axis.normalized();
+    let off = |p: Vec3| ((p - j.point) - axis * (p - j.point).dot(axis)).length();
+    own.threads.iter().any(|t| !t.internal && !t.real && t.dir.dot(axis).abs() > 0.999 && off(t.origin) < 0.2 && (t.pitch - j.lead.abs()).abs() < 1e-6)
+        && poses.iter().all(|f| ploceus_kernel::boolean(&posed(a.solid.own, f), b.solid.own, ploceus_kernel::BoolOp::Intersect).is_ok_and(|c| c.faces.is_empty() || crate::seals::only_threads(&c)))
+}
+
+/// Five of the steps `from..=to`, its ends among them.
+fn some_of(from: usize, to: usize) -> impl Iterator<Item = usize> {
+    let n = (to - from).min(4);
+    (0..=n).map(move |k| from + if n == 0 { 0 } else { (to - from) * k / n })
 }
 
 /// Whether what a part runs into is only the shaft it is on: a bought motor is one still body,
@@ -1764,7 +1781,12 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
     let Some(&pi) = ev.part_index.get(&j.part) else { return 0 };
     // What it carries (and any nested child joints at home pose 0) moves with it, as one piece.
     // Not what turns as this one does (a planet on its carrier): each is posed for itself.
-    let turned_by_it = |x: &Joint| moved.contains(&x.part);
+    // (Nor itself, on a carriage it drives along: a lever that walks its own frame up a rack.)
+    let rides = {
+        let up = |n: &str| joints.iter().find(|x| x.part == n || x.carries.iter().any(|c| c == n)).and_then(|x| x.parent.clone());
+        std::iter::successors(j.parent.clone(), |p| up(p)).take(joints.len()).any(|p| moved.contains(&p) || joints.iter().any(|x| moved.contains(&x.part) && x.carries.contains(&p)))
+    };
+    let turned_by_it = |x: &Joint| moved.contains(&x.part) || rides && x.part == j.part;
     let desc = descendants(joints, &j.part, &turned_by_it);
     let on_it: Vec<&Solid> = j.carries.iter().chain(&desc).filter_map(|c| solids[*ev.part_index.get(c)?].as_ref()).collect();
     let carried = solids[pi].as_ref().and_then(|s| Solid::with(s, &on_it));
@@ -1804,6 +1826,7 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
         .collect();
     let (r0, mut r1) = j.range;
     let moves = crate::drive::Moves { joints, cycles };
+    let itself = |v: f64| if rides { world_pose(joints, &j.part, &moves.values(&j.part, v)) } else { j.pose(v) };
     let mut steps = if j.turns() { 36 } else { 24 };
     // What stops and goes meets things in a few degrees of the turn.
     if j.turns() && followers.iter().any(|(f, ..)| f.steps().is_some()) {
@@ -1845,11 +1868,11 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
     let mover = Swept { solid, name: &j.part };
     let alone = if own.is_none() { &others[..] } else { &[] };
     // (Every pair at once here and below: some take far longer than the rest.)
-    let met = ploceus_kernel::par::map(alone, |(name, ob)| sweep(&vals, j, mover, &|v| j.pose(v), Swept { solid: ob, name }, &|_| Frame::WORLD));
+    let met = ploceus_kernel::par::map(alone, |(name, ob)| sweep(&vals, j, mover, &|v| itself(v), Swept { solid: ob, name }, &|_| Frame::WORLD));
     for ((name, ob), runs) in alone.iter().zip(met) {
         let still = Swept { solid: ob, name };
         for (ka, kb, w, c, thin, at) in runs {
-            if own_shaft(ev, j, name, &at) {
+            if own_shaft(ev, j, name, &at) || own_thread(ev, j, mover, still, &some_of(ka, kb).map(|k| itself(vals[k])).collect::<Vec<_>>()) {
                 continue;
             }
             let (mut a, b) = (vals[ka], vals[kb]);
@@ -1884,7 +1907,7 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
             };
             // Find where it first touches, between the last free step and the first hit.
             if ka > 0 {
-                a = first_touch(vals[ka - 1], a, |at| meets_at(mover, still, &at.iter().map(|&m| j.pose(m)).collect::<Vec<_>>()));
+                a = first_touch(vals[ka - 1], a, |at| meets_at(mover, still, &at.iter().map(|&m| itself(m)).collect::<Vec<_>>()));
             }
             hits.push((name.clone(), a, b, w, c, thin, format!("{at}{why_not_snap}")));
         }
@@ -1993,14 +2016,14 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
         let (fj, follower) = (followers[n].0, swept_f(n));
         let pose_f = |v: f64| poses(v)[n];
         let teeth = match against {
-            Against::Leader => by_the_tooth(fj, n, &j.part, mover, &|v| j.pose(v), follower, &pose_f),
+            Against::Leader => by_the_tooth(fj, n, &j.part, mover, &|v| itself(v), follower, &pose_f),
             Against::Before(o) => by_the_tooth(fj, n, &followers[o].0.part, swept_f(o), &|v| poses(v)[o], follower, &pose_f),
             Against::Still(_) => None,
         };
         teeth.map_or_else(
             || {
                 Met::Runs(match against {
-                    Against::Leader => sweep(&vals, j, mover, &|v| j.pose(v), follower, &pose_f),
+                    Against::Leader => sweep(&vals, j, mover, &|v| itself(v), follower, &pose_f),
                     Against::Before(o) => sweep(&vals, fj, swept_f(o), &|v| poses(v)[o], follower, &pose_f),
                     Against::Still(k) => sweep(own_turns[n].as_ref().unwrap_or(&vals), fj, follower, &pose_f, Swept { solid: others[k].1, name: &others[k].0 }, &|_| Frame::WORLD),
                 })
@@ -2035,10 +2058,10 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
                 Against::Still(k) => k,
             };
             let (name, ob) = &others[k];
-            if own_shaft(ev, fj, name, &at) {
+            let (still, at_vals) = (Swept { solid: ob, name }, own_turns[n].as_ref().unwrap_or(&vals));
+            if own_shaft(ev, fj, name, &at) || own_thread(ev, fj, follower, still, &some_of(ka, kb).map(|k| pose_f(at_vals[k])).collect::<Vec<_>>()) {
                 continue;
             }
-            let (still, at_vals) = (Swept { solid: ob, name }, own_turns[n].as_ref().unwrap_or(&vals));
             let a = if ka > 0 { first_touch(at_vals[ka - 1], at_vals[ka], |at| meets_at(follower, still, &at.iter().map(|&v| pose_f(v)).collect::<Vec<_>>())) } else { at_vals[ka] };
             let b = if kb + 1 == at_vals.len() { r1 } else { at_vals[kb] };
             hits.push((format!("{} (following {})", name, fj.part), a, b, w, c, thin, at));
@@ -2113,7 +2136,7 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
             // frame, a gripper's two fingers against each other).
             let stop = |end: f64, sign: f64| -> Option<(String, f64)> {
                 let at: Vec<f64> = past.iter().map(|&x| end + sign * x).collect();
-                let own_poses: Vec<Frame> = at.iter().map(|&v| j.pose(v)).collect();
+                let own_poses: Vec<Frame> = at.iter().map(|&v| itself(v)).collect();
                 let mover = Swept { solid, name: &j.part };
                 if let Some((name, by)) = others.iter().find_map(|(name, ob)| Some((name, first_met(mover, Swept { solid: ob, name }, &own_poses).map(|k| past[k])?))) {
                     return Some((format!("`{}` meets `{name}`", j.part), by));
@@ -2278,6 +2301,17 @@ pub(crate) fn push_off(a: &Body, b: &Body) -> Option<(Vec3, f64)> {
     crate::cache::memo(|| Fp::new("push off").key(crate::reads::body_key(a)).key(crate::reads::body_key(b)).end(), || push_snap(a, b, ba, bb).map(|s| (s.d, s.depth)))
 }
 
+/// Which of the two gives at that catch (0: `a`), and how much that strains it; none when it is
+/// too stiff to (as W0585 says).
+pub(crate) fn gives(a: &Body, b: &Body, rigid: [bool; 2]) -> Option<(usize, f64)> {
+    let (Some(ba), Some(bb)) = (a.bounds(), b.bounds()) else { return None };
+    crate::cache::memo(
+        || Fp::new("what gives at a snap").key(crate::reads::body_key(a)).key(crate::reads::body_key(b)).int(rigid[0] as usize + 2 * rigid[1] as usize).end(),
+        || push_snap(a, b, ba, bb).and_then(|s| snap_strain(a, b, &s, rigid)).map(|x| (x.3, x.2)),
+    )
+    .filter(|x| x.1 <= SNAP_STRAIN_MAX)
+}
+
 fn push_snap(a: &Body, b: &Body, ba: (Vec3, Vec3), bb: (Vec3, Vec3)) -> Option<PushSnap> {
     let dirs = [v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0), v3(1.0, 0.0, 0.0), v3(-1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, -1.0, 0.0)];
     // Each way's steps: how many, and how long.
@@ -2367,8 +2401,9 @@ fn push_snap(a: &Body, b: &Body, ba: (Vec3, Vec3), bb: (Vec3, Vec3)) -> Option<P
 /// thickness `t` across the push and how far it runs on along the push, thin, before it
 /// joins thicker material (its free length `l`); a cantilever bent `depth` at its end strains
 /// about 1.5 t depth / l². Of the two parts, the one that gives more. (thickness, length,
-/// strain, which part: 0 for `a`, 1 for `b`.)
-fn snap_strain(a: &Body, b: &Body, s: &PushSnap) -> Option<(f64, f64, f64, usize)> {
+/// strain, which part: 0 for `a`, 1 for `b`.) `rigid`: a bought thing (a circuit board, a
+/// bearing) that does not give: the other part does, all of it.
+fn snap_strain(a: &Body, b: &Body, s: &PushSnap, rigid: [bool; 2]) -> Option<(f64, f64, f64, usize)> {
     // The solid run through `q` along `e` in `body`: (back, forward) distances to its faces.
     let run = |body: &mut ploceus_kernel::Rays, q: Vec3, e: Vec3| -> Option<(f64, f64)> {
         let mut hits = |dir: Vec3| body.hits(q, dir).into_iter().map(|(t, _)| t).filter(|t| *t > 1e-6).collect::<Vec<f64>>();
@@ -2380,6 +2415,9 @@ fn snap_strain(a: &Body, b: &Body, s: &PushSnap) -> Option<(f64, f64, f64, usize
     };
     let mut best: Option<(f64, f64, f64, usize)> = None;
     for (which, body, p) in [(0, a, s.at - s.offset), (1, b, s.at)] {
+        if rigid[which] && !rigid[1 - which] {
+            continue;
+        }
         let mut body = ploceus_kernel::Rays::new(body);
         let Some((back, fwd)) = run(&mut body, p, s.across) else { continue };
         let t = back + fwd;
@@ -2602,6 +2640,8 @@ struct Near<'a> {
     key: crate::reads::Key,
     /// Whether one of them is not printed.
     bought: bool,
+    /// Which of the two is a bought thing, and does not bend.
+    rigid: [bool; 2],
 }
 
 /// How two parts come apart: each asked only when the one before says no.
@@ -2655,7 +2695,7 @@ impl Near<'_> {
         if out.two.is_some() {
             return out;
         }
-        out.push = crate::cache::memo(|| self.ask("push past a catch"), || push_snap(a, b, ba, bb).map(|s| (s.clone(), snap_strain(a, b, &s))));
+        out.push = crate::cache::memo(|| Fp::new(if self.rigid[0] { "gives: b" } else if self.rigid[1] { "gives: a" } else { "gives: either" }).key(self.ask("push past a catch")).end(), || push_snap(a, b, ba, bb).map(|s| (s.clone(), snap_strain(a, b, &s, self.rigid))));
         if self.bought {
             return out;
         }
@@ -2752,7 +2792,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             tries.iter().for_each(|d| {
                 h.of(d);
             });
-            pairs.push(Near { i, j, a, b, ba, bb, tries, key: h.end(), bought: ev.parts[i].reference || ev.parts[j].reference });
+            pairs.push(Near { i, j, a, b, ba, bb, tries, key: h.end(), bought: ev.parts[i].reference || ev.parts[j].reference, rigid: [ev.parts[i].reference, ev.parts[j].reference] });
         }
     }
     for (f, k) in left_out {

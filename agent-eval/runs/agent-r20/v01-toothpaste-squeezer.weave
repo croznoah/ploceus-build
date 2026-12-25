@@ -1,0 +1,62 @@
+design squeezer "Toothpaste tube winder: a slotted key rolls the tube up through a narrow mouth"
+
+param tube_w = 65 in 40..80      // flat width of the tube's crimped end
+param mouth = 1.8 in 1.2..3      // gap that wipes the tube flat
+param roll_d = 23 in 18..30      // room for the wound-up tube
+param play = 0.25 in 0.15..0.4   // key to bore, per side
+
+let shaft_d = 12
+let key_t = 9
+let bore_r = shaft_d/2 + play
+let cheek = 5
+let base_t = 5
+let base_d = 30
+let slit_l = tube_w + 3
+let inner = tube_w + 5
+let len = inner + 2*cheek
+let axis_z = base_t + roll_d/2 + 0.5
+let grip_x = len/2 + 0.6
+let ear = polygon([-base_d/2 + 3, 0], [base_d/2 - 3, 0], [11, axis_z, r: 9], [11, axis_z + 11.5, r: 9], [-11, axis_z + 11.5, r: 9], [-11, axis_z, r: 9])
+
+part frame material PETG color "#2f9c95" {
+  base = rounded_box(len, base_d, h: base_t, r: 3)
+  cheek_l = add ear(h: cheek) at {x: -len/2, y: 0, z: 0} along +x
+  cheek_r = add ear(h: cheek) at {x: len/2 - cheek, y: 0, z: 0} along +x
+  slit = cut box(slit_l, mouth, h: base_t) on base.bottom at {x: 0, y: 0} through
+  bore = cut cylinder(d: 2*bore_r, h: len + 2) at {x: -len/2 - 1, y: 0, z: axis_z} along +x
+  // sloped roof over the bore, so it prints without support
+  roof = cut polygon([-0.7071*bore_r, 0.7071*bore_r], [0.7071*bore_r, 0.7071*bore_r], [0.3142*bore_r, 1.1*bore_r], [-0.3142*bore_r, 1.1*bore_r], h: len + 2) at {x: -len/2 - 1, y: 0, z: axis_z} along +x
+  lips = chamfer edges(slit, base.bottom) 1.6
+}
+
+part key material PETG color "#f2b134" print: -z {
+  shaft = cylinder(d: shaft_d, h: len + 4) at {x: -len/2 - 3, y: 0, z: axis_z} along +x
+  flats = intersect box(x: 300, y: 100, z: key_t) at {x: 0, y: 0, z: axis_z - key_t/2}
+  grip = add polygon([grip_x, -10], [grip_x + 14, -22, r: 8], [grip_x + 32, -22, r: 9], [grip_x + 32, 22, r: 9], [grip_x + 14, 22, r: 8], [grip_x, 10], h: key_t) at {x: 0, y: 0, z: axis_z - key_t/2}
+  slot_ = cut box(slit_l, 2, h: 30) at {x: 0, y: 0, z: axis_z - 15}
+  lead = chamfer edges(slot_, [flats.floor, flats.opening]) 0.6
+  soft = fillet edges([grip.top, grip.bottom], [grip.side(1), grip.side(2), grip.side(3), grip.side(4), grip.side(5), grip.round(2), grip.round(3), grip.round(4), grip.round(5)]) 1.5
+}
+
+assembly {
+  key hinge +x at {y: 0, z: axis_z} continuous "turn to wind the tube"
+}
+
+check single_solid(frame)
+check single_solid(key)
+check min_wall(frame) >= 1.6
+check min_wall(key) >= 1.6
+
+// a hard hand twist, 1.8 N m, is 60 N at the edge of the grip, held by the tube in the slot
+loadcase twist {
+  fixed key.slot_
+  load 60 N on key.grip.top within y 15..22
+}
+// the wound tube pulls the key down and the base up
+loadcase pull {
+  fixed frame.bore
+  load 80 N on frame.base.bottom toward +z
+}
+check safety_factor(key, case: twist) >= 2
+check safety_factor(frame, case: pull) >= 2
+check deflection(frame, case: pull) <= 0.5 mm

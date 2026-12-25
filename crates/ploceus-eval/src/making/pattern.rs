@@ -333,21 +333,39 @@ fn follow(s: &Shape, m: &Material, t: f64, first: FaceId, way: Way, mut folds: V
             None => out.push((c, a, f)),
         }
     }
-    // A bend with a hole or a notch in it is one stroke of the press all the same.
-    let mut folds: Vec<Fold> = Vec::new();
-    for (_, _, f) in out {
+    Ok(Skin { ways, folds: out.into_iter().map(|(_, _, f)| f).collect() })
+}
+
+/// A bend with a hole or a notch in it is one stroke of the press all the same: its pieces are one
+/// line, unless there is sheet between them that stays flat (tabs at either end of a tray).
+fn strokes(folds: Vec<Fold>, cuts: &[Cut], t: f64) -> Vec<Fold> {
+    let edges: Vec<Vec<Vec2>> = cuts.iter().map(|c| c.points(0.05)).collect();
+    let sheet = |p: Vec2| {
+        let over = |c: &Vec<Vec2>| (0..c.len()).filter(|&i| { let (a, b) = (c[i], c[(i + 1) % c.len()]); (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) }).count();
+        edges.iter().map(over).sum::<usize>() % 2 == 1
+    };
+    let mut out: Vec<Fold> = Vec::new();
+    for f in folds {
         let d = (f.to - f.from).normalized();
-        let same = |g: &Fold| g.up == f.up && (g.r - f.r).abs() < 1e-4 && (g.angle - f.angle).abs() < 0.01 && cross(d, g.from - f.from).abs() < 1e-3 && cross(d, g.to - f.from).abs() < 1e-3;
-        match folds.iter_mut().find(|g| same(g)) {
+        let ends = |g: &Fold| { let (a, b) = (g.from.dot(d), g.to.dot(d)); (a.min(b), a.max(b)) };
+        let (lo, hi) = ends(&f);
+        let bare = |g: &Fold| {
+            let (a, b) = ends(g);
+            let (from, to) = if a > hi { (hi, a) } else { (b, lo) };
+            let n = ((to - from) / (0.5 * t)).ceil().clamp(1.0, 2000.0) as usize;
+            to - from < 0.02 || !(0..n).any(|k| sheet(f.from + d * (from + (to - from) * (k as f64 + 0.5) / n as f64 - f.from.dot(d))))
+        };
+        let same = |g: &Fold| g.up == f.up && (g.r - f.r).abs() < 1e-4 && (g.angle - f.angle).abs() < 0.01 && cross(d, g.from - f.from).abs() < 1e-3 && cross(d, g.to - f.from).abs() < 1e-3 && bare(g);
+        match out.iter_mut().find(|g| same(g)) {
             Some(g) => {
                 let ends = [g.from, g.to, f.from, f.to];
                 let far = |a: &&Vec2, b: &&Vec2| a.dot(d).total_cmp(&b.dot(d));
                 (g.from, g.to) = (*ends.iter().min_by(far).unwrap_or(&g.from), *ends.iter().max_by(far).unwrap_or(&g.to));
             }
-            None => folds.push(f),
+            None => out.push(f),
         }
     }
-    Ok(Skin { ways, folds })
+    out
 }
 
 /// Two bends about one axis with nothing between them (not two tabs in a row along it).
@@ -449,7 +467,7 @@ fn lay(s: &Shape, t: f64, skin: Skin, threads: &[(Vec3, Vec3, String)]) -> Resul
     }
     let (r, size) = (v2(-lo.x, -lo.y), hi - lo);
     whole.iter_mut().for_each(|c| c.moved(r));
-    let folds: Vec<Fold> = skin.folds.into_iter().map(|f| Fold { from: f.from + r, to: f.to + r, ..f }).collect();
+    let folds = strokes(skin.folds.into_iter().map(|f| Fold { from: f.from + r, to: f.to + r, ..f }).collect(), &whole, t);
     let flat = Flat { t, size, cuts: whole, folds, after };
     if laps(&flat) {
         return Err("it laps over itself laid flat: make it of two parts, or shorten a leg".into());

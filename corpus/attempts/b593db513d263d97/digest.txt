@@ -1,0 +1,27 @@
+built in 1 ms, 0 parts, 4 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0101, E0101 ] (each with its fix under `problems` at the end)
+
+problems
+error[E0101] `part cleat[…]` is for a part made in a `for`
+  --> design.weave:41:13
+   |  part cleat[n, i] material pine made: cut grain: y color "#c99f66" {
+   |            ^
+   = fix: inside `for i in 1..6 { … }` write `part cleat[i]`; a part of its own is `part cleat1`, and is `cleat1` wherever it is named
+error[E0101] `part slat[…]` is for a part made in a `for`
+  --> design.weave:48:12
+   |  part slat[n, k] material pine made: cut grain: x color "#e6c48f" {
+   |           ^
+   = fix: inside `for i in 1..6 { … }` write `part slat[i]`; a part of its own is `part slat1`, and is `slat1` wherever it is named
+error[E0101] expected `]` to close the index, found `,`
+  --> design.weave:60:66
+   |  for n in 1..3, i in 1..2 { hardware 4x30 wood screw x3 at cleat[n, i].holes "cleat to rail" }
+   |                                                                   ^
+   = fix: write `]` before this
+error[E0101] expected `]` to close the index, found `,`
+  --> design.weave:61:65
+   |  for n in 1..3, k in 1..2 { hardware 4x40 wood screw x4 at slat[n, k].holes "shelf board to cleat" }
+   |                                                                  ^
+   = fix: write `]` before this
+end: 4 errors, 0 warnings; first error[E0101] `part cleat[…]` is for a part made in a `for`; fix: inside `for i in 1..6 { … }` write `part cleat[i]`; a part of its own is `part cleat1`, and is `cleat1` wherever it is named; all of them, with fixes, under `problems` above
+nothing to render

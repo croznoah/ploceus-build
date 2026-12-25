@@ -1,0 +1,74 @@
+design manometer "U-tube manometer holder for 6 mm OD tubing, wall mounted, -100 to 100 mm on both legs"
+
+param height = 250 in 240..256
+param tube_od = 6 in 5..8
+param legs = 60 in 50..80        // leg spacing, twice the bend radius
+param span = 100                 // scale runs from -span to +span, mm
+param plate_t = 5 in 4.6..8
+param mark_h = 0.6               // raised marks, three 0.2 mm layers
+param digit = 8 in 6..9          // height of the numerals
+param clip_h = 3.2
+param mouth = 5 in 4.4..5.6      // clip opening the tube is pressed through
+
+let half = legs / 2
+let width = 152
+let groove = tube_od + 0.2
+let bend_z = 9                   // tube centreline at the lowest point
+let zero = 143                   // height of the 0 mark
+let front = -plate_t             // tube centreline lies in the front face
+let clip_w = groove + 4.4
+let clip_v = [-90, -30, 30, 90]
+let tick0 = 4                    // from tube centre to the start of a mark
+let bx = half * sin(45)
+
+mounted on wall
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }
+
+part tube reference material PVC soft color "#7fc4e8" {
+  run = sweep(circle(d: tube_od), along: path([-half, 0, height + 20], [-half, 0, bend_z], [half, 0, bend_z], [half, 0, height + 20], r: half - 0.01)) at {x: 0, y: front, z: 0}
+  bore = cut sweep(circle(d: tube_od - 2), along: path([-half, 0, height + 20], [-half, 0, bend_z], [half, 0, bend_z], [half, 0, height + 20], r: half - 0.01)) at {x: 0, y: front, z: 0}
+}
+
+part plate material PETG print: +y color "#f4f4f0" {
+  base = box(width, plate_t, h: height) at {x: 0, y: -plate_t / 2, z: 0}
+  corners_r = fillet edges(base.side(+x), base.top), edges(base.side(-x), base.top), edges(base.side(+x), base.bottom), edges(base.side(-x), base.bottom) 5
+  clips_l = add box(x: clip_w, y: clip_h, z: 8) on base.side(-y) at [for v in clip_v: {x: -half, z: zero + v}]
+  clips_r = add box(x: clip_w, y: clip_h, z: 8) on base.side(-y) at [for v in clip_v: {x: half, z: zero + v}]
+  clip_b  = add box(x: 8, y: clip_h, z: clip_w) on base.side(-y) at {x: 0, z: bend_z}
+  clip_bl = add box(clip_w, 8, h: clip_h) on base.side(-y) at {x: -bx, z: bend_z + half - bx} spin 45
+  clip_br = add box(clip_w, 8, h: clip_h) on base.side(-y) at {x: bx, z: bend_z + half - bx} spin -45
+  channel = cut sweep(circle(d: groove), along: path([-half, 0, height + 5], [-half, 0, bend_z], [half, 0, bend_z], [half, 0, height + 5], r: half - 0.01)) at {x: 0, y: front, z: 0}
+  opening = cut stroke([-half, height + 5], [-half, bend_z], [half, bend_z], [half, height + 5], w: mouth, r: half - 0.01, h: 10) at {x: 0, y: front, z: 0} along -y
+  screw_top = cut hole(d: 4.5) on base.side(-y) at {x: 0, z: 215} through
+  screw_low = cut slot(12, 4.5) on base.side(-y) at {x: 0, z: 65} through
+}
+
+// Second colour: every mark sits on the front face, so one filament change does it
+part scale material PETG print: +y color "#101010" {
+  zero_line = box(x: legs - 2 * tick0, y: mark_h, z: 1.2) at {x: 0, y: front - mark_h / 2, z: zero - 0.6}
+  for s in [-1, 1] {
+    for i in -50..50 {
+      let v = i * 2
+      let major = v % 20 == 0
+      let l = if major then 12 else if v % 10 == 0 then 9 else 5.5
+      let t = if major then 1.2 else 0.8
+      tick = add box(x: l, y: mark_h, z: t) at {x: s * (half + tick0 + l / 2), y: front - mark_h / 2, z: zero + v - t / 2}
+    }
+    for k in -5..5 {
+      num = add text("{k * 20}", size: digit, h: mark_h, bold: true) on plate.base.side(-y) at {x: s * (half + 30.5), z: zero + k * 20}
+    }
+  }
+  unit = add text("mm", size: digit, h: mark_h, bold: true) on plate.base.side(-y) at {x: 0, z: zero + 12}
+}
+
+hardware 4x30 wood screw x1 at plate.screw_top "pan head, into a wall plug"
+
+fixed plate.screw_top, plate.screw_low
+rests plate.base.side(+y)
+load 30 N on plate.clips_l.side(-y) toward -y     // someone tugs the hose
+check safety_factor(plate) >= 2
+check deflection(plate) <= 1 mm
+check single_solid(plate)
+check min_wall(plate) >= 1.3
+check fits_bed(plate)
+check height(plate) == 250

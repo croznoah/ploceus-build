@@ -1,0 +1,116 @@
+design bearing_puller "Two-jaw puller for 608 and 6001 bearings, M10 centre screw, 3 kN"
+
+// Drawn on a 6001; the variant below is the same tool closed onto a 608.
+param pull = 3000 in 500..6000 @user       // N, total on the bearing
+param bearing_od = 28 in 20..32 @user
+param bearing_id = 12 in 8..15
+param bearing_w = 8 in 5..12
+param stub = 5 in 0..40                    // shaft end past the bearing
+param reach = 60 in 40..90                 // toe face to underside of beam
+param beam_l = 70 in 60..120
+param beam_w = 22 in 18..30
+param beam_h = 18 in 14..30
+param slide_gap = 0.1 in 0.04..0.3         // total, beam in jaw window
+param leg_t = 10 in 7..16
+param leg_w = 14 in 10..20
+param toe_t = 4 in 3..8
+param toe_reach = 4.5 in 3.5..6
+param od_gap = 1 in 0.5..2                 // jaw leg to bearing OD
+param head_t = 16 in 12..24                // jaw head along the beam
+param cheek = 7 in 6..10
+param rail = 8 in 6..12                    // jaw head below and above the beam
+param screw_l = 100 in 80..150
+param nose_d = 7 in 5..7.5                 // passes the 8 mm bore of a 608
+param nose_l = 14 in 10..20
+
+let xi = bearing_od / 2 + od_gap           // inner face of the jaw leg
+let tip_z = bearing_w + stub               // screw nose on the shaft end
+let win_h = beam_h + slide_gap
+let win_w = beam_w + slide_gap
+
+part bearing reference {
+  outer = tube(od: bearing_od, id: bearing_od - 4.5, h: bearing_w)
+  seal  = add tube(od: bearing_od - 4, id: bearing_id + 4, h: bearing_w - 1) at {x: 0, y: 0, z: 0.5}
+  inner = add tube(od: bearing_id + 4.5, id: bearing_id, h: bearing_w) at {x: 0, y: 0, z: 0}
+}
+part shaft reference {
+  seat     = cylinder(d: bearing_id, h: bearing_w + stub)
+  shoulder = add cylinder(d: bearing_id + 4, h: 25) at {x: 0, y: 0, z: -25}
+}
+
+part beam material aisi4140 made: machined {
+  body   = box(beam_l, beam_w, h: beam_h) at {x: 0, y: 0, z: reach}
+  thread = cut hole(M10 tap) on body.top at {x: 0, y: 0} through
+  long   = chamfer edges([body.top, body.bottom], [body.side(+y), body.side(-y)]) 3   // clears the window's milled corners
+  ends   = chamfer edges([body.side(+x), body.side(-x)], [body.top, body.bottom, body.side(+y), body.side(-y)]) 0.8
+}
+
+// Two identical jaws, the second turned half round.
+for i, s in [1, -1] {
+  part jaw[i] material aisi4140 made: machined {
+    head  = box(head_t, win_w + 2 * cheek, h: win_h + 2 * rail) at {x: s * (xi + head_t / 2), y: 0, z: reach - rail - slide_gap}
+    leg   = add box(leg_t, leg_w, h: reach - rail + toe_t) at {x: s * (xi + leg_t / 2), y: 0, z: -toe_t}
+    toe   = add box(toe_reach + 2, leg_w, h: toe_t) at {x: s * (xi + 1 - toe_reach / 2), y: 0, z: -toe_t}
+    window = cut box(x: head_t + 2, y: win_w, z: win_h) at {x: s * (xi + head_t / 2), y: 0, z: reach - slide_gap}
+    corners_r = fillet edges([window.side(+y), window.side(-y)], [window.floor, window.opening]) 3   // milled with a 6 mm cutter
+    clamp  = cut hole(M6 tap) at {x: s * (xi + head_t / 2), y: -s * (win_w / 2 + cheek), z: reach + beam_h / 2} along [0, s, 0] through (cheek + 1)
+    neck   = fillet edges(head.bottom, leg) 3
+    hook_r = fillet edges(toe.top, leg) 1
+    lead   = chamfer edges(toe.bottom, toe) 1
+  }
+}
+
+// An M10x100 hex screw, class 10.9, with its end turned down.
+part screw material aisi4140 made: machined {
+  head  = hex(af: 16, h: 6.4) at {x: 0, y: 0, z: tip_z + screw_l}
+  shank = add thread(M10, l: screw_l - nose_l) on head.bottom
+  nose  = add cylinder(d: nose_d, h: nose_l) on shank.top
+  tip   = chamfer nose.top.edges 1
+}
+
+assembly {
+  jaw[1] slide +x range [0, 4] "set to the bearing"
+  jaw[2] slide -x range [0, 4] "set to the bearing"
+  screw  screw -z at {x: 0, y: 0, z: 0} lead 1.5 range [0, 2400] "turn to pull"
+  shaft  with screw
+}
+hardware M6x8 set screw x1 at jaw[1].clamp "holds the jaw where it is set"
+hardware M6x8 set screw x1 at jaw[2].clamp "holds the jaw where it is set"
+
+variant b608 { bearing_od: 22, bearing_id: 8, bearing_w: 7 }
+
+// Half the pull on each jaw, taken on the 2 mm of toe under the outer ring.
+fixed jaw[1].window.opening
+fixed jaw[2].window.opening
+fixed beam.thread
+loadcase pulling {
+  load (pull / 2) N on jaw[1].toe.top toward -z
+  load (pull / 2) N on jaw[2].toe.top toward -z
+  load (pull / 2) N on beam.body.top within x (xi)..(xi + head_t) toward -z
+  load (pull / 2) N on beam.body.top within x (-xi - head_t)..(-xi) toward -z
+}
+fixed screw.shank.side within z (reach)..(reach + beam_h)
+loadcase pushing {
+  load (pull) N on screw.nose.top toward +z
+  torque 5 N*m on screw.head.top around -z      // oiled thread and nose at 3 kN
+}
+
+check safety_factor(jaw[1], case: pulling) >= 3
+check safety_factor(jaw[2], case: pulling) >= 3
+check safety_factor(beam, case: pulling) >= 3
+check safety_factor(screw, case: pushing) >= 3
+check buckling(screw, case: pushing) >= 3
+check deflection(jaw[1], case: pulling) <= 0.3 mm
+check single_solid(beam, jaw[1], jaw[2], screw)
+check makeable(beam)
+check makeable(jaw[1])
+check makeable(screw)
+check assembly_safety(jaw[1], case: pulling) >= 2       // jaws bearing on the beam, not glued to it
+check assembly_safety(jaw[2], case: pulling) >= 2
+accept W0520 beam "M10 thread in its tapped hole: drawn as a plain 10 mm rod in the tap drill"
+accept W0570 screw "M10 thread in its tapped hole"
+require nose_d <= bearing_id - 0.5
+require nose_l >= bearing_w + 2
+require xi - toe_reach >= bearing_id / 2 + 2 + 0.5     // toes clear a shoulder 2 mm high
+require xi - toe_reach <= bearing_od / 2 - 2.5         // toes reach under the whole outer ring
+require beam_l / 2 >= xi + head_t                      // beam right through both jaws

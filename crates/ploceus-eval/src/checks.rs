@@ -1164,7 +1164,11 @@ pub(crate) fn thin_walls(ev: &mut Ev, file: &File) {
                     ),
                     span,
                 )
-                .fix(format!("make it {} mm or more (three lines), or solid if it need not be a wall", trim(printer.sturdy_wall()))),
+                .fix(if w.thick < 0.05 {
+                    "two faces run into each other there and leave a sliver with no thickness: move one of the two features away from the other, let them overlap clearly, or leave one out".to_string()
+                } else {
+                    format!("make it {} mm or more (three lines), or solid if it need not be a wall", trim(printer.sturdy_wall()))
+                }),
             );
         }
     }
@@ -1282,6 +1286,29 @@ pub(crate) fn screwed(ev: &Ev, i: usize, j: usize) -> bool {
         ev.parts[j].threads.iter().any(|b| {
             a.internal != b.internal && a.coaxial(b)
         })
+    }) || in_tapped(&ev.parts[i], &ev.parts[j])
+        || in_tapped(&ev.parts[j], &ev.parts[i])
+}
+
+/// Whether `a` has a screw thread drawn as a plain rod that sits in a hole `b` has tapped for it
+/// (`hole(M10 tap)`).
+fn in_tapped(a: &crate::PartModel, b: &crate::PartModel) -> bool {
+    let Some(body) = &b.body else { return false };
+    a.threads.iter().filter(|t| !t.internal && !t.real).any(|t| {
+        let Some(tap) = crate::catalog::thread(&t.size).map(|c| c.tap) else { return false };
+        body.faces.iter().enumerate().any(|(k, f)| match body.surface_of(ploceus_kernel::FaceId(k as u32)) {
+            ploceus_geom::Surface::Cylinder { frame, radius } if f.tag.role == "bore" => {
+                let off = frame.origin - t.origin;
+                (2.0 * radius - tap).abs() < 0.16
+                    && frame.z.dot(t.dir).abs() > 0.999
+                    && (off - t.dir * off.dot(t.dir)).length() < 0.2
+                    && body.bounds().is_some_and(|(lo, hi)| {
+                        let (p, q) = (t.origin, t.origin + t.dir * t.len);
+                        (0..3).all(|k| p[k].min(q[k]) <= hi[k] && p[k].max(q[k]) >= lo[k])
+                    })
+            }
+            _ => false,
+        })
     })
 }
 
@@ -1303,6 +1330,46 @@ fn measure_named(name: &str) -> &'static [&'static str] {
         "stackup" | "stackup_rss" => &["tolerance", "along"],
         _ => &[],
     }
+}
+
+/// The named arguments of the checks that pass or fail by themselves, and of the simulated ones that
+/// do not look for strays (`None`: it does, or it is none of ours).
+fn check_named(name: &str) -> Option<&'static [&'static str]> {
+    Some(match name {
+        "assembles" => &["budget"],
+        "assembly_order" => &["first", "budget"],
+        "fits_bed" => &["bed"],
+        "looks" => &["seen"],
+        "single_solid" | "printable" | "makeable" | "plugs_in" | "seated" | "meshes" | "visible" | "thermal_fit" | "drain_time" | "water_left" => &[],
+        "latched" => &["on", "onto", "in", "to"],
+        "temperature" => &["after", "case"],
+        "keeps_shape" => &["in", "margin", "load", "case"],
+        "air_rise" | "airflow" => &["cfd", "case"],
+        "stays_upright" => &["push", "at", "toward", "with", "dynamic"],
+        "stays_put" => &["slope", "with"],
+        "survives_drop" => &["from", "with"],
+        "cycle" => &[],
+        "drive_torque" => &["case", "gravity"],
+        "holds_at" => &["at", "friction", "spring", "rest"],
+        "drive_time" => &["motor", "speed", "friction"],
+        "wear" => &["cycles", "case", "gravity"],
+        "one_way" => &["free"],
+        _ => return None,
+    })
+}
+
+/// A named argument the check would pass over: said, so that nothing is judged without it.
+pub(crate) fn stray_arg(name: &str, args: &[Arg]) -> Option<String> {
+    let known = check_named(name)?;
+    let n = args.iter().filter_map(|a| a.name.as_ref()).find(|n| !known.contains(&n.name.as_str()))?;
+    let near = ploceus_lang::diag::suggest(&n.name, known.iter().copied()).map_or(String::new(), |k| format!(" (did you mean `{k}:`?)"));
+    let why = match (name, n.name.as_str()) {
+        ("assembly_order" | "assembles", "pose") => "; it looks at the parts as they are drawn: draw them the way they are put together",
+        (_, "friction") => "; it is worked out without rubbing",
+        _ => "",
+    };
+    let takes = if known.is_empty() { "no named arguments".to_string() } else { known.iter().map(|k| format!("`{k}:`")).collect::<Vec<_>>().join(", ") };
+    Some(format!("`{name}` has no `{}:`{near}; it takes {takes}{why}", n.name))
 }
 
 /// A named argument the measure does not take: what it does take, and the nearest name.

@@ -212,7 +212,7 @@ fn small(s: &Shape, t: f64, hole: f64, web: f64, r: &mut Report) {
     if let Some((k, at, face)) = w.first() {
         let mut spots = vec![*at];
         spots.extend(w.iter().skip(1).map(|x| x.1));
-        r.add("W0769", "Strips too narrow", &spots, format!("a strip {} mm wide is left at `{face}` in {} mm sheet: it warps or burns away", mm(*k), mm(t)), format!("{} mm or more", mm(web * t)));
+        r.add("W0769", "Strips too narrow", &spots, if *k < 0.05 { format!("two cuts meet at a point at `{face}`: what is left between them there has no width") } else { format!("a strip {} mm wide is left at `{face}` in {} mm sheet: it warps or burns away", mm(*k), mm(t)) }, if *k < 0.05 { format!("let the cuts run into each other clearly, or leave {} mm between them; at a corner where two bends meet, a square notch as wide as the bends reach leaves no such point", mm(web * t)) } else { format!("{} mm or more", mm(web * t)) });
     }
     if tiny.is_empty() && w.is_empty() && tooth.is_none() {
         r.ok("holes and strips wide enough");
@@ -230,13 +230,20 @@ pub(super) fn lies(s: &Shape) -> Option<(Vec3, f64, f64)> {
     Some((a, thick(a), slant))
 }
 
-pub fn cut(s: &Shape, _m: &Material, r: &mut Report) {
+pub fn cut(s: &Shape, m: &Material, r: &mut Report) {
     let Some((a, t, slant)) = lies(s) else { return };
+    // A board is sawn and its holes drilled: narrow ones, blind ones, countersunk ones and those
+    // in its edge are the drill's work, and no sheet has to be cut that fine.
+    let wood = m.class == crate::material::Class::Wood;
+    let drilled = |f: FaceId| {
+        let tag = &s.b.faces[f.ix()].tag;
+        wood && (matches!(tag.role.as_str(), "bore" | "countersink" | "counterbore" | "seat" | "tip") || tag.role == "floor" && s.b.faces.iter().any(|g| *g.tag.feature == *tag.feature && g.tag.role == "bore"))
+    };
     let total: f64 = s.spots.iter().map(|x| x.area).sum();
     r.takes = format!("{} mm sheet", mm(t));
     let (lo, hi) = s.spots.iter().map(|x| x.p.dot(a)).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), z| (l.min(z), h.max(z)));
     // Faces between the two sides of the sheet, and slanted ones: not cut straight through.
-    let step: Vec<_> = s
+    let slanted: Vec<_> = s
         .spots
         .iter()
         .filter(|x| {
@@ -245,6 +252,7 @@ pub fn cut(s: &Shape, _m: &Material, r: &mut Report) {
             c > 0.02 && c < 0.999 || c >= 0.999 && z > lo + 0.02 * t && z < hi - 0.02 * t
         })
         .collect();
+    let (bored, step): (Vec<&super::shape::Spot>, Vec<&super::shape::Spot>) = slanted.iter().copied().partition(|x| drilled(x.face));
     let area: f64 = step.iter().map(|x| x.area).sum();
     if slant > 0.3 * total || area > 0.3 * total {
         let at = step.first().map(|x| x.p).unwrap_or_default();
@@ -256,5 +264,11 @@ pub fn cut(s: &Shape, _m: &Material, r: &mut Report) {
     } else {
         r.ok("flat, cut straight through");
     }
-    small(s, t, rules::CUT_HOLE, rules::CUT_WEB, r);
+    if !bored.is_empty() {
+        let mut of: Vec<&str> = bored.iter().map(|x| s.b.faces[x.face.ix()].tag.feature.as_str()).collect();
+        of.sort_unstable();
+        of.dedup();
+        r.ok(format!("then drilled: {}", of.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>().join(", ")));
+    }
+    small(s, t, if wood { 0.0 } else { rules::CUT_HOLE }, if wood { rules::CUT_WEB.min(5.0 / t) } else { rules::CUT_WEB }, r);
 }

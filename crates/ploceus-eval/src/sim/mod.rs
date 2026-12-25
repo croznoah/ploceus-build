@@ -1543,8 +1543,11 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
 fn stiffen_fix(ev: &Ev, i: usize, a: &Answer, m: &SimMat, over: f64, power: f64, what: &str) -> String {
     let pm = &ev.parts[i];
     let k = over.max(1.0).dpowf(1.0 / power);
+    // (At the edge of a hole a deeper part is stressed there all the same.)
+    let cut = if what == "stress" { peak_at_cut(pm, a.stress_at) } else { None };
+    let first = cut.map_or(String::new(), |c| format!("the stress peaks at the edge of `{c}`: move it to where the part bends less, make it smaller, or leave it out; or "));
     let mut s = format!(
-        "make `{}` about {}× deeper in the direction it bends near {} ({what} goes as 1/depth{}), or shorten the span, or add a rib along it",
+        "{first}make `{}` about {}× deeper in the direction it bends near {} ({what} goes as 1/depth{}), or shorten the span, or add a rib along it",
         pm.name,
         g((k * 100.0).ceil() / 100.0),
         fmt_pt(if what == "stress" { a.stress_at } else { a.defl_at }),
@@ -1591,6 +1594,30 @@ fn wall_bending(ev: &Ev, i: usize, c: &LoadCase) -> Option<(f64, f64, Vec3)> {
 /// `, where `arm.side(+x)` meets `base.top``. Empty when it is inside, or nothing is near.
 pub(crate) fn whereabouts(pm: &crate::PartModel, case: &LoadCase, p: Vec3) -> String {
     let Some(body) = &pm.body else { return String::new() };
+    let near = faces_at(body, p);
+    let mut names: Vec<String> = near.iter().map(|n| body.faces[n.1].tag.to_string()).collect();
+    names.dedup();
+    let held = near.iter().take(2).any(|n| case.supports.iter().any(|s| s.part == pm.name && s.faces.face_of.contains(&n.1)));
+    let held = if held { ", at a face that is held" } else { "" };
+    match &names[..] {
+        [] => String::new(),
+        [a] => format!(", on `{a}`{held}"),
+        [a, b, ..] => format!(", where `{a}` meets `{b}`{held}"),
+    }
+}
+
+/// The hole or cut whose edge `p` is on.
+fn peak_at_cut(pm: &crate::PartModel, p: Vec3) -> Option<String> {
+    let body = pm.body.as_ref()?;
+    let near = faces_at(body, p);
+    if near.len() < 2 {
+        return None;
+    }
+    near.iter().take(2).map(|n| body.faces[n.1].tag.feature.as_str()).find(|f| pm.cuts.iter().any(|c| c == f)).map(|f| f.to_string())
+}
+
+/// The faces of `body` that `p` lies on, the nearest first, with how far each is.
+fn faces_at(body: &ploceus_kernel::Body, p: Vec3) -> Vec<(f64, usize)> {
     let mesh = ploceus_kernel::tessellate(body, &ploceus_kernel::MeshParams { chord_tol: 0.2, max_angle: 0.5 });
     let mut near: Vec<(f64, usize)> = Vec::new();
     for (t, f) in mesh.triangles.iter().zip(&mesh.tri_face) {
@@ -1606,15 +1633,7 @@ pub(crate) fn whereabouts(pm: &crate::PartModel, case: &LoadCase, p: Vec3) -> St
     let size = mesh.positions.iter().fold(0.0f64, |m, v| m.max((*v - mesh.positions[0]).length()));
     let off = (0.004 * size).clamp(0.1, 0.5);
     near.retain(|n| n.0 < off);
-    let mut names: Vec<String> = near.iter().map(|n| body.faces[n.1].tag.to_string()).collect();
-    names.dedup();
-    let held = near.iter().take(2).any(|n| case.supports.iter().any(|s| s.part == pm.name && s.faces.face_of.contains(&n.1)));
-    let held = if held { ", at a face that is held" } else { "" };
-    match &names[..] {
-        [] => String::new(),
-        [a] => format!(", on `{a}`{held}"),
-        [a, b, ..] => format!(", where `{a}` meets `{b}`{held}"),
-    }
+    near
 }
 
 #[cfg(test)]

@@ -1,0 +1,71 @@
+design manometer "U-tube manometer holder for 6 mm OD tubing, wall mounted, -100 to 100 mm on both legs"
+
+param height = 250 in 240..256
+param tube_od = 6 in 5..8
+param legs = 60 in 50..80        // leg spacing, twice the bend radius
+param span = 100                 // scale runs from -span to +span, mm
+param plate_t = 5 in 4.6..8
+param mark_h = 0.6               // raised marks, three 0.2 mm layers
+param digit = 8 in 6..9          // height of the numerals
+param clip_h = 3.2
+param mouth = 5 in 4.4..5.6      // clip opening the tube is pressed through
+
+let half = legs / 2
+let width = 152
+let groove = tube_od + 0.2
+let bend_z = 9                   // tube centreline at the lowest point
+let zero = 143                   // height of the 0 mark
+let front = -plate_t             // tube centreline lies in the front face
+let clip_w = groove + 4.4
+let clip_v = [-90, -30, 30, 90]
+let tick0 = 5.5                  // from tube centre to the start of a mark
+let bx = half * sin(45)
+
+mounted on wall
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }
+
+part tube reference material PVC soft color "#7fc4e8" {
+  run = sweep(circle(d: tube_od), along: path([-half, 0, height + 20], [-half, 0, bend_z], [half, 0, bend_z], [half, 0, height + 20], r: half - 0.01)) at {x: 0, y: front, z: 0}
+  bore = cut sweep(circle(d: tube_od - 2), along: path([-half, 0, height + 20], [-half, 0, bend_z], [half, 0, bend_z], [half, 0, height + 20], r: half - 0.01)) at {x: 0, y: front, z: 0}
+}
+
+part plate material PETG print: +y color "#f4f4f0" {
+  base = box(width, plate_t, h: height) at {x: 0, y: -plate_t / 2, z: 0}
+  corners_r = fillet edges(base.side(+x), base.top), edges(base.side(-x), base.top), edges(base.side(+x), base.bottom), edges(base.side(-x), base.bottom) 5
+  clips_l = add box(x: clip_w, y: clip_h, z: 8) on base.side(-y) at [for v in clip_v: {x: -half, z: zero + v}]
+  clips_r = add box(x: clip_w, y: clip_h, z: 8) on base.side(-y) at [for v in clip_v: {x: half, z: zero + v}]
+  clip_b  = add box(x: 8, y: clip_h, z: clip_w) on base.side(-y) at {x: 0, z: bend_z}
+  clip_bl = add box(clip_w, 8, h: clip_h) on base.side(-y) at {x: -bx, z: bend_z + half - bx} spin 45
+  clip_br = add box(clip_w, 8, h: clip_h) on base.side(-y) at {x: bx, z: bend_z + half - bx} spin -45
+  channel = cut sweep(circle(d: groove), along: path([-half, 0, height + 5], [-half, 0, bend_z], [half, 0, bend_z], [half, 0, height + 5], r: half - 0.01)) at {x: 0, y: front, z: 0}
+  opening = cut stroke([-half, height + 5], [-half, bend_z], [half, bend_z], [half, height + 5], w: mouth, r: half - 0.01, h: 10) at {x: 0, y: front, z: 0} along -y
+  lead_in = chamfer edges(clips_l.top, opening), edges(clips_r.top, opening), edges(clip_b.top, opening), edges(clip_bl.top, opening), edges(clip_br.top, opening) 0.8
+  screw_top = cut hole(d: 4.5) on base.side(-y) at {x: 0, z: 215} through
+  screw_low = cut slot(12, 4.5) on base.side(-y) at {x: 0, z: 65} through
+
+  // Marks stand on the front face: change to black filament at 5.0 mm and all of them print dark
+  zero_line = add box(x: legs - 2 * tick0, y: mark_h, z: 1.2) on base.side(-y) at {x: 0, z: zero}
+  for s in [1, 2] {
+    let d = if s == 1 then -1 else 1
+    minor[s] = add box(x: 5.5, y: mark_h, z: 0.8) on base.side(-y) at [for n in -10..9, j in 1..4: {x: d * (half + tick0 + 2.75), z: zero + 10 * n + 2 * j}]
+    tens[s]  = add box(x: 9, y: mark_h, z: 0.8) on base.side(-y) at [for n in -5..4: {x: d * (half + tick0 + 4.5), z: zero + 20 * n + 10}]
+    major[s] = add box(x: 12, y: mark_h, z: 1.2) on base.side(-y) at [for n in -5..5: {x: d * (half + tick0 + 6), z: zero + 20 * n}]
+    for k in 1..11 {
+      num[s][k] = add text("{(k - 6) * 20}", size: digit, h: mark_h, bold: true) on base.side(-y) at {x: d * (half + 30.5), z: zero + (k - 6) * 20}
+    }
+  }
+  unit = add text("mm", size: digit, h: mark_h, bold: true) on base.side(-y) at {x: 0, z: zero + 12}
+}
+
+hardware 4.2x32 tapping screw x1 at plate.screw_top "pan head, into a wall plug"
+hardware 4.2x32 tapping screw x1 at plate.screw_low "pan head with washer, tighten once level"
+
+fixed plate.screw_top, plate.screw_low
+load 30 N on plate.clips_l.top toward -y     // someone tugs the hose
+// solved without the raised marks, which only add material
+check safety_factor(plate, ignore: [minor1, minor2, tens1, tens2, major1, major2, zero_line, unit, num1_1, num1_2, num1_3, num1_4, num1_5, num1_6, num1_7, num1_8, num1_9, num1_10, num1_11, num2_1, num2_2, num2_3, num2_4, num2_5, num2_6, num2_7, num2_8, num2_9, num2_10, num2_11, lead_in], fine: true) >= 2
+check deflection(plate, ignore: [minor1, minor2, tens1, tens2, major1, major2, zero_line, unit, num1_1, num1_2, num1_3, num1_4, num1_5, num1_6, num1_7, num1_8, num1_9, num1_10, num1_11, num2_1, num2_2, num2_3, num2_4, num2_5, num2_6, num2_7, num2_8, num2_9, num2_10, num2_11, lead_in], fine: true) <= 1 mm
+check single_solid(plate)
+check min_wall(plate) >= 0.8
+check fits_bed(plate)
+check height(plate) == 250

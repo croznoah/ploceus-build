@@ -1,0 +1,55 @@
+paper_towel_holder: Under-cabinet paper towel holder: two screw-on brackets and two plugs that push into the roll's core
+built in 39 ms, 6 parts, 1 error, 1 warning
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0202 plate, W0541 bracket1 (each with its fix under `problems` at the end)
+
+part cabinet (reference): 420 x 280 x 18 mm (x -210..210, y -140..140, z 0..18), 2,116,800 mm³, 6 faces
+  panel  box 420x280x18 at …    +2,116,800 mm³  [x -210..210, y -140..140, z 0..18]
+
+part roll (reference): 280 x 120 x 120 mm (x -140..140, y -60..60, z -148..-28), 2,814,867 mm³, 4 faces, 1 hole or loop through
+  paper  tube d120/40 at … along +x    +2,814,867 mm³  [x -140..140, y -60..60, z -148..-28]
+
+part bracket1 (PETG): 46 x 72 x 112 mm (x -152.5..-106.5, y -36..36, z -112..0), 54,767.7 mm³, 18 faces
+  side   polygon 4 points h6 at … along +x     +41,304.7 mm³  [x -152.5..-146.5, y -36..36, z -112..0]
+  base   box x46 y72 z6 at …                   +17,297.4 mm³  [x -152.5..-106.5, y -36..36, z -6..0]
+  entry  box x8 y60 z13 at …                    −2,344.2 mm³  [x -152.5..-146.5, y -30.58..0, z -80.5..-67.5]
+  seat   cylinder d13 h8 at … along +x            −796.4 mm³  [x -152.5..-146.5, y -6.5..6.5, z -94.5..-81.5]
+  drop   box x8 y13 z20.5 at …                    −693.8 mm³  [x -152.5..-146.5, y -6.5..6.5, z -88..-67.5]
+
+part plug1 (PETG): 49 x 46 x 46 mm (x -154..-105, y -23..23, z -111..-65), 28,956.8 mm³, 11 faces, stays on `roll` as modelled
+  body  revolve polygon 12 points at … along …       +28,956.8 mm³  [x -154..-105, y -23..23, z -111..-65]
+
+part bracket2 (PETG): the same as `bracket1`, at x 106.5..152.5, y -36..36, z -112..0
+
+part plug2 (PETG): the same as `plug1`, at x 105..154, y -23..23, z -111..-65, stays on `roll` as modelled, settling 0.89 mm
+note[N0202] bill of materials: make bracket1 (69.6 g PETG, 54.8 cm³), plug1 (36.8 g PETG, 29 cm³), bracket2 (69.6 g PETG, 54.8 cm³), plug2 (36.8 g PETG, 29 cm³); not made here (reference) cabinet, roll
+note[N0110] gaps between parts: `cabinet` touches `bracket1` over x -152.5..-106.5, y -36..36, z 0; `cabinet` touches `bracket2` over x 106.5..152.5, y -36..36, z 0; `roll` to `bracket1` 6.5 mm at the closest, near (-143.3, 20, -88); `roll` touches `plug1` over x -140, y -20..20, z -108..-68; `roll` to `bracket2` 6.5 mm at the closest, near (143.3, 20, -88); `roll` touches `plug2` over x 140, y -20..20, z -108..-68; … [more: --detail N0110]
+note[N0610] print: `bracket1` (3304.9 mm²), `plug1` (1661.9 mm²), `bracket2` (3304.9 mm²), `plug2` (1661.9 mm²) need support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to each (or a `printer { }` block) to have the printing checked
+note[N0604] print: `bracket1` lies on its -z side as modelled: 46 x 72 x 112 mm, 80.4 mm² on the bed; needs support under 4 faces (3304.9 mm²): `base.bottom` a flat underside sticking out 40 mm over nothing (held at one end only, so it is no bridge), 2885.8 mm² at [x -152.5..-106.5, y -36..36, z -6]; `entry.opening` a flat underside sticking out 37.1 mm over nothing (held at one end only, so it is no bridge), 222.5 … [more: --detail N0604]
+note[N0604] print: `plug1` lies on its -z side as modelled: 49 x 46 x 46 mm, 0 mm² on the bed; needs support under 4 faces (1661.9 mm²): `body.side(2)` overhangs at 87 deg from upright (50 prints), 1052.4 mm² at [x -140..-105, y -14.2..13.8, z -107.8..-100.3]; `body.side(12)` overhangs at 86 deg from upright (50 prints), 459.1 mm² at [x -123.2..-105, y -11.2..12.1, z -76.9..-71.2]; `body.side(7)` overhangs at 89 deg … [more: --detail N0604]
+note[N0604] print: `bracket2` lies on its -z side as modelled: 46 x 72 x 112 mm, 80.4 mm² on the bed; needs support under 4 faces (3304.9 mm²): `base.bottom` a flat underside sticking out 40 mm over nothing (held at one end only, so it is no bridge), 2885.8 mm² at [x 106.5..152.5, y -36..36, z -6]; `entry.opening` a flat underside sticking out 37.1 mm over nothing (held at one end only, so it is no bridge), 222.5 … [more: --detail N0604]
+note[N0604] print: `plug2` lies on its -z side as modelled: 49 x 46 x 46 mm, 0 mm² on the bed; needs support under 4 faces (1661.9 mm²): `body.side(2)` overhangs at 87 deg from upright (50 prints), 1052.4 mm² at [x 105..140, y -14.2..13.8, z -107.8..-100.3]; `body.side(12)` overhangs at 86 deg from upright (50 prints), 459.1 mm² at [x 105..123.2, y -11.2..12.1, z -76.9..-71.2]; `body.side(7)` overhangs at 89 deg … [more: --detail N0604]
+note[N0602] material: `bracket1` PETG 69.6 g solid, about 69.6 g printed, 22.77 m of filament; `plug1` PETG 36.8 g solid, about 36.8 g printed, 12.04 m of filament; `bracket2` PETG 69.6 g solid, about 69.6 g printed, 22.77 m of filament; `plug2` PETG 36.8 g solid, about 36.8 g printed, 12.04 m of filament; in all PETG 212.7 g, 69.62 m (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse … [more: --detail N0602]
+
+problems
+error[E0202] `plate` is a built-in name
+  --> design.weave:8:7
+   |  param plate = 6 in 4..10              // bracket side thickness
+   |        ^^^^^
+   = fix: choose another name, e.g. `plate_size`
+warning[W0541] `bracket1` comes loose from `cabinet`: under its own weight it slides down along `cabinet.panel`
+  --> design.weave:35:8
+   |  part bracket[i] material PETG {
+   |       ^^^^^^^^^^
+   = fix: nothing grips in the model: a press or crush fit gives no grip force, and friction counts only where its weight presses faces together, so on a vertical rod, post or bundle only shape holds it: a lip, hook or shoulder under it, or a face it sits on. hook it on: a peg needs a lip or a hook behind the board (a straight peg levers out), a shelf on pins needs holes as deep as the pins, a clip needs a lip past the edge it holds. If it is screwed on, model the screw holes (`cut hole(M3 clearance) …`) so the build knows; if something outside the model holds it, say where: `fixed bracket1.<feature>.<face>`; `check moves(part, load: …)` gives how far it goes
+end: 1 error, 1 warning; first error[E0202] plate; fix: choose another name, e.g. `plate_size`; all of them, with fixes, under `problems` above
+paper_towel_holder: Under-cabinet paper towel holder: two screw-on brackets and two plugs that push into the roll's core
+built in 41 ms, 6 parts, 1 error, 1 warning
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0202] `plate` is a built-in name
+  --> design.weave:8:7
+   |  param plate = 6 in 4..10              // bracket side thickness
+   |        ^^^^^
+   = fix: choose another name, e.g. `plate_size`
+warning[W0541] `bracket1` comes loose from `cabinet`: under its own weight it slides down along `cabinet.panel`
+wrote o.png (4 views, drawn on the CPU in 70 ms)

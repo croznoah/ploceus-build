@@ -1,0 +1,24 @@
+built in 40 ms, 1 part, 1 error, 1 warning, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 tooth.one.bottom, W0530 tooth (each with its fix under `problems` at the end)
+
+part tooth (PETG, printed): 9 x 14.3 x 8.5 mm (x -4.5..4.5, y -7.3..7, z 5.5..14), 687.9 mm³, 28 faces
+--
+checks
+  skip  safety_factor(tooth) >= 2  (the line `fixed tooth.one.bottom` of case main could not be read, so nothing is solved without it: see `problems`)  [C0303]
+note[N0650] gears: `tooth.pinion` spur gear 12 teeth, module 2, pressure 25 deg: pitch d 24, tip d 28, root d 19, base d 21.75
+note[N0604] print: `tooth` lies on its -y side (`print: -y`): 9 x 8.5 x 14.3 mm, 48 mm² on the bed; needs no support
+--
+error[E0641] `tooth.one.bottom`: `tooth.one` has no face `bottom`
+  --> pinion.weave:71:7
+   |  fixed tooth.one.bottom
+   |        ^^^^^^^^^^^^^^^^
+--
+end: 1 error, 1 warning; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] tooth.one.bottom; fix: its faces are: tooth.one.floor, tooth.one.side(+x), tooth.one.side(-x); all of them, with fixes, under `problems` above
+warning[W0570] lever: `drive_pawl`, which `lever` moves, runs into `carriage` from 0.63° (free up to there) to 1.09°, free again after (0.35 mm³ at most): `drive_pawl.finger` against `carriage.lifter` within [x 22.54..23.26, y -24.9..-16, z -23.08..-22.43]; also `rotor`, which `lever` moves, runs into `hold_pawl` from 4.35° (free up to there) to 8.56°, free again after (5.9 mm³ at most): `rotor.core`, `rotor.wheel` against `hold_pawl.arm` within [x -13.37..-11.79, y -24..-16, z 25.17..25.92]; also `rotor`, which `lever` moves, runs into `hold_pawl` from 9.35° (free up to there) to 13.61°, free again after (5.89 mm³ at most): `rotor.core`, `rotor.wheel` against `hold_pawl.arm` within [x -13.4..-11.79, y -24..-16, z 25.17..25.9]; also `rotor`, which `lever` moves, runs into `hold_pawl` from 14.35° (free up to there) to 18.47°, free again after (5.9 mm³ at most): `rotor.core`, `rotor.wheel` against `hold_pawl.arm` within [x -13.38..-11.79, y -24..-16, z 25.17..25.91]; also `rotor`, which `lever` moves, runs into `hold_pawl` from 19.35° (free up to there) to 23.53°, free again after (5.9 mm³ at most): `rotor.core`, `rotor.wheel` against `hold_pawl.arm` within [x -13.35..-11.79, y -24..-16, z 25.17..25.93]; also `rotor`, which `lever` moves, runs into `hold_pawl` from 24.35° (free up to there) to the end of its range (28°) (5.9 mm³ at most): `rotor.core`, `rotor.wheel` against `hold_pawl.arm` within [x -13.37..-11.79, y -24..-16, z 25.17..25.92] (6 collisions over its range, each 
+end: 0 errors, 1 warning; 8 checks pass; first warning[W0570] lever; fix: make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant t…; all of them, with fixes, under `problems` above
+  pass  one_way(hold_pawl, rotor, free: +y)  (`rotor` runs free turning about +y (`hold_pawl` lifts 3.2° over each tooth), and is held turning about -y by 72 teeth, 1.2 mm deep, after slipping back 5° at most; the load pulls `hold_pawl` in (the push passes 5.2 mm inside its pivot); its weight hangs 5.8 mm to the side that lifts it out: only a spring puts it in; to show it clicking: `hold_pawl … follows rotor steps [for k in 0..71, j in 1..4: [(k + [0, 0.05, 0.1, 0.8][j]) * 5, [-3.51, -3.51, -0.8, -3.42][j]]]`)  [C0424]
+note[N0300] motion: `lever` hinge about +y through (0, 0, 0), 0..28°: see W0570
+note[N0300] motion: `hold_pawl` hinge about +y through (-33.04, 0, 18.8), -7..0°: snaps past `rotor`: from -2.92° to -2.08° it passes through 0.09 mm of it (`hold_pawl.arm` against `rotor.core`, `rotor.wheel` within [x -12.26..-12.1, y -24..-16, z 26.11..26.3]), free on both sides: something must bend that far each time it opens and closes (see Snap fits in ploceus-assembly: a 30 to 45 degree lead-in where they meet, an arm long enough to bend that far)
+12,-20,0: inside rotor
+0,-20,20: inside rotor

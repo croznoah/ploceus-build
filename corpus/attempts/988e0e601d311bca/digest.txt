@@ -1,0 +1,64 @@
+squeezer: Toothpaste tube winder: a slotted key rolls the tube up through a narrow mouth
+built in 460 ms, 2 parts, 1 error, 0 warnings; 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 key.soft (each with its fix under `problems` at the end)
+
+part frame (PETG): 80 x 30 x 28.5 mm (x -40..40, y -15..15, z 0..28.5), 14,799.8 mm³, 46 faces, 3 holes or loops through
+  base     rounded_box 80x30x5 r3                       +11,961.4 mm³  [x -40..40, y -15..15, z 0..5]
+  cheek_l  polygon 6 points h5 at … along +x             +2,453.5 mm³  [x -40..-35, y -11.71..11.71, z 5..28.5]
+  cheek_r  polygon 6 points h5 at … along +x             +2,453.5 mm³  [x 35..40, y -11.71..11.71, z 5..28.5]
+  slit     box 68x1.8x5 on base.bottom at … through          −612 mm³  [x -34..34, y -0.9..0.9, z 0..5]
+  bore     cylinder d12.5 h82 at … along +x              −1,227.2 mm³  [x -40..40, y -6.25..6.25, z 10.75..23.25]
+  roof     polygon 4 points h82 at … along +x               −45.3 mm³  [x -40..40, y -4.4..4.4, z 21.44..23.88]
+  lips     chamfer 1.6 on 4 edges                          −184.1 mm³
+
+part key (PETG, printed): 115.6 x 44 x 9 mm (x -43..72.6, y -22..22, z 12.5..21.5), 17,644.8 mm³, 28 faces, 1 hole or loop through
+  shaft  cylinder d12 h84 at … along +x      +9,500.2 mm³  [x -43..41, y -6..6, z 11..23]
+  flats  box x300 y100 z9 at …               −1,370.8 mm³  [x -43..41, y -3.97..3.97, z 12.5..21.5]
+  grip   polygon 6 points h9 at …           +10,790.4 mm³  [x 40.6..72.6, y -22..22, z 12.5..21.5]
+  slot_  box 68x2x30 at …                      −1,224 mm³  [x -34..34, y -1..1, z 12.5..21.5]
+  lead   chamfer 0.6 on 8 edges                   −51 mm³
+  soft   fillet                            FAILED (see problems)
+
+checks
+  pass  single_solid(frame)  [C0101]
+  pass  single_solid(key)  [C0101]
+  pass  min_wall(frame) >= 1.6  (min_wall(frame) is 4.458 mm, between `cheek_l.round(5)` and `bore.side` near (-36.7, -8.4, 17.3))  [C0201]
+  pass  min_wall(key) >= 1.6  (min_wall(key) is 4.842 mm, between `shaft.side` and `slot_.side(+y)` near (-11.3, 3.4, 15.7))  [C0201]
+  pass  safety_factor(key, case: twist) >= 2  (safety_factor(key, case: twist) is 2.83 (against PETG yield 44.8 MPa in the peak's direction; peak 15.8 MPa at (36.1, 0.2, 21.5), on `flats.opening`) in case twist [FEA: 12,202 quadratic tets, 408 ms; it is not a clean beam, plate or pressure vessel … [more: --detail all]
+  pass  safety_factor(frame, case: pull) >= 2  (safety_factor(frame, case: pull) is 13.7 (against PETG yield 43.1 MPa in the peak's direction; peak 3.15 MPa at (-34.5, -1.5, 5), on `base.top`) in case pull [FEA: 12,388 quadratic tets, 437 ms; it is not a clean beam, plate or pressure vessel … [more: --detail all]
+  pass  deflection(frame, case: pull) <= 0.5 mm  (deflection(frame, case: pull) is 0.209 mm at (0, -15, 2.5) in case pull [FEA: 12,388 quadratic tets, 437 ms; it is not a clean beam, plate or pressure vessel (`frame.bore` faces several ways: a beam needs a flat end)]; assumes solid, as the design … [more: --detail all]
+note[N0300] motion: `key` hinge about +x through (0, 0, 17), 0..360°: moves freely, hits nothing
+note[N0202] bill of materials: make frame (18.8 g PETG, 14.8 cm³), key (22.4 g PETG, 17.6 cm³)
+note[N0110] gaps between parts: `frame` to `key` 0.24 mm at the closest, near (-38, -5.9, 18.5)
+note[N0604] print: `frame` lies on its -z side as modelled: 80 x 30 x 28.5 mm, 2036 mm² on the bed; needs no support; bridges `roof.side(3)` 3.9 mm, `roof.side(3)` 3.9 mm (within the 15 mm it spans)
+note[N0604] print: `key` lies on its -z side (`print: -z`): 115.6 x 44 x 9 mm, 1644.3 mm² on the bed; needs no support; the load path from `key.slot_` to `key.grip.top` runs along the layers (the strong way)
+note[N0703] balance: `key` (22.409 g) runs true: its centre of mass is on its axis, inertia 2033 g·mm² about it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case twist: 1 load, 1 support; the loads add up to 60 N toward -z
+    force 60 N over key.grip.top (136.2 mm², 1 face) toward -z on `key`
+    fixed key.slot_ on `key` (1,092 mm², 4 faces, facing several ways)
+  case pull: 1 load, 1 support; the loads add up to 80 N toward +z
+    force 80 N over frame.base.bottom (2,036.3 mm², 1 face) toward +z on `frame`
+    fixed frame.bore on `frame` (295.1 mm², 1 face, facing +z)
+
+problems
+error[E0520] key.soft: a fillet of 1.5 mm does not fit on the edge between grip.side(6) and flats.floor: grip.side(6) is only 0.8 mm wide there
+  --> design.weave:38:3
+   |  soft = fillet edges([grip.top, grip.bottom], grip) 1.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 0.8 mm
+   = kernel: fillet, blend-size (face-too-narrow): grip.side(6) (plane), flats.floor (plane), edge 12 (line); size 1.5; width 0.799; largest 0.799
+end: 1 error, 0 warnings; 7 checks pass; first error[E0520] key.soft; fix: the largest fillet that fits there is just under 0.8 mm; all of them, with fixes, under `problems` above
+squeezer: Toothpaste tube winder: a slotted key rolls the tube up through a narrow mouth
+built in 24 ms, 2 parts, 1 error, 0 warnings; 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0520] key.soft: a fillet of 1.5 mm does not fit on the edge between grip.side(6) and flats.floor: grip.side(6) is only 0.8 mm wide there
+  --> design.weave:38:3
+   |  soft = fillet edges([grip.top, grip.bottom], grip) 1.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 0.8 mm
+   = kernel: fillet, blend-size (face-too-narrow): grip.side(6) (plane), flats.floor (plane), edge 12 (line); size 1.5; width 0.799; largest 0.799
+wrote b.png (4 views, drawn on the CPU in 56 ms)
+wrote c.png (4 views, drawn on the CPU in 69 ms)
