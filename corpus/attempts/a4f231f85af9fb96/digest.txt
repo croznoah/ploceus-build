@@ -1,0 +1,118 @@
+3:partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+6:part feet (reference): 191.233 x 191.233 x 3 mm (x -95.616..95.616, y -95.616..95.616, z 0..3), 2,714.3 mm³, 24 faces, 8 SEPARATE SOLIDS (not joined)
+9:part base (PETG): 212 x 212 x 11.5 mm (x -106..106, y -106..106, z 3..14.5), 399,402 mm³, 41 faces, 8 holes or loops through
+17:part bearing_low (reference): 101.6 x 101.6 x 3.9 mm (x -50.8..50.8, y -50.8..50.8, z 14.5..18.4), 16,969.4 mm³, 13 faces, 5 holes or loops through
+23:part bearing_top (reference): 143.684 x 143.684 x 3.9 mm (x -71.842..71.842, y -71.842..71.842, z 18.6..22.5), 16,969.4 mm³, 14 faces, 5 holes or loops through
+29:part lower (PETG): 176.5 x 176.5 x 24 mm (x -88.25..88.25, y -88.25..88.25, z 22.5..46.5), 385,309 mm³, 88 faces, 1 hole or loop through
+42:part post_a (PETG): 44 x 44 x 147 mm (x -22..22, y -22..22, z 34.5..181.5), 193,467 mm³, 18 faces, 1 hole or loop through
+48:part post_b (PETG): the same as `post_a`, at x -22..22, y -22..22, z 171.5..318.5
+50:part middle (PETG): 176.5 x 176.5 x 17 mm (x -88.25..88.25, y -88.25..88.25, z 166.5..183.5), 217,588 mm³, 71 faces, 1 hole or loop through
+60:part top (PETG): the same as `middle`, at x -88.25..88.25, y -88.25..88.25, z 303.5..320.5
+62:part knob (PETG): 44 x 44 x 28 mm (x -22..22, y -22..22, z 308.5..336.5), 33,703 mm³, 14 faces, 1 hole or loop through
+69:part rod (reference): 16 x 16 x 312.5 mm (x -8..8, y -8..8, z 23..335.5), 16,602.7 mm³, 14 faces
+74:part jars_low (reference): 162.116 x 162.116 x 110 mm (x -81.058..81.058, y -81.058..81.058, z 34.5..144.5), 1,401,653 mm³, 18 faces, 6 SEPARATE SOLIDS (not joined)
+77:part jars_mid (reference): the same as `jars_low`, at x -81.06..81.06, y -81.06..81.06, z 171.5..281.5
+79:part jars_top (reference): the same as `jars_low`, at x -81.06..81.06, y -81.06..81.06, z 308.5..418.5
+82:  pass  assembly_safety(lower, post_a, middle, post_b, top, glued: true) >= 2  (assembly_safety is 8.34 in case main, the worst of 2, at (26.3, 6.7, 40) (against PETG yield 34 MPa; peak 4.08 MPa); `top` is nearer its limit, at 3.41: check it too [6 parts solved together: `lower` on `post_a` glued, the glue pulled at up to 1.86 MPa (compare with your glue's strength), `post_a` on `post_b` glued, the glue pulled at up to 0.432 MPa (compare with your glue's strength), `post_a` on `middle` glued,
+83:  pass  single_solid(base, lower, post_a, middle, post_b, top, knob)  [C0101]
+84:  pass  min_wall(base, lower, post_a, middle, post_b, top, knob) >= 1.6  (min_wall(base, lower, post_a, middle, post_b, top, knob) is 2.5 mm in `lower` (thinnest of 7 parts; `base` 8 mm, `post_a` 5.56 mm, `middle` 3.5 mm, `post_b` 5.56 mm, `top` 3.5 mm, `knob` 7.6 mm), between `sockets.floor[1]` and `plate_screws.floor[1]` near (61, -0.4, 33.2))  [C0201]
+85:  pass  fits_bed(base, lower, post_a, middle, post_b, top, knob, bed: size(220, 220, 250))  [C0102]
+86:  pass  gap(jars_low, middle) >= rim + 5  (gap(jars_low, middle) is 22 mm at the closest, near (81.1, 14.8, 155.5), between `jars_low.jar` and `middle.deck`)  [C0202]
+87:  pass  gap(jars_mid, top) >= rim + 5  (gap(jars_mid, top) is 22 mm at the closest, near (81.1, 14.8, 292.5), between `jars_mid.jar` and `top.deck`)  [C0202]
+88:  pass  gap(jars_top, knob) >= 5  (gap(jars_top, knob) is 9.002 mm at the closest, near (25.7, 6.7, 308.5), between `jars_top.jar` and `knob.body`)  [C0202]
+89:  pass  tip_angle(base, with: …) >= 15 deg  (tip_angle(base, with: …) is 24 deg)  [C0210]
+90:  pass  tip_angle(base, with: …) >= 10 deg  (tip_angle(base, with: …) is 18 deg)  [C0210]
+91:  pass  tip_angle(base, with: …, case: tug) >= 5 deg  (tip_angle is 13.235 deg for `base` + `feet` + `bearing_low` + `bearing_top` + `lower` + `post_a` + `middle` + `post_b` + `top` + `knob` + `rod` + `jars_low` + `jars_mid` + `jars_top` under case tug: `load 10 N at jars_top.jar toward +x` (10 N toward +x): centre of mass (0, 0, 214.5) (8.192 kg total), centre of pressure (45.2, 0) on the floor; tips over the edge near x 96, y 0 [tier: reduced (statics on the footprint as posed)])  [C0210]
+93:note[N0300] motion: `bearing_top` hinge about +z through (0, 0, 22.5), 0..360°: moves freely, hits nothing
+95:note[N0201] hardware: M4x14 button screws into captive nuts in `base.nuts`: the nut's middle is 11 mm below the hole's face and the screw passes 1.5 mm beyond it
+96:note[N0201] hardware: 4x M4x14 button at `bearing_low.holes`: 14 mm long from under the head; held by the captive nuts in `base.nuts`
+97:note[N0201] hardware: 4x M4x10 button at `bearing_top.holes`: 10 mm long from under the head; thread 8.8 mm into `lower`
+99:note[N0111] sharp outside edges running into the rounds on `lower`: 23 (23 curved within [x -88.3..88.3, y -88.3..88.3, z 22.5..46.5])
+100:note[N0111] sharp outside edges running into the rounds on `middle`: 23 (23 curved within [x -88.3..88.3, y -88.3..88.3, z 166.5..183.5])
+101:note[N0111] sharp outside edges running into the rounds on `top`: 23 (23 curved within [x -88.3..88.3, y -88.3..88.3, z 303.5..320.5])
+109:note[N0602] material: `base` PETG 507.2 g solid, about 195.8 g printed, 64.08 m of filament; `lower` PETG 489.3 g solid, about 207.2 g printed, 67.85 m of filament; `post_a` PETG 245.7 g solid, about 104.6 g printed, 34.24 m of filament; `post_b` PETG 245.7 g solid, about 104.6 g printed, 34.24 m of filament; `middle` PETG 276.3 g solid, about 144.1 g printed, 47.17 m of filament; `top` PETG 276.3 g solid, about 144.1 g printed, 47.17 m of filament; `knob` PETG 42.8 g solid, about 22.3 g pri
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 4 loads, 1 support; the loads add up to 81.172 N toward -z tilted 29.5° toward +x
+    force 23.544 N over lower.sockets.floor (13,488 mm², 1 face) toward -z on `lower`; it does not turn it about `bearing_top`'s hinge
+    force 23.544 N over middle.sockets.floor (13,488 mm², 1 face) toward -z on `middle`; it does not turn it about `bearing_top`'s hinge
+    force 23.544 N over top.sockets.floor (13,488 mm², 1 face) toward -z on `top`; it does not turn it about `bearing_top`'s hinge
+    force 40 N over top.deck.side (5,762.3 mm², 1 face) toward +x on `top`; about `bearing_top`'s hinge that is 72.862 N·mm around +z
+    fixed lower.plate_screws on `lower` (428.2 mm², 8 faces, facing -z), with the ends of `deck` level with it: they are held there too
+  case tug: 1 load, 1 support; the loads add up to 10 N toward +x
+    force 10 N at jars_top.jar (-21.7, 22.1, 363.5) toward +x on `jars_top`; about `bearing_top`'s hinge that is 220.994 N·mm around -z
+    fixed lower.plate_screws on `lower` (428.2 mm², 8 faces, facing -z), with the ends of `deck` level with it: they are held there too
+
+problems
+error[E0205] feature `key` has the same name as a `param` or `let` of the design
+  --> design_3tier.weave:77:3
+   |  key     = add hex(af: 20, h: key) at {x: 0, y: 0, z: z_post}
+   |  ^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0205] feature `key` has the same name as a `param` or `let` of the design
+  --> design_3tier.weave:88:3
+   |  key    = add hex(af: 20, h: up_floor + key) at {x: 0, y: 0, z: z_post + post_h}
+   |  ^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0205] feature `key` has the same name as a `param` or `let` of the design
+  --> design_3tier.weave:94:3
+   |  key    = add hex(af: 20, h: up_floor + key) at {x: 0, y: 0, z: (z_mid + up_floor) + post_h}
+   |  ^^^
+   = fix: rename the feature, or the `param` or `let`
+warning[W0752] post_a: `post_a` lying on its -z side bridges too far: `socket.opening` a flat underside bridging 20.4 mm, more than the 15 mm the material spans, 297.6 mm² at [x -11.8..11.8, y -10.2..10.2, z 44.9] (`socket.opening` faces -z)
+  --> design_3tier.weave:86:6
+   |  part post_a material PETG color "#3b3f45" {
+   |       ^^^^^^
+   = fix: narrow the opening to 15 mm or less, or split the span with ribs under it: `socket_rib = add box(1.6, 20.4, h: 10.4) at {x: 0, y: 0, z: 34.5}` (not tried in time, so build it to check) as the part's last line (built and checked: the shorter bridges hold)
+warning[W0752] post_b: `post_b` lying on its -z side bridges too far: `socket.opening` a flat underside bridging 20.4 mm, more than the 15 mm the material spans, 297.6 mm² at [x -11.8..11.8, y -10.2..10.2, z 181.9] (`socket.opening` faces -z)
+  --> design_3tier.weave:92:6
+   |  part post_b material PETG color "#3b3f45" {
+   |       ^^^^^^
+   = fix: narrow the opening to 15 mm or less, or split the span with ribs under it: `socket_rib = add box(1.6, 20.4, h: 10.4) at {x: 0, y: 0, z: 171.5}` (not tried in time, so build it to check) as the part's last line (built and checked: the shorter bridges hold)
+warning[W0755] post_b: the sharp bottom edge of `post_b` on the bed (`tube.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `post_a` is 0.2 mm beside it at (-6.4, 9.4, 171.5): the flare closes the gap there, so the fit binds (`tube.bottom` faces -z)
+  --> design_3tier.weave:92:6
+   |  part post_b material PETG color "#3b3f45" {
+   |       ^^^^^^
+   = fix: chamfer the bottom edge: `foot = chamfer edges(tube.bottom, socket) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0752] knob: `knob` lying on its -z side bridges too far: `socket.opening` a flat underside bridging 20.4 mm, more than the 15 mm the material spans, 297.6 mm² at [x -11.8..11.8, y -10.2..10.2, z 318.9] (`socket.opening` faces -z)
+  --> design_3tier.weave:119:6
+   |  part knob material PETG color "#3b3f45" {
+   |       ^^^^
+   = fix: narrow the opening to 15 mm or less, or split the span with ribs under it: `socket_rib = add box(1.6, 20.4, h: 10.4) at {x: 0, y: 0, z: 308.5}` (not tried in time, so build it to check) as the part's last line (built and checked: the shorter bridges hold)
+warning[W0755] knob: the sharp bottom edge of `knob` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `post_b` is 0.2 mm beside it at (-6.4, 9.4, 308.5): the flare closes the gap there, so the fit binds (`body.bottom` faces -z)
+  --> design_3tier.weave:119:6
+   |  part knob material PETG color "#3b3f45" {
+   |       ^^^^
+   = fix: chamfer the bottom edge: `foot = chamfer edges(body.bottom, socket) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0740] `jars_top` is loaded in case `tug` (10 N), but nothing holds it in the model: no `fixed` on it, and the build does not let it go on what it rests or hangs on, so neither its strength nor whether it stays on is checked
+  --> design_3tier.weave:169:16
+   |  loadcase tug { load 10 N at jars_top.jar toward +x }
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: add `fixed jars_top.<feature>.<face>` where it bears on what holds it (its stress is then solved), or `check assembly_safety(jars_top) >= 2` (not tried in time, so build it to check) to solve it with the parts it touches, and `check moves(jars_top, load: …)` for whether it stays on
+end: 3 errors, 6 warnings; 1 of 11 checks FAILED; first error[E0205] key; fix: rename the feature, or the `param` or `let`; all of them, with fixes, under `problems` above
+spice_carousel_3: Three-tier spice carousel for 18 jars on a bought 4 inch lazy susan bearing
+built in 1507 ms, 14 parts, 3 errors, 6 warnings; 1 of 11 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  tip_angle(base, with: …, case: tug) >= 0 deg  (tip_angle is -2.659 deg for `base` + `feet` + `bearing_low` + `bearing_top` + `lower` + `post_a` + `middle` + `post_b` + `top` + `knob` + `rod` + `jars_top` under case tug: `load 10 N at jars_top.jar toward +x` (10 N toward +x): centre of mass (0, 0, 294.3) (3.392 kg total), centre of pressure (109.3, 0) on the floor; falls over: its centre of pressure is past the edge near x 96, y 0 [tier: reduced (statics on the footprint as posed)])  [C0210]
+error[E0205] feature `key` has the same name as a `param` or `let` of the design
+  --> design_3tier.weave:77:3
+   |  key     = add hex(af: 20, h: key) at {x: 0, y: 0, z: z_post}
+   |  ^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0205] feature `key` has the same name as a `param` or `let` of the design
+  --> design_3tier.weave:88:3
+   |  key    = add hex(af: 20, h: up_floor + key) at {x: 0, y: 0, z: z_post + post_h}
+   |  ^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0205] feature `key` has the same name as a `param` or `let` of the design
+  --> design_3tier.weave:94:3
+   |  key    = add hex(af: 20, h: up_floor + key) at {x: 0, y: 0, z: (z_mid + up_floor) + post_h}
+   |  ^^^
+   = fix: rename the feature, or the `param` or `let`
+warning[W0752] post_a: `post_a` lying on its -z side bridges too far: `socket.opening` a flat underside bridging 20.4 mm, more than the 15 mm the material spans, 297.6 mm² at [x -11.8..11.8, y -10.2..10.2, z 44.9] (`socket.opening` faces -z)
+warning[W0752] post_b: `post_b` lying on its -z side bridges too far: `socket.opening` a flat underside bridging 20.4 mm, more than the 15 mm the material spans, 297.6 mm² at [x -11.8..11.8, y -10.2..10.2, z 181.9] (`socket.opening` faces -z)
+warning[W0755] post_b: the sharp bottom edge of `post_b` on the bed (`tube.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `post_a` is 0.2 mm beside it at (-6.4, 9.4, 171.5): the flare closes the gap there, so the fit binds (`tube.bottom` faces -z)
+warning[W0752] knob: `knob` lying on its -z side bridges too far: `socket.opening` a flat underside bridging 20.4 mm, more than the 15 mm the material spans, 297.6 mm² at [x -11.8..11.8, y -10.2..10.2, z 318.9] (`socket.opening` faces -z)
+warning[W0755] knob: the sharp bottom edge of `knob` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `post_b` is 0.2 mm beside it at (-6.4, 9.4, 308.5): the flare closes the gap there, so the fit binds (`body.bottom` faces -z)
+warning[W0740] `jars_top` is loaded in case `tug` (10 N), but nothing holds it in the model: no `fixed` on it, and the build does not let it go on what it rests or hangs on, so neither its strength nor whether it stays on is checked
+wrote s.png (1 view, drawn on the CPU in 108 ms)
+wrote a.png (1 view, drawn on the CPU in 115 ms)

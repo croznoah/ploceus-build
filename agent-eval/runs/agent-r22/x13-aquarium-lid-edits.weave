@@ -1,0 +1,182 @@
+design aquarium_lid "Six-piece bolted lid for a 600 x 300 mm open-top aquarium, with a hinged feeding hatch"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+param tank_l   = 600 in 560..630 @user   // outside length of the glass
+param tank_w   = 300 in 280..400 @user   // outside width of the glass
+param glass    = 6 in 4..12 @user        // glass thickness
+param play     = 1.5 in 0.5..4 @user     // gap between the lip and the glass, each side
+param t        = 3 in 2.4..5             // plate thickness
+param lip_h    = 12 in 6..25             // lip hanging inside the glass
+param rib_h    = 22 in 16..22.6          // ribs under the seams and panels; the whole lid is t + rib_h high
+param rib_t    = 4 in 3..6
+param feed_w   = 120 in 80..126 @user    // clear feeding opening
+param feed_d   = 80 in 50..85 @user
+param cable_w  = 45 in 10..70 @user      // notches at the back for hoses and cables
+param cable_d  = 25 in 10..40 @user      // how far they reach in past the glass
+param hose_d   = 25 in 10..36 @user      // outside of the hose, back right
+param wire_d   = 7 in 4..12 @user        // thickness of each of the two cables
+param pin_d    = 3
+
+// z = 0 is the top edge of the glass
+let xo = tank_l / 2
+let yo = tank_w / 2
+let xs = tank_l / 6                      // seams at x = -xs, +xs and y = 0
+let lip_t = 3
+let xl = xo - glass - play - lip_t / 2   // middle of the lip
+let yl = yo - glass - play - lip_t / 2
+let zb = -rib_h + 6                      // bolts low in the ribs: that is where a sagging lid pulls the seams open
+let seam_y = [14, 60, yo - 36]               // bolts along the x seams
+let stiff_e = xs + 66                    // extra front-to-back ribs, end panels
+let stiff_m = 34                         // and middle panels (one each side of the middle)
+let end_x = [xs + 18, stiff_e - 14, xo - 36]            // bolts along the y seam, end panels
+let mid_x = [-(xs - 18), -(stiff_m - 14), stiff_m - 14, xs - 18]   // and middle panels
+
+// hose and cable slots, back right: widths, middles of their round ends
+let hose_w = hose_d + 2
+let wire_w = wire_d + 1
+let web = 10                             // plastic left between the slots
+let hose_x = xo - 30 - hose_w / 2
+let wire_x = [hose_x - hose_w / 2 - web - wire_w / 2, hose_x - hose_w / 2 - 2 * web - 1.5 * wire_w]
+let hose_y = yo - glass - 1 - hose_d / 2
+let wire_y = yo - glass - 6 - wire_d / 2
+
+// hinge: octagonal barrel, flush with the top, pin just under the plate
+let kr = t + pin_d / 2 + 0.3
+let ay = -32
+let az = t - kr
+let back = ay + kr + 2.8                 // back edge of the opening; also stops the open hatch
+let relief_y = 8                         // hatch cut back round the knuckles, so it can swing past 110 degrees
+let front = ay - relief_y - feed_d            // front of the clear opening
+let barrel = feed_w / 2 - 8.5            // half length of the hatch's barrel
+let kn = feed_w / 2 + 4                  // outer end of the fixed knuckles
+let hx = -(xl - lip_t / 2 + xs + rib_t) / 2   // hatch middle: between the left lip and the seam rib
+let pin_len = 25
+let pin_room = (xl - lip_t / 2 - xs - rib_t) / 2 - kn   // the pins go in from the sides
+let gap_h = 0.4                          // gap round the hatch
+let oct = polygon([for i in 0..7: [kr / cos(22.5) * cos(22.5 + 45 * i), kr / cos(22.5) * sin(22.5 + 45 * i)]])
+
+part tank reference {
+  body  = box(tank_l, tank_w, h: 300) at {x: 0, y: 0, z: -300}
+  water = cut box(tank_l - 2 * glass, tank_w - 2 * glass, h: 300) at {x: 0, y: 0, z: -300 + glass}
+}
+
+part hose reference fixed {
+  body = cylinder(d: hose_d, h: 200) at {x: hose_x, y: hose_y, z: -140}
+}
+for i, x in wire_x {
+  part wire[i] reference fixed {
+    body = cylinder(d: wire_d, h: 200) at {x: x, y: wire_y, z: -140}
+  }
+}
+
+for i, s in [-1, 1] {
+  part front_end[i] material PETG print: flipped {
+    plate = polygon([s * xs, 0], [s * xs, -yo], [s * xo, -yo, r: 4], [s * xo, 0], h: t)
+    lip   = add stroke([s * xs, -yl], [s * (xl - 12), -yl], [s * xl, -yl + 12], [s * xl, 0], w: lip_t, h: lip_h) at {x: 0, y: 0, z: -lip_h}
+    rib_x = add box(rib_t, yl, h: rib_h) at {x: s * (xs + rib_t / 2), y: -yl / 2, z: -rib_h}
+    rib_y = add box(xl - xs, rib_t, h: rib_h) at {x: s * (xl + xs) / 2, y: -rib_t / 2, z: -rib_h}
+    for k in 1..1 if i == 2 { stiff = add box(rib_t, yl, h: rib_h) at {x: stiff_e, y: -yl / 2, z: -rib_h} }
+    for k in 1..1 if i == 1 {   // the feeding opening, front left
+      // sloped sides: the hatch rests on them, and they print without support
+      opening = cut loft(rect(feed_w, back - front), rect(feed_w + 2 * t, back - front + t), at: [[hx, (back + front) / 2, 0], [hx, (back + front - t) / 2, t]]) at {x: 0, y: 0, z: 0}
+      mounts   = add box(kn - barrel - 0.5, back - ay + 4, h: t - az + kr) at [for q in [-1, 1]: {x: hx + q * (kn + barrel + 0.5) / 2, y: (back + ay + 4) / 2, z: az - kr}]
+      knuckles = add oct(h: kn - barrel - 0.5) at [{x: hx - kn, y: ay, z: az}, {x: hx + barrel + 0.5, y: ay, z: az}] along +x
+      pin_l  = cut cylinder(d: pin_d + 0.15, h: kn - barrel + 2) at {x: hx - kn - 1, y: ay, z: az} along +x
+      pin_r  = cut cylinder(d: pin_d + 0.15, h: kn - barrel + 2) at {x: hx + kn + 1, y: ay, z: az} along -x
+    }
+    bolt_x = cut cylinder(d: 4.5, h: rib_t) at [for y in seam_y: {x: s * xs, y: -y, z: zb}] along [s, 0, 0]
+    bolt_y = cut cylinder(d: 4.5, h: rib_t) at [for x in end_x: {x: s * x, y: -rib_t, z: zb}] along +y
+  }
+  part back_end[i] material PETG print: flipped {
+    plate = polygon([s * xs, 0], [s * xs, yo], [s * xo, yo, r: 4], [s * xo, 0], h: t)
+    lip   = add stroke([s * xs, yl], [s * (xl - 12), yl], [s * xl, yl - 12], [s * xl, 0], w: lip_t, h: lip_h) at {x: 0, y: 0, z: -lip_h}
+    rib_x = add box(rib_t, yl, h: rib_h) at {x: s * (xs + rib_t / 2), y: yl / 2, z: -rib_h}
+    rib_y = add box(xl - xs, rib_t, h: rib_h) at {x: s * (xl + xs) / 2, y: rib_t / 2, z: -rib_h}
+    stiff = add box(rib_t, yl, h: rib_h) at {x: s * stiff_e, y: yl / 2, z: -rib_h}
+    bolt_x = cut cylinder(d: 4.5, h: rib_t) at [for y in seam_y: {x: s * xs, y: y, z: zb}] along [s, 0, 0]
+    bolt_y = cut cylinder(d: 4.5, h: rib_t) at [for x in end_x: {x: s * x, y: 0, z: zb}] along +y
+    for k in 1..1 if i == 1 {   // back left: general notch
+      cables = cut rounded_box(cable_w, 2 * (glass + cable_d), h: 60, r: 5) at {x: -(xo - 85), y: yo, z: -30}
+    }
+    for k in 1..1 if i == 2 {   // back right: hose and two cables, laid in from the back edge
+      hose_slot = cut rounded_box(hose_w, 2 * (yo - hose_y) + hose_w, h: 60, r: hose_w / 2 - 0.01) at {x: hose_x, y: yo, z: -30}
+      wire_slots = cut rounded_box(wire_w, 2 * (yo - wire_y) + wire_w, h: 60, r: wire_w / 2 - 0.01) at [for x in wire_x: {x: x, y: yo, z: -30}]
+    }
+  }
+}
+
+part back_mid material PETG print: flipped {
+  plate = box(2 * xs, yo, h: t) at {x: 0, y: yo / 2, z: 0}
+  lip   = add box(2 * xs, lip_t, h: lip_h) at {x: 0, y: yl, z: -lip_h}
+  rib_x = add box(rib_t, yl, h: rib_h) at [{x: -xs + rib_t / 2, y: yl / 2, z: -rib_h}, {x: xs - rib_t / 2, y: yl / 2, z: -rib_h}]
+  rib_y = add box(2 * xs, rib_t, h: rib_h) at {x: 0, y: rib_t / 2, z: -rib_h}
+  stiff = add box(rib_t, yl, h: rib_h) at [{x: -stiff_m, y: yl / 2, z: -rib_h}, {x: stiff_m, y: yl / 2, z: -rib_h}]
+  bolt_l = cut cylinder(d: 4.5, h: rib_t) at [for y in seam_y: {x: -xs + rib_t, y: y, z: zb}] along -x
+  bolt_r = cut cylinder(d: 4.5, h: rib_t) at [for y in seam_y: {x: xs - rib_t, y: y, z: zb}] along +x
+  bolt_y = cut cylinder(d: 4.5, h: rib_t) at [for x in mid_x: {x: x, y: 0, z: zb}] along +y
+}
+
+part front_mid material PETG print: flipped {
+  plate = box(2 * xs, yo, h: t) at {x: 0, y: -yo / 2, z: 0}
+  lip   = add box(2 * xs, lip_t, h: lip_h) at {x: 0, y: -yl, z: -lip_h}
+  rib_x = add box(rib_t, yl, h: rib_h) at [{x: -xs + rib_t / 2, y: -yl / 2, z: -rib_h}, {x: xs - rib_t / 2, y: -yl / 2, z: -rib_h}]
+  rib_y = add box(2 * xs, rib_t, h: rib_h) at {x: 0, y: -rib_t / 2, z: -rib_h}
+  stiff = add box(rib_t, yl, h: rib_h) at [{x: -stiff_m, y: -yl / 2, z: -rib_h}, {x: stiff_m, y: -yl / 2, z: -rib_h}]
+  bolt_l = cut cylinder(d: 4.5, h: rib_t) at [for y in seam_y: {x: -xs + rib_t, y: -y, z: zb}] along -x
+  bolt_r = cut cylinder(d: 4.5, h: rib_t) at [for y in seam_y: {x: xs - rib_t, y: -y, z: zb}] along +x
+  bolt_y = cut cylinder(d: 4.5, h: rib_t) at [for x in mid_x: {x: x, y: -rib_t, z: zb}] along +y
+}
+
+part hatch material PETG color "#2f7fb5" print: flipped {
+  plate  = loft(rect(feed_w - 2 * gap_h, ay - front - gap_h), rect(feed_w + 2 * t - 2 * gap_h, ay - front + t - gap_h), at: [[hx, (ay + front + gap_h) / 2, 0], [hx, (ay + front - t + gap_h) / 2, t]])
+  relief = cut box(20, 20, h: 40) at [for q in [-1, 1]: {x: hx + q * (barrel + 10), y: ay - relief_y + 10, z: -20}]
+  roll   = add oct(h: 2 * barrel) at {x: hx - barrel, y: ay, z: az} along +x
+  bores  = cut cylinder(d: pin_d + 0.5, h: 16) at {x: hx - barrel - 1, y: ay, z: az} along +x
+  bores2 = cut cylinder(d: pin_d + 0.5, h: 16) at {x: hx + barrel + 1, y: ay, z: az} along -x
+  finger = cut cylinder(d: 26, h: 20) at {x: hx, y: front - t, z: -10}
+}
+
+for i, s in [-1, 1] {
+  part pin[i] material PETG {
+    rod  = cylinder(d: pin_d, h: pin_len) at {x: hx + s * (kn + 2.5), y: ay, z: az} along [-s, 0, 0]
+    flat = cut box(40, 6, h: 2) at {x: hx + s * (kn - 10), y: ay, z: az - pin_d / 2 + 0.35 - 2}
+  }
+}
+
+assembly {
+  hatch hinge -x at {x: hx, y: ay, z: az} range [0, 110] "lift to feed"
+}
+
+hardware M4x16 socket head screw x3 at front_mid.bolt_l nut: lock washer: both
+hardware M4x16 socket head screw x3 at front_mid.bolt_r nut: lock washer: both
+hardware M4x16 socket head screw x3 at back_mid.bolt_l nut: lock washer: both
+hardware M4x16 socket head screw x3 at back_mid.bolt_r nut: lock washer: both
+hardware M4x16 socket head screw x4 at front_mid.bolt_y nut: lock washer: both
+hardware M4x16 socket head screw x3 at front_end1.bolt_y nut: lock washer: both
+hardware M4x16 socket head screw x3 at front_end2.bolt_y nut: lock washer: both
+
+// 3 kg set down on the middle, or a hand leaning on it
+fixed back_mid.bolt_l, back_mid.bolt_r
+rests back_mid.plate.bottom within y 144..150
+load 3 kg on back_mid.plate.top within y 0..40
+// 1 kg pressed on the front of the closed hatch
+fixed hatch.bores, hatch.bores2
+load 1 kg on hatch.plate.top within y -120..-90
+
+check single_solid(front_end1, front_end2, back_end1, back_end2, front_mid, back_mid, hatch)
+check fits_bed(front_end1, front_end2, back_end1, back_end2, front_mid, back_mid, hatch)
+check min_wall(front_end1) >= 1.6
+check min_wall(hatch) >= 1.6
+check gap(hatch, front_end1) >= 0.2
+check clearance(front_end1, tank) >= 1
+check safety_factor(back_mid) >= 2
+check deflection(back_mid) <= 1 mm
+check safety_factor(hatch) >= 2
+require pin_room >= pin_len + 0.5   // else make feed_w smaller
+check gap(hose, back_end2) >= 0.9
+for i in 1..2 { check gap(wire[i], back_end2) >= 0.4 }
+check min_wall(back_end2) >= 1.6
+check height(back_mid) <= 25
+check height(front_end1) <= 25
+check top(front_mid) - bottom(front_mid) <= 25

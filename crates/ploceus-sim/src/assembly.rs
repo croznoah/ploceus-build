@@ -120,6 +120,8 @@ pub struct AssemblyResult {
     pub bolts: Vec<BoltResult>,
     /// Parts that nothing ends up holding: they come off, or were loose from the start.
     pub loose: Vec<usize>,
+    /// How much of the push between parts was still changing sides when it stopped (0..1).
+    pub unsettled: f64,
     pub rounds: usize,
     pub iterations: usize,
     pub time: Duration,
@@ -314,10 +316,39 @@ fn true_gaps(points: &mut [Point], a: &FeaProblem, b: &FeaProblem) {
         // (No farther from its facet than a coarse one lies off the surface.)
         Some((exact.filter(|e| norm(sub(*e, closest_on_tri(*e, x, y, z))) < 1.5).unwrap_or(flat), n))
     };
+    // Where the line through `p` along `n` meets the surface itself. (Square to it would run off a
+    // chamfer round a bore, past its edge, and into the pin.)
+    let along = |i: &TriIndex, of: &FeaProblem, p: P3, n: P3| -> Option<P3> {
+        let t = i.nearest_by(p, |t| if dot(i.normals[t as usize], n) < -0.5 { 0.0 } else { 1e3 }).0;
+        if dot(i.normals[t as usize], n) >= -0.5 {
+            return None;
+        }
+        let s = of.options.surface.as_ref()?;
+        let mut at = p;
+        for _ in 0..6 {
+            let off = sub(s.0.project(s.0.face_of(t), at)?, at);
+            let far = norm(off);
+            if far < 1e-5 {
+                return Some(at);
+            }
+            let c = dot(off, n) / far;
+            if c.abs() < 0.4 {
+                return None;
+            }
+            at = std::array::from_fn(|k| at[k] + n[k] * far / c);
+            if norm(sub(at, p)) > 1.5 {
+                return None;
+            }
+        }
+        Some(at)
+    };
     let gaps = crate::pool::runs(points.len(), 64, |i| {
         let p = &points[i];
         let gap = (p.gap != 0.0).then(|| {
-            let (at, _) = foot(&own, a, p.at, p.n.map(|x| -x))?;
+            let at = match along(&own, a, p.at, p.n) {
+                Some(at) => at,
+                None => foot(&own, a, p.at, p.n.map(|x| -x))?.0,
+            };
             let (q, n) = foot(&other, b, at, p.n)?;
             let d = sub(at, q);
             Some(norm(d).copysign(dot(d, n)))
@@ -391,7 +422,9 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
         }
         .map(|m| (m.0, size, q))
     });
-    let made = made.into_iter().collect::<Result<Vec<_>, _>>()?;
+    // (That it is too many pieces is told as it is: the caller tries again with larger ones.)
+    let named = |(body, m): (usize, Result<_, FeaError>)| m.map_err(|e| if matches!(e, FeaError::Mesh(crate::tetmesh::MeshError::TooManyElements { .. })) { e } else { FeaError::Of { body, error: Box::new(e) } });
+    let made = made.into_iter().enumerate().map(named).collect::<Result<Vec<_>, _>>()?;
     let models: Vec<&Model> = made.iter().map(|m| &m.0).collect();
     if dbg {
         eprintln!("  assembly: {:?} tets at {:?}", models.iter().map(|m| m.mesh.tets.len()).collect::<Vec<_>>(), start.elapsed());
@@ -533,6 +566,10 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
     let (mut rounds, mut iterations) = (0, 0);
     // How far the part that moved farthest went last round, over its own size.
     let mut went = 0.0;
+    // Parts that came off: nothing presses on them any more, and the rest settles without them.
+    let mut off = vec![false; models.len()];
+    let mut unsettled = 0.0;
+    let pushes: f64 = load.chunks(3).map(|f| norm([f[0], f[1], f[2]])).sum();
     let mut cg = CgReport { iterations: 0, rel_residual: 1.0, converged: false, timed_out: false };
     let tightened = bolts.iter().any(|b| b.preload > 0.0);
     // (Of a welded frame, what only lies on it settles as soon without a soft start.)
@@ -602,7 +639,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             let (mut right, mut wrong) = (0.0, 0.0);
             for p in &mut points {
                 let j = &joints[p.joint];
-                if j.glued {
+                if j.glued || off[j.parts.0] || off[j.parts.1] {
                     continue;
                 }
                 let s = p.apart(&u);
@@ -626,7 +663,10 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
                 if (into > 0.0) == *on { right += push * (into > 0.0) as u8 as f64 } else { wrong += push }
                 *on = into > 0.0;
             }
-            last = if wrong > 0.0 { wrong / (right + wrong) } else { 0.0 };
+            // (A part that only lies there, with nothing on it, never quite settles: thousandths of a
+            // newton that change nothing beside the loads.)
+            last = if wrong > 0.0 { wrong / (right + wrong).max(if loaded { 0.1 * pushes } else { 0.0 }) } else { 0.0 };
+            unsettled = last;
             if dbg {
                 eprintln!("  assembly: round {round}{}, firm {by}: {:.3}% of the push on the wrong side, {} iterations, {} of {} points on, {:?}", if loaded { "" } else { " (tightening)" }, 100.0 * last, cg.iterations, points.iter().filter(|p| p.on).count(), points.len(), start.elapsed());
             }
@@ -635,8 +675,19 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             let goes = (0..models.len())
                 .map(|i| u[3 * from[i] as usize..3 * from[i + 1] as usize].chunks(3).map(|x| norm([x[0], x[1], x[2]])).fold(0.0, f64::max) / far[i])
                 .fold(0.0, f64::max);
-            if loaded && cg.converged && went > 1.0 && goes > 2.0 * went && !gone(&u).is_empty() {
-                break;
+            if loaded && cg.converged && went > 1.0 && goes > 2.0 * went {
+                let more: Vec<usize> = gone(&u).into_iter().filter(|&i| !off[i]).collect();
+                if !more.is_empty() {
+                    more.iter().for_each(|&i| off[i] = true);
+                    if off.iter().all(|o| *o) {
+                        break;
+                    }
+                    for p in points.iter_mut().filter(|p| !joints[p.joint].glued && [joints[p.joint].parts.0, joints[p.joint].parts.1].iter().any(|&i| off[i])) {
+                        p.on = false;
+                    }
+                    went = 0.0;
+                    continue;
+                }
             }
             went = goes;
             if last < if firm.len() > 1 { 0.05 } else if loaded { 0.008 } else { 0.012 } {
@@ -650,12 +701,20 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
     }
     // (One that nothing holds has no place to settle in: that it goes, more than half its own size,
     // is the answer.)
-    if !cg.converged && gone(&u).is_empty() {
+    // (Pushed on, and in touch with nothing that is held in the end, straight or through others:
+    // how far that goes says little when the push is light.)
+    let mut kept: Vec<bool> = made.iter().map(|m| !m.2.supports.is_empty()).collect();
+    let ties: std::collections::HashSet<(usize, usize)> = points.iter().filter(|p| p.on).map(|p| joints[p.joint].parts).chain(bolts.iter().map(|b| b.parts)).collect();
+    while let Some(i) = ties.iter().find_map(|&(a, b)| if kept[a] == kept[b] { None } else if kept[a] { Some(b) } else { Some(a) }) {
+        kept[i] = true;
+    }
+    let pushed = |i: usize| load[3 * from[i] as usize..3 * from[i + 1] as usize].iter().any(|f| f.abs() > 1e-9);
+    let loose: Vec<usize> = { let g = gone(&u); (0..models.len()).filter(|&i| off[i] || g.contains(&i) || !kept[i] && pushed(i)).collect() };
+    if (!cg.converged || unsettled > 0.05) && loose.is_empty() {
         return Err(out_of_time("solving for how the parts press on each other (it did not settle)"));
     }
 
     // What came of it.
-    let loose = gone(&u);
     let results = crate::pool::map(models.len(), |i| {
         let (m, size, p) = &made[i];
         fea::result_of(m, p, size, &u[3 * from[i] as usize..3 * from[i + 1] as usize], &cg)
@@ -711,5 +770,5 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
         })
         .collect();
 
-    Ok(AssemblyResult { bodies: results, joints, bolts, loose, rounds, iterations, time: start.elapsed() })
+    Ok(AssemblyResult { bodies: results, joints, bolts, loose, unsettled, rounds, iterations, time: start.elapsed() })
 }

@@ -27,7 +27,7 @@ assembly {
 - The digest says `motion: … moves freely, hits nothing`, or warns W0570 with the part it hits, from which angle or distance, and where. Fix by making room (clearance, a rounded or chamfered edge where it swings past, the hinge axis further out) or by limiting the range.
 - A catch it passes near its closed position (a hook over a ridge) is a snap: the digest says `snaps past … passes through 0.6 mm of it`, and that much has to bend. For a joint, contact counts as a snap when it is free on both sides within 15 mm of travel from the modelled pose and at most 2 mm deep (otherwise it reports W0570 and says why). Size it as under Snap fits. A cover pushed on with no joint line is found the same way (at most 1 mm deep): `snaps: cover comes off case up past a catch about 0.4 mm deep`.
 - A joint with a range (a folding crank, a lid) that hits nothing at an end swings or slides on past it: the digest says `nothing stops it at 0°`. Moving freely is then the problem, not a pass: give that end a face it comes to rest against, a detent bump it clicks over, or a snug pin, whichever holds it the way the part is used.
-- The motion check turns one joint at a time, the others where they are drawn. Where parts have to move in an order (lift the top, swing the legs in, lower the top; pull a bolt, then open the door), draw it in use, give every joint its range and write the order: `check sequence("top=5", "leg1=90, leg2=90", "top=90")`. Each step moves the joints it names, together, from where the steps before left them. It says in which step what runs into what; when it passes, it stands in for the W0570 of the joints it takes through their whole range, so nothing needs an `accept`.
+- The motion check turns one joint at a time, the others where they are drawn. Where parts have to move in an order (lift the top, swing the legs in, lower the top; pull a bolt, then open the door), draw it in use, give every joint its range and write the order: `check sequence("top=5", "leg1=90, leg2=90", "top=90")`. Each step moves the joints it names, together, from where the steps before left them; `min` and `max` are the ends of a range, and the part a `for` made is `leg1` or `leg[1]`. It says in which step what runs into what; when it passes, it stands in for the W0570 of the joints it takes through their whole range, so nothing needs an `accept`.
 - To see it moved, build with `pose: "lid=90"` (several: `"lid=90,drawer=60"`).
 
 A hinge needs real hinge geometry too: the joint line only says how it moves, it does not make the parts hold together. And the parts must go together: a pin fused to one part inside a closed bore of the other cannot be assembled, and the build warns (W0577, parts locked together). A pin printed as its own part and pushed in from the end works. This builds clean and opens to 110°:
@@ -60,6 +60,31 @@ assembly {
 ```
 
 Things that make it work: the hinge axis sits 7 mm behind the back wall (knuckles clear of it, not 0.5 mm short) and level with the middle of the lid; the box's arms stay below the lid (anything beside the lid's back edge gets hit as it opens); the lid's knuckle sits between the box's two with 4 mm gaps; the bores are 0.4 mm over the pin. Lid and box may touch where it closes: they are printed apart.
+
+A bought hinge that turns is two parts from the catalogue: `std.hinge_pin_leaf("50x50")` (the leaf with the pin) and `std.hinge_leaf("50x50")` of the same size. Each lies on its own board with its +z away from the wood and goes out along its +x from the pin, which stands `pin_d / 2 + thick` off the boards, over the point the leaf is placed at: place both at the same line, and turn the joint about the pin. (`std.hinge(…)` is the whole hinge open flat, for one that does not move in the model.) This builds clean:
+
+```weave
+param l = 400         // along the hinges
+param t = 15
+
+let r = 5             // the pin stands this far off the boards: pin_d / 2 + thick of a 50x50 hinge
+part shelf material "Birch plywood" made: cut { board = box(200, l, h: t) at {x: -100.5, y: 0, z: 0} }
+part flap material "Birch plywood" made: cut { board = box(200, l, h: t) at {x: 100.5, y: 0, z: 0} }
+
+// Each leaf lies on its own board, both over the same line: the pin's.
+for i, s in [-1, 1] {
+  part pin_leaf[i] reference { h = std.hinge_pin_leaf("50x50") on shelf.board.bottom at {x: 0, y: s * l/3} spin 180 }
+  part turning_leaf[i] reference { h = std.hinge_leaf("50x50") on flap.board.bottom at {x: 0, y: s * l/3} }
+  hardware 5x12 wood screw x4 at pin_leaf[i].h.holes, turning_leaf[i].h.holes
+}
+assembly {
+  flap hinge pin_leaf[1].h.pin range [0, 90]
+  for i in 1..2 { turning_leaf[i] with flap }
+}
+fixed shelf.board.side(-x)     // screwed to the wall
+```
+
+What turns and slides (a gate latch, a bolt lifted out of its notch and drawn back) is two joints one on the other: the slide on a small part of its own (a collar, a sleeve), the bolt hinged on that: `collar slide +x range [0, 40]`, `bolt hinge +x at {…} on collar range [0, 90]`. Each joint alone meets the notch, so say how it is worked: `check sequence("bolt=max", "collar=max")`.
 
 # Placing parts by how they meet
 
@@ -119,7 +144,7 @@ What drives a loop: the part of it that something outside turns (`gear`, `belt`,
 # Putting it together
 
 - `check assembles(pcb, box)`: a way to get `pcb` into place past `box` (or past every other part, `assembles(lid)`), of up to four moves: slides, drops and turns, checked against the parts' real shapes. It says the way in (`in from +z (22.6 mm along -z)`), or what stops it straight out each way. `budget: 5 s` searches longer. A reference that goes on past the model (a cable bundle, a pipe, a rail) is `part cables reference endless: y`, so the way in cannot slide off its end.
-- `check assembly_order()`: the order parts and screws go in, from the largest part (or `first: base`), with a screwdriver's straight way in to every screw when it goes in. Parts that only go in together (a shaft with its gears between two walls, a knob screwed on from inside the lid) are found by themselves and told as one step: ``2. `shaft` with `gear_a`, `gear_b` on it, as one piece: in from +z; put together before that: (…)``. A lid on snap hooks goes on by bending them, and the step says which. When nothing fits it says what holds what.
+- `check assembly_order()`: the order parts and screws go in, from the largest part (or `first: base`), with a screwdriver's straight way in to every screw when it goes in. Parts that only go in together (a shaft with its gears between two walls, a knob screwed on from inside the lid) are found by themselves and told as one step: ``2. `shaft` with `gear_a`, `gear_b` on it, as one piece: in from +z; put together before that: (…)``. A lid on snap hooks goes on by bending them, and the step says which. When nothing fits it says what holds what; "not finished" means it ran out of time, not that they do not go together (`budget: 20 s` looks longer).
 - `check stackup(pcb, lid) >= 1.5`: the gap from `pcb` to `lid` through the parts that rest on each other between them, less every length's tolerance (the printer's and the material's shrink; bought parts ±0.1): worst case. `stackup_rss(…)` is the statistical (RSS) gap. Name the chain if it is not found: `stackup(pcb, box, lid)`; `tolerance: 0.15` sets each length's base tolerance.
 
 # Snap fits

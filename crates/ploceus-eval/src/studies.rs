@@ -1151,13 +1151,26 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     }
     key.text(&format!("{joints:?}"));
     screws.retain(|s| members.contains(&s.from) && members.contains(&s.into));
+    if let Some(t) = tight.filter(|_| screws.is_empty()) {
+        return Err(No::from(format!("`tight: {} N` has no screw to pull on: none has its head on one of {} and its thread or a nut in another, so nothing presses these parts together in the solve. Say what each screw goes into (`hardware M4x20 socket_head at lid.hole nut: lock`, or a tapped hole in the part behind; its N0201 or W0541 line says what is missing), or leave `tight:` out where none holds them", g(t), members.iter().map(|&i| format!("`{}`", shop.parts[i].name)).collect::<Vec<_>>().join(", "))));
+    }
     let bolts: Vec<Bolt> = screws.iter().map(|s| Bolt { parts: (place(s.from), place(s.into)), ..s.bolt.clone() }).collect();
     key.text(&format!("{bolts:?} {fine} {coarse}"));
     crate::kept::told(&key)?;
     let r = KEPT.get_or_failed(
         key,
         || assembly::solve(&problems, &joints, &bolts, &AssemblyOptions { budget: time, max_tets: if fine || coarse { 120_000 } else { 36_000 }, ..Default::default() }).map(Arc::new).map_err(|e| No { big: matches!(e, FeaError::Mesh(ploceus_sim::tetmesh::MeshError::TooManyElements { .. })), // (Too many even so are too many for a fine run as well.)
-            why: said("How the parts round", part, e, fine || coarse) }),
+            why: match e {
+                // (Which of them it was, and how to leave it out.)
+                FeaError::Of { body, error } => {
+                    let p = &shop.parts[members[body]];
+                    let (busy, needed) = (matches!(*error, FeaError::Mesh(_)), named_here(p));
+                    let why = said("How the parts round", part, *error, fine || coarse);
+                    let out = if p.name == part || needed { String::new() } else if p.reference { format!(". If it carries nothing here, leave it out of the solve: a `reference` part with no `material`, no `fixed` and no load on it is not solved, as `part {} reference {{`", p.name) } else { String::new() };
+                    if busy { format!("{why}. The part that could not be cut into pieces is `{}`{out}", p.name) } else { why }
+                }
+                e => said("How the parts round", part, e, fine || coarse),
+            } }),
         |r| r.is_ok(),
     );
     let result = (*r).clone()?;

@@ -1,0 +1,129 @@
+design spice_carousel "Two-tier spice carousel for 12 jars on a bought 4 inch lazy susan bearing"
+
+// Jars
+param jar_d = 52 in 45..60            // widest point of the jar, lid included
+param jar_h = 110 in 80..125          // lid included
+param fit = 1.5 in 0.8..2             // socket is this much wider than the jar
+param jar_mass = 0.4 in 0.1..0.6      // kg, a full glass jar (also the 2.4 kg per tier written at the jars)
+
+// Bearing: square pressed-steel lazy susan. MEASURE YOURS
+param brg = 101.6 in 95..104          // side of the square plates
+param brg_t = 8 in 7..10              // overall height
+param brg_holes = 84 in 78..88        // hole spacing along a side
+param plate_t = 1.2
+
+// Carousel
+param rim = 12 in 8..16               // depth of the sockets
+param lift = 10 in 6..20              // spare height over a jar lifted out of its socket
+param low_floor = 12
+param up_floor = 5
+param base_h = 11.5
+param foot_h = 3
+param post_d = 44 in 36..46
+
+let socket_d = jar_d + fit
+let ring_r = socket_d + 3.5           // middle of the jars from the axis: 3.5 mm between sockets
+let deck_d = 2*ring_r + socket_d + 9  // 4.5 mm outside the sockets
+let base_d = deck_d + 14
+let z_brg = foot_h + base_h
+let z_low = z_brg + brg_t
+let z_post = z_low + low_floor
+let post_h = jar_h + rim + lift
+let z_up = z_post + post_h
+let screw_r = brg_holes * sqrt(2) / 2
+let post_screw_d = 32
+let turn = 15                         // jars turned so the bearing's corners stay hidden
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG, infill: 25, walls: 4 }
+
+part feet reference {
+  pads = cylinder(d: 12, h: foot_h) at circle(6, d: base_d - 24, start: 15)
+}
+
+part base material PETG color "#3b3f45" {
+  plate  = cylinder(d: base_d, h: base_h) at {x: 0, y: 0, z: foot_h}
+  screws = cut hole(M4 clearance) on plate.top at circle(4, d: 2*screw_r, start: 45) through
+  nuts   = cut nut_trap(M4) on plate.bottom at circle(4, d: 2*screw_r, start: 45)
+  access = cut hole(d: 11) on plate.top at circle(4, d: 2*screw_r) through   // screwdriver way to the upper plate
+  soft   = fillet edges(plate.top, plate.side) 2.5
+  foot   = chamfer edges(plate.bottom, plate.side) 0.6
+}
+
+part bearing_low reference {
+  plate = box(brg, brg, h: plate_t) at {x: 0, y: 0, z: z_brg}
+  race  = add tube(od: 84, id: 58, h: brg_t/2 - plate_t - 0.1) on plate.top
+  bore  = cut hole(d: 58) on plate.top at {x: 0, y: 0} through
+  holes = cut hole(d: 4.5) on plate.top at circle(4, d: 2*screw_r, start: 45) through
+}
+
+part bearing_top reference {          // drawn an eighth of a turn on, as it is screwed down
+  plate = box(brg, brg, h: plate_t) at {x: 0, y: 0, z: z_low - plate_t} spin 45
+  race  = add tube(od: 84, id: 58, h: brg_t/2 - plate_t - 0.1) on plate.bottom
+  bore  = cut hole(d: 58) on plate.top at {x: 0, y: 0} through
+  holes = cut hole(d: 4.5) on plate.bottom at circle(4, d: 2*screw_r) through
+}
+
+part lower material PETG color "#d9cdb8" {
+  deck    = cylinder(d: deck_d, h: low_floor + rim) at {x: 0, y: 0, z: z_low}
+  grips   = cut cylinder(d: 34, h: 60) at circle(6, d: deck_d + 18, start: turn + 30, z: z_low - 10)
+  corners = fillet edges(deck.side, grips) 3.5
+  sockets = cut hole(d: socket_d, depth: rim) on deck.top at circle(6, d: 2*ring_r, start: turn)
+  seat    = cut hole(d: post_d + 0.4, depth: rim) on deck.top at {x: 0, y: 0}
+  screws  = cut hole(M4 countersunk) on deck.bottom at circle(3, d: post_screw_d, start: turn) through
+  plate_screws = cut hole(M4 tap, depth: 9.5) on deck.bottom at circle(4, d: 2*screw_r)
+  lead    = chamfer edges(deck.top, sockets) 0.8
+  soft    = fillet edges(deck.top, deck.side) 1.2
+}
+
+part post material PETG color "#3b3f45" {
+  tube  = cylinder(d: post_d, h: post_h) at {x: 0, y: 0, z: z_post}
+  spigot = add cylinder(d: 20, h: up_floor + rim - 0.4) on tube.top
+  low_pilots = cut hole(M4 tap, depth: 16) on tube.bottom at circle(3, d: post_screw_d, start: turn)
+  up_pilots  = cut hole(M4 tap, depth: 16) on tube.top at circle(3, d: post_screw_d, start: turn)
+}
+
+part upper material PETG color "#d9cdb8" {
+  deck    = cylinder(d: deck_d, h: up_floor + rim) at {x: 0, y: 0, z: z_up}
+  grips   = cut cylinder(d: 34, h: 60) at circle(6, d: deck_d + 18, start: turn + 30, z: z_up - 10)
+  corners = fillet edges(deck.side, grips) 3.5
+  sockets = cut hole(d: socket_d, depth: rim) on deck.top at circle(6, d: 2*ring_r, start: turn)
+  seat    = cut hole(d: 20.4) on deck.top at {x: 0, y: 0} through
+  screws  = cut hole(M4 countersunk) on deck.top at circle(3, d: post_screw_d, start: turn) through
+  lead    = chamfer edges(deck.top, sockets) 0.8
+  soft    = fillet edges(deck.top, deck.side) 1.2
+}
+
+part jars_low reference weighs 2.4 kg {
+  jar = cylinder(d: jar_d, h: jar_h) at circle(6, d: 2*ring_r, start: turn, z: z_post)
+}
+part jars_up reference weighs 2.4 kg {
+  jar = cylinder(d: jar_d, h: jar_h) at circle(6, d: 2*ring_r, start: turn, z: z_up + up_floor)
+}
+
+assembly {
+  bearing_top hinge +z at {x: 0, y: 0, z: z_low} continuous "turn the carousel"
+  lower    with bearing_top
+  post     with bearing_top
+  upper    with bearing_top
+  jars_low with bearing_top
+  jars_up  with bearing_top
+}
+
+hardware M4x14 button x4 at bearing_low.holes nut: base.nuts "lower bearing plate to base"
+hardware M4x10 button x4 at bearing_top.holes "upper bearing plate to lower deck"
+hardware M4x25 countersunk x3 at lower.screws "lower deck to post"
+hardware M4x25 countersunk x3 at upper.screws "upper deck to post"
+
+// Full jars, plus somebody leaning a hand on the edge of the upper deck
+fixed lower.plate_screws
+load (6 * jar_mass * 9.81) N on lower.sockets.floor
+load (6 * jar_mass * 9.81) N on upper.sockets.floor
+load 40 N on upper.deck.side toward +x
+check assembly_safety(lower, post, upper) >= 2
+
+check single_solid(base, lower, post, upper)
+check min_wall(base, lower, post, upper) >= 1.6
+check fits_bed(base, lower, post, upper, bed: size(220, 220, 250))
+check gap(jars_low, upper) >= rim + 5          // a lower jar lifts clear of its rim
+check gap(jars_low, post) >= 1
+check tip_angle(base, with: [feet, bearing_low, bearing_top, lower, post, upper, jars_low, jars_up]) >= 15 deg

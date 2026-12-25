@@ -1,0 +1,22 @@
+built in 1 ms, 0 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0108 color, E0102 degC (each with its fix under `problems` at the end)
+
+problems
+error[E0108] `color` takes a filament colour or a hex colour in quotes
+  --> design.weave:107:30
+   |  part spk_post[i] reference color (if i % 2 == 1 then "#c02020" else "#202020") {
+   |                             ^^^^^
+   = fix: write it out, `part lid color "galaxy black" {` or `part lid color "#e8823a" {`: it cannot be worked out or picked from a list, so parts of different colours are written as parts of their own
+error[E0102] unexpected `degC` after this item
+  --> design.weave:130:44
+   |  check temperature(q[1]) <= (90 - p_q*r_jc) degC       // tab this cool = chip under 90
+   |                                             ^^^^
+   = fix: a unit goes right behind a number, not behind a name or a bracket: leave `degC` out where the value has its unit already (a plain length is in mm), or write `(…) * 1 degC`
+error[E0102] unexpected `degC` after this item
+  --> design.weave:131:44
+   |  check temperature(q[2]) <= (90 - p_q*r_jc) degC
+   |                                             ^^^^
+   = fix: a unit goes right behind a number, not behind a name or a bracket: leave `degC` out where the value has its unit already (a plain length is in mm), or write `(…) * 1 degC`
+end: 3 errors, 0 warnings; first error[E0108] color; fix: write it out, `part lid color "galaxy black" {` or `part lid color "#e8823a" {`: it cannot be worked out or picked from a list, so parts of different colours ar…; all of them, with fixes, under `problems` above
+nothing to render

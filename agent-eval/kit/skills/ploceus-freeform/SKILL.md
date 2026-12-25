@@ -19,7 +19,7 @@ Part smooth, part straight: inside a `polygon`, `spline([x, y], …)` with one o
 
 # Sweep
 
-`sweep(outline, along: path)` runs the outline along a path. The path starts at the feature's spot (on the face it is placed on, or the part origin) and its coordinates are in that face's frame: x and y across the face, z straight out of it (into the part for a cut). The outline stands square to the path; its x is the face's x where the path leaves the face straight out.
+`sweep(outline, along: path)` runs the outline along a path. The path starts at the feature's spot (on the face it is placed on, or the part origin) and its coordinates are in that face's frame: x and y across the face, z straight out of it (into the part for a cut). The outline stands square to the path; its x is the face's x where the path leaves the face straight out. On a level path its x lies level, to the left of the way the path goes, and its y points up: `ellipse(38, 14)` along a wing is 38 wide and 14 thick, `ellipse(14, 38)` a fin on edge (the same for `loft(…, along: …)`).
 
 Paths:
 - `path([0, 0, 0], [0, 0, 20], [30, 0, 20], r: 6)`: straight runs with every corner rounded at radius 6 (exact arcs). `[x, y, z, r]` gives one corner its own radius. Corners must be rounded, and each radius must be larger than the outline's reach from its middle.

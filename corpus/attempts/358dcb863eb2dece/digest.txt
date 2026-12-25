@@ -1,0 +1,148 @@
+trailer_hitch: Quick-release ball coupling, bike rear axle to 20 mm square trailer arm
+built in 4069 ms, 8 parts, 8 errors, 2 warnings; 2 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0202 tube, E0341 bracket.plate, E0205 ball, E0205 neck, E0329 ball_stud.root, E0205 bolts and 3 more (each with its fix under `problems` at the end)
+
+part bracket (s355, machined): 47 x 30 x 8 mm (x -47..0, y -57..-27, z -41..-33), 11,280 mm³, 6 faces
+  plate  polygon(…, …, …, …, …, …, …, …, …, h: plate_t)                    FAILED (see problems)
+  axle   hole d10.2                                        skipped: uses `plate`, which failed
+  stud   hole d10.2                                        skipped: uses `plate`, which failed
+  round  fillet                                            skipped: uses `plate`, which failed
+  (1 more feature built; --detail bracket lists them)
+
+part ball_stud (aisi4140, machined): 25 x 25 x 65.5 mm (x -44.5..-19.5, y -54.5..-29.5, z -53..12.5), 12,259.3 mm³, 12 faces
+  root    fillet                   FAILED (see problems)
+  (5 more features built; --detail ball_stud lists them)
+
+part socket (al7075, machined): 44 x 98 x 37 mm (x -54..-10, y -118..-20, z -18.5..18.5), 68,837 mm³, 46 faces, 5 holes or loops through
+  (11 features built; --detail socket lists them)
+
+part housing (ss304, machined): 40.5 x 19.63 x 17 mm (x -87.5..-47, y -64.717..-45.087, z -17.534..-0.534), 3,631 mm³, 15 faces, 1 hole or loop through
+  (4 features built; --detail housing lists them)
+
+part pin (aisi4140, machined): 78 x 10 x 10 mm (x -96..-18, y -59.902..-49.902, z -14.034..-4.034), 2,278.7 mm³, 10 faces
+  (4 features built; --detail pin lists them)
+
+part knob (al6061, machined): 12 x 21.68 x 21.68 mm (x -100..-88, y -65.742..-44.062, z -19.874..1.806), 4,122.1 mm³, 36 faces
+  (4 features built; --detail knob lists them)
+
+part coil (reference): 34 x 10 x 10 mm (x -84..-50, y -59.902..-49.902, z -14.034..-4.034), 874.8 mm³, 4 faces, 1 hole or loop through
+  body  tube d10/8.2 at … along +x        +874.8 mm³  [x -84..-50, y -59.9..-49.9, z -14.03..-4.03]
+
+part arm (reference): 20 x 160 x 20 mm (x -42..-22, y -234..-74, z -10..10), 22,782.6 mm³, 14 faces, 5 holes or loops through
+  (3 features built; --detail arm lists them)
+
+checks
+  pass  single_solid(bracket, ball_stud, socket, housing, pin, knob)  [C0101]
+  skip  assembly_safety(bracket, tight: 10000 N) >= 3  (nothing is held and loaded: `fixed base.<feature>.<face>` and `load 20 N on lid.<feature>.<face>`)  [C0439]
+  pass  gap(ball_stud, socket) >= 0.1  (gap(ball_stud, socket) is 0.131 mm at the closest, near (-19.4, -42, 0.5), between `ball_stud.ball` and `socket.dome`)  [C0202]
+note[N0300] motion: `socket` ball at (-32, -42, 0), tilting up to 35° from +z every way (tilting about -y): see W0570
+note[N0300] motion: `socket` ball at (-32, -42, 0), tilting up to 35° from +z every way (tilting about (0.71, -0.71, 0)): see W0570
+note[N0300] motion: `socket` ball at (-32, -42, 0), tilting up to 35° from +z every way (tilting about +x): see W0570
+note[N0300] motion: `socket` ball at (-32, -42, 0), tilting up to 35° from +z every way (tilting about (0.71, 0.71, 0)): see W0570
+note[N0300] motion: `socket` ball at (-32, -42, 0), tilted 35° from +z and swung all the way round it (its angle counted from leaning toward -x): see W0570
+note[N0300] motion: `socket` ball at (-32, -42, 0), tilted 17.5° from +z and swung all the way round it (its angle counted from leaning toward -x): see W0570
+note[N0300] motion: `pin` slide along -x, 0..23 mm on `socket`: see W0570
+note[N0201] hardware: 1x M10 hex nut at `ball_stud.shank` (not a hex nut trap)
+note[N0201] hardware: 2x M6x30 hex bolt at `arm.bolts`: 30 mm long from under the head; bites into nothing in the design, its tip 8.4 mm out past the far side … [more: --detail N0201]
+note[N0201] hardware: 1x compression spring 10 x 0.9 wire x 45 free, 11 coils, spring steel (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make bracket (88.5 g Steel S355, 11.3 cm³), ball_stud (96.2 g Steel 4140 (pre-hardened), 12.3 cm³), socket (193.4 g Aluminium … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `socket`: 4 (4 along y [x -24.2, y -116.5..-74, z -7.9] [x -24.2, y -116.5..-74, z 7.9] [x -39.9, y -116.5..-74, z -7.9] [x -39.9, y -116.5..-74, z 7.9])
+note[N0111] sharp outside edges running into the rounds on `knob`: 16 (16 along x within [x -99..-88, y -65.7..-44.1, z -19.9..1.8])
+note[N0110] gaps between parts: `ball_stud` to `socket` 0.15 mm at the closest, near (-26.2, -30.9, 0.8); `ball_stud` to `housing` 4.87 mm at the closest, near … [more: --detail N0110]
+note[N0760] making: `socket`, machined, of Aluminium 7075-T6: held 3 ways up, cut from -z, +z, -x; a cutter reaches every face, no sharp inside corners, 4 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `housing`, machined, of Stainless 304: held 2 ways up, cut from +x, -x; a cutter reaches every face, no sharp inside corners, 2 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `pin`, machined, of Steel 4140 (pre-hardened): held 2 ways up, cut from -y, +y; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0760] making: `knob`, machined, of Aluminium 6061-T6: held 2 ways up, cut from +x, -x; a cutter reaches every face, no sharp inside corners, 1 hole a drill makes, walls 0.8 mm or more
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `assembly_safety(bracket, tight: 10000 N) >= 3`; each says which tier answered it
+note[N0593] `coil` is soft and gives way: `socket` runs into `coil` from -35° to -0.3°, free again after (459.24 mm³ at most): `housing.room`, `socket.shank` … [more: --detail N0593]
+note[N0593] `coil` is soft and gives way: `pin` runs into `coil` as soon as it moves (they touch where modelled), to the end of its range (23 mm) (77.19 mm³ at … [more: --detail N0593]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case pull: 2 loads, 0 supports; the loads add up to 316.228 N toward -y tilted 18.4° toward -z
+    force 300 N over arm.tube.side(-y) (144 mm², 1 face) toward -y on `arm`
+    force 100 N over arm.tube.top (600 mm², 1 face) toward -z on `arm`
+  case brake: 2 loads, 0 supports; the loads add up to 316.228 N toward +y tilted 18.4° toward -z
+    force 300 N over arm.tube.side(-y) (144 mm², 1 face) toward +y on `arm`
+    force 100 N over arm.tube.top (600 mm², 1 face) toward -z on `arm`
+
+problems
+error[E0202] `tube` is a built-in name
+  --> design.weave:6:7
+   |  param tube = 20 "square arm tube"
+   |        ^^^^
+   = fix: choose another name, e.g. `tube_size`
+error[E0341] bracket.plate: the corner radii at points 7 and 8 do not fit on the 14 mm segment between them
+  --> design.weave:33:11
+   |  plate = polygon([14, 0, r: 13.9], [14, -14, r: 8], [-16, ledge_z - 8, r: 6], [by - 15, ledge_z - 8, r: 5], [by - 15, ledge_z, r: 2], [-24, ledge_z, r: 8], [-16, 0, r: 6], [-16, 14, r: 14], [14, 14, r: 13.9], h: plate_t) at {x: -plate_t, y: 0, z: 0} along +x
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / 2)` keeps a radius in step with a side a param sets
+   = downstream: skipped `bracket.axle`, `bracket.stud`, `bracket.round`; everything else was built, so fixing this line is the whole fix for them
+error[E0205] feature `ball` has the same name as a `param` or `let` of the design
+  --> design.weave:41:3
+   |  ball   = sphere(d: ball) at {x: bx, y: by, z: 0}
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0205] feature `neck` has the same name as a `param` or `let` of the design
+  --> design.weave:42:3
+   |  neck   = add cylinder(d: neck, h: -flange_z) at {x: bx, y: by, z: flange_z}
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0329] ball_stud.root: expected a feature or face like `body.top`, got a number
+  --> design.weave:46:25
+   |  root   = fillet edges(neck, flange) 1.5
+   |                        ^^^^
+error[E0205] feature `bolts` has the same name as a `param` or `let` of the design
+  --> design.weave:59:3
+   |  bolts  = cut cylinder(d: 6.4, h: 30) at [for b in bolts: {x: bx - 15, y: b, z: 0}] along +x
+   |  ^^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0205] feature `bolts` has the same name as a `param` or `let` of the design
+  --> design.weave:91:3
+   |  bolts = cut cylinder(d: 6.4, h: 30) at [for b in bolts: {x: bx - 15, y: b, z: 0}] along +x
+   |  ^^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0580] `nut:` names the nut traps the screws go into
+  --> design.weave:95:41
+   |  hardware M6x30 hex bolt x2 at arm.bolts nut: washer: both "arm bolts"
+   |                                          ^^^
+   = fix: e.g. `nut: base.traps`
+warning[W0520] parts `bracket` and `ball_stud` overlap: 628.319 mm³ of both, within x -37..-27, y -47..-37, z -41..-33
+  --> design.weave:40:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `bracket.plate` failing: fix that first, then look at this again
+warning[W0584] ball_stud.shank: the M10 hex nut is placed at `ball_stud.shank` (cylinder d10 h20 at …), which does not look like a hex nut trap
+  --> design.weave:94:1
+   = fix: cut a nut trap with `cut hex(M10 nut) on <face>`
+   = may only come from `ball_stud.root` failing: fix that first, then look at this again
+summarised: the full digest is 14450 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 8 errors, 2 warnings; 2 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0202] tube; fix: choose another name, e.g. `tube_size`; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 120 ms)
+46:  - `load:` a force (`20 N`) or the weight of a mass (`2 kg`, `500 g`), straight down unless `toward: +y`; `at` where it acts: a point `{x, y, z}` or a feature of the part (`hook.tip`: its middle). No load: its own weight only.
+92:- `hexgrid(pitch, d: 80)`: a honeycomb of points within a circle, one in the middle (`w:`, `h:` for a rectangle; `along: y` turns it, `centre: {…}` moves it).
+112:load 1.25 mm on clip.lip toward +x             // pushed that far (a snap arm, a clip opened): the build finds the force and says it
+113:load 30 N on bar.body.side(+z) within x 80..100   // only that stretch of the faces (also after `fixed`, `rests`, `pressure`; `within x 0..40, z 10..20`); a face is held over all of it, so say `within` where only part of it is glued or clamped
+114:load 20 N at hook.tip toward -z              // a force at a point or a face's middle; one place a line
+115:load 5 N at {x: 9, y: 0, z: 4} on pinion toward -x   // at a point of one part, where others are near it (a gear's tooth)
+118:load 60 N on wheel.tyre.side toward +y       // a round side is one face: say which way it pushes
+122:gravity                                      // the made parts' own weight (`gravity toward -y`)
+142:check bearing(strap.holes, load: 300 N, toward: +x) >= 2
+149:Each says which tier answered. FEA runs when the part is not a clean beam, plate or vessel, or the fast answer is within 30% of the limit, and is cached (the next build with the same shape and loads is instant); a check it cannot answer quickly g
+158:loadcase pressed { load 90 N on body.stop.bottom toward +z
+159:                   load 120 N on body.pivot.side toward -z }
+check buckling(post) >= 3
+check fatigue(clip, cycles: 10000) >= 1             // or `cycles:` on the load line
+check creep(shelf, for: 1 year) <= 2 mm             // or `for:` on the load line; `temp: 40 degC`
+check snap_strain(lid.clip) <= 0.02                 // a snap_hook as it passes its catch
+check hinge_strain(box.hinge, angle: 180 deg) <= 0.05
+check pullout(lid.screws) >= 200 N                  // the hardware line's screws or inserts
+check strip_torque(lid.screws) >= 0.5 N*m
+check bearing(strap.holes, load: 300 N, toward: +x) >= 2
+check assembly_safety(arm) >= 2                     // with the parts it is screwed to or lies on
+check spare_material(bracket) <= 0.3                // what carries nothing, and holes that take it away
+```
+
+Shaking by a motor, a fan or a ride (`natural_frequency`, `resonance_gap`, `shake_safety`), strength when hot (`heat_safety`) and arms or TPU that bend far (`flex_force`, `flex_strain`) are in `ploceus-sims`.
+
+Each says which tier answered. FEA runs when the part is not a clean beam, plate or vessel, or the fast answer is within 30% of the limit, and is cached (the next build with the same shape and loads is instant); a check it cannot answer quickly gets a finer run by itself. `fine: true` asks for up to 20 s. Small details too fine to solve (lettering, tiny rounds, screw holes, each under 2% of the part) are left out by the build itself, which says so. To choose them yourself: `check safety_factor(cage, ignore: [heads, label]) >= 2` solves the part as if those lines were not written (also `deflection`, `stress`, `buckling`, `creep`, `fatigue`; not `flex_` or heat checks). No simplified copy of the part is needed. A part held only by `rests` stands: it is solved as long as the loads press it down inside its feet, and the build says when they tip it over. When no solve answers, the check is skipped and says what hand formulas give ("at most 40"): that is not proof, so make the shape easier to mesh (fewer tiny faces, no slivers where shapes nearly line up) or say in your reply that it is not proven. A `rests` wall is as stiff as plastic 10 mm thick. A wall bracket is held by its screws and `rests` on the wall: `fixed` on its whole back would let the wall pull, which no wall does. A failed check carries a fix line.
+

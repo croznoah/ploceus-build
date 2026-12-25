@@ -800,6 +800,9 @@ pub fn read_pose(model: &crate::Model, s: &str) -> Result<Vec<(String, f64)>, St
     for item in s.split(',').map(str::trim).filter(|x| !x.is_empty()) {
         let (k, v) = item.split_once('=').ok_or_else(|| format!("`{item}`: write a joint value as `part=value` (degrees for a hinge, mm for a slide)"))?;
         let (k, v) = (k.trim(), v.trim().trim_end_matches("deg").trim_end_matches("mm").trim());
+        // (`flap[1]` is `flap1`, as everywhere else.)
+        let plain = k.replace(['[', ']'], "");
+        let k = if k.ends_with(']') { plain.as_str() } else { k };
         let j = model.joints.iter().find(|j| j.part == k).ok_or_else(|| {
             let names: Vec<String> = model.joints.iter().map(|j| format!("`{}`", j.part)).collect();
             format!("`{k}` has no joint in an `assembly` block{}", if names.is_empty() { String::new() } else { format!(" (the jointed parts are {})", names.join(", ")) })
@@ -812,6 +815,8 @@ pub fn read_pose(model: &crate::Model, s: &str) -> Result<Vec<(String, f64)>, St
         };
         // (What another part turns goes as far as that does: its own stops, if it has any.)
         let full_turn = j.endless || j.turns() && j.range.1 - j.range.0 >= 360.0 - 1e-9 || j.follows.is_some() && j.stops.is_none();
+        // (An end of the range as it was printed, to three places, is that end.)
+        let x = if full_turn { x } else { let end = x.clamp(j.range.0, j.range.1); if (x - end).abs() < 1e-3 { end } else { x } };
         if !full_turn && (x < j.range.0 - 1e-9 || x > j.range.1 + 1e-9) {
             return Err(format!("`{k}={x}` is outside its range {}..{}{}", trim(j.range.0), trim(j.range.1), j.unit()));
         }

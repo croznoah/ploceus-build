@@ -1,0 +1,78 @@
+pelican_pen_holder: Pelican with a wide-open beak: pens stand in the pouch
+built in 2332 ms, 2 parts, 2 errors, 2 warnings; 5 checks pass, 1 not run; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 pelican.soft, E0641 pelican.flat, W0520 pelican, W0553 (each with its fix under `problems` at the end)
+
+part pelican (PLA, printed): 166.065 x 78.917 x 150 mm (x -79.065..87, y -39.458..39.458, z 0..150), 320,114 mm³, 66 faces, keeps 171.8 ml of water standing after a rinse (75 mm deep), 1 hole or loop through
+  soft    fillet                                            FAILED (see problems)
+  (17 more features built; --detail pelican lists them)
+
+part pens (reference, PLA): 63.207 x 40 x 148.2 mm (x -2.837..60.37, y -20..20, z 2.696..150.896), 66,963 mm³, 9 faces, 3 SEPARATE SOLIDS (not joined)
+  (3 features built; --detail pens lists them)
+
+checks
+  pass  single_solid(pelican)  [C0101]
+  pass  min_wall(pelican) >= 2  (min_wall(pelican) is 2.329 mm, across `tail.side` near (-74.5, -9.6, 45))  [C0201]
+  pass  height(pelican) <= 156  (height(pelican) is 150 mm)  [C0206]
+  pass  volume(pelican.inside) >= 100 ml  (volume(pelican.inside) is 182276 mm³ (182.3 ml))  [C0203]
+  pass  tip_angle(pelican, with: pens) >= 12 deg  (tip_angle(pelican, with: pens) is 30.9 deg)  [C0210]
+  skip  safety_factor(pelican) >= 3  (the line `fixed pelican.flat` of case main could not be read, so nothing is solved without it: see `problems`)  [C0303]
+  look  looks("side: round body, S neck, small head, long hooked upper beak thrown up, long lower beak with a deep pouch; front: pouch between two webbed feet")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+note[N0112] outline: `pelican` front fills 71% of its hull, 1.11 wide per tall, 4 notches (top-right 22% of the hull, 47% deep; top-left 2% of the hull, 18% … [more: --detail N0112]
+note[N0202] bill of materials: make pelican (396.9 g PLA, 320.1 cm³); not made here (reference) pens
+note[N0604] print: `pelican` lies on its -z side (`print: -z`): 166.1 x 78.9 x 150 mm, 6121.3 mm² on the bed; needs support under 9 faces (1143.5 mm²): … [more: --detail N0604]
+note[N0602] material: `pelican` PLA 396.9 g solid, about 141.3 g printed, 47.37 m of filament (printed with 3 walls, 4 top and bottom layers and 15% infill, … [more: --detail N0602]
+note[N0702] water: `pelican` fills with up to 171.75 ml in 14 basin(s), 171.75 ml stays after draining: basin 1 on `pelican.wing_r.side`: 0 ml, 0.4 mm deep, … [more: --detail N0702]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA (as the parts say) (bed assumed); walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 0 supports; the loads add up to 15 N toward -x
+    force 15 N over pelican.bill.side (3,054.5 mm², 1 face) toward -x on `pelican`
+  case lean: 1 load, 0 supports; the loads add up to 20 N toward -z
+    force 20 N over pelican.gape (995.7 mm², 2 faces) toward -z on `pelican`
+
+problems
+error[E0520] pelican.soft: a fillet of 1.5 mm does not fit on the edge between bill.top and bill.side: no ball fits at (12.00, 5.50, 150.00)
+  --> design.weave:30:3
+   |  soft   = fillet bill.top.edges 1.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet
+   = kernel: fillet, blend-trace; size 1.5
+error[E0641] `pelican.flat`: `pelican.flat` has no faces left in the finished part (a later feature removed them)
+  --> design.weave:41:7
+   |  fixed pelican.flat
+   |        ^^^^^^^^^^^^
+   = fix: name a face that is still there (the digest lists each feature)
+   = may only come from `pelican.soft` failing: fix that first, then look at this again
+warning[W0520] parts `pelican` and `pens` overlap: 302.338 mm³ of both, within x 0.364..37.773, y -20..20, z 2.696..83.387
+  --> design.weave:34:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `pelican.soft` failing: fix that first, then look at this again
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:51:7
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+summarised: the full digest is 9239 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 2 warnings; 5 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0520] pelican.soft; fix: use a smaller fillet; all of them, with fixes, under `problems` above
+pelican_pen_holder: Pelican with a wide-open beak: pens stand in the pouch
+built in 1841 ms, 2 parts, 2 errors, 2 warnings; 5 checks pass, 1 not run; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0520] pelican.soft: a fillet of 1.5 mm does not fit on the edge between bill.top and bill.side: no ball fits at (12.00, 5.50, 150.00)
+  --> design.weave:30:3
+   |  soft   = fillet bill.top.edges 1.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet
+   = kernel: fillet, blend-trace; size 1.5
+error[E0641] `pelican.flat`: `pelican.flat` has no faces left in the finished part (a later feature removed them)
+  --> design.weave:41:7
+   |  fixed pelican.flat
+   |        ^^^^^^^^^^^^
+   = fix: name a face that is still there (the digest lists each feature)
+   = may only come from `pelican.soft` failing: fix that first, then look at this again
+warning[W0520] parts `pelican` and `pens` overlap: 302.338 mm³ of both, within x 0.364..37.773, y -20..20, z 2.696..83.387
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+Form (advisory) pelican: 320.1 cm³ solid, 16.3% of axis-aligned box, volume centroid 26% up, largest planar face 6127 mm². Approx. silhouette fill front/right/top 49/61/67%. Outline (the silhouette's shape): front fills 71% of its hull, 1.11 wide per tall, 4 notches (top-right 22% of the hull, 48% deep; top-left 2% of the hull, 21% deep; bottom-right 2% of the hull, 30% deep; left 2% of the hull, 20% deep), 1 hole; right fills 88% of its hull, 0.53 wide per tall, 6 notches (top-left 3% of the hull, 20% deep; top-right 3% of the hull, 20% deep; bottom-left 2% of the hull, 12% deep; bottom-right 2% of the hull, 12% deep; …), 0 holes; top fills 86% of its hull, 2.11 wide per tall, 4 notches (bottom 4% of the hull, 19% deep; top 4% of the hull, 19% deep; top-right 3% of the hull, 28% deep; bottom-right 3% of the hull, 26% deep), 0 holes.
+wrote a.png (4 views, drawn on the CPU in 163 ms)
+Form (advisory) pelican: 320.1 cm³ solid, 16.3% of axis-aligned box, volume centroid 26% up, largest planar face 6127 mm². Approx. silhouette fill front/right/top 49/61/67%. Outline (the silhouette's shape): front fills 71% of its hull, 1.11 wide per tall, 4 notches (top-right 22% of the hull, 48% deep; top-left 2% of the hull, 21% deep; bottom-right 2% of the hull, 30% deep; left 2% of the hull, 20% deep), 1 hole; right fills 88% of its hull, 0.53 wide per tall, 6 notches (top-left 3% of the hull, 20% deep; top-right 3% of the hull, 20% deep; bottom-left 2% of the hull, 12% deep; bottom-right 2% of the hull, 12% deep; …), 0 holes; top fills 86% of its hull, 2.11 wide per tall, 4 notches (bottom 4% of the hull, 19% deep; top 4% of the hull, 19% deep; top-right 3% of the hull, 28% deep; bottom-right 3% of the hull, 26% deep), 0 holes.
+wrote c.png (1 view, drawn on the CPU in 357 ms)
+Form (advisory) pelican: 320.1 cm³ solid, 16.3% of axis-aligned box, volume centroid 26% up, largest planar face 6127 mm². Approx. silhouette fill front/right/top 49/61/67%. Outline (the silhouette's shape): front fills 71% of its hull, 1.11 wide per tall, 4 notches (top-right 22% of the hull, 48% deep; top-left 2% of the hull, 21% deep; bottom-right 2% of the hull, 30% deep; left 2% of the hull, 20% deep), 1 hole; right fills 88% of its hull, 0.53 wide per tall, 6 notches (top-left 3% of the hull, 20% deep; top-right 3% of the hull, 20% deep; bottom-left 2% of the hull, 12% deep; bottom-right 2% of the hull, 12% deep; …), 0 holes; top fills 86% of its hull, 2.11 wide per tall, 4 notches (bottom 4% of the hull, 19% deep; top 4% of the hull, 19% deep; top-right 3% of the hull, 28% deep; bottom-right 3% of the hull, 26% deep), 0 holes.
+wrote b.png (1 view, drawn on the CPU in 265 ms)

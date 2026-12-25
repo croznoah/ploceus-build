@@ -86,18 +86,31 @@ pub(super) fn check(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     let frames: Vec<Vec<Frame>> = cx.ev.parts.iter().map(|p| looks.iter().map(|(_, v)| super::poses::pose_of(cx, &p.name, v)).collect()).collect();
     let soft: Vec<&str> = cx.file.iter().flat_map(|f| &f.items).filter(|i| crate::accept::is_soft(i)).filter_map(|i| if let Item::Part(p) = i { Some(p.name.name.as_str()) } else { None }).collect();
     let tier = format!("[tier: every pair of parts, exactly, at {} poses along the way]", looks.len());
-    let Some(hit) = crate::motion::first_hit(cx.ev, &soft, &frames) else {
+    let hits = crate::motion::first_hits(cx.ev, &soft, &frames);
+    let Some(hit) = hits.first() else {
         let whole: Vec<String> = ends.iter().filter(|(p, lo, hi)| of(p).is_some_and(|j| *lo <= j.range.0 + 0.01 && *hi >= j.range.1 - 0.01)).map(|e| format!("`{}`", e.0)).collect();
         let over = if whole.is_empty() { String::new() } else { format!("{WHOLE_RANGE}{}", whole.join(", ")) };
         return Ok(Answer::Verdict(true, format!("nothing runs into anything: {}{over} {tier}", said.join(", then "))));
     };
-    let (step, at) = &looks[hit.look];
-    let named = written(steps[step.max(&1) - 1]);
-    let there: Vec<String> = at.iter().filter(|(p, _)| named.contains(p)).map(|(p, x)| format!("`{p}` at {}{}", trim(r1(*x)), of(p).map_or("", |j| j.unit()))).collect();
+    let there = |h: &crate::motion::Hit| {
+        let (step, at) = &looks[h.look];
+        let named = written(steps[step.max(&1) - 1]);
+        at.iter().filter(|(p, _)| named.contains(p)).map(|(p, x)| format!("`{p}` at {}{}", trim(r1(*x)), of(p).map_or("", |j| j.unit()))).collect::<Vec<_>>().join(" and ")
+    };
+    let step = &looks[hit.look].0;
+    // (What else is in the way in the steps after it, so that they are all put right at once.)
+    let mut also = Vec::new();
+    for h in &hits {
+        let k = looks[h.look].0;
+        if k != *step && !also.iter().any(|a: &(usize, String)| a.0 == k) && also.len() < 4 {
+            also.push((k, format!("step {k} (`{}` into `{}`, {})", h.a, h.b, there(h))));
+        }
+    }
+    let also = if also.is_empty() { String::new() } else { format!("; other parts meet in {}", also.into_iter().map(|a| a.1).collect::<Vec<_>>().join(", ")) };
     let before = if *step > 1 { format!("; the {} before it {} free", if *step == 2 { "step".to_string() } else { format!("{} steps", step - 1) }, if *step == 2 { "is" } else { "are" }) } else { String::new() };
     Ok(Answer::Verdict(
         false,
-        format!("in step {step} ({}) `{}` runs into `{}` with {} ({} mm³ there): {}{before}. Move something else out of the way first (a step before it), or make room there {tier}", said[step.max(&1) - 1], hit.a, hit.b, there.join(" and "), trim((hit.volume * 100.0).round() / 100.0), hit.at),
+        format!("in step {step} ({}) `{}` runs into `{}` with {} ({} mm³ there): {}{before}{also}. Move something else out of the way first (a step before it), or make room there {tier}", said[step.max(&1) - 1], hit.a, hit.b, there(hit), trim((hit.volume * 100.0).round() / 100.0), hit.at),
     ))
 }
 
@@ -105,7 +118,7 @@ pub(super) fn check(cx: &Cx, args: &[Arg]) -> Res<Answer> {
 fn written(e: &ploceus_lang::ast::Expr) -> Vec<String> {
     use ploceus_lang::ast::ExprKind;
     match &e.kind {
-        ExprKind::Str(s) => s.split(',').filter_map(|x| x.split_once('=')).map(|x| x.0.trim().to_string()).collect(),
+        ExprKind::Str(s) => s.split(',').filter_map(|x| x.split_once('=')).map(|x| x.0.trim().replace(['[', ']'], "")).collect(),
         ExprKind::Record(f) => f.iter().map(|(k, _)| k.name.clone()).collect(),
         _ => Vec::new(),
     }

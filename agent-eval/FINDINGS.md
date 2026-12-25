@@ -1243,3 +1243,30 @@ Open: strength of a vented enclosure without simplifying it by hand; thin folded
 thread depth; the grip of a set screw; W0640 for a part that only `rests`; "falls over" said of a part screwed into another; a bolt that stands out of a face marked `rests`; `print: if …`;
 end grain pulls a screw out sooner than side grain; on a busy computer a strength solve that runs short of time settles for a coarser mesh and gives another
 figure (the scissor jack's lower arm: 7.4 for 6.16), where it should give none; and the open points of r20 but the first.
+
+## Agent round r22 (agent-r22, Opus 5.6 medium, 2026-12-25): 14/14 pass; two strength checks that passed on half an answer
+
+14/14 passed and judged good by eye: mean 292 s, median 322 s, $15.62. Failed builds 22 of 102 (22%) and 5 that ran out of time, seven of 14 first builds clean.
+
+Fixed, the wrong answers first:
+- **`safety_factor` passed at 7.8 where the solve said 1.69.** The check is answered by hand formulas when they are far from the limit; a deflection check on the same part had run FEA,
+  which found the layers pulled apart at the foot. One part and case has one answer now: FEA's, once it ran, also for checks written before the one that ran it.
+- **`assembly_safety` passed at 22.8 for bolts that gripped nothing.** Three faults: `tight:` with no screw to pull on was only remarked on; a load on a part that comes off counted as
+  carried; and the contact solve stopped at the round in which a part came off, with the others still changing sides (joints "pressed with 8032 N" under 30 N, 980,847 N in another).
+  A part that comes off is let go and the rest is solved to the end; what does not settle gives no figure. A loaded part that touches nothing held is loose however little it drifts.
+- **A bolt through two parts with no nut** was a note among many (four of 14 designs). W0730 with the line that puts the nut there. Not where a nut line of its own names the same parts.
+- **A pin in a chamfered bore pressed where it only comes near.** Gaps between round faces are measured on the true surfaces, not the facets; at a chamfer that went square to the cone,
+  past its edge and 0.11 mm into the pin. A pipe clamp of r16 read 0.56 for 8 when its facets fell differently; the rods of a shelf (r15) "pressed with 589 N" in a loose bore, where it is 5.
+- **`assembly_order` failed a design it had not finished searching**, with three quarters of its time left: each part had a fixed share. Parts cut short are looked at again for longer.
+- **A joined solve with a bent rod in it** (a U-bolt) did not mesh when solved coarsely: its facets were taken too wide. When a part cannot be meshed the message names it, and says how to leave it out.
+- `flap=max` in a `sequence` was refused for the sixth decimal of its range. It takes `leg[1]`, and tells what meets in each later step.
+- `(h + 4) mm`, `fillet (leg) mm`, `(80 - drop) degC`: a unit after a bracket is taken everywhere; the fix that was offered for a temperature did not work.
+- Messages: a bare `nut` offers `nut: hex` and `nut: lock`; W0685 said "1 mm past, and should stand 1 mm out" (rounded); W0740 offered `weld_safety`, which does not clear it; a blend that
+  needs "too many cross-sections" said to make it smaller; the opening of a catalogue part with screw holes says they are not in it; the tab of a potentiometer.
+- Catalogue: a butt hinge in two leaves. Hand-drawn in r21 and r22, asked for since r19.
+- Guides: a bought hinge that turns; what turns and slides, as two joints; which way an outline lies on a level path.
+
+Open: a peak at the edge of a `fixed` face on a bolt is not discounted; W0731 for a slot meant to break into a bolt's way; the angle at which a motion check says two parts meet is a step
+of the check, up to 6 degrees late over a long range; a part that turns 45 degrees and is then pulled is not found by `assembles`; a ball joint with a range each way; a spring between two
+parts; a check that a sequence is blocked; the play of a toleranced shaft at both ends; no picture when a build stops at an error; a weight worked out from params (`weighs (6 * m) kg`);
+and the open points of r21.

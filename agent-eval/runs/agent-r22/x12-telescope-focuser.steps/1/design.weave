@@ -1,0 +1,192 @@
+design crayford "Crayford focuser, 1.25 inch eyepiece, for a 114 mm Newtonian"
+
+// ---- sizes to set ----
+param tube_od  = 140 in 110..180   // OUTSIDE of the telescope tube (a 114 mm mirror usually sits in a 135..145 mm tube)
+param tube_wall = 1 in 0.5..4
+param travel   = 30 in 15..30
+param ep_bore  = 32.0 in 31.8..32.3   // 1.25 inch = 31.75 barrel
+param spring_l = 14.2 in 12.3..21  // length each spring is screwed down to
+param mu       = 0.2 in 0.05..0.8  // friction, steel on PETG, dry
+param lock_n   = 60 in 20..150     // push of the finger-tight lock screw, N
+
+// ---- how much it holds ----
+let spring_k = 4.116                          // N/mm, spring 1 x 7.3 x 21.5, stainless
+let spring_n = spring_k * (21.5 - spring_l)   // N each
+let grip_n   = 2 * spring_n                   // shaft on drawtube
+
+// ---- layout: optical axis = z, telescope axis = y, shaft side = -y ----
+let R   = tube_od / 2
+let z1  = 14            // lower and upper bearings
+let z2  = 50
+let zs  = 32            // shaft
+let top = 59
+let bw  = 32            // half width of the body
+let tr  = 20            // drawtube radius
+let fl  = 19            // its three flats, from the axis
+let sr  = 3             // shaft radius
+let ys  = -(fl + sr)
+let bc  = fl + 6.5      // 624 bearing centre from the axis
+let q   = sqrt(0.5)
+let low = -19           // drawtube's lower end, racked in
+let ledge = zs - sqrt(sr*sr - (sr - 1)*(sr - 1)) - travel - 0.1   // the shaft flat ends here: the outward stop
+let col = 16            // collar height
+let sx  = 23            // spring screws: one below the shaft, one above, so their push is centred on it
+let sz  = 7.5
+let zl  = 51.5          // lock screw
+let by  = 46            // flange bolts
+let bx  = 12
+let seat = (R + 5.5) / sqrt(bx*bx + R*R)   // flange bolt heads, 5.5 above the telescope tube
+let ep_cg = 20          // eyepiece's centre of gravity above the collar
+let hold_kg = mu * grip_n / 9.81
+let hold_locked_kg = mu * (grip_n + lock_n) / 9.81
+let tilt_kg = grip_n * (zs - z1) / (top + col + travel + ep_cg - z1) / 9.81
+let mm_deg = sr * 3.14159265 / 180   // travel per degree of the knob
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+part scope reference material steel {
+  tube = tube(od: tube_od, id: tube_od - 2*tube_wall, h: 200) at {x: 0, y: -100, z: -R} along +y
+  port = cut cylinder(d: 44, h: R) at {x: 0, y: 0, z: -R + 10}
+  for i, s in [-1, 1] {
+    bolt[i] = cut hole(d: 4.5, depth: 14) at [{x: s*bx*seat, y: -by, z: -R + R*seat}, {x: s*bx*seat, y: by, z: -R + R*seat}] along [-s*bx, 0, -R]
+  }
+}
+
+part body material PETG print: +x color "#2b2f36" {
+  block  = box(2*bw, 66, h: top + 14) at {x: 0, y: -1, z: -14}
+  corner = chamfer edges([block.side(+x), block.side(-x)], [block.side(+y), block.side(-y)]) 4
+  soft   = chamfer block.top.edges 1
+  flange = add polygon([-bw, -46], [-bw + 8, -54], [bw - 8, -54], [bw, -46], [bw, 46], [bw - 8, 54], [-bw + 8, 54], [-bw, 46], h: 21) at {x: 0, y: 0, z: -14}
+  saddle = cut cylinder(d: tube_od, h: 140) at {x: 0, y: -70, z: -R} along +y
+  bore   = cut cylinder(d: 2*tr + 1.4, h: top + 30) at {x: 0, y: 0, z: -20}
+  // channel for the pusher, right across the front
+  channel = cut box(x: 2*bw + 2, y: 20, z: 26.4) at {x: 0, y: -28.4, z: zs - 13.2}
+  window  = cut box(x: 23, y: 8, z: 26.4) at {x: 0, y: -15, z: zs - 13.2}
+  // bearings: a slot open to the bore, raised rings beside the inner race, an M4 screw as axle
+  for i, s in [-1, 1] {
+    slot[i]  = cut box(6.4, 14.6, h: 19) at [for z in [z1, z2]: {x: s*14*q, y: 14*q, z: z}] along [s, 1, 0]
+    ring_a[i] = add cylinder(d: 6.4, h: 1.6) at [for z in [z1, z2]: {x: s*(bc - 2.6)*q, y: (bc + 2.6)*q, z: z}] along [-s, 1, 0]
+    ring_b[i] = add cylinder(d: 6.4, h: 1.6) at [for z in [z1, z2]: {x: s*(bc + 2.6)*q, y: (bc - 2.6)*q, z: z}] along [s, -1, 0]
+    axle[i]  = cut hole(d: 4.2, depth: 10) at [for z in [z1, z2]: {x: s*(bc + 7)*q, y: (bc - 7)*q, z: z}] along [-s, 1, 0]
+    thread[i] = cut hole(M4 tap, depth: 11.5) at [for z in [z1, z2]: {x: s*(bc - 2.6)*q, y: (bc + 2.6)*q, z: z}] along [-s, 1, 0]
+    head[i]  = cut cylinder(d: 7.8, h: 40) at [for z in [z1, z2]: {x: s*(bc + 7)*q, y: (bc - 7)*q, z: z}] along [s, -1, 0]
+    bolt[i]  = cut hole(d: 4.5, depth: 20) at [for y in [-by, by]: {x: s*bx*seat, y: y, z: -R + R*seat}] along [-s*bx, 0, -R]
+    face[i]  = cut cylinder(d: 9.6, h: 8) at [for y in [-by, by]: {x: s*bx*seat, y: y, z: -R + R*seat}] along [s*bx, 0, R]
+  }
+  spring_ins = cut hole(M4x8.1 heat set insert) at [for s in [-1, 1]: {x: s*sx, y: -18.4, z: zs + s*sz}] along +y
+  spring_run = cut hole(d: 4.4, depth: 10) at [for s in [-1, 1]: {x: s*sx, y: -18.4, z: zs + s*sz}] along +y
+  lock_ins = cut hole(M4x8.1 heat set insert) on block.side(-y) at {x: 0, z: zl}
+  lock_run = cut hole(d: 4.4, depth: 18) on block.side(-y) at {x: 0, z: zl}
+}
+
+for i, s in [-1, 1] {
+  for j, z in [z1, z2] {
+    part bearing[2*(i - 1) + j] reference material steel {
+      race = std.ball_bearing("624") at {x: s*(bc + 2.5)*q, y: (bc - 2.5)*q, z: z} along [-s, 1, 0]
+    }
+  }
+}
+
+part drawtube material PETG print: flipped color "#8d97a5" {
+  tube   = cylinder(d: 2*tr, h: top + col - low) at {x: 0, y: 0, z: low}
+  flat_s = cut box(x: 30, y: 10, z: top - ledge) at {x: 0, y: -(fl + 5), z: ledge}      // the shaft rolls here
+  for i, s in [-1, 1] {   // the bearings roll here
+    flat_b[i] = cut box(30, top - low, h: 5) at {x: s*fl*q, y: fl*q, z: (top + low)/2} along [s, 1, 0]
+  }
+  collar = add cylinder(d: 50, h: col) at {x: 0, y: 0, z: top}
+  bore   = cut cylinder(d: ep_bore, h: 200) at {x: 0, y: 0, z: -60}
+  lead   = chamfer edges(collar.top, bore) 0.6
+  rim    = chamfer edges(collar.top, collar.side) 1
+  ep_ins = cut hole(M3x5.7 heat set insert) at {x: 25, y: 0, z: top + 9} along -x
+  ep_run = cut hole(d: 3.4, depth: 12) at {x: 25, y: 0, z: top + 9} along -x
+}
+
+part shaft material steel {
+  rod = cylinder(d: 2*sr, h: 100) at {x: -50, y: ys, z: zs} along +x
+}
+
+part pusher material PETG color "#d9822b" {
+  block = box(x: 2*bw, y: 13.4, z: 26) at {x: 0, y: -27.3, z: zs - 13}
+  bore  = cut cylinder(d: 2*sr + 0.15, h: 70) at {x: -35, y: ys, z: zs} along +x
+  corner = chamfer edges([block.side(+x), block.side(-x)], block.side(-y)) 4
+  spring_seat = cut hole(d: 7.8, depth: 8) on block.side(-y) at [for s in [-1, 1]: {x: s*sx, z: zs + s*sz}]
+  screw_hole = cut hole(d: 4.6) on block.side(-y) at [for s in [-1, 1]: {x: s*sx, z: zs + s*sz}] through
+}
+
+for i, s in [-1, 1] {
+  part spring[i] reference material steel { coil = tube(od: 7.3, id: 5.3, h: spring_l) at {x: s*sx, y: -26, z: zs + s*sz} along -y }
+  part washer[i] reference material steel { ring = std.washer("M4") at {x: s*sx, y: -26 - spring_l, z: zs + s*sz} along -y }
+  part preload[i] reference material steel { screw = std.socket_head_screw("M4", l: 30) at {x: s*sx, y: -26.8 - spring_l, z: zs + s*sz} along -y }
+  part knob[i] material PETG print: grip.top color "#d9822b" {
+    hub  = cylinder(d: 22, h: 9) at {x: s*(bw + 0.6), y: ys, z: zs} along [s, 0, 0]
+    grip = add cylinder(d: 32, h: 13) at {x: s*(bw + 9.6), y: ys, z: zs} along [s, 0, 0]
+    edge = chamfer grip.top.edges 1.2
+    bore = cut hole(d: 2*sr + 0.1, depth: 17.8) at {x: s*(bw + 0.6), y: ys, z: zs} along [s, 0, 0]
+    ins  = cut hole(M3x5.7 heat set insert) at {x: s*(bw + 5), y: ys, z: zs + 11} along -z
+    run  = cut hole(d: 3.4, depth: 10) at {x: s*(bw + 5), y: ys, z: zs + 11} along -z
+    flute = cut cylinder(d: 4, h: 14) at [for k in 0..15: {x: s*(bw + 9.5), y: ys + 17*cos(22.5*k), z: zs + 17*sin(22.5*k)}] along [s, 0, 0]
+  }
+}
+
+part lock_pad material nylon made: machined { plug = cylinder(d: 4, h: 4) at {x: 0, y: -fl, z: zl} along -y }
+part lock_screw reference material steel { screw = std.thumb_screw("M4", l: 16) at {x: 0, y: -fl - 20, z: zl} along -y }
+part ep_screw reference material steel { screw = std.thumb_screw("M3", l: 10) at {x: 26.9, y: 0, z: top + 9} along +x }
+part eyepiece reference {
+  barrel = cylinder(d: 31.75, h: 28) at {x: 0, y: 0, z: top + col - 28}
+  head   = add cylinder(d: 40, h: 40) at {x: 0, y: 0, z: top + col}
+}
+
+assembly {
+  shaft hinge +x at {y: ys, z: zs} range [0, travel / mm_deg] "focus"
+  for i in 1..2 { knob[i] with shaft }
+  drawtube slide +z range [0, travel] follows shaft ratio mm_deg
+  eyepiece with drawtube
+  ep_screw with drawtube
+}
+
+hardware 1x7.3x21.5 stainless spring x2 "between pusher and preload screws"
+hardware M4x30 socket x2 "preload screws"
+hardware M4 washer x2 "under the preload screw heads"
+hardware 624 ball bearing x4 "drawtube rollers"
+for i in 1..2 {
+  hardware M4x20 socket x2 at body.axle[i] "bearing axles"
+  hardware M4x16 socket x2 at body.bolt[i] nut: lock washer: nut "to the telescope tube"
+  hardware M3x5.7 heat set insert x1 at knob[i].ins
+}
+hardware M3x6 set screw x2 "knobs to shaft"
+hardware M4x8.1 heat set insert x2 at body.spring_ins
+hardware M4x8.1 heat set insert x1 at body.lock_ins
+hardware M3x5.7 heat set insert x1 at drawtube.ep_ins
+hardware M4x16 thumb screw x1 "drawtube lock"
+hardware M3x10 thumb screw x1 "eyepiece"
+
+// someone knocks the eyepiece or leans on the focuser; the springs press the shaft into its block
+fixed body.bolt[1], body.bolt[2]
+fixed pusher.spring_seat
+loadcase knock { load 50 N on body.block.top toward -y }
+loadcase side  { load 50 N on body.block.top toward +x }
+loadcase press { load (grip_n) N on pusher.bore toward -y }
+check safety_factor(body, ignore: [ring_a, ring_b, axle, thread, head, face, soft, spring_ins, spring_run, lock_ins, lock_run]) >= 3
+check safety_factor(pusher) >= 3
+
+check hold_kg >= 1
+check hold_locked_kg >= 2
+check tilt_kg >= 0.7
+check spring_n <= 38
+check single_solid(body, drawtube, pusher)
+check min_wall(body) >= 1   // the spacer rings beside the bearings; walls are 1.6 or more
+check min_wall(drawtube) >= 1.6
+check mass(drawtube) <= 90 g
+check fits_bed(body, drawtube, bed: size(220, 220, 250))
+for i in 1..4 { check assembles(bearing[i], body) }
+check assembles(pusher, body)
+check assembles(drawtube, body)
+
+variant tube_114 { tube_od: 114 }   // if 114 mm is the tube itself, not the mirror
+
+accept W0750 body "printed on its side with support in the bore and slots, which are open to reach in"
+accept W0751 body "same support"
+accept W0752 body "same support"
+accept W0753 body "same support; the drawtube has 0.7 mm of room there and rides on the bearings"
+accept W0755 body "0.2 mm first-layer flare on the bed side: scrape it off with a blade"
+accept W0584 body.bolt[1] "washer on the curved inside of the tube: 0.15 mm gap that the thin wall takes up"

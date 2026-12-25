@@ -1,0 +1,196 @@
+design camp_table "Folding camping table, 600 x 400: two plywood leg frames fold in under the top, one over the other"
+
+param sheet = 12 mm in 9..15      // plywood: measure yours
+param tall  = 480 in 420..485     // floor to table top
+param inset = 30 in 20..40        // legs in from the ends of the top
+param phi   = 38 in 35..38        // brace angle from level, degrees
+
+let len = 600
+let dep = 400
+let fw  = 380                     // leg frame width
+let stile = 65
+let U   = tall - sheet            // underside of the top
+
+// butt hinge 60x60 (GN 136): 2 mm leaves, 10 mm knuckle, holes 18 from the pin and 36 apart
+let lt = 2
+let hp = 5                        // mounting face to the pin's middle
+let reach = 30
+let hh = 18
+
+let xi   = len/2 - inset - sheet  // inner face of a leg frame
+let lx   = xi - hp                // leg hinge pin
+let q    = (hp + 35*tan(phi))/(1 - tan(phi))   // under the top (or packer) down to the brace's lower pin
+let rail = q + 32                 // depth of a frame's top rail
+let run  = q + 35                 // leg pin to brace pin, level
+let px   = lx - run               // brace's upper pin
+let L    = sqrt(pow(run, 2) + pow(q - hp, 2))   // brace, pin to pin
+let fold = 180 - phi
+let cs = cos(phi)
+let sn = sin(phi)
+let ly = [-145, 145]              // leg hinges
+let bw = 90                       // brace width
+let ys = [-60, 60]                // the two braces fold side by side
+let yy = [-hh, hh]
+
+// a leaf in the xz plane: pin [x, z], u along the leaf, n from the pin to the wood
+let leaf(x, z, ux, uz, nx, nz) = polygon(
+  [x + 5.4*ux + 3*nx, z + 5.4*uz + 3*nz], [x + reach*ux + 3*nx, z + reach*uz + 3*nz],
+  [x + reach*ux + 5*nx, z + reach*uz + 5*nz], [x + 5.4*ux + 5*nx, z + 5.4*uz + 5*nz], h: 60)
+let tab(x, z, ux, uz, nx, nz, l) = polygon(
+  [x + 3.4*nx, z + 3.4*nz], [x + 6*ux + 3.4*nx, z + 6*uz + 3.4*nz],
+  [x + 6*ux + 5*nx, z + 6*uz + 5*nz], [x + 5*nx, z + 5*nz], h: l)
+
+part top material plywood made: machined grain: x color "#d9b37c" {
+  board = rounded_box(len, dep, h: sheet, r: 25) at {x: 0, y: 0, z: U}
+  leg_bolts   = cut hole(d: 5.3, csk: 10) on board.top at [for y in ly, v in yy: {x: -lx + hh, y: y + v}] through
+  brace_bolts = cut hole(d: 5.3, csk: 10) on board.top at [for v in yy: {x: -px + hh, y: ys[1] + v}] through
+  pack_bolts  = cut hole(d: 5.3, csk: 10) on board.top at [for y in [-175, -85, 85, 175]: {x: lx - 6, y: y}] through
+  pad_bolts   = cut hole(d: 5.3, csk: 10) on board.top at [for y in [-36, 36]: {x: px - hh, y: ys[2] + y}] through
+  soft = fillet board.top.edges 2
+}
+// Frame 2 hangs one sheet lower, so that it folds under frame 1
+part packer material plywood made: machined grain: y color "#c79a5e" {
+  body = box(54, fw, h: sheet) at {x: xi + sheet + 2 - 27, y: 0, z: U - sheet}
+  up   = cut hole(d: 5.3, cbore: 12, cbore_depth: 5) on body.bottom at [for y in [-175, -85, 85, 175]: {x: lx - 6, y: y}] through
+  hb   = cut hole(d: 5.3, cbore: 12, cbore_depth: 5) on body.top at [for y in ly, v in yy: {x: lx - hh, y: y + v}] through
+}
+part pad material plywood made: machined grain: y color "#c79a5e" {
+  body = box(56, bw, h: sheet) at {x: px - 14, y: ys[2], z: U - sheet}
+  up   = cut hole(d: 5.3, cbore: 12, cbore_depth: 5) on body.bottom at [for y in [-36, 36]: {x: px - hh, y: ys[2] + y}] through
+  hb   = cut hole(d: 5.3, cbore: 12, cbore_depth: 5) on body.top at [for v in yy: {x: px - hh, y: ys[2] + v}] through
+}
+
+for i, s in [-1, 1] {
+  let u = U - (i - 1)*sheet
+  let Y = ys[i]
+  let qz = u - q
+  part leg[i] material plywood made: machined grain: z color "#d9b37c" {
+    body  = box(sheet, fw, h: u) at {x: s*(xi + sheet/2), y: 0, z: 0}
+    open  = cut rounded_box(fw - 2*stile, 2*(u - rail), depth: sheet, r: 40) on body.side(if s < 0 then -x else +x) at {y: 0, z: 0} through
+    grip  = cut rounded_box(90, 56, depth: sheet, r: 15) on body.side(if s < 0 then -x else +x) at {y: -Y, z: u - 105} through   // hand hole; in frame 1 the knuckles of brace 2 fold into it
+    hb    = cut hole(d: 5.3, cbore: 12, cbore_depth: 5) on body.side(if s < 0 then -x else +x) at [for y in ly, v in yy: {y: y + v, z: u - hp - hh}] through
+    studs = cut hole(d: 5.3, csk: 10) on body.side(if s < 0 then -x else +x) at [for v in yy: {y: Y + v, z: qz - hh}] through
+    feet  = chamfer body.bottom.edges 1.5
+  }
+  // trapezoid board: both ends sawn at 45 degrees
+  part brace[i] material plywood made: machined grain: x color "#e8a24a" {
+    body = polygon(
+      [s*(px + 4*cs + 5*sn), u - hp - 4*sn + 5*cs], [s*(px + (L - 4)*cs + 5*sn), u - hp - (L - 4)*sn + 5*cs],
+      [s*(px + (L - 16)*cs + 17*sn), u - hp - (L - 16)*sn + 17*cs], [s*(px + 16*cs + 17*sn), u - hp - 16*sn + 17*cs],
+      h: bw) at {x: 0, y: Y + bw/2, z: 0} along -y
+    hb = cut hole(d: 5.3, depth: 30) at [for a1 in [hh, L - hh], v in yy: {x: s*(px + a1*cs), y: Y + v, z: u - hp - a1*sn}] along [s*sn, 0, cs]
+    nuts = cut cylinder(d: 11, h: 20) at [for a1 in [hh, L - hh], v in yy: {x: s*(px + a1*cs + 12*sn), y: Y + v, z: u - hp - a1*sn + 12*cs}] along [s*sn, 0, cs]
+  }
+  // ---- hinges, leaf by leaf (bought) ----
+  part fixed_leaf[i] reference material steel {
+    a = leaf(s*lx, u - hp, -s, 0, 0, 1) at {x: 0, y: ly[1] + 30, z: 0} along -y
+    b = add leaf(s*lx, u - hp, -s, 0, 0, 1) at {x: 0, y: ly[2] + 30, z: 0} along -y
+    c = add leaf(s*px, u - hp, -s, 0, 0, 1) at {x: 0, y: Y + 30, z: 0} along -y
+    ta = add tab(s*lx, u - hp, -s, 0, 0, 1, 20) at [for y in ly: {x: 0, y: y + 10, z: 0}] along -y
+    tc = add tab(s*px, u - hp, -s, 0, 0, 1, 20) at {x: 0, y: Y + 10, z: 0} along -y
+    ka = add cylinder(d: 10, h: 20) at [for y in ly: {x: s*lx, y: y - 10, z: u - hp}] along +y
+    kc = add cylinder(d: 10, h: 20) at {x: s*px, y: Y - 10, z: u - hp} along +y
+    pa = add cylinder(d: 5.8, h: 60) at [for y in ly: {x: s*lx, y: y - 30, z: u - hp}] along +y
+    pc = add cylinder(d: 5.8, h: 60) at {x: s*px, y: Y - 30, z: u - hp} along +y
+    h1 = cut hole(d: 5.2, csk: if i == 1 then 5.3 else 8.6, depth: 5) at [for y in ly, v in yy: {x: s*(lx - hh), y: y + v, z: u - 2}] along +z
+    h2 = cut hole(d: 5.2, csk: if i == 1 then 5.3 else 8.6, depth: 5) at [for v in yy: {x: s*(px - hh), y: Y + v, z: u - 2}] along +z
+  }
+  part leg_leaf[i] reference material steel {
+    a = leaf(s*lx, u - hp, 0, -1, s, 0) at {x: 0, y: ly[1] + 30, z: 0} along -y
+    b = add leaf(s*lx, u - hp, 0, -1, s, 0) at {x: 0, y: ly[2] + 30, z: 0} along -y
+    t = add tab(s*lx, u - hp, 0, -1, s, 0, 19) at [for y in ly, e in [30, -11]: {x: 0, y: y + e, z: 0}] along -y
+    k = add cylinder(d: 10, h: 19) at [for y in ly, e in [11, -30]: {x: s*lx, y: y + e, z: u - hp}] along +y
+    o = cut cylinder(d: 6.2, h: 400) at {x: s*lx, y: -200, z: u - hp} along +y
+    h = cut hole(d: 5.2, csk: 8.6, depth: 5) at [for y in ly, v in yy: {x: s*(xi - 2), y: y + v, z: u - hp - hh}] along [s, 0, 0]
+  }
+  part brace_leaf[i] reference material steel {
+    a = leaf(s*px, u - hp, s*cs, -sn, s*sn, cs) at {x: 0, y: Y + 30, z: 0} along -y
+    t = add tab(s*px, u - hp, s*cs, -sn, s*sn, cs, 19) at [for e in [30, -11]: {x: 0, y: Y + e, z: 0}] along -y
+    k = add cylinder(d: 10, h: 19) at [for e in [11, -30]: {x: s*px, y: Y + e, z: u - hp}] along +y
+    o = cut cylinder(d: 6.2, h: 80) at {x: s*px, y: Y - 40, z: u - hp} along +y
+    b = add leaf(s*lx, qz, -s*cs, sn, s*sn, cs) at {x: 0, y: Y + 30, z: 0} along -y
+    tb = add tab(s*lx, qz, -s*cs, sn, s*sn, cs, 20) at {x: 0, y: Y + 10, z: 0} along -y
+    kb = add cylinder(d: 10, h: 20) at {x: s*lx, y: Y - 10, z: qz} along +y
+    pb = add cylinder(d: 5.8, h: 60) at {x: s*lx, y: Y - 30, z: qz} along +y
+    h = cut hole(d: 5.2, csk: 8.6, depth: 5) at [for a1 in [hh, L - hh], v in yy: {x: s*(px + a1*cs + 3*sn), y: Y + v, z: u - hp - a1*sn + 3*cs}] along [s*sn, 0, cs]
+  }
+  part flap[i] reference material steel {
+    a = leaf(s*lx, qz, 0, -1, s, 0) at {x: 0, y: Y + 30, z: 0} along -y
+    t = add tab(s*lx, qz, 0, -1, s, 0, 19) at [for e in [30, -11]: {x: 0, y: Y + e, z: 0}] along -y
+    k = add cylinder(d: 10, h: 19) at [for e in [11, -30]: {x: s*lx, y: Y + e, z: qz}] along +y
+    o = cut cylinder(d: 6.2, h: 80) at {x: s*lx, y: Y - 40, z: qz} along +y
+    h = cut hole(d: 5.4, depth: 5) at [for v in yy: {x: s*(xi - 2), y: Y + v, z: qz - hh}] along [s, 0, 0]
+  }
+}
+assembly {
+  leg[1]   hinge -y at {x: -lx, z: U - hp} range [0, 90] "fold frame 1"
+  leg[2]   hinge +y at {x: lx, z: U - sheet - hp} range [0, 90] "fold frame 2"
+  leg_leaf[1] with leg[1]
+  leg_leaf[2] with leg[2]
+  brace[1] hinge -y at {x: -px, z: U - hp} range [0, fold] "fold brace 1"
+  brace[2] hinge +y at {x: px, z: U - sheet - hp} range [0, fold] "fold brace 2"
+  brace_leaf[1] with brace[1]
+  brace_leaf[2] with brace[2]
+  flap[1]  hinge -y at {x: -lx, z: U - q} range [0, 130] on brace[1] "off the studs"
+  flap[2]  hinge +y at {x: lx, z: U - sheet - q} range [0, 130] on brace[2] "off the studs"
+}
+hardware M5x16 countersunk socket screw x4 at top.leg_bolts "frame 1 hinges to top"
+hardware M5x16 countersunk socket screw x2 at top.brace_bolts "brace 1 hinge to top"
+hardware M5x25 countersunk socket screw x4 at top.pack_bolts "packer to top, with glue"
+hardware M5x25 countersunk socket screw x2 at top.pad_bolts "pad to top, with glue"
+hardware M5x12 countersunk socket screw x4 at fixed_leaf[2].h1 "frame 2 hinges to packer"
+hardware M5x12 countersunk socket screw x2 at fixed_leaf[2].h2 "brace 2 hinge to pad"
+for i in 1..2 {
+  hardware M5x12 countersunk socket screw x4 at leg_leaf[i].h "hinges to frame"
+  hardware M5x12 countersunk socket screw x4 at brace_leaf[i].h "hinges to brace"
+  hardware M5x20 countersunk socket screw x2 at leg[i].studs "studs, stay in the frame"
+}
+hardware M5 thin nut x28 "hinge bolts"
+hardware M5 nut x6 "packer and pad bolts, in their recesses"
+hardware "M5 knurled thumb nut, 20 mm across at most" x4 "on the studs: these lock the braces"
+hardware "25 mm webbing strap with buckle, 1.2 m" x1 "keeps it shut"
+hardware 60x60 hinge x8 "4 for the frames, 4 for the braces"
+
+// 20 kg spread over the top; 20 kg at the very end; someone leaning on it with 100 N:
+// 50 N a frame (both braces hold both ways and the top ties them), with half of the 20 kg
+loadcase carry {
+  fixed top.board.bottom within x -270..-258
+  fixed top.board.bottom within x 222..270
+  load 20 kg on top.board.top
+}
+loadcase middle {
+  fixed top.board.bottom within x -270..-258
+  fixed top.board.bottom within x 222..270
+  load 20 kg on top.board.top within x -50..50, y -50..50
+}
+loadcase end {
+  fixed top.board.bottom within x -270..-258
+  fixed top.board.bottom within x 222..270
+  load 20 kg on top.board.top within x 250..300
+}
+loadcase edge {
+  fixed top.board.bottom within x -270..-258
+  fixed top.board.bottom within x 222..270
+  load 20 kg on top.board.top within y 150..200
+}
+loadcase lean {
+  fixed leg[1].hb, leg[1].studs
+  load 50 N on leg[1].body.bottom toward +x
+  load 100 N on leg[1].body.bottom toward +z
+}
+loadcase sideways {
+  fixed leg[1].hb, leg[1].studs
+  load 50 N on leg[1].body.bottom toward +y
+  load 100 N on leg[1].body.bottom toward +z
+}
+check safety_factor(top) >= 2
+check deflection(top) <= 3 mm
+check safety_factor(leg[1], case: lean) >= 2
+check safety_factor(leg[1], case: sideways) >= 2
+check sequence("flap1=130, flap2=130", "brace1=142", "leg1=90", "brace2=142", "leg2=90")
+check bottom(leg[2], pose: "flap1=130, flap2=130, brace1=142, leg1=90, brace2=142, leg2=90") >= U - 34.1
+check fits_bed(top, bed: size(601, 401, 20))
+check single_solid(top, packer, pad, leg[1], leg[2], brace[1], brace[2])
+check tip_angle(top, with: [leg[1], leg[2], packer, pad, brace[1], brace[2]]) >= 10 deg
+check tip_angle(top, with: [leg[1], leg[2], packer, pad, brace[1], brace[2]], case: end) >= 3 deg
+check tip_angle(top, with: [leg[1], leg[2], packer, pad, brace[1], brace[2]], case: edge) >= 3 deg

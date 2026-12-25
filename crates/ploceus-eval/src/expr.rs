@@ -8,6 +8,7 @@ use ploceus_kernel::Profile;
 use ploceus_lang::Diag;
 use ploceus_lang::ast::{Arg, BinOp, Expr, ExprKind, Param};
 use ploceus_lang::diag::{Span, suggest};
+use ploceus_lang::parser::IN_UNIT;
 use ploceus_lang::units::{Dim, trim};
 use std::f64::consts::PI;
 
@@ -1117,6 +1118,18 @@ impl Ev {
                 v => Err(Fail::D(Diag::error("E0314", format!("`if` asks whether something is so, got {}", v.describe()), when.value.span).fix("compare two values: `if width > 40 then 3 else 2`"))),
             };
         }
+        // `(h + 4) mm`: a number in that unit; what is of that kind already stays as it is.
+        if let (IN_UNIT, [e, Arg { value: Expr { kind: ExprKind::Str(u), .. }, .. }]) = (n, args) {
+            let (one, dim) = ploceus_lang::units::quantity(1.0, u).expect("the parser only takes known units");
+            return match self.eval(&e.value, cur, false)? {
+                Value::Num(v, d) if d.is_none_or(|d| d.is_none()) => {
+                    let (v, d) = ploceus_lang::units::quantity(v, u).unwrap_or((v * one, dim));
+                    Ok(Value::Num(v, Some(d)))
+                }
+                Value::Num(v, Some(d)) if d == dim => Ok(Value::Num(v, Some(d))),
+                v => Err(Fail::D(Diag::error("E0301", format!("`{u}` cannot go behind `{}`: it is {}", render(&e.value), v.describe()), s).fix(format!("a unit goes behind a plain number: leave `{u}` out, or make what is in the brackets a number")))),
+            };
+        }
         // `clearance(slide)`: the gap a side for a fit class with this printer.
         if n == "clearance" && !self.components.contains_key(n) {
             let names: Vec<&str> = crate::printing::fits::CLASSES.iter().map(|c| c.0).collect();
@@ -1766,6 +1779,14 @@ pub(crate) fn render(e: &Expr) -> String {
         ExprKind::Str(s) => format!("\"{s}\""),
         ExprKind::Bool(b) => b.to_string(),
         ExprKind::Field { base, field } => format!("{}.{}", render(base), field.name),
+        // `(h + 4) mm`
+        ExprKind::Call { callee, args } if matches!(&callee.kind, ExprKind::Name(n) if n == IN_UNIT) => match args.as_slice() {
+            [e, Arg { value: Expr { kind: ExprKind::Str(u), .. }, .. }] => {
+                let e = render(&e.value);
+                if e.starts_with('(') && e.ends_with(')') { format!("{e} {u}") } else { format!("({e}) {u}") }
+            }
+            _ => String::new(),
+        },
         ExprKind::Call { callee, args } if matches!(&callee.kind, ExprKind::Name(n) if n == "if") && args.len() == 3 => {
             format!("(if {} then {} else {})", render(&args[0].value), render(&args[1].value), render(&args[2].value))
         }

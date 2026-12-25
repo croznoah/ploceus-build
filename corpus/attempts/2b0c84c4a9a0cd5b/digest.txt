@@ -1,0 +1,32 @@
+built in 1 ms, 0 parts, 5 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0102 mm, E0110 mm (each with its fix under `problems` at the end)
+
+problems
+error[E0102] unexpected `mm` after this item
+  --> design.weave:63:39
+   |  weld gusset[i] to base fillet (leg) mm
+   |                                      ^^
+   = fix: a unit goes right behind a number, not behind a name or a bracket: leave `mm` out where the value has its unit already (a plain length is in mm), or write `(…) * 1 mm`
+error[E0102] unexpected `mm` after this item
+  --> design.weave:64:39
+   |  weld gusset[i] to face fillet (leg) mm
+   |                                      ^^
+   = fix: a unit goes right behind a number, not behind a name or a bracket: leave `mm` out where the value has its unit already (a plain length is in mm), or write `(…) * 1 mm`
+error[E0102] unexpected `mm` after this item
+  --> design.weave:66:32
+   |  weld face to base fillet (leg) mm
+   |                                 ^^
+   = fix: a unit goes right behind a number, not behind a name or a bracket: leave `mm` out where the value has its unit already (a plain length is in mm), or write `(…) * 1 mm`
+error[E0110] `mm` does not go in a load line
+  --> design.weave:81:74
+   |  load (pull * shock) N on face.plate.side(+y) toward +z height (pull_y) mm
+   |                                                                         ^^
+   = fix: a load line is `load 20 N at hook.tip toward -z`: `at` a point or face, `on` faces it spreads over, `toward` a direction, `around` an axis (torque), `cycles: 10000` times it comes and goes, `for: 1 year` it stays on
+error[E0110] `mm` does not go in a load line
+  --> design.weave:85:74
+   |  load (pull * shock) N on face.plate.side(+y) toward +x height (pull_y) mm
+   |                                                                         ^^
+   = fix: a load line is `load 20 N at hook.tip toward -z`: `at` a point or face, `on` faces it spreads over, `toward` a direction, `around` an axis (torque), `cycles: 10000` times it comes and goes, `for: 1 year` it stays on
+end: 5 errors, 0 warnings; first error[E0102] mm; fix: a unit goes right behind a number, not behind a name or a bracket: leave `mm` out where the value has its unit already (a plain length is in mm), or write `(…) …; all of them, with fixes, under `problems` above
+nothing to render

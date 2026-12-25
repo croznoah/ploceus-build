@@ -119,7 +119,7 @@ pub(crate) fn nut_frames(ev: &Ev, traps: &[(usize, String)], d: f64) -> Vec<(Str
 pub(crate) fn check(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64, clauses: &[Clause], screws: &[(usize, String, Vec<Frame>)], span: Span, relined: &dyn Fn(&str, Option<&str>) -> String) -> Option<Found> {
     let c = clauses.iter().find(|c| c.kw.name == "nut")?;
     let Some(e) = c.value.as_ref() else {
-        ev.diags.push(Diag::error("E0580", "`nut:` names the nut traps the screws go into", c.kw.span).fix("e.g. `nut: base.traps`"));
+        ev.diags.push(Diag::error("E0580", "`nut:` says which nut is on the screw", c.kw.span).fix("a loose one on the far side is `nut: hex` or `nut: lock` (`washer: both` with washers); one that sits in a pocket is named by its trap, `nut: base.traps`"));
         return None;
     };
     let targets: Vec<(usize, String)> = match ev.eval(e, None, false) {
@@ -132,7 +132,7 @@ pub(crate) fn check(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64
             })
             .collect(),
         Ok(v) => {
-            ev.diags.push(Diag::error("E0580", format!("`nut:` names the nut traps the screws go into, like `base.traps`; got {}", v.describe()), e.span));
+            ev.diags.push(Diag::error("E0580", format!("`nut:` names the nut traps the screws go into, like `base.traps`; got {}", v.describe()), e.span).fix("a loose one on the far side is `nut: hex` or `nut: lock`"));
             return None;
         }
         Err(Fail::D(dg)) => {
@@ -253,6 +253,8 @@ pub(crate) fn check_traps(ev: &mut Ev, model: &mut Model, what: &str, d: f64, le
     }
     if let Some((spare, need, path)) = &short {
         let (dd, ll) = (trim(d), trim(*need));
+        // (Both to a hundredth: "1 mm past, and should be 1 mm past" says nothing.)
+        let r1 = |x: f64| trim(crate::mate::r2(x));
         ev.diags.push(
             Diag::warning("W0685", format!("the {what} screws at `{path}` do not pass through their nuts in `{trap_list}`{}: they end {}, and should stand {} mm out of it so the thread takes the nut's whole height", if auto { " (the nut trap on their axis)" } else { "" }, if *spare < 0.0 { format!("{} mm short of the nut's far face", r1(-spare)) } else { format!("{} mm past the nut's far face", r1(*spare)) }, r1(0.25 * d)), span)
                 .path(path.clone())

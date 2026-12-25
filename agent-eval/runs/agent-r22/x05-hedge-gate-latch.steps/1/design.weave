@@ -1,0 +1,114 @@
+design gate_latch "Lift-slide-lower bolt latch for a garden gate"
+
+param bolt_d = 12 in 10..16          // bolt diameter
+param throw = 40 in 30..60           // bolt travel
+param play = 0.3 in 0.2..0.5         // clearance round the bolt, per side
+param post_gap = 10 in 9..14         // gate edge to post
+param sag = 3 in 1..5                // how far the gate may drop or rise at the keeper
+param grip = 48 in 40..60            // handle length from the bolt axis
+
+let plate_t = 3
+let flange_t = 5
+let handle_w = 10                    // along the bolt
+let flat = bolt_d*0.383              // printing flat, and half the handle's thickness
+let notch_w = handle_w + 0.8
+let bore = bolt_d + 2*play
+let ay = -(plate_t + bore/2)         // bolt axis, out from the gate face (axis at z = 0)
+let front = ay - bore/2 - 4.5
+let bearing = 15                     // bolt guide beyond each notch
+let len = throw + notch_w + 2*bearing
+let half = bore/2 + 5.7
+let ear = half + 8                   // screw rows
+let hx = throw/2                     // handle, bolted
+let edge = len/2 - 4                 // gate edge: the nose stands 4 mm past it, to support the bolt
+let keep_x = edge + post_gap - 3.8    // the keeper stands 3.8 mm into the gap, for the same reason
+let keep_l = 35
+let tip = len/2 + throw              // bolted tip; drawn back it is flush with the body
+let tail = -len/2 + 2
+let gust_n = 250                     // N on the bolt, sideways
+let push_x = keep_x + 6
+let mouth_x = len/2 - 2
+let tail_x = tail + bearing/2 - 1
+let c = 0.70711
+let up = flat + 0.4
+let sit = flat + 0.15
+// front pair well in from the gate's edge, so the wood does not split, and clear of the handle in both notches
+let screw_at = [for x in [-(len/2 - 7), hx - 10], sz in [-1, 1]: {x: x, z: sz*ear}]
+
+mounted on wall
+
+part gate reference fixed {
+  board = box(x: 170, y: 40, z: 150) at {x: edge - 85, y: 20, z: -75}
+}
+part post reference fixed {
+  wood = box(x: 80, y: 80, z: 190) at {x: edge + post_gap + 40, y: 40, z: -95}
+}
+
+part back material PETG print: +y color "#3c4a42" {
+  plate = box(x: len, y: plate_t, z: 2*ear + 16) at {x: 0, y: -plate_t/2, z: -ear - 8}
+  holes = cut hole(d: 4.6) on plate.side(-y) at screw_at through
+}
+
+part body material PETG print: +y color "#3c4a42" {
+  flange = box(x: len, y: flange_t, z: 2*ear + 16) at {x: 0, y: -plate_t - flange_t/2, z: -ear - 8}
+  block = add box(x: len, y: -plate_t - front, z: 2*half) at {x: 0, y: (front - plate_t)/2, z: -half}
+  // half an octagon round the bolt, open to the back: prints without support, and the bolt goes in from there
+  guide = cut polygon([0, -bore/2], [0, bore/2], [ay - bore*0.207, bore/2], [ay - bore/2, bore*0.207], [ay - bore/2, -bore*0.207], [ay - bore*0.207, -bore/2], h: len + 2) at {x: -len/2 - 1, y: 0, z: 0} along +x
+  track = cut box(x: throw + notch_w, y: 40, z: 2*up) at {x: 0, y: ay - 20, z: -up}
+  notch = cut polygon([ay, up], [ay - 45, up], [ay - 45, (-45 - sit)*c], [ay + (sit - 45)*c, (-45 - sit)*c], [ay + sit*c, -sit*c], h: notch_w) at [{x: hx - notch_w/2, y: 0, z: 0}, {x: -hx - notch_w/2, y: 0, z: 0}] along +x
+  screw = cut hole(d: 4.6, csk: 9) on flange.side(-y) at screw_at through
+}
+
+part bolt material PETG print: handle.side(1) color "#e0762a" {
+  rod = cylinder(d: bolt_d, h: tip - tail) at {x: tail, y: ay, z: 0} along +x
+  lead = chamfer rod.top.edges 2
+  handle = add polygon([ay + flat*c, -flat*c], [ay + (flat - grip + 3)*c, (3 - flat - grip)*c], [ay + (flat - 3 - grip)*c, (3 - flat - grip)*c], [ay + (-flat - grip)*c, (flat - grip)*c, r: 3], [ay - flat*c, flat*c], h: handle_w) at {x: hx - handle_w/2, y: 0, z: 0} along +x
+  bed = cut polygon([ay + (flat + 20)*c, (20 - flat)*c], [ay + (flat - 20)*c, (-20 - flat)*c], [ay + flat*c, (-40 - flat)*c], [ay + (flat + 40)*c, -flat*c], h: tip - tail + 2) at {x: tail - 1, y: 0, z: 0} along +x
+}
+
+// Not a part to make: it only carries the slide, so the bolt can both slide and turn on it.
+part slider reference {
+  mark = cylinder(d: 4, h: 0.4) at {x: tail - 0.6, y: ay, z: 0} along +x
+}
+
+part keeper material PETG print: +x color "#3c4a42" {
+  flange = box(x: keep_l, y: 6, z: 2*ear + 16) at {x: keep_x + keep_l/2, y: -3, z: -ear - 8}
+  block = add box(x: keep_l, y: -front, z: 2*(half + sag)) at {x: keep_x + keep_l/2, y: front/2, z: -half - sag}
+  eye = cut slot(bolt_d + 1.4 + 2*sag, bolt_d + 1.4, h: keep_l + 2) at {x: keep_x - 1, y: ay, z: 0} along +x spin 90
+  mouth = chamfer edges(eye, block.side(-x)) 1
+  screw = cut hole(d: 4.6, csk: 9) on flange.side(-y) at [{x: keep_x + keep_l/2, z: ear + 1}, {x: keep_x + keep_l/2, z: -ear - 1}] through
+}
+
+assembly {
+  gate hinge +z at {x: -850, y: 40, z: 0} range [-90, 0] "swing the gate"
+  back with gate
+  body with gate
+  slider slide +x on gate range [-throw, 0] "slide the bolt"
+  bolt hinge -x at {y: ay, z: 0} on slider range [0, 45] "lift the handle"
+}
+
+hardware 4x40 wood screw x4 at body.screw "latch to gate, stainless"
+hardware 4x40 wood screw x2 at keeper.screw "keeper to post, stainless"
+
+check single_solid(back, body, bolt, keeper)
+check min_wall(body, keeper) >= 1.6
+check fits_bed(back, body, bolt, keeper, bed: size(220, 220, 250))
+// lift, slide, lower, swing the gate away
+check sequence("bolt=45", "slider=min", "bolt=0", "gate=-90")
+
+accept W0577 bolt "goes in from the open back of the body with the handle turned level, then the back plate closes it"
+
+// a gust or a shove on the gate, all of it on the bolt, where it enters the keeper
+loadcase gust {
+  // the bolt levers over the body's mouth, its tail held in the far guide: the mouth's push is worked out by moments
+  fixed bolt.rod.side within x tail..(tail + bearing - 2)
+  load (gust_n * (push_x - tail_x) / (mouth_x - tail_x)) N on bolt.rod.side within x (len/2 - 4)..(len/2) toward +y
+  load gust_n N on bolt.rod.side within x (keep_x + 1)..(keep_x + 11) toward -y
+  fixed body.screw
+  load gust_n N on body.guide toward -y
+  fixed keeper.screw
+  load gust_n N on keeper.eye toward -y
+}
+check safety_factor(bolt) >= 2
+check safety_factor(body) >= 2
+check safety_factor(keeper) >= 2

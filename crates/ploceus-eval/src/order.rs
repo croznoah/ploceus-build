@@ -244,6 +244,8 @@ impl Work<'_> {
             let mut removed = None;
             let mut reasons: Vec<String> = Vec::new();
             let mut unheld: Vec<usize> = Vec::new();
+            // (A part whose search was cut short may well have a way out.)
+            let mut cut_short = false;
             for &i in &order {
                 if let Some(&g) = screws_left.iter().find(|&&g| screws[g].part == i || screws[g].into.contains(&i)) {
                     let s = &screws[g];
@@ -286,27 +288,47 @@ impl Work<'_> {
                 continue;
             }
             // Pass 2: full multi-step planner with turns only when no unheld part comes straight out.
-            if removed.is_none() {
-                for &i in &unheld {
+            // (Those cut short are looked at again for longer, as long as there is time left.)
+            let mut share = self.per_part;
+            let mut again = unheld.clone();
+            let mut snapped = false;
+            let mut said: Vec<String> = Vec::new();
+            while removed.is_none() && !again.is_empty() && self.spent_ms <= self.budget {
+                cut_short = false;
+                for i in std::mem::take(&mut again) {
                     if self.spent_ms > self.budget {
+                        cut_short = true;
                         break;
                     }
                     let Some(m) = solids[i].as_ref() else { continue };
                     let obs: Vec<&Solid> = left.iter().filter(|&&j| j != i).filter_map(|&j| solids[j].as_ref()).collect();
-                    let p = plan(m, &obs, 3, self.per_part);
+                    let p = plan(m, &obs, 3, share.min(self.budget - self.spent_ms));
                     self.spent_ms += p.rays as f64 / crate::plan::RAYS_PER_MS;
                     match p.way_in() {
                         Some(w) => {
                             removed = Some((i, w, way(&p)));
                             break;
                         }
-                        None => reasons.push(format!("`{}` finds no way out past the rest{}", parts[i].name, if p.out_of_time { " within its share of the budget" } else { "" })),
+                        None => {
+                            if p.out_of_time {
+                                cut_short = true;
+                                again.push(i);
+                            }
+                            let name = format!("`{}` finds no way out past the rest", parts[i].name);
+                            said.retain(|s| !s.starts_with(&name));
+                            said.push(format!("{name}{}", if p.out_of_time { " in its time" } else { "" }));
+                        }
                     }
                 }
+                share *= 4.0;
+                // Pass 3: off past a snap that bends.
+                if removed.is_none() && !snapped && self.spent_ms <= self.budget {
+                    snapped = true;
+                    removed = unheld.iter().find_map(|&i| self.snaps_off(i, &left));
+                }
             }
-            // Pass 3: off past a snap that bends.
-            if removed.is_none() && self.spent_ms <= self.budget {
-                removed = unheld.iter().find_map(|&i| self.snaps_off(i, &left));
+            if removed.is_none() {
+                reasons.append(&mut said);
             }
             match removed {
                 Some((i, how, way)) => {
@@ -314,8 +336,8 @@ impl Work<'_> {
                     out.push(Step::Part { i, how, way });
                 }
                 None => {
-                    let over = self.spent_ms > self.budget || self.pairs.rays > self.most;
-                    let why = format!("{}{}", reasons.join("; "), if over { " (the time budget ran out: try `budget: 8 s`)" } else { "" });
+                    let over = cut_short || self.spent_ms > self.budget || self.pairs.rays > self.most;
+                    let why = reasons.join("; ");
                     return Err(Stuck { steps: out, left, why, over });
                 }
             }
@@ -475,7 +497,7 @@ pub(crate) fn order(all: &[PartModel], solids: &[Option<Solid>], first: Option<u
 /// part it starts from; `budget: 5 s` searches longer.
 pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String), String> {
     let t0 = Instant::now();
-    let budget = crate::plan::budget_arg(ev, args, 3000.0)?;
+    let budget = crate::plan::budget_arg(ev, args, 16000.0)?;
     let first = match args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == "first")) {
         Some(a) => match &a.value.kind {
             ExprKind::Name(n) => Some(*ev.part_index.get(n).filter(|&&i| i < ev.parts.len()).ok_or_else(|| format!("no part `{n}`"))?),
@@ -494,8 +516,13 @@ pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String
         Ok(d) => d,
         Err(Stuck { left, why, over, .. }) => {
             let left_names: Vec<String> = left.iter().map(|&i| format!("`{}`", name(i))).collect();
-            let detail = format!("{} cannot be put together in any order found, by themselves or some of them first as one piece ({} ms): {why}. Open a way in for one of them, or change which part holds which. (Looked for with every part as drawn: one that goes in with its joint turned or slid elsewhere is not found; draw it there, or check the pair, `assembles(arm, shaft)`.)", left_names.join(", "), ms.round());
-            return Ok((if over { None } else { Some(false) }, detail));
+            const AS_DRAWN: &str = "(Looked for with every part as drawn: one that goes in with its joint turned or slid elsewhere is not found; draw it there, or check the pair, `assembles(arm, shaft)`.)";
+            if over {
+                let so_far = if why.is_empty() { String::new() } else { format!(" So far: {why}.") };
+                return Ok((None, format!("not finished: the search ran out of its time ({} ms) before it found how {} go together, which does not mean they cannot.{so_far} `assembly_order(budget: {} s)` looks longer. {AS_DRAWN}", ms.round(), left_names.join(", "), (budget / 1000.0 * 3.0).clamp(8.0, 60.0).round())));
+            }
+            let detail = format!("{} cannot be put together in any order found, by themselves or some of them first as one piece ({} ms): {why}. Open a way in for one of them, or change which part holds which. {AS_DRAWN}", left_names.join(", "), ms.round());
+            return Ok((Some(false), detail));
         }
     };
     // Assembly is the reverse of taking it apart.

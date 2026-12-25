@@ -1,0 +1,115 @@
+design umbrella_stand "narrow-hall stand for four umbrellas with a pull-out drip tray"
+
+param W = 212 in 200..216        // along the wall
+param D = 130 in 110..160        // out from the wall
+param h_low = 200 in 180..215    // lower section
+param h_up = 200 in 180..215     // upper section
+param wall = 2.6 in 2..4
+param R = 14 in 10..25
+param open_w = 46 in 40..47      // each umbrella opening
+param pitch = 50.5 in 46..52
+
+let iw = W - 2*wall
+let id = D - 2*wall
+let ir = R - wall
+let H = h_low + h_up
+let seat = 16                    // width of the sloped seat under the grate
+let rise = 20                    // its height: steep enough to print bare
+let zs = 64                      // lower edge of that seat
+let tw = 91.5                    // half width of the tray
+let ty = 35                      // top of the tray
+let ow = iw - 2*seat
+let od = id - 2*seat
+
+// one body from floor to joint: prints upside down, no supports
+part lower material PETG print: flipped color "#33495c" {
+  shell  = rounded_box(W, D, h: h_low, r: R)
+  bay    = cut rounded_box(iw, id, h: zs - 4, r: ir) at {x: 0, y: 0, z: 0}
+  throat = cut rounded_box(ow, od, h: 5, r: 3) at {x: 0, y: 0, z: zs - 4.5}
+  funnel = cut loft(rect(ow, od, r: 3), rect(iw, id, r: ir), at: [zs, zs + rise]) at {x: 0, y: 0, z: 0}
+  room   = cut rounded_box(iw, id, h: h_low - zs - rise + 1, r: ir) at {x: 0, y: 0, z: zs + rise}
+  // sloped rails: the tray centres itself on them and hangs 3 mm off the floor
+  rail_r = add polygon([80, 0], [iw/2 + 1, 0], [iw/2 + 1, iw/2 - 77], [80, 2], h: id + 1) along -y at {x: 0, y: id/2 + 0.5, z: 0}
+  rail_l = add polygon([-80, 0], [-80, 2], [-iw/2 - 1, iw/2 - 77], [-iw/2 - 1, 0], h: id + 1) along -y at {x: 0, y: id/2 + 0.5, z: 0}
+  trim   = intersect rounded_box(W, D, h: h_low, r: R) at {x: 0, y: 0, z: 0}   // rails stay inside the round corners
+  mouth  = cut polygon([-80, -1], [80, -1], [80, 2], [tw + 0.5, tw - 77.5], [tw + 0.5, ty + 0.6], [45, ty + 0.6], [45, 57, r: 14], [-45, 57, r: 14], [-45, ty + 0.6], [-tw - 0.5, ty + 0.6], [-tw - 0.5, tw - 77.5], [-80, 2], h: wall + 2) along -y at {x: 0, y: -D/2 + wall + 1, z: 0}
+  s_r    = cut hole(M4 clearance) on shell.side(+x) at [{y: -35, z: h_low - 7}, {y: 35, z: h_low - 7}] through wall
+  s_l    = cut hole(M4 clearance) on shell.side(-x) at [{y: -35, z: h_low - 7}, {y: 35, z: h_low - 7}] through wall
+}
+
+// drops in from above; tips stand on it, so the tray slides with umbrellas in place
+part grate material PETG color "#e0a13c" {
+  plate = loft(rect(ow + 2.8, od + 2.8, r: 6), rect(ow + 12.4, od + 12.4, r: 12), at: [zs + 2, zs + 8]) at {x: 0, y: 0, z: 0}
+  drain = cut slot(38, 5, h: 20) at [for i in 1..17, s in [-1, 1]: {x: (i - 9)*10, y: s*22, z: zs - 4}] spin 90
+}
+
+part tray material PETG color "#e0a13c" {
+  body  = polygon([-81, 3], [81, 3], [tw, tw - 78], [tw, ty], [-tw, ty], [-tw, tw - 78], h: D/2 + id/2 - 1) along -y at {x: 0, y: id/2 - 1, z: 0}
+  basin = cut polygon([-80, 5.4], [80, 5.4], [tw - 2.4, tw - 77], [tw - 2.4, ty + 1], [-tw + 2.4, ty + 1], [-tw + 2.4, tw - 77], h: D/2 + id/2 - 5.8) along -y at {x: 0, y: id/2 - 3.4, z: 0}
+}
+
+// prints upside down on its top face
+part upper material PETG print: flipped color "#33495c" {
+  shell  = rounded_box(W, D, h: h_up, r: R) at {x: 0, y: 0, z: h_low}
+  lip    = add rounded_box(iw - 0.5, id - 0.5, h: 15, r: ir - 0.25) at {x: 0, y: 0, z: h_low - 14}
+  bore   = cut rounded_box(iw - 10.5, id - 10.5, h: 18, r: ir - 5.25) at {x: 0, y: 0, z: h_low - 15}
+  flare  = cut loft(rect(iw - 10.5, id - 10.5, r: ir - 5.25), rect(iw, id, r: ir), at: [h_low + 2, h_low + 8]) at {x: 0, y: 0, z: 0}
+  room   = cut rounded_box(iw, id, h: h_up - 17, r: ir) at {x: 0, y: 0, z: h_low + 8}
+  // thicker where the joint screws bite, sloped so they print bare
+  boss_r = add polygon([iw/2 - 1, h_low - 14], [iw/2 - 1, h_low + 11], [iw/2 - 9.5, h_low + 2], [iw/2 - 9.5, h_low - 14], h: 14) along -y at [{x: 0, y: -28, z: 0}, {x: 0, y: 42, z: 0}]
+  boss_l = add polygon([-iw/2 + 1, h_low - 14], [-iw/2 + 9.5, h_low - 14], [-iw/2 + 9.5, h_low + 2], [-iw/2 + 1, h_low + 11], h: 14) along -y at [{x: 0, y: -28, z: 0}, {x: 0, y: 42, z: 0}]
+  mouths = cut rounded_box(open_w, D - 26, h: 20, r: 12) at [for i in 1..4: {x: (i - 2.5)*pitch, y: 0, z: H - 12}]
+  // rain: slanted lines, long and short drops taking turns
+  for c in 1..8 {
+    long[c]  = cut slot(if c % 2 == 0 then 78 else 62, 8) on shell.side(-y) at {x: (c - 4.5)*21 + (if c % 2 == 0 then 23 else -29)*tan(12), z: if c % 2 == 0 then H - 72 else H - 124} spin 78 through wall
+    short[c] = cut slot(if c % 2 == 0 then 30 else 44, 8) on shell.side(-y) at {x: (c - 4.5)*21 + (if c % 2 == 0 then -48 else 39)*tan(12), z: if c % 2 == 0 then H - 143 else H - 56} spin 78 through wall
+  }
+  key_in = cut cylinder(d: 9.5, h: wall + 2) along +y at [{x: -pitch, y: D/2 - wall - 1, z: H - 40}, {x: pitch, y: D/2 - wall - 1, z: H - 40}]
+  key_up = cut box(x: 4.8, y: wall + 2, z: 10) at [{x: -pitch, y: D/2 - wall/2, z: H - 40}, {x: pitch, y: D/2 - wall/2, z: H - 40}]
+  t_r    = cut hole(M4 tap) on lip.side(+x) at [{y: -35, z: h_low - 7}, {y: 35, z: h_low - 7}] through 10
+  t_l    = cut hole(M4 tap) on lip.side(-x) at [{y: -35, z: h_low - 7}, {y: 35, z: h_low - 7}] through 10
+  soft   = chamfer edges(shell.top, shell) 1.5
+  lead   = chamfer edges(shell.top, mouths) 1.2
+}
+
+for i in 1..4 {
+  part umbrella[i] reference weighs 0.5 kg {
+    tip    = cylinder(d: 9, h: 60) at {x: (i - 2.5)*pitch, y: 0, z: zs + 8}
+    canopy = add cone(14, 42, h: 560) at {x: (i - 2.5)*pitch, y: 0, z: zs + 60}
+    shaft  = add cylinder(d: 12, h: 220) at {x: (i - 2.5)*pitch, y: 0, z: zs + 610}
+  }
+}
+
+assembly {
+  tray slide -y range [0, 135] "pull out to empty"
+}
+
+hardware M4x12 button x2 at lower.s_r "joint screws"
+hardware M4x12 button x2 at lower.s_l "joint screws"
+
+// each part held where it is held in use: a shove at the rim, someone leaning on the top, a hard poke
+fixed lower.shell.bottom
+fixed upper.t_r, upper.t_l
+fixed grate.plate.side
+load 60 N on upper.shell.top toward -y
+loadcase lean { load 200 N on upper.shell.top }
+loadcase shove_low { load 60 N on lower.shell.top toward -y height 200 mm }
+loadcase poke { load 100 N on grate.plate.top within x -40..40 }
+check safety_factor(upper) >= 2
+check safety_factor(upper, case: lean) >= 2
+check safety_factor(lower, case: shove_low) >= 2
+check safety_factor(grate, case: poke) >= 2
+
+check single_solid(lower)
+check single_solid(upper)
+check single_solid(tray)
+check single_solid(grate)
+check min_wall(upper) >= 2
+check min_wall(tray) >= 2
+check water_held(tray) >= 400 ml
+check tip_angle(lower, with: [upper, tray, grate]) >= 10 deg
+check tip_angle(lower, with: [upper, tray, grate, umbrella[1], umbrella[2], umbrella[3], umbrella[4]]) >= 8 deg
+check fits_bed(lower, bed: size(220, 220, 220))
+check fits_bed(upper, bed: size(220, 220, 220))
+check fits_bed(tray, bed: size(220, 220, 220))
+check fits_bed(grate, bed: size(220, 220, 220))

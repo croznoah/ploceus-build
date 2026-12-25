@@ -804,7 +804,7 @@ pub(crate) fn setting(pm: &crate::PartModel, case: &LoadCase, mat: &SimMat, tets
     let volume = ploceus_kernel::mass::mass_props(body).volume.abs();
     let h0 = ploceus_sim::fea::auto_size(volume, tets);
     let inside = match (plain, fine) {
-        (true, _) => MeshParams { chord_tol: 1.0, max_angle: 1.6 },
+        (true, _) => MeshParams { chord_tol: 0.35, max_angle: 1.05 },
         (_, true) => MeshParams { chord_tol: 0.1, max_angle: 0.55 },
         _ => MeshParams { chord_tol: 0.2, max_angle: 0.8 },
     };

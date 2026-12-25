@@ -621,8 +621,16 @@ impl Asked<'_, '_> {
             let name = |k: usize| format!("`{}`", self.cx.ev.parts[t.parts[k]].name);
             let r = &t.result;
             let me = t.parts.iter().position(|&p| p == self.i).ok_or("it is not among the parts solved")?;
+            // (A load on a part that comes off goes nowhere: what is left is strong under nothing.)
+            let on = |k: usize| c.loads.iter().filter(|l| l.part == self.cx.ev.parts[t.parts[k]].name).map(|l| l.resultant().length()).sum::<f64>();
+            let all: f64 = c.loads.iter().map(|l| l.resultant().length()).sum();
+            if !r.loose.contains(&me)
+                && let Some(&k) = r.loose.iter().find(|&&k| on(k) > 0.1 * all)
+            {
+                return Err(format!("{} comes off: nothing ends up holding it, so the {} N on it never reaches {} and its strength says nothing. What holds {0} in the real thing is missing from the model: a screw with its nut or thread, `glued: [a, b]`, a weld, or `fixed` where it is held", name(k), g(on(k)), name(me)));
+            }
             let screws = if t.screws.is_empty() {
-                if tight.is_some() { "; no screw tightened: `tight:` pulls on screws whose heads press on one of these parts, and there is none (a set screw or a stud has no head)".into() } else { String::new() }
+                String::new()
             } else {
                 let top = r.bolts.iter().map(|b| b.tension).fold(0.0, f64::max);
                 format!("; {} screw{} tightened to {} N{}, pulled with up to {} N", t.screws.len(), if t.screws.len() == 1 { "" } else { "s" }, g(t.screws.iter().map(|s| s.3).fold(0.0, f64::max)), if tight.is_some() { "" } else { " (assumed; `tight: 300 N` to say)" }, g(top))

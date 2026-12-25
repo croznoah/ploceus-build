@@ -1,0 +1,153 @@
+design amp_case "Folded aluminium case for a small audio amp, transistors cooled by the back wall"
+
+// ---- outside sizes of the metal (feet, knob and sockets stand out of it) ----
+param w = 180 mm
+param d = 160 mm
+param h = 60 mm
+param t = 2 mm                     // sheet, both halves
+let r = t                          // inside bend radius
+let play = 0.3                     // a side, chassis to cover
+let cw = w - 2*(t + play)          // chassis width
+let ch = h - t - play              // chassis height
+
+// ---- heat ----
+param p_q = 8                      // W in each transistor
+param p_rest = 3                   // W in the supply and board together (assumed)
+param r_pad = 1.0                  // K/W, insulating pad with its screw tight
+param r_jc = 1.5                   // K/W, chip to tab: from your transistor's data sheet
+param room = 30                    // degC round the case
+
+// ---- where things sit ----
+let qx = [8, 76]                   // the two transistors, on the back wall
+let qz = 36                        // their screw
+let posts = [[36, 20], [55, 20], [36, 39], [55, 39]]    // x, z: 19 mm apart
+let iec_x = -57
+let sw_x = -22
+let conn_z = 30
+let knob_x = 55
+let knob_z = 30
+let spacer = 8
+let bz = t + spacer                // underside of the boards
+let amp_pts = [[-4, -16], [76, -16], [-4, 52], [76, 52]]
+let sup_pts = [[-74, -41], [-32, -41], [-74, 26], [-32, 26]]
+let feet = [[-74, -66], [74, -66], [-74, 66], [74, 66]]
+let floor_x = [-64, -54, -44, -22, -12, 6, 16, 26, 36, 46, 56, 64]
+let screw_y = [-50, 50]
+
+material black_al from al5052 { finish: anodised }
+
+part chassis material black_al made: sheet {
+  body    = box(cw - 2*(t + r), d - 2*(t + r), h: t)
+  back    = add stroke([d/2 - 8, t/2], [d/2 - t/2, t/2], [d/2 - t/2, ch], w: t, r: r + t/2, h: cw) at {x: -cw/2, y: 0, z: 0} along +x
+  front   = add stroke([-d/2 + 8, t/2], [-d/2 + t/2, t/2], [-d/2 + t/2, ch], w: t, r: r + t/2, h: cw) at {x: -cw/2, y: 0, z: 0} along +x
+  right   = add stroke([cw/2 - 8, t/2], [cw/2 - t/2, t/2], [cw/2 - t/2, 20], w: t, r: r + t/2, h: 130) at {x: 0, y: -65, z: 0} along +y
+  left    = add stroke([-cw/2 + 8, t/2], [-cw/2 + t/2, t/2], [-cw/2 + t/2, 20], w: t, r: r + t/2, h: 130) at {x: 0, y: -65, z: 0} along +y
+  // top corners cut off, clear of the inside of the cover's bends
+  nick_r  = cut polygon([cw/2 - 3, ch + 1], [cw/2 + 1, ch + 1], [cw/2 + 1, ch - 3], h: d + 2) at {x: 0, y: -d/2 - 1, z: 0} along +y
+  nick_l  = cut polygon([-cw/2 + 3, ch + 1], [-cw/2 - 1, ch + 1], [-cw/2 - 1, ch - 3], h: d + 2) at {x: 0, y: -d/2 - 1, z: 0} along +y
+  // back wall
+  iec     = cut cutout(6100-3 iec inlet) at {x: iec_x, y: d/2, z: conn_z} along -y through 5
+  power   = cut cutout(21x15 rocker switch) at {x: sw_x, y: d/2, z: conn_z} along -y spin 90 through 5
+  q_holes = cut hole(d: 3.4) at [for x in qx: {x: x, y: d/2, z: qz}] along -y through 5
+  spk     = cut hole(d: 8) at [for p in posts: {x: p[1], y: d/2, z: p[2]}] along -y through 5
+  // front
+  volume  = cut hole(P160KNPx20 potentiometer) at {x: knob_x, y: -d/2, z: knob_z} along +y through 5
+  // floor
+  vents_b = cut slot(32, 3) on body.bottom at [for x in floor_x: {x: x, y: 52}] spin 90 through
+  vents_f = cut slot(32, 3) on body.bottom at [for x in floor_x: {x: x, y: -44}] spin 90 through
+  amp_h   = cut hole(M3 clearance) on body.bottom at [for p in amp_pts: {x: p[1], y: p[2]}] through
+  sup_h   = cut hole(M3 clearance) on body.bottom at [for p in sup_pts: {x: p[1], y: p[2]}] through
+  foot_h  = cut hole(M3 clearance) on body.bottom at [for p in feet: {x: p[1], y: p[2]}] through
+  earth   = cut hole(M4 clearance) on body.bottom at {x: -33, y: 48} through
+  // cover screws
+  taps_r  = cut hole(M3 tap) at [for y in screw_y: {x: cw/2, y: y, z: 14}] along -x through 5
+  taps_l  = cut hole(M3 tap) at [for y in screw_y: {x: -cw/2, y: y, z: 14}] along +x through 5
+}
+
+part cover material black_al made: sheet {
+  body    = stroke([-w/2 + t/2, 0.5], [-w/2 + t/2, h - t/2], [w/2 - t/2, h - t/2], [w/2 - t/2, 0.5], w: t, r: r + t/2, h: d) at {x: 0, y: -d/2, z: 0} along +y
+  vents_b = cut slot(32, 3) at [for i in -6..6: {x: i*10, y: 52, z: h}] along -z spin 90 through 5
+  vents_f = cut slot(32, 3) at [for i in -6..6: {x: i*10, y: -44, z: h}] along -z spin 90 through 5
+  scr_r   = cut hole(M3 clearance) at [for y in screw_y: {x: w/2, y: y, z: 14}] along -x through 5
+  scr_l   = cut hole(M3 clearance) at [for y in screw_y: {x: -w/2, y: y, z: 14}] along +x through 5
+}
+
+// ---- bought things, drawn so that fit and heat are worked out with them ----
+for i, x in qx {
+  part q[i] reference material copper {          // TO-220: tab against the wall, pad between
+    tab   = box(x: 10, y: 1.3, z: 15.6) at {x: x, y: d/2 - t - 0.65, z: qz - 12.7}
+    case  = add box(x: 10, y: 3.2, z: 9) at {x: x, y: d/2 - t - 1.3 - 1.6, z: qz - 12.7}
+    legs  = add box(x: 0.8, y: 0.5, z: 8) at [for k in -1..1: {x: x + k*2.54, y: d/2 - t - 2.6, z: qz - 20.7}]
+    hole  = cut hole(d: 3.7) on tab.side(-y) at {x: x, z: qz} through
+  }
+  contact r_pad K/W between q[i], chassis
+  heat p_q W in q[i]
+}
+part amp reference {
+  pcb   = box(88, 76, h: 1.6) at {x: 36, y: 18, z: bz}
+  parts = add box(50, 40, h: 25) on pcb.top at {x: 36, y: 14}
+  holes = cut hole(d: 3.2) on pcb.top at [for p in amp_pts: {x: p[1], y: p[2]}] through
+}
+part supply reference {
+  pcb   = box(50, 75, h: 1.6) at {x: -53, y: -7.5, z: bz}
+  parts = add box(34, 56, h: 26) on pcb.top at {x: -53, y: -7.5}
+  holes = cut hole(d: 3.2) on pcb.top at [for p in sup_pts: {x: p[1], y: p[2]}] through
+}
+for i, p in amp_pts { part amp_sp[i] reference { body = tube(od: 6, id: 3.2, h: spacer) at {x: p[1], y: p[2], z: t} } }
+for i, p in sup_pts { part sup_sp[i] reference { body = tube(od: 6, id: 3.2, h: spacer) at {x: p[1], y: p[2], z: t} } }
+part inlet reference  { flange = std.iec_inlet("6100-3") at {x: iec_x, y: d/2, z: conn_z} along +y }
+part switch reference { bezel = std.rocker_switch("21x15") at {x: sw_x, y: d/2, z: conn_z} along +y spin 90 }
+part pot reference    { body = std.potentiometer("P160KNP", l: 20) at {x: knob_x, y: -d/2 + t, z: knob_z} along -y }
+part knob reference color "#c8c8cc" {
+  body = cylinder(d: 26, h: 14) at {x: knob_x, y: -d/2 - 6, z: knob_z} along -y
+  bore = cut cylinder(d: 6.1, h: 12.5) at {x: knob_x, y: -d/2 - 6, z: knob_z} along -y
+  mark = cut box(x: 1.2, y: 1, z: 8) at {x: knob_x, y: -d/2 - 20, z: knob_z + 4}
+}
+component binding_post() {               // z = 0 is the outside of the panel
+  knob = cylinder(d: 12, h: 18)
+  stem = add cylinder(d: 7.6, h: 4) at {x: 0, y: 0, z: 0} along -z
+  tail = add cylinder(d: 4, h: 16) at {x: 0, y: 0, z: 0} along -z
+}
+for i in 1..2 {
+  part spk_neg[i] reference color "#202020" { body = binding_post() at {x: posts[i][1], y: d/2, z: posts[i][2]} along +y }
+  part spk_pos[i] reference color "#c02020" { body = binding_post() at {x: posts[i + 2][1], y: d/2, z: posts[i + 2][2]} along +y }
+}
+for i, p in feet { part foot[i] reference { body = std.rubber_foot_screw("31-0041") at {x: p[1], y: p[2], z: 0} along -z } }
+
+hardware M3x6 pan x4 at cover.scr_r, cover.scr_l "cover"
+hardware M3x12 pan x2 at chassis.q_holes nut "transistors, with insulating bushes"
+hardware M3x16 pan x4 at chassis.amp_h nut "amp board"
+hardware M3x16 pan x4 at chassis.sup_h nut "supply"
+hardware M4x12 pan x1 at chassis.earth nut "protective earth"
+
+assembly {
+  cover slide +z range [0, 80] "lift off"
+  knob hinge +y at {x: knob_x, y: -d/2, z: knob_z} range [-150, 150] "volume"
+}
+
+// ---- heat ----
+ambient room degC
+heat (p_rest/2) W in amp
+heat (p_rest/2) W in supply
+check temperature(q[1]) <= (90 - p_q*r_jc) * 1 degC       // tab this cool = chip under 90
+check temperature(q[2]) <= (90 - p_q*r_jc) * 1 degC
+check temperature(cover) <= 60 degC
+check air_rise(chassis) <= 25 K
+
+// ---- strength: 5 kg stood on the cover, a mains plug pushed in ----
+fixed cover.scr_r, cover.scr_l
+loadcase stacked { load 50 N on cover.body.side(+z) }
+loadcase plug { fixed chassis.foot_h
+  load 60 N on chassis.back.side(+y) toward -y }
+check safety_factor(cover, case: stacked) >= 2
+check deflection(cover, case: stacked) <= 1 mm
+check safety_factor(chassis, case: plug) >= 2
+check deflection(chassis, case: plug) <= 1 mm
+
+check makeable(chassis, cover)
+check single_solid(chassis)
+check single_solid(cover)
+check clearance(cover, chassis) >= 0.2
+check width(cover) == w
+check depth(cover) == d
+check top(cover) == h

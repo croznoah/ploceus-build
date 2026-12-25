@@ -114,6 +114,8 @@ Status: **done** = built, tried and working · **planned** = not written yet
 | Sums of measures in a check (round 20) | `check top(lid) - top(box) <= 0.5`, `check height(a) + height(b) <= 120`, `check volume(tray) >= 2 * volume(cup)` | Only one measure could be asked for at a time; the line was skipped, not refused. Works with `top`, `bottom`, `width`, `depth`, `height`, `gap`, `clearance`, `min_wall`, `volume` and `mass` | done |
 | The same `let` name in two loops (round 20) | `for i in 1..3 { let n = … }` twice, each with its own `n` | "`n` is defined twice", though each belongs to its own loop | done |
 | Moving parts in an order (round 21) | `check sequence("top=5", "leg1=90, leg2=90", "top=90")`: each step moves the joints it names, together, from where the steps before left them. Says in which step what runs into what. When it passes, the collision warnings of the joints it takes through their whole range are gone | The motion check turns one joint while the others stay where they are drawn, so a table that is lifted, has its legs swung in and is lowered always "collided". It was accepted by hand beside up to ten posed gap checks. Asked for in rounds 15, 20 and 21 | done |
+| A unit after a bracket, anywhere (round 22) | `box(60, 40, h: (n * 2) mm)`, `fillet (leg) mm`, `check mass(a) <= (n * 100) g`, `<= (80 - drop) degC` | A unit had to stand right behind a number, so a param had to be written `x * 1 mm`, which does not work for a temperature. Worked on load lines since round 18. Asked for by four of 14 agents | done |
+| A bought hinge that turns (round 22) | `std.hinge_pin_leaf("50x50")` and `std.hinge_leaf("50x50")`: the two leaves as two catalogue parts, each on its own board; the joint turns about the drawn pin | The catalogue's hinge is one piece, open flat, so every folding design drew its leaves by hand. Asked for in rounds 19 to 22. Two catalogue entries, no new syntax | done |
 
 ## Existing lines that now mean something else
 
@@ -215,6 +217,12 @@ Before that:
 - **`print: auto` never lays a part on a side that touches the bed nowhere** (round 21).
 - **Units after a bracket on a load line** may be compound (round 21): `torque (t * 2) N*mm on …`, as `load (f) N` was.
 - **`heat 0 W`** is a source switched off, and `ambient room` is your own `param room` if there is one (round 21).
+- **`safety_factor` and its like use the detailed solve whenever one ran** for the same part and load (round 22). A stand passed at 7.8 by hand formulas while the solve run for its bending said 1.69.
+- **`assembly_safety` gives no answer** when `tight:` finds no screw to pull on, or when the load is on a part that nothing holds (round 22). It passed. A part that comes off no longer leaves the others half solved.
+- **Round parts in chamfered or loose bores** no longer press where they only come near (round 22): `assembly_safety` of such joints may read higher, or put the peak elsewhere.
+- **A bolt right through two parts with no nut** is a warning (W0730, round 22); it was a note. `nut: lock` on its line puts the nut there.
+- **`check assembly_order()`** says "not finished" when it ran out of time, where it failed the design (round 22), and it uses all of its time.
+- **`min` and `max` in a `sequence`** work for any range, `leg[1]` may be written for `leg1`, and the parts that meet in later steps are told too (round 22).
 
 ## Planned
 
@@ -229,7 +237,6 @@ Before that:
 | Strength of perforated plates | An answer, if a rough one, for a deck with many holes |
 | Does it float | A check for boats, soap dishes and bath toys |
 | How many to print | A part printed several times, said once |
-| A joint that moves in steps | Press, turn, lift (a bayonet, a cam lock): the motion check follows only one move at a time. Asked for in round 15 |
 | Named resting positions | `position winter { … }`: parts taken out, turned and put back, each position checked like the first |
 | An assembly order given by the designer | Steps to check, where now one is searched for |
 | Turned parts | `made: turned`, checked against what a lathe can cut |

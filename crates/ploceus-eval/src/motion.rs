@@ -1073,10 +1073,11 @@ pub(crate) struct Hit {
     pub at: String,
 }
 
-/// The first look at which two parts share space that do not where they are modelled (look 0),
+/// The first look at which each two parts share space that do not where they are modelled (look 0),
+/// earliest first,
 /// `frames` putting each part at each look. (What is modelled in another part, a press fit or a
 /// screw in its hole, is said elsewhere; a soft part gives way.)
-pub(crate) fn first_hit(ev: &Ev, soft: &[&str], frames: &[Vec<Frame>]) -> Option<Hit> {
+pub(crate) fn first_hits(ev: &Ev, soft: &[&str], frames: &[Vec<Frame>]) -> Vec<Hit> {
     let solids: Vec<Option<Solid>> = ev.parts.iter().map(|p| p.body.as_ref().filter(|_| !soft.contains(&p.name.as_str())).map(Solid::new)).collect();
     let n = ev.parts.len();
     let mut asked = Vec::new();
@@ -1110,7 +1111,9 @@ pub(crate) fn first_hit(ev: &Ev, soft: &[&str], frames: &[Vec<Frame>]) -> Option
         }
         first
     });
-    hits.into_iter().flatten().min_by_key(|h| h.look)
+    let mut hits: Vec<Hit> = hits.into_iter().flatten().collect();
+    hits.sort_by_key(|h| h.look);
+    hits
 }
 
 /// The steps of a [`sweep`] do not depend on each other, so they are worked out on all cores.

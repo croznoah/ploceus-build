@@ -516,6 +516,8 @@ pub enum FeaError {
     /// or the run too large for the budget). There is no answer rather than an answer that
     /// depends on machine load.
     OutOfTime { stage: String, budget: Duration, used: Option<crate::budget::CpuUse> },
+    /// Of several parts solved together, the one it went wrong with (its place among them).
+    Of { body: usize, error: Box<FeaError> },
 }
 
 impl std::fmt::Display for FeaError {
@@ -523,6 +525,7 @@ impl std::fmt::Display for FeaError {
         match self {
             FeaError::Mesh(e) => write!(f, "meshing failed: {e}"),
             FeaError::Material(m) => write!(f, "material: {m}"),
+            FeaError::Of { error, .. } => write!(f, "{error}"),
             FeaError::NoSupports => write!(f, "nothing holds the part: add a support (fixed or slide) on the faces it is held by"),
             FeaError::NoLoads => write!(f, "no loads: add a force, pressure, point load or gravity"),
             FeaError::EmptySet { name } => write!(f, "'{name}' names no faces of the part"),

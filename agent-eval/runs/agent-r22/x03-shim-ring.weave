@@ -1,0 +1,37 @@
+design reducer_ring "Saw blade reducer ring, 30 mm bore to 25.4 mm arbor"
+
+param blade_bore = 30 in 20..40        // bore of the blade
+param arbor_d = 25.4 in 12..30         // saw arbor, 1 inch
+param blade_t = 2.2 in 1.2..4          // blade plate at the bore, not the teeth
+param under = 0.2 in 0.1..0.4          // ring thinner than the plate, so the flanges clamp the blade
+param ch = 0.2 in 0.1..0.4             // lead-in on all four rims
+let ring_t = blade_t - under
+
+part ring material aisi1045 made: machined {
+  body = cylinder(d: blade_bore, h: ring_t)
+  bore = cut hole(d: arbor_d) on body.top through
+  lead = chamfer body.top.edges, body.bottom.edges ch
+}
+part blade reference {                 // only the middle of the blade is shown
+  plate = cylinder(d: 80, h: blade_t) at {z: -under/2}
+  hole = cut hole(d: blade_bore) on plate.top through
+}
+part arbor reference {
+  shaft = cylinder(d: arbor_d, h: 30) at {z: -15}
+}
+
+datum A ring.bore
+datum B ring.body.bottom
+tolerance ring.bore H7                 // 25.400 to 25.421: slides on the arbor
+tolerance ring.body h6                 // 29.987 to 30.000: goes into the blade by hand
+tolerance ring.body.side runout 0.02 to A
+tolerance height(ring) 0.05            // always under the blade plate
+tolerance ring.body.top parallelism 0.02 to B
+finish ring.bore Ra 1.6
+finish ring.body.side Ra 1.6
+tolerance ring general fine
+
+check single_solid(ring)
+check makeable(ring)
+check min_wall(ring) >= 1.6
+check height(ring) <= blade_t - 0.1

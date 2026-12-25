@@ -1,0 +1,94 @@
+camp_table: Folding camping table, 600 x 400: two plywood leg frames fold in under the top, one over the other
+built in 546 ms, 15 parts, 4 errors, 9 warnings, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0205, W0768 top, W0528 fixed_leaf2.h1, W0528 fixed_leaf2.h2, W0528 leg_leaf1.h, W0528 brace_leaf1.h and 4 more (each with its fix under `problems` at the end)
+
+part top (plywood, cut): 600 x 400 x 12 mm (x -300..300, y -200..200, z 468..480), 2,867,959 mm³, 66 faces, stays on `packer`, `leg1`, `fixed_leaf1` and 3 more as modelled, 12 holes or loops through
+  (6 more features built; --detail top lists them)
+
+part packer (plywood, machined): 64 x 380 x 12 mm (x 208..272, y -190..190, z 456..468), 286,080 mm³, 30 faces, stays on `top`, `leg2`, `fixed_leaf2` and 1 more as modelled, 8 holes or loops through
+  (3 features built; --detail packer lists them)
+
+part pad (plywood, machined): 56 x 90 x 12 mm (x 26..82, y 15..105, z 456..468), 57,600.3 mm³, 18 faces, stays on `top`, `fixed_leaf2`, `brace_leaf2` as modelled, 4 holes or loops through
+  (3 features built; --detail pad lists them)
+
+part leg1 (plywood, machined): 12 x 380 x 468 mm (x -270..-258, y -190..190, z 0..468), 1,172,540 mm³, 36 faces, 6 holes or loops through
+  (5 more features built; --detail leg1 lists them)
+
+part brace1 (plywood, machined): 178.704 x 90 x 142.107 mm (x -252.936..-74.233, y -105..-15, z 324.403..466.51), 229,889 mm³, 18 faces, 4 holes or loops through
+  (3 more features built; --detail brace1 lists them)
+
+part fixed_leaf1 (reference, steel): 220 x 340 x 10 mm (x -258..-38, y -170..170, z 458..468), 16,759 mm³, 54 faces, 3 SEPARATE SOLIDS (not joined), 6 holes or loops through
+  (11 features built; --detail fixed_leaf1 lists them)
+
+part leg_leaf1 (reference, steel): 10 x 340 x 35 mm (x -258..-248, y -170..170, z 433..468), 9,592.8 mm³, 32 faces, 2 SEPARATE SOLIDS (not joined), 8 holes or loops through
+  (6 more features built; --detail leg_leaf1 lists them)
+
+part brace_leaf1 (reference, steel): 195 x 60 x 155 mm (x -258..-63, y -90..-30, z 313..468), 10,300.7 mm³, 32 faces, 2 SEPARATE SOLIDS (not joined), 6 holes or loops through
+  (9 more features built; --detail brace_leaf1 lists them)
+
+part flap1 (reference, steel): 10 x 60 x 35 mm (x -258..-248, y -90..-30, z 288..323), 4,871.9 mm³, 16 faces, 4 holes or loops through
+  (5 features built; --detail flap1 lists them)
+
+part leg2 (plywood, machined): 12 x 380 x 456 mm (x 258..270, y -190..190, z 0..456), 1,158,140 mm³, 36 faces, 6 holes or loops through
+  (5 more features built; --detail leg2 lists them)
+
+part brace2 (plywood, machined): the same as `brace1`, at x 74.23..252.94, y 15..105, z 312.4..454.51
+
+part fixed_leaf2 (reference, steel): 220 x 340 x 10 mm (x 38..258, y -170..170, z 446..456), 16,512.8 mm³, 48 faces, 3 SEPARATE SOLIDS (not joined), 6 holes or loops through
+  (11 more features built; --detail fixed_leaf2 lists them)
+
+part leg_leaf2 (reference, steel): 10 x 340 x 35 mm (x 248..258, y -170..170, z 421..456), 9,592.8 mm³, 32 faces, 2 SEPARATE SOLIDS (not joined), 8 holes or loops through
+  (6 features built; --detail leg_leaf2 lists them)
+
+part brace_leaf2 (reference, steel): 195 x 60 x 155 mm (x 63..258, y 30..90, z 301..456), 10,300.7 mm³, 32 faces, 2 SEPARATE SOLIDS (not joined), 6 holes or loops through
+  (9 features built; --detail brace_leaf2 lists them)
+
+part flap2 (reference, steel): the same as `flap1`, at x 248..258, y 30..90, z 276..311
+
+checks
+  skip  sequence("flap[1]=max, flap[2]=max", "brace[1]=max", "leg[1]=90", "brace[2]=max", "leg[2]=90")  (step 1: `flap[1]` has no joint in an `assembly` block (the jointed parts are `leg1`, `leg2`, `brace1`, `brace2`, `flap1`, `flap2`))  [C0426]
+note[N0306] wheels: `leg1`, `leg2` turn on level axes and carry it on the floor (z = 0); nothing else reaches it
+note[N0300] motion: `leg1` hinge about -y through (-253, 0, 463), 0..90°: see W0570
+note[N0300] motion: `leg2` hinge about +y through (253, 0, 451), 0..90°: see W0570
+note[N0300] motion: `brace1` hinge about -y through (-68, 0, 463), 0..141.911°: see W0570
+note[N0300] motion: `brace2` hinge about +y through (68, 0, 451), 0..141.911°: see W0570
+note[N0300] motion: `flap1` hinge about -y through (-253, 0, 318), 0..128.089° on `brace1`: moves freely, hits nothing on the way; stopped at 0° (`flap1` meets … [more: --detail N0300]
+note[N0300] motion: `flap2` hinge about +y through (253, 0, 306), 0..128.089° on `brace2`: moves freely, hits nothing on the way; stopped at 0° (`flap2` meets … [more: --detail N0300]
+note[N0305] stability: `leg1` with `fixed_leaf1`, `leg_leaf1`, `brace_leaf1`, `flap1` on it falls over as it stands (its centre of mass is past the edge of its … [more: --detail N0305]
+note[N0305] stability: `leg2` with `fixed_leaf2`, `leg_leaf2`, `brace_leaf2`, `flap2` on it falls over as it stands (its centre of mass is past the edge of its … [more: --detail N0305]
+note[N0102] stands on the table (z 0) on: `leg1.body` within x -268.5..-259.5, y -188.5..188.5; `leg2.body` within x 259.5..268.5, y -188.5..188.5
+note[N0202] bill of materials: make top (1950.2 g Birch plywood, 2868 cm³), packer (194.5 g Birch plywood, 286.1 cm³), pad (39.2 g Birch plywood, 57.6 cm³), … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `leg1`: 8 (8 along z within [x -270..-258, y -190..190, z 1.5..468])
+note[N0111] sharp outside edges running into the rounds on `leg2`: 8 (8 along z within [x 258..270, y -190..190, z 1.5..456])
+note[N0110] gaps between parts: `top` touches `packer` over x 208..272, y -190..190, z 468; `top` touches `pad` over x 26..82, y 15..105, z 468; `top` touches … [more: --detail N0110]
+note[N0760] making: `top`, cut from sheet, of Birch plywood: 12 mm sheet, 600 × 400 mm flat; then drilled: `brace_bolts`, `leg_bolts`, `pack_bolts`, `pad_bolts`, holes and strips wide enough
+note[N0760] making: `packer`, machined, of Birch plywood: held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, 16 holes a drill makes, walls 1.5 mm or more
+note[N0760] making: `pad`, machined, of Birch plywood: held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, 8 holes a drill makes, walls 1.5 mm or more
+note[N0760] making: `leg1`, machined, of Birch plywood: held 2 ways up, cut from -x, +x; a cutter reaches every face, no sharp inside corners, 10 holes a drill makes, walls 1.5 mm or more
+note[N0760] making: `brace1`, machined, of Birch plywood: held 7 ways up, cut from -y, +y, +z, -x, -z, +x, (-0.62, 0, 0.79); a cutter reaches every face, no … [more: --detail N0760]
+note[N0760] making: `leg2`, machined, of Birch plywood: held 2 ways up, cut from +x, -x; a cutter reaches every face, no sharp inside corners, 10 holes a drill makes, walls 1.5 mm or more
+note[N0760] making: `brace2`, machined, of Birch plywood: held 7 ways up, cut from +y, -y, +z, +x, -z, -x, (0.62, 0, 0.79); a cutter reaches every face, no … [more: --detail N0760]
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `sequence("flap[1]=max, flap[2]=max", "brace[1]=max", "leg[1]=90", … [more: --detail N0705]
+note[N0703] balance: `leg1` with `leg_leaf1` (872.632 g) turns about the y axis through (-253, 0, 463): centre of mass (-263.3, 0, 320.7) at 142.7 mm from the … [more: --detail N0703]
+note[N0703] balance: `leg2` with `leg_leaf2` (862.84 g) turns about the y axis through (253, 0, 451): centre of mass (263.3, 0, 312.2) at 139.1 mm from the … [more: --detail N0703]
+note[N0703] balance: `brace1` with `brace_leaf1`, `flap1` (275.429 g) turns about the y axis through (-68, 0, 463): centre of mass (-179.8, -60, 382.9) at … [more: --detail N0703]
+note[N0703] balance: `brace2` with `brace_leaf2`, `flap2` (275.429 g) turns about the y axis through (68, 0, 451): centre of mass (179.8, 60, 370.9) at 137.5 … [more: --detail N0703]
+note[N0703] balance: `flap1` (38.244 g) turns about the y axis through (-253, 0, 318): centre of mass (-255.5, -60, 307.5) at 10.8 mm from the axis, inertia … [more: --detail N0703]
+note[N0703] balance: `flap2` (38.244 g) turns about the y axis through (253, 0, 306): centre of mass (255.5, 60, 295.5) at 10.8 mm from the axis, inertia 8850 … [more: --detail N0703]
+
+problems
+error[E0205] `for k` has the same name as something else in the design
+  --> design.weave:102:63
+   |  h = cut hole(d: 5.2, csk: 9.2, depth: 5) at [for y in ly, k in yy: {x: s*(xi - 2), y: y + k, z: u - hp - hh}] along [s, 0, 0]
+   |                                                            ^
+   = fix: use another name for the `for` number
+error[E0205] `for t` has the same name as something else in the design
+  --> design.weave:113:54
+   |  h = cut hole(d: 5.2, csk: 9.2, depth: 5) at [for t in [hh, L - hh], k in yy: {x: s*(px + t*cs + 3*sn), y: Y + k, z: u - hp - t*sn + 3*cs}] along [s*sn, 0, cs]
+   |                                                   ^
+   = fix: use another name for the `for` number
+
+real	0m0.616s
+user	0m3.224s
+sys	0m0.216s

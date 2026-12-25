@@ -1,0 +1,105 @@
+[
+ {
+  "id": "x01-toilet-roll",
+  "kind": "easy",
+  "steps": [
+   "spare toilet roll holder that stands on the floor, 3 rolls high, simple"
+  ]
+ },
+ {
+  "id": "x02-chess-clock-foot",
+  "kind": "easy",
+  "steps": [
+   "Four stick on feet for a cutting board that slides around, 12 mm high, M4 countersunk screw through the middle"
+  ]
+ },
+ {
+  "id": "x03-shim-ring",
+  "kind": "easy",
+  "steps": [
+   "Reducer ring: my circular saw blade has a 30 mm bore, saw arbor is 25.4 mm (1 inch). blade is 2.2 thick. steel, laser cut or turned whatever is best"
+  ]
+ },
+ {
+  "id": "x04-umbrella-stand",
+  "kind": "medium",
+  "steps": [
+   "umbrella stand for a narrow hall, 4 umbrellas, catches the drips, tray should come out to empty it. Printer bed is 220x220"
+  ]
+ },
+ {
+  "id": "x05-hedge-gate-latch",
+  "kind": "medium",
+  "steps": [
+   "Sliding bolt latch for a garden gate that drops into a notch so the wind can't rattle it open: you lift the handle, slide it, and lower it. PETG, 12 mm bolt, 40 mm throw. Show me it can actually be opened."
+  ]
+ },
+ {
+  "id": "x06-camp-table",
+  "kind": "hard",
+  "steps": [
+   "Camping table that folds flat: 600 x 400 top, two leg frames that fold in under it one over the other, a brace that locks them open. 12 mm plywood legs and top, bolts and butt hinges. 20 kg on it. How thick is it folded?"
+  ]
+ },
+ {
+  "id": "x07-pelican",
+  "kind": "medium",
+  "steps": [
+   "Pelican pen holder for my desk, the open beak holds the pens, about 15 cm"
+  ]
+ },
+ {
+  "id": "x08-amp-chassis",
+  "kind": "hard",
+  "steps": [
+   "Sheet aluminium case for a small audio amp: 180 x 160 x 60 outside, two transistors in TO-220 on the back wall making 8 W each, vents top and bottom, 4 speaker posts, IEC inlet and a power switch at the back, volume knob in front. Will the transistors stay under 90 degrees?"
+  ]
+ },
+ {
+  "id": "x09-motor-bracket-weld",
+  "kind": "medium",
+  "steps": [
+   "Welded steel bracket for a NEMA 34 motor (gearbox, 30 Nm at the shaft) that bolts to an 80x80 square tube with U-bolts. I need to know the welds hold."
+  ]
+ },
+ {
+  "id": "x10-bike-trailer-hitch",
+  "kind": "hard",
+  "steps": [
+   "Quick release coupling between a bike's rear axle and a trailer arm (20 mm square alu tube): ball joint so it can turn in corners and lean, a pin that can't fall out. 40 kg trailer, braking and pulling about 300 N. Machined, not printed."
+  ]
+ },
+ {
+  "id": "x11-coin-bank",
+  "kind": "hard",
+  "steps": [
+   "Mechanical coin bank for my son: put a coin on the hand of a little robot, press a lever, the arm swings up and throws the coin in the slot in its head. Euro coins. printed, no glue, spring brings the arm back"
+  ]
+ },
+ {
+  "id": "x12-telescope-focuser",
+  "kind": "hard",
+  "steps": [
+   "Crayford style focuser for a 1.25 inch eyepiece on a 114 mm Newtonian tube: drawtube rides on 4 small bearings and is pushed by a shaft with a knob, 30 mm travel, lock screw. How much weight can it hold before it slips?"
+  ]
+ },
+ {
+  "id": "x13-aquarium-lid-edits",
+  "kind": "medium",
+  "steps": [
+   "Lid for a 60 x 30 cm aquarium (glass is 6 mm), needs to fit my printer so split it, has a feeding hatch on hinges",
+   "the hatch should be at the front left and open at least 100 degrees",
+   "I also need a cut out for a 25 mm hose and two cables in the back right corner",
+   "the lid sags in the middle, make it stiffer without making it higher than 25 mm"
+  ]
+ },
+ {
+  "id": "x14-spice-carousel-edits",
+  "kind": "medium",
+  "steps": [
+   "Two tier spice carousel, 12 jars of 45 mm diameter 110 high, turns on a bought lazy susan bearing",
+   "jars are 52 mm, sorry",
+   "can it take a third tier and still not tip when I pull out a jar at the top?"
+  ]
+ }
+]

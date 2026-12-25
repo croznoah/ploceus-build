@@ -1,0 +1,186 @@
+design spice_carousel_3 "Three-tier spice carousel for 18 jars on a bought 4 inch lazy susan bearing"
+
+// Jars
+param jar_d = 52 in 45..60            // widest point of the jar, lid included
+param jar_h = 110 in 80..125          // lid included
+param fit = 1.5 in 0.8..2             // socket is this much wider than the jar
+param jar_mass = 0.4 in 0.1..0.6      // kg, a full glass jar (also the 2.4 kg per tier written at the jars)
+
+// Bearing: square pressed-steel lazy susan. MEASURE YOURS
+param brg = 101.6 in 95..104          // side of the square plates
+param brg_t = 8 in 7..10              // overall height
+param brg_holes = 84 in 78..88        // hole spacing along a side
+param plate_t = 1.2
+
+// Carousel
+param rim = 12 in 8..16               // depth of the sockets
+param lift = 10 in 6..20              // spare height over a jar lifted out of its socket
+param low_floor = 12
+param up_floor = 5
+param base_h = 11.5
+param foot_h = 3
+param post_d = 44 in 40..46
+param base_d = 212 in 200..216        // wide, against tipping; still fits a 220 mm bed
+
+let socket_d = jar_d + fit
+let ring_r = socket_d + 3.5           // middle of the jars from the axis: 3.5 mm between sockets
+let deck_d = 2*ring_r + socket_d + 9  // 4.5 mm outside the sockets
+let z_brg = foot_h + base_h
+let z_low = z_brg + brg_t
+let z_post = z_low + low_floor
+let post_h = jar_h + rim + lift
+let tier = post_h + up_floor           // from one deck to the next
+let z_mid = z_post + post_h
+let z_top = z_mid + tier
+let z_knob = z_top + up_floor
+let screw_r = brg_holes * sqrt(2) / 2
+let key_h = 10                          // hex keys that stop posts and decks turning on each other
+let knob_h = 32
+let rod_l = z_knob + knob_h - 1 - (z_low + 0.5)
+let turn = 15                         // jars turned so the bearing's corners stay hidden
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG, infill: 25, walls: 4 }
+
+part feet reference {
+  pads = cylinder(d: 12, h: foot_h) at circle(12, d: base_d - 15, start: 15)
+}
+
+part base material PETG color "#3b3f45" {
+  plate  = cylinder(d: base_d, h: base_h) at {x: 0, y: 0, z: foot_h}
+  screws = cut hole(M4 clearance) on plate.top at circle(4, d: 2*screw_r, start: 45) through
+  nuts   = cut nut_trap(M4) on plate.bottom at circle(4, d: 2*screw_r, start: 45)
+  access = cut hole(d: 11) on plate.top at circle(4, d: 2*screw_r) through   // screwdriver way to the upper plate
+  soft   = fillet edges(plate.top, plate.side) 2.5
+  foot   = chamfer edges(plate.bottom, plate.side) 0.6
+}
+
+part bearing_low reference weighs 130 g {
+  plate = box(brg, brg, h: plate_t) at {x: 0, y: 0, z: z_brg}
+  race  = add tube(od: 84, id: 58, h: brg_t/2 - plate_t - 0.1) on plate.top
+  bore  = cut hole(d: 58) on plate.top at {x: 0, y: 0} through
+  holes = cut hole(d: 4.5) on plate.top at circle(4, d: 2*screw_r, start: 45) through
+}
+
+part bearing_top reference weighs 130 g {          // drawn an eighth of a turn on, as it is screwed down
+  plate = box(brg, brg, h: plate_t) at {x: 0, y: 0, z: z_low - plate_t} spin 45
+  race  = add tube(od: 84, id: 58, h: brg_t/2 - plate_t - 0.1) on plate.bottom
+  bore  = cut hole(d: 58) on plate.top at {x: 0, y: 0} through
+  holes = cut hole(d: 4.5) on plate.bottom at circle(4, d: 2*screw_r) through
+}
+
+part lower material PETG color "#d9cdb8" {
+  deck    = cylinder(d: deck_d, h: low_floor + rim) at {x: 0, y: 0, z: z_low}
+  grips   = cut cylinder(d: 34, h: 60) at circle(6, d: deck_d + 18, start: turn + 30, z: z_low - 10)
+  corners = fillet edges(deck.side, grips) 3.5
+  sockets = cut hole(d: socket_d, depth: rim) on deck.top at circle(6, d: 2*ring_r, start: turn)
+  seat    = cut hole(d: post_d + 0.4, depth: rim) on deck.top at {x: 0, y: 0}
+  key     = add hex(af: 20, h: key_h) at {x: 0, y: 0, z: z_post}
+  bore    = cut cylinder(d: 9, h: 60) at {x: 0, y: 0, z: z_low - 5}
+  nut     = cut nut_trap(M8) on deck.bottom at {x: 0, y: 0}
+  plate_screws = cut hole(M4 tap, depth: 9.5) on deck.bottom at circle(4, d: 2*screw_r)
+  lead    = chamfer edges(deck.top, sockets) 0.8
+  soft    = fillet edges(deck.top, deck.side) 1.2
+}
+
+// the two posts are the same print, and so are the two upper decks
+part post_a material PETG color "#3b3f45" {
+  tube   = cylinder(d: post_d, h: post_h) at {x: 0, y: 0, z: z_post}
+  key    = add hex(af: 20, h: up_floor + key_h) at {x: 0, y: 0, z: z_post + post_h}
+  socket = cut hex(af: 20.4, h: key_h + 0.4) at {x: 0, y: 0, z: z_post}
+  roof   = cut cone(20, 9, h: 5.5) at {x: 0, y: 0, z: z_post + key_h + 0.4}   // prints without a wide bridge
+  bore   = cut cylinder(d: 9, h: post_h + 40) at {x: 0, y: 0, z: z_post - 5}
+  foot   = chamfer edges(tube.bottom, socket) 0.5
+}
+part post_b material PETG color "#3b3f45" {
+  tube   = cylinder(d: post_d, h: post_h) at {x: 0, y: 0, z: (z_mid + up_floor)}
+  key    = add hex(af: 20, h: up_floor + key_h) at {x: 0, y: 0, z: (z_mid + up_floor) + post_h}
+  socket = cut hex(af: 20.4, h: key_h + 0.4) at {x: 0, y: 0, z: (z_mid + up_floor)}
+  roof   = cut cone(20, 9, h: 5.5) at {x: 0, y: 0, z: (z_mid + up_floor) + key_h + 0.4}   // prints without a wide bridge
+  bore   = cut cylinder(d: 9, h: post_h + 40) at {x: 0, y: 0, z: (z_mid + up_floor) - 5}
+  foot   = chamfer edges(tube.bottom, socket) 0.5
+}
+part middle material PETG color "#d9cdb8" {
+  deck    = cylinder(d: deck_d, h: up_floor + rim) at {x: 0, y: 0, z: z_mid}
+  grips   = cut cylinder(d: 34, h: 60) at circle(6, d: deck_d + 18, start: turn + 30, z: z_mid - 10)
+  corners = fillet edges(deck.side, grips) 3.5
+  sockets = cut hole(d: socket_d, depth: rim) on deck.top at circle(6, d: 2*ring_r, start: turn)
+  seat    = cut hole(d: post_d + 0.4, depth: rim) on deck.top at {x: 0, y: 0}
+  keyhole = cut hex(af: 20.4, h: 40) at {x: 0, y: 0, z: z_mid - 5}
+  lead    = chamfer edges(deck.top, sockets) 0.8
+  soft    = fillet edges(deck.top, deck.side) 1.2
+}
+part top material PETG color "#d9cdb8" {
+  deck    = cylinder(d: deck_d, h: up_floor + rim) at {x: 0, y: 0, z: z_top}
+  grips   = cut cylinder(d: 34, h: 60) at circle(6, d: deck_d + 18, start: turn + 30, z: z_top - 10)
+  corners = fillet edges(deck.side, grips) 3.5
+  sockets = cut hole(d: socket_d, depth: rim) on deck.top at circle(6, d: 2*ring_r, start: turn)
+  seat    = cut hole(d: post_d + 0.4, depth: rim) on deck.top at {x: 0, y: 0}
+  keyhole = cut hex(af: 20.4, h: 40) at {x: 0, y: 0, z: z_top - 5}
+  lead    = chamfer edges(deck.top, sockets) 0.8
+  soft    = fillet edges(deck.top, deck.side) 1.2
+}
+
+part knob material PETG color "#3b3f45" {
+  body   = cylinder(d: post_d, h: knob_h) at {x: 0, y: 0, z: z_knob}
+  socket = cut hex(af: 20.4, h: key_h + 0.4) at {x: 0, y: 0, z: z_knob}
+  roof   = cut cone(20, 9, h: 5.5) at {x: 0, y: 0, z: z_knob + key_h + 0.4}
+  bore   = cut cylinder(d: 9, h: 60) at {x: 0, y: 0, z: z_knob - 5}
+  foot   = chamfer edges(body.bottom, socket) 0.5
+  well   = cut hole(d: 24, depth: 10) on body.top at {x: 0, y: 0}      // washer, nut and a 13 mm socket
+  soft   = fillet edges(body.top, body.side) 2
+}
+
+part rod reference weighs 130 g {                  // M8 threaded rod, cut to length: clamps the whole stack
+  shaft = cylinder(d: 8, h: rod_l) at {x: 0, y: 0, z: z_low + 0.5}
+  washer = add cylinder(d: 16, h: 1.6) at {x: 0, y: 0, z: z_knob + knob_h - 10}
+  nut   = add hex(af: 13, h: 6.8) at {x: 0, y: 0, z: z_knob + knob_h - 8.4}
+}
+
+part jars_low reference weighs 2.4 kg {
+  jar = cylinder(d: jar_d, h: jar_h) at circle(6, d: 2*ring_r, start: turn, z: z_post)
+}
+part jars_mid reference weighs 2.4 kg {
+  jar = cylinder(d: jar_d, h: jar_h) at circle(6, d: 2*ring_r, start: turn, z: z_mid + up_floor)
+}
+part jars_top reference weighs 2.4 kg {
+  jar = cylinder(d: jar_d, h: jar_h) at circle(6, d: 2*ring_r, start: turn, z: z_top + up_floor)
+}
+
+assembly {
+  bearing_top hinge +z at {x: 0, y: 0, z: z_low} continuous "turn the carousel"
+  lower with bearing_top
+  post_a with bearing_top
+  middle with bearing_top
+  post_b with bearing_top
+  top with bearing_top
+  knob with bearing_top
+  rod with bearing_top
+  jars_low with bearing_top
+  jars_mid with bearing_top
+  jars_top with bearing_top
+}
+
+hardware M4x14 button x4 at bearing_low.holes nut: base.nuts "lower bearing plate to base"
+hardware M4x10 button x4 at bearing_top.holes "upper bearing plate to lower deck"
+
+// Full jars, plus 40 N pulling sideways on the top deck
+fixed lower.plate_screws
+load (6 * jar_mass * 9.81) N on lower.sockets.floor
+load (6 * jar_mass * 9.81) N on middle.sockets.floor
+load (6 * jar_mass * 9.81) N on top.sockets.floor
+load 40 N on top.deck.side toward +x
+check assembly_safety(lower, post_a, middle, post_b, top, glued: true) >= 2
+
+// A jar at the top tugged sideways, at mid height
+loadcase tug { load 10 N on top.sockets.floor height 55 mm toward +x }
+
+check single_solid(base, lower, post_a, middle, post_b, top, knob)
+check min_wall(base, lower, post_a, middle, post_b, top, knob) >= 1.6
+check fits_bed(base, lower, post_a, middle, post_b, top, knob, bed: size(220, 220, 250))
+check gap(jars_low, middle) >= rim + 5
+check gap(jars_mid, top) >= rim + 5
+check gap(jars_top, knob) >= 5
+check tip_angle(base, with: [feet, bearing_low, bearing_top, lower, post_a, middle, post_b, top, knob, rod, jars_low, jars_mid, jars_top]) >= 15 deg
+check tip_angle(base, with: [feet, bearing_low, bearing_top, lower, post_a, middle, post_b, top, knob, rod, jars_top]) >= 10 deg      // only the top deck full
+check tip_angle(base, with: [feet, bearing_low, bearing_top, lower, post_a, middle, post_b, top, knob, rod, jars_low, jars_mid, jars_top], case: tug) >= 5 deg
+check tip_angle(base, with: [feet, bearing_low, bearing_top, lower, post_a, middle, post_b, top, knob, rod, jars_top], case: tug) >= 0 deg

@@ -1,0 +1,95 @@
+-
+part bearing_1 reference material steel { race = std.ball_bearing("624") at {x: (bc + 2.5)*q, y: (bc - 2.5)*q, z: z1} along [-1, 1, 0] }
+part bearing_2 reference material steel { race = std.ball_bearing("624") at {x: (bc + 2.5)*q, y: (bc - 2.5)*q, z: z2} along [-1, 1, 0] }
+part bearing_3 reference material steel { race = std.ball_bearing("624") at {x: -(bc + 2.5)*q, y: (bc - 2.5)*q, z: z1} along [1, 1, 0] }
+part bearing_4 reference material steel { race = std.ball_bearing("624") at {x: -(bc + 2.5)*q, y: (bc - 2.5)*q, z: z2} along [1, 1, 0] }
+
+part drawtube material PETG print: flipped color "#8d97a5" {
+  tube   = cylinder(d: 2*tr, h: top + col - low) at {x: 0, y: 0, z: low}
+  flat_s = cut box(x: 30, y: 10, z: top - ledge) at {x: 0, y: -(fl + 5), z: ledge}      // shaft runs here
+  flat_r = cut box(14, 30, h: 10) at {x: fl*q, y: fl*q, z: (low + top)/2} along [1, 1, 0]
+  flat_l = cut box(14, 30, h: 10) at {x: -fl*q, y: fl*q, z: (low + top)/2} along [-1, 1, 0]
+  collar = add cylinder(d: 48, h: col) at {x: 0, y: 0, z: top}
+  bore   = cut cylinder(d: ep_bore, h: 200) at {x: 0, y: 0, z: -60}
+  ep_ins = cut hole(M3x5.7 heat set insert) at {x: 24, y: 0, z: top + 9} along -x
+  ep_run = cut hole(d: 3.4, depth: 10) at {x: 24, y: 0, z: top + 9} along -x
+  lead   = chamfer edges(collar.top, bore) 0.6
+  rim    = chamfer edges(collar.top, collar) 1
+}
+part shaft material steel {
+  rod = cylinder(d: 2*sr, h: 100) at {x: -50, y: ys, z: zs} along +x
+}
+part pusher material PETG color "#d9822b" {
+  block = box(x: 2*bw, y: 13.4, z: 18) at {x: 0, y: -27.3, z: zs - 9}
+  bore  = cut hole(d: 2*sr + 0.15) at {x: 0, y: ys, z: zs} along +x through
+  spring_seat = cut hole(d: 7.8, depth: 8) on block.side(-y) at [{x: -sx, z: zs}, {x: sx, z: zs}]
+  screw_hole = cut hole(d: 4.6) on block.side(-y) at [{x: -sx, z: zs}, {x: sx, z: zs}] through
+}
+for i, s in [-1, 1] {
+  part spring[i] reference material steel { coil = tube(od: 7.3, id: 5.3, h: spring_l) at {x: s*sx, y: -26, z: zs} along -y }
+  part washer[i] reference material steel { ring = std.washer("M4") at {x: s*sx, y: -26 - spring_l, z: zs} along -y }
+  part preload[i] reference material steel { screw = std.socket_head_screw("M4", l: 30) at {x: s*sx, y: -26.8 - spring_l, z: zs} along -y }
+}
+for i, s in [-1, 1] {
+  part knob[i] material PETG color "#d9822b" {
+    hub  = cylinder(d: 20, h: 9) at {x: s*(bw + 0.6), y: ys, z: zs} along [s, 0, 0]
+    grip = add cylinder(d: 32, h: 13) at {x: s*(bw + 9.6), y: ys, z: zs} along [s, 0, 0]
+    edge = chamfer grip.top.edges 1.2
+    bore = cut hole(d: 2*sr + 0.1, depth: 17.8) at {x: s*(bw + 0.6), y: ys, z: zs} along [s, 0, 0]
+    ins  = cut hole(M3x5.7 heat set insert) at {x: s*(bw + 5), y: ys, z: zs + 10} along -z
+    run  = cut hole(d: 3.4, depth: 8) at {x: s*(bw + 5), y: ys, z: zs + 10} along -z
+    flute = cut cylinder(d: 4, h: 14) at circle(16, d: 33.5, centre: {x: s*(bw + 9.6), y: ys, z: zs}) along [s, 0, 0]
+  }
+}
+part lock_pad material nylon { plug = cylinder(d: 4, h: 4) at {x: 0, y: -fl, z: z2} along -y }
+part lock_screw reference material steel { screw = std.thumb_screw("M4", l: 16) at {x: 0, y: -fl - 20, z: z2} along -y }
+part ep_screw reference material steel { screw = std.thumb_screw("M3", l: 10) at {x: 25.9, y: 0, z: top + 9} along +x }
+part eyepiece reference {
+  barrel = cylinder(d: 31.75, h: 28) at {x: 0, y: 0, z: top + col - 28}
+  head   = add cylinder(d: 40, h: 40) at {x: 0, y: 0, z: top + col}
+}
+
+assembly {
+  shaft hinge +x at {y: ys, z: zs} range [0, travel / (sr * 3.14159265 / 180)] "focus"
+  for i in 1..2 { knob[i] with shaft }
+  drawtube slide +z range [0, travel] follows shaft ratio sr * 3.14159265 / 180
+  eyepiece with drawtube
+  ep_screw with drawtube
+}
+
+hardware 1x7.3x21.5 stainless spring x2 "between pusher and preload screws"
+hardware M4x30 socket x2 "preload screws, with an M4 washer each"
+hardware M4 washer x2
+hardware 624 ball bearing x4 "drawtube rollers"
+hardware M4x20 socket x2 at body.axle_r "bearing axles"
+hardware M4x20 socket x2 at body.axle_l "bearing axles"
+hardware M4x8.1 heat set insert x2 at body.spring_ins
+hardware M4x8.1 heat set insert x1 at body.lock_ins
+hardware M3x5.7 heat set insert x1 at drawtube.ep_ins
+hardware M3x5.7 heat set insert x1 at knob[1].ins
+hardware M3x5.7 heat set insert x1 at knob[2].ins
+hardware M3x6 set screw x2 "knobs to shaft"
+hardware M4x16 thumb screw x1 "drawtube lock"
+hardware M3x10 thumb screw x1 "eyepiece"
+hardware M4x16 socket x2 at body.bolt_r nut: lock washer: nut "to the telescope tube"
+hardware M4x16 socket x2 at body.bolt_l nut: lock washer: nut "to the telescope tube"
+
+// someone knocks the eyepiece or leans on the focuser; springs and lock pull the front wall
+fixed body.bolt_r, body.bolt_l
+loadcase knock { load 50 N on body.block.top toward -y }
+loadcase side  { load 50 N on body.block.top toward +x }
+fixed pusher.spring_seat
+loadcase press { load grip_n N on pusher.bore toward -y }
+check safety_factor(body) >= 3
+check safety_factor(pusher) >= 3
+
+check hold_kg >= 1
+check hold_locked_kg >= 2
+check tilt_kg >= 0.7
+check spring_n <= 38
+check single_solid(body, drawtube, pusher)
+check min_wall(body) >= 1.6
+check min_wall(drawtube) >= 1.6
+check min_wall(pusher) >= 1.4
+check mass(drawtube) <= 90 g
+check fits_bed(body, drawtube, bed: size(220, 220, 250))

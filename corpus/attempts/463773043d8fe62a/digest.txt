@@ -1,0 +1,17 @@
+built in 1 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0108 weighs (each with its fix under `problems` at the end)
+
+problems
+error[E0108] `weighs` takes a weight written out
+  --> design.weave:97:32
+   |  part jars_low reference weighs (6 * jar_mass) kg {
+   |                                 ^
+   = fix: `part jars_low reference weighs 9 kg {` (g, kg, lb or oz)
+error[E0108] `weighs` takes a weight written out
+  --> design.weave:100:31
+   |  part jars_up reference weighs (6 * jar_mass) kg {
+   |                                ^
+   = fix: `part jars_up reference weighs 9 kg {` (g, kg, lb or oz)
+end: 2 errors, 0 warnings; first error[E0108] weighs; fix: `part jars_low reference weighs 9 kg {` (g, kg, lb or oz); all of them, with fixes, under `problems` above
+nothing to render

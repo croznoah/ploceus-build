@@ -918,7 +918,7 @@ fn fit(cx: &SegCx, k: usize, first: St, last: St, lo: f64, hi: f64) -> Result<Fi
             return Ok(Fitted { sts, us, rows, ders: ders.into_iter().map(|d| d.unwrap()).collect() });
         }
         if sts.len() + insert.len() > MAX_STATIONS {
-            return Err("the blend surface needs too many cross-sections".into());
+            return Err("the blend surface needs too many cross-sections: the faces beside this edge turn too fast along it for a round of any size, so leave it sharp or draw it rounder".into());
         }
         for (i, s) in insert.into_iter().rev() {
             sts.insert(i, s);

@@ -1,0 +1,49 @@
+design pelican_pen_holder "Pelican with a wide-open beak: pens stand in the pouch"
+
+param wall  = 3.2 in 2.4..4      // pouch wall
+param floor = 4 in 3..8          // under the pens
+param lip   = 1.6 in 1..2.5      // how far the beak edge stands out from the pouch
+
+// outline seen from above: x from b (throat) to f (tip), half width w, t = how full it is near the tip
+let beak(b, f, w, t) = spline([f, 0], [b + 0.8*(f - b), t*w], [b + 0.42*(f - b), w], [b + 0.1*(f - b), 0.68*w], [b, 0], [b + 0.1*(f - b), -0.68*w], [b + 0.42*(f - b), -w], [b + 0.8*(f - b), -t*w])
+// the pouch, drawn in by g (negative: grown)
+let bag(g) = loft(beak(-14 + g, 30 - g, 18 - g, 0.72), beak(-14 + g, 53 - g, 25 - g, 0.72), beak(-14 + g, 67 - 1.2*g, 28 - g, 0.66), beak(-14 + g, 79 - 1.6*g, 25 - g, 0.52), beak(-14 + g, 92 - 2*g, 21 - g, 0.42), at: [0, 22, 48, 78, 112])
+
+part pelican material PLA color "#f4efe6" print: -z {
+  // lower beak: a band round the mouth, then the pouch hanging in it
+  jaw    = bag(-lip) at {x: 0, y: 0, z: 0}
+  tip    = cut box(20, 40, h: 60) at {x: 97, y: 0, z: 70}   // blunt, not a spike
+  under  = cut polygon([-60, -10], [140, -10], [140, 98], [92, 98], spline([45, 77], [0, 70]), [-60, 70], h: 120) at {x: 0, y: 60, z: 0} along -y
+  slope  = chamfer edges(under, jaw.side) 1.4
+  pouch  = add bag(0) at {x: 0, y: 0, z: 0}
+  gape   = cut polygon([-60, 79], [0, 79], spline([45, 85], [92, 104]), [140, 130], [140, 160], [-60, 160], h: 120) at {x: 0, y: 60, z: 0} along -y
+  tip_2  = cut box(20, 40, h: 60) at {x: 97, y: 0, z: 70}
+  body   = add ellipsoid(88, 66, h: 76) at {x: -32, y: 0, z: 22}
+  tail   = add loft(ellipse(26, 38), ellipse(17, 34), ellipse(6, 24), at: [[0, 0, 0], [-15, 0, 10], [-30, 0, 18]]) at {x: -46, y: 0, z: 28}
+  neck   = add loft(circle(d: 46), circle(d: 31), circle(d: 27), circle(d: 30), along: spline([-44, 0, 34], [-47, 0, 56], [-40, 0, 76], [-26, 0, 88])) at {x: 0, y: 0, z: 0}
+  inside = cut bag(wall) at {x: 0, y: 0, z: floor}
+  head   = add ellipsoid(42, 37, h: 36) at {x: -25, y: 0, z: 90}
+  bill   = add loft(ellipse(22, 32), ellipse(13, 29), ellipse(9, 24), ellipse(8, 22), ellipse(6, 11), at: [[0, 0, 0], [7, 0, 18], [14, 0, 38], [21, 0, 55], [31, 0, 64]]) at {x: -19, y: 0, z: 86}
+  wing_l = add loft(ellipse(8, 18), ellipse(13, 38), ellipse(11, 28), ellipse(6, 9), along: spline([-10, 24, 34], [-30, 30, 33], [-56, 25, 34], [-77, 12, 40])) at {x: 0, y: 0, z: 0}
+  wing_r = add loft(ellipse(8, 18), ellipse(13, 38), ellipse(11, 28), ellipse(6, 9), along: spline([-10, -24, 34], [-30, -30, 33], [-56, -25, 34], [-77, -12, 40])) at {x: 0, y: 0, z: 0}
+  eyes   = add sphere(d: 9) at {x: -23, y: 17, z: 96}, {x: -23, y: -17, z: 96}
+  foot_l = add polygon([-10, 5, 3], [52, 3, 4], [46, 15, 6], [52, 27, 4], [40, 29, 6], [38, 41, 4], [-10, 22, 3], h: 5) at {x: 0, y: 0, z: 0}
+  foot_r = add polygon([-10, -5, 3], [-10, -22, 3], [38, -41, 4], [40, -29, 6], [52, -27, 4], [46, -15, 6], [52, -3, 4], h: 5) at {x: 0, y: 0, z: 0}
+  flat   = cut box(300, 200, h: 60) at {x: 0, y: 0, z: -60}
+}
+// ten pens' weight, gathered as three thick ones near the front of the pouch
+part pens reference material PLA {
+  a = cylinder(d: 14, h: 145) at {x: 5, y: 0, z: floor + 3} along [0.22, 0, 1]
+  b = add cylinder(d: 14, h: 145) at {x: 14, y: 10, z: floor + 8} along [0.3, 0, 1]
+  c = add cylinder(d: 14, h: 145) at {x: 14, y: -10, z: floor + 8} along [0.3, 0, 1]
+}
+printer { nozzle: 0.4 mm, layer: 0.2 mm, infill: 15, walls: 3 }
+
+check single_solid(pelican)
+check min_wall(pelican) >= 2
+check height(pelican) <= 156
+check volume(pelican.inside) >= 100 ml
+check tip_angle(pelican, with: pens) >= 12 deg
+check looks("side: round body, S neck, small head, long hooked upper beak thrown up, long lower beak with a deep pouch; front: pouch between two webbed feet", seen: "side: round body with folded wing, S neck, ball head with eye, long hooked beak rising to the top, long lower beak with an edge band and a pouch curving down to the feet; front: tapering pouch, wings either side, webbed feet below, upper beak standing above")
+accept W0750 pelican "1 mm start of the beak band, in the same gap that gets support under the head"
+accept W0751 pelican "tree support under the head, tail and wings; open from both sides, easy to pull out"

@@ -13,6 +13,8 @@ pub const CATALOG_FIELDS: &[&str] = &["kind", "words", "group", "hole", "depth",
 /// Words after a load line's value: where it acts and which way.
 /// What a corner's radius is called: `[34, 20, r: 14]`.
 const CORNER: &[&str] = &["r", "radius", "fillet"];
+/// What `(h + 4) mm` calls: no name a design can write.
+pub const IN_UNIT: &str = "in unit";
 const LOAD_KINDS: &[&str] = &["load", "pressure", "torque", "fixed", "rests", "gravity", "heat", "ambient", "fan", "contact"];
 const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around", "cycles", "for", "in", "within", "height", "between"];
 /// Words the parser reads that do nothing yet: not offered in fix lines.
@@ -370,6 +372,17 @@ impl Parser {
         }
         (u, n)
     }
+    /// `e` in the unit `w` that stands behind it: `(h + 4) mm`, `heat watts W`.
+    fn in_unit(&mut self, e: Expr, w: String) -> Expr {
+        let (w, tokens) = self.whole_unit(w);
+        let mut at = self.bump().span;
+        for _ in 1..tokens {
+            at = at.to(self.bump().span);
+        }
+        let span = e.span.to(at);
+        let args = vec![Arg { name: None, value: e }, Arg { name: None, value: Expr { kind: ExprKind::Str(w), span: at } }];
+        Expr { kind: ExprKind::Call { callee: Box::new(Expr { kind: ExprKind::Name(IN_UNIT.into()), span: at }), args }, span }
+    }
     fn end_statement(&mut self, what: &str) -> PResult<()> {
         if self.at_line_end() {
             Ok(())
@@ -386,7 +399,7 @@ impl Parser {
             {
                 // (`(torque) N*mm`: all of it.)
                 let u = self.whole_unit(u).0;
-                return Err(Diag::error("E0102", format!("unexpected {found} after {what}"), span).fix(format!("a unit goes right behind a number, not behind a name or a bracket: leave `{u}` out where the value has its unit already (a plain length is in mm), or write `(…) * 1 {u}`")));
+                return Err(Diag::error("E0102", format!("unexpected {found} after {what}"), span).fix(format!("a unit goes right behind a number or a bracket (`(a + b) mm`), not behind a name: leave `{u}` out where the value has its unit already (a plain length is in mm), or write `(…) {u}`")));
             }
             Err(Diag::error("E0102", format!("unexpected {found} after {what}"), span)
                 .fix("put each feature or item on its own line, and continuation lines indented deeper"))
@@ -686,7 +699,7 @@ impl Parser {
                     _ => None,
                 };
                 let Some(grams) = grams else {
-                    return Err(Diag::error("E0108", "`weighs` takes a weight written out", at).fix(format!("`part {} reference weighs 9 kg {{` (g, kg, lb or oz)", name.name)));
+                    return Err(Diag::error("E0108", "`weighs` takes a weight written out as a number, not a param or a sum", at).fix(format!("`part {} reference weighs 9 kg {{` (g, kg, lb or oz)", name.name)));
                 };
                 self.bump();
                 modifiers.push((key, Some(Ident { name: format!("{grams}"), span: at })));
@@ -1514,16 +1527,7 @@ impl Parser {
                 let v = self.additive()?;
                 // `heat pi_watts W in pi`: a number from a param, with its unit after it.
                 Some(match self.peek().clone() {
-                    Tok::Ident(w) if !LOAD_WORDS.contains(&w.as_str()) && crate::units::is_unit(&w) => {
-                        let (w, tokens) = self.whole_unit(w);
-                        let mut at = self.bump().span;
-                        for _ in 1..tokens {
-                            at = at.to(self.bump().span);
-                        }
-                        let one = Expr { kind: ExprKind::Num { value: 1.0, unit: Some(w) }, span: at };
-                        let span = v.span.to(at);
-                        Expr { kind: ExprKind::Binary { op: BinOp::Mul, lhs: Box::new(v), rhs: Box::new(one) }, span }
-                    }
+                    Tok::Ident(w) if !LOAD_WORDS.contains(&w.as_str()) && crate::units::is_unit(&w) => self.in_unit(v, w),
                     _ => v,
                 })
             }
@@ -2132,7 +2136,11 @@ impl Parser {
                 let e = self.expr()?;
                 self.depth -= 1;
                 self.expect_sym(")", "to close the parenthesis")?;
-                Ok(e)
+                // `(h + 4) mm`: a sum in the unit behind it (`in` is a word before it is an inch, as `at` is).
+                match self.peek().clone() {
+                    Tok::Ident(w) if !LOAD_WORDS.contains(&w.as_str()) && crate::units::is_unit(&w) && !matches!(self.peek2(), Tok::Sym(":" | "=" | "." | "(" | "[")) => Ok(self.in_unit(e, w)),
+                    _ => Ok(e),
+                }
             }
             Tok::Sym("[") => {
                 self.bump();

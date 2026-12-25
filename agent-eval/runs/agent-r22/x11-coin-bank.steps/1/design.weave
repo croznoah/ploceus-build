@@ -1,0 +1,187 @@
+design robot_bank "Robot coin bank: press the lever, the arm throws a euro coin into its mouth"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+// ---- sizes to change ----
+param coin_d = 25.75 in 24..28        // largest coin: 2 euro
+param coin_t = 2.4 in 2..3            // thickest coin: 50 cent
+param wall = 2.8 in 2.4..4
+param play = 0.3 in 0.2..0.5          // gap a side between moving parts
+param swing = 100 in 95..102          // degrees the arm turns
+param lever_l = 62 in 50..66          // axle to the middle of the lever's pad
+
+// ---- layout (robot faces -y) ----
+let mod = 1.5
+let n_arm = 14
+let n_lever = 42
+let ratio = n_arm / n_lever
+let ay = -14                          // both axles
+let az = 78                           // shoulder axle
+let lz = az - mod * (n_arm + n_lever) / 2   // lever axle
+let bw = 64                           // body width
+let front = -26
+let back = 30
+let deck = 109                        // top of the shoulders, sill of the mouth
+let top = 166
+let face = -1                         // the head's front
+let hw = 48                           // head width
+let mouth_w = 39.6
+let mouth_h = 40
+let foot = 8
+let shaft_r = 4.5
+let shaft_f = 3.3                     // axle's middle to its flat
+let x0 = bw / 2 + 2                   // moving parts start here on both sides
+let x1 = x0 + 7
+let reach = 53.5                      // shoulder to the middle of the hand
+let rest_up = 17                      // lever's angle above level at rest
+
+// D outline round (cy, cz), flat side down
+let dee(r, f, cy, cz) = polygon([for i in 0..36: [cy + r * cos(-90 + acos(f / r) + i * (360 - 2 * acos(f / r)) / 36), cz + r * sin(-90 + acos(f / r) + i * (360 - 2 * acos(f / r)) / 36)]])
+let sock(cz) = dee(shaft_r + 0.15, shaft_f + 0.15, ay, cz)
+
+// spiral return spring, seen from the right: (y, z)
+let sp_t = 2
+let sp_in = 9
+let sp_out = 22
+let sp_turn = 2 * 360 
+let sp_free = 60                      // where its peg sits when relaxed
+let sp_pt(i, n, dr) = [ay + (sp_in + (sp_out - sp_in) * i / n + dr) * cos(sp_free + sp_turn * (1 - i / n)), lz + (sp_in + (sp_out - sp_in) * i / n + dr) * sin(sp_free + sp_turn * (1 - i / n))]
+
+// the line the arm's edge lies on when it is up, s along it from the shoulder
+let up_y(s) = ay + 7 * sin(180 - swing) + s * cos(180 - swing)
+let up_z(s) = az - 7 * cos(180 - swing) + s * sin(180 - swing)
+
+part body material PETG color "#3f8fd2" {
+  base   = rounded_box(62, 66, h: foot, r: 6) at {x: 0, y: 1, z: 0}
+  feet   = add rounded_box(36, 122, h: foot, r: 12) at [{x: -31, y: -27, z: 0}, {x: 31, y: -27, z: 0}]
+  torso  = add rounded_box(bw, back - front, h: deck - foot, r: 4) at {x: 0, y: (front + back) / 2, z: foot}
+  head   = add rounded_box(hw, back - face, h: top - deck, r: 4) at {x: 0, y: (face + back) / 2, z: deck}
+  crown  = chamfer edges(head.top, head) 3
+  heels  = add rounded_box(24, 44, h: foot, r: 8) at [{x: -37, y: 24, z: 0}, {x: 37, y: 24, z: 0}]
+  toes   = chamfer edges(feet.top, feet) 1.5
+
+  // coin room: straight, then 45 degree shoulders, then the throat
+  room   = cut box(x: bw - 2 * wall, y: back - front - 2 * wall, z: 88) at {x: 0, y: (front + back) / 2, z: foot}
+  slope_ = cut loft(rect(bw - 2 * wall, back - front - 2 * wall), rect(mouth_w + 2, back - front - 2 * wall), at: [[0, 0, 0], [0, 0, 8.6]]) at {x: 0, y: (front + back) / 2, z: foot + 88}
+  throat = cut box(x: mouth_w + 2, y: back - front - 2 * wall, z: deck - foot - 88) at {x: 0, y: (front + back) / 2, z: foot + 88}
+  skull  = cut box(x: mouth_w + 2, y: back - face - 2 * wall, z: top - deck - 16.6) at {x: 0, y: (face + back) / 2, z: deck}
+  vault  = cut loft(rect(mouth_w + 2, back - face - 2 * wall), rect(14, back - face - 2 * wall), at: [[0, 0, 0], [0, 0, 13.8]]) at {x: 0, y: (face + back) / 2, z: top - 16.6}
+  mouth  = cut polygon([-mouth_w / 2, deck], [mouth_w / 2, deck], [mouth_w / 2, deck + mouth_h - 11], [7, deck + mouth_h + 1.8], [-7, deck + mouth_h + 1.8], [-mouth_w / 2, deck + mouth_h - 11], h: wall + 2) at {x: 0, y: face + wall + 1, z: 0} along -y   // 45 degree arch: prints without support
+
+  // axle bearings, right through both side walls
+  bores  = cut cylinder(d: 2 * shaft_r + 2 * play, h: bw + 2) at [{x: -bw / 2 - 1, y: ay, z: az}, {x: -bw / 2 - 1, y: ay, z: lz}] along +x
+  // spring peg holes: relaxed, +30, +60 degrees of tension
+  pegs   = cut cylinder(d: 6.6, h: 6) at [for k in 0..2: {x: bw / 2 - 4, y: ay + sp_out * cos(sp_free - 30 * k), z: lz + sp_out * sin(sp_free - 30 * k)}] along +x
+
+  // stops for the arm
+  dn_brace = add loft(rect(1, 5), rect(10.8, 5), at: [[-2.2, 0, 0], [2.7, 0, 10]]) at {x: bw / 2, y: front + 3.5, z: az - 20}
+  stop_dn = add box(x: 10.8, y: 5, z: 3) at {x: bw / 2 + 2.7, y: front + 3.5, z: az - 10}
+  stop_up = add polygon([up_y(18), up_z(18)], [10, up_z(18)], [10, up_z(30)], [up_y(30), up_z(30)], h: 8) at {x: bw / 2, y: 0, z: 0} along +x
+  up_brace = chamfer edges(stop_up.side(1), torso) 8
+
+  // slide-out floor
+  way    = cut polygon([-18.3, -1], [-18.3, 0.5], [-20.8, 3], [-18.3, 5.8], [-18.3, foot + 1], [18.3, foot + 1], [18.3, 5.8], [20.8, 3], [18.3, 0.5], [18.3, -1], h: 45) at {x: 0, y: back - wall, z: 0} along -y
+  gate   = cut polygon([-18.3, -1], [-18.3, 0.5], [-20.8, 3], [-18.3, 5.8], [-5, 19.1], [5, 19.1], [18.3, 5.8], [20.8, 3], [18.3, 0.5], [18.3, -1], h: 12) at {x: 0, y: 38, z: 0} along -y
+  dents  = cut polygon([-18.3, -0.3], [-21.6, 3], [-18.3, 6.3], [18.3, 6.3], [21.6, 3], [18.3, -0.3], h: 4.6) at {x: 0, y: 28.3, z: 0} along -y
+
+  // face and chest
+  eyes   = add cylinder(d: 11, h: 1.6) on head.side(-y) at [{x: -11, z: top - 8.6}, {x: 11, z: top - 8.6}]
+  pupils = cut cylinder(d: 5, h: 1.2) on eyes.top
+  badge  = cut text("€", size: 26, depth: 0.8) on torso.side(-y) at {x: 0, z: 42}
+  aerial = add cylinder(d: 9, h: 7) on head.top
+  tip    = fillet edges(aerial.top, aerial) 3
+}
+
+part arm material PETG print: +x color "#f2a33a" {
+  bar    = polygon([ay, az - 7], [ay - 58, az - 7], [ay - 64, az - 4], [ay - 64, az + 1], [ay - 58, az + 7], [ay, az + 7], h: x1 - x0) at {x: x0, y: 0, z: 0} along +x
+  hub    = add cylinder(d: 18, h: x1 - bw / 2 - play) at {x: bw / 2 + play, y: ay, z: az} along +x
+  wrist  = add box(x: x1 - 8, y: 25, z: 9) at {x: (x1 + 8) / 2, y: ay - reach, z: az - 9}
+  palm   = add cylinder(d: coin_d + 9.5, h: 9) at {x: 0, y: ay - reach, z: az - 9}
+  // dished: every coin slides to the middle, and off the sloped rim when the hand is up
+  dish   = cut cone(coin_d + 0.8, coin_d + 4, h: 4) at {x: 0, y: ay - reach, z: az - 4}
+  key    = cut sock(az)(h: 12) at {x: bw / 2, y: 0, z: 0} along +x
+}
+
+part lever material PETG print: -x color "#e2483d" {
+  teeth  = gear(teeth: n_lever, module: mod, h: x1 - x0, backlash: 0.2) at {x: -x1, y: ay, z: lz} along +x
+  sector = intersect polygon([ay, lz - 14], [ay + 40, lz - 14], [ay + 40, lz + 28], [ay + 32 * 1.2, lz + 40], [ay - 9, lz + 40], [ay - 9, lz + 12], [ay - 14, lz], [ay - 9, lz - 14], h: 20) at {x: -x1 - 5, y: 0, z: 0} along +x
+  trim   = cut box(x: 20, y: 60, z: 40) at {x: -x1, y: ay + 30 + 11, z: lz - 28}
+  hub    = add cylinder(d: 20, h: x1 - bw / 2 - play) at {x: -x1, y: ay, z: lz} along +x
+  shank  = add stroke([ay, lz], [ay - lever_l * cos(rest_up), lz + lever_l * sin(rest_up)], w: 12, h: x1 - x0, round: true) at {x: -x1, y: 0, z: 0} along +x
+  pad    = add stroke([ay - (lever_l - 9) * cos(rest_up), lz + (lever_l - 9) * sin(rest_up)], [ay - (lever_l + 4) * cos(rest_up), lz + (lever_l + 4) * sin(rest_up)], w: 12, h: 18, round: true) at {x: -x1, y: 0, z: 0} along +x
+  key    = cut sock(lz)(h: 12) at {x: -x1 - 1, y: 0, z: 0} along +x
+  mark   = cut cylinder(d: 2, h: 1) at {x: -x1, y: ay, z: lz + 26} along +x     // faces the pinion's mark at rest
+}
+
+part pinion material PETG print: -x color "#e2483d" {
+  teeth  = gear(teeth: n_arm, module: mod, h: x1 - x0) at {x: -x1, y: ay, z: az} along +x spin 180 / n_arm
+  hub    = add cylinder(d: 15, h: x1 - bw / 2 - play) at {x: -x1, y: ay, z: az} along +x
+  key    = cut sock(az)(h: 12) at {x: -x1 - 1, y: 0, z: 0} along +x
+  mark   = cut cylinder(d: 1.6, h: 1) at {x: -x1, y: ay, z: az - 7} along +x
+}
+
+part spring soft material PETG print: +x color "#f2c53a" {
+  hub    = cylinder(d: 2 * sp_in + 1, h: x1 - bw / 2 - play) at {x: bw / 2 + play, y: ay, z: lz} along +x
+  coil   = add polygon([for i in 0..72: sp_pt(i, 72, -sp_t / 2), for i in 0..72: sp_pt(72 - i, 72, sp_t / 2)], h: 6) at {x: x1 - 6, y: 0, z: 0} along +x
+  peg    = add cylinder(d: 6, h: x1 - bw / 2 + 5) at {x: bw / 2 - 5, y: ay + sp_out * cos(sp_free), z: lz + sp_out * sin(sp_free)} along +x
+  key    = cut sock(lz)(h: 12) at {x: bw / 2, y: 0, z: 0} along +x
+}
+
+for i, z in [az, lz] {
+  part axle[i] material PETG color "#e8e8e8" {
+    rod    = cylinder(d: 2 * shaft_r, h: 2 * x1 + 5.3) at {x: -x1 - 5, y: ay, z: z} along +x
+    head   = add cylinder(d: 16, h: 3) at {x: x1 + play, y: ay, z: z} along +x
+    flat   = cut box(x: 120, y: 30, z: 10) at {x: 0, y: ay, z: z - shaft_f - 10}
+    neck   = cut tube(od: 14, id: 6.8, h: 2.4) at {x: -x1 - 0.3, y: ay, z: z} along -x
+  }
+  part clip[i] material PETG print: -x color "#333333" {
+    ring   = cylinder(d: 14, h: 2) at {x: -x1 - 0.5, y: ay, z: z} along -x
+    bore   = cut hole(d: 7) through at {x: -x1, y: ay, z: z} along -x
+    gap_   = cut box(x: 6, y: 6, z: 10) at {x: -x1 - 1, y: ay, z: z - 10}
+  }
+}
+
+part floor_ material PETG color "#f2a33a" {
+  plate  = polygon([-18, 0.5], [-20.5, 3], [-18, 5.5], [18, 5.5], [20.5, 3], [18, 0.5], h: 51) at {x: 0, y: 34, z: 0} along -y
+  panel  = add polygon([-14.5, 5], [-14.5, 9.1], [-4.9, 18.7], [4.9, 18.7], [14.5, 9.1], [14.5, 5], h: 5.5) at {x: 0, y: 33.5, z: 0} along -y
+  tab    = add rounded_box(26, 14, h: 5, r: 4) at {x: 0, y: 37, z: 0.5}
+  bumps  = add sphere(d: 3.8) at [{x: -18.6, y: 26, z: 3}, {x: 18.6, y: 26, z: 3}]   // click into the dents
+  slits  = cut box(x: 1.5, y: 36, z: 8) at [{x: -15.5, y: 19, z: 0}, {x: 15.5, y: 19, z: 0}]
+}
+
+part coin reference material steel color "#d8b64a" {
+  disc   = cylinder(d: coin_d, h: 2.2) at {x: 0, y: ay - reach, z: az - 4}
+}
+
+assembly {
+  lever  hinge +x at {y: ay, z: lz} range [0, swing * ratio] "press the lever"
+  pinion gear lever
+  axle1  with pinion
+  clip1  with pinion
+  arm    with pinion
+  coin   with arm
+  axle2  with lever
+  clip2  with lever
+  floor_ slide +y range [0, 60] "coins out"
+}
+
+check single_solid(body, arm, lever, pinion, spring, floor_)
+check min_wall(body) >= 1.6
+check printable(body, lever, pinion, spring, axle1, clip1)
+check volume(body.room) >= 200 ml
+check tip_angle(body, with: [arm, lever, pinion, spring, floor_, axle1, axle2]) >= 15 deg
+
+// a child pushing hard on the lever, and leaning on the hand
+loadcase press { fixed lever.key; load 30 N on lever.pad toward -z }
+loadcase lean { fixed arm.key; load 15 N on arm.palm toward -z }
+check safety_factor(lever, case: press) >= 2
+check safety_factor(arm, case: lean) >= 2
+check gap(arm, body, pose: "lever=max") <= 0.5     // the arm ends on its stop
+check gap(arm, body, pose: "lever=16") >= 0.2
+check looks("front: a boxy robot, two round eyes above a wide arched open mouth, chest with a euro sign, two big feet; side: one arm holding out a flat hand, a lever below it", seen: "front: tall box with a narrower box head on it, two ringed round eyes over a tall arched opening, euro sign on the chest, two long feet with a gap between; side: flat arm straight out in front ending in a round dish, slanted lever under it, gears one side and a spiral spring the other")
+
+accept W0755 "the slicer's elephant foot compensation (0.2 mm) clears it"
+
+accept W0751 arm "the roof of a dish only 4 mm deep: prints without support"
+accept W0751 floor_ "two click bumps 4 mm across: prints without support"
+accept W0544 coin "the coin leaves by being thrown, or by tipping the hand"

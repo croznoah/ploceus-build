@@ -1,0 +1,52 @@
+checks
+  pass  single_solid(bracket, ball_stud, socket, housing, pin, knob)  [C0101]
+  FAIL  assembly_safety(bracket, tight: 10000 N) >= 3  (assembly_safety is 1.79 in case pull, the worst of 2, at (-6, -23.7, -25.3), where `plate.round(5)` meets `plate.bottom` (against Steel S355 yield 355 MPa; peak 198 MPa); `arm` comes loose: nothing ends up holding it; fix: spread the load over more screws or a larger washer, thicken it round them, or add a rib [7 parts solved together: `bracket` on `ball_stud` pressed with 3481 N, sliding, `ball_stud` on `socket` pressed with 757 N, sliding, `socket` on `housing` pressed with 15.7 N, sliding, `socket` on `pin` pressed with 4.08 N, sliding, `socket` on `arm` pressed with 980847 N, sliding, `housing` on `pin` pressed with 1.16 N, sliding, `pin` on `knob` pressed with 3.57 N, sliding; no screw tightened: `tight:` pulls on screws whose heads press on one of these parts, and there is none (a set screw or a stud has no head); 19577 quadra
+  pass  gap(ball_stud, socket) >= 0.1  (gap(ball_stud, socket) is 0.131 mm at the closest, near (-19.4, -42, 0.5), between `ball_stud.ball` and `socket.dome`)  [C0202]
+note[N0202] bill of materials: make bracket (153.3 g Steel S355, 19.5 cm³), ball_stud (97.6 g Steel 4140 (pre-hardened), 12.4 cm³), socket (193.4 g Aluminium … [more: --detail N0202]
+note[N0705] simulations: 1 check simulated after the build (0 pass, 1 fail); each says which tier answered it
+note[N0703] balance: `socket` with `arm`, `housing`, `coil`, `pin`, `knob` (280.833 g) turns about the z axis through (-32, -42, 0): centre of mass (-39.7, … [more: --detail N0703]
+note[N0593] `coil` is soft and gives way: `pin` runs into `coil` as soon as it moves (they touch where modelled), to the end of its range (23 mm) (77.19 mm³ at … [more: --detail N0593]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case pull: 2 loads, 1 support; the loads add up to 316.228 N toward -y tilted 18.4° toward -z
+    force 300 N over arm.tube.side(-y) (144 mm², 1 face) toward -y on `arm`; it does not turn it about `socket`'s hinge
+    force 100 N over arm.tube.top (600 mm², 1 face) toward -z on `arm`; it does not turn it about `socket`'s hinge
+    fixed bracket.axle on `bracket` (192.3 mm², 1 face, facing several ways)
+  case brake: 2 loads, 1 support; the loads add up to 316.228 N toward +y tilted 18.4° toward -z
+    force 300 N over arm.tube.side(-y) (144 mm², 1 face) toward +y on `arm`; it does not turn it about `socket`'s hinge
+    force 100 N over arm.tube.top (600 mm², 1 face) toward -z on `arm`; it does not turn it about `socket`'s hinge
+    fixed bracket.axle on `bracket` (192.3 mm², 1 face, facing several ways)
+
+problems
+error[E0904] bracket.inner: the fillet would leave a step where a round's edge stops short (near (-6.00, -56.97, -30.25)): it is not built yet for these edges
+  --> design.weave:37:18
+   |  inner = fillet edges(plate.bottom, ledge.top) 3
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one fillet with the round they run into, or use `fillet outside 3`, which rounds what it can and lists what it left sharp
+   = kernel: fillet, junction-check (tool-step): inner.tool1 (plane); leave a step where a round's edge stops short (near (-6.00, -56.97, -30.25)); at (-6, -56.97, -30.249)
+warning[W0581] arm.bolts: the M6x35 hex bolts are 11.8 mm too long: the hole in `nuts` ends 21.6 mm below the head
+  --> design.weave:104:1
+   = fix: `nuts` is solid there: if the screw goes on through it, cut its hole in `nuts` too; if it ends there, use a 21 mm screw
+warning[W0570] socket: `socket` runs into `nuts` from 1.33° (free up to there) to 33.75°, free again after (650.54 mm³ at most): `socket.bolts`, `socket.spigot` against `nuts.arms` within [x -20.4..-14.4, y -93.77..-82.23, z -5..5]; `socket.bolts`, `socket.spigot` against `nuts.arms` within [x -20.4..-14.4, y -111.77..-100.23, z -5..5]; free on both sides, but too big to be a snap: 6.7 mm the way it moves, where a catch is 2 mm at most
+  --> design.weave:109:3
+   = fix: make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name. If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason
+warning[W0740] `arm` is loaded in case `brake` (316 N), but nothing holds it in the model: no `fixed` on it, and the build does not let it go on what it rests or hangs on, so neither its strength nor whether it stays on is checked
+  --> design.weave:119:18
+   = fix: add `fixed arm.<feature>.<face>` where it bears on what holds it (its stress is then solved), or `check assembly_safety(arm) >= 2` (not tried in time, so build it to check) to solve it with the parts it touches, and `check moves(arm, load: …)` for whether it stays on
+summarised: the full digest is 15656 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 3 warnings; 1 of 3 checks FAILED; first error[E0904] bracket.inner; fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one fillet with the…; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 138 ms)
+== lean
+error[E0904] bracket.inner: too large for these edges, where 1.5 builds: the fillet would leave a step where a round's edge stops short (near (-6.00, -56.97, -30.25)): it is not built yet for these edges
+--
+warning[W0581] arm.bolts: the M6x35 hex bolts are 11.8 mm too long: the hole in `nuts` ends 21.6 mm below the head
+--
+warning[W0570] socket: `socket` runs into `nuts` from -32° to -16°, free again after (91.88 mm³ at most): `arm.tube`, `socket.bore` against `nuts.arms` within [x -20.4..-18.22, y -111.77..-100.23, z -4.54..0.31]; `arm.tube`, `socket.bore` against `nuts.arms` within [x -20.4..-18.22, y -93.77..-82.23, z -4.54..0.31]; not a snap: they are in contact from the start of its range (-32°), so there is no free side before a catch; also runs into `nuts` from 14.5° (free up to there) to the end of its range (32°) (91.88 mm³ at most): `arm.tube`, `socket.bore` against `nuts.arms` within [x -20.4..-18.22, y -111.77..-100.23, z -0.31..4.54]; `arm.tube`, `socket.bore` against `nuts.arms` within [x -20.4..
+--
+end: 1 error, 2 warnings; first error[E0904] bracket.inner; fix: `inner = fillet edges(plate.bottom, ledge.top) 1.5` (tried: it builds): the largest of 2.25, 1.5, 0.9 that does. Or: leave out the edges that meet at that corne…; all of them, with fixes, under `problems` above
+== pitch
+error[E0904] bracket.inner: too large for these edges, where 1.5 builds: the fillet would leave a step where a round's edge stops short (near (-6.00, -56.97, -30.25)): it is not built yet for these edges
+--
+warning[W0581] arm.bolts: the M6x35 hex bolts are 11.8 mm too long: the hole in `nuts` ends 21.6 mm below the head
+--
+end: 1 error, 1 warning; first error[E0904] bracket.inner; fix: `inner = fillet edges(plate.bottom, ledge.top) 1.5` (tried: it builds): the largest of 2.25, 1.5, 0.9 that does. Or: leave out the edges that meet at that corne…; all of them, with fixes, under `problems` above

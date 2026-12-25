@@ -1,0 +1,37 @@
+design toilet_roll_stand "Floor stand for three spare toilet rolls, one printed piece"
+
+param roll_d = 115 in 90..130       // widest roll
+param roll_h = 100 in 85..110
+param core_d = 40 in 36..50         // inside of the cardboard tube
+param base_d = 160 in 140..200
+param base_t = 7 in 5..12
+param total_h = 240 in 220..248     // stays under a 250 mm tall printer
+let post_d = core_d - 6
+
+printer { infill: 15, walls: 5 }
+
+part stand material PETG color "#e9e4da" {
+  base = cylinder(d: base_d, h: base_t)
+  post = add cylinder(d: post_d, h: total_h - base_t) on base.top
+  root = fillet edges(post.side, base.top) 2.5
+  tip  = fillet post.top.edges 10
+  rim  = fillet base.top.edges 2.5
+  foot = chamfer base.bottom.edges 0.6
+}
+
+for i in 1..3 {
+  part roll[i] reference weighs 0.15 kg color "#ffffff" {
+    paper = tube(od: roll_d, id: core_d, h: roll_h) at {x: 0, y: 0, z: base_t + (i - 1)*roll_h}
+  }
+}
+
+// a knock or a hand leaning on the top of the empty post
+fixed stand.base.bottom
+load 30 N on stand.post.top toward +x
+check safety_factor(stand) >= 2
+check deflection(stand) <= 3 mm
+check single_solid(stand)
+check fits_bed(stand, bed: size(220, 220, 250))
+check tip_angle(stand, with: [roll[1], roll[2], roll[3]]) >= 15
+check total_h - base_t - 2*roll_h >= 25
+check tip_angle(stand) >= 15

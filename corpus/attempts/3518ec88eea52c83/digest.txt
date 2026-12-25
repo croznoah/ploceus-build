@@ -1,0 +1,99 @@
+spice_carousel: Two-tier spice carousel for 12 jars on a bought 4 inch lazy susan bearing
+built in 285 ms, 9 parts, 3 errors, 2 warnings; 6 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0904 lower.corners, E0904 upper.corners, E0641 upper.deck.side(+x), W0519 post.bore, W0685 bearing_low.holes (each with its fix under `problems` at the end)
+
+part feet (reference): 153.025 x 153.025 x 3 mm (x -76.513..76.513, y -76.513..76.513, z 0..3), 2,035.8 mm³, 18 faces, 6 SEPARATE SOLIDS (not joined)
+  pads  cylinder d12 h3 x6    +2,035.8 mm³  [x -76.51..76.51, y -76.51..76.51, z 0..3]
+
+part base (PETG): 170 x 170 x 11 mm (x -85..85, y -85..85, z 3..14), 243,565 mm³, 41 faces, 8 holes or loops through
+  (6 features built; --detail base lists them)
+
+part bearing_low (reference): 101.6 x 101.6 x 3.9 mm (x -50.8..50.8, y -50.8..50.8, z 14..17.9), 16,969.4 mm³, 13 faces, 5 holes or loops through
+  (4 more features built; --detail bearing_low lists them)
+
+part bearing_top (reference): 143.684 x 143.684 x 3.9 mm (x -71.842..71.842, y -71.842..71.842, z 18.1..22), 16,969.4 mm³, 14 faces, 5 holes or loops through
+  (4 features built; --detail bearing_top lists them)
+
+part lower (PETG): 158 x 158 x 22 mm (x -79..79, y -79..79, z 22..44), 269,219 mm³, 55 faces, 3 holes or loops through
+  corners       fillet                                            not built yet (see problems)
+  (8 more features built; --detail lower lists them)
+
+part post (PETG): 44 x 44 x 148.6 mm (x -22..22, y -22..22, z 32..180.6), 188,297 mm³, 18 faces, 1 hole or loop through
+  (5 more features built; --detail post lists them)
+
+part upper (PETG): 158 x 158 x 17 mm (x -79..79, y -79..79, z 164..181), 188,686 mm³, 46 faces, keeps 122.3 ml of water standing after a rinse (12 mm deep), 4 holes or loops through
+  corners  fillet                                            not built yet (see problems)
+  (7 more features built; --detail upper lists them)
+
+part jars_low (reference): 143.524 x 143.524 x 110 mm (x -71.762..71.762, y -71.762..71.762, z 32..142), 1,049,684 mm³, 18 faces, 6 SEPARATE SOLIDS (not joined)
+  jar  cylinder d45 h110 x6  +1,049,684 mm³  [x -71.76..71.76, y -71.76..71.76, z 32..142]
+
+part jars_up (reference): the same as `jars_low`, at x -71.76..71.76, y -71.76..71.76, z 169..279
+
+checks
+  skip  assembly_safety(lower, post, upper) >= 2  (the line `load 40 N upper.deck.side(+x)` of case main could not be read, so nothing is solved without it: see `problems`)  [C0439]
+  pass  single_solid(base, lower, post, upper)  [C0101]
+  pass  min_wall(base, lower, post, upper) >= 1.6  (min_wall(base, lower, post, upper) is 2 mm in `lower` (thinnest of 4 parts; `base` 7.5 mm, `post` 4 mm, `upper` 3.55 mm), between `sockets.floor[1]` and `plate_screws.floor[1]` near (59.8, 0.8, 31))  [C0201]
+  pass  fits_bed(base, lower, post, upper, bed: size(220, 220, 250))  [C0102]
+  pass  gap(jars_low, upper) >= rim + 5  (gap(jars_low, upper) is 22 mm at the closest, near (71.8, 13.2, 153), between `jars_low.jar` and `upper.deck`)  [C0202]
+  pass  gap(jars_low, post) >= 1  (gap(jars_low, post) is 6.51 mm at the closest, near (18.1, -17.6, 32), between `jars_low.jar` and `post.tube`)  [C0202]
+  pass  tip_angle(base, with: …) >= 15 deg  (tip_angle(base, with: …) is 25.7 deg)  [C0210]
+note[N0300] motion: `bearing_top` hinge about +z through (0, 0, 22), 0..360°: moves freely, hits nothing
+note[N0200] screws: M4 through `base.screws` x4 go into nothing in the design (as screws into a wall should); driven through `bearing_low`
+note[N0200] screws: M4 through `lower.screws`: `base` sits over 3 of 3 (7.95 mm out), so drive them before it goes on
+note[N0102] stands on `feet` (z 3) on: `base.plate` within x -84.4..84.4, y -84.4..84.4; `base.nuts` (4 copies) within x -46.2..46.2, y -45.7..45.7; `base.access` (4 copies) within x -64.9..64.9, y -64.9..64.9
+note[N0201] hardware: M4x12 button screws into captive nuts in `base.nuts`: the nut's middle is 10.5 mm below the hole's face and the screw ends 0.1 mm short of the nut's far face
+note[N0201] hardware: 4x M4x12 button at `bearing_low.holes`: 12 mm long from under the head; too short to pass through the captive nuts in `base.nuts` (W0685)
+note[N0201] hardware: 4x M4x8 button at `bearing_top.holes`: 8 mm long from under the head; bites into nothing in the design, its tip 6.8 mm out past the far … [more: --detail N0201]
+note[N0201] hardware: 3x M4x20 countersunk at `lower.screws`: 20 mm long from the face (head sunk in); thread 10 mm into `post`
+note[N0201] hardware: 3x M4x25 countersunk at `upper.screws`: 25 mm long from the face (head sunk in); thread 8 mm into `post`
+note[N0202] bill of materials: make base (309.3 g PETG, 243.6 cm³), lower (341.9 g PETG, 269.2 cm³), post (239.1 g PETG, 188.3 cm³), upper (239.6 g PETG, 188.7 … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `lower`: 20 (12 along z within [x -78.7..78.7, y -78.7..78.7, z 22..42.8]; 8 curved within [x -77.4..77.4, y -77.4..77.4, z 44])
+note[N0111] sharp outside edges running into the rounds on `upper`: 20 (12 along z within [x -78.7..78.7, y -78.7..78.7, z 164..179.8]; 8 curved within [x -77.4..77.4, y -77.4..77.4, z 181])
+note[N0110] gaps between parts: `feet` touches `base` in 6 places: [x -76.5..-64.5, y -24.9..-12.9, z 3], [x -57.6..-45.6, y 45.6..57.6, z 3], [x -24.9..-12.9, … [more: --detail N0110]
+note[N0604] print: `base` lies on its -z side as modelled: 170 x 170 x 11 mm, 21800.9 mm² on the bed; needs no support; bridges `nuts.floor[1]` 7.3 mm, … [more: --detail N0604]
+note[N0604] print: `lower` lies on its -z side as modelled: 158 x 158 x 22 mm, 18455.1 mm² on the bed; needs no support; bridges `plate_screws.floor[1]` 3.3 … [more: --detail N0604]
+note[N0604] print: `post` lies on its -z side as modelled: 44 x 44 x 148.6 mm, 1378.8 mm² on the bed; needs no support; bridges `low_pilots.floor[1]` 3.3 mm, … [more: --detail N0604]
+note[N0604] print: `upper` lies on its -z side as modelled: 158 x 158 x 17 mm, 18322.4 mm² on the bed; needs no support
+note[N0602] material: `base` PETG 309.3 g solid, about 124.1 g printed, 40.63 m of filament; `lower` PETG 341.9 g solid, about 154.5 g printed, 50.56 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 3 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `base`; plate 2: `lower`, `post`; plate 3: `upper`); export writes one 3MF per plate
+note[N0600] structural: `lower` case main: the line `load 40 N upper.deck.side(+x)` of case main could not be read, so nothing is solved without it: see … [more: --detail N0600]
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `assembly_safety(lower, post, upper) >= 2`; each says which tier answered it
+note[N0702] water: `upper` fills with up to 122.7 ml in 9 basin(s), 122.7 ml stays after draining: basin 1 on `upper.sockets.floor`: 20.4 ml, 12 mm deep, … [more: --detail N0702]
+note[N0703] balance: `bearing_top` with `lower`, `post`, `upper`, `jars_low`, `jars_up` (4.006 kg) runs true: its centre of mass is on its axis, inertia 11231036 g·mm² about it
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 1 support; the loads add up to 35.316 N toward -z
+    force 17.658 N over lower.sockets.floor (10,189.4 mm², 1 face) toward -z on `lower`; it does not turn it about `bearing_top`'s hinge
+    force 17.658 N over upper.sockets.floor (10,189.4 mm², 1 face) toward -z on `upper`; it does not turn it about `bearing_top`'s hinge
+    fixed lower.plate_screws on `lower` (366 mm², 8 faces, facing -z), with the ends of `deck` level with it: they are held there too
+
+problems
+error[E0904] lower.corners: too large for these edges, where 3.75 builds: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-45.40, -64.65, 22.00), where deck.side and deck.bottom meet
+  --> design.weave:69:20
+   |  corners = fillet edges(deck.side, grips) 5
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `corners = fillet edges(deck.side, grips) 3.75` (tried: it builds): the largest of 3.75, 2.5, 1.5 that does. Or: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly (a point of a `polygon` or `stroke` takes one: `[34, 20, r: 4]`), then round it whole; or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): deck.side (cylinder), deck.bottom (plane); at (-45.399, -64.652, 22)
+error[E0904] upper.corners: too large for these edges, where 3.75 builds: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-45.40, -64.65, 164.00), where deck.side and deck.bottom meet
+  --> design.weave:89:20
+   |  corners = fillet edges(deck.side, grips) 5
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `corners = fillet edges(deck.side, grips) 3.75` (tried: it builds): the largest of 3.75, 2.5, 1.5 that does. Or: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly (a point of a `polygon` or `stroke` takes one: `[34, 20, r: 4]`), then round it whole; or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): deck.side (cylinder), deck.bottom (plane); at (-45.399, -64.652, 164)
+error[E0641] `upper.deck.side(+x)`: `upper.deck` has no face `side(+x)`
+  --> design.weave:122:14
+   |  load 40 N on upper.deck.side(+x) toward +x
+   |               ^^^^^^^^^^^^^^^^^^^
+   = fix: a round side is one face: write `upper.deck.side`, and for a load the way it pushes, `load … on upper.deck.side toward -x`
+warning[W0519] post.bore: `post.bore` comes out flat against `lower`: as assembled, nothing gets through it (water, air, a cable)
+  --> design.weave:78:6
+   = fix: leave a way out past it: raise the part on feet or ribs, cut a matching hole or channel in the part it sits against, or move the opening clear of it
+warning[W0685] bearing_low.holes: the M4x12 button screws at `bearing_low.holes` do not pass through their nuts in `base.nuts`: they end 0.1 mm short of the nut's far face, and should stand 1 mm out of it so the thread takes the nut's whole height
+  --> design.weave:113:1
+   = fix: use M4x14: replace the line with `hardware M4x14 button x4 at bearing_low.holes nut: base.nuts "lower bearing plate to base"` (tried: it builds)
+summarised: the full digest is 16304 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 2 warnings; 6 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0904] lower.corners; fix: `corners = fillet edges(deck.side, grips) 3.75` (tried: it builds): the largest of 3.75, 2.5, 1.5 that does. Or: give the outline's corners a radius (`rect(40, …; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 209 ms)

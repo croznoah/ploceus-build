@@ -1,0 +1,108 @@
+gate_latch: Lift-slide-lower bolt latch for a garden gate
+built in 2130 ms, 7 parts, 3 errors, 8 warnings; 1 of 7 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0205 screws, E0108, W0512 back.holes, W0753 body, W0536 body.bore_c, W0731 body.track and 4 more (each with its fix under `problems` at the end)
+
+part gate (reference): 170 x 40 x 150 mm (x -127.6..42.4, y 0..40, z -75..75), 1,020,000 mm³, 6 faces
+  board  box x170 y40 z150 at …    +1,020,000 mm³  [x -127.6..42.4, y 0..40, z -75..75]
+
+part post (reference): 80 x 80 x 190 mm (x 52.4..132.4, y 0..80, z -95..95), 1,216,000 mm³, 6 faces
+  wood  box x80 y80 z190 at …    +1,216,000 mm³  [x 52.4..132.4, y 0..80, z -95..95]
+
+part back (PETG, printed): 80.8 x 3 x 56 mm (x -40.4..40.4, y -3..0, z -28..28), 13,375 mm³, 10 faces, 4 holes or loops through
+  (2 more features built; --detail back lists them)
+
+part body (PETG, printed): 80.8 x 17.1 x 56 mm (x -40.4..40.4, y -20.1..-3, z -28..28), 30,413.4 mm³, 31 faces, 5 holes or loops through
+  (7 more features built; --detail body lists them)
+
+part bolt (PETG, printed): 118.8 x 41.736 x 41.736 mm (x -38.4..80.4, y -45.036..-3.3, z -35.736..6), 15,833.3 mm³, 12 faces
+  (4 more features built; --detail bolt lists them)
+
+part slider (reference): 0.4 x 4 x 4 mm (x -39..-38.6, y -11.3..-7.3, z -2..2), 5 mm³, 3 faces
+  mark  cylinder d4 h0.4 at … along +x            +5 mm³  [x -39..-38.6, y -11.3..-7.3, z -2..2]
+
+part keeper (PETG, printed): 28 x 20.1 x 56 mm (x 54.4..82.4, y -20.1..0, z -28..28), 14,231.5 mm³, 22 faces, 3 holes or loops through
+  (5 features built; --detail keeper lists them)
+
+checks
+  pass  single_solid(back, body, bolt, keeper)  [C0101]
+  pass  min_wall(body, keeper) >= 1.6  (min_wall(body, keeper) is 2.3 mm in `keeper` (thinnest of 2 parts; `body` 4.5 mm), between `flange.side(+y)` and `eye.side(+y)` near (73.6, -1.2, -1))  [C0201]
+  pass  fits_bed(back, body, bolt, keeper, bed: size(220, 220, 250))  [C0102]
+  pass  sequence("bolt=45", "slider=min", "bolt=0", "gate=-90")  (nothing runs into anything: `bolt` to 45°, then `slider` to -40 mm, then `bolt` to 0°, then `gate` to -90°; that is the whole range of `bolt`, `slider`, `gate` [tier: every pair of parts, exactly, at 448 poses along the way])  [C0426]
+  FAIL  safety_factor(bolt) >= 2  (safety_factor(bolt) is 0.59 (against PETG yield 44.4 MPa in the peak's direction; peak 75.3 MPa at (40.5, -3.4, 0), where `rod.side` meets `handle.side(1)`, at a face that is held) in case gust [FEA: 42,187 quadratic tets, 2039 ms; it is not a clean beam, plate or pressure vessel (`bolt.rod.side` faces several ways: a beam needs a flat end)]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `bolt` about 1.85× deeper in the direction it bends near (40.5, -3.4, 0) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  pass  safety_factor(body) >= 2  (safety_factor(body) is 10.1 (against PETG yield 36.6 MPa in the peak's direction; peak 3.63 MPa at (33.1, -8, -14.7), on `flange.side(-y)`) in case gust [FEA: 17,167 quadratic tets, 2050 ms; it is not a clean beam, plate or pressure vessel (`body.screws` faces … [more: --detail all]
+  pass  safety_factor(keeper) >= 2  (safety_factor(keeper) is 7.24 (against PETG yield 44.7 MPa in the peak's direction; peak 6.17 MPa at (68.7, -6, -15.8), on `flange.side(-y)`) in case gust [FEA: 8,730 quadratic tets, 646 ms; it is not a clean beam, plate or pressure vessel (`keeper.screws` faces … [more: --detail all]
+note[N0300] motion: `gate` hinge about +z through (-850, 40, 0), -90..0°: hits nothing in the order of the `sequence` check (moved on its own it runs into `keeper`)
+note[N0300] motion: `slider` slide along +x, -40..0 mm on `gate`: hits nothing in the order of the `sequence` check (moved on its own it runs into `body`)
+note[N0300] motion: `bolt` hinge about -x through (0, -9.3, 0), 0..45° on `slider`: moves freely, hits nothing on the way; stopped at 0° (`bolt` meets `body`); past 45° it runs on 2 to 8° until `bolt` meets `body`
+note[N0200] screws: 4x40 wood through `body.screws` x4 first bite into `gate` 8 mm below the hole's face (through 5 mm of `body`, then a 3 mm gap)
+note[N0200] screws: 4x40 wood through `keeper.screws` x2 first bite into `post` 6 mm below the hole's face
+note[N0201] hardware: 4x 4x40 wood screw at `body.screws`: 32 mm into `gate`
+note[N0201] hardware: 2x 4x40 wood screw at `keeper.screws`: 34 mm into `post`
+note[N0202] bill of materials: make back (17 g PETG, 13.4 cm³), body (38.6 g PETG, 30.4 cm³), bolt (20.1 g PETG, 15.8 cm³), keeper (18.1 g PETG, 14.2 cm³); buy … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `bolt`: 2 (2 along x [x 25..78.4, y -9.2, z -6] [x -38.4..78.4, y -3.3, z -0.1])
+note[N0110] gaps between parts: `gate` touches `back` over x -40.4..40.4, y 0, z -28..28; `gate` to `body` 3 mm at the closest, near (-34.7, -1.5, 6.9); `gate` … [more: --detail N0110]
+note[N0604] print: `back` lies on its +y side (`print: +y`): 80.8 x 56 x 3 mm, 4459.3 mm² on the bed; needs no support
+note[N0604] print: `body` lies on its +y side (`print: +y`): 80.8 x 56 x 17.1 mm, 3441.2 mm² on the bed; needs support under 1 face (318.1 mm²): `bore_c.side` … [more: --detail N0604]
+note[N0604] print: `bolt` lies on its -z side (`print: -z`): 118.8 x 41.7 x 41.7 mm, 0 mm² on the bed; needs support under 2 faces (577 mm²): `rod.side` … [more: --detail N0604]
+note[N0604] print: `keeper` lies on its +x side (`print: +x`): 20.1 x 56 x 28 mm, 522.4 mm² on the bed; needs no support; the load path from `keeper.screws` to `keeper.eye` runs along the layers (the strong way)
+note[N0602] material: `back` PETG 17 g solid, about 17 g printed, 5.56 m of filament; `body` PETG 38.6 g solid, about 38.6 g printed, 12.64 m of filament; … [more: --detail N0602]
+note[N0600] structural: `bolt` case gust, FEA: 42,187 quadratic tets, 2039 ms: deflection 1.98 mm at (80.4, -6.5, 2.8) toward (0.087, -0.985, 0.151); stress … [more: --detail N0600]
+note[N0600] structural: `body` case gust, FEA: 17,167 quadratic tets, 2050 ms: deflection 0.107 mm at (0, -20.1, -4.7) toward -y tilted 41° toward -z; stress … [more: --detail N0600]
+note[N0600] structural: `keeper` case gust, FEA: 8,730 quadratic tets, 646 ms: deflection 0.0567 mm at (82.4, -1.2, 0) toward -y tilted 3.6° toward +x; stress … [more: --detail N0600]
+note[N0705] simulations: 1 check simulated after the build (1 pass, 0 fail); each says which tier answered it
+note[N0703] balance: `gate` with `back`, `body`, `slider`, `bolt` (1.341 kg) turns about the z axis through (-850, 40, 0): centre of mass (-39.9, 18.4, -0.1) at 810.4 mm from the axis, inertia 883894200 g·mm² about it
+note[N0703] balance: `bolt` (20.108 g) turns about the x axis through (0, -9.3, 0): centre of mass (20.6, -13.8, -4) at 6.1 mm from the axis, inertia 4205 … [more: --detail N0703]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case gust: 3 loads, 3 supports; the loads add up to 750 N toward -y
+    force 250 N over bolt.rod.side (665.2 mm², 1 face) toward -y on `bolt`; about its hinge that is 1.091 N·m around +x
+    force 250 N over body.bore_c (961.8 mm², 1 face) toward -y on `body`; about `gate`'s hinge that is 212.5 N·m around -z
+    force 250 N over keeper.eye (1,483.5 mm², 4 faces: `eye.side(+y)`, `eye.end(+x)`, `eye.side(-y)`, `eye.end(-x)`) toward -y on `keeper`
+    fixed bolt.rod.side on `bolt` (2,132.9 mm², 1 face, facing +z tilted 37.5° toward -y)
+    fixed body.screws on `body` (427.7 mm², 8 faces, facing -y)
+    fixed keeper.screws on `keeper` (242.8 mm², 4 faces, facing -y)
+
+problems
+error[E0205] feature `screws` has the same name as a `param` or `let` of the design
+  --> design.weave:54:3
+   |  screws = cut hole(d: 4.6, csk: 9) on flange.side(-y) at screws through
+   |  ^^^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0108] `print: bolt.bed`: `bolt` has no flat face `bolt.bed` to lie on
+  --> design.weave:57:32
+   |  part bolt material PETG print: bolt.bed color "#e0762a" {
+   |                                 ^^^^^^^^
+   = fix: name a flat face as `feature.face` (`print: body.side(+x)`, `print: tie.bottom`), or a side: +x, -x, +y, -y, +z, -z, `flipped`, `auto`
+error[E0205] feature `screws` has the same name as a `param` or `let` of the design
+  --> design.weave:74:3
+   |  screws = cut hole(d: 4.6, csk: 9) on flange.side(-y) at [{x: keep_x + keep_l/2, z: ear + 1}, {x: keep_x + keep_l/2, z: -ear - 1}] through
+   |  ^^^^^^
+   = fix: rename the feature, or the `param` or `let`
+warning[W0512] back.holes: `at` puts this point 5 mm off the face it is placed on (it faces -y); the feature starts on the face instead
+  --> design.weave:44:49
+   = fix: on a face, give only the coordinates across it (on a top face: x and y); to start away from a face, leave out `on` and give x, y and z
+warning[W0753] body: `body` lying on its +y side has round holes lying level that are too big to bridge: `bore_c.side` a d12.6 hole lying level: its top arc sags past 10 mm, 318.1 mm² at [x -40.4..40.4, y -15.6..-13.5, z -4.7..4.7]
+  --> design.weave:47:6
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0536] body.bore_c: `bore_c` leaves a wall of `body` pinched to nothing along a line near (0, -3, 0): zero thickness there, so it prints with a crack or a hole there
+  --> design.weave:50:3
+   = fix: move `bore_c` by (0, 1, 0) mm (x, y, z; tried: no wall of zero thickness is left)
+warning[W0731] body.track: `track` breaks into the wall of `bore_c` (the hole on the axis of the `bolt` hinge "lift the handle") near (25.4, -15.1, -2.4): it bears on a split wall there and the part cracks or works loose
+  --> design.weave:52:3
+   = fix: move or shrink `track` to stay 1 mm or more clear of `bore_c` (the least change: its y high side from -13.5 to -16.6 or less): `track` spans x -25.4..25.4, y -20.1..-13.5, z -4.7..4.7, `bore_c` x -40.4..40.4, y -15.6..-3, z -6.3..6.3
+warning[W0731] body.notch: `notch` breaks into the wall of `bore_c` (the hole on the axis of the `bolt` hinge "lift the handle") near (25.4, -9.3, -6.3): it bears on a split wall there and the part cracks or works loose
+  --> design.weave:53:3
+   = fix: move or shrink `notch` to stay 1 mm or more clear of `bore_c`: `notch` spans x -25.4..25.4, y -20.1..-9.3, z -12..-4.7, `bore_c` x -40.4..40.4, y -15.6..-3, z -6.3..6.3
+warning[W0577] `bolt` and `body` are locked together: neither comes off the other in a straight line along x, y or z, the only moves tried (they interlock around x -38.4..40.4, y -20.1..-3.3, z -28..6). They can only be printed together, already assembled, and as modelled (printed on its +y side) that print fails: they come within 0.15 mm of each other near (15.58, -9.37, -6.25), and under 0.3 mm the gap fuses; printed together they lie the same way, but `body` says `print: +y` and `bolt` `print: -z`. Moved toward +x it stops after 3.87 mm: `bolt.handle`, `bolt.rod` against `body.bore_c`, `body.block` within [x 25.4..28.87, y -20.1..-9.52, z -12..-0.22].
+  --> design.weave:57:6
+   = fix: make a way in where it stops: a separate pin pushed in from the end, an open-sided (C-shaped) knuckle that snaps on, or a lip it slides past; or, if they are printed together already assembled (print in place), keep every gap between them at least 0.3 mm, stand every part on the bed (z = 0) or on another's faces sloped 45 degrees or more, and never across a flat gap (a flat face over a 0.3 mm gap fuses as it prints). If they print better lying on another side, say so on both parts: `print: -y`. If they go together with a turn or a tilt (a bayonet, a cam lock), `accept W0577` with how. If one snaps onto the other, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0577` with that as the reason
+warning[W0751] bolt: `bolt` lying on its -z side needs support under 577 mm²: `rod.side` overhangs at 86 deg from upright (50 prints), 530 mm² at [x -38.4..78.4, y -14..-9.2, z -6..-3.7]; `handle.round(2)` overhangs at 85 deg from upright (50 prints), 47 mm² at [x 15..25, y -42.3..-38.1, z -35.7..-34.9]
+  --> design.weave:57:6
+   = fix: it is only modelled leaning: `part bolt material PETG print: handle.side(1) {` (not tried in time, so build it to check) lays that flat face on the bed, where it needs no support
+warning[W0754] bolt: `bolt` lying on its -z side stands 41.7 mm tall on 15.2 mm² of bed: too small a foot to stay stuck down
+  --> design.weave:57:6
+   = fix: print it on its +y side, `part bolt material PETG print: +y {` (not tried in time, so build it to check) (114 mm² on the bed), or widen its foot; a brim in the slicer also helps
+summarised: the full digest is 18203 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 8 warnings; 1 of 7 checks FAILED; first error[E0205] screws; fix: rename the feature, or the `param` or `let`; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 83 ms)

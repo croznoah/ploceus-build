@@ -1,0 +1,123 @@
+design trailer_hitch "Quick-release ball coupling, bike rear axle to 20 mm square trailer arm"
+// +y forward, +z up, -x outboard (left side of the bike). Dropout face at x = 0, axle centre at y = z = 0.
+// Threads are drawn as plain cylinders: housing M14x1, knob M5, stud M10.
+
+param axle_d = 10.2 in 5..17 "your axle + 0.2: 10 mm solid axle"
+param tube_od = 20 "square arm tube"
+param tube_wall = 2 in 1.5..2.5
+param ball_d = 25
+param fit = 0.15 "ball to socket, per side"
+param neck_d = 10
+param pin_d = 6
+param lean = 35 "tilt either way, deg"
+param plate_t = 6
+param nose_r = 22
+param bottom_z = 18.5 "socket underside below ball centre"
+param bx = -32
+param by = -42
+param travel = 23 "pin pull"
+
+let rs = ball_d/2 + fit
+let pin_c = ball_d/2 + pin_d/2 + 0.25            // pin centre from ball centre
+let py = by - pin_c*sin(55)
+let pz = -pin_c*cos(55)
+let cone_r = bottom_z*tan(lean) + neck_d/2/cos(lean) + 0.3
+let cone_h = (cone_r - rs)/tan(lean)
+let rear = by - 32
+let spig = tube_od - 2*tube_wall - 0.3
+let bolt_y = [rear - 14, rear - 32]
+let flange_z = -29
+let ledge_z = flange_z - 4
+
+part bracket material s355 made: machined color "#4b5563" {
+  plate = polygon([14, -16, r: 6], [-10, ledge_z - 8, r: 6], [by - 15, ledge_z - 8, r: 5], [by - 15, ledge_z + 7, r: 5], [-22, ledge_z + 7, r: 8], [-14, -10, r: 6], [-14, 14, r: 13.9], [14, 14, r: 13.9], h: plate_t) at {x: -plate_t, y: 0, z: 0} along +x
+  ledge = add box(x: -bx + 15, y: 30, z: 8) at {x: (bx - 15)/2, y: by, z: ledge_z - 8}
+  axle  = cut hole(d: axle_d) on plate.top at {y: 0, z: 0} through
+  stud  = cut hole(d: 10.2) on ledge.top at {x: bx, y: by} through
+  inner = fillet edges(plate.bottom, ledge.top) 3
+  round = fillet edges(ledge.side(-x), ledge.side(+y)), edges(ledge.side(-x), ledge.side(-y)) 10
+}
+
+part ball_stud material aisi4140 made: machined color "#c0c6cf" {
+  ball   = sphere(d: ball_d) at {x: bx, y: by, z: 0}
+  neck   = add cylinder(d: neck_d, h: -flange_z) at {x: bx, y: by, z: flange_z}
+  flange = add cylinder(d: 20, h: 4) at {x: bx, y: by, z: ledge_z}
+  shank  = add cylinder(d: 10, h: 22) at {x: bx, y: by, z: ledge_z - 22}
+  flats  = cut box(x: 4, y: 30, z: 4) at [{x: bx - 10.5, y: by, z: ledge_z}, {x: bx + 10.5, y: by, z: ledge_z}]
+  root   = fillet edges(neck, flange) 1.5
+}
+
+part socket material al7075 made: machined color "#2563eb" {
+  block  = polygon([bx + nose_r, by + nose_r, r: nose_r - 0.1], [bx - nose_r, by + nose_r, r: nose_r - 0.1], [bx - nose_r, rear, r: 8], [bx + nose_r, rear, r: 8], h: bottom_z + 18.5) at {x: 0, y: 0, z: -bottom_z}
+  spigot = add box(x: spig, y: 44, z: spig) at {x: bx, y: rear - 22, z: -spig/2}
+  ease   = chamfer spigot.side(-y).edges 1.5
+  soft   = chamfer block.top.edges, block.bottom.edges 1.2
+  dome   = cut sphere(d: 2*rs) at {x: bx, y: by, z: 0}
+  throat = cut cylinder(d: 2*rs, h: bottom_z + 1) at {x: bx, y: by, z: -bottom_z - 1}
+  flare  = cut cone(2*cone_r, 2*rs, h: cone_h) at {x: bx, y: by, z: -bottom_z}
+  bore   = cut cylinder(d: pin_d + 0.2, h: 60) at {x: bx - 30, y: py, z: pz} along +x
+  seat   = cut cylinder(d: 14, h: 10) at {x: bx - 25, y: py, z: pz} along +x
+  bolts  = cut cylinder(d: 6.4, h: 30) at [for b in bolt_y: {x: bx - 15, y: b, z: 0}] along +x
+  strap  = cut cylinder(d: 7, h: 60) at {x: bx + 14, y: rear + 7.5, z: -30}
+}
+
+part housing material ss304 made: machined color "#9ca3af" {
+  body  = cylinder(d: 14, h: 40.5) at {x: bx - 55.5, y: py, z: pz} along +x
+  hexa  = add hex(af: 17, h: 8) at {x: bx - 30.3, y: py, z: pz} along +x
+  room  = cut cylinder(d: 10.6, h: 40) at {x: bx - 52, y: py, z: pz} along +x
+  exit  = cut cylinder(d: pin_d + 0.3, h: 10) at {x: bx - 60, y: py, z: pz} along +x
+}
+
+part pin material aisi4140 made: machined color "#e5e7eb" {
+  shank  = cylinder(d: pin_d, h: 70) at {x: bx - 56, y: py, z: pz} along +x
+  tip    = chamfer shank.top.edges 1
+  collar = add cylinder(d: 10, h: 3) at {x: bx - 18, y: py, z: pz} along +x
+  stem   = add cylinder(d: 5, h: 8) at {x: bx - 64, y: py, z: pz} along +x
+}
+
+part knob material al6061 made: machined color "#dc2626" {
+  body  = cylinder(d: 22, h: 12) at {x: bx - 68, y: py, z: pz} along +x
+  grip  = cut cylinder(d: 5, h: 14) at circle(8, d: 25) on body.top
+  thr   = cut cylinder(d: 5, h: 8) at {x: bx - 64, y: py, z: pz} along +x
+  ease  = chamfer body.bottom.edges 1
+}
+
+part coil soft reference color "#f59e0b" {
+  body = tube(od: 10, id: 8.2, h: 34) at {x: bx - 52, y: py, z: pz} along +x
+}
+
+part arm reference color "#d1d5db" {
+  tube  = box(x: tube_od, y: 160, z: tube_od) at {x: bx, y: rear - 80, z: -tube_od/2}
+  bore  = cut box(x: tube_od - 2*tube_wall, y: 170, z: tube_od - 2*tube_wall) at {x: bx, y: rear - 80, z: -tube_od/2 + tube_wall}
+  bolts = cut cylinder(d: 6.4, h: 30) at [for b in bolt_y: {x: bx - 15, y: b, z: 0}] along +x
+}
+
+part nuts reference color "#9ca3af" {
+  axle = std.hex_nut("M10") at {x: -plate_t - 2, y: 0, z: 0} along -x
+  wash = add tube(od: 20, id: 10.5, h: 2) at {x: -plate_t - 2, y: 0, z: 0} along +x
+  arms = add hex(af: 10, h: 6) at [for b in bolt_y: {x: bx + tube_od/2 + 1.6, y: b, z: 0}] along +x
+  stud = add tube(od: 17, id: 10.1, h: 12) at {x: bx, y: by, z: ledge_z - 20}
+}
+
+hardware "M10 nyloc nut and washer" x1 "ball stud, 45 N*m"
+hardware "M6 nyloc nut" x2 "arm bolts"
+hardware M6x35 hex bolt x2 at arm.bolts washer: head "arm bolts"
+hardware "compression spring 10 x 0.9 wire x 45 free, 11 coils, spring steel" x1
+
+assembly {
+  // the ball also leans 32 deg sideways and pitches 24 deg at once with this turn
+  socket  hinge +z at {x: bx, y: by, z: 0} range [-90, 75] "turn in corners"
+  arm     with socket
+  housing with socket
+  coil    with socket
+  pin     slide -x range [0, travel] on socket "pull the knob to release"
+  knob    with pin
+}
+
+fixed bracket.axle
+loadcase pull  { load 300 N on arm.tube.side(-y) toward -y; load 100 N on arm.tube.top toward -z within y -110..-80 }
+loadcase brake { load 300 N on arm.tube.side(-y) toward +y; load 100 N on arm.tube.top toward -z within y -110..-80 }
+
+check single_solid(bracket, ball_stud, socket, housing, pin, knob)
+check assembly_safety(bracket, tight: 10000 N) >= 3
+check gap(ball_stud, socket) >= 0.1

@@ -358,6 +358,56 @@ catalog hinge "Butt hinge, sheet metal" @"Elesa+Ganter standard sheet GN 136 (3/
   pin    = add cylinder(d: pin_d, h: height + 0.4) at {x: 0, y: height / 2 + 0.2, z: -pin_d / 2} along -y
 }
 
+catalog hinge_pin_leaf "Butt hinge, the leaf with the pin" @"Elesa+Ganter standard sheet GN 136 (3/2026); https://www.elesa-ganter.com/siteassets/PDF/EN/GN%20136.pdf" {
+  kind:  hinge
+  words: ["hinge pin leaf", "hinge leaf with pin"]
+  group: "Hinges, latches and slides"
+  note:  "With a hinge_leaf of the same size this is one hinge: the two are one thing to buy."
+  look:  steel
+  sizes: [width, height, pin_d, hole_d, hole_x, hole_y, hole_rows, thick]
+  "30x30":  [30, 30, 3, 3.2, 18, 18, 2, 1.5]
+  "30x45":  [30, 45, 3, 3.2, 18, 16.5, 3, 1.5]
+  "40x40":  [40, 40, 4, 4.2, 25, 25, 2, 2]
+  "40x60":  [40, 60, 4, 4.2, 25, 22.5, 3, 2]
+  "50x50":  [50, 50, 6, 5.2, 30, 30, 2, 2]
+  "50x75":  [50, 75, 6, 5.2, 30, 27.5, 3, 2]
+  "60x60":  [60, 60, 6, 5.2, 36, 36, 2, 2]
+  "60x90":  [60, 90, 6, 5.2, 36, 33, 3, 2]
+  "80x80":  [80, 80, 8, 6.2, 50, 50, 2, 2.5]
+  "80x120": [80, 120, 8, 6.2, 50, 45, 3, 2.5]
+  // It lies on its board at z = 0 and goes out along +x; the pin is along y, over x = 0.
+  leaf    = box((width - pin_d) / 2 - thick - 0.3, height, h: thick) at {x: ((width + pin_d) / 2 + thick + 0.3) / 2, y: 0, z: 0}
+  roll    = add box(pin_d / 2 + thick + 1, height / 3 - 0.2, h: thick) at [for s in [-1, 1]: {x: (pin_d / 2 + thick + 1) / 2, y: s * (height / 3 + 0.1), z: 0}]
+  knuckle = add cylinder(d: pin_d + 2 * thick, h: height / 3 - 0.2) at [for s in [-1, 1]: {x: 0, y: s * (height / 3 + 0.1) + height / 6 - 0.1, z: pin_d / 2 + thick}] along -y
+  pin     = add cylinder(d: pin_d, h: height + 0.4) at {x: 0, y: -height / 2 - 0.2, z: pin_d / 2 + thick} along +y
+  holes   = cut hole(d: hole_d) on leaf.top at grid(1, hole_rows, 1, hole_y, centre: {x: hole_x / 2, y: 0}) through
+}
+
+catalog hinge_leaf "Butt hinge, the leaf that turns on the pin" @"Elesa+Ganter standard sheet GN 136 (3/2026); https://www.elesa-ganter.com/siteassets/PDF/EN/GN%20136.pdf" {
+  kind:  hinge
+  words: ["hinge leaf", "turning hinge leaf"]
+  group: "Hinges, latches and slides"
+  note:  "With a hinge_pin_leaf of the same size this is one hinge: the two are one thing to buy."
+  look:  steel
+  sizes: [width, height, pin_d, hole_d, hole_x, hole_y, hole_rows, thick]
+  "30x30":  [30, 30, 3, 3.2, 18, 18, 2, 1.5]
+  "30x45":  [30, 45, 3, 3.2, 18, 16.5, 3, 1.5]
+  "40x40":  [40, 40, 4, 4.2, 25, 25, 2, 2]
+  "40x60":  [40, 60, 4, 4.2, 25, 22.5, 3, 2]
+  "50x50":  [50, 50, 6, 5.2, 30, 30, 2, 2]
+  "50x75":  [50, 75, 6, 5.2, 30, 27.5, 3, 2]
+  "60x60":  [60, 60, 6, 5.2, 36, 36, 2, 2]
+  "60x90":  [60, 90, 6, 5.2, 36, 33, 3, 2]
+  "80x80":  [80, 80, 8, 6.2, 50, 50, 2, 2.5]
+  "80x120": [80, 120, 8, 6.2, 50, 45, 3, 2.5]
+  // It lies on its board at z = 0 and goes out along +x; the pin is along y, over x = 0.
+  leaf    = box((width - pin_d) / 2 - thick - 0.3, height, h: thick) at {x: ((width + pin_d) / 2 + thick + 0.3) / 2, y: 0, z: 0}
+  roll    = add box(pin_d / 2 + thick + 1, height / 3 - 0.2, h: thick) at {x: (pin_d / 2 + thick + 1) / 2, y: 0, z: 0}
+  knuckle = add cylinder(d: pin_d + 2 * thick, h: height / 3 - 0.2) at {x: 0, y: height / 6 - 0.1, z: pin_d / 2 + thick} along -y
+  bore    = cut cylinder(d: pin_d + 0.2, h: height / 3 + 1) at {x: 0, y: height / 6 + 0.5, z: pin_d / 2 + thick} along -y
+  holes   = cut hole(d: hole_d) on leaf.top at grid(1, hole_rows, 1, hole_y, centre: {x: hole_x / 2, y: 0}) through
+}
+
 catalog profile_hinge "Hinge for profiles" @"https://resources.ooznest.co.uk/aluminium-extrusion-system/accessories" {
   kind:  hinge
   words: ["profile hinge", "extrusion hinge"]

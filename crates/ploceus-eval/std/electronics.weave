@@ -500,6 +500,7 @@ catalog potentiometer(l: 20) "Potentiometer, 16 mm" @"TT Electronics / BI Techno
   kind:  potentiometer
   words: ["potentiometer", "pot", "16mm potentiometer", "rotary potentiometer"]
   group: "Knobs, encoders and potentiometers"
+  note:  "A small tab beside the shaft keeps it from turning: cut it a slot of its own in the panel, 3.2 x 1.6 mm, tab r from the middle along +y."
   hole:  panel_hole
   sits:  face
   look:  {body: steel, bushing: brass, shaft: aluminium, pins: brass}

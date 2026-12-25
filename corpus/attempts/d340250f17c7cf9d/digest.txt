@@ -1,0 +1,171 @@
+ploceus: fine FEA of `body` in case knock gave no result (3.5 s)
+crayford: Crayford focuser, 1.25 inch eyepiece, for a 114 mm Newtonian
+built in 3927 ms, 21 parts, 2 errors, 15 warnings; 2 of 11 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0329 drawtube.flat_b, E0329 drawtube.flat_c, W0530 body, W0751 body, W0753 body, W0754 body and 11 more (each with its fix under `problems` at the end)
+
+part scope (reference, steel): 140 x 200 x 140 mm (x -70..70, y -100..100, z -140..0), 85,732.3 mm³, 9 faces, 6 holes or loops through
+  (4 features built; --detail scope lists them)
+
+part body (PETG): 64 x 108 x 66.742 mm (x -32..32, y -54..54, z -7.742..59), 168,935 mm³, 125 faces, 11 holes or loops through
+  (26 more features built; --detail body lists them)
+
+part bearing1 (reference, steel): 12.728 x 12.728 x 13 mm (x -24.395..-11.667, y 11.667..24.395, z 7.5..20.5), 567.2 mm³, 12 faces, 1 hole or loop through
+  (3 features built; --detail bearing1 lists them)
+
+part bearing2 (reference, steel): the same as `bearing1`, at x -24.4..-11.67, y 11.67..24.4, z 43.5..56.5
+
+part bearing3 (reference, steel): the same as `bearing1`, at x 11.67..24.4, y 11.67..24.4, z 7.5..20.5
+
+part bearing4 (reference, steel): the same as `bearing1`, at x 11.67..24.4, y 11.67..24.4, z 43.5..56.5
+
+part drawtube (PETG, printed): 48 x 48 x 94 mm (x -24..24, y -24..24, z -19..75), 50,681.2 mm³, 13 faces, 2 holes or loops through
+  flat_b  box x30 y10 z78                                   FAILED (see problems)
+  flat_c  box x30 y10 z78                                   FAILED (see problems)
+  (8 more features built; --detail drawtube lists them)
+
+part shaft (steel, machined): 100 x 6 x 6 mm (x -50..50, y -25..-19, z 29..35), 2,827.4 mm³, 3 faces
+  rod  cylinder d6 h100 at … along +x      +2,827.4 mm³  [x -50..50, y -25..-19, z 29..35]
+
+part pusher (PETG): 64 x 13.4 x 18 mm (x -32..32, y -34..-20.6, z 23..41), 13,151.8 mm³, 14 faces, 2 holes or loops through
+  (4 more features built; --detail pusher lists them)
+
+part spring1 (reference, steel): 7.3 x 14.2 x 7.3 mm (x -26.65..-19.35, y -40.2..-26, z 28.35..35.65), 281 mm³, 4 faces, 1 hole or loop through
+  coil  tube d7.3/5.3 at … along -y          +281 mm³  [x -26.65..-19.35, y -40.2..-26, z 28.35..35.65]
+
+part washer1 (reference, steel): 9 x 0.8 x 9 mm (x -27.5..-18.5, y -41..-40.2, z 27.5..36.5), 39.3 mm³, 4 faces, 1 hole or loop through
+  ring  tube d9/4.3       +39.3 mm³  [x -27.5..-18.5, y -41..-40.2, z 27.5..36.5]
+
+part preload1 (reference, steel): 7 x 34 x 7 mm (x -26.5..-19.5, y -45..-11, z 28.5..35.5), 515.3 mm³, 12 faces
+  (3 features built; --detail preload1 lists them)
+
+part knob1 (PETG): 22 x 31.824 x 31.824 mm (x -54.6..-32.6, y -37.912..-6.088, z 16.088..47.912), 12,145.3 mm³, 47 faces, 1 hole or loop through
+  (7 more features built; --detail knob1 lists them)
+
+part spring2 (reference, steel): the same as `spring1`, at x 19.35..26.65, y -40.2..-26, z 28.35..35.65
+
+part washer2 (reference, steel): the same as `washer1`, at x 18.5..27.5, y -41..-40.2, z 27.5..36.5
+
+part preload2 (reference, steel): the same as `preload1`, at x 19.5..26.5, y -45..-11, z 28.5..35.5
+
+part knob2 (PETG): the same as `knob1`, at x 32.6..54.6, y -37.91..-6.09, z 16.09..47.91
+
+part lock_pad (nylon): 4 x 4 x 4 mm (x -2..2, y -23..-19, z 48..52), 50.3 mm³, 3 faces, stays on `lock_screw`, `drawtube` as modelled
+  plug  cylinder d4 h4 at … along -y         +50.3 mm³  [x -2..2, y -23..-19, z 48..52]
+
+part lock_screw (reference, steel): 16 x 25.5 x 16 mm (x -8..8, y -48.5..-23, z 42..58), 1,206.4 mm³, 7 faces
+  (3 features built; --detail lock_screw lists them)
+
+part ep_screw (reference, steel): 17.5 x 12 x 12 mm (x 15.9..33.4, y -6..6, z 62..74), 494.8 mm³, 7 faces
+  (3 features built; --detail ep_screw lists them)
+
+part eyepiece (reference): 40 x 40 x 68 mm (x -20..20, y -20..20, z 47..115), 72,433.9 mm³, 5 faces
+  (2 features built; --detail eyepiece lists them)
+
+checks
+  skip  safety_factor(body) >= 3  (it is not a clean beam, plate or pressure vessel (`body.bolt1` faces several ways: a beam needs a flat end); and FEA did not run: FEA of `body` did not finish within its budget (3.64 s: meshing failed: ran out of time recovering the surface in the volume mesh (43 surface triangles still missing from the volume mesh, the first near (-13.2, -47.6, -1.3))): the mesher was still fitting
+  pass  safety_factor(pusher) >= 3  (safety_factor(pusher) is 85.7 (against PETG yield 44.8 MPa in the peak's direction; peak 0.523 MPa at (-19.2, -26.3, 32.7), on `spring_seat.bore[1]`, at a face that is held) in case press [FEA: 10,754 quadratic tets, 896 ms; it is not a clean beam, plate or … [more: --detail all]
+  pass  hold_kg >= 1  (hold_kg is 1.225)  [C0001]
+  pass  hold_locked_kg >= 2  (hold_locked_kg is 2.448)  [C0001]
+  pass  tilt_kg >= 0.7  (tilt_kg is 0.993)  [C0001]
+  pass  spring_n <= 38  (spring_n is 30.047)  [C0001]
+  pass  single_solid(body, drawtube, pusher)  [C0101]
+  FAIL  min_wall(body) >= 1.6  (min_wall(body) is 0.015 mm, between `bore.side` and `channel.side(+y)` near (7, -19.5, 29))  [C0201]
+  FAIL  min_wall(drawtube) >= 1.6  (min_wall(drawtube) is 1.3 mm, between `bore.side` and `ep_ins.floor` near (16.6, 0.1, 69.9))  [C0201]
+  pass  mass(drawtube) <= 90 g  (mass(drawtube) is 64.365 g (PETG, solid as modelled))  [C0213]
+  pass  fits_bed(body, drawtube, bed: size(220, 220, 250))  [C0102]
+note[N0311] mechanism: driven by `shaft` from 0° to 572.96°; `drawtube` ranges 0 mm to 30 mm; `drawtube` follows it at 0.052 times its motion (the same way round)
+note[N0300] motion: `shaft` hinge about +x through (0, -22, 32), 0..572.958°: see W0570
+note[N0655] comes apart: `bearing1` comes off `body` in two moves: toward +x 12.4 mm, then up (it goes on the other way round: down, then toward -x 12.4 mm) (the same for `bearing2`)
+note[N0655] comes apart: `bearing3` comes off `body` in two moves: toward -x 12.4 mm, then up (it goes on the other way round: down, then toward +x 12.4 mm)
+note[N0655] comes apart: `bearing4` comes off `body` in two moves: toward -x 12.4 mm, then up (it goes on the other way round: down, then toward +x 12.4 mm)
+note[N0102] stands on `scope` (z -19) on: `drawtube.tube` within x -20..20, y -20..20; `drawtube.bore` within x -16..16, y -16..16
+note[N0201] hardware: 2x 1x7.3x21.5 stainless spring (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 2x M4x30 socket (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 2x M4 washer (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 4x 624 ball bearing (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 2x M4x20 socket at `body.axle1`: 20 mm long from under the head; thread 5 mm into `bearing1`
+note[N0201] hardware: 2x M4x16 socket at `body.bolt1`: 16 mm long from under the head; held by a lock nut and washer against `scope`, 6.6 mm from the face it goes in at, 2.8 mm of the bolt past it
+note[N0201] hardware: 1x M3x5.7 heat set insert at `knob1.ins` (the same for `knob2`)
+note[N0201] hardware: 2x M4x20 socket at `body.axle2`: 20 mm long from under the head; thread 5 mm into `bearing3`
+note[N0201] hardware: 2x M4x16 socket at `body.bolt2`: 16 mm long from under the head; held by a lock nut and washer against `scope`, 6.6 mm from the face it goes in at, 2.8 mm of the bolt past it
+note[N0201] hardware: 2x M3x6 set screw (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 2x M4x8.1 heat set insert at `body.spring_ins`
+note[N0201] hardware: 1x M4x8.1 heat set insert at `body.lock_ins`
+note[N0201] hardware: 1x M3x5.7 heat set insert at `drawtube.ep_ins`
+note[N0201] hardware: 1x M4x16 thumb screw (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x M3x10 thumb screw (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make body (214.5 g PETG, 168.9 cm³), drawtube (64.4 g PETG, 50.7 cm³), shaft (22.2 g Steel S235, 2.8 cm³), pusher (16.7 g PETG, … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `knob1`: 32 (32 along x within [x -53.4..-41.6, y -37.9..-6.1, z 16.1..47.9])
+note[N0111] sharp outside edges running into the rounds on `knob2`: 32 (32 along x within [x 41.6..53.4, y -37.9..-6.1, z 16.1..47.9])
+note[N0110] gaps between parts: `scope` touches `body` over x -32..32, y -54..54, z -7.7..0; `scope` to `drawtube` 2 mm at the closest, near (-20.3, -5.2, … [more: --detail N0110]
+note[N0604] print: `body` lies on its -z side as modelled: 64 x 108 x 66.7 mm, 0 mm² on the bed; needs support under 2 faces (5989.6 mm²): `saddle.side` a d140 … [more: --detail N0604]
+note[N0604] print: `drawtube` lies on its +z side (`print: +z`): 48 x 48 x 94 mm, 794.8 mm² on the bed; needs no support
+note[N0604] print: `pusher` lies on its -z side as modelled: 64 x 13.4 x 18 mm, 857.6 mm² on the bed; needs no support
+note[N0604] print: `knob1` lies on its -z side as modelled: 22 x 31.8 x 31.8 mm, 0 mm² on the bed; needs support under 2 faces (279 mm²): `hub.side` overhangs … [more: --detail N0604]
+note[N0604] print: `knob2` lies on its -z side as modelled: 22 x 31.8 x 31.8 mm, 0 mm² on the bed; needs support under 2 faces (279 mm²): `hub.side` overhangs … [more: --detail N0604]
+note[N0604] print: `lock_pad` lies on its -z side as modelled: 4 x 4 x 4 mm, 0 mm² on the bed; needs support under 1 face (10.7 mm²): `plug.side` overhangs at … [more: --detail N0604]
+note[N0602] material: `body` PETG 214.5 g solid, about 214.5 g printed, 70.24 m of filament; `drawtube` PETG 64.4 g solid, about 64.4 g printed, 21.07 m of … [more: --detail N0602]
+note[N0760] making: `shaft`, machined, of Steel S235: held 2 ways up, cut from +x, -x; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0600] structural: `body` case knock: not a clean beam, plate or pressure vessel (`body.bolt1` faces several ways: a beam needs a flat end), so no fast … [more: --detail N0600]
+note[N0600] structural: `body` case side: not a clean beam, plate or pressure vessel (`body.bolt1` faces several ways: a beam needs a flat end), so no fast … [more: --detail N0600]
+note[N0600] structural: `pusher` case press, FEA: 10,754 quadratic tets, 896 ms: deflection 0.00381 mm at (0, -20.6, 29.3) toward -y tilted 7.2° toward +z; … [more: --detail N0600]
+note[N0703] balance: `shaft` with `knob1`, `knob2` (53.044 g) runs true: its centre of mass is on its axis, inertia 3512 g·mm² about it
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case knock: 1 load, 3 supports; the loads add up to 50 N toward -y
+    force 50 N over body.block.top (2,591 mm², 1 face) toward -y on `body`, along the face: it drags on it and does not push into it
+    fixed body.bolt1 on `body` (156 mm², 1 face, facing -z tilted 9.7° toward +x)
+    fixed body.bolt2 on `body` (156 mm², 1 face, facing -z tilted 9.7° toward -x)
+    fixed pusher.spring_seat on `pusher` (454.4 mm², 4 faces, facing -y), with the ends of `block` level with it: they are held there too
+  case side: 1 load, 3 supports; the loads add up to 50 N toward +x
+    force 50 N over body.block.top (2,591 mm², 1 face) toward +x on `body`, along the face: it drags on it and does not push into it
+    fixed body.bolt1 on `body` (156 mm², 1 face, facing -z tilted 9.7° toward +x)
+    fixed body.bolt2 on `body` (156 mm², 1 face, facing -z tilted 9.7° toward -x)
+    fixed pusher.spring_seat on `pusher` (454.4 mm², 4 faces, facing -y), with the ends of `block` level with it: they are held there too
+  case press: 1 load, 3 supports; the loads add up to 60.094 N toward -y
+    force 60.094 N over pusher.bore (768 mm², 1 face) toward -y on `pusher`
+    fixed body.bolt1 on `body` (156 mm², 1 face, facing -z tilted 9.7° toward +x)
+    fixed body.bolt2 on `body` (156 mm², 1 face, facing -z tilted 9.7° toward -x)
+    fixed pusher.spring_seat on `pusher` (454.4 mm², 4 faces, facing -y), with the ends of `block` level with it: they are held there too
+
+problems
+error[E0329] drawtube.flat_b: a box sized by axis (`x:`, `y:`, `z:`) must sit square to the axes; here it would point (0.707, 0.707, 0)
+  --> design.weave:89:3
+   |  flat_b = cut box(x: 30, y: 10, z: top - low) at [{x: -(fl + 5)*q, y: (fl + 5)*q, z: low}] spin 45
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: give it `w`, `d` and `h` instead (along the face, up the face, out of it), or leave out `tilt` and `spin`
+error[E0329] drawtube.flat_c: a box sized by axis (`x:`, `y:`, `z:`) must sit square to the axes; here it would point (0.707, -0.707, 0)
+  --> design.weave:90:3
+   |  flat_c = cut box(x: 30, y: 10, z: top - low) at [{x: (fl + 5)*q, y: (fl + 5)*q, z: low}] spin -45
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: give it `w`, `d` and `h` instead (along the face, up the face, out of it), or leave out `tilt` and `spin`
+   = may only come from `drawtube.flat_b` failing: fix that first, then look at this again
+warning[W0530] `body` has a wall 0.01 mm thick between `bore.side` and `channel.side(+y)` near (7, -19.5, 29) (36 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+  --> design.weave:53:6
+   = fix: two faces run into each other there and leave a sliver with no thickness: move one of the two features away from the other, let them overlap clearly, or leave one out
+warning[W0751] body: `body` lying on its -z side needs support under 895.6 mm²: `channel.opening` a flat underside sticking out 16.1 mm over nothing (held at one end only, or cut through on the way across, so it is no bridge), 895.6 mm² at [x -32..32, y -34..-19.5, z 41.2] (`channel.opening` faces -z)
+  --> design.weave:53:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0753] body: `body` lying on its -z side has round holes lying level that are too big to bridge: `saddle.side` a d140 hole lying level: its top arc sags past 10 mm, 5094 mm² at [x -32..32, y -54..54, z -7.7..0]
+  --> design.weave:53:6
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0754] body: `body` lying on its -z side stands 66.7 mm tall on 23.1 mm² of bed: too small a foot to stay stuck down
+  --> design.weave:53:6
+   = fix: print it on its +x side, `part body print: +x {` (not tried in time, so build it to check) (3254.3 mm² on the bed), or widen its foot; a brim in the slicer also helps
+warning[W0520] parts `bearing1` and `drawtube` overlap: 21.706 mm³ of both, within x -15.799..-11.667, y 11.667..15.799, z 10.536..17.464
+  --> design.weave:86:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `drawtube.flat_b` failing: fix that first, then look at this again
+warning[W0520] parts `body` and `shaft` overlap: 43.059 mm³ of both, within x -32..32, y -19.5..-19, z 30.342..33.658
+  --> design.weave:99:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0537] pusher.bore: hole `bore` breaks out along its side, through `block.side(+y)`: only part of its wall is left to hold a pin or a screw
+  --> design.weave:105:3
+   = fix: move it at least its radius plus 2 mm inside the edge, or make the part reach further round it; for an open notch on purpose, `cut cylinder(…)` or `cut slot(…)`
+warning[W0520] parts `shaft` and `preload1` overlap: 70.936 mm³ of both, within x -25..-21, y -25..-19, z 30..34
+  --> design.weave:113:8
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0530] `knob1` has a wall 0.25 mm thick between `bore.bore` and `ins.floor` near (-35.2, -22.1, 35.2) (3 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm … [more: --detail W0530]
+warning[W0751] knob1: `knob1` lying on its -z side needs support under 279 mm²: `hub.side` overhangs at 86 deg from upright (50 prints), 141.1 mm² at [x -41.6..-32.6, y … [more: --detail knob1]

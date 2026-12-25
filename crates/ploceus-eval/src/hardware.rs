@@ -509,11 +509,15 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
     let mut open: Option<usize> = None;
     // The traps a nut line of its own puts nuts in (`hardware M4 hex_nut x1 at arm.trap`).
     let mut nut_lines: Vec<(usize, String)> = Vec::new();
+    // The parts such lines put their nuts at, with the size.
+    let mut nuts_at: Vec<(String, f64)> = Vec::new();
     for item in &file.items {
         if let Item::Hardware { words, custom, clauses, .. } = item
-            && thing(words, *custom, &own).nut.is_some()
+            // (`"M3 nyloc nut"`, in the maker's words, is a nut as well.)
+            && let Some(size) = if *custom { nut_size(&words.iter().flat_map(|w| w.split_whitespace().map(String::from)).collect::<Vec<_>>()) } else { thing(words, false, &own).nut }
             && let Some(at) = clauses.iter().find(|c| c.kw.name == "at").and_then(|c| c.value.as_ref())
         {
+            let before = nut_lines.len();
             match ev.eval(at, None, false) {
                 Ok(Value::Feature(PartRef::Other(i), f)) | Ok(Value::Faces(PartRef::Other(i), f, _)) => nut_lines.push((i, f)),
                 Ok(Value::List(items)) => nut_lines.extend(items.into_iter().filter_map(|v| match v {
@@ -522,6 +526,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                 })),
                 _ => {}
             }
+            nuts_at.extend(nut_lines[before..].iter().filter_map(|n| Some((ev.parts.get(n.0)?.name.clone(), size))));
         }
     }
     let inserts = inserts(ev, file);
@@ -1112,11 +1117,23 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                             .path(path.clone())
                             .fix(format!(
                                 "take it through and put a nut on the far side: replace the line with `{}` (a trap holds the nut: `cut hex(M{dd} nut)` on the far face, named in `nut:`); or end it in material it threads into",
-                                line_with(words, *count, clauses, note, &format!("M{dd}x{}", trim(need)), None)
+                                line_with(words, *count, clauses, note, &format!("M{dd}x{}", trim(need)), Some("lock"))
                             )),
                     );
                 }
-                Some((end, _)) if floor.is_none() && tip > end + 0.5 => text += &format!(", its tip {} mm out past the far side of the {} mm stack it passes through: `nut: lock` on this line puts a nut there", trim(r1(tip - end)), trim(r1(end - seat))),
+                Some((end, names)) if floor.is_none() && tip > end + 0.5 => {
+                    text += &format!(", its tip {} mm out past the far side of the {} mm stack it passes through: `nut: lock` on this line puts a nut there", trim(r1(tip - end)), trim(r1(end - seat)));
+                    // Through two parts or more, it is there to hold them: with no nut it does not.
+                    // (Through one, what it goes into may be outside the design: a wall, a desk.)
+                    let elsewhere = nuts_at.iter().any(|(p, size)| (size - d).abs() < 0.01 && names.iter().any(|n| n == p));
+                    if names.len() > 1 && insert.is_none() && on_bolt.is_none() && !elsewhere {
+                        ev.diags.push(
+                            Diag::warning("W0730", format!("the {what} at `{path}` goes right through `{}` and out the far side with no nut there: the design has nothing for it to hold with, so no check counts it", names.join("`, `")), *span)
+                                .path(path.clone())
+                                .fix(format!("give it its nut on this line: `{}` (`nut: hex` or `nut: lock` is a loose one on the far side, `washer: both` adds washers; a nut on a `hardware` line of its own without `at` is only counted, not put anywhere)", line_with(words, *count, clauses, note, &format!("M{}x{}", trim(d), trim(len)), Some("lock")))),
+                        );
+                    }
+                }
                 _ => {
                     if bites.is_empty() && !nutted && floor.is_none() && last_end > 0.0 && last_end < tip - 0.5 {
                         text += &format!(", its tip {} mm out past the last material", trim(r1(tip - last_end)));

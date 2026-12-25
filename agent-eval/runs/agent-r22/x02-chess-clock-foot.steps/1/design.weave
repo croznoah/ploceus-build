@@ -1,0 +1,32 @@
+design cutting_board_feet "four grippy stick-on feet, M4 countersunk screw through the middle"
+param foot_h = 12 in 8..20        // height under the board
+param foot_d = 30 in 24..45       // on the worktop
+param top_d = 26 in 20..40        // against the board, takes the tape
+param head_deep = 3 in 1.5..5     // screw head sits this far above the worktop
+param board_w = 300 in 150..600   // stand-in board: set to yours
+param board_d = 200 in 120..400
+param board_t = 20 in 17..50
+param inset = 30 in 20..60        // foot centre from the board edges
+let fx = board_w/2 - inset
+let fy = board_d/2 - inset
+
+part board material wood reference {
+  slab = box(board_w, board_d, h: board_t) at {x: 0, y: 0, z: foot_h}
+  threads = cut hole(M4 tap, depth: 13) on slab.bottom at [{x: -fx, y: -fy}, {x: fx, y: -fy}, {x: -fx, y: fy}, {x: fx, y: fy}]
+}
+for i, p in [[-fx, -fy], [fx, -fy], [-fx, fy], [fx, fy]] {
+  part foot[i] material TPU print: flipped {
+    body = cone(foot_d, top_d, h: foot_h) at {x: p[1], y: p[2], z: 0}
+    well = cut cylinder(d: 10, h: head_deep) on body.bottom
+    screw = cut hole(M4 countersunk) on well.floor through
+    soft = fillet edges(body.bottom, body.side) 1.2
+  }
+  hardware M4x20 countersunk socket screw x1 at foot[i].screw
+  check single_solid(foot[i])
+  check min_wall(foot[i]) >= 1.6
+  check height(foot[i]) == foot_h
+}
+fixed foot[1].body.top
+load 250 N on foot[1].body.bottom
+check safety_factor(foot[1]) >= 2
+check deflection(foot[1]) <= 1 mm

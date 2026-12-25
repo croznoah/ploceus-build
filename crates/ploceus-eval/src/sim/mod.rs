@@ -717,6 +717,7 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
     let saved = ev.vars.clone();
     sim.probes = probes_of(ev, &deferred);
     let parts_of: Vec<Option<usize>> = deferred.iter().map(|d| structural_part(ev, &d.expr)).collect();
+    let again: Vec<Deferred> = deferred.iter().map(Deferred::copy).collect();
     for (k, d) in deferred.into_iter().enumerate() {
         // The (part, case) pairs the checks from here on may need FEA for, not run yet.
         let mut todo: Vec<(usize, String)> = Vec::new();
@@ -735,6 +736,17 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
         let r = ploceus_kernel::times::timed(|| format!("check: {}", model.checks.get(d.index).map_or("a simulation", |c| c.text.as_str())), || check(ev, &mut sim, &cases, &d.expr));
         if let Some(slot) = model.checks.get_mut(d.index) {
             *slot = r;
+        }
+    }
+    // A check answered by hand formulas before FEA of the same part ran for a later one: FEA's
+    // answer counts for both. (Nothing is solved again for it.)
+    for (i, d) in parts_of.iter().zip(again) {
+        let quick = model.checks.get(d.index).is_some_and(|c| c.detail.contains(FEA_NOT_NEEDED));
+        let ran = i.is_some_and(|i| sim.fea.iter().any(|(key, a)| key.starts_with(&format!("{i} ")) && a.is_ok()));
+        if quick && ran {
+            ev.vars = d.vars;
+            let r = check(ev, &mut sim, &cases, &d.expr);
+            model.checks[d.index] = r;
         }
     }
     ev.vars = saved;
@@ -774,7 +786,7 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
                     let jointed = model.joints.iter().any(|jt| jt.part == p);
                     let welded = model.welds.iter().find_map(|w| if w.names.0 == p { Some(&w.names.1) } else if w.names.1 == p { Some(&w.names.0) } else { None });
                     let (held, fix) = if let Some(q) = welded {
-                        (format!(" and welded to `{q}`, with no `fixed` on it, so its strength under this load is not checked yet"), format!("`check assembly_safety({p}) >= 2` solves it as one piece with `{q}`, and `check weld_safety({p}) >= 1.5` judges the weld"))
+                        (format!(" and welded to `{q}`, with no `fixed` on it, so its strength under this load is not checked yet"), format!("`check assembly_safety({p}) >= 2` solves it as one piece with `{q}` (the weld itself is judged by `weld_safety({p}) >= 1.5`, a check of its own)"))
                     } else if !by.is_empty() {
                         (format!(" and screwed to {}, with no `fixed` on it, so its strength under this load is not checked yet", by.join(", ")), format!("`check assembly_safety({p}) >= 2` solves it together with {0}, its screws and the faces between them; or add `fixed {p}.<feature>.<face>` on the face screwed to {0} (quicker, as if the screws held that face rigidly)", by[0]))
                     } else if jointed {
@@ -1225,13 +1237,16 @@ fn cases_of<'a>(ev: &Ev, cases: &'a [LoadCase], i: usize, args: &[Arg]) -> Resul
 #[allow(clippy::too_many_arguments)]
 fn decide(ev: &Ev, sim: &mut Sim, i: usize, case: &LoadCase, limit: Option<f64>, metric: &dyn Fn(&Answer) -> Option<f64>, probes: &[Vec3], fine: bool, buckling: bool) -> Result<(Answer, String), String> {
     let red = sim.reduced(ev, i, case);
+    // (FEA of this part and case ran for another check: one part has one answer.)
+    let solved = matches!(sim.fea.get(&format!("{i} {} false {buckling}", case.name)), Some(Ok(a)) if metric(a).is_some() && a.first_mesh.is_none());
+    let mut near = true;
     if !fine && let Ok(r) = &red
         && let Some(v) = metric(r)
     {
-        let near = limit.is_some_and(|l| l != 0.0 && (v - l).abs() <= NEAR * l.abs());
-        if !near {
+        near = limit.is_some_and(|l| l != 0.0 && (v - l).abs() <= NEAR * l.abs());
+        if !near && !solved {
             let why = match limit {
-                Some(l) if l != 0.0 => format!("clean case, {}% from the limit, so FEA was not needed", g((100.0 * (v - l).abs() / l.abs()).round())),
+                Some(l) if l != 0.0 => format!("clean case, {}% from the limit, {FEA_NOT_NEEDED}", g((100.0 * (v - l).abs() / l.abs()).round())),
                 _ => "clean case".into(),
             };
             return Ok((r.clone(), why));
@@ -1277,7 +1292,7 @@ fn decide(ev: &Ev, sim: &mut Sim, i: usize, case: &LoadCase, limit: Option<f64>,
     };
     match (f, red) {
         (Ok(f), Ok(r)) => {
-            let why = if fine { "fine FEA, on request".to_string() } else { format!("the reduced model ({}) gave {} within 30% of the limit", r.tier.trim_start_matches("reduced: "), metric(&r).map(g).unwrap_or_default()) };
+            let why = if fine { "fine FEA, on request".to_string() } else { format!("{}the reduced model ({}) gave {}{}", if near { "" } else { "it ran for another check on this part; " }, r.tier.trim_start_matches("reduced: "), metric(&r).map(g).unwrap_or_default(), if near { " within 30% of the limit" } else { "" }) };
             Ok((f, why))
         }
         (Ok(f), Err(why)) => Ok((f, format!("{}it is {why}", if fine { "fine FEA on request; " } else { "" }))),
@@ -1285,6 +1300,8 @@ fn decide(ev: &Ev, sim: &mut Sim, i: usize, case: &LoadCase, limit: Option<f64>,
         (Err(fe), Err(why)) => Err(format!("it is {why}; and FEA did not run: {fe}")),
     }
 }
+
+const FEA_NOT_NEEDED: &str = "so FEA was not needed";
 
 /// `deflection`, `stress`, `safety_factor`, `buckling`, `fatigue`, `creep`.
 fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg], limit: Option<f64>, less: bool) -> Result<Measured, String> {

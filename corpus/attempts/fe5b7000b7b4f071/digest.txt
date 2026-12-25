@@ -1,0 +1,4 @@
+1:built in 1 ms, 0 parts, 1 error, 0 warnings
+2:partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+6:error[E0110] `mm` does not go in a load line
+11:end: 1 error, 0 warnings; first error[E0110] mm; fix: a load line is `load 20 N at hook.tip toward -z`: `at` a point or face, `on` faces it spreads over, `toward` a direction, `around` an axis (torque), `cycles: 10…; all of them, with fixes, under `problems` above

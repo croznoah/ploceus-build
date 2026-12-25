@@ -98,7 +98,7 @@ fn one(it: &Item, all: bool) -> String {
         let _ = writeln!(o, "  its pocket: cut hex({w}) on body.top");
     }
     if it.cutout().is_some() || it.cutout_d().is_some() {
-        let _ = writeln!(o, "  its panel opening: cut cutout({w}) on body.side(-y) through");
+        let _ = writeln!(o, "  its panel opening: cut cutout({w}) on body.side(-y) through{}", if it.number("hole_pitch").is_some() || it.number("hole_x").is_some() { " (the opening only: cut its screw holes on their own, by the hole sizes above)" } else { "" });
     }
     // (Its first line has a name the entry leaves free, and it builds: it is built here.)
     let design = it.design();

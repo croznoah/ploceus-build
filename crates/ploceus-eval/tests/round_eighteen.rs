@@ -51,7 +51,7 @@ fn own_functions_in_texts_and_checks() {
 fn errors_name_what_is_meant() {
     assert!(fix("design t\nlet path(a) = a * 2\npart c material PLA { b = sweep(path([0, 0, 0], [0, 0, 10]), d: 5) }\n", "E0560").contains("hides the language's `path`"));
     assert!(fix("design t\npart c material PLA { b = box(round(4.2), 9, h: 5) }\n", "E0316").contains("floor(x + 0.5)"));
-    assert!(fix("design t\nlet a = 4\npart c material PLA { b = box(9, 9, h: 5) }\ncheck gap(c, c) <= (a * 2) mm\n", "E0102").contains("a unit goes right behind a number"));
+    assert!(fix("design t\nlet a = 4\npart c material PLA { b = box(9, 9, h: 5) }\ncheck gap(c, c) <= a mm\n", "E0102").contains("a unit goes right behind a number"));
 }
 
 /// Over a slot wider than 25 mm the nut was put on the near side of the fork.

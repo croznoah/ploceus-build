@@ -95,7 +95,10 @@ friction and come apart; screws through one part into another are found and tigh
   check joint_gap(lid, box) <= 0.1 mm          how far the joint opens under the loads
   `glued: true` or `glued: [lid, box]` glues them (the answer says how hard the glue is pulled),
   `tight: 300 N` is each screw's tension: say it, as whether a joint holds hangs on it (else a
-  careful guess for its size and material, said on the check's line).
+  careful guess for its size and material, said on the check's line). It needs screws that hold:
+  a bolt right through wants its nut on its line (`nut: lock`). A load on a part nothing holds is
+  not answered. A `reference` part counts once it has a `material`, `fixed` or a load; leave these
+  out and it is not solved.
 
 A detail too fine to solve (a groove, a row of teeth): `check flex_strain(clip, ignore: [groove])`
 leaves it out. So do all the checks above but the heat ones.

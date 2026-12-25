@@ -163,7 +163,7 @@ fn a_bolt_through_plain_cylinder_bores_is_checked_from_where_it_goes_in() {
     let w = m.diags.iter().find(|d| d.code == "W0730").unwrap_or_else(|| panic!("{:#?}", msgs(&m)));
     assert!(w.message.contains("ends 4 mm inside the 12 mm of `upper`, `lower`"), "{}", w.message);
     let fix = w.fix.clone().unwrap_or_default();
-    assert!(fix.contains("`hardware M4x18 socket x1 at upper.h` (tried: it builds)"), "{fix}");
+    assert!(fix.contains("`hardware M4x18 socket x1 at upper.h nut: lock` (tried: it builds)"), "{fix}");
     // A cross bore placed from beyond the part: its stack is the part, not the air before it.
     let m = evaluate("part clevis material PETG {\n  body = box(x: 12, y: 30, z: 20) at {x: 0, y: 0, z: 0}\n  pin  = cut cylinder(d: 4.4, h: 40) along +x at {x: -20, y: 0, z: 10}\n}\nhardware M4x16 socket x1 at clevis.pin\n");
     assert!(!has(&m, "W0730"), "{:#?}", msgs(&m));

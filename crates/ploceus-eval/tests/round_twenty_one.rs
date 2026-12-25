@@ -130,9 +130,9 @@ fn a_whole_unit_goes_after_a_bracket_on_a_load_line() {
     let (a, b) = (of("(t * 2) N*mm"), of("200 N*mm"));
     assert!(errors(&a).is_empty(), "{:?}", a.diags);
     assert_eq!((a.loads[0].loads[0].magnitude, a.loads[0].loads[0].kind), (b.loads[0].loads[0].magnitude, b.loads[0].loads[0].kind));
-    // Elsewhere it is still refused, with all of the unit named.
-    let m = evaluate("design t\nlet t = 3\npart a { body = box(20, 20, 20) }\ncheck mass(a) <= (t) N*mm\n");
-    assert!(fix(&m, "E0102").contains("leave `N*mm` out"), "{}", fix(&m, "E0102"));
+    // So it is elsewhere, and all of the unit is read: a mass is not compared with a torque.
+    let m = evaluate("design t\nlet t = 3\npart a material PLA { body = box(20, 20, 20) }\ncheck mass(a) <= (t) N*mm\n");
+    assert!(m.checks[0].pass.is_none() && m.checks[0].detail.contains("not a torque or energy (N*mm"), "{}", m.checks[0].detail);
 }
 
 /// A heat source switched off by a param, and a room temperature that is one.
