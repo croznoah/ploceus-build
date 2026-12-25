@@ -982,7 +982,7 @@ fn foot(app: &mut App, ui: &mut Ui, body: Rect, i: usize, t: &Theme) -> f32 {
     let files = st.changed_in.get(&v.id).cloned().unwrap_or_default();
     let named = if body.height() < 460.0 { 0 } else { 3 };
     let files_h = if tight { 0.0 } else { files_height(&files, named) };
-    let fixed = 18.0 + 30.0 + 14.0 + if more { 26.0 } else { 0.0 } + if files_h > 0.0 { files_h + 12.0 } else { 0.0 } + 16.0 + 36.0 + 16.0;
+    let fixed = 18.0 + 30.0 + 14.0 + if more { 26.0 } else { 0.0 } + if files_h > 0.0 { files_h + OVER_FILES + UNDER_LINE } else { 0.0 } + 16.0 + 36.0 + 16.0;
     // (The list keeps room for a card.)
     let long_h = full_h.min(body.height() - fixed - 160.0).max(short_h);
     let text_h = short_h + (long_h - short_h) * k;
@@ -1038,7 +1038,10 @@ fn foot(app: &mut App, ui: &mut Ui, body: Rect, i: usize, t: &Theme) -> f32 {
     }
 
     if files_h > 0.0 {
-        y += 12.0;
+        // (Parted from what was said of it.)
+        y += OVER_FILES;
+        widgets::hline(&p, x0, x1, y + 0.5, t.line);
+        y += UNDER_LINE;
         files_list(ui, t, Rect::from_min_size(pos2(x0, y), vec2(w, files_h)), &files, named);
         y += files_h;
     }
@@ -1076,6 +1079,9 @@ fn foot(app: &mut App, ui: &mut Ui, body: Rect, i: usize, t: &Theme) -> f32 {
 }
 
 const FILE: f32 = 22.0;
+/// The room over the line above the files, and under it (a file's own row has some too).
+const OVER_FILES: f32 = 15.0;
+const UNDER_LINE: f32 = 11.0;
 
 fn files_height(files: &[Changed], named: usize) -> f32 {
     FILE * if files.len() > named && (named == 0 || files.len() > named + 1) { named + 1 } else { files.len() } as f32
@@ -1359,7 +1365,7 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
         for i in 0..list.len() {
             if i == 0 || days[i - 1] != days[i] {
                 y += if i == 0 { 0.0 } else { 10.0 };
-                widgets::text(ui, &p, pos2(origin.x - 1.0 + PAD, y + HEAD_LH / 2.0), Align2::LEFT_CENTER, &days[i], sans(13.5, 500), t.muted);
+                put(&p, pos2(origin.x - 1.0 + PAD, y + HEAD_LH / 2.0), Align2::LEFT_CENTER, widgets::caps(ui, &days[i], &t));
                 y += HEAD_LH + 14.0;
                 days_at.push((y, y));
             }

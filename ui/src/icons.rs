@@ -216,9 +216,10 @@ pub const HASH: &str = r##"<path d="M4 9h16"/><path d="M4 15h16"/><path d="M10 3
 pub const WEIGHT: &str = r##"<circle cx="12" cy="5" r="3"/><path d="M6.5 8a2 2 0 0 0-1.905 1.46L2.1 18.5A2 2 0 0 0 4 21h16a2 2 0 0 0 1.925-2.54L19.4 9.5A2 2 0 0 0 17.48 8Z"/>"##;
 
 // Lucide's `square-split-horizontal` and `chevrons-left-right` (ISC).
-/// All of it in view, from the top to the foot. (Four corners are a screenshot's, and going to a
-/// place's.)
-pub const FIT: &str = r##"<path d="M4 3h16"/><path d="M4 21h16"/><rect x="7" y="7.5" width="10" height="9" rx="1.5"/>"##;
+/// All of it in view: a full screen's corners, and what is in the middle of them. (The dot is
+/// solid, by a line as wide as it is: a ring in them goes to a place, and a plus takes a
+/// screenshot.)
+pub const FIT: &str = r##"<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/><circle cx="12" cy="12" r="1.3" stroke-width="2.6"/>"##;
 pub const SQUARE_SPLIT: &str = r##"<path d="M8 19H5c-1 0-2-1-2-2V7c0-1 1-2 2-2h3"/><path d="M16 5h3c1 0 2 1 2 2v10c0 1-1 2-2 2h-3"/><path d="M12 4v16"/>"##;
 pub const CHEVRONS_LEFT_RIGHT: &str = r##"<path d="m9 7-5 5 5 5"/><path d="m15 7 5 5-5 5"/>"##;
 

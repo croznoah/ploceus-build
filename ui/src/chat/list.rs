@@ -245,7 +245,7 @@ pub(super) fn show(st: &mut ChatState, ui: &mut Ui, rect: Rect, design: u32, now
             let head = heading(days(today) - days(used));
             if find.is_empty() && head != under {
                 under = head;
-                put(&p, pos2(x0 + 12.0, y + 21.0), Align2::LEFT_CENTER, galley(ui, head, sans(12.5, 560), t.text2));
+                put(&p, pos2(x0 + 12.0, y + 21.0), Align2::LEFT_CENTER, widgets::caps(ui, head, &t));
                 y += 34.0;
             }
             let row = Rect::from_min_size(pos2(x0, y), vec2(w, ROW));

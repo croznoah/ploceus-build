@@ -503,7 +503,7 @@ fn tree_ui(ui: &mut Ui, t: &Theme, rect: Rect, doc_id: u32, st: &mut CodeState, 
         let inner = area.shrink2(vec2(8.0, 0.0));
         let mut y = inner.top() + 6.0;
         let heading = |ui: &Ui, y: f32, s: &str| {
-            let g = widgets::galley_ls(ui, s, sans(11.5, 600), t.muted, 0.4 / 11.5);
+            let g = widgets::caps(ui, s, &t);
             let g = if g.size().x > inner.width() - 16.0 { galley_elide(ui, s, sans(11.5, 600), t.muted, inner.width() - 16.0) } else { g };
             put(&p, pos2(inner.left() + 8.0, y + head_h / 2.0), Align2::LEFT_CENTER, g);
         };

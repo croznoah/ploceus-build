@@ -430,6 +430,11 @@ pub fn galley_ls(ui: &Ui, text: &str, font: FontId, color: Color32, letter_em: f
     ui.fonts_mut(|f| f.layout_job(job))
 }
 
+/// The small capitals over what is under one day, or in one folder.
+pub fn caps(ui: &Ui, text: &str, t: &Theme) -> Arc<Galley> {
+    galley_ls(ui, &text.to_uppercase(), sans(11.5, 600), t.muted, 0.4 / 11.5)
+}
+
 pub fn galley_wrap(ui: &Ui, text: impl Into<String>, font: FontId, color: Color32, width: f32) -> Arc<Galley> {
     ui.painter().layout(text.into(), font, color, width)
 }
