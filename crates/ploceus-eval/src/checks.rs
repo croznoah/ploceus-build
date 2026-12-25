@@ -1811,9 +1811,14 @@ impl Ev {
             };
             group.extend(items.into_iter().filter_map(|e| Some(self.measure_target(e).ok()?.0.name.clone())));
         }
+        let bodies: Vec<(&Body, Weight)> = self.parts.iter().filter(|p| group.contains(&p.name)).filter_map(|p| Some((p.body.as_ref()?, crate::material::weight_of(p)?))).collect();
+        let rocks = match tip(&bodies) {
+            Ok(t) if t.rocks > 0.0 => format!(" (rocked {} deg onto its feet first: as modelled one of them is lower than the rest)", trim((t.rocks.to_degrees() * 100.0).round() / 100.0)),
+            _ => String::new(),
+        };
         let boxed = |p: &PartModel| p.body.as_ref().and_then(|b| b.bounds());
         let of: Vec<(Vec3, Vec3)> = self.parts.iter().filter(|p| group.contains(&p.name)).filter_map(boxed).collect();
-        let Some(low) = of.iter().map(|b| b.0.z).min_by(f64::total_cmp) else { return String::new() };
+        let Some(low) = of.iter().map(|b| b.0.z).min_by(f64::total_cmp) else { return rocks };
         let mut under: Vec<&str> = self
             .parts
             .iter()
@@ -1822,11 +1827,34 @@ impl Ev {
             .map(|p| p.name.as_str())
             .collect();
         under.truncate(4);
-        match (under.first(), group.first()) {
+        rocks + &match (under.first(), group.first()) {
             (Some(u), Some(g)) => format!(" (of `{g}` by itself, on its own lowest points; {} reach{} lower: for the whole thing, `tip_angle({u}, with: [{}])`)", under.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", "), if under.len() == 1 { "es" } else { "" }, under[1..].iter().copied().chain(group.iter().map(String::as_str)).collect::<Vec<_>>().join(", ")),
             _ => String::new(),
         }
     }
+}
+
+/// What of a triangle is inside a box (with a hundredth to spare).
+fn clipped(t: &[Vec3; 3], (lo, hi): (Vec3, Vec3)) -> Vec<Vec3> {
+    let mut p = t.to_vec();
+    for k in 0..3 {
+        for (at, side) in [(lo[k] - 0.01, 1.0), (hi[k] + 0.01, -1.0)] {
+            let in_by = |q: &Vec3| (q[k] - at) * side;
+            let mut out = Vec::with_capacity(p.len() + 1);
+            for i in 0..p.len() {
+                let (a, b) = (p[i], p[(i + 1) % p.len()]);
+                let (x, y) = (in_by(&a), in_by(&b));
+                if x >= 0.0 {
+                    out.push(a);
+                }
+                if (x >= 0.0) != (y >= 0.0) {
+                    out.push(a + (b - a) * (x / (x - y)));
+                }
+            }
+            p = out;
+        }
+    }
+    p
 }
 
 /// The smallest gap between two parts (or their features' faces), as `gap(a, b)` measures it.
@@ -1834,8 +1862,14 @@ pub(crate) fn gap_of(pm: &PartModel, feat: Option<&str>, pb: &PartModel, feat_b:
     let (a, b) = (pm.body.as_ref().ok_or_else(|| format!("`{}` did not build", pm.name))?, pb.body.as_ref().ok_or_else(|| format!("`{}` did not build", pb.name))?);
     let params = MeshParams { chord_tol: 0.02, max_angle: 0.25 };
     let (ma_full, mb_full) = (ploceus_kernel::tessellate(a, &params), ploceus_kernel::tessellate(b, &params));
-    let submesh = |body: &Body, mesh: ploceus_kernel::Mesh, part_name: &str, f: Option<&str>| -> Result<ploceus_kernel::Mesh, String> {
+    // Whether a face the feature is part of is another's too: then only the feature's own stretch
+    // of it counts, and the exact faces, which have no such line on them, are not asked.
+    let shared = std::cell::Cell::new(false);
+    let submesh = |of: &PartModel, body: &Body, mesh: ploceus_kernel::Mesh, part_name: &str, f: Option<&str>| -> Result<ploceus_kernel::Mesh, String> {
         let Some(fname) = f else { return Ok(mesh) };
+        let own = fname.split('.').next().unwrap_or(fname);
+        let boxes: Vec<(Vec3, Vec3)> = of.features.iter().filter(|x| x.name == own).flat_map(|x| crate::copy_boxes(of, x)).map(|b| b.1).collect();
+        let several = |f: ploceus_kernel::FaceId| matches!(body.surface_of(f), ploceus_geom::Surface::Plane { .. }) && std::iter::once(&body.faces[f.ix()].tag).chain(&body.faces[f.ix()].merged).any(|t| t.feature != own);
         let keep: Vec<bool> = body
             .faces
             .iter()
@@ -1855,6 +1889,20 @@ pub(crate) fn gap_of(pm: &PartModel, feat: Option<&str>, pb: &PartModel, feat_b:
         for (i, &t) in mesh.triangles.iter().enumerate() {
             let fid = mesh.tri_face[i];
             if keep.get(fid.ix()).copied().unwrap_or(false) {
+                if !boxes.is_empty() && several(fid) {
+                    let whole = t.map(|i| mesh.positions[i as usize]);
+                    for b in &boxes {
+                        let left = clipped(&whole, *b);
+                        for k in 2..left.len() {
+                            let n = positions.len() as u32;
+                            positions.extend([left[0], left[k - 1], left[k]]);
+                            triangles.push([n, n + 1, n + 2]);
+                            tri_face.push(fid);
+                        }
+                    }
+                    shared.set(true);
+                    continue;
+                }
                 let nt = t.map(|idx| {
                     let slot = &mut remap[idx as usize];
                     if *slot == u32::MAX {
@@ -1876,8 +1924,8 @@ pub(crate) fn gap_of(pm: &PartModel, feat: Option<&str>, pb: &PartModel, feat_b:
         out.tri_face = tri_face;
         Ok(out)
     };
-    let ma = submesh(a, ma_full, &pm.name, feat)?;
-    let mb = submesh(b, mb_full, &pb.name, feat_b)?;
+    let ma = submesh(pm, a, ma_full, &pm.name, feat)?;
+    let mb = submesh(pb, b, mb_full, &pb.name, feat_b)?;
     let reach = match (crate::mesh_box(&ma), crate::mesh_box(&mb)) {
         (Some(x), Some(y)) => (x.1.max(y.1) - x.0.min(y.0)).length(),
         _ => return Err("an empty part".into()),
@@ -1888,11 +1936,15 @@ pub(crate) fn gap_of(pm: &PartModel, feat: Option<&str>, pb: &PartModel, feat_b:
     let (d, m) = if d1 <= d2 { (d1, m1) } else { (d2, m2) };
     // The meshes' facets cut inside curves: settle it on the exact faces nearest
     // there (a 0.4 mm gap round a pin measures 0.4, not 0.397).
-    let face = |body: &Body, mesh: &ploceus_kernel::Mesh, part: &str| {
+    let face = |body: &Body, mesh: &ploceus_kernel::Mesh, part: &str, asked: Option<&str>| {
+        if let Some(f) = asked {
+            return format!("{part}.{f}");
+        }
         crate::nearest_face(mesh, m).map_or(part.to_string(), |f| format!("{part}.{}", body.faces[f.ix()].tag.feature))
     };
-    let whose = format!(" at the closest, near {}, between `{}` and `{}`", pt(m), face(a, &ma, &pm.name), face(b, &mb, &pb.name));
-    Ok((crate::exact_gap(a, &ma, b, &mb, m, d), m, whose))
+    let whose = format!(" at the closest, near {}, between `{}` and `{}`", pt(m), face(a, &ma, &pm.name, feat), face(b, &mb, &pb.name, feat_b));
+    let exact = crate::exact_gap(a, &ma, b, &mb, m, d);
+    Ok((if shared.get() && (exact - d).abs() > 0.05 { d } else { exact }, m, whose))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1913,6 +1965,8 @@ pub(crate) struct Tip {
     pub angle: f64,
     pub edge: (f64, f64),
     pub cover: f64,
+    /// How far it rocks onto its feet first (radians), where it does not rest as modelled.
+    pub rocks: f64,
 }
 
 pub(crate) fn tip(bodies: &[(&Body, Weight)]) -> Result<Tip, String> {
@@ -1922,8 +1976,84 @@ pub(crate) fn tip(bodies: &[(&Body, Weight)]) -> Result<Tip, String> {
     tip_meshes(&group)
 }
 
+/// How far a thing rocks onto its feet without being said to fall over: 2 degrees.
+const ROCKS: f64 = 0.035;
+
+/// The small turns (about a point, round a level axis, radians) that a thing not standing as
+/// modelled makes until it rests: a foot a hair lower than the others, or one alone on the floor.
+/// None when it takes more than a couple of degrees: then it falls over.
+pub(crate) fn rocks(points: impl Iterator<Item = Vec3>, mut com: Vec3) -> Vec<(Vec3, Vec3, f64)> {
+    let mut pts: Vec<Vec3> = points.collect();
+    let (mut turns, mut all) = (Vec::new(), 0.0);
+    for _ in 0..12 {
+        let floor = pts.iter().map(|p| p.z).fold(f64::INFINITY, f64::min);
+        let mut foot: Vec<(f64, f64)> = pts.iter().filter(|p| p.z < floor + 1e-3).map(|p| (p.x, p.y)).collect();
+        let mut hull = convex_hull(&mut foot);
+        if hull.len() < 3 {
+            // (On one point or along a line: from end to end of that.)
+            let by = |a: &&(f64, f64), b: &&(f64, f64)| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1));
+            hull = [foot.iter().min_by(by), foot.iter().max_by(by)].into_iter().flatten().copied().collect();
+        }
+        let c = v3(com.x, com.y, floor);
+        // The nearest of the footprint to under the centre of mass, if that is not in it.
+        let mut near = (f64::INFINITY, c);
+        let mut out = hull.len() < 3;
+        for i in 0..hull.len() {
+            let (a, b) = (hull[i], hull[(i + 1) % hull.len()]);
+            let (a, b) = (v3(a.0, a.1, floor), v3(b.0, b.1, floor));
+            let e = b - a;
+            out |= e.cross(c - a).z < 0.0;
+            let q = a + e * ((c - a).dot(e) / e.dot(e).max(1e-18)).clamp(0.0, 1.0);
+            if q.distance(c) < near.0 {
+                near = (q.distance(c), q);
+            }
+        }
+        if !out || near.0 < 1e-6 {
+            return turns;
+        }
+        let q = near.1;
+        let u = (c - q).normalized();
+        // Over that point the way it leans, until something else is down.
+        let reach = pts.iter().filter_map(|p| { let s = (*p - q).dot(u); (s > 1e-3 && p.z > floor + 1e-3).then(|| (p.z - floor).datan2(s)) }).fold(f64::INFINITY, f64::min);
+        all += reach;
+        if all.partial_cmp(&ROCKS) != Some(std::cmp::Ordering::Less) {
+            return Vec::new();
+        }
+        let turn = (q, v3(0.0, 0.0, 1.0).cross(u), reach);
+        pts.iter_mut().for_each(|p| *p = turned(*p, &turn));
+        com = turned(com, &turn);
+        turns.push(turn);
+    }
+    turns
+}
+
+/// `p` after one of those turns.
+pub(crate) fn turned(p: Vec3, (o, axis, angle): &(Vec3, Vec3, f64)) -> Vec3 {
+    let (v, s, c) = (p - *o, angle.dsin(), angle.dcos());
+    *o + v * c + axis.cross(v) * s + *axis * (axis.dot(v) * (1.0 - c))
+}
+
 /// `tip` with each body's mesh already made.
 pub(crate) fn tip_meshes(bodies: &[(&Mesh, Weight)]) -> Result<Tip, String> {
+    let as_is = tip_as_is(bodies);
+    if as_is.as_ref().is_ok_and(|t| t.angle >= 0.0) {
+        return as_is;
+    }
+    let mass: f64 = bodies.iter().map(|b| b.1.grams).sum();
+    let com = bodies.iter().fold(Vec3::ZERO, |s, b| s + b.1.at * b.1.grams) / mass;
+    let turns = rocks(bodies.iter().flat_map(|b| b.0.positions.iter().copied()), com);
+    if turns.is_empty() {
+        return as_is;
+    }
+    let turn = |p: Vec3| turns.iter().fold(p, turned);
+    let meshes: Vec<Mesh> = bodies.iter().map(|(m, _)| { let mut m = (*m).clone(); m.positions.iter_mut().for_each(|p| *p = turn(*p)); m }).collect();
+    let group: Vec<(&Mesh, Weight)> = meshes.iter().zip(bodies).map(|(m, b)| (m, Weight { at: turn(b.1.at), ..b.1 })).collect();
+    let t = tip_as_is(&group)?;
+    Ok(Tip { rocks: turns.iter().map(|t| t.2).sum(), ..t })
+}
+
+/// `tip_meshes` with nothing rocked onto its feet first.
+fn tip_as_is(bodies: &[(&Mesh, Weight)]) -> Result<Tip, String> {
     let meshes: Vec<&Mesh> = bodies.iter().map(|(m, _)| *m).collect();
     let floor = meshes.iter().flat_map(|m| m.positions.iter().map(|p| p.z)).fold(f64::INFINITY, f64::min);
     if !floor.is_finite() {
@@ -1967,7 +2097,7 @@ pub(crate) fn tip_meshes(bodies: &[(&Mesh, Weight)]) -> Result<Tip, String> {
         }
     }
     let plan = ((hi.0 - lo.0) * (hi.1 - lo.1)).max(1e-9);
-    Ok(Tip { angle: least.0, edge: least.1, cover: area / plan })
+    Ok(Tip { angle: least.0, edge: least.1, cover: area / plan, rocks: 0.0 })
 }
 
 /// Notes on how each printed part behaves in use, as modelled: water left standing on it
@@ -2002,7 +2132,8 @@ pub(crate) fn use_notes(ev: &mut Ev) -> (Vec<crate::Note>, Vec<Option<Mesh>>) {
         }
         // Held up by another part (a shelf on a bracket, a dish on a sink rim): not standing.
         let floor = bx.0.z;
-        let held = (0..n).any(|j| j != i && boxes[j].is_some_and(|o| o.0.z < floor - 0.1) && touching(i, j));
+        // (Nor under `mounted on wall`.)
+        let held = ev.mounted || (0..n).any(|j| j != i && boxes[j].is_some_and(|o| o.0.z < floor - 0.1) && touching(i, j));
         let pools = crate::cache::memo(|| pools_key(ev.parts.body(i), !held), || water_held_mesh(meshes[i].as_ref().unwrap(), !held));
         // Under a lid or cover (another part over the whole pool, starting at or above its
         // top): no water falls in.
@@ -2017,7 +2148,7 @@ pub(crate) fn use_notes(ev: &mut Ev) -> (Vec<crate::Note>, Vec<Option<Mesh>>) {
         if pools.volume >= 500.0 && !covered && !bore {
             wet.push((i, pools.volume / 1000.0, pools.deepest));
         }
-        if held || ev.mounted {
+        if held {
             continue;
         }
         // What rests on it: reference objects touching it from above its floor.

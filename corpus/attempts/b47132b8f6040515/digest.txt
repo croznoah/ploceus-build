@@ -1,0 +1,137 @@
+ctor(head, case: knock) is 57.6 (against PETG yield 39 MPa in the peak's direction; peak 0.677 MPa at (473.5, 13, 376.2), where `ribs.bottom[2]` meets `ribs.side(2)[2]`) in case knock [FEA: 26,775 quadratic tets, 894 ms; fine FEA: the quick … [more: --detail all]
+  pass  sag <= 5  (sag is 3.805)  [C0001]
+  pass  single_solid(base, elbow, head, pad, knob)  [C0101]
+  pass  min_wall(base) >= 3  (min_wall(base) is 6.252 mm, between `body.bottom` and `bolts.bore[1]` near (-32.2, 22.9, 32.1))  [C0201]
+  pass  min_wall(elbow) >= 3  (min_wall(elbow) is 3.32 mm, between `arm_b.round(5)` and `nuts_a.side(+z)[1]` near (-35.8, 13.7, 404.8))  [C0201]
+  pass  min_wall(head) >= 3  (min_wall(head) is 3.35 mm, between `block.bottom` and `nuts.side(-z)[1]` near (420.8, 10.7, 359.2))  [C0201]
+  pass  top(head) >= height_c - 0.01  (top(head) is 400 mm)  [C0207]
+  pass  gap(knob, base) >= 3  (gap(knob, base) is 24 mm at the closest, near (51.3, 22.4, -91), between `knob.body` and `base.body`)  [C0202]
+  pass  gap(clamp_screw, desk) >= 1  (gap(clamp_screw, desk) is 3 mm at the closest, near (39, 3, -31.5), between `clamp_screw.shank` and `desk.slab`)  [C0202]
+  pass  fits_bed(base, elbow, head, bed: size(220, 220, 250))  [C0102]
+note[N0655] comes apart: `clamp_nut` comes off `base` in two moves: up 10.8 mm, then toward +x (it goes on the other way round: toward -x, then down 10.8 mm)
+note[N0200] screws: M5 through `elbow.bolts_a` x2 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: 1/4-20 through `head.cam` x1 first bite into `camera` 13.5 mm below the hole's face (through 7.5 mm of `head`, then a 6 mm gap)
+note[N0102] stands on the table (z -120) on: `knob.body` within x 8.6..59.5, y -23..29; `knob.grips` (6 copies) within x 8.6..59.5, y -21.7..27.7; `knob.hex_` within x 24.6..43.4, y -5.2..11.2
+note[N0201] hardware: M5x40 socket head screw screws into captive nuts in `base.nuts`: the nut's middle is 35.2 mm below the hole's face and the screw passes 2.5 mm beyond it
+note[N0201] hardware: 2x M5x40 socket head screw at `base.bolts`: 40 mm long from under the head; held by the captive nuts in `base.nuts`
+note[N0201] hardware: M5x35 socket head screw screws into captive nuts in `elbow.nuts_p`: the nut's middle is 31.2 mm below the hole's face and the screw passes 1.5 mm beyond it
+note[N0201] hardware: 2x M5x35 socket head screw at `elbow.bolts_p`: 35 mm long from under the head; held by the captive nuts in `elbow.nuts_p`
+note[N0201] hardware: M5x30 socket head screw screws into captive nuts in `elbow.nuts_a`: the nut's middle is 27.2 mm below the hole's face and the screw passes 0.5 mm beyond it
+note[N0201] hardware: 2x M5x30 socket head screw at `elbow.bolts_a`: 30 mm long from under the head; too short to pass through the captive nuts in `elbow.nuts_a` (W0685)
+note[N0201] hardware: M5x35 socket head screw screws into captive nuts in `head.nuts`: the nut's middle is 31.2 mm below the hole's face and the screw passes 1.5 mm beyond it
+note[N0201] hardware: 2x M5x35 socket head screw at `head.bolts`: 35 mm long from under the head; held by the captive nuts in `head.nuts`
+note[N0201] hardware: 1x 1/4-20x0.5in inch socket head screw at `head.cam`: 12.7 mm long from under the head; bites into nothing in the design
+note[N0202] bill of materials: make base (374.7 g PETG, 295.1 cm³), post (116.6 g Aluminium 6061-T6, 43.2 cm³), elbow (104.5 g PETG, 82.3 cm³), arm (152.1 g … [more: --detail N0202]
+note[N0110] gaps between parts: `desk` touches `base` over x 0..58.3, y -20..26, z -30..0; `desk` touches `pad` over x 16..52, y -15..21, z -30; `base` touches … [more: --detail N0110]
+note[N0604] print: `base` lies on its -y side (`print: -y`): 98 x 149 x 46 mm, 7030.4 mm² on the bed; needs support under 6 faces (976.8 mm²): `bore_.side` a … [more: --detail N0604]
+note[N0604] print: `elbow` lies on its -z side as modelled: 50 x 67 x 52.5 mm, 1508.8 mm² on the bed; needs support under 2 faces (773.7 mm²): `arm_h.side` a … [more: --detail N0604]
+note[N0604] print: `head` lies on its +z side (`print: +z`): 114 x 44 x 42.5 mm, 4468.9 mm² on the bed; needs support under 1 face (567.7 mm²): `tube_h.side` a … [more: --detail N0604]
+note[N0604] print: `pad` lies on its -z side as modelled: 36 x 36 x 8 mm, 927.1 mm² on the bed; needs no support; bridges `seat.floor` 10.5 mm (within the 15 mm it spans)
+note[N0604] print: `knob` lies on its +z side (`print: +z`): 50.9 x 52 x 17 mm, 1905.7 mm² on the bed; needs no support
+note[N0602] material: `base` PETG 374.7 g solid, about 240.4 g printed, 78.7 m of filament; `elbow` PETG 104.5 g solid, about 79.3 g printed, 25.94 m of … [more: --detail N0602]
+note[N0760] making: `post`, machined, of Aluminium 6061-T6: held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0760] making: `arm`, machined, of Aluminium 6061-T6: held 2 ways up, cut from +x, -x; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0600] structural: `base` case over_desk, FEA: 21,349 quadratic tets, 791 ms: deflection 0.394 mm at (53.5, -20, -78.7); stress 4.76 MPa at (2.7, -13.9, … [more: --detail N0600]
+note[N0600] structural: `base` case off_desk, FEA: 21,349 quadratic tets, 809 ms: deflection 0.394 mm at (53.5, -20, -78.7); stress 4.76 MPa at (2.7, -13.9, … [more: --detail N0600]
+note[N0600] structural: `arm` case camera_on, FEA: 7,254 quadratic tets, 241 ms: deflection 0.629 mm at (454, 27.2, 391.9) toward (0.033, 0.001, -0.999); … [more: --detail N0600]
+note[N0600] structural: `head` case knock, FEA: 26,775 quadratic tets, 894 ms: deflection 0.0727 mm at (522, 26, 400) toward (0.179, 0.001, -0.984); stress … [more: --detail N0600]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case clamped: 0 loads, 4 supports
+    fixed base.body.side(8) on `base` (2,668 mm², 1 face, facing -z)
+    fixed arm.tube_ on `arm` (5,768 mm², 4 faces, facing -x)
+    fixed post.tube_ on `post` (7,125.1 mm², 4 faces, facing -z)
+    fixed head.tube_h on `head` (3,088.4 mm², 2 faces, facing -x tilted 25.2° toward -z)
+  case over_desk: 1 load, 4 supports
+    torque 6 N·m over base.bore_ (4,138.6 mm², 2 faces) around +y on `base`
+    fixed base.body.side(8) on `base` (2,668 mm², 1 face, facing -z)
+    fixed arm.tube_ on `arm` (5,768 mm², 4 faces, facing -x)
+    fixed post.tube_ on `post` (7,125.1 mm², 4 faces, facing -z)
+    fixed head.tube_h on `head` (3,088.4 mm², 2 faces, facing -x tilted 25.2° toward -z)
+  case off_desk: 1 load, 4 supports
+    torque 6 N·m over base.bore_ (4,138.6 mm², 2 faces) around -y on `base`
+    fixed base.body.side(8) on `base` (2,668 mm², 1 face, facing -z)
+    fixed arm.tube_ on `arm` (5,768 mm², 4 faces, facing -x)
+    fixed post.tube_ on `post` (7,125.1 mm², 4 faces, facing -z)
+    fixed head.tube_h on `head` (3,088.4 mm², 2 faces, facing -x tilted 25.2° toward -z)
+  case camera_on: 1 load, 4 supports; the loads add up to 6.865 N toward -z
+    force 6.865 N at (454, 26, 392) toward -z on `arm`
+    fixed base.body.side(8) on `base` (2,668 mm², 1 face, facing -z)
+    fixed arm.tube_ on `arm` (5,768 mm², 4 faces, facing -x)
+    fixed post.tube_ on `post` (7,125.1 mm², 4 faces, facing -z)
+    fixed head.tube_h on `head` (3,088.4 mm², 2 faces, facing -x tilted 25.2° toward -z)
+  case knock: 1 load, 4 supports; the loads add up to 30 N toward -z
+    force 30 N over head.plate.top (2,837.2 mm², 1 face) toward -z on `head`
+    fixed base.body.side(8) on `base` (2,668 mm², 1 face, facing -z)
+    fixed arm.tube_ on `arm` (5,768 mm², 4 faces, facing -x)
+    fixed post.tube_ on `post` (7,125.1 mm², 4 faces, facing -z)
+    fixed head.tube_h on `head` (3,088.4 mm², 2 faces, facing -x tilted 25.2° toward -z)
+
+variants (2 built and checked with the design)
+  thin_desk (line 141: desk_t 20): desk 620 x 360 x 20 mm, base 98 x 46 x 149 mm, post 20 x 20 x 382 mm, elbow 50 x 67 x 52.5 mm, arm 498 x 20 x 20 mm, head 114 x 44 x 42.5 mm, pad 36 x 36 x 8 mm, knob 50.9 x 52 x 17 mm, clamp_screw 18.5 x 16 x 86.4 mm, clamp_nut 18.5 x 16 x 8.4 mm, camera 110 x 110 x 70 mm; 13 checks pass, 2 not run; 1 problem the design does not have (0 errors)
+    warning[W0577] line 86: `clamp_screw` and `knob` are locked together: neither comes off the other in a straight line along x, y or z, the only moves tried (they interlock around x 24.76..43.24, y -5..11, z -109.4..-93). `clamp_screw` cannot be put in place or taken out as modelled. Moved up it stops after 2.74 mm: `clamp_screw.head_` against `knob.shank`, `knob.grips` within [x 24.76..43.24, y -5..11, z -103..-100.26]. Moved toward +x it stops after 2.74 mm: `clamp_screw.shank` against `knob.shank`, `knob.grips` within [x 35.84..41.74, y -1.93..7.93, z -103..-93]; `clamp_screw.head_` against `knob.hex_`, `knob.grips` within [x 38.79..45.98, y -5..11, z -109.4..-103].; fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid. If it goes in with a turn or a tilt (a bayonet, a cam lock), `accept W0577` with how. If it bends its way in (a zip tie, a strap, a cable), say so: `part … reference soft`. If the printed part snaps on, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0577` with that as the reason
+  thick_desk (line 142: desk_t 45): desk 620 x 360 x 45 mm, base 98 x 46 x 149 mm, post 20 x 20 x 382 mm, elbow 50 x 67 x 52.5 mm, arm 498 x 20 x 20 mm, head 114 x 44 x 42.5 mm, pad 36 x 36 x 8 mm, knob 50.9 x 52 x 17 mm, clamp_screw 18.5 x 16 x 86.4 mm, clamp_nut 18.5 x 16 x 8.4 mm, camera 110 x 110 x 70 mm; 13 checks pass, 2 not run; 1 problem the design does not have (0 errors)
+    warning[W0577] line 86: `clamp_screw` and `knob` are locked together: neither comes off the other in a straight line along x, y or z, the only moves tried (they interlock around x 24.76..43.24, y -5..11, z -134.4..-118). `clamp_screw` cannot be put in place or taken out as modelled. Moved up it stops after 2.74 mm: `clamp_screw.head_` against `knob.shank`, `knob.grips` within [x 24.76..43.24, y -5..11, z -128..-125.26]. Moved toward +x it stops after 2.74 mm: `clamp_screw.shank` against `knob.shank`, `knob.grips` within [x 35.84..41.74, y -1.93..7.93, z -128..-118]; `clamp_screw.head_` against `knob.hex_`, `knob.grips` within [x 38.79..45.98, y -5..11, z -134.4..-128].; fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid. If it goes in with a turn or a tilt (a bayonet, a cam lock), `accept W0577` with how. If it bends its way in (a zip tie, a strap, a cable), say so: `part … reference soft`. If the printed part snaps on, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0577` with that as the reason
+
+problems
+error[E0641] `base.trap.bottom`: `base.trap` has no face `bottom`
+  --> design.weave:113:35
+   |  loadcase clamped { load 1000 N on base.trap.bottom toward -z }
+   |                                    ^^^^^^^^^^^^^^^^
+   = fix: its faces are: base.trap.floor, base.trap.side(+y), base.trap.side(-y), base.trap.side(1), base.trap.side(3), base.trap.side(4), base.trap.side(6)
+warning[W0751] base: `base` lying on its -y side needs support under 99.7 mm²: `nuts.side(6)[2]` overhangs at 60 deg from upright (50 prints), 24.9 mm² at [x -5.2..0, y 19.4..21.8, z 52.9..57]; `nuts.side(6)[1]` overhangs at 60 deg from upright (50 prints), 24.9 mm² at [x -5.2..0, y 19.4..21.8, z 27.9..32]; `nuts.side(1)[1]` overhangs at 60 deg from upright (50 prints), 24.9 mm² at [x -5.2..0, y 19.4..21.8, z 32..36.2]; and 1 more
+  --> design.weave:32:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0753] base: `base` lying on its -y side has round holes lying level that are too big to bridge: `bore_.side` a d20.3 hole lying level: its top arc sags past 10 mm, 765.1 mm² at [x -25.9..-11.3, y 6.6..10, z 8..70]; `screw.side` a d11 hole lying level: its top arc sags past 10 mm, 112 mm² at [x 30.1..37.9, y 6.9..8.5, z -79..-66]
+  --> design.weave:32:6
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0755] base: the sharp bottom edge of `base` on the bed (`body.top`) flares out about 0.2 mm in the first layer (elephant foot), and `desk` is 0.07 mm beside it at (58.5, -20, 0.1): the flare closes the gap there, so the fit binds (`body.top` faces -y)
+  --> design.weave:32:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(body.top, body) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0763] post: `post` (Aluminium 6061-T6, machined): 1 hole deeper than 10 times its width: `tube_.bore` is 16 mm wide and 382 mm deep
+  --> design.weave:42:6
+   = fix: 38.5 mm wide or more, or drill it from both ends
+warning[W0751] elbow: `elbow` lying on its -z side needs support under 156.6 mm²: `arm_b.round(2)` overhangs at 85 deg from upright (50 prints), 156.6 mm² at [x -44..6, y 24.3..27.2, z 354..355.2]
+  --> design.weave:46:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0753] elbow: `elbow` lying on its -z side has round holes lying level that are too big to bridge: `arm_h.side` a d20.3 hole lying level: its top arc sags past 10 mm, 617 mm² at [x -44..6, y 19.1..33.7, z 388.6..392]
+  --> design.weave:46:6
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0755] elbow: the sharp bottom edges of `elbow` on the bed (`arm_b.side(1)`) flare out about 0.2 mm in the first layer (elephant foot), and 2 edges have another part beside them closer than 0.3 mm: `post_h` edge 0.11 mm from `post` at (-13.4, -8.4, 354), `slit_p` edge 0.19 mm from `post` at (-17.5, -10, 354); at the nearest the flare closes the gap, so the fit binds (`arm_b.side(1)` faces -z)
+  --> design.weave:46:6
+   = fix: chamfer the bottom edges: `foot = chamfer edges(arm_b.side(1), [post_h, slit_p]) 0.4` (tried: it builds) as the part's last line
+warning[W0527] elbow.bolts_a: only 0.75 mm of material is left around screw hole `bolts_a` (to the part's edge or another hole), near (-35, 42, 402.1)
+  --> design.weave:55:3
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+warning[W0763] arm: `arm` (Aluminium 6061-T6, machined): 1 hole deeper than 10 times its width: `tube_.bore` is 16 mm wide and 498 mm deep
+warning[W0753] head: `head` lying on its +z side has round holes lying level that are too big to bridge: `tube_h.side` a d20.3 hole lying level: its top arc sags past 10 mm, 567.7 … [more: --detail head]
+warning[W0577] `clamp_screw` and `knob` are locked together: neither comes off the other in a straight line along x, y or z, the only moves tried (they interlock around x … [more: --detail W0577]
+warning[W0685] elbow.bolts_a: the M5x30 socket head screw screws at `elbow.bolts_a` do not pass through their nuts in `elbow.nuts_a`: they end 0.5 mm past the nut's far face, and … [more: --detail elbow.bolts_a]
+summarised: the full digest is 29529 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 12 warnings; 14 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] base.trap.bottom; fix: its faces are: base.trap.floor, base.trap.side(+y), base.trap.side(-y), base.trap.side(1), base.trap.side(3), base.trap.side(4), base.trap.side(6); all of them, with fixes, under `problems` above
+
+real	0m3.089s
+user	0m8.252s
+sys	0m1.746s
+desk_camera_boom: Desk-clamp camera boom: 20 mm aluminium tube post and arm in printed split clamps
+built in 662 ms, 11 parts, 1 error, 12 warnings; 14 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0641] `base.trap.bottom`: `base.trap` has no face `bottom`
+  --> design.weave:113:35
+   |  loadcase clamped { load 1000 N on base.trap.bottom toward -z }
+   |                                    ^^^^^^^^^^^^^^^^
+   = fix: its faces are: base.trap.floor, base.trap.side(+y), base.trap.side(-y), base.trap.side(1), base.trap.side(3), base.trap.side(4), base.trap.side(6)
+warning[W0751] base: `base` lying on its -y side needs support under 99.7 mm²: `nuts.side(6)[2]` overhangs at 60 deg from upright (50 prints), 24.9 mm² at [x -5.2..0, y 19.4..21.8, z 52.9..57]; `nuts.side(6)[1]` overhangs at 60 deg from upright (50 prints), 24.9 mm² at [x -5.2..0, y 19.4..21.8, z 27.9..32]; `nuts.side(1)[1]` overhangs at 60 deg from upright (50 prints), 24.9 mm² at [x -5.2..0, y 19.4..21.8, z 32..36.2]; and 1 more
+warning[W0753] base: `base` lying on its -y side has round holes lying level that are too big to bridge: `bore_.side` a d20.3 hole lying level: its top arc sags past 10 mm, 765.1 mm² at [x -25.9..-11.3, y 6.6..10, z 8..70]; `screw.side` a d11 hole lying level: its top arc sags past 10 mm, 112 mm² at [x 30.1..37.9, y 6.9..8.5, z -79..-66]
+warning[W0755] base: the sharp bottom edge of `base` on the bed (`body.top`) flares out about 0.2 mm in the first layer (elephant foot), and `desk` is 0.07 mm beside it at (58.5, -20, 0.1): the flare closes the gap there, so the fit binds (`body.top` faces -y)
+warning[W0763] post: `post` (Aluminium 6061-T6, machined): 1 hole deeper than 10 times its width: `tube_.bore` is 16 mm wide and 382 mm deep
+warning[W0751] elbow: `elbow` lying on its -z side needs support under 156.6 mm²: `arm_b.round(2)` overhangs at 85 deg from upright (50 prints), 156.6 mm² at [x -44..6, y 24.3..27.2, z 354..355.2]
+warning[W0753] elbow: `elbow` lying on its -z side has round holes lying level that are too big to bridge: `arm_h.side` a d20.3 hole lying level: its top arc sags past 10 mm, 617 mm² at [x -44..6, y 19.1..33.7, z 388.6..392]
+warning[W0755] elbow: the sharp bottom edges of `elbow` on the bed (`arm_b.side(1)`) flare out about 0.2 mm in the first layer (elephant foot), and 2 edges have another part beside them closer than 0.3 mm: `post_h` edge 0.11 mm from `post` at (-13.4, -8.4, 354), `slit_p` edge 0.19 mm from `post` at (-17.5, -10, 354); at the nearest the flare closes the gap, so the fit binds (`arm_b.side(1)` faces -z)
+warning[W0527] elbow.bolts_a: only 0.75 mm of material is left around screw hole `bolts_a` (to the part's edge or another hole), near (-35, 42, 402.1)
+warning[W0763] arm: `arm` (Aluminium 6061-T6, machined): 1 hole deeper than 10 times its width: `tube_.bore` is 16 mm wide and 498 mm deep
+warning[W0753] head: `head` lying on its +z side has round holes lying level that are too big to bridge: `tube_h.side` a d20.3 hole lying level: its top arc sags past 10 mm, 567.7 … [more: --detail head]
+warning[W0577] `clamp_screw` and `knob` are locked together: neither comes off the other in a straight line along x, y or z, the only moves tried (they interlock around x … [more: --detail W0577]
+warning[W0685] elbow.bolts_a: the M5x30 socket head screw screws at `elbow.bolts_a` do not pass through their nuts in `elbow.nuts_a`: they end 0.5 mm past the nut's far face, and … [more: --detail elbow.bolts_a]
+wrote a.png (4 views, drawn on the CPU in 213 ms)

@@ -1,0 +1,101 @@
+# Sweep
+
+`sweep(outline, along: path)` runs the outline along a path. The path starts at the feature's spot (on the face it is placed on, or the part origin) and its coordinates are in that face's frame: x and y across the face, z straight out of it (into the part for a cut). The outline stands square to the path; its x is the face's x where the path leaves the face straight out. On a level path its x lies level, to the left of the way the path goes, and its y points up: `ellipse(38, 14)` along a wing is 38 wide and 14 thick, `ellipse(14, 38)` a fin on edge (the same for `loft(…, along: …)`).
+
+Paths:
+- `path([0, 0, 0], [0, 0, 20], [30, 0, 20], r: 6)`: straight runs with every corner rounded at radius 6 (exact arcs). `[x, y, z, r]` gives one corner its own radius. Corners must be rounded, and each radius must be larger than the outline's reach from its middle.
+- `spline([0, 0, 0], [10, 5, 10], [25, 0, 18])`: a smooth path through 3D points (all points [x, y, z]).
+- `arc(r: 20, angle: 90)`: a quarter circle, leaving the face straight out and bending toward +x.
+- `helix(d: 16, pitch: 5, turns: 4)`: a spring round the feature's axis (start at +x, right hand). The outline's +x points away from the axis and its +y **down** the axis: a rib that leans up is drawn leaning down.
+
+```
+part mug material porcelain {
+  body   = cylinder(d: 80, h: 95)
+  cavity = cut cylinder(d: 72, depth: 90) on body.top
+  handle = add sweep(rect(12, 8, r: 3), along: path([0, 0, 0], [0, 0, 25], [0, 60, 25], [0, 60, 0], r: 12))
+             on body.side at {angle: 90, z: 20}
+}
+part spring material PETG {
+  coil = sweep(circle(d: 2), along: helix(d: 16, pitch: 5, turns: 6)) at {x: 70, y: 0, z: 0}
+}
+check water_held(mug) >= 350 ml     // what it holds as it stands, every cut and handle included
+```
+
+Faces: `name.bottom` (the start), `name.top` (the end: place things on it, `knob = add cylinder(d: 6, h: 4) on handle.top`), and the sides named after the outline's own sides (`name.side` for a circle; `side(+x)` and so on for a rect, as drawn in the outline). Errors: a path bending tighter than the outline reaches (E0520 "bends tighter"): use larger radii or a smaller outline.
+
+# Loft
+cam_cleat: Cam cleat for 8 mm rope: load pulls toward -x, tail leaves toward +x, lift the tail to release
+built in 1390 ms, 6 parts, 1 error, 0 warnings; 1 of 3 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 cam1.funnel (each with its fix under `problems` at the end)
+
+part base (al6061, machined): 72 x 66 x 17.2 mm (x -36..36, y -33..33, z 0..17.2), 64,150.2 mm³, 38 faces, keeps 3.9 ml of water standing after a rinse (14 mm deep), 6 holes or loops through
+  lead    fillet 2.5 on 2 edges                                  −32.2 mm³
+
+part cam1 (pacf, printed): 28.067 x 29.654 x 15.6 mm (x -11.447..16.62, y 3.014..32.668, z 14.4..30), 7,333.5 mm³, 45 faces, 1 hole or loop through
+  funnel  chamfer                                FAILED (see problems)
+  foot    chamfer 0.4 on 1 edge                        −2.6 mm³
+
+part stop1 (reference, aisi4140): 4 x 4 x 20 mm (x -15.2..-11.2, y 17.168..21.168, z 4..24), 246.9 mm³, 5 faces
+  ends  chamfer 0.63 on 2 edges        −4.5 mm³
+
+part cam2 (pacf, printed): 28.067 x 29.654 x 15.6 mm (x -11.447..16.62, y -32.668..-3.014, z 14.4..30), 7,333.5 mm³, 45 faces, 1 hole or loop through
+  funnel  chamfer                                FAILED (see problems)
+  foot    chamfer 0.4 on 1 edge                        −2.6 mm³
+
+part stop2 (reference, aisi4140): the same as `stop1`, at x -15.2..-11.2, y -21.17..-17.17, z 4..24
+
+part rope (reference): 130 x 8 x 8 mm (x -65..65, y -4..4, z 17.2..25.2), 6,534.5 mm³, 3 faces
+
+checks
+  FAIL  safety_factor(cam1) >= 3  (safety_factor(cam1) is 2.97 (against PA-CF yield 74.5 MPa in the peak's direction; peak 25.1 MPa at (1.8, 4.2, 17.7), where `disc.bottom` meets `bite.side(8)`) in case main [FEA: 45,375 quadratic tets, 1243 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `cam1` about 1.01× deeper in the direction it bends near (1.8, 4.2, 17.7) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  pass  single_solid(cam1)  [C0101]
+  pass  min_wall(cam1) >= 1.6  (min_wall(cam1) is 3.3 mm, between `hub.side` and `pocket.side` near (7.7, 24.1, 15.5))  [C0201]
+note[N0300] motion: `cam1` hinge about +z through (0, 19.17, 0), -23..23°: runs into nothing but what is soft (N0593)
+note[N0300] motion: `cam2` hinge about -z through (0, -19.17, 0), -23..23°: runs into nothing but what is soft (N0593)
+note[N0200] screws: M6 through `base.mounts` x4 go into nothing in the design (as screws into a wall should)
+note[N0102] stands on the table (z 0) on: `base.plate` within x -36..36, y -33..33; `base.taps` (2 copies) within x -3.4..3.4, y -22.6..22.6; `base.mounts` (4 copies) within x -31.3..31.3, y -27.3..27.3
+note[N0201] hardware: 4x M6x30 countersunk socket screw at `base.mounts`: 30 mm long from the face (head sunk in); bites into nothing in the design, its tip 16 mm out past the far side of the 14 mm stack it passes through: `nut: lock` on this line puts a nut there
+note[N0201] hardware: 1x 10x16 shoulder screw at `cam1.bore`: in a d10.2 hole right through
+note[N0201] hardware: 1x 10x16 shoulder screw at `cam2.bore`: in a d10.2 hole right through
+note[N0202] bill of materials: make base (173.2 g Aluminium 6061-T6, 64.2 cm³), cam1 (8.4 g PA-CF, 7.3 cm³), cam2 (8.4 g PA-CF, 7.3 cm³); buy 4x M6x30 countersunk socket screw (into M6 nuts or tapped holes behind), 10x16 shoulder screw (pivot, into the tapped base, threadlocker), 10x16 shoulder screw (pivot, into the tapped base, threadlocker); not made here (reference) stop1, stop2, rope
+note[N0111] sharp outside edges running into the rounds on `base`: 6 (4 along z [x 36, y 6, z 14..14.7] [x 36, y -6, z 14..14.7] [x -36, y -6, z 14..14.7] [x -36, y 6, z 14..14.7]; 2 along x [x -33.5..33.5, y -6, z 17.2] [x -33.5..33.5, y 6, z 17.2])
+note[N0110] gaps between parts: `base` to `cam1` 0.4 mm at the closest, near (7.5, 19.2, 14.2); `base` touches `stop1` over x -15.2..-11.2, y 17.2..21.2, z 4..14; `base` to `cam2` 0.4 mm at the closest, near (7.5, -19.2, 14.2); `base` touches `stop2` over x -15.2..-11.2, y -21.2..-17.2, z 4..14; `base` touches `rope` over x -33.5..33.5, y -0.5..0.4, z 17.2; `cam1` to `stop1` 0.3 mm at the closest, near (-11.1, 19.2, … [more: --detail N0110]
+note[N0604] print: `cam1` lies on its +z side (`print: +z`): 28.1 x 29.7 x 15.6 mm, 529.7 mm² on the bed; needs no support; the load paths from `cam1.bore` to `cam1.bite.side(8) and cam1.bite.side(9) and cam1.bite.side(11) and cam1.bite.side(12) and cam1.bite.side(14) and cam1.bite.side(15)` run along the layers (the strong way)
+note[N0604] print: `cam2` lies on its +z side (`print: +z`): 28.1 x 29.7 x 15.6 mm, 529.7 mm² on the bed; needs no support
+note[N0602] material: `cam1` PA-CF 8.4 g solid, about 8.4 g printed, 3.05 m of filament; `cam2` PA-CF 8.4 g solid, about 8.4 g printed, 3.05 m of filament; in all PA-CF 16.9 g, 6.1 m (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0760] making: `base`, machined, of Aluminium 6061-T6: held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, 10 holes a drill makes, walls 0.8 mm or more
+note[N0600] structural: `cam1` case main, FEA: 45,375 quadratic tets, 1243 ms: deflection 0.0361 mm at (5.6, 3.2, 17.7) toward (-0.396, 0.785, -0.476); stress 25.1 MPa at (1.8, 4.2, 17.7); safety factor 2.97 against PA-CF yield 74.5 MPa in the peak's direction; pulls its layers apart at 0.474 MPa near (-7.5, 8, 22.6); note: stopped refining at 45375 tets (the next mesh, ~605199 tets, would pass the run's allowance … [more: --detail N0600]
+note[N0702] water: `base` fills with up to 1.37 ml in 8 basin(s), 1.37 ml stays after draining: basin 1 on `base.mounts.bore`: 0.22 ml, 3 mm deep, lowest at (-28.6, -27.2, 11); overflows at (-25, -18.4, 14) off the part near (35.8, -6.4, 14) over `base.plate.top`; no drain: it holds it all (a drain hole at (-28.6, -27.2, 11) or a floor sloping to an edge empties it); basin 2 on `base.mounts.bore`: 0.22 ml, 3 mm … [more: --detail N0702]
+note[N0703] balance: `cam1` (8.433 g) turns about the z axis through (0, 19.2, 0): centre of mass (2.2, 17.5, 23.2) at 2.7 mm from the axis, inertia 1023 g·mm² about it
+note[N0703] balance: `cam2` (8.433 g) turns about the z axis through (0, -19.2, 0): centre of mass (2.2, -17.5, 23.2) at 2.7 mm from the axis, inertia 1023 g·mm² about it
+note[N0593] `rope` is soft and gives way: parts `cam1` and `rope` overlap: 10.127 mm³ of both, within x 0.6..11.256, y 3.014..4, z 18.57..23.83
+note[N0593] `rope` is soft and gives way: `cam1` runs into `rope` from -23° to 10.22°, free again after (166.08 mm³ at most): `cam1.bite` against `rope.line` within [x -3.73..10.95, y 0.78..4, z 17.7..25.12]; not a snap: they are in contact from the start of its range (-23°), so there is no free side before a catch
+note[N0593] `rope` is soft and gives way: `cam2` runs into `rope` from -23° to 10.22°, free again after (166.08 mm³ at most): `cam2.bite` against `rope.line` within [x -3.73..10.95, y -4..-0.78, z 17.7..25.12]; not a snap: they are in contact from the start of its range (-23°), so there is no free side before a catch
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 2 supports; the loads add up to 1269.833 N toward +y tilted 18° toward -x
+    force 1207.683 N over cam1.bite.side(8) and cam1.bite.side(9) and cam1.bite.side(11) and cam1.bite.side(12) and cam1.bite.side(14) and cam1.bite.side(15) (67.3 mm², 6 faces) toward +y on `cam1`; about its hinge that is 6.087 N·m around +z
+    force 392.4 N over cam1.bite.side(10) and cam1.bite.side(13) and cam1.bite.side(16) (23.7 mm², 3 faces) toward -x on `cam1`; about its hinge that is 6.104 N·m around -z
+    fixed cam1.bore on `cam1` (390.9 mm², 1 face, facing several ways)
+    fixed base.mounts on `base` (1,424.1 mm², 8 faces, facing +z)
+
+problems
+error[E0520] cam1.funnel: a chamfer of 1.2 mm does not fit on the edge between disc.top and bite.side(2): disc.top is only 0.81 mm wide there
+  --> design.weave:51:5
+   |  funnel = chamfer bite.top.edges 1.2
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest chamfer that fits there is just under 0.81 mm (smaller sizes tried (0.9, 0.8, 0.6, 0.35) do not build either)
+   = kernel: chamfer, blend-size (face-too-narrow): disc.top (plane), bite.side(2) (plane), edge 37 (line); size 1.2; width 0.8108; largest 0.8108
+end: 1 error, 0 warnings; 1 of 3 checks FAILED; first error[E0520] cam1.funnel; fix: the largest chamfer that fits there is just under 0.81 mm (smaller sizes tried (0.9, 0.8, 0.6, 0.35) do not build either); all of them, with fixes, under `problems` above
+cam_cleat: Cam cleat for 8 mm rope: load pulls toward -x, tail leaves toward +x, lift the tail to release
+built in 426 ms, 6 parts, 1 error, 0 warnings; 1 of 3 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  safety_factor(cam1) >= 3  (safety_factor(cam1) is 2.97 (against PA-CF yield 74.5 MPa in the peak's direction; peak 25.1 MPa at (1.8, 4.2, 17.7), where `disc.bottom` meets `bite.side(8)`) in case main [FEA: 45,375 quadratic tets, from the cache; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `cam1` about 1.01× deeper in the direction it bends near (1.8, 4.2, 17.7) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+error[E0520] cam1.funnel: a chamfer of 1.2 mm does not fit on the edge between disc.top and bite.side(2): disc.top is only 0.81 mm wide there
+  --> design.weave:51:5
+   |  funnel = chamfer bite.top.edges 1.2
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest chamfer that fits there is just under 0.81 mm (smaller sizes tried (0.9, 0.8, 0.6, 0.35) do not build either)
+   = kernel: chamfer, blend-size (face-too-narrow): disc.top (plane), bite.side(2) (plane), edge 37 (line); size 1.2; width 0.8108; largest 0.8108
+wrote scratch/a.png (2 views, drawn on the CPU in 59 ms)

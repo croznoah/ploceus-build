@@ -128,6 +128,18 @@ fn look(pm: &PartModel, b: &ploceus_kernel::Body, o: &Of) -> Seen {
         Made::Cut => flat::lies(&s, o.row).map(|(a, t, _)| pattern::cut(&s, a, t, &taps)),
         _ => None,
     };
+    match &flat {
+        Some(Err(stop)) if !stop.laps.is_empty() => r.add(
+            "W0774",
+            "Laps over itself laid flat",
+            &stop.laps,
+            stop.why.clone(),
+            "all of a folded part is cut from one flat sheet, so no two pieces of it may need the same place on it".into(),
+        ),
+        Some(Err(stop)) => r.takes += &format!("{}no flat pattern: {}", if r.takes.is_empty() { "" } else { ", " }, stop.why),
+        _ => {}
+    }
+    let flat = flat.map(|f| f.map_err(|e| e.why));
     if let Some(Ok(f)) = &flat {
         if o.made == Made::Sheet {
             r.takes = format!("{} mm sheet, {}", mm(f.t), if f.folds.is_empty() { "no bends".into() } else { plural(f.folds.len(), "bend") });
@@ -184,12 +196,12 @@ fn plural(n: usize, one: &str) -> String {
 
 /// The thinnest walls under `least`, thinnest first: how thick and where. (A tooth is not a wall,
 /// nor is the ridge of a knurl; what is left between one and a hole is.)
-fn thin(s: &shape::Shape, least: f64) -> Vec<(f64, Vec3, String)> {
+fn thin(s: &shape::Shape, least: f64, not: &dyn Fn(ploceus_kernel::FaceId) -> bool) -> Vec<(f64, Vec3, String)> {
     let all = if s.kinds.iter().all(|k| *k == shape::Of::Body) { crate::checks::walls(s.b, &[], least) } else { crate::checks::walls_from(s.b, &[], least, &|f| s.body(f)) };
     let mut w: Vec<(f64, Vec3, String)> = all
         .into_iter()
         // (A sliver of a wall at a corner is not a wall.)
-        .filter(|w| w.thick < least - 1e-3 && w.area > 1.0 && !s.skipped(w.faces.1))
+        .filter(|w| w.thick < least - 1e-3 && w.area > 1.0 && !s.skipped(w.faces.1) && !not(w.faces.0) && !not(w.faces.1))
         .map(|w| (w.thick, w.at, s.label(w.faces.0)))
         .collect();
     w.sort_by(|a, b| a.0.total_cmp(&b.0));

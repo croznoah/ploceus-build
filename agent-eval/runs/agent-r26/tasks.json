@@ -1,0 +1,104 @@
+[
+ {
+  "id": "bb01-remote-holder",
+  "kind": "easy",
+  "steps": [
+   "holder for two tv remotes on the side of the sofa table, remotes are 48x18 and 40x22, tape it on"
+  ]
+ },
+ {
+  "id": "bb02-drain-cover",
+  "kind": "easy",
+  "steps": [
+   "round floor drain cover 98 mm, fits into a recess 4 mm deep, small enough holes that lego doesnt go down"
+  ]
+ },
+ {
+  "id": "bb03-washer-stack-gauge",
+  "kind": "easy",
+  "steps": [
+   "go/no-go gauge for 8 mm shafts, h7"
+  ]
+ },
+ {
+  "id": "bb04-spice-drawer-insert",
+  "kind": "medium",
+  "steps": [
+   "drawer insert that holds spice jars lying at an angle, drawer inside is 480 wide 390 deep 70 high, jars 45 mm diameter 105 long. printer bed 220"
+  ]
+ },
+ {
+  "id": "bb05-trailer-pipe-clamp",
+  "kind": "medium",
+  "steps": [
+   "Clamp to fix a 90 mm drainage pipe under a trailer bed to carry copper tube, u-bolts are too ugly. trailer frame is 40x40x3 steel tube, I have a drill and a saw and a printer"
+  ]
+ },
+ {
+  "id": "bb06-owl-lamp",
+  "kind": "medium",
+  "steps": [
+   "Owl night light, 15 cm high, warm glow through eyes and belly, takes an E14 LED bulb of 4 W"
+  ]
+ },
+ {
+  "id": "bb07-bit-u-joint",
+  "kind": "medium",
+  "steps": [
+   "Universal joint for a 6.35 mm hex bit, has to go round a 30 degree corner, stainless, turned and milled, 8 Nm"
+  ]
+ },
+ {
+  "id": "bb08-pi-rack-sheet",
+  "kind": "medium",
+  "steps": [
+   "19 inch 1U shelf for 4 raspberry pi 5 side by side, sheet metal, ports at the front, with a fan at the back"
+  ]
+ },
+ {
+  "id": "bb09-rope-tensioner",
+  "kind": "medium",
+  "steps": [
+   "Cam cleat for 8 mm rope, two spring loaded cams with teeth, holds 80 kg, comes free when you pull the rope up"
+  ]
+ },
+ {
+  "id": "bb10-stair-climber-wheel",
+  "kind": "hard",
+  "steps": [
+   "Three wheel stair climber for my shopping trolley: each side a spider with 3 wheels of 100 mm, axle 12 mm, steps are 175 high 280 deep, 25 kg load"
+  ]
+ },
+ {
+  "id": "bb11-geneva-indexer",
+  "kind": "hard",
+  "steps": [
+   "Pill dispenser with 14 compartments that a small stepper (28BYJ-48) moves on by exactly one step per turn, pills fall out of a chute at the bottom, lid locks"
+  ]
+ },
+ {
+  "id": "bb12-balcony-planter",
+  "kind": "hard",
+  "steps": [
+   "Raised planter with self watering, 800x300x300, hangs on the balcony railing. railing is 50 mm wide flat bar 1100 high, soil wet is 60 kg. wood outside, water tank inside, overflow, and I want to see the level"
+  ]
+ },
+ {
+  "id": "bb13-laptop-arm-edits",
+  "kind": "medium",
+  "steps": [
+   "stand for a 14 inch laptop, 1.6 kg, folds flat for the bag",
+   "make it hold the laptop higher, screen top at eye height, i use a keyboard. laptop 312 x 221",
+   "print it in one go without assembly if you can"
+  ]
+ },
+ {
+  "id": "bb14-coffee-grinder-edits",
+  "kind": "hard",
+  "steps": [
+   "Dosing funnel and tamping stand for a 58 mm portafilter",
+   "the portafilter handle points left, add a drawer for the used coffee, about half a litre",
+   "drawer keeps sliding open, and the thing slides on the counter when I tamp with 15 kg"
+  ]
+ }
+]

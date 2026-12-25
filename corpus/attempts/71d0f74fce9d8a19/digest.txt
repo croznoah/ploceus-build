@@ -1,0 +1,31 @@
+built in 1 ms, 0 parts, 4 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0101 (each with its fix under `problems` at the end)
+
+problems
+error[E0101] `part bracket[…]` is for a part made in a `for`
+  --> design.weave:35:13
+   |  part bracket[1] material plywood made: cut {
+   |              ^
+   = fix: inside `for i in 1..6 { … }` write `part bracket[i]`; a part of its own is `part bracket1`, and is `bracket1` wherever it is named
+error[E0101] `part bracket[…]` is for a part made in a `for`
+  --> design.weave:39:13
+   |  part bracket[2] material plywood made: cut {
+   |              ^
+   = fix: inside `for i in 1..6 { … }` write `part bracket[i]`; a part of its own is `part bracket1`, and is `bracket1` wherever it is named
+error[E0101] `part bracket[…]` is for a part made in a `for`
+  --> design.weave:43:13
+   |  part bracket[3] material plywood made: cut {
+   |              ^
+   = fix: inside `for i in 1..6 { … }` write `part bracket[i]`; a part of its own is `part bracket1`, and is `bracket1` wherever it is named
+error[E0101] `part bracket[…]` is for a part made in a `for`
+  --> design.weave:47:13
+   |  part bracket[4] material plywood made: cut {
+   |              ^
+   = fix: inside `for i in 1..6 { … }` write `part bracket[i]`; a part of its own is `part bracket1`, and is `bracket1` wherever it is named
+end: 4 errors, 0 warnings; first error[E0101] `part bracket[…]` is for a part made in a `for`; fix: inside `for i in 1..6 { … }` write `part bracket[i]`; a part of its own is `part bracket1`, and is `bracket1` wherever it is named; all of them, with fixes, under `problems` above
+nothing to render
+
+real	0m0.004s
+user	0m0.002s
+sys	0m0.002s

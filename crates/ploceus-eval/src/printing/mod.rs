@@ -72,6 +72,9 @@ pub struct PartPrint {
     pub along: Vec<String>,
     pub material: String,
     pub estimate: Option<mass::Estimate>,
+    /// The first of the parts it prints together with, already assembled (N0302): all of them lie
+    /// as that one does, where they stand to each other.
+    pub together: Option<String>,
 }
 
 impl PartPrint {
@@ -330,7 +333,7 @@ pub(crate) fn part_print(pm: &PartModel, loads: &[LoadCase], seed: Option<&Mesh>
         mass::estimate(mp.volume, flat, (mp.area - flat).max(0.0), p.nozzle, p.layer, m.density, &r)
     });
     let along = if ps.is_empty() { Vec::new() } else { SIDES.iter().filter(|s| across(&ps, s) < 0.25).map(|s| s.to_string()).collect() };
-    let mut pp = PartPrint { part: pm.name.clone(), opening: pm.opening(), how, lay: side.clone(), side, analysis, sides, small_feet, strength, along, material, estimate };
+    let mut pp = PartPrint { part: pm.name.clone(), opening: pm.opening(), how, lay: side.clone(), side, analysis, sides, small_feet, strength, along, material, estimate, together: None };
     let loaded = loads.iter().any(|c| c.supports.iter().any(|s| s.part == pm.name) || c.loads.iter().any(|l| l.part == pm.name));
     if how == How::Modelled && !loaded && !holes_know_up(pm) {
         pp.lay = laid(pm, key, &pp, &p);
@@ -799,26 +802,59 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         model.notes.push(crate::Note::new("N0602", format!("material: {}{more}{total} ({made}; no print time, that needs a slicer)", lines.join("; "))));
     }
     // Plates, when they take more than one.
-    let (at, pps): (Vec<usize>, Vec<PartPrint>) = prints.into_iter().unzip();
-    let outlines: Vec<Vec<[f64; 2]>> = pps
+    let (at, mut pps): (Vec<usize>, Vec<PartPrint>) = prints.into_iter().unzip();
+    join(&mut pps, &model.in_place);
+    let sets = sets(&pps.iter().map(Some).collect::<Vec<_>>());
+    let outlines: Vec<Vec<[f64; 2]>> = sets
         .iter()
-        .zip(&at)
-        .map(|(x, i)| {
-            let r = x.rot();
-            match meshes.get(*i).and_then(|m| m.as_ref()) {
-                Some(m) => layout::outline(m.positions.iter().map(|v| r.apply(*v)).map(|v| [v.x, v.y])),
-                None => layout::outline([[0.0, 0.0], [x.analysis.size[0], 0.0], [0.0, x.analysis.size[1]], [x.analysis.size[0], x.analysis.size[1]]]),
-            }
+        .map(|set| {
+            layout::outline(set.iter().flat_map(|&k| {
+                let (x, r) = (&pps[k], pps[k].rot());
+                match meshes.get(at[k]).and_then(|m| m.as_ref()) {
+                    Some(m) => m.positions.iter().map(|v| r.apply(*v)).map(|v| [v.x, v.y]).collect::<Vec<_>>(),
+                    None => vec![[0.0, 0.0], [x.analysis.size[0], 0.0], [0.0, x.analysis.size[1]], [x.analysis.size[0], x.analysis.size[1]]],
+                }
+            }))
         })
         .collect();
     let spots = layout::pack(&outlines, [p.bed[0], p.bed[1]]);
     let plates = spots.iter().map(|s| s.plate + 1).max().unwrap_or(0);
     if plates > 1 {
-        let each: Vec<String> = (0..plates).map(|k| format!("plate {}: {}", k + 1, spots.iter().filter(|s| s.plate == k).map(|s| format!("`{}`", pps[s.item].part)).collect::<Vec<_>>().join(", "))).collect();
+        let each: Vec<String> = (0..plates).map(|k| format!("plate {}: {}", k + 1, spots.iter().filter(|s| s.plate == k).map(|s| sets[s.item].iter().map(|&i| format!("`{}`", pps[i].part)).collect::<Vec<_>>().join(" with ")).collect::<Vec<_>>().join(", "))).collect();
         model.notes.push(crate::Note::new("N0603", format!("plates: the parts take {plates} plates of the {} bed, each in its print pose ({}); export writes one 3MF per plate", p.bed_text(), each.join("; "))));
     }
     model.prints = pps;
     recheck(ev, file, model);
+}
+
+/// Which of the parts print together, already assembled: each says the first of its set, and lies
+/// as that one does.
+fn join(pps: &mut [PartPrint], pairs: &[(String, String)]) {
+    let mut first: Vec<usize> = (0..pps.len()).collect();
+    let find = |n: &str| pps.iter().position(|p| p.part == n);
+    for (a, b) in pairs.iter().filter_map(|(a, b)| Some((find(a)?, find(b)?))) {
+        let (x, y) = (first[a].min(first[b]), first[a].max(first[b]));
+        first.iter_mut().filter(|f| **f == y).for_each(|f| *f = x);
+    }
+    for i in 0..pps.len() {
+        let k = first[i];
+        if first.iter().filter(|f| **f == k).count() > 1 {
+            (pps[i].together, pps[i].lay) = (Some(pps[k].part.clone()), pps[k].lay.clone());
+        }
+    }
+}
+
+/// The parts to lay on the bed in sets: those that print together as one, the others alone.
+pub fn sets(pps: &[Option<&PartPrint>]) -> Vec<Vec<usize>> {
+    let lead = |i: usize| pps[i].and_then(|p| p.together.as_deref());
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    for i in 0..pps.len() {
+        match out.iter_mut().find(|s| lead(i).is_some() && lead(s[0]) == lead(i)) {
+            Some(s) => s.push(i),
+            None => out.push(vec![i]),
+        }
+    }
+    out
 }
 
 /// A slot (the cut whose roof `issue` is) that a slide joint runs another part along: a pin
@@ -991,7 +1027,8 @@ fn foot_hits(sharp: &[BedEdge], trees: &[(usize, std::sync::Arc<crate::KeptTree>
                 }
                 // Beside the edge, not just under it: a fan lying flat on the face that was on
                 // the bed does not bind on its rim.
-                if tree.nearest_tri(pt + up * 0.25, d + 0.15).is_none() {
+                // (What it stands on ends level with the edge, however near its rim is.)
+                if tree.nearest_tri(pt + up * 0.25, d + 0.15).is_none_or(|(_, q, _)| (q - pt).dot(up) < 0.02) {
                     continue;
                 }
                 match out.iter_mut().find(|h| h.face == name && h.feat == *feat) {

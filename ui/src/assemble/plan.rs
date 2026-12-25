@@ -346,15 +346,31 @@ pub fn beds(b: &Build, plan: &Plan, size: [f64; 2], one_color: bool) -> Vec<Bed>
             None => runs.push((&l.material, color, parts.collect())),
         }
     }
+    // (What prints together, already assembled, lies where it stands to each other, whatever each is
+    // made of.)
+    let print = |p: &Part| b.prints.iter().find(|x| x.part == p.name);
+    let lead = |p: &Part| print(p).and_then(|x| x.together.clone());
+    for k in 0..runs.len() {
+        let moves: Vec<&Part> = runs[k].2.iter().copied().filter(|p| lead(p).is_some_and(|l| l != p.name)).collect();
+        for p in moves {
+            let l = lead(p).unwrap_or_default();
+            if let Some(to) = runs.iter().position(|r| r.2.iter().any(|q| q.name == l)).filter(|to| *to != k) {
+                runs[k].2.retain(|q| q.name != p.name);
+                runs[to].2.push(p);
+            }
+        }
+    }
     let mut out = vec![];
     for (material, color, parts) in runs {
-        let rots: Vec<Rot> = parts.iter().map(|p| b.prints.iter().find(|x| x.part == p.name).map_or(Rot::IDENTITY, |x| x.rot())).collect();
-        let outlines: Vec<_> = parts
+        let sets = ploceus_eval::printing::sets(&parts.iter().map(|p| print(p)).collect::<Vec<_>>());
+        let rots: Vec<Rot> = parts.iter().map(|p| print(p).map_or(Rot::IDENTITY, |x| x.rot())).collect();
+        let outlines: Vec<_> = sets
             .iter()
-            .zip(&rots)
-            .map(|(p, r)| {
-                let m = turn(r);
-                layout::outline(p.tris.iter().flatten().map(|v| m * *v).map(|v| [v.x as f64, v.y as f64]))
+            .map(|set| {
+                layout::outline(set.iter().flat_map(|&k| {
+                    let m = turn(&rots[k]);
+                    parts[k].tris.iter().flatten().map(move |v| m * *v).map(|v| [v.x as f64, v.y as f64])
+                }))
             })
             .collect();
         let first = out.len();
@@ -362,12 +378,14 @@ pub fn beds(b: &Build, plan: &Plan, size: [f64; 2], one_color: bool) -> Vec<Bed>
             while out.len() <= first + s.plate {
                 out.push(Bed { material: material.to_string(), color, parts: vec![], over: false });
             }
-            let rot = rots[s.item].spun(s.turn);
+            let set = &sets[s.item];
+            let rot = rots[set[0]].spun(s.turn);
             let m = turn(&rot);
-            let lo = parts[s.item].tris.iter().flatten().fold(Vec3::MAX, |lo, v| lo.min(m * *v));
+            let lo = set.iter().flat_map(|&k| parts[k].tris.iter().flatten()).fold(Vec3::MAX, |lo, v| lo.min(m * *v));
             let bed: &mut Bed = &mut out[first + s.plate];
             bed.over |= !s.fits;
-            bed.parts.push(Lying { part: parts[s.item].name, rot, to: vec3((s.x - size[0] / 2.0) as f32, (s.y - size[1] / 2.0) as f32, 0.0) - lo });
+            let to = vec3((s.x - size[0] / 2.0) as f32, (s.y - size[1] / 2.0) as f32, 0.0) - lo;
+            bed.parts.extend(set.iter().map(|&k| Lying { part: parts[k].name, rot, to }));
         }
     }
     out

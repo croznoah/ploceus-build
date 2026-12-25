@@ -1,0 +1,60 @@
+design spice_drawer_insert "Nine identical drop-in tiles that hold 27 spice jars tilted, lids raised toward the back of the drawer"
+
+param drawer_w = 480 in 400..600
+param drawer_d = 390 in 360..500
+param drawer_h = 70 in 60..120
+param jar_d = 45 in 35..50
+param jar_l = 105 in 80..115
+param tilt = 10 in 5..12        // degrees the jars lean
+param play = 2 in 1..6          // total slack in the drawer, each way
+param joint = 0.3 in 0..1       // gap between neighbouring tiles
+param floor_t = 2.4 in 1.6..4   // plastic under the lowest point of a jar
+param cradle = 14 in 8..18      // how far the ridges and the front stop come up the jar
+param jar_play = 1.5 in 0.5..3  // the trough is this much wider than the jar
+param overhang = 18 in 10..30   // lid end sticks out this far past the ramp, for fingers
+
+let pitch_x = (drawer_w - play) / 3
+let pitch_y = (drawer_d - play) / 3
+let tile = size(pitch_x - joint, pitch_y - joint)
+let jar_p = pitch_x / 3
+let c = cos(tilt)
+let s = sin(tilt)
+let trough_r = (jar_d + jar_play) / 2
+let toe = jar_d * s + 1.2                       // lowest corner of the jar, from the tile's front edge
+let ramp_end = toe + jar_l * c - overhang
+// middle of the jar's bottom end, from the tile's front edge and the drawer floor
+let mid_y = toe - trough_r * s
+let mid_z = floor_t + trough_r * c
+// top plane of the ramp, parallel to the jar
+let ridge_0 = floor_t + cradle / c - toe * s / c
+let ridge_1 = ridge_0 + ramp_end * s / c
+
+part drawer reference {
+  shell = box(drawer_w + 24, drawer_d + 24, h: drawer_h + 10) at {x: 0, y: 0, z: -10}
+  inside = cut box(drawer_w, drawer_d, h: drawer_h) at {x: 0, y: 0, z: 0}
+}
+
+for i in 1..3, j in 1..3 {
+  part tile[3*(j - 1) + i] material PETG {
+    plate = box(tile.x, tile.y, h: floor_t) at {x: (i - 2)*pitch_x, y: (j - 2)*pitch_y, z: 0}
+    ramp = add box(x: tile.x, y: ramp_end, z: ridge_1) at {x: (i - 2)*pitch_x, y: (j - 2)*pitch_y - tile.y/2 + ramp_end/2, z: 0}
+    slope = cut box(tile.x + 20, 300, h: 80) at {x: (i - 2)*pitch_x, y: (j - 2)*pitch_y - tile.y/2 , z: ridge_0} along [0, -s, c]
+    soft = fillet slope.edges 1.5
+    troughs = cut cylinder(d: 2*trough_r, h: 200) at [for k in [-1, 0, 1]: {x: (i - 2)*pitch_x + k*jar_p, y: (j - 2)*pitch_y - tile.y/2 + mid_y, z: mid_z}] along [0, c, s]
+  }
+}
+
+for i in 1..9, j in 1..3 {
+  part jar[9*(j - 1) + i] reference weighs 0.2 kg color "#b5522b" {
+    glass = cylinder(d: jar_d, h: jar_l) at {x: (i - 5)*jar_p, y: (j - 2)*pitch_y - tile.y/2 + toe - jar_d/2*s, z: floor_t + jar_d/2*c} along [0, c, s]
+  }
+}
+
+check single_solid(tile[1])
+check min_wall(tile[1]) >= 1.6
+check fits_bed(tile[1], bed: size(220, 220, 250))
+check top(jar[1].glass) <= drawer_h - 2
+check printable(tile[1])
+check gap(jar[1], jar[2]) >= 7
+check gap(jar[1], jar[10]) >= 16
+printer { infill: 10, walls: 2 }

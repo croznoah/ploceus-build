@@ -1,0 +1,42 @@
+built in 0 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0106 ribs, E0106 tread (each with its fix under `problems` at the end)
+
+problems
+error[E0106] `ribs` is not a clause
+  --> design.weave:30:19
+   |  ribs_r = repeat ribs 8 around z
+   |                  ^^^^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+error[E0106] `tread` is not a clause
+  --> design.weave:37:19
+   |  treads = repeat tread 8 around z
+   |                  ^^^^^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+end: 2 errors, 0 warnings; first error[E0106] ribs; fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity…; all of them, with fixes, under `problems` above
+built in 0 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0106] `ribs` is not a clause
+  --> design.weave:30:19
+   |  ribs_r = repeat ribs 8 around z
+   |                  ^^^^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+error[E0106] `tread` is not a clause
+  --> design.weave:37:19
+   |  treads = repeat tread 8 around z
+   |                  ^^^^^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+nothing to render
+built in 0 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0106] `ribs` is not a clause
+  --> design.weave:30:19
+   |  ribs_r = repeat ribs 8 around z
+   |                  ^^^^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+error[E0106] `tread` is not a clause
+  --> design.weave:37:19
+   |  treads = repeat tread 8 around z
+   |                  ^^^^^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+nothing to render

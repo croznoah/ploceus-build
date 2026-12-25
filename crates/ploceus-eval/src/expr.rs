@@ -631,7 +631,8 @@ impl Ev {
             return Ok(());
         };
         let whole = |e: &Expr| match self.eval(e, cur, false)? {
-            Value::Num(v, None) if (v - v.round()).abs() < 1e-9 && v.abs() < 1e9 => Ok(v.round() as i64),
+            // (`floor(length / pitch)` of two lengths too, whatever unit its number kept.)
+            Value::Num(v, d) if d.is_none_or(|d| d.is_none()) && (v - v.round()).abs() < 1e-9 && v.abs() < 1e9 => Ok(v.round() as i64),
             v => Err(Fail::D(Diag::error("E0303", format!("`for` counts in whole numbers, got {}", v.describe()), e.span).fix("count with whole numbers and work the size out from them: `[for i in 0..8: [i * 2.5, 0]]`"))),
         };
         let (a, b) = (whole(lo)?, whole(hi)?);
@@ -1135,7 +1136,10 @@ impl Ev {
                     Ok(Value::Num(v, Some(d)))
                 }
                 Value::Num(v, Some(d)) if d == dim => Ok(Value::Num(v, Some(d))),
-                v => Err(Fail::D(Diag::error("E0301", format!("`{u}` cannot go behind `{}`: it is {}", render(&e.value), v.describe()), s).fix(format!("a unit goes behind a plain number: leave `{u}` out, or make what is in the brackets a number")))),
+                v => Err(Fail::D(Diag::error("E0301", format!("`{u}` cannot go behind `{}`: it is {}", render(&e.value), v.describe()), s).fix(match v {
+                    Value::Num(_, Some(d)) if d == Dim::MASS && dim == Dim::FORCE => format!("a load takes a mass as its weight: `load ({}) on …`, without the `* 9.81` and the `{u}`", render(&e.value).replace(" * 9.81", "")),
+                    _ => format!("a unit goes behind a plain number: leave `{u}` out, or make what is in the brackets a number"),
+                }))),
             };
         }
         // `clearance(slide)`: the gap a side for a fit class with this printer.

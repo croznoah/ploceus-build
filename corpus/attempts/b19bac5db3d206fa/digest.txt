@@ -1,0 +1,158 @@
+pipe_clamp: Two-piece clamp hanging a 90 mm drainage pipe under a 40x40 steel trailer crossmember
+built in 59 ms, 5 parts, 8 errors, 1 warning; 5 checks pass, 3 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 cap.tips, E0904 cap.neck, E0641 saddle.seat.bottom, E0301 N, W0685 saddle.nuts (each with its fix under `problems` at the end)
+
+part crossmember (reference): 260 x 40 x 40 mm (x -130..130, y -20..20, z 0..40), 114,676 mm³, 14 faces, 5 holes or loops through
+  (3 features built; --detail crossmember lists them)
+
+part pipe (reference): 90 x 300 x 90 mm (x -45..45, y -150..150, z -102.5..-12.5), 245,986 mm³, 4 faces, 1 hole or loop through
+  (2 features built; --detail pipe lists them)
+
+part saddle (ASA, printed): 142 x 50.3 x 92.5 mm (x -71..71, y -30.3..20, z -56.5..36), 179,568 mm³, 76 faces, 6 holes or loops through
+  (7 features built; --detail saddle lists them)
+
+part cap (ASA, printed): 142 x 50.3 x 54.5 mm (x -71..71, y -30.3..20, z -113..-58.5), 94,447.2 mm³, 44 faces, 4 holes or loops through
+  tips         fillet                               FAILED (see problems)
+  neck         fillet                               not built yet (see problems)
+  (7 more features built; --detail cap lists them)
+
+part strip (reference, epdm): 92.978 x 40 x 93 mm (x -46.489..46.489, y -20..20, z -104..-11), 17,007.3 mm³, 12 faces, 2 SEPARATE SOLIDS (not joined)
+  (2 features built; --detail strip lists them)
+
+checks
+  skip  safety_factor(saddle) >= 4  (nothing loads `saddle`: add what pushes on it and what holds it, `load 20 N at saddle.<feature>.top toward -z` and `fixed saddle.<feature>.<face>`)  [C0303]
+  skip  safety_factor(cap) >= 4  (nothing loads `cap`: add what pushes on it and what holds it, `load 20 N at cap.<feature>.top toward -z` and `fixed cap.<feature>.<face>`)  [C0303]
+  skip  deflection(saddle) <= 1 mm  (nothing loads `saddle`: add what pushes on it and what holds it, `load 20 N at saddle.<feature>.top toward -z` and `fixed saddle.<feature>.<face>`)  [C0301]
+  pass  single_solid(saddle)  [C0101]
+  pass  single_solid(cap)  [C0101]
+  pass  min_wall(saddle) >= 3  (min_wall(saddle) is 6.95 mm, between `body.top` and `nuts.side(-y)[1]` near (-59.5, -26.8, -42.4))  [C0201]
+  pass  min_wall(cap) >= 3  (min_wall(cap) is 5.75 mm, between `body.top` and `heads.side(-y)[1]` near (-58.8, -27.4, -70.8))  [C0201]
+  pass  top(saddle) <= frame  (top(saddle) is 36 mm)  [C0207]
+note[N0201] hardware: 2x M8x65 button head screw at `saddle.frame_bolts`: 65 mm long from under the head; held by a lock nut and washer against `crossmember`, … [more: --detail N0201]
+note[N0201] hardware: 4x M6x30 socket at `cap.clamp_bolts`: 30 mm long from under the head; bites into nothing in the design, its tip 18.4 mm out past the far … [more: --detail N0201]
+note[N0202] bill of materials: make saddle (192.1 g ASA, 179.6 cm³), cap (101.1 g ASA, 94.4 cm³); buy 2x M8x65 button head screw (through the frame), 4x M8 … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `saddle`: 8 (6 along y within [x -71..71, y -30.3..19, z -56.5..0]; 1 along x [x -39.6..39.6, y 20, z 0]; 1 curved [x -46.5..46.5, y 20, z -55.5..-11])
+note[N0111] sharp outside edges running into the rounds on `cap`: 4 (4 along x [x 51.4..71, y 20, z -75.5] [x -71..-51.4, y 20, z -75.5] [x -71..-51.4, y -30.3, z -75.5] [x 51.4..71, y -30.3, z -75.5])
+note[N0110] gaps between parts: `crossmember` touches `saddle` over x -40.6..40.6, y -20..20, z 0; `pipe` to `saddle` 1.49 mm at the closest, near (45.7, 11.5, … [more: --detail N0110]
+note[N0101] hollows open to the top with nothing modelled in them: `saddle.nuts` 12 x 10.4 x 19.7 mm x4. If one holds something, compare its real size with … [more: --detail N0101]
+note[N0604] print: `saddle` lies on its -y side (`print: -y`): 142 x 92.5 x 50.3 mm, 5802.1 mm² on the bed; needs no support; bridges `nuts.side(+y)[1]` 6.6 … [more: --detail N0604]
+note[N0604] print: `cap` lies on its -y side (`print: -y`): 142 x 54.5 x 50.3 mm, 1850.7 mm² on the bed; needs no support; bridges `heads.side(+y)[1]` 7.4 mm, … [more: --detail N0604]
+note[N0602] material: `saddle` ASA 192.1 g solid, about 192.1 g printed, 74.66 m of filament; `cap` ASA 101.1 g solid, about 101.1 g printed, 39.27 m of … [more: --detail N0602]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case bump_down: 0 loads, 2 supports
+    fixed saddle.frame_bolts on `saddle` (565.5 mm², 1 face, facing several ways)
+    fixed cap.clamp_bolts on `cap` (829.4 mm², 1 face, facing several ways)
+  case braking: 0 loads, 2 supports
+    fixed saddle.frame_bolts on `saddle` (565.5 mm², 1 face, facing several ways)
+    fixed cap.clamp_bolts on `cap` (829.4 mm², 1 face, facing several ways)
+  case pulling_off: 0 loads, 2 supports
+    fixed saddle.frame_bolts on `saddle` (565.5 mm², 1 face, facing several ways)
+    fixed cap.clamp_bolts on `cap` (829.4 mm², 1 face, facing several ways)
+  case cornering: 0 loads, 2 supports
+    fixed saddle.frame_bolts on `saddle` (565.5 mm², 1 face, facing several ways)
+    fixed cap.clamp_bolts on `cap` (829.4 mm², 1 face, facing several ways)
+
+problems
+error[E0520] cap.tips: a fillet of 5 mm does not fit on the edge between ears.bottom and ears.side(+x): ears.bottom is only 3.86 mm wide there
+  --> design.weave:57:3
+   |  tips = fillet edges(ears.bottom, ears.side(+x)), edges(ears.bottom, ears.side(-x)) 5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `tips = fillet edges(ears.bottom, ears.side(+x)), edges(ears.bottom, ears.side(-x)) 3.85` (tried: it builds): the largest of 3.85, 3.75, 2.5, 1.5 that does. Or: the largest fillet that fits there is just under 3.86 mm
+   = kernel: fillet, blend-size (face-too-narrow): ears.bottom (plane), ears.side(+x) (plane), edge 18 (line); size 5; width 3.8553; largest 3.8553
+error[E0904] cap.neck: the fillet would leave a step where a round's edge stops short (near (56.03, 7.85, -75.50)): it is not built yet for these edges
+  --> design.weave:58:17
+   |  neck = fillet edges(ears.bottom, body.side) 8
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one fillet with the round they run into, or use `fillet outside 8`, which rounds what it can and lists what it left sharp (smaller sizes tried (6, 4, 2.4) do not build either)
+   = kernel: fillet, junction-check (tool-step): neck.tool2 (plane); leave a step where a round's edge stops short (near (56.03, 7.85, -75.50)); at (56.032, 7.85, -75.5)
+   = may only come from `cap.tips` failing: fix that first, then look at this again
+error[E0641] `saddle.seat.bottom`: `saddle.seat` has no face `bottom`
+  --> design.weave:71:29
+   |  rests saddle.seat.side(-y), saddle.seat.bottom
+   |                              ^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: saddle.seat.floor, saddle.seat.side(-y)
+error[E0301] `N` cannot go behind `carried * bump * 9.81`: it is a mass (g, kg)
+  --> design.weave:74:9
+   |  load (carried * bump * 9.81) N on saddle.nuts.floor toward -z
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a unit goes behind a plain number: leave `N` out, or make what is in the brackets a number
+error[E0301] `N` cannot go behind `carried * bump * 9.81`: it is a mass (g, kg)
+  --> design.weave:75:9
+   |  load (carried * bump * 9.81) N on cap.bore toward -z
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a unit goes behind a plain number: leave `N` out, or make what is in the brackets a number
+error[E0301] `N` cannot go behind `carried * 9.81`: it is a mass (g, kg)
+  --> design.weave:77:26
+   |  loadcase braking { load (carried * 9.81) N on saddle.bore toward +y }
+   |                           ^^^^^^^^^^^^^^^^^
+   = fix: a unit goes behind a plain number: leave `N` out, or make what is in the brackets a number
+error[E0301] `N` cannot go behind `carried * 9.81`: it is a mass (g, kg)
+  --> design.weave:78:30
+   |  loadcase pulling_off { load (carried * 9.81) N on saddle.bore toward -y }
+   |                               ^^^^^^^^^^^^^^^^^
+   = fix: a unit goes behind a plain number: leave `N` out, or make what is in the brackets a number
+error[E0301] `N` cannot go behind `carried * 9.81`: it is a mass (g, kg)
+  --> design.weave:79:28
+   |  loadcase cornering { load (carried * 9.81) N on saddle.bore toward +x }
+   |                             ^^^^^^^^^^^^^^^^^
+   = fix: a unit goes behind a plain number: leave `N` out, or make what is in the brackets a number
+warning[W0685] 4 of 4 M6x30 socket screws have no nut trap on their axis in `saddle.nuts`
+  --> design.weave:67:1
+   = fix: put a trap under each screw, at the same points (`at` the same point set), or, where the nut goes on from behind (through a bought part, say), name a loose one: `nut: lock washer: nut`
+summarised: the full digest is 12481 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 8 errors, 1 warning; 5 checks pass; 3 checks NOT RUN (`skip` under `checks` says why); first error[E0520] cap.tips; fix: `tips = fillet edges(ears.bottom, ears.side(+x)), edges(ears.bottom, ears.side(-x)) 3.85` (tried: it builds): the largest of 3.85, 3.75, 2.5, 1.5 that does. Or:…; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 85 ms)
+pipe_clamp: Two-piece clamp hanging a 90 mm drainage pipe under a 40x40 steel trailer crossmember
+built in 62 ms, 5 parts, 8 errors, 1 warning; 5 checks pass, 3 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0520] cap.tips: a fillet of 5 mm does not fit on the edge between ears.bottom and ears.side(+x): ears.bottom is only 3.86 mm wide there
+  --> design.weave:57:3
+   |  tips = fillet edges(ears.bottom, ears.side(+x)), edges(ears.bottom, ears.side(-x)) 5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `tips = fillet edges(ears.bottom, ears.side(+x)), edges(ears.bottom, ears.side(-x)) 3.85` (tried: it builds): the largest of 3.85, 3.75, 2.5, 1.5 that does. Or: the largest fillet that fits there is just under 3.86 mm
+   = kernel: fillet, blend-size (face-too-narrow): ears.bottom (plane), ears.side(+x) (plane), edge 18 (line); size 5; width 3.8553; largest 3.8553
+error[E0904] cap.neck: the fillet would leave a step where a round's edge stops short (near (56.03, 7.85, -75.50)): it is not built yet for these edges
+  --> design.weave:58:17
+   |  neck = fillet edges(ears.bottom, body.side) 8
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one fillet with the round they run into, or use `fillet outside 8`, which rounds what it can and lists what it left sharp (smaller sizes tried (6, 4, 2.4) do not build either)
+   = kernel: fillet, junction-check (tool-step): neck.tool2 (plane); leave a step where a round's edge stops short (near (56.03, 7.85, -75.50)); at (56.032, 7.85, -75.5)
+   = may only come from `cap.tips` failing: fix that first, then look at this again
+error[E0641] `saddle.seat.bottom`: `saddle.seat` has no face `bottom`
+  --> design.weave:71:29
+   |  rests saddle.seat.side(-y), saddle.seat.bottom
+   |                              ^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: saddle.seat.floor, saddle.seat.side(-y)
+error[E0301] `N` cannot go behind `carried * bump * 9.81`: it is a mass (g, kg)
+  --> design.weave:74:9
+   |  load (carried * bump * 9.81) N on saddle.nuts.floor toward -z
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a unit goes behind a plain number: leave `N` out, or make what is in the brackets a number
+error[E0301] `N` cannot go behind `carried * bump * 9.81`: it is a mass (g, kg)
+  --> design.weave:75:9
+   |  load (carried * bump * 9.81) N on cap.bore toward -z
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a unit goes behind a plain number: leave `N` out, or make what is in the brackets a number
+error[E0301] `N` cannot go behind `carried * 9.81`: it is a mass (g, kg)
+  --> design.weave:77:26
+   |  loadcase braking { load (carried * 9.81) N on saddle.bore toward +y }
+   |                           ^^^^^^^^^^^^^^^^^
+   = fix: a unit goes behind a plain number: leave `N` out, or make what is in the brackets a number
+error[E0301] `N` cannot go behind `carried * 9.81`: it is a mass (g, kg)
+  --> design.weave:78:30
+   |  loadcase pulling_off { load (carried * 9.81) N on saddle.bore toward -y }
+   |                               ^^^^^^^^^^^^^^^^^
+   = fix: a unit goes behind a plain number: leave `N` out, or make what is in the brackets a number
+error[E0301] `N` cannot go behind `carried * 9.81`: it is a mass (g, kg)
+  --> design.weave:79:28
+   |  loadcase cornering { load (carried * 9.81) N on saddle.bore toward +x }
+   |                             ^^^^^^^^^^^^^^^^^
+   = fix: a unit goes behind a plain number: leave `N` out, or make what is in the brackets a number
+warning[W0685] 4 of 4 M6x30 socket screws have no nut trap on their axis in `saddle.nuts`
+Form (advisory) saddle: 179.6 cm³ solid, 27.2% of axis-aligned box, volume centroid 41% up, largest planar face 5796 mm². Approx. silhouette fill front/right/top 44/69/98%. Outline (the silhouette's shape): front fills 56% of its hull, 1.53 wide per tall, 3 notches (bottom 32% of the hull, 49% deep; left 5% of the hull, 23% deep; right 5% of the hull, 23% deep), 2 holes; right fills 81% of its hull, 0.54 wide per tall, 1 notch (top 19% of the hull, 39% deep), 0 holes; top fills 98% of its hull, 2.84 wide per tall, no notches, 4 holes.
+Form (advisory) cap: 94.4 cm³ solid, 24.3% of axis-aligned box, volume centroid 52% up, largest planar face 1850 mm². Approx. silhouette fill front/right/top 26/100/98%. Outline (the silhouette's shape): front fills 35% of its hull, 2.60 wide per tall, 3 notches (top 58% of the hull, 83% deep; left 3% of the hull, 22% deep; right 3% of the hull, 22% deep), 0 holes; right fills 100% of its hull, 0.92 wide per tall, no notches, 0 holes; top fills 98% of its hull, 2.84 wide per tall, no notches, 4 holes.
+wrote b.png (2 views, drawn on the CPU in 55 ms)
+wrote c.png (1 view, drawn on the CPU in 86 ms)
+wrote d.png (1 view, drawn on the CPU in 56 ms)

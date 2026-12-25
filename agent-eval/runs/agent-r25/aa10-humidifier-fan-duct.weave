@@ -1,0 +1,111 @@
+design dryer_insert "drop-in lid insert for a filament dryer: 60 mm fan, 24 V 50 W PTC heater, outlets to both spools"
+
+param wall = 3 in 2.4..5
+param heat_l = 60 in 40..70      // PTC block: measure yours
+param heat_w = 40 in 24..60
+param heat_h = 26 in 10..30
+param open = 112 in 110..130     // square hole to cut in the lid
+param lid_t = 3 in 1..6
+param room_air = 48.5 in 20..60    // box air going back into the fan, degC
+
+let lid_z = 220
+let cap_z = lid_z + lid_t
+let fan_top = 205
+let sh_top = fan_top - 25        // fan sits on the shroud
+let rim = 114                    // shroud meets nozzle
+let noz_bot = 62
+let sheet = 0.8
+let duct = 84
+let out = duct + 2*wall
+let lugs = corners(92, 92)
+let fan_pts = corners(50, 50)
+let lid_pts = corners(open + 14, open + 14)
+let heat_z = rim + 20
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+part bin reference color "#dfe6ea" {
+  body = box(406, 236, h: lid_z + 3) at {x: 0, y: 0, z: -3}
+  room = cut box(400, 230, h: lid_z + 1) at {x: 0, y: 0, z: 0}
+}
+part lid reference color "#c8d2d8" {
+  plate = box(406, 236, h: lid_t) at {x: 0, y: 0, z: lid_z}
+  mouth = cut box(open, open, h: lid_t + 2) at {x: 0, y: 0, z: lid_z - 1}
+  screws = cut hole(M4 clearance) on plate.top at lid_pts through
+}
+for i, s in [-1, 1] {
+  part spool[i] reference color "#6b7a88" {
+    reel = cylinder(d: 200, h: 70) at {x: s*110 - 35, y: 0, z: 100} along +x
+    bore = cut cylinder(d: 52, h: 72) at {x: s*110 - 36, y: 0, z: 100} along +x
+  }
+}
+part fan reference {
+  frame = std.fan("60x25") at {x: 0, y: 0, z: sh_top}
+}
+part heater reference material aluminium {
+  core = box(heat_l, heat_w, h: heat_h) at {x: 0, y: 0, z: heat_z}
+  air  = cut box(2.6, heat_w - 6, h: heat_h + 2) at row(14, 4) + {x: 0, y: 0, z: heat_z - 1}
+}
+part sleeve material ss304 {       // folded steel: keeps the hot block off the PETG
+  tube_o = box(heat_l + 2*sheet + 0.4, heat_w + 2*sheet + 0.4, h: 48) at {x: 0, y: 0, z: rim}
+  flange = add box(out - 3, out - 3, h: sheet) at {x: 0, y: 0, z: rim}
+  bore   = cut box(heat_l + 0.4, heat_w + 0.4, h: 50) at {x: 0, y: 0, z: rim - 1}
+  lips   = add box(4, heat_w - 8, h: sheet) at [{x: -heat_l/2 + 1.8, y: 0, z: heat_z - sheet}, {x: heat_l/2 - 1.8, y: 0, z: heat_z - sheet}]   // tabs bent in: the heater stands on them
+}
+part cutoff reference color "#d08a3a" {   // KSD9700 thermal cut-out, strapped to the sleeve
+  body = box(20, 4, h: 7.5) at {x: 0, y: heat_w/2 + 0.2 + sheet + 2, z: heat_z + 10}
+}
+part shroud material PETG print: flipped {
+  body = rounded_box(out, out, h: sh_top - rim - sheet, r: 4) at {x: 0, y: 0, z: rim + sheet}
+  ears = add cylinder(d: 11, h: sh_top - rim - sheet) at lugs + {x: 0, y: 0, z: rim + sheet}
+  room = cut pocket(inset: wall, depth: sh_top - rim - sheet - wall, r: 1) on body.bottom
+  mouth = cut cylinder(d: 58, h: 10) at {x: 0, y: 0, z: sh_top - 6}
+  fan_s = cut hole(M4 clearance) on room.floor at fan_pts through
+  taps  = cut hole(M3 tap, depth: 12) on ears.bottom at lugs
+  wires = cut hole(d: 8) on body.side(+y) at {x: 0, z: sh_top - 11} through wall
+}
+part nozzle material PETG {
+  body = rounded_box(out, out, h: rim - noz_bot, r: 4) at {x: 0, y: 0, z: noz_bot}
+  ears = add cylinder(d: 11, h: rim - noz_bot) at lugs + {x: 0, y: 0, z: noz_bot}
+  room = cut box(duct, duct, h: rim - noz_bot) at {x: 0, y: 0, z: noz_bot + wall}
+  split = add polygon([-34, 0], [34, 0], [3, 34], [-3, 34], h: duct + 1) at {x: 0, y: duct/2 + 0.5, z: noz_bot + wall - 0.1} along -y
+  under = cut polygon([-32.7, 0], [32.7, 0], [2.1, 33.5], [-2.1, 33.5], h: duct - 6) at {x: 0, y: duct/2 - 3, z: noz_bot} along -y
+  out_r = cut slot(28, 7) on body.side(+x) at [for i in 1..7: {y: (i - 4)*10.5, z: noz_bot + 25}] spin 90 through wall
+  out_l = cut slot(28, 7) on body.side(-x) at [for i in 1..7: {y: (i - 4)*10.5, z: noz_bot + 25}] spin 90 through wall
+  heads = cut hole(d: 6.4, depth: rim - noz_bot - 12) on ears.bottom at lugs
+  screws = cut hole(M3 clearance) on heads.floor at lugs through
+  probe = cut hole(d: 5) on body.side(+y) at {x: 38, z: noz_bot + 38} through wall
+}
+part cap material PETG print: flipped {
+  plate = rounded_box(open + 28, open + 28, h: 4, r: 8) at {x: 0, y: 0, z: cap_z}
+  legs  = add cylinder(d: 12, h: cap_z - fan_top) at fan_pts + {x: 0, y: 0, z: fan_top}
+  taps  = cut hole(M4 tap, depth: 14) on legs.bottom at fan_pts
+  screws = cut hole(M4 clearance) on plate.top at lid_pts through
+  gland = cut hole(d: 12.5) on plate.top at {x: 0, y: 44} through
+  breathe = cut hole(d: 5) on plate.top at {x: 0, y: -44} through
+  soft = chamfer plate.top.edges 0.8
+}
+hardware M4x40 pan x4 at shroud.fan_s "fan and shroud to cap"
+hardware M3x20 pan x4 at nozzle.screws "nozzle and sleeve to shroud"
+hardware M4x16 pan x4 at cap.screws nut: lock "cap to lid"
+
+ambient (room_air) degC
+heat 50 W in heater
+fan 60 mm on shroud.body.top toward -z
+check temperature(shroud) <= 65 degC
+check temperature(nozzle) <= 65 degC
+check temperature(cap) <= 65 degC
+check keeps_shape(shroud)
+check keeps_shape(nozzle)
+
+fixed cap.screws
+load 40 N on cap.legs.bottom toward -z
+check heat_safety(cap) >= 2
+check single_solid(shroud)
+check single_solid(nozzle)
+check single_solid(cap)
+check min_wall(shroud) >= 1.6
+check min_wall(nozzle) >= 1.6
+check temperature(sleeve) <= 110 degC
+check gap(heater, shroud) >= 8
+check gap(nozzle, spool[1]) >= 20

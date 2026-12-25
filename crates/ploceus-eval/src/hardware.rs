@@ -426,7 +426,8 @@ pub(crate) fn bolt_axes(ev: &mut Ev, file: &File) -> Vec<(Vec3, Vec3, String)> {
 fn entry_of(ev: &Ev, pi: usize, fr: Frame, d: f64) -> Frame {
     let Some(b) = ev.parts[pi].body.as_ref() else { return fr };
     let side = fr.x * (0.5 * d + 0.8);
-    if spans(b, fr.origin + fr.z * 0.01 + side, -fr.z).first().is_some_and(|s| s.0 < 0.5) {
+    let ahead = spans(b, fr.origin + fr.z * 0.01 + side, -fr.z).first().map(|s| s.0);
+    if ahead.is_some_and(|s| s < 0.5) {
         return fr;
     }
     // The part's material along the axis, from far out on the +z side.
@@ -435,11 +436,12 @@ fn entry_of(ev: &Ev, pi: usize, fr: Frame, d: f64) -> Frame {
     let own = spans(b, from + side, -fr.z);
     let (Some(first), Some(last)) = (own.first(), own.last()) else { return fr };
     let (top, bottom) = (from - fr.z * first.0, from - fr.z * last.1);
-    // Another part right beyond an end: the stack goes on that way, so the head is not there.
-    let others_beyond = |at: Vec3, out: Vec3| {
-        ev.parts.iter().enumerate().any(|(k, q)| k != pi && q.body.as_ref().is_some_and(|ob| spans(ob, at + out * 0.01 + side, out).first().is_some_and(|s| s.0 < 1.0)))
-    };
-    if others_beyond(top, fr.z) && !others_beyond(bottom, -fr.z) {
+    // How far beyond an end the next part is: the stack goes on past the nearer one, so the head
+    // is not there. Across the slit of a clamp in halves too, where the bore is drawn from its far
+    // end; one drawn into the part (its head sunk in, say) goes in there, whatever stands in front.
+    let beyond = |at: Vec3, out: Vec3| ev.parts.iter().enumerate().filter(|(k, _)| *k != pi).filter_map(|(_, q)| spans(q.body.as_ref()?, at + out * 0.01 + side, out).first().map(|s| s.0)).fold(f64::INFINITY, f64::min);
+    let (over, under) = (beyond(top, fr.z), beyond(bottom, -fr.z));
+    if over < if ahead.is_none() { GAP } else { 1.0 } && over < under && under >= 1.0 {
         // In from the bottom end, going +z: the frame turned over (x kept, y and z reversed).
         return Frame { origin: bottom, x: fr.x, y: -fr.y, z: -fr.z };
     }
@@ -1029,8 +1031,9 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             let insert = inserts.iter().filter(|x| x.part != pi).filter_map(|x| x.on_axis(d, start, dir).map(|a| (x, a))).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(x, a)| (x, tip - a));
             let held = bites.iter().map(|(n, l)| format!("{} mm into `{n}`", trim(r1(*l)))).collect::<Vec<_>>().join(", ");
             text += &format!(
-                ": {} mm long from {}; {}",
+                ": {} mm long, driven toward {}, from {}; {}",
                 trim(len),
+                crate::plan::dir_word(dir),
                 if countersunk && has_csk {
                     "the face (head sunk in)".to_string()
                 } else if countersunk {

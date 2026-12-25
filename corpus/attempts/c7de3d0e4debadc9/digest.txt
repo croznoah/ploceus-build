@@ -1,0 +1,108 @@
+can_rack: Two-level fridge rack: 10 lying 330 ml cans, load on top, take from the bottom front
+built in 4525 ms, 12 parts, 2 errors, 4 warnings; 3 of 10 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0341 front.scoop, E0580 nut:, W0753 back, W0730 front.screws, W0641 front.wall_l.side(1), W0641 back.wall_l.side(1) (each with its fix under `problems` at the end)
+
+part front (PETG, printed): 149.8 x 169.5 x 150 mm (x -74.9..74.9, y 0..169.5, z 0..150), 206,398 mm³, 96 faces, 11 holes or loops through
+  scoop   polygon(…, …, …, …, …, …, h: w + 2)              FAILED (see problems)
+  (13 more features built; --detail front lists them)
+
+part back (PETG, printed): 149.8 x 169.5 x 150 mm (x -74.9..74.9, y 169.5..339, z 0..150), 209,969 mm³, 111 faces, 9 holes or loops through
+  (13 more features built; --detail back lists them)
+
+part can1 (reference): 115.2 x 66.2 x 66.2 mm (x -57.6..57.6, y 1.383..67.583, z 7.592..73.792), 391,576 mm³, 5 faces
+  (2 more features built; --detail can1 lists them)
+
+part can2 (reference): the same as `can1`, at x -57.6..57.6, y 67.52..133.72, z 12.22..78.42
+
+part can3 (reference): the same as `can1`, at x -57.6..57.6, y 133.66..199.86, z 16.84..83.04
+
+part can4 (reference): the same as `can1`, at x -57.6..57.6, y 199.8..266, z 21.47..87.67
+
+part can5 (reference): the same as `can1`, at x -57.6..57.6, y 265.94..332.14, z 26.09..92.29
+
+part can6 (reference): the same as `can1`, at x -57.6..57.6, y 269.5..335.7, z 92.3..158.5
+
+part can7 (reference): the same as `can1`, at x -57.6..57.6, y 203.2..269.4, z 99.05..165.25
+
+part can8 (reference): the same as `can1`, at x -57.6..57.6, y 137.06..203.26, z 103.68..169.88
+
+part can9 (reference): the same as `can1`, at x -57.6..57.6, y 70.92..137.12, z 108.3..174.5
+
+part can10 (reference): the same as `can1`, at x -57.6..57.6, y 4.78..70.98, z 112.93..179.13
+
+checks
+  pass  single_solid(front, back)  [C0101]
+  pass  fits_bed(front, back, bed: size(220, 220, 250))  [C0102]
+  FAIL  printable(front, back)  (`front` on its -y side needs 56.5 mm² of support: `low_w.round(4)` a d12 hole lying level: its top arc sags past 10 mm, 28.3 mm² at [x -4.2..4.2, y 149.3..151, z 12..15.2]; `up_w.round(4)` a d12 hole lying level: its top arc sags past 10 mm, 28.3 mm² at [x -4.2..4.2, y 149.3..151, z 101.8..105]; `back` on its +y side needs 66 mm² of support: `vee.round(2)` a d16 hole lying level: its top arc sags past 10 mm, 37.7 mm² at [x -5.7..5.7, y 208.6..211, z 97.2..100.4]; `low_w.round(1)` a d12 hole lying level: its top arc sags past 10 mm, 28.3 mm² at [x -4.2..4.2, y 1
+  FAIL  min_wall(front, back) >= 2  (min_wall(front, back) is 1.45 mm in `front` (thinnest of 2 parts; `back` 2.4 mm), between `ear_l.side(2)[1]` and `heads.side[1]` near (-74.2, 163.7, 8.1))  [C0201]
+  pass  safety_factor(front) >= 3  (safety_factor(front) is 7.36 (against PETG yield 44.9 MPa in the peak's direction; peak 6.09 MPa at (-0.4, 151, 104.8), where `upper.side(3)` meets `up_w.round(4)`) in case main [FEA: 44,127 quadratic tets, 1478 ms; fine FEA: the quick one could not answer]; … [more: --detail all]
+  pass  safety_factor(back) >= 3  (safety_factor(back) is 8.92 (against PETG yield 44.7 MPa in the peak's direction; peak 5.01 MPa at (-0.8, 208.7, 97.4), where `upper.side(1)` meets `vee.round(2)`) in case main [FEA: 48,991 quadratic tets, 1797 ms; fine FEA: the quick one could not answer]; … [more: --detail all]
+  pass  deflection(front) <= 1.5 mm  (deflection(front) is 1.23 mm at (0, 151, 103.4) in case main [FEA: 44,127 quadratic tets, 1478 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0301]
+  pass  deflection(back) <= 1.5 mm  (deflection(back) is 1.18 mm at (0, 169.5, 103.1) in case main [FEA: 48,991 quadratic tets, 1797 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0301]
+  pass  gap(can4, back.upper) >= 2  (gap(can4, back.upper) is 7.943 mm at the closest, near (-31.8, 234.9, 91.6), between `can4.body` and `back.upper`)  [C0202]
+  FAIL  gap(can1, front.upper) >= 25  (gap(can1, front.upper) is 4.003 mm at the closest, near (52.6, 1.9, 27.7), between `can1.body` and `front.wall_l`)  [C0202]
+note[N0655] comes apart: `can1` comes off `front` in two moves: up 9 mm, then toward +y (it goes on the other way round: toward -y, then down 9 mm)
+note[N0655] comes apart: `can2` comes off `front` in two moves: up 5 mm, then toward +y (it goes on the other way round: toward -y, then down 5 mm)
+note[N0200] screws: M4 through `front.screws` x4 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M4 through `back.screws` x4 go into nothing in the design (as screws into a wall should); driven through `front.screws`
+note[N0102] stands on the table (z 0) on: `front.wall_l` within x -74.9..74.9, y 0..169.5; `front.stop` within x -59.5..61.9, y 0..150.5; `front.wall_r` within … [more: --detail N0102]
+note[N0201] hardware: 4x M4x16 socket at `front.screws`: 16 mm long from its seat, 8.9 mm down; bites into nothing in the design, its tip 6 mm out past the far … [more: --detail N0201]
+note[N0202] bill of materials: make front (262.1 g PETG, 206.4 cm³), back (266.7 g PETG, 210 cm³); buy 4x M4x16 socket (joins the halves); not made here … [more: --detail N0202]
+note[N0110] gaps between parts: `front` touches `back` over x -74.9..74.9, y 169.5, z 0..150; `front` to `can1` 0.51 mm at the closest, near (-45.7, 36.1, … [more: --detail N0110]
+note[N0604] print: `front` lies on its -y side (`print: -y`): 149.8 x 150 x 169.5 mm, 4222.8 mm² on the bed; needs support under 2 faces (56.5 mm²): … [more: --detail N0604]
+note[N0604] print: `back` lies on its +y side (`print: +y`): 149.8 x 150 x 169.5 mm, 12762.7 mm² on the bed; needs support under 2 faces (66 mm²): … [more: --detail N0604]
+note[N0602] material: `front` PETG 262.1 g solid, about 262.1 g printed, 85.81 m of filament; `back` PETG 266.7 g solid, about 266.7 g printed, 87.3 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `front`; plate 2: `back`); export writes one 3MF per plate
+note[N0600] structural: `front` case main, FEA: 44,127 quadratic tets, 1478 ms: deflection 1.23 mm at (0, 151, 103.4) toward (0, -0.067, -0.998); stress 6.09 … [more: --detail N0600]
+note[N0600] structural: `back` case main, FEA: 48,991 quadratic tets, 1797 ms: deflection 1.18 mm at (0, 169.5, 103.1) toward -z tilted 4.5° toward -y; stress … [more: --detail N0600]
+note[N0600] structural: `front` case bump, FEA: 45,742 quadratic tets, 1214 ms: deflection 0.0884 mm at (-0.1, 0, 27) toward +y tilted 4.6° toward +z; stress … [more: --detail N0600]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 4 supports; the loads add up to 70 N toward -z
+    force 45 N over front.upper.side(3) (14,013.2 mm², 1 face) toward -z on `front`
+    force 25 N over back.upper.side(3) (7,833.3 mm², 1 face) toward -z on `back`
+    fixed front.wall_l.side(1) on `front` (1,495.6 mm², 1 face, facing -z), with the ends of `stop`, `wall_r`, `ear_r`, `ear_l` level with it: they are held there too
+    fixed front.wall_r.side(1) on `front` (406.8 mm², 1 face, facing -z)
+    fixed back.wall_l.side(1) on `back` (1,495.6 mm², 1 face, facing -z), with the ends of `rear`, `wall_r`, `ear_r`, `ear_l` level with it: they are held there too
+    fixed back.wall_r.side(1) on `back` (406.8 mm², 1 face, facing -z)
+  case bump: 1 load, 4 supports; the loads add up to 30 N toward +y
+    force 30 N over front.stop.side(-y) (3,342.6 mm², 1 face) toward +y on `front`
+    fixed front.wall_l.side(1) on `front` (1,495.6 mm², 1 face, facing -z), with the ends of `stop`, `wall_r`, `ear_r`, `ear_l` level with it: they are held there too
+    fixed front.wall_r.side(1) on `front` (406.8 mm², 1 face, facing -z)
+    fixed back.wall_l.side(1) on `back` (1,495.6 mm², 1 face, facing -z), with the ends of `rear`, `wall_r`, `ear_r`, `ear_l` level with it: they are held there too
+    fixed back.wall_r.side(1) on `back` (406.8 mm², 1 face, facing -z)
+
+problems
+error[E0341] front.scoop: the corner radii at points 3 and 4 do not fit on the 4 mm segment between them
+  --> design.weave:51:16
+   |  scoop  = cut polygon([-1, low0 + lip + 2], [0, low0 + lip + 2], [36, low0 + lip + 34, r: 8], [36, low0 + lip + 38, r: 8], [0, up0 - t - 6], [-1, up0 - t - 6], h: w + 2) along +x at {x: -w/2 - 1, y: 0, z: 0}
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / 2)` keeps a radius in step with a side a param sets
+error[E0580] `nut:` says which nut is on the screw
+  --> design.weave:89:42
+   |  hardware M4x16 socket x4 at front.screws nut "joins the halves"
+   |                                           ^^^
+   = fix: a loose one on the far side is `nut: hex` or `nut: lock` (`washer: both` with washers); one that sits in a pocket is named by its trap, `nut: base.traps`
+warning[W0753] back: `back` lying on its +y side has round holes lying level that are too big to bridge: `vee.round(2)` a d16 hole lying level: its top arc sags past 10 mm, 37.7 mm² at [x -5.7..5.7, y 208.6..211, z 97.2..100.4]; `low_w.round(1)` a d12 hole lying level: its top arc sags past 10 mm, 28.3 mm² at [x -4.2..4.2, y 188..189.7, z 15.1..18.3]
+  --> design.weave:60:6
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0730] front.screws: the M4x16 socket at `front.screws` goes right through `front`, `back` and out the far side with no nut there: the design has nothing for it to hold with, so no check counts it
+  --> design.weave:89:1
+   = fix: give it its nut on this line: `hardware M4x16 socket x4 at front.screws nut: lock "joins the halves"` (not tried in time, so build it to check) (`nut: hex` or `nut: lock` is a loose one on the far side, `washer: both` adds washers; a nut on a `hardware` line of its own without `at` is only counted, not put anywhere)
+   = may only come from `front.scoop` failing: fix that first, then look at this again
+warning[W0641] `front.wall_l.side(1)` holds more than it names: that face is level with `ear_l`, `ear_r`, `stop`, `wall_r` and one with it, so 73% of what is held is not `wall_l`, and nothing there can bend (`front.wall_l.side(1)` faces -z)
+  --> design.weave:92:7
+   = fix: hold only its own stretch, `fixed front.wall_l.side(1) within x -61.9..-59.5, y 0..169.5`, or a face that is not level with the rest
+   = may only come from `front.scoop` failing: fix that first, then look at this again
+warning[W0641] `back.wall_l.side(1)` holds more than it names: that face is level with `ear_l`, `ear_r`, `rear`, `wall_r` and one with it, so 73% of what is held is not `wall_l`, and nothing there can bend (`back.wall_l.side(1)` faces -z)
+  --> design.weave:93:7
+   = fix: hold only its own stretch, `fixed back.wall_l.side(1) within x -61.9..-59.5, y 169.5..339`, or a face that is not level with the rest
+summarised: the full digest is 17439 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 4 warnings; 3 of 10 checks FAILED; first error[E0341] front.scoop; fix: make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / …; all of them, with fixes, under `problems` above
+6:# What the build can simulate
+15:says which tier gave it (closed form, reduced model, voxel solve, rigid-body run), what it
+17:geometry and inputs and kept within a ~2 s budget; runs with momentum happen only for the
+147:                                               `dynamic: true` forces the run with momentum
+202:# A case for a powered board, with a fan

@@ -127,6 +127,25 @@ pub fn neutral(m: &Material, r: f64, t: f64) -> f64 {
     })
 }
 
+/// Why a part has no flat pattern, and where, when it laps over itself.
+#[derive(Debug)]
+pub struct Stop {
+    pub why: String,
+    pub laps: Vec<Vec3>,
+}
+
+impl From<String> for Stop {
+    fn from(why: String) -> Stop {
+        Stop { why, laps: Vec::new() }
+    }
+}
+
+impl From<&str> for Stop {
+    fn from(why: &str) -> Stop {
+        why.to_string().into()
+    }
+}
+
 const CLOSED: &str = "it closes on itself: leave a gap where it is to be joined";
 
 /// How points of a face go to the flat.
@@ -164,13 +183,13 @@ impl Way {
 }
 
 /// The part laid flat, or why it cannot be.
-pub fn bent(s: &Shape, m: &Material, threads: &[(Vec3, Vec3, String)]) -> Result<Flat, String> {
+pub fn bent(s: &Shape, m: &Material, threads: &[(Vec3, Vec3, String)]) -> Result<Flat, Stop> {
     let (t, share) = flat::sheet(s).ok_or("it has no thickness")?;
     if share < 0.4 {
         return Err("it is not sheet: no one thickness runs through it".into());
     }
     if let Some(c) = flat::folds(s, t).first() {
-        return Err(format!("the fold between {} is sharp: round it, {} mm inside and {} mm outside, and its length is known", super::cutter::names(s, c.faces.into_iter()), mm(t), mm(2.0 * t)));
+        return Err(format!("the fold between {} is sharp: round it, {} mm inside and {} mm outside, and its length is known", super::cutter::names(s, c.faces.into_iter()), mm(t), mm(2.0 * t)).into());
     }
     let planes: Vec<(FaceId, Vec3, Vec3, f64)> = (0..s.b.faces.len())
         .map(|i| FaceId(i as u32))
@@ -195,7 +214,7 @@ pub fn bent(s: &Shape, m: &Material, threads: &[(Vec3, Vec3, String)]) -> Result
         let axis = if r.axis.cross(ahead).dot(s.normal(r.face, p)) < 0.0 { -r.axis } else { r.axis };
         let inside = if r.hollow { r.r } else { r.r - t };
         if inside < 0.0 {
-            return Err(rounded(s, r.face));
+            return Err(rounded(s, r.face).into());
         }
         let k = neutral(m, inside, t);
         let way = Way::Round { c: r.mid, axis, o: p, ahead, at: v2(0.0, 0.0), a2: v2(1.0, 0.0), ahead2: v2(0.0, 1.0), keeps: inside + k * t };
@@ -219,8 +238,8 @@ pub fn bent(s: &Shape, m: &Material, threads: &[(Vec3, Vec3, String)]) -> Result
 }
 
 /// Flat stock cut straight through, `t` thick along `a`.
-pub fn cut(s: &Shape, a: Vec3, t: f64, threads: &[(Vec3, Vec3, String)]) -> Result<Flat, String> {
-    let side = |n: Vec3| -> Result<Flat, String> {
+pub fn cut(s: &Shape, a: Vec3, t: f64, threads: &[(Vec3, Vec3, String)]) -> Result<Flat, Stop> {
+    let side = |n: Vec3| -> Result<Flat, Stop> {
         let far = s.spots.iter().map(|x| x.p.dot(n)).fold(f64::NEG_INFINITY, f64::max);
         let o = n * far;
         let f = Frame::from_normal(o, n);
@@ -406,7 +425,7 @@ struct Piece {
 }
 
 /// The edges of the skin in the flat, joined up.
-fn lay(s: &Shape, t: f64, skin: Skin, threads: &[(Vec3, Vec3, String)]) -> Result<Flat, String> {
+fn lay(s: &Shape, t: f64, skin: Skin, threads: &[(Vec3, Vec3, String)]) -> Result<Flat, Stop> {
     let mut after: Vec<String> = Vec::new();
     let mut whole: Vec<Cut> = Vec::new();
     let mut open: Vec<Piece> = Vec::new();
@@ -469,14 +488,35 @@ fn lay(s: &Shape, t: f64, skin: Skin, threads: &[(Vec3, Vec3, String)]) -> Resul
     whole.iter_mut().for_each(|c| c.moved(r));
     let folds = strokes(skin.folds.into_iter().map(|f| Fold { from: f.from + r, to: f.to + r, ..f }).collect(), &whole, t);
     let flat = Flat { t, size, cuts: whole, folds, after };
-    if laps(&flat) {
-        return Err("it laps over itself laid flat: make it of two parts, or shorten a leg".into());
+    if let Some(p) = laps(&flat) {
+        // The faces that come together there, and where that is on the part.
+        let p = p - r;
+        let mut near: Vec<(f64, Vec3, String)> = skin.ways.iter().filter_map(|(f, w)| {
+            let on = coedges(s, *f).into_iter().flat_map(|(_, e)| { let e = &s.b.edges[e.ix()]; (0..=64).map(|k| e.curve.eval(e.t0 + (e.t1 - e.t0) * k as f64 / 64.0)) });
+            let q = on.min_by(|a, b| w.to(*a).distance(p).total_cmp(&w.to(*b).distance(p)))?;
+            Some((w.to(q).distance(p), q, s.label(*f)))
+        }).collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (one, other) = (near.first().cloned(), near.iter().find(|n| n.1.distance(near[0].1) > t).cloned());
+        let at = |n: &(f64, Vec3, String)| format!("`{}` at ({}, {}, {})", n.2, mm(n.1.x), mm(n.1.y), mm(n.1.z));
+        let laps: Vec<Vec3> = one.iter().chain(&other).map(|n| n.1).collect();
+        let what = match (&one, &other) {
+            (Some(a), Some(b)) => format!(": {} and {} would be cut from the same place", at(a), at(b)),
+            _ => String::new(),
+        };
+        return Err(Stop { why: format!("it laps over itself laid flat{what}: cut one of them back or shorten its leg, or make it of two parts"), laps });
     }
     // All of the part has to be in it: its area times the thickness is the part's volume, but for
     // the recesses and a bend's middle layer being longer than the one that keeps its length.
     let area = flat.cuts[0].area().abs() - flat.cuts[1..].iter().map(|c| c.area().abs()).sum::<f64>();
     let more: f64 = flat.folds.iter().map(|f| f.angle.to_radians() * (0.5 - f.k) * t * f.from.distance(f.to)).sum();
     let volume = ploceus_kernel::mass_props(s.b).volume;
+    // (More of the part than of the pattern: an ear put on across a bend, say, that no whole bend
+    // leads to.)
+    let missing = volume / t - (area + more);
+    if missing * t > 0.006 * volume + 0.05 * t * t * t {
+        return Err(format!("{} mm² of it does not follow from the rest over a whole bend, so it would be missing from the pattern: keep what is added to the sheet clear of its bends", mm(missing.round())).into());
+    }
     if ((area + more) * t - volume).abs() > 0.03 * volume + 0.02 * t * t * t && flat.after.is_empty() {
         return Err("not all of it lies on one sheet".into());
     }
@@ -633,7 +673,8 @@ fn tidy(mut p: Vec<(Vec2, f64)>) -> Cut {
 }
 
 /// Whether any two of its lines cross.
-fn laps(f: &Flat) -> bool {
+/// Where its lines cross, if they do.
+fn laps(f: &Flat) -> Option<Vec2> {
     let segs: Vec<(usize, usize, usize, Vec2, Vec2)> = f.cuts.iter().enumerate().flat_map(|(k, c)| {
         let p = c.points(0.1);
         let n = p.len();
@@ -656,9 +697,9 @@ fn laps(f: &Flat) -> bool {
             let (x, y, z, w) = (side(p, q, u), side(p, q, v), side(u, v, p), side(u, v, q));
             // (Touching, as at a slit's end, is not crossing.)
             if x * y < 0.0 && z * w < 0.0 && x.abs().min(y.abs()) > 1e-3 && z.abs().min(w.abs()) > 1e-3 {
-                return true;
+                return Some(p + (q - p) * (z / (z - w)));
             }
         }
     }
-    false
+    None
 }

@@ -1,0 +1,28 @@
+== spout_drop=55 ear_drop=9
+  head   revolve(polygon(…, …, …, …, …, …, …, …, …))                    FAILED (see problems)
+error[E0341] portafilter.head: the outline crosses itself: the segment from point 2 meets the one from point 7
+warning[W0570] tamper: `tamper` runs into `portafilter` from 0 mm to 2.63 mm, free again after (120.19 mm³ at most): `tamper.base` against `portafilter.neck` within [x -7.14..7.14, y -29.25..-25, z 66..69]; not a snap: they are in contact from the start of its range (0 mm), so there is no free side before a catch
+end: 1 error, 1 warning; 12 checks pass; first error[E0341] portafilter.head; fix: for these values one side runs across another: move the points so the outline goes round once without crossing (work each point out from the params in order rou…; all of them, with fixes, under `problems` above
+== spout_drop=80 ear_drop=18
+end: 0 errors, 0 warnings; 12 checks pass
+== rim_d=66
+warning[W0520] parts `funnel` and `portafilter` overlap: 212.058 mm³ of both, within x -34..34, y -34..34, z 76..78
+warning[W0570] funnel: `funnel` runs into `portafilter` from 0 mm to 1.88 mm, free again after (212.06 mm³ at most): `funnel.body` against `portafilter.head` within [x -33.9..34, y -33.98..33.98, z 76..78]; not a snap: they are in contact from the start of its range (0 mm), so there is no free side before a catch
+end: 0 errors, 2 warnings; 12 checks pass; first warning[W0520] funnel; fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeez…; all of them, with fixes, under `problems` above
+== rim_d=74
+end: 0 errors, 0 warnings; 12 checks pass
+== ear_span=78 body_d=66
+end: 0 errors, 0 warnings; 12 checks pass
+== ear_span=90 body_d=70
+  brow    fillet                                 FAILED (see problems)
+  head   revolve(polygon(…, …, …, …, …, …, …, …, …))                    FAILED (see problems)
+error[E0520] stand.brow: a fillet of 1.5 mm does not fit on the edge between foot.top and foot.side(+y): it would reach past the edge of foot.top near (4.00, 55.50, 5.00)
+error[E0341] portafilter.head: points 4 and 5 are the same
+end: 2 errors, 0 warnings; 12 checks pass; first error[E0520] stand.brow; fix: use a smaller fillet; all of them, with fixes, under `problems` above
+== neck_d=30
+warning[W0520] parts `funnel` and `portafilter` overlap: 17.389 mm³ of both, within x -5.385..5.385, y -37.9..-35.089, z 76..77
+warning[W0570] funnel: `funnel` runs into `portafilter` from 0 mm to 0.75 mm, free again after (17.39 mm³ at most): `funnel.body` against `portafilter` within [x -5.39..5.39, y -37.9..-35.09, z 76..77]; not a snap: they are in contact from the start of its range (0 mm), so there is no free side before a catch
+warning[W0570] tamper: `tamper` runs into `portafilter` from 0 mm to 4.88 mm, free again after (293.88 mm³ at most): `tamper.base` against `portafilter.neck`, `portafilter.head` within [x -11.18..11.18, y -29.24..-25, z 72..77]; not a snap: they are in contact from the start of its range (0 mm), so there is no free side before a catch
+end: 0 errors, 3 warnings; 12 checks pass; first warning[W0520] funnel; fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeez…; all of them, with fixes, under `problems` above
+== neck_d=14 body_d=62
+end: 0 errors, 0 warnings; 12 checks pass

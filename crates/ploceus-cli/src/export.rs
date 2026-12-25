@@ -24,27 +24,36 @@ const GRAY: [f64; 3] = [0.60, 0.63, 0.67];
 /// The mesh the printer gets: finer than the display mesh.
 pub const PRINT_MESH: MeshParams = MeshParams { chord_tol: 0.005, max_angle: 0.1 };
 
-/// `mesh` (in the model's coordinates) turned by `rot` and moved so its lowest point is on
-/// the bed and its footprint starts at (`x`, `y`).
-pub fn placed(mesh: &Mesh, rot: Rot, x: f64, y: f64) -> Mesh {
-    let mut out = mesh.clone();
-    for p in &mut out.positions {
+/// The meshes (in the model's coordinates) turned by `rot` and moved as one thing, so that their
+/// lowest point is on the bed and their footprint starts at (`x`, `y`).
+fn as_one(meshes: &[Mesh], rot: Rot, x: f64, y: f64) -> Vec<Mesh> {
+    let mut out = meshes.to_vec();
+    for p in out.iter_mut().flat_map(|m| &mut m.positions) {
         *p = rot.apply(*p);
     }
-    let lo = out.positions.iter().fold(v3(f64::MAX, f64::MAX, f64::MAX), |a, p| v3(a.x.min(p.x), a.y.min(p.y), a.z.min(p.z)));
+    let lo = out.iter().flat_map(|m| &m.positions).fold(v3(f64::MAX, f64::MAX, f64::MAX), |a, p| v3(a.x.min(p.x), a.y.min(p.y), a.z.min(p.z)));
     let shift = v3(x, y, 0.0) - lo;
-    for p in &mut out.positions {
+    for p in out.iter_mut().flat_map(|m| &mut m.positions) {
         *p = *p + shift;
     }
     out
 }
 
-/// A part's mesh alone in its print pose, its footprint centred on the origin (for STL).
+/// A part's mesh alone in its print pose, its footprint centred on the origin (for STL). One that
+/// prints together with others is where it stands to them, all of them centred as one.
 pub fn alone(model: &Model, part: &PartModel, mesh: &Mesh) -> Mesh {
     let Some(pp) = model.prints.iter().find(|x| x.part == part.name) else { return mesh.clone() };
-    let m = placed(mesh, pp.rot(), 0.0, 0.0);
-    let hi = m.positions.iter().fold(Vec3::ZERO, |a, p| v3(a.x.max(p.x), a.y.max(p.y), a.z.max(p.z)));
-    placed(&m, Rot::IDENTITY, -hi.x / 2.0, -hi.y / 2.0)
+    let mut all = vec![mesh.clone()];
+    all.extend(with(model, pp).filter_map(|p| Some(tessellate_clean(p.body.as_ref()?, &MeshParams::default()))));
+    let all = as_one(&all, pp.rot(), 0.0, 0.0);
+    let hi = all.iter().flat_map(|m| &m.positions).fold(Vec3::ZERO, |a, p| v3(a.x.max(p.x), a.y.max(p.y), a.z.max(p.z)));
+    as_one(&all, Rot::IDENTITY, -hi.x / 2.0, -hi.y / 2.0).remove(0)
+}
+
+/// The other parts one prints together with, already assembled.
+pub fn with<'a>(model: &'a Model, pp: &'a PartPrint) -> impl Iterator<Item = &'a PartModel> {
+    let others = model.prints.iter().filter(|x| pp.together.is_some() && x.together == pp.together && x.part != pp.part);
+    others.filter_map(|x| model.parts.iter().find(|p| p.name == x.part))
 }
 
 /// One part on a plate, ready to write.
@@ -60,22 +69,26 @@ pub struct OnPlate {
 pub fn plates(model: &Model, parts: &[(usize, Mesh)]) -> Vec<OnPlate> {
     let pps: Vec<Option<&PartPrint>> = parts.iter().map(|(i, _)| model.prints.iter().find(|x| x.part == model.parts[*i].name)).collect();
     // Footprints in pose, from the export mesh itself.
-    let posed: Vec<Mesh> = parts.iter().zip(&pps).map(|((_, m), pp)| placed(m, pp.map_or(Rot::IDENTITY, |p| p.rot()), 0.0, 0.0)).collect();
-    let outlines: Vec<_> = posed.iter().map(|m| layout::outline(m.positions.iter().map(|p| [p.x, p.y]))).collect();
+    // (Those that print together as one: apart, they could never be put together.)
+    let sets = ploceus_eval::printing::sets(&pps);
+    let posed: Vec<Vec<Mesh>> = sets.iter().map(|set| as_one(&set.iter().map(|&k| parts[k].1.clone()).collect::<Vec<_>>(), pps[set[0]].map_or(Rot::IDENTITY, |p| p.rot()), 0.0, 0.0)).collect();
+    let outlines: Vec<_> = posed.iter().map(|m| layout::outline(m.iter().flat_map(|m| &m.positions).map(|p| [p.x, p.y]))).collect();
     let spots = layout::pack(&outlines, [model.printer.bed[0], model.printer.bed[1]]);
     let mut out = Vec::new();
-    for (k, s) in spots.iter().enumerate() {
-        let (i, _) = &parts[k];
-        let p = &model.parts[*i];
-        out.push(OnPlate {
-            plate: s.plate,
-            name: p.name.clone(),
-            mesh: placed(&posed[k], Rot::IDENTITY.spun(s.turn), s.x, s.y),
-            colour: p.color.as_deref().and_then(hex).unwrap_or(DEFAULT),
-            material: pps[k].map_or_else(|| ploceus_eval::printing::material_of(p, &model.printer), |pp| pp.material.clone()),
-        });
+    for s in &spots {
+        for (&k, mesh) in sets[s.item].iter().zip(as_one(&posed[s.item], Rot::IDENTITY.spun(s.turn), s.x, s.y)) {
+            let p = &model.parts[parts[k].0];
+            out.push((k, OnPlate {
+                plate: s.plate,
+                name: p.name.clone(),
+                mesh,
+                colour: p.color.as_deref().and_then(hex).unwrap_or(DEFAULT),
+                material: pps[k].map_or_else(|| ploceus_eval::printing::material_of(p, &model.printer), |pp| pp.material.clone()),
+            }));
+        }
     }
-    out
+    out.sort_by_key(|x| x.0);
+    out.into_iter().map(|x| x.1).collect()
 }
 
 /// A DXF in `dir` for each part out of sheet, laid flat; Ok(true) when one could not be.

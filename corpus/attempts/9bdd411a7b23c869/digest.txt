@@ -1,0 +1,16 @@
+built in 2 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0108 weighs, E0106 joist2 (each with its fix under `problems` at the end)
+
+problems
+error[E0108] `weighs` takes a weight written out as a number, not a param or a sum
+  --> design.weave:40:31
+   |  part machine reference weighs machine_kg kg color "#e9ecef" {
+   |                                ^^^^^^^^^^
+   = fix: `part machine reference weighs 9 kg {` (g, kg, lb or oz)
+error[E0106] `joist2` is not a clause
+  --> design.weave:190:19
+   |  for i in 1..2 { joist[i] with carrier; nut[i] with carrier; guide[i] with carrier; bush_up[i] with carrier; bush_low[i] with carrier; ring[i] with carrier }
+   |                  ^^^^^^^^
+   = fix: did you mean `joint` (tried: it builds)?
+end: 2 errors, 0 warnings; first error[E0108] weighs; fix: `part machine reference weighs 9 kg {` (g, kg, lb or oz); all of them, with fixes, under `problems` above

@@ -1,0 +1,112 @@
+dryer_insert: drop-in lid insert for a filament dryer: 60 mm fan, 24 V 50 W PTC heater, outlets to both spools
+built in 2345 ms, 11 parts, 1 error, 0 warnings; 14 checks pass
+problems: E0514 shroud.fan_s (each with its fix under `problems` at the end)
+
+
+
+
+
+
+
+
+  body  box 20x4x7.5 at …          +600 mm³  [x -10..10, y 21..25, z 144..151.5]
+
+  fan_s  hole d4.5 (M4 clearance)                      FAILED (see problems)
+
+
+
+checks
+  pass  temperature(shroud) <= 65 degC  (temperature is 64.1 °C at (-30.6, -3.6, 171.5) (mean 52.3 °C) with `heat 50 W in heater`, in a 48.5 °C room [tier: steady conduction on 45963 cells of 7.73 mm (cached by geometry and heat); still air and radiation take 7.6 W/m²K off its surfaces; 2.3 W pass … [more: --detail all]
+  pass  temperature(nozzle) <= 65 degC  (temperature is 60.1 °C at (43.5, 3.6, 118.5) (mean 51.3 °C) with `heat 50 W in heater`, in a 48.5 °C room [tier: steady conduction on 45963 cells of 7.73 mm (cached by geometry and heat); still air and radiation take 7.6 W/m²K off its surfaces; 2.3 W pass … [more: --detail all]
+  pass  temperature(cap) <= 65 degC  (temperature is 49.6 °C at (-24, -18.6, 201.7) (mean 49 °C) with `heat 50 W in heater`, in a 48.5 °C room [tier: steady conduction on 45963 cells of 7.73 mm (cached by geometry and heat); still air and radiation take 7.6 W/m²K off its surfaces; 2.3 W pass from … [more: --detail all]
+  pass  keeps_shape(shroud)  (`shroud` (PETG, unloaded) at 64 °C with its own heat, in a 48.5 °C room: PASS, 16 °C below its glass transition (80 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 45963 cells of 7.73 mm (cached by geometry and heat); still air and … [more: --detail all]
+  pass  keeps_shape(nozzle)  (`nozzle` (PETG, unloaded) at 60 °C with its own heat, in a 48.5 °C room: PASS, 20 °C below its glass transition (80 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 45963 cells of 7.73 mm (cached by geometry and heat); still air and … [more: --detail all]
+  pass  heat_safety(cap) >= 2  (heat_safety is 3.25 at (65.3, 63.7, 226.5), warmed by `heat 50 W in heater`, up to 49.6 °C and loaded: stressed to 9.12 MPa there, where at 48.8 °C it still takes 29.6 MPa [grown from 23 °C, held faces fixed; softer and weaker while warm, as its heat-deflection … [more: --detail all]
+  pass  single_solid(shroud)  [C0101]
+  pass  single_solid(nozzle)  [C0101]
+  pass  single_solid(cap)  [C0101]
+  pass  min_wall(shroud) >= 1.6  (min_wall(shroud) is 3 mm, between `body.side(-y)` and `room.side(-y)` near (13.5, -43.5, 139.5))  [C0201]
+  pass  min_wall(nozzle) >= 1.6  (min_wall(nozzle) is 2.3 mm, between `ears.side[3]` and `heads.side[3]` near (48.7, 49.4, 104.7))  [C0201]
+  pass  temperature(sleeve) <= 110 degC  (temperature is 101.4 °C at (-30.6, 0, 147.8) (mean 84.7 °C) with `heat 50 W in heater`, in a 48.5 °C room [tier: steady conduction on 45963 cells of 7.73 mm (cached by geometry and heat); still air and radiation take 7.6 W/m²K off its surfaces; 2.3 W pass … [more: --detail all]
+  pass  gap(heater, shroud) >= 8  (gap(heater, shroud) is 10 mm at the closest, near (30, -20, 165), between `heater.core` and `shroud.room`)  [C0202]
+  pass  gap(nozzle, spool1) >= 20  (gap(nozzle, spool1) is 23.512 mm at the closest, near (-63.2, 45.6, 70), between `nozzle.body` and `spool1.reel`)  [C0202]
+note[N0200] screws: M3 through `nozzle.screws` x4 go into nothing in the design (as screws into a wall should); `bin` sits over 4 of 4 (69.95 mm out), so drive them before it goes on
+note[N0102] stands on `bin` (z 70) on: `nozzle.body` within x -51.5..51.5, y -51.5..51.5; `nozzle.ears` (4 copies) within x -51.5..51.5, y -51.5..51.5; … [more: --detail N0102]
+note[N0303] drops: `cutoff`, let go where it is modelled, does not stay: it moves 21.2 mm and comes to rest on `sleeve.tube_o`, `sleeve.flange` with its centre … [more: --detail N0303]
+note[N0201] hardware: 4x M3x20 pan at `nozzle.screws`: 20 mm long from under the head; bites into nothing in the design
+note[N0201] hardware: 4x M4x16 pan at `cap.screws`: 16 mm long from its seat, 0.5 mm down; held by a lock nut against `lid`, 6.6 mm from the head's seat, 4.5 mm of the bolt past it
+note[N0202] bill of materials: make sleeve (91.1 g Stainless 304, 11.4 cm³), shroud (103.6 g PETG, 81.6 cm³), nozzle (118.2 g PETG, 93.1 cm³), cap (111.7 g … [more: --detail N0202]
+note[N0110] gaps between parts: `bin` to `sleeve` 71.5 mm at the closest, near (23.2, -79.3, 122.8); `bin` to `shroud` 63.5 mm at the closest, near (46, 83.2, … [more: --detail N0110]
+note[N0604] print: `shroud` lies on its +z side (`print: +z`): 103 x 103 x 50.2 mm, 5785.4 mm² on the bed; needs no support
+note[N0604] print: `nozzle` lies on its -z side as modelled: 103 x 103 x 52 mm, 3193.6 mm² on the bed; needs no support; bridges `under.side(3)` 4.2 mm, … [more: --detail N0604]
+note[N0604] print: `cap` lies on its +z side (`print: +z`): 140 x 140 x 29 mm, 18805.1 mm² on the bed; needs no support; the load path from `cap.screws` to … [more: --detail N0604]
+note[N0602] material: `shroud` PETG 103.6 g solid, about 103.6 g printed, 33.91 m of filament; `nozzle` PETG 118.2 g solid, about 118.2 g printed, 38.7 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `cap`; plate 2: `shroud`, `nozzle`); export writes one 3MF per plate
+note[N0760] making: `sleeve`, machined, of Stainless 304: held 2 ways up, cut from +z, -z; a cutter reaches every face, walls 0.8 mm or more; to look at: 8 … [more: --detail N0760]
+note[N0600] structural: `cap` case main: not a clean beam, plate or pressure vessel (it is held by `cap.screws`, round or many-sided faces (holes, pins, a … [more: --detail N0600]
+note[N0705] simulations: 7 checks simulated after the build (7 pass, 0 fail); each says which tier answered it
+note[N0700] heat: 50 W, in a 48.5 °C room; hottest 115.9 °C in `heater` at (-2, -18.6, 147.8) (`bin` up to 49.1 °C, `lid` up to 49.1 °C, `spool1` up to 50 °C, … [more: --detail N0700]
+note[N0700] heat: note: `bin` (~3.0 mm), `fan` (~4.0 mm), `heater` (~1.8 mm), `sleeve` (~0.8 mm), `cutoff` (~2.3 mm), `shroud` (~3.2 mm), `nozzle` (~3.0 mm), … [more: --detail N0700]
+note[N0700] heat: note: `fan`, `sleeve`, `shroud`, `nozzle`, `cap` have walls thinner than a 7.73 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+note[N0701] airflow: `sleeve` encloses 462 ml of air with 50 W in it, its air 55 °C (6.5 K over the room), 24.84 m³/h through it: 0.72 W leaves through the … [more: --detail N0701]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 40 N toward -z
+    force 40 N over cap.legs.bottom (418.2 mm², 1 face) toward -z on `cap`
+    fixed cap.screws on `cap` (181 mm², 1 face, facing several ways)
+
+problems
+error[E0514] shroud.fan_s: `room` has no face `top`
+  --> design.weave:63:37
+   |  fan_s = cut hole(M4 clearance) on room.top at fan_pts through
+   |                                    ^^^^^^^^
+   = fix: its faces are: side(-y) (faces +y), side(+x) (faces -x), side(+y) (faces -y), side(-x) (faces +x), opening (faces -z)
+summarised: the full digest is 15869 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 0 warnings; 14 checks pass; first error[E0514] shroud.fan_s; fix: its faces are: side(-y) (faces +y), side(+x) (faces -x), side(+y) (faces -y), side(-x) (faces +x), opening (faces -z); all of them, with fixes, under `problems` above
+== PTC 110 fan dead
+built in 1881 ms, 11 parts, 2 errors, 0 warnings; 14 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  pass  temperature(shroud) <= 65 degC  (temperature is 48.5 °C (nothing heats it: no `heat` line, so it sits at the room's 48.5 °C; add `heat 2 W in board` for what gets warm))  [C0400]
+  pass  temperature(nozzle) <= 65 degC  (temperature is 48.5 °C (nothing heats it: no `heat` line, so it sits at the room's 48.5 °C; add `heat 2 W in board` for what gets warm))  [C0400]
+  pass  temperature(cap) <= 65 degC  (temperature is 48.5 °C (nothing heats it: no `heat` line, so it sits at the room's 48.5 °C; add `heat 2 W in board` for what gets warm))  [C0400]
+  pass  keeps_shape(shroud)  (`shroud` (PETG, unloaded) at 48 °C in a 48.5 °C room: PASS, 32 °C below its glass transition (80 °C) [tier: reduced (heat-deflection table)])  [C0401]
+  pass  keeps_shape(nozzle)  (`nozzle` (PETG, unloaded) at 48 °C in a 48.5 °C room: PASS, 32 °C below its glass transition (80 °C) [tier: reduced (heat-deflection table)])  [C0401]
+  pass  temperature(sleeve) <= 110 degC  (temperature is 48.5 °C (nothing heats it: no `heat` line, so it sits at the room's 48.5 °C; add `heat 2 W in board` for what gets warm))  [C0400]
+error[E0514] shroud.fan_s: `room` has no face `top`
+error[E0670] name faces (`board.chip.top`) or a point `{x: 0, y: 0, z: 40}`, got a list
+end: 2 errors, 0 warnings; 14 checks pass; first error[E0514] shroud.fan_s; fix: its faces are: side(-y) (faces +y), side(+x) (faces -x), side(+y) (faces -y), side(-x) (faces +x), opening (faces -z); all of them, with fixes, under `problems` above
+== PTC 150 fan dead
+built in 625 ms, 11 parts, 2 errors, 0 warnings; 14 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  pass  temperature(shroud) <= 65 degC  (temperature is 48.5 °C (nothing heats it: no `heat` line, so it sits at the room's 48.5 °C; add `heat 2 W in board` for what gets warm))  [C0400]
+  pass  temperature(nozzle) <= 65 degC  (temperature is 48.5 °C (nothing heats it: no `heat` line, so it sits at the room's 48.5 °C; add `heat 2 W in board` for what gets warm))  [C0400]
+  pass  temperature(cap) <= 65 degC  (temperature is 48.5 °C (nothing heats it: no `heat` line, so it sits at the room's 48.5 °C; add `heat 2 W in board` for what gets warm))  [C0400]
+  pass  keeps_shape(shroud)  (`shroud` (PETG, unloaded) at 48 °C in a 48.5 °C room: PASS, 32 °C below its glass transition (80 °C) [tier: reduced (heat-deflection table)])  [C0401]
+  pass  keeps_shape(nozzle)  (`nozzle` (PETG, unloaded) at 48 °C in a 48.5 °C room: PASS, 32 °C below its glass transition (80 °C) [tier: reduced (heat-deflection table)])  [C0401]
+  pass  temperature(sleeve) <= 110 degC  (temperature is 48.5 °C (nothing heats it: no `heat` line, so it sits at the room's 48.5 °C; add `heat 2 W in board` for what gets warm))  [C0400]
+error[E0514] shroud.fan_s: `room` has no face `top`
+error[E0670] name faces (`board.chip.top`) or a point `{x: 0, y: 0, z: 40}`, got a list
+end: 2 errors, 0 warnings; 14 checks pass; first error[E0514] shroud.fan_s; fix: its faces are: side(-y) (faces +y), side(+x) (faces -x), side(+y) (faces -y), side(-x) (faces +x), opening (faces -z); all of them, with fixes, under `problems` above
+== PTC 200 fan dead
+built in 613 ms, 11 parts, 2 errors, 0 warnings; 14 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  pass  temperature(shroud) <= 65 degC  (temperature is 48.5 °C (nothing heats it: no `heat` line, so it sits at the room's 48.5 °C; add `heat 2 W in board` for what gets warm))  [C0400]
+  pass  temperature(nozzle) <= 65 degC  (temperature is 48.5 °C (nothing heats it: no `heat` line, so it sits at the room's 48.5 °C; add `heat 2 W in board` for what gets warm))  [C0400]
+  pass  temperature(cap) <= 65 degC  (temperature is 48.5 °C (nothing heats it: no `heat` line, so it sits at the room's 48.5 °C; add `heat 2 W in board` for what gets warm))  [C0400]
+  pass  keeps_shape(shroud)  (`shroud` (PETG, unloaded) at 48 °C in a 48.5 °C room: PASS, 32 °C below its glass transition (80 °C) [tier: reduced (heat-deflection table)])  [C0401]
+  pass  keeps_shape(nozzle)  (`nozzle` (PETG, unloaded) at 48 °C in a 48.5 °C room: PASS, 32 °C below its glass transition (80 °C) [tier: reduced (heat-deflection table)])  [C0401]
+  pass  temperature(sleeve) <= 110 degC  (temperature is 48.5 °C (nothing heats it: no `heat` line, so it sits at the room's 48.5 °C; add `heat 2 W in board` for what gets warm))  [C0400]
+error[E0514] shroud.fan_s: `room` has no face `top`
+error[E0670] name faces (`board.chip.top`) or a point `{x: 0, y: 0, z: 40}`, got a list
+end: 2 errors, 0 warnings; 14 checks pass; first error[E0514] shroud.fan_s; fix: its faces are: side(-y) (faces +y), side(+x) (faces -x), side(+y) (faces -y), side(-x) (faces +x), opening (faces -z); all of them, with fixes, under `problems` above
+dryer_insert: drop-in lid insert for a filament dryer: 60 mm fan, 24 V 50 W PTC heater, outlets to both spools
+built in 1141 ms, 11 parts, 1 error, 0 warnings; 14 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0514] shroud.fan_s: `room` has no face `top`
+  --> design.weave:63:37
+   |  fan_s = cut hole(M4 clearance) on room.top at fan_pts through
+   |                                    ^^^^^^^^
+   = fix: its faces are: side(-y) (faces +y), side(+x) (faces -x), side(+y) (faces -y), side(-x) (faces +x), opening (faces -z)
+wrote s.png (1 view, drawn on the CPU in 314 ms)
+wrote i.png (4 views, drawn on the CPU in 109 ms)

@@ -159,6 +159,7 @@ A face keeps its name when later features trim it or merge it with a flush neigh
 | E0907 | warning: `draft` on a shape that cannot take one yet (a revolve, sphere, hole, component, sweep; or placed `along`) | leave out the draft, or build the shape as a loft |
 | E0657, W0653 | a rib's draft so steep its sides meet before the tip (E0657), or leave the tip under the minimum wall (W0653) | the `draft` angle in the fix line, `draft auto`, or a thicker `t:` |
 | E0646 | a `datum`, `tolerance` or `finish` line that cannot be read or meant (a hole given a shaft's fit, a datum not there) | the line the fix gives; see `ploceus-drawings` |
+| W0774 | a bent sheet part laps over itself laid flat, so it cannot be cut from one sheet | cut back or shorten one of the two faces it names, or make it two parts |
 | W0773, W0646 | a tolerance or finish finer than the way the part is made holds; W0646 for a printed part | loosen it to what the fix gives; a printed hole takes `fit: slide` instead |
 | E09xx | warning: written correctly but not built yet | tell the user; the part is built without it |
 

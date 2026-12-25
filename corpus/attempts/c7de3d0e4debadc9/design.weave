@@ -1,0 +1,107 @@
+design can_rack "Two-level fridge rack: 10 lying 330 ml cans, load on top, take from the bottom front"
+
+// the can: standard 330 ml
+param can_d = 66.2 in 57..67 "can diameter"
+param can_l = 115.2 in 114..146 "can length"
+param slope = 4 in 3..6 "ramp angle, degrees"
+param play  = 3.8 in 2.5..6 "side play of a can in the lane, total"
+param wall  = 2.4 in 2..4 "side walls"
+param t     = 3 in 2.4..5 "ramps, stop and back"
+param lip   = 22 in 16..28 "front stop above the ramp"
+param step  = 0.4 in 0..0.8 "each ramp drops this much at the seam, so a can never has to climb"
+
+let s     = tan(slope)
+let r     = can_d/2
+let rz    = r/cos(slope)                       // can middle above a ramp, straight up
+let lane  = can_l + play
+let w     = lane + 2*wall
+let y1    = t + sqrt(r*r - (r - lip)*(r - lip)) + 0.3     // middle of the first can
+let pitch = (can_d + 0.1)*cos(slope)
+let back_y = ceil(y1 + 4*pitch + r + 3)        // inside of the back wall
+let total = back_y + t
+let seam  = total/2
+let edge  = back_y - can_d - 5                 // where the upper ramp ends
+let low0  = t + 2                              // lower ramp surface at the front
+let up_e  = low0 + s*edge + 2*rz + 4 + t       // upper ramp surface at its end
+let up0   = up_e + s*edge                      // and at the front
+let top_z = ceil(up0 + r + 1)
+let ear   = 13
+
+let ramp(ya, yb, za, zb) = polygon([ya, za - t], [yb, zb - t], [yb, zb], [ya, za], h: w - 1)
+let window(l, b) = polygon([-l/2, 0, r: 4], [-l/2 + b/2, -b/2, r: 4], [l/2 - b/2, -b/2, r: 4], [l/2, 0, r: 4], [l/2 - b/2, b/2, r: 4], [-l/2 + b/2, b/2, r: 4], h: 400)
+let ear_shape(q) = polygon([q*(w/2 - 1), seam], [q*(w/2 + ear), seam], [q*(w/2 + ear), seam - 6], [q*(w/2 - 1), seam - 20], h: 16)
+let ear_back(q)  = polygon([q*(w/2 - 1), seam], [q*(w/2 + ear), seam], [q*(w/2 + ear), seam + 6], [q*(w/2 - 1), seam + 20], h: 16)
+let bx = w/2 + 6.8
+let bolts_f = [for q in [-1, 1], z in [8, top_z - 8]: {x: q*bx, y: seam - 25, z: z}]
+let bolts_h = [for q in [-1, 1], z in [8, top_z - 8]: {x: q*bx, y: seam - 35, z: z}]
+let bolts_s = [for q in [-1, 1], z in [8, top_z - 8]: {x: q*bx, y: seam - 1, z: z}]
+let bolts_n = [for q in [-1, 1], z in [8, top_z - 8]: {x: q*bx, y: seam + 5, z: z}]
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+part front material PETG color "#dfe8ee" print: -y {
+  wall_l = polygon([0, 0], [seam, 0], [seam, top_z], [14, top_z], [0, top_z - 14], h: wall) along +x at {x: -w/2, y: 0, z: 0}
+  stop   = add box(x: w, y: t, z: low0 + lip) at {x: 0, y: t/2, z: 0}
+  lower  = add ramp(0, seam, low0 - step, low0 + s*seam - step) along +x at {x: -(w - 1)/2, y: 0, z: 0}
+  upper  = add ramp(0, seam, up0, up0 - s*seam) along +x at {x: -(w - 1)/2, y: 0, z: 0}
+  wall_r = add polygon([0, 0], [seam, 0], [seam, top_z], [14, top_z], [0, top_z - 14], h: wall) along +x at {x: w/2 - wall, y: 0, z: 0}
+  ear_r  = add ear_shape(1) at [{x: 0, y: 0, z: 0}, {x: 0, y: 0, z: top_z - 16}]
+  ear_l  = add ear_shape(-1) at [{x: 0, y: 0, z: 0}, {x: 0, y: 0, z: top_z - 16}]
+  // finger room at both ends of the first can
+  scoop  = cut polygon([-1, low0 + lip + 2], [0, low0 + lip + 2], [36, low0 + lip + 34, r: 8], [36, low0 + lip + 38, r: 8], [0, up0 - t - 6], [-1, up0 - t - 6], h: w + 2) along +x at {x: -w/2 - 1, y: 0, z: 0}
+  side_w = cut window(seam - 74, 40) along +x at {x: -200, y: (46 + seam - 14)/2 , z: low0 + 47}
+  low_w  = cut polygon([0, 14, r: 6], [30, 44, r: 6], [30, seam - 46, r: 6], [0, seam - 16, r: 6], [-30, seam - 46, r: 6], [-30, 44, r: 6], h: 40) at {x: 0, y: 0, z: -1}
+  up_w   = cut polygon([0, 20, r: 6], [30, 50, r: 6], [30, seam - 46, r: 6], [0, seam - 16, r: 6], [-30, seam - 46, r: 6], [-30, 50, r: 6], h: 100) at {x: 0, y: 0, z: 70}
+  drain  = cut cylinder(d: 5, h: 20) at [{x: -45, y: 7, z: -1}, {x: 45, y: 7, z: -1}]
+  screws = cut hole(M4 clearance) at bolts_f along +y through 30
+  heads  = cut cylinder(d: 9.5, h: 30) at bolts_h along +y
+}
+
+part back material PETG color "#dfe8ee" print: +y {
+  wall_l = polygon([seam, 0], [total, 0], [total, top_z - 14], [total - 14, top_z], [seam, top_z], h: wall) along +x at {x: -w/2, y: 0, z: 0}
+  rear   = add box(x: w, y: t, z: top_z - 14) at {x: 0, y: total - t/2, z: 0}
+  lower  = add ramp(seam, total, low0 + s*seam, low0 + s*total) along +x at {x: -(w - 1)/2, y: 0, z: 0}
+  upper  = add ramp(seam, edge, up0 - s*seam - step, up_e - step) along +x at {x: -(w - 1)/2, y: 0, z: 0}
+  wall_r = add polygon([seam, 0], [total, 0], [total, top_z - 14], [total - 14, top_z], [seam, top_z], h: wall) along +x at {x: w/2 - wall, y: 0, z: 0}
+  ear_r  = add ear_back(1) at [{x: 0, y: 0, z: 0}, {x: 0, y: 0, z: top_z - 16}]
+  ear_l  = add ear_back(-1) at [{x: 0, y: 0, z: 0}, {x: 0, y: 0, z: top_z - 16}]
+  // V end: prints without support, and leaves a tie across at the seam
+  vee    = cut polygon([-lane/2, edge], [0, edge - lane/2, r: 8], [lane/2, edge], [lane/2, edge + 2], [-lane/2, edge + 2], h: 30) at {x: 0, y: 0, z: up_e - 15}
+  side_w = cut window(total - seam - 40, 40) along +x at {x: -200, y: (seam + total)/2 - 2, z: low0 + s*edge + 40}
+  low_w  = cut polygon([0, seam + 16, r: 6], [30, seam + 46, r: 6], [30, total - 50, r: 6], [0, total - 20, r: 6], [-30, total - 50, r: 6], [-30, seam + 46, r: 6], h: 60) at {x: 0, y: 0, z: -1}
+  rear_w = cut rounded_box(60, 70, h: 20, r: 12) at {x: 0, y: total - 10, z: 85} along +y
+  screws = cut hole(M4 clearance) at bolts_s along +y through 30
+  nuts   = cut hex(af: 7.3, h: 30) at bolts_n along +y
+}
+
+// full rack: 5 on the lower ramp, 1 in the drop, 4 on the upper ramp
+let c5 = {y: y1 + 4*pitch, z: low0 + s*(y1 + 4*pitch) + rz}
+let y6 = back_y - r - 0.3
+let z6 = c5.z + sqrt(can_d*can_d - (y6 - c5.y)*(y6 - c5.y)) + 0.2
+let y7 = y6 - can_d - 0.1
+for i in 1..10 {
+  part can[i] reference weighs 0.36 kg color "#c8372d" {
+    body = cylinder(d: can_d, h: can_l) along +x at {x: -can_l/2, y: if i <= 5 then y1 + (i - 1)*pitch else if i == 6 then y6 else y7 - (i - 7)*pitch, z: if i <= 5 then low0 + s*(y1 + (i - 1)*pitch) + rz + 0.1 else if i == 6 then z6 else up0 - s*(y7 - (i - 7)*pitch) + rz + 0.1}
+    rim  = chamfer body.edges 5
+  }
+}
+
+hardware M4x16 socket x4 at front.screws nut "joins the halves"
+
+// four cans on the upper ramp and a hand pressing 30 N while loading
+fixed front.wall_l.side(1), front.wall_r.side(1)
+fixed back.wall_l.side(1), back.wall_r.side(1)
+load 45 N on front.upper.side(3) toward -z
+load 25 N on back.upper.side(3) toward -z
+loadcase bump { load 30 N on front.stop.side(-y) toward +y }
+
+check single_solid(front, back)
+check fits_bed(front, back, bed: size(220, 220, 250))
+check printable(front, back)
+check min_wall(front, back) >= 2
+check safety_factor(front) >= 3
+check safety_factor(back) >= 3
+check deflection(front) <= 1.5 mm
+check deflection(back) <= 1.5 mm
+check gap(can[4], back.upper) >= 2        // lower cans pass under the upper ramp
+check gap(can[1], front.upper) >= 25      // fingers over the first can

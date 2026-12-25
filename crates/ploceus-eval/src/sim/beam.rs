@@ -33,8 +33,9 @@ pub(crate) fn forces(pname: &str, case: &LoadCase) -> Result<Vec<PF>, String> {
             LoadKind::Force => match (&l.faces, l.spread) {
                 (Some(f), true) => {
                     let tot: f64 = f.areas.iter().sum();
-                    for (t, a) in f.triangles.iter().zip(&f.areas) {
-                        spread(t, l.direction * (l.magnitude * a / tot.max(1e-12)), &mut out);
+                    let shares = f.pushed(l.direction).unwrap_or_else(|| f.areas.iter().map(|a| l.direction * (a / tot.max(1e-12))).collect());
+                    for (t, k) in f.triangles.iter().zip(shares).filter(|x| x.1 != Vec3::ZERO) {
+                        spread(t, k * l.magnitude, &mut out);
                     }
                 }
                 _ => out.push(PF { at: l.point, f: l.direction * l.magnitude }),

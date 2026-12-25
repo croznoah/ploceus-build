@@ -127,6 +127,9 @@ fn posed_frames(model: &ploceus_eval::Model, spec: &str, o: &mut String) -> Resu
     use std::fmt::Write;
     let all = ploceus_eval::loops::read_pose(model, spec).map_err(|e| format!("--pose {spec}: {e}"))?;
     let named = spec.split(',').filter(|i| i.contains('=')).count();
+    if named > 0 {
+        let _ = writeln!(o, "(posed for the picture only: checks, notes, warnings and the hardware between parts are of the design as modelled)");
+    }
     if all.len() > named {
         // As numbers (`min` / `max` read as the range's ends).
         let show = |s: &[(String, f64)]| s.iter().map(|(k, v)| format!("{k}={}", ploceus_lang::units::trim((v * 100.0).round() / 100.0))).collect::<Vec<_>>().join(", ");
@@ -324,7 +327,9 @@ fn write_files(model: &ploceus_eval::Model, args: &[String], o: &mut String, ew:
             let out = dir.join(format!("{}.stl", p.name));
             match std::fs::File::create(&out).and_then(|mut f| ploceus_kernel::stl::write_stl(&mesh, &p.name, &mut f)) {
                 Ok(()) => {
-                    let _ = writeln!(o, "wrote {} ({} triangles)", out.display(), mesh.triangles.len());
+                    let pair: Vec<&str> = model.prints.iter().find(|x| x.part == p.name).map_or(vec![], |pp| export::with(model, pp).map(|q| q.name.as_str()).collect());
+                    let pair = if pair.is_empty() { String::new() } else { format!("; prints together with {}, where it stands to it: open the files as one object, or use --3mf", pair.join(", ")) };
+                    let _ = writeln!(o, "wrote {} ({} triangles{pair})", out.display(), mesh.triangles.len());
                 }
                 Err(e) => {
                     let _ = writeln!(ew, "cannot write {}: {e}", out.display());

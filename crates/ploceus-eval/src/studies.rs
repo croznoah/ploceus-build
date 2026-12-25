@@ -196,6 +196,29 @@ impl<'a> Shop<'a> {
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
     }
+    /// The threaded insert the design's hardware lines put on a screw's axis: how far along the
+    /// screw it starts, how long it is, how wide its hole, and the part it is in.
+    fn insert_on(&self, head: Vec3, way: Vec3, d: f64) -> Option<(f64, f64, f64, usize)> {
+        self.hardware
+            .iter()
+            .filter(|l| l.kind == "insert")
+            .flat_map(|l| {
+                let of = |n: &[&str]| l.dims.iter().find(|x| n.contains(&x.0.as_str())).map(|x| x.1);
+                let long = of(&["length"]).unwrap_or(1.5 * d);
+                let wide = of(&["outside"]).into_iter().chain(of(&["hole d"])).chain(of(&["hole max"])).fold(1.3 * d, f64::max);
+                l.placed.iter().filter(move |_| of(&["diameter"]).is_none_or(|x| (x - d).abs() < 0.01)).map(move |(part, f)| (part, f, long, wide))
+            })
+            .filter(|x| x.1.z.dot(way).abs() > 0.99)
+            .filter_map(|(part, f, long, wide)| {
+                let off = f.origin - head;
+                let t = off.dot(way);
+                // (Its mouth is where it sits: met first, or last by a screw from behind.)
+                let near = if f.z.dot(way) < 0.0 { t } else { t - long };
+                let j = self.parts.iter().position(|p| p.name == *part)?;
+                ((off - way * t).length() < 0.5 && near > -0.1 && near < 150.0).then_some((near.max(0.0), long, wide, j))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+    }
     fn case(&self, name: &str) -> Res<&'a LoadCase> {
         self.loads.iter().find(|c| c.name == name).ok_or_else(|| format!("no load case `{name}`"))
     }
@@ -1121,7 +1144,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
                     let (Ok(own), Ok(m)) = ((shop.mat)(p), (shop.mat)(&shop.parts[j])) else { continue };
                     let head = std::f64::consts::FRAC_PI_4 * ((1.8 * d).powi(2) - (1.1 * d).powi(2));
                     let preload = tight.unwrap_or(if own.m.class.is_metal() && m.m.class.is_metal() { in_metal(own.m.yield_xy.min(m.m.yield_xy), *d, head) } else { 0.2 * own.m.yield_xy.min(m.m.yield_xy).min(60.0) * head });
-                    let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, free: (free - sunk).max(0.5), thread: 0.0, nut: true, preload, e: 200_000.0, by_hold: false };
+                    let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, free: (free - sunk).max(0.5), thread: 0.0, bore: 0.0, nut: true, preload, e: 200_000.0, by_hold: false };
                     screws.push(Screw { from: i, into: j, size: size.clone(), bolt });
                     continue;
                 }
@@ -1133,7 +1156,14 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
                     let (a, z) = (*t.first()?, t.get(1).copied()?);
                     (a < 40.0).then_some((a, z - a, j))
                 }).min_by(|a, b| a.0.total_cmp(&b.0));
+                // An insert holds it before anything it would only pass or not touch.
+                let insert = shop.insert_on(fr.origin, way, *d).filter(|n| n.3 != i && counts(&shop.parts[n.3]) && reach.is_none_or(|l| l > n.0));
+                let hit = match insert {
+                    Some((free, long, _, j)) if hit.is_none_or(|h| h.2 == j || h.0 > free) => Some((free, long, j)),
+                    _ => hit,
+                };
                 let Some((free, deep, j)) = hit else { continue };
+                let bore = insert.filter(|n| n.3 == j).map_or(0.0, |n| n.2);
                 let (Ok(own), Ok(m)) = ((shop.mat)(p), (shop.mat)(&shop.parts[j])) else { continue };
                 // (A wood screw is as long as its line says, all of it in the wood it reaches.)
                 let long = wood_screw(size);
@@ -1154,10 +1184,10 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
                     if long.is_some() && m.m.class == ploceus_sim::material::Class::Wood && own.m.class == ploceus_sim::material::Class::Wood {
                         return holds_in_wood(*d, thread, own.m.density, m.m.density).0 / 6.0;
                     }
-                    let pull = ploceus_sim::fasteners::self_tapping(&m.m, *d, 0.15 * d, thread).pullout;
+                    let pull = ploceus_sim::fasteners::self_tapping(&m.m, d.max(bore), 0.15 * d, thread).pullout;
                     (0.2 * own.m.yield_xy.min(60.0) * head).min(pull / 3.0)
                 });
-                let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, free: (free - sunk).max(0.0), thread, nut: false, preload, e: 200_000.0, by_hold: long.is_some() && m.m.class == ploceus_sim::material::Class::Wood && own.m.class == ploceus_sim::material::Class::Wood };
+                let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, free: (free - sunk).max(0.0), thread, bore, nut: false, preload, e: 200_000.0, by_hold: long.is_some() && m.m.class == ploceus_sim::material::Class::Wood && own.m.class == ploceus_sim::material::Class::Wood };
                 screws.push(Screw { from: i, into: j, size: size.clone(), bolt });
             }
         }

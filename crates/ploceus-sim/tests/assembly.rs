@@ -79,7 +79,7 @@ fn pulled(pull: f64, screw: f64) -> AssemblyResult {
     let mut plate = body([0.0, 0.0, 15.0], [20.0, 20.0, 20.0], 0.35, 3.0);
     block.supports.push(Support::fixed("floor", at(&block, |q| q[2] == 0.0)));
     plate.loads.push(Load::force("up", at(&plate, |q| q[2] == 20.0), [0.0, 0.0, pull]));
-    let bolt = Bolt { name: "m4".into(), parts: (1, 0), head: [10.0, 10.0, 20.0], way: [0.0, 0.0, -1.0], d: 4.0, free: 5.0, thread: 8.0, nut: false, preload: screw, e: 200_000.0, by_hold: false };
+    let bolt = Bolt { name: "m4".into(), parts: (1, 0), head: [10.0, 10.0, 20.0], way: [0.0, 0.0, -1.0], d: 4.0, free: 5.0, thread: 8.0, bore: 0.0, nut: false, preload: screw, e: 200_000.0, by_hold: false };
     solve(&[block, plate], &[touching(0.3)], &[bolt], &opts()).unwrap()
 }
 

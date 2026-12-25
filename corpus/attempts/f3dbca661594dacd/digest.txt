@@ -1,0 +1,152 @@
+curtain_rings: 12 curtain rings for a 28 mm pole, each with an eye for the curtain hook
+built in 327 ms, 13 parts, 4 errors, 1 warning; 3 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0205 band, E0310 ring1.neck, E0205 bore, E0310 ring1.bore, W0520 pole (each with its fix under `problems` at the end)
+
+part pole (reference): 390 x 28 x 28 mm (x -195..195, y -14..14, z -14..14), 240,143 mm³, 3 faces
+  rod  cylinder d28 h390 at … along +x      +240,143 mm³  [x -195..195, y -14..14, z -14..14]
+
+part ring1 (PETG, printed): 9 x 47 x 57 mm (x -169.5..-160.5, y -23.5..23.5, z -38.5..18.5), 15,821.6 mm³, 34 faces, 1 hole or loop through
+  neck  fillet                                            FAILED (see problems)
+  bore  hole d38                                          FAILED (see problems)
+  (4 more features built; --detail ring1 lists them)
+
+part ring2 (PETG, printed): 9 x 47 x 57 mm (x -139.5..-130.5, y -23.5..23.5, z -38.5..18.5), 15,821.6 mm³, 34 faces, 1 hole or loop through
+  neck  fillet                                            FAILED (see problems)
+  bore  hole d38                                          FAILED (see problems)
+  (4 more features built; --detail ring2 lists them)
+
+part ring3 (PETG, printed): 9 x 47 x 57 mm (x -109.5..-100.5, y -23.5..23.5, z -38.5..18.5), 15,821.6 mm³, 34 faces, 1 hole or loop through
+  neck  fillet                                            FAILED (see problems)
+  bore  hole d38                                          FAILED (see problems)
+  (4 more features built; --detail ring3 lists them)
+
+part ring4 (PETG, printed): 9 x 47 x 57 mm (x -79.5..-70.5, y -23.5..23.5, z -38.5..18.5), 15,821.6 mm³, 34 faces, 1 hole or loop through
+  neck  fillet                                            FAILED (see problems)
+  bore  hole d38                                          FAILED (see problems)
+  (4 more features built; --detail ring4 lists them)
+
+part ring5 (PETG, printed): 9 x 47 x 57 mm (x -49.5..-40.5, y -23.5..23.5, z -38.5..18.5), 15,821.6 mm³, 34 faces, 1 hole or loop through
+  neck  fillet                                            FAILED (see problems)
+  bore  hole d38                                          FAILED (see problems)
+  (4 more features built; --detail ring5 lists them)
+
+part ring6 (PETG, printed): 9 x 47 x 57 mm (x -19.5..-10.5, y -23.5..23.5, z -38.5..18.5), 15,821.6 mm³, 34 faces, 1 hole or loop through
+  neck  fillet                                            FAILED (see problems)
+  bore  hole d38                                          FAILED (see problems)
+  (4 more features built; --detail ring6 lists them)
+
+part ring7 (PETG, printed): 9 x 47 x 57 mm (x 10.5..19.5, y -23.5..23.5, z -38.5..18.5), 15,821.6 mm³, 34 faces, 1 hole or loop through
+  neck  fillet                                            FAILED (see problems)
+  bore  hole d38                                          FAILED (see problems)
+  (4 more features built; --detail ring7 lists them)
+
+part ring8 (PETG, printed): 9 x 47 x 57 mm (x 40.5..49.5, y -23.5..23.5, z -38.5..18.5), 15,821.6 mm³, 34 faces, 1 hole or loop through
+  neck  fillet                                            FAILED (see problems)
+  bore  hole d38                                          FAILED (see problems)
+  (4 more features built; --detail ring8 lists them)
+
+part ring9 (PETG, printed): 9 x 47 x 57 mm (x 70.5..79.5, y -23.5..23.5, z -38.5..18.5), 15,821.6 mm³, 34 faces, 1 hole or loop through
+  neck  fillet                                            FAILED (see problems)
+  bore  hole d38                                          FAILED (see problems)
+  (4 more features built; --detail ring9 lists them)
+
+part ring10 (PETG, printed): 9 x 47 x 57 mm (x 100.5..109.5, y -23.5..23.5, z -38.5..18.5), 15,821.6 mm³, 34 faces, 1 hole or loop through
+  neck  fillet                                            FAILED (see problems)
+  bore  hole d38                                          FAILED (see problems)
+  (4 more features built; --detail ring10 lists them)
+
+part ring11 (PETG, printed): 9 x 47 x 57 mm (x 130.5..139.5, y -23.5..23.5, z -38.5..18.5), 15,821.6 mm³, 34 faces, 1 hole or loop through
+  neck  fillet                                            FAILED (see problems)
+  bore  hole d38                                          FAILED (see problems)
+  (4 more features built; --detail ring11 lists them)
+
+part ring12 (PETG, printed): 9 x 47 x 57 mm (x 160.5..169.5, y -23.5..23.5, z -38.5..18.5), 15,821.6 mm³, 34 faces, 1 hole or loop through
+  neck  fillet                                            FAILED (see problems)
+  bore  hole d38                                          FAILED (see problems)
+  (4 more features built; --detail ring12 lists them)
+
+checks
+  skip  safety_factor(ring1) >= 2  (the line `fixed ring1.bore.bore` of case main could not be read, so nothing is solved without it: see `problems`)  [C0303]
+  skip  deflection(ring1) <= 1 mm  (the line `fixed ring1.bore.bore` of case main could not be read, so nothing is solved without it: see `problems`)  [C0301]
+  pass  single_solid(ring1)  [C0101]
+  pass  min_wall(ring1) >= 1.6  (min_wall(ring1) is 2 mm, between `band.bottom` and `eye.side(-x)` near (-168.5, 0.6, -34.4))  [C0201]
+  pass  fits_bed(ring1, bed: size(220, 220, 250))  [C0102]
+note[N0202] bill of materials: make ring1 (20.1 g PETG, 15.8 cm³), ring2 (20.1 g PETG, 15.8 cm³), ring3 (20.1 g PETG, 15.8 cm³), ring4 (20.1 g PETG, 15.8 cm³), … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `ring1`: 4 (4 slanted [x -169.5, y 1.8, z -27.7] [x -169.5, y -1.8, z -27.7] [x -160.5, y 1.8, z … [more: --detail N0111]
+note[N0604] print: `ring1` lies on its -x side (`print: -x`): 47 x 57 x 9 mm, 1664.9 mm² on the bed; needs no support; bridges `eye.side(+x)` 6 mm (within the 15 mm it spans)
+note[N0604] print: `ring2` lies on its -x side (`print: -x`): 47 x 57 x 9 mm, 1664.9 mm² on the bed; needs no support; bridges `eye.side(+x)` 6 mm (within the 15 mm it spans)
+note[N0604] print: `ring3` lies on its -x side (`print: -x`): 47 x 57 x 9 mm, 1664.9 mm² on the bed; needs no support; bridges `eye.side(+x)` 6 mm (within the 15 mm it spans)
+note[N0604] print: `ring4` lies on its -x side (`print: -x`): 47 x 57 x 9 mm, 1664.9 mm² on the bed; needs no support; bridges `eye.side(+x)` 6 mm (within the 15 mm it spans)
+note[N0604] print: `ring5` lies on its -x side (`print: -x`): 47 x 57 x 9 mm, 1664.9 mm² on the bed; needs no support; bridges `eye.side(+x)` 6 mm (within the 15 mm it spans)
+note[N0604] print: `ring6` lies on its -x side (`print: -x`): 47 x 57 x 9 mm, 1664.9 mm² on the bed; needs no support; bridges `eye.side(+x)` 6 mm (within the 15 mm it spans)
+note[N0604] print: `ring7` lies on its -x side (`print: -x`): 47 x 57 x 9 mm, 1664.9 mm² on the bed; needs no support; bridges `eye.side(+x)` 6 mm (within the 15 mm it spans)
+note[N0604] print: `ring8` lies on its -x side (`print: -x`): 47 x 57 x 9 mm, 1664.9 mm² on the bed; needs no support; bridges `eye.side(+x)` 6 mm (within the 15 mm it spans)
+note[N0604] print: `ring9` lies on its -x side (`print: -x`): 47 x 57 x 9 mm, 1664.9 mm² on the bed; needs no support; bridges `eye.side(+x)` 6 mm (within the 15 mm it spans)
+note[N0604] print: `ring10` lies on its -x side (`print: -x`): 47 x 57 x 9 mm, 1664.9 mm² on the bed; needs no support; bridges `eye.side(+x)` 6 mm (within the 15 mm it spans)
+note[N0604] print: `ring11` lies on its -x side (`print: -x`): 47 x 57 x 9 mm, 1664.9 mm² on the bed; needs no support; bridges `eye.side(+x)` 6 mm (within the 15 mm it spans)
+note[N0604] print: `ring12` lies on its -x side (`print: -x`): 47 x 57 x 9 mm, 1664.9 mm² on the bed; needs no support; bridges `eye.side(+x)` 6 mm (within the 15 mm it spans)
+note[N0602] material: `ring1` PETG 20.1 g solid, about 20.1 g printed, 6.58 m of filament; `ring2` PETG 20.1 g solid, about 20.1 g printed, 6.58 m of filament; … [more: --detail N0602]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 0 supports; the loads add up to 40 N toward -z
+    force 40 N over ring1.eye.side(-z) (21.7 mm², 1 face) toward -z on `ring1`
+
+problems
+error[E0205] feature `band` has the same name as a `param` or `let` of the design
+  --> design.weave:27:5
+   |  band = cylinder(d: od, h: wide) at {x: x0 + i*pitch - wide/2, y: 0, z: zc} along +x
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0310] ring1.neck: a number has no `.side`
+  --> design.weave:29:35
+   |  neck = fillet edges(lug, band.side) 2.5
+   |                                ^^^^
+   = fix: `.side` is read from a part, a feature or a face; this name is a number (a `param` or `let`): if a feature has the same name, rename one of them
+error[E0205] feature `bore` has the same name as a `param` or `let` of the design
+  --> design.weave:30:5
+   |  bore = cut hole(d: bore) on band.top at {y: 0, z: zc} through
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0310] ring1.bore: a number has no `.top`
+  --> design.weave:30:38
+   |  bore = cut hole(d: bore) on band.top at {y: 0, z: zc} through
+   |                                   ^^^
+   = fix: `.top` is read from a part, a feature or a face; this name is a number (a `param` or `let`): if a feature has the same name, rename one of them
+   = may only come from `ring1.neck` failing: fix that first, then look at this again
+warning[W0520] parts `pole` and `ring1` overlap: 5541.769 mm³ of both, within x -169.5..-160.5, y -14..14, z -14..14
+  --> design.weave:26:8
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `ring1.neck` failing: fix that first, then look at this again
+summarised: the full digest is 16033 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 4 errors, 1 warning; 3 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0205] band; fix: rename the feature, or the `param` or `let`; all of them, with fixes, under `problems` above
+curtain_rings: 12 curtain rings for a 28 mm pole, each with an eye for the curtain hook
+built in 336 ms, 13 parts, 4 errors, 1 warning; 3 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0205] feature `band` has the same name as a `param` or `let` of the design
+  --> design.weave:27:5
+   |  band = cylinder(d: od, h: wide) at {x: x0 + i*pitch - wide/2, y: 0, z: zc} along +x
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0310] ring1.neck: a number has no `.side`
+  --> design.weave:29:35
+   |  neck = fillet edges(lug, band.side) 2.5
+   |                                ^^^^
+   = fix: `.side` is read from a part, a feature or a face; this name is a number (a `param` or `let`): if a feature has the same name, rename one of them
+error[E0205] feature `bore` has the same name as a `param` or `let` of the design
+  --> design.weave:30:5
+   |  bore = cut hole(d: bore) on band.top at {y: 0, z: zc} through
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0310] ring1.bore: a number has no `.top`
+  --> design.weave:30:38
+   |  bore = cut hole(d: bore) on band.top at {y: 0, z: zc} through
+   |                                   ^^^
+   = fix: `.top` is read from a part, a feature or a face; this name is a number (a `param` or `let`): if a feature has the same name, rename one of them
+   = may only come from `ring1.neck` failing: fix that first, then look at this again
+warning[W0520] parts `pole` and `ring1` overlap: 5541.769 mm³ of both, within x -169.5..-160.5, y -14..14, z -14..14
+Form (advisory) ring1: 15.8 cm³ solid, 65.6% of axis-aligned box, volume centroid 58% up, largest planar face 1669 mm². Approx. silhouette fill front/right/top 94/67/100%. Outline (the silhouette's shape): front fills 94% of its hull, 0.16 wide per tall, no notches, 1 hole; right fills 93% of its hull, 0.83 wide per tall, 2 notches (bottom 3% of the hull, 27% deep; bottom-left 3% of the hull, 27% deep), 0 holes; top fills 100% of its hull, 0.19 wide per tall, no notches, 0 holes.
+Form (advisory) ring2: 15.8 cm³ solid, 65.6% of axis-aligned box, volume centroid 58% up, largest planar face 1669 mm². Approx. silhouette fill front/right/top 94/67/100%. Outline (the silhouette's shape): front fills 94% of its hull, 0.16 wide per tall, no notches, 1 hole; right fills 93% of its hull, 0.83 wide per tall, 2 notches (bottom 3% of the hull, 27% deep; bottom-left 3% of the hull, 27% deep), 0 holes; top fills 100% of its hull, 0.19 wide per tall, no notches, 0 holes.
+Form (advisory) ring3: 15.8 cm³ solid, 65.6% of axis-aligned box, volume centroid 58% up, largest planar face 1669 mm². Approx. silhouette fill front/right/top 94/67/100%. Outline (the silhouette's shape): front fills 94% of its hull, 0.16 wide per tall, no notches, 1 hole; right fills 93% of its hull, 0.83 wide per tall, 2 notches (bottom 3% of the hull, 27% deep; bottom-left 3% of the hull, 27% deep), 0 holes; top fills 100% of its hull, 0.19 wide per tall, no notches, 0 holes.
+wrote a.png (4 views, drawn on the CPU in 95 ms)
+wrote b.png (4 views, drawn on the CPU in 30 ms)

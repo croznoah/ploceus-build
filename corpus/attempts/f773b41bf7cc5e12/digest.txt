@@ -1,0 +1,86 @@
+bird_table: Plywood bird table for small birds: slotted sides, lift-up roof, for a 40 x 40 post
+built in 5619 ms, 17 parts, 1 error, 0 warnings (1 accepted); 2 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0303 rim1.slots (each with its fix under `problems` at the end)
+
+part pole (reference, pine): 40 x 40 x 1500 mm (x -20..20, y -20..20, z -1500..0), 2,400,000 mm³, 6 faces
+  body  box 40x40x1500 at …    +2,400,000 mm³  [x -20..20, y -20..20, z -1500..0]
+
+part bracket1 (plywood, cut): 12 x 150 x 120 mm (x 20..32, y -20..130, z -120..0), 166,022 mm³, 11 faces, 2 holes or loops through
+  (2 features built; --detail bracket1 lists them)
+
+part bracket2 (plywood, cut): 150 x 12 x 120 mm (x -130..20, y 20..32, z -120..0), 166,022 mm³, 11 faces, 2 holes or loops through
+  (2 features built; --detail bracket2 lists them)
+
+part bracket3 (plywood, cut): 12 x 150 x 120 mm (x -32..-20, y -130..20, z -120..0), 166,022 mm³, 11 faces, 2 holes or loops through
+  (2 features built; --detail bracket3 lists them)
+
+part bracket4 (plywood, cut): 150 x 12 x 120 mm (x -20..130, y -32..-20, z -120..0), 166,022 mm³, 11 faces, 2 holes or loops through
+  (2 features built; --detail bracket4 lists them)
+
+part tray (plywood, cut): 400 x 300 x 12 mm (x -200..200, y -150..150, z 0..12), 1,434,247 mm³, 38 faces, 18 holes or loops through
+  (4 features built; --detail tray lists them)
+
+part rim1 (plywood, cut): 400 x 12 x 218 mm (x -200..200, y -148..-136, z 12..230), 1,046,400 mm³, 6 faces
+  slots  polygon 4 points h14   FAILED (see problems)
+  (1 more feature built; --detail rim1 lists them)
+
+part rim2 (plywood, cut): 400 x 12 x 218 mm (x -200..200, y 136..148, z 12..230), 1,046,400 mm³, 6 faces
+  slots  polygon 4 points h14   FAILED (see problems)
+  (1 more feature built; --detail rim2 lists them)
+
+part gable1 (plywood, cut): 12 x 320 x 394 mm (x -212..-200, y -160..160, z -14..380), 816,872 mm³, 53 faces, 11 holes or loops through
+  (4 features built; --detail gable1 lists them)
+
+part gable2 (plywood, cut): 12 x 320 x 394 mm (x 200..212, y -160..160, z -14..380), 816,872 mm³, 53 faces, 11 holes or loops through
+  (4 features built; --detail gable2 lists them)
+
+part roof_front (plywood, cut): 500 x 208.485 x 208.485 mm (x -250..250, y -208.485..0, z 180..388.485), 1,695,624 mm³, 18 faces, 6 holes or loops through
+  (2 features built; --detail roof_front lists them)
+
+part roof_ridge (plywood, cut): 500 x 50.205 x 50.205 mm (x -250..250, y -9.899..40.305, z 348.18..398.385), 352,807 mm³, 16 faces, 5 holes or loops through
+  (3 features built; --detail roof_ridge lists them)
+
+part roof_lid (plywood, cut): 500 x 175.958 x 175.958 mm (x -250..250, y 32.527..208.485, z 180..355.958), 1,421,056 mm³, 6 faces
+  body  box 500x236.843x12 at … tilt 45 toward +y    +1,421,056 mm³  [x -250..250, y 32.53..208.49, z 180..355.96]
+
+part pin_leaf1 (reference): 50.4 x 26.213 x 20.556 mm (x -155.2..-104.8, y 22.981..49.194, z 354.847..375.404), 5,130.4 mm³, 17 faces, 3 holes or loops through
+  (5 features built; --detail pin_leaf1 lists them)
+
+part turning_leaf1 (reference): 50 x 20.556 x 26.213 mm (x -155..-105, y 39.194..59.751, z 338.634..364.847), 2,763.7 mm³, 13 faces, 3 holes or loops through
+  (5 features built; --detail turning_leaf1 lists them)
+
+part pin_leaf2 (reference): the same as `pin_leaf1`, at x 104.8..155.2, y 22.98..49.19, z 354.85..375.4
+
+part turning_leaf2 (reference): the same as `turning_leaf1`, at x 105..155, y 39.19..59.75, z 338.63..364.85
+
+checks
+  pass  assembly_safety(tray, case: cat, fine: true) >= 2  (assembly_safety is 5.97 at (150, 142, 1.5) (the 4x40 wood screw `tray.up`: pulled with 153 N and pushed sideways with 5.14 N, where it holds about 914 N and 1135 N in this wood; peak 1.71 MPa); each screw taken as tightened to 152 N: say … [more: --detail all]
+  pass  makeable(tray, rim1, rim2, gable1, gable2, roof_front, roof_ridge, roof_lid, bracket1, bracket2, bracket3, bracket4)  (`tray` can be cut from sheet: 12 mm sheet, 400 × 300 mm flat, `rim1` can be cut from sheet: 12 mm sheet, 400 × 218 mm flat, `rim2` can be cut from sheet: 12 mm sheet, 400 × … [more: --detail all]
+note[N0300] motion: `roof_lid` hinge about +x through (-155.2, 44.19, 359.85), 0..180°: moves freely, hits nothing on the way; stopped at 0° (`roof_lid` meets … [more: --detail N0300]
+note[N0305] stability: `gable1` tips over if tilted 2.1 deg, over the edge of its footprint near x -200, y 0. A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower
+note[N0305] stability: `gable2` tips over if tilted 2.1 deg, over the edge of its footprint near x 200, y 0. A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower
+note[N0102] stands on `pole` (z -120) on: `bracket1.body` within x 20..32, y -20..20; `bracket2.body` within x -20..20, y 20..32; `bracket3.body` within x -32..-20, y -20..20; `bracket4.body` within x -20..20, y -32..-20
+note[N0202] bill of materials: make bracket1 (112.9 g Birch plywood, 166 cm³), bracket2 (112.9 g Birch plywood, 166 cm³), bracket3 (112.9 g Birch plywood, 166 … [more: --detail N0202]
+note[N0110] gaps between parts: `pole` touches `bracket1` over x 20, y -20..20, z -120..0; `pole` touches `bracket2` over x -20..20, y 20, z -120..0; `pole` … [more: --detail N0110]
+note[N0705] simulations: 1 check simulated after the build (1 pass, 0 fail); each says which tier answered it
+note[N0703] balance: `roof_lid` with `turning_leaf1`, `turning_leaf2` (973.172 g) turns about the x axis through (-155.2, 44.2, 359.8): centre of mass (0, 120, … [more: --detail N0703]
+note[N0590] accepted W0740 ("solved as slices: roof on gables, floor on brackets, brackets on post"): `roof_front` is loaded in case `gust` (120 N) and screwed … [more: --detail N0590]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case cat: 1 load, 1 support; the loads add up to 50 N toward -z
+    force 50 N over tray.body.top (14,883.6 mm², 1 face) toward -z on `tray`
+    fixed pole.body.bottom on `pole` (1,600 mm², 1 face, facing -z)
+  case gust: 1 load, 1 support; the loads add up to 120 N toward +y
+    force 120 N over roof_front.body.top (141,039 mm², 1 face) toward +y on `roof_front`
+    fixed pole.body.bottom on `pole` (1,600 mm², 1 face, facing -z)
+
+problems
+error[E0303] rim1.slots: `for` counts in whole numbers, got a plain number
+  --> design.weave:73:60
+   |  slots = cut slit(side_top - 25, t + 2) at [for k in 1..n: {x: (k - (n + 1)/2)*(gap + bar), y: s*rim_y + t/2 + 1, z: 0}] along -y
+   |                                                         ^
+   = fix: count with whole numbers and work the size out from them: `[for i in 0..8: [i * 2.5, 0]]`
+summarised: the full digest is 16241 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 0 warnings; 2 checks pass; first error[E0303] rim1.slots; fix: count with whole numbers and work the size out from them: `[for i in 0..8: [i * 2.5, 0]]`; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 51 ms)

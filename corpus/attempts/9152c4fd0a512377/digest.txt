@@ -1,0 +1,154 @@
+stair_climber: Pair of three-wheel stair-climbing spiders for a shopping trolley, 12 mm axle
+built in 669 ms, 27 parts, 6 errors, 8 warnings; 1 of 13 checks FAILED, 3 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0515 plate1.seat, E0515 plate1.bore, E0514 tyre1.round, E0575 on, E0576 core1, E0575 with and 7 more (each with its fix under `problems` at the end)
+
+part plate1 (PETG, printed): 223.366 x 27 x 197.058 mm (x -111.683..111.683, y -237..-210, z 35.817..232.875), 143,779 mm³, 49 faces, 3 holes or loops through
+  seat   hole d28 (Ball bearing 6001)                      FAILED (see problems)
+  bore   hole d22                                          FAILED (see problems)
+  (6 more features built; --detail plate1 lists them)
+
+part plate2 (PETG, printed): 223.366 x 27 x 197.058 mm (x -111.683..111.683, y -210..-183, z 35.817..232.875), 143,779 mm³, 49 faces, 3 holes or loops through
+  seat   hole d28 (Ball bearing 6001)                      FAILED (see problems)
+  bore   hole d22                                          FAILED (see problems)
+  (6 more features built; --detail plate2 lists them)
+
+part plate3 (PETG, printed): 223.366 x 27 x 197.058 mm (x -111.683..111.683, y 183..210, z 35.817..232.875), 143,779 mm³, 49 faces, 3 holes or loops through
+  seat   hole d28 (Ball bearing 6001)                      FAILED (see problems)
+  bore   hole d22                                          FAILED (see problems)
+  (6 more features built; --detail plate3 lists them)
+
+part plate4 (PETG, printed): 223.366 x 27 x 197.058 mm (x -111.683..111.683, y 210..237, z 35.817..232.875), 143,779 mm³, 49 faces, 3 holes or loops through
+  seat   hole d28 (Ball bearing 6001)                      FAILED (see problems)
+  bore   hole d22                                          FAILED (see problems)
+  (6 more features built; --detail plate4 lists them)
+
+part core1 (PETG, printed): 88 x 26 x 88 mm (x -44..44, y -223..-197, z 174.875..262.875), 105,731 mm³, 18 faces, 7 holes or loops through
+  (6 more features built; --detail core1 lists them)
+
+part tyre1 (TPU, printed): 100 x 26 x 100 mm (x -50..50, y -223..-197, z 168.875..268.875), 50,399.5 mm³, 8 faces, 1 hole or loop through
+  round  chamfer                                   FAILED (see problems)
+  (2 more features built; --detail tyre1 lists them)
+
+part sleeve1 (PETG): 12 x 12 x 12 mm (x -6..6, y -216..-204, z 212.875..224.875), 692.2 mm³, 4 faces, 1 hole or loop through
+  tube  tube d12/8.4 at … along +y        +692.2 mm³  [x -6..6, y -216..-204, z 212.87..224.87]
+
+part core2 (PETG, printed): the same as `core1`, at x -141.5..-53.5, y -223..-197, z 6..94
+
+part tyre2 (TPU, printed): 100 x 26 x 100 mm (x -147.5..-47.5, y -223..-197, z 0..100), 50,399.5 mm³, 8 faces, 1 hole or loop through
+  round  chamfer                                   FAILED (see problems)
+  (2 more features built; --detail tyre2 lists them)
+
+part sleeve2 (PETG): the same as `sleeve1`, at x -103.5..-91.5, y -216..-204, z 44..56
+
+part core3 (PETG, printed): the same as `core1`, at x 53.5..141.5, y -223..-197, z 6..94
+
+part tyre3 (TPU, printed): 100 x 26 x 100 mm (x 47.5..147.5, y -223..-197, z 0..100), 50,399.5 mm³, 8 faces, 1 hole or loop through
+  round  chamfer                                   FAILED (see problems)
+  (2 more features built; --detail tyre3 lists them)
+
+part sleeve3 (PETG): the same as `sleeve1`, at x 91.5..103.5, y -216..-204, z 44..56
+
+part core4 (PETG, printed): the same as `core1`, at x -44..44, y 197..223, z 174.87..262.87
+
+part tyre4 (TPU, printed): 100 x 26 x 100 mm (x -50..50, y 197..223, z 168.875..268.875), 50,399.5 mm³, 8 faces, 1 hole or loop through
+  round  chamfer                                   FAILED (see problems)
+  (2 more features built; --detail tyre4 lists them)
+
+part sleeve4 (PETG): the same as `sleeve1`, at x -6..6, y 204..216, z 212.87..224.87
+
+part core5 (PETG, printed): the same as `core1`, at x -141.5..-53.5, y 197..223, z 6..94
+
+part tyre5 (TPU, printed): 100 x 26 x 100 mm (x -147.5..-47.5, y 197..223, z 0..100), 50,399.5 mm³, 8 faces, 1 hole or loop through
+  round  chamfer                                   FAILED (see problems)
+  (2 more features built; --detail tyre5 lists them)
+
+part sleeve5 (PETG): the same as `sleeve1`, at x -103.5..-91.5, y 204..216, z 44..56
+
+part core6 (PETG, printed): the same as `core1`, at x 53.5..141.5, y 197..223, z 6..94
+
+part tyre6 (TPU, printed): 100 x 26 x 100 mm (x 47.5..147.5, y 197..223, z 0..100), 50,399.5 mm³, 8 faces, 1 hole or loop through
+  round  chamfer                                   FAILED (see problems)
+  (2 more features built; --detail tyre6 lists them)
+
+part sleeve6 (PETG): the same as `sleeve1`, at x 91.5..103.5, y 204..216, z 44..56
+
+part axle (reference): 12 x 514 x 12 mm (x -6..6, y -257..257, z 100.292..112.292), 58,132 mm³, 3 faces
+  rod  cylinder d12 h514 at … along +y       +58,132 mm³  [x -6..6, y -257..257, z 100.29..112.29]
+
+part collar1 (reference): 22 x 12 x 22 mm (x -11..11, y -250..-238, z 95.292..117.292), 3,060.5 mm³, 5 faces, 2 holes or loops through
+  (2 features built; --detail collar1 lists them)
+
+part collar2 (reference): the same as `collar1`, at x -11..11, y -182..-170, z 95.29..117.29
+
+part collar3 (reference): the same as `collar1`, at x -11..11, y 170..182, z 95.29..117.29
+
+part collar4 (reference): the same as `collar1`, at x -11..11, y 238..250, z 95.29..117.29
+
+checks
+  pass  land >= 25  (land is 36.023)  [C0001]
+  pass  trail >= 25  (trail is 35)  [C0001]
+  skip  safety_factor(plate1, case: climb) >= 2.5  (load case `climb` does not both load and hold `plate1`)  [C0303]
+  skip  safety_factor(plate1, case: scuff) >= 2  (load case `scuff` does not both load and hold `plate1`)  [C0303]
+  pass  safety_factor(core1, case: roll) >= 2.5  (safety_factor(core1, case: roll) is 48.1 (against PETG yield 45 MPa in the peak's direction; peak 0.935 MPa at (11, -203.1, 218.8), on `seat_a.bore`, at a face that is held) in case roll [FEA: 8,949 quadratic tets, 244 ms; fine FEA: the quick one … [more: --detail all]
+  skip  deflection(plate1, case: climb) <= 2 mm  (load case `climb` does not both load and hold `plate1`)  [C0301]
+  pass  single_solid(plate1)  [C0101]
+  pass  single_solid(plate2)  [C0101]
+  pass  single_solid(plate3)  [C0101]
+  pass  single_solid(plate4)  [C0101]
+  FAIL  min_wall(plate1) >= 1.6  (min_wall(plate1) is 1.5 mm, between `boss.side[3]` and `eyes.bore[2]` near (100.7, -223.7, 54.2))  [C0201]
+  pass  min_wall(core1) >= 1.6  (min_wall(core1) is 6.01 mm, between `groove.side(4)` and `light.bore[2]` near (-20, -211, 252.4))  [C0201]
+  pass  fits_bed(plate1, bed: size(250, 250, 250))  [C0102]
+note[N0300] motion: `plate1` hinge about +y through (0, -210, 106.29), 0..360°: see W0570
+note[N0300] motion: `plate3` hinge about +y through (0, 210, 106.29), 0..360°: see W0570
+note[N0305] stability: `plate1` tips over if tilted 3.1 deg, over the edge of its footprint near x 0, y -225. A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower
+note[N0305] stability: `plate2` tips over if tilted 3.1 deg, over the edge of its footprint near x 0, y -195. A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower
+note[N0305] stability: `plate3` tips over if tilted 3.1 deg, over the edge of its footprint near x 0, y 195. A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower
+note[N0305] stability: `plate4` tips over if tilted 3.1 deg, over the edge of its footprint near x 0, y 225. A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower
+note[N0102] stands on the table (z 0) on: `tyre2.band` within x -98.6..-98.6, y -223..-197; `tyre3.band` within x 96.4..96.4, y -223..-197; `tyre5.band` within … [more: --detail N0102]
+note[N0640] let go: only the first 4 parts held up by others are let go each build; not checked whether `core5`, `core6` stay on (check one with `check moves(part, load: …)`)
+note[N0201] hardware: 1x 608 ball bearing at `core1.seat_a`: in a d22 hole, level with the face (the same for `core2`, `core3`, `core4`, `core5`, `core6`)
+note[N0201] hardware: 1x 608 ball bearing at `core1.seat_b`: in a d22 hole, level with the face (the same for `core2`, `core3`, `core4`, `core5`, `core6`)
+note[N0201] hardware: 1x M8x70 hex bolt at `plate1.eye_t`: 70 mm long from under the head; held by a lock nut and washer against `plate2`, 54 mm from the face it goes in at, 4.8 mm of the bolt past it
+note[N0201] hardware: 2x M8x70 hex bolt at `plate1.eyes`: 70 mm long from under the head; held by a lock nut and washer against `plate2`, 54 mm from the face it goes in at, 4.8 mm of the bolt past it
+note[N0201] hardware: 1x M8x70 hex bolt at `plate4.eye_t`: 70 mm long from under the head; held by a lock nut and washer against `plate3`, 54 mm from the face it goes in at, 4.8 mm of the bolt past it
+note[N0201] hardware: 2x M8x70 hex bolt at `plate4.eyes`: 70 mm long from under the head; held by a lock nut and washer against `plate3`, 54 mm from the face it goes in at, 4.8 mm of the bolt past it
+note[N0201] hardware: 4x shim ring 12x18x1 (DIN 988) (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make plate1 (182.6 g PETG, 143.8 cm³), plate2 (182.6 g PETG, 143.8 cm³), plate3 (182.6 g PETG, 143.8 cm³), plate4 (182.6 g PETG, … [more: --detail N0202]
+note[N0110] gaps between parts: `plate1` touches `plate2` over x -22..22, y -210, z 84.3..128.3; `plate1` to `core1` 2 mm at the closest, near (0.5, -224, … [more: --detail N0110]
+note[N0610] print: `sleeve1` (99.3 mm²), `sleeve2` (99.3 mm²), `sleeve3` (99.3 mm²), `sleeve4` (99.3 mm²), `sleeve5` (99.3 mm²), `sleeve6` (99.3 mm²) have no … [more: --detail N0610]
+note[N0604] print: `plate1` lies on its -y side (`print: -y`): 223.3 x 197 x 27 mm, 9015.3 mm² on the bed; needs no support
+note[N0604] print: `plate2` lies on its +y side (`print: +y`): 223.3 x 197 x 27 mm, 9015.3 mm² on the bed; needs no support. The same, each at its own place: … [more: --detail N0604]
+note[N0604] print: `plate3` lies on its -y side (`print: -y`): 223.3 x 197 x 27 mm, 9015.3 mm² on the bed; needs no support
+note[N0604] print: `core1` lies on its +y side (`print: +y`): 88 x 87.9 x 26 mm, 4179.4 mm² on the bed; needs support under 1 face (125.2 mm²): `seat_a.floor` … [more: --detail N0604]
+note[N0604] print: `sleeve1` lies on its -z side as modelled: 12 x 12 x 12 mm, 0 mm² on the bed; needs support under 1 face (99.3 mm²): `tube.outside` … [more: --detail N0604]
+note[N0604] print: `core2` lies on its +y side (`print: +y`): 88 x 87.9 x 26 mm, 4179.4 mm² on the bed; needs support under 1 face (125.2 mm²): `seat_a.floor` … [more: --detail N0604]
+note[N0604] print: `sleeve2` lies on its -z side as modelled: 12 x 12 x 12 mm, 0 mm² on the bed; needs support under 1 face (99.3 mm²): `tube.outside` … [more: --detail N0604]
+note[N0604] print: `core3` lies on its +y side (`print: +y`): 88 x 87.9 x 26 mm, 4179.4 mm² on the bed; needs support under 1 face (125.2 mm²): `seat_a.floor` … [more: --detail N0604]
+note[N0604] print: `sleeve3` lies on its -z side as modelled: 12 x 12 x 12 mm, 0 mm² on the bed; needs support under 1 face (99.3 mm²): `tube.outside` … [more: --detail N0604]
+note[N0604] print: `core4` lies on its +y side (`print: +y`): 88 x 87.9 x 26 mm, 4179.4 mm² on the bed; needs support under 1 face (125.2 mm²): `seat_a.floor` … [more: --detail N0604]
+note[N0604] print: `sleeve4` lies on its -z side as modelled: 12 x 12 x 12 mm, 0 mm² on the bed; needs support under 1 face (99.3 mm²): `tube.outside` … [more: --detail N0604]
+note[N0604] print: `core5` lies on its +y side (`print: +y`): 88 x 87.9 x 26 mm, 4179.4 mm² on the bed; needs support under 1 face (125.2 mm²): `seat_a.floor` … [more: --detail N0604]
+note[N0604] print: `sleeve5` lies on its -z side as modelled: 12 x 12 x 12 mm, 0 mm² on the bed; needs support under 1 face (99.3 mm²): `tube.outside` … [more: --detail N0604]
+note[N0604] print: `core6` lies on its +y side (`print: +y`): 88 x 87.9 x 26 mm, 4179.4 mm² on the bed; needs support under 1 face (125.2 mm²): `seat_a.floor` … [more: --detail N0604]
+note[N0604] print: `sleeve6` lies on its -z side as modelled: 12 x 12 x 12 mm, 0 mm² on the bed; needs support under 1 face (99.3 mm²): `tube.outside` … [more: --detail N0604]
+note[N0602] material: `plate1` PETG 182.6 g solid, about 182.6 g printed, 59.78 m of filament; `plate2` PETG 182.6 g solid, about 182.6 g printed, 59.78 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 8 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `plate1`, `sleeve1`, `sleeve2`, `sleeve3`, … [more: --detail N0603]
+note[N0600] structural: `core1` case roll, FEA: 8,949 quadratic tets, 244 ms: deflection 0.0146 mm at (42.6, -223, 229.8) toward (0.089, -0.004, -0.996); … [more: --detail N0600]
+note[N0703] balance: `plate1` with `plate2` (365.2 g) runs true: its centre of mass is on its axis, inertia 1580350 g·mm² about it
+note[N0703] balance: `plate3` with `plate4` (365.2 g) runs true: its centre of mass is on its axis, inertia 1580350 g·mm² about it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case climb: 1 load, 2 supports; the loads add up to 245.25 N toward +x
+    force 245.25 N over plate1.eye_t (395.8 mm², 1 face) toward +x on `plate1`; about its hinge that is 28.566 N·m around +y
+    fixed core1.seat_a on `core1` (609.5 mm², 2 faces, facing +y), with the ends of `disc` level with it: they are held there too
+    fixed core1.seat_b on `core1` (609.5 mm², 2 faces, facing -y), with the ends of `disc` level with it: they are held there too
+  case scuff: 1 load, 2 supports; the loads add up to 100 N toward +y
+    force 100 N over plate1.eye_t (395.8 mm², 1 face) toward +y on `plate1`, along those walls, as a thread or glue pulls: a thing that pushes there sits on a floor or a shoulder, so name that face; it does not turn it about its hinge
+    fixed core1.seat_a on `core1` (609.5 mm², 2 faces, facing +y), with the ends of `disc` level with it: they are held there too
+    fixed core1.seat_b on `core1` (609.5 mm², 2 faces, facing -y), with the ends of `disc` level with it: they are held there too
+  case roll: 1 load, 2 supports; the loads add up to 490.5 N toward -z
+
+real	0m1.190s
+user	0m4.849s
+sys	0m0.547s

@@ -1,0 +1,45 @@
+design curtain_rings "12 curtain rings for a 28 mm pole, each with an eye for the curtain hook"
+
+param count = 12 in 1..30
+param pole_d = 28 in 16..40          // the pole
+param play = 10 in 6..16             // ring bore is this much larger, so it slides
+param band = 4.5 in 3..7             // ring thickness, radially
+param wide = 9 in 8..14              // ring width along the pole
+param eye_w = 5 in 3..6              // eye opening, along the pole
+param eye_h = 6 in 4..9              // eye opening, up and down
+param bar = 3.5 in 2.5..6            // bar the hook hangs on
+param pitch = 30 in 12..60           // spacing as shown
+
+let bore = pole_d + play
+let od = bore + 2*band
+let zc = -play/2                     // ring hangs on the top of the pole
+let eye_top = zc - od/2 - 0.5
+let eye_z = eye_top - eye_h/2
+let low = eye_top - eye_h - bar
+let x0 = -(count + 1)/2*pitch
+
+part pole reference {
+  rod = cylinder(d: pole_d, h: (count + 1)*pitch) at {x: x0, y: 0, z: 0} along +x
+}
+
+for i in 1..count {
+  part ring[i] material PETG print: -x color "#d8c3a0" {
+    hoop = cylinder(d: od, h: wide) at {x: x0 + i*pitch - wide/2, y: 0, z: zc} along +x
+    lug  = add box(wide, 5, h: zc - od/2 + 2 - low) at {x: x0 + i*pitch, y: 0, z: low}
+    neck = fillet edges(lug, hoop.side) 2.5
+    ring_bore = cut hole(d: bore) on hoop.top at {y: 0, z: zc} through
+    tip  = fillet edges(lug.bottom, [lug.side(+y), lug.side(-y)]) 2
+    rims = chamfer [hoop.top.edges, hoop.bottom.edges] 0.8     // both flat sides, inside and out
+    eye  = cut box(x: eye_w, y: 20, z: eye_h) at {x: x0 + i*pitch, y: 0, z: eye_z - eye_h/2}
+    lips = chamfer edges(eye, [lug.side(+y), lug.side(-y)]) 0.5
+  }
+}
+
+mounted on wall
+fixed ring[1].ring_bore.bore within z 10..20
+load 40 N on ring[1].eye.side(-z) toward -z
+check safety_factor(ring[1]) >= 2
+check deflection(ring[1]) <= 1 mm
+check single_solid(ring[1])
+check min_wall(ring[1]) >= 1.6
+check fits_bed(ring[1], bed: size(220, 220, 250))

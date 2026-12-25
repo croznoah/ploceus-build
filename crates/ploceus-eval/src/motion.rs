@@ -2382,7 +2382,14 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
             );
             // Touching from the start: often something fixed to it (a fan screwed to a lid)
             // that should move with it.
-            if from_start && fix_for.is_none() && through.is_none() && !name.contains('(') && !follower_names.iter().any(|f| f == name) {
+            // (Or a loose thing inside it: a spoon in a drawer.)
+            let lies_in = || {
+                let k = *ev.part_index.get(name)?;
+                let ((lo, hi), (a, b)) = (ev.parts.bounds(k)?, ev.parts.bounds(pi)?);
+                let q = &ev.parts[k];
+                (q.reference && !q.fixed && lo.x > a.x && hi.x < b.x && lo.y > a.y && hi.y < b.y && lo.z > a.z && lo.z < b.z && !joints.iter().any(|x| x.part == name)).then_some(())
+            };
+            if (from_start || lies_in().is_some()) && fix_for.is_none() && through.is_none() && !name.contains('(') && !follower_names.iter().any(|f| f == name) {
                 fix_for = Some(name.to_string());
             }
             parts_msg.push(msg);
@@ -2390,7 +2397,7 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
         let snap = " If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason";
         let fix = match fix_for.filter(|_| first.is_none()) {
             _ if teeth_touch => "the gears' teeth touch with no play between them: give one gear of each pair `backlash: 0.15` (its teeth that much thinner); a `meshes` check on the pair says how much play it has".to_string(),
-            Some(name) => format!("if `{name}` is fixed to `{p}` (screwed to it, sitting in it) and moves with it, say so in the assembly: `{name} with {p}`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out){or_limit}; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name.{snap}", p = j.part),
+            Some(name) => format!("if `{name}` is fixed to `{p}` (screwed to it, sitting or lying in it) and moves with it, say so in the assembly: `{name} with {p}`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out){or_limit}; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name.{snap}", p = j.part),
             None => format!("{}make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out){or_limit}; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name.{snap}", first.as_deref().unwrap_or("")),
         };
         parts_msg.extend(under.map(|u| u.0));
@@ -2734,6 +2741,15 @@ fn samples(b: &Body, chord_tol: f64) -> (crate::checks::Bvh, Vec<Vec3>) {
 /// samples are taken, so parts that do not overlap never seem to block each other.
 const FIT_CHORD: f64 = 0.01;
 
+/// [`samples`] for a close fit, without those that a wavy edge (a hole across a pin) leaves nearer
+/// the surface than half of that.
+fn well_inside(b: &Body) -> Points {
+    let (t, mut p) = samples(b, FIT_CHORD);
+    let tree = crate::TriTree::new(&ploceus_kernel::tessellate(b, &ploceus_kernel::MeshParams { chord_tol: FIT_CHORD, max_angle: 0.3 }));
+    p.retain(|q| tree.nearest_tri(*q, 0.75 * 0.02).is_none());
+    (t, p)
+}
+
 /// Does `a` moving along `d` run into `b`? Points of `a` cast forward onto `b`'s mesh, points
 /// of `b` cast backward onto `a`'s (vertex-ray blocking test on samples of both surfaces).
 fn blocked(a: &crate::checks::Bvh, sa: &[Vec3], b: &crate::checks::Bvh, sb: &[Vec3], d: Vec3, ba: (Vec3, Vec3), bb: (Vec3, Vec3)) -> bool {
@@ -2792,7 +2808,7 @@ impl Near<'_> {
         let own: [std::cell::OnceCell<Points>; 2] = Default::default();
         let points = |k: usize| if k == 0 { made.get(&i).unwrap_or_else(|| own[0].get_or_init(|| samples(a, 0.05))) } else { made.get(&j).unwrap_or_else(|| own[1].get_or_init(|| samples(b, 0.05))) };
         out.free = crate::cache::memo(
-            || self.ask("free 2"),
+            || self.ask("free 3"),
             || {
                 let ((ta, sa), (tb, sb)) = (points(0), points(1));
                 if tries.iter().any(|&d| !blocked(ta, sa, tb, sb, d, ba, bb)) {
@@ -2801,7 +2817,7 @@ impl Near<'_> {
                 // A close fit (a bearing 0.01 mm loose on its shaft): meshes this coarse cut
                 // further into it than the parts are apart. Asked again of meshes whose
                 // chords stay nearer the surface than the points taken inside it.
-                let ((ta, sa), (tb, sb)) = ploceus_kernel::par::both(|| samples(a, FIT_CHORD), || samples(b, FIT_CHORD));
+                let ((ta, sa), (tb, sb)) = ploceus_kernel::par::both(|| well_inside(a), || well_inside(b));
                 tries.iter().any(|&d| !blocked(&ta, &sa, &tb, &sb, d, ba, bb))
             },
         );
@@ -2841,8 +2857,9 @@ impl Near<'_> {
 /// Parts that sit together but cannot be pulled apart in any straight line along x, y or z:
 /// printed separately they cannot be put together (a pin fused inside a closed bore, a lid
 /// trapped under a lip). Printed in place, every gap between them must print open.
-pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> Vec<crate::Note> {
+pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> (Vec<crate::Note>, Vec<(String, String)>) {
     let mut notes: Vec<crate::Note> = Vec::new();
+    let mut together: Vec<(String, String)> = Vec::new();
     let spans: Vec<Span> = file.items.iter().filter_map(|i| if let Item::Part(p) = i { Some(p.name.span) } else { None }).collect();
     let soft: Vec<&str> = file.items.iter().filter(|i| crate::accept::is_soft(i)).filter_map(|i| if let Item::Part(p) = i { Some(p.name.name.as_str()) } else { None }).collect();
     // `print: -y`: the side each part lies on, on the bed (`-z`, as modelled, by default).
@@ -2960,6 +2977,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
                         || in_place_faults(&[(&na, &a.placed(&f)), (&nb, &b.placed(&f))], foot(a).min(foot(b))),
                     );
                     if faults.is_empty() {
+                        together.push((na.clone(), nb.clone()));
                         notes.push(crate::Note::new("N0302", format!(
                             "print in place: `{nb}` and `{na}` interlock and print together, already assembled{}: they are {} mm apart at the closest, both stand on the bed, and nothing flat lies over a thin gap. Pulled hard {} it comes off past a catch {} mm deep",
                             if side == "-z" { String::new() } else { format!(" (printed on their {side} side)") }, trim(r2(close.0)), crate::checks::heading(-d), trim(r2(depth))
@@ -3041,6 +3059,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
                 }
             }
             if !apart_made && faults.is_empty() {
+                together.push((na.clone(), nb.clone()));
                 notes.push(crate::Note::new("N0302", format!(
                     "print in place: `{nb}` and `{na}` interlock (around x {}..{}, y {}..{}, z {}..{}) and print together, already assembled{printed}: they are {} mm apart at the closest, each stands on the bed or on the other, and nothing flat lies over a thin gap. Printed as separate parts they could not be put together",
                     trim(r2(lo[0])), trim(r2(hi[0])), trim(r2(lo[1])), trim(r2(hi[1])), trim(r2(lo[2])), trim(r2(hi[2])),
@@ -3099,7 +3118,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             );
         }
     }
-    notes
+    (notes, together)
 }
 
 /// A reference named for something that takes the shape of what it is in.

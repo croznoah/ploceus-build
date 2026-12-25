@@ -1,0 +1,40 @@
+design drain_cover "Round floor drain cover, 98 mm, that stops LEGO"
+
+param d       = 98  in 80..130    // outside diameter of the cover
+param recess  = 4   in 3..8       // depth of the recess: the top sits flush with the floor
+param hole_d  = 2.8 in 2..3.1     // a 3.2 mm LEGO bar must not pass
+param pitch   = 4.8 in 4.4..7     // hole spacing
+param opening = 76  in 50..110    // drain opening inside the ledge: MEASURE; the ribs hang into it
+param rib_h   = 8   in 4..20      // how far the ribs hang below the ledge
+param rib_w   = 2.4 in 2..3
+
+let rib_d = opening - 6           // 3 mm clear of the opening all round
+let row_y = pitch*sin(60)
+let n     = 14
+
+// honeycomb of holes; the three rows through the middle stay solid, with a rib under each
+let holes_at = [for j in -n..n, i in -n..n if i != 0 and j != 0 and i + j != 0 and pow((i + j/2)*pitch, 2) + pow(j*row_y, 2) < pow(rib_d/2, 2): {x: (i + j/2)*pitch, y: j*row_y}]
+
+part floor_drain reference {
+  ledge = tube(od: 150, id: opening, h: 20) at {x: 0, y: 0, z: -20}
+  floor = add tube(od: 150, id: d + 1, h: recess) at {x: 0, y: 0, z: 0}
+}
+
+part cover material PETG print: flipped {
+  seat  = tube(od: d, id: opening, h: recess)
+  grate = add cylinder(d: opening + 0.02, h: recess - 0.2) at {x: 0, y: 0, z: 0.2}
+  ribs  = add box(rib_d, rib_w, h: rib_h + 0.4) at {x: 0, y: 0, z: -rib_h}
+  rib_b = add box(rib_d, rib_w, h: rib_h + 0.4) at {x: 0, y: 0, z: -rib_h} spin 60
+  rib_c = add box(rib_d, rib_w, h: rib_h + 0.4) at {x: 0, y: 0, z: -rib_h} spin 120
+  holes = cut cylinder(d: hole_d, h: recess + 1) at [for p in holes_at: {x: p.x, y: p.y, z: 0}]
+  notch = cut box(12, 6, h: recess + 1) at {x: 0, y: -d/2, z: -0.5}     // screwdriver goes in here to lift it
+  under = cut box(12, 7, h: 1.5) at {x: 0, y: -d/2 + 3, z: 0}         // and hooks under this lip
+  edge  = chamfer edges(seat.top, seat.side) 0.5
+}
+
+printer { layer: 0.2 }
+rests cover.seat.bottom
+load 800 N on cover.grate.top within x -15..15, y -25..25   // an 80 kg person on one bare foot
+check single_solid(cover)
+check gap(cover, floor_drain) >= 0
+check safety_factor(cover, fine: true) >= 2

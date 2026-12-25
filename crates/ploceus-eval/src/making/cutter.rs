@@ -228,7 +228,7 @@ fn holes(s: &Shape, r: &mut Report) {
 
 fn walls(s: &Shape, m: &Material, r: &mut Report) {
     let least = rules::milled_wall(m);
-    let w = thin(s, least);
+    let w = thin(s, least, &|_| false);
     let Some((t, at, face)) = w.first() else {
         r.ok(format!("walls {} mm or more", mm(least)));
         return;

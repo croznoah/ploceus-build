@@ -1,0 +1,117 @@
+design swing_sign_bracket "Welded wall bracket for a 600 x 400 mm swinging steel sign"
+mounted on wall
+
+// Wall face is x = 0, the arm runs out along +x, z = 0 is the middle of the arm.
+param reach    = 700 in 660..1000      // wall to the tip of the arm
+param sign_w   = 600 in 300..700
+param sign_h   = 400 in 200..600
+param sign_kg  = 6 in 2..15
+param gust     = 50 in 25..60          // m/s, peak gust (50 m/s = 180 km/h)
+param tube_a   = 50 in [40, 50, 60]    // square tube, outside
+param tube_t   = 4 in [3, 4, 5]
+param plate_t  = 8 in [6, 8, 10, 12]   // wall plate
+param rib_t    = 6 in [5, 6, 8]        // side gussets and lugs
+param cap_t    = 4 in [3, 4, 5]
+param bolt_y   = 225 in 180..260       // one brick + joint: both columns land alike in the bricks
+param bolt_z   = 150 in 130..240       // two courses of 75 mm: both rows land alike
+param rib_l    = 130 in 60..200
+param hang     = 480 in 200..600       // between the two hanging points
+
+let r = tube_a / 2
+let sign_x = reach - 20 - sign_w / 2                // middle of the sign
+let lug_x  = [sign_x - hang/2, sign_x + hang/2]
+let hole_z = -r - 28                                // lug hole
+let pin1   = hole_z - 1.5                           // M8 shackle pin, resting in its 11 mm hole
+let pin2   = pin1 - 72                              // the second shackle's pin, in the sign
+let rib_w  = 70
+
+// Loads: 0.5 x 1.25 kg/m3 x v2 x drag. The full force on a sign that hangs still, though it swings away
+let q_wind = 0.5 * 1.25 * gust * gust / 1000000     // N/mm2
+let f_sign = q_wind * 1.8 * sign_w * sign_h         // N
+let f_arm  = q_wind * 2.0 * tube_a * reach
+let f_dead = sign_kg * 9.81
+let m_wall = f_sign * sign_x + f_arm * reach / 2    // N mm, sideways at the wall
+let anchor_pull = m_wall / (2 * bolt_y * 0.9)       // N, each of the two on the pulled side
+
+part plate material s235 made: cut {
+  body  = rounded_box(200, 275, h: plate_t, r: 12) at {x: 0, y: 0, z: 0} along +x
+  bolts = cut hole(d: 14) on body.top at [for y in [-bolt_y/2, bolt_y/2], z in [-bolt_z/2, bolt_z/2]: {y: y, z: z}] through
+  vent  = cut hole(d: 12) on body.top at {y: 0, z: -r + tube_t + 7} through   // zinc and air out of the tube
+}
+part arm material s235 made: machined {
+  body  = box(x: reach - plate_t - cap_t, y: tube_a, z: tube_a) at {x: (reach + plate_t - cap_t) / 2, y: 0, z: -r}
+  bore  = cut box(x: reach, y: tube_a - 2*tube_t, z: tube_a - 2*tube_t) at {x: (reach + plate_t - cap_t) / 2, y: 0, z: -r + tube_t}
+  drain = cut hole(d: 12) on body.bottom at {x: reach - cap_t - 14, y: 0} through 10
+}
+part cap material s235 made: cut {
+  body = box(x: cap_t, y: tube_a, z: tube_a) at {x: reach - cap_t/2, y: 0, z: -r}
+}
+for i, s in [-1, 1] {
+  part rib[i] material s235 made: cut {
+    body = polygon([plate_t, s*(r + 12)], [plate_t, s*(r + rib_w)], [plate_t + 12, s*(r + rib_w)], [plate_t + rib_l, s*(r + 10)], [plate_t + rib_l, s*r], [plate_t + 12, s*r], h: rib_t) at {x: 0, y: 0, z: -rib_t/2}
+  }
+}
+for i, lx in lug_x {
+  part lug[i] material s235 made: cut {
+    body = polygon([-20, -r], [20, -r], [20, hole_z - 17, r: 14], [-20, hole_z - 17, r: 14], h: rib_t) at {x: lx - rib_t/2, y: 0, z: 0} along +x
+    eye  = cut hole(d: 11) on body.top at {y: 0, z: hole_z} through
+  }
+  part shackle_a[i] reference {
+    bow = sweep(circle(d: 8), along: path([lx - 12, 0, pin1], [lx - 12, 0, pin1 - 40], [lx + 12, 0, pin1 - 40], [lx + 12, 0, pin1], r: 11.9))
+    pin = add cylinder(d: 8, h: 36) at {x: lx - 18, y: 0, z: pin1} along +x
+  }
+  part shackle_b[i] reference {
+    bow = sweep(circle(d: 8), along: path([lx, -12, pin2], [lx, -12, pin2 + 40], [lx, 12, pin2 + 40], [lx, 12, pin2], r: 11.9))
+    pin = add cylinder(d: 8, h: 36) at {x: lx, y: -18, z: pin2} along +y
+  }
+}
+part sign reference weighs 6 kg {
+  body = box(x: sign_w, y: 3, z: sign_h) at {x: sign_x, y: 0, z: pin2 - 1.5 + 20 - sign_h}
+  eyes = cut hole(d: 11) on body.side(-y) at [for lx in lug_x: {x: lx, z: pin2 - 1.5}] through
+}
+
+weld arm to plate fillet 4 mm
+weld cap to arm fillet 3 mm
+for i in 1..2 {
+  weld rib[i] to plate fillet 5 mm
+  weld rib[i] to arm fillet 4 mm
+  weld lug[i] to arm fillet 4 mm
+}
+
+hardware "M12 A4 stainless threaded rod in injection resin, nut and washer (sleeve in hollow brick)" x4
+hardware "M8 stainless bow or D shackle, pin wired or locked" x4
+
+fixed plate.bolts
+rests plate.body.bottom
+gravity
+loadcase storm_side {
+  load (f_sign / 2) N on lug1.eye toward +y
+  load (f_sign / 2) N on lug2.eye toward +y
+  load (f_dead / 2) N on lug1.eye toward -z
+  load (f_dead / 2) N on lug2.eye toward -z
+  load (f_arm) N on arm.body.side(-y) toward +y
+}
+loadcase storm_lift {                               // blown up level, the wind under it
+  load (f_sign / 2) N on lug1.eye toward +z
+  load (f_sign / 2) N on lug2.eye toward +z
+}
+loadcase storm_down {
+  load ((f_sign + f_dead) / 2) N on lug1.eye toward -z
+  load ((f_sign + f_dead) / 2) N on lug2.eye toward -z
+}
+loadcase gusts {                                    // everyday gusts, 0.6 x the storm's speed, over and over
+  load (0.36 * f_sign / 2) N on lug1.eye toward +y
+  load (0.36 * f_sign / 2) N on lug2.eye toward +y
+  load (0.36 * f_arm) N on arm.body.side(-y) toward +y
+}
+
+check single_solid(plate, arm, cap, rib1, rib2, lug1, lug2)
+check makeable(plate, cap, rib1, rib2, lug1, lug2)
+check assembly_safety(plate) >= 2
+check weld_safety(arm) >= 1.5
+check weld_safety(rib1) >= 1.5
+check weld_safety(lug2) >= 1.5
+check weld_fatigue(arm, case: gusts, cycles: 1000000) >= 1
+check weld_fatigue(rib1, case: gusts, cycles: 1000000) >= 1
+check weld_fatigue(lug2, case: gusts, cycles: 1000000) >= 1
+require anchor_pull <= 1500

@@ -1,0 +1,81 @@
+design laptop_stand "Folding stand for a 14 inch laptop: a flat frame with a prop leg that folds into it"
+
+param tilt  = 18 in 12..22      // slope of the laptop, degrees
+param w     = 200 in 170..215   // width of the frame
+param len   = 205 in 195..212   // front to back, along the slope
+param t     = 10 in 9..12       // frame thickness
+param rail  = 20 in 18..26      // width of the side rails
+param lip_h = 8 in 6..10        // front stops, above the frame
+param play  = 0.5 in 0.3..0.8   // leg to rail, each side
+
+// The frame is drawn in its own axes: s up the slope, n square to it. Desk is z = 0.
+let sn = sin(tilt)
+let cs = cos(tilt)
+let nose = 7                    // slope under the front edge, keeps it off the desk
+let pad_h = 2.2                 // SJ5302 rubber foot
+let sf = nose + 4.4             // front feet
+let z0 = 5.84 - 3.64*cs - sf*sn   // front feet just touch the desk
+let y(s, n) = s*cs - n*sn
+let z(s, n) = s*sn + n*cs + z0
+
+let lt = t - 0.6                // leg thickness, 0.6 mm below the laptop when folded
+let np = lt/2                   // hinge axis height in the frame
+let sp = len - 20               // hinge axis up the slope
+let foot(s) = (pad_h - z0 - s*sn)/cs              // foot face of the open leg, level with the desk
+let grip = 0.3                  // rubber feet squeeze this much when folded
+let rest(n) = sp - np + (0 - z0 - (sp - n + np)*sn)/cs + grip/cs   // where the folded feet wedge
+let win = w - 2*rail
+let lw = win - 2*play
+
+part tray material PETG print: tray.slab.side(1) {
+  slab  = polygon([y(nose, 0), z(nose, 0)], [y(len, 0), z(len, 0)], [y(len, t), z(len, t)], [y(0, t), z(0, t)], [y(0, nose), z(0, nose)], h: w) at {x: -w/2, y: 0, z: 0} along +x
+  lips  = add polygon([y(0, t - 1), z(0, t - 1)], [y(5, t - 1), z(5, t - 1)], [y(5, t + lip_h), z(5, t + lip_h)], [y(0, t + lip_h), z(0, t + lip_h)], h: 40) at [{x: -80, y: 0, z: 0}, {x: 40, y: 0, z: 0}] along +x
+  vent  = cut polygon([y(28, -1), z(28, -1)], [y(rest(0) - 14, -1), z(rest(0) - 14, -1)], [y(rest(0) - 14, t + 1), z(rest(0) - 14, t + 1)], [y(28, t + 1), z(28, t + 1)], h: win) at {x: -win/2, y: 0, z: 0} along +x
+  bay   = cut polygon([y(rest(-1), -1), z(rest(-1), -1)], [y(sp + np + 0.1, -1), z(sp + np + 0.1, -1)], [y(sp + np + 0.1, t + 1), z(sp + np + 0.1, t + 1)], [y(rest(t + 1), t + 1), z(rest(t + 1), t + 1)], h: win) at {x: -win/2, y: 0, z: 0} along +x
+  screw_l = cut hole(M3 tap printed, depth: rail + 1) at {x: -w/2, y: y(sp, np), z: z(sp, np)} along +x
+  screw_r = cut hole(M3 tap printed, depth: rail + 1) at {x: w/2, y: y(sp, np), z: z(sp, np)} along -x
+  head_l  = cut cylinder(d: 6, h: 4) at {x: -w/2, y: y(sp, np), z: z(sp, np)} along +x
+  head_r  = cut cylinder(d: 6, h: 4) at {x: w/2, y: y(sp, np), z: z(sp, np)} along -x
+  corners_back  = fillet edges(slab.side(2), [slab.top, slab.bottom]) 8
+  corners_front = fillet edges(slab.side(4), [slab.top, slab.bottom]) 6
+  lip_round = fillet edges(lips.side(3), [lips.top, lips.bottom]) 4
+  bed_edge  = chamfer edges(slab.side(1), bay) 0.4
+}
+
+part leg material PETG color "#e07a3f" print: leg.plate.side(2) {
+  plate = polygon([y(sp - np, foot(sp - np)), z(sp - np, foot(sp - np))], [y(sp + np, foot(sp + np)), z(sp + np, foot(sp + np))], [y(sp + np, np + 0.9), z(sp + np, np + 0.9)], [y(sp + 0.9, lt), z(sp + 0.9, lt)], [y(sp - np, lt), z(sp - np, lt), r: np - 0.01], h: lw) at {x: -lw/2, y: 0, z: 0} along +x
+  grip_win = cut polygon([y(sp - np - 1, -10), z(sp - np - 1, -10)], [y(sp + np + 1, -10), z(sp + np + 1, -10)], [y(sp + np + 1, foot(sp) + 14), z(sp + np + 1, foot(sp) + 14)], [y(sp - np - 1, foot(sp) + 14), z(sp - np - 1, foot(sp) + 14)], h: lw - 40) at {x: -lw/2 + 20, y: 0, z: 0} along +x
+  pivot_l = cut hole(d: 3.3, depth: 14) at {x: -lw/2, y: y(sp, np), z: z(sp, np)} along +x
+  pivot_r = cut hole(d: 3.3, depth: 14) at {x: lw/2, y: y(sp, np), z: z(sp, np)} along -x
+}
+
+for i, sx in [-1, 1] {
+  part front_foot[i] soft reference { pad = std.rubber_foot("SJ5302") at {x: sx*(w/2 - 16), y: y(sf, 0), z: z(sf, 0)} along [0, sn, 0 - cs] }
+  part leg_foot[i] soft reference { pad = std.rubber_foot("SJ5302") at {x: sx*(lw/2 - 10), y: y(sp, foot(sp)), z: pad_h} along -z }
+}
+
+part laptop reference weighs 1.6 kg {
+  base   = polygon([y(5.3, t), z(5.3, t)], [y(225, t), z(225, t)], [y(225, t + 12), z(225, t + 12)], [y(5.3, t + 12), z(5.3, t + 12)], h: 315) at {x: -157.5, y: 0, z: 0} along +x
+  screen = add polygon([y(219, t + 11), z(219, t + 11)], [y(225, t + 11), z(225, t + 11)], [y(255, t + 230), z(255, t + 230)], [y(249, t + 230), z(249, t + 230)], h: 315) at {x: -157.5, y: 0, z: 0} along +x
+}
+
+assembly {
+  leg hinge -x at {x: 0, y: y(sp, np), z: z(sp, np)} range [0, 90] "folds into the frame"
+  leg_foot[1] with leg
+  leg_foot[2] with leg
+}
+hardware M3x25 socket x1 at tray.screw_l "hinge screw, left"
+hardware M3x25 socket x1 at tray.screw_r "hinge screw, right"
+
+fixed tray.slab.side(5)        // rubber feet grip the desk at the front
+rests leg.plate.side(1)        // the leg only stands on the desk
+loadcase typing { load 50 N on tray.slab.side(3) toward -z }    // laptop and resting hands
+loadcase lean { load 150 N on tray.slab.side(3) toward -z }     // someone leaning on it
+loadcase pull { load 60 N on tray.lips.side(2) toward -y }      // laptop pushed against the stops
+check assembly_safety(tray, case: typing) >= 3
+check assembly_safety(tray, case: lean) >= 2
+check safety_factor(tray, case: pull) >= 2
+check single_solid(tray, leg)
+check min_wall(tray, leg) >= 1.6
+check fits_bed(tray, leg, bed: size(220, 220, 250))
+check tip_angle(tray, with: [leg, laptop, front_foot[1], front_foot[2], leg_foot[1], leg_foot[2]]) >= 10 deg

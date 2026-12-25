@@ -1,0 +1,180 @@
+design laptop_stand "Folding eye-height stand for a 14 inch laptop: crossed legs, five heights, folds flat"
+
+param notch    = 3 in 1..5            // which notch the front bar sits in: 1 lowest, 5 highest
+param laptop_w = 312 in 290..330
+param laptop_d = 221 in 205..240
+param lean     = 10 in 0..25          // screen leans back this much, degrees
+param aw       = 12.5 in 10..13       // leg thickness
+param play     = 0.5 in 0.3..0.8      // between parts that turn past each other
+
+// ---- sizes along the legs (hinge centres) ----
+let a1 = 148                          // front legs: crossing bolt to tray hinge
+let a2 = 129                          // front legs: crossing bolt to foot
+let b1 = 98                           // rear legs: crossing bolt to the bar in the notch
+let b2 = 136                          // rear legs: crossing bolt to foot; short enough to swing past the tray hinge
+let ad = 14                           // leg depth
+let pad_h = 2.2                       // SJ5302 rubber foot
+
+// ---- tray, in its own axes: s up the slope, n square to it ----
+let t  = 18
+let lip_h = 8
+let sh = 205                          // tray hinge
+let np = 7.5
+let nT = 1                            // bar centre in its notch
+let spots = [20, 36, 52, 68, 84]
+let sT = spots[notch]
+
+// ---- where everything sits at this notch; front foot at y = 0, desk z = 0 ----
+let D  = sqrt(pow(sh - sT, 2) + pow(np - nT, 2))
+let g  = acos((a1*a1 + b1*b1 - D*D)/(2*a1*b1))
+let al = 0 - atan2(0 - b2*sin(g), a2 - b2*cos(g))   // front leg angle
+let ps = g + al                                                             // rear leg angle
+let my = a2*cos(al)
+let mz = a2*sin(al)
+let hy = (a1 + a2)*cos(al)
+let hz = (a1 + a2)*sin(al)
+let ty = my + b1*cos(ps)
+let tz = mz + b1*sin(ps)
+let th = atan2(hz - tz, hy - ty) - atan2(np - nT, sh - sT)                    // laptop slope
+let P(s, n) = [hy + (s - sh)*cos(th) - (n - np)*sin(th), hz + (s - sh)*sin(th) + (n - np)*cos(th)]
+let A(u, v) = [u*cos(al) - v*sin(al), u*sin(al) + v*cos(al)]
+let B(u, v) = [my + u*cos(ps) - v*sin(ps), mz + u*sin(ps) + v*cos(ps)]
+let soleA(v) = (pad_h - v*cos(al))/sin(al)
+let soleB(v) = (pad_h - mz - v*cos(ps))/sin(ps)
+
+// ---- across ----
+let xo = 108                          // outside of the front legs
+let xa = xo - aw                      // their inside
+let xb = xa - play                    // outside of the rear legs
+let xi = xb - aw                      // their inside
+let xr = xi - play                    // outside of the tray rails
+let rw = 16
+let ten = 3                           // bar ends sit this deep in the legs
+
+part tray material PETG print: tray.body.side(1) {
+  body  = polygon(P(0, 0), P(212, 0), P(212, t), P(0, t), h: 2*xr) at {x: 0 - xr, y: 0, z: 0} along +x
+  open1 = cut polygon(P(10, -1), P(100, -1), P(100, t + 1), P(10, t + 1), h: 2*(xr - rw)) at {x: rw - xr, y: 0, z: 0} along +x
+  open2 = cut polygon(P(114, -1), P(184, -1), P(184, t + 1), P(114, t + 1), h: 2*(xr - rw)) at {x: rw - xr, y: 0, z: 0} along +x
+  open3 = cut polygon(P(198, -1), P(214, -1), P(214, t + 1), P(198, t + 1), h: 2*(xr - rw)) at {x: rw - xr, y: 0, z: 0} along +x
+  for k in 1..5 {
+    seat[k]  = cut cylinder(d: 10, h: 2*xr + 2) at {x: 0 - xr - 1, y: P(spots[k], nT)[1], z: P(spots[k], nT)[2]} along +x
+    mouth[k] = cut polygon(P(spots[k] - 6.2, -1), P(spots[k] + 6.2, -1), P(spots[k] + 5, 1), P(spots[k] - 5, 1), h: 2*xr + 2) at {x: 0 - xr - 1, y: 0, z: 0} along +x
+  }
+  bar_room = cut polygon(P(157.5, -1), P(177.5, -1), P(173.3, 13.2), P(159, 13.2), h: 2*xr + 2) at {x: 0 - xr - 1, y: 0, z: 0} along +x
+  bolt_room = cut polygon(P(sh - a1 - 5, -1), P(sh - a1 + 5, -1), P(sh - a1 + 5, 12.5), P(sh - a1 - 5, 12.5), h: 2.5) at [{x: 0 - xr, y: 0, z: 0}, {x: xr - 2.5, y: 0, z: 0}] along +x   // crossing bolt tips, folded
+  lips  = add polygon(P(0, t - 1), P(5, t - 1), P(5, t + lip_h), P(0, t + lip_h), h: 34) at [{x: -80, y: 0, z: 0}, {x: 46, y: 0, z: 0}] along +x
+  for i, sx in [-1, 1] {
+    pivot[i] = cut hole(M5 clearance, depth: rw + 1) at {x: sx*xr, y: hy, z: hz} along [0 - sx, 0, 0]
+  }
+}
+
+part front_bar material PETG color "#e07a3f" print: front_bar.flat.side(2) {      // drops into the notches, carries the tray
+  rod  = cylinder(d: 9.6, h: 2*(xi + ten)) at {x: 0 - xi - ten, y: ty, z: tz} along +x
+  flat = cut polygon(B(b1 - 8, -8), B(b1 - 4, -8), B(b1 - 4, 8), B(b1 - 8, 8), h: 2*xi + 20) at {x: 0 - xi - 10, y: 0, z: 0} along +x
+  taps_l = cut hole(M4 tap printed, depth: 20) at {x: 0 - xi - ten, y: ty, z: tz} along +x
+  taps_r = cut hole(M4 tap printed, depth: 20) at {x: xi + ten, y: ty, z: tz} along -x
+  bed_edge = chamfer edges(flat.side(2), rod) 0.4
+}
+let bA = 17                                         // foot bars, along each leg
+let bB = -108
+part front_foot_bar material PETG print: front_foot_bar.bar.side(1) {
+  bar = polygon(A(bA - 6, -5), A(bA + 6, -5), A(bA + 6, 5), A(bA - 6, 5), h: 2*(xa + ten)) at {x: 0 - xa - ten, y: 0, z: 0} along +x
+  taps_l = cut hole(M4 tap printed, depth: 20) at {x: 0 - xa - ten, y: A(bA, 0)[1], z: A(bA, 0)[2]} along +x
+  taps_r = cut hole(M4 tap printed, depth: 20) at {x: xa + ten, y: A(bA, 0)[1], z: A(bA, 0)[2]} along -x
+  bed_edge = chamfer edges(bar.side(1), bar) 0.4
+}
+part rear_foot_bar material PETG color "#e07a3f" print: rear_foot_bar.bar.side(1) {
+  bar = polygon(B(bB - 6, -5), B(bB + 6, -5), B(bB + 6, 5), B(bB - 6, 5), h: 2*(xi + ten)) at {x: 0 - xi - ten, y: 0, z: 0} along +x
+  taps_l = cut hole(M4 tap printed, depth: 20) at {x: 0 - xi - ten, y: B(bB, 0)[1], z: B(bB, 0)[2]} along +x
+  taps_r = cut hole(M4 tap printed, depth: 20) at {x: xi + ten, y: B(bB, 0)[1], z: B(bB, 0)[2]} along -x
+  bed_edge = chamfer edges(bar.side(1), bar) 0.4
+}
+
+let front_arm = polygon(A(soleA(-7), -7), [A(a1 + a2 + 7, -7)[1], A(a1 + a2 + 7, -7)[2], r: 6.99], [A(a1 + a2 + 7, 7)[1], A(a1 + a2 + 7, 7)[2], r: 6.99], A(soleA(7), 7))
+let rear_arm  = polygon([B(b1 + 7, 7)[1], B(b1 + 7, 7)[2], r: 6.99], B(soleB(7), 7), B(soleB(-7), -7), [B(b1 + 7, -7)[1], B(b1 + 7, -7)[2], r: 6.99])
+part front_leg_l material PETG print: -x {
+  arm   = front_arm(h: aw) at {x: 0 - xo, y: 0, z: 0} along +x
+  boss  = add cylinder(d: 13, h: xa - xr - 0.2 + 1) at {x: 0 - xa - 1, y: hy, z: hz} along +x
+  pivot = cut hole(d: 5.5, csk: 10.4, depth: 40) at {x: 0 - xo, y: hy, z: hz} along +x
+  hub   = add cylinder(d: 19, h: aw) at {x: 0 - xo, y: my, z: mz} along +x
+  cross = cut hole(d: 5.5, csk: 10.4, depth: 20) at {x: 0 - xo, y: my, z: mz} along +x
+  screw = cut hole(d: 4.5, csk: 9.4, depth: 20) at {x: 0 - xo, y: A(bA, 0)[1], z: A(bA, 0)[2]} along +x
+  seat  = cut fit(front_foot_bar, 0.15)
+}
+part rear_leg_l material PETG color "#e07a3f" print: -x {
+  arm = rear_arm(h: aw) at {x: 0 - xb, y: 0, z: 0} along +x
+  hub   = add cylinder(d: 19, h: aw) at {x: 0 - xb, y: my, z: mz} along +x
+  cross = cut hole(d: 5.5, depth: 20) at {x: 0 - xb, y: my, z: mz} along +x
+  trap  = cut hex(M5 lock nut, h: 6) at {x: 0 - xi, y: my, z: mz} along -x
+  screw_t = cut hole(d: 4.5, csk: 9.4, depth: 20) at {x: 0 - xb, y: ty, z: tz} along +x
+  screw_f = cut hole(d: 4.5, csk: 9.4, depth: 20) at {x: 0 - xb, y: B(bB, 0)[1], z: B(bB, 0)[2]} along +x
+  seat_t  = cut fit(front_bar, 0.15)
+  seat_f  = cut fit(rear_foot_bar, 0.15)
+}
+part front_leg_r material PETG print: +x {
+  arm   = front_arm(h: aw) at {x: xa, y: 0, z: 0} along +x
+  boss  = add cylinder(d: 13, h: xa - xr - 0.2 + 1) at {x: xa + 1, y: hy, z: hz} along -x
+  pivot = cut hole(d: 5.5, csk: 10.4, depth: 40) at {x: xo, y: hy, z: hz} along -x
+  hub   = add cylinder(d: 19, h: aw) at {x: xo, y: my, z: mz} along -x
+  cross = cut hole(d: 5.5, csk: 10.4, depth: 20) at {x: xo, y: my, z: mz} along -x
+  screw = cut hole(d: 4.5, csk: 9.4, depth: 20) at {x: xo, y: A(bA, 0)[1], z: A(bA, 0)[2]} along -x
+  seat  = cut fit(front_foot_bar, 0.15)
+}
+part rear_leg_r material PETG color "#e07a3f" print: +x {
+  arm = rear_arm(h: aw) at {x: xi, y: 0, z: 0} along +x
+  hub   = add cylinder(d: 19, h: aw) at {x: xb, y: my, z: mz} along -x
+  cross = cut hole(d: 5.5, depth: 20) at {x: xb, y: my, z: mz} along -x
+  trap  = cut hex(M5 lock nut, h: 6) at {x: xi, y: my, z: mz} along +x
+  screw_t = cut hole(d: 4.5, csk: 9.4, depth: 20) at {x: xb, y: ty, z: tz} along -x
+  screw_f = cut hole(d: 4.5, csk: 9.4, depth: 20) at {x: xb, y: B(bB, 0)[1], z: B(bB, 0)[2]} along -x
+  seat_t  = cut fit(front_bar, 0.15)
+  seat_f  = cut fit(rear_foot_bar, 0.15)
+}
+for i, sx in [-1, 1] {
+  part front_pad[i] soft reference { pad = std.rubber_foot("SJ5302") at {x: sx*(xo - aw/2), y: A(soleA(0), 0)[1], z: pad_h} along -z }
+  part rear_pad[i] soft reference { pad = std.rubber_foot("SJ5302") at {x: sx*(xb - aw/2), y: B(soleB(0), 0)[1], z: pad_h} along -z }
+}
+
+let hinge = P(5.3 + laptop_d - 3, t + 11)
+part laptop reference weighs 1.6 kg {
+  base   = polygon(P(5.3, t), P(5.3 + laptop_d, t), P(5.3 + laptop_d, t + 12), P(5.3, t + 12), h: laptop_w) at {x: 0 - laptop_w/2, y: 0, z: 0} along +x
+  screen = add polygon([hinge[1] - 2.5, hinge[2]], [hinge[1] + 2.5, hinge[2]], [hinge[1] + 2.5 + laptop_d*sin(lean), hinge[2] + laptop_d*cos(lean)], [hinge[1] - 2.5 + laptop_d*sin(lean), hinge[2] + laptop_d*cos(lean)], h: laptop_w) at {x: 0 - laptop_w/2, y: 0, z: 0} along +x
+}
+
+assembly {
+  tray hinge +x at {x: 0, y: hy, z: hz} range [-60, al - th] "lift, then lay down on the folded legs"
+  rear_leg_l hinge +x at {x: 0, y: my, z: mz} range [0, 180 - g] "swing the legs flat"
+  rear_leg_r with rear_leg_l
+  front_bar with rear_leg_l
+  rear_foot_bar with rear_leg_l
+  rear_pad[1] with rear_leg_l
+  rear_pad[2] with rear_leg_l
+  laptop slide +z range [0, 300] "take the laptop off first"
+}
+hardware M5x50 countersunk socket x1 at front_leg_l.pivot nut: lock "tray hinge"
+hardware M5x25 countersunk socket x1 at front_leg_l.cross nut: rear_leg_l.trap "leg crossing"
+hardware M4x25 countersunk socket x1 at front_leg_l.screw
+hardware M4x25 countersunk socket x1 at rear_leg_l.screw_t
+hardware M4x25 countersunk socket x1 at rear_leg_l.screw_f
+hardware M5x50 countersunk socket x1 at front_leg_r.pivot nut: lock "tray hinge"
+hardware M5x25 countersunk socket x1 at front_leg_r.cross nut: rear_leg_r.trap "leg crossing"
+hardware M4x25 countersunk socket x1 at front_leg_r.screw
+hardware M4x25 countersunk socket x1 at rear_leg_r.screw_t
+hardware M4x25 countersunk socket x1 at rear_leg_r.screw_f
+// 10 kg pressed on the tray, on top of the laptop. Each leg is held at its crossing bolt; a quarter share, with half again, on its foot
+fixed tray.seat[1]           // lowest notch: the longest span
+fixed tray.pivot[1].bore, tray.pivot[2].bore
+load 116 N on tray.body.side(3) toward -z
+fixed front_leg_l.cross
+load 45 N on front_leg_l.arm.side(4) toward +z
+fixed rear_leg_l.cross
+load 45 N on rear_leg_l.arm.side(2) toward +z
+check safety_factor(tray) >= 3
+check safety_factor(front_leg_l) >= 3
+check safety_factor(rear_leg_l) >= 3
+check single_solid(tray, front_leg_l, front_leg_r, rear_leg_l, rear_leg_r)
+check min_wall(tray, front_leg_l, rear_leg_l, front_bar) >= 1.6
+check fits_bed(tray, front_leg_l, rear_leg_l, front_foot_bar, bed: size(220, 220, 250))
+check top(laptop) >= 430        // lowest notch; 470 as drawn
+check tip_angle(front_leg_l, with: [front_leg_r, front_foot_bar, front_bar, rear_foot_bar, rear_leg_l, rear_leg_r, tray, laptop, front_pad[1], front_pad[2], rear_pad[1], rear_pad[2]]) >= 10 deg
+check sequence("laptop=300", "tray=-60", "rear_leg_l=max", "tray=max")

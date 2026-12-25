@@ -1,0 +1,104 @@
+[
+ {
+  "id": "aa01-curtain-ring",
+  "kind": "easy",
+  "steps": [
+   "curtain rings for a 28 mm pole, 12 of them, with an eye for the hook"
+  ]
+ },
+ {
+  "id": "aa02-shower-caddy-foot",
+  "kind": "easy",
+  "steps": [
+   "the plastic foot of my shower stool broke, tube is 25.4 mm outside, 22 inside, need 4 new ones that dont slip"
+  ]
+ },
+ {
+  "id": "aa03-book-lamp-weight",
+  "kind": "easy",
+  "steps": [
+   "Round steel weight, 1.5 kg, 90 mm across, with an M8 thread in the middle for a lamp stem"
+  ]
+ },
+ {
+  "id": "aa04-fridge-can-rack",
+  "kind": "medium",
+  "steps": [
+   "Rack for the fridge, holds 10 cans 330 ml lying down, they roll to the front when I take one"
+  ]
+ },
+ {
+  "id": "aa05-ladder-bucket-hook",
+  "kind": "medium",
+  "steps": [
+   "Bracket that hooks on a ladder rung (30 mm round) and holds a 5 kg paint bucket by its handle, the bucket mustn't swing against the ladder"
+  ]
+ },
+ {
+  "id": "aa06-hedgehog-pencils",
+  "kind": "medium",
+  "steps": [
+   "A hedgehog that sits on the windowsill and holds pencils in its back like spikes"
+  ]
+ },
+ {
+  "id": "aa07-tube-notch-jig",
+  "kind": "medium",
+  "steps": [
+   "Drill jig for 25x25 aluminium square tube: 6.5 mm hole through both walls, 20 mm from the end, centred. I have hardened drill bushings 6.5 x 12 x 12"
+  ]
+ },
+ {
+  "id": "aa08-swing-sign-weld",
+  "kind": "medium",
+  "steps": [
+   "Weldment: base for a steel swing sign, sign is 600x400 and 6 kg, hangs 700 mm out from a brick wall, wind gets strong here. laser cut plate and square tube"
+  ]
+ },
+ {
+  "id": "aa09-epicyclic-hoist",
+  "kind": "hard",
+  "steps": [
+   "Hand winch with a planetary gear, handle on one side, 20 mm rope drum, lifts 15 kg without the handle needing more than 20 N, printed gears. it must not run back when I let go"
+  ]
+ },
+ {
+  "id": "aa10-humidifier-fan-duct",
+  "kind": "hard",
+  "steps": [
+   "Filament dryer lid insert: 24 V 50 W PTC heater with a 60 mm fan blowing air over two 1 kg spools in a 400x230x220 box, air should come out at 55 C at the spools, PETG parts must survive"
+  ]
+ },
+ {
+  "id": "aa11-variable-aperture",
+  "kind": "hard",
+  "steps": [
+   "Iris diaphragm, opens from 5 to 40 mm by turning the outer ring, 8 blades"
+  ]
+ },
+ {
+  "id": "aa12-sewing-table-lift",
+  "kind": "hard",
+  "steps": [
+   "Lift for a sewing machine (11 kg) that brings it up 180 mm through a table top with a crank, stays level and stays where I leave it"
+  ]
+ },
+ {
+  "id": "aa13-bird-table-edits",
+  "kind": "medium",
+  "steps": [
+   "bird table on a 40x40 post, plywood, with a roof",
+   "too many pigeons, only small birds should get in",
+   "make it so I can take it apart for cleaning without tools"
+  ]
+ },
+ {
+  "id": "aa14-gopro-pole-edits",
+  "kind": "hard",
+  "steps": [
+   "Camera boom that clamps on a desk 20-45 mm thick, holds a 700 g camera 500 mm out and 400 mm up, arms from 20 mm aluminium tube",
+   "camera needs to tilt and pan",
+   "tube is 25x1.5 actually, and I want to route the usb cable inside it"
+  ]
+ }
+]

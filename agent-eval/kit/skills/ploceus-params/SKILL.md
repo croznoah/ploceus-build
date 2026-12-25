@@ -113,9 +113,10 @@ load 1.25 mm on clip.lip toward +x             // pushed that far (a snap arm, a
 load 30 N on bar.body.side(+z) within x 80..100   // only that stretch of the faces (also after `fixed`, `rests`, `pressure`; `within x 0..40, z 10..20`); a face is held over all of it, so say `within` where only part of it is glued or clamped
 load 20 N at hook.tip toward -z              // a force at a point or a face's middle; one place a line
 load 5 N at {x: 9, y: 0, z: 4} on pinion toward -x   // at a point of one part, where others are near it (a gear's tooth)
-load 2 kg on shelf.top                       // a weight, spread over the face, down
+load 2 kg on shelf.top                       // a weight, spread over the face, down (a param or a sum too: `load (soil_kg * 1 kg) on …`)
 load 1.2 kg on shelf.top height 35 mm        // the same with its middle 35 mm above the face (matters when it shakes or leans)
 load 60 N on wheel.tyre.side toward +y       // a round side is one face: say which way it pushes
+load 800 N on lug.bore toward +x             // a pin or bolt in a hole: it presses on the half it is pushed against, the build sees to that
 load 80 N on tray.pad_l.top, tray.pad_r.top  // one load shared by several faces of one part, by their size
 pressure 0.2 MPa on tank.cavity.walls        // pushes into the faces
 torque 2 N*m on shaft.end around +z          // axis: the face's normal if left out

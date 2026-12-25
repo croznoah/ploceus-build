@@ -1,0 +1,77 @@
+design hedgehog_pencils "Windowsill hedgehog whose spikes are pencils"
+
+param pencil_d   = 8    in 6..9      // widest across a pencil's corners
+param slack      = 0.8  in 0.4..1.5  // hole is this much wider than the pencil
+param pencil_l   = 175  in 80..200
+param body_l     = 124  in 116..150
+param body_w     = 96   in 92..120
+
+let hole_d = pencil_d + slack
+let zc = 30        // height of the widest line of the body
+let zr = 46        // from there to the top of the back
+
+// Foot of each pencil: x, y, z. The lean follows from the place, so they fan out and sweep back.
+let quills = [[-36, 0, 18], [-20, 0, 14], [-4, 0, 14], [12, 0, 16],
+              [-29, 14, 18], [-12, 14, 15], [5, 14, 16],
+              [-29, -14, 18], [-12, -14, 15], [5, -14, 16],
+              [-21, 27, 25], [-4, 27, 24], [13, 27, 25],
+              [-21, -27, 25], [-4, -27, 24], [13, -27, 25]]
+let lean_x(x) = tan((x + 12) * 0.55 - 12)
+let lean_y(y) = tan(y * 0.7)
+
+// Short printed spikes: rings round the body at height z, angle a from the nose
+let ring(z) = sqrt(1 - pow((z - zc) / zr, 2))
+
+part hedgehog material PETG color "#8a5a3c" print: -z {
+  body  = ellipsoid(body_l, body_w, h: 2*zr) at {x: 0, y: 0, z: zc}
+  face  = add loft(ellipse(56, 54), ellipse(50, 48), ellipse(32, 30), ellipse(17, 17), at: [0, 22, 42, 57]) at {x: 30, y: 0, z: 23} along [1, 0, -0.23]
+  brow  = fillet edges(body, face) 3
+  ears  = add ellipsoid(10, 20, h: 26) at {x: 50, y: 23, z: 48}, {x: 50, y: -23, z: 48}
+  paws  = add ellipsoid(26, 18, h: 16) at {x: 44, y: 27, z: 3}, {x: 44, y: -27, z: 3}, {x: -34, y: 34, z: 3}, {x: -34, y: -34, z: 3}
+  for a in [62, 84, 106, 128, 150, 171, 189, 210, 232, 254, 276, 298] {
+    low[a] = add cone(10, 2.4, h: 22) at {x: (body_l/2 - 7.5)*ring(22)*cos(a), y: (body_w/2 - 7.5)*ring(22)*sin(a), z: 20} along [cos(a) - 0.25, sin(a), 1.1]
+  }
+  for a in [50, 86, 111, 140, 160, 180, 200, 220, 249, 274, 310] {
+    mid[a] = add cone(10, 2.4, h: 22) at {x: (body_l/2 - 7.5)*ring(37)*cos(a), y: (body_w/2 - 7.5)*ring(37)*sin(a), z: 35} along [cos(a) - 0.25, sin(a), 1.2]
+  }
+  for i, a in [320, 346, 14, 40] {
+    top[i] = add cone(10, 2.4, h: 22) at {x: (body_l/2 - 7.5)*ring(58)*cos(a), y: (body_w/2 - 7.5)*ring(58)*sin(a), z: 55} along [0.35*cos(a), 0.6*sin(a), 1]
+  }
+  foot  = cut box(300, 300, h: 80) at {x: 0, y: 0, z: -80}
+  for i in 1..16 {
+    hole[i] = cut cylinder(d: hole_d, h: 110) at {x: quills[i][1], y: quills[i][2], z: quills[i][3]} along [lean_x(quills[i][1]), lean_y(quills[i][2]), 1]
+    rim[i]  = chamfer edges(hole[i].side, body) 0.8
+  }
+  for i, s in [-1, 1] {
+    socket[i] = cut cylinder(d: 8.3, h: 20) at {x: 61, y: s*10, z: 26} along [0.45, s*0.6, 0.6]
+  }
+  nose_socket = cut cylinder(d: 11.3, h: 20) at {x: 78, y: 0, z: 11.96} along [1, 0, -0.23]
+}
+
+// Black plugs, printed standing up, glued into their sockets
+for i, s in [-1, 1] {
+  part eye[i] material PETG color "jet black" print: plug.bottom {
+    plug  = cylinder(d: 8, h: 7.5) at {x: 61, y: s*10, z: 26} along [0.45, s*0.6, 0.6]
+    round = fillet plug.top.edges 3
+  }
+}
+part nose material PETG color "jet black" print: plug.bottom {
+  plug  = cylinder(d: 11, h: 13.5) at {x: 78, y: 0, z: 11.96} along [1, 0, -0.23]
+  round = fillet plug.top.edges 4.5
+}
+
+for i in 1..16 {
+  part pencil[i] reference weighs 5 g color "#e8b23a" {
+    wood = cylinder(d: pencil_d, h: pencil_l - 18) at {x: quills[i][1], y: quills[i][2], z: quills[i][3]} along [lean_x(quills[i][1]), lean_y(quills[i][2]), 1]
+    tip  = add cone(pencil_d, 1, h: 18) on wood.top
+  }
+}
+
+printer { infill: 15, walls: 3 }
+ambient sunny_window
+check single_solid(hedgehog)
+check min_wall(hedgehog) >= 1.6
+check keeps_shape(hedgehog)
+check fits_bed(hedgehog, bed: size(220, 220, 250))
+check tip_angle(hedgehog, with: [pencil[11], pencil[12], pencil[13]]) >= 15   // pencils on one side only
+check looks("front: a round spiky body, two ears, two black eyes and a black nose; side: a domed back full of pencils that lean back like quills, a pointed snout low at the front")

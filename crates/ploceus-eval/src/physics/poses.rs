@@ -121,6 +121,13 @@ pub(crate) fn tip_angle(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer>
         }
         loads_text = format!(" under case {name}: {}{}", used.join(", "), if skipped.is_empty() { String::new() } else { format!(" ({} left out: a torque does not move the centre of pressure here)", skipped.join(", ")) });
     }
+    // Not resting as posed (one foot a hair low): rocked onto its feet first.
+    let turns = crate::checks::rocks(meshes.iter().flat_map(|m| m.positions.iter().copied()), com);
+    let com = turns.iter().fold(com, crate::checks::turned);
+    for p in meshes.iter_mut().flat_map(|m| &mut m.positions).chain(forces.iter_mut().map(|f| &mut f.0)) {
+        *p = turns.iter().fold(*p, crate::checks::turned);
+    }
+    let rocked = if turns.is_empty() { String::new() } else { format!(", rocked {} deg onto its feet first (as posed one of them is lower than the rest)", trim((turns.iter().map(|t| t.2).sum::<f64>().to_degrees() * 100.0).round() / 100.0)) };
     let floor = meshes.iter().flat_map(|m| m.positions.iter().map(|p| p.z)).fold(f64::INFINITY, f64::min);
     let mut foot: Vec<(f64, f64)> = meshes.iter().flat_map(|m| m.positions.iter().filter(|p| p.z < floor + 0.05).map(|p| (p.x, p.y))).collect();
     let hull = crate::checks::convex_hull(&mut foot);
@@ -157,7 +164,7 @@ pub(crate) fn tip_angle(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer>
         least.0,
         Dim::ANGLE,
         format!(
-            " for {}{posed}{loads_text}: centre of mass {} ({} total), centre of pressure ({}, {}) on the floor; {what} near x {}, y {} [tier: reduced (statics on the footprint as posed)]",
+            " for {}{posed}{rocked}{loads_text}: centre of mass {} ({} total), centre of pressure ({}, {}) on the floor; {what} near x {}, y {} [tier: reduced (statics on the footprint as posed)]",
             parts.join(" + "),
             pt(com),
             show(wsum / ploceus_lang::units::G * 1e-3, Dim::MASS),

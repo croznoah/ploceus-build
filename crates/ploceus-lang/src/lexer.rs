@@ -196,6 +196,8 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
                         '\'' => "strings use double quotes",
                         '^' => "a power is `pow(x, 3)`; a square also `x * x`",
                         '?' => "one value or the other is `if a > b then 4 else 2`",
+                        '|' => "either of two is `a or b`",
+                        '&' => "both of two is `a and b`; or two `check` lines",
                         _ => "remove it",
                     };
                     return Err(Diag::error("E0003", format!("unexpected character `{ch}`"), Span::new(i, i + ch.len_utf8())).fix(hint));

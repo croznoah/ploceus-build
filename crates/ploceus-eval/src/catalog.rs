@@ -594,6 +594,10 @@ pub fn search(query: &str) -> Vec<(&'static Entry, Option<usize>)> {
             } else if let Some(i) = e.sizes.iter().position(|s| norm_size(s) == *w) {
                 score += 4;
                 row = Some(i);
+            } else if let Some(i) = e.sizes.iter().position(|s| norm_size(s).split(|c: char| !c.is_ascii_digit()).find(|n| !n.is_empty()) == Some(w.as_str())) {
+                // (`linear bearing 12`: the LM12UU.)
+                score += 3;
+                row = Some(i);
             } else if let Some(i) = e.sizes.iter().position(|s| norm_size(s).starts_with(w.as_str())).filter(|_| digits) {
                 score += 2;
                 row = Some(i);

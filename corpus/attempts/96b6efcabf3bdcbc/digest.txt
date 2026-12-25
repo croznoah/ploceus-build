@@ -1,0 +1,35 @@
+checks
+  pass  safety_factor(ring1) >= 2  (safety_factor(ring1) is 3.53 (against PETG yield 44.6 MPa in the peak's direction; peak 12.6 MPa at (-166.2, 12, 9.7), on `ring_bore.bore`, at a face that is held) in case main [FEA: 28,969 quadratic tets, 713 ms; it is not a clean beam, plate or pressure vessel … [more: --detail all]
+  pass  deflection(ring1) <= 1 mm  (deflection(ring1) is 0.218 mm at (-160.5, 0, -25.2) in case main [FEA: 28,969 quadratic tets, 713 ms; it is not a clean beam, plate or pressure vessel (`ring1.ring_bore.bore` faces several ways: a beam needs a flat end)]; assumes solid, as the design gives no … [more: --detail all]
+  pass  single_solid(ring1)  [C0101]
+  pass  min_wall(ring1) >= 1.6  (min_wall(ring1) is 2 mm, between `hoop.bottom` and `eye.side(-x)` near (-168.5, -0.7, -31))  [C0201]
+  pass  fits_bed(ring1, bed: size(220, 220, 250))  [C0102]
+note[N0303] drops: `pole`, let go where it is modelled, does not stay: it moves 9.9 mm and comes to rest on `ring1.ring_bore`, `ring1.hoop`, `ring2.ring_bore` … [more: --detail N0303]
+note[N0202] bill of materials: make ring1 (6.8 g PETG, 5.3 cm³), ring2 (6.8 g PETG, 5.3 cm³), ring3 (6.8 g PETG, 5.3 cm³), ring4 (6.8 g PETG, 5.3 cm³), ring5 … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `ring1`: 8 (6 along z within [x -169.5..-160.5, y -2.5..2.5, z -36.5..-25.9]; 2 along y [x -169.5, y … [more: --detail N0111]
+note[N0110] gaps between parts: `pole` touches `ring1` over x -169.5..-160.5, y -1.8..1.4, z 13.9..14; `pole` touches `ring2` over x -139.5..-130.5, y … [more: --detail N0110]
+note[N0604] print: `ring1` lies on its -x side (`print: -x`): 47 x 57 x 9 mm, 312.2 mm² on the bed; needs no support; bridges `eye.side(+x)` 6 mm (within the … [more: --detail N0604]
+note[N0604] print: `ring10` lies on its -x side (`print: -x`): 47 x 57 x 9 mm, 312.2 mm² on the bed; needs no support; bridges `eye.side(+x)` 6 mm (within the 15 mm it spans)
+note[N0604] print: `ring11` lies on its -x side (`print: -x`): 47 x 57 x 9 mm, 312.2 mm² on the bed; needs no support; bridges `eye.side(+x)` 6 mm (within the 15 mm it spans)
+note[N0604] print: `ring12` lies on its -x side (`print: -x`): 47 x 57 x 9 mm, 312.2 mm² on the bed; needs no support; bridges `eye.side(+x)` 6 mm (within the 15 mm it spans)
+note[N0602] material: `ring1` PETG 6.8 g solid, about 6.8 g printed, 2.21 m of filament; `ring2` PETG 6.8 g solid, about 6.8 g printed, 2.21 m of filament; … [more: --detail N0602]
+note[N0600] structural: `ring1` case main, FEA: 28,969 quadratic tets, 713 ms: deflection 0.218 mm at (-160.5, 0, -25.2) toward (0.004, 0.006, -1); stress 12.6 … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 40 N toward -z
+    force 40 N over ring1.eye.side(-z) (28.1 mm², 1 face) toward -z on `ring1`
+    fixed ring1.ring_bore.bore on `ring1` (225.7 mm², 1 face, facing -z)
+
+problems
+error[E0520] ring1.rims: a chamfer of 0.8 mm does not fit on the edge between lug.side(-y) and hoop.bottom: it would reach past the edge of lug.side(-y) near (-168.70, -2.50, -27.16)
+  --> design.weave:32:5
+   |  rims = chamfer [hoop.top.edges, hoop.bottom.edges] 0.8     // both flat sides, inside and out
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller chamfer (smaller sizes tried (0.6, 0.4, 0.25) do not build either)
+   = kernel: chamfer, blend-trace (reaches-past): lug.side(-y) (plane), hoop.bottom (plane); size 0.8; at (-168.7, -2.5, -27.159)
+warning[W0755] 12 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `ring1` (0.02 mm from `pole`), `ring2` (0.02 mm from `pole`), `ring3` (0.02 mm from `pole`), `ring4` (0.02 mm from `pole`), `ring5` (0.02 mm from `pole`), `ring6` (0.02 mm from `pole`), `ring7` (0.02 mm from `pole`), `ring8` (0.02 mm from `pole`), `ring9` (0.02 mm from `pole`), `ring10` (0.02 mm from `pole`), `ring11` (0.02 mm from `pole`), `ring12` (0.02 mm from `pole`)
+  --> design.weave:26:8
+   = fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.2 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: `foot = chamfer edges(hoop.bottom, ring_bore) 0.4` in `ring1`, `ring2`, `ring3`, `ring4`, `ring5`, `ring6`, `ring7`, `ring8`, `ring9`, `ring10`, `ring11`, `ring12`
+   = may only come from `ring1.rims` failing: fix that first, then look at this again
+summarised: the full digest is 19762 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 1 warning; 5 checks pass; first error[E0520] ring1.rims; fix: use a smaller chamfer (smaller sizes tried (0.6, 0.4, 0.25) do not build either); all of them, with fixes, under `problems` above

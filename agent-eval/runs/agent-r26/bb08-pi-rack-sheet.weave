@@ -1,0 +1,132 @@
+design pi_rack "1U 19 inch sheet metal shelf for four Raspberry Pi 5, jacks at the front, 40 mm fan at the back"
+
+// x = width, y = 0 is the front face of the panel and +y goes back into the rack, z = 0 is the underside
+param t = 1.5 mm                     // sheet
+param w = 438 in 400..440            // tray over its side walls; the lid and its screws go outside them
+param depth = 150 in 140..260        // front face to back face
+param pitch = 107 in 100..108        // board to board: leaves room for the USB-C and HDMI plugs beside each
+param lift = 6 in 5..8               // clinch standoffs
+param standoff_hole = 4.2 mm         // from the data sheet of the standoffs and nuts you buy
+let panel_w = 482.6                  // 19 inch
+let panel_h = 43.6                   // 1U less the usual gap
+let ear_x = 465.1/2                  // rack screws, 465.1 apart
+let play = 0.3
+let lid_z = panel_h - 0.2 - t        // underside of the lid
+let side_h = lid_z - 1.5             // side walls stop short of the lid's bends
+let shift = 18                       // boards sit right of the middle of their bays, plugs on their left
+let cx = [for i in 1..4: shift + (i - 2.5)*pitch]
+let jut = 3                          // the jacks stand this far past the board's edge
+let by = jut + 42.5                  // board's middle
+let pcb_z = t + lift
+let pcb_top = pcb_z + 1.6
+let mounts = [[-24.5, 39], [24.5, 39], [-24.5, -19], [24.5, -19]]    // from the board's middle, SD card end at +y
+let fan_z = t + 20.3
+let lid_x = w/2 + play + t/2           // middle of the lid's side flanges
+let screw_y = [30, depth - 30]
+let screw_z = 34
+
+part tray material dx51d made: sheet {
+  body  = folded_tray(w, depth, h: panel_h, t: t) at {x: 0, y: depth/2, z: 0}
+  low_l = cut box(12, depth + 2, h: 10) at {x: -w/2, y: depth/2 + 2.7, z: side_h}
+  low_r = cut box(12, depth + 2, h: 10) at {x: w/2, y: depth/2 + 2.7, z: side_h}
+  low_b = cut box(w + 2, 12, h: 10) at {x: 0, y: depth, z: lid_z - 0.1}
+  // the ears are the side walls folded outward, so the load runs straight from the walls into the rack
+  gap_l = cut box(10, 12, h: 60) at {x: -w/2 - 2.2, y: 0, z: -1}
+  gap_r = cut box(10, 12, h: 60) at {x: w/2 + 2.2, y: 0, z: -1}
+  low_c = cut box(12, 12, h: 4.3) at [for s in [-1, 1]: {x: s*(w/2 + 2.4), y: 0, z: -1}]
+  ear_l = add stroke([-w/2 + t/2, 6], [-w/2 + t/2, t/2], [-panel_w/2, t/2], w: t, r: 1.5*t, h: side_h - 3.3) at {x: 0, y: 0, z: 3.3}
+  ear_r = add stroke([w/2 - t/2, 6], [w/2 - t/2, t/2], [panel_w/2, t/2], w: t, r: 1.5*t, h: side_h - 3.3) at {x: 0, y: 0, z: 3.3}
+  tips  = add box(panel_w/2 - w/2 - 2, t, h: panel_h - 0.6) at [for s in [-1, 1]: {x: s*(panel_w/2 + w/2 + 2)/2, y: t/2, z: 0.6}]
+  rack  = cut slot(10, 7, h: 10) at [for s in [-1, 1], v in [-1, 1]: {x: s*ear_x, y: -5, z: panel_h/2 + v*15.875}] along +y
+
+  eth   = cut box(x: 17.4, y: 10, z: 15.2) at [for c in cx: {x: c - 17.8, y: 0, z: pcb_top - 0.7}]
+  usb_1 = cut box(x: 14.6, y: 10, z: 17.4) at [for c in cx: {x: c + 1.1, y: 0, z: pcb_top - 0.6}]
+  usb_2 = cut box(x: 14.6, y: 10, z: 17.4) at [for c in cx: {x: c + 19, y: 0, z: pcb_top - 0.6}]
+  vents = cut slot(24, 3) on body.front.side(-y) at [for c in cx, k in 0..5: {x: c - 53.5 + (k - 2.5)*6, z: 22}] spin 90 through 5
+
+  // under the fan the back wall is a flat tab beside the bend, so the fan's screws and grille stay clear of it
+  relief = cut box(52, 8, h: 4.4) at {x: 0, y: depth - 3.9, z: -1}
+  tab    = add box(48, t, h: 6) at {x: 0, y: depth - t/2, z: 0}
+  grille = cut hole(d: 4.6) on body.back.side(+y) at hexgrid(6.1, d: 37 - 4.6, centre: {x: 0, z: fan_z}) through 5
+  fan_s  = cut hole(M3 clearance) on body.back.side(+y) at [for a in [-16, 16], b in [-16, 16]: {x: a, z: fan_z + b}] through 5
+  cables = cut hole(22.2x15.9-7.9 grommet) on body.back.side(+y) at [for c in cx: {x: c - shift, z: 22}] through 5
+
+  posts_h = cut hole(d: standoff_hole) on body.top at [for c in cx, m in mounts: {x: c + m[1], y: by + m[2]}] through 5
+  nuts_l  = cut hole(d: standoff_hole) on body.left.side(-x) at [for y in screw_y: {y: y, z: screw_z}] through 5
+  nuts_r  = cut hole(d: standoff_hole) on body.right.side(+x) at [for y in screw_y: {y: y, z: screw_z}] through 5
+}
+
+part lid material dx51d made: sheet {
+  // flat top, a flange folded down each side, over the outside of the tray
+  body = stroke([-lid_x, lid_z - 14], [-lid_x, lid_z + t/2], [lid_x, lid_z + t/2], [lid_x, lid_z - 14], w: t, r: 1.5*t, h: depth - t - 0.4) at {x: 0, y: depth, z: 0} along -y
+  notch = cut box(10, 12, h: 40) at [for s in [-1, 1]: {x: s*(lid_x + 2), y: 0, z: 10}]      // clear of the ears' bends
+  screws_l = cut hole(M3 clearance) at [for y in screw_y: {x: -lid_x - 4, y: y, z: screw_z}] along +x through 8
+  screws_r = cut hole(M3 clearance) at [for y in screw_y: {x: lid_x + 4, y: y, z: screw_z}] along -x through 8
+}
+
+// ---- bought ----
+for i in 1..4 {
+  part pi[i] reference material copper_board {
+    board = std.raspberry_pi_5(pcb_t: 1.6) at {x: cx[i], y: by, z: pcb_z} spin -90
+    net   = add box(16, 21.3, h: 13.5) at {x: cx[i] - 17.8, y: 10.65, z: pcb_top}
+    jack_a = add box(13.1, 17.5, h: 16) at {x: cx[i] + 1.1, y: 8.75, z: pcb_top}
+    jack_b = add box(13.1, 17.5, h: 16) at {x: cx[i] + 19, y: 8.75, z: pcb_top}
+    pwr   = add box(7.4, 9, h: 3.2) at {x: cx[i] - 25.3, y: by + 31.3, z: pcb_top}
+    cool  = add box(40, 45, h: 13) at {x: cx[i] - 1, y: by - 0.5, z: pcb_top}
+    net_in = cut port(11.7, 8, depth: 12) on net.side(-y)
+    usb_1  = cut port(12, 4.5, depth: 12) on jack_a.side(-y) at {x: cx[i] + 1.1, z: pcb_top + 4.5}
+    usb_2  = cut port(12, 4.5, depth: 12) on jack_a.side(-y) at {x: cx[i] + 1.1, z: pcb_top + 12}
+    usb_3  = cut port(12, 4.5, depth: 12) on jack_b.side(-y) at {x: cx[i] + 19, z: pcb_top + 4.5}
+    usb_4  = cut port(12, 4.5, depth: 12) on jack_b.side(-y) at {x: cx[i] + 19, z: pcb_top + 12}
+    power  = cut port(9, 2.6) on pwr.side(-x)
+  }
+  part posts[i] reference material steel {      // flush clinch standoffs, M2.5
+    body  = cylinder(d: 5, h: lift) at [for m in mounts: {x: cx[i] + m[1], y: by + m[2], z: t}]
+    shank = add cylinder(d: standoff_hole, h: t) at [for m in mounts: {x: cx[i] + m[1], y: by + m[2], z: 0}]
+    bore  = cut hole(M2.5 tap) at [for m in mounts: {x: cx[i] + m[1], y: by + m[2], z: t + lift}] along -z through 10
+  }
+  hardware M2.5x5 pan x4 at pi[i].board.holes "board to standoffs"
+}
+for i, s in [-1, 1] {
+  part nuts[i] reference material steel {       // clinch nuts, M3, in the side walls
+    body  = cylinder(d: 6.3, h: 2) at [for y in screw_y: {x: s*(w/2 - t), y: y, z: screw_z}] along [-s, 0, 0]
+    shank = add cylinder(d: standoff_hole, h: t) at [for y in screw_y: {x: s*w/2, y: y, z: screw_z}] along [-s, 0, 0]
+    bore  = cut hole(M3 tap) at [for y in screw_y: {x: s*(w/2 + 1), y: y, z: screw_z}] along [-s, 0, 0] through 8
+  }
+}
+part fan reference {
+  frame = std.fan("40x20") at {x: 0, y: depth - t, z: fan_z} along -y
+}
+hardware M3x25 pan x4 at tray.fan_s nut: plain "fan"
+hardware M3x6 pan x2 at lid.screws_l "lid"
+hardware M3x6 pan x2 at lid.screws_r "lid"
+hardware 22.2x15.9-7.9 grommet x4 at tray.cables "power cables"
+hardware M6x16 pan x4 at tray.rack "rack screws and cage nuts"
+
+material copper_board from g10 { conductivity: 10 W/m/K }
+
+// ---- what it has to stand ----
+fixed tray.rack
+load 50 N on tray.body.top                      // about 1 kg of boards, and a hand
+check safety_factor(tray) >= 2
+check deflection(tray) <= 2 mm
+heat 8 W in pi[1]
+heat 8 W in pi[2]
+heat 8 W in pi[3]
+heat 8 W in pi[4]
+ambient 30 degC                                  // solved with still air: the fan only helps
+check temperature(pi[1]) <= 80 degC
+check temperature(pi[4]) <= 80 degC
+
+check single_solid(tray)
+check makeable(tray, lid)
+check height(tray) <= 44.45
+check width(lid) <= 446                         // rack opening is 450
+for i in 1..4 {
+  check plugs_in(pi[i].net_in)
+  check plugs_in(pi[i].usb_1)
+  check plugs_in(pi[i].usb_4)
+  check plugs_in(pi[i].power)
+}
+check gap(fan, lid) >= 0.1
+check clearance(lid, tray) >= 0.09

@@ -1,0 +1,60 @@
+design shaft_gauge_8h7 "Double-ended go / no-go snap gauge for 8 h7 shafts"
+
+// The shaft: 8 h7 = 8.000 / 7.985 mm
+param shaft_max = 8.000 in 7.9..8.1
+param shaft_min = 7.985 in 7.9..8.1
+// The gauge maker's allowances for IT7, 6 to 10 mm (ISO 1938 system)
+param wear_in = 0.002 in 0..0.005      // GO is made this much under the shaft's top limit, to wear into
+param gauge_tol = 0.00125 in 0.0005..0.003   // each gap, plus or minus
+
+param len = 100 in 80..140
+param wid = 36 in 30..50
+param thick = 8 in 6..12
+param land = 14 in 10..20              // length of the ground jaws
+param relief_d = 11 in 9.5..14         // clearance hole the grinding wheel runs out into
+
+let go_gap = shaft_max - wear_in
+let nogo_gap = shaft_min
+let hole_x = len/2 - land - sqrt(pow(relief_d/2, 2) - 16)
+
+part gauge material o1 made: machined {
+  body = rounded_box(len, wid, h: thick, r: 5)
+  go = cut box(x: len/2 - hole_x, y: go_gap, z: thick) at {x: -(len/2 + hole_x)/2, y: 0, z: 0}
+  nogo = cut box(x: len/2 - hole_x, y: nogo_gap, z: thick) at {x: (len/2 + hole_x)/2, y: 0, z: 0}
+  relief = cut hole(d: relief_d) on body.top at [{x: -hole_x, y: 0}, {x: hole_x, y: 0}] through
+  // mouth lead-ins, 1 mm at 45 degrees
+  lead_go = cut polygon([-len/2 - 1, -go_gap/2 - 2], [-len/2 + 1, -go_gap/2], [-len/2 + 1, go_gap/2], [-len/2 - 1, go_gap/2 + 2], h: thick) at {x: 0, y: 0, z: 0}
+  lead_nogo = cut polygon([len/2 + 1, -nogo_gap/2 - 2], [len/2 + 1, nogo_gap/2 + 2], [len/2 - 1, nogo_gap/2], [len/2 - 1, -nogo_gap/2], h: thick) at {x: 0, y: 0, z: 0}
+  // two notches tell the NO GO end by feel
+  notch = cut cylinder(d: 5, h: thick) at [{x: 30, y: wid/2 + 0.5, z: 0}, {x: 30, y: -wid/2 - 0.5, z: 0}]
+  t_size = cut text("8 h7", size: 6, depth: 0.3) on body.top at {x: 0, y: 0}
+  t_go = cut text("GO", size: 5, depth: 0.3) on body.top at {x: -36, y: 12}
+  t_go_mm = cut text("8.000", size: 4, depth: 0.3) on body.top at {x: -36, y: -12}
+  t_nogo = cut text("NO GO", size: 4, depth: 0.3) on body.top at {x: 39, y: 12}
+  t_nogo_mm = cut text("7.985", size: 4, depth: 0.3) on body.top at {x: 39, y: -12}
+  ease = chamfer edges(body.top, body) 0.5
+}
+
+datum A gauge.body.bottom
+datum B gauge.go.side(+y)
+datum C gauge.nogo.side(+y)
+tolerance distance(gauge.go.side(-y), gauge.go.side(+y)) gauge_tol
+tolerance distance(gauge.nogo.side(-y), gauge.nogo.side(+y)) gauge_tol
+tolerance gauge.go.side(-y) parallelism 0.001 to B
+tolerance gauge.nogo.side(-y) parallelism 0.001 to C
+tolerance gauge.go.side(+y) perpendicularity 0.005 to A
+tolerance gauge.nogo.side(+y) perpendicularity 0.005 to A
+finish gauge.go.side(+y) Ra 0.1
+finish gauge.go.side(-y) Ra 0.1
+finish gauge.nogo.side(+y) Ra 0.1
+finish gauge.nogo.side(-y) Ra 0.1
+tolerance gauge general medium
+
+// A 5 N push must not spring a jaw open by a size that matters
+fixed gauge.notch
+load 5 N on gauge.go.side(+y) toward +y
+check deflection(gauge) <= 0.0005 mm
+check single_solid(gauge)
+check min_wall(gauge) >= 5
+check go_gap < shaft_max
+check go_gap > nogo_gap

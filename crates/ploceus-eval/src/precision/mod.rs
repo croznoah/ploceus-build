@@ -145,18 +145,19 @@ pub fn roughness(ra: f64) -> String {
     if inches() { format!("Ra {} µin", (ra / 0.0254).round()) } else { format!("Ra {}", num(ra)) }
 }
 
-/// `0.0105`, `8`: a length to a tenth of a micron (in inches: to a ten-thousandth).
+/// `0.0105`, `8`: a length to a tenth of a micron, a very small one to a hundredth (in inches: to a
+/// ten-thousandth).
 pub fn num(x: f64) -> String {
     let x = if inches() { x / 25.4 } else { x };
-    let s = format!("{x:.4}");
+    let s = if x.abs() < 0.01 && !inches() { format!("{x:.5}") } else { format!("{x:.4}") };
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" { "0".into() } else { s.into() }
 }
 
 /// `±0.05`, `+0.015/0`, `-0.005/-0.014`.
 pub fn bounds(lo: f64, hi: f64) -> String {
-    let one = |x: f64| if x.abs() < 5e-5 { "0".to_string() } else { format!("{}{}", if x > 0.0 { "+" } else { "" }, num(x)) };
-    if (lo + hi).abs() < 5e-5 { format!("±{}", num(hi)) } else { format!("({}/{})", one(hi), one(lo)) }
+    let one = |x: f64| if x.abs() < 5e-6 { "0".to_string() } else { format!("{}{}", if x > 0.0 { "+" } else { "" }, num(x)) };
+    if (lo + hi).abs() < 5e-6 { format!("±{}", num(hi)) } else { format!("({}/{})", one(hi), one(lo)) }
 }
 
 /// What follows a diameter: `H7 (+0.021/0)`, `±0.05`.
@@ -374,6 +375,14 @@ impl Line<'_> {
 
     fn tolerance(&self, word: Option<&str>, value: Option<&Expr>, to: &[&str], before: &[Precise], broken: &[&str]) -> Told<Precise> {
         let kind = word.and_then(|w| Kind::ALL.iter().copied().find(|k| k.word() == w));
+        // A param's name: how far it may be off.
+        if let (None, None, Some(w)) = (kind, value, word)
+            && w != "limits" && w != "general" && !limits::is_fit(w)
+            && self.ev.vars.get(w).is_some()
+        {
+            let named = Expr { kind: ExprKind::Name(w.to_string()), span: self.of.span };
+            return self.tolerance(None, Some(&named), to, before, broken);
+        }
         if kind.is_none() && !to.is_empty() {
             return Err(self.bad("`to` names datums, which a size is not measured from", "leave out `to …`, or say what is held to them: `position 0.1 to A, B`, `parallelism 0.05 to A`"));
         }

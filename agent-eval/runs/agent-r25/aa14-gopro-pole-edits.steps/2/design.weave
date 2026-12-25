@@ -1,0 +1,217 @@
+design desk_camera_boom "Desk-clamp camera boom: 20 mm aluminium tube post and arm in printed split clamps"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG, infill: 50, walls: 5 }
+
+// z = 0 is the desk top, x = 0 the desk edge; the desk runs toward +x
+param desk_t   = 30 in 20..45 @user "desk thickness (only moves the clamp screw)"
+param reach    = 500 in 300..500 @user "desk edge to camera screw"
+param height_c = 400 in 250..400 @user "desk top to camera base, camera level"
+param camera_m = 0.7 in 0.1..0.7 "camera mass, kg"
+param tube_d   = 20
+param tube_w   = 2 "tube wall"
+param fit      = 0.15 in 0.1..0.3 "gap a side round a tube, closed by the pinch bolts"
+param slit     = 3
+
+let px = -19                       // post axis
+let ay = 26                        // the arm passes beside the post
+let ax_z = height_c - 29.5         // tilt axis, level across the arm end
+let hp = ax_z - 43                 // top of the head plate, the pan joint
+let az = hp - 18                   // arm axis
+let bore = tube_d + 2*fit
+let sx = 34                        // clamp screw axis
+let sy = 3
+let jaw_z = -57                    // top of the lower jaw
+let head_z = -(desk_t + 93)        // under the M10 head
+let hx = reach - 92                // back of the camera head
+let arm_x0 = px - 25
+let arm_x1 = hx + 46
+let post_top = az + 8
+
+part desk reference fixed material oak {
+  slab = box(620, 360, h: desk_t) at {x: 310, y: 0, z: -desk_t}
+}
+
+part base material PETG color "#30343a" print: -y {
+  body  = polygon([-38, 70, r: 4], [-38, -4, r: 20], [-44, -14, r: 20], [-44, jaw_z - 32, r: 10], [20, jaw_z - 32, r: 10], [56, jaw_z - 26, r: 6], [56, jaw_z, r: 4], [0, jaw_z, r: 8], [0, 0], [60, 0, r: 2], [60, 10, r: 4], [22, 24, r: 8], [0, 24, r: 4], [0, 70, r: 4], h: 46) along -y at {x: 0, y: 26, z: 0}
+  bore_ = cut hole(d: bore, depth: 62, print: teardrop) at {x: px, y: 0, z: 70} along -z
+  slit_ = cut box(x: slit, y: 40, z: 70) at {x: px, y: 20, z: 8}
+  bolts = cut hole(M5 clearance) at {x: -38, y: 17, z: 37}, {x: -38, y: 17, z: 57} along +x through
+  nuts  = cut hex(M5 nut, h: 5.2) at {x: -5.2, y: 17, z: 37}, {x: -5.2, y: 17, z: 57} along +x spin 30
+  screw = cut hole(d: 11, depth: 60, print: teardrop) at {x: sx, y: sy, z: jaw_z - 45}
+  trap  = cut hex(M10 nut, h: 20) at {x: sx, y: sy, z: jaw_z - 9}
+  foot  = chamfer edges(body.top, body) 0.5
+}
+
+part post material al6061 {
+  tube_ = tube(od: tube_d, id: tube_d - 2*tube_w, h: post_top - 8) at {x: px, y: 0, z: 8}
+}
+
+part elbow material PETG color "#e8823a" {
+  arm_b  = polygon([12, -28], [26, -28], [42, -12, r: 6], [42, 27, r: 4], [12, 27, r: 2], h: 56) along +x at {x: px - 28, y: 0, z: az}
+  post_b = add box(x: 34, y: 39, z: 36) at {x: px, y: -5.5, z: az - 28}
+  post_h = cut cylinder(d: bore, h: 80) at {x: px, y: 0, z: az - 40}
+  arm_h  = cut hole(d: bore, depth: 70, print: teardrop) at {x: px - 35, y: ay, z: az} along +x
+  slit_p = cut box(x: slit, y: 40, z: 80) at {x: px, y: -20, z: az - 40}
+  slit_a = cut box(x: 70, y: slit, z: 40) at {x: px, y: ay, z: az}
+  bolts_p = cut hole(M5 clearance) at {x: px - 17, y: -17, z: az - 19}, {x: px - 17, y: -17, z: az - 1} along +x through
+  nuts_p  = cut hex(M5 nut, h: 5.2) at {x: px + 11.8, y: -17, z: az - 19}, {x: px + 11.8, y: -17, z: az - 1} along +x
+  bolts_a = cut hole(M5 clearance) at {x: px - 16, y: 42, z: az + 17}, {x: px + 16, y: 42, z: az + 17} along -y through
+  nuts_a  = cut hex(M5 nut, h: 5.2) at {x: px - 16, y: 17.2, z: az + 17}, {x: px + 16, y: 17.2, z: az + 17} along -y
+  foot = chamfer edges(arm_b.side(1), [post_h, slit_p]) 0.4
+}
+
+part arm material al6061 {
+  tube_ = tube(od: tube_d, id: tube_d - 2*tube_w, h: arm_x1 - arm_x0) at {x: arm_x0, y: ay, z: az} along +x
+}
+
+part head material PETG color "#e8823a" print: flipped {
+  block  = box(x: 52, y: 34, z: 42.5) at {x: hx + 26, y: ay, z: az - 24.5}
+  plate  = add rounded_box(66, 44, h: 9, r: 6) at {x: reach - 11, y: ay, z: hp - 9}
+  ribs   = add polygon([hx + 50, hp - 5], [hx + 50, az - 12], [reach - 22, hp - 9], [reach - 22, hp - 5], h: 4) along -y at {x: 0, y: ay + 17, z: 0}, {x: 0, y: ay - 13, z: 0}
+  tube_h = cut hole(d: bore, depth: 56, print: teardrop) at {x: hx - 10, y: ay, z: az} along +x
+  slit_h = cut box(x: 80, y: slit, z: 40) at {x: hx + 20, y: ay, z: az - 40}
+  bolts  = cut hole(M5 clearance) at {x: hx + 12, y: ay + 17, z: az - 17}, {x: hx + 38, y: ay + 17, z: az - 17} along -y through
+  nuts   = cut hex(M5 nut, h: 5.2) at {x: hx + 12, y: ay - 11.8, z: az - 17}, {x: hx + 38, y: ay - 11.8, z: az - 17} along -y
+  pan    = cut hole(M6 clearance) on plate.bottom at {x: reach, y: ay} through
+  foot   = chamfer edges(block.top, plate) 0.4
+}
+
+// Turns on the head plate (pan) and carries the tilt joint on its ear
+part yoke material PETG color "#30343a" {
+  base_ = cylinder(d: 44, h: 10) at {x: reach, y: ay, z: hp}
+  foot_ = add box(x: 34, y: 34, z: 10) at {x: reach + 17, y: ay, z: hp}
+  ear   = add box(x: 9, y: 34, z: 43) at {x: reach + 29.5, y: ay, z: hp}
+  ear_r = add cylinder(d: 34, h: 9) at {x: reach + 25, y: ay, z: ax_z} along +x
+  web   = fillet edges(ear.side(-x), [base_.top, foot_.top]) 5
+  pan   = cut hole(M6 clearance) at {x: reach, y: ay, z: hp + 5.5} along -z through
+  pan_h = cut hex(af: 10.3, h: 20) at {x: reach, y: ay, z: hp + 5.5}
+  tilt_ = cut hole(M6 clearance) at {x: reach + 20, y: ay, z: ax_z} along +x through
+  ease  = cut cylinder(d: 18, h: 0.6) at {x: reach + 25, y: ay, z: ax_z} along +x   // presses on its rim only: more grip
+}
+
+// Camera plate; its lug tilts on the yoke's ear
+part cradle material PETG color "#e8823a" print: flipped {
+  plate = rounded_box(50, 44, h: 7.5, r: 6) at {x: reach, y: ay, z: height_c - 7.5}
+  lug   = add box(x: 10, y: 32, z: 27) at {x: reach + 20, y: ay, z: ax_z}
+  lug_r = add cylinder(d: 32, h: 10) at {x: reach + 15, y: ay, z: ax_z} along +x
+  web   = fillet edges(lug.side(-x), plate.bottom) 4
+  tilt_ = cut hole(M6 clearance) at {x: reach + 19.5, y: ay, z: ax_z} along +x through
+  head_ = cut hex(af: 10.3, h: 20) at {x: reach - 0.5, y: ay, z: ax_z} along +x
+  cam   = cut hole(1/4-20 clearance) on plate.bottom at {x: reach, y: ay} through
+}
+
+let grip_d = 36
+part pan_knob material PETG color "#e8823a" print: flipped {
+  body  = cylinder(d: grip_d, h: 16) at {x: reach, y: ay, z: hp - 25}
+  grips = cut cylinder(d: 10, h: 40) at [for i in 0..5: {x: reach + 21*cos(i*60), y: ay + 21*sin(i*60), z: hp - 40}]
+  hole_ = cut hole(M6 clearance) at {x: reach, y: ay, z: hp - 9} along -z through
+  nut   = cut hex(M6 nut, h: 20) at {x: reach, y: ay, z: hp - 35}
+}
+part tilt_knob material PETG color "#e8823a" print: +x {
+  body  = cylinder(d: grip_d, h: 16) at {x: reach + 34, y: ay, z: ax_z} along +x
+  grips = cut cylinder(d: 10, h: 40) at [for i in 0..5: {x: reach + 20, y: ay + 21*cos(i*60), z: ax_z + 21*sin(i*60)}] along +x
+  hole_ = cut hole(M6 clearance) at {x: reach + 34, y: ay, z: ax_z} along +x through
+  nut   = cut hex(M6 nut, h: 20) at {x: reach + 40, y: ay, z: ax_z} along +x
+}
+
+part pad material PETG color "#e8823a" {
+  body = cylinder(d: 36, h: 8) at {x: sx, y: sy, z: -desk_t - 8}
+  seat = cut cylinder(d: 10.6, h: 5) on body.bottom
+}
+
+part knob material PETG color "#e8823a" print: flipped {
+  body  = cylinder(d: 52, h: 17) at {x: sx, y: sy, z: head_z - 7}
+  grips = cut cylinder(d: 14, h: 40) at [for i in 0..5: {x: sx + 30*cos(i*60), y: sy + 30*sin(i*60), z: head_z - 20}]
+  shank = cut cylinder(d: 10.5, h: 40) at {x: sx, y: sy, z: head_z - 10}
+  hex_  = cut hex(af: 16.3, h: 17) at {x: sx, y: sy, z: head_z - 17}
+}
+
+part clamp_screw reference material steel {      // M10x90 hex head screw
+  shank = cylinder(d: 10, h: 90) at {x: sx, y: sy, z: head_z}
+  head_ = add hex(af: 16, h: 6.4) at {x: sx, y: sy, z: head_z - 6.4}
+}
+part jam_nut reference material steel {
+  body = hex(af: 16, h: 8.4) at {x: sx, y: sy, z: head_z + 10}
+  hole_ = cut cylinder(d: 10, h: 20) at {x: sx, y: sy, z: head_z}
+}
+part clamp_nut reference material steel {
+  body = hex(af: 16, h: 8.4) at {x: sx, y: sy, z: jaw_z - 9}
+  hole_ = cut cylinder(d: 10, h: 20) at {x: sx, y: sy, z: jaw_z - 15}
+}
+part camera reference {
+  body = box(x: 110, y: 60, z: 70) at {x: reach, y: ay, z: height_c}
+  lens = add cylinder(d: 60, h: 50) at {x: reach, y: ay + 30, z: height_c + 36} along +y
+  thread_ = cut cylinder(d: 6.6, h: 6) at {x: reach, y: ay, z: height_c}
+}
+
+hardware M5x40 socket head screw x2 at base.bolts nut: base.nuts "post pinch"
+hardware M5x35 socket head screw x2 at elbow.bolts_p nut: elbow.nuts_p "elbow on post"
+hardware M5x35 socket head screw x2 at elbow.bolts_a nut: elbow.nuts_a "elbow on arm"
+hardware M5x35 socket head screw x2 at head.bolts nut: head.nuts "head on arm"
+hardware 1/4-20x0.5in inch socket head screw x1 at cradle.cam "into the camera"
+
+hardware M6x30 hex bolt x1 at yoke.pan nut: pan_knob.nut "pan lock"
+hardware M6x30 hex bolt x1 at cradle.tilt_ nut: tilt_knob.nut "tilt lock"
+
+assembly {
+  yoke      hinge +z at {x: reach, y: ay} range [-180, 180] "pan"
+  cradle    hinge +x at {y: ay, z: ax_z} on yoke range [-90, 45] "tilt: -90 looks straight down"
+  pan_knob  with yoke
+  tilt_knob with cradle
+  camera    with cradle
+}
+
+// Loads. Moment at the post: camera + arm + head, times about 1.5 for a knock
+let moment = 7.5
+fixed arm.tube_ within x -44..6
+fixed post.tube_ within z 8..70
+fixed head.tube_h
+fixed elbow.post_h
+// The desk pushes the top jaw up in line with the screw, the nut pulls the lower jaw down
+loadcase clamped { fixed base.trap.floor
+                   load 1000 N on base.body.side(9) toward +z within x 14..58 }
+loadcase over_desk { fixed base.body.side(9)
+                   torque (moment) N*m on base.bore_ around +y }
+loadcase off_desk { fixed base.body.side(9)
+                   torque (moment) N*m on base.bore_ around -y }
+loadcase elbow_bend { torque (moment) N*m on elbow.arm_h around +y }
+loadcase camera_on { load (camera_m) kg at {x: arm_x1, y: ay, z: az + 10} on arm }
+loadcase knock { load 30 N on head.plate.top }
+loadcase cam_knock { fixed yoke.pan
+                     fixed cradle.tilt_
+                     load 30 N on cradle.plate.top
+                     torque 2 N*m on yoke.tilt_ around +y }
+check safety_factor(base, case: clamped) >= 2
+check safety_factor(base, case: over_desk) >= 2
+check safety_factor(base, case: off_desk) >= 2
+check safety_factor(elbow, case: elbow_bend) >= 2
+check deflection(arm, case: camera_on) <= 2 mm
+check safety_factor(arm, case: camera_on) >= 4
+check safety_factor(head, case: knock) >= 2
+check safety_factor(cradle, case: cam_knock) >= 2
+check safety_factor(yoke, case: cam_knock) >= 2
+// Tilt friction: 400 N from a hand-tightened M6, 0.2 friction, 13 mm mean radius; camera middle 65 mm off the axis, straight down
+require 0.2 * 400 * 13 >= 2 * camera_m * 9.81 * 65
+
+// Sag at the camera from both tubes bending (camera + 0.35 kg for head and half the arm)
+let tube_i = pi * (pow(tube_d, 4) - pow(tube_d - 2*tube_w, 4)) / 64
+let weight_n = (camera_m + 0.35) * 9.81
+let lever = reach - px
+let sag = weight_n * pow(lever, 3) / (3 * 69000 * tube_i) + weight_n * pow(lever, 2) * (az - 70) / (69000 * tube_i)
+require sag <= 5
+require moment * 1000 * tube_d / 2 / tube_i <= 276 / 4      // tube bending stress, MPa
+
+check single_solid(base, elbow, head, yoke, cradle, pad, knob, pan_knob, tilt_knob)
+check min_wall(base) >= 3
+check min_wall(elbow) >= 3
+check min_wall(head) >= 3
+check min_wall(yoke) >= 3
+check min_wall(cradle) >= 3
+check top(cradle) >= height_c - 0.01
+check gap(knob, base) >= 3
+check gap(jam_nut, base) >= 3
+check gap(clamp_screw, desk) >= 1
+check fits_bed(base, elbow, head, bed: size(220, 220, 250))
+
+variant thin_desk  { desk_t: 20 }
+variant thick_desk { desk_t: 45 }

@@ -35,11 +35,12 @@ fn wood_screws_hold_what_they_go_through() {
     assert!(!detail.contains("comes loose") && detail.contains("2 screws tightened"), "{detail}");
     assert!(note(&m, "N0201").iter().any(|n| n.contains("22 mm into `leg1`, `leg2`")), "{:?}", note(&m, "N0201"));
     assert!(said(&m, "W0541").is_empty() && said(&m, "W0730").is_empty(), "{:?}", m.diags);
-    // Pulled much harder it is the screw that gives, and it says what one holds.
-    let m = evaluate(&bench("4x40", 120.0, "load 1500 N on board.body.top toward +z"));
+    // Pulled much harder it is the screw that gives, and it says what one holds. (A shorter one: with
+    // 22 mm in the leg the board splits beside the head as soon.)
+    let m = evaluate(&bench("4x30", 120.0, "load 1500 N on board.body.top toward +z"));
     let (pass, detail) = check(&m, 0);
     assert_eq!(pass, Some(false), "{detail}");
-    assert!(detail.contains("the 4x40 wood screw `board.holes`: pulled with"), "{detail}");
+    assert!(detail.contains("the 4x30 wood screw `board.holes`: pulled with"), "{detail}");
     // One that stops in the board holds nothing.
     let m = evaluate(&bench("4x16", 120.0, "load 60 N on board.body.top toward +z"));
     assert_ne!(check(&m, 0).0, Some(true), "{}", check(&m, 0).1);

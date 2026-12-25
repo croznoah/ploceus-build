@@ -1,0 +1,195 @@
+error[E0106] `rim2` is not a clause
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+error[E0106] `roof_lid` is not a clause
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+end: 2 errors, 0 warnings; first error[E0106] rim2; fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity…; all of them, with fixes, under `problems` above
+  skip  assembly_safety(tray, fine: true) >= 2  (`tray` did not build)  [C0439]
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `assembly_safety(tray, fine: true) >= 2`; each says which tier answered it
+error[E0106] `rim2` is not a clause
+error[E0106] `roof_lid` is not a clause
+error[E0206] unknown name `p`
+error[E0206] unknown name `p`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ks`
+error[E0206] unknown name `kz`
+error[E0206] unknown name `p`
+error[E0206] unknown name `p`
+error[E0206] unknown name `t`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ks`
+error[E0206] unknown name `kz`
+error[E0206] unknown name `p`
+error[E0206] unknown name `p`
+error[E0206] unknown name `t`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ks`
+error[E0206] unknown name `kz`
+error[E0206] unknown name `p`
+error[E0206] unknown name `p`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ks`
+error[E0206] unknown name `kz`
+error[E0206] unknown name `tray_l`
+error[E0206] unknown name `play`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `bi`
+error[E0206] unknown name `ks`
+error[E0206] unknown name `bi`
+error[E0206] unknown name `ks`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `kz`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `kz`
+end: 42 errors, 0 warnings; 1 check NOT RUN (`skip` under `checks` says why); first error[E0106] rim2; fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity…; all of them, with fixes, under `problems` above
+  skip  assembly_safety(tray, fine: true) >= 2  (`tray` did not build)  [C0439]
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `assembly_safety(tray, fine: true) >= 2`; each says which tier answered it
+error[E0106] `rim2` is not a clause
+error[E0106] `roof_lid` is not a clause
+error[E0206] unknown name `p`
+error[E0206] unknown name `p`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ks`
+error[E0206] unknown name `kz`
+error[E0206] unknown name `p`
+error[E0206] unknown name `p`
+error[E0206] unknown name `t`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ks`
+error[E0206] unknown name `kz`
+error[E0206] unknown name `p`
+error[E0206] unknown name `p`
+error[E0206] unknown name `t`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ks`
+error[E0206] unknown name `kz`
+error[E0206] unknown name `p`
+error[E0206] unknown name `p`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ks`
+error[E0206] unknown name `kz`
+error[E0206] unknown name `tray_l`
+error[E0206] unknown name `play`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `bi`
+error[E0206] unknown name `ks`
+error[E0206] unknown name `bi`
+error[E0206] unknown name `ks`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `kz`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `kz`
+end: 42 errors, 0 warnings; 1 check NOT RUN (`skip` under `checks` says why); first error[E0106] rim2; fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity…; all of them, with fixes, under `problems` above
+  skip  assembly_safety(tray, fine: true) >= 2  (`tray` did not build)  [C0439]
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `assembly_safety(tray, fine: true) >= 2`; each says which tier answered it
+error[E0106] `rim2` is not a clause
+error[E0106] `roof_lid` is not a clause
+error[E0206] unknown name `p`
+error[E0206] unknown name `p`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ks`
+error[E0206] unknown name `kz`
+error[E0206] unknown name `p`
+error[E0206] unknown name `p`
+error[E0206] unknown name `t`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ks`
+error[E0206] unknown name `kz`
+error[E0206] unknown name `p`
+error[E0206] unknown name `p`
+error[E0206] unknown name `t`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ks`
+error[E0206] unknown name `kz`
+error[E0206] unknown name `p`
+error[E0206] unknown name `p`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ps`
+error[E0206] unknown name `ks`
+error[E0206] unknown name `kz`
+error[E0206] unknown name `tray_l`
+error[E0206] unknown name `play`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `bi`
+error[E0206] unknown name `ks`
+error[E0206] unknown name `bi`
+error[E0206] unknown name `ks`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `kz`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `kz`
+end: 42 errors, 0 warnings; 1 check NOT RUN (`skip` under `checks` says why); first error[E0106] rim2; fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity…; all of them, with fixes, under `problems` above
+  skip  assembly_safety(gable1, fine: true) >= 2  (`gable1` did not build)  [C0439]
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `assembly_safety(gable1, fine: true) >= 2`; each says which tier answered it
+error[E0106] `rim2` is not a clause
+error[E0106] `roof_lid` is not a clause
+error[E0206] unknown name `tray_l`
+error[E0206] unknown name `play`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `bi`
+error[E0206] unknown name `ks`
+error[E0206] unknown name `bi`
+error[E0206] unknown name `ks`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `kz`
+error[E0206] unknown name `bx`
+error[E0206] unknown name `kz`
+error[E0206] unknown name `side_top`
+error[E0206] unknown name `t`
+error[E0206] unknown name `rim_y`
+error[E0206] unknown name `t`
+error[E0206] unknown name `gap`
+error[E0206] unknown name `n`
+error[E0206] unknown name `n`
+error[E0206] unknown name `gap`
+error[E0206] unknown name `bar`
+error[E0206] unknown name `rim_y`
+error[E0206] unknown name `t`
+error[E0316] gable1.body: unknown shape or function `gable_shape`
+   = downstream: skipped `gable1.inner`, `gable1.outer`, `gable1.screws`, `gable1.knob`; 1 check not run (`assembly_safety(gable1, fine: true) >= 2`); everything else was built, so fixing this line is the whole fix for them
+error[E0206] unknown name `gx`
+error[E0206] unknown name `t`
+error[E0206] unknown name `gap`
+error[E0206] unknown name `gx`
+error[E0206] unknown name `t`
+error[E0206] unknown name `gap`
+error[E0206] unknown name `bar`
+error[E0206] unknown name `gap`
+error[E0206] unknown name `gx`
+error[E0206] unknown name `t`
+error[E0206] unknown name `gap`
+error[E0206] unknown name `bar`
+error[E0206] unknown name `rim_y`
+error[E0206] unknown name `t`
+error[E0206] unknown name `rim_h`
+error[E0206] unknown name `rim_y`
+error[E0206] unknown name `t`
+error[E0206] unknown name `rim_h`
+error[E0206] unknown name `rim_y`
+error[E0206] unknown name `side_top`
+error[E0206] unknown name `rim_y`
+error[E0206] unknown name `side_top`
+error[E0206] unknown name `kz`
+end: 51 errors, 0 warnings; 1 check NOT RUN (`skip` under `checks` says why); first error[E0106] rim2; fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity…; all of them, with fixes, under `problems` above

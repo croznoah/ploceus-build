@@ -1,0 +1,42 @@
+design hedgehog_pencils "Windowsill hedgehog whose spikes are pencils"
+
+param pencil_d   = 8    in 6..9      // widest across a pencil's corners
+param slack      = 0.8  in 0.4..1.5  // hole is this much wider than the pencil
+param pencil_l   = 175  in 80..200
+param body_l     = 124  in 116..150
+param body_w     = 96   in 92..120
+
+let hole_d = pencil_d + slack
+let zc = 30        // height of the widest line of the body
+let zr = 46        // from there to the top of the back
+
+// Foot of each pencil: x, y, z. The lean follows from the place, so they fan out and sweep back.
+let quills = [[-36, 0, 18], [-20, 0, 14], [-4, 0, 14], [12, 0, 16],
+              [-29, 14, 18], [-12, 14, 15], [5, 14, 16],
+              [-29, -14, 18], [-12, -14, 15], [5, -14, 16],
+              [-21, 27, 25], [-4, 27, 24], [13, 27, 25],
+              [-21, -27, 25], [-4, -27, 24], [13, -27, 25]]
+let lean_x(x) = tan((x + 12) * 0.55 - 12)
+let lean_y(y) = tan(y * 0.7)
+
+// Short printed spikes: rings round the body at height z, angle a from the nose
+let ring(z) = sqrt(1 - pow((z - zc) / zr, 2))
+
+part hedgehog material PETG color "#8a5a3c" print: -z {
+  body  = ellipsoid(body_l, body_w, h: 2*zr) at {x: 0, y: 0, z: zc}
+  face  = add loft(ellipse(56, 54), ellipse(50, 48), ellipse(30, 28), ellipse(13, 13), at: [0, 22, 44, 62]) at {x: 28, y: 0, z: 22} along [1, 0, -0.12]
+  brow  = fillet edges(body, face) 3
+  ears  = add ellipsoid(8, 17, h: 18) at {x: 47, y: 21, z: 44}, {x: 47, y: -21, z: 44}
+  paws  = add ellipsoid(26, 18, h: 16) at {x: 44, y: 27, z: 3}, {x: 44, y: -27, z: 3}, {x: -34, y: 34, z: 3}, {x: -34, y: -34, z: 3}
+  for a in [62, 84, 106, 128, 150, 172, 194, 216, 238, 260, 282, 304] {
+    low[a] = add cone(10, 2.4, h: 19) at {x: (body_l/2 - 5)*ring(22)*cos(a), y: (body_w/2 - 5)*ring(22)*sin(a), z: 20} along [cos(a) - 0.25, sin(a), 1.1]
+  }
+  for a in [51, 73, 95, 117, 139, 161, 183, 205, 227, 249, 271, 293, 315] {
+    mid[a] = add cone(10, 2.4, h: 19) at {x: (body_l/2 - 5)*ring(40)*cos(a), y: (body_w/2 - 5)*ring(40)*sin(a), z: 38} along [cos(a) - 0.25, sin(a), 1.2]
+  }
+  for a in [-40, -14, 14, 40] {
+    top[a] = add cone(10, 2.4, h: 19) at {x: (body_l/2 - 5)*ring(58)*cos(a), y: (body_w/2 - 5)*ring(58)*sin(a), z: 55} along [0.35*cos(a), 0.6*sin(a), 1]
+  }
+  foot  = cut box(300, 300, h: 80) at {x: 0, y: 0, z: -80}
+  holes = cut cylinder(d: hole_d, h: 110) at {x: 0, y: 0, z: 200}
+}

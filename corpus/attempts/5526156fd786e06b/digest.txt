@@ -1,0 +1,12 @@
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0303 top[-40] (each with its fix under `problems` at the end)
+
+problems
+error[E0303] `top[-40]`: the numbers in names are 0 or more
+  --> design.weave:38:5
+   |  top[a] = add cone(10, 2.4, h: 19) at {x: (body_l/2 - 5)*ring(58)*cos(a), y: (body_w/2 - 5)*ring(58)*sin(a), z: 55} along [0.35*cos(a), 0.6*sin(a), 1]
+   |  ^^^^^^
+   = fix: count from 1 and work the place out from it: `for i in 1..5: up[i] = … at {x: (i - 3) * 10}`
+end: 1 error, 0 warnings; first error[E0303] top[-40]; fix: count from 1 and work the place out from it: `for i in 1..5: up[i] = … at {x: (i - 3) * 10}`; all of them, with fixes, under `problems` above
+nothing to render

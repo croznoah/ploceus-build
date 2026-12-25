@@ -1,0 +1,195 @@
+
+real	0m3.134s
+user	0m17.274s
+sys	0m2.004s
+     275    4353   27215 /tmp/o.txt
+balcony_planter: Self-watering wooden planter 800 x 300 x 300, hung inside a balcony railing on two cut steel brackets
+built in 3113 ms, 43 parts, 2 errors, 5 warnings; 2 of 12 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0643 full, W0768 bracket1, W0769 bracket1, W0520 railing, W0556 overflow, W0755 gauge_knob (each with its fix under `problems` at the end)
+
+part railing (reference, s235): 1100 x 50 x 1010 mm (x -550..550, y 176..226, z 90..1100), 4,444,000 mm³, 48 faces, 8 holes or loops through
+  (3 features built; --detail railing lists them)
+
+part bracket1 (s235, cut): 12 x 381 x 357 mm (x -246..-234, y -135..246, z 765..1122), 238,352 mm³, 31 faces, 2 holes or loops through
+  (4 more features built; --detail bracket1 lists them)
+
+part keeper1 (s235, cut): 5 x 91 x 26 mm (x -234..-229, y 153.75..244.75, z 1052..1078), 11,193.8 mm³, 8 faces, 2 holes or loops through
+  (2 features built; --detail keeper1 lists them)
+
+part bracket2 (s235, cut): the same as `bracket1`, at x 234..246, y -135..246, z 765..1122
+
+part keeper2 (s235, cut): the same as `keeper1`, at x 246..251, y 153.75..244.75, z 1052..1078
+
+part crossbar (douglasfir, cut): 640 x 16 x 60 mm (x -320..320, y 175..191, z 800..860), 611,724 mm³, 14 faces, 4 holes or loops through
+  (2 features built; --detail crossbar lists them)
+
+part floor_slat1 (douglasfir, cut): 760 x 84 x 20 mm (x -380..380, y -130..-46, z 800..820), 1,274,456 mm³, 14 faces, 4 holes or loops through
+  (3 features built; --detail floor_slat1 lists them)
+
+part floor_slat2 (douglasfir, cut): 760 x 84 x 20 mm (x -380..380, y -42..42, z 800..820), 1,275,188 mm³, 10 faces, 2 holes or loops through
+  (2 features built; --detail floor_slat2 lists them)
+
+part floor_slat3 (douglasfir, cut): the same as `floor_slat1`, at x -380..380, y 46..130, z 800..820
+
+part corner_post1 (douglasfir, cut): 28 x 28 x 262 mm (x -380..-352, y -130..-102, z 820..1082), 205,408 mm³, 6 faces
+  body  box 28x28x262 at …      +205,408 mm³  [x -380..-352, y -130..-102, z 820..1082]
+
+part corner_post2 (douglasfir, cut): the same as `corner_post1`, at x -380..-352, y 102..130, z 820..1082
+
+part corner_post3 (douglasfir, cut): the same as `corner_post1`, at x 352..380, y -130..-102, z 820..1082
+
+part corner_post4 (douglasfir, cut): the same as `corner_post1`, at x 352..380, y 102..130, z 820..1082
+
+part front1 (douglasfir, cut): 800 x 20 x 139.5 mm (x -400..400, y -150..-130, z 800..939.5), 2,230,536 mm³, 14 faces, 4 holes or loops through
+  (2 features built; --detail front1 lists them)
+
+part back1 (douglasfir, cut): 800 x 20 x 119.5 mm (x -400..400, y 130..150, z 820..939.5), 1,910,536 mm³, 14 faces, 4 holes or loops through
+  (2 features built; --detail back1 lists them)
+
+part end1 (douglasfir, cut): 20 x 260 x 139.5 mm (x -400..-380, y -130..130, z 800..939.5), 711,621 mm³, 15 faces, 5 holes or loops through
+  (3 features built; --detail end1 lists them)
+
+part end3 (douglasfir, cut): 20 x 260 x 139.5 mm (x 380..400, y -130..130, z 800..939.5), 723,936 mm³, 14 faces, 4 holes or loops through
+  (2 features built; --detail end3 lists them)
+
+part front2 (douglasfir, cut): the same as `front1`, at x -400..400, y -150..-130, z 942.5..1082
+
+part back2 (douglasfir, cut): 800 x 20 x 139.5 mm (x -400..400, y 130..150, z 942.5..1082), 2,230,536 mm³, 14 faces, 4 holes or loops through
+  (2 features built; --detail back2 lists them)
+
+part end2 (douglasfir, cut): 20 x 260 x 139.5 mm (x -400..-380, y -130..130, z 942.5..1082), 723,936 mm³, 14 faces, 4 holes or loops through
+  (2 features built; --detail end2 lists them)
+
+part end4 (douglasfir, cut): the same as `end3`, at x 380..400, y -130..130, z 942.5..1082
+
+part rim_long1 (douglasfir, cut): 800 x 30 x 18 mm (x -400..400, y -150..-120, z 1082..1100), 430,664 mm³, 14 faces, 4 holes or loops through
+  (2 features built; --detail rim_long1 lists them)
+
+part rim_end1 (douglasfir, cut): 58 x 240 x 18 mm (x -400..-342, y -120..120, z 1082..1100), 249,892 mm³, 10 faces, 2 holes or loops through
+  (2 features built; --detail rim_end1 lists them)
+
+part rim_long2 (douglasfir, cut): the same as `rim_long1`, at x -400..400, y 120..150, z 1082..1100
+
+part rim_end2 (douglasfir, cut): the same as `rim_end1`, at x 342..400, y -120..120, z 1082..1100
+
+part tub (pvc, machined): 700 x 256 x 260 mm (x -350..350, y -128..128, z 820..1080), 3,305,806 mm³, 12 faces, keeps 10706.1 ml of water standing after a rinse (63.2 mm deep), 1 hole or loop through
+  (3 features built; --detail tub lists them)
+
+part overflow (pvc, machined): 80 x 25 x 25 mm (x -425..-345, y -12.5..12.5, z 888.2..913.2), 10,495.4 mm³, 4 faces, 1 hole or loop through
+  body  tube d25/21.4 at … along +x     +10,495.4 mm³  [x -425..-345, y -12.5..12.5, z 888.2..913.2]
+
+part platform (pvc, cut): 686 x 242 x 8 mm (x -343..343, y -121..121, z 915..923), 1,164,833 mm³, 49 faces, 43 holes or loops through
+  (4 features built; --detail platform lists them)
+
+part wick1 (pvc, machined): 110 x 110 x 90 mm (x -205..-95, y -55..55, z 825..915), 90,997 mm³, 36 faces, 9 holes or loops through
+  (5 features built; --detail wick1 lists them)
+
+part wick2 (pvc, machined): the same as `wick1`, at x 95..205, y -55..55, z 825..915
+
+part leg1 (pvc, machined): 50 x 50 x 90 mm (x -325..-275, y 55..105, z 825..915), 38,709.2 mm³, 20 faces, 5 holes or loops through
+  (2 features built; --detail leg1 lists them)
+
+part leg2 (pvc, machined): the same as `leg1`, at x -25..25, y 55..105, z 825..915
+
+part leg3 (pvc, machined): the same as `leg1`, at x 275..325, y 55..105, z 825..915
+
+part leg4 (pvc, machined): the same as `leg1`, at x -270..-220, y -110..-60, z 825..915
+
+part leg5 (pvc, machined): the same as `leg1`, at x -25..25, y -110..-60, z 825..915
+
+part leg6 (pvc, machined): the same as `leg1`, at x 220..270, y -110..-60, z 825..915
+
+part pipe1 (pvc, machined): 40 x 40 x 265 mm (x -330..-290, y -110..-70, z 825..1090), 54,251.1 mm³, 19 faces, 1 hole or loop through
+  (3 features built; --detail pipe1 lists them)
+
+part cap1 (ASA, printed): 48 x 48 x 16 mm (x -334..-286, y -114..-66, z 1078..1094), 19,290.5 mm³, 6 faces
+  (3 features built; --detail cap1 lists them)
+
+part pipe2 (pvc, machined): the same as `pipe1`, at x 290..330, y -110..-70, z 825..1090
+
+part cap2 (ASA, printed): 48 x 48 x 16 mm (x 286..334, y -114..-66, z 1078..1094), 18,834.5 mm³, 8 faces, 1 hole or loop through
+  (4 features built; --detail cap2 lists them)
+
+part gauge_float (xps, cut): 30 x 30 x 40 mm (x 295..325, y -105..-75, z 826..866), 27,488.9 mm³, 4 faces, 1 hole or loop through
+  (2 features built; --detail gauge_float lists them)
+
+part gauge_rod (pvc, machined): 5 x 5 x 278 mm (x 307.5..312.5, y -92.5..-87.5, z 826..1104), 5,416.1 mm³, 19 faces
+  (2 features built; --detail gauge_rod lists them)
+
+part gauge_knob (ASA): 18 x 18 x 13 mm (x 301..319, y -99..-81, z 1095..1108), 3,011.6 mm³, 6 faces
+  (3 more features built; --detail gauge_knob lists them)
+
+checks
+  FAIL  safety_factor(bracket1, case: full) >= 3  (safety_factor(bracket1, case: full) is 1.63 (against Steel S235 yield 235 MPa in the peak's direction; peak 144 MPa at (-242.5, 175, 815), where `body.side(8)` meets `bar_taps.bore[1]`, at a face that is held) in case full [FEA: 16,085 quadratic tets, 2688 ms; it is held in part by something that only pushes (`rests`)]; fix: the stress peaks at the edge of `bar_taps`: move it to where the part bends less, make it smaller, or leave it out; or `bracket1` is squeezed 
+  FAIL  safety_factor(bracket1, case: lean) >= 2  (safety_factor(bracket1, case: lean) is 0.646 (against Steel S235 yield 235 MPa in the peak's direction; peak 364 MPa at (-242.5, 175, 815), where `body.side(8)` meets `bar_taps.bore[1]`, at a face that is held) in case lean [FEA: 16,687 quadratic tets, 2906 ms; it is held in part by something that only pushes (`rests`)]; fix: the stress peaks at the edge of `bar_taps`: move it to where the part bends less, make it smaller, or leave it out; or `bracket1` is squeezed
+  pass  deflection(bracket1, case: lean) <= 3 mm  (deflection(bracket1, case: lean) is 2.15 mm at (-234, -135, 787.4) in case lean [FEA: 16,687 quadratic tets, 2906 ms; it is held in part by something that only pushes (`rests`)])  [C0301]
+  skip  safety_factor(floor_slat1) >= 3  (nothing loads `floor_slat1`: add what pushes on it and what holds it, `load 20 N at floor_slat1.<feature>.top toward -z` and `fixed floor_slat1.<feature>.<face>`)  [C0303]
+  skip  assembly_safety(platform, glued: true) >= 4  (43 parts touch each other here, more than are solved at once (32))  [C0439]
+  pass  width(front1) == len  (width(front1) is 800 mm)  [C0204]
+  pass  single_solid(tub, platform, bracket1, bracket2)  [C0101]
+  pass  water_held(tub) >= 10000 ml  (water_held(tub) is 10706135 mm³ (10706.1 ml), up to 63.2 mm deep, within x -343.3..343.6, y -121.2..119.5, z 825..888.2)  [C0211]
+  pass  zp - zw >= 22.4  (zp - zw is 25)  [C0001]
+  pass  gap(crossbar, railing) <= 0.1  (gap(crossbar, railing) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(crossbar, railing)`, and the play where they should not touch with `clearance(crossbar, railing) >= …`)  [C0202]
+  pass  clearance(gauge_rod, cap2) >= 0.4  (clearance(gauge_rod, cap2) is 0.5 mm, between `gauge_rod.body` and `cap2.bore1` near (309.7, -87.3, 1092.2))  [C0217]
+  pass  clearance(gauge_float, pipe2) >= 2  (clearance(gauge_float, pipe2) is 3.2 mm, between `gauge_float.body` and `pipe2.body` near (299.4, -77.3, 863.2))  [C0217]
+note[N0300] motion: `gauge_float` slide along +z, 0..49 mm: moves freely, hits nothing; nothing stops it at 49 mm: it slides on past it, so it stays at an end … [more: --detail N0300]
+note[N0200] screws: M6 through `crossbar.holes`: `railing` sits over 4 of 4 (19.95 mm out), so drive them before it goes on
+note[N0200] screws: M6 through `floor_slat1.bolts`: `tub` sits over 2 of 2 (4.95 mm out), so drive them before it goes on (the same for `floor_slat3`)
+note[N0200] screws: 4x50 wood through `floor_slat1.up_screws1` x2 first bite into `corner_post1`, `corner_post3` 20 mm below the hole's face
+note[N0200] screws: M6 through `floor_slat2.bolts`: `tub` sits over 2 of 2 (4.95 mm out), so drive them before it goes on
+note[N0200] screws: 4x50 wood through `floor_slat3.up_screws1` x2 first bite into `corner_post2`, `corner_post4` 20 mm below the hole's face
+note[N0200] screws: 4x40 wood through `front1.holes` x4 first bite into `corner_post1`, `corner_post3` 20 mm below the hole's face (the same for `front2`)
+note[N0200] screws: 4x40 wood through `back1.holes` x4 first bite into `corner_post2`, `corner_post4` 20 mm below the hole's face; `railing` sits over 4 of 4 (40.95 mm out), so drive them before it goes on
+note[N0200] screws: 4x40 wood through `end1.holes` x4 first bite into `corner_post1`, `corner_post2` 20 mm below the hole's face
+note[N0200] screws: 4x40 wood through `end3.holes` x4 first bite into `corner_post3`, `corner_post4` 20 mm below the hole's face (the same for `end4`)
+note[N0200] screws: 4x40 wood through `back2.holes` x4 first bite into `corner_post2`, `corner_post4` 20 mm below the hole's face; `railing` sits over 4 of 4 (40.95 mm out), so drive them before it goes on
+note[N0200] screws: 4x40 wood through `end2.holes` x4 first bite into `corner_post1`, `corner_post2` 20 mm below the hole's face
+note[N0200] screws: 4x40 wood through `rim_long1.holes` x4 first bite into `front2` 18 mm below the hole's face
+note[N0200] screws: 4x40 wood through `rim_end1.holes` x2 first bite into `end2` 18 mm below the hole's face
+note[N0200] screws: 4x40 wood through `rim_long2.holes` x4 first bite into `back2` 18 mm below the hole's face
+note[N0200] screws: 4x40 wood through `rim_end2.holes` x2 first bite into `end4` 18 mm below the hole's face
+note[N0640] let go: only the first 4 parts held up by others are let go each build; not checked whether `platform`, `pipe1`, `cap1`, `pipe2` and 1 more stay on (check one with `check moves(part, load: …)`)
+note[N0201] hardware: 2x M8x30 hex bolt at `keeper1.holes`: 30 mm long from under the head; held by a lock nut and washer against `bracket1`, 17 mm from the face it goes in at, 1.8 mm of the bolt past it
+note[N0201] hardware: 2x M8x30 hex bolt at `keeper2.holes`: 30 mm long from under the head; held by a lock nut and washer against `bracket2`, 17 mm from the face it goes in at, 1.8 mm of the bolt past it
+note[N0201] hardware: 4x M6x25 countersunk at `crossbar.holes`: 25 mm long from the face (head sunk in); thread 9 mm into `bracket1`
+note[N0201] hardware: 2x M6x30 countersunk at `floor_slat1.bolts`: 30 mm long from the face (head sunk in); thread 10 mm into `bracket1` (the same for `floor_slat3`)
+note[N0201] hardware: 2x M6x30 countersunk at `floor_slat2.bolts`: 30 mm long from the face (head sunk in); thread 10 mm into `bracket1`
+note[N0201] hardware: 2x 4x50 wood screw at `floor_slat1.up_screws1`: 30 mm into `corner_post1`, `corner_post3`
+note[N0201] hardware: 2x 4x50 wood screw at `floor_slat3.up_screws1`: 30 mm into `corner_post2`, `corner_post4`
+note[N0201] hardware: 4x 4x40 wood screw at `front1.holes`: 20 mm into `corner_post1`, `corner_post3` (the same for `front2`)
+note[N0201] hardware: 4x 4x40 wood screw at `back1.holes`: 20 mm into `corner_post2`, `corner_post4`
+note[N0201] hardware: 4x 4x40 wood screw at `end1.holes`: 20 mm into `corner_post1`, `corner_post2`
+note[N0201] hardware: 4x 4x40 wood screw at `end3.holes`: 20 mm into `corner_post3`, `corner_post4` (the same for `end4`)
+note[N0201] hardware: 4x 4x40 wood screw at `back2.holes`: 20 mm into `corner_post2`, `corner_post4`
+note[N0201] hardware: 4x 4x40 wood screw at `end2.holes`: 20 mm into `corner_post1`, `corner_post2`
+note[N0201] hardware: 4x 4x40 wood screw at `rim_long1.holes`: 22 mm into `front2`
+note[N0201] hardware: 2x 4x40 wood screw at `rim_end1.holes`: 22 mm into `end2`
+note[N0201] hardware: 4x 4x40 wood screw at `rim_long2.holes`: 22 mm into `back2`
+note[N0201] hardware: 2x 4x40 wood screw at `rim_end2.holes`: 22 mm into `end4`
+note[N0201] hardware: 1x geotextile over platform and in the wicks, 0.5 m2 (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x drain hose, 25 mm inside, with clip (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make bracket1 (1871.1 g Steel S235, 238.4 cm³), keeper1 (87.9 g Steel S235, 11.2 cm³), bracket2 (1871.1 g Steel S235, 238.4 … [more: --detail N0202]
+note[N0110] gaps between parts: `railing` touches `bracket1` over x -246..-234, y 176..226, z 1090..1100; `railing` touches `bracket2` over x 234..246, y … [more: --detail N0110]
+note[N0604] print: `cap1` lies on its +z side (`print: +z`): 48 x 48 x 16 mm, 1715.5 mm² on the bed; needs no support
+note[N0604] print: `cap2` lies on its +z side (`print: +z`): 48 x 48 x 16 mm, 1675.4 mm² on the bed; needs no support
+note[N0604] print: `gauge_knob` lies on its -z side as modelled: 18 x 17.9 x 13 mm, 231.7 mm² on the bed; needs no support; bridges `bore.floor` 5.2 mm (within the 15 mm it spans)
+note[N0602] material: `cap1` ASA 20.6 g solid, about 20.6 g printed, 8.02 m of filament; `cap2` ASA 20.2 g solid, about 20.2 g printed, 7.83 m of filament; … [more: --detail N0602]
+note[N0760] making: `bracket1`, cut from sheet, of Steel S235: 12 mm sheet, 381 × 357 mm flat (the same for `bracket2`)
+note[N0760] making: `keeper1`, cut from sheet, of Steel S235: 5 mm sheet, 91 × 26 mm flat; flat, cut straight through, holes and strips wide enough (the same for `keeper2`)
+note[N0760] making: `crossbar`, cut from sheet, of Douglas fir: 16 mm sheet, 640 × 60 mm flat; flat, cut straight through, then drilled: `holes`, holes and strips wide enough
+note[N0760] making: `floor_slat1`, cut from sheet, of Douglas fir: 20 mm sheet, 760 × 84 mm flat; flat, cut straight through, then drilled: `bolts`, … [more: --detail N0760]
+note[N0760] making: `floor_slat2`, cut from sheet, of Douglas fir: 20 mm sheet, 760 × 84 mm flat; flat, cut straight through, then drilled: `bolts`, holes and strips wide enough
+note[N0760] making: `corner_post1`, cut from sheet, of Douglas fir: 28 mm sheet, 262 × 28 mm flat; flat, cut straight through, holes and strips wide enough (the same for `corner_post2`, `corner_post3`, `corner_post4`)
+note[N0760] making: `front1`, cut from sheet, of Douglas fir: 20 mm sheet, 800 × 139.5 mm flat; flat, cut straight through, then drilled: `holes`, holes and strips wide enough (the same for `front2`)
+note[N0760] making: `back1`, cut from sheet, of Douglas fir: 20 mm sheet, 800 × 119.5 mm flat; flat, cut straight through, then drilled: `holes`, holes and strips wide enough
+note[N0760] making: `end1`, cut from sheet, of Douglas fir: 20 mm sheet, 260 × 139.5 mm flat; flat, cut straight through, then drilled: `holes`, holes and strips wide enough
+note[N0760] making: `end3`, cut from sheet, of Douglas fir: 20 mm sheet, 260 × 139.5 mm flat; flat, cut straight through, then drilled: `holes`, holes and strips wide enough (the same for `end4`)
+note[N0760] making: `back2`, cut from sheet, of Douglas fir: 20 mm sheet, 800 × 139.5 mm flat; flat, cut straight through, then drilled: `holes`, holes and strips wide enough
+note[N0760] making: `end2`, cut from sheet, of Douglas fir: 20 mm sheet, 260 × 139.5 mm flat; flat, cut straight through, then drilled: `holes`, holes and strips wide enough
+note[N0760] making: `rim_long1`, cut from sheet, of Douglas fir: 18 mm sheet, 800 × 30 mm flat; flat, cut straight through, then drilled: `holes`, holes and strips wide enough (the same for `rim_long2`)
+note[N0760] making: `rim_end1`, cut from sheet, of Douglas fir: 18 mm sheet, 240 × 58 mm flat; flat, cut straight through, then drilled: `holes`, holes and strips wide enough (the same for `rim_end2`)
+note[N0760] making: `tub`, machined, of PVC (rigid): held 3 ways up, cut from +z, -z, -x; a cutter reaches every face, 1 hole a drill makes, walls 1.5 mm or … [more: --detail N0760]
+note[N0760] making: `overflow`, machined, of PVC (rigid): held 2 ways up, cut from +x, -x; a cutter reaches every face, no sharp inside corners, 1 hole a drill makes, walls 1.5 mm or more
+note[N0760] making: `platform`, cut from sheet, of PVC (rigid): 8 mm sheet, 686 × 242 mm flat; flat, cut straight through, holes and strips wide enough
+note[N0760] making: `wick1`, machined, of PVC (rigid): held 5 ways up, cut from +z, +x, +y, -x, -y; a cutter reaches every face, walls 1.5 mm or more; to look … [more: --detail N0760]

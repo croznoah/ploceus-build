@@ -1,0 +1,40 @@
+hedgehog_pencils: Windowsill hedgehog whose spikes are pencils
+built in 5582 ms, 20 parts, 1 error, 1 warning; 5 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0206 hedgehog.rims, W0553 (each with its fix under `problems` at the end)
+
+part hedgehog (PETG, printed): 157.803 x 109.763 x 76.053 mm (x -70.348..87.455, y -54.521..55.242, z 0..76.053), 526,429 mm³, 129 faces, keeps 38.8 ml of water standing after a rinse (60.8 mm deep)
+  rims         chamfer                                           FAILED (see problems)
+  (54 more features built; --detail hedgehog lists them)
+checks
+  pass  single_solid(hedgehog)  [C0101]
+  pass  min_wall(hedgehog) >= 1.6  (min_wall(hedgehog) is 2.903 mm, between `face.side` and `nose_socket.side` near (86.8, -1.7, 17))  [C0201]
+  pass  keeps_shape(hedgehog)  (`hedgehog` (PETG, unloaded) at 50 °C on a sunny windowsill (50 °C): PASS, 30 °C below its glass transition (80 °C) [tier: reduced (heat-deflection table)])  [C0401]
+  pass  fits_bed(hedgehog, bed: size(220, 220, 250))  [C0102]
+  pass  tip_angle(hedgehog, with: …) >= 15  (tip_angle(hedgehog, with: …) is 42.8 deg)  [C0210]
+  look  looks("front: a round spiky body, two ears, two black eyes and a black nose; side: a domed back full of pencils that lean back like quills, a pointed snout low at the front")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+note[N0102] stands on the table (z 0) on: `hedgehog.body` within x -47..41.3, y -36.4..36.4; `hedgehog.face` within x 42.8..72.5, y -16.5..16.5; … [more: --detail N0102]
+note[N0202] bill of materials: make hedgehog (668.6 g PETG, 526.4 cm³), eye1 (0.4 g PETG, 0.3 cm³), eye2 (0.4 g PETG, 0.3 cm³), nose (1.5 g PETG, 1.2 cm³); not … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `hedgehog`: 3 (3 curved [x 40..41.3, y 17.3..19.1, z 0] [x 40..41.3, y -19.1..-17.3, z 0] [x 42.8..72.6, y -16.5..16.5, z 0])
+note[N0110] gaps between parts: `hedgehog` touches `eye1` over x 57.5..64.5, y -13.1..-6.9, z 22.9..29.1; `hedgehog` touches `eye2` over x 57.5..64.5, y … [more: --detail N0110]
+note[N0604] print: `hedgehog` lies on its -z side (`print: -z`): 157.8 x 109.8 x 76.1 mm, 7131.6 mm² on the bed; needs support under 4 faces (634.3 mm²): … [more: --detail N0604]
+note[N0604] print: `eye1` lies on its plug.bottom side (`print: plug.bottom`): 8 x 8 x 7.5 mm, 49.5 mm² on the bed; needs no support (the same for `eye2`)
+note[N0604] print: `nose` lies on its plug.bottom side (`print: plug.bottom`): 11 x 11 x 13.5 mm, 94 mm² on the bed; needs no support
+note[N0602] material: `hedgehog` PETG 668.6 g solid, about 181.8 g printed, 59.5 m of filament; `eye1` PETG 0.4 g solid, about 0.4 g printed, 0.13 m of … [more: --detail N0602]
+note[N0705] simulations: 1 check simulated after the build (1 pass, 0 fail); each says which tier answered it
+note[N0702] water: `hedgehog` fills with up to 38.88 ml in 31 basin(s), 38.88 ml stays after draining: basin 1 on `hedgehog.low260.side`: 0 ml, 0.5 mm deep, … [more: --detail N0702]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG (as the parts say) (nozzle, layer, bed assumed); walls under 0.8 mm are flagged
+
+problems
+error[E0206] hedgehog.rims: unknown name `hole`
+  --> design.weave:44:42
+   |  rims  = chamfer edges([for i in 1..16: hole[i].side], body) 0.8
+   |                                         ^^^^
+   = fix: did you mean `hole1` (not tried in time, so build it to check)?
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:77:7
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+summarised: the full digest is 20904 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 1 warning; 5 checks pass; first error[E0206] hedgehog.rims; fix: did you mean `hole1` (not tried in time, so build it to check)?; all of them, with fixes, under `problems` above
+Form (advisory) hedgehog: 526.4 cm³ solid, 40.0% of axis-aligned box, volume centroid 41% up, largest planar face 7145 mm². Approx. silhouette fill front/right/top 75/78/64%. Outline (the silhouette's shape): front fills 91% of its hull, 2.08 wide per tall, 4 notches (right 5% of the hull, 24% deep; top 2% of the hull, 16% deep; top-left 1% of the hull, 18% deep; left 1% of the hull, 6% deep), 0 holes; right fills 89% of its hull, 1.44 wide per tall, 5 notches (top-left 3% of the hull, 22% deep; top-right 2% of the hull, 22% deep; left 1% of the hull, 7% deep; right 1% of the hull, 8% deep; …), 0 holes; top fills 88% of its hull, 1.44 wide per tall, no notches, 0 holes.
+wrote c.png (1 view, drawn on the CPU in 292 ms)

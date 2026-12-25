@@ -210,6 +210,20 @@ fn tri_area(t: &[Vec3; 3]) -> f64 {
 }
 
 impl FacePatch {
+    /// What each triangle takes of a force of 1 along `d`, when the faces look both ways along it
+    /// (a bore, a pin's side): only those it pushes against, square to them and by how squarely it
+    /// meets them, as a smooth pin presses; what that leaves over sideways is taken up by them all.
+    pub(crate) fn pushed(&self, d: Vec3) -> Option<Vec<Vec3>> {
+        let into: Vec<(f64, f64)> = self.areas.iter().zip(&self.normals).map(|(a, n)| (*a, -n.dot(d))).collect();
+        if !ploceus_sim::fea::both_ways(into.iter().copied()) {
+            return None;
+        }
+        let (one, two) = into.iter().filter(|x| x.1 > 0.0).fold((0.0, 0.0), |(s, q), x| (s + x.0 * x.1, q + x.0 * x.1 * x.1));
+        let press: Vec<Vec3> = into.iter().zip(&self.normals).map(|(x, n)| if x.1 > 0.0 { *n * (-x.0 * x.1 / two) } else { Vec3::ZERO }).collect();
+        let left = d - press.iter().fold(Vec3::ZERO, |s, p| s + *p);
+        Some(press.iter().zip(&into).map(|(p, x)| *p + left * (x.0 * x.1.max(0.0) / one)).collect())
+    }
+
     /// How far its faces look one way: 1 for a flat face, 0 where they cancel (a hole's walls).
     pub fn leans(&self) -> f64 {
         let (n, a) = self.normals.iter().zip(&self.areas).fold((Vec3::ZERO, 0.0), |(n, s), (d, a)| (n + *d * *a, s + a));
@@ -843,7 +857,10 @@ fn one_with_more(ev: &Ev, s: &Support, loads: &[Load]) -> Option<Diag> {
     if boxes.is_empty() {
         return None;
     }
-    let inside = |p: Vec3| boxes.iter().any(|(lo, hi)| (0..3).all(|k| along(p, k) >= along(*lo, k) - 0.01 && along(p, k) <= along(*hi, k) + 0.01));
+    // (Of a tube, only its ring: what is in the middle is another's.)
+    let ring = pm.features.iter().find(|f| f.name == own[0]).filter(|_| own.len() == 1 && boxes.len() == 1).and_then(|f| f.summary.strip_prefix("tube d")?.split_once('/')?.1.split(' ').next()?.parse::<f64>().ok());
+    let hollow = |p: Vec3| ring.is_some_and(|d| { let v = p - (boxes[0].0 + boxes[0].1) * 0.5; (v - s.faces.normal * v.dot(s.faces.normal)).length() < 0.5 * d - 0.05 });
+    let inside = |p: Vec3| !hollow(p) && boxes.iter().any(|(lo, hi)| (0..3).all(|k| along(p, k) >= along(*lo, k) - 0.01 && along(p, k) <= along(*hi, k) + 0.01));
     let (mut mine, mut all) = (0.0, 0.0);
     for (t, a) in s.faces.triangles.iter().zip(&s.faces.areas) {
         // (By pieces: a flat face has triangles that reach right across it.)
@@ -876,7 +893,11 @@ fn one_with_more(ev: &Ev, s: &Support, loads: &[Load]) -> Option<Diag> {
     let with: Vec<String> = others.iter().map(|o| format!("`{o}`")).collect();
     Some(
         Diag::warning("W0641", format!("`{}` holds more than it names: that face is level with {} and one with it, so {}% of what is held is not `{}`, and nothing there can bend", s.what, with.join(", "), (100.0 * more).round(), own[0]), s.span)
-            .fix(format!("hold only its own stretch, `{} {} within {}`, or a face that is not level with the rest", if s.pushes { "rests" } else { "fixed" }, s.what, ways.join(", "))),
+            .fix(if ring.is_some() {
+                format!("let {} end a little short of it (0.1 mm will do), so that only the ring is held", with.join(", "))
+            } else {
+                format!("hold only its own stretch, `{} {} within {}`, or a face that is not level with the rest; where all of it is truly held (glued or taped down), `accept W0641 {}` with that", if s.pushes { "rests" } else { "fixed" }, s.what, ways.join(", "), s.part)
+            }),
     )
 }
 
@@ -1174,8 +1195,9 @@ fn ends_there(m: &crate::Model, s: &Support) -> String {
         .filter(|f| !named.contains(&f.name.as_str()))
         .filter(|f| {
             f.instances.iter().flat_map(|i| &i.faces).filter_map(|x| x.1.as_ref()).any(|p| {
-                let mid = p.frame.to_world(Vec3 { x: (p.lo.x + p.hi.x) / 2.0, y: (p.lo.y + p.hi.y) / 2.0, z: 0.0 });
-                p.frame.z.dot(n) > 0.999 && (mid - first[0]).dot(n).abs() < 0.01 && within(mid)
+                // (Its middle, or near it where that is cut away.)
+                let at = |i: f64, j: f64| p.frame.to_world(Vec3 { x: p.lo.x + (p.hi.x - p.lo.x) * i, y: p.lo.y + (p.hi.y - p.lo.y) * j, z: 0.0 });
+                p.frame.z.dot(n) > 0.999 && (at(0.5, 0.5) - first[0]).dot(n).abs() < 0.01 && [(0.5, 0.5), (0.57, 0.5), (0.43, 0.5), (0.5, 0.57), (0.5, 0.43), (0.6, 0.6)].iter().any(|&(i, j)| within(at(i, j)))
             })
         })
         .map(|f| format!("`{}`", f.name))
@@ -1212,7 +1234,7 @@ pub fn digest_lines(m: &crate::Model) -> String {
                     let twist = l.high.cross(l.resultant()).length();
                     let high = if l.high == Vec3::ZERO { String::new() } else { format!(", acting {} mm off that{}", trim((l.high.length() * 100.0).round() / 100.0), if twist > 1e-6 * l.magnitude { format!(", which twists it with {}", show(twist, Dim::TORQUE)) } else { String::new() }) };
                     // (Glue and friction do that; a thing that sits on the face does not.)
-                    let drags = if l.spread && !l.weight && l.faces.as_ref().is_some_and(|f| f.normal.length() > 0.5 && f.normal.dot(l.direction).abs() < 0.05) { ", along the face: it drags on it and does not push into it" } else if l.spread && !l.weight && l.faces.as_ref().is_some_and(|f| !f.normals.is_empty() && f.normals.iter().all(|n| n.dot(l.direction).abs() < 0.05)) { ", along those walls, as a thread or glue pulls: a thing that pushes there sits on a floor or a shoulder, so name that face" } else { "" };
+                    let drags = if l.spread && l.faces.as_ref().is_some_and(|f| f.pushed(l.direction).is_some()) { ", pressing on the side of it that way only, as what sits there does (nothing pulls on the far side)" } else if l.spread && !l.weight && l.faces.as_ref().is_some_and(|f| f.normal.length() > 0.5 && f.normal.dot(l.direction).abs() < 0.05) { ", along the face: it drags on it and does not push into it" } else if l.spread && !l.weight && l.faces.as_ref().is_some_and(|f| !f.normals.is_empty() && f.normals.iter().all(|n| n.dot(l.direction).abs() < 0.05)) { ", along those walls, as a thread or glue pulls: a thing that pushes there sits on a floor or a shoulder, so name that face" } else { "" };
                     format!("force {}{how} {on} toward {} on `{}`{high}{drags}", show(l.magnitude, Dim::FORCE), dir_text(l.direction), l.part)
                 }
                 LoadKind::Pressure => {

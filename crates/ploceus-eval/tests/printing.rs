@@ -491,11 +491,10 @@ fn a_ledge_fix_offers_a_brace_line_that_builds_and_clears_it() {
     assert!(!codes(&m).contains(&"W0751"), "{:?}", m.diags);
     assert_eq!(print(&m, "knob").side, "-z");
     assert!(print(&m, "knob").analysis.support < 1e-6, "{:?}", print(&m, "knob").analysis.issues);
-    // Where the chamfer does not fit (a tee's arm, flush with its stem), no brace line is
-    // offered: only the turn, and the shape advice.
+    // A tee's arm, flush with its stem: the turn, and a brace just where the two meet.
     let m = evaluate(&format!("printer {{ material: PLA }}\n{TEE}"));
     let fix = m.diags.iter().find(|d| d.code == "W0751").unwrap().fix.clone().unwrap();
-    assert!(!fix.contains("_brace"), "{fix}");
+    assert!(fix.contains("`arm_brace = chamfer edges(arm.bottom, stem) 15`"), "{fix}");
     assert!(fix.contains("`part tee print: -y {`"), "{fix}");
 }
 

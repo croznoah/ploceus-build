@@ -192,7 +192,7 @@ pub(crate) fn check_traps(ev: &mut Ev, model: &mut Model, what: &str, d: f64, le
     }
     let mut lines: Vec<String> = Vec::new();
     let mut short: Option<(f64, f64, String)> = None;
-    let mut unmatched = 0usize;
+    let (mut unmatched, mut behind) = (0usize, None);
     let mut total = 0usize;
     for (pi, feat, frames) in screws {
         for fr in frames {
@@ -203,6 +203,12 @@ pub(crate) fn check_traps(ev: &mut Ev, model: &mut Model, what: &str, d: f64, le
                 (off - dir * off.dot(dir)).length() < 0.5 && n.axis.dot(dir).abs() > 0.99 && off.dot(dir) > 0.0
             }) else {
                 unmatched += 1;
+                if nuts.iter().any(|n| {
+                    let off = n.centre - fr.origin;
+                    (off - dir * off.dot(dir)).length() < 0.5 && n.axis.dot(dir).abs() > 0.99
+                }) {
+                    behind = Some((format!("{}.{feat}", ev.parts[*pi].name), dir));
+                }
                 continue;
             };
             // (From under the head, where it is sunk in.)
@@ -245,7 +251,13 @@ pub(crate) fn check_traps(ev: &mut Ev, model: &mut Model, what: &str, d: f64, le
             }
         }
     }
-    if unmatched > 0 && !auto {
+    if let Some((path, dir)) = behind.filter(|_| !auto) {
+        ev.diags.push(
+            Diag::warning("W0685", format!("{unmatched} of {total} {what} screws go in the wrong way for `{trap_list}`: they are driven toward {} from `{path}`, and the nuts are behind their heads", crate::plan::dir_word(dir)), span)
+                .path(path.clone())
+                .fix(format!("place `{path}` on the face the heads sit against (`cut hole({size}) on <that face> at …`): the screw goes in there")),
+        );
+    } else if unmatched > 0 && !auto {
         ev.diags.push(
             Diag::warning("W0685", format!("{unmatched} of {total} {what} screws have no nut trap on their axis in `{trap_list}`"), span)
                 .fix("put a trap under each screw, at the same points (`at` the same point set), or, where the nut goes on from behind (through a bought part, say), name a loose one: `nut: lock washer: nut`"),

@@ -1,0 +1,105 @@
+design bird_table "Plywood bird table with a pitched roof, for a 40 x 40 post"
+
+param t       = 12 mm in 9..18        // real thickness of the plywood: measure yours
+param post    = 40 mm in 38..50       // real width of the post: measure yours
+param post_l  = 1500 mm in 200..2000  // post above the ground
+param tray_l  = 400 mm in 350..500    // feeding floor, along the ridge (x)
+param tray_d  = 300 mm in 260..340    // feeding floor, front to back (y)
+param rim_h   = 35 mm in 25..50       // rim that keeps the seed in
+param eave_z  = 220 mm in 200..260    // gable corner above the underside of the floor
+param over_x  = 38 mm in 20..60       // roof past the gables
+param over_y  = 40 mm in 20..50       // roof past the front and back, measured level
+
+let r2     = sqrt(2)
+let gw     = tray_d + 20              // gable width
+let peak   = eave_z + gw/2            // 45 degree roof: the ridge corner is square, no bevels to saw
+let gx     = tray_l/2 + t/2           // middle of a gable's thickness
+let roof_l = tray_l + 2*t + 2*over_x
+let slope  = (gw/2 + over_y)*r2       // ridge to eave along the slope
+let lip    = 2                        // floor past the rims, back roof past the ridge: wood round the countersinks
+let rim_y  = tray_d/2 - t/2 - lip
+let reach  = tray_d/2 - 20            // bracket arm, from the post's middle
+let p      = post/2
+let drop   = 120                      // bracket height
+let sill   = t + rim_h
+
+part pole reference material pine grain: z {
+  body = box(post, post, h: post_l) at {x: 0, y: 0, z: -post_l}
+}
+
+// ---- four identical brackets, pinwheel fashion round the post ----
+let arm(f) = polygon([-f*p, -drop], [f*p, -drop], [f*reach, -45], [f*reach, 0], [-f*p, 0])
+let e = p + t/2                       // middle of a bracket's edge
+let bs = [p/2, reach - 18]            // screws down into each bracket
+let ps = 8                            // post screws off centre, so that they miss each other inside
+
+part bracket1 material plywood made: cut {
+  body  = arm(1, h: t) at {x: p, y: 0, z: 0} along +x
+  holes = cut hole(d: 4.5, csk: 9) on body.side(+x) at [{y: ps, z: -35}, {y: ps, z: -95}] through
+}
+part bracket2 material plywood made: cut {
+  body  = arm(-1, h: t) at {x: 0, y: p + t, z: 0} along -y
+  holes = cut hole(d: 4.5, csk: 9) on body.side(+y) at [{x: -ps, z: -35}, {x: -ps, z: -95}] through
+}
+part bracket3 material plywood made: cut {
+  body  = arm(-1, h: t) at {x: -p - t, y: 0, z: 0} along +x
+  holes = cut hole(d: 4.5, csk: 9) on body.side(-x) at [{y: -ps, z: -35}, {y: -ps, z: -95}] through
+}
+part bracket4 material plywood made: cut {
+  body  = arm(1, h: t) at {x: 0, y: -p, z: 0} along -y
+  holes = cut hole(d: 4.5, csk: 9) on body.side(-y) at [{x: ps, z: -35}, {x: ps, z: -95}] through
+}
+hardware 4x30 wood screw x8 at bracket1.holes, bracket2.holes, bracket3.holes, bracket4.holes "brackets to post"
+
+// ---- floor and rims ----
+part tray material plywood made: cut {
+  body   = box(tray_l, tray_d, h: t) at {x: 0, y: 0, z: 0}
+  drain  = cut hole(d: 8) on body.top at corners(tray_l - 40, tray_d - 50) through
+  down   = cut hole(d: 4.5, csk: 9) on body.top at [for b in bs: {x: e, y: b}, for b in bs: {x: -b, y: e}, for b in bs: {x: -e, y: -b}, for b in bs: {x: b, y: -e}] through
+  up     = cut hole(d: 4.5, csk: 9) on body.bottom at [for x in [-150, 0, 150], s in [-1, 1]: {x: x, y: s*rim_y}] through
+}
+hardware 4x40 wood screw x8 at tray.down "floor to brackets"
+hardware 4x40 wood screw x6 at tray.up "floor to rims"
+
+for i, s in [-1, 1] {
+  part rim[i] material plywood made: cut {
+    body = box(tray_l, t, h: rim_h) at {x: 0, y: s*rim_y, z: t}
+  }
+}
+
+// ---- gables ----
+let gable_shape = polygon([-gw/2, -14], [gw/2, -14], [gw/2, eave_z], [0, peak], [-gw/2, eave_z])
+let win = polygon([-110, sill, r: 15], [110, sill, r: 15], [110, eave_z - 30, r: 40], [0, eave_z + 80, r: 30], [-110, eave_z - 30, r: 40])
+for i, s in [-1, 1] {
+  part gable[i] material plywood made: cut {
+    body   = gable_shape(h: t) at {x: s*gx - t/2, y: 0, z: 0} along +x
+    window = cut win(h: t + 2) at {x: s*gx - t/2 - 1, y: 0, z: 0} along +x
+    screws = cut hole(d: 4.5, csk: 9) on body.side(if s < 0 then -x else +x) at [{y: -90, z: t/2}, {y: 0, z: t/2}, {y: 90, z: t/2}, {y: -rim_y, z: t + rim_h/2}, {y: rim_y, z: t + rim_h/2}] through
+  }
+  hardware 4x40 wood screw x5 at gable[i].screws "gable to floor and rims"
+}
+
+// ---- roof: the back panel laps over the top edge of the front one ----
+let ss = [40, 120, 200]               // screws down each slope, from the ridge
+let mb = (slope - t - lip)/2/r2
+let mf = slope/2/r2
+part roof_back material plywood made: cut {
+  body  = box(roof_l, slope + t + lip, h: t) at {x: 0, y: mb, z: peak - mb} tilt 45 toward +y
+  holes = cut hole(d: 4.5, csk: 9) on body.top at [for x in [-gx, gx], s in ss: {x: x, y: (s + t)/r2, z: peak + (t - s)/r2}] through
+  ridge = cut hole(d: 4.5, csk: 9) on body.top at [for x in [-150, 0, 150]: {x: x, y: (t/2)/r2, z: peak + (1.5*t)/r2}] through
+}
+part roof_front material plywood made: cut {
+  body  = box(roof_l, slope, h: t) at {x: 0, y: -mf, z: peak - mf} tilt 45 toward -y
+  holes = cut hole(d: 4.5, csk: 9) on body.top at [for x in [-gx, gx], s in ss: {x: x, y: -(s + t)/r2, z: peak + (t - s)/r2}] through
+}
+hardware 4x40 wood screw x6 at roof_back.holes "roof to gables"
+hardware 4x40 wood screw x6 at roof_front.holes "roof to gables"
+hardware 4x40 wood screw x3 at roof_back.ridge "ridge"
+
+// ---- loads ----
+fixed pole.body.bottom
+loadcase cat  { load 50 N on tray.body.top within x 150..200 }        // 5 kg at one end of the floor
+loadcase gust { load 120 N on roof_front.body.top toward +y }         // storm gust on the front
+accept W0740 roof_front "solved as slices: roof on gables, floor on brackets, brackets on post"
+check assembly_safety(tray, case: cat, fine: true) >= 2
+check makeable(tray, rim1, rim2, gable1, gable2, roof_front, roof_back, bracket1, bracket2, bracket3, bracket4)

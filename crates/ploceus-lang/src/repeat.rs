@@ -348,7 +348,10 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
                                 Tok::Num(v, None) => v.to_string(),
                                 _ => String::new(),
                             };
-                            if matches!(tok, Tok::Num(..)) {
+                            // (A param's name in the list, `for i, d in [d_open, 20]`: that param.)
+                            if let Tok::Ident(p) = tok {
+                                w = in_braces(&w.replace(&format!("{{{named}}}"), &format!("{{{p}}}")), named, p);
+                            } else if matches!(tok, Tok::Num(..)) {
                                 w = in_braces(&w, named, &said);
                             } else if !said.is_empty() {
                                 w = w.replace(&format!("{{{named}}}"), &said);

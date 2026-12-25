@@ -1,0 +1,179 @@
+design pill_dispenser "14-compartment pill dispenser: a 28BYJ-48 turns a Geneva crank, one turn = one compartment; key-locked lid"
+
+// ---- Geneva drive ----
+param n = 14                      // compartments = Geneva slots
+param c = 70                      // wheel centre to crank centre
+param pin_d = 5
+param play = 0.15 in 0.1..0.3     // pin in its slot, each side
+let half = 180 / n                // half a step, 12.857 deg
+let step = 360 / n
+let r_pin = c * sin(half)         // 15.6: the pin enters the slot along it, without a knock
+let r_wheel = c * cos(half)       // 68.2
+let r_lock = 11                   // locking disc on the crank
+let dir = 45                      // the crank sits toward the back right corner
+let cx = c * cos(dir)
+let cy = c * sin(dir)
+let engaged = 90 - half           // the pin is in the slot this far to either side of the middle
+let at_pin(a) = -half - atan2(r_pin * sin(a), c - r_pin * cos(a))
+
+// ---- heights ----
+param wall = 2.5 in 2..4
+let deck_t = 3
+let z_deck = 50                   // underside of the deck: the motor hangs here
+let z_top = z_deck + deck_t       // the compartments' floor
+param comp_h = 22                 // depth of a compartment
+let z_car = z_top + comp_h
+let gen_t = 5
+let z_gen = z_car - gen_t
+let z_rim = z_car + 0.6           // lid sits here
+let lid_t = 3
+
+// ---- plan ----
+let inner = 141
+let outer = inner + 2*wall
+let hi = inner / 2
+let r_drum = 49.5
+let r1 = 21                       // compartment, from here
+let r2 = 46.4                     // to here
+let div = 2.4                     // wall between two compartments
+let side_at(x, g) = x * tan(half) - div / 2 / cos(half) + g
+let comp_a = dir - 5 * step       // the compartment that stands over the chute, -83.6 deg
+let screws = [[64, -64], [-64, -64], [-66, 38], [14, 66], [66, 8]]
+
+// ---- lid catches and lock ----
+let slide = 3.8                   // the lid slides this far to let go
+let ledge_y = [[20, 27], [-47, -40]]
+let lx = -56
+let ly = 56
+
+part body material PETG color "#e9ecef" {
+  shell  = rounded_box(outer, outer, h: z_rim, r: 12 + wall)
+  cavity = cut pocket(inset: wall, depth: z_rim - wall) on shell.top
+  posts  = add cylinder(d: 9, h: z_deck - wall + 1) at [for p in screws: {x: p[1], y: p[2], z: wall - 1}]
+  tap    = cut hole(M3 tap, depth: 12) on posts.top
+  // cup bay, closed off from the motor and wiring
+  bay_l  = add box(2, 60.5, h: z_deck - 0.2 - 1) at {x: -26, y: -41.25, z: 1}
+  bay_r  = add box(2, 60.5, h: z_deck - 0.2 - 1) at {x: 26, y: -41.25, z: 1}
+  bay_b  = add box(54, 2, h: z_deck - 0.2 - 1) at {x: 0, y: -12, z: 1}
+  mouth  = cut polygon([-25, wall], [25, wall], [25, 26], [12, 39], [-12, 39], [-25, 26], h: 10) at {x: 0, y: -66, z: 0} along -y
+  cable  = cut box(14, 10, h: 9) at {x: -30, y: hi, z: wall + 1}
+  // four ledges the lid's feet slide under
+  for i in 1..2 {
+    ledge[i] = add polygon([-hi - 1, z_rim], [-66, z_rim], [-66, z_rim - 1.6], [-hi, z_rim - 6.1], [-hi - 1, z_rim - 6.1], h: 7) at {x: 0, y: ledge_y[i][2], z: 0} along -y mirror x
+  }
+  // corner the lock's tongue turns into
+  corner = add polygon([-71.5, 54.6], [-54.6, 71.5], [-60, 71.5], [-67.8, 67.8], [-71.5, 60], h: z_rim - 1) at {x: 0, y: 0, z: 1}
+  notch  = cut cylinder(r: 14.4, h: 5) at {x: lx, y: ly, z: 66.7}
+  stop   = add polygon([-59.2, 65.4], [-54.6, 70], [-54.6, 71.5], [-60, 71.5], [-65, 69.4], [-64.2, 70.4], h: 6) at {x: 0, y: 0, z: 66.2}
+}
+
+part deck material PETG color "#cfd6dc" print: flipped {
+  plate  = rounded_box(inner - 0.6, inner - 0.6, h: deck_t, r: 11.7) at {x: 0, y: 0, z: z_deck}
+  boss   = add cylinder(d: 15, h: 18) at {x: 0, y: 0, z: z_deck - 17.5}
+  axle   = cut cylinder(d: 8, h: 30) at {x: 0, y: 0, z: 34.5}
+  // chute: a straight drop with walls round it
+  duct   = add polygon([r1 - 2.4, -side_at(r1, 2.4)], [r2 + 2.4, -side_at(r2, 2.4)], [r2 + 2.4, side_at(r2, 2.4)], [r1 - 2.4, side_at(r1, 2.4)], h: 15) at {x: 0, y: 0, z: 36} spin comp_a
+  drop   = cut polygon([r1 - 0.4, -side_at(r1, 0.4)], [r2 + 0.4, -side_at(r2, 0.4)], [r2 + 0.4, side_at(r2, 0.4)], [r1 - 0.4, side_at(r1, 0.4)], h: 30) at {x: 0, y: 0, z: 30} spin comp_a
+  m_boss = cut cylinder(d: 10, h: 10) at {x: cx, y: cy, z: z_deck - 1}
+  m_scr  = cut hole(M4 countersunk) on plate.top at motor.holes through
+  scr    = cut hole(M3 countersunk) on plate.top at [for p in screws: {x: p[1], y: p[2]}] through
+  for i in 1..2 {
+    past[i] = cut box(10, 8, h: 10) at {x: -hi, y: (ledge_y[i][1] + ledge_y[i][2]) / 2, z: z_deck - 1} mirror x
+  }
+  past_c = cut polygon([-72, 53], [-53, 72], [-72, 72], h: 10) at {x: 0, y: 0, z: z_deck - 1}
+}
+
+part motor reference {
+  m = std.stepper_28byj48() at {x: cx, y: cy, z: z_deck} along -z
+}
+
+part carousel material PETG color "#4aa3a2" print: flipped {
+  drum   = cylinder(r: r_drum, h: comp_h) at {x: 0, y: 0, z: z_top}
+  wheel  = add cylinder(r: r_wheel, h: gen_t) at {x: 0, y: 0, z: z_gen}
+  comps  = cut polygon([r1, -side_at(r1, 0), r: 2], [r2, -side_at(r2, 0), r: 2], [r2, side_at(r2, 0), r: 2], [r1, side_at(r1, 0), r: 2], h: 40) at {x: 0, y: 0, z: z_top - 5} spin dir repeat n around z
+  slots  = cut stroke([c - r_pin - 0.3, 0], [c + 5, 0], w: pin_d + 2*play, round: true, h: 20) at {x: 0, y: 0, z: z_gen - 5} spin (dir + half) repeat n around z
+  arcs   = cut cylinder(r: r_lock + 0.25, h: 20) at {x: cx, y: cy, z: z_gen - 5} repeat n around z
+  bore   = cut cylinder(d: 8.3, h: 40) at {x: 0, y: 0, z: z_top - 5}
+  for i in 1..n {
+    num[i] = cut text("{i}", size: 5, depth: 0.6) on wheel.top at {x: 54.3 * cos(comp_a + i * step), y: 54.3 * sin(comp_a + i * step)} spin (comp_a + i * step + 90)
+  }
+}
+
+part crank material PETG color "#e07a3f" {
+  disc   = cylinder(r: r_lock, h: z_gen - 0.4 - z_top - 0.4) at {x: cx, y: cy, z: z_top + 0.4}
+  arm    = add stroke([0, 0], [r_pin, 0], w: 8, round: true, h: z_gen - 0.4 - z_top - 0.4) at {x: cx, y: cy, z: z_top + 0.4} spin dir
+  lock   = add cylinder(r: r_lock, h: gen_t) at {x: cx, y: cy, z: z_gen - 0.4}
+  relief = cut cylinder(r: r_wheel + 0.5, h: 10) at {x: 2*cx, y: 2*cy, z: z_gen - 0.4}
+  pin    = add cylinder(d: pin_d, h: gen_t + 1) at {x: cx + r_pin * cos(dir), y: cy + r_pin * sin(dir), z: z_gen - 1.4}
+  round_ = cut cylinder(d: 5.4, h: 1.7) at {x: cx, y: cy, z: z_top - 0.6}
+  flats  = cut box(3.1, 5.2, h: 7) at {x: cx, y: cy, z: z_top + 0.4}
+}
+
+part lid material PETG color "#f7f8f9" print: flipped {
+  plate  = rounded_box(outer, outer, h: lid_t, r: 12 + wall) at {x: 0, y: 0, z: z_rim}
+  for i in 1..2 {
+    leg[i]  = add box(4.1, 4.2, h: z_rim - 66 + 1) at {x: -68.05, y: ledge_y[i][2] + 2.4, z: 66} mirror x
+    foot[i] = add polygon([-66, 66], [-66, z_rim - 2], [-70.1, z_rim - 6.1], [-70.1, 66], h: 7.5) at {x: 0, y: ledge_y[i][2] + 4.2, z: 0} along -y mirror x
+  }
+  boss   = add cylinder(d: 14, h: 5) at {x: lx, y: ly, z: 71.6}
+  seat   = cut cylinder(d: 16.6, h: 5) at {x: lx, y: ly, z: 76.1}
+  bore   = cut cylinder(d: 10.4, h: 20) at {x: lx, y: ly, z: 65}
+  edge   = chamfer edges(plate.top, plate) 1
+}
+
+let bit(g, h) = polygon([4.6 + 2*g, 0, r: 0.6], [-2.3 - g, 3.98 + 1.73*g, r: 0.6], [-2.3 - g, -3.98 - 1.73*g, r: 0.6], h: h)
+
+part lock material PETG color "#3b4a54" print: flipped {
+  head   = cylinder(d: 16, h: 2.5) at {x: lx, y: ly, z: 76.1}
+  barrel = add cylinder(d: 10, h: 5.9) at {x: lx, y: ly, z: 71.2}
+  shank  = add box(7, 7, h: 5) at {x: lx, y: ly, z: 67.4} spin 45
+  key_h  = cut bit(0.2, 10) at {x: lx, y: ly, z: 74.6} spin 135
+  tap    = cut hole(M3 tap, depth: 6) on shank.bottom
+}
+
+part tongue material PETG color "#3b4a54" {
+  bar    = stroke([0, 0], [16, 0], w: 8, h: 4) at {x: lx, y: ly, z: 67.2} spin 135
+  hub    = add cylinder(d: 12.5, h: 4) at {x: lx, y: ly, z: 67.2}
+  tip    = intersect cylinder(r: 13.8, h: 10) at {x: lx, y: ly, z: 64}
+  sq     = cut box(7.2, 7.2, h: 10) at {x: lx, y: ly, z: 64} spin 45
+}
+
+part key material PETG color "#e07a3f" print: flipped {
+  grip   = rounded_box(30, 9, h: 12, r: 4) at {x: lx, y: ly, z: 78.9} spin 135
+  prong  = add bit(0, 5) at {x: lx, y: ly, z: 74.9} spin 135
+}
+
+part cup material PETG color "#4aa3a2" {
+  shell  = rounded_box(47, 56, h: 28, r: 5) at {x: 0, y: -44.5, z: wall}
+  hollow = cut pocket(inset: 2, depth: 26, r: 3) on shell.top
+  pull   = add polygon([-72, 30.5], [-82, 30.5], [-82, 28.5], [-72, 18.5], h: 24) at {x: -12, y: 0, z: 0} along +x
+}
+
+part driver reference {            // ULN2003 board, its usual size with the plugs on
+  pcb = box(35, 32, h: 14) at {x: -35, y: 30, z: wall + 1}
+}
+part pill reference {              // a large capsule in the compartment over the chute
+  cap = sweep(circle(d: 7.5), along: path([4, -26, 60], [4, -42, 60]))
+}
+
+hardware 8x40 dowel pin x1 at deck.axle "axle, pressed into the deck"
+hardware M3x10 countersunk x5 at deck.scr "deck to body"
+hardware M4x10 countersunk x2 at deck.m_scr nut: M4 "motor, nuts below"
+hardware M3x8 pan x1 at lock.tap "holds the tongue on the lock"
+
+assembly {
+  crank    hinge +z at {x: cx, y: cy, z: z_top} continuous "one turn, one compartment"
+  carousel hinge +z at {x: 0, y: 0, z: z_top} follows crank steps [for k in -18..18: [180 + engaged * k / 18, at_pin(engaged * k / 18)]]
+  lid      slide +y range [0, slide] "unlocked: slide back, lift off"
+  lock     hinge +z at {x: lx, y: ly, z: 76} on lid range [0, 90] "quarter turn with the key"
+  tongue   with lock
+  key      with lock
+}
+
+check single_solid(body, deck, carousel, crank, lid, lock, tongue, key, cup)
+check min_wall(body, deck, carousel, crank, lid) >= 1.5
+check sequence("lock=max", "lid=max")
+check lands(pill, in: cup)
+check volume(carousel.comps) >= 14 * 7 ml
+check fits_bed(body, lid, deck, carousel, bed: size(220, 220, 250))
+check assembly_order()

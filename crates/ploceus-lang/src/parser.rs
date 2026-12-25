@@ -670,6 +670,13 @@ impl Parser {
                 return Err(Diag::error("E0101", format!("`part {}[…]` is for a part made in a `for`", name.name), at)
                     .fix(format!("inside `for i in 1..6 {{ … }}` write `part {0}[i]`; a part of its own is `part {0}1`, and is `{0}1` wherever it is named", name.name)));
             }
+            // `material PA-CF`: a material is one word.
+            if self.is_sym("-") && let Some((k, Some(m))) = modifiers.last().filter(|(k, _)| k.name == "material") {
+                let _ = k;
+                let rest = match self.t.get(self.pos + 1).map(|t| &t.tok) { Some(Tok::Ident(w)) => w.clone(), _ => String::new() };
+                let whole = format!("{}{rest}", m.name).to_lowercase();
+                return Err(self.unexpected("`{` to start the part's features").fix(format!("a material is one word, with no `-` in it: `material {whole}` (`ploceus docs materials` lists them)")));
+            }
             let key = self.ident("`{` to start the part's features")?;
             // `part lid flipped`: printed upside down.
             if key.name == "flipped" {
@@ -1039,7 +1046,10 @@ impl Parser {
                 .fix("move it to the top level of the design, naming the part the component is used in: `accept W0752 platform.track \"why\"`"));
         }
         if !self.is_sym("=") {
-            let d = self.unexpected("`=` after the feature name");
+            let mut d = self.unexpected("`=` after the feature name");
+            if name.name == "if" {
+                d = d.fix("in a part, `if` picks a value, not lines: `h: if i == 2 then 10 else 4`, `at [for k in 1..4 if k != 2: {x: 10*k}]`; a feature only some copies of a part have goes in a `part` of its own");
+            }
             if let Some(f) = named_line(&name.name) {
                 return Err(d.fix(f));
             }
@@ -1199,6 +1209,8 @@ impl Parser {
                     d.fix(f)
                 } else if self.in_hardware && (w.contains("nut") || matches!(w.as_str(), "lock" | "nylock" | "nyloc")) {
                     d.fix("a nut on the bolt's end is `nut: lock` (or `plain`, `thin`, `flange`, `wing`, `cap`), its size the bolt's; a nut in a pocket is named by the pocket, `nut: base.traps`")
+                } else if self.pos > 0 && matches!(&self.t[self.pos - 1].tok, Tok::Ident(r) if r == "repeat") {
+                    d.fix(format!("`repeat` goes at the end of the feature's own line: `{w} = add … at … repeat 8 around z`"))
                 } else if w == "around" {
                     d.fix("copies turned about an axis are written `repeat 6 around z` (6 in all, about the part's z axis); on a round face, `on hub.side at around(6)`")
                 } else if matches!(w.as_str(), "rotate" | "rotated" | "rotation" | "angle" | "turn" | "turned") {

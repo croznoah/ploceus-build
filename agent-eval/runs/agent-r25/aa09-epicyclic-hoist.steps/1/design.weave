@@ -1,0 +1,183 @@
+design hand_winch "Wall-mounted hand winch: 4:1 planetary gear, 20 mm rope drum, ratchet that holds the load"
+mounted on wall
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+// The shaft runs along -y: the wall is at y = 0, the crank faces you. "s" is the distance out from the wall.
+param load_kg = 15 in 5..20 @user
+param drum_d = 20 in 20..24                // rope core
+param drum_w = 40 in 25..40                // between the flanges (the M8 and M5 bolt lengths follow from it)
+param rope_d = 3 in 2..4
+param layers = 3 in 1..3                   // rope layers on a full drum
+param crank_r = 90 in 70..110 @user
+param m = 1.5 in 1.2..1.5                  // gear module
+param play = 0.4 in 0.2..0.6               // gap between turning faces
+
+// ---- gears
+let sun_n = 15
+let planet_n = 15
+let ring_n = sun_n + 2*planet_n
+let ratio = 1 + ring_n/sun_n               // 4 : 1
+let rc = m*(sun_n + planet_n)/2
+let gear_h = 10
+
+// ---- forces, worst case: full drum, rope at the gear end, plain bearings barely greased
+let mu = 0.25
+let pull = load_kg*9.81
+let rope_r = drum_d/2 + rope_d*(layers - 0.5)
+let drum_torque = pull*rope_r/1000                                            // N*m
+let drag = pull*mu*0.004/ratio + 0.65*pull*mu*(0.009 + 0.004)                 // drum on axle, sun in cover and on axle
+let crank_torque = drum_torque/ratio/0.9 + drag
+let handle_force = crank_torque/(crank_r/1000)
+let pawl_force = drum_torque/0.027
+
+// ---- stack out from the wall
+let plate_t = 10
+let s_drum = plate_t + 3.4
+let ratchet_t = 8
+let s_core = s_drum + ratchet_t
+let s_post = s_core + 0.5                  // where the gearbox posts stand on the plate's bosses
+let s_car = s_core + drum_w
+let car_t = 8
+let s_gear = s_car + car_t + play
+let s_cover = s_gear + gear_h + play
+let cover_t = 8
+let s_front = s_cover + cover_t
+let s_crank = s_front + play + 0.1
+let hub_t = 12
+let px = 34                                // tie bolts, the top left one is the pawl's pivot
+let pz = 38
+let box_w = 88
+let box_h = 96
+
+part plate material PETG print: +y {
+  body    = box(x: 130, y: plate_t, z: box_h) at {x: 0, y: -plate_t/2, z: -box_h/2}
+  corners_ = fillet edges(body.side(+x), body.top), edges(body.side(-x), body.top), edges(body.side(+x), body.bottom), edges(body.side(-x), body.bottom) 9
+  thrust  = add cylinder(d: 20, h: 3) at {x: 0, y: -plate_t, z: 0} along -y
+  bosses  = add cylinder(d: 18, h: s_post - plate_t) at [{x: px, y: -plate_t, z: pz}, {x: px, y: -plate_t, z: -pz}, {x: -px, y: -plate_t, z: -pz}] along -y
+  collar  = add cylinder(d: 17, h: s_drum - plate_t) at {x: -px, y: -plate_t, z: pz} along -y
+  journal = add cylinder(d: 11, h: s_post - s_drum) at {x: -px, y: -s_drum, z: pz} along -y
+  axle    = cut cylinder(d: 8.4, h: 40) at {x: 0, y: -6, z: 0} along -y
+  head    = cut hex(af: 13.4, h: 6) at {x: 0, y: 0, z: 0} along -y
+  ties    = cut cylinder(d: 5.5, h: 40) at [for a in [[1, 1], [1, -1], [-1, -1], [-1, 1]]: {x: a[1]*px, y: 1, z: a[2]*pz}] along -y
+  nuts    = cut hex(M5 nut, h: 8) at [for a in [[1, 1], [1, -1], [-1, -1], [-1, 1]]: {x: a[1]*px, y: 0, z: a[2]*pz}] along -y
+  mount   = cut hole(d: 6.6, csk: 12.6) at [for a in [[1, 1], [1, -1], [-1, -1], [-1, 1]]: {x: a[1]*55, y: -plate_t, z: a[2]*34}] along +y through
+}
+
+part drum material PETG print: +y {
+  ratchet = polygon([for i in 0..11, j in 1..2: [-[24, 30][j]*cos(i*30), [24, 30][j]*sin(i*30)]], h: ratchet_t) at {x: 0, y: -s_drum, z: 0} along -y
+  core    = add cylinder(d: drum_d, h: drum_w) at {x: 0, y: -s_core, z: 0} along -y
+  key     = add hex(af: 16, h: car_t) at {x: 0, y: -s_car, z: 0} along -y
+  bore    = cut cylinder(d: 8.4, h: 80) at {x: 0, y: -s_drum + 1, z: 0} along -y
+  rope_hole = cut cylinder(d: rope_d + 1, h: ratchet_t + 2) at {x: 0, y: -s_drum + 1, z: 13} along -y
+  knot    = cut cylinder(d: 10, h: 5.5) at {x: 0, y: -s_drum, z: 13} along -y
+}
+
+part carrier material PETG print: +y {
+  disc = cylinder(d: 64, h: car_t) at {x: 0, y: -s_car, z: 0} along -y
+  pins = add cylinder(d: 8, h: play + gear_h) at [for i in 1..3: {x: rc*cos(i*120), y: -s_car - car_t, z: rc*sin(i*120)}] along -y
+  key  = cut hex(af: 16.3, h: car_t + 2) at {x: 0, y: -s_car + 1, z: 0} along -y
+}
+
+for i in 1..3 {
+  part planet[i] material PETG print: +y {
+    g    = gear(teeth: planet_n, module: m, h: gear_h, backlash: 0.3, chamfer: 0.4) at {x: rc*cos(i*120), y: -s_gear, z: rc*sin(i*120)} along -y
+    bore = cut cylinder(d: 8.4, h: gear_h + 2) at {x: rc*cos(i*120), y: -s_gear + 1, z: rc*sin(i*120)} along -y
+    foot = chamfer edges(g.bottom, bore) 0.4
+  }
+}
+
+part sun material PETG print: +y {
+  g     = gear(teeth: sun_n, module: m, h: gear_h, chamfer: 0.4) at {x: 0, y: -s_gear, z: 0} along -y
+  shaft = add cylinder(d: 18, h: s_front + play - s_gear - gear_h) at {x: 0, y: -s_gear - gear_h, z: 0} along -y
+  key   = add hex(af: 14, h: 9) at {x: 0, y: -s_front - play, z: 0} along -y
+  bore  = cut cylinder(d: 8.4, h: 60) at {x: 0, y: -s_gear + 1, z: 0} along -y
+}
+
+part gearbox material PETG print: -y {
+  body   = box(x: box_w, y: s_front - s_car, z: box_h) at {x: 0, y: -(s_front + s_car)/2, z: -box_h/2}
+  round_ = fillet edges(body.side(+x), body.top), edges(body.side(-x), body.top), edges(body.side(+x), body.bottom), edges(body.side(-x), body.bottom) 9
+  room   = cut cylinder(d: 72, h: s_cover - s_car + 1) at {x: 0, y: -s_car + 1, z: 0} along -y
+  teeth  = add ring_gear(teeth: ring_n, module: m, h: s_cover - s_gear, rim: 4) at {x: 0, y: -s_gear, z: 0} along -y
+  posts  = add cylinder(d: 18, h: s_car - s_post + 1) at [for a in [[1, 1], [1, -1], [-1, -1], [-1, 1]]: {x: a[1]*px, y: -s_post, z: a[2]*pz}] along -y
+  shaft  = cut cylinder(d: 18.4, h: cover_t + 2) at {x: 0, y: -s_cover + 1, z: 0} along -y
+  ties   = cut hole(d: 5.5, cbore: 10, cbore_depth: 6.4) at [for a in [[1, 1], [1, -1], [-1, -1], [-1, 1]]: {x: a[1]*px, y: -s_front, z: a[2]*pz}] along +y through
+  soft   = chamfer body.side(-y).edges 1
+}
+
+part pawl material PETG color "#d9542b" print: +y {
+  boss  = cylinder(d: 19, h: ratchet_t) at {x: -px, y: -s_drum, z: pz} along -y
+  arm   = add polygon([-0.3, 25.4], [-0.3, 30.4], [-28, 46], [-36, 31], h: ratchet_t) at {x: 0, y: -s_drum, z: 0} along -y
+  lever = add stroke([-px, pz], [-px + 2, 58], [-px + 8, 82], w: 10, r: 20, round: true, h: ratchet_t) at {x: 0, y: -s_drum, z: 0} along -y
+  spring_hole = cut cylinder(d: 3.2, h: 20) at {x: -31.6, y: -s_drum + 1, z: 62} along -y   // light spring or rubber band to the post opposite
+  bore  = cut cylinder(d: 11.4, h: 20) at {x: -px, y: -s_drum + 1, z: pz} along -y
+}
+
+part crank material PETG print: +y {
+  hub  = cylinder(d: 30, h: hub_t) at {x: 0, y: -s_crank, z: 0} along -y
+  arm  = add stroke([0, 0], [crank_r, 0], w: 20, h: hub_t, round: true) at {x: 0, y: -s_crank, z: 0} along -y
+  key  = cut hex(af: 14.3, h: 9) at {x: 0, y: -s_crank, z: 0} along -y
+  axle = cut cylinder(d: 8.4, h: 30) at {x: 0, y: -s_crank + 1, z: 0} along -y
+  pin  = cut hole(M6 clearance) at {x: crank_r, y: -s_crank - hub_t, z: 0} along +y through
+  soft = chamfer edges(arm.top, arm) 1.2
+}
+
+let grip_l = 64
+part grip material PETG color "#d9542b" print: +y {
+  body = revolve(polygon([0, 0], [10, 0], spline([13, 16], [12, 34], [13.5, 52]), [10, grip_l], [0, grip_l])) at {x: crank_r, y: -s_crank - hub_t - play, z: 0} along -y
+  bore = cut hole(d: 6.6, cbore: 11, cbore_depth: 6.4) at {x: crank_r, y: -s_crank - hub_t - play - grip_l, z: 0} along +y through
+}
+
+part rope reference {
+  wraps = tube(od: drum_d + 2*rope_d, id: drum_d + 0.2, h: drum_w - 1) at {x: 0, y: -s_core - 0.5, z: 0} along -y
+  fall  = add cylinder(d: rope_d, h: 130) at {x: -(drum_d + rope_d)/2 - 0.05, y: -s_core - drum_w/2, z: 0} along -z
+}
+
+hardware M8x110 hex bolt x1 at plate.axle nut: lock washer: nut "axle"
+hardware M5x80 socket head screw x4 at gearbox.ties nut: plate.nuts "ties the gearbox to the plate"
+hardware M6x80 socket head screw x1 at grip.bore nut: lock washer: nut "grip"
+hardware 6x60 countersunk wood screw x4 at plate.mount "into a stud or wall plugs"
+
+assembly {
+  sun     hinge +y at {x: 0, z: 0} continuous "turn the crank clockwise to lift"
+  crank   with sun
+  grip    hinge +y at {x: crank_r, z: 0} on crank follows sun ratio -1
+  carrier hinge +y at {x: 0, z: 0} follows sun ratio 1/ratio
+  drum    with carrier
+  for i in 1..3 { planet[i] hinge +y at {x: rc*cos(i*120), z: rc*sin(i*120)} on carrier gear gearbox }
+  pawl    hinge -y at {x: -px, z: pz} follows carrier steps [for k in 0..11, j in 1..11: [(k + [0, 0.075, 0.083, 0.208, 0.3, 0.4, 0.508, 0.625, 0.742, 0.867, 0.99][j])*30, [7.86, 7.86, -1.62, 1.04, 2.73, 4.24, 5.52, 6.54, 7.24, 7.68, 7.86][j]]] "push the lever left to lower"
+}
+
+// ---- strength
+let ring_torque = drum_torque*(ratio - 1)/ratio
+let mesh_force = drum_torque/ratio/0.9/(m*sun_n/2000)       // all of it on one tooth: 3 planets share it in truth
+let tooth_safety = 45/(mesh_force/2/(gear_h*m*0.29))         // Lewis, 15 teeth, PETG 45 MPa, only 2 of 3 planets carrying
+let tip = pull*(s_core + drum_w)/(2*pz)                     // the load's leverage on the plate's bosses
+fixed plate.mount
+fixed gearbox.posts.bottom
+fixed pawl.bore
+fixed crank.key
+fixed drum.key
+fixed carrier.key
+loadcase hoist {
+  load pull N on plate.axle toward -z
+  load (tip/2) N on plate.bosses[1].top toward -y
+  load (0.65*pull) N on gearbox.shaft toward -z
+  torque ring_torque N*m on gearbox.room.side around +y
+  load pawl_force N on pawl.arm.side(1) toward -x
+  load 60 N on crank.pin toward -z
+  torque drum_torque N*m on drum.core.side around +y
+  torque drum_torque N*m on carrier.pins around +y
+}
+
+check handle_force <= 20
+check one_way(pawl, drum, free: +y)
+check meshes(sun.g, planet[1].g)
+check meshes(planet[1].g, gearbox.teeth)
+check safety_factor(plate) >= 2
+check safety_factor(gearbox, ignore: [teeth, soft]) >= 2
+check safety_factor(drum) >= 3
+check safety_factor(carrier) >= 3
+check tooth_safety >= 3
+check safety_factor(pawl) >= 3
+check safety_factor(crank) >= 2
+check assembly_order()

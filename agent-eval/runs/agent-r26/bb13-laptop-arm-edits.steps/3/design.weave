@@ -1,0 +1,116 @@
+design laptop_stand "Eye-height folding stand for a 14 inch laptop, printed in one piece, already assembled"
+
+// Drawn as it prints: folded flat on the bed. y runs up the tray, z is up from the bed.
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }
+
+param notch = 3 in 2..4               // the feet are cut level for this notch (all five work; the middle suits them best)
+param c     = 0.4 in 0.3..0.6         // gap round the hinge pins
+param side  = 0.5 in 0.4..0.8         // gap between parts side by side
+param aw    = 12.5 in 10..14          // leg width
+
+// ---- lengths between hinge centres ----
+let a1 = 128                          // front legs: crossing to tray hinge
+let a2 = 106                          // front legs: crossing to foot
+let b1 = 82                           // rear legs: crossing to the rod in the notch
+let b2 = 116                          // rear legs: crossing to foot
+let ld = 14                           // leg depth
+let np = 7                            // hinge height above the bed
+let t  = 18                           // tray depth
+let lip_h = 8
+let sh = 185                          // tray hinge
+let sm = sh - a1                      // crossing
+let yt = sm - b1                      // rod
+let zt = 4.4
+let vt = np - zt
+let nT = 1                            // rod centre in its notch
+let spots = [16, 30, 44, 58, 72]
+let pad_h = 2.2                       // SJ5302 rubber foot
+
+// ---- angles when it stands in this notch ----
+let D  = sqrt(pow(sh - spots[notch], 2) + pow(np - nT, 2))
+let e  = sqrt(b1*b1 + vt*vt)
+let g  = acos((a1*a1 + e*e - D*D)/(2*a1*e))
+let k  = g - atan2(vt, b1)                                     // front leg to rear leg, over the top
+let al = 0 - atan2(0 - b2*sin(k), a2 - b2*cos(k))              // front legs to desk
+let ps = k + al                                                // rear legs, from the front
+let hy = a1*cos(al) - e*cos(g + al)
+let hz = a1*sin(al) - e*sin(g + al)
+let th = atan2(hz, hy) - atan2(np - nT, sh - spots[notch])     // laptop slope
+
+// ---- across, from outside in ----
+let xo = 108
+let xa = xo - aw                      // inside of the front legs
+let xb = xa - side                    // rear legs: outside
+let xi = xb - aw                      //            inside
+let fl = 4                            // thickness of the heads on the pins
+let xr = xi - side - fl - side        // tray rails: outside
+let rw = 16
+let xq = xr - rw                      //             inside
+let pin = 8
+
+// leg outlines, side view [y, z]
+let ya(z) = sm - a2 + (pad_h - (z - np)*cos(al))/sin(al)       // front foot face, level with the desk
+let yb(z) = sm + b2 - (pad_h + (z - np)*cos(ps))/sin(ps)       // rear foot face
+let front_arm = polygon([ya(0), 0], [sh + 3.5, 0], [sh + 7, 3.5], [sh + 7, 14, r: 6], [sm + 14, 14], [sm + 9, 18], [sm - 9, 18], [sm - 14, 14], [ya(14), 14])
+let rear_arm  = polygon([yt - 4, 0], [yb(0), 0], [yb(14), 14], [sm + 14, 14], [sm + 9, 18], [sm - 9, 18], [sm - 14, 14], [yt - 6.2, 14, r: 6], [yt - 6.2, 2.2])
+let head = polygon([-4, 0], [4, 0], [7, 3], [7, 14, r: 6.5], [-7, 14, r: 6.5], [-7, 3])
+
+part tray material PETG print: -z {
+  body  = polygon([0, 0], [sh + 7, 0], [sh + 7, t], [0, t], h: 2*xr) at {x: 0 - xr, y: 0, z: 0} along +x
+  open1 = cut box(x: 2*xq, y: 80, z: t + 2) at {x: 0, y: 50, z: -1}
+  open2 = cut box(x: 2*xq, y: 56, z: t + 2) at {x: 0, y: 130, z: -1}
+  open3 = cut box(x: 2*xq, y: 40, z: t + 2) at {x: 0, y: 190.5, z: -1}
+  for i in 1..5 {
+    seat[i]  = cut cylinder(d: 10, h: 2*xr + 2) at {x: 0 - xr - 1, y: spots[i], z: nT} along +x
+  }
+  tunnel = cut polygon([143.9, -1], [157.6, -1], [156.4, 4.3], [150.3, 10.4], [143.9, 4.2], h: 2*xr + 2) at {x: 0 - xr - 1, y: 0, z: 0} along +x
+  bore  = cut cylinder(d: pin + 2*c, h: 2*xr + 2) at {x: 0 - xr - 1, y: sh, z: np} along +x
+  lips  = add box(x: 34, y: 5, z: lip_h + 1) at [{x: -55, y: 2.5, z: t - 1}, {x: 55, y: 2.5, z: t - 1}]
+}
+
+part front_frame material PETG color "#3f7fc0" print: -z {
+  arms  = front_arm(h: aw) at [{x: 0 - xo, y: 0, z: 0}, {x: xa, y: 0, z: 0}] along +x
+  bar   = add box(x: 2*xa + 2, y: 8.3, z: 12) at {x: 0, y: yt - 6.2 - side - 4.15, z: 0}
+  // tray hinge: a post on the bed, a pin through the rail, a head inside
+  posts = add polygon([sh - 3.5, 0], [sh + 3.5, 0], [sh + 7, 3.5], [sh + 7, 14, r: 6], [sh - 7, 14, r: 6], [sh - 7, 3.5], h: xa - xr - side + 1) at [{x: 0 - xa - 1, y: 0, z: 0}, {x: xr + side, y: 0, z: 0}] along +x
+  tray_pins  = add cylinder(d: pin, h: rw + 2*side + 2) at [{x: 0 - xr - side - 1, y: sh, z: np}, {x: xq - side - 1, y: sh, z: np}] along +x
+  tray_heads = add head(h: fl) at [{x: 0 - xq + side, y: sh, z: 0}, {x: xq - side - fl, y: sh, z: 0}] along +x
+  // crossing: pin through the rear leg, a head inside
+  cross_pins  = add cylinder(d: pin, h: aw + 2*side + 2) at [{x: 0 - xa - 1, y: sm, z: np}, {x: xi - side - 1, y: sm, z: np}] along +x
+  cross_heads = add head(h: fl) at [{x: 0 - xi + side, y: sm, z: 0}, {x: xi - side - fl, y: sm, z: 0}] along +x
+}
+
+part rear_frame material PETG color "#e07a3f" print: -z {
+  arms = rear_arm(h: aw) at [{x: 0 - xb, y: 0, z: 0}, {x: xi, y: 0, z: 0}] along +x
+  rod  = add cylinder(d: 9.6, h: 2*xi + 2) at {x: 0 - xi - 1, y: yt, z: zt} along +x
+  bed_flat = cut box(x: 2*xi + 30, y: 20, z: 5) at {x: 0, y: yt, z: -5}
+  bar  = add polygon([145, 0], [155, 0], [155, 4], [150, 9], [145, 4], h: 2*xi + 2) at {x: 0 - xi - 1, y: 0, z: 0} along +x
+  bores = cut cylinder(d: pin + 2*c, h: aw + 2) at [{x: 0 - xb - 1, y: sm, z: np}, {x: xi - 1, y: sm, z: np}] along +x
+}
+
+assembly {
+  front_frame hinge +x at {x: 0, y: sm - a2, z: np} range [0, 66] "stand it up"
+  rear_frame  hinge -x at {x: 0, y: sm, z: np} on front_frame range [0, 122] "swing the rear legs out"
+  tray        hinge -x at {x: 0, y: sh, z: np} on front_frame range [0, 90] "lift the tray, then set a notch on the rod"
+}
+
+// 10 kg pressed down on top of the laptop; the feet carry half again their share. Forces are turned into this flat pose.
+fixed tray.seat1                      // lowest notch: longest span
+fixed tray.bore
+load 116 N on tray.body.top toward [0, 0 - sin(th), 0 - cos(th)]
+fixed front_frame.cross_pins
+load 90 N on front_frame.arms.side(9) toward [0, sin(al), cos(al)]
+fixed rear_frame.bores
+load 90 N on rear_frame.arms.side(2) toward [0, 0 - sin(ps), 0 - cos(ps)]
+check safety_factor(tray) >= 3
+check safety_factor(front_frame) >= 3
+check safety_factor(rear_frame) >= 3
+check single_solid(tray, front_frame, rear_frame)
+check min_wall(tray, front_frame, rear_frame) >= 1.6
+check gap(tray, front_frame) >= 0.35
+check gap(tray, rear_frame) >= 0.35
+check gap(front_frame, rear_frame) >= 0.35
+check fits_bed(tray, front_frame, rear_frame, bed: size(256, 256, 256))
+// unfold into the lowest and the highest notch
+check sequence("front_frame=40.4", "tray=75", "rear_frame=76.7", "tray=30")
+check sequence("front_frame=65.2", "tray=87", "rear_frame=121.2", "tray=42.2")

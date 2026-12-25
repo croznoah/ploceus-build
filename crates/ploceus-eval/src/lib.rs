@@ -156,6 +156,8 @@ pub struct Model {
     pub variants: Vec<variant::VariantReport>,
     /// Each made part as it prints: its side down, what it needs there, its mass.
     pub prints: Vec<printing::PartPrint>,
+    /// Pairs of parts that print together, already assembled (N0302).
+    pub in_place: Vec<(String, String)>,
     /// Each part made another way, looked over for that.
     pub makings: Vec<making::Making>,
     /// Each loaded, held part's strength, by load case (empty when nothing is loaded).
@@ -614,6 +616,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         precise: Vec::new(),
         variants: Vec::new(),
         prints: Vec::new(),
+        in_place: Vec::new(),
         makings: Vec::new(),
         strength: Vec::new(),
         heat: Vec::new(),
@@ -838,7 +841,9 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         // A pair that screws together comes apart by unscrewing, and a soft one by stretching.
         let mut free = snapped.clone();
         free.extend(joints.iter().filter(|j| j.kind == motion::JointKind::Screw).filter_map(|j| Some((j.part.clone(), j.parent.clone()?))));
-        model.notes.extend(motion::locked(ev, file, &free));
+        let (notes, together) = motion::locked(ev, file, &free);
+        model.notes.extend(notes);
+        model.in_place.extend(together);
     }
     lap("phase: locked");
     if matches!(spare, Some(Phase::Motion | Phase::Loops | Phase::Locked)) {
@@ -2018,20 +2023,24 @@ fn on_the_table(ev: &mut Ev, file: &File) -> Option<Note> {
     if !ground.is_finite() {
         return None;
     }
+    // (A stand on a modelled counter, with a hook down over its edge: the counter's top.)
+    let ground = ev.parts.iter().enumerate().filter(|(_, p)| p.reference && p.fixed).filter_map(|(i, _)| ev.parts.bounds(i)).find(|(a, b)| {
+        b.z > ground + 1.0 && (0..ev.parts.len()).any(|i| ev.parts.bounds(i).is_some_and(|(lo, hi)| (lo.z - b.z).abs() < 0.3 && lo.x < b.x && hi.x > a.x && lo.y < b.y && hi.y > a.y))
+    }).map_or(ground, |(_, b)| b.z);
     // (part.feature, copies, x/y extent of its contact)
     let mut touch: Vec<(String, std::collections::BTreeSet<u32>, Vec3, Vec3)> = Vec::new();
     // Each copy's contact: (part, feature, copy) -> extent.
     let mut each: Vec<((String, String, u32), Vec3, Vec3)> = Vec::new();
     for (i, p) in &made {
         let b = p.body.as_ref().unwrap();
-        if ev.parts.bounds(*i).is_none_or(|(lo, _)| lo.z > ground + 0.05) {
+        if ev.parts.bounds(*i).is_none_or(|(lo, _)| (lo.z - ground).abs() > 0.3) {
             continue;
         }
         let m = ploceus_kernel::tessellate(b, &ploceus_kernel::MeshParams { chord_tol: 0.05, max_angle: 0.3 });
         for (t, f) in m.triangles.iter().zip(&m.tri_face) {
             for &i in t {
                 let q = m.positions[i as usize];
-                if q.z > ground + 0.05 {
+                if q.z > ground + 0.05 || q.z < ground - 0.3 {
                     continue;
                 }
                 let tag = &b.faces[f.ix()].tag;
@@ -2587,6 +2596,9 @@ fn same_motions(model: &mut Model) {
         if n.code == "N0604" && n.text.ends_with("on the bed; needs no support") {
             let (name, side) = n.text.strip_prefix("print: `")?.split_once("` ")?;
             return Some((name.to_string(), side.split_once(':')?.0.to_string() + " no support"));
+        }
+        if n.code == "N0604" {
+            return n.text.strip_prefix("print: `")?.split_once("` ").map(|(name, rest)| (name.to_string(), rest.to_string()));
         }
         if n.code == "N0111" {
             return Some((n.text.split('`').nth(1)?.to_string(), format!("N0111 {}", n.text.split_once("`: ")?.1.split(" (").next()?)));
@@ -3455,6 +3467,21 @@ fn solved_with(ev: &mut Ev, model: &Model) {
         let named: Vec<&str> = d.message.split('`').collect();
         !(d.code == "W0740" && named.len() > 3 && named[2].ends_with("case ") && done(named[1], named[3]))
     });
+    // The same part loaded in several cases: one warning, naming them.
+    let key = |d: &Diag| (d.code == "W0740").then(|| d.message.split_once(" is loaded in case `").and_then(|(p, rest)| Some((p.to_string(), rest.split_once("`")?.0.to_string())))).flatten();
+    let mut more: Vec<(String, Vec<String>)> = Vec::new();
+    ev.diags.retain(|d| {
+        let Some((part, case)) = key(d) else { return true };
+        match more.iter_mut().find(|m| m.0 == part) {
+            Some(m) => { m.1.push(format!("`{case}`")); false }
+            None => { more.push((part, Vec::new())); true }
+        }
+    });
+    for d in &mut ev.diags {
+        if let Some((part, _)) = key(d) && let Some((_, cases)) = more.iter().find(|m| m.0 == part && !m.1.is_empty()) {
+            d.message += &format!(" (the same in {} {})", if cases.len() == 1 { "case" } else { "cases" }, cases.join(", "));
+        }
+    }
 }
 
 /// "Not connected" is said when a feature is added; a later feature (an arm to a hinge knuckle,

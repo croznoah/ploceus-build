@@ -658,6 +658,14 @@ impl Asked<'_, '_> {
             // (What decides whether it holds and was not said is on the check's own line.)
             let guess = if tight.is_none() && !t.screws.is_empty() { format!("; each screw taken as tightened to {} N: say the real one with `tight:`", g(t.screws.iter().map(|s| s.3).fold(f64::INFINITY, f64::min))) } else { String::new() };
             let tier = format!("{guess} [{} parts solved together: {}{screws}; {} quadratic tets, {} rounds]{}", t.parts.len(), joints.join(", "), r.bodies.iter().map(|b| b.stats.tets).sum::<usize>(), r.rounds, t.notes.iter().map(|n| format!("; {n}")).collect::<String>());
+            // Where the part's own `fixed` faces take nearly all of what pushes on it, the answer
+            // is of the part alone, whatever it is asked of.
+            let through: f64 = r.joints.iter().filter(|j| j.parts.0 == me || j.parts.1 == me).map(|j| if j.glued { f64::INFINITY } else { j.press.abs() + j.shear.abs() }).sum();
+            let tier = if t.screws.is_empty() && through < 0.05 * all && r.joints.iter().any(|j| j.parts.0 == me || j.parts.1 == me) {
+                format!("{tier}; of the {} N that push, only {} N goes through its joints: its own `fixed` faces take the rest, so this says little about the parts it stands on. Hold it by those (`fixed` or `rests` on them alone) to test them too", g(all), g(through))
+            } else {
+                tier
+            };
             let off = r.loose.contains(&me);
             let between = other.map(|o| self.cx.ev.parts[o].name.clone());
             let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: Ask::Holds { glued: glued.clone(), tight, between: between.clone() } };

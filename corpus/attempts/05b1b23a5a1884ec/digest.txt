@@ -1,0 +1,163 @@
+spice_drawer_insert: Nine identical drop-in tiles that hold 27 spice jars tilted, lids raised toward the back of the drawer
+built in 865 ms, 37 parts, 1 error, 0 warnings; 4 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 tile1.soft (each with its fix under `problems` at the end)
+
+part drawer (reference): 504 x 414 x 80 mm (x -252..252, y -207..207, z -10..70), 3,588,480 mm³, 11 faces
+  (2 features built; --detail drawer lists them)
+
+part tile1 (PETG): 159.033 x 129.033 x 31.675 mm (x -238.85..-79.817, y -193.85..-64.817, z 0..31.675), 249,935 mm³, 14 faces, keeps 41.9 ml of water standing after a rinse (13.7 mm deep), stays on `jar2`, `jar1`, `jar3` and 1 more as modelled
+  soft     fillet                               not built yet (see problems)
+  (4 more features built; --detail tile1 lists them)
+
+part tile4 (PETG): 159.033 x 129.033 x 31.675 mm (x -238.85..-79.817, y -64.517..64.517, z 0..31.675), 249,935 mm³, 14 faces, keeps 41.9 ml of water standing after a rinse (13.7 mm deep), stays on `jar11`, `jar10`, `jar12` and 1 more as modelled
+  soft     fillet                               not built yet (see problems)
+  (4 more features built; --detail tile4 lists them)
+
+part tile7 (PETG): 159.033 x 129.033 x 31.675 mm (x -238.85..-79.817, y 64.817..193.85, z 0..31.675), 249,935 mm³, 14 faces, keeps 41.9 ml of water standing after a rinse (13.7 mm deep), stays on `jar20`, `jar19`, `jar21` and 1 more as modelled
+  soft     fillet                               not built yet (see problems)
+  (4 more features built; --detail tile7 lists them)
+
+part tile2 (PETG): 159.033 x 129.033 x 31.675 mm (x -79.517..79.517, y -193.85..-64.817, z 0..31.675), 249,935 mm³, 14 faces, keeps 41.9 ml of water standing after a rinse (13.7 mm deep), stays on `jar4`, `jar6`, `jar5` and 1 more as modelled
+  soft     fillet                               not built yet (see problems)
+  (4 more features built; --detail tile2 lists them)
+
+part tile5 (PETG): 159.033 x 129.033 x 31.675 mm (x -79.517..79.517, y -64.517..64.517, z 0..31.675), 249,935 mm³, 14 faces, keeps 41.9 ml of water standing after a rinse (13.7 mm deep)
+  soft     fillet                               not built yet (see problems)
+  (4 more features built; --detail tile5 lists them)
+
+part tile8 (PETG): 159.033 x 129.033 x 31.675 mm (x -79.517..79.517, y 64.817..193.85, z 0..31.675), 249,935 mm³, 14 faces, keeps 41.9 ml of water standing after a rinse (13.7 mm deep)
+  soft     fillet                               not built yet (see problems)
+  (4 more features built; --detail tile8 lists them)
+
+part tile3 (PETG): 159.033 x 129.033 x 31.675 mm (x 79.817..238.85, y -193.85..-64.817, z 0..31.675), 249,935 mm³, 14 faces, keeps 41.9 ml of water standing after a rinse (13.7 mm deep)
+  soft     fillet                               not built yet (see problems)
+  (4 more features built; --detail tile3 lists them)
+
+part tile6 (PETG): 159.033 x 129.033 x 31.675 mm (x 79.817..238.85, y -64.517..64.517, z 0..31.675), 249,935 mm³, 14 faces, keeps 41.9 ml of water standing after a rinse (13.7 mm deep)
+  soft     fillet                               not built yet (see problems)
+  (4 more features built; --detail tile6 lists them)
+
+part tile9 (PETG): 159.033 x 129.033 x 31.675 mm (x 79.817..238.85, y 64.817..193.85, z 0..31.675), 249,935 mm³, 14 faces, keeps 41.9 ml of water standing after a rinse (13.7 mm deep)
+  soft     fillet                               not built yet (see problems)
+  (4 more features built; --detail tile9 lists them)
+
+part jar1 (reference): 45 x 111.219 x 62.549 mm (x -234.944..-189.944, y -192.65..-81.431, z 2.4..64.949), 166,995 mm³, 3 faces
+  glass  cylinder d45 h105 at … along …        +166,995 mm³  [x -234.94..-189.94, y -192.65..-81.43, z 2.4..64.95]
+
+part jar10 (reference): the same as `jar1`, at x -234.94..-189.94, y -63.32..47.9, z 2.4..64.95
+
+part jar19 (reference): the same as `jar1`, at x -234.94..-189.94, y 66.02..177.24, z 2.4..64.95
+
+part jar2 (reference): the same as `jar1`, at x -181.83..-136.83, y -192.65..-81.43, z 2.4..64.95
+
+part jar11 (reference): the same as `jar1`, at x -181.83..-136.83, y -63.32..47.9, z 2.4..64.95
+
+part jar20 (reference): the same as `jar1`, at x -181.83..-136.83, y 66.02..177.24, z 2.4..64.95
+
+part jar3 (reference): the same as `jar1`, at x -128.72..-83.72, y -192.65..-81.43, z 2.4..64.95
+
+part jar12 (reference): the same as `jar1`, at x -128.72..-83.72, y -63.32..47.9, z 2.4..64.95
+
+part jar21 (reference): the same as `jar1`, at x -128.72..-83.72, y 66.02..177.24, z 2.4..64.95
+
+part jar4 (reference): the same as `jar1`, at x -75.61..-30.61, y -192.65..-81.43, z 2.4..64.95
+
+part jar13 (reference): the same as `jar1`, at x -75.61..-30.61, y -63.32..47.9, z 2.4..64.95
+
+part jar22 (reference): the same as `jar1`, at x -75.61..-30.61, y 66.02..177.24, z 2.4..64.95
+
+part jar5 (reference): the same as `jar1`, at x -22.5..22.5, y -192.65..-81.43, z 2.4..64.95
+
+part jar14 (reference): the same as `jar1`, at x -22.5..22.5, y -63.32..47.9, z 2.4..64.95
+
+part jar23 (reference): the same as `jar1`, at x -22.5..22.5, y 66.02..177.24, z 2.4..64.95
+
+part jar6 (reference): the same as `jar1`, at x 30.61..75.61, y -192.65..-81.43, z 2.4..64.95
+
+part jar15 (reference): the same as `jar1`, at x 30.61..75.61, y -63.32..47.9, z 2.4..64.95
+
+part jar24 (reference): the same as `jar1`, at x 30.61..75.61, y 66.02..177.24, z 2.4..64.95
+
+part jar7 (reference): the same as `jar1`, at x 83.72..128.72, y -192.65..-81.43, z 2.4..64.95
+
+part jar16 (reference): the same as `jar1`, at x 83.72..128.72, y -63.32..47.9, z 2.4..64.95
+
+part jar25 (reference): the same as `jar1`, at x 83.72..128.72, y 66.02..177.24, z 2.4..64.95
+
+part jar8 (reference): the same as `jar1`, at x 136.83..181.83, y -192.65..-81.43, z 2.4..64.95
+
+part jar17 (reference): the same as `jar1`, at x 136.83..181.83, y -63.32..47.9, z 2.4..64.95
+
+part jar26 (reference): the same as `jar1`, at x 136.83..181.83, y 66.02..177.24, z 2.4..64.95
+
+part jar9 (reference): the same as `jar1`, at x 189.94..234.94, y -192.65..-81.43, z 2.4..64.95
+
+part jar18 (reference): the same as `jar1`, at x 189.94..234.94, y -63.32..47.9, z 2.4..64.95
+
+part jar27 (reference): the same as `jar1`, at x 189.94..234.94, y 66.02..177.24, z 2.4..64.95
+
+checks
+  pass  single_solid(tile1)  [C0101]
+  pass  min_wall(tile1) >= 1.6  (min_wall(tile1) is 2.4 mm, between `plate.bottom` and `plate.top` near (-132.8, -76.4, 1.2))  [C0201]
+  pass  fits_bed(tile1, bed: size(220, 220, 250))  [C0102]
+  pass  top(jar1.glass) <= drawer_h - 2  (top(jar1.glass) is 64.949 mm)  [C0207]
+note[N0102] stands on `drawer` (z 0) on: `tile1.plate` within x -238.9..-79.8, y -193.9..-64.8; `tile4.plate` within x -238.9..-79.8, y -64.5..64.5; … [more: --detail N0102]
+note[N0640] let go: only the first 4 parts held up by others are let go each build; not checked whether `tile5`, `tile8`, `tile3`, `tile6` and 1 more stay on (check one with `check moves(part, load: …)`)
+note[N0202] bill of materials: make tile1 (317.4 g PETG, 249.9 cm³), tile4 (317.4 g PETG, 249.9 cm³), tile7 (317.4 g PETG, 249.9 cm³), tile2 (317.4 g PETG, … [more: --detail N0202]
+note[N0110] gaps between parts: `drawer` touches `tile1` over x -238.9..-79.8, y -193.9..-64.8, z 0; `drawer` touches `tile4` over x -238.9..-79.8, y … [more: --detail N0110]
+note[N0604] print: `tile1` lies on its -z side as modelled: 159 x 129 x 31.7 mm, 20520.6 mm² on the bed; needs no support. The same, each at its own place: … [more: --detail N0604]
+note[N0602] material: `tile1` PETG 317.4 g solid, about 317.4 g printed, 103.91 m of filament; `tile4` PETG 317.4 g solid, about 317.4 g printed, 103.91 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 9 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `tile1`; plate 2: `tile4`; plate 3: `tile7`; plate … [more: --detail N0603]
+note[N0702] water: `tile1` fills with up to 41.42 ml in 3 basin(s), 41.42 ml stays after draining: basin 1 on `tile1.troughs.side`: 13.81 ml, 13.5 mm deep, … [more: --detail N0702]
+note[N0702] water: `tile4` fills with up to 41.42 ml in 3 basin(s), 41.42 ml stays after draining: basin 1 on `tile4.troughs.side`: 13.81 ml, 13.5 mm deep, … [more: --detail N0702]
+note[N0702] water: `tile7` fills with up to 41.42 ml in 3 basin(s), 41.42 ml stays after draining: basin 1 on `tile7.troughs.side`: 13.81 ml, 13.5 mm deep, … [more: --detail N0702]
+note[N0702] water: `tile2` fills with up to 41.42 ml in 3 basin(s), 41.42 ml stays after draining: basin 1 on `tile2.troughs.side`: 13.81 ml, 13.5 mm deep, … [more: --detail N0702]
+note[N0702] water: `tile5` fills with up to 41.42 ml in 3 basin(s), 41.42 ml stays after draining: basin 1 on `tile5.troughs.side`: 13.81 ml, 13.5 mm deep, … [more: --detail N0702]
+note[N0702] water: `tile8` fills with up to 41.42 ml in 3 basin(s), 41.42 ml stays after draining: basin 1 on `tile8.troughs.side`: 13.81 ml, 13.5 mm deep, … [more: --detail N0702]
+note[N0702] water: `tile3` fills with up to 41.42 ml in 3 basin(s), 41.42 ml stays after draining: basin 1 on `tile3.troughs.side`: 13.81 ml, 13.5 mm deep, … [more: --detail N0702]
+note[N0702] water: `tile6` fills with up to 41.42 ml in 3 basin(s), 41.42 ml stays after draining: basin 1 on `tile6.troughs.side`: 13.81 ml, 13.5 mm deep, … [more: --detail N0702]
+note[N0702] water: `tile9` fills with up to 41.42 ml in 3 basin(s), 41.42 ml stays after draining: basin 1 on `tile9.troughs.side`: 13.81 ml, 13.5 mm deep, … [more: --detail N0702]
+
+problems
+error[E0904] tile1.soft: the fillet would leave a step where a round's edge stops short (near (-85.59, -186.99, 14.71)): it is not built yet for these edges
+  --> design.weave:43:19
+   |  soft = fillet edges(slope, troughs) 1.5
+   |                ^^^^^^^^^^^^^^^^^^^^^
+   = fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one fillet with the round they run into, or use `fillet outside 1.5`, which rounds what it can and lists what it left sharp
+   = kernel: fillet, junction-check (tool-step): soft.tool2 (plane); leave a step where a round's edge stops short (near (-85.59, -186.99, 14.71)); at (-85.585, -186.987, 14.714)
+summarised: the full digest is 17809 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 0 warnings; 4 checks pass; first error[E0904] tile1.soft; fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one fillet with the…; all of them, with fixes, under `problems` above
+spice_drawer_insert: Nine identical drop-in tiles that hold 27 spice jars tilted, lids raised toward the back of the drawer
+built in 854 ms, 37 parts, 1 error, 0 warnings; 4 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0904] tile1.soft: the fillet would leave a step where a round's edge stops short (near (-85.59, -186.99, 14.71)): it is not built yet for these edges
+  --> design.weave:43:19
+   |  soft = fillet edges(slope, troughs) 1.5
+   |                ^^^^^^^^^^^^^^^^^^^^^
+   = fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one fillet with the round they run into, or use `fillet outside 1.5`, which rounds what it can and lists what it left sharp
+   = kernel: fillet, junction-check (tool-step): soft.tool2 (plane); leave a step where a round's edge stops short (near (-85.59, -186.99, 14.71)); at (-85.585, -186.987, 14.714)
+wrote a.png (2 views, drawn on the CPU in 67 ms)
+wrote b.png (2 views, drawn on the CPU in 28 ms)
+wrote c.png (4 views, drawn on the CPU in 70 ms)
+CHECKS & REQUIREMENTS
+  check single_solid(box, lid)
+  check stress(bracket) <= bracket.material.yield / 2   // needs `load`/`fixed` lines; the rest: `ploceus docs sims`
+  check min_wall(box, lid) >= 1.6                 // each part measured; the thinnest named
+  check fits_bed(box, lid, bed: size(220, 220, 250))
+  check gap(motor.shaft, bracket) >= 1.0          // supports part.feature selectors
+  check width(box.cavity) >= 40                   // also depth(), height(), top(), bottom(), volume()
+  check tip_angle(stand, with: phone) >= 10 deg
+  check visible(phone.body.side(-y)) >= 90
+  check plugs_in(phone.usb)
+  check moves(hook, load: 2 kg at hook.tip) <= 1 mm
+  check lands(die, in: tray, against: [tower, tray])
+  check mass(box) <= 80 g                         // in its material
+  check printable(box)                            // prints without support (`ploceus docs printing`)
+  check makeable(arm)                             // can be made the way it says (`ploceus docs materials`)
+  check material(PETG).softening - 10 K >= 60 degC
+  check assembles(pcb, box)                       // a way in: slides, drops, turns
+  check assembly_order()                          // parts and screws in order, driver access
+  check stackup(pcb, lid) >= 1.5                  // gap less tolerances (stackup_rss: statistical)
+  require wall >= 1.6 @user
+  accept W0752 platform.track "slot was asked for"   // keep a warning that cannot clear without breaking a requirement: an accepted note, not counted

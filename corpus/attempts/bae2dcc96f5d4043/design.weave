@@ -1,0 +1,88 @@
+design pipe_clamp "Two-piece clamp hanging a 90 mm drainage pipe under a 40x40 steel trailer crossmember"
+
+// measure these two before printing
+param pipe_d = 90 in 80..112 @user       // real outside diameter of the pipe
+param frame = 40 in 30..50 @user         // square tube of the trailer
+param frame_t = 3 in 2..5
+param liner = 1.5 in 0.5..3              // rubber strip round the pipe
+param grip = 40 in 30..60                // how far the clamp runs under the frame
+param cheek = 16 in 8..18                // plate bolted to the side of the frame
+param crown = 14 in 8..20                // plastic between frame and pipe
+param ring = 9 in 7..14                  // wall under the pipe
+param split = 2 in 1..4                  // gap closed by the clamp bolts
+param carried = 15 in 5..40              // kg, one clamp's share: pipe and copper
+param bump = 3 in 1..5                   // times gravity on a rough road
+
+let bore_r = pipe_d/2 + liner
+let zc = -(crown + bore_r)               // pipe centre; z = 0 is the underside of the frame
+let y0 = -frame/2 - 0.3                  // face of the cheek against the frame
+let y1 = y0 + 0.3 + grip                 // far end of the clamp
+let len = y1 - y0 + cheek
+let ymid = (y1 + y0 - cheek)/2
+let bolt_x = bore_r + 13.5
+let ear_x = bolt_x + 11
+let top_z = frame - 4                    // stays below the trailer bed
+let fb_x = 32                            // frame bolts, each side of the middle
+let bolt_y = [ymid - 13, ymid + 13]
+
+part crossmember reference color "#50565c" {
+  tube_ = box(260, frame, h: frame) at {x: 0, y: 0, z: 0}
+  corners_ = fillet edges(tube_.top, tube_), edges(tube_.bottom, tube_) 3
+  inside = cut box(x: 260, y: frame - 2*frame_t, z: frame - 2*frame_t) at {x: 0, y: 0, z: frame_t}
+  drilled = cut cylinder(d: 9, h: frame + 2) at [{x: -fb_x, y: -frame/2 - 1, z: frame/2}, {x: fb_x, y: -frame/2 - 1, z: frame/2}] along +y
+}
+part pipe reference color "#e8e4da" {
+  wall_ = cylinder(d: pipe_d, h: 300) at {x: 0, y: 150, z: zc} along -y
+  inside = cut cylinder(d: pipe_d - 6, h: 302) at {x: 0, y: 151, z: zc} along -y
+}
+
+part saddle material ASA print: -y color "#24282c" {
+  body = polygon([-ear_x, zc + split/2], [ear_x, zc + split/2], [ear_x, zc + 19, r: 5],
+                 [bolt_x - 3, zc + 25, r: 14], [fb_x + 17, 0, r: 30], [fb_x + 14, top_z, r: 9],
+                 [-fb_x - 14, top_z, r: 9], [-fb_x - 17, 0, r: 30], [-bolt_x + 3, zc + 25, r: 14],
+                 [-ear_x, zc + 19, r: 5], h: len) at {x: 0, y: y1, z: 0} along -y
+  seat = cut box(x: 200, y: 100, z: 80) at {x: 0, y: y0 + 50, z: 0}
+  bore = cut cylinder(r: bore_r, h: len + 2) at {x: 0, y: y1 + 1, z: zc} along -y
+  frame_bolts = cut hole(M8 clearance) on body.top at [{x: -fb_x, z: frame/2}, {x: fb_x, z: frame/2}] through
+  clamp_bolts = cut cylinder(d: 6.6, h: 60) at [for s in [-1, 1], y in bolt_y: {x: s*bolt_x, y: y, z: zc - 1}]
+  nuts = cut hex(af: 10.4, h: 60) at [for s in [-1, 1], y in bolt_y: {x: s*bolt_x, y: y, z: zc + 11}]
+  root = fillet edges(seat.floor, seat.side(-y)) 2.5   // the steel tube's own corner is rounder than this
+  rims = chamfer edges(body.bottom, body) 1
+}
+part cap material ASA print: -y color "#24282c" {
+  body = cylinder(r: bore_r + ring, h: len) at {x: 0, y: y1, z: zc} along -y
+  ears = add polygon([-ear_x, zc - split/2], [ear_x, zc - split/2], [ear_x, zc - 18, r: 5], [bore_r + 8, zc - 18, r: 12],
+                     [bore_r - 5, zc - 35], [5 - bore_r, zc - 35], [-bore_r - 8, zc - 18, r: 12], [-ear_x, zc - 18, r: 5], h: len) at {x: 0, y: y1, z: 0} along -y
+  half = cut box(x: 200, y: 100, z: 90) at {x: 0, y: ymid, z: zc - split/2}
+  bore = cut cylinder(r: bore_r, h: len + 2) at {x: 0, y: y1 + 1, z: zc} along -y
+  heads = cut hex(af: 12.8, h: 40) at [for s in [-1, 1], y in bolt_y: {x: s*bolt_x, y: y, z: zc - 11}] along -z
+  clamp_bolts = cut hole(M6 clearance) on heads.opening at [for s in [-1, 1], y in bolt_y: {x: s*bolt_x, y: y}] through
+  rims = chamfer edges(body.top, body.side), edges(body.bottom, body.side) 1
+}
+part strip reference soft material epdm color "#3a3a3a" {   // rubber strip, one piece in each half
+  ring_ = tube(od: 2*bore_r, id: pipe_d, h: grip) at {x: 0, y: y1, z: zc} along -y
+  gap_ = cut box(x: 200, y: 100, z: split) at {x: 0, y: ymid, z: zc - split/2}
+}
+
+hardware M8x70 button head screw x2 at saddle.frame_bolts nut: lock washer: both "through the frame"
+hardware M6x30 socket x4 at cap.clamp_bolts nut: saddle.nuts washer: head "pull the two halves together"
+
+// one clamp's share of the load, times the bump; braking and cornering at 1 g
+fixed saddle.frame_bolts
+rests saddle.seat.side(-y), saddle.seat.floor
+fixed cap.clamp_bolts
+loadcase bump_down {
+  load (carried * bump * 9.81) N on saddle.nuts.floor toward -z
+  load (carried * bump * 9.81) N on cap.bore toward -z
+}
+loadcase braking { load (carried * 9.81) N on saddle.bore toward +y }
+loadcase pulling_off { load (carried * 9.81) N on saddle.bore toward -y }
+loadcase cornering { load (carried * 9.81) N on saddle.bore toward +x }
+check safety_factor(saddle, fine: true) >= 4
+check safety_factor(cap, fine: true) >= 4
+check deflection(saddle) <= 1 mm
+check single_solid(saddle)
+check single_solid(cap)
+check min_wall(saddle) >= 3
+check min_wall(cap) >= 3
+check top(saddle) <= frame

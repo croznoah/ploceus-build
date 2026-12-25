@@ -1336,6 +1336,8 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
     let mut worst: Option<(f64, String, Answer, String, Option<String>)> = None;
     // The cases that do not press on it: nothing to buckle in those, whatever the others do.
     let mut pulled: Vec<String> = Vec::new();
+    // The first case nothing could answer, and why: the others are still worked out.
+    let mut open: Option<(String, String)> = None;
     for c in cs {
         let (cyc, hours) = sim.case_extra.get(&c.name).cloned().unwrap_or((None, None));
         let metric: Box<dyn Fn(&Answer) -> Option<f64>> = match n {
@@ -1355,12 +1357,15 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
             // No tier answered: the section all the load passes through still bounds the
             // peak stress from below, which can fail the check for certain.
             Err(why) => {
-                let Some(b) = matches!(n, "stress" | "safety_factor").then(|| sim.root(ev, i, c)).flatten() else { return Err(why) };
+                let Some(b) = matches!(n, "stress" | "safety_factor").then(|| sim.root(ev, i, c)).flatten() else {
+                    open.get_or_insert((c.name.clone(), why));
+                    continue;
+                };
                 let sf = b.yield_ / b.stress.max(1e-12);
                 let wall = wall_bending(ev, i, c).filter(|w| w.0 > 0.1 * b.stress);
                 let says = |w: &Option<(f64, f64, Vec3)>| w.map_or(String::new(), |(s, t, at)| format!("; the {} mm wall pushed at {} bends there to about {} MPa, as a plate", g(t), fmt_pt(at), g(s)));
                 let fix = format!("make the section through {} deeper in the direction it bends (stress goes as 1/depth²) or wider, or shorten the reach from it to the load", fmt_pt(b.centre));
-                match (n, limit) {
+                let not_proven = match (n, limit) {
                     ("stress", Some(l)) if less && b.stress > l => {
                         return Ok(Measured { value: b.stress, dim: Dim::PRESSURE, detail: format!(" at least, in case {} ({}) [bound at one section; {why}]", c.name, b.text()), fix: Some(fix) });
                     }
@@ -1372,12 +1377,15 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
                     ("safety_factor", _) => {
                         let most = wall.as_ref().map_or(sf, |w| (b.yield_ / w.0).min(sf));
                         if most > 1000.0 {
-                            return Err(format!("{why}; so its strength is not proven"));
+                            format!("{why}; so its strength is not proven")
+                        } else {
+                            format!("{why}; hand formulas only say it is at most {} ({}{}), so its strength is not proven", g(most), b.text(), says(&wall))
                         }
-                        return Err(format!("{why}; hand formulas only say it is at most {} ({}{}), so its strength is not proven", g(most), b.text(), says(&wall)));
                     }
-                    _ => return Err(format!("{why}; hand formulas only say it is at least {} MPa ({}{}), so it is not proven", g(wall.as_ref().map_or(b.stress, |w| w.0.max(b.stress))), b.text(), says(&wall))),
-                }
+                    _ => format!("{why}; hand formulas only say it is at least {} MPa ({}{}), so it is not proven", g(wall.as_ref().map_or(b.stress, |w| w.0.max(b.stress))), b.text(), says(&wall)),
+                };
+                open.get_or_insert((c.name.clone(), not_proven));
+                continue;
             }
         };
         let (v, extra, fix): (f64, String, Option<String>) = match n {
@@ -1516,6 +1524,17 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
         let body = format!("{extra} in case {} [{}; {why}]", c.name, a.tier);
         if worse {
             worst = Some((v, body, a, c.name.clone(), fix));
+        }
+    }
+    // One case without an answer leaves the check open, unless another fails it anyway.
+    if let Some((c, why)) = &open {
+        match &worst {
+            None => return Err(why.clone()),
+            Some((v, _, _, of, _)) if !limit.is_some_and(|l| if less { *v > l } else { *v < l }) => {
+                let unit = match n { "deflection" | "creep" => " mm", "stress" => " MPa", _ => "" };
+                return Err(format!("case {c} has no answer: {why}. (Of the cases that have one, the worst is {of}, at {}{unit})", g(*v)));
+            }
+            _ => {}
         }
     }
     let Some((v, body, a, _case, fix)) = worst else {

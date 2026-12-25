@@ -1,0 +1,93 @@
+design bit_u_joint "Universal joint for 6.35 mm hex bits, 30 degree corner, 8 N*m, 17-4 PH stainless"
+
+param torque_nm = 8 in 1..12 @user
+param bend      = 30 in 0..32 @user    // working angle, degrees
+param bend_max  = 35 in 30..38         // where an ear tip meets the other yoke's floor
+param od        = 16 in 15..20         // both yokes, turned from this bar
+param block_w   = 8 in 7..10
+param main_d    = 5                    // long pin, turns in the shank yoke
+param cross_d   = 3                    // short pin, pressed into the socket yoke
+param shank_af  = 6.35
+param shank_l   = 28 in 25..60
+param sock_af   = 6.42                 // broached hex: 0.07 over the bit
+param sock_l    = 11 in 8..15
+param nose_d    = 12.5 in 11..16
+
+let slot_w = block_w + 0.1             // between the ears
+let ear_w  = block_w - 0.2             // across the ears' flats
+let clear  = 0.35
+// how far below the pins the other yoke's ear tip swings at bend_max
+let reach  = ear_w/2 * cos(bend_max) + od/2 * sin(bend_max) + clear
+let hub_a  = 4                         // solid disc under the shank yoke's fork
+let web    = 2.2                       // between fork floor and magnet pocket
+let mag_h  = 2.2
+let sock_z = reach + web + mag_h       // where the bit seats
+let top_z  = sock_z + sock_l
+let tail_z = -reach - hub_a - shank_l
+
+// Worst pin force over a turn: the cross carries T/cos(bend), and it leans by T*tan(bend)
+let span   = (slot_w + od) / 2         // middle of one ear to middle of the other
+let side_f = torque_nm * 1000 / cos(bend) / span
+let lean_f = torque_nm * 1000 * tan(bend) / span
+
+part shank_yoke material stainless174 made: machined {
+  ears  = cylinder(d: od, h: reach + ear_w/2) at {x: 0, y: 0, z: -reach}
+  round = intersect slot(60, ear_w, h: od + 4) at {x: -od/2 - 2, y: 0, z: -30 + ear_w/2} along +x spin 90
+  gap   = cut box(x: slot_w, y: od + 4, z: 30) at {x: 0, y: 0, z: -reach}
+  hub   = add cylinder(d: od, h: hub_a) at {x: 0, y: 0, z: -reach - hub_a}
+  shank = add hex(af: shank_af, h: shank_l) on hub.bottom
+  // ball groove for a quick-release chuck, 9.5 mm from the end
+  groove = cut revolve(polygon([2.4, -1.2], [2.4, 1.2], [5, 2.7], [5, -2.7])) at {x: 0, y: 0, z: tail_z + 9.5}
+  bore  = cut hole(d: main_d, depth: od + 4) at {x: -od/2 - 2, y: 0, z: 0} along +x
+  root  = fillet edges(hub.top, ears) 0.8
+  neck  = fillet edges(hub.bottom, shank) 0.8
+  rim   = chamfer edges(hub.bottom, hub.side) 1
+  tip   = chamfer edges(shank.end, shank) 0.6
+}
+
+part socket_yoke material stainless174 made: machined {
+  ears  = cylinder(d: od, h: reach + ear_w/2) at {x: 0, y: 0, z: -ear_w/2}
+  round = intersect slot(60, ear_w, h: od + 4) at {x: 0, y: -od/2 - 2, z: 30 - ear_w/2} along +y spin 90
+  gap   = cut box(x: od + 4, y: slot_w, z: 30) at {x: 0, y: 0, z: reach - 30}
+  hub   = add cylinder(d: od, h: 4) at {x: 0, y: 0, z: reach}
+  nose  = add cylinder(d: nose_d, h: top_z - reach - 4) on hub.top
+  pilot = cut hole(d: 6.1, depth: sock_l + mag_h) on nose.top
+  socket = cut hex(af: sock_af, h: sock_l) at {x: 0, y: 0, z: sock_z}
+  bore  = cut hole(d: cross_d, depth: od + 4) at {x: 0, y: -od/2 - 2, z: 0} along +y
+  root  = fillet edges(hub.bottom, ears) 0.8
+  step  = fillet edges(hub.top, nose) 0.8
+  rim   = chamfer edges(hub.top, hub.side) 1
+}
+
+part cross material stainless174 made: machined {
+  block = box(block_w, block_w, h: block_w) at {x: 0, y: 0, z: -block_w/2}
+  main  = cut hole(d: main_d, depth: 20) at {x: -10, y: 0, z: 0} along +x
+  small = cut hole(d: cross_d + 0.05, depth: 20) at {x: 0, y: -10, z: 0} along +y
+  soft  = chamfer block.edges 0.4
+}
+
+part main_pin material stainless174 made: machined {
+  body = cylinder(d: main_d, h: od - 1) at {x: -od/2 + 0.5, y: 0, z: 0} along +x
+  eye  = cut hole(d: cross_d + 0.05, depth: 20) at {x: 0, y: -10, z: 0} along +y
+  ends = chamfer body.top.edges, body.bottom.edges 0.4
+}
+
+part cross_pin material stainless174 made: machined {
+  body = cylinder(d: cross_d, h: od - 1) at {x: 0, y: -od/2 + 0.5, z: 0} along +y
+  ends = chamfer body.top.edges, body.bottom.edges 0.3
+}
+
+part magnet reference { body = std.magnet("6x2") at {x: 0, y: 0, z: sock_z - mag_h} }
+part bit reference { body = hex(af: 6.35, h: 25) at {x: 0, y: 0, z: sock_z} }
+
+assembly {
+  cross       hinge +x at {x: 0, y: 0, z: 0} range [-bend_max, bend_max] "bends one way"
+  main_pin    with cross
+  socket_yoke hinge +y at {x: 0, y: 0, z: 0} on cross range [-bend_max, bend_max] "bends the other way"
+  cross_pin   with socket_yoke
+  magnet      with socket_yoke
+  bit         with socket_yoke
+}
+
+// Strength: the worst of every angle in the turn, all at once
+fixed shank_yoke.shank.side(1), shank_yoke.shank.side(2), shank_yoke.shank.side(3), shank_yoke.shank.side(4), shank_yoke.shank.side(5), shank_yoke.shank.side(6) within z tail_z..(tail_z + 7)

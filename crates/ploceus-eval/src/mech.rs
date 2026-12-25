@@ -1213,6 +1213,7 @@ fn flat_points(sp: &SpringSpec) -> Vec<Vec2> {
 
 /// Notes and warnings for every mechanism in the design.
 pub(crate) fn facts(ev: &mut Ev, model: &mut Model) {
+    let mut together = Vec::new();
     let mut notes: Vec<crate::Note> = Vec::new();
     let mut diags: Vec<Diag> = Vec::new();
     for pm in &ev.parts {
@@ -1260,11 +1261,12 @@ pub(crate) fn facts(ev: &mut Ev, model: &mut Model) {
                 }
             }
         }
-        pin_facts(ev, pm, &mut notes, &mut diags);
+        pin_facts(ev, pm, &mut together, &mut notes, &mut diags);
         nut_slots_cross(pm, &mut diags);
     }
     ev.diags.extend(diags);
     model.notes.extend(notes);
+    model.in_place.extend(together);
 }
 
 /// The gear a `gear(…)` line made, from what is said of it.
@@ -1381,7 +1383,7 @@ fn nut_slots_cross(pm: &PartModel, diags: &mut Vec<Diag>) {
 }
 
 /// Print-in-place pins: each pin with the bore it turns in, and the gaps that must print open.
-fn pin_facts(ev: &Ev, pm: &PartModel, out: &mut Vec<crate::Note>, diags: &mut Vec<Diag>) {
+fn pin_facts(ev: &Ev, pm: &PartModel, together: &mut Vec<(String, String)>, out: &mut Vec<crate::Note>, diags: &mut Vec<Diag>) {
     let printer = crate::printer::current();
     for r in pm.mechs.iter().filter(|r| !r.cutting) {
         let MechSpec::Pin(ps) = r.spec.as_ref() else { continue };
@@ -1429,6 +1431,7 @@ fn pin_facts(ev: &Ev, pm: &PartModel, out: &mut Vec<crate::Note>, diags: &mut Ve
         }
         if faults.is_empty() {
             let vertical = r.frame.z.z.abs() > 0.99;
+            together.push((pm.name.clone(), q.name.clone()));
             out.push(crate::Note::new("N0302", format!(
                 "print in place: pin `{path}` turns in `{}.{}`: {} mm clearance round it and {} mm above and below `{}`; the head's underside slopes 45 degrees{}",
                 q.name, b.feature, t2(radial), trim(ps.c), q.name,

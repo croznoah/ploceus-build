@@ -1,0 +1,48 @@
+drain_cover: Round floor drain cover, 98 mm, that stops LEGO
+built in 412 ms, 2 parts, 1 error, 0 warnings; 2 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0514 cover.edge (each with its fix under `problems` at the end)
+
+part floor_drain (reference): 150 x 150 x 24 mm (x -75..75, y -75..75, z -20..4), 302,595 mm³, 6 faces, 1 hole or loop through
+  ledge  tube d150/76 at …      +262,700 mm³  [x -75..75, y -75..75, z -20..0]
+  floor  tube d150/99 at …     +39,895.1 mm³  [x -75..75, y -75..75, z 0..4]
+
+part cover (PETG, printed): 98 x 97.631 x 12 mm (x -49..49, y -48.631..49, z -8..4), 29,423.4 mm³, 185 faces, 156 holes or loops through
+  seat   tube d98/76                        +12,026 mm³  [x -49..49, y -49..49, z 0..4]
+  grate  cylinder d76.02 h3.8 at …        +17,238.5 mm³  [x -38..38, y -38..38, z 0.2..4]
+  ribs   box 70x2.4x8.4 at …               +1,377.6 mm³  [x -35..35, y -1.2..1.2, z -8..0.2]
+  rib_b  box 70x2.4x8.4 at … spin 60       +1,323.1 mm³  [x -18.54..18.54, y -30.91..30.91, z -8..0.2]
+  rib_c  box 70x2.4x8.4 at … spin 120      +1,309.4 mm³  [x -18.54..18.54, y -30.91..30.91, z -8..0.2]
+  holes  cylinder d2.8 h5 x156             −3,650.2 mm³  [x -35..35, y -34.66..34.66, z 0.2..4]
+  notch  box 12x6x5 at …                     −138.1 mm³  [x -6..6, y -48.63..-46, z 0..4]
+  under  box 12x7x1.5 at …                      −63 mm³  [x -6..6, y -46..-42.5, z 0..1.5]
+  edge   chamfer                         FAILED (see problems)
+
+checks
+  pass  single_solid(cover)  [C0101]
+  pass  gap(cover, floor_drain) >= 0  (gap(cover, floor_drain) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(cover, floor_drain)`, and the play where they should not touch with `clearance(cover, floor_drain) >= …`)  [C0202]
+  skip  safety_factor(cover, fine: true) >= 2  (it is held in part by something that only pushes (`rests`); and FEA did not run: FEA would need about 120,898 tetrahedra for `cover` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 7.54 s fine budget: the small facets of `cover.seat.bore` and `cover.holes.side` need elements about as small all along them; `holes` is too much of the part to leave out, so its strength is not to be had this way: go by a plain stand-in, a part of its own with the same walls and no curves (a box or tube), loaded alike; hand formulas only say it is at most 234 (the section through (0, 0.5, 0.9) (97.6 x 98 mm, 6516 mm²) carries all the load past it to the supports: 0.128 MPa at (-6, -48.6, 0.9) by beam bending, so its peak stress is at least that), so its strength is not proven)  [C0303]
+note[N0202] bill of materials: make cover (37.4 g PETG, 29.4 cm³); not made here (reference) floor_drain
+note[N0110] gaps between parts: `floor_drain` touches `cover` over x -49..49, y -48.6..49, z 0
+note[N0604] print: `cover` lies on its +z side (`print: +z`): 98 x 97.6 x 12 mm, 6552.6 mm² on the bed; needs no support
+note[N0602] material: `cover` PETG 37.4 g solid, about 37.4 g printed, 12.23 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `cover` case main: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (0, 0.5, 0.9) (97.6 x 98 mm, 6516 mm²) carries all the load past it to the supports: 0.128 MPa at (-6, -48.6, 0.9) by beam bending, so its peak stress is at least that; FEA runs when a check reads it (`check stress(cover) <= cover.material.yield / 2`); PETG printed on … [more: --detail N0600]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG (as the parts say) (nozzle, bed assumed); walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 800 N toward -z
+    force 800 N over cover.grate.top (1,208.8 mm², 1 face) toward -z on `cover`
+    rests on cover.seat.bottom on `cover` (2,930 mm², 1 face, facing -z)
+
+problems
+error[E0514] cover.edge: `seat` has no face `side`
+  --> design.weave:32:19
+   |  edge  = chamfer edges(seat.top, seat.side) 0.5
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `seat.outside` (tried: it builds)? Its faces: outside, bore, bottom, top
+end: 1 error, 0 warnings; 2 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0514] cover.edge; fix: did you mean `seat.outside` (tried: it builds)? Its faces: outside, bore, bottom, top; all of them, with fixes, under `problems` above
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `seat.outside` (tried: it builds)? Its faces: outside, bore, bottom, top
+wrote a.png (2 views, drawn on the CPU in 42 ms)
+wrote b.png (2 views, drawn on the CPU in 27 ms)
+wrote c.png (4 views, drawn on the CPU in 48 ms)

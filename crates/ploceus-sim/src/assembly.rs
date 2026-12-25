@@ -47,6 +47,8 @@ pub struct Bolt {
     /// How far it goes before its thread holds, and how far its thread goes in.
     pub free: f64,
     pub thread: f64,
+    /// How wide the hole its thread holds in is, where that is wider than the screw: an insert's.
+    pub bore: f64,
     /// It goes through both, and a nut `free` along it pulls on the second part's face there.
     pub nut: bool,
     /// What it is tightened to, N.
@@ -475,7 +477,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             };
             let head = round(models[i], |c, n| { let (t, r) = off(c); t.abs() < 0.3 * b.d && r < 1.1 * b.d && dot(n, b.way) < -0.7 }, b.head);
             let hold: P3 = std::array::from_fn(|k| b.head[k] + b.way[k] * (b.free + 0.5 * b.thread));
-            let thread = if b.nut { round(models[j], |c, n| { let (t, r) = off(c); (t - b.free).abs() < 0.3 * b.d && r < 1.1 * b.d && dot(n, b.way) > 0.7 }, hold) } else { round(models[j], |c, n| { let (t, r) = off(c); t > b.free - 0.1 && t < b.free + b.thread && r < 0.8 * b.d && dot(n, b.way).abs() < 0.5 }, hold) };
+            let thread = if b.nut { round(models[j], |c, n| { let (t, r) = off(c); (t - b.free).abs() < 0.3 * b.d && r < 1.1 * b.d && dot(n, b.way) > 0.7 }, hold) } else { round(models[j], |c, n| { let (t, r) = off(c); t > b.free - 0.1 && t < b.free + b.thread && r < (0.8 * b.d).max(0.5 * b.bore + 0.3) && dot(n, b.way).abs() < 0.5 }, hold) };
             let nodes = thread.into_iter().map(|(v, w)| (from[j] + v, w)).chain(head.into_iter().map(|(v, w)| (from[i] + v, -w))).collect();
             // The rod between, about half way into the thread; sideways as much as the plastic
             // round it gives way.

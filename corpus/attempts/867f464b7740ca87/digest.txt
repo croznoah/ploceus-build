@@ -1,0 +1,31 @@
+built in 2 ms, 0 parts, 5 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0101 =, E0101, E0108 color (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected `=` after the feature name, found `1`
+  --> design.weave:86:8
+   |  if i != 2 { up_screws = cut hole(d: 4.5, csk: 9) on body.bottom at [for s in [-1, 1]: {x: s*(iw/2 - post/2), y: (i - 2)*(id/2 - post/2)}] through }
+   |     ^
+   = fix: every feature line is `if = <shape or operation> …`
+error[E0101] `part post1[…]` is for a part made in a `for`
+  --> design.weave:93:15
+   |  part post[i][j] material douglasfir made: cut grain: z {
+   |              ^
+   = fix: inside `for i in 1..6 { … }` write `part post1[i]`; a part of its own is `part post11`, and is `post11` wherever it is named
+error[E0101] expected `=` after the feature name, found `(`
+  --> design.weave:114:10
+   |  if s < 0 and j == 1 { spill = cut hole(d: 28) on body.side(-x) at {y: 0, z: zw + 10.7} through }
+   |     ^
+   = fix: every feature line is `if = <shape or operation> …`
+error[E0108] `color` takes a filament colour or a hex colour in quotes
+  --> design.weave:168:43
+   |  part cap[i] material ASA print: flipped color (if s < 0 then "#2f7fc1" else "#2b2b2b") {
+   |                                          ^^^^^
+   = fix: write it out, `part lid color "galaxy black" {` or `part lid color "#e8823a" {`: it cannot be worked out or picked from a list, so parts of different colours are written as parts of their own
+error[E0101] expected `=` after the feature name, found `(`
+  --> design.weave:171:8
+   |  if s > 0 { bore = cut hole(d: 6) on top_.top through }
+   |     ^
+   = fix: every feature line is `if = <shape or operation> …`
+end: 5 errors, 0 warnings; first error[E0101] =; fix: every feature line is `if = <shape or operation> …`; all of them, with fixes, under `problems` above

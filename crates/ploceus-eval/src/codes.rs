@@ -295,6 +295,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0770", "a moulded or cast part has walls straight along the way the mould opens: with no draft they stick"),
     ("W0771", "a moulded or cast part has walls too thin to fill, too thick to cool without sinking, or uneven"),
     ("W0773", "a tolerance or surface finish finer than the way the part is made holds without another step"),
+    ("W0774", "a folded sheet part laps over itself laid flat, so it cannot be cut from one sheet"),
     ("W0772", "a moulded or cast part has faces that catch in the mould whichever way it opens"),
     ("W0640", "load case `…` has loads but nothing holding the parts still, so deflection and stress cannot be worked out"),
     ("W0740", "a loaded part has no `fixed` of its own and is not let go on what holds it: neither its strength nor whether it stays on under the load is checked"),

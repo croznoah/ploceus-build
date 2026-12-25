@@ -1,0 +1,114 @@
+problems: E0515 cap.clamp_bolts, W0740 cap (each with its fix under `problems` at the end)
+
+part crossmember (reference): 260 x 40 x 40 mm (x -130..130, y -20..20, z 0..40), 112,379 mm³, 24 faces, 5 holes or loops through
+  (4 features built; --detail crossmember lists them)
+
+part pipe (reference): 90 x 300 x 90 mm (x -45..45, y -150..150, z -102.5..-12.5), 245,986 mm³, 4 faces, 1 hole or loop through
+  (2 features built; --detail pipe lists them)
+
+part saddle (ASA, printed): 142 x 54.3 x 92.5 mm (x -71..71, y -34.3..20, z -56.5..36), 202,859 mm³, 79 faces, 6 holes or loops through
+  (8 features built; --detail saddle lists them)
+
+part cap (ASA, printed): 142 x 54.3 x 54.5 mm (x -71..71, y -34.3..20, z -113..-58.5), 104,138 mm³, 54 faces
+  clamp_bolts  hole d6.6 (M6 clearance)                FAILED (see problems)
+  (6 more features built; --detail cap lists them)
+
+part strip (reference, epdm): 92.978 x 40 x 93 mm (x -46.489..46.489, y -20..20, z -104..-11), 17,007.3 mm³, 12 faces, 2 SEPARATE SOLIDS (not joined)
+  (2 features built; --detail strip lists them)
+
+checks
+checks
+  skip  safety_factor(saddle, fine: true) >= 4  (it is the line `fixed cap.clamp_bolts` of case bump_down could not be read, so nothing is solved without it: see `problems`; and FEA did not run: the line `fixed cap.clamp_bolts` of case bump_down could not be read, so nothing is solved without it: see `problems`)  [C0303]
+  skip  safety_factor(saddle, fine: true) >= 4  (it is the line `fixed cap.clamp_bolts` of case bump_down could not be read, so nothing is solved without it: see `problems`; and FEA did not run: the line `fixed cap.clamp_bolts` of case bump_down could not be read, so nothing is solved without it: see `problems`)  [C0303]
+  skip  safety_factor(cap, fine: true) >= 4  (the line `fixed cap.clamp_bolts` of case bump_down could not be read, so nothing is solved without it: see `problems`)  [C0303]
+  skip  safety_factor(cap, fine: true) >= 4  (the line `fixed cap.clamp_bolts` of case bump_down could not be read, so nothing is solved without it: see `problems`)  [C0303]
+  pass  deflection(saddle) <= 1 mm  (deflection(saddle) is 0.755 mm at (71, 19, -56.5) in case bump_down [FEA: 19,706 quadratic tets, from the cache; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0301]
+  pass  deflection(saddle) <= 1 mm  (deflection(saddle) is 0.755 mm at (71, 19, -56.5) in case bump_down [FEA: 19,706 quadratic tets, from the cache; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0301]
+  pass  single_solid(saddle)  [C0101]
+  pass  single_solid(saddle)  [C0101]
+  pass  single_solid(cap)  [C0101]
+  pass  single_solid(cap)  [C0101]
+  pass  min_wall(saddle) >= 3  (min_wall(saddle) is 7.701 mm, between `body.side(10)` and `clamp_bolts.side[1]` near (-67.1, -20.1, -53.2))  [C0201]
+  pass  min_wall(saddle) >= 3  (min_wall(saddle) is 7.701 mm, between `body.side(10)` and `clamp_bolts.side[1]` near (-67.1, -20.1, -53.2))  [C0201]
+  pass  min_wall(cap) >= 3  (min_wall(cap) is 7.75 mm, between `body.top` and `heads.side(-y)[3]` near (63.5, -30.4, -69.9))  [C0201]
+  pass  min_wall(cap) >= 3  (min_wall(cap) is 7.75 mm, between `body.top` and `heads.side(-y)[3]` near (63.5, -30.4, -69.9))  [C0201]
+  pass  top(saddle) <= frame  (top(saddle) is 36 mm)  [C0207]
+  pass  top(saddle) <= frame  (top(saddle) is 36 mm)  [C0207]
+note[N0201] hardware: 2x M8x70 button head screw at `saddle.frame_bolts`: 70 mm long from under the head; held by a lock nut and washer against `crossmember`, … [more: --detail N0201]
+note[N0201] hardware: 2x M8x70 button head screw at `saddle.frame_bolts`: 70 mm long from under the head; held by a lock nut and washer against `crossmember`, … [more: --detail N0201]
+note[N0202] bill of materials: make saddle (217.1 g ASA, 202.9 cm³), cap (111.4 g ASA, 104.1 cm³); buy 2x M8x70 button head screw (through the frame), 4x M8 … [more: --detail N0202]
+note[N0202] bill of materials: make saddle (217.1 g ASA, 202.9 cm³), cap (111.4 g ASA, 104.1 cm³); buy 2x M8x70 button head screw (through the frame), 4x M8 … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `saddle`: 10 (6 along y within [x -71..71, y -34.3..19, z -56.5..0]; 3 curved [x 39.5..40, y -20.3, … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `saddle`: 10 (6 along y within [x -71..71, y -34.3..19, z -56.5..0]; 3 curved [x 39.5..40, y -20.3, … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `cap`: 8 (4 slanted [x 47.1..47.2, y 20, z -85..-84.9] [x -47.2..-47.1, y 20, z -85..-84.9] [x … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `cap`: 8 (4 slanted [x 47.1..47.2, y 20, z -85..-84.9] [x -47.2..-47.1, y 20, z -85..-84.9] [x … [more: --detail N0111]
+note[N0110] gaps between parts: `crossmember` touches `saddle` over x -40.6..40.6, y -17.4..17.4, z 0; `pipe` to `saddle` 1.49 mm at the closest, near (45.7, … [more: --detail N0110]
+note[N0110] gaps between parts: `crossmember` touches `saddle` over x -40.6..40.6, y -17.4..17.4, z 0; `pipe` to `saddle` 1.49 mm at the closest, near (45.7, … [more: --detail N0110]
+note[N0101] hollows open to the top with nothing modelled in them: `saddle.nuts` 12 x 10.4 x 19.7 mm x4. If one holds something, compare its real size with … [more: --detail N0101]
+note[N0101] hollows open to the top with nothing modelled in them: `saddle.nuts` 12 x 10.4 x 19.7 mm x4. If one holds something, compare its real size with … [more: --detail N0101]
+note[N0604] print: `saddle` lies on its -y side (`print: -y`): 142 x 92.5 x 54.3 mm, 5802.1 mm² on the bed; needs no support; bridges `nuts.side(+y)[1]` 6.6 … [more: --detail N0604]
+note[N0604] print: `saddle` lies on its -y side (`print: -y`): 142 x 92.5 x 54.3 mm, 5802.1 mm² on the bed; needs no support; bridges `nuts.side(+y)[1]` 6.6 … [more: --detail N0604]
+note[N0604] print: `cap` lies on its -y side (`print: -y`): 142 x 54.5 x 54.3 mm, 1878.2 mm² on the bed; needs no support; bridges `heads.side(+y)[1]` 7.4 mm, … [more: --detail N0604]
+note[N0604] print: `cap` lies on its -y side (`print: -y`): 142 x 54.5 x 54.3 mm, 1878.2 mm² on the bed; needs no support; bridges `heads.side(+y)[1]` 7.4 mm, … [more: --detail N0604]
+note[N0602] material: `saddle` ASA 217.1 g solid, about 217.1 g printed, 84.34 m of filament; `cap` ASA 111.4 g solid, about 111.4 g printed, 43.3 m of … [more: --detail N0602]
+note[N0602] material: `saddle` ASA 217.1 g solid, about 217.1 g printed, 84.34 m of filament; `cap` ASA 111.4 g solid, about 111.4 g printed, 43.3 m of … [more: --detail N0602]
+note[N0600] structural: `saddle` case bump_down, FEA: 19,706 quadratic tets, from the cache: deflection 0.755 mm at (71, 19, -56.5) toward (-0.324, -0.597, … [more: --detail N0600]
+note[N0600] structural: `saddle` case bump_down, FEA: 19,706 quadratic tets, from the cache: deflection 0.755 mm at (71, 19, -56.5) toward (-0.324, -0.597, … [more: --detail N0600]
+note[N0600] structural: `saddle` case braking, FEA: 19,706 quadratic tets, from the cache: deflection 0.0176 mm at (46.5, -34.3, -56.5) toward (-0.188, 0.937, … [more: --detail N0600]
+note[N0600] structural: `saddle` case braking, FEA: 19,706 quadratic tets, from the cache: deflection 0.0176 mm at (46.5, -34.3, -56.5) toward (-0.188, 0.937, … [more: --detail N0600]
+note[N0600] structural: `saddle` case pulling_off, FEA: 19,706 quadratic tets, from the cache: deflection 0.327 mm at (-46.5, 19, -56.5) toward (0.027, -0.82, … [more: --detail N0600]
+note[N0600] structural: `saddle` case pulling_off, FEA: 19,706 quadratic tets, from the cache: deflection 0.327 mm at (-46.5, 19, -56.5) toward (0.027, -0.82, … [more: --detail N0600]
+note[N0600] structural: `saddle` case cornering, FEA: 19,706 quadratic tets, from the cache: deflection 0.0887 mm at (-71, 19, -56.5) toward (0.729, -0.115, … [more: --detail N0600]
+note[N0600] structural: `saddle` case cornering, FEA: 19,706 quadratic tets, from the cache: deflection 0.0887 mm at (-71, 19, -56.5) toward (0.729, -0.115, … [more: --detail N0600]
+
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case bump_down: 2 loads, 3 supports; the loads add up to 882.9 N toward -z
+    force 441.45 N over saddle.nuts.floor (237.8 mm², 1 face) toward -z on `saddle`
+    force 441.45 N over cap.bore (7,823.8 mm², 1 face) toward -z on `cap`
+    fixed saddle.frame_bolts on `saddle` (791.7 mm², 1 face, facing several ways)
+    rests on saddle.seat.side(-y) on `saddle` (2,417.2 mm², 1 face, facing +y)
+    rests on saddle.seat.floor on `saddle` (3,070.7 mm², 1 face, facing +z)
+  case braking: 1 load, 3 supports; the loads add up to 147.15 N toward +y
+    force 147.15 N over saddle.bore (7,822.8 mm², 1 face) toward +y on `saddle`, along the face: it drags on it and does not push into it
+    fixed saddle.frame_bolts on `saddle` (791.7 mm², 1 face, facing several ways)
+    rests on saddle.seat.side(-y) on `saddle` (2,417.2 mm², 1 face, facing +y)
+    rests on saddle.seat.floor on `saddle` (3,070.7 mm², 1 face, facing +z)
+  case pulling_off: 1 load, 3 supports; the loads add up to 147.15 N toward -y
+    force 147.15 N over saddle.bore (7,822.8 mm², 1 face) toward -y on `saddle`, along the face: it drags on it and does not push into it
+    fixed saddle.frame_bolts on `saddle` (791.7 mm², 1 face, facing several ways)
+    rests on saddle.seat.side(-y) on `saddle` (2,417.2 mm², 1 face, facing +y)
+    rests on saddle.seat.floor on `saddle` (3,070.7 mm², 1 face, facing +z)
+  case cornering: 1 load, 3 supports; the loads add up to 147.15 N toward +x
+    force 147.15 N over saddle.bore (7,822.8 mm², 1 face) toward +x on `saddle`, along the face: it drags on it and does not push into it
+    fixed saddle.frame_bolts on `saddle` (791.7 mm², 1 face, facing several ways)
+    rests on saddle.seat.side(-y) on `saddle` (2,417.2 mm², 1 face, facing +y)
+    rests on saddle.seat.floor on `saddle` (3,070.7 mm², 1 face, facing +z)
+
+problems
+error[E0515] cap.clamp_bolts: `heads.floor` is where the cut comes out of the part, so there is no face there (`heads.floor` faces +z)
+  --> design.weave:59:43
+   |  clamp_bolts = cut hole(M6 clearance) on heads.floor at [for s in [-1, 1], y in bolt_y: {x: s*bolt_x, y: y}] through
+   |                                          ^^^^^^^^^^^
+   = fix: did you mean `heads.opening` (not tried in time, so build it to check)? (the cut's closed end) (`heads.opening` faces -z)
+warning[W0740] `cap` is loaded in case `bump_down` (441 N), but nothing holds it in the model: no `fixed` on it, and the build does not let it go on what it rests or hangs on, so neither its strength nor whether it stays on is checked
+  --> design.weave:76:3
+   = fix: add `fixed cap.<feature>.<face>` where it bears on what holds it (its stress is then solved), or `check assembly_safety(cap) >= 2` (tried: it builds) to solve it with the parts it touches, and `check moves(cap, load: …)` for whether it stays on
+   = may only come from `cap.clamp_bolts` failing: fix that first, then look at this again
+summarised: the full digest is 12657 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 1 warning; 6 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0515] cap.clamp_bolts; fix: did you mean `heads.opening` (not tried in time, so build it to check)? (the cut's closed end) (`heads.opening` faces -z); all of them, with fixes, under `problems` above
+note[N0201] hardware: 2x M8x70 button head screw at `saddle.frame_bolts`: 70 mm long from under the head; held by a lock nut and washer against `crossmember`, 54.3 mm from the face it goes in at, 4.5 mm of the bolt past it
+pipe_clamp: Two-piece clamp hanging a 90 mm drainage pipe under a 40x40 steel trailer crossmember
+built in 226 ms, 5 parts, 1 error, 1 warning; 6 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0515] cap.clamp_bolts: `heads.floor` is where the cut comes out of the part, so there is no face there (`heads.floor` faces +z)
+  --> design.weave:59:43
+   |  clamp_bolts = cut hole(M6 clearance) on heads.floor at [for s in [-1, 1], y in bolt_y: {x: s*bolt_x, y: y}] through
+   |                                          ^^^^^^^^^^^
+   = fix: did you mean `heads.opening` (not tried in time, so build it to check)? (the cut's closed end) (`heads.opening` faces -z)
+warning[W0740] `cap` is loaded in case `bump_down` (441 N), but nothing holds it in the model: no `fixed` on it, and the build does not let it go on what it rests or hangs on, so neither its strength nor whether it stays on is checked
+wrote c.png (1 view, drawn on the CPU in 95 ms)
+Form (advisory) saddle: 202.9 cm³ solid, 28.4% of axis-aligned box, volume centroid 43% up, largest planar face 5796 mm². Approx. silhouette fill front/right/top 44/71/98%. Outline (the silhouette's shape): front fills 56% of its hull, 1.53 wide per tall, 3 notches (bottom 32% of the hull, 49% deep; left 5% of the hull, 23% deep; right 5% of the hull, 23% deep), 2 holes; right fills 83% of its hull, 0.59 wide per tall, 1 notch (top 17% of the hull, 39% deep), 0 holes; top fills 98% of its hull, 2.60 wide per tall, no notches, 4 holes.
+Form (advisory) cap: 104.1 cm³ solid, 24.8% of axis-aligned box, volume centroid 53% up, largest planar face 1877 mm². Approx. silhouette fill front/right/top 26/100/100%. Outline (the silhouette's shape): front fills 35% of its hull, 2.60 wide per tall, 3 notches (top 59% of the hull, 83% deep; left 3% of the hull, 19% deep; right 3% of the hull, 19% deep), 0 holes; right fills 100% of its hull, 0.99 wide per tall, no notches, 0 holes; top fills 100% of its hull, 2.60 wide per tall, no notches, 0 holes.
+wrote b.png (1 view, drawn on the CPU in 242 ms)

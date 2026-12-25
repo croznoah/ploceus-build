@@ -1,0 +1,106 @@
+bit_u_joint: Universal joint for 6.35 mm hex bits, 30 degree corner, 8 N*m, 17-4 PH stainless
+built in 2245 ms, 7 parts, 2 errors, 2 warnings (1 accepted); 4 of 11 checks FAILED
+problems: E0520 shank_yoke.root, E0520 socket_yoke.root, W0518 shank_yoke.hub, W0518 socket_yoke.hub (each with its fix under `problems` at the end)
+
+  root    fillet                               FAILED (see problems)
+  (10 more features built; --detail shank_yoke lists them)
+
+  root    fillet                               FAILED (see problems)
+  (10 more features built; --detail socket_yoke lists them)
+
+  (4 more features built; --detail cross lists them)
+
+  (3 more features built; --detail main_pin lists them)
+
+  (2 more features built; --detail cross_pin lists them)
+
+
+
+checks
+  FAIL  safety_factor(shank_yoke) >= 1.5  (safety_factor(shank_yoke) is 1.46 (against yield 1275 MPa along the part, by beam bending: the section through (0, 0, -31.4) (4.73 x 4.8 mm, 17.7 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 872 MPa at (2.4, 0, -31.4), on `groove.side(1)`) in case corner [FEA: 56,664 quadratic tets, 1872 ms; fine FEA: the quick one could not answer]; fix: make `shank_yoke` about 1.02× deeper in the direction it bends near (2.4, 0, -31.4) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  pass  safety_factor(socket_yoke) >= 1.5  (safety_factor(socket_yoke) is 4.76 (against Stainless 17-4 PH (H900) yield 1275 MPa in the peak's direction; peak 268 MPa at (3.5, -4, 8.1), where `hub.bottom` meets `gap.side(-y)`) in case corner [FEA: 60,539 quadratic tets, 2018 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  safety_factor(cross) >= 1.5  (safety_factor(cross) is 11 (against Stainless 17-4 PH (H900) yield 1275 MPa in the peak's direction; peak 116 MPa at (2, 0.2, -2.5), on `main.bore`) in case corner [FEA: 54,025 quadratic tets, 1481 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  safety_factor(main_pin) >= 1.5  (safety_factor(main_pin) is 6.53 (against Stainless 17-4 PH (H900) yield 1275 MPa in the peak's direction; peak 195 MPa at (-4.1, -2.4, -0.4), on `body.side`, at a face that is held) in case corner [FEA: 51,269 quadratic tets, 1649 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  safety_factor(cross_pin) >= 1.5  (safety_factor(cross_pin) is 1.75 (against Stainless 17-4 PH (H900) yield 1275 MPa in the peak's direction; peak 728 MPa at (1.5, -4.1, 0), on `body.side`, at a face that is held) in case corner [FEA: 36,857 quadratic tets, 845 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  single_solid(shank_yoke, socket_yoke, cross, main_pin, cross_pin)  [C0101]
+  FAIL  makeable(shank_yoke, socket_yoke, cross, main_pin, cross_pin)  (`socket_yoke`, machined: 6 sharp inside corners no round cutter leaves, the deepest 11 mm, between `socket.side(1)` and `socket.side(6)`)  [C0109]
+  pass  gap(shank_yoke, socket_yoke, pose: "cross={bend}") >= 0.1  (gap is 0.15 mm at the closest, near (4, -3.9, -1.8), between `shank_yoke.round` and `socket_yoke.round`, posed cross=30 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(shank_yoke, socket_yoke, pose: "socket_yoke={bend}") >= 0.1  (gap is 0.15 mm at the closest, near (4.1, 4, 0), between `shank_yoke.round` and `socket_yoke.gap`, posed socket_yoke=30 [tier: joints posed, closed loops solved])  [C0202]
+  FAIL  gap(shank_yoke, socket_yoke, pose: "cross={half},socket_yoke={half}") >= 0.1  (gap is 0 mm at the closest, near (4.3, -3.9, -1.2), between `shank_yoke.round` and `socket_yoke.round`, posed cross=21.47, socket_yoke=21.47 [tier: joints posed, closed loops solved])  [C0202]
+  FAIL  gap(shank_yoke, socket_yoke, pose: "cross={half},socket_yoke={-half}") >= 0.1  (gap is 0 mm at the closest, near (-4.3, -3.9, -1.2), between `shank_yoke.round` and `socket_yoke.round`, posed cross=21.47, socket_yoke=-21.47 [tier: joints posed, closed loops solved])  [C0202]
+note[N0300] motion: `cross` hinge about +x through (0, 0, 0), -35..35°: moves freely, hits nothing; past -35° it runs on 2 to 8° until `cross` meets `shank_yoke`; past 35° it runs on 2 to 8° until `cross` meets `shank_yoke`
+note[N0300] motion: `socket_yoke` hinge about +y through (0, 0, 0), -35..35° on `cross`: moves freely, hits nothing; past -35° it runs on 2 to 8° until `socket_yoke` meets `shank_yoke`; past 35° it runs on 2 to 8° until `socket_yoke` meets `shank_yoke`
+note[N0202] bill of materials: make shank_yoke (17.1 g Stainless 17-4 PH (H900), 2.2 cm³), socket_yoke (18.1 g Stainless 17-4 PH (H900), 2.3 cm³), cross (2.5 g Stainless 17-4 PH (H900), 0.3 cm³), main_pin (2 g Stainless 17-4 PH (H900), 0.3 cm³), cross_pin (0.8 g Stainless 17-4 PH (H900), 0.1 cm³); not made here (reference) magnet, bit
+note[N0111] sharp outside edges running into the rounds on `shank_yoke`: 12 (12 along z within [x -3.7..3.7, y -3.2..3.2, z -39.5..-12.9])
+note[N0110] gaps between parts: `shank_yoke` to `socket_yoke` 0.21 mm at the closest, near (4, 4, 0); `shank_yoke` to `cross` 0.05 mm at the closest, near (-4, 3.4, 1.8); `shank_yoke` touches `main_pin` in 2 places: [x -7.1..-4.1, y -2.5..2.5, z -2.5..2.5], [x 4.1..7.1, y -2.5..2.5, z -2.5..2.5]; `shank_yoke` to `cross_pin` 2.55 mm at the closest, near (2.8, 3.9, 0); `shank_yoke` to `magnet` 6.52 mm at the closest, near (3.5, 0, 7.1); `shank_yoke` to `bit` 8.64 mm at the closest, near (-3.9, 0, 8.2); `socket_yoke` to `cross` 0.05 mm at the closest, near (-3.4, 4, -1.8); `socket_yoke` to `main_pin` 1.55 mm at the closest, near (-3.9, 3.3, 0); `socket_yoke` touches `cross_pin` in 2 places: [x -1.5..1.5, y -7.2..-4.1, z -1.5..1.5], [x -1.5..1.5, y 4.1..7.2, z -1.5..1.5]; `socket_yoke` touches `magnet` over x -3..3, y -3..3, z 10.3; `socket_yoke` touches `bit` over x -3.7..3.7, y -3.2..3.2, 
+note[N0760] making: `cross`, machined, of Stainless 17-4 PH (H900): held 4 ways up, cut from -x, +x, -y, +y; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0760] making: `main_pin`, machined, of Stainless 17-4 PH (H900): held 2 ways up, cut from -y, +y; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0760] making: `cross_pin`, machined, of Stainless 17-4 PH (H900): held 2 ways up, cut from +y, -y; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0600] structural: `shank_yoke` case corner, FEA: 56,664 quadratic tets, 1872 ms: deflection 0.338 mm at (-7.5, 2.8, 2.8) toward (-0.809, -0.566, -0.16); stress 872 MPa at (2.4, 0, -31.4); safety factor 1.46 against yield 1275 MPa along the part, by beam bending: the section through (0, 0, -31.4) (4.73 x 4.8 mm, 17.7 mm²) carries all the load, more than FEA shows beside the sharp edge there; note: stopped refining at 56664 tets (the next mesh, ~438412 tets, would pass the run's allowance of 40000 tets over all its meshes); peak stress may still change; note: 492 element(s) on curved faces were curved only part of the way onto the exact surface (all the way would fold them); the surface there is between their facets and the true one; note: mesh has very flat elements (min dihedral 0.86 deg); results are still valid but the solve was slower; fine FEA meshed the inside rounds and holes
+note[N0600] structural: `socket_yoke` case corner, FEA: 60,539 quadratic tets, 2018 ms: deflection 0.0288 mm at (0, -4.1, -3.9) toward (-0.989, 0.141, -0.039); stress 268 MPa at (3.5, -4, 8.1); safety factor 4.76 against Stainless 17-4 PH (H900) yield 1275 MPa in the peak's direction; note: stopped refining at 60539 tets (the next mesh, ~2340882 tets, would pass the run's allowance of 40000 tets over all its meshes); peak stress may still change; note: 1007 element(s) on curved faces were curved only part of the way onto the exact surface (all the way would fold them); the surface there is between their facets and the true one; note: mesh has very flat elements (min dihedral 0.90 deg); results are still valid but the solve was slower; fine FEA meshed the inside rounds and holes as coarsely as the build does (two elements to a quarter turn, curved onto the exact faces) and started from a 
+note[N0600] structural: `main_pin` case corner, FEA: 51,269 quadratic tets, 1649 ms: deflection 0.00188 mm at (7.5, 0.4, 2.1) toward (-0.052, 0.999, -0.008); stress 195 MPa at (-4.1, -2.4, -0.4); safety factor 6.53 against Stainless 17-4 PH (H900) yield 1275 MPa in the peak's direction; note: stopped refining at 51269 tets (the next mesh, ~6474955 tets, would pass the run's allowance of 40000 tets over all its meshes); peak stress may still change; note: 20 element(s) on curved faces were curved only part of the way onto the exact surface (all the way would fold them); the surface there is between their facets and the true one; fine FEA meshed the inside rounds and holes as coarsely as the build does (two elements to a quarter turn, curved onto the exact faces) and started from a coarser mesh: as asked, its first mesh would need about 65,044 tetrahedra, more than mesh and solve in its 5 
+note[N0600] structural: `cross_pin` case corner, FEA: 36,857 quadratic tets, 845 ms: deflection 0.00865 mm at (1.2, -7.5, 0) toward (-0.961, -0.276, -0.001); stress 728 MPa at (1.5, -4.1, 0); safety factor 1.75 against Stainless 17-4 PH (H900) yield 1275 MPa in the peak's direction; note: stopped refining at 36857 tets (the next mesh, ~796504 tets, would pass the run's allowance of 40000 tets over all its meshes); peak stress may still change; note: 14 element(s) on curved faces were curved only part of the way onto the exact surface (all the way would fold them); the surface there is between their facets and the true one; FEA's own peak, 3164 MPa at (-1.5, -4, 0.1), is a spike at a sharp inside corner or a clamp's rim, with no finite value; judged by what the section there carries; FEA stopped refining at its allowance of elements before the peak settled: these are from its last mesh, c
+note[N0600] structural: `cross` case corner, FEA: 54,025 quadratic tets, 1481 ms: deflection 0.00188 mm at (-4, 3.6, 0) toward -y tilted 13.2° toward -x; stress 116 MPa at (2, 0.2, -2.5); safety factor 11 against Stainless 17-4 PH (H900) yield 1275 MPa in the peak's direction; note: stopped refining at 54025 tets (the next mesh, ~228508 tets, would pass the run's allowance of 40000 tets over all its meshes); peak stress may still change; note: 160 element(s) on curved faces were curved only part of the way onto the exact surface (all the way would fold them); the surface there is between their facets and the true one; FEA's own peak, 471 MPa at (1.5, -3.6, -0.4), is a spike at a sharp inside corner or a clamp's rim, with no finite value; judged by what the section there carries; FEA stopped refining at its allowance of elements before the peak settled: these are from its last mesh, coars
+note[N0705] simulations: 4 checks simulated after the build (2 pass, 2 fail); each says which tier answered it
+note[N0703] balance: `cross` with `main_pin`, `socket_yoke`, `cross_pin`, `magnet`, `bit` (24.594 g) turns about the x axis through (0, 0, 0): centre of mass (0, 0, 9.6) at 9.6 mm from the axis, inertia 4386 g·mm² about it; gravity turns it with up to 1.333 N·mm (at 35°) and least, 0 N·mm, at 0°
+note[N0703] balance: `socket_yoke` with `cross_pin`, `magnet`, `bit` (20.102 g) turns about the y axis through (0, 0, 0): centre of mass (0, 0, 11.8) at 11.8 mm from the axis, inertia 4191 g·mm² about it; gravity turns it with up to 1.333 N·mm (at 35°) and least, 0 N·mm, at 0°
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 20 pairs of parts for overlap (0 overlap); 2 joints through their range of motion; standing water and tipping over, as modelled; whether the parts that are not printed can be made the way they say (tool reach, inside corners, bends, draft, walls). Not checked: strength beyond the load cases written, tool paths, cost and the shop's own limits, whether it does its job (write measurable needs as `check` lines; render it and look)
+note[N0590] accepted W0544 `magnet` ("glued in for good"): `magnet` sits in `socket_yoke` with its top 11.2 mm below the rim and 0 mm beside it at the closest: fingers cannot get beside it to lift it out (a fingertip needs about 15 mm of room beside it, or it standing 10 mm above the wall, on two opposite sides)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case corner: 14 loads, 10 supports
+    force 766.606 N over shank_yoke.bore.bore (59.1 mm², 1 face) toward +y on `shank_yoke`, along the face: it drags on it and does not push into it
+    force 766.606 N over shank_yoke.bore.bore (59.1 mm², 1 face) toward -y on `shank_yoke`, along the face: it drags on it and does not push into it
+    force 383.303 N over shank_yoke.bore.bore (59.1 mm², 1 face) toward +z on `shank_yoke`, along the face: it drags on it and does not push into it
+    force 383.303 N over shank_yoke.bore.bore (59.1 mm², 1 face) toward -z on `shank_yoke`, along the face: it drags on it and does not push into it
+    force 766.606 N over socket_yoke.bore.bore (36.6 mm², 1 face) toward +x on `socket_yoke`, along the face: it drags on it and does not push into it; about its hinge that is 227.565 N·mm around -y
+    force 766.606 N over socket_yoke.bore.bore (36.6 mm², 1 face) toward -x on `socket_yoke`, along the face: it drags on it and does not push into it; about its hinge that is 227.565 N·mm around -y
+    force 383.303 N over socket_yoke.bore.bore (36.6 mm², 1 face) toward +z on `socket_yoke`, along the face: it drags on it and does not push into it; about its hinge that is 562.854 N·mm around +y
+    force 383.303 N over socket_yoke.bore.bore (36.6 mm², 1 face) toward -z on `socket_yoke`, along the face: it drags on it and does not push into it; about its hinge that is 562.854 N·mm around -y
+    force 766.606 N over main_pin.body.side (47.9 mm², 1 face) toward +y on `main_pin`, along the face: it drags on it and does not push into it; about `cross`'s hinge that is 285.286 N·mm around -x
+    force 766.606 N over main_pin.body.side (47.9 mm², 1 face) toward -y on `main_pin`, along the face: it drags on it and does not push into it; about `cross`'s hinge that is 285.286 N·mm around -x
+    force 766.606 N over cross_pin.body.side (29.7 mm², 1 face) toward +x on `cross_pin`; about `socket_yoke`'s hinge that is 781.165 N·mm around -y
+    force 766.606 N over cross_pin.body.side (29.7 mm², 1 face) toward -x on `cross_pin`; about `socket_yoke`'s hinge that is 646.962 N·mm around +y
+    force 766.606 N over cross.main.bore (25.2 mm², 1 face) toward +y on `cross`, along the face: it drags on it and does not push into it; about its hinge that is 286.426 N·mm around -x
+    force 766.606 N over cross.main.bore (25.2 mm², 1 face) toward -y on `cross`, along the face: it drags on it and does not push into it; about its hinge that is 286.426 N·mm around +x
+    fixed shank_yoke.shank.side(1) on `shank_yoke` (23.5 mm², 1 face, facing +x tilted 30° toward -y)
+    fixed shank_yoke.shank.side(-y) on `shank_yoke` (23.5 mm², 1 face, facing -y)
+    fixed shank_yoke.shank.side(3) on `shank_yoke` (23.5 mm², 1 face, facing -x tilted 30° toward -y)
+    fixed shank_yoke.shank.side(4) on `shank_yoke` (23.5 mm², 1 face, facing -x tilted 30° toward +y)
+    fixed shank_yoke.shank.side(+y) on `shank_yoke` (23.5 mm², 1 face, facing +y)
+    fixed shank_yoke.shank.side(6) on `shank_yoke` (23.5 mm², 1 face, facing +x tilted 30° toward +y)
+    fixed socket_yoke.socket on `socket_yoke` (251.1 mm², 7 faces, facing +z), with the ends of `nose` level with it: they are held there too
+    fixed main_pin.body.side on `main_pin` (110.3 mm², 1 face, facing several ways)
+    fixed cross_pin.body.side on `cross_pin` (75.4 mm², 1 face, facing several ways)
+    fixed cross.small.bore on `cross` (25.7 mm², 1 face, facing several ways)
+
+precision (on the drawing)
+  shank_yoke.bore: Ø5.02 H8 (+0.018/0): 5.02 to 5.038 mm
+  cross.main: Ø5.02 H8 (+0.018/0): 5.02 to 5.038 mm
+  main_pin.body: Ø5 f7 (-0.01/-0.022): 4.978 to 4.99 mm
+  socket_yoke.bore: Ø3 H7 (+0.01/0): 3 to 3.01 mm
+  cross_pin.body: Ø3 p6 (+0.012/+0.006): 3.006 to 3.012 mm
+
+problems
+error[E0520] shank_yoke.root: a fillet of 0.8 mm does not fit on the edge between hub.top and round.side(+y): hub.top is only 0.59 mm wide there
+  --> design.weave:42:3
+   |  root  = fillet edges(hub.top, gap), edges(hub.top, round) 0.8
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 0.59 mm
+   = kernel: fillet, blend-size (face-too-narrow): hub.top (plane), round.side(+y) (plane), edge 15 (line); size 0.8; width 0.5945; largest 0.5945
+error[E0520] socket_yoke.root: a fillet of 0.8 mm does not fit on the edge between hub.bottom and round.side(-x): hub.bottom is only 0.59 mm wide there
+  --> design.weave:57:3
+   |  root  = fillet edges(hub.bottom, gap), edges(hub.bottom, round) 0.8
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 0.59 mm
+   = kernel: fillet, blend-size (face-too-narrow): hub.bottom (plane), round.side(-x) (plane), edge 14 (line); size 0.8; width 0.5945; largest 0.5945
+warning[W0518] shank_yoke.hub: `hub` covers part of the opening of `gap`
+  --> design.weave:37:3
+   = fix: what goes through that opening (a cable, a plug, a screw) is blocked where this sits: move one of them clear (compare their [x … y … z …] ranges), or cut the opening again after this feature if it should go through it too
+   = may only come from `shank_yoke.root` failing: fix that first, then look at this again
+warning[W0518] socket_yoke.hub: `hub` covers part of the opening of `gap`
+  --> design.weave:52:3
+   = fix: what goes through that opening (a cable, a plug, a screw) is blocked where this sits: move one of them clear (compare their [x … y … z …] ranges), or cut the opening again after this feature if it should go through it too
+   = may only come from `socket_yoke.root` failing: fix that first, then look at this again
+summarised: the full digest is 25867 characters, over the budget of 8000; shortened: warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 2 warnings; 4 of 11 checks FAILED; first error[E0520] shank_yoke.root; fix: the largest fillet that fits there is just under 0.59 mm; all of them, with fixes, under `problems` above

@@ -1,0 +1,58 @@
+design remote_holder "Two-pocket TV remote holder, taped to the side of a sofa table"
+
+// Remotes: width x thickness
+param a_w = 48 in 30..70
+param a_t = 18 in 8..35
+param b_w = 40 in 30..70
+param b_t = 22 in 8..35
+param play = 1.5 in 0.8..3      // clearance on each side of a remote
+param wall = 2.4 in 1.6..4
+param depth = 80 in 50..120     // pocket depth
+param base = 3 in 2..5
+
+let pa = size(a_w + 2*play, a_t + 2*play)
+let pb = size(b_w + 2*play, b_t + 2*play)
+let total = pa.x + pb.x + 3*wall
+let x0 = -total/2
+let xa = x0 + wall + pa.x/2
+let xb = x0 + 2*wall + pa.x + pb.x/2
+let tall = base + depth
+let ya = -(pa.y + 2*wall)       // front of pocket A; the back lies on y = 0
+let yb = -(pb.y + 2*wall)
+let xs = x0 + pa.x + 1.5*wall   // middle of the divider
+
+mounted on wall
+
+part remote_a reference {
+  body = rounded_box(a_w, a_t, h: 170, r: 4) at {x: xa, y: -wall - pa.y/2, z: base}
+}
+part remote_b reference {
+  body = rounded_box(b_w, b_t, h: 150, r: 4) at {x: xb, y: -wall - pb.y/2, z: base}
+}
+
+part holder material PETG {
+  body = rounded_box(pa.x + 2*wall, pa.y + 2*wall, h: tall, r: 5) at {x: xa, y: ya/2, z: 0}
+  body_b = add rounded_box(pb.x + 2*wall, pb.y + 2*wall, h: tall, r: 5) at {x: xb, y: yb/2, z: 0}
+  // fills the valley between the two rounded corners, flat back for the tape
+  web = add box(12, -ya, h: tall) at {x: xs, y: ya/2, z: 0}
+  pocket_a = cut rounded_box(pa.x, pa.y, h: depth + 1, r: 3) at {x: xa, y: -wall - pa.y/2, z: base}
+  pocket_b = cut rounded_box(pb.x, pb.y, h: depth + 1, r: 3) at {x: xb, y: -wall - pb.y/2, z: base}
+  // crumbs and dust fall out here
+  dust_a = cut slot(24, 8, h: base + 2) at {x: xa, y: -wall - pa.y/2, z: -1}
+  dust_b = cut slot(20, 8, h: base + 2) at {x: xb, y: -wall - pb.y/2, z: -1}
+  lead = chamfer edges(body.top, pocket_a) 1
+  lead_b = chamfer edges(body.top, pocket_b) 1
+}
+
+// Tape over the back; a remote dropped in or a hand pressing down, and a pull on the front
+fixed holder.body.side(+y)
+load 30 N on holder.pocket_b.bottom toward -z
+loadcase pull { load 30 N on holder.body_b.side(-y) toward -y }
+
+check single_solid(holder)
+check min_wall(holder) >= 1.6
+check gap(holder, remote_a) >= 0
+check safety_factor(holder) >= 2
+check safety_factor(holder, case: pull) >= 2
+check deflection(holder) <= 1 mm
+check fits_bed(holder, bed: size(220, 220, 250))

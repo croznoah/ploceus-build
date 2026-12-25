@@ -1,0 +1,42 @@
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0101 { (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected `{` to start the part's features, found `-`
+  --> design.weave:44:26
+   |  part cam[i] material PA-CF print: flipped {
+   |                         ^
+end: 1 error, 0 warnings; first error[E0101] {; all of them, with fixes, under `problems` above
+sp: s
+built in 102 ms, 2 parts, 0 errors, 1 warning
+problems: W0680 a.s (each with its fix under `problems` at the end)
+
+part a (reference): 14 x 16.128 x 5.409 mm (x -7..7, y -8.064..8.064, z -0.3..5.109), 108.9 mm³, 3 faces
+  s  torsion spring d13 wire 1 x3 turns, legs 8      +108.9 mm³  [x -7..7, y -8.06..8.06, z -0.3..5.11]
+
+part b (reference): 14 x 41.8 x 4.64 mm (x 53..67, y -34.8..7, z 0..4.64), 162.7 mm³, 7 faces
+  s      sweep circle d1 along helix d13 pitch 1.04 x3.5 turns at …        +112.3 mm³  [x 53..67, y -7..7, z 0..4.64]
+  leg_a  cylinder d0.96 h35 at … along -y                       +25.2 mm³  [x 66.02..66.98, y -34.8..0.01, z 0.02..0.98]
+  leg_b  cylinder d0.96 h35 at … along …                        +25.2 mm³  [x 53.02..53.98, y -34.8..0.01, z 3.66..4.62]
+note[N0202] bill of materials: make nothing; not made here (reference) a, b
+note[N0651] springs: `a.s` torsion spring in PLA: 0.02 N·mm per degree, safe to 158.8 deg (3.3 N·mm) at 1.2% strain repeated; legs 8 long, assumes round wire and stiff legs
+
+problems
+warning[W0680] a.s: `a.s` wound 180 deg overstresses it: PLA takes 158.8 deg of this spring
+  --> sp.weave:2:20
+   |  part a reference { s = torsion_spring(d: 13, wire: 1, turns: 3, leg: 8, angle: 180) }
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `torsion_spring(d: 13, wire: 1, turns: 4, leg: 8, angle: 180)`
+end: 0 errors, 1 warning; first warning[W0680] a.s; fix: `torsion_spring(d: 13, wire: 1, turns: 4, leg: 8, angle: 180)`; all of them, with fixes, under `problems` above
+sp: s
+built in 98 ms, 2 parts, 0 errors, 1 warning
+warning[W0680] a.s: `a.s` wound 180 deg overstresses it: PLA takes 158.8 deg of this spring
+wrote scratch/sp.png (2 views, drawn on the CPU in 31 ms)
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0101] expected `{` to start the part's features, found `-`
+  --> design.weave:44:26
+   |  part cam[i] material PA-CF print: flipped {
+   |                         ^
+nothing to render

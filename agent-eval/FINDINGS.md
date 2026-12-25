@@ -1307,3 +1307,49 @@ W0751 of a loft's corners; the free length in front of a screw against common to
 
 Asked for in more than one round, and not there: a check of springy arms (force in and out, clicks, which way it locks); a belt round its pulleys; a joint for a print too large for the bed;
 any check in a named pose; the pull on wood screws; loads carried through pins and bearings by statics; an outline offset for lofts.
+
+## Agent rounds r25 and r26 (agent-r25, agent-r26, Opus 5.6 medium, 2026-12-25): 28/28 pass; a force in a bolt hole, and checks that one load case kept silent
+
+Run at the same time on two computers. 28/28 passed and judged good by eye: mean 299 and 291 s, median 289 and 280 s, $14.62 and $16.70. Failed builds 20 of 92 and 31 of 95
+(22% and 33%), 3 and 1 that ran out of time, six and five of 14 first builds clean. Wrong answers from the build in both, so neither counts as clean.
+
+Fixed, the wrong answers first:
+- **A force across a hole was spread all round it**, so it pulled on the far side as hard as it pushed on the near one: 25 MPa beside the hole of a lug, where a real pin in contact gives 49.5.
+  It presses square to the half it is pushed against now: 48.9 MPa, and 41.3 for 45 on a wider lug. So also where only that half is named.
+- **The quick strength solve threw away the peak at the rim of a loaded hole near a pocket's corner**, as if it were a spike of that corner's: 1.9 MPa for 8.4 in a small bracket, 10.6 for 5.4 on
+  a leg's mount; a hoist's plate read 1.4 for 4.9, a latch's base 5.8 for 14.3. A peak is the corner's when it is within one element of it as the mesh has them, not as they were planned. And where the
+  peak at a clamp's rim is set aside, the next one down may not be a corner's spike either: what the walls carry that meet there is taken, for what pulls the layers apart as well (an actuator's housing read 26 MPa for a few). (Found by comparing old and new, not by an agent.)
+- **`safety_factor` said nothing when one of the load cases had no answer**, though another failed: a stool foot at 1.05 for 2 was "not proven". Every case that can be worked out is; one that
+  fails fails the check, and else the case without an answer is named, with the worst of the others.
+- **A drain cover on its rim passed at 24**: its middle was level with the rim and one face with it, so all of it was held. W0641 sees a ring's own stretch now, and a middle full of holes.
+- **"Faces pass through each other", and a figure that tipped over standing on its foot**: mesh points of a curved face lay up to 0.05 mm beyond the edge of a level cut. They keep clear of
+  the true edge, not of its chords.
+- **A screw into a threaded insert held nothing** in `assembly_safety` ("comes loose", 0 for 13.5): the insert's hole was not known as a thread.
+- **`makeable` passed sheet that laps over itself laid flat** (W0774 now, with the two faces that want the same place), and a piece put on across a bend was left out of the pattern without a word.
+- **Drawings rounded a gauge's tolerance away** (`8 ±0`): as many decimals as the tolerance has.
+- **Parts printed in place were exported apart**, each on a plate of its own. They stay together, in the 3MF and on the app's plates.
+- **A pin with a hole across it was "locked"** in a bore 0.02 mm larger (W0577).
+- **A `reference` fan inside a duct did not count as a fan**: 2.2 m³/h for 24.8.
+- **A figure on small feet fell over**: a body that rocks up to 2 degrees onto its feet is judged standing on them.
+- `gap(can, front.upper)` gave the distance to another feature on the same flat face; `edges(lug, hoop.outside)` took the hoop's own rims where the ends are level.
+  So the brace that W0751 offers under an arm flush with its stem is one chamfer line now, where it said that none fits.
+- A part on a wall "keeps 170 ml of water" that runs out through its drain. A stand on a modelled counter "stands on the table" by the hook over its edge.
+- A clamp screw drawn from the far end of its hole went in by the slit between the halves, and its nut was "not on its axis". The hardware notes say which way each screw is driven.
+- `assembly_order(budget: 48 s)` gave the parts no more time than 16 s does.
+- `assembly_safety` says when the part's own `fixed` faces take nearly all of the load, so that it says little about what the part stands on.
+- Messages: W0740 once for a part, naming the cases; print notes of identical parts in one; W0769 of the skin under a pilot hole; W0599 for a machine with cheeks; where a sliver is (W0598); a loose
+  thing in a drawer that moves (`spoon with drawer`); `||`; `material PA-CF`; `repeat` on a line of its own; `(kg * 9.81) N`; posed pictures say that their warnings are of the design as modelled.
+- A hardware search for `linear bearing 12` finds the LM12UU, and one that finds nothing names the nearest.
+- `tolerance width(p) tol` and `"{d}"` of a `for` that goes through params.
+
+Checked against the old build over rounds 10 to 26: every figure that moved was looked at. Loads in holes went down as they should (95.8 to 33.4 for a bearing block); a tie that passed at 2.14 fails at
+1.08, and a beech cheek at 2.2 for 3. A strip pulled at its hole: 38.0 MPa as a plate, 37.8 as a solid, about 34 by the usual lug formula. Three faults of this round's own changes came out of it too:
+screws "the wrong way" for a part that passes in front of one, an elephant foot against the slab the part stands on, and a list of features in `edges([a, b], [c, d])`.
+
+Open: which fasteners `assembly_safety` counted is not listed, nor how many washers; rounding hole rims on an ellipsoid (E0520, E0904), and slivers of 1e-5 mm there; a bearing pocket on a curved face;
+screws drawn proud of a counterbore that is a cylinder of its own; W0753 at a polygon's corner; W0755 for a ring that hangs loose; W0584, W0685 and W0581 that contradict each other;
+no strength for plates with some 200 holes, and no advice; `water_held` 10.72 against 10.88 l by hand; `assembly_order` of 26 parts does not finish; a box joined to a slope of stairs reads as clamped material;
+`side(8)` renumbered when a corner is added; a drawer with nothing that keeps it closed; W0760 for a broached hole; at most 32 parts in a joined solve; and the open points of r24.
+
+Asked for again: **any check in a named pose** (r26, twice), whether something slips on a floor or in a clamp (r25, r26, twice), several of one part said once. New: a glued or taped support with its shear and
+peel; a universal joint and a pin in a slot as joints; a lead screw; the pull on a wall anchor for each hole; a fan on in one case and off in another; `assembly_safety` of chosen parts; tooth strength.

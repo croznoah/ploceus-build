@@ -1,0 +1,91 @@
+design portafilter_station "dosing funnel and tamping stand for a 58 mm portafilter"
+
+// ---- measure these on your own portafilter ----
+param rim_d     = 70   in 66..74    // outside of the basket rim, the funnel drops over it
+param body_d    = 68   in 60..70    // head just under the ears
+param ear_span  = 84   in 78..90    // across the two ears
+param ear_drop  = 12   in 9..18     // basket rim down to the underside of the ears
+param ear_t     = 6.5  in 4..8
+param neck_d    = 20   in 12..30    // handle neck where it leaves the head
+param spout_drop = 58  in 55..80    // underside of the ears down to the spout tips
+param tamper_d  = 58.5 in 57..58.8
+// ---- fits and walls ----
+param rim_gap   = 0.5  in 0.2..1    // per side, funnel over rim
+param body_gap  = 1    in 0.5..2    // per side, head in stand
+param neck_gap  = 3    in 1..5
+param floor_t   = 5    in 4..8
+param wall      = 4    in 3..6
+param funnel_h  = 28   in 20..45    // above the basket rim
+param funnel_top = 84  in 74..100   // inside of the mouth
+param fw        = 2.4  in 1.6..4
+
+let seat = floor_t + spout_drop + 5     // ears rest at this height
+let rim  = seat + ear_drop
+let br   = body_d/2 + body_gap
+let ro   = ear_span/2 + 4
+let ri   = ro - wall
+let nw   = neck_d/2 + neck_gap
+let fb   = tamper_d/2 + 0.5             // funnel bore radius: the tamper passes
+let neck_z = seat + 4 - neck_d/2
+let sr   = rim_d/2 + rim_gap            // skirt inside radius
+let skirt = min(4, ear_drop - ear_t - 1)   // stays clear of the ears
+let ft   = funnel_top/2
+let pads = [[-44, 0], [44, 0], [-34, -68], [34, -68], [-34, 36], [34, 36]]
+
+part stand material PETG color "#2f3437" {
+  foot   = rounded_box(max(116, 2*ro + 26), max(146, 2*ro + 56), h: floor_t, r: 50) at {x: 0, y: -16, z: 0}
+  tower  = add cylinder(d: 2*ro, h: seat - floor_t) at {x: 0, y: 0, z: floor_t}
+  flare  = fillet edges(tower.side, foot.top) 8
+  crown  = fillet edges(tower.side, tower.top) 2
+  well   = cut revolve(polygon([0, floor_t], [ri, floor_t], [ri, seat - 10 - (ri - br)], [br, seat - 10], [br, seat - 1.2], [br + 1.2, seat], [br + 1.2, seat + 1], [0, seat + 1])) at {x: 0, y: 0, z: 0}
+  notch  = cut polygon([-nw, floor_t + 6, r: 10], [nw, floor_t + 6, r: 10], [nw, seat - 5], [nw + 4, seat + 1], [-nw - 4, seat + 1], [-nw, seat - 5], h: 70) at {x: 0, y: 0, z: 0} along -y
+  window = cut polygon([-20, floor_t + 6, r: 8], [20, floor_t + 6, r: 8], [20, seat - 42, r: 8], [0, seat - 22, r: 3], [-20, seat - 42, r: 8], h: 70) at {x: 0, y: 0, z: 0} along +y
+  feet   = cut cylinder(d: 13.2, h: 1.2) on foot.bottom at pads
+  brow   = fillet foot.top.edges 1.5
+}
+
+part bumper reference soft {           // stick-on rubber feet, 12.7 x 3.5
+  pad = cylinder(d: 12.7, h: 3.5) at [for p in pads: {x: p[1], y: p[2], z: -2.3}]
+}
+
+part funnel material PETG print: flipped color "#d9772b" {
+  body = revolve(polygon([sr, rim - skirt], [sr + fw, rim - skirt], [sr + fw, rim + 2, r: 1], [fb + 3.6, rim + 8, r: 5], [ft + fw, rim + funnel_h - 3, r: 4], [ft + fw, rim + funnel_h], [ft, rim + funnel_h], [ft, rim + funnel_h - 2, r: 2], [fb, rim + 6, r: 6], [fb, rim], [sr, rim]))
+}
+
+part portafilter reference color "#b8bcc0" {
+  head  = revolve(polygon([0, seat - 20], [24, seat - 20], [body_d/2, seat - 12], [body_d/2, rim - skirt - 1], [rim_d/2 - 0.7, rim - skirt - 1], [rim_d/2, rim - skirt - 0.3], [rim_d/2, rim], [29.4, rim], [29.4, seat - 13], [0, seat - 13]))
+  ears  = add box(9, 22, h: ear_t) at [{x: ear_span/2 - 4.5 - 0, y: 0, z: seat}, {x: 4.5 - ear_span/2, y: 0, z: seat}]
+  spout = add box(48, 16, h: spout_drop - 19) at {x: 0, y: 0, z: seat - spout_drop}
+  neck  = add cylinder(d: neck_d, h: 39) at {x: 0, y: -31, z: neck_z} along -y
+  grip  = add cylinder(d: 30, h: 115) at {x: 0, y: -68, z: neck_z} along -y
+}
+
+part tamper reference color "#8a5a3a" {
+  base = cylinder(d: tamper_d, h: 10) at {x: 0, y: 0, z: rim - 8}
+  stem = add cylinder(d: 18, h: 40) at {x: 0, y: 0, z: rim + 2}
+  knob = add ellipsoid(40, 40, h: 34) at {x: 0, y: 0, z: rim + 50}
+}
+
+assembly {
+  portafilter slide +z range [0, 90] "lift the portafilter out"
+  funnel slide +z on portafilter range [0, 110] "lift the funnel off"
+  tamper slide +z on portafilter range [0, 60] "tamp"
+}
+
+// a hard 30 kgf tamp, through the two ears
+fixed stand.feet.floor
+load 150 N on stand.tower.top within x 34..42
+load 150 N on stand.tower.top within x -42..-34
+loadcase one_ear { load 200 N on stand.tower.top within x 34..42 }
+check safety_factor(stand) >= 3
+check deflection(stand) <= 0.5 mm
+check single_solid(stand, funnel)
+check min_wall(stand, funnel) >= 1.6
+check gap(tamper, funnel) >= 0.4
+check gap(portafilter.spout, stand) >= 4
+check gap(portafilter.neck, stand) >= 2
+check gap(funnel, portafilter.ears) >= 0.9
+check tip_angle(stand, with: portafilter) >= 10 deg
+check fits_bed(stand, funnel, bed: size(220, 220, 250))
+check printable(stand)
+check printable(funnel)

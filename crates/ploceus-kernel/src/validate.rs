@@ -156,7 +156,7 @@ pub fn validate_with(b: &Body, lim: &Limits) -> Validation {
             let names: Vec<String> = tags(&fs).iter().map(|t| t.to_string()).collect();
             out.problems.push(Problem {
                 kind: Kind::Sliver,
-                message: format!("{} meet almost tangentially or almost line up: the edge between them is only {} mm long", names.join(" and "), sci(lengths[ei])),
+                message: format!("{} meet almost tangentially or almost line up: the edge between them, near {}, is only {} mm long", names.join(" and "), { let p = e.curve.eval(0.5 * (e.t0 + e.t1)); format!("({}, {}, {})", short(p.x), short(p.y), short(p.z)) }, sci(lengths[ei])),
                 faces: tags(&fs),
                 at: Some(e.curve.eval(0.5 * (e.t0 + e.t1))),
                 size: Some(lengths[ei]),

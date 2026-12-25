@@ -1,0 +1,61 @@
+design tube_drill_jig "Slip-on drill jig: 6.5 mm cross hole, 20 mm from the end of 25x25 square tube"
+
+param tube_w = 25 in 15..50 "Tube outside width, measure yours"
+param hole_y = 20 in 12..40 "Hole centre from the tube end"
+param bush_od = 12 in 8..20
+param bush_id = 6.5 in 3..12
+param bush_l = 12 in 8..20
+param bush_fit = 0.1 in 0..0.3 "Added to the bushing seat diameter"
+param slide = 0.5 in 0.2..1 "Total play round the tube"
+param wall = 6 in 4..10
+param clamp_wall = 11 in 9..12 "Wall that holds the nut and thumb screw"
+param lip = 1.2 in 0.8..3 "Shoulder that keeps the bushing off the tube"
+
+let half = tube_w/2
+let zin = half + slide/2          // channel floor and roof
+let zout = zin + lip + bush_l     // bushing ends flush with the outside
+let xl = -half - wall             // datum side: its inner face is exactly half a tube from the drill axis
+let xin = half + slide
+let xr = xin + clamp_wall
+let xm = (xl + xr)/2
+let block_end = hole_y + 16
+let len = block_end + 26
+let clamp_y = block_end + 12
+
+part tube reference {
+  bar  = box(x: tube_w, y: 120, z: tube_w) at {x: 0, y: 60, z: -half}
+  bore = cut box(x: tube_w - 4, y: 130, z: tube_w - 4) at {x: 0, y: 60, z: -half + 2}
+  drilled = cut cylinder(d: bush_id, h: tube_w + 2) at {x: 0, y: hole_y, z: -half - 1}
+}
+for i, s in [-1, 1] {
+  part bushing[i] reference {
+    ring = tube(od: bush_od, id: bush_id, h: bush_l) at {x: 0, y: hole_y, z: if s > 0 then zin + lip else -zout}
+  }
+}
+
+part body material PETG print: -y {
+  block   = box(x: xr - xl, y: block_end + wall, z: 2*zout) at {x: xm, y: (block_end - wall)/2, z: -zout}
+  sleeve  = add box(x: xr - xl, y: len, z: 2*(zin + wall)) at {x: xm, y: len/2, z: -zin - wall}
+  channel = cut box(x: xin + half, y: len + 1, z: 2*zin) at {x: slide/2, y: (len + 1)/2, z: -zin}
+  burr    = cut box(x: xin + half + 2, y: 1.5, z: 2*zin + 2) at {x: slide/2, y: 0.75, z: -zin - 1}
+  window  = cut box(x: 14, y: wall + 2, z: 14) at {x: 0, y: -wall/2, z: -7}
+  seat_t  = cut hole(d: bush_od + bush_fit, depth: bush_l, flat: true) on block.top at {x: 0, y: hole_y}
+  seat_b  = cut hole(d: bush_od + bush_fit, depth: bush_l, flat: true) on block.bottom at {x: 0, y: hole_y}
+  relief  = cut cylinder(d: bush_id + 2, h: 2*(zin + lip) + 1) at {x: 0, y: hole_y, z: -zin - lip - 0.5}
+  screw   = cut cylinder(d: 5.5, h: clamp_wall + 2) at {x: xin - 1, y: clamp_y, z: 0} along +x
+  trap    = cut hex(M5 nut, h: 5.5) at {x: xin - 1, y: clamp_y, z: 0} along +x
+  lead_t  = chamfer edges(block.top, seat_t) 0.5
+  lead_b  = chamfer edges(block.bottom, seat_b) 0.5
+}
+
+hardware M5x16 thumb screw x1 at body.screw nut: body.trap "clamp"
+
+fixed body.block.bottom
+loadcase drilling { load 150 N on body.seat_t.floor toward -z }
+loadcase clamping { load 200 N on body.trap.floor toward +x }
+check safety_factor(body) >= 2
+check deflection(body, case: clamping) <= 0.2 mm
+check single_solid(body)
+check min_wall(body) >= 1.1
+check gap(body, bushing[1]) <= 0.1
+check fits_bed(body, bed: size(220, 220, 250))

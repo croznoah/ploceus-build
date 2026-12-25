@@ -1,0 +1,137 @@
+ through
+  (42 more features built; --detail body lists them)
+
+part motor (reference, steel): 33.375 x 33.375 x 29 mm (x 26.34..59.715, y 26.34..59.715, z 31..60), 13,068.3 mm³, 22 faces, 2 holes or loops through
+  (7 features built; --detail motor lists them)
+
+part deck (PETG, printed): 140.4 x 140.4 x 20.5 mm (x -70.2..70.2, y -70.2..70.2, z 32.5..53), 60,951.8 mm³, 55 faces, 9 holes or loops through
+  (12 more features built; --detail deck lists them)
+
+part carousel (PETG, printed): 136.328 x 136.328 x 22 mm (x -68.164..68.164, y -68.164..68.164, z 53..75), 86,076.7 mm³, 412 faces, 15 holes or loops through
+  (20 more features built; --detail carousel lists them)
+
+part crank (PETG): 26.014 x 26.014 x 21.2 mm (x 38.497..64.512, y 38.497..64.512, z 53.4..74.6), 8,290 mm³, 25 faces
+  (7 more features built; --detail crank lists them)
+
+part lid (PETG, printed): 146 x 146 x 12.6 mm (x -73..73, y -73..73, z 66..78.6), 63,989.4 mm³, 51 faces, 1 hole or loop through
+  (10 more features built; --detail lid lists them)
+
+part lock (PETG, printed): 13 x 13 x 11.2 mm (x -62.5..-49.5, y 49.5..62.5, z 67.4..78.6), 760.1 mm³, 25 faces
+  (7 features built; --detail lock lists them)
+
+part tongue (PETG): 18.418 x 18.418 x 4 mm (x -68.168..-49.75, y 49.75..68.168, z 67.2..71.2), 533.5 mm³, 10 faces, 1 hole or loop through
+  (4 features built; --detail tongue lists them)
+
+part key (PETG, printed): 24.263 x 24.263 x 16 mm (x -68.132..-43.868, y 43.868..68.132, z 74.9..90.9), 3,164 mm³, 17 faces
+  (2 features built; --detail key lists them)
+
+part cup (PETG): 41 x 65.5 x 28 mm (x -20.5..20.5, y -82..-16.5, z 2.5..30.5), 15,403 mm³, 23 faces
+  (3 features built; --detail cup lists them)
+
+part driver (reference): 35 x 32 x 14 mm (x -52.5..-17.5, y 14..46, z 3.5..17.5), 15,680 mm³, 6 faces
+  pcb  box 35x32x14 at …       +15,680 mm³  [x -52.5..-17.5, y 14..46, z 3.5..17.5]
+
+part pill (reference): 7.5 x 16 x 7.5 mm (x 0.25..7.75, y -42..-26, z 56.25..63.75), 706.9 mm³, 3 faces
+  cap  sweep circle d7.5 along path of 2 points      +706.9 mm³  [x 0.25..7.75, y -42..-26, z 56.25..63.75]
+
+checks
+  pass  single_solid(body, deck, carousel, crank, lid, lock, tongue, key, cup)  [C0101]
+  FAIL  min_wall(body, deck, carousel, crank, lid) >= 1.5  (min_wall(body, deck, carousel, crank, lid) is 1.341 mm in `carousel` (thinnest of 5 parts; `body` 2 mm, `deck` 1.81 mm, `crank` 4.96 mm, `lid` 1.8 mm), between `arcs.side[5]` and `num9.side` near (-49, 31.1, 74.8))  [C0201]
+  pass  sequence("lock=max", "lid=max")  (nothing runs into anything: `lock` to 90°, then `lid` to 3.8 mm; that is the whole range of `lock`, `lid` [tier: every pair of parts, exactly, at 64 poses along the way])  [C0426]
+  pass  lands(pill, in: cup)  (`pill` comes to rest on `cup` with its centre at (3.5, -34, 8.3), after touching `carousel.comps`)  [C0104]
+  pass  volume(carousel.comps) >= 14 * 7 ml  (volume(carousel.comps) is 99906 mm³ (99.9 ml), all 14 copies together)  [C0203]
+  pass  fits_bed(body, lid, deck, carousel, bed: size(220, 220, 250))  [C0102]
+  pass  assembly_order(budget: 60 s)  (1. start with `body`; 2. `driver`: in from +z (72.1 mm along -z); 3. `motor`: in from +z (44.6 mm along -z); 4. `deck`: in from +z (43.1 mm along -z); 5. `tongue`: in from +z (8.4 mm along -z), then 120.22 mm toward +y; 6. 5 x M3 through `deck.scr` into `body` … [more: --detail all]
+  pass  assembles(deck, body)  (`deck` goes into place past `body` in 1 move: in from +z (43.1 mm along -z). (Out: out toward +z (clear after 43.1 mm); searched 1 poses in 2 ms))  [C0110]
+  pass  assembles(carousel, deck)  (`carousel` goes into place past `deck` in 1 move: in from +z (set straight on). (Out: out toward +z (clear after 0 mm); searched 1 poses in 1 ms))  [C0110]
+  pass  safety_factor(tongue) >= 2  (safety_factor(tongue) is 7.86 (against PETG yield 44.7 MPa in the peak's direction; peak 5.69 MPa at (-62.2, 56.5, 67.2), where `hub.side` meets `bar.side(3)`) in case main [FEA: 7,495 quadratic tets, from the cache; it is not a clean beam, plate or pressure … [more: --detail all]
+  pass  temperature(motor) <= 70 degC  (temperature is 63.6 °C at (45.7, 44.5, 35.1) (mean 63.5 °C) with `heat 1.2 W in motor`, `heat 0.3 W in driver`, in a 30 °C room [tier: steady conduction on 35568 cells of 3.01 mm (cached by geometry and heat); still air and radiation take 6.9 W/m²K off its … [more: --detail all]
+  pass  keeps_shape(deck)  (`deck` (PETG, unloaded) at 63 °C with its own heat, in a 30 °C room: PASS, 17 °C below its glass transition (80 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 35568 cells of 3.01 mm (cached by geometry and heat); still air and … [more: --detail all]
+  FAIL  temperature(carousel) <= 40 degC  (temperature is 54.4 °C at (34.1, 35.8, 53.2) (mean 31.7 °C) with `heat 1.2 W in motor`, `heat 0.3 W in driver`, in a 30 °C room [tier: steady conduction on 35568 cells of 3.01 mm (cached by geometry and heat); still air and radiation take 6.9 W/m²K off its surfaces, 5.4 between walls 21.8 mm apart; 0.7 W pass from part to part by radiation alone (warm air rising from one onto another is not counted); assumes `driver`, `pill` like a circuit board without its copper (0.3 W/m/K): a `material` on it says better (`aluminium`, or one of your own: a board wi
+note[N0311] mechanism: driven by `crank` from 0° to 360°, round and round; `carousel` ranges -25.7° to 0°; `lid` ranges -0 mm to 0 mm; `lock` ranges 0° to 0°; … [more: --detail N0311]
+note[N0300] motion: `crank` hinge about +z through (49.5, 49.5, 53), 0..360°: see W0570
+note[N0300] motion: `lid` slide along +y, 0..3.8 mm: hits nothing in the order of the `sequence` check (moved on its own it runs into `body`)
+note[N0300] motion: `lock` hinge about +z through (-56, 56, 76), 0..90° on `lid`: moves freely, hits nothing; nothing stops it at 90°: it swings on past it, so … [more: --detail N0300]
+note[N0655] comes apart: `lid` comes off `body` in two moves: toward +y 3.4 mm, then up (it goes on the other way round: down, then toward -y 3.4 mm)
+note[N0655] comes apart: `tongue` comes off `body` in two moves: toward -y 7.5 mm, then up (it goes on the other way round: down, then toward +y 7.5 mm)
+note[N0200] screws: M4 through `deck.m_scr` x2 go into nothing in the design (as screws into a wall should); `carousel` sits over 2 of 2 (16.95 mm out), so drive them before it goes on
+note[N0200] screws: M3 through `deck.scr`: `lid` sits over 5 of 5 (22.55 mm out), so drive them before it goes on
+note[N0303] drops: `driver`, let go where it is modelled, comes to rest on `body.cavity` with its centre at (-35, 30, 9.5)
+note[N0303] drops: `pill`, let go where it is modelled, does not stay: it moves 51.8 mm and comes to rest on `cup.hollow` with its centre at (3.8, -34.1, 8.2), … [more: --detail N0303]
+note[N0201] hardware: 1x 8x40 dowel pin at `deck.axle`: in a d8 hole 18.5 mm deep, so 21.5 mm of its 40 mm stands out of the face
+note[N0201] hardware: 5x M3x10 countersunk at `deck.scr`: 10 mm long from the face (head sunk in); thread 7 mm into `body`
+note[N0201] hardware: 2x M4x10 countersunk at `deck.m_scr`: 10 mm long from the face (head sunk in); bites into nothing in the design, its tip 6 mm out past … [more: --detail N0201]
+note[N0201] hardware: 1x M3x8 pan at `lock.tap`: length not checked (`lock.tap` is the hole it threads into; put `at` on the clearance hole it goes in through, if one is modelled)
+note[N0202] bill of materials: make body (232.2 g PETG, 182.8 cm³), deck (77.4 g PETG, 61 cm³), carousel (109.3 g PETG, 86.1 cm³), crank (10.5 g PETG, 8.3 … [more: --detail N0202]
+note[N0110] gaps between parts: `body` to `motor` 10.79 mm at the closest, near (31.5, 65.1, 50); `body` touches `deck` in 5 places: [x -70.2..-61.5, y … [more: --detail N0110]
+note[N0604] print: `body` lies on its -z side as modelled: 146 x 146 x 75.6 mm, 21132.8 mm² on the bed; needs no support; bridges `mouth.side(4)` 14.4 mm, … [more: --detail N0604]
+note[N0604] print: `deck` lies on its +z side (`print: +z`): 140.4 x 140.4 x 20.5 mm, 18566 mm² on the bed; needs no support; bridges `axle.floor` 8 mm (within the 15 mm it spans)
+note[N0604] print: `carousel` lies on its +z side (`print: +z`): 136.3 x 136.3 x 22 mm, 6483.8 mm² on the bed; needs no support; bridges `num1.floor` 1.9 mm, … [more: --detail N0604]
+note[N0604] print: `crank` lies on its -z side as modelled: 26 x 26 x 21.2 mm, 418.4 mm² on the bed; needs no support; bridges `round_.opening` 3.2 mm, … [more: --detail N0604]
+note[N0604] print: `lid` lies on its +z side (`print: +z`): 146 x 146 x 12.6 mm, 20433.3 mm² on the bed; needs no support
+note[N0604] print: `lock` lies on its +z side (`print: +z`): 13 x 12.9 x 11.2 mm, 95.6 mm² on the bed; needs no support; bridges `key_h.floor` 6.3 mm (within the 15 mm it spans)
+note[N0604] print: `tongue` lies on its -z side as modelled: 18.4 x 18.4 x 4 mm, 132.2 mm² on the bed; needs no support; the load path from `tongue.sq` to `tongue.bar.top` runs along the layers (the strong way)
+note[N0604] print: `key` lies on its +z side (`print: +z`): 24.3 x 24.3 x 16 mm, 255.7 mm² on the bed; needs no support
+note[N0604] print: `cup` lies on its -z side as modelled: 41 x 65.5 x 28 mm, 2273.6 mm² on the bed; needs no support
+note[N0602] material: `body` PETG 232.2 g solid, about 232.2 g printed, 76.02 m of filament; `deck` PETG 77.4 g solid, about 77.4 g printed, 25.34 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 4 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `body`, `crank`, `lock`, `tongue`, `key`, `cup`; … [more: --detail N0603]
+note[N0600] structural: `tongue` case main, FEA: 7,495 quadratic tets, from the cache: deflection 0.0415 mm at (-65.8, 65.8, 71.2) toward (-0.16, 0.159, … [more: --detail N0600]
+note[N0705] simulations: 4 checks simulated after the build (3 pass, 1 fail); each says which tier answered it
+note[N0700] heat: 1.5 W, in a 30 °C room; hottest 63.6 °C in `motor` at (45.7, 44.5, 35.1) (`body` up to 39 °C, `motor` up to 63.6 °C, `deck` up to 62.6 °C, … [more: --detail N0700]
+note[N0700] heat: note: `body` (~2.5 mm), `deck` (~2.8 mm), `carousel` (~3.6 mm), `lid` (~2.9 mm), `lock` (~2.1 mm), `tongue` (~1.8 mm), `key` (~4.4 mm), `cup` … [more: --detail N0700]
+note[N0700] heat: note: `body`, `motor`, `deck`, `carousel`, `crank`, `lid`, `lock`, `tongue`, `cup` have walls thinner than a 3.01 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+note[N0701] airflow: `body` encloses 762 ml of air with 1.5 W in it, its air 37.4 °C (7.4 K over the room), 0.1 m³/h through it: one of 2 air spaces joined by … [more: --detail N0701]
+note[N0703] balance: `crank` (10.528 g) turns about the z axis through (49.5, 49.5, 53): centre of mass (50.6, 50.6, 63.1) at 1.5 mm from the axis, inertia 883 … [more: --detail N0703]
+note[N0703] balance: `carousel` (109.317 g) runs true: its centre of mass is on its axis, inertia 166655 g·mm² about it
+note[N0703] balance: `lock` with `tongue`, `key` (5.661 g) turns about the z axis through (-56, 56, 76): centre of mass (-56.4, 56.4, 81) at 0.5 mm from the axis, inertia 350 g·mm² about it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 40 N toward -z
+    force 40 N over tongue.bar.top (133.4 mm², 1 face) toward -z on `tongue`; it does not turn it about `lock`'s hinge
+    fixed tongue.sq on `tongue` (115.2 mm², 4 faces, facing several ways)
+
+problems
+error[E0580] `nut:` names the nut traps the screws go into, like `base.traps`; got a part
+  --> design.weave:172:50
+   |  hardware M4x10 countersunk x2 at deck.m_scr nut: lock "motor, nuts below"
+   |                                                   ^^^^
+   = fix: a loose one on the far side is `nut: hex` or `nut: lock`
+warning[W0525] deck.m_scr: the M4 screws through `deck.m_scr` point -z and come out of the part at z = 50, but `deck` reaches 17.5 mm past that: a wall or panel they screw into would run into the part itself
+  --> design.weave:81:6
+   = fix: the heads are on the side that goes against the surface: put the countersinks or counterbores on the other face (the one a screwdriver reaches), so the screws point into the wall
+warning[W0600] carousel.num5: text "5" at size 6 has strokes down to 0.76 mm (1.6 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:106:18
+   = fix: make it size: 6.5 or more (5 mm wide then; `\n` in the words starts a new line)
+warning[W0755] crank: the sharp bottom edges of `crank` on the bed (`disc.bottom`) flare out about 0.2 mm in the first layer (elephant foot), and 2 edges have another part beside them closer than 0.3 mm: `round_` edge 0.2 mm from `motor` at (47.6, 51.4, 53.4), `flats` edge 0.2 mm from `motor` at (49, 52.2, 53.4); at the nearest the flare closes the gap, so the fit binds (`disc.bottom` faces -z)
+  --> design.weave:110:6
+   = fix: chamfer the bottom edges: `foot = chamfer edges(disc.bottom, [round_, flats]) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0730] deck.m_scr: the M4x10 countersunk at `deck.m_scr` goes right through `deck`, `motor` and out the far side with no nut there: the design has nothing for it to hold with, so no check counts it
+  --> design.weave:172:1
+   = fix: give it its nut on this line: `hardware M4x10 countersunk x2 at deck.m_scr nut: lock nut: lock "motor, nuts below"` (not tried in time, so build it to check) (`nut: hex` or `nut: lock` is a loose one on the far side, `washer: both` adds washers; a nut on a `hardware` line of its own without `at` is only counted, not put anywhere)
+warning[W0570] crank: `carousel`, which `crank` moves, runs into `pill` from 115.39° (free up to there) to 212.5°, free again after (281.43 mm³ at most): `carousel.drum`, `carousel.comps` against `pill.cap` within [x 1.72..5.94, y -42..-26, z 56.25..63.75]
+  --> design.weave:176:3
+   = fix: make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out); if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name. If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason
+summarised: the full digest is 32539 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 5 warnings; 2 of 13 checks FAILED; first error[E0580] nut:; fix: a loose one on the far side is `nut: hex` or `nut: lock`; all of them, with fixes, under `problems` above
+pill_dispenser: 14-compartment pill dispenser: a 28BYJ-48 turns a Geneva crank, one turn = one compartment; key-locked lid
+built in 3135 ms, 12 parts, 1 error, 5 warnings; 2 of 13 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  min_wall(body, deck, carousel, crank, lid) >= 1.5  (min_wall(body, deck, carousel, crank, lid) is 1.341 mm in `carousel` (thinnest of 5 parts; `body` 2 mm, `deck` 1.81 mm, `crank` 4.96 mm, `lid` 1.8 mm), between `arcs.side[5]` and `num9.side` near (-49, 31.1, 74.8))  [C0201]
+  FAIL  temperature(carousel) <= 40 degC  (temperature is 54.4 °C at (34.1, 35.8, 53.2) (mean 31.7 °C) with `heat 1.2 W in motor`, `heat 0.3 W in driver`, in a 30 °C room [tier: steady conduction on 35568 cells of 3.01 mm (cached by geometry and heat); still air and radiation take 6.9 W/m²K off its surfaces, 5.4 between walls 21.8 mm apart; 0.7 W pass from part to part by radiation alone (warm air rising from one onto another is not counted); assumes `driver`, `pill` like a circuit board without its copper (0.3 W/m/K): a `material` on it says better (`aluminium`, or one of your own: a board with copper planes has `conductivity: 10 W/m/K` or more), parts that touch lie dry on each other (1 cm² of joint: 1 °C per watt; `contact paste between a, b`: 0.4), screws carry no heat across, bare metal, which radiates next to nothing (painted or anodised it runs cooler: `material black from al6061 { finish: anodised }`): `motor`, air inside `body` at 37.4 °C from the airflow network, air inside `body` at 30 °C from the airflow network])  [C0400]
+error[E0580] `nut:` names the nut traps the screws go into, like `base.traps`; got a part
+  --> design.weave:172:50
+   |  hardware M4x10 countersunk x2 at deck.m_scr nut: lock "motor, nuts below"
+   |                                                   ^^^^
+   = fix: a loose one on the far side is `nut: hex` or `nut: lock`
+warning[W0525] deck.m_scr: the M4 screws through `deck.m_scr` point -z and come out of the part at z = 50, but `deck` reaches 17.5 mm past that: a wall or panel they screw into would run into the part itself
+warning[W0600] carousel.num5: text "5" at size 6 has strokes down to 0.76 mm (1.6 mm from its left end): under 0.8 mm will not print cleanly
+warning[W0755] crank: the sharp bottom edges of `crank` on the bed (`disc.bottom`) flare out about 0.2 mm in the first layer (elephant foot), and 2 edges have another part beside them closer than 0.3 mm: `round_` edge 0.2 mm from `motor` at (47.6, 51.4, 53.4), `flats` edge 0.2 mm from `motor` at (49, 52.2, 53.4); at the nearest the flare closes the gap, so the fit binds (`disc.bottom` faces -z)
+warning[W0730] deck.m_scr: the M4x10 countersunk at `deck.m_scr` goes right through `deck`, `motor` and out the far side with no nut there: the design has nothing for it to hold with, so no check counts it
+warning[W0570] crank: `carousel`, which `crank` moves, runs into `pill` from 115.39° (free up to there) to 212.5°, free again after (281.43 mm³ at most): `carousel.drum`, `carousel.comps` against `pill.cap` within [x 1.72..5.94, y -42..-26, z 56.25..63.75]
+Form (advisory) body: 182.8 cm³ solid, 11.3% of axis-aligned box, volume centroid 35% up, largest planar face 21136 mm². Approx. silhouette fill front/right/top 100/100/99%. Outline (the silhouette's shape): front fills 100% of its hull, 1.93 wide per tall, no notches, 0 holes; right fills 100% of its hull, 1.93 wide per tall, no notches, 0 holes; top fills 100% of its hull, 1.00 wide per tall, no notches, 0 holes.
+Form (advisory) lid: 64.0 cm³ solid, 23.8% of axis-aligned box, volume centroid 87% up, largest planar face 20913 mm². Approx. silhouette fill front/right/top 31/34/99%. Outline (the silhouette's shape): front fills 30% of its hull, 12.00 wide per tall, 1 notch (bottom 68% of the hull, 77% deep), 0 holes; right fills 41% of its hull, 12.00 wide per tall, 4 notches (bottom 38% of the hull, 77% deep; right 10% of the hull, 19% deep; left 10% of the hull, 22% deep; right 1% of the hull, 6% deep), 0 holes; top fills 100% of its hull, 1.00 wide per tall, no notches, 1 hole.
+Form (advisory) deck: 61.0 cm³ solid, 15.1% of axis-aligned box, volume centroid 89% up, largest planar face 18562 mm². Approx. silhouette fill front/right/top 29/40/96%. Outline (the silhouette's shape): front fills 44% of its hull, 6.78 wide per tall, 2 notches (left 32% of the hull, 44% deep; right 24% of the hull, 44% deep), 0 holes; right fills 54% of its hull, 6.78 wide per tall, 3 notches (right 28% of the hull, 44% deep; bottom-left 11% of the hull, 26% deep; left 7% of the hull, 14% deep), 0 holes; top fills 97% of its hull, 1.00 wide per tall, no notches, 2 holes.
+wrote scratch/s1.png (2 views, drawn on the CPU in 207 ms)
+wrote scratch/s2.png (1 view, drawn on the CPU in 283 ms)
+posed crank=150; moved with it: carousel=-5.01
+wrote scratch/s3.png (1 view, drawn on the CPU in 251 ms)

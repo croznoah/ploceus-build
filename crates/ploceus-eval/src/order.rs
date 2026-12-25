@@ -507,7 +507,8 @@ pub(crate) fn order(all: &[PartModel], solids: &[Option<Solid>], first: Option<u
     let named = first.is_some();
     let first = first.or_else(|| if fixed.is_empty() { largest(all, &parts) } else { None });
     let screws_left: Vec<usize> = (0..screws.len()).filter(|&g| own[g] && !screws[g].into.is_empty()).collect();
-    let per_part = (budget / parts.len().max(1) as f64).clamp(150.0, 1200.0);
+    // (A longer budget asked for goes to the parts too.)
+    let per_part = (budget / parts.len().max(1) as f64).clamp(150.0, if budget > 16000.0 { budget } else { 1200.0 });
     let mut work = Work { parts: all, solids, screws: &screws, fixed: &fixed, named, budget, per_part, spent_ms: 0.0, pairs: Pairs::new(&parts, solids), most: (budget * crate::plan::RAYS_PER_MS) as u64, near };
     let done = work.apart(parts, screws_left, first);
     Order { screws, own, done }
@@ -539,7 +540,7 @@ pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String
             const AS_DRAWN: &str = "(Looked for with every part as drawn: one that goes in with its joint turned or slid elsewhere is not found; draw it there, or check the pair, `assembles(arm, shaft)`.)";
             if over {
                 let so_far = if why.is_empty() { String::new() } else { format!(" So far: {why}.") };
-                return Ok((None, format!("not finished: the search ran out of its time ({} ms) before it found how {} go together, which does not mean they cannot.{so_far} `assembly_order(budget: {} s)` looks longer. {AS_DRAWN}", ms.round(), left_names.join(", "), (budget / 1000.0 * 3.0).clamp(8.0, 60.0).round())));
+                return Ok((None, format!("not finished: the search used up its budget ({} s of one core's work, {} ms on all of them) before it found how {} go together, which does not mean they cannot.{so_far} {} {AS_DRAWN}", trim((budget / 100.0).round() / 10.0), ms.round(), left_names.join(", "), if budget < 59000.0 { format!("`assembly_order(budget: {} s)` looks longer.", (budget / 1000.0 * 3.0).clamp(8.0, 60.0).round()) } else { "That is as long as it looks: check the pairs that matter, `assembles(lid, box)`.".to_string() })));
             }
             let detail = format!("{} cannot be put together in any order found, by themselves or some of them first as one piece ({} ms): {why}. Open a way in for one of them, or change which part holds which. {AS_DRAWN}", left_names.join(", "), ms.round());
             return Ok((Some(false), detail));

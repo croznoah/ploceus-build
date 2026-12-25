@@ -188,7 +188,7 @@ impl<'a> Marks<'a> {
     /// The lengths inside it that run along `dir`: from, to, and what they say.
     pub fn lengths(&self, dir: Vec3) -> Vec<(usize, f64, f64, String)> {
         let of = |(i, p): (usize, &&Precise)| match &p.what {
-            What::Length { dir: d, from, to, lo, hi, whole: false } if d.dot(dir) > 1.0 - 1e-9 => Some((i, *from, *to, format!("{} {}", num(to - from), bounds(*lo, *hi)))),
+            What::Length { dir: d, from, to, lo, hi, whole: false } if d.dot(dir) > 1.0 - 1e-9 => Some((i, *from, *to, crate::sized(to - from, &format!(" {}", bounds(*lo, *hi))))),
             _ => None,
         };
         self.all.iter().enumerate().filter_map(of).collect()

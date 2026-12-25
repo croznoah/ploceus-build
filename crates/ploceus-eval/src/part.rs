@@ -2237,7 +2237,15 @@ impl Ev {
             sel.planes = planes;
         }
         // An earlier blend's end caps go with the blend running on from them.
-        let ids = ploceus_kernel::without_end_caps(body, &select_edges(body, &sels));
+        let mut ids = ploceus_kernel::without_end_caps(body, &select_edges(body, &sels));
+        // `edges(lug, hoop.side)` where the lug's side is level with the hoop's end and one face
+        // with it: the hoop's own rim, away from the lug, is not where the two meet.
+        if let [sel] = &sels[..] {
+            let met: Vec<EdgeId> = ids.iter().copied().filter(|&id| !own_rim(pm, body, sel, id)).collect();
+            if !met.is_empty() {
+                ids = met;
+            }
+        }
         if ids.is_empty() {
             return Err(Fail::D(
                 Diag::error("E0532", format!("`{}` matches no sharp edges of the part", shown.join(", ")), edges.span)
@@ -4654,6 +4662,42 @@ fn show_sel(e: &EdgeSel) -> String {
         None => base,
         Some(a) => format!("{base} along {a}"),
     }
+}
+
+/// Whether an edge picked by `edges(a, b)` is one feature's own, met only because a face of the
+/// other is one with a face of the first: it runs outside that other feature altogether.
+fn own_rim(pm: &PartModel, body: &Body, sel: &EdgeSel, id: EdgeId) -> bool {
+    let fs = body.edge_faces(id);
+    let (Some(b), &[f, g]) = (&sel.b, &fs[..]) else { return false };
+    if !sel.planes.is_empty() {
+        return false;
+    }
+    let tags = |f: FaceId| std::iter::once(&body.faces[f.ix()].tag).chain(&body.faces[f.ix()].merged);
+    let e = &body.edges[id.ix()];
+    let mids: Vec<Vec3> = (1..4).map(|k| e.curve.eval(e.t0 + (e.t1 - e.t0) * k as f64 / 4.0)).collect();
+    // `m` is named and `f` is one of its faces, but so far from it that it is only `o`'s there.
+    // (`body.top` named is all of the face it is part of; a whole feature is what it is itself.)
+    let away = |f: FaceId, m: &FaceSel, o: &FaceSel| {
+        if m.roles.is_some() || m.feature == o.feature || !tags(f).any(|t| t.feature == o.feature) {
+            return false;
+        }
+        let boxes: Vec<_> = pm.features.iter().filter(|x| x.name == m.feature).flat_map(|x| crate::copy_boxes(pm, x)).map(|x| x.1).collect();
+        !boxes.is_empty() && !mids.iter().any(|p| boxes.iter().any(|(lo, hi)| (0..3).all(|k| p[k] > lo[k] - 0.01 && p[k] < hi[k] + 0.01)))
+    };
+    // The pairs of named features that the edge can lie between: it is a rim if none meets there.
+    let of = |f: FaceId, sels: &'_ [FaceSel]| -> Vec<FaceSel> { sels.iter().filter(|s| tags(f).any(|t| s.has(t))).cloned().collect() };
+    let mut any = false;
+    for (f, g) in [(f, g), (g, f)] {
+        for m in of(f, &sel.a) {
+            for o in of(g, b) {
+                if !away(f, &m, &o) && !away(g, &o, &m) {
+                    return false;
+                }
+                any = true;
+            }
+        }
+    }
+    any
 }
 
 /// Sharp edges of the body matching any selector.

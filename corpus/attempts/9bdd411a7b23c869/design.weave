@@ -1,0 +1,225 @@
+design sewing_lift "Crank lift that raises an 11 kg sewing machine 180 mm through a table top"
+
+// ---- what you may want to change ----
+param travel   = 180 in 100..260      // lift height
+param table_t  = 25 in 20..40         // thickness of your table top
+param plat_w   = 440 in 380..480      // platform = opening less 2 x gap_open
+param plat_d   = 200 in 170..240
+param gap_open = 4 in 2..5            // round the platform: too narrow for a finger
+param machine_kg = 11 in 5..16
+param ply      = 18 in 18..21         // board thickness
+param crank_r  = 55 in 45..60
+param show_lock = 0 in [0, 1]         // 1: draws the lock cap in its socket and the crank put aside
+
+// ---- drive: two Tr12x3 screws tied by one 1400 mm GT2 belt ----
+let lead  = 3
+let sx    = 319.5                     // screws at x = -sx and +sx: 2 sx + 2 sx + 120 + idler 2 = 1400
+let ry    = 52                        // guide rod beside each screw: front on the left, back on the right
+let R     = 19.1                      // belt pitch radius, 60 teeth
+
+// ---- heights, table surface = 0, platform drawn up ----
+let zr     = -table_t                 // rails start under the table top
+let rail_b = zr - ply
+let fl     = 4                        // guide flange, also the upper stop
+let car_t  = rail_b - 1 - fl
+let car_b  = car_t - ply
+let nut_b  = car_b - 12
+let pul_t  = nut_b - travel - 5
+let pul_b  = pul_t - 18
+let base_t = pul_b - 16               // the flange bearings are 16 high
+let base_b = base_t - ply
+let gd_b   = base_t + travel + 1      // guides land on the base 1 mm past the end: lower stop
+let end_x  = 359.5
+let half_d = 120
+
+part table reference material Beech color "#d8b98a" {
+  top     = box(1200, 600, h: table_t) at {x: 0, y: 40, z: zr}
+  opening = cut rounded_box(plat_w + 2*gap_open, plat_d + 2*gap_open, h: table_t + 2, r: 8) at {x: 0, y: 0, z: zr - 1}
+  crank_hole = cut cylinder(d: 54.5, h: table_t + 2) at {x: sx, y: 0, z: zr - 1}
+}
+part machine reference weighs machine_kg kg color "#e9ecef" {
+  bed    = rounded_box(410, 178, h: 70, r: 12)
+  pillar = add rounded_box(105, 120, h: 215, r: 12) at {x: 140, y: 10, z: 68}
+  arm    = add box(330, 100, h: 85) at {x: 15, y: 10, z: 198}
+  head   = add box(80, 100, h: 125) at {x: -145, y: 10, z: 158}
+  wheel  = add cylinder(d: 65, h: 24) at {x: 190, y: 10, z: 225} along +x
+}
+
+// ---- moving carriage ----
+part platform material plywood grain: x made: cut {
+  board  = rounded_box(plat_w, plat_d, h: ply, r: 6) at {x: 0, y: 0, z: -ply}
+  screws = cut hole(d: 5.2, csk: 10.4) on board.top at [for x in [-190, -65, 65, 190], y in [-66, 66]: {x: x, y: y}] through
+}
+for i, s in [-1, 1] {
+  part joist[i] material plywood grain: x {
+    bar = box(plat_w - 10, 18, h: -ply - car_t) at {x: 0, y: s*66, z: car_t}
+    top_pilots = cut hole(d: 3, depth: 24) on bar.top at [for x in [-190, -65, 65, 190]: {x: x, y: s*66}]
+    low_pilots = cut hole(d: 3, depth: 24) on bar.bottom at [for x in [-125, 0, 125]: {x: x, y: s*66}]
+  }
+}
+part carrier material plywood grain: x made: cut {
+  board = box(704, 156, h: ply) at {x: 0, y: 0, z: car_b}
+  nut_holes   = cut hole(d: 28.4) on board.top at [{x: -sx, y: 0}, {x: sx, y: 0}] through
+  guide_holes = cut hole(d: 29.3) on board.top at [{x: -sx, y: -ry}, {x: sx, y: ry}] through
+  nut_pilots  = cut hole(d: 3.6, depth: 15) on board.bottom at [for s in [-1, 1], k in 0..5: {x: s*sx + 19*cos(60*k), y: 19*sin(60*k)}]
+  guide_pilots = cut hole(d: 2.5, depth: 14) on board.top at [for s in [-1, 1], a in [-1, 1], b in [-1, 1]: {x: s*sx + a*16, y: s*ry + b*16}]
+  joist_screws = cut hole(d: 5.2, csk: 10.4) on board.bottom at [for x in [-125, 0, 125], y in [-66, 66]: {x: x, y: y}] through
+}
+for i, s in [-1, 1] {
+  part nut[i] reference { flange = std.lead_nut_six("Tr12x3") at {x: s*sx, y: 0, z: car_b} along -z }
+  part guide[i] material PETG print: flipped {
+    flange = rounded_box(42, 42, h: fl, r: 6) at {x: s*sx, y: s*ry, z: car_t}
+    sleeve = add cylinder(d: 29, h: car_t - gd_b) at {x: s*sx, y: s*ry, z: gd_b}
+    bore   = cut cylinder(d: 21.1, h: car_t + 1 - gd_b) at {x: s*sx, y: s*ry, z: gd_b}
+    rod_way = cut cylinder(d: 14, h: 10) at {x: s*sx, y: s*ry, z: car_t}
+    groove = cut cylinder(d: 22.2, h: 1.3) at {x: s*sx, y: s*ry, z: car_t + 1 - 60 - 1.35}
+    screws = cut hole(d: 4.3, csk: 8.4) on flange.top at [for a in [-1, 1], b in [-1, 1]: {x: s*sx + a*16, y: s*ry + b*16}] through
+  }
+  part bush_up[i] reference { shell = std.linear_bearing("LM12UU") at {x: s*sx, y: s*ry, z: car_t + 1 - 30} }
+  part bush_low[i] reference { shell = std.linear_bearing("LM12UU") at {x: s*sx, y: s*ry, z: car_t + 1 - 60} }
+  part ring[i] reference { band = std.retaining_ring_bore("21") at {x: s*sx, y: s*ry, z: car_t + 1 - 61.2} }
+}
+
+// ---- fixed frame under the table ----
+for i, s in [-1, 1] {
+  part rail[i] material plywood grain: y {
+    board = box(80, 2*half_d, h: ply) at {x: s*(end_x - 40), y: 0, z: rail_b}
+    seat  = cut hole(d: 28.1, depth: 8) on board.top at {x: s*sx, y: 0}
+    bore  = cut hole(d: 20) on board.top at {x: s*sx, y: 0} through
+    rod_hole = cut hole(d: 12.1) on board.top at {x: s*sx, y: s*ry} through
+    screws = cut hole(d: 5.2, csk: 10.4) on board.bottom at [for x in [290, 345], y in [-100, 100]: {x: s*x, y: y}] through
+    end_pilots  = cut hole(d: 3, depth: 34) on board.side(s*[1, 0, 0]) at [for y in [-85, 0, 85]: {y: y, z: rail_b + ply/2}]
+    back_pilots = cut hole(d: 2.5, depth: 25) on board.side(+y) at [for x in [300, 325]: {x: s*x, z: rail_b + ply/2}]
+  }
+  part cheek[i] material plywood grain: y {
+    board = box(ply, 2*half_d, h: zr - base_b) at {x: s*(end_x + ply/2), y: 0, z: base_b}
+    screws = cut hole(d: 5.2, csk: 10.4) on board.side(s*[1, 0, 0]) at [for y in [-85, 0, 85], z in [rail_b + ply/2, base_b + ply/2]: {y: y, z: z}] through
+  }
+  part top_bearing[i] reference { outer = std.ball_bearing("6001") at {x: s*sx, y: 0, z: zr - 8} }
+  part foot_bearing[i] reference { base = std.flange_bearing_kfl("KFL001") at {x: s*sx, y: 0, z: base_t} }
+  part rod[i] reference material aisi1045 { bar = cylinder(d: 12, h: zr - base_t + 12) at {x: s*sx, y: s*ry, z: base_t - 12} }
+}
+part base material plywood grain: x {
+  board = box(2*end_x, 2*half_d, h: ply) at {x: 0, y: 0, z: base_b}
+  rod_holes = cut hole(d: 12.1, depth: 12) on board.top at [{x: -sx, y: -ry}, {x: sx, y: ry}]
+  screw_holes = cut hole(d: 16) on board.top at [{x: -sx, y: 0}, {x: sx, y: 0}] through
+  bearing_bolts = cut hole(d: 6.6) on board.bottom at [for s in [-1, 1], a in [-24, 24]: {x: s*sx + a, y: 0}] through
+  idler_slot = cut slot(26, 5.4) on board.top at {x: sx - 70, y: -14} spin 90 through
+  end_l = cut hole(d: 3, depth: 34) on board.side(-x) at [for y in [-85, 0, 85]: {y: y, z: base_b + ply/2}]
+  end_r = cut hole(d: 3, depth: 34) on board.side(+x) at [for y in [-85, 0, 85]: {y: y, z: base_b + ply/2}]
+  back_pilots = cut hole(d: 2.5, depth: 25) on board.side(+y) at [for x in [-300, -100, 100, 300]: {x: x, z: base_b + ply/2}]
+}
+part back material plywood grain: x {
+  board  = box(2*(end_x + ply), 12, h: zr - base_b) at {x: 0, y: half_d + 6, z: base_b}
+  cables = cut slot(120, 45) on board.side(+y) at {x: 0, z: base_t + 45} through
+  screws = cut hole(d: 4.3, csk: 8.4) on board.side(+y) at [for x in [-300, -100, 100, 300]: {x: x, z: base_b + ply/2}] through
+  screws_up = cut hole(d: 4.3, csk: 8.4) on board.side(+y) at [for x in [-325, -300, 300, 325]: {x: x, z: rail_b + ply/2}] through
+}
+
+// ---- screws, pulleys, belt ----
+let pin_z = zr + 6
+part screw_l reference {
+  body = std.lead_screw("Tr12x3", l: zr - 1 - (base_t - 4)) at {x: -sx, y: 0, z: base_t - 4}
+}
+part screw_r reference {
+  body = std.lead_screw("Tr12x3", l: zr + 11 - (base_t - 4)) at {x: sx, y: 0, z: base_t - 4}
+  pin_hole = cut hole(d: 4, depth: 20) at {x: sx - 10, y: 0, z: pin_z} along +x
+}
+part pin reference { body = std.dowel_pin("4", l: 24) at {x: sx - 12, y: 0, z: pin_z} along +x }
+part pulley_l reference { hub = std.gt2_pulley("60T-6-B5") at {x: -sx, y: 0, z: pul_b}
+  bore = cut cylinder(d: 12, h: 18) at {x: -sx, y: 0, z: pul_b} }
+part pulley_r reference { hub = std.gt2_pulley("60T-6-B5") at {x: sx, y: 0, z: pul_b}
+  bore = cut cylinder(d: 12, h: 18) at {x: sx, y: 0, z: pul_b} }
+let belt_z = pul_b + 10.5
+let ix = sx - 70                                 // idler: presses the front run 16 mm in
+let iy = -R + 16 - 0.7 - 6.11
+part idler reference { body = std.gt2_idler("20T-6-smooth") at {x: ix, y: iy, z: belt_z + 3 - 4.5} }
+part idler_post material PETG { tube = tube(od: 12, id: 5.4, h: belt_z - 1.5 - base_t) at {x: ix, y: iy, z: base_t} }
+
+// ---- crank, its socket in the table, the lock cap ----
+let deck = 3                                     // the bezel's rim above the table
+let hub_b = zr + 2.5
+let aside = [130, -130]
+let cx = if show_lock > 0.5 then sx + aside[1] - 300 else sx
+let kx = if show_lock > 0.5 then sx else sx + aside[1]
+let ky = if show_lock > 0.5 then 0 else aside[2]
+let kz = if show_lock > 0.5 then 0 else 0 - hub_b
+part bezel material PETG print: flipped {
+  rim    = cylinder(d: 78, h: deck) at {x: sx, y: 0, z: 0}
+  sleeve = add cylinder(d: 54, h: table_t) at {x: sx, y: 0, z: zr}
+  socket = cut cylinder(d: 44, h: table_t + deck) at {x: sx, y: 0, z: zr + 2}
+  floor_hole = cut cylinder(d: 20, h: 4) at {x: sx, y: 0, z: zr - 1}
+  notches = cut box(5, 48.4, h: 14) at [for k in 0..5: {x: sx, y: 0, z: deck - 12, spin: 30*k}]
+  screws = cut hole(d: 3.3, csk: 6.4) on rim.top at [for k in [15, 135, 255]: {x: sx + 33*cos(k), y: 33*sin(k)}] through
+  soft   = chamfer rim.top.edges 1.2
+}
+part crank material PETG print: flipped {
+  hub  = cylinder(d: 38, h: deck + 14 - hub_b) at {x: sx, y: 0, z: hub_b}
+  arm  = add stroke([sx, 0], [sx, -crank_r], w: 28, h: 12, round: true) at {x: 0, y: 0, z: deck + 2}
+  bore = cut cylinder(d: 12.6, h: zr + 11.5 - hub_b) at {x: sx, y: 0, z: hub_b}
+  slot = cut box(25, 4.6, h: pin_z + 2.4 - hub_b) at {x: sx, y: 0, z: hub_b}
+  bolt = cut hole(d: 6.4) on hub.top at {x: sx, y: -crank_r} through
+  trap = cut hex(af: 10.3, h: 6.5) at {x: sx, y: -crank_r, z: deck + 2}
+  soft = chamfer hub.bottom.edges 1
+}
+part knob material PETG {
+  body = revolve(polygon([0, 0], [10, 0], spline([13, 14], [12, 30], [14, 40]), [11, 46], [0, 46])) at {x: sx, y: -crank_r, z: deck + 14.5}
+  bore = cut cylinder(d: 6.5, h: 50) at {x: sx, y: -crank_r, z: deck + 14}
+  head = cut cylinder(d: 11, h: 12) at {x: sx, y: -crank_r, z: deck + 14.5 + 36}
+}
+part lock_cap material PETG {
+  body = cylinder(d: 43.4, h: deck - hub_b) at {x: kx, y: ky, z: hub_b + kz}
+  teeth = add box(4.5, 47.6, h: 11) at [{x: kx, y: ky, z: deck - 11 + kz}, {x: kx, y: ky, z: deck - 11 + kz, spin: 90}]
+  grip = cut cylinder(d: 37, h: 13) at {x: kx, y: ky, z: deck - 12 + kz}
+  bar  = add box(6, 38, h: 12) at {x: kx, y: ky, z: deck - 12 + kz}
+  bore = cut cylinder(d: 12.6, h: zr + 11.5 - hub_b) at {x: kx, y: ky, z: hub_b + kz}
+  slot = cut box(25, 4.6, h: pin_z + 2.4 - hub_b) at {x: kx, y: ky, z: hub_b + kz}
+}
+
+assembly {
+  screw_r hinge -z at {x: sx, y: 0} range [-360*travel/lead, 0] "crank: clockwise lifts, 3 mm a turn"
+  pin with screw_r
+  pulley_r with screw_r
+  crank with screw_r
+  knob with crank
+  pulley_l belt pulley_r
+  screw_l with pulley_l
+  carrier slide +z range [-travel, 0] follows screw_r ratio lead/360
+  platform with carrier
+  machine with carrier
+  for i in 1..2 { joist[i] with carrier; nut[i] with carrier; guide[i] with carrier; bush_up[i] with carrier; bush_low[i] with carrier; ring[i] with carrier }
+}
+
+hardware 5x40 wood screw x8 at platform.screws "platform to joists"
+hardware 5x40 wood screw x6 at carrier.joist_screws "carrier to joists"
+hardware 4.8x25 tapping screw x12 at nut[1].flange.mounts, nut[2].flange.mounts "nuts up into the carrier"
+hardware 4x16 wood screw x8 at guide[1].screws, guide[2].screws
+hardware 5x35 wood screw x8 at rail[1].screws, rail[2].screws "rails up into the table top"
+hardware 5x50 wood screw x12 at cheek[1].screws, cheek[2].screws
+hardware 4x35 wood screw x8 at back.screws, back.screws_up
+hardware 3x16 wood screw x3 at bezel.screws
+hardware M6x35 hex bolt x4 at base.bearing_bolts nut: lock washer: head "flange bearings"
+hardware M5x65 hex bolt x1 at idler.body.hole "idler, up through the slot; lock nut and large washer"
+hardware M6x55 socket x1 at knob.bore nut: crank.trap "lock nut; knob stays free to spin"
+hardware "GT2 belt, closed loop, 1400 mm, 6 mm wide" x1
+
+// ---- what it has to do ----
+check bottom(carrier, pose: "screw_r=0") - bottom(carrier, pose: "screw_r=min") >= travel - 0.1
+check lead / (3.1416 * 10.5) <= 0.10 / cos(15)      // thread holds by itself, greased steel on bronze
+check gap(nut[1], pulley_l, pose: "screw_r=min") >= 1
+check min_wall(guide[1], bezel, crank, lock_cap, knob) >= 1.6
+check single_solid(platform, carrier, base, guide[1], bezel, crank, knob, lock_cap)
+
+let mass_up = machine_kg + 4                        // with the carriage
+fixed carrier.nut_pilots
+load (mass_up * 9.81) N on carrier.board.top within x -215..215
+loadcase lean { load 300 N on carrier.board.top within x -215..215 }   // someone leans on the machine
+check safety_factor(carrier) >= 3
+check deflection(carrier) <= 3 mm
+fixed base.board.side(-x), base.board.side(+x)
+load ((mass_up * 9.81 + 300) / 2) N at base.screw_holes[1] toward -z
+load ((mass_up * 9.81 + 300) / 2) N at base.screw_holes[2] toward -z
+check safety_factor(base) >= 3
+fixed crank.slot
+load 40 N on crank.arm.top at {x: sx, y: -crank_r} toward +x
+check safety_factor(crank) >= 3

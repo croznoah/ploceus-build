@@ -1,0 +1,110 @@
+sewing_lift: Crank lift that raises an 11 kg sewing machine 180 mm through a table top
+built in 2381 ms, 40 parts, 5 errors, 8 warnings; 1 of 9 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0318 rail1.end_pilots, E0318 cheek1.screws, E0302 bezel.notches, E0302 lock_cap.teeth, E0640 load, W0769 carrier and 7 more (each with its fix under `problems` at the end)
+part table (reference, Beech): 1200 x 600 x 25 mm (x -600..600, y -260..340, z -25..0), 15,613,452 mm³, 15 faces, 2 holes or loops through
+  (3 features built; --detail table lists them)
+part machine (reference): 419 x 178 x 283 mm (x -205..214, y -89..89, z 0..283), 10,465,030 mm³, 27 faces
+  (5 features built; --detail machine lists them)
+part platform (plywood, cut): 440 x 200 x 18 mm (x -220..220, y -100..100, z -18..0), 1,579,796 mm³, 26 faces, 8 holes or loops through
+  (2 features built; --detail platform lists them)
+part joist1 (plywood, cut): 430 x 18 x 30 mm (x -215..215, y -75..-57, z -48..-18), 231,012 mm³, 20 faces
+  (3 features built; --detail joist1 lists them)
+part joist2 (plywood, cut): the same as `joist1`, at x -215..215, y 57..75, z -48..-18
+part carrier (plywood, cut): 704 x 156 x 18 mm (x -352..352, y -78..78, z -66..-48), 1,924,636 mm³, 62 faces, 10 holes or loops through
+  (6 more features built; --detail carrier lists them)
+part nut1 (reference): 48 x 48 x 28 mm (x -343.5..-295.5, y -24..24, z -78..-50), 26,364.2 mm³, 12 faces, 7 holes or loops through
+  (5 features built; --detail nut1 lists them)
+part guide1 (PETG, printed): 42 x 42 x 72 mm (x -340.5..-298.5, y -73..-31, z -116..-44), 26,828.3 mm³, 27 faces, 5 holes or loops through
+  (6 features built; --detail guide1 lists them)
+part bush_up1 (reference): 21 x 21 x 30 mm (x -330..-309, y -62.5..-41.5, z -77..-47), 6,728 mm³, 8 faces, 1 hole or loop through
+  (2 features built; --detail bush_up1 lists them)
+part bush_low1 (reference): the same as `bush_up1`, at x -330..-309, y -62.5..-41.5, z -107..-77
+part ring1 (reference): 22.488 x 22.5 x 1 mm (x -330.75..-308.262, y -63.25..-40.75, z -108.2..-107.2), 128.7 mm³, 14 faces, 2 holes or loops through
+  (4 features built; --detail ring1 lists them)
+part nut2 (reference): the same as `nut1`, at x 295.5..343.5, y -24..24, z -78..-50
+part guide2 (PETG, printed): the same as `guide1`, at x 298.5..340.5, y 31..73, z -116..-44
+part bush_up2 (reference): the same as `bush_up1`, at x 309..330, y 41.5..62.5, z -77..-47
+part bush_low2 (reference): the same as `bush_up1`, at x 309..330, y 41.5..62.5, z -107..-77
+part ring2 (reference): the same as `ring1`, at x 308.25..330.74, y 40.75..63.25, z -108.2..-107.2
+part rail1 (plywood, cut): 80 x 240 x 18 mm (x -359.5..-279.5, y -120..120, z -43..-25), 333,358 mm³, 22 faces, 6 holes or loops through
+  end_pilots   hole d3                                           FAILED (see problems)
+  (6 more features built; --detail rail1 lists them)
+part cheek1 (plywood, cut): 18 x 240 x 290 mm (x -377.5..-359.5, y -120..120, z -315..-25), 1,252,800 mm³, 6 faces
+  screws  hole d5.2 csk d10.4    FAILED (see problems)
+  (1 more feature built; --detail cheek1 lists them)
+part top_bearing1 (reference): 28 x 28 x 8 mm (x -333.5..-305.5, y -14..14, z -33..-25), 3,796 mm³, 12 faces, 1 hole or loop through
+  (3 features built; --detail top_bearing1 lists them)
+part foot_bearing1 (reference): 63 x 38 x 16 mm (x -351..-288, y -19..19, z -297..-281), 10,409.3 mm³, 17 faces, 3 holes or loops through
+  (6 features built; --detail foot_bearing1 lists them)
+part rod1 (reference, aisi1045): 12 x 12 x 284 mm (x -325.5..-313.5, y -58..-46, z -309..-25), 32,119.6 mm³, 3 faces
+  bar  cylinder d12 h284 at …     +32,119.6 mm³  [x -325.5..-313.5, y -58..-46, z -309..-25]
+part rail2 (plywood, cut): 80 x 240 x 18 mm (x 279.5..359.5, y -120..120, z -43..-25), 333,358 mm³, 22 faces, 6 holes or loops through
+  end_pilots   hole d3                                           FAILED (see problems)
+  (6 more features built; --detail rail2 lists them)
+part cheek2 (plywood, cut): 18 x 240 x 290 mm (x 359.5..377.5, y -120..120, z -315..-25), 1,252,800 mm³, 6 faces
+  screws  hole d5.2 csk d10.4    FAILED (see problems)
+  (1 more feature built; --detail cheek2 lists them)
+part top_bearing2 (reference): the same as `top_bearing1`, at x 305.5..333.5, y -14..14, z -33..-25
+part foot_bearing2 (reference): the same as `foot_bearing1`, at x 288..351, y -19..19, z -297..-281
+part rod2 (reference, aisi1045): the same as `rod1`, at x 313.5..325.5, y 46..58, z -309..-25
+part base (plywood, cut): 719 x 240 x 18 mm (x -359.5..359.5, y -120..120, z -315..-297), 3,089,389 mm³, 40 faces, 11 holes or loops through
+  (8 more features built; --detail base lists them)
+part back (plywood, cut): 755 x 12 x 290 mm (x -377.5..377.5, y 120..132, z -315..-25), 2,566,121 mm³, 26 faces, 9 holes or loops through
+  (4 features built; --detail back lists them)
+part screw_l (reference): 12 x 12 x 275 mm (x -325.5..-313.5, y -6..6, z -301..-26), 31,051.1 mm³, 5 faces
+  (2 features built; --detail screw_l lists them)
+part screw_r (reference): 12 x 12 x 287 mm (x 313.5..325.5, y -6..6, z -301..-14), 32,259.6 mm³, 6 faces, 1 hole or loop through
+  (3 features built; --detail screw_r lists them)
+part pin (reference): 24 x 4 x 4 mm (x 307.5..331.5, y -2..2, z -21..-17), 297.1 mm³, 5 faces
+  (2 features built; --detail pin lists them)
+part pulley_l (reference): 42 x 42 x 18 mm (x -340.5..-298.5, y -21..21, z -281..-263), 13,986.7 mm³, 11 faces, 2 holes or loops through
+  (7 features built; --detail pulley_l lists them)
+part pulley_r (reference): the same as `pulley_l`, at x 298.5..340.5, y -21..21, z -281..-263
+part idler (reference): 18 x 18 x 9 mm (x 240.5..258.5, y -18.91..-0.91, z -272..-263), 1,153.2 mm³, 12 faces, 1 hole or loop through
+  (4 more features built; --detail idler lists them)
+part idler_post (PETG): 12 x 12 x 25 mm (x 243.5..255.5, y -15.91..-3.91, z -297..-272), 2,254.9 mm³, 4 faces, stays on `idler`, `base` as modelled, 1 hole or loop through
+  tube  tube d12/5.4 at …      +2,254.9 mm³  [x 243.5..255.5, y -15.91..-3.91, z -297..-272]
+part belt (reference): 679.6 x 40.614 x 6 mm (x -339.8..339.8, y -20.314..20.3, z -270.5..-264.5), 11,780.8 mm³, 26 faces
+  loop  stroke 7 points w1.4 h6 at …     +11,780.8 mm³  [x -339.8..339.8, y -20.31..20.3, z -270.5..-264.5]
+part bezel (PETG, printed): 78 x 78 x 28 mm (x 280.5..358.5, y -39..39, z -25..3), 30,994.7 mm³, 22 faces, 4 holes or loops through
+  notches     box 5x48.4x14                                     FAILED (see problems)
+  (6 more features built; --detail bezel lists them)
+part crank (PETG, printed): 38 x 88 x 39.5 mm (x 300.5..338.5, y -69..19, z -22.5..17), 58,892 mm³, 35 faces, 1 hole or loop through
+  (7 features built; --detail crank lists them)
+part knob (PETG): 28.165 x 28.165 x 46 mm (x 305.418..333.582, y -69.082..-40.918, z 17.5..63.5), 20,282.5 mm³, 6 faces, 1 hole or loop through
+  (3 more features built; --detail knob lists them)
+part lock_cap (PETG): 43.4 x 43.4 x 25.5 mm (x 427.8..471.2, y -151.7..-108.3, z 0..25.5), 26,006.5 mm³, 19 faces, keeps 10.2 ml of water standing after a rinse (12 mm deep), stays on `table` as modelled
+  teeth  box 4.5x47.6x11              FAILED (see problems)
+  (5 more features built; --detail lock_cap lists them)
+checks
+  skip  bottom(carrier, pose: "screw_r=0") - bottom(carrier, pose: "screw_r=min") >= travel - 0.1  (`bottom(carrier, pose: "screw_r=0")` in a pose is compared with a value on its own: `check bottom(carrier, pose: "screw_r=0") >= …`)  [C0208]
+  pass  lead / (3.1416 * 10.5) <= 0.1 / cos(15)  (lead / (3.1416 * 10.5) is 0.091)  [C0001]
+  pass  gap(nut1, pulley_l, pose: "screw_r=min") >= 1  (gap is 5 mm at the closest, near (-307, -16.5, -260.5), between `nut1.flange` and `pulley_l.body`, posed screw_r=-21600, pulley_l=-21600, carrier=-180 [tier: joints posed, closed loops solved])  [C0202]
+  pass  min_wall(guide1, bezel, crank, lock_cap, knob) >= 1.6  (min_wall(guide1, bezel, crank, lock_cap, knob) is 2 mm in `bezel` (thinnest of 5 parts; `guide1` 2.44 mm, `crank` 5.5 mm, `lock_cap` 3.2 mm, `knob` 6.75 mm), between `sleeve.bottom` and `socket.floor` near (340.1, -5.6, -24))  [C0201]
+  pass  single_solid(platform, carrier, base, guide1, bezel, crank, knob, lock_cap)  [C0101]
+  FAIL  safety_factor(carrier) >= 3  (safety_factor(carrier) is 2.19 (its plies sliding over each other: 1.02 MPa, and Birch plywood holds 2.22 MPa that way; peak 9.19 MPa at (-0.1, -68.6, -63.4), where `joist_screws.countersink[3]` meets `joist_screws.bore[3]`) in case lean [FEA: 37,593 quadratic tets, 1048 ms; fine FEA: the quick one could not answer]; fix: the stress peaks at the edge of `joist_screws`: move it to
+  pass  deflection(carrier) <= 3 mm  (deflection(carrier) is 0.619 mm at (-0.1, 78, -59.4) in case lean [FEA: 37,593 quadratic tets, 1048 ms; fine FEA: the quick one could not answer])  [C0301]
+  pass  safety_factor(base) >= 3  (safety_factor(base) is 9.72 (its plies sliding over each other: 0.228 MPa, and Birch plywood holds 2.22 MPa that way; peak 2.49 MPa at (-340.2, 0, -315), where `bearing_bolts.bore[1]` meets `board.bottom`) in case main [FEA: 40,559 quadratic tets, 1856 ms; fine … [more: --detail all]
+  skip  safety_factor(crank) >= 3  (the line `load 40 N crank.arm.top …` of case main could not be read, so nothing is solved without it: see `problems`)  [C0303]
+note[N0311] mechanism: driven by `screw_r` from -21600° to 0°; `pulley_l` is belted to it at 1 times its motion (the same way round); `carrier` follows it at 0.008 times its motion (the same way round)
+note[N0300] motion: `screw_r` hinge about -z through (319.5, 0, 0), -21600..0° (with `pulley_l` following at 1x, `carrier` following at 0.00833x): moves freely, hits nothing; checked over 60 turns of `screw_r`
+note[N0305] stability: `cheek1` with `table` on it falls over as it stands (its centre of mass is past the edge of its footprint near x -360, y 0). A bump or a … [more: --detail N0305]
+note[N0305] stability: `cheek2` with `table` on it falls over as it stands (its centre of mass is past the edge of its footprint near x 360, y 0). A bump or a … [more: --detail N0305]
+note[N0305] stability: `back` with `table` on it falls over as it stands (its centre of mass is past the edge of its footprint near x 0, y 120). A bump or a … [more: --detail N0305]
+note[N0200] screws: 5x40 wood through `platform.screws` x8 first bite into `joist1`, `joist2`, `joist1`, `joist2`, `joist1`, `joist2`, `joist1`, `joist2` 18 mm … [more: --detail N0200]
+note[N0200] screws: 5x40 wood through `carrier.joist_screws` x6 first bite into `joist1`, `joist2`, `joist1`, `joist2`, `joist1`, `joist2` 18 mm below the hole's face
+note[N0200] screws: 4x16 wood through `guide1.screws` x4 first bite into `carrier` 4 mm below the hole's face; `rail1` sits over 4 of 4 (0.95 mm out), so drive them before it goes on
+note[N0200] screws: 4x16 wood through `guide2.screws` x4 first bite into `carrier` 4 mm below the hole's face; `rail2` sits over 4 of 4 (0.95 mm out), so drive them before it goes on
+note[N0200] screws: 5x35 wood through `rail1.screws` x4 first bite into `table` 18 mm below the hole's face
+note[N0200] screws: 5x35 wood through `rail2.screws` x4 first bite into `table` 18 mm below the hole's face
+note[N0200] screws: 4x35 wood through `back.screws` x4 first bite into `base` 12 mm below the hole's face
+note[N0200] screws: 4x35 wood through `back.screws_up` x4 first bite into `rail1`, `rail2` 12 mm below the hole's face
+note[N0200] screws: 3x16 wood through `bezel.screws` x3 first bite into `table` 3 mm below the hole's face; `crank` sits over 1 of 3 (1.95 mm out), so drive them before it goes on
+note[N0112] outline: `back` front fills 98% of its hull, 2.63 wide per tall, no notches, 1 hole; right fills 100% of its hull, 0.04 wide per tall, no notches, … [more: --detail N0112]
+note[N0112] outline: `base` front fills 100% of its hull, 46.00 wide per tall, no notches, 0 holes; right fills 100% of its hull, 13.14 wide per tall, no … [more: --detail N0112]
+note[N0112] outline: `carrier` front fills 100% of its hull, 46.00 wide per tall, no notches, 0 holes; right fills 100% of its hull, 8.36 wide per tall, no … [more: --detail N0112]
+note[N0102] stands on the table (z -315) on: `cheek1.board` within x -377.5..-359.5, y -120..120; `cheek2.board` within x 359.5..377.5, y -120..120; … [more: --detail N0102]
+note[N0201] hardware: 8x 5x40 wood screw at `platform.screws`: 22 mm into `joist1`, `joist2`
+note[N0201] hardware: 6x 5x40 wood screw at `carrier.joist_screws`: 22 mm into `joist1`, `joist2`
+note[N0201] hardware: 12x 4.8x25 tapping screw at `nut1.mounts`, `nut2.mounts`

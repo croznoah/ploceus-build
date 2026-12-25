@@ -1,0 +1,11 @@
+built in 2 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0101 (each with its fix under `problems` at the end)
+
+problems
+error[E0101] `part post[…]` is for a part made in a `for`
+  --> design.weave:93:12
+   |  part post[2*(i - 1) + j] material douglasfir made: cut grain: z {
+   |           ^
+   = fix: inside `for i in 1..6 { … }` write `part post[i]`; a part of its own is `part post1`, and is `post1` wherever it is named
+end: 1 error, 0 warnings; first error[E0101] `part post[…]` is for a part made in a `for`; fix: inside `for i in 1..6 { … }` write `part post[i]`; a part of its own is `part post1`, and is `post1` wherever it is named; all of them, with fixes, under `problems` above

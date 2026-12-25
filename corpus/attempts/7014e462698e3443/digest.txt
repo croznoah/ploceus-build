@@ -1,0 +1,40 @@
+built in 4 ms, 0 parts, 4 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0108, E0101 { (each with its fix under `problems` at the end)
+
+problems
+error[E0108] `print: if` is not a side
+  --> design.weave:92:42
+   |  part front_leg[i] material PETG print: if sx > 0 then +x else -x {
+   |                                         ^^
+   = fix: `print: -y` (the -y side on the bed): one of +x, -x, +y, -y, +z, -z, `flipped` (upside down), a flat face of the part (`print: body.side(+x)`), or `auto` (picked for support, strength and bed contact)
+error[E0101] expected `{` to start the part's features, found `>`
+  --> design.weave:92:48
+   |  part front_leg[i] material PETG print: if sx > 0 then +x else -x {
+   |                                               ^
+error[E0108] `print: if` is not a side
+  --> design.weave:100:57
+   |  part rear_leg[i] material PETG color "#e07a3f" print: if sx > 0 then +x else -x {
+   |                                                        ^^
+   = fix: `print: -y` (the -y side on the bed): one of +x, -x, +y, -y, +z, -z, `flipped` (upside down), a flat face of the part (`print: body.side(+x)`), or `auto` (picked for support, strength and bed contact)
+error[E0101] expected `{` to start the part's features, found `>`
+SKILL.md:157:- Every build gives a `snap hooks:` note per hook: where its root and holding face are (per copy), which way it bends, its strain at the root against what its material takes once and over and over
+SKILL.md:196:- Printed on another side: when it works better on its side or upside down, keep it modelled the way it is used and say which side lies on the bed on every part printed together: `part body materi
+SKILL.md:59:| W0750–W0754 | lying the way it prints (with a `printer` block or `print:` on any part; N0610 names parts judged as modelled): an island in mid-air, faces past 50 degrees or ledges more than four li
+SKILL.md:61:| W0757, W0758 | `print: auto` picked another side than the part is modelled on: a fit hole sized lying one way prints the other way, or a teardrop hole pointed +z no longer has its point on top | wr
+SKILL.md:111:part wheel material PETG print: -y {
+SKILL.md:115:part pawl material PETG print: -y {
+SKILL.md:99:`printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }`, once per design (constants only). Walls under two nozzle lines warn (W0530), lettering thinner than that (W0600)
+SKILL.md:101:How each part prints is a `print:` note: the side on the bed (as modelled, `part box print: -y {`, or `part frame print: tie.bottom {` for a flat face at any slant, `flipped` for upside down, or `pr
+SKILL.md:129:Every build solves them: a `structural:` note per loaded, held part and case gives deflection, peak stress and safety factor, which model answered (a beam, plate or pressure vessel found from the sh
+SKILL.md:37:part tortoise material PLA print: -z {
+SKILL.md:3:description: Assemblies in Ploceus - parts that move (`assembly { lid hinge -x at {y: 20, z: 33} range [0, 110] }`, drawers that slide), checked for collision
+SKILL.md:155:- Place it `on` a face, and say which way the hook points with `toward` (along that face): `add snap_hook(w: 8, overlap: 0.8) on plate.bottom at {x: 0, y: 1
+SKILL.md:175:  window = cut box(9, wall + 2, h: 3) at {x: 0, y: d / 2 - wall / 2, z: h - 16} mirror y   // up past the sloped holding face
+SKILL.md:180:  hooks = add hook on plate.bottom at {x: 0, y: d / 2 - wall - c} toward +y mirror y
+SKILL.md:181:  lip   = add box(12, 3, h: 2) at {x: 0, y: d / 2 + 1.5, z: h} mirror y   // to pull on
+SKILL.md:338:# Mirrored copies
+SKILL.md:340:`mirror x` adds the mirror image of a feature across the plane through the middle of the part's first shape, square to x (`mirror y`, `mirror z`, or `mirror
+SKILL.md:343:rib = add polygon([[0, 0], [30, 0], [0, 20]], h: 3) on base.top at {x: 20, y: 10} mirror x
+SKILL.md:167:Accepted but skipped with an E09xx warning: a fillet along some loft and sweep outlines (E0904: sharp outline corners where the sides are curved, a `ruled` lo
+SKILL.md:83:Constraints: `horizontal(a, b)`, `vertical(a, b)`, `length(a, b, 40)`, `dx(a, b, 25)` / `dy(a, b, 25)` (b is that far from a along x / y), `angle(a, b, 30)`,

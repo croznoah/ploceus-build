@@ -1,0 +1,79 @@
+design ladder_bucket_hook "Hook for a 30 mm ladder rung that holds a 5 kg paint bucket on the wall side, clear of the ladder"
+
+// y+ = away from the climber (wall side), z up, x along the rung. Middle of the upper rung at 0, 0, 0.
+param rung_d     = 30 in 25..35       // ladder rung
+param rung_pitch = 280 in 260..305    // rung to rung, along the ladder
+param lean       = 15 in 10..20       // ladder from upright, degrees
+param bucket_d   = 220 in 160..240    // widest bucket
+param swing_gap  = 10 in 5..20        // bucket to leg
+param wide       = 36 in 24..40       // bracket along the rung
+param leg_t      = 27 in 20..30
+
+let ri    = rung_d/2 + 0.5
+let ro    = ri + 13
+let y1    = ri + leg_t                      // leg front, what the bucket meets
+let hy    = y1 + swing_gap + bucket_d/2     // handle line
+let sr    = 13                              // seat radius: takes a grip up to 25 mm
+let top_z = ro
+let lap_t = -80
+let lap_b = -132
+let bolt_z = [-93, -119]
+// point on the wall-side face of the rungs, s down the ladder, o off it
+let fy(s, o) = -s*sin(lean) + (rung_d/2 + o)*cos(lean)
+let fz(s, o) = -s*cos(lean) - (rung_d/2 + o)*sin(lean)
+let ry = -rung_pitch*sin(lean)
+let rz = -rung_pitch*cos(lean)
+
+part hook material PETG print: -x color "#e2712b" {
+  body = polygon([-ro, -20, r: 4], [-ro, top_z, r: 26], [hy - sr, top_z, r: 5], [hy - sr, 0, r: 10], [hy + sr, 0, r: 10], [hy + sr, top_z + 8, r: 5], [hy + sr + 12, top_z + 8, r: 6], [hy + sr + 12, -16, r: 14], [hy - sr, -18, r: 20], [y1, -50, r: 24], [y1, lap_b], [ri, lap_b], [ri, 0], [-ri, 0], [-ri, -20, r: 3], h: wide) at {x: -wide/2, y: 0, z: 0} along +x
+  rung = cut cylinder(d: 2*ri, h: wide + 2) at {x: -wide/2 - 1, y: 0, z: 0} along +x
+  lap  = cut box(x: wide, y: leg_t + 20, z: 80) at {x: wide/2 - 0.1, y: ri + leg_t/2, z: lap_t - 80}
+  bolts = cut hole(M6 clearance) at [for z in bolt_z: {x: -wide/2, y: ri + leg_t/2, z: z}] along +x through
+  soft = chamfer edges([body.top, body.bottom], body) 1.2
+}
+
+part leg material PETG print: +x color "#3a4650" {
+  body = polygon([ri, lap_t - 0.3], [y1, lap_t - 0.3], [y1, -205, r: 40], [fy(325, 22), fz(325, 22), r: 6], [fy(325, 0), fz(325, 0), r: 6], [fy(242, 0), fz(242, 0), r: 12], [ri, -165, r: 40], h: wide) at {x: -wide/2, y: 0, z: 0} along +x
+  lap  = cut box(x: wide, y: leg_t + 20, z: 80) at {x: -wide/2 + 0.1, y: ri + leg_t/2, z: lap_b - 0.3}
+  bolts = cut hole(M6 clearance) at [for z in bolt_z: {x: -wide/2, y: ri + leg_t/2, z: z}] along +x through
+  soft = chamfer edges([body.top, body.bottom], body) 1.2
+}
+
+part ladder reference {
+  upper = cylinder(d: rung_d, h: 360) at {x: -180, y: 0, z: 0} along +x
+  lower = add cylinder(d: rung_d, h: 360) at {x: -180, y: ry, z: rz} along +x
+  stiles = add box(25, 60, h: 520) at [{x: -190, y: -400*sin(lean), z: -400*cos(lean)}, {x: 190, y: -400*sin(lean), z: -400*cos(lean)}] along [0, sin(lean), cos(lean)]
+}
+
+part bucket reference {
+  pail = cylinder(d: bucket_d, h: 200) at {x: 0, y: hy, z: -315}
+  bail = add sweep(circle(d: 5), along: path([-bucket_d/2 + 2, hy, -125], [-bucket_d/2 + 2, hy, -60], [-50, hy, 2.6], [50, hy, 2.6], [bucket_d/2 - 2, hy, -60], [bucket_d/2 - 2, hy, -125], r: 20))
+}
+
+printer { infill: 80, walls: 6 }
+
+hardware M6x50 hex bolt x2 at hook.bolts nut: lock washer: both
+
+// 5 kg is 49 N; doubled for knocks and for setting it down hard.
+// Hook: held at its bolts alone, a harder case than the real one (the rung helps).
+// Leg: held at its bolts, the lower rung pushing back on the foot.
+let seat_n = 100
+let foot_n = 1.15 * seat_n * hy / rung_pitch
+fixed hook.bolts
+load seat_n N on hook.body.side(4) toward -z
+fixed leg.bolts
+load foot_n N on leg.body.side(5) toward +y
+// The rung pulling on the lip that stops the hook sliding off toward the wall side
+loadcase lip { load foot_n N on hook.body.side(14) toward -y }
+
+check single_solid(hook)
+check single_solid(leg)
+check min_wall(hook) >= 6
+check safety_factor(hook) >= 3
+check deflection(hook) <= 3 mm
+check safety_factor(leg) >= 3
+check deflection(leg) <= 3 mm
+check gap(bucket, ladder) >= 25
+check gap(bucket, leg) >= 5
+check fits_bed(hook, bed: size(220, 220, 250))
+check fits_bed(leg, bed: size(220, 220, 250))

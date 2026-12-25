@@ -1,0 +1,143 @@
+design bit_u_joint "Universal joint for 6.35 mm hex bits, 30 degree corner, 8 N*m, 17-4 PH stainless"
+
+param torque_nm = 8 in 1..12 @user
+param bend      = 30 in 0..32 @user    // working angle, degrees
+param bend_max  = 35 in 30..38         // where an ear tip meets the other yoke's floor
+param od        = 17 in 16..20         // both yokes, turned from this bar
+param block_w   = 9 in 8..10
+param main_d    = 6                    // long pin, turns in the shank yoke
+param cross_d   = 3.5                  // short pin, pressed into the socket yoke
+param shank_af  = 6.35
+param shank_l   = 28 in 25..60
+param sock_af   = 6.42                 // broached hex: 0.07 over the bit
+param sock_l    = 10 in 8..15
+param nose_d    = 12.5 in 11..16
+
+let slot_w = block_w + 0.1             // between the ears
+let ear_w  = block_w - 0.2             // across the ears' flats
+let clear  = 0.35
+// how far below the pins the other yoke's ear tip swings at bend_max
+let reach  = ear_w/2 * cos(bend_max) + od/2 * sin(bend_max) + clear
+let hub_a  = 4                         // solid disc under the shank yoke's fork
+let web    = 2.2                       // between fork floor and magnet pocket
+let mag_h  = 2.2
+let sock_z = reach + web + mag_h       // where the bit seats
+let top_z  = sock_z + sock_l
+let tail_z = -reach - hub_a - shank_l
+
+// Worst pin force over a turn: the cross carries T/cos(bend), and it leans by T*tan(bend)
+let span   = (slot_w + od) / 2         // middle of one ear to middle of the other
+let side_f = torque_nm * 1000 / cos(bend) / span
+let lean_f = torque_nm * 1000 * tan(bend) / span
+
+part shank_yoke material stainless174 made: machined {
+  ears  = cylinder(d: od, h: reach + ear_w/2 + 1) at {x: 0, y: 0, z: -reach - 1}
+  round = intersect slot(60, ear_w, h: od + 4) at {x: -od/2 - 2, y: 0, z: -30 + ear_w/2} along +x spin 90
+  gap   = cut box(x: slot_w, y: od + 4, z: 30) at {x: 0, y: 0, z: -reach}
+  ease  = chamfer edges(gap, round) 0.5      // lets the forks pass when bent both ways at once
+  hub   = add cylinder(d: od, h: hub_a) at {x: 0, y: 0, z: -reach - hub_a}
+  shank = add hex(af: shank_af, h: shank_l) on hub.bottom
+  // ball groove for a quick-release chuck, 9.5 mm from the end
+  groove = cut revolve(polygon([2.4, -1.2], [2.4, 1.2], [5, 2.7], [5, -2.7])) at {x: 0, y: 0, z: tail_z + 9.5}
+  bore  = cut hole(d: main_d + 0.02, depth: od + 4) at {x: -od/2 - 2, y: 0, z: 0} along +x
+  root  = fillet edges(hub.top, gap), edges(hub.top, round) 0.5
+  neck  = fillet edges(hub.bottom, shank) 0.8
+  rim   = chamfer edges(hub.bottom, hub.side) 1
+  tip   = chamfer shank.top.edges 0.6
+}
+
+part socket_yoke material stainless174 made: machined {
+  ears  = cylinder(d: od, h: reach + ear_w/2 + 1) at {x: 0, y: 0, z: -ear_w/2}
+  round = intersect slot(60, ear_w, h: od + 4) at {x: 0, y: -od/2 - 2, z: 30 - ear_w/2} along +y spin 90
+  gap   = cut box(x: od + 4, y: slot_w, z: 30) at {x: 0, y: 0, z: reach - 30}
+  ease  = chamfer edges(gap, round) 0.5      // lets the forks pass when bent both ways at once
+  hub   = add cylinder(d: od, h: 4) at {x: 0, y: 0, z: reach}
+  nose  = add cylinder(d: nose_d, h: top_z - reach - 4) on hub.top
+  pilot = cut hole(d: 6.5, depth: sock_l + mag_h) on nose.top   // chip room for the broach, then the magnet
+  socket = cut hex(af: sock_af, h: sock_l) at {x: 0, y: 0, z: sock_z}
+  mouth = cut cone(6.4, 8.4, h: 1) at {x: 0, y: 0, z: top_z - 1}
+  bore  = cut hole(d: cross_d, depth: od + 4) at {x: 0, y: -od/2 - 2, z: 0} along +y
+  root  = fillet edges(hub.bottom, gap), edges(hub.bottom, round) 0.5
+  step  = fillet edges(hub.top, nose) 0.8
+  rim   = chamfer edges(hub.top, hub.side) 0.6
+}
+
+part cross material stainless174 made: machined {
+  block = box(block_w, block_w, h: block_w) at {x: 0, y: 0, z: -block_w/2}
+  main  = cut hole(d: main_d + 0.02, depth: 20) at {x: -10, y: 0, z: 0} along +x
+  small = cut hole(d: cross_d + 0.05, depth: 20) at {x: 0, y: -10, z: 0} along +y
+  soft  = chamfer block.edges 0.4
+}
+
+part main_pin material stainless174 made: machined {
+  body = cylinder(d: main_d, h: od - 1) at {x: -od/2 + 0.5, y: 0, z: 0} along +x
+  eye  = cut hole(d: cross_d + 0.05, depth: 20) at {x: 0, y: -10, z: 0} along +y
+  ends = chamfer body.top.edges, body.bottom.edges 0.4
+}
+
+part cross_pin material stainless174 made: machined {
+  body = cylinder(d: cross_d, h: od - 1) at {x: 0, y: -od/2 + 0.5, z: 0} along +y
+  ends = chamfer body.top.edges, body.bottom.edges 0.3
+}
+
+part magnet reference { body = std.magnet("6x2") at {x: 0, y: 0, z: sock_z - mag_h} }
+part bit reference { body = hex(af: 6.35, h: 25) at {x: 0, y: 0, z: sock_z} }
+
+assembly {
+  cross       hinge +x at {x: 0, y: 0, z: 0} range [-bend_max, bend_max] "bends one way"
+  main_pin    with cross
+  socket_yoke hinge +y at {x: 0, y: 0, z: 0} on cross range [-bend_max, bend_max] "bends the other way"
+  cross_pin   with socket_yoke
+  magnet      with socket_yoke
+  bit         with socket_yoke
+}
+
+// Strength: `corner` is the worst of every angle in the turn, all at once, the shank gripped
+// 18 mm deep; `groove` sends the whole torque through the ball groove.
+fixed socket_yoke.socket
+fixed main_pin.body.side within x (-block_w/2)..(block_w/2)
+fixed cross_pin.body.side within y (-block_w/2)..(block_w/2)
+fixed cross.small.bore
+loadcase groove {
+  fixed shank_yoke.shank.side(1), shank_yoke.shank.side(-y), shank_yoke.shank.side(3), shank_yoke.shank.side(4), shank_yoke.shank.side(+y), shank_yoke.shank.side(6) within z (tail_z)..(tail_z + 7)
+  torque (torque_nm) N*m on shank_yoke.hub.side around +z
+}
+loadcase corner {
+  fixed shank_yoke.shank.side(1), shank_yoke.shank.side(-y), shank_yoke.shank.side(3), shank_yoke.shank.side(4), shank_yoke.shank.side(+y), shank_yoke.shank.side(6) within z (tail_z)..(tail_z + 18)
+  load (side_f) N on shank_yoke.bore.bore within x (slot_w/2)..(od/2) toward +y
+  load (side_f) N on shank_yoke.bore.bore within x (-od/2)..(-slot_w/2) toward -y
+  load (lean_f) N on shank_yoke.bore.bore within x (slot_w/2)..(od/2) toward +z
+  load (lean_f) N on shank_yoke.bore.bore within x (-od/2)..(-slot_w/2) toward -z
+  load (side_f) N on socket_yoke.bore.bore within y (slot_w/2)..(od/2) toward +x
+  load (side_f) N on socket_yoke.bore.bore within y (-od/2)..(-slot_w/2) toward -x
+  load (lean_f) N on socket_yoke.bore.bore within y (slot_w/2)..(od/2) toward +z
+  load (lean_f) N on socket_yoke.bore.bore within y (-od/2)..(-slot_w/2) toward -z
+  load (side_f) N on main_pin.body.side within x (slot_w/2)..(od/2) toward +y
+  load (side_f) N on main_pin.body.side within x (-od/2)..(-slot_w/2) toward -y
+  load (side_f) N on cross_pin.body.side within y (slot_w/2)..(od/2) toward +x
+  load (side_f) N on cross_pin.body.side within y (-od/2)..(-slot_w/2) toward -x
+  load (side_f) N on cross.main.bore within x 2..(block_w/2) toward +y
+  load (side_f) N on cross.main.bore within x (-block_w/2)..-2 toward -y
+}
+check safety_factor(shank_yoke) >= 2
+check safety_factor(socket_yoke) >= 2
+check safety_factor(cross) >= 2
+check safety_factor(main_pin) >= 2
+check safety_factor(cross_pin) >= 2
+check single_solid(shank_yoke, socket_yoke, cross, main_pin, cross_pin)
+check makeable(shank_yoke, cross, main_pin, cross_pin)   // socket_yoke: its hex is rotary broached on the lathe
+// Straight, bent about either pin, and bent between the two (cos a * cos b = cos 30)
+let half = acos(sqrt(cos(bend)))
+check gap(shank_yoke, socket_yoke, pose: "cross={bend}") >= 0.1
+check gap(shank_yoke, socket_yoke, pose: "socket_yoke={bend}") >= 0.1
+check gap(shank_yoke, socket_yoke, pose: "cross={half},socket_yoke={half}") >= 0.1
+check gap(shank_yoke, socket_yoke, pose: "cross={half},socket_yoke={-half}") >= 0.1
+
+tolerance shank_yoke.bore H8
+tolerance cross.main H8
+tolerance main_pin.body f7
+tolerance socket_yoke.bore H7
+tolerance cross_pin.body p6
+accept W0544 magnet "glued in for good"
+accept W0760 socket_yoke "hex is rotary broached on the lathe, not milled"
+check looks("front: a slim hex shank with a ball groove, a round fork, a round nose with a hex socket on top; side: the second fork a quarter turn round, two round pin ends flush in the ears")

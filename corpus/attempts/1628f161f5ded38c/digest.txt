@@ -1,0 +1,12 @@
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0106 around (each with its fix under `problems` at the end)
+
+problems
+error[E0106] `around` is not a clause
+  --> design.weave:61:128
+   |  vents  = cut box(9, 24, h: 4.5) at [for a in [0, 15, -15, 180, 165, 195, 270, 255, 285]: {x: 48*cos(a), y: 48*sin(a), z: 0}] around z
+   |                                                                                                                               ^^^^^^
+   = fix: copies turned about an axis are written `repeat 6 around z` (6 in all, about the part's z axis); on a round face, `on hub.side at around(6)`
+end: 1 error, 0 warnings; first error[E0106] around; fix: copies turned about an axis are written `repeat 6 around z` (6 in all, about the part's z axis); on a round face, `on hub.side at around(6)`; all of them, with fixes, under `problems` above
+nothing to render

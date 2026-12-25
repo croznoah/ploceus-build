@@ -1,0 +1,58 @@
+design shower_stool_foot "Non-slip push-on foot for a 25.4 mm shower stool leg: print 4 feet and 4 discs"
+
+param tube_od  = 25.4 in 20..40 @user "outside of the stool tube"
+param tube_id  = 22 in 15..36 @user "inside of the stool tube"
+param slip     = 0.4 in 0..1 "bore over tube, on diameter; the ribs do the gripping"
+param squeeze  = 0.25 in 0..0.6 "how far each rib presses into the tube, per side: more = tighter"
+param wall     = 3.2 in 2.4..5 "sleeve wall"
+param sole     = 9 in 6..14 "rubber under the disc"
+param disc_t   = 3 in 2..5 "stiff disc that stops the tube cutting through the rubber"
+param grip     = 28 in 20..45 "how far the tube goes in"
+param base_d   = 46 in 36..60 "width on the floor"
+param leg_load = 1000 N in 300..1500 "about 100 kg on ONE leg: sitting down hard, leaning"
+
+let bore_d = tube_od + slip
+let top_d  = bore_d + 2*wall
+let rib_in = tube_od/2 - squeeze
+let rib_x  = bore_d/2 - rib_in + 0.6
+let seat_z = sole + disc_t
+let foot_h = seat_z + grip
+
+printer { material: TPU, infill: 100, walls: 4 }
+
+part tube reference material al6061 {
+  leg = tube(od: tube_od, id: tube_id, h: 100) at {x: 0, y: 0, z: seat_z}
+}
+
+part foot soft material TPU color "#3b4048" {
+  base   = cylinder(d: base_d, h: 6)
+  flare  = add cone(base_d, top_d, h: 13) at {x: 0, y: 0, z: 6}
+  sleeve = add cylinder(d: top_d, h: foot_h) at {x: 0, y: 0, z: 0}
+  bore   = cut cylinder(d: bore_d, h: foot_h) at {x: 0, y: 0, z: sole}
+  ribs   = add box(x: rib_x, y: 1.6, z: grip - 5) at {x: rib_in + rib_x/2, y: 0, z: seat_z} repeat 8 around z
+  drain  = cut cylinder(d: 7, h: sole + 2) at {x: 0, y: 0, z: -1}
+  tread  = cut box(x: base_d/2 + 2, y: 2.4, z: 2) at {x: base_d/4 + 1, y: 0, z: 0} repeat 8 around z
+  mouth  = chamfer edges(sleeve.top, bore) 1
+}
+
+part disc material PETG color "#d8dde2" {
+  flange = cylinder(d: tube_od - 0.1, h: disc_t) at {x: 0, y: 0, z: sole}
+  boss   = add cylinder(d: tube_id - 1.2, h: 3) at {x: 0, y: 0, z: seat_z}
+  lead   = chamfer boss.top.edges 1
+  drain  = cut cylinder(d: 7, h: disc_t + 5) at {x: 0, y: 0, z: sole - 1}
+}
+
+// Upright: the tube end presses on the disc, the disc on the rubber
+fixed foot.base.bottom
+load leg_load on disc.flange.top
+// Dragged or kicked sideways, sole gripping the floor
+loadcase drag {
+  load 150 N on foot.bore.side toward +x
+}
+
+check single_solid(foot, disc)
+check min_wall(foot, disc) >= 1.6
+check assembly_safety(foot, case: main) >= 2
+check assembly_safety(disc, case: main) >= 2
+check safety_factor(foot, case: drag) >= 2
+check fits_bed(foot, disc, bed: size(220, 220, 250))

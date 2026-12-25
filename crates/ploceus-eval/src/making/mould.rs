@@ -94,7 +94,7 @@ fn walls(s: &Shape, m: &Material, r: &mut Report) {
     let mut sum = 0.0;
     let usual = t.iter().find(|x| { sum += x.1; sum >= 0.5 * total }).map_or(0.0, |x| x.0);
     // (The ball at a rounded edge is small: thin is what is thin straight through.)
-    let w = super::thin(s, lim.least);
+    let w = super::thin(s, lim.least, &|_| false);
     if let Some((k, at, face)) = w.first() {
         let mut spots = vec![*at];
         spots.extend(w.iter().skip(1).map(|x| x.1));

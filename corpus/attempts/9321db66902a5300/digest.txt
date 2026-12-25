@@ -1,0 +1,70 @@
+scratch
+
+./scratch:
+remote_holder: Two-pocket TV remote holder, taped to the side of a sofa table
+built in 957 ms, 3 parts, 1 error, 1 warning; 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 holder.pocket_b.bottom, W0641 holder.body.side(+y) (each with its fix under `problems` at the end)
+
+part remote_a (reference): 48 x 18 x 170 mm (x -46.7..1.3, y -21.9..-3.9, z 3..173), 144,545 mm³, 10 faces
+  body  rounded_box 48x18x170 r4 at …      +144,545 mm³  [x -46.7..1.3, y -21.9..-3.9, z 3..173]
+
+part remote_b (reference): 40 x 22 x 150 mm (x 6.7..46.7, y -25.9..-3.9, z 3..153), 129,939 mm³, 10 faces
+  body  rounded_box 40x22x150 r4 at …      +129,939 mm³  [x 6.7..46.7, y -25.9..-3.9, z 3..153]
+
+part holder (PETG): 101.2 x 29.8 x 83 mm (x -50.6..50.6, y -29.8..0, z 0..83), 58,801.1 mm³, 54 faces, keeps 169.7 ml of water standing after a rinse (83 mm deep), 2 holes or loops through
+  body      rounded_box 55.8x25.8x83 r5 at …      +117,708 mm³  [x -50.6..5.2, y -25.8..0, z 0..83]
+  body_b    rounded_box 47.8x29.8x83 r5 at …      +112,255 mm³  [x 2.81..50.6, y -29.8..0, z 0..83]
+  web       box 12x25.8x83 at …                     +391.2 mm³  [x -2..10, y -25.8..0, z 0..83]
+  pocket_a  rounded_box 51x21x81 r3 at …         −85,061.9 mm³  [x -48.2..2.8, y -23.4..-2.4, z 3..83]
+  pocket_b  rounded_box 43x25x81 r3 at …         −85,381.9 mm³  [x 5.2..48.2, y -27.4..-2.4, z 3..83]
+  dust_a    slot 24x8 at …                          −534.8 mm³  [x -34.7..-10.7, y -16.9..-8.9, z 0..3]
+  dust_b    slot 20x8 at …                          −438.8 mm³  [x 16.7..36.7, y -18.9..-10.9, z 0..3]
+  lead      chamfer 1 on 8 edges                     −70.5 mm³
+  lead_b    chamfer 1 on 8 edges                     −66.5 mm³
+
+checks
+  pass  single_solid(holder)  [C0101]
+  pass  min_wall(holder) >= 1.6  (min_wall(holder) is 2.39 mm, between `body.corner(-x+y)` and `pocket_a.corner(-x+y)` near (-49.4, -5.3, 55.7))  [C0201]
+  pass  gap(holder, remote_a) >= 0  (gap(holder, remote_a) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(holder, remote_a)`, and the play where they should not touch with `clearance(holder, remote_a) >= …`)  [C0202]
+  pass  safety_factor(holder) >= 2  (safety_factor(holder) is 29.6 (against PETG yield 45 MPa in the peak's direction; peak 1.52 MPa at (5.5, -25.7, 80.4), on `pocket_b.corner(-x-y)`) in case pull [FEA: 30,285 quadratic tets, 586 ms; fine FEA: the quick one could not answer]; assumes solid, as the … [more: --detail all]
+  pass  safety_factor(holder, case: pull) >= 2  (safety_factor(holder, case: pull) is 29.6 (against PETG yield 45 MPa in the peak's direction; peak 1.52 MPa at (5.5, -25.7, 80.4), on `pocket_b.corner(-x-y)`) in case pull [FEA: 30,285 quadratic tets, 586 ms; fine FEA: the quick one could not … [more: --detail all]
+  pass  deflection(holder) <= 1 mm  (deflection(holder) is 0.079 mm at (27.5, -29.1, 83) in case pull [FEA: 30,285 quadratic tets, 586 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0301]
+  pass  fits_bed(holder, bed: size(220, 220, 250))  [C0102]
+note[N0202] bill of materials: make holder (74.7 g PETG, 58.8 cm³); not made here (reference) remote_a, remote_b
+note[N0110] gaps between parts: `remote_a` touches `holder` over x -46.7..1.3, y -21.9..-3.9, z 3; `remote_b` touches `holder` over x 6.7..46.7, y -25.9..-3.9, z 3
+note[N0604] print: `holder` lies on its -z side as modelled: 101.2 x 29.8 x 83 mm, 2451.1 mm² on the bed; needs no support; the load path from `holder.body.side(+y)` to `holder.body_b.side(-y)` runs along the layers (the strong way)
+note[N0602] material: `holder` PETG 74.7 g solid, about 74.7 g printed, 24.45 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `holder` case pull, FEA: 30,285 quadratic tets, 586 ms: deflection 0.0794 mm at (27.5, -29.1, 83) toward (-0.054, -0.998, -0.03); stress 1.52 MPa at (5.5, -25.7, 80.4); safety factor 29.6 against PETG yield 45 MPa in the peak's direction; pulls its layers apart at 0.654 MPa near (6.1, -26.5, 75.4); note: stopped refining at 30285 tets (the next mesh, ~461280 tets, would pass the run's … [more: --detail N0600]
+note[N0702] water: `holder` fills with up to 168.53 ml in 2 basin(s), 4.31 ml stays after draining: basin 1 on `holder.pocket_b.floor`: 84.85 ml, 80 mm deep, lowest at (7.4, -27, 3); overflows at (47.8, -2.2, 83) off the part near (47.8, -0.7, 83) over `holder.body.top`; drains through 1 hole(s) (13.6 mm at (26.7, -15, 3)) in 1.5 s, leaving 2.29 ml (2.29 ml of it held by surface tension: water under 2.2 mm deep does … [more: --detail N0702]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed holder.body.side(+y) on `holder` (7,569.6 mm², 1 face, facing +y), with the ends of `body_b`, `web` level with it: they are held there too
+  case pull: 1 load, 1 support; the loads add up to 30 N toward -y
+    force 30 N over holder.body_b.side(-y) (3,137.4 mm², 1 face) toward -y on `holder`
+    fixed holder.body.side(+y) on `holder` (7,569.6 mm², 1 face, facing +y), with the ends of `body_b`, `web` level with it: they are held there too
+
+problems
+error[E0641] `holder.pocket_b.bottom`: `holder.pocket_b` has no face `bottom`
+  --> design.weave:49:14
+   |  load 30 N on holder.pocket_b.bottom toward -z
+   |               ^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: holder.pocket_b.corner(+x+y), holder.pocket_b.corner(+x-y), holder.pocket_b.corner(-x+y), holder.pocket_b.corner(-x-y), holder.pocket_b.floor, holder.pocket_b.side(+x), holder.pocket_b.side(+y), holder.pocket_b.side(-x), holder.pocket_b.side(-y)
+warning[W0641] `holder.body.side(+y)` holds more than it names: that face is level with `body_b`, `web` and one with it, so 43% of what is held is not `body`, and nothing there can bend
+  --> design.weave:48:7
+   |  fixed holder.body.side(+y)
+   |        ^^^^^^^^^^^^^^^^^^^^
+   = fix: hold only its own stretch, `fixed holder.body.side(+y) within x -50.6..5.2, z 0..83`, or a face that is not level with the rest
+end: 1 error, 1 warning; 7 checks pass; first error[E0641] holder.pocket_b.bottom; fix: its faces are: holder.pocket_b.corner(+x+y), holder.pocket_b.corner(+x-y), holder.pocket_b.corner(-x+y), holder.pocket_b.corner(-x-y), holder.pocket_b.floor, ho…; all of them, with fixes, under `problems` above
+remote_holder: Two-pocket TV remote holder, taped to the side of a sofa table
+built in 357 ms, 3 parts, 1 error, 1 warning; 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0641] `holder.pocket_b.bottom`: `holder.pocket_b` has no face `bottom`
+  --> design.weave:49:14
+   |  load 30 N on holder.pocket_b.bottom toward -z
+   |               ^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: holder.pocket_b.corner(+x+y), holder.pocket_b.corner(+x-y), holder.pocket_b.corner(-x+y), holder.pocket_b.corner(-x-y), holder.pocket_b.floor, holder.pocket_b.side(+x), holder.pocket_b.side(+y), holder.pocket_b.side(-x), holder.pocket_b.side(-y)
+warning[W0641] `holder.body.side(+y)` holds more than it names: that face is level with `body_b`, `web` and one with it, so 43% of what is held is not `body`, and nothing there can bend
+wrote a.png (4 views, drawn on the CPU in 25 ms)
+wrote b.png (4 views, drawn on the CPU in 21 ms)

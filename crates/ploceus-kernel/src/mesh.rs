@@ -1034,11 +1034,28 @@ fn triangulate_face(
     // surface is narrower than elsewhere (the end of an ellipsoid), so near the outline the
     // surface's own there is taken. (Points past it hung 0.12 mm below the flat foot of a figure
     // cut off level, at a tolerance of 0.05.)
+    // How far each straight piece of the outline in (u, v) runs to the side of the chord in space
+    // between its ends, on a surface whose u and v do not go evenly: the curve itself is that much
+    // further from the piece than from the chord (points 0.05 mm below a level cut through a loft).
+    let aside = std::cell::LazyCell::new(|| {
+        let of = |&(a, c): &(Vec2, Vec2)| {
+            let m = (a + c) * 0.5;
+            let d = s.eval(m.x, m.y) - (s.eval(a.x, a.y) + s.eval(c.x, c.y)) * 0.5;
+            let (du, dv) = s.derivs(m.x, m.y);
+            let n = du.cross(dv);
+            let l = n.length();
+            if l > 1e-12 { (d - n * (d.dot(n) / (l * l))).length() } else { 0.0 }
+        };
+        let each: Vec<f64> = if matches!(s, Surface::Spline(_)) { bnd.segs.iter().map(of).collect() } else { Vec::new() };
+        let most = each.iter().copied().fold(0.0, f64::max);
+        (each, most)
+    });
     let clear_of_curve = |uv: Vec2, gap: f64| {
+        let reach = 8.0 * gap + aside.1;
         clear_inside(uv, gap)
-            && (bnd.clear_by(uv, 8.0 * gap) || {
+            && (bnd.clear_by(uv, reach) || {
                 let (du, dv) = s.derivs(uv.x, uv.y);
-                bnd.clear_there(uv, gap, 8.0 * gap, (du.length(), dv.length()))
+                bnd.clear_there(uv, gap, reach, (du.length(), dv.length()), &aside.0)
             })
     };
     let mut crossed: Vec<(u32, usize)> = Vec::new();
@@ -1854,8 +1871,9 @@ impl Boundary {
     }
 
     /// Whether every boundary segment within `reach` of `p` (in the face's scaled units) is
-    /// farther than `gap` from it where one unit of u and of v are `there` long.
-    fn clear_there(&self, p: Vec2, gap: f64, reach: f64, there: (f64, f64)) -> bool {
+    /// farther than `gap` (and what that segment has `more`) from it where one unit of u and of v
+    /// are `there` long.
+    fn clear_there(&self, p: Vec2, gap: f64, reach: f64, there: (f64, f64), more: &[f64]) -> bool {
         let ps = v2(p.x * self.su, p.y * self.sv);
         let k = (there.0 / self.su.max(1e-12), there.1 / self.sv.max(1e-12));
         let here = |q: Vec2| v2(q.x * k.0, q.y * k.1);
@@ -1865,7 +1883,7 @@ impl Boundary {
             (g.by.bin(ps.y - reach)..=g.by.bin(ps.y + reach)).all(|y| {
                 g.items[x * ny + y].iter().all(|&i| {
                     let (a, c) = self.scaled[i as usize];
-                    seg_dist(here(a), here(c), here(ps)) > gap
+                    seg_dist(here(a), here(c), here(ps)) > gap + more.get(i as usize).copied().unwrap_or(0.0)
                 })
             })
         })

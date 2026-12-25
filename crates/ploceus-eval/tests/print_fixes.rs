@@ -28,12 +28,15 @@ fn fixed_clean(src: &str, line: &str, code: &str) -> Model {
 }
 
 #[test]
-fn an_arm_flush_with_its_stem_is_braced_by_a_rib_where_no_chamfer_fits() {
+fn an_arm_flush_with_its_stem_is_braced_by_one_chamfer() {
     let src = "printer { material: PLA }\npart bracket {\n  stem = box(10, 10, h: 40)\n  arm = add box(30, 10, h: 5) at {x: 15, y: 0, z: 35}\n}\n";
     let m = evaluate(src);
     let line = line_after(&m, src, "W0751", "brace it");
-    assert!(line.starts_with("arm_rib = add rib(") && line.contains("between stem.side(+x) and arm.bottom"), "{line}");
-    fixed_clean(src, &line, "W0751");
+    // (Only where the two meet: the arm's sides are one with the stem's, its rims are not cut.)
+    assert_eq!(line, "arm_brace = chamfer edges(arm.bottom, stem) 25");
+    let m = fixed_clean(src, &line, "W0751");
+    let v = ploceus_kernel::mass_props(m.parts[0].body.as_ref().unwrap()).volume;
+    assert!((v - 8375.0).abs() < 0.01, "{v}");
 }
 
 #[test]
@@ -81,21 +84,14 @@ fn a_level_hole_too_big_to_bridge_takes_a_teardrop() {
 }
 
 #[test]
-fn arms_out_both_sides_of_a_stem_take_a_rib_each_side() {
+fn arms_out_both_sides_of_a_stem_take_one_chamfer_line() {
     // A T: the arms run through the stem's top and stick out 26 mm both ways, flush with it.
-    // No chamfer fits; one rib under each side, both lines offered and checked together.
     let src = "printer { material: PETG }\npart tee {\n  stem = box(8, 12, h: 50)\n  arms = add box(60, 12, h: 6) at {x: 0, y: 0, z: 44}\n}\n";
     let m = evaluate(src);
-    let w = m.diags.iter().find(|d| d.code == "W0751").unwrap_or_else(|| panic!("{}", digest(&m, src, "t.weave")));
-    let fix = w.fix.clone().unwrap();
-    let rest = fix.split("brace it").nth(1).unwrap_or_else(|| panic!("{fix}"));
-    let lines: Vec<&str> = rest.split('`').skip(1).step_by(2).take(2).collect();
-    assert_eq!(lines.len(), 2, "{fix}");
-    assert!(lines[0].contains("between stem.side(+x) and arms.bottom") && lines[1].contains("between stem.side(-x) and arms.bottom"), "{fix}");
-    assert!(rest.contains("as the part's last lines"), "{fix}");
-    let k = src.rfind("}\n").unwrap();
-    let fixed = format!("{}  {}\n  {}\n{}", &src[..k], lines[0], lines[1], &src[k..]);
-    let m = evaluate(&fixed);
-    assert_eq!(m.errors(), 0, "{}", digest(&m, &fixed, "t.weave"));
-    assert!(!codes(&m).contains(&"W0751") && !codes(&m).contains(&"W0750"), "{}", digest(&m, &fixed, "t.weave"));
+    let line = line_after(&m, src, "W0751", "brace it");
+    assert_eq!(line, "arms_brace = chamfer edges(arms.bottom, stem) 26");
+    let m = fixed_clean(src, &line, "W0751");
+    assert!(!codes(&m).contains(&"W0750"), "{:?}", m.diags);
+    let v = ploceus_kernel::mass_props(m.parts[0].body.as_ref().unwrap()).volume;
+    assert!((v - 16656.0).abs() < 0.01, "{v}");
 }

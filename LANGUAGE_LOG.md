@@ -116,8 +116,16 @@ Status: **done** = built, tried and working · **planned** = not written yet
 | Moving parts in an order (round 21) | `check sequence("top=5", "leg1=90, leg2=90", "top=90")`: each step moves the joints it names, together, from where the steps before left them. Says in which step what runs into what. When it passes, the collision warnings of the joints it takes through their whole range are gone | The motion check turns one joint while the others stay where they are drawn, so a table that is lifted, has its legs swung in and is lowered always "collided". It was accepted by hand beside up to ten posed gap checks. Asked for in rounds 15, 20 and 21 | done |
 | A unit after a bracket, anywhere (round 22) | `box(60, 40, h: (n * 2) mm)`, `fillet (leg) mm`, `check mass(a) <= (n * 100) g`, `<= (80 - drop) degC` | A unit had to stand right behind a number, so a param had to be written `x * 1 mm`, which does not work for a temperature. Worked on load lines since round 18. Asked for by four of 14 agents | done |
 | A bought hinge that turns (round 22) | `std.hinge_pin_leaf("50x50")` and `std.hinge_leaf("50x50")`: the two leaves as two catalogue parts, each on its own board; the joint turns about the drawn pin | The catalogue's hinge is one piece, open flat, so every folding design drew its leaves by hand. Asked for in rounds 19 to 22. Two catalogue entries, no new syntax | done |
+| Params in two more places (round 26) | `tolerance width(gauge) tol` with `param tol = 0.02`; `for i, d in [d_open, 20]: label[i] = cut text("{d}", …)` | Only a written number was taken in the first, and the text said `d` was unknown in the second | done |
 
 ## Existing lines that now mean something else
+
+Since round 25:
+
+- **A force across a hole presses on the half it is pushed against**, as the bolt or pin in it does (`load 800 N on lug.bore toward +x`). It was spread all round the hole, which pulled on the far side too. The stress next to the hole read about half of the real one: 25 MPa where a pin gives 49.5. **Check older designs with a load in a bolt or pin hole again**: their safety there can be half of what it said.
+- **`edges(lug, hoop.outside)`** takes only the edges where the two meet. Where the lug's end was level with the hoop's, it took the hoop's own rims too. A face named (`edges(lug.top, …)`) is still all of that face.
+- **`check gap(can, front.upper)`** measures to `upper` alone, also where it shares a flat face with another feature. It could give the distance to the other one.
+- **A strength check over several load cases** fails if any case fails, also when another case has no answer. It used to say nothing at all then.
 
 Since the materials work:
 

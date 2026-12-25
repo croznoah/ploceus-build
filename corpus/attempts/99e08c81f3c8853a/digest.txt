@@ -1,0 +1,46 @@
+problems: E0206 cover.label1 (each with its fix under `problems` at the end)
+part ring (PETG, printed): 113.942 x 113.942 x 16.6 mm (x -56.971..56.971, y -56.971..56.971, z 1.6..18.2), 26,833.4 mm³, 425 faces, 9 holes or loops through
+part cover (PETG, printed): 104 x 104 x 7.9 mm (x -52..52, y -52..52, z 13.6..21.5), 29,212.2 mm³, 73 faces, 5 holes or loops through
+  label1  text("{d}", size: 6.5, depth: 0.6, bold: true, spacing: 0.5)  FAILED (see problems)
+  label3  text("{d}", size: 6.5, depth: 0.6, bold: true, spacing: 0.5)  FAILED (see problems)
+  pass  safety_factor(blade8) >= 2  (safety_factor(blade8) is 10.6 (against PETG yield 45 MPa in the peak's direction; peak 4.23 MPa at (38.1, 4.9, 12.4), where `leaf.bottom` meets `lever.side(3)`) in case main [FEA: 30,418 quadratic tets, 1655 ms; it is not a clean beam, plate or pressure vessel … 
+    fixed blade8.bore on `blade8` (108.6 mm², 1 face, facing several ways)
+error[E0206] cover.label1: `{d}` in this text: unknown name `d`
+   = fix: write `{n}` there
+end: 1 error, 0 warnings; 19 checks pass; first error[E0206] cover.label1; fix: write `{n}` there; all of them, with fixes, under `problems` above
+---
+variants (3 built and checked with the design)
+  a (line 116: d_open 34): base 106 x 106 x 18.5 mm, blade1 59.1 x 45.2 x 14.2 mm, blade2 32.5 x 70.2 x 13 mm, blade3 45.2 x 59.1 x 11.8 mm, blade4 70.2 x 32.5 x 10.6 mm, blade5 59.1 x 45.2 x 9.4 mm, blade6 32.5 x 70.2 x 8.2 mm, blade7 45.2 x 59.1 x 7 mm, blade8 70.2 x 32.5 x 5.8 mm, ring 107.9 x 107.9 x 16.6 mm, cover 98 x 98 x 7.9 mm; 18 checks pass, 1 not run; no problems the design does not ha
+  b (line 117: d_close 8): base 112 x 112 x 18.5 mm, blade1 64.2 x 47.4 x 14.2 mm, blade2 35.5 x 75.3 x 13 mm, blade3 47.4 x 64.2 x 11.8 mm, blade4 75.3 x 35.5 x 10.6 mm, blade5 64.2 x 47.4 x 9.4 mm, blade6 35.5 x 75.3 x 8.2 mm, blade7 47.4 x 64.2 x 7 mm, blade8 75.3 x 35.5 x 5.8 mm, ring 113.9 x 113.9 x 16.6 mm, cover 104 x 104 x 7.9 mm; 19 checks pass; no problems the design does not have
+  c (line 118: leaf_t 1, pitch 1.4): base 112 x 112 x 19.9 mm, blade1 64.2 x 47.4 x 15.6 mm, blade2 35.5 x 75.3 x 14.2 mm, blade3 47.4 x 64.2 x 12.8 mm, blade4 75.3 x 35.5 x 11.4 mm, blade5 64.2 x 47.4 x 10 mm, blade6 35.5 x 75.3 x 8.6 mm, blade7 47.4 x 64.2 x 7.2 mm, blade8 75.3 x 35.5 x 5.8 mm, ring 113.9 x 113.9 x 18 mm, cover 104 x 104 x 7.7 mm; 18 checks pass, 1 not run; no problems the desig
+
+problems
+error[E0206] cover.label1: `{d}` in this text: unknown name `d`
+  --> v.weave:95:58
+   |  for i, d in [d_open, 20, d_close]: label[i] = cut text("{d}", size: 6.5, depth: 0.6, bold: true, spacing: 0.5) on plate.top at {x: (cov_r - 8) * cos(mark_a + turn * (d_open - d) / (d_open - d_close)), y: (cov_r - 8) * sin(mark_a + turn * (d_open - d) / (d_open - d_close))} spin (mark_a + 90 + turn * (d_open - d) / (d_open - d_close))
+   |                                                         ^^^^^
+   = fix: write `{n}` there
+summarised: the full digest is 27507 characters, over the budget of 8000; shortened: long notes, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 0 warnings; 19 checks pass; first error[E0206] cover.label1; fix: write `{n}` there; all of them, with fixes, under `problems` above
+---
+  label1  text("{d}", size: 6.5, depth: 0.6, bold: true, spacing: 0.5)  FAILED (see problems)
+  label3  text("{d}", size: 6.5, depth: 0.6, bold: true, spacing: 0.5)  FAILED (see problems)
+end: 1 error, 2 warnings; 42 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0206] cover.label1; fix: write `{n}` there; all of them, with fixes, under `problems` above
+iris: Iris diaphragm: 8 blades, 5 to 40 mm, worked by the outer ring
+built in 1945 ms, 11 parts, 1 error, 0 warnings; 19 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0206] cover.label1: `{d}` in this text: unknown name `d`
+  --> design.weave:95:58
+   |  for i, d in [d_open, 20, d_close]: label[i] = cut text("{d}", size: 6.5, depth: 0.6, bold: true, spacing: 0.5) on plate.top at {x: (cov_r - 8) * cos(mark_a + turn * (d_open - d) / (d_open - d_close)), y: (cov_r - 8) * sin(mark_a + turn * (d_open - d) / (d_open - d_close))} spin (mark_a + 90 + turn * (d_open - d) / (d_open - d_close))
+   |                                                         ^^^^^
+   = fix: write `{n}` there
+Form (advisory) ring: 26.8 cm³ solid, 12.5% of axis-aligned box, volume centroid 60% up, largest planar face 3357 mm². Approx. silhouette fill front/right/top 100/100/26%. Outline (the silhouette's shape): front fills 100% of its hull, 6.78 wide per tall, no notches, 0 holes; right fills 100% of its hull, 6.78 wide per tall, no notches, 0 holes; top fills 33% of its hull, 1.00 wide per tall, no notches, 9 holes.
+Form (advisory) base: 36.0 cm³ solid, 15.5% of axis-aligned box, volume centroid 16% up, largest planar face 8595 mm². Approx. silhouette fill front/right/top 47/46/69%. Outline (the silhouette's shape): front fills 56% of its hull, 6.00 wide per tall, 6 notches (top-left 15% of the hull, 17% deep; top-right 14% of the hull, 17% deep; left 5% of the hull, 12% deep; right 4% of the hull, 12% deep; …), 0 holes; right fills 55% of its hull, 6.00 wide per tall, 6 notches (top-right 14% of the hull, 17% deep; top-left 14% of the hull, 17% deep; right 5% of the hull, 12% deep; left 5% of the hull, 12% deep; …), 0 holes; top fills 86% of its hull, 1.00 wide per tall, no notches, 1 hole.
+Form (advisory) cover: 29.2 cm³ solid, 34.2% of axis-aligned box, volume centroid 68% up, largest planar face 7049 mm². Approx. silhouette fill front/right/top 74/74/67%. Outline (the silhouette's shape): front fills 86% of its hull, 13.00 wide per tall, 2 notches (left 7% of the hull, 20% deep; right 7% of the hull, 20% deep), 0 holes; right fills 86% of its hull, 13.00 wide per tall, 2 notches (left 7% of the hull, 20% deep; right 7% of the hull, 20% deep), 0 holes; top fills 84% of its hull, 1.00 wide per tall, no notches, 1 hole.
+wrote a.png (2 views, drawn on the CPU in 125 ms)
+wrote b.png (1 view, drawn on the CPU in 149 ms)
+posed ring=45; moved with it: blade1=28.13, blade2=28.13, blade3=28.13, blade4=28.13, blade5=28.13, blade6=28.13, blade7=28.13, blade8=28.13
+Form (advisory) ring: 26.8 cm³ solid, 12.5% of axis-aligned box, volume centroid 60% up, largest planar face 3357 mm². Approx. silhouette fill front/right/top 100/100/26%. Outline (the silhouette's shape): front fills 100% of its hull, 6.78 wide per tall, no notches, 0 holes; right fills 100% of its hull, 6.78 wide per tall, no notches, 0 holes; top fills 33% of its hull, 1.00 wide per tall, no notches, 9 holes.
+Form (advisory) base: 36.0 cm³ solid, 15.5% of axis-aligned box, volume centroid 16% up, largest planar face 8595 mm². Approx. silhouette fill front/right/top 47/46/69%. Outline (the silhouette's shape): front fills 56% of its hull, 6.00 wide per tall, 6 notches (top-left 15% of the hull, 17% deep; top-right 14% of the hull, 17% deep; left 5% of the hull, 12% deep; right 4% of the hull, 12% deep; …), 0 holes; right fills 55% of its hull, 6.00 wide per tall, 6 notches (top-right 14% of the hull, 17% deep; top-left 14% of the hull, 17% deep; right 5% of the hull, 12% deep; left 5% of the hull, 12% deep; …), 0 holes; top fills 86% of its hull, 1.00 wide per tall, no notches, 1 hole.
+Form (advisory) cover: 29.2 cm³ solid, 34.2% of axis-aligned box, volume centroid 68% up, largest planar face 7049 mm². Approx. silhouette fill front/right/top 74/74/67%. Outline (the silhouette's shape): front fills 86% of its hull, 13.00 wide per tall, 2 notches (left 7% of the hull, 20% deep; right 7% of the hull, 20% deep), 0 holes; right fills 86% of its hull, 13.00 wide per tall, 2 notches (left 7% of the hull, 20% deep; right 7% of the hull, 20% deep), 0 holes; top fills 84% of its hull, 1.00 wide per tall, no notches, 1 hole.
+wrote c.png (1 view, drawn on the CPU in 175 ms)

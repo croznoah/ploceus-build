@@ -718,6 +718,7 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
     let mut out = Vec::new();
     // Fans: each `fan` line goes in the opening nearest it.
     let mut fans: Vec<(Vec3, f64, bool, String)> = c.fans.iter().map(|f| (f.at, f.size_mm, f.blows_in, format!("`{}`", f.text))).collect();
+    let mut loose: Vec<String> = Vec::new();
     // Reference parts named like a fan, over an opening: a fan blowing in (assumed).
     for (i, p) in cx.ev.parts.iter().enumerate() {
         if !p.reference || !p.name.to_ascii_lowercase().contains("fan") {
@@ -725,9 +726,19 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
         }
         let Some((l, h)) = p.body.as_ref().and_then(|b| b.bounds()) else { continue };
         let g = v3(3.0, 3.0, 3.0);
+        // Down in a duct, or a little way off its opening: the opening it blows along its axis at.
+        let d = h - l;
+        let thin = (0..3).min_by(|a, b| d[*a].total_cmp(&d[*b])).unwrap_or(2);
+        let wide = (0..3).filter(|a| *a != thin).map(|a| d[a]).fold(0.0, f64::max);
+        let along = match thin { 0 => v3(1.0, 0.0, 0.0), 1 => v3(0.0, 1.0, 0.0), _ => v3(0.0, 0.0, 1.0) };
+        let over = |k: f64| g + along * (k * wide);
+        let at = |k: f64| geo.enclosures.iter().flat_map(|e| &e.4).any(|v| inside(v.at, l - over(k), h + over(k)) && (k == 0.0 || v.axis == thin));
+        let Some(k) = [0.0, 0.25, 0.5].into_iter().find(|k| at(*k)) else {
+            loose.push(p.name.clone());
+            continue;
+        };
         for (_, _, _, _, vents) in &geo.enclosures {
-            if let Some(v) = vents.iter().find(|v| inside(v.at, l - g, h + g)) {
-                let d = h - l;
+            if let Some(v) = vents.iter().find(|v| inside(v.at, l - over(k), h + over(k)) && (k == 0.0 || v.axis == thin)) {
                 let size = [d.x, d.y, d.z].iter().enumerate().filter(|(k, _)| *k != v.axis).map(|(_, x)| *x).fold(0.0, f64::max);
                 let size = super::heat::FANS.iter().map(|f| f.0).min_by(|a, b| (a - size).abs().total_cmp(&(b - size).abs())).unwrap_or(40.0);
                 if !fans.iter().any(|f| f.0.distance(v.at) < size) {
@@ -889,6 +900,9 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
             let members: Vec<usize> = deferred.iter().copied().filter(|&j| roots[j] == roots[i]).collect();
             solve_system(cx, amb, &mut out, &members, &geo.inner, &mut notes);
         }
+    }
+    for name in loose {
+        notes.push(format!("reference part `{name}` is not counted as a fan, as no opening is on its axis beside it: say where it blows, `fan 40 mm on <faces of the opening> toward <dir>` in a `climate` block"));
     }
     for (k, f) in fans.iter().enumerate() {
         if !placed[k] {

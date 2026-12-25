@@ -872,7 +872,7 @@ impl<'a> Job<'a> {
                 if limits.is_empty() && about.is_empty() {
                     continue;
                 }
-                let mut rows = vec![Row::Text(format!("Ø{}{limits}", num(at.0)))];
+                let mut rows = vec![Row::Text(format!("Ø{}", sized(at.0, &limits)))];
                 rows.extend(about);
                 from.iter().for_each(|&i| marks.drew(i));
                 let c = rd.o + rd.dir * ((at.1 + at.2) / 2.0);
@@ -1127,7 +1127,7 @@ impl<'a> Job<'a> {
                 if limits.is_empty() && (said || self.as_diameter(dir, hi - lo)) {
                     continue;
                 }
-                let says = format!("{}{limits}", num(hi - lo));
+                let says = sized(hi - lo, &limits);
                 if a {
                     let (y, at) = if far { (r.y0, r.y0 - off) } else { (r.y1, r.y1 + off) };
                     g.b.hdim(r.x0, r.x1, y, at, &says);

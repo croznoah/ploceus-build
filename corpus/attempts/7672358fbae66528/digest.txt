@@ -1,0 +1,92 @@
+pi_rack: 1U 19 inch sheet metal shelf for four Raspberry Pi 5, jacks at the front, 40 mm fan at the back
+built in 3707 ms, 13 parts, 2 errors, 2 warnings; 1 of 27 checks FAILED, 5 not run
+problems: E0515 pi1.usb_1, E0515 pi1.usb_2, W0766 tray, W0769 tray (each with its fix under `problems` at the end)
+
+
+  (4 more features built; --detail lid lists them)
+
+  (16 more features built; --detail pi1 lists them)
+
+  (3 features built; --detail posts1 lists them)
+
+  (16 more features built; --detail pi2 lists them)
+
+
+  (16 more features built; --detail pi3 lists them)
+
+
+  (16 more features built; --detail pi4 lists them)
+
+
+  (3 features built; --detail nuts1 lists them)
+
+
+  (7 features built; --detail fan lists them)
+
+checks
+  FAIL  makeable(tray, lid)  (`tray`, bent from sheet: 4 corners folded sharp, between `low_l.side(-y)` and `low_l.floor`: sheet bends round a radius; a strip 1.2 mm wide is left at `body.bends_y.side(1)` in 1.5 mm sheet: it warps or burns away)  [C0109]
+note[N0102] stands on the table (z 0) on: `tray.body` within x -216..216, y 3..150; `tray.gap_l` within x -216..-215.4, y 6..6; `tray.gap_r` within x 215.4..216, y 6..6; `tray.low_c` (2 copies) within x -215.4..215.4, y 3..6; `tray.ear_l` within x -241.3..-221, y 0..1.5; `tray.ear_r` within x 221..241.3, y 0..1.5; `tray.tips` (2 copies) within x -241.3..241.3, y 0..1.5; `tray.relief` within x -26..26, y 142.1..147; `tray.tab` within x -24..24, y 148.5..150; `tray.posts_h` (16 copies) within x -169.1..205.1, y 24.4..86.6
+note[N0202] bill of materials: make tray (1249.3 g Galvanised steel DX51D, 159.2 cm³), lid (813.5 g Galvanised steel DX51D, 103.6 cm³); buy 4x M2.5x5 pan … [more: --detail N0202]
+note[N0760] making: `tray`, bent from sheet, of Galvanised steel DX51D: 1.5 mm sheet, 7 bends; one thickness
+note[N0760] making: `lid`, bent from sheet, of Galvanised steel DX51D: 1.5 mm sheet, 2 bends, 467.1 × 148.1 mm flat; one thickness, bends it takes, holes and strips wide enough
+note[N0600] structural: `tray` case main, FEA: 81,810 quadratic tets, 2772 ms: deflection 0.141 mm at (-0.6, 103.2, 0.8) toward (-0.001, -0.095, -0.995); stress 38.1 MPa at (-226.1, 0, 39.2); safety factor 3.68 against Galvanised steel DX51D yield 140 MPa in the peak's direction; note: stopped refining at 81810 tets (the next mesh, ~123717 tets, would pass the run's allowance of 40000 tets over all its meshes); peak stress may still change; FEA's own peak, 105 MPa at (-227.6, 0, 37.7), is a spike at a sharp inside corner or a clamp's rim, with no finite value; judged by what the section there carries; FEA stopped refining at its allowance of elements before the peak settled: these are from its last mesh, coarser than asked. Assumes linear elastic, small deflection, quadratic tetrahedra curved onto the exact faces; held faces fully fixed; each part on its own; Galvanised steel DX51D sheet, as strong every way; FEA because it is not a clean beam, plate or pressure vessel (it is held by `tray.rack`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end)
+note[N0705] simulations: 3 checks simulated after the build (2 pass, 0 fail), not answered: `air_rise(tray) <= 15 K`; each says which tier answered it
+note[N0700] heat: 32 W, in a 30 °C room; hottest 72.9 °C in `pi4` at (178, 46.6, 13.6) (`tray` up to 46.7 °C, `lid` up to 37.9 °C, `pi1` up to 72 °C, `posts1` up to 49.3 °C, `pi2` up to 72.3 °C, `posts2` up to 50.7 °C, `pi3` up to 72.5 °C, `posts3` up to 51 °C, `pi4` up to 72.9 °C, `posts4` up to 50.6 °C, `nuts1` up to 35.4 °C, `nuts2` up to 37.8 °C, `fan` up to 37.2 °C) [tier: steady conduction on 32015 cells of 3.43 mm (cached by geometry and heat); still air and radiation take 6.7 W/m²K off its surfaces; 3 W pass from part to part by radiation alone (warm air rising from one onto another is not counted); assumes `fan` like a circuit board without its copper (0.3 W/m/K): a `material` on it says better (`aluminium`, or one of your own: a board with copper planes has `conductivity: 10 W/m/K` or more), parts that touch lie dry on each other (1 cm² of joint: 1 °C per watt; `contact paste between a, b`: 0.4), screws carry no heat across, bare metal, which radiates next to nothing (painted or anodised it runs cooler: `material black from al6061 { finish: anodised }`): `tray`, `lid`, `posts1`, `posts2`, `posts3`, `posts4`, `nuts1`, `nuts2`]
+note[N0700] heat: note: `tray` (~1.4 mm), `lid` (~1.5 mm), `pi1` (~4.9 mm), `posts1` (~1.2 mm), `pi2` (~4.9 mm), `posts2` (~1.2 mm), `pi3` (~4.9 mm), `posts3` (~1.2 mm), `pi4` (~4.9 mm), `posts4` (~1.2 mm), `nuts1` (~0.9 mm), `nuts2` (~0.9 mm), `fan` (~2.5 mm) get under 2 cells across at 3.43 mm cells: temperatures through their thickness are averaged (peaks may read low)
+note[N0700] heat: note: `tray`, `lid`, `pi1`, `posts1`, `pi2`, `posts2`, `pi3`, `posts3`, `pi4`, `posts4`, `nuts1`, `nuts2`, `fan` have walls thinner than a 3.43 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+    force 50 N over tray.body.top (61,727.9 mm², 1 face) toward -z on `tray`
+    fixed tray.rack on `tray` (167.9 mm², 16 faces, facing several ways)
+
+problems
+error[E0515] pi1.usb_1: face `usb_a.side(-y)[1]` no longer exists
+  --> design.weave:77:46
+   |  usb_1  = cut port(12, 4.5, depth: 12) on usb_a.side(-y) at {x: cx[i] + 1.1, z: pcb_top + 4.5}
+   |                                           ^^^^^^^^^^^^^^
+   = fix: a later feature covered or cut it away, or the cut ran out of the part there and left no such face; over its middle the face facing the same way is now `usb_a.side(-y)` (0.1 mm further out): write `on usb_a.side(-y)`, or place this feature before the one that removed it
+error[E0515] pi1.usb_2: face `usb_a.side(-y)[1]` no longer exists
+  --> design.weave:78:46
+   |  usb_2  = cut port(12, 4.5, depth: 12) on usb_a.side(-y) at {x: cx[i] + 1.1, z: pcb_top + 12}
+   |                                           ^^^^^^^^^^^^^^
+   = fix: a later feature covered or cut it away, or the cut ran out of the part there and left no such face; over its middle the face facing the same way is now `usb_a.side(-y)` (0.1 mm further out): write `on usb_a.side(-y)`, or place this feature before the one that removed it
+   = may only come from `pi1.usb_1` failing: fix that first, then look at this again
+warning[W0766] tray: `tray` (Galvanised steel DX51D, bent from sheet): 4 corners folded sharp, between `low_l.side(-y)` and `low_l.floor`: sheet bends round a radius (`low_l.side(-y)` faces +y, `low_l.floor` faces +z)
+  --> design.weave:28:6
+   |  part tray material dx51d made: sheet {
+   |       ^^^^
+   = fix: round it 1.5 mm inside and 3 mm outside
+warning[W0769] tray: `tray` (Galvanised steel DX51D, bent from sheet): a strip 1.2 mm wide is left at `body.bends_y.side(1)` in 1.5 mm sheet: it warps or burns away
+  --> design.weave:28:6
+   |  part tray material dx51d made: sheet {
+   |       ^^^^
+   = fix: 1.42 mm or more
+summarised: the full digest is 31010 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 2 warnings; 1 of 27 checks FAILED; 5 checks NOT RUN (`skip` under `checks` says why); first error[E0515] pi1.usb_1; fix: a later feature covered or cut it away, or the cut ran out of the part there and left no such face; over its middle the face facing the same way is now `usb_a.s…; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 157 ms)
+74:  skip  air_rise(tray) <= 15 K  (`tray` holds no enclosed air: an opening wider than 16 mm (48 mm in a flat wall round a heat source or fan), or no inside space (an enclosure needs walls all round, with vents smaller than that))  [C0402]
+75:  pass  temperature(pi1) <= 80 degC  (temperature is 72 °C at (-143, 46.6, 13.6) (mean 68.1 °C) with `heat 8 W in pi1`, `heat 8 W in pi2`, `heat 8 W in pi3`, `heat 8 W in pi4`, in a 30 °C room [tier: steady conduction on 32015 cells of 3.43 mm (cached by geometry and heat); still air and radiation … [more: --detail all]
+76:  pass  temperature(pi4) <= 80 degC  (temperature is 72.9 °C at (178, 46.6, 13.6) (mean 68.8 °C) with `heat 8 W in pi1`, `heat 8 W in pi2`, `heat 8 W in pi3`, `heat 8 W in pi4`, in a 30 °C room [tier: steady conduction on 32015 cells of 3.43 mm (cached by geometry and heat); still air and radiation … [more: --detail all]
+82:  skip  plugs_in(pi1.usb_1)  (`pi1.usb_1` is not a `port`: write the socket as one where it really is, `usb_1 = cut port(9, 3.2) on <its face>` in `pi1`, so the build knows a plug goes in there)  [C0103]
+86:  skip  plugs_in(pi2.usb_1)  (`pi2.usb_1` is not a `port`: write the socket as one where it really is, `usb_1 = cut port(9, 3.2) on <its face>` in `pi2`, so the build knows a plug goes in there)  [C0103]
+90:  skip  plugs_in(pi3.usb_1)  (`pi3.usb_1` is not a `port`: write the socket as one where it really is, `usb_1 = cut port(9, 3.2) on <its face>` in `pi3`, so the build knows a plug goes in there)  [C0103]
+94:  skip  plugs_in(pi4.usb_1)  (`pi4.usb_1` is not a `port`: write the socket as one where it really is, `usb_1 = cut port(9, 3.2) on <its face>` in `pi4`, so the build knows a plug goes in there)  [C0103]
+124:note[N0705] simulations: 3 checks simulated after the build (2 pass, 0 fail), not answered: `air_rise(tray) <= 15 K`; each says which tier answered it
+157:end: 2 errors, 2 warnings; 1 of 27 checks FAILED; 5 checks NOT RUN (`skip` under `checks` says why); first error[E0515] pi1.usb_1; fix: a later feature covered or cut it away, or the cut ran out of the part there and left no such face; over its middle the face facing the same way is now `usb_a.s…; all of them, with fixes, under `problems` above
+wrote a.png (1 view, drawn on the CPU in 159 ms)
+wrote b.png (4 views, drawn on the CPU in 226 ms)
+wrote tray-4.png
+wrote tray-5.svg (part tray, A4 1:2, 1.249 kg Galvanised steel DX51D)
+wrote tray-5.png
+wrote tray-6.svg (part tray, A4 1:2, 1.249 kg Galvanised steel DX51D)
+wrote tray-6.png
+a.png
+b.png
+out.png
+p.png
+tray-2.png
+tray-3.png
+tray-4.png
+tray-5.png
+tray-6.png
+tray.png

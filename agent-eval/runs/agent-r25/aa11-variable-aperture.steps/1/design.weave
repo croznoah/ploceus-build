@@ -1,0 +1,116 @@
+design iris "Iris diaphragm: 8 blades, 5 to 40 mm, worked by the outer ring"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG }
+
+param d_open  = 40 in 30..40        // aperture, ring at 0
+param d_close = 5 in 4..12          // aperture, ring at full turn
+param turn    = 45 in 40..46        // ring travel, degrees
+param leaf_t  = 0.8 in 0.8..1.0     // blade thickness
+param pitch   = 1.2 in 1.0..1.6     // height from one blade to the next
+param play    = 0.2 in 0.1..0.3     // a side, on posts and pins
+
+let n      = 8
+let r_ap   = d_open / 2
+let leaf_w = 10.5                   // radial width: enough to stay light-tight when closed
+let r_mid  = r_ap + leaf_w / 2
+let span   = 135                    // how far round a blade reaches, degrees
+let rp     = r_ap + leaf_w + 5.5    // pivot circle
+let hub_d  = 10
+let post_d = 6
+let pin_d  = 4
+let arm    = 14                     // pivot to drive pin
+let arm_a  = 25                     // arm's angle off the radius, open
+
+// Blade angle for an aperture d, and for a fraction u of the ring's travel (aperture is linear in u)
+let swing(d) = 2 * asin((r_ap - d / 2) / (2 * rp))
+let th(u) = swing(d_open - (d_open - d_close) * u)
+// Drive pin of the blade at 0 degrees, in the world and as the ring sees it
+let px(u) = rp + arm * cos(arm_a + th(u))
+let py(u) = arm * sin(arm_a + th(u))
+let sx(u) = px(u) * cos(turn * u) + py(u) * sin(turn * u)
+let sy(u) = py(u) * cos(turn * u) - px(u) * sin(turn * u)
+
+// Heights
+let lip_h  = 1.6
+let floor_h = 4
+let arm_top = floor_h + (n - 1) * pitch + 2.4
+let fl_z   = arm_top + 0.4          // ring flange, underside
+let fl_t   = 3
+let cov_z  = fl_z + fl_t + 0.3      // cover, underside
+let cov_t  = 3
+// Radii
+let bore_r = rp + 17                     // inside of the ring's skirt
+let ring_r = bore_r + 4
+let cov_r  = rp + 16
+let mark_a = -90 - turn / 2         // ring's mark at 40 mm
+
+part base material PETG color "#2b2f36" {
+  lip    = cylinder(d: 2 * (ring_r - 1), h: lip_h)
+  plate  = add cylinder(d: 2 * (bore_r - 0.3), h: floor_h - lip_h) on lip.top
+  window = cut hole(d: d_open) on plate.top through
+  for k in 2..n: boss[k] = add cylinder(d: hub_d - 0.6, h: (k - 1) * pitch + 0.01) at {x: rp * cos(45 * k), y: rp * sin(45 * k), z: floor_h - 0.01}   // sets each blade's level
+  for k in 1..n {
+    post[k] = add cylinder(d: post_d, h: cov_z - floor_h) at {x: rp * cos(45 * k), y: rp * sin(45 * k), z: floor_h}
+    num[k] = cut text("{k}", size: 6.5, depth: 0.6, bold: true) on plate.top at {x: (rp + 8) * cos(45 * k - 11), y: (rp + 8) * sin(45 * k - 11)} spin (45 * k + 79)
+  }
+  for k in [1, 3, 5, 7]: pilot[k] = cut hole(M3 tap, depth: 11) on post[k].top
+}
+
+for k in 1..n {
+  let a = 45 * k
+  let z0 = floor_h + (k - 1) * pitch
+  part blade[k] material PETG color "#c9a227" {
+    leaf = polygon([r_ap * cos(a), r_ap * sin(a)],
+      spline([for i in 1..17: [r_ap * cos(a + span * i / 18), r_ap * sin(a + span * i / 18)]]),
+      [r_ap * cos(a + span), r_ap * sin(a + span)],
+      spline([for i in 1..5: [r_mid * cos(a + span) - leaf_w / 2 * cos(a + span - 30 * i), r_mid * sin(a + span) - leaf_w / 2 * sin(a + span - 30 * i)]]),
+      [(r_ap + leaf_w) * cos(a + span), (r_ap + leaf_w) * sin(a + span)],
+      spline([for i in 1..17: [(r_ap + leaf_w) * cos(a + span * (18 - i) / 18), (r_ap + leaf_w) * sin(a + span * (18 - i) / 18)]]),
+      [(r_ap + leaf_w) * cos(a), (r_ap + leaf_w) * sin(a)], h: leaf_t) at {x: 0, y: 0, z: z0}
+    neck = add stroke([(r_ap + leaf_w - 3) * cos(a), (r_ap + leaf_w - 3) * sin(a)], [rp * cos(a), rp * sin(a)], w: 9, h: leaf_t) at {x: 0, y: 0, z: z0}
+    hub  = add cylinder(d: hub_d, h: fl_z + fl_t - z0) at {x: rp * cos(a), y: rp * sin(a), z: z0}
+    lever = add stroke([rp * cos(a), rp * sin(a)], [px(0) * cos(a) - py(0) * sin(a), px(0) * sin(a) + py(0) * cos(a)], w: 7, h: arm_top - z0, round: true) at {x: 0, y: 0, z: z0}
+    pin  = add cylinder(d: pin_d, h: fl_t + 0.3) at {x: px(0) * cos(a) - py(0) * sin(a), y: px(0) * sin(a) + py(0) * cos(a), z: arm_top}
+    bore = cut hole(d: post_d + 2 * play) on hub.top through
+    foot = chamfer edges(leaf.bottom, bore) 0.4
+    num  = cut text("{k}", size: 6.5, depth: 0.5, bold: true) on lever.top at {x: rp * cos(a) + 8.4 * cos(a + arm_a), y: rp * sin(a) + 8.4 * sin(a + arm_a)} spin (a + arm_a + 90)
+  }
+}
+
+part ring material PETG print: flipped color "#4a6fa5" {
+  body   = cylinder(d: 2 * ring_r, h: fl_z + fl_t - lip_h) at {x: 0, y: 0, z: lip_h}
+  inside = cut cylinder(d: 2 * bore_r, h: fl_z - lip_h) at {x: 0, y: 0, z: lip_h}
+  eye    = cut hole(d: 2 * (rp + hub_d / 2 + 0.7)) on body.top through
+  cams   = cut stroke([for i in 0..18: [sx(i / 18), sy(i / 18)]], w: pin_d + 2 * play, round: true, depth: fl_t) on body.top repeat 8 around z
+  grips  = cut cylinder(d: 4, h: fl_z + fl_t) at {x: ring_r + 0.8, y: 0, z: 0} repeat 48 around z
+  mark   = cut box(4, 1.2, h: 0.8) on body.top at {x: (cov_r + 2.6) * cos(mark_a), y: (cov_r + 2.6) * sin(mark_a)} spin mark_a
+}
+
+part cover material PETG print: flipped color "#2b2f36" {
+  plate  = cylinder(d: 2 * cov_r, h: cov_t) at {x: 0, y: 0, z: cov_z}
+  collar = add cylinder(d: 2 * (rp - 6), h: cov_z - (floor_h + (n - 1) * pitch + leaf_t + 0.4)) on plate.bottom   // keeps the blade stack flat
+  window = cut hole(d: d_open) on plate.top through
+  screws = cut hole(M3 countersunk) on plate.top at [for k in [1, 3, 5, 7]: {x: rp * cos(45 * k), y: rp * sin(45 * k)}] through
+  for i in 0..7: tick[i] = cut box(3, 0.8, h: 0.6) on plate.top at {x: (cov_r - 2) * cos(mark_a + turn * i / 7), y: (cov_r - 2) * sin(mark_a + turn * i / 7)} spin (mark_a + turn * i / 7)
+  label_open = cut text("{d_open}", size: 6.5, depth: 0.6, bold: true, spacing: 0.5) on plate.top at {x: (cov_r - 8) * cos(mark_a + turn * (d_open - d_open) / (d_open - d_close)), y: (cov_r - 8) * sin(mark_a + turn * (d_open - d_open) / (d_open - d_close))} spin (mark_a + 90 + turn * (d_open - d_open) / (d_open - d_close))
+  label_mid = cut text("20", size: 6.5, depth: 0.6, bold: true, spacing: 0.5) on plate.top at {x: (cov_r - 8) * cos(mark_a + turn * (d_open - 20) / (d_open - d_close)), y: (cov_r - 8) * sin(mark_a + turn * (d_open - 20) / (d_open - d_close))} spin (mark_a + 90 + turn * (d_open - 20) / (d_open - d_close))
+  label_close = cut text("{d_close}", size: 6.5, depth: 0.6, bold: true, spacing: 0.5) on plate.top at {x: (cov_r - 8) * cos(mark_a + turn * (d_open - d_close) / (d_open - d_close)), y: (cov_r - 8) * sin(mark_a + turn * (d_open - d_close) / (d_open - d_close))} spin (mark_a + 90 + turn * (d_open - d_close) / (d_open - d_close))
+}
+
+hardware M3x12 countersunk x4 at cover.screws "cover to posts"
+
+assembly {
+  ring hinge +z at {x: 0, y: 0} range [0, turn] "turn the outer ring to close"
+  for k in 1..n { blade[k] hinge +z at {x: rp * cos(45 * k), y: rp * sin(45 * k)} follows ring steps [for i in 0..18: [turn * i / 18, th(i / 18)]] }
+}
+
+// Someone forcing the ring at its stop: 2 N*m is about 5 N on each pin
+fixed blade[8].bore
+load 5 N on blade[8].pin.side toward +y
+
+check single_solid(base)
+check single_solid(ring)
+check single_solid(cover)
+for k in 1..n { check single_solid(blade[k]) }
+for k in 2..n { check gap(blade[k - 1], blade[k]) >= 0.3 }
+check safety_factor(blade[8]) >= 2

@@ -39,7 +39,17 @@ pub fn text(query: &str, weave: bool, all: bool) -> Result<String, String> {
     }
     let hits = catalog::search(query);
     if hits.is_empty() {
-        return Err(format!("the catalogue has nothing for `{query}`. `ploceus hardware` lists what it has"));
+        // The nearest: what has one of its words in its name.
+        let mut near: Vec<&str> = Vec::new();
+        for w in given.iter().filter(|w| given.len() > 1 && !w.bytes().any(|c| c.is_ascii_digit())) {
+            for (e, _) in catalog::search(w).into_iter().take(4) {
+                if !near.contains(&e.title.as_str()) {
+                    near.push(&e.title);
+                }
+            }
+        }
+        let near = if near.is_empty() { String::new() } else { format!(" The nearest it has: {}.", near.join("; ")) };
+        return Err(format!("the catalogue has nothing for `{query}`.{near} `ploceus hardware` lists what it has"));
     }
     if weave {
         let it = Item::shown(hits[0].0, hits[0].1).ok_or("nothing to draw")?;

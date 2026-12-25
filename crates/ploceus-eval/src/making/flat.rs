@@ -189,6 +189,12 @@ pub fn bent(s: &Shape, m: &Material, r: &mut Report) {
     small(s, t, rules::SHEET_HOLE, 0.95, r);
 }
 
+/// Whether a face is one of the sheet's two sides: a flat one with another a thickness behind it.
+fn a_side(s: &Shape, f: FaceId, t: f64) -> bool {
+    let ploceus_geom::Surface::Plane { frame } = s.b.surface_of(f) else { return false };
+    (0..s.b.faces.len()).any(|j| matches!(s.b.surface_of(FaceId(j as u32)), ploceus_geom::Surface::Plane { frame: g } if g.z.dot(frame.z).abs() > 0.9999 && ((g.origin - frame.origin).dot(frame.z).abs() - t).abs() < 0.01 * t))
+}
+
 /// Holes and webs too small for the sheet they are in.
 fn small(s: &Shape, t: f64, hole: f64, web: f64, r: &mut Report) {
     let mut tiny: Vec<_> = s.holes().filter(|h| 2.0 * h.r < hole * t - 1e-3).collect();
@@ -208,7 +214,8 @@ fn small(s: &Shape, t: f64, hole: f64, web: f64, r: &mut Report) {
     if let Some((k, _, at)) = tooth {
         r.add("W0769", "Teeth too fine for the sheet", &[*at], format!("teeth {} mm thick, cut out of {} mm sheet: they burn away or come out ragged", mm(*k), mm(t)), format!("a module of {} mm or more, sheet of {} mm or less, or `made: machined`", mm(up(web * t * 2.0 / std::f64::consts::PI)), mm((k / web * 10.0).floor() / 10.0)));
     }
-    let w = thin(s, web * t);
+    // (Not what is left under a hole that stops in the sheet: that is drilled afterwards.)
+    let w = thin(s, web * t, &|f| a_side(s, f, t));
     if let Some((k, at, face)) = w.first() {
         let mut spots = vec![*at];
         spots.extend(w.iter().skip(1).map(|x| x.1));

@@ -1,0 +1,132 @@
+design stair_climber "Pair of three-wheel stair-climbing spiders for a shopping trolley, 12 mm axle"
+
+// ---- stairs, load, trolley ----
+param step_h   = 175 in 150..190        // riser
+param step_d   = 280 in 240..350        // tread
+param load_kg  = 25  in 5..30
+param jerk     = 2   in 1..3            // bump factor on every step
+param track    = 420 in 300..700        // middle of left spider to middle of right spider
+// ---- wheels ----
+param wheel_d  = 100 in 90..110
+param wheel_w  = 26  in 24..34
+param tyre_t   = 6   in 4..8
+param spacing  = 195 in 185..215        // wheel centre to wheel centre
+// ---- spider ----
+param plate_t  = 12  in 10..16
+param arm_w    = 28  in 24..32
+param side_gap = 2   in 1.5..4          // wheel to plate
+
+let r      = wheel_d / 2
+let R      = spacing / sqrt(3)          // spider centre to wheel centre
+let hub_z  = r + R / 2                  // axle height, two wheels on the ground
+let half   = wheel_w / 2 + side_gap     // middle of the wheel to the plate
+let out    = half + plate_t             // middle of the wheel to the outer face
+let rim    = wheel_d - 2 * tyre_t
+// climbing: front wheel against the riser, the next one comes down on the step above
+let land   = sqrt(spacing * spacing - step_h * step_h) - r   // how far past the edge it lands
+let trail  = step_d - r - spacing                         // rear wheel to the edge, front wheel at the next riser
+let peak   = load_kg * 9.81 * jerk                        // all of it on one wheel, jerked
+let inner  = arm_w / 2 / sin(60)
+let tip    = R + arm_w / 2
+
+check land >= 25
+check trail >= 25
+
+// plates 1, 2: left spider; 3, 4: right spider. All four are the same print.
+for i in 1..4 {
+  let s = if i <= 2 then -1 else 1
+  let d = if i == 1 or i == 3 then -1 else 1
+  let y0 = s * track / 2
+  part plate[i] material PETG print: plate.top color "#e07a1f" {
+    plate = polygon(
+      [tip * cos(90) + arm_w/2, tip, r: arm_w/2 - 0.5], [-arm_w/2, tip, r: arm_w/2 - 0.5],
+      [inner * cos(150), inner * sin(150), r: 40],
+      [tip * cos(210) - arm_w/2 * sin(30), tip * sin(210) + arm_w/2 * cos(30), r: arm_w/2 - 0.5],
+      [tip * cos(210) + arm_w/2 * sin(30), tip * sin(210) - arm_w/2 * cos(30), r: arm_w/2 - 0.5],
+      [0, -inner, r: 40],
+      [tip * cos(330) - arm_w/2 * sin(30), tip * sin(330) - arm_w/2 * cos(30), r: arm_w/2 - 0.5],
+      [tip * cos(330) + arm_w/2 * sin(30), tip * sin(330) + arm_w/2 * cos(30), r: arm_w/2 - 0.5],
+      [inner * cos(30), inner * sin(30), r: 40],
+      h: plate_t) at {x: 0, y: y0 + d * half, z: hub_z} along [0, d, 0]
+    hub   = add cylinder(d: 44, h: out) at {x: 0, y: y0, z: hub_z} along [0, d, 0]
+    boss  = add cylinder(d: 12, h: side_gap + 1) at [for a in [90, 210, 330]: {x: R * cos(a), y: y0 + d * wheel_w / 2, z: hub_z + R * sin(a)}] along [0, d, 0]
+    seat  = cut hole(6001 ball bearing) on hub.top
+    bore  = cut hole(d: 22) on hub.top through
+    eye_t = cut hole(M8 clearance) on plate.top at {x: 0, z: hub_z + R} through
+    eyes  = cut hole(M8 clearance) on plate.top at [{x: R * cos(210), z: hub_z - R / 2}, {x: R * cos(330), z: hub_z - R / 2}] through
+    soft  = chamfer edges(plate.top, plate) 1.5
+  }
+}
+
+// wheels 1-3 left, 4-6 right
+for i in 1..6 {
+  let y0 = if i <= 3 then -track / 2 else track / 2
+  let a = 90 + 120 * (i - 1)
+  let cx = R * cos(a)
+  let cz = hub_z + R * sin(a)
+  part core[i] material PETG print: disc.top color "#d9dde0" {
+    disc   = cylinder(d: rim, h: wheel_w) at {x: cx, y: y0 - wheel_w / 2, z: cz} along +y
+    groove = cut revolve(polygon([rim/2 - 2, -3], [rim/2 + 1, -6], [rim/2 + 1, 6], [rim/2 - 2, 3])) at {x: cx, y: y0, z: cz} along +y
+    seat_a = cut hole(608 ball bearing) on disc.top
+    seat_b = cut hole(608 ball bearing) on disc.bottom
+    bore   = cut hole(d: 18) on disc.top through
+    light  = cut hole(d: 18) on disc.top at circle(6, d: 54) through
+  }
+  part tyre[i] material TPU soft print: band.top color "#2b2d30" {
+    band = tube(od: wheel_d, id: rim, h: wheel_w) at {x: cx, y: y0 - wheel_w / 2, z: cz} along +y
+    rib  = add revolve(polygon([rim/2 - 2, -3], [rim/2 + 1, -6], [rim/2 + 1, 6], [rim/2 - 2, 3])) at {x: cx, y: y0, z: cz} along +y
+    round = chamfer edges(band.top, band.side), edges(band.bottom, band.side) 1.5
+  }
+  part sleeve[i] material PETG {       // keeps the two inner rings apart when the bolt is tight
+    tube = tube(od: 12, id: 8.4, h: wheel_w - 14) at {x: cx, y: y0 - wheel_w / 2 + 7, z: cz} along +y
+  }
+}
+
+part axle reference {                    // the trolley's own axle
+  rod = cylinder(d: 12, h: track + 2 * out + 40) at {x: 0, y: -track / 2 - out - 20, z: hub_z} along +y
+}
+for i in 1..4 {                          // DIN 705 collars, 1 mm shim ring behind each
+  let s = if i <= 2 then -1 else 1
+  let d = if i == 1 or i == 3 then -1 else 1
+  part collar[i] reference {
+    ring = std.shaft_collar_din705("12") at {x: 0, y: s * track / 2 + d * (out + 1), z: hub_z} along [0, d, 0]
+  }
+}
+
+assembly {
+  plate[1] hinge +y at {x: 0, y: -track / 2, z: hub_z} continuous "left spider tumbles"
+  plate[3] hinge +y at {x: 0, y: track / 2, z: hub_z} continuous "right spider tumbles"
+  plate[2] with plate[1]
+  plate[4] with plate[3]
+  for i in 1..6 {
+    core[i] hinge +y at {x: R * cos(90 + 120 * (i - 1)), y: 0, z: hub_z + R * sin(90 + 120 * (i - 1))} on plate[if i <= 3 then 1 else 3] continuous
+    tyre[i] with core[i]
+    sleeve[i] with plate[if i <= 3 then 1 else 3]
+  }
+}
+
+for i in 1..4 { hardware 6001 ball bearing x1 at plate[i].seat "spider on axle, sealed (2RS)" }
+for i in 1..6 {
+  hardware 608 ball bearing x1 at core[i].seat_a "wheel, sealed (2RS)"
+  hardware 608 ball bearing x1 at core[i].seat_b "wheel, sealed (2RS)"
+}
+for i in [1, 4] {
+  hardware M8x70 hex bolt x1 at plate[i].eye_t nut: lock washer: both "wheel bolt"
+  hardware M8x70 hex bolt x2 at plate[i].eyes nut: lock washer: both "wheel bolts"
+}
+hardware "shim ring 12x18x1 (DIN 988)" x4
+
+// ---- strength: two plates share one wheel ----
+fixed plate[1].seat
+fixed core[1].seat_a, core[1].seat_b
+loadcase climb { load (peak / 2) N on plate[1].eye_t toward +x }        // across the arm
+loadcase scuff { load 100 N on plate[1].eye_t toward +y }               // dragged sideways
+loadcase roll  { load peak N on core[1].disc.side toward -z }
+check safety_factor(plate[1], case: climb) >= 2.5
+check safety_factor(plate[1], case: scuff) >= 2
+check safety_factor(core[1], case: roll) >= 2.5
+check deflection(plate[1], case: climb) <= 2 mm
+for i in 1..4 { check single_solid(plate[i]) }
+check min_wall(plate[1]) >= 1.6
+check min_wall(core[1]) >= 1.6
+check fits_bed(plate[1], bed: size(250, 250, 250))

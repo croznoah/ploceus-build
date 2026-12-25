@@ -1,0 +1,83 @@
+design cam_cleat "Cam cleat for 8 mm rope: load pulls toward -x, tail leaves toward +x, lift the tail to release"
+
+// ---- rope and grip ----
+param rope_d  = 8 in 6..10          // rope as bought
+param grip    = 6 in 4..8           // rope thickness between the tooth tips under load (as drawn)
+param wedge   = 18 in 14..22        // cam angle: smaller squeezes harder
+param load_kg = 80 in 20..100
+param r_work  = 17 in 16..20        // cam radius where it grips, as drawn
+// ---- cams ----
+param swing   = 23 in 15..25        // each way from the drawn position, between the stops
+param pitch   = 8 in 6..10          // tooth pitch, degrees
+param tooth   = 1.0 in 0.6..1.4
+param teeth   = 8
+param disc_r  = 13.5
+param hub_r   = 10.8
+// ---- base ----
+param base_x  = 72
+param base_y  = 66
+param base_t  = 14 in 13.5..20      // the M8 thread of the pivot screw is 13.25 long
+param runner  = 3.2                 // the rope runs this far above the base
+param pin_r   = 13.2
+
+let c      = r_work * cos(wedge) + grip / 2                 // pivots at y = +c and -c
+let cam_z  = base_t + 0.4                                // up and down play
+let top_z  = base_t + 16                                   // 16 mm shoulder
+let bite_z = base_t + runner + 0.5                          // toothed part clears the runner
+let R(a)   = r_work * pow(2.718282, tan(wedge) * (a - wedge) * 0.0174533)   // spiral: same wedge angle everywhere
+let a0     = -10
+let pull   = load_kg * 9.81 / 2                             // N along the rope, each cam
+let push   = pull / tan(wedge)                              // N square to the rope, each cam
+let stop_a = swing + asin(2 / pin_r) + 0.3
+
+part base material al6061 made: machined {
+  plate  = rounded_box(base_x, base_y, h: base_t, r: 10)
+  ridge  = add box(base_x, 12, h: runner) on plate.top at {x: 0, y: 0}
+  groove = cut tube(od: 15, id: 10.8, h: 1.4) at [{x: 0, y: c, z: base_t - 1.4}, {x: 0, y: -c, z: base_t - 1.4}]
+  taps   = cut hole(M8 tap) on plate.top at [{x: 0, y: c}, {x: 0, y: -c}] through
+  pins   = cut hole(d: 4, depth: 10) on plate.top at [{x: -pin_r, y: c}, {x: -pin_r, y: -c}]
+  mounts = cut hole(M6 countersunk) on plate.top at [{x: 28, y: 24}, {x: 28, y: -24}, {x: -28, y: 24}, {x: -28, y: -24}] through
+  lead   = fillet edges(ridge.top, ridge.side(+x)), edges(ridge.top, ridge.side(-x)) 2.5
+}
+
+for i, s in [1, -1] {
+  part cam[i] material pacf print: flipped {
+    hub    = cylinder(r: hub_r, h: bite_z - cam_z + 1) at {x: 0, y: s * c, z: cam_z}
+    disc   = add cylinder(r: disc_r, h: top_z - bite_z) at {x: 0, y: s * c, z: bite_z}
+    bite   = add polygon([[0, 0], for k in 0..(teeth - 1), j in 0..2: [
+               (R(a0 + k * pitch + [0, 0.78, 0.9][j + 1] * pitch) - [tooth, 0, 0][j + 1]) * sin(a0 + k * pitch + [0, 0.78, 0.9][j + 1] * pitch),
+               -s * (R(a0 + k * pitch + [0, 0.78, 0.9][j + 1] * pitch) - [tooth, 0, 0][j + 1]) * cos(a0 + k * pitch + [0, 0.78, 0.9][j + 1] * pitch)],
+               [disc_r * sin(104), -s * disc_r * cos(104)]], h: top_z - bite_z) at {x: 0, y: s * c, z: bite_z}
+    funnel = chamfer bite.top.edges 1.2
+    bore   = cut hole(d: 10.2) on disc.top at {x: 0, y: s * c} through
+    pocket = cut cylinder(d: 15, h: 3) at {x: 0, y: s * c, z: cam_z}
+    notch  = cut polygon([for k in 0..8: [-10.9 * cos(stop_a * (k / 4 - 1)), 10.9 * sin(stop_a * (k / 4 - 1))],
+               [-20 * cos(stop_a), 20 * sin(stop_a)], [-26, 0], [-20 * cos(stop_a), -20 * sin(stop_a)]], h: 40) at {x: 0, y: s * c, z: 0}
+    foot   = chamfer edges(disc.top, bore) 0.4
+  }
+  part stop[i] reference material aisi4140 {
+    pin = std.dowel_pin("4", l: 20) at {x: -pin_r, y: s * c, z: base_t - 10}
+  }
+}
+
+part rope reference soft color "#c8452d" {
+  line = cylinder(d: rope_d, h: 130) at {x: -65, y: 0, z: base_t + runner + rope_d / 2} along +x
+}
+
+assembly {
+  cam[1] hinge +z at {x: 0, y: c}  range [-swing, swing] "+ opens"
+  cam[2] hinge -z at {x: 0, y: -c} range [-swing, swing] "+ opens"
+}
+hardware M6x30 countersunk socket screw x4 at base.mounts "into M6 nuts or tapped holes behind"
+
+hardware 10x16 shoulder screw x1 at cam[1].bore "pivot, into the tapped base, threadlocker"
+hardware 10x16 shoulder screw x1 at cam[2].bore "pivot, into the tapped base, threadlocker"
+
+// 80 kg on the rope: half on each cam, plus the wedging push, on the three teeth that bite
+fixed cam[1].bore
+load push N on cam[1].bite.side(8), cam[1].bite.side(9), cam[1].bite.side(11), cam[1].bite.side(12), cam[1].bite.side(14), cam[1].bite.side(15) within z 17..26 toward +y
+load pull N on cam[1].bite.side(10), cam[1].bite.side(13), cam[1].bite.side(16) within z 17..26 toward -x
+fixed base.mounts
+check safety_factor(cam[1]) >= 3
+check single_solid(cam[1])
+check min_wall(cam[1]) >= 1.6

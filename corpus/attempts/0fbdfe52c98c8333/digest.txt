@@ -1,0 +1,98 @@
+bit_u_joint: Universal joint for 6.35 mm hex bits, 30 degree corner, 8 N*m, 17-4 PH stainless
+built in 400 ms, 7 parts, 6 errors, 4 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0532 shank_yoke.root, E0514 shank_yoke.tip, E0532 socket_yoke.root, E0520 socket_yoke.rim, E0641 shank_yoke.shank.side(2), E0641 shank_yoke.shank.side(5) and 4 more (each with its fix under `problems` at the end)
+
+part shank_yoke (stainless174, machined): 16 x 16 x 44.033 mm (x -8..8, y -8..8, z -40.133..3.9), 2,196.1 mm³, 38 faces, 2 holes or loops through
+  root    fillet                               FAILED (see problems)
+  tip     chamfer                              FAILED (see problems)
+  (9 more features built; --detail shank_yoke lists them)
+
+part socket_yoke (stainless174, machined): 16 x 16 x 27.433 mm (x -8..8, y -8..8, z -3.9..23.533), 2,332.9 mm³, 27 faces, 2 holes or loops through
+  root    fillet                               FAILED (see problems)
+  rim     chamfer                              FAILED (see problems)
+  (9 more features built; --detail socket_yoke lists them)
+
+part cross (stainless174, machined): 8 x 8 x 8 mm (x -4..4, y -4..4, z -4..4), 319.6 mm³, 25 faces, 3 holes or loops through
+  (4 features built; --detail cross lists them)
+
+part main_pin (stainless174, machined): 15 x 5 x 5 mm (x -7.5..7.5, y -2.5..2.5, z -2.5..2.5), 257.4 mm³, 6 faces, 1 hole or loop through
+  (3 features built; --detail main_pin lists them)
+
+part cross_pin (stainless174, machined): 3 x 15 x 3 mm (x -1.5..1.5, y -7.5..7.5, z -1.5..1.5), 105.2 mm³, 5 faces
+  (2 features built; --detail cross_pin lists them)
+
+part magnet (reference): 6 x 6 x 2 mm (x -3..3, y -3..3, z 10.333..12.333), 56.5 mm³, 3 faces
+  body  cylinder d6 h2       +56.5 mm³  [x -3..3, y -3..3, z 10.33..12.33]
+
+part bit (reference): 7.332 x 6.35 x 25 mm (x -3.666..3.666, y -3.175..3.175, z 12.533..37.533), 873 mm³, 8 faces
+  body  hex af6.35 at …          +873 mm³  [x -3.67..3.67, y -3.18..3.18, z 12.53..37.53]
+note[N0300] motion: `cross` hinge about +x through (0, 0, 0), -35..35°: moves freely, hits nothing; past -35° it runs on 2 to 8° until `cross` meets … [more: --detail N0300]
+note[N0300] motion: `socket_yoke` hinge about +y through (0, 0, 0), -35..35° on `cross`: moves freely, hits nothing; past -35° it runs on 2 to 8° until … [more: --detail N0300]
+note[N0202] bill of materials: make shank_yoke (17.1 g Stainless 17-4 PH (H900), 2.2 cm³), socket_yoke (18.2 g Stainless 17-4 PH (H900), 2.3 cm³), cross (2.5 g … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `shank_yoke`: 6 (6 along z within [x -3.7..3.7, y -3.2..3.2, z -28.7..-12.9])
+note[N0110] gaps between parts: `shank_yoke` to `socket_yoke` 0.21 mm at the closest, near (4, 4, 0); `shank_yoke` to `cross` 0.05 mm at the closest, near (-4, … [more: --detail N0110]
+note[N0760] making: `cross`, machined, of Stainless 17-4 PH (H900): held 4 ways up, cut from -x, +x, -y, +y; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0760] making: `main_pin`, machined, of Stainless 17-4 PH (H900): held 2 ways up, cut from -y, +y; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0760] making: `cross_pin`, machined, of Stainless 17-4 PH (H900): held 2 ways up, cut from +y, -y; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0703] balance: `cross` with `main_pin`, `socket_yoke`, `cross_pin`, `magnet`, `bit` (24.671 g) turns about the x axis through (0, 0, 0): centre of mass … [more: --detail N0703]
+note[N0703] balance: `socket_yoke` with `cross_pin`, `magnet`, `bit` (20.17 g) turns about the y axis through (0, 0, 0): centre of mass (0, 0, 11.8) at 11.8 mm … [more: --detail N0703]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 0 supports
+
+problems
+error[E0532] shank_yoke.root: `edges(hub.top, ears)` matches no sharp edges of the part
+  --> design.weave:42:18
+   |  root  = fillet edges(hub.top, ears) 0.8
+   |                 ^^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+error[E0514] shank_yoke.tip: `shank` has no face `end`
+  --> design.weave:45:19
+   |  tip   = chamfer edges(shank.end, shank) 0.6
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: side(1) (faces +x tilted 30° toward -y), side(-y), side(3) (faces -x tilted 30° toward -y), side(4) (faces -x tilted 30° toward +y), side(+y), side(6) (faces +x tilted 30° toward +y), top (faces -z)
+   = may only come from `shank_yoke.root` failing: fix that first, then look at this again
+error[E0532] socket_yoke.root: `edges(hub.bottom, ears)` matches no sharp edges of the part
+  --> design.weave:57:18
+   |  root  = fillet edges(hub.bottom, ears) 0.8
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+error[E0520] socket_yoke.rim: a chamfer of 1 mm does not fit on the edge between hub.top and hub.side: `step` already cut into hub.top at this corner, leaving it only 0.95 mm wide there
+  --> design.weave:59:3
+   |  rim   = chamfer edges(hub.top, hub.side) 1
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `rim   = chamfer edges(hub.top, hub.side) 0.75` (tried: it builds): the largest of 0.75, 0.5, 0.3 that does. Or: `step` and this chamfer meet at the corner, and made one after the other the second has no room: chamfer both sets of edges in one chamfer, at one size
+   = kernel: chamfer, blend-size (face-too-narrow): hub.top (plane), hub.side (cylinder), edge 34 (circle); size 1; width 0.95; largest 0.95
+   = may only come from `socket_yoke.root` failing: fix that first, then look at this again
+error[E0641] `shank_yoke.shank.side(2)`: `shank_yoke.shank` has no face `side(2)`
+  --> design.weave:93:33
+   |  fixed shank_yoke.shank.side(1), shank_yoke.shank.side(2), shank_yoke.shank.side(3), shank_yoke.shank.side(4), shank_yoke.shank.side(5), shank_yoke.shank.side(6) within z tail_z..(tail_z + 7)
+   |                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `shank_yoke.shank.side(1)` (tried: it builds)? Its faces: side(+y), side(-y), side(1), side(3), side(4), side(6), top (`shank_yoke.shank.side(1)` faces +x tilted 30° toward -y)
+   = may only come from `shank_yoke.root` failing: fix that first, then look at this again
+error[E0641] `shank_yoke.shank.side(5)`: `shank_yoke.shank` has no face `side(5)`
+  --> design.weave:93:111
+   |  fixed shank_yoke.shank.side(1), shank_yoke.shank.side(2), shank_yoke.shank.side(3), shank_yoke.shank.side(4), shank_yoke.shank.side(5), shank_yoke.shank.side(6) within z tail_z..(tail_z + 7)
+   |                                                                                                                ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `shank_yoke.shank.side(1)` (tried: it builds)? Its faces: side(+y), side(-y), side(1), side(3), side(4), side(6), top (`shank_yoke.shank.side(1)` faces +x tilted 30° toward -y)
+   = may only come from `shank_yoke.root` failing: fix that first, then look at this again
+warning[W0518] shank_yoke.hub: `hub` covers part of the opening of `gap`
+  --> design.weave:37:3
+   = fix: what goes through that opening (a cable, a plug, a screw) is blocked where this sits: move one of them clear (compare their [x … y … z …] ranges), or cut the opening again after this feature if it should go through it too
+   = may only come from `shank_yoke.root` failing: fix that first, then look at this again
+warning[W0518] socket_yoke.hub: `hub` covers part of the opening of `gap`
+  --> design.weave:52:3
+   = fix: what goes through that opening (a cable, a plug, a screw) is blocked where this sits: move one of them clear (compare their [x … y … z …] ranges), or cut the opening again after this feature if it should go through it too
+   = may only come from `socket_yoke.root` failing: fix that first, then look at this again
+warning[W0577] `main_pin` and `shank_yoke` are locked together (and `main_pin` the same way: one `accept` covers them): neither comes off the other in a straight line along x, y or z, the only moves tried (they interlock around x -7.5..7.5, y -2.5..2.5, z -2.5..2.5). They cannot be put together as modelled.
+  --> design.weave:69:6
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid. If it goes in with a turn or a tilt (a bayonet, a cam lock), `accept W0577` with how. If it bends its way in (a zip tie, a strap, a cable), say so: `part … reference soft`. If the printed part snaps on, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0577` with that as the reason
+   = may only come from `shank_yoke.root` failing: fix that first, then look at this again
+warning[W0544] magnet: `magnet` sits in `socket_yoke` with its top 11.2 mm below the rim and 0 mm beside it at the closest: fingers cannot get beside it to lift it out (a fingertip needs about 15 mm of room beside it, or it standing 10 mm above the wall, on two opposite sides)
+  --> design.weave:80:6
+   = fix: cut a finger notch into two opposite walls, down past its top; or make the hollow shallower so it stands up out of it; or give it room beside it. If something holds it in on purpose (a lid, screws), this does not apply
+   = may only come from `socket_yoke.root` failing: fix that first, then look at this again
+summarised: the full digest is 13719 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 6 errors, 4 warnings; first error[E0532] shank_yoke.root; fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet; all of them, with fixes, under `problems` above
+wrote o.png (4 views, drawn on the CPU in 62 ms)

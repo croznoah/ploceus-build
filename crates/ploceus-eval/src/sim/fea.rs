@@ -677,7 +677,8 @@ fn given(pm: &crate::PartModel, body: &Body, case: &LoadCase, mut mesh: ploceus_
     //    short by a busy machine).
     // 7: what pulls the layers apart at a clamp's rim is judged like the peak there.
     // 8: loads are kept by their pattern (`pattern`), the answer scaled to them.
-    h.bytes(b"ploceus fea 8");
+    // 9: a force across a bore presses on the half it pushes against, not all round.
+    h.bytes(b"ploceus fea 15");
     let load = pattern(pm, case);
     for p in &mesh.positions {
         h.v(*p);
@@ -948,7 +949,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     };
     let Given { mesh, vertices, triangles, supports, loads, skipped, mut h, load } = given(pm, body, case, mesh, h0, merge);
     if supports.iter().all(|s| s.kind == ploceus_sim::fea::SupportKind::Pushes) && !stands(pm, case)? {
-        return Err(Failed::Msg(format!("nothing holds `{}` in case {}{}", pm.name, case.name, if supports.is_empty() { "" } else { ": `rests` only pushes back, and the loads do not press it on there, so add what holds it, `fixed` on its screw holes or seats" })));
+        return Err(Failed::Msg(format!("nothing holds `{}` in case {}{}", pm.name, case.name, if supports.is_empty() { "" } else { ": `rests` only pushes back, and the loads do not press it on there, so add what holds it: `fixed` on its screw holes or seats; or, where weight and friction hold it, the load that presses it down, in this case too" })));
     }
     if loads.is_empty() {
         return Err(Failed::Msg(if skipped.is_empty() {

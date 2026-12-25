@@ -1,0 +1,85 @@
+== design
+built in 206 ms, 37 parts, 1 error, 0 warnings; 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 tile1.soft (each with its fix under `problems` at the end)
+
+--
+note[N0602] material: `tile1` PETG 317.4 g solid, about 84.9 g printed, 27.79 m of filament; `tile4` PETG 317.4 g solid, about 84.9 g printed, 27.79 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 9 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `tile1`; plate 2: `tile4`; plate 3: `tile7`; plate … [more: --detail N0603]
+note[N0702] water: `tile1` fills with up to 41.42 ml in 3 basin(s), 41.42 ml stays after draining: basin 1 on `tile1.troughs.side`: 13.81 ml, 13.5 mm deep, … [more: --detail N0702]
+--
+error[E0520] tile1.soft: the result would have zero thickness along an edge near (-238.850, -99.454, 30.148)
+  --> design.weave:42:5
+   |  soft = fillet slope.edges 1.5
+--
+end: 1 error, 0 warnings; 7 checks pass; first error[E0520] tile1.soft; fix: there, `slope` and `plate` are less than 3 mm apart (twice the fillet), so the fillet has no room: use a fillet under half that gap, leave out the edges along `…; all of them, with fixes, under `problems` above
+== scratch/a
+built in 294 ms, 37 parts, 2 errors, 0 warnings; 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 tile1.soft, E0904 tile1.rims (each with its fix under `problems` at the end)
+
+--
+note[N0602] material: `tile1` PETG 317.4 g solid, about 84.9 g printed, 27.79 m of filament; `tile4` PETG 317.4 g solid, about 84.9 g printed, 27.79 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 9 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `tile1`; plate 2: `tile4`; plate 3: `tile7`; plate … [more: --detail N0603]
+note[N0702] water: `tile1` fills with up to 41.42 ml in 3 basin(s), 41.42 ml stays after draining: basin 1 on `tile1.troughs.side`: 13.81 ml, 13.5 mm deep, … [more: --detail N0702]
+--
+error[E0520] tile1.soft: the result would have zero thickness along an edge near (-238.850, -99.454, 30.148)
+  --> a.weave:42:5
+   |  soft = fillet slope.edges 1.5
+--
+error[E0904] tile1.rims: the chamfer would leave a step where a round's edge stops short (near (-85.16, -187.16, 15.60)): it is not built yet for these edges
+  --> a.weave:44:20
+   |  rims = chamfer edges(slope, troughs) 0.8
+--
+   = may only come from `tile1.soft` failing: fix that first, then look at this again
+summarised: the full digest is 19899 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 0 warnings; 7 checks pass; first error[E0520] tile1.soft; fix: there, `slope` and `plate` are less than 3 mm apart (twice the fillet), so the fillet has no room: use a fillet under half that gap, leave out the edges along `…; all of them, with fixes, under `problems` above
+== scratch/b
+built in 873 ms, 37 parts, 2 errors, 0 warnings; 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 tile1.soft, E0904 tile1.rims (each with its fix under `problems` at the end)
+
+--
+note[N0602] material: `tile1` PETG 317.4 g solid, about 84.9 g printed, 27.79 m of filament; `tile4` PETG 317.4 g solid, about 84.9 g printed, 27.79 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 9 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `tile1`; plate 2: `tile4`; plate 3: `tile7`; plate … [more: --detail N0603]
+note[N0702] water: `tile1` fills with up to 41.42 ml in 3 basin(s), 41.42 ml stays after draining: basin 1 on `tile1.troughs.side`: 13.81 ml, 13.5 mm deep, … [more: --detail N0702]
+--
+error[E0520] tile1.soft: the result would have zero thickness along an edge near (-238.850, -99.454, 30.148)
+  --> b.weave:42:5
+   |  soft = fillet slope.edges 1.5
+--
+error[E0904] tile1.rims: the fillet would leave a step where a round's edge stops short (near (-85.34, -187.08, 15.20)): it is not built yet for these edges
+  --> b.weave:44:19
+   |  rims = fillet edges(slope, troughs) 1
+--
+   = may only come from `tile1.soft` failing: fix that first, then look at this again
+summarised: the full digest is 19830 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 0 warnings; 7 checks pass; first error[E0520] tile1.soft; fix: there, `slope` and `plate` are less than 3 mm apart (twice the fillet), so the fillet has no room: use a fillet under half that gap, leave out the edges along `…; all of them, with fixes, under `problems` above
+spice_drawer_insert: Nine identical drop-in tiles that hold 27 spice jars tilted, lids raised toward the back of the drawer
+built in 260 ms, 37 parts, 1 error, 0 warnings; 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0520] tile1.soft: the result would have zero thickness along an edge near (-238.850, -99.454, 30.148)
+  --> design.weave:42:5
+   |  soft = fillet slope.edges 1.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: there, `slope` and `plate` are less than 3 mm apart (twice the fillet), so the fillet has no room: use a fillet under half that gap, leave out the edges along `plate` (`edges(face, feature)` picks edges between two features), or fillet before `plate` is made (smaller sizes tried (1.15, 0.75, 0.45) do not build either)
+   = kernel: union in fillet, zero-thickness (zero-thickness): soft.face (cylinder), soft.end (plane), soft.face (cylinder), soft.tool1 (plane); the solids touch along an edge; at (-238.85, -99.454, 30.148)
+wrote b.png (2 views, drawn on the CPU in 47 ms)
+wrote a.png (2 views, drawn on the CPU in 118 ms)
+spice_drawer_insert: Nine identical drop-in tiles that hold 27 spice jars tilted, lids raised toward the back of the drawer
+built in 526 ms, 37 parts, 2 errors, 0 warnings; 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0520] tile1.soft: the result would have zero thickness along an edge near (-238.850, -99.454, 30.148)
+  --> a.weave:42:5
+   |  soft = fillet slope.edges 1.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: there, `slope` and `plate` are less than 3 mm apart (twice the fillet), so the fillet has no room: use a fillet under half that gap, leave out the edges along `plate` (`edges(face, feature)` picks edges between two features), or fillet before `plate` is made (smaller sizes tried (1.15, 0.75, 0.45) do not build either)
+   = kernel: union in fillet, zero-thickness (zero-thickness): soft.face (cylinder), soft.end (plane), soft.face (cylinder), soft.tool1 (plane); the solids touch along an edge; at (-238.85, -99.454, 30.148)
+error[E0904] tile1.rims: the chamfer would leave a step where a round's edge stops short (near (-85.16, -187.16, 15.60)): it is not built yet for these edges
+  --> a.weave:44:20
+   |  rims = chamfer edges(slope, troughs) 0.8
+   |                 ^^^^^^^^^^^^^^^^^^^^^
+   = fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one chamfer with the round they run into, or use `chamfer outside 0.8`, which rounds what it can and lists what it left sharp (smaller sizes tried (0.6, 0.4, 0.25) do not build either)
+   = kernel: chamfer, junction-check (tool-step): rims.tool2 (plane); leave a step where a round's edge stops short (near (-85.16, -187.16, 15.60)); at (-85.157, -187.163, 15.596)
+   = may only come from `tile1.soft` failing: fix that first, then look at this again
+wrote c.png (2 views, drawn on the CPU in 43 ms)

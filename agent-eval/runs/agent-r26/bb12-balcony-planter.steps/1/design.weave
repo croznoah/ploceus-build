@@ -1,0 +1,234 @@
+design balcony_planter "Self-watering wooden planter 800 x 300 x 300, hung inside a balcony railing on two cut steel brackets"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: ASA }
+mounted on wall
+
+// ---- the railing: measure these three first
+param rail_h = 1100 in 900..1300        // floor to the top of the rail @user
+param rail_w = 50 in 40..80             // flat bar, lying flat
+param rail_t = 10 in 5..20              // its thickness (assumed)
+param rest_gap = 15 in 8..40            // rail's inner edge to the face of the balusters (assumed)
+// ---- the planter
+param len = 800 in 600..1000
+param dep = 300 in 260..350
+param hei = 300 in 280..400
+param t = 20 in 18..24                  // boards
+param trim_t = 18 in 15..22
+param post = 28 in 25..35
+param tub_t = 5 in 4..8
+param water = 65 in 40..90              // depth of water when it overflows
+param air = 25 in 24..40                // water to platform, the overflow pipe fits in it
+param plate_t = 8 in 6..10
+param soil_kg = 60 in 20..80            // wet soil, as asked
+// ---- the steel
+param st = 12 in 10..15                 // plate thickness
+param hook_t = 32 in 25..45            // steel over the rail
+param bx = 240 in 150..300              // brackets at -bx and +bx: between two balusters
+
+let z0 = rail_h - hei                   // underside of the box; its top is level with the rail
+let iw = len - 2*t
+let id = dep - 2*t
+let wall_h = hei - trim_t
+let bh = (wall_h - 3)/2                 // two boards with 3 mm between
+let tw = iw - 2*post - 4                // tub outside
+let td = id - 4
+let tl = tw - 2*tub_t                   // tub inside
+let tb = td - 2*tub_t
+let zf = z0 + t + tub_t                 // tank floor
+let zw = zf + water                     // full
+let zp = zw + air                       // underside of the platform
+let ztub = z0 + wall_h - 2              // tub rim
+let slat = (id - 8)/3
+let pipe_top = z0 + hei - 10
+let cap_top = pipe_top + 4
+let px = tl/2 - 35                      // fill and gauge pipes, front corners
+let py = -(tb/2 - 33)
+let legs = [[-300, 80], [0, 80], [300, 80], [-245, -85], [0, -85], [245, -85]]
+let wicks = [-150, 150]
+let up = 30                             // upright's depth beside the rail
+let ry = dep/2 + up + 1                 // rail's inner edge
+let draft = 16                          // how deep the float sits in the water
+let rise = water - draft
+let water_kg = 11.5
+let dead_kg = 26
+
+part railing reference fixed material s235 {
+  bar = box(1100, rail_w, h: rail_t) at {x: 0, y: ry + rail_w/2, z: rail_h - rail_t}
+  low = add box(1100, 30, h: 10) at {x: 0, y: ry + rail_w/2, z: 90}
+  bal = add box(20, rail_w - 2*rest_gap, h: rail_h - rail_t - 90) at [for i in 0..8: {x: -540 + i*120, y: ry + rail_w/2, z: 90}]
+}
+
+// ---- steel: flat plate cut to outline, no bends and no welds
+for i, s in [-1, 1] {
+  part bracket[i] material s235 made: cut color "#3a3d40" {
+    // points are [y, z]
+    body = polygon([-dep/2 + 15, z0], [dep/2, z0, r: 12], [dep/2, rail_h + hook_t, r: 4], [ry + rail_w + 20, rail_h + hook_t, r: 12], [ry + rail_w + 20, rail_h - rail_t - 45, r: 6], [ry + rail_w, rail_h - rail_t - 45], [ry + rail_w, rail_h], [ry - 1, rail_h], [ry - 1, z0 - 35, r: 10], [30, z0 - 35], [-dep/2 + 15, z0 - 18, r: 6], h: st) at {x: s*bx - st/2, y: 0, z: 0} along +x
+    taps = cut hole(M6 tap, depth: 16) at [for y in [-(slat + 4), 0, slat + 4]: {x: s*bx, y: y, z: z0}] along -z
+    bar_taps = cut hole(M6 tap, depth: 16) at {x: s*bx, y: ry - 1, z: z0 - 16} along -y
+    keep = cut hole(d: 9) at [{x: s*bx - st/2, y: dep/2 + up/2, z: rail_h - rail_t - 25}, {x: s*bx - st/2, y: ry + rail_w + 10, z: rail_h - rail_t - 25}] along +x through
+  }
+  part keeper[i] material s235 made: cut color "#3a3d40" {   // closes the hook under the rail
+    body = box(x: 5, y: rail_w + up/2 + 37, z: 26) at {x: s*bx + st/2 + 2.5, y: (dep/2 + up/2 + ry + rail_w + 10)/2, z: rail_h - rail_t - 38}
+    holes = cut hole(d: 9) on body.side(+x) at [{y: dep/2 + up/2, z: rail_h - rail_t - 25}, {y: ry + rail_w + 10, z: rail_h - rail_t - 25}] through
+  }
+  hardware M8x30 hex bolt x2 at keeper[i].holes nut: lock washer: both "keeper under the rail"
+}
+part crossbar material douglasfir made: cut grain: x {       // lies against the balusters
+  body = box(x: 640, y: rest_gap + 1, z: 50) at {x: 0, y: ry - 1 + (rest_gap + 1)/2, z: z0 - 35}
+  holes = cut hole(M6 countersunk) on body.side(+y) at [{x: -bx, z: z0 - 16}, {x: bx, z: z0 - 16}] through
+}
+hardware M6x25 countersunk x2 at crossbar.holes "crossbar to brackets"
+
+// ---- wood
+for i in 1..3 {
+  part floor_slat[i] material douglasfir made: cut grain: x color "#b9834f" {
+    body = box(iw, slat, h: t) at {x: 0, y: (i - 2)*(slat + 4), z: z0}
+    bolts = cut hole(M6 countersunk) on body.top at [{x: -bx, y: (i - 2)*(slat + 4)}, {x: bx, y: (i - 2)*(slat + 4)}] through
+    for k in [1] if i != 2 { up_screws[k] = cut hole(d: 4.5, csk: 9) on body.bottom at [for s in [-1, 1]: {x: s*(iw/2 - post/2), y: (i - 2)*(id/2 - post/2)}] through }
+  }
+  hardware M6x30 countersunk x2 at floor_slat[i].bolts "floor to brackets"
+}
+hardware 4x50 wood screw x2 at floor_slat1.up_screws1 "floor to posts"
+hardware 4x50 wood screw x2 at floor_slat3.up_screws1 "floor to posts"
+for i in 1..2, j in 1..2 {
+  let s = 2*i - 3
+  let q = 2*j - 3
+  part corner_post[2*(i - 1) + j] material douglasfir made: cut grain: z color "#b9834f" {
+    body = box(post, post, h: wall_h - t) at {x: s*(iw/2 - post/2), y: q*(id/2 - post/2), z: z0 + t}
+  }
+}
+for j in 1..2 {
+  let zb = z0 + (j - 1)*(bh + 3)
+  part front[j] material douglasfir made: cut grain: x color "#b9834f" {
+    body = box(len, t, h: bh) at {x: 0, y: -(dep - t)/2, z: zb}
+    holes = cut hole(d: 4.5, csk: 9) on body.side(-y) at [for x in [-1, 1], z in [-40, 40]: {x: x*(iw/2 - post/2), z: zb + bh/2 + z}] through
+  }
+  hardware 4x40 wood screw x4 at front[j].holes "front to posts"
+  part back[j] material douglasfir made: cut grain: x color "#b9834f" {
+    // the lowest starts above the bracket's rounded corner
+    body = box(len, t, h: if j == 1 then bh - t else bh) at {x: 0, y: (dep - t)/2, z: if j == 1 then z0 + t else zb}
+    holes = cut hole(d: 4.5, csk: 9) on body.side(+y) at [for x in [-1, 1], z in [-36, 40]: {x: x*(iw/2 - post/2), z: zb + bh/2 + z}] through
+  }
+  hardware 4x40 wood screw x4 at back[j].holes "back to posts"
+  for i, s in [-1, 1] {
+    part end[2*(i - 1) + j] material douglasfir made: cut grain: y color "#b9834f" {
+      body = box(t, id, h: bh) at {x: s*(len - t)/2, y: 0, z: zb}
+      holes = cut hole(d: 4.5, csk: 9) on body.side(if s < 0 then -x else +x) at [for y in [-1, 1], z in [-26, 26]: {y: y*(id/2 - post/2), z: zb + bh/2 + z}] through
+      for k in [1] if s < 0 and j == 1 { spill[k] = cut hole(d: 28) on body.side(-x) at {y: 0, z: zw + 10.7} through }
+    }
+    hardware 4x40 wood screw x4 at end[2*(i - 1) + j].holes "end to posts"
+  }
+}
+for i, s in [-1, 1] {
+  part rim_long[i] material douglasfir made: cut grain: x color "#b9834f" {
+    body = box(len, 30, h: trim_t) at {x: 0, y: s*(dep/2 - 15), z: z0 + wall_h}
+    holes = cut hole(d: 4.5, csk: 9) on body.top at [for x in [-340, -115, 115, 340]: {x: x, y: s*(dep - t)/2}] through
+  }
+  hardware 4x40 wood screw x4 at rim_long[i].holes "rim to boards"
+  part rim_end[i] material douglasfir made: cut grain: y color "#b9834f" {
+    body = box(58, dep - 60, h: trim_t) at {x: s*(len/2 - 29), y: 0, z: z0 + wall_h}
+    holes = cut hole(d: 4.5, csk: 9) on body.top at [{x: s*(len - t)/2, y: -70}, {x: s*(len - t)/2, y: 70}] through
+  }
+  hardware 4x40 wood screw x2 at rim_end[i].holes "rim to ends"
+}
+
+// ---- water
+part tub material pvc color "#5b6770" {                       // five 5 mm sheets, solvent-welded
+  body = box(tw, td, h: ztub - z0 - t) at {x: 0, y: 0, z: z0 + t}
+  cavity = cut pocket(inset: tub_t, depth: ztub - zf) on body.top
+  spill = cut hole(d: 25) on body.side(-x) at {y: 0, z: zw + 10.7} through 10
+}
+part overflow material pvc color "#d8d8d8" {                  // 25 mm pipe, takes a hose
+  body = tube(od: 25, id: 21.4, h: (len - tl)/2 + 25) at {x: -len/2 - 25, y: 0, z: zw + 10.7} along +x
+}
+part platform material pvc made: cut color "#8b949b" {
+  plate = box(tl - 4, tb - 4, h: plate_t) at {x: 0, y: 0, z: zp}
+  wells = cut hole(d: 103) on plate.top at [for x in wicks: {x: x, y: 0}] through
+  pipes = cut hole(d: 41) on plate.top at [{x: -px, y: py}, {x: px, y: py}] through
+  drains = cut hole(d: 6) on plate.top at [for i in 0..16, j in 0..4 if (abs(abs(i*40 - 320) - 150) > 62 or abs(j*45 - 90) > 62) and (abs(i*40 - 320) < 215 or abs(j*45 - 90) < 40) and (abs(i*40 - 320) > 30 or abs(j*45 - 90) < 40): {x: i*40 - 320, y: j*45 - 90}] through
+}
+for i, x in wicks {
+  part wick[i] material pvc color "#b8683c" {                 // 110 mm pipe full of soil, stands in the water
+    body = tube(od: 110, id: 103.6, h: zp - zf) at {x: x, y: 0, z: zf}
+    slits = cut box(4, 130, h: 55) at {x: x, y: 0, z: zf + 8} spin 0
+    slits_b = cut box(4, 130, h: 55) at {x: x, y: 0, z: zf + 8} spin 45
+    slits_c = cut box(4, 130, h: 55) at {x: x, y: 0, z: zf + 8} spin 90
+    slits_d = cut box(4, 130, h: 55) at {x: x, y: 0, z: zf + 8} spin 135
+  }
+}
+for i, p in legs {
+  part leg[i] material pvc color "#8b949b" {
+    body = tube(od: 50, id: 44, h: zp - zf) at {x: p[1], y: p[2], z: zf}
+    lets = cut box(60, 8, h: 12) at [{x: p[1], y: p[2], z: zf + 10}, {x: p[1], y: p[2], z: zp - 20}]
+  }
+}
+for i, s in [-1, 1] {
+  part pipe[i] material pvc color "#d8d8d8" {                 // left: pour in. right: the gauge
+    body = tube(od: 40, id: 36.4, h: pipe_top - zf) at {x: s*px, y: py, z: zf}
+    feet_a = cut box(50, 14, h: 30) at {x: s*px, y: py, z: zf - 1}
+    feet_b = cut box(14, 50, h: 30) at {x: s*px, y: py, z: zf - 1}
+  }
+  part cap[i] material ASA print: flipped color "#2b2b2b" {
+    top_ = cylinder(d: 48, h: 4) at {x: s*px, y: py, z: pipe_top}
+    plug = add cylinder(d: 35.8, h: 12) on top_.bottom
+    for k in [1] if s > 0 { bore[k] = cut hole(d: 6) on top_.top through }
+    ease = chamfer top_.top.edges 0.6
+  }
+}
+part gauge_float material xps color "#f2f2f2" {
+  body = cylinder(d: 30, h: 40) at {x: px, y: py, z: zf + 1}
+  bore = cut hole(d: 5) on body.top through
+}
+part gauge_rod material pvc color "#ffffff" {
+  body = cylinder(d: 5, h: cap_top + 10 - zf - 1) at {x: px, y: py, z: zf + 1}
+  rings = cut tube(od: 8, id: 4, h: 1.5) at [for k in 1..4: {x: px, y: py, z: cap_top - k*rise/4}]
+}
+part gauge_knob material ASA color "#d92b2b" {
+  body = cylinder(d: 18, h: 13) at {x: px, y: py, z: cap_top + 1}
+  bore = cut hole(d: 5.2, depth: 9.2) on body.bottom
+  soft = fillet body.top.edges 3
+  foot = chamfer edges(body.bottom, bore) 0.4
+}
+assembly {
+  gauge_float slide +z range [0, rise] "rises with the water"
+  gauge_rod with gauge_float
+  gauge_knob with gauge_float
+}
+hardware "geotextile over platform and in the wicks, 0.5 m2" x1
+hardware "drain hose, 25 mm inside, with clip" x1
+
+// ---- strength
+for i in 1..2 {
+  fixed bracket[i].body.side(7)
+  rests bracket[i].body.side(8) within z (z0 - 24)..(z0 + 15)
+  rests bracket[i].body.side(6)
+}
+loadcase full {                          // wet soil, full tank, the planter itself and plants
+  for i in 1..2 { load ((soil_kg + water_kg + dead_kg)/2) kg on bracket[i].body.side(1) }
+  for i in 1..3 { load ((soil_kg + water_kg + 8)/3) kg on floor_slat[i].body.top }
+}
+loadcase lean {                          // and a grown-up leaning on the front edge, 500 N
+  for i in 1..2 { load ((soil_kg + water_kg + dead_kg)/2) kg on bracket[i].body.side(1)
+                  load 250 N on bracket[i].body.side(1) within y -135..-115 }
+}
+for i in 1..3 {
+  fixed floor_slat[i].bolts
+  rests floor_slat[i].body.bottom within x (-bx - st/2)..(st/2 - bx)
+  rests floor_slat[i].body.bottom within x (bx - st/2)..(bx + st/2)
+}
+check safety_factor(bracket1, case: full) >= 3
+check safety_factor(bracket1, case: lean) >= 2
+check deflection(bracket1, case: lean) <= 3 mm
+check safety_factor(floor_slat1, case: full) >= 3
+check deflection(floor_slat1, case: full) <= 2 mm
+accept W0768 bracket1.taps "M6 threads are drilled and tapped after cutting"
+accept W0769 bracket1.taps "M6 threads are drilled and tapped after cutting"
+
+// ---- does it work
+check width(front1) == len
+check single_solid(tub, platform, bracket1, bracket2)
+check water_held(tub) >= 10000 ml
+check zp - zw >= 22.4
+check gap(crossbar, railing) <= 0.1
+check clearance(gauge_rod, cap2) >= 0.4
+check clearance(gauge_float, pipe2) >= 2

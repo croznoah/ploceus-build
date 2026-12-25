@@ -832,10 +832,10 @@ impl Round {
         let mut lines = Vec::new();
         let d = self.dia.unwrap_or(2.0 * self.r_max);
         if !self.concave {
-            lines.push(format!("Ø{}{}", num(d), limits(d)));
+            lines.push(format!("Ø{}", sized(d, &limits(d))));
             return lines;
         }
-        let size = if self.through() { format!("Ø{}{} THRU", num(d), limits(d)) } else { format!("Ø{}{} x {} DEEP", num(d), limits(d), num(self.h1 - self.h0)) };
+        let size = if self.through() { format!("Ø{} THRU", sized(d, &limits(d))) } else { format!("Ø{} x {} DEEP", sized(d, &limits(d)), num(self.h1 - self.h0)) };
         // A thread by its own name, and what is drilled for it.
         let thread = self.notes.iter().find_map(|n| n.strip_prefix('(')?.strip_suffix(')').filter(|n| n.ends_with(" TAP")));
         match thread {
@@ -846,7 +846,7 @@ impl Round {
             lines.push(format!("CSK Ø{} x {}°{}", num(cd), plain(a.round()), if self.csk_ends > 1 { " BOTH ENDS" } else { "" }));
         }
         if let Some((cd, depth)) = self.cbore {
-            lines.push(format!("CBORE Ø{}{} x {} DEEP", num(cd), limits(cd), num(depth)));
+            lines.push(format!("CBORE Ø{} x {} DEEP", sized(cd, &limits(cd)), num(depth)));
         }
         lines.extend(self.notes.iter().filter(|n| thread.is_none_or(|t| n.trim_matches(['(', ')']) != t)).cloned());
         lines
@@ -1338,6 +1338,18 @@ pub fn num(x: f64) -> String {
     let s = if (parts - parts.round()).abs() < 1e-3 { format!("{x:.4}") } else { format!("{x:.3}") };
     let s = s.trim_end_matches('0').trim_end_matches('.').to_string();
     if s == "-0" { "0".into() } else { s }
+}
+
+/// A length with what its limits say after it: to as many places as they have (`7.985 ±0.00125`).
+pub(crate) fn sized(x: f64, limits: &str) -> String {
+    let finest = limits.split('.').skip(1).map(|p| p.chars().take_while(char::is_ascii_digit).count()).max().unwrap_or(0);
+    let least = if ploceus_eval::precision::inches() { 3 } else { 2 };
+    if finest <= least {
+        return format!("{}{limits}", num(x));
+    }
+    let x = if ploceus_eval::precision::inches() { x / 25.4 } else { x };
+    let s = format!("{x:.finest$}");
+    format!("{}{limits}", s.trim_end_matches('0').trim_end_matches('.'))
 }
 
 /// A number that is no length (an angle), or one always in millimetres (a gear's module).

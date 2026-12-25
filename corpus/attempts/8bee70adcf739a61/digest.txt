@@ -1,0 +1,97 @@
+tube_drill_jig: Slip-on drill jig: 6.5 mm cross hole, 20 mm from the end of 25x25 square tube
+built in 164 ms, 4 parts, 2 errors, 4 warnings; 6 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0323 body.seat_t, E0323 body.seat_b, W0520 bushing1, W0584 body.trap, W0685 body.screw, W0581 body.screw (each with its fix under `problems` at the end)
+
+part tube (reference): 25 x 120 x 25 mm (x -12.5..12.5, y 0..120, z -12.5..12.5), 21,947.3 mm³, 12 faces, 3 holes or loops through
+  (3 features built; --detail tube lists them)
+
+part bushing1 (reference): 12 x 12 x 12 mm (x -6..6, y 14..26, z -25.95..-13.95), 959 mm³, 4 faces, 1 hole or loop through
+  ring  tube d12/6.5 at …          +959 mm³  [x -6..6, y 14..26, z -25.95..-13.95]
+
+part bushing2 (reference): the same as `bushing1`, at x -6..6, y 14..26, z 13.95..25.95
+
+part body (PETG, printed): 42.5 x 68 x 51.9 mm (x -18.5..24, y -6..62, z -25.95..25.95), 91,812.7 mm³, 36 faces, 2 holes or loops through
+  seat_t   hole(d: bush_od + bush_fit, depth: bush_l, flat: true)  FAILED (see problems)
+  seat_b   hole(d: bush_od + bush_fit, depth: bush_l, flat: true)  FAILED (see problems)
+  lead_t   chamfer                                           skipped: uses `seat_t`, which failed
+  lead_b   chamfer                                           skipped: uses `seat_b`, which failed
+  (8 more features built; --detail body lists them)
+
+checks
+  pass  safety_factor(body) >= 2  (safety_factor(body) is 22.1 (against PETG yield 44.5 MPa in the peak's direction; peak 2.01 MPa at (11.4, 58.1, -12.8), on `channel.floor`) in case clamping [FEA: 12,066 quadratic tets, 150 ms; it is not a clean beam, plate or pressure vessel (19.1 mm out from … [more: --detail all]
+  pass  deflection(body, case: clamping) <= 0.2 mm  (deflection(body, case: clamping) is 0.078 mm at (17.5, 50.1, 1.8) in case clamping [FEA: 12,066 quadratic tets, 150 ms; it is not a clean beam, plate or pressure vessel (19.1 mm out from where it is held it is in 2 separate pieces (two arms or … [more: --detail all]
+  pass  single_solid(body)  [C0101]
+  pass  min_wall(body) >= 1.1  (min_wall(body) is 5 mm, between `block.side(-x)` and `burr.side(-x)` near (-16, 1, 4.6))  [C0201]
+  pass  gap(body, bushing1) <= 0.1  (gap(body, bushing1) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(body, bushing1)`, and the play where they should not touch with `clearance(body, bushing1) >= …`)  [C0202]
+  pass  fits_bed(body, bed: size(220, 220, 250))  [C0102]
+note[N0201] hardware: M5x16 thumb screw screws into captive nuts in `body.trap`: the nut's middle is 33.7 mm below the hole's face and the screw ends 15.3 mm before it reaches the nut
+note[N0201] hardware: 1x M5x16 thumb screw at `body.screw`: 16 mm long from under the head; thread 2 mm into `tube`, then too short to pass through the captive nuts in `body.trap` (W0685)
+note[N0202] bill of materials: make body (116.6 g PETG, 91.8 cm³); buy M5x16 thumb screw (clamp), M5 nut (captive in `body.trap`); not made here (reference) tube, bushing1, bushing2
+note[N0110] gaps between parts: `tube` touches `body` over x -12.5..12.5, y 0..62, z -12.5..12.5
+note[N0604] print: `body` lies on its -y side (`print: -y`): 42.5 x 51.9 x 68 mm, 2009.8 mm² on the bed; needs support under 2 faces (43.1 mm²): `trap.side(6)` … [more: --detail N0604]
+note[N0602] material: `body` PETG 116.6 g solid, about 116.6 g printed, 38.17 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `body` case clamping, FEA: 12,066 quadratic tets, 150 ms: deflection 0.0779 mm at (17.5, 50.1, 1.8) toward (0.989, -0.142, -0.048); … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case drilling: 0 loads, 1 support
+    fixed body.block.bottom on `body` (1,785 mm², 1 face, facing -z)
+  case clamping: 1 load, 1 support; the loads add up to 200 N toward +x
+    force 200 N over body.trap.floor (35.9 mm², 1 face) toward +x on `body`
+    fixed body.block.bottom on `body` (1,785 mm², 1 face, facing -z)
+
+problems
+error[E0323] body.seat_t: `flat:` is a length: the across-flat size of a D-shaped hole, from the flat to the far side of the round
+  --> design.weave:42:66
+   |  seat_t  = cut hole(d: bush_od + bush_fit, depth: bush_l, flat: true) on block.top at {x: 0, y: hole_y}
+   |                                                                 ^^^^
+   = fix: e.g. `hole(d: 6, flat: 5.5)` for a 6 mm D-shaft. A blind hole's floor is flat already: leave `flat` out
+   = downstream: skipped `body.lead_t`; everything else was built, so fixing this line is the whole fix for them
+error[E0323] body.seat_b: `flat:` is a length: the across-flat size of a D-shaped hole, from the flat to the far side of the round
+  --> design.weave:43:66
+   |  seat_b  = cut hole(d: bush_od + bush_fit, depth: bush_l, flat: true) on block.bottom at {x: 0, y: hole_y}
+   |                                                                 ^^^^
+   = fix: e.g. `hole(d: 6, flat: 5.5)` for a 6 mm D-shaft. A blind hole's floor is flat already: leave `flat` out
+   = downstream: skipped `body.lead_b`; everything else was built, so fixing this line is the whole fix for them
+   = may only come from `body.seat_t` failing: fix that first, then look at this again
+warning[W0520] parts `bushing1` and `body` overlap: 947.19 mm³ of both, within x -6..6, y 14..26, z -25.95..-13.95
+  --> design.weave:36:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {` (tried: it builds but does not clear this, so adapt it)
+   = may only come from `body.seat_t` failing: fix that first, then look at this again
+warning[W0584] body.trap: the nut in `body.trap` sits in a pocket open toward the M5x16 thumb screw screw's head: tightening pulls it out
+  --> design.weave:51:1
+   = fix: open the pocket on the far face from the head, or load the nut from the side under a roof: `nut_trap(M5, side_load: +x, roof: 1.6)`
+   = may only come from `body.seat_t` failing: fix that first, then look at this again
+warning[W0685] body.screw: the M5x16 thumb screw screws at `body.screw` do not pass through their nuts in `body.trap`: they end 20 mm short of the nut's far face, and should stand 1.25 mm out of it so the thread takes the nut's whole height
+  --> design.weave:51:1
+   = fix: use M5x40: replace the line with `hardware M5x40 thumb screw x1 at body.screw nut: body.trap "clamp"` (tried: it builds)
+   = may only come from `body.seat_t` failing: fix that first, then look at this again
+warning[W0581] body.screw: the M5x16 thumb screws are 10 mm too long: the hole in `tube` ends 6 mm below the head
+  --> design.weave:51:1
+   = fix: `tube` is solid there: if the screw goes on through it, cut its hole in `tube` too; if it ends there, use a 6 mm screw
+   = may only come from `body.seat_t` failing: fix that first, then look at this again
+summarised: the full digest is 9646 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 4 warnings; 6 checks pass; first error[E0323] body.seat_t; fix: e.g. `hole(d: 6, flat: 5.5)` for a 6 mm D-shaft. A blind hole's floor is flat already: leave `flat` out; all of them, with fixes, under `problems` above
+tube_drill_jig: Slip-on drill jig: 6.5 mm cross hole, 20 mm from the end of 25x25 square tube
+built in 22 ms, 4 parts, 2 errors, 4 warnings; 6 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0323] body.seat_t: `flat:` is a length: the across-flat size of a D-shaped hole, from the flat to the far side of the round
+  --> design.weave:42:66
+   |  seat_t  = cut hole(d: bush_od + bush_fit, depth: bush_l, flat: true) on block.top at {x: 0, y: hole_y}
+   |                                                                 ^^^^
+   = fix: e.g. `hole(d: 6, flat: 5.5)` for a 6 mm D-shaft. A blind hole's floor is flat already: leave `flat` out
+   = downstream: skipped `body.lead_t`; everything else was built, so fixing this line is the whole fix for them
+error[E0323] body.seat_b: `flat:` is a length: the across-flat size of a D-shaped hole, from the flat to the far side of the round
+  --> design.weave:43:66
+   |  seat_b  = cut hole(d: bush_od + bush_fit, depth: bush_l, flat: true) on block.bottom at {x: 0, y: hole_y}
+   |                                                                 ^^^^
+   = fix: e.g. `hole(d: 6, flat: 5.5)` for a 6 mm D-shaft. A blind hole's floor is flat already: leave `flat` out
+   = downstream: skipped `body.lead_b`; everything else was built, so fixing this line is the whole fix for them
+   = may only come from `body.seat_t` failing: fix that first, then look at this again
+warning[W0520] parts `bushing1` and `body` overlap: 947.19 mm³ of both, within x -6..6, y 14..26, z -25.95..-13.95
+warning[W0584] body.trap: the nut in `body.trap` sits in a pocket open toward the M5x16 thumb screw screw's head: tightening pulls it out
+warning[W0685] body.screw: the M5x16 thumb screw screws at `body.screw` do not pass through their nuts in `body.trap`: they end 20 mm short of the nut's far face, and should stand 1.25 mm out of it so the thread takes the nut's whole height
+warning[W0581] body.screw: the M5x16 thumb screws are 10 mm too long: the hole in `tube` ends 6 mm below the head
+wrote a.png (2 views, drawn on the CPU in 64 ms)
+wrote b.png (4 views, drawn on the CPU in 68 ms)
+wrote c.png (4 views, drawn on the CPU in 71 ms)

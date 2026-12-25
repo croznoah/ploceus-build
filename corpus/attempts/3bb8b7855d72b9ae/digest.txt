@@ -1,0 +1,32 @@
+hedgehog_pencils: Windowsill hedgehog whose spikes are pencils
+built in 7258 ms, 20 parts, 2 errors, 1 warning; 5 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 hedgehog.rim4, E0904 hedgehog.rim6, W0553 (each with its fix under `problems` at the end)
+
+part hedgehog (PETG, printed): 158.022 x 110.483 x 76.053 mm (x -70.567..87.455, y -55.242..55.242, z 0..76.053), 525,684 mm³, 145 faces, keeps 38.5 ml of water standing after a rinse (60.6 mm deep)
+  rim4         chamfer                                           FAILED (see problems)
+  rim6         chamfer                                           not built yet (see problems)
+problems
+error[E0520] hedgehog.rim4: could not rebuild face rim4.tool1: open boundary at (8.846, 0, 75.529)
+  --> design.weave:43:5
+   |  rim[i]  = chamfer edges(hole[i].side, body) 0.8
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a chamfer of 0.8 mm may be too big for these edges; try a smaller size
+   = kernel: subtract in chamfer, build-subfaces (rebuild-face): rim4.tool1 (cylinder); pieces 112; at (8.846, 0, 75.529)
+error[E0904] hedgehog.rim6: a chamfer along the edge between body.side and hole6.side is not built yet where it would roll across the smooth edge between the pieces of body.side, near (-18.00, 24.25, 67.38)
+  --> design.weave:43:23
+   |  rim[i]  = chamfer edges(hole[i].side, body) 0.8
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a smaller size does not help where the crease itself crosses that edge; leave this edge sharp, or blend a shape whose face the crease stays on (a cylinder standing out of the body blends round its foot)
+   = kernel: chamfer, blend-trace (not-built): body.side (spline), hole6.side (cylinder), body.side (spline); at (-18.005, 24.25, 67.383)
+   = may only come from `hedgehog.rim4` failing: fix that first, then look at this again
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:77:7
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+summarised: the full digest is 22920 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 1 warning; 5 checks pass; first error[E0520] hedgehog.rim4; fix: a chamfer of 0.8 mm may be too big for these edges; try a smaller size; all of them, with fixes, under `problems` above
+note[N0604] print: `hedgehog` lies on its -z side (`print: -z`): 158 x 110.5 x 76.1 mm, 7131.6 mm² on the bed; needs support under 4 faces (634.3 mm²): `face.side` overhangs at 81 deg from upright (50 prints), 514.8 mm² at [x 42.8..84.1, y -18.7..18.4, z 0..4.8]; `nose_socket.side` overhangs at 76 deg from upright (50 prints), 68.6 mm² at [x 78.9..86.8, y -4..4, z 14.1..17.5]; `socket1.side` overhangs at 51 deg from upright (50 prints), 25.5 mm² at [x 58..64.1, y -13.6..-7.2, z 28.8..33.6]; and 1 more
+note[N0604] print: `eye1` lies on its plug.bottom side (`print: plug.bottom`): 8 x 8 x 7.5 mm, 49.5 mm² on the bed; needs no support (the same for `eye2`)
+note[N0604] print: `nose` lies on its plug.bottom side (`print: plug.bottom`): 11 x 11 x 13.5 mm, 94 mm² on the bed; needs no support
+wrote c.png (1 view, drawn on the CPU in 407 ms)
+wrote d.png (4 views, drawn on the CPU in 219 ms)

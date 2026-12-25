@@ -1,0 +1,152 @@
+laptop_stand: Folding eye-height stand for a 14 inch laptop: crossed legs, five heights, folds flat
+built in 287 ms, 13 parts, 2 errors, 10 warnings; 1 of 4 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0328 front_leg1.seat, E0328 rear_leg1.seat_f, W0751 tray, W0752 tray, W0753 tray, W0751 front_bar and 6 more (each with its fix under `problems` at the end)
+
+part tray (PETG, printed): 164 x 207.428 x 65.149 mm (x -82..82, y -35.952..171.476, z 170.69..235.838), 191,702 mm³, 88 faces, 4 holes or loops through
+  (20 more features built; --detail tray lists them)
+
+part front_bar (PETG): 171 x 12 x 12 mm (x -85.5..85.5, y 14.405..26.405, z 177.628..189.628), 18,206.7 mm³, 8 faces
+  (4 more features built; --detail front_bar lists them)
+
+part front_foot_bar (PETG, printed): 197 x 15.146 x 15.587 mm (x -98.5..98.5, y 2.427..17.573, z 5.955..21.541), 23,276.8 mm³, 10 faces
+  (3 features built; --detail front_foot_bar lists them)
+
+part rear_foot_bar (PETG, printed): 171 x 15.291 x 15.616 mm (x -85.5..85.5, y 138.844..154.135, z 16.724..32.34), 20,156.8 mm³, 10 faces
+  (3 features built; --detail rear_foot_bar lists them)
+
+part front_leg1 (PETG, printed): 25.8 x 176.998 x 228.813 mm (x -108..-82.2, y -7.056..169.942, z 2.2..231.013), 49,426 mm³, 16 faces, 3 holes or loops through
+  seat   fit(front_foot_bar.bar, 0.15)                     FAILED (see problems)
+  (5 more features built; --detail front_leg1 lists them)
+
+part rear_leg1 (PETG, printed): 12.5 x 175.667 x 188.432 mm (x -95..-82.5, y 13.401..189.069, z 2.2..190.632), 42,235.7 mm³, 27 faces, 3 holes or loops through
+  seat_f   fit(rear_foot_bar.bar, 0.15)                      FAILED (see problems)
+  (6 more features built; --detail rear_leg1 lists them)
+
+part front_pad1 (reference): 7.9 x 7.9 x 2.2 mm (x -105.7..-97.8, y -2.35..5.55, z 0..2.2), 72 mm³, 5 faces
+  (2 features built; --detail front_pad1 lists them)
+
+part rear_pad1 (reference): the same as `front_pad1`, at x -92.7..-84.8, y 177.46..185.36, z 0..2.2
+
+part front_leg2 (PETG, printed): 25.8 x 176.998 x 228.813 mm (x 82.2..108, y -7.056..169.942, z 2.2..231.013), 49,426 mm³, 16 faces, 3 holes or loops through
+  seat   fit(front_foot_bar.bar, 0.15)                     FAILED (see problems)
+  (5 more features built; --detail front_leg2 lists them)
+
+part rear_leg2 (PETG, printed): 12.5 x 175.667 x 188.432 mm (x 82.5..95, y 13.401..189.069, z 2.2..190.632), 42,235.7 mm³, 27 faces, 3 holes or loops through
+  seat_f   fit(rear_foot_bar.bar, 0.15)                      FAILED (see problems)
+  (6 more features built; --detail rear_leg2 lists them)
+
+part front_pad2 (reference): the same as `front_pad1`, at x 97.8..105.7, y -2.35..5.55, z 0..2.2
+
+part rear_pad2 (reference): the same as `front_pad1`, at x 84.8..92.7, y 177.46..185.36, z 0..2.2
+
+part laptop (reference): 312 x 253.257 x 278.51 mm (x -156..156, y -31.715..221.542, z 189.426..467.936), 1,165,278 mm³, 9 faces
+  (2 features built; --detail laptop lists them)
+
+checks
+  pass  single_solid(tray, front_leg1, front_leg2, rear_leg1, rear_leg2)  [C0101]
+  FAIL  min_wall(tray, front_leg1, rear_leg1, front_bar) >= 1.6  (min_wall(tray, front_leg1, rear_leg1, front_bar) is 0.851 mm in `rear_leg1` (thinnest of 4 parts; `tray` 2.65 mm, `front_leg1` 3.75 mm, `front_bar` 3.3 mm), between `arm.round(1)` and `seat_t.side` near (-83.5, 15, 179.9))  [C0201]
+  pass  fits_bed(tray, front_leg1, rear_leg1, front_foot_bar, bed: size(220, 220, 250))  [C0102]
+  pass  tip_angle(front_leg1, with: …) >= 10 deg  (tip_angle(front_leg1, with: …) is 18.7 deg)  [C0210]
+note[N0300] motion: `tray` hinge about +x through (0, 162.94, 224.01), -60..40.666°: see W0570
+note[N0300] motion: `rear_leg1` hinge about +x through (0, 79.41, 109.17), 0..105.572°: see W0570
+note[N0300] motion: `laptop` slide along +z, 0..60 mm: moves freely, hits nothing; nothing stops it at 60 mm: it slides on past it, so it stays at an end only … [more: --detail N0300]
+note[N0102] stands on `front_pad1` (z 2.2) on: `front_leg1.arm` within x -108..-95.5, y -7.1..10.3; `rear_leg1.arm` within x -95..-82.5, y 173.8..189.1; … [more: --detail N0102]
+note[N0201] hardware: M5x45 countersunk socket screws into captive nuts in `tray.trap1`: the nut's middle is 39 mm below the hole's face and the screw passes 3.7 mm beyond it
+note[N0201] hardware: 1x M5x45 countersunk socket at `front_leg1.pivot`: 45 mm long from the face (head sunk in); held by the captive nuts in `tray.trap1`
+note[N0201] hardware: M5x25 countersunk socket screws into captive nuts in `rear_leg1.trap`: the nut's middle is 20 mm below the hole's face and the screw passes 2.7 mm beyond it
+note[N0201] hardware: 1x M5x25 countersunk socket at `front_leg1.cross`: 25 mm long from the face (head sunk in); held by the captive nuts in `rear_leg1.trap`
+note[N0201] hardware: 1x M4x25 countersunk socket at `front_leg1.screw`: 25 mm long from the face (head sunk in); thread 17.4 mm into `front_foot_bar`
+note[N0201] hardware: 1x M4x25 countersunk socket at `rear_leg1.screw_t`: 25 mm long from the face (head sunk in); thread 17.4 mm into `front_bar`
+note[N0201] hardware: 1x M4x25 countersunk socket at `rear_leg1.screw_f`: 25 mm long from the face (head sunk in); thread 17.4 mm into `rear_foot_bar`
+note[N0201] hardware: M5x45 countersunk socket screws into captive nuts in `tray.trap2`: the nut's middle is 39 mm below the hole's face and the screw passes 3.7 mm beyond it
+note[N0201] hardware: 1x M5x45 countersunk socket at `front_leg2.pivot`: 45 mm long from the face (head sunk in); held by the captive nuts in `tray.trap2`
+note[N0201] hardware: M5x25 countersunk socket screws into captive nuts in `rear_leg2.trap`: the nut's middle is 20 mm below the hole's face and the screw passes 2.7 mm beyond it
+note[N0201] hardware: 1x M5x25 countersunk socket at `front_leg2.cross`: 25 mm long from the face (head sunk in); held by the captive nuts in `rear_leg2.trap`
+note[N0201] hardware: 1x M4x25 countersunk socket at `front_leg2.screw`: 25 mm long from the face (head sunk in); thread 17.4 mm into `front_foot_bar`
+note[N0201] hardware: 1x M4x25 countersunk socket at `rear_leg2.screw_t`: 25 mm long from the face (head sunk in); thread 17.4 mm into `front_bar`
+note[N0201] hardware: 1x M4x25 countersunk socket at `rear_leg2.screw_f`: 25 mm long from the face (head sunk in); thread 17.4 mm into `rear_foot_bar`
+note[N0202] bill of materials: make tray (243.5 g PETG, 191.7 cm³), front_bar (23.1 g PETG, 18.2 cm³), front_foot_bar (29.6 g PETG, 23.3 cm³), rear_foot_bar … [more: --detail N0202]
+note[N0110] gaps between parts: `tray` to `front_bar` 0.19 mm at the closest, near (-81.5, 26.2, 185.4); `tray` to `front_leg1` 0.2 mm at the closest, near … [more: --detail N0110]
+note[N0610] print: `front_bar` (1780.1 mm²) has no `print:`, so it is judged lying as modelled (-z down), where it needs support: add `print: auto` to it to have a side picked, or `print: <side>`
+note[N0604] print: `tray` lies on its body.side(1) side (`print: body.side(1)`): 164 x 207 x 26 mm, 8844.5 mm² on the bed; needs support under 8 faces (2267.6 … [more: --detail N0604]
+note[N0604] print: `front_bar` lies on its -z side as modelled: 171 x 12 x 12 mm, 129.2 mm² on the bed; needs support under 2 faces (1780.1 mm²): … [more: --detail N0604]
+note[N0604] print: `front_foot_bar` lies on its bar.side(1) side (`print: bar.side(1)`): 197 x 12 x 10 mm, 2364 mm² on the bed; needs no support
+note[N0604] print: `rear_foot_bar` lies on its bar.side(1) side (`print: bar.side(1)`): 171 x 12 x 10 mm, 2052 mm² on the bed; needs no support
+note[N0604] print: `front_leg1` lies on its -z side (picked by `print: auto`; as modelled it would need 145.9 mm² of support): 25.8 x 177 x 228.8 mm, 216.4 mm² … [more: --detail N0604]
+note[N0604] print: `rear_leg1` lies on its -x side (picked by `print: auto`; as modelled it would need 323.6 mm² of support): 175.7 x 188.4 x 12.5 mm, 3324.8 mm² on the bed; needs no support
+note[N0604] print: `front_leg2` lies on its -z side (picked by `print: auto`; as modelled it would need 145.9 mm² of support): 25.8 x 177 x 228.8 mm, 216.4 mm² … [more: --detail N0604]
+note[N0604] print: `rear_leg2` lies on its -x side (picked by `print: auto`; as modelled it would need 323.6 mm² of support): 175.7 x 188.4 x 12.5 mm, 3296.5 … [more: --detail N0604]
+note[N0602] material: `tray` PETG 243.5 g solid, about 243.5 g printed, 79.7 m of filament; `front_bar` PETG 23.1 g solid, about 23.1 g printed, 7.57 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 3 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `front_leg1`, `rear_leg1`, `rear_leg2`; plate 2: … [more: --detail N0603]
+note[N0703] balance: `tray` (243.462 g) turns about the x axis through (0, 162.9, 224): centre of mass (0, 69.9, 204.2) at 95.2 mm from the axis, inertia … [more: --detail N0703]
+note[N0703] balance: `rear_leg1` with `rear_leg2`, `front_bar`, `rear_foot_bar`, `rear_pad1`, `rear_pad2` (156.179 g) turns about the x axis through (0, 79.4, … [more: --detail N0703]
+note[N0593] `rear_pad1` is soft and gives way: `rear_leg1` runs into `front_leg1` from 95.03° (free up to there) to 105.16°, free again after (1201.3 mm³ at … [more: --detail N0593]
+
+problems
+error[E0328] front_leg1.seat: `front_foot_bar.bar` is not a `port` that was built
+  --> design.weave:98:5
+   |  seat  = cut fit(front_foot_bar.bar, 0.15)
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: write the socket as one on `front_foot_bar`, above this part: `bar = cut port(9, 3.2) on <its face>`; or give the whole part, `fit(front_foot_bar, 0.3)`
+error[E0328] rear_leg1.seat_f: `rear_foot_bar.bar` is not a `port` that was built
+  --> design.weave:107:5
+   |  seat_f  = cut fit(rear_foot_bar.bar, 0.15)
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: write the socket as one on `rear_foot_bar`, above this part: `bar = cut port(9, 3.2) on <its face>`; or give the whole part, `fit(rear_foot_bar, 0.3)`
+warning[W0751] tray: `tray` lying on its body.side(1) side needs support under 33.5 mm²: `trap1.side(+z)` overhangs at 77 deg from upright (50 prints), 16.8 mm² at [x -69.5..-66, y 160.5..165.3, z 228.2]; `trap2.side(+z)` overhangs at 77 deg from upright (50 prints), 16.8 mm² at [x 66..69.5, y 160.5..165.3, z 228.2] (`trap1.side(+z)` faces -z, `trap2.side(+z)` faces -z)
+  --> design.weave:55:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0752] tray: `tray` lying on its body.side(1) side bridges too far: `bar_room.side(3)` a flat underside bridging 17.5 mm, more than the 15 mm the material spans, 560 mm² at [x -82..82, y 120.3..137.3, z 219.8..223.8] (`bar_room.side(3)` faces -z tilted 13.3° toward +y)
+  --> design.weave:55:6
+   = fix: `bar_room` is the slot `laptop` slides along (its slide joint), so narrowing it or a rib across it would stop it: keep the slot and give its roof a 45 degree point, which over 17.5 mm rises 8.8 mm; else support it in the slicer and clear the slot out for `laptop` (the material spans 15 mm)
+warning[W0753] tray: `tray` lying on its body.side(1) side has round holes lying level that are too big to bridge: `seat1.side` a d12.4 hole lying level: its top arc sags past 10 mm, 334.8 mm² at [x -82..82, y -18.1..-9.1, z 178.7..182]; `seat5.side` a d12.4 hole lying level: its top arc sags past 10 mm, 334.8 mm² at [x -82..82, y 48..57.1, z 194.4..197.6]; `seat3.side` a d12.4 hole lying level: its top arc sags past 10 mm, 334.8 mm² at [x -82..82, y 14.9..24, z 186.6..189.8]; and 2 more
+  --> design.weave:55:6
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0751] front_bar: `front_bar` lying on its -z side needs support under 1780.1 mm²: `flat.side(2)` overhangs at 52 deg from upright (50 prints), 1134.3 mm² at [x -85.5..85.5, y 20.9..26.1, z 177.6..181.8]; `rod.side` overhangs at 76 deg from upright (50 prints), 645.9 mm² at [x -85.5..85.5, y 15.6..19.4, z 177.7..180] (`flat.side(2)` faces -z tilted 38.4° toward +y)
+  --> design.weave:72:6
+   = fix: it is only modelled leaning: `part front_bar material PETG print: flat.side(2) {` (tried: it builds) lays that flat face on the bed, where it needs no support
+warning[W0755] front_bar: the sharp bottom edge of `front_bar` on the bed (`flat.side(2)`) flares out about 0.2 mm in the first layer (elephant foot), and `rear_leg1` is 0.15 mm beside it at (-85.5, 22.4, 178.8): the flare closes the gap there, so the fit binds (`flat.side(2)` faces -z tilted 38.4° toward +y)
+  --> design.weave:72:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(flat.side(2), rod) 0.4` (tried: it builds) as the part's last line
+   = may only come from `rear_leg1.seat_f` failing: fix that first, then look at this again
+warning[W0520] parts `front_foot_bar` and `front_leg1` overlap: 312.287 mm³ of both, within x -98.5..-95.5, y 2.427..17.573, z 5.955..21.541
+  --> design.weave:92:8
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `front_leg1.seat` failing: fix that first, then look at this again
+warning[W0520] parts `rear_foot_bar` and `rear_leg1` overlap: 312.287 mm³ of both, within x -85.5..-82.5, y 138.844..154.135, z 16.724..32.34
+  --> design.weave:100:8
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `rear_leg1.seat_f` failing: fix that first, then look at this again
+warning[W0755] rear_leg2: the sharp bottom edge of `rear_leg2` on the bed (`arm.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `front_bar` is 0.11 mm beside it at (82.5, 22.2, 189.4): the flare closes the gap there, so the fit binds (`arm.bottom` faces -x)
+  --> design.weave:100:8
+   = fix: chamfer the bottom edge: `foot = chamfer edges(arm.bottom, seat_t) 0.4` (tried: as written it does not build here, so adapt it) as the part's last line
+warning[W0570] tray: `tray` runs into `laptop` over its whole -60..40.666° (71651.52 mm³ at most): `tray.open1`, `tray.open2` against `laptop.base` within [x -82..82, y … [more: --detail tray]
+warning[W0570] rear_leg1: `rear_leg1` runs into `tray` from 0.14° (free up to there) to 5.87°, free again after (473.84 mm³ at most): `front_bar.rod`, `rear_leg1.seat_t` against … [more: --detail rear_leg1]
+summarised: the full digest is 27944 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 10 warnings; 1 of 4 checks FAILED; first error[E0328] front_leg1.seat; fix: write the socket as one on `front_foot_bar`, above this part: `bar = cut port(9, 3.2) on <its face>`; or give the whole part, `fit(front_foot_bar, 0.3)`; all of them, with fixes, under `problems` above
+laptop_stand: Folding eye-height stand for a 14 inch laptop: crossed legs, five heights, folds flat
+built in 274 ms, 13 parts, 2 errors, 10 warnings; 1 of 4 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  min_wall(tray, front_leg1, rear_leg1, front_bar) >= 1.6  (min_wall(tray, front_leg1, rear_leg1, front_bar) is 0.851 mm in `rear_leg1` (thinnest of 4 parts; `tray` 2.65 mm, `front_leg1` 3.75 mm, `front_bar` 3.3 mm), between `arm.round(1)` and `seat_t.side` near (-83.5, 15, 179.9))  [C0201]
+error[E0328] front_leg1.seat: `front_foot_bar.bar` is not a `port` that was built
+  --> design.weave:98:5
+   |  seat  = cut fit(front_foot_bar.bar, 0.15)
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: write the socket as one on `front_foot_bar`, above this part: `bar = cut port(9, 3.2) on <its face>`; or give the whole part, `fit(front_foot_bar, 0.3)`
+error[E0328] rear_leg1.seat_f: `rear_foot_bar.bar` is not a `port` that was built
+  --> design.weave:107:5
+   |  seat_f  = cut fit(rear_foot_bar.bar, 0.15)
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: write the socket as one on `rear_foot_bar`, above this part: `bar = cut port(9, 3.2) on <its face>`; or give the whole part, `fit(rear_foot_bar, 0.3)`
+warning[W0751] tray: `tray` lying on its body.side(1) side needs support under 33.5 mm²: `trap1.side(+z)` overhangs at 77 deg from upright (50 prints), 16.8 mm² at [x -69.5..-66, y 160.5..165.3, z 228.2]; `trap2.side(+z)` overhangs at 77 deg from upright (50 prints), 16.8 mm² at [x 66..69.5, y 160.5..165.3, z 228.2] (`trap1.side(+z)` faces -z, `trap2.side(+z)` faces -z)
+warning[W0752] tray: `tray` lying on its body.side(1) side bridges too far: `bar_room.side(3)` a flat underside bridging 17.5 mm, more than the 15 mm the material spans, 560 mm² at [x -82..82, y 120.3..137.3, z 219.8..223.8] (`bar_room.side(3)` faces -z tilted 13.3° toward +y)
+warning[W0753] tray: `tray` lying on its body.side(1) side has round holes lying level that are too big to bridge: `seat1.side` a d12.4 hole lying level: its top arc sags past 10 mm, 334.8 mm² at [x -82..82, y -18.1..-9.1, z 178.7..182]; `seat5.side` a d12.4 hole lying level: its top arc sags past 10 mm, 334.8 mm² at [x -82..82, y 48..57.1, z 194.4..197.6]; `seat3.side` a d12.4 hole lying level: its top arc sags past 10 mm, 334.8 mm² at [x -82..82, y 14.9..24, z 186.6..189.8]; and 2 more
+warning[W0751] front_bar: `front_bar` lying on its -z side needs support under 1780.1 mm²: `flat.side(2)` overhangs at 52 deg from upright (50 prints), 1134.3 mm² at [x -85.5..85.5, y 20.9..26.1, z 177.6..181.8]; `rod.side` overhangs at 76 deg from upright (50 prints), 645.9 mm² at [x -85.5..85.5, y 15.6..19.4, z 177.7..180] (`flat.side(2)` faces -z tilted 38.4° toward +y)
+warning[W0755] front_bar: the sharp bottom edge of `front_bar` on the bed (`flat.side(2)`) flares out about 0.2 mm in the first layer (elephant foot), and `rear_leg1` is 0.15 mm beside it at (-85.5, 22.4, 178.8): the flare closes the gap there, so the fit binds (`flat.side(2)` faces -z tilted 38.4° toward +y)
+warning[W0520] parts `front_foot_bar` and `front_leg1` overlap: 312.287 mm³ of both, within x -98.5..-95.5, y 2.427..17.573, z 5.955..21.541
+warning[W0520] parts `rear_foot_bar` and `rear_leg1` overlap: 312.287 mm³ of both, within x -85.5..-82.5, y 138.844..154.135, z 16.724..32.34
+warning[W0755] rear_leg2: the sharp bottom edge of `rear_leg2` on the bed (`arm.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `front_bar` is 0.11 mm beside it at (82.5, 22.2, 189.4): the flare closes the gap there, so the fit binds (`arm.bottom` faces -x)
+warning[W0570] tray: `tray` runs into `laptop` over its whole -60..40.666° (71651.52 mm³ at most): `tray.open1`, `tray.open2` against `laptop.base` within [x -82..82, y … [more: --detail tray]
+warning[W0570] rear_leg1: `rear_leg1` runs into `tray` from 0.14° (free up to there) to 5.87°, free again after (473.84 mm³ at most): `front_bar.rod`, `rear_leg1.seat_t` against … [more: --detail rear_leg1]
+wrote a.png (4 views, drawn on the CPU in 30 ms)

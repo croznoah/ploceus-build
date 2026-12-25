@@ -1,0 +1,176 @@
+): 8 x 200 x 275 mm (x 0..8, y -100..100, z -137.5..137.5), 438,106 mm³, 11 faces, 1 hole or loop through
+  (3 more features built; --detail plate lists them)
+
+part arm (s235, machined): 688 x 50 x 50 mm (x 8..696, y -25..25, z -25..25), 505,915 mm³, 11 faces, 2 holes or loops through
+  (3 more features built; --detail arm lists them)
+
+part cap (s235, cut): 4 x 50 x 50 mm (x 696..700, y -25..25, z -25..25), 10,000 mm³, 6 faces
+  body  box x4 y50 z50 at …       +10,000 mm³  [x 696..700, y -25..25, z -25..25]
+
+part rib1 (s235, cut): 130 x 70 x 6 mm (x 8..138, y -95..-25, z -3..3), 32,928 mm³, 8 faces
+  body  polygon 6 points h6 at …       +32,928 mm³  [x 8..138, y -95..-25, z -3..3]
+
+part rib2 (s235, cut): the same as `rib1`, at x 8..138, y 25..95, z -3..3
+
+part lug1 (s235, cut): 6 x 40 x 45 mm (x 137..143, y -20..20, z -70..-25), 9,725.1 mm³, 9 faces, 1 hole or loop through
+  (2 features built; --detail lug1 lists them)
+
+part shackle_a1 (reference): 36 x 8 x 48 mm (x 122..158, y -4..4, z -98.5..-50.5), 6,182.4 mm³, 4 faces, 1 hole or loop through
+  (2 features built; --detail shackle_a1 lists them)
+
+part shackle_b1 (reference): 8 x 36 x 48 mm (x 136..144, y -18..18, z -130.5..-82.5), 6,182.4 mm³, 4 faces, 1 hole or loop through
+  (2 features built; --detail shackle_b1 lists them)
+
+part lug2 (s235, cut): the same as `lug1`, at x 617..623, y -20..20, z -70..-25
+
+part shackle_a2 (reference): the same as `shackle_a1`, at x 602..638, y -4..4, z -98.5..-50.5
+
+part shackle_b2 (reference): 8 x 32 x 44 mm (x 616..624, y -16..16, z -126.5..-82.5), 4,714.1 mm³, 3 faces
+  pin  cylinder d8 h36                         FAILED (see problems)
+  (1 more feature built; --detail shackle_b2 lists them)
+
+part sign (reference): 600 x 3 x 400 mm (x 80..680, y -1.5..1.5, z -508..-108), 719,429 mm³, 8 faces, 2 holes or loops through
+  (2 features built; --detail sign lists them)
+
+checks
+  pass  single_solid(plate, arm, cap, rib1, rib2, lug1, lug2)  [C0101]
+  pass  makeable(plate, cap, rib1, rib2, lug1, lug2)  (`plate` can be cut from sheet: 8 mm sheet, 275 × 200 mm flat, `cap` can be cut from sheet: 4 mm sheet, 50 × 50 mm flat, `rib1` can be cut from sheet: 6 mm sheet, 130 × 70 mm flat, `rib2` can be cut from sheet: 6 mm sheet, 130 × 70 mm flat, … [more: --detail all]
+  skip  assembly_safety(plate) >= 2  (the line `fixed plate.bolts` of case storm_side could not be read, so nothing is solved without it: see `problems`)  [C0439]
+  skip  weld_safety(arm) >= 1.5  (the line `fixed plate.bolts` of case storm_side could not be read, so nothing is solved without it: see `problems`)  [C0445]
+  skip  weld_safety(rib1) >= 1.5  (the line `fixed plate.bolts` of case storm_side could not be read, so nothing is solved without it: see `problems`)  [C0445]
+  skip  weld_safety(lug2) >= 1.5  (the line `fixed plate.bolts` of case storm_side could not be read, so nothing is solved without it: see `problems`)  [C0445]
+  skip  weld_fatigue(arm, case: gusts, cycles: 1000000) >= 1  (the line `fixed plate.bolts` of case gusts could not be read, so nothing is solved without it: see `problems`)  [C0446]
+  skip  weld_fatigue(rib1, case: gusts, cycles: 1000000) >= 1  (the line `fixed plate.bolts` of case gusts could not be read, so nothing is solved without it: see `problems`)  [C0446]
+  skip  weld_fatigue(lug2, case: gusts, cycles: 1000000) >= 1  (the line `fixed plate.bolts` of case gusts could not be read, so nothing is solved without it: see `problems`)  [C0446]
+  pass  anchor_pull <= 1500  (anchor_pull is 727.855)  [C0001]
+note[N0201] hardware: 4x M12 A4 stainless threaded rod in injection resin, nut and washer (sleeve in hollow brick) (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 4x M8 stainless bow or D shackle, pin wired or locked (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make plate (3439.1 g Steel S235, 438.1 cm³), arm (3971.4 g Steel S235, 505.9 cm³), cap (78.5 g Steel S235, 10 cm³), rib1 (258.5 … [more: --detail N0202]
+note[N0110] gaps between parts: `plate` touches `arm` over x 8, y -25..25, z -25..25; `plate` touches `rib1` over x 8, y -95..-37, z -3..3; `plate` touches … [more: --detail N0110]
+note[N0760] making: `plate`, cut from sheet, of Steel S235: 8 mm sheet, 275 × 200 mm flat; flat, cut straight through, holes and strips wide enough
+note[N0760] making: `arm`, machined, of Steel S235: held 3 ways up, cut from -x, +x, -z; no sharp inside corners, 1 hole a drill makes, walls 0.8 mm or more
+note[N0760] making: `cap`, cut from sheet, of Steel S235: 4 mm sheet, 50 × 50 mm flat; flat, cut straight through, holes and strips wide enough
+note[N0760] making: `rib1`, cut from sheet, of Steel S235: 6 mm sheet, 130 × 70 mm flat; flat, cut straight through, holes and strips wide enough (the same for `rib2`)
+note[N0760] making: `lug1`, cut from sheet, of Steel S235: 6 mm sheet, 45 × 40 mm flat; flat, cut straight through, holes and strips wide enough (the same for `lug2`)
+note[N0600] structural: `plate` case storm_side: the line `fixed plate.bolts` of case storm_side could not be read, so nothing is solved without it: see … [more: --detail N0600]
+note[N0600] structural: `plate` case storm_lift: the line `fixed plate.bolts` of case storm_lift could not be read, so nothing is solved without it: see … [more: --detail N0600]
+note[N0600] structural: `plate` case storm_down: the line `fixed plate.bolts` of case storm_down could not be read, so nothing is solved without it: see … [more: --detail N0600]
+note[N0600] structural: `plate` case gusts: the line `fixed plate.bolts` of case gusts could not be read, so nothing is solved without it: see `problems`, so … [more: --detail N0600]
+note[N0705] simulations: 7 checks simulated after the build (0 pass, 0 fail), not answered: `assembly_safety(plate) >= 2`, `weld_safety(arm) >= 1.5`, … [more: --detail N0705]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case storm_side: 5 loads, 1 support; the loads add up to 796.573 N toward +y tilted 10° toward -z
+    force 337.5 N over lug1.eye (207.3 mm², 1 face) toward +y on `lug1`
+    force 337.5 N over lug2.eye (207.3 mm², 1 face) toward +y on `lug2`
+    force 29.43 N over lug1.eye (207.3 mm², 1 face) toward -z on `lug1`
+    force 29.43 N over lug2.eye (207.3 mm², 1 face) toward -z on `lug2`
+    force 109.375 N over arm.body.side(-y) (34,400 mm², 1 face) toward +y on `arm`
+    rests on plate.body.bottom on `plate` (54,763.3 mm², 1 face, facing -x)
+    self-weight toward -z (1 g): `plate` 3.439 kg Steel S235 at (4, 0, 0), `arm` 3.971 kg Steel S235 at (351.7, 0, 0), `cap` 78.5 g Steel S235 at (698, 0, 0), `rib1` 258.485 g Steel S235 at (57.2, -50.7, 0), `rib2` 258.485 g Steel S235 at (57.2, 50.7, 0), `lug1` 76.342 g Steel S235 at (140, 0, -46.2), `lug2` 76.342 g Steel S235 at (620, 0, -46.2)
+  case storm_lift: 2 loads, 1 support; the loads add up to 594.99 N toward +z
+    force 337.5 N over lug1.eye (207.3 mm², 1 face) toward +z on `lug1`
+    force 337.5 N over lug2.eye (207.3 mm², 1 face) toward +z on `lug2`
+    rests on plate.body.bottom on `plate` (54,763.3 mm², 1 face, facing -x)
+    self-weight toward -z (1 g): `plate` 3.439 kg Steel S235 at (4, 0, 0), `arm` 3.971 kg Steel S235 at (351.7, 0, 0), `cap` 78.5 g Steel S235 at (698, 0, 0), `rib1` 258.485 g Steel S235 at (57.2, -50.7, 0), `rib2` 258.485 g Steel S235 at (57.2, 50.7, 0), `lug1` 76.342 g Steel S235 at (140, 0, -46.2), `lug2` 76.342 g Steel S235 at (620, 0, -46.2)
+  case storm_down: 2 loads, 1 support; the loads add up to 813.87 N toward -z
+    force 366.93 N over lug1.eye (207.3 mm², 1 face) toward -z on `lug1`
+    force 366.93 N over lug2.eye (207.3 mm², 1 face) toward -z on `lug2`
+    rests on plate.body.bottom on `plate` (54,763.3 mm², 1 face, facing -x)
+    self-weight toward -z (1 g): `plate` 3.439 kg Steel S235 at (4, 0, 0), `arm` 3.971 kg Steel S235 at (351.7, 0, 0), `cap` 78.5 g Steel S235 at (698, 0, 0), `rib1` 258.485 g Steel S235 at (57.2, -50.7, 0), `rib2` 258.485 g Steel S235 at (57.2, 50.7, 0), `lug1` 76.342 g Steel S235 at (140, 0, -46.2), `lug2` 76.342 g Steel S235 at (620, 0, -46.2)
+  case gusts: 3 loads, 1 support; the loads add up to 293.491 N toward +y tilted 15.8° toward -z
+    force 121.5 N over lug1.eye (207.3 mm², 1 face) toward +y on `lug1`
+    force 121.5 N over lug2.eye (207.3 mm², 1 face) toward +y on `lug2`
+    force 39.375 N over arm.body.side(-y) (34,400 mm², 1 face) toward +y on `arm`
+    rests on plate.body.bottom on `plate` (54,763.3 mm², 1 face, facing -x)
+    self-weight toward -z (1 g): `plate` 3.439 kg Steel S235 at (4, 0, 0), `arm` 3.971 kg Steel S235 at (351.7, 0, 0), `cap` 78.5 g Steel S235 at (698, 0, 0), `rib1` 258.485 g Steel S235 at (57.2, -50.7, 0), `rib2` 258.485 g Steel S235 at (57.2, 50.7, 0), `lug1` 76.342 g Steel S235 at (140, 0, -46.2), `lug2` 76.342 g Steel S235 at (620, 0, -46.2)
+
+welds
+  arm to plate: fillet 4 mm (throat 2.8 mm), 200 mm long; Steel S235
+  rib1 to plate: fillet 5 mm (throat 3.5 mm), 128 mm long; Steel S235
+  rib1 to arm: fillet 4 mm (throat 2.8 mm), 248 mm long; Steel S235
+  lug1 to arm: fillet 4 mm (throat 2.8 mm), 92 mm long; Steel S235
+  rib2 to plate: fillet 5 mm (throat 3.5 mm), 128 mm long; Steel S235
+  rib2 to arm: fillet 4 mm (throat 2.8 mm), 248 mm long; Steel S235
+  lug2 to arm: fillet 4 mm (throat 2.8 mm), 92 mm long; Steel S235
+
+problems
+error[E0520] shackle_b2.pin: the shapes touch near (616.000, -12.000, -126.500) (bow.side, bow.bottom, pin.side) without crossing: faces tangent there, which the kernel cannot settle exactly
+  --> design.weave:65:5
+   |  pin = add cylinder(d: 8, h: 36) at {x: lx, y: -18, z: pin2} along +y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move `pin` 0.01 mm along +x (tried: it then builds), or make the touching faces either meet exactly flush or cross by at least 0.05 mm
+   = kernel: union, build-subfaces (tangent): bow.side (spline); pieces 12; move 0.01; crossing-edges at build-subfaces; moved 0.01 mm along +x it builds; at (616, -12, -126.5)
+error[E0645] there is no corner between `cap` and `arm` with room for a fillet
+  --> design.weave:74:1
+   |  weld cap to arm fillet 3 mm
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: where they end flush, or lie end to end, it is `butt`; a fillet needs one to stand on the other with a few mm to spare round it
+error[E0641] `plate.bolts`: `plate.bolts` has no faces of its own left in the finished part (cut away later, or flush with a neighbour's and one with them)
+  --> design.weave:84:7
+   |  fixed plate.bolts
+   |        ^^^^^^^^^^^
+   = fix: name a face that is still there (the digest lists each feature)
+warning[W0510] plate.bolts: `bolts` does not change the part (placed on `body.top`, which faces +x)
+  --> design.weave:38:3
+   = fix: the cutter misses the body: it cuts x -332.631..8.25, y -119.5..119.5, z -82..82, and the part is at x 0..8, y -100..100, z -137.5..137.5. Check `on`/`at` and the depth
+warning[W0762] arm: `arm` (Steel S235, machined): no straight cutter reaches `bore.floor`, `bore.side(-y)`, `bore.side(+y)` and 1 more from any side: 32123.8 mm² (`bore.floor` faces +z, `bore.side(-y)` faces +y, `bore.side(+y)` faces -y)
+  --> design.weave:41:6
+   = fix: open it to one side, split the part there, or leave it to a T-slot cutter where the slot is plain
+warning[W0577] `shackle_a1` and `lug1` are locked together (and `shackle_a2` the same way: one `accept` covers them): neither comes off the other in a straight line along x, y or z, the only moves tried (they interlock around x 137..143, y -4..4, z -70..-50.5). `shackle_a1` cannot be put in place or taken out as modelled. Moved up it stops after 4.03 mm: `shackle_a1.pin` against `lug1.eye`, `lug1.body` within [x 137..143, y -3.69..3.69, z -48.92..-46.47]. Moved toward +x it stops after 6.05 mm: `shackle_a1.bow`, `shackle_a1.pin` against `lug1.body`, `lug1.eye` within [x 137..138.05, y -2.7..2.7, z -70..-57.79].
+  --> design.weave:59:8
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid. If it goes in with a turn or a tilt (a bayonet, a cam lock), `accept W0577` with how. If it bends its way in (a zip tie, a strap, a cable), say so: `part … reference soft`. If the printed part snaps on, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0577` with that as the reason
+warning[W0740] `lug1` is loaded in case `storm_side` (339 N) and welded to `arm`, with no `fixed` on it, so its strength under this load is not checked yet
+  --> design.weave:88:3
+   = fix: `check assembly_safety(lug1) >= 2` (tried: it builds) solves it as one piece with `arm` (the weld itself is judged by `weld_safety(lug1) >= 1.5`, a check of its own)
+warning[W0740] `lug2` is loaded in case `storm_side` (339 N) and welded to `arm`, with no `fixed` on it, so its strength under this load is not checked yet
+  --> design.weave:89:3
+   = fix: `check assembly_safety(lug2) >= 2` (tried: it builds) solves it as one piece with `arm` (the weld itself is judged by `weld_safety(lug2) >= 1.5`, a check of its own)
+warning[W0740] `arm` is loaded in case `storm_side` (109 N) and welded to `plate`, with no `fixed` on it, so its strength under this load is not checked yet
+  --> design.weave:92:3
+   = fix: `check assembly_safety(arm) >= 2` (tried: it builds) solves it as one piece with `plate` (the weld itself is judged by `weld_safety(arm) >= 1.5`, a check of its own)
+warning[W0740] `lug1` is loaded in case `storm_lift` (338 N) and welded to `arm`, with no `fixed` on it, so its strength under this load is not checked yet
+  --> design.weave:95:3
+   = fix: `check assembly_safety(lug1) >= 2` (tried: it builds) solves it as one piece with `arm` (the weld itself is judged by `weld_safety(lug1) >= 1.5`, a check of its own)
+warning[W0740] `lug2` is loaded in case `storm_lift` (338 N) and welded to `arm`, with no `fixed` on it, so its strength under this load is not checked yet
+  --> design.weave:96:3
+   = fix: `check assembly_safety(lug2) >= 2` (tried: it builds) solves it as one piece with `arm` (the weld itself is judged by `weld_safety(lug2) >= 1.5`, a check of its own)
+warning[W0740] `lug1` is loaded in case `storm_down` (367 N) and welded to `arm`, with no `fixed` on it, so its strength under this load is not checked yet
+warning[W0740] `lug2` is loaded in case `storm_down` (367 N) and welded to `arm`, with no `fixed` on it, so its strength under this load is not checked yet
+warning[W0740] `lug1` is loaded in case `gusts` (122 N) and welded to `arm`, with no `fixed` on it, so its strength under this load is not checked yet
+warning[W0740] `lug2` is loaded in case `gusts` (122 N) and welded to `arm`, with no `fixed` on it, so its strength under this load is not checked yet
+warning[W0740] `arm` is loaded in case `gusts` (39.4 N) and welded to `plate`, with no `fixed` on it, so its strength under this load is not checked yet
+summarised: the full digest is 20915 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 13 warnings; 3 checks pass; 7 checks NOT RUN (`skip` under `checks` says why); first error[E0520] shackle_b2.pin; fix: move `pin` 0.01 mm along +x (tried: it then builds), or make the touching faces either meet exactly flush or cross by at least 0.05 mm; all of them, with fixes, under `problems` above
+swing_sign_bracket: Welded wall bracket for a 600 x 400 mm swinging steel sign
+built in 575 ms, 12 parts, 3 errors, 13 warnings; 3 checks pass, 7 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0520] shackle_b2.pin: the shapes touch near (616.000, -12.000, -126.500) (bow.side, bow.bottom, pin.side) without crossing: faces tangent there, which the kernel cannot settle exactly
+  --> design.weave:65:5
+   |  pin = add cylinder(d: 8, h: 36) at {x: lx, y: -18, z: pin2} along +y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move `pin` 0.01 mm along +x (tried: it then builds), or make the touching faces either meet exactly flush or cross by at least 0.05 mm
+   = kernel: union, build-subfaces (tangent): bow.side (spline); pieces 12; move 0.01; crossing-edges at build-subfaces; moved 0.01 mm along +x it builds; at (616, -12, -126.5)
+error[E0645] there is no corner between `cap` and `arm` with room for a fillet
+  --> design.weave:74:1
+   |  weld cap to arm fillet 3 mm
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: where they end flush, or lie end to end, it is `butt`; a fillet needs one to stand on the other with a few mm to spare round it
+error[E0641] `plate.bolts`: `plate.bolts` has no faces of its own left in the finished part (cut away later, or flush with a neighbour's and one with them)
+  --> design.weave:84:7
+   |  fixed plate.bolts
+   |        ^^^^^^^^^^^
+   = fix: name a face that is still there (the digest lists each feature)
+warning[W0510] plate.bolts: `bolts` does not change the part (placed on `body.top`, which faces +x)
+warning[W0762] arm: `arm` (Steel S235, machined): no straight cutter reaches `bore.floor`, `bore.side(-y)`, `bore.side(+y)` and 1 more from any side: 32123.8 mm² (`bore.floor` faces +z, `bore.side(-y)` faces +y, `bore.side(+y)` faces -y)
+warning[W0577] `shackle_a1` and `lug1` are locked together (and `shackle_a2` the same way: one `accept` covers them): neither comes off the other in a straight line along x, y or z, the only moves tried (they interlock around x 137..143, y -4..4, z -70..-50.5). `shackle_a1` cannot be put in place or taken out as modelled. Moved up it stops after 4.03 mm: `shackle_a1.pin` against `lug1.eye`, `lug1.body` within [x 137..143, y -3.69..3.69, z -48.92..-46.47]. Moved toward +x it stops after 6.05 mm: `shackle_a1.bow`, `shackle_a1.pin` against `lug1.body`, `lug1.eye` within [x 137..138.05, y -2.7..2.7, z -70..-57.79].
+warning[W0740] `lug1` is loaded in case `storm_side` (339 N) and welded to `arm`, with no `fixed` on it, so its strength under this load is not checked yet
+warning[W0740] `lug2` is loaded in case `storm_side` (339 N) and welded to `arm`, with no `fixed` on it, so its strength under this load is not checked yet
+warning[W0740] `arm` is loaded in case `storm_side` (109 N) and welded to `plate`, with no `fixed` on it, so its strength under this load is not checked yet
+warning[W0740] `lug1` is loaded in case `storm_lift` (338 N) and welded to `arm`, with no `fixed` on it, so its strength under this load is not checked yet
+warning[W0740] `lug2` is loaded in case `storm_lift` (338 N) and welded to `arm`, with no `fixed` on it, so its strength under this load is not checked yet
+warning[W0740] `lug1` is loaded in case `storm_down` (367 N) and welded to `arm`, with no `fixed` on it, so its strength under this load is not checked yet
+warning[W0740] `lug2` is loaded in case `storm_down` (367 N) and welded to `arm`, with no `fixed` on it, so its strength under this load is not checked yet
+warning[W0740] `lug1` is loaded in case `gusts` (122 N) and welded to `arm`, with no `fixed` on it, so its strength under this load is not checked yet
+warning[W0740] `lug2` is loaded in case `gusts` (122 N) and welded to `arm`, with no `fixed` on it, so its strength under this load is not checked yet
+warning[W0740] `arm` is loaded in case `gusts` (39.4 N) and welded to `plate`, with no `fixed` on it, so its strength under this load is not checked yet
+wrote o.png (4 views, drawn on the CPU in 54 ms)

@@ -1,0 +1,19 @@
+design lamp_weight "round steel lamp weight, 1.5 kg, M8 thread for the stem"
+
+param dia = 90 in 60..140          // across
+param thick = 30.2 in 10..60       // sets the mass: 1.5 kg at 90 mm across
+param hole_depth = 20 in 14..25    // 6.8 mm tap drill, blind; about 16 mm of it takes full M8 thread
+param edge = 1.5 in 0.5..4         // top edge chamfer
+
+part weight material s235 made: machined {
+  body = cylinder(d: dia, h: thick)
+  stem = cut hole(M8 tap, depth: hole_depth) on body.top at {x: 0, y: 0}
+  lead = chamfer edges(body.top, stem) 0.8
+  rim  = chamfer edges(body.top, body.side) edge
+  foot = chamfer edges(body.bottom, body.side) 0.8
+}
+
+check single_solid(weight)
+check mass(weight) >= 1490 g
+check mass(weight) <= 1510 g
+check width(weight) == 90 mm
