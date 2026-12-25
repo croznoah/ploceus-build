@@ -9,7 +9,7 @@ use glam::Vec3;
 use ploceus_eval::guide::Stage;
 
 use super::plan::{self, Lot, Plan, Way, kit_name};
-use super::{AssembleState, Cx, EDGE, WHOLE, cover, free, pressable, row, rule};
+use super::{AssembleState, Cx, EDGE, GAP, WHOLE, cover, free, pressable, row, rule};
 use crate::icons;
 use crate::model_view::{GLIDE, glide_at};
 use crate::theme::{Theme, alpha, sans};
@@ -19,7 +19,7 @@ use crate::widgets::{self, cr, galley, galley_elide, lerp_color, put};
 /// The step card's width.
 const CARD: f32 = 292.0;
 /// (In a narrow window it is beside the switch at the other side.)
-fn card_width(ws: Rect) -> f32 {
+pub fn card_width(ws: Rect) -> f32 {
     CARD.min(ws.width() - 2.0 * EDGE - 218.0).max(180.0)
 }
 
@@ -395,10 +395,9 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, edges: b
     let mid = if g.folded || side.is_some() {
         free_r.shrink2(vec2((free_r.width() * 0.15).min(116.0), 0.0))
     } else {
-        Rect::from_min_max(pos2(free_r.left() + EDGE + 8.0, free_r.top()), pos2(free_r.right() - EDGE - card_width(ws) - 22.0, free_r.bottom()))
+        Rect::from_min_max(pos2(free_r.left() + EDGE + card_width(ws) + 22.0, free_r.top()), pos2(free_r.right() - EDGE - 8.0, free_r.bottom()))
     };
-    // (Beside the card it is under the switch, so further from it.)
-    let (part, most) = if side.is_some() { (0.14, 56.0) } else { (0.2, 72.0) };
+    let (part, most) = if side.is_some() { (0.18, 72.0) } else { (0.2, 72.0) };
     let mid = mid.shrink2(vec2(0.0, (free_r.height() * part).min(most))).translate(-ws.min.to_vec2());
     let resp = ui.interact(ws, ui.scope_id().with("guide-view"), Sense::click_and_drag());
     if resp.dragged() || resp.hovered() && ui.input(|i| i.smooth_scroll_delta.y != 0.0) {
@@ -465,7 +464,8 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, edges: b
     let kind = cx.s.kit.kind;
     g.view.show(ui, cx.renderer, &cx.rs, ws, &resp, kind, cx.s.theme, o);
     if free_r.height() > 200.0 {
-        let corner = pos2(ws.right() - EDGE - 48.0, dock.top() - 54.0);
+        // (Where it is in the Model tab.)
+        let corner = pos2(ws.right() - EDGE - 59.0, ws.top() + EDGE + 54.0);
         if let Some(face) = crate::simulation::view_cube(ui, &mut g.view.cam, corner, &t, &mut g.cube_drag, &mut g.turn) {
             let mut to = g.view.cam;
             to.face(face);
@@ -533,7 +533,14 @@ fn used<'p>(plan: &'p Plan, s: &Stage) -> Vec<(Way, &'p Lot, u32)> {
 }
 
 fn title(cx: &Cx, g: &GuideState) -> String {
-    if g.done { format!("{} assembled", cx.s.title) } else { cx.s.plan.guide.stages[g.step].label.clone() }
+    if g.done { "All assembled".into() } else { cx.s.plan.guide.stages[g.step].label.clone() }
+}
+
+/// Which step it is, of how many.
+fn count(ui: &Ui, cx: &Cx, g: &GuideState) -> std::sync::Arc<egui::Galley> {
+    let n = cx.s.plan.guide.stages.len();
+    let words = if g.done { format!("{n} step{}", if n == 1 { "" } else { "s" }) } else { format!("{} of {n}", g.step + 1) };
+    galley(ui, words, sans(12.5, 500), cx.t.muted)
 }
 
 /// What to do in the step, and what is in the way of it.
@@ -608,7 +615,8 @@ fn step_side(ui: &mut Ui, cx: &mut Cx, g: &mut GuideState, r: Rect) {
     let stage = &s.plan.guide.stages[g.step];
     let parts = if g.done { vec![] } else { used(&s.plan, stage) };
     ui.painter().line_segment([pos2(r.right(), r.top() + 16.0), pos2(r.right(), r.bottom() - 16.0)], Stroke::new(1.0, t.line));
-    let name = galley_elide(ui, &title(cx, g), sans(15.0, 650), t.text, r.width() - 36.0);
+    let of = put(ui.painter(), pos2(r.right() - 19.0, r.top() + 30.0), Align2::RIGHT_CENTER, count(ui, cx, g));
+    let name = galley_elide(ui, &title(cx, g), sans(15.0, 650), t.text, of.left() - r.left() - 31.0);
     put(ui.painter(), pos2(r.left() + 19.0, r.top() + 30.0), Align2::LEFT_CENTER, name);
     let foot = if parts.is_empty() { r.bottom() - 12.0 } else { r.bottom() - 48.0 };
     let area = Rect::from_min_max(pos2(r.left() + 3.0, r.top() + 50.0), pos2(r.right() - 3.0, foot));
@@ -653,17 +661,22 @@ fn step_card(ui: &mut Ui, cx: &mut Cx, g: &mut GuideState, ws: Rect, bottom: f32
     let known = ctx.data(|d| d.get_temp::<f32>(id));
     let open = widgets::tween(&ctx, id.with("open"), if g.folded { 0.0 } else { 1.0 }, 0.28, widgets::ease);
     let tall = widgets::tween(&ctx, id.with("tall"), known.unwrap_or(120.0), 0.24, widgets::ease);
-    // Folded, it is only as wide as its title.
-    let name = galley_elide(ui, &title, sans(15.0, 650), t.text, w - 62.0);
-    let slim = name.size().x + 66.0;
-    let shown = tall.min(bottom - ws.top() - 2.0 * EDGE - head - 2.0);
-    let r = Rect::from_min_max(pos2(ws.right() - EDGE - (slim + (w - slim) * open), ws.top() + EDGE), pos2(ws.right() - EDGE, ws.top() + EDGE + head + (shown + 2.0) * open));
+    // Folded, it is only as wide as its title and which step it is.
+    let of = count(ui, cx, g);
+    let of_wide = of.size().x + 12.0;
+    let name = galley_elide(ui, &title, sans(15.0, 650), t.text, w - 62.0 - of_wide);
+    let slim = name.size().x + of_wide + 66.0;
+    // (Under the switch.)
+    let top = ws.top() + EDGE + widgets::SWITCH + GAP;
+    let shown = tall.min(bottom - top - EDGE - head - 2.0);
+    let r = Rect::from_min_size(pos2(ws.left() + EDGE, top), vec2(slim + (w - slim) * open, head + (shown + 2.0) * open));
     let mut child = widgets::child(ui, r.expand(40.0), "step-card");
     let ui = &mut child;
     widgets::card_blur(ui.painter(), r, 18.0, t.raised, Some(t.line), &t.shadow(), 12.0);
     cover(ui, r, "step-card");
     let cy = r.top() + head / 2.0 + 0.5;
     put(ui.painter(), pos2(r.left() + 17.0, cy), Align2::LEFT_CENTER, name);
+    put(ui.painter(), pos2(r.right() - 44.0, cy), Align2::RIGHT_CENTER, of);
     let fold = ui.interact(r.with_max_y(r.top() + head), id.with("fold"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
     fold.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, if g.folded { "Unfold" } else { "Fold" }));
     let h = widgets::hover_css(ui, &fold);
@@ -677,7 +690,7 @@ fn step_card(ui: &mut Ui, cx: &mut Cx, g: &mut GuideState, ws: Rect, bottom: f32
     if open <= 0.0 {
         return;
     }
-    let area = Rect::from_min_max(pos2(r.right() - w + 1.0, r.top() + head), pos2(r.right() - 1.0, r.bottom() - 1.0));
+    let area = Rect::from_min_max(pos2(r.left() + 1.0, r.top() + head), pos2(r.left() + w - 1.0, r.bottom() - 1.0));
     let mut body = widgets::child(ui, area, "step-body");
     body.multiply_opacity(open);
     body.style_mut().spacing.item_spacing = Vec2::ZERO;
@@ -976,10 +989,9 @@ fn strip(ui: &mut Ui, cx: &mut Cx, g: &mut GuideState, dock: Rect, q: f32, now: 
         c.set_clip_rect(view);
         picture(&mut c, cx, g, i, Rect::from_min_max(r.min + vec2(14.0, 9.0), r.max - vec2(14.0, 33.0)));
         let num = galley(ui, (i + 1).to_string(), sans(12.5, 560), lerp_color(t.muted, t.text, on));
-        let name = galley_elide(ui, &s.label, sans(12.5, 580), lerp_color(t.text2, t.text, on), STEP.x - 24.0 - num.size().x - 8.0);
-        let w = num.size().x + 8.0 + name.size().x;
-        let at = put(&p, pos2(x - w / 2.0, r.bottom() - 18.0), Align2::LEFT_CENTER, num);
-        put(&p, pos2(at.right() + 8.0, r.bottom() - 18.0), Align2::LEFT_CENTER, name);
+        let name = galley_elide(ui, &s.label, sans(12.5, 580), lerp_color(t.text2, t.text, on), STEP.x - 24.0);
+        put(&p, r.min + vec2(12.0, 17.0), Align2::LEFT_CENTER, num);
+        put(&p, pos2(x, r.bottom() - 18.0), Align2::CENTER_CENTER, name);
         if resp.clicked() {
             to = Some(i);
         }

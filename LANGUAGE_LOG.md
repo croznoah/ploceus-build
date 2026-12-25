@@ -222,6 +222,7 @@ Before that:
 - **Round parts in chamfered or loose bores** no longer press where they only come near (round 22): `assembly_safety` of such joints may read higher, or put the peak elsewhere.
 - **A bolt right through two parts with no nut** is a warning (W0730, round 22); it was a note. `nut: lock` on its line puts the nut there.
 - **`check assembly_order()`** says "not finished" when it ran out of time, where it failed the design (round 22), and it uses all of its time.
+- **Renaming with `ploceus edit`** follows names into the calls and the lines of your own functions (round 22): with `let sq(v) = v * v`, renaming `a` turned `sq(a + 1)` into the new name alone.
 - **`min` and `max` in a `sequence`** work for any range, `leg[1]` may be written for `leg1`, and the parts that meet in later steps are told too (round 22).
 
 ## Planned

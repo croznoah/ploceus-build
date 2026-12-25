@@ -3,6 +3,7 @@
 //! Each rotation turns the named side of the part to face -z and keeps the model right-handed,
 //! and agrees with [`crate::printer::print_pose`] on which model axis becomes the height.
 
+use ploceus_geom::math::Math;
 use ploceus_geom::{Vec3, v3};
 
 /// The six sides a part can lie on, in the order automatic orientation tries them (as
@@ -41,11 +42,20 @@ impl Rot {
         Rot([[x.x, x.y, x.z], [y.x, y.y, y.z], [up.x, up.y, up.z]])
     }
 
-    /// A quarter turn about the bed's z after this rotation (a part turned on the plate).
-    pub fn turned(self) -> Rot {
+    /// Turned about the bed's z by `deg`, anticlockwise, after this rotation (a part turned on
+    /// the plate).
+    pub fn spun(self, deg: f64) -> Rot {
         let r = self.0;
-        // (x, y, z) -> (-y, x, z) applied after.
-        Rot([[-r[1][0], -r[1][1], -r[1][2]], r[0], r[2]])
+        // (Quarter turns to the bit.)
+        let (s, c) = match deg.rem_euclid(360.0) {
+            0.0 => (0.0, 1.0),
+            90.0 => (1.0, 0.0),
+            180.0 => (0.0, -1.0),
+            270.0 => (-1.0, 0.0),
+            d => d.to_radians().dsin_cos(),
+        };
+        let mix = |a: f64, b: f64| [0, 1, 2].map(|k| a * r[0][k] + b * r[1][k]);
+        Rot([mix(c, -s), mix(s, c), r[2]])
     }
 
     pub fn apply(&self, p: Vec3) -> Vec3 {
@@ -161,7 +171,7 @@ mod tests {
             let down = r.apply(side_dir(s));
             assert!((down - v3(0.0, 0.0, -1.0)).length() < 1e-12, "{s}: {down:?}");
             assert!((r.up() + side_dir(s)).length() < 1e-12, "{s}");
-            assert!((r.turned().det() - 1.0).abs() < 1e-12);
+            assert!((r.spun(90.0).det() - 1.0).abs() < 1e-12 && (r.spun(33.0).det() - 1.0).abs() < 1e-12);
             let p = v3(1.0, 2.0, 3.0);
             assert!((r.inverse().apply(r.apply(p)) - p).length() < 1e-12);
         }

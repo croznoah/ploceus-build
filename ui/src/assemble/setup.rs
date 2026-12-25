@@ -3,8 +3,7 @@
 use egui::{Align2, CornerRadius, CursorIcon, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use super::plan::{Group, Lot, Way};
-use super::{Ask, AssembleState, CARD, CARD_HEAD, CardHead, Cx, EDGE, GAP, Press, beds, dialog, files, narrow, parts_word, pressable, row, rule, said, sections, side_card};
-use crate::hardware::detail::Detail;
+use super::{Ask, AssembleState, CARD, CardHead, Cx, EDGE, GAP, Press, beds, dialog, files, narrow, parts_word, pressable, row, rule, said, sections, side_card};
 use crate::icons;
 use crate::theme::sans;
 use crate::widgets::{self, cr, galley, galley_elide, lerp_color, put};
@@ -14,14 +13,21 @@ pub fn tick(l: &Lot) -> String {
     format!("{} {}", l.name, l.material)
 }
 
-pub fn show(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, details: Option<&mut Detail>, asks: &mut Vec<Ask>) {
+pub fn show(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, asks: &mut Vec<Ask>) {
     if st.group.is_some_and(|g| cx.s.plan.group(g).is_none()) {
         st.group = None;
     }
-    // Under the switch, and beside the card, or under it folded when there is no room.
-    let (under, w) = if narrow(ws) { (CARD_HEAD + GAP, ws.width() - 2.0 * EDGE) } else { (0.0, ws.width() - CARD - 3.0 * EDGE - GAP) };
-    let switch = if cx.s.plan.guided() || st.group.is_some() || under > 0.0 { 38.0 + GAP } else { 0.0 };
-    let area = Rect::from_min_max(pos2(ws.left() + EDGE, ws.top() + EDGE + switch + under), pos2(ws.left() + EDGE + w, ws.bottom()));
+    // Beside the card, or under it folded when there is no room; and under the beds' switch.
+    let slim = narrow(ws);
+    // (Folded, it leaves its room to the page, under it.)
+    let open = match st.folded.card {
+        _ if slim => 0.0,
+        Some(_) => st.folded.open,
+        None => !st.folded.wide as u8 as f32,
+    };
+    let w = ws.width() - 2.0 * EDGE - (CARD + EDGE) * open;
+    let under = (widgets::SWITCH + GAP) * if st.group == Some(Way::Printed) { 1.0 } else { 1.0 - open };
+    let area = Rect::from_min_max(pos2(ws.right() - EDGE - w, ws.top() + EDGE + under), pos2(ws.right() - EDGE, ws.bottom()));
     match st.group {
         None => {
             groups(ui, cx, area, asks);
@@ -30,15 +36,16 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, details:
         Some(Way::Printed) => beds::show(ui, cx, st, ws, area, asks),
         Some(g) => {
             let group = cx.s.plan.group(g).expect("checked above");
-            lots(ui, cx, group, area, details, asks);
+            lots(ui, cx, group, area, asks);
             if g == Way::Hardware { checklist(ui, cx, st, ws, group, asks) } else { group_card(ui, cx, st, ws, group, asks) }
         }
     }
 }
 
-/// Cards in columns, scrolled when there are more than fit: how many, each `h` tall.
+/// Cards in columns, scrolled when there are more than fit: how many, each `h` tall. One by itself
+/// is as wide as with another beside it.
 fn grid(ui: &mut Ui, area: Rect, key: &str, n: usize, h: f32, mut each: impl FnMut(&mut Ui, usize, Rect)) {
-    let cols = if area.width() >= 440.0 && n > 1 { 2 } else { 1 };
+    let cols = if area.width() >= 440.0 { 2 } else { 1 };
     // (Room for the shadows of the cards at the edge.)
     let clip = area.expand2(vec2(EDGE * 0.75, 0.0));
     let mut c = widgets::child(ui, clip, ("grid", key));
@@ -90,25 +97,16 @@ fn groups(ui: &mut Ui, cx: &mut Cx, area: Rect, asks: &mut Vec<Ask>) {
         let hit = card(ui, cx, r, g.way.title(), g.way.title(), |ui, cx| {
             icons::paint(ui.painter(), g.way.icon(), pos2(r.left() + 25.0, r.top() + 23.0), 17.0, cx.t.text2);
             words(ui, cx, r, r.left() + 42.0, g.way.title(), &parts_word(g.count()), &g.stocks().join(" · "));
-            let mid = Rect::from_min_max(pos2(r.left() + 20.0, r.top() + 42.0), pos2(r.right() - 20.0, r.bottom() - 40.0));
-            let one = cx.one_of(g.way);
-            // The largest by itself, and two more beside it.
-            let some = first_three(g);
-            let c = mid.center();
-            let big = |x: f32| Rect::from_center_size(pos2(x, c.y), vec2((mid.width() * 0.44).min(130.0), mid.height()));
-            match some[..] {
-                [] => {}
-                [a] => cx.picture(ui, a, big(c.x), true, one),
-                [a, b] => {
-                    cx.picture(ui, a, big(mid.left() + mid.width() * 0.25), true, one);
-                    cx.picture(ui, b, big(mid.left() + mid.width() * 0.75), true, one);
-                }
-                [a, b, d, ..] => {
-                    cx.picture(ui, a, big(mid.left() + mid.width() * 0.25), true, one);
-                    let small = |x: f32, y: f32| Rect::from_center_size(pos2(mid.left() + mid.width() * x, y), vec2(mid.width() * 0.24, mid.height() * 0.62));
-                    cx.picture(ui, b, small(0.66, c.y - mid.height() * 0.17), true, one);
-                    cx.picture(ui, d, small(0.86, c.y + mid.height() * 0.17), true, one);
-                }
+            // A row of its parts, each in a frame of its own, as many as there is room for.
+            let mid = Rect::from_min_max(pos2(r.left() + 16.0, r.top() + 44.0), pos2(r.right() - 16.0, r.bottom() - 43.0));
+            let room = (((mid.width() + FRAMES) / (58.0 + FRAMES)) as usize).clamp(1, 5);
+            let some = foremost(g, room);
+            let w = (mid.width() + FRAMES) / some.len().max(1) as f32 - FRAMES;
+            for (k, l) in some.into_iter().enumerate() {
+                let f = Rect::from_min_size(pos2(mid.left() + k as f32 * (w + FRAMES), mid.top()), vec2(w, mid.height()));
+                ui.painter().rect_filled(f, cr(10.0), cx.t.bg2);
+                let one = cx.one_of(g.way);
+                cx.picture(ui, l, f.shrink2(vec2((w * 0.12).clamp(8.0, 16.0), 13.0)), true, one);
             }
         });
         if hit {
@@ -117,9 +115,12 @@ fn groups(ui: &mut Ui, cx: &mut Cx, area: Rect, asks: &mut Vec<Ask>) {
     });
 }
 
-/// Three of a group's lots to picture it by: the largest first, and of each kind before another
-/// of one.
-fn first_three(g: &Group) -> Vec<&Lot> {
+/// Between the frames of a card's pictures.
+const FRAMES: f32 = 8.0;
+
+/// The lots to picture a group by, `n` at most: the largest first, and of each kind before
+/// another of one.
+fn foremost(g: &Group, n: usize) -> Vec<&Lot> {
     let mut v: Vec<&Lot> = g.lots.iter().collect();
     v.sort_by(|a, b| (b.size.length() as i32).cmp(&(a.size.length() as i32)));
     if g.way == Way::Hardware {
@@ -133,80 +134,66 @@ fn first_three(g: &Group) -> Vec<&Lot> {
         let (a, b): (Vec<&Lot>, Vec<&Lot>) = v.into_iter().partition(|l| seen.insert(l.row.as_ref().map(|r| r.kind.clone())));
         v = a.into_iter().chain(b).collect();
     }
-    v.truncate(3);
+    v.truncate(n);
     v
 }
 
+/// All of it at a glance, beside the cards: what there is of each, and the ways on.
 fn plan_card(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, asks: &mut Vec<Ask>) {
     let t = cx.t.clone();
     let plan = &cx.s.plan;
-    let head = CardHead { icon: Some(icons::LAYERS), title: "Assembly plan", count: parts_word(plan.total()) };
-    let mut to = None;
     let guided = plan.guided();
     let buttons = [("Export all", Some(icons::DOWNLOAD), None), ("Start guide", None, Some(icons::ARROW_RIGHT))];
-    let pressed = side_card(ui, &t, ws, "plan", &mut st.folded, head, if guided { &buttons } else { &buttons[..1] }, |ui| {
+    let wide = super::pill(ui, guided);
+    let pressed = side_card(ui, &t, ws, "plan", &mut st.folded, wide, None, if guided { &buttons } else { &buttons[..1] }, |ui| {
         ui.add_space(4.0);
         for g in &plan.groups {
             let r = row(ui, 50.0);
-            if pressable(ui, r.expand2(vec2(6.0, -4.0)), g.way.title(), &t).clicked() {
-                to = Some(g.way);
-            }
             let y = r.center().y;
             icons::paint(ui.painter(), g.way.icon(), pos2(r.left() + 10.0, y), 16.0, t.text2);
-            icons::paint(ui.painter(), icons::CHEVRON_RIGHT, pos2(r.right() - 8.0, y), 14.0, t.muted);
-            let n = put(ui.painter(), pos2(r.right() - 25.0, y), Align2::RIGHT_CENTER, galley(ui, g.count().to_string(), sans(13.0, 650), t.text));
-            let f = put(ui.painter(), pos2(n.right() - 26.0, y), Align2::RIGHT_CENTER, galley(ui, g.way.files(), sans(11.5, 500), t.muted));
-            put(ui.painter(), pos2(r.left() + 30.0, y), Align2::LEFT_CENTER, galley_elide(ui, g.way.title(), sans(13.5, 580), t.text, f.left() - r.left() - 40.0));
+            let n = galley(ui, g.count().to_string(), sans(11.5, 560), t.text2);
+            let tag = Rect::from_min_max(pos2(r.right() - (n.size().x + 16.0).max(26.0), y - 10.5), pos2(r.right(), y + 10.5));
+            ui.painter().rect_filled(tag, cr(10.5), t.bg2);
+            put(ui.painter(), tag.center(), Align2::CENTER_CENTER, n);
+            put(ui.painter(), pos2(r.left() + 30.0, y), Align2::LEFT_CENTER, galley_elide(ui, g.way.title(), sans(13.5, 580), t.text, tag.left() - r.left() - 40.0));
         }
         ui.add_space(4.0);
     });
     match pressed {
         Some(Press::Right) if guided => asks.push(Ask::Guide),
-        Some(Press::Left | Press::Right) => asks.push(Ask::Dialog(dialog::What::Export(None))),
+        Some(Press::Left | Press::Right) => asks.push(Ask::Export(files::Want::All)),
         _ => {}
-    }
-    if to.is_some() {
-        asks.push(Ask::Group(to));
     }
 }
 
 /// A group's parts, a card each.
-fn lots(ui: &mut Ui, cx: &mut Cx, g: &Group, area: Rect, mut details: Option<&mut Detail>, asks: &mut Vec<Ask>) {
-    let alone = g.lots.len() == 1;
-    let h = if alone { (area.height() - EDGE).clamp(237.0, 490.0) } else { 237.0 };
-    grid(ui, area, g.way.title(), g.lots.len(), h, |ui, i, r| {
+fn lots(ui: &mut Ui, cx: &mut Cx, g: &Group, area: Rect, asks: &mut Vec<Ask>) {
+    grid(ui, area, g.way.title(), g.lots.len(), 237.0, |ui, i, r| {
         let l = &g.lots[i];
         let mid = Rect::from_min_max(pos2(r.left() + 20.0, r.top() + 46.0), pos2(r.right() - 20.0, r.bottom() - 46.0));
-        let mid = Rect::from_center_size(mid.center(), vec2(mid.width().min(if alone { 420.0 } else { 220.0 }), mid.height().min(300.0)));
+        let mid = Rect::from_center_size(mid.center(), vec2(mid.width().min(220.0), mid.height()));
         let below = if l.row.is_some() { l.material.clone() } else { l.stock() };
-        if let (Some(d), Some(b)) = (&mut details, &l.row)
-            && d.is(b)
-        {
-            d.home(r, mid);
-        }
         let hit = card(ui, cx, r, &l.name, l.id(), |ui, cx| {
             words(ui, cx, r, r.left() + 16.0, &l.name, &format!("×{}", l.qty), &below);
             cx.picture(ui, l, mid, true, None);
         });
         if hit {
-            asks.push(open(g.way, l, r, mid));
+            asks.push(Ask::Dialog(look(g.way, l)));
         }
     });
 }
 
-/// Look at a lot closely.
-fn open(w: Way, l: &Lot, card: Rect, picture: Rect) -> Ask {
-    match &l.row {
-        Some(b) => Ask::Bought(Box::new(b.clone()), card, picture),
-        None => Ask::Dialog(dialog::What::Part(w, l.id())),
-    }
+/// The window to look at a lot closely in.
+pub fn look(w: Way, l: &Lot) -> dialog::What {
+    if l.row.is_some() { dialog::What::Bought(l.id()) } else { dialog::What::Part(w, l.id()) }
 }
 
 fn group_card(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, g: &Group, asks: &mut Vec<Ask>) {
     let t = cx.t.clone();
-    let head = CardHead { icon: None, title: g.way.title(), count: parts_word(g.count()) };
+    let head = CardHead { back: "All groups", title: g.way.title(), count: parts_word(g.count()), of: None };
     let mut to = None;
-    let pressed = side_card(ui, &t, ws, g.way.title(), &mut st.folded, head, &[("Export", Some(icons::DOWNLOAD), None), ("All groups", None, None)], |ui| {
+    let wide = super::pill(ui, cx.s.plan.guided());
+    let pressed = side_card(ui, &t, ws, g.way.title(), &mut st.folded, wide, Some(head), &[("Export", Some(icons::DOWNLOAD), None)], |ui| {
         ui.add_space(6.0);
         said(ui, &t, 38.0, "Files", g.way.files());
         ui.add_space(6.0);
@@ -216,12 +203,12 @@ fn group_card(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, g: &Gr
     asks.extend(to.map(Ask::Dialog));
 }
 
-/// The buttons under a group's card.
+/// What was pressed on a group's card.
 pub fn done(pressed: Option<Press>, w: Way, asks: &mut Vec<Ask>) {
     match pressed {
-        Some(Press::Back | Press::Right) => asks.push(Ask::Group(None)),
-        Some(Press::Left) => asks.push(Ask::Dialog(dialog::What::Export(Some(w)))),
-        None => {}
+        Some(Press::Back) => asks.push(Ask::Group(None)),
+        Some(Press::Right) => asks.push(Ask::Export(files::Want::Group(w))),
+        _ => {}
     }
 }
 
@@ -230,8 +217,9 @@ fn checklist(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, g: &Gro
     // (Of what is still in the design.)
     let have: u32 = g.lots.iter().filter(|l| st.kept.ready.contains(&tick(l))).map(|l| l.qty).sum();
     let ready = &mut st.kept.ready;
-    let head = CardHead { icon: None, title: "Checklist", count: format!("{have} of {} ready", g.count()) };
-    let pressed = side_card(ui, &t, ws, "checklist", &mut st.folded, head, &[("Export CSV", Some(icons::DOWNLOAD), None), ("All groups", None, None)], |ui| {
+    let head = CardHead { back: "All groups", title: "Checklist", count: format!("{have} of {} ready", g.count()), of: None };
+    let wide = super::pill(ui, cx.s.plan.guided());
+    let pressed = side_card(ui, &t, ws, "checklist", &mut st.folded, wide, Some(head), &[("Export CSV", Some(icons::DOWNLOAD), None)], |ui| {
         ui.add_space(4.0);
         for (i, l) in g.lots.iter().enumerate() {
             if i > 0 {
@@ -269,8 +257,5 @@ fn checklist(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, g: &Gro
         }
         ui.add_space(4.0);
     });
-    match pressed {
-        Some(Press::Left) => asks.push(Ask::Export(files::Want::Group(Way::Hardware))),
-        other => done(other, Way::Hardware, asks),
-    }
+    done(pressed, Way::Hardware, asks);
 }

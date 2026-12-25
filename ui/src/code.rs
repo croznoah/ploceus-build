@@ -1,27 +1,33 @@
 //! The Code tab of a design opened from a `.weave` file: every file in the
 //! design's folder in a tree on the left, the open file in an editor (edits to
-//! the design rebuild live off the UI thread; Ctrl+S saves to disk), and the
-//! build beside it: errors and warnings (click one to jump to its line), the
-//! checks, and the digest the CLI prints. Other files (the part files a design
-//! includes, the params it uses) are edited here too; saving one builds the
-//! design again.
+//! the design rebuild live off the UI thread; Ctrl+S saves to disk), and
+//! beside it the model, what to put right, and what the file holds ([`side`]).
+//! Other files (the part files a design includes, the params it uses) are edited
+//! here too; saving one builds the design again. The editor keeps its width: what
+//! there is no room for beside it folds away, and comes over it when asked for.
+
+mod outline;
+mod side;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use egui::{Align2, Color32, CursorIcon, Id, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Align2, Color32, CursorIcon, Id, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::app::App;
 use crate::icons;
 use crate::theme::{Theme, mono, sans};
-use crate::widgets::{self, SegOpt, galley, galley_elide, put, theme};
+use crate::widgets::{self, galley, galley_elide, put, theme};
 
 #[derive(Default)]
 pub struct CodeState {
     /// Byte offset to move the editor's cursor to (a clicked diagnostic).
     jump: Option<usize>,
-    /// The side panel: 0 problems, 1 checks, 2 digest.
-    side: usize,
+    /// The files, and the panel at the right, as they were last shown or folded by hand (none: as
+    /// there is room).
+    files_open: Option<bool>,
+    side_open: Option<bool>,
+    side: side::SideState,
     /// The file in the editor when it isn't the design's own.
     open: Option<PathBuf>,
     /// That file, as loaded.
@@ -32,6 +38,18 @@ pub struct CodeState {
     expanded: HashSet<PathBuf>,
     /// An image file opened from the tree, decoded (None: it could not be read).
     image: Option<(PathBuf, Option<egui::TextureHandle>)>,
+}
+
+impl CodeState {
+    /// `PLOCEUS_ACT`'s `code:…`.
+    pub fn act(&mut self, text: &str, what: &str) {
+        match what.split_once('=').unwrap_or((what, "")) {
+            ("files", _) => self.files_open = Some(true),
+            ("outline", _) => self.side_open = Some(true),
+            ("line", n) => self.jump = n.parse::<usize>().ok().map(|n| text.split_inclusive('\n').take(n.saturating_sub(1)).map(str::len).sum()),
+            _ => {}
+        }
+    }
 }
 
 struct Other {
@@ -114,7 +132,10 @@ fn list(root: &Path) -> Vec<Entry> {
 }
 
 const HEAD: f32 = 44.0;
-const TREE_W: f32 = 240.0;
+const TREE_W: f32 = 224.0;
+const SIDE_W: f32 = 304.0;
+/// The least the editor keeps.
+const EDITOR_W: f32 = 340.0;
 const ROW: f32 = 28.0;
 
 pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
@@ -122,6 +143,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let Some(id) = app.active else { return };
     let now = widgets::now(ui);
     let mut toast = None;
+    let Some((kind, colour)) = app.current().map(|p| (p.model, p.theme)) else { return };
     let Some(doc) = app.docs.get_mut(&id) else { return };
     let st = &mut app.editor.code;
     let p = ui.painter().clone();
@@ -153,14 +175,41 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
         st.expanded.insert(a.to_path_buf());
     }
-    let tree_w = TREE_W.min(rect.width() * 0.26);
-    let tree = Rect::from_min_size(rect.min, vec2(tree_w, rect.height()));
-    let rect = Rect::from_min_max(pos2(tree.right(), rect.top()), rect.max);
-    p.rect_filled(tree, 0.0, t.bg1);
-    p.vline(tree.right() - 0.5, tree.y_range(), Stroke::new(1.0, t.line));
+    // What is beside the editor, and what is over it for want of room.
+    let whole = rect;
+    let (w, ctx) = (rect.width(), ui.ctx().clone());
+    let roomy_side = w >= SIDE_W + EDITOR_W;
+    let side_on = st.side_open.unwrap_or(roomy_side);
+    let roomy_files = w - if side_on && roomy_side { SIDE_W } else { 0.0 } >= TREE_W + EDITOR_W;
+    let files_on = st.files_open.unwrap_or(w >= SIDE_W + TREE_W + EDITOR_W);
+    let fold = |salt: &str, on: bool| widgets::tween(&ctx, Id::NULL.with(("code-fold", salt)), if on { 1.0 } else { 0.0 }, 0.28, widgets::ease);
+    let (fk, sk) = (fold("files", files_on), fold("side", side_on));
+    let tree = Rect::from_min_size(pos2(whole.left() - TREE_W * (1.0 - fk), whole.top()), vec2(TREE_W, whole.height()));
+    let rect = whole.with_min_x(if roomy_files { tree.right() } else { whole.left() });
     let outside: Vec<&(String, PathBuf)> = files.iter().filter(|f| !f.1.starts_with(&root)).collect();
-    if let Some(pick) = tree_ui(ui, &t, tree.with_max_x(tree.right() - 1.0), id, st, &root, &shown_path, &outside) {
-        st.open = if pick == doc.path { None } else { Some(pick) };
+    let doc_path = doc.path.clone();
+    // The files, beside the editor or over it.
+    let files_ui = |ui: &mut Ui, st: &mut CodeState| {
+        if fk <= 0.0 {
+            return;
+        }
+        let mut tui = widgets::child(ui, whole, "code-files");
+        tui.set_clip_rect(whole.intersect(ui.clip_rect()));
+        let p = tui.painter().clone();
+        if !roomy_files {
+            over(&mut tui, &t, tree, fk);
+        }
+        p.rect_filled(tree, 0.0, t.bg1);
+        p.vline(tree.right() - 0.5, tree.y_range(), Stroke::new(1.0, t.line));
+        if let Some(pick) = tree_ui(&mut tui, &t, tree.with_max_x(tree.right() - 1.0), id, st, &root, &shown_path, &outside) {
+            st.open = if pick == doc_path { None } else { Some(pick) };
+            if !roomy_files {
+                st.files_open = None;
+            }
+        }
+    };
+    if roomy_files {
+        files_ui(ui, st);
     }
     match &st.open {
         Some(path) if st.other.as_ref().is_none_or(|o| o.path != *path) => st.other = Some(Other::load(path)),
@@ -173,8 +222,24 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let head = Rect::from_min_size(rect.min, vec2(rect.width(), HEAD));
     widgets::hline(&p, head.left(), head.right(), head.bottom() - 0.5, t.line);
     let cy = head.center().y;
-    icons::paint(&p, icons::FILE_CODE, pos2(head.left() + 16.0 + 7.0, cy), 14.0, t.text2);
-    let mut right = head.right() - 10.0;
+    // What is folded away, or folds: the files at the left, the panel at the right.
+    let press = |ui: &mut Ui, x: f32, icon: &'static str, on: bool, what: &str| {
+        widgets::IconBtn::new(icon).size(30.0).icon_size(15.0).show(ui, pos2(x, cy), ("code-fold", what)).on_hover_text(format!("{} {what}", if on { "Hide" } else { "Show" })).clicked()
+    };
+    if press(ui, head.left() + 8.0 + 15.0, icons::PANEL_LEFT, files_on, "files") {
+        st.files_open = Some(!files_on);
+        // (One at a time over the editor.)
+        if !files_on && !roomy_side {
+            st.side_open = None;
+        }
+    }
+    if press(ui, head.right() - 8.0 - 15.0, icons::PANEL_RIGHT, side_on, "outline") {
+        st.side_open = Some(!side_on);
+        if !side_on && !roomy_side {
+            st.files_open = None;
+        }
+    }
+    let mut right = head.right() - 46.0;
     // No Save button: Ctrl+S saves.
     let saving = ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S));
     if let Some(o) = &mut st.other {
@@ -193,6 +258,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             toast = Some(match std::fs::write(&o.path, &o.text) {
                 Ok(()) => {
                     o.disk = o.text.clone();
+                    crate::vcs::edited(&o.path);
                     doc.touch();
                     format!("Saved {name}.")
                 }
@@ -216,27 +282,24 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             });
         }
     }
-    let mut x = head.left() + 16.0 + 14.0 + 8.0;
+    let mut x = head.left() + 48.0;
+    icons::paint(&p, icons::FILE_CODE, pos2(x + 7.0, cy), 14.0, t.text2);
+    x += 14.0 + 8.0;
     let shown_name = shown_path.strip_prefix(&root).map_or_else(|_| shown_path.display().to_string(), |r| r.display().to_string());
-    let g = galley_elide(ui, &shown_name, mono(12.0, 500), t.text2, (right - x - 150.0).max(40.0));
+    let g = galley_elide(ui, &shown_name, mono(12.0, 500), t.text2, (right - x - 14.0).max(40.0));
     let gw = g.size().x;
     put(&p, pos2(x, cy), Align2::LEFT_CENTER, g);
     x += gw + 10.0;
-    if st.other.is_none() && doc.dirty() {
+    let unsaved = if st.other.is_none() && doc.dirty() { Some("unsaved · live preview") } else if other_dirty { Some("unsaved · builds when saved") } else { None };
+    if let Some(says) = unsaved {
         p.circle_filled(pos2(x + 3.0, cy), 3.5, t.warn);
-        widgets::text(ui, &p, pos2(x + 12.0, cy), Align2::LEFT_CENTER, "unsaved · live preview · Ctrl+S saves", sans(12.0, 500), t.muted);
-    } else if other_dirty {
-        p.circle_filled(pos2(x + 3.0, cy), 3.5, t.warn);
-        widgets::text(ui, &p, pos2(x + 12.0, cy), Align2::LEFT_CENTER, "unsaved · Ctrl+S saves and builds", sans(12.0, 500), t.muted);
+        put(&p, pos2(x + 12.0, cy), Align2::LEFT_CENTER, galley_elide(ui, &format!("{says} · {} saves", crate::chrome::keys("S")), sans(12.0, 500), t.muted, (right - x - 12.0).max(0.0)));
     }
 
     // ------------------------------------------------ editor
-    let side_w = 380f32.min(rect.width() * 0.42);
     let body = Rect::from_min_max(pos2(rect.left(), head.bottom()), rect.max);
-    let editor = Rect::from_min_max(body.min, pos2(body.right() - side_w, body.bottom()));
-    let side = Rect::from_min_max(pos2(editor.right(), body.top()), body.max);
-    p.rect_filled(side, 0.0, t.bg1);
-    p.vline(side.left() + 0.5, side.y_range(), Stroke::new(1.0, t.line));
+    let side = Rect::from_min_size(pos2(body.right() - SIDE_W * sk, body.top()), vec2(SIDE_W, body.height()));
+    let editor = if roomy_side { body.with_max_x(side.left()) } else { body };
 
     let font = mono(12.5, 400);
     let row_h = ui.fonts_mut(|f| f.row_height(&font));
@@ -260,6 +323,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         scroll_to = Some((line as f32 * row_h - editor.height() * 0.35).max(0.0));
     }
     let mut changed = false;
+    let latest = doc.latest.clone();
+    let wrong: Vec<(usize, bool)> = latest.iter().flat_map(|b| b.diags.iter().filter(|d| d.file.map_or(&doc.path, |k| &b.files[k].1) == &shown_path).map(|d| (d.line, d.error))).collect();
     let is_image = matches!(shown_path.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()).as_deref(), Some("png" | "jpg" | "jpeg" | "webp" | "gif"));
     if binary.is_some() && is_image {
         if st.image.as_ref().is_none_or(|(p, _)| *p != shown_path) {
@@ -295,9 +360,14 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             ui.horizontal_top(|ui| {
                 let n = shown.split('\n').count();
                 let digits = n.to_string().len().max(3);
-                let nums: String = (1..=n).map(|i| format!("{i:>digits$}")).collect::<Vec<_>>().join("\n");
+                // (The lines something is wrong on are marked.)
+                let mut nums = egui::text::LayoutJob::default();
+                for i in 1..=n {
+                    let ink = wrong.iter().filter(|w| w.0 == i).map(|w| w.1).max().map_or(t.muted, |e| if e { t.bad } else { t.warn });
+                    nums.append(&format!("{i:>digits$}{}", if i < n { "\n" } else { "" }), 0.0, egui::TextFormat::simple(font.clone(), ink));
+                }
                 ui.add_space(12.0);
-                ui.add(egui::Label::new(RichText::new(nums).font(font.clone()).color(t.muted)).selectable(false).wrap_mode(egui::TextWrapMode::Extend));
+                ui.add(egui::Label::new(nums).selectable(false).wrap_mode(egui::TextWrapMode::Extend));
                 ui.add_space(14.0);
                 let tt = t;
                 let mut layouter = |ui: &Ui, buf: &dyn egui::TextBuffer, _wrap: f32| {
@@ -329,147 +399,73 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         doc.edited(now);
     }
 
-    // ------------------------------------------------ side: problems, checks, digest
-    let latest = doc.latest.clone();
-    let building = doc.building().is_some();
-    let mut sui = widgets::child(ui, side.shrink2(vec2(16.0, 12.0)), ("code-side", id));
-    let sp = sui.painter().clone();
-    let top = sui.max_rect().top();
-    let (ic, ic_c, status) = match &latest {
-        _ if building => (icons::LOADER_CIRCLE, t.muted, "Building…".to_string()),
-        None => (icons::LOADER_CIRCLE, t.muted, "Building…".to_string()),
-        Some(b) if b.errors > 0 => (icons::CIRCLE_X, t.bad, counts(b)),
-        Some(b) if b.warnings > 0 => (icons::TRIANGLE_ALERT, t.warn, counts(b)),
-        Some(b) => (icons::CIRCLE_CHECK, t.ok, format!("Built in {:.0} ms · {} part{}", b.total_ms, b.parts.len(), if b.parts.len() == 1 { "" } else { "s" })),
-    };
-    if building {
-        icons::paint_rotated(&sp, ic, pos2(sui.max_rect().left() + 7.0, top + 12.0), 14.0, ic_c, (now as f32 * 5.0) % std::f32::consts::TAU);
-        ui.ctx().request_repaint();
-    } else {
-        icons::paint(&sp, ic, pos2(sui.max_rect().left() + 7.0, top + 12.0), 14.0, ic_c);
+    // ------------------------------------------------ beside it: the model, problems, the outline
+    let mut did = None;
+    if sk > 0.0 {
+        let mut sui = widgets::child(ui, body, "code-side");
+        sui.set_clip_rect(body.intersect(ui.clip_rect()));
+        if !roomy_side {
+            over(&mut sui, &t, side, sk);
+        }
+        let p = sui.painter().clone();
+        p.rect_filled(side, 0.0, t.bg);
+        let text = st.other.as_ref().map_or(&doc.text, |o| &o.text);
+        // The cursor's line, while the editor has the keys.
+        let line = ui.ctx().memory(|m| m.has_focus(edit_id)).then(|| egui::text_edit::TextEditState::load(ui.ctx(), edit_id)).flatten();
+        let line = line.and_then(|s| s.cursor.char_range()).map(|r| text.chars().take(r.primary.index.0).filter(|c| *c == '\n').count() + 1);
+        let of = side::Of {
+            t,
+            build: latest.as_deref(),
+            building: doc.building().is_some(),
+            kind,
+            theme: colour,
+            edges: app.editor.edges,
+            path: &shown_path,
+            main: (&doc.path, &doc.text),
+            text,
+            line,
+        };
+        did = side::show(&mut st.side, &mut sui, side, &of, &mut app.editor.model, app.renderer.as_mut().zip(app.rs.as_ref()));
+        p.vline(side.left() + 0.5, side.y_range(), Stroke::new(1.0, t.line));
     }
-    widgets::text(&sui, &sp, pos2(sui.max_rect().left() + 22.0, top + 12.0), Align2::LEFT_CENTER, &status, sans(13.0, 650), t.text);
-    let n_problems = latest.as_ref().map(|b| b.diags.len()).unwrap_or(0);
-    let n_checks = latest.as_ref().map(|b| b.checks.len()).unwrap_or(0);
-    let _ = (n_problems, n_checks);
-    let opts = [SegOpt::label("Problems"), SegOpt::label("Checks"), SegOpt::label("Digest")];
-    let seg_at = pos2(sui.max_rect().left(), top + 30.0);
-    widgets::segmented(&mut sui, seg_at, Align2::LEFT_TOP, "code-side-tabs", &opts, &mut st.side, true);
-    let list = Rect::from_min_max(pos2(sui.max_rect().left(), top + 30.0 + 26.0 + 12.0), sui.max_rect().max);
-    let mut lui = widgets::child(&mut sui, list, ("code-side-list", id, st.side));
-    lui.spacing_mut().item_spacing = vec2(6.0, 8.0);
-    let Some(b) = latest else {
-        if let Some(msg) = toast {
-            app.notify(msg);
+    if !roomy_files {
+        files_ui(ui, st);
+    }
+    // A click beside what is over the editor puts it away.
+    if let Some(at) = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten()).filter(|at| body.contains(*at)) {
+        if side_on && !roomy_side && !side.contains(at) {
+            st.side_open = None;
         }
-        return;
-    };
-    egui::ScrollArea::vertical().id_salt(("code-side-scroll", id, st.side)).auto_shrink([false, false]).show(&mut lui, |ui| {
-        ui.set_width(list.width());
-        // Checks, notes and the digest can be selected and copied (diagnostics are clicked to jump).
-        ui.style_mut().interaction.selectable_labels = true;
-        match st.side {
-            0 => {
-                if b.diags.is_empty() {
-                    ui.label(RichText::new("No errors or warnings.").font(sans(12.5, 500)).color(t.muted));
-                }
-                for (i, d) in b.diags.iter().enumerate() {
-                    let at = d.file.map(|k| b.files[k].0.as_str());
-                    if diag_row(ui, &t, d, i, at) {
-                        // In another file: open it there.
-                        let want = d.file.map(|k| b.files[k].1.clone());
-                        if want != st.open {
-                            st.open = want;
-                            st.other = st.open.as_deref().map(Other::load);
-                        }
-                        st.jump = Some(d.start);
-                    }
-                }
-                if !b.notes.is_empty() {
-                    ui.add_space(6.0);
-                    ui.label(RichText::new("Notes").font(sans(12.5, 650)).color(t.text));
-                    for n in &b.notes {
-                        ui.label(RichText::new(n).font(sans(12.0, 400)).color(t.text2));
-                    }
-                }
-            }
-            1 => {
-                if b.checks.is_empty() {
-                    ui.label(RichText::new("This design has no checks.").font(sans(12.5, 500)).color(t.muted));
-                }
-                for c in &b.checks {
-                    let (ic, col) = match c.pass {
-                        Some(true) => (icons::CIRCLE_CHECK, t.ok),
-                        Some(false) => (icons::CIRCLE_X, t.bad),
-                        None => (icons::CIRCLE_HELP, t.muted),
-                    };
-                    ui.horizontal_top(|ui| {
-                        let (r, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());
-                        icons::paint(ui.painter(), ic, r.center(), 14.0, col);
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new(&c.text).font(mono(12.0, 600)).color(t.text));
-                            if !c.detail.is_empty() {
-                                ui.label(RichText::new(&c.detail).font(sans(12.0, 400)).color(t.muted));
-                            }
-                        });
-                    });
-                }
-            }
-            _ => {
-                egui::ScrollArea::horizontal().id_salt(("code-digest", id)).show(ui, |ui| {
-                    ui.add(egui::Label::new(RichText::new(&b.digest).font(mono(11.0, 400)).color(t.text2)).wrap_mode(egui::TextWrapMode::Extend));
-                });
-            }
+        if files_on && !roomy_files && !tree.contains(at) {
+            st.files_open = None;
         }
-    });
+    }
+    match did {
+        Some(side::Go(file, at)) => {
+            let want = (file != doc.path).then_some(file);
+            if want != st.open {
+                st.other = want.as_deref().map(Other::load);
+                st.open = want;
+            }
+            st.jump = Some(at);
+            if !roomy_side {
+                st.side_open = None;
+            }
+            ui.ctx().request_repaint();
+        }
+        None => {}
+    }
     if let Some(msg) = toast {
         app.notify(msg);
     }
 }
 
-fn counts(b: &crate::real::Build) -> String {
-    let mut s = vec![];
-    if b.errors > 0 {
-        s.push(format!("{} error{}", b.errors, if b.errors == 1 { "" } else { "s" }));
-    }
-    if b.warnings > 0 {
-        s.push(format!("{} warning{}", b.warnings, if b.warnings == 1 { "" } else { "s" }));
-    }
-    s.join(" · ")
-}
-
-/// One diagnostic: code, path, message, where, and the fix. Returns whether it
-/// was clicked (to jump to it).
-fn diag_row(ui: &mut Ui, t: &Theme, d: &crate::real::Diag, i: usize, file: Option<&str>) -> bool {
-    let (ic, col) = if d.error { (icons::CIRCLE_X, t.bad) } else { (icons::TRIANGLE_ALERT, t.warn) };
-    let frame = egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 6)).corner_radius(widgets::cr(10.0));
-    let id = Id::NULL.with(("code-diag", i));
-    let hovered = ui.ctx().data(|m| m.get_temp::<bool>(id)).unwrap_or(false);
-    let frame = if hovered { frame.fill(t.accent_bg) } else { frame };
-    let out = frame.show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.style_mut().interaction.selectable_labels = false;
-        ui.horizontal_top(|ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());
-            icons::paint(ui.painter(), ic, r.center(), 14.0, col);
-            ui.vertical(|ui| {
-                let head = format!("{}[{}]{}", if d.error { "error" } else { "warning" }, d.code, d.path.as_ref().map(|p| format!(" {p}")).unwrap_or_default());
-                ui.label(RichText::new(head).font(mono(11.5, 650)).color(col));
-                ui.label(RichText::new(&d.message).font(sans(12.5, 500)).color(t.text));
-                let at = match file {
-                    Some(f) => format!("{f}, line {}, column {}", d.line, d.col),
-                    None => format!("line {}, column {}", d.line, d.col),
-                };
-                ui.label(RichText::new(at).font(mono(11.0, 400)).color(t.muted));
-                if let Some(f) = &d.fix {
-                    ui.label(RichText::new(format!("fix: {f}")).font(sans(12.0, 400)).color(t.text2));
-                }
-            });
-        });
-    });
-    let resp = ui.interact(out.response.rect, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Go to this line");
-    ui.ctx().data_mut(|m| m.insert_temp(id, resp.hovered()));
-    resp.clicked()
+/// The ground of a panel that is over the editor: it has a shadow, and takes the pointer.
+fn over(ui: &mut Ui, t: &Theme, r: Rect, k: f32) {
+    ui.interact(r, ui.scope_id().with("over"), Sense::click_and_drag());
+    let mut p = ui.painter().clone();
+    p.multiply_opacity(k);
+    widgets::shadows(&p, r, 0.0, &t.shadow());
 }
 
 /// The folder's files as a tree (folders open and close), then any file the
@@ -507,7 +503,7 @@ fn tree_ui(ui: &mut Ui, t: &Theme, rect: Rect, doc_id: u32, st: &mut CodeState, 
         let inner = area.shrink2(vec2(8.0, 0.0));
         let mut y = inner.top() + 6.0;
         let heading = |ui: &Ui, y: f32, s: &str| {
-            let g = widgets::galley_ls(ui, s, sans(11.5, 600), t.muted, 0.4 / 11.5);
+            let g = widgets::caps(ui, s, &t);
             let g = if g.size().x > inner.width() - 16.0 { galley_elide(ui, s, sans(11.5, 600), t.muted, inner.width() - 16.0) } else { g };
             put(&p, pos2(inner.left() + 8.0, y + head_h / 2.0), Align2::LEFT_CENTER, g);
         };

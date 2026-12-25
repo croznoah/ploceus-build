@@ -258,12 +258,12 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     put(&p, pos2(logo.right() + 15.0, logo.center().y), Align2::LEFT_CENTER, galley(ui, "Ploceus Build", sans(33.0, 700), t.h_ink));
     put(&p, pos2(left, top + 121.0), Align2::LEFT_CENTER, galley(ui, "Design parts with agents", sans(17.0, 500), t.h_muted));
     let y = top + 157.0;
-    let open = button(ui, &t, pos2(left, y), "home-open", icons::FOLDER_OPEN, "Open design…", true);
-    if open.clicked() {
-        pick_file(app, false);
-    }
-    if button(ui, &t, pos2(open.rect.right() + 10.0, y), "home-new", icons::PLUS, "New design", false).clicked() {
+    let new = button(ui, &t, pos2(left, y), "home-new", icons::PLUS, "New design", true);
+    if new.clicked() {
         pick_file(app, true);
+    }
+    if button(ui, &t, pos2(new.rect.right() + 10.0, y), "home-open", icons::FOLDER_OPEN, "Open design…", false).clicked() {
+        pick_file(app, false);
     }
 
     let mut y = top + ART.y;
@@ -284,7 +284,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 
     // ------------------------------------------------ tutorial and settings
     let fy = card.bottom() + foot - 11.0;
-    if quiet(ui, &t, pos2(left, fy), Align2::LEFT_CENTER, "home-tutorial", Some(icons::CIRCLE_HELP), "Tutorial").clicked() {
+    if quiet(ui, &t, pos2(left, fy), Align2::LEFT_CENTER, "home-tutorial", Some(icons::CIRCLE_HELP), "Tour").clicked() {
         app.tutorial = Some(Default::default());
     }
     if quiet(ui, &t, pos2(left + col_w, fy), Align2::RIGHT_CENTER, "home-settings", Some(icons::SETTINGS), "Settings").clicked() {
@@ -318,7 +318,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             },
             Some(RowAct::Menu(at)) => {
                 app.home.menu_for = Some(path.clone());
-                let items = vec![MenuItem::new(icons::FOLDER_OPEN, "Show in folder"), MenuItem::new(icons::X, "Remove from Recent")];
+                let items = vec![MenuItem::new(icons::FOLDER, "Show in folder"), MenuItem::new(icons::X, "Remove from Recent")];
                 app.open_custom_menu(ui.ctx(), ROW_MENU, items, at, true);
             }
             None => {}
@@ -703,7 +703,7 @@ fn design_from_step(file: &Path, designs: &Path) -> Result<PathBuf, String> {
     }
     let imp = ploceus_eval::import::read(file).map_err(|e| {
         let fix = e.fix.map(|f| format!(" To fix it: {f}.")).unwrap_or_default();
-        format!("Can't open {name}: {}.{fix}", e.message)
+        crate::american::american(&format!("Can't open {name}: {}.{fix}", e.message)).into_owned()
     })?;
     let parts = ploceus_eval::import::as_design(&imp, &name, &stem);
     let what = if imp.parts.len() == 1 { "1 solid".to_string() } else { format!("{} solids, each a part where the file puts it", imp.parts.len()) };

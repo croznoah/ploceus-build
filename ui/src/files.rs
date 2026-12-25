@@ -430,8 +430,8 @@ pub(crate) mod motion {
     }
 
     use crate::icons::{self, Icon};
-    use crate::widgets::{Pill, cr, galley, put, theme};
-    use egui::{Align2, CursorIcon, Pos2, Rect, Response, Sense, Ui, Vec2, pos2};
+    use crate::widgets::{cr, theme};
+    use egui::{CursorIcon, Pos2, Rect, Response, Sense, Ui, Vec2};
 
     /// `.icon-btn` (app.css:203): background, color and transform over 0.18s
     /// --ease; `:active` scale(0.92); disabled opacity 0.35 (no transition).
@@ -452,36 +452,6 @@ pub(crate) mod motion {
         p.rect_filled(Rect::from_center_size(center, Vec2::splat(34.0 * s)), cr(17.0 * s), bg);
         icons::paint(&p, icon.into(), center, icon_size * s, fg);
         if enabled { resp.on_hover_cursor(CursorIcon::PointingHand) } else { resp }
-    }
-
-    /// `.btn` (app.css:145), default kind: background (surface to bg-2 on hover)
-    /// over 0.18s --ease, `:active` scale(0.97) over 0.18s --ease.
-    pub fn btn(ui: &mut Ui, b: Pill, pos: Pos2, align: Align2) -> Response {
-        let t = theme(ui.ctx());
-        let w = b.width(ui);
-        let rect = align.anchor_size(pos, egui::vec2(w, b.height));
-        let id = ui.scope_id().with(("btn", b.label, rect.min.x as i32, rect.min.y as i32));
-        let resp = ui.interact(rect, id, Sense::click());
-        let ctx = ui.ctx().clone();
-        let fill = color(&ctx, id.with("bg"), if resp.hovered() { t.bg2 } else { t.surface }, 0.18, EASE);
-        let s = value(&ctx, id.with("scale"), if resp.is_pointer_button_down_on() { 0.97 } else { 1.0 }, 0.18, EASE);
-        let r = Rect::from_center_size(rect.center(), rect.size() * s);
-        let p = ui.painter();
-        p.rect(r, cr(r.height() / 2.0), fill, egui::Stroke::new(s, t.line2), egui::StrokeKind::Inside);
-        // Content scales with the box, around its centre.
-        let c = rect.center();
-        let at = |x: f32| c.x + (x - c.x) * s;
-        let mut x = rect.left() + b.pad;
-        if let Some(i) = b.icon {
-            icons::paint(p, i, pos2(at(x + b.icon_size / 2.0), c.y), b.icon_size * s, t.text);
-            x += b.icon_size + b.gap;
-        }
-        if !b.label.is_empty() {
-            let mut f = b.font.clone();
-            f.size *= s;
-            put(p, pos2(at(x), c.y), Align2::LEFT_CENTER, galley(ui, b.label, f, t.text));
-        }
-        resp.on_hover_cursor(CursorIcon::PointingHand)
     }
 
     #[cfg(test)]

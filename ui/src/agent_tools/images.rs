@@ -577,7 +577,7 @@ mod tests {
     }
 
     fn ctx(work: &Path, design: &Path) -> Ctx {
-        Ctx { work: Some(work.into()), design: Some(design.into()), file: "design.weave".into(), attachments: None, docs: None }
+        Ctx { work: Some(work.into()), design: Some(design.into()), file: "design.weave".into(), attachments: None, docs: None, chat: String::new() }
     }
 
     #[test]

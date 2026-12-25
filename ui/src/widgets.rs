@@ -86,11 +86,6 @@ pub fn css_ease(t: f32) -> f32 {
     bezier(0.25, 0.1, 0.25, 1.0, t)
 }
 
-/// CSS `ease-out`.
-pub fn ease_out(t: f32) -> f32 {
-    bezier(0.0, 0.0, 0.58, 1.0, t)
-}
-
 pub fn linear(t: f32) -> f32 {
     t.clamp(0.0, 1.0)
 }
@@ -372,7 +367,7 @@ mod tests {
         assert!((css_ease(0.5) - 0.8024).abs() < 5e-4, "{}", css_ease(0.5));
         let peak = (0..=100).map(|i| spring(i as f32 / 100.0)).fold(0.0f32, f32::max);
         assert!(peak > 1.05 && peak < 1.15, "{peak}");
-        assert!((ease_out(0.5) - 0.6847).abs() < 5e-4, "{}", ease_out(0.5));
+        assert!((bezier(0.0, 0.0, 0.58, 1.0, 0.5) - 0.6847).abs() < 5e-4, "{}", bezier(0.0, 0.0, 0.58, 1.0, 0.5));
     }
 }
 
@@ -435,6 +430,11 @@ pub fn galley_ls(ui: &Ui, text: &str, font: FontId, color: Color32, letter_em: f
     ui.fonts_mut(|f| f.layout_job(job))
 }
 
+/// The small capitals over what is under one day, or in one folder.
+pub fn caps(ui: &Ui, text: &str, t: &Theme) -> Arc<Galley> {
+    galley_ls(ui, &text.to_uppercase(), sans(11.5, 600), t.muted, 0.4 / 11.5)
+}
+
 pub fn galley_wrap(ui: &Ui, text: impl Into<String>, font: FontId, color: Color32, width: f32) -> Arc<Galley> {
     ui.painter().layout(text.into(), font, color, width)
 }
@@ -452,6 +452,49 @@ pub fn galley_elide(ui: &Ui, text: &str, font: FontId, color: Color32, width: f3
     let mut job = LayoutJob::single_section(text.to_owned(), TextFormat { font_id: font, color, ..Default::default() });
     job.wrap = TextWrapping { max_width: width.max(1.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
     ui.fonts_mut(|f| f.layout_job(job))
+}
+
+/// What came of a [`search`] this frame.
+pub struct Searched {
+    pub edit: Response,
+    /// Its cross was clicked: what was typed is gone, or there was nothing to clear.
+    pub cleared: bool,
+    pub close: bool,
+}
+
+/// A search over the width of `r`, as every search in the app is: the glass, the words, and once
+/// there are some a cross that clears them. `closes`: with none it is a way out.
+pub fn search(ui: &mut Ui, r: Rect, id: Id, text: &mut String, hint: &str, closes: bool) -> Searched {
+    let t = theme(ui.ctx());
+    let cy = r.center().y;
+    icons::paint(ui.painter(), icons::SEARCH, pos2(r.left() + 23.0, cy), 16.0, t.muted);
+    let field = Rect::from_min_max(pos2(r.left() + 42.0, r.top() + 2.0), pos2(r.right() - 44.0, r.bottom() - 2.0));
+    let edit = egui::TextEdit::singleline(text)
+        .id(id)
+        .frame(egui::Frame::NONE)
+        .font(crate::theme::sans(14.0, 440))
+        .text_color(t.text)
+        .hint_text(egui::RichText::new(hint).color(t.muted).font(crate::theme::sans(14.0, 440)))
+        .align(Align2::LEFT_CENTER)
+        .margin(egui::Margin::ZERO);
+    let edit = ui.put(field, edit);
+    let some = !text.is_empty();
+    let (mut cleared, mut close) = (false, false);
+    let k = anim(ui, id.with("cross"), some || closes, 0.14);
+    if k > 0.0 {
+        ui.scope(|ui| {
+            ui.multiply_opacity(k);
+            let x = IconBtn::new(icons::icon(icons::X)).ghost().size(28.0).icon_size(15.0).show(ui, pos2(r.right() - 24.0, cy), id.with("x"));
+            if x.on_hover_text(if some { "Clear" } else { "Close (Esc)" }).clicked() {
+                (cleared, close) = (some, !some);
+                text.clear();
+            }
+        });
+    }
+    if cleared {
+        ui.ctx().memory_mut(|m| m.request_focus(id));
+    }
+    Searched { edit, cleared, close }
 }
 
 /// Paint a galley aligned at `pos`, returning its rect.
@@ -751,6 +794,18 @@ impl IconBtn {
 
 // ---------------------------------------------------------------- tabs
 
+/// The pill under the option that is on, in tabs and switches alike.
+fn picked(p: &Painter, t: &Theme, r: Rect) {
+    let round = cr(r.height() / 2.0);
+    shadows(p, r, round, &t.shadow_sm());
+    p.rect(r, round, t.thumb(), Stroke::new(1.0, t.line2), StrokeKind::Inside);
+}
+
+/// The words of the options that are not.
+fn idle(t: &Theme) -> Color32 {
+    mix(t.text2, 0.5, t.muted)
+}
+
 /// `Tabs.svelte`: text tabs with a pill that slides to the selected one, no track.
 /// `compact` shows only the icon of unselected tabs. `left_center` is the left
 /// edge's vertical middle. Returns the tabs' rect.
@@ -765,7 +820,7 @@ pub fn tabs(ui: &mut Ui, left_center: Pos2, id_salt: &str, opts: &[SegOpt], sele
         .enumerate()
         .map(|(i, o)| {
             if iconic(i, o) {
-                return 11.0 * 2.0 + isz;
+                return (11.0 * 2.0 + isz) * o.scale.clamp(0.0, 1.0);
             }
             let mut w = 32.0;
             if o.icon.is_some() {
@@ -793,7 +848,7 @@ pub fn tabs(ui: &mut Ui, left_center: Pos2, id_salt: &str, opts: &[SegOpt], sele
     // `.thumb.ready { transition: transform 0.32s var(--ease), width 0.32s var(--ease) }`
     let tx = tween(ui.ctx(), id.with("tx"), xs[sel] - rect.left(), 0.32, ease) + rect.left();
     let tw = tween(ui.ctx(), id.with("tw"), widths[sel], 0.32, ease);
-    p.rect_filled(Rect::from_min_size(pos2(tx, rect.top()), vec2(tw, h)), cr(h / 2.0), t.bg2);
+    picked(&p, &t, Rect::from_min_size(pos2(tx, rect.top()), vec2(tw, h)));
     for (i, o) in opts.iter().enumerate() {
         if o.scale <= 0.0 {
             continue;
@@ -803,8 +858,11 @@ pub fn tabs(ui: &mut Ui, left_center: Pos2, id_salt: &str, opts: &[SegOpt], sele
         let p = p.with_clip_rect(r.intersect(p.clip_rect()));
         let resp = ui.interact(r, id.with(i), if o.scale < 1.0 { Sense::hover() } else { Sense::click() }).on_hover_cursor(CursorIcon::PointingHand);
         let resp = if iconic(i, o) { resp.on_hover_text(o.label) } else { resp };
-        // `color 0.2s var(--ease)`, for hover and selection alike.
-        let fg = tween_color(ui.ctx(), id.with(("fg", i)), if i == sel || resp.hovered() { t.text } else { t.muted }, 0.2, ease);
+        // The hover background has no transition; the colour eases over 0.2s.
+        if i != sel && resp.hovered() {
+            p.rect_filled(r, cr(h / 2.0), t.accent_bg);
+        }
+        let fg = tween_color(ui.ctx(), id.with(("fg", i)), if i == sel || resp.hovered() { t.text } else { idle(&t) }, 0.2, ease);
         let fg = alpha(fg, o.scale * o.scale);
         let full = widths[i] / o.scale.max(0.001);
         let content = full - if iconic(i, o) { 22.0 } else { 32.0 };
@@ -832,7 +890,7 @@ pub struct SegOpt<'a> {
     pub icon: Option<Icon>,
     pub label: &'a str,
     pub badge: bool,
-    /// How much of the option shows, 0..1: `tabs` grows options in and shrinks them away.
+    /// How much of the option shows, 0..1: options grow in and shrink away.
     pub scale: f32,
 }
 
@@ -845,7 +903,7 @@ impl<'a> SegOpt<'a> {
         Self { icon: None, label, badge: false, scale: 1.0 }
     }
     pub fn both(icon: impl Into<Icon>, label: &'a str) -> Self {
-        Self { icon: Some(icon.into()), label, badge: false, scale: 1.0 }
+        Self { icon: Some(icon.into()), ..Self::label(label) }
     }
 }
 
@@ -860,7 +918,7 @@ fn seg_widths(ui: &Ui, opts: &[SegOpt], sm: bool) -> Vec<f32> {
         .map(|o| {
             let icon = if o.icon.is_some() { isz } else { 0.0 };
             let label = if o.label.is_empty() { 0.0 } else { text_width(ui, o.label, font.clone()) };
-            pad * 2.0 + icon + label + if icon > 0.0 && label > 0.0 { 7.0 } else { 0.0 }
+            (pad * 2.0 + icon + label + if icon > 0.0 && label > 0.0 { 7.0 } else { 0.0 }) * o.scale
         })
         .collect()
 }
@@ -873,6 +931,31 @@ pub fn segmented_width(ui: &Ui, opts: &[SegOpt], sm: bool) -> f32 {
 /// `Segmented.svelte`: a pill track with a sliding thumb. Returns the control's rect.
 pub fn segmented(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts: &[SegOpt], selected: &mut usize, sm: bool) -> Rect {
     segmented_with(ui, pos, align, id_salt, opts, selected, sm, false)
+}
+
+/// The pill what is over a view stands on: its tools, and its switches.
+/// `.tools { background: var(--raised); backdrop-filter: blur(12px); box-shadow: var(--shadow-sm) }`.
+pub fn tools_ground(p: &Painter, t: &Theme, r: Rect) {
+    let round = r.height() / 2.0;
+    shadows(p, r, cr(round), &t.shadow_sm());
+    backdrop_blur(p, r, round, 12.0);
+    p.rect_filled(r, cr(round), t.raised);
+}
+
+/// A switch over a view, on a pill of its own: as the tools at its foot look.
+pub fn switch(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts: &[SegOpt], selected: &mut usize) -> Rect {
+    let r = align.anchor_size(pos, vec2(segmented_width(ui, opts, true), SWITCH));
+    ui.interact(r, ui.scope_id().with(("switch", id_salt)), Sense::click_and_drag());
+    tools_ground(ui.painter(), &theme(ui.ctx()), r);
+    segmented_with(ui, r.min, Align2::LEFT_TOP, id_salt, opts, selected, true, true)
+}
+
+/// The height of a switch over a view, and of the tools there.
+pub const SWITCH: f32 = 34.0;
+
+/// Whether option `i` of the switch drawn as `id_salt` was clicked, the one it is on too.
+pub fn segment_clicked(ui: &Ui, id_salt: &str, i: usize) -> bool {
+    ui.ctx().read_response(ui.scope_id().with(("seg", id_salt)).with(i)).is_some_and(|r| r.clicked())
 }
 
 /// `segmented`, optionally `bare`: with no track of its own, in a pill it shares with other tools.
@@ -899,17 +982,24 @@ pub fn segmented_with(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts
     let tx = tween(ui.ctx(), id.with("tx"), xs[sel] - rect.left(), 0.32, ease) + rect.left();
     let tw = tween(ui.ctx(), id.with("tw"), widths[sel], 0.32, ease);
     let thumb = Rect::from_min_size(pos2(tx, rect.top() + 4.0), vec2(tw, h));
-    shadows(&p, thumb, cr(h / 2.0), &t.shadow_sm());
-    p.rect(thumb, cr(h / 2.0), t.thumb(), Stroke::new(1.0, t.line2), StrokeKind::Inside);
+    picked(&p, &t, thumb);
     for (i, o) in opts.iter().enumerate() {
         let r = Rect::from_min_size(pos2(xs[i], rect.top() + 4.0), vec2(widths[i], h));
+        if o.scale <= 0.0 {
+            continue;
+        }
         let resp = ui.interact(r, id.with(i), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        // (One growing in or going stays inside its own room.)
+        let mut p = p.clone();
+        if o.scale < 1.0 {
+            p = p.with_clip_rect(r.intersect(p.clip_rect()));
+            p.multiply_opacity(o.scale);
+        }
         // The hover background has no transition; the colour eases over 0.2s.
         if i != sel && resp.hovered() {
             p.rect_filled(r, cr(h / 2.0), t.accent_bg);
         }
-        let idle = mix(t.text2, 0.5, t.muted);
-        let fg = tween_color(ui.ctx(), id.with(("fg", i)), if i == sel || resp.hovered() { t.text } else { idle }, 0.2, ease);
+        let fg = tween_color(ui.ctx(), id.with(("fg", i)), if i == sel || resp.hovered() { t.text } else { idle(&t) }, 0.2, ease);
         let mut cx = r.left() + pad;
         if let Some(ic) = o.icon {
             icons::paint(&p, ic, pos2(cx + isz / 2.0, r.center().y), isz, fg);

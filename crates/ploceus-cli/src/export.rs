@@ -2,7 +2,8 @@
 //! tools, 3MF meshes for slicers, and a flat pattern per part out of sheet for whoever cuts it. Reference parts are left out unless `--with-reference` is given.
 //!
 //! A 3MF is written ready to slice: every part in its print pose (`print: -y`, `print: auto`,
-//! or as modelled), laid out on the printer's bed, with its material and colour. Parts that do
+//! or with nothing said as modelled, unless it lies clearly better on another side), laid out on
+//! the printer's bed, with its material and colour. Parts that do
 //! not fit one plate go on more, one file per plate (`out.3mf`, `out-plate2.3mf`, …). Each part
 //! is checked first: one solid (`single_solid`) and a closed, manifold mesh. `--as-modelled`
 //! writes the parts where they are in the assembly instead (STEP always is).
@@ -60,23 +61,16 @@ pub fn plates(model: &Model, parts: &[(usize, Mesh)]) -> Vec<OnPlate> {
     let pps: Vec<Option<&PartPrint>> = parts.iter().map(|(i, _)| model.prints.iter().find(|x| x.part == model.parts[*i].name)).collect();
     // Footprints in pose, from the export mesh itself.
     let posed: Vec<Mesh> = parts.iter().zip(&pps).map(|((_, m), pp)| placed(m, pp.map_or(Rot::IDENTITY, |p| p.rot()), 0.0, 0.0)).collect();
-    let sizes: Vec<[f64; 2]> = posed
-        .iter()
-        .map(|m| {
-            let hi = m.positions.iter().fold(Vec3::ZERO, |a, p| v3(a.x.max(p.x), a.y.max(p.y), a.z.max(p.z)));
-            [hi.x, hi.y]
-        })
-        .collect();
-    let spots = layout::pack(&sizes, [model.printer.bed[0], model.printer.bed[1]]);
+    let outlines: Vec<_> = posed.iter().map(|m| layout::outline(m.positions.iter().map(|p| [p.x, p.y]))).collect();
+    let spots = layout::pack(&outlines, [model.printer.bed[0], model.printer.bed[1]]);
     let mut out = Vec::new();
     for (k, s) in spots.iter().enumerate() {
         let (i, _) = &parts[k];
         let p = &model.parts[*i];
-        let rot = if s.turned { Rot::IDENTITY.turned() } else { Rot::IDENTITY };
         out.push(OnPlate {
             plate: s.plate,
             name: p.name.clone(),
-            mesh: placed(&posed[k], rot, s.x, s.y),
+            mesh: placed(&posed[k], Rot::IDENTITY.spun(s.turn), s.x, s.y),
             colour: p.color.as_deref().and_then(hex).unwrap_or(DEFAULT),
             material: pps[k].map_or_else(|| ploceus_eval::printing::material_of(p, &model.printer), |pp| pp.material.clone()),
         });

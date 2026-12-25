@@ -17,8 +17,6 @@ pub struct Project {
     pub title: String,
     pub theme: Color32,
     pub model: ModelKind,
-    /// The printer's build volume w × d × h in mm.
-    pub printer: [f32; 3],
     /// The `.weave` file this design is opened from (real kernel data).
     pub file: Option<std::path::PathBuf>,
 }

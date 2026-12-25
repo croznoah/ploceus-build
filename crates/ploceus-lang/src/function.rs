@@ -32,6 +32,20 @@ pub fn any(src: &str) -> bool {
     crate::lexer::lex(src).is_ok_and(|t| (0..t.len()).any(|k| defines(&t, k)))
 }
 
+/// Each function a file has: the names in its brackets, and the words it is made of (what those
+/// names are when a call does not say, then what it stands for), where they are written.
+pub fn written(src: &str) -> Vec<(Vec<String>, Vec<Token>)> {
+    let mut all = HashMap::new();
+    if crate::lexer::lex(src).is_ok_and(|t| taken(&t, &mut all).is_ok()) {
+        let words = |f: Function| {
+            let (names, given): (Vec<String>, Vec<_>) = f.params.into_iter().unzip();
+            (names, given.into_iter().flatten().flatten().chain(f.body).collect())
+        };
+        return all.into_values().map(words).collect();
+    }
+    Vec::new()
+}
+
 /// `used`: the files this one uses, whose functions count here too.
 pub(crate) fn expand(t: Vec<Token>, used: &[String]) -> Result<Vec<Token>, Diag> {
     // (What is wrong in one of those is said where it is read itself.)

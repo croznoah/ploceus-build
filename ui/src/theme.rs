@@ -1,5 +1,5 @@
 //! Design tokens: cool greys in light mode, near-blacks a touch warm in dark mode, and ink (or
-//! paper, in dark mode) for the accent. Colour is kept for sliders, part swatches and status.
+//! paper, in dark mode) for the accent. Colour is kept for part swatches and status.
 
 use egui::{Color32, FontFamily, FontId, Shadow};
 
@@ -20,8 +20,6 @@ pub struct Theme {
     pub accent: Color32,
     pub accent_hover: Color32,
     pub on_accent: Color32,
-    /// A slider's knob and the filled part of its track.
-    pub slider: Color32,
     pub accent_bg: Color32,
     pub ok: Color32,
     pub ok_bg: Color32,
@@ -93,7 +91,6 @@ impl Theme {
             accent: hex(0x161718),
             accent_hover: hex(0x2f3237),
             on_accent: hex(0xffffff),
-            slider: hex(0x3771c2),
             accent_bg: rgba(22, 23, 24, 0.06),
             ok: hex(0x1f9d5c),
             ok_bg: rgba(31, 157, 92, 0.09),
@@ -129,7 +126,6 @@ impl Theme {
             accent: hex(0xf7f7f9),
             accent_hover: hex(0xffffff),
             on_accent: hex(0x1b1a1d),
-            slider: hex(0xdfebff),
             accent_bg: rgba(255, 255, 255, 0.08),
             ok: hex(0x4cc38a),
             ok_bg: rgba(76, 195, 138, 0.1),
@@ -244,10 +240,11 @@ pub fn install_fonts(ctx: &egui::Context) {
     }
     // Symbols Figtree and JetBrains Mono lack (arrows, maths, Greek, check
     // marks, warning signs): subsets of Noto Sans Math and Symbols 2 (OFL,
-    // assets/fonts/NotoSans-OFL.txt).
-    const SYMBOLS: [(&str, &[u8]); 2] = [
+    // assets/fonts/NotoSans-OFL.txt); and the Command sign (assets/fonts/make-keys.py).
+    const SYMBOLS: [(&str, &[u8]); 3] = [
         ("NotoSansMath", include_bytes!("../assets/fonts/NotoSansMath-subset.ttf")),
         ("NotoSansSymbols2", include_bytes!("../assets/fonts/NotoSansSymbols2-subset.ttf")),
+        ("Keys", include_bytes!("../assets/fonts/Keys.ttf")),
     ];
     for (name, bytes) in SYMBOLS {
         defs.font_data.insert(name.into(), Arc::new(FontData::from_static(bytes)));

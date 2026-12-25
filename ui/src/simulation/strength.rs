@@ -4,10 +4,12 @@
 use super::answers::{self, Case, Group, Status};
 use super::panel::*;
 use super::*;
+use crate::american::american;
+use crate::cells::{self, Cell};
 use crate::theme::alpha;
 use egui::StrokeKind;
 
-pub(super) fn show(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, log: &[crate::real::BuildLog], actions: &mut Actions) {
+pub(super) fn show(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, actions: &mut Actions) {
     let b = frame.build;
     let a = frame.summary.get(Group::Strength);
     if sim.historical() {
@@ -17,13 +19,13 @@ pub(super) fn show(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, log
         ui.add_space(12.);
         locations(ui, t, sim);
         ui.add_space(4.);
-        solver(ui, t, sim, frame, None, log, actions);
+        solver(ui, t, sim, frame, None, actions);
         return;
     }
     let (Some(&(index, part)), Some(case)) = (frame.choices.get(sim.choice), frame.cases.get(sim.choice)) else {
-        ui.add_space(16.);
-        ui.add(egui::Label::new(RichText::new(a.map_or("Strength is not tested", |a| &a.title)).font(sans(15., 650)).color(t.text)).wrap()).on_hover_text(Group::Strength.about());
-        ui.add_space(14.);
+        ui.add_space(1.);
+        let (said, status) = a.map_or(("Strength is not tested", Status::NotTested), |a| (&a.title, a.status));
+        headline(ui, t, Some(status), said, (status == Status::NotTested).then(|| Group::Strength.about()));
         if sim.loading.open {
             forms::loading(ui, t, sim, frame, actions);
         } else {
@@ -31,11 +33,21 @@ pub(super) fn show(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, log
         }
         ui.add_space(16.);
         if let Some(a) = a {
-            design_checks(ui, t, sim, frame, a, actions);
-            warnings(ui, t, sim, b, a);
+            warnings(ui, t, sim, b, a, &a.title);
+            design_checks(ui, t, sim, frame, a, a.open || fails(b, a), actions);
         }
         return;
     };
+    // How it holds. (A check of something else that fails says more than a load it takes.)
+    ui.add_space(1.);
+    let other = a.filter(|a| unsaid(b, a) && case.status != Status::Fail);
+    let own = answers::takes(case).filter(|_| other.is_none());
+    let status = if other.is_some() { Status::Fail } else { case.status };
+    let said = own.or_else(|| a.map(|a| a.title.clone())).unwrap_or_default();
+    headline(ui, t, Some(status), &said, None).on_hover_text(Group::Strength.about());
+    if let Some(a) = a {
+        warnings(ui, t, sim, b, a, &said);
+    }
     picker(ui, t, sim, frame);
     reveal(ui, "new-load", sim.loading.open, |ui| {
         ui.add_space(8.);
@@ -43,15 +55,14 @@ pub(super) fn show(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, log
     });
     ui.add_space(17.);
 
-    // How it holds.
     let of = |v: Option<f64>| v.map_or(f32::NAN, |v| v as f32);
     let short = case.safety.is_some_and(|f| f < case.need.unwrap_or(1.));
     let least = match (case.need, case.safety) {
         (None, None) => "Needs a check".into(),
         (Some(n), _) => format!("Min. {}", answers::times(n)),
-        (None, _) => "No minimum set".into(),
+        (None, _) => String::new(),
     };
-    let most = case.most.map_or("No limit set".into(), |m| format!("Max. {} mm", answers::figures(m)));
+    let most = case.most.map_or(String::new(), |m| format!("Max. {} mm", answers::figures(m)));
     // (With no quick model and no check, the 3D solve still knows how far it bends.)
     let moved = case.moved.or_else(|| sim.study.result.as_ref().map(|f| f.range[1].1 as f64));
     stats(
@@ -72,14 +83,12 @@ pub(super) fn show(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, log
             actions.write = Some(format!("check safety_factor({part}) >= 2"));
         }
     }
-    ui.add_space(17.);
+    ui.add_space(14.);
 
     if let Some(e) = &sim.study.error {
         amber(ui, t, e);
         ui.add_space(12.);
     }
-    rule(ui, t);
-    ui.add_space(9.);
     if sim.spots.is_empty() && sim.study.result.is_none() && sim.study.error.is_none() {
         let r = caption(ui, t, "Critical locations", None);
         ui.painter().text(r.right_center(), Align2::RIGHT_CENTER, "Stress", sans(12.5, 500), t.text2);
@@ -93,17 +102,16 @@ pub(super) fn show(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, log
 
     let found = b.strength.iter().find(|s| s.part == part && s.case == case.case);
     let inside = found.and_then(|s| s.inside).map(|i| if i.infill > 0.999 { "Solid part".into() } else { format!("{}% infill", trim((i.infill * 1000.).round() / 10.)) });
-    if section(ui, t, icons::INFO, "Assumptions", inside.as_deref(), sim.assume_open) {
+    if section(ui, t, "Assumptions", inside.as_deref().map(|s| (s, t.text2)), sim.assume_open) {
         sim.assume_open = !sim.assume_open;
     }
     reveal(ui, "assumptions", sim.assume_open, |ui| {
         assumptions(ui, t, sim, frame, index, part, found, actions);
         ui.add_space(14.);
     });
-    solver(ui, t, sim, frame, Some((index, part)), log, actions);
+    solver(ui, t, sim, frame, Some((index, part)), actions);
     if let Some(a) = a {
-        design_checks(ui, t, sim, frame, a, actions);
-        warnings(ui, t, sim, b, a);
+        design_checks(ui, t, sim, frame, a, fails(b, a), actions);
     }
 }
 
@@ -115,21 +123,9 @@ fn locations(ui: &mut Ui, t: &Theme, sim: &mut Sim) {
     sim.spots = spots;
 }
 
-/// The design's own strength checks. One that fails on something the figures above do not say
-/// (its creep, a stress limit) opens them.
-fn design_checks(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, a: &answers::Answer, actions: &mut Actions) {
-    if a.checks.is_empty() {
-        return;
-    }
-    let checks = &frame.build.checks;
-    let open = sim.checks_open.unwrap_or_else(|| a.checks.iter().any(|&i| checks[i].pass == Some(false) && !answers::plain(&checks[i].text)));
-    if section(ui, t, icons::LIST_CHECKS, "Checks in the design", None, open) {
-        sim.checks_open = Some(!open);
-    }
-    reveal(ui, "design-checks", open, |ui| {
-        panel::checks(ui, t, frame, sim, a, actions);
-        ui.add_space(10.);
-    });
+/// One that fails on something the figures over them do not say (its creep, a stress limit).
+fn unsaid(b: &Build, a: &answers::Answer) -> bool {
+    a.checks.iter().any(|&i| b.checks[i].pass == Some(false) && !answers::plain(&b.checks[i].text))
 }
 
 // ---------------------------------------------------------------- the load case
@@ -140,7 +136,7 @@ fn tally(cases: &[Case]) -> (Status, String) {
     let all = cases.len();
     match (n(Status::Fail), n(Status::Warning), n(Status::NotTested)) {
         (0, 0, 0) if all == 1 => (Status::Pass, "Passed".into()),
-        (0, 0, 0) => (Status::Pass, format!("All {all} passed")),
+        (0, 0, 0) => (Status::Pass, if all == 2 { "Both passed".into() } else { format!("All {all} passed") }),
         (0, 0, k) => (Status::NotTested, if k == all { "Not tested".into() } else { format!("{k} not tested") }),
         (0, w, _) => (Status::Warning, if all == 1 { "Close to its limit".into() } else { format!("{w} close to the limit") }),
         (f, _, _) => (Status::Fail, if all == 1 { "Failed".into() } else { format!("{f} failed") }),
@@ -149,13 +145,14 @@ fn tally(cases: &[Case]) -> (Status, String) {
 
 fn picker(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>) {
     let cases = frame.cases;
-    ui.add_space(8.);
     let head = caption(ui, t, "Load case", None);
     let (status, said) = tally(cases);
-    let ink = tone(t, status).0;
-    let g = widgets::galley(ui, said, sans(12.5, 560), ink);
-    let x = widgets::put(ui.painter(), head.right_center(), Align2::RIGHT_CENTER, g).left();
-    ui.painter().circle_filled(pos2(x - 9., head.center().y), 2.75, ink);
+    let ink = if status.trouble() { tone(t, status).0 } else { t.text2 };
+    // (Of one, the headline says it.)
+    if cases.len() > 1 {
+        let g = widgets::galley(ui, said, sans(12.5, 500), ink);
+        widgets::put(ui.painter(), head.right_center(), Align2::RIGHT_CENTER, g);
+    }
 
     let now = &cases[sim.choice];
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 40.), Sense::click());
@@ -325,30 +322,24 @@ fn assumptions(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, index: 
             sim.hide_held = !sim.hide_held;
         }
     }
+    let mut of = vec![];
     if let Some(p) = b.part(part) {
         let print = b.prints.iter().find(|p| p.part == part);
-        let (said, ink) = match (p.of, print) {
-            (Some(_), Some(p)) => (format!("{}, {}", p.material, answers::lies(p)), t.text),
-            (Some(of), None) => (format!("{}, {}", of.row.name, answers::lower(crate::model_view::menu::made_title(of.made))), t.text),
-            _ => ("Not set".into(), t.warn),
-        };
-        let (r, from) = fact_line(ui, t, Some(icons::BOX), "Material");
-        let g = widgets::galley_elide(ui, &said, sans(13., 560), ink, r.right() - from - 14.);
-        let at = Align2::RIGHT_CENTER.anchor_size(r.right_center(), g.size());
-        // (How it prints is set with the printer.)
-        if print.is_some() {
-            let resp = ui.interact(at.expand2(vec2(4., 5.)), ui.scope_id().with("printed-in"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-            let lit = widgets::hover_css(ui, &resp);
-            ui.painter().rect_filled(at.expand2(vec2(5., 4.)), 7., alpha(t.bg2, lit));
-            if resp.on_hover_text("Change how it prints").clicked() {
-                actions.printer = Some(part.into());
-            }
-        }
-        widgets::put(ui.painter(), r.right_center(), Align2::RIGHT_CENTER, g);
+        of.push(match (p.of, print) {
+            (Some(_), Some(p)) => Cell::new(p.material.as_str()).sub(runs::pretty(answers::lies(p))).tip("Material"),
+            (Some(of), None) => Cell::new(american(of.row.name)).sub(crate::model_view::menu::made_title(of.made)).tip("Material"),
+            _ => Cell::new("Not set").sub("Material").ink(t.warn),
+        }.icon(icons::LAYERS));
     }
     let stiff = b.analysis.as_ref().and_then(|m| ploceus_eval::sim::fea::stiffness(m, part));
     if let Some(a) = found.and_then(|s| s.answer.as_ref()) {
-        fact(ui, t, Some(icons::STRENGTH), "Strength limit", &format!("{} MPa", answers::figures(a.yields)));
+        of.push(Cell::new(answers::figures(a.yields)).unit("MPa").icon(icons::STRENGTH).sub("Strength limit"));
+    }
+    if !of.is_empty() {
+        ui.add_space(6.);
+        panel::rule(ui, t);
+        cells::add(ui, &of, t);
+        panel::rule(ui, t);
     }
     if let Some(slip) = &sim.slip {
         ui.add_space(6.);
@@ -426,9 +417,9 @@ fn differ(sim: &Sim, s: Option<&ploceus_eval::sim::Strength>) -> Option<(String,
     (sharp || (peak - a.stress).abs() > 0.05 * a.stress).then(|| (if sharp { format!("{}, sharp edge", say(peak)) } else { say(peak) }, say(a.stress)))
 }
 
-fn solver(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, choice: Option<(usize, &'static str)>, log: &[crate::real::BuildLog], actions: &mut Actions) {
+fn solver(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, choice: Option<(usize, &'static str)>, actions: &mut Actions) {
     let b = frame.build;
-    if section(ui, t, icons::BOOK_OPEN, "Simulation details", None, sim.solver_open) {
+    if section(ui, t, "Simulation details", None, sim.solver_open) {
         sim.solver_open = !sim.solver_open;
     }
     reveal(ui, "solver", sim.solver_open, |ui| {
@@ -501,13 +492,13 @@ fn solver(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, choice: Opti
         }
         ui.add_space(6.);
 
-        more(ui, t, sim, frame, choice.is_some(), log, actions);
+        more(ui, t, sim, actions);
         ui.add_space(8.);
     });
 }
 
 /// The rest of what a solve says, each behind a line of its own.
-fn more(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, now: bool, log: &[crate::real::BuildLog], actions: &mut Actions) {
+fn more(ui: &mut Ui, t: &Theme, sim: &mut Sim, actions: &mut Actions) {
     let sub = |ui: &mut Ui, sim: &mut Sim, title: &'static str| {
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.), Sense::click());
         let lit = widgets::hover_css(ui, &resp);
@@ -564,9 +555,5 @@ fn more(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, now: bool, log
             }
             ui.add_space(4.);
         });
-    }
-    if now {
-        let open = sub(ui, sim, "Build details");
-        reveal(ui, "build", open, |ui| build_notes(ui, t, frame, log));
     }
 }

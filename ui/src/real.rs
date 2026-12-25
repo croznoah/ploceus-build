@@ -15,6 +15,7 @@ use std::time::{Instant, SystemTime};
 
 use glam::{Vec3, vec3};
 
+use crate::american::american_but;
 use crate::data::ModelKind;
 
 /// One B-rep face: its Ploceus name and what the face cards show.
@@ -96,16 +97,14 @@ impl Part {
 pub struct Diag {
     pub error: bool,
     pub code: String,
-    pub path: Option<String>,
     pub message: String,
     pub fix: Option<String>,
-    /// 1-based line and column of the span start.
+    /// 1-based line of the span start.
     pub line: usize,
-    pub col: usize,
     /// Byte offset of the span start.
     pub start: usize,
     /// The file it is in, as an index into `Build::files` (`None`: the design's own file);
-    /// `line`, `col` and `start` are in that file.
+    /// `line` and `start` are in that file.
     pub file: Option<usize>,
 }
 
@@ -113,6 +112,8 @@ pub struct Check {
     pub text: String,
     pub pass: Option<bool>,
     pub detail: String,
+    /// How it is to look: for eyes to judge, not for the build.
+    pub look: bool,
 }
 
 /// A `hardware` line, or a reference part from the catalogue, as written and as checked.
@@ -121,16 +122,6 @@ pub struct Hardware {
     pub line: ploceus_eval::hardware::Line,
     /// The problems on this line, as indices into `Build::diags`.
     pub diags: Vec<usize>,
-}
-
-/// One build of an open file, for the Simulation tab's list: what it changed.
-#[derive(Clone)]
-pub struct BuildLog {
-    pub n: u32,
-    /// What it did to the model, in a few words.
-    pub change: String,
-    /// Checks passed / checks that ran (`None`: the design has none).
-    pub checks: Option<(u32, u32)>,
 }
 
 pub struct Build {
@@ -174,19 +165,17 @@ pub struct Build {
     pub cycles: Vec<ploceus_eval::drive::Cycle>,
 }
 
-/// One load case: its digest head line (`case main: 1 load, 1 support; …`), its lines, and
-/// an arrow per load (point, direction, label).
+/// One load case: an arrow per load (point, direction, label).
 pub struct LoadCase {
     pub name: String,
-    pub head: String,
-    pub lines: Vec<String>,
     pub arrows: Vec<(Vec3, Vec3, String)>,
 }
 
 impl Build {
     /// What it all weighs solid, but for what is only there for reference.
     pub fn grams(&self) -> f64 {
-        self.parts.iter().filter(|p| !p.reference).filter_map(Part::grams).sum()
+        // (From 0: the sum of no numbers is -0.)
+        self.parts.iter().filter(|p| !p.reference).filter_map(Part::grams).fold(0.0, |a, g| a + g)
     }
 
     pub fn part(&self, name: &str) -> Option<&Part> {
@@ -199,11 +188,9 @@ impl Build {
             diags: vec![Diag {
                 error: true,
                 code: "PANIC".into(),
-                path: None,
                 message: format!("the evaluator crashed: {msg}"),
                 fix: None,
                 line: 1,
-                col: 1,
                 start: 0,
                 file: None,
             }],
@@ -244,6 +231,44 @@ fn v(p: ploceus_geom::Vec3) -> Vec3 {
     vec3(p.x as f32, p.y as f32, p.z as f32)
 }
 
+/// The largest body of a part made of several that are far apart for their size: two nuts across a
+/// box, of which a picture of both would show next to nothing. None for any other part.
+pub fn closeup(tris: &[[Vec3; 3]]) -> Option<Vec<[Vec3; 3]>> {
+    let span = |t: &mut dyn Iterator<Item = &[Vec3; 3]>| t.flatten().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+    // Triangles that share a corner are of one body.
+    let mut at: std::collections::HashMap<[i32; 3], usize> = std::collections::HashMap::new();
+    let mut up: Vec<usize> = (0..tris.len()).collect();
+    fn top(up: &mut [usize], mut i: usize) -> usize {
+        while up[i] != i {
+            up[i] = up[up[i]];
+            i = up[i];
+        }
+        i
+    }
+    for (i, t) in tris.iter().enumerate() {
+        for p in t {
+            let j = *at.entry((*p * 500.0).round().as_ivec3().to_array()).or_insert(i);
+            let (a, b) = (top(&mut up, i), top(&mut up, j));
+            up[a] = b;
+        }
+    }
+    let mut bodies: std::collections::BTreeMap<usize, Vec<[Vec3; 3]>> = std::collections::BTreeMap::new();
+    for (i, t) in tris.iter().enumerate() {
+        bodies.entry(top(&mut up, i)).or_default().push(*t);
+    }
+    if bodies.len() < 2 {
+        return None;
+    }
+    let size = |t: &[[Vec3; 3]]| {
+        let (lo, hi) = span(&mut t.iter());
+        (hi - lo).length()
+    };
+    let whole = size(tris);
+    // (The first of those as large: which one it is does not change from build to build.)
+    let (most, body) = bodies.into_values().map(|b| (size(&b), b)).reduce(|a, b| if b.0 > a.0 * 1.01 { b } else { a })?;
+    (most < 0.3 * whole).then_some(body)
+}
+
 /// Part names live as long as the app (the views key parts by `&'static str`).
 pub fn intern(s: &str) -> &'static str {
     static NAMES: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
@@ -267,6 +292,13 @@ pub fn build(src: &str, path: &Path) -> Build {
     let scene = model.parts.iter().filter_map(|pm| pm.body.as_ref()?.bounds()).reduce(|(a, b), (c, d)| (a.min(c), b.max(d))).map_or(100.0, |(lo, hi)| (hi - lo).length());
     let parts = model.parts.iter().filter_map(|pm| pm.body.as_ref().map(|b| part(pm, b, scene))).collect::<Vec<_>>();
     let parts = parts.into_iter().map(|p| with_printer(p, &model.printer)).collect();
+    // (What the design itself calls things is as it wrote it.)
+    let mut named: std::collections::HashSet<String> = model.loads.iter().map(|l| l.name.clone()).collect();
+    for p in &model.parts {
+        named.insert(p.name.clone());
+        named.extend(p.features.iter().map(|f| f.name.clone()));
+    }
+    let said = |s: &str| american_but(s, |w| named.contains(w)).into_owned();
     let diags: Vec<Diag> = model
         .diags
         .iter()
@@ -279,15 +311,12 @@ pub fn build(src: &str, path: &Path) -> Build {
             let start = (d.span.start as usize - base).min(src.len());
             let before = &src[..floor_char(src, start)];
             let line = before.matches('\n').count() + 1;
-            let col = before.rsplit('\n').next().map(|l| l.chars().count()).unwrap_or(0) + 1;
             Diag {
                 error: d.severity == ploceus_lang::Severity::Error,
                 code: d.code.to_string(),
-                path: d.path.clone(),
-                message: d.message.clone(),
-                fix: d.fix.clone(),
+                message: said(&d.message),
+                fix: d.fix.as_deref().map(said),
                 line,
-                col,
                 start,
                 file,
             }
@@ -296,7 +325,7 @@ pub fn build(src: &str, path: &Path) -> Build {
     let errors = diags.iter().filter(|d| d.error).count();
     let mut texts: Vec<(Option<usize>, &str)> = vec![(None, src)];
     texts.extend(model.sources.files.iter().enumerate().map(|(i, f)| (Some(i), f.text.as_str())));
-    let notes: Vec<String> = model.notes.iter().map(|n| n.text.clone()).collect();
+    let notes: Vec<String> = model.notes.iter().map(|n| said(&n.text)).collect();
     let hardware = hardware_lines(&model, src, &diags);
     let mut revision = sha1_smol::Sha1::new();
     for (_, text) in texts {
@@ -310,7 +339,7 @@ pub fn build(src: &str, path: &Path) -> Build {
         warnings: diags.len() - errors,
         errors,
         diags,
-        checks: model.checks.iter().map(|c| Check { text: c.text.clone(), pass: c.pass, detail: c.detail.clone() }).collect(),
+        checks: model.checks.iter().map(|c| Check { text: c.text.clone(), pass: c.pass, detail: said(&c.detail), look: c.look.is_some() }).collect(),
         notes,
         digest,
         total_ms: t0.elapsed().as_secs_f64() * 1000.0,
@@ -333,23 +362,11 @@ pub fn build(src: &str, path: &Path) -> Build {
 
 /// The design's load cases: the digest's `loads` block split by case, with the arrows.
 fn load_cases(model: &ploceus_eval::Model) -> Vec<LoadCase> {
-    let text = ploceus_eval::loads::digest_lines(model);
-    let mut heads: Vec<(String, Vec<String>)> = vec![];
-    for l in text.lines() {
-        if let Some(h) = l.strip_prefix("  case ") {
-            heads.push((h.to_string(), vec![]));
-        } else if let (Some(t), Some(last)) = (l.strip_prefix("    "), heads.last_mut()) {
-            last.1.push(t.to_string());
-        }
-    }
     model
         .loads
         .iter()
-        .zip(heads)
-        .map(|(c, (head, lines))| LoadCase {
+        .map(|c| LoadCase {
             name: c.name.clone(),
-            head,
-            lines,
             arrows: c
                 .loads
                 .iter()
@@ -394,48 +411,6 @@ fn hardware_lines(model: &ploceus_eval::Model, src: &str, diags: &[Diag]) -> Vec
 }
 
 impl Build {
-    /// Checks passed and checks that ran (`None`: no check ran).
-    pub fn check_tally(&self) -> Option<(u32, u32)> {
-        let ran = self.checks.iter().filter(|c| c.pass.is_some()).count() as u32;
-        let passed = self.checks.iter().filter(|c| c.pass == Some(true)).count() as u32;
-        (ran > 0).then_some((passed, ran))
-    }
-}
-
-/// What a build changed against the one before it (the last good one).
-fn log_entry(n: u32, prev: Option<&Build>, b: &Build) -> BuildLog {
-    let plural = |k: usize, w: &str| format!("{k} {w}{}", if k == 1 { "" } else { "s" });
-    let (mut changed, mut resized) = (false, false);
-    if let Some(prev) = prev {
-        for p in &b.parts {
-            match prev.part(p.name) {
-                Some(q) if ((p.hi - p.lo) - (q.hi - q.lo)).abs().max_element() <= 1e-3 => {
-                    changed |= (p.volume - q.volume).abs() > 1e-6 * q.volume.abs().max(1.0) || p.faces.len() != q.faces.len() || (p.lo - q.lo).abs().max_element() > 1e-3;
-                }
-                // A new part, or one of another size.
-                _ => resized = true,
-            }
-        }
-    }
-    let removed: Vec<&str> = prev.map(|q| q.parts.iter().filter(|p| b.part(p.name).is_none()).map(|p| p.name).collect()).unwrap_or_default();
-    let change = if b.errors > 0 && prev.is_some() {
-        format!("{}: the last good build stays shown", plural(b.errors, "error"))
-    } else if b.errors > 0 {
-        format!("{}: what failed is missing", plural(b.errors, "error"))
-    } else if prev.is_none() {
-        plural(b.parts.len(), "part")
-    } else if !changed && !resized && removed.is_empty() {
-        "No change to the model".to_string()
-    } else if resized || !removed.is_empty() {
-        let mut s = "Sizes changed".to_string();
-        if !removed.is_empty() {
-            s = format!("Removed {}", removed.join(", "));
-        }
-        s
-    } else {
-        "Same sizes, details changed".to_string()
-    };
-    BuildLog { n, change, checks: b.check_tally() }
 }
 
 fn floor_char(s: &str, mut i: usize) -> usize {
@@ -581,22 +556,9 @@ fn part(pm: &ploceus_eval::PartModel, body: &ploceus_kernel::Body, scene_mm: f64
 
 // ---------------------------------------------------------------- bought parts
 
-/// An edge as one picks it: a circle whole, though the solid has it in pieces.
-pub struct Curve {
-    /// Sampled, for drawing and picking.
-    pub points: Vec<[Vec3; 2]>,
-    pub length: f64,
-    /// The way a straight one runs.
-    pub line: Option<Vec3>,
-    /// A round one's centre, axis and radius.
-    pub circle: Option<(Vec3, Vec3, f64)>,
-    /// All the way round.
-    pub closed: bool,
-}
-
 /// A bought part by itself, as its own design (`catalog::Item::design`) builds it, each face in
 /// the colour of what it is made of.
-pub fn bought(design: &str, look: &[(String, String)]) -> Option<(Build, Vec<Curve>)> {
+pub fn bought(design: &str, look: &[(String, String)]) -> Option<Build> {
     let model = ploceus_eval::evaluate_in(design, None);
     if model.errors() > 0 {
         return None;
@@ -608,60 +570,7 @@ pub fn bought(design: &str, look: &[(String, String)]) -> Option<(Build, Vec<Cur
     // (The catalogue's designs are references, which are drawn see-through.)
     p.reference = false;
     p.look = p.faces.iter().map(|f| crate::hardware::shelf::color_of(&f.feature, look)).collect();
-    Some((Build { parts: vec![p], ..Build::empty() }, curves(body)))
-}
-
-fn curves(body: &ploceus_kernel::Body) -> Vec<Curve> {
-    use ploceus_geom::Curve as C;
-    let mut out: Vec<Curve> = vec![];
-    // Which curves end at a vertex, to join the pieces of a circle.
-    let mut at: HashMap<u32, Vec<usize>> = HashMap::new();
-    let mut into: Vec<usize> = vec![];
-    for (i, e) in body.edges.iter().enumerate() {
-        let fs = body.edge_faces(ploceus_kernel::EdgeId(i as u32));
-        if fs.is_empty() || fs.len() == 2 && body.surface_of(fs[0]).same_domain(body.surface_of(fs[1]), 1e-6) {
-            continue;
-        }
-        let n = e.curve.segments_for(e.t1 - e.t0, 0.02, 0.08).max(1);
-        let pt = |j: usize| v(e.curve.eval(e.t0 + (e.t1 - e.t0) * j as f64 / n as f64));
-        let circle = match &e.curve {
-            C::Circle { frame, radius } => Some((v(frame.origin), v(frame.z), *radius)),
-            _ => None,
-        };
-        let line = if let C::Line { dir, .. } = &e.curve { Some(v(*dir)) } else { None };
-        let one = Curve { points: (1..=n).map(|j| [pt(j - 1), pt(j)]).collect(), length: e.curve.length(e.t0, e.t1), line, circle, closed: e.start == e.end };
-        let ends = [e.start.0, e.end.0];
-        let same = |k: &usize| matches!((&out[*k].circle, &one.circle), (Some(a), Some(b)) if a.0.distance(b.0) < 1e-4 && (a.2 - b.2).abs() < 1e-6 && a.1.dot(b.1).abs() > 0.99999);
-        let mut joins: Vec<usize> = ends.iter().filter_map(|x| at.get(x)).flatten().map(|&k| root(&into, k)).filter(same).collect();
-        joins.sort_unstable();
-        joins.dedup();
-        let k = out.len();
-        out.push(one);
-        into.push(k);
-        for x in ends {
-            at.entry(x).or_default().push(k);
-        }
-        // (The last piece of a circle can join two that did not meet.)
-        for j in joins {
-            into[j] = k;
-            let gone = std::mem::take(&mut out[j].points);
-            let c = out[j].length;
-            out[k].points.extend(gone);
-            out[k].length += c;
-        }
-    }
-    for c in &mut out {
-        c.closed |= c.circle.is_some_and(|(_, _, r)| (c.length - std::f64::consts::TAU * r).abs() < 1e-6 * r.max(1.0));
-    }
-    out.retain(|c| !c.points.is_empty());
-    out
-}
-
-fn root(into: &[usize], mut k: usize) -> usize {
-    while into[k] != k {
-        k = into[k];
-    }
-    k
+    Some(Build { parts: vec![p], ..Build::empty() })
 }
 
 // ---------------------------------------------------------------- registry
@@ -735,8 +644,6 @@ pub struct Doc {
     /// The files the last build read besides this one, and when each last changed: a change
     /// to any of them builds the design again.
     deps: Vec<(PathBuf, Option<SystemTime>)>,
-    /// Every build this session, oldest first.
-    pub log: Vec<BuildLog>,
 }
 
 impl Doc {
@@ -759,7 +666,6 @@ impl Doc {
             conflict: false,
             builds_done: 0,
             deps: Vec::new(),
-            log: Vec::new(),
         })
     }
 
@@ -806,7 +712,7 @@ impl Doc {
         if clean { self.save() } else { Ok(()) }
     }
 
-    /// A title typed in the app (Properties, Rename): written as the quoted description of
+    /// A title typed in the app (Rename): written as the quoted description of
     /// the `design` line, so the file keeps it (`design name "Title"`; a file with no
     /// `design` line gets one at the top).
     pub fn set_description(&mut self, title: &str, now: f64) -> std::io::Result<()> {
@@ -834,6 +740,7 @@ impl Doc {
 
     pub fn save(&mut self) -> std::io::Result<()> {
         std::fs::write(&self.path, &self.text)?;
+        crate::vcs::edited(&self.path);
         self.disk = self.text.clone();
         self.mtime = std::fs::metadata(&self.path).and_then(|m| m.modified()).ok();
         self.conflict = false;
@@ -884,9 +791,6 @@ impl Doc {
                 self.builds_done += 1;
                 // Watch the files it read (an assembly's part files, its shared params).
                 self.deps = b.files.iter().map(|(_, p)| (p.clone(), std::fs::metadata(p).and_then(|m| m.modified()).ok())).collect();
-                let prev = get(self.kind());
-                let entry = log_entry(self.builds_done, prev.as_deref(), &b);
-                self.log.push(entry);
                 let b = Arc::new(b);
                 self.latest = Some(b.clone());
                 // Errors keep the last good model on screen (the first build shows anyway).
@@ -956,6 +860,19 @@ impl Doc {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_small_bodies_far_apart_are_pictured_from_close_by() {
+        let of = |body: &str| {
+            let b = super::build(&format!("design d \"d\"\npart a {{ {body} }}"), std::path::Path::new("design.weave"));
+            let p = &b.parts[0];
+            super::closeup(&p.tris).map(|t| (t.len(), p.tris.len()))
+        };
+        let (one, all) = of("p = cylinder(d: 6, h: 3) at [{x: 0, y: 0}, {x: 80, y: 0}]").unwrap();
+        assert_eq!(one * 2, all);
+        assert_eq!(of("p = cylinder(d: 6, h: 3)"), None);
+        assert_eq!(of("p = box(60, 60, h: 5)\nq = cylinder(d: 6, h: 3) at [{x: 80, y: 0}]"), None);
+    }
+
     #[test]
     fn a_typed_title_goes_into_the_design_line() {
         let dir = std::env::temp_dir().join(format!("ploceus-title-{}", crate::agent::uuid()));

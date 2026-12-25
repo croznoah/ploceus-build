@@ -105,13 +105,9 @@ pub struct App {
     pub menu: Option<(MenuState, MenuFor)>,
     pub settings: Option<settings::SettingsState>,
     awake: crate::awake::Awake,
-    /// The design's Properties, in a window of their own (File ▸ Properties…).
-    pub props_window: Option<crate::properties::Window>,
     pub tutorial: Option<crate::tutorial::TutorialState>,
     pub rename: Option<crate::rename::RenameState>,
-    /// A bought part looked at closely.
-    pub details: Option<crate::hardware::detail::Detail>,
-    /// What is open over the Assembly tab.
+    /// A part looked at closely, or what an export writes: open over the page.
     pub assemble: Option<crate::assemble::dialog::Dialog>,
     /// The page behind an open modal, blurred (`::backdrop { backdrop-filter: blur(6px) }`).
     page_blur: crate::backdrop::PageBlur,
@@ -139,6 +135,8 @@ pub struct App {
     /// `PLOCEUS_INPUT`: scripted pointer events, see `raw_input_hook`.
     input: Vec<(f64, egui::Event)>,
     pointer: egui::Pos2,
+    /// The scale the window's smallest size was last set for.
+    sized_for: f32,
     /// Trackpad scrolls keep gliding after the fingers lift.
     momentum: crate::momentum::Momentum,
 }
@@ -146,8 +144,9 @@ pub struct App {
 /// `PLOCEUS_SHOT=out.png PLOCEUS_SCENE=drive` renders a scene, saves a screenshot and quits.
 struct Shot {
     path: String,
-    requested: bool,
-    done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// How many of the pictures were asked for.
+    requested: usize,
+    done: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl App {
@@ -155,7 +154,9 @@ impl App {
         let ctx = &cc.egui_ctx;
         crate::theme::install_fonts(ctx);
         style(ctx);
-        ctx.set_zoom_factor(SCALE);
+        ctx.set_zoom_factor(scale());
+        // (The keys for it change the setting: see `keep_scale`.)
+        ctx.options_mut(|o| o.zoom_with_keyboard = false);
         // The research browser: fetch Chromium now if it is missing (it starts
         // only when the agent or the Browser tab needs it).
         crate::browser_setup::start(ctx);
@@ -170,10 +171,8 @@ impl App {
             menu: None,
             settings: None,
             awake: Default::default(),
-            props_window: None,
             tutorial: None,
             rename: None,
-            details: None,
             assemble: None,
             page_blur: Default::default(),
             toast: None,
@@ -184,7 +183,7 @@ impl App {
             thumb_targets: vec![],
             docs: Default::default(),
             open_prompt: None,
-            shot: std::env::var("PLOCEUS_SHOT").ok().map(|path| Shot { path, requested: false, done: Default::default() }),
+            shot: std::env::var("PLOCEUS_SHOT").ok().map(|path| Shot { path, requested: 0, done: Default::default() }),
             frame: 0,
             vt_pending: None,
             vt: None,
@@ -193,6 +192,7 @@ impl App {
             started: ctx.input(|i| i.time),
             input: parse_input(),
             pointer: egui::Pos2::ZERO,
+            sized_for: 0.0,
             momentum: Default::default(),
         };
         if let Ok(t) = std::env::var("PLOCEUS_THEME") {
@@ -258,11 +258,6 @@ impl App {
                 if s.ends_with("history") || s.contains("-history-") {
                     e.tab = "history";
                 }
-                // editor-properties[-<page>[-bottom]]: the Properties window open.
-                if let Some((_, page)) = s.split_once("-properties") {
-                    self.props_window = Some(crate::properties::named(page.trim_start_matches('-')));
-                }
-                let e = &mut self.editor;
                 // editor-gearbox-history-preview[-compare]: a version previewed, or compared with the current one.
                 if s.contains("history-preview") {
                     e.tab = "history";
@@ -280,15 +275,7 @@ impl App {
                     e.side_open = false;
                 }
                 if let Some(tab) = s.strip_prefix("panel-") {
-                    e.tab = match tab {
-                        "motion" => "motion",
-                        "assembly" => "assembly",
-                        "simulation" => "simulation",
-                        "browser" => "browser",
-                        "files" | "code" => "code",
-                        "history" => "history",
-                        _ => "model",
-                    };
+                    e.go(tab);
                     if tab == "browser" {
                         e.hidden.remove("browser");
                     }
@@ -344,12 +331,12 @@ impl App {
             title,
             theme: crate::theme::design_theme(&path),
             model: doc.kind(),
-            printer: [220.0, 220.0, 250.0],
             file: Some(path),
         });
         self.docs.insert(id, doc);
         if let Some(v) = std::fs::read_to_string(chats_path(self.docs[&id].path.as_path())).ok().and_then(|t| serde_json::from_str(&t).ok()) {
-            self.editor.chat.load(id, &v);
+            let folder = self.docs[&id].path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+            self.editor.chat.load(id, &v, || crate::vcs::log(&folder, 1000).unwrap_or_default().into_iter().filter_map(|c| c.chat).collect());
         }
         if show {
             self.open_design(id);
@@ -374,9 +361,7 @@ impl App {
         // A design the agent just made, in a folder of its own, gets its history: the
         // turn that made it is its first version.
         if let Some(folder) = path.parent()
-            && crate::vcs::status(folder) == crate::vcs::Repo::None
-            && crate::agent::new_design_folder().parent().is_some_and(|base| folder.starts_with(base))
-            && let Err(e) = crate::vcs::init(folder, None)
+            && let Err(e) = crate::agent::kept_in_git(folder)
         {
             self.notify(format!("Couldn't start the design's history: {e}"));
         }
@@ -389,14 +374,15 @@ impl App {
     fn alert(&mut self, ctx: &Context, a: crate::chat::Alert) {
         use crate::alerts::{self, Chime};
         let p = crate::prefs::get();
-        if p.sounds {
-            alerts::play(a.chime);
-        }
         let looking = ctx.input(|i| i.viewport().focused.unwrap_or(true))
             && self.active == Some(a.design)
             && self.editor.side_open
             && self.editor.chat.shows(a.design, a.thread)
             && self.settings.is_none();
+        self.editor.chat.set_unread(a.design, a.thread, !looking);
+        if p.sounds {
+            alerts::play(a.chime);
+        }
         if looking || !p.notify {
             return;
         }
@@ -412,8 +398,9 @@ impl App {
         }
     }
 
-    /// Save what an agent turn changed as a version: the prompt as its subject,
-    /// Ploceus's answer as its body, the model in a trailer. Nothing changed, no version.
+    /// Commit what an agent turn left uncommitted. The agent commits its own changes, in its own
+    /// words (`agent_tools`), so this is for a turn that was stopped or broke off: the prompt is
+    /// the subject, Ploceus's answer the body, the model in a trailer.
     fn save_turn(&mut self, turn: crate::chat::TurnDone) {
         let Some(folder) = self.projects.iter().find(|p| p.id == turn.design).and_then(|p| p.file.as_ref()).and_then(|f| f.parent()).map(|f| f.to_path_buf()) else { return };
         if crate::vcs::status(&folder) != crate::vcs::Repo::Own {
@@ -443,9 +430,12 @@ impl App {
         let chat = turn.thread.to_string();
         let msg = crate::vcs::message(&subject, &body, &[(crate::vcs::AGENT_TRAILER, &turn.model), (crate::vcs::CHAT_TRAILER, &chat)]);
         match crate::vcs::commit_all(&folder, &msg) {
-            Ok(Some(_)) => crate::history::bump(),
+            Ok(Some(_)) => {
+                self.editor.chat.committed(turn.design, turn.thread);
+                crate::history::bump();
+            }
             Ok(None) => {}
-            Err(e) => self.notify(format!("Couldn't save this version: {e}")),
+            Err(e) => self.notify(format!("Couldn't commit the agent's changes: {e}")),
         }
     }
 
@@ -882,14 +872,21 @@ impl App {
                 self.navigate(ctx, Nav::Theme(m));
             }
             // `tab:assembly`: switch the stage tab once the opened files have built.
-            "tab" => {
-                if let Some(t) = ["model", "motion", "code", "assembly", "simulation", "history", "browser"].into_iter().find(|t| *t == arg) {
-                    self.editor.tab = t;
-                }
-            }
+            "tab" => self.editor.go(arg),
             // `settings:about`: a page of Settings.
             "settings" => self.settings = Some(settings::SettingsState::named(arg)),
             "tutorial" => self.tutorial = Some(Default::default()),
+            // `blank`: a design with no file yet; `wrote:design.weave`: the agent wrote it one.
+            "blank" => {
+                let id = self.projects.iter().map(|p| p.id).max().unwrap_or(0) + 1;
+                self.projects.insert(0, Project { id, title: "New design".into(), theme: Default::default(), model: crate::data::ModelKind::Empty, file: None });
+                self.open_design(id);
+            }
+            "wrote" => {
+                if let Some(id) = self.active {
+                    self.agent_file(id, std::path::Path::new(arg));
+                }
+            }
             "maximize" => ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true)),
             // `browse:https://…`: open a page in the research browser.
             "browse" => {
@@ -985,8 +982,59 @@ fn set_tutorial_seen() {
     }
 }
 
-/// How much larger than its own points the app is drawn, on top of the screen's scale.
-pub const SCALE: f32 = 1.15;
+/// How much larger than its own points the app is drawn, on top of the screen's scale. macOS and
+/// Windows already scale a screen so that a point is the size they mean it to be, and the app's
+/// text is as large as theirs; on Linux most screens are not scaled, and points come out small.
+pub const SCALE: f32 = if cfg!(any(target_os = "macos", windows)) { 1.0 } else { 1.15 };
+
+/// That, as Settings › General › Scale has it.
+fn scale() -> f32 {
+    SCALE * crate::prefs::SCALES[crate::prefs::nearest_scale(crate::prefs::get().scale)] as f32 / 100.0
+}
+
+/// Cmd or Ctrl with +, − and 0 change the setting.
+fn scale_keys(ctx: &Context) {
+    use crate::prefs::{SCALES, nearest_scale, set};
+    use egui::gui_zoom::kb_shortcuts::{ZOOM_IN, ZOOM_IN_SECONDARY, ZOOM_OUT, ZOOM_RESET};
+    let pressed = |k| ctx.input_mut(|i| i.consume_shortcut(k));
+    let (reset, larger, smaller) = (pressed(&ZOOM_RESET), pressed(&ZOOM_IN) | pressed(&ZOOM_IN_SECONDARY), pressed(&ZOOM_OUT));
+    if reset || larger || smaller {
+        let at = nearest_scale(crate::prefs::get().scale);
+        let to = match (reset, larger) {
+            (true, _) => nearest_scale(100),
+            (_, true) => (at + 1).min(SCALES.len() - 1),
+            _ => at.saturating_sub(1),
+        };
+        set(|p| p.scale = SCALES[to]);
+    }
+}
+
+/// The least room everything fits in, in the app's own points.
+const ROOM: egui::Vec2 = vec2(900.0, 574.0);
+
+impl App {
+    /// Draws the app as large as it is asked to be, which the keys for it change too, in a window
+    /// that is large enough for that.
+    fn keep_scale(&mut self, ctx: &Context) {
+        scale_keys(ctx);
+        // (A screenshot has a scale of its own.)
+        if self.shot.is_some() {
+            return;
+        }
+        let want = scale();
+        if ctx.zoom_factor() != want {
+            ctx.set_zoom_factor(want);
+            ctx.request_repaint();
+        } else if self.sized_for != want
+            && let Some(screen) = ctx.input(|i| i.viewport().monitor_size)
+        {
+            self.sized_for = want;
+            // (A little less than the screen, where that is not large enough.)
+            let least = (egui::Vec2::from(crate::MIN_WINDOW) / want).max(ROOM).min(screen * 0.85);
+            ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(least));
+        }
+    }
+}
 
 /// Global egui style: no default frames, our selection and scrollbar look.
 fn style(ctx: &Context) {
@@ -994,6 +1042,9 @@ fn style(ctx: &Context) {
         s.spacing.item_spacing = vec2(0.0, 0.0);
         s.spacing.button_padding = vec2(0.0, 0.0);
         s.interaction.selectable_labels = false;
+        // Tooltips: a small pill, and a card as round when the words take more lines.
+        s.text_styles.insert(egui::TextStyle::Body, sans(11.5, 520));
+        s.spacing.menu_margin = egui::Margin::symmetric(9, 4);
         s.spacing.scroll = egui::style::ScrollStyle {
             floating: false,
             bar_width: 4.0,
@@ -1012,6 +1063,9 @@ fn apply_visuals(ctx: &Context, t: &Theme) {
     v.window_fill = t.surface;
     v.extreme_bg_color = t.surface;
     v.override_text_color = None;
+    v.menu_corner_radius = egui::CornerRadius::same(12);
+    v.window_stroke = egui::Stroke::new(1.0, t.line2);
+    v.popup_shadow = egui::Shadow { offset: [0, 2], blur: 8, spread: 0, color: crate::theme::alpha(Color32::BLACK, if t.dark { 0.3 } else { 0.08 }) };
     v.selection.bg_fill = crate::theme::mix(t.accent, 0.2, Color32::TRANSPARENT);
     v.selection.stroke = egui::Stroke::new(1.0, t.text);
     v.text_cursor.stroke = egui::Stroke::new(1.5, t.text);
@@ -1049,7 +1103,11 @@ fn parse_input() -> Vec<(f64, egui::Event)> {
                 "up" => button(false),
                 // `ms:text:words` (no commas; colons are kept) and `ms:key:Enter`.
                 "text" => egui::Event::Text(f.get(2..)?.join(":")),
-                "key" | "keyup" => egui::Event::Key { key: egui::Key::from_name(f.get(2)?)?, physical_key: None, pressed: f[1] == "key", repeat: false, modifiers: Default::default() },
+                "key" | "keyup" => {
+                    let name = *f.get(2)?;
+                    let (name, modifiers) = name.strip_prefix("cmd+").map_or((name, Default::default()), |n| (n, egui::Modifiers { mac_cmd: cfg!(target_os = "macos"), ctrl: !cfg!(target_os = "macos"), ..egui::Modifiers::COMMAND }));
+                    egui::Event::Key { key: egui::Key::from_name(name)?, physical_key: None, pressed: f[1] == "key", repeat: false, modifiers }
+                }
                 "wheel" => egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, num(2)), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel },
                 // Trackpad fingers: `ms:swipe:dy` moves, `ms:lift` lifts them (a glide may follow).
                 "swipe" => egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, num(2)), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown },
@@ -1166,7 +1224,8 @@ impl eframe::App for App {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
         if let (Some(case), Some(design)) = (self.editor.chat.open_case.take(), self.active) {
-            self.editor.tab = "simulation";
+            self.editor.go("simulation");
+            self.editor.model.deck.unfold();
             self.editor.simulation.open_case(design, case.as_deref(), now);
         }
         for (id, chats) in self.editor.chat.saves(now) {
@@ -1212,7 +1271,7 @@ impl eframe::App for App {
 
         // A modal's backdrop: the page just painted, blurred (only when it changed).
         // (The tour has a plain shadow, no blur.)
-        if self.settings.is_some() || self.rename.is_some() || self.props_window.is_some() || self.details.is_some() || self.assemble.is_some() {
+        if self.settings.is_some() || self.rename.is_some() || self.assemble.is_some() {
             if let (Some(rs), Some(r)) = (&self.rs, &self.renderer) {
                 self.page_blur.update(ctx, rs, &r.blur, root_layer);
             }
@@ -1233,17 +1292,14 @@ impl eframe::App for App {
         if self.settings.is_some() {
             settings::show(self, ctx);
         }
-        if self.props_window.is_some() {
-            crate::properties::window(self, ctx);
-        }
-        if self.details.is_some() {
-            crate::hardware::detail::show(self, ctx);
-        }
         if self.assemble.is_some() {
             crate::assemble::dialog::show(self, ctx);
         }
         if let Some(st) = &mut self.rename {
             match crate::rename::show(ctx, st, &t) {
+                Some(crate::rename::RenameResult::Save(title)) if st.chat.is_some() => {
+                    self.editor.chat.rename(st.project, st.chat.unwrap_or_default(), title);
+                }
                 Some(crate::rename::RenameResult::Save(title)) => {
                     let id = st.project;
                     if let Some(doc) = self.docs.get_mut(&id) {
@@ -1277,14 +1333,19 @@ impl eframe::App for App {
 
         // (Once opened files have built, so acts can reach their parts and joints.)
         if self.frame >= 32 && !self.acts.is_empty() && self.docs.values().all(|d| d.latest.is_some() && d.building().is_none()) {
-            for a in std::mem::take(&mut self.acts) {
-                self.act(ctx, &a);
+            // `wait:ms`: the acts after it come that much later.
+            let (now, held) = (ctx.input(|i| i.time), egui::Id::NULL.with("acts-held"));
+            while !self.acts.is_empty() && ctx.data(|d| d.get_temp::<f64>(held)).is_none_or(|t| now >= t) {
+                let a = self.acts.remove(0);
+                match a.strip_prefix("wait:").and_then(|ms| ms.parse::<f64>().ok()) {
+                    Some(ms) => {
+                        ctx.data_mut(|d| d.insert_temp(held, now + ms / 1000.0));
+                    }
+                    None => self.act(ctx, &a),
+                }
             }
         }
-        // Ctrl+0 is back to the app's own scale (egui's would be to 1).
-        if ctx.input_mut(|i| i.consume_shortcut(&egui::gui_zoom::kb_shortcuts::ZOOM_RESET)) {
-            ctx.set_zoom_factor(SCALE);
-        }
+        self.keep_scale(ctx);
         // Screenshot harness. Screens smaller than the 1560×980 window clamp it, so
         // zoom until the window is that large at the app's scale, matching the reference shots.
         if let Some(shot) = &mut self.shot {
@@ -1293,36 +1354,39 @@ impl eframe::App for App {
             let px = ctx.content_rect().size() * ctx.pixels_per_point();
             // (`PLOCEUS_WINDOW=1036x660` for another size.)
             let size = std::env::var("PLOCEUS_WINDOW").ok().and_then(|v| v.split_once('x').and_then(|(w, h)| Some(vec2(w.parse().ok()?, h.parse().ok()?)))).unwrap_or(vec2(1560.0, 980.0));
-            let want = (px.x / size.x).min(px.y / size.y) * SCALE;
-            if (ctx.pixels_per_point() - want).abs() > 0.002 && self.frame < 30 {
+            let want = (px.x / size.x).min(px.y / size.y) * scale();
+            if (ctx.pixels_per_point() - want).abs() > 0.002 && (self.frame < 30 || self.sized_for != scale()) {
                 ctx.set_pixels_per_point(want);
             }
+            self.sized_for = scale();
             if self.frame == 12 || self.frame == 24 {
-                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size / SCALE));
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size / scale()));
             }
             // Mount animations (up to ~0.9s for Drive's staggered rise) finish first.
             // `PLOCEUS_SHOT_DELAY=s` waits longer (a page loading in the Browser tab),
-            // `PLOCEUS_SHOT_MS` holds the shot (for scripted input), and it waits for
-            // any `.weave` build still running.
+            // `PLOCEUS_SHOT_MS` holds the shot (for scripted input; with several times,
+            // `out-0.png`, `out-1.png`, … are taken at each in one run), and it waits for
+            // any `.weave` build still running (not with `PLOCEUS_SHOT_BUSY`: how that looks).
             let wait = std::env::var("PLOCEUS_SHOT_DELAY").ok().and_then(|v| v.parse().ok()).unwrap_or(1.4);
-            let hold = std::env::var("PLOCEUS_SHOT_MS").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) / 1000.0;
+            let holds: Vec<f64> = std::env::var("PLOCEUS_SHOT_MS").ok().map(|v| v.split(',').filter_map(|x| x.trim().parse::<f64>().ok()).map(|ms| ms / 1000.0).collect()).unwrap_or_default();
+            let hold = holds.get(shot.requested).copied().unwrap_or(0.0);
             let elapsed = ctx.input(|i| i.time) - self.started;
             let settled = (elapsed > wait || (widgets::freeze().is_some() && wait <= 1.4)) && elapsed >= hold;
-            let building = self.docs.values().any(|d| d.building().is_some() || d.latest.is_none());
-            if self.frame > 40 && settled && !building && self.vt_pending.is_none() && !shot.requested {
-                shot.requested = true;
-                let path = shot.path.clone();
+            let building = std::env::var_os("PLOCEUS_SHOT_BUSY").is_none() && self.docs.values().any(|d| d.building().is_some() || d.latest.is_none());
+            if self.frame > 40 && settled && !building && self.vt_pending.is_none() && shot.requested < holds.len().max(1) {
+                let path = if holds.len() > 1 { shot.path.replace(".png", &format!("-{}.png", shot.requested)) } else { shot.path.clone() };
+                shot.requested += 1;
                 let done = shot.done.clone();
                 let c = ctx.clone();
                 ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(move |img| {
                     let [w, h] = img.resolution();
                     let bytes: Vec<u8> = img.pixels().iter().flat_map(|c| c.to_array()).collect();
                     image::save_buffer(&path, &bytes, w as u32, h as u32, image::ColorType::Rgba8).expect("save screenshot");
-                    done.store(true, std::sync::atomic::Ordering::SeqCst);
+                    done.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     c.request_repaint();
                 })));
             }
-            if shot.done.load(std::sync::atomic::Ordering::SeqCst) {
+            if shot.done.load(std::sync::atomic::Ordering::SeqCst) >= holds.len().max(1) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             ctx.request_repaint();
@@ -1356,5 +1420,28 @@ fn save_chats(file: &std::path::Path, chats: &serde_json::Value) {
         .and_then(|_| std::fs::rename(&tmp, &path));
     if let Err(e) = r {
         eprintln!("ploceus-build: can't save the chats to {}: {e}", path.display());
+    }
+}
+
+#[cfg(test)]
+mod scale_tests {
+    use super::*;
+
+    #[test]
+    fn the_keys_step_the_scale_and_stop_at_the_ends() {
+        let ctx = Context::default();
+        let press = |key: egui::Key| {
+            let modifiers = egui::Modifiers { command: true, ctrl: !cfg!(target_os = "macos"), mac_cmd: cfg!(target_os = "macos"), ..Default::default() };
+            ctx.begin_pass(egui::RawInput { events: vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }], ..Default::default() });
+            scale_keys(&ctx);
+            ctx.end_pass().textures_delta.clear();
+            crate::prefs::get().scale
+        };
+        use egui::Key::{Equals, Minus, Num0, Plus};
+        assert_eq!([Plus, Equals, Num0, Minus].map(press), [110, 125, 100, 90]);
+        assert_eq!((0..9).map(|_| press(Minus)).last(), Some(80));
+        assert_eq!((0..9).map(|_| press(Plus)).last(), Some(175));
+        assert_eq!(press(Num0), 100);
+        assert!((scale() - SCALE).abs() < 1e-6);
     }
 }

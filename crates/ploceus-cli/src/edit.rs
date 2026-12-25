@@ -9,6 +9,7 @@
 //! are listed), a name that is not there (with a did-you-mean and what is there).
 
 use ploceus_lang::Span;
+use ploceus_lang::lexer::{Tok, Token, lex};
 use ploceus_lang::ast::{Clause, Expr, ExprKind, Feature, FeatureOp, File, Item};
 
 /// One edit.
@@ -254,6 +255,10 @@ fn apply_one(src: &str, op: &Op) -> Result<(String, String), String> {
             };
             if !is_ident(to) {
                 return Err(format!("`{to}` is not a name: use letters, digits and `_`, starting with a letter"));
+            }
+            // (`part peg[i]`: one of what its loop makes.)
+            if let Some(w) = src.get(ns.start as usize..ns.end as usize).filter(|w| *w != t.name) {
+                return Err(format!("{} is one of the parts `{w}` that a `for` makes, all named by that line {}: change the name there and where it is used, `replace` or by hand", t.shown(), line_no(ns.start)));
             }
             if matches!(t.kind, Kind::Param | Kind::Let) && ploceus_lang::resolve::BUILTINS.contains(&to.as_str()) {
                 return Err(format!("`{to}` is a built-in name: pick another"));
@@ -506,6 +511,7 @@ fn one_line(s: &str) -> String {
 fn references(src: &str, file: &File, t: &Target) -> Vec<(Span, String)> {
     let mut out: Vec<(Span, String)> = Vec::new();
     let name = t.name.as_str();
+    let t_kind = &t.kind;
     match &t.kind {
         Kind::Feature { owner, component } => {
             each_expr(file, &mut |e, scope| {
@@ -534,7 +540,8 @@ fn references(src: &str, file: &File, t: &Target) -> Vec<(Span, String)> {
                 if let ExprKind::Name(n) = &e.kind
                     && n == name
                     && !scope.shadows(name)
-                    && !called.contains(&e.span)
+                    // (What a function of the design's own stands for is all where its call is.)
+                    && (!called.contains(&e.span) || src.get(e.span.start as usize..e.span.end as usize) != Some(name))
                 {
                     out.push((e.span, scope.who()));
                 }
@@ -600,6 +607,42 @@ fn references(src: &str, file: &File, t: &Target) -> Vec<(Span, String)> {
             });
         }
         _ => {}
+    }
+    // A call of the design's own function is parsed as what it stands for, all of it where the call
+    // is: the name is where it is written, in the call's brackets or in the function itself.
+    let there = |t: &[Token], from: usize, in_call: bool| -> Vec<Span> {
+        (0..t.len())
+            .filter(|&k| {
+                let sym = |i: Option<usize>, s: &'static str| i.and_then(|i| t.get(i)).is_some_and(|x| x.tok == Tok::Sym(s));
+                let dot = sym(k.checked_sub(1), ".");
+                matches!(&t[k].tok, Tok::Ident(n) if n == name)
+                    && match t_kind {
+                        Kind::Feature { owner, .. } if dot => k > 1 && matches!(&t[k - 2].tok, Tok::Ident(o) if o == owner),
+                        Kind::Component => sym(Some(k + 1), "("),
+                        // (Bare in a function, it is of whichever part calls it.)
+                        Kind::Feature { .. } if !in_call => false,
+                        _ => !dot && !sym(Some(k + 1), ":") && !sym(Some(k + 1), "("),
+                    }
+            })
+            .map(|k| Span::new(from + t[k].span.start as usize, from + t[k].span.end as usize))
+            .collect()
+    };
+    if ploceus_lang::function::any(src) {
+        let mut own = Vec::new();
+        out.retain(|(s, who)| {
+            let (a, b) = (s.start as usize, s.end as usize);
+            let Some(text) = src.get(a..b).filter(|x| *x != name) else { return true };
+            // (`pose: "lid=110"`, `case: "drop"`: found inside their quotes above.)
+            own.extend(lex(text).map(|t| there(&t, a, true)).unwrap_or_default().into_iter().map(|s| (s, who.clone())));
+            false
+        });
+        let global = matches!(t.kind, Kind::Param | Kind::Let | Kind::Part | Kind::Sketch | Kind::Component) || matches!(t.kind, Kind::Feature { component: false, .. });
+        for (names, words) in ploceus_lang::function::written(src).into_iter().filter(|_| global) {
+            if !names.iter().any(|n| n == name) {
+                own.extend(there(&words, 0, false).into_iter().map(|s| (s, "a function".to_string())));
+            }
+        }
+        out.extend(own);
     }
     // A name inside the item itself (a feature that names itself) is not a reference.
     if let Some(ns) = t.name_span {
@@ -1186,6 +1229,21 @@ check gap(lid, box.cavity) >= 0
         assert_eq!(a.said.len(), 3);
     }
 
+    /// A call of the design's own function was swallowed whole by a rename of what is in it.
+    #[test]
+    fn a_rename_reaches_into_the_designs_own_functions() {
+        let src = "let sq(v, t: gap) = v * v + gap\nlet gap = 2\nlet a = 3\nlet hook(w) = box(w, a, 5) on base.slab.top\nlet z = sq(gap * (a + 1)) - sq(a)\npart base material PLA { slab = box(sq(a), 50, 5) }\npart arm material PLA { h = hook(a) }\n";
+        let to = |target: &str, name: &str| apply(src, &[Op::Rename { target: target.into(), to: name.into() }], None).unwrap_or_else(|e| panic!("{e}")).src;
+        assert_eq!(to("a", "side"), src.replace("let a =", "let side =").replace("(w, a, 5)", "(w, side, 5)").replace("(a + 1)", "(side + 1)").replace("(a)", "(side)"));
+        assert_eq!(to("gap", "room"), src.replace("gap", "room"));
+        assert_eq!(to("base", "foot"), src.replace("base", "foot"));
+        assert_eq!(to("base.slab", "plate"), src.replace("slab", "plate"));
+        // Its own names are its own.
+        let own = "let f(a) = a * 2\nlet a = 3\npart p material PLA { b = box(f(a), f(a: 4), 5) }\n";
+        let b = apply(own, &[Op::Rename { target: "a".into(), to: "n".into() }], None).unwrap_or_else(|e| panic!("{e}")).src;
+        assert_eq!(b, own.replace("let a", "let n").replace("f(a),", "f(n),"));
+    }
+
     /// Every example: each part, part feature, param and let renamed and renamed back gives the
     /// file back byte for byte, and no rename is refused (names still resolve after each).
     /// Two builds check that a rename changes nothing built.
@@ -1209,7 +1267,11 @@ check gap(lid, box.cavity) >= 0
                 .collect();
             for n in &names {
                 let to = "zz_renamed";
-                let a = apply(&src, &[Op::Rename { target: n.clone(), to: to.into() }], f.parent()).unwrap_or_else(|e| panic!("{}: rename {n}: {e}", f.display()));
+                let a = match apply(&src, &[Op::Rename { target: n.clone(), to: to.into() }], f.parent()) {
+                    // (`part peg[i]`: its loop names it.)
+                    Err(e) if e.contains("that a `for` makes") => continue,
+                    a => a.unwrap_or_else(|e| panic!("{}: rename {n}: {e}", f.display())),
+                };
                 let back_target = match n.split_once('.') {
                     Some((p, _)) => format!("{p}.{to}"),
                     None => to.to_string(),

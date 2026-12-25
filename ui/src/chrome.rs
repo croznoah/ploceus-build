@@ -7,10 +7,21 @@ use crate::icons;
 use crate::widgets::{cr, hover, lerp_color, theme};
 
 /// Room macOS's traffic lights take at a header's left (`--lights`); they don't grow with the app.
-pub const LIGHTS: f32 = 88.0 / crate::app::SCALE;
+pub fn lights(ctx: &egui::Context) -> f32 {
+    88.0 / ctx.zoom_factor()
+}
 
 pub const fn is_mac() -> bool {
     cfg!(target_os = "macos")
+}
+
+/// The key that shortcuts go with (egui's `COMMAND`), as it is written here.
+pub const CMD: &str = if is_mac() { "⌘" } else { "Ctrl" };
+
+/// A shortcut as it is written: "⌘B" on a Mac ("⌘ Enter" for a key with a name), else "Ctrl+B".
+pub fn keys(key: &str) -> String {
+    let between = if !is_mac() { "+" } else if key.chars().count() > 1 { " " } else { "" };
+    format!("{CMD}{between}{key}")
 }
 
 /// Make `rect` drag the window (and double-click toggles maximise). Call before

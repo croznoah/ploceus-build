@@ -25,6 +25,7 @@ use egui::{Align2, Color32, CornerRadius, CursorIcon, FontId, Galley, Id, Painte
 mod attachments;
 mod build;
 mod capture;
+mod list;
 mod strength;
 use attachments::{Draft, Sent, Source, Upload};
 use build::Built;
@@ -76,7 +77,7 @@ enum Item {
     Notice { id: u64, text: String, error: bool },
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Thread {
     id: u64,
     title: String,
@@ -85,6 +86,10 @@ struct Thread {
     session: Option<String>,
     /// When it was last used (unix seconds); none for the sample chats, which are not saved.
     used: Option<i64>,
+    /// A turn ended in it while the user was not looking.
+    unread: bool,
+    /// Commits the app made of what its turns left; the agent's own are among `items`.
+    kept: u32,
 }
 
 #[derive(Default)]
@@ -246,14 +251,16 @@ pub struct ChatState {
     fake: bool,
     /// The CLIs the agent can run on, and what they offer.
     pub providers: Providers,
-    /// The user picked the model (now or before): it is not chosen for them.
-    picked: bool,
-    /// The picker was asked for a provider that is not signed in: the app opens Settings.
+    /// An agent is to be connected: the app opens Settings.
     pub open_settings: bool,
     /// Designs whose chats changed since saved, and when each was last saved.
     dirty: HashSet<u32>,
     /// The chat a right click in the list opened its menu for.
     menu_for: Option<(u32, u64)>,
+    /// What is searched for in the list, while its search is open, and whether that field had
+    /// focus last frame.
+    find: Option<String>,
+    find_focus: bool,
     saved_at: HashMap<u32, f64>,
 }
 
@@ -266,10 +273,11 @@ impl Default for ChatState {
         let model = saved.as_ref().map(|c| &c.model).and_then(|m| if m.contains(':') { Some(m.clone()) } else { Some(format!("claude:{m}")) }).filter(|m| providers.list.iter().any(|p| m.starts_with(&format!("{}:", p.id))));
         Self {
             menu_for: None,
+            find: None,
+            find_focus: false,
             list: false,
             designs: HashMap::new(),
             text: String::new(),
-            picked: model.is_some(),
             model: model.unwrap_or_else(|| "claude:sonnet".into()),
             providers,
             open_settings: false,
@@ -379,7 +387,7 @@ impl ChatState {
 
     /// Another model or effort for new messages, kept for the next time.
     fn pick(&mut self, model: String, effort: String) {
-        (self.model, self.effort, self.picked) = (model, effort, true);
+        (self.model, self.effort) = (model, effort);
         self.keep_choice();
     }
 
@@ -423,29 +431,26 @@ impl ChatState {
 
     /// The models a tab of the picker lists.
     fn listed(&self, tab: usize) -> Vec<String> {
-        use crate::providers::State;
-        let ready = |id: &String| self.providers.of(id).state == State::Ready && self.providers.model(id).is_some();
         if tab > 0 {
-            return self.providers.list.get(tab - 1).filter(|p| p.state != State::NotInstalled && p.state != State::SignedOut && p.state != State::NotSetUp).map(|p| p.models.iter().map(|m| m.id.clone()).collect()).unwrap_or_default();
+            return self.providers.list.get(tab - 1).filter(|p| p.connected()).map(|p| p.models.iter().map(|m| m.id.clone()).collect()).unwrap_or_default();
         }
         // (The one picked is there from the start, before anything was sent to it.)
-        let mut l: Vec<String> = self.recent.iter().filter(|m| ready(m)).cloned().collect();
-        if !l.contains(&self.model) {
+        let mut l: Vec<String> = self.recent.iter().filter(|m| self.providers.has(m)).cloned().collect();
+        if !l.contains(&self.model) && self.providers.has(&self.model) {
             l.insert(0, self.model.clone());
         }
         l
     }
 
-    /// Keep to a model that is there: the first signed-in CLI's, until the user picks one, and
-    /// never one its CLI stopped offering.
+    /// Keep to a model that can be used: never one whose agent is not connected, or that its CLI
+    /// stopped offering, while there is another.
     fn settle_model(&mut self) {
         use crate::providers::State;
         let p = self.providers.of(&self.model);
-        let gone = p.state == State::Ready && self.providers.label(&self.model).is_none();
-        let other = if gone {
+        let other = if p.connected() && self.providers.label(&self.model).is_none() {
             p.models.iter().find(|m| m.default).or(p.models.first()).map(|m| m.id.clone())
-        } else if (!self.picked || p.state == State::NotSetUp) && matches!(p.state, State::NotInstalled | State::SignedOut | State::NotSetUp) {
-            self.providers.first_choice().map(String::from)
+        } else if !p.connected() && p.state != State::Checking {
+            self.recent.iter().find(|m| self.providers.has(m)).cloned().or_else(|| self.providers.first_choice().map(String::from))
         } else {
             None
         };
@@ -543,11 +548,7 @@ impl ChatState {
             Some(t) => t,
             None => {
                 let subject = if text.is_empty() { attachments.first().map_or("New chat", |a| a.name.as_str()) } else { &text };
-                let mut title: String = subject.chars().take(44).collect();
-                if subject.chars().count() > 44 {
-                    title = title.trim_end().to_string() + "…";
-                }
-                d.threads.push(Thread { id: tid, title, items: vec![], session: None, used: None });
+                d.threads.push(Thread { id: tid, title: title_of(subject), items: vec![], session: None, used: None, ..Default::default() });
                 d.current = Some(tid);
                 tid
             }
@@ -577,6 +578,14 @@ impl ChatState {
             Some(f) => (f.parent().map(Path::to_path_buf).unwrap_or_default(), f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "design.weave".into())),
             None => (self.folders.entry(design).or_insert_with(agent::new_design_folder).clone(), "design.weave".into()),
         };
+        // What the user changed since the last commit is theirs: it is committed before the agent
+        // changes anything.
+        if !steering && crate::vcs::status(&cwd) == crate::vcs::Repo::Own {
+            let mine = crate::vcs::changes(&cwd);
+            if !mine.is_empty() && crate::vcs::commit_all(&cwd, &crate::vcs::message(&crate::vcs::by_files(&mine), "", &[])).is_ok() {
+                crate::history::bump();
+            }
+        }
         let label = crate::real::intern(&self.model_label());
         let effort = self.effort_now().unwrap_or_else(|| "default".into());
         self.used_model();
@@ -588,6 +597,8 @@ impl ChatState {
         live.users.insert(uuid.clone(), id);
         live.uploads.extend(uploads);
         live.model = label;
+        let chat = format!("{design}/{thread}");
+        crate::agent_tools::works_with(&chat, label);
         live.stopping = false;
         live.queue.push(serde_json::json!({
             "type": "user",
@@ -600,6 +611,7 @@ impl ChatState {
             "effort": effort,
             "resume": live.session_id,
             "history": before,
+            "chat": chat,
         }));
         if !steering {
             self.run = Some(Run { design, thread, started: now, stage: 0, live: true });
@@ -732,16 +744,48 @@ impl ChatState {
             .collect()
     }
 
-    /// A design's saved chats, read back when its file opens: its latest chat is shown.
-    pub fn load(&mut self, design: u32, v: &serde_json::Value) {
-        let threads = load_json(v);
+    /// A design's saved chats, read back when its file opens: its latest chat is shown. `made`:
+    /// the chat of each commit in its git log, for chats saved before the app counted them.
+    pub fn load(&mut self, design: u32, v: &serde_json::Value, made: impl FnOnce() -> Vec<u64>) {
+        let mut threads = load_json(v);
         if threads.is_empty() {
             return;
+        }
+        let old: HashSet<u64> = v["threads"].as_array().into_iter().flatten().filter(|t| t["kept"].is_null()).filter_map(|t| t["id"].as_u64()).collect();
+        if !old.is_empty() {
+            let made = made();
+            for t in threads.iter_mut().filter(|t| old.contains(&t.id)) {
+                let all = made.iter().filter(|id| **id == t.id).count() as u32;
+                t.kept = all.saturating_sub(list::agents_commits(&t.items));
+            }
         }
         let top = threads.iter().flat_map(|t| std::iter::once(t.id).chain(t.items.iter().map(item_id))).max().unwrap_or(0);
         self.next_id = self.next_id.max(top + 1);
         let current = threads.iter().max_by_key(|t| t.used).map(|t| t.id);
         self.designs.insert(design, Design { threads, current });
+    }
+
+    /// The app committed what a turn of this chat left.
+    pub fn committed(&mut self, design: u32, thread: u64) {
+        if let Some(th) = self.thread_mut((design, thread)) {
+            th.kept += 1;
+            self.dirty.insert(design);
+        }
+    }
+
+    /// Whether the user is still to look at what came of a chat.
+    pub fn set_unread(&mut self, design: u32, thread: u64, unread: bool) {
+        if let Some(th) = self.thread_mut((design, thread)).filter(|t| t.unread != unread) {
+            th.unread = unread;
+            self.dirty.insert(design);
+        }
+    }
+
+    pub fn rename(&mut self, design: u32, thread: u64, title: String) {
+        if let Some(th) = self.thread_mut((design, thread)) {
+            th.title = title;
+            self.dirty.insert(design);
+        }
     }
 
     /// Delete a chat for good, unless Ploceus works in it.
@@ -1131,6 +1175,13 @@ impl ChatState {
 
 // ---------------------------------------------------------------- saved chats
 
+/// A chat's name, from what was first asked in it. (Where it shows, it ends where the room does.)
+fn title_of(asked: &str) -> String {
+    let words = asked.split_whitespace().collect::<Vec<_>>().join(" ");
+    let title: String = words.chars().take(80).collect();
+    if title.len() < words.len() { title.trim_end().to_string() + "…" } else { title }
+}
+
 /// The chats of a design as saved: those used for real (not the samples), with
 /// their items and session.
 fn save_json(threads: &[Thread]) -> serde_json::Value {
@@ -1157,7 +1208,7 @@ fn save_json(threads: &[Thread]) -> serde_json::Value {
     let threads: Vec<serde_json::Value> = threads
         .iter()
         .filter(|t| t.used.is_some() && !t.items.is_empty())
-        .map(|t| json!({"id": t.id, "title": t.title, "used": t.used, "session": t.session, "items": items(&t.items)}))
+        .map(|t| json!({"id": t.id, "title": t.title, "used": t.used, "session": t.session, "unread": t.unread, "kept": t.kept, "items": items(&t.items)}))
         .collect();
     json!({"version": 1, "threads": threads})
 }
@@ -1205,13 +1256,22 @@ fn load_json(v: &serde_json::Value) -> Vec<Thread> {
             });
         }
         settle(&mut items, 0.0);
+        let mut title = text(&t["title"]);
+        // Names were cut at 44 characters once: the rest is in what was asked.
+        if let (Some(cut), Some(Item::User { text, .. })) = (title.strip_suffix('…'), items.first())
+            && text.starts_with(cut)
+        {
+            title = title_of(text);
+        }
         let used = t["used"].as_i64().unwrap_or(now);
         out.push(Thread {
             id: t["id"].as_u64().unwrap_or(0),
-            title: text(&t["title"]),
+            title,
             items,
             session: opt(&t["session"]),
             used: Some(used),
+            unread: t["unread"].as_bool().unwrap_or(false),
+            kept: t["kept"].as_u64().unwrap_or(0) as u32,
         });
     }
     out
@@ -1338,6 +1398,7 @@ fn tool_view(name: &str, input: &serde_json::Value) -> (&'static str, String, St
                 "view_image" => ("view_image", "Inspecting".into(), base_name(&s("path")), None),
                 "compare" => ("compare", "Comparing".into(), format!("{} · {}", base_name(&s("image")), s("view")), None),
                 "rectify" => ("rectify", "Measuring".into(), base_name(&s("image")), None),
+                "commit" => ("commit", "Committing".into(), short(s("message").lines().next().unwrap_or_default().to_string()), None),
                 other => ("tool", "Using".into(), other.to_string(), Some(serde_json::to_string_pretty(input).unwrap_or_default())),
             }
         }
@@ -2498,13 +2559,16 @@ fn corners(top: bool, bottom: bool, r: u8) -> CornerRadius {
 
 // ================================================================ pane
 
-/// The side pane's chat column.
-pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
+/// The side pane's chat column: the chat, which ends `foot` over the pane's own end (the composer
+/// is there), or the list of chats.
+pub fn show(app: &mut App, ui: &mut Ui, rect: Rect, foot: f32) {
     let Some(design) = app.active else { return };
     let now = now(ui.ctx());
     let scene = app.editor.scene.clone();
     // Nothing built in it yet (while it builds, take it that there will be).
     let bare = app.docs.get(&design).is_none_or(|d| d.building().is_none() && d.latest.is_some()) && app.current().is_none_or(|p| crate::data::parts(p.model).is_empty());
+    let failed = bare && app.docs.get(&design).and_then(|d| d.latest.as_ref()).is_some_and(|b| b.errors > 0);
+    let asks: &[_] = if failed { &FIXES } else if bare { &[] } else { &ASKS };
     let st = &mut app.editor.chat;
     st.advance(now);
     if let Some(r) = st.run.as_ref().filter(|r| !r.live) {
@@ -2569,72 +2633,132 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             ui.ctx().request_repaint();
         }
     }
-    // The column remounts for another design, and between chat and overview.
+    // Another design's chat slides in, .22s --ease from 12px to the side, its messages rising. One
+    // opened from the list is there at once: the change of views is movement enough.
+    let mut born = now;
     if st.mount != Some((design, st.list)) {
+        if st.mount.is_none_or(|m| m.0 != design) {
+            st.mounted_at = now;
+            st.seen.clear();
+            (st.find, st.find_focus) = (None, false);
+        } else if st.list {
+            (st.find, st.find_focus) = (None, false);
+        } else {
+            st.seen.retain(|k, _| k.starts_with("dots-"));
+            born = now - 10.0;
+        }
         st.mount = Some((design, st.list));
-        st.mounted_at = now;
-        st.seen.clear();
     }
-    // `.chat-col`: show-chat / show-list, .22s --ease from 12px to the side.
     let q = played(ui.ctx(), st.mounted_at, 0.22, EASE);
-    let dx = (1.0 - q) * if st.list { -12.0 } else { 12.0 };
-    let col = rect.translate(vec2(dx, 0.0));
-    let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(col).id_salt(("chat-col", st.list)));
+    let col = rect.translate(vec2((1.0 - q) * 12.0, 0.0));
+    let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(col).id_salt("chat-col"));
     cui.set_clip_rect(rect.intersect(ui.clip_rect()));
-    cui.set_opacity(ui.opacity() * q.clamp(0.0, 1.0));
+    cui.multiply_opacity(q.clamp(0.0, 1.0));
+
+    // The chat and the list take each other's place: one leaves to its side as it fades, then the
+    // other comes in from its own, the list on the right. The header stays where it is, and what
+    // differs in it changes over. `k`: 0 the chat, 1 the list.
+    const APART: f32 = 24.0;
+    let k = tween(ui.ctx(), gid(("chat-view", design)), if st.list { 1.0 } else { 0.0 }, 0.28, 0.0, EASE).clamp(0.0, 1.0);
+    let (chat_op, list_op) = views(k);
+    let layer = |cui: &mut Ui, salt: &str, op: f32| {
+        let mut c = cui.new_child(egui::UiBuilder::new().max_rect(col).id_salt(salt));
+        c.multiply_opacity(op);
+        c
+    };
     // As tall as the stage's tab bar, so the two rules line up (this one is inside the card's border).
     let bar = Rect::from_min_size(col.min, vec2(col.width(), crate::editor::HEAD - 1.0));
-    let pad = 12.0;
+    let below = Rect::from_min_max(pos2(col.left(), bar.bottom()), col.max);
+    let current = st.design(design).current;
+    if !st.list {
+        st.open_chat(design, current);
+        if let Some(c) = current.filter(|_| ui.input(|i| i.viewport().focused.unwrap_or(true))) {
+            st.set_unread(design, c, false);
+        }
+    }
+    let mut asked = None;
+    // The one that leaves is drawn first, and what covers it takes its clicks.
+    for list in [!st.list, st.list] {
+        let leaving = list != st.list;
+        let op = if list { list_op } else { chat_op };
+        if leaving && op <= 0.0 {
+            continue;
+        }
+        let mut v = layer(&mut cui, if list { "chats" } else { "chat" }, op);
+        if list {
+            let menu = list::show(st, &mut v, below.translate(vec2(APART * (1.0 - k), 0.0)), design, now);
+            asked = menu.filter(|_| !leaving);
+            list::bar(st, &mut v, bar, design);
+        } else {
+            let body = below.with_max_y(below.bottom() - foot).translate(vec2(-APART * k, 0.0));
+            chat_body(st, &mut v, body, design, asks, born);
+            thread_bar(st, &mut v, bar, design, born);
+        }
+        if leaving {
+            ui.interact(col, gid("chat-leaving"), Sense::click_and_drag());
+        }
+    }
+    let t = theme(ui.ctx());
+    widgets::hline(cui.painter(), bar.left(), bar.right(), bar.bottom() - 0.5, t.line);
+    let finding = widgets::anim(ui, gid(("chat-finding", design)), st.find.is_some(), 0.2) * list_op;
+    if finding < 1.0 {
+        let mut v = layer(&mut cui, "chat-new", 1.0 - finding);
+        let at = pos2(bar.right() - 14.0 - 16.0, bar.center().y);
+        if widgets::IconBtn::new(ic(icons::SQUARE_PEN, 17.0)).ghost().size(32.0).icon_size(17.0).show(&mut v, at, "chat-new").on_hover_text("New chat").clicked() {
+            st.design(design).current = None;
+            st.list = false;
+        }
+    }
+
     if st.list {
         let menu_up = st.menu_for;
-        thread_bar(st, &mut cui, bar, design, now);
-        if let Some((thread, at)) = overview(st, &mut cui, col, bar, pad, design, now) {
+        if let Some((thread, at, right)) = asked {
             let busy = st.running_in(design, Some(thread));
             st.menu_for = Some((design, thread));
-            let item = widgets::MenuItem::new(icons::TRASH2, "Delete").danger().disabled(busy);
-            app.open_custom_menu(ui.ctx(), "chat-row", vec![if busy { item.note("Working") } else { item }], at, false);
+            let delete = widgets::MenuItem::new(icons::TRASH2, "Delete").danger().disabled(busy);
+            let items = vec![widgets::MenuItem::new(icons::PENCIL, "Rename…"), widgets::MenuItem::Sep, if busy { delete.note("Working") } else { delete }];
+            app.open_custom_menu(ui.ctx(), list::MENU, items, at, right);
         } else if menu_up.is_some() {
-            let picked = app.take_pick("chat-row").is_some();
+            let picked = app.take_pick(list::MENU);
+            let open = app.menu_open(list::MENU);
             let st = &mut app.editor.chat;
-            if picked && let Some(key) = st.menu_for.take() {
-                st.delete(key);
-            } else if !app.menu_open("chat-row") {
-                app.editor.chat.menu_for = None;
+            match picked.and_then(|i| st.menu_for.take().map(|key| (i, key))) {
+                Some((0, key)) => {
+                    let title = st.thread_mut(key).map(|t| t.title.clone()).unwrap_or_default();
+                    app.rename = Some(crate::rename::RenameState::chat(key.0, key.1, &title));
+                }
+                Some((_, key)) => st.delete(key),
+                None if !open => st.menu_for = None,
+                None => {}
             }
         }
-    } else {
-        let current = st.design(design).current;
-        st.open_chat(design, current);
-        let body = Rect::from_min_max(pos2(col.left(), bar.bottom()), col.max);
-        chat_body(st, &mut cui, body, design, bare, now);
-        thread_bar(st, &mut cui, bar, design, now);
     }
 }
 
-/// The chat's header: the Ploceus mark, the chat's title, and on the right the
-/// list of chats and a new chat, with Ploceus's working dots before them while it works in
+/// How much of the chat and of the list of chats shows, `k` of the way from the one to the other:
+/// the first is nearly gone when the second begins, so their words never run together.
+fn views(k: f32) -> (f32, f32) {
+    ((1.0 - k / 0.55).clamp(0.0, 1.0), ((k - 0.45) / 0.55).clamp(0.0, 1.0))
+}
+
+/// The chat's header: the Ploceus mark, the chat's title, and on the right the list of chats (a
+/// new chat is after it, over the list as well), with Ploceus's working dots before them while it works in
 /// another chat of this design.
 fn thread_bar(st: &mut ChatState, ui: &mut Ui, bar: Rect, design: u32, now: f64) {
     let t = theme(ui.ctx());
     let p = ui.painter().clone();
-    widgets::hline(&p, bar.left(), bar.right(), bar.bottom() - 0.5, t.line);
     let cy = bar.center().y;
-    let list = st.list;
     let d = st.design(design);
     let current = d.current;
-    let title = current.and_then(|id| d.threads.iter().find(|t| t.id == id)).map(|t| t.title.clone()).filter(|_| !list).unwrap_or_else(|| if list { "Chats" } else { "Chat" }.into());
+    let title = current.and_then(|id| d.threads.iter().find(|t| t.id == id)).map_or_else(|| "Chat".into(), |t| t.title.clone());
     icons::logo(&p, Rect::from_center_size(pos2(bar.left() + 20.0 + 11.0, cy), vec2(22.0, 22.0)), t.dark);
 
     let button = |ui: &mut Ui, x: f32, icon: &'static str, salt: &str, tip: &str| {
         widgets::IconBtn::new(ic(icon, 17.0)).ghost().size(32.0).icon_size(17.0).show(ui, pos2(x, cy), salt).on_hover_text(tip)
     };
     let x = bar.right() - 14.0 - 16.0;
-    if button(ui, x, icons::SQUARE_PEN, "chat-new", "New chat").clicked() {
-        st.design(design).current = None;
-        st.list = false;
-    }
-    if button(ui, x - 36.0, icons::HISTORY, "chat-list", if list { "Back to the chat" } else { "All chats in this design" }).clicked() {
-        st.list = !list;
+    if button(ui, x - 36.0, icons::MESSAGES_SQUARE, "chat-list", "All chats in this design").clicked() {
+        st.list = true;
     }
 
     // Right: the working dots when Ploceus works in another chat.
@@ -2662,88 +2786,6 @@ fn thread_bar(st: &mut ChatState, ui: &mut Ui, bar: Rect, design: u32, now: f64)
     let g = galley_elide(ui, &title, sans(14.5, 620), t.text, (right - x).max(20.0));
     let r = put(&tp, pos2(x + 4.0 * (1.0 - q), cy), Align2::LEFT_CENTER, g);
     let _ = ui.interact(r, gid(("chat-title", design, current)), Sense::hover()).on_hover_text(&title);
-}
-
-/// The list of this design's chats: a row for each, the last used
-/// first: its title on one line and how long ago that was, or Ploceus's working dots while it works
-/// there. The open chat is highlighted; rows rise in on mount. Returns the chat right clicked, and where.
-#[allow(clippy::too_many_arguments)]
-fn overview(st: &mut ChatState, ui: &mut Ui, rect: Rect, bar: Rect, pad: f32, design: u32, now: f64) -> Option<(u64, Pos2)> {
-    let t = theme(ui.ctx());
-    let mut threads: Vec<(u64, String, Option<i64>)> = st.design(design).threads.iter().filter(|t| !t.items.is_empty()).map(|t| (t.id, t.title.replace('\n', " "), t.used)).collect();
-    threads.sort_by_key(|(id, _, used)| std::cmp::Reverse((used.unwrap_or(i64::MAX), *id)));
-    let current = st.design(design).current;
-
-    let list = Rect::from_min_max(pos2(rect.left(), bar.bottom()), rect.max);
-    let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(list).id_salt("chat-list"));
-    lui.set_clip_rect(list.intersect(ui.clip_rect()));
-    let running = st.run.as_ref().filter(|r| r.design == design).map(|r| r.thread);
-    let mounted = st.mounted_at;
-    let menu_for = st.menu_for.filter(|k| k.0 == design).map(|k| k.1);
-    let (mut pick, mut menu) = (None, None);
-    let seen = &mut st.seen;
-    let today = agent::unix_now();
-    // (The ages go on while the list is open.)
-    ui.ctx().request_repaint_after(std::time::Duration::from_secs(30));
-    egui::ScrollArea::vertical().id_salt(("chat-list-scroll", design)).auto_shrink([false, false]).show(&mut lui, |ui| {
-        const ROW: f32 = 40.0;
-        let top = ui.max_rect().top();
-        let (x0, w) = (list.left() + pad, list.width() - 2.0 * pad);
-        let p = ui.painter().clone();
-        let mut y = top + 10.0;
-        if threads.is_empty() {
-            let c = pos2(list.center().x, top + list.height() * 0.38);
-            p.circle_filled(c - vec2(0.0, 34.0), 22.0, t.bg2);
-            paint(&p, icons::MESSAGE_SQUARE_TEXT, c - vec2(0.0, 34.0), 20.0, t.text2);
-            put(&p, c + vec2(0.0, 6.0), Align2::CENTER_CENTER, galley(ui, "No chats yet", sans(14.0, 620), t.text));
-            put(&p, c + vec2(0.0, 28.0), Align2::CENTER_CENTER, galley(ui, "Send a message to start one.", sans(13.0, 450), t.text2));
-        }
-        for (n, (id, title, used)) in threads.iter().enumerate() {
-            let row = Rect::from_min_size(pos2(x0, y), vec2(w, ROW));
-            y += ROW + 2.0;
-            // Rows rise in one after another (`rise`: 8px, .35s --ease, 30ms apart).
-            let rise = played(ui.ctx(), mounted + 0.03 * n.min(20) as f64, 0.35, EASE);
-            let mut rp = p.clone();
-            rp.multiply_opacity(rise.clamp(0.0, 1.0));
-            let resp = ui.interact(row, ui.scope_id().with(("thread", id)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-            let target = if current == Some(*id) {
-                t.bg2
-            } else if resp.hovered() || menu_for == Some(*id) {
-                t.bg1
-            } else {
-                alpha(t.bg1, 0.0)
-            };
-            let bg = tc(ui, resp.id.with("bg"), target, 0.2, EASE);
-            let r = row.translate(vec2(0.0, 8.0 * (1.0 - rise)));
-            if bg.a() > 0 {
-                rp.rect_filled(r, cr(ROW / 2.0), bg);
-            }
-            let (left, right, cy) = (r.left() + 16.0, r.right() - 16.0, r.center().y);
-            let busy = running == Some(*id);
-            let side = if let Some(born) = appear(seen, format!("dots-{id}"), busy, now) {
-                working_dots(ui, &rp, pos2(right - 6.0, cy), 12.0, t.text, born);
-                12.0
-            } else {
-                let g = galley(ui, &age(today - used.unwrap_or(today)), sans(12.5, 480), t.muted);
-                put(&rp, pos2(right, cy), Align2::RIGHT_CENTER, g).width()
-            };
-            let g = galley_elide(ui, title, sans(13.5, 540), t.text, (right - side - 14.0 - left).max(20.0));
-            put(&rp, pos2(left, cy), Align2::LEFT_CENTER, g);
-            if resp.secondary_clicked() {
-                menu = Some((*id, resp.interact_pointer_pos().unwrap_or(r.center())));
-            }
-            if resp.clicked() {
-                pick = Some(*id);
-            }
-        }
-        y += 10.0;
-        ui.allocate_rect(Rect::from_min_max(pos2(list.left(), top), pos2(list.right(), y)), Sense::hover());
-    });
-    if let Some(id) = pick {
-        st.design(design).current = Some(id);
-        st.list = false;
-    }
-    menu
 }
 
 struct Ctx {
@@ -2924,7 +2966,7 @@ fn seg_gap(items: &[Item], prev: &Seg, cur: &Seg) -> f32 {
     }
 }
 
-fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, bare: bool, now: f64) {
+fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, asks: &[(&'static str, &'static str, &'static str)], now: f64) {
     let t = theme(ui.ctx());
     let d = st.design(design);
     let current = d.current;
@@ -2935,7 +2977,7 @@ fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, bare: boo
     if let Some(born) = appear(&mut st.seen, "empty".into(), empty, now) {
         appear(&mut st.seen, "status".into(), false, now);
         appear(&mut st.seen, "jump".into(), false, now);
-        empty_state(st, ui, body, bare, born);
+        empty_state(st, ui, body, asks, born);
         return;
     }
 
@@ -3035,9 +3077,16 @@ const ASKS: [(&str, &str, &str); 3] = [
     (icons::LIST_CHECKS, "Check for design issues", "Check this design for issues: fit, strength, collisions and printing."),
 ];
 
-/// A chat with nothing in it, a little above the composer: a question and, once the design has parts (it isn't
-/// `bare`), some things to ask about it. Rise .5s --ease.
-fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, bare: bool, born: f64) {
+/// What it offers for a design that does not build, with nothing of it to see.
+pub const FIXES: [(&str, &str, &str); 2] = [
+    (icons::WRENCH, "Fix what stopped the build", "Find what keeps this design from building and fix it. Keep everything else as it is."),
+    (icons::CIRCLE_HELP, "Explain what went wrong", "Explain in plain words what keeps this design from building."),
+];
+
+/// A chat with nothing in it, a little above the composer: a question and, unless the design has nothing in it
+/// yet, some things to `ask` about it. Rise .5s --ease.
+fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, asks: &[(&'static str, &'static str, &'static str)], born: f64) {
+    let bare = asks.is_empty();
     const ROW: f32 = 40.0;
     const HEAD: f32 = 30.0;
     let t = theme(ui.ctx());
@@ -3047,7 +3096,7 @@ fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, bare: bool, born: f6
     p.multiply_opacity(q.clamp(0.0, 1.0));
     let left = body.left() + 25.0;
     let para = lh(ui, "Describe a part, or share a link to one.", sans(14.5, 400), t.text2, body.right() - 25.0 - left, 21.75);
-    let below = if bare { 6.0 + para.size().y + 8.0 } else { 16.0 + ROW * ASKS.len() as f32 };
+    let below = if bare { 6.0 + para.size().y + 8.0 } else { 16.0 + ROW * asks.len() as f32 };
     // Clear of the plus button's card, except where there is too little room.
     let low = body.bottom() - 12.0 - below - HEAD;
     let mut y = (low - ATTACH_H).max(low.min(body.top() + 24.0));
@@ -3059,7 +3108,7 @@ fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, bare: bool, born: f6
         return;
     }
     y += 16.0;
-    for (icon, label, prompt) in ASKS {
+    for &(icon, label, prompt) in asks {
         let r = Rect::from_min_max(pos2(body.left() + 12.0, y), pos2(body.right() - 12.0, y + ROW));
         let resp = widgets::click_area(ui, r, ("ask", label));
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
@@ -3072,7 +3121,7 @@ fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, bare: bool, born: f6
         paint(&p, icons::ARROW_UP_RIGHT, pos2(body.right() - 33.0, cy), 15.0, lerp_color(t.muted, t.text, h));
         if resp.clicked() {
             // (Another of these, picked before, makes way.)
-            if ASKS.iter().any(|a| a.2 == st.text) {
+            if ASKS.iter().chain(&FIXES).any(|a| a.2 == st.text) {
                 st.text.clear();
             }
             st.suggest(prompt);
@@ -3418,7 +3467,7 @@ fn fade(p: &Painter, r: Rect, color: Color32, top: bool) {
 // ---------------------------------------------------------------- the status line
 
 /// Words for the working line, one at a time.
-const VERBS: [&str; 10] = ["Sketching", "Measuring", "Modelling", "Drafting", "Filleting", "Extruding", "Tinkering", "Calibrating", "Chamfering", "Pondering"];
+const VERBS: [&str; 10] = ["Sketching", "Measuring", "Modeling", "Drafting", "Filleting", "Extruding", "Tinkering", "Calibrating", "Chamfering", "Pondering"];
 
 /// While Ploceus works: a turning spark, a verb that shimmers and changes every
 /// few seconds, the time so far and how to stop.
@@ -3475,6 +3524,7 @@ fn action_icon(name: &str) -> &'static str {
         "render" => icons::BOX,
         "compare" => icons::SCAN_SEARCH,
         "rectify" => icons::RULER,
+        "commit" => icons::GIT_COMMIT,
         "skill" => icons::BOOK_OPEN,
         "build" => icons::BOX,
         "glob" => icons::SEARCH,
@@ -3498,6 +3548,7 @@ fn verb(name: &str) -> &'static str {
         "render" => "Rendered",
         "compare" => "Compared",
         "rectify" => "Measured",
+        "commit" => "Committed",
         "skill" => "Read skill",
         "build" => "Built",
         "glob" => "Listed",
@@ -3517,6 +3568,7 @@ fn phrase(name: &str, n: usize) -> String {
         "render" => ("rendered a view", "rendered {} views"),
         "compare" => ("made a comparison", "made {} comparisons"),
         "rectify" => ("took a measurement", "took {} measurements"),
+        "commit" => ("made a commit", "made {} commits"),
         "skill" => ("read a skill", "read {} skills"),
         "build" => ("built the design", "built it {} times"),
         "glob" => ("listed files", "listed files {} times"),
@@ -4076,8 +4128,12 @@ const CONTROLS: f32 = 34.0;
 /// From the box's edge to its controls, inside its border.
 const BOX_PAD: f32 = 11.0;
 const SEND: f32 = 32.0;
-/// The box's corners.
-const BOX_R: f32 = 22.0;
+/// Between the text and the controls, over the room each has of its own.
+const TOOLS_GAP: f32 = 8.0;
+/// The plus button and the model picker beside it.
+const PICK: f32 = 28.0;
+/// The box's corners: the panel's own (22), less the 7 the box stands in from its edge.
+const BOX_R: f32 = 15.0;
 /// From the box's left edge to its text: the plus button and the room around it.
 const TEXT_X: f32 = 16.0;
 
@@ -4093,10 +4149,10 @@ fn ta_width(width: f32) -> f32 {
     width - 2.0 * TEXT_X
 }
 
-/// The textarea's height: its rows (room for two at least) plus 6px padding above and below, up to 240.
+/// The textarea's height: its rows plus 6px padding above and below, up to 240.
 fn textarea_height(ui: &Ui, text: &str, width: f32) -> f32 {
     let g = text_layout(ui, text, Color32::WHITE, ta_width(width));
-    let rows = g.rows.len().max(2) as f32;
+    let rows = g.rows.len().max(1) as f32;
     (rows * TA_LINE + 12.0).min(240.0)
 }
 
@@ -4113,7 +4169,7 @@ const BANNER: f32 = 36.0;
 pub fn composer_height(app: &App, ui: &Ui, width: f32) -> f32 {
     let st = &app.editor.chat;
     let banner = if app.active.is_some_and(|d| busy_elsewhere(st, d).is_some()) { BANNER } else { 0.0 };
-    app.active.map_or(0., |d| st.tray_height(ui, d)) + 1.0 + banner + 6.0 + textarea_height(ui, &st.text, width) + CONTROLS + BOX_PAD + 1.0
+    app.active.map_or(0., |d| st.tray_height(ui, d)) + 1.0 + banner + 6.0 + textarea_height(ui, &st.text, width) + TOOLS_GAP + CONTROLS + BOX_PAD + 1.0
 }
 
 /// The composer in the foot of the side card, filling `rect`: a rounded box with the text, and
@@ -4153,9 +4209,11 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     } else if elsewhere.is_some() {
         "Wait for Ploceus to finish in the other chat"
     } else if !has_timeline {
-        if can_capture { "Ask or describe a change…" } else { "Describe a part or paste a link" }
+        // (One that is still building or does not build has something in it too.)
+        let begun = can_capture || app.docs.get(&design).is_some_and(|d| d.latest.as_ref().is_none_or(|b| b.errors > 0));
+        if begun { "Ask or describe a change" } else { "Describe a part or paste a link" }
     } else {
-        "Ask or describe a change…"
+        "Ask or describe a change"
     };
 
     let p = ui.painter().clone();
@@ -4163,7 +4221,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let focused = ui.ctx().memory(|m| m.has_focus(id));
     let boxr = rect;
     // The box: its border darkens with focus and takes the user colour while steering.
-    let border = tc(ui, id.with("border"), if steering { mix(t.text, 0.35, t.line2) } else if focused { mix(t.text, 0.3, t.line2) } else { t.line2 }, 0.2, EASE);
+    let border = tc(ui, id.with("border"), if steering { mix(t.text, 0.16, t.line2) } else if focused { mix(t.text, 0.1, t.line2) } else { t.line }, 0.2, EASE);
     let lift = tb(ui, id.with("lift"), focused, 0.25, EASE);
     let mut sh = t.shadow_sm();
     for s in sh.iter_mut() {
@@ -4322,13 +4380,14 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
     let resp = ui.interact(send_r, id.with(("send", mode)), if mode == "stop" || can_send { Sense::click() } else { Sense::hover() });
-    let resp = resp.on_hover_text(match mode {
+    let tip = match mode {
         "stop" => "Stop (Esc)",
-        "steer" => "Steer: Ploceus reads it at its next step (Enter). Ctrl+Enter sends it when Ploceus finishes",
-        "queue" => "Queue: it goes when Ploceus finishes (Enter). Ctrl+Enter steers with it now",
+        "steer" => "Steer: Ploceus reads it at its next step (Enter). {keys} sends it when Ploceus finishes",
+        "queue" => "Queue: it goes when Ploceus finishes (Enter). {keys} steers with it now",
         _ if elsewhere.is_some() => "Ploceus is working in another chat",
         _ => "Send (Enter)",
-    });
+    };
+    let resp = resp.on_hover_text(tip.replace("{keys}", &crate::chrome::keys("Enter")));
     let live = mode == "stop" || can_send;
     let (bg, fg) = match mode {
         "stop" => (if resp.hovered() { t.line2 } else { t.bg3 }, t.text),
@@ -4380,14 +4439,14 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let plus = pos2(boxr.left() + 1.0 + BOX_PAD + SEND / 2.0, cy);
     let capturing = st.capturing();
     let lit = st.attach || capturing;
-    let (add, bg, fg) = ghost(ui, plus, SEND, "attach", !steering && !pending, lit);
-    p.circle(plus, SEND / 2.0 - 0.5, mix(t.bg3, 0.4, t.surface), Stroke::new(1.0, t.line2));
-    p.circle_filled(plus, SEND / 2.0, bg);
+    let (add, bg, fg) = ghost(ui, plus, PICK, "attach", !steering && !pending, lit);
+    p.circle_filled(plus, PICK / 2.0, mix(t.bg3, 0.4, t.surface));
+    p.circle_filled(plus, PICK / 2.0, bg);
     let turn = tween(ui.ctx(), id.with("attach-turn"), if lit { 1.0 } else { 0.0 }, 0.3, 0.0, SPRING);
     if pending {
         widgets::spinner(ui, plus, 16., t.muted);
     } else {
-        icons::paint_rotated(&p, icons::PLUS, plus, 17., fg, turn * std::f32::consts::FRAC_PI_4);
+        icons::paint_rotated(&p, icons::PLUS, plus, 16., fg, turn * std::f32::consts::FRAC_PI_4);
     }
     let plus_r = add.rect;
     let add = if st.attach { add } else { add.on_hover_text(if capturing { "Cancel screenshot" } else if steering { "Add files after this turn" } else { "Add files or a screenshot" }) };
@@ -4412,17 +4471,31 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     if tx + wide(&eg) > send_r.left() - 6.0 {
         eg = effort(ui, String::new());
     }
-    let trig = Rect::from_min_size(pos2(tx, cy - 14.0), vec2(wide(&eg).min(send_r.left() - 6.0 - tx), 28.0));
-    let tresp = widgets::click_area(ui, trig, "model-picker").on_hover_text("Model and effort for the next message");
-    let th = tb(ui, tresp.id.with("hover"), tresp.hovered() || st.picker.is_some(), 0.15, EASE);
-    p.rect_filled(trig, cr(14.0), alpha(t.bg3, th));
-    let nr = put(&p, pos2(trig.left() + 9.0, cy), Align2::LEFT_CENTER, galley(ui, shown_label, nf, lerp_color(t.text2, t.text, th)));
-    let er = if eg.size().x > 0.0 { put(&p, pos2(nr.right() + 6.0, cy), Align2::LEFT_CENTER, eg) } else { nr };
-    let open_k = tb(ui, tresp.id.with("open"), st.picker.is_some(), 0.22, EASE);
-    paint_rot(&p, icons::CHEVRON_DOWN, pos2(er.right() + 4.0 + 6.0, cy), 14.0, t.muted, open_k * std::f32::consts::PI);
-    if tresp.clicked() {
-        st.picker = if st.picker.is_some() { None } else { Some(Picker::new(now)) };
-    }
+    let trig = Rect::from_min_size(pos2(tx, cy - PICK / 2.0), vec2(wide(&eg).min(send_r.left() - 6.0 - tx), PICK));
+    let has_model = st.providers.has(&st.model);
+    let trig = if has_model {
+        let tresp = widgets::click_area(ui, trig, "model-picker").on_hover_text("Model and effort for the next message");
+        let th = tb(ui, tresp.id.with("hover"), tresp.hovered() || st.picker.is_some(), 0.15, EASE);
+        p.rect_filled(trig, cr(14.0), alpha(t.bg3, th));
+        let nr = put(&p, pos2(trig.left() + 9.0, cy), Align2::LEFT_CENTER, galley(ui, shown_label, nf, lerp_color(t.text2, t.text, th)));
+        let er = if eg.size().x > 0.0 { put(&p, pos2(nr.right() + 6.0, cy), Align2::LEFT_CENTER, eg) } else { nr };
+        let open_k = tb(ui, tresp.id.with("open"), st.picker.is_some(), 0.22, EASE);
+        paint_rot(&p, icons::CHEVRON_DOWN, pos2(er.right() + 4.0 + 6.0, cy), 14.0, t.muted, open_k * std::f32::consts::PI);
+        if tresp.clicked() {
+            st.picker = if st.picker.is_some() { None } else { Some(Picker::new(now)) };
+        }
+        trig
+    } else {
+        st.picker = None;
+        if st.providers.checking() {
+            put(&p, pos2(tx + 9.0, cy), Align2::LEFT_CENTER, galley(ui, "Looking for models…", sans(13.0, 450), t.muted))
+        } else {
+            // None is connected: that comes before anything can be sent.
+            let b = widgets::Pill::new("Connect an agent").height(30.0).show_at(ui, pos2(tx + 3.0, cy), Align2::LEFT_CENTER);
+            st.open_settings |= b.clicked();
+            b.rect
+        }
+    };
 
     // While Ploceus works: what Enter and Esc do, if there's room.
     if let Some(born) = appear(&mut st.seen_c, "keys".into(), steering, now) {
@@ -4453,7 +4526,10 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
 
-    if send && can_send {
+    if send && can_send && !steering && !has_model && !st.providers.checking() {
+        // (What was written stays, to be sent once there is an agent.)
+        st.open_settings = true;
+    } else if send && can_send {
         let text = st.text.trim().to_string();
         st.text.clear();
         if steering && how == WhileWorking::Queue {
@@ -4523,7 +4599,7 @@ fn attach_card(ctx: &egui::Context, t: &Theme, card: Rect, seam: f32, rise: f32,
         p.rect(card, round, t.surface, Stroke::new(1.0, border), StrokeKind::Inside);
         let tiles = [
             (icons::UPLOAD, "Upload files", true, Attach::Files),
-            (icons::SCREENSHOT, "Take a screenshot", can_capture, Attach::Screenshot),
+            (icons::SCREENSHOT, "Screenshot", can_capture, Attach::Screenshot),
         ];
         let w = (card.width() - 2.0 - 3.0 * ATTACH_PAD) / 2.0;
         const ICON: f32 = 18.0;
@@ -4541,7 +4617,7 @@ fn attach_card(ctx: &egui::Context, t: &Theme, card: Rect, seam: f32, rise: f32,
             let m = mark(ui);
             let mut tp = p.clone();
             tp.multiply_opacity(rise);
-            tp.rect(r, cr(12.0), lerp_color(t.bg1, t.bg2, h), Stroke::new(1.0, lerp_color(t.line, t.line2, h)), StrokeKind::Inside);
+            tp.rect(r, cr(8.0), lerp_color(t.bg1, t.bg2, h), Stroke::new(1.0, lerp_color(t.line, t.line2, h)), StrokeKind::Inside);
             let (ink, fg) = if enabled { (lerp_color(t.text2, t.text, h), t.text) } else { (t.muted, t.muted) };
             // The icon and its label, centred as one.
             let text = galley(ui, label, sans(size, PROSE_WEIGHT), fg);
@@ -4570,7 +4646,6 @@ fn attach_card(ctx: &egui::Context, t: &Theme, card: Rect, seam: f32, rise: f32,
 /// over all of them, and the effort. The search has the keyboard: the arrows move through the
 /// list, Enter picks, Esc closes.
 fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, trig: Rect, panel: Rect) {
-    use crate::providers::State;
     let width = panel.width();
     const TABS: f32 = 50.0;
     const FIND: f32 = 44.0;
@@ -4578,11 +4653,14 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
     const SHOWN: f32 = 6.5;
     const EFFORT: f32 = 84.0;
     let Some(mut pk) = st.picker.take() else { return };
+    // Only those that are connected have a tab.
+    let tabs: Vec<usize> = std::iter::once(0).chain(st.providers.list.iter().enumerate().filter(|(_, p)| p.connected()).map(|(i, _)| i + 1)).collect();
+    if !tabs.contains(&pk.tab) {
+        pk.tab = 0;
+    }
     let query = pk.query.trim().to_string();
     let searching = !query.is_empty();
     let rows: Vec<String> = if searching { st.providers.search(&query).iter().map(|m| m.id.clone()).collect() } else { st.listed(pk.tab) };
-    // An agent that is not signed in has something to do instead of a list.
-    let away = (!searching && pk.tab > 0).then(|| &st.providers.list[pk.tab - 1]).filter(|p| matches!(p.state, State::NotInstalled | State::SignedOut | State::NotSetUp)).map(|p| (p.name, p.state));
 
     // The keyboard, before the search box sees it.
     let key = |k| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, k));
@@ -4604,7 +4682,7 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
         close = true;
     }
 
-    let want = if away.is_some() { 104.0 } else { 12.0 + ROW * (n.max(1) as f32).min(SHOWN) };
+    let want = 12.0 + ROW * (n.max(1) as f32).min(SHOWN);
     pk.tall = pk.tall.max(want);
     let list_h = tween(ctx, gid(("picker-h", pk.opened.to_bits())), pk.tall, 0.22, 0.0, EASE);
     let size = vec2(width, TABS + FIND + list_h + EFFORT);
@@ -4624,22 +4702,16 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
         // ---- the tabs, and Settings
         let cy = rect.top() + TABS / 2.0;
         let cell = |i: usize| Rect::from_center_size(pos2(rect.left() + 12.0 + 18.0 + 42.0 * i as f32, cy), vec2(36.0, 34.0));
-        for i in 0..=st.providers.list.len() {
-            let r = cell(i);
+        for (at, &i) in tabs.iter().enumerate() {
+            let r = cell(at);
             let who = i.checked_sub(1).map(|i| &st.providers.list[i]);
             let resp = ui.interact(r, gid(("picker-tab", i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(who.map_or("Used lately", |p| p.name));
             let h = tb(ui, resp.id.with("hover"), resp.hovered(), 0.14, CSS_EASE);
             p.rect_filled(r, cr(10.0), alpha(t.bg2, h));
             let current = pk.tab == i && !searching;
-            let mut ip = p.clone();
             match who {
-                None => paint(&ip, icons::CLOCK3, r.center(), 19.0, if current { t.text } else { t.text2 }),
-                Some(w) => {
-                    if matches!(w.state, State::NotInstalled | State::SignedOut | State::NotSetUp) {
-                        ip.multiply_opacity(0.4);
-                    }
-                    w.paint_mark(&ip, r.center(), 19.0, t);
-                }
+                None => paint(&p, icons::CLOCK3, r.center(), 19.0, if current { t.text } else { t.text2 }),
+                Some(w) => w.paint_mark(&p, r.center(), 19.0, t),
             }
             if resp.clicked() {
                 (pk.tab, pk.at) = (i, None);
@@ -4647,7 +4719,7 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
             }
         }
         // The line under the tab shown slides to it, and goes while searching.
-        let ux = tween(ui.ctx(), gid("picker-under"), cell(pk.tab).center().x - rect.left(), 0.26, 0.0, EASE) + rect.left();
+        let ux = tween(ui.ctx(), gid("picker-under"), cell(tabs.iter().position(|i| *i == pk.tab).unwrap_or(0)).center().x - rect.left(), 0.26, 0.0, EASE) + rect.left();
         let uk = tb(ui, gid("picker-under-on"), !searching, 0.16, EASE);
         let gear = Rect::from_center_size(pos2(rect.right() - 12.0 - 17.0, cy), vec2(34.0, 34.0));
         let resp = ui.interact(gear, gid("picker-settings"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Agents and sign-ins");
@@ -4660,37 +4732,19 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
 
         // ---- the search
         let find = Rect::from_min_size(pos2(rect.left(), rect.top() + TABS), vec2(width, FIND));
-        paint(&p, icons::SEARCH, pos2(find.left() + 14.0 + 9.0, find.center().y), 16.0, t.muted);
         let id = gid("picker-search");
-        let field = Rect::from_min_max(pos2(find.left() + 42.0, find.top() + 2.0), pos2(find.right() - 14.0, find.bottom() - 2.0));
-        let edit = egui::TextEdit::singleline(&mut pk.query)
-            .id(id)
-            .frame(egui::Frame::NONE)
-            .font(sans(14.0, 440))
-            .text_color(t.text)
-            .hint_text(egui::RichText::new("Search all models…").color(t.muted).font(sans(14.0, 440)))
-            .align(Align2::LEFT_CENTER)
-            .margin(egui::Margin::ZERO);
-        if ui.put(field, edit).changed() {
+        let find = widgets::search(ui, find, id, &mut pk.query, "Search all models", false);
+        if find.edit.changed() || find.cleared {
             pk.at = None;
         }
         if !close {
             ui.ctx().memory_mut(|m| m.request_focus(id));
         }
-        line(find.bottom());
+        line(rect.top() + TABS + FIND);
 
         // ---- the list
-        let view = Rect::from_min_size(pos2(rect.left() + 6.0, find.bottom() + 6.0), vec2(width - 12.0, list_h - 12.0));
-        if let Some((name, state)) = away {
-            let (what, act) = match state {
-                State::NotInstalled => (format!("{name} isn’t installed"), "Open Settings"),
-                State::NotSetUp => ("OpenRouter, a gateway, or a model server of your own".into(), "Set it up in Settings"),
-                _ if name == "Custom endpoint" => ("The endpoint needs a look".into(), "Open Settings"),
-                _ => (format!("{name} isn’t signed in"), "Open Settings"),
-            };
-            put(&p, pos2(view.center().x, view.top() + 24.0), Align2::CENTER_CENTER, galley_elide(ui, &what, sans(13.5, 480), t.text2, view.width() - 24.0));
-            settings |= widgets::Pill::new(act).height(32.0).show_at(ui, pos2(view.center().x, view.top() + 60.0), Align2::CENTER_CENTER).clicked();
-        } else if rows.is_empty() {
+        let view = Rect::from_min_size(pos2(rect.left() + 6.0, rect.top() + TABS + FIND + 6.0), vec2(width - 12.0, list_h - 12.0));
+        if rows.is_empty() {
             let none = if searching { "No model matches" } else { "Looking for its models…" };
             put(&p, pos2(view.center().x, view.top() + ROW / 2.0), Align2::CENTER_CENTER, galley(ui, none, sans(13.5, 480), t.muted));
         }
@@ -4909,12 +4963,35 @@ mod tests {
     }
 
     #[test]
+    fn only_a_connected_agents_model_is_chosen_and_listed() {
+        let mut st = super::ChatState { providers: crate::providers::Providers::new(true), ..Default::default() };
+        // Codex is not signed in: a model of its that was picked before gives way.
+        (st.model, st.recent) = ("codex:".into(), vec![]);
+        assert!(!st.listed(0).contains(&st.model));
+        st.settle_model();
+        assert_eq!(st.model, "claude:sonnet", "the CLI's own first choice");
+        // To one used lately, when there is.
+        (st.model, st.recent) = ("codex:".into(), vec!["codex:".into(), "claude:opus".into()]);
+        st.settle_model();
+        assert_eq!(st.model, "claude:opus");
+        assert_eq!(st.listed(0), ["claude:opus"]);
+        // With none connected nothing is offered, and nothing is chosen instead.
+        st.providers.list[0].state = crate::providers::State::SignedOut;
+        st.settle_model();
+        assert!(!st.providers.has(&st.model) && !st.providers.checking() && st.listed(0).is_empty() && st.listed(1).is_empty());
+        // Asked again, one that was connected stays so until it says otherwise.
+        st.providers.list[0].state = crate::providers::State::Checking;
+        st.settle_model();
+        assert!(st.providers.has("claude:opus") && st.listed(1).len() == 3);
+    }
+
+    #[test]
     fn waiting_messages_stay_last_and_go_in_order() {
         use super::*;
         let user = |id: u64, steer| Item::User { id, text: format!("m{id}"), attachments: vec![].into(), steer };
         let mut st = ChatState::default();
         let items = vec![user(1, None), user(2, Some("queued")), user(3, Some("queued"))];
-        st.design(7).threads.push(Thread { id: 9, title: "t".into(), items, session: None, used: None });
+        st.design(7).threads.push(Thread { id: 9, title: "t".into(), items, session: None, used: None, ..Default::default() });
         st.design(7).current = Some(9);
         st.run = Some(Run { design: 7, thread: 9, started: 0.0, stage: 0, live: true });
         // What the turn adds goes above them, and they are not part of what was said.
@@ -5077,7 +5154,7 @@ mod md_tests {
         use serde_json::json;
         let mut st = super::ChatState { providers: crate::providers::Providers::new(true), ..Default::default() };
         let key = (1, 7);
-        let th = super::Thread { id: 7, title: String::new(), items: vec![], session: None, used: None };
+        let th = super::Thread { id: 7, title: String::new(), items: vec![], session: None, used: None, ..Default::default() };
         st.designs.insert(1, super::Design { threads: vec![th], current: Some(7) });
         st.live.insert(key, Default::default());
         let shell = |command: &str| json!({"type": "tool_use", "id": "t", "name": "mcp__ploceus__shell", "input": {"command": command}});
@@ -5117,7 +5194,7 @@ mod md_tests {
     fn a_deleted_chat_is_not_saved() {
         let mut st = super::ChatState::default();
         let chat = |id: u64| serde_json::json!({"id": id, "title": "t", "used": id, "items": [{"k": "assistant", "id": id + 10, "text": "hi"}]});
-        st.load(1, &serde_json::json!({"threads": [chat(1), chat(2)]}));
+        st.load(1, &serde_json::json!({"threads": [chat(1), chat(2)]}), Vec::new);
         assert!(st.saves(0.0).is_empty());
         st.delete((1, 2));
         assert_eq!(st.designs[&1].current, None);
@@ -5132,7 +5209,7 @@ mod md_tests {
         use serde_json::json;
         let mut st = super::ChatState { providers: crate::providers::Providers::new(true), ..Default::default() };
         let key = (1, 7);
-        let th = super::Thread { id: 7, title: String::new(), items: vec![], session: None, used: Some(1) };
+        let th = super::Thread { id: 7, title: String::new(), items: vec![], session: None, used: Some(1), ..Default::default() };
         st.designs.insert(1, super::Design { threads: vec![th], current: Some(7) });
         st.live.insert(key, Default::default());
         let call = |id: &str, partial: bool| json!({"type": "tool_use", "id": id, "name": "mcp__ploceus__shell", "input": {"command": "ploceus build a.weave"}, "partial": partial});

@@ -10,12 +10,13 @@ the user's own sign-in, with Ploceus's system prompt (agent-eval/kit/system_free
 App -> sidecar
     {"type": "user", "text": "...", "uuid": "...", "cwd": "/design/folder", "file": "design.weave",
      "model": "codex:gpt-6.2-sol", "effort": "medium", "resume": "codex:<session>", "history": "...",
-     "attachments": [{"name": "...", "path": "...", "preview": null}]}
+     "attachments": [{"name": "...", "path": "...", "preview": null}], "chat": "1/2"}
         A message. `model` is "<provider>:<model>" ("codex:" is that provider's own default). The
         first one (or one after the settings changed) connects; `effort` is one the model
         lists, or "default" for one that lists none; one sent while the agent works
         steers it. `history` is what the chat said so far, for a session that starts new: another
-        provider's, or in place of one that is gone.
+        provider's, or in place of one that is gone. `chat` is the app's name for the chat, which
+        goes back to its tools.
     {"type": "interrupt"}      stop the turn
     {"type": "providers", "only": "codex"}    which CLIs are there and signed in, and their models
         (no model call; without `only`, all of them)

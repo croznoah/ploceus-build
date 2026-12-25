@@ -48,10 +48,20 @@ pub enum KeepAwake {
     Always,
 }
 
+/// The sizes the app can be drawn at, in percent.
+pub const SCALES: [u32; 7] = [80, 90, 100, 110, 125, 150, 175];
+
+/// The place among [`SCALES`] of the one nearest `percent`.
+pub fn nearest_scale(percent: u32) -> usize {
+    (0..SCALES.len()).min_by_key(|i| SCALES[*i].abs_diff(percent)).unwrap_or(0)
+}
+
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
     pub theme: ThemeMode,
+    /// How large the app is drawn, in percent of its usual size here ([`crate::app::SCALE`]).
+    pub scale: u32,
     pub chat: ChatPosition,
     /// How wide the chat is at the side.
     pub chat_width: f32,
@@ -69,6 +79,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             theme: ThemeMode::Light,
+            scale: 100,
             chat: Default::default(),
             chat_width: 392.0,
             chat_float: None,
@@ -144,7 +155,7 @@ mod tests {
     fn kept_and_read_back() {
         let d = tempfile::tempdir().unwrap();
         let f = d.path().join("a/preferences.json");
-        let p = Prefs { theme: ThemeMode::Dark, chat: ChatPosition::Floating, chat_width: 610.0, chat_float: Some([1.0, 2.0, 400.0, 500.0]), while_working: WhileWorking::Queue, notify: false, keep_awake: KeepAwake::Working, ..Default::default() };
+        let p = Prefs { theme: ThemeMode::Dark, scale: 125, chat: ChatPosition::Floating, chat_width: 610.0, chat_float: Some([1.0, 2.0, 400.0, 500.0]), while_working: WhileWorking::Queue, notify: false, keep_awake: KeepAwake::Working, ..Default::default() };
         write(&f, &p).unwrap();
         assert_eq!(read(&f), p);
         // An older or newer file: what it has is kept, the rest is the default.
@@ -152,5 +163,7 @@ mod tests {
         assert_eq!(read(&f), Prefs { chat: ChatPosition::Right, ..Default::default() });
         std::fs::write(&f, "not json").unwrap();
         assert_eq!(read(&f), Prefs::default());
+        // (Written by hand, it need not be one of those there are.)
+        assert_eq!([0, 100, 104, 140, 900].map(|p| SCALES[nearest_scale(p)]), [80, 100, 100, 150, 175]);
     }
 }

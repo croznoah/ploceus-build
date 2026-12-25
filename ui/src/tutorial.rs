@@ -52,7 +52,7 @@ const LESSONS: [Lesson; 8] = [
         tab: "Model",
         icon: icons::BOXES,
         title: "Take the assembly apart",
-        text: "Drag the slider to separate the parts. In Model, explode multi-part designs or cut a section to see hidden features. In Motion, move a joint and watch for collisions marked in red.",
+        text: "Drag the slider to separate the parts. In Model, explode multi-part designs or cut a section to see hidden features. Switch to Motion there to move a joint and watch for collisions marked in red.",
         prompt: "Add a pivoting base. Link the joints and check that the arm clears the base through its full swing.",
     },
     Lesson {
@@ -68,7 +68,7 @@ const LESSONS: [Lesson; 8] = [
         tab: "Motion",
         icon: icons::COG,
         title: "Make two gears move together",
-        text: "Turn the orange gear and watch the white marks on the hubs. The blue gear has twice as many teeth, so it turns half as far in reverse. Ask Ploceus to link the joints of gears or hinged mechanisms, then move them in Motion.",
+        text: "Turn the orange gear and watch the white marks on the hubs. The blue gear has twice as many teeth, so it turns half as far in reverse. Ask Ploceus to link the joints of gears or hinged mechanisms, then move them under Motion in Model.",
         prompt: "Build a 2∶1 gear pair with 20 and 40 teeth, raised hubs and six cutouts per gear. Link their rotations.",
     },
     Lesson {
@@ -76,7 +76,7 @@ const LESSONS: [Lesson; 8] = [
         tab: "Checks",
         icon: icons::LIST_CHECKS,
         title: "See where the arm bends",
-        text: "Tell Ploceus the material, supports and load in chat. Every build works out whether it holds. Checks gives the answer in a sentence; open Strength to see where the arm is stressed, change the load, or show the numbers behind it.",
+        text: "Tell Ploceus the material, supports and load in chat. Every build works out whether it holds. Checks, in Model, gives the answer in a sentence; open Strength to see where the arm is stressed, change the load, or show the numbers behind it.",
         prompt: "Fix the left end face of the 8 mm 6061 aluminum arm. Apply 100 N downward across the right end face.",
     },
     Lesson {
@@ -938,9 +938,9 @@ fn tools_ui(ui: &mut Ui, st: &mut TutorialState, tools: Rect, content_h: f32, t:
             put(&p, pos2(l + lw, ry), Align2::RIGHT_CENTER, galley(ui, out, mono(13.0, 400), t.text));
             let input = Rect::from_min_size(pos2(l, top + 21.0 + 8.0 + 4.0), vec2(lw, 16.0));
             if mode == "assembly" {
-                range(ui, input, "tour-separation", &mut st.separation, 0, 32, t);
+                range(ui, input, "tour-separation", &mut st.separation, 0, 32);
             } else {
-                range(ui, input, "tour-angle", &mut st.angle, 0, 360, t);
+                range(ui, input, "tour-angle", &mut st.angle, 0, 360);
             }
         }
         "hardware" => {
@@ -1013,24 +1013,12 @@ fn segmented(ui: &mut Ui, center: Pos2, salt: &str, labels: &[&str], sel: &mut u
     rect
 }
 
-/// A native `<input type="range">` with `accent-color: var(--accent)` as Chromium draws
-/// it: an 8px track (filled up to the thumb) and a 16px thumb. `rect` is the 16px input box.
-fn range(ui: &mut Ui, rect: Rect, salt: &str, value: &mut i32, min: i32, max: i32, t: &Theme) {
-    let resp = ui.interact(rect, Id::NULL.with(salt), Sense::click_and_drag());
-    if (resp.is_pointer_button_down_on() || resp.dragged())
-        && let Some(pp) = resp.interact_pointer_pos()
-    {
-        let f = ((pp.x - rect.left() - 8.0) / (rect.width() - 16.0)).clamp(0.0, 1.0);
-        *value = min + (f * (max - min) as f32).round() as i32;
+/// A slider over whole numbers.
+fn range(ui: &mut Ui, rect: Rect, salt: &str, value: &mut i32, min: i32, max: i32) {
+    let mut at = (*value - min) as f32 / (max - min) as f32;
+    if crate::slider::show(ui, rect, Id::NULL.with(salt), &mut at, &Default::default()).changed() {
+        *value = min + (at * (max - min) as f32).round() as i32;
     }
-    let f = (*value - min) as f32 / (max - min) as f32;
-    let tx = rect.left() + 8.0 + (rect.width() - 16.0) * f;
-    let cy = rect.center().y;
-    let p = ui.painter();
-    let track = Rect::from_min_max(pos2(rect.left(), cy - 4.0), pos2(rect.right(), cy + 4.0));
-    p.rect(track, cr(4.0), t.bg3, Stroke::new(1.0, t.line2), StrokeKind::Inside);
-    p.rect_filled(Rect::from_min_max(track.min, pos2(tx, track.bottom())), cr(4.0), t.slider);
-    p.circle_filled(pos2(tx, cy), 8.0, t.slider);
 }
 
 // ---------------------------------------------------------------- TourModel

@@ -15,6 +15,7 @@ use crate::hardware::HardwareState;
 use crate::icons;
 use crate::theme::{Theme, alpha, sans};
 use crate::viewer::{Camera, RenderOpts, Renderer, Target, thumb_rect};
+use crate::model_view::deck;
 use crate::widgets::{self, Pill, SegOpt, cr, galley, galley_elide, lerp_color, put, theme};
 
 mod beds;
@@ -24,7 +25,7 @@ mod guide;
 mod kept;
 pub mod plan;
 mod setup;
-mod sheet;
+pub(crate) mod sheet;
 
 use kept::Kept;
 use plan::{Kit, Lot, Plan, Way};
@@ -73,6 +74,22 @@ pub struct AssembleState {
 struct Folded {
     wide: bool,
     narrow_open: bool,
+    /// How far the Build guide has it: there only its top line is left.
+    guide: f32,
+    /// The card as it was last drawn, how far open, and whether its top line was clicked.
+    card: Option<Rect>,
+    open: f32,
+    tapped: bool,
+}
+
+impl Folded {
+    fn on(&self, slim: bool) -> bool {
+        if slim { self.narrow_open } else { !self.wide }
+    }
+
+    fn flip(&mut self, slim: bool) {
+        if slim { self.narrow_open = !self.narrow_open } else { self.wide = !self.wide }
+    }
 }
 
 /// Whether the stage has no room for the card beside its page.
@@ -133,7 +150,7 @@ impl Cx<'_> {
         if !self.pictures.made.contains_key(&key) {
             let Some(p) = self.s.kit.build.part(name) else { return };
             let cam = Camera::from_dir(side(p));
-            let points = plan::extremes(p, cam.dir());
+            let points = plan::pictured(p, cam.dir());
             let o = RenderOpts {
                 hidden: self.s.kit.build.parts.iter().map(|p| p.name).filter(|n| *n != name).collect(),
                 tints: one.map(|c| (name, c, 1.0)).into_iter().collect(),
@@ -191,8 +208,6 @@ enum Ask {
     /// Something of the open window's, by name (screenshot scenes).
     Act(String, f32),
     Export(files::Want),
-    /// A bought thing's window, out of this card and this picture on it.
-    Bought(Box<crate::hardware::Row>, Rect, Rect),
 }
 
 pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
@@ -204,7 +219,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if let Some(p) = &path {
         st.kept.load(p);
     }
-    let up = app.menu.is_some() || app.details.is_some() || app.assemble.is_some() || app.settings.is_some() || app.rename.is_some() || app.props_window.is_some();
+    let up = app.menu.is_some() || app.assemble.is_some() || app.settings.is_some() || app.rename.is_some();
     let edges = app.editor.edges;
     let mut asks = vec![];
     if let (Some(rs), Some(renderer)) = (app.rs.clone(), app.renderer.as_mut()) {
@@ -214,19 +229,18 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             // (One part by itself is not put together.)
             let guided = s.plan.guided();
             st.guiding &= guided;
+            st.folded.guide = widgets::tween(ui.ctx(), ui.scope_id().with("guide-k"), if st.guiding { 1.0 } else { 0.0 }, 0.26, widgets::ease);
             let one = st.one();
             let mut pictures = std::mem::take(&mut st.pictures);
             let mut cx = Cx { t: t.clone(), rs, renderer, hardware: &mut app.editor.hardware, pictures: &mut pictures, s: &s, one };
             if st.guiding {
                 guide::show(ui, &mut cx, &mut st, rect, edges, !up);
             } else {
-                setup::show(ui, &mut cx, &mut st, rect, app.details.as_mut(), &mut asks);
+                setup::show(ui, &mut cx, &mut st, rect, &mut asks);
             }
             st.pictures = pictures;
             st.shown = Some(s);
-            if guided {
-                mode(ui, &mut st, rect);
-            }
+            top(ui, &t, &mut st, rect, guided);
         } else if st.job.is_some() || app.docs.get(&project.id).is_some_and(|d| d.building().is_some()) {
             widgets::spinner(ui, rect.center(), 22.0, t.muted);
         } else {
@@ -253,7 +267,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 let job = st.shown.as_ref().map(|s| files::Order::new(want, s, &st.kept));
                 run(app, ui.ctx(), job);
             }
-            Ask::Bought(row, card, picture) => crate::hardware::detail::open(app, ui.ctx(), *row, card, picture),
         }
         ui.ctx().request_repaint();
     }
@@ -273,14 +286,63 @@ fn run(app: &mut App, ctx: &egui::Context, order: Option<files::Order>) {
     }
 }
 
-/// Setup or Build guide.
-fn mode(ui: &mut Ui, st: &mut AssembleState, rect: Rect) {
-    let opts = [SegOpt::both(icons::SLIDERS_HORIZONTAL, "Setup"), SegOpt::both(icons::BOOK_OPEN, "Build guide")];
-    let mut sel = st.guiding as usize;
-    let at = rect.min + vec2(EDGE, EDGE);
-    cover(ui, Rect::from_min_size(at, vec2(widgets::segmented_width(ui, &opts, false), 38.0)), "mode");
-    widgets::segmented(ui, at, Align2::LEFT_TOP, "assembly-mode", &opts, &mut sel, false);
-    st.guiding = sel == 1;
+const MODES: [SegOpt; 2] = [SegOpt::label("Setup"), SegOpt::label("Build guide")];
+
+/// How wide the card is folded: its switch, or its name for one part that is not put together.
+fn pill(ui: &Ui, guided: bool) -> f32 {
+    deck::FOLD + if guided { widgets::segmented_width(ui, &MODES, true) } else { widgets::text_width(ui, PLAN, sans(14.0, 650)) + 28.0 }
+}
+
+const PLAN: &str = "Assembly plan";
+
+/// The top line of the card at the side: Setup or Build guide, and the chevron that folds it. The
+/// guide says what to do at the foot of the view: there the card folds into this line.
+fn top(ui: &mut Ui, t: &Theme, st: &mut AssembleState, rect: Rect, guided: bool) {
+    let f = &mut st.folded;
+    let own = Rect::from_min_size(rect.min + vec2(EDGE, EDGE), vec2(widgets::segmented_width(ui, &MODES, true), widgets::SWITCH));
+    let (card, open) = if st.guiding {
+        let r = f.card.unwrap_or(own).lerp_towards(&own, f.guide);
+        let open = f.open * (1.0 - f.guide);
+        deck::ground(ui, t, open, r);
+        (r, open)
+    } else {
+        let Some(r) = f.card else { return };
+        (r, f.open)
+    };
+    let head = card.with_max_y(card.top() + deck::head_height(open));
+    let at = deck::top_at(head, open);
+    let after = if guided {
+        let mut sel = st.guiding as usize;
+        let was = sel;
+        let r = widgets::segmented_with(ui, at, Align2::LEFT_TOP, "assembly-mode", &MODES, &mut sel, true, true);
+        // (Setup again: all of the plan, or the card back open.)
+        if widgets::segment_clicked(ui, "assembly-mode", was) && !st.guiding {
+            let slim = narrow(rect);
+            if f.on(slim) {
+                (st.group, st.beds.open) = (None, None);
+            } else {
+                f.flip(slim);
+            }
+            ui.ctx().request_repaint();
+        }
+        if sel != was {
+            st.guiding = sel == 1;
+            ui.ctx().request_repaint();
+        }
+        r.right()
+    } else {
+        let g = galley(ui, PLAN, sans(14.0, 650), t.text);
+        put(ui.painter(), pos2(at.x + 14.0, head.center().y), Align2::LEFT_CENTER, g).right() + 14.0
+    };
+    if st.guiding {
+        return;
+    }
+    let slim = narrow(rect);
+    let f = &mut st.folded;
+    if deck::fold(ui, t, head, after, open, f.on(slim)) || std::mem::take(&mut f.tapped) {
+        f.flip(slim);
+        ui.ctx().request_repaint();
+    }
 }
 
 /// The room between the stage's edge and what is over it.
@@ -311,20 +373,21 @@ impl AssembleState {
             match a.as_str() {
                 "setup" => (self.guiding, self.group) = (false, None),
                 "guide" => self.guiding = true,
-                "fold" => self.folded = Folded { wide: !self.folded.wide, narrow_open: !self.folded.narrow_open },
+                "fold" => self.folded = Folded { wide: !self.folded.wide, narrow_open: !self.folded.narrow_open, ..self.folded },
                 "color" => self.kept.color = b.parse().ok(),
                 "stl" => self.kept.stl = true,
                 "size" => self.kept.bed = plan::BEDS.get(n).copied(),
                 "bed" => (self.group, self.beds.open) = (Some(Way::Printed), Some(n.max(1) - 1)),
                 "top" => self.beds.top = !self.beds.top,
+                "glide" => self.beds.hold(b.parse().unwrap_or(1.0)),
                 "ready" => {
                     let lots = s.plan.group(Way::Hardware).map_or(&[][..], |g| &g.lots[..]);
                     self.kept.ready.extend(lots.iter().take(n).map(setup::tick));
                 }
-                "export" => asks.push(Ask::Dialog(dialog::What::Export(self.group))),
+                "export" => asks.push(Ask::Export(self.group.map_or(files::Want::All, files::Want::Group))),
                 "part" => {
                     if let Some(l) = self.group.and_then(|g| s.plan.group(g)).and_then(|g| g.lots.get(n.max(1) - 1)) {
-                        asks.push(Ask::Dialog(dialog::What::Part(self.group.unwrap(), l.id())));
+                        asks.push(Ask::Dialog(setup::look(self.group.unwrap(), l)));
                     }
                 }
                 "sheet" | "page" | "drawing" | "turn" | "formats" => asks.push(Ask::Act(a, b.parse().unwrap_or(1.0))),
@@ -418,10 +481,6 @@ impl AssembleState {
         self.kept.color.and_then(|k| plan::SPOOLS.get(k)).map(|s| crate::theme::hex(s.1))
     }
 
-    /// How many parts and bought things there are, for the tab bar.
-    pub fn count(&self) -> Option<u32> {
-        self.shown.as_ref().map(|s| s.plan.total())
-    }
 }
 
 // ---------------------------------------------------------------- the card at the side
@@ -431,45 +490,49 @@ pub fn parts_word(n: u32) -> String {
     format!("{n} part{}", if n == 1 { "" } else { "s" })
 }
 
-/// The card's top row, and its buttons.
+/// The line under the card's top one, on a page within Setup: the way back, and what it is.
 struct CardHead<'a> {
-    icon: Option<&'static str>,
+    back: &'static str,
     title: &'a str,
     count: String,
+    /// Which it is of several, from 0, to step through them in place of the count.
+    of: Option<(usize, usize)>,
 }
 
 /// What was pressed on a card.
 #[derive(PartialEq, Clone, Copy, Debug)]
 enum Press {
     Back,
+    /// To another one of several.
+    To(usize),
     Left,
     Right,
 }
 
 const GAP: f32 = 12.0;
-const CARD_HEAD: f32 = 49.0;
 const CARD_FOOT: f32 = 66.0;
+/// How high the pill is that steps through several of a thing.
+const PAGER: f32 = 28.0;
 
-/// The card at the top right: a top row to fold it by, what `body` draws (scrolled when there is
-/// more than fits), and one or two buttons under it. Without an icon its top row goes back.
+/// The card at the top left, under its top line (`top`): the way back, what `body` draws (scrolled
+/// when there is more than fits), and one or two buttons under it.
 #[allow(clippy::too_many_arguments)]
-fn side_card(ui: &mut Ui, t: &Theme, ws: Rect, key: &str, fold_state: &mut Folded, head: CardHead, buttons: &[(&str, Option<&'static str>, Option<&'static str>)], body: impl FnOnce(&mut Ui)) -> Option<Press> {
+fn side_card(ui: &mut Ui, t: &Theme, ws: Rect, key: &str, fold_state: &mut Folded, pill: f32, head: Option<CardHead>, buttons: &[(&str, Option<&'static str>, Option<&'static str>)], body: impl FnOnce(&mut Ui)) -> Option<Press> {
     let mut pressed = None;
     let id = ui.scope_id().with(("side-card", key));
     let ctx = ui.ctx().clone();
-    // Under the switch, and as wide as the page, when there is no room beside that.
+    // As wide as the page, and over it, when there is no room beside that.
     let slim = narrow(ws);
-    let ws = if slim { ws.with_min_y(ws.top() + 38.0 + GAP) } else { ws };
-    let folded = if slim { !fold_state.narrow_open } else { fold_state.wide };
     let w = if slim { ws.width() - 2.0 * EDGE } else { CARD };
+    let over = if head.is_some() { deck::BACK } else { 0.0 };
     let foot = if buttons.is_empty() { 0.0 } else { CARD_FOOT };
     // The body is as tall as it was last drawn; a new one is laid out unseen first.
     let known = ctx.data(|d| d.get_temp::<f32>(id));
     let full = known.unwrap_or(200.0);
-    let open = widgets::tween(&ctx, id.with(("open", slim)), if folded { 0.0 } else { 1.0 }, 0.28, widgets::ease);
-    let room = (ws.height() - 2.0 * EDGE - CARD_HEAD - foot).max(60.0);
+    let open = widgets::tween(&ctx, id.with(("open", slim)), if fold_state.on(slim) { 1.0 } else { 0.0 }, 0.28, widgets::ease) * (1.0 - fold_state.guide);
+    let room = (ws.height() - 2.0 * EDGE - deck::HEAD - over - foot).max(60.0);
     let shown = full.min(room);
-    let r = Rect::from_min_size(pos2(ws.right() - EDGE - w, ws.top() + EDGE), vec2(w, CARD_HEAD - 1.0 + (shown + foot + 1.0) * open));
+    let r = Rect::from_min_size(pos2(ws.left() + EDGE, ws.top() + EDGE), vec2(pill + (w - pill) * open, deck::head_height(open) + (over + shown + foot + 2.0) * open));
     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt(("side-card", key)));
     let ui = &mut ui;
     if known.is_none() && open > 0.0 {
@@ -478,45 +541,38 @@ fn side_card(ui: &mut Ui, t: &Theme, ws: Rect, key: &str, fold_state: &mut Folde
     }
     if slim {
         // Over the page, which is not to show through.
-        ui.painter().rect_filled(r, cr(18.0), t.surface);
+        ui.painter().rect_filled(r, cr(17.0 + open), t.surface);
     }
-    widgets::card_blur(ui.painter(), r, 18.0, t.raised, Some(t.line), &t.shadow(), 12.0);
-    cover(ui, r, "card");
-    // ---- the top row
-    let cy = r.top() + (CARD_HEAD - 1.0) / 2.0;
-    let mut x = r.left() + 16.0;
-    match head.icon {
-        Some(i) => icons::paint(ui.painter(), i, pos2(x + 9.0, cy), 17.0, t.text),
-        None => {
-            if widgets::IconBtn::new(icons::ARROW_LEFT).size(30.0).icon_size(16.0).show(ui, pos2(x + 9.0, cy), "back").on_hover_text("All groups").clicked() {
-                pressed = Some(Press::Back);
-            }
-        }
-    }
-    x += 30.0;
-    let chevron = pos2(r.right() - 27.0, cy);
-    let n = put(ui.painter(), pos2(chevron.x - 20.0, cy), Align2::RIGHT_CENTER, galley(ui, head.count, sans(12.5, 500), t.muted));
-    put(ui.painter(), pos2(x, cy), Align2::LEFT_CENTER, galley_elide(ui, head.title, sans(15.0, 650), t.text, n.left() - x - 10.0));
-    let fold = ui.interact(Rect::from_min_max(pos2(x, r.top()), pos2(r.right(), r.top() + CARD_HEAD - 1.0)), id.with("fold"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-    fold.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, if folded { "Unfold" } else { "Fold" }));
-    let h = widgets::hover_css(ui, &fold);
-    ui.painter().circle_filled(chevron, 13.0, alpha(t.bg2, h));
-    icons::paint_rotated(ui.painter(), icons::CHEVRON_UP, chevron, 16.0, lerp_color(t.muted, t.text, h), std::f32::consts::PI * (1.0 - open));
-    if fold.clicked() {
-        fold_state.wide = if slim { fold_state.wide } else { !folded };
-        fold_state.narrow_open = if slim { folded } else { fold_state.narrow_open };
-        ctx.request_repaint();
-    }
+    fold_state.tapped = deck::ground(ui, t, open, r);
+    (fold_state.card, fold_state.open) = (Some(r), open);
     if open <= 0.0 {
         return pressed;
     }
     // ---- the rest of it
-    let clip = r.shrink(1.0).with_min_y(r.top() + CARD_HEAD - 1.0);
+    let y = r.top() + deck::head_height(open);
+    let clip = r.shrink(1.0).with_min_y(y - 1.0);
     let mut inner = widgets::child(ui, clip, "inner");
     let ui = &mut inner;
     ui.multiply_opacity(open);
-    widgets::hline(ui.painter(), r.left(), r.right(), r.top() + CARD_HEAD - 0.5, t.line);
-    let area = Rect::from_min_size(pos2(r.left() + 1.0, r.top() + CARD_HEAD), vec2(w - 2.0, shown));
+    widgets::hline(ui.painter(), r.left(), r.right(), y - 0.5, t.line);
+    if let Some(h) = head {
+        let line = Rect::from_min_size(pos2(r.left(), y), vec2(w, over));
+        if deck::back(ui, t, line, h.title, h.back, false, true) {
+            pressed = Some(Press::Back);
+        }
+        match h.of {
+            Some((k, n)) => {
+                let corner = pos2(line.right() - 16.0, line.center().y - PAGER / 2.0);
+                if let Some(to) = sheet::pager(ui, corner, k, n, PAGER, t.bg2, ("Previous", "Next"), t) {
+                    pressed = Some(Press::To(to));
+                }
+            }
+            None => {
+                put(ui.painter(), pos2(line.right() - 18.0, line.center().y + 1.0), Align2::RIGHT_CENTER, galley(ui, h.count, sans(12.5, 500), t.muted));
+            }
+        }
+    }
+    let area = Rect::from_min_size(pos2(r.left() + 1.0, y + over), vec2(w - 2.0, shown));
     let mut c = widgets::child(ui, area, "body");
     c.style_mut().spacing.item_spacing = Vec2::ZERO;
     c.style_mut().spacing.scroll.bar_outer_margin = 2.0;
@@ -536,7 +592,7 @@ fn side_card(ui: &mut Ui, t: &Theme, ws: Rect, key: &str, fold_state: &mut Folde
         let row = Rect::from_min_size(pos2(r.left() + 16.0, y + 15.0), vec2(w - 32.0, 36.0));
         let bw = if buttons.len() == 1 { row.width() } else { (row.width() - 9.0) / 2.0 };
         for (i, (label, icon, after)) in buttons.iter().enumerate() {
-            let mut b = Pill::new(label).height(36.0).font(sans(13.0, 600));
+            let mut b = Pill::new(label).height(36.0);
             if let Some(i) = icon {
                 b = b.icon(*i);
             }

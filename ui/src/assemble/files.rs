@@ -1,6 +1,7 @@
 //! The files a design is made from, as whoever makes each part wants them: beds of printed parts
 //! ready to slice, flat patterns and solids of what is cut or bent, solids of what is machined,
-//! moulded or cast (with drawings of what is machined), and lists of what to buy and make.
+//! moulded or cast (with drawings of what is machined), and lists of what to buy and make;
+//! with everything, the whole design as one solid model and the drawings of all of it too.
 //! They go in `exports` beside the design: one file, or a ZIP with a folder for each way of making.
 
 use std::path::Path;
@@ -48,7 +49,7 @@ impl Format {
             Format::Drawing => ("Drawing", icons::RULER, "Dimensioned PDF"),
             Format::Step => ("STEP", icons::FILE_BOX, "Exact solid for any CAD tool"),
             Format::Dxf => ("DXF", icons::SCISSORS, "Flat pattern, to cut"),
-            Format::ThreeMf => ("3MF", icons::LAYERS, "To print, with its colour and material"),
+            Format::ThreeMf => ("3MF", icons::LAYERS, "To print, with its color and material"),
             Format::Stl => ("STL", icons::BOX, "To print, the shape alone"),
         }
     }
@@ -183,17 +184,39 @@ impl Order {
     fn files(&self) -> Result<Files, String> {
         let one = |w: Way| self.want == Want::All || self.want == Want::Group(w);
         let mut out: Files = vec![];
-        for w in Way::ALL.into_iter().filter(|w| one(*w) && self.lots.iter().any(|l| l.way == *w)) {
+        // (What is bought is in the list of everything, last.)
+        for w in Way::ALL.into_iter().filter(|w| *w != Way::Hardware && one(*w) && self.lots.iter().any(|l| l.way == *w)) {
             // (A folder for each when there is more than one group.)
             let folder = if self.want == Want::All { format!("{}/", w.title()) } else { String::new() };
             match w {
                 Way::Printed => out.extend((0..self.beds.len()).filter_map(|k| self.bed_file(k)).map(|(n, d)| (format!("{folder}{n}"), d))),
-                Way::Hardware => out.push(("Hardware.csv".into(), self.hardware().into_bytes())),
                 _ => self.solids(w, &folder, &mut out)?,
             }
         }
+        if self.want == Want::All {
+            self.whole(&mut out)?;
+        }
         out.push(("Parts and hardware.csv".into(), self.list().into_bytes()));
         Ok(out)
+    }
+
+    /// The design as one solid model, every part where it goes, and the drawings of all that is made.
+    fn whole(&self, out: &mut Files) -> Result<(), String> {
+        let model = self.build.model.as_ref().ok_or("The design has not built yet")?;
+        // (Those there for reference stand for things that exist already.)
+        let parts: Vec<StepPart> =
+            model.parts.iter().filter(|p| !p.reference).filter_map(|p| Some(StepPart { name: &p.name, body: p.body.as_ref()?, colour: Some(self.color(&p.name)) })).collect();
+        if parts.is_empty() {
+            return Ok(());
+        }
+        let mut data = vec![];
+        write_step(self.build.design.as_ref().map_or("assembly", |d| d.0.as_str()), &parts, &mut data).map_err(|e| format!("Cannot write the assembly: {e}"))?;
+        out.push(("Assembly.step".into(), data));
+        let made: Vec<_> = self.lots.iter().filter(|l| l.way != Way::Hardware).flat_map(|l| kinds(&self.build, &l.name, &l.parts)).filter(|(p, _)| p.body.is_some()).map(|(p, c)| (p, Some(c))).collect();
+        if !made.is_empty() {
+            out.push(("Drawings.pdf".into(), ploceus_drawing::to_pdf(&sheets(model, &made), "Drawings")));
+        }
+        Ok(())
     }
 
     fn part(&self, name: &str) -> Option<&PartModel> {
@@ -223,7 +246,8 @@ impl Order {
             })
             .collect();
         let mut out = vec![];
-        let name = format!("Bed {} {}{}", k + 1, bed.material, self.bed_color(bed).map(|c| format!(" {c}")).unwrap_or_default());
+        let given = bed.material != plan::NO_MATERIAL;
+        let name = format!("Bed {}{}{}", k + 1, if given { format!(" {}", bed.material) } else { String::new() }, self.bed_color(bed).map(|c| format!(" {c}")).unwrap_or_default());
         if self.stl {
             let mut all = Mesh::default();
             for (_, m) in meshes {
@@ -236,7 +260,7 @@ impl Order {
             return Some((format!("{name}.stl"), out));
         }
         let parts: Vec<ThreeMfPart> = meshes.iter().map(|(name, mesh)| ThreeMfPart { name, mesh, colour: self.color(name) }).collect();
-        write_3mf_with(&parts, &vec![bed.material.as_str(); parts.len()], &mut out).ok()?;
+        write_3mf_with(&parts, &if given { vec![bed.material.as_str(); parts.len()] } else { vec![] }, &mut out).ok()?;
         Some((format!("{name}.3mf"), out))
     }
 
@@ -384,7 +408,7 @@ fn turned_copy(a: &PartModel, b: &PartModel) -> bool {
         let mut r = Rot::for_side(s);
         for _ in 0..4 {
             turns.push(r);
-            r = r.turned();
+            r = r.spun(90.0);
         }
     }
     let key = |p: Vec3| [p.x, p.y, p.z].map(|x| (x * 200.0).round() as i64);
@@ -401,7 +425,7 @@ mod tests {
     use super::*;
 
     fn order(want: Want, stl: bool, one: bool) -> Order {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/walking_unicorn.weave");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/ploceus-eval/tests/fixtures/assembly_unicorn.weave");
         let b = crate::real::build(&std::fs::read_to_string(&path).unwrap(), &path);
         let p = plan::make(&b).unwrap();
         Order {
@@ -431,14 +455,19 @@ mod tests {
             "Sheet bent/drive_plate.step",
             "Machined/side_gear_left x2.step",
             "Machined/Drawings.pdf",
-            "Moulded/wheel_front_left x4.step",
+            "Molded/wheel_front_left x4.step",
             "Cast/drive_gear.step",
-            "Hardware.csv",
+            "Assembly.step",
+            "Drawings.pdf",
             "Parts and hardware.csv",
         ] {
             assert!(names.contains(&want), "{want} in {names:#?}");
         }
         assert!(files.iter().all(|f| !f.1.is_empty()));
+        // The whole model has every part that built, each once.
+        let step = String::from_utf8_lossy(&files.iter().find(|f| f.0 == "Assembly.step").unwrap().1).into_owned();
+        let made = o.build.model.as_ref().unwrap().parts.iter().filter(|p| !p.reference && p.body.is_some()).count();
+        assert_eq!(step.matches("MANIFOLD_SOLID_BREP(").count().max(step.matches("BREP_WITH_VOIDS(").count()), made);
         let list = o.list();
         assert!(list.contains("Sheet cut,4,Leg,Birch plywood · 5 mm,"), "{list}");
         assert!(o.hardware().contains("2,Hex head bolt,\"M4 × 70 mm, part threaded\""), "{}", o.hardware());

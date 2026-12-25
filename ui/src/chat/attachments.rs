@@ -420,6 +420,7 @@ mod tests {
             items: vec![Item::User { id: 2, text: "Test".into(), attachments: items, steer: None }],
             session: None,
             used: Some(1),
+            ..Default::default()
         };
         let json = save_json(&[thread]);
         assert!(!json.to_string().contains("any data"));

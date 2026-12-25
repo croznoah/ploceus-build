@@ -554,3 +554,43 @@ fn a_pin_in_a_bore_on_the_bed_is_cleared_by_the_chamfer_the_fix_names() {
     assert_eq!(m.errors(), 0, "{:?}", m.diags);
     assert!(!codes(&m).contains(&"W0755"), "{}", digest(&m, &fixed, "t.weave"));
 }
+
+// ---------------------------------------------------------------- laid on the bed
+
+/// Parts drawn as they go together, with nothing said on how they print: a nut stood on its edge
+/// lies flat, a bolt stands on its head, a rod stays lying, and what prints well stays.
+#[test]
+fn a_part_with_no_print_lies_as_it_prints_best() {
+    let lay = |body: &str| {
+        let m = evaluate(&format!("part p material PLA {{\n{body}}}\n"));
+        let pp = print(&m, "p");
+        assert_eq!((pp.how, pp.side.as_str()), (How::Modelled, "-z"), "{:?}", m.diags);
+        (pp.lay.clone(), m.notes.iter().map(|n| n.text.as_str()).collect::<Vec<_>>().join("\n"))
+    };
+    let (side, said) = lay("  b = box(3, 15, h: 20)\n  h = cut hole(d: 10) on b.side(+x)\n");
+    assert!(side.ends_with('x'), "{side}");
+    assert!(said.contains(&format!("in a 3MF it is laid on its {side} side")), "{said}");
+    let (side, _) = lay("  shank = cylinder(d: 10, h: 33)\n  head = add cylinder(d: 15, h: 4) on shank.top\n");
+    assert_eq!(side, "+z");
+    // Neither on its end nor turned for nothing.
+    for body in ["  b = cylinder(d: 10, h: 200) along x\n", "  b = box(60, 40, h: 20)\n", "  b = box(20, 20, h: 60)\n", "  b = cylinder(d: 40, h: 90)\n"] {
+        let (side, said) = lay(body);
+        assert!(side == "-z" && !said.contains("it is laid on"), "{body}: {side}\n{said}");
+    }
+    // As it is said, or as its strength was worked out.
+    let m = evaluate("part p print: -z material PLA {\n  b = box(3, 15, h: 20)\n}\n");
+    assert_eq!(print(&m, "p").lay, "-z");
+    let m = evaluate("part p material PLA {\n  b = box(3, 60, h: 60)\n}\nfixed p.b.bottom\nload 5 N on p.b.top toward -z\n");
+    assert_eq!(print(&m, "p").lay, "-z");
+}
+
+/// A plate that leans as it is modelled lies flat.
+#[test]
+fn a_leaning_part_is_laid_on_its_own_face() {
+    let m = evaluate("part p material PLA {\n  b = box(60, 40, h: 6) at {x: 0, y: 0, z: 40} tilt 30 toward +x\n}\n");
+    let pp = print(&m, "p");
+    let r = pp.rot();
+    assert!(pp.lay.starts_with("b."), "{} {:?}", pp.lay, m.diags);
+    let up = r.up();
+    assert!((up.x.abs() - 0.5).abs() < 1e-6 && (up.z.abs() - 0.75f64.sqrt()).abs() < 1e-6, "{up:?}");
+}

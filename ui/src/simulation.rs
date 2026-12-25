@@ -1,4 +1,4 @@
-//! The Checks tab: what the build found, sorted into a few plain questions with one answer
+//! The Model tab on Checks: what the build found, sorted into a few plain questions with one answer
 //! each, and the setup behind them. The 3D solve that colours the model runs on its own and
 //! never changes the design; loads and supports edited here are written to it.
 mod answers;
@@ -14,10 +14,6 @@ mod viewport;
 pub(crate) use answers::unmade_spot;
 pub(crate) use panel::spoken;
 
-pub(crate) use answers::{figures, side_words};
-pub(crate) use runs::pretty;
-pub(crate) use viewport::track;
-
 use std::collections::{HashMap, HashSet};
 
 use egui::{Align2, Color32, CursorIcon, Id, Mesh, Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, pos2, vec2};
@@ -27,6 +23,8 @@ use crate::app::App;
 use ploceus_eval::studies::{Ask, Course};
 use crate::data::ModelKind;
 use crate::icons;
+use crate::model_view::deck;
+use crate::model_view::fit::{self, Fit};
 use crate::real::{Build, Check};
 use crate::theme::{Theme, hex, mix, mono, sans};
 use crate::viewer::{Camera, RenderOpts, View};
@@ -65,8 +63,10 @@ struct Sim {
     leaving: Option<(Page, f64)>,
     /// How tall each page was when last drawn.
     heights: HashMap<Page, f32>,
-    /// The card is folded to its top line.
-    folded: bool,
+    /// The design does not build, and there is no earlier one to show.
+    nothing: bool,
+    /// What the page is about does not hold, so where it is worst has the colour of it.
+    strained: bool,
     // What is open on the pages (it stays so from page to page); None: as fits what is there.
     untested: Option<bool>,
     cases_open: bool,
@@ -74,7 +74,8 @@ struct Sim {
     solver_open: bool,
     checks_open: Option<bool>,
     warned_open: bool,
-    build_open: bool,
+    parts_open: bool,
+    wants_open: Option<usize>,
     subs: HashSet<&'static str>,
     // What the view leaves out.
     hide_load: bool,
@@ -114,9 +115,6 @@ struct Sim {
     slip: Option<String>,
     loading: Loading,
     wire: bool,
-    /// The section view, as in the model view, and its state for the card's outro.
-    section: Option<crate::model_view::Section>,
-    section_last: Option<crate::model_view::Section>,
     build: Option<u32>,
     choice: usize,
     /// The load case was picked, not chosen for its result.
@@ -150,8 +148,14 @@ struct Sim {
     amplification: f32,
     phase: f32,
     playing: bool,
-    cube_drag: Option<(Pos2, bool)>,
-    tween: Option<(f64, Camera, Camera)>,
+    /// How far the colours are in, as last drawn, and the part they are of (none: of several).
+    bloom: f32,
+    only: Option<&'static str>,
+    /// The page has turned the view: the one to go back to as Checks is left, and the page's own
+    /// for when it is back.
+    steered: bool,
+    before: Option<Camera>,
+    kept: Option<Camera>,
 }
 /// What the colours on the model come from, on the pages that have them.
 #[derive(Clone, Debug, PartialEq)]
@@ -240,7 +244,6 @@ impl Sim {
             self.longer = false;
             self.course = None;
         }
-        self.folded = false;
         self.page = page;
         self.selected = None;
         self.edit = None;
@@ -371,6 +374,29 @@ pub struct SimulationState {
 }
 
 impl SimulationState {
+    /// The view drawn on Checks, once it is still.
+    pub(crate) fn view(&self, design: u32) -> Option<&View> {
+        self.sims.get(&design).map(|s| &s.view).filter(|v| v.target.is_some() && v.still())
+    }
+
+    /// Checks opens on a view that is at `cam`: where its page had turned it, if it had.
+    pub(crate) fn enter(&mut self, design: u32, cam: Camera) -> Option<Camera> {
+        let sim = self.sims.entry(design).or_default();
+        sim.before = Some(cam);
+        sim.steered = sim.kept.is_some();
+        sim.kept.take()
+    }
+
+    /// Checks is left with the view at `cam`: where to turn it back to, if a page had turned it.
+    pub(crate) fn leave(&mut self, design: u32, cam: Camera) -> Option<Camera> {
+        let sim = self.sims.entry(design).or_default();
+        if !std::mem::take(&mut sim.steered) {
+            return None;
+        }
+        sim.kept = Some(cam);
+        sim.before.take()
+    }
+
     /// Show a load case of a design on the Strength page (from its chat).
     pub(crate) fn open_case(&mut self, design: u32, case: Option<&str>, now: f64) {
         let sim = self.sims.entry(design).or_default();
@@ -386,7 +412,9 @@ impl SimulationState {
             "assume" => sim.assume_open = !sim.assume_open,
             "details" => sim.solver_open = !sim.solver_open,
             "untested" => sim.untested = Some(true),
-            "fold" => sim.folded = !sim.folded,
+            "checks" => sim.checks_open = Some(true),
+            "weights" => sim.parts_open = true,
+            _ if arg.starts_with("open:") => sim.wants_open = arg[5..].parse().ok(),
             "metric" => sim.metric_open = !sim.metric_open,
             "moved" => sim.metric = field::Metric::Displacement,
             "add" => sim.loading.open = true,
@@ -505,8 +533,6 @@ struct Actions {
     write: Option<String>,
     fine: Option<(String, String)>,
     edit: Option<source::Edit>,
-    /// Open Properties at the printer, on this part.
-    printer: Option<String>,
     export: bool,
     /// Build again, for what was not solved in time.
     again: bool,
@@ -525,6 +551,21 @@ impl Actions {
     }
 }
 
+/// What a warning says, in a few words.
+pub(crate) fn warning(d: &crate::real::Diag) -> String {
+    answers::warning(d)
+}
+
+/// What to do about a diagnostic, in a few words.
+pub(crate) fn todo(fix: &str) -> String {
+    panel::todo(fix)
+}
+
+/// The checks that fail, and by how much.
+pub(crate) fn failures(b: &Build) -> Vec<(usize, String)> {
+    b.checks.iter().enumerate().filter(|(_, c)| c.pass == Some(false)).map(|(i, c)| (i, answers::failure(c, &read(c, b)))).collect()
+}
+
 /// Make an edit of a design's source, and say what became of it.
 pub(crate) fn change(app: &mut App, id: u32, (range, new): source::Edit, now: f64) {
     let Some(doc) = app.docs.get_mut(&id) else { return };
@@ -537,22 +578,63 @@ pub(crate) fn change(app: &mut App, id: u32, (range, new): source::Edit, now: f6
     });
 }
 
-pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
+/// What Checks is drawn in: the Model tab's view, as it is this frame.
+pub(crate) struct Stage<'a> {
+    /// The card's place, and what it leaves for the model, now and once it is as it is to be.
+    pub slot: deck::Slot,
+    pub free: Rect,
+    pub settled: Rect,
+    /// Where what is over the foot of the view ends, over the tools there.
+    pub foot: f32,
+    /// The model as the other modes show it.
+    pub base: RenderOpts,
+    pub cam: &'a mut Camera,
+    pub fits: &'a mut Vec<Fit>,
+    pub glide: &'a mut Option<(Camera, Camera, f64)>,
+    /// Checks is what the tab is on (it is not going), and it was not drawn the frame before.
+    pub live: bool,
+    pub fresh: bool,
+    /// How much of it shows, over the other modes.
+    pub k: f32,
+    /// How far the parts are from where they are built.
+    pub apart: f32,
+    /// How far what is over the view has left it, for a screenshot.
+    pub away: f32,
+    /// How much of the view's foot is not for the model now, and how high the scale over the
+    /// tools is (or is to be).
+    pub low: f32,
+    pub legend: f32,
+    /// What a section cuts, when that is not all of the design.
+    pub cut: Option<(Vec3, Vec3)>,
+    /// The mesh shows; its tool was clicked; so was the one to fit the view.
+    pub mesh: bool,
+    pub press_mesh: bool,
+    pub press_fit: bool,
+}
+
+impl Stage<'_> {
+    /// How much of the view's foot is not for the model once the scale is there.
+    pub(crate) fn takes(&self) -> f32 {
+        self.free.bottom() - self.foot + if self.legend > 0. { self.legend + 14. } else { 0. }
+    }
+}
+
+/// Draw Checks over the model: `between` draws the tools and what else goes under the card, and
+/// says where the next line at the top of the view goes.
+pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>, between: &mut dyn FnMut(&mut App, &mut Ui) -> f32) {
     let t = widgets::theme(ui.ctx());
     let Some(project) = app.current().cloned() else { return };
     let now = widgets::now(ui);
-    ui.painter().rect_filled(rect, 0.0, t.viewer);
-    let ModelKind::File { id, .. } = project.model else {
-        empty(ui, rect, &t, "No design file", "Checks come from a design opened from a .weave file. This one has none.");
+    // (Nothing built yet: the view says so by itself.)
+    let doc = match project.model {
+        ModelKind::File { id, .. } => app.docs.get(&id).map(|d| (id, d)),
+        _ => None,
+    };
+    let Some((id, doc, b)) = doc.and_then(|(id, d)| Some((id, d, d.latest.clone()?))) else {
+        between(app, ui);
         return;
     };
-    let Some(doc) = app.docs.get(&id) else { return };
     let building = doc.building().is_some();
-    let Some(b) = doc.latest.clone() else {
-        empty(ui, rect, &t, "Building…", "The checks show when the first build finishes.");
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
-        return;
-    };
     let shown = crate::real::get(project.model);
 
     let mut st = std::mem::take(&mut app.editor.simulation);
@@ -574,6 +656,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 .map(move |p| (index, p.name))
         })
         .collect();
+    let open = sim.wants_open.take();
     if sim.build != Some(doc.builds_done) {
         sim.build = Some(doc.builds_done);
         sim.archive = runs::Archive::open(&doc.path, &b.revision);
@@ -594,6 +677,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             sim.choice = first_shown(&b, &choices);
         }
     }
+    sim.selected = open.or(sim.selected);
     if let Some(name) = sim.wanted.take()
         && let Some(k) = choices.iter().position(|(i, _)| cases[*i].name == name)
     {
@@ -697,8 +781,16 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         actions.again = true;
     }
 
-    let mut stage_ui = widgets::child(ui, rect, ("simulation-view", project.id));
-    let place = panel::place(ui, rect, sim);
+    sim.nothing = !valid && !sim.historical() && b.parts.is_empty();
+    if sim.nothing {
+        sim.page = Page::List;
+    }
+    sim.strained = match sim.page {
+        Page::Group(answers::Group::Strength) => held.get(sim.choice).is_some_and(|c| c.status.trouble()),
+        Page::Group(g) => summary.get(g).is_some_and(|a| a.status.trouble()),
+        Page::List => false,
+    };
+    let place = panel::place(ui, stage.slot, sim);
     // What the marks in the view are of.
     let (case, parts) = match &sim.source {
         Some(Source::Study(a)) => {
@@ -714,15 +806,24 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         std::mem::swap(study, &mut sim.study);
         ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((*since + 0.41 - now).max(0.)));
     }
-    viewport::show(app, &mut stage_ui, rect, &place, sim, &t, &frame, shown.as_deref(), &mut actions.ask);
+    viewport::show(app, ui, rect, stage, sim, &t, &frame, shown.as_deref(), &mut actions.ask);
     if let Some((study, _)) = &mut past {
         std::mem::swap(study, &mut sim.study);
     }
     sim.past = past;
+    let y = between(app, ui);
+    if stage.live && stage.away < 1. {
+        let mut wui = widgets::child(ui, rect, "checks-waits");
+        wui.multiply_opacity(1. - stage.away);
+        viewport::waits(&mut wui, stage.free.center().x, y, sim, &t);
+    }
     let doc = &app.docs[&id];
-
-    panel::show(ui, &place, sim, &t, &frame, &doc.log, &mut actions);
-    let Actions { ask, code, write, fine, edit, printer, export, run, again } = actions;
+    let mut cui = widgets::child(ui, rect, "checks-over");
+    cui.multiply_opacity(1. - stage.away);
+    if stage.away < 1. {
+        panel::show(&mut cui, &place, &mut app.editor.model.deck, sim, &t, &frame, &mut actions);
+    }
+    let Actions { ask, code, write, fine, edit, export, run, again } = actions;
     if let Some(run) = run {
         sim.open_run(run, &frame, ui.ctx());
     }
@@ -745,9 +846,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         && app.docs.get(&id).is_some_and(|d| d.text == text)
     {
         change(app, id, edit, now);
-    }
-    if let Some(part) = printer {
-        crate::properties::open_printer(app, &part);
     }
     // Fine FEA on a structural check: `fine: true` in its call, written into the source.
     if let Some((text, to)) = fine
@@ -883,16 +981,6 @@ fn intersection([a, b, c]: [Vec3; 3], o: Vec3, d: Vec3, clip: Option<(Vec3, f32)
     let dist = e2.dot(q) / det;
     (u >= 0. && v >= 0. && u + v <= 1. && dist > 0. && clip.is_none_or(|(n, k)| (o + d * dist).dot(n) <= k)).then_some((dist, u, v))
 }
-fn empty(ui: &mut Ui, rect: Rect, t: &Theme, title: &str, body: &str) {
-    let p = ui.painter();
-    let c = rect.center();
-    icons::paint(p, icons::ACTIVITY, c - vec2(0.0, 44.0), 26.0, t.muted);
-    p.text(c - vec2(0.0, 12.0), Align2::CENTER_CENTER, title, sans(16.0, 650), t.text);
-    let g = p.layout(body.to_string(), sans(13.0, 400), t.muted, 380.0);
-    let w = g.size().x;
-    p.galley(pos2(c.x - w / 2.0, c.y + 8.0), g, t.muted);
-}
-
 fn report(path: &std::path::Path, b: &Build, sim: &Sim) -> std::io::Result<String> {
     use std::io::Write;
     let dir = path.with_file_name("exports");
@@ -1333,6 +1421,7 @@ mod tests {
             text: "stress(hook) <= 20 MPa".into(),
             pass: Some(true),
             detail: "stress(hook) is 14.9 MPa at (2.5, 5, 13) in case main [reduced: …]".into(),
+            look: false,
         };
         assert_eq!(read(&c, &b).value.as_deref(), Some("14.9 MPa"));
     }
@@ -1344,6 +1433,7 @@ mod tests {
             text: "moves(hook, load: bag, at: hook.tip) <= 1 mm".into(),
             pass: Some(true),
             detail: "moves(hook, load: bag, at: hook.tip) is 0.91 mm under 19.6 N at (-25.4, -58.5, 31.4): it settles".into(),
+            look: false,
         };
         let r = read(&c, &b);
         assert_eq!(r.value.as_deref(), Some("0.91 mm"));
@@ -1353,6 +1443,7 @@ mod tests {
             text: "min_wall(hook) >= 1.6".into(),
             pass: Some(true),
             detail: "min_wall(hook) is 4 mm, between `a` and `b` near (-21.8, -2, 21.3)".into(),
+            look: false,
         };
         let r = read(&c, &b);
         assert_eq!(r.value.as_deref(), Some("4 mm"));

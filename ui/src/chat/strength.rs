@@ -95,7 +95,7 @@ impl ChatState {
         }
         items.push(turn(id()));
         let d = self.design(design);
-        d.threads.push(Thread { id: thread, title: "How much it holds".into(), items, session: None, used: None });
+        d.threads.push(Thread { id: thread, title: "How much it holds".into(), items, session: None, used: None, ..Default::default() });
         d.current = Some(thread);
         self.list = false;
         self.seen.clear();
@@ -221,7 +221,7 @@ mod tests {
     #[test]
     fn a_turn_that_built_says_once_what_the_design_holds() {
         let mut st = ChatState::default();
-        st.design(1).threads.push(Thread { id: 5, title: String::new(), items: vec![Item::Assistant { id: 2, text: "Done.".into() }, turn(3)], session: None, used: None });
+        st.design(1).threads.push(Thread { id: 5, title: String::new(), items: vec![Item::Assistant { id: 2, text: "Done.".into() }, turn(3)], session: None, used: None, ..Default::default() });
         st.strength_due((1, 5), 3, 0.0);
         let cases = vec![held("light", 3.0, true), held("heavy", 0.8, false)];
         st.strengths(0.2, |_| Some(cases.clone()));

@@ -11,6 +11,7 @@ import io
 import json
 import os
 import shlex
+import shutil
 import sys
 import tempfile
 import unittest
@@ -645,6 +646,28 @@ class CliTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("workbench.py", str(p["config"]["mcp_servers.ploceus"]["args"]))
         self.assertEqual((self.got("turn/start")[0]["model"], self.got("turn/start")[0]["effort"]), ("gpt-b", "low"))
 
+    async def test_it_is_asked_once_to_commit(self):
+        """Changes left uncommitted at the end of a turn go back to the agent, once; committed ones don't."""
+        for own, commits, turns in ((True, False, 2), (True, True, 1), (False, False, 1)):
+            self.buf.seek(0), self.buf.truncate()
+            (self.dir / "log").unlink(missing_ok=True)
+            shutil.rmtree(self.dir / "design", ignore_errors=True)
+            (self.dir / "design" / (".git" if own else "")).mkdir(parents=True)
+            steps = list(self.CODEX["turn/start"])
+            if commits:
+                call = {"type": "mcpToolCall", "id": "i9", "server": "app", "tool": "commit", "arguments": {"message": "Add a box"}}
+                steps[4:4] = [{"method": "item/started", "params": {"threadId": "T", "item": call}},
+                              {"method": "item/completed", "params": {"threadId": "T", "item": {**call, "status": "completed", "result": {"content": [{"type": "text", "text": "Committed"}]}}}}]
+            a = self.agent(codex, codex.Codex, {**self.CODEX, "turn/start": steps})
+            a.env = {"PLOCEUS_TOOLS_URL": "http://127.0.0.1:9/mcp", "PLOCEUS_TOOLS_TOKEN": "t"}
+            with patch.object(workbench.Session, "check", return_value=[]):
+                await self.send(a, "a box", "u1", chat="1/2")
+                await self.until("result")
+            sent = self.got("turn/start")
+            self.assertEqual((len(sent), len(self.lines("result"))), (turns, 1), (own, commits))
+            self.assertEqual(common.UNCOMMITTED in str(sent[-1]), turns == 2)
+            await a.disconnect()
+
     async def test_codex_problems_in_plain_words(self):
         failed = {"id": "R", "status": "failed", "error": {"message": "429", "codexErrorInfo": "usageLimitExceeded"}}
         a = self.agent(codex, codex.Codex, {**self.CODEX, "turn/start": [{"id": "$id", "result": {"turn": {"id": "R"}}}, {"method": "turn/completed", "params": {"threadId": "T", "turn": failed}}]})
@@ -888,12 +911,14 @@ class AppToolsTest(unittest.TestCase):
         self.assertEqual(server["headers"]["Authorization"], "Bearer t0k")
         self.assertEqual(server["headers"]["X-Ploceus-Work"], str(bench.mirror))
         self.assertEqual(server["headers"]["X-Ploceus-File"], "box.weave")
+        self.assertEqual(common.app_server({"PLOCEUS_TOOLS_URL": "u", "PLOCEUS_TOOLS_TOKEN": "t"}, bench, bench.root, None, "3/7")["headers"]["X-Ploceus-Chat"], "3/7")
         self.assertIsNone(common.app_server({"PATH": "/bin"}, bench, bench.root, None))
 
     def test_prompt_names_the_tools_only_with_the_app(self):
         kit = common.Kit(KIT, Path(sys.executable), Path(tempfile.mkdtemp()))
         self.assertIn("web_search", common.system_prompt(kit, None, True))
         self.assertNotIn("web_search", common.system_prompt(kit, None, False))
+        self.assertIn("Call commit", common.system_prompt(kit, None, True))
 
 
 if __name__ == "__main__":

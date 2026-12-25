@@ -78,14 +78,25 @@ fn general(app: &mut App, ui: &mut Ui, page: &mut Page) {
     let (mut theme, mut place, mut way, mut awake) = (index(&THEMES, app.target_mode()), index(&PLACES, p.chat), index(&WAYS, p.while_working), index(&AWAKE, p.keep_awake));
 
     page.section(ui, "Appearance");
-    page.rows(ui, vec![Row {
-        title: "Theme",
-        note: "",
-        control: Control::Pick(&[SegOpt::both(icons::SUN, "Light"), SegOpt::both(icons::MOON, "Dark"), SegOpt::both(icons::MONITOR, "System")], &mut theme),
-    }]);
+    let cmd = crate::chrome::CMD;
+    let sizes = prefs::SCALES.map(|s| format!("{s}%"));
+    let keys = format!("Or press {cmd} with + or −, and with 0 for 100%.");
+    let was = prefs::nearest_scale(p.scale);
+    let mut size = was;
+    page.rows(ui, vec![
+        Row {
+            title: "Theme",
+            note: "",
+            control: Control::Pick(&[SegOpt::both(icons::SUN, "Light"), SegOpt::both(icons::MOON, "Dark"), SegOpt::both(icons::MONITOR, "System")], &mut theme),
+        },
+        Row { title: "Scale", note: &keys, control: Control::Menu(&sizes, &mut size) },
+    ]);
+    if size != was {
+        p.scale = prefs::SCALES[size];
+    }
 
     page.section(ui, "Chat");
-    let other = if cfg!(target_os = "macos") { "⌘Enter" } else { "Ctrl+Enter" };
+    let other = crate::chrome::keys("Enter");
     let sending = format!("Queue holds your message until the agent finishes. Steer adds it to the reply under way. {other} does the other for one message.");
     page.rows(ui, vec![
         Row {

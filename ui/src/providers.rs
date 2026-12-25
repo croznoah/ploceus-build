@@ -50,6 +50,8 @@ pub struct Provider {
     /// The company's mark (`brands`) and whether it is in colour or tinted like text.
     mark: (&'static str, bool),
     pub state: State,
+    /// It could be used when it was last heard from.
+    known: bool,
     version: String,
     account: String,
     problem: String,
@@ -58,6 +60,11 @@ pub struct Provider {
 }
 
 impl Provider {
+    /// It can be used: signed in, and not found otherwise while it is asked again.
+    pub fn connected(&self) -> bool {
+        self.state == State::Ready || self.state == State::Checking && self.known
+    }
+
     pub fn paint_mark(&self, p: &egui::Painter, at: egui::Pos2, size: f32, t: &Theme) {
         let icon = if self.id == ENDPOINT { icons::icon(self.mark.0) } else { icons::brand(self.mark.0) };
         icons::paint(p, icon, at, size, if self.mark.1 { Color32::WHITE } else { t.text });
@@ -110,6 +117,7 @@ impl Providers {
             product,
             mark,
             state: State::Checking,
+            known: false,
             version: String::new(),
             account: String::new(),
             problem: String::new(),
@@ -137,12 +145,15 @@ impl Providers {
             s.list[3].state = State::NotSetUp;
         }
         if fake {
+            // (`PLOCEUS_AGENTS=none` or `all`: how many of them are signed in.)
+            let agents = std::env::var("PLOCEUS_AGENTS").unwrap_or_default();
             for ev in [
-                json!({"type": "provider", "id": "claude", "installed": true, "version": "2.1.356", "signed_in": true, "account": "Claude Max",
+                json!({"type": "provider", "id": "claude", "installed": true, "version": "2.1.356", "signed_in": agents != "none", "account": "Claude Max",
                        "models": [{"id": "opus", "resolved": "claude-opus-5-5", "efforts": ["low", "medium", "high", "xhigh", "max"]},
                                   {"id": "sonnet", "resolved": "claude-sonnet-5-5", "default": true, "efforts": ["low", "medium", "high", "xhigh", "max"]},
                                   {"id": "haiku", "resolved": "claude-haiku-5-5", "efforts": []}]}),
-                json!({"type": "provider", "id": "codex", "installed": true, "version": "0.179.0", "signed_in": false}),
+                json!({"type": "provider", "id": "codex", "installed": true, "version": "0.179.0", "signed_in": agents == "all", "account": "ChatGPT Plus",
+                       "models": [{"id": "gpt-6-luna", "label": "GPT-6-Luna", "default": true}, {"id": "gpt-6-sol", "label": "GPT-6-Sol"}]}),
                 json!({"type": "provider", "id": "antigravity", "installed": false, "install": "https://antigravity.google"}),
             ] {
                 s.apply(&ev);
@@ -177,7 +188,7 @@ impl Providers {
         let mut found: Vec<&Model> = self
             .list
             .iter()
-            .filter(|p| p.state == State::Ready)
+            .filter(|p| p.connected())
             .flat_map(|p| p.models.iter().map(move |m| (m, format!("{} {} {} {}", m.label, p.name, p.product, m.id).to_lowercase())))
             .filter(|(_, text)| q.split_whitespace().all(|w| text.contains(w)))
             .map(|(m, _)| m)
@@ -188,8 +199,18 @@ impl Providers {
 
     /// The model to start with when the user has picked none: the first signed-in CLI's own.
     pub fn first_choice(&self) -> Option<&str> {
-        let p = self.list.iter().find(|p| p.state == State::Ready)?;
+        let p = self.list.iter().find(|p| p.connected())?;
         p.models.iter().find(|m| m.default).or(p.models.first()).map(|m| m.id.as_str())
+    }
+
+    /// Some have not said yet whether they can be used.
+    pub fn checking(&self) -> bool {
+        self.list.iter().any(|p| p.state == State::Checking)
+    }
+
+    /// The model can be used: its provider is connected and offers it.
+    pub fn has(&self, model: &str) -> bool {
+        self.of(model).connected() && self.model(model).is_some()
     }
 
     pub fn any_ready(&self) -> bool {
@@ -213,6 +234,7 @@ impl Providers {
         if endpoint::load().is_none() {
             self.list[3].state = State::NotSetUp;
             self.list[3].models.clear();
+            self.list[3].known = false;
         } else if only.is_none_or(|o| o == ENDPOINT) && self.list[3].state == State::NotSetUp {
             self.list[3].state = State::Checking;
         }
@@ -272,7 +294,7 @@ impl Providers {
         self.error = Some((None, why));
         for p in &mut self.list {
             if p.state == State::Checking {
-                p.state = State::SignedOut;
+                (p.state, p.known) = (State::SignedOut, false);
             }
         }
     }
@@ -283,7 +305,7 @@ impl Providers {
             "provider" => {
                 let Some(p) = self.at(&text("id")) else { return };
                 if p.id == ENDPOINT && ev["installed"] == false {
-                    p.state = State::NotSetUp;
+                    (p.state, p.known) = (State::NotSetUp, false);
                     return;
                 }
                 p.state = match (ev["installed"].as_bool(), ev["signed_in"].as_bool()) {
@@ -291,6 +313,7 @@ impl Providers {
                     (_, Some(true)) => State::Ready,
                     _ => State::SignedOut,
                 };
+                p.known = p.state == State::Ready;
                 (p.version, p.account, p.problem, p.install) = (text("version"), text("account"), text("problem"), text("install"));
                 let models: Vec<Model> = ev["models"]
                     .as_array()

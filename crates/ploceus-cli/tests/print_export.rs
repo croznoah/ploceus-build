@@ -81,9 +81,15 @@ fn a_3mf_is_laid_out_on_the_bed_in_print_pose_with_materials() {
     assert!((tee.2[2] - 10.0).abs() < 1e-6, "{tee:?}");
     let block = objs.iter().find(|o| o.0 == "block").unwrap();
     assert!((block.2[2] - 15.0).abs() < 1e-6, "{block:?}");
-    // Their footprints do not overlap.
-    let apart = tee.2[0] <= block.1[0] || block.2[0] <= tee.1[0] || tee.2[1] <= block.1[1] || block.2[1] <= tee.1[1];
-    assert!(apart, "{objs:?}");
+    // Seen from above they are 5 mm apart: some way across, one is all past the other by that.
+    let flat: Vec<Vec<[f64; 2]>> = xml.split("<object ").skip(1).map(|o| o.split("<vertex ").skip(1).map(|v| ["x=\"", "y=\""].map(|a| v.split(a).nth(1).unwrap().split('"').next().unwrap().parse().unwrap())).collect()).collect();
+    let past = |d: f64| {
+        let (s, c) = d.to_radians().sin_cos();
+        let along = |v: &[[f64; 2]], f: fn(f64, f64) -> f64, from: f64| v.iter().map(|p| p[0] * c + p[1] * s).fold(from, f);
+        along(&flat[1], f64::min, f64::MAX) - along(&flat[0], f64::max, f64::MIN)
+    };
+    let apart = (0..720).map(|k| past(k as f64 / 2.0)).fold(f64::MIN, f64::max);
+    assert!(apart >= 4.95, "{apart}: {objs:?}");
     // Material and colour per part.
     assert!(xml.contains("<base name=\"PETG tee\" displaycolor=\"#26262BFF\"/>"), "{xml}");
     assert!(xml.contains("<base name=\"PLA block\""), "{xml}");

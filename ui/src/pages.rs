@@ -1,7 +1,7 @@
-//! A window over the page with its pages down the side: Settings and Properties. The frame, the
+//! A window over the page with its pages down the side: Settings. The frame, the
 //! list of pages, and the cards of rows each page is laid out in.
 
-use egui::{Align2, Color32, Context, CornerRadius, Id, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use egui::{Align2, Color32, Context, CornerRadius, Id, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::icons::{self, Icon, icon};
 use crate::theme::{Theme, alpha, sans};
@@ -192,14 +192,10 @@ pub enum Control<'a> {
     Button(&'a str, &'a mut bool),
     /// A button that opens a menu of these.
     Menu(&'a [String], &'a mut usize),
-    /// A value that is only shown.
-    Fact(&'a str),
-    /// Anything else, drawn in a place of this size.
-    Other(Vec2, Box<dyn FnOnce(&mut Ui, Rect) + 'a>),
 }
 
-/// How wide a menu's button is, and what stands in line with one.
-pub const FIELD: f32 = 200.0;
+/// How wide a menu's button is.
+const FIELD: f32 = 200.0;
 
 pub struct Row<'a> {
     pub title: &'a str,
@@ -246,12 +242,6 @@ impl Page {
 
     /// A card of rows: a title, a note under it, and a control on the right.
     pub fn rows(&mut self, ui: &mut Ui, rows: Vec<Row>) {
-        self.rows_under(ui, 0.0, rows);
-    }
-
-    /// The same with `head` of room above the rows, for something drawn there (its place is
-    /// returned).
-    pub fn rows_under(&mut self, ui: &mut Ui, head: f32, rows: Vec<Row>) -> Rect {
         const SIDE: f32 = 18.0;
         let t = self.t;
         let measured: Vec<_> = rows
@@ -262,19 +252,17 @@ impl Page {
                     Control::Switch(_, extra) => widgets::TOGGLE.x + extra.as_ref().map_or(0.0, |(l, _)| preview(l).width(ui) + 10.0),
                     Control::Button(l, _) => Pill::new(l).height(32.0).width(ui),
                     Control::Menu(..) => FIELD,
-                    Control::Fact(s) => widgets::text_width(ui, s, sans(13.0, 560)),
-                    Control::Other(size, _) => size.x,
                 };
                 let note = (!r.note.is_empty()).then(|| galley_lh(ui, r.note, sans(12.5, 440), t.text2, (self.w - 2.0 * SIDE - control - 28.0).max(120.0), 18.0, 6));
                 let h = 14.0 + 20.0 + note.as_ref().map_or(0.0, |g| 3.0 + g.size().y) + 14.0;
                 (note, h.max(56.0))
             })
             .collect();
-        let r = self.card(ui, head + measured.iter().map(|m| m.1).sum::<f32>());
+        let r = self.card(ui, measured.iter().map(|m| m.1).sum::<f32>());
         let p = ui.painter().clone();
-        let mut y = r.top() + head;
+        let mut y = r.top();
         for (i, (row, (note, h))) in rows.into_iter().zip(measured).enumerate() {
-            if i > 0 || head > 0.0 {
+            if i > 0 {
                 widgets::hline(&p, r.left() + 1.0, r.right() - 1.0, y, t.line);
             }
             let cy = y + h / 2.0;
@@ -307,14 +295,9 @@ impl Page {
                         }
                     });
                 }
-                Control::Fact(s) => {
-                    put(&p, right, Align2::RIGHT_CENTER, galley(ui, s, sans(13.0, 560), t.text));
-                }
-                Control::Other(size, draw) => draw(ui, Align2::RIGHT_CENTER.anchor_size(right, size)),
             }
             y += h;
         }
-        Rect::from_min_size(r.min, vec2(r.width(), head))
     }
 }
 

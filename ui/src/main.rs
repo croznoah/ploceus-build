@@ -8,6 +8,7 @@ mod agent;
 mod agent_browser;
 mod agent_tools;
 mod alerts;
+mod american;
 mod app;
 mod assemble;
 mod assembly;
@@ -20,6 +21,7 @@ mod browser_engine;
 #[path = "../browser/src/proto.rs"]
 mod browser_proto;
 mod browser_setup;
+mod cells;
 mod chat;
 mod chrome;
 mod code;
@@ -41,18 +43,20 @@ mod models;
 mod momentum;
 mod prefs;
 mod pages;
-mod properties;
 mod providers;
 mod real;
 mod rename;
 mod settings;
+mod slider;
 mod simulation;
 mod system_theme;
 mod theme;
 mod tutorial;
-mod tween;
 mod viewer;
 mod widgets;
+
+/// The smallest the window gets, in the screen's own points.
+pub const MIN_WINDOW: [f32; 2] = [1036.0, 660.0];
 
 fn main() {
     // Test hook: run the agent's browser tools without a window.
@@ -73,7 +77,7 @@ fn main() {
         .with_title("Ploceus")
         .with_app_id("ploceus-build")
         .with_inner_size([1560.0, 980.0])
-        .with_min_inner_size([1036.0, 660.0]);
+        .with_min_inner_size(MIN_WINDOW);
     if let Some(icon) = icon {
         viewport = viewport.with_icon(icon);
     }
