@@ -125,16 +125,6 @@ pub struct Hardware {
     pub diags: Vec<usize>,
 }
 
-/// One build of an open file, for the Simulation tab's list: what it changed.
-#[derive(Clone)]
-pub struct BuildLog {
-    pub n: u32,
-    /// What it did to the model, in a few words.
-    pub change: String,
-    /// Checks passed / checks that ran (`None`: the design has none).
-    pub checks: Option<(u32, u32)>,
-}
-
 pub struct Build {
     /// `design name "description"`.
     pub design: Option<(String, Option<String>)>,
@@ -176,12 +166,9 @@ pub struct Build {
     pub cycles: Vec<ploceus_eval::drive::Cycle>,
 }
 
-/// One load case: its digest head line (`case main: 1 load, 1 support; …`), its lines, and
-/// an arrow per load (point, direction, label).
+/// One load case: an arrow per load (point, direction, label).
 pub struct LoadCase {
     pub name: String,
-    pub head: String,
-    pub lines: Vec<String>,
     pub arrows: Vec<(Vec3, Vec3, String)>,
 }
 
@@ -336,23 +323,11 @@ pub fn build(src: &str, path: &Path) -> Build {
 
 /// The design's load cases: the digest's `loads` block split by case, with the arrows.
 fn load_cases(model: &ploceus_eval::Model) -> Vec<LoadCase> {
-    let text = ploceus_eval::loads::digest_lines(model);
-    let mut heads: Vec<(String, Vec<String>)> = vec![];
-    for l in text.lines() {
-        if let Some(h) = l.strip_prefix("  case ") {
-            heads.push((h.to_string(), vec![]));
-        } else if let (Some(t), Some(last)) = (l.strip_prefix("    "), heads.last_mut()) {
-            last.1.push(t.to_string());
-        }
-    }
     model
         .loads
         .iter()
-        .zip(heads)
-        .map(|(c, (head, lines))| LoadCase {
+        .map(|c| LoadCase {
             name: c.name.clone(),
-            head,
-            lines,
             arrows: c
                 .loads
                 .iter()
@@ -397,48 +372,6 @@ fn hardware_lines(model: &ploceus_eval::Model, src: &str, diags: &[Diag]) -> Vec
 }
 
 impl Build {
-    /// Checks passed and checks that ran (`None`: no check ran).
-    pub fn check_tally(&self) -> Option<(u32, u32)> {
-        let ran = self.checks.iter().filter(|c| c.pass.is_some()).count() as u32;
-        let passed = self.checks.iter().filter(|c| c.pass == Some(true)).count() as u32;
-        (ran > 0).then_some((passed, ran))
-    }
-}
-
-/// What a build changed against the one before it (the last good one).
-fn log_entry(n: u32, prev: Option<&Build>, b: &Build) -> BuildLog {
-    let plural = |k: usize, w: &str| format!("{k} {w}{}", if k == 1 { "" } else { "s" });
-    let (mut changed, mut resized) = (false, false);
-    if let Some(prev) = prev {
-        for p in &b.parts {
-            match prev.part(p.name) {
-                Some(q) if ((p.hi - p.lo) - (q.hi - q.lo)).abs().max_element() <= 1e-3 => {
-                    changed |= (p.volume - q.volume).abs() > 1e-6 * q.volume.abs().max(1.0) || p.faces.len() != q.faces.len() || (p.lo - q.lo).abs().max_element() > 1e-3;
-                }
-                // A new part, or one of another size.
-                _ => resized = true,
-            }
-        }
-    }
-    let removed: Vec<&str> = prev.map(|q| q.parts.iter().filter(|p| b.part(p.name).is_none()).map(|p| p.name).collect()).unwrap_or_default();
-    let change = if b.errors > 0 && prev.is_some() {
-        format!("{}: the last good build stays shown", plural(b.errors, "error"))
-    } else if b.errors > 0 {
-        format!("{}: what failed is missing", plural(b.errors, "error"))
-    } else if prev.is_none() {
-        plural(b.parts.len(), "part")
-    } else if !changed && !resized && removed.is_empty() {
-        "No change to the model".to_string()
-    } else if resized || !removed.is_empty() {
-        let mut s = "Sizes changed".to_string();
-        if !removed.is_empty() {
-            s = format!("Removed {}", removed.join(", "));
-        }
-        s
-    } else {
-        "Same sizes, details changed".to_string()
-    };
-    BuildLog { n, change, checks: b.check_tally() }
 }
 
 fn floor_char(s: &str, mut i: usize) -> usize {
@@ -672,8 +605,6 @@ pub struct Doc {
     /// The files the last build read besides this one, and when each last changed: a change
     /// to any of them builds the design again.
     deps: Vec<(PathBuf, Option<SystemTime>)>,
-    /// Every build this session, oldest first.
-    pub log: Vec<BuildLog>,
 }
 
 impl Doc {
@@ -696,7 +627,6 @@ impl Doc {
             conflict: false,
             builds_done: 0,
             deps: Vec::new(),
-            log: Vec::new(),
         })
     }
 
@@ -821,9 +751,6 @@ impl Doc {
                 self.builds_done += 1;
                 // Watch the files it read (an assembly's part files, its shared params).
                 self.deps = b.files.iter().map(|(_, p)| (p.clone(), std::fs::metadata(p).and_then(|m| m.modified()).ok())).collect();
-                let prev = get(self.kind());
-                let entry = log_entry(self.builds_done, prev.as_deref(), &b);
-                self.log.push(entry);
                 let b = Arc::new(b);
                 self.latest = Some(b.clone());
                 // Errors keep the last good model on screen (the first build shows anyway).

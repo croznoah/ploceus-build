@@ -343,7 +343,7 @@ Other hooks:
   (and the window size), and `PLOCEUS_EXIT_MS=<ms>` closes the window.
 - Extra `PLOCEUS_ACT` actions: `maximize` (the window), `blank` (a design with no file yet), `wrote:design.weave` (as if the agent wrote it one), `wait:ms` (what follows comes that much later).
 - `tab:simulation` then `check:<page>` opens a page of Checks (`strength`, `print`), `check:case:<name>` a load case, and
-  `cases`, `assume`, `details`, `untested`, `fold`, `metric`, `moved` or `add` what is on it (`check:assume`).
+  `cases`, `assume`, `details`, `untested`, `checks`, `weights`, `fold`, `metric`, `moved` or `add` what is on it (`check:assume`), `open:2` what is behind the third check.
   For a study: `warming`, `cooling`, `left`, `spot:2` (the third place), `at:0.6` (so far through), `of:1` (the second check).
   `chat:strength` puts a chat about what the design holds beside it, with its own solved numbers; `chat:again` the one
   after it was made to hold.

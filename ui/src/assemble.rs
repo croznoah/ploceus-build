@@ -557,7 +557,7 @@ fn side_card(ui: &mut Ui, t: &Theme, ws: Rect, key: &str, fold_state: &mut Folde
     widgets::hline(ui.painter(), r.left(), r.right(), y - 0.5, t.line);
     if let Some(h) = head {
         let line = Rect::from_min_size(pos2(r.left(), y), vec2(w, over));
-        if deck::back(ui, t, line, h.title, h.back, true) {
+        if deck::back(ui, t, line, h.title, h.back, false, true) {
             pressed = Some(Press::Back);
         }
         match h.of {

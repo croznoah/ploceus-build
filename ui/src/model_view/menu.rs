@@ -361,7 +361,7 @@ pub(super) fn show(ui: &mut Ui, v: &Shown, slot: &Slot, deck: &mut Deck, menu: &
                 let mut lui = within(ui, face.clip.shrink(1.0), "back", k);
                 let line = Rect::from_min_size(pos2(r.left(), head.bottom()), vec2(open_w, up));
                 let name = place.part.map_or("All parts", |p| v.rows.iter().find(|x| x.name == p).map_or(p, |x| x.label.as_str()));
-                if deck::back(&mut lui, v.t, line, name, "All parts (Esc)", live) {
+                if deck::back(&mut lui, v.t, line, name, "All parts (Esc)", false, live) {
                     page.asks.push(Ask::Go(Place::default()));
                 }
             }

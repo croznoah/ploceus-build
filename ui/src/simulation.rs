@@ -78,7 +78,8 @@ struct Sim {
     solver_open: bool,
     checks_open: Option<bool>,
     warned_open: bool,
-    build_open: bool,
+    parts_open: bool,
+    wants_open: Option<usize>,
     subs: HashSet<&'static str>,
     // What the view leaves out.
     hide_load: bool,
@@ -415,6 +416,9 @@ impl SimulationState {
             "assume" => sim.assume_open = !sim.assume_open,
             "details" => sim.solver_open = !sim.solver_open,
             "untested" => sim.untested = Some(true),
+            "checks" => sim.checks_open = Some(true),
+            "weights" => sim.parts_open = true,
+            _ if arg.starts_with("open:") => sim.wants_open = arg[5..].parse().ok(),
             "metric" => sim.metric_open = !sim.metric_open,
             "moved" => sim.metric = field::Metric::Displacement,
             "add" => sim.loading.open = true,
@@ -643,6 +647,7 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
                 .map(move |p| (index, p.name))
         })
         .collect();
+    let open = sim.wants_open.take();
     if sim.build != Some(doc.builds_done) {
         sim.build = Some(doc.builds_done);
         sim.archive = runs::Archive::open(&doc.path, &b.revision);
@@ -663,6 +668,7 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
             sim.choice = first_shown(&b, &choices);
         }
     }
+    sim.selected = open.or(sim.selected);
     if let Some(name) = sim.wanted.take()
         && let Some(k) = choices.iter().position(|(i, _)| cases[*i].name == name)
     {
@@ -806,7 +812,7 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     let mut cui = widgets::child(ui, rect, "checks-over");
     cui.multiply_opacity(1. - stage.away);
     if stage.away < 1. {
-        panel::show(&mut cui, &place, &mut app.editor.model.deck, sim, &t, &frame, &doc.log, &mut actions);
+        panel::show(&mut cui, &place, &mut app.editor.model.deck, sim, &t, &frame, &mut actions);
     }
     let Actions { ask, code, write, fine, edit, printer, export, run, again } = actions;
     if let Some(run) = run {

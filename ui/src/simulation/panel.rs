@@ -51,7 +51,7 @@ impl Page {
 
 /// The card.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn show(ui: &mut Ui, at: &Place, deck: &mut Deck, sim: &mut Sim, t: &Theme, frame: &Frame<'_>, log: &[crate::real::BuildLog], actions: &mut Actions) {
+pub(super) fn show(ui: &mut Ui, at: &Place, deck: &mut Deck, sim: &mut Sim, t: &Theme, frame: &Frame<'_>, actions: &mut Actions) {
     // (Its tab picked again: back to the list.)
     let first = deck.mode == Mode::Checks && std::mem::take(&mut deck.first);
     let (card, open) = (at.card, at.slot.open);
@@ -96,7 +96,7 @@ pub(super) fn show(ui: &mut Ui, at: &Place, deck: &mut Deck, sim: &mut Sim, t: &
             let mut c = widgets::child(ui, line, "back");
             c.set_clip_rect(face.clip.intersect(ui.clip_rect()));
             c.multiply_opacity(op * open);
-            home |= deck::back(&mut c, t, line, g.name(), "All checks", !gone);
+            home |= deck::back(&mut c, t, line, g.name(), "All checks", true, !gone);
         }
         let (body, seen) = (body.with_min_y((top + page.over()).min(body.bottom())), seen.with_min_y((top + page.over()).min(seen.bottom())));
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(body.translate(vec2(dx, 0.))).id_salt("body"));
@@ -114,8 +114,8 @@ pub(super) fn show(ui: &mut Ui, at: &Place, deck: &mut Deck, sim: &mut Sim, t: &
                     // (Of nothing there is nothing to say.)
                     Page::List if sim.nothing => ui.add_space(4.),
                     Page::List => list(ui, t, sim, frame, actions),
-                    Page::Group(Group::Strength) => strength::show(ui, t, sim, frame, log, actions),
-                    Page::Group(g) => other(ui, t, sim, frame, g, log, actions),
+                    Page::Group(Group::Strength) => strength::show(ui, t, sim, frame, actions),
+                    Page::Group(g) => other(ui, t, sim, frame, g, actions),
                 }
             });
         });
@@ -155,10 +155,9 @@ pub(super) fn show(ui: &mut Ui, at: &Place, deck: &mut Deck, sim: &mut Sim, t: &
 /// The buttons at the card's foot.
 fn buttons(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, page: Page, foot: Rect, actions: &mut Actions) {
     let row = Rect::from_center_size(foot.center(), vec2(foot.width() - 2. * (PAD - 1.), 36.));
-    let export = |word: &'static str| widgets::Pill::new(word).icon(icons::DOWNLOAD).height(36.);
     match page {
         Page::List => {
-            if export("Export report").primary().show_in(ui, row).clicked() {
+            if widgets::Pill::new("Export report").icon(icons::DOWNLOAD).height(36.).show_in(ui, row).clicked() {
                 actions.export = true;
             }
         }
@@ -178,12 +177,13 @@ fn buttons(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, page: Page,
         }
         Page::Group(g) => {
             let (word, ask) = asks(sim, frame, g);
-            let half = (row.width() - 9.) / 2.;
-            if export("Export").show_in(ui, row.with_max_x(row.left() + half)).on_hover_text("A report of every check").clicked() {
-                actions.export = true;
+            // (It stands out where there is something to put right.)
+            let wrong = frame.summary.get(g).is_some_and(|a| a.status.trouble()) || g == Group::Strength && frame.cases.get(sim.choice).is_some_and(|c| c.status.trouble());
+            let mut pill = widgets::Pill::new(if wrong { "Ask agent to fix it" } else { "Ask agent" }).icon(icons::MESSAGE_SQUARE).height(36.);
+            if wrong {
+                pill = pill.primary();
             }
-            let ask_for = widgets::Pill::new("Ask agent").icon(icons::MESSAGE_SQUARE).primary().height(36.);
-            if ask_for.show_in(ui, row.with_min_x(row.right() - half)).on_hover_text(word).clicked() {
+            if pill.show_in(ui, row).on_hover_text(word).clicked() {
                 actions.ask = Some(ask);
             }
         }
@@ -327,15 +327,7 @@ fn list(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, actions: &mut 
     if !rest.is_empty() {
         let alone = trouble.is_empty() && fine.is_empty();
         let shown = sim.untested.unwrap_or(alone);
-        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 40.), Sense::click());
-        let lit = widgets::hover_css(ui, &resp);
-        let ink = lerp_color(t.text2, t.text, lit);
-        let g = widgets::galley(ui, "Not tested", sans(12.5, 500), ink);
-        let w = g.size().x;
-        widgets::put(ui.painter(), r.left_center(), Align2::LEFT_CENTER, g);
-        ui.painter().text(r.left_center() + vec2(w + 7., 0.), Align2::LEFT_CENTER, rest.len(), sans(12.5, 500), t.muted);
-        chevron(ui, t, r.right_center() - vec2(7., 0.), shown, lit, "untested");
-        if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+        if section(ui, t, "Not tested", Some((&rest.len().to_string(), t.text2)), shown) {
             sim.untested = Some(!shown);
         }
         reveal(ui, "untested", shown, |ui| {
@@ -354,7 +346,10 @@ fn list(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, actions: &mut 
 
 fn row(ui: &mut Ui, t: &Theme, a: &Answer, rule: bool) -> bool {
     let (fg, bg) = tone(t, a.status);
-    let word = widgets::galley(ui, a.status.word(), sans(11.5, 560), fg);
+    // (What needs attention says why; what holds has a tick, and a measurement is only that.)
+    let word = a.status.trouble().then(|| widgets::galley(ui, a.status.word(), sans(11.5, 560), fg));
+    let ticked = a.status == Status::Pass;
+    let taken = word.as_ref().map_or(if ticked { 24. } else { 0. }, |g| g.size().x + 18.);
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 62.), Sense::click());
     let lit = widgets::hover_css(ui, &resp);
     let press = widgets::anim(ui, resp.id.with("press"), resp.is_pointer_button_down_on(), 0.16);
@@ -363,16 +358,20 @@ fn row(ui: &mut Ui, t: &Theme, a: &Answer, rule: bool) -> bool {
         widgets::hline(ui.painter(), x, r.right(), r.top(), alpha(t.line, 1. - lit));
     }
     ui.painter().rect_filled(r.expand2(vec2(9., -2.)), 13., alpha(t.bg2, 0.6 * lit));
-    let w = r.right() - 32. - word.size().x - 8. - x - 10.;
+    let w = r.right() - 32. - taken - x;
     let cut = widgets::text_width(ui, &a.short, sans(12.5, 400)) > w;
     widgets::scaled(ui, r.center(), 1. - 0.012 * press, |ui| {
         let p = ui.painter();
         let tile = Rect::from_min_size(pos2(r.left(), r.center().y - 15.5), vec2(31., 31.));
         p.rect_filled(tile, 10., lerp_color(t.bg2, t.bg3, lit));
         icons::paint(p, a.group.icon(), tile.center(), 15., lerp_color(t.text2, t.text, 0.4 + 0.6 * lit));
-        let pill = Rect::from_center_size(pos2(r.right() - 25. - word.size().x / 2. - 7., r.center().y), vec2(word.size().x + 16., 21.));
-        p.rect_filled(pill, 10.5, bg);
-        widgets::put(p, pill.center(), Align2::CENTER_CENTER, word.clone());
+        if let Some(word) = &word {
+            let pill = Rect::from_center_size(pos2(r.right() - 25. - word.size().x / 2. - 7., r.center().y), vec2(word.size().x + 16., 21.));
+            p.rect_filled(pill, 10.5, bg);
+            widgets::put(p, pill.center(), Align2::CENTER_CENTER, word.clone());
+        } else if ticked {
+            icons::paint(p, icons::CHECK, pos2(r.right() - 32., r.center().y), 15., fg);
+        }
         icons::paint(p, icons::CHEVRON_RIGHT, pos2(r.right() - 6. + 2. * lit, r.center().y), 13., lerp_color(t.muted, t.text, lit));
         widgets::put(p, pos2(x, r.center().y - 9.5), Align2::LEFT_CENTER, widgets::galley_elide(ui, a.group.name(), sans(13., 600), t.text, w));
         widgets::put(p, pos2(x, r.center().y + 9.5), Align2::LEFT_CENTER, widgets::galley_elide(ui, &a.short, sans(12.5, 400), t.text2, w));
@@ -394,7 +393,7 @@ fn row(ui: &mut Ui, t: &Theme, a: &Answer, rule: bool) -> bool {
 
 // ---------------------------------------------------------------- the other pages
 
-fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, log: &[crate::real::BuildLog], actions: &mut Actions) {
+fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, actions: &mut Actions) {
     let b = frame.build;
     let Some(a) = frame.summary.get(g) else {
         if sim.page == Page::Group(g) {
@@ -402,7 +401,7 @@ fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, log
         }
         return;
     };
-    ui.add_space(16.);
+    ui.add_space(1.);
     // What the page's own run found, in words. (Going out, it shows what it did.)
     let told = sim.study.result.as_ref().filter(|_| sim.page == Page::Group(g)).and_then(|f| f.told.clone());
     let working = g.studied() && sim.page == Page::Group(g) && sim.source.is_some() && told.is_none() && sim.study.error.is_none();
@@ -428,17 +427,13 @@ fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, log
         None if working && a.checks.is_empty() => ("Working it out…", Status::NotTested),
         _ => (a.title.as_str(), a.status),
     };
-    let (fg, _) = tone(t, status);
-    let title = widgets::galley_lh(ui, said, sans(15., 650), t.text, ui.available_width() - 25., 20., 3);
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), title.size().y), Sense::hover());
-    resp.on_hover_text(g.about());
-    if working && a.checks.is_empty() || late == Some(true) {
-        widgets::spinner(ui, r.min + vec2(8., 10.), 14., t.text2);
-    } else {
-        icons::paint(ui.painter(), mark(status), r.min + vec2(8., 10.), 16., fg);
+    // (Where nothing is tested yet the page says what would be.)
+    let bare = a.checks.is_empty() && told.is_none() && !working && late.is_none() && a.status == Status::NotTested;
+    let busy = working && a.checks.is_empty() || late == Some(true);
+    let resp = headline(ui, t, (!busy).then_some(status), said, bare.then(|| g.about()));
+    if !bare {
+        resp.on_hover_text(g.about());
     }
-    widgets::put(ui.painter(), r.min + vec2(25., 0.), Align2::LEFT_TOP, title);
-    ui.add_space(14.);
     if late.is_some() {
         if a.checks.is_empty() {
             offered(ui, t, sim, b, a);
@@ -472,10 +467,11 @@ fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, log
         stats(ui, t, &figures);
         ui.add_space(16.);
     }
+    if late.is_none() && g != Group::Making {
+        warnings(ui, t, sim, b, a, said);
+    }
     let spots = std::mem::take(&mut sim.spots);
     if g == Group::Printability && !spots.is_empty() {
-        rule(ui, t);
-        ui.add_space(9.);
         places(ui, t, sim, "Needs support", "Area", &spots);
         ui.add_space(8.);
     }
@@ -485,8 +481,6 @@ fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, log
     match (sim.source.clone(), g) {
         (Some(Source::Wear(l)), Group::Fatigue) if !spots.is_empty() => {
             let times = answers::figures(l.cycles);
-            rule(ui, t);
-            ui.add_space(9.);
             places(ui, t, sim, "Wears out first", "Limit used", &spots);
             ui.add_space(4.);
             let top = sim.study.result.as_ref().and_then(|f| f.places_of(field::Metric::Wear).first()).map_or(0., |p| p.value as f64);
@@ -499,8 +493,6 @@ fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, log
         }
         (Some(Source::Study(asked)), _) if g.studied() => study(ui, t, sim, frame, &asked, told.as_deref(), &spots, a, actions),
         (Some(Source::Heat(_, Some(_))), Group::Heat) if !spots.is_empty() => {
-            rule(ui, t);
-            ui.add_space(9.);
             if let Some(f) = &told {
                 places(ui, t, sim, f.list.0, f.list.1, &spots);
             }
@@ -513,8 +505,6 @@ fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, log
         (Some(Source::Heat(case, None)), Group::Heat) if !spots.is_empty() => {
             let maps = b.analysis.as_ref().map(|m| m.heat.as_slice()).unwrap_or_default();
             let room = maps.iter().find(|m| m.case == case).map(|m| m.ambient);
-            rule(ui, t);
-            ui.add_space(9.);
             places(ui, t, sim, "Hottest places", "Temperature", &spots);
             ui.add_space(4.);
             if let Some(room) = room {
@@ -529,54 +519,106 @@ fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, log
         _ => {}
     }
     sim.spots = spots;
-    if !a.checks.is_empty() {
-        rule(ui, t);
-        ui.add_space(9.);
-        caption(ui, t, "Checks in the design", None);
-        checks(ui, t, frame, sim, a, actions);
-        ui.add_space(8.);
+    if g == Group::Looks {
+        looks(ui, t, b, a);
     }
-    let mut lines: Vec<(String, String)> = Vec::new();
-    if g == Group::Printability {
-        let big = b.diags.iter().any(|d| matches!(d.code.as_str(), "W0620" | "W0630"));
-        lines.push(("Print bed".into(), if big { "Too big" } else { "Fits" }.into()));
-        for p in &b.prints {
-            let need = if p.analysis.support > 0.5 { format!("{} mm² of support", answers::figures(p.analysis.support)) } else { "No support".into() };
-            lines.push((if b.prints.len() > 1 { runs::pretty(&p.part) } else { "Lies".into() }, if b.prints.len() > 1 { need } else { runs::pretty(answers::lies(p)) }));
-        }
-    }
-    if matches!(g, Group::Size | Group::Printability) {
-        for p in &b.prints {
-            if let Some(e) = &p.estimate {
-                if b.prints.len() > 1 {
-                    lines.push((format!("{} printed", runs::pretty(&p.part)), format!("{} g · {} m", answers::figures(e.printed), answers::figures(e.length))));
-                } else {
-                    lines.push(("Printed weight".into(), format!("{} g", answers::figures(e.printed))));
-                    lines.push(("Filament".into(), format!("{} m", answers::figures(e.length))));
-                }
-            }
-        }
-    }
-    if !lines.is_empty() {
-        cards(ui, t, &lines);
+    if g == Group::Printability
+        && let [p] = b.prints.as_slice()
+        && !matches!(p.how, ploceus_eval::printing::How::Modelled)
+    {
+        cards(ui, t, &[("Printed".into(), runs::pretty(answers::lies(p)))]);
         ui.add_space(14.);
     }
-    if g == Group::Stability {
-        rule(ui, t);
-        ui.add_space(14.);
+    if g == Group::Size {
+        weights(ui, t, sim, b, &figures);
+    }
+    if g == Group::Stability && a.checks.is_empty() {
         forms::push_test(ui, t, sim, b, actions);
+        ui.add_space(16.);
+    }
+    design_checks(ui, t, sim, frame, a, a.open || fails(b, a) || a.checks.len() > 1 && g.studied(), actions);
+}
+
+/// More than one of its checks fails, and the headline has only the first.
+pub(super) fn fails(b: &Build, a: &Answer) -> bool {
+    a.checks.iter().filter(|&&i| b.checks[i].pass == Some(false)).count() > 1
+}
+
+/// The page's answer: the one thing on it in large type, with its mark (none: it is being worked
+/// out), and a line under it.
+pub(super) fn headline(ui: &mut Ui, t: &Theme, status: Option<Status>, said: &str, under: Option<&str>) -> egui::Response {
+    // (A measurement is neither good nor bad.)
+    let left = if status == Some(Status::Measured) { 0. } else { 29. };
+    let w = ui.available_width() - left;
+    let title = widgets::galley_lh(ui, said, sans(19., 650), t.text, w, 24., 3);
+    let under = under.map(|s| widgets::galley_lh(ui, s, sans(13., 450), t.text2, w, 18., 4));
+    let high = title.size().y;
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), high + under.as_ref().map_or(0., |g| g.size().y + 5.)), Sense::hover());
+    let at = r.min + vec2(10., 12.);
+    match status {
+        Some(Status::Measured) => {}
+        Some(s) => icons::paint(ui.painter(), mark(s), at, 20., tone(t, s).0),
+        None => widgets::spinner(ui, at, 16., t.text2),
+    }
+    widgets::put(ui.painter(), r.min + vec2(left, 0.), Align2::LEFT_TOP, title);
+    if let Some(g) = under {
+        widgets::put(ui.painter(), r.min + vec2(left, high + 5.), Align2::LEFT_TOP, g);
+    }
+    ui.add_space(18.);
+    resp
+}
+
+/// How it should look, from each side, for eyes to hold it against.
+fn looks(ui: &mut Ui, t: &Theme, b: &Build, a: &Answer) {
+    for (from, what) in a.checks.iter().flat_map(|&i| answers::views(&b.checks[i])) {
+        if !from.is_empty() {
+            ui.label(RichText::new(from).font(sans(12.5, 500)).color(t.text2));
+            ui.add_space(3.);
+        }
+        ui.add(egui::Label::new(RichText::new(what).font(sans(13., 450)).color(t.text)).wrap());
         ui.add_space(14.);
     }
-    if g != Group::Making {
-        warnings(ui, t, sim, b, a);
+}
+
+/// What it weighs in all, where the figures over it do not say, and each part's share behind a line.
+fn weights(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, figures: &[Stat]) {
+    let h = answers::heft(b);
+    if h.grams <= 0. {
+        return;
     }
-    if section(ui, t, icons::BOOK_OPEN, "Build details", None, sim.build_open) {
-        sim.build_open = !sim.build_open;
+    let grams = |g: f64| format!("{} g", answers::figures(g));
+    let mut more = vec![];
+    let mut add = |name: &str, value: String| {
+        if !figures.iter().any(|s| s.label == name) {
+            more.push((name.to_string(), value));
+        }
+    };
+    if h.printed {
+        add("Weight, printed", grams(h.grams));
     }
-    let open = sim.build_open;
-    reveal(ui, "build-details", open, |ui| {
-        build_notes(ui, t, frame, log);
-        ui.add_space(12.);
+    if !h.printed || (h.solid / h.grams - 1.).abs() > 0.02 {
+        add("Weight, solid", grams(h.solid));
+    }
+    if h.metres > 0. {
+        add("Filament", format!("{} m", answers::figures(h.metres)));
+    }
+    if !more.is_empty() {
+        cards(ui, t, &more);
+        ui.add_space(14.);
+    }
+    let each = answers::weights(b);
+    if each.len() < 2 {
+        return;
+    }
+    if section(ui, t, "Weight by part", None, sim.parts_open) {
+        sim.parts_open = !sim.parts_open;
+    }
+    reveal(ui, "weights", sim.parts_open, |ui| {
+        for (name, n, g) in &each {
+            let (name, value) = if *n > 1 { (format!("{name} ×{n}"), format!("{} each", grams(*g))) } else { (name.clone(), grams(*g)) };
+            fact(ui, t, None, &name, &value);
+        }
+        ui.add_space(10.);
     });
 }
 
@@ -589,7 +631,12 @@ pub(crate) fn spoken(s: &str) -> String {
         let c: Vec<char> = x.chars().collect();
         // (The point of a number stays: "`fillet 1.5 mm`".)
         let point = |k: usize| k > 0 && c[k - 1].is_ascii_digit() && c.get(k + 1).is_some_and(char::is_ascii_digit);
-        c.iter().enumerate().filter(|(_, c)| **c != ')').map(|(k, c)| if *c == '.' && !point(k) || matches!(c, '_' | '(') { ' ' } else { *c }).collect()
+        let said: String = c.iter().enumerate().filter(|(_, c)| **c != ')').map(|(k, c)| if *c == '.' && !point(k) || matches!(c, '_' | '(') { ' ' } else { *c }).collect();
+        // (The bore of a feature called bore is the bore.)
+        match said.split_once(' ') {
+            Some((a, b)) if a == b => a.into(),
+            _ => said,
+        }
     };
     runs::pretty(&s.split('`').enumerate().map(words).collect::<String>())
 }
@@ -598,22 +645,32 @@ pub(crate) fn spoken(s: &str) -> String {
 /// about the one picked, and what is fine as it is.
 fn making(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, spots: &[Spot]) {
     let title = |m: &ploceus_eval::making::Making| crate::model_view::menu::made_title(m.made).to_string();
-    let lines: Vec<(String, String)> = match b.makings.as_slice() {
-        [m] => vec![("Made".into(), title(m)), ("Of".into(), m.material.into())],
-        many => many.iter().map(|m| (runs::pretty(&m.part), title(m))).collect(),
-    };
-    cards(ui, t, &lines);
-    ui.add_space(14.);
     if !spots.is_empty() {
-        rule(ui, t);
-        ui.add_space(9.);
-        places(ui, t, sim, "To change", if b.makings.len() > 1 { "Part" } else { "" }, spots);
+        let found = answers::unmade(b);
+        if b.makings.len() > 1 {
+            // Each problem over the parts that have it.
+            let mut from = 0;
+            while from < spots.len() {
+                let kind = &spots[from].name;
+                let n = spots[from..].iter().take_while(|s| s.name == *kind).count();
+                let parts: Vec<Spot> = (from..from + n).map(|i| Spot { name: found.get(i).map_or(String::new(), |u| u.part()), value: String::new(), ..spots[i].clone() }).collect();
+                places_from(ui, t, sim, kind, "", &parts, from);
+                ui.add_space(8.);
+                from += n;
+            }
+        } else {
+            places(ui, t, sim, "To change", "", spots);
+        }
+        let more = b.makings.iter().map(|m| m.found.len()).sum::<usize>().saturating_sub(found.iter().map(|u| u.times).sum());
+        if more > 0 {
+            note(ui, t, &format!("And {more} more"));
+        }
         ui.add_space(6.);
-        if let Some((_, f)) = answers::unmade(b).get(sim.spot) {
+        if let Some(f) = found.get(sim.spot).map(|u| u.finding) {
             let r = ui.available_rect_before_wrap();
             let w = r.width() - 24.;
             let says = widgets::galley_lh(ui, &spoken(&f.says), sans(12.5, 500), t.text, w, 17., 5);
-            let fix = widgets::galley_lh(ui, &spoken(&f.fix), sans(12.5, 400), t.text2, w, 17., 5);
+            let fix = widgets::galley_lh(ui, &spoken(f.fix.split(": `draft").next().unwrap_or_default()), sans(12.5, 400), t.text2, w, 17., 5);
             let (r, _) = ui.allocate_exact_size(vec2(r.width(), says.size().y + fix.size().y + 28.), Sense::hover());
             tile(ui.painter(), t, r, 12., 0.);
             let y = says.size().y;
@@ -623,7 +680,7 @@ fn making(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, spots: &[Spot]) {
         ui.add_space(14.);
     }
     // The part laid flat: the one the picked spot is on, or each in turn.
-    let picked = answers::unmade(b).get(sim.spot).map(|x| x.0.part.clone());
+    let picked = answers::unmade(b).get(sim.spot).map(|u| u.making.part.clone());
     let flat: Vec<_> = b.makings.iter().filter_map(|m| Some((m, m.flat.as_ref()?.as_ref().ok()?))).collect();
     let at = flat.iter().position(|(m, _)| Some(&m.part) == picked.as_ref()).unwrap_or(0);
     let shown = if flat.len() > 3 { at..at + 1 } else { 0..flat.len() };
@@ -631,6 +688,22 @@ fn making(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, spots: &[Spot]) {
         pattern(ui, t, if flat.len() > 1 { Some(&m.part) } else { None }, f);
         ui.add_space(14.);
     }
+    // How many are made each way.
+    let lines: Vec<(String, String)> = match b.makings.as_slice() {
+        [m] => vec![("Made".into(), title(m)), ("Of".into(), m.material.into())],
+        many => {
+            let mut ways: Vec<(String, usize)> = vec![];
+            for m in many {
+                match ways.iter_mut().find(|w| w.0 == title(m)) {
+                    Some(w) => w.1 += 1,
+                    None => ways.push((title(m), 1)),
+                }
+            }
+            ways.into_iter().map(|(w, n)| (w, format!("{n} part{}", if n == 1 { "" } else { "s" }))).collect()
+        }
+    };
+    cards(ui, t, &lines);
+    ui.add_space(14.);
 }
 
 /// A part laid flat: its outline and holes, a dashed line where it is bent, and its size.
@@ -746,8 +819,6 @@ fn study(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, asked: &super
     };
     let (first, second) = spots.split_at(f.more.map_or(spots.len(), |m| m.2.min(spots.len())));
     if !first.is_empty() {
-        rule(ui, t);
-        ui.add_space(9.);
         places(ui, t, sim, f.list.0, f.list.1, first);
         ui.add_space(6.);
     }
@@ -784,7 +855,7 @@ fn study(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, asked: &super
         ui.add_space(12.);
     }
     for n in &f.notes {
-        brief(ui, t, n, None);
+        brief(ui, t, n);
         ui.add_space(8.);
     }
 }
@@ -845,112 +916,206 @@ fn figures_of(b: &Build, reads: &[Read], a: &Answer, part: Option<&str>) -> Vec<
             if part.is_some_and(|p| reads[i].part != Some(p)) {
                 return None;
             }
-            let m = answers::measured(c, &reads[i])?;
+            let mut m = answers::measured(c, &reads[i])?;
+            // (Two that measure the same say what of.)
+            let kin = |&&j: &&usize| answers::measured(&b.checks[j], &reads[j]).is_some_and(|x| x.name == m.name);
+            if part.is_none() && a.checks.iter().filter(kin).count() > 1 && reads[i].part.is_some() {
+                m.name = format!("{} · {}", m.name, answers::subject(c, &reads[i]).to_lowercase());
+            }
             Some((c.pass == Some(false), Stat { label: m.name, value: m.value, unit: m.unit, sub: m.limit, bad: c.pass == Some(false) }))
         })
         .collect();
     of.sort_by_key(|(bad, _)| !bad);
     of.truncate(2);
     if of.is_empty() && a.group == Group::Size {
-        let made: Vec<_> = b.parts.iter().filter(|p| !p.reference).collect();
-        let grams = b.grams();
-        let mut add = |label: &str, value: f64, unit: &str| of.push((false, Stat { label: label.into(), value: value as f32, unit: unit.into(), sub: "No limit set".into(), bad: false }));
-        if grams > 0. {
-            add("Weight, solid", grams, "g");
+        let h = answers::heft(b);
+        let mut add = |label: &str, value: f64, unit: &str| of.push((false, Stat { label: label.into(), value: value as f32, unit: unit.into(), sub: String::new(), bad: false }));
+        if h.grams > 0. {
+            add(if h.printed { "Weight, printed" } else { "Weight, solid" }, h.grams, "g");
         }
-        if let [p] = made.as_slice() {
-            add("Height", (p.hi.z - p.lo.z) as f64, "mm");
+        if h.metres > 0. {
+            add("Filament", h.metres, "m");
         }
     }
     of.into_iter().map(|(_, s)| s).collect()
 }
 
-/// The design's own checks on this page: a sentence each, opening to what the build said.
-pub(super) fn checks(ui: &mut Ui, t: &Theme, frame: &Frame<'_>, sim: &mut Sim, a: &Answer, actions: &mut Actions) {
-    let b = frame.build;
-    for &i in &a.checks {
-        let c = &b.checks[i];
-        let mut text = answers::sentence(c, &frame.reads[i]);
-        if let Some((_, tail)) = c.text.split_once("case:") {
-            text.push_str(&format!(" · {}", runs::pretty(tail.split([',', ')']).next().unwrap_or_default().trim())));
-        } else if b.parts.iter().filter(|p| !p.reference).count() > 1
-            && let Some(part) = frame.reads[i].part
-        {
-            text.push_str(&format!(" · {}", runs::pretty(part)));
-        }
-        let status = match c.pass {
-            Some(true) => Status::Pass,
-            Some(false) => Status::Fail,
-            None if c.look || c.detail.trim().is_empty() => Status::NotTested,
-            None => Status::Error,
-        };
-        let selected = sim.selected == Some(i);
-        if check_row(ui, t, &text, status, selected, i) {
-            sim.selected = (!selected).then_some(i);
-            // (Its own run is what the page shows from here on.)
-            if !selected && (a.group.studied() || a.group == Group::Heat) {
-                sim.subject = Some(i);
-                sim.course = None;
-            }
-        }
-        reveal(ui, ("check", i), selected, |ui| {
-            ui.add_space(2.);
-            box_frame(ui, t.bg2, |ui| {
-                ui.spacing_mut().item_spacing.y = 5.;
-                // (All the build said is a hover away; the agent reads it too.)
-                ui.add(egui::Label::new(RichText::new(&c.text).font(mono(11.5, 600)).color(t.text)).wrap()).on_hover_text(&c.detail);
-                if let Some(f) = c.detail.split_once("fix: ").map(|x| x.1) {
-                    note(ui, t, &first(f));
-                } else if c.pass.is_none() {
-                    note(ui, t, &first(&c.detail)).on_hover_text(&c.detail);
-                }
-                if is_structural(&c.text) && !frame.building {
-                    let (word, to) = if c.text.contains("fine: true") { ("Let the build choose the solve", without_fine(&c.text)) } else { ("Always use the finer solve here", with_fine(&c.text)) };
-                    if let Some(to) = to
-                        && link(ui, t, word)
-                    {
-                        actions.fine = Some((c.text.clone(), to));
-                    }
-                }
-            });
-            ui.add_space(6.);
-        });
+/// "All 5 passed", "1 of 3 failed", and its colour.
+fn tally(b: &Build, checks: &[usize], t: &Theme) -> (String, Color32) {
+    let all = checks.len();
+    let n = |f: fn(&crate::real::Check) -> bool| checks.iter().filter(|&&i| f(&b.checks[i])).count();
+    let (failed, passed) = (n(|c| c.pass == Some(false)), n(|c| c.pass == Some(true)));
+    match (failed, passed) {
+        (0, p) if p == all => (match all { 1 => "Passed".into(), 2 => "Both passed".into(), n => format!("All {n} passed") }, t.text2),
+        (0, p) => (if all == 1 { "No answer".into() } else { format!("{} without an answer", all - p) }, tone(t, Status::Warning).0),
+        (f, _) => (if all == 1 { "Failed".into() } else { format!("{f} of {all} failed") }, tone(t, Status::Fail).0),
     }
 }
 
-pub(super) fn warnings(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, a: &Answer) {
-    if a.warnings.is_empty() {
+/// The design's own checks, behind a line that says how they went. `open`: they say what is not
+/// over them, until it is clicked.
+pub(super) fn design_checks(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, a: &Answer, open: bool, actions: &mut Actions) {
+    let b = frame.build;
+    // (A look has no answer of its own: its page is what it says.)
+    let checks: Vec<usize> = a.checks.iter().copied().filter(|&i| !b.checks[i].look).collect();
+    if checks.is_empty() {
         return;
     }
-    let title = if a.warnings.len() == 1 { "Warning from the build".into() } else { format!("{} warnings from the build", a.warnings.len()) };
-    if section(ui, t, icons::TRIANGLE_ALERT, &title, None, sim.warned_open) {
-        sim.warned_open = !sim.warned_open;
+    let open = sim.checks_open.unwrap_or(open) || a.group == Group::Stability && sim.form.open;
+    let (said, ink) = tally(b, &checks, t);
+    if section(ui, t, if checks.len() == 1 { "Check in the design" } else { "Checks in the design" }, Some((&said, ink)), open) {
+        sim.checks_open = Some(!open);
     }
-    reveal(ui, "warnings", sim.warned_open, |ui| {
-        ui.spacing_mut().item_spacing.y = 5.;
-        for &i in &a.warnings {
-            brief(ui, t, &b.diags[i].message, b.diags[i].fix.as_deref());
+    let apart = a.group.studied() || a.group == Group::Heat;
+    reveal(ui, "design-checks", open, |ui| {
+        for line in answers::told(b, frame.reads, &checks, apart) {
+            self::line(ui, t, frame, sim, a, &line, checks.len() == 1, actions);
         }
-        ui.add_space(8.);
+        if a.group == Group::Stability {
+            ui.add_space(6.);
+            forms::push_test(ui, t, sim, b, actions);
+        }
+        ui.add_space(10.);
     });
 }
 
-/// What the build assumed, and how the last few went.
-pub(super) fn build_notes(ui: &mut Ui, t: &Theme, frame: &Frame<'_>, log: &[crate::real::BuildLog]) {
+/// What one check says, or several that ask the same, opening to what is behind it. (`lone`: there
+/// is no other to open instead.)
+#[allow(clippy::too_many_arguments)]
+fn line(ui: &mut Ui, t: &Theme, frame: &Frame<'_>, sim: &mut Sim, a: &Answer, line: &answers::Line, lone: bool, actions: &mut Actions) {
     let b = frame.build;
-    ui.spacing_mut().item_spacing.y = 5.;
-    cards(ui, t, &[("Built in".into(), format!("{:.0} ms", b.total_ms)), ("Checks passed".into(), format!("{} of {}", b.checks.iter().filter(|c| c.pass == Some(true)).count(), b.checks.len()))]);
-    if log.len() > 1 {
-        for l in log.iter().rev().take(6) {
-            fact(ui, t, None, &format!("#{}  {}", l.n, l.change), &l.checks.map(|(p, n)| format!("{p} of {n}")).unwrap_or_default());
+    let i = line.checks[0];
+    let (c, r) = (&b.checks[i], &frame.reads[i]);
+    let mut text = line.text.clone();
+    if line.checks.len() > 1 || c.text.starts_with("meshes(") {
+    } else if let Some((_, tail)) = c.text.split_once("case:") {
+        text.push_str(&format!(" · {}", runs::pretty(tail.split([',', ')']).next().unwrap_or_default().trim())));
+    } else if b.parts.iter().filter(|p| !p.reference).count() > 1 && r.part.is_some() {
+        text.push_str(&format!(" · {}", answers::subject(c, r)));
+    }
+    let status = match c.pass {
+        Some(true) => Status::Pass,
+        Some(false) => Status::Fail,
+        None if c.detail.trim().is_empty() => Status::NotTested,
+        None => Status::Error,
+    };
+    let selected = lone || sim.selected == Some(i);
+    if lone {
+        note(ui, t, &text);
+        ui.add_space(6.);
+    } else if check_row(ui, t, &text, status, selected, i) {
+        sim.selected = (!selected).then_some(i);
+        // (Its own run is what the page shows from here on.)
+        if !selected && (a.group.studied() || a.group == Group::Heat) {
+            sim.subject = Some(i);
+            sim.course = None;
         }
     }
-    for c in &b.loads {
-        brief(ui, t, &c.head, Some(&c.lines.join("\n")).filter(|l| !l.is_empty()).map(|l| l.as_str()));
+    reveal(ui, ("check", i), selected, |ui| {
+        ui.add_space(2.);
+        box_frame(ui, t.bg2, |ui| {
+            ui.spacing_mut().item_spacing.y = 5.;
+            if line.checks.len() > 1 {
+                for &i in &line.checks {
+                    let c = &b.checks[i];
+                    ui.add(egui::Label::new(RichText::new(answers::subject(c, &frame.reads[i])).font(sans(12.5, 500)).color(t.text)).wrap()).on_hover_text(&c.detail);
+                }
+                return;
+            }
+            // (All the build said is a hover away; the agent reads it too.)
+            ui.add(egui::Label::new(RichText::new(&c.text).font(mono(11.5, 600)).color(t.text)).wrap()).on_hover_text(&c.detail);
+            if let Some(f) = c.detail.split_once("fix: ").map(|x| x.1) {
+                note(ui, t, &first(f));
+            } else if c.pass.is_none() {
+                note(ui, t, &first(&c.detail)).on_hover_text(&c.detail);
+            }
+            if is_structural(&c.text) && !frame.building {
+                let (word, to) = if c.text.contains("fine: true") { ("Let the build choose the solve", without_fine(&c.text)) } else { ("Always use the finer solve here", with_fine(&c.text)) };
+                if let Some(to) = to
+                    && link(ui, t, word)
+                {
+                    actions.fine = Some((c.text.clone(), to));
+                }
+            }
+        });
+        ui.add_space(6.);
+    });
+}
+
+/// What the build warns of, each with what to do about it: two of them, the rest behind a line.
+/// `said`: the page's headline, which need not be said again.
+pub(super) fn warnings(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, a: &Answer, said: &str) {
+    const SHOWN: usize = 2;
+    if a.warnings.is_empty() {
+        return;
     }
-    for n in &b.notes {
-        brief(ui, t, n, None);
+    caption(ui, t, "To fix", None);
+    ui.spacing_mut().item_spacing.y = 5.;
+    let one = |ui: &mut Ui, i: usize| {
+        let d = &b.diags[i];
+        let title = answers::warning(d);
+        // (Where it needs support is listed over this.)
+        let known = title == said || d.code == "W0751" && a.group == Group::Printability;
+        advice(ui, t, (!known).then_some(title.as_str()), d);
+    };
+    for &i in a.warnings.iter().take(SHOWN) {
+        one(ui, i);
     }
+    ui.add_space(14.);
+    let more = a.warnings.len().saturating_sub(SHOWN);
+    if more > 0 {
+        if section(ui, t, &format!("{more} more"), None, sim.warned_open) {
+            sim.warned_open = !sim.warned_open;
+        }
+        reveal(ui, "warnings", sim.warned_open, |ui| {
+            ui.spacing_mut().item_spacing.y = 5.;
+            for &i in &a.warnings[SHOWN..] {
+                one(ui, i);
+            }
+            ui.add_space(8.);
+        });
+    }
+    ui.spacing_mut().item_spacing.y = 0.;
+}
+
+/// A warning on a card: what is wrong, and what to do. All the build says of it shows on hover.
+fn advice(ui: &mut Ui, t: &Theme, title: Option<&str>, d: &crate::real::Diag) {
+    let w = ui.available_width() - 24.;
+    let fix = d.fix.as_deref().map(todo).filter(|f| !f.is_empty());
+    let title = title.map(String::from).or_else(|| fix.is_none().then(|| first(&d.message)));
+    let title = title.map(|s| widgets::galley_lh(ui, &s, sans(12.5, 560), t.text, w, 17., 3));
+    let ink = if title.is_some() { t.text2 } else { t.text };
+    let fix = fix.map(|s| widgets::galley_lh(ui, &s, sans(12.5, 450), ink, w, 17., 4));
+    let tall = |g: &Option<std::sync::Arc<egui::Galley>>| g.as_ref().map_or(0., |g| g.size().y);
+    let gap = if title.is_some() && fix.is_some() { 3. } else { 0. };
+    let (r, resp) = ui.allocate_exact_size(vec2(w + 24., tall(&title) + gap + tall(&fix) + 20.), Sense::hover());
+    let lit = widgets::hover_css(ui, &resp);
+    tile(ui.painter(), t, r, 12., lit);
+    let mut at = r.min + vec2(12., 10.);
+    if let Some(g) = title {
+        at.y = widgets::put(ui.painter(), at, Align2::LEFT_TOP, g).bottom() + gap;
+    }
+    if let Some(g) = fix {
+        widgets::put(ui.painter(), at, Align2::LEFT_TOP, g);
+    }
+    resp.on_hover_text(match &d.fix {
+        Some(f) => format!("{}\n\n{f}", d.message),
+        None => d.message.clone(),
+    });
+}
+
+/// The first thing to do about a warning, for people: no code, and sides by their names.
+fn todo(fix: &str) -> String {
+    // (After its colon is how, in the design's own language or in words.)
+    let end = [". ", "; ", ", `", ": `", " (", ", or "].iter().filter_map(|x| fix.find(x)).min().unwrap_or(fix.len());
+    let said = fix[..end].trim_end_matches('.').trim_end_matches(" as the part's last line");
+    // (One that opens with why goes straight to what to do.)
+    let said = said.split_once(": ").filter(|(why, _)| why.len() > 50).map_or(said, |x| x.1);
+    let mut s = runs::pretty(&spoken(said));
+    for (side, word) in [("+x", "right"), ("-x", "left"), ("+y", "back"), ("-y", "front"), ("+z", "top"), ("-z", "bottom")] {
+        s = s.replace(&format!("{side} side"), &format!("{word} side"));
+    }
+    s
 }
 
 // ---------------------------------------------------------------- shared pieces
@@ -1000,17 +1165,16 @@ pub(super) fn reveal(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug +
     ui.allocate_exact_size(vec2(width, now.min(if k < 1. { was.max(1.) } else { now }) * k), Sense::hover());
 }
 
-/// A line that opens a section. Returns whether it was clicked.
-pub(super) fn section(ui: &mut Ui, t: &Theme, icon: &'static str, title: &str, hint: Option<&str>, open: bool) -> bool {
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 46.), Sense::click());
+/// A line that opens a section: quiet, as what it holds can wait. Returns whether it was clicked.
+pub(super) fn section(ui: &mut Ui, t: &Theme, title: &str, hint: Option<(&str, Color32)>, open: bool) -> bool {
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 42.), Sense::click());
     let lit = widgets::hover_css(ui, &resp);
     widgets::hline(ui.painter(), r.left(), r.right(), r.top() + 0.5, t.line);
-    icons::paint(ui.painter(), icon, r.left_center() + vec2(7.5, 0.), 15., lerp_color(t.text2, t.text, lit));
-    ui.painter().text(r.left_center() + vec2(24., 0.), Align2::LEFT_CENTER, title, sans(13., 560), t.text);
+    let k = widgets::anim(ui, resp.id.with("open"), open, 0.2);
+    ui.painter().text(r.left_center(), Align2::LEFT_CENTER, title, sans(13., 500), lerp_color(t.text2, t.text, lit.max(k)));
     chevron(ui, t, r.right_center() - vec2(7., 0.), open, lit, title);
-    if let Some(h) = hint {
-        let k = 1. - widgets::anim(ui, resp.id.with("hint"), open, 0.2);
-        ui.painter().text(r.right_center() - vec2(22., 0.), Align2::RIGHT_CENTER, h, sans(12., 500), alpha(ink(t, t.warn), k));
+    if let Some((h, ink)) = hint {
+        ui.painter().text(r.right_center() - vec2(22., 0.), Align2::RIGHT_CENTER, h, sans(12.5, 500), alpha(ink, 1. - k));
     }
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
     resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
@@ -1021,7 +1185,7 @@ pub(super) fn section(ui: &mut Ui, t: &Theme, icon: &'static str, title: &str, h
 pub(super) struct Stat {
     pub label: String,
     pub value: f32,
-    /// "×" is set against the figure, any other unit after it.
+    /// "×" and "°" are set against the figure, any other unit after it.
     pub unit: String,
     pub sub: String,
     pub bad: bool,
@@ -1029,7 +1193,9 @@ pub(super) struct Stat {
 
 /// One or two readings side by side. A figure that changes runs to what it is now.
 pub(super) fn stats(ui: &mut Ui, t: &Theme, all: &[Stat]) {
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 72.), Sense::hover());
+    // (With no limits to say under them they take less.)
+    let tall = if all.iter().all(|s| s.sub.is_empty()) { 46. } else { 66. };
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), tall), Sense::hover());
     let w = r.width() / 2.;
     for (i, s) in all.iter().enumerate() {
         let x = r.left() + i as f32 * (w + 9.);
@@ -1052,11 +1218,12 @@ pub(super) fn stats(ui: &mut Ui, t: &Theme, all: &[Stat]) {
                 }
             }
         };
-        let g = widgets::galley(ui, value, sans(23., 600), color);
-        let line = pos2(x, r.top() + 36.);
+        // (Under the headline's size: that is what the page says first.)
+        let g = widgets::galley(ui, value, sans(18., 600), color);
+        let line = pos2(x, r.top() + 32.);
         let end = widgets::put(ui.painter(), line, Align2::LEFT_CENTER, g).right();
         if s.unit != "×" && !s.value.is_nan() {
-            ui.painter().text(line + vec2(end - x + 5., 2.5), Align2::LEFT_CENTER, &s.unit, sans(14., 500), t.text2);
+            ui.painter().text(line + if s.unit == "°" { vec2(end - x + 1., 0.) } else { vec2(end - x + 4., 1.5) }, Align2::LEFT_CENTER, &s.unit, sans(13., 500), t.text2);
         }
         widgets::put(ui.painter(), pos2(x, r.bottom()), Align2::LEFT_BOTTOM, widgets::galley_elide(ui, &s.sub, sans(12., 500), t.text2, room));
     }
@@ -1097,7 +1264,7 @@ fn places_from(ui: &mut Ui, t: &Theme, sim: &mut Sim, title: &str, unit: &str, s
         let v = widgets::galley(ui, &s.value, sans(13., 560), t.text);
         let left = r.right() - 27. - v.size().x;
         widgets::put(p, pos2(left, r.center().y), Align2::LEFT_CENTER, v);
-        widgets::put(p, r.left_center() + vec2(21., 0.), Align2::LEFT_CENTER, widgets::galley_elide(ui, &s.name, sans(13., 560), t.text, left - r.left() - 31.));
+        widgets::put(p, r.left_center() + vec2(21., 0.), Align2::LEFT_CENTER, widgets::galley_elide(ui, &s.name, sans(13., 500), t.text, left - r.left() - 31.));
         let gone = go.on_hover_text("Go to it").clicked();
         if gone || resp.clicked() {
             sim.spot = from + i;
@@ -1165,16 +1332,13 @@ fn first(s: &str) -> String {
 }
 
 /// A sentence of the engine on a card of its own, cut to what it says first: the rest shows on hover.
-fn brief(ui: &mut Ui, t: &Theme, said: &str, more: Option<&str>) {
+fn brief(ui: &mut Ui, t: &Theme, said: &str) {
     let g = widgets::galley_lh(ui, &first(said), sans(12.5, 500), t.text, ui.available_width() - 24., 17., 2);
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 18.), Sense::hover());
     let lit = widgets::hover_css(ui, &resp);
     tile(ui.painter(), t, r, 12., lit);
     widgets::put(ui.painter(), r.left_center() + vec2(12., 0.), Align2::LEFT_CENTER, g);
-    resp.on_hover_text(match more {
-        Some(m) => format!("{said}\n\n{m}"),
-        None => said.into(),
-    });
+    resp.on_hover_text(said);
 }
 
 /// Small readings, two to a row.
@@ -1231,5 +1395,14 @@ mod tests {
     fn names_are_said_as_words_and_numbers_keep_their_point() {
         assert_eq!(super::spoken("between `bosses.side(+x)` and `top_rim`"), "Between bosses side +x and top rim");
         assert_eq!(super::spoken("round them: `fillet 1.5 mm` on those edges"), "Round them: fillet 1.5 mm on those edges");
+        assert_eq!(super::spoken("`bore.bore` (58 mm²)"), "Bore (58 mm²)");
+    }
+
+    #[test]
+    fn a_fix_says_what_to_do_without_the_code_for_it() {
+        assert_eq!(super::todo("print it on its -x side, `part bracket print: -x {` (760 mm² of support there), or chamfer the edge"), "Print it on its left side");
+        assert_eq!(super::todo("chamfer the bottom edges: `foot = chamfer edges(shape.bottom) 0.4` as the part's last line"), "Chamfer the bottom edges");
+        assert_eq!(super::todo("hook it on: a peg needs a lip or a hook behind the board (a straight peg levers out)"), "Hook it on: a peg needs a lip or a hook behind the board");
+        assert_eq!(super::todo("a falling part stops on any flat stretch and wedges in a narrow gap: slope every floor; then check it"), "Slope every floor");
     }
 }
