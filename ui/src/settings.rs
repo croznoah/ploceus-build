@@ -27,6 +27,8 @@ pub struct SettingsState {
     window: pages::Window<Tab>,
     /// When the version was copied, for the tick that says so.
     copied: f64,
+    /// Reset was pressed, and it is asked whether to.
+    reset: bool,
 }
 
 impl Default for SettingsState {
@@ -37,7 +39,7 @@ impl Default for SettingsState {
 
 impl SettingsState {
     pub fn at(tab: Tab) -> Self {
-        Self { window: pages::Window::at(tab), copied: f64::NEG_INFINITY }
+        Self { window: pages::Window::at(tab), copied: f64::NEG_INFINITY, reset: false }
     }
 
     /// By a page's name in lower case (General for any other), for screenshots.
@@ -56,9 +58,9 @@ pub fn show(app: &mut App, ctx: &Context) {
         // (A CLI may have been installed or signed in to since.)
         app.editor.chat.providers.refresh(None);
     }
-    let SettingsState { window, copied } = &mut st;
+    let SettingsState { window, copied, reset } = &mut st;
     let open = pages::show(ctx, window, "Settings", &TABS, |ui, tab, page| match tab {
-        Tab::General => general(app, ui, page),
+        Tab::General => general(app, ui, page, reset),
         Tab::Agents => agents(app, ui, page),
         Tab::About => about(app, ui, page, copied),
     });
@@ -69,7 +71,7 @@ pub fn show(app: &mut App, ctx: &Context) {
 
 // ------------------------------------------------------------------ General
 
-fn general(app: &mut App, ui: &mut Ui, page: &mut Page) {
+fn general(app: &mut App, ui: &mut Ui, page: &mut Page, reset: &mut bool) {
     const THEMES: [ThemeMode; 3] = [ThemeMode::Light, ThemeMode::Dark, ThemeMode::System];
     const PLACES: [ChatPosition; 3] = [ChatPosition::Floating, ChatPosition::Left, ChatPosition::Right];
     const WAYS: [WhileWorking; 2] = [WhileWorking::Queue, WhileWorking::Steer];
@@ -140,6 +142,22 @@ fn general(app: &mut App, ui: &mut Ui, page: &mut Page) {
             let _ = std::fs::create_dir_all(&dir);
             crate::history::open_external(&dir.display().to_string());
         }
+    }
+
+    page.section(ui, "Reset");
+    let mut sure = false;
+    page.rows(ui, vec![Row {
+        icon: None,
+        title: "Reset Ploceus",
+        note: "Deletes your settings, the recent designs list, custom endpoints, saved simulation results, and the research browser with its sign-ins. Ploceus then restarts as new. Your design files and their chats stay.",
+        control: Control::Sure(["Reset…", "Delete and restart"], reset, &mut sure),
+    }]);
+    if sure {
+        match crate::reset::begin() {
+            Ok(()) => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
+            Err(e) => app.notify(e),
+        }
+        *reset = false;
     }
 
     (p.chat, p.while_working, p.keep_awake) = (PLACES[place], WAYS[way], AWAKE[awake]);

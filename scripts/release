@@ -11,7 +11,8 @@
 # The files and their checksums are left in target/dist/: a .dmg for macOS, an installer .exe for
 # Windows, and a .deb, .rpm and .tar.gz for Linux.
 #
-# Needs: brew install gh zig cargo-zigbuild mingw-w64 nfpm makensis cmake ninja, then gh auth login
+# Needs: Xcode 26 or later (for the icon)
+#        brew install gh zig cargo-zigbuild mingw-w64 nfpm makensis cmake ninja, then gh auth login
 #        rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
 #
 # Signing is done when it is set up, and the script says when it is not:
@@ -58,6 +59,7 @@ done
 for target in "$linux" "$windows"; do
   rustup target list --installed | grep -qxF "$target" || die "run: rustup target add $target"
 done
+xcrun --find actool >/dev/null 2>&1 || die "actool is missing, for the icon: install Xcode 26 or later"
 sign_id="${PLOCEUS_SIGN_ID:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)}"
 notary="${PLOCEUS_NOTARY_PROFILE:-ploceus-notary}"
 if [ -n "$sign_id" ]; then
@@ -195,8 +197,14 @@ for item in "$mac"/*; do
       ;;
   esac
 done
-cp ui/assets/icon.icns "$app/Contents/Resources/Ploceus.icns"
 macos="$(otool -l "$mac/ploceus-build" | awk '/minos/ { print $2; exit }')"
+# The icon in layers (Icon Composer opens it), which macOS 26 and later draws as its own; one that
+# is only a picture it shrinks onto a grey tile. This also writes a plain one for before.
+xcrun actool ui/mac/Ploceus.icon --compile "$app/Contents/Resources" --app-icon Ploceus --platform macosx \
+  --minimum-deployment-target "$macos" --output-partial-info-plist "$work/icon.plist" >"$work/icon.log" ||
+  die "the icon did not build: see $work/icon.log"
+[ -f "$app/Contents/Resources/Assets.car" ] || die "the icon did not build: see $work/icon.log"
+rm "$work/icon.plist"
 sed -e "s/@VERSION@/$version/" -e "s/@MACOS@/$macos/" ui/mac/Info.plist >"$app/Contents/Info.plist"
 ln -s /Applications "$work/dmg/Applications"
 dmg="$work/ploceus-macos-$arch.dmg"

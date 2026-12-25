@@ -38,7 +38,7 @@ impl Pic {
     }
 }
 
-fn dir() -> PathBuf {
+pub fn dir() -> PathBuf {
     let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     let base = if cfg!(windows) {
         env("LOCALAPPDATA")

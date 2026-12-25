@@ -46,6 +46,7 @@ cargo run --release
 | `chrome.rs` | Window drag regions, window controls, resize edges |
 | `drive.rs`, `drive_thumbs.rs` | Home screen and its design thumbnails |
 | `settings.rs` | Settings: General, Agents and About |
+| `reset.rs` | Settings › General › Reset: deletes what Ploceus keeps, and restarts it as new |
 | `prefs.rs` | What Settings › General keeps, and the chat's size (`preferences.json` in the settings folder) |
 | `alerts.rs`, `awake.rs` | Desktop notifications and chimes; keeping the computer from sleeping |
 | `tutorial.rs`, `tutorial/desk.rs`, `tutorial/art.rs` | The first-run tour: its welcome and card, what its stops show, and the picture beside the agents on the last. Its designs (`assets/tour/`) are open in an `App` of its own, from a temporary folder, and drawn by the editor's own views |

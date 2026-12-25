@@ -89,9 +89,11 @@ fn setup() -> &'static Setup {
 
 /// The app's data folder for the browser. `PLOCEUS_BROWSER_HOME` overrides it.
 pub fn root() -> PathBuf {
-    if let Some(p) = std::env::var_os("PLOCEUS_BROWSER_HOME") {
-        return PathBuf::from(p);
-    }
+    std::env::var_os("PLOCEUS_BROWSER_HOME").map_or_else(|| data().join("browser"), PathBuf::from)
+}
+
+/// The app's data folder.
+pub fn data() -> PathBuf {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_default();
     let base = if cfg!(target_os = "macos") {
         home.join("Library/Application Support")
@@ -100,7 +102,7 @@ pub fn root() -> PathBuf {
     } else {
         std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(".local/share"))
     };
-    base.join("Ploceus").join("browser")
+    base.join("Ploceus")
 }
 
 pub fn profile_dir() -> PathBuf {

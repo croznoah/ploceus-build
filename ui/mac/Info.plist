@@ -8,6 +8,7 @@
   <key>CFBundleIdentifier</key><string>io.github.croznoah.ploceus</string>
   <key>CFBundleExecutable</key><string>ploceus-build</string>
   <key>CFBundleIconFile</key><string>Ploceus</string>
+  <key>CFBundleIconName</key><string>Ploceus</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>@VERSION@</string>
   <key>CFBundleVersion</key><string>@VERSION@</string>

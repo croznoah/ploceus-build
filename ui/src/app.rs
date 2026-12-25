@@ -216,7 +216,10 @@ impl App {
         crate::system_theme::watch(ctx, app.mode == ThemeMode::System);
         // `ploceus-build design.weave` opens the file; a folder adds its
         // designs to Drive. `PLOCEUS_OPEN` does the same (comma separated).
-        let mut paths: Vec<std::path::PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
+        let mut paths: Vec<std::path::PathBuf> = std::env::args_os().skip(1).filter(|a| a != crate::reset::FRESH).map(Into::into).collect();
+        if let Some(left) = crate::reset::left() {
+            app.notify(left.into());
+        }
         if let Ok(v) = std::env::var("PLOCEUS_OPEN") {
             paths.extend(v.split(',').filter(|s| !s.trim().is_empty()).map(|s| std::path::PathBuf::from(s.trim())));
         }

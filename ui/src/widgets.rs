@@ -520,6 +520,8 @@ pub enum Kind {
     Primary,
     /// `.btn.ghost`
     Ghost,
+    /// For what cannot be undone.
+    Danger,
 }
 
 pub struct Pill<'a> {
@@ -563,6 +565,10 @@ impl<'a> Pill<'a> {
     }
     pub fn ghost(mut self) -> Self {
         self.kind = Kind::Ghost;
+        self
+    }
+    pub fn danger(mut self) -> Self {
+        self.kind = Kind::Danger;
         self
     }
     pub fn icon(mut self, i: impl Into<Icon>) -> Self {
@@ -642,6 +648,7 @@ impl<'a> Pill<'a> {
                     Color32::TRANSPARENT,
                     lerp_color(t.text2, t.text, h),
                 ),
+                Kind::Danger => (lerp_color(t.surface, t.bad_bg, h), alpha(t.bad, 0.45), t.bad),
             };
             if self.shadow {
                 shadows(p, r, cr(r.height() / 2.0), &t.shadow_sm());
