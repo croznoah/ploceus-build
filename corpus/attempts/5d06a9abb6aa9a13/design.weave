@@ -1,0 +1,73 @@
+design rack_fan_tray "1U rack tray, folded aluminium, four 40 mm fans blowing up under a 3 kg switch"
+
+// ---- sizes ----
+param t = 1.5 mm in 1..3                 // sheet
+param rack_w = 482.6 mm in 480..484      // over the ears
+param tray_w = 438 mm in 400..440        // between the ears' legs; a rack opens 450
+param depth = 200 mm in 150..400
+param ear_h = 43.65 mm in 40..44.45      // 1U panel (1U = 44.45 less play)
+param deck_z = 39 mm in 34..43           // top of the deck: 5 mm under the next U, room for the switch's feet
+param fan_pitch = 104 mm in 80..108
+param switch_mass = 3 kg in 0.5..10 @user
+
+let r = 1.5*t                            // inside of the bends
+let wall_h = 37
+let yf = -depth/2
+let fan_x = [-1.5*fan_pitch, -0.5*fan_pitch, 0.5*fan_pitch, 1.5*fan_pitch]
+let vent_z = deck_z - 20
+let bolt_y = [-70, -20, 30]
+let bolt_z = 17
+let leg_l = 145                          // ear's leg along the tray side
+
+part tray material al5052 made: sheet {
+  body = folded_tray(tray_w, depth, h: wall_h, t: t, r: r) at {x: 0, y: 0, z: deck_z} along -z
+  // fans hang under the deck
+  for i, fx in fan_x {
+    air[i]    = cut hole(d: 37.5) on body.bottom at {x: fx, y: 0} through 5
+    fan_screws[i] = cut hole(M3 clearance) on body.bottom at {x: fx - 16, y: -16}, {x: fx + 16, y: -16}, {x: fx - 16, y: 16}, {x: fx + 16, y: 16} through 5
+  }
+  // slots between the fans
+  slots = cut slot(90, 5) on body.bottom at [for g in -1..1, k in -2..2: {x: g*fan_pitch + k*11, y: 0}] spin 90 through 5
+  // intake front and back: the fans draw from below the deck
+  intake_f = cut slot(16, 5) on body.back.side(-y) at [for k in -17..17: {x: k*11.5, z: vent_z}] spin 90 through 5
+  intake_b = cut slot(16, 5) on body.front.side(+y) at [for k in -17..15: {x: k*11.5, z: vent_z}] spin 90 through 5
+  cable    = cut hole(d: 12) on body.front.side(+y) at {x: 195, z: vent_z} through 5
+  bolts_l  = cut hole(M4 clearance) on body.left.side(-x) at [for y in bolt_y: {y: y, z: bolt_z}] through 5
+  bolts_r  = cut hole(M4 clearance) on body.right.side(+x) at [for y in bolt_y: {y: y, z: bolt_z}] through 5
+}
+
+for i, s in [-1, 1] {
+  part ear[i] material al5052 made: sheet {
+    body  = stroke([s*rack_w/2, yf + t/2], [s*(tray_w/2 + t/2), yf + t/2], [s*(tray_w/2 + t/2), yf + leg_l], w: t, r: r + t/2, h: ear_h)
+    relief = cut box(20, leg_l, h: 20) at {x: s*tray_w/2, y: yf + 8 + leg_l/2, z: deck_z - 4}
+    rack  = cut slot(10, 7) on body.side(-y) at {x: s*232.55, z: 5.95}, {x: s*232.55, z: 37.7} through 5
+    for k in 1..1 if s < 0 { bolts = cut hole(M4 clearance) on body.side(-x) at [for y in bolt_y: {y: y, z: bolt_z}] through 5 }
+    for k in 1..1 if s > 0 { bolts = cut hole(M4 clearance) on body.side(+x) at [for y in bolt_y: {y: y, z: bolt_z}] through 5 }
+  }
+}
+
+for i, fx in fan_x {
+  part fan[i] reference {
+    frame = std.fan("40x20") at {x: fx, y: 0, z: deck_z - t} along -z      // struts up: air leaves upward
+  }
+}
+part switch reference {
+  body = box(440, 180, h: 43) at {x: 0, y: 0, z: deck_z + 5.5}
+  feet = add cylinder(d: 12, h: 5.5) on body.bottom at corners(400, 150)
+}
+
+// ---- fasteners ----
+hardware M4x10 button x3 at ear1.bolts nut: lock
+hardware M4x10 button x3 at ear2.bolts nut: lock
+for i in 1..4 { hardware M3x30 button x4 at tray.fan_screws[i] nut: lock washer: nut }
+
+// ---- strength: the ears' rack screws carry everything, nothing holds the back ----
+fixed ear1.rack, ear2.rack
+gravity
+load switch_mass on tray.body.bottom
+load 240 g on tray.body.bottom                       // four fans
+check assembly_safety(tray) >= 2
+check deflection(tray) <= 1.5 mm
+check makeable(tray, ear1, ear2)
+check single_solid(tray)
+check width(tray.body) <= 446

@@ -1,0 +1,10 @@
+built in 165 ms, 3 parts, 1 error, 0 warnings; 13 checks pass, 5 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  skip  safety_factor(lid, case: lid_alone, ignore: …) >= 2  (no load case `lid_alone`; the cases are corners)  [C0303]
+  skip  deflection(lid, case: lid_alone, ignore: …) <= 1 mm  (no load case `lid_alone`; the cases are corners)  [C0301]
+  skip  assembly_safety(lid, case: lean) >= 2  (no load case `lean`; the cases are corners)  [C0439]
+  pass  keeps_shape(case)  (`case` (ABS, unloaded) at 25 °C in a 25 °C room: PASS, 80 °C below its glass transition (105 °C) [tier: reduced (heat-deflection table)])  [C0401]
+  skip  safety_factor(lid, case: corners, ignore: …) >= 2  (load case `corners` does not both load and hold `lid`)  [C0303]
+  skip  deflection(lid, case: corners, ignore: …) <= 1 mm  (load case `corners` does not both load and hold `lid`)  [C0301]
+error[E0206] unknown name `push`
+end: 1 error, 0 warnings; 13 checks pass; 5 checks NOT RUN (`skip` under `checks` says why); first error[E0206] push; fix: `push` is defined in `../design.weave`, and `include` brings only its parts: add `use "../design.weave"` for its params, lets and functions; all of them, with fixes, under `problems` above

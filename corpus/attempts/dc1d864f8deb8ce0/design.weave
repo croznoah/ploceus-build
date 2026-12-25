@@ -1,0 +1,48 @@
+design seal "Seal sitting up with a ball on its nose, one piece, printed standing without supports"
+
+// Front is -y. Every underside is kept at 45 degrees or steeper, so it prints as it sits.
+param total_h = 120 in 110..135      // floor to top of ball
+param ball_d = 28 in 26..32
+param nose_y = -15                    // how far forward the nose and ball are
+
+let ball_z = total_h - ball_d/2
+let seat_r = ball_d/2 * sin(45)       // the cup meets the ball where the ball is 45 degrees steep
+let seat_z = ball_z - seat_r
+let nose_d = 12.5
+let cup_h  = seat_r - nose_d/2        // a 45 degree cup
+let nose_z = seat_z - cup_h           // top of the snout
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PLA, infill: 15, walls: 3 }
+
+part seal material PLA print: -z color "#7f93a3" {
+  ball    = sphere(d: ball_d) at {x: 0, y: nose_y, z: ball_z}
+  // beach-ball seams, cut before the nose is added so the neck of the nose stays whole
+  seam_a  = cut tube(od: ball_d + 4, id: ball_d - 1.4, h: 1.2) at {x: 0, y: nose_y - 0.6, z: ball_z} along +y
+  seam_b  = cut tube(od: ball_d + 4, id: ball_d - 1.4, h: 1.2) at {x: -0.6, y: nose_y, z: ball_z} along +x
+  cup     = add cone(nose_d, 2*seat_r, h: cup_h) at {x: 0, y: nose_y, z: nose_z}
+  body    = add loft(ellipse(34, 46), ellipse(46, 59), ellipse(53, 62), ellipse(49, 52), ellipse(35, 35), ellipse(28, 28), ellipse(34, 37), ellipse(28, 29), ellipse(17, 18), ellipse(nose_d, nose_d),
+              at: [[0, 5, -14], [0, 5, 0], [0, 3.5, 12], [0, -1, 29], [0, -2.5, 45], [0, -3, 54], [0, -6, nose_z - 24], [0, -10, nose_z - 13], [0, -13.5, nose_z - 5.5], [0, nose_y, nose_z + 0.5]]) at {x: 0, y: 0, z: 0}
+  // the lower ends run below the floor and are cut level last
+  hind    = add spline([0, 52], [9, 62], [22, 78], [20, 88], [8, 86], [0, 76], [-8, 86], [-20, 88], [-22, 78], [-9, 62], h: 12) at {x: 0, y: 0, z: -6}
+  hind_r  = fillet hind.top.edges 2
+  tail    = add ellipsoid(38, 80, h: 40) at {x: 0, y: 36, z: 0}
+  rump    = fillet edges(body, tail) 7
+  arm_l   = add loft(ellipse(17, 32), ellipse(18, 34), ellipse(17, 31), ellipse(12, 22), ellipse(9, 14), ellipse(6, 8), at: [[-34, -24, -7], [-33, -24, 0], [-32, -22.5, 5], [-26.5, -15, 17], [-17, -6, 34], [-10, -3, 42]]) at {x: 0, y: 0, z: 0}
+  arm_r   = add loft(ellipse(17, 32), ellipse(18, 34), ellipse(17, 31), ellipse(12, 22), ellipse(9, 14), ellipse(6, 8), at: [[34, -24, -7], [33, -24, 0], [32, -22.5, 5], [26.5, -15, 17], [17, -6, 34], [10, -3, 42]]) at {x: 0, y: 0, z: 0}
+  arm_f   = fillet edges(body, arm_l), edges(body, arm_r) 3
+  eyes    = add sphere(d: 7) at {x: -11.6, y: -15, z: nose_z - 16}, {x: 11.6, y: -15, z: nose_z - 16}
+  // whisker dots either side of the muzzle
+  dots    = cut sphere(d: 2.2) at [for s in [-1, 1], a in [20, 48, 76]: {x: s*9.6*sin(a), y: -13.2 - 10*cos(a), z: nose_z - 6.5}]
+  dots_b  = cut sphere(d: 2.2) at [for s in [-1, 1], a in [34, 62]: {x: s*11.3*sin(a), y: -12.2 - 11.7*cos(a), z: nose_z - 9.5}]
+  bed     = cut box(200, 260, h: 60) at {x: 0, y: 0, z: -60}
+}
+
+fixed seal.bed.top
+load 40 N on seal.ball toward +x      // a child pulling the ball sideways
+check safety_factor(seal) >= 2
+check single_solid(seal)
+check printable(seal)
+check height(seal) >= 119.5
+check height(seal) <= 120.5
+check tip_angle(seal) >= 15 deg
+check looks("front: a round ball on a narrow nose above a head with an eye at each side, a neck, a wide chest and two flippers spread to the floor; side: an upright body with the chest forward, head tilted back with the nose up, a tail lying along the floor to a pair of hind flippers")

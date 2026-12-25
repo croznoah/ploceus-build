@@ -59,6 +59,9 @@ const ANATOMY: &[&str] = &[
 /// drone a `wing` and an `antenna`, a bracket mounting `ears`, a joint a `tongue`).
 const ONLY_ANATOMY: &[&str] = &["eye", "nose", "tail", "whisker", "paw", "snout", "muzzle", "mane", "beak", "pupil", "eyebrow", "cheek", "nostril", "belly", "hoof", "tusk", "fang", "smile"];
 
+/// Anatomy words that machine parts have names from too.
+const ON_MACHINES: &[&str] = &["ear", "eye", "nose", "tail", "cheek", "mouth", "tongue", "tooth", "teeth"];
+
 /// What a mechanical feature is named for: `ear_pilots` are screw holes, not ears.
 const MECHANICAL: &[&str] = &["pilot", "screw", "bolt", "bore", "boss", "mount", "clearance", "relief", "seat", "pin", "gear", "tap", "nut"];
 
@@ -83,7 +86,7 @@ fn anatomy(name: &str) -> Option<&'static str> {
 pub fn figure(file: &File) -> Option<(Vec<String>, Span)> {
     let mut found: Vec<(&'static str, String, Span)> = Vec::new();
     let mut whole: Vec<&'static str> = Vec::new();
-    let mut on_one = false;
+    let (mut on_one, mut most) = (false, 0);
     for i in &file.items {
         let Item::Part(p) = i else { continue };
         if p.modifiers.iter().any(|(k, _)| k.name == "reference") {
@@ -94,6 +97,7 @@ pub fn figure(file: &File) -> Option<(Vec<String>, Span)> {
         here.sort_unstable();
         here.dedup();
         on_one |= here.len() >= 2;
+        most = most.max(here.len());
         let names = std::iter::once((p.name.name.clone(), p.name.span)).chain(p.features.iter().map(|f| (format!("{}.{}", p.name.name, f.name.name), f.name.span)));
         for (n, sp) in names {
             let last = n.rsplit('.').next().unwrap_or(&n).to_string();
@@ -113,6 +117,9 @@ pub fn figure(file: &File) -> Option<(Vec<String>, Span)> {
     let shafts = clamp || found.iter().all(|(a, _, _)| ["nose", "tail", "tooth", "teeth", "tongue", "mouth"].contains(a));
     // (An eye that takes a pin, with nothing else only a creature has.)
     let shafts = shafts || !found.iter().any(|(a, _, _)| *a != "eye" && ONLY_ANATOMY.contains(a)) && !found.iter().any(|(a, _, _)| ["ear", "mouth", "wing", "horn", "antenna", "brow", "claw"].contains(a));
+    // (With screws and bolts in it, and no part with more than two such names: a latch has ears,
+    // cheeks and an eye, a seeder's housing ears and a tail.)
+    let shafts = shafts || whole.is_empty() && most <= 2 && found.iter().all(|(a, _, _)| ON_MACHINES.contains(a)) && file.items.iter().any(|i| matches!(i, Item::Hardware { .. }));
     (found.len() >= 2 && !shafts && (on_one || !whole.is_empty()) && found.iter().any(|(a, _, _)| ONLY_ANATOMY.contains(a))).then(|| (found.iter().map(|(_, n, _)| n.clone()).collect(), found[0].2))
 }
 

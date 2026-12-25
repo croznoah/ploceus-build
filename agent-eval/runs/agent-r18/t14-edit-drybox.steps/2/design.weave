@@ -1,0 +1,162 @@
+design filament_dry_box "Dry box for one 1 kg filament roll: cord seal, four latches, silica gel under the roll, PTFE outlet"
+
+// The roll
+param roll_d = 200 in 150..205       // roll diameter
+param roll_w = 70 in 40..100         // roll width
+param hub_d = 52 in 30..80           // hole in the roll: measure yours
+param side_gap = 1.5 in 1..4         // room round the roll
+param top_gap = 2 in 1..10           // room above it
+// The silica gel
+param bag = size(130, 95)            // 100 g bag lying flat
+param bag_h = 18 in 8..30
+// The seal
+param cord = 3 in 2..4               // silicone cord diameter
+param squeeze = 0.25 in 0.15..0.3    // how much of the cord the lid presses flat
+param seal_push = 0.5 in 0.1..2      // N per mm of cord, soft solid silicone
+// The box
+param wall = 2.4 in 1.6..4
+param floor_t = 2.4 in 1.6..5
+param lid_t = 17 in 12..20           // lid at its rim, stiff between the latches
+param lid_mid = 3.2 in 2.4..5        // lid in the middle
+param land_in = 2 in 1.6..4          // rim inside the groove
+param land_out = 1.6 in 1.6..4       // rim outside the groove
+param plate_t = 3 in 2.4..6          // the carrier the roll turns on
+param seat_h = 2 in 1..4             // low ring it slides on
+// Latches and outlet
+param latch_a = 35 in 30..60         // direction of the first latch, off the bed's axes
+param latch_up = 45 in 44..48        // latch base holes this far under the rim
+param pull = 1.5 in 0.5..3           // how far the hook's thread can still pull after the lid meets the rim
+param out_y = -65 in -70..-55        // the filament leaves along this line, close to a tangent of the winding
+
+let r_in = roll_d/2 + side_gap
+let r_wall = r_in + wall
+let g_in = r_in + land_in            // groove inner radius
+let g_w = 1.4*cord
+let g_depth = cord*(1 - squeeze)
+let r_rim = g_in + g_w + land_out
+let post_h = bag_h + 4               // room under the carrier
+let plate_z = floor_t + post_h
+let roll_z = plate_z + plate_t + seat_h
+let top_z = roll_z + roll_w + top_gap
+let rim_t = g_depth + 2.4
+let r_pad = r_rim + 6.7              // the latches' mounting plane
+let pad_w = 30
+let pad_z = top_z - latch_up - 8
+let lid_pad_h = max(lid_t, 16)
+let catch_z = top_z + 56 - latch_up + pull // the latch's catch holes sit 56 above its base holes at its shortest, and `pull` more here
+let peg_r = r_rim + 2.3
+let out_z = roll_z + roll_w/2
+let out_x = r_rim
+let boss_w = 18
+let mouth_x = sqrt(r_in*r_in - out_y*out_y) + 3
+let ca = cos(latch_a)
+let sa = sin(latch_a)
+let hx = 7.15                        // latch base holes, half their spacing
+let ex = 4                           // catch holes, half their spacing
+let px = 10                          // locating pegs, off the pad's middle
+
+part roll reference {
+  spool = tube(od: roll_d, id: hub_d, h: roll_w) at {x: 0, y: 0, z: roll_z}
+}
+
+part gel reference soft {
+  pouch = rounded_box(bag, h: bag_h, r: 8) at {x: 0, y: 0, z: floor_t}
+}
+
+part box material PETG {
+  shell = revolve(polygon([0, 0], [r_wall - 1, 0], [r_wall, 1], [r_wall, top_z - rim_t - (r_rim - r_wall)], [r_rim, top_z - rim_t], [r_rim, top_z], [0, top_z]))
+  pads  = add polygon([r_in - 6, pad_z - (r_pad - r_in + 6)], [r_pad, pad_z], [r_pad, top_z], [r_in - 6, top_z], h: pad_w) at {x: -pad_w/2*sin(latch_a), y: pad_w/2*cos(latch_a), z: 0} along [sin(latch_a), -cos(latch_a), 0] repeat 4 around z
+  outlet = add polygon([60, out_z - boss_w/2 - (out_x - 60)], [out_x, out_z - boss_w/2], [out_x, out_z + boss_w/2], [60, out_z + boss_w/2], h: boss_w) at {x: 0, y: out_y + boss_w/2, z: 0} along -y
+  cavity = cut cylinder(r: r_in, h: top_z) at {x: 0, y: 0, z: floor_t}
+  groove = cut tube(od: 2*(g_in + g_w), id: 2*g_in, h: g_depth) at {x: 0, y: 0, z: top_z - g_depth}
+  posts = add cylinder(d: 8, h: post_h) on cavity.floor at circle(8, d: 2*(r_in - 7))
+  base_l = cut hole(M4x8.1 heat set insert) at {x: r_pad*ca - hx*sa, y: r_pad*sa + hx*ca, z: top_z - latch_up} along [-ca, -sa, 0] repeat 4 around z
+  base_r = cut hole(M4x8.1 heat set insert) at {x: r_pad*ca + hx*sa, y: r_pad*sa - hx*ca, z: top_z - latch_up} along [-ca, -sa, 0] repeat 4 around z
+  pegs   = add cone(5, 4, h: 4) at {x: peg_r*ca - px*sa, y: peg_r*sa + px*ca, z: top_z} repeat 2 around z
+  way    = cut cylinder(d: 4.3, h: 60) at {x: out_x, y: out_y, z: out_z} along -x
+  thread = cut thread(M10x1, depth: 11) on outlet.side(2) at {y: out_y, z: out_z}
+  mouth  = cut cone(4.3, 10, h: 2.85) at {x: mouth_x, y: out_y, z: out_z} along -x   // the filament swings in here
+  bell   = cut cylinder(d: 10, h: 14) at {x: mouth_x - 2.8, y: out_y, z: out_z} along -x
+}
+
+part carrier material PETG {
+  plate = cylinder(d: 2*r_in - 1, h: plate_t) at {x: 0, y: 0, z: plate_z}
+  seat  = add tube(od: hub_d + 26, id: hub_d + 8, h: seat_h) on plate.top
+  post  = add cylinder(d: hub_d - 1.6, h: 35) on plate.top
+  tip   = chamfer post.top.edges 3
+  core  = cut cylinder(d: hub_d - 8, h: 60) at {x: 0, y: 0, z: plate_z - 1}   // finger grip, and air from the gel
+  air1  = cut cylinder(d: 9, h: 20) at circle(12, d: hub_d + 50) on plate.top
+  air2  = cut cylinder(d: 9, h: 20) at circle(18, d: hub_d + 90) on plate.top
+}
+
+part seal material silicone reference soft {
+  ring = revolve(polygon([g_in, -cord/2, cord/2], [g_in + cord, -cord/2, cord/2], [g_in + cord, cord/2, cord/2], [g_in, cord/2, cord/2])) at {x: 0, y: 0, z: top_z - g_depth + cord/2}
+}
+
+part lid material PETG {
+  plate  = cylinder(r: r_rim, h: lid_t) at {x: 0, y: 0, z: top_z}
+  pads   = add polygon([r_in - 5, top_z], [r_pad, top_z], [r_pad, top_z + lid_pad_h], [r_in - 5, top_z + lid_pad_h], h: pad_w) at {x: -pad_w/2*sa, y: pad_w/2*ca, z: 0} along [sa, -ca, 0] repeat 4 around z
+  recess = cut cylinder(r: r_in - 6, h: 40) at {x: 0, y: 0, z: top_z + lid_mid}
+  catch_l = cut hole(M4x8.1 heat set insert) at {x: r_pad*ca - ex*sa, y: r_pad*sa + ex*ca, z: catch_z} along [-ca, -sa, 0] repeat 4 around z
+  catch_r = cut hole(M4x8.1 heat set insert) at {x: r_pad*ca + ex*sa, y: r_pad*sa - ex*ca, z: catch_z} along [-ca, -sa, 0] repeat 4 around z
+  sockets = cut cylinder(d: 5.6, h: 5) at {x: peg_r*ca - px*sa, y: peg_r*sa + px*ca, z: top_z} repeat 2 around z
+}
+
+for i in 1..4 {
+  part latch[i] reference {
+    clip = std.toggle_latch("831-100-A-ST-1") at {x: r_pad*cos(latch_a + 90*i), y: r_pad*sin(latch_a + 90*i), z: top_z - latch_up} along [cos(latch_a + 90*i), sin(latch_a + 90*i), 0]
+    own  = cut box(30, 16, h: 6.45) at {x: r_pad*cos(latch_a + 90*i), y: r_pad*sin(latch_a + 90*i), z: top_z - latch_up + 53.5} along [cos(latch_a + 90*i), sin(latch_a + 90*i), 0]   // its catch is drawn below, on the lid
+  }
+  part catch[i] reference {
+    plate = box(22.95, 14, h: 1.5) at {x: r_pad*cos(latch_a + 90*i), y: r_pad*sin(latch_a + 90*i), z: catch_z - 3} along [cos(latch_a + 90*i), sin(latch_a + 90*i), 0]
+    lip   = add box(11, 2, h: 6.4) at {x: r_pad*cos(latch_a + 90*i), y: r_pad*sin(latch_a + 90*i), z: catch_z - 9} along [cos(latch_a + 90*i), sin(latch_a + 90*i), 0]
+    eyes  = cut hole(d: 4.2) on plate.top at [{x: (r_pad + 1.5)*cos(latch_a + 90*i) - ex*sin(latch_a + 90*i), y: (r_pad + 1.5)*sin(latch_a + 90*i) + ex*cos(latch_a + 90*i), z: catch_z}, {x: (r_pad + 1.5)*cos(latch_a + 90*i) + ex*sin(latch_a + 90*i), y: (r_pad + 1.5)*sin(latch_a + 90*i) - ex*cos(latch_a + 90*i), z: catch_z}] through
+  }
+}
+
+part fitting reference {
+  nut    = hex(af: 12, h: 5) at {x: out_x, y: out_y, z: out_z} along +x
+  collet = add cylinder(d: 10, h: 8) on nut.top
+  stem   = add cylinder(d: 8.9, h: 9) on nut.bottom   // M10x1, drawn at its core
+  bore   = cut hole(d: 4) on collet.top through
+}
+
+printer { infill: 25, walls: 4, bed: size(220, 220, 250) }
+
+assembly {
+  lid slide +z range [0, 120] "latches open, lift the lid off"
+  for i in 1..4 { catch[i] with lid }
+  roll hinge +z at {x: 0, y: 0, z: roll_z} continuous "turns as filament is pulled"
+}
+
+hardware 831-100-A-ST-1 toggle latch x4
+hardware M4x8.1 heat set insert x4 at box.base_l
+hardware M4x8.1 heat set insert x4 at box.base_r
+hardware M4x8.1 heat set insert x4 at lid.catch_l
+hardware M4x8.1 heat set insert x4 at lid.catch_r
+for i in 1..4 {
+  hardware M4x8 pan head screw x2 at latch[i].holes
+  hardware M4x8 pan head screw x2 at catch[i].eyes
+}
+hardware "PC4-M10 push fitting, M10x1, for 4 mm PTFE tube" x1
+hardware "silicone cord 3 mm, about 0.7 m" x1
+hardware "silica gel bag 100 g" x1
+
+// the cord pushes the lid up all round; taken on the rim's top, straight above it. Four latches hold it.
+fixed lid.catch_l, lid.catch_r
+load (seal_push * 2*PI*(g_in + cord/2)) N on lid.plate.top toward +z
+fixed carrier.plate.side    // stands on the posts just inside its edge; the roll plus a push by hand
+load 30 N on carrier.seat.top
+check safety_factor(lid) >= 2
+check deflection(lid) <= cord*squeeze/4   // the cord keeps most of its squeeze between the latches
+check safety_factor(carrier) >= 2
+check deflection(carrier) <= 2 mm
+check single_solid(box, lid, carrier)
+check min_wall(box, lid, carrier) >= 1.5
+check height(box.groove) >= 2.2     // cut to its full depth
+check gap(roll, lid) >= 1.5
+check gap(gel, carrier) >= 2
+check fits_bed(box, lid, carrier, bed: size(220, 220, 250))
+check printable(box, lid, carrier)
+accept W0731 box.mouth "it is the filament's way out of the cavity, and carries nothing"
+accept W0731 box.bell "it is the filament's way out of the cavity, and carries nothing"

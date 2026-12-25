@@ -15,6 +15,8 @@ use std::collections::HashMap;
 
 /// How deep functions may be made of other functions.
 const DEEP: usize = 24;
+/// Shapes of the language's own that a function's name may hide (with [`crate::resolve::BUILTINS`]).
+const SHAPES: &[&str] = &["path", "polygon", "revolve", "loft", "sweep", "spline", "stroke", "text", "gear", "ellipsoid", "sphere", "cone", "rib", "around", "curve"];
 /// The most words all calls may come to.
 const MOST: usize = 400_000;
 
@@ -226,6 +228,13 @@ fn calls(t: &[Token], all: &HashMap<String, Function>, deep: usize, at: Option<S
     let mut k = 0;
     while k < t.len() {
         let is_call = matches!(t.get(k + 1).map(|x| &x.tok), Some(Tok::Sym("("))) && (k == 0 || t[k - 1].tok != Tok::Sym("."));
+        if let Tok::Str(s) = &t[k].tok
+            && s.contains('{')
+        {
+            out.push(Token { tok: Tok::Str(in_text(s, all, deep)?), span: t[k].span });
+            k += 1;
+            continue;
+        }
         let Some((name, f)) = (if let Tok::Ident(n) = &t[k].tok { all.get_key_value(n) } else { None }).filter(|_| is_call) else {
             out.push(t[k].clone());
             k += 1;
@@ -238,7 +247,12 @@ fn calls(t: &[Token], all: &HashMap<String, Function>, deep: usize, at: Option<S
         if deep > DEEP || out.len() > MOST {
             return Err(Diag::error("E0560", format!("`{name}` is made of itself, without an end"), here).fix("a function may use other functions, not itself (nor a built-in shape by its own name: call it something else)"));
         }
-        let names = || f.params.iter().map(|p| p.0.as_str()).collect::<Vec<_>>().join(", ");
+        let names = || {
+            let names = f.params.iter().map(|p| p.0.as_str()).collect::<Vec<_>>().join(", ");
+            // (`let path(a) = …` takes the place of the language's own `path`.)
+            let hides = if crate::resolve::BUILTINS.iter().chain(SHAPES).any(|b| b == name) { format!(". This is your own `let {name}(…)`, which hides the language's `{name}`: give yours another name if you meant that one") } else { String::new() };
+            format!("{names}{hides}")
+        };
         let mut values: Vec<Option<Vec<Token>>> = vec![None; f.params.len()];
         // `leaf(2, h: 3)` of an outline: how high it goes, handed on to the shape it is.
         let mut high: Option<Vec<Token>> = None;
@@ -303,6 +317,48 @@ fn calls(t: &[Token], all: &HashMap<String, Function>, deep: usize, at: Option<S
         k = close + 1;
     }
     Ok(())
+}
+
+/// `text("{force(3)} N")`: the calls in a text's braces as what they stand for.
+fn in_text(text: &str, all: &HashMap<String, Function>, deep: usize) -> Result<String, Diag> {
+    let (mut out, mut rest) = (String::with_capacity(text.len()), text);
+    while let Some((before, after)) = rest.split_once('{') {
+        let Some((inside, left)) = after.split_once('}') else { break };
+        out += before;
+        rest = left;
+        // (Words that are no value are said where the text is made.)
+        let t: Vec<Token> = crate::lexer::lex(inside).unwrap_or_default().into_iter().filter(|x| !matches!(x.tok, Tok::Newline { .. } | Tok::Eof)).collect();
+        if !t.windows(2).any(|w| matches!(&w[0].tok, Tok::Ident(n) if all.contains_key(n)) && w[1].tok == Tok::Sym("(")) {
+            out += &format!("{{{inside}}}");
+            continue;
+        }
+        let mut made = Vec::new();
+        calls(&t, all, deep + 1, None, &mut made)?;
+        out += &format!("{{{}}}", words(&made));
+    }
+    Ok(out + rest)
+}
+
+/// `t` as it would be written.
+fn words(t: &[Token]) -> String {
+    let mut out = String::new();
+    let mut after_word = false;
+    for x in t {
+        let (w, word) = match &x.tok {
+            Tok::Ident(w) => (w.clone(), true),
+            Tok::Num(v, None) => (v.to_string(), true),
+            Tok::Num(v, Some(u)) => (format!("{v} {u}"), true),
+            Tok::Str(s) => (format!("\"{s}\""), true),
+            Tok::Sym(s) => (s.to_string(), false),
+            Tok::Newline { .. } | Tok::Eof => continue,
+        };
+        if word && after_word {
+            out.push(' ');
+        }
+        out += &w;
+        after_word = word;
+    }
+    out
 }
 
 /// `t` with the values in place of the names.

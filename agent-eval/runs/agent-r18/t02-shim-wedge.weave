@@ -1,0 +1,27 @@
+design door_wedges "pack of 4 ribbed TPU door wedges"
+param length = 120 in 60..180
+param width = 30 in 20..60
+param h_thin = 2 in 1.6..6
+param h_thick = 22 in 12..40
+param pitch = 6 in 4..12        // rib to rib
+param groove_w = 3 in 1.5..6    // groove width at the top
+param groove_d = 1.2 in 0.6..2  // rib height
+param spacing = 8 in 4..30      // between wedges on the bed
+let slope = (h_thick - h_thin) / length
+let first = 18                  // plain tip: slides under the door, keeps full thickness
+let n = floor((length - first - 6) / pitch)
+let top_z(x) = h_thin + slope * x
+
+for i in 1..4 {
+  part wedge[i] material TPU {
+    // rib crests lie on the 2 -> 22 mm line; the grooves go below it
+    body = polygon([0, 0], [length, 0], [length, h_thick], [0, h_thin], h: width) at {x: 0, y: (i - 1) * (width + spacing) + width, z: 0} along -y
+    grooves = cut polygon([0, 0.3], [0.7, slope * 0.7 - groove_d], [groove_w - 0.7, slope * (groove_w - 0.7) - groove_d], [groove_w, slope * groove_w + 0.3], h: width + 2) at [for k in 0..n: {x: first + k * pitch, y: (i - 1) * (width + spacing) + width + 1, z: top_z(first + k * pitch)}] along -y
+  }
+  check single_solid(wedge[i])
+  check min_wall(wedge[i]) >= 1.6
+  check width(wedge[i]) == length
+  check depth(wedge[i]) == width
+  check height(wedge[i]) == h_thick
+  check fits_bed(wedge[i], bed: size(220, 220, 250))
+}

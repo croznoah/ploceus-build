@@ -1,0 +1,110 @@
+balanced_arm: Spring-balanced desk arm: two 200 mm parallelogram links, level head, clamps on a 25 mm table
+built in 130 ms, 22 parts, 12 errors, 6 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0540 clamp.keep, E0206 y, E0540 tie1_1.bar, E0540 tie1_1.ends, E0540 tie1_1.stop, W0755 clamp and 5 more (each with its fix under `problems` at the end)
+
+part table (reference): 260 x 400 x 25 mm (x 3..263, y -200..200, z -25..0), 2,600,000 mm³, 6 faces
+
+part clamp (PETG, printed): 86 x 40 x 66 mm (x -36..50, y -20..20, z -54..12), 123,348 mm³, 30 faces, keeps 21.2 ml of water standing after a rinse (60 mm deep), 1 hole or loop through
+  keep    hole d5.5 (M5 clearance)                     FAILED (see problems)
+  (5 more features built; --detail clamp lists them)
+
+part knob (PETG): 37.429 x 37.429 x 14 mm (x 9.286..46.714, y -18.714..18.714, z -84..-70), 13,487.2 mm³, 34 faces, 1 hole or loop through
+  (5 features built; --detail knob lists them)
+
+part pad (PETG, printed): 26 x 26 x 6 mm (x 15..41, y -13..13, z -31..-25), 2,996.2 mm³, 5 faces
+  (2 features built; --detail pad lists them)
+
+part mast (PETG, printed): 32 x 14 x 170.5 mm (x -36..-4, y -7..7, z -47.5..123), 55,737.7 mm³, 48 faces, 8 holes or loops through
+  (9 more features built; --detail mast lists them)
+
+part link1 (PETG, printed): nothing built
+  s_l     stroke 2 points w20 h3.6  FAILED (see problems)
+  s_web   polygon 4 points h21.7    FAILED (see problems)
+  s_r     stroke 2 points w20 h3.6  FAILED (see problems)
+  pivots  cylinder d5.3 h23.7       skipped: uses `s_l`, which failed
+  rol     cylinder d3.3 h23.7       skipped: uses `s_l`, which failed
+  far     cylinder d3.3 h23.7       skipped: uses `s_l`, which failed
+  (0 more features built; --detail link1 lists them)
+
+part roller1 (PETG, printed): nothing built
+  body  revolve polygon 8 points  FAILED (see problems)
+
+part spacer1_1 (PETG, printed): nothing built
+  body  tube d6.4/3.3  FAILED (see problems)
+
+part spacer1_2 (PETG, printed): nothing built
+  body  tube d6.4/3.3  FAILED (see problems)
+
+part spring1 (reference): 49.13 x 10 x 49.13 mm (x 51.212..100.342, y -5..5, z 135.627..184.756), 2,051.9 mm³, 30 faces, 5 holes or loops through
+  (4 features built; --detail spring1 lists them)
+
+part tie1_1 (PETG, printed): nothing built
+  bar     stroke 2 points w10 h3.6  FAILED (see problems)
+  ends    cylinder d12 h3.6         FAILED (see problems)
+  stop    polygon 4 points h3.6     FAILED (see problems)
+  pivots  cylinder d5.3 h5.6        skipped: uses `bar`, which failed
+  (0 more features built; --detail tie1_1 lists them)
+
+part tie1_2 (PETG, printed): nothing built
+  bar     stroke 2 points w10 h3.6  FAILED (see problems)
+  ends    cylinder d12 h3.6         FAILED (see problems)
+  stop    polygon 4 points h3.6     FAILED (see problems)
+  pivots  cylinder d5.3 h5.6        skipped: uses `bar`, which failed
+  (0 more features built; --detail tie1_2 lists them)
+
+part link2 (PETG, printed): nothing built
+  s_l     stroke 2 points w20 h3.6  FAILED (see problems)
+  s_web   polygon 4 points h21.7    FAILED (see problems)
+  s_r     stroke 2 points w20 h3.6  FAILED (see problems)
+  pivots  cylinder d5.3 h23.7       skipped: uses `s_l`, which failed
+  rol     cylinder d3.3 h23.7       skipped: uses `s_l`, which failed
+  far     cylinder d3.3 h23.7       skipped: uses `s_l`, which failed
+  (0 more features built; --detail link2 lists them)
+
+part roller2 (PETG, printed): nothing built
+  body  revolve polygon 8 points  FAILED (see problems)
+
+part spacer2_1 (PETG, printed): nothing built
+  body  tube d6.4/3.3  FAILED (see problems)
+
+part spacer2_2 (PETG, printed): nothing built
+  body  tube d6.4/3.3  FAILED (see problems)
+
+part spring2 (reference): the same as `spring1`, at x 254.52..323.42, y -5..5, z 215.42..225.42
+
+part tie2_1 (PETG, printed): nothing built
+  bar     stroke 2 points w10 h3.6  FAILED (see problems)
+  ends    cylinder d12 h3.6         FAILED (see problems)
+  stop    polygon 4 points h3.6     FAILED (see problems)
+  pivots  cylinder d5.3 h5.6        skipped: uses `bar`, which failed
+  (0 more features built; --detail tie2_1 lists them)
+
+part tie2_2 (PETG, printed): nothing built
+  bar     stroke 2 points w10 h3.6  FAILED (see problems)
+  ends    cylinder d12 h3.6         FAILED (see problems)
+  stop    polygon 4 points h3.6     FAILED (see problems)
+  pivots  cylinder d5.3 h5.6        skipped: uses `bar`, which failed
+  (0 more features built; --detail tie2_2 lists them)
+
+part elbow (PETG, printed): 67 x 14 x 70 mm (x 104.421..171.421, y -7..7, z 188.421..258.421), 42,745.2 mm³, 43 faces, 10 holes or loops through
+  (6 more features built; --detail elbow lists them)
+
+part head (PETG, printed): 67 x 40 x 53 mm (x 353.421..420.421, y -20..20, z 188.421..241.421), 27,406.9 mm³, 22 faces, 3 holes or loops through
+  (5 more features built; --detail head lists them)
+
+part light (reference): 38 x 100 x 70 mm (x 383.421..421.421, y -50..50, z 241.421..311.421), 263,693 mm³, 12 faces
+  (2 features built; --detail light lists them)
+note[N0311] mechanism: driven by `knob` from -1800° to 0°; `knob` advances 6.25 mm along +z over that (1.25 mm a turn)
+note[N0300] motion: `knob` screw about +z through (28, 0, 0), -1800..0° at 1.25 mm a turn (6.25 mm along): moves freely, hits nothing; checked over 5 turns of `knob`
+note[N0311] mechanism: closed loop `mast`, `link1`, `tie1_1`, `elbow`, `link2`, `tie2_1`, `head` (closed by the second line joining `head` to `tie2_1` and … [more: --detail N0311]
+note[N0305] stability: `pad` with `table` on it falls over as it stands (its centre of mass is past the edge of its footprint near x 41, y -1). A bump or a … [more: --detail N0305]
+note[N0102] stands on the table (z -84) on: `knob.body` within x 9.3..46.7, y -18.7..18.7; `knob.grips` (8 copies) within x 9.3..46.7, y -18.7..18.7; `knob.seat` within x 20.4..35.6, y -6.6..6.6
+note[N0303] drops: `spring1`, let go where it is modelled, comes to rest on `table.top` with its centre at (84.7, 0.3, 5)
+note[N0303] drops: `spring2`, let go where it is modelled, falls clear of everything near x 289.5, y 0, after touching `table.top`
+note[N0202] bill of materials: make clamp (156.7 g PETG, 123.3 cm³), knob (17.1 g PETG, 13.5 cm³), pad (3.8 g PETG, 3 cm³), mast (70.8 g PETG, 55.7 cm³), elbow … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `knob`: 25 (16 along z within [x 9.3..46.7, y -18.7..18.7, z -84..-71]; 9 curved within [x 10.2..45.8, y -17.8..17.8, z -70])
+note[N0110] gaps between parts: `table` touches `clamp` over x 3..47.4, y -20..20, z 0; `table` touches `pad` over x 15..41, y -13..13, z -25; `clamp` to `pad` … [more: --detail N0110]
+note[N0604] print: `clamp` lies on its -y side (`print: -y`): 86 x 66 x 40 mm, 3614 mm² on the bed; needs support under 1 face (943.8 mm²): `socket.side` a … [more: --detail N0604]
+note[N0604] print: `knob` lies on its -z side as modelled: 37.4 x 37.4 x 14 mm, 911.4 mm² on the bed; needs no support; bridges `seat.floor` 13.2 mm (within the 15 mm it spans)
+note[N0604] print: `pad` lies on its +z side (`print: +z`): 26 x 26 x 6 mm, 528.2 mm² on the bed; needs no support

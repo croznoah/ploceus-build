@@ -1,0 +1,100 @@
+~/Documents/ploceus-agent-tests/rounds/agent-r18/kit/skills/ploceus-placement/SKILL.md:79:`on ball.side` stands a feature on a sphere facing straight out from its centre (into it for a `cut`); on a torus, straight out from the middle of its tube. A bar bent round (`revolve(polygon([13, 
+~/Documents/ploceus-agent-tests/rounds/agent-r18/kit/skills/ploceus-placement/SKILL.md:82:- Torus: `at {angle: 90, tube: 30}`: `angle` round its axis as for a cylinder, `tube` round the tube (0 the outside, 90 toward the axis's + end, 180 the inside).
+filament_dry_box: Dry box for one 1 kg filament roll, lid sealed with a 3 mm silicone cord
+built in 239 ms, 4 parts, 1 error, 0 warnings; 1 of 7 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0316 seal.ring (each with its fix under `problems` at the end)
+problems: E0316 seal.ring (each with its fix under `problems` at the end)
+
+
+part roll (reference): 200 x 200 x 70 mm (x -100..100, y -100..100, z 2.4..72.4), 2,050,454 mm³, 4 faces, 1 hole or loop through
+part roll (reference): 200 x 200 x 70 mm (x -100..100, y -100..100, z 2.4..72.4), 2,050,454 mm³, 4 faces, 1 hole or loop through
+  spool  tube d200/52 at …    +2,050,454 mm³  [x -100..100, y -100..100, z 2.4..72.4]
+  spool  tube d200/52 at …    +2,050,454 mm³  [x -100..100, y -100..100, z 2.4..72.4]
+
+
+part box (PETG): 218.6 x 218.6 x 74.4 mm (x -109.3..109.3, y -109.3..109.3, z 0..74.4), 223,425 mm³, 51 faces, 8 holes or loops through
+  shell    revolve polygon 7 points                          +2,549,389 mm³  [x -109.3..109.3, y -109.3..109.3, z 0..74.4]
+  boss     cylinder d10.4 h11 x8                               +6,818.9 mm³  [x -108.77..108.77, y -108.77..108.77, z 63.4..74.4]
+  foot     loft circle d10.4 to circle d10.4 (ruled) h13.4 at … repeat … x8, turned about z        +5,594.7 mm³  [x -108.77..108.77, y -108.77..108.77, z 50..63.4]
+  cavity   cylinder d203 h72 at …                            −2,330,314 mm³  [x -101.5..101.5, y -101.5..101.5, z 2.4..74.4]
+  groove   tube d215.4/207 at …                                −6,270.1 mm³  [x -107.7..107.7, y -107.7..107.7, z 72.15..74.4]
+  inserts  hole d5.6 (Heat-set insert M4x8.1) on shell.top x8    −1,793.1 mm³  [x -106.37..106.37, y -106.37..106.37, z 65.3..74.4]
+
+part seal (reference, silicone): nothing built
+part seal (reference, silicone): nothing built
+  ring  torus(d: 2 * g_in + cord, tube: cord)  FAILED (see problems)
+  ring  torus(d: 2 * g_in + cord, tube: cord)  FAILED (see problems)
+
+
+part lid (PETG): 218.6 x 218.6 x 5 mm (x -109.3..109.3, y -109.3..109.3, z 74.4..79.4), 189,437 mm³, 76 faces, 8 holes or loops through
+part lid (PETG): 218.6 x 218.6 x 5 mm (x -109.3..109.3, y -109.3..109.3, z 74.4..79.4), 189,437 mm³, 76 faces, 8 holes or loops through
+  plate  cylinder d218.6 h5 at …                             +187,655 mm³  [x -109.3..109.3, y -109.3..109.3, z 74.4..79.4]
+  ears   cylinder d10.4 h5 x8                                +2,814.8 mm³  [x -108.77..108.77, y -108.77..108.77, z 74.4..79.4]
+  holes  hole d4.5 (M4 clearance) on plate.top through x8      −636.2 mm³  [x -105.82..105.82, y -105.82..105.82, z 74.4..79.4]
+  under  chamfer 0.8 on 9 edges                                −198.1 mm³
+  soft   chamfer 0.8 on 9 edges                                −198.1 mm³
+
+checks
+checks
+  pass  safety_factor(lid) >= 2  (safety_factor(lid) is 3.6 (against PETG yield 42.7 MPa in the peak's direction; peak 11.9 MPa at (-101.6, -41.8, 79.4), where `plate.top` meets `holes.bore[5]`, at a face that is held) in case main [FEA: 15,876 quadratic tets, from the cache; it is not a clean … [more: --detail all]
+  pass  safety_factor(lid) >= 2  (safety_factor(lid) is 3.6 (against PETG yield 42.7 MPa in the peak's direction; peak 11.9 MPa at (-101.6, -41.8, 79.4), where `plate.top` meets `holes.bore[5]`, at a face that is held) in case main [FEA: 15,876 quadratic tets, from the cache; it is not a clean … [more: --detail all]
+  FAIL  deflection(lid) <= 1 mm  (deflection(lid) is 1.79 mm at (0, 0, 76.9) in case main [FEA: 15,876 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (it is held by `lid.holes`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end)]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `lid` about 1.22× deeper in the direction it bends near (0, 0, 76.9) (deflection goes as 1/depth³), or shorten the span, or add a rib along it)  [C0301]
+  FAIL  deflection(lid) <= 1 mm  (deflection(lid) is 1.79 mm at (0, 0, 76.9) in case main [FEA: 15,876 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (it is held by `lid.holes`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end)]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `lid` about 1.22× deeper in the direction it bends near (0, 0, 76.9) (deflection goes as 1/depth³), or shorten the span, or add a rib along it)  [C0301]
+  pass  single_solid(box, lid)  [C0101]
+  pass  single_solid(box, lid)  [C0101]
+  pass  min_wall(box, lid) >= 1.5  (min_wall(box, lid) is 1.6 mm in `box` (thinnest of 2 parts; `lid` 2.95 mm), between `shell.side(5)` and `groove.outside` near (-108.4, -4.7, 72.9))  [C0201]
+  pass  min_wall(box, lid) >= 1.5  (min_wall(box, lid) is 1.6 mm in `box` (thinnest of 2 parts; `lid` 2.95 mm), between `shell.side(5)` and `groove.outside` near (-108.4, -4.7, 72.9))  [C0201]
+  pass  gap(roll, box) >= 0  (gap(roll, box) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(roll, box)`, and the play where they should not touch with `clearance(roll, box) >= …`)  [C0202]
+  pass  gap(roll, box) >= 0  (gap(roll, box) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(roll, box)`, and the play where they should not touch with `clearance(roll, box) >= …`)  [C0202]
+  pass  fits_bed(box, lid, bed: size(220, 220, 250))  [C0102]
+  pass  fits_bed(box, lid, bed: size(220, 220, 250))  [C0102]
+  pass  printable(box, lid)  (`box` on its -z side needs no support, `lid` on its -z side needs no support)  [C0108]
+  pass  printable(box, lid)  (`box` on its -z side needs no support, `lid` on its -z side needs no support)  [C0108]
+note[N0300] motion: `lid` slide along +z, 0..100 mm: moves freely, hits nothing; nothing stops it at 100 mm: it slides on past it, so it stays at an end only if something holds it there (a face it comes to rest against, a detent bump it clicks over, a snug pin; free play does not); past 0 mm it runs on 2 to 5 mm until `lid` meets `roll`
+note[N0300] motion: `lid` slide along +z, 0..100 mm: moves freely, hits nothing; nothing stops it at 100 mm: it slides on past it, so it stays at an end only if something holds it there (a face it comes to rest against, a detent bump it clicks over, a snug pin; free play does not); past 0 mm it runs on 2 to 5 mm until `lid` meets `roll`
+note[N0201] hardware: 8x M4x8.1 heat set insert at `box.inserts`: the screws through `lid.holes` thread into them
+note[N0201] hardware: 8x M4x12 thumb screw at `lid.holes`: 12 mm long from under the head; held by an insert, 7 mm of it past the mouth of the insert in `box.inserts`
+note[N0201] hardware: 1x silicone cord 3 mm, about 0.7 m (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make box (283.8 g PETG, 223.4 cm³), lid (240.6 g PETG, 189.4 cm³); buy 8x M4x8.1 heat set insert, 8x M4x12 thumb screw (hand tight, crosswise), silicone cord 3 mm, about 0.7 m; not made here (reference) roll
+note[N0111] sharp outside edges running into the rounds on `lid`: 32 (32 curved within [x -102.6..102.6, y -102.6..102.6, z 74.4..79.4])
+note[N0110] gaps between parts: `roll` touches `box` over x -100..100, y -100..100, z 2.4; `roll` to `lid` 2 mm at the closest, near (-86.7, -49.8, 73.4); `box` touches `lid` in 2 places: [x -108.8..108.8, y -108.8..108.8, z 74.4], [x -103.5..103.5, y -103.5..103.5, z 74.4]
+note[N0604] print: `box` lies on its -z side as modelled: 218.6 x 218.6 x 74.4 mm, 33243 mm² on the bed; needs no support
+note[N0604] print: `lid` lies on its -z side as modelled: 218.6 x 218.6 x 5 mm, 37447.1 mm² on the bed; needs no support
+note[N0602] material: `box` PETG 283.8 g solid, about 283.8 g printed, 92.89 m of filament; `lid` PETG 240.6 g solid, about 240.6 g printed, 78.76 m of filament; in all PETG 524.3 g, 171.65 m (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `box`; plate 2: `lid`); export writes one 3MF per plate
+note[N0600] structural: `lid` case main, FEA: 15,876 quadratic tets, from the cache: deflection 1.79 mm at (0, 0, 76.9) toward +z; stress 11.9 MPa at (-101.6, -41.8, 79.4); safety factor 3.6 against PETG yield 42.7 MPa in the peak's direction; pulls its layers apart at 0 MPa near (-104.5, 18.2, 79.4); note: stopped refining at 15876 tets (the next mesh, ~17006 tets, would pass the run's allowance of 16000 tets over … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 329.867 N toward +z
+    force 329.867 N over lid.plate.bottom (37,470.9 mm², 1 face) toward +z on `lid`
+    fixed lid.holes on `lid` (565.5 mm², 1 face, facing several ways)
+
+problems
+error[E0316] seal.ring: unknown shape or function `torus`
+  --> design.weave:50:10
+   |  ring = torus(d: 2*g_in + cord, tube: cord) at {x: 0, y: 0, z: top_z - g_depth + cord/2}
+   |         ^^^^^
+   = fix: a ring is a round outline turned round an axis away from it: `revolve(polygon([13, -6, 6], [25, -6, 6], [25, 6, 6], [13, 6, 6]))` is a 12 mm bar bent into a ring (each corner rounded by 6); a flat ring is a `tube(d:, t:, h:)`
+end: 1 error, 0 warnings; 1 of 7 checks FAILED; first error[E0316] seal.ring; fix: a ring is a round outline turned round an axis away from it: `revolve(polygon([13, -6, 6], [25, -6, 6], [25, 6, 6], [13, 6, 6]))` is a 12 mm bar bent into a rin…; all of them, with fixes, under `problems` above
+checks
+  pass  deflection(lid) <= 1 mm  (deflection(lid) is 0.38 mm at (77.3, -77.3, 79.4) in case main [FEA: 14,997 quadratic tets, 218 ms; it is not a clean beam, plate or pressure vessel (it is held by `lid.holes`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end)]; … [more: --detail all]
+  pass  safety_factor(lid) >= 2  (safety_factor(lid) is 17 (against PETG yield 42.9 MPa in the peak's direction; peak 2.52 MPa at (101.3, -42.9, 79.4), where `plate.top` meets `holes.bore[8]`, at a face that is held) in case main [FEA: 14,997 quadratic tets, 218 ms; it is not a clean beam, plate or … [more: --detail all]
+note[N0610] print: `lid` (36954.4 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `lid` lies on its -z side as modelled: 218.6 x 218.6 x 5.3 mm, 989.4 mm² on the bed; needs support under 2 faces (36954.4 mm²): `plate.bottom` a flat underside bridging 208.4 mm, more than the 15 mm the material spans, 34121.4 mm² at [x -104.3..104.3, y -104.2..104.2, z 74.4]; `plate.bottom` a flat underside sticking out 11.6 mm over nothing (held at one end only, so it is no bridge), 2833 mm² at … [more: --detail N0604]
+note[N0602] material: `lid` PETG 241.5 g solid, about 241.5 g printed, 79.05 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `lid` case main, FEA: 14,997 quadratic tets, 218 ms: deflection 0.38 mm at (77.3, -77.3, 79.4) toward (-0.046, 0.046, 0.998); stress 2.52 MPa at (101.3, -42.9, 79.4); safety factor 17 against PETG yield 42.9 MPa in the peak's direction; pulls its layers apart at 0 MPa near (-33.5, -78.6, 76.9); note: stopped refining at 14997 tets (the next mesh, ~16661 tets, would pass the run's allowance of … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+filament_dry_box: Dry box for one 1 kg filament roll, lid sealed with a 3 mm silicone cord
+built in 255 ms, 4 parts, 1 error, 0 warnings; 1 of 7 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  deflection(lid) <= 1 mm  (deflection(lid) is 1.79 mm at (0, 0, 76.9) in case main [FEA: 15,876 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (it is held by `lid.holes`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end)]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `lid` about 1.22× deeper in the direction it bends near (0, 0, 76.9) (deflection goes as 1/depth³), or shorten the span, or add a rib along it)  [C0301]
+error[E0316] seal.ring: unknown shape or function `torus`
+  --> design.weave:50:10
+   |  ring = torus(d: 2*g_in + cord, tube: cord) at {x: 0, y: 0, z: top_z - g_depth + cord/2}
+   |         ^^^^^
+   = fix: a ring is a round outline turned round an axis away from it: `revolve(polygon([13, -6, 6], [25, -6, 6], [25, 6, 6], [13, 6, 6]))` is a 12 mm bar bent into a ring (each corner rounded by 6); a flat ring is a `tube(d:, t:, h:)`
+wrote a.png (2 views, drawn on the CPU in 75 ms)
+wrote b.png (4 views, drawn on the CPU in 195 ms)
+wrote c.png (4 views, drawn on the CPU in 71 ms)

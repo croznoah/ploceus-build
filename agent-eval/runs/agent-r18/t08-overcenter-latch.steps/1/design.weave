@@ -1,0 +1,134 @@
+design draw_latch "Over-centre draw latch: pulls a box lid down 4 mm and snaps shut"
+// Front of the box is y = 0 (the latch stands out toward -y); the lid seam is z = 0.
+
+param draw      = 4    in 2..5      // how far the lid is pulled down
+param crank     = 8    in 7..9      // lever pivot to link pivot
+param over      = 2    in 1.2..2.5  // how far the link pivot ends up past centre
+param lever_t   = 5    in 4.5..6    // lever cheek thickness
+param link_w    = 10   in 8..14     // link width
+param link_t    = 4    in 3.5..5    // link strap thickness: it is the spring
+param side_gap  = 0.3  in 0.2..0.5  // running clearance each side
+param pin_d     = 3.4  in 3.2..3.6  // running hole for an M3 screw
+param grab      = 0.5  in 0.3..0.7  // how far each detent tongue is pushed aside
+param pull      = 100 N in 50 N..150 N   // design tension in the link
+
+let plate_b = 5        // base plate
+let plate_k = 4        // keeper plate
+let pu = 12.7          // pins stand this far off the box
+let az = -12           // lever pivot height
+let cz = 8             // keeper bar height
+let by = -pu + over    // link pivot, latch shut
+let bz = az - sqrt(crank * crank - over * over)
+let w = 52
+let lever_in  = link_w / 2 + side_gap
+let lever_out = lever_in + lever_t
+let ear_in  = lever_out + side_gap
+let ear_out = ear_in + 5
+let kear_out = lever_in + 5
+let dz = -35           // detent height
+let tip = -62
+let face = -pu - 7     // outer face of the handle
+let web = face + 4.5
+let neck = 1.5         // half width of the detent prong; its barbs reach grab past the ridges
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+let barb = neck + 0.2 + grab
+
+part box_front reference color "#c9a477" {
+  wall = box(110, 12, h: 90) at {x: 0, y: 6, z: -90}
+}
+part box_lid reference color "#d8b98c" {
+  rim = box(110, 12, h: 32) at {x: 0, y: 6, z: 0}
+}
+
+// Screwed to the box. Two sprung tongues in the plate grip the lever's prong.
+part base material PETG print: +y color "#3b4148" {
+  plate = polygon([-w/2, -44, r: 5], [w/2, -44, r: 5], [w/2, -2, r: 5], [-w/2, -2, r: 5], h: plate_b) at {x: 0, y: 0, z: 0} along -y
+  ears = add polygon([-3, -3], [-pu - 0.5, -5, r: 4], [-pu - 5.7, -7, r: 5], [-pu - 5.7, -17, r: 5], [-pu - 0.5, -20, r: 4], [-3, -25], h: 5) at [{x: ear_in, y: 0, z: 0}, {x: -ear_out, y: 0, z: 0}] along +x
+  slit_out = cut box(x: 1.5, y: 20, z: 18.5) at [{x: -5.25, y: 0, z: -40.5}, {x: 5.25, y: 0, z: -40.5}]
+  slit_mid = cut box(x: 5, y: 20, z: 18.5) at {x: 0, y: 0, z: -40.5}
+  slit_end = cut box(x: 12, y: 20, z: 2.5) at {x: 0, y: 0, z: -40.5}
+  ridge_r = add polygon([2.6, -3.9], [neck + 0.2, -3], [2.6, -2.1], h: 6) at {x: 0, y: 0, z: -38}
+  ridge_l = add polygon([-2.6, -3.9], [-neck - 0.2, -3], [-2.6, -2.1], h: 6) at {x: 0, y: 0, z: -38}
+  pin  = cut hole(d: pin_d, depth: 2 * ear_out) at {x: -ear_out, y: -pu, z: az} along +x
+  trap = cut hex(af: 5.7, h: 2.2) at {x: ear_out - 2.2, y: -pu, z: az} along +x spin 30
+  screws = cut hole(d: 3.9, csk: 7.6) on plate.top at [{x: -21, z: -22}, {x: 21, z: -22}, {x: -21, z: -38}, {x: 21, z: -38}] through
+}
+
+// Screwed to the lid. Slots set the pull; the middle hole locks the setting.
+part keeper material PETG print: +y color "#3b4148" {
+  plate = polygon([-w/2, 1, r: 5], [w/2, 1, r: 5], [w/2, 26, r: 5], [-w/2, 26, r: 5], h: plate_k) at {x: 0, y: 0, z: 0} along -y
+  ears = add polygon([-2, 1.5], [-pu - 0.5, 2, r: 4], [-pu - 5.2, 3.5, r: 4.5], [-pu - 5.2, 12.7, r: 4.5], [-pu - 0.5, 14, r: 4], [-2, 16], h: 5) at [{x: lever_in, y: 0, z: 0}, {x: -kear_out, y: 0, z: 0}] along +x
+  bar  = cut hole(d: 3.2, depth: 2 * kear_out) at {x: -kear_out, y: -pu, z: cz} along +x
+  trap = cut hex(af: 5.7, h: 2.2) at {x: kear_out - 2.2, y: -pu, z: cz} along +x spin 30
+  adjust = cut slot(8, 4) on plate.top at [{x: -20, z: 9}, {x: 20, z: 9}] spin 90 through
+  lock   = cut hole(d: 3.9, csk: 7.6) on plate.top at {x: 0, z: 20.5} through
+}
+
+part lever material PETG print: -y color "#d9572b" {
+  cheeks = polygon([-8, -6.3, r: 4], [-pu - 0.6, -6.3, r: 3], [face, -12.9], [face, tip], [web, tip, r: 2], [web, -51, r: 4], [-5, -41, r: 1.5], [-5, -36], [-5.5, -35], [-5.5, -14, r: 3], h: 2 * lever_out) at {x: -lever_out, y: 0, z: 0} along +x
+  mid  = cut box(x: 2 * lever_in, y: -web, z: 70) at {x: 0, y: web / 2, z: -65}      // leaves the 4.5 mm handle web
+  slot_ = cut box(x: 2 * lever_in, y: 30, z: 40) at {x: 0, y: -15, z: az - 20}   // the link swings through here
+  prong = add polygon([-neck, web - 0.5], [-neck, -2.55 - grab], [-barb, -2.35], [-barb, -1.9], [-barb + 1.2, -0.7], [barb - 1.2, -0.7], [barb, -1.9], [barb, -2.35], [neck, -2.55 - grab], [neck, web - 0.5], h: 5) at {x: 0, y: 0, z: dz - 2.5}
+  pin   = cut hole(d: pin_d, depth: 2 * lever_out) at {x: -lever_out, y: -pu, z: az} along +x
+  link_pin = cut hole(M3 countersunk, depth: lever_t + 2) at {x: -lever_out, y: by, z: bz} along +x
+  link_tap = cut hole(M3 tap, depth: lever_t + 2) at {x: lever_in - 1, y: by, z: bz} along +x
+}
+
+part link material PETG print: -x color "#8d99a6" {
+  strap = stroke([by, bz], [-pu - 4.8, bz + 2.5], [-pu - 4.8, 0], [-pu - 3.8, cz], w: link_t, r: 4, h: link_w) at {x: -link_w/2, y: 0, z: 0} along +x
+  eye   = add cylinder(d: 8, h: link_w) at {x: -link_w/2, y: by, z: bz} along +x
+  head  = add cylinder(d: 10.8, h: link_w) at {x: -link_w/2, y: -pu, z: cz} along +x
+  seat  = cut cylinder(d: 3.6, h: link_w + 2) at {x: -link_w/2 - 1, y: -pu, z: cz} along +x
+  mouth = cut box(x: link_w + 2, y: 3.6, z: 8) at {x: 0, y: -pu, z: cz - 8}
+  trim  = cut box(x: link_w + 2, y: 10, z: 8) at {x: 0, y: -pu + 5, z: cz - 1.5 - 8}
+  pin   = cut hole(d: pin_d, depth: link_w) at {x: -link_w/2, y: by, z: bz} along +x
+}
+
+assembly {
+  lever  hinge -x at {y: -pu, z: az} range [0, 88] "swing the handle out and up"
+  link   hinge -x at {y: by, z: bz} on lever
+  keeper slide +z
+  link   hinge -x at {y: -pu, z: cz} on keeper
+  box_lid with keeper
+}
+
+hardware M3x35 socket x1 at base.pin nut: base.trap "lever pivot"
+hardware M3x20 countersunk socket screw x1 at lever.link_pin "link pivot"
+hardware M3x25 socket x1 at keeper.bar nut: keeper.trap "keeper bar"
+hardware 3.5x16 wood screw x4 at base.screws "base to box"
+hardware 3.5x13 tapping screw x2 at keeper.adjust "pan head: slide the keeper to set the pull"
+hardware M3 lock nut x1 at base.trap
+hardware M3 lock nut x1 at keeper.trap
+hardware 3.5x16 wood screw x1 at keeper.lock "locks the keeper once set"
+
+fixed base.screws
+rests base.plate.bottom
+load (pull) on base.pin toward +z
+fixed keeper.lock, keeper.adjust
+rests keeper.plate.bottom
+load (pull) on keeper.bar toward -z
+fixed link.pin
+load (pull) on link.seat toward +z
+fixed lever.pin
+load (pull) on lever.link_pin, lever.link_tap toward +z
+loadcase handle { load 60 N at {x: 0, y: -pu - 7, z: -58} on lever toward +y }
+loadcase lifted { load 60 N at {x: 0, y: -pu - 2.5, z: -58} on lever toward -y }
+loadcase snap {
+  load (grab * 1 mm) on base.ridge_r toward +x
+}
+
+check single_solid(base)
+check single_solid(keeper)
+check single_solid(lever)
+check single_solid(link)
+check safety_factor(base) >= 2
+check safety_factor(keeper) >= 2
+check safety_factor(link) >= 2
+check safety_factor(lever) >= 2
+check flex_strain(base, case: snap) <= 0.02
+check looks("front: a narrow orange handle hangs between two dark screw plates, a grey link joins them; side: a slim handle lying parallel to the box with a finger gap behind its tip", seen: "front: narrow orange handle between two dark rounded screw plates, grey link running up from its slot; side: slim straight handle parallel to the box, open gap behind its tip")
+check top(keeper, pose: "lever=max") >= 26 + draw   // the lid is caught this far up
+accept W0720 lever "the prong's barbs push the two sprung tongues aside over the last few degrees: that is the snap"
+accept W0582 lever.link_pin "the thread only keeps the screw from sliding out; the pull is across it, and the base's ear covers its head"

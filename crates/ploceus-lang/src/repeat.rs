@@ -47,10 +47,12 @@ pub(crate) fn expand(mut tokens: Vec<Token>, there: &Elsewhere) -> Result<Vec<To
     }
     let mut consts = Known { nums: HashMap::new(), lists: HashMap::new() };
     for t in there.used.iter().filter_map(|u| crate::lexer::lex(u).ok()) {
-        consts.nums.extend(consts_of(&t));
+        let own = consts_of(&t, &consts.nums);
+        consts.nums.extend(own);
         consts.lists.extend(lists(&t));
     }
-    consts.nums.extend(consts_of(&tokens));
+    let own = consts_of(&tokens, &consts.nums);
+    consts.nums.extend(own);
     consts.lists.extend(lists(&tokens));
     let tokens = pairs(tokens);
     let mut out = Vec::with_capacity(tokens.len());
@@ -91,17 +93,52 @@ fn pairs(mut t: Vec<Token>) -> Vec<Token> {
     t
 }
 
-/// `let n = 8`: every value that is one plain number.
-fn consts_of(tokens: &[Token]) -> HashMap<String, f64> {
-    let mut consts: HashMap<String, f64> = HashMap::new();
-    for w in tokens.windows(4) {
-        if let [Token { tok: Tok::Ident(k), .. }, Token { tok: Tok::Ident(n), .. }, Token { tok: Tok::Sym("="), .. }, Token { tok: Tok::Num(v, None), .. }] = w
-            && (k == "param" || k == "let")
-        {
-            consts.insert(n.clone(), *v);
+/// `let n = 8`, `let m = floor((length - 10) / n)`: every value that comes to one plain number,
+/// worked out from the ones `known` already and from each other.
+fn consts_of(tokens: &[Token], known: &HashMap<String, f64>) -> HashMap<String, f64> {
+    let mut lines: Vec<(&str, &[Token])> = Vec::new();
+    let mut own = 0;
+    for (k, t) in tokens.iter().enumerate() {
+        if let Tok::Newline { indent } = t.tok {
+            own = indent;
+        }
+        let [Token { tok: Tok::Ident(kw), .. }, Token { tok: Tok::Ident(n), .. }, Token { tok: Tok::Sym("="), .. }, ..] = &tokens[k..] else { continue };
+        if kw != "param" && kw != "let" {
+            continue;
+        }
+        // Up to the end of its line, with the deeper lines that carry it on (`in 1..9`, a
+        // param's range, and its words are not part of it).
+        let from = k + 3;
+        let end = (from..tokens.len())
+            .find(|&j| match &tokens[j].tok {
+                Tok::Newline { indent } => *indent <= own,
+                Tok::Ident(w) => w == "in",
+                Tok::Eof | Tok::Str(_) | Tok::Sym("}") => true,
+                _ => false,
+            })
+            .unwrap_or(tokens.len());
+        lines.push((n, &tokens[from..end]));
+    }
+    let mut all = known.clone();
+    // (One of its own is not the one of that name outside.)
+    lines.iter().for_each(|l| {
+        all.remove(l.0);
+    });
+    let mut consts = HashMap::new();
+    loop {
+        let before = consts.len();
+        lines.retain(|(n, v)| match value(v, &all) {
+            Some(v) => {
+                all.insert(n.to_string(), v);
+                consts.insert(n.to_string(), v);
+                false
+            }
+            None => true,
+        });
+        if consts.len() == before {
+            return consts;
         }
     }
-    consts
 }
 
 /// What is known before the build: the values that are one number, and those that are a list
@@ -204,7 +241,7 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
         let whole = |part: &[Token]| {
             value(part, consts).filter(|v| v.fract() == 0.0).ok_or_else(|| {
                 let at = part.first().map_or(start, |p| p.span.to(part[part.len() - 1].span));
-                Diag::error("E0303", "`for` round lines counts in whole numbers known before the build", at).fix("write the numbers, or the name of a `let` or `param` that is one number (`let n = 8`)")
+                Diag::error("E0303", "`for` round lines counts in whole numbers known before the build", at).fix("write the numbers, or a `let` or `param` that comes to one plain whole number: `let n = 8`, `let n = floor((length - 10) / 8)` (no lengths with a unit in it, and nothing measured on a part). Copies of one feature need no such number: `at [for i in 0..n: {x: i * 8, y: 0}]`")
             })
         };
         let (lo, hi) = match (&over, dots) {
@@ -269,7 +306,7 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
             }
             for (j, x) in body.iter().enumerate() {
                 // Not a field or an argument that happens to have its name.
-                let stands = crate::scope::stands(body, j) && !way(body, j);
+                let stands = crate::scope::stands(body, j) && !crate::scope::way(body, j);
                 if let (Some(it), Tok::Ident(w)) = (item, &x.tok)
                     && w == named
                     && stands
@@ -315,7 +352,7 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
             // Its own `let`s, and what they say about the loops inside it (`let n = i`).
             crate::scope::pass(&mut copy, n);
             let from = out.len();
-            let own = consts_of(&copy);
+            let own = consts_of(&copy, &known.nums);
             if own.is_empty() {
                 blocks(&copy, known, out, made)?;
             } else {
@@ -361,15 +398,6 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
         k = close + 1;
     }
     Ok(())
-}
-
-/// Whether the word at `j` is a way to go, `along +x`, though a loop counts with an `x` of its own.
-fn way(t: &[Token], j: usize) -> bool {
-    let word = |k: usize| if let Some(Tok::Ident(w)) = t.get(k).map(|t| &t.tok) { w.as_str() } else { "" };
-    matches!(word(j), "x" | "y" | "z")
-        && j >= 2
-        && matches!(t[j - 1].tok, Tok::Sym("+" | "-"))
-        && (matches!(word(j - 2), "along" | "toward" | "slide" | "hinge" | "around") || t[j - 2].tok == Tok::Sym("(") && j >= 3 && word(j - 3) == "side")
 }
 
 /// The number in place of the name in every `{…}` of a text; what is only the number is said.
@@ -490,6 +518,23 @@ fn value(t: &[Token], consts: &HashMap<String, f64>) -> Option<f64> {
         *k += 1;
         match x {
             Tok::Num(v, None) => Some(*v),
+            Tok::Ident(n) if t.get(*k).is_some_and(|x| x.tok == Tok::Sym("(")) => {
+                *k += 1;
+                let mut given = vec![sum(t, k, c)?];
+                while t.get(*k)?.tok == Tok::Sym(",") {
+                    *k += 1;
+                    given.push(sum(t, k, c)?);
+                }
+                (t.get(*k)?.tok == Tok::Sym(")")).then(|| *k += 1)?;
+                match (n.as_str(), &given[..]) {
+                    ("floor" | "round_down", [x]) => Some((x + 1e-9).floor()),
+                    ("ceil" | "round_up", [x]) => Some((x - 1e-9).ceil()),
+                    ("abs", [x]) => Some(x.abs()),
+                    ("min", v) => v.iter().copied().reduce(f64::min),
+                    ("max", v) => v.iter().copied().reduce(f64::max),
+                    _ => None,
+                }
+            }
             Tok::Ident(n) => c.get(n).copied(),
             Tok::Sym("-") => atom(t, k, c).map(|v| -v),
             Tok::Sym("(") => {

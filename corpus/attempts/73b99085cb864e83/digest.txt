@@ -1,0 +1,143 @@
+d not answer]; assumes solid, as the design gives … [more: --detail all]
+  pass  safety_factor(up1) >= 2  (safety_factor(up1) is 8.26 (against PETG yield 44.4 MPa in the peak's direction; peak 5.38 MPa at (70.2, 23.8, 19.2), on `bore.side`) in case lift [FEA: 81,263 quadratic tets, 3669 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no … [more: --detail all]
+  pass  safety_factor(up1) >= 2  (safety_factor(up1) is 8.26 (against PETG yield 44.4 MPa in the peak's direction; peak 5.38 MPa at (70.2, 23.8, 19.2), on `bore.side`) in case lift [FEA: 81,263 quadratic tets, 3669 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no … [more: --detail all]
+  pass  safety_factor(base) >= 2  (safety_factor(base) is 12.2 (against PETG yield 44.9 MPa in the peak's direction; peak 3.68 MPa at (-8.4, 24.3, 16.7), on `pivots.side[2]`) in case lift [FEA: 74,544 quadratic tets, 5553 ms; fine FEA: the quick one could not answer]; assumes solid, as the design … [more: --detail all]
+  pass  safety_factor(base) >= 2  (safety_factor(base) is 12.2 (against PETG yield 44.9 MPa in the peak's direction; peak 3.68 MPa at (-8.4, 24.3, 16.7), on `pivots.side[2]`) in case lift [FEA: 74,544 quadratic tets, 5553 ms; fine FEA: the quick one could not answer]; assumes solid, as the design … [more: --detail all]
+  pass  safety_factor(saddle) >= 2  (safety_factor(saddle) is 11.1 (against PETG yield 43.4 MPa in the peak's direction; peak 3.92 MPa at (9.5, -14, 41.4), on `pivots.side[1]`) in case lift [FEA: 20,914 quadratic tets, 635 ms; it is not a clean beam, plate or pressure vessel (8.22 mm out from where … [more: --detail all]
+  pass  safety_factor(saddle) >= 2  (safety_factor(saddle) is 11.1 (against PETG yield 43.4 MPa in the peak's direction; peak 3.92 MPa at (9.5, -14, 41.4), on `pivots.side[1]`) in case lift [FEA: 20,914 quadratic tets, 635 ms; it is not a clean beam, plate or pressure vessel (8.22 mm out from where … [more: --detail all]
+  pass  safety_factor(nut_bar) >= 2  (safety_factor(nut_bar) is 3.89 (against PETG yield 45 MPa in the peak's direction; peak 11.6 MPa at (-63.4, 0, 33.5), on `rod_h.side`) in case lift [FEA: 39,937 quadratic tets, 1734 ms; fine FEA: the quick one could not answer]; assumes solid, as the design … [more: --detail all]
+  pass  safety_factor(nut_bar) >= 2  (safety_factor(nut_bar) is 3.89 (against PETG yield 45 MPa in the peak's direction; peak 11.6 MPa at (-63.4, 0, 33.5), on `rod_h.side`) in case lift [FEA: 39,937 quadratic tets, 1734 ms; fine FEA: the quick one could not answer]; assumes solid, as the design … [more: --detail all]
+  pass  safety_factor(thrust_bar) >= 2  (safety_factor(thrust_bar) is 4.21 (against PETG yield 45 MPa in the peak's direction; peak 10.7 MPa at (63.8, -2.2, 34.7), on `bar.side`) in case lift [FEA: 34,498 quadratic tets, 1218 ms; fine FEA: the quick one could not answer]; assumes solid, as the … [more: --detail all]
+  pass  safety_factor(thrust_bar) >= 2  (safety_factor(thrust_bar) is 4.21 (against PETG yield 45 MPa in the peak's direction; peak 10.7 MPa at (63.8, -2.2, 34.7), on `bar.side`) in case lift [FEA: 34,498 quadratic tets, 1218 ms; fine FEA: the quick one could not answer]; assumes solid, as the … [more: --detail all]
+  pass  (w_n / tan(asin((h_low - zb - zs) / (2 * arm))) + 4 * (w_n / (2 * sin(asin((h_low - zb - zs) / (2 * arm))))) * mu_pin * (tr_d / 2 + 3) / (2 * arm * sin(asin((h_low - zb - zs) / (2 * arm))))) * (r_thr * (t_lead + t_mu) / (1 - t_lead * t_mu) + 0.005 * 8.5) / (knob_d / 2) <= 40  ((w_n / … [more: --detail all]
+  pass  (w_n / tan(asin((h_low - zb - zs) / (2 * arm))) + 4 * (w_n / (2 * sin(asin((h_low - zb - zs) / (2 * arm))))) * mu_pin * (tr_d / 2 + 3) / (2 * arm * sin(asin((h_low - zb - zs) / (2 * arm))))) * (r_thr * (t_lead + t_mu) / (1 - t_lead * t_mu) + 0.005 * 8.5) / (knob_d / 2) <= 40  ((w_n / … [more: --detail all]
+  pass  (w_n / tan(asin((h_low - zb - zs) / (2 * arm))) + 4 * (w_n / (2 * sin(asin((h_low - zb - zs) / (2 * arm))))) * mu_pin * (tr_d / 2 + 3) / (2 * arm * sin(asin((h_low - zb - zs) / (2 * arm))))) * (r_thr * (t_lead + t_mu) / (1 - t_lead * t_mu) + 0.005 * 8.5) <= 1000  ((w_n / tan(asin((h_low - … [more: --detail all]
+  pass  (w_n / tan(asin((h_low - zb - zs) / (2 * arm))) + 4 * (w_n / (2 * sin(asin((h_low - zb - zs) / (2 * arm))))) * mu_pin * (tr_d / 2 + 3) / (2 * arm * sin(asin((h_low - zb - zs) / (2 * arm))))) * (r_thr * (t_lead + t_mu) / (1 - t_lead * t_mu) + 0.005 * 8.5) <= 1000  ((w_n / tan(asin((h_low - … [more: --detail all]
+  pass  top(saddle) <= h_low + 0.1  (top(saddle) is 60 mm)  [C0207]
+  pass  top(saddle) <= h_low + 0.1  (top(saddle) is 60 mm)  [C0207]
+  pass  top(saddle, pose: "low1=max") >= h_high - 0.1  (top is 140 mm posed low1=45.9, low2=45.9, thrust_bar=45.9, nut_bar=-45.9, up1=45.9, up2=45.9, saddle=-45.9 [tier: joints posed, closed loops solved])  [C0207]
+  pass  top(saddle, pose: "low1=max") >= h_high - 0.1  (top is 140 mm posed low1=45.9, low2=45.9, thrust_bar=45.9, nut_bar=-45.9, up1=45.9, up2=45.9, saddle=-45.9 [tier: joints posed, closed loops solved])  [C0207]
+  pass  min_wall(low1) >= 1.6  (min_wall(low1) is 1.746 mm, across `g2.flank` near (7.6, -15, 22.1))  [C0201]
+  pass  min_wall(low1) >= 1.6  (min_wall(low1) is 1.746 mm, across `g2.flank` near (7.6, -15, 22.1))  [C0201]
+  pass  min_wall(base) >= 1.6  (min_wall(base) is 3.9 mm, between `floor_.bottom` and `note1.floor` near (44.5, -32.5, 2))  [C0201]
+  pass  min_wall(base) >= 1.6  (min_wall(base) is 3.9 mm, between `floor_.bottom` and `note1.floor` near (44.5, -32.5, 2))  [C0201]
+  pass  single_solid(base, saddle, low1, low2, up1, up2, nut_bar, thrust_bar, knob, stop_sleeve)  [C0101]
+  pass  single_solid(base, saddle, low1, low2, up1, up2, nut_bar, thrust_bar, knob, stop_sleeve)  [C0101]
+note[N0311] mechanism: closed loop `low1`, `low2`, `thrust_bar`, `nut_bar`, `up1`, `up2`, `saddle` (closed by the second line joining `saddle` to `up2` and … [more: --detail N0311]
+note[N0311] mechanism: closed loop `low1`, `low2`, `thrust_bar`, `nut_bar`, `up1`, `up2`, `saddle` (closed by the second line joining `saddle` to `up2` and … [more: --detail N0311]
+note[N0201] hardware: 2x M6x60 socket head screw at `base.pivots`: 60 mm long from under the head; held by a lock nut against `low1`, 12.3 mm from the face it goes in at, 41.7 mm of the bolt past it
+note[N0201] hardware: 2x M6x60 socket head screw at `saddle.pivots`: 60 mm long from under the head; held by a lock nut against `saddle`, 6 mm from the face it goes in at, 48 mm of the bolt past it
+note[N0202] bill of materials: make base (73.1 g PETG, 57.6 cm³), saddle (31.9 g PETG, 25.1 cm³), low1 (30.2 g PETG, 23.8 cm³), up1 (31.8 g PETG, 25 cm³), low2 … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `knob`: 36 (16 along x within [x 90.4..110, y -24.5..24.5, z 4.7..53.8]; 20 curved within [x 89.2..111.2, y -23.2..23.2, z 6.1..52.4])
+note[N0110] gaps between parts: `base` to `low1` 0.3 mm at the closest, near (5.1, 19.2, 6.6); `base` to `low2` 0.3 mm at the closest, near (-8.5, -19.2, … [more: --detail N0110]
+note[N0650] gears: `low1.g1` spur gear 16 teeth, module 1.25, pressure 20 deg: pitch d 20, tip d 22.5, root d 16.88, base d 18.79; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `low1.g2` spur gear 16 teeth, module 1.25, pressure 20 deg: pitch d 20, tip d 22.5, root d 16.88, base d 18.79; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `up1.g1` spur gear 16 teeth, module 1.25, pressure 20 deg: pitch d 20, tip d 22.5, root d 16.88, base d 18.79; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `up1.g2` spur gear 16 teeth, module 1.25, pressure 20 deg: pitch d 20, tip d 22.5, root d 16.88, base d 18.79; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `low2.g1` spur gear 16 teeth, module 1.25, pressure 20 deg: pitch d 20, tip d 22.5, root d 16.88, base d 18.79; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `low2.g2` spur gear 16 teeth, module 1.25, pressure 20 deg: pitch d 20, tip d 22.5, root d 16.88, base d 18.79; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `up2.g1` spur gear 16 teeth, module 1.25, pressure 20 deg: pitch d 20, tip d 22.5, root d 16.88, base d 18.79; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `up2.g2` spur gear 16 teeth, module 1.25, pressure 20 deg: pitch d 20, tip d 22.5, root d 16.88, base d 18.79; under 18 teeth the cutter … [more: --detail N0650]
+note[N0604] print: `base` lies on its -z side as modelled: 124 x 92 x 23 mm, 10402.4 mm² on the bed; needs no support; the load path from `base.floor_.bottom` … [more: --detail N0604]
+note[N0604] print: `saddle` lies on its +z side (`print: +z`): 58 x 54.6 x 23.5 mm, 3015.8 mm² on the bed; needs no support; the load path from … [more: --detail N0604]
+note[N0604] print: `low1` lies on its tie_.side(1) side (`print: tie_.side(1)`): 90.1 x 38 x 30.2 mm, 0 mm² on the bed; needs support under 5 faces (1596 mm²): … [more: --detail N0604]
+note[N0604] print: `up1` lies on its tie_.side(1) side (`print: tie_.side(1)`): 90.1 x 50.6 x 30.2 mm, 0 mm² on the bed; needs support under 5 faces (1853.6 … [more: --detail N0604]
+note[N0604] print: `low2` lies on its tie_.side(1) side (`print: tie_.side(1)`): 90.1 x 38 x 30.2 mm, 0 mm² on the bed; needs support under 5 faces (1596 mm²): … [more: --detail N0604]
+note[N0604] print: `up2` lies on its tie_.side(1) side (`print: tie_.side(1)`): 90.1 x 50.6 x 30.2 mm, 0 mm² on the bed; needs support under 5 faces (1853.6 … [more: --detail N0604]
+note[N0604] print: `nut_bar` lies on its -z side as modelled: 20 x 57.8 x 18.3 mm, 545.4 mm² on the bed; needs no support; the load paths from `nut_bar.nut_in` to `nut_bar.bar.side` run along the layers (the strong way)
+note[N0604] print: `thrust_bar` lies on its -z side as modelled: 20 x 57.8 x 18.3 mm, 639.8 mm² on the bed; needs no support; the load paths from … [more: --detail N0604]
+note[N0604] print: `stop_sleeve` lies on its -x side (`print: -x`): 14 x 14 x 64.6 mm, 89.8 mm² on the bed; needs no support
+note[N0604] print: `knob` lies on its -x side (`print: -x`): 50 x 50 x 22 mm, 1548.7 mm² on the bed; needs no support; bridges `drive.floor` 13.3 mm (within the 15 mm it spans)
+note[N0602] material: `base` PETG 73.1 g solid, about 73.1 g printed, 23.94 m of filament; `saddle` PETG 31.9 g solid, about 31.9 g printed, 10.44 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `base`, `saddle`, `low1`, `up1`, `up2`, `nut_bar`, … [more: --detail N0603]
+note[N0600] structural: `low1` case lift, FEA: 82,423 quadratic tets, 2998 ms: deflection 0.112 mm at (81.6, -19, 33.2) toward (-0.986, -0.087, 0.142); stress … [more: --detail N0600]
+note[N0600] structural: `up1` case lift, FEA: 81,263 quadratic tets, 3669 ms: deflection 0.112 mm at (81.6, 25.3, 25.3) toward (-0.985, 0.098, -0.143); stress … [more: --detail N0600]
+note[N0600] structural: `base` case lift, FEA: 74,544 quadratic tets, 5553 ms: deflection 0.0329 mm at (61.8, 39.6, 4.5) toward (-0.061, -0.008, 0.998); stress … [more: --detail N0600]
+note[N0600] structural: `saddle` case lift, FEA: 20,914 quadratic tets, 635 ms: deflection 0.0162 mm at (-13, 13, 43.4) toward (0.951, 0.18, 0.252); stress … [more: --detail N0600]
+note[N0600] structural: `nut_bar` case lift, FEA: 39,937 quadratic tets, 1734 ms: deflection 0.119 mm at (-80.1, -28.9, 35.3) toward (-0.958, 0.28, -0.059); … [more: --detail N0600]
+note[N0600] structural: `thrust_bar` case lift, FEA: 34,498 quadratic tets, 1218 ms: deflection 0.0626 mm at (66, 28.9, 37.1) toward (0.93, 0.337, 0.149); … [more: --detail N0600]
+note[N0705] simulations: 1 check simulated after the build (1 pass, 0 fail); each says which tier answered it
+note[N0702] water: `base` fills with up to 0.13 ml in 27 basin(s), 0.13 ml stays after draining: basin 1 on `base.note1.floor`: 0.01 ml, 0.6 mm deep, lowest at … [more: --detail N0702]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case lift: 10 loads, 6 supports; the loads add up to 731.368 N toward -x
+    force 376.53 N over low1.bore (769.1 mm², 1 face) toward -x tilted 13.8° toward -z on `low1`
+    force 376.53 N over up1.bore (769.1 mm², 1 face) toward -x tilted 13.8° toward +z on `up1`
+    force 376.53 N over base.pivots[1] (237.5 mm², 1 face) toward -x tilted 13.8° toward -z on `base`
+    force 376.53 N over base.pivots[2] (237.5 mm², 1 face) toward +x tilted 13.8° toward -z on `base`
+    force 376.53 N over saddle.pivots[1] (237.5 mm², 1 face) toward -x tilted 13.8° toward +z on `saddle`
+    force 376.53 N over saddle.pivots[2] (237.5 mm², 1 face) toward +x tilted 13.8° toward +z on `saddle`
+    force 365.684 N over nut_bar.bar.side (642.6 mm², 1 face) toward -x on `nut_bar`, along the face: it drags on it and does not push into it
+    force 365.684 N over nut_bar.bar.side (642.6 mm², 1 face) toward -x on `nut_bar`, along the face: it drags on it and does not push into it
+    force 365.684 N over thrust_bar.bar.side (642.6 mm², 1 face) toward +x on `thrust_bar`, along the face: it drags on it and does not push into it
+    force 365.684 N over thrust_bar.bar.side (642.6 mm², 1 face) toward +x on `thrust_bar`, along the face: it drags on it and does not push into it
+    fixed low1.pivot on `low1` (237.5 mm², 1 face, facing several ways)
+    fixed up1.pivot on `up1` (237.5 mm², 1 face, facing several ways)
+    rests on base.floor_.bottom on `base` (10,403.9 mm², 1 face, facing -z)
+    fixed saddle.pad.top on `saddle` (3,016.5 mm², 1 face, facing +z)
+    fixed nut_bar.nut_in on `nut_bar` (610.1 mm², 4 faces, facing several ways)
+    fixed thrust_bar.seat on `thrust_bar` (395.7 mm², 3 faces, facing +x)
+
+problems
+error[E0316] unknown shape or function `round`
+  --> design.weave:54:14
+   |  let f_low  = round(knob_f(h_low))
+   |               ^^^^^
+   = fix: did you mean `around` (not tried in time, so build it to check)?
+error[E0316] unknown shape or function `round`
+  --> design.weave:55:14
+   |  let f_mid  = round(knob_f(100))
+   |               ^^^^^
+   = fix: did you mean `around` (not tried in time, so build it to check)?
+error[E0316] unknown shape or function `round`
+  --> design.weave:56:14
+   |  let f_high = round(knob_f(h_high))
+   |               ^^^^^
+   = fix: did you mean `around` (not tried in time, so build it to check)?
+error[E0206] base.note2: `{f_low}` in this text: unknown name `f_low`
+  --> design.weave:78:21
+   |  note2  = cut text("{f_low} N at {h_low}   {f_mid} N at 100   {f_high} N at {h_high} mm", size: 5.5, h: 0.6, bold: true) on floor_.top at {x: 0, y: -40}
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: write `{h_low}` there
+error[E0520] low1.top_: could not decide whether a face is inside the other body
+  --> design.weave:101:5
+   |  top_  = cut drop(s, 1, zb)(h: 2 * y4 + 2) at {x: 0, y: y4 + 1, z: 0} along -y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: two faces lie almost on each other here: move one shape at least 0.01 mm so they clearly meet or clearly overlap (often a size equal to another, such as a wall the same as a radius)
+   = kernel: subtract, classify-subface (unclassified): top_.side(2) (plane); probe directions 7; at (77.932, -17, 37.658)
+error[E0520] up1.top_: could not decide whether a face is inside the other body
+  --> design.weave:111:5
+   |  top_  = cut drop(s, -1, zu)(h: 2 * y4 + 4) at {x: 0, y: y4 + 2, z: 0} along -y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: two faces lie almost on each other here: move one shape at least 0.01 mm so they clearly meet or clearly overlap (often a size equal to another, such as a wall the same as a radius)
+   = kernel: subtract, classify-subface (unclassified): top_.side(4) (plane); probe directions 7; at (63.749, -23.3, 23.475)
+error[E0713] up2: `up2` cannot be turned by `up1`: they ride on parts that turn about different centres
+  --> design.weave:171:3
+   |  up[2]      hinge -y at {x: -tx, z: zt} on nut_bar gear up[1]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: put both on the carrier's axis or on the carrier so they mesh (`check meshes(up1.g1, up2.g1)` (not tried in time, so build it to check) says how), or give the turn yourself: `up2 … follows <carrier> ratio 2.5`
+   = may only come from `up1.top_` failing: fix that first, then look at this again
+warning[W0600] base.note1: text "15 kg max. Force at knob rim:" at size 5.5 has strokes down to 0.53 mm (99.4 mm from its left end); gaps down to 0.55 mm (35.3 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:77:16
+   = fix: make it size: 8.5 or more (161 mm wide then; `\n` in the words starts a new line); `spacing: 0.4` opens the gaps between letters
+   = may only come from `base.note2` failing: fix that first, then look at this again
+warning[W0755] 3 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `nut_bar` (0.05 mm from `ring3`), `thrust_bar` (0.05 mm from `ring1`), `knob` (0.15 mm from `drive_nut`)
+  --> design.weave:118:6
+   = fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.2 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: widen the gap to 0.3 mm in `nut_bar`, `thrust_bar`; `foot = chamfer edges(body.bottom, drive) 0.4` in `knob`
+warning[W0600] knob.mark: text "LIFT >" at size 5 has strokes down to 0.76 mm (17.3 mm from its left end); gaps down to 0.31 mm (9.2 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:142:15
+   = fix: make it size: 13.5 or more (51 mm wide then; `\n` in the words starts a new line); `spacing: 0.4` opens the gaps between letters
+warning[W0520] parts `nut_bar` and `ring3` overlap: 14.652 mm³ of both, within x -81.657..-62.67, y 25.65..26.85, z 20.95..38.75
+  --> design.weave:156:8
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0710] up2: `up2` (16 teeth) and `up1` (16 teeth) do not mesh: their axes are 144.31 mm apart, but module 1.25 gears mesh at 20 mm (half of 1.25 x (16 + 16)); too far apart, the teeth do not reach
+  --> design.weave:171:3
+   = fix: put `up2`'s axis at (52.16, 0, 29.25): 20 mm from `up1`'s
+   = may only come from `up1.top_` failing: fix that first, then look at this again
+summarised: the full digest is 33689 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 7 errors, 5 warnings; 13 checks pass; first error[E0316] round; fix: did you mean `around` (not tried in time, so build it to check)?; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 119 ms)
+warning[W0710] up2: `up2` (16 teeth) and `up1` (16 teeth) do not mesh: their axes are 144.31 mm apart, but module 1.25 gears mesh at 20 mm (half of 1.25 x (16 + 16)); too far apart, the teeth do not reach
+posed low1=45.9; moved with it: low2=45.9, thrust_bar=45.9, nut_bar=-45.9, up1=45.9, up2=45.9, saddle=-45.9
+wrote b.png (2 views, drawn on the CPU in 82 ms)

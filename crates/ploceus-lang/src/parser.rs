@@ -367,6 +367,12 @@ impl Parser {
                 let open = match *b { ")" => "(", "]" => "[", _ => "{" };
                 return Err(Diag::error("E0102", format!("`{b}` has no matching `{open}`"), span).fix(format!("remove this `{b}`, or add the missing `{open}`")));
             }
+            // `<= (a + b) mm`: a unit belongs to a number.
+            if let Tok::Ident(u) = self.peek()
+                && crate::units::is_unit(u)
+            {
+                return Err(Diag::error("E0102", format!("unexpected {found} after {what}"), span).fix(format!("a unit goes right behind a number, not behind a name or a bracket: leave `{u}` out where the value has its unit already (a plain length is in mm), or write `(…) * 1 {u}`")));
+            }
             Err(Diag::error("E0102", format!("unexpected {found} after {what}"), span)
                 .fix("put each feature or item on its own line, and continuation lines indented deeper"))
         }

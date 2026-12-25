@@ -1,0 +1,81 @@
+design filament_dry_box "Dry box for one 1 kg filament roll, lid sealed with a 3 mm silicone cord"
+
+// The roll
+param roll_d = 200 in 150..205       // roll diameter
+param roll_w = 70 in 40..100         // roll width
+param side_gap = 1.5 in 1..4         // room round the roll
+param top_gap = 2 in 1..10           // room above it
+// The seal
+param cord = 3 in 2..4               // silicone cord diameter
+param squeeze = 0.25 in 0.15..0.3    // how much of the cord the lid presses flat
+param seal_push = 0.5 in 0.1..2      // N per mm of cord, soft solid silicone
+// The box
+param wall = 2.4 in 1.6..4
+param floor_t = 2.4 in 1.6..5
+param lid_t = 8 in 7..9               // lid at its rim, stiff between the screws
+param lid_mid = 3.2 in 2.4..5        // lid in the middle
+param land_in = 2 in 1.6..4          // rim inside the groove
+param land_out = 1.6 in 1.6..4       // rim outside the groove
+param screws = 8 in 6..12
+
+let r_in = roll_d/2 + side_gap
+let r_wall = r_in + wall
+let g_in = r_in + land_in            // groove inner radius
+let g_w = 1.4*cord
+let g_depth = cord*(1 - squeeze)
+let r_rim = g_in + g_w + land_out
+let top_z = floor_t + roll_w + top_gap
+let rim_t = g_depth + 2.4
+let boss_d = 10.4
+let boss_h = 11
+let r_scr = g_in + g_w + 1.6 + 2.8
+let half = 180/screws                // screws sit off the axes, so the box stays inside its rim's width
+let pts = [for i in 0..screws - 1: {x: r_scr*cos(half + i*2*half), y: r_scr*sin(half + i*2*half)}]
+let drop = r_scr - r_wall + boss_d/2 // the boss foot runs back into the wall at 45 degrees
+let r_foot = r_scr - drop
+
+part roll reference {
+  spool = tube(od: roll_d, id: 52, h: roll_w) at {x: 0, y: 0, z: floor_t}
+}
+
+part box material PETG {
+  shell = revolve(polygon([0, 0], [r_wall - 1, 0], [r_wall, 1], [r_wall, top_z - rim_t - (r_rim - r_wall)], [r_rim, top_z - rim_t], [r_rim, top_z], [0, top_z]))
+  boss  = add cylinder(d: boss_d, h: boss_h) at [for p in pts: {x: p.x, y: p.y, z: top_z - boss_h}]
+  foot  = add loft(circle(d: boss_d), circle(d: boss_d), at: [[r_foot*cos(half), r_foot*sin(half), top_z - boss_h - drop], [r_scr*cos(half), r_scr*sin(half), top_z - boss_h]]) at {x: 0, y: 0, z: 0} repeat screws around z
+  cavity = cut cylinder(r: r_in, h: roll_w + top_gap) at {x: 0, y: 0, z: floor_t}
+  groove = cut tube(od: 2*(g_in + g_w), id: 2*g_in, h: g_depth) at {x: 0, y: 0, z: top_z - g_depth + cord/2}
+  inserts = cut hole(M4x8.1 heat set insert) on shell.top at pts
+}
+
+part seal material silicone reference soft {
+  ring = revolve(polygon([g_in, -cord/2, cord/2], [g_in + cord, -cord/2, cord/2], [g_in + cord, cord/2, cord/2], [g_in, cord/2, cord/2])) at {x: 0, y: 0, z: top_z - g_depth + cord/2}
+}
+
+part lid material PETG {
+  plate = cylinder(r: r_rim, h: lid_t) at {x: 0, y: 0, z: top_z}
+  ears  = add cylinder(d: boss_d, h: lid_t) at [for p in pts: {x: p.x, y: p.y, z: top_z}]
+  holes = cut hole(M4 clearance) on plate.top at pts through
+  recess = cut cylinder(r: r_in - 6, h: lid_t - lid_mid) at {x: 0, y: 0, z: top_z + lid_mid}
+  under = chamfer edges(plate.bottom, plate.side) 0.8   // a fingernail edge to lift the lid by
+}
+
+printer { infill: 25, walls: 4 }
+
+assembly {
+  lid slide +z range [0, 100] "lift the lid off"
+}
+
+hardware M4x8.1 heat set insert x{screws} at box.inserts
+hardware M4x16 thumb screw x{screws} at lid.holes "hand tight, crosswise"
+hardware "silicone cord 3 mm, about 0.7 m" x1
+
+fixed lid.holes
+// the cord pushes the lid up all round the rim; taken on the rim's top, straight above it
+load (seal_push * 2*PI*(g_in + cord/2)) N on lid.plate.top toward +z
+check safety_factor(lid) >= 2
+check deflection(lid) <= cord*squeeze/4   // the cord keeps most of its squeeze between the screws
+check single_solid(box, lid)
+check min_wall(box, lid) >= 1.5
+check gap(roll, lid) >= 1.5
+check fits_bed(box, lid, bed: size(220, 220, 250))
+check printable(box, lid)

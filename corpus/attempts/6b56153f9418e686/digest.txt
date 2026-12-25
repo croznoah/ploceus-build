@@ -1,0 +1,20 @@
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0102 mm (each with its fix under `problems` at the end)
+
+problems
+error[E0102] unexpected `mm` after this item
+  --> design.weave:75:43
+   |  check deflection(lid) <= (cord*squeeze/4) mm   // the cord keeps most of its squeeze between the screws
+   |                                            ^^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+end: 1 error, 0 warnings; first error[E0102] mm; fix: put each feature or item on its own line, and continuation lines indented deeper; all of them, with fixes, under `problems` above
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0102] unexpected `mm` after this item
+  --> design.weave:75:43
+   |  check deflection(lid) <= (cord*squeeze/4) mm   // the cord keeps most of its squeeze between the screws
+   |                                            ^^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+nothing to render
+659.7344572538566 653.1371126813181

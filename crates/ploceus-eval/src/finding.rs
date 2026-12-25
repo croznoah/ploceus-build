@@ -241,7 +241,8 @@ pub fn check_code(text: &str) -> &'static str {
         "flat_length" => "C0220",
         "flat_width" => "C0221",
         "min" | "max" | "abs" | "round_down" | "round_up" | "sqrt" | "pow" => "C0001",
-        other => crate::physics::check_code(other).unwrap_or("C0999"),
+        // (A name that measures nothing is a function of the design's own.)
+        other => crate::physics::check_code(other).unwrap_or(if crate::checks::MEASURES.contains(&other) { "C0999" } else { "C0001" }),
     }
 }
 

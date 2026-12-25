@@ -1,0 +1,236 @@
+design scissor_jack "scissor jack, 15 kg from 60 to 140 mm, M8 rod and hand knob"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+param load_kg   = 15 in 1..15 @user     // what it lifts
+param h_low     = 60 in 60..70          // saddle top, lowered
+param h_high    = 140 in 120..140       // saddle top, raised (the stop sleeve sets it)
+param arm       = 64 in 60..72          // pivot to rod, each arm
+param arm_t     = 6 in 5..8             // arm and cheek thickness
+param knob_d    = 50 in 40..52
+param mu_thread = 0.15 in 0.08..0.3     // greased steel on steel
+param mu_pin    = 0.25 in 0.1..0.4      // PETG on PETG and on steel
+
+// ---- geometry
+let gap_y  = 0.3
+let zb     = 14                         // lower pivots above the table
+let zs     = 15.5                       // upper pivots below the saddle top
+let gm     = 1.25                       // gear teeth that keep the arms in step
+let gz     = 16
+let px     = gm * gz / 2                // pivots at x = +-px
+let r_eye  = 15
+let r_bed  = gm * (gz + 2) / 2 + 0.1    // straight edge the arm prints on
+let r_in   = 8.4
+let tr_d   = 20                         // trunnion
+let y1     = 13                         // lower arms y1..y2, upper arms y3..y4
+let y2     = y1 + arm_t
+let y3     = y2 + gap_y
+let y4     = y3 + arm_t
+let y5     = y4 + gap_y                 // retaining ring groove
+let ang(h) = asin((h - zb - zs) / (2 * arm))
+let a0     = ang(h_low)
+let a1     = ang(h_high)
+let zt     = (zb + h_low - zs) / 2      // rod height, lowered
+let zu     = h_low - zs
+let tx     = px + arm * cos(a0)         // trunnions at x = +-tx, lowered
+let tx1    = px + arm * cos(a1)
+let bx     = tx + 6.5                   // bearing seat
+let nx     = bx + 9                     // drive nut
+let kx     = nx + 1.5                     // knob, inner face
+let kl     = 22
+let rod_a  = -tx - 19.5
+let rod_b  = kx + kl - 0.5
+let sleeve = 2 * tx1 - tr_d             // stops the lift at h_high
+
+// ---- force at the knob, for a lift height h
+let w_n       = load_kg * 9.81
+let pull0(h)  = w_n / tan(ang(h))                                   // rod tension without friction
+let pull(h)   = pull0(h) + 4 * (w_n / (2 * sin(ang(h)))) * mu_pin * (tr_d / 2 + 3) / (2 * arm * sin(ang(h)))
+let r_thr     = 7.188 / 2
+let t_lead    = 1.25 / (3.14159 * 7.188)
+let t_mu      = mu_thread / cos(30)
+let knob_t(h) = pull(h) * (r_thr * (t_lead + t_mu) / (1 - t_lead * t_mu) + 0.005 * 8.5)   // N mm, thread + ball bearing
+let knob_f(h) = knob_t(h) / (knob_d / 2)                            // N at the rim
+let f_low  = floor(knob_f(h_low) + 0.5)
+let f_mid  = floor(knob_f(100) + 0.5)
+let f_high = floor(knob_f(h_high) + 0.5)
+let turns     = 2 * (tx - tx1) / 1.25
+
+// ---- arm outline: s = +-1 side, k = 1 lower / -1 upper, p = pivot height
+let bt = 90 + asin((r_eye - r_bed) / arm)
+let bi = 90 + asin((r_eye - r_in) / arm)
+let pt(s, k, p, u, r, b) = [s * (px + u * cos(a0) + r * cos(a0 + b)), p + k * (u * sin(a0) + r * sin(a0 + b))]
+// past each end the bed edge runs on and turns up at 45 degrees, so nothing starts in mid-air
+let web(s, k, p) = polygon([s * px, p], pt(s, k, p, 0, 8.4, -160), pt(s, k, p, 0, sqrt(r_bed * r_bed + 9), -bt - atan(3 / r_bed)), pt(s, k, p, 0, r_bed, -bt), pt(s, k, p, arm, r_eye, -bt), pt(s, k, p, arm, r_eye / cos(22.5), 22.5 - bt), pt(s, k, p, arm, r_eye, 45 - bt), [s * tx, zt], pt(s, k, p, arm, r_eye, bi), pt(s, k, p, 0, r_in, bi))
+let bed(s, k, p, f, d) = pt(s, k, p, f * arm, r_bed + f * (r_eye - r_bed) - d, -bt)
+let tie(s, k, p) = polygon(bed(s, k, p, 0.36, 0), bed(s, k, p, 0.68, 0), bed(s, k, p, 0.68, 5), bed(s, k, p, 0.36, 5))
+
+// flat-topped teardrop: lets the big bore print lying level
+let tr = tr_d / 2 + 0.2
+let drop(s, k, p) = polygon(pt(s, k, p, arm, tr * 0.97, 225 - bt), pt(s, k, p, arm, tr * 0.97, 135 - bt), pt(s, k, p, arm, sqrt(pow(tr + 1.3, 2) + pow(tr * 0.4142 - 1.3, 2)), 180 - bt - atan((tr * 0.4142 - 1.3) / (tr + 1.3))), pt(s, k, p, arm, sqrt(pow(tr + 1.3, 2) + pow(tr * 0.4142 - 1.3, 2)), 180 - bt + atan((tr * 0.4142 - 1.3) / (tr + 1.3))))
+
+part base material PETG {
+  floor_ = rounded_box(124, 92, h: 4.5, r: 8)
+  cheeks = add polygon([-34, 4], [34, 4], [px + 9, zb + 4, r: 6], [px + 5, zb + 9, r: 4], [-px - 5, zb + 9, r: 4], [-px - 9, zb + 4, r: 6], h: arm_t) at [{x: 0, y: y4, z: 0}, {x: 0, y: -y3, z: 0}] along -y
+  slots  = cut box(50, arm_t + 2 * gap_y + 0.3, h: 10) at [{x: 0, y: y1 + arm_t/2 - 0.15, z: -2}, {x: 0, y: -y1 - arm_t/2 + 0.15, z: -2}]
+  pivots = cut cylinder(d: 6.3, h: 2 * y4 + 2) at [{x: px, y: y4 + 1, z: zb}, {x: -px, y: y4 + 1, z: zb}] along -y
+  note1  = cut text("{load_kg} kg max. Force at knob rim:", size: 5.5, h: 0.6, bold: true) on floor_.top at {x: 0, y: -32.5}
+  note2  = cut text("{f_low} N at {h_low}   {f_mid} N at 100   {f_high} N at {h_high} mm", size: 5.5, h: 0.6, bold: true) on floor_.top at {x: 0, y: -40}
+  foot   = chamfer floor_.bottom.edges 0.4
+}
+
+part saddle material PETG print: flipped {
+  pad    = rounded_box(58, 2 * y4 + 4, h: 3.2, r: 5) at {x: 0, y: 0, z: h_low - 3.2}
+  cheeks = add polygon([-24, h_low - 3], [-px - 9, zu], [-px - 5, zu - 8, r: 4], [px + 5, zu - 8, r: 4], [px + 9, zu], [24, h_low - 3], h: arm_t) at [{x: 0, y: y2, z: 0}, {x: 0, y: -y1, z: 0}] along -y
+  rib    = add box(48, 2 * y1 + 2, h: 5) at {x: 0, y: 0, z: h_low - 3.2 - 5}
+  pivots = cut cylinder(d: 6.3, h: 2 * y4 + 2) at [{x: px, y: y4 + 1, z: zu}, {x: -px, y: y4 + 1, z: zu}] along -y
+  rim    = chamfer pad.top.edges 0.6
+}
+
+for i in 1..2 {
+  let s = [1, -1][i]
+  // Both lower arms are one shape (turned half round), and so are both upper arms: the teeth of
+  // the two plates are a quarter pitch up on one side and a quarter pitch down on the other.
+  part low[i] material PETG print: tie_.side(1) {
+    web_  = web(s, 1, zb)(h: arm_t) at [{x: 0, y: y2, z: 0}, {x: 0, y: -y1, z: 0}] along -y
+    tie_  = add tie(s, 1, zb)(h: 2 * y2) at {x: 0, y: y2, z: 0} along -y
+    eye   = add cylinder(d: 2 * r_eye, h: arm_t) at [{x: s * tx, y: y2, z: zt}, {x: s * tx, y: -y1, z: zt}] along -y
+    g1    = add gear(teeth: gz, module: gm, h: arm_t, backlash: 0.2) at {x: s * px, y: y2, z: zb} along -y spin 360 / gz / 4
+    g2    = add gear(teeth: gz, module: gm, h: arm_t, backlash: 0.2) at {x: s * px, y: -y1, z: zb} along -y spin -360 / gz / 4
+    bore  = cut cylinder(d: tr_d + 0.4, h: 2 * y4 + 2) at {x: s * tx, y: y4 + 1, z: zt} along -y
+    top_  = cut drop(s, 1, zb)(h: 2 * y4 + 2) at {x: 0, y: y4 + 1, z: 0} along -y
+    pivot = cut cylinder(d: 6.3, h: 2 * y4 + 2) at {x: s * px, y: y4 + 1, z: zb} along -y
+  }
+  part up[i] material PETG print: tie_.side(1) {
+    web_  = web(s, -1, zu)(h: arm_t) at [{x: 0, y: y4, z: 0}, {x: 0, y: -y3, z: 0}] along -y
+    tie_  = add tie(s, -1, zu)(h: 2 * y4) at {x: 0, y: y4, z: 0} along -y
+    eye   = add cylinder(d: 2 * r_eye, h: arm_t) at [{x: s * tx, y: y4, z: zt}, {x: s * tx, y: -y3, z: zt}] along -y
+    g1    = add gear(teeth: gz, module: gm, h: arm_t, backlash: 0.2) at {x: s * px, y: y4, z: zu} along -y spin 360 / gz / 4
+    g2    = add gear(teeth: gz, module: gm, h: arm_t, backlash: 0.2) at {x: s * px, y: -y3, z: zu} along -y spin -360 / gz / 4
+    bore  = cut cylinder(d: tr_d + 0.4, h: 2 * y4 + 4) at {x: s * tx, y: y4 + 2, z: zt} along -y
+    top_  = cut drop(s, -1, zu)(h: 2 * y4 + 4) at {x: 0, y: y4 + 2, z: 0} along -y
+    pivot = cut cylinder(d: 6.3, h: 2 * y4 + 4) at {x: s * px, y: y4 + 2, z: zu} along -y
+  }
+}
+
+// Trunnions: 20 mm bars across the arms, a retaining ring at each end.
+let bar_len = 2 * (y5 + 1.3 + 2)
+part nut_bar material PETG {
+  bar    = cylinder(d: tr_d, h: bar_len) at {x: -tx, y: bar_len / 2, z: zt} along -y
+  groove = cut tube(od: tr_d + 4, id: 19, h: 1.3) at [{x: -tx, y: y5 + 1.3, z: zt}, {x: -tx, y: -y5, z: zt}] along -y
+  rod_h  = cut cylinder(d: 8.6, h: 30) at {x: -tx - 15, y: 0, z: zt} along +x
+  nut_in = cut box(7.1, 13.3, h: 30) at {x: -tx, y: 0, z: zt - 15}      // the nut drops in; the rod then keeps it there
+  flat   = cut box(30, bar_len + 2, h: 5) at {x: -tx, y: 0, z: zt - 8.3 - 5}
+}
+part thrust_bar material PETG {
+  bar    = cylinder(d: tr_d, h: bar_len) at {x: tx, y: bar_len / 2, z: zt} along -y
+  groove = cut tube(od: tr_d + 4, id: 19, h: 1.3) at [{x: tx, y: y5 + 1.3, z: zt}, {x: tx, y: -y5, z: zt}] along -y
+  rod_h  = cut cylinder(d: 8.6, h: 30) at {x: tx - 15, y: 0, z: zt} along +x
+  seat   = cut box(10, 25, h: 30) at {x: bx + 5, y: 0, z: zt - 15}
+  flat   = cut box(30, bar_len + 2, h: 5) at {x: tx, y: 0, z: zt - 8.3 - 5}
+}
+part stop_sleeve material PETG print: -x {
+  body = tube(od: 14, id: 9, h: sleeve) at {x: tx - tr_d/2 - sleeve - 0.2, y: 0, z: zt} along +x
+}
+part knob material PETG print: -x {
+  body  = cylinder(d: knob_d, h: kl) at {x: kx, y: 0, z: zt} along +x
+  soft  = chamfer [body.top.edges, body.bottom.edges] 1.2
+  grips = cut cylinder(d: 12, h: kl + 2) at [for j in 0..7: {x: kx - 1, y: (knob_d/2 + 3) * cos(j * 45 + 22.5), z: zt + (knob_d/2 + 3) * sin(j * 45 + 22.5)}] along +x
+  bore  = cut cylinder(d: 8.6, h: kl + 2) at {x: kx - 1, y: 0, z: zt} along +x
+  drive = cut hex(af: 13.3, h: nx + 6.8 - kx) at {x: kx, y: 0, z: zt} along +x
+  back  = cut cylinder(d: 19, h: 10) at {x: kx + kl - 9.5, y: 0, z: zt} along +x
+  foot  = chamfer edges(body.bottom, drive) 0.4
+  mark  = cut text("LIFT >", size: 5, h: 0.6, bold: true) on body.top at {y: 0, z: zt + 15.5}
+}
+
+// ---- bought
+part rod reference material steel {
+  body   = std.threaded_rod("M8", l: rod_b - rod_a) at {x: rod_a, y: 0, z: zt} along +x
+}
+part drive_nut reference material steel { body = std.hex_nut("M8") at {x: nx, y: 0, z: zt} along +x }
+part knob_nut reference material steel { body = std.lock_nut("M8") at {x: kx + kl - 9.5, y: 0, z: zt} along +x }
+part end_nut reference material steel { body = std.lock_nut("M8") at {x: -tx - tr_d/2 - 0.3, y: 0, z: zt} along -x }
+part lift_nut reference material steel { body = std.hex_nut("M8") at {x: -tx - 3.4, y: 0, z: zt} along +x spin 30 }
+part bearing reference material steel { body = std.thrust_bearing("51100") at {x: bx, y: 0, z: zt} along +x }
+
+for i in 1..4 {
+  part ring[i] reference soft material steel {
+    body = std.retaining_ring("20") at {x: [tx, tx, -tx, -tx][i], y: [y5 + 1.25, -y5 - 0.05, y5 + 1.25, -y5 - 0.05][i], z: zt} along -y
+  }
+}
+for i in 1..4 {
+  let bpx = [px, -px, px, -px][i]
+  let bz = [zb, zb, zu, zu][i]
+  part bolt[i] reference material steel {
+    body = std.socket_head_screw("M6", l: 60) at {x: bpx, y: -y4, z: bz} along -y
+    nut_ = add std.lock_nut("M6") at {x: bpx, y: y4, z: bz} along +y
+  }
+}
+assembly {
+  bolt[3] with saddle
+  bolt[4] with saddle
+  ring[1] with thrust_bar
+  ring[2] with thrust_bar
+  ring[3] with nut_bar
+  ring[4] with nut_bar
+  low[1]     hinge -y at {x: px, z: zb} range [0, a1 - a0] "lift"
+  low[2]     hinge +y at {x: -px, z: zb} gear low[1]
+  thrust_bar hinge +y at {x: tx, z: zt} on low[1]
+  nut_bar    hinge +y at {x: -tx, z: zt} on low[2]
+  nut_bar    slide +x on thrust_bar
+  up[1]      hinge +y at {x: tx, z: zt} on thrust_bar
+  up[2]      hinge -y at {x: -tx, z: zt} on nut_bar follows up[1] ratio 1      // their teeth mesh at the saddle
+  saddle     hinge +y at {x: px, z: zu} on up[1]
+  saddle     hinge +y at {x: -px, z: zu} on up[2]
+  bearing with thrust_bar
+  stop_sleeve with thrust_bar
+  rod with thrust_bar
+  drive_nut with thrust_bar
+  knob_nut with thrust_bar
+  end_nut with thrust_bar
+  knob with thrust_bar
+  lift_nut with nut_bar
+}
+
+
+// ---- strength, lowered (the worst place): forces in the linkage under load_kg, friction included
+let t_max = pull(h_low)
+let f_arm = t_max / (2 * cos(a0))
+fixed low[1].pivot
+fixed up[1].pivot
+rests base.floor_.bottom
+fixed saddle.pad.top
+fixed nut_bar.nut_in
+fixed thrust_bar.seat
+loadcase lift {
+  load f_arm N on low[1].bore toward [-cos(a0), 0, -sin(a0)]
+  load f_arm N on up[1].bore toward [-cos(a0), 0, sin(a0)]
+  load f_arm N on base.pivots[1] toward [-cos(a0), 0, -sin(a0)]
+  load f_arm N on base.pivots[2] toward [cos(a0), 0, -sin(a0)]
+  load f_arm N on saddle.pivots[1] toward [-cos(a0), 0, sin(a0)]
+  load f_arm N on saddle.pivots[2] toward [cos(a0), 0, sin(a0)]
+  load (t_max / 2) N on nut_bar.bar.side within y 13..25.6 toward -x
+  load (t_max / 2) N on nut_bar.bar.side within y -25.6..-13 toward -x
+  load (t_max / 2) N on thrust_bar.bar.side within y 13..25.6 toward +x
+  load (t_max / 2) N on thrust_bar.bar.side within y -25.6..-13 toward +x
+}
+check safety_factor(low[1]) >= 2
+check safety_factor(up[1]) >= 2
+check safety_factor(base) >= 2
+check safety_factor(saddle) >= 2
+check safety_factor(nut_bar) >= 2
+check safety_factor(thrust_bar) >= 2
+
+// ---- knob and travel
+check knob_f(h_low) <= 40          // N at the rim
+check knob_t(h_low) <= 1000        // N mm
+check top(saddle) <= h_low + 0.1
+check top(saddle, pose: "low1=max") >= h_high - 0.1
+check min_wall(low[1]) >= 1.6
+check min_wall(base) >= 1.6
+check single_solid(base, saddle, low[1], low[2], up[1], up[2], nut_bar, thrust_bar, knob, stop_sleeve)
+
+accept W0600 base.note1 "strokes of 0.5 mm are wider than the 0.4 mm nozzle; engraved, for reading only"
+accept W0600 base.note2 "strokes of 0.5 mm are wider than the 0.4 mm nozzle; engraved, for reading only"
+accept W0600 knob.mark "engraved, for reading only"
+accept W0755 nut_bar "slicer compensates the first layer"

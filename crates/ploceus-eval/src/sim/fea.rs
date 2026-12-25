@@ -103,6 +103,9 @@ pub(crate) const LONGER: &str = "for a run of up to 20 s (cached once done), put
 
 /// The most tetrahedra an FEA run in the build may mesh (about what solves in its 2 s).
 const BUILD_MAX_TETS: usize = 15_000;
+/// And of a fine run of a sheet one element thick, which solves about five times as fast as a
+/// solid of as many: room for a tray with a hundred slots.
+const LAYER_MAX_TETS: usize = 120_000;
 
 static MEMO: LazyLock<Mutex<HashMap<u128, FeaOut>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -945,7 +948,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     };
     let Given { mesh, vertices, triangles, supports, loads, skipped, mut h, load } = given(pm, body, case, mesh, h0, merge);
     if supports.iter().all(|s| s.kind == ploceus_sim::fea::SupportKind::Pushes) && !stands(pm, case)? {
-        return Err(Failed::Msg(format!("nothing holds `{}` in case {}{}", pm.name, case.name, if supports.is_empty() { "" } else { ": `rests` only pushes back, so and nothing presses it on there, so add what holds it, `fixed` on its screw holes or seats" })));
+        return Err(Failed::Msg(format!("nothing holds `{}` in case {}{}", pm.name, case.name, if supports.is_empty() { "" } else { ": `rests` only pushes back, and the loads do not press it on there, so add what holds it, `fixed` on its screw holes or seats" })));
     }
     if loads.is_empty() {
         return Err(Failed::Msg(if skipped.is_empty() {
@@ -961,6 +964,9 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     // settled, and a run nobody asked for has a quarter of the time.
     let pushes = supports.iter().any(|s| s.kind == ploceus_sim::fea::SupportKind::Pushes);
     let share = if start < 1.0 { 1.0 } else { (if pushes { 0.4 } else { 1.0 }) * (if eff.short { 0.3 } else { 1.0 }) };
+    // (One layer of elements has far fewer unknowns to a corner than a solid has; what only pushes
+    // back takes several rounds of it.)
+    let rate = match layer { Some(_) if !pushes => 4.5 * FINE_TETS_PER_S, Some(_) => 2.0 * FINE_TETS_PER_S, None => FINE_TETS_PER_S };
     // A buckling run shares the budget: the static solve first, the eigenvalues in what is left.
     let options = FeaOptions {
         budget: if eff.buckling { eff.budget.mul_f64(0.4) } else { eff.budget },
@@ -969,11 +975,11 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         max_refinements: if eff.fine { 4 } else if layer.is_some() { 2 } else { 1 },
         // A part so thin for its size that its first mesh is past this cannot be solved inside
         // the build's budget (meshing alone would overrun it): refused, with `fine: true`.
-        max_tets: if eff.fine && layer.is_some() { 3 * BUILD_MAX_TETS } else if eff.fine { FeaOptions::default().max_tets } else if layer.is_some() { 2 * BUILD_MAX_TETS } else { BUILD_MAX_TETS },
+        max_tets: if eff.fine && layer.is_some() { LAYER_MAX_TETS } else if eff.fine { FeaOptions::default().max_tets } else if layer.is_some() { 2 * BUILD_MAX_TETS } else { BUILD_MAX_TETS },
         size: layer.map(|_| h0),
         layer: layer.map(|t| ploceus_sim::layer::Layer { side: skin(body, &mesh), t }),
         work_tets: work_tets(eff),
-        first_max_tets: eff.fine.then(|| (cap_frac * share * super::FINE_BUDGET.as_secs_f64() * FINE_TETS_PER_S).max(BUILD_MAX_TETS as f64) as usize),
+        first_max_tets: eff.fine.then(|| (cap_frac * share * super::FINE_BUDGET.as_secs_f64() * rate).max(BUILD_MAX_TETS as f64) as usize),
         walls,
         // A refinement out of time answers with the first mesh, labelled (not cached).
         first_mesh_on_timeout: super::first_mesh_answers(),
@@ -981,7 +987,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     };
     h.bytes(format!("{} {} {} {} {}", options.initial_tets, options.max_refinements, eff.fine, eff.buckling, options.work_tets).as_bytes());
     if let Some(t) = layer {
-        h.bytes(b"one layer 1");
+        h.bytes(b"one layer 2");
         h.f(t);
     }
     if eff.buckling {

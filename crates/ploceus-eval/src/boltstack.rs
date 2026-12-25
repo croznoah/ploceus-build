@@ -39,7 +39,8 @@ const NUTS: &[(&str, &str)] = &[
 ];
 /// Standard bolt lengths, mm.
 const LENGTHS: &[f64] = &[4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 70.0, 75.0, 80.0, 90.0, 100.0, 110.0, 120.0, 130.0, 140.0, 150.0, 160.0, 180.0, 200.0];
-/// The widest gap of air in the parts a bolt passes through (a fork's slot), mm.
+/// The widest gap of air in the parts a bolt passes through (a fork's slot), mm, where the bolt
+/// itself does not reach over a wider one.
 const GAP: f64 = 25.0;
 
 /// What a line asks for on its bolts.
@@ -203,7 +204,7 @@ pub(crate) fn put(ev: &mut Ev, a: &Asked, words: &[String], (d, len): (f64, f64)
             let mut ends: Vec<(f64, usize)> = Vec::new();
             for (x, z, k) in all {
                 match ends.last_mut() {
-                    Some(e) if x > e.0 + GAP => break,
+                    Some(e) if x > e.0 + GAP && x >= seat + len - out => break,
                     Some(e) if x <= e.0 + on + high => {
                         if z > e.0 {
                             *e = (z, k);

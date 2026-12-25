@@ -1,0 +1,36 @@
+built in 7 ms, 0 parts, 6 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0108, E0106 roller2, E0102 [ (each with its fix under `problems` at the end)
+
+problems
+error[E0108] `print: -y` is not a side
+  --> design.weave:110:39
+   |  part roller[s] material PETG print: -y color "#e07a3a" {
+   |                                      ^^
+   = fix: `print: -y` (the -y side on the bed): one of +x, -x, +y, -y, +z, -z, `flipped` (upside down), a flat face of the part (`print: body.side(+x)`), or `auto` (picked for support, strength and bed contact)
+error[E0108] `print: -y` is not a side
+  --> design.weave:114:44
+   |  part spacer[s][w] material PETG print: -y color "#e07a3a" {
+   |                                         ^^
+   = fix: `print: -y` (the -y side on the bed): one of +x, -x, +y, -y, +z, -z, `flipped` (upside down), a flat face of the part (`print: body.side(+x)`), or `auto` (picked for support, strength and bed contact)
+error[E0108] `print: -y` is not a side
+  --> design.weave:125:41
+   |  part tie[s][w] material PETG print: -y color "#d9dce0" {
+   |                                      ^^
+   = fix: `print: -y` (the -y side on the bed): one of +x, -x, +y, -y, +z, -z, `flipped` (upside down), a flat face of the part (`print: body.side(+x)`), or `auto` (picked for support, strength and bed contact)
+error[E0106] `roller2` is not a clause
+  --> design.weave:171:19
+   |  for s in 1..2 { roller[s] with link[s]; spacer[s]_1 with link[s]; spacer[s]_2 with link[s]; spring[s] with link[s] }
+   |                  ^^^^^^^^^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+error[E0102] unexpected `[` after this assembly line
+  --> design.weave:171:49
+   |  for s in 1..2 { roller[s] with link[s]; spacer[s]_1 with link[s]; spacer[s]_2 with link[s]; spring[s] with link[s] }
+   |                                                ^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+error[E0102] unexpected `[` after this assembly line
+  --> design.weave:171:75
+   |  for s in 1..2 { roller[s] with link[s]; spacer[s]_1 with link[s]; spacer[s]_2 with link[s]; spring[s] with link[s] }
+   |                                                                          ^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+end: 6 errors, 0 warnings; first error[E0108] `print: -y` is not a side; fix: `print: -y` (the -y side on the bed): one of +x, -x, +y, -y, +z, -z, `flipped` (upside down), a flat face of the part (`print: body.side(+x)`), or `auto` (picke…; all of them, with fixes, under `problems` above

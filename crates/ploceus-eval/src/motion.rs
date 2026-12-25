@@ -2239,10 +2239,11 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
             }
             parts_msg.push(msg);
         }
+        let snap = " If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason";
         let fix = match fix_for {
             _ if teeth_touch => "the gears' teeth touch with no play between them: give one gear of each pair `backlash: 0.15` (its teeth that much thinner); a `meshes` check on the pair says how much play it has".to_string(),
-            Some(name) => format!("if `{name}` is fixed to `{p}` (screwed to it, sitting in it) and moves with it, say so in the assembly: `{name} with {p}`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out){or_limit}; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name", p = j.part),
-            None => format!("make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out){or_limit}; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name"),
+            Some(name) => format!("if `{name}` is fixed to `{p}` (screwed to it, sitting in it) and moves with it, say so in the assembly: `{name} with {p}`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out){or_limit}; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name.{snap}", p = j.part),
+            None => format!("make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out){or_limit}; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name.{snap}"),
         };
         let n = parts_msg.len();
         let mut msg = parts_msg.join("; ");
@@ -2798,9 +2799,12 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
                 let bend = strain.map_or(String::new(), |(t, l, e, k)| {
                     format!(
                         "; the likelier part to give, `{}`, is {} mm thick there and runs {} mm along the push before it joins thicker material: bending it {} mm strains it about {}% (printed PLA and PETG take 2 to 5% each time; thinner or longer bends easier: strain goes with thickness over length squared)",
-                        if k == 0 { &na } else { &nb }, trim(r1(t)), trim(r1(l)), trim(r2(depth)), trim((e * 100.0).round())
+                        if k == 0 { &na } else { &nb }, trim(r1(t)), trim(r1(l)), trim(r2(depth)), if e < 0.01 { trim(r2(e * 100.0).max(0.01)) } else { trim((e * 100.0).round()) }
                     )
                 });
+                // (A `snap_hook` is the part that gives, and N0307 has worked its arm out.)
+                let hooked = [i, j].iter().any(|&k| ev.parts[k].features.iter().any(|f| f.summary.contains("snap_hook")));
+                let bend = if hooked { "; its hooks are worked out by N0307".to_string() } else { bend };
                 notes.push(crate::Note::new("N0301", format!(
                     "snaps: `{nb}` comes off `{na}` {} past a catch {} mm deep: something must bend that far each time it goes on and comes off (see Snap fits in ploceus-assembly: a 30 to 45 degree lead-in where they meet, an arm long enough to bend that far){bend}",
                     crate::checks::heading(-d), trim(r2(depth))

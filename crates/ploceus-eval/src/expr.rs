@@ -1007,8 +1007,9 @@ impl Ev {
             let value = value.map_err(|e| match e {
                 Fail::D(d) => {
                     let near = d.fix.as_deref().and_then(|f| f.strip_prefix("did you mean `")).and_then(|f| f.split('`').next()).map(str::to_string);
+                    let own = d.fix.clone().filter(|f| near.is_none() && f.starts_with("to the nearest"));
                     let e = Diag::error(d.code, format!("`{{{inside}}}` in this text: {}", d.message), s);
-                    Fail::D(e.fix(near.map_or("braces hold a param, a `let` or a sum of them".into(), |n| format!("write `{{{n}}}` there"))))
+                    Fail::D(e.fix(own.unwrap_or_else(|| near.map_or("braces hold a param, a `let` or a sum of them".into(), |n| format!("write `{{{n}}}` there")))))
                 }
                 e => e,
             });
@@ -1525,6 +1526,7 @@ impl Ev {
                     "intersection" | "intersect" => Some("there is no intersection yet: cut away what is outside instead"),
                     "cube" | "cuboid" => Some("`box(w, d, h: )`"),
                     "cylinder_hole" | "drill" | "bore" => Some("`cut hole(d: 3, depth: 6)` or `hole(M3 clearance)`"),
+                    "round" => Some("to the nearest whole number: `floor(x + 0.5)`; to a tenth: `floor(x * 10 + 0.5) / 10`"),
                     "circle" => Some("as a shape: `cylinder(d:, h:)`; `circle(n, d:)` is a pattern of points for `at`"),
                     _ => None,
                 };

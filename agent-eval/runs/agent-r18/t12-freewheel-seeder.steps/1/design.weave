@@ -1,0 +1,143 @@
+design seed_dispenser "Single-seed pea dispenser: a 12-cell wheel lifts peas out of a hopper, geared 44:42 to a 200 mm ground wheel, one pea every 50 mm"
+
+// Travel is toward +x, the ground is z = 0, the axles run along y.
+param spacing = 50 in 25..200 "wanted distance between peas"
+param pea = 8 in 6..9 "largest pea"
+param ground_d = 200 in 150..300 "ground wheel"
+param cells = 12 in 4..12 "cells round the seed wheel"
+param drive_n = 44 in 30..56 "teeth on the ground wheel's gear"
+param seed_n = 42 in 30..56 "teeth on the seed wheel's gear"
+param m = 1.5 in 1.25..2 "gear module"
+param play = 1 in 0.6..1.5 "gap between seed wheel and shroud"
+param wall = 3 in 2.4..5
+
+let real_spacing = 3.14159265 * ground_d * seed_n / (drive_n * cells)
+let apart = m * (drive_n + seed_n) / 2
+let gz = ground_d / 2                    // ground axle, at x = 0
+let sz = gz - 15                         // seed axle: ahead of it and a little lower
+let sx = sqrt(apart*apart - 15*15)
+let R = 36                               // seed wheel radius
+let Rs = R + play                        // shroud
+let cell_d = pea + 2
+let cell_depth = pea + 1                 // the pea lies just under the rim
+let lean = 25                            // cells lean back so a rising pea rolls in, not out
+
+// along y
+let y_face = 20                          // side of the ground wheel
+let y_g = 34                             // inner end of both gears
+let y_p = 35                             // back plate, 5 thick
+let y_c = 40                             // chamber, 26 wide
+let y_v = 66                             // cover, 3 thick
+let y_e = 69
+
+// outlines, x and z measured from the seed axle
+let body_line = polygon([-13, 0], [-27, 30], [-13, 60], [-13, 121], [123, 121], [123, 34.8], [36, -15.4], [0, -15])
+let chute_line = polygon([-21, -28], [-12.5, -60], [18.8, -60], [22.5, -28])
+let cover_pts = [[-16, 112], [126, 112], [126, 42], [66, -1.5], [-42, 5], [21.5, -46]]
+
+part ground_wheel reference {
+  tyre  = cylinder(d: ground_d, h: 40) at {x: 0, y: -20, z: gz} along +y
+  bore  = cut cylinder(d: 8.2, h: 40) at {x: 0, y: -20, z: gz} along +y
+  pilots = cut hole(M4 tap, depth: 14) at [for i in 1..3: {x: 23*cos(i*120), y: y_face, z: gz + 23*sin(i*120)}] along -y
+}
+part axle reference {
+  rod = cylinder(d: 8, h: 76) at {x: 0, y: -28, z: gz} along +y
+  nut = add hex(af: 13, h: 6.5) at {x: 0, y: y_c, z: gz} along +y
+}
+
+part seeder_frame reference {             // your seeder's side member: assumed, 25 x 20 mm
+  bar = box(x: 25, y: 20, z: 110) at {x: sx - 108, y: y_c + 10, z: sz - 39}
+  holes = cut hole(M6 tap, depth: 18) at [{x: sx - 108, y: y_c, z: sz - 6}, {x: sx - 108, y: y_c, z: sz + 38}] along +y
+}
+
+part housing material PETG print: -y color "#3f7d4e" {
+  plate  = body_line(h: y_v - y_p) at {x: sx, y: y_v, z: sz} along -y
+  shroud = add cylinder(d: 2*(Rs + wall), h: y_v - y_p) at {x: sx, y: y_p, z: sz} along +y
+  spout  = add chute_line(h: y_v - y_p) at {x: sx, y: y_v, z: sz} along -y
+  tail   = add polygon([-20, 50], [-118, 50, r: 8], [-118, -18, r: 8], [-20, -32], h: y_c - y_p) at {x: sx, y: y_c, z: sz} along -y
+  ears   = add cylinder(d: 9, h: y_v - y_p) at [for p in cover_pts: {x: sx + p[1], y: y_p, z: sz + p[2]}] along +y
+  round  = cut cylinder(d: 2*Rs, h: 40) at {x: sx, y: y_c, z: sz} along +y
+  hopper = cut polygon([28, -12.7], [34.8, -12.7], [120, 36.5], [120, 130], [-10, 130], [-10, 50], [-20, 31.1], [-10, 30], h: 40) at {x: sx, y: y_c + 40, z: sz} along -y
+  chute  = cut polygon([-15.6, -30], [-15.6, -33.5], [-6, -70], [14, -70], [18.5, -32], [18.5, -28], h: 40) at {x: sx, y: y_c + 40, z: sz} along -y
+  baffle = add stroke([-11.5, 72.5], [60, 30], w: 3, round: true, h: y_v - y_c + 1) at {x: sx, y: y_v, z: sz} along -y
+  clamp  = add polygon([3, 50], [13, 50], [13, 58], [3, 64], h: y_v - y_c + 1) at {x: sx, y: y_v, z: sz} along -y
+  bead   = cut cylinder(d: 5, h: 40) at {x: sx + 8, y: y_c, z: sz + 54.5} along +y
+  neck   = cut box(x: 2.6, y: 40, z: 8) at {x: sx + 8, y: y_c + 20, z: sz + 47}
+  seed_bore = cut cylinder(d: 14.6, h: 20) at {x: sx, y: y_p - 5, z: sz} along +y
+  axle_bore = cut cylinder(d: 8.3, h: 20) at {x: 0, y: y_p - 5, z: gz} along +y
+  frame  = cut hole(M6 clearance, depth: 10) at [{x: sx - 108, y: y_p, z: sz - 6}, {x: sx - 108, y: y_p, z: sz + 38}] along +y
+  taps   = cut hole(M3 tap, depth: 14) at [for p in cover_pts: {x: sx + p[1], y: y_v, z: sz + p[2]}] along -y
+}
+part cover material PETG print: +y color "#bfe3ea" {
+  plate  = body_line(h: y_e - y_v) at {x: sx, y: y_e, z: sz} along -y
+  shroud = add cylinder(d: 2*(Rs + wall), h: y_e - y_v) at {x: sx, y: y_v, z: sz} along +y
+  spout  = add chute_line(h: y_e - y_v) at {x: sx, y: y_e, z: sz} along -y
+  ears   = add cylinder(d: 9, h: y_e - y_v) at [for p in cover_pts: {x: sx + p[1], y: y_v, z: sz + p[2]}] along +y
+  pin    = add cylinder(d: 10, h: 13) at {x: sx, y: y_v + 0.5, z: sz} along -y
+  screws = cut hole(M3 clearance, depth: 10) at [for p in cover_pts: {x: sx + p[1], y: y_e, z: sz + p[2]}] along -y
+}
+part lid material PETG flipped color "#3f7d4e" {
+  top = box(x: 142, y: 38, z: 2.4) at {x: sx + 55, y: (y_p + y_e)/2, z: sz + 121}
+  lip = add box(x: 129.4, y: 25.4, z: 6) at {x: sx + 55, y: (y_c + y_v)/2, z: sz + 115}
+  hollow = cut box(x: 125.4, y: 21.4, z: 6) at {x: sx + 55, y: (y_c + y_v)/2, z: sz + 115}
+}
+part seed_wheel material PETG print: +y color "#e8a23a" {
+  disc    = cylinder(d: 2*R, h: 25) at {x: sx, y: y_c + 0.5, z: sz} along +y
+  journal = add cylinder(d: 14, h: 6.6) at {x: sx, y: y_c + 0.6, z: sz} along -y
+  key     = add hex(af: 10, h: 4.3) at {x: sx, y: y_g, z: sz} along -y
+  for i in 0..cells-1 {
+    cell[i] = cut cylinder(d: cell_d, h: cell_depth + 8) at {x: sx + R*cos(i*360/cells) + 8*cos(i*360/cells + lean), y: (y_c + y_v)/2, z: sz + R*sin(i*360/cells) + 8*sin(i*360/cells + lean)} along [-cos(i*360/cells + lean), 0, -sin(i*360/cells + lean)]
+  }
+  pin_bore = cut cylinder(d: 10.5, h: 14) at {x: sx, y: y_v - 0.5, z: sz} along -y
+  tap     = cut hole(M5 tap, depth: 19) at {x: sx, y: y_g - 4.3, z: sz} along +y
+}
+part seed_gear material PETG print: -y color "#d9d9d9" {
+  g    = gear(teeth: seed_n, module: m, h: 10, backlash: 0.2, chamfer: 0.4) at {x: sx, y: y_g - 10, z: sz} along +y spin -2.46
+  key  = cut hex(af: 10.3, h: 4.6) at {x: sx, y: y_g, z: sz} along -y
+  head = cut cylinder(d: 11, h: 3) at {x: sx, y: y_g - 10, z: sz} along +y
+  screw = cut hole(M5 clearance, depth: 7) at {x: sx, y: y_g - 7, z: sz} along +y
+}
+part drive_gear material PETG print: -y color "#d9d9d9" {
+  g     = gear(teeth: drive_n, module: m, h: y_g - y_face, chamfer: 0.4) at {x: 0, y: y_face, z: gz} along +y
+  bore  = cut cylinder(d: 20, h: 20) at {x: 0, y: y_face, z: gz} along +y
+  heads = cut cylinder(d: 8.5, h: 6) at [for i in 1..3: {x: 23*cos(i*120), y: y_g, z: gz + 23*sin(i*120)}] along -y
+  screws = cut hole(M4 clearance, depth: 10) at [for i in 1..3: {x: 23*cos(i*120), y: y_g - 6, z: gz + 23*sin(i*120)}] along -y
+}
+part spacer material PETG print: -y {
+  sleeve = tube(od: 14, id: 8.4, h: y_p - y_face - 0.2) at {x: 0, y: y_face + 0.2, z: gz} along +y
+}
+part wiper soft material TPU print: +y color "#333333" {
+  bead  = cylinder(d: 4.6, h: 25.4) at {x: sx + 8, y: y_c + 0.3, z: sz + 54.5} along +y
+  blade = add box(x: 1.8, y: 25.4, z: 19) at {x: sx + 8, y: y_c + 13, z: sz + 35.8}
+}
+
+assembly {
+  ground_wheel hinge +y at {x: 0, z: gz} continuous "roll forward"
+  drive_gear with ground_wheel
+  seed_gear gear drive_gear
+  seed_wheel with seed_gear
+  lid slide +z range [0, 40] "lift to fill"
+}
+hardware M3x12 socket x6 at cover.screws "cover"
+hardware M4x16 socket x3 at drive_gear.screws "gear to ground wheel"
+hardware M5x20 button x1 at seed_gear.screw "gear to seed wheel"
+
+hardware M6x20 hex bolt x2 at housing.frame "to the seeder's frame, before the ground wheel goes on"
+
+printer { bed: size(256, 256, 256) }
+accept W0755 "slicer compensates the first layer by 0.2 mm"
+accept W0599 "a working part, its look is free"
+
+fixed housing.frame
+load 60 N on housing.axle_bore toward +z
+loadcase lean { load 100 N on housing.plate.side(4) toward -z }
+
+check single_solid(housing)
+check single_solid(seed_wheel)
+check min_wall(housing) >= 1.6
+check min_wall(seed_wheel) >= 1.6
+check meshes(drive_gear.g, seed_gear.g)
+check abs(real_spacing - spacing) <= 0.5
+check safety_factor(housing) >= 2
+check gap(seed_wheel, housing) >= 0.3
+check fits_bed(housing, bed: size(256, 256, 256))

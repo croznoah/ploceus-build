@@ -1,0 +1,149 @@
+design ratchet_driver "Reversible ratchet screwdriver handle for 1/4 inch hex bits, 3 Nm"
+// Bit points down (-z). Origin: axis of the bit, z = 0 at the bit's tip.
+
+param torque_nm = 3 in 1..3          // rated hand torque
+param bit_fit = 0.15 in 0.05..0.4    // hex socket, total over 6.35
+param run_gap = 0.25 in 0.15..0.4    // per side, turning parts
+param grip_d = 37 in 34..39
+param grip_l = 92 in 80..100
+
+// --- ratchet geometry ---
+let n = 18                 // teeth: 20 degrees a click
+let rc = 15                // tooth crest
+let rr = 13                // tooth root
+let c = 22.5               // pawl pivot, on +x
+let sw = 16                // pawl: degrees each side of its middle
+let wheel_t = 12
+
+// --- heights ---
+let nose_z = 10
+let cap_z = 18
+let cap_t = 6
+let split = cap_z + cap_t           // 24
+let wz = split + 0.3
+let floor_a = wz + wheel_t + 0.3    // back of the wheel room
+let cam_h = 8.2
+let floor_b = floor_a + cam_h       // back of the cam room
+let head_z = 54
+let neck_z = 76
+let top_z = neck_z + grip_l
+
+// pawl points: engaged on its +y tip as built; m() is the other arm, t() the frame of tab and cam
+let p(r, a) = [r * cos(a), r * sin(a)]
+let m(r, a) = [c + (r * cos(a) - c) * cos(2 * sw) + r * sin(a) * sin(2 * sw), (r * cos(a) - c) * sin(2 * sw) - r * sin(a) * cos(2 * sw)]
+let t(u, v) = [c + u * cos(sw) - v * sin(sw), u * sin(sw) + v * cos(sw)]
+// tip corner: r along the 30 degree ray, s across it
+let tr(r, s) = sqrt(r * r + s * s)
+let ta(r, s) = 30 + atan2(s, r)
+
+let f_tooth = torque_nm * 1000 / 14 / cos(20)     // N, square to the tooth face
+let bolts = [{x: -13.4, y: 13.4}, {x: -13.4, y: -13.4}, {x: 28, y: 13.5}, {x: 28, y: -13.5}]
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG }
+
+part bit reference {
+  shank = hex(af: 6.35, h: 19) at {x: 0, y: 0, z: 6}
+  tip = add cone(1.5, 6, h: 6) at {x: 0, y: 0, z: 0}
+}
+
+part spindle material PETG print: flipped color "#e07a1f" {
+  wheel = polygon([for k in 0..n - 1, j in 1..4: p([rr, rc, rc, rr][j], k * 20 + [-6.75, -3.06, 3.06, 6.75][j])], h: wheel_t) at {x: 0, y: 0, z: wz}
+  nose = add cylinder(d: 16, h: wz - nose_z) at {x: 0, y: 0, z: nose_z}
+  socket = cut hex(af: 6.35 + bit_fit, h: 15) at {x: 0, y: 0, z: nose_z}
+  magnet = cut hole(d: 6.2, depth: 3.1) at {x: 0, y: 0, z: nose_z + 15}
+  foot = chamfer edges(wheel.top, wheel) 0.4
+  lead = chamfer edges(nose.bottom, socket) 0.6
+  soft = chamfer edges(nose.bottom, nose.side) 0.8
+}
+
+part pawl material PETG color "#2f3437" {
+  hub = cylinder(d: 10, h: wheel_t + cam_h) at {x: c, y: 0, z: wz}
+  arm_out = add polygon(p(15, 36.5), p(19.6, 35), [c + 5 * cos(70), 5 * sin(70)], [c, 0], [c - 4, -2], h: wheel_t) at {x: 0, y: 0, z: wz}
+  arm_in = add polygon(m(15, 36.5), m(19.6, 35), m(tr(c + 5 * cos(70), 5 * sin(70)), atan2(5 * sin(70), c + 5 * cos(70))), [c, 0], m(tr(c - 4, -2), atan2(-2, c - 4)), h: wheel_t) at {x: 0, y: 0, z: wz}
+  clear_out = cut cylinder(d: 31, h: wheel_t) at {x: 0, y: 0, z: wz}
+  clear_in = cut cylinder(d: 31, h: wheel_t) at {x: c - c * cos(2 * sw), y: -c * sin(2 * sw), z: wz}
+  tip_out = add polygon(p(tr(13.25, -0.58), ta(13.25, -0.58)), p(tr(13.25, 0.58), ta(13.25, 0.58)), p(tr(15.8, 1.86), ta(15.8, 1.86)), p(tr(15.8, -1.86), ta(15.8, -1.86)), h: wheel_t) at {x: 0, y: 0, z: wz}
+  tip_in = add polygon(m(tr(13.25, -0.58), ta(13.25, -0.58)), m(tr(13.25, 0.58), ta(13.25, 0.58)), m(tr(15.8, 1.86), ta(15.8, 1.86)), m(tr(15.8, -1.86), ta(15.8, -1.86)), h: wheel_t) at {x: 0, y: 0, z: wz}
+  tab = add polygon(t(0, -2.3), t(14, -2.3), t(17, -3.5), [t(20, -3.5)[1], t(20, -3.5)[2], r: 1.5], [t(20, 3.5)[1], t(20, 3.5)[2], r: 1.5], t(17, 3.5), t(14, 2.3), t(0, 2.3), h: 9) at {x: 0, y: 0, z: wz}
+  cam = add polygon([c, 0], t(-4.75 * cos(40), 4.75 * sin(40)), t(-6.2, 0), t(-4.75 * cos(40), -4.75 * sin(40)), h: cam_h) at {x: 0, y: 0, z: wz + wheel_t}
+  bore = cut cylinder(d: 4.3, h: wheel_t + cam_h) at {x: c, y: 0, z: wz}
+  foot = chamfer edges(hub.bottom, bore) 0.5
+}
+
+let nose_x = c - 6.75 / cos(40 - sw) + 2      // where the plunger's nose rests
+let bore_x = nose_x - 6                       // spring's front end
+let spring_l = 9.0                            // as fitted; 14 free
+part plunger material PETG color "#e07a1f" {
+  slug = polygon([nose_x - 12, -3.75], [nose_x - 2, -3.75], [nose_x - 0.6, -1.43], [nose_x, 0, r: 1.6], [nose_x - 0.6, 1.43], [nose_x - 2, 3.75], [nose_x - 12, 3.75], h: 7.6) at {x: 0, y: 0, z: floor_a + 0.3}
+  foot = chamfer edges(slug.bottom, slug) 0.4
+  pit = cut cylinder(d: 5.1, h: 6) at {x: nose_x - 12, y: 0, z: floor_a + 4.1} along +x
+}
+
+part coil reference soft {
+  wire = tube(od: 4.6, id: 3.34, h: spring_l) at {x: bore_x - spring_l, y: 0, z: floor_a + 4.1} along +x
+}
+
+part pin reference material steel {
+  rod = std.dowel_pin("4", l: 32) at {x: c, y: 0, z: split - 4}
+}
+
+part body material PETG print: flipped color "#2f3437" {
+  head = rounded_box(53, 38, h: head_z - split, r: 7) at {x: 7.5, y: 0, z: split}
+  neck = add loft(rect(53, 38, r: 7), circle(d: 32), at: [[7.5, 0, head_z], [0, 0, neck_z]]) at {x: 0, y: 0, z: 0}
+  grip = add revolve(polygon([0, neck_z], [16, neck_z], spline([grip_d/2, neck_z + 0.42 * grip_l], [grip_d/2 - 0.8, neck_z + 0.76 * grip_l], [grip_d/2 - 3.6, neck_z + 0.94 * grip_l]), [11, top_z], [0, top_z])) at {x: 0, y: 0, z: 0}
+  flutes = cut cylinder(d: 11, h: grip_l + 10) at circle(6, d: grip_d + 7.5) + {z: neck_z}
+  wheel_room = cut cylinder(d: 2 * (rc + run_gap), h: floor_a - split) at {x: 0, y: 0, z: split}
+  pawl_room = cut polygon([c + 5.6, -5.6], [c + 5.6, 5.6], [c + 2, 14.1], [c, 14.1], for i in 1..11: [c - 14.1 * sin(i * 15), 14.1 * cos(i * 15)], [c, -14.1], [c + 2, -14.1], h: floor_a - split) at {x: 0, y: 0, z: split}
+  switch_slot = cut polygon([c, -2.8], [c + 14, -7.4], [c + 14, 7.4], [c, 2.8], h: 9.8) at {x: 0, y: 0, z: split}
+  cam_room = cut box(12.6, 11.2, h: cam_h + 0.3) at {x: c - 0.7, y: 0, z: floor_a}
+  channel = cut box(c - 2 - bore_x + spring_l, 8, h: cam_h) at {x: (c - 2 + bore_x - spring_l) / 2, y: 0, z: floor_a}
+  pin_hole = cut hole(d: 4.1, depth: split + 28.3 - floor_b) at {x: c, y: 0, z: floor_b}
+  pilots = cut hole(M3 tap, depth: 12) at [for s in bolts: {x: s.x, y: s.y, z: split}]
+  out = cut text("OUT", size: 7.5, depth: 0.6) on head.side(+y) at {x: 12, z: 44}
+  in = cut text("IN", size: 7.5, depth: 0.6) on head.side(-y) at {x: 12, z: 44}
+}
+
+part cap material PETG print: flipped color "#2f3437" {
+  plate = rounded_box(53, 38, h: cap_t, r: 7) at {x: 7.5, y: 0, z: cap_z}
+  journal = cut cylinder(d: 16 + 2 * run_gap, h: cap_t) at {x: 0, y: 0, z: cap_z}
+  pin_seat = cut cylinder(d: 4.1, h: 4.1) at {x: c, y: 0, z: split - 4.1}
+  screws = cut hole(M3 countersunk) on plate.bottom at bolts through
+  foot = chamfer edges(plate.top, journal), edges(plate.top, pin_seat) 0.4
+  edge = chamfer edges(plate.bottom, plate) 0.8
+}
+
+hardware M3x16 countersunk x4 at cap.screws "cap to body"
+hardware 6x3 disc magnet x1 at spindle.magnet "glued in, holds the bit"
+hardware 0.63x4.6x14 din 2098 spring x1 "pushes the plunger onto the pawl"
+hardware 4x32 dowel pin x1 "pawl pivot"
+
+assembly {
+  spindle hinge +z at {x: 0, y: 0, z: 0} continuous "free-wheel: OUT is set"
+  bit with spindle
+  pawl hinge +z at {x: c, y: 0, z: 0} follows spindle steps [for k in 0..n - 1, j in 1..10: [k * 20 + [1, 3, 5, 7, 8, 14, 17, 18, 18.7, 19][j], -[0, 3.2, 5.9, 8.2, 9.4, 9.4, 8.7, 8.3, 8.2, 0][j]]]
+  plunger slide -x follows pawl steps [for i in 0..5: [350 + 2 * i, 6.75 / cos(40 - sw + 10 - 2 * i) - 6.75 / cos(40 - sw)]]
+}
+
+check single_solid(spindle, pawl, plunger, body, cap)
+check min_wall(spindle, body, cap) >= 1.2
+check gap(spindle.nose, cap) >= 0.2
+check assembly_order()
+
+// 3 Nm at the wheel: tooth force, square to the 20 degree tooth face, passed to pawl, pin and wheel room
+let fx = cos(40)
+let fy = sin(40)
+fixed spindle.socket
+fixed pawl.bore
+fixed body.grip.side(2)
+fixed cap.screws
+loadcase drive {
+  load f_tooth N on spindle.wheel.side(9) toward [-fx, fy, 0]
+  load f_tooth N on pawl.tip_out.side(2) toward [fx, -fy, 0]
+  load f_tooth N on body.wheel_room.side toward [-fx, fy, 0]
+  load (f_tooth * 0.5) N on body.pin_hole.bore toward [fx, -fy, 0]
+  load (f_tooth * 0.7) N on cap.pin_seat.side toward [fx, -fy, 0]
+}
+check safety_factor(spindle) >= 2
+check safety_factor(pawl, ignore: [foot, tab, cam, arm_in, tip_in, clear_in]) >= 2   // the loaded arm alone
+check safety_factor(body) >= 2
+check safety_factor(cap) >= 2

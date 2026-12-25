@@ -1,0 +1,81 @@
+rack_fan_tray: 1U rack tray, folded aluminium, four 40 mm fans blowing up under a 3 kg switch
+built in 15894 ms, 8 parts, 2 errors, 0 warnings; 3 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0514 ear1.bolts, E0514 ear2.bolts (each with its fix under `problems` at the end)
+
+part tray (al5052, sheet): 438 x 200 x 37 mm (x -219..219, y -100..100, z 2..39), 171,606 mm³, 405 faces, 110 holes or loops through
+
+part ear1 (al5052, sheet): 22.3 x 145 x 43.65 mm (x -241.3..-219, y -100..45, z 0..43.65), 8,815.4 mm³, 20 faces, 2 holes or loops through
+
+part ear2 (al5052, sheet): 22.3 x 145 x 43.65 mm (x 219..241.3, y -100..45, z 0..43.65), 8,815.4 mm³, 20 faces, 2 holes or loops through
+
+part fan1 (reference): 40 x 40 x 20 mm (x -176..-136, y -20..20, z 17.5..37.5), 13,594.4 mm³, 63 faces, 8 holes or loops through
+
+part fan2 (reference): the same as `fan1`, at x -72..-32, y -20..20, z 17.5..37.5
+
+part fan3 (reference): the same as `fan1`, at x 32..72, y -20..20, z 17.5..37.5
+
+part fan4 (reference): the same as `fan1`, at x 136..176, y -20..20, z 17.5..37.5
+
+part switch (reference): 440 x 180 x 48.5 mm (x -220..220, y -90..90, z 39..87.5), 3,408,088 mm³, 14 faces
+
+checks
+note[N0200] screws: M3 through `tray.fan_screws1`: `switch` sits over 4 of 4 (5.45 mm out), so drive them before it goes on
+note[N0200] screws: M3 through `tray.fan_screws2`: `switch` sits over 4 of 4 (5.45 mm out), so drive them before it goes on
+note[N0200] screws: M3 through `tray.fan_screws3`: `switch` sits over 4 of 4 (5.45 mm out), so drive them before it goes on
+note[N0200] screws: M3 through `tray.fan_screws4`: `switch` sits over 4 of 4 (5.45 mm out), so drive them before it goes on
+note[N0200] screws: M4 through `tray.bolts_l` x3 go into nothing in the design (as screws into a wall should); `ear1` sits over 3 of 3 (1.45 mm out), so drive them before it goes on
+note[N0200] screws: M4 through `tray.bolts_r` x3 go into nothing in the design (as screws into a wall should); `ear2` sits over 3 of 3 (1.45 mm out), so drive them before it goes on
+note[N0102] stands on the table (z 0) on: `ear1.body` within x -241.3..-219, y -100..45; `ear2.body` within x 219..241.3, y -100..45
+note[N0303] drops: `fan1`, let go where it is modelled, does not stay: it falls clear of everything near x -156, y 0, after touching `tray.body` (held by … [more: --detail N0303]
+note[N0303] drops: `fan2`, let go where it is modelled, does not stay: it falls clear of everything near x -52, y 0, after touching `tray.body` (held by … [more: --detail N0303]
+note[N0303] drops: `fan3`, let go where it is modelled, does not stay: it falls clear of everything near x 52, y 0, after touching `tray.body` (held by … [more: --detail N0303]
+note[N0201] hardware: 4x M3x30 button at `tray.fan_screws1`: 30 mm long from under the head; held by a lock nut and washer against `fan1`, 21.5 mm from the face it goes in at, 3.5 mm of the bolt past it
+note[N0201] hardware: 4x M3x30 button at `tray.fan_screws2`: 30 mm long from under the head; held by a lock nut and washer against `fan2`, 21.5 mm from the face it goes in at, 3.5 mm of the bolt past it
+note[N0201] hardware: 4x M3x30 button at `tray.fan_screws3`: 30 mm long from under the head; held by a lock nut and washer against `fan3`, 21.5 mm from the face it goes in at, 3.5 mm of the bolt past it
+note[N0201] hardware: 4x M3x30 button at `tray.fan_screws4`: 30 mm long from under the head; held by a lock nut and washer against `fan4`, 21.5 mm from the face it goes in at, 3.5 mm of the bolt past it
+note[N0202] bill of materials: make tray (459.9 g Aluminium 5052-H32, 171.6 cm³), ear1 (23.6 g Aluminium 5052-H32, 8.8 cm³), ear2 (23.6 g Aluminium 5052-H32, … [more: --detail N0202]
+note[N0110] gaps between parts: `tray` touches `ear1` over x -219, y -96.7..45, z 2..35.6; `tray` touches `ear2` over x 219, y -96.7..45, z 2..35.6; `tray` … [more: --detail N0110]
+note[N0760] making: `tray`, bent from sheet, of Aluminium 5052-H32: 1.5 mm sheet, 4 bends, 506 × 268 mm flat; one thickness, bends it takes, holes and strips wide enough
+note[N0600] structural: `ear1` case main: not a clean beam, plate or pressure vessel (it is held by `ear1.rack`, round or many-sided faces (holes, pins, a … [more: --detail N0600]
+note[N0600] structural: `ear2` case main: not a clean beam, plate or pressure vessel (it is held by `ear2.rack`, round or many-sided faces (holes, pins, a … [more: --detail N0600]
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `assembly_safety(tray) >= 2`; each says which tier answered it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+
+problems
+error[E0514] ear1.bolts: `body` has no face `side(-x)`
+error[E0514] ear2.bolts: `body` has no face `side(+x)`
+summarised: the full digest is 12373 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 0 warnings; 3 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0514] ear1.bolts; fix: did you mean `body.side(4)` (not tried in time, so build it to check)? (it faces -x); all of them, with fixes, under `problems` above
+wrote o.png (4 views, drawn on the CPU in 124 ms)
+built in 15623 ms, 8 parts, 2 errors, 0 warnings; 3 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0514 ear1.bolts, E0514 ear2.bolts (each with its fix under `problems` at the end)
+
+part tray (al5052, sheet): 438 x 200 x 37 mm (x -219..219, y -100..100, z 2..39), 171,606 mm³, 405 faces, 110 holes or loops through
+--
+checks
+  skip  assembly_safety(tray) >= 2  (How the parts round of `tray` could not be worked out: did not finish within its budget (14.0 s, stopped solving for how the parts press on each other); a run that cannot finish gives no figure rather than a different one; a command here may use 90 s of processor time, all threads together, and a longer run would have ended the build: put `fine: true` on one check at a time (what is solved is kept for the next build), or ask it of a slice of the part)  [C0439]
+  skip  deflection(tray) <= 1.5 mm  (nothing holds `tray` where it is loaded: add the faces it is held by, `fixed tray.<feature>.<face>`)  [C0301]
+  pass  makeable(tray, ear1, ear2)  (`tray` can be bent from sheet: 1.5 mm sheet, 4 bends, 506 × 268 mm flat, `ear1` can be bent from sheet: 1.5 mm sheet, 1 bend, 164.3 × 43.7 mm flat, `ear2` can be bent from sheet: 1.5 mm sheet, 1 bend, 164.3 × 43.7 mm flat)  [C0109]
+  pass  single_solid(tray)  [C0101]
+--
+note[N0600] structural: `ear1` case main: not a clean beam, plate or pressure vessel (it is held by `ear1.rack`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end), so no fast answer; FEA runs when a check reads it (`check stress(ear1) <= ear1.material.yield / 2`); Aluminium 5052-H32 sheet, as strong every way
+note[N0600] structural: `ear2` case main: not a clean beam, plate or pressure vessel (it is held by `ear2.rack`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end), so no fast answer; FEA runs when a check reads it (`check stress(ear2) <= ear2.material.yield / 2`); Aluminium 5052-H32 sheet, as strong every way
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `assembly_safety(tray) >= 2`; each says which tier answered it
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 18 pairs of parts for overlap (0 overlap); standing water and tipping over, as modelled; whether the parts that are not printed can be made the way they say (tool reach, inside corners, bends, draft, walls); 3 parts let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: strength beyond the load cases written, tool paths, cost and the shop's own limits, whether it does its job (write measurable needs as `check` lines; render it and look)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 2 supports; the loads add up to 36.747 N toward -z
+    force 29.42 N over tray.body.bottom (71,638.6 mm², 1 face) toward -z on `tray`
+    force 2.354 N over tray.body.bottom (71,638.6 mm², 1 face) toward -z on `tray`
+--
+   = fix: did you mean `body.side(4)` (not tried in time, so build it to check)? (it faces -x)
+error[E0514] ear2.bolts: `body` has no face `side(+x)`
+  --> design.weave:45:64
+   |  for k in 1..1 if s > 0 { bolts = cut hole(M4 clearance) on body.side(+x) at [for y in bolt_y: {y: y, z: bolt_z}] through 5 }
+--
+   = fix: did you mean `body.side(2)` (not tried in time, so build it to check)? (it faces +x)
+summarised: the full digest is 13415 characters, over the budget of 8000; shortened: feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 0 warnings; 3 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0514] ear1.bolts; fix: did you mean `body.side(4)` (not tried in time, so build it to check)? (it faces -x); all of them, with fixes, under `problems` above

@@ -1197,7 +1197,12 @@ fn seats(ev: &mut Ev, it: &Bought, what: &str, places: &[(usize, String, Vec<Fra
                 said = format!(": in a d{} hole, {}", trim(d), if level.abs() < 0.05 { "level with the face".to_string() } else if level > 0.0 { format!("{} mm below the face", trim(r1(level))) } else { format!("standing {} mm out of the face", trim(r1(-level))) });
             }
         } else if said.is_empty() {
-            said = format!(": in a d{} hole{}", trim(d), if deep.is_none() { " right through" } else { "" });
+            said = match (deep, it.value("l")) {
+                (None, _) => format!(": in a d{} hole right through", trim(d)),
+                (Some(f), Some(l)) if l > f + 0.05 => format!(": in a d{} hole {} mm deep, so {} mm of its {} mm stands out of the face", trim(d), trim(r1(f)), trim(r1(l - f)), trim(l)),
+                (Some(f), Some(l)) => format!(": in a d{} hole {} mm deep, all {} mm of it", trim(d), trim(r1(f)), trim(l)),
+                (Some(_), None) => format!(": in a d{} hole", trim(d)),
+            };
         }
     }
     ev.diags.extend(warns);

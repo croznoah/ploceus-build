@@ -719,8 +719,12 @@ class Bridge:
             returncode, timed_out = run_command(args["command"], s.mirror, shell_env(s.binary, s.docs), log, stopped)
             log.seek(0, 2)
             size = log.tell()
-            log.seek(max(0, size - 20000))
-            output = log.read().decode(errors="replace")
+            # A build says what matters last; a guide being read starts with it, so what is cut
+            # there is the end, and where to read on is said.
+            building = re.search(r"\bploceus\s+build\b", args["command"]) is not None
+            limit = 20000 if building else 36000
+            log.seek(max(0, size - limit) if building else 0)
+            output = log.read(limit).decode(errors="replace")
 
         errs, warns, _, built = extract_counts(output)
         if built and errs and s.capture:
@@ -743,7 +747,11 @@ class Bridge:
         if returncode is None and not timed_out:
             killed = "The user stopped this command. Output so far is below."
         head = killed if killed else f"Shell exit {returncode}"
-        content = [text(head + "\n" + ("…truncated…\n" if size > 20000 else "") + output)]
+        if size > limit and building:
+            output = "…truncated…\n" + output
+        elif size > limit:
+            output += f"\n…cut here: {size - limit} more bytes. Read on with `sed -n`, or grep for what you need."
+        content = [text(head + "\n" + output)]
 
         # A design file this shell added and has now removed goes from the design too, unless
         # someone changed it since. (The user's own files are never removed.)

@@ -1135,3 +1135,33 @@ Fixed:
 Open: `heat_safety` does not tell the stress of blocked growth from the load's; no check that a ratchet holds; no cam force; strength of
 large thin slotted boxes (over 140,000 elements); E0641 blames a later feature when the holes never cut anything; no pan-head wood screw or
 plain rod in the catalogue; hand-drawn nuts are needed for a motion check to see them.
+
+## Agent round r18 (agent-r18, Opus 5.6 medium, 2026-12-24): 14/14 pass, mechanisms and thin sheet
+
+14/14 passed and judged good by eye: mean 243 s, median 234 s, $14.62. Failed builds 22 of 64 (34%), eight of 14 first builds clean.
+A harder set than r17 on purpose (ratchet handle, scissor jack, sprung arm, seeder, rack tray). 15 of the 22 failed builds are of the jack, the arm and the dry box.
+
+Fixed:
+- **`let n = 2 * 3` as the count of a `for` was read as 2**, without a word. Found while looking into E0303 for `let n = floor((length - 10) / 8)`,
+  which was refused. Both are worked out now.
+- **The first part of a long guide was lost.** The shell gave the last 20,000 bytes of what a command printed, so `cat` of the params or assembly
+  guide lost its start (six of 14 agents). What is no build now keeps its start, up to 36,000 bytes, and says how to read on.
+- **No strength for a folded tray with 90 slots and holes.** Sheet is solved in one layer of elements, but was let have only 45,000 of them, for
+  the time a solid takes; it is about five times as fast. 120,000 now: 0.35 mm of sag in 2.3 s. Its map of sizes was too coarse as well.
+- A nut (`nut: lock`) on a fork wider than 25 mm sat behind the near ear.
+- `let y` in a `for` took the place of the axis in `print: -y`; the message offered what was written.
+- The design's own functions in a text (`"{force(60)} N"`); a check made of them is said as written, not as 300 characters of formula.
+- W0599 (a figure with no look) for a latch's ears and cheeks and a seeder's tail; W0731 (a split hole) for the room a roll turns in.
+- N0301 "strains it about 0%" beside N0307 with the real figure; a pin standing out of a blind hole was only "in a d4.1 hole".
+- A lid that `rests` on its rim also rested on its ribs, which end level with it: the safety factor of 12.4 was wrong for what was meant. The
+  `loads` lines now name what else ends in that face.
+- Messages: W0570 and W0720 say what to do with a snap arm that is meant to bend; `round`, a unit behind a bracket, a function that hides a
+  shape of the language, loads left behind in an included file.
+
+Open: **no check that a ratchet holds one way and runs free the other** (r7, r14, r17, r18); a lever held on a pin that lets it turn has its rod's force
+worked out by hand (said in the guide); a lid that only rests on a box with ribs is too slow to solve (contact); a cord or spring between two moving
+parts; no W for a part whose `print:` side has nothing on the bed; the skip message's "at most" can come from a sliver; the owl bookend of r14 (83,000 to 130,000
+elements) gets its strength on some builds and not on others, old and new alike: it takes just about the 5 s it may have.
+
+108 designs of r11 to r18 built before and after: no shape and no warning differs. Checks made of own functions are said as written. Strength answers
+that differed under load were the same with each design built alone, but for the sheet riser of r12 (0.914 mm of sag for 0.896: a finer mesh, 1.6 to 3 s longer).

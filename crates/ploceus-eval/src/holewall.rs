@@ -24,6 +24,9 @@ fn r1(x: f64) -> String {
     trim((x * 10.0).round() / 10.0)
 }
 
+/// A hole this much wider (radius, mm) than all that turns in it is room for it.
+const ROOM: f64 = 0.4;
+
 fn on_line(p: Vec3, o: Vec3, d: Vec3, tol: f64) -> bool {
     let off = p - o;
     (off - d * off.dot(d)).length() < tol
@@ -95,6 +98,27 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &Model, bolts: &[(Vec3, Vec
             // A bore half as wide again as the screw is room for it, not what it bears on.
             if screw_d(&what).is_some_and(|d| 2.0 * bores[ih].as_ref().map_or(0.0, |b| b.0) > 1.5 * d) {
                 continue;
+            }
+            if what.ends_with("hinge") || what.contains("` hinge \"") {
+                let r = bores[ih].as_ref().map_or(0.0, |b| b.0);
+                // What turns in it, or on it: round things of the other parts on that line.
+                let inside: Vec<f64> = ev
+                    .parts
+                    .iter()
+                    .filter(|q| q.name != pm.name)
+                    .filter_map(|q| q.body.as_ref())
+                    .flat_map(|b| (0..b.faces.len()).filter_map(|i| match b.surface_of(FaceId(i as u32)) {
+                        Surface::Cylinder { frame, radius } if frame.z.dot(ax).abs() > 0.999 && on_line(frame.origin, ao, ax, 0.3) => Some(*radius),
+                        _ => None,
+                    }))
+                    .filter(|x| *x < r + 0.01)
+                    .collect();
+                // Well clear of all of it, it is room to turn in, not what it bears on: that is
+                // a smaller hole on the same line, or something else.
+                let smaller = bores.iter().flatten().any(|b| b.0 < 0.8 * r && b.1.dot(ax).abs() > 0.999 && on_line(b.2, ao, ax, 0.3));
+                if !inside.iter().any(|x| r - x < ROOM) && (smaller || !inside.is_empty()) {
+                    continue;
+                }
             }
             let Some((hlo, hhi)) = extent(hole) else { continue };
             // Every other cut, before or after it: the wall is split the same either way. One

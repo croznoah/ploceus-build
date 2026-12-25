@@ -1,0 +1,66 @@
+design bread_guide "Bread slicing guide in 12 mm beech: 10 mm cuts from one end, 15 mm cuts from the other"
+
+// x = along the loaf, y = across it, z = up. Middle of the stop is x = 0.
+param sheet = 12 in 10..15        // real thickness of the beech
+param loaf_w = 130 in 80..150
+param loaf_h = 120 in 80..130
+param side_room = 1 in 0..4       // free room each side of the widest loaf
+param guide_up = 10 in 5..20      // wall above the tallest loaf, so the knife enters the slots first
+param length = 340 in 260..440
+param thin = 10 in 8..14          // slice, loaf fed from the left
+param thick = 15 in 12..25        // slice, loaf fed from the right
+param kerf = 3.2 in 2.4..4        // width of the saw blade's cut
+param knife = 2 in 1..3           // thickness of the bread knife
+param groove = 5 in 3..6          // depth of the glued housings
+param fit = 0.2 in 0..0.4         // groove wider than the board that goes in
+param lip = 8 in 6..15            // wall below the base: the runners it stands on
+param score = 2 in 1..3           // knife groove in the base, so the bottom crust is cut
+
+let inner = loaf_w + 2*side_room
+let floor_z = lip + sheet
+let top_z = floor_z + loaf_h + guide_up
+let wall_y = inner/2 + sheet/2
+let cut_l = -(sheet/2 + thin + knife/2)
+let cut_r = sheet/2 + thick + knife/2
+let slot_z = floor_z - score
+
+part base material beech grain: x made: machined {
+  board = box(length, inner + 2*groove - 0.4, h: sheet) at {x: 0, y: 0, z: lip}
+  scores = cut box(kerf, inner + 40, h: score + 1) at [{x: cut_l, y: 0, z: slot_z}, {x: cut_r, y: 0, z: slot_z}]
+}
+
+for i, s in [-1, 1] {
+  part wall[i] material beech grain: x made: machined {
+    board = box(length, sheet, h: top_z) at {x: 0, y: s*wall_y, z: 0}
+    housing = cut box(length + 2, groove, h: sheet + fit) at {x: 0, y: s*(inner/2 + groove/2), z: lip - fit/2}
+    stop_housing = cut box(sheet + fit, groove, h: top_z) at {x: 0, y: s*(inner/2 + groove/2), z: floor_z - 1}
+    slots = cut box(kerf, sheet + 2, h: top_z) at [{x: cut_l, y: s*wall_y, z: slot_z}, {x: cut_r, y: s*wall_y, z: slot_z}]
+    corners_round = fillet edges(board.top, [board.side(-x), board.side(+x)]) 12
+  }
+}
+
+part stop material beech grain: y made: machined {
+  board = box(sheet, inner + 2*groove - 0.4, h: top_z - floor_z) at {x: 0, y: 0, z: floor_z}
+  finger_notch = cut rounded_box(x: sheet + 2, y: 76, z: 90, r: 20) at {x: 0, y: 0, z: top_z - 45}
+}
+
+part loaf reference {
+  bread = box(230, loaf_w, h: loaf_h) at {x: sheet/2 + 115, y: 0, z: floor_z}
+  crust = fillet edges(bread.top, [bread.side(-y), bread.side(+y)]) 35
+}
+
+check single_solid(base)
+check single_solid(wall[1])
+check single_solid(wall[2])
+check single_solid(stop)
+check width(stop.board) <= 12.01
+
+// Glued along every housing. A hand leaning on the free top corner of a wall:
+fixed wall[2].housing
+load 60 N on wall[2].board.side(-y) within x 120..170, z 120..150 toward +y
+check safety_factor(wall[2]) >= 2
+check deflection(wall[2]) <= 1 mm
+// The loaf pushed hard against the stop
+fixed stop.board.side(-y), stop.board.side(+y)
+load 60 N on stop.board.side(+x)
+check safety_factor(stop) >= 2

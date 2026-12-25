@@ -1133,6 +1133,28 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
     }
 }
 
+/// The other features that end in a flat support's faces, joined to them: held there too, though
+/// only one was named.
+fn ends_there(m: &crate::Model, s: &Support) -> String {
+    let (Some(pm), n) = (m.parts.iter().find(|p| p.name == s.part), s.faces.normal) else { return String::new() };
+    let Some(first) = s.faces.triangles.first().filter(|_| n.length() > 0.5) else { return String::new() };
+    let named: Vec<&str> = s.faces.names.iter().map(|x| x.split(['.', '[']).next().unwrap_or(x)).collect();
+    let within = |q: Vec3| s.faces.triangles.iter().any(|t| (0..3).all(|k| (t[(k + 1) % 3] - t[k]).cross(q - t[k]).dot((t[1] - t[0]).cross(t[2] - t[0])) >= -1e-9));
+    let ends: Vec<String> = pm
+        .feats
+        .iter()
+        .filter(|f| !named.contains(&f.name.as_str()))
+        .filter(|f| {
+            f.instances.iter().flat_map(|i| &i.faces).filter_map(|x| x.1.as_ref()).any(|p| {
+                let mid = p.frame.to_world(Vec3 { x: (p.lo.x + p.hi.x) / 2.0, y: (p.lo.y + p.hi.y) / 2.0, z: 0.0 });
+                p.frame.z.dot(n) > 0.999 && (mid - first[0]).dot(n).abs() < 0.01 && within(mid)
+            })
+        })
+        .map(|f| format!("`{}`", f.name))
+        .collect();
+    if ends.is_empty() { String::new() } else { format!(", with the ends of {} level with it: {} there too", ends.join(", "), if s.pushes { "they rest" } else { "they are held" }) }
+}
+
 /// The digest's `loads` block: each case, each load with where it acts and its total, each
 /// support, the self-weight, and what the loads add up to.
 pub fn digest_lines(m: &crate::Model) -> String {
@@ -1171,7 +1193,7 @@ pub fn digest_lines(m: &crate::Model) -> String {
             lines.push(what + &read);
         }
         for s in &c.supports {
-            lines.push(format!("{} {} on `{}` ({} mm², {} face{}, facing {})", if s.pushes { "rests on" } else { "fixed" }, s.what, s.part, thousands(s.faces.area), s.faces.names.len(), if s.faces.names.len() == 1 { "" } else { "s" }, if s.faces.normal.length() > 0.5 { dir_text(s.faces.normal) } else { "several ways".into() }));
+            lines.push(format!("{} {} on `{}` ({} mm², {} face{}, facing {})", if s.pushes { "rests on" } else { "fixed" }, s.what, s.part, thousands(s.faces.area), s.faces.names.len(), if s.faces.names.len() == 1 { "" } else { "s" }, if s.faces.normal.length() > 0.5 { dir_text(s.faces.normal) } else { "several ways".into() }) + &ends_there(m, s));
         }
         if let Some(g) = &c.gravity {
             let w: Vec<String> = g

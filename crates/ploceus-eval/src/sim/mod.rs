@@ -1209,7 +1209,8 @@ fn cases_of<'a>(ev: &Ev, cases: &'a [LoadCase], i: usize, args: &[Arg]) -> Resul
     if v.is_empty() {
         let half = cases.iter().any(|c| loads_it(c));
         return Err(if half {
-            format!("nothing holds `{p}` where it is loaded: add the faces it is held by, `fixed {p}.<feature>.<face>`")
+            let there = if ev.sources.files.is_empty() { "" } else { " (the `fixed`, `rests` and `load` lines of a file that is included or used stay in it: write those wanted again here)" };
+            format!("nothing holds `{p}` where it is loaded: add the faces it is held by, `fixed {p}.<feature>.<face>`{there}")
         } else {
             format!("nothing loads `{p}`: add what pushes on it and what holds it, `load 20 N at {p}.<feature>.top toward -z` and `fixed {p}.<feature>.<face>`")
         });

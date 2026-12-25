@@ -1,0 +1,111 @@
+ratchet_driver: Reversible ratchet screwdriver handle for 1/4 inch hex bits, 3 Nm
+built in 1112 ms, 8 parts, 2 errors, 9 warnings; 1 of 8 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0205 screws, E0641 body.grip.side, W0755 spindle, W0520 pawl, W0751 body, W0731 body.pawl_room and 5 more (each with its fix under `problems` at the end)
+
+part bit (reference): 7.332 x 6.35 x 25 mm (x -3.666..3.666, y -3.175..3.175, z 0..25), 737.7 mm³, 10 faces
+  (2 features built; --detail bit lists them)
+
+part spindle (PETG, printed): 29.957 x 29.78 x 26.3 mm (x -14.979..14.979, y -14.89..14.89, z 10..36.3), 9,580.5 mm³, 92 faces
+  (6 more features built; --detail spindle lists them)
+
+part pawl (PETG): 31.15 x 24.473 x 20.2 mm (x 11.185..42.335, y -13.231..11.242, z 24.3..44.5), 3,380.4 mm³, 42 faces, 1 hole or loop through
+  (10 features built; --detail pawl lists them)
+
+part plunger (PETG): 11.865 x 7.5 x 7.6 mm (x 5.111..16.976, y -3.75..3.75, z 36.9..44.5), 513.4 mm³, 12 faces
+  (2 features built; --detail plunger lists them)
+
+part coil (reference): 8.2 x 4.5 x 4.5 mm (x 2.911..11.111, y -2.25..2.25, z 38.45..42.95), 51.5 mm³, 4 faces, 1 hole or loop through
+  wire  tube d4.5/3.5 at … along +x         +51.5 mm³  [x 2.91..11.11, y -2.25..2.25, z 38.45..42.95]
+
+part pin (steel, machined): 4 x 4 x 32 mm (x 20.5..24.5, y -2..2, z 20..52), 402.1 mm³, 3 faces
+  rod  cylinder d4 h32 at …        +402.1 mm³  [x 20.5..24.5, y -2..2, z 20..52]
+
+part body (PETG, printed): 53 x 38.285 x 144 mm (x -19..34, y -19.143..19.143, z 24..168), 156,402 mm³, 101 faces
+  (14 more features built; --detail body lists them)
+
+part cap (PETG, printed): 53 x 38 x 6 mm (x -19..34, y -19..19, z 18..24), 10,088.4 mm³, 29 faces, 5 holes or loops through
+  (5 more features built; --detail cap lists them)
+
+checks
+  pass  single_solid(spindle, pawl, plunger, body, cap)  [C0101]
+  pass  min_wall(spindle, body, cap) >= 1.2  (min_wall(spindle, body, cap) is 1.9 mm in `cap` (thinnest of 3 parts; `spindle` 3.36 mm, `body` 2.79 mm), between `plate.bottom` and `pin_seat.floor` near (24.5, 0, 19))  [C0201]
+  pass  gap(spindle.nose, cap) >= 0.2  (gap(spindle.nose, cap) is 0.25 mm at the closest, near (-8.1, -0.6, 18.5), between `spindle.nose` and `cap.journal`)  [C0202]
+  FAIL  assembly_order()  (`pawl`, `plunger`, `coil`, `body` cannot be put together in any order found, by themselves or some of them first as one piece (41 ms): `coil` finds no way out past the rest; `plunger` finds no way out past the rest; `pawl` finds no way out past the rest. Open a way in for one of them, or change which part holds which. (Looked for with every part as drawn: one that goes in with its joint turned or slid elsewhere is not found; draw it there, or check the pair, `assembles(arm, shaft)`.))  [C0111]
+  pass  safety_factor(spindle) >= 2  (safety_factor(spindle) is 2.76 (against PETG yield 35.5 MPa in the peak's direction; peak 12.8 MPa at (0.1, 3.3, 25), where `socket.side(+y)` meets `socket.opening`, at a face that is held) in case drive [FEA: 22,171 quadratic tets, 599 ms; fine FEA: the quick … [more: --detail all]
+  skip  safety_factor(pawl) >= 2  (it is the line `fixed body.grip.side` of case drive could not be read, so nothing is solved without it: see `problems`; and FEA did not run: FEA would need about 165,455 tetrahedra for `pawl` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: its walls are thin for its size; `tab` is too much of the part to leave out, so its strength is not to be had this way: go by a plain stand-in, a part of its own with the same walls and no curves (a box or tube), loaded alike)  [C0303]
+  skip  safety_factor(body) >= 2  (nothing holds `body` where it is loaded: add the faces it is held by, `fixed body.<feature>.<face>`)  [C0303]
+  pass  safety_factor(cap) >= 2  (safety_factor(cap) is 8.24 (against PETG yield 43.1 MPa in the peak's direction; peak 5.23 MPa at (21.1, -1.5, 20.7), on `pin_seat.side`) in case drive [FEA: 34,871 quadratic tets, 801 ms; fine FEA: the quick one could not answer]; assumes solid, as the design … [more: --detail all]
+note[N0311] mechanism: driven by `spindle` from 0° to 360°, round and round; `pawl` ranges -9.4° to 0°; turns back at -9.4° at `spindle` = 12°, 0° at `spindle` … [more: --detail N0311]
+note[N0300] motion: `spindle` hinge about +z through (0, 0, 0), 0..360°: see W0570
+note[N0201] hardware: 4x M3x16 countersunk at `cap.screws`: 16 mm long from the face (head sunk in); thread 10 mm into `body`
+note[N0201] hardware: 1x 6x3 disc magnet at `spindle.magnet`: in a d6.2 hole right through
+note[N0201] hardware: 1x 0.5x4.5x15 din 2098 spring at `plunger.pit`
+note[N0201] hardware: 1x 4x32 dowel pin at `body.pin_hole`: in a d4.1 hole right through
+note[N0202] bill of materials: make spindle (12.2 g PETG, 9.6 cm³), pawl (4.3 g PETG, 3.4 cm³), plunger (0.7 g PETG, 0.5 cm³), pin (3.2 g Steel S235, 0.4 cm³), … [more: --detail N0202]
+note[N0110] gaps between parts: `bit` touches `spindle` over x -3.7..3.7, y -3.2..3.2, z 25; `bit` to `cap` 4.57 mm at the closest, near (3, 5.1, 19.3); … [more: --detail N0110]
+note[N0101] hollows open to the top with nothing modelled in them: `body.flutes` 1.9 x 8.4 x 64.5 to 7.2 x 4.5 x 64.5 mm x6. If one holds something, compare … [more: --detail N0101]
+note[N0604] print: `spindle` lies on its +z side (`print: +z`): 30 x 29.8 x 26.3 mm, 614 mm² on the bed; needs no support; the load path from `spindle.socket` … [more: --detail N0604]
+note[N0604] print: `pawl` lies on its -z side as modelled: 31.1 x 24.5 x 20.2 mm, 256.7 mm² on the bed; needs no support
+note[N0604] print: `plunger` lies on its -z side as modelled: 11.9 x 7.5 x 7.6 mm, 83 mm² on the bed; needs no support
+note[N0604] print: `body` lies on its +z side (`print: +z`): 53 x 38.3 x 144 mm, 377.8 mm² on the bed; needs support under 1 face (29.3 mm²): `cam_room.floor` … [more: --detail N0604]
+note[N0604] print: `cap` lies on its +z side (`print: +z`): 53 x 38 x 6 mm, 1696.8 mm² on the bed; needs no support; bridges `pin_seat.floor` 4.1 mm (within … [more: --detail N0604]
+note[N0602] material: `spindle` PETG 12.2 g solid, about 12.2 g printed, 3.98 m of filament; `pawl` PETG 4.3 g solid, about 4.3 g printed, 1.41 m of filament; … [more: --detail N0602]
+note[N0760] making: `pin`, machined, of Steel S235: held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0600] structural: `spindle` case drive, FEA: 22,171 quadratic tets, 599 ms: deflection 0.148 mm at (12, 9, 36.3) toward (-0.647, 0.757, 0.096); stress … [more: --detail N0600]
+note[N0600] structural: `pawl` case drive: the line `fixed body.grip.side` of case drive could not be read, so nothing is solved without it: see `problems`, so … [more: --detail N0600]
+note[N0600] structural: `cap` case drive, FEA: 34,871 quadratic tets, 801 ms: deflection 0.0164 mm at (24.6, 0, 24) toward (0.894, -0.425, 0.142); stress 5.23 … [more: --detail N0600]
+note[N0703] balance: `spindle` with `bit` (13.104 g) runs true: its centre of mass is on its axis, inertia 1045 g·mm² about it
+note[N0703] balance: `pawl` (4.293 g) turns about the z axis through (22.5, 0, 0): centre of mass (23.7, 0.4, 31.6) at 1.3 mm from the axis, inertia 345 g·mm² … [more: --detail N0703]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG (bed assumed); walls under 0.8 mm are flagged
+note[N0593] `coil` is soft and gives way: `plunger`, which `spindle` moves, runs into `coil` all the way round (9.12 mm³ at most): `plunger.slug` against `coil.wire` within [x 9.66..11.11, y -2.16..2.25, z 38.47..42.93]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case drive: 5 loads, 3 supports; the loads add up to 45.608 N toward +x tilted 40° toward -y
+    force 228.038 N over spindle.wheel.side(9) (26.3 mm², 1 face) toward -x tilted 40° toward +y on `spindle`
+    force 228.038 N over pawl.tip_out.side(2) (33.3 mm², 1 face) toward +x tilted 40° toward -y on `pawl`
+    force 228.038 N over body.wheel_room.side (961.6 mm², 1 face) toward -x tilted 40° toward +y on `body`
+    force 114.019 N over body.pin_hole.bore (92.7 mm², 1 face) toward +x tilted 40° toward -y on `body`
+    force 159.627 N over cap.pin_seat.side (52.8 mm², 1 face) toward +x tilted 40° toward -y on `cap`
+    fixed spindle.socket on `spindle` (330.6 mm², 7 faces, facing -z)
+    fixed pawl.bore on `pawl` (272.9 mm², 1 face, facing several ways)
+    fixed cap.screws on `cap` (319.4 mm², 8 faces, facing -z)
+
+problems
+error[E0205] feature `screws` has the same name as a `param` or `let` of the design
+  --> design.weave:108:3
+   |  screws = cut hole(M3 countersunk) on plate.bottom at screws through
+   |  ^^^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0641] `body.grip.side`: `body.grip` has no face `side`
+  --> design.weave:134:7
+   |  fixed body.grip.side
+   |        ^^^^^^^^^^^^^^
+   = fix: its faces are: body.grip.side(2), body.grip.top
+warning[W0755] 4 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `spindle` (0.2 mm from `body`), `pawl` (0.02 mm from `body`), `plunger` (0.14 mm from `pawl`), `cap` (0.05 mm from `pin`)
+  --> design.weave:49:6
+   = fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.2 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: `foot = chamfer edges(wheel.top, wheel) 0.4` in `spindle`; widen the gap to 0.3 mm in `pawl`; `foot = chamfer edges(slug.bottom, slug) 0.4` in `plunger`; `foot = chamfer edges(plate.top, pin_seat) 0.4` in `cap`
+warning[W0520] parts `pawl` and `body` overlap: 83.011 mm³ of both, within x 23.7..26.222, y -10.922..-3.703, z 24.3..36.3
+  --> design.weave:87:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0751] body: `body` lying on its +z side needs support under 29.3 mm²: `cam_room.floor` a flat underside sticking out 1.8 mm over nothing (held at one end only, so it is no bridge), 29.3 mm² at [x 23.7..29.5, y -6.9..6.9, z 36.6] (`cam_room.floor` faces +z)
+  --> design.weave:87:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0731] body.pawl_room: `pawl_room` breaks into the wall of `cam_room` (the hole on the axis of the `pawl` hinge) near (23.7, -6.9, 36.6): it bears on a split wall there and the part cracks or works loose
+  --> design.weave:93:3
+   = fix: move or shrink `pawl_room` to stay 1 mm or more clear of `cam_room` (the least change: its x high side from 23.7 to 14.5 or less): `pawl_room` spans x 12.2..23.7, y -13.8..13.8, z 24..36.6, `cam_room` x 15.5..29.5, y -7..7, z 36.6..45.1
+warning[W0731] body.switch_slot: `switch_slot` breaks into the wall of `hub_room` (the hole on the axis of the `pawl` hinge) near (26.6, 3.3, 33.8): it bears on a split wall there and the part cracks or works loose
+  --> design.weave:95:3
+   = fix: move or shrink `switch_slot` to stay 1 mm or more clear of `hub_room` (the least change: its x low side from 26 to 28.8 or more): `switch_slot` spans x 26..34, y -6.6..6.6, z 24..33.8, `hub_room` x 23.7..27.8, y -5.1..5.1, z 24..36.6
+warning[W0600] body.out: text "OUT" at size 7 has strokes down to 0.77 mm (3.3 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:100:13
+   = fix: make it size: 7.5 or more (21 mm wide then; `\n` in the words starts a new line), or `bold: true` (thicker strokes)
+warning[W0527] cap.screws: only 0.89 mm of material is left around screw hole `screws` (to the part's edge or another hole), near (-16.4, 16.3, 18)
+  --> design.weave:108:3
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+warning[W0570] spindle: `pawl`, which `spindle` moves, runs into `body` all the way round (83.01 mm³ at most): `pawl.arm_in`, `pawl.hub` against `body.hub_room`, `body.pilots` within [x 23.7..26.22, y -10.92..-3.7, z 24.3..36.3]; `pawl` runs into `pawl` from 18.31° (free up to there) to 18.31°, free again after (0.04 mm³ at most): `spindle.wheel` against `pawl.tip_out` within [x 11.9..12.04, y 8.13..8.33, z 24.3..36.3]
+  --> design.weave:118:3
+   = fix: make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out); if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+warning[W0740] `body` is loaded in case `drive` (114 N) and screwed to `cap`, with no `fixed` on it, so its strength under this load is not checked yet
+summarised: the full digest is 21498 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 9 warnings; 1 of 8 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0205] screws; fix: rename the feature, or the `param` or `let`; all of them, with fixes, under `problems` above

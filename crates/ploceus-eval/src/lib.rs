@@ -467,6 +467,9 @@ pub(crate) struct Ev {
     pub here: Option<Frame>,
     /// Structural checks waiting for the loads (`sim`).
     pub sim_checks: Vec<sim::Deferred>,
+    /// Checks made of the design's own functions: which one, where it is written, its words
+    /// there, and what it and its left side were read as and written.
+    pub as_written: Vec<(usize, ploceus_lang::Span, [String; 4])>,
     /// `mounted on wall`: the design stands on no table.
     pub mounted: bool,
     /// Building a variant: automatic FEA is the design's alone (its 2 s budget), variants read
@@ -575,6 +578,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         unit_at: HashMap::new(),
         here: None,
         sim_checks: Vec::new(),
+        as_written: Vec::new(),
         endless: HashMap::new(),
         held_loads: Vec::new(),
         screwed: Vec::new(),
@@ -665,6 +669,18 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         }
         for c in &mut model.checks {
             c.detail = plain(&c.detail);
+        }
+    }
+    // A check made of the design's own functions is said as it was written, not as the formula
+    // they stand for (of one in a `for`, that is all that tells its copies apart).
+    let said = std::mem::take(&mut ev.as_written);
+    for (k, at, [read, read_left, own, own_left]) in &said {
+        if let Some(c) = model.checks.get_mut(*k)
+            && c.text == *read
+            && said.iter().filter(|x| x.1 == *at).count() == 1
+        {
+            c.text = own.clone();
+            c.detail = c.detail.replace(read_left.as_str(), own_left);
         }
     }
     // A part's own `let` is said as it was written.
@@ -3088,6 +3104,18 @@ fn by_file<T>(ev: &mut Ev, file: &File, units: &[usize], f: impl Fn(&Ev, &File) 
     (out, diags)
 }
 
+/// A check that compares values worked out with the design's own functions: what it and its left
+/// side were read as, and as they are written, where that is much shorter.
+fn own_words(e: &ploceus_lang::ast::Expr, (text, base): (&str, u32)) -> Option<[String; 4]> {
+    let ploceus_lang::ast::ExprKind::Binary { lhs, .. } = &e.kind else { return None };
+    let words = |e: &ploceus_lang::ast::Expr| {
+        let own = text.get(e.span.start.checked_sub(base)? as usize..e.span.end.checked_sub(base)? as usize)?;
+        Some((expr::check_text(e), own.split_whitespace().collect::<Vec<_>>().join(" ")))
+    };
+    let ((read, own), (read_left, own_left)) = (words(e)?, words(lhs)?);
+    (finding::check_code(&read) == "C0001" && !own.is_empty() && !own_left.is_empty() && read.len() > own.len() + 24).then_some([read, read_left, own, own_left])
+}
+
 /// Build a unit: the design's own file (0), or a file it includes, with the values its
 /// `include` line gives (`over`). Its parts are pushed in order; a file it includes is built
 /// where its `include` line is.
@@ -3212,6 +3240,9 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
                 let r = ploceus_kernel::times::timed(|| format!("check: {}", src.get(expr.span.start as usize..expr.span.end as usize).unwrap_or("?")), || ev.check_kept(expr, &cache::written(text, base, expr.span, expr)));
                 if sim::is_sim_check(expr) {
                     ev.sim_checks.push(sim::Deferred { index: model.checks.len(), expr: expr.clone(), vars: ev.vars.clone() });
+                }
+                if let Some(w) = own_words(expr, (text, base)) {
+                    ev.as_written.push((model.checks.len(), expr.span, w));
                 }
                 model.checks.push(r);
                 progress::keep(ev, model, true);

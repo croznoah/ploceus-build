@@ -1,0 +1,83 @@
+design relay_wall_box "vented wall box with a ribbed snap-on lid for a thermostat relay"
+// x across, z up, the wall is the plane y = 0; the box stands out toward -y
+
+param in_w = 140 in 100..200      // inside, clear
+param in_h = 90 in 70..140
+param in_d = 40 in 34..70         // back to the underside of the lid's ribs
+param wall = 1.6 in 1.6..3
+param board_up = 22 in 10..26     // inside back to the board's underside
+param board_w = 120 in 60..124 @user      // assumed
+param board_h = 70 in 40..76 @user        // assumed
+param parts_h = 14 in 1..15.5 @user       // tallest thing on the board, assumed
+param rib_h = 6 in 3..10          // ribs stand in the lid's own depth, not in the 40 mm
+param rib_t = 2.4 in 1.6..3
+param c = 0.3 in 0.2..0.5         // lid to box, each side
+param push = 100 in 20..300       // N on the lid
+
+let ow = in_w + 2*wall
+let oh = in_h + 2*wall
+let rim = wall + in_d             // depth of the box; the lid sits here
+let pcb_t = 1.6
+let lid_d = rib_h + wall
+let rib_d = rib_h - 0.4           // tips just clear of the rim plane, so only the rim bears on the box
+let arm_l = rib_h + 16
+let catch_y = -(rim + rib_h - arm_l)      // the hooks' holding faces
+let hook_x = 37.5
+let holes = [for i in [-1, 1], k in [-1, 1]: {x: i*(board_w/2 - 5), z: k*(board_h/2 - 5)}]
+let screws = [for i in [-1, 1], k in [-1, 1]: {x: i*40, z: k*22}]
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: ABS }
+mounted on wall
+
+part board reference {
+  pcb   = box(x: board_w, y: pcb_t, z: board_h) at {x: 0, y: -(wall + board_up + pcb_t/2), z: -board_h/2}
+  mount = cut hole(d: 3.4) on pcb.side(-y) at holes through
+  relay = add box(x: 60, y: parts_h, z: 40) on pcb.side(-y) at {x: 0, z: 0}
+}
+part case material ABS print: +y {
+  body   = rounded_box(ow, oh, h: rim, r: 4) at {x: 0, y: 0, z: 0} along -y
+  room   = cut pocket(inset: wall, depth: in_d, r: 2.4) on body.top
+  posts  = add cylinder(d: 8, h: board_up) on room.floor at holes
+  pilot  = cut hole(M3 tap, depth: 12) on posts.top at holes
+  mounts = cut hole(d: 4.5) on room.floor at screws through
+  cable  = cut hole(d: 14) on room.floor at {x: 0, z: 0} through
+  vent_z = cut box(x: 2.4, y: 24, z: oh + 2) at [for i in -3..3: {x: i*8, y: -(wall + 16), z: -oh/2 - 1}]
+  vent_x = cut box(x: ow + 2, y: 24, z: 2.4) at [for i in -3..3: {x: 0, y: -(wall + 16), z: i*8 - 1.2}]
+  window = cut box(x: 10, y: 3.6, z: oh + 2) at [for i in [-1, 1]: {x: i*hook_x, y: catch_y + 1.6, z: -oh/2 - 1}]
+}
+part lid material ABS print: -y {
+  body   = rounded_box(ow, oh, h: lid_d, r: 4) at {x: 0, y: -rim, z: 0} along -y
+  hollow = cut pocket(inset: wall, depth: rib_h, r: 2.4) on body.bottom
+  ribs_x = add box(x: in_w + 1, y: rib_d, z: rib_t) at [for k in -2..2: {x: 0, y: -(rim + rib_h - rib_d/2), z: k*15 - rib_t/2}]
+  ribs_z = add box(x: rib_t, y: rib_d, z: in_h + 1) at [for i in -4..4: {x: i*15, y: -(rim + rib_h - rib_d/2), z: -(in_h + 1)/2}]
+  hook_t = add snap_hook(w: 8, overlap: 0.9, l: arm_l) on hollow.floor at [{x: -hook_x, z: in_h/2 - c}, {x: hook_x, z: in_h/2 - c}] toward +z
+  hook_b = add snap_hook(w: 8, overlap: 0.9, l: arm_l) on hollow.floor at [{x: -hook_x, z: -in_h/2 + c}, {x: hook_x, z: -in_h/2 + c}] toward -z
+  guide  = add box(x: 1.6, y: rib_h + 3, z: 34) at [for i in [-1, 1]: {x: i*(in_w/2 - c - 0.8), y: -(rim + rib_h) + (rib_h + 3)/2, z: -17}]
+  soft   = chamfer body.top.edges 1
+}
+
+hardware M3x8 pan x4 at board.mount "board"
+
+// The push on the lid ends up on the rim of the slotted walls, and from there on the wall.
+// The lid itself was solved apart (ribs as here, on 1.6 mm walls under the middle of each side, solid ABS,
+// 100 N on 16 x 16 mm): safety factor 2.7, sinks 0.77 mm. Solve it again if rib_h, rib_t, wall or push change.
+let lid_sag = 0.77
+fixed case.body.bottom
+load push N on case.body.top toward +y
+heat 1.5 W in board               // coil and contacts, assumed
+ambient 35 degC
+
+check width(case.room) >= in_w
+check height(case.room) >= in_h
+check depth(case.room) >= in_d
+check min_wall(case) >= 1.6
+check min_wall(lid) >= 1.6
+check single_solid(case)
+check single_solid(lid)
+check latched(lid.hook_t, case)
+check latched(lid.hook_b, case)
+check safety_factor(case, ignore: [posts, pilot, mounts, cable]) >= 2
+check gap(lid, board) >= 1.5 * lid_sag      // the pressed lid stays off the tallest part
+check keeps_shape(case)
+check temperature(board) <= 70 degC
+check air_rise(case) <= 15 K

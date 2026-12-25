@@ -1,0 +1,60 @@
+seal: Seal sitting up with a ball on its nose, one piece, printed standing without supports
+built in 1106 ms, 1 part, 3 errors, 1 warning; 5 checks pass, 1 not run; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0904 seal.rump, E0904 seal.arm_f, E0641 seal.bed.top, W0553 (each with its fix under `problems` at the end)
+
+part seal (PLA, printed): 84 x 130.361 x 119.974 mm (x -42..42, y -41..89.361, z 0..119.974), 172,044 mm³, 71 faces
+  ball    sphere d28 at …                                      +11,494 mm³  [x -14..14, y -29..-1, z 92..120]
+  seam_a  tube d32/26.6 at … along +y                            −71.6 mm³  [x -13.99..13.99, y -15.6..-14.4, z 92.01..119.99]
+  seam_b  tube d32/26.6 at … along +x                            −69.6 mm³  [x -0.6..0.6, y -28.99..-1.01, z 92.03..119.97]
+  cup     cone d12.5/19.799 h3.649 at …                           +131 mm³  [x -9.9..9.9, y -24.9..-5.1, z 92.45..96.1]
+  body    loft ellipse 34x46 to ellipse 46x59 to ellipse 53x62 to ellipse 49x52 to ellipse 35x35 to ellipse 28x28 to ellipse 34x37 to ellipse 28x29 to ellipse 17x18 to ellipse 12.5x12.5 (smooth) h106.951 at …      +148,457 mm³  [x -26.79..26.79, y -28.15..35.32, z -14..92.64]
+  hind    spline outline through 10 points h12 at …            +11,595 mm³  [x -22.34..22.34, y 52..89.36, z -6..6]
+  hind_r  fillet 2 on 1 edge                                    −120.3 mm³
+  tail    ellipsoid 38x80x40 at …                            +35,529.6 mm³  [x -19..19, y 7.43..74.16, z -20..20]
+  rump    fillet                                            not built yet (see problems)
+  arm_l   loft ellipse 17x32 to ellipse 18x34 to ellipse 17x31 to ellipse 12x22 to ellipse 9x14 to ellipse 6x8 (smooth) h49 at …     +10,175.3 mm³  [x -42.5..-19.61, y -41.21..-2.82, z -7..33.21]
+  arm_r   loft ellipse 17x32 to ellipse 18x34 to ellipse 17x31 to ellipse 12x22 to ellipse 9x14 to ellipse 6x8 (smooth) h49 at …     +10,175.3 mm³  [x 19.61..42.5, y -41.21..-2.82, z -7..33.21]
+  arm_f   fillet                                            not built yet (see problems)
+  eyes    sphere d7 x2                                           +23.1 mm³  [x -15.1..15.1, y -18.34..-13.48, z 74.74..79.69]
+  dots    sphere d2.2 x6                                          −6.9 mm³  [x -9.5..9.5, y -22.6..-14.55, z 84.85..86.8]
+  dots_b  sphere d2.2 x4                                          −7.9 mm³  [x -10.56..10.56, y -22.32..-16.59, z 81.85..83.86]
+  bed     box 200x260x60 at …                                −55,259.1 mm³  [x -42..42, y -41..89.36, z -20..0]
+
+checks
+  skip  safety_factor(seal) >= 2  (nothing holds `seal` where it is loaded: add the faces it is held by, `fixed seal.<feature>.<face>`)  [C0303]
+  pass  single_solid(seal)  [C0101]
+  pass  printable(seal)  (`seal` on its -z side needs no support)  [C0108]
+  pass  height(seal) >= 119.5  (height(seal) is 119.974 mm)  [C0206]
+  pass  height(seal) <= 120.5  (height(seal) is 119.974 mm)  [C0206]
+  pass  tip_angle(seal) >= 15 deg  (tip_angle(seal) is 48.2 deg)  [C0210]
+  look  looks("front: a round ball on a narrow nose above a head with an eye at each side, a neck, a wide chest and two flippers spread to the floor; side: an upright body with the chest forward, head tilted back with the nose up, a tail lying along the floor to a pair of hind flippers")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 0 supports; the loads add up to 40 N toward +x
+    force 40 N over seal.ball (1,945.4 mm², 1 face) toward +x on `seal`, along the face: it drags on it and does not push into it
+
+problems
+error[E0904] seal.rump: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (11.73, 21.65, -14.00), where body.side and body.bottom meet
+  --> design.weave:29:20
+   |  rump    = fillet edges(body, tail) 7
+   |                   ^^^^^^^^^^^^^^^^^
+   = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly (a point of a `polygon` or `stroke` takes one: `[34, 20, r: 4]`), then round it whole; or leave these edges sharp (smaller sizes tried (5.25, 3.5, 2.1) do not build either)
+   = kernel: fillet, blend-terminate (sharp-curved-corner): body.side (spline), body.bottom (plane); at (11.731, 21.646, -14)
+error[E0904] seal.arm_f: a fillet along the edge between arm_l.side and body.side is not built yet: near (-21.10, -16.16, 15.32) the ball would touch the face next to one of these before the edge reaches it (the line between those faces leans away from the edge)
+  --> design.weave:32:20
+   |  arm_f   = fillet edges(body, arm_l), edges(body, arm_r) 3
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: round the whole outline in one fillet rather than part of it; for a loft through three or more outlines use `ruled: true`; or leave these edges sharp (smaller sizes tried (2.25, 1.5, 0.9) do not build either)
+   = kernel: fillet, blend-trace (leans-away): arm_l.side (spline), body.side (spline); at (-21.1, -16.16, 15.316)
+error[E0641] `seal.bed.top`: `seal.bed` has no face `top`
+  --> design.weave:40:7
+   |  fixed seal.bed.top
+   |        ^^^^^^^^^^^^
+   = fix: its faces are: seal.bed.opening
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:48:7
+   |  check looks("front: a round ball on a narrow nose above a head with an eye at each side, a neck, a wide chest and two flippers spread to the floor; side: an upright body with the chest forward, head tilted back with the nose up, a tail lying along the floor to a pair of hind flippers")
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+end: 3 errors, 1 warning; 5 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0904] seal.rump; fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly (a point of a `polygon` or `stroke` takes one: `[34, 20, r: 4]`), then round i…; all of them, with fixes, under `problems` above

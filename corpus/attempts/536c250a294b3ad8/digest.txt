@@ -1,0 +1,43 @@
+  pass  … - lo_az, rol_u * cos(5) - lo_ax) + asin(cord_r / sqrt(pow(rol_u * cos(5) - lo_ax, 2) + pow(rol_u * sin(5) - lo_az, 2)))) * pi / 180 deg + … [more: --detail all]
+  pass  … 5) - lo_az, rol_u * cos(25) - lo_ax) + asin(cord_r / sqrt(pow(rol_u * cos(25) - lo_ax, 2) + pow(rol_u * sin(25) - lo_az, 2)))) * pi / 180 … [more: --detail all]
+  pass  … 5) - lo_az, rol_u * cos(45) - lo_ax) + asin(cord_r / sqrt(pow(rol_u * cos(45) - lo_ax, 2) + pow(rol_u * sin(45) - lo_az, 2)))) * pi / 180 … [more: --detail all]
+  pass  … 5) - lo_az, rol_u * cos(65) - lo_ax) + asin(cord_r / sqrt(pow(rol_u * cos(65) - lo_ax, 2) + pow(rol_u * sin(65) - lo_az, 2)))) * pi / 180 … [more: --detail all]
+  pass  … 5) - lo_az, rol_u * cos(85) - lo_ax) + asin(cord_r / sqrt(pow(rol_u * cos(85) - lo_ax, 2) + pow(rol_u * sin(85) - lo_az, 2)))) * pi / 180 … [more: --detail all]
+  pass  … 40) - up_az, rol_u * cos(-40) - up_ax) + asin(cord_r / sqrt(pow(rol_u * cos(-40) - up_ax, 2) + pow(rol_u * sin(-40) - up_az, 2)))) * pi / … [more: --detail all]
+  pass  … 20) - up_az, rol_u * cos(-20) - up_ax) + asin(cord_r / sqrt(pow(rol_u * cos(-20) - up_ax, 2) + pow(rol_u * sin(-20) - up_az, 2)))) * pi / … [more: --detail all]
+  pass  … - up_az, rol_u * cos(0) - up_ax) + asin(cord_r / sqrt(pow(rol_u * cos(0) - up_ax, 2) + pow(rol_u * sin(0) - up_az, 2)))) * pi / 180 deg + … [more: --detail all]
+  pass  … 0) - up_az, rol_u * cos(20) - up_ax) + asin(cord_r / sqrt(pow(rol_u * cos(20) - up_ax, 2) + pow(rol_u * sin(20) - up_az, 2)))) * pi / 180 … [more: --detail all]
+  pass  … 0) - up_az, rol_u * cos(40) - up_ax) + asin(cord_r / sqrt(pow(rol_u * cos(40) - up_ax, 2) + pow(rol_u * sin(40) - up_az, 2)))) * pi / 180 … [more: --detail all]
+  pass  …  * cos(5) - lo_ax) + asin(cord_r / sqrt(pow(rol_u * cos(5) - lo_ax, 2) + pow(rol_u * sin(5) - lo_az, 2)))) * pi / 180 deg + lo_pre - f0 / … [more: --detail all]
+  pass  … z, rol_u * cos(-40) - up_ax) + asin(cord_r / sqrt(pow(rol_u * cos(-40) - up_ax, 2) + pow(rol_u * sin(-40) - up_az, 2)))) * pi / 180 deg + … [more: --detail all]
+  pass  … ol_u * cos(85) - lo_ax) + asin(cord_r / sqrt(pow(rol_u * cos(85) - lo_ax, 2) + pow(rol_u * sin(85) - lo_az, 2)))) * pi / 180 deg + lo_pre … [more: --detail all]
+  pass  cord_lo >= 60  (cord_lo is 80.851)  [C0001]
+  pass  cord_up >= 60  (cord_up is 77.851)  [C0001]
+  pass  safety_factor(tie2_1) >= 1.5  (safety_factor(tie2_1) is 2.14 (against PETG yield 45 MPa in its plane (along the layers); peak 21.1 MPa at (362.6, 9.1, 200.6)) in case tie_pull [reduced: flat plate 3.6 mm thick, 2,357 plate elements on its outline; clea
+  pass  safety_factor(mast) >= 2  (safety_factor(mast) is 3.92 (against PETG yield 44.9 MPa in the peak's direction; peak 11.5 MPa at (-9.9, -1.7, 14.1)) in case pushed [FEA: 17,480 quadratic tets, 473 ms; fine FEA: the quick one could not answer]; assumes sol
+  pass  safety_factor(clamp) >= 2  (safety_factor(clamp) is 4.61 (against PETG yield 44.7 MPa in the peak's direction; peak 9.7 MPa at (3, 11.3, -37.9), on `body.round(4)`) in case pushed [FEA: 18,564 quadratic tets, from the cache; it is not a clean beam, pla
+  pass  safety_factor(link1) >= 2  (safety_factor(link1) is 3.09 (against PETG yield 44.7 MPa in the peak's direction; peak 14.5 MPa at (17.3, 7.3, 86.1), where `s_l.side(1)` meets `s_l.top`) in case pushed [FEA: 15,671 quadratic tets, from the cache; it is no
+  pass  safety_factor(tie1_1) >= 2  (safety_factor(tie1_1) is 2.2 (against PETG yield 45 MPa in the peak's direction; peak 20.5 MPa at (-29.7, 8.2, 91.4), where `bar.side(3)` meets `ends.side[1]`) in case pushed [FEA: 3,102 quadratic tets, from the cache; the 
+  pass  safety_factor(elbow) >= 2  (safety_factor(elbow) is 2.46 (against PETG yield 45 MPa in the peak's direction; peak 18.3 MPa at (162.9, -7, 222), where `plate.top` meets `main.side[2]`) in case pushed [FEA: 17,260 quadratic tets, from the cache; it is no
+  pass  safety_factor(head) >= 2  (safety_factor(head) is 36.1 (against PETG yield 45 MPa in the peak's direction; peak 1.25 MPa at (388.7, -0.9, 241.4), on `deck.top`) in case pushed [FEA: 13,098 quadratic tets, from the cache; it is not a clean beam, plate o
+  pass  gap(link1, link2) >= 1  (gap(link1, link2) is 14.945 mm at the closest, near (145.5, 10.9, 215.2), between `link1.s_l` and `link2.s_l`)  [C0202]
+  pass  top(head.deck, pose: "link1=-40") >= 50  (top is 117 mm (117.431 mm) posed link1=-40, tie1_1=-40, elbow=40 [tier: joints posed, closed loops solved])  [C0207]
+  pass  height(head.deck, pose: "link1=-40,link2=40") <= 7.51  (height is 7.5 mm posed link1=-40, link2=40, tie1_1=-40, elbow=40, tie2_1=40, head=-40 [tier: joints posed, closed loops solved])  [C0206]
+  pass  height(head.deck, pose: "link1=40,link2=-40") <= 7.51  (height is 7.5 mm posed link1=40, link2=-40, tie1_1=40, elbow=-40, tie2_1=-40, head=40 [tier: joints posed, closed loops solved])  [C0206]
+  skip  gap(link1, tie1_1, pose: "link1={a}") <= 0.5  (`link1={a}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  skip  gap(link2, tie2_1, pose: "link2={a}") <= 0.5  (`link2={a}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  pass  gap(link1, tie1_1, pose: "link1=40") <= 0.5  (gap is 0.253 mm at the closest, near (-6.9, 10.9, 256.3), between `link1.s_l` and `tie1_1.bar`, posed link1=40, tie1_1=40, elbow=-40 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(link2, tie2_1, pose: "link2=40") <= 0.5  (gap is 0.253 mm at the closest, near (292.7, 7.3, 315.5), between `link2.s_l` and `tie2_1.bar`, posed link2=40, tie2_1=40, head=-40 [tier: joints posed, closed loops solved])  [C0202]
+  pass  min_wall(link1) >= 1.6  (min_wall(link1) is 3 mm, between `s_l.side(1)` and `s_web.side(4)` near (79.3, -2.4, 150.3))  [C0201]
+note[N0300] motion: `mast` hinge about +z through (-20, 0, 0), -90..90°: moves freely, hits nothing;
+problems
+error[E0205] feature `pin` has the same name as a `param` or `let` of the design
+  --> design.weave:132:5
+   |  pin = cylinder(d: 3, h: 12) at at_y(pin, ym - 0.5) along -y
+   |  ^^^
+   = fix: rename the feature, or the `param` or `let`
+summarised: the full digest is 49591 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 0 warnings; 29 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0205] pin; fix: rename the feature, or the `param` or `let`; all of them, with fixes, under `problems` above
+wrote b.png (1 view, drawn on the CPU in 224 ms)
+posed link1=40, link2=-40; moved with it: tie1_1=40, elbow=-40, tie2_1=-40, head=40
+wrote c.png (1 view, drawn on the CPU in 103 ms)

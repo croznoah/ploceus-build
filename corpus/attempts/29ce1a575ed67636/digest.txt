@@ -1,0 +1,7 @@
+problems
+error[E0560] `path` needs `a`
+  --> design.weave:122:38
+   |  run = sweep(circle(d: 1), along: path(at_y(q(o, t, rol_u, -3), 0), at_y(q(o, t, far_u - 64.9, 1), 0)))
+   |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: it takes: ax, az, a
+end: 1 error, 0 warnings; first error[E0560] path; fix: it takes: ax, az, a; all of them, with fixes, under `problems` above

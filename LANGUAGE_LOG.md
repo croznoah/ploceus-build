@@ -108,12 +108,18 @@ Status: **done** = built, tried and working · **planned** = not written yet
 | `height` on a force (round 16) | `load 20 N on post.top height 60 mm toward +x` | It was for weights only, so a push on something that stands off the part had to be worked out as a torque by hand (rounds 15 and 16) | done |
 | `ignore:` on more checks (round 16) | `check flex_strain(clip, ignore: [groove]) <= 0.02` | Only `safety_factor` and its kin could leave out details too fine to solve; now the bending, ringing, shaking and joint checks can too | done |
 | `tilt` of 0 or less (round 16) | `tilt lean toward +x` with `param lean = 0 in -20..20` | A lean that can be none, or the other way, was an error | done |
+| A count worked out from the sizes (round 18) | `let n = floor((length - 10) / 8)`, then `for i in 1..n {` | Only a number written out worked; so the number of ribs could not follow the length | done |
+| Your own function in a text (round 18) | `cut text("{force(60)} N", …)` | "unknown function"; it had to be a `let` first | done |
 
 ## Existing lines that now mean something else
 
 Since the materials work:
 
 - **Every made part needs a material**, its own or the printer's (`printer { material: PETG }`). Without one the build stops with E0622. Designs from rounds 1 to 8 that name none need that line.
+
+Since round 18:
+
+- **`let n = 2 * 3` as the count of a `for`** was read as 2, without a word: only the first number was looked at. It is 6 now. A design that counted this way gets the copies it asked for.
 
 Since round 8:
 

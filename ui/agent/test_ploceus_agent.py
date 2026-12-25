@@ -569,6 +569,20 @@ class CliTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse([f.name for f in a.cfg["bench"].state.iterdir() if f.name.startswith(("output", "running"))])
 
     @unittest.skipIf(workbench.bash() is None, "needs Bash")
+    async def test_a_long_guide_keeps_its_start_and_a_long_build_its_end(self):
+        a = self.agent(codex, codex.Codex, {**self.CODEX, "turn/start": self.CODEX["turn/start"][:2]})
+        await self.send(a, "a box", "u1")
+        await self.until("taken")
+        bridge = workbench.Bridge(a.cfg["bench"])
+        read = (await asyncio.to_thread(bridge.shell, {"command": "echo FIRST; seq 1 20000; echo LAST"}))[0]["text"]
+        self.assertIn("FIRST", read)
+        self.assertNotIn("LAST", read)
+        self.assertIn("more bytes. Read on with", read)
+        built = (await asyncio.to_thread(bridge.shell, {"command": "echo FIRST; seq 1 20000; echo LAST  # ploceus build"}))[0]["text"]
+        self.assertNotIn("FIRST", built)
+        self.assertTrue(built.rstrip().endswith("LAST"))
+
+    @unittest.skipIf(workbench.bash() is None, "needs Bash")
     async def test_stop_ends_the_command_and_those_behind_it(self):
         a = self.agent(codex, codex.Codex, {**self.CODEX, "turn/start": self.CODEX["turn/start"][:2]})
         await self.send(a, "a box", "u1")

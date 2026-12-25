@@ -1,0 +1,120 @@
+filament_dry_box: Dry box for one 1 kg filament roll: cord seal, four latches, silica gel under the roll, PTFE outlet
+built in 1148 ms, 11 parts, 5 errors, 3 warnings; 3 of 12 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0540 carrier.air1, E0540 carrier.air2, E0582 latch1.body, E0309 latch1, W0751 box, W0731 box.mouth and 1 more (each with its fix under `problems` at the end)
+
+part roll (reference): 200 x 200 x 70 mm (x -100..100, y -100..100, z 29.4..99.4), 2,050,454 mm³, 4 faces, 1 hole or loop through
+
+part gel (reference): 130 x 95 x 18 mm (x -65..65, y -47.5..47.5, z 2.4..20.4), 221,311 mm³, 10 faces
+
+part box (PETG): 218.6 x 218.6 x 105.4 mm (x -109.3..109.3, y -109.3..109.3, z 0..105.4), 361,219 mm³, 80 faces, 1 hole or loop through
+
+part carrier (PETG): 202 x 202 x 38 mm (x -101..101, y -101..101, z 24.4..62.4), 111,405 mm³, 11 faces, 1 hole or loop through
+  air1   cylinder d9 h20                  FAILED (see problems)
+  air2   cylinder d9 h20                  FAILED (see problems)
+
+part seal (reference, silicone): 213 x 213 x 3 mm (x -106.5..106.5, y -106.5..106.5, z 99.15..102.15), 4,663.4 mm³, 4 faces, 1 hole or loop through
+
+part lid (PETG): 218.6 x 218.6 x 16 mm (x -109.3..109.3, y -109.3..109.3, z 101.4..117.4), 215,697 mm³, 48 faces, keeps 252 ml of water standing after a rinse (8.8 mm deep)
+
+part latch1 (reference): nothing built
+  body  std.toggle_latch  FAILED (see problems)
+
+part latch2 (reference): nothing built
+  body  std.toggle_latch  FAILED (see problems)
+
+part latch3 (reference): nothing built
+  body  std.toggle_latch  FAILED (see problems)
+
+part latch4 (reference): nothing built
+  body  std.toggle_latch  FAILED (see problems)
+
+part fitting (reference): 22 x 13.856 x 12 mm (x 100.3..122.3, y -71.928..-58.072, z 58.4..70.4), 1,682.3 mm³, 13 faces, 1 hole or loop through
+
+checks
+  pass  safety_factor(lid) >= 2  (safety_factor(lid) is 6.3 (against PETG yield 39.1 MPa in the peak's direction; peak 6.2 MPa at (52.7, -93.6, 114.2)) in case main [FEA: 24,660 quadratic tets, 629 ms; fine FEA: the quick one could not answer]; assumes 4 walls (1.8 mm) and 4 top and bottom layers … [more: --detail all]
+  FAIL  deflection(lid) <= cord * squeeze / 3  (deflection(lid) is 0.394 mm at (-19, -107.6, 113.4) in case main [FEA: 24,660 quadratic tets, 629 ms; fine FEA: the quick one could not answer]; assumes 4 walls (1.8 mm) and 4 top and bottom layers (0.8 mm) round 25% infill; fix: make `lid` about 1.17× deeper in the direction it bends near (-19, -107.6, 113.4) (deflection goes as 1/depth³), or shorten the span, or add a rib along it)  [C0301]
+  pass  safety_factor(carrier) >= 2  (safety_factor(carrier) is 26 (against PETG yield 44.7 MPa in the peak's direction; peak 1.72 MPa at (23.1, -17.7, 24.4), on `plate.bottom`) in case main [FEA: 27,599 quadratic tets, 768 ms; fine FEA: the quick one could not answer]; assumes 4 walls (1.8 mm) and … [more: --detail all]
+  pass  deflection(carrier) <= 2 mm  (deflection(carrier) is 0.486 mm at (-15.6, -15.6, 24.4) in case main [FEA: 27,599 quadratic tets, 768 ms; fine FEA: the quick one could not answer]; assumes 4 walls (1.8 mm) and 4 top and bottom layers (0.8 mm) round 25% infill)  [C0301]
+  pass  single_solid(box, lid, carrier)  [C0101]
+  FAIL  min_wall(box, lid, carrier) >= 1.5  (min_wall(box, lid, carrier) is 1.2 mm in `lid` (thinnest of 3 parts; `box` 1.6 mm, `carrier` 3 mm), between `pads.bottom[1]` and `sockets.side[1]` near (83.2, 75.8, 103.1))  [C0201]
+  pass  depth(box.groove) >= 200  (depth(box.groove) is 215.4 mm)  [C0205]
+  skip  top(box.groove) - bottom(box.groove) >= 2.2  (`top(…)` is a measure: a check compares one measure with a value, and they cannot be added, subtracted or used in a `let`)  [C0207]
+  pass  gap(roll, lid) >= 1.5  (gap(roll, lid) is 2 mm at the closest, near (100, 0, 100.4), between `roll.spool` and `lid.plate`)  [C0202]
+  pass  gap(gel, carrier) >= 2  (gap(gel, carrier) is 4 mm at the closest, near (-57, -47.5, 22.4), between `gel.pouch` and `carrier.plate`)  [C0202]
+  pass  fits_bed(box, lid, carrier, bed: size(220, 220, 250))  [C0102]
+  FAIL  printable(box, lid, carrier)  (`box` on its -z side needs 24.3 mm² of support: `mouth.side` overhangs at 69 deg from upright (50 prints), 24.3 mm² at [x 74.9..83, y -68.6..-63, z 65.9..68.7])  [C0108]
+note[N0300] motion: `lid` slide along +z, 0..120 mm: see W0570
+note[N0300] motion: `roll` hinge about +z through (0, 0, 29.4), 0..360°: moves freely, hits nothing
+note[N0203] threads `fitting.stem` and `box.thread` screw together: 0 mm clearance on the diameter
+note[N0201] hardware: 4x 831-100-A-ST-1 toggle latch (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 4x M4x8.1 heat set insert at `box.base_l`
+note[N0201] hardware: 4x M4x8.1 heat set insert at `box.base_r`
+note[N0201] hardware: 4x M4x8.1 heat set insert at `lid.catch_l`
+note[N0201] hardware: 4x M4x8.1 heat set insert at `lid.catch_r`
+note[N0201] hardware: 1x PC4-M10 push fitting, M10x1, for 4 mm PTFE tube (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x silicone cord 3 mm, about 0.7 m (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x silica gel bag 100 g (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make box (458.7 g PETG, 361.2 cm³), carrier (141.5 g PETG, 111.4 cm³), lid (273.9 g PETG, 215.7 cm³); buy 4x 831-100-A-ST-1 … [more: --detail N0202]
+note[N0110] gaps between parts: `roll` to `box` 1.49 mm at the closest, near (-100.7, -1.4, 29.4); `roll` touches `carrier` over x -39..39, y -39..39, z 29.4; … [more: --detail N0110]
+note[N0604] print: `box` lies on its -z side as modelled: 218.6 x 218.6 x 105.4 mm, 33243 mm² on the bed; needs support under 1 face (24.3 mm²): `mouth.side` … [more: --detail N0604]
+note[N0604] print: `carrier` lies on its -z side as modelled: 202 x 202 x 38 mm, 30510.3 mm² on the bed; needs no support
+note[N0604] print: `lid` lies on its -z side as modelled: 218.6 x 218.6 x 16 mm, 38309.9 mm² on the bed; needs no support; bridges `sockets.opening[1]` 5.6 mm, … [more: --detail N0604]
+note[N0602] material: `box` PETG 458.7 g solid, about 416.5 g printed, 136.34 m of filament; `carrier` PETG 141.5 g solid, about 104.5 g printed, 34.21 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 3 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `box`; plate 2: `lid`; plate 3: `carrier`); export writes one 3MF per plate
+note[N0600] structural: `lid` case main, FEA: 24,660 quadratic tets, 629 ms: deflection 0.394 mm at (-19, -107.6, 113.4) toward (0.029, 0.162, 0.986); stress … [more: --detail N0600]
+note[N0600] structural: `carrier` case main, FEA: 27,599 quadratic tets, 768 ms: deflection 0.486 mm at (-15.6, -15.6, 24.4) toward (-0.008, -0.008, -1); … [more: --detail N0600]
+note[N0702] water: `lid` fills with up to 251.62 ml in 9 basin(s), 251.62 ml stays after draining: basin 1 on `lid.recess.floor`: 251.61 ml, 8.8 mm deep, … [more: --detail N0702]
+note[N0703] balance: `roll` (2.543 kg) runs true: its centre of mass is on its axis, inertia 13561671 g·mm² about it
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG (as the parts say) (nozzle, layer assumed); walls under 0.8 mm are flagged
+note[N0593] `seal` is soft and gives way: parts `seal` and `lid` overlap: 911.698 mm³ of both, within x -106.299..106.299, y -106.299..106.299, z 101.4..102.15
+note[N0593] `seal` is soft and gives way: `lid` runs into `seal` from 0 mm to 0.38 mm, free again after (911.7 mm³ at most): `lid.sockets`, `lid.plate` against … [more: --detail N0593]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 3 supports; the loads add up to 299.867 N toward +z
+    force 329.867 N over lid.plate.top (7,384.2 mm², 1 face) toward +z on `lid`
+    force 30 N over carrier.seat.top (1,950.9 mm², 1 face) toward -z on `carrier`
+    fixed lid.catch_l on `lid` (738.9 mm², 8 faces, facing several ways)
+    fixed lid.catch_r on `lid` (738.9 mm², 8 faces, facing several ways)
+    fixed carrier.plate.side on `carrier` (1,903.8 mm², 1 face, facing several ways)
+
+problems
+error[E0540] carrier.air1: `along` places a shape freely in the part, not on a face (placed on `plate.top`, which faces +z)
+  --> design.weave:85:78
+   |  air1  = cut cylinder(d: 9, h: 20) at circle(12, d: hub_d + 50) along -z on plate.top
+   |                                                                             ^^^^^^^^^
+   = fix: leave out `on …` and give the start point with `at {x: …, y: …, z: …}`; to lean a feature on a face use `tilt`
+error[E0540] carrier.air2: `along` places a shape freely in the part, not on a face (placed on `plate.top`, which faces +z)
+  --> design.weave:86:78
+   |  air2  = cut cylinder(d: 9, h: 20) at circle(18, d: hub_d + 90) along -z on plate.top
+   |                                                                             ^^^^^^^^^
+   = fix: leave out `on …` and give the start point with `at {x: …, y: …, z: …}`; to lean a feature on a face use `tilt`
+   = may only come from `carrier.air1` failing: fix that first, then look at this again
+error[E0582] latch1.body: `std.toggle_latch` already has a feature `body`
+  --> design.weave:104:5
+   |  body = std.toggle_latch("831-100-A-ST-1") at {x: r_pad*cos(latch_a + 90*i), y: r_pad*sin(latch_a + 90*i), z: top_z - latch_up} along [cos(latch_a + 90*i), sin(latch_a + 90*i), 0]
+   |  ^^^^
+   = fix: name this line something else, e.g. `base`; its features are: holes, body, lever, hook, post, catch, eyes
+error[E0309] part `latch1` has no feature `holes`
+  --> design.weave:128:47
+   |  hardware M4x8 pan head screw x2 at latch[i].holes
+   |                                              ^^^^^
+   = fix: its features are: 
+   = may only come from `latch1.body` failing: fix that first, then look at this again
+error[E0309] part `latch1` has no feature `eyes`
+  --> design.weave:129:47
+   |  hardware M4x8 pan head screw x2 at latch[i].eyes
+   |                                              ^^^^
+   = fix: its features are: 
+   = may only come from `latch1.body` failing: fix that first, then look at this again
+warning[W0751] box: `box` lying on its -z side needs support under 24.3 mm²: `mouth.side` overhangs at 69 deg from upright (50 prints), 24.3 mm² at [x 74.9..83, y -68.6..-63, z 65.9..68.7]
+  --> design.weave:64:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0731] box.mouth: `mouth` breaks into the wall of `cavity` (the hole on the axis of the `roll` hinge "turns as filament is pulled") near (73, -70.6, 62.2): it bears on a split wall there and the part cracks or works loose
+  --> design.weave:76:3
+   = fix: move or shrink `mouth` to stay 1 mm or more clear of `cavity` (the least change: its x low side from 73 to 102.5 or more): `mouth` spans x 73..83, y -71..-61.9, z 60.1..68.7, `cavity` x -101.5..101.5, y -101.5..101.5, z 2.4..101.4
+warning[W0520] parts `box` and `fitting` overlap: 144.756 mm³ of both, within x 100.3..109.3, y -70..-60, z 59.4..69.4
+  --> design.weave:108:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+summarised: the full digest is 17973 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 5 errors, 3 warnings; 3 of 12 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0540] carrier.air1; fix: leave out `on …` and give the start point with `at {x: …, y: …, z: …}`; to lean a feature on a face use `tilt`; all of them, with fixes, under `problems` above

@@ -1,0 +1,68 @@
+balanced_arm: Spring-balanced desk arm: two 200 mm parallelogram links, level head, clamps on a 25 mm table
+built in 290 ms, 22 parts, 1 error, 13 warnings
+problems: E0108, W0753 clamp, W0755 clamp, W0751 mast, W0751 link1, W0754 link1 and 8 more (each with its fix under `problems` at the end)
+part table (reference): 260 x 400 x 25 mm (x 3..263, y -200..200, z -25..0), 2,600,000 mm³, 6 faces
+part clamp (PETG, printed): 86 x 40 x 66 mm (x -36..50, y -20..20, z -54..12), 123,205 mm³, 31 faces, keeps 21.3 ml of water standing after a rinse (66 mm deep), 2 holes or loops through
+part knob (PETG): 37.429 x 37.429 x 14 mm (x 9.286..46.714, y -18.714..18.714, z -84..-70), 13,487.2 mm³, 34 faces, 1 hole or loop through
+part pad (PETG, printed): 26 x 26 x 6 mm (x 15..41, y -13..13, z -31..-25), 2,996.2 mm³, 5 faces
+part mast (PETG, printed): 32 x 14 x 170.5 mm (x -36..-4, y -7..7, z -47.5..123), 55,737.7 mm³, 48 faces, 8 holes or loops through
+part link1 (PETG, printed): 161.421 x 21.7 x 161.421 mm (x -23..138.421, y -10.85..10.85, z 60..221.421), 36,363.1 mm³, 26 faces, 8 holes or loops through
+part roller1 (PETG, printed): 8 x 14 x 8 mm (x 2.092..10.092, y -7..7, z 85.092..93.092), 507.6 mm³, 8 faces, 1 hole or loop through
+part spacer1_1 (PETG, printed): 6.4 x 6 x 6.4 mm (x 94.816..101.216, y -7.1..-1.1, z 179.23..185.63), 141.7 mm³, 4 faces, 1 hole or loop through
+part spacer1_2 (PETG, printed): the same as `spacer1_1`, at x 94.82..101.22, y 1.1..7.1, z 179.23..185.63
+part spring1 (reference): 49.13 x 10 x 49.13 mm (x 51.212..100.342, y -5..5, z 135.627..184.756), 2,051.9 mm³, 30 faces, 5 holes or loops through
+part tie1_1 (PETG, printed): 153.421 x 3.6 x 153.421 mm (x -34.556..118.865, y 7.25..10.85, z 79.556..232.978), 7,584 mm³, 12 faces, 2 holes or loops through
+part tie1_2 (PETG, printed): the same as `tie1_1`, at x -34.56..118.87, y -10.85..-7.25, z 79.56..232.98
+part link2 (PETG, printed): the same as `link1`, at x 152.42..372.42, y -10.85..10.85, z 209.42..229.42
+part roller2 (PETG, printed): the same as `roller1`, at x 185.42..193.42, y -7..7, z 215.42..223.42
+part spacer2_1 (PETG, printed): the same as `spacer1_1`, at x 317.22..323.62, y -7.1..-1.1, z 217.22..223.62
+part spacer2_2 (PETG, printed): the same as `spacer1_1`, at x 317.22..323.62, y 1.1..7.1, z 217.22..223.62
+part spring2 (reference): the same as `spring1`, at x 254.52..323.42, y -5..5, z 215.42..225.42
+part tie2_1 (PETG, printed): the same as `tie1_1`, at x 156.42..368.42, y 7.25..10.85, z 191.42..204.02
+part tie2_2 (PETG, printed): the same as `tie1_1`, at x 156.42..368.42, y -10.85..-7.25, z 191.42..204.02
+part elbow (PETG, printed): 67 x 14 x 70 mm (x 104.421..171.421, y -7..7, z 188.421..258.421), 42,745.2 mm³, 43 faces, 10 holes or loops through
+part head (PETG, printed): 67 x 40 x 53 mm (x 353.421..420.421, y -20..20, z 188.421..241.421), 27,406.9 mm³, 22 faces, 3 holes or loops through
+part light (reference): 38 x 100 x 70 mm (x 383.421..421.421, y -50..50, z 241.421..311.421), 263,693 mm³, 12 faces
+note[N0311] mechanism: driven by `knob` from -1800° to 0°; `knob` advances 6.25 mm along +z over that (1.25 mm a turn)
+note[N0300] motion: `knob` screw about +z through (28, 0, 0), -1800..0° at 1.25 mm a turn (6.25 mm along): moves freely, hits nothing; checked over 5 turns of `knob`
+note[N0311] mechanism: closed loop `mast`, `link1`, `tie1_1`, `elbow`, `link2`, `tie2_1`, `head` (closed by the second line joining `head` to `tie2_1` and … [more: --detail N0311]
+note[N0305] stability: `pad` with `table` on it falls over as it stands (its centre of mass is past the edge of its footprint near x 41, y -1). A bump or a … [more: --detail N0305]
+note[N0110] gaps between parts: `table` touches `clamp` over x 3..47.4, y -20..20, z 0; `table` touches `pad` over x 15..41, y -13..13, z -25; `clamp` to `pad` … [more: --detail N0110]
+problems
+problems
+error[E0108] `print: s_web.bottom`: `link1` has no flat face `s_web.bottom` to lie on
+  --> design.weave:102:37
+   |  part link[s] material PETG print: s_web.bottom color "#d9dce0" {
+   |                                    ^^^^^^^^^^^^
+   = fix: name a flat face as `feature.face` (`print: body.side(+x)`, `print: tie.bottom`), or a side: +x, -x, +y, -y, +z, -z, `flipped`, `auto`
+warning[W0753] clamp: `clamp` lying on its -y side has round holes lying level that are too big to bridge: `socket.side` a d20.4 hole lying level: its top arc sags past 10 mm, 943.8 mm² at [x -27.2..-12.8, y 7.2..10.2, z -48..11]
+  --> design.weave:61:6
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0755] 4 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `clamp` (0.1 mm from `table`), `mast` (0.1 mm from `clamp`), `spacer1_2` (0.12 mm from `spring1`), `spacer2_2` (0.02 mm from `spring2`)
+  --> design.weave:61:6
+   = fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.2 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: `foot = chamfer edges(body.top, body) 0.4` in `clamp`; `foot = chamfer edges(flats.side(+y), plate) 0.4` in `mast`; widen the gap to 0.3 mm in `spacer1_2`, `spacer2_2`
+warning[W0751] mast: `mast` lying on its -y side needs support under 192.9 mm²: `cordway.side(+y)` a flat underside sticking out 10.5 mm over nothing (held at one end only, so it is no bridge), 192.9 mm² at [x -20.5..-10, y 1.5, z 101..123] (`cordway.side(+y)` faces -y)
+  --> design.weave:82:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0751] link1: `link1` lying on its -z side needs support under 112.9 mm²: `s_l.round(1)` overhangs at 86 deg from upright (50 prints), 56.5 mm² at [x -20.1..-5.9, y 7.3..10.9, z 60..62.9]; `s_r.round(1)` overhangs at 86 deg from upright (50 prints), 56.5 mm² at [x -20.1..-5.9, y -10.9..-7.3, z 60..62.9]
+  --> design.weave:102:8
+   = fix: it lies on a round: cut a flat across its -z side, deep enough that the slope beside the flat is 45 degrees or steeper (0.15 of the round's diameter), which also gives it a foot on the bed
+warning[W0754] link1: `link1` lying on its -z side stands 161.4 mm tall on 14.6 mm² of bed: too small a foot to stay stuck down
+  --> design.weave:102:8
+   = fix: widen its foot (a flange or a flat on the bottom), or add a brim in the slicer
+warning[W0520] parts `spacer1_1` and `spring1` overlap: 4.452 mm³ of both, within x 95.313..100.252, y -5..-1.1, z 179.727..184.666
+  --> design.weave:118:8
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0751] elbow: `elbow` lying on its -y side needs support under 229.9 mm²: `cordway.side(+y)` a flat underside sticking out 10.4 mm over nothing (held at one end only, so it is no bridge), 229.9 mm² at [x 158.9..170.8, y 1.5, z 233.4..258.4] (`cordway.side(+y)` faces -y)
+  --> design.weave:135:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0751] head: `head` lying on its +z side needs support under 351.5 mm²: `plate.side(6)` overhangs at 78 deg from upright (50 prints), 304 mm² at [x 358.2..379.4, y -7..7, z 229.4..233.9]; `plate.round(7)` overhangs at 74 deg from upright (50 prints), 47.6 mm² at [x 354.8..358.2, y -7..7, z 227.3..229.4] (`plate.side(6)` faces +z tilted 11.9° toward -x)
+  --> design.weave:145:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0722] mast: driving `mast` leaves 2 motion(s) of the loop `mast`, `link1`, `tie1_1`, `elbow`, `link2`, `tie2_1`, `head` free: something in it flops
+warning[W0584] link1.far: no room for the lock nut on the M3x30 socket at `link1.far`: it goes at (98, -4.6, 182.4), 7 mm across, and `spring1` is in its way there
+warning[W0581] link1.far: the M3x30 socket screws are 23.2 mm too long: the hole in `spring1` ends 6.3 mm below the head
+warning[W0584] link2.far: no room for the lock nut on the M3x30 socket at `link2.far`: it goes at (320.4, -4.6, 220.4), 7 mm across, and `spring2` is in its way there
+warning[W0581] link2.far: the M3x30 socket screws are 23.2 mm too long: the hole in `spring2` ends 6.3 mm below the head
+summarised: the full digest is 24962 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 13 warnings; first error[E0108] `print: s_web.bottom`: `link1` has no flat face `s_web.bottom` to lie on; fix: name a flat face as `feature.face` (`print: body.side(+x)`, `print: tie.bottom`), or a side: +x, -x, +y, -y, +z, -z, `flipped`, `auto`; all of them, with fixes, under `problems` above

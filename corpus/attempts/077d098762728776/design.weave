@@ -1,0 +1,194 @@
+design balanced_arm "Spring-balanced desk arm: two 200 mm parallelogram links, level head, clamps on a 25 mm table"
+// x: over the table, y: across, z: up. z = 0 is the table top, x = 0 its edge.
+
+// ---- what you may change
+param light_mass = 400 in 300..500 @user   // g, webcam light
+param table_t    = 25 in 15..30 @user      // table thickness
+param reach      = 200 in 160..200         // pivot to pivot, both links
+param lo_deg     = 45 in 5..85             // lower link as drawn, degrees above level
+param up_deg     = 0 in -40..40            // upper link as drawn
+
+// ---- links
+param plate_t = 14                         // mast, elbow and head plates
+param side_t  = 3.6                        // link sides and ties
+param gap_y   = 0.25                       // each side, closed by tightening the pivots
+param link_w  = 20
+param par     = 22                         // offset of the parallel tie: keeps the head level
+param swing   = 40                         // each way, then tie and link meet
+// ---- balance: spring 1.4x10x68.9 pulls a cord round a roller to a pin above the pivot
+param k_s  = 1.54                          // N/mm
+param f0   = 6.7                           // N, pull at which it starts to open
+param l0   = 68.9
+param s_max = 46.2                         // mm, longest allowed pull
+param rol_u = 27                           // roller along the link
+param cord_r = 3.0                         // cord centre line round the roller
+param far_u = 158                          // spring's far pin
+param lo_ax = -4
+param lo_az = 44
+param up_ax = 0
+param up_az = 30
+param pre   = -10                          // cord setting: spring pull = k_s * (cord path + pre)
+param pin_step = 4
+
+let in_w = plate_t + 2*gap_y
+let out_w = in_w + 2*side_t
+// points as [x, z]; q() is a point u along and v above a link that starts at o, leaning t degrees
+let q(o, t, u, v) = [o[1] + u*cos(t) - v*sin(t), o[2] + u*sin(t) + v*cos(t)]
+let mast_x = -20
+let p1 = [-13, 70]
+let t1 = [p1[1] - par*cos(45), p1[2] + par*sin(45)]
+let e1 = q(p1, lo_deg, reach, 0)
+let e1t = [e1[1] - par*cos(45), e1[2] + par*sin(45)]
+let e2 = [e1[1] + 34, e1[2] + 8]
+let e2t = [e2[1], e2[2] - par]
+let h1 = q(e2, up_deg, reach, 0)
+let h1t = [h1[1], h1[2] - par]
+let a1 = [p1[1] + lo_ax, p1[2] + lo_az]
+let a2 = [e2[1] + up_ax, e2[2] + up_az]
+
+let ym = plate_t/2
+let at_y(p, yy) = {x: p[1], y: yy, z: p[2]}
+let pivot_d = 5.3
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }
+
+part table reference {
+  top = box(260, 400, h: table_t) at {x: 133, y: 0, z: -table_t}
+}
+
+// ---- clamp
+param jaw_x = 28
+part clamp material PETG print: -y color "#3a4048" {
+  body = polygon([-36, -54, r: 5], [44, -54, r: 4], [44, -38, r: 3], [0, -38, r: 4], [0, 0, r: 2], [50, 0, r: 3], [50, 10, r: 6], [2, 12], [-36, 12, r: 3], h: 40) at {x: 0, y: 20, z: 0} along -y
+  socket = cut cylinder(d: 20.4, h: 70) at {x: mast_x, y: 0, z: -48}
+  lead   = cut cone(d1: 20.4, d2: 22.4, h: 1) at {x: mast_x, y: 0, z: 11}
+  keep   = cut hole(M5 clearance, depth: 8) at {x: mast_x, y: 0, z: -54} along +z
+  screw  = cut hole(d: 8.6, depth: 16) at {x: jaw_x, y: 0, z: -54} along +z
+  trap   = cut hex(M8 nut, h: 7.2) at {x: jaw_x, y: 0, z: -45}
+}
+part knob material PETG color "#e07a3a" {
+  body = cylinder(d: 38, h: 14) at {x: jaw_x, y: 0, z: -84}
+  grips = cut cylinder(d: 8, h: 16) at [for i in 0..7: {x: jaw_x + 21*cos(i*45), y: 21*sin(i*45), z: -85}]
+  bore = cut hole(d: 8.3) on body.bottom through
+  seat = cut hex(af: 13.15, h: 6) on body.bottom
+  soft = chamfer edges(body.top, body) 1
+}
+part pad material PETG print: flipped color "#e07a3a" {
+  body = cylinder(d: 26, h: 6) at {x: jaw_x, y: 0, z: -table_t - 6}
+  cup  = cut hole(d: 8.3, depth: 3.5) on body.bottom
+}
+
+// ---- mast: turns in the clamp, held down by an M5 screw from below
+part mast material PETG print: -y color "#3a4048" {
+  post = cylinder(d: 20, h: 60) at {x: mast_x, y: 0, z: -47.5}
+  flats = cut box(30, 10, h: 70) at [{x: mast_x, y: ym + 5, z: -50}, {x: mast_x, y: -ym - 5, z: -50}]
+  plate = add polygon([p1[1] + 9, 12, r: 3], [p1[1] + 9, p1[2] + 9, r: 6], [p1[1] - 2.8, p1[2] + 12, r: 3], [p1[1] - 2.8, p1[2] + 32, r: 2], [p1[1] + 3, p1[2] + 35, r: 2], [p1[1] + 3, p1[2] + 53, r: 3], [p1[1] - 11, p1[2] + 53, r: 4], [p1[1] - 23, p1[2] + 32, r: 6], [p1[1] - 23, 12, r: 3], h: plate_t) at {x: 0, y: ym, z: 0} along -y
+  insert = cut hole(M5 heat-set insert) on post.bottom
+  main  = cut cylinder(d: pivot_d, h: plate_t + 2) at at_y(p1, -ym - 1) along +y
+  tie   = cut cylinder(d: pivot_d, h: plate_t + 2) at at_y(t1, -ym - 1) along +y
+  cordway = cut box(20, 3, h: 32) at {x: a1[1] + 6.5, y: 0, z: a1[2] - 13}
+  pins  = cut cylinder(d: 3.05, h: 13) at [for i in 0..2: at_y([a1[1], a1[2] + (i - 1)*pin_step], ym + 0.01)] along -y
+  push  = cut cylinder(d: 1.6, h: plate_t + 2) at [for i in 0..2: at_y([a1[1], a1[2] + (i - 1)*pin_step], -ym - 1)] along +y
+}
+
+// ---- the two links (the same print) and four ties (the same print)
+let stage_o = [p1, e2]
+let stage_t = [lo_deg, up_deg]
+let tie_o = [t1, e2t]
+for s in 1..2 {
+  let o = stage_o[s]
+  let t = stage_t[s]
+  let e = q(o, t, reach, 0)
+  part link[s] material PETG print: s_web.bottom color "#d9dce0" {
+    s_l = stroke(o, e, w: link_w, h: side_t, round: true) at {x: 0, y: out_w/2, z: 0} along -y
+    s_web = add polygon(q(o, t, 34, -7), q(o, t, 34, -10), q(o, t, reach - 34, -10), q(o, t, reach - 34, -7), h: out_w) at {x: 0, y: out_w/2, z: 0} along -y
+    s_r = add stroke(o, e, w: link_w, h: side_t, round: true) at {x: 0, y: -in_w/2, z: 0} along -y
+    pivots = cut cylinder(d: pivot_d, h: out_w + 2) at [at_y(o, -out_w/2 - 1), at_y(e, -out_w/2 - 1)] along +y
+    rol = cut cylinder(d: 3.3, h: out_w + 2) at at_y(q(o, t, rol_u, 0), -out_w/2 - 1) along +y
+    far = cut cylinder(d: 3.3, h: out_w + 2) at at_y(q(o, t, far_u, 1), -out_w/2 - 1) along +y
+  }
+  part roller[s] material PETG print: auto color "#e07a3a" {
+    body = revolve(polygon([1.65, 0], [4, 0], [4, 5.2], [cord_r - 0.5, 6.4], [cord_r - 0.5, 7.6], [4, 8.8], [4, 14], [1.65, 14])) at at_y(q(o, t, rol_u, 0), -7) along +y
+  }
+  for w in 1..2 {
+    part spacer[s][w] material PETG print: body.bottom color "#e07a3a" {
+      body = tube(od: 6.4, id: 3.3, h: 6) at at_y(q(o, t, far_u, 1), [-7.1, 1.1][w]) along +y
+    }
+  }
+  part spring[s] reference {
+    body = std.extension_spring("1.4x10x68.9") at at_y(q(o, t, far_u + 3, 1), 0) along [-cos(t), 0, -sin(t)]
+  }
+  for w in 1..2 {
+    let yk = [out_w/2, -in_w/2][w]
+    let o2 = tie_o[s]
+    let sg = [-1, 1][s]          // the bump looks at the link: below the lower tie, above the upper
+    part tie[s][w] material PETG print: bar.top color "#d9dce0" {
+      bar = stroke(o2, q(o2, t, reach, 0), w: 10, h: side_t, round: true) at {x: 0, y: yk, z: 0} along -y
+      ends = add cylinder(d: 12, h: side_t) at [at_y(o2, yk), at_y(q(o2, t, reach, 0), yk)] along -y
+      stop = add polygon(q(o2, t, 34, 0), q(o2, t, 42, sg*6.6), q(o2, t, 58, sg*6.6), q(o2, t, 66, 0), h: side_t) at {x: 0, y: yk, z: 0} along -y
+      pivots = cut cylinder(d: pivot_d, h: side_t + 2) at [at_y(o2, yk + 1), at_y(q(o2, t, reach, 0), yk + 1)] along -y
+    }
+  }
+}
+
+// ---- elbow: keeps its attitude, so the upper link's balance does not depend on the lower one
+part elbow material PETG print: -y color "#3a4048" {
+  plate = polygon([e1[1] - 9, e1[2] - 9, r: 6], [e1[1] + 8, e1[2] - 9, r: 6], [e2[1] - 9, e2t[2] - 9, r: 6], [e2[1] + 9, e2t[2] - 9, r: 6], [e2[1] + 9, e2[2] + 9, r: 6], [e2[1] + 5, a2[2] + 9, r: 4], [e2[1] - 8, a2[2] + 9, r: 5], [e1[1] - 12, e1t[2] + 9, r: 8], [e1[1] - 24, e1t[2] + 8, r: 6], [e1[1] - 24, e1t[2] - 7, r: 6], h: plate_t) at {x: 0, y: ym, z: 0} along -y
+  main = cut cylinder(d: pivot_d, h: plate_t + 2) at [at_y(e1, -ym - 1), at_y(e2, -ym - 1)] along +y
+  tie  = cut cylinder(d: pivot_d, h: plate_t + 2) at [at_y(e1t, -ym - 1), at_y(e2t, -ym - 1)] along +y
+  cordway = cut box(20, 3, h: 32) at {x: a2[1] + 6.5, y: 0, z: a2[2] - 16}
+  pins  = cut cylinder(d: 3.05, h: 13) at [for i in 0..2: at_y([a2[1], a2[2] + (i - 1)*pin_step], ym + 0.01)] along -y
+  push  = cut cylinder(d: 1.6, h: plate_t + 2) at [for i in 0..2: at_y([a2[1], a2[2] + (i - 1)*pin_step], -ym - 1)] along +y
+}
+
+// ---- head: level platform with a 1/4-20 camera screw
+part head material PETG print: flipped color "#3a4048" {
+  deck = rounded_box(42, 40, h: 7.5, r: 6) at {x: h1[1] + 37, y: 0, z: h1[2] + 14.5}
+  plate = add polygon([h1[1] - 9, h1t[2] - 9, r: 7], [h1[1] + 9, h1t[2] - 9, r: 7], [h1[1] + 27, h1[2] + 14.5], [h1[1] + 27, h1[2] + 18], [h1[1] + 17, h1[2] + 18], [h1[1] + 17, h1[2] + 14.5], [h1[1] - 9, h1[2] + 9, r: 6], h: plate_t) at {x: 0, y: ym, z: 0} along -y
+  main = cut cylinder(d: pivot_d, h: plate_t + 2) at at_y(h1, -ym - 1) along +y
+  tie  = cut cylinder(d: pivot_d, h: plate_t + 2) at at_y(h1t, -ym - 1) along +y
+  mount = cut hole(d: 6.8) on deck.bottom at {x: h1[1] + 40, y: 0} through
+}
+part light reference weighs 0.4 kg {
+  body = rounded_box(38, 100, h: 70, r: 6) at {x: h1[1] + 40, y: 0, z: h1[2] + 22}
+  thread = cut hole(1/4-20 tap, depth: 7) on body.bottom
+}
+
+assembly {
+  knob screw +z at {x: jaw_x, y: 0, z: 0} lead 1.25 range [-1800, 0] "clamp screw: turn to tighten"
+  mast hinge +z at {x: mast_x, y: 0, z: 0} range [-90, 90] "swing the arm round"
+  link1 hinge -y at at_y(p1, 0) on mast range [-swing, swing] "lower link"
+  tie1_1 hinge -y at at_y(t1, 0) on mast
+  tie1_2 with tie1_1
+  elbow hinge -y at at_y(e1, 0) on link1
+  elbow hinge -y at at_y(e1t, 0) on tie1_1
+  link2 hinge -y at at_y(e2, 0) on elbow range [-swing, swing] "upper link"
+  tie2_1 hinge -y at at_y(e2t, 0) on elbow
+  tie2_2 with tie2_1
+  head hinge -y at at_y(h1, 0) on link2
+  head hinge -y at at_y(h1t, 0) on tie2_1
+  light with head
+  for s in 1..2 {
+    roller[s] with link[s]
+    spacer[s][1] with link[s]
+    spacer[s][2] with link[s]
+    spring[s] with link[s]
+  }
+}
+
+// ---- bought parts
+hardware M5x30 socket x2 at link1.pivots nut: lock washer: both "main pivots, lower"
+hardware M5x30 socket x2 at link2.pivots nut: lock washer: both "main pivots, upper"
+hardware M5x30 socket x2 at tie1_2.pivots nut: lock washer: both "tie pivots, lower"
+hardware M5x30 socket x2 at tie2_2.pivots nut: lock washer: both "tie pivots, upper"
+hardware M3x30 socket x1 at link1.rol nut: lock washer: both "roller pin"
+hardware M3x30 socket x1 at link2.rol nut: lock washer: both "roller pin"
+hardware M3x30 socket x1 at link1.far nut: lock washer: both "spring pin"
+hardware M3x30 socket x1 at link2.far nut: lock washer: both "spring pin"
+hardware 1.4x10x68.9 extension spring x2 "one in each link"
+hardware 3x12 dowel pin x2 "cord pins, in the middle holes"
+hardware "1 mm braided Dyneema cord, 0.5 m" x1
+hardware M5 heat-set insert x1 at mast.insert
+hardware M5x16 socket x1 at clamp.keep washer: head "holds the mast down, sets how hard it turns"
+hardware M8x50 hex head screw x1 at knob.seat nut: clamp.trap "clamp screw"
+hardware 1/4-20x1/2in inch hex bolt x1 at head.mount "camera screw"

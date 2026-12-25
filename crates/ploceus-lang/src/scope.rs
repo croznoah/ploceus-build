@@ -52,6 +52,15 @@ pub(crate) fn stands(t: &[Token], j: usize) -> bool {
     matches!(before, Some(Tok::Sym(".." | "+" | "-" | "*" | "/" | "%"))) || matches!(before, Some(Tok::Ident(w)) if w == "in")
 }
 
+/// Whether the word at `j` is a way to go, `along +x`, `print: -y`, though there is an `x` or `y` of its own there.
+pub(crate) fn way(t: &[Token], j: usize) -> bool {
+    let word = |k: usize| if let Some(Tok::Ident(w)) = t.get(k).map(|t| &t.tok) { w.as_str() } else { "" };
+    matches!(word(j), "x" | "y" | "z")
+        && j >= 2
+        && matches!(t[j - 1].tok, Tok::Sym("+" | "-"))
+        && (matches!(word(j - 2), "along" | "toward" | "slide" | "hinge" | "around") || t[j - 2].tok == Tok::Sym("(") && j >= 3 && word(j - 3) == "side" || t[j - 2].tok == Tok::Sym(":") && j >= 3 && word(j - 3) == "print")
+}
+
 /// The names of the `let`s in `t[from..to]` (not those with a number, `let w[i] = …`, which are
 /// told apart by it), with where each is.
 fn lets(t: &[Token], from: usize, to: usize) -> Vec<(String, usize)> {
@@ -69,6 +78,7 @@ fn give(t: &mut [Token], from: usize, to: usize, own: &HashSet<String>, whose: &
         if let Tok::Ident(w) = &t[j].tok
             && own.contains(w)
             && stands(t, j)
+            && !way(t, j)
         {
             let w = format!("{w}{MARK}{whose}");
             t[j].tok = Tok::Ident(w);

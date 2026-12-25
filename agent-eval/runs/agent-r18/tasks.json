@@ -1,0 +1,101 @@
+[
+ {
+  "id": "t01-tooth-brush-cap",
+  "kind": "easy",
+  "steps": [
+   "A cap that slides over the head of a normal toothbrush for travelling, with a few air holes so it dries. PETG."
+  ]
+ },
+ {
+  "id": "t02-shim-wedge",
+  "kind": "easy",
+  "steps": [
+   "Pack of 4 identical door wedges, 120 mm long, 30 mm wide, going from 2 to 22 mm, with ribs on top so they grip. TPU."
+  ]
+ },
+ {
+  "id": "t03-label-clip",
+  "kind": "easy",
+  "steps": [
+   "Clip-on label holder for the front edge of an 18 mm shelf board. Takes a 60 x 30 mm paper label I can swap."
+  ]
+ },
+ {
+  "id": "t04-vent-box",
+  "kind": "hard",
+  "steps": [
+   "Thin-walled wall box for a thermostat relay: inside 140 x 90 x 40 mm, 1.6 mm walls, vent slots on all four sides, snap-on lid. A child might lean on it, so it has to take 100 N pressed in the middle of the lid without breaking or touching the board, which sits 22 mm above the back. ABS."
+  ]
+ },
+ {
+  "id": "t05-server-fan-tray",
+  "kind": "hard",
+  "steps": [
+   "1U rack tray, 1.5 mm aluminium sheet, 482.6 mm wide with the rack ears, 200 mm deep, with four 40 mm fans blowing up through it and slots between them. It carries a 3 kg switch. Must not sag more than 1.5 mm."
+  ]
+ },
+ {
+  "id": "t06-ratchet-screwdriver",
+  "kind": "hard",
+  "steps": [
+   "A hand ratchet handle for 1/4 inch hex bits: turns the bit one way and free-wheels the other, with a switch to reverse it. 3 Nm. Printed in PETG, steel screws and springs are fine."
+  ]
+ },
+ {
+  "id": "t07-scissor-jack",
+  "kind": "hard",
+  "steps": [
+   "Small scissor jack that lifts 15 kg from 60 to 140 mm, driven by an M8 threaded rod with a hand knob. Shows me how much force the knob needs."
+  ]
+ },
+ {
+  "id": "t08-overcenter-latch",
+  "kind": "medium",
+  "steps": [
+   "Over-centre draw latch for a wooden box, pulls the lid down 4 mm and stays shut when the box gets shaken. Printed PETG with M3 screws as the pins."
+  ]
+ },
+ {
+  "id": "t09-seal",
+  "kind": "medium",
+  "steps": [
+   "A seal balancing a ball on its nose, sitting up, about 120 mm tall, for my kid. One piece, no supports if possible."
+  ]
+ },
+ {
+  "id": "t10-counterweight-arm",
+  "kind": "hard",
+  "steps": [
+   "Balanced desk arm for a 400 g webcam light: two 200 mm links that stay where I leave them, held by springs, clamps on a 25 mm table edge. Head stays level when the arm moves."
+  ]
+ },
+ {
+  "id": "t11-bread-slicer-guide",
+  "kind": "medium",
+  "steps": [
+   "Bread slicing guide out of 12 mm beech: holds a loaf up to 130 wide and 120 high, slots for cuts of 10 mm and 15 mm. I have a table saw and a router."
+  ]
+ },
+ {
+  "id": "t12-freewheel-seeder",
+  "kind": "hard",
+  "steps": [
+   "Seed dispenser wheel for a garden seeder: a wheel in a hopper picks up one pea (8 mm) at a time and drops it every 50 mm of travel, driven from the 200 mm ground wheel."
+  ]
+ },
+ {
+  "id": "t13-steel-lever-arm",
+  "kind": "medium",
+  "steps": [
+   "Brake lever arm, laser cut from 6 mm S235: 14 mm hole for the pivot, 10 mm hole for the rod 40 mm away, foot pad end 180 mm from the pivot. 500 N on the pad. Give me a drawing too."
+  ]
+ },
+ {
+  "id": "t14-edit-drybox",
+  "kind": "medium",
+  "steps": [
+   "Box with a lid for keeping one 1 kg filament roll dry (200 mm diameter, 70 mm wide), with a groove for a 3 mm silicone cord seal.",
+   "Good. Add an outlet for the filament with a PTFE tube fitting (M10 thread), a place for a 100 g bag of silica gel and four latches so the seal is really pressed."
+  ]
+ }
+]

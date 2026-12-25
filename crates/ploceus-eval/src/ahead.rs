@@ -107,6 +107,7 @@ impl Ev {
             unit_at: self.unit_at.clone(),
             here: self.here,
             sim_checks: Vec::new(),
+            as_written: Vec::new(),
             sim_variant: self.sim_variant,
             mounted: self.mounted,
             endless: self.endless.clone(),

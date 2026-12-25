@@ -633,7 +633,7 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut crate::Model, tree: &[
                     if mover == l.driver { span } else { span_first(&mover) },
                 )
                 .path(mover.clone())
-                .fix(format!("move `{mover}` out of the other's path near {} (another layer along the hinge axis, or a shorter link){or_limit}", pt(c.point))),
+                .fix(format!("move `{mover}` out of the other's path near {} (another layer along the hinge axis, or a shorter link){or_limit}. If it is meant to bend there (a detent, a snap tongue), make what bends a part of its own marked `soft`, or check its bend (`check flex_strain(<part>) <= 0.02`) and `accept W0720` with that as the reason", pt(c.point))),
             );
         }
         if sw.collisions.is_empty() {

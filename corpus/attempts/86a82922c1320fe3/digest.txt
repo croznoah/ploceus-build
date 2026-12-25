@@ -1,0 +1,79 @@
+ploceus: fine FEA of `seal` in case main gave no result (3.1 s)
+ploceus: fine FEA of `seal` in case main gave no result (3.1 s)
+seal: Seal sitting up with a ball on its nose, one piece, printed standing without supports
+built in 5709 ms, 1 part, 3 errors, 1 warning; 5 checks pass, 1 not run; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0904 seal.rump, E0904 seal.hind_r, E0904 seal.arm_f, W0553 (each with its fix under `problems` at the end)
+
+part seal (PLA, printed): 84 x 130.361 x 119.974 mm (x -42..42, y -41..89.361, z 0..119.974), 171,588 mm³, 70 faces
+  rump    fillet                                            not built yet (see problems)
+  hind_r  fillet                                            not built yet (see problems)
+  arm_f   fillet                                            not built yet (see problems)
+  (13 more features built; --detail seal lists them)
+
+checks
+  skip  safety_factor(seal) >= 2  (it is not a clean beam, plate or pressure vessel (0.012 mm out from where it is held it is in 3 separate pieces (two arms or legs share the load)); and FEA did not run: FEA of `seal` did not finish within its budget (4.5 s: meshing failed: ran out of time recovering the surface in the volume mesh (141834 surface triangles still missing from the volume mesh, the first near (20.2, 87.5, 0.0))): the mesher was still fitting the facets of `seal.body.bottom`; a larger radius there (wider facets), or a chamfer, meshes far coarser; hand formulas only say it is at most 0.389 (the section through (0, -14.6, 91.9) (13 x 13.3 mm, 136 mm²) carries all the load past it to the supports: 4.43 MPa at (6.5, -14.8, 91.9) by beam bending, so its peak stress is at least that (safety factor at most 6.78); the 0.737 mm wall pushed at (1.1, -14.1, 119.9) bends there to about 77 MPa, as a plate), so its strength is not proven)  [C0303]
+  pass  single_solid(seal)  [C0101]
+  pass  printable(seal)  (`seal` on its -z side needs no support)  [C0108]
+  pass  height(seal) >= 119.5  (height(seal) is 119.974 mm)  [C0206]
+  pass  height(seal) <= 120.5  (height(seal) is 119.974 mm)  [C0206]
+  pass  tip_angle(seal) >= 15 deg  (tip_angle(seal) is 48.1 deg)  [C0210]
+  look  looks("front: a round ball on a narrow nose above a head with an eye at each side, a neck, a wide chest and two flippers spread to the floor; side: an upright body with the chest forward, head tilted back with the nose up, a tail lying along the floor to a pair of hind flippers")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 40 N toward +x
+    force 40 N over seal.ball (1,945.4 mm², 1 face) toward +x on `seal`, along the face: it drags on it and does not push into it
+    fixed seal.body.bottom on `seal` (4,021.3 mm², 1 face, facing -z)
+
+problems
+error[E0904] seal.rump: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (17.80, 22.04, -0.00), where body.side and body.bottom meet
+  --> design.weave:26:20
+   |  rump    = fillet edges(body, tail) 7
+   |                   ^^^^^^^^^^^^^^^^^
+   = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly (a point of a `polygon` or `stroke` takes one: `[34, 20, r: 4]`), then round it whole; or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): body.side (spline), body.bottom (plane); at (17.805, 22.038, 0)
+error[E0904] seal.hind_r: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-11.75, 65.05, 6.00), where tail.side and hind.side meet
+  --> design.weave:28:20
+   |  hind_r  = fillet hind.top.edges 1.5
+   |                   ^^^^^^^^^^^^^^
+   = fix: that corner is where `tail` and `hind` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): tail.side (spline), hind.side (spline); at (-11.753, 65.048, 6)
+error[E0904] seal.arm_f: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (21.74, -0.68, 36.00), where arm_r.side and arm_r.top meet
+  --> design.weave:31:20
+   |  arm_f   = fillet edges(body, arm_l), edges(body, arm_r) 3
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly (a point of a `polygon` or `stroke` takes one: `[34, 20, r: 4]`), then round it whole; or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): arm_r.side (spline), arm_r.top (plane); at (21.735, -0.682, 36)
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:47:7
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+summarised: the full digest is 9471 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 1 warning; 5 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0904] seal.rump; fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly (a point of a `polygon` or `stroke` takes one: `[34, 20, r: 4]`), then round i…; all of them, with fixes, under `problems` above
+ploceus: fine FEA of `seal` in case main gave no result (3 s)
+ploceus: fine FEA of `seal` in case main gave no result (3 s)
+seal: Seal sitting up with a ball on its nose, one piece, printed standing without supports
+built in 5667 ms, 1 part, 3 errors, 1 warning; 5 checks pass, 1 not run; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0904] seal.rump: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (17.80, 22.04, -0.00), where body.side and body.bottom meet
+  --> design.weave:26:20
+   |  rump    = fillet edges(body, tail) 7
+   |                   ^^^^^^^^^^^^^^^^^
+   = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly (a point of a `polygon` or `stroke` takes one: `[34, 20, r: 4]`), then round it whole; or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): body.side (spline), body.bottom (plane); at (17.805, 22.038, 0)
+error[E0904] seal.hind_r: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-11.75, 65.05, 6.00), where tail.side and hind.side meet
+  --> design.weave:28:20
+   |  hind_r  = fillet hind.top.edges 1.5
+   |                   ^^^^^^^^^^^^^^
+   = fix: that corner is where `tail` and `hind` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): tail.side (spline), hind.side (spline); at (-11.753, 65.048, 6)
+error[E0904] seal.arm_f: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (21.74, -0.68, 36.00), where arm_r.side and arm_r.top meet
+  --> design.weave:31:20
+   |  arm_f   = fillet edges(body, arm_l), edges(body, arm_r) 3
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly (a point of a `polygon` or `stroke` takes one: `[34, 20, r: 4]`), then round it whole; or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): arm_r.side (spline), arm_r.top (plane); at (21.735, -0.682, 36)
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+Form (advisory) seal: 171.6 cm³ solid, 13.1% of axis-aligned box, volume centroid 26% up, largest planar face 4021 mm². Approx. silhouette fill front/right/top 46/34/52%. Outline (the silhouette's shape): front fills 72% of its hull, 0.70 wide per tall, 2 notches (left 14% of the hull, 40% deep; right 14% of the hull, 41% deep), 0 holes; right fills 57% of its hull, 1.08 wide per tall, 2 notches (bottom-right 31% of the hull, 75% deep; left 11% of the hull, 19% deep), 0 holes; top fills 66% of its hull, 0.64 wide per tall, 4 notches (right 11% of the hull, 33% deep; left 11% of the hull, 34% deep; bottom 10% of the hull, 17% deep; top 2% of the hull, 10% deep), 0 holes.
+wrote scratch/a.png (4 views, drawn on the CPU in 64 ms)
+Form (advisory) seal: 171.6 cm³ solid, 13.1% of axis-aligned box, volume centroid 26% up, largest planar face 4021 mm². Approx. silhouette fill front/right/top 46/34/52%. Outline (the silhouette's shape): front fills 72% of its hull, 0.70 wide per tall, 2 notches (left 14% of the hull, 40% deep; right 14% of the hull, 41% deep), 0 holes; right fills 57% of its hull, 1.08 wide per tall, 2 notches (bottom-right 31% of the hull, 75% deep; left 11% of the hull, 19% deep), 0 holes; top fills 66% of its hull, 0.64 wide per tall, 4 notches (right 11% of the hull, 33% deep; left 11% of the hull, 34% deep; bottom 10% of the hull, 17% deep; top 2% of the hull, 10% deep), 0 holes.
+wrote scratch/b.png (1 view, drawn on the CPU in 263 ms)

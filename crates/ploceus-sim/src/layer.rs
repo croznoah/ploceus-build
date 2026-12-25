@@ -35,6 +35,9 @@ pub fn size_for(volume: f64, t: f64, n: usize) -> f64 {
     (3.0 * volume / t / (0.433 * n.max(1) as f64)).sqrt().max(t)
 }
 
+/// The most cells of the map of sizes over a sheet, about.
+const CELLS: f64 = 1e6;
+
 /// The sizes asked for, smaller at the rim's rounds: a fifth of the radius around holes and in
 /// notches, where stress gathers over about that much, and about as large as the facets where the
 /// rim is rounded off. `wider`: that many times as large there, down to half the radius, for a
@@ -43,7 +46,11 @@ fn sizes(size: &SizeGrid, wider: f64, layer: &Layer, pts: &[P3], side: &[[u32; 3
     let ext = sub(hi, lo);
     let longest = ext[0].max(ext[1]).max(ext[2]);
     let most = size.vals.iter().copied().fold(0.0, f64::max);
-    let mut fine = SizeGrid::uniform(lo, hi, most, ((longest / layer.t).ceil() as usize).clamp(8, 128));
+    // Cells about as large as the sheet is thick, or as many as there may be: what is small round a
+    // hole is small all over each cell the hole touches, and a tray's fifty slots in cells twice
+    // their width were ten times the elements they are worth.
+    let cell = (ext.iter().map(|e| e.max(layer.t)).product::<f64>() / CELLS).dcbrt().max(layer.t);
+    let mut fine = SizeGrid::uniform(lo, hi, most, ((longest / cell).ceil() as usize).clamp(8, 512));
     let [nx, ny, _] = fine.dims;
     let at = |i: usize| -> P3 { std::array::from_fn(|k| fine.origin[k] + [i % nx, (i / nx) % ny, i / (nx * ny)][k] as f64 * fine.cell) };
     let vals = crate::pool::runs(fine.vals.len(), 4096, |i| size.at(at(i)).max(layer.least()));

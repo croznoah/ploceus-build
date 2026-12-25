@@ -1,0 +1,34 @@
+design brake_lever "Brake lever arm, laser cut from 6 mm S235"
+
+param sheet = 6 mm
+param pivot_d = 14 mm
+param rod_d = 10 mm
+param rod_x = 40 mm in 30..60      // pivot to rod
+param reach = 180 mm in 120..250   // pivot to the pad end
+param r_eye = 18 mm in 14..25      // round end about the pivot; the arm is twice this deep
+param tip_h = 22 mm in 16..36      // depth at the pad end
+param foot = 500                   // N on the pad
+
+// Pivot at 0, 0. The foot edge (+y) is straight and parallel to the line through the holes.
+part lever material s235 made: cut {
+  body = polygon([-r_eye, r_eye, r: r_eye], [-r_eye, -r_eye, r: r_eye], [rod_x + 25, -r_eye, r: 100], [reach, r_eye - tip_h, r: 5], [reach, r_eye, r: 3], h: sheet)
+  pivot = cut hole(d: pivot_d) on body.top at {x: 0, y: 0} through
+  rod   = cut hole(d: rod_d) on body.top at {x: rod_x, y: 0} through
+}
+
+// Moments about the pivot: the rod carries foot * reach / rod_x, so the pivot takes no moment.
+fixed lever.pivot
+load foot N at {x: reach - 4, y: r_eye, z: sheet/2} on lever toward -y
+load (foot * (reach - 4) / rod_x) N on lever.rod toward +y
+
+check single_solid(lever)
+check makeable(lever)
+check safety_factor(lever) >= 2.5
+check deflection(lever) <= 1 mm
+
+datum A lever.body.bottom
+datum B lever.pivot
+tolerance lever.pivot limits [0, 0.3]
+tolerance lever.rod limits [0, 0.3]
+tolerance lever.rod position 0.3 to A, B
+tolerance lever general medium

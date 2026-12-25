@@ -1,0 +1,32 @@
+the catalogue has nothing for `0.63x4.8 din 2098 spring`. `ploceus hardware` lists what it has
+problems: E0904 body.brow (each with its fix under `problems` at the end)
+  pass  safety_factor(pawl, ignore: …) >= 2  (safety_factor(pawl, ignore: …) is 2.26 (against yield 41 MPa along the part, by beam bending: the section through (12.2, 8.5, 24.7) (1.12 x 3.26 mm, 2.09 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 18.1 MPa at (12.5, … [more: --detail all]
+    fixed spindle.socket on `spindle` (330.6 mm², 7 faces, facing -z)
+    fixed pawl.bore on `pawl` (266.1 mm², 1 face, facing several ways)
+    fixed body.grip.side(2) on `body` (7,621.8 mm², 1 face, facing +z)
+    fixed cap.screws on `cap` (319.4 mm², 8 faces, facing -z)
+error[E0904] body.brow: a fillet along a curved edge that ends where two rounded edges meet at a sharp corner is not built yet: the corner is at (27.00, -19.00, 54.00), between neck.side(-y) and neck.corner(+x-y)
+   = fix: blend in the other order: round the edges that run into the corner first (say the upright edges of a box), then the outline; or round all of them in one fillet (smaller sizes tried (3.75, 2.5, 1.5) do not build either)
+end: 1 error, 0 warnings; 8 checks pass; first error[E0904] body.brow; fix: blend in the other order: round the edges that run into the corner first (say the upright edges of a box), then the outline; or round all of them in one fillet …; all of them, with fixes, under `problems` above
+SWITCH
+note[N0311] mechanism: driven by `pawl` from -32° to 0°; `plunger` ranges -0 mm to 0.81 mm; turns back at 0.81 mm at `pawl` = -16° (toggle positions: driven from `plunger` these are dead points); `plunger` follows `pawl` in steps: 0 mm on for each turn
+note[N0300] motion: `pawl` hinge about +z through (22.5, 0, 0), -32..0°: see W0570
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 25 pairs of parts for overlap (0 overlap); 2 joints through their range of motion; walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints); 2 parts let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+end: 0 errors, 0 warnings; 4 checks pass
+ratchet_driver: Reversible ratchet screwdriver handle for 1/4 inch hex bits, 3 Nm
+built in 600 ms, 8 parts, 1 error, 0 warnings; 8 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0904] body.brow: a fillet along a curved edge that ends where two rounded edges meet at a sharp corner is not built yet: the corner is at (27.00, -19.00, 54.00), between neck.side(-y) and neck.corner(+x-y)
+  --> try.weave:93:17
+   |  brow = fillet edges(head, neck) 5
+   |                ^^^^^^^^^^^^^^^^^
+   = fix: blend in the other order: round the edges that run into the corner first (say the upright edges of a box), then the outline; or round all of them in one fillet (smaller sizes tried (3.75, 2.5, 1.5) do not build either)
+   = kernel: fillet, blend-terminate (not-built): neck.side(-y) (spline), neck.corner(+x-y) (spline), edge 6 (circle); at (27, -19, 54)
+Form (advisory) body: 157.6 cm³ solid, 54.4% of axis-aligned box, volume centroid 45% up, largest planar face 1143 mm². Approx. silhouette fill front/right/top 74/93/98%. Outline (the silhouette's shape): front fills 88% of its hull, 0.37 wide per tall, 2 notches (right 10% of the hull, 33% deep; left 1% of the hull, 5% deep), 0 holes; right fills 96% of its hull, 0.26 wide per tall, 2 notches (right 2% of the hull, 7% deep; left 2% of the hull, 7% deep), 0 holes; top fills 100% of its hull, 1.39 wide per tall, no notches, 0 holes.
+Form (advisory) cap: 10.2 cm³ solid, 84.1% of axis-aligned box, volume centroid 50% up, largest planar face 1682 mm². Approx. silhouette fill front/right/top 100/100/86%. Outline (the silhouette's shape): front fills 100% of its hull, 8.67 wide per tall, no notches, 0 holes; right fills 100% of its hull, 6.24 wide per tall, no notches, 0 holes; top fills 87% of its hull, 1.39 wide per tall, no notches, 5 holes.
+Form (advisory) spindle: 9.6 cm³ solid, 40.8% of axis-aligned box, volume centroid 65% up, largest planar face 561 mm². Approx. silhouette fill front/right/top 74/75/69%. Outline (the silhouette's shape): front fills 86% of its hull, 1.14 wide per tall, 2 notches (left 7% of the hull, 23% deep; right 7% of the hull, 23% deep), 0 holes; right fills 86% of its hull, 1.13 wide per tall, 2 notches (left 7% of the hull, 23% deep; right 7% of the hull, 23% deep), 0 holes; top fills 87% of its hull, 1.01 wide per tall, no notches, 0 holes.
+wrote scratch/a.png (4 views, drawn on the CPU in 60 ms)
+ratchet_driver: Reversible ratchet screwdriver handle for 1/4 inch hex bits, 3 Nm
+built in 364 ms, 8 parts, 0 errors, 0 warnings; 4 checks pass
+posed pawl=-32; moved with it: plunger=0
+wrote scratch/s.png (1 view, drawn on the CPU in 201 ms)

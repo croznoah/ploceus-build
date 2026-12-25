@@ -1,0 +1,102 @@
+bread_guide: Bread slicing guide in 12 mm beech: 10 mm cuts from one end, 15 mm cuts from the other
+built in 1673 ms, 5 parts, 1 error, 0 warnings; 1 of 8 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0321 stop.finger_notch (each with its fix under `problems` at the end)
+
+part base (beech, machined): 340 x 141.6 x 12 mm (x -170..170, y -70.8..70.8, z 8..20), 575,915 mm³, 14 faces, stays on `stop` with `loaf` (4.3 kg) on it as modelled
+  board   box 340x141.6x12 at …      +577,728 mm³  [x -170..170, y -70.8..70.8, z 8..20]
+  scores  box 3.2x172x3 x2           −1,812.5 mm³  [x -18.6..23.6, y -70.8..70.8, z 18..20]
+
+part wall1 (beech, machined): 340 x 12 x 150 mm (x -170..170, y -78..-66, z 0..150), 572,524 mm³, 28 faces, taken as standing on a table at z 0 (its bottom is the lowest in the design): with nothing under it, it drops straight off `stop`
+  board          box 340x12x150 at …      +612,000 mm³  [x -170..170, y -78..-66, z 0..150]
+  housing        box 342x5x12.2 at …       −20,740 mm³  [x -170..170, y -71..-66, z 7.9..20.1]
+  stop_housing   box 12.2x5x150 at …      −7,923.9 mm³  [x -6.1..6.1, y -71..-66, z 20.1..150]
+  slots          box 3.2x14x150 x2       −10,070.4 mm³  [x -18.6..23.6, y -78..-66, z 18..150]
+  corners_round  fillet 12 on 2 edges       −741.7 mm³
+
+part wall2 (beech, machined): the same as `wall1`, at x -170..170, y 66..78, z 0..150
+
+part stop (beech, machined): 12 x 141.6 x 130 mm (x -6..6, y -70.8..70.8, z 20..150), 220,896 mm³, 6 faces
+  board         box 12x141.6x130 at …                             +220,896 mm³  [x -6..6, y -70.8..70.8, z 20..150]
+  finger_notch  rounded_box(x: sheet + 2, y: 76, z: 90, r: 20)  FAILED (see problems)
+
+part loaf (reference): 230 x 130 x 120 mm (x 6..236, y -65..65, z 20..140), 3,467,071 mm³, 8 faces
+  bread  box 230x130x120 at …    +3,588,000 mm³  [x 6..236, y -65..65, z 20..140]
+  crust  fillet 35 on 2 edges      −120,928 mm³
+
+checks
+  pass  single_solid(base)  [C0101]
+  pass  single_solid(wall1)  [C0101]
+  pass  single_solid(wall2)  [C0101]
+  pass  single_solid(stop)  [C0101]
+  pass  width(stop.board) <= 12.01  (width(stop.board) is 12 mm)  [C0204]
+  pass  safety_factor(wall2) >= 2  (safety_factor(wall2) is 2.25 (across the grain: 3.12 MPa, and Beech holds 7 MPa that way; peak 2.04 MPa at (170, 78, 34.5), where `board.side(+x)` meets `board.side(+y)`) in case main [FEA: 47,852 quadratic tets, 1640 ms; fine FEA: the quick one could not answer])  [C0303]
+  FAIL  deflection(wall2) <= 1 mm  (deflection(wall2) is 1.9 mm at (160.3, 78, 149.8) in case main [FEA: 47,852 quadratic tets, 1640 ms; fine FEA: the quick one could not answer]; fix: make `wall2` about 1.24× deeper in the direction it bends near (160.3, 78, 149.8) (deflection goes as 1/depth³), or shorten the span, or add a rib along it)  [C0301]
+  pass  safety_factor(stop) >= 2  (safety_factor(stop) is 454 (against Beech yield 103 MPa along the beam (along the grain); peak 0.227 MPa at (6, -70.8, 20), where `board.side(+x)` meets `board.bottom`) in case main [reduced: beam fixed at both ends 142 mm along +y, section 12 deep × 130 wide, … [more: --detail all]
+note[N0305] stability: `wall1` tips over if tilted 4.3 deg, over the edge of its footprint near x 0, y -78. A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower
+note[N0102] stands on the table (z 0) on: `wall1.board` within x -170..170, y -78..-66; `wall2.board` within x -170..170, y 66..78
+note[N0202] bill of materials: make base (414.7 g Beech, 575.9 cm³), wall1 (412.2 g Beech, 572.5 cm³), wall2 (412.2 g Beech, 572.5 cm³), stop (159 g Beech, 220.9 cm³); not made here (reference) loaf
+note[N0111] sharp outside edges running into the rounds on `wall1`: 8 (4 along z [x 170, y -78, z 0..138] [x -170, y -78, z 0..138] [x 170, y -66, z 20.1..138] [x -170, y -66, z 20.1..138]; 4 along x [x 23.6..158, y -78, z 150] [x -158..-18.6, y -78, z 150] [x -158..-18.6, y -66, z 150] [x 23.6..158, y -66, z 150])
+note[N0111] sharp outside edges running into the rounds on `wall2`: 8 (4 along z [x 170, y 66, z 20.1..138] [x -170, y 66, z 20.1..138] [x 170, y 78, z 0..138] [x -170, y 78, z 0..138]; 4 along x [x 23.6..158, y 66, z 150] [x -158..-18.6, y 66, z 150] [x -158..-18.6, y 78, z 150] [x 23.6..158, y 78, z 150])
+note[N0110] gaps between parts: `base` to `wall1` 0.1 mm at the closest, near (-170, -70.8, 8); `base` to `wall2` 0.1 mm at the closest, near (170, 70.8, 8); `base` touches `stop` over x -6..6, y -70.8..70.8, z 20; `base` touches `loaf` in 2 places: [x 6..20.4, y -65..65, z 20], [x 23.6..170, y -65..65, z 20]; `wall1` to `stop` 0.1 mm at the closest, near (-6, -66, 150); `wall1` to `loaf` 1 mm at the closest, near … [more: --detail N0110]
+note[N0760] making: `base`, machined, of Beech: held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, walls 1.5 mm or more
+note[N0760] making: `wall1`, machined, of Beech: held 2 ways up, cut from +y, -y; a cutter reaches every face, no sharp inside corners, walls 1.5 mm or more
+note[N0760] making: `wall2`, machined, of Beech: held 2 ways up, cut from -y, +y; a cutter reaches every face, no sharp inside corners, walls 1.5 mm or more
+note[N0600] structural: `wall2` case main, FEA: 47,852 quadratic tets, 1640 ms: deflection 1.9 mm at (160.3, 78, 149.8) toward (-0.009, 0.998, -0.063); stress 2.04 MPa at (170, 78, 34.5); safety factor 2.25 across the grain: 3.12 MPa, and Beech holds 7 MPa that way; note: stopped refining at 47852 tets (the next mesh, ~105015 tets, would pass the run's allowance of 40000 tets over all its meshes); peak stress may … [more: --detail N0600]
+note[N0600] structural: `stop` case main, reduced: beam fixed at both ends 142 mm along +y, section 12 deep × 130 wide, 1560 mm²: deflection 0.00197 mm at (0, 0, 85) toward -x; stress 0.227 MPa at (6, -70.8, 20); safety factor 454 against Beech yield 103 MPa along the beam (along the grain). Assumes Euler-Bernoulli bending with Timoshenko shear, sections cut from the solid every 0.885 mm; E 13090 MPa along the beam … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 3 supports; the loads add up to 84.853 N toward -x tilted 45° toward +y
+    force 60 N over wall2.board.side(-y) (1,468.9 mm², 1 face) toward +y on `wall2`
+    force 60 N over stop.board.side(+x) (18,408 mm², 1 face) toward -x on `stop`
+    fixed wall2.housing on `wall2` (9,026.3 mm², 3 faces, facing -y tilted 0.9° toward +z)
+    fixed stop.board.side(-y) on `stop` (1,560 mm², 1 face, facing -y)
+    fixed stop.board.side(+y) on `stop` (1,560 mm², 1 face, facing +y)
+
+problems
+error[E0321] stop.finger_notch: `rounded_box` has no argument `x`
+  --> design.weave:44:34
+   |  finger_notch = cut rounded_box(x: sheet + 2, y: 76, z: 90, r: 20) at {x: 0, y: 0, z: top_z - 45}
+   |                                 ^
+   = fix: `rounded_box(w: 40, d: 30, h: 20, r: 3)`: its width, depth and height as it stands on the face it is on
+end: 1 error, 0 warnings; 1 of 8 checks FAILED; first error[E0321] stop.finger_notch; fix: `rounded_box(w: 40, d: 30, h: 20, r: 3)`: its width, depth and height as it stands on the face it is on; all of them, with fixes, under `problems` above
+bread_guide: Bread slicing guide in 12 mm beech: 10 mm cuts from one end, 15 mm cuts from the other
+built in 28 ms, 5 parts, 1 error, 0 warnings; 1 of 8 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  deflection(wall2) <= 1 mm  (deflection(wall2) is 1.9 mm at (160.3, 78, 149.8) in case main [FEA: 47,852 quadratic tets, from the cache; fine FEA: the quick one could not answer]; fix: make `wall2` about 1.24× deeper in the direction it bends near (160.3, 78, 149.8) (deflection goes as 1/depth³), or shorten the span, or add a rib along it)  [C0301]
+error[E0321] stop.finger_notch: `rounded_box` has no argument `x`
+  --> design.weave:44:34
+   |  finger_notch = cut rounded_box(x: sheet + 2, y: 76, z: 90, r: 20) at {x: 0, y: 0, z: top_z - 45}
+   |                                 ^
+   = fix: `rounded_box(w: 40, d: 30, h: 20, r: 3)`: its width, depth and height as it stands on the face it is on
+Form (advisory) wall1: 572.5 cm³ solid, 93.5% of axis-aligned box, volume centroid 51% up, largest planar face 50093 mm². Approx. silhouette fill front/right/top 99/97/100%. Outline (the silhouette's shape): front fills 98% of its hull, 2.26 wide per tall, 2 notches (top-left 1% of the hull, 1% deep; top-right 1% of the hull, 1% deep), 0 holes; right fills 97% of its hull, 0.08 wide per tall, 1 notch (bottom-right 3% of the hull, 8% deep), 0 holes; top fills 100% of its hull, 26.00 wide per tall, no notches, 0 holes.
+Form (advisory) wall2: 572.5 cm³ solid, 93.5% of axis-aligned box, volume centroid 51% up, largest planar face 50093 mm². Approx. silhouette fill front/right/top 99/97/100%. Outline (the silhouette's shape): front fills 98% of its hull, 2.26 wide per tall, 2 notches (top-left 1% of the hull, 1% deep; top-right 1% of the hull, 1% deep), 0 holes; right fills 97% of its hull, 0.08 wide per tall, 1 notch (bottom-left 3% of the hull, 8% deep), 0 holes; top fills 100% of its hull, 26.00 wide per tall, no notches, 0 holes.
+Form (advisory) base: 575.9 cm³ solid, 99.7% of axis-aligned box, volume centroid 50% up, largest planar face 48144 mm². Approx. silhouette fill front/right/top 100/100/100%. Outline (the silhouette's shape): front fills 100% of its hull, 26.00 wide per tall, no notches, 0 holes; right fills 100% of its hull, 12.00 wide per tall, no notches, 0 holes; top fills 100% of its hull, 2.40 wide per tall, no notches, 0 holes.
+wrote a.png (2 views, drawn on the CPU in 99 ms)
+wrote b.png (2 views, drawn on the CPU in 62 ms)
+  check flex_strain(clip) <= 0.02              how much the material is stretched (0.02 = 2%)
+  check flex(bumper) <= 5 mm                   how far it goes under its loads; gives way = fails
+
+Parts together (every part it touches or is screwed to, solved at once: faces press, slip with
+friction and come apart; screws through one part into another are found and tightened):
+  check assembly_safety(arm) >= 2              only one of them needs `fixed`
+  check assembly_stress(base) <= 20 MPa
+  check joint_gap(lid, box) <= 0.1 mm          how far the joint opens under the loads
+  `glued: true` or `glued: [lid, box]` glues them (the answer says how hard the glue is pulled),
+  `tight: 300 N` is each screw's tension: say it, as whether a joint holds hangs on it (else a
+  careful guess for its size and material, said on the check's line).
+
+A detail too fine to solve (a groove, a row of teeth): `check flex_strain(clip, ignore: [groove])`
+leaves it out. So do all the checks above but the heat ones.
+
+Welds (one line for each pair that is welded; the build finds the corner between them):
+  weld arm to base fillet 5 mm                 a bead all round, its leg 5 mm (about as thick as the
+                                               thinner part); `on arm.rib.side(+y)`: that side only
+  weld a to b butt                             right through, end to end; `butt checked`: looked
+                                               through by X-ray or ultrasound (takes twice as much, over and over)
+  check weld_safety(arm) >= 1.5                its worst weld by Eurocode 3 or 9 (their 1.25 is in
+                                               it), and aluminium's soft metal beside it
+  check weld_fatigue(arm, cycles: 1000000) >= 1    the load comes and goes that often
+  Both parts of a material that welds: S235, S355, 1018, 1045, 4140, galvanised; stainless 304, 316,
+  430; aluminium 6061, 6082, 6063, 5052, 3003. A fillet wants a leg
+  of at least 3 mm (5 from 6 mm thick, 6 from 13) or the thinner part's thickness, and at most 1.2 times that. Welded parts are solved as one piece in

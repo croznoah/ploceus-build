@@ -1,0 +1,145 @@
+290:hardware M4x25 socket x1 at arm.pivot nut: arm.trap
+291:hardware M8x50 hex bolt x1 at fork.hole nut: lock washer: both
+302:- a bolt into a nut trap (`nut: arm.trap`, or a hex pocket found on its axis): whether it reaches through the nut (W0685, with the length that does); a bolt that ends inside the parts it passes with nothing to bite into (W0730);
+303:- a bolt right through, with a nut on its end: `nut: lock` (or `plain`, `thin`, `flange`, `wing`, `cap`), and `washer: both` (under the head and the nut), `washer: nut` or `washer: head` (`washer: [large, nut]` for wide ones). `at` names the hole under the head only; the build finds the far side of all the bolt passes through, draws the nut and washers there, puts them on the list, and warns when the bolt is too short (W0685, with the length that does) or the nut has no room or no flat to pu
+scissor_jack: scissor jack, 15 kg from 60 to 140 mm, M8 rod and hand knob
+built in 415 ms, 16 parts, 3 errors, 12 warnings; 4 checks pass, 3 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0202 plate, E0316 base.note2, E0904 knob.soft, W0600 base.note1, W0750 low1, W0751 low1 and 9 more (each with its fix under `problems` at the end)
+
+part base (PETG): 124 x 92 x 23 mm (x -62..62, y -46..46, z 0..23), 57,642.8 mm³, 329 faces, keeps 3.2 ml of water standing after a rinse (4.5 mm deep), 6 holes or loops through
+  note2   text("{round(knob_f(h_low))} N at {h_low}   {round(knob_f(100))} N at 100   {round(knob_f(h_high))} N at {h_high} mm", size: 5, h: 0.6)  FAILED (see problems)
+  (6 more features built; --detail base lists them)
+
+part saddle (PETG, printed): 58 x 54.6 x 23.5 mm (x -29..29, y -27.3..27.3, z 36.5..60), 25,114 mm³, 47 faces, 4 holes or loops through
+  (5 features built; --detail saddle lists them)
+
+part low1 (PETG, printed): 87.378 x 38 x 40.472 mm (x -1.222..86.157, y -19..19, z 2.778..43.25), 22,270.6 mm³, 277 faces, 4 holes or loops through
+  (7 more features built; --detail low1 lists them)
+
+part up1 (PETG, printed): 87.378 x 50.6 x 40.472 mm (x -1.222..86.157, y -25.3..25.3, z 15.25..55.722), 23,559.7 mm³, 277 faces, 4 holes or loops through
+  (7 more features built; --detail up1 lists them)
+
+part low2 (PETG, printed): 87.378 x 38 x 40.472 mm (x -86.157..1.222, y -19..19, z 2.778..43.25), 22,270.6 mm³, 277 faces, 4 holes or loops through
+  (7 features built; --detail low2 lists them)
+
+part up2 (PETG, printed): 87.378 x 50.6 x 40.472 mm (x -86.157..1.222, y -25.3..25.3, z 15.25..55.722), 23,559.7 mm³, 277 faces, 4 holes or loops through
+  (7 features built; --detail up2 lists them)
+
+part nut_bar (PETG): 20 x 57.8 x 18.3 mm (x -82.157..-62.157, y -28.9..28.9, z 20.95..39.25), 14,985 mm³, 22 faces, 2 holes or loops through
+  (5 features built; --detail nut_bar lists them)
+
+part thrust_bar (PETG): 20 x 57.8 x 18.3 mm (x 62.157..82.157, y -28.9..28.9, z 20.95..39.25), 15,480.8 mm³, 19 faces, 1 hole or loop through
+  (5 features built; --detail thrust_bar lists them)
+
+part stop_sleeve (PETG, printed): 64.605 x 14 x 14 mm (x -2.648..61.957, y -7..7, z 22.25..36.25), 5,835.1 mm³, 4 faces, 1 hole or loop through
+  body  tube d14/9 at … along +x      +5,835.1 mm³  [x -2.65..61.96, y -7..7, z 22.25..36.25]
+
+part knob (PETG, printed): 22 x 50 x 50 mm (x 88.657..110.657, y -25..25, z 4.25..54.25), 35,627 mm³, 68 faces, 1 hole or loop through
+  soft   chamfer                                           not built yet (see problems)
+  (6 more features built; --detail knob lists them)
+
+part rod (reference, steel): 201.813 x 8 x 8 mm (x -91.657..110.157, y -4..4, z 25.25..33.25), 10,144.2 mm³, 3 faces
+  body  cylinder d8 h201.813   +10,144.2 mm³  [x -91.66..110.16, y -4..4, z 25.25..33.25]
+
+part drive_nut (reference, steel): 6.8 x 15.011 x 13 mm (x 87.657..94.457, y -7.506..7.506, z 22.75..35.75), 653.4 mm³, 9 faces, 1 hole or loop through
+  (2 features built; --detail drive_nut lists them)
+
+part knob_nut (reference, steel): 8 x 15.011 x 13 mm (x 101.157..109.157, y -7.506..7.506, z 22.75..35.75), 660.2 mm³, 13 faces, 1 hole or loop through
+  (4 features built; --detail knob_nut lists them)
+
+part end_nut (reference, steel): the same as `knob_nut`, at x -90.46..-82.46, y -7.51..7.51, z 22.75..35.75
+
+part lift_nut (reference, steel): the same as `drive_nut`, at x -75.56..-68.76, y -7.51..7.51, z 22.75..35.75
+
+part bearing (reference, steel): 9 x 24 x 24 mm (x 78.657..87.657, y -12..12, z 17.25..41.25), 3,122.4 mm³, 12 faces, 1 hole or loop through
+  (3 features built; --detail bearing lists them)
+
+checks
+  pass  (w_n / tan(asin((h_low - zb - zs) / (2 * arm))) + 4 * (w_n / (2 * sin(asin((h_low - zb - zs) / (2 * arm))))) * mu_pin * (tr_d / 2 + 3) / (2 * arm * sin(asin((h_low - zb - zs) / (2 * arm))))) * (r_thr * (t_lead + t_mu) / (1 - t_lead * t_mu) + 0.005 * 8.5) / (knob_d / 2) <= 40  ((w_n / … [more: --detail all]
+  pass  (w_n / tan(asin((h_low - zb - zs) / (2 * arm))) + 4 * (w_n / (2 * sin(asin((h_low - zb - zs) / (2 * arm))))) * mu_pin * (tr_d / 2 + 3) / (2 * arm * sin(asin((h_low - zb - zs) / (2 * arm))))) * (r_thr * (t_lead + t_mu) / (1 - t_lead * t_mu) + 0.005 * 8.5) <= 1000  ((w_n / tan(asin((h_low - … [more: --detail all]
+  skip  abs(top(saddle) - h_low) <= 0.1  (`top(…)` is a measure: a check compares one measure with a value, and they cannot be added, subtracted or used in a `let`)  [C0001]
+  skip  top(saddle, pose: "low[1]=max") >= h_high - 0.1  (`low[1]` has no joint in an `assembly` block (the jointed parts are `low1`, `low2`, `thrust_bar`, `nut_bar`, `up1`, `up2`, `saddle`))  [C0207]
+  pass  min_wall(low1) >= 1.6  (min_wall(low1) is 1.746 mm, across `g2.flank` near (7.6, -15, 22.1))  [C0201]
+  pass  min_wall(base) >= 1.6  (min_wall(base) is 3.9 mm, between `floor_.bottom` and `note1.floor` near (-45.5, -31.1, 2))  [C0201]
+  skip  single_solid(base, saddle, low, up, nut_bar, thrust_bar, knob, stop_sleeve)  (`low` is not a part (did you mean `low1`?): `single_solid` takes whole parts, `single_solid(base, lid)`, written below them)  [C0101]
+note[N0311] mechanism: closed loop `low1`, `low2`, `thrust_bar`, `nut_bar`, `up1`, `up2`, `saddle` (closed by the second line joining `saddle` to `up2` and … [more: --detail N0311]
+note[N0201] hardware: 2x M6x60 socket head screw at `base.pivots`: 60 mm long from under the head; bites into nothing in the design, its tip 47.7 mm out past … [more: --detail N0201]
+note[N0201] hardware: 2x M6x60 socket head screw at `saddle.pivots`: 60 mm long from under the head; bites into nothing in the design, its tip 54 mm out past … [more: --detail N0201]
+note[N0201] hardware: 4x M6 lock nut (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 4x 20 retaining ring (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make base (73.2 g PETG, 57.6 cm³), saddle (31.9 g PETG, 25.1 cm³), low1 (28.3 g PETG, 22.3 cm³), up1 (29.9 g PETG, 23.6 cm³), … [more: --detail N0202]
+note[N0110] gaps between parts: `base` to `low1` 0.3 mm at the closest, near (19.3, 19.2, 17.7); `base` to `low2` 0.3 mm at the closest, near (-8.5, -19.2, … [more: --detail N0110]
+note[N0650] gears: `low1.g1` spur gear 16 teeth, module 1.25, pressure 20 deg: pitch d 20, tip d 22.5, root d 16.88, base d 18.79; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `low1.g2` spur gear 16 teeth, module 1.25, pressure 20 deg: pitch d 20, tip d 22.5, root d 16.88, base d 18.79; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `up1.g1` spur gear 16 teeth, module 1.25, pressure 20 deg: pitch d 20, tip d 22.5, root d 16.88, base d 18.79; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `up1.g2` spur gear 16 teeth, module 1.25, pressure 20 deg: pitch d 20, tip d 22.5, root d 16.88, base d 18.79; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `low2.g1` spur gear 16 teeth, module 1.25, pressure 20 deg: pitch d 20, tip d 22.5, root d 16.88, base d 18.79; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `low2.g2` spur gear 16 teeth, module 1.25, pressure 20 deg: pitch d 20, tip d 22.5, root d 16.88, base d 18.79; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `up2.g1` spur gear 16 teeth, module 1.25, pressure 20 deg: pitch d 20, tip d 22.5, root d 16.88, base d 18.79; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `up2.g2` spur gear 16 teeth, module 1.25, pressure 20 deg: pitch d 20, tip d 22.5, root d 16.88, base d 18.79; under 18 teeth the cutter … [more: --detail N0650]
+note[N0604] print: `base` lies on its -z side as modelled: 124 x 92 x 23 mm, 10402.4 mm² on the bed; needs no support
+note[N0604] print: `saddle` lies on its +z side (`print: +z`): 58 x 54.6 x 23.5 mm, 3015.8 mm² on the bed; needs no support
+note[N0604] print: `low1` lies on its tie_.side(1) side (`print: tie_.side(1)`): 89.2 x 38 x 28 mm, 1299.4 mm² on the bed; needs support under 4 faces (322.7 … [more: --detail N0604]
+note[N0604] print: `up1` lies on its tie_.side(1) side (`print: tie_.side(1)`): 89.2 x 50.6 x 28 mm, 1557.2 mm² on the bed; needs support under 4 faces (322.7 … [more: --detail N0604]
+note[N0604] print: `low2` lies on its tie_.side(1) side (`print: tie_.side(1)`): 89.1 x 38 x 28 mm, 1299.4 mm² on the bed; needs support under 4 faces (332 … [more: --detail N0604]
+note[N0604] print: `up2` lies on its tie_.side(1) side (`print: tie_.side(1)`): 89.1 x 50.6 x 28 mm, 1557.2 mm² on the bed; needs support under 4 faces (332 … [more: --detail N0604]
+note[N0604] print: `nut_bar` lies on its -z side as modelled: 20 x 57.8 x 18.3 mm, 639.8 mm² on the bed; needs no support
+note[N0604] print: `thrust_bar` lies on its -z side as modelled: 20 x 57.8 x 18.3 mm, 639.8 mm² on the bed; needs no support
+note[N0604] print: `stop_sleeve` lies on its -x side (`print: -x`): 14 x 14 x 64.6 mm, 89.8 mm² on the bed; needs no support
+note[N0604] print: `knob` lies on its +x side (`print: +x`): 50 x 50 x 22 mm, 1503.3 mm² on the bed; needs support under 1 face (224.4 mm²): `back.opening` a … [more: --detail N0604]
+note[N0602] material: `base` PETG 73.2 g solid, about 73.2 g printed, 23.97 m of filament; `saddle` PETG 31.9 g solid, about 31.9 g printed, 10.44 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `base`, `saddle`, `low1`, `up1`, `up2`, `nut_bar`, … [more: --detail N0603]
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `top(saddle, pose: "low[1]=max") >= h_high - 0.1`; each says which tier answered it
+note[N0702] water: `base` fills with up to 0.06 ml in 82 basin(s), 0.06 ml stays after draining: basin 1 on `base.note1.floor`: 0 ml, 0.6 mm deep, lowest at … [more: --detail N0702]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+problems
+error[E0202] `plate` is a built-in name
+  --> design.weave:9:7
+   |  param plate     = 6 in 5..8             // arm and cheek thickness
+   |        ^^^^^
+   = fix: choose another name, e.g. `plate_size`
+error[E0316] base.note2: `{round(knob_f(h_low))}` in this text: unknown shape or function `knob_f`
+  --> design.weave:70:21
+   |  note2  = cut text("{round(knob_f(h_low))} N at {h_low}   {round(knob_f(100))} N at 100   {round(knob_f(h_high))} N at {h_high} mm", size: 5, h: 0.6) on floor_.top at {x: 0, y: -40}
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: braces hold a param, a `let` or a sum of them
+error[E0904] knob.soft: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (88.66, 24.52, 34.12), where body.side and grips.side[1] meet
+  --> design.weave:128:19
+   |  soft  = chamfer [body.top.edges, body.bottom.edges] 1.2
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: that corner is where `body` and `grips` meet, not a point of either outline, so no radius on a point rounds it: chamfer only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp (smaller sizes tried (0.9, 0.6, 0.35) do not build either)
+   = kernel: chamfer, blend-terminate (sharp-curved-corner): body.side (cylinder), grips.side[1] (cylinder); at (88.657, 24.521, 34.118)
+warning[W0600] base.note1: text "15 kg max. Force at knob rim:" at size 5 has strokes down to 0.34 mm (21.2 mm from its left end); gaps down to 0.48 mm (31 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:69:16
+   = fix: make it size: 12 or more (219 mm wide then; `\n` in the words starts a new line), or `bold: true` (thicker strokes); `spacing: 0.4` opens the gaps between letters
+   = may only come from `base.note2` failing: fix that first, then look at this again
+warning[W0750] low1: `low1` lying on its tie_.side(1) side has an island that starts in mid-air and fails without support: `g1.flank` starts in mid-air: nothing under it and no wall to grow from, 2.9 mm² at [x 0.8..1.7, y 13..19, z 12.1..12.3] (`g1.flank` faces -z tilted 0.3° toward -x)
+  --> design.weave:86:8
+   = fix: join it to the part below (a rib or post under it), or give it a 45 degree slope down to a wall
+warning[W0751] low1: `low1` lying on its tie_.side(1) side needs support under 127.9 mm²: `eye.side[1]` overhangs at 87 deg from upright (50 prints), 63.9 mm² at [x 74.9..83.6, y 13..19, z 15.5..21.2]; `eye.side[2]` overhangs at 87 deg from upright (50 prints), 63.9 mm² at [x 74.9..83.6, y -19..-13, z 15.5..21.2]
+  --> design.weave:86:8
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0753] low1: `low1` lying on its tie_.side(1) side has round holes lying level that are too big to bridge: `bore.side` a d20.4 hole lying level: its top arc sags past 10 mm, 192 mm² at [x 63.7..77.8, y -19..19, z 34.9..39.5]
+  --> design.weave:86:8
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0750] up1: `up1` lying on its tie_.side(1) side has an island that starts in mid-air and fails without support: `g2.flank` starts in mid-air: nothing under it and no wall to grow from, 2.9 mm² at [x 0.8..1.7, y -25.3..-19.3, z 46.2..46.4] (`g2.flank` faces -z tilted 11.5° toward -x)
+  --> design.weave:95:8
+   = fix: join it to the part below (a rib or post under it), or give it a 45 degree slope down to a wall
+warning[W0751] up1: `up1` lying on its tie_.side(1) side needs support under 127.9 mm²: `eye.side[1]` overhangs at 87 deg from upright (50 prints), 63.9 mm² at [x 74.9..83.6, y 19.3..25.3, z 37.3..43]; `eye.side[2]` overhangs at 87 deg from upright (50 prints), 63.9 mm² at [x 74.9..83.6, y -25.3..-19.3, z 37.3..43]
+  --> design.weave:95:8
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0753] up1: `up1` lying on its tie_.side(1) side has round holes lying level that are too big to bridge: `bore.side` a d20.4 hole lying level: its top arc sags past 10 mm, 192 mm² at [x 63.7..77.8, y -25.3..25.3, z 19.1..23.6]
+  --> design.weave:95:8
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0530] `nut_bar` has a wall 0.7 mm thick between `nut_in.floor` and `flat.opening` near (-71, -2.2, 21.3) (94 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+  --> design.weave:108:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0752] knob: `knob` lying on its +x side bridges too far: `back.opening` a flat underside bridging 18.9 mm, more than the 15 mm the material spans, 224.4 mm² at [x 101.2, … [more: --detail knob]
+warning[W0600] knob.mark: text "LIFT >" at size 4.5 has strokes down to 0.46 mm (15 mm from its left end); gaps down to 0.29 mm (7.9 mm from its left end): under 0.8 mm will not print cleanly
+warning[W0520] parts `nut_bar` and `lift_nut` overlap: 17.242 mm³ of both, within x -75.557..-68.757, y -7.506..7.506, z 27.768..30.732
+warning[W0722] low1: driving `low1` leaves 1 motion(s) of the loop `low1`, `low2`, `thrust_bar`, `nut_bar`, `up1`, `up2`, `saddle` free: something in it flops
+summarised: the full digest is 28220 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 12 warnings; 4 checks pass; 3 checks NOT RUN (`skip` under `checks` says why); first error[E0202] plate; fix: choose another name, e.g. `plate_size`; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 135 ms)
