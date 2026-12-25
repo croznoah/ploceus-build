@@ -219,7 +219,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if let Some(p) = &path {
         st.kept.load(p);
     }
-    let up = app.menu.is_some() || app.assemble.is_some() || app.settings.is_some() || app.rename.is_some() || app.props_window.is_some();
+    let up = app.menu.is_some() || app.assemble.is_some() || app.settings.is_some() || app.rename.is_some();
     let edges = app.editor.edges;
     let mut asks = vec![];
     if let (Some(rs), Some(renderer)) = (app.rs.clone(), app.renderer.as_mut()) {

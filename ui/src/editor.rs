@@ -1,7 +1,7 @@
 //! The editor (`Editor.svelte` + `Panel.svelte`): a row with the chat's toggle, the open
 //! design tabs and the menu, the side card (the chat, with the composer in its foot), a
 //! resizable divider, and the stage card (Model, Checks, Assembly, Browser,
-//! Files, History, Properties).
+//! Files, History).
 
 use egui::{Align2, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
@@ -10,13 +10,13 @@ use crate::app::App;
 use crate::icons;
 use crate::theme::{alpha, mix, sans};
 use crate::widgets::{self, IconBtn, MenuItem, SegOpt, anim, cr, galley_elide, lerp_color, put, theme};
-use crate::{assemble, browser, chat, chrome, code, hardware, history, model_view, properties, simulation};
+use crate::{assemble, browser, chat, chrome, code, hardware, history, model_view, simulation};
 
 pub struct EditorState {
     pub side_open: bool,
-    /// Stage tab: model, hardware, simulation, browser, files, history or properties.
+    /// Stage tab: model, hardware, simulation, browser, files or history.
     pub tab: &'static str,
-    /// Show feature edges on the model (Properties toggles it).
+    /// Show feature edges on the model (View toggles it).
     pub edges: bool,
     /// Horizontal scroll of the design-tab strip.
     pub strip_scroll: f32,
@@ -30,11 +30,14 @@ pub struct EditorState {
     menubar_closed: Option<(&'static str, f64)>,
     /// The menu is to be opened (`PLOCEUS_ACT=menu`, or `menu:8` with an item's submenu).
     menu_req: Option<Option<usize>>,
+    /// Open the menu of the tab at this place (screenshot scenes).
+    tab_menu_req: Option<usize>,
+    /// The design whose tab's menu is open.
+    tab_menu: Option<u32>,
     /// The agent has used the browser this run (its tab came up then).
     browser_used: bool,
     pub chat: chat::ChatState,
     pub history: history::HistoryState,
-    pub properties: properties::PropertiesState,
     pub model: model_view::ModelState,
     pub simulation: simulation::SimulationState,
     pub browser: browser::BrowserState,
@@ -138,10 +141,11 @@ impl Default for EditorState {
             menubar: None,
             menubar_closed: None,
             menu_req: None,
+            tab_menu_req: None,
+            tab_menu: None,
             browser_used: false,
             chat: Default::default(),
             history: Default::default(),
-            properties: Default::default(),
             model: Default::default(),
             simulation: Default::default(),
             browser: Default::default(),
@@ -335,9 +339,8 @@ fn floating_chat(app: &mut App, ctx: &egui::Context, body: Rect, open: f32) {
 pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
     let e = &mut app.editor;
     match name {
-        // `properties:printer`: a page of Properties.
-        "properties" => app.props_window = Some(properties::named(arg)),
-        "side" if arg == "2" => properties::open(app),
+        // `tab-menu:0`: the first tab's menu.
+        "tab-menu" => e.tab_menu_req = arg.parse().ok(),
         "side" => e.tab = "history",
         "collapse" => e.side_open = !e.side_open,
         "tab" => e.go(arg),
@@ -529,14 +532,31 @@ fn menu_items(app: &mut App) -> Vec<MenuItem> {
     ];
     vec![
         MenuItem::new(icons::FOLDER, "Show in folder").disabled(file.is_none()),
-        MenuItem::new(icons::SLIDERS_HORIZONTAL, "Properties…").shortcut(chrome::keys("I")).disabled(!has_design),
+        MenuItem::new(icons::PENCIL, "Rename…").disabled(!has_design),
         MenuItem::Sep,
         MenuItem::new(icons::EYE, "View").sub(view_items(app).0),
-        MenuItem::new(icons::UPLOAD, "Export").sub(export),
+        MenuItem::new(icons::DOWNLOAD, "Export").sub(export),
         MenuItem::new(icons::CIRCLE_HELP, "Help").sub(help),
         MenuItem::Sep,
         MenuItem::new(icons::SETTINGS, "Settings…").shortcut(chrome::keys(",")),
     ]
+}
+
+/// A design tab's own menu.
+const TAB_MENU: &str = "design-tab";
+
+/// Ask for design `id`'s new name.
+fn rename(app: &mut App, id: u32) {
+    if let Some(p) = app.projects.iter().find(|p| p.id == id) {
+        app.rename = Some(crate::rename::RenameState::new(id, &p.title));
+    }
+}
+
+fn show_in_folder(app: &App, id: u32) {
+    let file = app.projects.iter().find(|p| p.id == id).and_then(|p| p.file.as_ref());
+    if let Some(dir) = file.and_then(|f| f.parent()) {
+        history::open_external(&dir.display().to_string());
+    }
 }
 
 /// What a View item does.
@@ -579,11 +599,15 @@ fn menu_picks(app: &mut App, ctx: &egui::Context) {
     }
     match app.take_pick(MENU).map(widgets::sub_pick) {
         Some((0, _)) => {
-            if let Some(dir) = app.current().and_then(|p| p.file.clone()).and_then(|f| f.parent().map(|d| d.to_path_buf())) {
-                history::open_external(&dir.display().to_string());
+            if let Some(id) = app.active {
+                show_in_folder(app, id);
             }
         }
-        Some((1, _)) => properties::open(app),
+        Some((1, _)) => {
+            if let Some(id) = app.active {
+                rename(app, id);
+            }
+        }
         Some((3, Some(j))) => pick_view(app, j),
         Some((4, Some(j))) => pick_export(app, ctx, j),
         Some((5, Some(0))) => app.tutorial = Some(Default::default()),
@@ -630,7 +654,7 @@ fn pick_export(app: &mut App, ctx: &egui::Context, j: usize) {
 
 /// The menu's shortcuts (Ctrl+B is in `show`).
 fn shortcuts(app: &mut App, ctx: &egui::Context) {
-    if app.menu.is_some() || app.settings.is_some() || app.rename.is_some() || app.props_window.is_some() || app.assemble.is_some() {
+    if app.menu.is_some() || app.settings.is_some() || app.rename.is_some() || app.assemble.is_some() {
         return;
     }
     let key = |k| ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, k));
@@ -638,8 +662,6 @@ fn shortcuts(app: &mut App, ctx: &egui::Context) {
         crate::home::new_design(app);
     } else if key(egui::Key::O) {
         crate::home::open_design(app);
-    } else if key(egui::Key::I) && app.active.is_some() {
-        properties::open(app);
     } else if key(egui::Key::Comma) {
         app.settings = Some(Default::default());
     } else if key(egui::Key::W)
@@ -727,6 +749,7 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
     }
     let mut close = None;
     let mut activate = None;
+    let mut menu = None;
     for (i, ((r, resp), (id, title, project, _))) in rects.iter().zip(&tabs).enumerate() {
         let active = app.active == Some(*id);
         // `.design-tab:hover` has no transition.
@@ -760,6 +783,11 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
             p.rect_filled(cr_, cr(7.0), alpha(if active != t.dark { t.bg2 } else if active { t.line2 } else { t.bg3 }, ch));
         }
         icons::paint(&p, icons::X, cr_.center(), 14.0, lerp_color(fg, t.text, ch));
+        let asked = app.editor.tab_menu_req == Some(i);
+        if resp.secondary_clicked() || cresp.secondary_clicked() || asked {
+            app.editor.tab_menu_req = None;
+            menu = Some((*id, resp.interact_pointer_pos().filter(|_| !asked).unwrap_or(r.left_bottom() + vec2(0.0, 8.0)), project.file.is_some()));
+        }
         if cresp.clicked() {
             close = Some(*id);
         } else if resp.clicked() {
@@ -789,6 +817,25 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
     if add_button(ui, add, up).on_hover_text("New or open").clicked() && !just_closed(app, ADD, widgets::now(ui)) {
         let items = add_items(app);
         app.open_custom_menu(ui.ctx(), ADD, items, pos2(add.left(), add.bottom() + 8.0), false);
+    }
+    if let Some((id, at, filed)) = menu {
+        app.editor.tab_menu = Some(id);
+        let items = vec![
+            MenuItem::new(icons::PENCIL, "Rename…"),
+            MenuItem::new(icons::FOLDER, "Show in folder").disabled(!filed),
+            MenuItem::Sep,
+            MenuItem::new(icons::X, "Close tab"),
+        ];
+        app.open_custom_menu(ui.ctx(), TAB_MENU, items, at, false);
+    }
+    if let Some(i) = app.take_pick(TAB_MENU)
+        && let Some(id) = app.editor.tab_menu.take()
+    {
+        match i {
+            0 => rename(app, id),
+            1 => show_in_folder(app, id),
+            _ => close = Some(id),
+        }
     }
     if let Some(id) = close {
         app.navigate(ui.ctx(), crate::app::Nav::CloseTab(id));
@@ -969,7 +1016,7 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
     }
     // Taking a screenshot, the tools over the 3D view leave it, and come back after. Esc, or
     // another tab, ends it.
-    let modal = app.menu.is_some() || app.settings.is_some() || app.props_window.is_some() || app.rename.is_some() || app.assemble.is_some();
+    let modal = app.menu.is_some() || app.settings.is_some() || app.rename.is_some() || app.assemble.is_some();
     if app.editor.chat.capturing() && (cur != "model" || (!modal && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)))) {
         app.editor.chat.leave_capture(widgets::now(ui));
     }

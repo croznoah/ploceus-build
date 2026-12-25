@@ -42,7 +42,6 @@ mod models;
 mod momentum;
 mod prefs;
 mod pages;
-mod properties;
 mod providers;
 mod real;
 mod rename;

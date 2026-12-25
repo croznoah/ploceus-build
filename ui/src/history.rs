@@ -1629,12 +1629,6 @@ pub(crate) mod motion {
     pub fn ease(x: f32) -> f32 {
         bezier(0.22, 1.0, 0.36, 1.0, x)
     }
-    /// svelte/easing `cubicOut`.
-    pub fn cubic_out(x: f32) -> f32 {
-        let f = x.clamp(0.0, 1.0) - 1.0;
-        f * f * f + 1.0
-    }
-
     fn env_f(name: &str) -> Option<f32> {
         std::env::var(name).ok().and_then(|v| v.parse().ok())
     }

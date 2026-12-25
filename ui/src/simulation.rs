@@ -14,10 +14,6 @@ mod viewport;
 pub(crate) use answers::unmade_spot;
 pub(crate) use panel::spoken;
 
-pub(crate) use answers::{figures, side_words};
-pub(crate) use runs::pretty;
-pub(crate) use viewport::track;
-
 use std::collections::{HashMap, HashSet};
 
 use egui::{Align2, Color32, CursorIcon, Id, Mesh, Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, pos2, vec2};
@@ -537,8 +533,6 @@ struct Actions {
     write: Option<String>,
     fine: Option<(String, String)>,
     edit: Option<source::Edit>,
-    /// Open Properties at the printer, on this part.
-    printer: Option<String>,
     export: bool,
     /// Build again, for what was not solved in time.
     again: bool,
@@ -829,7 +823,7 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     if stage.away < 1. {
         panel::show(&mut cui, &place, &mut app.editor.model.deck, sim, &t, &frame, &mut actions);
     }
-    let Actions { ask, code, write, fine, edit, printer, export, run, again } = actions;
+    let Actions { ask, code, write, fine, edit, export, run, again } = actions;
     if let Some(run) = run {
         sim.open_run(run, &frame, ui.ctx());
     }
@@ -852,9 +846,6 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
         && app.docs.get(&id).is_some_and(|d| d.text == text)
     {
         change(app, id, edit, now);
-    }
-    if let Some(part) = printer {
-        crate::properties::open_printer(app, &part);
     }
     // Fine FEA on a structural check: `fine: true` in its call, written into the source.
     if let Some((text, to)) = fine

@@ -341,10 +341,6 @@ pub(crate) fn trimmed(s: String) -> String {
 
 pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let t = theme(ui.ctx());
-    // The bed drawn is the printer the design is checked against (Properties).
-    if let Some(id) = app.current().map(|p| p.id) {
-        crate::properties::sync_printer(app, id);
-    }
     let Some(project) = app.current().cloned() else { return };
     let now = ui.input(|i| i.time);
     let kind = project.model;

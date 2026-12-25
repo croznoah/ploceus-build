@@ -1,6 +1,7 @@
 //! The files a design is made from, as whoever makes each part wants them: beds of printed parts
 //! ready to slice, flat patterns and solids of what is cut or bent, solids of what is machined,
-//! moulded or cast (with drawings of what is machined), and lists of what to buy and make.
+//! moulded or cast (with drawings of what is machined), and lists of what to buy and make;
+//! with everything, the whole design as one solid model and the drawings of all of it too.
 //! They go in `exports` beside the design: one file, or a ZIP with a folder for each way of making.
 
 use std::path::Path;
@@ -192,8 +193,30 @@ impl Order {
                 _ => self.solids(w, &folder, &mut out)?,
             }
         }
+        if self.want == Want::All {
+            self.whole(&mut out)?;
+        }
         out.push(("Parts and hardware.csv".into(), self.list().into_bytes()));
         Ok(out)
+    }
+
+    /// The design as one solid model, every part where it goes, and the drawings of all that is made.
+    fn whole(&self, out: &mut Files) -> Result<(), String> {
+        let model = self.build.model.as_ref().ok_or("The design has not built yet")?;
+        // (Those there for reference stand for things that exist already.)
+        let parts: Vec<StepPart> =
+            model.parts.iter().filter(|p| !p.reference).filter_map(|p| Some(StepPart { name: &p.name, body: p.body.as_ref()?, colour: Some(self.color(&p.name)) })).collect();
+        if parts.is_empty() {
+            return Ok(());
+        }
+        let mut data = vec![];
+        write_step(self.build.design.as_ref().map_or("assembly", |d| d.0.as_str()), &parts, &mut data).map_err(|e| format!("Cannot write the assembly: {e}"))?;
+        out.push(("Assembly.step".into(), data));
+        let made: Vec<_> = self.lots.iter().filter(|l| l.way != Way::Hardware).flat_map(|l| kinds(&self.build, &l.name, &l.parts)).filter(|(p, _)| p.body.is_some()).map(|(p, c)| (p, Some(c))).collect();
+        if !made.is_empty() {
+            out.push(("Drawings.pdf".into(), ploceus_drawing::to_pdf(&sheets(model, &made), "Drawings")));
+        }
+        Ok(())
     }
 
     fn part(&self, name: &str) -> Option<&PartModel> {
@@ -435,11 +458,17 @@ mod tests {
             "Moulded/wheel_front_left x4.step",
             "Cast/drive_gear.step",
             "Hardware.csv",
+            "Assembly.step",
+            "Drawings.pdf",
             "Parts and hardware.csv",
         ] {
             assert!(names.contains(&want), "{want} in {names:#?}");
         }
         assert!(files.iter().all(|f| !f.1.is_empty()));
+        // The whole model has every part that built, each once.
+        let step = String::from_utf8_lossy(&files.iter().find(|f| f.0 == "Assembly.step").unwrap().1).into_owned();
+        let made = o.build.model.as_ref().unwrap().parts.iter().filter(|p| !p.reference && p.body.is_some()).count();
+        assert_eq!(step.matches("MANIFOLD_SOLID_BREP(").count().max(step.matches("BREP_WITH_VOIDS(").count()), made);
         let list = o.list();
         assert!(list.contains("Sheet cut,4,Leg,Birch plywood · 5 mm,"), "{list}");
         assert!(o.hardware().contains("2,Hex head bolt,\"M4 × 70 mm, part threaded\""), "{}", o.hardware());

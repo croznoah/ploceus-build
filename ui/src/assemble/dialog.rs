@@ -93,6 +93,9 @@ fn lines(plan: &Plan, of: Option<Way>, beds: usize, stl: bool) -> Vec<(&'static 
             },
         ));
     }
+    if of.is_none() && plan.groups.iter().any(|g| g.way != Way::Hardware) {
+        out.extend([("Whole assembly", "STEP".into()), ("Drawings", "PDF".into())]);
+    }
     if of != Some(Way::Hardware) {
         out.push(if of.is_none() { ("Parts & hardware", "CSV".into()) } else { ("Parts list", "CSV".into()) });
     }

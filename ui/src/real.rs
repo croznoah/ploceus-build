@@ -98,13 +98,12 @@ pub struct Diag {
     pub code: String,
     pub message: String,
     pub fix: Option<String>,
-    /// 1-based line and column of the span start.
+    /// 1-based line of the span start.
     pub line: usize,
-    pub col: usize,
     /// Byte offset of the span start.
     pub start: usize,
     /// The file it is in, as an index into `Build::files` (`None`: the design's own file);
-    /// `line`, `col` and `start` are in that file.
+    /// `line` and `start` are in that file.
     pub file: Option<usize>,
 }
 
@@ -191,7 +190,6 @@ impl Build {
                 message: format!("the evaluator crashed: {msg}"),
                 fix: None,
                 line: 1,
-                col: 1,
                 start: 0,
                 file: None,
             }],
@@ -267,14 +265,12 @@ pub fn build(src: &str, path: &Path) -> Build {
             let start = (d.span.start as usize - base).min(src.len());
             let before = &src[..floor_char(src, start)];
             let line = before.matches('\n').count() + 1;
-            let col = before.rsplit('\n').next().map(|l| l.chars().count()).unwrap_or(0) + 1;
             Diag {
                 error: d.severity == ploceus_lang::Severity::Error,
                 code: d.code.to_string(),
                 message: d.message.clone(),
                 fix: d.fix.clone(),
                 line,
-                col,
                 start,
                 file,
             }
@@ -670,7 +666,7 @@ impl Doc {
         if clean { self.save() } else { Ok(()) }
     }
 
-    /// A title typed in the app (Properties, Rename): written as the quoted description of
+    /// A title typed in the app (Rename): written as the quoted description of
     /// the `design` line, so the file keeps it (`design name "Title"`; a file with no
     /// `design` line gets one at the top).
     pub fn set_description(&mut self, title: &str, now: f64) -> std::io::Result<()> {

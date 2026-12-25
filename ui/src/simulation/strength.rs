@@ -322,12 +322,10 @@ fn assumptions(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, index: 
         }
     }
     let mut of = vec![];
-    let mut prints = false;
     if let Some(p) = b.part(part) {
         let print = b.prints.iter().find(|p| p.part == part);
-        prints = p.of.is_some() && print.is_some();
         of.push(match (p.of, print) {
-            (Some(_), Some(p)) => Cell::new(p.material.as_str()).sub(runs::pretty(answers::lies(p))).tip("Material. Click to change how it prints"),
+            (Some(_), Some(p)) => Cell::new(p.material.as_str()).sub(runs::pretty(answers::lies(p))).tip("Material"),
             (Some(of), None) => Cell::new(of.row.name).sub(crate::model_view::menu::made_title(of.made)).tip("Material"),
             _ => Cell::new("Not set").sub("Material").ink(t.warn),
         }.icon(icons::LAYERS));
@@ -339,13 +337,7 @@ fn assumptions(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, index: 
     if !of.is_empty() {
         ui.add_space(6.);
         panel::rule(ui, t);
-        // (How it prints is set with the printer.)
-        if let Some(r) = cells::add(ui, &of, t).first().filter(|_| prints) {
-            let resp = ui.interact(*r, ui.scope_id().with("printed-in"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-            if resp.clicked() {
-                actions.printer = Some(part.into());
-            }
-        }
+        cells::add(ui, &of, t);
         panel::rule(ui, t);
     }
     if let Some(slip) = &sim.slip {

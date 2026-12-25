@@ -48,15 +48,14 @@ cargo run --release
 | `settings.rs` | Settings: General, Agents and About |
 | `prefs.rs` | What Settings › General keeps, and the chat's size (`preferences.json` in the settings folder) |
 | `alerts.rs`, `awake.rs` | Desktop notifications and chimes; keeping the computer from sleeping |
-| `tutorial.rs`, `rename.rs` | The first-run tour and the Rename dialog |
+| `tutorial.rs`, `rename.rs` | The first-run tour and the Rename dialog (from the menu, or a design tab's own: right-click it) |
 | `blur.rs` | GPU gaussian blur (downsample + separable gaussian) for CSS `backdrop-filter` |
 | `backdrop.rs` | Blurred backdrops: cards over the 3D view, and the page behind modals |
-| `editor.rs` | Editor shell: design tabs, chat card, divider, stage card (Model … Files, History, Properties) |
+| `editor.rs` | Editor shell: design tabs, chat card, divider, stage card (Model … Files, History) |
 | `chat.rs` | Chat pane (laid out like Claude Code's desktop app), thread list and composer |
 | `history.rs` | The History pane: the design's git repository, with its commits, branches, and push and pull |
 | `code.rs`, `code/` | The Code pane: the folder's files, the editor, and beside it the model, what to put right and what the file holds |
-| `pages.rs` | The window with its pages down the side that Settings and Properties are |
-| `properties.rs` | Properties: General and Printer (`properties/printer.rs`) |
+| `pages.rs` | The window with its pages down the side that Settings is |
 | `model_view.rs` | Model tab: toolbar, view cube, section, clicking parts and faces, showing the open part alone; and Parts, Motion and Checks, which share its camera, section and hidden parts |
 | `model_view/deck.rs` | The one card at the left of the Model tab: the switch between Parts, Motion and Checks on its top line, folding it to that line, and how it goes from what one of the three shows to the next (the Assembly tab's card folds the same way) |
 | `model_view/fit.rs` | Framing the model in the room beside the card, and keeping it fitted as that room changes |
@@ -127,11 +126,9 @@ A turn of the agent that built the design ends with a card of its load cases in 
 chat (`chat/strength.rs`); each opens here. **Ask agent**, and what the chat offers
 when a case fails, fill the composer.
 
-How the parts print is on the **Printer** page of Properties
-(`properties/printer.rs`): the printer's build volume, infill,
-walls, and each part's material and side on the bed. **Material**, on a
-Strength page, opens it at that part. All of these edits are written to the `.weave` source (`simulation/source.rs`) and
-the design rebuilds. Infill and walls count in strength, weight and heat. A design that gives no
+How the parts print (the printer's build volume, infill, walls, and each part's material and side
+on the bed) is in the `.weave` source: the agent writes it, or the Code tab. What Checks changes is
+written there too (`simulation/source.rs`), and the design rebuilds. Infill and walls count in strength, weight and heat. A design that gives no
 infill is taken as solid.
 
 Completed solves are stored under `simulation-v1` in the app configuration
@@ -313,12 +310,12 @@ Not done yet:
 In shot mode the window is zoomed to 1560 points wide, so shots line up with each other.
 
 ```bash
-PLOCEUS_SCENE=editor-gearbox-properties PLOCEUS_SHOT=/tmp/shot.png cargo run
+PLOCEUS_SCENE=editor-gearbox PLOCEUS_SHOT=/tmp/shot.png cargo run
 ```
 
 Scenes: `drive-list`, `drive-menu`, `drive-sort`, `drive-starred`, `settings`, `settings-agents`, `settings-about`,
-`editor-chat`, `editor-chat-build-<state>` (a build's card: `building`, `good`, `warnings`, `checks`, `failed`, `slow`, `memory`, `unsaid`, `stopped`, `rendered`, `again`, `open`; `PLOCEUS_CHAT_T_MS=<ms>` holds the chat's clock there, and the build ends at 1000), `editor-threads`, `editor-history`, `editor-properties[-printer[-bottom]]`,
-`editor-gearbox[-properties]` (opens the first two `PLOCEUS_OPEN` designs), `editor-new`, `editor-new-nochat`,
+`editor-chat`, `editor-chat-build-<state>` (a build's card: `building`, `good`, `warnings`, `checks`, `failed`, `slow`, `memory`, `unsaid`, `stopped`, `rendered`, `again`, `open`; `PLOCEUS_CHAT_T_MS=<ms>` holds the chat's clock there, and the build ends at 1000), `editor-threads`, `editor-history`,
+`editor-gearbox` (opens the first two `PLOCEUS_OPEN` designs), `editor-new`, `editor-new-nochat`,
 `panel-assembly`, `panel-motion`, `panel-simulation`, `panel-browser`, `panel-code` (or `panel-files`),
 `model-section`,
 `model-explode`, `menu-model-picker[-<tab>]`, `menu-attach`, `tutorial[-<step>[-<variant>]]`,
@@ -329,8 +326,8 @@ with none, the app stays on Home. There are no sample designs.
 Other hooks:
 
 - `PLOCEUS_ACT=a,b:arg`: actions run once the scene has settled (frame 32), e.g.
-  `theme`, `settings[:agents|about]`, `properties[:printer]`, `layout` (assembled / exploded), `explode`, `section`,
-  `tutorial`, `rename`. In the parts menu: `part:<part>[.<feature>]` and `face:<part>.<face>[+<part>.<face>]` open a part's page
+  `theme`, `settings[:agents|about]`, `layout` (assembled / exploded), `explode`, `section`,
+  `tutorial`, `rename`, `tab-menu:0` (the first design tab's menu). In the parts menu: `part:<part>[.<feature>]` and `face:<part>.<face>[+<part>.<face>]` open a part's page
   and measure the feature or faces, `back`, `compare` and `search:<text>` press its buttons, and `hover:<part>[.<feature>]` acts as
   pointing at a row of it, which lights it up on the model.
 - `PLOCEUS_FREEZE=<s>`: every animation reports `s` seconds since it started, to

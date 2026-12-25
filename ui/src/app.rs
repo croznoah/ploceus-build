@@ -105,8 +105,6 @@ pub struct App {
     pub menu: Option<(MenuState, MenuFor)>,
     pub settings: Option<settings::SettingsState>,
     awake: crate::awake::Awake,
-    /// The design's Properties, in a window of their own (File ▸ Properties…).
-    pub props_window: Option<crate::properties::Window>,
     pub tutorial: Option<crate::tutorial::TutorialState>,
     pub rename: Option<crate::rename::RenameState>,
     /// A part looked at closely, or what an export writes: open over the page.
@@ -173,7 +171,6 @@ impl App {
             menu: None,
             settings: None,
             awake: Default::default(),
-            props_window: None,
             tutorial: None,
             rename: None,
             assemble: None,
@@ -261,11 +258,6 @@ impl App {
                 if s.ends_with("history") || s.contains("-history-") {
                     e.tab = "history";
                 }
-                // editor-properties[-<page>[-bottom]]: the Properties window open.
-                if let Some((_, page)) = s.split_once("-properties") {
-                    self.props_window = Some(crate::properties::named(page.trim_start_matches('-')));
-                }
-                let e = &mut self.editor;
                 // editor-gearbox-history-preview[-compare]: a version previewed, or compared with the current one.
                 if s.contains("history-preview") {
                     e.tab = "history";
@@ -339,7 +331,6 @@ impl App {
             title,
             theme: crate::theme::design_theme(&path),
             model: doc.kind(),
-            printer: [220.0, 220.0, 250.0],
             file: Some(path),
         });
         self.docs.insert(id, doc);
@@ -883,7 +874,7 @@ impl App {
             // `blank`: a design with no file yet; `wrote:design.weave`: the agent wrote it one.
             "blank" => {
                 let id = self.projects.iter().map(|p| p.id).max().unwrap_or(0) + 1;
-                self.projects.insert(0, Project { id, title: "New design".into(), theme: Default::default(), model: crate::data::ModelKind::Empty, printer: [220.0, 220.0, 250.0], file: None });
+                self.projects.insert(0, Project { id, title: "New design".into(), theme: Default::default(), model: crate::data::ModelKind::Empty, file: None });
                 self.open_design(id);
             }
             "wrote" => {
@@ -1275,7 +1266,7 @@ impl eframe::App for App {
 
         // A modal's backdrop: the page just painted, blurred (only when it changed).
         // (The tour has a plain shadow, no blur.)
-        if self.settings.is_some() || self.rename.is_some() || self.props_window.is_some() || self.assemble.is_some() {
+        if self.settings.is_some() || self.rename.is_some() || self.assemble.is_some() {
             if let (Some(rs), Some(r)) = (&self.rs, &self.renderer) {
                 self.page_blur.update(ctx, rs, &r.blur, root_layer);
             }
@@ -1295,9 +1286,6 @@ impl eframe::App for App {
         }
         if self.settings.is_some() {
             settings::show(self, ctx);
-        }
-        if self.props_window.is_some() {
-            crate::properties::window(self, ctx);
         }
         if self.assemble.is_some() {
             crate::assemble::dialog::show(self, ctx);
