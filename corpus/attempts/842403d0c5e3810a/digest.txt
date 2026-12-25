@@ -1,0 +1,41 @@
+built in 3 ms, 0 parts, 7 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0101 plate.bottom, E0102 nut (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected a side: +x, -x, +y, -y, +z or -z, or a flat face, `plate.bottom` (no expression), found `(`
+  --> design.weave:131:51
+   |  part arm[i] material ASA color "#d9b45b" print: (if c[2] == 0 then +y else -x) {
+   |                                                  ^
+error[E0102] unexpected `nut` after this item
+  --> design.weave:146:61
+   |  hardware M5x45 hex bolt x1 at base.cross "through the pole" nut: plain
+   |                                                              ^^^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+error[E0102] unexpected `nut` after this item
+  --> design.weave:152:59
+   |  hardware M3x20 socket x1 at magnet_cup.cross "cup to rod" nut: plain
+   |                                                            ^^^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+error[E0102] unexpected `nut` after this item
+  --> design.weave:153:52
+   |  hardware M3x30 socket x1 at hub.cross "hub to rod" nut: plain
+   |                                                     ^^^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+error[E0102] unexpected `nut` after this item
+  --> design.weave:154:53
+   |  hardware M4x30 socket x2 at hub.clamp "vane to hub" nut: plain
+   |                                                      ^^^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+error[E0102] unexpected `nut` after this item
+  --> design.weave:155:59
+   |  hardware M8x20 hex bolt x1 at vane.weight "counterweight" nut: plain
+   |                                                            ^^^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+error[E0102] unexpected `nut` after this item
+  --> design.weave:156:70
+   |  for i in 1..4 { hardware M3x20 socket x1 at arm[i].pin "compass arm" nut: plain }
+   |                                                                       ^^^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+end: 7 errors, 0 warnings; first error[E0101] plate.bottom; all of them, with fixes, under `problems` above
+nothing to render

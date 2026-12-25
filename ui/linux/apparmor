@@ -1,0 +1,10 @@
+# Lets the research browser make the user namespace Chromium's sandbox runs pages in. Ubuntu
+# 23.10 and later refuse that to programs without a profile. It restricts nothing else.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile ploceus-browser /opt/ploceus/ploceus-browser flags=(unconfined) {
+  userns,
+
+  include if exists <local/ploceus-browser>
+}

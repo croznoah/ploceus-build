@@ -1,0 +1,84 @@
+chameleon: Chameleon that hangs on a shelf edge, printed lying on its side
+built in 989 ms, 2 parts, 2 errors, 3 warnings; 1 of 1 check FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 chameleon.body, E0520 chameleon.eye, W0755 chameleon, W0599 chameleon.brow, W0510 chameleon.mouth (each with its fix under `problems` at the end)
+
+part shelf (reference): 90 x 120 x 18 mm (x -90..0, y -60..60, z -9..9), 194,400 mm³, 6 faces
+  board  box 90x120x18 at …      +194,400 mm³  [x -90..0, y -60..60, z -9..9]
+
+part chameleon (PLA, printed): 59.344 x 22.63 x 116.967 mm (x -32.264..27.08, y -22.63..0, z -55.967..61), 19,415.7 mm³, 41 faces, 3 SEPARATE SOLIDS (not joined), stays on `shelf` as modelled, settling 1.03 mm
+  head   polygon 11 points (7 smooth) h15 at … along -y     +11,835.3 mm³  [x -13..27.08, y -15..0, z 25..61]
+  brow   fillet 4 on 4 edges                                   −385.3 mm³
+  body   loft circle d14 to circle d21 to circle d23 to circle d16 to circle d9.6 to circle d8.8 to circle d7.2 to circle d5.6 to circle d3.8 (smooth) along spline path through 22 points (222.75 mm long)  FAILED (see problems)
+  curl   sphere d5.4 at …                                       +82.4 mm³  [x -10.41..-5.01, y -4.14..1.26, z -55.97..-50.57]
+  arm    loft circle d13 to circle d10 to circle d9 to circle d9 to circle d7 (smooth) along spline path through 6 points (52.3 mm long) at …      +3,752.8 mm³  [x -32.26..18.08, y -11.49..1.86, z 7.78..28.7]
+  heel   ellipsoid 16x9x8 at …                                 +435.7 mm³  [x -15..-1, y -7.2..1.8, z 8..15.88]
+  leg    loft circle d14 to circle d11 to circle d9 to circle d9 to circle d7 (smooth) along spline path through 6 points (51.33 mm long) at …      +4,044.7 mm³  [x -32.26..17.42, y -11.98..1.98, z -30.19..-7.76]
+  toe    ellipsoid 16x9x8 at …                                 +440.7 mm³  [x -15.01..-1, y -7.2..1.8, z -15.91..-8]
+  eye    cone d15/9 h4                                     FAILED (see problems)
+  ball   sphere d8.6 at …                                      +326.8 mm³  [x -0.3..8.3, y -22.9..-15, z 36.7..45.3]
+  pupil  cylinder d3 h6 at … along -y                            −8.2 mm³  [x 2.5..5.5, y -22.63..-21.6, z 39.5..42.5]
+  mouth  stroke 4 points w1.2 h0.8 on head.top (facing -y)          ±0 mm³
+  grip   box 60x60x18.3 at …                                   −200.9 mm³  [x -32.24..-3.39, y -5.86..0.5, z -9.15..9.15]
+  bed    box 200x20x260 at …                                   −908.4 mm³  [x -31.96..16.42, y 0..1.98, z -55.55..26.96]
+
+checks
+  FAIL  single_solid(chameleon)  (chameleon has 3 solids)  [C0101]
+note[N0112] outline: `chameleon` front fills 43% of its hull, 0.51 wide per tall, 3 notches (right 32% of the hull, 98% deep; bottom-left 17% of the hull, 34% … [more: --detail N0112]
+note[N0202] bill of materials: make chameleon (24.1 g PLA, 19.4 cm³); not made here shelf
+note[N0111] sharp outside edges running into the rounds on `chameleon`: 4 (4 along y [x 9, y -11..-7.9, z 25] [x -13, y -11..0, z 39] [x 18, y -11..0, z 25] [x 26, y -11..0, z 61])
+note[N0110] gaps between parts: `shelf` to `chameleon` 0.15 mm at the closest, near (-11.9, 0, 9.1)
+note[N0604] print: `chameleon` lies on its +y side (`print: +y`): 59.3 x 117 x 22.6 mm, 1622.8 mm² on the bed; needs support under 1 face (15.1 mm²): … [more: --detail N0604]
+note[N0602] material: `chameleon` PLA 24.1 g solid, about 24.1 g printed, 8.07 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged
+
+problems
+error[E0520] chameleon.body: the path bends tighter near (-10.7, -1.2, -53.8) (radius 3.296 mm) than the outlines reach from it (11.500 mm): the loft would run into itself
+  --> design.weave:29:3
+   |  body  = add loft(circle(d: 14), circle(d: 21), circle(d: 23), circle(d: 16), circle(d: 9.6), circle(d: 8.8), circle(d: 7.2), circle(d: 5.6), circle(d: 3.8),
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+error[E0520] chameleon.eye: cannot intersect brow.face with eye.bottom: a spline surface meets a plane off their common axis (no intersection curve found where they cross)
+  --> design.weave:38:3
+   |  eye   = add cone(15, 9, h: 4) on head.top at {x: 4, z: 41 + up}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user
+   = kernel: union, intersect (cannot-intersect): brow.face (spline), eye.bottom (plane); pairs 6
+   = may only come from `chameleon.body` failing: fix that first, then look at this again
+warning[W0755] chameleon: the sharp bottom edges of `chameleon` on the bed (`bed.side(-y)`) flare out about 0.2 mm in the first layer (elephant foot), and 5 edges have another part beside them closer than 0.3 mm: `heel` edge 0.15 mm from `shelf` at (-11.9, 0, 9.1), `grip` edge 0.15 mm from `shelf` at (-10, 0, 9.1), `arm` edge 0.15 mm from `shelf` at (-30.8, 0, 9.2), `toe` edge 0.15 mm from `shelf` at (-11.9, 0, -9.1), `leg` edge 0.15 mm from `shelf` at (-30.9, 0, -9.2); at the nearest the flare closes the gap, so the fit binds (`bed.side(-y)` faces +y)
+  --> design.weave:26:6
+   = fix: a 0.4 to 0.6 mm chamfer on these edges does not clear it (checked on a copy); widen the gap to 0.3 mm or more: move `shelf` about 0.15 mm further off, or where it sits in a hole, open the hole by about 0.4 mm across
+   = may only come from `chameleon.body` failing: fix that first, then look at this again
+warning[W0599] the design is a figure (`chameleon.brow`, `chameleon.eye`, `chameleon.pupil`, `chameleon.mouth`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:28:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {`)
+   = may only come from `chameleon.body` failing: fix that first, then look at this again
+warning[W0510] chameleon.mouth: `mouth` does not change the part (placed on `head.top`, which faces -y)
+  --> design.weave:41:3
+   = fix: the cutter misses the body: it cuts x -4.857..22.193, y -15.25..-14.2, z 75.67..80.673, and the part is at x -32.264..27.08, y -22.63..1.982, z -55.967..61. Check `on`/`at` and the depth
+   = may only come from `chameleon.body` failing: fix that first, then look at this again
+summarised: the full digest is 8153 characters, over the budget of 8000; shortened: long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 3 warnings; 1 of 1 check FAILED; first error[E0520] chameleon.body; fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 39 ms)
+chameleon: Chameleon that hangs on a shelf edge, printed lying on its side
+built in 996 ms, 2 parts, 2 errors, 3 warnings; 1 of 1 check FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  single_solid(chameleon)  (chameleon has 3 solids)  [C0101]
+error[E0520] chameleon.body: the path bends tighter near (-10.7, -1.2, -53.8) (radius 3.296 mm) than the outlines reach from it (11.500 mm): the loft would run into itself
+  --> design.weave:29:3
+   |  body  = add loft(circle(d: 14), circle(d: 21), circle(d: 23), circle(d: 16), circle(d: 9.6), circle(d: 8.8), circle(d: 7.2), circle(d: 5.6), circle(d: 3.8),
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+error[E0520] chameleon.eye: cannot intersect brow.face with eye.bottom: a spline surface meets a plane off their common axis (no intersection curve found where they cross)
+  --> design.weave:38:3
+   |  eye   = add cone(15, 9, h: 4) on head.top at {x: 4, z: 41 + up}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user
+   = kernel: union, intersect (cannot-intersect): brow.face (spline), eye.bottom (plane); pairs 6
+   = may only come from `chameleon.body` failing: fix that first, then look at this again
+warning[W0755] chameleon: the sharp bottom edges of `chameleon` on the bed (`bed.side(-y)`) flare out about 0.2 mm in the first layer (elephant foot), and 5 edges have another part beside them closer than 0.3 mm: `heel` edge 0.15 mm from `shelf` at (-11.9, 0, 9.1), `grip` edge 0.15 mm from `shelf` at (-10, 0, 9.1), `arm` edge 0.15 mm from `shelf` at (-30.8, 0, 9.2), `toe` edge 0.15 mm from `shelf` at (-11.9, 0, -9.1), `leg` edge 0.15 mm from `shelf` at (-30.9, 0, -9.2); at the nearest the flare closes the gap, so the fit binds (`bed.side(-y)` faces +y)
+warning[W0599] the design is a figure (`chameleon.brow`, `chameleon.eye`, `chameleon.pupil`, `chameleon.mouth`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+warning[W0510] chameleon.mouth: `mouth` does not change the part (placed on `head.top`, which faces -y)
+wrote f.png (1 view, drawn on the CPU in 47 ms)
+Form (advisory) chameleon: 19.4 cm³ solid, 12.4% of axis-aligned box, volume centroid 69% up, largest planar face 789 mm². Approx. silhouette fill front/right/top 28/36/58%. Outline (the silhouette's shape): front fills 43% of its hull, 0.51 wide per tall, 3 notches (right 33% of the hull, 99% deep; bottom 17% of the hull, 33% deep; top-left 7% of the hull, 20% deep), 0 holes; right fills 56% of its hull, 0.19 wide per tall, 3 notches (top 32% of the hull, 47% deep; bottom-right 9% of the hull, 26% deep; top-left 2% of the hull, 11% deep), 0 holes; top fills 81% of its hull, 2.64 wide per tall, 2 notches (left 13% of the hull, 55% deep; bottom-right 6% of the hull, 30% deep), 0 holes.
+wrote b.png (1 view, drawn on the CPU in 129 ms)

@@ -157,8 +157,8 @@ impl App {
         ctx.set_zoom_factor(scale());
         // (The keys for it change the setting: see `keep_scale`.)
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
-        // The research browser: fetch Chromium now if it is missing (it starts
-        // only when the agent or the Browser tab needs it).
+        // The research browser: see whether it is installed. It is fetched, and started,
+        // only when an agent or the Browser tab needs it.
         crate::browser_setup::start(ctx);
         crate::browser_engine::engine().set_context(ctx);
         let mut app = Self {

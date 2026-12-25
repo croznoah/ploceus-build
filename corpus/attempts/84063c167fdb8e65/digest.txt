@@ -1,0 +1,139 @@
+  pom                Acetal (POM)                        64 MPa    2.9 GPa  1.41  104 C
+  pa66               Nylon 66                            55 MPa    1.4 GPa  1.14   70 C
+  pa66gf30           Nylon 66 GF30                      120 MPa    6.6 GPa  1.36  240 C
+  plywood            Birch plywood                       35 MPa    8.8 GPa  0.68  100 C
+  MDF                MDF                                 20 MPa    2.2 GPa  0.74   66 C
+  pa12               Nylon PA12                          40 MPa    1.6 GPa  1.01   60 C
+  pa6                Nylon PA6                           50 MPa    2.0 GPa  1.14   60 C
+the catalogue has nothing for `tapped hole M16x1.5`. The nearest it has: Stepper motor, tapped face; Stepper motor, flange with holes; Hobby DC motor, no screw holes; Blind plug; Lead screw nut, flanged, six holes. `ploceus hardware` lists what it has
+overbed_table: Overbed table on castors: C frame that rolls under the bed, height 720 to 1050 mm with a pin lock
+built in 235 ms, 21 parts, 2 errors, 9 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0327 post.pin_thread, E0206 leg, W0521 crossbar1.bolts, W0577 glide, W0577 bush, W0520 post and 4 more (each with its fix under `problems` at the end)
+
+part tabletop (plywood, cut): 700 x 400 x 18 mm (x -80..620, y -200..200, z 1032..1050), 5,008,851 mm³, 38 faces
+  (4 features built; --detail tabletop lists them)
+
+part crossbar1 (s235, machined): 40 x 340 x 20 mm (x 40..80, y -170..170, z 1012..1032), 75,886.3 mm³, 14 faces, 5 holes or loops through
+  (3 more features built; --detail crossbar1 lists them)
+
+part crossbar2 (s235, machined): the same as `crossbar1`, at x 500..540, y -170..170, z 1012..1032
+
+part arm (s235, machined): 655 x 50 x 30 mm (x -60..595, y -25..25, z 982..1012), 290,820 mm³, 10 faces, 1 hole or loop through
+  (2 features built; --detail arm lists them)
+
+part inner (s235, machined): 40 x 40 x 537 mm (x -20..20, y -20..20, z 445..982), 228,640 mm³, 32 faces, 15 holes or loops through
+  (4 more features built; --detail inner lists them)
+
+part glide (POM, machined): 43.6 x 43.6 x 35 mm (x -21.8..21.8, y -21.8..21.8, z 440..475), 18,758.6 mm³, 23 faces
+  (4 features built; --detail glide lists them)
+
+part post (s235, machined): 63.5 x 50 x 514 mm (x -38.5..25, y -25..25, z 109..623), 291,574 mm³, 25 faces, 4 holes or loops through
+  pin_thread   hole(M16x1.5 tap, depth: 15)                      FAILED (see problems)
+  (6 more features built; --detail post lists them)
+
+part bush (POM, machined): 50 x 50 x 44 mm (x -25..25, y -25..25, z 583..627), 14,515.9 mm³, 31 faces, 1 hole or loop through
+  (5 features built; --detail bush lists them)
+
+part beam (s235, machined): 60 x 400 x 30 mm (x -30..30, y -200..200, z 79..109), 201,600 mm³, 10 faces, 1 hole or loop through
+  (2 features built; --detail beam lists them)
+
+part leg1 (s235, machined): 795 x 50 x 30 mm (x -140..655, y -250..-200, z 79..109), 352,980 mm³, 10 faces, 1 hole or loop through
+  (2 features built; --detail leg1 lists them)
+
+part pad1 (s235, machined): 74 x 100 x 6 mm (x 573..647, y -275..-175, z 73..79), 42,543.6 mm³, 14 faces, 4 holes or loops through
+  (2 more features built; --detail pad1 lists them)
+
+part castor1 (reference): 66 x 99 x 73 mm (x 577..643, y -270..-171, z 0..73), 127,478 mm³, 32 faces, 5 holes or loops through
+  (7 features built; --detail castor1 lists them)
+
+part pad2 (s235, machined): the same as `pad1`, at x -132..-58, y -275..-175, z 73..79
+
+part castor2 (reference): the same as `castor1`, at x -128..-62, y -270..-171, z 0..73
+
+part leg2 (s235, machined): the same as `leg1`, at x -140..655, y 200..250, z 79..109
+
+part pad3 (s235, machined): the same as `pad1`, at x 573..647, y 175..275, z 73..79
+
+part castor3 (reference): the same as `castor1`, at x 577..643, y 171..270, z 0..73
+
+part pad4 (s235, machined): the same as `pad1`, at x -132..-58, y 175..275, z 73..79
+
+part castor4 (reference): the same as `castor1`, at x -128..-62, y 171..270, z 0..73
+
+part plunger (reference): 46 x 32 x 32 mm (x -61..-15, y -16..16, z 544..576), 19,625.3 mm³, 9 faces
+  (4 more features built; --detail plunger lists them)
+
+part knob (reference): 58 x 48.168 x 49.072 mm (x -78..-20, y -23.168..25, z 460.464..509.536), 31,718.5 mm³, 24 faces, 2 SEPARATE SOLIDS (not joined)
+  (5 features built; --detail knob lists them)
+note[N0300] motion: `inner` slide along +z, -330..0 mm: see W0570
+note[N0300] motion: `plunger` slide along -x, 0..9 mm: see W0570
+note[N0102] stands on `castor1` (z 73) on: `pad1.plate` within x 573..647, y -275..-175; `pad1.bolts` (4 copies) within x 583..637, y -267..-183; `pad2.plate` … [more: --detail N0102]
+note[N0201] hardware: 2x M6x30 socket at `crossbar1.bolts`: 30 mm long, driven toward +z, from under the head; held by an insert, 10 mm of it past the mouth of the insert in `tabletop.inserts` (the same for `crossbar2`)
+note[N0201] hardware: 4x M6x12-040 wood insert at `tabletop.inserts`: the screws through `crossbar2.bolts` thread into them
+note[N0201] hardware: 4x M8x25 hex bolt at `pad1.bolts`: 25 mm long, driven toward -z, from under the head; held by a lock nut against `castor1`, 9 mm from the face it goes in at, 8 mm of the bolt past it
+note[N0201] hardware: 4x M8x25 hex bolt at `pad2.bolts`: 25 mm long, driven toward -z, from under the head; held by a lock nut against `castor2`, 9 mm from the face it goes in at, 8 mm of the bolt past it
+note[N0201] hardware: 4x M8x25 hex bolt at `pad3.bolts`: 25 mm long, driven toward -z, from under the head; held by a lock nut against `castor3`, 9 mm from the face it goes in at, 8 mm of the bolt past it
+note[N0201] hardware: 4x M8x25 hex bolt at `pad4.bolts`: 25 mm long, driven toward -z, from under the head; held by a lock nut against `castor4`, 9 mm from the face it goes in at, 8 mm of the bolt past it
+note[N0202] bill of materials: make tabletop (3406 g Birch plywood, 5008.9 cm³), crossbar1 (595.7 g Steel S235, 75.9 cm³), crossbar2 (595.7 g Steel S235, 75.9 … [more: --detail N0202]
+note[N0110] gaps between parts: `tabletop` touches `crossbar1` over x 40..80, y -170..170, z 1032; `tabletop` touches `crossbar2` over x 500..540, y -170..170, … [more: --detail N0110]
+note[N0760] making: `tabletop`, cut from sheet, of Birch plywood: 700 mm sheet, no flat pattern: its outline does not close; then drilled: `inserts`, holes and … [more: --detail N0760]
+note[N0760] making: `crossbar1`, machined, of Steel S235: held 3 ways up, cut from -y, +y, +z; no sharp inside corners, 4 holes a drill makes, walls 0.8 mm or … [more: --detail N0760]
+note[N0760] making: `arm`, machined, of Steel S235: held 2 ways up, cut from -x, +x; no sharp inside corners, walls 0.8 mm or more; to look at: no straight … [more: --detail N0760]
+note[N0760] making: `inner`, machined, of Steel S235: held 4 ways up, cut from +z, -z, -x, +y; no sharp inside corners, 14 holes a drill makes, walls 0.8 mm or … [more: --detail N0760]
+note[N0760] making: `glide`, machined, of Acetal (POM): held 2 ways up, cut from +z, -z; no sharp inside corners, walls 1.5 mm or more; to look at: no straight … [more: --detail N0760]
+note[N0760] making: `bush`, machined, of Acetal (POM): held 4 ways up, cut from -z, +z, +x, -x; a cutter reaches every face, no sharp inside corners, walls 1.5 … [more: --detail N0760]
+note[N0760] making: `beam`, machined, of Steel S235: held 2 ways up, cut from -y, +y; no sharp inside corners, walls 0.8 mm or more; to look at: no straight … [more: --detail N0760]
+note[N0760] making: `leg1`, machined, of Steel S235: held 2 ways up, cut from +x, -x; no sharp inside corners, walls 0.8 mm or more; to look at: no straight … [more: --detail N0760]
+note[N0760] making: `pad1`, machined, of Steel S235: held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, 4 holes a drill … [more: --detail N0760]
+
+welds
+  inner to arm: fillet 3 mm (throat 2.1 mm), 153 mm long; Steel S235
+  crossbar1 to arm: fillet 2 mm (throat 1.4 mm), 180 mm long; Steel S235
+  crossbar2 to arm: fillet 2 mm (throat 1.4 mm), 180 mm long; Steel S235
+  post to beam: fillet 3 mm (throat 2.1 mm), 191 mm long; Steel S235
+  beam to leg1: butt, right through, 3 mm thick; Steel S235
+  beam to leg2: butt, right through, 3 mm thick; Steel S235
+
+problems
+error[E0327] post.pin_thread: unknown hole spec `M16x1.5 tap`
+  --> design.weave:77:25
+   |  pin_thread = cut hole(M16x1.5 tap, depth: 15) on pin_boss.top
+   |                        ^^^^^^^^^^^
+   = fix: a screw's hole is `M3 clearance`, `M3 tap`, `M3 countersunk` or `M3 counterbore`; a bought part's is its name, `608 bearing` or `M3 insert`; or give `d: 3.4`
+error[E0206] unknown name `leg`
+  --> design.weave:127:32
+   |  for i in 1..4 { weld pad[i] to leg[if i <= 2 then 1 else 2] fillet 3 mm }
+   |                                 ^^^
+   = fix: did you mean `leg1` (tried: it clears this; then E0304 refuses only a feature made several times can be indexed, like `posts[2]`; got a part, so fix that next)?
+warning[W0521] crossbar1.bolts: the M6 screws through `crossbar1.bolts` cross a 30 mm gap before they reach `tabletop`: nothing holds them there
+  --> design.weave:46:8
+   = fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it
+warning[W0577] `glide` and `inner` are locked together: neither comes off the other in a straight line along x, y or z, the only moves tried (they interlock around x -20..20, y -20..20, z 445..475). They cannot be put together as modelled. Moved toward +x it stops after 10.18 mm: `glide.body`, `glide.nest` against `inner.tube_` within [x -11.62..-6.5, y 17..20, z 445..475]; `glide.body`, `glide.nest` against `inner.tube_` within [x -11.62..-6.5, y -20..-17, z 445..475]; `glide.pips`, `glide.nest` against `inner.tube_` within [x 6.27..14.18, y -20..-17.5, z 456.02..463.98] and 1 more.
+  --> design.weave:65:6
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid. If it goes in with a turn or a tilt (a bayonet, a cam lock), `accept W0577` with how. If it bends its way in (a zip tie, a strap, a cable), say so: `part … reference soft`. If the printed part snaps on, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0577` with that as the reason
+warning[W0577] `bush` and `post` are locked together: neither comes off the other in a straight line along x, y or z, the only moves tried (they interlock around x -25..25, y -25..25, z 583..623). They cannot be put together as modelled. Moved toward +x it stops after 10.06 mm: `bush.sleeve` against `post.tube_`, `post.bore` within [x 20.87..24.99, y -21.8..-20.25, z 583..623]; `bush.sleeve` against `post.tube_`, `post.bore` within [x 20.87..24.99, y 20.25..21.8, z 583..623]; `bush.pips` against `post.tube_` within [x 6.15..14.06, y 22..24.2, z 594.02..601.98] and 1 more.
+  --> design.weave:82:6
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid. If it goes in with a turn or a tilt (a bayonet, a cam lock), `accept W0577` with how. If it bends its way in (a zip tie, a strap, a cable), say so: `part … reference soft`. If the printed part snaps on, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0577` with that as the reason
+   = may only come from `post.pin_thread` failing: fix that first, then look at this again
+warning[W0520] parts `post` and `plunger` overlap: 2490.388 mm³ of both, within x -36.5..-22, y -7.9..7.9, z 552.1..567.9
+  --> design.weave:111:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `post.pin_thread` failing: fix that first, then look at this again
+warning[W0645] weld crossbar1 to arm: a 2 mm bead is too small for parts 3 mm thick: they take its heat away before it melts in
+  --> design.weave:123:1
+   = fix: `fillet 3 mm` or more
+warning[W0645] weld crossbar2 to arm: a 2 mm bead is too small for parts 3 mm thick: they take its heat away before it melts in
+  --> design.weave:124:1
+   = fix: `fillet 3 mm` or more
+warning[W0570] inner: `inner` runs into `plunger` from -329.74 mm (free up to there) to -0.38 mm, free again after (235.62 mm³ at most): `inner.locks`, `inner.tube_` against `plunger.pin` within [x -20..-17, y -5..5, z 555..565]; free on both sides, but too big to be a snap: 3 mm the way it moves, where a catch is 2 mm at most
+  --> design.weave:130:3
+   = fix: if `plunger` is moved out of the way first, write the order it is done in, with as many steps as it takes (one may lift a part a little and a later one lower it): `check sequence("plunger=9", "inner=-330")` (tried: it builds) looks all along every step, and stands in for this warning. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name. If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<pa
+warning[W0570] plunger: `plunger` runs into `post` over its whole 0..9 mm (2490.39 mm³ at most): `plunger.body`, `plunger.pin` against `post.pin_boss`, `post.tube_` within [x -36.5..-22, y -7.9..7.9, z 552.1..567.9]; not a snap: they are in contact over the whole range, never free on either side of a catch
+  --> design.weave:136:3
+   = fix: if `post` is fixed to `plunger` (screwed to it, sitting or lying in it) and moves with it, say so in the assembly: `post with plunger`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name. If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason
+   = may only come from `post.pin_thread` failing: fix that first, then look at this again
+warning[W0584] pad1.bolts: no room for the lock nut on the M8x25 hex bolt at `pad1.bolts`: it goes at (587.5, -187.5, 70), 15 mm across, and `castor1` is in its way there
+summarised: the full digest is 22126 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 9 warnings; first error[E0327] post.pin_thread; fix: a screw's hole is `M3 clearance`, `M3 tap`, `M3 countersunk` or `M3 counterbore`; a bought part's is its name, `608 bearing` or `M3 insert`; or give `d: 3.4`; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 56 ms)

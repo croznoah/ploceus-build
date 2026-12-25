@@ -1,0 +1,19 @@
+problems: E0101 ) (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected `)` to close the parenthesis, found `z`
+  --> design.weave:132:43
+   |  fixed cheek[i].fold.side(-y) within x s*p.x - 5..s*p.x + 5, z p.z - 5..p.z + 5
+   |                                          ^
+   = fix: write `)` before this
+end: 1 error, 0 warnings; first error[E0101] ); fix: write `)` before this; all of them, with fixes, under `problems` above
+the catalogue has nothing for `coach screw`. The nearest it has: Socket head cap screw; Button head screw; Flanged button head screw; Countersunk socket screw. `ploceus hardware` lists what it has
+the catalogue has nothing for `lag screw`. The nearest it has: Socket head cap screw; Button head screw; Flanged button head screw; Countersunk socket screw. `ploceus hardware` lists what it has
+Tapping screw, pan head 2.2
+  size:      diameter 2.2, thread p 0.8, head d 4.2, head h 1.8, length 13 mm
+  source:    DIN 7981:1990-08 as reproduced at https://www.fasten.it/en/norms/norm/ (DIN 7981)
+  buy it:    hardware 2.2x13 tapping screw x1 at part.hole
+Tapping screw, pan head 2.2
+  size:      diameter 2.2, thread p 0.8, head d 4.2, head h 1.8, length 13 mm
+  source:    DIN 7981:1990-08 as reproduced at https://www.fasten.it/en/norms/norm/ (DIN 7981)
+  buy it:    hardware 2.2x13 tapping screw x1 at part.hole

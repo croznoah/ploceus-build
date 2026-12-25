@@ -1063,7 +1063,7 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
 
 /// Every stage tab this design can show (View turns some off).
 fn stage_tabs() -> Vec<StageTab> {
-    [("model", "Model", icons::BOX), ("assembly", "Assembly", icons::LAYERS), ("browser", "Browser", icons::GLOBE), ("history", "History", icons::HISTORY), ("code", "Code", icons::FILE_CODE)]
+    [("model", "Model", icons::BOX), ("assembly", "Assembly", icons::LAYERS), ("browser", "Browser", icons::COMPASS), ("history", "History", icons::HISTORY), ("code", "Code", icons::FILE_CODE)]
         .map(|(id, label, icon)| StageTab { id, label, icon })
         .into()
 }

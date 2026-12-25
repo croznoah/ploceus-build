@@ -1,0 +1,44 @@
+== 5
+end: 1 error, 1 warning; 9 checks pass; first error[E0904] grip.soft; fix: round the whole outline in one fillet rather than part of it; for a loft through three or more outlines use `ruled: true`; or
+  pass  min_wall(collar) >= 1.6  (min_wall(collar) is 2.35 mm, between `bore.side` and `head.opening[1]` near (15.3, -0.1, 18.7))  [C0201]
+  pass  min_wall(ring) >= 1.6  (min_wall(ring) is 2.648 mm, between `l0.floor` and `t0.side` near (0, -17.8, -4.3))  [C0201]
+error[E0904] grip.soft: a fillet along the edge between bar.side and flat.floor is not built yet: near (-56.00, 8.70, 468.00) the ball would touch the face next to one of these before the edge reaches it (the line between those faces leans away from the edge)
+note[N0201] hardware: 1x M5x40 socket head screw at `collar.bolt[1]`: 40 mm long, driven toward -x, from under the head; held by the captive nuts in `collar.nut`
+note[N0201] hardware: 2x M5 lock nut at `collar.nut`: pocket opens +x
+note[N0201] hardware: M5x40 socket head screw screws into captive nuts in `collar.nut`: the nut's middle is 35.4 mm below the hole's face and the screw passes 2.3 mm beyond it
+warning[W0751] grip: `grip` lying on its +z side needs support under 334.1 mm²: `bar.side` overhangs at 54 deg from upright (50 prints), 334.1 mm² at [x -56..56, y -13.4..13.4, z 466..468]
+== 3
+end: 1 error, 1 warning; 9 checks pass; first error[E0904] grip.soft; fix: round the whole outline in one fillet rather than part of it; for a loft through three or more outlines use `ruled: true`; or
+  pass  min_wall(collar) >= 1.6  (min_wall(collar) is 2.35 mm, between `bore.side` and `head.opening[1]` near (15.3, -0.1, 18.7))  [C0201]
+  pass  min_wall(ring) >= 1.6  (min_wall(ring) is 2.648 mm, between `l0.floor` and `t0.side` near (0, -17.8, -4.3))  [C0201]
+error[E0904] grip.soft: a fillet along the edge between bar.side and flat.floor is not built yet: near (-56.00, 8.70, 468.00) the ball would touch the face next to one of these before the edge reaches it (the line between those faces leans away from the edge)
+note[N0201] hardware: 1x M5x40 socket head screw at `collar.bolt[1]`: 40 mm long, driven toward -x, from under the head; held by the captive nuts in `collar.nut`
+note[N0201] hardware: 2x M5 lock nut at `collar.nut`: pocket opens +x
+note[N0201] hardware: M5x40 socket head screw screws into captive nuts in `collar.nut`: the nut's middle is 35.4 mm below the hole's face and the screw passes 2.3 mm beyond it
+warning[W0751] grip: `grip` lying on its +z side needs support under 334.1 mm²: `bar.side` overhangs at 54 deg from upright (50 prints), 334.1 mm² at [x -56..56, y -13.4..13.4, z 466..468]
+== 2
+end: 1 error, 1 warning; 9 checks pass; first error[E0904] grip.soft; fix: round the whole outline in one fillet rather than part of it; for a loft through three or more outlines use `ruled: true`; or
+  pass  min_wall(collar) >= 1.6  (min_wall(collar) is 2.35 mm, between `bore.side` and `head.opening[1]` near (15.3, -0.1, 18.7))  [C0201]
+  pass  min_wall(ring) >= 1.6  (min_wall(ring) is 2.648 mm, between `l0.floor` and `t0.side` near (0, -17.8, -4.3))  [C0201]
+error[E0904] grip.soft: a fillet along the edge between bar.side and flat.floor is not built yet: near (-56.00, 8.70, 468.00) the ball would touch the face next to one of these before the edge reaches it (the line between those faces leans away from the edge)
+note[N0201] hardware: 1x M5x40 socket head screw at `collar.bolt[1]`: 40 mm long, driven toward -x, from under the head; held by the captive nuts in `collar.nut`
+note[N0201] hardware: 2x M5 lock nut at `collar.nut`: pocket opens +x
+note[N0201] hardware: M5x40 socket head screw screws into captive nuts in `collar.nut`: the nut's middle is 35.4 mm below the hole's face and the screw passes 2.3 mm beyond it
+warning[W0751] grip: `grip` lying on its +z side needs support under 334.1 mm²: `bar.side` overhangs at 54 deg from upright (50 prints), 334.1 mm² at [x -56..56, y -13.4..13.4, z 466..468]
+  pass  fits_bed(grip, bed: size(220, 220, 250))  [C0102]
+  pass  gap(spigot, upper) >= 0.05  (gap(spigot, upper) is 0.08 mm at the closest, near (8.3, -9.3, 40.3), between `spigot.body` and `upper.tube`)  [C0202]
+  pass  min_wall(collar) >= 1.6  (min_wall(collar) is 2.35 mm, between `bore.side` and `head.opening[1]` near (15.3, -0.1, 18.7))  [C0201]
+  pass  min_wall(ring) >= 1.6  (min_wall(ring) is 2.648 mm, between `l0.floor` and `t0.side` near (0, -17.8, -4.3))  [C0201]
+  pass  safety_factor(grip) >= 3  (safety_factor(grip) is 5.12 (against yield 25.7 MPa along the part, by beam bending: the section through (0, 0, 431.2) (31.8 x 33.1 mm, 828 mm²) carries all the load
+  pass  safety_factor(spigot) >= 2  (safety_factor(spigot) is 2.22 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 113 MPa at (10.3, -6.9, 21), where `body.outside` meets `h45.s
+  pass  safety_factor(upper) >= 1.5  (safety_factor(upper) is 1.76 (against Aluminium 6063-T5 yield 145 MPa in the peak's direction; peak 82.5 MPa at (-0.9, 12.5, 71.7), on `tube.bore`, at a face that
+  pass  single_solid(collar)  [C0101]
+  pass  single_solid(grip)  [C0101]
+note[N0201] hardware: 1x M5x40 socket head screw at `collar.bolt[1]`: 40 mm long, driven toward -x, from under the head; held by the captive nuts in `collar.nut`
+note[N0201] hardware: 2x M5 lock nut at `collar.nut`: pocket opens +x
+note[N0201] hardware: M5x40 socket head screw screws into captive nuts in `collar.nut`: the nut's middle is 35.4 mm below the hole's face and the screw passes 2.3 mm beyond it
+note[N0202] bill of materials: make grip (144 g ASA, 134.5 cm³), upper (141.1 g Aluminium 6063-T5, 52.3 cm³), collar (37.9 g ASA, 35.4 cm³), spigot (82.4 g … [more: --detail N0202]
+note[N0202] bill of materials: make grip (144 g ASA, 134.5 cm³), upper (141.1 g Aluminium 6063-T5, 52.3 cm³), collar (37.9 g ASA, 35.4 cm³), spigot (82.4 g Aluminium 6082-T6, 30.4 cm³), lower (151.6 g Aluminium 6063-T5, 56.2 cm³), ring (8.8 g ASA, 8.2 cm³); buy M5x40 socket head screw (joint bolt, A4 stainless), M5 nut (captive in `collar.nut`), 2x M5 lock nut (A4 stainless, one glued into each pocket); not made here grip_pin, spigot_pin
+wrote s45.png (1 view, drawn on the CPU in 1133 ms)
+wrote s60.png (1 view, drawn on the CPU in 1055 ms)
+wrote c.png (1 view, drawn on the CPU in 151 ms)

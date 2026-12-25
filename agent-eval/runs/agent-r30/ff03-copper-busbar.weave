@@ -1,0 +1,44 @@
+design busbar "Copper busbar joining four M8 battery terminals, 150 A"
+
+param pitch = 65 mm in 40..120       // terminal centre to centre
+param count = 4 in 2..8
+param bar_w = 20 mm in 18..40
+param bar_t = 3 mm in 2..6
+param bar_end = 12.5 mm in 12..25    // last hole centre to bar end
+param hole_d = 9 mm in 8.4..10       // M8 clearance
+param corner_r = 3 mm in 1..8
+param amps = 150 in 10..300          // continuous
+
+let span = (count - 1)*pitch
+let bar_l = span + 2*bar_end
+let area = (bar_w/1 mm)*(bar_t/1 mm)        // mm2, as a plain number
+// Worst case: all the current runs end to end. Copper at about 70 degC: 0.0206 ohm mm2/m.
+// 10 % is added for the current squeezing round the holes.
+let bar_ohm = 1.1*0.0206*(span/1000 mm)/area
+let joint_ohm = 0.00002                     // assumed, each of the two end joints
+let watts = amps*amps*(bar_ohm + 2*joint_ohm)
+
+mounted on wall    // held by its terminals, not standing on a table
+
+part bar material c110 made: cut {
+  plate = rounded_box(bar_l, bar_w, h: bar_t, r: corner_r)
+  holes = cut hole(d: hole_d) on plate.top at row(count, pitch) through
+}
+
+// Assumed terminals: 20 mm pads tapped M8. They are not part of the bar.
+for i in 1..count {
+  part terminal[i] reference {
+    pad = cylinder(d: 20, h: 15) at {x: (i - (count + 1)/2)*pitch, y: 0, z: -15}
+    thread = cut hole(M8 tap, depth: 13) on pad.top
+  }
+}
+
+hardware M8x16 hex head screw x{count} at bar.holes washer: head "terminal bolts"
+
+heat watts W in bar
+ambient 40 degC
+
+check single_solid(bar)
+check width(bar.plate) == bar_l
+check amps/area <= 2.5                      // A/mm2, full section
+check temperature(bar) <= 75 degC

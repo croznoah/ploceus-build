@@ -52,7 +52,7 @@ pub fn server() -> Option<&'static Server> {
 /// `ploceus-build --tools-server`: the server with no window. Prints its URL and token as one
 /// JSON line, then serves until stdin closes (the caller's end of the pipe).
 pub fn serve_headless() -> i32 {
-    crate::browser_setup::start_headless();
+    crate::browser_setup::start_unasked();
     let Some(s) = server() else { return 1 };
     println!("{}", json!({"url": s.url, "token": s.token}));
     let _ = std::io::stdout().flush();
@@ -339,8 +339,17 @@ fn browser() -> std::sync::MutexGuard<'static, AgentBrowser> {
     B.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// How long one call waits for the browser to install when there is no window to ask in, under the time an agent gives a call.
+const INSTALL_WAIT: std::time::Duration = std::time::Duration::from_secs(40);
+
 fn call(ctx: &Ctx, name: &str, a: &Value) -> Reply {
     let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
+    // Reading or clicking needs a page, so one of these comes first.
+    if matches!(name, "web_search" | "browser_open" | "download")
+        && let Err((why, failed)) = crate::browser_setup::ensure(&ctx.chat, &s(if name == "web_search" { "query" } else { "url" }), INSTALL_WAIT)
+    {
+        return Reply { error: failed, ..Reply::error(why) };
+    }
     match name {
         "web_search" => Reply::page(browser().search(&s("query"))),
         "browser_open" => {
@@ -566,6 +575,17 @@ mod tests {
         let (_, r) = post(&s.url, &s.token, &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
         let names: Vec<&str> = r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["web_search", "browser_open", "browser_read", "browser_action", "download", "view_image", "compare", "rectify", "commit"]);
+    }
+
+    #[test]
+    fn a_build_without_the_browser_says_so_and_downloads_nothing() {
+        let s = server().unwrap();
+        // No `ploceus-browser` beside the test's executable.
+        let (_, r) = post(&s.url, &s.token, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "browser_open", "arguments": {"url": "example.com"}}}));
+        assert_eq!(r["result"]["isError"], true);
+        assert!(r["result"]["content"][0]["text"].as_str().unwrap().starts_with(crate::browser_setup::NOT_INCLUDED), "{r}");
+        assert_eq!(crate::browser_setup::status(), crate::browser_setup::Status::Missing);
+        assert_eq!(crate::browser_setup::card(""), None);
     }
 
     #[test]

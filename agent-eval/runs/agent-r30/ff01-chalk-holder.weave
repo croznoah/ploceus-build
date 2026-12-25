@@ -1,0 +1,60 @@
+design chalk_holder "Chalk holder with a screw-down collet for 10 mm chalk"
+
+param chalk_d = 10 in 9.5..12        // chalk diameter
+param chalk_l = 80 in 60..100        // length of a new stick
+param play = 0.8 in 0.5..1.2         // bore over chalk with the nut loose
+param pitch = 2                      // one turn of the nut
+param travel = 4                     // nut travel before it meets the barrel
+
+let bore = chalk_d + play
+let finger_od = bore + 3.8
+let thread_d = bore + 6.2
+let tip_od = finger_od - 1.8         // cone: 1.8 mm on the diameter over 4.5 mm
+let grip_af = bore + 9.2
+let nut_od = bore + 11
+let z_tip = chalk_l - 2              // collet end
+let z_thread = z_tip - 20            // top of the thread
+let z_nut = z_thread - 10            // back of the nut, loose
+let z_shoulder = z_nut - travel
+let z_nose = z_tip + 3
+let floor_z = 6
+let gap_r = 0.1                      // nut cone to fingers, loose
+let k = 0.2                          // cone slope: radius per mm
+
+part chalk reference color "#f4f4ee" {
+  stick = cylinder(d: chalk_d, h: chalk_l) at {x: 0, y: 0, z: z_nose + 10 - chalk_l}
+}
+
+part barrel material PETG color "#2f5d50" {
+  grip = polygon(for i in 1..6: [grip_af/2/cos(30)*cos(60*i), grip_af/2/cos(30)*sin(60*i), r: 4], h: z_shoulder)
+  soft = fillet [grip.top.edges, grip.bottom.edges] 1.5
+  neck = add cylinder(d: thread_d - 2.6, h: travel + 0.5) on grip.top
+  screw = add thread(d: thread_d, pitch: pitch, l: 10, real: true) at {x: 0, y: 0, z: z_nut}
+  fingers = add revolve(polygon([0, 0], [finger_od/2, 0], [finger_od/2, 15.5], [tip_od/2, 20], [0, 20])) at {x: 0, y: 0, z: z_thread}
+  bore_c = cut cylinder(d: bore, h: 200) at {x: 0, y: 0, z: floor_z}
+  push = cut cylinder(d: 8.4, h: 20) at {x: 0, y: 0, z: -1}
+  slit_a = cut box(1.6, 40, h: 40) at {x: 0, y: 0, z: z_thread + 1.5}
+  slit_b = cut box(40, 1.6, h: 40) at {x: 0, y: 0, z: z_thread + 1.5}
+  root_a = cut cylinder(d: 2.6, h: 40) at {x: 0, y: -20, z: z_thread + 2.3} along +y   // round slit ends: no crack starts there
+  root_b = cut cylinder(d: 2.6, h: 40) at {x: -20, y: 0, z: z_thread + 2.3} along +x
+}
+
+part nut material PETG color "#e0a030" {
+  shell = revolve(polygon([0, z_nut], [nut_od/2 - 0.8, z_nut], [nut_od/2, z_nut + 0.8], [nut_od/2, z_nut + 16], spline([nut_od/2 - 1, z_nut + 24]), [tip_od/2 + 1.6, z_nose - 0.8], [tip_od/2 + 0.8, z_nose], [0, z_nose]))
+  inside = cut revolve(polygon([0, z_nut + 14], [finger_od/2 + 0.5, z_nut + 14], [finger_od/2 + 0.5, z_tip - 6.5], [finger_od/2 + gap_r, z_tip - 4.5], [finger_od/2 + gap_r - k*8, z_nose + 0.5], [0, z_nose + 0.5])) at {x: 0, y: 0, z: 0}
+  screw = cut thread(d: thread_d + 0.5, pitch: pitch, depth: 15, real: true, mates: barrel.screw) on shell.bottom
+  flutes = cut cylinder(d: 8, h: 60) at [for i in 1..8: {x: (nut_od/2 + 3.2)*cos(45*i), y: (nut_od/2 + 3.2)*sin(45*i), z: z_nut + 14 - 60}]
+}
+
+assembly {
+  nut screw -z at {x: 0, y: 0, z: 0} lead pitch range [0, 360*(travel - 0.2)/pitch] "turn to grip"
+}
+
+check single_solid(barrel)
+check single_solid(nut)
+check min_wall(nut) >= 1.2
+check min_wall(barrel) >= 0.9
+check printable(barrel)
+check printable(nut)
+check fits_bed(barrel, nut, bed: size(220, 220, 250))
+accept W0570 nut "the cone is meant to bend the four collet fingers in onto the chalk"

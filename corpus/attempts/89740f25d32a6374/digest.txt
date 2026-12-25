@@ -1,0 +1,96 @@
+
+Screws and bolts
+  Chipboard screw, countersunk       3 … 6 (6 sizes)                      e.g. 3x30 wood screw
+  Wood screw, DIN 7997               2 … 8 (11 sizes)                     e.g. 2x30 din 7997 wood screw
+  Tapping screw, pan head            2.2 … 6.3 (8 sizes)                  e.g. 2.2x13 tapping screw
+  Screw for plastic, pan head        2 … 10 (12 sizes)                    e.g. 2x12 plastic screw
+
+Threaded inserts
+  Wood insert                        M2.5x8-040 … 3/8-16x20-EZ903816F (63 sizes) e.g. M2.5x8-040 wood insert
+  Every part has one: its own, or the printer's (`printer { material: PETG }`), else E0622. Only
+  PETG               PETG                                45 MPa    2.0 GPa  1.27   64 C
+  ASA                ASA                                 40 MPa    2.0 GPa  1.07   85 C
+  petgcf             PETG-CF                             48 MPa    5.0 GPa  1.30   68 C
+ploceus: fine FEA of `house` in case main took 3.2 s (66,307 tetrahedra)
+bee_hotel: Bee hotel for solitary bees, screwed or strapped to a fence, with replaceable tubes
+built in 3238 ms, 4 parts, 1 error, 3 warnings; 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0642, W0622 cardboard (each with its fix under `problems` at the end)
+
+part house (ASA, printed): 146.8 x 198 x 172.789 mm (x -73.4..73.4, y -198..0, z -24..148.789), 342,338 mm³, 71 faces, 18 holes or loops through
+  shell     polygon 5 points h163 at … along -y    +1,690,981 mm³  [x -55.4..55.4, y -163..0, z 0..116.87]
+  roof      polygon 6 points h198 at … along -y      +113,830 mm³  [x -73.4..73.4, y -198..0, z 55.28..120.79]
+  tab_top   polygon 4 points h5 at … along -y       +13,118.8 mm³  [x -32..32, y -5..0, z 93.94..148.79]
+  tab_low   polygon 4 points h5 at … along -y        +7,542.7 mm³  [x -32..32, y -5..0, z -24..0]
+  bay_l     box x51.8 y300 z61.6 at …                −504,159 mm³  [x -53..-1.2, y -163..-5, z 2.4..64]
+  bay_r     box x51.8 y300 z61.6 at …                −504,159 mm³  [x 1.2..53, y -163..-5, z 2.4..64]
+  attic     polygon 5 points h300 at … along -y      −472,898 mm³  [x -53..53, y -163..-5, z 66.4..116.87]
+  key_head  cylinder d11 h20 at … along -y             −475.2 mm³  [x -5.5..5.5, y -5..0, z 124.29..135.29]
+  key_slot  box x5.5 y20 z9 at …                       −102.8 mm³  [x -2.75..2.75, y -5..0, z 134.55..138.79]
+  key_end   cylinder d5.5 h20 at … along -y             −59.4 mm³  [x -2.75..2.75, y -5..0, z 138.79..141.54]
+  low_hole  cylinder d5.5 h20 at … along -y            −118.8 mm³  [x -2.75..2.75, y -5..0, z -14.75..-9.25]
+  ties_top  box x4 y20 z10 x2                            −400 mm³  [x -23..23, y -5..0, z 130.79..140.79]
+  ties_low  box x4 y20 z10 x2                            −400 mm³  [x -23..23, y -5..0, z -17..-7]
+  drains    cylinder d4 h6 x12                         −361.9 mm³  [x -42..42, y -159..-18, z 0..2.4]
+
+part tubes_8mm (reference, cardboard): 50.8 x 150 x 54.5 mm (x -52.7..-1.9, y -155..-5, z 2.6..57.1), 114,511 mm³, 108 faces, 27 SEPARATE SOLIDS (not joined), 27 holes or loops through
+  t  tube d10/8 along -y x27    +114,511 mm³  [x -52.7..-1.9, y -155..-5, z 2.6..57.1]
+
+part tubes_6mm (reference, cardboard): 49 x 150 x 58.4 mm (x 3.7..52.7, y -155..-5, z 2.6..61), 145,141 mm³, 176 faces, 44 SEPARATE SOLIDS (not joined), 44 holes or loops through
+  t  tube d8/6 along -y x44    +145,141 mm³  [x 3.7..52.7, y -155..-5, z 2.6..61]
+
+part tubes_4mm (reference, cardboard): 105.2 x 150 x 39 mm (x -52.6..52.6, y -155..-5, z 66.6..105.6), 169,646 mm³, 288 faces, 72 SEPARATE SOLIDS (not joined), 72 holes or loops through
+  t  tube d6/4 along -y x72    +169,646 mm³  [x -52.6..52.6, y -155..-5, z 66.6..105.6]
+
+checks
+  pass  safety_factor(house) >= 3  (safety_factor(house) is 32.4 (against ASA yield 28.8 MPa in the peak's direction; peak 0.889 MPa at (5.5, -2.5, 129.8), on `key_head.side`) in case main [FEA: 66,307 quadratic tets, 2650 ms; fine FEA: the quick one could not mesh it]; assumes solid, as the design … [more: --detail all]
+  pass  deflection(house) <= 2 mm  (deflection(house) is 0.081 mm at (-27, -163, 66.4) in case main [FEA: 66,307 quadratic tets, 2650 ms; fine FEA: the quick one could not mesh it]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0301]
+  pass  single_solid(house)  [C0101]
+  pass  min_wall(house) >= 2  (min_wall(house) is 2.4 mm, between `shell.side(2)` and `bay_r.side(+x)` near (54.2, -54.3, 46.9))  [C0201]
+  pass  fits_bed(house, bed: size(220, 220, 250))  [C0102]
+note[N0202] bill of materials: make house (366.3 g ASA, 342.3 cm³); not made here tubes_8mm, tubes_6mm, tubes_4mm
+note[N0110] gaps between parts: `house` touches `tubes_8mm` over x -52.7..-1.9, y -5, z 2.6..57.1; `house` touches `tubes_6mm` over x 3.7..52.7, y -5, z 2.6..61; `house` touches `tubes_4mm` over x -52.6..52.6, y -5, z 66.6..105.6
+note[N0604] print: `house` lies on its +y side (`print: +y`): 146.8 x 172.8 x 198 mm, 14770.2 mm² on the bed; needs no support; the load path from `house.low_hole` to `house.bay_l.side(-z) and house.bay_r.side(-z)` crosses the layers, where a printed part is about half as strong: lying on its -x side (`print: -x`) the layers run along it
+note[N0602] material: `house` ASA 366.3 g solid, about 366.3 g printed, 142.33 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `house` case main, FEA: 66,307 quadratic tets, 2650 ms: deflection 0.0813 mm at (-27, -163, 66.4) toward (-0.005, 0.251, 0.968); stress 0.889 MPa at (5.5, -2.5, 129.8); safety factor 32.4 against ASA yield 28.8 MPa in the peak's direction; pulls its layers apart at 0.216 MPa near (-1.5, -5, -1.2); note: stopped refining at 66307 tets (the next mesh, ~236585 tets, would pass the run's … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 2 supports; the loads add up to 15 N toward +z
+    force 15 N over house.bay_l.side(-z) and house.bay_r.side(-z) (16,368.8 mm², 2 faces) toward +z on `house`
+    fixed house.key_end on `house` (43.2 mm², 1 face, facing -z)
+    fixed house.low_hole on `house` (86.4 mm², 1 face, facing several ways)
+
+problems
+error[E0642] these faces look different ways, so which way does it push?
+  --> design.weave:56:14
+   |  load 60 N on house.roof.side(3), house.roof.side(4)       // snow, or a hand leaning on it
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: add `toward -z` (or another direction) after them, or write a line for each with its share
+warning[W0622] `cardboard` is not a material Ploceus knows
+  --> design.weave:50:35
+   |  part tubes_8mm reference material cardboard color "#c9a26b" { t = tube(od: 10, id: 8, h: tube_l) at big along -y }
+   |                                    ^^^^^^^^^
+   = fix: `ploceus docs materials` lists them; or give your own: `material cardboard { density: 2.7 g/cm3, E: 69 GPa, yield: 276 MPa }`
+warning[W0622] `cardboard` is not a material Ploceus knows
+  --> design.weave:51:35
+   |  part tubes_6mm reference material cardboard color "#d8b984" { t = tube(od: 8, id: 6, h: tube_l) at mid along -y }
+   |                                    ^^^^^^^^^
+   = fix: `ploceus docs materials` lists them; or give your own: `material cardboard { density: 2.7 g/cm3, E: 69 GPa, yield: 276 MPa }`
+warning[W0622] `cardboard` is not a material Ploceus knows
+  --> design.weave:52:35
+   |  part tubes_4mm reference material cardboard color "#b98d57" { t = tube(od: 6, id: 4, h: tube_l) at small along -y }
+   |                                    ^^^^^^^^^
+   = fix: `ploceus docs materials` lists them; or give your own: `material cardboard { density: 2.7 g/cm3, E: 69 GPa, yield: 276 MPa }`
+end: 1 error, 3 warnings; 5 checks pass; first error[E0642] these faces look different ways, so which way does it push?; fix: add `toward -z` (or another direction) after them, or write a line for each with its share; all of them, with fixes, under `problems` above
+bee_hotel: Bee hotel for solitary bees, screwed or strapped to a fence, with replaceable tubes
+built in 590 ms, 4 parts, 1 error, 3 warnings; 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0642] these faces look different ways, so which way does it push?
+  --> design.weave:56:14
+   |  load 60 N on house.roof.side(3), house.roof.side(4)       // snow, or a hand leaning on it
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: add `toward -z` (or another direction) after them, or write a line for each with its share
+warning[W0622] `cardboard` is not a material Ploceus knows
+warning[W0622] `cardboard` is not a material Ploceus knows
+warning[W0622] `cardboard` is not a material Ploceus knows
+wrote a.png (4 views, drawn on the CPU in 630 ms)

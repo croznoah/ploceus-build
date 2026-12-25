@@ -1,0 +1,17 @@
+problems: E0101 ) (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected `)` to close the parenthesis, found `z`
+  --> design.weave:132:44
+   |  fixed cheek[i].fold.side(-y) within x (s*p.x - 5)..(s*p.x + 5), z (p.z - 5)..(p.z + 5)
+   |                                           ^
+   = fix: write `)` before this
+end: 1 error, 0 warnings; first error[E0101] ); fix: write `)` before this; all of them, with fixes, under `problems` above
+Chipboard screw, countersunk 5x50
+  size:      diameter 5, core 3.15, neck 3.6, thread p 2.2, head d 9.6, head h 3.2, length 50 mm
+  source:    ETA-11/0190 of 23 July 2018 (Wuerth self-tapping screws), annex 9 drawings, carbon steel; https://www.dibt.de/pdf_storage/2018/ETA-11!0190(8.06.03-125!17)e.pdf
+  buy it:    hardware 5x50 wood screw x1 at part.hole
+  model it:  part it reference { head = std.wood_screw("5", l: 50) }
+  it fills:  x -4.8..4.8, y -4.8..4.8, z -50..0, standing on the origin as it comes (`along` says where its +z goes)
+  features:  head (z -0.32..0), taper (z -3.2..-0.32), cross (z -1.6..0), cross2 (z -1.6..0), shank (z -20.38..-3.2), thread (z -45..-17.5), point (z -50..-45)
+  sizes:     3, 3.5, 4, 4.5, 5, 6

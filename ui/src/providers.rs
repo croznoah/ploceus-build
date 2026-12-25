@@ -130,7 +130,7 @@ impl Providers {
                 p("claude", "Claude", "Claude Code", (crate::brands::CLAUDE_COLOR, true), &[("sonnet", "Sonnet"), ("opus", "Opus")]),
                 p("codex", "Codex", "Codex", (crate::brands::OPENAI, false), &[("", "Codex default")]),
                 p("antigravity", "Antigravity", "Antigravity CLI", (crate::brands::GOOGLE_COLOR, true), &[("", "Antigravity default")]),
-                p(ENDPOINT, "Custom endpoint", "", (icons::GLOBE, false), &[]),
+                p(ENDPOINT, "Custom endpoint", "", (icons::SERVER, false), &[]),
             ],
             session: None,
             queue: vec![],

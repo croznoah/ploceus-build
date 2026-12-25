@@ -435,10 +435,6 @@ pub fn caps(ui: &Ui, text: &str, t: &Theme) -> Arc<Galley> {
     galley_ls(ui, &text.to_uppercase(), sans(11.5, 600), t.muted, 0.4 / 11.5)
 }
 
-pub fn galley_wrap(ui: &Ui, text: impl Into<String>, font: FontId, color: Color32, width: f32) -> Arc<Galley> {
-    ui.painter().layout(text.into(), font, color, width)
-}
-
 /// Wrapped text with a row height (CSS line-height in px).
 pub fn galley_lh(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32, line_height: f32, max_rows: usize) -> Arc<Galley> {
     let mut job = LayoutJob::default();

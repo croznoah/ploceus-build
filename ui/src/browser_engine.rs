@@ -55,6 +55,8 @@ struct Shared {
     ctx: Mutex<Option<egui::Context>>,
     /// Why the last start failed, or the browser died.
     error: Mutex<Option<String>>,
+    /// What the browser itself said was wrong as it started.
+    problem: Mutex<Option<String>>,
 }
 
 impl Shared {
@@ -210,7 +212,9 @@ impl Engine {
             .env(proto::ENV_SIZE, format!("{w},{h},{scale}"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(if cfg!(target_os = "linux") { Stdio::piped() } else { Stdio::null() });
+        #[cfg(target_os = "linux")]
+        cmd.env("LD_LIBRARY_PATH", browser_setup::libraries());
         if let Some(dir) = exe.parent() {
             cmd.current_dir(dir);
         }
@@ -228,6 +232,17 @@ impl Engine {
         let stdout = child.stdout.take().ok_or("no pipe from the browser")?;
         shared.alive.store(true, Ordering::SeqCst);
         *self.shared.lock().unwrap() = shared.clone();
+        if let Some(stderr) = child.stderr.take() {
+            let shared = shared.clone();
+            let read = move || {
+                for line in BufReader::new(stderr).split(b'\n').map_while(Result::ok) {
+                    if let Some(p) = start_problem(&String::from_utf8_lossy(&line)) {
+                        *shared.problem.lock().unwrap() = Some(p);
+                    }
+                }
+            };
+            std::thread::Builder::new().name("browser-stderr".into()).spawn(read).map_err(|e| e.to_string())?;
+        }
         let reader_shared = shared.clone();
         std::thread::Builder::new().name("browser-events".into()).spawn(move || read_events(stdout, reader_shared)).map_err(|e| e.to_string())?;
         *slot = Some(Process { child, stdin, shared });
@@ -343,6 +358,15 @@ impl Engine {
     }
 }
 
+/// What a line the browser printed says is wrong with this computer's setup (Linux).
+fn start_problem(line: &str) -> Option<String> {
+    if let Some((_, rest)) = line.split_once("error while loading shared libraries: ") {
+        let lib = rest.split(':').next().unwrap_or(rest);
+        return Some(format!("The browser needs {lib}, which is not installed on this computer."));
+    }
+    line.contains("No usable sandbox").then(|| "This system does not let the browser start its sandbox. Installing Ploceus from the .deb package allows it.".into())
+}
+
 fn read_events(stdout: std::process::ChildStdout, shared: Arc<Shared>) {
     let mut frames = FrameReader::default();
     for line in BufReader::new(stdout).lines() {
@@ -383,7 +407,11 @@ fn read_events(stdout: std::process::ChildStdout, shared: Arc<Shared>) {
     // The browser is gone: stopped, or crashed.
     let was_alive = shared.alive.swap(false, Ordering::SeqCst);
     if was_alive {
-        *shared.error.lock().unwrap() = Some("The browser stopped unexpectedly.".into());
+        if !*shared.ready.lock().unwrap() {
+            std::thread::sleep(Duration::from_millis(200)); // its last words come on another pipe
+        }
+        let why = shared.problem.lock().unwrap().take();
+        *shared.error.lock().unwrap() = Some(why.unwrap_or_else(|| "The browser stopped unexpectedly.".into()));
     }
     *shared.ready.lock().unwrap() = false;
     shared.ready_cv.notify_all();
@@ -432,5 +460,18 @@ impl FrameReader {
         }
         self.last = before;
         Some(Frame { w, h, scale, seq: before, rgba })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_browser_that_cannot_start_says_what_is_missing() {
+        let said = "/opt/ploceus/ploceus-browser: error while loading shared libraries: libnss3.so: cannot open shared object file: No such file or directory";
+        assert_eq!(start_problem(said).as_deref(), Some("The browser needs libnss3.so, which is not installed on this computer."));
+        assert!(start_problem("[1:1:FATAL:zygote_host_impl_linux.cc(128)] No usable sandbox! If you are running on Ubuntu 23.10+").is_some());
+        assert_eq!(start_problem("[1:1:WARNING:x.cc(1)] something else"), None);
     }
 }

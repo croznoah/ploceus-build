@@ -1,0 +1,60 @@
+overbed_table: Overbed table on castors: C frame that rolls under the bed, height 720 to 1050 mm with a pin lock
+built in 377 ms, 21 parts, 1 error, 6 warnings; 2 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0514 crossbar1.bolts, W0577 glide, W0577 bush, W0645, W0584 castor1.holes, W0640 lean_end and 1 more (each with its fix under `problems` at the end)
+note[N0300] motion: `inner` slide along +z, -330..0 mm: hits nothing in the order of the `sequence` check (moved on its own it runs into `plunger`)
+note[N0300] motion: `plunger` slide along -x, 0..9 mm: moves freely, hits nothing; nothing stops it at 9 mm: it slides on past it, so it stays at an end only … [more: --detail N0300]
+note[N0102] stands on `castor1` (z 73) on: `pad1.plate` within x 573..647, y -275..-175; `pad1.bolts` (4 copies) within x 583..637, y -267..-183; `pad2.plate` … [more: --detail N0102]
+note[N0303] drops: `castor1`, let go where it is modelled, does not stay: it falls clear of everything near x 610, y -208.1, after touching `pad1.plate` (held … [more: --detail N0303]
+note[N0303] drops: `castor2`, let go where it is modelled, does not stay: it falls clear of everything near x -95, y -208.1, after touching `pad2.plate` (held … [more: --detail N0303]
+note[N0303] drops: `castor3`, let go where it is modelled, does not stay: it falls clear of everything near x 610, y 208.1, after touching `pad3.plate` (held … [more: --detail N0303]
+note[N0202] bill of materials: make tabletop (3406 g Birch plywood, 5008.9 cm³), crossbar1 (728.8 g Steel S235, 92.8 cm³), crossbar2 (728.8 g Steel S235, 92.8 … [more: --detail N0202]
+note[N0110] gaps between parts: `tabletop` touches `crossbar1` over x 40..80, y -170..170, z 1032; `tabletop` touches `crossbar2` over x 500..540, y -170..170, … [more: --detail N0110]
+note[N0705] simulations: 3 checks simulated after the build (2 pass, 0 fail), not answered: `assembly_safety(arm, case: lean_end, tight: 3000 N, glued: …) >= 2`; each says which tier answered it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case lean_end: 1 load, 4 supports; the loads add up to 392.266 N toward -z
+    force 392.266 N over tabletop.board.top (17,618.4 mm², 1 face) toward -z on `tabletop`
+    rests on pad1.plate.bottom on `pad1` (7,090.6 mm², 1 face, facing -z)
+    rests on pad2.plate.bottom on `pad2` (7,090.6 mm², 1 face, facing -z)
+    rests on pad3.plate.bottom on `pad3` (7,090.6 mm², 1 face, facing -z)
+    rests on pad4.plate.bottom on `pad4` (7,090.6 mm², 1 face, facing -z)
+
+welds
+  inner to arm: fillet 3 mm (throat 2.1 mm), 153 mm long; Steel S235
+  crossbar1 to arm: fillet 3 mm (throat 2.1 mm), 180 mm long; Steel S235
+  crossbar2 to arm: fillet 3 mm (throat 2.1 mm), 180 mm long; Steel S235
+  post to beam: fillet 3 mm (throat 2.1 mm), 191 mm long; Steel S235
+  beam to leg1: butt, right through, 3 mm thick; Steel S235
+  beam to leg2: butt, right through, 3 mm thick; Steel S235
+  pad1 to leg1: fillet 3 mm (throat 2.1 mm), 248 mm long; Steel S235
+  pad2 to leg1: fillet 3 mm (throat 2.1 mm), 248 mm long; Steel S235
+  pad3 to leg2: fillet 3 mm (throat 2.1 mm), 248 mm long; Steel S235
+  pad4 to leg2: fillet 3 mm (throat 2.1 mm), 248 mm long; Steel S235
+
+problems
+error[E0514] crossbar1.bolts: `bore` has no face `top`
+  --> design.weave:48:39
+   |  bolts = cut hole(M6 clearance) on bore.top at [{x: bars[i][1], y: -140}, {x: bars[i][1], y: 140}] through
+   |                                    ^^^^^^^^
+   = fix: its faces are: side(+x) (faces -x), side(-x) (faces +x), floor (faces +z), opening (faces -z)
+warning[W0577] `glide` and `inner` are locked together: neither comes off the other in a straight line along x, y or z, the only moves tried (they interlock around x -20..20, y -20..20, z 445..475). They cannot be put together as modelled. Moved toward +x it stops after 10.18 mm: `glide.body`, `glide.nest` against `inner.tube_` within [x -11.62..-6.5, y 17..20, z 445..475]; `glide.body`, `glide.nest` against `inner.tube_` within [x -11.62..-6.5, y -20..-17, z 445..475]; `glide.pips`, `glide.nest` against `inner.tube_` within [x 6.27..14.18, y -20..-18.5, z 456.02..463.98] and 1 more.
+  --> design.weave:64:6
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid. If it goes in with a turn or a tilt (a bayonet, a cam lock), `accept W0577` with how. If it bends its way in (a zip tie, a strap, a cable), say so: `part … reference soft`. If the printed part snaps on, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0577` with that as the reason
+warning[W0577] `bush` and `post` are locked together: neither comes off the other in a straight line along x, y or z, the only moves tried (they interlock around x -25..25, y -25..25, z 583..623). They cannot be put together as modelled. Moved toward +x it stops after 10.06 mm: `bush.sleeve` against `post.tube_`, `post.bore` within [x 20.87..24.99, y -21.8..-20.25, z 583..623]; `bush.sleeve` against `post.tube_`, `post.bore` within [x 20.87..24.99, y 20.25..21.8, z 583..623]; `bush.pips` against `post.tube_` within [x 6.15..14.06, y 22..23.5, z 594.02..601.98] and 1 more.
+  --> design.weave:81:6
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid. If it goes in with a turn or a tilt (a bayonet, a cam lock), `accept W0577` with how. If it bends its way in (a zip tie, a strap, a cable), say so: `part … reference soft`. If the printed part snaps on, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0577` with that as the reason
+warning[W0645] weld pad1 to leg1: a 3 mm bead is too small for parts 6 mm thick: they take its heat away before it melts in
+  --> design.weave:126:28
+   = fix: `fillet 5 mm` or more
+warning[W0584] castor1.holes: no room for the lock nut on the M8x20 button at `castor1.holes`: it goes at (587.5, -187.5, 70), 15 mm across, and `castor1` is in its way there
+  --> design.weave:141:17
+   = fix: make `castor1` clear it, or sink the nut in a pocket made for it: `cut hex(M8 nut) on` that face, named in `nut:`
+warning[W0640] load case `lean_end` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+  --> design.weave:145:10
+   = fix: add the faces it is held by: `fixed tabletop.<feature>.<face>` (where it is screwed or clamped), or, for something that only stands there, `rests tabletop.<feature>.bottom` with loads that press it down
+warning[W0740] `tabletop` is loaded in case `lean_end` (392 N), but nothing holds it in the model: no `fixed` on it, and the build does not let it go on what it rests or hangs on, so neither its strength nor whether it stays on is checked
+  --> design.weave:145:21
+   = fix: add `fixed tabletop.<feature>.<face>` where it bears on what holds it (its stress is then solved), or `check assembly_safety(tabletop) >= 2` (not tried in time, so build it to check) to solve it with the parts it touches, and `check moves(tabletop, load: …)` for whether it stays on
+summarised: the full digest is 22290 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 6 warnings; 2 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0514] crossbar1.bolts; fix: its faces are: side(+x) (faces -x), side(-x) (faces +x), floor (faces +z), opening (faces -z); all of them, with fixes, under `problems` above

@@ -1,0 +1,307 @@
+#!/usr/bin/env bash
+# Build the app for macOS, Linux and Windows on this Mac and put it in a GitHub release. No
+# GitHub Actions involved.
+#
+#   scripts/release              build, then make a draft release for the version in Cargo.toml
+#   scripts/release --publish    the same, but public at once
+#   scripts/release --dry-run    build and pack only; GitHub is not changed and gh is not needed
+#
+# To release: set the version in Cargo.toml and ui/Cargo.toml, commit, push, run this.
+# The tag (v0.1.0) is made by GitHub when the release is published, on the commit built here.
+# The files and their checksums are left in target/dist/: a .dmg for macOS, an installer .exe for
+# Windows, and a .deb, .rpm and .tar.gz for Linux.
+#
+# Needs: brew install gh zig cargo-zigbuild mingw-w64 nfpm makensis cmake ninja, then gh auth login
+#        rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
+#
+# Signing is done when it is set up, and the script says when it is not:
+#   macOS    a "Developer ID Application" certificate in the keychain, and once:
+#            xcrun notarytool store-credentials ploceus-notary
+#            (PLOCEUS_SIGN_ID and PLOCEUS_NOTARY_PROFILE pick others)
+#   Windows  PLOCEUS_WIN_SIGN=program, run with the path of each .exe and .dll to sign in place
+set -euo pipefail
+
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$repo"
+slug="croznoah/ploceus-build"
+mode="draft"
+
+die() { echo "release: $*" >&2; exit 1; }
+
+for arg in "$@"; do
+  case "$arg" in
+    --publish) mode="publish" ;;
+    --dry-run) mode="dry-run" ;;
+    -h | --help) sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p;}' "$0"; exit 0 ;;
+    *) die "unknown option $arg (see scripts/release --help)" ;;
+  esac
+done
+
+[ "$(uname -s)" = Darwin ] || die "this packs the macOS build, so it runs on a Mac"
+case "$(uname -m)" in arm64) arch="arm64" ;; *) arch="x64" ;; esac
+linux="x86_64-unknown-linux-gnu"
+glibc="2.28" # the oldest the Linux build runs on: Debian 10, Ubuntu 18.10, RHEL 8
+windows="x86_64-pc-windows-gnu"
+
+version_in() { sed -n 's/^version = "\(.*\)"$/\1/p' "$1" | head -1; }
+version="$(version_in Cargo.toml)"
+[ -n "$version" ] || die "no version found in Cargo.toml"
+[ "$version" = "$(version_in ui/Cargo.toml)" ] ||
+  die "Cargo.toml says $version but ui/Cargo.toml says $(version_in ui/Cargo.toml)"
+tag="v$version"
+commit="$(git rev-parse HEAD)"
+
+# Everything that can refuse comes before the build, which takes minutes.
+for tool in zig cargo-zigbuild x86_64-w64-mingw32-gcc nfpm makensis cmake ninja; do
+  command -v "$tool" >/dev/null || die "$tool is missing: brew install zig cargo-zigbuild mingw-w64 nfpm makensis cmake ninja"
+done
+for target in "$linux" "$windows"; do
+  rustup target list --installed | grep -qxF "$target" || die "run: rustup target add $target"
+done
+sign_id="${PLOCEUS_SIGN_ID:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)}"
+notary="${PLOCEUS_NOTARY_PROFILE:-ploceus-notary}"
+if [ -n "$sign_id" ]; then
+  # (With the screen locked, the keychain does not always give the login on the first try.)
+  for try in 1 2 3 4 5 6; do
+    why=$(xcrun notarytool history --keychain-profile "$notary" 2>&1 >/dev/null) && break
+    [ "$try" -lt 6 ] || die "cannot notarize: ${why%%$'\n'*} (unlock the screen, or: xcrun notarytool store-credentials $notary)"
+    sleep 5
+  done
+fi
+if [ -n "${PLOCEUS_WIN_SIGN:-}" ]; then
+  PLOCEUS_WIN_SIGN="$(command -v "$PLOCEUS_WIN_SIGN")" || die "PLOCEUS_WIN_SIGN names no program"
+fi
+
+if [ "$mode" != dry-run ]; then
+  command -v gh >/dev/null || die "the GitHub CLI is missing: brew install gh, then gh auth login"
+  gh auth status --hostname github.com >/dev/null 2>&1 || die "not signed in to GitHub: gh auth login"
+
+  # What is uploaded has to be what the tag points at. Loose files in corpus/ and the like are
+  # fine; ones in the folders that are compiled or packed are not.
+  [ -z "$(git status --porcelain --untracked-files=no)" ] || die "commit or stash your changes first"
+  loose="$(git status --porcelain -- crates ui vendor licenses agent-eval/kit)"
+  [ -z "$loose" ] || die "these would be built in but are not committed:
+$loose"
+  git fetch --quiet origin master
+  git merge-base --is-ancestor "$commit" origin/master || die "push this commit to master first"
+
+  tagged="$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" | tail -1 | cut -f1)"
+  [ -z "$tagged" ] || [ "$tagged" = "$commit" ] ||
+    die "$tag is already on another commit: raise the version in Cargo.toml and ui/Cargo.toml"
+  releases="$(gh release list --repo "$slug" --limit 1000 --json tagName --jq '.[].tagName')" ||
+    die "could not list the releases on GitHub"
+  if grep -qxF "$tag" <<<"$releases"; then
+    die "$tag already has a release: raise the version, or delete it with: gh release delete $tag --repo $slug"
+  fi
+fi
+
+# A locked screen locks the notarization login away too, so keep it from locking by itself.
+caffeinate -di -w $$ &
+
+work="$repo/target/dist"
+rm -rf "$work"
+mkdir -p "$work"
+# Panic messages name source files: without this they carry this Mac's home folder.
+export RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$repo=/ploceus"
+
+mac="$work/ploceus-macos-$arch/ploceus"
+echo "Building the research browser..."
+cargo build --release --locked --manifest-path ui/Cargo.toml -p ploceus-browser
+ui/dist.sh "$mac"
+"$mac/ploceus" build examples/sensor_box.weave >/dev/null || die "the built ploceus cannot build a design"
+
+# The browser links against Chromium, whose libraries for the other systems come from the archive
+# the app itself downloads (name and checksum in proto.rs). Only the one to link is kept.
+cef() {
+  local archive sha1 dir="$repo/target/cef/$1"
+  IFS='|' read -r archive sha1 < <(sed -n "s/^ *(\"$1\", \"\([^\"]*\)\", \"\([^\"]*\)\".*/\1|\2/p" ui/browser/src/proto.rs)
+  [ -n "$archive" ] || die "no Chromium for $1 in ui/browser/src/proto.rs"
+  if [ "$(cat "$dir/from" 2>/dev/null)" != "$sha1" ]; then
+    echo "Fetching Chromium's $2 for $1..."
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    curl -fSL --retry 3 -o "$dir/archive" "https://cef-builds.spotifycdn.com/${archive//+/%2B}" || die "could not download Chromium for $1"
+    echo "$sha1  $dir/archive" | shasum -c - >/dev/null || die "Chromium for $1 did not match its checksum"
+    tar -xjf "$dir/archive" -C "$dir" --strip-components 2 "*/Release/$2"
+    rm "$dir/archive"
+    echo "$sha1" >"$dir/from"
+  fi
+}
+cef x86_64-linux libcef.so
+cef x86_64-windows libcef.lib
+# In place of the build step of the cef-dll-sys crate, which downloads all of Chromium and for
+# Windows wants Microsoft's compiler, for a helper library this browser does not use.
+cat >"$work/cross.toml" <<END
+[target.$linux.cef_dll_wrapper]
+rustc-link-search = ["native=$repo/target/cef/x86_64-linux"]
+rustc-link-lib = ["dylib=cef"]
+[target.$windows.cef_dll_wrapper]
+rustc-link-search = ["native=$repo/target/cef/x86_64-windows"]
+rustc-link-lib = ["dylib=libcef"]
+END
+
+# cross <target> <cargo subcommand> <target as that takes it> <.exe or nothing> <name>: the macOS
+# folder again with the programs for another system in it. Everything else in it is the same.
+cross() {
+  echo "Building for $5..."
+  # Two workspaces with a target folder each, so they build side by side.
+  cargo "$2" --release --locked --target "$3" -p ploceus-cli &
+  local cli=$!
+  local app=0
+  cargo "$2" --release --locked --target "$3" --manifest-path ui/Cargo.toml || app=$?
+  cargo "$2" --release --locked --config "$work/cross.toml" --target "$3" --manifest-path ui/Cargo.toml -p ploceus-browser ||
+    die "the $5 browser did not build"
+  wait "$cli" || die "the $5 command line did not build"
+  [ "$app" = 0 ] || die "the $5 app did not build"
+  local out="$work/ploceus-$5/ploceus"
+  mkdir -p "$work/ploceus-$5"
+  cp -R "$mac" "$out"
+  rm "$out/ploceus" "$out/ploceus-build" "$out/ploceus-browser"
+  cp "target/$1/release/ploceus$4" "ui/target/$1/release/ploceus-build$4" "ui/target/$1/release/ploceus-browser$4" "$out/"
+}
+cross "$linux" zigbuild "$linux.$glibc" "" linux-x64
+cp ui/linux/apparmor "$work/ploceus-linux-x64/ploceus/"
+cross "$windows" build "$windows" .exe windows-x64
+# The browser as Chromium's sandbox launcher loads it.
+cp "ui/target/$windows/release/ploceus_browser.dll" "$work/ploceus-windows-x64/ploceus/"
+
+[ "$(git rev-parse HEAD)" = "$commit" ] || die "the checkout moved to another commit during the build"
+[ "$mode" = dry-run ] || [ -z "$(git status --porcelain --untracked-files=no)" ] ||
+  die "files changed during the build (Cargo.lock out of date?): see git status"
+
+# notarize <file>: have Apple check it, waiting for the screen to be unlocked if need be.
+notarize() {
+  local log="$work/notarize.log" try
+  for try in $(seq 360); do
+    xcrun notarytool submit "$1" --keychain-profile "$notary" --wait 2>&1 | tee "$log" || true
+    grep -q 'No Keychain password item' "$log" || break
+    [ "$try" != 3 ] || echo "Unlock this Mac's screen to go on: the login for Apple is in the keychain."
+    sleep 5
+  done
+  grep -q 'status: Accepted' "$log" || die "Apple did not notarize $1: see $log"
+}
+
+# The app for macOS: the same folder as Ploceus.app. The programs look for the rest beside
+# themselves, where only programs may be in a signed app, so links there lead to Resources.
+app="$work/dmg/Ploceus.app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+for item in "$mac"/*; do
+  name="$(basename "$item")"
+  case "$name" in
+    ploceus*) cp "$item" "$app/Contents/MacOS/" ;;
+    *)
+      cp -R "$item" "$app/Contents/Resources/"
+      ln -s "../Resources/$name" "$app/Contents/MacOS/$name"
+      ;;
+  esac
+done
+cp ui/assets/icon.icns "$app/Contents/Resources/Ploceus.icns"
+macos="$(otool -l "$mac/ploceus-build" | awk '/minos/ { print $2; exit }')"
+sed -e "s/@VERSION@/$version/" -e "s/@MACOS@/$macos/" ui/mac/Info.plist >"$app/Contents/Info.plist"
+ln -s /Applications "$work/dmg/Applications"
+dmg="$work/ploceus-macos-$arch.dmg"
+
+sign=(codesign --force --sign "${sign_id:--}")
+[ -z "$sign_id" ] || sign+=(--timestamp)
+"${sign[@]}" --options runtime "$app/Contents/MacOS/ploceus" "$app/Contents/MacOS/ploceus-browser"
+"${sign[@]}" --options runtime "$app"
+codesign --verify --deep --strict "$app"
+if [ -n "$sign_id" ]; then
+  # The app carries its own ticket, so that it opens without a network once copied out.
+  ditto -c -k --keepParent "$app" "$work/notarize.zip"
+  notarize "$work/notarize.zip"
+  rm "$work/notarize.zip"
+  xcrun stapler staple -q "$app"
+else
+  echo "note: no Developer ID certificate: macOS will warn about this build" >&2
+fi
+hdiutil create -quiet -volname Ploceus -srcfolder "$work/dmg" -fs HFS+ -format ULMO "$dmg"
+if [ -n "$sign_id" ]; then
+  "${sign[@]}" "$dmg"
+  notarize "$dmg"
+  xcrun stapler staple -q "$dmg"
+fi
+
+if [ -n "${PLOCEUS_WIN_SIGN:-}" ]; then
+  for exe in "$work"/ploceus-windows-x64/ploceus/*.{exe,dll}; do
+    "$PLOCEUS_WIN_SIGN" "$exe" || die "could not sign $exe"
+  done
+else
+  echo "note: PLOCEUS_WIN_SIGN is not set: Windows will warn about this build" >&2
+fi
+# (makensis crashes without a UTF-8 locale.)
+LC_ALL=en_US.UTF-8 makensis -V2 -WX "-DVERSION=$version" "-DFROM=$work/ploceus-windows-x64/ploceus" \
+  "-DICON=$repo/ui/assets/icon.ico" "-DOUT=$work/ploceus-windows-x64.exe" \
+  ${PLOCEUS_WIN_SIGN:+"-DSIGN=$PLOCEUS_WIN_SIGN"} ui/windows/installer.nsi
+if [ -n "${PLOCEUS_WIN_SIGN:-}" ]; then
+  "$PLOCEUS_WIN_SIGN" "$work/ploceus-windows-x64.exe" || die "could not sign the installer"
+fi
+
+# Without COPYFILE_DISABLE, macOS tar adds a ._ file for each extended attribute.
+export COPYFILE_DISABLE=1
+tar -czf "$work/ploceus-linux-x64.tar.gz" -C "$work/ploceus-linux-x64" ploceus
+
+# The .deb and .rpm: the same folder in /opt, the programs on the PATH, and a menu entry. Its
+# name is the window's app id (ui/src/main.rs), which is how a desktop finds the icon.
+cat >"$work/ploceus-build.desktop" <<END
+[Desktop Entry]
+Type=Application
+Name=Ploceus
+Comment=CAD made to be written
+Exec=/opt/ploceus/ploceus-build
+Icon=ploceus-build
+Categories=Graphics;Engineering;
+StartupWMClass=ploceus-build
+END
+# The graphics and window libraries are opened as the app starts, not linked, so no tool finds them.
+cat >"$work/nfpm.yaml" <<END
+name: ploceus
+arch: amd64
+version: "$version"
+maintainer: Noah Crozier <51302317+croznoah@users.noreply.github.com>
+description: CAD made to be written, by people and by AI models
+homepage: https://github.com/$slug
+license: MIT
+section: graphics
+rpm: { buildhost: localhost } # else this Mac's name
+contents:
+  - { src: "$work/ploceus-linux-x64/ploceus", dst: /opt/ploceus, type: tree }
+  - { src: /opt/ploceus/ploceus, dst: /usr/bin/ploceus, type: symlink }
+  - { src: /opt/ploceus/ploceus-build, dst: /usr/bin/ploceus-build, type: symlink }
+  - { src: "$work/ploceus-build.desktop", dst: /usr/share/applications/ploceus-build.desktop, file_info: { mode: 0644 } }
+  - { src: "$repo/ui/assets/icon.png", dst: /usr/share/icons/hicolor/512x512/apps/ploceus-build.png, file_info: { mode: 0644 } }
+  - { src: "$repo/ui/assets/icon.svg", dst: /usr/share/icons/hicolor/scalable/apps/ploceus-build.svg, file_info: { mode: 0644 } }
+scripts: { postinstall: "$repo/ui/linux/postinstall.sh", postremove: "$repo/ui/linux/postremove.sh" }
+# What is only recommended is for the agent and its browser. With binutils
+# the app takes 900 MB of debug data out of Chromium. (Ubuntu 24.04 and Debian 13 renamed some.)
+overrides:
+  deb:
+    depends: ["libc6 (>= $glibc)", libegl1, libwayland-client0, libwayland-egl1, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0]
+    recommends: ["python3 (>= 3.10)", python3-venv, git, zenity, mesa-vulkan-drivers,
+      libnss3, libnspr4, "libglib2.0-0t64 | libglib2.0-0", "libatk1.0-0t64 | libatk1.0-0", "libatk-bridge2.0-0t64 | libatk-bridge2.0-0",
+      "libatspi2.0-0t64 | libatspi2.0-0", "libcups2t64 | libcups2", "libasound2t64 | libasound2", libdbus-1-3, libexpat1, libgbm1, libudev1,
+      binutils, libcairo2, libpango-1.0-0, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxrandr2]
+  rpm:
+    depends: ["libc.so.6(GLIBC_$glibc)(64bit)", "libEGL.so.1()(64bit)", "libwayland-client.so.0()(64bit)", "libwayland-egl.so.1()(64bit)", "libX11.so.6()(64bit)", "libX11-xcb.so.1()(64bit)", "libxcb.so.1()(64bit)", "libXcursor.so.1()(64bit)", "libXi.so.6()(64bit)", "libxkbcommon.so.0()(64bit)", "libxkbcommon-x11.so.0()(64bit)"]
+    recommends: ["python3 >= 3.10", git, zenity, mesa-vulkan-drivers, binutils,
+      "libnss3.so()(64bit)", "libnssutil3.so()(64bit)", "libsmime3.so()(64bit)", "libnspr4.so()(64bit)", "libglib-2.0.so.0()(64bit)", "libgobject-2.0.so.0()(64bit)", "libgio-2.0.so.0()(64bit)", "libatk-1.0.so.0()(64bit)", "libatk-bridge-2.0.so.0()(64bit)", "libatspi.so.0()(64bit)", "libcups.so.2()(64bit)", "libasound.so.2()(64bit)", "libdbus-1.so.3()(64bit)", "libexpat.so.1()(64bit)", "libgbm.so.1()(64bit)", "libudev.so.1()(64bit)", "libcairo.so.2()(64bit)", "libpango-1.0.so.0()(64bit)", "libXcomposite.so.1()(64bit)", "libXdamage.so.1()(64bit)", "libXext.so.6()(64bit)", "libXfixes.so.3()(64bit)", "libXrandr.so.2()(64bit)"]
+END
+for kind in deb rpm; do
+  nfpm package --config "$work/nfpm.yaml" --packager "$kind" --target "$work/ploceus-linux-x64.$kind"
+done
+
+(cd "$work" && shasum -a 256 ploceus-*.{dmg,exe,deb,rpm,tar.gz} >SHA256SUMS)
+echo "Packed in $work:"
+(cd "$work" && du -h ploceus-*.{dmg,exe,deb,rpm,tar.gz})
+
+if [ "$mode" = dry-run ]; then
+  echo "Dry run: nothing sent to GitHub. A real run would release $tag from ${commit:0:8}."
+  exit 0
+fi
+
+set -- "$tag" "$work"/ploceus-*.{dmg,exe,deb,rpm,tar.gz} "$work/SHA256SUMS" --repo "$slug" --target "$commit" --title "Ploceus $version" --generate-notes
+[ "$mode" = publish ] || set -- "$@" --draft
+gh release create "$@"
+if [ "$mode" = draft ]; then
+  echo "Draft made. Publish it on that page, or with: gh release edit $tag --repo $slug --draft=false"
+fi

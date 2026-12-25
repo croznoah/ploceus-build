@@ -1,0 +1,38 @@
+design cable_comb "Press-in comb for a sleeved 24-pin ATX cable, 2 rows of 12"
+
+param sleeve = 4 in 3..5            // outside diameter of one sleeved wire
+param play = 0.1 in 0..0.4          // added to the sleeve for the seat diameter
+param squeeze = 0.6 in 0.2..1       // mouth is this much narrower than the sleeve
+param web = 1.2 in 0.8..2.5         // plastic between neighbouring wires
+param spine = 2 in 1.2..4           // plastic between the two rows
+param rim = 1.8 in 1.2..4           // plastic at the two ends
+param lip = 2.5 in 2..3             // tooth tip beyond the wire centre
+param thick = 4 in 2.5..8           // length along the cable
+param n = 12 in 2..14 step 1
+
+let seat = sleeve + play
+let mouth = sleeve - squeeze
+let pitch = seat + web
+let row_y = (seat + spine)/2
+let len = (n - 1)*pitch + seat + 2*rim
+let dep = 2*(row_y + lip)
+let xs = [for i in 1..n: (i - (n + 1)/2)*pitch]
+
+part sleeves reference color "#222222" soft {
+  wires = cylinder(d: sleeve, h: 40) at [for x in xs, s in [-1, 1]: {x: x, y: s*row_y, z: -18}]
+}
+
+part comb material PETG {
+  body = rounded_box(len, dep, h: thick, r: 1.2)
+  ease = chamfer outside 0.4
+  for s in [-1, 1] {
+    seats[s + 2] = cut cylinder(d: seat, h: thick + 2) at [for x in xs: {x: x, y: s*row_y, z: -1}]
+    necks[s + 2] = cut box(mouth, lip + 1, h: thick + 2) at [for x in xs: {x: x, y: s*(row_y + (lip + 1)/2), z: -1}]
+    // funnel that leads the sleeve into the mouth
+    leads[s + 2] = cut polygon([-mouth/2, s*(row_y + lip - 0.6)], [mouth/2, s*(row_y + lip - 0.6)], [mouth/2 + 0.6, s*(row_y + lip + 0.1)], [-mouth/2 - 0.6, s*(row_y + lip + 0.1)], h: thick + 2) at [for x in xs: {x: x, y: 0, z: -1}]
+  }
+}
+
+check single_solid(comb)
+check min_wall(comb) >= 0.8
+check fits_bed(comb, bed: size(220, 220, 250))

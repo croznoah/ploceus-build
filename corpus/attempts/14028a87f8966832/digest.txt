@@ -1,0 +1,33 @@
+nothing to render
+built in 6 ms, 0 parts, 4 errors, 0 warnings
+problems: E0106 k, E0106 s (each with its fix under `problems` at the end)
+problems
+error[E0106] `k` is not a clause
+error[E0106] `s` is not a clause
+error[E0106] `k` is not a clause
+error[E0106] `s` is not a clause
+end: 4 errors, 0 warnings; first error[E0106] k; fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity…; all of them, with fixes, under `problems` above
+problems: E0106 k, E0106 s (each with its fix under `problems` at the end)
+
+problems
+error[E0106] `k` is not a clause
+  --> design.weave:164:9
+   |  let k = floor((i + 1)/2)
+   |      ^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+error[E0106] `s` is not a clause
+  --> design.weave:165:9
+   |  let s = if i % 2 == 1 then -1 else 1
+   |      ^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+error[E0106] `k` is not a clause
+  --> design.weave:172:9
+   |  let k = floor((i + 1)/2)
+   |      ^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+error[E0106] `s` is not a clause
+  --> design.weave:173:9
+   |  let s = if i % 2 == 1 then -1 else 1
+   |      ^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+end: 4 errors, 0 warnings; first error[E0106] k; fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity…; all of them, with fixes, under `problems` above

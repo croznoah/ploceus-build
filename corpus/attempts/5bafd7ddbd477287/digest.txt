@@ -1,0 +1,75 @@
+wall_cowl: Stainless wall cowl for a 125 mm duct: folded 1 mm sheet, blind riveted, no welding
+built in 609 ms, 6 parts, 2 errors, 4 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0316 hood.rv, E0316 cheek1.rv, W0520 hood, W0519 back.side_rv, W0767 spigot, W0519 grille.rv (each with its fix under `problems` at the end)
+
+part hood (ss304, sheet): 194 x 143.688 x 245 mm (x -97..97, y -145..-1.312, z -95..150), 71,797.1 mm³, 60 faces
+  rv        hole d3.4 (Blind rivet 3.2x6)                     FAILED (see problems)
+  (7 more features built; --detail hood lists them)
+
+part cheek1 (ss304, sheet): 30 x 139.4 x 214.554 mm (x -125..-95, y -142.4..-3, z -95..119.554), 30,578.3 mm³, 14 faces, 2 holes or loops through
+  rv      hole d3.4 (Blind rivet 3.2x6)        FAILED (see problems)
+  (3 more features built; --detail cheek1 lists them)
+
+part cheek2 (ss304, sheet): 30 x 139.4 x 214.554 mm (x 95..125, y -142.4..-3, z -95..119.554), 30,578.3 mm³, 14 faces, 2 holes or loops through
+  rv      hole d3.4 (Blind rivet 3.2x6)        FAILED (see problems)
+  (3 more features built; --detail cheek2 lists them)
+
+part back (ss304, sheet): 190 x 22 x 214 mm (x -95..95, y -25..-3, z -95..119), 35,850.8 mm³, 33 faces, 15 holes or loops through
+  fold     stroke 4 points w1 h195 at …                       +44,988.9 mm³  [x -95..95, y -25..-3, z -95..100]
+  top_     box x182 y1 z40 at …                                  +3,458 mm³  [x -91..91, y -4..-3, z 100..119]
+  bore     hole d126 at … along +y through                      −12,469 mm³  [x -63..63, y -4..-3, z -63..63]
+  rv       hole d3.4 (Blind rivet 3.2x6) along +y through x8       −72.6 mm³  [x -65.45..65.45, y -4..-3, z -65.45..65.45]
+  side_rv  hole d3.4 (Blind rivet 3.2x6) along +x through x3, cuts 2 separate pieces of material (its faces meet fold.side(7), fold.side(1), fold.side(3), fold.side(5))       −54.5 mm³  [x -95..95, y -18.2..-14.8, z -81.7..81.7]
+
+part spigot (ss304, sheet): 144.257 x 63 x 144.257 mm (x -72.128..72.128, y -3..60, z -72.128..72.128), 26,280 mm³, 128 faces, 1 hole or loop through
+  barrel  tube d123/121 at … along +y                        +24,146.3 mm³  [x -61.5..61.5, y -3..60, z -61.5..61.5]
+  tabs    stroke 3 points w1 h14 at … spin 22.5 repeat … x8, turned about y        +2,214.4 mm³  [x -72.13..72.13, y 19.15..25.39, z -72.13..72.13]
+  seam    box x1 y200 z20 at …                                   −80.7 mm³  [x -0.5..0.5, y -3..60, z 55.13..70]
+
+part grille (ss304, sheet): 190 x 135 x 18 mm (x -95..95, y -141..-6, z -80..-62), 12,439 mm³, 122 faces, 28 holes or loops through
+  fold    stroke 4 points w1 h95 at … along -y               +21,157.7 mm³  [x -95..95, y -122..-27, z -80..-62]
+  floor_  box x182 y135 z1 at …                                 +7,280 mm³  [x -91..91, y -141..-6, z -80..-79]
+  slots   slot 58x12 on fold.side(-z) spin 90 through x24    −15,962.3 mm³  [x -88.5..88.5, y -136.5..-11.5, z -80..-79]
+  rv      hole d3.4 (Blind rivet 3.2x6) along +x through x2, cuts 2 separate pieces of material (its faces meet fold.side(1), fold.side(7), fold.side(5), fold.side(3))       −36.3 mm³  [x -95..95, y -106.7..-43.3, z -70.7..-67.3]
+note[N0202] bill of materials: make hood (574.4 g Stainless 304, 71.8 cm³), cheek1 (244.6 g Stainless 304, 30.6 cm³), cheek2 (244.6 g Stainless 304, 30.6 cm³), … [more: --detail N0202]
+note[N0110] gaps between parts: `hood` to `back` 1 mm at the closest, near (95.5, -24.7, 92.7); `hood` to `grille` 3 mm at the closest, near (-74, -142.5, … [more: --detail N0110]
+note[N0760] making: `back`, bent from sheet, of Stainless 304: 1 mm sheet, 2 bends, 230.3 × 214 mm flat; one thickness, bends it takes, holes and strips wide enough
+note[N0760] making: `spigot`, bent from sheet, of Stainless 304: 1 mm sheet, 9 bends, no flat pattern: 2316 mm² of it does not follow from the rest over a … [more: --detail N0760]
+note[N0760] making: `grille`, bent from sheet, of Stainless 304: 1 mm sheet, 2 bends, 222.3 × 135 mm flat; one thickness, bends it takes, holes and strips wide enough
+
+problems
+error[E0316] hood.rv: unknown shape or function `concat`
+  --> design.weave:56:49
+   |  rv = cut hole(3.2x6 blind rivet) at [for p in concat(roof_rv, front_rv): {x: -hw - 10, y: p.y, z: p.z}] along +x through
+   |                                                ^^^^^^
+   = fix: shapes: box, block, plate, rounded_box, rounded_plate, cylinder, cone, tube, slot, port, hole, pocket, polygon, stroke, revolve, gear, sphere, ellipsoid, dome, hex, cutout, fit, rib, gusset, web, boss, sweep, loft, spline, path, arc, helix, thread, rect, ellipse, snap_hook, text, import, bend, twist, bulge, pinch, knurl, dimples, bumps, bevel_gear, rack, worm, ring_gear, spring, torsion_spring, flat_spring, living_hinge, flexure, pin_joint, nut_trap, gyroid, lattice, folded_tray, routed_box
+error[E0316] cheek1.rv: unknown shape or function `concat`
+  --> design.weave:63:51
+   |  rv = cut hole(3.2x6 blind rivet) at [for p in concat(roof_rv, front_rv, back_rv, grille_rv): {x: s*hw - 10, y: p.y, z: p.z}] along +x through
+   |                                                ^^^^^^
+   = fix: shapes: box, block, plate, rounded_box, rounded_plate, cylinder, cone, tube, slot, port, hole, pocket, polygon, stroke, revolve, gear, sphere, ellipsoid, dome, hex, cutout, fit, rib, gusset, web, boss, sweep, loft, spline, path, arc, helix, thread, rect, ellipse, snap_hook, text, import, bend, twist, bulge, pinch, knurl, dimples, bumps, bevel_gear, rack, worm, ring_gear, spring, torsion_spring, flat_spring, living_hinge, flexure, pin_joint, nut_trap, gyroid, lattice, folded_tray, routed_box
+warning[W0520] parts `hood` and `cheek1` overlap: 6.141 mm³ of both, within x -97..-96, y -5..-3, z 104.081..112.598
+  --> design.weave:60:8
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `hood.rv` failing: fix that first, then look at this again
+warning[W0519] back.side_rv: `back.side_rv` (3 of 3) comes out flat against `cheek2`: as assembled, nothing gets through it (water, air, a cable)
+  --> design.weave:68:6
+   = fix: leave a way out past it: raise the part on feet or ribs, cut a matching hole or channel in the part it sits against, or move the opening clear of it
+warning[W0767] spigot: `spigot` (Stainless 304, bent from sheet): a leg 3.33 mm long, measured outside: the die needs 4 mm to hold 1 mm sheet
+  --> design.weave:76:6
+   = fix: 4 mm or longer, or bend it long and cut it back
+warning[W0519] grille.rv: `grille.rv` (2 of 2) comes out flat against `cheek2`: as assembled, nothing gets through it (water, air, a cable)
+  --> design.weave:82:6
+   = fix: leave a way out past it: raise the part on feet or ribs, cut a matching hole or channel in the part it sits against, or move the opening clear of it
+summarised: the full digest is 9478 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 4 warnings; first error[E0316] hood.rv; fix: shapes: box, block, plate, rounded_box, rounded_plate, cylinder, cone, tube, slot, port, hole, pocket, polygon, stroke, revolve, gear, sphere, ellipsoid, dome, …; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 80 ms)
+47:- `repeat 6 around z` turns the whole feature about an axis, 6 in all: `tooth = add polygon([12, -3], [20, 0], [12, 3], h: 10) at {x: 0, y: 0, z: 0} repeat 6 around z`. The axis is `x`, `y` or `z` through 0, 0, 0 (of the whole design, not the part's middle), a round face's own (`repeat 4 around hub.side`), or the one through a point (`repeat 4 around {x: 40, y: 0}`: upright there). Use it for spokes, teeth, slots and any shape placed freely; `tooth[2]` is the second copy.
+  xps                XPS foam board                     0.3 MPa  0.010 GPa  0.03   74 C
+Rubber (MPa: stretched by a third)
+  silicone50a        Silicone rubber 50A                0.9 MPa  0.002 GPa  1.15  200 C
+  nitrile            Nitrile rubber 70A                 1.9 MPa  0.006 GPa  1.24  115 C
+  epdm               EPDM rubber 70A                    1.9 MPa  0.006 GPa  1.13  121 C
+  naturalrubber      Natural rubber 60A                 1.3 MPa  0.004 GPa  1.12   85 C
+  pefoam             Polyethylene foam                  0.1 MPa  0.001 GPa  0.04  100 C

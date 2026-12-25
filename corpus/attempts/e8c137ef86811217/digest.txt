@@ -1,0 +1,138 @@
+problems: E0904 grip.soft, W0751 grip, W0685 collar.bolt[1] (each with its fix under `problems` at the end)
+
+part grip (ASA, printed): 112 x 37.733 x 94 mm (x -56..56, y -18.867..18.867, z 374..468), 133,350 mm³, 17 faces, 3 holes or loops through
+  soft    fillet                                            not built yet (see problems)
+  (6 more features built; --detail grip lists them)
+
+part upper (al6063, machined): 28 x 28 x 420 mm (x -14..14, y -14..14, z 0..420), 52,264.2 mm³, 10 faces, 7 holes or loops through
+  (3 features built; --detail upper lists them)
+
+part collar (ASA): 48.334 x 37.82 x 60 mm (x -24.167..24.167, y -18.91..18.91, z 0.2..60.2), 35,574.8 mm³, 81 faces, 5 holes or loops through
+  (10 more features built; --detail collar lists them)
+
+part spigot (al6082, machined): 24.8 x 24.8 x 155 mm (x -12.4..12.4, y -12.4..12.4, z -75..80), 30,422.3 mm³, 14 faces, 9 holes or loops through
+  (6 features built; --detail spigot lists them)
+
+part lower (al6063, machined): 28 x 28 x 450 mm (x -14..14, y -14..14, z -450..0), 56,155.5 mm³, 6 faces, 3 holes or loops through
+  (2 features built; --detail lower lists them)
+
+part ring (ASA): 36 x 36 x 21.8 mm (x -18..18, y -18..18, z -22..-0.2), 8,187.7 mm³, 67 faces, 1 hole or loop through
+  (10 features built; --detail ring lists them)
+
+part grip_pin (reference, ss316): 36 x 5 x 5 mm (x -18..18, y -2.5..2.5, z 393.5..398.5), 706.9 mm³, 3 faces
+  body  cylinder d5 h36 at … along +x        +706.9 mm³  [x -18..18, y -2.5..2.5, z 393.5..398.5]
+
+part spigot_pin (reference, ss316): 26 x 4 x 4 mm (x -13..13, y -2..2, z -13..-9), 326.7 mm³, 3 faces
+  body  cylinder d4 h26 at … along +x        +326.7 mm³  [x -13..13, y -2..2, z -13..-9]
+
+checks
+  pass  safety_factor(grip) >= 3  (safety_factor(grip) is 5.59 (against yield 25.7 MPa along the part, by beam bending: the section through (0, 0, 431.2) (31.8 x 33.1 mm, 828 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 4.6 MPa at (16.6, 0, 431.2), on … [more: --detail all]
+  pass  safety_factor(upper) >= 1.5  (safety_factor(upper) is 1.76 (against Aluminium 6063-T5 yield 145 MPa in the peak's direction; peak 82.5 MPa at (-0.9, 12.5, 71.7), on `tube.bore`, at a face that is held) in case stroke [FEA: 78,177 quadratic tets, from the cache; fine FEA: the quick one would … [more: --detail all]
+  pass  safety_factor(spigot) >= 2  (safety_factor(spigot) is 2.22 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 113 MPa at (10.3, -6.9, 21), where `body.outside` meets `h45.side`, at a face that is held) in case stroke [FEA: 47,488 quadratic tets, from the cache; fine FEA: … [more: --detail all]
+  pass  single_solid(grip)  [C0101]
+  pass  single_solid(collar)  [C0101]
+  pass  min_wall(collar) >= 1.6  (min_wall(collar) is 2.451 mm, between `bore.side` and `mark.side(+y)` near (0.2, -15.4, 3.8))  [C0201]
+  pass  min_wall(ring) >= 1.6  (min_wall(ring) is 2.648 mm, between `l0.floor` and `t0.side` near (0, -17.8, -4.3))  [C0201]
+  pass  gap(spigot, upper) >= 0.05  (gap(spigot, upper) is 0.08 mm at the closest, near (8.3, -9.3, 40.3), between `spigot.body` and `upper.tube`)  [C0202]
+  pass  fits_bed(grip, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `spigot` hinge about +z through (0, 0, 0), 0..60°: moves freely, hits nothing; nothing stops it at 0° or 60°: it swings on past either, so … [more: --detail N0300]
+note[N0305] stability: `lower` with `spigot_pin` on it tips over if tilted 3.5 deg, over the edge of its footprint near x -7, y -12. A bump or a reach knocks … [more: --detail N0305]
+note[N0201] hardware: M5x40 socket head screw screws into captive nuts in `collar.nut`: the nut's middle is 37.4 mm below the hole's face and the screw passes 0.3 mm beyond it
+note[N0201] hardware: 1x M5x40 socket head screw at `collar.bolt[1]`: 40 mm long, driven toward -x, from under the head; too short to pass through the captive nuts in `collar.nut` (W0685)
+note[N0201] hardware: 2x M5 lock nut at `collar.nut`: pocket opens +x
+note[N0202] bill of materials: make grip (142.7 g ASA, 133.4 cm³), upper (141.1 g Aluminium 6063-T5, 52.3 cm³), collar (38.1 g ASA, 35.6 cm³), spigot (82.4 g … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `grip`: 2 (2 curved [x -49.4..49.4, y -12.3..-9.4, z 468] [x -49.4..49.4, y 9.4..12.3, z 468])
+note[N0110] gaps between parts: `grip` touches `upper` over x -14..14, y -14..14, z 420; `grip` to `grip_pin` 0.05 mm at the closest, near (11.2, -2.5, 396.1); … [more: --detail N0110]
+note[N0604] print: `grip` lies on its +z side (`print: +z`): 112 x 37.7 x 94 mm, 2374.1 mm² on the bed; needs support under 2 faces (271.8 mm²): `bar.side` … [more: --detail N0604]
+note[N0604] print: `collar` lies on its -z side as modelled: 48.3 x 37.8 x 60 mm, 341 mm² on the bed; needs no support; bridges `nut.side(+z)[1]` 4.7 mm, … [more: --detail N0604]
+note[N0604] print: `ring` lies on its -z side as modelled: 36 x 36 x 21.8 mm, 129.6 mm² on the bed; needs no support
+note[N0602] material: `grip` ASA 142.7 g solid, about 142.7 g printed, 55.44 m of filament; `collar` ASA 38.1 g solid, about 38.1 g printed, 14.79 m of … [more: --detail N0602]
+note[N0760] making: `upper`, machined, of Aluminium 6063-T5: held 4 ways up, cut from +z, -x, +x, -z; a cutter reaches every face, no sharp inside corners, … [more: --detail N0760]
+note[N0760] making: `spigot`, machined, of Aluminium 6082-T6: held 8 ways up, cut from -z, +z, -x, +x, +y, -y, (-0.71, 0.71, 0), (-0.5, 0.87, 0); a cutter … [more: --detail N0760]
+note[N0760] making: `lower`, machined, of Aluminium 6063-T5: held 4 ways up, cut from -z, +z, -x, +x; a cutter reaches every face, no sharp inside corners, … [more: --detail N0760]
+note[N0600] structural: `grip` case push, FEA: 24,155 quadratic tets, 973 ms: deflection 0.097 mm at (52.4, -7.8, 468) toward (0.032, 0.987, 0.159); stress … [more: --detail N0600]
+note[N0600] structural: `grip` case twist, FEA: 23,842 quadratic tets, 602 ms: deflection 0.206 mm at (55.6, -1.8, 466) toward (0.031, 0.999, 0.01); stress … [more: --detail N0600]
+note[N0600] structural: `grip` case lean, FEA: 25,567 quadratic tets, 648 ms: deflection 0.384 mm at (55.4, 0, 466.8) toward (0.445, -0.002, -0.895); stress … [more: --detail N0600]
+note[N0600] structural: `upper` case stroke, FEA: 78,177 quadratic tets, from the cache: deflection 2.65 mm at (0.2, -14, 420) toward +y tilted 3.3° toward +z; … [more: --detail N0600]
+note[N0600] structural: `spigot` case stroke, FEA: 47,488 quadratic tets, from the cache: deflection 0.201 mm at (0.5, -11.2, 80) toward (-0.033, 0.985, … [more: --detail N0600]
+note[N0703] balance: `spigot` with `lower`, `ring`, `spigot_pin` (245.439 g) turns about the z axis through (0, 0, 0): centre of mass (0, 0, -138.9) at 0 mm from the axis, inertia 39005 g·mm² about it
+note[N0590] accepted W0731 `grip.pin` ("a cross pin: it has to pass through the socket, the tube fills it"): `pin` breaks into the wall of `socket` (the hole … [more: --detail N0590]
+note[N0590] accepted W0731 `collar.bolt` ("a cross bolt: it has to pass through the bore, the tube fills it"): `bolt` breaks into the wall of `bore` (the hole … [more: --detail N0590]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case push: 1 load, 3 supports; the loads add up to 250 N toward +y
+    force 250 N over grip.bar.side (5,953.6 mm², 1 face) toward +y on `grip`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side)
+    fixed grip.socket on `grip` (7,716.4 mm², 3 faces, facing -z)
+    fixed upper.tube.bore on `upper` (5,415.7 mm², 1 face, facing (0.025, 0.002, 1))
+    fixed spigot.body.outside on `spigot` (5,661 mm², 1 face, facing (-0.004, 0, -1))
+  case twist: 1 load, 3 supports; the loads add up to 150 N toward +y
+    force 150 N over grip.bar.side (1,692 mm², 1 face) toward +y on `grip`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side)
+    fixed grip.socket on `grip` (7,716.4 mm², 3 faces, facing -z)
+    fixed upper.tube.bore on `upper` (5,415.7 mm², 1 face, facing (0.025, 0.002, 1))
+    fixed spigot.body.outside on `spigot` (5,661 mm², 1 face, facing (-0.004, 0, -1))
+  case lean: 1 load, 3 supports; the loads add up to 400 N toward -z
+    force 400 N over grip.bar.side (2,047.3 mm², 1 face) toward -z on `grip`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side)
+    fixed grip.socket on `grip` (7,716.4 mm², 3 faces, facing -z)
+    fixed upper.tube.bore on `upper` (5,415.7 mm², 1 face, facing (0.025, 0.002, 1))
+    fixed spigot.body.outside on `spigot` (5,661 mm², 1 face, facing (-0.004, 0, -1))
+  case stroke: 2 loads, 3 supports; the loads add up to 1050 N toward +y
+    force 150 N over upper.tube.outside (3,477.6 mm², 1 face) toward +y on `upper`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side)
+    force 900 N over spigot.body.outside (1,480.3 mm², 1 face) toward +y on `spigot`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side); about its hinge that is 6.506 N·m around +z
+    fixed grip.socket on `grip` (7,716.4 mm², 3 faces, facing -z)
+    fixed upper.tube.bore on `upper` (5,415.7 mm², 1 face, facing (0.025, 0.002, 1))
+    fixed spigot.body.outside on `spigot` (5,661 mm², 1 face, facing (-0.004, 0, -1))
+
+problems
+error[E0904] grip.soft: a fillet running on smoothly from the edge between ends.face and flat.floor to the edge between bar.side and flat.floor is not built yet: the faces curve differently where they meet, near (49.40, -9.38, 468.00)
+  --> design.weave:28:17
+   |  soft = fillet edges(flat, [bar.side, ends]) 2
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `ends` already rounded an edge that runs into this corner: make `flat` before `ends` and round these edges together with `ends`'s (one fillet with both selections, or `fillet outside <size>` for every outside edge), or fillet these edges before `ends`
+   = kernel: fillet, blend-trace (not-built): ends.face (spline), flat.floor (plane), bar.side (spline), flat.floor (plane); at (49.401, -9.385, 468)
+warning[W0751] grip: `grip` lying on its +z side needs support under 271.8 mm²: `bar.side` overhangs at 51 deg from upright (50 prints), 242.6 mm² at [x -49.4..49.4, y -13.3..13.3, z 466.6..468]; `ends.face` overhangs at 54 deg from upright (50 prints), 29.2 mm² at [x -52.8..52.8, y -11.5..11.5, z 466.1..468]
+  --> design.weave:23:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0685] collar.bolt[1]: the M5x40 socket head screw screws at `collar.bolt[1]` do not pass through their nuts in `collar.nut`: they end 0.3 mm past the nut's far face, and should stand 1.25 mm out of it so the thread takes the nut's whole height
+  --> design.weave:89:1
+   = fix: use M5x45: replace the line with `hardware M5x45 socket head screw x1 at collar.bolt[1] nut: collar.nut "joint bolt, A4 stainless"` (not tried in time, so build it to check)
+summarised: the full digest is 19325 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 9 checks pass; first error[E0904] grip.soft; fix: `ends` already rounded an edge that runs into this corner: make `flat` before `ends` and round these edges together with `ends`'s (one fillet with both selectio…; all of them, with fixes, under `problems` above
+part grip (ASA, printed): 112 x 37.733 x 94 mm (x -56..56, y -18.867..18.867, z 374..468), 133,350 mm³, 17 faces, 3 holes or loops through
+part collar (ASA): 48.334 x 37.82 x 60 mm (x -24.167..24.167, y -18.91..18.91, z 0.2..60.2), 35,574.8 mm³, 81 faces, 5 holes or loops through
+part grip_pin (reference, ss316): 36 x 5 x 5 mm (x -18..18, y -2.5..2.5, z 393.5..398.5), 706.9 mm³, 3 faces
+  pass  safety_factor(grip) >= 3  (safety_factor(grip) is 5.59 (against yield 25.7 MPa along the part, by beam bending: the section through (0, 0, 431.2) (31.8 x 33.1 mm, 828 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 4.6 
+  pass  safety_factor(upper) >= 1.5  (safety_factor(upper) is 1.76 (against Aluminium 6063-T5 yield 145 MPa in the peak's direction; peak 82.5 MPa at (-0.9, 12.5, 71.7), on `tube.bore`, at a face that is held) in case stroke [FEA: 78,177 quadratic tets, from t
+  pass  safety_factor(spigot) >= 2  (safety_factor(spigot) is 2.22 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 113 MPa at (10.3, -6.9, 21), where `body.outside` meets `h45.side`, at a face that is held) in case stroke [FEA: 47,488 qu
+  pass  single_solid(grip)  [C0101]
+  pass  single_solid(collar)  [C0101]
+  pass  min_wall(collar) >= 1.6  (min_wall(collar) is 2.451 mm, between `bore.side` and `mark.side(+y)` near (0.2, -15.4, 3.8))  [C0201]
+  pass  min_wall(ring) >= 1.6  (min_wall(ring) is 2.648 mm, between `l0.floor` and `t0.side` near (0, -17.8, -4.3))  [C0201]
+  pass  gap(spigot, upper) >= 0.05  (gap(spigot, upper) is 0.08 mm at the closest, near (8.3, -9.3, 40.3), between `spigot.body` and `upper.tube`)  [C0202]
+  pass  fits_bed(grip, bed: size(220, 220, 250))  [C0102]
+note[N0201] hardware: M5x40 socket head screw screws into captive nuts in `collar.nut`: the nut's middle is 37.4 mm below the hole's face and the screw passes 0.3 mm beyond it
+note[N0201] hardware: 1x M5x40 socket head screw at `collar.bolt[1]`: 40 mm long, driven toward -x, from under the head; too short to pass through the captive nuts in `collar.nut` (W0685)
+note[N0201] hardware: 2x M5 lock nut at `collar.nut`: pocket opens +x
+note[N0202] bill of materials: make grip (142.7 g ASA, 133.4 cm³), upper (141.1 g Aluminium 6063-T5, 52.3 cm³), collar (38.1 g ASA, 35.6 cm³), spigot (82.4 g … [more: --detail N0202]
+canoe_paddle_grip_and_joint: T grip and a bolted feathering joint (0, 45, 60 degrees) for a two piece canoe paddle in 28 x 1.5 aluminium tube
+built in 1851 ms, 8 parts, 1 error, 2 warnings (2 accepted); 9 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0904] grip.soft: a fillet running on smoothly from the edge between ends.face and flat.floor to the edge between bar.side and flat.floor is not built yet: the faces curve differently where they meet, near (49.40, -9.38, 468.00)
+  --> design.weave:28:17
+   |  soft = fillet edges(flat, [bar.side, ends]) 2
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `ends` already rounded an edge that runs into this corner: make `flat` before `ends` and round these edges together with `ends`'s (one fillet with both selections, or `fillet outside <size>` for every outside edge), or fillet these edges before `ends`
+   = kernel: fillet, blend-trace (not-built): ends.face (spline), flat.floor (plane), bar.side (spline), flat.floor (plane); at (49.401, -9.385, 468)
+warning[W0751] grip: `grip` lying on its +z side needs support under 271.8 mm²: `bar.side` overhangs at 51 deg from upright (50 prints), 242.6 mm² at [x -49.4..49.4, y -13.3..13.3, z 466.6..468]; `ends.face` overhangs at 54 deg from upright (50 prints), 29.2 mm² at [x -52.8..52.8, y -11.5..11.5, z 466.1..468]
+warning[W0685] collar.bolt[1]: the M5x40 socket head screw screws at `collar.bolt[1]` do not pass through their nuts in `collar.nut`: they end 0.3 mm past the nut's far face, and should stand 1.25 mm out of it so the thread takes the nut's whole height
+(posed for the picture only: checks, notes, warnings and the hardware between parts are of the design as modelled)
+Form (advisory) lower: 56.2 cm³ solid, 15.9% of axis-aligned box, volume centroid 50% up, largest planar face 125 mm². Approx. silhouette fill front/right/top 100/100/16%. Outline (the silhouette's shape): front fills 100% of its hull, 0.06 wide per tall, no notches, 0 holes; right fills 100% of its hull, 0.06 wide per tall, no notches, 0 holes; top fills 20% of its hull, 1.00 wide per tall, no notches, 1 hole.
+Form (advisory) upper: 52.3 cm³ solid, 15.9% of axis-aligned box, volume centroid 50% up, largest planar face 125 mm². Approx. silhouette fill front/right/top 100/100/16%. Outline (the silhouette's shape): front fills 100% of its hull, 0.06 wide per tall, no notches, 0 holes; right fills 99% of its hull, 0.06 wide per tall, no notches, 2 holes; top fills 20% of its hull, 1.00 wide per tall, no notches, 1 hole.
+Form (advisory) spigot: 30.4 cm³ solid, 31.9% of axis-aligned box, volume centroid 50% up, largest planar face 200 mm². Approx. silhouette fill front/right/top 100/99/32%. Outline (the silhouette's shape): front fills 100% of its hull, 0.16 wide per tall, no notches, 0 holes; right fills 99% of its hull, 0.16 wide per tall, no notches, 1 hole; top fills 41% of its hull, 1.00 wide per tall, no notches, 1 hole.
+wrote a.png (1 view, drawn on the CPU in 120 ms)
+Form (advisory) lower: 56.2 cm³ solid, 15.9% of axis-aligned box, volume centroid 50% up, largest planar face 125 mm². Approx. silhouette fill front/right/top 100/100/16%. Outline (the silhouette's shape): front fills 100% of its hull, 0.06 wide per tall, no notches, 0 holes; right fills 100% of its hull, 0.06 wide per tall, no notches, 0 holes; top fills 20% of its hull, 1.00 wide per tall, no notches, 1 hole.
+Form (advisory) upper: 52.3 cm³ solid, 15.9% of axis-aligned box, volume centroid 50% up, largest planar face 125 mm². Approx. silhouette fill front/right/top 100/100/16%. Outline (the silhouette's shape): front fills 100% of its hull, 0.06 wide per tall, no notches, 0 holes; right fills 99% of its hull, 0.06 wide per tall, no notches, 2 holes; top fills 20% of its hull, 1.00 wide per tall, no notches, 1 hole.
+Form (advisory) spigot: 30.4 cm³ solid, 31.9% of axis-aligned box, volume centroid 50% up, largest planar face 200 mm². Approx. silhouette fill front/right/top 100/99/33%. Outline (the silhouette's shape): front fills 100% of its hull, 0.16 wide per tall, no notches, 0 holes; right fills 99% of its hull, 0.16 wide per tall, no notches, 2 holes; top fills 41% of its hull, 1.00 wide per tall, no notches, 1 hole.
+wrote c.png (1 view, drawn on the CPU in 179 ms)
+Traceback (most recent call last):
+  File "<string>", line 2, in <module>
+ModuleNotFoundError: No module named 'PIL'

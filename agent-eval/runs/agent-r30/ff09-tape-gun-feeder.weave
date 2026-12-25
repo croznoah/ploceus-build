@@ -1,0 +1,171 @@
+design rice_feeder "Table-top rice doser for foil pouches: hopper + auger, 20 g per turn, NEMA17, food parts lift off to wash"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+// ---- dose: the pitch follows from these ----
+param dose    = 20 in 10..22            // g of rice per turn
+param density = 0.82 in 0.6..1.0        // g/ml, dry long-grain white rice, loosely poured
+param fill    = 0.85 in 0.6..1.0        // share of the swept room that really moves: CALIBRATE (weigh 10 turns)
+param auger_d = 40 in 36..42
+param core_d  = 14 in 12..16
+param flight  = 2.4 in 2..3.2           // flight thickness, square to its face
+param run     = 0.7 in 0.5..0.9         // gap flight to tube: thinner than a grain (about 1.6 mm)
+let flight_ax = flight * sqrt(2)        // the flight leans 45 degrees, so it prints without support
+let area      = 3.14159 / 4 * (auger_d*auger_d - core_d*core_d)          // mm2
+let pitch     = dose / density / fill * 1000 / area + flight_ax
+
+// ---- pouch and stand ----
+param pouch_h = 150 in 100..165         // height of the open foil pouch standing on the base
+param dip     = 20 in 10..30            // how far the spout reaches into it
+let base_t = 6
+let spout  = 62                         // spout tip below the auger axis
+let ax     = base_t + pouch_h - dip + spout    // height of the auger axis
+
+// ---- along the auger (x), motor face at 0 ----
+let plate_t = 6
+let bore    = auger_d + 2*run
+let tube_r  = bore/2 + 4
+let xr = 39                             // back of the housing
+let xb = 95                             // front of its square block
+let xc = (xr + xb)/2                    // middle of the hopper
+let xt = 135                            // end of the tube: rice falls off here
+let xw = xt + 30                        // inside of the nose's front wall
+let xf = xw + 4
+let bw = 52                             // block width
+let bh = 27                             // block bottom below the axis
+let bt = 39                             // block top above it: the hopper's skirt clears the tube
+let in_x = 40; let in_y = 36            // throat
+let hop = 160                           // hopper inside, square
+let fun_h = 88                          // funnel height: walls about 55 degrees
+let rim_h = 20
+let zt = ax + bt                        // top of the block
+let nose_id = 2*tube_r + 0.5
+let lock_y  = tube_r + 14               // face the nose's thumb screw sits on
+let lock_x  = 110
+let shelf_y = 30
+
+part motor reference { m = std.nema17() at {x: 0, y: 0, z: ax} along -x }
+
+// throat seen from above: its front end is a 45 degree point, which prints without support and lets grains slip past the flight's edge
+let throat_shape(g) = polygon([-in_x/2 + g, -in_y/2 + g, r: 4], [in_x/2 - in_y/2, -in_y/2 + g, r: 4], [in_x/2 - 1.4*g, 0, r: 4], [in_x/2 - in_y/2, in_y/2 - g, r: 4], [-in_x/2 + g, in_y/2 - g, r: 4])
+
+part stand material PETG color "#39424e" {
+  base   = rounded_box(215, 180, h: base_t, r: 14) at {x: 77.5, y: 0, z: 0}
+  column = add polygon([4, base_t - 1], [80, base_t - 1], [70, base_t + 14], [70, ax - bh - 41], [xb, ax - bh - 16], [xb, ax - bh], [0, ax - bh], [0, ax - bh - 16], [10, ax - bh - 26], [10, base_t + 14], h: 2*shelf_y) at {x: 0, y: shelf_y, z: 0} along -y
+  window = cut polygon([24, base_t + 14], [56, base_t + 14], [56, ax - bh - 48], [40, ax - bh - 32], [24, ax - bh - 48], h: 2*shelf_y + 2) at {x: 0, y: shelf_y + 1, z: 0} along -y
+  plate  = add box(x: plate_t, y: 2*shelf_y, z: bh + 24) at {x: plate_t/2, y: 0, z: ax - bh}
+  webs   = add polygon([plate_t - 1, ax - bh - 1], [22, ax - bh - 1], [plate_t - 1, ax - bh + 16], h: 4) at [{x: 0, y: shelf_y, z: 0}, {x: 0, y: 4 - shelf_y, z: 0}] along -y
+  pilot  = cut hole(d: 23, print: teardrop) at {x: plate_t, y: 0, z: ax} along -x through 10
+  screws = cut hole(M3 clearance) at [{x: plate_t, y: 15.5, z: ax + 15.5}, {x: plate_t, y: -15.5, z: ax + 15.5}, {x: plate_t, y: 15.5, z: ax - 15.5}, {x: plate_t, y: -15.5, z: ax - 15.5}] along -x through 10
+  slot   = cut polygon([-10.3, 0.5], [10.3, 0.5], [17.3, -9.3], [-17.3, -9.3], h: xb - xr + 2) at {x: xr, y: 0, z: ax - bh} along +x
+  lock   = cut hole(M4x8.1 heat set insert) at {x: xc, y: shelf_y, z: ax - bh - 4.5} along -y
+  lock_p = cut hole(d: 4.5) at {x: xc, y: shelf_y, z: ax - bh - 4.5} along -y through 18
+  bench  = cut hole(M4 clearance) on base.top at [{x: -16, y: 76}, {x: -16, y: -76}, {x: 171, y: 76}, {x: 171, y: -76}] through
+}
+
+part coupler material PETG color "#e8823a" print: +x {
+  body   = cylinder(d: 24, h: 29) at {x: 8.5, y: 0, z: ax} along +x
+  shaft  = cut hole(d: 5.2, depth: 16.5) at {x: 8.5, y: 0, z: ax} along +x
+  socket = cut hex(af: 10.4, h: 13) at {x: 24.9, y: 0, z: ax} along +x
+  grub   = cut hole(M3 heat-set insert) at {x: 15, y: 12, z: ax} along -y
+  grub_p = cut hole(d: 3.2) at {x: 15, y: 12, z: ax} along -y through 12
+  foot   = chamfer edges(body.top, socket) 0.5
+}
+
+part housing material PETG color "#f2efe6" print: -x {
+  tube   = cylinder(d: 2*tube_r, h: xt - xr) at {x: xr, y: 0, z: ax} along +x
+  block  = add box(x: xb - xr, y: bw, z: bh + bt - 7) at {x: xc, y: 0, z: ax - bh}
+  seat   = add loft(rect(xb - xr, bw), rect(xb - xr - 14, bw - 14), h: 7) at {x: xc, y: 0, z: zt - 7}
+  rail   = add polygon([-10, 0.5], [10, 0.5], [17, -9], [-17, -9], h: xb - xr) at {x: xr, y: 0, z: ax - bh} along +x
+  room   = cut cylinder(d: bore, h: xt - xr) at {x: xr + 5, y: 0, z: ax} along +x
+  back   = cut hole(d: core_d + 0.6) at {x: xr - 1, y: 0, z: ax} along +x through 8
+  inlet  = cut throat_shape(0, h: bt + 1) at {x: xc, y: 0, z: ax}
+  pin_n  = cut hole(d: 4.6, depth: 2.4) at {x: lock_x, y: tube_r, z: ax} along -y
+  pin_s  = cut hole(d: 4.6, depth: 12) at {x: xc, y: 20, z: ax - bh - 4.5} along -y
+}
+
+let reach = (auger_d - core_d)/4        // half the flight's width
+let x0 = xr + 5 + 3 + reach + flight_ax/2
+part auger material PETG color "#e8823a" print: +x {
+  core   = cylinder(d: core_d, h: xw - 0.6 - xr + 1) at {x: xr - 1, y: 0, z: ax} along +x
+  tail   = add hex(af: 10, h: 12.5) at {x: xr - 13, y: 0, z: ax} along +x
+  foot   = add cylinder(d: 22, h: 7) at {x: xw - 7.6, y: 0, z: ax} along +x      // front journal, and a wide foot to print on
+  cone_f = add cone(core_d, 22, h: 4) at {x: xw - 11.6, y: 0, z: ax} along +x
+  collar = add cylinder(d: 22, h: 1.5) at {x: xr + 5.4, y: 0, z: ax} along +x
+  cone_c = add cone(22, core_d, h: 4) at {x: xr + 6.9, y: 0, z: ax} along +x
+  screw  = add sweep(polygon([-reach - 0.8, -reach - 0.8 - flight_ax/2], [reach, reach - flight_ax/2], [reach, reach + flight_ax/2], [-reach - 0.8, -reach - 0.8 + flight_ax/2]), along: helix(d: (auger_d + core_d)/2, pitch: pitch, turns: (xt - x0 - 6)/pitch)) at {x: x0, y: 0, z: ax} along +x
+  lead   = chamfer tail.bottom.edges 1
+}
+
+part nose material PETG color "#e8823a" print: +x {
+  shell_ = cylinder(d: nose_id + 6, h: xf - 100) at {x: 100, y: 0, z: ax} along +x
+  chute  = add polygon([-nose_id/2 - 3, 0], [-18, -spout + 14], [-18, -spout], [18, -spout], [18, -spout + 14], [nose_id/2 + 3, 0], h: xf - xt + 3) at {x: xt - 3, y: 0, z: ax} along +x
+  ridge  = add box(x: xf - 100, y: lock_y - tube_r - 1, z: 16) at {x: (100 + xf)/2, y: (lock_y + tube_r + 1)/2, z: ax - 8}
+  room   = cut cylinder(d: nose_id, h: xw - 99) at {x: 99, y: 0, z: ax} along +x
+  fall   = cut loft(polygon([xw, -15], [xw, 15], [xw - 15, 15], [xt, 0], [xw - 15, -15]), polygon([xw, -15], [xw, 15], [xw - 15, 15], [xt, 0], [xw - 15, -15]),
+             polygon([xw, -24], [xw, 24], [xw - 6, 24], [xt, 0], [xw - 6, -24]), at: [0, 15, spout + 1], ruled: true) at {x: 0, y: 0, z: ax - spout - 1}
+  boss   = add cylinder(d: 29, h: 9) at {x: xw - 8, y: 0, z: ax} along +x
+  pivot  = cut hole(d: 22.6, depth: 8) at {x: xw - 8, y: 0, z: ax} along +x
+  lock   = cut hole(M4x8.1 heat set insert) at {x: lock_x, y: lock_y, z: ax} along -y
+  lock_p = cut hole(d: 4.5) at {x: lock_x, y: lock_y, z: ax} along -y through 18
+}
+
+part hopper material PETG color "#f2efe6" print: +z {
+  skirt  = box(x: xb - xr + 6.6, y: bw + 6.6, z: 23) at {x: xc, y: 0, z: zt - 13}
+  funnel = add loft(rect(xb - xr + 6.6, bw + 6.6, r: 3), rect(hop + 7, hop + 7, r: 13), h: fun_h - 10) at {x: xc, y: 0, z: zt + 10}
+  rim    = add rounded_box(hop + 7, hop + 7, h: rim_h, r: 13) at {x: xc, y: 0, z: zt + fun_h}
+  seat   = cut box(x: xb - xr + 0.6, y: bw + 0.6, z: 7.3) at {x: xc, y: 0, z: zt - 14}
+  seat_c = cut loft(rect(xb - xr + 0.6, bw + 0.6), rect(xb - xr - 13.4, bw - 13.4), h: 7) at {x: xc, y: 0, z: zt - 6.7}
+  throat = cut throat_shape(0.5, h: 4) at {x: xc, y: 0, z: zt - 2}
+  inside = cut loft(throat_shape(0.5), rect(hop, hop, r: 10), h: fun_h - 1) at {x: xc, y: 0, z: zt + 1}
+  mouth  = cut rounded_box(hop, hop, h: rim_h + 1, r: 10) at {x: xc, y: 0, z: zt + fun_h}
+}
+
+// ---- what it works with, not printed ----
+part rice reference color "#e9dcae" weighs 1.1 kg {
+  fill_f = loft(throat_shape(1.5), rect(hop - 2, hop - 2, r: 9), h: fun_h - 1) at {x: xc, y: 0, z: zt + 1}
+  fill_r = add rounded_box(hop - 2, hop - 2, h: rim_h - 2, r: 9) at {x: xc, y: 0, z: zt + fun_h}
+}
+part pouch reference color "#c9ced6" weighs 0.1 kg {
+  bag  = rounded_box(50, 110, h: pouch_h, r: 20) at {x: xt + 15, y: 0, z: base_t}
+  open = cut rounded_box(49, 109, h: pouch_h, r: 19.5) at {x: xt + 15, y: 0, z: base_t + 0.5}
+}
+
+part lid material PETG color "#39424e" print: flipped {
+  cap  = rounded_box(hop + 14, hop + 14, h: 12, r: 16) at {x: xc, y: 0, z: zt + fun_h + rim_h - 9.4}
+  room = cut rounded_box(hop + 8.2, hop + 8.2, h: 9.4, r: 13.6) at {x: xc, y: 0, z: zt + fun_h + rim_h - 9.4}
+}
+
+hardware M3x10 socket head x4 at stand.screws "motor screws"
+hardware M4x8.1 heat set insert x1 at stand.lock
+hardware M4x8.1 heat set insert x1 at nose.lock
+hardware M3 heat-set insert x1 at coupler.grub
+hardware M4x20 thumb screw x1 at stand.lock "housing lock"
+hardware M4x16 thumb screw x1 at nose.lock "nose lock"
+hardware M3x8 set screw x1 at coupler.grub
+
+assembly {
+  coupler hinge +x at {x: 0, y: 0, z: ax} continuous "motor turns the auger"
+  auger   with coupler
+}
+
+check single_solid(auger)
+check single_solid(housing)
+check single_solid(nose)
+check single_solid(stand)
+check single_solid(hopper)
+check min_wall(housing) >= 1.5
+check min_wall(hopper) >= 1.6
+check min_wall(nose) >= 1.6
+check min_wall(auger) >= 2
+check gap(auger.screw, housing.room) >= 0.4
+check tip_angle(stand, with: [motor, housing, auger, nose, hopper, lid, rice]) >= 10 deg
+
+fixed stand.base.bottom
+load 40 N on stand.column.side(6)
+check safety_factor(stand) >= 3
+loadcase knock { load 30 N on stand.plate.side(+x) toward -x }
+check deflection(stand) <= 1 mm
+check volume(rice) >= 1300 ml
+check fits_bed(stand, bed: size(220, 220, 250))
+accept W0731 nose.fall "the chute is meant to open out of the auger room; nothing bears on that wall, the auger turns in nose.pivot"

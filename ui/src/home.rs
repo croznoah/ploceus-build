@@ -10,8 +10,8 @@ use crate::app::{App, HeroOld, HeroTarget, Nav};
 use crate::chrome;
 use crate::data::Project;
 use crate::icons;
-use crate::theme::{Theme, alpha, mix, mono, sans};
-use crate::widgets::{self, MenuItem, Pill, anim, cr, galley, galley_elide, galley_wrap, put, theme};
+use crate::theme::{Theme, alpha, mix, sans};
+use crate::widgets::{self, MenuItem, anim, cr, galley, galley_elide, put, theme};
 
 #[derive(Default)]
 pub struct HomeState {
@@ -237,10 +237,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     // `rise`: the column fades in and settles 8px, 0.5s --ease.
     let q = widgets::play(ui.ctx(), start, 0.0, 0.5, widgets::ease);
     let col_w = COL.min(full.width() - 48.0);
-    let setup_h = setup_card_height(ui, col_w);
     // The drawing, the Recent line, and the links at the foot; the list takes what is left.
     let (head, foot) = (ART.y + 37.0, 45.0);
-    let around = head + setup_h + 8.0 + foot;
+    let around = head + 8.0 + foot;
     let fit = ((full.height() - 40.0 - around) / ROW).floor().max(1.0) as usize;
     let rows = recent.len().min(SHOWN).min(fit);
     let list_h = rows.max(1) as f32 * ROW + 8.0;
@@ -267,10 +266,6 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
 
     let mut y = top + ART.y;
-    if setup_h > 0.0 {
-        setup_card(ui, Rect::from_min_size(pos2(left, y), vec2(col_w, setup_h - 24.0)), &t);
-        y += setup_h;
-    }
 
     // ------------------------------------------------ recent
     put(&p, pos2(left, y + 11.0), Align2::LEFT_CENTER, widgets::caps(ui, "Recent designs", &t));
@@ -829,64 +824,6 @@ pub fn remember(app: &mut App, path: &Path) {
     list.truncate(30);
     save(&list);
     app.home.recent = Some(list);
-}
-
-// ---------------------------------------------------------------- browser setup
-
-/// The research browser's first-launch download, while it runs or if it failed.
-/// Height including its 24px bottom margin, 0 when hidden.
-fn setup_card_height(ui: &Ui, w: f32) -> f32 {
-    use crate::browser_setup::Status;
-    match crate::browser_setup::status() {
-        Status::Installing { .. } => 14.0 + 18.0 + 2.0 + 18.0 + 10.0 + 4.0 + 14.0 + 24.0,
-        Status::Failed(e) => {
-            let g = galley_wrap(ui, &e, mono(11.0, 400), Color32::WHITE, w - 36.0);
-            14.0 + 18.0 + 2.0 + 18.0 + 10.0 + g.size().y.min(11.0 * 1.4 * 4.0) + 14.0 + 24.0
-        }
-        _ => 0.0,
-    }
-}
-
-fn setup_card(ui: &mut Ui, r: Rect, t: &Theme) {
-    use crate::browser_setup::Status;
-    let status = crate::browser_setup::status();
-    let failed = matches!(status, Status::Failed(_));
-    let (bg, fg) = if failed { (t.bad_bg, t.bad) } else { (t.warn_bg, t.warn) };
-    let p = ui.painter().clone();
-    p.rect_filled(r, cr(16.0), bg);
-    let x = r.left() + 18.0;
-    let y = r.top() + 14.0;
-    let mb = |b: u64| (b as f64 / 1e6).round() as u64;
-    let (title, small) = match &status {
-        Status::Installing { done, total, .. } if *total > 0 => (
-            format!("Setting up the research browser… {} of {} MB", mb(*done), mb(*total)),
-            "The agent uses it to look up parts and their dimensions. It downloads once.".to_string(),
-        ),
-        Status::Installing { .. } => ("Setting up the research browser…".to_string(), "Connecting…".to_string()),
-        _ => ("The research browser didn't finish setting up".to_string(), "Check your internet connection and try again.".to_string()),
-    };
-    put(&p, pos2(x, y), Align2::LEFT_TOP, galley(ui, &title, sans(13.0, 700), fg));
-    put(&p, pos2(x, y + 18.0 + 2.0), Align2::LEFT_TOP, galley(ui, &small, sans(13.0, 400), fg.gamma_multiply(0.85)));
-    let below = y + 18.0 + 2.0 + 18.0 + 10.0;
-    match &status {
-        Status::Installing { done, total, .. } => {
-            let bar = Rect::from_min_size(pos2(x, below), vec2(r.width() - 36.0, 4.0));
-            p.rect_filled(bar, cr(4.0), fg.gamma_multiply(0.18));
-            let k = if *total > 0 { (*done as f32 / *total as f32).clamp(0.0, 1.0) } else { 0.0 };
-            let k = crate::files::motion::value(ui.ctx(), ui.scope_id().with("setup-bar"), k, 0.3, crate::files::motion::EASE);
-            p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * k, 4.0)), cr(4.0), fg);
-        }
-        Status::Failed(e) => {
-            let g = galley_wrap(ui, e, mono(11.0, 400), fg.gamma_multiply(0.8), r.width() - 36.0);
-            let clip = Rect::from_min_size(pos2(x, below), vec2(r.width() - 36.0, 11.0 * 1.4 * 4.0));
-            ui.painter().with_clip_rect(clip).galley(clip.min, g, fg);
-            let pill = Pill::new("Try again").icon(icons::ROTATE_CW);
-            if pill.show_at(ui, pos2(r.right() - 18.0, r.top() + 14.0), Align2::RIGHT_TOP).clicked() {
-                crate::browser_setup::install();
-            }
-        }
-        _ => {}
-    }
 }
 
 #[cfg(test)]

@@ -85,11 +85,12 @@ fn general(app: &mut App, ui: &mut Ui, page: &mut Page) {
     let mut size = was;
     page.rows(ui, vec![
         Row {
+            icon: None,
             title: "Theme",
             note: "",
             control: Control::Pick(&[SegOpt::both(icons::SUN, "Light"), SegOpt::both(icons::MOON, "Dark"), SegOpt::both(icons::MONITOR, "System")], &mut theme),
         },
-        Row { title: "Scale", note: &keys, control: Control::Menu(&sizes, &mut size) },
+        Row { icon: None, title: "Scale", note: &keys, control: Control::Menu(&sizes, &mut size) },
     ]);
     if size != was {
         p.scale = prefs::SCALES[size];
@@ -100,18 +101,19 @@ fn general(app: &mut App, ui: &mut Ui, page: &mut Page) {
     let sending = format!("Queue holds your message until the agent finishes. Steer adds it to the reply under way. {other} does the other for one message.");
     page.rows(ui, vec![
         Row {
+            icon: None,
             title: "Chat position",
             note: if p.chat == ChatPosition::Floating { "Drag it by its header, and by its edges to size it." } else { "" },
             control: Control::Pick(&["Floating", "Left", "Right"].map(SegOpt::label), &mut place),
         },
-        Row { title: "Sending while the agent works", note: &sending, control: Control::Pick(&["Queue", "Steer"].map(SegOpt::label), &mut way) },
+        Row { icon: None, title: "Sending while the agent works", note: &sending, control: Control::Pick(&["Queue", "Steer"].map(SegOpt::label), &mut way) },
     ]);
 
     page.section(ui, "Notifications");
     let mut listen = false;
     page.rows(ui, vec![
-        Row { title: "Notify me when the agent finishes or needs me", note: "When you’re not looking at its chat.", control: Control::Switch(&mut p.notify, None) },
-        Row { title: "Play sounds", note: "Chime when the agent finishes or needs you.", control: Control::Switch(&mut p.sounds, Some(("Preview", &mut listen))) },
+        Row { icon: None, title: "Notify me when the agent finishes or needs me", note: "When you’re not looking at its chat.", control: Control::Switch(&mut p.notify, None) },
+        Row { icon: None, title: "Play sounds", note: "Chime when the agent finishes or needs you.", control: Control::Switch(&mut p.sounds, Some(("Preview", &mut listen))) },
     ]);
     if listen {
         crate::alerts::play(Chime::Done);
@@ -119,6 +121,7 @@ fn general(app: &mut App, ui: &mut Ui, page: &mut Page) {
 
     page.section(ui, "Power");
     page.rows(ui, vec![Row {
+        icon: None,
         title: "Keep awake",
         note: "Your computer stays on while agents work, or the whole time Ploceus is open. The screen still turns off, and closing the lid still puts it to sleep.",
         control: Control::Pick(&["Off", "While agents work", "Always"].map(SegOpt::label), &mut awake),
@@ -129,8 +132,8 @@ fn general(app: &mut App, ui: &mut Ui, page: &mut Page) {
     let designs_dir = crate::agent::new_design_folder().parent().map(|d| d.to_path_buf()).unwrap_or_default();
     let config_dir = crate::app::config_dir().unwrap_or_default();
     page.rows(ui, vec![
-        Row { title: "New designs", note: &crate::home::short_path(&designs_dir), control: Control::Button("Open folder", &mut designs) },
-        Row { title: "Ploceus’s settings", note: &crate::home::short_path(&config_dir), control: Control::Button("Open folder", &mut config) },
+        Row { icon: None, title: "New designs", note: &crate::home::short_path(&designs_dir), control: Control::Button("Open folder", &mut designs) },
+        Row { icon: None, title: "Ploceus’s settings", note: &crate::home::short_path(&config_dir), control: Control::Button("Open folder", &mut config) },
     ]);
     for (open, dir) in [(designs, designs_dir), (config, config_dir)] {
         if open {
@@ -152,6 +155,35 @@ fn agents(app: &mut App, ui: &mut Ui, page: &mut Page) {
     let r = page.card(ui, crate::providers::height(&app.editor.chat.providers) + 12.0);
     crate::providers::rows(ui, r.shrink2(vec2(18.0, 6.0)), &mut app.editor.chat.providers, &t);
     page.caption(ui, None, t.text2, "Each runs the program installed on this computer, on its own sign-in and your own plan. Pick between them, and their models, under the chat box.");
+
+    page.section(ui, "Tools");
+    use crate::browser_setup::{self as browser, Status};
+    const FOR: &str = "Agents look things up on the web with it.";
+    let mb = |b: u64| (b as f64 / 1e6).round() as u64;
+    let size = browser::download_mb().map(|mb| format!(" It is a {mb} MB download.")).unwrap_or_default();
+    let (mut put_in, mut take_out) = (false, false);
+    let (note, control);
+    let progress;
+    match browser::status() {
+        _ if !browser::included() => (note, control) = (browser::NOT_INCLUDED.to_string(), Control::Text("")),
+        Status::Installing { done, total, .. } => {
+            progress = if total > 0 { format!("{} of {} MB", mb(done), mb(total)) } else { String::new() };
+            (note, control) = ("Installing".to_string(), Control::Text(&progress));
+        }
+        Status::Ready if browser::removable() => {
+            (note, control) = (format!("{FOR} It takes {} MB. Removing it keeps your sign-ins.", browser::installed_mb()), Control::Button("Remove", &mut take_out));
+        }
+        Status::Ready => (note, control) = (FOR.to_string(), Control::Text("Installed")),
+        Status::Failed(e) => (note, control) = (e, Control::Button("Try again", &mut put_in)),
+        Status::Missing => (note, control) = (format!("{FOR}{size}"), Control::Button("Install", &mut put_in)),
+    }
+    page.rows(ui, vec![Row { icon: Some(icon(icons::COMPASS)), title: "Research browser", note: &note, control }]);
+    if put_in {
+        browser::install();
+    }
+    if take_out {
+        browser::remove();
+    }
     page.y -= 24.0;
 }
 

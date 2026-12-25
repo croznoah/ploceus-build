@@ -1,0 +1,61 @@
+design no4_tote "Replacement tote (rear handle) for a Stanley No. 4 bench plane; toe of the plane is +x"
+
+// Measure these on your plane
+param lean     = 25 in 15..35       "rod angle from vertical, leaning toward the toe"
+param rod_len  = 95 in 85..110      "plane bed to underside of the nut's head, along the rod"
+param rod_d    = 5.6 in 5..7        "rod diameter (7/32 in)"
+param nut_d    = 8 in 7..10         "nut barrel diameter"
+param nut_l    = 19 in 12..26       "nut barrel length below its head"
+param head_d   = 11.2 in 10..15     "nut head diameter"
+param rod_x    = 26 in 22..32       "heel of tote to rod centre, at the bed"
+param boss_d   = 16 in 8..18        "raised rod boss on the bed, diameter"
+param boss_h   = 4 in 0.5..6        "raised rod boss, height"
+param nub_x    = 45 in 38..48       "rod centre to locating nub at the toe of the tote"
+param nub_d    = 7 in 4..10         "locating nub diameter"
+param nub_h    = 3.5 in 0.5..5      "locating nub height"
+// Shape
+param base_l   = 82 in 76..88       "length on the bed"
+param thick    = 24 in 22..28       "width across the hand"
+param round_r  = 9 in 5..10         "roundover for the palm"
+param play     = 0.4 in 0.2..0.8    "gap per side round the metal parts"
+
+let s = sin(lean)
+let c = cos(lean)
+let top = rod_len + 5                       // crown of the tote, along the rod
+let gx(l, v) = rod_x + l*s + v*c            // l along the rod, v forward of it
+let gz(l, v) = l*c - v*s
+let g(l, v) = [gx(l, v), gz(l, v)]
+
+part tote material PETG print: -y color "#5a2f1c" {
+  body = polygon([0, 0], [base_l, 0], [base_l, 4],
+      spline([base_l - 3, 10], [base_l - 12, 13.6], g(38, 16), g(top - 44, 14), g(top - 26, 16), g(top - 13, 20),
+             g(top - 6, 21.5), g(top - 1, 17), g(top, 8), g(top, -8), g(top + 1.5, -24), g(top + 2, -36),
+             g(top - 2, -42), g(top - 8, -36), g(top - 16, -25.5), g(top - 28, -19), g(top - 44, -17), g(40, -19), [10, 21]),
+      [1.5, 5], h: thick) at {x: 0, y: thick/2, z: 0} along -y
+  palm = fillet [edges(body.top, body), edges(body.bottom, body)] round_r
+  bore = cut cylinder(d: rod_d + 2*play, h: 160) at {x: rod_x - 20*s, y: 0, z: -20*c} along [s, 0, c]
+  barrel = cut cylinder(d: nut_d + 2*play, h: 60) at {x: gx(rod_len - nut_l - 2, 0), y: 0, z: gz(rod_len - nut_l - 2, 0)} along [s, 0, c]
+  seat = cut cylinder(d: head_d + 2*play, h: 40) at {x: gx(rod_len, 0), y: 0, z: gz(rod_len, 0)} along [s, 0, c]
+  boss = cut cylinder(d: boss_d + 2*play, h: boss_h + 0.5) at {x: rod_x, y: 0, z: 0}
+  nub = cut cylinder(d: nub_d + 2*play, h: nub_h + 0.5) at {x: rod_x + nub_x, y: 0, z: 0}
+}
+part bed reference color "#777777" {
+  plate = box(130, 50, h: 5) at {x: 45, y: 0, z: -5}
+  rod_boss = add cylinder(d: boss_d, h: boss_h) at {x: rod_x, y: 0, z: 0}
+  stud = add cylinder(d: nub_d, h: nub_h) at {x: rod_x + nub_x, y: 0, z: 0}
+}
+part rod reference color "#b0b0b0" {
+  shank = cylinder(d: rod_d, h: rod_len - 14) at {x: gx(8, 0), y: 0, z: gz(8, 0)} along [s, 0, c]
+}
+part nut reference color "#c9a040" {
+  head = cylinder(d: head_d, h: 4) at {x: gx(rod_len, 0), y: 0, z: gz(rod_len, 0)} along [s, 0, c]
+  sleeve = add cylinder(d: nut_d, h: nut_l) at {x: gx(rod_len - nut_l, 0), y: 0, z: gz(rod_len - nut_l, 0)} along [s, 0, c]
+  thread_hole = cut cylinder(d: rod_d, h: nut_l - 4) at {x: gx(rod_len - nut_l, 0), y: 0, z: gz(rod_len - nut_l, 0)} along [s, 0, c]
+}
+
+// A hard shove with the palm; the base is held to the bed by the rod
+fixed tote.body.side(1)
+load 250 N on tote.seat.floor toward +x
+check safety_factor(tote) >= 3
+check single_solid(tote)
+check min_wall(tote) >= 2.4

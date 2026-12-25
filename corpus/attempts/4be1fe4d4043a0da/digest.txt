@@ -1,0 +1,55 @@
+chameleon: Chameleon that hangs on a shelf edge, printed lying on its side
+built in 2568 ms, 2 parts, 1 error, 1 warning; 2 checks pass, 1 not run; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 chameleon.sole_top.floor, W0598 chameleon.mouth (each with its fix under `problems` at the end)
+checks
+  pass  single_solid(chameleon)  [C0101]
+  pass  min_wall(chameleon) >= 1.6  (min_wall(chameleon) is 3.056 mm, between `head.bottom` and `tail.side` near (-4.7, -1.5, -54.4))  [C0201]
+  look  looks("front: a chameleon in profile, pointed casque and snout, big turret eye, crest of beads down the back, front foot on top of the shelf and back foot under it, tail wound two turns into a spiral", seen: "front: chameleon profile with a pointed casque and snout, round turret eye with pupil, mouth line, slim body with seven beads down the back, one foot on the shelf and one under it, tail in a two-turn spiral with a small ball at its end")  (observation recorded, visual match unverifi
+  skip  safety_factor(chameleon) >= 2  (the line `fixed chameleon.sole_top.floor` of case tug could not be read, so nothing is solved without it: see `problems`)  [C0303]
+note[N0112] outline: `chameleon` front fills 62% of its hull, 0.45 wide per tall, 4 notches (bottom-left 12% of the hull, 39% deep; top-left 11% of the hull, 27% deep; top-left 5% of the hull, 17% deep; top-right 2% of the hull, 10% deep), 1 hole; right fills 83% of its hull, 0.15 wide per tall, 2 notches (top-left 8% of the hull, 25% deep; bottom 7% of the hull, 39% deep), 0 holes; top fills 85% of its hull, 2.88 … [more: --detail N0112]
+note[N0202] bill of materials: make chameleon (52.2 g PLA, 42.1 cm³); not made here shelf
+note[N0111] sharp outside edges running into the rounds on `chameleon`: 8 (8 curved within [x -10.2..27.1, y -15..0, z 24.6..58.5])
+note[N0110] gaps between parts: `shelf` to `chameleon` 0.3 mm at the closest, near (-4, 0, 9.1)
+note[N0604] print: `chameleon` lies on its +y side (`print: +y`): 62.9 x 141.8 x 21.8 mm, 3723.5 mm² on the bed; needs no support
+note[N0602] material: `chameleon` PLA 52.2 g solid, about 52.2 g printed, 17.51 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case tug: 1 load, 0 supports; the loads add up to 10 N toward -z
+    force 10 N over chameleon.tail.side (2,842.8 mm², 1 face) toward -z on `chameleon`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side)
+  case prise: 1 load, 0 supports; the loads add up to 10 N toward -z
+    force 10 N over chameleon.sole_low.floor (169.7 mm², 1 face) toward -z on `chameleon`
+
+problems
+error[E0641] `chameleon.sole_top.floor`: `chameleon.sole_top` has no face `floor` left in the finished part (cut away, or it ran out of the part) (`chameleon.sole_top.floor` faces +z)
+  --> design.weave:56:7
+   |  fixed chameleon.sole_top.floor
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `chameleon.sole_top.opening` (not tried in time, so build it to check)? That is the cut's closed end; its other faces:  (`chameleon.sole_top.opening` faces -z)
+warning[W0598] chameleon.mouth: `chameleon` has a sliver after `mouth`: head.top and mouth.side(1) meet almost tangentially or almost line up: the edge between them, near (-2, -15, 36.32), is only 1.1e-5 mm long (and 14 more like it)
+  --> design.weave:46:3
+   |  mouth = cut stroke([-16, 39.6 + up], spline([-6, 38.9 + up], [2, 35 + up]), [10, 33.6 + up], w: 1.2, h: 1) at {x: 0, y: -15, z: 0} along +y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: two faces nearly line up or graze each other there: give them the same value so they meet exactly, or move one 0.05 mm or more so they clearly cross or clearly miss
+end: 1 error, 1 warning; 2 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] chameleon.sole_top.floor; fix: did you mean `chameleon.sole_top.opening` (not tried in time, so build it to check)? That is the cut's closed end; its other faces:  (`chameleon.sole_top.openin…; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 62 ms)
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 chameleon.sole_top.floor, W0598 chameleon.mouth (each with its fix under `problems` at the end)
+checks
+  pass  single_solid(chameleon)  [C0101]
+  pass  min_wall(chameleon) >= 1.6  (min_wall(chameleon) is 3.056 mm, between `head.bottom` and `tail.side` near (-4.7, -1.5, -53.9))  [C0201]
+  look  looks("front: a chameleon in profile, pointed casque and snout, big turret eye, crest of beads down the back, front foot on top of the shelf and back foot under it, tail wound two turns into a spiral", seen: "front: chameleon profile with a pointed casque and snout, round turret eye with pup
+  skip  safety_factor(chameleon) >= 2  (the line `fixed chameleon.sole_top.floor` of case tug could not be read, so nothing is solved without it: see `problems`)  [C0303]
+note[N0112] outline: `chameleon` front fills 62% of its hull, 0.45 wide per tall, 4 notches (bottom-left 11% of the hull, 35% deep; top-left 11% of the hull, 27% deep; top-left 5% of the hull, 16% deep; top-right 1% of the hull, 10% deep), 1 hole; right fills 83% of its hull, 0.15 wide per tall, 2 n
+end: 1 error, 1 warning; 2 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] chameleon.sole_top.floor; fix: did you mean `chameleon.sole_top.opening` (not tried in time, so build it to check)? That is the cut's closed end; its other faces:  (`chameleon.sole_top.openin
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 chameleon.sole_top.floor, W0598 chameleon.mouth (each with its fix under `problems` at the end)
+checks
+  pass  single_solid(chameleon)  [C0101]
+  pass  min_wall(chameleon) >= 1.6  (min_wall(chameleon) is 3.056 mm, between `head.bottom` and `tail.side` near (-4.7, -1.5, -55.4))  [C0201]
+  look  looks("front: a chameleon in profile, pointed casque and snout, big turret eye, crest of beads down the back, front foot on top of the shelf and back foot under it, tail wound two turns into a spiral", seen: "front: chameleon profile with a pointed casque and snout, round turret eye with pup
+  skip  safety_factor(chameleon) >= 2  (the line `fixed chameleon.sole_top.floor` of case tug could not be read, so nothing is solved without it: see `problems`)  [C0303]
+note[N0112] outline: `chameleon` front fills 62% of its hull, 0.43 wide per tall, 4 notches (top-left 11% of the hull, 23% deep; bottom-left 11% of the hull, 27% deep; top-left 5% of the hull, 17% deep; top-right 2% of the hull, 10% deep), 4 holes; right fills 84% of its hull, 0.15 wide per tall, 3 
+end: 1 error, 1 warning; 2 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] chameleon.sole_top.floor; fix: did you mean `chameleon.sole_top.opening` (not tried in time, so build it to check)? That is the cut's closed end; its other faces:  (`chameleon.sole_top.openin
+wrote d.png (1 view, drawn on the CPU in 57 ms)
