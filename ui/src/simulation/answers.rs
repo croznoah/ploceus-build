@@ -155,7 +155,7 @@ impl Group {
             Group::Fatigue => "This checks whether a part lasts when its load comes and goes many times.",
             Group::Heat => "This checks whether a part gets hot enough to soften, or runs hot with electronics inside.",
             Group::Printability => "This checks whether each part fits the bed and prints without support.",
-            Group::Making => "This checks whether a shop can make each part: cutters reach it, bends do not crack, moulds open.",
+            Group::Making => "This checks whether a shop can make each part: cutters reach it, bends do not crack, molds open.",
             Group::Size => "This checks weight and size against the limits you set.",
             Group::Fit => "This checks gaps, screws and plugs, and whether the parts go together.",
             Group::Vibration => "This finds the speeds a part rings at, and how far a motor, fan or rough ride shakes it.",
@@ -246,6 +246,11 @@ fn measure(text: &str) -> Option<&str> {
 pub fn group_of(text: &str) -> Group {
     if let Some(m) = measure(text) {
         return known(m).unwrap_or(Group::Other);
+    }
+    // (What a design works its own clearances out as.)
+    let left = text.split(['<', '>']).next().unwrap_or_default().trim();
+    if text.contains(['<', '>']) && ["clear", "clearance", "gap", "fit", "play"].contains(&left.rsplit(['_', '.']).next().unwrap_or_default()) {
+        return Group::Fit;
     }
     // A comparison of values (`material.softening - 15 K >= 50 degC`, `wall >= 1.6`).
     if text.contains(".softening") || text.contains("degC") {
@@ -348,8 +353,24 @@ pub fn summary(b: &Build, reads: &[Read]) -> Summary {
     Summary { title, sub: said.join(", "), groups }
 }
 
+/// A value of the design's own that holds, and that a measure says as well: the same figure against
+/// the same limit ("Top clear is 2.6" beside a gap of 2.6 mm). It is said once, by the measure.
+fn again(b: &Build, reads: &[Read], i: usize) -> bool {
+    let of = |k: usize| {
+        let (less, right) = limit(&b.checks[k].text)?;
+        Some((less, quantity(right)?.0, quantity(reads[k].value.as_deref()?)?.0))
+    };
+    let own = |k: usize| measure(&b.checks[k].text).is_none();
+    if b.checks[i].pass != Some(true) || !own(i) {
+        return false;
+    }
+    let Some(x) = of(i) else { return false };
+    let near = |a: f64, b: f64| (a - b).abs() <= 0.005 * a.abs().max(b.abs());
+    (0..b.checks.len()).filter(|&k| !own(k) && b.checks[k].pass == Some(true)).filter_map(of).any(|y| x.0 == y.0 && near(x.1, y.1) && near(x.2, y.2))
+}
+
 fn answer(group: Group, b: &Build, reads: &[Read]) -> Answer {
-    let checks: Vec<usize> = (0..b.checks.len()).filter(|&i| group_of(&b.checks[i].text) == group).collect();
+    let checks: Vec<usize> = (0..b.checks.len()).filter(|&i| group_of(&b.checks[i].text) == group && !again(b, reads, i)).collect();
     let warnings: Vec<usize> = (0..b.diags.len()).filter(|&i| !b.diags[i].error && warned(&b.diags[i].code) == Some(group)).collect();
     let mut status = if checks.iter().any(|&i| b.checks[i].pass == Some(false)) {
         Status::Fail
@@ -1165,20 +1186,20 @@ pub fn side_words(side: &str) -> &'static str {
         "+y" => "on its back",
         "-y" => "on its front",
         "+z" => "upside down",
-        _ => "as modelled",
+        _ => "as modeled",
     }
 }
 
 /// How one part lies on the bed, in words.
 pub fn lies(p: &ploceus_eval::printing::PartPrint) -> &'static str {
     match p.how {
-        ploceus_eval::printing::How::Modelled => "as modelled",
+        ploceus_eval::printing::How::Modelled => "as modeled",
         ploceus_eval::printing::How::Auto => "side picked for you",
         ploceus_eval::printing::How::Written => side_words(&p.side),
     }
 }
 
-/// "PETG, 20% infill, as modelled".
+/// "PETG, 20% infill, as modeled".
 pub fn print_line(b: &Build) -> String {
     let mut materials: Vec<&str> = Vec::new();
     let mut sides: Vec<&str> = Vec::new();
@@ -1194,7 +1215,7 @@ pub fn print_line(b: &Build) -> String {
         materials.extend(b.machine.material.as_deref());
     }
     let side = match sides.as_slice() {
-        [] => "as modelled",
+        [] => "as modeled",
         [one] => one,
         _ => "each part on its own side",
     };
@@ -1616,6 +1637,18 @@ pub fn sentence(c: &Check, r: &Read) -> String {
     s
 }
 
+/// What a check is of, for a line that says how it went after it: "Fits the bed", "Mass of arm".
+pub fn name(c: &Check, r: &Read) -> String {
+    match measure(&c.text) {
+        Some(n) if verdict(n).is_some() || n == "meshes" => sentence(c, r),
+        Some(n) => {
+            let n = runs::pretty(n);
+            if c.text.contains('(') { format!("{n} of {}", lower(&subject(c, r))) } else { n }
+        }
+        None => runs::pretty(&c.text.split(['<', '>']).next().unwrap_or(&c.text).trim().replace('.', " ")),
+    }
+}
+
 /// What a value is held against, after it.
 fn against(less: bool, pass: bool, q: &(f64, String)) -> String {
     let q = shown(q);
@@ -1777,6 +1810,19 @@ mod tests {
         assert_eq!(said, "20 × 40 × 5 mm");
     }
 
+    #[test]
+    fn a_gap_that_is_measured_is_said_once() {
+        let gap = |own: &str| {
+            let b = built(&format!("design d \"d\"\nlet top_clear = 2.6\n{own}\npart a material pla {{ p = box(20, 30, h: 5) }}\npart b material pla {{ p = box(20, 30, h: 5) at {{x: 0, y: 0, z: 7.6}} }}\ncheck gap(a, b) >= 1.5\n"));
+            assert!(b.diags.iter().all(|d| !d.error), "{:?}", b.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+            let said = summed(&b).get(Group::Fit).unwrap().checks.len();
+            (b.checks.len(), said)
+        };
+        // The same figure against the same limit, and one with a limit of its own.
+        assert_eq!(gap("require top_clear >= 1.5"), (2, 1));
+        assert_eq!(gap("require top_clear >= 1"), (2, 2));
+    }
+
     const BRACKET: &str = include_str!("../../../examples/loaded_bracket.weave");
 
     #[test]
@@ -1818,7 +1864,7 @@ mod tests {
         assert_eq!(s.get(Group::Strength).unwrap().short, "Lean · 7.8× safety factor");
         assert_eq!(s.get(Group::Size).unwrap().short, "47.8 g · 61 mm tall");
         assert_eq!(s.get(Group::Printability).unwrap().title, "Needs support under the arm");
-        assert_eq!(print_line(&b), "PETG, 100% infill, as modelled");
+        assert_eq!(print_line(&b), "PETG, 100% infill, as modeled");
         let every: usize = s.groups.iter().map(|a| a.checks.len()).sum();
         assert_eq!(every, b.checks.len(), "every check is on some page");
     }

@@ -172,28 +172,17 @@ pub(super) fn bar(st: &mut ChatState, ui: &mut Ui, bar: Rect, design: u32) {
     }
     let mut close = false;
     if let Some(text) = &mut st.find {
-        let full = Rect::from_min_max(pos2(bar.left() + 14.0, cy - 18.0), pos2(bar.right() - 14.0, cy + 18.0));
         // It opens to the left from where its button was.
-        let field = Rect::from_min_max(pos2(full.left() + (full.width() - 72.0) * (1.0 - k), full.top()), full.max);
+        let field = Rect::from_min_max(pos2(bar.left() + (bar.width() - 100.0) * (1.0 - k), cy - 20.0), pos2(bar.right() - 6.0, cy + 20.0));
         let mut fui = ui.new_child(egui::UiBuilder::new().max_rect(field).id_salt("chats-find"));
         fui.set_clip_rect(field.intersect(ui.clip_rect()));
         fui.multiply_opacity(k);
-        fui.painter().rect_filled(field, cr(18.0), t.bg2);
-        paint(fui.painter(), icons::SEARCH, pos2(field.left() + 19.0, cy), 15.0, t.muted);
-        let edit = egui::TextEdit::singleline(text)
-            .id(id)
-            .frame(egui::Frame::NONE)
-            .font(sans(13.5, 500))
-            .text_color(t.text)
-            .hint_text(egui::RichText::new("Search chats").color(t.muted).font(sans(13.5, 500)))
-            .align(Align2::LEFT_CENTER)
-            .margin(egui::Margin::ZERO);
-        let edit = fui.put(Rect::from_min_max(pos2(field.left() + 35.0, field.top() + 4.0), pos2(field.right() - 36.0, field.bottom() - 4.0)), edit);
+        let find = widgets::search(&mut fui, field, id, text, "Search chats", true);
         // (As it opens: a field that was not there yet when its button was clicked loses focus to that click.)
         if k < 1.0 {
-            edit.request_focus();
+            find.edit.request_focus();
         }
-        close = widgets::IconBtn::new(ic(icons::X, 14.0)).ghost().size(28.0).icon_size(14.0).show(&mut fui, pos2(field.right() - 18.0, cy), "chats-find-x").on_hover_text("Close (Esc)").clicked();
+        close = find.close;
     }
     if close {
         st.find = None;

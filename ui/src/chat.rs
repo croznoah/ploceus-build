@@ -2757,7 +2757,7 @@ fn thread_bar(st: &mut ChatState, ui: &mut Ui, bar: Rect, design: u32, now: f64)
         widgets::IconBtn::new(ic(icon, 17.0)).ghost().size(32.0).icon_size(17.0).show(ui, pos2(x, cy), salt).on_hover_text(tip)
     };
     let x = bar.right() - 14.0 - 16.0;
-    if button(ui, x - 36.0, icons::HISTORY, "chat-list", "All chats in this design").clicked() {
+    if button(ui, x - 36.0, icons::MESSAGES_SQUARE, "chat-list", "All chats in this design").clicked() {
         st.list = true;
     }
 
@@ -3467,7 +3467,7 @@ fn fade(p: &Painter, r: Rect, color: Color32, top: bool) {
 // ---------------------------------------------------------------- the status line
 
 /// Words for the working line, one at a time.
-const VERBS: [&str; 10] = ["Sketching", "Measuring", "Modelling", "Drafting", "Filleting", "Extruding", "Tinkering", "Calibrating", "Chamfering", "Pondering"];
+const VERBS: [&str; 10] = ["Sketching", "Measuring", "Modeling", "Drafting", "Filleting", "Extruding", "Tinkering", "Calibrating", "Chamfering", "Pondering"];
 
 /// While Ploceus works: a turning spark, a verb that shimmers and changes every
 /// few seconds, the time so far and how to stop.
@@ -4211,9 +4211,9 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     } else if !has_timeline {
         // (One that is still building or does not build has something in it too.)
         let begun = can_capture || app.docs.get(&design).is_some_and(|d| d.latest.as_ref().is_none_or(|b| b.errors > 0));
-        if begun { "Ask or describe a change…" } else { "Describe a part or paste a link" }
+        if begun { "Ask or describe a change" } else { "Describe a part or paste a link" }
     } else {
-        "Ask or describe a change…"
+        "Ask or describe a change"
     };
 
     let p = ui.painter().clone();
@@ -4732,27 +4732,18 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
 
         // ---- the search
         let find = Rect::from_min_size(pos2(rect.left(), rect.top() + TABS), vec2(width, FIND));
-        paint(&p, icons::SEARCH, pos2(find.left() + 14.0 + 9.0, find.center().y), 16.0, t.muted);
         let id = gid("picker-search");
-        let field = Rect::from_min_max(pos2(find.left() + 42.0, find.top() + 2.0), pos2(find.right() - 14.0, find.bottom() - 2.0));
-        let edit = egui::TextEdit::singleline(&mut pk.query)
-            .id(id)
-            .frame(egui::Frame::NONE)
-            .font(sans(14.0, 440))
-            .text_color(t.text)
-            .hint_text(egui::RichText::new("Search all models…").color(t.muted).font(sans(14.0, 440)))
-            .align(Align2::LEFT_CENTER)
-            .margin(egui::Margin::ZERO);
-        if ui.put(field, edit).changed() {
+        let find = widgets::search(ui, find, id, &mut pk.query, "Search all models", false);
+        if find.edit.changed() || find.cleared {
             pk.at = None;
         }
         if !close {
             ui.ctx().memory_mut(|m| m.request_focus(id));
         }
-        line(find.bottom());
+        line(rect.top() + TABS + FIND);
 
         // ---- the list
-        let view = Rect::from_min_size(pos2(rect.left() + 6.0, find.bottom() + 6.0), vec2(width - 12.0, list_h - 12.0));
+        let view = Rect::from_min_size(pos2(rect.left() + 6.0, rect.top() + TABS + FIND + 6.0), vec2(width - 12.0, list_h - 12.0));
         if rows.is_empty() {
             let none = if searching { "No model matches" } else { "Looking for its models…" };
             put(&p, pos2(view.center().x, view.top() + ROW / 2.0), Align2::CENTER_CENTER, galley(ui, none, sans(13.5, 480), t.muted));

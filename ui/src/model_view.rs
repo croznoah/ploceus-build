@@ -119,9 +119,10 @@ pub struct ModelState {
     /// What is lit, and how much: what the menu is on, what is under the pointer, and those
     /// fading after them.
     lit: Vec<(Target, f32)>,
-    /// Bought parts, drawn where they go; hidden from the toolbar.
+    /// Bought parts, drawn where they go.
     bought: crate::hardware::Bought,
-    no_bought: bool,
+    /// The parts that are the same, for the list: worked out once for a build.
+    lots: Option<(ModelKind, Vec<(String, Vec<&'static str>)>)>,
     /// A `hardware` line shown by itself, the parts round it faint (and still to be framed).
     spot: Option<(usize, bool)>,
     /// The section as it was last shown, for the card's outro.
@@ -169,7 +170,6 @@ impl ModelState {
     pub fn spot(&mut self, line: Option<usize>) {
         self.spot = line.map(|l| (l, true));
         if line.is_some() {
-            self.no_bought = false;
             self.deck.mode = Mode::Parts;
             self.layout = 0;
             self.menu.at = Place::default();
@@ -316,6 +316,10 @@ struct PartRow {
     dims: [f32; 3],
     /// The part's features, by name.
     features: Vec<String>,
+    /// What the list calls those that are the same as this, and all of them (none: another's row
+    /// stands for it).
+    lot: String,
+    same: Vec<&'static str>,
 }
 
 /// `fmt` in ModelView: one decimal below 100.
@@ -375,7 +379,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     st.checks_k = checks_k;
     let bought_rows: Vec<(crate::hardware::Row, crate::hardware::Picture)> = real
         .as_ref()
-        .map(|b| crate::hardware::rows(b))
+        .map(|b| crate::hardware::bought(b))
         .unwrap_or_default()
         .into_iter()
         .map(|r| {
@@ -386,13 +390,26 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
 
     let infos = renderer.parts_info(&rs.device, kind, project.theme);
     let listed = data::parts(kind);
+    if st.lots.as_ref().is_none_or(|l| l.0 != kind) {
+        st.lots = real.as_ref().and_then(|b| Some((kind, crate::assemble::plan::lots(b.model.as_ref()?))));
+    }
+    let lots = st.lots.as_ref().map(|l| l.1.as_slice()).unwrap_or_default();
     let rows: Vec<PartRow> = infos
         .iter()
         .map(|(name, reference, lo, hi)| {
             let d = listed.iter().find(|p| p.name == *name);
             let features = real.as_ref().and_then(|b| b.part(name)).map(|p| p.features.iter().map(|f| f.name.clone()).collect()).unwrap_or_default();
+            // (One whose first is not on screen speaks for itself.)
+            let lot = lots.iter().find(|l| l.1.contains(name) && infos.iter().any(|i| i.0 == l.1[0]));
+            let (lot, same) = match lot {
+                Some((what, all)) if all[0] == *name => (what.clone(), all.clone()),
+                Some(_) => (String::new(), vec![]),
+                None => (pretty(name), vec![*name]),
+            };
             PartRow {
                 name,
+                lot,
+                same,
                 label: pretty(name),
                 reference: *reference,
                 lo: *lo,
@@ -691,6 +708,11 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         (t, k)
     }));
     // (Stronger from the menu, where the eye still has to find it.)
+    // (A row of the list is of every part that is the same.)
+    let alike = pointed.as_ref().filter(|t| depth == 0 && t.feature.is_none()).map_or(&[][..], |t| {
+        rows.iter().map(|r| &r.same).chain(bought_rows.iter().map(|b| &b.0.parts)).find(|s| s.contains(&t.part)).map_or(&[][..], |s| s.as_slice())
+    });
+    light.extend(alike.iter().filter(|p| Some(**p) != pointed.as_ref().map(|t| t.part)).map(|p| (Target::part(p), 1.0)));
     if let Some((t, k)) = pointed.clone().map(|t| (t, 1.0)).or(over.clone().map(|t| (t, 0.65)))
         && !light.iter().any(|l| l.0.part == t.part && l.0.face == t.face && (t.face.is_some() || l.0.feature == t.feature))
     {
@@ -709,7 +731,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // (Faces over the features they are in. The newest last: there is room for a few at once.)
     let mut order: Vec<&(Target, f32)> = st.lit.iter().collect();
     order.sort_by_key(|(what, _)| what.face.is_some());
-    for (what, k) in order.into_iter().rev().take(8).rev() {
+    let whole = order.iter().filter(|l| l.0.face.is_none() && l.0.feature.is_none()).count();
+    for (what, k) in order.into_iter().rev().take(8.max(whole)).rev() {
         match lit_faces(real.as_deref(), what).filter(|f| !f.is_empty()) {
             None => {
                 tints.push((what.part, PEACH, 0.75 * k));
@@ -727,15 +750,19 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
     let has_bought = real.as_deref().is_some_and(crate::hardware::has_placed);
+    // Every line that buys the same as this one.
+    let buys = |line: usize| bought_rows.iter().find(|(r, _)| !r.nut && r.lines.contains(&line)).map_or(&[][..], |(r, _)| r.lines.as_slice());
     let bought = match &real {
-        Some(b) if has_bought && !st.no_bought => {
+        Some(b) if has_bought => {
             let lit = st.spot.map(|s| s.0).or(st.menu.line.filter(|_| depth == 0 && parts_on));
-            st.bought.surfaces(&rs.device, &ctx, kind, b, lit.map(|l| (l, ORANGE)), |i| bought_rows.iter().any(|(r, _)| r.line == i && hidden.contains(r.part.unwrap_or(r.key))))
+            // (One that is a part of the design goes with it.)
+            let gone = |i: usize| b.hardware[i].line.part.as_deref().is_some_and(|p| hidden.contains(p));
+            st.bought.surfaces(&rs.device, &ctx, kind, b, (lit.map_or(&[], |l| buys(l)), ORANGE), gone)
         }
         _ => vec![],
     };
     if let (Some((line, true)), Some(b)) = (st.spot, &real) {
-        if let Some((lo, hi)) = crate::hardware::bounds(b, line) {
+        if let Some((lo, hi)) = crate::hardware::bounds(b, buys(line)) {
             let to = fit::add(fits, framer.span(lo, hi, &view.cam));
             st.glide.insert(project.id, (view.cam, to, now));
         }
@@ -868,7 +895,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         status: doc_status.as_ref(),
         built,
         can_explode,
-        has_bought,
         mode,
         slot,
         free,
@@ -966,7 +992,6 @@ struct Over<'a> {
     status: Option<&'a DocStatus>,
     built: bool,
     can_explode: bool,
-    has_bought: bool,
     mode: Mode,
     slot: Slot,
     free: Rect,
@@ -1124,13 +1149,15 @@ fn card(app: &mut App, ui: &mut Ui, o: &Over, mode: Mode) {
                 }
                 st.menu.go(to, o.now);
             }
-            Ask::Eye(part) => {
+            Ask::Eye(parts) => {
                 let hidden = st.hidden.entry(o.project.id).or_default();
-                if !hidden.remove(part) {
-                    hidden.insert(part);
+                if parts.iter().all(|p| hidden.contains(p)) {
+                    parts.iter().for_each(|p| _ = hidden.remove(p));
+                } else {
+                    hidden.extend(parts);
                 }
             }
-            Ask::Details(line) => details = Some(line),
+            Ask::Details(key) => details = Some(key),
             Ask::Unit(pos) => {
                 let unit = st.unit;
                 let items = UNITS.iter().enumerate().map(|(i, u)| MenuItem::plain(format!("{} ({})", u.1, u.0)).checked(i == unit)).collect();
@@ -1143,8 +1170,8 @@ fn card(app: &mut App, ui: &mut Ui, o: &Over, mode: Mode) {
         st.deck.set_open(o.ws, true);
         ui.ctx().request_repaint();
     }
-    if let Some(line) = details {
-        crate::hardware::open(app, line);
+    if let Some(key) = details {
+        crate::hardware::open_row(app, key);
     }
     if let Some((key, items, pos)) = custom {
         app.open_custom_menu(ui.ctx(), key, items, pos, false);
@@ -1295,7 +1322,7 @@ struct Tool {
 }
 
 /// One pill at the foot of the view: assembled or exploded, on Parts and for designs of more than
-/// one part, then what is there on all three: the section, bought parts, and all of it in view.
+/// one part, then what is there on all three: the section, and all of it in view.
 /// Checks has its mesh as well. What comes and goes grows and shrinks its place.
 fn toolbar(ui: &mut Ui, o: &Over, st: &mut ModelState) {
     let t = o.t;
@@ -1308,8 +1335,7 @@ fn toolbar(ui: &mut Ui, o: &Over, st: &mut ModelState) {
     let tools = [
         Tool { icon: icons::GRID3_X3, on: checks && st.mesh && st.legend <= 0.0, tip: if st.mesh { "Hide mesh" } else { "Show mesh" }, k: show("mesh", checks) },
         Tool { icon: icons::SCISSORS, on: cut, tip: if cut { "Remove section" } else { "Section view" }, k: 1.0 },
-        Tool { icon: icons::SCREW, on: st.no_bought, tip: if st.no_bought { "Show hardware" } else { "Hide hardware" }, k: show("bought", o.has_bought) },
-        Tool { icon: icons::MAXIMIZE, on: false, tip: "Fit in view", k: 1.0 },
+        Tool { icon: icons::FIT, on: false, tip: "Fit in view", k: 1.0 },
     ];
     let w = lead + 3.0 + tools.iter().map(|x| 31.0 * x.k).sum::<f32>();
     let y = o.ws.bottom() - EDGE - TOOLS;
@@ -1365,7 +1391,6 @@ fn toolbar(ui: &mut Ui, o: &Over, st: &mut ModelState) {
     match clicked {
         Some(0) => st.press.0 = true,
         Some(1) => st.section = if cut { None } else { Some(Section::default()) },
-        Some(2) => st.no_bought = !st.no_bought,
         Some(_) if checks => st.press.1 = true,
         Some(_) => {
             let id = o.project.id;
@@ -1773,7 +1798,7 @@ fn conflict_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32) -> (f32, bool) {
     let p = ui.painter().clone();
     widgets::card_blur(&p, r, 14.0, t.raised, Some(t.line), &t.shadow(), 14.0);
     cover(ui, r, "build-status");
-    icons::paint(&p, icons::CIRCLE_ALERT, pos2(r.left() + 22.0, r.top() + 20.0), 15.0, t.warn);
+    icons::paint(&p, icons::TRIANGLE_ALERT, pos2(r.left() + 22.0, r.top() + 20.0), 15.0, t.warn);
     let text_w = w - 14.0 - 26.0 - 84.0;
     for (y, text, weight, color) in [(20.0, "File changed on disk", 650, t.text), (38.0, "Your unsaved edits are kept.", 400, t.text2)] {
         put(&p, pos2(r.left() + 38.0, r.top() + y), Align2::LEFT_CENTER, galley_elide(ui, text, sans(12.5, weight), color, text_w));

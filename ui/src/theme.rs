@@ -240,10 +240,11 @@ pub fn install_fonts(ctx: &egui::Context) {
     }
     // Symbols Figtree and JetBrains Mono lack (arrows, maths, Greek, check
     // marks, warning signs): subsets of Noto Sans Math and Symbols 2 (OFL,
-    // assets/fonts/NotoSans-OFL.txt).
-    const SYMBOLS: [(&str, &[u8]); 2] = [
+    // assets/fonts/NotoSans-OFL.txt); and the Command sign (assets/fonts/make-keys.py).
+    const SYMBOLS: [(&str, &[u8]); 3] = [
         ("NotoSansMath", include_bytes!("../assets/fonts/NotoSansMath-subset.ttf")),
         ("NotoSansSymbols2", include_bytes!("../assets/fonts/NotoSansSymbols2-subset.ttf")),
+        ("Keys", include_bytes!("../assets/fonts/Keys.ttf")),
     ];
     for (name, bytes) in SYMBOLS {
         defs.font_data.insert(name.into(), Arc::new(FontData::from_static(bytes)));

@@ -464,7 +464,8 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, edges: b
     let kind = cx.s.kit.kind;
     g.view.show(ui, cx.renderer, &cx.rs, ws, &resp, kind, cx.s.theme, o);
     if free_r.height() > 200.0 {
-        let corner = pos2(ws.right() - EDGE - 48.0, dock.top() - 54.0);
+        // (Where it is in the Model tab.)
+        let corner = pos2(ws.right() - EDGE - 59.0, ws.top() + EDGE + 54.0);
         if let Some(face) = crate::simulation::view_cube(ui, &mut g.view.cam, corner, &t, &mut g.cube_drag, &mut g.turn) {
             let mut to = g.view.cam;
             to.face(face);

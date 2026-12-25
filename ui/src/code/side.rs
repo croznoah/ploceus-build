@@ -118,7 +118,7 @@ pub fn show(st: &mut SideState, ui: &mut Ui, rect: Rect, of: &Of, model: &mut Mo
             st.framed = Some(of.kind);
         }
         let turned = again.is_none() && !fit::fitted(&st.fits, &st.view.cam);
-        if turned && widgets::IconBtn::new(icons::MAXIMIZE).size(28.0).icon_size(14.0).bg(t.raised).show(ui, pos2(look.right() - 24.0, look.top() + 24.0), "code-fit").on_hover_text("Fit in view").clicked() {
+        if turned && widgets::IconBtn::new(icons::FIT).size(28.0).icon_size(14.0).bg(t.raised).show(ui, pos2(look.right() - 24.0, look.top() + 24.0), "code-fit").on_hover_text("Fit in view").clicked() {
             again = Some(Camera::iso());
         }
         if let Some(side) = again {

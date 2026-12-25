@@ -15,6 +15,7 @@ use std::time::{Instant, SystemTime};
 
 use glam::{Vec3, vec3};
 
+use crate::american::american_but;
 use crate::data::ModelKind;
 
 /// One B-rep face: its Ploceus name and what the face cards show.
@@ -230,6 +231,44 @@ fn v(p: ploceus_geom::Vec3) -> Vec3 {
     vec3(p.x as f32, p.y as f32, p.z as f32)
 }
 
+/// The largest body of a part made of several that are far apart for their size: two nuts across a
+/// box, of which a picture of both would show next to nothing. None for any other part.
+pub fn closeup(tris: &[[Vec3; 3]]) -> Option<Vec<[Vec3; 3]>> {
+    let span = |t: &mut dyn Iterator<Item = &[Vec3; 3]>| t.flatten().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+    // Triangles that share a corner are of one body.
+    let mut at: std::collections::HashMap<[i32; 3], usize> = std::collections::HashMap::new();
+    let mut up: Vec<usize> = (0..tris.len()).collect();
+    fn top(up: &mut [usize], mut i: usize) -> usize {
+        while up[i] != i {
+            up[i] = up[up[i]];
+            i = up[i];
+        }
+        i
+    }
+    for (i, t) in tris.iter().enumerate() {
+        for p in t {
+            let j = *at.entry((*p * 500.0).round().as_ivec3().to_array()).or_insert(i);
+            let (a, b) = (top(&mut up, i), top(&mut up, j));
+            up[a] = b;
+        }
+    }
+    let mut bodies: std::collections::BTreeMap<usize, Vec<[Vec3; 3]>> = std::collections::BTreeMap::new();
+    for (i, t) in tris.iter().enumerate() {
+        bodies.entry(top(&mut up, i)).or_default().push(*t);
+    }
+    if bodies.len() < 2 {
+        return None;
+    }
+    let size = |t: &[[Vec3; 3]]| {
+        let (lo, hi) = span(&mut t.iter());
+        (hi - lo).length()
+    };
+    let whole = size(tris);
+    // (The first of those as large: which one it is does not change from build to build.)
+    let (most, body) = bodies.into_values().map(|b| (size(&b), b)).reduce(|a, b| if b.0 > a.0 * 1.01 { b } else { a })?;
+    (most < 0.3 * whole).then_some(body)
+}
+
 /// Part names live as long as the app (the views key parts by `&'static str`).
 pub fn intern(s: &str) -> &'static str {
     static NAMES: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
@@ -253,6 +292,13 @@ pub fn build(src: &str, path: &Path) -> Build {
     let scene = model.parts.iter().filter_map(|pm| pm.body.as_ref()?.bounds()).reduce(|(a, b), (c, d)| (a.min(c), b.max(d))).map_or(100.0, |(lo, hi)| (hi - lo).length());
     let parts = model.parts.iter().filter_map(|pm| pm.body.as_ref().map(|b| part(pm, b, scene))).collect::<Vec<_>>();
     let parts = parts.into_iter().map(|p| with_printer(p, &model.printer)).collect();
+    // (What the design itself calls things is as it wrote it.)
+    let mut named: std::collections::HashSet<String> = model.loads.iter().map(|l| l.name.clone()).collect();
+    for p in &model.parts {
+        named.insert(p.name.clone());
+        named.extend(p.features.iter().map(|f| f.name.clone()));
+    }
+    let said = |s: &str| american_but(s, |w| named.contains(w)).into_owned();
     let diags: Vec<Diag> = model
         .diags
         .iter()
@@ -268,8 +314,8 @@ pub fn build(src: &str, path: &Path) -> Build {
             Diag {
                 error: d.severity == ploceus_lang::Severity::Error,
                 code: d.code.to_string(),
-                message: d.message.clone(),
-                fix: d.fix.clone(),
+                message: said(&d.message),
+                fix: d.fix.as_deref().map(said),
                 line,
                 start,
                 file,
@@ -279,7 +325,7 @@ pub fn build(src: &str, path: &Path) -> Build {
     let errors = diags.iter().filter(|d| d.error).count();
     let mut texts: Vec<(Option<usize>, &str)> = vec![(None, src)];
     texts.extend(model.sources.files.iter().enumerate().map(|(i, f)| (Some(i), f.text.as_str())));
-    let notes: Vec<String> = model.notes.iter().map(|n| n.text.clone()).collect();
+    let notes: Vec<String> = model.notes.iter().map(|n| said(&n.text)).collect();
     let hardware = hardware_lines(&model, src, &diags);
     let mut revision = sha1_smol::Sha1::new();
     for (_, text) in texts {
@@ -293,7 +339,7 @@ pub fn build(src: &str, path: &Path) -> Build {
         warnings: diags.len() - errors,
         errors,
         diags,
-        checks: model.checks.iter().map(|c| Check { text: c.text.clone(), pass: c.pass, detail: c.detail.clone(), look: c.look.is_some() }).collect(),
+        checks: model.checks.iter().map(|c| Check { text: c.text.clone(), pass: c.pass, detail: said(&c.detail), look: c.look.is_some() }).collect(),
         notes,
         digest,
         total_ms: t0.elapsed().as_secs_f64() * 1000.0,
@@ -814,6 +860,19 @@ impl Doc {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_small_bodies_far_apart_are_pictured_from_close_by() {
+        let of = |body: &str| {
+            let b = super::build(&format!("design d \"d\"\npart a {{ {body} }}"), std::path::Path::new("design.weave"));
+            let p = &b.parts[0];
+            super::closeup(&p.tris).map(|t| (t.len(), p.tris.len()))
+        };
+        let (one, all) = of("p = cylinder(d: 6, h: 3) at [{x: 0, y: 0}, {x: 80, y: 0}]").unwrap();
+        assert_eq!(one * 2, all);
+        assert_eq!(of("p = cylinder(d: 6, h: 3)"), None);
+        assert_eq!(of("p = box(60, 60, h: 5)\nq = cylinder(d: 6, h: 3) at [{x: 80, y: 0}]"), None);
+    }
+
     #[test]
     fn a_typed_title_goes_into_the_design_line() {
         let dir = std::env::temp_dir().join(format!("ploceus-title-{}", crate::agent::uuid()));

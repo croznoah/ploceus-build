@@ -1,14 +1,13 @@
 //! What opens over the page: a part looked at closely, one that is made with its drawing and its
-//! files, one that is bought with its sizes and where it goes (from the parts menu, too); and over
-//! the Assembly tab, what an export writes.
+//! files, one that is bought with its sizes and where it goes (from the parts menu, too).
 
 use egui::emath::TSTransform;
 use egui::{Align2, Color32, Context, CursorIcon, Id, LayerId, Order, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use glam::Vec3;
 
-use super::plan::{self, Lot, Plan, Way};
+use super::plan::{self, Lot, Way};
 use super::sheet::{self, Large, Sheets};
-use super::{Cx, beds, files, side};
+use super::{Cx, files, side};
 use crate::app::App;
 use crate::cells::{self, Cell};
 use crate::data::ModelKind;
@@ -23,8 +22,6 @@ use crate::widgets::{self, IconBtn, MenuItem, Pill, SegOpt, ease, galley, galley
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum What {
-    /// Everything, or a group.
-    Export(Option<Way>),
     /// A lot of a group.
     Part(Way, &'static str),
     /// Something bought, by its `Row::key`.
@@ -77,37 +74,15 @@ const UNIT_MENU: &str = "part-unit";
 const WIDTH: f32 = 400.0;
 const HEAD: f32 = 58.0;
 const FOOT: f32 = 62.0;
-const LINE: f32 = 45.0;
 /// Under what a part's window shows, over its buttons.
 const GAP: f32 = 16.0;
-
-/// What an export is of, and what each comes as.
-fn lines(plan: &Plan, of: Option<Way>, beds: usize, stl: bool) -> Vec<(&'static str, String)> {
-    let mut out = vec![];
-    for g in plan.groups.iter().filter(|g| of.is_none_or(|w| w == g.way)) {
-        out.push((
-            g.way.title(),
-            match g.way {
-                Way::Printed => format!("{beds} bed{} · {}", if beds == 1 { "" } else { "s" }, if stl { "STL" } else { "3MF" }),
-                w => w.files().to_string(),
-            },
-        ));
-    }
-    if of.is_none() && plan.groups.iter().any(|g| g.way != Way::Hardware) {
-        out.extend([("Whole assembly", "STEP".into()), ("Drawings", "PDF".into())]);
-    }
-    if of != Some(Way::Hardware) {
-        out.push(if of.is_none() { ("Parts & hardware", "CSV".into()) } else { ("Parts list", "CSV".into()) });
-    }
-    out
-}
 
 /// What there is to say of a part; `sized`: its drawing does not.
 fn about(b: &Build, w: Way, l: &Lot, sized: bool) -> Vec<Cell> {
     let (material, grade) = grade(&l.material);
     let of = [grade, l.thick.as_deref().unwrap_or_default()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
     let mut out = vec![
-        Cell::new(material).icon(icons::LAYERS).sub(if of.is_empty() { "Material".into() } else { of }).tip(format!("Material: {}", l.stock())),
+        Cell::new(material).icon(icons::LAYERS).sub(if of.is_empty() { "Material".into() } else { format!("Material · {of}") }).tip(format!("Material: {}", l.stock())),
         Cell::new(w.title()).icon(w.icon()).sub("Process"),
         Cell::new(format!("{} {}", l.qty, if l.qty == 1 { "piece" } else { "pieces" })).icon(icons::BOXES).sub("Quantity"),
     ];
@@ -202,15 +177,10 @@ pub fn show(app: &mut App, ctx: &Context) {
                 None => Done::Gone,
             },
             What::Bought(_) => Done::Gone,
-            What::Export(w) => {
-                let beds = crate::assemble::plan::beds(&s.build, &s.plan, beds::size_of(s, &st.kept), one.is_some()).len();
-                window(ctx, &mut d, &cx.t, &lines(&s.plan, w, beds, st.kept.stl))
-            }
         };
         match done {
             Done::Open | Done::Files(_) | Done::Go(_) | Done::Units(_) | Done::Locate => {}
             Done::Gone => keep = false,
-            Done::Export(w) => order = Some(files::Order::new(w.map_or(files::Want::All, files::Want::Group), s, &st.kept)),
         }
     } else {
         keep = false;
@@ -248,7 +218,6 @@ fn gone(app: &mut App, d: Dialog) {
 enum Done {
     Open,
     Gone,
-    Export(Option<Way>),
     /// Show the menu of files by this button.
     Files(Rect),
     /// Another of those it goes through.
@@ -315,50 +284,6 @@ fn head(ui: &mut Ui, rect: Rect, title: &str, room: f32, t: &Theme) -> (f32, boo
     put(ui.painter(), pos2(l, y), Align2::LEFT_CENTER, g);
     let x = IconBtn::new(icons::X).icon_size(17.0).show(ui, pos2(rect.right() - 17.0 - 17.0, y), "assembly-close").on_hover_text("Close");
     (y, x.clicked())
-}
-
-/// Rows of what is what from `y` down. Returns where they end.
-fn rows(ui: &Ui, l: f32, r: f32, mut y: f32, lines: &[(&str, String)], t: &Theme) -> f32 {
-    let p = ui.painter();
-    for (i, (name, what)) in lines.iter().enumerate() {
-        if i > 0 {
-            widgets::hline(p, l, r, y + 0.5, t.line);
-        }
-        let n = put(p, pos2(l, y + LINE / 2.0), Align2::LEFT_CENTER, galley(ui, *name, sans(13.0, 500), t.text2));
-        put(p, pos2(r, y + LINE / 2.0), Align2::RIGHT_CENTER, galley_elide(ui, what, sans(13.0, 580), t.text, r - n.right() - 16.0));
-        y += LINE;
-    }
-    y
-}
-
-fn window(ctx: &Context, d: &mut Dialog, t: &Theme, lines: &[(&str, String)]) -> Done {
-    let screen = ctx.content_rect();
-    let size = vec2(WIDTH.min(screen.width() - 32.0), HEAD + lines.len() as f32 * LINE + 10.0 + FOOT);
-    let drawn = stage(ctx, d, t, size, |ui, rect, d| {
-        let What::Export(w) = d.what else { return (Done::Open, false) };
-        let title = match w {
-            Some(Way::Printed) => "Export 3D printed parts".into(),
-            Some(Way::Hardware) => "Export hardware".into(),
-            Some(w) => format!("Export {} parts", w.title().to_lowercase()),
-            None => "Export assembly".into(),
-        };
-        let (_, mut close) = head(ui, rect, &title, 0.0, t);
-        rows(ui, rect.left() + 24.0, rect.right() - 24.0, rect.top() + HEAD, lines, t);
-        let y = rect.bottom() - FOOT;
-        widgets::hline(ui.painter(), rect.left(), rect.right(), y + 0.5, t.line);
-        let y = y + FOOT / 2.0;
-        let mut out = Done::Open;
-        let ok = Pill::new(if w == Some(Way::Hardware) { "Export CSV" } else { "Export ZIP" }).icon(icons::DOWNLOAD).primary().show_at(ui, pos2(rect.right() - 24.0, y), Align2::RIGHT_CENTER);
-        if ok.clicked() && d.closing.is_none() {
-            out = Done::Export(w);
-            close = true;
-        }
-        close |= Pill::new("Cancel").ghost().show_at(ui, pos2(ok.rect.left() - 8.0, y), Align2::RIGHT_CENTER).clicked();
-        (out, close)
-    });
-    let Some(((out, close), behind)) = drawn else { return Done::Gone };
-    leave(ctx, d, close || behind);
-    out
 }
 
 /// Close it, or on `Esc`.

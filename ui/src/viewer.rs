@@ -1665,7 +1665,9 @@ impl Renderer {
     /// A thumbnail of one part (the parts list), or of the whole design.
     pub fn thumbnail_of(&mut self, rs: &egui_wgpu::RenderState, kind: ModelKind, theme: Color32, size_pt: f32, ppp: f32, solo: Option<&str>) -> (Target, egui::Vec2) {
         // (What is drawn below: one part, or all but the references.)
-        let points: Vec<Vec3> = self.model(&rs.device, kind, theme).parts.iter().filter(|p| solo.map_or(!p.reference, |n| p.name == n)).flat_map(|p| p.outline.iter().copied()).collect();
+        // One of several small bodies far apart is seen from close by.
+        let near = solo.and_then(|n| crate::real::closeup(&crate::real::get(kind)?.part(n)?.tris));
+        let points: Vec<Vec3> = near.map(|t| t.into_iter().flatten().collect()).unwrap_or_else(|| self.model(&rs.device, kind, theme).parts.iter().filter(|p| solo.map_or(!p.reference, |n| p.name == n)).flat_map(|p| p.outline.iter().copied()).collect());
         let (cam, [w_px, h_px]) = frame_thumb(if points.is_empty() { &[Vec3::ZERO, Vec3::ONE] } else { &points }, Camera::iso(), size_pt, ppp);
         let mut target = None;
         // Reference parts (a downtube, a motor) stay out of thumbnails.

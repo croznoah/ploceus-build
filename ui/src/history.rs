@@ -68,8 +68,6 @@ pub struct HistoryState {
     expanded: Option<String>,
     /// When it was opened: the list keeps the version's card in sight as it gets shorter.
     expanded_at: f64,
-    /// When the commit id was copied.
-    copied_at: Option<f64>,
     cube_drag: Option<(Pos2, bool)>,
     tween: Option<(f64, Camera, Camera)>,
     /// The version the open context menu is for, with its actions.
@@ -609,7 +607,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         let at = if stacked { pos2(free.right() - 16.0 - 17.0, free.bottom() - 16.0 - 17.0) } else { pos2(free.center().x, free.bottom() - deck::EDGE - 17.0) };
         let pill = Rect::from_center_size(at, egui::Vec2::splat(deck::TOOLS));
         widgets::tools_ground(ui.painter(), &t, pill);
-        let again = widgets::IconBtn::new(icons::MAXIMIZE).size(28.0).icon_size(15.0).show(ui, at, "history-fit").on_hover_text("Fit in view").clicked();
+        let again = widgets::IconBtn::new(icons::FIT).size(28.0).icon_size(15.0).show(ui, at, "history-fit").on_hover_text("Fit in view").clicked();
         let mut refit = again.then_some(st.view.cam);
         // View cube, top right of the view.
         let c = pos2(free.right() - 16.0 - 59.0, free.top() + 16.0 + 54.0);
@@ -954,7 +952,7 @@ fn switch_branch(app: &mut App, folder: &Path, branch: &str) {
     }
 }
 
-/// The panel's foot, about version `i`: who made it, its id, what changed, and what can be
+/// The panel's foot, about version `i`: who made it, what changed, and what can be
 /// done with it. Returns its top.
 fn foot(app: &mut App, ui: &mut Ui, body: Rect, i: usize, t: &Theme) -> f32 {
     let now = widgets::now(ui);
@@ -993,31 +991,17 @@ fn foot(app: &mut App, ui: &mut Ui, body: Rect, i: usize, t: &Theme) -> f32 {
     let p = ui.painter().clone();
     widgets::hline(&p, body.left(), body.right(), top + 0.5, t.line);
 
-    // Who: their initials, their name, and the agent; the commit's id at the right.
+    // Who: their initials, their name, and the agent. (Its id is on its card, and in the menu.)
     let cy = top + 18.0 + 15.0;
     p.circle_filled(pos2(x0 + 13.0, cy), 13.0, t.bg2);
     put(&p, pos2(x0 + 13.0, cy), Align2::CENTER_CENTER, galley(ui, initials(&v.author), sans(10.5, 700), t.text));
-    let copied = st.copied_at.is_some_and(|at| now - at < 1.6);
-    if copied {
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
-    }
-    let short = galley(ui, &v.id[..v.id.len().min(7)], mono(12.5, 500), t.text2);
-    let chip = Rect::from_min_max(pos2(x1 - short.size().x - 12.0 - 8.0 - 14.0 - 12.0, cy - 15.0), pos2(x1, cy + 15.0));
-    let resp = widgets::click_area(ui, chip, "history-id").on_hover_text("Copy the commit id");
-    p.rect_filled(chip, cr(15.0), widgets::lerp_color(t.bg2, t.bg3, widgets::hover(ui, &resp)));
-    put(&p, pos2(chip.left() + 12.0, cy), Align2::LEFT_CENTER, short);
-    icons::paint(&p, if copied { icons::CHECK } else { icons::COPY }, pos2(chip.right() - 12.0 - 7.0, cy), 14.0, t.text2);
-    if resp.clicked() {
-        ui.ctx().copy_text(v.id.clone());
-        st.copied_at = Some(now);
-    }
     let you = st.me.as_ref().is_some_and(|m| !m.1.is_empty() && m.1 == v.email);
     let mut job = egui::text::LayoutJob::default();
     job.append(if you { "You" } else { &v.author }, 0.0, egui::TextFormat::simple(sans(13.5, 620), t.text));
     if let Some(a) = &v.agent {
         job.append(&format!("with {}", agent_name(a)), 6.0, egui::TextFormat::simple(sans(13.5, 480), t.muted));
     }
-    job.wrap = egui::text::TextWrapping::truncate_at_width((chip.left() - 10.0 - (x0 + 34.0)).max(20.0));
+    job.wrap = egui::text::TextWrapping::truncate_at_width((x1 - (x0 + 34.0)).max(20.0));
     let g = ui.fonts_mut(|f| f.layout_job(job));
     put(&p, pos2(x0 + 34.0, cy), Align2::LEFT_CENTER, g);
     let mut y = top + 18.0 + 30.0;
@@ -1059,19 +1043,22 @@ fn foot(app: &mut App, ui: &mut Ui, body: Rect, i: usize, t: &Theme) -> f32 {
         y += files_h;
     }
 
-    // Compare and Restore, sharing the row with the rest there is to do.
+    // Compare and Restore, sharing the row with the rest there is to do. The newest is what the
+    // design is: there is nothing to bring back, only what it changed.
     y += 16.0;
+    let wide = w - 9.0 - 36.0;
     let half = (w - 9.0 - 40.0) / 2.0;
     let at = pos2(x1 - 16.0, y + 18.0);
     let rest = widgets::IconBtn::new(icons::ELLIPSIS).size(36.0).show(ui, at, "history-more").on_hover_text("More");
     let comparing = st.compare;
-    let first = if comparing { Pill::new("Done").icon(icons::CHECK) } else { Pill::new("Compare").icon(icons::SQUARE_SPLIT) };
+    let first = if comparing { Pill::new("Done").icon(icons::CHECK) } else { Pill::new(if newest { "Compare with previous" } else { "Compare" }).icon(icons::SQUARE_SPLIT) };
     let first = first.enabled(comparing || !newest || st.log.len() > 1).height(36.0);
-    let first = first.show_in(ui, Rect::from_min_size(pos2(x0, y), vec2(half, 36.0)));
-    let first = first.on_hover_text(if comparing { "Stop comparing" } else if newest { "Compare the version before with the current design" } else { "Compare this version with the current design" });
-    let second = Pill::new("Restore").primary().icon(icons::ROTATE_CCW).enabled(!newest).height(36.0);
-    let second = second.show_in(ui, Rect::from_min_size(pos2(x0 + half + 9.0, y), vec2(half, 36.0)));
-    let second = second.on_hover_text(if newest { "This is the current design" } else { "Bring this version's files back, as a new version" });
+    let first = first.show_in(ui, Rect::from_min_size(pos2(x0, y), vec2(if newest { wide } else { half }, 36.0)));
+    let first = first.on_hover_text(if comparing { "Stop comparing" } else if newest { "See what this version changed" } else { "Compare this version with the current design" });
+    let second = (!newest).then(|| {
+        let b = Pill::new("Restore").primary().icon(icons::ROTATE_CCW).height(36.0);
+        b.show_in(ui, Rect::from_min_size(pos2(x0 + half + 9.0, y), vec2(half, 36.0))).on_hover_text("Bring this version's files back, as a new version")
+    });
     if first.clicked() {
         if comparing {
             st.compare = false;
@@ -1079,7 +1066,7 @@ fn foot(app: &mut App, ui: &mut Ui, body: Rect, i: usize, t: &Theme) -> f32 {
             compare(st, i, now);
         }
     }
-    if second.clicked() && !newest {
+    if second.is_some_and(|r| r.clicked()) {
         restore_version(app, &v);
     }
     if rest.clicked() {
@@ -1146,7 +1133,7 @@ fn version_menu(app: &mut App, ctx: &egui::Context, i: usize, at: Pos2, right: b
         .iter()
         .map(|a| match a {
             Act::Preview => MenuItem::new(icons::EYE, "Preview"),
-            Act::Compare => MenuItem::new(icons::GIT_COMPARE_ARROWS, "Compare with current"),
+            Act::Compare => MenuItem::new(icons::SQUARE_SPLIT, "Compare with current"),
             Act::Restore => MenuItem::new(icons::ROTATE_CCW, "Restore this version"),
             Act::Branch => MenuItem::new(icons::GIT_BRANCH, "New branch from here").disabled(busy),
             Act::OpenChat => MenuItem::new(icons::MESSAGE_SQUARE, "Open the chat"),

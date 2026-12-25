@@ -138,10 +138,10 @@ fn foremost(g: &Group, n: usize) -> Vec<&Lot> {
     v
 }
 
+/// All of it at a glance, beside the cards: what there is of each, and the ways on.
 fn plan_card(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, asks: &mut Vec<Ask>) {
     let t = cx.t.clone();
     let plan = &cx.s.plan;
-    let mut to = None;
     let guided = plan.guided();
     let buttons = [("Export all", Some(icons::DOWNLOAD), None), ("Start guide", None, Some(icons::ARROW_RIGHT))];
     let wide = super::pill(ui, guided);
@@ -149,25 +149,20 @@ fn plan_card(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, asks: &
         ui.add_space(4.0);
         for g in &plan.groups {
             let r = row(ui, 50.0);
-            if pressable(ui, r.expand2(vec2(6.0, -4.0)), g.way.title(), &t).clicked() {
-                to = Some(g.way);
-            }
             let y = r.center().y;
             icons::paint(ui.painter(), g.way.icon(), pos2(r.left() + 10.0, y), 16.0, t.text2);
-            icons::paint(ui.painter(), icons::CHEVRON_RIGHT, pos2(r.right() - 8.0, y), 14.0, t.muted);
-            let n = put(ui.painter(), pos2(r.right() - 25.0, y), Align2::RIGHT_CENTER, galley(ui, g.count().to_string(), sans(13.0, 650), t.text));
-            let f = put(ui.painter(), pos2(n.right() - 26.0, y), Align2::RIGHT_CENTER, galley(ui, g.way.files(), sans(11.5, 500), t.muted));
-            put(ui.painter(), pos2(r.left() + 30.0, y), Align2::LEFT_CENTER, galley_elide(ui, g.way.title(), sans(13.5, 580), t.text, f.left() - r.left() - 40.0));
+            let n = galley(ui, g.count().to_string(), sans(11.5, 560), t.text2);
+            let tag = Rect::from_min_max(pos2(r.right() - (n.size().x + 16.0).max(26.0), y - 10.5), pos2(r.right(), y + 10.5));
+            ui.painter().rect_filled(tag, cr(10.5), t.bg2);
+            put(ui.painter(), tag.center(), Align2::CENTER_CENTER, n);
+            put(ui.painter(), pos2(r.left() + 30.0, y), Align2::LEFT_CENTER, galley_elide(ui, g.way.title(), sans(13.5, 580), t.text, tag.left() - r.left() - 40.0));
         }
         ui.add_space(4.0);
     });
     match pressed {
         Some(Press::Right) if guided => asks.push(Ask::Guide),
-        Some(Press::Left | Press::Right) => asks.push(Ask::Dialog(dialog::What::Export(None))),
+        Some(Press::Left | Press::Right) => asks.push(Ask::Export(files::Want::All)),
         _ => {}
-    }
-    if to.is_some() {
-        asks.push(Ask::Group(to));
     }
 }
 
@@ -212,7 +207,7 @@ fn group_card(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, g: &Gr
 pub fn done(pressed: Option<Press>, w: Way, asks: &mut Vec<Ask>) {
     match pressed {
         Some(Press::Back) => asks.push(Ask::Group(None)),
-        Some(Press::Right) => asks.push(Ask::Dialog(dialog::What::Export(Some(w)))),
+        Some(Press::Right) => asks.push(Ask::Export(files::Want::Group(w))),
         _ => {}
     }
 }
@@ -262,8 +257,5 @@ fn checklist(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, g: &Gro
         }
         ui.add_space(4.0);
     });
-    match pressed {
-        Some(Press::Right) => asks.push(Ask::Export(files::Want::Group(Way::Hardware))),
-        other => done(other, Way::Hardware, asks),
-    }
+    done(pressed, Way::Hardware, asks);
 }

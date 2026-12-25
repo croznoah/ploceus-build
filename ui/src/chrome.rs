@@ -15,12 +15,13 @@ pub const fn is_mac() -> bool {
     cfg!(target_os = "macos")
 }
 
-/// The key that shortcuts go with (egui's `COMMAND`), as it is called here.
-pub const CMD: &str = if is_mac() { "Cmd" } else { "Ctrl" };
+/// The key that shortcuts go with (egui's `COMMAND`), as it is written here.
+pub const CMD: &str = if is_mac() { "⌘" } else { "Ctrl" };
 
-/// A shortcut as it is written: "Cmd+B".
+/// A shortcut as it is written: "⌘B" on a Mac ("⌘ Enter" for a key with a name), else "Ctrl+B".
 pub fn keys(key: &str) -> String {
-    format!("{CMD}+{key}")
+    let between = if !is_mac() { "+" } else if key.chars().count() > 1 { " " } else { "" };
+    format!("{CMD}{between}{key}")
 }
 
 /// Make `rect` drag the window (and double-click toggles maximise). Call before

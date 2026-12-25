@@ -432,7 +432,7 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) -> Rect {
     let size = if chrome::is_mac() { 34.0 } else { chrome::CONTROL };
     let button = Rect::from_center_size(pos2(right - size / 2.0, cy), vec2(size, size));
     let asked = app.editor.menu_req.take();
-    if round_button(ui, icons::CHEVRON_DOWN, button, MENU, open == Some(MENU)).on_hover_text("Menu").clicked() && !just_closed(app, MENU, now) || asked.is_some() {
+    if round_button(ui, icons::ELLIPSIS, button, MENU, open == Some(MENU)).on_hover_text("Menu").clicked() && !just_closed(app, MENU, now) || asked.is_some() {
         let items = menu_items(app);
         app.open_custom_menu(ui.ctx(), MENU, items, pos2(button.right(), button.bottom() + 8.0), true);
         if let (Some(Some(j)), Some((st, _))) = (asked, &app.menu) {
@@ -522,7 +522,7 @@ fn menu_items(app: &mut App) -> Vec<MenuItem> {
     let mut export: Vec<MenuItem> = crate::export::FORMATS.iter().map(|(name, icon, note)| MenuItem::new(*icon, *name).note(*note)).collect();
     export.insert(crate::export::MODELS, MenuItem::Sep);
     let help = vec![
-        MenuItem::new(icons::CIRCLE_HELP, "Tutorial"),
+        MenuItem::new(icons::CIRCLE_HELP, "Tour"),
         MenuItem::new(icons::BOOK_OPEN, "Keyboard shortcuts"),
         MenuItem::Sep,
         MenuItem::new(icons::INFO, "About Ploceus"),
@@ -608,7 +608,7 @@ fn menu_picks(app: &mut App, ctx: &egui::Context) {
         Some((3, Some(j))) => pick_view(app, j),
         Some((4, Some(j))) => pick_export(app, ctx, j),
         Some((5, Some(0))) => app.tutorial = Some(Default::default()),
-        Some((5, Some(1))) => app.notify("{0}+N new design · {0}+O open · {0}+W close tab · {0}+B chat · {0}+, settings · Shift+drag pan".replace("{0}", chrome::CMD)),
+        Some((5, Some(1))) => app.notify([("N", "new design"), ("O", "open"), ("W", "close tab"), ("B", "chat"), (",", "settings")].map(|(k, what)| format!("{} {what}", chrome::keys(k))).join(" · ") + " · Shift+drag pan"),
         Some((5, Some(3))) => app.settings = Some(crate::settings::SettingsState::at(crate::settings::Tab::About)),
         Some((7, _)) => app.settings = Some(Default::default()),
         _ => {}

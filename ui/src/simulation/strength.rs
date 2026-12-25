@@ -4,6 +4,7 @@
 use super::answers::{self, Case, Group, Status};
 use super::panel::*;
 use super::*;
+use crate::american::american;
 use crate::cells::{self, Cell};
 use crate::theme::alpha;
 use egui::StrokeKind;
@@ -326,7 +327,7 @@ fn assumptions(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, index: 
         let print = b.prints.iter().find(|p| p.part == part);
         of.push(match (p.of, print) {
             (Some(_), Some(p)) => Cell::new(p.material.as_str()).sub(runs::pretty(answers::lies(p))).tip("Material"),
-            (Some(of), None) => Cell::new(of.row.name).sub(crate::model_view::menu::made_title(of.made)).tip("Material"),
+            (Some(of), None) => Cell::new(american(of.row.name)).sub(crate::model_view::menu::made_title(of.made)).tip("Material"),
             _ => Cell::new("Not set").sub("Material").ink(t.warn),
         }.icon(icons::LAYERS));
     }

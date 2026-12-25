@@ -12,6 +12,7 @@ use ploceus_eval::material::Made;
 use ploceus_eval::printing::layout;
 use ploceus_eval::printing::pose::Rot;
 
+use crate::american::american;
 use crate::hardware::Row;
 use crate::hardware::shelf::{self, Load};
 use crate::icons;
@@ -49,7 +50,7 @@ impl Way {
             Way::Cut => "Sheet cut",
             Way::Bent => "Sheet bent",
             Way::Machined => "Machined",
-            Way::Moulded => "Moulded",
+            Way::Moulded => "Molded",
             Way::Cast => "Cast",
             Way::Hardware => "Hardware",
         }
@@ -82,7 +83,7 @@ impl Way {
             "cut" => Way::Cut,
             "bent" => Way::Bent,
             "machined" => Way::Machined,
-            "moulded" => Way::Moulded,
+            "moulded" | "molded" => Way::Moulded,
             "cast" => Way::Cast,
             "hardware" => Way::Hardware,
             _ => return None,
@@ -191,6 +192,27 @@ impl Plan {
     }
 }
 
+/// The parts of a design that are the same, by what to call them: "Peg" for `peg_1` to `peg_5`.
+pub fn lots(model: &ploceus_eval::Model) -> Vec<(String, Vec<&'static str>)> {
+    let like = guide::alike(&model.parts);
+    let mut stems: HashMap<String, usize> = HashMap::new();
+    for (_, p) in model.parts.iter().enumerate().filter(|(i, _)| like[*i] == *i) {
+        *stems.entry(guide::stem(&p.name)).or_default() += 1;
+    }
+    let of = |k: usize| like.iter().enumerate().filter(|(_, l)| **l == k).map(|(i, _)| intern(&model.parts[i].name)).collect::<Vec<_>>();
+    model
+        .parts
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| like[*i] == *i)
+        .map(|(i, p)| {
+            let (all, stem) = (of(i), guide::stem(&p.name));
+            // (One by itself, or one of two things the stem would name alike, keeps its own name.)
+            (pretty(if all.len() > 1 && stems[&stem] == 1 { &stem } else { &p.name }), all)
+        })
+        .collect()
+}
+
 /// How long the guide may look for a way in for what will not come apart.
 const GUIDE_MS: f64 = 2500.0;
 
@@ -224,7 +246,7 @@ pub fn make(b: &Build) -> Option<Plan> {
             name: pretty(if stems.get(&stem) == Some(&1) { &stem } else { &pm.name }),
             qty: 1,
             parts: vec![p.name],
-            material: p.of.map(|o| o.row.name.to_string()).or_else(|| p.material.clone()).unwrap_or_else(|| NO_MATERIAL.into()),
+            material: p.of.map(|o| american(o.row.name).into_owned()).or_else(|| p.material.clone()).unwrap_or_else(|| NO_MATERIAL.into()),
             thick: flat.map(|f| format!("{} mm", num(f.t))),
             color: p.color,
             size: p.hi - p.lo,
@@ -254,9 +276,9 @@ pub const SPOOLS: [(&str, u32); 6] = [("Pearl white", 0xeceaf2), ("Rose pink", 0
 /// More colours, to name those of a design.
 const NAMED: [(&str, u32); 18] = [
     ("White", 0xffffff),
-    ("Light grey", 0xc4c8ce),
-    ("Grey", 0x8a8f98),
-    ("Dark grey", 0x55585f),
+    ("Light gray", 0xc4c8ce),
+    ("Gray", 0x8a8f98),
+    ("Dark gray", 0x55585f),
     ("Black", 0x101114),
     ("Red", 0xd63a32),
     ("Orange", 0xee7a2c),
@@ -448,6 +470,15 @@ fn loose(m: &shelf::Model) -> Part {
 
 /// The points of a part furthest out in a view from `dir`, to frame it by.
 pub fn extremes(p: &Part, dir: Vec3) -> Vec<Vec3> {
+    furthest(&p.tris, dir)
+}
+
+/// The same for a picture of it, which goes by the largest of small bodies far apart.
+pub fn pictured(p: &Part, dir: Vec3) -> Vec<Vec3> {
+    furthest(crate::real::closeup(&p.tris).as_ref().unwrap_or(&p.tris), dir)
+}
+
+fn furthest(tris: &[[Vec3; 3]], dir: Vec3) -> Vec<Vec3> {
     let fwd = -dir.normalize_or(Vec3::Y);
     let right = fwd.cross(if fwd.z.abs() > 0.99 { Vec3::X } else { Vec3::Z }).normalize();
     let up = right.cross(fwd);
@@ -456,7 +487,7 @@ pub fn extremes(p: &Part, dir: Vec3) -> Vec<Vec3> {
         let a = k as f32 / 16.0 * std::f32::consts::TAU;
         right * a.cos() + up * a.sin()
     });
-    for v in p.tris.iter().flatten() {
+    for v in tris.iter().flatten() {
         for (b, w) in best.iter_mut().zip(&ways) {
             let d = v.dot(*w);
             if d > b.0 {

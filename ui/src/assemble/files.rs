@@ -49,7 +49,7 @@ impl Format {
             Format::Drawing => ("Drawing", icons::RULER, "Dimensioned PDF"),
             Format::Step => ("STEP", icons::FILE_BOX, "Exact solid for any CAD tool"),
             Format::Dxf => ("DXF", icons::SCISSORS, "Flat pattern, to cut"),
-            Format::ThreeMf => ("3MF", icons::LAYERS, "To print, with its colour and material"),
+            Format::ThreeMf => ("3MF", icons::LAYERS, "To print, with its color and material"),
             Format::Stl => ("STL", icons::BOX, "To print, the shape alone"),
         }
     }
@@ -184,12 +184,12 @@ impl Order {
     fn files(&self) -> Result<Files, String> {
         let one = |w: Way| self.want == Want::All || self.want == Want::Group(w);
         let mut out: Files = vec![];
-        for w in Way::ALL.into_iter().filter(|w| one(*w) && self.lots.iter().any(|l| l.way == *w)) {
+        // (What is bought is in the list of everything, last.)
+        for w in Way::ALL.into_iter().filter(|w| *w != Way::Hardware && one(*w) && self.lots.iter().any(|l| l.way == *w)) {
             // (A folder for each when there is more than one group.)
             let folder = if self.want == Want::All { format!("{}/", w.title()) } else { String::new() };
             match w {
                 Way::Printed => out.extend((0..self.beds.len()).filter_map(|k| self.bed_file(k)).map(|(n, d)| (format!("{folder}{n}"), d))),
-                Way::Hardware => out.push(("Hardware.csv".into(), self.hardware().into_bytes())),
                 _ => self.solids(w, &folder, &mut out)?,
             }
         }
@@ -455,9 +455,8 @@ mod tests {
             "Sheet bent/drive_plate.step",
             "Machined/side_gear_left x2.step",
             "Machined/Drawings.pdf",
-            "Moulded/wheel_front_left x4.step",
+            "Molded/wheel_front_left x4.step",
             "Cast/drive_gear.step",
-            "Hardware.csv",
             "Assembly.step",
             "Drawings.pdf",
             "Parts and hardware.csv",

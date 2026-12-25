@@ -449,6 +449,49 @@ pub fn galley_elide(ui: &Ui, text: &str, font: FontId, color: Color32, width: f3
     ui.fonts_mut(|f| f.layout_job(job))
 }
 
+/// What came of a [`search`] this frame.
+pub struct Searched {
+    pub edit: Response,
+    /// Its cross was clicked: what was typed is gone, or there was nothing to clear.
+    pub cleared: bool,
+    pub close: bool,
+}
+
+/// A search over the width of `r`, as every search in the app is: the glass, the words, and once
+/// there are some a cross that clears them. `closes`: with none it is a way out.
+pub fn search(ui: &mut Ui, r: Rect, id: Id, text: &mut String, hint: &str, closes: bool) -> Searched {
+    let t = theme(ui.ctx());
+    let cy = r.center().y;
+    icons::paint(ui.painter(), icons::SEARCH, pos2(r.left() + 23.0, cy), 16.0, t.muted);
+    let field = Rect::from_min_max(pos2(r.left() + 42.0, r.top() + 2.0), pos2(r.right() - 44.0, r.bottom() - 2.0));
+    let edit = egui::TextEdit::singleline(text)
+        .id(id)
+        .frame(egui::Frame::NONE)
+        .font(crate::theme::sans(14.0, 440))
+        .text_color(t.text)
+        .hint_text(egui::RichText::new(hint).color(t.muted).font(crate::theme::sans(14.0, 440)))
+        .align(Align2::LEFT_CENTER)
+        .margin(egui::Margin::ZERO);
+    let edit = ui.put(field, edit);
+    let some = !text.is_empty();
+    let (mut cleared, mut close) = (false, false);
+    let k = anim(ui, id.with("cross"), some || closes, 0.14);
+    if k > 0.0 {
+        ui.scope(|ui| {
+            ui.multiply_opacity(k);
+            let x = IconBtn::new(icons::icon(icons::X)).ghost().size(28.0).icon_size(15.0).show(ui, pos2(r.right() - 24.0, cy), id.with("x"));
+            if x.on_hover_text(if some { "Clear" } else { "Close (Esc)" }).clicked() {
+                (cleared, close) = (some, !some);
+                text.clear();
+            }
+        });
+    }
+    if cleared {
+        ui.ctx().memory_mut(|m| m.request_focus(id));
+    }
+    Searched { edit, cleared, close }
+}
+
 /// Paint a galley aligned at `pos`, returning its rect.
 pub fn put(painter: &Painter, pos: Pos2, align: Align2, g: Arc<Galley>) -> Rect {
     let rect = align.anchor_size(pos, g.size());

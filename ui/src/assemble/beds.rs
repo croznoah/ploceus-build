@@ -509,7 +509,7 @@ fn bed_card(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, k: usize, size: [f
     let pressed = side_card(ui, &t, ws, "bed", &mut st.folded, wide, Some(head), &[(&save, Some(icons::DOWNLOAD), None)], |ui| {
         // ---- at a glance
         ui.add_space(14.0);
-        fact_pair(ui, &t, [(Mark::Icon(icons::PACKAGE), &bed.material, "Material"), (Mark::Color(color), color_name(color), "Color")]);
+        fact_pair(ui, &t, [(Mark::Icon(icons::LAYERS), &bed.material, "Material"), (Mark::Color(color), color_name(color), "Color")]);
         ui.add_space(BETWEEN);
         fact_pair(ui, &t, [(Mark::Icon(icons::RULER), &size_word(size), "Bed size"), (Mark::Icon(icons::BOX), &parts_word(bed.parts.len() as u32), "On this bed")]);
         if bed.over {

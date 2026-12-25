@@ -4,6 +4,7 @@
 //! until the borrowed build has been drawn.
 use super::answers::{self, Answer, Group, Spot, Status};
 use super::*;
+use crate::american::american;
 use crate::cells;
 use crate::model_view::deck::{BACK, Deck, HEAD, Mode, Slot as Room};
 use crate::theme::alpha;
@@ -291,7 +292,7 @@ pub(super) fn mark(s: Status) -> &'static str {
     match s {
         Status::Pass | Status::Measured => icons::CIRCLE_CHECK,
         Status::Fail | Status::Error => icons::CIRCLE_X,
-        Status::Warning => icons::CIRCLE_ALERT,
+        Status::Warning => icons::TRIANGLE_ALERT,
         Status::NotTested => icons::CIRCLE_HELP,
     }
 }
@@ -638,7 +639,7 @@ pub(crate) fn spoken(s: &str) -> String {
             _ => said,
         }
     };
-    runs::pretty(&s.split('`').enumerate().map(words).collect::<String>())
+    runs::pretty(&american(s).split('`').enumerate().map(words).collect::<String>())
 }
 
 /// How the parts are made: each on a card, what is wrong with them as places to go to, what to do
@@ -963,7 +964,9 @@ pub(super) fn design_checks(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame
     }
     let open = sim.checks_open.unwrap_or(open) || a.group == Group::Stability && sim.form.open;
     let (said, ink) = tally(b, &checks, t);
-    if section(ui, t, if checks.len() == 1 { "Check in the design" } else { "Checks in the design" }, Some((&said, ink)), open) {
+    // (One by itself says what it is of, as "Passed" alone could be of all there is on the page.)
+    let one = if let [i] = checks[..] { Some(answers::name(&b.checks[i], &frame.reads[i])) } else { None };
+    if section(ui, t, one.as_deref().unwrap_or("Checks in the design"), Some((&said, ink)), open) {
         sim.checks_open = Some(!open);
     }
     let apart = a.group.studied() || a.group == Group::Heat;
@@ -1322,7 +1325,7 @@ pub(super) fn box_frame(ui: &mut Ui, fill: Color32, add: impl FnOnce(&mut Ui)) {
 }
 
 pub(super) fn note(ui: &mut Ui, t: &Theme, text: &str) -> egui::Response {
-    ui.add(egui::Label::new(RichText::new(text).font(sans(12., 400)).color(t.text2)).wrap())
+    ui.add(egui::Label::new(RichText::new(american(text)).font(sans(12., 400)).color(t.text2)).wrap())
 }
 
 /// The first thing a sentence of the engine says, for people: no quotes, brackets or asides.
@@ -1333,12 +1336,12 @@ fn first(s: &str) -> String {
 
 /// A sentence of the engine on a card of its own, cut to what it says first: the rest shows on hover.
 fn brief(ui: &mut Ui, t: &Theme, said: &str) {
-    let g = widgets::galley_lh(ui, &first(said), sans(12.5, 500), t.text, ui.available_width() - 24., 17., 2);
+    let g = widgets::galley_lh(ui, &american(&first(said)), sans(12.5, 500), t.text, ui.available_width() - 24., 17., 2);
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 18.), Sense::hover());
     let lit = widgets::hover_css(ui, &resp);
     tile(ui.painter(), t, r, 12., lit);
     widgets::put(ui.painter(), r.left_center() + vec2(12., 0.), Align2::LEFT_CENTER, g);
-    resp.on_hover_text(said);
+    resp.on_hover_text(american(said));
 }
 
 /// Small readings, two to a row.

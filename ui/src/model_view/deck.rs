@@ -235,9 +235,9 @@ pub(crate) fn head_height(open: f32) -> f32 {
     PILL + (HEAD - PILL) * open
 }
 
-/// Where the switch on a card's top line starts.
+/// Where the switch on a card's top line starts: unfolded, as far in from the side as from the top.
 pub(crate) fn top_at(head: Rect, open: f32) -> Pos2 {
-    head.min + vec2(3.0, 7.0) * open
+    head.min + egui::Vec2::splat(7.0) * open
 }
 
 /// How much wider than its switch a folded card is, for the chevron.
@@ -293,7 +293,9 @@ pub(crate) fn room(free: Rect, low: f32) -> Rect {
 /// The bottom of what scrolls, going out into the card.
 pub(crate) fn fade(ui: &Ui, body: Rect, k: f32, t: &Theme) {
     let r = body.with_min_y((body.bottom() - 22.0).max(body.top())).shrink2(vec2(1.0, 0.0));
-    let solid = Color32::from_rgb(t.raised.r(), t.raised.g(), t.raised.b());
+    // (The card is a little see-through: its colour, not what is left of that once it is.)
+    let [red, green, blue, _] = t.raised.to_srgba_unmultiplied();
+    let solid = Color32::from_rgb(red, green, blue);
     let mut m = Mesh::default();
     for (y, a) in [(r.top(), 0.0), (r.bottom(), 0.85 * k)] {
         m.colored_vertex(pos2(r.left(), y), crate::theme::alpha(solid, a));

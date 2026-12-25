@@ -9,6 +9,7 @@ use std::sync::{Arc, mpsc};
 use egui::{Color32, ColorImage, Rect, TextureHandle, TextureId, TextureOptions, Ui, Vec2, pos2};
 use glam::{Mat3, Vec3, vec3};
 
+use crate::american::american;
 use crate::app::App;
 use crate::assemble::dialog::{Dialog, What};
 use crate::data::ModelKind;
@@ -115,7 +116,8 @@ pub struct Bought {
     kind: Option<ModelKind>,
     /// By line, and None until its model is there.
     lines: Vec<Option<Vec<(&'static str, FieldSurface)>>>,
-    lit: Option<(usize, Vec<(&'static str, FieldSurface)>)>,
+    /// The lines that are lit, and each of them so.
+    lit: (Vec<usize>, Vec<(usize, Vec<(&'static str, FieldSurface)>)>),
 }
 
 /// Whether anything bought has a place to be drawn at.
@@ -124,11 +126,11 @@ pub fn has_placed(b: &crate::real::Build) -> bool {
 }
 
 impl Bought {
-    /// Each line's things where they go, by the part they are in; one line's `lit`, some hidden.
+    /// Each line's things where they go, by the part they are in; some lines' `lit`, some hidden.
     /// Those still being built join when they are ready.
-    pub fn surfaces(&mut self, device: &egui_wgpu::wgpu::Device, ctx: &egui::Context, kind: ModelKind, b: &crate::real::Build, lit: Option<(usize, Color32)>, hidden: impl Fn(usize) -> bool) -> Vec<(&'static str, FieldSurface)> {
+    pub fn surfaces(&mut self, device: &egui_wgpu::wgpu::Device, ctx: &egui::Context, kind: ModelKind, b: &crate::real::Build, lit: (&[usize], Color32), hidden: impl Fn(usize) -> bool) -> Vec<(&'static str, FieldSurface)> {
         if self.kind != Some(kind) {
-            *self = Bought { kind: Some(kind), lines: b.hardware.iter().map(|h| h.line.placed.is_empty().then(Vec::new)).collect(), lit: None };
+            *self = Bought { kind: Some(kind), lines: b.hardware.iter().map(|h| h.line.placed.is_empty().then(Vec::new)).collect(), lit: Default::default() };
         }
         let model = |i: usize| b.hardware[i].line.design.as_deref().map_or(Load::Nothing, |d| shelf::model(ctx, d, &b.hardware[i].line.look));
         // (All there: the usual frame does no more than this.)
@@ -141,16 +143,20 @@ impl Bought {
                 }
             }
         }
-        if self.lit.as_ref().map(|l| l.0) != lit.map(|l| l.0) {
-            self.lit = lit.and_then(|(i, c)| match model(i) {
-                Load::Ready(m) => Some((i, placed(device, &b.hardware[i].line, &m, Some(c)))),
-                _ => None,
-            });
+        let (lit, color) = lit;
+        if self.lit.0 != lit {
+            let mut all = vec![];
+            for &i in lit {
+                if let Load::Ready(m) = model(i) {
+                    all.push((i, placed(device, &b.hardware[i].line, &m, Some(color))));
+                }
+            }
+            self.lit = (lit.to_vec(), all);
         }
-        let lines = self.lines.iter().enumerate().filter(|(i, _)| !hidden(*i) || lit.is_some_and(|l| l.0 == *i));
+        let lines = self.lines.iter().enumerate().filter(|(i, _)| !hidden(*i) || lit.contains(i));
         lines
-            .flat_map(|(i, s)| match &self.lit {
-                Some((l, s)) if *l == i => s.as_slice(),
+            .flat_map(|(i, s)| match self.lit.1.iter().find(|l| l.0 == i) {
+                Some((_, s)) => s.as_slice(),
                 _ => s.as_deref().unwrap_or_default(),
             })
             .cloned()
@@ -176,9 +182,12 @@ fn placed(device: &egui_wgpu::wgpu::Device, l: &ploceus_eval::hardware::Line, m:
     by_part.into_iter().map(|(n, v)| (n, FieldSurface::new(device, v.into_iter()))).collect()
 }
 
-/// Where a line's things are, as a box: their places, and how far each reaches.
-pub fn bounds(b: &crate::real::Build, line: usize) -> Option<(Vec3, Vec3)> {
-    let l = &b.hardware.get(line)?.line;
+/// Where these lines' things are, as a box: their places, and how far each reaches.
+pub fn bounds(b: &crate::real::Build, lines: &[usize]) -> Option<(Vec3, Vec3)> {
+    lines.iter().filter_map(|&l| reach(&b.hardware.get(l)?.line)).reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
+}
+
+fn reach(l: &ploceus_eval::hardware::Line) -> Option<(Vec3, Vec3)> {
     let reach = l.dims.iter().filter(|d| ploceus_eval::catalog::unit(&d.0) == "mm").map(|d| d.1 as f32).fold(4.0, f32::max).min(200.0);
     l.placed.iter().map(|(_, f)| vec3(f.origin.x as f32, f.origin.y as f32, f.origin.z as f32)).map(|p| (p - reach, p + reach)).reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
 }
@@ -187,8 +196,13 @@ pub fn bounds(b: &crate::real::Build, line: usize) -> Option<(Vec3, Vec3)> {
 pub fn open(app: &mut App, line: usize) {
     let rows = app.current().map(|p| p.model).and_then(crate::real::get).map(|b| bought(&b)).unwrap_or_default();
     if let Some(r) = rows.iter().find(|r| !r.nut && r.lines.contains(&line)) {
-        app.assemble = Some(Dialog::new(What::Bought(r.key)));
+        open_row(app, r.key);
     }
+}
+
+/// The same by its [`Row::key`].
+pub fn open_row(app: &mut App, key: &'static str) {
+    app.assemble = Some(Dialog::new(What::Bought(key)));
 }
 
 /// Show a line's things in the 3D view, the parts round them faint.
@@ -246,7 +260,7 @@ pub fn rows(b: &crate::real::Build) -> Vec<Row> {
             let l = &h.line;
             let n = nth.entry(&l.words).or_default();
             *n += 1;
-            let name = l.title.clone().unwrap_or_else(|| crate::model_view::pretty(&l.words));
+            let name = l.title.as_deref().map_or_else(|| crate::model_view::pretty(&l.words), |t| american(t).into_owned());
             let (short, spec) = name_and_size(&name);
             Row {
                 line: i,
@@ -265,9 +279,9 @@ pub fn rows(b: &crate::real::Build) -> Vec<Row> {
                 dims: l.dims.clone(),
                 part: l.part.as_deref().map(crate::real::intern),
                 at: l.at.clone(),
-                note: l.note.clone(),
+                note: l.note.as_deref().map(|n| american(n).into_owned()),
                 assumed: l.title.is_some() && l.assumed,
-                found: l.found.iter().cloned().collect(),
+                found: l.found.iter().map(|f| american(f).into_owned()).collect(),
                 source: l.source.clone(),
                 problems: h.diags.iter().filter_map(|&k| b.diags.get(k)).map(|d| (d.error, d.message.clone(), d.fix.clone())).collect(),
                 placed: l.design.is_some() && !l.placed.is_empty(),

@@ -25,7 +25,7 @@ mod guide;
 mod kept;
 pub mod plan;
 mod setup;
-mod sheet;
+pub(crate) mod sheet;
 
 use kept::Kept;
 use plan::{Kit, Lot, Plan, Way};
@@ -150,7 +150,7 @@ impl Cx<'_> {
         if !self.pictures.made.contains_key(&key) {
             let Some(p) = self.s.kit.build.part(name) else { return };
             let cam = Camera::from_dir(side(p));
-            let points = plan::extremes(p, cam.dir());
+            let points = plan::pictured(p, cam.dir());
             let o = RenderOpts {
                 hidden: self.s.kit.build.parts.iter().map(|p| p.name).filter(|n| *n != name).collect(),
                 tints: one.map(|c| (name, c, 1.0)).into_iter().collect(),
@@ -384,7 +384,7 @@ impl AssembleState {
                     let lots = s.plan.group(Way::Hardware).map_or(&[][..], |g| &g.lots[..]);
                     self.kept.ready.extend(lots.iter().take(n).map(setup::tick));
                 }
-                "export" => asks.push(Ask::Dialog(dialog::What::Export(self.group))),
+                "export" => asks.push(Ask::Export(self.group.map_or(files::Want::All, files::Want::Group))),
                 "part" => {
                     if let Some(l) = self.group.and_then(|g| s.plan.group(g)).and_then(|g| g.lots.get(n.max(1) - 1)) {
                         asks.push(Ask::Dialog(setup::look(self.group.unwrap(), l)));
