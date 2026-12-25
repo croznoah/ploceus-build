@@ -354,7 +354,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         building: d.building(),
         conflict: d.conflict,
     });
-    let menu_up = app.menu.is_some() || app.details.is_some();
+    let menu_up = app.menu.is_some() || app.assemble.is_some();
     // (What moves is known once the design is built.)
     if app.editor.model.deck.mode == Mode::Motion && real.is_some() && !crate::assembly::moves(kind) {
         app.editor.model.deck.mode = Mode::Parts;
@@ -1127,7 +1127,7 @@ fn card(app: &mut App, ui: &mut Ui, o: &Over, mode: Mode) {
                     hidden.insert(part);
                 }
             }
-            Ask::Details(line, at) => details = o.bought.iter().find(|r| r.0.line == line).map(|r| (r.0.clone(), at)),
+            Ask::Details(line) => details = Some(line),
             Ask::Unit(pos) => {
                 let unit = st.unit;
                 let items = UNITS.iter().enumerate().map(|(i, u)| MenuItem::plain(format!("{} ({})", u.1, u.0)).checked(i == unit)).collect();
@@ -1140,8 +1140,8 @@ fn card(app: &mut App, ui: &mut Ui, o: &Over, mode: Mode) {
         st.deck.set_open(o.ws, true);
         ui.ctx().request_repaint();
     }
-    if let Some((row, at)) = details {
-        crate::hardware::detail::open(app, ui.ctx(), row, at, at);
+    if let Some(line) = details {
+        crate::hardware::open(app, line);
     }
     if let Some((key, items, pos)) = custom {
         app.open_custom_menu(ui.ctx(), key, items, pos, false);

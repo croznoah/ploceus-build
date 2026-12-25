@@ -4,7 +4,6 @@ use egui::{Align2, CornerRadius, CursorIcon, Rect, Sense, Stroke, StrokeKind, Ui
 
 use super::plan::{Group, Lot, Way};
 use super::{Ask, AssembleState, CARD, CardHead, Cx, EDGE, GAP, Press, beds, dialog, files, narrow, parts_word, pressable, row, rule, said, sections, side_card};
-use crate::hardware::detail::Detail;
 use crate::icons;
 use crate::theme::sans;
 use crate::widgets::{self, cr, galley, galley_elide, lerp_color, put};
@@ -14,7 +13,7 @@ pub fn tick(l: &Lot) -> String {
     format!("{} {}", l.name, l.material)
 }
 
-pub fn show(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, details: Option<&mut Detail>, asks: &mut Vec<Ask>) {
+pub fn show(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, asks: &mut Vec<Ask>) {
     if st.group.is_some_and(|g| cx.s.plan.group(g).is_none()) {
         st.group = None;
     }
@@ -37,7 +36,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, details:
         Some(Way::Printed) => beds::show(ui, cx, st, ws, area, asks),
         Some(g) => {
             let group = cx.s.plan.group(g).expect("checked above");
-            lots(ui, cx, group, area, details, asks);
+            lots(ui, cx, group, area, asks);
             if g == Way::Hardware { checklist(ui, cx, st, ws, group, asks) } else { group_card(ui, cx, st, ws, group, asks) }
         }
     }
@@ -173,33 +172,25 @@ fn plan_card(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, asks: &
 }
 
 /// A group's parts, a card each.
-fn lots(ui: &mut Ui, cx: &mut Cx, g: &Group, area: Rect, mut details: Option<&mut Detail>, asks: &mut Vec<Ask>) {
+fn lots(ui: &mut Ui, cx: &mut Cx, g: &Group, area: Rect, asks: &mut Vec<Ask>) {
     grid(ui, area, g.way.title(), g.lots.len(), 237.0, |ui, i, r| {
         let l = &g.lots[i];
         let mid = Rect::from_min_max(pos2(r.left() + 20.0, r.top() + 46.0), pos2(r.right() - 20.0, r.bottom() - 46.0));
         let mid = Rect::from_center_size(mid.center(), vec2(mid.width().min(220.0), mid.height()));
         let below = if l.row.is_some() { l.material.clone() } else { l.stock() };
-        if let (Some(d), Some(b)) = (&mut details, &l.row)
-            && d.is(b)
-        {
-            d.home(r, mid);
-        }
         let hit = card(ui, cx, r, &l.name, l.id(), |ui, cx| {
             words(ui, cx, r, r.left() + 16.0, &l.name, &format!("×{}", l.qty), &below);
             cx.picture(ui, l, mid, true, None);
         });
         if hit {
-            asks.push(open(g.way, l, r, mid));
+            asks.push(Ask::Dialog(look(g.way, l)));
         }
     });
 }
 
-/// Look at a lot closely.
-fn open(w: Way, l: &Lot, card: Rect, picture: Rect) -> Ask {
-    match &l.row {
-        Some(b) => Ask::Bought(Box::new(b.clone()), card, picture),
-        None => Ask::Dialog(dialog::What::Part(w, l.id())),
-    }
+/// The window to look at a lot closely in.
+pub fn look(w: Way, l: &Lot) -> dialog::What {
+    if l.row.is_some() { dialog::What::Bought(l.id()) } else { dialog::What::Part(w, l.id()) }
 }
 
 fn group_card(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, g: &Group, asks: &mut Vec<Ask>) {

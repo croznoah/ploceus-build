@@ -197,8 +197,8 @@ pub(super) enum Ask {
     Go(Place),
     /// Hide a part, or show it again.
     Eye(&'static str),
-    /// Open what is known of a hardware line, out of its picture here.
-    Details(usize, Rect),
+    /// Open what is known of a hardware line.
+    Details(usize),
     /// Pick the unit, from a menu here.
     Unit(Pos2),
     /// Unfold the card.
@@ -598,7 +598,7 @@ impl Page<'_> {
             }
             let thumb = Rect::from_min_size(pos2(rr.left() + 6.0, cy - 15.0), vec2(34.0, 30.0));
             if resp.clicked() {
-                self.asks.push(Ask::Details(row.line, thumb));
+                self.asks.push(Ask::Details(row.line));
             }
             let fade = 1.0 - 0.55 * widgets::anim_with(ui, id.with(("off", row.key)), off, 0.2, widgets::css_ease);
             match pic {
@@ -652,7 +652,7 @@ impl Page<'_> {
                 let feature = if found[i].0 { None } else { found[i].1.iter().position(|f| *f).map(|f| rows[i].features[f].clone()) };
                 self.asks.push(Ask::Go(Place { feature, ..Place::part(rows[i].name) }));
             } else if let Some(i) = bought.iter().position(|b| *b) {
-                self.asks.push(Ask::Details(v.hardware[i].0.line, Rect::from_center_size(pos2(view.center().x, y + SEP), vec2(34.0, 30.0))));
+                self.asks.push(Ask::Details(v.hardware[i].0.line));
             }
         }
         for ((row, (by_name, hits)), keep) in rows.iter().zip(&found).zip(&kept) {

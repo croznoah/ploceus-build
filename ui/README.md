@@ -64,8 +64,8 @@ cargo run --release
 | `model_view/reveal.rs` | Which parts to see through so that what the parts menu is on can be seen |
 | `assembly.rs` | Motion: the card with the design's joints, posed through `ploceus_eval::motion`, W0570 ranges marked |
 | `simulation.rs` (Checks), `browser.rs` | Checks, drawn over the Model tab's view; the Browser tab |
-| `assemble.rs` | The Assembly tab. `assemble/plan.rs` sorts a build's parts by how each is made and what is bought, off the UI thread, and lays the printed ones on beds; `setup.rs` and `beds.rs` are Setup, `dialog.rs` a part's window (the part to turn, its drawing by `sheet.rs`, what is wrong with it, its files) and what an export writes, `guide.rs` the build guide (its steps come from `ploceus_eval::guide`, worked out from the design alone), `files.rs` what it exports, `kept.rs` what it keeps between runs (`assembly.json` in the settings folder: what is ticked off, the print colour, bed and file type) |
-| `hardware.rs` | What a design buys, as the parts menu and the Assembly tab show it: pictures drawn on worker threads by `hardware/shelf.rs` when first seen and kept; a click opens one in `hardware/detail.rs`: its sizes, where it goes, and the part in 3D to turn and measure |
+| `assemble.rs` | The Assembly tab. `assemble/plan.rs` sorts a build's parts by how each is made and what is bought, off the UI thread, and lays the printed ones on beds; `setup.rs` and `beds.rs` are Setup, `dialog.rs` a part's window (the part to turn, what is wrong with it, and its drawing by `sheet.rs` and its files, or of a bought one its sizes and where it goes; the parts menu opens that one too) and what an export writes, `guide.rs` the build guide (its steps come from `ploceus_eval::guide`, worked out from the design alone), `files.rs` what it exports, `kept.rs` what it keeps between runs (`assembly.json` in the settings folder: what is ticked off, the print colour, bed and file type) |
+| `hardware.rs` | What a design buys, as the parts menu and the Assembly tab show it: pictures drawn on worker threads by `hardware/shelf.rs` when first seen and kept; a click opens one in the window made parts have, with what `hardware/detail.rs` says of it: its sizes, where it goes, and the part in 3D |
 | `files.rs` | File icons, size labels and Ploceus syntax colours for the Code tab (which lists the design's real folder), and shared CSS-like motion |
 | `export.rs` | Export ▸ STL, 3MF, STEP, Drawing: what `ploceus build --stl/--3mf/--step` writes, and the sheets of `ploceus drawing` as one PDF, on a worker thread, into `exports/` beside the design and named after it |
 | `viewer.rs` | wgpu renderer: lighting, edges, bed, section, thumbnails |
@@ -354,7 +354,7 @@ Other hooks:
   `assembly:bed=2` a bed, `:glide=0.4` stopped that far on its way open, `:top` from above, `:color=1` all in one colour, `:part=3` a part's window (then `:sheet=2` its drawing opened up, that near, `:page=2`, `:drawing` in a narrow window, `:turn=60`, `:formats` the Export menu), `:export` what an export writes, `:write` writes it,
   `:ready=2` ticks the first two, `:fold` folds the card. `assembly:step=6` is the guide at a step, `:at=6.3` part of the way through it, `:play=6` playing it,
   `:finish` past the last; `:parts`, `:speeds` and (in a low window) `:steps` open its lists, `:tuck` folds the card that says what to do (in a window too small for it to be in the timeline).
-- `part-details:0` opens the first bought part; `pick:f3+e0` measures a face and an edge of it. `locate:0` shows it where it sits in the model.
+- `part-details:0` opens the first bought part, `locate:0` shows it where it sits in the model.
 - Opened files: acts wait until they have built. `joint:lid=60` opens Motion with that joint moved. `tab:assembly` (or `model`, `code`, `history`) switches the stage tab; `tab:motion` and `tab:simulation` are the Model tab switched to Motion and Checks.
 
 ## Backdrop blur

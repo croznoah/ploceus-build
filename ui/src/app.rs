@@ -109,9 +109,7 @@ pub struct App {
     pub props_window: Option<crate::properties::Window>,
     pub tutorial: Option<crate::tutorial::TutorialState>,
     pub rename: Option<crate::rename::RenameState>,
-    /// A bought part looked at closely.
-    pub details: Option<crate::hardware::detail::Detail>,
-    /// What is open over the Assembly tab.
+    /// A part looked at closely, or what an export writes: open over the page.
     pub assemble: Option<crate::assemble::dialog::Dialog>,
     /// The page behind an open modal, blurred (`::backdrop { backdrop-filter: blur(6px) }`).
     page_blur: crate::backdrop::PageBlur,
@@ -178,7 +176,6 @@ impl App {
             props_window: None,
             tutorial: None,
             rename: None,
-            details: None,
             assemble: None,
             page_blur: Default::default(),
             toast: None,
@@ -1275,7 +1272,7 @@ impl eframe::App for App {
 
         // A modal's backdrop: the page just painted, blurred (only when it changed).
         // (The tour has a plain shadow, no blur.)
-        if self.settings.is_some() || self.rename.is_some() || self.props_window.is_some() || self.details.is_some() || self.assemble.is_some() {
+        if self.settings.is_some() || self.rename.is_some() || self.props_window.is_some() || self.assemble.is_some() {
             if let (Some(rs), Some(r)) = (&self.rs, &self.renderer) {
                 self.page_blur.update(ctx, rs, &r.blur, root_layer);
             }
@@ -1298,9 +1295,6 @@ impl eframe::App for App {
         }
         if self.props_window.is_some() {
             crate::properties::window(self, ctx);
-        }
-        if self.details.is_some() {
-            crate::hardware::detail::show(self, ctx);
         }
         if self.assemble.is_some() {
             crate::assemble::dialog::show(self, ctx);

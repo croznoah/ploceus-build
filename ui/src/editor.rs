@@ -373,7 +373,7 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
                 app.navigate(ctx, crate::app::Nav::CloseTab(id));
             }
         }
-        "part-details" | "pick" | "locate" => hardware::act(app, ctx, name, arg),
+        "part-details" | "locate" => hardware::act(app, name, arg),
         _ => model_view::act(app, ctx, name, arg),
     }
 }
@@ -623,7 +623,7 @@ fn pick_export(app: &mut App, ctx: &egui::Context, j: usize) {
 
 /// The menu's shortcuts (Ctrl+B is in `show`).
 fn shortcuts(app: &mut App, ctx: &egui::Context) {
-    if app.menu.is_some() || app.settings.is_some() || app.rename.is_some() || app.props_window.is_some() || app.details.is_some() || app.assemble.is_some() {
+    if app.menu.is_some() || app.settings.is_some() || app.rename.is_some() || app.props_window.is_some() || app.assemble.is_some() {
         return;
     }
     let key = |k| ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, k));
@@ -955,7 +955,7 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
     }
     // Taking a screenshot, the tools over the 3D view leave it, and come back after. Esc, or
     // another tab, ends it.
-    let modal = app.menu.is_some() || app.settings.is_some() || app.props_window.is_some() || app.rename.is_some() || app.details.is_some() || app.assemble.is_some();
+    let modal = app.menu.is_some() || app.settings.is_some() || app.props_window.is_some() || app.rename.is_some() || app.assemble.is_some();
     if app.editor.chat.capturing() && (cur != "model" || (!modal && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)))) {
         app.editor.chat.leave_capture(widgets::now(ui));
     }

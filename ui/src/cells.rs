@@ -130,11 +130,6 @@ pub fn lay(ui: &Ui, w: f32, cells: &[Cell]) -> Laid {
 }
 
 /// The cells from `at` down. Returns where each is.
-pub fn show(ui: &mut Ui, at: Pos2, w: f32, cells: &[Cell], t: &Theme) -> Vec<Rect> {
-    let laid = lay(ui, w, cells);
-    paint(ui, at, w, cells, &laid, t)
-}
-
 pub fn paint(ui: &mut Ui, at: Pos2, w: f32, cells: &[Cell], laid: &Laid, t: &Theme) -> Vec<Rect> {
     let mut out = vec![];
     let mut y = at.y;
@@ -218,7 +213,7 @@ mod tests {
                 let l = lay(ui, 280.0, &cells);
                 seen = l.rows.iter().map(|r| (r.0.clone(), r.2.is_some())).collect();
                 assert!((l.height - l.rows.iter().map(|r| r.1).sum::<f32>()).abs() < 0.01);
-                assert_eq!(show(ui, Pos2::ZERO, 280.0, &cells, &crate::widgets::theme(ui.ctx())).len(), cells.len());
+                assert_eq!(paint(ui, Pos2::ZERO, 280.0, &cells, &l, &crate::widgets::theme(ui.ctx())).len(), cells.len());
             });
             out.textures_delta.clear();
         }

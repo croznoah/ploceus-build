@@ -1,15 +1,16 @@
 //! What the design buys (its `hardware` lines, and its reference parts from the catalogue), as the
-//! parts menu and the Assembly tab show it: a picture and a name each. A click opens it (`detail`):
-//! its sizes, where it goes, what the build found, and the thing itself to turn and measure.
+//! parts menu and the Assembly tab show it: a picture and a name each. A click opens it in the same
+//! window as a part that is made (`assemble/dialog.rs`), which `detail` tells what there is to say.
 //! The pictures are the catalogue's own designs, built and drawn off the UI thread (`shelf`).
 
 use std::collections::HashMap;
 use std::sync::{Arc, mpsc};
 
-use egui::{Color32, ColorImage, Rect, TextureHandle, TextureId, TextureOptions, Ui, Vec2, pos2, vec2};
+use egui::{Color32, ColorImage, Rect, TextureHandle, TextureId, TextureOptions, Ui, Vec2, pos2};
 use glam::{Mat3, Vec3, vec3};
 
 use crate::app::App;
+use crate::assemble::dialog::{Dialog, What};
 use crate::data::ModelKind;
 use crate::icons;
 use crate::theme::Theme;
@@ -96,18 +97,12 @@ impl HardwareState {
     }
 }
 
-/// `PLOCEUS_ACT`: `part-details:1` opens that line's details, `pick:f3+e0` measures a face and an
-/// edge there, `locate:2` shows a line on the model.
-pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
+/// `PLOCEUS_ACT`: `part-details:1` opens that line's window, `locate:2` shows a line on the model.
+pub fn act(app: &mut App, name: &str, arg: &str) {
     match name {
         "part-details" => {
-            let rows = app.current().map(|p| p.model).and_then(crate::real::get).map(|b| rows(&b)).unwrap_or_default();
-            if let Some(r) = rows.into_iter().nth(arg.parse().unwrap_or(0)) {
-                let at = Rect::from_center_size(ctx.content_rect().center(), vec2(260.0, 220.0));
-                detail::open(app, ctx, r, at, at);
-            }
+            open(app, arg.parse().unwrap_or(0));
         }
-        "pick" => detail::pick_by_name(app, arg),
         _ => locate(app, arg.parse().unwrap_or(0)),
     }
 }
@@ -188,8 +183,16 @@ pub fn bounds(b: &crate::real::Build, line: usize) -> Option<(Vec3, Vec3)> {
     l.placed.iter().map(|(_, f)| vec3(f.origin.x as f32, f.origin.y as f32, f.origin.z as f32)).map(|p| (p - reach, p + reach)).reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
 }
 
+/// Open what a `hardware` line buys.
+pub fn open(app: &mut App, line: usize) {
+    let rows = app.current().map(|p| p.model).and_then(crate::real::get).map(|b| bought(&b)).unwrap_or_default();
+    if let Some(r) = rows.iter().find(|r| !r.nut && r.lines.contains(&line)) {
+        app.assemble = Some(Dialog::new(What::Bought(r.key)));
+    }
+}
+
 /// Show a line's things in the 3D view, the parts round them faint.
-fn locate(app: &mut App, line: usize) {
+pub fn locate(app: &mut App, line: usize) {
     app.editor.tab = "model";
     app.editor.model.spot(Some(line));
 }
@@ -225,8 +228,8 @@ pub struct Row {
     note: Option<String>,
     /// Its words did not say which kind.
     assumed: bool,
-    /// What the build says of it.
-    found: Option<String>,
+    /// What the build says of it, once each.
+    found: Vec<String>,
     source: Option<String>,
     /// Problems on its line: error, message and fix.
     problems: Vec<(bool, String, Option<String>)>,
@@ -264,7 +267,7 @@ pub fn rows(b: &crate::real::Build) -> Vec<Row> {
                 at: l.at.clone(),
                 note: l.note.clone(),
                 assumed: l.title.is_some() && l.assumed,
-                found: l.found.clone(),
+                found: l.found.iter().cloned().collect(),
                 source: l.source.clone(),
                 problems: h.diags.iter().filter_map(|&k| b.diags.get(k)).map(|d| (d.error, d.message.clone(), d.fix.clone())).collect(),
                 placed: l.design.is_some() && !l.placed.is_empty(),
@@ -283,6 +286,13 @@ pub fn bought(b: &crate::real::Build) -> Vec<Row> {
             o.lines.extend(r.lines);
             o.parts.extend(r.parts);
             o.problems.extend(r.problems);
+            o.at.extend(r.at);
+            for f in r.found {
+                if !o.found.contains(&f) {
+                    o.found.push(f);
+                }
+            }
+            o.placed |= r.placed;
         }
         None => out.push(r),
     };
@@ -305,7 +315,7 @@ pub fn bought(b: &crate::real::Build) -> Vec<Row> {
                 dims: vec![],
                 note: None,
                 assumed: false,
-                found: None,
+                found: vec![],
                 source: None,
                 problems: vec![],
                 placed: false,

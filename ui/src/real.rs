@@ -584,22 +584,9 @@ fn part(pm: &ploceus_eval::PartModel, body: &ploceus_kernel::Body, scene_mm: f64
 
 // ---------------------------------------------------------------- bought parts
 
-/// An edge as one picks it: a circle whole, though the solid has it in pieces.
-pub struct Curve {
-    /// Sampled, for drawing and picking.
-    pub points: Vec<[Vec3; 2]>,
-    pub length: f64,
-    /// The way a straight one runs.
-    pub line: Option<Vec3>,
-    /// A round one's centre, axis and radius.
-    pub circle: Option<(Vec3, Vec3, f64)>,
-    /// All the way round.
-    pub closed: bool,
-}
-
 /// A bought part by itself, as its own design (`catalog::Item::design`) builds it, each face in
 /// the colour of what it is made of.
-pub fn bought(design: &str, look: &[(String, String)]) -> Option<(Build, Vec<Curve>)> {
+pub fn bought(design: &str, look: &[(String, String)]) -> Option<Build> {
     let model = ploceus_eval::evaluate_in(design, None);
     if model.errors() > 0 {
         return None;
@@ -611,60 +598,7 @@ pub fn bought(design: &str, look: &[(String, String)]) -> Option<(Build, Vec<Cur
     // (The catalogue's designs are references, which are drawn see-through.)
     p.reference = false;
     p.look = p.faces.iter().map(|f| crate::hardware::shelf::color_of(&f.feature, look)).collect();
-    Some((Build { parts: vec![p], ..Build::empty() }, curves(body)))
-}
-
-fn curves(body: &ploceus_kernel::Body) -> Vec<Curve> {
-    use ploceus_geom::Curve as C;
-    let mut out: Vec<Curve> = vec![];
-    // Which curves end at a vertex, to join the pieces of a circle.
-    let mut at: HashMap<u32, Vec<usize>> = HashMap::new();
-    let mut into: Vec<usize> = vec![];
-    for (i, e) in body.edges.iter().enumerate() {
-        let fs = body.edge_faces(ploceus_kernel::EdgeId(i as u32));
-        if fs.is_empty() || fs.len() == 2 && body.surface_of(fs[0]).same_domain(body.surface_of(fs[1]), 1e-6) {
-            continue;
-        }
-        let n = e.curve.segments_for(e.t1 - e.t0, 0.02, 0.08).max(1);
-        let pt = |j: usize| v(e.curve.eval(e.t0 + (e.t1 - e.t0) * j as f64 / n as f64));
-        let circle = match &e.curve {
-            C::Circle { frame, radius } => Some((v(frame.origin), v(frame.z), *radius)),
-            _ => None,
-        };
-        let line = if let C::Line { dir, .. } = &e.curve { Some(v(*dir)) } else { None };
-        let one = Curve { points: (1..=n).map(|j| [pt(j - 1), pt(j)]).collect(), length: e.curve.length(e.t0, e.t1), line, circle, closed: e.start == e.end };
-        let ends = [e.start.0, e.end.0];
-        let same = |k: &usize| matches!((&out[*k].circle, &one.circle), (Some(a), Some(b)) if a.0.distance(b.0) < 1e-4 && (a.2 - b.2).abs() < 1e-6 && a.1.dot(b.1).abs() > 0.99999);
-        let mut joins: Vec<usize> = ends.iter().filter_map(|x| at.get(x)).flatten().map(|&k| root(&into, k)).filter(same).collect();
-        joins.sort_unstable();
-        joins.dedup();
-        let k = out.len();
-        out.push(one);
-        into.push(k);
-        for x in ends {
-            at.entry(x).or_default().push(k);
-        }
-        // (The last piece of a circle can join two that did not meet.)
-        for j in joins {
-            into[j] = k;
-            let gone = std::mem::take(&mut out[j].points);
-            let c = out[j].length;
-            out[k].points.extend(gone);
-            out[k].length += c;
-        }
-    }
-    for c in &mut out {
-        c.closed |= c.circle.is_some_and(|(_, _, r)| (c.length - std::f64::consts::TAU * r).abs() < 1e-6 * r.max(1.0));
-    }
-    out.retain(|c| !c.points.is_empty());
-    out
-}
-
-fn root(into: &[usize], mut k: usize) -> usize {
-    while into[k] != k {
-        k = into[k];
-    }
-    k
+    Some(Build { parts: vec![p], ..Build::empty() })
 }
 
 // ---------------------------------------------------------------- registry

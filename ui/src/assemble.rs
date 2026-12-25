@@ -208,8 +208,6 @@ enum Ask {
     /// Something of the open window's, by name (screenshot scenes).
     Act(String, f32),
     Export(files::Want),
-    /// A bought thing's window, out of this card and this picture on it.
-    Bought(Box<crate::hardware::Row>, Rect, Rect),
 }
 
 pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
@@ -221,7 +219,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if let Some(p) = &path {
         st.kept.load(p);
     }
-    let up = app.menu.is_some() || app.details.is_some() || app.assemble.is_some() || app.settings.is_some() || app.rename.is_some() || app.props_window.is_some();
+    let up = app.menu.is_some() || app.assemble.is_some() || app.settings.is_some() || app.rename.is_some() || app.props_window.is_some();
     let edges = app.editor.edges;
     let mut asks = vec![];
     if let (Some(rs), Some(renderer)) = (app.rs.clone(), app.renderer.as_mut()) {
@@ -238,7 +236,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             if st.guiding {
                 guide::show(ui, &mut cx, &mut st, rect, edges, !up);
             } else {
-                setup::show(ui, &mut cx, &mut st, rect, app.details.as_mut(), &mut asks);
+                setup::show(ui, &mut cx, &mut st, rect, &mut asks);
             }
             st.pictures = pictures;
             st.shown = Some(s);
@@ -269,7 +267,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 let job = st.shown.as_ref().map(|s| files::Order::new(want, s, &st.kept));
                 run(app, ui.ctx(), job);
             }
-            Ask::Bought(row, card, picture) => crate::hardware::detail::open(app, ui.ctx(), *row, card, picture),
         }
         ui.ctx().request_repaint();
     }
@@ -390,7 +387,7 @@ impl AssembleState {
                 "export" => asks.push(Ask::Dialog(dialog::What::Export(self.group))),
                 "part" => {
                     if let Some(l) = self.group.and_then(|g| s.plan.group(g)).and_then(|g| g.lots.get(n.max(1) - 1)) {
-                        asks.push(Ask::Dialog(dialog::What::Part(self.group.unwrap(), l.id())));
+                        asks.push(Ask::Dialog(setup::look(self.group.unwrap(), l)));
                     }
                 }
                 "sheet" | "page" | "drawing" | "turn" | "formats" => asks.push(Ask::Act(a, b.parse().unwrap_or(1.0))),
