@@ -393,6 +393,18 @@ fn day(unix: i64) -> String {
     }
 }
 
+/// When a file was last changed, as Home says it: "Edited today at 1:49 AM", "Edited Wednesday
+/// at 8:11 PM" within the week, then only the date: "Edited Dec 16".
+pub fn edited(unix: i64) -> String {
+    let ago = crate::agent::Local::at(crate::agent::unix_now()).days - crate::agent::Local::at(unix).days;
+    let d = day(unix);
+    match ago {
+        0 | 1 => format!("Edited {} at {}", d.to_lowercase(), clock(unix)),
+        2..=6 => format!("Edited {} at {}", d.split(',').next().unwrap_or(&d), clock(unix)),
+        _ => format!("Edited {}", d.split_once(", ").map_or(d.as_str(), |(_, date)| date)),
+    }
+}
+
 /// "Claude Sonnet 5.5" → "Sonnet 5.5".
 fn agent_name(a: &str) -> &str {
     a.strip_prefix("Claude ").unwrap_or(a)
@@ -1759,5 +1771,19 @@ mod tests {
         assert_eq!(super::gist("# Done\n\nMade **two** `M4` holes,\nsee [the page](https://a.b).\n\n- more"), "Made two M4 holes, see the page.");
         assert_eq!(super::gist("**Bold** start [open"), "Bold start [open");
         assert_eq!(super::gist("- only\n- a list"), "");
+    }
+
+    #[test]
+    fn an_edit_is_told_by_its_day_then_by_its_date() {
+        const DAY: i64 = 86_400;
+        let now = crate::agent::unix_now();
+        assert!(super::edited(now).starts_with("Edited today at "));
+        // (Midday, so that a change of the clocks doesn't move it to another day.)
+        let noon = now - (crate::agent::Local::at(now).hour as i64 - 12) * 3600;
+        assert!(super::edited(noon - DAY).starts_with("Edited yesterday at "));
+        let days = |n: i64| super::edited(noon - n * DAY);
+        assert!(super::DAYS.iter().any(|d| days(6).starts_with(&format!("Edited {d} at "))), "{}", days(6));
+        assert!(super::MONTHS.iter().any(|m| days(7).starts_with(&format!("Edited {m} "))), "{}", days(7));
+        assert!(!days(7).contains(" at "));
     }
 }

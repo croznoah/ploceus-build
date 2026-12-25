@@ -256,7 +256,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let logo = Rect::from_min_size(pos2(left, top + 52.0), vec2(44.0, 44.0));
     icons::logo(&p, logo, t.dark);
     put(&p, pos2(logo.right() + 15.0, logo.center().y), Align2::LEFT_CENTER, galley(ui, "Ploceus Build", sans(33.0, 700), t.h_ink));
-    put(&p, pos2(left, top + 121.0), Align2::LEFT_CENTER, galley(ui, "Design parts with agents", sans(17.0, 500), t.h_muted));
+    put(&p, pos2(left, top + 121.0), Align2::LEFT_CENTER, galley(ui, "Design real parts by describing them", sans(17.0, 500), t.h_muted));
     let y = top + 157.0;
     let new = button(ui, &t, pos2(left, y), "home-new", icons::PLUS, "New design", true);
     if new.clicked() {
@@ -273,14 +273,19 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
 
     // ------------------------------------------------ recent
-    put(&p, pos2(left, y + 11.0), Align2::LEFT_CENTER, galley(ui, "Recent designs", sans(15.5, 650), t.h_ink));
+    put(&p, pos2(left, y + 11.0), Align2::LEFT_CENTER, widgets::caps(ui, "Recent designs", &t));
     if !recent.is_empty() && quiet(ui, &t, pos2(left + col_w, y + 11.0), Align2::RIGHT_CENTER, "home-clear", None, "Clear").on_hover_text("Forget the recent designs (the files stay)").clicked() {
         save(&[]);
         app.home.recent = Some(vec![]);
     }
     y = y - ART.y + head;
     let card = Rect::from_min_size(pos2(left, y), vec2(col_w, list_h));
-    p.rect(card, cr(20.0), alpha(t.h_soft, 0.7), Stroke::new(1.0, t.h_line), StrokeKind::Inside);
+    // The window's own colour, with the picked tab's border and a shadow that stays close:
+    // `t.shadow()` with less than half its blur and drop.
+    let mut shadow = t.shadow();
+    shadow[0].offset[1] = 3;
+    shadow[0].blur = 10;
+    widgets::card(&p, card, 20.0, t.h_bg, Some(t.line2), &shadow);
 
     // ------------------------------------------------ tutorial and settings
     let fy = card.bottom() + foot - 11.0;
@@ -376,7 +381,7 @@ enum RowAct {
     Menu(egui::Pos2),
 }
 
-/// One recent design: its thumbnail (once it is loaded), name, folder and menu.
+/// One recent design: its thumbnail (once it is loaded), name, last edit and menu.
 fn recent_row(app: &mut App, ui: &mut Ui, t: &Theme, r: Rect, path: &Path) -> Option<RowAct> {
     let p = ui.painter().clone();
     let id = ui.scope_id().with(("recent", path));
@@ -384,7 +389,7 @@ fn recent_row(app: &mut App, ui: &mut Ui, t: &Theme, r: Rect, path: &Path) -> Op
     let menu_open = app.menu_open(ROW_MENU) && app.home.menu_for.as_deref() == Some(path);
     let h = anim(ui, id.with("hover"), resp.hovered() || menu_open, 0.15);
     if h > 0.0 {
-        p.rect_filled(r, cr(16.0), alpha(t.h_bg, h));
+        p.rect_filled(r, cr(16.0), alpha(t.h_soft, h));
     }
     let project: Option<Project> = app.projects.iter().find(|pr| pr.file.as_deref() == Some(path)).cloned();
     let open = project.as_ref().is_some_and(|pr| app.tabs.contains(&pr.id));
@@ -403,11 +408,13 @@ fn recent_row(app: &mut App, ui: &mut Ui, t: &Theme, r: Rect, path: &Path) -> Op
     let title = project.as_ref().map(|pr| pr.title.clone()).unwrap_or_else(|| file_title(path));
     // Titles often go on to describe the design ("Coat hook: slim plate, …"): its name is enough here.
     let title = title.split_once(": ").map_or(title.as_str(), |(name, _)| name);
-    let folder = path.parent().map(|d| tilde(d)).unwrap_or_default();
+    let edited = modified(path).and_then(|w| w.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| crate::history::edited(d.as_secs() as i64)).unwrap_or_default();
     let tx = r.left() + ROW_TEXT;
     let right = r.right() - 56.0 - if open { 60.0 } else { 0.0 };
     put(&p, pos2(tx, r.center().y), Align2::LEFT_BOTTOM, galley_elide(ui, title, sans(14.5, 600), t.h_ink, right - tx));
-    put(&p, pos2(tx, r.center().y + 2.0), Align2::LEFT_TOP, galley_elide(ui, &folder, mono(11.5, 400), t.h_muted, right - tx));
+    let line = put(&p, pos2(tx, r.center().y + 2.0), Align2::LEFT_TOP, galley_elide(ui, &edited, sans(12.5, 500), t.h_muted, right - tx));
+    // Where the file is, over the line.
+    ui.interact(line, id.with("edited"), Sense::hover()).on_hover_text(tilde(path));
     if open {
         let g = galley(ui, "Open", sans(11.5, 600), t.on_accent);
         let chip = Rect::from_min_size(pos2(r.right() - 56.0 - 50.0, r.center().y - 11.0), vec2(g.size().x + 18.0, 22.0));
