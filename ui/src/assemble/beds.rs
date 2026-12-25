@@ -384,11 +384,11 @@ fn print_card(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, size: [f64; 2], 
     let t = cx.t.clone();
     let s = cx.s;
     let Some(g) = s.plan.group(Way::Printed) else { return };
-    let head = CardHead { back: "All groups", title: g.way.title(), count: parts_word(g.count()) };
+    let head = CardHead { back: "All groups", title: g.way.title(), count: parts_word(g.count()), of: None };
     let kept = &mut st.kept;
     let mut to = None;
     let wide = super::pill(ui, s.plan.guided());
-    let pressed = side_card(ui, &t, ws, "prints", &mut st.folded, wide, Some(head), &[("Export", Some(icons::DOWNLOAD), None), ("All groups", None, None)], |ui| {
+    let pressed = side_card(ui, &t, ws, "prints", &mut st.folded, wide, Some(head), &[("Export", Some(icons::DOWNLOAD), None)], |ui| {
         ui.add_space(10.0);
         let r = row(ui, 26.0);
         put(ui.painter(), r.left_center(), Align2::LEFT_CENTER, galley(ui, "Print colors", sans(12.5, 500), t.text2));
@@ -502,10 +502,9 @@ fn bed_card(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, k: usize, size: [f
     let n = st.beds.shown.len();
     let Some(bed) = st.beds.shown.get(k).map(|b| b.bed.clone()) else { return };
     let name = format!("Bed {}", k + 1);
-    let head = CardHead { back: "All beds", title: &name, count: if n > 1 { format!("{} of {n}", k + 1) } else { String::new() } };
+    let head = CardHead { back: "All beds", title: &name, count: String::new(), of: (n > 1).then_some((k, n)) };
     let color = color_of(cx, &bed);
     let save = format!("Export bed · {}", if st.kept.stl { "STL" } else { "3MF" });
-    let mut to = Some(k);
     let wide = super::pill(ui, s.plan.guided());
     let pressed = side_card(ui, &t, ws, "bed", &mut st.folded, wide, Some(head), &[(&save, Some(icons::DOWNLOAD), None)], |ui| {
         // ---- at a glance
@@ -543,26 +542,13 @@ fn bed_card(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, k: usize, size: [f
             }
             lot_row(&mut list, cx, l, cx.one, false);
         }
-        ui.add_space(if n > 1 { 8.0 } else { 14.0 });
-        if n > 1 {
-            let r = row(ui, 44.0);
-            for (i, (word, icon)) in [("Previous", icons::CHEVRON_LEFT), ("Next", icons::CHEVRON_RIGHT)].into_iter().enumerate() {
-                let g = galley(ui, word, sans(12.5, 580), t.text);
-                let w = g.size().x + 32.0;
-                let b = if i == 0 { Rect::from_min_size(pos2(r.left() - 6.0, r.top() + 6.0), vec2(w, 32.0)) } else { Rect::from_min_size(pos2(r.right() + 6.0 - w, r.top() + 6.0), vec2(w, 32.0)) };
-                if pressable(ui, b, word, &t).clicked() {
-                    to = Some(if i == 0 { (k + n - 1) % n } else { (k + 1) % n });
-                }
-                let (tx, ix, side) = if i == 0 { (b.right() - 8.0, b.left() + 12.0, Align2::RIGHT_CENTER) } else { (b.left() + 8.0, b.right() - 12.0, Align2::LEFT_CENTER) };
-                put(ui.painter(), pos2(tx, b.center().y), side, g);
-                icons::paint(ui.painter(), icon, pos2(ix, b.center().y), 14.0, t.muted);
-            }
-        }
+        ui.add_space(14.0);
     });
     match pressed {
         Some(Press::Back) => st.beds.open = None,
+        Some(Press::To(k)) => st.beds.open = Some(k),
         Some(_) => asks.push(Ask::Export(files::Want::Bed(k))),
-        None => st.beds.open = to,
+        None => {}
     }
 }
 

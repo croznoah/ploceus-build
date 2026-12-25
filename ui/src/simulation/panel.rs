@@ -8,7 +8,7 @@ use crate::model_view::deck::{BACK, Deck, HEAD, Mode, Slot as Room};
 use crate::theme::alpha;
 use egui::StrokeKind;
 
-const FOOT: f32 = 70.;
+const FOOT: f32 = 66.;
 /// From the card's edge to what is in it.
 pub(super) const PAD: f32 = 19.;
 /// How long a page takes to slide in, and how far it comes.
@@ -30,9 +30,15 @@ pub(super) fn place(ui: &Ui, slot: Room, sim: &mut Sim) -> Place {
     }
     let tall = |p: &Page| sim.heights.get(p).copied().unwrap_or(260.) + p.over();
     let body = sim.leaving.map_or(tall(&sim.page), |(p, _)| tall(&p) + (tall(&sim.page) - tall(&p)) * slide);
-    let room = (slot.room - HEAD - FOOT).max(60.);
-    let card = slot.card(body.min(room) + FOOT);
+    let low = foot(sim);
+    let room = (slot.room - HEAD - low).max(60.);
+    let card = slot.card(body.min(room) + low);
     Place { card, slot, slide }
+}
+
+/// What the buttons take at the card's foot: nothing, with nothing built to report on.
+fn foot(sim: &Sim) -> f32 {
+    if sim.nothing { 0. } else { FOOT }
 }
 
 impl Page {
@@ -60,19 +66,15 @@ pub(super) fn show(ui: &mut Ui, at: &Place, deck: &mut Deck, sim: &mut Sim, t: &
     if open <= 0. {
         return;
     }
-    if frame.building && open > 0.5 {
-        let head = Rect::from_min_size(card.min, vec2(card.width(), at.slot.head()));
-        widgets::spinner(ui, at.slot.beside(head), 14., t.text2);
-    }
     let mut home = first && sim.page != Page::List;
     if frame.building {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
     }
     let top = card.top() + at.slot.head();
     // (The buttons stay at the card's foot while it grows out of another, or shrinks.)
-    let bottom = face.clip.bottom();
-    let foot = Rect::from_min_max(pos2(card.left(), (bottom - FOOT).max(top)), pos2(card.right(), bottom));
-    let body = Rect::from_min_max(pos2(card.left(), top), pos2(card.right(), (card.bottom() - FOOT).max(top)));
+    let (bottom, low) = (face.clip.bottom(), foot(sim));
+    let foot = Rect::from_min_max(pos2(card.left(), (bottom - low).max(top)), pos2(card.right(), bottom));
+    let body = Rect::from_min_max(pos2(card.left(), top), pos2(card.right(), (card.bottom() - low).max(top)));
     let seen = body.with_max_y(body.bottom().min(foot.top()));
     let edge = |ui: &Ui, y: f32| widgets::hline(ui.painter(), card.left() + 1., card.right() - 1., y, alpha(t.line, open));
     edge(ui, top - 0.5);
@@ -105,9 +107,11 @@ pub(super) fn show(ui: &mut Ui, at: &Place, deck: &mut Deck, sim: &mut Sim, t: &
                 ui.set_width(ui.available_width());
                 // (A missing material has a row of its own, on the list.)
                 if !frame.valid && !sim.historical() && (page != Page::List || frame.build.diags.iter().any(|d| d.error && d.code != "E0622")) {
-                    broken(ui, t, frame.build);
+                    broken(ui, t, frame, actions);
                 }
                 match page {
+                    // (Of nothing there is nothing to say.)
+                    Page::List if sim.nothing => ui.add_space(4.),
                     Page::List => list(ui, t, sim, frame, actions),
                     Page::Group(Group::Strength) => strength::show(ui, t, sim, frame, log, actions),
                     Page::Group(g) => other(ui, t, sim, frame, g, log, actions),
@@ -124,6 +128,9 @@ pub(super) fn show(ui: &mut Ui, at: &Place, deck: &mut Deck, sim: &mut Sim, t: &
         if below > 1. {
             deck::fade(ui, seen, (below / 24.).min(1.) * op * open, t);
         }
+        if sim.nothing {
+            continue;
+        }
         let mut c = widgets::child(ui, foot.translate(vec2(dx * 0.5, 0.)), ("foot", page));
         c.set_clip_rect(foot.intersect(ui.clip_rect()));
         c.multiply_opacity(op * open);
@@ -132,7 +139,9 @@ pub(super) fn show(ui: &mut Ui, at: &Place, deck: &mut Deck, sim: &mut Sim, t: &
             ui.interact(card.with_min_y(top), sid.with("gone"), Sense::click_and_drag());
         }
     }
-    edge(ui, foot.top() + 0.5);
+    if !sim.nothing {
+        edge(ui, foot.top() + 0.5);
+    }
     if home {
         if sim.historical() {
             sim.reset_field();
@@ -144,18 +153,18 @@ pub(super) fn show(ui: &mut Ui, at: &Place, deck: &mut Deck, sim: &mut Sim, t: &
 
 /// The buttons at the card's foot.
 fn buttons(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, page: Page, foot: Rect, actions: &mut Actions) {
-    let row = Rect::from_center_size(foot.center(), vec2(foot.width() - 2. * (PAD - 1.), 38.));
-    let export = |word: &'static str| widgets::Pill::new(word).icon(icons::DOWNLOAD).height(38.);
+    let row = Rect::from_center_size(foot.center(), vec2(foot.width() - 2. * (PAD - 1.), 36.));
+    let export = |word: &'static str| widgets::Pill::new(word).icon(icons::DOWNLOAD).height(36.);
     match page {
         Page::List => {
-            if export("Export report").show_in(ui, row).clicked() {
+            if export("Export report").primary().show_in(ui, row).clicked() {
                 actions.export = true;
             }
         }
         // (There is nothing to ask about or to export yet.)
         Page::Group(g) if let Some(trying) = late(sim, frame, g) => {
             let word = if trying { "Solving…" } else { "Solve it again" };
-            if widgets::Pill::new(word).icon(icons::ROTATE_CW).primary().height(38.).enabled(!trying).show_in(ui, row).clicked() {
+            if widgets::Pill::new(word).icon(icons::ROTATE_CW).primary().height(36.).enabled(!trying).show_in(ui, row).clicked() {
                 let checked = frame.summary.get(g).is_some_and(|a| !a.checks.is_empty());
                 actions.again = checked;
                 // (Without a check to say how long, it gets more time.)
@@ -168,16 +177,13 @@ fn buttons(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, page: Page,
         }
         Page::Group(g) => {
             let (word, ask) = asks(sim, frame, g);
-            let ask_for = widgets::Pill::new(word).icon(icons::MESSAGE_SQUARE).primary().height(38.);
-            // (The words of the first may need more than its half.)
-            let own = export("Export").width(ui);
-            let side = (row.width() / 2. - 5.).min(own + 44.).min(row.width() - 10. - ask_for.width(ui)).max(own);
-            let left = row.with_max_x(row.right() - side - 10.);
-            if ask_for.show_in(ui, left).clicked() {
-                actions.ask = Some(ask);
-            }
-            if export("Export").show_in(ui, row.with_min_x(row.right() - side)).on_hover_text("A report of every check").clicked() {
+            let half = (row.width() - 9.) / 2.;
+            if export("Export").show_in(ui, row.with_max_x(row.left() + half)).on_hover_text("A report of every check").clicked() {
                 actions.export = true;
+            }
+            let ask_for = widgets::Pill::new("Ask agent").icon(icons::MESSAGE_SQUARE).primary().height(36.);
+            if ask_for.show_in(ui, row.with_min_x(row.right() - half)).on_hover_text(word).clicked() {
+                actions.ask = Some(ask);
             }
         }
     }
@@ -222,7 +228,7 @@ fn asks(sim: &Sim, frame: &Frame<'_>, g: Group) -> (&'static str, String) {
             let bends = c.moved.zip(c.most).filter(|(m, most)| m > most).map(|(m, most)| format!(" It bends {} mm, over the {} mm allowed.", answers::bend(m), answers::figures(most))).unwrap_or_default();
             let at = sim.spots.first().map(|s| format!(" It is most stressed at the {}.", answers::lower(&s.name))).unwrap_or_default();
             let prompt = format!("{title} fails the {} load of {}: the safety factor is {}{need}.{bends}{at} Fix it, and keep everything else as it is.", answers::lower(&answers::case_name(&c.case)), c.amount, answers::times(f));
-            return ("Ask agent", prompt);
+            return ("Ask the agent to fix it", prompt);
         }
     }
     let prompt = match a.filter(|a| a.status != Status::NotTested) {
@@ -233,22 +239,34 @@ fn asks(sim: &Sim, frame: &Frame<'_>, g: Group) -> (&'static str, String) {
             return (word, format!("{prompt} for {title}. Ask me first for anything you need to know."));
         }
     };
-    ("Ask agent", prompt)
+    (if a.is_some_and(|a| a.status.trouble()) { "Ask the agent to fix it" } else { "Ask the agent to explain it" }, prompt)
 }
 
-/// The last build failed: what is shown is the one before.
-fn broken(ui: &mut Ui, t: &Theme, b: &Build) {
+/// The last build failed (what is shown is the one before): it goes to the agent.
+fn broken(ui: &mut Ui, t: &Theme, frame: &Frame<'_>, actions: &mut Actions) {
+    let b = frame.build;
+    let says = if b.parts.is_empty() { "Build failed" } else { "Build failed · last good one shown" };
+    if ask_row(ui, t, (icons::TRIANGLE_ALERT, t.bad, t.bad_bg), says, "Ask the agent to fix it") {
+        // (The agent sees what is wrong when it builds.)
+        actions.ask = Some(crate::chat::FIXES[0].2.into());
+    }
+}
+
+/// Something the design needs, over the answers: pressed, the agent is asked for it.
+fn ask_row(ui: &mut Ui, t: &Theme, (icon, color, fill): (&'static str, Color32, Color32), says: &str, ask: &str) -> bool {
     ui.add_space(14.);
-    box_frame(ui, t.bad_bg, |ui| {
-        let shown = if b.parts.is_empty() { "Build failed" } else { "Build failed · showing last good geometry" };
-        ui.label(RichText::new(shown).font(sans(12.5, 600)).color(ink(t, t.bad)));
-        for d in b.diags.iter().filter(|d| d.error) {
-            note(ui, t, &d.message);
-            if let Some(f) = &d.fix {
-                note(ui, t, f);
-            }
-        }
-    });
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 52.), Sense::click());
+    let lit = widgets::hover_css(ui, &resp);
+    let p = ui.painter();
+    p.rect_filled(r, 12., fill);
+    icons::paint(p, icon, r.left_center() + vec2(22., 0.), 15., color);
+    icons::paint(p, icons::CHEVRON_RIGHT, r.right_center() + vec2(-15. + 2. * lit, 0.), 13., color);
+    widgets::put(p, r.left_center() + vec2(41., -9.), Align2::LEFT_CENTER, widgets::galley_elide(ui, says, sans(13., 600), t.text, r.width() - 70.));
+    widgets::put(p, r.left_center() + vec2(41., 9.), Align2::LEFT_CENTER, widgets::galley(ui, ask, sans(12.5, 400), t.text2));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, says));
+    let clicked = resp.on_hover_cursor(CursorIcon::PointingHand).clicked();
+    ui.add_space(10.);
+    clicked
 }
 
 // ---------------------------------------------------------------- the list
@@ -283,25 +301,14 @@ fn list(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, actions: &mut 
     let fine = of(|s| matches!(s, Status::Pass | Status::Measured));
     let rest = of(|s| s == Status::NotTested);
     let mut open = None;
-    ui.add_space(6.);
     // Without a material there is nothing to weigh or load: ask for it, before the answers.
     let bare: Vec<_> = frame.build.parts.iter().filter(|p| p.ours && p.of.is_none()).map(|p| p.name).collect();
     if let Some(first) = bare.first() {
-        ui.add_space(8.);
-        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 52.), Sense::click());
-        let lit = widgets::hover_css(ui, &resp);
-        let p = ui.painter();
-        p.rect_filled(r, 12., t.warn_bg);
-        icons::paint(p, icons::BOX, r.left_center() + vec2(22., 0.), 15., t.warn);
-        icons::paint(p, icons::CHEVRON_RIGHT, r.right_center() + vec2(-15. + 2. * lit, 0.), 13., t.warn);
         let of = if bare.len() == 1 { runs::pretty(first) } else { format!("{} parts", bare.len()) };
-        widgets::put(p, r.left_center() + vec2(41., -9.), Align2::LEFT_CENTER, widgets::galley_elide(ui, &format!("{of}: no material"), sans(13., 600), t.text, r.width() - 70.));
-        widgets::put(p, r.left_center() + vec2(41., 9.), Align2::LEFT_CENTER, widgets::galley(ui, "Ask the agent to choose one", sans(12.5, 400), t.text2));
-        if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+        if ask_row(ui, t, (icons::BOX, t.warn, t.warn_bg), &format!("{of}: no material"), "Ask the agent to choose one") {
             let names: Vec<String> = bare.iter().map(|n| format!("`{n}`")).collect();
             actions.ask = Some(format!("Choose a material for {}, and how each is made. Ask me if it depends on how I will use it.", names.join(", ")));
         }
-        ui.add_space(10.);
     }
     for (name, some) in [("Needs attention", &trouble), ("Results", &fine)] {
         if some.is_empty() {
@@ -1085,7 +1092,7 @@ fn places_from(ui: &mut Ui, t: &Theme, sim: &mut Sim, title: &str, unit: &str, s
         let p = ui.painter();
         p.rect_filled(eye, 8., alpha(t.bg3, near));
         icons::paint(p, icons::FOCUS, eye.center(), 14., lerp_color(t.muted, t.text, near.max(if picked { 0.7 } else { 0.35 * lit })));
-        p.circle_filled(r.left_center() + vec2(5., 0.), 4.5, s.color());
+        p.circle_filled(r.left_center() + vec2(5., 0.), 4.5, if sim.strained { s.color() } else { t.muted });
         let v = widgets::galley(ui, &s.value, sans(13., 560), t.text);
         let left = r.right() - 27. - v.size().x;
         widgets::put(p, pos2(left, r.center().y), Align2::LEFT_CENTER, v);

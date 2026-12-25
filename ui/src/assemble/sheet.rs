@@ -200,28 +200,37 @@ fn over_button(icon: &'static str, t: &Theme) -> IconBtn {
     IconBtn::new(icon).size(OVER).color(t.text).hover_bg(mix(t.bg3, 0.9, t.text))
 }
 
-/// Which sheet of several, and the buttons to the others, in a pill over the sheet with its top
-/// right corner at `corner`.
-fn pager(ui: &mut Ui, corner: Pos2, s: &mut Sheets, t: &Theme) {
-    let n = s.docs.len();
+/// Which sheet of several, over the sheet.
+fn sheet_pager(ui: &mut Ui, corner: Pos2, s: &mut Sheets, t: &Theme) {
+    if let Some(k) = pager(ui, corner, s.page, s.docs.len(), OVER, t.bg3, ("Previous sheet", "Next sheet"), t) {
+        s.page = k;
+    }
+}
+
+/// Which one of `n` it is, and the buttons to the others, in a pill `h` high with its top right
+/// corner at `corner`. The one to go to, when one is pressed.
+#[allow(clippy::too_many_arguments)]
+pub fn pager(ui: &mut Ui, corner: Pos2, k: usize, n: usize, h: f32, fill: egui::Color32, tips: (&str, &str), t: &Theme) -> Option<usize> {
     if n < 2 {
-        return;
+        return None;
     }
-    // (As wide on every sheet, so that a button stays under the pointer.)
+    // (As wide on every one, so that a button stays under the pointer.)
     let room = widgets::text_width(ui, &format!("{n} / {n}"), sans(12.5, 560)).ceil();
-    let r = Rect::from_min_size(corner - vec2(room + 2.0 * OVER, 0.0), vec2(room + 2.0 * OVER, OVER));
-    // (A click beside a button, or on one that is off, is not one on the sheet.)
-    ui.interact(r, ui.scope_id().with("sheet-pager"), Sense::click_and_drag());
-    ui.painter().rect_filled(r, OVER / 2.0, t.bg3);
+    let r = Rect::from_min_size(corner - vec2(room + 2.0 * h, 0.0), vec2(room + 2.0 * h, h));
+    // (A click beside a button, or on one that is off, is not one on what is under it.)
+    ui.interact(r, ui.scope_id().with("pager"), Sense::click_and_drag());
+    ui.painter().rect_filled(r, h / 2.0, fill);
     let y = r.center().y;
-    let button = |icon| over_button(icon, t).icon_size(16.0);
-    if button(icons::CHEVRON_LEFT).enabled(s.page > 0).show(ui, pos2(r.left() + OVER / 2.0, y), "sheet-back").on_hover_text("Previous sheet").clicked() {
-        s.page -= 1;
+    let button = |icon| IconBtn::new(icon).size(h).color(t.text).hover_bg(mix(fill, 0.9, t.text)).icon_size(16.0);
+    let mut to = None;
+    if button(icons::CHEVRON_LEFT).enabled(k > 0).show(ui, pos2(r.left() + h / 2.0, y), "pager-back").on_hover_text(tips.0).clicked() {
+        to = Some(k - 1);
     }
-    if button(icons::CHEVRON_RIGHT).enabled(s.page + 1 < n).show(ui, pos2(r.right() - OVER / 2.0, y), "sheet-next").on_hover_text("Next sheet").clicked() {
-        s.page += 1;
+    if button(icons::CHEVRON_RIGHT).enabled(k + 1 < n).show(ui, pos2(r.right() - h / 2.0, y), "pager-next").on_hover_text(tips.1).clicked() {
+        to = Some(k + 1);
     }
-    put(ui.painter(), r.center(), Align2::CENTER_CENTER, galley(ui, format!("{} / {n}", s.page + 1), sans(12.5, 560), t.text));
+    put(ui.painter(), r.center(), Align2::CENTER_CENTER, galley(ui, format!("{} / {n}", k + 1), sans(12.5, 560), t.text));
+    to
 }
 
 /// The drawing in `r` of the part's window. True when it is to be opened up.
@@ -252,7 +261,7 @@ pub fn small(ui: &mut Ui, r: Rect, s: &mut Sheets, t: &Theme) -> bool {
     let c = corner + vec2(-OVER, OVER) / 2.0;
     over.painter().circle_filled(c, OVER / 2.0, t.bg3);
     let large = over_button(icons::MAXIMIZE_2, t).icon_size(15.0).show(&mut over, c, "sheet-large").on_hover_text("Open the drawing");
-    pager(&mut over, corner - vec2(OVER + 6.0, 0.0), s, t);
+    sheet_pager(&mut over, corner - vec2(OVER + 6.0, 0.0), s, t);
     let open = resp.clicked() || large.clicked();
     open
 }
@@ -332,7 +341,7 @@ impl Large {
             }
             put(ui.painter(), pos2(rect.left() + 24.0, y), Align2::LEFT_CENTER, galley_elide(ui, name, sans(16.0, 650), t.text, x - 32.0 - rect.left() - 24.0));
             if let Some(c) = corner {
-                pager(ui, c, s, t);
+                sheet_pager(ui, c, s, t);
             }
         });
         close |= ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));

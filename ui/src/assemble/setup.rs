@@ -204,10 +204,10 @@ fn open(w: Way, l: &Lot, card: Rect, picture: Rect) -> Ask {
 
 fn group_card(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, g: &Group, asks: &mut Vec<Ask>) {
     let t = cx.t.clone();
-    let head = CardHead { back: "All groups", title: g.way.title(), count: parts_word(g.count()) };
+    let head = CardHead { back: "All groups", title: g.way.title(), count: parts_word(g.count()), of: None };
     let mut to = None;
     let wide = super::pill(ui, cx.s.plan.guided());
-    let pressed = side_card(ui, &t, ws, g.way.title(), &mut st.folded, wide, Some(head), &[("Export", Some(icons::DOWNLOAD), None), ("All groups", None, None)], |ui| {
+    let pressed = side_card(ui, &t, ws, g.way.title(), &mut st.folded, wide, Some(head), &[("Export", Some(icons::DOWNLOAD), None)], |ui| {
         ui.add_space(6.0);
         said(ui, &t, 38.0, "Files", g.way.files());
         ui.add_space(6.0);
@@ -217,12 +217,12 @@ fn group_card(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, g: &Gr
     asks.extend(to.map(Ask::Dialog));
 }
 
-/// The buttons under a group's card.
+/// What was pressed on a group's card.
 pub fn done(pressed: Option<Press>, w: Way, asks: &mut Vec<Ask>) {
     match pressed {
-        Some(Press::Back | Press::Right) => asks.push(Ask::Group(None)),
-        Some(Press::Left) => asks.push(Ask::Dialog(dialog::What::Export(Some(w)))),
-        None => {}
+        Some(Press::Back) => asks.push(Ask::Group(None)),
+        Some(Press::Right) => asks.push(Ask::Dialog(dialog::What::Export(Some(w)))),
+        _ => {}
     }
 }
 
@@ -231,9 +231,9 @@ fn checklist(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, g: &Gro
     // (Of what is still in the design.)
     let have: u32 = g.lots.iter().filter(|l| st.kept.ready.contains(&tick(l))).map(|l| l.qty).sum();
     let ready = &mut st.kept.ready;
-    let head = CardHead { back: "All groups", title: "Checklist", count: format!("{have} of {} ready", g.count()) };
+    let head = CardHead { back: "All groups", title: "Checklist", count: format!("{have} of {} ready", g.count()), of: None };
     let wide = super::pill(ui, cx.s.plan.guided());
-    let pressed = side_card(ui, &t, ws, "checklist", &mut st.folded, wide, Some(head), &[("Export CSV", Some(icons::DOWNLOAD), None), ("All groups", None, None)], |ui| {
+    let pressed = side_card(ui, &t, ws, "checklist", &mut st.folded, wide, Some(head), &[("Export CSV", Some(icons::DOWNLOAD), None)], |ui| {
         ui.add_space(4.0);
         for (i, l) in g.lots.iter().enumerate() {
             if i > 0 {
@@ -272,7 +272,7 @@ fn checklist(ui: &mut Ui, cx: &mut Cx, st: &mut AssembleState, ws: Rect, g: &Gro
         ui.add_space(4.0);
     });
     match pressed {
-        Some(Press::Left) => asks.push(Ask::Export(files::Want::Group(Way::Hardware))),
+        Some(Press::Right) => asks.push(Ask::Export(files::Want::Group(Way::Hardware))),
         other => done(other, Way::Hardware, asks),
     }
 }

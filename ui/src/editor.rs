@@ -274,7 +274,7 @@ fn floating_chat(app: &mut App, ctx: &egui::Context, body: Rect, open: f32) {
         ui.set_clip_rect(ctx.content_rect());
         ui.allocate_rect(rect, Sense::click());
         let p = ui.painter().clone();
-        widgets::card(&p, rect, 20.0, t.bg, Some(t.line2), &t.shadow_lg());
+        widgets::card(&p, rect, 22.0, t.bg, Some(t.line2), &t.shadow_lg());
         let id = ui.scope_id().with("float");
         // The header (under the chat's own buttons there, which come after and win).
         let bar = Rect::from_min_size(rect.min, vec2(rect.width(), HEAD));
@@ -403,7 +403,7 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) -> Rect {
         x = x.max(rect.left() + chrome::lights(ui.ctx()));
     }
     let icon = if crate::prefs::get().chat == ChatPosition::Right { icons::PANEL_RIGHT } else { icons::PANEL_LEFT };
-    let toggle = IconBtn::new(icon).size(36.0).icon_size(18.0).show(ui, pos2(x + 18.0, cy), "side").on_hover_text(if app.editor.side_open { "Hide the chat (Ctrl+B)" } else { "Show the chat (Ctrl+B)" });
+    let toggle = IconBtn::new(icon).size(36.0).icon_size(18.0).show(ui, pos2(x + 18.0, cy), "side").on_hover_text(format!("{} the chat ({})", if app.editor.side_open { "Hide" } else { "Show" }, chrome::keys("B")));
     if toggle.clicked() {
         app.editor.side_open = !app.editor.side_open;
     }
@@ -482,7 +482,7 @@ fn tab_card(p: &egui::Painter, r: Rect, t: &crate::theme::Theme, round: f32, h: 
 
 /// The + menu: a new design or one from disk, and those opened lately.
 fn add_items(app: &mut App) -> Vec<MenuItem> {
-    let mut items = vec![MenuItem::new(icons::PLUS, "New design…").shortcut("Ctrl+N"), MenuItem::new(icons::FOLDER_OPEN, "Open…").shortcut("Ctrl+O"), MenuItem::Sep];
+    let mut items = vec![MenuItem::new(icons::PLUS, "New design…").shortcut(chrome::keys("N")), MenuItem::new(icons::FOLDER_OPEN, "Open…").shortcut(chrome::keys("O")), MenuItem::Sep];
     items.extend(recent_items(app, ADD_RECENT));
     items
 }
@@ -522,13 +522,13 @@ fn menu_items(app: &mut App) -> Vec<MenuItem> {
     ];
     vec![
         MenuItem::new(icons::FOLDER, "Show in folder").disabled(file.is_none()),
-        MenuItem::new(icons::SLIDERS_HORIZONTAL, "Properties…").shortcut("Ctrl+I").disabled(!has_design),
+        MenuItem::new(icons::SLIDERS_HORIZONTAL, "Properties…").shortcut(chrome::keys("I")).disabled(!has_design),
         MenuItem::Sep,
         MenuItem::new(icons::EYE, "View").sub(view_items(app).0),
         MenuItem::new(icons::UPLOAD, "Export").sub(export),
         MenuItem::new(icons::CIRCLE_HELP, "Help").sub(help),
         MenuItem::Sep,
-        MenuItem::new(icons::SETTINGS, "Settings…").shortcut("Ctrl+,"),
+        MenuItem::new(icons::SETTINGS, "Settings…").shortcut(chrome::keys(",")),
     ]
 }
 
@@ -542,7 +542,7 @@ enum ViewAct {
 }
 
 fn view_items(app: &App) -> (Vec<MenuItem>, Vec<ViewAct>) {
-    let mut items = vec![MenuItem::new(icons::PANEL_LEFT, "Chat").shortcut("Ctrl+B").checked(app.editor.side_open), MenuItem::Sep];
+    let mut items = vec![MenuItem::new(icons::PANEL_LEFT, "Chat").shortcut(chrome::keys("B")).checked(app.editor.side_open), MenuItem::Sep];
     let mut acts = vec![ViewAct::Chat, ViewAct::None];
     for tab in stage_tabs() {
         // The Model tab is always there: the rest come and go.
@@ -580,7 +580,7 @@ fn menu_picks(app: &mut App, ctx: &egui::Context) {
         Some((3, Some(j))) => pick_view(app, j),
         Some((4, Some(j))) => pick_export(app, ctx, j),
         Some((5, Some(0))) => app.tutorial = Some(Default::default()),
-        Some((5, Some(1))) => app.notify("Ctrl+N new design · Ctrl+O open · Ctrl+W close tab · Ctrl+B chat · Ctrl+, settings · Shift+drag pan".into()),
+        Some((5, Some(1))) => app.notify("{0}+N new design · {0}+O open · {0}+W close tab · {0}+B chat · {0}+, settings · Shift+drag pan".replace("{0}", chrome::CMD)),
         Some((5, Some(3))) => app.settings = Some(crate::settings::SettingsState::at(crate::settings::Tab::About)),
         Some((7, _)) => app.settings = Some(Default::default()),
         _ => {}
@@ -809,7 +809,7 @@ fn side_panel(app: &mut App, ui: &mut Ui, side: Rect, inner: Rect, floating: boo
     // `.composer-slot`: its row eases 1fr ↔ 0fr over 0.24s `--ease` (the composer
     // slides off the bottom intact); opacity 0.17s ease-out after 0.04s coming
     // in, 0.14s ease-in going out.
-    const PAD: f32 = 13.0;
+    const PAD: f32 = 7.0;
     let composing = !app.editor.chat.list;
     let (rows, op) = chat::composer_slot(&sui, composing);
     let composer_h = if rows > 0.0 || op > 0.0 {

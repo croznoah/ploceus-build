@@ -90,6 +90,9 @@ impl Way {
     }
 }
 
+/// What is said of a part the design gives no material.
+pub const NO_MATERIAL: &str = "No material";
+
 /// Parts that are the same, or one thing to buy.
 pub struct Lot {
     pub name: String,
@@ -221,7 +224,7 @@ pub fn make(b: &Build) -> Option<Plan> {
             name: pretty(if stems.get(&stem) == Some(&1) { &stem } else { &pm.name }),
             qty: 1,
             parts: vec![p.name],
-            material: p.of.map(|o| o.row.name.to_string()).or_else(|| p.material.clone()).unwrap_or_else(|| "PLA".into()),
+            material: p.of.map(|o| o.row.name.to_string()).or_else(|| p.material.clone()).unwrap_or_else(|| NO_MATERIAL.into()),
             thick: flat.map(|f| format!("{} mm", num(f.t))),
             color: p.color,
             size: p.hi - p.lo,

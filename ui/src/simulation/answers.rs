@@ -476,6 +476,8 @@ fn short(g: Group, status: Status, checks: &[usize], failed: Option<usize>, b: &
             let grams = b.grams();
             match made.as_slice() {
                 [] => None,
+                // (Of no material there is no weight.)
+                many if grams <= 0. => Some(whole(many)),
                 [p] => Some(format!("{} g · {} mm tall", figures(grams), figures((p.hi.z - p.lo.z) as f64))),
                 many => Some(format!("{} g · {} parts", figures(grams), many.len())),
             }
@@ -1186,11 +1188,19 @@ fn making(b: &Build, status: &mut Status) -> (String, String) {
     (if found.len() > 1 { format!("{} things to change", found.len()) } else { first.title.into() }, said)
 }
 
+/// The room these take together: "150 × 180 × 90 mm".
+fn whole(parts: &[&crate::real::Part]) -> String {
+    let (lo, hi) = parts.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p.lo), hi.max(p.hi)));
+    let d = hi - lo;
+    format!("{} × {} × {} mm", figures(d.x as f64), figures(d.y as f64), figures(d.z as f64))
+}
+
 fn size(b: &Build) -> String {
     let made: Vec<_> = b.parts.iter().filter(|p| !p.reference).collect();
     let grams = b.grams();
     match made.as_slice() {
         [] => String::new(),
+        many if grams <= 0. => whole(many),
         [p] => {
             let d = p.hi - p.lo;
             format!("{} g solid, {} × {} × {} mm", figures(grams), figures(d.x as f64), figures(d.y as f64), figures(d.z as f64))
@@ -1459,6 +1469,15 @@ mod tests {
         let reads: Vec<_> = b.checks.iter().map(|c| read(c, b)).collect();
         summary(b, &reads)
     }
+    #[test]
+    fn a_design_of_no_material_has_a_size_and_no_weight() {
+        let b = built("design d \"d\"\npart a { p = box(20, 30, h: 5) }\npart b { p = box(20, 40, h: 5) }");
+        assert_eq!((b.parts.len(), b.grams().to_string()), (2, "0".into()));
+        let s = summed(&b);
+        let said = &s.get(Group::Size).unwrap().short;
+        assert_eq!(said, "20 × 40 × 5 mm");
+    }
+
     const BRACKET: &str = include_str!("../../../examples/loaded_bracket.weave");
 
     #[test]

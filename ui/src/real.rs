@@ -188,7 +188,8 @@ pub struct LoadCase {
 impl Build {
     /// What it all weighs solid, but for what is only there for reference.
     pub fn grams(&self) -> f64 {
-        self.parts.iter().filter(|p| !p.reference).filter_map(Part::grams).sum()
+        // (From 0: the sum of no numbers is -0.)
+        self.parts.iter().filter(|p| !p.reference).filter_map(Part::grams).fold(0.0, |a, g| a + g)
     }
 
     pub fn part(&self, name: &str) -> Option<&Part> {

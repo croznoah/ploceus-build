@@ -78,7 +78,7 @@ fn general(app: &mut App, ui: &mut Ui, page: &mut Page) {
     let (mut theme, mut place, mut way, mut awake) = (index(&THEMES, app.target_mode()), index(&PLACES, p.chat), index(&WAYS, p.while_working), index(&AWAKE, p.keep_awake));
 
     page.section(ui, "Appearance");
-    let cmd = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
+    let cmd = crate::chrome::CMD;
     let sizes = prefs::SCALES.map(|s| format!("{s}%"));
     let keys = format!("Or press {cmd} with + or −, and with 0 for 100%.");
     let was = prefs::nearest_scale(p.scale);
@@ -96,7 +96,7 @@ fn general(app: &mut App, ui: &mut Ui, page: &mut Page) {
     }
 
     page.section(ui, "Chat");
-    let other = if cfg!(target_os = "macos") { "Cmd+Enter" } else { "Ctrl+Enter" };
+    let other = crate::chrome::keys("Enter");
     let sending = format!("Queue holds your message until the agent finishes. Steer adds it to the reply under way. {other} does the other for one message.");
     page.rows(ui, vec![
         Row {

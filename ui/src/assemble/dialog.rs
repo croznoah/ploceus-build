@@ -296,7 +296,7 @@ fn window(ctx: &Context, d: &mut Dialog, t: &Theme, lines: &[(&str, String)]) ->
         widgets::hline(ui.painter(), rect.left(), rect.right(), y + 0.5, t.line);
         let y = y + FOOT / 2.0;
         let mut out = Done::Open;
-        let ok = Pill::new(if w == Some(Way::Hardware) { "Export CSV" } else { "Download ZIP" }).icon(icons::DOWNLOAD).primary().show_at(ui, pos2(rect.right() - 18.0, y), Align2::RIGHT_CENTER);
+        let ok = Pill::new(if w == Some(Way::Hardware) { "Export CSV" } else { "Export ZIP" }).icon(icons::DOWNLOAD).primary().show_at(ui, pos2(rect.right() - 24.0, y), Align2::RIGHT_CENTER);
         if ok.clicked() && d.closing.is_none() {
             out = Done::Export(w);
             close = true;
@@ -441,18 +441,22 @@ fn part_window(ctx: &Context, d: &mut Dialog, cx: &mut Cx, w: Way, lots: &[Lot],
         let y = rect.bottom() - FOOT;
         widgets::hline(ui.painter(), rect.left(), rect.right(), y + 0.5, t.line);
         let y = y + FOOT / 2.0;
-        let ok = Pill::new("Done").primary().show_at(ui, pos2(r + 6.0, y), Align2::RIGHT_CENTER);
-        close |= ok.clicked();
+        // (Without files there is only the one button.)
+        let mut done = Pill::new("Done").primary();
+        let mut x = r;
         if !formats.is_empty() {
-            let mut ex = Pill::new("Export").icon(icons::DOWNLOAD).icon_right(icons::CHEVRON_DOWN);
+            done = Pill::new("Done").ghost();
+            let mut ex = Pill::new("Export").icon(icons::DOWNLOAD).icon_right(icons::CHEVRON_DOWN).primary();
             // (Its arrow turns over while the menu is up.)
             ex.icon_right_rot = std::f32::consts::PI * widgets::anim(ui, Id::NULL.with("part-files-arrow"), d.menu, 0.2);
-            let ex = ex.show_at(ui, pos2(ok.rect.left() - 8.0, y), Align2::RIGHT_CENTER);
+            let ex = ex.show_at(ui, pos2(r, y), Align2::RIGHT_CENTER);
+            x = ex.rect.left() - 8.0;
             let asked = d.asked.iter().position(|a| a.0 == "formats").filter(|_| now > d.opened + 0.4).map(|k| d.asked.remove(k)).is_some();
             if ex.clicked() && !d.held || asked {
                 out = Done::Files(ex.rect);
             }
         }
+        close |= done.show_at(ui, pos2(x, y), Align2::RIGHT_CENTER).clicked();
         (out, close)
     });
     let gone = drawn.is_none();

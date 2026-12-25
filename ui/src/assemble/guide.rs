@@ -532,7 +532,7 @@ fn used<'p>(plan: &'p Plan, s: &Stage) -> Vec<(Way, &'p Lot, u32)> {
 }
 
 fn title(cx: &Cx, g: &GuideState) -> String {
-    if g.done { format!("{} assembled", cx.s.title) } else { cx.s.plan.guide.stages[g.step].label.clone() }
+    if g.done { "All assembled".into() } else { cx.s.plan.guide.stages[g.step].label.clone() }
 }
 
 /// Which step it is, of how many.

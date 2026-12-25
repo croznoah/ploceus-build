@@ -310,11 +310,6 @@ struct PartRow {
     features: Vec<String>,
 }
 
-enum Action {
-    /// Show the Code tab (a build's errors).
-    OpenCode,
-}
-
 /// `fmt` in ModelView: one decimal below 100.
 fn fmt(v: f32) -> String {
     if v >= 100.0 { format!("{v:.0}") } else { format!("{v:.1}") }
@@ -355,10 +350,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let real = crate::real::get(kind);
     let built = app.docs.get(&project.id).is_some_and(|d| d.builds_done > 0);
     let doc_status = app.docs.get(&project.id).map(|d| DocStatus {
-        latest: d.latest.clone(),
         building: d.building(),
-        // A good build on screen that is not the latest (a first build with errors has none).
-        shown: d.shown.and_then(|rev| crate::real::get(ModelKind::File { id: d.id, rev })).is_some_and(|b| b.errors == 0 && d.latest.as_ref().is_none_or(|l| !std::sync::Arc::ptr_eq(l, &b))),
         conflict: d.conflict,
     });
     let menu_up = app.menu.is_some() || app.details.is_some();
@@ -1007,6 +999,8 @@ fn over_view(app: &mut App, ui: &mut Ui, o: &Over) -> f32 {
     }
     let has_parts = !o.rows.is_empty();
     let id = o.project.id;
+    let (mut hui, tf) = o.layer(ui, "canvas-pill", 0.5, vec2(0.0, 60.0));
+    let in_place = hui.with_visual_transform(tf, |ui| canvas_pill(ui, o, has_parts)).inner;
     // (In a narrow view the folded card is there.)
     if slim && o.built {
         y += TOOLS + GAP;
@@ -1036,30 +1030,19 @@ fn over_view(app: &mut App, ui: &mut Ui, o: &Over) -> f32 {
             Cube::Idle => {}
         }
         let (mut bui, tf) = o.layer(ui, "toolbar", 0.4, vec2(0.0, 60.0));
+        bui.multiply_opacity(1.0 - in_place);
         bui.with_visual_transform(tf, |ui| toolbar(ui, o, st));
         // The section's card is over the tools.
         let mut sui = widgets::child(ui, ws, "section-over");
         sui.multiply_opacity(1.0 - o.away);
         section_overlay(&mut sui, t, o.free, ws.bottom() - EDGE - TOOLS - 8.0 - SECTION, &mut st.section, &mut st.section_last, o.span);
-    } else if !o.built {
-        // Blank canvas hint (a file that built with nothing to show has the error card instead).
-        let (mut hui, tf) = o.layer(ui, "hint", 0.5, vec2(0.0, 60.0));
-        hui.with_visual_transform(tf, |ui| {
-            let g = galley(ui, "Blank canvas", sans(12.5, 500), t.muted);
-            let r = Rect::from_center_size(pos2(ws.center().x, ws.bottom() - 22.0 - 16.0), vec2(g.size().x + 32.0, 32.0));
-            // `.hint { background: var(--raised); backdrop-filter: blur(12px) }`.
-            widgets::backdrop_blur(ui.painter(), r, 16.0, 12.0);
-            ui.painter().rect(r, cr(16.0), t.raised, Stroke::new(1.0, t.line), StrokeKind::Inside);
-            put(ui.painter(), r.center(), Align2::CENTER_CENTER, g);
-        });
     }
-    // The build status, beside the card and the cube.
-    // (The card says what is wrong with it on Checks.)
-    if let Some(ds) = o.status.filter(|d| o.mode != Mode::Checks || d.building.is_some() || d.conflict) {
+    // What changed on disk, beside the card and the cube.
+    if o.status.is_some_and(|d| d.conflict) {
         let mut cui = widgets::child(ui, ws, "cards");
         cui.multiply_opacity(1.0 - o.away);
         let left = if slim { 0.0 } else { (o.free.left() - ws.left()).max(0.0) };
-        let place = match between(ws, left, if o.status.is_some_and(|_| has_parts && !slim) { EDGE + CUBE } else { 0.0 }, 396.0).or_else(|| {
+        let place = match between(ws, left, if has_parts && !slim { EDGE + CUBE } else { 0.0 }, 396.0).or_else(|| {
             // (Under it where there is no room beside.)
             y += if has_parts && !slim { CUBE } else { 0.0 };
             between(ws, left, 0.0, 396.0)
@@ -1068,14 +1051,10 @@ fn over_view(app: &mut App, ui: &mut Ui, o: &Over) -> f32 {
             None if ws.width() - left > 300.0 => ws.with_min_x(ws.left() + left),
             None => ws,
         };
-        let mut actions = vec![];
-        if let Some(h) = status_card(&mut cui, t, place, y, ds, &mut actions) {
-            y += h + 8.0;
-        }
-        for a in actions {
-            match a {
-                Action::OpenCode => app.editor.tab = "code",
-            }
+        let (h, code) = conflict_card(&mut cui, t, place, y);
+        y += h + 8.0;
+        if code {
+            app.editor.tab = "code";
         }
     }
     y
@@ -1248,9 +1227,7 @@ fn pick_parts(kind: ModelKind) -> Vec<PickPart> {
 
 /// A file's build state, for the status card over the view.
 struct DocStatus {
-    latest: Option<std::sync::Arc<crate::real::Build>>,
     building: Option<f64>,
-    shown: bool,
     conflict: bool,
 }
 
@@ -1345,10 +1322,26 @@ fn toolbar(ui: &mut Ui, o: &Over, st: &mut ModelState) {
     let w = lead + 3.0 + tools.iter().map(|x| 31.0 * x.k).sum::<f32>();
     let y = o.ws.bottom() - EDGE - TOOLS;
     let x = (o.free.center().x - w / 2.0).min(o.ws.right() - EDGE - w).max(o.ws.left() + EDGE);
+    // While what is there builds again the pill grows at its left for a spinner, and the tools
+    // stay where they are. (A quick build goes by without one.)
+    const WAIT: f64 = 0.25;
+    const ROOM: f32 = 26.0;
+    let since = o.status.and_then(|d| d.building).map(|at| ui.input(|i| i.time) - at);
+    if let Some(s) = since.filter(|s| *s <= WAIT) {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(WAIT + 0.01 - s));
+    }
+    let b = widgets::tween(&ctx, egui::Id::NULL.with(("tools-building", o.project.id)), if since.is_some_and(|s| s > WAIT) { 1.0 } else { 0.0 }, 0.3, widgets::ease);
+    let x = x.max(o.ws.left() + EDGE + ROOM * b);
     let pill = Rect::from_min_size(pos2(x, y), vec2(w, TOOLS));
+    let whole = pill.with_min_x(x - ROOM * b);
     let p = ui.painter().clone();
-    cover(ui, pill, "tools");
-    widgets::tools_ground(&p, t, pill);
+    cover(ui, whole, "tools");
+    widgets::tools_ground(&p, t, whole);
+    if b > 0.0 {
+        let at = Rect::from_center_size(pos2(pill.left() - ROOM + 17.0, pill.center().y), vec2(20.0, 20.0));
+        ui.interact(at, ui.scope_id().with("building"), Sense::hover()).on_hover_text("Building…");
+        widgets::spinner(ui, at.center(), 14.0 * (0.5 + 0.5 * b), alpha(t.text2, b * b));
+    }
     let mut x = pill.left() + lead + 3.0;
     let cy = pill.center().y;
     let mut clicked = None;
@@ -1739,62 +1732,69 @@ fn direction(n: Vec3) -> String {
     format!("({:.2}, {:.2}, {:.2})", n.x, n.y, n.z)
 }
 
-/// The build state of a file over the view: building, a first build with errors, or the
-/// file changed under unsaved edits. Errors with a good build on screen say nothing here: the
-/// Code tab has them. Returns its height.
-fn status_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, ds: &DocStatus, actions: &mut Vec<Action>) -> Option<f32> {
-    let now = ui.input(|i| i.time);
-    let errors = if ds.shown { 0 } else { ds.latest.as_ref().map(|b| b.errors).unwrap_or(0) };
-    let building = ds.building.filter(|at| now - at > 0.25);
-    if let Some(at) = ds.building {
-        if now - at <= 0.25 {
-            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(0.26 - (now - at)));
+/// The pill in the foot of an empty view: "Blank canvas" until there is something in it, and
+/// "Building…" while that builds, the one turning into the other. It stands where the tools will,
+/// which take over from it (and show themselves when it builds again). How much of it there is
+/// comes back.
+fn canvas_pill(ui: &mut Ui, o: &Over, parts: bool) -> f32 {
+    let (t, ctx) = (o.t, ui.ctx().clone());
+    let building = o.status.is_some_and(|d| d.building.is_some() || !o.built);
+    let want = (!parts && (building || !o.built)).then_some(building);
+    let id = egui::Id::NULL.with(("canvas-pill", o.project.id));
+    let k = widgets::tween(&ctx, id.with("show"), if want.is_some() { 1.0 } else { 0.0 }, 0.24, widgets::ease);
+    // As it leaves, it says what it did.
+    let Some(busy) = want.or_else(|| ctx.data(|d| d.get_temp(id))) else { return 0.0 };
+    ctx.data_mut(|d| {
+        d.insert_temp(id, busy);
+    });
+    let on = if busy { 1.0 } else { 0.0 };
+    if k <= 0.0 {
+        widgets::tween_set(&ctx, id.with("busy"), on);
+        return 0.0;
+    }
+    let b = widgets::tween(&ctx, id.with("busy"), on, 0.3, widgets::ease);
+    let x = widgets::tween(&ctx, id.with("side"), if parts { 1.0 } else { 0.0 }, 0.24, widgets::ease);
+
+    const ICON: f32 = 14.0;
+    let font = sans(12.5, 500);
+    // (The one is gone before the other comes, for them not to be read through each other.)
+    let (out, come) = ((1.0 - 2.0 * b).clamp(0.0, 1.0), (2.0 * b - 1.0).clamp(0.0, 1.0));
+    let blank = galley(ui, "Blank canvas", font.clone(), alpha(t.muted, out));
+    let building = galley(ui, "Building…", font, alpha(t.text2, come));
+    let w = egui::lerp(blank.size().x + 32.0..=building.size().x + ICON + 7.0 + 28.0, b);
+    let at = pos2(egui::lerp(o.ws.center().x..=o.free.center().x, x), o.ws.bottom() - EDGE - TOOLS / 2.0);
+    let r = Rect::from_center_size(at, vec2(w, TOOLS));
+    ui.multiply_opacity(k);
+    cover(ui, r, "canvas-pill");
+    widgets::scaled(ui, r.center(), 0.94 + 0.06 * k, |ui| {
+        let p = ui.painter().with_clip_rect(r.expand(20.0).intersect(ui.clip_rect()));
+        widgets::tools_ground(&p, t, r);
+        // The one goes up and out as the other comes up into its place.
+        put(&p, pos2(r.center().x, r.center().y - 7.0 * (1.0 - out)), Align2::CENTER_CENTER, blank);
+        put(&p, pos2(r.right() - 14.0, r.center().y + 7.0 * (1.0 - come)), Align2::RIGHT_CENTER, building);
+        if come > 0.0 {
+            widgets::spinner(ui, pos2(r.left() + 13.0 + ICON / 2.0, r.center().y), ICON * (0.6 + 0.4 * come), alpha(t.text2, come));
         }
-    }
-    if errors == 0 && building.is_none() && !ds.conflict {
-        return None;
-    }
-    let (icon, color, title, detail) = if errors > 0 {
-        let b = ds.latest.as_ref().unwrap();
-        let first = b.diags.iter().find(|d| d.error).map(|d| match d.file {
-            Some(k) => format!("{}:{}: {}", b.files[k].0, d.line, d.message),
-            None => format!("line {}: {}", d.line, d.message),
-        }).unwrap_or_default();
-        // (A part with no material is built all the same.)
-        let whole = b.diags.iter().filter(|d| d.error).all(|d| d.code == "E0622");
-        let title = format!("{errors} error{}{}", if errors == 1 { "" } else { "s" }, if whole { "" } else { " · what failed is missing" });
-        (icons::TRIANGLE_ALERT, t.bad, title, first)
-    } else if ds.conflict {
-        (icons::CIRCLE_ALERT, t.warn, "File changed on disk".to_string(), "Your unsaved edits are kept; revert in the Code tab to take the file.".to_string())
-    } else {
-        (icons::LOADER_CIRCLE, t.muted, "Building…".to_string(), String::new())
-    };
+    });
+    k
+}
+
+/// Over the view when the file changed on disk under unsaved edits. (That it builds is on the pill
+/// in the foot; what is wrong with a build is on Checks and the Code tab.) Returns its height, and
+/// whether its button was pressed.
+fn conflict_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32) -> (f32, bool) {
+    const H: f32 = 54.0;
     let w = 396f32.min(ws.width() - 28.0);
-    let h = if detail.is_empty() { 40.0 } else { 54.0 };
-    let r = Rect::from_min_size(pos2(ws.center().x - w / 2.0, top), vec2(w, h));
+    let r = Rect::from_min_size(pos2(ws.center().x - w / 2.0, top), vec2(w, H));
     let p = ui.painter().clone();
     widgets::card_blur(&p, r, 14.0, t.raised, Some(t.line), &t.shadow(), 14.0);
     cover(ui, r, "build-status");
-    let ic = pos2(r.left() + 14.0 + 8.0, r.top() + 20.0);
-    if errors == 0 && !ds.conflict {
-        icons::paint_rotated(&p, icon, ic, 15.0, color, (now as f32 * 5.0) % std::f32::consts::TAU);
-        ui.ctx().request_repaint();
-    } else {
-        icons::paint(&p, icon, ic, 15.0, color);
-    }
+    icons::paint(&p, icons::CIRCLE_ALERT, pos2(r.left() + 22.0, r.top() + 20.0), 15.0, t.warn);
     let text_w = w - 14.0 - 26.0 - 84.0;
-    let g = galley_elide(ui, &title, sans(12.5, 650), t.text, text_w);
-    put(&p, pos2(r.left() + 14.0 + 24.0, r.top() + 20.0), Align2::LEFT_CENTER, g);
-    if !detail.is_empty() {
-        let g = galley_elide(ui, &detail, mono(11.0, 400), t.muted, w - 14.0 - 24.0 - 14.0);
-        put(&p, pos2(r.left() + 14.0 + 24.0, r.top() + 38.0), Align2::LEFT_CENTER, g);
+    for (y, text, weight, color) in [(20.0, "File changed on disk", 650, t.text), (38.0, "Your unsaved edits are kept.", 400, t.text2)] {
+        put(&p, pos2(r.left() + 38.0, r.top() + y), Align2::LEFT_CENTER, galley_elide(ui, text, sans(12.5, weight), color, text_w));
     }
-    if errors > 0 || ds.conflict {
-        if done_pill(ui, t, r.right() - 6.0, r.top() + 20.0, "Code", "status-code") {
-            actions.push(Action::OpenCode);
-        }
-    }
-    Some(h)
+    (H, done_pill(ui, t, r.right() - 12.0, r.center().y, "Code", "status-code"))
 }
 
 #[cfg(test)]

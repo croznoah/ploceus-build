@@ -759,7 +759,7 @@ fn foot(app: &mut App, ui: &mut Ui, body: Rect, i: usize, t: &Theme) -> f32 {
     let k = widgets::tween(ui.ctx(), ui.scope_id().with(("history-more", &v.id)), if open { 1.0 } else { 0.0 }, 0.3, widgets::ease);
     let short_h = about.as_ref().map_or(0.0, |g| g.size().y);
     let full_h = if k > 0.0 { crate::chat::md_measure(ui, w - 6.0, &v.body, 13.5, 21.0 / 13.5) } else { 0.0 };
-    let fixed = 18.0 + 30.0 + 14.0 + if more { 26.0 } else { 0.0 } + 16.0 + 40.0 + 20.0;
+    let fixed = 18.0 + 30.0 + 14.0 + if more { 26.0 } else { 0.0 } + 16.0 + 36.0 + 16.0;
     // (The list keeps room for a card.)
     let long_h = full_h.min(body.height() - fixed - 160.0).max(short_h);
     let text_h = short_h + (long_h - short_h) * k;
@@ -830,15 +830,14 @@ fn foot(app: &mut App, ui: &mut Ui, body: Rect, i: usize, t: &Theme) -> f32 {
 
     // Compare and Restore, sharing the row.
     y += 16.0;
-    let half = (w - 10.0) / 2.0;
-    let font = sans(14.0, 600);
+    let half = (w - 9.0) / 2.0;
     let comparing = st.compare;
     let first = if comparing { Pill::new("Done").icon(icons::CHECK) } else { Pill::new("Compare").icon(icons::SQUARE_SPLIT) };
-    let first = first.enabled(comparing || !newest || st.log.len() > 1).height(40.0).font(font.clone()).icon_size(16.0);
-    let first = first.show_in(ui, Rect::from_min_size(pos2(x0, y), vec2(half, 40.0)));
+    let first = first.enabled(comparing || !newest || st.log.len() > 1).height(36.0);
+    let first = first.show_in(ui, Rect::from_min_size(pos2(x0, y), vec2(half, 36.0)));
     let first = first.on_hover_text(if comparing { "Stop comparing" } else if newest { "Compare the version before with the current design" } else { "Compare this version with the current design" });
-    let second = Pill::new("Restore").primary().icon(icons::ROTATE_CCW).enabled(!newest).height(40.0).font(font).icon_size(16.0);
-    let second = second.show_in(ui, Rect::from_min_size(pos2(x0 + half + 10.0, y), vec2(half, 40.0)));
+    let second = Pill::new("Restore").primary().icon(icons::ROTATE_CCW).enabled(!newest).height(36.0);
+    let second = second.show_in(ui, Rect::from_min_size(pos2(x0 + half + 9.0, y), vec2(half, 36.0)));
     let second = second.on_hover_text(if newest { "This is the current design" } else { "Bring this version's files back, as a new version" });
     if first.clicked() {
         if comparing {

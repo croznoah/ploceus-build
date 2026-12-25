@@ -661,9 +661,12 @@ fn side_ui(ui: &mut Ui, d: &mut Detail, r: Rect, unit: usize, t: &Theme) -> Opti
     if foot > 0.0 {
         let y = r.bottom() - foot;
         widgets::hline(ui.painter(), r.left() + 8.0, r.right() - 1.0, y, t.line);
-        let b = Pill::new("Show on model").icon(icons::BOX).height(36.0).pad(15.0);
-        if crate::files::motion::btn(ui, b, pos2(left, y + foot / 2.0), Align2::LEFT_CENTER).clicked() {
+        let show = Pill::new("Show on model").icon(icons::BOX).primary().show_at(ui, pos2(left + w, y + foot / 2.0), Align2::RIGHT_CENTER);
+        if show.clicked() {
             todo = Some(Do::Locate);
+        }
+        if Pill::new("Done").ghost().show_at(ui, pos2(show.rect.left() - 8.0, y + foot / 2.0), Align2::RIGHT_CENTER).clicked() {
+            todo = Some(Do::Close);
         }
     }
     todo

@@ -223,7 +223,8 @@ impl Order {
             })
             .collect();
         let mut out = vec![];
-        let name = format!("Bed {} {}{}", k + 1, bed.material, self.bed_color(bed).map(|c| format!(" {c}")).unwrap_or_default());
+        let given = bed.material != plan::NO_MATERIAL;
+        let name = format!("Bed {}{}{}", k + 1, if given { format!(" {}", bed.material) } else { String::new() }, self.bed_color(bed).map(|c| format!(" {c}")).unwrap_or_default());
         if self.stl {
             let mut all = Mesh::default();
             for (_, m) in meshes {
@@ -236,7 +237,7 @@ impl Order {
             return Some((format!("{name}.stl"), out));
         }
         let parts: Vec<ThreeMfPart> = meshes.iter().map(|(name, mesh)| ThreeMfPart { name, mesh, colour: self.color(name) }).collect();
-        write_3mf_with(&parts, &vec![bed.material.as_str(); parts.len()], &mut out).ok()?;
+        write_3mf_with(&parts, &if given { vec![bed.material.as_str(); parts.len()] } else { vec![] }, &mut out).ok()?;
         Some((format!("{name}.3mf"), out))
     }
 

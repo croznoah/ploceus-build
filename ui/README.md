@@ -341,14 +341,14 @@ Other hooks:
   milliseconds after launch (positions in points), for testing hover, drag and
   their motion without a real mouse. `PLOCEUS_FRAMELOG=1` prints every frame's time
   (and the window size), and `PLOCEUS_EXIT_MS=<ms>` closes the window.
-- Extra `PLOCEUS_ACT` actions: `maximize` (the window).
+- Extra `PLOCEUS_ACT` actions: `maximize` (the window), `blank` (a design with no file yet), `wrote:design.weave` (as if the agent wrote it one), `wait:ms` (what follows comes that much later).
 - `tab:simulation` then `check:<page>` opens a page of Checks (`strength`, `print`), `check:case:<name>` a load case, and
   `cases`, `assume`, `details`, `untested`, `fold`, `metric`, `moved` or `add` what is on it (`check:assume`).
   For a study: `warming`, `cooling`, `left`, `spot:2` (the third place), `at:0.6` (so far through), `of:1` (the second check).
   `chat:strength` puts a chat about what the design holds beside it, with its own solved numbers; `chat:again` the one
   after it was made to hold.
 - `PLOCEUS_AGENTS=none` (or `all`) has no agent signed in (or Codex too) in a scene.
-- `PLOCEUS_SHOT_MS=17000,17100` takes a picture at each of those milliseconds after launch, as `out-0.png`, `out-1.png`: motion seen in one run.
+- `PLOCEUS_SHOT_MS=17000,17100` takes a picture at each of those milliseconds after launch, as `out-0.png`, `out-1.png`: motion seen in one run. With `PLOCEUS_SHOT_BUSY=1` it does not wait for a build to finish: how building looks.
 - `PLOCEUS_WINDOW=1036x660` takes the screenshot in a window of that size.
 - `assembly:setup` or a group (`assembly:printed`, `cut`, `bent`, `machined`, `moulded`, `cast`, `hardware`) opens that page of Assembly;
   `assembly:bed=2` a bed, `:glide=0.4` stopped that far on its way open, `:top` from above, `:color=1` all in one colour, `:part=3` a part's window (then `:sheet=2` its drawing opened up, that near, `:page=2`, `:drawing` in a narrow window, `:turn=60`, `:formats` the Export menu), `:export` what an export writes, `:write` writes it,

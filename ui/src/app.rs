@@ -884,6 +884,17 @@ impl App {
             // `settings:about`: a page of Settings.
             "settings" => self.settings = Some(settings::SettingsState::named(arg)),
             "tutorial" => self.tutorial = Some(Default::default()),
+            // `blank`: a design with no file yet; `wrote:design.weave`: the agent wrote it one.
+            "blank" => {
+                let id = self.projects.iter().map(|p| p.id).max().unwrap_or(0) + 1;
+                self.projects.insert(0, Project { id, title: "New design".into(), theme: Default::default(), model: crate::data::ModelKind::Empty, printer: [220.0, 220.0, 250.0], file: None });
+                self.open_design(id);
+            }
+            "wrote" => {
+                if let Some(id) = self.active {
+                    self.agent_file(id, std::path::Path::new(arg));
+                }
+            }
             "maximize" => ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true)),
             // `browse:https://…`: open a page in the research browser.
             "browse" => {
@@ -1329,8 +1340,16 @@ impl eframe::App for App {
 
         // (Once opened files have built, so acts can reach their parts and joints.)
         if self.frame >= 32 && !self.acts.is_empty() && self.docs.values().all(|d| d.latest.is_some() && d.building().is_none()) {
-            for a in std::mem::take(&mut self.acts) {
-                self.act(ctx, &a);
+            // `wait:ms`: the acts after it come that much later.
+            let (now, held) = (ctx.input(|i| i.time), egui::Id::NULL.with("acts-held"));
+            while !self.acts.is_empty() && ctx.data(|d| d.get_temp::<f64>(held)).is_none_or(|t| now >= t) {
+                let a = self.acts.remove(0);
+                match a.strip_prefix("wait:").and_then(|ms| ms.parse::<f64>().ok()) {
+                    Some(ms) => {
+                        ctx.data_mut(|d| d.insert_temp(held, now + ms / 1000.0));
+                    }
+                    None => self.act(ctx, &a),
+                }
             }
         }
         self.keep_scale(ctx);
@@ -1354,13 +1373,13 @@ impl eframe::App for App {
             // `PLOCEUS_SHOT_DELAY=s` waits longer (a page loading in the Browser tab),
             // `PLOCEUS_SHOT_MS` holds the shot (for scripted input; with several times,
             // `out-0.png`, `out-1.png`, … are taken at each in one run), and it waits for
-            // any `.weave` build still running.
+            // any `.weave` build still running (not with `PLOCEUS_SHOT_BUSY`: how that looks).
             let wait = std::env::var("PLOCEUS_SHOT_DELAY").ok().and_then(|v| v.parse().ok()).unwrap_or(1.4);
             let holds: Vec<f64> = std::env::var("PLOCEUS_SHOT_MS").ok().map(|v| v.split(',').filter_map(|x| x.trim().parse::<f64>().ok()).map(|ms| ms / 1000.0).collect()).unwrap_or_default();
             let hold = holds.get(shot.requested).copied().unwrap_or(0.0);
             let elapsed = ctx.input(|i| i.time) - self.started;
             let settled = (elapsed > wait || (widgets::freeze().is_some() && wait <= 1.4)) && elapsed >= hold;
-            let building = self.docs.values().any(|d| d.building().is_some() || d.latest.is_none());
+            let building = std::env::var_os("PLOCEUS_SHOT_BUSY").is_none() && self.docs.values().any(|d| d.building().is_some() || d.latest.is_none());
             if self.frame > 40 && settled && !building && self.vt_pending.is_none() && shot.requested < holds.len().max(1) {
                 let path = if holds.len() > 1 { shot.path.replace(".png", &format!("-{}.png", shot.requested)) } else { shot.path.clone() };
                 shot.requested += 1;

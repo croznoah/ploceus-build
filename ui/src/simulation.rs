@@ -67,6 +67,10 @@ struct Sim {
     leaving: Option<(Page, f64)>,
     /// How tall each page was when last drawn.
     heights: HashMap<Page, f32>,
+    /// The design does not build, and there is no earlier one to show.
+    nothing: bool,
+    /// What the page is about does not hold, so where it is worst has the colour of it.
+    strained: bool,
     // What is open on the pages (it stays so from page to page); None: as fits what is there.
     untested: Option<bool>,
     cases_open: bool,
@@ -762,6 +766,15 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
         actions.again = true;
     }
 
+    sim.nothing = !valid && !sim.historical() && b.parts.is_empty();
+    if sim.nothing {
+        sim.page = Page::List;
+    }
+    sim.strained = match sim.page {
+        Page::Group(answers::Group::Strength) => held.get(sim.choice).is_some_and(|c| c.status.trouble()),
+        Page::Group(g) => summary.get(g).is_some_and(|a| a.status.trouble()),
+        Page::List => false,
+    };
     let place = panel::place(ui, stage.slot, sim);
     // What the marks in the view are of.
     let (case, parts) = match &sim.source {

@@ -2499,6 +2499,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let scene = app.editor.scene.clone();
     // Nothing built in it yet (while it builds, take it that there will be).
     let bare = app.docs.get(&design).is_none_or(|d| d.building().is_none() && d.latest.is_some()) && app.current().is_none_or(|p| crate::data::parts(p.model).is_empty());
+    let failed = bare && app.docs.get(&design).and_then(|d| d.latest.as_ref()).is_some_and(|b| b.errors > 0);
+    let asks: &[_] = if failed { &FIXES } else if bare { &[] } else { &ASKS };
     let st = &mut app.editor.chat;
     st.advance(now);
     if let Some(r) = st.run.as_ref().filter(|r| !r.live) {
@@ -2600,7 +2602,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         let current = st.design(design).current;
         st.open_chat(design, current);
         let body = Rect::from_min_max(pos2(col.left(), bar.bottom()), col.max);
-        chat_body(st, &mut cui, body, design, bare, now);
+        chat_body(st, &mut cui, body, design, asks, now);
         thread_bar(st, &mut cui, bar, design, now);
     }
 }
@@ -2918,7 +2920,7 @@ fn seg_gap(items: &[Item], prev: &Seg, cur: &Seg) -> f32 {
     }
 }
 
-fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, bare: bool, now: f64) {
+fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, asks: &[(&'static str, &'static str, &'static str)], now: f64) {
     let t = theme(ui.ctx());
     let d = st.design(design);
     let current = d.current;
@@ -2929,7 +2931,7 @@ fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, bare: boo
     if let Some(born) = appear(&mut st.seen, "empty".into(), empty, now) {
         appear(&mut st.seen, "status".into(), false, now);
         appear(&mut st.seen, "jump".into(), false, now);
-        empty_state(st, ui, body, bare, born);
+        empty_state(st, ui, body, asks, born);
         return;
     }
 
@@ -3029,9 +3031,16 @@ const ASKS: [(&str, &str, &str); 3] = [
     (icons::LIST_CHECKS, "Check for design issues", "Check this design for issues: fit, strength, collisions and printing."),
 ];
 
-/// A chat with nothing in it, a little above the composer: a question and, once the design has parts (it isn't
-/// `bare`), some things to ask about it. Rise .5s --ease.
-fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, bare: bool, born: f64) {
+/// What it offers for a design that does not build, with nothing of it to see.
+pub const FIXES: [(&str, &str, &str); 2] = [
+    (icons::WRENCH, "Fix what stopped the build", "Find what keeps this design from building and fix it. Keep everything else as it is."),
+    (icons::CIRCLE_HELP, "Explain what went wrong", "Explain in plain words what keeps this design from building."),
+];
+
+/// A chat with nothing in it, a little above the composer: a question and, unless the design has nothing in it
+/// yet, some things to `ask` about it. Rise .5s --ease.
+fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, asks: &[(&'static str, &'static str, &'static str)], born: f64) {
+    let bare = asks.is_empty();
     const ROW: f32 = 40.0;
     const HEAD: f32 = 30.0;
     let t = theme(ui.ctx());
@@ -3041,7 +3050,7 @@ fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, bare: bool, born: f6
     p.multiply_opacity(q.clamp(0.0, 1.0));
     let left = body.left() + 25.0;
     let para = lh(ui, "Describe a part, or share a link to one.", sans(14.5, 400), t.text2, body.right() - 25.0 - left, 21.75);
-    let below = if bare { 6.0 + para.size().y + 8.0 } else { 16.0 + ROW * ASKS.len() as f32 };
+    let below = if bare { 6.0 + para.size().y + 8.0 } else { 16.0 + ROW * asks.len() as f32 };
     // Clear of the plus button's card, except where there is too little room.
     let low = body.bottom() - 12.0 - below - HEAD;
     let mut y = (low - ATTACH_H).max(low.min(body.top() + 24.0));
@@ -3053,7 +3062,7 @@ fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, bare: bool, born: f6
         return;
     }
     y += 16.0;
-    for (icon, label, prompt) in ASKS {
+    for &(icon, label, prompt) in asks {
         let r = Rect::from_min_max(pos2(body.left() + 12.0, y), pos2(body.right() - 12.0, y + ROW));
         let resp = widgets::click_area(ui, r, ("ask", label));
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
@@ -3066,7 +3075,7 @@ fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, bare: bool, born: f6
         paint(&p, icons::ARROW_UP_RIGHT, pos2(body.right() - 33.0, cy), 15.0, lerp_color(t.muted, t.text, h));
         if resp.clicked() {
             // (Another of these, picked before, makes way.)
-            if ASKS.iter().any(|a| a.2 == st.text) {
+            if ASKS.iter().chain(&FIXES).any(|a| a.2 == st.text) {
                 st.text.clear();
             }
             st.suggest(prompt);
@@ -4070,8 +4079,12 @@ const CONTROLS: f32 = 34.0;
 /// From the box's edge to its controls, inside its border.
 const BOX_PAD: f32 = 11.0;
 const SEND: f32 = 32.0;
-/// The box's corners.
-const BOX_R: f32 = 22.0;
+/// Between the text and the controls, over the room each has of its own.
+const TOOLS_GAP: f32 = 8.0;
+/// The plus button and the model picker beside it.
+const PICK: f32 = 28.0;
+/// The box's corners: the panel's own (22), less the 7 the box stands in from its edge.
+const BOX_R: f32 = 15.0;
 /// From the box's left edge to its text: the plus button and the room around it.
 const TEXT_X: f32 = 16.0;
 
@@ -4087,10 +4100,10 @@ fn ta_width(width: f32) -> f32 {
     width - 2.0 * TEXT_X
 }
 
-/// The textarea's height: its rows (room for two at least) plus 6px padding above and below, up to 240.
+/// The textarea's height: its rows plus 6px padding above and below, up to 240.
 fn textarea_height(ui: &Ui, text: &str, width: f32) -> f32 {
     let g = text_layout(ui, text, Color32::WHITE, ta_width(width));
-    let rows = g.rows.len().max(2) as f32;
+    let rows = g.rows.len().max(1) as f32;
     (rows * TA_LINE + 12.0).min(240.0)
 }
 
@@ -4107,7 +4120,7 @@ const BANNER: f32 = 36.0;
 pub fn composer_height(app: &App, ui: &Ui, width: f32) -> f32 {
     let st = &app.editor.chat;
     let banner = if app.active.is_some_and(|d| busy_elsewhere(st, d).is_some()) { BANNER } else { 0.0 };
-    app.active.map_or(0., |d| st.tray_height(ui, d)) + 1.0 + banner + 6.0 + textarea_height(ui, &st.text, width) + CONTROLS + BOX_PAD + 1.0
+    app.active.map_or(0., |d| st.tray_height(ui, d)) + 1.0 + banner + 6.0 + textarea_height(ui, &st.text, width) + TOOLS_GAP + CONTROLS + BOX_PAD + 1.0
 }
 
 /// The composer in the foot of the side card, filling `rect`: a rounded box with the text, and
@@ -4147,7 +4160,9 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     } else if elsewhere.is_some() {
         "Wait for Ploceus to finish in the other chat"
     } else if !has_timeline {
-        if can_capture { "Ask or describe a change…" } else { "Describe a part or paste a link" }
+        // (One that is still building or does not build has something in it too.)
+        let begun = can_capture || app.docs.get(&design).is_some_and(|d| d.latest.as_ref().is_none_or(|b| b.errors > 0));
+        if begun { "Ask or describe a change…" } else { "Describe a part or paste a link" }
     } else {
         "Ask or describe a change…"
     };
@@ -4157,7 +4172,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let focused = ui.ctx().memory(|m| m.has_focus(id));
     let boxr = rect;
     // The box: its border darkens with focus and takes the user colour while steering.
-    let border = tc(ui, id.with("border"), if steering { mix(t.text, 0.35, t.line2) } else if focused { mix(t.text, 0.3, t.line2) } else { t.line2 }, 0.2, EASE);
+    let border = tc(ui, id.with("border"), if steering { mix(t.text, 0.16, t.line2) } else if focused { mix(t.text, 0.1, t.line2) } else { t.line }, 0.2, EASE);
     let lift = tb(ui, id.with("lift"), focused, 0.25, EASE);
     let mut sh = t.shadow_sm();
     for s in sh.iter_mut() {
@@ -4316,13 +4331,14 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
     let resp = ui.interact(send_r, id.with(("send", mode)), if mode == "stop" || can_send { Sense::click() } else { Sense::hover() });
-    let resp = resp.on_hover_text(match mode {
+    let tip = match mode {
         "stop" => "Stop (Esc)",
-        "steer" => "Steer: Ploceus reads it at its next step (Enter). Ctrl+Enter sends it when Ploceus finishes",
-        "queue" => "Queue: it goes when Ploceus finishes (Enter). Ctrl+Enter steers with it now",
+        "steer" => "Steer: Ploceus reads it at its next step (Enter). {keys} sends it when Ploceus finishes",
+        "queue" => "Queue: it goes when Ploceus finishes (Enter). {keys} steers with it now",
         _ if elsewhere.is_some() => "Ploceus is working in another chat",
         _ => "Send (Enter)",
-    });
+    };
+    let resp = resp.on_hover_text(tip.replace("{keys}", &crate::chrome::keys("Enter")));
     let live = mode == "stop" || can_send;
     let (bg, fg) = match mode {
         "stop" => (if resp.hovered() { t.line2 } else { t.bg3 }, t.text),
@@ -4374,14 +4390,14 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let plus = pos2(boxr.left() + 1.0 + BOX_PAD + SEND / 2.0, cy);
     let capturing = st.capturing();
     let lit = st.attach || capturing;
-    let (add, bg, fg) = ghost(ui, plus, SEND, "attach", !steering && !pending, lit);
-    p.circle(plus, SEND / 2.0 - 0.5, mix(t.bg3, 0.4, t.surface), Stroke::new(1.0, t.line2));
-    p.circle_filled(plus, SEND / 2.0, bg);
+    let (add, bg, fg) = ghost(ui, plus, PICK, "attach", !steering && !pending, lit);
+    p.circle_filled(plus, PICK / 2.0, mix(t.bg3, 0.4, t.surface));
+    p.circle_filled(plus, PICK / 2.0, bg);
     let turn = tween(ui.ctx(), id.with("attach-turn"), if lit { 1.0 } else { 0.0 }, 0.3, 0.0, SPRING);
     if pending {
         widgets::spinner(ui, plus, 16., t.muted);
     } else {
-        icons::paint_rotated(&p, icons::PLUS, plus, 17., fg, turn * std::f32::consts::FRAC_PI_4);
+        icons::paint_rotated(&p, icons::PLUS, plus, 16., fg, turn * std::f32::consts::FRAC_PI_4);
     }
     let plus_r = add.rect;
     let add = if st.attach { add } else { add.on_hover_text(if capturing { "Cancel screenshot" } else if steering { "Add files after this turn" } else { "Add files or a screenshot" }) };
@@ -4406,7 +4422,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     if tx + wide(&eg) > send_r.left() - 6.0 {
         eg = effort(ui, String::new());
     }
-    let trig = Rect::from_min_size(pos2(tx, cy - 14.0), vec2(wide(&eg).min(send_r.left() - 6.0 - tx), 28.0));
+    let trig = Rect::from_min_size(pos2(tx, cy - PICK / 2.0), vec2(wide(&eg).min(send_r.left() - 6.0 - tx), PICK));
     let has_model = st.providers.has(&st.model);
     let trig = if has_model {
         let tresp = widgets::click_area(ui, trig, "model-picker").on_hover_text("Model and effort for the next message");
@@ -4534,7 +4550,7 @@ fn attach_card(ctx: &egui::Context, t: &Theme, card: Rect, seam: f32, rise: f32,
         p.rect(card, round, t.surface, Stroke::new(1.0, border), StrokeKind::Inside);
         let tiles = [
             (icons::UPLOAD, "Upload files", true, Attach::Files),
-            (icons::SCREENSHOT, "Take a screenshot", can_capture, Attach::Screenshot),
+            (icons::SCREENSHOT, "Screenshot", can_capture, Attach::Screenshot),
         ];
         let w = (card.width() - 2.0 - 3.0 * ATTACH_PAD) / 2.0;
         const ICON: f32 = 18.0;
@@ -4552,7 +4568,7 @@ fn attach_card(ctx: &egui::Context, t: &Theme, card: Rect, seam: f32, rise: f32,
             let m = mark(ui);
             let mut tp = p.clone();
             tp.multiply_opacity(rise);
-            tp.rect(r, cr(12.0), lerp_color(t.bg1, t.bg2, h), Stroke::new(1.0, lerp_color(t.line, t.line2, h)), StrokeKind::Inside);
+            tp.rect(r, cr(8.0), lerp_color(t.bg1, t.bg2, h), Stroke::new(1.0, lerp_color(t.line, t.line2, h)), StrokeKind::Inside);
             let (ink, fg) = if enabled { (lerp_color(t.text2, t.text, h), t.text) } else { (t.muted, t.muted) };
             // The icon and its label, centred as one.
             let text = galley(ui, label, sans(size, PROSE_WEIGHT), fg);

@@ -224,10 +224,10 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     x += gw + 10.0;
     if st.other.is_none() && doc.dirty() {
         p.circle_filled(pos2(x + 3.0, cy), 3.5, t.warn);
-        widgets::text(ui, &p, pos2(x + 12.0, cy), Align2::LEFT_CENTER, "unsaved · live preview · Ctrl+S saves", sans(12.0, 500), t.muted);
+        widgets::text(ui, &p, pos2(x + 12.0, cy), Align2::LEFT_CENTER, &format!("unsaved · live preview · {} saves", crate::chrome::keys("S")), sans(12.0, 500), t.muted);
     } else if other_dirty {
         p.circle_filled(pos2(x + 3.0, cy), 3.5, t.warn);
-        widgets::text(ui, &p, pos2(x + 12.0, cy), Align2::LEFT_CENTER, "unsaved · Ctrl+S saves and builds", sans(12.0, 500), t.muted);
+        widgets::text(ui, &p, pos2(x + 12.0, cy), Align2::LEFT_CENTER, &format!("unsaved · {} saves and builds", crate::chrome::keys("S")), sans(12.0, 500), t.muted);
     }
 
     // ------------------------------------------------ editor

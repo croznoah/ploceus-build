@@ -15,6 +15,14 @@ pub const fn is_mac() -> bool {
     cfg!(target_os = "macos")
 }
 
+/// The key that shortcuts go with (egui's `COMMAND`), as it is called here.
+pub const CMD: &str = if is_mac() { "Cmd" } else { "Ctrl" };
+
+/// A shortcut as it is written: "Cmd+B".
+pub fn keys(key: &str) -> String {
+    format!("{CMD}+{key}")
+}
+
 /// Make `rect` drag the window (and double-click toggles maximise). Call before
 /// laying out the header's controls so they win the hit test.
 pub fn drag_region(ui: &mut Ui, rect: Rect, salt: &str) {

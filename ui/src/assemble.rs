@@ -498,18 +498,24 @@ struct CardHead<'a> {
     back: &'static str,
     title: &'a str,
     count: String,
+    /// Which it is of several, from 0, to step through them in place of the count.
+    of: Option<(usize, usize)>,
 }
 
 /// What was pressed on a card.
 #[derive(PartialEq, Clone, Copy, Debug)]
 enum Press {
     Back,
+    /// To another one of several.
+    To(usize),
     Left,
     Right,
 }
 
 const GAP: f32 = 12.0;
 const CARD_FOOT: f32 = 66.0;
+/// How high the pill is that steps through several of a thing.
+const PAGER: f32 = 28.0;
 
 /// The card at the top left, under its top line (`top`): the way back, what `body` draws (scrolled
 /// when there is more than fits), and one or two buttons under it.
@@ -557,7 +563,17 @@ fn side_card(ui: &mut Ui, t: &Theme, ws: Rect, key: &str, fold_state: &mut Folde
         if deck::back(ui, t, line, h.title, h.back, true) {
             pressed = Some(Press::Back);
         }
-        put(ui.painter(), pos2(line.right() - 18.0, line.center().y + 1.0), Align2::RIGHT_CENTER, galley(ui, h.count, sans(12.5, 500), t.muted));
+        match h.of {
+            Some((k, n)) => {
+                let corner = pos2(line.right() - 16.0, line.center().y - PAGER / 2.0);
+                if let Some(to) = sheet::pager(ui, corner, k, n, PAGER, t.bg2, ("Previous", "Next"), t) {
+                    pressed = Some(Press::To(to));
+                }
+            }
+            None => {
+                put(ui.painter(), pos2(line.right() - 18.0, line.center().y + 1.0), Align2::RIGHT_CENTER, galley(ui, h.count, sans(12.5, 500), t.muted));
+            }
+        }
     }
     let area = Rect::from_min_size(pos2(r.left() + 1.0, y + over), vec2(w - 2.0, shown));
     let mut c = widgets::child(ui, area, "body");
@@ -579,7 +595,7 @@ fn side_card(ui: &mut Ui, t: &Theme, ws: Rect, key: &str, fold_state: &mut Folde
         let row = Rect::from_min_size(pos2(r.left() + 16.0, y + 15.0), vec2(w - 32.0, 36.0));
         let bw = if buttons.len() == 1 { row.width() } else { (row.width() - 9.0) / 2.0 };
         for (i, (label, icon, after)) in buttons.iter().enumerate() {
-            let mut b = Pill::new(label).height(36.0).font(sans(13.0, 600));
+            let mut b = Pill::new(label).height(36.0);
             if let Some(i) = icon {
                 b = b.icon(*i);
             }

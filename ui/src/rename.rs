@@ -193,7 +193,7 @@ pub fn show(ctx: &Context, st: &mut RenameState, t: &Theme) -> Option<RenameResu
         widgets::hline(&p, rect.left(), rect.right(), ft + 0.5, t.line);
         let fy = ft + 1.0 + 12.0 + 17.0;
         let next = design_title(&st.draft);
-        let ok = Pill::new("Rename").primary().enabled(!next.is_empty()).show_at(ui, pos2(r - 18.0, fy), Align2::RIGHT_CENTER);
+        let ok = Pill::new("Rename").primary().enabled(!next.is_empty()).show_at(ui, pos2(r - 24.0, fy), Align2::RIGHT_CENTER);
         if ok.clicked() {
             save = true;
         }
