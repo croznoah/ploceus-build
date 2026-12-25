@@ -1,0 +1,8 @@
+//! pass setups(s) <= 2
+//! pass makeable(s)
+part s material aisi1045 made: machined { a = cylinder(d:15,h:14)
+ b = add cylinder(d:22,h:40) on a.top
+ c = add cylinder(d:15,h:16) on b.top
+ g = cut tube(od: 15, id: 13, h: 1.2) at {x:0,y:0,z:64} }
+check setups(s) <= 2
+check makeable(s)

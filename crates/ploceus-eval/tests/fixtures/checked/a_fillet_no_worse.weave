@@ -1,0 +1,9 @@
+//! pass stress(hook) <= hook.material.yield / 2
+part hook material PLA print: -z {
+  plate = box(4, 30, h: 30)
+  arm = add box(10, 4, h: 80) on plate.side(+x) at {z: 15}
+  root_round = fillet edges(plate.side(+x), arm) 1
+}
+fixed hook.plate.side(-x)
+load 5 N at hook.arm.top toward -z
+check stress(hook) <= hook.material.yield / 2

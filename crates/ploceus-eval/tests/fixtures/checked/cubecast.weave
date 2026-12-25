@@ -1,0 +1,3 @@
+//! pass makeable(b)
+part b material castiron made: cast { body = box(20,20,h:20) draft 3 }
+check makeable(b)

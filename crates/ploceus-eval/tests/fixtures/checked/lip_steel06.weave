@@ -1,0 +1,6 @@
+//! FAIL assembly_order()
+part b material s235 { body = box(60,60,h:30)
+ c = cut box(50,50,h:20) at {x:0,y:0,z:5}
+ d = cut box(40-2*0.6,40-2*0.6,h:10) at {x:0,y:0,z:22} }
+part i material s235 { body = box(40,40,h:39) at {x:0,y:0,z:5} }
+check assembly_order()

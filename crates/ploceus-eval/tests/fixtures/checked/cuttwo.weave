@@ -1,0 +1,4 @@
+//! FAIL makeable(b)
+part b material s235 made: cut { body = box(20,20,h:5)
+ c = add box(20,20,h:5) at {x:50,y:0,z:0} }
+check makeable(b)

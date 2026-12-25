@@ -14,7 +14,7 @@ pub mod rules;
 mod shape;
 
 use crate::reads::{Fp, body_key};
-use crate::material::{Made, Of};
+use crate::material::{Class, Made, Of};
 use crate::{Ev, Model, PartModel};
 use ploceus_geom::Vec3;
 use ploceus_lang::ast::{File, Item};
@@ -119,6 +119,10 @@ fn look(pm: &PartModel, b: &ploceus_kernel::Body, o: &Of) -> Seen {
         Made::Machined => cutter::look(&s, o.row, &mut r),
         Made::Sheet => flat::bent(&s, o.row, &mut r),
         Made::Cut => flat::cut(&s, o.row, &mut r),
+        Made::Moulded | Made::Cast if matches!(o.row.class, Class::Wood) || o.row.name.contains("foam") => {
+            r.takes = "nothing".into();
+            r.add("W0771", "Not a material that flows", &[], format!("{} cannot be melted and poured into a mould", o.row.name), "a material that can, or `made: machined` or `made: cut`".into());
+        }
         Made::Moulded | Made::Cast => mould::look(&s, o.row, o.made, &mut r),
         Made::Printed => {}
     }
@@ -198,7 +202,7 @@ fn plural(n: usize, one: &str) -> String {
 /// The thinnest walls under `least`, thinnest first: how thick and where. (A tooth is not a wall,
 /// nor is the ridge of a knurl; what is left between one and a hole is.)
 fn thin(s: &shape::Shape, least: f64, not: &dyn Fn(ploceus_kernel::FaceId) -> bool) -> Vec<(f64, Vec3, String)> {
-    let all = if s.kinds.iter().all(|k| *k == shape::Of::Body) { crate::checks::walls(s.b, &[], least) } else { crate::checks::walls_from(s.b, &[], least, &|f| s.body(f)) };
+    let all = if s.kinds.iter().all(|k| *k == shape::Of::Body) { crate::checks::walls(s.b, &[], &[], least) } else { crate::checks::walls_from(s.b, &[], least, &|f| s.body(f)) };
     let mut w: Vec<(f64, Vec3, String)> = all
         .into_iter()
         // (A sliver of a wall at a corner is not a wall.)
@@ -248,6 +252,15 @@ pub(crate) fn check(ev: &Ev, parts: &[&PartModel]) -> (bool, String) {
         if crate::material::is_printed(pm) {
             let (ok, why) = crate::printing::check_printable(&[pm], &crate::printing::loads());
             if ok { good.push(why) } else { bad.push(why) }
+            continue;
+        }
+        let pieces = pm.topology().map_or(1, |t| t.solids);
+        if pieces > 1 && of(pm).is_some() {
+            bad.push(format!("`{}` is in {pieces} separate pieces: each is a part of its own, to be made by itself", pm.name));
+            continue;
+        }
+        if crate::infill::has_core(pm) && let Some(m) = of(pm) {
+            bad.push(format!("`{}`, {}: the core inside it can only be printed", pm.name, how(m.made)));
             continue;
         }
         match exact(ev, pm, of(pm)) {

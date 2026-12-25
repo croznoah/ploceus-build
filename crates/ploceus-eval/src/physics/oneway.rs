@@ -365,6 +365,26 @@ pub(super) fn one_way(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         Some(l) if l > 1.0 => format!("; its weight hangs {} mm to the side that lifts it out: only a spring puts it in", trim(r1(l))),
         _ => "; only a spring puts it in".into(),
     };
+    // Its own range has to let it down between the teeth and up over them, and nothing may be in
+    // the way there.
+    if pj.follows.is_none() && !pj.endless {
+        let sign = pj.axis.dot(axis).signum() * out;
+        let deep = rest.iter().max_by(|a, b| a.by.total_cmp(&b.by)).expect("it lands all round");
+        let (down, up) = (sign * (by - turning.1).to_degrees(), sign * (by - turning.0).to_degrees());
+        let past = |v: f64| (pj.range.0 - v).max(v - pj.range.1).max(0.0);
+        let mm = |v: f64| past(v).to_radians() * deep.at.distance(c);
+        let range = format!("{} to {}°", trim(pj.range.0), trim(pj.range.1));
+        if mm(down) > (deep_of(held) - LEAST).max(0.0) {
+            return Ok(Answer::Verdict(false, format!("`{pawl}` does not get down to the teeth: they stop `{mover}` with `{pawl}` at {}°, and its range is {range}. Give it a range that takes in {}°", trim(r1(down)), trim(r1(down)))));
+        }
+        if mm(up) > 0.05 {
+            return Ok(Answer::Verdict(false, format!("`{pawl}` cannot lift over the teeth: it has to get to {}°, and its range is {range}, so `{mover}` jams both ways", trim(r1(up)))));
+        }
+        let (lo, hi) = (down.min(up), down.max(up));
+        if let Some(h) = super::mech::runs_into(cx, &pj.part).find(|h| h.other != wheel && h.from < hi - 0.05 && h.to > lo + 0.05) {
+            return Ok(Answer::Verdict(false, format!("`{pawl}` runs into `{}` on the way: it has to go from {}° to {}° to click over the teeth, and hits it from {} to {}°", h.other, trim(r1(down)), trim(r1(up)), trim(r1(h.from)), trim(r1(h.to)))));
+        }
+    }
     let ok = want.is_none_or(|w| (w * if carried { -1.0 } else { 1.0 } - free).abs() < 0.5);
     let wrong = if ok { String::new() } else { "the wrong way round: ".into() };
     // Uneven teeth are said, and get no table.
@@ -380,6 +400,10 @@ pub(super) fn one_way(cx: &Cx, args: &[Arg]) -> Res<Answer> {
 
 fn high(c: &[Catch]) -> f64 {
     c.iter().map(|c| c.high).fold(0.0, f64::max)
+}
+
+fn deep_of(c: &[Catch]) -> f64 {
+    c.iter().map(|c| c.high).fold(f64::INFINITY, f64::min)
 }
 
 /// The least and most radius of a cut's skin round `c`.

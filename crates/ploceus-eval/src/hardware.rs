@@ -1500,6 +1500,44 @@ pub fn drawn(model: &Model) -> Vec<(String, Body)> {
     .collect()
 }
 
+/// Whether a check of the design asks how something balances or what it takes to move it.
+pub(crate) fn weight_asked(file: &File) -> bool {
+    const BY_WEIGHT: [&str; 7] = ["tip_angle(", "stays_upright(", "stays_put(", "survives_drop(", "drive_torque(", "holds_at(", "drive_time("];
+    file.items.iter().any(|i| matches!(i, Item::Check { expr, .. } | Item::Require { expr, .. } if { let t = crate::expr::check_text(expr); BY_WEIGHT.iter().any(|w| t.contains(w)) }))
+}
+
+/// About what a bought thing of a kind weighs for its size as drawn, g/cm³: motors, bearings and
+/// batteries by their makers' weights over their outside sizes.
+fn density(kind: &str) -> f64 {
+    match kind {
+        "screw" | "shoulder_screw" | "set_screw" | "wood_screw" | "nut" | "square_nut" | "t_nut" | "washer" | "pin" | "rivet" | "rod" | "rail" | "spring" | "collar" | "shaft" => 7.85,
+        "insert" | "lead_nut" | "standoff" | "nozzle" => 8.4,
+        "magnet" => 7.5,
+        "bearing" | "bearing_block" | "rail_block" | "linear_bearing" | "hinge" | "drawer_slide" => 5.5,
+        "motor" | "solenoid" => 4.2,
+        "battery" => 2.6,
+        "servo" => 1.8,
+        "profile" | "tube" | "pulley" | "coupling" | "plate" | "bracket" | "shaft_support" => 2.7,
+        _ => 1.5,
+    }
+}
+
+/// What the bought things weigh, and where, by the part each is in: from the solids that draw
+/// them. One that a reference part stands for weighs as that part.
+pub(crate) fn weighed(model: &Model) -> Vec<(String, crate::material::Weight)> {
+    let mut out = Vec::new();
+    for l in model.hardware.iter().filter(|l| l.part.is_none()) {
+        let sets = l.design.as_ref().map(|d| (d, &l.placed, density(&l.kind))).into_iter().chain(l.nuts.as_ref().map(|n| (&n.0, &n.1, 7.85)));
+        for (design, places, rho) in sets.filter(|s| !s.1.is_empty()) {
+            let own: Vec<(f64, Vec3)> = crate::evaluate(design).parts.iter().filter_map(|p| p.mass_props()).map(|m| (m.volume, m.centroid)).collect();
+            for (part, f) in places {
+                out.extend(own.iter().map(|(v, c)| (part.clone(), crate::material::Weight { grams: v / 1000.0 * rho, at: f.to_world(*c), material: "bought" })));
+            }
+        }
+    }
+    out
+}
+
 /// What stands out of the hole (a screw's head, a ball catch's collar and ball) with another part
 /// where it goes.
 fn buried_head(ev: &mut Ev, it: &Bought, what: &str, places: &[(usize, String, Vec<Frame>)], placed: &[(String, Frame)], span: Span) {

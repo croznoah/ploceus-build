@@ -301,7 +301,7 @@ impl<'a> Cx<'a> {
     /// What a part weighs as printed, and where.
     pub fn weight(&self, i: usize) -> Res<crate::material::Weight> {
         let p = &self.ev.parts[i];
-        crate::material::weight_of(p).ok_or_else(|| crate::material::untold(p))
+        self.ev.weight_with(p).ok_or_else(|| crate::material::untold(p))
     }
 
     /// Faces or a point an expression names, as a region of a part: (part, triangles of the
@@ -501,20 +501,6 @@ pub(crate) fn face_toward(cx: &Cx, i: usize, q: Vec3, dir: Vec3) -> Option<Strin
     }
     let tag = &b.faces[best?.1.ix()].tag;
     Some(format!("{}.{}.{}", cx.ev.parts[i].name, tag.feature, tag.role))
-}
-
-/// Said of a rigid-body run over parts of different densities: the solver takes one density
-/// per body, so their mass is spread evenly (the statics before it use the true centre).
-pub(crate) fn even_mass_note(cx: &Cx, parts: &[usize]) -> &'static str {
-    let rho: Vec<f64> = parts
-        .iter()
-        .filter_map(|&k| {
-            let v = cx.ev.parts[k].mass_props()?.volume;
-            Some(cx.mass_g(k).ok()?.0 / v.max(1e-9))
-        })
-        .collect();
-    let (lo, hi) = rho.iter().fold((f64::INFINITY, 0.0f64), |a, &r| (a.0.min(r), a.1.max(r)));
-    if rho.len() > 1 && hi > 1.1 * lo { "; the run spreads the mass evenly over parts of different density, so its centre of mass is the shape's" } else { "" }
 }
 
 /// A part's mesh as the heat and water solvers take it.
@@ -764,12 +750,8 @@ pub(crate) fn rehearse(ev: &Ev, model: &Model, file: &File, climates: &[(String,
     }
 }
 
-/// One deferred check.
-fn answer(cx: &Cx, e: &Expr, text: String) -> CheckReport {
-    let Some((name, args, cmp)) = call_of(e) else {
-        return CheckReport { text, pass: None, detail: "not a simulated check".into(), look: None };
-    };
-    let got: Res<Answer> = match name {
+fn measured(cx: &Cx, name: &str, args: &[Arg], cmp: Option<(BinOp, &Expr)>, text: &str) -> Res<Answer> {
+    match name {
         "temperature" => heat::temperature(cx, args, cmp.is_some_and(|c| matches!(c.0, BinOp::Gt | BinOp::Ge))),
         "keeps_shape" => heat::keeps_shape(cx, args),
         "air_rise" | "airflow" => air::check(cx, name, args),
@@ -786,12 +768,69 @@ fn answer(cx: &Cx, e: &Expr, text: String) -> CheckReport {
         "drive_time" => mech::drive_time(cx, args),
         "wear" => wear::check(cx, args),
         "heating_time" | "cooling_time" => heat::how_long(cx, name, args),
-        _ if studies::NAMES.contains(&name) => studies::check(cx, &text, name, args, cmp.and_then(|c| cx.ev.eval(c.1, None, false).ok()), cmp.is_some_and(|c| matches!(c.0, BinOp::Lt | BinOp::Le))),
+        _ if studies::NAMES.contains(&name) => studies::check(cx, text, name, args, cmp.and_then(|c| cx.ev.eval(c.1, None, false).ok()), cmp.is_some_and(|c| matches!(c.0, BinOp::Lt | BinOp::Le))),
         "tip_angle" => poses::tip_angle(cx, args),
         "water_held" => poses::water_held(cx, args),
         _ if poses::POSED.contains(&name) => poses::posed_measure(cx, name, args),
         _ => Err(format!("`{name}` is not simulated")),
+    }
+}
+
+/// A check on heat that names no case, where several have heat, air or a room of their own: the worst
+/// of them.
+fn worst_climate(cx: &Cx, e: &Expr, text: &str) -> Option<CheckReport> {
+    const BY_CLIMATE: [&str; 5] = ["temperature", "air_rise", "airflow", "heating_time", "cooling_time"];
+    let (name, args, cmp) = call_of(e)?;
+    if !BY_CLIMATE.contains(&name) || cx.climates.len() < 2 || named(args, "case").is_some() {
+        return None;
+    }
+    // (How long it takes to warm is asked of the cases that warm it.)
+    let warms = |c: &Climate| !name.ends_with("_time") || !c.sources.is_empty() || !c.held.is_empty() || c.refused.is_some();
+    let cases: Vec<&String> = cx.climates.iter().filter(|(_, c)| warms(c)).map(|(n, _)| n).collect();
+    let least = cmp.is_some_and(|c| matches!(c.0, BinOp::Gt | BinOp::Ge));
+    let mut worst: Option<(CheckReport, f64)> = None;
+    for case in &cases {
+        let mut own = e.clone();
+        let arg = Arg { name: Some(ploceus_lang::ast::Ident { name: "case".into(), span: e.span }), value: Expr { kind: ExprKind::Name((*case).clone()), span: e.span } };
+        args_of(&mut own)?.push(arg);
+        let (_, args, _) = call_of(&own)?;
+        let value = match measured(cx, name, args, cmp, text) {
+            Ok(Answer::Measure(v, ..)) => v,
+            _ => f64::NAN,
+        };
+        let r = answer(cx, &own, text.to_string());
+        // (One that cannot be answered leaves the worst unknown.)
+        if value.is_nan() || r.pass.is_none() {
+            return Some(CheckReport { detail: format!("case {case}: {}", r.detail), ..r });
+        }
+        if worst.as_ref().is_none_or(|w| if least { value < w.1 } else { value > w.1 }) {
+            worst = Some((r, value));
+        }
+        if let Some(w) = worst.as_mut().filter(|w| w.1 == value && !w.0.detail.contains(", the worst of ")) {
+            w.0.detail += &format!(" [case {case}, the worst of {}]", cases.len());
+        }
+    }
+    worst.map(|w| w.0)
+}
+
+/// The arguments of the call a check makes.
+fn args_of(e: &mut Expr) -> Option<&mut Vec<Arg>> {
+    match &mut e.kind {
+        ExprKind::Call { args, .. } => Some(args),
+        ExprKind::Binary { lhs, .. } => args_of(lhs),
+        _ => None,
+    }
+}
+
+/// One deferred check.
+fn answer(cx: &Cx, e: &Expr, text: String) -> CheckReport {
+    let Some((name, args, cmp)) = call_of(e) else {
+        return CheckReport { text, pass: None, detail: "not a simulated check".into(), look: None };
     };
+    if let Some(r) = worst_climate(cx, e, &text) {
+        return r;
+    }
+    let got = measured(cx, name, args, cmp, &text);
     match (got, cmp) {
         (Err(why), _) => CheckReport { text, pass: None, detail: why, look: None },
         (Ok(Answer::Verdict(pass, detail)), None) => CheckReport { text, pass: Some(pass), detail, look: None },

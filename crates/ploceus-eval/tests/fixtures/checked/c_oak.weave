@@ -1,0 +1,3 @@
+//! FAIL makeable(b)
+part b material oak made: cast { body = box(60,40,h:6) draft 3 }
+check makeable(b)

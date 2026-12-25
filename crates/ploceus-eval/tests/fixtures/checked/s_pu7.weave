@@ -1,0 +1,11 @@
+//! pass pullout(lid.h) >= 5000 N
+//! pass strip_torque(lid.h) >= 5 N*m
+design pu7 "x"
+// al6061 M5 10 mm engaged; bolt limits: 14.2mm2*640=9088 N (8.8 proof 580: 8236)
+part box1 material al6061 { b = box(x: 30, y: 30, z: 20) at {x: 0, y: 0, z: 0}
+ h = cut hole(M5 tap, depth: 14) on b.top at {x: 0, y: 0} }
+part lid material al6061 { p = box(x: 30, y: 30, z: 5) at {x: 0, y: 0, z: 20}
+ h = cut hole(M5 clearance) on p.top at {x: 0, y: 0} through }
+hardware M5x16 socket x1 at lid.h
+check pullout(lid.h) >= 5000 N
+check strip_torque(lid.h) >= 5 N*m

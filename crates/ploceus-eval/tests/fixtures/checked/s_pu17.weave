@@ -1,0 +1,9 @@
+//! pass pullout(lid.h) >= 200 N
+design pu17 "x"
+// hole in box shallower than screw: thread engaged limited by depth 6 : 1242*6/8=931
+part box1 material PETG { b = box(x: 30, y: 30, z: 20) at {x: 0, y: 0, z: 0}
+ h = cut hole(M3 tap, depth: 6) on b.top at {x: 0, y: 0} }
+part lid material PETG { p = box(x: 30, y: 30, z: 4) at {x: 0, y: 0, z: 20}
+ h = cut hole(M3 clearance) on p.top at {x: 0, y: 0} through }
+hardware M3x12 pan x1 at lid.h
+check pullout(lid.h) >= 200 N

@@ -93,6 +93,14 @@ fn walls(s: &Shape, m: &Material, r: &mut Report) {
     }
     let mut sum = 0.0;
     let usual = t.iter().find(|x| { sum += x.1; sum >= 0.5 * total }).map_or(0.0, |x| x.0);
+    // (Near an edge the ball is small however solid the part is: straight through tells then.)
+    let usual = {
+        let through = s.through();
+        let mut t: Vec<(f64, f64)> = s.spots.iter().enumerate().filter(|(_, x)| s.body(x.face)).filter_map(|(i, x)| through[i].map(|k| (k, x.area))).collect();
+        t.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (half, mut sum) = (0.5 * t.iter().map(|x| x.1).sum::<f64>(), 0.0);
+        usual.max(t.iter().find(|x| { sum += x.1; sum >= half }).map_or(0.0, |x| x.0))
+    };
     // (The ball at a rounded edge is small: thin is what is thin straight through.)
     let w = super::thin(s, lim.least, &|_| false);
     if let Some((k, at, face)) = w.first() {

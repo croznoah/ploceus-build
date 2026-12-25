@@ -1,0 +1,12 @@
+//! pass makeable(s)
+//! FAIL makeable(w)
+part s material "Stainless 304" made: sheet {
+  body = box(80, 60, h: 2)
+  slit = cut box(0.2, 20, h: 2) at {x: 0, y: 0, z: 0}
+}
+part w material "Stainless 304" made: sheet {
+  body = box(80, 60, h: 10) at {x: 100}
+  slit = cut box(0.1, 20, h: 10) at {x: 100, y: 0, z: 0}
+}
+check makeable(s)
+check makeable(w)

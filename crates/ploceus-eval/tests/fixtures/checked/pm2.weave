@@ -1,0 +1,13 @@
+//! pass mass(b) <= 280 g
+//! pass printed_mass(b) <= 280 g
+//! FAIL volume(b) <= 1
+//! pass min_wall(b) >= 2
+//! pass tip_angle(b) >= 1
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG, infill: 100, walls: 2 }
+part b { body = box(60,60,h:60)
+ g = cut gyroid(cell: 12, wall: 1, skin: 3) }
+check mass(b) <= 280 g
+check printed_mass(b) <= 280 g
+check volume(b) <= 1
+check min_wall(b) >= 2
+check tip_angle(b) >= 1

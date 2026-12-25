@@ -1,0 +1,5 @@
+//! FAIL gap(pin, o) >= 0.3
+// a steel pin drawn right inside a block with no hole
+part o material PETG { body = box(40,40,h:40) }
+part pin material s235 { body = cylinder(d: 5, h: 20) at {x:0,y:0,z:10} }
+check gap(pin, o) >= 0.3

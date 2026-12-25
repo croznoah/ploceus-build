@@ -1,0 +1,13 @@
+//! FAIL safety_factor(p) >= 4
+//! FAIL stress(p) <= 60 MPa
+//! FAIL deflection(p) <= 0.02 mm
+design Lm6 "x"
+// vessel with side port hole d10 in r23 wall 2
+part p material al6061 { b = cylinder(d: 50, h: 150) at {x: 0, y: 0, z: 0}
+ c = cut cylinder(d: 46, h: 146) at {x: 0, y: 0, z: 2}
+ h = cut cylinder(d: 10, h: 20) at {x: 15, y: 0, z: 75} along +x }
+fixed p.b.bottom
+pressure 2 MPa on p.c.side
+check safety_factor(p) >= 4
+check stress(p) <= 60 MPa
+check deflection(p) <= 0.02 mm

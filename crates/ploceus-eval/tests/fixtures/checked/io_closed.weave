@@ -1,0 +1,5 @@
+//! FAIL installs_over(c, r)
+part r reference { body = cylinder(d:10,h:200) at {x:-100,y:0,z:0} along +x }
+part c material PETG { body = box(30,30,h:30) at {x:0,y:0,z:-15}
+ s = cut cylinder(d:10.5,h:30) at {x:-15,y:0,z:0} along +x }
+check installs_over(c, r)

@@ -1,0 +1,18 @@
+//! FAIL temperature(p) <= 50 degC
+//! pass temperature(p, case: a) <= 50 degC
+//! skip temperature(p, case: zz) <= 50 degC
+//! skip temperature(p, foo: 2) <= 500 degC
+//! FAIL keeps_shape(p)
+//! FAIL heating_time(p, to: 50 degC) >= 10 min
+design te6 "x"
+// loadcases: hot & cool; no case => worst
+part p material PLA { b = box(x: 100, y: 5, z: 100) at {x: 0, y: 0, z: 0} }
+ambient 23 degC
+loadcase a { heat 0.2 W on p.b.side(-y) }
+loadcase b { heat 10 W on p.b.side(-y) }
+check temperature(p) <= 50 degC
+check temperature(p, case: a) <= 50 degC
+check temperature(p, case: zz) <= 50 degC
+check temperature(p, foo: 2) <= 500 degC
+check keeps_shape(p)
+check heating_time(p, to: 50 degC) >= 10 min

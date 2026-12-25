@@ -1,0 +1,17 @@
+//! FAIL safety_factor(p) >= 2
+//! FAIL stress(p) <= 100 MPa
+//! FAIL deflection(p) <= 1 mm
+//! FAIL fatigue(p, cycles: 1000) >= 1
+//! FAIL creep(p, for: 1 year) <= 1 mm
+//! pass buckling(p) >= 1
+design ne1 "x"
+// only one load, negative: |20 N| up: SF 5.75 / or refuse
+part p material al6061 { b = box(x: 100, y: 10, z: 5) at {x: 50, y: 0, z: 0} }
+fixed p.b.side(-x)
+load -200 N on p.b.side(+x) toward +z
+check safety_factor(p) >= 2
+check stress(p) <= 100 MPa
+check deflection(p) <= 1 mm
+check fatigue(p, cycles: 1000) >= 1
+check creep(p, for: 1 year) <= 1 mm
+check buckling(p) >= 1

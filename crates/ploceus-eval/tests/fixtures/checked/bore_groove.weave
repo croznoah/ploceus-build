@@ -1,0 +1,4 @@
+//! pass makeable(s)
+part s material aisi1045 made: machined { body = tube(od:50,id:22,h:20)
+ g = cut cylinder(d:23.2, h: 1.2) at {x:0,y:0,z:15} }
+check makeable(s)

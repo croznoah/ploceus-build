@@ -1,0 +1,9 @@
+//! skip pullout(lid.h) >= 200 N
+design pu14 "x"
+// wood screw in oak / pine: 4x30, 
+part box1 material pine grain: x { b = box(x: 60, y: 60, z: 40) at {x: 0, y: 0, z: 0}
+ h = cut hole(d: 2.8, depth: 26) on b.top at {x: 0, y: 0} }
+part lid material pine grain: x { p = box(x: 60, y: 60, z: 10) at {x: 0, y: 0, z: 40}
+ h = cut hole(d: 4.2) on p.top at {x: 0, y: 0} through }
+hardware 4x30 wood screw x1 at lid.h
+check pullout(lid.h) >= 200 N

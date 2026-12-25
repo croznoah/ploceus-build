@@ -1,0 +1,4 @@
+//! FAIL makeable(b)
+part b material mouldedabs made: moulded { body = box(60,40,h:3) draft 2
+ c = add box(20,20,h:3) at {x:80,y:0,z:0} draft 2 }
+check makeable(b)

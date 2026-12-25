@@ -1739,6 +1739,56 @@ fn travel_per_unit(j: &Joint, body: &Solid) -> f64 {
     }
 }
 
+/// Where between two of `vals` the mover meets something it does not at either, and just before
+/// and after: looked for by the meshes, every half a millimetre of the way.
+fn between(vals: &[f64], per_unit: f64, solid: &Solid, pose: &(dyn Fn(f64) -> Frame + Sync), others: &[(String, &Solid)]) -> Vec<f64> {
+    let mut fine: Vec<f64> = Vec::new();
+    for w in vals.windows(2) {
+        let n = (((w[1] - w[0]) * per_unit * 2.0).ceil() as usize).clamp(1, 40);
+        fine.extend((0..n).map(|k| w[0] + (w[1] - w[0]) * k as f64 / n as f64));
+    }
+    fine.extend(vals.last());
+    if fine.len() < vals.len() + 2 {
+        return Vec::new();
+    }
+    let still = |_: f64| Frame::WORLD;
+    let found = ploceus_kernel::par::map(others, |(name, ob)| {
+        let key = || {
+            let mut h = Fp::new("between");
+            h.key(solid.key()).key(ob.key());
+            for &v in &fine {
+                h.num(v).of(&pose(v));
+            }
+            h.end()
+        };
+        crate::cache::memo(key, || {
+            let pairs = Pairs::new(&fine, Swept { solid, name: "" }, pose, Swept { solid: ob, name }, &still);
+            let mut out: Vec<f64> = Vec::new();
+            for met in &pairs.met {
+                let mut k = 0;
+                while k < fine.len() {
+                    if !met[k] {
+                        k += 1;
+                        continue;
+                    }
+                    let from = k;
+                    while k < fine.len() && met[k] {
+                        k += 1;
+                    }
+                    // Seen at one of the steps: found there.
+                    if from == 0 || k == fine.len() || fine[from..k].iter().any(|f| vals.binary_search_by(|v| v.total_cmp(f)).is_ok()) {
+                        continue;
+                    }
+                    out.extend([fine[from - 1], fine[(from + k - 1) / 2], fine[k]]);
+                }
+            }
+            out.truncate(30);
+            out
+        })
+    });
+    found.into_iter().flatten().collect()
+}
+
 /// How deep a catch that passes may be and still be a snap (something bends that far), mm.
 const SNAP_DEPTH: f64 = 2.0;
 /// The same for a straight push past a catch all round (a cover's ridge): stiffer, so shallower.
@@ -2011,6 +2061,15 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
     }
     vals.sort_by(f64::total_cmp);
     vals.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    // (A pin or a fin thinner than a step is passed between two of them.)
+    if own.is_none() {
+        let extra = between(&vals, travel_per_unit(j, solid), solid, &itself, &others);
+        if !extra.is_empty() {
+            vals.extend(extra);
+            vals.sort_by(f64::total_cmp);
+            vals.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        }
+    }
     let within = |a: f64, b: f64| windows.iter().any(|&(e, n)| n > 0 && [a, b].iter().all(|v| (v - e).abs() <= du * n as f64 + 1e-9));
     // Runs of steps where it overlaps: from, to, worst volume, where, thickest.
     let mut hits: Vec<(String, f64, f64, f64, Vec3, f64, String)> = Vec::new();

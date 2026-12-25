@@ -1,0 +1,6 @@
+//! pass min_wall(b) >= 0.4
+//! FAIL min_wall(b) >= 0.65
+part b material PETG { body = box(9,40,h:20)
+ h = cut thread(M8, h: 20) on body.top }
+check min_wall(b) >= 0.4
+check min_wall(b) >= 0.65

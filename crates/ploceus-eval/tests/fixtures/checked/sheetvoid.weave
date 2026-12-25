@@ -1,0 +1,6 @@
+//! FAIL makeable(b)
+//! FAIL flat_length(b) <= 1
+part b material s235 made: sheet { body = box(200,150,h:10)
+ c = cut box(18,18,h:4) at {x:0,y:0,z:3} }
+check makeable(b)
+check flat_length(b) <= 1

@@ -1435,3 +1435,41 @@ tube near its corner (W0645); `--style studio` leaves out references without a w
 Asked for: nested sheet layouts in one DXF, glued joints (three times by now), a collet or clamp check, electrical load on a conductor, a `flange` for sheet, an auger, a hinge with set positions, a solver
 for welded frames (both rounds), `check sealed(…)`, a rolled tube with tabs, a hole with a teardrop by name, colour regions in one part, a param marked "measure this", the net volume of air in a box,
 pumped water, the play in an assembly, a check that something is blocked, the forces in a linkage, a round belt with slack.
+
+## Audit of the checks (2026-12-25): what `check …` answers, against figures worked out by hand
+
+Two agents (Opus) took half of the checks each, with designs whose right answer comes from a formula, a standard or plain geometry. Every claim was built again before anything was changed; one was not
+real (`flex` counts the whole way a point goes, not only down). The designs are now tests (`crates/ploceus-eval/tests/checked.rs`, `fixtures/checked`), each with its answers on its first lines.
+
+Passed wrongly before, and answered now:
+- **Thin walls were looked for from the middle of each facet only**, so two bores that nearly touch, a wedge's thin end and a strip that narrows were missed (up to 150 times too thick). Walls are now found
+  from the geometry; W0530, `min_wall` and `makeable` read the same ones.
+- **A load below zero, or a solve that did not settle, read as unbounded strength.**
+- **A load case that cannot be read, or that nothing holds, was left out in silence** when no `case:` was named; heat written inside a case was not seen at all.
+- **`fatigue` never left the quick formulas**, so a groove, a port or a side hole was not counted (2 to 7 times too good). The quick models also took a channel loaded beside its shear centre, a crank and a tube
+  with a hole for clean beams, and a pressure vessel with a port for a whole one.
+- **Screws**: `pullout`, `strip_torque`, `assembly_safety` and `joint_gap` never asked whether the screw itself (class 8.8), its thread or the post round it holds, or how deep the hole is. `bearing` judged only the
+  first hole of a row, and wood along its grain as if across.
+- **A part held by nothing but friction** counted as held, and a column past the load that buckles it passed `safety_factor` and `deflection` (W0643 now).
+- **`survives_drop`** dropped a part flat on its face, without what is inside it. It lands on its weakest corner now.
+- **`cycle`** did not look at what a slide slides through or at `fixed` parts, and its steps stepped over a thin pin. **`sequence`** likewise.
+- **`assembly_order`** let any catch up to 1 mm snap past, in steel too, and took a thin plate out of a closed box. **`drain_time`** passed when the water never drains. **`gap`** gave a clearance for a part inside another.
+- **`makeable`**: glass and other materials that do not bend, square holes beside a bend, pockets in sheet, parts in several pieces. **`one_way`**, **`installs_over`**, **`thermal_fit`**, **`wear`** (all cases), radiation in a sealed box.
+- **Screws, nuts and bearings had no weight** in the checks of balance and torque.
+- **A named argument a check does not have** was passed over; it is said now.
+- **The peak beside a rigid clamp** grew as the mesh got finer: small elements stepped out of the two layers that were left out. What the clamp does reaches a quarter of the wall there, and that is left out now
+  (a twisted rod: 2.97, by hand 3.0; it said 1.48).
+- **Spikes at corners and clamps.** Three faults that the longer runs brought out, each growing with the mesh: a clamp's rim was counted when the highest spike was at a sharp corner elsewhere (four like arms gave
+  1.3 and 3.1 to 3.5; now 3.2 to 3.6), a corner's spike was left out only two elements far (now a quarter of the wall, but for holes' walls and inside rounds, which have peaks of their own), and what wood and
+  plywood carry each way counted both kinds of spike (a runner's plies 0.4, now 2.0).
+- **No time budget on checks any more.** A build from the command line or the agent solves until every strength, heat and joint check has its answer (it had 2 s for quick solves and 8 s and 20 s for longer ones, and
+  skipped what was left); the agent's shell, which ended a command after 90 s of processor time on all threads together, gives it an hour. How fine a mesh gets never hung on the clock, so answers do not change.
+  Searches with no natural end (a way in for a part, the order things go together) keep theirs, and so does the app while a slider is dragged.
+- **An answer from one unrefined mesh** near the limit is solved again in full, whichever side it fell on. Over 85 parts and cases of earlier rounds the quick mesh said 1.12 times too much safety in the
+  middle and 2.96 at worst, the longer run 1.03 and 2.74, and 11 of the 85 passed wrongly on it; none of those passed by more than 1.71 times, so it is below 1.8 that the full run is asked. Refining the quick mesh once more instead helped little.
+
+The new wall search and these solves were then run over the 290 designs of the earlier rounds, which found what the fixes had broken: lettering hid every wall of its part, slits cut in one laser pass counted as
+slots too narrow, a face in two pieces was measured in the air between them, `flex_force` gave up when a solve it does not need had no time, and a root fillet counted as a hole, so that rounding a corner failed a check the sharp one passed. `min_wall` takes about 20 ms more.
+
+Left as they are: no room for the press brake's tool in narrow channels and deep trays, tall thin milled ribs, hardware shut inside a part, gear teeth and gyroid cores as walls, two opposite load cases
+as one that reverses (`reversed: true` is there for it).

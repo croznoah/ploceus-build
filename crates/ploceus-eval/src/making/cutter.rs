@@ -10,15 +10,79 @@ use std::collections::BTreeMap;
 /// Skin nothing reaches that is not worth a word, mm².
 const SPECK: f64 = 1.0;
 
+/// What of a round part a lathe makes: its axis, the faces that run right round it where a tool
+/// gets at them, and whether it is held twice (it narrows toward both ends).
+struct Lathe {
+    axis: Vec3,
+    spots: Vec<bool>,
+    faces: Vec<bool>,
+    twice: bool,
+}
+
+/// A bore narrower than this takes no boring tool, mm.
+const BORING: f64 = 6.0;
+
+fn lathe(s: &Shape) -> Option<Lathe> {
+    let main = s.rounds.iter().filter(|r| !r.hollow && r.turn > 0.5 * std::f64::consts::TAU).max_by(|a, b| (a.r * a.length * a.turn).total_cmp(&(b.r * b.length * b.turn)))?;
+    let (o, a) = (main.mid, main.axis);
+    let out = |p: Vec3| { let v = p - o; v - a * v.dot(a) };
+    // Faces that look nowhere but outward, inward and along.
+    let mut faces = vec![true; s.b.faces.len()];
+    for t in &s.spots {
+        let v = out(t.p);
+        if s.tooth(t.face) || v.length() > 1e-6 && a.cross(v.normalized()).dot(s.normal(t.face, t.p)).abs() > 1e-3 {
+            faces[t.face.ix()] = false;
+        }
+    }
+    let far = |on: bool| s.spots.iter().filter(|t| faces[t.face.ix()] == on).map(|t| out(t.p).length()).fold(0.0, f64::max);
+    let share = |on: bool| s.spots.iter().filter(|t| faces[t.face.ix()] == on).map(|t| t.area).sum::<f64>();
+    // The bar it is turned from is round: nothing sticks out past what is turned.
+    if far(true) < far(false) + 1e-3 || share(true) < share(false) {
+        return None;
+    }
+    let spots = s.each(|i| {
+        let t = &s.spots[i];
+        if !faces[t.face.ix()] {
+            return false;
+        }
+        let (p, v) = (t.p + t.n * 0.02, out(t.p));
+        let r = v.length();
+        if r < 1e-6 {
+            return s.clear(p, a) || s.clear(p, -a);
+        }
+        let u = v.normalized();
+        // From outside, from an end, or on a bar down the middle of its bore.
+        s.clear(p, u)
+            || s.clear(p, a)
+            || s.clear(p, -a)
+            || r > 0.5 * BORING && s.far(p, -u).is_none_or(|d| d > r) && {
+                let c = p - out(p) + u * (0.5 * BORING);
+                s.clear(c, a) || s.clear(c, -a)
+            }
+    });
+    // Whether it narrows toward both its ends.
+    let along = s.spots.iter().map(|t| (t.p - o).dot(a)).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), z| (l.min(z), h.max(z)));
+    let wide = |z: f64| s.rounds.iter().filter(|r| !r.hollow && r.axis.cross(a).length() < 1e-6 && out(r.mid).length() < 1e-3 && ((r.mid - o).dot(a) - z).abs() < 0.5 * r.length + 1e-3).map(|r| r.r).fold(0.0, f64::max);
+    let most = far(true);
+    let step = |z: f64| { let w = wide(z); w > 0.0 && w < most - 0.05 };
+    let e = 0.01 * (along.1 - along.0);
+    Some(Lathe { axis: a, faces, spots, twice: step(along.0 + e) && step(along.1 - e) })
+}
+
 pub fn look(s: &Shape, m: &Material, r: &mut Report) {
-    let lost = reach(s, r);
-    sharp(s, r, &lost);
+    let on_lathe = lathe(s);
+    let lost = reach(s, r, on_lathe.as_ref());
+    sharp(s, r, &lost, on_lathe.as_ref());
     deep(s, r, &lost);
     holes(s, r);
     walls(s, m, r);
     let n = r.setups.len();
     let teeth = if s.kinds.iter().any(|k| matches!(k, Of::Tooth { .. })) { ", its teeth on a gear cutter" } else { "" };
-    r.takes = if n == 0 { "no side a cutter reaches it from".into() } else { format!("held {}, cut from {}", if n == 1 { "once".to_string() } else { format!("{n} ways up") }, r.setups.iter().map(|d| way(*d)).collect::<Vec<_>>().join(", ")) };
+    r.takes = if let Some(l) = &on_lathe {
+        let turned = if l.twice { 2 } else { 1 };
+        let rest = &r.setups[turned..];
+        format!("turned on a lathe{}{}", if l.twice { ", an end at a time" } else { "" }, if rest.is_empty() { String::new() } else { format!(", then cut from {}", rest.iter().map(|d| way(*d)).collect::<Vec<_>>().join(", ")) })
+    } else if n == 0 { "no side a cutter reaches it from".into() } else { format!("held {}, cut from {}", if n == 1 { "once".to_string() } else { format!("{n} ways up") }, r.setups.iter().map(|d| way(*d)).collect::<Vec<_>>().join(", ")) };
     r.takes += teeth;
 }
 
@@ -53,7 +117,7 @@ fn down_a_slot(s: &Shape, t: &Spot, d: Vec3) -> bool {
 }
 
 /// The fewest sides it is cut from, and the faces none of them reaches.
-fn reach(s: &Shape, r: &mut Report) -> Vec<FaceId> {
+fn reach(s: &Shape, r: &mut Report, on_lathe: Option<&Lathe>) -> Vec<FaceId> {
     let ways = s.directions();
     let bores: std::collections::HashMap<FaceId, Vec3> = s.bores().map(|h| (h.face, h.axis)).collect();
     let see = |d: &Vec3, of: &[usize]| -> Vec<usize> {
@@ -63,6 +127,13 @@ fn reach(s: &Shape, r: &mut Report) -> Vec<FaceId> {
     };
     // (A gear's teeth are cut on their own machine, from the outside or down the bore.)
     let mut left: Vec<usize> = (0..s.spots.len()).filter(|&i| !s.tooth(s.spots[i].face)).collect();
+    if let Some(l) = on_lathe {
+        left.retain(|&i| !l.spots[i]);
+        r.setups.push(l.axis);
+        if l.twice {
+            r.setups.push(-l.axis);
+        }
+    }
     let total: f64 = left.iter().map(|&i| s.spots[i].area).sum();
     // The six square ways first; the slanted ones only for what those miss.
     for (slant, dirs) in [(false, &ways[..6]), (true, &ways[6..])] {
@@ -146,10 +217,12 @@ pub fn names(s: &Shape, faces: impl Iterator<Item = FaceId>) -> String {
 }
 
 /// Inside corners left sharp where only the round of a cutter would do.
-fn sharp(s: &Shape, r: &mut Report, lost: &[FaceId]) {
+fn sharp(s: &Shape, r: &mut Report, lost: &[FaceId], on_lathe: Option<&Lathe>) {
     let mut bad: Vec<_> = s
         .sharp_inside()
         .into_iter()
+        // (Between two turned faces a pointed tool leaves it.)
+        .filter(|c| !on_lathe.is_some_and(|l| c.faces.iter().all(|f| l.faces[f.ix()])))
         .filter(|c| c.length > 0.2 && !c.faces.iter().any(|f| lost.contains(f)))
         .filter(|c| {
             let from = c.p + (c.n[0] + c.n[1]).normalized() * 0.05;

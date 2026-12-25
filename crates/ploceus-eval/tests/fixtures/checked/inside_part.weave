@@ -1,0 +1,8 @@
+//! FAIL gap(i, o) >= 1
+//! FAIL gap(i.body, o) >= 1
+//! FAIL gap(i.body.side(-x), o) >= 1
+part o material PETG { body = box(40,40,h:40) }
+part i material PETG { body = box(10,10,h:10) at {x:22,y:0,z:15} }
+check gap(i, o) >= 1
+check gap(i.body, o) >= 1
+check gap(i.body.side(-x), o) >= 1

@@ -1,0 +1,7 @@
+//! FAIL thermal_fit(bar, frame, 20 degC..80 degC)
+design tf12 "x"
+// al insert 100 long in steel slot with .02 gap, 20..80: 100*11.6e-6*60=.07 >.02 binds
+part frame material s235 { b = box(x: 140, y: 20, z: 40) at {x: 0, y: 0, z: 0}
+  s = cut box(x: 100.02, y: 20, z: 30) at {x: 0, y: 0, z: 10} }
+part bar material al6061 { b = box(x: 100, y: 20, z: 10) at {x: 0, y: 0, z: 10} }
+check thermal_fit(bar, frame, 20 degC..80 degC)

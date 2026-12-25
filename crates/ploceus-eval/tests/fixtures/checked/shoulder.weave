@@ -1,0 +1,10 @@
+//! FAIL assembly_order()
+//! FAIL assembles(s)
+// steel shaft with a collar 21 mm between two plates, bore 20.6: does not go in
+part p1 material s235 { body = box(60,60,h:10)
+ h = cut hole(d: 20.6) on body.top through }
+part s material s235 { a = cylinder(d:20,h:30) at {x:0,y:0,z:-10}
+ e = add cylinder(d:21,h:5) on a.top
+ f = add cylinder(d:21,h:5) at {x:0,y:0,z:-15} }
+check assembly_order()
+check assembles(s)

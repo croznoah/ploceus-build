@@ -1,0 +1,5 @@
+//! FAIL makeable(b)
+// a rectangular hole whose edge is 1 mm from the bend
+part b material dx51d made: sheet { body = stroke([0,0],[60,0],[60,40], w: 2, r: 4, h: 60)
+ c = cut box(20,6,h:20) at {x: 45, y:0, z: 20} }
+check makeable(b)

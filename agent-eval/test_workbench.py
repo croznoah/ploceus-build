@@ -144,14 +144,13 @@ ploceus render design.weave a.png --view iso --max-dim 672x476 --then b.png --vi
     def test_shell_limits_are_documented_and_named_when_hit(self):
         desc = wb.SHELL_TOOL["description"]
         self.assertIn(f"{wb.WALL_LIMIT} s wall clock", desc)
-        self.assertIn(f"{wb.CPU_LIMIT} s CPU", desc)
         self.assertIn("background jobs", desc)
         said = wb.limit_message("ploceus build design.weave & sleep 90", None, True)
         self.assertTrue(said.startswith(f"Shell killed after {wb.WALL_LIMIT} s"), said)
         self.assertIn("it was running: ploceus build design.weave & sleep 90", said)
         self.assertIn("fine: true", said)
         self.assertIn("Background jobs", said)
-        self.assertIn("CPU limit", wb.limit_message("ploceus sweep d.weave", 128 + 24, False))
+        self.assertIn("out of memory", wb.limit_message("ploceus sweep d.weave", 128 + 9, False))
         self.assertIsNone(wb.limit_message("ploceus build a.weave 2>&1 && ls", 1, False))
         self.assertNotIn("Background", wb.limit_message("ploceus build a.weave 2>&1 && ls", None, True))
         # The memory limit is named too, and a Rust allocation failure (an abort) is read as it.

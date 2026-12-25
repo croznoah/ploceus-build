@@ -194,6 +194,10 @@ impl Ev {
                     };
                     return CheckReport { text, pass: None, detail: format!("`{what}` is not a part{near}: `{n}` takes whole parts, `{n}(base, lid)`, written below them"), look: None };
                 }
+                if matches!(n.as_str(), "single_solid" | "printable" | "makeable" | "fits_bed") && !args.iter().any(|a| a.name.is_none()) {
+                    let all = self.parts.iter().filter(|p| !p.reference).map(|p| p.name.as_str()).take(4).collect::<Vec<_>>().join(", ");
+                    return CheckReport { text, pass: None, detail: format!("`{n}` needs the parts it is about: `{n}({all})`"), look: None };
+                }
                 if let Some(r) = self.builtin_check(n, args) {
                     return CheckReport { text, pass: Some(r.0), detail: r.1, look: None };
                 }
@@ -307,6 +311,8 @@ impl Ev {
                 format!("{} is {}{note}", check_text(lhs), ploceus_lang::units::show(v, dim))
             } else if n == "mass" {
                 format!("{} is {}{}", check_text(lhs), ploceus_lang::units::show(v, dim), self.measure_mass_note(args))
+            } else if n == "gap" && how.starts_with(": they overlap") {
+                format!("{} is {}{how}: move them apart, or make room", check_text(lhs), ploceus_lang::units::show(v, dim))
             } else if n == "gap" && v <= crate::seat::CONTACT {
                 // Touching: often a lid on its rim, meant to touch there.
                 let ab: Vec<String> = args.iter().filter(|a| a.name.is_none()).take(2).map(|a| check_text(&a.value)).collect();
@@ -498,8 +504,9 @@ impl Ev {
                         let side = crate::printing::side_for(p, &crate::printing::loads(), None).0;
                         let pose = crate::printer::pose_of(p, &side);
                         if !crate::printer::lies_on(p, &side, &bed) {
+                            let other = ["-z", "-y", "-x"].into_iter().filter(|s| *s != side).find(|s| crate::printer::lies_on(p, s, &bed)).map_or(String::new(), |s| format!("; it fits on its {s} side, `print: {s}` on the part"));
                             let how = if side == "-z" { String::new() } else { format!(" ({} x {} x {} mm with its {side} side down)", trim(pose[0]), trim(pose[1]), trim(pose[2])) };
-                            worst.push(format!("{} is {} x {} x {} mm{how}", p.name, trim(d.x), trim(d.y), trim(d.z)));
+                            worst.push(format!("{} is {} x {} x {} mm{how}{other}", p.name, trim(d.x), trim(d.y), trim(d.z)));
                         }
                     }
                 }

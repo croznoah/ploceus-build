@@ -4,6 +4,7 @@
 //! and the boundary points (the fibres furthest from the neutral axis are among them).
 
 use ploceus_geom::Vec3;
+use ploceus_geom::math::Math;
 use ploceus_kernel::Mesh;
 use ploceus_sim::infill::Core;
 use std::collections::HashMap;
@@ -26,6 +27,9 @@ pub(crate) struct Slice {
     pub iuv: f64,
     /// Boundary points relative to the centroid, (u, v).
     pub pts: Vec<(f64, f64)>,
+    /// How long its sides are together (mm), and whether some of them are round a hole in it.
+    pub round: f64,
+    pub hollow: bool,
     /// Separate pieces of material (loops enclosing material; holes are not counted).
     pub pieces: usize,
     /// The B-rep faces the cut crosses (indices into the body's faces).
@@ -50,6 +54,17 @@ impl Slice {
         let m = 0.5 * (self.iuu + self.ivv);
         let r = (0.25 * (self.iuu - self.ivv).powi(2) + self.iuv * self.iuv).sqrt();
         m - r
+    }
+
+    /// How stiff it is in twist (mm⁴), and how far from its middle line the shear is greatest (mm). An
+    /// open section, by Saint-Venant's A⁴/40I: thin walls that do not close twist easily.
+    pub fn twist(&self) -> (f64, f64) {
+        let polar = self.iuu + self.ivv;
+        if self.hollow {
+            (polar, self.pts.iter().map(|p| p.0.dhypot(p.1)).fold(0.0, f64::max))
+        } else {
+            ((self.area.powi(4) / (40.0 * polar.max(1e-12))).min(polar), 2.0 * self.area / self.round.max(1e-9))
+        }
     }
 
     /// Bending stress per unit moment: σ at boundary point `p` for moment (mu, mv) about the
@@ -147,7 +162,7 @@ pub(crate) fn slice(mesh: &Mesh, origin: Vec3, e: Vec3, u: Vec3, v: Vec3, s: f64
         }
     }
     let (cu, cv) = (su / a, sv / a);
-    let pieces = count_pieces(&segs, &seg_edges);
+    let (pieces, holes) = count_pieces(&segs, &seg_edges);
     let mut pts: Vec<(f64, f64)> = Vec::with_capacity(segs.len());
     for (q, _) in &segs {
         pts.push((q.0 - cu, q.1 - cv));
@@ -161,6 +176,8 @@ pub(crate) fn slice(mesh: &Mesh, origin: Vec3, e: Vec3, u: Vec3, v: Vec3, s: f64
         ivv: svv - a * cv * cv,
         iuv: suv - a * cu * cv,
         pts,
+        round: segs.iter().map(|(p, q)| (p.0 - q.0).dhypot(p.1 - q.1)).sum(),
+        hollow: holes > 0,
         pieces,
         faces,
     }
@@ -238,7 +255,7 @@ fn inside(segs: &[((f64, f64), (f64, f64))], walls: &[f64]) -> [f64; 6] {
 }
 
 /// Loops of segments that enclose material (positive area), joined end to end.
-fn count_pieces(segs: &[((f64, f64), (f64, f64))], edges: &[((u32, u32), (u32, u32))]) -> usize {
+fn count_pieces(segs: &[((f64, f64), (f64, f64))], edges: &[((u32, u32), (u32, u32))]) -> (usize, usize) {
     let mut ids: HashMap<(u32, u32), usize> = HashMap::new();
     let mut parent: Vec<usize> = Vec::new();
     fn find(p: &mut Vec<usize>, mut x: usize) -> usize {
@@ -270,7 +287,8 @@ fn count_pieces(segs: &[((f64, f64), (f64, f64))], edges: &[((u32, u32), (u32, u
         *area.entry(r).or_default() += (a.0 * b.1 - b.0 * a.1) / 2.0;
     }
     let total: f64 = area.values().map(|x| x.abs()).sum();
-    area.values().filter(|x| **x > 1e-6 * total.max(1e-12)).count()
+    let least = 1e-6 * total.max(1e-12);
+    (area.values().filter(|x| **x > least).count(), area.values().filter(|x| **x < -least).count())
 }
 
 #[cfg(test)]

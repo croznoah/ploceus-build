@@ -1,0 +1,11 @@
+//! FAIL heat_stress(p) <= 60 MPa
+//! pass heat_deflection(p) <= 1 mm
+design hs1 "x"
+// heat in loadcases, no case: must take worst; fixed both ends
+part p material al6061 { b = box(x: 100, y: 10, z: 10) at {x: 50, y: 0, z: 0} }
+fixed p.b.side(-x), p.b.side(+x)
+ambient 23 degC
+loadcase cold { heat 30 degC on p.b.top }
+loadcase hot { heat 80 degC on p.b.top }
+check heat_stress(p) <= 60 MPa
+check heat_deflection(p) <= 1 mm

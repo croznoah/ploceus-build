@@ -1,0 +1,10 @@
+//! skip bearing(strap.h, load: -300 N, toward: +x) >= 2
+//! skip bearing(strap.h, load: 0 N, toward: +x) >= 2
+//! skip survives_drop(strap, from: -1 m)
+design bn1 "x"
+// negative bearing/pull/drop values; zero cycles
+part strap material PLA { b = box(x: 100, y: 20, z: 5) at {x: 50, y: 0, z: 0}
+ h = cut hole(d: 6) on b.top at {x: 95.5, y: 0} through }
+check bearing(strap.h, load: -300 N, toward: +x) >= 2
+check bearing(strap.h, load: 0 N, toward: +x) >= 2
+check survives_drop(strap, from: -1 m)

@@ -1,0 +1,4 @@
+//! FAIL makeable(b)
+part b material dx51d made: sheet { body = box(300,200,h:3)
+ c = cut hole(d: 30, depth: 2) on body.top }
+check makeable(b)

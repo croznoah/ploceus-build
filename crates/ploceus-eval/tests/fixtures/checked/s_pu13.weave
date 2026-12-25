@@ -1,0 +1,14 @@
+//! FAIL pullout(lid.h) >= 1000 N
+//! FAIL safety_factor(box1) >= 1
+design pu13 "x"
+// post 6 mm OD, M3: net pi/4(36-6.25)=23.4 mm2 -> own tension solve
+part box1 material PETG { b = box(x: 30, y: 30, z: 4) at {x: 0, y: 0, z: 0}
+ p = add cylinder(d: 5, h: 16) on b.top at {x: 0, y: 0}
+ h = cut hole(M3 tap, depth: 12) on p.top at {x: 0, y: 0} }
+part lid material PETG { p = box(x: 30, y: 30, z: 4) at {x: 0, y: 0, z: 20}
+ h = cut hole(M3 clearance) on p.top at {x: 0, y: 0} through }
+hardware M3x12 pan x1 at lid.h
+fixed box1.b.bottom
+load 1000 N on box1.p.top toward +z
+check pullout(lid.h) >= 1000 N
+check safety_factor(box1) >= 1

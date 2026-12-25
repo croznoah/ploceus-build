@@ -1,0 +1,3 @@
+//! pass makeable(b)
+part b material a356 made: cast { body = box(12,12,h:12) draft 3 }
+check makeable(b)

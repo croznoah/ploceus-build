@@ -1,0 +1,7 @@
+//! pass min_wall(b) >= 0.08
+//! FAIL min_wall(b) >= 0.13
+part b material PETG { body = box(60,60,h:60)
+ c = cut cylinder(d:12,h:60) at {x:0,y:-30,z:30} along +y
+ d = cut cylinder(d:12,h:60) at {x:-30,y:0,z:42.1} along +x }
+check min_wall(b) >= 0.08
+check min_wall(b) >= 0.13

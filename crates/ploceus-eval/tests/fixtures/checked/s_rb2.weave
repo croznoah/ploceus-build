@@ -1,0 +1,10 @@
+//! FAIL deflection(s) <= 1 mm
+//! pass stress(s) <= 1000 MPa
+design rb2 "x"
+// same but span set with feet (blocks under) so contact clear
+part s material al6061 { b = box(x: 200, y: 20, z: 5) at {x: 0, y: 0, z: 0} 
+ f = add box(x: 4, y: 20, z: 5) at [{x: -98, y: 0, z: -5}, {x: 98, y: 0, z: -5}] }
+rests s.f.bottom
+load 100 N on s.b.top within x -5..5
+check deflection(s) <= 1 mm
+check stress(s) <= 1000 MPa

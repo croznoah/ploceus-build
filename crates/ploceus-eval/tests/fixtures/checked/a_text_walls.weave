@@ -1,0 +1,8 @@
+//! pass min_wall(tag) >= 2.9
+//! pass min_wall(tag) <= 3.1
+part tag material PLA {
+  body = box(60, 20, h: 4)
+  words = cut text("AB", size: 10, depth: 1) on body.top at {x: 0, y: 0}
+}
+check min_wall(tag) >= 2.9
+check min_wall(tag) <= 3.1

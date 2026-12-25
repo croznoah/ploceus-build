@@ -277,6 +277,17 @@ fn warned(code: &str) -> Option<Group> {
     })
 }
 
+/// Where a design none of whose parts are printed shows what else is asked under printing (how thin a
+/// wall is, whether it is one piece): with how it is made.
+fn home(b: &Build, g: Group) -> Group {
+    if g == Group::Printability && b.prints.is_empty() && !b.makings.is_empty() { Group::Making } else { g }
+}
+
+/// Whether a warning is one the making of a part gives: its page shows those by the part.
+pub fn of_making(code: &str) -> bool {
+    warned(code) == Some(Group::Making)
+}
+
 pub struct Answer {
     pub group: Group,
     pub status: Status,
@@ -310,7 +321,7 @@ pub fn summary(b: &Build, reads: &[Read]) -> Summary {
         // (What has no moving parts has no motion to test.)
         .filter(|a| a.group != Group::Motion || !b.joints.is_empty() || !a.checks.is_empty() || !a.warnings.is_empty())
         // (Nothing here is printed, or nothing says it is.)
-        .filter(|a| a.group != Group::Printability || (!b.prints.is_empty() || b.makings.is_empty() || !a.checks.is_empty()) && (b.parts.is_empty() || b.parts.iter().any(|p| !p.ours || p.of.is_some())))
+        .filter(|a| a.group != Group::Printability || (!b.prints.is_empty() || b.makings.is_empty()) && (b.parts.is_empty() || b.parts.iter().any(|p| !p.ours || p.of.is_some())))
         .collect();
     // What fails comes first; the rest keep their places.
     groups.sort_by_key(|a| a.status != Status::Fail);
@@ -370,8 +381,8 @@ fn again(b: &Build, reads: &[Read], i: usize) -> bool {
 }
 
 fn answer(group: Group, b: &Build, reads: &[Read]) -> Answer {
-    let checks: Vec<usize> = (0..b.checks.len()).filter(|&i| group_of(&b.checks[i].text) == group && !again(b, reads, i)).collect();
-    let warnings: Vec<usize> = (0..b.diags.len()).filter(|&i| !b.diags[i].error && warned(&b.diags[i].code) == Some(group)).collect();
+    let checks: Vec<usize> = (0..b.checks.len()).filter(|&i| home(b, group_of(&b.checks[i].text)) == group && !again(b, reads, i)).collect();
+    let warnings: Vec<usize> = (0..b.diags.len()).filter(|&i| !b.diags[i].error && warned(&b.diags[i].code).map(|g| home(b, g)) == Some(group)).collect();
     let mut status = if checks.iter().any(|&i| b.checks[i].pass == Some(false)) {
         Status::Fail
     } else if checks.iter().any(|&i| unanswered(&b.checks[i])) {
@@ -400,7 +411,11 @@ fn answer(group: Group, b: &Build, reads: &[Read]) -> Answer {
             (_, line) if !warnings.is_empty() && failed.is_none() && b.prints.iter().all(|p| p.analysis.support <= 0.5) => (warning(&b.diags[warnings[0]]), line),
             said => said,
         },
-        Group::Making => making(b, &mut status),
+        // (What a shop would not stop at, but is wrong with it all the same.)
+        Group::Making => match warnings.iter().find(|&&i| !of_making(&b.diags[i].code)) {
+            Some(&i) if unmade(b).is_empty() => (warning(&b.diags[i]), making(b, &mut status).1),
+            _ => making(b, &mut status),
+        },
         Group::Size => {
             if status == Status::NotTested && checks.is_empty() && !size(b).is_empty() {
                 status = Status::Measured;
@@ -1869,6 +1884,17 @@ mod tests {
         assert_eq!(print_line(&b), "PETG, 100% infill, as modeled");
         let every: usize = s.groups.iter().map(|a| a.checks.len()).sum();
         assert_eq!(every, b.checks.len(), "every check is on some page");
+    }
+
+    #[test]
+    fn a_design_with_nothing_printed_has_no_printability() {
+        let b = built("part plate material al6061 made: machined {\n  body = box(60, 40, h: 5)\n}\ncheck min_wall(plate) >= 2\ncheck single_solid(plate)\n");
+        let s = summed(&b);
+        assert!(s.get(Group::Printability).is_none());
+        assert_eq!(s.get(Group::Making).unwrap().checks.len(), 2, "what was asked is still shown");
+        // One printed part is enough for it.
+        let b = built("part plate material al6061 made: machined {\n  body = box(60, 40, h: 5)\n}\npart foot material PETG {\n  pad = box(20, 20, h: 5) at {x: 80, y: 0, z: 0}\n}\ncheck min_wall(foot) >= 2\n");
+        assert_eq!(summed(&b).get(Group::Printability).unwrap().checks.len(), 1);
     }
 
     #[test]

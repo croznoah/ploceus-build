@@ -1,0 +1,4 @@
+//! FAIL makeable(b)
+// strip of 10 narrowing to 0.5
+part b material s235 made: cut { body = polygon([0,0],[80,0],[80,0.5],[0,10], h:5) }
+check makeable(b)

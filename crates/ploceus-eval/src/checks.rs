@@ -15,15 +15,11 @@ use crate::value::Value;
 use crate::material::Weight;
 use crate::{Ev, PartModel};
 use ploceus_geom::{Frame, Vec3, v3};
-use ploceus_kernel::{Body, FaceId, Mesh, MeshParams};
+use ploceus_kernel::{Body, Mesh, MeshParams};
 use ploceus_lang::ast::{Arg, BinOp, Expr, ExprKind, File, Item};
 use ploceus_lang::diag::{Diag, Span};
 use ploceus_lang::units::{Dim, trim};
 
-/// A thin patch smaller than this (mm²) is a detail, not a wall.
-const MIN_AREA: f64 = 0.5;
-/// Opposite faces count as a wall when their normals are within about 25 degrees of facing.
-const FACING: f64 = -0.9;
 
 /// A thread feature, where it is: its axis runs from `origin` along `dir` for `len`.
 #[derive(Clone, Debug)]
@@ -860,6 +856,30 @@ impl Bvh {
         }
         false
     }
+    /// Whether any triangle of the leaves whose boxes touch this one is as asked.
+    pub(crate) fn any_near(&self, lo: Vec3, hi: Vec3, is: impl Fn(usize) -> bool) -> bool {
+        let (lo, hi) = (lo_f32(lo), hi_f32(hi));
+        let mut stack = [0u32; 128];
+        let mut top = 1;
+        while top > 0 {
+            top -= 1;
+            let k = stack[top];
+            let nd = &self.nodes[k as usize];
+            if (0..3).any(|i| nd.lo[i] > hi[i] || lo[i] > nd.hi[i]) {
+                continue;
+            }
+            if nd.n > 0 {
+                if self.tris[nd.a as usize..(nd.a + nd.n) as usize].iter().any(|t| is(t.idx as usize)) {
+                    return true;
+                }
+                continue;
+            }
+            stack[top] = k + 1;
+            stack[top + 1] = nd.a;
+            top += 2;
+        }
+        false
+    }
     /// Every triangle of the leaves that `open` lets it into, box by box.
     pub(crate) fn each_leaf(&self, open: impl Fn(Vec3, Vec3) -> bool, mut each: impl FnMut(usize)) {
         let mut stack = vec![0u32];
@@ -922,180 +942,12 @@ fn ray_packed(o: Vec3, d: Vec3, tri: &PackedTri) -> Option<f64> {
 // ---------------------------------------------------------------------------------------
 // Wall thickness
 
-/// Thin walls of one body: per pair of faces, the thinnest spot, where, and how much area.
-#[derive(Clone, Debug)]
-pub(crate) struct Wall {
-    pub thick: f64,
-    pub at: Vec3,
-    pub faces: (FaceId, FaceId),
-    pub area: f64,
-}
-
-/// Walls between opposite faces of `b` (thickness measured straight in from each face),
-/// grouped by face pair: the thinnest spot of each pair and the area thinner than `under`.
-/// Faces of `skip` features (threads) are left out.
-pub(crate) fn walls(b: &Body, skip: &[String], under: f64) -> Vec<Wall> {
-    crate::cache::memo(|| Fp::new("walls").key(body_key(b)).debug(&skip).num(under).end(), || walls_from(b, skip, under, &|_| true))
-}
-
-/// [`walls`], measured only from the faces `from` takes (the rest are still what they meet).
-pub(crate) fn walls_from(b: &Body, skip: &[String], under: f64, from: &dyn Fn(FaceId) -> bool) -> Vec<Wall> {
-    const CHORD: f64 = 0.02;
-    let skipped = |f: FaceId| skip.iter().any(|s| *s == b.faces[f.ix()].tag.feature);
-    let nf = b.faces.len();
-    let mut is_from = vec![false; nf];
-    let mut n_from = 0usize;
-    for i in 0..nf {
-        let f = FaceId(i as u32);
-        if !skipped(f) && from(f) {
-            is_from[i] = true;
-            n_from += 1;
-        }
-    }
-    if n_from == 0 {
-        return Vec::new();
-    }
-    let params = MeshParams { chord_tol: CHORD, max_angle: 0.25 };
-    let mesh = if n_from == nf {
-        ploceus_kernel::tessellate(b, &params)
-    } else {
-        // Only faces within `under + pad` of some `from` face can be hit by a ray of length
-        // `< under` from a `from` face; skip tessellating the rest of the body.
-        let fboxes = b.all_face_bounds();
-        let pad = v3(under + 0.05, under + 0.05, under + 0.05);
-        let mut from_boxes: Vec<(Vec3, Vec3)> = Vec::with_capacity(n_from);
-        let mut any_unknown = false;
-        for i in 0..nf {
-            if is_from[i] {
-                match fboxes[i] {
-                    Some((lo, hi)) => from_boxes.push((lo - pad, hi + pad)),
-                    None => {
-                        any_unknown = true;
-                        break;
-                    }
-                }
-            }
-        }
-        if any_unknown {
-            ploceus_kernel::tessellate(b, &params)
-        } else {
-            let mut keep = vec![false; nf];
-            for i in 0..nf {
-                if is_from[i] {
-                    keep[i] = true;
-                } else if let Some((lo, hi)) = fboxes[i] {
-                    keep[i] = from_boxes.iter().any(|&(flo, fhi)| {
-                        lo.x <= fhi.x && hi.x >= flo.x && lo.y <= fhi.y && hi.y >= flo.y && lo.z <= fhi.z && hi.z >= flo.z
-                    });
-                } else {
-                    keep[i] = true;
-                }
-            }
-            ploceus_kernel::tessellate_faces(b, &params, &keep)
-        }
-    };
-    let bvh = Bvh::new(mesh);
-    let m = &bvh.m;
-    let mut groups: Vec<Wall> = Vec::new();
-    // Each triangle's wall on its own (on all cores), then grouped in the triangles' order.
-    let todo: Vec<usize> = (0..m.triangles.len()).filter(|&i| is_from[m.tri_face[i].ix()]).collect();
-    let across = |i: usize| -> Option<Wall> {
-        let (f, t) = (m.tri_face[i], &m.triangles[i]);
-        let [p, q, r] = t.map(|k| m.positions[k as usize]);
-        let n = (q - p).cross(r - p);
-        let area2 = n.length();
-        if area2 < 1e-12 {
-            return None;
-        }
-        let n = n / area2;
-        let g = (p + q + r) / 3.0;
-        // Only a crossing nearer than `under` can make a thin wall.
-        let Some((s0, j0)) = bvh.first_hit_segment(g, g - n * under, -n, under, 1e-4, |_| true) else { return None };
-        // Measured along the faces' own normals: a long thin facet (along the crease where
-        // two rounds meet) can lean far off its face while staying within the chord
-        // tolerance, and a ray straight in from it runs sideways into the face beside.
-        let normal_at = |f: FaceId, x: Vec3| {
-            let sf = b.surface_of(f);
-            let uv = match sf {
-                ploceus_geom::Surface::Spline(sp) => sp.project_nearly(x),
-                _ => sf.project(x),
-            };
-            sf.normal(uv.x, uv.y) * if b.faces[f.ix()].sense { 1.0 } else { -1.0 }
-        };
-        // (Only a facet thin across can lean that far: its corners lie on the face, so it
-        // leans at most about twice the tolerance over its height. Projecting onto a spline
-        // face is slow, so others keep their own normal.)
-        let own = |f: FaceId, [p, q, r]: [Vec3; 3], x: Vec3| {
-            let n = (q - p).cross(r - p);
-            let longest = (q - p).length().max((r - q).length()).max((p - r).length());
-            let thin = n.length() / longest < 25.0 * CHORD;
-            if thin || !matches!(b.surface_of(f), ploceus_geom::Surface::Spline(_)) { normal_at(f, x) } else { n.normalized() }
-        };
-        let ne = own(f, [p, q, r], g);
-        let (s, j) = if ne.dot(n) > 0.999 {
-            (s0, j0)
-        } else {
-            let Some(hit) = bvh.first_hit_segment(g, g - ne * under, -ne, under, 1e-4, |_| true) else { return None };
-            hit
-        };
-        let fj = m.tri_face[j];
-        if skipped(fj) || s >= under {
-            return None;
-        }
-        let nj = own(fj, m.triangles[j].map(|k| m.positions[k as usize]), g - ne * s);
-        if nj.dot(ne) > FACING {
-            return None;
-        }
-        let n = ne;
-        let key = if f.0 <= fj.0 { (f, fj) } else { (fj, f) };
-        Some(Wall { thick: s, at: g - n * (s / 2.0), faces: key, area: area2 / 2.0 })
-    };
-    let chunks: Vec<&[usize]> = todo.chunks(256).collect();
-    let found = ploceus_kernel::par::map(&chunks, |c| c.iter().filter_map(|&i| across(i)).collect::<Vec<Wall>>());
-    for one in found.into_iter().flatten() {
-        match groups.iter_mut().find(|w| w.faces == one.faces) {
-            Some(w) => {
-                w.area += one.area;
-                if one.thick < w.thick {
-                    w.thick = one.thick;
-                    w.at = one.at;
-                }
-            }
-            None => groups.push(one),
-        }
-    }
-    groups.retain(|w| w.area >= MIN_AREA);
-    // The mesh cuts corners on curved faces: measure the thinnest spot on the exact surfaces.
-    for w in &mut groups {
-        let (sa, sb) = (b.surface_of(w.faces.0), b.surface_of(w.faces.1));
-        let near = |s: &ploceus_geom::Surface, p: Vec3| {
-            let uv = s.project(p);
-            s.eval(uv.x, uv.y)
-        };
-        let mut p = w.at;
-        let mut d = f64::INFINITY;
-        for _ in 0..4 {
-            let (qa, qb) = (near(sa, p), near(sb, p));
-            d = qa.distance(qb);
-            p = (qa + qb) / 2.0;
-        }
-        // Taken when it stayed at the same spot (the surfaces run on past their faces' edges,
-        // and a pair found out there is not this wall). The mesh's facets lean a little off
-        // the true normals on curved faces, so its figure can be off by a tenth or more.
-        if d.is_finite() && p.distance(w.at) < w.thick.max(0.5) && (d - w.thick).abs() < 0.25 * w.thick.max(0.5) {
-            w.thick = d;
-            w.at = p;
-        }
-    }
-    groups.sort_by(|a, b| a.thick.total_cmp(&b.thick));
-    groups
-}
+pub(crate) use crate::walls::{Wall, walls, walls_from};
 
 /// What [`non_text_walls`] leaves out: the features thin on purpose, and the texts.
 fn not_walls(pm: &PartModel) -> (Vec<String>, Vec<&str>) {
     // A living hinge's strip and a flexure's blade are thin on purpose (their own notes size them).
-    let mut skip = thread_features(pm);
-    skip.extend(crate::mech::thin_on_purpose(pm));
+    let skip = crate::mech::thin_on_purpose(pm);
     // Strokes of lettering and the gaps between them are W0600, said once per text.
     let text = pm.features.iter().filter(|f| f.summary.starts_with("text \"")).map(|f| f.name.as_str()).collect();
     (skip, text)
@@ -1103,13 +955,43 @@ fn not_walls(pm: &PartModel) -> (Vec<String>, Vec<&str>) {
 
 fn non_text_walls(pm: &PartModel, b: &Body, under: f64) -> Vec<Wall> {
     let (skip, text) = not_walls(pm);
-    let mut ws = walls(b, &skip, under);
+    let deepest = pm.threads.iter().filter(|t| !t.real && t.internal).map(|t| 0.62 * t.pitch).fold(0.0, f64::max);
+    // (Left out of the search itself: with no limit it gives the thinnest wall only.)
+    let mut own = thread_features(pm);
+    own.extend(text.iter().map(|t| t.to_string()));
+    let mut ws = walls(b, &skip, &own, under + deepest);
+    // (A thread drawn without its helix is a plain bore: the tap still cuts its full depth.)
+    let taps: Vec<(&str, f64)> = pm.threads.iter().filter(|t| !t.real && t.internal).map(|t| (t.feature.as_str(), 0.5 * t.d)).collect();
+    if !taps.is_empty() {
+        for w in &mut ws {
+            for f in [w.faces.0, w.faces.1] {
+                let face = &b.faces[f.ix()];
+                if let ploceus_geom::Surface::Cylinder { radius, .. } = b.surface_of(f)
+                    && let Some((_, r)) = taps.iter().find(|t| t.0 == face.tag.feature && t.1 > *radius)
+                    && *radius > 0.7 * r
+                {
+                    w.thick = (w.thick - (r - radius)).max(0.0);
+                }
+            }
+        }
+        ws.sort_by(|a, b| a.thick.total_cmp(&b.thick));
+    }
     // (A wall written as just the limit is not under it.)
     ws.retain(|w| w.thick < under - 1e-3);
-    if !text.is_empty() {
-        ws.retain(|w| !(text.contains(&b.faces[w.faces.0.ix()].tag.feature.as_str()) && text.contains(&b.faces[w.faces.1.ix()].tag.feature.as_str())));
-    }
     ws
+}
+
+/// What of a part is thinner than one line of the nozzle, or, lying flat, than one layer.
+pub(crate) fn too_thin_to_print(pm: &PartModel, p: &crate::printer::Printer, up: Vec3) -> Option<String> {
+    let b = pm.body.as_ref()?;
+    non_text_walls(pm, b, p.nozzle).into_iter().filter(|w| w.area >= 3.0).find_map(|w| {
+        let uv = b.surface_of(w.faces.0).project(w.at);
+        let flat = b.face_normal(w.faces.0, uv.x, uv.y).dot(up).abs() > 0.7;
+        let (least, what) = if flat { (p.layer, "layer") } else { (p.nozzle, "line of the nozzle") };
+        (w.thick < least - 5e-3).then(|| {
+            format!("`{}` is only {} mm thick near {} (between `{}` and `{}`), less than one {what} ({} mm): it does not print", pm.name, trim((w.thick * 100.0).round() / 100.0), pt(w.at), b.faces[w.faces.0.ix()].tag, b.faces[w.faces.1.ix()].tag, trim(least))
+        })
+    })
 }
 
 fn thread_features(pm: &PartModel) -> Vec<String> {
@@ -1142,11 +1024,12 @@ pub(crate) fn thin_walls(ev: &mut Ev, file: &File) {
     let min_wall = printer.min_wall();
     let key = |&(pm, _, _, i): &(&PartModel, &Body, Span, usize)| {
         let (skip, text) = not_walls(pm);
-        Fp::new("thin walls").key(ev.parts.body(i)).debug(&skip).debug(&text).num(min_wall).end()
+        Fp::new("thin walls").key(ev.parts.body(i)).debug(&skip).debug(&thread_features(pm)).debug(&text).num(min_wall).end()
     };
     let found = crate::cache::memo_all(&todo, key, |(pm, b, ..)| non_text_walls(pm, b, min_wall));
     for (&(pm, b, span, _), ws) in todo.iter().zip(found) {
-        for w in ws.iter().take(3) {
+        // (A spot smaller than this prints as part of what is round it; `min_wall` still tells.)
+        for w in ws.iter().filter(|w| w.area >= 3.0).take(3) {
             let (fa, fb) = (&b.faces[w.faces.0.ix()].tag, &b.faces[w.faces.1.ix()].tag);
             let between = if fa == fb { format!("across `{fa}`") } else { format!("between `{fa}` and `{fb}`") };
             out.push(
@@ -1343,7 +1226,10 @@ fn check_named(name: &str) -> Option<&'static [&'static str]> {
         "assembly_order" => &["first", "budget"],
         "fits_bed" => &["bed"],
         "looks" => &["seen"],
-        "single_solid" | "printable" | "makeable" | "plugs_in" | "meshes" | "visible" | "thermal_fit" | "drain_time" | "water_left" => &[],
+        "single_solid" | "printable" | "makeable" | "plugs_in" | "meshes" | "visible" | "thermal_fit" | "drain_time" | "water_left" | "pullout" | "strip_torque" => &[],
+        "snap_strain" => &["once"],
+        "hinge_strain" => &["angle", "cycles"],
+        "bearing" => &["load", "toward"],
         "seated" => &["on", "in", "to"],
         "latched" => &["on", "onto", "in", "to"],
         "temperature" => &["after", "case"],
@@ -1787,7 +1673,7 @@ impl Ev {
                 let mut bodies = Vec::new();
                 for p in &group {
                     let b = p.body.as_ref().ok_or_else(|| format!("`{}` did not build", p.name))?;
-                    let w = crate::material::weight_of(p).ok_or_else(|| crate::material::untold(p))?;
+                    let w = self.weight_with(p).ok_or_else(|| crate::material::untold(p))?;
                     bodies.push((b, w));
                 }
                 tip_angle(&bodies).map(|a| (a, Dim::ANGLE))
@@ -1802,6 +1688,22 @@ impl Ev {
 }
 
 impl Ev {
+    /// What a part weighs with the bought things in it, and where.
+    pub(crate) fn weight_with(&self, p: &PartModel) -> Option<Weight> {
+        let w = crate::material::weight_of(p)?;
+        Some(self.bought.iter().filter(|b| b.0 == p.name).fold(w, |w, (_, b)| {
+            let grams = w.grams + b.grams;
+            Weight { grams, at: (w.at * w.grams + b.at * b.grams) / grams.max(1e-12), ..w }
+        }))
+    }
+
+    /// How much of the weight of `parts` is bought things, said after it.
+    pub(crate) fn bought_text<'a>(&self, parts: impl Iterator<Item = &'a str>) -> String {
+        let of: Vec<&str> = parts.collect();
+        let g: f64 = self.bought.iter().filter(|b| of.contains(&b.0.as_str())).map(|b| b.1.grams).sum();
+        if g < 0.05 { String::new() } else { format!(" with {} g of bought parts", trim(if g < 10.0 { (g * 10.0).round() / 10.0 } else { g.round() })) }
+    }
+
     /// Said beside `tip_angle(seat)` when the part stands on others it was not asked with: the
     /// figure is of the part by itself, on its own lowest points.
     pub(crate) fn stands_on(&self, args: &[Arg]) -> String {
@@ -1813,8 +1715,9 @@ impl Ev {
             };
             group.extend(items.into_iter().filter_map(|e| Some(self.measure_target(e).ok()?.0.name.clone())));
         }
-        let bodies: Vec<(&Body, Weight)> = self.parts.iter().filter(|p| group.contains(&p.name)).filter_map(|p| Some((p.body.as_ref()?, crate::material::weight_of(p)?))).collect();
+        let bodies: Vec<(&Body, Weight)> = self.parts.iter().filter(|p| group.contains(&p.name)).filter_map(|p| Some((p.body.as_ref()?, self.weight_with(p)?))).collect();
         let rocks = match tip(&bodies) {
+            Ok(t) if t.angle == 0.0 => " (it lies on a round face, with its weight on the middle of it: it rolls)".to_string(),
             Ok(t) if t.rocks > 0.0 => format!(" (rocked {} deg onto its feet first: as modelled one of them is lower than the rest)", trim((t.rocks.to_degrees() * 100.0).round() / 100.0)),
             _ => String::new(),
         };
@@ -1829,7 +1732,8 @@ impl Ev {
             .map(|p| p.name.as_str())
             .collect();
         under.truncate(4);
-        rocks + &match (under.first(), group.first()) {
+        let bought = self.bought_text(group.iter().map(String::as_str));
+        rocks + &bought + &match (under.first(), group.first()) {
             (Some(u), Some(g)) => format!(" (of `{g}` by itself, on its own lowest points; {} reach{} lower: for the whole thing, `tip_angle({u}, with: [{}])`)", under.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", "), if under.len() == 1 { "es" } else { "" }, under[1..].iter().copied().chain(group.iter().map(String::as_str)).collect::<Vec<_>>().join(", ")),
             _ => String::new(),
         }
@@ -1863,6 +1767,8 @@ fn clipped(t: &[Vec3; 3], (lo, hi): (Vec3, Vec3)) -> Vec<Vec3> {
 pub(crate) fn gap_of(pm: &PartModel, feat: Option<&str>, pb: &PartModel, feat_b: Option<&str>) -> Result<(f64, Vec3, String), String> {
     let (a, b) = (pm.body.as_ref().ok_or_else(|| format!("`{}` did not build", pm.name))?, pb.body.as_ref().ok_or_else(|| format!("`{}` did not build", pb.name))?);
     let params = MeshParams { chord_tol: 0.02, max_angle: 0.25 };
+    // (Bounds first: most pairs are clear of each other.)
+    let near = matches!((a.bounds(), b.bounds()), (Some(p), Some(q)) if (0..3).all(|i| p.0.to_array()[i] < q.1.to_array()[i] && q.0.to_array()[i] < p.1.to_array()[i]));
     let (ma_full, mb_full) = (ploceus_kernel::tessellate(a, &params), ploceus_kernel::tessellate(b, &params));
     // Whether a face the feature is part of is another's too: then only the feature's own stretch
     // of it counts, and the exact faces, which have no such line on them, are not asked.
@@ -1932,6 +1838,17 @@ pub(crate) fn gap_of(pm: &PartModel, feat: Option<&str>, pb: &PartModel, feat_b:
         (Some(x), Some(y)) => (x.1.max(y.1) - x.0.min(y.0)).length(),
         _ => return Err("an empty part".into()),
     };
+    // One inside the other, or partly in it: no gap, however far apart their skins are.
+    if near {
+        let buried = |m: &Mesh, of: &Body| {
+            let bvh = cached_bvh(of, crate::reads::body_key(of), &params);
+            let tree = crate::TriTree::new(&bvh.m);
+            m.positions.iter().step_by((m.positions.len() / 4000).max(1)).find(|p| bvh.may_hold(**p) && bvh.holds(**p) && tree.nearest_tri(**p, 0.02).is_none()).copied()
+        };
+        if let Some(p) = buried(&ma, b).or_else(|| buried(&mb, a)) {
+            return Ok((0.0, p, format!(": they overlap, near {}", pt(p))));
+        }
+    }
     let mut touch = Vec::new();
     let (d1, m1) = crate::nearest(&ma, &mb, reach, &mut touch);
     let (d2, m2) = crate::nearest(&mb, &ma, reach, &mut touch);
@@ -1975,7 +1892,45 @@ pub(crate) fn tip(bodies: &[(&Body, Weight)]) -> Result<Tip, String> {
     let params = MeshParams { chord_tol: 0.05, max_angle: 0.3 };
     let meshes: Vec<Mesh> = bodies.iter().map(|(b, _)| ploceus_kernel::tessellate(b, &params)).collect();
     let group: Vec<(&Mesh, Weight)> = bodies.iter().zip(&meshes).map(|((_, w), mesh)| (mesh, *w)).collect();
-    tip_meshes(&group)
+    let t = tip_meshes(&group)?;
+    Ok(if t.rocks == 0.0 && t.angle > 0.0 && rolls(bodies, &meshes) { Tip { angle: 0.0, ..t } } else { t })
+}
+
+/// Whether the bodies lie on nothing but round faces about one level axis, with their weight on
+/// that axis: they roll, however wide the patch that a chord of the mesh rests on.
+pub(crate) fn rolls(bodies: &[(&Body, Weight)], meshes: &[Mesh]) -> bool {
+    let floor = meshes.iter().flat_map(|m| m.positions.iter().map(|p| p.z)).fold(f64::INFINITY, f64::min);
+    let mut about: Option<(Vec3, Vec3, f64)> = None;
+    for ((b, _), m) in bodies.iter().zip(meshes) {
+        for (t, f) in m.triangles.iter().zip(&m.tri_face) {
+            if !t.iter().any(|&k| m.positions[k as usize].z < floor + 1e-3) {
+                continue;
+            }
+            // (The flat end of a rod comes down to the same line.)
+            let uv = |p: Vec3| b.surface_of(*f).project(p);
+            let low = t.iter().map(|&k| m.positions[k as usize]).find(|p| p.z < floor + 1e-3).expect("one is");
+            let n = { let q = uv(low); b.face_normal(*f, q.x, q.y) };
+            let (o, a, r) = match b.surface_of(*f) {
+                ploceus_geom::Surface::Cylinder { frame, radius, .. } => (frame.origin, frame.z, *radius),
+                ploceus_geom::Surface::Plane { .. } if n.z.abs() < 1e-6 => continue,
+                _ => return false,
+            };
+            if a.z.abs() > 1e-6 {
+                return false;
+            }
+            match about {
+                None => about = Some((o, a, r)),
+                Some((p, d, _)) if d.cross(a).length() < 1e-6 && (o - p).cross(d).length() < 1e-3 => {}
+                _ => return false,
+            }
+        }
+    }
+    let Some((o, a, r)) = about else { return false };
+    let mass: f64 = bodies.iter().map(|b| b.1.grams).sum();
+    let com = bodies.iter().fold(Vec3::ZERO, |s, b| s + b.1.at * b.1.grams) / mass;
+    let off = (com - o) - a * (com - o).dot(a);
+    // (Hanging under the axis, it rolls back.)
+    off.length() < 0.01 * r
 }
 
 /// How far a thing rocks onto its feet without being said to fall over: 2 degrees.

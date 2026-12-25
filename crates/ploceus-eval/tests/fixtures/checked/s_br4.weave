@@ -1,0 +1,6 @@
+//! FAIL bearing(strap.h, load: 300 N, toward: +x) >= 2
+design br4 "x"
+// 2nd hole 4.5 to the edge: tears there at 260N(PLA, br2); each 150 -> <=1.73
+part strap material PLA { b = box(x: 100, y: 20, z: 5) at {x: 50, y: 0, z: 0}
+ h = cut hole(d: 6) on b.top at [{x: 60, y: 0}, {x: 95.5, y: 0}] through }
+check bearing(strap.h, load: 300 N, toward: +x) >= 2

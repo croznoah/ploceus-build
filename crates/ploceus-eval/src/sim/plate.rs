@@ -535,6 +535,13 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
     if !bend && !memb {
         return Err("nothing loads it in this case".into());
     }
+    // Limbs about as wide as thick are bars, not plates: bent across they twist far more easily than
+    // a plate does. (In its own plane nothing twists.)
+    let round: f64 = segs.iter().map(|(a, b): &((f64, f64), (f64, f64))| (a.0 - b.0).dhypot(a.1 - b.1)).sum();
+    let wide = 2.0 * area / round.max(1e-9);
+    if bend && wide < 2.5 * t {
+        return Err(format!("its limbs are about {} mm wide and {} mm thick: bars rather than a plate", g(wide), g(t)));
+    }
     let q2 = |p: Vec3| ((p - origin).dot(u), (p - origin).dot(v));
     // Outline mesh: the boundary as constraints, refined to elements about half the thickness.
     let mut h = 0.5 * t;
@@ -1146,6 +1153,8 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
         tier,
         first_mesh: None,
         one_mesh: false,
+        settled: true,
+        holed: false,
         fea: false,
         max_defl: dmax,
         defl_at: at3(pts[dv]),

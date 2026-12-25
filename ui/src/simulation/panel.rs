@@ -468,7 +468,7 @@ fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, act
         stats(ui, t, &figures);
         ui.add_space(16.);
     }
-    if late.is_none() && g != Group::Making {
+    if late.is_none() && (g != Group::Making || a.warnings.iter().any(|&i| !answers::of_making(&b.diags[i].code))) {
         warnings(ui, t, sim, b, a, said);
     }
     let spots = std::mem::take(&mut sim.spots);

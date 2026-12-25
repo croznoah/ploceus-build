@@ -414,7 +414,7 @@ pub(super) fn scene(st: &mut ChatState, design: u32, state: &str, now: f64) {
         "warnings" => Some("Shell exit 0\nbuilt in 412 ms, 2 parts, 0 errors, 3 warnings; 4 checks pass\nend: 0 errors, 3 warnings; 4 checks pass"),
         "checks" => Some("Shell exit 0\nbuilt in 1594 ms, 2 parts, 0 errors, 1 warning; 2 of 6 checks FAILED\nend: 0 errors, 1 warning; 2 of 6 checks FAILED"),
         "failed" => Some("Shell exit 1\nbuilt in 8 ms, 1 part, 1 error, 2 warnings\nend: 1 error, 2 warnings; first error[E0520] lid.soft"),
-        "slow" => Some("Shell killed after 100 s (the per-call wall-clock limit)"),
+        "slow" => Some("Shell killed after 3600 s (the per-call wall-clock limit)"),
         "memory" => Some("Shell ran out of memory (exit 134): the per-call limit is 4 GB"),
         "unsaid" => Some("Shell exit 0\n  body  box 80x20x4"),
         "stopped" => Some(""),

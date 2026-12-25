@@ -831,6 +831,20 @@ pub(crate) fn unread(part: &str, cases: &[LoadCase]) -> Option<String> {
     cases.iter().filter_map(|c| c.refused.as_ref()).find(|t| named(t)).cloned()
 }
 
+/// How the reason starts that the force behind a `load 1.2 mm on …` was not found: what follows the
+/// part as it bends finds it by itself.
+pub(crate) const PUSHES: &str = "the force that pushes";
+
+/// Why the cases of `part` do not tell its whole story: one has a line on it that could not be read,
+/// or loads it with nothing held at all. The worst of the others would pass for the worst of all.
+pub(crate) fn amiss(part: &str, cases: &[LoadCase]) -> Option<String> {
+    unread(part, cases).or_else(|| {
+        let c = cases.iter().find(|c| c.supports.is_empty() && c.loads.iter().any(|l| l.part == part))?;
+        // (Lines outside any case are not a case of their own where there are others.)
+        (c.name != "main" || cases.len() == 1).then(|| format!("case {0} loads `{part}` and nothing is held in it, so the worst case is not known: add its `fixed` line (outside the cases it counts in all of them), or ask of one case, `case: …`", c.name))
+    })
+}
+
 /// The load cases a check may name, for a message about one that is not there.
 pub(crate) fn no_case(want: &str, cases: &[LoadCase]) -> String {
     if cases.is_empty() {
@@ -1167,6 +1181,9 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                     None => return Err(vec![Diag::error("E0642", "about which axis?", target.span).fix("add `around +z` (or another axis)")]),
                 },
             };
+            // (Less than nothing one way is as much the other way; a pressure's is suction.)
+            let turned = kind != "pressure" && (mag < 0.0 || moved.is_some_and(|m| m < 0.0));
+            let (mag, moved, direction) = if turned { (mag.abs(), moved.map(f64::abs), -direction) } else { (mag, moved, direction) };
             let kind = match kind {
                 "pressure" => LoadKind::Pressure,
                 "torque" => LoadKind::Torque,
@@ -1186,7 +1203,7 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
             let load = Load { kind, part: r.ev.parts[part].name.clone(), what: match &target.kind { ExprKind::List(v) if spread => v.iter().map(crate::expr::render).collect::<Vec<_>>().join(" and "), _ => crate::expr::render(target) }, point, faces, spread, direction, magnitude: mag, moved, bare, weight: is_mass, high, of_height: false, text, span: l.span };
             // Off to one side of where it sits (on a wall) it twists that too.
             let twist = high.cross(direction * mag);
-            let more = (twist.length() > 1e-6 * mag).then(|| Load { kind: LoadKind::Torque, direction: twist.normalized(), magnitude: twist.length(), weight: false, high: Vec3::ZERO, of_height: true, ..load.clone() });
+            let more = (twist.length() > 1e-6 * mag.abs() && twist.length() > 0.0).then(|| Load { kind: LoadKind::Torque, direction: twist.normalized(), magnitude: twist.length(), weight: false, high: Vec3::ZERO, of_height: true, ..load.clone() });
             Ok(Resolved::Load(std::iter::once(load).chain(more).collect()))
         }
     }

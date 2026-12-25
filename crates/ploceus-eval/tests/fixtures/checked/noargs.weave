@@ -1,0 +1,64 @@
+//! skip single_solid()
+//! skip fits_bed()
+//! skip printable()
+//! skip makeable()
+//! skip min_wall() >= 0.8
+//! skip assembles()
+//! skip mass() <= 1 g
+//! skip mass(b, c) <= 1000 g
+//! skip setups() <= 1
+//! skip setups(c, b) <= 1
+//! skip overhang_area() <= 1
+//! skip overhang_area(b, c) <= 1
+//! skip printed_mass(b, c) <= 1000 g
+//! skip visible() >= 10
+//! skip plugs_in()
+//! skip meshes()
+//! skip latched()
+//! skip seated()
+//! skip drain_time() <= 1 s
+//! skip water_left() <= 1 ml
+//! skip water_held() <= 1 ml
+//! skip stays_put(slope: 1 deg)
+//! skip stays_upright(push: 1 N)
+//! skip tip_angle() >= 1
+//! skip lands()
+//! skip width() <= 1000
+//! skip volume() <= 1000000
+//! skip flat_length() <= 1
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(200, 200, 100), material: PETG }
+part b print: -z { body = box(20,20,h:20)
+ c = add box(90,20,h:0.3) at {x:120,y:20,z:15} }
+part c material al6061 made: machined { body = box(300,20,h:20) at {x:0,y:100,z:0}
+ h = cut box(10,10,h:10) at {x:0,y:100,z:5} }
+check single_solid()
+check fits_bed()
+check printable()
+check makeable()
+check min_wall() >= 0.8
+check assembles()
+check mass() <= 1 g
+check mass(b, c) <= 1000 g
+check setups() <= 1
+check setups(c, b) <= 1
+check overhang_area() <= 1
+check overhang_area(b, c) <= 1
+check printed_mass(b, c) <= 1000 g
+check visible() >= 10
+check plugs_in()
+check meshes()
+check latched()
+check seated()
+check drain_time() <= 1 s
+check water_left() <= 1 ml
+check water_held() <= 1 ml
+check stays_put(slope: 1 deg)
+check stays_upright(push: 1 N)
+check tip_angle() >= 1
+check lands()
+check width() <= 1000
+check volume() <= 1000000
+check flat_length() <= 1
+check looks("a cat")
+check looks()
+check looks("a cat", seen: "front: a box")

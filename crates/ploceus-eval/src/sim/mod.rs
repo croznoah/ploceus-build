@@ -77,9 +77,19 @@ fn processor_left() -> Duration {
     used.map_or(Duration::MAX, |u| Duration::from_secs_f64(((most - u.as_secs_f64() - AFTER.min(0.2 * most)) / threads / 1.5).max(0.2)))
 }
 
+/// As long as a solve takes: a day, which none does, or all the processor time there is.
+const AS_LONG_AS_IT_TAKES: Duration = Duration::from_secs(86_400);
+
+/// How long a solve that gets `d` elsewhere has in this build: as long as it takes where somebody
+/// waits for the answer ([`set_patient`]). How large its meshes may get does not hang on that, so what
+/// it answers does not either.
+pub(crate) fn open(d: Duration) -> Duration {
+    if PATIENT.load(Ordering::Relaxed) { AS_LONG_AS_IT_TAKES.min(processor_left()) } else { d }
+}
+
 /// How long a fine run gets.
 pub(crate) fn fine_budget() -> Duration {
-    FINE_BUDGET.min(processor_left())
+    open(FINE_BUDGET.min(processor_left()))
 }
 
 /// Why a fine run got less than its time, if so.
@@ -93,6 +103,10 @@ pub(crate) fn short_of_processor() -> String {
 /// All the fine runs of one build that nobody asked for (see [`set_patient`]) together, and each.
 const PATIENCE: Duration = Duration::from_secs(8);
 const PATIENT_RUN: Duration = Duration::from_secs(5);
+/// The full fine runs of one build that nobody asked for, together (one more is begun as long as
+/// `REDO_LEAST` of it is left).
+const REDOS: Duration = Duration::from_secs(20);
+const REDO_LEAST: Duration = Duration::from_secs(5);
 /// The reduced answer is "near" a check's limit within this fraction of it.
 const NEAR: f64 = 0.3;
 
@@ -141,7 +155,7 @@ pub fn reduced_only() -> bool {
 
 static PATIENT: AtomicBool = AtomicBool::new(false);
 
-/// Give a check the build's own FEA cannot answer in its 2 s a fine run of a few seconds, as
+/// Solve for as long as it takes, and give a check the build's own FEA cannot settle a fine run, as
 /// `fine: true` would, instead of skipping it (`ploceus build` and `render`: a person dragging a
 /// slider in the app cannot wait for that, an agent asks for it next anyway).
 pub fn set_patient(on: bool) {
@@ -225,6 +239,10 @@ pub(crate) struct Answer {
     pub first_mesh: Option<f64>,
     /// FEA that had no elements left to refine its first mesh with.
     pub one_mesh: bool,
+    /// The peak stopped changing from mesh to mesh.
+    pub settled: bool,
+    /// A quick model's, of a part with holes across it: its stress is without what gathers at them.
+    pub holed: bool,
     pub fea: bool,
     pub max_defl: f64,
     pub defl_at: Vec3,
@@ -329,6 +347,7 @@ pub(crate) struct Sim<'a> {
     fea_left: Duration,
     /// What is left for fine runs nobody asked for.
     patience: Duration,
+    redos: Duration,
     fea_used_by: Vec<String>,
     /// For each case: cycles and time on its load lines.
     case_extra: HashMap<String, (Option<f64>, Option<f64>)>,
@@ -346,7 +365,7 @@ pub(crate) struct Sim<'a> {
 
 impl<'a> Sim<'a> {
     fn new(file: &'a File, ev: &Ev, cases: &[LoadCase]) -> Sim<'a> {
-        let mut s = Sim { file, mats: HashMap::new(), meshes: HashMap::new(), reduced: HashMap::new(), roots: HashMap::new(), fea: HashMap::new(), fea_left: scaled(BUDGET), patience: scaled(PATIENCE), fea_used_by: Vec::new(), case_extra: HashMap::new(), variant: ev.sim_variant, hardware: file.items.iter().filter(|i| matches!(i, Item::Hardware { .. })).cloned().collect(), probes: HashMap::new(), pending: 1, diags: Vec::new() };
+        let mut s = Sim { file, mats: HashMap::new(), meshes: HashMap::new(), reduced: HashMap::new(), roots: HashMap::new(), fea: HashMap::new(), fea_left: open(scaled(BUDGET)), patience: open(scaled(PATIENCE)), redos: open(scaled(REDOS)), fea_used_by: Vec::new(), case_extra: HashMap::new(), variant: ev.sim_variant, hardware: file.items.iter().filter(|i| matches!(i, Item::Hardware { .. })).cloned().collect(), probes: HashMap::new(), pending: 1, diags: Vec::new() };
         // `cycles:` and `for:` on load lines, by the case each line is in.
         let mut lines: Vec<(Span, &ploceus_lang::ast::LoadLine)> = Vec::new();
         for it in &file.items {
@@ -434,6 +453,7 @@ impl<'a> Sim<'a> {
             }
             Err(format!("not a clean beam, plate or pressure vessel ({})", b.err().unwrap_or_default()))
         })();
+        let r = r.map(|a| Answer { holed: ev.parts[i].body.as_ref().is_some_and(|b| holed(b, &a)), ..a });
         self.reduced.insert(key, r.clone());
         r
     }
@@ -480,9 +500,14 @@ impl<'a> Sim<'a> {
             return Some(a.clone());
         }
         let tried = format!("{i} {} patient {buckling}", case.name);
-        let budget = self.patience.min(scaled(PATIENT_RUN)).min(processor_left());
-        if self.fea.contains_key(&tried) {
-            return None;
+        // (What one run used up without an answer is not lost to the others.)
+        if self.patience < Duration::from_secs(1) && self.redos >= scaled(PATIENT_RUN) && !self.fea.contains_key(&tried) {
+            self.patience += scaled(PATIENT_RUN);
+            self.redos -= scaled(PATIENT_RUN);
+        }
+        let budget = self.patience.min(open(scaled(PATIENT_RUN))).min(processor_left());
+        if let Some(r) = self.fea.get(&tried) {
+            return r.clone().ok();
         }
         if budget < Duration::from_secs(1) {
             self.fea.insert(tried, Err(format!("the time a build has for longer runs went on the other cases and parts before case {} of `{}`: build again and it goes on with this one (what is solved is kept); {}", case.name, ev.parts[i].name, fea::LONGER)));
@@ -499,7 +524,7 @@ impl<'a> Sim<'a> {
         match out {
             Ok(o) => {
                 let a = self.at_least_root(ev, i, case, fea::answer(&o, &m));
-                self.fea.insert(key, Ok(a.clone()));
+                self.fea.insert(if a.one_mesh || !a.settled { tried } else { key }, Ok(a.clone()));
                 Some(a)
             }
             Err(e) => {
@@ -507,6 +532,19 @@ impl<'a> Sim<'a> {
                 None
             }
         }
+    }
+
+    /// The full fine answer to a check that a shorter run left open, as long as the build has time for
+    /// such.
+    fn redo(&mut self, ev: &Ev, i: usize, case: &LoadCase, probes: &[Vec3]) -> Result<Answer, String> {
+        let known = self.fea.contains_key(&format!("{i} {} true false", case.name));
+        if !known && (self.redos < scaled(REDO_LEAST) || processor_left() < REDO_LEAST) {
+            return Err(format!("the time a build has for longer runs went on the other cases and parts before case {} of `{}`: build again and it goes on with this one (what is solved is kept); {}", case.name, ev.parts[i].name, fea::LONGER));
+        }
+        let t0 = std::time::Instant::now();
+        let a = self.fea(ev, i, case, probes, true, false);
+        self.redos = self.redos.saturating_sub(t0.elapsed());
+        a
     }
 
     /// The FEA answer within the budget (or the fine one), cached.
@@ -531,7 +569,7 @@ impl<'a> Sim<'a> {
         // as one of those: were it turned to the longer run instead, or stopped early,
         // which of the two answers a check gets would hang on how busy the machine is.
         let share = (self.fea_left / self.pending.max(1) as u32).max(self.fea_left.min(scaled(MIN_SHARE)));
-        let budget = if fine { scaled(fine_budget()) } else if self.variant || reduced_only() { share } else { share.max(scaled(PATIENT_RUN).min(self.patience).min(processor_left())) };
+        let budget = if fine { scaled(fine_budget()) } else if self.variant || reduced_only() { share } else { share.max(open(scaled(PATIENT_RUN)).min(self.patience).min(processor_left())) };
         let r = if budget < Duration::from_millis(150) && !self.variant && !reduced_only() {
             let by = if self.fea_used_by.is_empty() { String::new() } else { format!(" by FEA of {}", self.fea_used_by.join(", ")) };
             Err(format!("the build's {} s simulation budget was used{by}; {}, or build with `--sim fine`", trim(BUDGET.as_secs_f64()), fea::LONGER))
@@ -633,6 +671,13 @@ pub(crate) fn rehearse(ev: &mut Ev, file: &File, checks: &[Deferred]) {
     });
 }
 
+/// Points spread over the faces a load is on, just inside the part, each with the area it stands for.
+fn on_face(l: &crate::loads::Load) -> Vec<(Vec3, f64)> {
+    let Some(f) = &l.faces else { return Vec::new() };
+    let step = f.triangles.len().div_ceil(24).max(1);
+    f.triangles.iter().zip(&f.normals).zip(&f.areas).step_by(step).map(|((t, n), a)| ((t[0] + t[1] + t[2]) / 3.0 - *n * (0.05 * a.sqrt()), *a)).collect()
+}
+
 /// The force behind each `load 1.2 mm on …`: the case is solved with a guess, the forces scaled
 /// by how far they should have moved it and did, and again until they do. (Once where one push is
 /// all there is on the part, since how far it goes is then in proportion; twice for arms alike; a
@@ -648,7 +693,7 @@ fn settle(ev: &Ev, file: &File, cases: &mut [LoadCase]) {
             let alone = cases[k].loads.iter().filter(|l| l.part == part).count() == 1 && !cases[k].gravity.as_ref().is_some_and(|g| g.parts.iter().any(|p| p.0 == part));
             for _ in 0..6 {
                 let case = cases[k].clone();
-                let points: Vec<Vec3> = case.loads.iter().filter(|l| l.part == part && l.moved.is_some()).map(|l| l.point).collect();
+                let points: Vec<Vec3> = case.loads.iter().filter(|l| l.part == part && l.moved.is_some()).flat_map(|l| std::iter::once(l.point).chain(on_face(l).into_iter().map(|p| p.0))).collect();
                 let mut sim = Sim::new(file, ev, &cases[k..k + 1]);
                 sim.variant = ev.sim_variant;
                 let a = match sim.fea(ev, i, &case, &points, false, false) {
@@ -664,7 +709,11 @@ fn settle(ev: &Ev, file: &File, cases: &mut [LoadCase]) {
                 let mut off = 0.0f64;
                 for l in cases[k].loads.iter_mut().filter(|l| l.part == part) {
                     let Some(want) = l.moved else { continue };
-                    let went = a.moved_at(l.point).map_or(0.0, |d| d.dot(l.direction));
+                    // (The middle of two lips, or of what is left of a round, may lie off the part.)
+                    let went = a.moved_at(l.point).map(|d| d.dot(l.direction)).unwrap_or_else(|| {
+                        let (sum, area) = on_face(l).into_iter().filter_map(|(p, area)| Some((a.moved_at(p)?.dot(l.direction) * area, area))).fold((0.0, 0.0), |s, x| (s.0 + x.0, s.1 + x.1));
+                        if area > 0.0 { sum / area } else { 0.0 }
+                    });
                     if went <= 1e-9 {
                         why = Some(format!("`{}` does not move that way when it is pushed", l.what));
                         off = f64::INFINITY;
@@ -683,7 +732,7 @@ fn settle(ev: &Ev, file: &File, cases: &mut [LoadCase]) {
             }
             if let Some(w) = why {
                 let l = cases[k].loads.iter().find(|l| l.part == part && l.moved.is_some());
-                cases[k].refused = Some(format!("the force that pushes `{}` {} mm could not be worked out: {w}", l.map_or("", |l| &l.what), l.and_then(|l| l.moved).map_or(String::new(), trim)));
+                cases[k].refused = Some(format!("{} `{}` {} mm could not be worked out: {w}", crate::loads::PUSHES, l.map_or("", |l| &l.what), l.and_then(|l| l.moved).map_or(String::new(), trim)));
             }
         }
     }
@@ -841,6 +890,10 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
                 inside: m.as_ref().ok().and_then(|m| m.inside),
                 solid: m.as_ref().ok().filter(|_| crate::infill::has_core(&ev.parts[i])).and_then(|m| mat::inside_note(&ev.parts[i], m)),
             });
+            if let Some((b, how)) = red.as_ref().ok().and_then(|r| r.buckling.as_ref()).filter(|b| b.0 < 1.0) {
+                let span = spans.iter().find(|(n, _)| *n == p).map(|x| x.1).unwrap_or_default();
+                sim.diags.push(Diag::warning("W0643", format!("`{p}` buckles in case {}: it takes {} of the load ({how})", c.name, g(*b)), span).fix("make it thicker across its thinnest direction, shorter, or hold its far end too".to_string()));
+            }
             // Inside corners that concentrate stress.
             if let Ok(r) = &red {
                 let yld = m.as_ref().map(|m| m.yield_along(r.stress_dir)).unwrap_or(0.0);
@@ -1071,13 +1124,16 @@ fn check(ev: &mut Ev, sim: &mut Sim, cases: &[LoadCase], e: &Expr) -> CheckRepor
     };
     let less = matches!(op, BinOp::Lt | BinOp::Le);
     let got = match n.as_str() {
-        "snap_strain" | "hinge_strain" | "pullout" | "strip_torque" | "bearing" => details::measure(ev, sim, n, args),
+        "snap_strain" | "hinge_strain" | "pullout" | "strip_torque" | "bearing" => match crate::checks::stray_arg(n, args) {
+            Some(why) => Err(why),
+            None => details::measure(ev, sim, n, args),
+        },
         _ if named(args, "ignore").is_some() => plainer(ev, sim, n, args, limit, less).or_else(|why| lighter(ev, sim, n, args, limit, less, why)),
         _ => structural(ev, sim, cases, n, args, limit, less).or_else(|why| lighter(ev, sim, n, args, limit, less, why)),
     };
     // A run that needs more than the build's time: the check line that asks for it.
     let longer = |why: &str| {
-        let line = with_fine(&text).map(|l| format!("for a run of up to 20 s (cached once done), write the check as `check {l}`")).unwrap_or_else(|| fea::LONGER.to_string());
+        let line = with_fine(&text).map(|l| format!("for a finer run (kept once done), write the check as `check {l}`")).unwrap_or_else(|| fea::LONGER.to_string());
         why.replace(fea::LONGER, &line)
     };
     let m = match got {
@@ -1249,11 +1305,35 @@ fn cases_of<'a>(ev: &Ev, cases: &'a [LoadCase], i: usize, args: &[Arg]) -> Resul
             format!("nothing loads `{p}`: add what pushes on it and what holds it, `load 20 N at {p}.<feature>.top toward -z` and `fixed {p}.<feature>.<face>`")
         });
     }
+    if let Some(why) = crate::loads::amiss(p, cases) {
+        return Err(why);
+    }
     Ok(v)
 }
 
 /// How far a stress an unrefined first mesh gives may be from the true one.
 const ONE_MESH: f64 = 3.5;
+/// The same of the larger first mesh a longer run starts from. (Of 85 it was as much as 2.7 times out,
+/// but of those that passed and should not have, none passed by more than 1.71 times.)
+const ONE_FINE_MESH: f64 = 1.8;
+/// How many times over the stress about it is at a hole's edge, at most as a rule.
+const AT_A_HOLE: f64 = 3.0;
+
+/// Whether round holes go across what a quick model bends (a beam's own bore, along it, is in its
+/// section).
+fn holed(b: &ploceus_kernel::Body, a: &Answer) -> bool {
+    let along = match &a.probe {
+        Probe::Beam { e, .. } => Some(*e),
+        _ => None,
+    };
+    let vessel = a.tier.contains("pressure vessel");
+    !vessel && (0..b.faces.len()).any(|k| {
+        let f = ploceus_kernel::FaceId(k as u32);
+        // (Hollow side out and most of the way round: a hole's wall, not a pin's nor a fillet, which
+        // would do worse left sharp: W0644 says so.)
+        matches!(b.surface_of(f), ploceus_geom::Surface::Cylinder { frame, .. } if !b.faces[k].sense && ploceus_kernel::query::goes_round(b, f) && along.is_none_or(|e| frame.z.dot(e).abs() < 0.9))
+    })
+}
 
 /// How many times over `v` keeps the limit `l`, for a measure that is worse the higher the
 /// stress: a stress itself, or a safety factor (the higher the better).
@@ -1264,15 +1344,22 @@ fn passes_by(a: &Answer, v: f64, l: f64) -> Option<f64> {
 
 /// The tier that answers, by the agreed rule, and why it was that one.
 #[allow(clippy::too_many_arguments)]
-fn decide(ev: &Ev, sim: &mut Sim, i: usize, case: &LoadCase, limit: Option<f64>, metric: &dyn Fn(&Answer) -> Option<f64>, probes: &[Vec3], fine: bool, buckling: bool) -> Result<(Answer, String), String> {
+fn decide(ev: &Ev, sim: &mut Sim, i: usize, case: &LoadCase, limit: Option<f64>, metric: &dyn Fn(&Answer) -> Option<f64>, probes: &[Vec3], fine: bool, buckling: bool, peaks: bool) -> Result<(Answer, String), String> {
     let red = sim.reduced(ev, i, case);
     // (FEA of this part and case ran for another check: one part has one answer.)
     let solved = matches!(sim.fea.get(&format!("{i} {} false {buckling}", case.name)), Some(Ok(a)) if metric(a).is_some() && a.first_mesh.is_none());
     let mut near = true;
+    let mut close = " within 30% of the limit";
     if !fine && let Ok(r) = &red
         && let Some(v) = metric(r)
     {
         near = limit.is_some_and(|l| l != 0.0 && (v - l).abs() <= NEAR * l.abs());
+        // (It passes on its stress by more than a hole can add, or the hole is looked at.)
+        let hole = r.holed && v != r.max_defl && limit.is_some_and(|l| l > 0.0 && passes_by(r, v, l).is_some_and(|k| (1.0..AT_A_HOLE).contains(&k)));
+        if !near && (hole || peaks) {
+            close = if peaks { ", without what gathers at corners and holes" } else { ", without what gathers at its holes' edges" };
+            near = true;
+        }
         if !near && !solved {
             let why = match limit {
                 Some(l) if l != 0.0 => format!("clean case, {}% from the limit, {FEA_NOT_NEEDED}", g((100.0 * (v - l).abs() / l.abs()).round())),
@@ -1282,6 +1369,8 @@ fn decide(ev: &Ev, sim: &mut Sim, i: usize, case: &LoadCase, limit: Option<f64>,
         }
     }
     let f = sim.fea(ev, i, case, probes, fine, buckling);
+    // How many times over a first mesh that could not be refined passes.
+    let one_mesh = f.as_ref().ok().filter(|a| a.one_mesh && !fine).and_then(|a| passes_by(a, metric(a)?, limit.filter(|l| *l > 0.0)?).filter(|k| *k >= 1.0 && metric(a) != Some(a.max_defl)));
     // FEA's first mesh standing in for a refinement out of time decides the check only when
     // it is clearly to one side of the limit (beyond 30%, or twice its estimated error).
     let f = match f {
@@ -1323,8 +1412,28 @@ fn decide(ev: &Ev, sim: &mut Sim, i: usize, case: &LoadCase, limit: Option<f64>,
         o => o,
     };
     let f = match f {
+        // (So near the limit that the longer run would be asked again whatever it says.)
+        Err(e) if !fine && !buckling && one_mesh.is_some_and(|k| k < ONE_FINE_MESH) && PATIENT.load(Ordering::Relaxed) && !sim.variant && !reduced_only() => match sim.redo(ev, i, case, probes) {
+            Ok(a) => return Ok((a, format!("fine FEA: the quick one {}", short_of(&e)))),
+            Err(e) => Err(e),
+        },
         Err(e) if !fine => match sim.patient(ev, i, case, probes, buckling).filter(|a| metric(a).is_some()) {
-            Some(a) => return Ok((a, format!("fine FEA: the quick one {}", short_of(&e)))),
+            Some(a) => {
+                let why = format!("fine FEA: the quick one {}", short_of(&e));
+                // (Its own first mesh, not refined for want of time either, passes by a margin or not;
+                // and it takes several to tell a spike at a corner from what the part carries.)
+                if !buckling && let (Some(v), Some(l)) = (metric(&a), limit) && l > 0.0 && v != a.max_defl && let Some(k) = passes_by(&a, v, l) {
+                    let (passes, fails) = (a.one_mesh && (1.0..ONE_FINE_MESH).contains(&k), !a.settled && (1.0 / ONE_FINE_MESH..1.0).contains(&k));
+                    if passes || fails {
+                        return match sim.redo(ev, i, case, probes) {
+                            Ok(b) => Ok((b, why)),
+                            Err(_) if fails => Ok((a, why)),
+                            Err(e) => Err(e),
+                        };
+                    }
+                }
+                return Ok((a, why));
+            }
             // It was tried and cannot answer either: say that, not to ask for it.
             None => Err(match sim.fea.get(&format!("{i} {} patient {buckling}", case.name)) {
                 Some(Err(why)) => why.clone(),
@@ -1335,7 +1444,7 @@ fn decide(ev: &Ev, sim: &mut Sim, i: usize, case: &LoadCase, limit: Option<f64>,
     };
     match (f, red) {
         (Ok(f), Ok(r)) => {
-            let why = if fine { "fine FEA, on request".to_string() } else { format!("{}the reduced model ({}) gave {}{}", if near { "" } else { "it ran for another check on this part; " }, r.tier.trim_start_matches("reduced: "), metric(&r).map(g).unwrap_or_default(), if near { " within 30% of the limit" } else { "" }) };
+            let why = if peaks { "fine FEA: what tires starts at corners and holes".to_string() } else if fine { "fine FEA, on request".to_string() } else { format!("{}the reduced model ({}) gave {}{}", if near { "" } else { "it ran for another check on this part; " }, r.tier.trim_start_matches("reduced: "), metric(&r).map(g).unwrap_or_default(), if near { close } else { "" }) };
             Ok((f, why))
         }
         (Ok(f), Err(why)) => Ok((f, format!("{}it is {why}", if fine { "fine FEA on request; " } else { "" }))),
@@ -1361,7 +1470,8 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
     let i = part_of(ev, args, n)?;
     let pname = ev.parts[i].name.clone();
     let cs = cases_of(ev, cases, i, args)?;
-    let fine = FINE.load(Ordering::Relaxed) || named(args, "fine").is_some_and(|e| matches!(ev.eval(e, None, false), Ok(Value::Bool(true))));
+    // (What tires starts at a corner or a hole, which only the fine mesh gives a figure for.)
+    let fine = n == "fatigue" || FINE.load(Ordering::Relaxed) || named(args, "fine").is_some_and(|e| matches!(ev.eval(e, None, false), Ok(Value::Bool(true))));
     let at = match named(args, "at") {
         Some(e) => Some(point_of(ev, e)?),
         None => None,
@@ -1393,9 +1503,10 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
             "buckling" => Box::new(|a: &Answer| a.buckling.as_ref().map(|b| b.0)),
             _ => Box::new(|a: &Answer| Some(a.stress)),
         };
-        // Fatigue and creep decide the tier on the stress they read.
+        // Creep decides the tier on the stress it reads; what tires starts at a corner or a hole, which
+        // only FEA sees.
         let lim = if matches!(n, "fatigue" | "creep") { None } else { limit };
-        let (a, why) = match decide(ev, sim, i, c, lim, metric.as_ref(), &probes, fine, n == "buckling") {
+        let (a, why) = match decide(ev, sim, i, c, lim, metric.as_ref(), &probes, fine, n == "buckling", n == "fatigue") {
             Ok(x) => x,
             // No tier answered: the section all the load passes through still bounds the
             // peak stress from below, which can fail the check for certain.
@@ -1431,7 +1542,13 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
                 continue;
             }
         };
+        // Past the load that buckles it, neither how far it goes nor how strong it is says anything.
+        let buckles = matches!(n, "deflection" | "safety_factor").then(|| sim.reduced(ev, i, c).ok().and_then(|r| r.buckling)).flatten().filter(|b| b.0 < 1.0);
         let (v, extra, fix): (f64, String, Option<String>) = match n {
+            "deflection" | "safety_factor" if buckles.as_ref().is_some_and(|b| n == "deflection" || b.0 < a.safety) => {
+                let (b, how) = buckles.expect("just looked");
+                (if n == "deflection" { f64::INFINITY } else { b }, format!(": it buckles before it carries this load ({how})"), Some("make the column thicker across its thinnest direction, shorter, or brace it (`check buckling(…)` says how much)".into()))
+            }
             "deflection" => {
                 let (v, peak) = match at {
                     Some(p) => a.deflection_at(p),
@@ -1497,7 +1614,11 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
                     return Err(format!("Ploceus has no fatigue data for {}{}", m.m.name, if m.m.sources == "given in the design" { ": add `fatigue: 97 MPa` to it" } else { "" }));
                 }
                 let reversed = named(args, "reversed").is_some_and(|e| matches!(ev.eval(e, None, false), Ok(Value::Bool(true))));
-                let smax = a.stress;
+                // A step's sharp corner is a spike FEA leaves out: the hand formula's, as far as a
+                // material feels so small a notch (Peterson's 1/(1 + a/r), with a = 0.2 mm).
+                let notch = sim.reduced(ev, i, c).ok().and_then(|r| r.corners.into_iter().map(|k| (k.nominal * (1.0 + (k.kt - 1.0) / (1.0 + 0.2 / k.r.max(1e-3))), k.at)).max_by(|x, y| x.0.total_cmp(&y.0))).filter(|x| x.0 > a.stress);
+                let smax = notch.map_or(a.stress, |x| x.0);
+                let corner = notch.map_or(String::new(), |x| format!("; the step's corner near {} takes {} MPa at its peak, by Peterson's notch factor", fmt_pt(x.1), g(x.0)));
                 let smin = if reversed { -smax } else { 0.0 };
                 let frame = m.frame();
                 let r = ploceus_sim::fatigue::fatigue_life(&frame, a.stress_dir, smin, smax, ploceus_sim::fatigue::MeanStress::Goodman);
@@ -1505,7 +1626,7 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
                 let allowed = ploceus_sim::fatigue::allowed_amplitude(&m.m, cycles, 0.0) * ratio;
                 let f = if r.static_failure { 0.0 } else if r.equivalent_amplitude > 0.0 { allowed / r.equivalent_amplitude } else { f64::INFINITY };
                 let fix = limit.filter(|l| f < *l).map(|l| stiffen_fix(ev, i, &a, &m, l / f.max(1e-9), 2.0, "stress"));
-                (f, format!(" for {} cycles {} (fatigue factor: the amplitude {} allows over the {} it gets; {}, data: {})", ploceus_sim::fatigue::cycles_fmt(cycles), if reversed { "fully reversed" } else { "from nothing to the full load" }, m.m.name, if r.static_failure { "peak".to_string() } else { format!("{} MPa", g(r.equivalent_amplitude)) }, if r.static_failure { "it breaks the first time".to_string() } else { format!("it lasts {}", r.cycles_text()) }, m.m.sources.split(';').find(|s| s.contains("fatigue")).unwrap_or(m.m.sources).trim()), fix)
+                (f, format!(" for {} cycles {} (fatigue factor: the amplitude {} allows over the {} it gets; {}, data: {})", ploceus_sim::fatigue::cycles_fmt(cycles), if reversed { "fully reversed" } else { "from nothing to the full load" }, m.m.name, if r.static_failure { "peak".to_string() } else { format!("{} MPa", g(r.equivalent_amplitude)) }, if r.static_failure { "it breaks the first time".to_string() } else { format!("it lasts {}", r.cycles_text()) }, m.m.sources.split(';').find(|s| s.contains("fatigue")).unwrap_or(m.m.sources).trim()) + &corner, fix)
             }
             "creep" => {
                 let hours = match named(args, "for") {

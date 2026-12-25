@@ -1,0 +1,8 @@
+//! skip tip_angle(e) >= 1
+//! pass stays_put(e, slope: 1 deg)
+part b material PETG { body = cylinder(d: 200, h: 50) at {x:0,y:0,z:0}
+ f = fillet body.bottom.edges 24.9 
+ k = cut sphere(d: 20) at {x:0,y:0,z:50} }
+part e material PETG { body = ellipsoid(60,60,30) at {x:300,y:0,z:15} }
+check tip_angle(e) >= 1
+check stays_put(e, slope: 1 deg)

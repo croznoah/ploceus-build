@@ -1,0 +1,7 @@
+//! pass min_wall(b) >= 0.24
+//! FAIL min_wall(b) >= 0.39
+// tapering fin: 5 at the root, 0.3 at the tip over 30
+part b material PETG { body = box(60,40,h:5)
+ f = add polygon([-2.5,5],[2.5,5],[0.15,35],[-0.15,35], h:40) at {x:0,y:20,z:0} along -y }
+check min_wall(b) >= 0.24
+check min_wall(b) >= 0.39

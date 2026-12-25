@@ -97,7 +97,7 @@ pub fn again() {
 }
 
 fn budget(fine: bool, quick: f64) -> Duration {
-    crate::sim::scaled(if fine { crate::sim::fine_budget() } else { Duration::from_secs_f64(quick) })
+    crate::sim::open(crate::sim::scaled(if fine { crate::sim::fine_budget() } else { Duration::from_secs_f64(quick) }))
 }
 
 /// The parts, their loads and what they are made of, in the build or after it.
@@ -144,6 +144,13 @@ impl<'a> Shop<'a> {
                 return Err(t);
             }
             return Err(format!("nothing holds `{part}`: add the faces it is held by, `fixed {part}.<feature>.<face>`"));
+        }
+        let amiss = match named {
+            Some(_) => held.iter().find_map(|c| c.refused.clone()),
+            None => crate::loads::amiss(part, self.loads),
+        };
+        if let Some(why) = amiss.filter(|w| !(loaded && w.starts_with(crate::loads::PUSHES))) {
+            return Err(why);
         }
         let is = |c: &&LoadCase| c.loads.iter().any(|l| l.part == part) || c.gravity.as_ref().is_some_and(|g| g.parts.iter().any(|p| p.0 == part));
         let both: Vec<&LoadCase> = held.iter().copied().filter(is).collect();
@@ -1134,7 +1141,9 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
         })
         .collect();
     for (i, p) in shop.parts.iter().enumerate().filter(|(_, p)| counts(p)) {
-        let named = p.screws.iter().map(|(feat, size, d, frames)| (feat.clone(), size.clone(), *d, frames.clone(), None));
+        // (How long the screws in a screw's own hole are, the line that puts them there says.)
+        let long = |feat: &str| shop.hardware.iter().filter(|l| l.kind == "screw" && l.at.iter().any(|a| a.0 == p.name && crate::value::split_copy(&a.1).0 == feat)).filter_map(|l| l.dims.iter().find(|d| d.0 == "length").map(|d| d.1)).min_by(f64::total_cmp);
+        let named = p.screws.iter().map(|(feat, size, d, frames)| (feat.clone(), size.clone(), *d, frames.clone(), long(feat)));
         for (feat, size, d, frames, reach) in named.chain(lines.iter().filter(|l| l.0 == i).map(|l| l.1.clone())).collect::<Vec<Hole>>().iter() {
             for fr in frames {
                 let way = -fr.z;
@@ -1157,7 +1166,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
                     (a < 40.0).then_some((a, z - a, j))
                 }).min_by(|a, b| a.0.total_cmp(&b.0));
                 // An insert holds it before anything it would only pass or not touch.
-                let insert = shop.insert_on(fr.origin, way, *d).filter(|n| n.3 != i && counts(&shop.parts[n.3]) && reach.is_none_or(|l| l > n.0));
+                let insert = shop.insert_on(fr.origin, way, *d).filter(|n| n.3 != i && counts(&shop.parts[n.3]) && reach.is_none_or(|l| l > n.0 - sunk));
                 let hit = match insert {
                     Some((free, long, _, j)) if hit.is_none_or(|h| h.2 == j || h.0 > free) => Some((free, long, j)),
                     _ => hit,
@@ -1165,9 +1174,16 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
                 let Some((free, deep, j)) = hit else { continue };
                 let bore = insert.filter(|n| n.3 == j).map_or(0.0, |n| n.2);
                 let (Ok(own), Ok(m)) = ((shop.mat)(p), (shop.mat)(&shop.parts[j])) else { continue };
-                // (A wood screw is as long as its line says, all of it in the wood it reaches.)
+                // (A wood screw is as long as its line says, all of it in the wood it reaches; any screw's
+                // length counts from under its head.)
                 let long = wood_screw(size);
-                let thread = long.or(*reach).map_or(deep, |l| deep.min(l - free)).min(if long.is_some() { f64::INFINITY } else { 3.0 * d });
+                if long.or(*reach).is_none() {
+                    let said = format!("no `hardware` line says how long the screws at `{}.{feat}` are: taken as long enough", p.name);
+                    if !notes.contains(&said) {
+                        notes.push(said);
+                    }
+                }
+                let thread = long.or(*reach).map_or(deep, |l| deep.min(l - (free - sunk))).min(if long.is_some() { f64::INFINITY } else { 3.0 * d });
                 if thread <= 0.0 {
                     continue;
                 }
@@ -1325,6 +1341,29 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     }).collect();
     for ((b, s), pull) in bolts.iter().zip(&screws).zip(&result.bolts) {
         if wood_screw(&s.size).is_none() || mats[b.parts.1].m.class != ploceus_sim::material::Class::Wood {
+            // A steel screw, and the thread it is in: what they have left over what it is drawn up
+            // with, against what the load adds.
+            let pitch = crate::catalog::thread(&format!("M{}", g(b.d))).map_or(0.15 * b.d, |t| t.pitch);
+            let (tears, shears) = ploceus_sim::fasteners::steel_screw(b.d, pitch);
+            let m = &mats[b.parts.1].m;
+            let strips = if b.nut || b.thread <= 0.0 || wood_screw(&s.size).is_some() {
+                f64::INFINITY
+            } else if b.bore > 0.0 {
+                ploceus_sim::fasteners::heat_set_insert(m, b.bore, b.thread, None).pullout
+            } else if m.class.is_metal() {
+                ploceus_sim::fasteners::internal_thread(m, b.d, pitch, b.thread).pullout
+            } else {
+                ploceus_sim::fasteners::self_tapping(m, b.d, pitch, b.thread).pullout
+            };
+            let more = (pull.tension - b.preload).max(0.0);
+            let left = |takes: f64| if takes > b.preload { more / (takes - b.preload) } else { pull.tension / takes };
+            let screw = (left(tears).powi(2) + (pull.shear / shears).powi(2)).sqrt();
+            let (used, what) = if left(strips) > screw { (left(strips), format!("its thread pulls out at {} N", g(strips))) } else { (screw, format!("steel of class 8.8 takes {} N and {} N", g(tears), g(shears))) };
+            for k in [b.parts.0, b.parts.1] {
+                if 1.0 / used.max(1e-9) < strength[k].0 {
+                    strength[k] = (1.0 / used, strength[k].1, vec(b.head), format!("the {} screw `{}`: drawn up with {} N, pulled with {} N and pushed sideways with {} N, where {what}", s.size, b.name, g(b.preload), g(pull.tension), g(pull.shear)));
+                }
+            }
             continue;
         }
         let (tears, shears) = holds_in_wood(b.d, b.thread, mats[b.parts.0].m.density, mats[b.parts.1].m.density);

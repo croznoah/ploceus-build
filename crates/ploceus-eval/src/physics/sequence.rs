@@ -12,8 +12,8 @@ use ploceus_lang::units::trim;
 /// A joint goes this far (degrees or mm) between two looks, or less.
 const APART: f64 = 1.5;
 /// And no corner of what it moves goes further than this (mm), up to `MOST` looks a step.
-const REACH: f64 = 3.0;
-const MOST: usize = 360;
+const REACH: f64 = 1.0;
+const MOST: usize = 720;
 
 /// Before the joints that go through all of their range in a passing sequence.
 pub(crate) const WHOLE_RANGE: &str = "; that is the whole range of ";

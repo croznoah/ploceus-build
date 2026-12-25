@@ -241,6 +241,7 @@ impl Ringing {
         let mut p = problem.clone();
         // (Loads: none of them change how it rings, and the heat's softening still counts.)
         p.options.surface = None;
+        p.options.grips = true;
         p.loads.retain(|l| matches!(l, fea::Load::Warmth(_)));
         if p.loads.is_empty() {
             p.loads.push(fea::Load::Gravity { g: [0.0, 0.0, -1.0] });

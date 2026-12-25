@@ -1,0 +1,11 @@
+//! skip natural_frequency(bar) >= 80 Hz
+//! skip resonance_gap(bar, at: 2700 rpm) >= 0.2
+//! skip shake_distance(bar, at: 2700 rpm, by: 1 gee) <= 1 mm
+design sh6 "x"
+// load line broken with a mass
+part bar material al6061 { b = box(x: 100, y: 10, z: 5) at {x: 50, y: 0, z: 0} }
+fixed bar.b.side(-x)
+load 300 g on bar.zz.side(+x)
+check natural_frequency(bar) >= 80 Hz
+check resonance_gap(bar, at: 2700 rpm) >= 0.2
+check shake_distance(bar, at: 2700 rpm, by: 1 gee) <= 1 mm

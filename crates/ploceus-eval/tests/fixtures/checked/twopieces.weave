@@ -1,0 +1,6 @@
+//! FAIL makeable(b)
+//! pass setups(b) <= 6
+part b material al6061 made: machined { body = box(20,20,h:20)
+ a = add box(20,20,h:20) at {x:60,y:0,z:0} }
+check makeable(b)
+check setups(b) <= 6

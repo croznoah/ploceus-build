@@ -1,0 +1,12 @@
+//! FAIL buckling(s) >= 3
+//! pass buckling(s, case: dn) >= 1
+//! pass buckling(s, case: up) >= 1
+design cb1 "x"
+// eccentric column load: offset; slender strut both sides + sideways. buckling in 2 cases
+part s material al6061 { b = box(x: 10, y: 10, z: 500) at {x: 0, y: 0, z: 0} }
+fixed s.b.bottom
+loadcase up { load 1000 N on s.b.top toward +z }
+loadcase dn { load 300 N on s.b.top toward -z }
+check buckling(s) >= 3
+check buckling(s, case: dn) >= 1
+check buckling(s, case: up) >= 1

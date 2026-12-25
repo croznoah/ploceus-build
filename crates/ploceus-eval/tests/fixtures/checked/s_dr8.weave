@@ -1,0 +1,5 @@
+//! FAIL survives_drop(p, from: 0.3 m)
+design dr8 "x"
+// solid PLA cube 60 from .3 m: flat .868 J can; corner (1/8 sphere 524mm3): .218 J vs .788 J -> cracks by its own method
+part p material PLA { b = box(x: 60, y: 60, z: 60) at {x: 0, y: 0, z: 0} }
+check survives_drop(p, from: 0.3 m)

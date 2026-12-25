@@ -1,0 +1,4 @@
+//! FAIL makeable(b)
+part b material dx51d made: sheet { body = stroke([0,0],[60,0],[60,40], w: 2, r: 4, h: 60)
+ c = cut slot(30, 4) on body.side(1) at {x: 53, z: 30} spin 90 through 3 }
+check makeable(b)

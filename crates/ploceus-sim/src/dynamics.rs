@@ -55,14 +55,21 @@ pub struct BodySpec {
     pub restitution: f64,
     /// Longest gap between contact sample points along an edge (mm); 0 = a twelfth of its size.
     pub sample_spacing: f64,
+    /// Its centre of mass, where that is not the middle of the shape (parts of different stuff,
+    /// what is bolted on).
+    pub centre: Option<Vec3>,
 }
 
 impl BodySpec {
     pub fn new(name: &str, mesh: TriMesh) -> BodySpec {
-        BodySpec { name: name.into(), mesh, density: 1.24, fixed: false, velocity: Vec3::ZERO, spin: Vec3::ZERO, friction: 0.5, restitution: 0.3, sample_spacing: 0.0 }
+        BodySpec { name: name.into(), mesh, density: 1.24, fixed: false, velocity: Vec3::ZERO, spin: Vec3::ZERO, friction: 0.5, restitution: 0.3, sample_spacing: 0.0, centre: None }
     }
     pub fn fixed(mut self) -> Self {
         self.fixed = true;
+        self
+    }
+    pub fn centre(mut self, c: Vec3) -> Self {
+        self.centre = Some(c);
         self
     }
     pub fn density(mut self, d: f64) -> Self {
@@ -794,7 +801,7 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
             warnings.push(format!("`{}` is not a closed outward mesh (volume {} mm³); treated as fixed", spec.name, r1(mass.volume)));
         }
         let fixed = spec.fixed || mass.volume <= 0.0 || spec.density <= 0.0;
-        let c0 = if mass.volume > 0.0 { mass.centroid } else { Vec3::ZERO };
+        let c0 = if mass.volume > 0.0 { spec.centre.unwrap_or(mass.centroid) } else { Vec3::ZERO };
         let rho = spec.density * 1e-6; // kg/mm³
         let m = mass.volume * rho;
         let i_local = mass.inertia.scale(rho);

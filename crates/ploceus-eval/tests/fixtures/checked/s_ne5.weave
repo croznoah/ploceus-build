@@ -1,0 +1,10 @@
+//! skip safety_factor(p) >= 2
+//! skip deflection(p) <= 5 mm
+design ne5 "x"
+// heavy case acts on p but nothing holds in that case (fixed inside other case)
+part p material PLA { b = box(x: 100, y: 10, z: 5) at {x: 50, y: 0, z: 0} }
+loadcase light { fixed p.b.side(-x)
+ load 2 N on p.b.side(+x) toward -z }
+loadcase heavy { load 200 N on p.b.side(+x) toward -z }
+check safety_factor(p) >= 2
+check deflection(p) <= 5 mm

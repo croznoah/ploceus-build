@@ -38,7 +38,7 @@ loadcase summer {
   fan 40 mm on case.body.side(-x) toward +x
 }
 
-check temperature(board) <= 85 degC
+check temperature(board, case: main) <= 85 degC   // a normal day; in the parked car it goes past 100 °C
 check air_rise(case) <= 25 K
 check airflow(case) >= 0.01 m3/h
 check air_rise(case, case: summer) <= 10 K

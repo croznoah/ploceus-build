@@ -5,10 +5,12 @@
 
 use super::{Measured, Sim, g, named};
 use crate::Ev;
+use ploceus_geom::math::Math;
 use crate::value::{PartRef, Value};
 use ploceus_geom::{Frame, Surface, Vec3};
 use ploceus_kernel::{Body, ray_hits};
 use ploceus_lang::ast::{Arg, Expr, ExprKind, Item};
+use ploceus_lang::diag::Diag;
 use ploceus_lang::units::Dim;
 
 /// `part.feature` as written in a check.
@@ -98,7 +100,21 @@ fn snap(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
         let l_new = (l * (r.strain / r.allowed_strain.max(1e-9)).sqrt().max(1.0) * 2.0).ceil() / 2.0;
         format!("{f}; the longer arm: `{f_name} = add snap_hook(w: {}, overlap: {}, t: {}, l: {}) …` (keep its `on`, `at` and `toward`)", g(width), g(undercut), g(t), g(l_new), f_name = fr.name)
     });
+    // (Past what it takes even once is W0586 already, check or no check.)
+    if r.strain <= m.frame().strain_single_along(dir) {
+        past(sim, args, &format!("`{}.{f}` bends", pm.name), (r.strain, r.allowed_strain), m.m.name, !once, fix.as_deref());
+    }
     Ok(Measured { value: r.strain, dim: Dim::NONE, detail, fix })
+}
+
+/// A strain past what the material takes is one whatever limit the check gives.
+fn past(sim: &mut Sim, args: &[Arg], what: &str, (strain, takes): (f64, f64), material: &str, often: bool, fix: Option<&str>) {
+    if strain > 1.001 * takes {
+        let d = Diag::warning("W0649", format!("{what} {}% where {material} takes {}%{}: it cracks or stays bent, whatever limit the check has", g(100.0 * strain), g(100.0 * takes), if often { " over and over" } else { " once" }), args[0].value.span);
+        if sim.diags.iter().all(|x| x.message != d.message) {
+            sim.diags.push(match fix { Some(f) => d.fix(f.to_string()), None => d });
+        }
+    }
 }
 
 /// `hinge_strain(box.hinge, angle: 180 deg)`: a living hinge, the thin web a feature leaves,
@@ -123,7 +139,7 @@ fn hinge(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
     };
     let b = pm.body.as_ref().ok_or_else(|| format!("`{}` did not build", pm.name))?;
     let (lo, hi) = pm.features.iter().find(|x| x.name == f).and_then(|x| x.extent).ok_or_else(|| format!("`{}.{f}` has no extent", pm.name))?;
-    let walls = crate::checks::walls(b, &[], 3.0);
+    let walls = crate::checks::walls(b, &[], &[], 3.0);
     let inside = |p: Vec3| (0..3).all(|k| p[k] >= lo[k] - 0.5 && p[k] <= hi[k] + 0.5);
     let w = walls.iter().filter(|w| inside(w.at)).min_by(|a, b| a.thick.total_cmp(&b.thick)).ok_or_else(|| format!("no thin web (under 3 mm) where `{}.{f}` is: a living hinge is the thin strip a groove leaves", pm.name))?;
     let nrm = match b.surface_of(w.faces.0) {
@@ -155,6 +171,7 @@ fn hinge(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
     if !["PETG", "TPU", "Polypropylene"].contains(&m.m.name) && !m.m.name.contains("Nylon") && m.m.class != ploceus_sim::material::Class::Rubber {
         detail += &format!("; {} is a poor hinge material: PP, nylon or PETG fold for longer", m.m.name);
     }
+    past(sim, args, &format!("`{}.{f}` folds", pm.name), (r.strain, r.allowed_strain), m.m.name, true, r.fix.as_deref());
     Ok(Measured { value: r.strain, dim: Dim::NONE, detail, fix: r.fix })
 }
 
@@ -189,6 +206,32 @@ fn spans(b: &Body, o: Vec3, dir: Vec3) -> Vec<(f64, f64)> {
     ts.chunks(2).filter(|c| c.len() == 2).map(|c| (c[0], c[1])).collect()
 }
 
+/// How far along `dir` a body starts, from `o`.
+fn free_to(b: &Body, o: Vec3, dir: Vec3) -> f64 {
+    spans(b, o, dir).first().map_or(0.0, |s| s.0.max(0.0))
+}
+
+/// The free-standing post a screw of radius `r` sits in at `p`: how much of it is left round the
+/// screw, mm², and how wide it is. None where it is not free all round (a block, a plate).
+fn post(b: &Body, p: Vec3, dir: Vec3, r: f64) -> Option<(f64, f64)> {
+    let u = dir.any_perpendicular().normalized();
+    let v = dir.cross(u);
+    const N: usize = 24;
+    let mut area = 0.0;
+    let mut wide = 0.0f64;
+    for k in 0..N {
+        let a = std::f64::consts::TAU * (k as f64 + 0.5) / N as f64;
+        let d = u * a.dcos() + v * a.dsin();
+        let far = spans(b, p, d).first().map(|s| s.1).filter(|x| *x > r)?;
+        if far > 5.0 * r {
+            return None;
+        }
+        area += 0.5 * (far * far - r * r) * std::f64::consts::TAU / N as f64;
+        wide = wide.max(2.0 * far);
+    }
+    Some((area, wide))
+}
+
 /// `pullout(lid.screws)` (N, all the screws together) and `strip_torque(lid.screws)` (per
 /// screw): what holds the screws of the `hardware` line at those holes in the plastic they bite.
 fn screws(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg]) -> Result<Measured, String> {
@@ -202,7 +245,7 @@ fn screws(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg]) -> Result<Measured, Str
     let value = |k: &str| th.item.as_ref().ok().and_then(|it| it.value(k));
     // An insert named by its thread alone (`M3 insert`) is the common length for that thread.
     let (d, len) = if insert { th.insert.flatten().map(|d| (d, value("l").unwrap_or(2.0 * d))) } else { th.screw }
-        .ok_or_else(|| format!("`{what}` is not a screw or insert size like M3x12 (or `M3 insert`)"))?;
+        .ok_or_else(|| format!("`{what}` is not a machine screw or insert by its size, like M3x12 or `M3 insert`{}", if what.contains("wood") { ": a wood screw between two boards is judged by `assembly_safety(…)`" } else { "" }))?;
     let knurl = value("od").unwrap_or(1.5 * d);
     let pitch = value("pitch").or_else(|| crate::catalog::thread(&format!("M{}", ploceus_lang::units::trim(d))).map(|t| t.pitch)).unwrap_or(0.15 * d);
     let fr = *frames.first().ok_or_else(|| format!("`{}.{f}` did not build", pm.name))?;
@@ -221,12 +264,14 @@ fn screws(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg]) -> Result<Measured, Str
                 continue;
             }
             let Some(b) = &q.body else { continue };
-            let mut l = 0.0;
-            for (a, z) in spans(b, start + side, dir) {
-                let (a, z) = (a.max(0.0), z.min(len + 0.01));
-                if z > a {
-                    l += z - a;
-                }
+            let reached = |from: Vec3| spans(b, from, dir).into_iter().map(|(a, z)| (a.max(0.0), z.min(len + 0.01))).filter(|(a, z)| z > a).collect::<Vec<_>>();
+            let (round, middle) = (reached(start + side), reached(start));
+            let mut l: f64 = round.iter().map(|(a, z)| z - a).sum();
+            // Past the bottom of its hole it is in no thread: the hole is only so deep. (With no
+            // hole drawn for it, it is taken to make its own.)
+            let deep: f64 = middle.iter().flat_map(|m| round.iter().map(move |r| (m.1.min(r.1) - m.0.max(r.0)).max(0.0))).sum();
+            if deep < l - 0.3 {
+                l -= deep;
             }
             if l > 1e-6 && best.is_none_or(|x| l > x.1) {
                 best = Some((k, l));
@@ -262,9 +307,32 @@ fn screws(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg]) -> Result<Measured, Str
     } else {
         (ploceus_sim::fasteners::self_tapping(&m.m, d, pitch, bite), format!("M{} thread-forming into {} mm of `{}`", g(d), g(bite), bp.name))
     };
+    // The screw itself, and the post it sits in, give too.
+    let mut hold = hold;
+    let (steel, _) = ploceus_sim::fasteners::steel_screw(d, pitch);
+    let mut gives = String::new();
+    if steel < hold.pullout {
+        gives = format!("; the screw itself gives first, at {} N (steel, class 8.8)", g(steel));
+        hold.pullout = steel;
+    }
+    // Twisted that hard the screw breaks (8.8: 800 MPa where it starts to give at 640).
+    let twists = ploceus_sim::fasteners::steel_screw_torque(d, pitch) / 0.7 * 1.25;
+    let strips = if twists < hold.strip_torque { format!("the screw twists off at {} N·m, before its thread strips", g(twists / 1000.0)) } else { format!("strips at {} N·m", g(hold.strip_torque / 1000.0)) };
+    hold.strip_torque = hold.strip_torque.min(twists);
+    hold.tighten_torque = hold.tighten_torque.min(ploceus_sim::fasteners::steel_screw_torque(d, pitch));
+    if let Some((area, wide)) = bp.body.as_ref().and_then(|b| post(b, fr.origin + dir * (free_to(b, start + side, dir) + 0.5 * bite.min(len)), dir, 0.5 * if insert { knurl } else { d })) {
+        let tears = area * m.frame().strength_along(dir);
+        if tears < hold.pullout {
+            gives = format!("; the post round it tears off first, at {} N ({} mm across, {} mm² of it left round the hole)", g(tears), g(wide), g(area));
+            hold.pullout = tears;
+        }
+    }
+    if m.core.is_some() {
+        gives += "; taken as solid round the hole: print 4 walls or more";
+    }
     let k = frames.len().max(1) as f64;
     let notes = hold.notes.iter().skip(1).cloned().collect::<Vec<_>>().join("; ");
-    let base = format!("{kind} ({} {}), x{}: each pulls out at {} N, strips at {} N·m, tighten to {} N·m at most{}", m.name, m.way(fr.z), k, g(hold.pullout), g(hold.strip_torque / 1000.0), g(hold.tighten_torque / 1000.0), if notes.is_empty() { String::new() } else { format!("; {notes}") });
+    let base = format!("{kind} ({} {}), x{}: each pulls out at {} N, {strips}, tighten to {} N·m at most{gives}{}", m.name, m.way(fr.z), k, g(hold.pullout), g(hold.tighten_torque / 1000.0), if notes.is_empty() { String::new() } else { format!("; {notes}") });
     let fix = if insert {
         "use a longer or larger insert, or more of them".to_string()
     } else {
@@ -286,7 +354,8 @@ fn bearing(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
     let pm = &ev.parts[i];
     let load = match named(args, "load") {
         Some(e) => match ev.eval(e, None, false) {
-            Ok(Value::Num(x, Some(d))) if d == Dim::FORCE || d == Dim::MASS => ploceus_lang::units::as_force(x, Some(d)).unwrap_or(x),
+            Ok(Value::Num(x, Some(d))) if (d == Dim::FORCE || d == Dim::MASS) && x > 0.0 => ploceus_lang::units::as_force(x, Some(d)).unwrap_or(x),
+            Ok(Value::Num(_, Some(d))) if d == Dim::FORCE || d == Dim::MASS => return Err("`load` is how hard the bolts pull, more than 0 N: turn `toward:` round for the other way".into()),
             _ => return Err("`load` is the force on all the bolts together: `load: 200 N`".into()),
         },
         None => return Err(format!("what pulls on the bolts? `bearing({}.{f}, load: 200 N, toward: +x)`", pm.name)),
@@ -302,34 +371,52 @@ fn bearing(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
         }
     };
     let bolt = hardware_at(ev, sim, i, &f).and_then(|(w, custom, _)| crate::hardware::thing(&w, custom, &ev.components.own_entries()).screw).map_or(d_hole, |x| x.0);
-    let fr = *frames.first().ok_or("no holes")?;
     let b = pm.body.as_ref().ok_or("did not build")?;
-    // Thickness along the bolt (from the hole's face, whichever way its frame points); edge
-    // distance toward the pull; width across it.
-    let side = fr.x * (0.5 * d_hole + 0.3);
-    let (axis, t, mid) = [fr.z, -fr.z]
-        .into_iter()
-        .find_map(|a| {
-            let o = fr.origin + a * 0.05 + side;
-            let sp = *spans(b, o, -a).first()?;
-            (sp.0 < 0.3).then(|| (a, sp.1 - sp.0, fr.origin - a * (sp.0 - 0.05 + 0.5 * (sp.1 - sp.0))))
-        })
-        .ok_or("no material around the hole")?;
-    let pull = (dir - axis * dir.dot(axis)).try_normalized().ok_or("the pull runs along the bolt: that is pull-out, `pullout(…)`")?;
-    let edge = spans(b, mid, pull).first().map(|s| s.1).ok_or("no edge toward the pull")?;
-    let across = axis.cross(pull);
-    let w1 = spans(b, mid, across).first().map(|s| s.1).unwrap_or(0.0);
-    let w2 = spans(b, mid, -across).first().map(|s| s.1).unwrap_or(0.0);
+    if frames.is_empty() {
+        return Err("no holes".into());
+    }
     let m = sim.mat(ev, i)?;
-    let k = frames.len().max(1) as f64;
-    let r = ploceus_sim::fasteners::bolt_bearing(&m.frame(), pull, axis, bolt, t, edge, w1 + w2, load / k)?;
-    let facts = r.facts();
-    Ok(Measured {
-        value: r.safety,
-        dim: Dim::NONE,
-        detail: format!(" ({} N on each of {} bolts ⌀{} through {} mm of {}, {} mm to the edge, {} mm across: {})", g(load / k), k, g(bolt), g(t), m.name, g(edge), g(w1 + w2), facts.first().cloned().unwrap_or_default()),
-        fix: r.fix,
-    })
+    let k = frames.len() as f64;
+    // Each hole for itself: the worst is what the joint takes.
+    let mut worst: Option<(f64, String, Option<String>)> = None;
+    for fr in &frames {
+        // Thickness along the bolt (from the hole's face, whichever way its frame points); edge
+        // distance toward the pull; width across it.
+        let side = fr.x * (0.5 * d_hole + 0.3);
+        let (axis, t, mid) = [fr.z, -fr.z]
+            .into_iter()
+            .find_map(|a| {
+                let o = fr.origin + a * 0.05 + side;
+                let sp = *spans(b, o, -a).first()?;
+                (sp.0 < 0.3).then(|| (a, sp.1 - sp.0, fr.origin - a * (sp.0 - 0.05 + 0.5 * (sp.1 - sp.0))))
+            })
+            .ok_or("no material around the hole")?;
+        let pull = (dir - axis * dir.dot(axis)).try_normalized().ok_or("the pull runs along the bolt: that is pull-out, `pullout(…)`")?;
+        let across = axis.cross(pull);
+        let edge = spans(b, mid, pull).first().map(|s| s.1).ok_or("no edge toward the pull")?;
+        // Where the others are, seen from this one: along the pull and across it.
+        let others: Vec<(f64, f64)> = frames.iter().map(|o| { let v = o.origin - fr.origin; (v.dot(pull), v.dot(across)) }).filter(|v| v.0.dhypot(v.1) > 0.1).collect();
+        // The plate beside it, to the edge or half way to the next hole.
+        let beside = |way: f64| {
+            let w = spans(b, mid, across * way).first().map_or(0.0, |s| s.1);
+            others.iter().filter(|v| v.0.abs() < d_hole && v.1 * way > 0.1).map(|v| 0.5 * v.1.abs()).fold(w, f64::min)
+        };
+        let width = beside(1.0) + beside(-1.0);
+        // What is left across it carries the holes ahead of it in its line as well.
+        let line = 1 + others.iter().filter(|v| v.0 > 0.1 && v.1.abs() < 0.5 * d_hole).count();
+        let r = ploceus_sim::fasteners::bolt_bearing(&m.frame(), pull, axis, bolt, t, edge, bolt + (width - bolt) / line as f64, load / k)?;
+        if worst.as_ref().is_none_or(|w| r.safety < w.0) {
+            let at = if frames.len() > 1 { format!(", worst at the one at {}", crate::checks::pt(fr.origin)) } else { String::new() };
+            let shared = if line > 1 { format!(" and {line} in line on it") } else { String::new() };
+            worst = Some((r.safety, format!(" ({} N on each of {} bolts ⌀{} through {} mm of {}{at}, {} mm to the edge, {} mm across{shared}: {})", g(load / k), k, g(bolt), g(t), m.name, g(edge), g(width), r.facts().first().cloned().unwrap_or_default()), r.fix));
+        }
+    }
+    let (value, detail, fix) = worst.expect("there is a hole");
+    let mut detail = detail;
+    if m.core.is_some() {
+        detail += " (taken as solid round the holes: print 4 walls or more)";
+    }
+    Ok(Measured { value, dim: Dim::NONE, detail, fix })
 }
 
 fn direction(ev: &Ev, e: &Expr) -> Result<Vec3, String> {

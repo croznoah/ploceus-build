@@ -1,0 +1,11 @@
+//! pass safety_factor(f) >= 1
+//! pass flex_force(f) >= 0.1 N
+part f material PETG {
+  foot = box(20, 10, h: 6)
+  arm = add box(16, 2, h: 40) at {x: 0, y: 0, z: 6}
+  gap = cut box(6, 12, h: 12) at {x: 0, y: 0, z: 34}
+}
+fixed f.foot.bottom
+load 1 mm on f.arm.top toward -y
+check safety_factor(f) >= 1
+check flex_force(f) >= 0.1 N

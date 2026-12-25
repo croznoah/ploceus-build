@@ -1,0 +1,20 @@
+//! pass safety_factor(a, fine: true) >= 2.5
+//! pass safety_factor(b, fine: true) >= 2.5
+design two_spikes "an arm held at a pin's hole, with a sharp-cornered letter at its end"
+// The letter's inside corners spike highest; the hole's rim, held, spikes too, and is no better to judge by.
+part a material ASA {
+  bar = box(6, 55, h: 14) at {x: 0, y: 55, z: 0}
+  letter = add text("N", size: 32, h: 6) at {x: -3, y: 92, z: 7} along +x
+  pin = cut hole(M3 clearance) at {x: 0, y: 36, z: 7} along +x through
+}
+part b material ASA {
+  bar = box(6, 55, h: 14) at {x: 60, y: 55, z: 0}
+  letter = add text("S", size: 32, h: 6) at {x: 57, y: 92, z: 7} along +x
+  pin = cut hole(M3 clearance) at {x: 60, y: 36, z: 7} along +x through
+}
+fixed a.pin
+fixed b.pin
+load 10 N on a.letter.top
+load 10 N on b.letter.top
+check safety_factor(a, fine: true) >= 2.5
+check safety_factor(b, fine: true) >= 2.5

@@ -1,0 +1,8 @@
+//! FAIL cycle(arm)
+//! FAIL sequence("arm=max")
+part base material PETG { body = box(200,200,h:10) }
+part post fixed material PETG { pin = box(20,20,h:15) at {x:0,y:60,z:10} }
+part arm material PETG { body = box(90,10,h:5) at {x:45,y:0,z:11} }
+assembly { arm hinge +z at {x:0,y:0,z:0} range [0,180] }
+check cycle(arm)
+check sequence("arm=max")

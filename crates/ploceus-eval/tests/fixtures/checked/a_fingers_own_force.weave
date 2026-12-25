@@ -1,0 +1,9 @@
+//! pass flex_force(f) <= 100 N
+part f material PETG {
+  foot = box(40, 10, h: 6)
+  a = add box(8, 2, h: 40) at {x: -12, y: 0, z: 6}
+  b = add box(8, 0.5, h: 40) at {x: 12, y: 0, z: 6}
+}
+fixed f.foot.bottom
+load 1 mm on f.a.top, f.b.top toward -y
+check flex_force(f) <= 100 N

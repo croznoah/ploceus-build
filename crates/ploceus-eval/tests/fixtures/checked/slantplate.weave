@@ -1,0 +1,6 @@
+//! FAIL min_wall(b) >= 0.8
+//! pass min_wall(b) >= 0.35
+// lid 80x60, 4 thick one side, 0.4 the other: a sloped top
+part b material PETG { body = polygon([0,0],[80,0],[80,0.4],[0,4], h:60) along -y }
+check min_wall(b) >= 0.8
+check min_wall(b) >= 0.35

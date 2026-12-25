@@ -116,6 +116,13 @@ pub(crate) fn check(cx: &Cx, name: &str, args: &[ploceus_lang::ast::Arg]) -> Res
     if r.basins.is_empty() {
         return Ok(Answer::Measure(0.0, Dim::TIME, format!(" ({what}) [{tier}]")));
     }
+    // (What never runs out is not drained: a dip under the drain, or a hole the water skins over. The
+    // skin that lies on any flat floor, as deep as a puddle stands on plastic, is not counted.)
+    let held: f64 = r.basins.iter().map(|b| b.volume).sum();
+    let skin: f64 = r.basins.iter().filter(|b| b.drains.iter().any(|d| d.held_head_mm <= 4.0)).map(|b| b.held_by_tension).sum();
+    if r.left - skin > (0.02 * held).max(200.0) {
+        return Ok(Answer::Measure(f64::INFINITY, Dim::TIME, format!(": it never empties, {} ml stays ({what}) [{tier}]", trim((r.left / 10.0).round() / 100.0))));
+    }
     let slowest = r.basins.iter().map(|b| b.drain_time_s.unwrap_or(f64::INFINITY)).fold(0.0, f64::max);
     Ok(Answer::Measure(slowest, Dim::TIME, format!(" ({what}) [{tier}]")))
 }

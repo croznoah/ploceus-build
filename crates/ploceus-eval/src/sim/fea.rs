@@ -101,7 +101,7 @@ fn pattern(pm: &crate::PartModel, case: &LoadCase) -> f64 {
 pub(crate) const NOT_CACHED: &str = "not in the cache";
 
 /// The way to a run that does not fit the build's budget: `fine: true` on the check.
-pub(crate) const LONGER: &str = "for a run of up to 20 s (cached once done), put `fine: true` on the check";
+pub(crate) const LONGER: &str = "for a finer run (kept once done), put `fine: true` on the check";
 
 /// The most tetrahedra an FEA run in the build may mesh (about what solves in its 2 s).
 const BUILD_MAX_TETS: usize = 15_000;
@@ -679,8 +679,9 @@ fn given(pm: &crate::PartModel, body: &Body, case: &LoadCase, mut mesh: ploceus_
     //    short by a busy machine).
     // 7: what pulls the layers apart at a clamp's rim is judged like the peak there.
     // 8: loads are kept by their pattern (`pattern`), the answer scaled to them.
+    // 16: wood and sheets are judged each way without what spikes at corners and rims.
     // 9: a force across a bore presses on the half it pushes against, not all round.
-    h.bytes(b"ploceus fea 15");
+    h.bytes(b"ploceus fea 16");
     let load = pattern(pm, case);
     for p in &mesh.positions {
         h.v(*p);
@@ -1135,18 +1136,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         notes.extend(load_note);
         notes.extend(skipped);
         let ways = matches!(mat.m.grain, Grain::Along | Grain::Sheet).then(|| {
-            let mut most = [(0.0, vm_at); 3];
-            for ((s, v), n) in r.stress.iter().zip(&r.von_mises).zip(&r.mesh.nodes) {
-                if *v > vm * 1.000001 {
-                    continue;
-                }
-                for (m, x) in most.iter_mut().zip(mat.parts_of(s)) {
-                    if x > m.0 {
-                        *m = (x, pv(*n));
-                    }
-                }
-            }
-            most
+            ploceus_sim::fea::most_of_parts(&problem, &r, &|s| mat.parts_of(s)).map(|p| (p.value, pv(p.at)))
         });
         let mut out = FeaOut {
             ways,
@@ -1407,6 +1397,8 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
         },
         first_mesh: o.first_mesh.as_ref().map(|f| f.1),
         one_mesh: o.one_mesh,
+        settled: o.converged,
+        holed: false,
         fea: true,
         max_defl: o.max_disp,
         defl_at: o.disp_at,

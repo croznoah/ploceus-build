@@ -11,6 +11,7 @@ use ploceus_geom::{Surface, Vec3};
 use ploceus_lang::ast::ExprKind;
 use ploceus_lang::units::{Dim, ZERO_C, trim};
 use ploceus_sim::expansion::{FitIntent, FitVerdict, RoundFit, span};
+use ploceus_sim::softening::ThermalMaterial;
 
 #[derive(Clone)]
 /// A round face of a part: its axis (point, unit direction), radius, whether it is a shaft
@@ -102,6 +103,63 @@ fn hub_d(cx: &Cx, i: usize, mid: Vec3, z: Vec3, bore_r: f64) -> Option<f64> {
     least.is_finite().then_some(2.0 * least)
 }
 
+/// One of the parts between two walls of the other (a bar in its slot): how much further it grows
+/// than the room it has, the way that is tightest. None where neither stands so.
+fn slot(cx: &Cx, a: (usize, &ThermalMaterial), b: (usize, &ThermalMaterial), t_low: f64, t_high: f64) -> Option<(bool, String)> {
+    let mut worst: Option<(f64, bool, String)> = None;
+    for ((i, mi), (o, mo)) in [(a, b), (b, a)] {
+        let (inner, outer) = (cx.ev.parts[i].body.as_ref()?, cx.ev.parts[o].body.as_ref()?);
+        let ((lo, hi), (ol, oh)) = (inner.bounds()?, outer.bounds()?);
+        for (k, dir) in [Vec3::X, Vec3::Y, Vec3::Z].into_iter().enumerate() {
+            let (p, q) = ((k + 1) % 3, (k + 2) % 3);
+            let least = |n: usize| lo[n].max(ol[n]);
+            let most = |n: usize| hi[n].min(oh[n]);
+            if most(p) - least(p) < 0.1 || most(q) - least(q) < 0.1 {
+                continue;
+            }
+            // Lines through both: the length of the one, and how far to the other's walls.
+            let mut tight: Option<(f64, f64)> = None;
+            for (x, y) in (0..25).map(|n| ((n % 5) as f64, (n / 5) as f64)) {
+                let mut from = [0.0; 3];
+                from[k] = lo[k].min(ol[k]) - 1.0;
+                from[p] = least(p) + (most(p) - least(p)) * (0.1 + 0.2 * x);
+                from[q] = least(q) + (most(q) - least(q)) * (0.1 + 0.2 * y);
+                let from = Vec3 { x: from[0], y: from[1], z: from[2] };
+                let ends = |b: &ploceus_kernel::Body| { let mut t: Vec<f64> = ploceus_kernel::ray_hits(b, from, dir).into_iter().map(|h| h.0).collect(); t.sort_by(f64::total_cmp); t };
+                let (own, walls) = (ends(inner), ends(outer));
+                let (Some(&s), Some(&e)) = (own.first(), own.last()) else { continue };
+                let (Some(l), Some(r)) = (walls.iter().rev().find(|t| **t <= s + 0.02), walls.iter().find(|t| **t >= e - 0.02)) else { continue };
+                // (A wall of it part way along: they hold each other some other way.)
+                if e - s < 0.5 || walls.iter().any(|t| *t > s + 0.02 && *t < e - 0.02) {
+                    continue;
+                }
+                let room = (s - l + r - e).max(0.0);
+                if room < 0.05 * (e - s) + 1.0 && tight.is_none_or(|t| room - t.1 < 0.0) {
+                    tight = Some((e - s, room));
+                }
+            }
+            let Some((long, room)) = tight else { continue };
+            let grows = |t: f64| long * (mi.cte - mo.cte) * (t - 20.0);
+            let (more, at) = if grows(t_low) > grows(t_high) { (grows(t_low), t_low) } else { (grows(t_high), t_high) };
+            let pass = more <= room + 1e-6;
+            let (n, w) = (&cx.ev.parts[i].name, &cx.ev.parts[o].name);
+            let way = ["x", "y", "z"][k];
+            let um = |v: f64| trim((v * 1000.0).round() / 1000.0);
+            let line = if more <= 0.0 {
+                format!("`{n}` ({} mm along {way}, {}) between the walls of `{w}` ({}) with {} mm of room: it never grows more than the room does: PASS", um(long), mi.name, mo.name, um(room))
+            } else if pass {
+                format!("`{n}` ({} mm along {way}, {}) between the walls of `{w}` ({}): at {} °C it has grown {} mm more than the room, inside its {} mm of play: PASS", um(long), mi.name, mo.name, trim(at), um(more), um(room))
+            } else {
+                format!("`{n}` ({} mm along {way}, {}) between the walls of `{w}` ({}): at {} °C it has grown {} mm more than the room, and has {} mm of play: it BINDS and pushes the walls apart; leave at least {} mm in all, or use materials that grow alike", um(long), mi.name, mo.name, trim(at), um(more), um(room), trim((more * 100.0).ceil() / 100.0))
+            };
+            if worst.as_ref().is_none_or(|x| more - room > x.0) {
+                worst = Some((more - room, pass, line));
+            }
+        }
+    }
+    worst.map(|w| (w.1, w.2))
+}
+
 fn temp_range(cx: &Cx, e: &ploceus_lang::ast::Expr) -> Res<(f64, f64)> {
     let ExprKind::Range { lo, hi } = &e.kind else {
         return Err("give the temperature range as `-20 degC..60 degC`".into());
@@ -158,6 +216,10 @@ pub(crate) fn check(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
             return Err(format!("`{}` and `{}` have no round fit between them and do not touch ({} mm apart): nothing to expand against", cx.ev.parts[a].name, cx.ev.parts[b].name, trim((gap * 10.0).round() / 10.0)));
         }
         let length = (0..3).map(|k| ah[k].min(bh[k]) - al[k].max(bl[k])).fold(0.0, f64::max);
+        if let Some((pass, line)) = slot(cx, (a, &ma), (b, &mb), t_low, t_high).filter(|_| [a, b].iter().all(|&i| cx.ev.parts[i].screws.is_empty())) {
+            let line = match &soft { Some(w) => format!("{line}; FAIL: {w}"), None => line };
+            return Ok(Answer::Verdict(pass && soft.is_none(), format!("{line} [{tier}{assumed}]")));
+        }
         // Play from the screw holes through either part (hole minus screw), else a little.
         let mut slack = None;
         for i in [a, b] {

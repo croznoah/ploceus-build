@@ -1,0 +1,21 @@
+//! FAIL one_way(pawl, wheel)
+//! FAIL sequence("pawl=-7.8")
+//! pass gap(pawl, wall) >= 1
+// a wall over the pawl keeps it from lifting: the wheel cannot run free
+part wheel material PETG print: -y {
+  body = polygon([for i in 0..11, j in 1..2: [[24, 30][j] * cos(i * 30), [24, 30][j] * sin(i * 30)]], h: 8) at {x: 0, y: 0, z: 0} along -y
+  bore = cut hole(d: 8.4) through at {x: 0, y: 0, z: 0} along -y
+}
+part wall fixed material PETG { b = box(6,8,h:4) at {x:3,y:-4,z:34.5} }
+part pawl material PETG print: -y {
+  boss = cylinder(d: 12, h: 8) at {x: 34, y: 0, z: 38} along -y
+  arm = add polygon([0.3, 25.4], [0.3, 30.4], [30, 43], [36, 33], h: 8) at {x: 0, y: 0, z: 0} along -y
+  bore = cut hole(d: 5) through at {x: 34, y: 0, z: 38} along -y
+}
+assembly {
+  wheel hinge -y at {x: 0, z: 0} continuous "wind"
+  pawl hinge -y at {x: 34, z: 38} range [-10,3]
+}
+check one_way(pawl, wheel)
+check sequence("pawl=-7.8")
+check gap(pawl, wall) >= 1

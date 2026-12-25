@@ -4,7 +4,7 @@ These run after the build, from the loads, heat and air in the design's own file
 (in several files: the one with the `include` lines). Every answer
 says which tier gave it (closed form, reduced model, voxel solve, rigid-body run), what it
 assumed and what it skipped. Reduced models run on every build; solves are cached by
-geometry and inputs and kept within a ~2 s budget; runs with momentum happen only for the
+geometry and inputs, and take as long as they need; runs with momentum happen only for the
 checks that ask for them.
 
 Heat (top level, or inside a `loadcase name { ... }`):
@@ -86,7 +86,8 @@ friction and come apart; screws through one part into another are found and tigh
   `glued: true` or `glued: [lid, box]` glues them (the answer says how hard the glue is pulled),
   `tight: 300 N` is each screw's tension: say it, as whether a joint holds hangs on it (else a
   careful guess for its size and material, said on the check's line). It needs screws that hold:
-  a bolt right through wants its nut on its line (`nut: lock`). A load on a part nothing holds is
+  a bolt right through wants its nut on its line (`nut: lock`). Each screw (class 8.8) and the
+  thread it is in must hold too, or both checks fail. A load on a part nothing holds is
   not answered. A `reference` part counts once it has a `material`, `fixed` or a load; leave these
   out and it is not solved.
 
@@ -116,8 +117,8 @@ Material to spare (an answer of up to about 6 s):
                                                again. `along: +y` is the way the holes go,
                                                `hole: 8 mm` the smallest worth cutting.
 These take `case: name` and `fine: true` too, and only run for the checks that ask. An answer is
-kept: the next build with the same shape, loads and material has it at once. Each costs seconds of
-processor time, `fine: true` up to 20 s on all threads: ask for it on one check at a time.
+kept: the next build with the same shape, loads and material has it at once. Each takes
+seconds, `fine: true` more, a large or detailed part minutes: the build waits for all of them.
 A thin lattice, a hollow figure or soft rubber pressed far may have no answer: put the question to a
 plain stand-in part (same walls and lengths, no patterns), or go by the first, straight-line figure.
 
@@ -130,14 +131,15 @@ Water:
 Expansion:
   check thermal_fit(axle, wheel, -20 degC..60 degC)
       round fits found from the geometry: binds, works loose, a press fit lets go or splits
-      its hub; parts that only touch are checked as a span fixed at both ends.
+      its hub; a bar between two walls has the room it is drawn with; parts that only touch
+      are checked as a span fixed at both ends.
 
 Standing and falling:
   check stays_upright(lamp, push: 5 N)         `toward: +x`, `at: lamp.shade.top` or `at: 90 mm`, `with: [shade]`,
                                                `dynamic: true` forces the run with momentum
   check stays_put(dish, slope: 10 deg)         slides, tips or rolls away on a tilted surface
-  check survives_drop(case, from: 1 m)         hardest first contact against the elastic
-                                               energy of the material round it
+  check survives_drop(case, from: 1 m)         on its weakest corner, with what is inside
+                                               it: what the material within 10 mm takes
   check tip_angle(stand, pose: "arm=90") >= 15 deg     posed by the joints
   check tip_angle(stand, case: phone) >= 10 deg        with a load case's forces
   check water_held(dish, pose: "tray=20") <= 1 ml
@@ -160,7 +162,7 @@ Mechanisms (from the `assembly` joints):
                                                (`free: -y` asks for that way, right hand)
   check drive_time(lid, motor: 0.2 N*m, speed: 30 rpm) <= 2 s
   check wear(crank, cycles: 100000, case: work) <= 0.2 mm   how deep each pin wears
-                                               (joint forces over the cycle, Archard with the
+                                               (no `case:`: the worst of them; joint forces over the cycle, Archard with the
                                                material's wear rate; nylon wears ~10x less
                                                than PLA); also where parts rub without a joint
   Linkages: a part's second joint line closes a loop (`coupler hinge +z at {…} on rocker`);

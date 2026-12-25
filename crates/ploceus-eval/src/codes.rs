@@ -316,9 +316,10 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0641", "a `fixed` face is one with a neighbour level with it, so much more is held than the line names"),
     ("W0647", "`…` is pushed on and held still at once: … of this load goes straight into what holds it and strains nothing"),
     ("W0648", "two loads of one case push the same place opposite ways, so they cancel and nothing is solved of either"),
-    ("W0649", "a bending check that holds, though on the way the material is stretched past what it takes even once"),
+    ("W0649", "what bends (a clip, a hinge, a bent part) is stretched past what its material takes, though the check may hold"),
     ("W0645", "a weld bead that is too small or too large for the parts it joins, does not fit all the way, or is shorter than counts"),
     ("W0646", "a tolerance on a printed part tighter than its printer holds"),
+    ("W0643", "a loaded column buckles before it carries the load of a case"),
     ("W0644", "a sharp inside corner where a loaded part's section steps concentrates stress (Kt): the fillet that brings it down"),
     // Added with the round-diagnostics work.
     ("E0700", "a round of … leaves a wall … mm thick between … and … near …: a fin or slit, refused"),

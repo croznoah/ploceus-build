@@ -1,0 +1,6 @@
+//! pass makeable(b)
+//! pass setups(b) <= 2
+part b material al6061 made: machined { body = cylinder(d:20,h:60)
+ g = cut tube(od: 20, id: 16, h: 2) at {x:0,y:0,z:30} }
+check makeable(b)
+check setups(b) <= 2

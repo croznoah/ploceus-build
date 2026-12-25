@@ -924,12 +924,10 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
     }
 
     // What parts radiate at each other, by pairs of faces, and how warm each surface is for that.
-    let glow = (setup.still && setup.parts.len() > 1 && faces.iter().any(|f| f.eps > 0.0)).then(|| {
+    let glow = ((setup.still || !cavities.is_empty()) && setup.parts.len() > 1 && faces.iter().any(|f| f.eps > 0.0)).then(|| {
         let mut side = vec![u32::MAX; 6 * n_solid];
         for (i, f) in faces.iter().enumerate() {
-            if !matches!(f.kind, FaceKind::Cavity(_)) {
-                side[6 * f.u as usize + f.at.1] = i as u32;
-            }
+            side[6 * f.u as usize + f.at.1] = i as u32;
         }
         let looks: Vec<(usize, usize)> = faces.iter().map(|f| f.at).collect();
         // (The same parts in another room, or with other heat in them, see the same of each other.)
@@ -1042,13 +1040,24 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                 let ts = skin[i] + 273.15;
                 let room = |share: f64, air: f64| share * f.eps * SIGMA * (ts * ts + (air + 273.15).powi(2)) * (ts + air + 273.15);
                 match f.kind {
-                    FaceKind::Cavity(_) => continue,
+                    // (What it gives the air shut in with it is in the equations already.)
+                    FaceKind::Cavity(m) => {
+                        let air = t[n_solid + m as usize];
+                        if h > 0.0 {
+                            sinks_out.push((f.u, f.area / (f.r_half + 1.0 / h), ht / h, false));
+                        }
+                        skin[i] = (t[u] / f.r_half + setup.h_inside * air + ht) / (1.0 / f.r_half + setup.h_inside + h);
+                        continue;
+                    }
                     FaceKind::Fixed(tf) => {
                         skin[i] = if off { t[u] } else { tf };
                         sinks_out.push((f.u, f.area / f.r_half, tf, true));
                         continue;
                     }
-                    FaceKind::Room => (h, ht) = (h + setup.h_outside, ht + setup.h_outside * setup.ambient_c),
+                    FaceKind::Room => {
+                        let out = setup.h_outside + room(sees(1.0), setup.ambient_c);
+                        (h, ht) = (h + out, ht + out * setup.ambient_c);
+                    }
                     FaceKind::Still(air, spot, open) => {
                         let air = if off { setup.ambient_c } else { air };
                         let out = spot.film(skin[i] - air) + room(sees(open), air);

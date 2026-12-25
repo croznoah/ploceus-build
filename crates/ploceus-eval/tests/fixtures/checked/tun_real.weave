@@ -1,0 +1,11 @@
+//! FAIL sequence("arm=max")
+//! FAIL cycle(arm)
+// 2 mm pin stands in the path of a 0.8 mm blade at r 200
+part base material PETG { body = box(440,440,h:10)
+  pin = add cylinder(d:2,h:15) on body.top at {x:200*cos(45.75),y:200*sin(45.75)} }
+part arm material PETG { body = box(210,0.8,h:5) at {x:105,y:0,z:10.5} }
+assembly {
+ arm hinge +z at {x:0,y:0,z:0} range [0,180]
+}
+check sequence("arm=max")
+check cycle(arm)

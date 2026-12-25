@@ -1,0 +1,48 @@
+//! FAIL drive_torque(arm) <= 300
+//! pass drive_torque(arm) <= 309
+//! FAIL drive_torque(arm, case: lift) <= 2300
+//! pass drive_torque(arm, case: lift) <= 2310
+//! skip drive_torque(arm, case: nix) <= 2310
+//! pass drive_torque(arm, gravity: false) <= 0.01
+//! FAIL drive_torque(arm) <= 0.3 N*m
+//! FAIL holds_at(arm, 60, friction: 150 N*mm)
+//! pass holds_at(arm, 60, friction: 156 N*mm)
+//! pass holds_at(arm, 0, friction: 300 N*mm)
+//! pass holds_at(arm, 0, friction: 310 N*mm)
+//! pass holds_at(arm, 90)
+//! pass holds_at(arm, 0)
+//! FAIL holds_at(arm, 60, spring: 2.6 N*mm/deg, rest: 0)
+//! FAIL holds_at(arm, 60, spring: 2.6 N*mm/deg, rest: 119)
+//! skip holds_at(arm, 120, friction: 1 N*m)
+//! skip holds_at(arm)
+//! FAIL drive_time(arm, motor: 0.4 N*m, speed: 15 rpm) <= 1.1 s
+//! FAIL drive_time(arm, motor: 0.2 N*m, speed: 15 rpm) <= 10 s
+//! FAIL drive_time(arm, motor: 0.4 N*m, speed: 15 rpm) <= 0.9 s
+//! skip drive_time(arm, speed: 15 rpm) <= 2 s
+//! skip drive_time(arm, motor: 0.4 N*m) <= 2 s
+part base material PETG { body = box(20,60,h:10) at {x:0,y:0,z:-40} }
+part arm material s235 { body = box(200,20,h:10) at {x:100,y:0,z:-5} }
+assembly { arm hinge -y at {x:0,y:0,z:0} range [0,90] }
+loadcase lift { load 10 N at {x:200,y:0,z:0} on arm toward -z }
+check drive_torque(arm) <= 300
+check drive_torque(arm) <= 309
+check drive_torque(arm, case: lift) <= 2300
+check drive_torque(arm, case: lift) <= 2310
+check drive_torque(arm, case: nix) <= 2310
+check drive_torque(arm, gravity: false) <= 0.01
+check drive_torque(arm) <= 0.3 N*m
+check holds_at(arm, 60, friction: 150 N*mm)
+check holds_at(arm, 60, friction: 156 N*mm)
+check holds_at(arm, 0, friction: 300 N*mm)
+check holds_at(arm, 0, friction: 310 N*mm)
+check holds_at(arm, 90)
+check holds_at(arm, 0)
+check holds_at(arm, 60, spring: 2.6 N*mm/deg, rest: 0)
+check holds_at(arm, 60, spring: 2.6 N*mm/deg, rest: 119)
+check holds_at(arm, 120, friction: 1 N*m)
+check holds_at(arm)
+check drive_time(arm, motor: 0.4 N*m, speed: 15 rpm) <= 1.1 s
+check drive_time(arm, motor: 0.2 N*m, speed: 15 rpm) <= 10 s
+check drive_time(arm, motor: 0.4 N*m, speed: 15 rpm) <= 0.9 s
+check drive_time(arm, speed: 15 rpm) <= 2 s
+check drive_time(arm, motor: 0.4 N*m) <= 2 s

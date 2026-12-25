@@ -1,0 +1,8 @@
+//! FAIL assembles(i, b)
+//! FAIL assembly_order()
+part b material PETG { body = box(60,60,h:80)
+ c = cut box(50,50,h:60) at {x:0,y:0,z:5}
+ d = cut box(50,50,h:20) at {x:0,y:0,z:65.2} }
+part i material PETG { body = box(40,40,h:1) at {x:0,y:0,z:5} }
+check assembles(i, b)
+check assembly_order()

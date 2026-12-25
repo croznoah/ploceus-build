@@ -1,0 +1,9 @@
+//! FAIL thermal_fit(bar, frame, 23 degC..60 degC)
+//! pass thermal_fit(bar, frame, 23 degC..35 degC)
+design tf5 "x"
+// span: al bar 200 between steel ends?: dilat 200*(23.6-12)e-6*37=0.086, gap 0.05 -> binds
+part frame material s235 { b = box(x: 240, y: 20, z: 40) at {x: 0, y: 0, z: 0}
+  s = cut box(x: 200.05, y: 20, z: 30) at {x: 0, y: 0, z: 10} }
+part bar material al6061 { b = box(x: 200, y: 20, z: 10) at {x: 0, y: 0, z: 10} }
+check thermal_fit(bar, frame, 23 degC..60 degC)
+check thermal_fit(bar, frame, 23 degC..35 degC)

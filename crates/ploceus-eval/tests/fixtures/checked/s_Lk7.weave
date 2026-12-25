@@ -1,0 +1,12 @@
+//! FAIL safety_factor(p) >= 20
+//! FAIL deflection(p) <= 0.5 mm
+//! FAIL stress(p) <= 13 MPa
+design Lk7 "x"
+// C-channel open section torsion: load off shear centre
+part p material al6061 { b = box(x: 300, y: 40, z: 40) at {x: 150, y: 0, z: 0}
+ c = cut box(x: 300, y: 38, z: 36) at {x: 150, y: 2, z: 2} }
+fixed p.b.side(-x)
+load 100 N at {x: 300, y: -20, z: 40} toward -z
+check safety_factor(p) >= 20
+check deflection(p) <= 0.5 mm
+check stress(p) <= 13 MPa

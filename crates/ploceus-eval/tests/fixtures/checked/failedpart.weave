@@ -1,0 +1,61 @@
+//! skip width(b) <= 100
+//! skip mass(b) <= 100 g
+//! skip volume(b) <= 10000
+//! skip min_wall(b) >= 0.5
+//! skip gap(b, c) >= 1
+//! skip tip_angle(b) >= 1
+//! skip fits_bed(b)
+//! skip printable(b)
+//! skip makeable(c)
+//! skip setups(c) <= 3
+//! skip assembles(c, b)
+//! skip assembly_order()
+//! FAIL single_solid(d)
+//! skip fits_bed(d)
+//! skip mass(d) <= 1 g
+//! skip gap(b, d) >= 1
+//! skip stays_put(b, slope: 2 deg)
+//! skip visible(b.body.top) >= 10
+//! skip water_held(b) <= 1 ml
+//! skip drain_time(b) <= 1 s
+//! skip water_left(b) <= 1 ml
+//! skip overhang_area(b) <= 1
+//! skip printed_mass(b) <= 100 g
+//! skip filament(b) <= 10000
+//! skip top(b) <= 100
+//! skip top(b.body) <= 100
+//! skip stackup(b, c) >= 0
+//! FAIL seated(b, c)
+part b material PETG { body = box(20,20,h:20)
+ k = fillet body.top.edges 30 }
+part c material al6061 made: machined { body = box(20,20,h:20) at {x:40,y:0,z:0}
+ k = cut hole(d: 5) on body.nix through }
+part d material PETG { body = foo(20) at {x:80,y:0,z:0} }
+check width(b) <= 100
+check mass(b) <= 100 g
+check volume(b) <= 10000
+check min_wall(b) >= 0.5
+check gap(b, c) >= 1
+check tip_angle(b) >= 1
+check fits_bed(b)
+check printable(b)
+check makeable(c)
+check setups(c) <= 3
+check assembles(c, b)
+check assembly_order()
+check single_solid(d)
+check fits_bed(d)
+check mass(d) <= 1 g
+check gap(b, d) >= 1
+check stays_put(b, slope: 2 deg)
+check visible(b.body.top) >= 10
+check water_held(b) <= 1 ml
+check drain_time(b) <= 1 s
+check water_left(b) <= 1 ml
+check overhang_area(b) <= 1
+check printed_mass(b) <= 100 g
+check filament(b) <= 10000
+check top(b) <= 100
+check top(b.body) <= 100
+check stackup(b, c) >= 0
+check seated(b, c)

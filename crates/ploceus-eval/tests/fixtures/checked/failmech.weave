@@ -1,0 +1,26 @@
+//! skip cycle(arm)
+//! skip sequence("arm=max")
+//! skip drive_torque(arm) <= 100
+//! skip holds_at(arm, 30, friction: 1 N*mm)
+//! skip drive_time(arm, motor: 1 N*m, speed: 20 rpm) <= 10 s
+//! skip assembly_order()
+//! skip assembles(arm)
+//! skip installs_over(arm, base, along: +x)
+//! skip gap(arm, base, pose: "arm=90") >= 0.5
+part base material PETG { body = box(200,200,h:10)
+  pin = add box(20,20,h:15) on body.nix at {x:0,y:60} }
+part arm material PETG { body = box(90,10,h:5) at {x:45,y:0,z:11}
+  k = fillet body.top.edges 30 }
+part lost material PETG { body = foo(3) }
+assembly { 
+ arm hinge +z at {x:0,y:0,z:0} range [0,180]
+}
+check cycle(arm)
+check sequence("arm=max")
+check drive_torque(arm) <= 100
+check holds_at(arm, 30, friction: 1 N*mm)
+check drive_time(arm, motor: 1 N*m, speed: 20 rpm) <= 10 s
+check assembly_order()
+check assembles(arm)
+check installs_over(arm, base, along: x)
+check gap(arm, base, pose: "arm=90") >= 0.5

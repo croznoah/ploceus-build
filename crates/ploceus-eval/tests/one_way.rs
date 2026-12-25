@@ -67,7 +67,7 @@ fn a_missing_tooth_is_found() {
 /// The pawl carried round inside a ring that stands still: said of the hub that turns.
 #[test]
 fn a_pawl_carried_round_in_a_ring() {
-    let c = check("design t\npart ring material PETG fixed {\n  body = cylinder(d: 90, h: 8) at {x: 0, y: 0, z: 0}\n  teeth = cut polygon([for i in 0..14, j in 1..2: [[34, 40][j] * cos(i * 24), [34, 40][j] * sin(i * 24)]], h: 8) at {x: 0, y: 0, z: 0}\n}\npart hub material PETG { body = cylinder(d: 20, h: 6) at {x: 0, y: 0, z: 0} }\npart pawl material PETG {\n  boss = cylinder(d: 8, h: 8) at {x: -22, y: 16, z: 0}\n  arm = add polygon([[-4.4, 34.6], [-4.8, 38.2], [-7.5, 36.4], [-24, 19.5], [-20, 13]], h: 8) at {x: 0, y: 0, z: 0}\n}\nassembly {\n  hub hinge +z at {x: 0, y: 0} continuous\n  pawl hinge +z at {x: -22, y: 16} on hub range [-10, 0]\n}\ncheck one_way(pawl, ring, free: +z)\n");
+    let c = check("design t\npart ring material PETG fixed {\n  body = cylinder(d: 90, h: 8) at {x: 0, y: 0, z: 0}\n  teeth = cut polygon([for i in 0..14, j in 1..2: [[34, 40][j] * cos(i * 24), [34, 40][j] * sin(i * 24)]], h: 8) at {x: 0, y: 0, z: 0}\n}\npart hub material PETG { body = cylinder(d: 20, h: 6) at {x: 0, y: 0, z: 0} }\npart pawl material PETG {\n  boss = cylinder(d: 8, h: 8) at {x: -22, y: 16, z: 0}\n  arm = add polygon([[-4.4, 34.6], [-4.8, 38.2], [-7.5, 36.4], [-24, 19.5], [-20, 13]], h: 8) at {x: 0, y: 0, z: 0}\n}\nassembly {\n  hub hinge +z at {x: 0, y: 0} continuous\n  pawl hinge +z at {x: -22, y: 16} on hub range [-13, 0]\n}\ncheck one_way(pawl, ring, free: +z)\n");
     assert_eq!(c.pass, Some(true), "{}", c.detail);
     assert!(c.detail.contains("`hub` runs free turning about +z") && c.detail.contains("only a spring"), "{}", c.detail);
 }

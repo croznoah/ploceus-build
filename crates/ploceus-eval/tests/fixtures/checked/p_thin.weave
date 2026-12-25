@@ -1,0 +1,7 @@
+//! FAIL printable(b)
+//! FAIL makeable(b)
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+part b { body = box(60,40,h:2)
+ w = add box(60,0.1,h:20) on body.top }
+check printable(b)
+check makeable(b)

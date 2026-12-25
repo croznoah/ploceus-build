@@ -1,0 +1,13 @@
+//! pass safety_factor(r, fine: true) >= 1
+//! pass safety_factor(r, fine: true) <= 2.5
+design pr "ply runner"
+param b = 40 in 20..80
+part r material "Birch plywood" made: cut {
+  body = box(30, 160, h: 9)
+  tab = add box(9, b, h: 9) at {x: 19.5, y: 0, z: 0}
+}
+fixed r.tab
+load 100 N on r.body.top within y -80..-40
+// The same in plywood: its plies slide over each other at the root, off the spikes.
+check safety_factor(r, fine: true) >= 1
+check safety_factor(r, fine: true) <= 2.5

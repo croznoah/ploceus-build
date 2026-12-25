@@ -400,6 +400,20 @@ pub fn thread_torque(f: f64, d_pitch: f64, pitch: f64, mu: f64, r_head: f64) -> 
     f * (d_pitch / 2.0 * (pitch + pi * mu * d_pitch * sec) / (pi * d_pitch - mu * pitch * sec) + mu * r_head)
 }
 
+/// What a steel screw of the usual class (8.8) takes itself, N: pulled, until it starts to give
+/// (640 MPa over the area its thread leaves), and pushed sideways through the thread (0.6 of that).
+/// A stainless A2-70 one takes about 0.7 of it.
+pub fn steel_screw(d: f64, pitch: f64) -> (f64, f64) {
+    let area = std::f64::consts::FRAC_PI_4 * (d - 0.9382 * pitch).max(0.5 * d).powi(2);
+    (640.0 * area, 0.6 * 640.0 * area)
+}
+
+/// The torque that draws an 8.8 screw as tight as it should be (70% of where it gives), N·mm, with
+/// the usual nut factor of 0.2.
+pub fn steel_screw_torque(d: f64, pitch: f64) -> f64 {
+    0.2 * d * 0.7 * steel_screw(d, pitch).0
+}
+
 /// Self-tapping (thread-forming) screw of major diameter `d` and `pitch` engaged `length` mm
 /// in printed `mat`.
 pub fn self_tapping(mat: &Material, d: f64, pitch: f64, length: f64) -> ScrewHold {
@@ -492,7 +506,13 @@ pub fn bolt_bearing(frame: &PrintFrame, load_dir: Vec3, hole_axis: Vec3, d: f64,
         return Err(format!("hole ⌀{} needs the edge distance over the radius and the width over the diameter", g(d)));
     }
     let s_load = frame.strength_along(load_dir);
-    let tau = s_load.min(frame.strength_along(hole_axis)) / 3f64.sqrt();
+    let tau = if frame.material.class == Class::Wood {
+        // (Along the grain wood shears at 7 to 14 MPa, more the denser it is: Wood Handbook, table
+        // 5-3, a little under. What it takes pulled apart across the grain says nothing of that.)
+        16.0 * frame.material.density
+    } else {
+        s_load.min(frame.strength_along(hole_axis)) / 3f64.sqrt()
+    };
     let bearing = d * t * s_load;
     let shear_out = 2.0 * t * (edge - d / 2.0) * tau;
     let net = (width - d) * t * s_load;

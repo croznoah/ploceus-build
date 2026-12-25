@@ -1,0 +1,14 @@
+//! skip assembles(q, b)
+//! skip assembles(b, b)
+//! skip assembles(c, zz)
+//! skip assembles(c, b, foo: 3)
+//! skip assembly_order(first: q)
+//! skip assembly_order(b)
+part b material PETG { body = box(60,60,h:30) }
+part c material PETG { body = box(6,6,h:30) at {x:0,y:0,z:30} }
+check assembles(q, b)
+check assembles(b, b)
+check assembles(c, zz)
+check assembles(c, b, foo: 3)
+check assembly_order(first: q)
+check assembly_order(b)

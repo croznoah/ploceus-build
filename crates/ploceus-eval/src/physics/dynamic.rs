@@ -26,13 +26,15 @@ pub(crate) fn run(world: &World, s: &Settings) -> Arc<dynamics::Report> {
     let Settings { dt, duration, budget, iterations, sleep, sleep_speed, sleep_time, impact_speed, wear_cell, margin, trace_every } = s;
     key.word(bodies.len() as u64);
     for b in bodies {
-        let BodySpec { name, mesh, density, fixed, velocity, spin, friction, restitution, sample_spacing } = b;
+        let BodySpec { name, mesh, density, fixed, velocity, spin, friction, restitution, sample_spacing, centre } = b;
         key.text(name);
         key.mesh(&mesh.positions, &mesh.triangles);
         [*density, *friction, *restitution, *sample_spacing].into_iter().for_each(|x| key.num(x));
         key.word(*fixed as u64);
         key.point(*velocity);
         key.point(*spin);
+        key.word(centre.is_some() as u64);
+        key.point(centre.unwrap_or_default());
     }
     let maybe = |key: &mut Key, x: Option<&[f64]>| {
         key.word(x.is_some() as u64);
@@ -141,7 +143,8 @@ fn group(cx: &Cx, args: &[Arg]) -> Res<Group> {
 
 impl Group {
     fn names(&self, cx: &Cx) -> String {
-        self.parts.iter().map(|&k| format!("`{}`", cx.ev.parts[k].name)).collect::<Vec<_>>().join(" + ")
+        let of = || self.parts.iter().map(|&k| cx.ev.parts[k].name.as_str());
+        of().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(" + ") + &cx.ev.bought_text(of())
     }
     fn weight(&self) -> f64 {
         self.mass * G
@@ -151,7 +154,7 @@ impl Group {
         self.hull.iter().map(|&(x, y)| (x - self.com.x) * d.x + (y - self.com.y) * d.y).fold(f64::NEG_INFINITY, f64::max)
     }
     fn body(&self, name: &str) -> BodySpec {
-        BodySpec::new(name, self.mesh.clone()).density(self.density).friction(self.mu)
+        BodySpec::new(name, self.mesh.clone()).density(self.density).friction(self.mu).centre(self.com)
     }
 }
 
@@ -237,7 +240,7 @@ pub(crate) fn stays_upright(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         world.floor_friction = g.mu;
         let b = world.add(g.body("it"));
         world.loads.push(LoadSpec { body: b, point: at, force: d * f });
-        let r = run(&world, &Settings { duration: 1.0, budget: std::time::Duration::from_millis(800), ..Settings::default() });
+        let r = run(&world, &Settings { duration: 1.0, budget: crate::sim::open(std::time::Duration::from_millis(800)), ..Settings::default() });
         let br = &r.bodies[0];
         let tipped = br.tipped || br.tilt > 25.0;
         pass = !tipped;
@@ -247,7 +250,7 @@ pub(crate) fn stays_upright(cx: &Cx, args: &[Arg]) -> Res<Answer> {
             if tipped { "it TIPS OVER" } else if br.moved > 2.0 { "it slides but stays upright" } else { "it stays upright" },
             r1(br.tilt),
             r1(br.moved),
-            format!("{}{}", run_tier(&r), super::even_mass_note(cx, &g.parts))
+            run_tier(&r)
         );
         detail += &super::wear::rubbing(cx, &r, &g.parts);
     } else {
@@ -297,7 +300,7 @@ pub(crate) fn stays_put(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         world.floor_friction = g.mu;
         world.gravity = (d * slope.dsin() - Vec3::Z * slope.dcos()) * dynamics::G;
         world.add(g.body("it"));
-        run(&world, &Settings { duration: 1.5, budget: std::time::Duration::from_millis(400), ..Settings::default() })
+        run(&world, &Settings { duration: 1.5, budget: crate::sim::open(std::time::Duration::from_millis(400)), ..Settings::default() })
     });
     let mut worst: Option<(f64, String, Arc<dynamics::Report>)> = None;
     for (d, r) in ways.into_iter().zip(runs) {
@@ -318,7 +321,7 @@ pub(crate) fn stays_put(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         "it stays put"
     };
     let pass = moved <= 2.0 && !(b.tipped || b.tilt > 25.0);
-    detail += &format!("; tilted {toward}: {how} (moved {} mm, turned {} deg in {} s) [tier: {}]", r1(moved), r1(b.spun), trim((r.simulated * 100.0).round() / 100.0), format!("{}{}", run_tier(&r), super::even_mass_note(cx, &g.parts)));
+    detail += &format!("; tilted {toward}: {how} (moved {} mm, turned {} deg in {} s) [tier: {}]", r1(moved), r1(b.spun), trim((r.simulated * 100.0).round() / 100.0), run_tier(&r));
     detail += &super::wear::rubbing(cx, &r, &g.parts);
     if !pass {
         detail += ". Give it a flat foot (round bottoms roll), more grip (a TPU pad) or a wider base";
@@ -360,71 +363,101 @@ pub(crate) fn survives_drop(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         Some(e) => cx.num(e, Dim::LENGTH, "from")?,
         None => return Err("from how high? `survives_drop(case, from: 1 m)`".into()),
     };
-    let i = g.parts[0];
-    let (props, guessed) = super::made_of(&cx.ev.parts[i])?;
-    let assumed = if guessed { "; assumes PLA (no material given)" } else { "" };
-    let energy = g.mass * G * hgt; // N·mm
-    let v = (2.0 * dynamics::G * hgt).sqrt();
-    // Land it as modelled and on a corner; keep the hardest first contact.
-    let mut best: Option<(f64, Vec3, String, Vec3)> = None;
-    let c = g.com;
-    for (ax, ay) in [(0.0f64, 0.0f64), (35.0, 30.0), (-30.0, 40.0)] {
-        let (sx, cxx) = ax.to_radians().dsin_cos();
-        let (sy, cy) = ay.to_radians().dsin_cos();
-        let rot = |p: Vec3| {
-            let q = p - c;
-            let q = v3(q.x, q.y * cxx - q.z * sx, q.y * sx + q.z * cxx);
-            let q = v3(q.x * cy + q.z * sy, q.y, -q.x * sy + q.z * cy);
-            q + c
-        };
-        let mesh = g.mesh.map(rot);
-        let low = mesh.positions.iter().map(|p| p.z).fold(f64::INFINITY, f64::min);
-        let mut world = World::new().with_floor(low - 0.05);
-        world.floor_restitution = 0.3;
-        world.add(BodySpec::new("it", mesh).density(g.density).friction(g.mu).velocity(v3(0.0, 0.0, -v)));
-        let r = run(&world, &Settings { duration: 0.05, budget: std::time::Duration::from_millis(250), sleep: false, impact_speed: 10.0, ..Settings::default() });
-        if let Some(imp) = r.impacts.first() {
-            // Back to the part as modelled, to name the corner.
-            let (s2, c2) = (-ay).to_radians().dsin_cos();
-            let (s1, c1) = (-ax).to_radians().dsin_cos();
-            let q = imp.point - c;
-            let q = v3(q.x * c2 + q.z * s2, q.y, -q.x * s2 + q.z * c2);
-            let q = v3(q.x, q.y * c1 - q.z * s1, q.y * s1 + q.z * c1) + c;
-            // Straight down in the landing, in the part's own coordinates.
-            let dn = v3(-s2, 0.0, -c2);
-            let dn = v3(dn.x, dn.y * c1 - dn.z * s1, dn.y * s1 + dn.z * c1);
-            let how = if ax == 0.0 && ay == 0.0 { "as modelled".to_string() } else { "on a corner".to_string() };
-            if best.as_ref().is_none_or(|b| imp.impulse > b.0) {
-                best = Some((imp.impulse, q, how, dn));
+    if !(hgt > 0.0) {
+        return Err("`from:` is how high it falls from, more than 0: `survives_drop(case, from: 1 m)`".into());
+    }
+    // What lies inside it falls with it.
+    let bounds = |k: usize| cx.ev.parts[k].body.as_ref().and_then(|b| b.bounds());
+    let boxes: Vec<_> = g.parts.iter().filter_map(|&k| bounds(k)).collect();
+    let (mut held, mut unknown) = (Vec::new(), Vec::new());
+    let mut mass = g.mass;
+    for k in (0..cx.ev.parts.len()).filter(|k| !g.parts.contains(k)) {
+        let Some((lo, hi)) = bounds(k) else { continue };
+        if !boxes.iter().any(|(a, b)| (0..3).all(|n| lo[n] >= a[n] - 0.01 && hi[n] <= b[n] + 0.01)) {
+            continue;
+        }
+        let name = format!("`{}`", cx.ev.parts[k].name);
+        match cx.mass_g(k) {
+            Ok((grams, _)) => {
+                mass += grams * 1e-3;
+                held.push(name);
             }
+            _ => unknown.push(name),
         }
     }
-    let (_, at, how, down) = best.unwrap_or((0.0, v3(c.x, c.y, g.floor), "as modelled".into(), v3(0.0, 0.0, -1.0)));
-    let m = cx.mesh(i).ok_or("did not build")?;
-    let near = volume_near(&m, at, 10.0);
-    let u = props.yield_xy * props.yield_xy / (2.0 * props.e_xy); // N·mm per mm³
-    let can = u * near;
+    let energy = mass * G * hgt; // N·mm
+    let v = (2.0 * dynamics::G * hgt).sqrt();
+    // The hardest landing is on a corner with the middle of its weight straight above: all of the
+    // energy goes in there. Of those corners, the one with the least behind it that can take it.
+    let c = g.com;
+    let far = |d: Vec3| g.mesh.positions.iter().enumerate().map(|(n, p)| ((*p - c).dot(d), n)).max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)));
+    let mut tips: Vec<usize> = ploceus_kernel::par::map(&(0..400).collect::<Vec<_>>(), |&k| {
+        let z = 1.0 - (2.0 * k as f64 + 1.0) / 400.0;
+        let (s, co) = (2.399963229728653 * k as f64).dsin_cos();
+        let r = (1.0 - z * z).sqrt();
+        far(v3(r * co, r * s, z)).map(|x| x.1)
+    })
+    .into_iter()
+    .flatten()
+    .collect();
+    tips.sort_unstable();
+    tips.dedup();
+    let mut spots: Vec<usize> = Vec::new();
+    for n in tips {
+        let p = g.mesh.positions[n];
+        let out = p - c;
+        let near = spots.iter().any(|&m| (g.mesh.positions[m] - p).length() < 4.0);
+        if spots.len() < 48 && !near && out.length() > 1e-6 && far(out.normalized()).is_some_and(|x| x.0 <= out.length() + 0.02) {
+            spots.push(n);
+        }
+    }
+    let starts: Vec<usize> = g.parts.iter().scan(0, |at, &k| { let was = *at; *at += cx.mesh(k).map_or(0, |m| m.positions.len()); Some(was) }).collect();
+    let mut worst: Option<(f64, usize, f64, Vec3)> = None;
+    for &n in &spots {
+        let i = g.parts[starts.partition_point(|s| *s <= n) - 1];
+        let near = volume_near(&*cx.mesh(i).ok_or("did not build")?, g.mesh.positions[n], 10.0);
+        let can = breaks_at(&super::made_of(&cx.ev.parts[i])?.0) * near;
+        if worst.as_ref().is_none_or(|w| can < w.0) {
+            worst = Some((can, i, near, g.mesh.positions[n]));
+        }
+    }
+    let (can, i, near, at) = worst.ok_or("it has no corner to land on")?;
+    let (props, guessed) = super::made_of(&cx.ev.parts[i])?;
+    let assumed = if guessed { "; assumes PLA (no material given)" } else { "" };
     let pass = energy <= can;
+    let down = (at - c).normalized();
     let face = super::face_toward(cx, i, at, down).map(|f| format!(" (`{f}`)")).unwrap_or_default();
+    let with = if held.is_empty() { String::new() } else { format!(" with {} in it", held.join(", ")) };
     let mut detail = format!(
-        "{} ({}) dropped {} lands hardest {how}, first at {}{face}, at {} m/s with {} J; the {} mm³ of {} within 10 mm of that point can take {} J elastically",
+        "{}{with} ({}) dropped {} lands hardest on its corner at {}{face}, at {} m/s with {} J; the {} mm³ of {} within 10 mm of that point take {} J before they {}",
         g.names(cx),
-        show(g.mass * 1e-3, Dim::MASS),
+        show(mass * 1e-3, Dim::MASS),
         show(hgt, Dim::LENGTH),
         pt(at),
         trim((v / 1000.0 * 100.0).round() / 100.0),
         trim((energy / 1000.0 * 1000.0).round() / 1000.0),
         trim(near.round()),
         props.name,
-        trim((can / 1000.0 * 1000.0).round() / 1000.0)
+        trim((can / 1000.0 * 1000.0).round() / 1000.0),
+        if props.brittle { "crack" } else { "crack (a dent is likely sooner)" }
     );
     if pass {
         detail += ": it survives";
     } else {
         detail += &format!(": it CRACKS there ({}x what it can take). Round that corner (a 3 mm fillet spreads the blow), put more material behind it, or use a tougher material (PETG, or a TPU bumper)", trim((energy / can * 10.0).round() / 10.0));
     }
-    detail += &format!(
-        " [tier: energy method on a hard floor (all the impact energy taken within 10 mm of the first contact; strength along the layers: across them about half), first contact from rigid-body runs{assumed}]"
-    );
+    if !unknown.is_empty() {
+        detail += &format!("; {} in it not counted: no `material` or `mass` on {}", unknown.join(", "), if unknown.len() == 1 { "it" } else { "them" });
+    }
+    detail += &format!(" [tier: energy method on a hard floor (all the impact energy taken within 10 mm of the corner it lands on; strength along the layers: across them about half){assumed}]");
     Ok(Answer::Verdict(pass, detail))
 }
+
+/// What a mm³ of it takes before it cracks, N·mm: what it springs back from, and for what stretches
+/// first, as much on top as it can be stretched once.
+fn breaks_at(m: &ploceus_sim::material::Material) -> f64 {
+    let springs = m.yield_xy / m.e_xy;
+    let more = if m.brittle { 0.0 } else { (if m.class.is_metal() { 0.3 * m.elongation_xy } else { m.strain_single } - springs).max(0.0) };
+    m.yield_xy * (0.5 * springs + more)
+}
+

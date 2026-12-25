@@ -715,17 +715,18 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
         kept[i] = true;
     }
     let pushed = |i: usize| load[3 * from[i] as usize..3 * from[i + 1] as usize].iter().any(|f| f.abs() > 1e-9);
-    let loose: Vec<usize> = { let g = gone(&u); (0..models.len()).filter(|&i| off[i] || g.contains(&i) || !kept[i] && pushed(i)).collect() };
+    let mut loose: Vec<usize> = { let g = gone(&u); (0..models.len()).filter(|&i| off[i] || g.contains(&i) || !kept[i] && pushed(i)).collect() };
     if (!cg.converged || unsettled > 0.05) && loose.is_empty() {
         return Err(out_of_time("solving for how the parts press on each other (it did not settle)"));
     }
 
+    let joints_given = joints;
     // What came of it.
     let results = crate::pool::map(models.len(), |i| {
         let (m, size, p) = &made[i];
         fea::result_of(m, p, size, &u[3 * from[i] as usize..3 * from[i + 1] as usize], &cg)
     });
-    let joints = joints
+    let joints: Vec<JointResult> = joints
         .iter()
         .enumerate()
         .map(|(j, joint)| {
@@ -766,6 +767,18 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             r
         })
         .collect();
+    // (Held back by more than friction gives: it slides away, however far the last round took it.)
+    for (r, joint) in joints.iter().zip(joints_given) {
+        let r: &JointResult = r;
+        if !joint.glued && r.press > 0.0 && r.shear > 1.1 * joint.friction * r.press {
+            for i in [joint.parts.0, joint.parts.1] {
+                if made[i].2.supports.is_empty() && !loose.contains(&i) {
+                    loose.push(i);
+                }
+            }
+        }
+    }
+    loose.sort_unstable();
     let bolts = bolts
         .iter()
         .zip(&rods)

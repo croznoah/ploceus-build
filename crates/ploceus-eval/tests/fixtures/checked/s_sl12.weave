@@ -1,0 +1,9 @@
+//! FAIL assembly_safety(c) >= 1
+design sl12 "x"
+// side 12 N on 9.8 N of weight, needs mu 1.22
+part a material PLA { b = box(x: 80, y: 80, z: 10) at {x: 0, y: 0, z: 0} }
+part c material PLA { b = box(x: 40, y: 40, z: 10) at {x: 0, y: 0, z: 10} }
+fixed a.b.bottom
+load 9.8 N on c.b.top toward -z
+load 12 N at {x: 20, y: 0, z: 11} toward -x
+check assembly_safety(c) >= 1

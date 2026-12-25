@@ -179,7 +179,27 @@ pub(crate) fn solve(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
     // Sections.
     let n = STATIONS;
     let ds = length / n as f64;
-    let ss: Vec<f64> = (0..=n).map(|k| (k as f64 * ds).clamp(1e-4 * length, length * (1.0 - 1e-4))).collect();
+    let mut ss: Vec<f64> = (0..=n).map(|k| (k as f64 * ds).clamp(1e-4 * length, length * (1.0 - 1e-4))).collect();
+    // (A groove narrower than they are apart gets the one nearest to it.)
+    let mut level: Vec<f64> = mesh
+        .triangles
+        .iter()
+        .filter_map(|t| {
+            let [a, b, c] = t.map(|k| mesh.positions[k as usize]);
+            let up = (b - a).cross(c - a);
+            (up.dot(e).abs() > 0.999 * up.length() && up.length() > 1e-9).then(|| proj(a))
+        })
+        .filter(|s| *s > 0.0 && *s < length)
+        .collect();
+    level.sort_by(f64::total_cmp);
+    level.dedup_by(|a, b| *a - *b < 1e-3);
+    for w in level.windows(2).filter(|w| w[1] - w[0] < 1.5 * ds && w[1] - w[0] > 0.05) {
+        let mid = 0.5 * (w[0] + w[1]);
+        let k = ((mid / ds).round() as usize).clamp(1, n - 1);
+        if ss[k] - w[0] < 0.1 * (w[1] - w[0]) || w[1] - ss[k] < 0.1 * (w[1] - w[0]) {
+            ss[k] = mid;
+        }
+    }
     let idx: Vec<usize> = (0..=n).collect();
     let slices: Vec<Slice> = ploceus_kernel::par::map(&idx, |&k| slice(mesh, origin, e, u, v, ss[k], mat.core.as_ref()));
     let last_load = pf.iter().map(|p| proj(p.at)).fold(0.0f64, f64::max).min(length);
@@ -326,7 +346,7 @@ pub(crate) fn solve(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
     let (_, w) = integrate(&mv);
     // Stress at every boundary point of every section.
     let (mut smax, mut s_at) = (0.0f64, origin);
-    let mut tau_max = 0.0f64;
+    let (mut tau_worst, mut turned) = (0.0f64, 0.0f64);
     let mut sig = vec![0.0f64; n + 1];
     for k in 0..=n {
         let s = &slices[k];
@@ -334,8 +354,14 @@ pub(crate) fn solve(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
         let (m, nn, _) = mv[k];
         let a = (-m.dot(v), m.dot(u));
         let (gu, gv) = (ii[0][0] * a.0 + ii[0][1] * a.1, ii[1][0] * a.0 + ii[1][1] * a.1);
-        let rmax = s.pts.iter().map(|p| (p.0 * p.0 + p.1 * p.1).sqrt()).fold(0.0, f64::max);
-        let tau = m.dot(e).abs() * rmax / (s.iuu + s.ivv).max(1e-12);
+        let (j, far) = s.twist();
+        let tau = m.dot(e).abs() * far / j.max(1e-12);
+        // A channel or an angle twists under a load through its middle too: by what the load is off
+        // where it would only bend, about as far as the middle is from half its width.
+        let (lo, hi) = s.pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, p| (a.0.min(p.1), a.1.max(p.1)));
+        let off = if s.hollow { 0.0 } else { (0.5 * (lo + hi)).abs() * mv[k].2.length() };
+        turned += (m.dot(e).abs() + off) / (g_mod * j.max(1e-12)) * ds;
+        tau_worst = tau_worst.max((m.dot(e).abs() + off) * far / j.max(1e-12));
         let mut best = (0.0f64, (0.0, 0.0));
         for p in &s.pts {
             let st = nn / s.area + p.0 * gu + p.1 * gv;
@@ -345,13 +371,12 @@ pub(crate) fn solve(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
             }
         }
         sig[k] = best.0;
-        tau_max = tau_max.max(tau);
         if best.0 > smax {
             smax = best.0;
             s_at = s.centroid + u * best.1.0 + v * best.1.1;
         }
     }
-    if smax > 0.0 && tau_max / smax > 0.4 {
+    if smax > 0.0 && tau_worst / smax > 0.4 {
         return Err("the loads twist it a lot (off its centreline): a bending beam is rough".into());
     }
     let (mut dmax, mut d_k) = (0.0f64, 0usize);
@@ -360,6 +385,11 @@ pub(crate) fn solve(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
             dmax = wk.length();
             d_k = k;
         }
+    }
+    // (Turned by its loads, what is off its middle goes further than the middle does.)
+    let wide = all.iter().map(|p| (p.at - origin - e * proj(p.at)).dot(v).abs()).fold(0.0, f64::max).max(0.5 * slices[k0].depth_along((0.0, 1.0)));
+    if dmax > 0.0 && turned * wide * if both { 0.25 } else { 1.0 } > 0.15 * dmax {
+        return Err("the loads twist it (they act off the line it would only bend about): a bending beam is rough".into());
     }
     let defl_dir = w[d_k].try_normalized().unwrap_or(u);
     // Buckling of a column: compression along the line.
@@ -376,6 +406,9 @@ pub(crate) fn solve(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
         let give: f64 = least.iter().map(|(x, i)| (turn * x).dcos().powi(2) / (e_mod * i)).sum();
         let pcr = if give > 0.0 { slope / give } else { f64::INFINITY };
         Some((pcr / comp, format!("Euler column {}, {} mm, I from {} mm⁴ up: buckles at {} N against {} N", if both { "fixed at both ends" } else { "fixed at one end, free at the other" }, g(reach), g(imin), g(pcr), g(comp))))
+    } else if comp < 0.0 && in_reach.iter().all(|&k| slices[k].area > 0.0 && sig[k] < 2.0 * -comp / slices[k].area) {
+        // (Pulled in every fibre.)
+        Some((f64::INFINITY, "it is pulled along its length, not pressed: nothing to buckle".to_string()))
     } else {
         None
     };
@@ -404,6 +437,8 @@ pub(crate) fn solve(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
         tier,
         first_mesh: None,
         one_mesh: false,
+        settled: true,
+        holed: false,
         fea: false,
         max_defl: dmax,
         defl_at: slices[d_k].centroid,

@@ -110,7 +110,10 @@ fn even(s: &Shape, t: f64, share: f64, r: &mut Report) -> bool {
         r.add("W0765", "Not sheet", &[at], format!("it is not sheet: no one thickness runs through it (most of it is {} mm)", mm(t)), "give it one thickness everywhere (`shell`, or walls all of one `t:`), or say how it is made: `made: machined`".into());
         return false;
     }
-    if area > (0.02 * total).max(2.0) {
+    // (Thinner is sure, by the ball and straight through: a recess or a hollow. Thicker is often
+    // only a corner.)
+    let dug: f64 = off.iter().filter(|x| x.2 < t).map(|x| x.0).sum();
+    if area > (0.02 * total).max(2.0) || dug > 20.0 {
         off.sort_by(|a, b| b.2.total_cmp(&a.2));
         r.add(
             "W0765",
@@ -143,6 +146,16 @@ pub fn bent(s: &Shape, m: &Material, r: &mut Report) {
     r.takes = format!("{} mm sheet, {}", mm(t), if bends.is_empty() { "no bends".to_string() } else { plural(bends.len(), "bend") });
     // Folds left sharp: longer than the sheet is thick, or they are only corners of its outline.
     let folds = folds(s, t);
+    use crate::material::{Class, Made};
+    let brittle = m.bend.is_none() && (matches!(m.class, Class::Ceramic | Class::Wood | Class::Composite) || m.made == Made::Cast || m.name.starts_with("Tool steel") || m.name.starts_with("Spring steel"));
+    if brittle && !(bends.is_empty() && folds.is_empty()) {
+        let at: Vec<Vec3> = bends.iter().map(|b| b.inside.mid).chain(folds.iter().map(|c| c.p)).collect();
+        r.add("W0766", "Not a material that bends", &at, format!("{} does not bend: it cracks", m.name), "a sheet that does (aluminium 5052, mild steel, stainless 304), or flat pieces joined at the corners".into());
+        return;
+    }
+    if m.bend.is_none() && !bends.is_empty() {
+        r.ok(format!("how tight {} bends not judged (no figure for it)", m.name));
+    }
     let least = m.bend.map(|b| (b * t).max(0.1 * t));
     let want = least.unwrap_or(t).max(0.5 * t);
     if !folds.is_empty() {
@@ -182,11 +195,33 @@ pub fn bent(s: &Shape, m: &Material, r: &mut Report) {
             }
         }
     }
+    // The same of a cutout of any other shape, by its rim on the leg.
+    for (b, l) in bends.iter().flat_map(|b| b.legs.iter().map(move |l| (b, l))) {
+        for f in (0..s.b.faces.len()).map(|f| FaceId(f as u32)) {
+            let Surface::Plane { .. } = s.b.surface_of(f) else { continue };
+            for lp in s.b.faces[f.ix()].loops.iter().skip(1) {
+                let edges: Vec<EdgeId> = s.b.loops[lp.ix()].coedges.iter().map(|c| s.b.coedges[c.ix()].edge).collect();
+                let rim: Vec<Vec3> = edges.iter().flat_map(|e| { let c = &s.b.edges[e.ix()]; (0..8).map(move |k| c.curve.eval(c.t0 + (c.t1 - c.t0) * k as f64 / 8.0)) }).collect();
+                let Some(p) = rim.first() else { continue };
+                if s.normal(f, *p).dot(l.normal).abs() < 0.999 || rim.iter().any(|p| (*p - l.from).dot(l.normal).abs() > 1.5 * t) {
+                    continue;
+                }
+                let of = edges.iter().flat_map(|e| s.b.edge_faces(*e)).find(|g| *g != f).unwrap_or(f);
+                if s.holes().any(|h| h.face == of) {
+                    continue;
+                }
+                let gap = rim.iter().filter(|p| (**p - l.from).dot(b.inside.axis).abs() < l.half).map(|p| (*p - l.from).dot(l.out)).fold(f64::INFINITY, f64::min);
+                if gap > 0.0 && gap < 0.99 * rules::HOLE_TO_BEND * t && gap < l.length {
+                    near.push((gap, *p, of));
+                }
+            }
+        }
+    }
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     if let Some(x) = near.first() {
         r.add("W0767", "Holes too near a bend", &near.iter().map(|x| x.1).collect::<Vec<_>>(), format!("`{}` is {} mm from a bend: nearer than {} mm it is pulled out of round", s.label(x.2), mm(x.0.max(0.0)), mm(rules::HOLE_TO_BEND * t)), format!("move it {} mm further out", mm(rules::HOLE_TO_BEND * t - x.0)));
     }
-    small(s, t, rules::SHEET_HOLE, 0.95, r);
+    small(s, m, t, rules::SHEET_HOLE, 0.95, r);
 }
 
 /// Whether a face is one of the sheet's two sides: a flat one with another a thickness behind it.
@@ -196,11 +231,30 @@ fn a_side(s: &Shape, f: FaceId, t: f64) -> bool {
 }
 
 /// Holes and webs too small for the sheet they are in.
-fn small(s: &Shape, t: f64, hole: f64, web: f64, r: &mut Report) {
+fn small(s: &Shape, m: &Material, t: f64, hole: f64, web: f64, r: &mut Report) {
     let mut tiny: Vec<_> = s.holes().filter(|h| 2.0 * h.r < hole * t - 1e-3).collect();
     tiny.sort_by(|a, b| a.r.total_cmp(&b.r));
     if let Some(h) = tiny.first() {
         r.add("W0769", "Holes too small for the sheet", &tiny.iter().map(|h| h.mid).collect::<Vec<_>>(), format!("{} narrower than {} mm sheet allows: `{}` is {} mm wide", plural(tiny.len(), "hole"), mm(t), s.label(h.face), mm(2.0 * h.r)), format!("{} mm or more, or drill it afterwards", mm(hole * t)));
+    }
+    // A slot too narrow to be cut: another face across it, nearer than the least hole. (The cut
+    // itself takes a few tenths of a millimetre: a slit no wider than that is one pass of it, as at
+    // the corners of a folded box.)
+    let slot = if m.class.is_metal() { rules::CUT_HOLE.min(hole) * t } else { 0.2 };
+    let facing = s.each(|i| {
+        let x = &s.spots[i];
+        if s.skipped(x.face) || !s.body(x.face) || matches!(s.b.surface_of(x.face), Surface::Cylinder { .. }) || a_side(s, x.face, t) {
+            return None;
+        }
+        let d = s.far(x.p + x.n * 1e-4, x.n).filter(|d| *d < slot - 2e-3 && !(m.class.is_metal() && (rules::SLIT.0.max(0.04 * t)..=rules::SLIT.1).contains(d)))?;
+        let over = s.spots.iter().any(|y| y.face != x.face && y.n.dot(x.n) < -0.95 && (y.p - (x.p + x.n * d)).dot(x.n).abs() < 0.02 && y.p.distance(x.p + x.n * d) < 2.0 * t.max(1.0));
+        over.then_some((d, x.p, x.area, x.face))
+    });
+    let mut narrow: Vec<_> = facing.into_iter().flatten().collect();
+    narrow.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if narrow.iter().map(|x| x.2).sum::<f64>() > 2.0 {
+        let (d, _, _, f) = narrow[0];
+        r.add("W0769", "Slots too narrow for the sheet", &narrow.iter().map(|x| x.1).step_by((narrow.len() / 12).max(1)).collect::<Vec<_>>(), format!("`{}` leaves a slot {} mm wide in {} mm sheet: too narrow to be cut", s.label(f), mm(d), mm(t)), format!("{} mm or more", mm(slot)));
     }
     // Teeth taper: they are as thick as half-way up them.
     let fine: Vec<(f64, f64, Vec3)> = {
@@ -221,7 +275,7 @@ fn small(s: &Shape, t: f64, hole: f64, web: f64, r: &mut Report) {
         spots.extend(w.iter().skip(1).map(|x| x.1));
         r.add("W0769", "Strips too narrow", &spots, if *k < 0.05 { format!("two cuts meet at a point at `{face}`: what is left between them there has no width") } else { format!("a strip {} mm wide is left at `{face}` in {} mm sheet: it warps or burns away", mm(*k), mm(t)) }, if *k < 0.05 { format!("let the cuts run into each other clearly, or leave {} mm between them; at a corner where two bends meet, a square notch as wide as the bends reach leaves no such point", mm(web * t)) } else { format!("{} mm or more", mm(web * t)) });
     }
-    if tiny.is_empty() && w.is_empty() && tooth.is_none() {
+    if tiny.is_empty() && w.is_empty() && tooth.is_none() && narrow.is_empty() {
         r.ok("holes and strips wide enough");
     }
 }
@@ -279,5 +333,5 @@ pub fn cut(s: &Shape, m: &Material, r: &mut Report) {
         of.dedup();
         r.ok(format!("then drilled: {}", of.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>().join(", ")));
     }
-    small(s, t, if wood { 0.0 } else { rules::CUT_HOLE }, if wood { rules::CUT_WEB.min(5.0 / t) } else { rules::CUT_WEB }, r);
+    small(s, m, t, if wood { 0.0 } else { rules::CUT_HOLE }, if wood { rules::CUT_WEB.min(5.0 / t) } else { rules::CUT_WEB }, r);
 }

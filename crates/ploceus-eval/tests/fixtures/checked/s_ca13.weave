@@ -1,0 +1,9 @@
+//! FAIL safety_factor(s) >= 2
+//! FAIL deflection(s) <= 1 mm
+design ca13 "x"
+// thin col: loaded over critical: 1000 N(SF .567): safety_factor should warn
+part s material al6061 { b = box(x: 10, y: 10, z: 500) at {x: 0, y: 0, z: 0} }
+fixed s.b.bottom
+load 1000 N on s.b.top toward -z
+check safety_factor(s) >= 2
+check deflection(s) <= 1 mm

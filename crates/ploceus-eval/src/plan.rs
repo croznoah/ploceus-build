@@ -921,6 +921,9 @@ pub(crate) fn check_assembles(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, St
     let Some(first) = names.first() else { return Err("`assembles` takes the part that goes in, and what it goes into: `assembles(pcb, box)`".into()) };
     let part = |n: &str| ev.part_index.get(n).and_then(|&i| ev.parts.get(i)).ok_or_else(|| format!("no part `{n}` (write the check below the parts)"));
     let mover = part(first)?;
+    if names[1..].contains(first) {
+        return Err(format!("`assembles` takes the part that goes in, then the others: `{first}` cannot go past itself"));
+    }
     let others: Vec<&PartModel> = if names.len() > 1 { names[1..].iter().map(|n| part(n)).collect::<Result<_, _>>()? } else { ev.parts.iter().filter(|p| p.name != *first && p.body.is_some()).collect() };
     let budget = budget_arg(ev, args, 1500.0)?;
     let m = Solid::new(mover).ok_or_else(|| format!("`{first}` did not build"))?;

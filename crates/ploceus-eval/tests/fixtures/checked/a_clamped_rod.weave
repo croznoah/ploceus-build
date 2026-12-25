@@ -1,0 +1,8 @@
+//! pass safety_factor(rod, fine: true) >= 2.6
+//! pass safety_factor(rod, fine: true) <= 3.4
+// 32 M / (pi d^3) = 119.7 MPa at the clamp's edge, M = 17.9 N x 42 mm: 3.1 against 370 MPa
+part rod material aisi1018 { body = cylinder(d: 4, h: 64) }
+fixed rod.body.side within z 0..22
+load 17.9 N at {x: 0, y: 0, z: 64} on rod toward +x
+check safety_factor(rod, fine: true) >= 2.6
+check safety_factor(rod, fine: true) <= 3.4

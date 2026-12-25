@@ -1,0 +1,10 @@
+//! FAIL tip_angle(b) >= 15
+//! FAIL stays_upright(b, push: 0.05 N, toward: -x)
+//! FAIL stays_put(b, slope: 5 deg)
+part b material PETG { base = box(40,40,h:5)
+  mast = add box(12,30,h:150) on base.top
+  h = cut hole(M12 clearance) on mast.side(+x) at {y:0,z:140} through }
+hardware M12x100 hex bolt x1 at b.h nut: plain
+check tip_angle(b) >= 15
+check stays_upright(b, push: 0.05 N, toward: -x)
+check stays_put(b, slope: 5 deg)

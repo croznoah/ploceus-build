@@ -1,0 +1,8 @@
+//! pass min_wall(b) >= 0.226
+//! FAIL min_wall(b) >= 0.368
+// two square pockets meeting corner to corner 0.3 apart
+part b material PETG { body = box(60,60,h:20)
+ c = cut box(20,20,h:20) at {x:-10.1,y:-10.1,z:0}
+ d = cut box(20,20,h:20) at {x:10.1,y:10.1,z:0} }
+check min_wall(b) >= 0.226
+check min_wall(b) >= 0.368

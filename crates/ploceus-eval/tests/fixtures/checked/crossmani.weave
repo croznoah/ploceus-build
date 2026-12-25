@@ -1,0 +1,7 @@
+//! FAIL makeable(b)
+//! FAIL min_wall(b) >= 5
+part b material al6061 made: machined { body = box(100,100,h:100)
+ c = cut cylinder(d:20,h:100) at {x:0,y:-50,z:40} along +y
+ d = cut cylinder(d:20,h:100) at {x:-50,y:0,z:60.2} along +x }
+check makeable(b)
+check min_wall(b) >= 5

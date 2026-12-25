@@ -639,7 +639,7 @@ def main():
     ap.add_argument("--effort", default="medium")
     ap.add_argument("--repeat", type=int, default=1)
     ap.add_argument("--budget", type=float, default=1.5, help="max USD-equivalent per task")
-    ap.add_argument("--timeout", type=int, default=900)
+    ap.add_argument("--timeout", type=int, default=3600)
     ap.add_argument("--judge-model", default="opus")
     ap.add_argument("--no-judge", action="store_true")
     ap.add_argument("--no-build-tool", dest="build_tool", action="store_false",

@@ -142,13 +142,13 @@ LOADS, SUPPORTS AND STRENGTH (structural boundary conditions, not print supports
   hinge_strain(p.f, angle: …), pullout(p.screws), strip_torque, bearing(p.holes, load: …, toward: …)
   `ploceus docs sims`: shaking (natural_frequency, shake_safety), strength when hot (heat_safety),
   bending far and rubber (flex), parts screwed or glued together (assembly_safety), welds (weld_safety), what can go (spare_material)
-  `fine: true` on a check (or `ploceus build --sim fine`) runs fine FEA: up to 20 s per part and
+  `fine: true` on a check (or `ploceus build --sim fine`) runs fine FEA, some seconds or more per part and
   case, each run named on stderr. A load `at` a point is spread over a patch about one element
   across (the note gives it): the stress right under it is that patch's; `on` a face is exact.
 
   Every build answers with a `structural:` note per loaded, held part and case: deflection, peak
   stress, safety factor, and the tier that answered (a beam, a flat part of one thickness with
-  any outline loaded across or in its plane, or a vessel model in ms; FEA, cached and within ~2 s, when the part is not a clean
+  any outline loaded across or in its plane, or a vessel model in ms; FEA, cached, when the part is not a clean
   case or the answer is within 30% of its limit), its assumptions and what it did not run. A
   check FEA cannot finish in the build's time is skipped, saying why and giving the line with
   `fine: true`; keep the check (it runs again every build) rather than deleting it.

@@ -209,7 +209,7 @@ fn a_sharp_step_warns_with_the_fillet_that_fixes_it() {
 #[test]
 fn snap_hinge_screws_and_bolts() {
     let _one = no_cache();
-    let src = "printer { material: PLA }\npart box {\n  body = box(60, 40, h: 25)\n  hollow = shell body.top 2\n  posts = add cylinder(d: 7, h: 23) on hollow.floor at corners(48, 28)\n  pilot = cut hole(M3 tap, depth: 10) on posts.top\n}\npart lid {\n  plate = box(60, 40, h: 3) on box.body.top\n  screws = cut hole(M3 countersunk) on plate.top at corners(48, 28) through\n  clip = add snap_hook(w: 8, overlap: 0.8) on plate.bottom at {x: 0, y: 12} toward +y\n}\nhardware M3x12 countersunk x4 at lid.screws\ncheck pullout(lid.screws) >= 200 N\ncheck strip_torque(lid.screws) >= 0.3 N*m\ncheck snap_strain(lid.clip) <= 0.01\n";
+    let src = "printer { material: PLA }\npart box {\n  body = box(60, 40, h: 25)\n  hollow = shell body.top 2\n  posts = add cylinder(d: 9, h: 23) on hollow.floor at corners(48, 28)\n  pilot = cut hole(M3 tap, depth: 10) on posts.top\n}\npart lid {\n  plate = box(60, 40, h: 3) on box.body.top\n  screws = cut hole(M3 countersunk) on plate.top at corners(48, 28) through\n  clip = add snap_hook(w: 8, overlap: 0.8) on plate.bottom at {x: 0, y: 12} toward +y\n}\nhardware M3x12 countersunk x4 at lid.screws\ncheck pullout(lid.screws) >= 200 N\ncheck strip_torque(lid.screws) >= 0.3 N*m\ncheck snap_strain(lid.clip) <= 0.01\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
     // Pull-out: shearing PLA on the pitch cylinder of an M3 over the thread it bites, four screws.

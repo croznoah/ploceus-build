@@ -74,12 +74,12 @@ pub(crate) fn tip_angle(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer>
     let (mut wsum, mut wmom) = (0.0, Vec3::ZERO);
     for &k in &group {
         let m = posed_mesh(cx, k, &values).ok_or_else(|| format!("`{}` did not build", cx.ev.parts[k].name))?;
-        let (g, _) = cx.mass_g(k)?;
-        let mm = super::tri_mesh(&m).mass();
-        let w = g * 1e-3 * ploceus_lang::units::G; // N
-        forces.push((mm.centroid, v3(0.0, 0.0, -w)));
+        let whole = cx.weight(k)?;
+        let at = pose_of(cx, &cx.ev.parts[k].name, &values).to_world(whole.at);
+        let w = whole.grams * 1e-3 * ploceus_lang::units::G; // N
+        forces.push((at, v3(0.0, 0.0, -w)));
         wsum += w;
-        wmom += mm.centroid * w;
+        wmom += at * w;
         meshes.push(m);
     }
     let com = wmom / wsum;
@@ -164,10 +164,11 @@ pub(crate) fn tip_angle(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer>
         least.0,
         Dim::ANGLE,
         format!(
-            " for {}{posed}{rocked}{loads_text}: centre of mass {} ({} total), centre of pressure ({}, {}) on the floor; {what} near x {}, y {} [tier: reduced (statics on the footprint as posed)]",
+            " for {}{posed}{rocked}{loads_text}: centre of mass {} ({} total{}), centre of pressure ({}, {}) on the floor; {what} near x {}, y {} [tier: reduced (statics on the footprint as posed)]",
             parts.join(" + "),
             pt(com),
             show(wsum / ploceus_lang::units::G * 1e-3, Dim::MASS),
+            cx.ev.bought_text(group.iter().map(|&k| cx.ev.parts[k].name.as_str())),
             r1(px),
             r1(py),
             trim(least.1.0.round()),

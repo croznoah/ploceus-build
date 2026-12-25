@@ -292,6 +292,56 @@ pub(crate) fn check(ev: &Ev, args: &[Arg]) -> Result<Result_, String> {
         res.push((u, blocked.len() as f64 * h, wide.len() as f64 * h));
     }
     let tol = 1.5 * h;
+    let mut tight: Vec<(Vec3, f64)> = Vec::new();
+    // The grid is coarse: the ways it lets through are measured on the skins themselves, each and
+    // a little to either side.
+    let exact = |u: Vec3| -> f64 {
+        const BIN: f64 = 0.02;
+        let v = axis.cross(u);
+        let span = rm.positions.iter().map(|p| p.dot(v)).fold((f64::INFINITY, f64::NEG_INFINITY), |a, x| (a.0.min(x), a.1.max(x)));
+        let n = (((span.1 - span.0) / BIN).ceil() as usize).clamp(1, 20_000);
+        let bin = (span.1 - span.0) / n as f64;
+        // The least (`far` false) or the most of each bin along `u`, over the triangles.
+        let edge = |m: &ploceus_kernel::Mesh, far: bool| {
+            let none = if far { f64::NEG_INFINITY } else { f64::INFINITY };
+            let mut out = vec![none; n];
+            for t in &m.triangles {
+                let q = t.map(|k| { let p = m.positions[k as usize]; (p.dot(v) - span.0, p.dot(u)) });
+                let (a, b) = q.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, x| (a.0.min(x.0), a.1.max(x.0)));
+                if b <= 0.0 || a >= span.1 - span.0 {
+                    continue;
+                }
+                let from = ((a / bin - 0.5).ceil().max(0.0)) as usize;
+                for (k, o) in out.iter_mut().enumerate().skip(from) {
+                    let x = (k as f64 + 0.5) * bin;
+                    if x > b {
+                        break;
+                    }
+                    for (i, j) in [(0, 1), (1, 2), (2, 0)] {
+                        let (p, r) = (q[i], q[j]);
+                        if (p.0 - x) * (r.0 - x) <= 0.0 && (p.0 - r.0).abs() > 1e-12 {
+                            let y = p.1 + (r.1 - p.1) * (x - p.0) / (r.0 - p.0);
+                            *o = if far { o.max(y) } else { o.min(y) };
+                        }
+                    }
+                }
+            }
+            out
+        };
+        edge(&pm, false).iter().zip(edge(&rm, true)).filter(|(p, r)| **p < r - 0.05).count() as f64 * bin
+    };
+    let near: Vec<usize> = (0..res.len()).filter(|&i| res[i].1 <= tol).collect();
+    let measured = ploceus_kernel::par::map(&near, |&i| {
+        let u = res[i].0;
+        let side = axis.cross(u);
+        [0.0f64, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5, 2.0, -2.0, 2.5, -2.5].iter().map(|d| { let a = d.to_radians(); (u * a.dcos() + side * a.dsin()).normalized() }).map(|u| (u, exact(u))).find(|x| x.1 <= 0.03).unwrap_or_else(|| (u, exact(u)))
+    });
+    for (&i, (u, w)) in near.iter().zip(measured) {
+        res[i] = (u, if w <= 0.03 { 0.0 } else { w.max(tol + 1e-6) }, res[i].2);
+        if w > 0.03 {
+            tight.push((u, w));
+        }
+    }
     let free: Vec<Vec3> = res.iter().filter(|(_, w, _)| *w <= tol).map(|(u, _, _)| *u).collect();
     let len_word = word(axis);
     let modelled = if overlap > rcells.len() / 50 { format!(" (they overlap as modelled: `{mover}` presses on `{fixed}`)") } else { String::new() };
@@ -313,8 +363,11 @@ pub(crate) fn check(ev: &Ev, args: &[Arg]) -> Result<Result_, String> {
             ),
         });
     }
-    let (bu, bw, r_width) = res.iter().cloned().min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
-    let r1 = |x: f64| trim((x * 10.0).round() / 10.0);
+    let (mut bu, mut bw, r_width) = res.iter().cloned().min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+    if let Some(t) = tight.iter().min_by(|a, b| a.1.total_cmp(&b.1)) {
+        (bu, bw) = *t;
+    }
+    let r1 = |x: f64| trim((x * 100.0).round() / 100.0);
     let flex = bw < 0.4 * r_width && bw <= 3.0;
     Ok(Result_ {
         pass: false,

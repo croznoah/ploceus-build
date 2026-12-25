@@ -1,0 +1,7 @@
+//! pass thermal_fit(bar, frame, 20 degC..60 degC)
+design tf11 "x"
+// POM bar 200 with 2 mm gap: grows .78 <2 : fits
+part frame material s235 { b = box(x: 240, y: 20, z: 40) at {x: 0, y: 0, z: 0}
+  s = cut box(x: 202, y: 20, z: 30) at {x: 0, y: 0, z: 10} }
+part bar material pom { b = box(x: 200, y: 20, z: 10) at {x: 0, y: 0, z: 10} }
+check thermal_fit(bar, frame, 20 degC..60 degC)

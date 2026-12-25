@@ -1,0 +1,28 @@
+//! skip fatigue(bar, cycles: 500000000) >= 1
+//! skip creep(bar, for: 1 year) <= 1 mm
+//! skip safety_factor(bar) >= 2
+//! skip stress(bar) <= 100 MPa
+//! skip deflection(bar) <= 1 mm
+//! skip natural_frequency(bar) >= 2 Hz
+//! skip heat_safety(bar, at: 60 degC) >= 2
+//! skip flex(bar) <= 1 mm
+//! skip assembly_safety(bar) >= 1
+//! skip shake_safety(bar, at: 50 Hz, by: 1 gee) >= 1
+//! skip spare_material(bar) <= 1
+design fa15 "x"
+// bad load line (unknown face) -> not pass
+part bar material al6061 { b = box(x: 100, y: 10, z: 5) at {x: 50, y: 0, z: 0} }
+fixed bar.b.side(-x)
+load 10 N on bar.b.side(+x) toward -z
+load 1000 N on bar.zz.top toward -z
+check fatigue(bar, cycles: 500000000) >= 1
+check creep(bar, for: 1 year) <= 1 mm
+check safety_factor(bar) >= 2
+check stress(bar) <= 100 MPa
+check deflection(bar) <= 1 mm
+check natural_frequency(bar) >= 2 Hz
+check heat_safety(bar, at: 60 degC) >= 2
+check flex(bar) <= 1 mm
+check assembly_safety(bar) >= 1
+check shake_safety(bar, at: 50 Hz, by: 1 gee) >= 1
+check spare_material(bar) <= 1

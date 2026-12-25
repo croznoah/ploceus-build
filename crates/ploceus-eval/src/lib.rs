@@ -85,6 +85,7 @@ pub mod studies;
 pub mod welds;
 pub mod precision;
 mod kept;
+mod walls;
 mod neartree;
 mod stroke;
 mod swept;
@@ -490,6 +491,8 @@ pub(crate) struct Ev {
     pub held_loads: Vec<(String, String)>,
     /// Pairs of parts screws join (a part with itself: screws into nothing).
     pub screwed: Vec<(String, String)>,
+    /// What the bought things weigh, by the part each is in ([`hardware::weighed`]).
+    pub(crate) bought: Vec<(String, material::Weight)>,
     /// How exact the parts are made (`tolerance …`), once every part is built.
     pub precise: std::sync::Arc<Vec<precision::Precise>>,
 }
@@ -591,6 +594,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         endless: HashMap::new(),
         held_loads: Vec::new(),
         screwed: Vec::new(),
+        bought: Vec::new(),
         precise: Default::default(),
         sim_variant: variant.is_some(),
         mounted: file.items.iter().any(|i| matches!(i, Item::Settings { kind, .. } if kind.name == "mounted")),
@@ -932,6 +936,22 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         model.notes.push(n);
     }
     hardware::said_once(ev, model);
+    // What stands or turns weighs with what is bolted to it.
+    if hardware::weight_asked(file) {
+        ev.bought = hardware::weighed(model);
+        if !ev.bought.is_empty() {
+            for it in &file.items {
+                if let Item::Check { expr, .. } | Item::Require { expr, .. } = it
+                    && expr::check_text(expr).contains("tip_angle(")
+                {
+                    let r = ev.check(expr);
+                    if let Some(slot) = model.checks.iter_mut().find(|c| c.text == r.text) {
+                        *slot = r;
+                    }
+                }
+            }
+        }
+    }
     model.bom = bom;
     // Say what was checked, so a clean build is not read as "the design works".
     let has_ref = ev.parts.iter().any(|p| p.reference);

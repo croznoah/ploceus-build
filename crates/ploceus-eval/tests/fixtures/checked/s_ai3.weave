@@ -1,0 +1,16 @@
+//! FAIL air_rise(box1) <= 20 K
+//! FAIL temperature(brd) <= 60 degC
+//! FAIL cooling_time(brd, to: 40 degC) <= 1 min
+//! skip heat_safety(box1, case: busy) >= 1
+design ai3 "x"
+// air_rise with cases: heat in loadcases
+part box1 material PLA { b = box(x: 100, y: 100, z: 50) at {x: 0, y: 0, z: 0}
+ c = cut box(x: 95, y: 95, z: 45) at {x: 0, y: 0, z: 2.5} }
+part brd reference { b = box(x: 60, y: 60, z: 2) at {x: 0, y: 0, z: 20} }
+ambient 23 degC
+loadcase idle { heat 1 W in brd }
+loadcase busy { heat 10 W in brd }
+check air_rise(box1) <= 20 K
+check temperature(brd) <= 60 degC
+check cooling_time(brd, to: 40 degC) <= 1 min
+check heat_safety(box1, case: busy) >= 1

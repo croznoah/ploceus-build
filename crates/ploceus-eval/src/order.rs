@@ -195,6 +195,8 @@ struct Work<'a> {
     /// does not change with how busy the machine is.
     spent_ms: f64,
     pairs: Pairs,
+    /// Catches that would bend a part further than it takes.
+    tight: Vec<String>,
     /// What asking for sets of parts may take (rays): as much again as for single parts.
     most: u64,
     /// How soon a part comes out after another, least first (none: by size alone).
@@ -326,7 +328,9 @@ impl Work<'_> {
                 // Pass 3: off past a snap that bends.
                 if removed.is_none() && !snapped && self.spent_ms <= self.budget {
                     snapped = true;
+                    self.tight.clear();
                     removed = unheld.iter().find_map(|&i| self.snaps_off(i, &left));
+                    said.extend(self.tight.iter().take(3).cloned());
                 }
             }
             // The part it was to start from may be the one that goes on last: a bracket hooked over
@@ -395,7 +399,18 @@ impl Work<'_> {
                 let (Some(a), Some(b)) = (&parts[i].body, &parts[j].body) else { return false };
                 match crate::motion::push_off(a, b) {
                     // (A circuit board does not bend past a ledge, nor a thick wall round it.)
-                    Some((way, depth)) if way.dot(d) > 0.999 && let Some((k, strain)) = crate::motion::gives(a, b, [parts[i].reference, parts[j].reference]) => {
+                    Some((way, depth))
+                        if way.dot(d) > 0.999
+                            // (One shut in a sealed hollow comes out through no wall, however thin it is.)
+                            && !solids[j].as_ref().zip(solids[i].as_ref()).is_some_and(|(o, m)| o.sealed_around(m.centre))
+                            && let Some((k, strain)) = crate::motion::gives(a, b, [parts[i].reference, parts[j].reference]) =>
+                    {
+                        let takes = bends_once(&parts[[i, j][k]]);
+                        if strain > takes {
+                            let pc = |x: f64| trim((x * 1000.0).round() / 10.0);
+                            self.tight.push(format!("to snap past the catch {} mm deep `{}` would bend about {}%, more than it takes ({}%): make the catch shallower, or what bends thinner or longer", trim((depth * 100.0).round() / 100.0), parts[[i, j][k]].name, pc(strain), pc(0.5 * takes)));
+                            return false;
+                        }
                         let much = if strain >= 0.01 { format!(", about {}%", trim((strain * 100.0).round())) } else { String::new() };
                         past.push(format!("a catch {} mm deep (`{}` bends for it{much})", trim((depth * 100.0).round() / 100.0), parts[[i, j][k]].name));
                         true
@@ -509,9 +524,15 @@ pub(crate) fn order(all: &[PartModel], solids: &[Option<Solid>], first: Option<u
     let screws_left: Vec<usize> = (0..screws.len()).filter(|&g| own[g] && !screws[g].into.is_empty()).collect();
     // (A longer budget asked for goes to the parts too.)
     let per_part = (budget / parts.len().max(1) as f64).clamp(150.0, if budget > 16000.0 { budget } else { 1200.0 });
-    let mut work = Work { parts: all, solids, screws: &screws, fixed: &fixed, named, budget, per_part, spent_ms: 0.0, pairs: Pairs::new(&parts, solids), most: (budget * crate::plan::RAYS_PER_MS) as u64, near };
+    let mut work = Work { parts: all, solids, screws: &screws, fixed: &fixed, named, budget, per_part, spent_ms: 0.0, pairs: Pairs::new(&parts, solids), tight: Vec::new(), most: (budget * crate::plan::RAYS_PER_MS) as u64, near };
     let done = work.apart(parts, screws_left, first);
     Order { screws, own, done }
+}
+
+/// How far a part may be bent once, snapping on: a little past what its material is said to take
+/// (the catch is measured roughly), and nothing where that is as good as nothing.
+fn bends_once(p: &PartModel) -> f64 {
+    crate::material::of(p).map_or(f64::INFINITY, |o| 2.0 * o.row.strain_single)
 }
 
 /// `check assembly_order()`: an order the parts and screws go in. `first: base` names the
@@ -526,6 +547,12 @@ pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String
         },
         None => None,
     };
+    if let Some(a) = args.iter().find(|a| a.name.is_none()) {
+        return Err(format!("`assembly_order()` looks at the whole design, not at one part; for one, `assembles({})`", crate::expr::render(&a.value)));
+    }
+    if let Some(p) = ev.parts.iter().find(|p| p.body.is_none() || !p.failed.is_empty()) {
+        return Err(format!("`{}` did not build as written, so an order without it says nothing", p.name));
+    }
     if ev.parts.iter().filter(|p| p.body.is_some()).count() < 2 {
         return Ok((Some(true), "one part: nothing to put together".into()));
     }

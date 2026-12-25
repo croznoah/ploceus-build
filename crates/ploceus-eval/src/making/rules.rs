@@ -29,6 +29,8 @@ pub const SHEET_HOLE: f64 = 1.0;
 /// The smallest hole and web cut out of flat sheet, in thicknesses (SendCutSend, laser).
 pub const CUT_HOLE: f64 = 0.5;
 pub const CUT_WEB: f64 = 0.5;
+/// How wide one pass of a laser cuts metal sheet, mm.
+pub const SLIT: (f64, f64) = (0.099, 0.351);
 
 /// The least draft, degrees, and a comfortable one.
 #[derive(Clone, Copy, Debug, PartialEq)]

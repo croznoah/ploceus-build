@@ -1,0 +1,8 @@
+//! FAIL deflection(p) <= 2 mm
+design Lm7a "x"
+// fine 2.27 (hand 2.30): must fail
+part p material al6061 { b = box(x: 80, y: 8, z: 8) at {x: 40, y: 0, z: 0}
+ c = add box(x: 8, y: 80, z: 8) at {x: 76, y: 40, z: 0} }
+fixed p.b.side(-x)
+load 50 N on p.c.side(+y) toward -z
+check deflection(p) <= 2 mm

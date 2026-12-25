@@ -1,0 +1,8 @@
+//! FAIL fatigue(p, cycles: 10000000) >= 1
+design fg1 "x"
+// groove shaft, nominal 184 at groove (+Kt 2.7, q~.6 → Kf~2): amplitude equiv ... true ~0.6-0.9
+part p material s355 { b = cylinder(d: 12, h: 100) at {x: 0, y: 0, z: 0}
+ g = cut tube(od: 14, id: 10, h: 2) at {x: 0, y: 0, z: 40} }
+fixed p.b.bottom
+load 300 N on p.b.top toward +x
+check fatigue(p, cycles: 10000000) >= 1

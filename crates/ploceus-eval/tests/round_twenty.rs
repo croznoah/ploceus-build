@@ -38,10 +38,10 @@ fn wood_screws_hold_what_they_go_through() {
     // (An 8 mm head goes half a millimetre down into a 9 mm countersink.)
     // Pulled much harder it is the screw that gives, and it says what one holds. (A shorter one: with
     // 22 mm in the leg the board splits beside the head as soon.)
-    let m = evaluate(&bench("4x30", 120.0, "load 1500 N on board.body.top toward +z"));
+    let m = evaluate(&bench("3.5x30", 120.0, "load 1500 N on board.body.top toward +z"));
     let (pass, detail) = check(&m, 0);
     assert_eq!(pass, Some(false), "{detail}");
-    assert!(detail.contains("the 4x30 wood screw `board.holes`: pulled with"), "{detail}");
+    assert!(detail.contains("the 3.5x30 wood screw `board.holes`: pulled with"), "{detail}");
     // One that stops in the board holds nothing.
     let m = evaluate(&bench("4x16", 120.0, "load 60 N on board.body.top toward +z"));
     assert_ne!(check(&m, 0).0, Some(true), "{}", check(&m, 0).1);
@@ -192,12 +192,15 @@ fn a_feature_accepts_its_parts_overlap() {
 /// A bought board does not bend: the case it snaps into does, or does not go on.
 #[test]
 fn only_what_can_bend_bends_for_a_snap() {
-    let case = |ledge: f64, x: f64| evaluate(&format!("design t\npart pi reference material fr4 {{ b = box(85, 56, h: 1.6) at {{x: 0, y: 0, z: 5}} }}\npart case material PETG {{\n  b = box(95, 66, h: 30)\n  room = cut box(86, 57, h: 28) at {{x: 0, y: 0, z: 2}}\n  posts = add box(6, 6, h: 3) at [{{x: -39, y: -24, z: 2}}, {{x: 39, y: 24, z: 2}}, {{x: -39, y: 24, z: 2}}, {{x: 39, y: -24, z: 2}}]\n  ledge = add box({ledge}, 40, h: 5) at [{{x: {x}, y: 0, z: 9}}, {{x: -{x}, y: 0, z: 9}}]\n}}\ncheck assembly_order()\n"));
-    let m = case(1.0, 42.6);
+    let case = |wide: f64, ledge: f64, x: f64| evaluate(&format!("design t\npart pi reference material fr4 {{ b = box(85, 56, h: 1.6) at {{x: 0, y: 0, z: 5}} }}\npart case material PETG {{\n  b = box({wide}, 66, h: 30)\n  room = cut box(86, 57, h: 28) at {{x: 0, y: 0, z: 2}}\n  posts = add box(6, 6, h: 3) at [{{x: -39, y: -24, z: 2}}, {{x: 39, y: 24, z: 2}}, {{x: -39, y: 24, z: 2}}, {{x: 39, y: -24, z: 2}}]\n  ledge = add box({ledge}, 40, h: 5) at [{{x: {x}, y: 0, z: 9}}, {{x: -{x}, y: 0, z: 9}}]\n}}\ncheck assembly_order()\n"));
+    let m = case(89.0, 1.0, 42.6);
     let (pass, detail) = check(&m, 0);
     assert_eq!(pass, Some(true), "{detail}");
     assert!(detail.contains("`case` bends for it"), "{detail}");
-    let m = case(1.6, 42.4);
+    // A wall three times as thick would stretch too far for the same catch.
+    let m = case(95.0, 1.0, 42.6);
+    assert!(check(&m, 0).0 == Some(false) && check(&m, 0).1.contains("`case` would bend about"), "{}", check(&m, 0).1);
+    let m = case(89.0, 1.6, 42.4);
     assert_eq!(check(&m, 0).0, Some(false), "{}", check(&m, 0).1);
 }
 

@@ -1,0 +1,9 @@
+//! FAIL cycle(bolt)
+//! FAIL sequence("bolt=max")
+// fin 2 thick, standing 10 into the bolt's path; the bolt is 2 long along its travel
+part base material PETG { body = box(200,60,h:10)
+  fin = add box(2,20,h:0.2+10) on body.top at {x:-50,y:0} }
+part bolt material PETG { body = box(2,10,h:10) at {x:90,y:0,z:10.2} }
+assembly { bolt slide -x range [0,180] }
+check cycle(bolt)
+check sequence("bolt=max")

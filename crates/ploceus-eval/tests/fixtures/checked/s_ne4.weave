@@ -1,0 +1,20 @@
+//! skip safety_factor(p) >= 2
+//! skip stress(p) <= 30 MPa
+//! skip deflection(p) <= 5 mm
+//! skip fatigue(p, cycles: 1000) >= 1
+//! skip creep(p, for: 1 year) <= 5 mm
+//! skip buckling(p) >= 0
+//! skip flex_strain(p) <= 0.02
+design ne4 "x"
+// two cases, one broken (E0641) : plain check, no case: must not pass unnoticed
+part p material PLA { b = box(x: 100, y: 10, z: 5) at {x: 50, y: 0, z: 0} }
+fixed p.b.side(-x)
+loadcase light { load 2 N on p.b.side(+x) toward -z }
+loadcase heavy { load 200 N at p.hook.tip toward -z }
+check safety_factor(p) >= 2
+check stress(p) <= 30 MPa
+check deflection(p) <= 5 mm
+check fatigue(p, cycles: 1000) >= 1
+check creep(p, for: 1 year) <= 5 mm
+check buckling(p) >= 0
+check flex_strain(p) <= 0.02

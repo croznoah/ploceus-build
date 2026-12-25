@@ -2,7 +2,7 @@
 
 Each connection has a private copy of the design folder (the mirror) that commands run in. Changed
 `.weave` files are saved back to the design; everything else stays there as scratch. Commands run as
-the user, with no sandbox: time, CPU and memory limits stop runaway builds, and the environment is
+the user, with no sandbox: time and memory limits stop runaway builds, and the environment is
 cut down to the basics so that API keys and sign-in tokens do not reach the shell.
 """
 from __future__ import annotations
@@ -33,8 +33,8 @@ FREEHAND_MAX_DIM = (672, 476)
 INPUTS = {".weave", ".step", ".stp", ".ttf", ".otf"}
 
 # Per-call limits of the shell (named in the tool description and the kill message).
-WALL_LIMIT = 100
-CPU_LIMIT = 90
+# (A build takes as long as its checks do: this only ends what is stuck.)
+WALL_LIMIT = 3600
 # How long a command that ran out of time gets to say what it was doing.
 TELL = 3
 MEMORY_LIMIT_GB = 4
@@ -45,8 +45,8 @@ SHELL_TOOL = {
         "Run Bash/Python in a working copy of the design folder. Only .weave files outside ideas/ and scratch/ are saved; "
         "other files persist while you work. Test designs go in scratch/ (/tmp is shared with other agents). `ploceus` CLI is in PATH; topic docs are at $PLOCEUS_DOCS/ploceus-*/SKILL.md. "
         "Pass `image` (relative PNG path, or array of up to 3) to inspect rendered images in the tool result. "
-        f"Each call is limited to {WALL_LIMIT} s wall clock, {CPU_LIMIT} s CPU (all threads of a process count) and {MEMORY_LIMIT_GB} GB of memory, "
-        "and is killed past any of them; background jobs (`&`, `nohup`, `sleep` loops) are killed when the call returns, "
+        f"Each call is limited to {WALL_LIMIT} s wall clock and {MEMORY_LIMIT_GB} GB of memory, and is killed past either. A build runs until every check has its answer: "
+        "mostly seconds, minutes where a part is large or detailed, so let it finish; background jobs (`&`, `nohup`, `sleep` loops) are killed when the call returns, "
         "so run long builds in the foreground, one per call."
     ),
     "inputSchema": {
@@ -398,8 +398,8 @@ def extract_counts(output):
     return int(m.group(1)), int(m.group(2)), fails, 1
 
 
-# Exit codes of a command the kernel killed for its CPU time (SIGXCPU is 24 on Linux and macOS).
-KILLED = (-24, -9, 128 + 24, 128 + 9)
+# Exit codes of a command the system killed.
+KILLED = (-9, 128 + 9)
 
 
 def limit_message(command, returncode, timed_out, output=""):
@@ -410,7 +410,7 @@ def limit_message(command, returncode, timed_out, output=""):
     elif returncode and re.search(r"memory allocation of \d+ bytes failed|MemoryError|Cannot allocate memory|std::bad_alloc", output or ""):
         why = f"ran out of memory (exit {returncode}): the per-call limit is {MEMORY_LIMIT_GB} GB"
     elif returncode in KILLED:
-        why = f"killed by a limit (exit {returncode}): most likely the {CPU_LIMIT} s CPU limit, which counts every thread"
+        why = f"killed by a limit (exit {returncode}): most likely it ran out of memory; the per-call limit is {MEMORY_LIMIT_GB} GB"
     else:
         return None
     running = " ".join(command.split())
@@ -471,7 +471,7 @@ def shell_env(binary, docs=None):
 def limits():
     """Set in the child before the command starts (POSIX only)."""
     import resource
-    for key, n in (("RLIMIT_FSIZE", 64 << 20), ("RLIMIT_CPU", CPU_LIMIT), ("RLIMIT_NOFILE", 256), ("RLIMIT_AS", MEMORY_LIMIT_GB << 30)):
+    for key, n in (("RLIMIT_FSIZE", 64 << 20), ("RLIMIT_NOFILE", 256), ("RLIMIT_AS", MEMORY_LIMIT_GB << 30)):
         try:
             resource.setrlimit(getattr(resource, key), (n, n))
         except (AttributeError, OSError, ValueError):

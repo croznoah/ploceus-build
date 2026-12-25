@@ -1,0 +1,13 @@
+//! FAIL drive_torque(arm) <= 200
+//! pass drive_torque(arm) <= 250
+//! FAIL holds_at(arm, 0, friction: 60 N*mm)
+part base material PETG { body = box(20,60,h:10) at {x:0,y:0,z:-40} }
+part arm material PETG { body = box(200,20,h:4) at {x:100,y:0,z:-2}
+  hs = cut hole(M12 clearance) on body.top at {x:185} through }
+assembly {
+ arm hinge -y at {x:0,y:0,z:0} range [-40,90]
+}
+hardware M12x100 hex bolt x1 at arm.hs nut: plain
+check drive_torque(arm) <= 200
+check drive_torque(arm) <= 250
+check holds_at(arm, 0, friction: 60 N*mm)

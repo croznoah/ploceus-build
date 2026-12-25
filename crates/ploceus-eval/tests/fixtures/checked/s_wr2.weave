@@ -1,0 +1,15 @@
+//! skip wear(lever, case: press, cycles: 50000) <= 0.05 mm
+//! skip wear(lever, cycles: 50000) <= 0.05 mm
+//! skip drive_torque(lever, case: press) <= 5 N*mm
+design wr2 "x"
+// load line broken
+part plate material PETG { p = box(40, 40, h: 4) at {z: -4}
+  pin = add cylinder(d: 5, h: 10) on p.top at {x: 0, y: 0} }
+part lever material PETG { hub = cylinder(d: 12, h: 6) at {z: 1}
+  bar = add box(50, 8, h: 6) at {x: 25, y: 0, z: 1}
+  bore = cut hole(d: 5.4) on hub.top through }
+assembly { lever hinge +z at {x: 0, y: 0} range [0, 45] }
+loadcase press { load 15 N at lever.zz.top toward -y }
+check wear(lever, case: press, cycles: 50000) <= 0.05 mm
+check wear(lever, cycles: 50000) <= 0.05 mm
+check drive_torque(lever, case: press) <= 5 N*mm

@@ -1,0 +1,10 @@
+//! FAIL bearing(strap.h, load: 900 N, toward: +x) >= 2
+//! FAIL safety_factor(strap) >= 2
+design br6 "x"
+// 3 in line w10: net (10-6)*5*50=1000 N total vs 900 N -> 1.11
+part strap material PLA { b = box(x: 100, y: 10, z: 5) at {x: 50, y: 0, z: 0}
+ h = cut hole(d: 6) on b.top at [{x: 40, y: 0}, {x: 60, y: 0}, {x: 80, y: 0}] through }
+check bearing(strap.h, load: 900 N, toward: +x) >= 2
+fixed strap.b.side(-x)
+load 900 N on strap.b.side(+x) toward +x
+check safety_factor(strap) >= 2

@@ -1,0 +1,15 @@
+//! FAIL assembly_safety(lid) >= 1
+//! skip assembly_safety(base) >= 1
+//! FAIL joint_gap(lid, base) <= 0.3 mm
+design jo9 "x"
+// hardware line broken (too short, bites nothing)
+part base material al6061 { b = box(x: 60, y: 60, z: 20) at {x: 0, y: 0, z: 0}
+ h = cut hole(M5 tap, depth: 15) on b.top at corners(40, 40) }
+part lid material al6061 { p = box(x: 60, y: 60, z: 8) at {x: 0, y: 0, z: 20}
+ h = cut hole(M5 clearance) on p.top at corners(40, 40) through }
+hardware M5x6 socket x4 at lid.h
+fixed base.b.bottom
+load 500 N on lid.p.top toward +z
+check assembly_safety(lid) >= 1
+check assembly_safety(base) >= 1
+check joint_gap(lid, base) <= 0.3 mm

@@ -1,0 +1,7 @@
+//! FAIL survives_drop(case, from: 1 m)
+design dr3 "x"
+// solid steel block; contents: heavy battery inside must count
+part case material PLA { b = box(x: 100, y: 60, z: 30) at {x: 0, y: 0, z: 0}
+ c = cut box(x: 96, y: 56, z: 28) at {x: 0, y: 0, z: 2} }
+part batt reference material s235 { b = box(x: 90, y: 50, z: 25) at {x: 0, y: 0, z: 2} }
+check survives_drop(case, from: 1 m)

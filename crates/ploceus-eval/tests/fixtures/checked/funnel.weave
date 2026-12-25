@@ -1,0 +1,7 @@
+//! pass min_wall(b) >= 0.24
+//! FAIL min_wall(b) >= 0.39
+// cone cavity running out to an edge at the rim
+part b material PETG { body = cylinder(d:60,h:30)
+ c = cut cone(d1:40,d2:59.4,h:27) at {x:0,y:0,z:3} }
+check min_wall(b) >= 0.24
+check min_wall(b) >= 0.39

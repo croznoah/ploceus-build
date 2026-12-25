@@ -1,0 +1,10 @@
+//! pass water_held(b) <= 1 ml
+//! FAIL water_left(b) <= 1 ml
+//! FAIL drain_time(b) <= 300 s
+part b material PETG { body = box(54,54,h:22) at {x:0,y:0,z:10}
+ c = cut box(50,50,h:20) at {x:0,y:0,z:12}
+ h = cut hole(d: 1) at {x:0,y:0,z:10} along +z through
+ f = add box(4,4,h:10) at [{x:-25,y:-25,z:0},{x:25,y:-25,z:0},{x:-25,y:25,z:0},{x:25,y:25,z:0}] }
+check water_held(b) <= 1 ml
+check water_left(b) <= 1 ml
+check drain_time(b) <= 300 s

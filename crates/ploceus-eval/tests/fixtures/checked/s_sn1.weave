@@ -1,0 +1,12 @@
+//! pass snap_strain(lid.clip) <= 0.02
+//! FAIL snap_strain(lid.clip) <= 0.005
+//! skip snap_strain(lid.p) <= 0.02
+//! skip snap_strain(lid.clip, foo: 1) <= 0.02
+design sn1 "x"
+// t1.6 l12 y.8: eps=1.5*.8*1.6/144=1.33% (tapered less ~?)
+part lid material PETG { p = box(x: 40, y: 40, z: 4) at {x: 0, y: 0, z: 20}
+ clip = add snap_hook(w: 8, overlap: 0.8, t: 1.6, l: 14) on p.bottom at {x: 0, y: 12} toward +y }
+check snap_strain(lid.clip) <= 0.02
+check snap_strain(lid.clip) <= 0.005
+check snap_strain(lid.p) <= 0.02
+check snap_strain(lid.clip, foo: 1) <= 0.02

@@ -1,0 +1,7 @@
+//! pass buckling(s) >= 3
+design ca12 "x"
+// tension: no buckling
+part s material al6061 { b = box(x: 10, y: 10, z: 500) at {x: 0, y: 0, z: 0} }
+fixed s.b.bottom
+load 1000 N on s.b.top toward +z
+check buckling(s) >= 3

@@ -411,7 +411,7 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
             }
         }
     }
-    let opts = ThermalOptions { max_cells: CELLS, budget: std::time::Duration::from_millis(1500), ..ThermalOptions::default() };
+    let opts = ThermalOptions { max_cells: CELLS, budget: crate::sim::open(std::time::Duration::from_millis(1500)), ..ThermalOptions::default() };
     let key = hash_setup(&setup, &opts);
     static HEAT: crate::kept::Kept<Res<std::sync::Arc<ThermalResult>>> = crate::kept::Kept::new(64);
     let mut k = crate::kept::Key::new(7);

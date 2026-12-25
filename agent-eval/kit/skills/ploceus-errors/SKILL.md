@@ -30,7 +30,7 @@ error[E0514] box.cable: `body` has no face `sid(-x)`
 Everything the build says has a stable code and the same shape: `level[CODE] where: message`, then `--> file:line:col`, the line with a caret, and `= fix:`.
 
 - Levels: `error` (not built), `warning` (built, but probably not what you meant), `FAIL` / `pass` / `skip` / `look` (a `check` line; its code ends the line, `[C0201]`), `note` (a fact the build measured or simulated, `note[N0200] screws: …`).
-- A `skip` is a check the build could not answer this time; it says why and what answers it (`fine: true` on a strength check runs FEA for up to 20 s). Keep the check in the design: it runs again on every build. Deleting it only hides the question; if it stays skipped, tell the user it was not checked.
+- A `skip` is a check the build could not answer, never for want of time in a strength or heat check; it says why and what answers it. Keep the check in the design: it runs again on every build. Deleting it only hides the question; if it stays skipped, tell the user it was not checked.
 - Letters: E refusals, W warnings, C checks, N facts. Codes never change number. `ploceus docs codes` lists every one; `--json` gives each result as `findings` with part, feature, face, file, line and the point it is at.
 - `= downstream:` under an error lists what it took with it (skipped features, parts standing on them, checks not run). Everything else was built: fix the error and they come back.
 - `note[N0501] recovery:` after an edit broke the build: which change since the last build that worked did it (a number: the value nearest yours that still builds; a line: its old and new text). Take the smallest of those changes.
@@ -63,9 +63,10 @@ A face keeps its name when later features trim it or merge it with a flush neigh
 | E0630, E0631 | a `variant` sets a name that is not a param (or is a `let`); two variants with one name | set params only; the error is on the variant's line. A variant value outside the range is E0401 |
 | E0640–E0643, W0640 | a load line with the wrong kind of amount (a pressure in `load`), a face the part does not have left, a point far from every part, a direction that is not one, a load case named twice (or `main`, the name of the lines outside any `loadcase`), two `gravity` lines in one case; loads with nothing `fixed` | follow the fix line; faces are named as anywhere else, and the error says which way each points |
 | E0644, W0644 | `cycles` that is not a count or `for` that is not a time on a load line; a sharp inside corner where a loaded part's section steps, raising the stress by Kt | `cycles: 10000`, `for: 1 year`; add the fillet line the fix gives as the part's last line |
+| W0643 | a loaded column buckles in a case, long before the material gives | thicker across its thinnest way, shorter, or held at its loaded end too |
 | W0647 | a load on the faces that are `fixed`: it goes straight into what holds the part | hold it where it is screwed or clamped, load the face that is pushed on |
 | W0648 | two loads of one case on the same face pull against each other: together they do nothing | put each on its own side, or in a `loadcase` of its own |
-| W0649 | a bending check holds, though the material is stretched past what it takes even once | a longer or thinner arm, less travel, or a material that stretches further |
+| W0649 | a clip, a hinge or a bent part is stretched past what its material takes, though the check may hold | a longer or thinner arm, less travel, or a material that stretches further |
 | E0505 | `pocket` without `on` | pockets are cut into a face |
 | E0507 | cut without depth | add `depth:`, `through` or `through wall` |
 | E0509 | add without height | add `h:` or `up_to <face>` |

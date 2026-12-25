@@ -1,0 +1,12 @@
+//! FAIL pullout(lid.h) >= 200 N
+//! pass strip_torque(lid.h) >= 0.5 N*m
+design pu9 "x"
+// tapped post with thin wall: d 4 post around M3: bursts
+part box1 material PETG { b = box(x: 30, y: 30, z: 4) at {x: 0, y: 0, z: 0}
+ p = add cylinder(d: 4, h: 16) on b.top at {x: 0, y: 0}
+ h = cut hole(M3 tap, depth: 12) on p.top at {x: 0, y: 0} }
+part lid material PETG { p = box(x: 30, y: 30, z: 4) at {x: 0, y: 0, z: 20}
+ h = cut hole(M3 clearance) on p.top at {x: 0, y: 0} through }
+hardware M3x12 pan x1 at lid.h
+check pullout(lid.h) >= 200 N
+check strip_torque(lid.h) >= 0.5 N*m

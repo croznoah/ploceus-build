@@ -104,6 +104,36 @@ fn overlap_along(cx: &Cx, parts: &[usize], axis: Vec3) -> f64 {
 
 /// `wear(crank, cycles: 100000, case: …)`.
 pub(crate) fn check(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
+    if named(args, "case").is_some() {
+        return worn(cx, args);
+    }
+    // With no case named, the one that wears it most.
+    let (k, _, _) = super::mech::driven(cx, args, "wear")?;
+    let (mech, _, _) = super::mech::mechanism(cx, Some(k))?;
+    let moves = |part: &str| mech.links.iter().any(|l| l.name == part) || cx.model.joints.iter().any(|j| j.carries.iter().any(|c| c == part) && mech.links.iter().any(|l| l.name == j.part));
+    if let Some(why) = cx.model.loads.iter().find_map(|c| c.refused.as_ref()) {
+        return Err(format!("a load case could not be read, so what presses on its pins is not known: {why}"));
+    }
+    let cases: Vec<&str> = cx.model.loads.iter().filter(|c| c.loads.iter().any(|l| moves(&l.part))).map(|c| c.name.as_str()).collect();
+    let mut worst: Option<(f64, Answer)> = None;
+    for c in &cases {
+        let span = args[0].value.span;
+        let mut args = args.to_vec();
+        args.push(ploceus_lang::ast::Arg { name: Some(ploceus_lang::ast::Ident { name: "case".into(), span }), value: ploceus_lang::ast::Expr { kind: ploceus_lang::ast::ExprKind::Name(c.to_string()), span } });
+        let a = worn(cx, &args)?;
+        if let Answer::Measure(v, ..) = &a
+            && worst.as_ref().is_none_or(|w| *v > w.0)
+        {
+            worst = Some((*v, if let (Answer::Measure(v, d, text), true) = (&a, cases.len() > 1) { Answer::Measure(*v, *d, format!("{text} [case {c}, the worst of {}]", cases.len())) } else { a }));
+        }
+    }
+    match worst {
+        Some(w) => Ok(w.1),
+        None => worn(cx, args),
+    }
+}
+
+fn worn(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
     let (k, j, (a, b)) = super::mech::driven(cx, args, "wear")?;
     let (mech, index, held) = super::mech::mechanism(cx, Some(k))?;
     let (loads, text) = super::mech::loads_for(cx, args, &mech)?;

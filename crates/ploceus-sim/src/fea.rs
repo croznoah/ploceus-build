@@ -458,6 +458,8 @@ pub struct FeaOptions {
     /// geometry and the options, so that answer is the same on any machine: time decides only
     /// whether the refined answer is there. Off: refused with [`FeaError::OutOfTime`].
     pub first_mesh_on_timeout: bool,
+    /// What it only stands on holds it sideways all the same (as for how it rings).
+    pub grips: bool,
     /// The exact surface the input triangles approximate: boundary nodes (corners and
     /// mid-sides) are moved onto it, so quadratic elements there are curved and follow it
     /// (a round faceted coarsely is still round). None: straight-sided elements on the
@@ -506,6 +508,7 @@ impl Default for FeaOptions {
             walls: 1.0,
             grade: 0.3,
             first_mesh_on_timeout: false,
+            grips: false,
             surface: None,
             layer: None,
         }
@@ -538,6 +541,8 @@ pub enum FeaError {
     /// or the run too large for the budget). There is no answer rather than an answer that
     /// depends on machine load.
     OutOfTime { stage: String, budget: Duration, used: Option<crate::budget::CpuUse> },
+    /// The solver stopped before the forces balanced (how far off, of what is applied).
+    Unbalanced { residual: f64 },
     /// Of several parts solved together, the one it went wrong with (its place among them).
     Of { body: usize, error: Box<FeaError> },
 }
@@ -549,6 +554,7 @@ impl std::fmt::Display for FeaError {
             FeaError::Material(m) => write!(f, "material: {m}"),
             FeaError::Of { error, .. } => write!(f, "{error}"),
             FeaError::NoSupports => write!(f, "nothing holds the part: add a support (fixed or slide) on the faces it is held by"),
+            FeaError::Unbalanced { residual } => write!(f, "the solver stopped with the forces out of balance by {residual:.1e} of the loads, so there is no answer: check the loads and how it is held"),
             FeaError::NoLoads => write!(f, "no loads: add a force, pressure, point load or gravity"),
             FeaError::EmptySet { name } => write!(f, "'{name}' names no faces of the part"),
             FeaError::NotHeld { free } => write!(f, "the supports leave the part free to move ({}); add a support that stops it", free.join(", ")),
@@ -1801,7 +1807,7 @@ pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadlin
     let mut springs: std::collections::BTreeMap<u32, (usize, [f64; 9])> = Default::default();
     // Held by nothing else, the part stands there: what it presses on also grips it sideways.
     let stands = problem.supports.iter().all(|s| s.kind == SupportKind::Pushes);
-    let grip = if stands { GRIP } else { 0.0 };
+    let grip = if !stands { 0.0 } else if one_of_many { GRIP } else { grip_of(problem, &mesh, &tri_support) };
     for face in &mesh.boundary {
         let (_, nrm, _) = face_area_normal(face, &mesh.nodes);
         for &si in &tri_support[face.source_tri as usize] {
@@ -2428,6 +2434,72 @@ fn widths(mesh: &QuadMesh) -> Vec<f64> {
     own
 }
 
+/// The most of each of `parts` of the stress (what a material with a grain or plies is judged by,
+/// each way on its own), without the spikes at sharp inside edges and at a rigid clamp's rim: they
+/// grow with the mesh. As for the peak, what counts there is what the walls carry ([`across`]).
+pub fn most_of_parts(problem: &FeaProblem, r: &FeaResult, parts: &dyn Fn(&[f64; 6]) -> [f64; 3]) -> [Peak; 3] {
+    let mesh = &r.mesh;
+    let surface = problem.options.surface.as_ref().map(|s| s.0.as_ref());
+    let sharp = SharpEdges::find(&problem.vertices, &problem.triangles, surface);
+    let own = widths(mesh);
+    let all: Vec<[f64; 3]> = r.stress.iter().map(parts).collect();
+    let corners = |t: u32| problem.triangles[t as usize].map(|i| problem.vertices[i as usize]);
+    let held: Vec<u32> = problem.supports.iter().filter(|s| s.kind == SupportKind::Fixed).flat_map(|s| s.triangles.iter().copied()).collect();
+    let boxes: Vec<(P3, P3, u32)> = held.iter().map(|&t| { let (lo, hi) = bbox(&corners(t)); (lo, hi, t) }).collect();
+    // (Those whose box is further off than the nearest so far are not looked at.)
+    let off = |p: P3| boxes.iter().fold(f64::INFINITY, |best, (lo, hi, t)| {
+        let far = |x: usize| (lo[x] - p[x]).max(p[x] - hi[x]).max(0.0);
+        if far(0) * far(0) + far(1) * far(1) + far(2) * far(2) >= best * best {
+            return best;
+        }
+        let [a, b, c] = corners(*t);
+        best.min(dist(p, tetmesh::closest_on_tri(p, a, b, c)))
+    });
+    let on_held = |p: P3, h: f64| off(p) < 0.1 * h;
+    let wall = |w: &(P3, P3), h: f64| through(problem, w.0, w.1, h).map_or(0.0, |(a, b)| 0.25 * (b - a));
+    std::array::from_fn(|k| {
+        let mut order: Vec<usize> = (0..all.len()).filter(|&i| all[i][k].is_finite()).collect();
+        order.sort_unstable_by(|&a, &b| all[b][k].total_cmp(&all[a][k]).then(a.cmp(&b)));
+        let Some(&top) = order.first() else { return Peak { value: 0.0, at: [0.0; 3] } };
+        let raw = Peak { value: all[top][k], at: mesh.nodes[top] };
+        let mut lines: Vec<(P3, (P3, P3))> = Vec::new();
+        let (mut at, mut tried, mut rim): (Vec<P3>, Vec<P3>, f64) = (Vec::new(), Vec::new(), 0.0);
+        let mut away = None;
+        for i in order {
+            let (p, h) = (mesh.nodes[i], own[i]);
+            let edge = sharp.nearest(p);
+            let at_edge = edge.is_some_and(|e| e.0 < 2.0 * h) || sharp.reaches(problem, p);
+            let d = off(p);
+            let at_clamp = d < (2.0 * h).max(rim);
+            if !at_edge && !at_clamp {
+                away = Some(Peak { value: all[i][k], at: p });
+                break;
+            }
+            if at.len() < 10 && at.iter().all(|q| dist(p, *q) > 2.0 * h) {
+                if edge.is_some_and(|e| e.0 < 0.5 * h) {
+                    at.push(p);
+                    lines.extend(sharp.walls(p, h, &|p| on_held(p, h)).into_iter().map(|w| (p, w)));
+                } else if d < 0.5 * h && tried.len() < 100 && tried.iter().all(|q| dist(p, *q) > h) {
+                    tried.push(p);
+                    let Some(w) = rim_wall(problem, &held, p, h) else { continue };
+                    at.push(p);
+                    rim = rim.max(wall(&w, h));
+                    if !sharp.runs_along(p, w.1, 2.0 * h) {
+                        lines.push((p, w));
+                    }
+                }
+            }
+        }
+        let only: Vec<(P3, P3)> = lines.iter().map(|l| l.1).collect();
+        let h = lines.iter().filter_map(|l| mesh.nodes.iter().position(|p| *p == l.0)).map(|i| own[i]).fold(0.0, f64::max);
+        let carried = lines.iter().zip(across(mesh, &r.stress, problem, &only, h)).filter_map(|(l, s)| Some(Peak { value: parts(&s?)[k], at: l.0 }));
+        match away.into_iter().chain(carried).max_by(|a, b| a.value.total_cmp(&b.value)) {
+            Some(w) if raw.value > 1.15 * w.value => w,
+            _ => raw,
+        }
+    })
+}
+
 /// The most of a value given per node, off sharp inside edges (within an element of one it has no
 /// finite value: an element as they are there, as a thin leg's root would else be left out whole)
 /// and off what `skip` says.
@@ -2664,6 +2736,13 @@ pub(crate) struct SharpEdges {
     segs: Vec<(P3, P3)>,
     /// The outward normals of the two faces each one is between.
     normals: Vec<(P3, P3)>,
+    /// The middle of each and half its length, to pass by those far off.
+    mids: Vec<(P3, f64)>,
+    /// How far the spike at each reaches, once asked.
+    reach: Vec<std::sync::OnceLock<f64>>,
+    /// The creases between the facets of a surface hollow that way (a hole's wall, an inside round),
+    /// and how near one a point of it is.
+    hollow: Vec<(P3, P3, f64)>,
 }
 
 impl SharpEdges {
@@ -2678,7 +2757,7 @@ impl SharpEdges {
             }
         }
         let nrm = |f: &[u32; 3]| unit(cross(sub(v[f[1] as usize], v[f[0] as usize]), sub(v[f[2] as usize], v[f[0] as usize])));
-        let (mut segs, mut normals) = (Vec::new(), Vec::new());
+        let (mut segs, mut normals, mut hollow) = (Vec::new(), Vec::new(), Vec::new());
         let mut keys: Vec<(u32, u32)> = map.keys().copied().collect();
         keys.sort_unstable();
         for (a, b) in keys {
@@ -2686,11 +2765,19 @@ impl SharpEdges {
             if ts.len() != 2 {
                 continue;
             }
-            if face_of.is_some_and(|s| s.face_of(ts[0] as u32) == s.face_of(ts[1] as u32)) {
-                continue;
-            }
             let (f1, f2) = (&t[ts[0]], &t[ts[1]]);
             let (n1, n2) = (nrm(f1), nrm(f2));
+            let one = face_of.map(|s| s.face_of(ts[0] as u32) == s.face_of(ts[1] as u32));
+            if one != Some(false) && (0.1..0.9999).contains(&dot3(n1, n2)) && (one.is_some() || dot3(n1, n2) > 25f64.to_radians().dcos()) {
+                let far = |f: &[u32; 3]| v[*f.iter().find(|&&x| x != a && x != b).unwrap() as usize];
+                let (pa, pb) = (v[a as usize], v[b as usize]);
+                if dot3(n1, sub(far(f2), pa)) > 0.0 {
+                    hollow.push((pa, pb, 0.6 * seg_dist(far(f1), pa, pb).max(seg_dist(far(f2), pa, pb))));
+                }
+            }
+            if one == Some(true) {
+                continue;
+            }
             if dot3(n1, n2) > 25f64.to_radians().dcos() {
                 continue;
             }
@@ -2707,11 +2794,44 @@ impl SharpEdges {
                 normals.push((n1, n2));
             }
         }
-        SharpEdges { segs, normals }
+        let mids = segs.iter().map(|&(a, b)| (scale(add(a, b), 0.5), 0.5 * dist(a, b))).collect();
+        let reach = segs.iter().map(|_| std::sync::OnceLock::new()).collect();
+        SharpEdges { segs, normals, mids, reach, hollow }
+    }
+
+    /// The edge nearest `p`, and how far off it is.
+    fn nearest(&self, p: P3) -> Option<(f64, usize)> {
+        self.mids.iter().enumerate().fold(None, |best: Option<(f64, usize)>, (s, &(mid, half))| {
+            let far = best.map_or(f64::INFINITY, |b| b.0) + half;
+            let to = sub(p, mid);
+            if dot3(to, to) >= far * far {
+                return best;
+            }
+            let d = seg_dist(p, self.segs[s].0, self.segs[s].1);
+            if best.is_none_or(|b| d < b.0) { Some((d, s)) } else { best }
+        })
+    }
+
+    /// Whether what the nearest edge does to the stress reaches `p`: as far as a quarter of the
+    /// thinner of the walls that meet there, however small the elements. A hole's wall or an inside
+    /// round there has a peak of its own, which counts.
+    fn reaches(&self, problem: &FeaProblem, p: P3) -> bool {
+        let Some((d, s)) = self.nearest(p) else { return false };
+        let reach = *self.reach[s].get_or_init(|| {
+            let (n1, n2) = self.normals[s];
+            [(n2, n1), (n1, n2)].into_iter().map(|(along, into)| through(problem, add(self.mids[s].0, scale(along, 1e-3)), scale(into, -1.0), 0.01).map_or(0.0, |(a, b)| 0.25 * (b - a))).fold(f64::INFINITY, f64::min)
+        });
+        d < reach && !self.hollow.iter().any(|&(a, b, w)| seg_dist(p, a, b) < w)
     }
 
     pub(crate) fn near(&self, p: P3, r: f64) -> bool {
         self.segs.iter().any(|&(a, b)| seg_dist(p, a, b) < r)
+    }
+
+    /// Whether a line from `p` runs along such an edge beside it: all of it is in the edge's spike
+    /// then, and what it carries grows with the mesh as the spike does.
+    fn runs_along(&self, p: P3, d: P3, h: f64) -> bool {
+        self.segs.iter().any(|&(a, b)| dot3(unit(sub(b, a)), d).abs() > 0.7 && seg_dist(p, a, b) < h)
     }
 
     /// Whether the stress at a node is such an edge's: within an element of it, as they are
@@ -2761,6 +2881,36 @@ fn in_point_load_zone<'a>(zones: &'a [(String, P3, Option<f64>)], size: &SizeGri
     zones.iter().find(|(_, c, r)| dist(p, *c) < r.unwrap_or(0.0).max(1.5 * size.at(*c)) + 1.5 * size.at(*c)).map(|z| z.0.as_str())
 }
 
+/// How far along `d` from `o`, on a face or up to half an element `h` off it, the part is gone
+/// into and come out of.
+fn through(problem: &FeaProblem, o: P3, d: P3, h: f64) -> Option<(f64, f64)> {
+    let mut hits: Vec<f64> = problem
+        .triangles
+        .iter()
+        .filter_map(|t| {
+            let [a, b, c] = t.map(|i| problem.vertices[i as usize]);
+            let (e1, e2) = (sub(b, a), sub(c, a));
+            let q = cross(d, e2);
+            let det = dot3(e1, q);
+            if det.abs() < 1e-12 * norm(e1) * norm(e2) {
+                return None;
+            }
+            let w = sub(o, a);
+            let u = dot3(w, q) / det;
+            let r = cross(w, e1);
+            let v = dot3(d, r) / det;
+            (u >= -1e-9 && v >= -1e-9 && u + v <= 1.0 + 1e-9).then(|| dot3(e2, r) / det)
+        })
+        .filter(|&t| t > -0.5 * h)
+        .collect();
+    hits.sort_by(f64::total_cmp);
+    hits.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    let first = *hits.first()?;
+    // The start lies on the face it goes in by, or a little inside it.
+    let (from, to) = if first < 0.5 * h && hits.len() > 1 { (first, hits[1]) } else { (0.0, first) };
+    (to - from > 1e-6).then_some((from, to))
+}
+
 /// The stress at the start of each line, as the wall it goes through carries it: the recovered
 /// stress along the line from one face to the other, replaced by its mean and its bending part
 /// (stress linearisation, as pressure vessel codes judge a corner). A sharp inside corner and
@@ -2770,36 +2920,7 @@ fn in_point_load_zone<'a>(zones: &'a [(String, P3, Option<f64>)], size: &SizeGri
 fn across(mesh: &QuadMesh, stress: &[[f64; 6]], problem: &FeaProblem, lines: &[(P3, P3)], h: f64) -> Vec<Option<[f64; 6]>> {
     const N: usize = 24;
     // Where each line goes in and comes out.
-    let spans: Vec<Option<(f64, f64)>> = lines
-        .iter()
-        .map(|&(o, d)| {
-            let mut hits: Vec<f64> = problem
-                .triangles
-                .iter()
-                .filter_map(|t| {
-                    let [a, b, c] = t.map(|i| problem.vertices[i as usize]);
-                    let (e1, e2) = (sub(b, a), sub(c, a));
-                    let q = cross(d, e2);
-                    let det = dot3(e1, q);
-                    if det.abs() < 1e-12 * norm(e1) * norm(e2) {
-                        return None;
-                    }
-                    let w = sub(o, a);
-                    let u = dot3(w, q) / det;
-                    let r = cross(w, e1);
-                    let v = dot3(d, r) / det;
-                    (u >= -1e-9 && v >= -1e-9 && u + v <= 1.0 + 1e-9).then(|| dot3(e2, r) / det)
-                })
-                .filter(|&t| t > -0.5 * h)
-                .collect();
-            hits.sort_by(f64::total_cmp);
-            hits.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
-            let first = *hits.first()?;
-            // The start lies on the face it goes in by, or a little inside it.
-            let (from, to) = if first < 0.5 * h && hits.len() > 1 { (first, hits[1]) } else { (0.0, first) };
-            (to - from > 1e-6).then_some((from, to))
-        })
-        .collect();
+    let spans: Vec<Option<(f64, f64)>> = lines.iter().map(|&(o, d)| through(problem, o, d, h)).collect();
     let at = |k: usize, i: usize| {
         let (a, b) = spans[k].unwrap();
         add(lines[k].0, scale(lines[k].1, a + (b - a) * (i as f64 + 0.5) / N as f64))
@@ -2905,12 +3026,14 @@ fn worst_of(mesh: &QuadMesh, stress: &[[f64; 6]], problem: &FeaProblem, size: &S
 /// the free face it meets there.
 fn rim_wall(problem: &FeaProblem, held: &[u32], p: P3, h: f64) -> Option<(P3, P3)> {
     let nrm = |t: &[u32; 3]| unit(cross(sub(problem.vertices[t[1] as usize], problem.vertices[t[0] as usize]), sub(problem.vertices[t[2] as usize], problem.vertices[t[0] as usize])));
+    let mut is_held = vec![false; problem.triangles.len()];
+    held.iter().for_each(|&t| is_held[t as usize] = true);
     let nearest = |on: bool| {
         problem
             .triangles
             .iter()
             .enumerate()
-            .filter(|(i, _)| held.contains(&(*i as u32)) == on)
+            .filter(|(i, _)| is_held[*i] == on)
             .map(|(_, t)| (dist(p, tetmesh::closest_on_tri(p, problem.vertices[t[0] as usize], problem.vertices[t[1] as usize], problem.vertices[t[2] as usize])), t))
             .min_by(|a, b| a.0.total_cmp(&b.0))
     };
@@ -2937,11 +3060,13 @@ fn clamp_at(model: &Model, problem: &FeaProblem, node: usize, h: f64) -> Option<
     }
     let p = model.mesh.nodes[node];
     let corner = |i: u32| problem.vertices[i as usize];
-    let near = |t: &u32| {
+    let off = |s: &Support| s.triangles.iter().map(|t| {
         let [a, b, c] = problem.triangles[*t as usize].map(corner);
-        dist(p, tetmesh::closest_on_tri(p, a, b, c)) <= 0.2 * h
-    };
-    problem.supports.iter().position(|s| s.kind == SupportKind::Fixed && s.triangles.iter().any(near))
+        dist(p, tetmesh::closest_on_tri(p, a, b, c))
+    }).fold(f64::INFINITY, f64::min);
+    let (k, d) = problem.supports.iter().enumerate().filter(|(_, s)| s.kind == SupportKind::Fixed).map(|(k, s)| (k, off(s))).min_by(|a, b| a.1.total_cmp(&b.1))?;
+    // (Small elements put it further off than that: what the rim does reaches a part of the wall.)
+    (d <= 0.2 * h || rim_reach(problem, k, p, h.max(2.0 * d)).is_some_and(|r| d < r)).then_some(k)
 }
 
 /// The nodes within two layers of elements of a rigid clamp.
@@ -2961,6 +3086,59 @@ fn near_clamps(model: &Model, problem: &FeaProblem) -> Vec<bool> {
     near
 }
 
+/// How far a rigid clamp's rim at `p` disturbs the stress round it: a quarter of the wall there.
+fn rim_reach(problem: &FeaProblem, clamp: usize, p: P3, h: f64) -> Option<f64> {
+    let (from, along) = rim_wall(problem, &problem.supports[clamp].triangles, p, h)?;
+    through(problem, from, along, h).map(|(a, b)| 0.25 * (b - a))
+}
+
+/// Of the nodes, also those nearer a rigid clamp than a quarter of the wall at its rim `p`: elements
+/// made small there step past the rim, not past what the clamp does to the stress round it.
+fn beside_clamps(near: &mut [bool], model: &Model, problem: &FeaProblem, clamp: usize, p: P3, h: f64) {
+    let Some(reach) = rim_reach(problem, clamp, p, h) else { return };
+    let corner = |i: u32| problem.vertices[i as usize];
+    let held: Vec<([P3; 3], P3, P3)> = problem.supports.iter().filter(|s| s.kind == SupportKind::Fixed).flat_map(|s| &s.triangles).map(|&t| {
+        let c = problem.triangles[t as usize].map(corner);
+        let (lo, hi) = bbox(&c);
+        (c, lo.map(|x| x - reach), hi.map(|x| x + reach))
+    }).collect();
+    for (i, q) in model.mesh.nodes.iter().enumerate().filter(|(i, _)| !near[*i]).map(|(i, q)| (i, *q)).collect::<Vec<_>>() {
+        near[i] = held.iter().any(|(c, lo, hi)| (0..3).all(|k| q[k] >= lo[k] && q[k] <= hi[k]) && dist(q, tetmesh::closest_on_tri(q, c[0], c[1], c[2])) < reach);
+    }
+}
+
+/// The peaks over the nodes `keep` leaves (those at sharp edges are out): where the highest left is at
+/// a rigid clamp, that has a spike of its own, and the nodes its rim reaches go too. Then also what
+/// the wall at each such rim carries, and the most it pulls the layers apart.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+fn off_clamps_too(model: &Model, problem: &FeaProblem, u: &[f64], stress: &[[f64; 6]], size: &SizeGrid, axis: Option<P3>, sharp: &SharpEdges, keep: &mut [bool]) -> ((Peak, Peak, Peak, Peak, Option<Peak>, Vec<f64>), (Option<Peak>, Option<Peak>)) {
+    let mesh = &model.mesh;
+    let mut got = peaks(mesh, u, stress, axis, Some(keep));
+    let mut rims: (Option<Peak>, Option<Peak>) = (None, None);
+    // (One clamp may be left after another.)
+    for _ in 0..3 {
+        let (p, h) = (got.1.at, size.at(got.1.at));
+        let Some(clamp) = mesh.nodes.iter().position(|q| *q == p).and_then(|node| clamp_at(model, problem, node, h)) else { break };
+        let mut near = near_clamps(model, problem);
+        beside_clamps(&mut near, model, problem, clamp, p, h);
+        let less: Vec<bool> = keep.iter().zip(&near).map(|(k, n)| *k && !n).collect();
+        if !less.iter().any(|&k| k) {
+            break;
+        }
+        let next = peaks(mesh, u, stress, axis, Some(&less));
+        if got.1.value <= 1.15 * next.1.value {
+            break;
+        }
+        let line = rim_wall(problem, &problem.supports[clamp].triangles, p, h).filter(|w| !sharp.runs_along(p, w.1, 2.0 * h)).map(|w| (p, w));
+        let (bend, pull) = worst_of(mesh, stress, problem, size, axis, line.as_slice());
+        let most = |a: Option<Peak>, b: Option<Peak>| a.into_iter().chain(b).max_by(|a, b| a.value.total_cmp(&b.value));
+        rims = (most(rims.0, bend), most(rims.1, pull));
+        keep.copy_from_slice(&less);
+        got = next;
+    }
+    (got, rims)
+}
+
 /// [`clamp_rim_peak`] for what pulls the layers apart along `axis`: where `lt` is on a rigid
 /// clamp's face, the most away from every clamp or that the wall beside the rim carries. `corners`:
 /// whether a node is at a sharp inside edge, or beside one, and what the walls that meet at those
@@ -2973,7 +3151,10 @@ fn layers_off_the_rim(model: &Model, problem: &FeaProblem, stress: &[[f64; 6]], 
     if clamp.is_none() && !corners.is_some_and(|c| c.0(node)) {
         return lt;
     }
-    let near = near_clamps(model, problem);
+    let mut near = near_clamps(model, problem);
+    if let Some(c) = clamp {
+        beside_clamps(&mut near, model, problem, c, lt.at, size.at(lt.at));
+    }
     let pull = |s: &[f64; 6]| {
         let a = axis;
         dot3([s[0] * a[0] + s[5] * a[1] + s[4] * a[2], s[5] * a[0] + s[1] * a[1] + s[3] * a[2], s[4] * a[0] + s[3] * a[1] + s[2] * a[2]], a)
@@ -3003,7 +3184,8 @@ fn clamp_rim_peak(model: &Model, problem: &FeaProblem, vm: &[f64], pv: Peak, siz
     let mesh = &model.mesh;
     let peak_node = mesh.nodes.iter().position(|&p| p == pv.at)?;
     let clamp = clamp_at(model, problem, peak_node, size.at(pv.at))?;
-    let near = near_clamps(model, problem);
+    let mut near = near_clamps(model, problem);
+    beside_clamps(&mut near, model, problem, clamp, pv.at, size.at(pv.at));
     let mut away: Option<Peak> = None;
     for (i, &p) in mesh.nodes.iter().enumerate() {
         // (Nor at a sharp inside edge, which has a spike of its own.)
@@ -3017,6 +3199,14 @@ fn clamp_rim_peak(model: &Model, problem: &FeaProblem, vm: &[f64], pv: Peak, siz
     }
     let held = &problem.supports[clamp];
     Some((held.name.clone(), away, held.triangles.clone()))
+}
+
+/// A place that counts for what pulls the layers apart (`lt`) counts for the peak `r` too, though it
+/// is as near a clamp as what is left out of that.
+fn no_less_than_the_layers(mesh: &QuadMesh, vm: &[f64], r: Peak, lt: Option<Peak>) -> Peak {
+    let Some(l) = lt.filter(|l| l.value > r.value) else { return r };
+    let at = mesh.nodes.iter().position(|&p| p == l.at).map_or(l.value, |i| vm[i]);
+    if at > r.value { Peak { value: at, at: l.at } } else { r }
 }
 
 /// Edges of the input surface between two facets of a curved surface (they meet at a small
@@ -3280,8 +3470,52 @@ pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<I
 /// perfectly hard wall the contact came away one row of elements a round.
 const PUSH_STIFFNESS: f64 = 0.1;
 
-/// How stiff the grip along a face a part stands on is, beside the push back (friction).
+/// The most a face a part stands on grips it sideways, beside the push back: as stiff as a glued one.
 const GRIP: f64 = 0.3;
+/// The least: enough to say where it is, and far too little to keep a beam's feet from spreading.
+const LOOSE: f64 = 1e-5;
+
+/// How stiffly the faces a part stands on grip it sideways. Friction holds it against what pushes
+/// it along them, not its feet from sliding apart as it bends: a stiff grip there made a shelf on
+/// its ledges three times too stiff. So it goes by how much of what presses it on pushes it along.
+fn grip_of(problem: &FeaProblem, mesh: &QuadMesh, tri_support: &[Vec<usize>]) -> f64 {
+    let (mut on, mut area) = ([0.0; 3], 0.0);
+    let mut feet: Vec<P3> = Vec::new();
+    for face in mesh.boundary.iter().filter(|f| !tri_support[f.source_tri as usize].is_empty()) {
+        let (a, n, c) = face_area_normal(face, &mesh.nodes);
+        on = add(on, scale(n, a));
+        area += a;
+        feet.push(c);
+    }
+    if problem.options.grips || norm(on) < 0.5 * area {
+        // (Or held between faces that look different ways.)
+        return GRIP;
+    }
+    let out = unit(on);
+    let (lo, hi) = bbox(&feet);
+    let half = (0.5 * norm(sub(hi, lo))).max(1.0);
+    let corner = |t: u32| problem.triangles[t as usize].map(|v| problem.vertices[v as usize]);
+    let (mut push, mut twist) = ([0.0; 3], 0.0);
+    for l in &problem.loads {
+        match l {
+            Load::Force { force, .. } | Load::Point { force, .. } => push = add(push, *force),
+            Load::Pressure { triangles, pressure, .. } => {
+                for &t in triangles {
+                    let [a, b, c] = corner(t);
+                    push = add(push, scale(cross(sub(b, a), sub(c, a)), -0.5 * pressure));
+                }
+            }
+            Load::Torque { torque, .. } => twist += dot3(*torque, out).abs(),
+            // (g/cm3 times mm3 is mg.)
+            Load::Gravity { g } => push = add(push, scale(*g, 9.80665e-6 * problem.material.density * crate::tetmesh::enclosed_volume(&problem.vertices, &problem.triangles).abs())),
+            Load::Pull(_) => return GRIP,
+            Load::Warmth(_) => {}
+        }
+    }
+    let into = dot3(push, out);
+    let along = norm(sub(push, scale(out, into))) + twist / half;
+    if into <= 0.0 { GRIP } else { (0.1 * along / into).clamp(LOOSE, GRIP) }
+}
 
 /// The nodes of the faces that only push: which way each goes in, and its spring.
 pub(crate) struct Rests(pub(crate) Vec<(u32, P3, f64)>);
@@ -3522,19 +3756,21 @@ pub(crate) fn result_of(model: &Model, problem: &FeaProblem, size: &SizeGrid, u:
     let sharp = SharpEdges::find(&problem.vertices, &problem.triangles, problem.options.surface.as_ref().map(|s| s.0.as_ref()));
     let zones = point_load_zones(problem);
     let under_load = in_point_load_zone(&zones, size, pv.at).map(str::to_string);
-    let clear = |p: P3| !sharp.near(p, 2.0 * size.at(p)) && in_point_load_zone(&zones, size, p).is_none();
+    let clear = |p: P3| !sharp.near(p, 2.0 * size.at(p)) && !sharp.reaches(problem, p) && in_point_load_zone(&zones, size, p).is_none();
     let mut away = None;
     let own = widths(mesh);
     let near_sharp = |i: usize| sharp.spike(mesh.nodes[i], own[i], size.at(mesh.nodes[i]));
-    let beside_sharp = |i: usize| sharp.spike(mesh.nodes[i], 2.0 * own[i], 2.0 * size.at(mesh.nodes[i]));
+    let beside_sharp = |i: usize| sharp.spike(mesh.nodes[i], 2.0 * own[i], 2.0 * size.at(mesh.nodes[i])) || sharp.reaches(problem, mesh.nodes[i]);
     if under_load.is_none() && mesh.nodes.iter().position(|p| *p == pv.at).is_some_and(near_sharp) {
-        let keep: Vec<bool> = crate::pool::runs(n, 512, |i| clear(mesh.nodes[i]));
+        let mut keep: Vec<bool> = crate::pool::runs(n, 512, |i| clear(mesh.nodes[i]));
         if keep.iter().any(|&k| k) {
-            let (_, a, ap1, ap3, alt, _) = peaks(mesh, u, &rec.stress, axis, Some(&keep));
+            let ((_, a, ap1, ap3, alt, _), rims) = off_clamps_too(model, problem, u, &rec.stress, size, axis, &sharp, &mut keep);
             if pv.value > 1.15 * a.value {
                 let (bend, pull) = worst_across(mesh, &rec.stress, &vm, problem, size, axis, &sharp, &|p| in_point_load_zone(&zones, size, p).is_some());
-                away = Some(bend.filter(|b| b.value > a.value).unwrap_or(a));
+                let over = |a: Peak, b: Option<Peak>| b.filter(|b| b.value > a.value).unwrap_or(a);
+                away = Some(over(over(a, bend), rims.0));
                 (p1, p3) = (ap1, ap3);
+                let pull = pull.map(|p| over(p, rims.1)).or(rims.1);
                 lt = match (alt, pull) {
                     (Some(a), Some(b)) if b.value > a.value => Some(b),
                     (a, _) => a,
@@ -3544,7 +3780,7 @@ pub(crate) fn result_of(model: &Model, problem: &FeaProblem, size: &SizeGrid, u:
     }
     let at_sharp = away.is_some();
     let rim = clamp_rim_peak(model, problem, &vm, pv, size, at_sharp, &beside_sharp).map(|(_, away, held)| {
-        let line = rim_wall(problem, &held, pv.at, size.at(pv.at)).map(|w| (pv.at, w));
+        let line = rim_wall(problem, &held, pv.at, size.at(pv.at)).filter(|w| !sharp.runs_along(pv.at, w.1, 2.0 * size.at(pv.at))).map(|w| (pv.at, w));
         let corner = worst_across(mesh, &rec.stress, &vm, problem, size, None, &sharp, &|p| in_point_load_zone(&zones, size, p).is_some()).0;
         [worst_of(mesh, &rec.stress, problem, size, None, line.as_slice()).0, corner].into_iter().flatten().fold(away, |a, b| if b.value > a.value { b } else { a })
     });
@@ -3552,6 +3788,7 @@ pub(crate) fn result_of(model: &Model, problem: &FeaProblem, size: &SizeGrid, u:
         let walls = || worst_across(mesh, &rec.stress, &vm, problem, size, axis, &sharp, &|p| in_point_load_zone(&zones, size, p).is_some()).1;
         lt = Some(layers_off_the_rim(model, problem, &rec.stress, size, a, l, &|p| !at_sharp || clear(p), (!at_sharp).then_some((&near_sharp, &beside_sharp, &walls))));
     }
+    let rim = rim.map(|r| no_less_than_the_layers(mesh, &vm, r, lt));
     FeaResult {
         mesh: mesh.clone(),
         displacement,
@@ -3720,24 +3957,26 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         let grew = history.last().is_none_or(|&(_, _, prev)| pv.value > prev);
         let own = widths(mesh);
         let near_sharp = |i: usize| sharp.spike(mesh.nodes[i], own[i], size.at(mesh.nodes[i]));
-        let beside_sharp = |i: usize| sharp.spike(mesh.nodes[i], 2.0 * own[i], 2.0 * size.at(mesh.nodes[i]));
+        let beside_sharp = |i: usize| sharp.spike(mesh.nodes[i], 2.0 * own[i], 2.0 * size.at(mesh.nodes[i])) || sharp.reaches(problem, mesh.nodes[i]);
         let under_load = in_point_load_zone(&load_zones, &size, pv.at).map(str::to_string);
         let mut away = None;
         if under_load.is_none() && grew && mesh.nodes.iter().position(|p| *p == pv.at).is_some_and(near_sharp) {
             // (two elements: the singular field pollutes the first ring of elements past one)
-            let keep: Vec<bool> = crate::pool::runs(n, 512, |i| {
+            let mut keep: Vec<bool> = crate::pool::runs(n, 512, |i| {
                 let p = mesh.nodes[i];
-                !sharp.near(p, 2.0 * size.at(p)) && in_point_load_zone(&load_zones, &size, p).is_none()
+                !sharp.near(p, 2.0 * size.at(p)) && !sharp.reaches(problem, p) && in_point_load_zone(&load_zones, &size, p).is_none()
             });
             if keep.iter().any(|&k| k) {
-                let (_, a, ap1, ap3, alt, _) = peaks(mesh, &s.u, &rec.stress, axis, Some(&keep));
+                let ((_, a, ap1, ap3, alt, _), rims) = off_clamps_too(&s.model, problem, &s.u, &rec.stress, &size, axis, &sharp, &mut keep);
                 if pv.value > 1.15 * a.value {
                     // What the walls that meet at the sharp edges carry counts too: it is often the
                     // most loaded section of all (a peg's root).
                     let (bend, pull) = worst_across(mesh, &rec.stress, &vm, problem, &size, axis, &sharp, &|p| in_point_load_zone(&load_zones, &size, p).is_some());
-                    away = Some(bend.filter(|b| b.value > a.value).unwrap_or(a));
+                    let over = |a: Peak, b: Option<Peak>| b.filter(|b| b.value > a.value).unwrap_or(a);
+                away = Some(over(over(a, bend), rims.0));
                     (p1, p3) = (ap1, ap3);
-                    lt = match (alt, pull) {
+                    let pull = pull.map(|p| over(p, rims.1)).or(rims.1);
+                lt = match (alt, pull) {
                         (Some(a), Some(b)) if b.value > a.value => Some(b),
                         (a, _) => a,
                     };
@@ -3748,17 +3987,18 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         // a peak on the rim of a fixed face never settles either (rigid-clamp spike): track
         // the peak away from the rim instead
         let rim = clamp_rim_peak(&s.model, problem, &vm, pv, &size, at_sharp, &beside_sharp).map(|(name, away, held)| {
-            let line = rim_wall(problem, &held, pv.at, size.at(pv.at)).map(|w| (pv.at, w));
+            let line = rim_wall(problem, &held, pv.at, size.at(pv.at)).filter(|w| !sharp.runs_along(pv.at, w.1, 2.0 * size.at(pv.at))).map(|w| (pv.at, w));
             // (And what the walls carry that meet at the corners left out.)
             let bend = worst_of(mesh, &rec.stress, problem, &size, None, line.as_slice()).0;
             let corner = worst_across(mesh, &rec.stress, &vm, problem, &size, None, &sharp, &|p| in_point_load_zone(&load_zones, &size, p).is_some()).0;
             (name, [bend, corner].into_iter().flatten().fold(away, |a, b| if b.value > a.value { b } else { a }))
         });
         if let (Some(l), Some(a)) = (lt, axis) {
-            let keep = |p: P3| !at_sharp || (!sharp.near(p, 2.0 * size.at(p)) && in_point_load_zone(&load_zones, &size, p).is_none());
+            let keep = |p: P3| !at_sharp || (!sharp.near(p, 2.0 * size.at(p)) && !sharp.reaches(problem, p) && in_point_load_zone(&load_zones, &size, p).is_none());
             let walls = || worst_across(mesh, &rec.stress, &vm, problem, &size, axis, &sharp, &|p| in_point_load_zone(&load_zones, &size, p).is_some()).1;
             lt = Some(layers_off_the_rim(&s.model, problem, &rec.stress, &size, a, l, &keep, (!at_sharp).then_some((&near_sharp, &beside_sharp, &walls))));
         }
+        let rim = rim.map(|(name, r)| (name, no_less_than_the_layers(mesh, &vm, r, lt)));
         // the peak that should settle: away from sharp inside edges when the overall peak
         // sits on one
         let tracked = if at_sharp {
@@ -3836,6 +4076,9 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         });
         if !complete {
             // the first solve stopped at its iteration limit: partial result
+            if !(s.cg.rel_residual < 1e-3) {
+                return Err(FeaError::Unbalanced { residual: s.cg.rel_residual });
+            }
             notes.push(format!(
                 "warning: solver stopped at its iteration limit before converging (residual {:.1e}); displacements and stresses are approximate, use a coarser size",
                 s.cg.rel_residual
@@ -4247,11 +4490,10 @@ pub(crate) mod tests {
                 loads: vec![Load::Force { name: "push".into(), triangles: loaded, force: [0.0, 0.0, -5.0] }],
                 options: FeaOptions { adaptive: false, ..Default::default() },
             })
-            .unwrap()
         };
-        let (held, loose) = (run(at(0.0, 10.0, 10.0)), run(at(20.0, 30.0, 10.0)));
+        let (held, loose) = (run(at(0.0, 10.0, 10.0)).expect("held"), run(at(20.0, 30.0, 10.0)));
         assert!(held.stats.cg_residual < 1e-6 && held.max_displacement.value > 0.0);
-        assert!(loose.stats.cg_residual > USABLE_RESIDUAL && loose.stats.cg_iterations == 0, "{:?}", loose.stats);
+        assert!(matches!(loose, Err(FeaError::Unbalanced { .. })), "{:?}", loose.map(|r| r.stats));
     }
 
     /// A square bar twisted at its end turns as the books say, and one turned over bends.

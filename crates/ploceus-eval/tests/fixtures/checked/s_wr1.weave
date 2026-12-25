@@ -1,0 +1,21 @@
+//! pass wear(lever, case: press, cycles: 50000) <= 0.05 mm
+//! FAIL wear(lever, case: press, cycles: 500000) <= 0.05 mm
+//! pass wear(lever, cycles: 50000) <= 0.05 mm
+//! pass wear(lever, case: press) <= 0.05 mm
+//! skip wear(lever, case: nope, cycles: 50000) <= 0.05 mm
+//! skip wear(plate, case: press, cycles: 50000) <= 0.05 mm
+design wr1 "x"
+// PETG lever, pin d5, hub width 6: F at pivot 15 N; slide per cycle 2*45deg*2.5=3.93 mm; p=15/(5*6)=0.5MPa; 50000 cyc=196 m; k (dry PETG ~ 1e-5..1e-4 mm3/Nm)-> h=k*p*s
+part plate material PETG { p = box(40, 40, h: 4) at {z: -4}
+  pin = add cylinder(d: 5, h: 10) on p.top at {x: 0, y: 0} }
+part lever material PETG { hub = cylinder(d: 12, h: 6) at {z: 1}
+  bar = add box(50, 8, h: 6) at {x: 25, y: 0, z: 1}
+  bore = cut hole(d: 5.4) on hub.top through }
+assembly { lever hinge +z at {x: 0, y: 0} range [0, 45] }
+loadcase press { load 15 N at {x: 48, y: 4, z: 4} toward -y }
+check wear(lever, case: press, cycles: 50000) <= 0.05 mm
+check wear(lever, case: press, cycles: 500000) <= 0.05 mm
+check wear(lever, cycles: 50000) <= 0.05 mm
+check wear(lever, case: press) <= 0.05 mm
+check wear(lever, case: nope, cycles: 50000) <= 0.05 mm
+check wear(plate, case: press, cycles: 50000) <= 0.05 mm

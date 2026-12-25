@@ -104,7 +104,7 @@ fn asked(cx: &Cx, text: &str, name: &str, args: &[Arg], i: usize, limit: Option<
             cx.studied.borrow_mut().push(Studied { check: text.into(), part: part.clone(), case, fine, ask });
         }
         // The line that asks for the longer run.
-        e.replace(crate::sim::fea::LONGER, "for a run of up to 20 s (cached once done), put `fine: true` in the check's brackets")
+        e.replace(crate::sim::fea::LONGER, "for a finer run (kept once done), put `fine: true` in the check's brackets")
     })?;
     cx.studied.borrow_mut().push(Studied { check: text.into(), part, case: f.case, fine, ask: f.ask });
     Ok(Answer::Measure(f.value, f.dim, f.detail))
@@ -223,7 +223,8 @@ impl Asked<'_, '_> {
                 (_, true) => "; time ran out before the next ones",
                 _ => "",
             };
-            let tier = format!(" [its slowest ways to ring: {} Hz; {} quadratic tets{short}{piece}]{}", all.join(", "), v.result.mesh.tets.len(), self.inside());
+            let stands = if c.supports.iter().filter(|s| s.part == self.part).all(|s| s.pushes) { "; taken as stuck to what it rests on: loose, it hops and rattles sooner" } else { "" };
+            let tier = format!(" [its slowest ways to ring: {} Hz; {} quadratic tets{short}{piece}{stands}]{}", all.join(", "), v.result.mesh.tets.len(), self.inside());
             // (One it did not get to may be nearer.)
             if let Some((hz, said)) = at.as_ref().filter(|a| v.result.cut && v.result.modes.last().is_some_and(|m| m.hz < a.0)) {
                 return Err(format!("How it rings of `{}` did not finish within its budget: it rings at {} Hz, and the ones near {said} ({} Hz) were not reached; {}", self.part, all.join(", "), g(*hz), crate::sim::fea::LONGER));
@@ -397,10 +398,37 @@ impl Asked<'_, '_> {
         Ok((Warm::Solved(h.r.clone(), k), format!("warmed by {}", heat::heat_list(&c)), WarmedBy::Case(name)))
     }
 
+    /// Each case that holds it, with the heat it is under: a case with heat, air or a room alone
+    /// takes the loads and holds written outside the cases.
+    fn warmed(&self) -> Res<Vec<LoadCase>> {
+        let all = &self.cx.climates;
+        let own: Vec<&String> = all.iter().map(|(n, _)| n).filter(|n| !self.shop.loads.iter().any(|c| c.name == **n)).collect();
+        if self.arg("at").is_some() || own.is_empty() || self.case.is_some_and(|n| !own.iter().any(|o| *o == n)) {
+            return Ok(self.shop.cases(self.part, self.case, false)?.into_iter().cloned().collect());
+        }
+        let main = self.shop.loads.iter().find(|c| c.name == "main");
+        let of_heat = |m: &LoadCase| own.iter().filter(|o| self.case.is_none_or(|n| **o == n)).map(|n| LoadCase { name: (*n).clone(), ..m.clone() }).collect::<Vec<_>>();
+        let mut out: Vec<LoadCase> = match self.case {
+            Some(_) => Vec::new(),
+            // (Outside the cases there is heat of its own, or that is no state it is ever in.)
+            None => self.shop.cases(self.part, None, false)?.into_iter().filter(|c| c.name != "main" || all.iter().any(|(n, _)| n == "main")).cloned().collect(),
+        };
+        if let Some(m) = main {
+            self.shop.cases(self.part, Some("main"), false)?;
+            out.extend(of_heat(m));
+        }
+        if out.is_empty() { Err(format!("nothing holds `{0}` outside the load cases, and the ones with heat do not either: `fixed {0}.<feature>.<face>`", self.part)) } else { Ok(out) }
+    }
+
     fn hot(&self) -> Res<Found> {
-        let cases = self.shop.cases(self.part, self.case, false)?;
-        self.worst(&cases, self.name == "heat_safety", |c| {
+        let with_heat = self.warmed()?;
+        let cases: Vec<&LoadCase> = with_heat.iter().collect();
+        let known = |c: &LoadCase| self.shop.loads.iter().any(|l| l.name == c.name);
+        let found = self.worst(&cases, self.name == "heat_safety", |c| {
             let (warm, how, by) = self.warm(c)?;
+            // (The same loads as outside the cases, for the solve.)
+            let main = LoadCase { name: "main".into(), ..c.clone() };
+            let c = if known(c) { c } else { &main };
             crate::kept::about(&how);
             let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: Ask::Hot(by.clone()) };
             self.asks(c, Ask::Hot(by.clone()));
@@ -424,7 +452,8 @@ impl Asked<'_, '_> {
                     )
                 }
             })
-        })
+        })?;
+        Ok(if self.shop.loads.iter().any(|l| l.name == found.case) { found } else { Found { case: "main".into(), ..found } })
     }
 
     // ---- Bent a long way
@@ -673,8 +702,11 @@ impl Asked<'_, '_> {
                 ("joint_gap", Some(o)) => {
                     let k = t.parts.iter().position(|&p| p == o).ok_or_else(|| format!("`{}` does not touch `{}`, straight or through others", self.cx.ev.parts[o].name, self.part))?;
                     let j = r.joints.iter().find(|j| (j.parts == (me, k) || j.parts == (k, me)) && j.area.0 > 0.0).ok_or_else(|| format!("{} and {} do not lie against each other", name(me), name(k)))?;
-                    let value = if off || r.loose.contains(&k) { f64::INFINITY } else { j.opened };
-                    more(value, Dim::LENGTH, format!("{}{loose}{}{tier}", if j.opened > 0.0 { format!(" at {}", pt(Vec3 { x: j.opened_at[0], y: j.opened_at[1], z: j.opened_at[2] })) } else { String::new() }, self.fix(value, |_| "add a screw near there, tighten what there is, or make the parts stiffer between the screws".into())))
+                    // (A screw that breaks or strips holds nothing shut.)
+                    let gives = [me, k].iter().map(|&k| &t.strength[k]).find(|s| s.0 < 1.0 && s.3.contains(": drawn up with ")).map(|s| s.3.clone());
+                    let value = if off || r.loose.contains(&k) || gives.is_some() { f64::INFINITY } else { j.opened };
+                    let gives = gives.map_or(String::new(), |g| format!("; {g}: it gives"));
+                    more(value, Dim::LENGTH, format!("{}{loose}{gives}{}{tier}", if j.opened > 0.0 { format!(" at {}", pt(Vec3 { x: j.opened_at[0], y: j.opened_at[1], z: j.opened_at[2] })) } else { String::new() }, self.fix(value, |_| "add a screw near there, tighten what there is, or make the parts stiffer between the screws".into())))
                 }
                 (n, _) => {
                     let (safety, stress, at, why) = &t.strength[me];

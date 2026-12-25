@@ -1,0 +1,8 @@
+//! FAIL survives_drop(case, from: 1 m)
+//! FAIL survives_drop(case, from: 0.3 m)
+design dr6 "x"
+// thin antenna sticking out: 3mm rod 60 long from heavy block
+part case material PLA { b = box(x: 60, y: 60, z: 60) at {x: 0, y: 0, z: 0}
+ r = add cylinder(d: 3, h: 60) on b.top at {x: 0, y: 0} }
+check survives_drop(case, from: 1 m)
+check survives_drop(case, from: 0.3 m)

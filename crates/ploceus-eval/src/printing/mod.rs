@@ -330,6 +330,12 @@ pub(crate) fn part_print(pm: &PartModel, loads: &[LoadCase], seed: Option<&Mesh>
     let estimate = crate::material::lookup(&material).zip(pm.mass_props()).map(|(m, mp)| {
         let r = recipe(&p);
         let flat = analysis.flat_area.min(mp.area);
+        // (A core of its own is what is inside it: the walls and infill of the printer are not.)
+        if let Some(c) = crate::infill::core_of(pm) {
+            let r = mass::Recipe { infill: 1.0, ..r };
+            let e = mass::estimate(mp.volume - c.void_volume, 0.0, 0.0, p.nozzle, p.layer, m.density, &r);
+            return mass::Estimate { solid: mp.volume / 1000.0 * m.density, ..e };
+        }
         mass::estimate(mp.volume, flat, (mp.area - flat).max(0.0), p.nozzle, p.layer, m.density, &r)
     });
     let along = if ps.is_empty() { Vec::new() } else { SIDES.iter().filter(|s| across(&ps, s) < 0.25).map(|s| s.to_string()).collect() };
@@ -1471,6 +1477,10 @@ pub(crate) fn check_printable(parts: &[&PartModel], loads: &[LoadCase]) -> (bool
         };
         let a = &pp.analysis;
         let s = settings(&p, &pp.material);
+        if let Some(why) = crate::checks::too_thin_to_print(pm, &p, pose::side_dir(&pp.side)) {
+            bad.push(why);
+            continue;
+        }
         let fits = crate::printer::lies_on(pm, &pp.side, &p.bed);
         if a.issues.is_empty() && fits {
             good.push(format!("`{}` on its {} side needs no support", pm.name, pp.side));
@@ -1517,7 +1527,7 @@ pub(crate) fn measure_note(name: &str, pm: &PartModel) -> String {
         "overhang_area" => format!(" (lying on its {} side)", pp.side),
         _ => {
             let r = recipe(&crate::printer::current());
-            let inside = if r.infill > 0.999 { "solid: 100% infill".to_string() } else { format!("{} walls, {}% infill", trim(r.walls), trim(r.infill * 100.0)) };
+            let inside = if crate::infill::has_core(pm) { "with its core".to_string() } else if r.infill > 0.999 { "solid: 100% infill".to_string() } else { format!("{} walls, {}% infill", trim(r.walls), trim(r.infill * 100.0)) };
             format!(" ({}, {inside})", crate::material::lookup(&pp.material).map_or(pp.material.as_str(), |m| m.name))
         }
     }

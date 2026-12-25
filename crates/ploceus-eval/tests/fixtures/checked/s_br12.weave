@@ -1,0 +1,8 @@
+//! pass bearing(strap.h, load: 300 N, toward: +x) >= 2
+//! FAIL bearing(strap.h, load: 300 N, toward: +y) >= 2
+design br12 "x"
+// pine grain x: along bearing ~ 40-50 MPa*30; shear-out parallel: shear strength pine ~6-9 MPa: 2*5*(15)*8
+part strap material pine grain: x { b = box(x: 100, y: 40, z: 5) at {x: 50, y: 0, z: 0}
+ h = cut hole(d: 6) on b.top at {x: 85, y: 0} through }
+check bearing(strap.h, load: 300 N, toward: +x) >= 2
+check bearing(strap.h, load: 300 N, toward: +y) >= 2

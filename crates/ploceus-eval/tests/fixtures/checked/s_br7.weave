@@ -1,0 +1,6 @@
+//! FAIL bearing(strap.h, load: 2000 N, toward: +x) >= 2
+design br7 "x"
+// 3 side by side in w30: net (30-18)*5*50=3000 N total; 2000 N -> 1.5; bearing 1500/667=2.25
+part strap material PLA { b = box(x: 100, y: 30, z: 5) at {x: 50, y: 0, z: 0}
+ h = cut hole(d: 6) on b.top at [{x: 80, y: -10}, {x: 80, y: 0}, {x: 80, y: 10}] through }
+check bearing(strap.h, load: 2000 N, toward: +x) >= 2

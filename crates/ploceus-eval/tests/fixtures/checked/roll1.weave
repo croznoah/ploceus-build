@@ -1,0 +1,3 @@
+//! FAIL tip_angle(b) >= 10
+part b material PETG { body = cylinder(d: 1, h: 50) at {x:0,y:0,z:0} along +y }
+check tip_angle(b) >= 10

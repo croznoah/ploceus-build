@@ -101,6 +101,8 @@ pub(crate) fn plate(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
         tier: format!("reduced: {}", r.facts()[0].split(':').next().unwrap_or("plate")),
         first_mesh: None,
         one_mesh: false,
+        settled: true,
+        holed: false,
         fea: false,
         max_defl: r.max_deflection,
         defl_at: centre,
@@ -153,6 +155,29 @@ pub(crate) fn vessel(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &
         }
     }
     let round = round.ok_or("the pressure is not on a round bore")?;
+    // A port in the wall takes the hoop stress of what it cuts: three times it at its edge. The wall is
+    // whole when its faces end only square across it.
+    let whole = |s: &Surface| {
+        let of = |i: usize| match (s, &surf(i)) {
+            (Surface::Cylinder { frame: a, radius: r }, Surface::Cylinder { frame: b, radius: q }) => (r - q).abs() < 1e-6 && a.z.cross(b.z).length() < 1e-6 && (b.origin - a.origin).cross(a.z).length() < 1e-4,
+            (Surface::Sphere { frame: a, radius: r }, Surface::Sphere { frame: b, radius: q }) => (r - q).abs() < 1e-6 && (b.origin - a.origin).length() < 1e-4,
+            _ => false,
+        };
+        (0..body.edges.len()).all(|e| {
+            let sides = body.edge_faces(ploceus_kernel::EdgeId(e as u32));
+            let on = sides.iter().filter(|f| of(f.ix())).count();
+            if on == 0 || on == sides.len() {
+                return true;
+            }
+            let Surface::Cylinder { frame, .. } = s else { return false };
+            let c = &body.edges[e];
+            let at = |t: f64| (c.curve.eval(c.t0 + (c.t1 - c.t0) * t) - frame.origin).dot(frame.z);
+            [0.25, 0.5, 0.75, 1.0].iter().all(|t| (at(*t) - at(0.0)).abs() < 1e-3)
+        })
+    };
+    if !whole(&round) {
+        return Err("its round wall has an opening in it, and the stress gathers at its edge".into());
+    }
     // Balanced: the pressure covers the whole inside.
     let ri = radius(&round);
     if l.resultant().length() > 0.05 * p * std::f64::consts::PI * ri * ri {
@@ -233,6 +258,8 @@ pub(crate) fn vessel(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &
         tier: format!("reduced: pressure vessel, {}", sh.facts()[0].split(':').next().unwrap_or("shell")),
         first_mesh: None,
         one_mesh: false,
+        settled: true,
+        holed: false,
         fea: false,
         max_defl: defl,
         defl_at,

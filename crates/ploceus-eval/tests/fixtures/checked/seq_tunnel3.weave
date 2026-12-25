@@ -1,0 +1,9 @@
+//! FAIL sequence("arm=max")
+// blade 1 mm wide sweeps past pin d1 at r 150
+part base material PETG { body = box(340,340,h:10)
+  pin = add cylinder(d:1,h:15) on body.top at {x:150*cos(45.75),y:150*sin(45.75)} }
+part arm material PETG { body = box(160,1,h:5) at {x:80,y:0,z:10.5} }
+assembly {
+ arm hinge +z at {x:0,y:0,z:0} range [0,180]
+}
+check sequence("arm=max")
