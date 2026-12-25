@@ -54,8 +54,6 @@ pub struct EditorState {
     pub mounted_at: f64,
     /// The stage card's rect last frame (the `design-hero`).
     pub stage_rect: Option<Rect>,
-    /// The chat list toggled (the chat column's slide-in restarts).
-    chat_list: Option<(bool, f64)>,
     /// The floating chat while it is moved or sized (kept once let go of).
     float_moved: Option<[f32; 4]>,
     /// How far the tools over the 3D view are out of the way of a screenshot (0..1).
@@ -156,7 +154,6 @@ impl Default for EditorState {
             scene: None,
             mounted_at: f64::NEG_INFINITY,
             stage_rect: None,
-            chat_list: None,
             away: 0.0,
             dragging: false,
             float_moved: None,
@@ -866,10 +863,12 @@ fn side_panel(app: &mut App, ui: &mut Ui, side: Rect, inner: Rect, floating: boo
     const PAD: f32 = 7.0;
     let composing = !app.editor.chat.list;
     let (rows, op) = chat::composer_slot(&sui, composing);
-    let composer_h = if rows > 0.0 || op > 0.0 {
+    let mut foot = 0.0;
+    if composing || rows > 0.0 || op > 0.0 {
         let w = width - 2.0 * PAD;
         let h = chat::composer_height(app, &sui, w);
-        let used = (h + PAD) * rows;
+        foot = h + PAD;
+        let used = foot * rows;
         let r = Rect::from_min_size(pos2(inner.left() + PAD, inner.bottom() - used), vec2(w, h));
         if op > 0.0 {
             let mut cui = sui.new_child(egui::UiBuilder::new().max_rect(r));
@@ -877,29 +876,18 @@ fn side_panel(app: &mut App, ui: &mut Ui, side: Rect, inner: Rect, floating: boo
             cui.multiply_opacity(op);
             chat::composer(app, &mut cui, r);
         }
-        used
-    } else {
-        0.0
-    };
+    }
 
+    // The chat comes in from the side with the editor; it and the list of chats take each other's
+    // place in `chat::show`. (The chat ends over the composer's full height at once, so that its
+    // messages stay put while the composer slides.)
     let body = card.shrink(1.0);
-    let body = body.with_max_y(body.bottom() - composer_h);
-    // `.chat-col`: `show-chat` (from x+12) as it mounts, `show-list` (from x−12)
-    // when the chat list opens, `show-chat` again when it closes; 0.22s `--ease`.
-    let list = app.editor.chat.list;
-    let mounted = app.editor.mounted_at;
-    let at = match app.editor.chat_list {
-        Some((l, at)) if l == list && at >= mounted => at,
-        Some((l, _)) if l != list => ctx.input(|i| i.time),
-        _ => mounted,
-    };
-    app.editor.chat_list = Some((list, at));
-    let col = widgets::play(&ctx, at, 0.0, 0.22, widgets::ease);
-    let pane = body.translate(vec2(if list { -12.0 } else { 12.0 } * (1.0 - col), 0.0));
+    let col = widgets::play(&ctx, app.editor.mounted_at, 0.0, 0.22, widgets::ease);
+    let pane = body.translate(vec2(12.0 * (1.0 - col), 0.0));
     let mut pui = sui.new_child(egui::UiBuilder::new().max_rect(pane).id_salt("side-chat"));
     pui.set_clip_rect(body.intersect(sui.clip_rect()));
     pui.multiply_opacity(col);
-    chat::show(app, &mut pui, pane);
+    chat::show(app, &mut pui, pane, foot);
     let _ = mix;
 }
 

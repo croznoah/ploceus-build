@@ -12,6 +12,8 @@ use crate::widgets::{self, IconBtn, Pill, cr, ease, galley, galley_ls, put};
 pub struct RenameState {
     /// The design being renamed (the caller's id).
     pub project: u32,
+    /// The chat of that design being renamed, if it is not the design itself.
+    pub chat: Option<u64>,
     /// Its title when the dialog opened.
     pub title: String,
     draft: String,
@@ -24,7 +26,11 @@ pub struct RenameState {
 
 impl RenameState {
     pub fn new(project: u32, title: &str) -> Self {
-        Self { project, title: title.to_string(), draft: title.to_string(), opened: f64::NAN, closing: None, frame: 0, close_on: None }
+        Self { project, chat: None, title: title.to_string(), draft: title.to_string(), opened: f64::NAN, closing: None, frame: 0, close_on: None }
+    }
+
+    pub fn chat(project: u32, chat: u64, title: &str) -> Self {
+        Self { chat: Some(chat), ..Self::new(project, title) }
     }
 
     /// `PLOCEUS_SCENE=rename` (open) or `rename-exit` (closing after a few frames).
@@ -138,7 +144,7 @@ pub fn show(ctx: &Context, st: &mut RenameState, t: &Theme) -> Option<RenameResu
         let r = rect.right() - 1.0;
         // Header.
         let hy = rect.top() + 1.0 + 14.0 + 17.0;
-        put(&p, pos2(l + 24.0, hy), Align2::LEFT_CENTER, galley_ls(ui, "Rename design", sans(20.0, 700), t.text, -0.4 / 20.0));
+        put(&p, pos2(l + 24.0, hy), Align2::LEFT_CENTER, galley_ls(ui, if st.chat.is_some() { "Rename chat" } else { "Rename design" }, sans(20.0, 700), t.text, -0.4 / 20.0));
         if IconBtn::new(icons::X).icon_size(17.0).show(ui, pos2(r - 16.0 - 17.0, hy), "rename-close").on_hover_text("Close").clicked() {
             close = true;
         }

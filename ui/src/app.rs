@@ -335,7 +335,8 @@ impl App {
         });
         self.docs.insert(id, doc);
         if let Some(v) = std::fs::read_to_string(chats_path(self.docs[&id].path.as_path())).ok().and_then(|t| serde_json::from_str(&t).ok()) {
-            self.editor.chat.load(id, &v);
+            let folder = self.docs[&id].path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+            self.editor.chat.load(id, &v, || crate::vcs::log(&folder, 1000).unwrap_or_default().into_iter().filter_map(|c| c.chat).collect());
         }
         if show {
             self.open_design(id);
@@ -373,14 +374,15 @@ impl App {
     fn alert(&mut self, ctx: &Context, a: crate::chat::Alert) {
         use crate::alerts::{self, Chime};
         let p = crate::prefs::get();
-        if p.sounds {
-            alerts::play(a.chime);
-        }
         let looking = ctx.input(|i| i.viewport().focused.unwrap_or(true))
             && self.active == Some(a.design)
             && self.editor.side_open
             && self.editor.chat.shows(a.design, a.thread)
             && self.settings.is_none();
+        self.editor.chat.set_unread(a.design, a.thread, !looking);
+        if p.sounds {
+            alerts::play(a.chime);
+        }
         if looking || !p.notify {
             return;
         }
@@ -428,7 +430,10 @@ impl App {
         let chat = turn.thread.to_string();
         let msg = crate::vcs::message(&subject, &body, &[(crate::vcs::AGENT_TRAILER, &turn.model), (crate::vcs::CHAT_TRAILER, &chat)]);
         match crate::vcs::commit_all(&folder, &msg) {
-            Ok(Some(_)) => crate::history::bump(),
+            Ok(Some(_)) => {
+                self.editor.chat.committed(turn.design, turn.thread);
+                crate::history::bump();
+            }
             Ok(None) => {}
             Err(e) => self.notify(format!("Couldn't commit the agent's changes: {e}")),
         }
@@ -1292,6 +1297,9 @@ impl eframe::App for App {
         }
         if let Some(st) = &mut self.rename {
             match crate::rename::show(ctx, st, &t) {
+                Some(crate::rename::RenameResult::Save(title)) if st.chat.is_some() => {
+                    self.editor.chat.rename(st.project, st.chat.unwrap_or_default(), title);
+                }
                 Some(crate::rename::RenameResult::Save(title)) => {
                     let id = st.project;
                     if let Some(doc) = self.docs.get_mut(&id) {
