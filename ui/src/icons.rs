@@ -193,6 +193,7 @@ pub const PRINTER_3D: &str = r##"<path d="M2 21h20"/><path d="M5 21V3h14v18"/><p
 
 /// The Checks tab's (Lucide, but for `STRENGTH`, `CLEARANCE`, `FATIGUE` and `FLEX`, drawn in its manner).
 pub const FOCUS: &str = r##"<circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>"##;
+pub const POINTER: &str = r##"<path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/>"##;
 pub const CROSSHAIR: &str = r##"<circle cx="12" cy="12" r="8"/><path d="M22 12h-6"/><path d="M8 12H2"/><path d="M12 8V2"/><path d="M12 22v-6"/>"##;
 pub const THERMOMETER: &str = r##"<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>"##;
 pub const DROPLET: &str = r##"<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>"##;

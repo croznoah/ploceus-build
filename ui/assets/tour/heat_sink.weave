@@ -1,0 +1,18 @@
+design heat_sink "Heat sink for a 12 W LED"
+
+param fins = 18 in 8..26 "How many fins"
+
+part sink material al6061 made: machined color "#aeb6c2" {
+  base   = cylinder(d: 76, h: 6)
+  core   = add cylinder(d: 26, h: 34) on base.top
+  blades = add box(25, 1.6, h: 34) at [for i in 0..fins - 1: {x: 25 * cos(i * 360 / fins), y: 25 * sin(i * 360 / fins), z: 6}] spin outward
+}
+part led reference material alumina color "#f2b705" {
+  chip = cylinder(d: 20, h: 2) at {x: 0, y: 0, z: 0} along -z
+}
+
+ambient 25 degC
+heat 12 W in led
+contact paste between led, sink
+
+check temperature(led) <= 85 degC

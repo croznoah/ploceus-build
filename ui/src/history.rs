@@ -98,6 +98,8 @@ pub struct HistoryState {
     origin: Option<String>,
     apart: Option<(usize, usize)>,
     syncing: Option<(Sync, mpsc::Receiver<vcs::Result<()>>)>,
+    /// The origin is only played, for the tour: nothing goes to it, and it is nowhere to be opened.
+    pub(crate) played: bool,
     /// What is being typed under the header.
     form: Option<(Form, String)>,
     /// Who saves versions here.
@@ -342,6 +344,11 @@ fn start_build(st: &mut HistoryState, entry: &Path, ctx: &egui::Context) -> bool
     true
 }
 
+/// Drop what was unpacked of a folder that is no more.
+pub(crate) fn forget_versions(folder: &Path) {
+    let _ = std::fs::remove_dir_all(versions_dir(folder));
+}
+
 /// Where old versions are unpacked to be built: the user's cache, outside the
 /// design's folder (so the agent, working there, never finds stale copies).
 fn versions_dir(folder: &Path) -> PathBuf {
@@ -479,6 +486,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             Err(e) => app.notify(format!("Couldn't commit your changes: {e}")),
         }
     }
+    app.editor.history.played = app.editor.tour;
     refresh(&mut app.editor.history, folder.as_deref(), now);
     if let Some(entry) = project.file.clone() {
         load_cached(&mut app.editor.history, &entry, project.theme, ui.ctx());
@@ -487,12 +495,15 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     finish_sync(app, ui.ctx());
     // The view beside the panel, or over it where there isn't the width for both.
     let stacked = rect.width() < 640.0;
+    let card = app.editor.tour && !stacked;
     let (free, panel) = if stacked {
         let y = rect.top() + (rect.height() * 0.4).clamp(150.0, 340.0).round();
         (rect.with_max_y(y), rect.with_min_y(y))
     } else {
-        let x = rect.right() - (rect.width() * 0.42).clamp(300.0, 400.0).round();
-        (rect.with_max_x(x), rect.with_min_x(x))
+        // (In the tour it is a card over the view.)
+        let edge = if card { deck::EDGE } else { 0.0 };
+        let x = rect.right() - edge - (rect.width() * 0.42).clamp(300.0, 400.0).round();
+        (rect.with_max_x(x), Rect::from_min_max(pos2(x, rect.top() + edge), rect.right_bottom() - egui::Vec2::splat(edge)))
     };
 
     // Keys while previewing: Escape goes a step back, the arrows move the line.
@@ -588,6 +599,12 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         if resp.dragged() {
             st.tween = None;
         }
+        // (As on the Model tab. The line, the cube and the panel set their own after it.)
+        if resp.dragged() || resp.is_pointer_button_down_on() {
+            ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        } else if resp.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::Grab);
+        }
         st.view.cam.shift = Camera::shift_to(size, room);
         let o = RenderOpts { background: Some(t.viewer), dark: t.dark, edges: app.editor.edges, ..Default::default() };
         st.view.show(ui, renderer, &rs, free, &resp, kind, project.theme, o.clone());
@@ -657,8 +674,10 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // (It takes the pointer, so drags and scrolls on it don't reach the view.)
     pui.interact(panel, pui.scope_id().with("history-panel-bg"), Sense::click_and_drag());
     let p = pui.painter().clone();
-    p.rect_filled(panel, 0.0, t.bg);
-    if stacked {
+    p.rect_filled(panel, if card { 14.0 } else { 0.0 }, t.bg);
+    if card {
+        // (Its line goes over what is in it.)
+    } else if stacked {
         widgets::hline(&p, panel.left(), panel.right(), panel.top() + 0.5, t.line);
     } else {
         p.vline(panel.left() + 0.5, panel.y_range(), Stroke::new(1.0, t.line));
@@ -680,6 +699,11 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         body.max.y = foot(app, &mut pui, body, i, &t);
     }
     versions_list(app, &mut pui, body);
+    if card {
+        // (The list is square.)
+        crate::editor::round_corners(&p, panel, 14.0, t.viewer);
+        p.rect_stroke(panel, 14.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    }
 }
 
 /// The circle on the line between the versions compared.
@@ -808,10 +832,17 @@ fn start_sync(st: &mut HistoryState, what: Sync, ctx: &egui::Context) {
     let (Some(folder), Some(branch), None) = (st.folder.clone(), st.branch.clone(), &st.syncing) else { return };
     let (tx, rx) = mpsc::channel();
     let c = ctx.clone();
+    let played = st.played;
     std::thread::Builder::new()
         .name("ploceus-git".into())
         .spawn(move || {
+            if played {
+                std::thread::sleep(std::time::Duration::from_millis(800));
+            }
             let _ = tx.send(match what {
+                Sync::Fetch if played => Ok(()),
+                Sync::Push if played => vcs::play_origin(&folder, &branch, None),
+                Sync::Pull if played => vcs::play_to(&folder, &branch, None),
                 Sync::Fetch => vcs::fetch(&folder),
                 Sync::Push => vcs::push(&folder, &branch),
                 Sync::Pull => vcs::pull(&folder, &branch),
@@ -820,6 +851,12 @@ fn start_sync(st: &mut HistoryState, what: Sync, ctx: &egui::Context) {
         })
         .expect("spawn git");
     st.syncing = Some((what, rx));
+}
+
+/// Press Push, or Pull (the tour).
+pub(crate) fn play_sync(app: &mut App, ctx: &egui::Context, push: bool) {
+    app.editor.history.played = app.editor.tour;
+    start_sync(&mut app.editor.history, if push { Sync::Push } else { Sync::Pull }, ctx);
 }
 
 fn finish_sync(app: &mut App, ctx: &egui::Context) {
@@ -927,7 +964,7 @@ fn repository(app: &mut App, ui: &mut Ui, body: Rect, t: &Theme) -> f32 {
     put(&p, pos2(x, cy + 9.5), Align2::LEFT_CENTER, widgets::galley_elide(ui, &says, sans(12.5, 400), t.text2, room));
     widgets::hline(&p, body.left(), body.right(), r.bottom() + 5.5, t.line);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{title}: {says}")));
-    if resp.clicked() {
+    if resp.clicked() && !st.played {
         if st.origin.is_some() {
             let items = vec![
                 MenuItem::new(icons::ROTATE_CW, "Check for new commits").disabled(st.syncing.is_some()),
@@ -1166,7 +1203,7 @@ fn version_menu(app: &mut App, ctx: &egui::Context, i: usize, at: Pos2, right: b
 
 /// Version `i`'s page on GitHub, once it has been pushed there.
 fn online(st: &HistoryState, i: usize) -> Option<String> {
-    let label = vcs::origin_label(st.origin.as_deref()?);
+    let label = vcs::origin_label(st.origin.as_deref().filter(|_| !st.played)?);
     let pushed = st.apart.is_some_and(|(up, _)| i >= up);
     (pushed && label.starts_with("github.com/")).then(|| format!("https://{label}/commit/{}", st.log[i].id))
 }
@@ -1456,12 +1493,16 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
             let block = row + 3.0 + title.size().y;
             let ty = r.center().y - block / 2.0;
             let c = ty + row / 2.0;
-            let tr = widgets::text(ui, &rp, pos2(x, c), Align2::LEFT_CENTER, &clock(v.time), sans(13.0, 500), t.muted);
+            let mut tr = widgets::text(ui, &rp, pos2(x, c), Align2::LEFT_CENTER, &clock(v.time), sans(13.0, 500), t.muted);
             if i == 0 {
                 rp.vline(tr.right() + 10.0, c - 6.0..=c + 6.0, Stroke::new(1.0, t.line2));
-                widgets::text(ui, &rp, pos2(tr.right() + 20.0, c), Align2::LEFT_CENTER, "Current", sans(13.0, 580), t.text);
+                tr = widgets::text(ui, &rp, pos2(tr.right() + 20.0, c), Align2::LEFT_CENTER, "Current", sans(13.0, 580), t.text);
             }
-            put(&rp, pos2(r.right() - 14.0, c), Align2::RIGHT_CENTER, galley(ui, &v.id[..v.id.len().min(7)], mono(11.5, 450), t.muted));
+            // (In a narrow card there may be no room for its id beside them: it is in the menu.)
+            let id = galley(ui, &v.id[..v.id.len().min(7)], mono(11.5, 450), t.muted);
+            if tr.right() + 8.0 + id.size().x <= r.right() - 14.0 {
+                put(&rp, pos2(r.right() - 14.0, c), Align2::RIGHT_CENTER, id);
+            }
             put(&rp, pos2(x, ty + row + 3.0), Align2::LEFT_TOP, title);
         }
     });

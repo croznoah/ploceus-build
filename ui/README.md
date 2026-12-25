@@ -48,7 +48,8 @@ cargo run --release
 | `settings.rs` | Settings: General, Agents and About |
 | `prefs.rs` | What Settings › General keeps, and the chat's size (`preferences.json` in the settings folder) |
 | `alerts.rs`, `awake.rs` | Desktop notifications and chimes; keeping the computer from sleeping |
-| `tutorial.rs`, `rename.rs` | The first-run tour and the Rename dialog (from the menu, or a design tab's own: right-click it) |
+| `tutorial.rs`, `tutorial/desk.rs`, `tutorial/art.rs` | The first-run tour: its welcome and card, what its stops show, and the picture beside the agents on the last. Its designs (`assets/tour/`) are open in an `App` of its own, from a temporary folder, and drawn by the editor's own views |
+| `rename.rs` | The Rename dialog (from the menu, or a design tab's own: right-click it) |
 | `blur.rs` | GPU gaussian blur (downsample + separable gaussian) for CSS `backdrop-filter` |
 | `backdrop.rs` | Blurred backdrops: cards over the 3D view, and the page behind modals |
 | `editor.rs` | Editor shell: design tabs, chat card, divider, stage card (Model … Files, History) |
@@ -327,7 +328,7 @@ Scenes: `drive-list`, `drive-menu`, `drive-sort`, `drive-starred`, `settings`, `
 `editor-gearbox` (opens the first two `PLOCEUS_OPEN` designs), `editor-new`, `editor-new-nochat`,
 `panel-assembly`, `panel-motion`, `panel-simulation`, `panel-browser`, `panel-code` (or `panel-files`),
 `model-section`,
-`model-explode`, `menu-model-picker[-<tab>]`, `menu-attach`, `tutorial[-<step>[-<variant>]]`,
+`model-explode`, `menu-model-picker[-<tab>]`, `menu-attach`, `tutorial[-<stop, from 0>]`,
 `rename`, `rename-exit`. Editor scenes open the designs given in `PLOCEUS_OPEN`
 (design 1 is the first; a scene containing `enclosure` opens the first three);
 with none, the app stays on Home. There are no sample designs.
@@ -341,7 +342,7 @@ Other hooks:
   pointing at a row of it, which lights it up on the model.
 - `PLOCEUS_FREEZE=<s>`: every animation reports `s` seconds since it started, to
   capture motion mid-way. `PLOCEUS_ANIM_FREEZE=<s>` is the per-module variant
-  used by the tour, Rename dialog, history and browser
+  used by the Rename dialog, history and browser
   (see each module for details).
 - `PLOCEUS_TOUR=1` shows the first-run tour even if it was seen (the flag is
   `tutorial-seen` in the config dir: `~/.config/ploceus-build`,

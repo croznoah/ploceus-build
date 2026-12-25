@@ -888,6 +888,8 @@ pub struct SegOpt<'a> {
     pub badge: bool,
     /// How much of the option shows, 0..1: options grow in and shrink away.
     pub scale: f32,
+    /// A click on it does nothing.
+    pub off: bool,
 }
 
 impl<'a> SegOpt<'a> {
@@ -896,7 +898,7 @@ impl<'a> SegOpt<'a> {
         self
     }
     pub const fn label(label: &'a str) -> Self {
-        Self { icon: None, label, badge: false, scale: 1.0 }
+        Self { icon: None, label, badge: false, scale: 1.0, off: false }
     }
     pub fn both(icon: impl Into<Icon>, label: &'a str) -> Self {
         Self { icon: Some(icon.into()), ..Self::label(label) }
@@ -984,7 +986,9 @@ pub fn segmented_with(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts
         if o.scale <= 0.0 {
             continue;
         }
-        let resp = ui.interact(r, id.with(i), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        let resp = ui.interact(r, id.with(i), Sense::click());
+        let resp = if o.off { resp } else { resp.on_hover_cursor(CursorIcon::PointingHand) };
+        let lit = resp.hovered() && !o.off;
         // (One growing in or going stays inside its own room.)
         let mut p = p.clone();
         if o.scale < 1.0 {
@@ -992,10 +996,10 @@ pub fn segmented_with(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts
             p.multiply_opacity(o.scale);
         }
         // The hover background has no transition; the colour eases over 0.2s.
-        if i != sel && resp.hovered() {
+        if i != sel && lit {
             p.rect_filled(r, cr(h / 2.0), t.accent_bg);
         }
-        let fg = tween_color(ui.ctx(), id.with(("fg", i)), if i == sel || resp.hovered() { t.text } else { idle(&t) }, 0.2, ease);
+        let fg = tween_color(ui.ctx(), id.with(("fg", i)), if i == sel || lit { t.text } else { idle(&t) }, 0.2, ease);
         let mut cx = r.left() + pad;
         if let Some(ic) = o.icon {
             icons::paint(&p, ic, pos2(cx + isz / 2.0, r.center().y), isz, fg);
@@ -1005,7 +1009,7 @@ pub fn segmented_with(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts
             text(ui, &p, pos2(cx, r.center().y), Align2::LEFT_CENTER, o.label, font.clone(), fg);
         }
         badge(ui, &p, id.with(("badge", i)), o.badge, pos2(r.right() - 9.0, r.top() + 8.0), t.text);
-        if resp.clicked() {
+        if resp.clicked() && !o.off {
             *selected = i;
         }
     }

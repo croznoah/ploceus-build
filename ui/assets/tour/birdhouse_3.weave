@@ -1,0 +1,20 @@
+design birdhouse "Bird box"
+
+let wall = 4
+
+part box material PETG color "#c98a5a" {
+  body   = polygon([-60, 0], [60, 0], [60, 130], [0, 190], [-60, 130], h: 120) at {x: 0, y: 60, z: 0} along -y
+  hollow = shell wall
+  door   = cut hole(d: 32, depth: 10) at {x: 0, y: -60, z: 115} along +y
+  open   = cut box(130, 111, h: 80) at {x: 0, y: 0, z: 130.2}
+  drains = cut hole(d: 6, depth: 6) at [{x: -40, y: -40, z: -1}, {x: 40, y: -40, z: -1}, {x: -40, y: 40, z: -1}, {x: 40, y: 40, z: -1}] along +z
+}
+part roof material PETG color "#3f5d4e" {
+  slopes = polygon([-78, 112], [0, 190], [78, 112], [78, 118.5], [0, 196.5], [-78, 118.5], h: 160) at {x: 0, y: 74, z: 0} along -y
+  left   = add box(15, 22, h: 3) at [for r in 0..6, c in 0..6: {x: -72 + r * 11 - 1, y: -66 + c * 22 + (r % 2) * 4, z: 122.6 + r * 11}] along [-1, 0, 1]
+  right  = add box(15, 22, h: 3) at [for r in 0..6, c in 0..6: {x: 72 - r * 11 + 1, y: -66 + c * 22 + (r % 2) * 4, z: 122.6 + r * 11}] along [1, 0, 1]
+  lip    = add polygon([-51, 139], [51, 139], [0, 190], h: 110) at {x: 0, y: 55, z: 0} along -y
+}
+assembly {
+  roof slide +z range [0, 90] "Lift the roof off to clean it"
+}

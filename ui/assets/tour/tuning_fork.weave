@@ -1,0 +1,12 @@
+design tuning_fork "Tuning fork in A, 440 Hz"
+
+param tine = 86.2 mm in 60..140 "Length of the tines"
+
+part fork material steel made: machined color "#c9ced6" {
+  yoke  = box(24, 10, h: 14)
+  left  = add box(4, 8, h: tine) at {x: -9, y: 0, z: 14}
+  right = add box(4, 8, h: tine) at {x: 9, y: 0, z: 14}
+  stem  = add cylinder(d: 7, h: 42) on yoke.bottom
+}
+
+fixed fork.yoke.side(+x), fork.yoke.side(-x)

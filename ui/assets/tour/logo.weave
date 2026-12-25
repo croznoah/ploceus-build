@@ -1,0 +1,22 @@
+design mark "Ploceus"
+
+part plate material PLA color "#f3f4f6" {
+  body = rounded_box(120, 120, h: 9, r: 27)
+}
+part ground material PLA color "#feca21" {
+  body = rounded_box(120, 120, h: 7, r: 27) at {x: 0, y: 0, z: 9}
+  edge = cut polygon([10.08, 60.94], [12.42, 58.69], [26.37, 44.77], [28.24, 41.95], [29.02, 38.44], [29.02, -7.96], [22.73, -14.25], [20.74, -16.88], [20.07, -19.9], [20.07, -40.78], [18.75, -43.43], [3.82, -58.36], [1.17, -60.94], [61.88, -60.94], [61.88, 60.94], h: 20) at {x: 0, y: 0, z: 4}
+}
+part bird material PLA color "#242629" {
+  body   = polygon([-59.77, -24.53], [-3.46, 34.48], [29.02, 34.48], [29.02, -7.96], [22.73, -14.25], [20.74, -16.88], [20.07, -19.9], [20.07, -24.53], h: 7) at {x: 0, y: 0, z: 16}
+  window = cut box(14.6, 14.6, h: 20) at {x: 4.5, y: 15.91, z: 10}
+}
+part dot material PLA color "#ffffff" {
+  body = box(14, 14, h: 9) at {x: 4.5, y: 15.91, z: 16}
+}
+part tip material PLA color "#56575b" {
+  body = polygon([29.3, 22.55], [56.2, 5.98], [29.3, 5.65], h: 11) at {x: 0, y: 0, z: 9}
+}
+part under material PLA color "#393a3d" {
+  body = polygon([29.3, 5.51], [55.78, 5.62], [29.3, -7.95], h: 11) at {x: 0, y: 0, z: 9}
+}

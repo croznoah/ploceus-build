@@ -58,6 +58,9 @@ pub struct EditorState {
     float_moved: Option<[f32; 4]>,
     /// How far the tools over the 3D view are out of the way of a screenshot (0..1).
     pub away: f32,
+    /// It is the tour's (`App::for_tour`): on the plain ground of a card, with only the tools a stop
+    /// is about, and what is online only played.
+    pub tour: bool,
     /// The divider is being dragged (no width transitions meanwhile).
     dragging: bool,
     shown_tab: &'static str,
@@ -131,6 +134,7 @@ impl Default for EditorState {
     fn default() -> Self {
         Self {
             side_open: true,
+            tour: false,
             tab: "model",
             edges: true,
             strip_scroll: 0.0,
@@ -844,7 +848,7 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
 // ---------------------------------------------------------------- side
 
 /// The chat and its composer in `inner`, as much of them as `side` shows.
-fn side_panel(app: &mut App, ui: &mut Ui, side: Rect, inner: Rect, floating: bool) {
+pub(crate) fn side_panel(app: &mut App, ui: &mut Ui, side: Rect, inner: Rect, floating: bool) {
     let t = theme(ui.ctx());
     let ctx = ui.ctx().clone();
     let width = inner.width();

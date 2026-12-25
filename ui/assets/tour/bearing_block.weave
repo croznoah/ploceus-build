@@ -1,0 +1,18 @@
+design bearing_block "Bearing block for an 8 mm shaft"
+
+param height = 40 mm in 32..60 "Middle of the shaft above the bench"
+
+part block material al6061 made: machined color "#f2b705" {
+  base  = rounded_box(96, 32, h: 12, r: 10)
+  tower = add box(46, 26, h: height - 12) on base.top
+  ring  = add cylinder(d: 46, h: 26) at {x: 0, y: 13, z: height} along -y
+  seat  = cut hole(608 bearing) on ring.bottom
+  bore  = cut hole(d: 14) on ring.top through
+  bolts = cut hole(M6 clearance, cbore: 11, cbore_depth: 6) on base.top at row(2, 74) through
+  ease  = chamfer edges(base.top) 1
+}
+
+hardware 608 bearing x1 at block.seat
+hardware M6x20 socket x2 at block.bolts
+
+check makeable(block)

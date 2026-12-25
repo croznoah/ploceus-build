@@ -47,6 +47,8 @@ struct Left {
 
 #[derive(Default)]
 pub(crate) struct Deck {
+    /// It stays on the page it is on (the tour, where each stop is about one).
+    pub locked: bool,
     pub mode: Mode,
     /// The mode last drawn, for what changes with it.
     pub was: Option<Mode>,
@@ -192,12 +194,12 @@ impl Deck {
         if covered > 0.0 {
             sui.disable();
         }
-        let opts = modes(moves);
+        let opts = modes(moves).map(|o| SegOpt { off: self.locked, ..o });
         let mut sel = MODES.iter().position(|m| *m == self.mode).unwrap_or(0);
         let was = sel;
         let seg = widgets::segmented_with(&mut sui, top_at(head, slot.open), Align2::LEFT_TOP, "deck-mode", &opts, &mut sel, true, true);
         // (Folded, picking the one that is on opens it; open, it goes back to its first page.)
-        let again = widgets::segment_clicked(&sui, "deck-mode", was);
+        let again = !self.locked && widgets::segment_clicked(&sui, "deck-mode", was);
         self.mode = MODES[sel];
         if (sel != was || again) && !bare {
             self.first |= again && slot.on;

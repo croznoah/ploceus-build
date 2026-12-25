@@ -1,0 +1,12 @@
+design birdhouse "Bird box"
+
+let wall = 4
+
+part box material PETG color "#c98a5a" {
+  body   = polygon([-60, 0], [60, 0], [60, 130], [0, 190], [-60, 130], h: 120) at {x: 0, y: 60, z: 0} along -y
+  hollow = shell wall
+  door   = cut hole(d: 32, depth: 10) at {x: 0, y: -60, z: 115} along +y
+}
+part roof material PETG color "#3f5d4e" {
+  slopes = polygon([-78, 112], [0, 190], [78, 112], [78, 118.5], [0, 196.5], [-78, 118.5], h: 160) at {x: 0, y: 74, z: 0} along -y
+}

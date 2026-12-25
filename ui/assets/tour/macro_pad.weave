@@ -1,0 +1,53 @@
+design macro_pad "Macro pad with nine keys, a knob and a screen"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }
+
+let pitch = 19
+let w = 72
+let d = 112
+let top = 16                                   // the plate's top face
+let keys = [for j in 0..2, i in 0..2: {x: (i - 1) * pitch, y: -40 + j * pitch}]
+let corners4 = [{x: -31, y: -51}, {x: 31, y: -51}, {x: -31, y: 51}, {x: 31, y: 51}]
+
+part case material PETG color "#2f3542" {
+  body   = rounded_box(w, d, h: top - 2.5, r: 8)
+  hollow = shell body.top 2.4
+  posts  = add cylinder(d: 7, h: top - 4.9) on hollow.floor at corners4
+  nuts   = cut hole(M2.5x5.7 heat set insert) on posts.top
+  usb    = cut slot(12, 6) on body.side(+y) at {x: -16, z: 7} through wall
+}
+part plate material PETG color "#e6e1d5" {
+  body    = rounded_box(w, d, h: 2.5, r: 8) at {x: 0, y: 0, z: top - 2.5}
+  windows = cut box(13.9, 13.9, h: 5) at [for k in keys: {x: k.x, y: k.y, z: top - 4}]
+  knob    = cut hole(d: 7.2) on body.top at {x: 21, y: 30.5} through
+  view    = cut rounded_box(36, 24, h: 5, r: 1.5) at {x: -12, y: 30.5, z: top - 4}
+  screws  = cut hole(M2.5 clearance) on body.top at corners4 through
+}
+for i in 1..9 {
+  part switch[i] reference color "#8e3b46" {
+    s = std.key_switch("PG1350") at {x: keys[i].x, y: keys[i].y, z: top}
+  }
+}
+for i in 1..8 {
+  part cap[i] material PETG color "#4a5468" {
+    body = rounded_box(17, 17, h: 3.4, r: 2.4) at {x: keys[i].x, y: keys[i].y, z: top + 5.8}
+    dish = cut sphere(d: 60) at {x: keys[i].x, y: keys[i].y, z: top + 38.2}
+  }
+}
+part enter material PETG color "#e4572e" {
+  body = rounded_box(17, 17, h: 3.4, r: 2.4) at {x: keys[9].x, y: keys[9].y, z: top + 5.8}
+  dish = cut sphere(d: 60) at {x: keys[9].x, y: keys[9].y, z: top + 38.2}
+}
+part encoder reference { e = std.rotary_encoder("PEC11R-1N") at {x: 21, y: 30.5, z: top - 2.5} }
+part knob material PETG color "#f2b705" {
+  body = cylinder(d: 22, h: 14) at {x: 21, y: 30.5, z: top + 5}
+  grip = cut knurl(pitch: 2, depth: 0.6) on body.side
+  bore = cut hole(d: 6.2, depth: 13) on body.bottom
+  foot = chamfer edges(body.bottom, bore) 0.4
+}
+part screen reference { s = std.oled_display("OLED-1.3-128x64-938") at {x: -12, y: 30.5, z: top - 5.7} }
+part brain reference { b = std.raspberry_pi_pico() at {x: -16, y: 27.5, z: 3.4} }
+
+hardware PG1350 key switch x9 at plate.windows
+hardware M2.5x8 socket x4 at plate.screws
+hardware M2.5x5.7 heat set insert x4 at case.nuts

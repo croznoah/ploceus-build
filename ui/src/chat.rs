@@ -27,6 +27,7 @@ mod build;
 mod capture;
 mod install;
 mod list;
+mod replay;
 mod strength;
 use attachments::{Draft, Sent, Source, Upload};
 use build::Built;
@@ -267,7 +268,12 @@ pub struct ChatState {
 
 impl Default for ChatState {
     fn default() -> Self {
-        let fake = std::env::var_os("PLOCEUS_SCENE").is_some();
+        Self::new(std::env::var_os("PLOCEUS_SCENE").is_some())
+    }
+}
+
+impl ChatState {
+    fn new(fake: bool) -> Self {
         let providers = Providers::new(fake);
         // (A choice from before there were providers names a model of Claude's alone.)
         let saved = crate::access::choice().filter(|_| !fake);

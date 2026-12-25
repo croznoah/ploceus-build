@@ -1,0 +1,7 @@
+design birdhouse "Bird box"
+
+part box material PETG color "#c98a5a" {
+  body   = box(120, 120, h: 170)
+  hollow = shell 4
+  door   = cut hole(d: 32) on body.side(-y) at {z: 115} through wall
+}

@@ -1,0 +1,16 @@
+design vase "Twisted vase"
+
+param height = 150 mm in 90..210 "How tall it stands"
+param ridges = 8 in 4..12 "Ridges round it"
+param turn   = 80 deg in 0..180 "How far it twists"
+
+let out(a) = 38 + 4 * cos(ridges * a)       // from the middle to the outside, at each angle
+let step   = 90 / ridges
+let around = [for i in 0..ridges * 4 - 1: [out(i * step) * cos(i * step), out(i * step) * sin(i * step)]]
+let within = [for i in 0..ridges * 4 - 1: [(out(i * step) - 2.6) * cos(i * step), (out(i * step) - 2.6) * sin(i * step)]]
+
+part vase material PLA color "#3d7ea6" {
+  body   = polygon(spline(around), h: height)
+  hollow = cut polygon(spline(within), h: height) at {x: 0, y: 0, z: 3}
+  swirl  = twist(turn, along: +z)
+}

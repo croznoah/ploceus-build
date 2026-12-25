@@ -99,8 +99,8 @@ impl Default for GuideState {
             cube_drag: None,
             strip: 0.0,
             strip_to: 0.0,
-            head: (-100.0, 0.5),
-            head_now: 0.5,
+            head: (-100.0, 0.0),
+            head_now: 0.0,
             thumbs: HashMap::new(),
             menu: None,
         }
@@ -151,13 +151,29 @@ impl GuideState {
         }
     }
 
+    pub(super) fn restart(&mut self) {
+        (self.step, self.done, self.since, self.held) = (0, false, None, None);
+        (self.strip, self.strip_to, self.head_now) = (0.0, 0.0, 0.0);
+        (self.mine, self.beat) = (false, 0);
+    }
+
+    pub(super) fn run(&mut self, stages: &[Stage], now: f64) {
+        // (Before it is drawn as over, so that it plays right on.)
+        if let (false, None, Some(since), Some(s)) = (self.done, self.held, self.since, stages.get(self.step))
+            && (now - since) as f32 >= length(s) / SPEEDS[self.speed]
+        {
+            next(self, stages.len(), now);
+        }
+    }
+
     fn go(&mut self, step: usize, now: f64) {
         self.step = step;
         self.done = false;
         self.held = None;
         self.since = Some(now);
         self.strip_to = step as f32;
-        self.head = (now, self.head_now);
+        // (It glides on to a later step, and starts an earlier one, or this one again, at once.)
+        self.head = (now, self.head_now.min(step as f32));
         self.leap(now, true);
     }
 
@@ -953,7 +969,7 @@ fn strip(ui: &mut Ui, cx: &mut Cx, g: &mut GuideState, dock: Rect, q: f32, now: 
     } else {
         g.step as f32 + on_ruler(&marks[g.step], q)
     };
-    let k = if dragging { 1.0 } else { widgets::play(ui.ctx(), g.head.0, 0.0, 0.3, widgets::smoothstep) };
+    let k = if dragging { 1.0 } else { widgets::play(ui.ctx(), g.head.0, 0.0, 0.3, widgets::cubic_out) };
     g.head_now = g.head.1 + (to - g.head.1) * k;
     // A line where each move of a step has gone in, and none between steps or under the marker.
     let head = at(g.head_now, g.strip);
@@ -1057,6 +1073,20 @@ fn picture(ui: &mut Ui, cx: &mut Cx, g: &mut GuideState, i: usize, r: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_marker_starts_at_the_left_of_a_step() {
+        let mut g = GuideState::default();
+        g.go(0, 0.0);
+        assert_eq!(g.head.1, 0.0);
+        // Again from the end, and then on.
+        g.head_now = 2.0;
+        g.go(0, 5.0);
+        assert_eq!(g.head.1, 0.0);
+        g.head_now = 0.8;
+        g.go(1, 6.0);
+        assert_eq!(g.head.1, 0.8);
+    }
 
     fn seen_from(views: &[(f64, f64)]) -> Stage {
         Stage { label: String::new(), text: String::new(), pieces: vec![], before: vec![], views: views.iter().map(|v| ploceus_geom::v3(v.0, v.1, 0.5)).collect(), stuck: None }
