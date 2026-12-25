@@ -1187,7 +1187,7 @@ Fixed, the wrong answers first:
 - Rivets: the note says what one goes through, W0588 when its length does not hold that, and which does. They are drawn set, not with 25 mm of mandrel.
 - Guides: `body.front` of a tray turned over is at +y (met twice); `inspire` needs a file to write to; `spin`; plywood is laser-cut too.
 
-Open: **no check that a ratchet holds one way and runs free the other**: five rounds now (r7, r14, r17, r18, r19), and it cannot be said in the language. Catalogue hinges
+Open (the ratchet check that was missing in r7, r14, r17, r18 and r19 came right after this round: `one_way(pawl, wheel)`): Catalogue hinges
 and latches as two parts that move; the grip of a gripper from its motor's torque; whether a part passes a hole of a given size; heat through screws (said in
 the note, not solved); rivet heads that touch each other; W0522 for a screw turned by a knob; W0731 for the opening over a hinge's axis; bought and not in the
 catalogue: servo horn, ball-lock pin, USB-C socket, nylon spacer. A digest cut at the length of a tool's answer makes agents build again to see the rest.

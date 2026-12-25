@@ -34,6 +34,7 @@ pub use heat::HeatMap;
 pub use ploceus_sim::thermal::ThermalResult;
 mod mass;
 mod mech;
+mod oneway;
 mod poses;
 mod studies;
 mod water;
@@ -72,6 +73,7 @@ const CHECKS: &[(&str, &str)] = &[
     ("drive_torque", "C0420"),
     ("cycle", "C0421"),
     ("holds_at", "C0422"),
+    ("one_way", "C0424"),
     ("drive_time", "C0423"),
     ("wear", "C0425"),
     ("heating_time", "C0407"),
@@ -755,6 +757,7 @@ fn answer(cx: &Cx, e: &Expr, text: String) -> CheckReport {
         "drive_torque" => mech::drive_torque(cx, args),
         "cycle" => mech::cycle(cx, args),
         "holds_at" => mech::holds_at(cx, args),
+        "one_way" => oneway::one_way(cx, args),
         "drive_time" => mech::drive_time(cx, args),
         "wear" => wear::check(cx, args),
         "heating_time" | "cooling_time" => heat::how_long(cx, name, args),

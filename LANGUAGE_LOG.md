@@ -61,6 +61,7 @@ Status: **done** = built, tried and working · **planned** = not written yet
 | Several conditions (before round 15) | `if a > 2 and b < 3 or c == 1 then … else …`, and in `for … if …` | Two `if`s had to be put inside each other | done |
 | A param with a list of values (round 15) | `param belt = 9 mm in [9, 15]`, also for words: `param screw_size = "M4" in ["M4", "M5"]` | A range lets through sizes nobody sells | done |
 | Several parts in one `assembles` check (round 15) | `check assembles(knob, [base, keeper])` | A list of parts was refused | done |
+| Whether a ratchet holds (before round 20) | `check one_way(pawl, ratchet)`, or `one_way(pawl, ratchet, free: -y)` for the way it should run free. Says how far the wheel slips back, how deep the teeth catch and whether the load pulls the pawl in, and writes the `follows … steps` line for the pawl | The one thing a ratchet is for could not be checked. It came up in six rounds (5, 7, 14, 17, 18, 19), each time with the pawl's lift worked out by hand. A check only: no new syntax | done |
 
 ## Shorter or more natural ways to write things
 
@@ -205,7 +206,6 @@ Before that:
 | Gap | Idea |
 |---|---|
 | Threads for jars and bottles | A jar profile, tapered ends and a fit in one line |
-| Ratchets | A pawl that lets a wheel turn one way only. Asked for in rounds 5, 7, 14, 17, 18 and 19: next on the list. Until then the pawl can follow the wheel in `steps` |
 | Snap-in clips for a round bar | A check for the force to push it in and pull it out. Asked for in rounds 5, 6 and 7 |
 | A tilted working frame | Build several features as if a slanted face were flat |
 | A pin or feature as a stop | A joint that says which moulded pin stops it |

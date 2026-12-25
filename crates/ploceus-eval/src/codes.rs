@@ -388,6 +388,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("C0420", "drive_torque: the effort at a mechanism's input over its range"),
     ("C0421", "cycle: a mechanism driven through its range without locking or collisions"),
     ("C0422", "holds_at: a jointed part stays where it is put"),
+    ("C0424", "one_way: a ratchet's wheel turns one way and its pawl holds it the other"),
     ("C0423", "drive_time: how long a motor takes over a joint's range"),
     ("C0425", "wear: how deep a mechanism's pins wear over a number of cycles (Archard, from the joint forces and the material's wear rate)"),
     ("C0430", "heat_stress: the peak stress from growing as it warms while it is held, with its loads"),

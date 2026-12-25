@@ -155,6 +155,9 @@ Mechanisms (from the `assembly` joints):
                                                (joints nothing couples are held where built)
   check drive_torque(crank, case: lift) <= 200 N*mm    input effort for a load case + weight
   check holds_at(lid, 60, friction: 30 N*mm)   `spring: 2 N*mm/deg`, `rest: 0`
+  check one_way(pawl, ratchet)                 a ratchet: which way the wheel runs free, how far
+                                               it slips back, whether the load pulls the pawl in
+                                               (`free: -y` asks for that way, right hand)
   check drive_time(lid, motor: 0.2 N*m, speed: 30 rpm) <= 2 s
   check wear(crank, cycles: 100000, case: work) <= 0.2 mm   how deep each pin wears
                                                (joint forces over the cycle, Archard with the

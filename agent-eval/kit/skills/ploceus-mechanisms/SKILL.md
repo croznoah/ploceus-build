@@ -1,6 +1,6 @@
 ---
 name: ploceus-mechanisms
-description: Gears beyond the spur (helical, bevel, rack, worm, ring) and `check meshes`, springs (compression, torsion, flat), living hinges, flexures, print-in-place pins, nut traps and captive nuts (`hardware … nut:`), and lattice or gyroid cores. Load before using any of them.
+description: Gears beyond the spur (helical, bevel, rack, worm, ring) and `check meshes`, springs (compression, torsion, flat), living hinges, flexures, print-in-place pins, ratchets (`check one_way`), nut traps and captive nuts (`hardware … nut:`), and lattice or gyroid cores. Load before using any of them.
 ---
 
 # Mechanisms
@@ -99,6 +99,37 @@ Write `check meshes(a.g, b.g)` for each pair that runs together: it checks modul
 - `cut living_hinge(w: , fold: 180) on plate.top`: a groove across the plate that leaves a thin strip. The strip is two layers (or `t:`), its length across the fold comes from how far the material stretches over and over (`l:` to set it; too short is refused with one that works). It is thin on purpose, so the thin-wall check leaves it alone. It warns when it bends across the layers (W0681) or does not last `cycles:` (W0682). It goes on the broad face of a thin plate with plate left on both sides of the groove; when the strip is longer than the plate allows it is refused with the size needed (E0687).
 - `add flexure(w: , travel: , bends: +x)`: a blade out of the face that bends toward `bends`; `guided: true` for a parallel guide. Thickness and length from the printer and the material; the note gives stiffness and force.
 - `add pin_joint(d: , l: )` on one part and `cut pin_joint(d: , l: )` on the part that turns on it, at the same place: a pin with a 45 degree head through a bore with the printer's clearance all round. `l` is the turning part's thickness at the pin. Print the pair together, standing on the bed side by side; the build says whether the gaps print open (W0683).
+
+## Ratchets
+
+The holding face of each tooth points at the wheel's middle or a few degrees past it (undercut), the back slopes 30 to 45°; the pawl's end lies flat on
+the holding face, and its pivot is where the push at that face draws it in, not out.
+
+```weave
+design ratchet
+let n = 12
+part wheel material PETG print: -y {
+  body = polygon([for i in 0..n - 1, j in 1..2: [[24, 30][j] * cos(i * 30), [24, 30][j] * sin(i * 30)]], h: 8) at {x: 0, y: 0, z: 0} along -y
+  bore = cut hole(d: 8.4) through at {x: 0, y: 0, z: 0} along -y
+}
+part pawl material PETG print: -y {
+  boss = cylinder(d: 12, h: 8) at {x: 34, y: 0, z: 38} along -y
+  arm = add polygon([0.3, 25.4], [0.3, 30.4], [30, 43], [36, 33], h: 8) at {x: 0, y: 0, z: 0} along -y
+  bore = cut hole(d: 5) through at {x: 34, y: 0, z: 38} along -y
+}
+assembly {
+  wheel hinge -y at {x: 0, z: 0} continuous "wind"
+  pawl hinge -y at {x: 34, z: 38} follows wheel steps [for k in 0..11, j in 1..11: [(k + [0, 0.075, 0.083, 0.183, 0.233, 0.308, 0.45, 0.583, 0.683, 0.783, 0.892][j]) * 30, [-7.78, -7.86, 1.62, 1.14, -0.02, -1.52, -3.82, -5.43, -6.33, -6.99, -7.49][j]]]   // written by the check
+}
+check one_way(pawl, wheel, free: -y)
+```
+
+`one_way(pawl, wheel)` drops the pawl on the wheel all the way round and turns the wheel back against every tooth. It passes when the wheel runs free
+one way (`free: -y`: that way, by the right hand) and is held the other, and says by how many teeth, how deep, how far it slips back before one
+catches, whether the load pulls the pawl in or pushes it out, and whether its weight or only a spring drops it in. The two axes are parallel; a wheel
+that stands still with the pawl carried round it is fine (`pawl hinge … on hub`). Start with a `range` on the pawl's
+line: the check then writes the `follows wheel steps […]` that lifts it over each tooth. Put that in place of the `range`, and the motion check turns both. How strong they are is `safety_factor` with the load on the pawl's end; that the pawl can be
+let go is a look at it with `--pose`.
 
 ## Nut traps and captive nuts
 

@@ -197,7 +197,7 @@ const MEASURES: &[(Group, &[&str])] = &[
     (Group::Fit, &["gap", "clearance", "seated", "latched", "plugs_in", "assembles", "assembly_order", "installs_over", "stackup", "stackup_rss"]),
     (Group::Stability, &["tip_angle", "stays_upright", "stays_put", "lands", "moves"]),
     (Group::Water, &["water_held", "water_left", "drain_time"]),
-    (Group::Motion, &["cycle", "holds_at", "drive_torque", "drive_time", "wear", "meshes"]),
+    (Group::Motion, &["cycle", "holds_at", "one_way", "drive_torque", "drive_time", "wear", "meshes"]),
     (Group::Other, &["looks", "visible"]),
 ];
 
@@ -1320,6 +1320,7 @@ fn verdict(name: &str) -> Option<[&'static str; 2]> {
         "stays_put" => ["Stays put on a slope", "Slides or tips on a slope"],
         "lands" => ["Lands where it should", "Does not land where it should"],
         "cycle" => ["Moves through its whole range", "Jams or hits something"],
+        "one_way" => ["Turns one way and holds the other", "Does not hold one way only"],
         "holds_at" => ["Stays where you leave it", "Does not stay where you leave it"],
         "meshes" => ["The gears mesh", "The gears do not mesh"],
         "looks" => ["Looks right", "Does not look right"],
