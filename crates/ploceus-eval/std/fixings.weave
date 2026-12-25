@@ -1019,7 +1019,7 @@ catalog blind_rivet "Blind rivet" @"ISO 15977:2002, tables 1 and 2; https://cdn.
   head = cylinder(d: head_d, h: 0.5 * head_h)
   crown = add cylinder(d: 0.7 * head_d, h: 0.5 * head_h) on head.top
   body = add cylinder(d: d, h: l) on head.bottom
-  mandrel = add cylinder(d: 0.95 * pin_d, h: pin_l) at {x: 0, y: 0, z: head_h}
+  mandrel = add cylinder(d: 0.95 * pin_d, h: 0.3) at {x: 0, y: 0, z: head_h}
   bulb = add cylinder(d: 0.9 * d, h: 1.2) on body.top
 }
 

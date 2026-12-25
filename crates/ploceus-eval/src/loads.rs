@@ -796,6 +796,12 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
     (out, diags)
 }
 
+/// Why `part` seems not to be loaded or held at all: a line naming it could not be read.
+pub(crate) fn unread(part: &str, cases: &[LoadCase]) -> Option<String> {
+    let named = |t: &str| t.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.')).any(|w| w == part || w.strip_prefix(part).is_some_and(|r| r.starts_with('.')));
+    cases.iter().filter_map(|c| c.refused.as_ref()).find(|t| named(t)).cloned()
+}
+
 /// The load cases a check may name, for a message about one that is not there.
 pub(crate) fn no_case(want: &str, cases: &[LoadCase]) -> String {
     if cases.is_empty() {

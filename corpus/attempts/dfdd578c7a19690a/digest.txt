@@ -1,0 +1,58 @@
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case book: 1 load, 5 supports; the loads add up to 24.517 N toward -z
+    force 24.517 N over back.body.top (49,033.7 mm², 1 face) toward -z on `back`
+    fixed back.base_holes on `back` (256.4 mm², 1 face, facing several ways)
+    fixed back.prop_holes on `back` (256.4 mm², 1 face, facing several ways)
+    fixed prop.holes on `prop` (256.4 mm², 1 face, facing several ways)
+    fixed rack1.tabs on `rack1` (444 mm², 6 faces, facing -z), with the ends of `body` level with it: they are held there too
+    fixed rack2.tabs on `rack2` (444 mm², 6 faces, facing -z), with the ends of `body` level with it: they are held there too
+  case push: 2 loads, 5 supports; the loads add up to 104.977 N toward +y tilted 28.1° toward -z
+    force 30 N at (0, 136.2, 266.4) toward +y tilted 30° toward -z on `back`
+    force 75 N over rack1.low_notch.side(1) (40.8 mm², 1 face) toward +y tilted 27.3° toward -z on `rack1`
+    fixed back.base_holes on `back` (256.4 mm², 1 face, facing several ways)
+    fixed back.prop_holes on `back` (256.4 mm², 1 face, facing several ways)
+    fixed prop.holes on `prop` (256.4 mm², 1 face, facing several ways)
+    fixed rack1.tabs on `rack1` (444 mm², 6 faces, facing -z), with the ends of `body` level with it: they are held there too
+    fixed rack2.tabs on `rack2` (444 mm², 6 faces, facing -z), with the ends of `body` level with it: they are held there too
+
+variants (3 built and checked with the design)
+  steepest (line 136: lean 72): base 340 x 292 x 6 mm, back 340 x 95.3 x 277.7 mm, prop 268 x 167.9 x 132.5 mm, lip1 260 x 14.7 x 13.3 mm, lip2 260 x 14.7 x 13.3 mm, rack1 6 x 95 x 21 mm, rack2 6 x 95 x 21 mm, base_hinge1 30 x 18.2 x 18.2 mm, prop_hinge1 30 x 21.2 x 16.8 mm, base_hinge2 30 x 18.2 x 18.2 mm, prop_hinge2 30 x 21.2 x 16.8 mm, feet 312.7 x 268.7 x 3.5 mm; 3 of 6 checks FAILED; no problems the design does not have
+    FAIL  safety_factor(back) >= 3  (safety_factor(back) is 0.239 (against Birch plywood yield 7.67 MPa in its plane (along the sheet); peak 32.1 MPa at (-127, 19.9, 93.2), on `prop_holes.bore[1]`, at a face that is held) in case push [reduced: flat plate 6 mm thick, 7,378 plate elements on its outline; clean case, 92% from the limit, so FEA was not needed]; deflection 49.1 mm is over half its 6 mm thickness: linear theory is off (it stiffens as it bends, a membrane), so the figures are a sign, not a size; at a sharp inside corner of its outline near (135.5, 22, 99.7) the stress has no finite value (the plate model shows 41.1 MPa, and it rises as the elements shrink): round that corner; the figures here are from 10.5 mm and more away from it; fix: make `back` about 3.55× deeper in the direction it bends near (-127, 19.9, 93.2) (stress goes as 1/depth²), or shorten the span, or add a rib 
+    FAIL  safety_factor(prop) >= 3  (safety_factor(prop) is 0.498 (against Birch plywood yield 4.43 MPa in its plane (along the sheet); peak 8.9 MPa at (127, 40.1, 96.1), on `holes.bore[4]`, at a face that is held) in case book [reduced: flat plate 6 mm thick, 2,894 plate elements on its outline; clean case, 83% from the limit, so FEA was not needed]; deflection 10.3 mm is over half its 6 mm thickness: linear theory is off (it stiffens as it bends, a membrane), so the figures are a sign, not a size; at a sharp inside corner of its outline near (100, 31.7, 102.6) the stress has no finite value (the plate model shows 28.6 MPa, and it rises as the elements shrink): round that corner; the figures here are from 18.2 mm and more away from it; fix: make `prop` about 2.46× deeper in the direction it bends near (127, 40.1, 96.1) (stress goes as 1/depth²), or shorten the span, or add a rib along i
+    FAIL  deflection(back) <= 3 mm  (deflection(back) is 49.1 mm at (0, 83.9, 290.2) in case push [reduced: flat plate 6 mm thick, 7,378 plate elements on its outline; clean case, 1537% from the limit, so FEA was not needed]; deflection 49.1 mm is over half its 6 mm thickness: linear theory is off (it stiffens as it bends, a membrane), so the figures are a sign, not a size; at a sharp inside corner of its outline near (135.5, 22, 99.7) the stress has no finite value (the plate model shows 41.1 MPa, and it rises as the elements shrink): round that corner; the figures here are from 10.5 mm and more away from it; fix: make `back` about 2.54× deeper in the direction it bends near (0, 83.9, 290.2) (deflection goes as 1/depth³), or shorten the span, or add a rib along it)  [C0301]
+  lowest (line 137: lean 45): base 340 x 292 x 6 mm, back 340 x 209.3 x 209.3 mm, prop 268 x 187.5 x 100.9 mm, lip1 260 x 15.2 x 11.8 mm, lip2 260 x 15.2 x 11.8 mm, rack1 6 x 95 x 21 mm, rack2 6 x 95 x 21 mm, base_hinge1 30 x 24.5 x 15.7 mm, prop_hinge1 30 x 27.4 x 12.5 mm, base_hinge2 30 x 24.5 x 15.7 mm, prop_hinge2 30 x 27.4 x 12.5 mm, feet 312.7 x 268.7 x 3.5 mm; 3 checks pass, 3 not run; 1 problem the design does not have (1 error)
+    error[E0641] line 130: nothing of `prop.body.top` lies within that stretch of `prop` (`prop.body.top` faces +z tilted 27.3° toward +y); fix: it runs from (-134, 7.4, 19.8) to (134, 192.1, 115.4)
+  flat (line 138: lean 0): base 340 x 292 x 6 mm, back 340 x 290 x 6 mm, prop 268 x 208 x 6 mm, lip1 260 x 14 x 6 mm, lip2 260 x 14 x 6 mm, rack1 6 x 95 x 21 mm, rack2 6 x 95 x 21 mm, base_hinge1 30 x 30 x 6 mm, prop_hinge1 30 x 30 x 6 mm, base_hinge2 30 x 30 x 6 mm, prop_hinge2 30 x 30 x 6 mm, feet 312.7 x 268.7 x 3.5 mm; 3 checks pass, 3 not run; 1 problem the design does not have (1 error)
+    error[E0641] line 130: nothing of `prop.body.top` lies within that stretch of `prop` (`prop.body.top` faces +z); fix: it runs from (-134, 22, 21.5) to (134, 230, 21.5)
+
+problems
+error[E0641] nothing of `prop.body.top` lies within that stretch of `prop` (`prop.body.top` faces +z tilted 34.1° toward +y)
+  --> design.weave:130:37
+   |  load 5 kg on prop.body.top within y -80..-20
+   |                                    ^^^^^^^^^^
+   = fix: it runs from (-134, -6.3, 19.5) to (134, 166, 136)
+warning[W0583] base.hinge_holes: the M3x10 countersunk screws are countersunk, but `base.hinge_holes` is not a countersunk hole: the screw head will sit above the face
+  --> design.weave:117:1
+   = fix: make the hole countersunk (`cut hole(M3 countersunk) …`), or use a socket-head or pan-head screw
+warning[W0583] back.base_holes: the M3x10 countersunk screws are countersunk, but `back.base_holes` is not a countersunk hole: the screw head will sit above the face
+  --> design.weave:118:1
+   = fix: make the hole countersunk (`cut hole(M3 countersunk) …`), or use a socket-head or pan-head screw
+warning[W0583] back.prop_holes: the M3x10 countersunk screws are countersunk, but `back.prop_holes` is not a countersunk hole: the screw head will sit above the face
+  --> design.weave:119:1
+   = fix: make the hole countersunk (`cut hole(M3 countersunk) …`), or use a socket-head or pan-head screw
+warning[W0583] prop.holes: the M3x10 countersunk screws are countersunk, but `prop.holes` is not a countersunk hole: the screw head will sit above the face
+  --> design.weave:120:1
+   = fix: make the hole countersunk (`cut hole(M3 countersunk) …`), or use a socket-head or pan-head screw
+summarised: the full digest is 21514 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 4 warnings; 2 of 6 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] prop.body.top; fix: it runs from (-134, -6.3, 19.5) to (134, 166, 136); all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 54 ms)
+  pass  makeable(base, back, prop, lip1, rack1)  (`base` can be cut from sheet: 6 mm sheet, 340 × 292 mm flat, `back` can be cut from sheet: 6 mm sheet, 340 × 290 mm flat, `prop` can be cut from sheet: 6 mm sheet, 268 × 208 mm flat, `lip1` can be cut from sheet: 6 mm sheet, 260 × 14 mm flat, … [more: --detail all]
+  pass  min_wall(back) >= 5  (min_wall(back) is 5.801 mm, between `window.side(10)` and `prop_holes.bore[2]` near (-104.4, 36.2, 85.2))  [C0201]
+  pass  safety_factor(rack1) >= 3  (safety_factor(rack1) is 22.2 (against Birch plywood yield 35 MPa in its plane (along the sheet); peak 1.58 MPa at (-60, 195.6, 13.1)) in case push [reduced: flat plate 6 mm thick, 585 plate elements on its outline; clean case, 639% from the limit, so FEA was not … [more: --detail all]
+note[N0110] gaps between parts: `base` to `back` 4.5 mm at the closest, near (-165, -2.6, 11.8); `base` to `prop` 5 mm at the closest, near (83.9, 162.7, 12); … [more: --detail N0110]
+note[N0600] structural: `back` case book, FEA: 16,350 quadratic tets, 186 ms: deflection 11.8 mm at (0, 142.4, 265.1) toward +y tilted 31.1° toward -z; stress … [more: --detail N0600]
+note[N0600] structural: `back` case push, reduced: flat plate 6 mm thick, 7,410 plate elements on its outline: deflection 99.3 mm at (0, 139.8, 266.6) toward … [more: --detail N0600]
+note[N0600] structural: `rack1` case push, reduced: flat plate 6 mm thick, 585 plate elements on its outline: deflection 0.00314 mm at (-60, 208.5, 23.8) … [more: --detail N0600]
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  lowest (line 137: lean 45): base 340 x 292 x 6 mm, back 340 x 209.3 x 209.3 mm, prop 268 x 187.5 x 100.9 mm, lip1 260 x 15.2 x 11.8 mm, lip2 260 x 15.2 x 11.8 mm, rack1 6 x 95 x 21 mm, rack2 6 x 95 x 21 mm, base_hinge1 30 x 24.5 x 15.7 mm, prop_hinge1 30 x 27.4 x 12.5 mm, base_hinge2 30 x 24.5 x 15.7 mm, prop_hinge2 30 x 27.4 x 12.5 mm, feet 312.7 x 268.7 x 3.5 mm; 3 checks pass, 3 not run; 1 problem the design does not have (1 error)
+  flat (line 138: lean 0): base 340 x 292 x 6 mm, back 340 x 290 x 6 mm, prop 268 x 208 x 6 mm, lip1 260 x 14 x 6 mm, lip2 260 x 14 x 6 mm, rack1 6 x 95 x 21 mm, rack2 6 x 95 x 21 mm, base_hinge1 30 x 30 x 6 mm, prop_hinge1 30 x 30 x 6 mm, base_hinge2 30 x 30 x 6 mm, prop_hinge2 30 x 30 x 6 mm, feet 312.7 x 268.7 x 3.5 mm; 3 checks pass, 3 not run; 1 problem the design does not have (1 error)

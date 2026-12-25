@@ -1,0 +1,114 @@
+design belt_guard "Folded steel belt guard: a hinged lid on toggle latches over a fixed pan"
+
+// The drive
+param motor_d   = 60 mm             // motor pulley
+param spindle_d = 120 mm            // spindle pulley
+param centres   = 220 mm            // between the shafts
+param belt_h    = 40 mm             // height the belt takes up, at the most
+param belt_t    = 3 mm in 0..10     // how far the belt stands out of the pulleys
+param motor_hole   = 30 mm          // opening for the motor shaft, across
+param spindle_hole = 35 mm          // opening for the spindle
+param tension   = 15 mm in 0..25    // motor travel to tension the belt, each way
+
+// The guard
+param t     = 1.5 mm                // sheet
+param clear = 15 mm in 10..30       // belt to walls
+param under = 10 mm in 6..20        // pan to the underside of the belt
+param pan_h = 25 mm                 // height of the fixed pan
+param total = 80 mm in 78..120      // height of the closed guard
+param seam  = 1 mm                  // gap between pan and lid
+param vent  = 4 mm in 2..4          // slot width: keeps fingertips out
+
+let rm = motor_d/2 + belt_t
+let rs = spindle_d/2 + belt_t
+let w  = rm + tension + centres + rs + 2*clear + 2*t
+let d  = 2*rs + 2*clear + 2*t
+let mx = -w/2 + t + clear + tension + rm           // motor shaft
+let sx = mx + centres                              // spindle
+let hinge_x = [-w/2 + 55, w/2 - 55]
+let latch_x = [-w/2 + 70, w/2 - 70]
+let joint   = pan_h + seam/2                       // hinge axis height
+let catch_z = 11                                   // rivets of the latch's catch
+let latch_z = catch_z + 56                         // rivets of its lever
+let vent_lo = pan_h + seam + 9
+let vent_hi = total - 11
+let vent_l  = vent_hi - vent_lo
+let vent_z  = (vent_lo + vent_hi)/2
+
+part pan material dx51d made: sheet color "#4b5560" {
+  body    = folded_tray(w, d, h: pan_h, t: t)
+  spindle = cut cylinder(d: spindle_hole, h: 10) at {x: sx, y: 0, z: -5}
+  motor   = cut slot(motor_hole + 2*tension, motor_hole, h: 10) at {x: mx, y: 0, z: -5}
+  bolts   = cut hole(M6 clearance) on body.bottom at corners(w - 32, d - 32) through 3
+  hinge_h = cut hole(d: 3.2) on body.back.side(+y) at [for x in hinge_x, s in [-9, 9]: {x: x + s, z: joint - 9}] through 4
+  catch_h = cut hole(d: 4.2) on body.front.side(-y) at [for x in latch_x, s in [-4, 4]: {x: x + s, z: catch_z}] through 4
+}
+
+part lid material dx51d made: sheet color "#e0a526" {
+  body    = folded_tray(w, d, h: total - pan_h - seam, t: t) at {x: 0, y: 0, z: total} along -z
+  // modelled upside down: its body.front is the hinge side (+y), body.back the latch side (-y)
+  hinge_h = cut hole(d: 3.2, depth: 4) at [for x in hinge_x, s in [-9, 9]: {x: x + s, y: d/2, z: joint + 9}] along -y
+  latch_h = cut hole(d: 4.2, depth: 4) at [for x in latch_x, s in [-7.15, 7.15]: {x: x + s, y: -d/2, z: latch_z}] along +y
+  vents_f = cut slot(vent_l, vent) on body.back.side(-y) at [for i in -6..6: {x: i*12, z: vent_z}] spin 90 through 4
+  vents_b = cut slot(vent_l, vent) on body.front.side(+y) at [for i in -6..6: {x: i*12, z: vent_z}] spin 90 through 4
+  vents_l = cut slot(vent_l, vent) on body.left.side(-x) at [for i in -4..4: {y: i*12, z: vent_z}] spin 90 through 4
+  vents_r = cut slot(vent_l, vent) on body.right.side(+x) at [for i in -4..4: {y: i*12, z: vent_z}] spin 90 through 4
+}
+
+// Bought parts, each split into the half that stays and the half that opens
+for i in 1..2 {
+  part hinge[i] reference fixed {
+    h    = std.hinge("30x30") at {x: hinge_x[i], y: d/2 + t, z: joint} along -y spin 90
+    half = cut box(40, t, h: 20) at {x: hinge_x[i], y: d/2 + t/2, z: joint}
+  }
+  part hinge_leaf[i] reference {
+    h    = std.hinge("30x30") at {x: hinge_x[i], y: d/2 + t, z: joint} along -y spin 90
+    half = intersect box(40, t, h: 20) at {x: hinge_x[i], y: d/2 + t/2, z: joint + 3.1}
+  }
+  part latch[i] reference {
+    l    = std.toggle_latch("831-100-A-ST-1") at {x: latch_x[i], y: -d/2, z: latch_z} along -y spin 180
+    half = cut box(40, 9.4, h: 24) at {x: latch_x[i], y: -d/2 - 4.7 + 3, z: catch_z - 10}
+  }
+  part catch[i] reference fixed {
+    l    = std.toggle_latch("831-100-A-ST-1") at {x: latch_x[i], y: -d/2, z: latch_z} along -y spin 180
+    half = intersect box(40, 6.4, h: 24) at {x: latch_x[i], y: -d/2 - 3.2, z: catch_z - 10}
+  }
+}
+
+// The drive, to check the fit
+part drive reference fixed {
+  motor     = cylinder(d: motor_d, h: belt_h) at {x: mx, y: 0, z: t + under}
+  spindle   = add cylinder(d: spindle_d, h: belt_h) at {x: sx, y: 0, z: t + under}
+  motor_s   = add cylinder(d: 19, h: 90) at {x: mx, y: 0, z: -30}
+  spindle_s = add cylinder(d: 20, h: 90) at {x: sx, y: 0, z: -30}
+}
+// The room the belt and pulleys need: tensioned in and out
+part belt_room reference fixed {
+  motor   = slot(2*rm + 2*tension, 2*rm, h: belt_h) at {x: mx, y: 0, z: t + under}
+  spindle = add cylinder(d: 2*rs, h: belt_h) at {x: sx, y: 0, z: t + under}
+  runs    = add polygon([mx - tension, -rm], [sx, -rs], [sx, rs], [mx - tension, rm], h: belt_h) at {x: 0, y: 0, z: t + under}
+}
+
+assembly {
+  lid hinge -x at {y: d/2 + t + 1.5, z: joint} range [0, 175] "unclip both latches, swing the lid back"
+  for i in 1..2 {
+    hinge_leaf[i] with lid
+    latch[i] with lid
+  }
+}
+
+hardware 3x6 blind rivet x4 at pan.hinge_h "hinge to pan"
+hardware 3x6 blind rivet x4 at lid.hinge_h "hinge to lid"
+hardware M4x10 socket x4 at pan.catch_h nut: lock "catches to pan: rivet heads would touch, 8 mm apart"
+hardware 4x8 blind rivet x4 at lid.latch_h "latches to lid"
+
+// Someone leaning on the closed lid with a hand
+fixed lid.hinge_h, lid.latch_h
+load 200 N on lid.body.bottom
+check safety_factor(lid) >= 2
+check deflection(lid) <= 5 mm
+check makeable(pan)
+check makeable(lid)
+check gap(lid, belt_room) >= 12
+check gap(pan, belt_room) >= 9
+check gap(lid, drive) >= 12

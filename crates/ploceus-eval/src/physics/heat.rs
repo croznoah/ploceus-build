@@ -121,7 +121,10 @@ pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Di
                 if spot.tris.is_empty() || in_part {
                     return Err(err("a held temperature is on faces", target.span, format!("`heat {} degC on <faces>`: the faces that touch the hot thing", trim(t))));
                 }
-                c.held.push(Held { region: spot.region(0.6), temp_c: t, text });
+                // (Faces that all look much the same way are one side of the part.)
+                let area: f64 = spot.tris.iter().map(|t| (t[1] - t[0]).cross(t[2] - t[0]).length() / 2.0).sum();
+                let flat = spot.tris.iter().fold(Vec3::ZERO, |n, t| n + (t[1] - t[0]).cross(t[2] - t[0]) * 0.5).length() > 0.95 * area;
+                c.held.push(Held { part: spot.part, lo: spot.lo, hi: spot.hi, toward: flat.then_some(spot.normal), temp_c: t, text });
                 return Ok(());
             }
             let w = watts.expect("a power");
@@ -361,6 +364,9 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
         let but = if c.contacts.is_empty() { "" } else { " but for the `contact` lines" };
         assumed.push(format!("parts that touch lie dry on each other{but} (1 cm² of joint: 1 °C per watt; `contact paste between a, b`: 0.4)"));
     }
+    if setup.parts.len() > 1 && cx.ev.parts.iter().any(|p| !p.screws.is_empty()) {
+        assumed.push("screws carry no heat across".into());
+    }
     if !bare.is_empty() {
         assumed.push(format!("bare metal, which radiates next to nothing (painted or anodised it runs cooler: `material black from al6061 {{ finish: anodised }}`): {}", bare.join(", ")));
     }
@@ -369,7 +375,10 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
         setup.sources.push(HeatSource { name: s.text.clone(), part, watts: s.watts, region: s.region });
     }
     for h in &c.held {
-        setup.boundaries.push(Boundary::Fixed { region: h.region, temp_c: h.temp_c });
+        // (What is fixed is not solved for: then it warms what lies on it.)
+        let part = index.iter().position(|&i| i == h.part);
+        let toward = h.toward.map(|n| if part.is_some() { n } else { -n });
+        setup.boundaries.push(Boundary::Held { part, lo: h.lo, hi: h.hi, toward, temp_c: h.temp_c });
     }
     // Vented enclosures: inside faces see the air the airflow network gives (all the heat in
     // the air: a conservative bound); a fan stirs it.
@@ -392,7 +401,7 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
     let opts = ThermalOptions { max_cells: CELLS, budget: std::time::Duration::from_millis(1500), ..ThermalOptions::default() };
     let key = hash_setup(&setup, &opts);
     static HEAT: crate::kept::Kept<Res<std::sync::Arc<ThermalResult>>> = crate::kept::Kept::new(64);
-    let mut k = crate::kept::Key::new(6);
+    let mut k = crate::kept::Key::new(7);
     k.word(key);
     let r = HEAT.get(k, || thermal::solve(&setup, &opts).map(std::sync::Arc::new).map_err(|e| format!("the heat solve refused: {e}")), |r| r.is_ok());
     let r = r.as_ref().as_ref().map_err(String::clone)?.clone();

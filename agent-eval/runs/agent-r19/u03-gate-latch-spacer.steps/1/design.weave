@@ -1,0 +1,21 @@
+design gate_latch_spacer "Outdoor spacer block behind a gate latch, two countersunk 5 mm screws"
+
+param length = 60 in 50..120
+param width = 40 in 20..80
+param thick = 18 in 8..40
+param hole_d = 5 in 3..8          // hole as made
+param hole_gap = 40 in 20..100    // centre to centre
+param csk_d = 10.4 in 6..16       // countersink rim, 90 degree cone
+
+part spacer material ASA {
+  block  = rounded_box(length, width, h: thick, r: 4)
+  screws = cut hole(d: hole_d, csk: csk_d) on block.top at row(2, hole_gap) through
+  soft   = chamfer edges(block.top, block) 1
+  foot   = chamfer edges(block.bottom, block) 0.6
+}
+
+check single_solid(spacer)
+check min_wall(spacer) >= 4
+check width(spacer) == 60
+check depth(spacer) == 40
+check height(spacer) == 18

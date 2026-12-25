@@ -236,8 +236,9 @@ pub fn check(part: &str, m: &ThermalMaterial, temp_c: f64, where_: &str, load: L
             if weaker { format!("{:.0} °C over the highest it is used at in full strength ({limit:.0} °C)", -margin) } else { format!("only {margin:.0} °C under the highest it is used at in full strength ({limit:.0} °C)") }
         ),
         Verdict::Marginal => format!(
-            "`{part}` ({}, {load_word}) at {temp_c:.0} °C {where_}: MARGINAL, only {margin:.0} °C below its {what} ({limit:.0} °C), {margin_c:.0} °C asked; it will creep and may warp over time. {alts}",
-            m.name
+            "`{part}` ({}, {load_word}) at {temp_c:.0} °C {where_}: MARGINAL, only {} °C below its {what} ({limit:.0} °C), {margin_c:.0} °C asked; it will creep and may warp over time. {alts}",
+            m.name,
+            if margin.round() == margin_c.round() { format!("{:.1}", (margin * 10.0).floor() / 10.0) } else { format!("{margin:.0}") }
         ),
         Verdict::Fail => format!(
             "`{part}` ({}, {load_word}) at {temp_c:.0} °C {where_}: FAIL, {:.0} °C over its {what} ({limit:.0} °C); it {}. {alts}",

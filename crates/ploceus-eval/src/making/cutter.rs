@@ -55,7 +55,7 @@ fn down_a_slot(s: &Shape, t: &Spot, d: Vec3) -> bool {
 /// The fewest sides it is cut from, and the faces none of them reaches.
 fn reach(s: &Shape, r: &mut Report) -> Vec<FaceId> {
     let ways = s.directions();
-    let bores: std::collections::HashMap<FaceId, Vec3> = s.holes().map(|h| (h.face, h.axis)).collect();
+    let bores: std::collections::HashMap<FaceId, Vec3> = s.bores().map(|h| (h.face, h.axis)).collect();
     let see = |d: &Vec3, of: &[usize]| -> Vec<usize> {
         // (Down a hole goes a drill, judged on its own.)
         let sees = |i: usize| seen(s, &s.spots[i], *d) && (bores.get(&s.spots[i].face).is_some_and(|a| a.dot(*d).abs() > 0.999) || !down_a_slot(s, &s.spots[i], *d));

@@ -1,0 +1,66 @@
+Chipboard screw, countersunk 4
+  size:      diameter 4, core 2.5, neck 2.85, thread p 1.8, head d 8, head h 2.5, length 30 mm
+  source:    ETA-11/0190 of 23 July 2018 (Wuerth self-tapping screws), annex 9 drawings, carbon steel; https://www.dibt.de/pdf_storage/2018/ETA-11!0190(8.06.03-125!17)e.pdf
+  buy it:    hardware 4x30 wood screw x1 at part.hole
+  model it:  part it reference { head = std.wood_screw("4") }
+  it fills:  x -4..4, y -4..4, z -30..0, standing on the origin as it comes (`along` says where its +z goes)
+  features:  head (z -0.25..0), taper (z -2.5..-0.25), cross (z -1.25..0), cross2 (z -1.25..0), shank (z -12.75..-2.5), thread (z -26..-10.5), point (z -30..-26)
+  sizes:     3, 3.5, 4, 4.5, 5, 6
+
+Screws and bolts
+  Chipboard screw, countersunk       3 … 6 (6 sizes)                      e.g. 3x30 wood screw
+  Wood screw, DIN 7997               2 … 8 (11 sizes)                     e.g. 2x30 din 7997 wood screw
+  Tapping screw, pan head            2.2 … 6.3 (8 sizes)                  e.g. 2.2x13 tapping screw
+  Screw for plastic, pan head        2 … 10 (12 sizes)                    e.g. 2x12 plastic screw
+
+Threaded inserts
+  Wood insert                        M2.5x8-040 … 3/8-16x20-EZ903816F (63 sizes) e.g. M2.5x8-040 wood insert
+~/Documents/ploceus-agent-tests/rounds/agent-r19/kit/skills/ploceus-assembly/SKILL.md:3:description: Assemblies in Ploceus - parts that move (`assembly { lid hinge -x at {y: 20, z: 33} range [0, 110] }`, drawers that slide), checked for collisions over their whole motion and drawn moved with `pose`; cavities shaped like another part (`cut fit(meter, 0.3)`); bought parts read from STEP files (`import("pi4.step")`); bought hardware (`hardware M3x12 countersunk x4 at lid.screws`) checked against the holes and the material; the bill of materials; mirrored copies of a feature (`mirror x`); snap fits (catches that click shut) and parts printed in place (a hinge or spinner that comes off the bed moving), with a worked print-in-place hinged box. Load for anything with hinges, lids, snaps, clips, drawers, sliders, rotating parts, print-in-place mechanisms, screws you buy, or a part that holds another.
+~/Documents/ploceus-agent-tests/rounds/agent-r19/kit/skills/ploceus-assembly/SKILL.md:288:hardware M3x12 countersunk x4 at lid.screws "into the posts"
+~/Documents/ploceus-agent-tests/rounds/agent-r19/kit/skills/ploceus-assembly/SKILL.md:300:- for screws: the head goes where the hole starts (the face it is `on`, or its `at` point) and the screw points the way the hole runs; the length from under the head (a countersunk screw's length counts from the face) against the material along the path: too long for a blind hole (W0581), too little thread in the part it holds (W0582: want about twice the diameter in plastic);
+~/Documents/ploceus-agent-tests/rounds/agent-r19/kit/skills/ploceus-shapes/SKILL.md:3:description: Every Ploceus shape (box, plate, rounded_box, cylinder, cone, sphere, dome, gear, tube, slot, hole, pocket, text), its arguments, screw holes (clearance, tap, countersunk, counterbore), and the face names each shape gets. Load before using a shape you have not used yet or when a face name is rejected.
+~/Documents/ploceus-agent-tests/rounds/agent-r19/kit/skills/ploceus-shapes/SKILL.md:45:Write the screw size and the fit instead of `d`: `hole(M3 clearance)`, `hole(M3 tap, depth: 6)`, `hole(M3 tap printed, depth: 6)` (tap hole opened 0.1 mm for 3D printing), `hole(M3 countersunk)` (flat-head screws, 90°), `hole(M3 counterbore)` (socket-head screws). Inch screws: `hole(1/4-20 clearance)`, `hole(8-32 tap)`, from 4-40 to 1/2-13.
+leash_hook: Wall hook for a dog leash, two screws
+built in 2772 ms, 1 part, 1 error, 0 warnings; 2 of 5 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 hook.root (each with its fix under `problems` at the end)
+
+part hook (PETG, printed): 24 x 53.5 x 100 mm (x -12..12, y -52..1.5, z 0..100), 30,740.8 mm³, 84 faces, 2 holes or loops through
+  plate   polygon 4 points h24 at … along +x                 +16,532.2 mm³  [x -12..12, y -7..0, z 0..100]
+  arm     stroke 3 points w10 h24 at … along +x              +15,288.4 mm³  [x -12..12, y -52..1.5, z 9..47]
+  root    fillet                                            FAILED (see problems)
+  soft    chamfer 1.5 on outside: 40 edges, 4 where there is less room at 0.75      −741.9 mm³
+  screws  cone d4.5/9.5 h2.6 along -y x2                        −202.7 mm³  [x -4.65..4.65, y -7..-4.25, z 55.35..92.65]
+  bores   cylinder d4.5 h9 along -y x2                          −135.2 mm³  [x -2.25..2.25, y -4.25..0, z 57.75..90.25]
+
+checks
+  pass  single_solid(hook)  [C0101]
+  pass  min_wall(hook) >= 1.6  (min_wall(hook) is 6.868 mm, between `plate.side(1)` and `plate.round(3)` near (0.1, -3.4, 96.1))  [C0201]
+  pass  printable(hook)  (`hook` on its -x side needs no support)  [C0108]
+  FAIL  safety_factor(hook) >= 2  (safety_factor(hook) is 1.2 (against PETG yield 43.6 MPa in the peak's direction; peak 36.2 MPa at (-10.5, 0, 17.6), where `soft.face` meets `plate.side(1)`, at a face that is held) in case tug [FEA: 37,921 quadratic tets, 1167 ms; it is held in part by something that only pushes (`rests`)]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `hook` about 1.29× deeper in the direction it bends near (-10.5, 0, 17.6) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  FAIL  deflection(hook) <= 2 mm  (deflection(hook) is 3.79 mm at (-9.2, -44.4, 16) in case tug [FEA: 37,921 quadratic tets, 1167 ms; it is held in part by something that only pushes (`rests`)]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `hook` about 1.24× deeper in the direction it bends near (-9.2, -44.4, 16) (deflection goes as 1/depth³), or shorten the span, or add a rib along it)  [C0301]
+note[N0111] sharp outside edges running into the rounds on `hook`: 4 (4 slanted [x -12, y -1.6..-1.5, z 16.9] [x -12, y -1.6..-1.5, z 11.1] [x 12, y -1.6..-1.5, z 11.1] [x 12, y -1.6..-1.5, z 16.9])
+note[N0604] print: `hook` lies on its -x side (`print: -x`): 53.5 x 100 x 24 mm, 831 mm² on the bed; needs no support; the load paths from `hook.bores`, `hook.plate.side(+y)` to `hook.arm.side(+z)` run along the layers (the strong way)
+note[N0602] material: `hook` PETG 39 g solid, about 39 g printed, 12.78 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `hook` case main, FEA: 37,921 quadratic tets, 1548 ms: deflection 0.773 mm at (-8.8, -51.2, 44.7) toward -z tilted 38.6° toward -y; stress 16.8 MPa at (1.3, 0, 58.1); safety factor 2.53 against PETG yield 42.4 MPa in the peak's direction; pulls its layers apart at 1.37 MPa near (0, 0, 54.1); note: stopped refining at 37921 tets (the next mesh, ~78810 tets, would pass the run's allowance of … [more: --detail N0600]
+note[N0600] structural: `hook` case tug, FEA: 37,921 quadratic tets, 1167 ms: deflection 3.79 mm at (-9.2, -44.4, 16) toward +z tilted 38.9° toward -y; stress 36.2 MPa at (-10.5, 0, 17.6); safety factor 1.2 against PETG yield 43.6 MPa in the peak's direction; pulls its layers apart at 7.41 MPa near (1.3, 0, 58.1); note: stopped refining at 37921 tets (the next mesh, ~2958836 tets, would pass the run's allowance of … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 2 supports; the loads add up to 150 N toward -z
+    force 150 N over hook.arm.side(+z) (476.3 mm², 1 face) toward -z on `hook`
+    fixed hook.bores on `hook` (120.2 mm², 1 face, facing several ways)
+    rests on hook.plate.side(+y) on `hook` (1,876.2 mm², 1 face, facing +y)
+  case tug: 1 load, 2 supports; the loads add up to 100 N toward -y
+    force 100 N over hook.arm.side(+z) (476.3 mm², 1 face) toward -y on `hook`, along the face: it drags on it and does not push into it
+    fixed hook.bores on `hook` (120.2 mm², 1 face, facing several ways)
+    rests on hook.plate.side(+y) on `hook` (1,876.2 mm², 1 face, facing +y)
+
+problems
+error[E0520] hook.root: a fillet of 5 mm does not fit on the edge between plate.bottom and plate.round(1): the edge turns round a corner of radius 1 mm, tighter than the fillet
+  --> design.weave:23:3
+   |  root = fillet edges(plate, arm) 5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 1 mm (round the corner more first, or use a smaller fillet)
+   = kernel: fillet, blend-size (too-tight): plate.bottom (plane), plate.round(1) (cylinder), edge 30 (circle); size 5; radius 1; largest 1
+end: 1 error, 0 warnings; 2 of 5 checks FAILED; first error[E0520] hook.root; fix: the largest fillet that fits there is just under 1 mm (round the corner more first, or use a smaller fillet); all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 19 ms)

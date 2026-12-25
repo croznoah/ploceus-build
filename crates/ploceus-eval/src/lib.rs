@@ -2615,6 +2615,20 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
     let span_of = |n: &str| file.items.iter().find_map(|i| if let Item::Part(p) = i && p.name.name == n { Some(p.name.span) } else { None }).unwrap_or_default();
     let mut warns: Vec<Diag> = Vec::new();
     let inserts = hardware::inserts(ev, file);
+    let nutted: Vec<Frame> = file
+        .items
+        .iter()
+        .filter_map(|i| if let Item::Hardware { clauses, .. } = i { Some(clauses) } else { None })
+        .filter(|c| c.iter().any(|c| c.kw.name == "nut"))
+        .flat_map(|c| c.iter().filter(|c| c.kw.name == "at").filter_map(|c| c.value.as_ref()))
+        .flat_map(|e| match &e.kind {
+            ploceus_lang::ast::ExprKind::List(v) => v.iter().map(crate::expr::render).collect::<Vec<_>>(),
+            _ => vec![crate::expr::render(e)],
+        })
+        .filter_map(|path| path.split_once('.').and_then(|(p, f)| Some((*ev.part_index.get(p)?, f.to_string()))))
+        .filter_map(|(i, f)| ev.parts.get(i).map(|p| hardware::target_frames(p, &f)))
+        .flatten()
+        .collect();
     for (pi, pm) in ev.parts.iter().enumerate() {
         for (feat, size, d, frames0) in &pm.screws {
           // A bought part's through hole takes a screw from either end (a drawer front's holes,
@@ -2829,6 +2843,8 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                         // (Or right under it, 2.5 mm of it: a flange, its nut behind it.)
                         [0.3, 1.0, 1.7, 2.4].iter().all(|k| round(a + k)) || (0..n).filter(|k| round(a + (b - a) * (*k as f64 + 0.5) / n as f64)).count() * 3 >= n * 2
                     });
+                // Or its line puts a nut on it: that line checks how far the bolt reaches.
+                let held = held || frames.first().is_some_and(|f| nutted.iter().any(|n| n.z.dot(f.z).abs() > 0.999 && (n.origin - f.origin).cross(f.z).length() < 0.3));
                 // The hole meant for it is there, but to one side: that is what is wrong, not air.
                 let beside = || {
                     frames.iter().find_map(|f| {

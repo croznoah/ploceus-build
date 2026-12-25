@@ -253,7 +253,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0585", "`…` snaps onto `…` past a … mm catch, but `…` is too stiff to bend that far: it is … mm thick there with … mm free …"),
     ("W0586", "the snap hook `….…` strains …% at its root going on, more than … takes even once: it cracks the first time it snaps in"),
     ("W0587", "bought hardware the catalogue does not have, or not in that size: it is listed, but nothing about it was checked"),
-    ("W0588", "the hole a bearing, magnet, insert, pin or other bought part goes in is too small or too large for it"),
+    ("W0588", "the hole a bearing, magnet, insert, pin or other bought part goes in is too small or too large for it, or a rivet's length does not take what it goes through"),
     ("W0589", "the hole a bought part goes in is shallower than the part needs"),
     ("W0590", "sketch `…` is not fully constrained: … degree… of freedom left, … can still move"),
     ("W0591", "`accept …` matches no warning this build reports, so it accepts nothing"),

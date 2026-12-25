@@ -1,0 +1,99 @@
+design escapement_model "Weight-driven Graham (deadbeat) escapement for a classroom: 30-tooth wheel, anchor, pendulum, stand 250 mm tall. Front is -y."
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PLA }
+
+// ---- escapement (angles in degrees) ----
+param teeth = 30 in [30]
+param wheel_r = 50 in 45..52                // to the tooth tips
+param pallet_w = 3.5 in 3..4                // pallet thickness: thicker = less drop, louder and freer when thinner
+param escape = 2.5 in 2..3                  // anchor angle, either side of the middle, where a tooth is let go
+param lock = 1.2 in 0.8..1.6                // how far past the corner a tooth lands on the locking face
+param swing = 6.5 in 4.5..8                 // pendulum swing each side as animated
+param swing_max = 9 in 8.5..9.5             // where the rod meets its stop pegs
+param play = 0.1 in 0.05..0.3               // tooth drawn this much short of touching the pallet
+// ---- stand ----
+param total_h = 250 in 240..260
+param col_t = 20
+param head_r = 20
+param base_h = 12
+param base_w = 150
+param rod_d = 5                             // steel shafts, 625 bearings
+param bob_z = 62 in 58..75                  // height of the bob's middle: up = faster tick
+param drum_r = 10                           // bottom of the cord groove
+param cord_d = 1.2
+
+let pz = total_h - head_r                   // anchor pivot height
+let a = wheel_r * sqrt(2)                   // pivot to wheel centre: tooth pushes square to the pallets
+let wz = pz - a
+let r_out = wheel_r + pallet_w/2
+let r_in = wheel_r - pallet_w/2
+let pitch = 360/teeth
+// tooth tip at angle g round the wheel, seen from the anchor pivot: distance, and angle from straight down
+let tip_r(g) = sqrt(wheel_r*wheel_r + a*a - 2*wheel_r*a*sin(g))
+let tip_a(g) = atan2(abs(wheel_r*cos(g)), a - wheel_r*sin(g))
+let tip_at(r) = asin((wheel_r*wheel_r + a*a - r*r)/(2*wheel_r*a))
+let ge1 = 180 - tip_at(r_out)               // entry pallet: impulse from ge1 to ge2
+let ge2 = 180 - tip_at(r_in)
+let gx1 = tip_at(r_in)                      // exit pallet: impulse from gx1 to gx2
+let gx2 = tip_at(r_out)
+let entry_a1 = tip_a(ge1) + escape - lock   // impulse face, from its locking corner ...
+let entry_a2 = tip_a(ge2) - escape          // ... to its letting-go corner
+let exit_a1 = tip_a(gx1) + escape - lock
+let exit_a2 = tip_a(gx2) - escape
+let entry_face(r) = entry_a1 + (entry_a2 - entry_a1)*(r_out - r)/(r_out - r_in)
+let exit_face(r) = exit_a1 + (exit_a2 - exit_a1)*(r - r_in)/(r_out - r_in)
+let entry_phi(g) = entry_face(tip_r(g)) - tip_a(g)   // anchor angle while a tooth pushes there
+let exit_phi(g) = tip_a(g) - exit_face(tip_r(g))
+// as built the pendulum hangs straight and a tooth is halfway over the exit pallet
+let g_a = gx1 + (gx2 - gx1)*(escape - lock)/(2*escape - lock)
+let slope = (exit_phi(gx2) - exit_phi(gx1))/(gx2 - gx1)
+let g_b = g_a - exit_phi(g_a)/slope
+let g0 = g_b - exit_phi(g_b)/slope
+let drop = pitch/2 - (ge1 - ge2)
+
+// ---- one full swing (two beats) as 0..360 of `beat`: tick, rest, push, tock, rest, push ----
+let b_esc = asin(escape/swing)
+let b_push = asin((escape - lock)/swing)
+let t1 = g0 - gx2 + drop
+let t2 = t1 + (ge1 - ge2) + drop
+let wheel_steps = [[0, 0],
+  for j in 1..6: [asin(exit_phi(g0 + (gx2 - g0)*j/6)/swing), (g0 - gx2)*j/6],
+  [b_esc + 8, t1], [180 - b_push, t1],
+  for j in 1..8: [180 - asin(entry_phi(ge1 + (ge2 - ge1)*j/8)/swing), t1 + (ge1 - ge2)*j/8],
+  [180 + b_esc + 8, t2], [360 - b_push, t2],
+  for j in 1..5: [360 + asin(exit_phi(gx1 + (g0 - gx1)*j/6)/swing), t2 + (gx1 - g0)*j/6],
+  [360, pitch]]
+
+// ---- layers, front (-) to back (+) ----
+let wheel_f = -9
+let wheel_t = 6
+let rod_y = -17
+let cord_y = col_t + 17
+let cord_r = drum_r + 0.8
+let stop_z = 98
+let stop_x = (pz - stop_z)*tan(swing_max) + 4/cos(swing_max) + 4
+let foot_x = 56
+let foot_z = base_h - 4
+let screw_x = 46
+
+part base material PLA color "#5b4636" {
+  slab = rounded_box(base_w, col_t + 84, h: base_h, r: 10) at {x: 0, y: (col_t - 84)/2, z: 0}
+  seat = cut box(2*foot_x + 0.4, col_t + 0.3, h: 4) on slab.top at {x: 0, y: col_t/2}
+  screws = cut hole(M4 countersunk) on slab.bottom at [{x: -screw_x, y: col_t/2}, {x: screw_x, y: col_t/2}] through
+  soft = chamfer edges(slab.top, slab) 1.2
+}
+
+part column material PLA color "#d9c7a3" print: +y {
+  body = polygon([-foot_x, foot_z], [foot_x, foot_z], [foot_x, foot_z + 14], [head_r, wz - 8], [head_r, pz, r: 0], for i in 1..23: [head_r*cos(i*7.5), pz + head_r*sin(i*7.5)], [-head_r, pz], [-head_r, wz - 8], [-foot_x, foot_z + 14], h: col_t) at {x: 0, y: col_t, z: 0} along -y
+  window = cut polygon([-foot_x + 18, foot_z + 14, r: 4], [foot_x - 18, foot_z + 14, r: 4], [6, wz - 30, r: 4], [-6, wz - 30, r: 4], h: col_t + 2) at {x: 0, y: col_t + 1, z: 0} along -y
+  bores = cut cylinder(d: 11, h: col_t + 2) at [{x: 0, y: -1, z: wz}, {x: 0, y: -1, z: pz}] along +y
+  front_seats = cut hole(625 bearing) on body.top at [{x: 0, z: wz}, {x: 0, z: pz}]
+  back_seats = cut hole(625 bearing) on body.bottom at [{x: 0, z: wz}, {x: 0, z: pz}]
+  stops = add cylinder(d: 8, h: 21) on body.top at [{x: -stop_x, z: stop_z}, {x: stop_x, z: stop_z}]
+  pilots = cut hole(M4 tap, depth: 20) on body.side(1) at [{x: -screw_x, y: col_t/2}, {x: screw_x, y: col_t/2}]
+}
+
+part escape_wheel material PLA color "#d4a017" print: -y {
+  body = polygon(for i in 0..teeth - 1, j in 0..3: [[wheel_r, wheel_r - 0.15, wheel_r - 11, wheel_r - 11][j + 1]*cos(g0 + play + i*pitch + [0, 0.92, 8.6, 2.9][j + 1]), [wheel_r, wheel_r - 0.15, wheel_r - 11, wheel_r - 11][j + 1]*sin(g0 + play + i*pitch + [0, 0.92, 8.6, 2.9][j + 1])], h: wheel_t) at {x: 0, y: wheel_f + wheel_t, z: wz} along -y
+  open = cut cylinder(d: 2*wheel_r - 34, h: wheel_t + 2) at {x: 0, y: wheel_f - 1, z: wz} along +y
+  spokes = add box(x: 2*wheel_r - 30, y: wheel_t, z: 5) at {x: 0, y: wheel_f + wheel_t/2, z: wz} 
+}

@@ -27,7 +27,7 @@ const WORDS: &[&str] = &[
 const PHRASES: &[&str] = &[
     "looks like", "look like", "looks nice", "look nice", "looks good", "look good", "looks great", "look great", "looks cool", "look cool", "shaped like", "in the shape of",
     "look and feel", "the look of", "a present", "as a present", "nice present", "birthday present",
-    "art deco", "art nouveau", "low poly", "mid-century", "mid century", "reads as", "read as", "light pattern", "pattern of light", "dots of light", "pattern on the wall", "pattern on the walls", "dotted pattern",
+    "art deco", "art nouveau", "low poly", "mid-century", "mid century", "reads as a", "read as a", "reads as an", "read as an", "light pattern", "pattern of light", "dots of light", "pattern on the wall", "pattern on the walls", "dotted pattern",
 ];
 /// After "pretty", these make it "quite" ("pretty strong walls"), not a look.
 const PRETTY_AS_QUITE: &[&str] = &[
@@ -279,7 +279,8 @@ mod tests {
         assert_eq!(asks_for_look("cat look: ears, eyes, nose, tail"), Some("look"));
         assert_eq!(asks_for_look("rocket look: tapered nose, 4 fins"), Some("look"));
         assert_eq!(asks_for_look("soft rounded look"), Some("look"));
-        assert_eq!(asks_for_look("reads as a rocket (nose cone, porthole, fins)"), Some("reads as"));
+        assert_eq!(asks_for_look("reads as a rocket (nose cone, porthole, fins)"), Some("reads as a"));
+        assert_eq!(asks_for_look("the solver would read as across the plies"), None);
         assert_eq!(asks_for_look("distinctive: a sweeping swan-neck profile"), Some("distinctive"));
         // "look" as a verb is not one.
         assert_eq!(asks_for_look("the lid should look down onto the slots"), None);

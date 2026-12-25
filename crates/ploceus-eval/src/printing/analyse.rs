@@ -427,7 +427,11 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
                 .filter_map(|k| {
                     let (s, c) = (k as f64 * 5.0).to_radians().dsin_cos();
                     let u = v3(c, s, 0.0);
-                    far.iter().map(|&pt| Some(reach(pt, u)? + reach(pt, -u)?).filter(|w| *w <= enough)).try_fold(0.0f64, |m, x| Some(m.max(x?)))
+                    // (Past the ends of the walls by a line or so, as at the round side of a disc: the
+                    // line beside it carries it.)
+                    let line = |pt: Vec3| Some(reach(pt, u)? + reach(pt, -u)?).filter(|w| *w <= enough);
+                    let by = v3(-s, c, 0.0) * two_lines;
+                    far.iter().map(|&pt| line(pt).or_else(|| line(pt + by)).or_else(|| line(pt - by))).try_fold(0.0f64, |m, x| Some(m.max(x?)))
                 })
                 .reduce(f64::min)
         } else {

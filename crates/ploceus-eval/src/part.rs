@@ -1943,19 +1943,22 @@ impl Ev {
                 // head is where it first meets material.)
                 let enters = |f: &Frame| {
                     let Some(b) = &pm.body else { return *f };
-                    let gap = (0..24)
-                        .filter_map(|k| {
-                            let a = std::f64::consts::TAU * (k % 8) as f64 / 8.0 + 0.3;
-                            let r = d * [0.65, 1.0, 1.4][k / 8];
+                    // (Half the way round at least: something taller beside the hole is not it.)
+                    let ring = |r: f64| {
+                        let mut at: Vec<f64> = (0..8).map(|k| {
+                            let a = std::f64::consts::TAU * k as f64 / 8.0 + 0.3;
                             let mut hits: Vec<f64> = ray_hits(b, f.origin + f.z * 0.01 + f.x * (r * a.dcos()) + f.y * (r * a.dsin()), -f.z).into_iter().map(|h| h.0 - 0.01).collect();
                             hits.sort_by(f64::total_cmp);
                             hits.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
                             // (An odd one out: it starts in the material already.)
-                            if hits.len() % 2 == 1 { Some(0.0) } else { hits.first().copied() }
-                        })
-                        .min_by(f64::total_cmp);
+                            if hits.len() % 2 == 1 { 0.0 } else { hits.first().copied().unwrap_or(f64::INFINITY) }
+                        }).collect();
+                        at.sort_by(f64::total_cmp);
+                        at[3]
+                    };
+                    let gap = [0.65, 1.0, 1.4].into_iter().map(|r| ring(r * d)).fold(f64::INFINITY, f64::min);
                     match gap {
-                        Some(g) if g > 0.5 => Frame { origin: f.origin - f.z * g, ..*f },
+                        g if g > 0.5 && g.is_finite() => Frame { origin: f.origin - f.z * g, ..*f },
                         _ => *f,
                     }
                 };

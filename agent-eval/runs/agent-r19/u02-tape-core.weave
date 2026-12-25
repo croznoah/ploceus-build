@@ -1,0 +1,45 @@
+design tape_core_adapter "Adapter: 76 mm tape core on a 25 mm dispenser spindle"
+param core_d = 76 in 74..79       // inside of the cardboard core
+param spindle_d = 25 in 10..40
+param play = 0.6 in 0.3..1.2      // on diameter, turns freely
+param core_gap = 0.6 in 0.3..1.5  // on diameter, drum to core
+param grip = 1.2 in 0.2..2        // on diameter, ribs larger than the core at the flange
+param grip_tip = 0.4 in 0..1.2    // the same near the open end
+param length = 45 in 15..100      // drum length inside the core
+param rim = 2.4 in 1.6..4
+param hub_wall = 3.2 in 2..6
+param flange_t = 3 in 2..5
+let drum_d = core_d - core_gap
+let bore_d = spindle_d + play
+let hub_d = bore_d + 2*hub_wall
+let total = flange_t + length
+let rib_r = (core_d + grip)/2
+let rin = drum_d/2 - rim
+let spoke_l = rin - hub_d/2 + 2
+
+part spindle reference fixed {
+  rod = cylinder(d: spindle_d, h: total + 30) at {x: 0, y: 0, z: -15}
+}
+part core reference soft {
+  ring = tube(od: core_d + 8, id: core_d, h: 48) at {x: 0, y: 0, z: flange_t}
+}
+part adapter material PLA {
+  flange = cylinder(d: core_d + 10, h: flange_t)
+  drum = add cylinder(d: drum_d, h: length) on flange.top
+  hollow = cut cylinder(d: drum_d - 2*rim, h: total + 2) at {x: 0, y: 0, z: -1}
+  hub = add cylinder(d: hub_d, h: total) at {x: 0, y: 0, z: 0}
+  spoke = add box(x: spoke_l, y: 4, z: total) at {x: hub_d/2 - 1 + spoke_l/2, y: 0, z: 0} repeat 3 around z
+  // grip ribs sit midway between spokes, where the rim can give
+  rib = add revolve(polygon([rin + 1, flange_t - 0.5], [rib_r, flange_t - 0.5], [(core_d + grip_tip)/2, total - 8], [drum_d/2 - 0.6, total], [rin + 1, total]), angle: 6) at {x: 0, y: 0, z: 0} spin 57 repeat 3 around z
+  bore = cut cylinder(d: bore_d, h: total + 2) at {x: 0, y: 0, z: -1}
+  bore_in = chamfer bore.edges 0.8
+  flange_soft = chamfer flange.top.edges 0.8
+}
+check single_solid(adapter)
+check min_wall(adapter) >= 1.6
+check gap(adapter, spindle) >= 0.25
+fixed adapter.bore
+load 40 N on adapter.drum.side toward -y
+check safety_factor(adapter) >= 3
+loadcase squeeze { load (grip/2) mm on adapter.rib.side(2)[2] toward +x }
+check flex_strain(adapter, case: squeeze) <= 0.01

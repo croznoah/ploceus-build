@@ -1,0 +1,49 @@
+design leash_hook "Wall hook for two dog leashes side by side, two screws"
+
+param bay = 26 in 20..32 "Flat width for each leash"
+param rib_h = 8 in 5..10 "Height of the divider between the leashes"
+param rib_top = 3 in 2..5 "Width of the divider at its crest"
+param plate_h = 96 in 94..140
+param plate_t = 7 in 6..10
+param arm_t = 10 in 8..12 "Thickness of the hook arm"
+param reach = 32 in 25..45 "Clear room between plate and tip"
+param arm_z = 34 in 32..38 "Height of the arm's middle"
+param tip_rise = 27 in 22..30 "Tip's middle above the arm's middle"
+param screw_d = 4.5 in 4.2..5.5 "Clearance for a 4 mm wood screw"
+param screw_low = 12 in 10..14 "Below the arm, clear for a screwdriver"
+param screw_high = 83 in 80..86 "Above the tip, clear for a screwdriver"
+
+// the divider has 45 degree flanks, so it prints without support
+let rib_foot = rib_top + 2*rib_h
+let width = 2*bay + rib_foot
+let arm_top = arm_z + arm_t/2
+let tip_y = -(plate_t + reach + arm_t/2)
+
+mounted on wall
+
+// The wall is the plane y = 0; the hook reaches toward -y.
+// One constant profile, printed on its side: the layers run along the hook.
+part hook material PETG print: -x {
+  plate = polygon([0, 0, r: 1], [0, plate_h, r: 1], [-plate_t, plate_h, r: 5], [-plate_t, 0, r: 5], h: width) at {x: -width/2, y: 0, z: 0} along +x
+  arm = add stroke([-arm_t/2 - 0.5, arm_z], [tip_y + 3, arm_z], [tip_y - 3, arm_z + tip_rise], w: arm_t, r: 14, h: width, round: true) at {x: -width/2, y: 0, z: 0} along +x
+  root = fillet edges(plate.side(3), arm.side(+z)), edges(plate.side(3), arm.side(-z)) 6
+  rib = add polygon([-rib_foot/2 - 1, arm_top - 1], [rib_foot/2 + 1, arm_top - 1], [rib_top/2, arm_top + rib_h, r: 1.2], [-rib_top/2, arm_top + rib_h, r: 1.2], h: reach + 5) at {x: 0, y: -plate_t + 1, z: 0} along -y
+  soft = chamfer outside 1.5
+  screws = cut hole(d: screw_d, csk: 9) on plate.side(3) at [{x: 0, z: screw_low}, {x: 0, z: screw_high}] through
+}
+
+hardware 4x40 wood screw x2 at hook.screws "into a stud, or wall plugs"
+
+fixed hook.screws
+rests hook.plate.side(+y)
+// dogs pulling on leashes left on the hook: both at once, or one only
+load 300 N on hook.arm.side(+z)
+loadcase tug { load 200 N on hook.arm.side(2) toward -y }
+loadcase one_down { load 150 N on hook.arm.side(+z) within x (rib_foot/2)..(width/2) }
+loadcase one_tug { load 100 N on hook.arm.side(2) within x (rib_foot/2)..(width/2) toward -y }
+
+check single_solid(hook)
+check min_wall(hook) >= 1.6
+check printable(hook)
+check safety_factor(hook) >= 2
+check deflection(hook) <= 2 mm

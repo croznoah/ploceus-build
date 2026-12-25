@@ -258,7 +258,7 @@ pub(crate) fn spans(b: &Body, o: Vec3, dir: Vec3) -> Vec<(f64, f64)> {
 
 /// Where each screw of a hole feature (or one copy, `holes[2]`) goes in: its entry frame,
 /// the screw running along −z.
-fn target_frames(pm: &crate::PartModel, feat: &str) -> Vec<Frame> {
+pub(crate) fn target_frames(pm: &crate::PartModel, feat: &str) -> Vec<Frame> {
     let (base, copy) = crate::value::split_copy(feat);
     match pm.screws.iter().find(|s| s.0 == base) {
         Some(s) => match copy {
@@ -797,7 +797,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                 ev.diags.push(
                     Diag::warning("W0583", format!("the {whats} are countersunk, but `{path}` is not a countersunk hole: the screw head will sit above the face"), *span)
                         .path(path.clone())
-                        .fix("make the hole countersunk (`cut hole(M3 countersunk) …`), or use a socket-head or pan-head screw"),
+                        .fix("make the hole countersunk (`cut hole(M3 countersunk) …`), or use a socket-head or pan-head screw; where the countersink is in something bought and not modelled (a hinge's leaf), `accept W0583` with that reason"),
                 );
             }
             // Under the head: a counterbore's floor, or the face itself.
@@ -1150,6 +1150,46 @@ fn seats(ev: &mut Ev, it: &Bought, what: &str, places: &[(usize, String, Vec<Fra
         }
     }
     let Some((lo, hi)) = it.holes() else { return String::new() };
+    // A rivet: what it draws together, against what its length takes.
+    if let (Some(d), Some(least), Some(most), Some((pi, feat, frames))) = (it.value("d"), it.value("grip_min"), it.value("grip_max"), places.first())
+        && let Some(fr) = frames.first()
+    {
+        let side = fr.x * (0.5 * hi + 0.6);
+        // From well out on the head's side: the hole may be named in the far sheet.
+        const OUT: f64 = 30.0;
+        let mut all: Vec<(f64, f64, &str)> = ev.parts.iter().filter_map(|q| Some((q, q.body.as_ref()?))).flat_map(|(q, b)| spans(b, fr.origin + fr.z * OUT + side, -fr.z).into_iter().map(|s| (s.0 - OUT, s.1 - OUT, q.name.as_str()))).collect();
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // The sheets lying together at the hole (a little apart, they are drawn together).
+        let (mut from, mut end, mut through): (f64, f64, Vec<&str>) = (f64::INFINITY, f64::NEG_INFINITY, Vec::new());
+        for (a, z, n) in all {
+            if a > end + 0.6 {
+                if end > -0.1 {
+                    break;
+                }
+                (from, through) = (a, Vec::new());
+            }
+            end = end.max(z);
+            if !through.contains(&n) {
+                through.push(n);
+            }
+        }
+        let end = end - from;
+        if !through.is_empty() {
+            let names = through.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(" and ");
+            let grip = trim((end * 100.0).round() / 100.0);
+            let path = format!("{}.{feat}", ev.parts[*pi].name);
+            if end < least - 0.05 || end > most + 0.05 {
+                let right = it.entry.sizes.iter().filter_map(|n| Some((n, catalog::Item::sized(it.entry, n)?))).find(|(_, s)| s.value("d").is_some_and(|x| (x - d).abs() < 1e-6) && s.value("grip_min").is_some_and(|x| x <= end + 0.05) && s.value("grip_max").is_some_and(|x| x >= end - 0.05)).map(|(n, _)| n.clone());
+                ev.diags.push(
+                    Diag::warning("W0588", format!("the {what} at `{path}` goes through {grip} mm ({names}), and one this long holds {} to {} mm", trim(least), trim(most)), span)
+                        .path(path)
+                        .fix(right.map_or("choose a rivet whose grip range takes in what it goes through".to_string(), |r| format!("`{r} blind rivet` holds {grip} mm"))),
+                );
+            } else {
+                return format!(": holds {names} together, {grip} mm (it takes {} to {} mm)", trim(least), trim(most));
+            }
+        }
+    }
     // An insert holds by its knurl, so its hole is the maker's within the printer's error; the
     // rest may have room round them.
     let insert = it.entry.kind == "insert";

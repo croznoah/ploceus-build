@@ -1,0 +1,96 @@
+tape_core_adapter: Adapter: 76 mm tape core on a 25 mm dispenser spindle
+built in 1894 ms, 3 parts, 1 error, 0 warnings; 4 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 adapter.rib.side (each with its fix under `problems` at the end)
+
+part spindle (reference): 25 x 25 x 78 mm (x -12.5..12.5, y -12.5..12.5, z -15..63), 38,288.2 mm³, 3 faces
+  rod  cylinder d25 h78 at …     +38,288.2 mm³  [x -12.5..12.5, y -12.5..12.5, z -15..63]
+
+part core (reference): 84 x 84 x 48 mm (x -42..42, y -42..42, z 3..51), 48,254.9 mm³, 4 faces, 1 hole or loop through
+  ring  tube d84/76 at …     +48,254.9 mm³  [x -42..42, y -42..42, z 3..51]
+
+part adapter (PLA): 86 x 86 x 48 mm (x -43..43, y -43..43, z 0..48), 55,805.6 mm³, 30 faces, 4 holes or loops through
+  flange  cylinder d86 h3                                    +17,426.4 mm³  [x -43..43, y -43..43, z 0..3]
+  drum    cylinder d75.4 h45 on flange.top                    +200,930 mm³  [x -37.7..37.7, y -37.7..37.7, z 3..48]
+  hollow  cylinder d70.6 h50 at …                             −187,905 mm³  [x -35.3..35.3, y -35.3..35.3, z 0..48]
+  hub     cylinder d32 h48 at …                              +38,603.9 mm³  [x -16..16, y -16..16, z 0..48]
+  spoke   box x21.3 y4 z48 at … repeat … x3, turned about z         +11,130 mm³  [x -19.35..35.24, y -31.52..31.52, z 0..48]
+  rib     revolve polygon 5 points 6° at … spin 57 repeat … x3, turned about z           +327.6 mm³  [x -38.4..20.91, y -34.21..34.21, z 3..44.31]
+  bore    cylinder d25.6 h50 at …                            −24,706.5 mm³  [x -12.8..12.8, y -12.8..12.8, z 0..48]
+
+checks
+  pass  single_solid(adapter)  [C0101]
+  pass  min_wall(adapter) >= 1.6  (min_wall(adapter) is 2.4 mm, between `drum.side` and `hollow.side` near (-0.2, 36.5, 46.8))  [C0201]
+  pass  gap(adapter, spindle) >= 0.25  (gap(adapter, spindle) is 0.3 mm at the closest, near (-12.6, 0, 24.5), between `adapter.bore` and `spindle.rod`)  [C0202]
+  pass  safety_factor(adapter) >= 3  (safety_factor(adapter) is 40.9 (against PLA yield 49.5 MPa in the peak's direction; peak 1.21 MPa at (34.5, -2, 0.6), on `spoke.side(-y)[1]`) in case main [FEA: 56,483 quadratic tets, 1850 ms; fine FEA: the quick one could not answer]; assumes solid, as the … [more: --detail all]
+  skip  flex_strain(adapter, case: squeeze) <= 0.01  (nothing loads `adapter`: add what pushes on it, `load 20 N at adapter.<feature>.top toward -z`)  [C0436]
+note[N0303] drops: `spindle`, let go where it is modelled, does not stay: it falls clear of everything near x 0, y 0 (held by something that is not modelled, like a pole or a wall? Write `part spindle reference fixed`)
+note[N0202] bill of materials: make adapter (69.2 g PLA, 55.8 cm³); not made here (reference) spindle, core
+note[N0110] gaps between parts: `spindle` to `adapter` 0.29 mm at the closest, near (-12.6, 0.5, 0.8)
+note[N0604] print: `adapter` lies on its -z side as modelled: 86 x 85.9 x 48 mm, 2413.3 mm² on the bed; needs no support; the load path from `adapter.bore` to `adapter.drum.side` runs along the layers (the strong way)
+note[N0602] material: `adapter` PLA 69.2 g solid, about 69.2 g printed, 23.2 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `adapter` case main, FEA: 56,483 quadratic tets, 1850 ms: deflection 0.0393 mm at (16.4, 31.9, 48) toward (-0.291, -0.957, 0.019); stress 1.21 MPa at (34.5, -2, 0.6); safety factor 40.9 against PLA yield 49.5 MPa in the peak's direction; pulls its layers apart at 0.312 MPa near (16.5, 2, 33.5); note: stopped refining at 56483 tets (the next mesh, ~182654 tets, would pass the run's allowance … [more: --detail N0600]
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `flex_strain(adapter, case: squeeze) <= 0.01`; each says which tier answered it
+note[N0593] `core` is soft and gives way: parts `core` and `adapter` overlap: 183.511 mm³ of both, within x -38.4..20.914, y -34.215..34.215, z 3..42.462
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 40 N toward -y
+    force 40 N over adapter.drum.side (10,170.2 mm², 1 face) toward -y on `adapter`, along the face: it drags on it and does not push into it
+    fixed adapter.bore on `adapter` (3,860.4 mm², 1 face, facing several ways)
+  case squeeze: 0 loads, 1 support
+    fixed adapter.bore on `adapter` (3,860.4 mm², 1 face, facing several ways)
+
+problems
+error[E0641] `adapter.rib.side`: `adapter.rib` has no face `side`
+  --> design.weave:41:40
+   |  loadcase squeeze { load (grip/2) mm on adapter.rib.side toward -x }
+   |                                         ^^^^^^^^^^^^^^^^
+   = fix: its faces are: adapter.rib.end, adapter.rib.side(2), adapter.rib.side(3), adapter.rib.start
+end: 1 error, 0 warnings; 4 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] adapter.rib.side; fix: its faces are: adapter.rib.end, adapter.rib.side(2), adapter.rib.side(3), adapter.rib.start; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 47 ms)
+85:  check flex_strain(clip) <= 0.02              how much the material is stretched (0.02 = 2%)
+86-  check flex(bumper) <= 5 mm                   how far it goes under its loads; gives way = fails
+87-
+88-Parts together (every part it touches or is screwed to, solved at once: faces press, slip with
+89-friction and come apart; screws through one part into another are found and tightened):
+90-  check assembly_safety(arm) >= 2              only one of them needs `fixed`
+91-  check assembly_stress(base) <= 20 MPa
+92-  check joint_gap(lid, box) <= 0.1 mm          how far the joint opens under the loads
+93-  `glued: true` or `glued: [lid, box]` glues them (the answer says how hard the glue is pulled),
+94-  `tight: 300 N` is each screw's tension: say it, as whether a joint holds hangs on it (else a
+95-  careful guess for its size and material, said on the check's line).
+96-
+97:A detail too fine to solve (a groove, a row of teeth): `check flex_strain(clip, ignore: [groove])`
+98-leaves it out. So do all the checks above but the heat ones.
+99-
+100-Welds (one line for each pair that is welded; the build finds the corner between them):
+101-  weld arm to base fillet 5 mm                 a bead all round, its leg 5 mm (about as thick as the
+102-                                               thinner part); `on arm.rib.side(+y)`: that side only
+103-  weld a to b butt                             right through, end to end; `butt checked`: looked
+104-                                               through by X-ray or ultrasound (takes twice as much, over and over)
+105-  check weld_safety(arm) >= 1.5                its worst weld by Eurocode 3 or 9 (their 1.25 is in
+106-                                               it), and aluminium's soft metal beside it
+107-  check weld_fatigue(arm, cycles: 1000000) >= 1    the load comes and goes that often
+108-  Both parts of a material that welds: S235, S355, 1018, 1045, 4140, galvanised; stainless 304, 316,
+109-  430; aluminium 6061, 6082, 6063, 5052, 3003. A fillet wants a leg
+110-  of at least 3 mm (5 from 6 mm thick, 6 from 13) or the thinner part's thickness, and at most 1.2 times that. Welded parts are solved as one piece in
+111-  `assembly_` checks and where they ring or shake (`natural_frequency`, `shake_` …), whichever is held.
+~/Documents/ploceus-agent-tests/rounds/agent-r19/kit/skills/ploceus-assembly/SKILL.md:92:- A ratchet has no line of its own. The pawl rides the wheel in steps: `pawl hinge -y at {x: px, z: pz} follows wheel steps [for k in 0..n - 1, j in 1..4: [(k + [0, 0.3, 0.7, 0.95][j]) * 360 / n, [0, 2, 5, 6][j]]]` (one tooth's lift, from its shape, for each of the `n` teeth), and the build turns both and says where they meet; check the engaged position with `pose`. A detent or pawl arm that ben
+~/Documents/ploceus-agent-tests/rounds/agent-r19/kit/skills/ploceus-edges/SKILL.md:17:soft = fillet outside 2      // last line of the part
+~/Documents/ploceus-agent-tests/rounds/agent-r19/kit/skills/ploceus-edges/SKILL.md:20:`outside` is every sharp convex edge of the part except hole rims. The kernel finds an order that builds (corners before outlines), and where a wall is thinner than two rounds it rounds that outline smaller (the digest says `12 where there is less room at 0.5`). Edges it cannot round at all, or whose round would leave a fin, stay sharp and are listed in W0524 with where and why, longest first (`--d
+~/Documents/ploceus-agent-tests/rounds/agent-r19/kit/skills/ploceus-edges/SKILL.md:85:soft = fillet outside 1                          // then the rest of the part
+~/Documents/ploceus-agent-tests/rounds/agent-r19/kit/skills/ploceus-edges/SKILL.md:100:soft  = fillet body.top.edges 3 continuity: G2   // after `corners`: one smooth loop; on a sharp box: mitred corners
+~/Documents/ploceus-agent-tests/rounds/agent-r19/kit/skills/ploceus-edges/SKILL.md:114:soft = fillet rib.top full                       // half round, radius 2, along the rib
+~/Documents/ploceus-agent-tests/rounds/agent-r19/kit/skills/ploceus-errors/SKILL.md:148:| W0520 | two parts fill the same space (where and how much is given) | parts are placed where they are assembled: move one, add clearance, `spin` a gear half a tooth, give one of two modelled threads `mates: other.thread`, or write the part that is meant to be squeezed as `part tube reference soft {` |
+~/Documents/ploceus-agent-tests/rounds/agent-r19/kit/skills/ploceus-params/SKILL.md:67:- Materials as values: `material(PETG).yield`, `box.material.softening`, or plain `material` (the printer's): `density`, `E`, `yield`, `poisson`, `softening` (heat-deflection temperature), `glass_transition`, `expansion`, `conductivity`, `specific_heat`. Typical datasheet values, along the layers. `check material.softening - 10 K >= 60 degC`.
+~/Documents/ploceus-agent-tests/rounds/agent-r19/kit/skills/ploceus-sims/SKILL.md:39:  check keeps_shape(case, in: car)             softening limit (glass transition / heat
+~/Documents/ploceus-agent-tests/rounds/agent-r19/kit/skills/ploceus-sims/SKILL.md:81:Bending far, and rubber (snap arms, clips, TPU; the shape is followed as it turns, a soft material
+tape_core_adapter: Adapter: 76 mm tape core on a 25 mm dispenser spindle
+built in 39 ms, 3 parts, 1 error, 0 warnings; 4 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0641] `adapter.rib.side`: `adapter.rib` has no face `side`
+  --> design.weave:41:40
+   |  loadcase squeeze { load (grip/2) mm on adapter.rib.side toward -x }
+   |                                         ^^^^^^^^^^^^^^^^
+   = fix: its faces are: adapter.rib.end, adapter.rib.side(2), adapter.rib.side(3), adapter.rib.start
+wrote a.png (2 views, drawn on the CPU in 33 ms)

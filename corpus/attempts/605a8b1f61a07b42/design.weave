@@ -1,0 +1,166 @@
+design parallel_gripper "SG90 parallel gripper, jaws 0 to 40 mm, on a 20x20 extrusion"
+
+// ---- what you may change ----
+param opening = 40 in 20..40             // between the pads, fully open
+param part_mass = 200 g in 20..400       // what it holds
+param mu_pad = 0.5 in 0.2..1             // pad on the part: rubber or TPU on clean, dry plastic or metal
+param mu_slide = 0.2 in 0.05..0.4        // greased rack bar in its channel
+param stall = 176 N*mm in 100..250       // SG90 at 4.8 V: 1.8 kg*cm
+param hold_share = 0.5 in 0.2..1         // share of stall torque the servo can keep up without cooking
+param play = 0.25 in 0.15..0.4           // sliding gap a side
+// SG90 sizes that its maker does not publish: measure yours
+param shaft_off = 5.5 in 5..6.5          // output shaft from the middle of the body
+param ear_holes = 27.8 in 27..28.6       // between the ear holes
+param horn_l = 16 in 12..17              // the two-arm horn, trimmed to this length
+param horn_w = 5.6 in 4..7               // its arm, at the hub
+
+// ---- drive ----
+let teeth = 16
+let rp = teeth / 2                       // module 1: pitch radius 8
+let travel = opening / 2                 // each jaw
+let turn = travel / rp * 180 / 3.14159265   // servo angle, 143 deg
+
+// ---- heights ----
+let floor_t = 4
+let bar_h = 8
+let deck = floor_t + bar_h + 0.3         // underside of the servo plate
+let horn_z = deck + 0.3                  // underside of the pinion's flange
+let boss_z = horn_z + 4.7                // tip of the servo's gear boss
+let seat_z = boss_z + 4.3 + 4.3          // the servo's ears rest here
+let tip_z = -36                          // jaw tip
+let pad_z = -26                          // middle of the pads
+
+// ---- plan ----
+let neck_a = -17                         // rack carriage of the -x jaw, jaws shut
+let bar_b = 31.5
+let hx = -neck_a + travel + 0.3          // half the channel: the open stop
+let bar_y = 22
+let hy = bar_y + play
+let wall = 3
+let back_y = hy + wall                   // front of the mounting plate
+let plate_t = 6
+let bolt_z = [51, 71]
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+// ---- bought ----
+part servo reference weighs 9 g {
+  body  = box(22.7, 12.2, h: 22.7) at {x: shaft_off, y: 0, z: boss_z + 4.3}
+  ears  = add box(32.3, 12.2, h: 2.5) at {x: shaft_off, y: 0, z: seat_z}
+  boss  = add cylinder(d: 11.8, h: 4.3) at {x: 0, y: 0, z: boss_z}
+  spline = add cylinder(d: 4.8, h: 3.3) at {x: 0, y: 0, z: boss_z - 3.3}
+  holes = cut hole(d: 2.2) on ears.top at [{x: shaft_off - ear_holes/2, y: 0}, {x: shaft_off + ear_holes/2, y: 0}] through
+}
+part horn reference {
+  hub = cylinder(d: 6.8, h: 3.8) at {x: 0, y: 0, z: boss_z - 4}
+  arm = add slot(horn_l, horn_w, h: 1.6) at {x: 0, y: 0, z: boss_z - 4}
+  bore = cut cylinder(d: 4.8, h: 2.8) at {x: 0, y: 0, z: boss_z - 3.3}
+  screw = cut cylinder(d: 2.2, h: 5) at {x: 0, y: 0, z: boss_z - 5}
+}
+part extrusion reference {
+  body = std.v_slot("2020", l: 110) at {x: 0, y: back_y + plate_t + 10, z: 5}
+}
+
+// ---- made ----
+part tray material PETG color "#3b4252" {
+  body  = rounded_box(2*hx + 2*wall, 2*hy + 2*wall, h: deck, r: 3)
+  plate = add box(40, plate_t, h: 80) at {x: 0, y: back_y + plate_t/2, z: 0}
+  room  = cut box(2*hx, 2*hy, h: deck) at {x: 0, y: 0, z: floor_t}
+  spine = add box(hx - 11 + 1, 13.4, h: deck - floor_t) at [{x: (hx + 12)/2, y: 0, z: floor_t}, {x: -(hx + 12)/2, y: 0, z: floor_t}]
+  neck_l = cut box(hx - 0.6, 8 + 2*play, h: 10) at {x: -(hx + 0.6)/2, y: 15, z: -1}
+  neck_r = cut box(hx - 0.6, 8 + 2*play, h: 10) at {x: (hx + 0.6)/2, y: -15, z: -1}
+  horn_screw = cut hole(d: 7) at {x: 0, y: 0, z: -1} along +z through
+  lid_taps = cut hole(M3 tap, depth: 10) on spine.top at [{x: 30, y: 0}, {x: -30, y: 0}]
+  mounts = cut hole(M4 clearance) on plate.side(-y) at [{x: 0, z: bolt_z[1]}, {x: 0, z: bolt_z[2]}] through
+  soft  = fillet plate.facing(+z).edges 1
+}
+
+part servo_plate material PETG color "#5e81ac" {
+  plate = box(2*hx + 2*wall, back_y - 0.3 + hy + wall, h: 5) at {x: 0, y: -0.15, z: deck}
+  tower = add rounded_box(36, 26, h: seat_z - deck, r: 3) at {x: shaft_off, y: 0, z: deck}
+  nest  = cut box(23.2, 12.7, h: 30) at {x: shaft_off, y: 0, z: boss_z - 0.5}
+  flange_room = cut cylinder(d: 21, h: boss_z - deck) at {x: 0, y: 0, z: deck}
+  ear_pilots = cut hole(d: 1.7, depth: 7) on tower.top at [{x: shaft_off - ear_holes/2, y: 0}, {x: shaft_off + ear_holes/2, y: 0}]
+  screws = cut hole(M3 clearance) on plate.top at [{x: 30, y: 0}, {x: -30, y: 0}] through
+}
+
+part pinion material PETG print: flipped color "#d08770" {
+  teeth_ = gear(teeth: teeth, module: 1, h: horn_z - floor_t - 0.3, backlash: 0.15) at {x: 0, y: 0, z: floor_t + 0.3}
+  flange = add cylinder(d: 20, h: boss_z - 0.3 - horn_z) at {x: 0, y: 0, z: horn_z}
+  hub_in = cut hole(d: 7.2, depth: 3.7) on flange.top
+  arm_in = cut slot(horn_l + 0.4, horn_w + 0.3, h: 3.7) on flange.top
+  screw_way = cut hole(d: 5) on flange.top through
+}
+
+// Jaw 1 stands on the -x side with its rack at +y; jaw 2 is the same part turned half round.
+for i, s in [1, -1] {
+  part carriage[i] material PETG print: flipped color "#a3be8c" {
+    bar   = box(bar_b - neck_a, bar_y - 9.5, h: bar_h) at {x: s*(bar_b + neck_a)/2, y: s*(bar_y + 9.5)/2, z: floor_t}
+    teeth_ = add rack(teeth: 14, module: 1, h: bar_h) at {x: s*3*3.14159265, y: s*rp, z: floor_t} spin (if s > 0 then 180 else 0)
+    neck  = add box(16, 8, h: floor_t + 0.5) at {x: -s*9, y: s*15, z: -0.5}
+    taps  = cut hole(M3 tap, depth: 10.5) on neck.bottom at [{x: -s*5, y: s*15}, {x: -s*13, y: s*15}]
+  }
+  part finger[i] material PETG print: (if s > 0 then -y else +y) color "#ebcb8b" {
+    arm   = box(16, 29, h: 6) at {x: -s*9, y: s*5.5, z: -6.5}
+    blade = add box(8, 18, h: -tip_z - 6) at {x: -s*5, y: 0, z: tip_z}
+    seat  = cut box(1, 16.4, h: 18.4) at {x: -s*1.5, y: 0, z: pad_z - 9.2}
+    screws = cut hole(M3 clearance) on arm.bottom at [{x: -s*5, y: s*15}, {x: -s*13, y: s*15}] through
+  }
+  part pad[i] soft material TPU color "#bf616a" {
+    face = box(2, 16, h: 18) at {x: -s*1, y: 0, z: pad_z - 9}
+  }
+}
+
+assembly {
+  pinion hinge +z at {x: 0, y: 0} range [0, turn] "servo opens the jaws"
+  horn with pinion
+  for i in 1..2 {
+    carriage[i] gear pinion
+    finger[i] with carriage[i]
+    pad[i] with carriage[i]
+  }
+}
+
+hardware M3x12 socket x2 at servo_plate.screws "servo plate to tray"
+hardware M3x12 socket x2 at finger[1].screws "jaw to rack"
+hardware M3x12 socket x2 at finger[2].screws "jaw to rack"
+hardware 2.2x6.5 tapping screw x2 at servo.holes "come with the servo"
+hardware M4x12 socket x2 at tray.mounts "to the extrusion"
+hardware "M4 T-nut for 2020 profile, 6 mm slot" x2
+
+// ---- grip: servo torque, less the rub of the racks ----
+let lever = (floor_t + bar_h/2 - pad_z) + rp      // pad below the bar, and pinion beside the jaw: both cock the bar
+let hold_on = (bar_b - neck_a) * 2/3              // between the bar's two pressure points
+let eff = (0.92 - mu_slide * tan(20)) / (1 + 2 * mu_slide * lever / hold_on)
+let gear_force = stall / (2 * rp * 1 mm)          // one torque shared by two racks
+let grip_stall = gear_force * eff
+let grip_hold = grip_stall * hold_share
+let weight = part_mass * 9.81 m/s2
+check grip_stall >= 5 N
+check grip_hold >= 3 N
+check 2 * mu_pad * grip_hold / weight >= 1.5      // held still, at the torque it can keep up
+check 2 * mu_pad * grip_stall / weight >= 2.5     // for the moment of the pick
+
+// ---- travel ----
+check gap(pad[1].face.side(+x), pad[2].face.side(-x), pose: "pinion=max") >= opening - 0.05
+check cycle(pinion)
+check meshes(pinion.teeth_, carriage[1].teeth_)
+check meshes(pinion.teeth_, carriage[2].teeth_)
+
+// ---- strength: 11 N is the whole stall force with no rub at all; 30 N is a bump ----
+fixed finger[1].screws
+fixed tray.mounts
+rests tray.plate.side(+y)
+loadcase grip { load 11 N on finger[1].seat.side(-x) toward -x }
+loadcase crash_up { load 30 N on tray.body.bottom toward +z }
+loadcase crash_side { load 30 N on tray.body.side(-x) toward +x }
+check safety_factor(finger[1]) >= 3
+check deflection(finger[1]) <= 0.3 mm
+check safety_factor(tray) >= 2
+check deflection(tray) <= 1 mm
+
+check assembly_order()
+check single_solid(tray)
+check single_solid(carriage[1])
+check min_wall(servo_plate) >= 1.2
+check min_wall(tray) >= 1.6

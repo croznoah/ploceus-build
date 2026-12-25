@@ -1,0 +1,65 @@
+ploceus: fine FEA of `hook` in case main took 3.7 s (56,197 tetrahedra)
+leash_hook: Wall hook for a dog leash, two screws
+built in 3818 ms, 1 part, 1 error, 2 warnings; 1 of 5 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 hook.arm.side(+y), W0751 hook, W0524 hook.soft (each with its fix under `problems` at the end)
+
+part hook (PETG, printed): 24 x 52 x 96 mm (x -12..12, y -52..0, z 0..96), 29,361.5 mm³, 59 faces, 2 holes or loops through
+  plate   polygon 4 points h24 at … along +x                 +15,860.2 mm³  [x -12..12, y -7..0, z 0..96]
+  arm     stroke 3 points w10 h24 at … along +x              +14,893.1 mm³  [x -12..12, y -52..-7, z 29..66]
+  root    fillet 6 on 6 edges (4 along `plate`, 2 along `arm`; 4 of them: 52, 52, 24, 24 mm, part of the `plate.bottom` and `plate.top` outlines: 191 mm long each)      −988.9 mm³
+  soft    chamfer 1.5 on outside: 42 edges, 10 where there is less room at 0.75, 4 left sharp       −84.8 mm³
+  screws  hole d4.5 csk d9 on plate.side(3) (facing -y) through x2, screw heads on the -y side, screws pointing +y      −318.1 mm³  [x -4.5..4.5, y -7..0, z 7.5..87.5]
+
+checks
+  pass  single_solid(hook)  [C0101]
+  pass  min_wall(hook) >= 1.6  (min_wall(hook) is 4.527 mm, between `plate.round(4)` and `root.end` near (-11.8, -4.1, 2.7))  [C0201]
+  FAIL  printable(hook)  (`hook` on its -x side needs 373.5 mm² of support: `root.face` overhangs at 86 deg from upright (50 prints), 357.7 mm² at [x -12..-9.7, y -5.7..-1, z 5..91]; `root.start` a flat underside sticking out 1.8 mm over nothing (held at one end only, so it is no bridge), 7.9 mm² at [x -6, y -13..-7, z 23..29])  [C0108]
+  pass  safety_factor(hook) >= 2  (safety_factor(hook) is 4.57 (against PETG yield 42.1 MPa in the peak's direction; peak 9.21 MPa at (6, -7, 43.2), where `root.start` meets `root.face`) in case main [FEA: 56,197 quadratic tets, 3633 ms; fine FEA: the quick one could not answer]; assumes solid, as … [more: --detail all]
+  pass  deflection(hook) <= 2 mm  (deflection(hook) is 0.589 mm at (12, -51.2, 63.7) in case main [FEA: 56,197 quadratic tets, 3633 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0301]
+note[N0201] hardware: 2x 4x40 wood screw at `hook.screws`
+note[N0202] bill of materials: make hook (37.3 g PETG, 29.4 cm³); buy 2x 4x40 wood screw (into a stud, or wall plugs)
+note[N0111] sharp outside edges running into the rounds on `hook`: 12 (4 along y [x -12, y -2..-1, z 96] [x 12, y -2..-1, z 96] [x -12, y -2..-1, z 0] [x 12, y -2..-1, z 0]; 8 curved within [x -12..12, y -48.3..-2, z 0..96])
+note[N0604] print: `hook` lies on its -x side (`print: -x`): 52 x 96 x 24 mm, 709 mm² on the bed; needs support under 3 faces (373.5 mm²): `root.face` overhangs at 86 deg from upright (50 prints), 357.7 mm² at [x -12..-9.7, y -5.7..-1, z 5..91]; `root.start` a flat underside sticking out 1.8 mm over nothing (held at one end only, so it is no bridge), 7.9 mm² at [x -6, y -13..-7, z 23..29]; `root.end` a flat … [more: --detail N0604]
+note[N0602] material: `hook` PETG 37.3 g solid, about 37.3 g printed, 12.21 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `hook` case main, FEA: 56,197 quadratic tets, 3633 ms: deflection 0.589 mm at (12, -51.2, 63.7); stress 9.21 MPa at (6, -7, 43.2); safety factor 4.57 against PETG yield 42.1 MPa in the peak's direction; pulls its layers apart at 3.85 MPa near (6, -7, 41.6); note: stopped refining at 56197 tets (the next mesh, ~792406 tets, would pass the run's allowance of 40000 tets over all its meshes); … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 2 supports; the loads add up to 150 N toward -z
+    force 150 N over hook.arm.side(+z) (449.7 mm², 1 face) toward -z on `hook`
+    fixed hook.screws on `hook` (269.3 mm², 4 faces, facing -y)
+    rests on hook.plate.side(+y) on `hook` (2,083.2 mm², 1 face, facing +y)
+  case tug: 0 loads, 2 supports
+    fixed hook.screws on `hook` (269.3 mm², 4 faces, facing -y)
+    rests on hook.plate.side(+y) on `hook` (2,083.2 mm², 1 face, facing +y)
+
+problems
+error[E0641] `hook.arm.side(+y)`: `hook.arm` has no face `side(+y)`
+  --> design.weave:34:30
+   |  loadcase tug { load 100 N on hook.arm.side(+y) toward -y }
+   |                               ^^^^^^^^^^^^^^^^^
+   = fix: did you mean `hook.arm.side(2)` (not tried in time, so build it to check)? It is the one nearest to facing that way (`hook.arm.side(2)` faces +y tilted 12.5° toward +z)
+warning[W0751] hook: `hook` lying on its -x side needs support under 373.5 mm²: `root.face` overhangs at 86 deg from upright (50 prints), 357.7 mm² at [x -12..-9.7, y -5.7..-1, z 5..91]; `root.start` a flat underside sticking out 1.8 mm over nothing (held at one end only, so it is no bridge), 7.9 mm² at [x -6, y -13..-7, z 23..29]; `root.end` a flat underside sticking out 1.8 mm over nothing (held at one end only, so it is no bridge), 7.9 mm² at [x -6, y -13..-7, z 39..45] (`root.start` faces -z, `root.end` faces +z)
+  --> design.weave:20:6
+   |  part hook material PETG print: -x {
+   |       ^^^^
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0524] hook.soft: 4 outside edges left sharp (the longest 6 mm): 1 between plate.top and root.start (no room: root.start is only 0.05 mm wide), 6 mm long, near (12, -4, 91); 1 between plate.top and root.end (no room: root.end is only 0.05 mm wide), 6 mm long, near (12, -4, 5); 1 between plate.bottom and root.end (no room: root.end is only 0.05 mm wide), 6 mm long, near (-12, -4, 5); 1 between plate.bottom and root.start (no room: root.start is only 0.05 mm wide), 6 mm long, near (-12, -4, 91)
+  --> design.weave:24:3
+   |  soft = chamfer outside 1.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a face under 0.5 mm wide is a sliver, left where a feature overhangs or almost lines up with another face (it sticks past a rounded corner, or sits a hair off flush): move that feature to line up exactly or to sit well inside, and the round fits; where there is no room the part is thinner than two chamfers: leave them sharp, use a smaller chamfer for the whole part, or make the wall thicker
+end: 1 error, 2 warnings; 1 of 5 checks FAILED; first error[E0641] hook.arm.side(+y); fix: did you mean `hook.arm.side(2)` (not tried in time, so build it to check)? It is the one nearest to facing that way (`hook.arm.side(2)` faces +y tilted 12.5° to…; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 23 ms)
+leash_hook: Wall hook for a dog leash, two screws
+built in 493 ms, 1 part, 1 error, 2 warnings; 1 of 5 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  printable(hook)  (`hook` on its -x side needs 373.5 mm² of support: `root.face` overhangs at 86 deg from upright (50 prints), 357.7 mm² at [x -12..-9.7, y -5.7..-1, z 5..91]; `root.start` a flat underside sticking out 1.8 mm over nothing (held at one end only, so it is no bridge), 7.9 mm² at [x -6, y -13..-7, z 23..29])  [C0108]
+error[E0641] `hook.arm.side(+y)`: `hook.arm` has no face `side(+y)`
+  --> design.weave:34:30
+   |  loadcase tug { load 100 N on hook.arm.side(+y) toward -y }
+   |                               ^^^^^^^^^^^^^^^^^
+   = fix: did you mean `hook.arm.side(2)` (not tried in time, so build it to check)? It is the one nearest to facing that way (`hook.arm.side(2)` faces +y tilted 12.5° toward +z)
+warning[W0751] hook: `hook` lying on its -x side needs support under 373.5 mm²: `root.face` overhangs at 86 deg from upright (50 prints), 357.7 mm² at [x -12..-9.7, y -5.7..-1, z 5..91]; `root.start` a flat underside sticking out 1.8 mm over nothing (held at one end only, so it is no bridge), 7.9 mm² at [x -6, y -13..-7, z 23..29]; `root.end` a flat underside sticking out 1.8 mm over nothing (held at one end only, so it is no bridge), 7.9 mm² at [x -6, y -13..-7, z 39..45] (`root.start` faces -z, `root.end` faces +z)
+warning[W0524] hook.soft: 4 outside edges left sharp (the longest 6 mm): 1 between plate.top and root.start (no room: root.start is only 0.05 mm wide), 6 mm long, near (12, -4, 91); 1 between plate.top and root.end (no room: root.end is only 0.05 mm wide), 6 mm long, near (12, -4, 5); 1 between plate.bottom and root.end (no room: root.end is only 0.05 mm wide), 6 mm long, near (-12, -4, 5); 1 between plate.bottom and root.start (no room: root.start is only 0.05 mm wide), 6 mm long, near (-12, -4, 91)
+wrote sec.png (1 view, drawn on the CPU in 102 ms)

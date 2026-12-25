@@ -1,0 +1,59 @@
+design manifold "Water manifold, G1/4 in, four G1/8 out, 10 bar, CNC milled 6082-T6"
+
+param water = 1 MPa in 0.1..1.6    // 1 MPa = 10 bar working pressure
+param pitch = 24 in 23..40         // outlet spacing: room for a 14 mm spanner
+param rail_w = 16 in 15.9..20      // G1/8 sealing washer is 15.9 across
+param top_z = 24 in 23.5..32       // 8.5 mm of G1/8 thread above the gallery
+param gallery_d = 9 in 8.9..10     // just over the 8.8 tap drill, so outlets break in cleanly
+param floor_t = 3 in 2.5..5        // least metal under and over the gallery
+param in_w = 22 in 21..28          // G1/4 sealing washer is 20.6 across
+param in_l = 14 in 14..16          // full-width length of the inlet end
+param ear_t = 8 in 6..12
+param ear_w = 14 in 13..18
+param ear_y = 15.5 in 15..22       // M6 screws off the centre line, clear of heads and spanners
+
+let axis_z = in_w / 2
+let first_x = 24
+let last_x = first_x + 3*pitch
+let len = last_x + rail_w/2
+let relief = axis_z - gallery_d/2 - floor_t
+let web_z = axis_z + gallery_d/2 + floor_t
+let ear_a = first_x + pitch/2
+let ear_b = first_x + 2.5*pitch
+let taper = (in_w - rail_w)/2
+let foot(s) = polygon([-ear_w/2, -s*rail_w/2], [ear_w/2, -s*rail_w/2], [ear_w/2, s*(ear_y + ear_w/2), r: ear_w/2 - 0.1], [-ear_w/2, s*(ear_y + ear_w/2), r: ear_w/2 - 0.1])
+
+part block material al6082 made: machined {
+  rail    = polygon([0, -in_w/2], [in_l, -in_w/2], [in_l + taper, -rail_w/2], [len, -rail_w/2], [len, rail_w/2], [in_l + taper, rail_w/2], [in_l, in_w/2], [0, in_w/2], h: top_z) at {x: 0, y: 0, z: 0}
+  under   = cut box(x: len, y: 60, z: relief) at {x: in_l + taper + len/2, y: 0, z: 0}
+  gaps    = cut box(x: pitch - rail_w, y: 60, z: 30) at [for i in 0..2: {x: first_x + (i + 0.5)*pitch, y: 0, z: web_z}]
+  ear_1   = add foot(1, h: ear_t) at {x: ear_a, y: 0, z: 0}
+  ear_2   = add foot(-1, h: ear_t) at {x: ear_b, y: 0, z: 0}
+  soft    = fillet edges([ear_1.side(2), ear_1.side(4)], rail.side(5)), edges([ear_2.side(2), ear_2.side(4)], rail.side(3)) 3
+  gallery = cut hole(d: gallery_d, depth: last_x + 1) on rail.side(-x) at {y: 0, z: axis_z}
+  inlet   = cut hole(G1/4x12 bsp thread, depth: 15, csk: 13.6) on rail.side(-x) at {y: 0, z: axis_z}
+  outlets = cut hole(G1/8x12 bsp thread, depth: top_z - axis_z, csk: 10.1) on rail.top at [for i in 0..3: {x: first_x + i*pitch, y: 0}]
+  mounts  = cut hole(M6 clearance) on ear_1.top at [{x: ear_a, y: ear_y}, {x: ear_b, y: -ear_y}] through
+}
+
+part plate reference {               // what it is bolted to
+  sheet_ = box(150, 70, h: 8) at {x: len/2, y: 0, z: -8}
+  taps   = cut hole(M6 tap) at [{x: ear_a, y: ear_y, z: 0}, {x: ear_b, y: -ear_y, z: 0}] along -z through
+}
+hardware M6x14 socket x2 at block.mounts "mounting screws"
+
+fixed block.mounts
+rests block.rail.bottom, block.ear_1.bottom, block.ear_2.bottom
+pressure water on block.gallery, block.inlet, block.outlets
+loadcase proof { pressure (water * 1.5) on block.gallery, block.inlet, block.outlets }
+loadcase tighten_inlet { torque 25 N*m on block.rail.side(-x) around -x }
+loadcase tighten_outlet { torque 12 N*m on block.outlets around -z }
+loadcase pipe_knocked { load 200 N on block.outlets toward +y }
+
+check single_solid(block)
+accept W0762 block "the gallery is one straight 9 mm hole drilled from the inlet end; the outlets crossing it hide that from the check"
+check setups(block) <= 3
+check min_wall(block) >= 2.5
+check safety_factor(block, case: main) >= 4
+check safety_factor(block) >= 2
+check mass(block) <= 90 g

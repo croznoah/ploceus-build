@@ -1,0 +1,76 @@
+checks
+  pass  safety_factor(axle1, case: bumps) >= 2  (safety_factor(axle1, case: bumps) is 2.01 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 124 MPa at (190.4, -11.7, 134.5), where `body.outside` meets `pins.side[2]`, at a face that is held) in case bumps [FEA: 64,550 quadratic … [more: --detail all]
+  pass  safety_factor(axle1, case: one_wheel) >= 1.5  (safety_factor(axle1, case: one_wheel) is 1.51 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 166 MPa at (190.4, -11.7, 134.5), where `body.outside` meets `pins.side[2]`, at a face that is held) in case one_wheel [FEA: … [more: --detail all]
+  pass  safety_factor(sleeve, case: bumps) >= 2  (safety_factor(sleeve, case: bumps) is 2.21 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 113 MPa at (-8.3, -4.4, 144.4), on `body.outside`, at a face that is held) in case bumps [FEA: 19,772 quadratic tets, from the cache; … [more: --detail all]
+  pass  safety_factor(bunk1, case: bumps) >= 2  (safety_factor(bunk1, case: bumps) is 5.4 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 46.3 MPa at (194.8, 31.5, 199.3), on `body.outside`, at a face that is held) in case bumps [FEA: 30,504 quadratic tets, from the cache; … [more: --detail all]
+  pass  safety_factor(node1, case: bumps) >= 3  (safety_factor(node1, case: bumps) is 11.1 (against ASA yield 26.4 MPa in the peak's direction; peak 2.38 MPa at (202.7, -26, 210.9), on `cross.side`) in case bumps [FEA: 26,846 quadratic tets, 1626 ms; fine FEA: the quick one could not answer]; … [more: --detail all]
+  pass  safety_factor(pad1, case: bumps) >= 3  (safety_factor(pad1, case: bumps) is 74.9 (against ASA yield 40 MPa in the peak's direction; peak 0.534 MPa at (163.8, 161, 217), on `body.round(7)`) in case bumps [FEA: 17,707 quadratic tets, from the cache; it is not a clean beam, plate or pressure … [more: --detail all]
+  pass  gap(kayak, wheel1) >= 8  (gap(kayak, wheel1) is 38.365 mm at the closest, near (301, 0, 269.8), between `kayak.hull` and `wheel1.round`)  [C0202]
+  pass  gap(kayak, node1) >= 5  (gap(kayak, node1) is 11.734 mm at the closest, near (172, -9.3, 236.4), between `kayak.hull` and `node1.body`)  [C0202]
+  pass  gap(kayak, sleeve) >= 30  (gap(kayak, sleeve) is 35.005 mm at the closest, near (0, 0.4, 162.5), between `kayak.hull` and `sleeve.body`)  [C0202]
+  pass  gap(wheel1, pad1) >= 10  (gap(wheel1, pad1) is 82.561 mm at the closest, near (264.3, 80.1, 229.5), between `wheel1.round` and `pad1.body`)  [C0202]
+  pass  bunk_across <= hatch - 20  (bunk_across is 179.6)  [C0001]
+  pass  single_solid(sleeve, axle1, node1, pad1, collar1, bunk1)  [C0101]
+  pass  min_wall(node1, pad1, collar1) >= 4  (min_wall(node1, pad1, collar1) is 6.3 mm in `collar1` (thinnest of 3 parts; `node1` 6.78 mm, `pad1` 6.31 mm), between `body.side(+y)` and `seat.side` near (302.1, 15.9, 130))  [C0201]
+  pass  fits_bed(node1, pad1, collar1, hub_cap1, bed: size(220, 220, 250))  [C0102]
+note[N0306] wheels: `wheel1`, `wheel2` turn on level axes and carry it on the floor (z = 0); nothing else reaches it
+note[N0300] motion: `wheel1` hinge about +x through (0, 0, 130), 0..360°: moves freely, hits nothing (the same for `wheel2`)
+note[N0200] screws: M5 through `node1.screw`: `wheel1` sits over 1 of 1 (84.95 mm out), so drive them before it goes on
+note[N0200] screws: M5 through `node2.screw`: `kayak` sits over 1 of 1 (68.53 mm out), so drive them before it goes on
+note[N0102] stands on the table (z 0) on: `wheel1.tyre` within x 329.8..355.3, y -3.6..3.6; `wheel2.tyre` within x -355.3..-329.8, y -3.6..3.6
+note[N0640] let go: only the first 4 parts held up by others are let go each build; not checked whether `foam_pad1`, `foam_pad2`, `foam_pad3`, `foam_pad4` stay on (check one with `check moves(part, load: …)`)
+note[N0201] hardware: 1x M5x50 hex bolt at `collar1.screw`: 50 mm long from under the head; held by a lock nut and washer against `collar1`, 38 mm from the … [more: --detail N0201]
+note[N0201] hardware: 1x M5x65 hex bolt at `node1.screw`: 65 mm long from under the head; held by a lock nut and washer against `node1`, 50 mm from the face it goes in at, 8 mm of the bolt past it (the same for `node2`)
+note[N0201] hardware: 1x M5x55 hex bolt at `pad1.screw`: 55 mm long from under the head; held by a lock nut and washer against `pad1`, 40.2 mm from the face it … [more: --detail N0201]
+note[N0201] hardware: 4x ball-lock pin 8 mm, 50 mm grip, stainless, with lanyard (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 2x ball-lock pin 8 mm, 30 mm grip, stainless, with lanyard (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 2x 25 mm cam-buckle strap, 2.5 m (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make sleeve (94.2 g Aluminium 6082-T6, 34.7 cm³), axle1 (154.5 g Aluminium 6082-T6, 57 cm³), collar1 (19.1 g ASA, 17.8 cm³), … [more: --detail N0202]
+note[N0110] gaps between parts: `kayak` to `bunk1` 23.5 mm at the closest, near (181.8, 136.6, 233.7); `kayak` to `bunk2` 23.51 mm at the closest, near … [more: --detail N0110]
+note[N0703] balance: `wheel1` (1.8 kg) runs true: its centre of mass is on its axis, inertia 15679970 g·mm² about it (the same for `wheel2`)
+note[N0590] accepted W0763 `axle1` ("bought tube, only cut to length and cross-drilled"): `axle1` (Aluminium 6082-T6, machined): 1 hole deeper than 10 times its width: `body.bore` is 21 mm wide and 399.8 mm deep
+note[N0590] accepted W0763 `bunk1` ("bought tube, only cut to length and cross-drilled"): `bunk1` (Aluminium 6082-T6, machined): 1 hole deeper than 10 times its width: `body.bore` is 21 mm wide and 360 mm deep
+note[N0590] accepted W0755 ("slicer compensates the first layer by 0.2 mm"): 10 parts have a sharp bottom edge in a close fit, where the first layer flares out … [more: --detail N0590]
+note[N0590] accepted W0731 `hub_cap1.pin` ("the pin is meant to cross the axle seat: it only stops lift and turning, the axle carries the weight on the seat"): … [more: --detail N0590]
+note[N0590] accepted W0731 `node1.pin` ("the pin is meant to cross the axle seat: it only stops lift and turning, the axle carries the weight on the seat"): … [more: --detail N0590]
+note[N0590] accepted W0529 `node1.screw` ("the bolt crosses the bunk tube in its bore; head and nut sit on the flat outer sides"): the M5 screw holes … [more: --detail N0590]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case bumps: 5 loads, 5 supports; the loads add up to 216.311 N toward +z
+  case one_wheel: 1 load, 5 supports; the loads add up to 549.36 N toward +z
+
+variants (1 built and checked with the design)
+  hatch_wheels (line 192: wheel_d 220): kayak 580 x 700 x 233.4 mm, sleeve 200 x 30 x 30 mm, axle1 399.8 x 25 x 25 mm, collar1 20 x 38 x 38 mm, wheel1 85 x 220 x 220 mm, hub_cap1 16 x 44 x 44 mm, node1 50 x 60 x 120.8 mm, bunk1 25 x 360 x 25 mm, bunk_pin1 16 x 70 x 16 mm, sleeve_pin_1 16 x 48 x 16 mm, wheel_pin1 16 x 70 x 16 mm,
+    warning[W0670] line 82: `wheel1` is 1.8 kg of solid weight as given as modelled, and 73% of it is more than 5 mm from any surface: weight no wall needs. With 3 mm walls it would be about 286.859 g; printed solid it takes that much filament and time (with 15% infill, about 367.532 g); fix: hollow it: add `void = shell 3` as t
+    warning[W0753] line 97: `node1` lying on its +x side has round holes lying level that are too big to bridge: `cross.side` a d25.4 hole lying level: its top arc sags past 10 mm, 130.8 mm² at [x 180.4..181.9, y -30..30, z 181..200.6]; fix: turn the part so the hole stands upright, or make it 10 mm or less
+
+problems
+error[E0622] `wheel1` and `wheel2` have no material
+  --> design.weave:82:8
+   |  part wheel[i] weighs 1.8 kg made: moulded color "#3a3d42" {   // bought: 260x85, roller bearings for a 25 mm axle
+   |       ^^^^^^^^
+   = fix: say what each is made of, `part wheel1 material al6061` (or steel, abs, oak, …: `ploceus docs materials`); for a design that is all printed, `printer { material: PETG }` (not tried in time, so build it to check) does for every part
+warning[W0670] wheel1: `wheel1` is 1.8 kg of solid weight as given as modelled, and 75% of it is more than 5 mm from any surface: weight no wall needs. With 3 mm walls it would be about 261.089 g; printed solid it takes that much filament and time (with 15% infill, about 358.77 g)
+  --> design.weave:82:8
+   = fix: hollow it: add `void = shell 3` (not tried in time, so build it to check) as the last line of `wheel1` (a sealed hollow; `shell <face> 3` leaves it open there), or if the weight is wanted (a base that must not tip), say so with `check mass(wheel1) >= 1.62 kg` (not tried in time, so build it to check)
+warning[W0753] node1: `node1` lying on its +x side has round holes lying level that are too big to bridge: `cross.side` a d25.4 hole lying level: its top arc sags past 10 mm, 130.8 mm² at [x 180.4..181.9, y -30..30, z 201..220.6]
+  --> design.weave:97:8
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+summarised: the full digest is 27208 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 14 checks pass; first error[E0622] wheel1; fix: say what each is made of, `part wheel1 material al6061` (or steel, abs, oak, …: `ploceus docs materials`); for a design that is all printed, `printer { material…; all of them, with fixes, under `problems` above
+kayak_cart: Take-apart kayak cart: aluminium tubes, printed joints, two 260 mm wheels, pull pins only
+built in 1853 ms, 28 parts, 1 error, 2 warnings (6 accepted); 14 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0622] `wheel1` and `wheel2` have no material
+  --> design.weave:82:8
+   |  part wheel[i] weighs 1.8 kg made: moulded color "#3a3d42" {   // bought: 260x85, roller bearings for a 25 mm axle
+   |       ^^^^^^^^
+   = fix: say what each is made of, `part wheel1 material al6061` (or steel, abs, oak, …: `ploceus docs materials`); for a design that is all printed, `printer { material: PETG }` (not tried in time, so build it to check) does for every part
+warning[W0670] wheel1: `wheel1` is 1.8 kg of solid weight as given as modelled, and 75% of it is more than 5 mm from any surface: weight no wall needs. With 3 mm walls it would be about 261.089 g; printed solid it takes that much filament and time (with 15% infill, about 358.77 g)
+warning[W0753] node1: `node1` lying on its +x side has round holes lying level that are too big to bridge: `cross.side` a d25.4 hole lying level: its top arc sags past 10 mm, 130.8 mm² at [x 180.4..181.9, y -30..30, z 201..220.6]
+wrote a.png (2 views, drawn on the CPU in 23 ms)
+Form (advisory) axle1: 57.0 cm³ solid, 22.8% of axis-aligned box, volume centroid 50% up, largest planar face 145 mm². Approx. silhouette fill front/right/top 98/23/100%. Outline (the silhouette's shape): front fills 98% of its hull, 15.60 wide per tall, no notches, 4 holes; right fills 29% of its hull, 1.00 wide per tall, no notches, 1 hole; top fills 100% of its hull, 15.60 wide per tall, no notches, 0 holes.
+Form (advisory) axle2: 57.0 cm³ solid, 22.8% of axis-aligned box, volume centroid 50% up, largest planar face 145 mm². Approx. silhouette fill front/right/top 98/23/100%. Outline (the silhouette's shape): front fills 98% of its hull, 15.60 wide per tall, no notches, 4 holes; right fills 29% of its hull, 1.00 wide per tall, no notches, 1 hole; top fills 100% of its hull, 15.60 wide per tall, no notches, 0 holes.
+Form (advisory) wheel1: 3777.0 cm³ solid, 65.7% of axis-aligned box, volume centroid 50% up, largest planar face 22208 mm². Approx. silhouette fill front/right/top 97/78/97%. Outline (the silhouette's shape): front fills 100% of its hull, 0.33 wide per tall, no notches, 0 holes; right fills 98% of its hull, 1.00 wide per tall, no notches, 1 hole; top fills 100% of its hull, 0.33 wide per tall, no notches, 0 holes.
+wrote b.png (2 views, drawn on the CPU in 76 ms)
+wrote c.png (4 views, drawn on the CPU in 69 ms)

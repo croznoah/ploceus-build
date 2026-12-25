@@ -1,0 +1,84 @@
+design frog_card_holder "Sitting tree frog that holds a stack of business cards in its open mouth"
+// Front of the frog is -y. All sizes in mm.
+
+param card_l = 89 in 80..90        // long edge of the card (US 89, EU 85)
+param card_w = 51 in 48..56        // short edge (US 51, EU 55)
+param stack  = 10 in 3..11         // stack thickness, about 28 cards
+param card_gap = 1.5 in 1..2       // room each side of the cards
+param lean   = 6 in 4..12          // cards rise towards the front so they stay in
+param eye_d  = 28 in 24..30
+param fit    = 0.2 in 0.1..0.3     // glue gap round eyes and pupils
+
+// head ellipsoid
+let hw = 118
+let hd = 86
+let hh = 64
+let hz = 74
+let face_y(x, z) = -hd/2 * sqrt(1 - pow(x/(hw/2), 2) - pow((z - hz)/(hh/2), 2))
+
+// card slot: starts at the back wall, runs forward and up
+let slot_w = card_l + 2*card_gap
+let by = -5
+let bz = 65
+
+// eyes look forward, out and a little up (unit vector)
+let ax = 0.42
+let ay = -0.87
+let az = 0.26
+let ex = 33
+let ey = -10
+let ez = 98
+
+printer { infill: 15, walls: 3 }
+
+part frog material PLA color "#5fb53a" {
+  torso = ellipsoid(86, 82, h: 88) at {x: 0, y: 14, z: 36}
+  head  = add ellipsoid(hw, hd, h: hh) at {x: 0, y: 0, z: hz}
+  neck  = fillet edges(torso, head) 5
+  brows = add sphere(d: 41) at {x: -ex, y: ey, z: ez}, {x: ex, y: ey, z: ez}
+  thighs = add ellipsoid(36, 64, h: 50) at {x: -45, y: 20, z: 22}, {x: 45, y: 20, z: 22}
+  for i, s in [-1, 1] {
+    arm[i] = add loft(circle(d: 20), circle(d: 15), circle(d: 11), circle(d: 11), along: spline([s*27, -8, 48], [s*35, -22, 28], [s*30, -32, 12], [s*25, -37, 3])) at {x: 0, y: 0, z: 0}
+    shin[i] = add sweep(circle(d: 13), along: spline([s*50, 22, 6], [s*56, 4, 5], [s*61, -10, 4])) at {x: 0, y: 0, z: 0}
+    for j, p in [[11, -52], [25, -58], [39, -52]] {
+      ftoe[i*10+j] = add sweep(circle(d: 7), along: path([s*25, -36, 2.5], [s*p[1], p[2], 2.5])) at {x: 0, y: 0, z: 0}
+      fpad[i*10+j] = add ellipsoid(12.5, 12.5, h: 10) at {x: s*p[1], y: p[2], z: 2}
+    }
+    for j, p in [[56, -36], [70, -32], [80, -19]] {
+      htoe[i*10+j] = add sweep(circle(d: 7), along: path([s*60, -7, 2.5], [s*p[1], p[2], 2.5])) at {x: 0, y: 0, z: 0}
+      hpad[i*10+j] = add ellipsoid(12.5, 12.5, h: 10) at {x: s*p[1], y: p[2], z: 2}
+    }
+  }
+  mouth = cut polygon([-slot_w/2, 0], [slot_w/2, 0], [slot_w/2, 13.5, 4], [-slot_w/2, 13.5, 4], h: 70) at {x: 0, y: by, z: bz} along [0, -cos(lean), sin(lean)]
+  lips = fillet edges(mouth, head) 1.5
+  for i, s in [-1, 1] {
+    smile[i] = cut polygon([s*42, 67.6], spline([s*49.5, 73], [s*53, 80]), [s*51.5, 88], spline([s*49, 82.5]), [s*42, 79], h: 60) at {x: 0, y: -8, z: 0} along -y
+    nostril[i] = cut sphere(d: 4) at {x: s*7, y: face_y(7, 97), z: 97}
+    socket[i] = cut cylinder(d: eye_d + 2*fit, h: 30) at {x: s*(ex + 2*ax), y: ey + 2*ay, z: ez + 2*az} along [s*ax, ay, az]
+  }
+  foot = cut box(300, 300, h: 60) at {x: 0, y: 0, z: -60}
+}
+
+for i, s in [-1, 1] {
+  part eye[i] material PLA color "#f0641e" print: plug.bottom {
+    plug = cylinder(d: eye_d, h: 8) at {x: s*(ex + 2*ax), y: ey + 2*ay, z: ez + 2*az} along [s*ax, ay, az]
+    ball = add sphere(d: eye_d) at {x: s*(ex + 10*ax), y: ey + 10*ay, z: ez + 10*az}
+    back = cut cylinder(d: 40, h: 20) at {x: s*(ex + 2*ax), y: ey + 2*ay, z: ez + 2*az} along [-s*ax, -ay, -az]
+    seat = cut ellipse(11 + 2*fit, 18 + 2*fit, h: 20) at {x: s*(ex + 17*ax), y: ey + 17*ay, z: ez + 17*az} along [s*ax, ay, az]
+  }
+  part pupil[i] material PLA color "#151515" print: body.bottom {
+    body = ellipse(11, 18, h: 12) at {x: s*(ex + 17*ax), y: ey + 17*ay, z: ez + 17*az} along [s*ax, ay, az]
+    dome = intersect sphere(d: eye_d + 0.8) at {x: s*(ex + 10*ax), y: ey + 10*ay, z: ez + 10*az}
+  }
+}
+
+part cards reference color "#fbfaf5" {
+  pack = box(card_l, stack, h: card_w) at {x: 0, y: by + (stack/2 + 0.2)*sin(lean) - 0.5, z: bz + (stack/2 + 0.2)*cos(lean) + 0.1} along [0, -cos(lean), sin(lean)]
+}
+
+check single_solid(frog)
+check min_wall(frog) >= 1.6
+check tip_angle(frog, with: cards) >= 15 deg
+check fits_bed(frog, bed: size(220, 220, 250))
+check gap(cards, frog) >= 0.05
+check looks("front: a wide-headed frog with two big orange eyes on top, a wide mouth turned up at both ends, straight front legs and round toe pads; side: head up on a sitting body with folded hind legs, cards coming out of the mouth")

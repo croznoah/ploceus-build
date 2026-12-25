@@ -1,0 +1,145 @@
+design cookbook_stand "Folding cookbook stand, laser cut from 6 mm birch plywood: three angles, folds flat"
+
+param t = 6 mm in 5.5..6.5                // MEASURE YOUR SHEET: slots and notches follow it
+param lean = 60 in 0..75                  // how it is drawn: 72, 60 or 45 degrees; 0 is folded flat
+param steep = 72 in 66..75                // the three settings, degrees from the table
+param middle = 60 in 56..63
+param low = 45 in 42..50
+param board_w = 340 mm in 320..420        // back board
+param board_h = 290 mm in 270..340
+
+// ---- bought: 30 x 30 butt hinge (leaf 1.5, barrel 6, holes 18 x 18), 3.5 mm stick-on feet
+let leaf = 1.5
+let r = 3                                 // hinge pin to the face its leaf is screwed on
+let hole_in = 9                           // hinge pin to screw row
+let foot = 3.5
+
+// ---- the triangle: base pin, prop pin, end of the prop
+let a = 90                                // base pin to prop pin, along the back board
+let p = 140                               // prop pin to the prop's end
+let shelf_l = 68                          // prop pin to the shelf's front edge
+let lip_w = 14
+let seat = 5                              // the prop's end sits this far above the base
+let play = 0.4                            // each side of the prop in its notch
+let gap = 1.5                             // round the prop in its window
+let bt = foot + t                         // top of the base
+let pz = bt + r                           // height of the base pin
+
+let prop_angle(th) = asin((a*sin(th) + r - seat) / sqrt(p*p + r*r)) + atan(r / p)
+let folded = lean < 1
+let th = lean
+let ph = if folded then 0 - 180 else prop_angle(max(lean, 40))
+let ax = if folded then 1 else cos(ph)    // prop's own direction, pin to end: (ax, az) in y, z
+let sg = if folded then 1 else -1            // an outline laid on the prop runs uphill
+let az = if folded then 0 else 0 - sin(ph)
+let py = a*cos(th)                        // prop pin
+let ph_z = pz + a*sin(th)
+let nb = [0, 0 - sin(th), cos(th)]        // out of the back board, towards the book
+let np = [0, 0 - az, ax]                  // out of the prop and shelf, upwards
+
+// ---- widths
+let shelf_w = 200
+let hip = 134                             // half width of the prop at its hinges
+let tail = 88                             // and at its end
+let bh_x = 140                            // base hinges
+let ph_x = 118                            // prop hinges
+let rack_x = 60
+let rack_y1 = 116
+let rack_y2 = 211
+let rack_h = 15
+let base_f = 46                           // base in front of the pin
+let base_b = 246                          // and behind it
+
+part base material plywood made: cut color "#d9b98a" {
+  body = polygon([-board_w/2, -base_f], [board_w/2, -base_f], [board_w/2, base_b], [-board_w/2, base_b], h: t, r: 14) at {x: 0, y: 0, z: foot}
+  rack_slots = cut box(t + 0.1, 25.2, h: t + 2) at [for x in [-rack_x, rack_x], y in [140, 190]: {x: x, y: y, z: foot - 1}]
+  hinge_holes = cut hole(M3 clearance) at [for s in [-1, 1], k in [-9, 9]: {x: s*bh_x + k, y: 0 - hole_in, z: bt + leaf}] along -z through
+}
+
+part back material plywood made: cut color "#e6cda3" {
+  body = polygon([-board_w/2, 0], [board_w/2, 0], [board_w/2, board_h, 24], [-board_w/2, board_h, 24], h: t, r: 5) at {x: 0, y: 0 - r*sin(th), z: pz + r*cos(th)} along nb
+  // one opening: narrow for the shelf, wide above the hinges for the prop
+  window = cut polygon([-shelf_w/2 - gap, a - shelf_l - gap, 4], [shelf_w/2 + gap, a - shelf_l - gap, 4],
+      [shelf_w/2 + gap, a - 0.3], [hip + gap, a - 0.3], [hip + gap, a + 24], [tail + gap, a + p + gap, 7], [-tail - gap, a + p + gap, 7],
+      [-hip - gap, a + 24], [-hip - gap, a - 0.3], [-shelf_w/2 - gap, a - 0.3], depth: t) at {x: 0, y: 0 - r*sin(th), z: pz + r*cos(th)} along nb
+  grip = cut slot(96, 24, depth: t) at {x: 0, y: (board_h - 27)*cos(th) - r*sin(th), z: pz + (board_h - 27)*sin(th) + r*cos(th)} along nb
+  base_holes = cut hole(M3 clearance) at [for s in [-1, 1], k in [-9, 9]: {x: s*bh_x + k, y: hole_in*cos(th) - leaf*sin(th), z: pz + hole_in*sin(th) + leaf*cos(th)}] along nb through
+  prop_holes = cut hole(M3 clearance) at [for s in [-1, 1], k in [-9, 9]: {x: s*ph_x + k, y: (a - hole_in)*cos(th) - leaf*sin(th), z: pz + (a - hole_in)*sin(th) + leaf*cos(th)}] along nb through
+}
+
+part prop material plywood made: cut color "#d2a86c" {
+  // behind the pin it is the leg, in front of it the shelf
+  body = polygon([-shelf_w/2, 0 - sg*shelf_l, 5], [shelf_w/2, 0 - sg*shelf_l, 5], [shelf_w/2, sg*0.3], [hip, sg*0.3], [hip, sg*24], [tail, sg*p, 6], [-tail, sg*p, 6],
+      [-hip, sg*24], [-hip, sg*0.3], [-shelf_w/2, sg*0.3], h: t) at {x: 0, y: py - r*az, z: ph_z + r*ax} along np
+  rack_slots = cut polygon([-t/2 - 1, sg*23], [t/2 + 1, sg*23], [t/2 + 1, sg*124], [-t/2 - 1, sg*124], depth: t, r: 2) at [for x in [-rack_x, rack_x]: {x: x, y: py - r*az, z: ph_z + r*ax}] along np
+  holes = cut hole(M3 clearance) at [for s in [-1, 1], k in [-9, 9]: {x: s*ph_x + k, y: py + hole_in*ax - leaf*az, z: ph_z + hole_in*az + leaf*ax}] along np through
+}
+
+for i in 1..2 {
+  part lip[i] material plywood made: cut color "#b98a50" {
+    body = rounded_box(260, lip_w, h: t, r: 5) at {x: 0, y: py - (shelf_l - lip_w/2)*ax - (r + i*t)*az, z: ph_z - (shelf_l - lip_w/2)*az + (r + i*t)*ax} along np
+  }
+}
+
+// ---- notch for one setting: a point w along the prop and m out of it, in (y, z)
+let seat_y(q, w, m) = a*cos(q) + w*cos(prop_angle(q)) + m*sin(prop_angle(q))
+let seat_z(q, w, m) = pz + a*sin(q) - w*sin(prop_angle(q)) + m*cos(prop_angle(q))
+let notch(q) = polygon([seat_y(q, p, r - play), seat_z(q, p, r - play)], [seat_y(q, p, r + t + play), seat_z(q, p, r + t + play)],
+      [seat_y(q, p - 45, r + t + play), seat_z(q, p - 45, r + t + play)], [seat_y(q, p - 45, r - play), seat_z(q, p - 45, r - play)])
+
+for i, x in [-rack_x, rack_x] {
+  part rack[i] material plywood made: cut color "#b98a50" {
+    body = polygon([rack_y1, bt], [rack_y2, bt], [rack_y2, bt + rack_h, 5], [rack_y1, bt + rack_h, 5], h: t) at {x: x - t/2, y: 0, z: 0} along +x
+    tabs = add box(x: t, y: 25, z: t + 1) at [for y in [140, 190]: {x: x, y: y, z: foot}]
+    steep_notch = cut notch(steep)(depth: t) at {x: x - t/2, y: 0, z: 0} along +x
+    middle_notch = cut notch(middle)(depth: t) at {x: x - t/2, y: 0, z: 0} along +x
+    low_notch = cut notch(low)(depth: t) at {x: x - t/2, y: 0, z: 0} along +x
+  }
+}
+
+// ---- bought parts, drawn at the angle they stand
+for i, s in [-1, 1] {
+  part base_hinge[i] reference {
+    pin = cylinder(d: 6, h: 30) at {x: s*bh_x - 15, y: 0, z: pz} along +x
+    down = add box(30, 15, h: leaf) at {x: s*bh_x, y: -7.5, z: bt}
+    up = add box(30, 15, h: leaf) at {x: s*bh_x, y: 7.5*cos(th) - leaf*sin(th), z: pz + 7.5*sin(th) + leaf*cos(th)} along nb
+  }
+  part prop_hinge[i] reference {
+    pin = cylinder(d: 6, h: 30) at {x: s*ph_x - 15, y: py, z: ph_z} along +x
+    lower = add box(30, 15, h: leaf) at {x: s*ph_x, y: (a - 7.5)*cos(th) - leaf*sin(th), z: pz + (a - 7.5)*sin(th) + leaf*cos(th)} along nb
+    rear = add box(30, 15, h: leaf) at {x: s*ph_x, y: py + 7.5*ax - leaf*az, z: ph_z + 7.5*az + leaf*ax} along np
+  }
+}
+part feet reference {
+  body = cylinder(d: 12.7, h: foot) at [for x in [-150, 150], y in [-28, 228]: {x: x, y: y, z: 0}]
+}
+
+hardware M3x10 countersunk x4 at base.hinge_holes nut: plain "hinges to the base, nuts underneath"
+hardware M3x10 countersunk x4 at back.base_holes nut: plain "hinges to the back board"
+hardware M3x10 countersunk x4 at back.prop_holes nut: plain "hinges to the back board, nuts under the shelf"
+hardware M3x10 countersunk x4 at prop.holes nut: plain "hinges to the prop"
+hardware "30 x 30 steel butt hinge, 1.5 mm leaf, 3 mm pin, holes 18 x 18 countersunk" x4
+hardware SJ5312 rubber foot x4 "stick-on, 3.5 mm"
+
+// ---- loads: worst at the low setting. Book 2.5 kg plus a 30 N push on the top edge
+fixed back.base_holes, back.prop_holes
+fixed prop.holes
+fixed rack1.tabs, rack2.tabs
+loadcase book {
+  load 2.5 kg on back.body.top
+  load 5 kg on prop.body.top within y -80..-20
+}
+loadcase push {
+  load 30 N at {x: 0, y: (board_h - 2)*cos(th) - (r + t)*sin(th), z: pz + (board_h - 2)*sin(th) + (r + t)*cos(th)} on back toward [0, sin(th), 0 - cos(th)]
+  load 75 N on rack1.low_notch.side(1) toward [0, cos(prop_angle(low)), 0 - sin(prop_angle(low))]
+}
+variant steepest { lean: steep }
+variant lowest { lean: low }
+variant flat { lean: 0 }
+
+check makeable(base, back, prop, lip1, rack1)
+check min_wall(back) >= 5
+check safety_factor(back) >= 3
+check safety_factor(prop) >= 3
+check safety_factor(rack1) >= 3
+check deflection(back) <= 3 mm

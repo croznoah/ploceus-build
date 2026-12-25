@@ -170,7 +170,11 @@ pub(crate) struct Source {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Held {
-    pub region: ploceus_sim::thermal::Region,
+    pub part: usize,
+    pub lo: Vec3,
+    pub hi: Vec3,
+    /// The way they look, when that is one way.
+    pub toward: Option<Vec3>,
     pub temp_c: f64,
     pub text: String,
 }

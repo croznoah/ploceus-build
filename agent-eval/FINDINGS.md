@@ -1165,3 +1165,29 @@ elements) gets its strength on some builds and not on others, old and new alike:
 
 108 designs of r11 to r18 built before and after: no shape and no warning differs. Checks made of own functions are said as written. Strength answers
 that differed under load were the same with each design built alone, but for the sheet riser of r12 (0.914 mm of sag for 0.896: a finer mesh, 1.6 to 3 s longer).
+
+## Agent round r19 (agent-r19, Opus 5.6 medium, 2026-12-24): 14/14 pass, and two answers of the build that were wrong
+
+14/14 passed and judged good by eye: mean 255 s, median 243 s, $16.46. Failed builds 22 of 83 (27%), four of 14 first builds clean.
+
+Fixed, the wrong answers first:
+- **A plate held hot could heat nothing.** `heat 110 degC on bed.plate.bottom` looks for cells of the solve that lie in that face; with cells of 2.8 mm,
+  a bed at z 40 held none and one at z 39.5 held all. Everything then came out at exactly the room's 40 °C, and every limit passed. The faces of the
+  cells nearest to it are held now, whatever way the grid falls. A held face that finds no cell is an error, and a solve whose heat in and out
+  differ by more than 10% gives no temperature.
+- **Plywood and wood drawn at a slant were weak.** The sheet's own direction was taken along x, y or z, so a board leaning 30 degrees was bent partly across its
+  plies: 2.3 mm of sag for 1.26. It is the board's own thinnest way now, and a stick's own long way for its grain.
+- `assembly_order()` took snap hooks as stiff, so a lid that snaps on "cannot be put together". It goes on past its hooks, and the step names them.
+- W0762: a drilled gallery that other holes open into was out of every cutter's reach.
+- Screws through a low ear floated level with the taller rail beside it. The head sits on what is round the hole.
+- W0521 for a bolt that has its nut, given on another part's line; W0751 for the roof of a channel right across a disc; W0599 for "read as" in a
+  comment; N0306 for bought (`reference`) wheels, which reached "the floor (z = 108)".
+- A `load` or `fixed` line with a wrong name left "nothing loads `arm`: add what pushes on it". It says which line was not read.
+- `makeable` of a fixed or `reference` part said it did not build. "10 °C below, 10 °C asked" shows a decimal.
+- Rivets: the note says what one goes through, W0588 when its length does not hold that, and which does. They are drawn set, not with 25 mm of mandrel.
+- Guides: `body.front` of a tray turned over is at +y (met twice); `inspire` needs a file to write to; `spin`; plywood is laser-cut too.
+
+Open: **no check that a ratchet holds one way and runs free the other**: five rounds now (r7, r14, r17, r18, r19), and it cannot be said in the language. Catalogue hinges
+and latches as two parts that move; the grip of a gripper from its motor's torque; whether a part passes a hole of a given size; heat through screws (said in
+the note, not solved); rivet heads that touch each other; W0522 for a screw turned by a knob; W0731 for the opening over a hinge's axis; bought and not in the
+catalogue: servo horn, ball-lock pin, USB-C socket, nylon spacer. A digest cut at the length of a tool's answer makes agents build again to see the rest.

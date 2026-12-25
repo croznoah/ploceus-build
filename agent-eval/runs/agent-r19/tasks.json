@@ -1,0 +1,106 @@
+[
+ {
+  "id": "u01-sponge-holder",
+  "kind": "easy",
+  "steps": [
+   "something to hold my kitchen sponge by the sink so it stops being gross"
+  ]
+ },
+ {
+  "id": "u02-tape-core",
+  "kind": "easy",
+  "steps": [
+   "Adapter so a roll of tape with a 76 mm core fits on my 25 mm dispenser spindle. It should turn freely on the spindle and the roll should not slip on it. PLA."
+  ]
+ },
+ {
+  "id": "u03-gate-latch-spacer",
+  "kind": "easy",
+  "steps": [
+   "Spacer block for a gate latch: 60 x 40 mm, 18 mm thick, two countersunk 5 mm holes 40 mm apart, outdoors, ASA. Then I need the STL."
+  ]
+ },
+ {
+  "id": "u04-bird-hook-edits",
+  "kind": "medium",
+  "steps": [
+   "Wall hook for a dog leash, printed in PETG, two screws.",
+   "Make it hold two leashes side by side.",
+   "I'd like the screws hidden, and a small shelf above it for the poo bags roll (60 mm long, 32 mm diameter).",
+   "The whole thing 20 mm wider please, and it should say MILO on the front."
+  ]
+ },
+ {
+  "id": "u05-hinged-reading-stand",
+  "kind": "medium",
+  "steps": [
+   "Folding book stand for cookbooks up to 2.5 kg, laser cut from 6 mm birch plywood, that folds flat. Three angles would be nice. I need the DXF files."
+  ]
+ },
+ {
+  "id": "u06-pipe-manifold",
+  "kind": "medium",
+  "steps": [
+   "Aluminium manifold block, CNC milled: one G1/4 inlet, four G1/8 outlets in a row, 10 bar water, and two M6 mounting holes. Should be as light as is sensible."
+  ]
+ },
+ {
+  "id": "u07-frog",
+  "kind": "medium",
+  "steps": [
+   "A sitting frog that holds a business card stack in its open mouth. Should look like a friendly tree frog."
+  ]
+ },
+ {
+  "id": "u08-motor-guard-sheet",
+  "kind": "medium",
+  "steps": [
+   "Belt guard for a drill press sort of thing: motor pulley 60 mm, spindle pulley 120 mm, 220 mm between shafts, belt 40 mm high at the most. Bent steel sheet, vents, and I must be able to open it without tools to change the belt."
+  ]
+ },
+ {
+  "id": "u09-one-way-turntable",
+  "kind": "hard",
+  "steps": [
+   "A hand-cranked cable winder for 25 m of 6 mm garden cable, 3D printed, that does not unwind by itself but where I can release it with a thumb lever to pull the cable out. Clamps to a 40 mm table edge."
+  ]
+ },
+ {
+  "id": "u10-parallel-gripper-servo",
+  "kind": "hard",
+  "steps": [
+   "Pick and place gripper with an SG90 servo: two parallel jaws opening 0 to 40 mm, holds a 200 g part, screwed to a 20x20 aluminium extrusion. Show me that it does not collide and what grip force I get."
+  ]
+ },
+ {
+  "id": "u11-heated-bed-carrier",
+  "kind": "hard",
+  "steps": [
+   "Carrier for a 235 x 235 mm heated bed at 110 \u00b0C, on 3 levelling points, the carriage underneath rides on four LM8UU bearings on two 8 mm rods 170 mm apart. Must not sag more than 0.05 mm under 1.5 kg. Pick the material yourself and tell me why."
+  ]
+ },
+ {
+  "id": "u12-wall-clock-escapement",
+  "kind": "hard",
+  "steps": [
+   "Demonstration model of a pendulum clock escapement (anchor and 30 tooth escape wheel) for a school class, crank or weight driven, on a stand, about 250 mm tall. Kids have to see the tick-tock, so make the motion real."
+  ]
+ },
+ {
+  "id": "u13-kayak-cart",
+  "kind": "hard",
+  "steps": [
+   "Cart for bringing my 28 kg kayak to the water: two 260 mm wheels, aluminium tube frame, comes apart without tools to go in the hatch (opening 230 mm). The hull is a V of about 140 degrees, 580 mm wide there."
+  ]
+ },
+ {
+  "id": "u14-enclosure-long-edit",
+  "kind": "medium",
+  "steps": [
+   "Case for a Raspberry Pi Zero 2 W and a 1.3 inch OLED on the front, wall mounted, PLA.",
+   "The OLED window is in the wrong place for me: I want it top left. And add a rotary encoder next to it.",
+   "Power comes in through a USB-C panel socket at the bottom. Can the lid go on without screws?",
+   "It gets warm, will the Pi be ok in there? It uses about 1.5 W. Change what you need to."
+  ]
+ }
+]

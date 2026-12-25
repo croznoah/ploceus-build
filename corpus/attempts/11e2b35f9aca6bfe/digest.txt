@@ -1,0 +1,56 @@
+== design
+built in 944 ms, 12 parts, 2 errors, 1 warning (4 accepted); 3 of 6 checks FAILED
+problems: E0202 row, E0640 load, W0599 (each with its fix under `problems` at the end)
+  FAIL  safety_factor(back) >= 3  (safety_factor(back) is 0.271 (its plies sliding over each other: 8.21 MPa, and birch_board holds 2.22 MPa that way; peak 40.8 MPa at (-124, 42.5, 92), where `body.bottom` meets `window.round(11)`) in case push [FEA: 25,596 quadratic tets, 381 ms; fine FEA: the quick one could not answer]; fix: make `back` about 3.34× deeper in the direction it bends near (-124, 42.5, 92) (stress goe
+  FAIL  safety_factor(prop) >= 3  (safety_factor(prop) is 1.34 (against birch_board yield 27 MPa in its plane (along the sheet); peak 20.1 MPa at (-47.8, 151.4, 25.7)) in case book [reduced: flat plate 6 mm thick, 4,721 plate elements on its outline; clean case, 55% from the limit, so FEA was not needed]; deflection 35 mm is over half its 6 mm thickness: linear theory is off (it stiffens as it bends, a membrane), so 
+  pass  safety_factor(rack1) >= 3  (safety_factor(rack1) is 22.2 (against Birch plywood yield 35 MPa in its plane (along the sheet); peak 1.58 MPa at (-45, 195.6, 13.1)) in case book [reduced: flat plate 6 mm thick, 585 plate elements on its outline; clean case, 639% from the limit, so FEA was not needed]; at a sharp inside corner of its outline near (-45, 189.2, 14.1) the stress has no finite value (the plate model 
+  FAIL  deflection(back) <= 8 mm  (deflection(back) is 93.1 mm at (0, 137.2, 268.1) in case push [FEA: 25,596 quadratic tets, 381 ms; fine FEA: the quick one could not answer]; fix: make `back` about 2.27× deeper in the direction it bends near (0, 137.2, 268.1) (deflection goes as 1/depth³), or shorten the span, or add a rib along it)  [C0301]
+note[N0110] gaps between parts: `base` to `back` 4.5 mm at the closest, near (-175, -2.6, 11.8); `base` to `prop` 5 mm at the closest, near (65, 162.7, 12); `base` touches `rack1` in 3 places: [x -48..-42, y 116..127.4, z 9.5], [x -48..-42, y 152.6..177.4, z 9.5], [x -48..-42, y 202.6..211, z 9.5]; `base` touches `rack2` in 3 places: [x 42..48, y 116..127.4, z 9.5], [x 42..48, y 152.6..177.4, z 9.5], [x 42..48, y 202
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 56 pairs of parts for overlap (0 overlap); standing water and tipping over, as modelled; whether the parts that are not printed can be made the way they say (tool reach, inside corners, bends, draft, walls); 4 parts let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: stre
+note[N0590] accepted W0583 `base.hinge_holes` ("the countersink is in the hinge leaf, not in the wood"): the M3x10 countersunk screws are countersunk, but `base.hinge_holes` is not a countersunk hole: the screw head will sit above the face
+note[N0590] accepted W0583 `back.base_holes` ("the countersink is in the hinge leaf, not in the wood"): the M3x10 countersunk screws are countersunk, but `back.base_holes` is not a countersunk hole: the screw head will sit above the face
+note[N0590] accepted W0583 `back.prop_holes` ("the countersink is in the hinge leaf, not in the wood"): the M3x10 countersunk screws are countersunk, but `back.prop_holes` is not a countersunk hole: the screw head will sit above the face
+note[N0590] accepted W0583 `prop.holes` ("the countersink is in the hinge leaf, not in the wood"): the M3x10 countersunk screws are countersunk, but `prop.holes` is not a countersunk hole: the screw head will sit above the face
+    FAIL  safety_factor(prop) >= 3  (safety_factor(prop) is 0.646 (against birch_board yield 13.3 MPa in its plane (along the sheet); peak 20.6 MPa at (-48.5, 129.4, 26.6)) in case book [reduced: flat plate 6 mm thick, 4,732 plate elements on its outline; clean case, 78% from the limit, so FEA was not needed]; deflection 37.9 mm is over half its 6 mm thickness: linear theory is off (it stiffens as it bends, a membran
+    FAIL  safety_factor(prop) >= 3  (safety_factor(prop) is 1.44 (against birch_board yield 29 MPa in its plane (along the sheet); peak 20.1 MPa at (-47.8, 176.9, 24.3)) in case book [reduced: flat plate 6 mm thick, 4,701 plate elements on its outline; clean case, 52% from the limit, so FEA was not needed]; deflection 27.8 mm is over half its 6 mm thickness: linear theory is off (it stiffens as it bends, a membrane),
+    warning[W0521] line 74: the M3 screws through `prop.holes` cross a 33.757 mm gap before they reach `back`: nothing holds them there; fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it
+    FAIL  safety_factor(prop) >= 3  (safety_factor(prop) is 1.71 (against birch_board yield 35 MPa in its plane (along the sheet); peak 20.5 MPa at (48.5, 214.1, 18.5)) in case book [reduced: flat plate 6 mm thick, 4,602 plate elements on its outline; clean case, 43% from the limit, so FEA was not needed]; deflection 3.04 mm is over half its 6 mm thickness: linear theory is off (it stiffens as it bends, a membrane), 
+error[E0202] `row` is a built-in name
+error[E0640] `load` takes a force (N, kN) or a weight (g, kg), got a torque or energy (N*mm, N*m, J) (a torque: `torque 2 N*m on shaft.end around +z`)
+warning[W0599] the requirements ask for a look ("solver would read as across the plies, so they are given the sheet's in-plane fi": "read as"), but no `check looks(…)` says what it is, so nothing holds the design to it
+end: 2 errors, 1 warning; 3 of 6 checks FAILED; first error[E0202] row; fix: choose another name, e.g. `row_size`; all of them, with fixes, under `problems` above
+error[E0202] `row` is a built-in name
+  --> design.weave:135:5
+   |  let row = a - 2*hole_in                             // between the two screw rows of the back board
+   |      ^^^
+--
+error[E0640] `load` takes a force (N, kN) or a weight (g, kg), got a torque or energy (N*mm, N*m, J) (a torque: `torque 2 N*m on shaft.end around +z`)
+  --> design.weave:143:9
+   |  load (push_n * (grip_s - hole_in) / row) * 1 N on back.prop_holes toward nb
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+== scratch/l0
+built in 645 ms, 12 parts, 2 errors, 1 warning (4 accepted); 3 of 6 checks FAILED
+problems: E0202 row, E0640 load, W0599 (each with its fix under `problems` at the end)
+  FAIL  safety_factor(back) >= 3  (safety_factor(back) is 1.29 (its plies sliding over each other: 1.72 MPa, and Birch plywood holds 2.22 MPa that way; peak 25.1 MPa at (-141.7, 13.8, 15.5), on `body.bottom`) in case push [FEA: 26,994 quadratic tets, 273 ms; fine FEA: the quick one could not answer]; fix: make `back` about 1.53× deeper in the direction it bends near (-141.7, 13.8, 15.5) (stress goes as 1/depth²), or 
+  FAIL  safety_factor(prop) >= 3  (safety_factor(prop) is 1.71 (against Birch plywood yield 35 MPa in its plane (along the sheet); peak 20.5 MPa at (48.5, 214.1, 18.5)) in case book [reduced: flat plate 6 mm thick, 4,602 plate elements on its outline; clean case, 43% from the limit, so FEA was not needed]; deflection 3.04 mm is over half its 6 mm thickness: linear theory is off (it stiffens as it bends, a membrane), 
+  pass  safety_factor(rack1) >= 3  (safety_factor(rack1) is 22.2 (against Birch plywood yield 35 MPa in its plane (along the sheet); peak 1.58 MPa at (-45, 195.6, 13.1)) in case book [reduced: flat plate 6 mm thick, 585 plate elements on its outline; clean case, 639% from the limit, so FEA was not needed]; at a sharp inside corner of its outline near (-45, 189.2, 14.1) the stress has no finite value (the plate model 
+  FAIL  deflection(back) <= 8 mm  (deflection(back) is 12.9 mm at (0, 290, 15.5) in case push [FEA: 26,994 quadratic tets, 273 ms; fine FEA: the quick one could not answer]; fix: make `back` about 1.18× deeper in the direction it bends near (0, 290, 15.5) (deflection goes as 1/depth³), or shorten the span, or add a rib along it)  [C0301]
+note[N0110] gaps between parts: `base` to `back` 6 mm at the closest, near (180, 232, 12.5); `base` to `prop` 6 mm at the closest, near (-71.2, 166.5, 12.5); `base` touches `rack1` in 3 places: [x -48..-42, y 116..127.4, z 9.5], [x -48..-42, y 152.6..177.4, z 9.5], [x -48..-42, y 202.6..211, z 9.5]; `base` touches `rack2` in 3 places: [x 42..48, y 116..127.4, z 9.5], [x 42..48, y 152.6..177.4, z 9.5], [x 42..48, y 20
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 56 pairs of parts for overlap (0 overlap); standing water and tipping over, as modelled; whether the parts that are not printed can be made the way they say (tool reach, inside corners, bends, draft, walls); 2 parts let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: stre
+note[N0590] accepted W0583 `base.hinge_holes` ("the countersink is in the hinge leaf, not in the wood"): the M3x10 countersunk screws are countersunk, but `base.hinge_holes` is not a countersunk hole: the screw head will sit above the face
+note[N0590] accepted W0583 `back.base_holes` ("the countersink is in the hinge leaf, not in the wood"): the M3x10 countersunk screws are countersunk, but `back.base_holes` is not a countersunk hole: the screw head will sit above the face
+note[N0590] accepted W0583 `back.prop_holes` ("the countersink is in the hinge leaf, not in the wood"): the M3x10 countersunk screws are countersunk, but `back.prop_holes` is not a countersunk hole: the screw head will sit above the face
+note[N0590] accepted W0583 `prop.holes` ("the countersink is in the hinge leaf, not in the wood"): the M3x10 countersunk screws are countersunk, but `prop.holes` is not a countersunk hole: the screw head will sit above the face
+error[E0202] `row` is a built-in name
+error[E0640] `load` takes a force (N, kN) or a weight (g, kg), got a torque or energy (N*mm, N*m, J) (a torque: `torque 2 N*m on shaft.end around +z`)
+warning[W0599] the requirements ask for a look ("solver would read as across the plies, so they are given the sheet's in-plane fi": "read as"), but no `check looks(…)` says what it is, so nothing holds the design to it
+end: 2 errors, 1 warning; 3 of 6 checks FAILED; first error[E0202] row; fix: choose another name, e.g. `row_size`; all of them, with fixes, under `problems` above
+error[E0202] `row` is a built-in name
+  --> l0.weave:135:5
+   |  let row = a - 2*hole_in                             // between the two screw rows of the back board
+   |      ^^^
+--
+error[E0640] `load` takes a force (N, kN) or a weight (g, kg), got a torque or energy (N*mm, N*m, J) (a torque: `torque 2 N*m on shaft.end around +z`)
+  --> l0.weave:143:9
+   |  load (push_n * (grip_s - hole_in) / row) * 1 N on back.prop_holes toward nb
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

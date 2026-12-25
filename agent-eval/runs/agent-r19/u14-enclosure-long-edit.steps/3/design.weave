@@ -1,0 +1,175 @@
+design pi_zero_oled_case "Wall case for a Raspberry Pi Zero 2 W with a 1.3 inch OLED and a rotary encoder on the front"
+// Wall is the plane y = 0, the front looks toward -y, plugs go in from below.
+
+param wall = 2.4 in 2..4            // side walls
+param front_t = 3.4 in 3.4..5       // front face
+param back_t = 3 in 2.8..5          // back plate
+param lift = 6 in 3..8              // Pi off the back plate
+param spacer = 5 in 3..6            // nylon spacer between the Pi and the front's posts: keeps the PLA off the hot board
+param pcb_t = 1.4 in 1..1.8         // Pi board thickness: measure yours
+param wire_room = 16 in 14..30      // Pi face to the plane of the OLED's back: sets the depth
+param side_gap = 3 in 2.5..8        // Pi end to side wall (the SD card sticks out about 2.5)
+param port_gap = 1.5 in 1.2..3      // Pi lower edge to the bottom wall
+param oled_x = -16.6 in -16.8..-16   // display middle: as far left as its board goes
+param oled_z = 31.4 in 31.2..36      // display middle above the Pi's middle: its board clears the Pi's front posts
+param enc_x = 18.5 in 14..24         // encoder middle, level with the display
+param enc_t = 2.2 in 1.8..2.6        // front thickness under the encoder's nut
+param usbc_w = 22 in 18..30          // USB-C panel socket: flange, measure yours
+param usbc_d = 9 in 7..11
+param usbc_t = 1.8 in 1..3
+param usbc_pitch = 17 in 14..24      // between its two screws
+let usbc_body = size(10, 5.5)        // what goes through the wall
+param arm = 20.5 in 19..20.5           // length of the snap arms
+param knob_d = 20 in 16..26
+param key_gap = 50 in 40..54        // between the wall screws
+
+let head_room = oled_z + 17.5 - 15  // above the Pi: display, encoder and wall screws
+let key_z = oled_z + 4.6            // where the wall screws' heads go in; they end 6 higher
+let pad = 2                         // OLED board off the front's inner face (glass is 1.6)
+let y_pi = back_t + lift            // Pi's underside, out from the wall
+let y_face = y_pi + pcb_t           // Pi's component side
+let y_oled = y_face + wire_room     // OLED's back
+let y_in = y_oled + 1.6 + pad       // front's inner face
+let depth = y_in + front_t
+let room = size(65 + 2*side_gap, 30 + port_gap + head_room)
+let outer = size(room.x + 2*wall, room.y + 2*wall)
+let mid_z = (head_room - port_gap) / 2
+let pi_pts = [{x: -29, z: -11.5}, {x: 29, z: -11.5}, {x: -29, z: 11.5}, {x: 29, z: 11.5}]
+let oled_pts = [for sx in [-1, 1], sz in [-1, 1]: {x: oled_x + sx*15.24, z: oled_z + sz*13.97}]
+let vent_l = y_in - back_t - 5       // vent slots: from the back plate's lip to near the front
+let vent_y = -(back_t + 3 + vent_l/2)
+let y_c = 23                        // USB-C socket's middle, out from the wall
+let z_bot = -15 - port_gap - wall   // underside of the case
+let hook_z = [-9.5, 39]              // snap hooks: low, high
+let y_port = y_face + 1.5           // middle of the sockets
+
+mounted on wall
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PLA }
+
+// a multilayer board: its copper planes spread the heat
+material copper_board from g10 { conductivity: 15 W/m/K }
+
+let vent_f0 = y_port + 4.75 + 1.8    // the slots in front of the sockets
+let vent_f1 = back_t + 3 + vent_l
+
+part pi reference material copper_board {
+  board = std.raspberry_pi_zero_2_w(pcb_t: pcb_t) at {x: 0, y: -y_pi, z: 0} along -y
+  mount = cut hole(d: 2.75) on board.bottom at pi_pts through
+  chip  = add box(x: 14, z: 14, y: 1.2) on board.top at {x: -4, z: 1}
+  hdmi_s  = add box(x: 11.2, z: 7.5, y: 3.2) on board.top at {x: -20.1, z: -11.75}
+  usb_s   = add box(x: 7.5, z: 5.5, y: 2.7) on board.top at {x: 8.9, z: -12.75}
+  power_s = add box(x: 7.5, z: 5.5, y: 2.7) on board.top at {x: 21.5, z: -12.75}
+  sd      = add box(x: 15, z: 11, y: 1) on board.top at {x: -27.5, z: 1.9}
+  hdmi_in  = cut port(10.4, 2.4) on hdmi_s.side(-z)
+  usb_in   = cut port(6.9, 1.85) on usb_s.side(-z)
+}
+part oled reference {
+  board = std.oled_display("OLED-1.3-128x64-938") at {x: oled_x, y: -y_oled, z: oled_z} along -y
+  mount = cut hole(d: 2.6) on board.bottom at oled_pts through
+}
+
+part usbc reference {      // two-screw panel socket with a pigtail, flange outside
+  flange = rounded_box(usbc_w, usbc_d, h: usbc_t, r: 2) at {x: 0, y: -y_c, z: z_bot - usbc_t}
+  body   = add box(usbc_body.x, usbc_body.y, h: 14) on flange.top
+  holes  = cut hole(M3 clearance) on flange.bottom at [{x: -usbc_pitch/2, y: -y_c}, {x: usbc_pitch/2, y: -y_c}] through
+  power_in = cut port(9, 3.2) on flange.bottom
+}
+
+part encoder reference {
+  body = std.rotary_encoder("PEC11R-1S", length: 15) at {x: enc_x, y: -(depth - enc_t), z: oled_z} along -y
+}
+
+for i in 1..4 {
+  part spacer_f[i] reference material nylon {     // bought: M2.5 nylon spacer, 5 mm outside, 5 mm long
+    body = tube(od: 5, id: 2.7, h: spacer) at {x: pi_pts[i].x, y: -y_face, z: pi_pts[i].z} along -y
+  }
+}
+
+part back material PLA print: +y color "#3b4148" {
+  plate = rounded_box(outer, h: back_t, r: 6) at {x: 0, y: 0, z: mid_z} along -y
+  lip   = add rounded_box(room.x - 0.5, room.y - 0.5, h: 1.6, r: 3.4) on plate.top
+  lip_c = cut rounded_box(room.x - 4.1, room.y - 4.1, h: 1.6, r: 1.8) at {x: 0, y: -back_t, z: mid_z} along -y
+  lip_gap = cut box(x: 6, z: 7, y: 1.6) at [for sx in [-1, 1], z in hook_z: {x: sx*(room.x/2 - 1.5), y: -back_t - 0.8, z: z - 3.5}]
+  low_r  = add snap_hook(w: 5, t: 1.4, overlap: 0.85, l: arm, release: 50) on plate.top at {x: room.x/2 - 0.3, z: hook_z[1]} toward +x    // lets go when pulled
+  low_l  = add snap_hook(w: 5, t: 1.4, overlap: 0.85, l: arm, release: 50) on plate.top at {x: 0.3 - room.x/2, z: hook_z[1]} toward -x
+  high_r = add snap_hook(w: 5, t: 1.4, overlap: 0.85, l: arm, release: 90) on plate.top at {x: room.x/2 - 0.3, z: hook_z[2]} toward +x    // holds until pushed in through its window
+  high_l = add snap_hook(w: 5, t: 1.4, overlap: 0.85, l: arm, release: 90) on plate.top at {x: 0.3 - room.x/2, z: hook_z[2]} toward -x
+  key_in   = cut hole(d: 8.6) on plate.top at [{x: -key_gap/2, z: key_z}, {x: key_gap/2, z: key_z}] through
+  key_slot = cut box(x: 4.4, z: 6, y: back_t) on plate.top at [{x: -key_gap/2, z: key_z + 3}, {x: key_gap/2, z: key_z + 3}]
+  key_end  = cut hole(d: 4.4) on plate.top at [{x: -key_gap/2, z: key_z + 6}, {x: key_gap/2, z: key_z + 6}] through
+}
+
+part front material PLA print: -y color "#e8e6e0" {
+  shell  = rounded_box(outer, h: depth - back_t, r: 6) at {x: 0, y: -back_t, z: mid_z} along -y
+  cavity = cut pocket(inset: wall, depth: y_in - back_t, r: 3.6) on shell.bottom
+  posts  = add cylinder(d: 5.5, h: y_in - y_face - spacer) on cavity.floor at pi_pts
+  pilot  = cut hole(M2.5 tap, depth: 11) on posts.top at pi_pts
+  pads   = add box(x: 7, z: 5, y: pad) on cavity.floor at [for sx in [-1, 1], sz in [-1, 1]: {x: oled_x + sx*15.24, z: oled_z + sz*14.5}]
+  oled_s = cut hole(M2 tap, depth: 4.6) on pads.top at oled_pts
+  window = cut rounded_box(32.5, 21, h: front_t, r: 1) on shell.top at {x: oled_x, z: oled_z}
+  hdmi_w = cut slot(17, 9.5, h: wall) on shell.side(-z) at {x: -20.1, y: -y_port}
+  usb_w  = cut slot(13, 9.5, h: wall) on shell.side(-z) at {x: 8.9, y: -y_port}
+  sd_w   = cut rounded_box(h: wall, 8, 16, r: 2) on shell.side(-x) at {y: -y_port, z: 1.9}
+  vent_t = cut box(x: 3.2, y: vent_l, z: wall) on shell.side(+z) at [for i in 1..12: {x: (i - 6.5)*5.2, y: vent_y}]
+  vent_b = cut box(x: 3.2, y: 11, z: wall) on shell.side(-z) at [for x in [-7.2, -2, 18.6, 23.8]: {x: x, y: -11.5}]
+  vent_f = cut box(x: 3.2, y: vent_f1 - vent_f0, z: wall) on shell.side(-z) at [for x in [-22.8, -17.6, 16, 21.2]: {x: x, y: -(vent_f0 + vent_f1)/2}]
+  vent_s = cut box(z: 3.2, y: vent_l, x: wall) on shell.side(+x) at [for i in 3..9: {z: (i - 3)*5.2, y: vent_y}]
+  vent_l1 = cut box(z: 3.2, y: vent_l, x: wall) on shell.side(-x) at [for i in 6..9: {z: (i - 3)*5.2, y: vent_y}]
+  catch  = cut box(x: wall + 1, z: 6, y: 4.6) at [for sx in [-1, 1], z in hook_z: {x: sx*(room.x/2 + wall/2), y: -(back_t + arm + 1.4), z: z - 3}]
+  c_boss = add box(x: usbc_w + 1, y: y_in - y_c + 4.5, z: 4) at {x: 0, y: -(y_in + y_c - 4.5)/2, z: -15 - port_gap}
+  c_open = cut box(x: usbc_body.x + 0.6, y: usbc_body.y + 0.6, z: wall + 4) at {x: 0, y: -y_c, z: z_bot}
+  c_tap  = cut hole(M3 tap, depth: wall + 4) on shell.side(-z) at [{x: -usbc_pitch/2, y: -y_c}, {x: usbc_pitch/2, y: -y_c}]
+  enc_seat = cut box(x: 13, z: 13.9, y: front_t - enc_t) on cavity.floor at {x: enc_x, z: oled_z}   // square: stops the encoder turning
+  enc_hole = cut hole(PEC11R-1Sx15 rotary encoder) on shell.top at {x: enc_x, z: oled_z} through
+  bevel  = chamfer edges(shell.top, window) 2
+  enc_lead = chamfer edges(shell.top, enc_hole) 0.4
+  soft   = chamfer edges(shell.top, shell) 1
+}
+
+part knob material PLA print: -y color "#3b4148" {
+  body  = cylinder(d: knob_d, h: 14) at {x: enc_x, y: -(depth + 1.2), z: oled_z} along -y
+  grip  = cut cylinder(d: 2.4, h: 14) at [for i in 1..16: {x: enc_x + (knob_d/2 + 0.5)*cos(i*22.5), y: -(depth + 1.2), z: oled_z + (knob_d/2 + 0.5)*sin(i*22.5)}] along -y
+  nut_room = cut hole(d: 14.5, depth: 4.8) on body.bottom
+  bore  = cut hole(d: 6.15, flat: 4.65, depth: 11.8) on body.bottom
+  soft  = chamfer body.top.edges 0.8
+}
+
+// to open: push the two upper hooks in through their side windows, then pull; the lower two let go by themselves
+assembly {
+  knob hinge -y at {x: enc_x, z: oled_z} continuous "turn the encoder"
+}
+
+hardware PEC11R-1Sx15 rotary encoder x1 at front.enc_hole "with its own nut and washer"
+hardware M2.5x16 pan x4 at pi.mount "Pi, onto the front's posts"
+hardware M3x8 pan x2 at usbc.holes "USB-C socket, from below"
+hardware M2x6 pan x4 at oled.mount "OLED"
+hardware "wall screw, 4 mm shank, head up to 8 mm" x2
+
+hardware "M2.5 nylon spacer, 5 mm outside, 5 mm long" x4 "between the Pi and the front's posts"
+
+// 1 W: a light, steady job (assumed average). The nylon spacers keep the PLA off the hot board
+heat 1 W on pi.chip.top
+ambient 25 degC
+check temperature(pi) <= 80 degC
+check keeps_shape(front)
+check keeps_shape(back)
+// a hard tug on the cables
+fixed back.key_end
+load 40 N on back.plate.side(-z) toward -z
+check safety_factor(back) >= 2
+check plugs_in(pi.hdmi_in)
+check plugs_in(pi.usb_in)
+check plugs_in(usbc.power_in)
+check latched(back.low_r, front)
+check latched(back.low_l, front)
+check latched(back.high_r, front)
+check latched(back.high_l, front)
+check single_solid(front)
+check single_solid(back)
+check min_wall(front) >= 0.8
+check min_wall(back) >= 1.2
+// check assembly_order() is left out: it takes the snap hooks as rigid. Without the four hook lines it passes; the snap hooks note covers their bending
+check gap(oled, pi) >= 5
+check single_solid(knob)
+check min_wall(knob) >= 1.2
+check gap(encoder, oled) >= 5

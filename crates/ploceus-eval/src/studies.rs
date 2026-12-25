@@ -138,13 +138,17 @@ impl<'a> Shop<'a> {
         }
         let of = |c: &&LoadCase| named.is_none_or(|n| c.name == n);
         let held: Vec<&LoadCase> = self.loads.iter().filter(of).filter(|c| c.supports.iter().any(|s| s.part == part)).collect();
+        let unread = || crate::loads::unread(part, self.loads);
         if held.is_empty() {
+            if let Some(t) = unread() {
+                return Err(t);
+            }
             return Err(format!("nothing holds `{part}`: add the faces it is held by, `fixed {part}.<feature>.<face>`"));
         }
         let is = |c: &&LoadCase| c.loads.iter().any(|l| l.part == part) || c.gravity.as_ref().is_some_and(|g| g.parts.iter().any(|p| p.0 == part));
         let both: Vec<&LoadCase> = held.iter().copied().filter(is).collect();
         match (loaded, both.is_empty()) {
-            (true, true) => Err(format!("nothing loads `{part}`: add what pushes on it, `load 20 N at {part}.<feature>.top toward -z`")),
+            (true, true) => Err(unread().unwrap_or_else(|| format!("nothing loads `{part}`: add what pushes on it, `load 20 N at {part}.<feature>.top toward -z`"))),
             (true, false) => Ok(both),
             _ => Ok(held),
         }

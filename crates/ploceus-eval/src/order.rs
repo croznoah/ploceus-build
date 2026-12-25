@@ -304,6 +304,10 @@ impl Work<'_> {
                     }
                 }
             }
+            // Pass 3: off past a snap that bends.
+            if removed.is_none() && self.spent_ms <= self.budget {
+                removed = unheld.iter().find_map(|&i| self.snaps_off(i, &left));
+            }
             match removed {
                 Some((i, how, way)) => {
                     left.retain(|&j| j != i);
@@ -317,6 +321,54 @@ impl Work<'_> {
             }
         }
         Ok((out, left))
+    }
+
+    /// Straight out, past nothing but snaps: hooks that bend out of the way, or a catch thin
+    /// enough to be pushed over.
+    fn snaps_off(&mut self, i: usize, left: &[usize]) -> Option<(usize, String, Vec<(Vec3, f64)>)> {
+        let hooks = |p: &PartModel| p.features.iter().filter(|f| f.summary.starts_with("snap_hook")).map(|f| f.name.clone()).collect::<Vec<_>>();
+        let (parts, solids) = (self.parts, self.solids);
+        let mine = hooks(&parts[i]);
+        let bare = |j: usize, h: &[String]| Solid::without(&parts[j], &h.iter().map(|s| s.as_str()).collect::<Vec<_>>());
+        for k in 0..self.pairs.dirs.len() {
+            if !self.pairs.ask(i, k, left, solids, self.most) {
+                return None;
+            }
+            let d = self.pairs.dirs[k];
+            let block: Vec<usize> = left.iter().copied().filter(|&j| j != i && self.pairs.known[&(i, j, k)]).collect();
+            // (A lid snaps onto a box, and perhaps a board in it: not past everything.)
+            if block.is_empty() || block.len() > 2 {
+                continue;
+            }
+            let mut past: Vec<String> = Vec::new();
+            let off = block.iter().all(|&j| {
+                let theirs = hooks(&parts[j]);
+                if !(mine.is_empty() && theirs.is_empty()) && let (Some(a), Some(b)) = (bare(i, &mine), bare(j, &theirs)) {
+                    let (free, rays) = slides_out(&a, &b, d);
+                    self.pairs.rays += rays;
+                    if free {
+                        past.extend([(i, &mine), (j, &theirs)].iter().flat_map(|(p, h)| h.iter().map(|h| format!("`{}.{h}`", parts[*p].name))));
+                        return true;
+                    }
+                }
+                let (Some(a), Some(b)) = (&parts[i].body, &parts[j].body) else { return false };
+                match crate::motion::push_off(a, b) {
+                    Some((way, depth)) if way.dot(d) > 0.999 => {
+                        past.push(format!("a catch {} mm deep", trim((depth * 100.0).round() / 100.0)));
+                        true
+                    }
+                    _ => false,
+                }
+            });
+            if off {
+                past.dedup();
+                let more = past.len().saturating_sub(4);
+                past.truncate(4);
+                let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+                return Some((i, format!("in from {}, snapping on past {}{more}", dir_word(d), past.join(", ")), vec![(d, REACH)]));
+            }
+        }
+        None
     }
 
     /// The smallest set of two or more parts that comes straight out as one piece and then comes

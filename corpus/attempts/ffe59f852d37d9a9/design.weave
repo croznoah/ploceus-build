@@ -1,0 +1,38 @@
+design leash_hook "Wall hook for a dog leash, two screws"
+
+param width = 24 in 18..40 "Hook and plate width"
+param plate_h = 100 in 90..140
+param plate_t = 7 in 5..10
+param arm_t = 10 in 8..14 "Thickness of the hook arm"
+param reach = 32 in 25..45 "Clear room between plate and tip"
+param arm_z = 14 in 10..20 "Height of the arm's middle"
+param tip_z = 42 in 35..46 "Height of the tip's middle"
+param screw_d = 4.5 in 3.5..5.5 "Clearance for a 4 mm wood screw"
+param screw_low = 60 in 58..70
+param screw_high = 88 in 80..130
+
+let tip_y = -(plate_t + reach + arm_t/2)
+
+mounted on wall
+
+// The wall is the plane y = 0; the hook reaches toward -y.
+// One constant profile, printed on its side: the layers run along the hook.
+part hook material PETG print: -x {
+  plate = polygon([0, 0, r: 1], [0, plate_h, r: 1], [-plate_t, plate_h, r: 5], [-plate_t, 0, r: 5], h: width) at {x: -width/2, y: 0, z: 0} along +x
+  arm = add stroke([-plate_t/2, arm_z], [tip_y + 3, arm_z], [tip_y - 3, tip_z], w: arm_t, r: 14, h: width, round: true) at {x: -width/2, y: 0, z: 0} along +x
+  root = fillet edges(plate, arm) 5
+  soft = chamfer outside 1.5
+  screws = cut cone(screw_d, 9.5, h: 2.6) at [{x: 0, y: -plate_t + 2.5, z: screw_low}, {x: 0, y: -plate_t + 2.5, z: screw_high}] along -y
+  bores = cut cylinder(d: screw_d, h: plate_t + 2) at [{x: 0, y: 1, z: screw_low}, {x: 0, y: 1, z: screw_high}] along -y
+}
+
+fixed hook.bores
+rests hook.plate.side(+y)
+load 150 N on hook.arm.side(+z)
+loadcase tug { load 100 N on hook.arm.side(+z) toward -y }
+
+check single_solid(hook)
+check min_wall(hook) >= 1.6
+check printable(hook)
+check safety_factor(hook) >= 2
+check deflection(hook) <= 2 mm

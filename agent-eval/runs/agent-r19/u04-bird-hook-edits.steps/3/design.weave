@@ -1,0 +1,83 @@
+design leash_hook "Wall hook for two dog leashes and a roll of poo bags, two hidden screws"
+
+param bay = 26 in 20..32 "Flat width for each leash"
+param rib_h = 8 in 5..10 "Height of the divider between the leashes"
+param rib_top = 3 in 2..5 "Width of the divider at its crest"
+param plate_t = 9 in 8.5..12
+param arm_t = 10 in 8..12 "Thickness of the hook arm"
+param reach = 32 in 25..45 "Clear room between plate and tip"
+param arm_z = 34 in 32..38 "Height of the arm's middle"
+param tip_rise = 27 in 22..30 "Tip's middle above the arm's middle"
+param screw_d = 4.5 in 4.2..5.5 "Clearance for a 4 mm wood screw"
+param screw_low = 12 in 10..14 "Below the arm, clear for a screwdriver"
+param screw_high = 86 in 84..88 "Between tip and shelf, clear for a screwdriver"
+param plug_d = 10 in 9.5..10 "Hole over each screw head"
+param plug_t = 3 in 2.5..3.5 "Depth of that hole"
+param plug_gap = 0.05 in 0..0.2 "Gap round a plug, each side: smaller is tighter"
+param roll_l = 60 in 40..80 "Poo bag roll, length"
+param roll_d = 32 in 25..45 "Poo bag roll, diameter"
+param shelf_t = 4 in 3..6
+param shelf_z = 110 in 108..125 "Top of the shelf floor"
+param lip_h = 11 in 8..14 "Front lip above the shelf floor"
+param stop_h = 3 in 2..5 "End stops, 45 degree inner slope"
+
+// the divider has 45 degree flanks, so it prints without support
+let rib_foot = rib_top + 2*rib_h
+let width = max(2*bay + rib_foot, roll_l + 2 + 2*(stop_h + 2))
+let plate_h = shelf_z + 22
+let lip_y = -(plate_t + roll_d + 2 + shelf_t/2)   // middle of the lip
+let arm_top = arm_z + arm_t/2
+let tip_y = -(plate_t + reach + arm_t/2)
+
+mounted on wall
+
+// The wall is the plane y = 0; the hook reaches toward -y.
+// One constant profile, printed on its side: the layers run along the hook.
+part hook material PETG print: -x {
+  plate = polygon([0, 0, r: 1], [0, plate_h, r: 1], [-plate_t, plate_h, r: 5], [-plate_t, 0, r: 5], h: width) at {x: -width/2, y: 0, z: 0} along +x
+  arm = add stroke([-arm_t/2 - 0.5, arm_z], [tip_y + 3, arm_z], [tip_y - 3, arm_z + tip_rise], w: arm_t, r: 14, h: width, round: true) at {x: -width/2, y: 0, z: 0} along +x
+  shelf = add stroke([-shelf_t/2 - 0.5, shelf_z - shelf_t/2], [lip_y, shelf_z - shelf_t/2], [lip_y, shelf_z + lip_h - shelf_t/2], w: shelf_t, r: 7, h: width, round: true) at {x: -width/2, y: 0, z: 0} along +x
+  brace = fillet edges(plate.side(3), shelf.side(-z)) 8
+  root = fillet edges(plate.side(3), arm.side(+z)), edges(plate.side(3), arm.side(-z)) 6
+  rib = add polygon([-rib_foot/2 - 1, arm_top - 1], [rib_foot/2 + 1, arm_top - 1], [rib_top/2, arm_top + rib_h, r: 1.2], [-rib_top/2, arm_top + rib_h, r: 1.2], h: reach + 5) at {x: 0, y: -plate_t + 1, z: 0} along -y
+  stop_l = add polygon([-width/2, shelf_z - 1], [-width/2 + stop_h + 3, shelf_z - 1], [-width/2 + 2, shelf_z + stop_h], [-width/2, shelf_z + stop_h], h: roll_d + 4) at {x: 0, y: -plate_t + 1, z: 0} along -y
+  stop_r = add polygon([width/2, shelf_z - 1], [width/2 - stop_h - 3, shelf_z - 1], [width/2 - 2, shelf_z + stop_h], [width/2, shelf_z + stop_h], h: roll_d + 4) at {x: 0, y: -plate_t + 1, z: 0} along -y
+  soft = chamfer outside 1.2
+  seats = cut cylinder(d: plug_d, h: plug_t) on plate.side(3) at [{x: 0, z: screw_low}, {x: 0, z: screw_high}]
+  screws = cut hole(d: screw_d, csk: 9) on seats.floor at [{x: 0, z: screw_low}, {x: 0, z: screw_high}] through
+}
+
+// Push-in plugs over the screw heads, flush with the plate; the notch is for prying one out.
+for i, pz in [screw_low, screw_high] {
+  part plug[i] material PETG print: -y {
+    disc = cylinder(d: plug_d - 2*plug_gap, h: plug_t - 0.2) at {x: 0, y: -plate_t, z: pz} along +y
+    lead = chamfer disc.top.edges 0.5
+    notch = cut box(x: 3, y: 1.2, z: 1.2) at {x: 0, y: -plate_t, z: pz - plug_d/2}
+    foot = chamfer edges(disc.bottom, [disc, notch]) 0.4
+  }
+}
+
+part roll reference weighs 0.1 kg {
+  bags = cylinder(d: roll_d, h: roll_l) at {x: -roll_l/2, y: -plate_t - 1 - roll_d/2, z: shelf_z + roll_d/2} along +x
+}
+
+hardware 4x40 wood screw x2 at hook.screws "into a stud, or wall plugs"
+
+fixed hook.screws
+rests hook.plate.side(+y)
+// dogs pulling on leashes left on the hook: both at once, or one only
+load 300 N on hook.arm.side(+z)
+loadcase tug { load 200 N on hook.arm.side(2) toward -y }
+loadcase one_down { load 150 N on hook.arm.side(+z) within x (rib_foot/2)..(width/2) }
+loadcase one_tug { load 100 N on hook.arm.side(2) within x (rib_foot/2)..(width/2) toward -y }
+// someone leaning a hand on the shelf, or pulling hard at its lip
+loadcase shelf_down { load 50 N on hook.shelf.side(+z) }
+loadcase shelf_pull { load 30 N on hook.shelf.side(-y) toward -y }
+
+check gap(roll, hook.stop_l) >= 0.5
+check gap(roll, hook.stop_r) >= 0.5
+check single_solid(hook)
+check min_wall(hook) >= 1.6
+check printable(hook)
+check safety_factor(hook) >= 2
+check deflection(hook) <= 2 mm

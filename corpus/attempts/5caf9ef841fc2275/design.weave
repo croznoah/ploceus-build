@@ -1,0 +1,47 @@
+design sponge_holder "Upright sponge rack that drains itself into the sink"
+
+// your sponge, standing on its long edge
+param sponge_l = 110 in 80..140
+param sponge_t = 30 in 15..40
+param sponge_h = 70 in 50..100
+param play = 6 in 3..12          // total slack, so a swollen sponge still lifts out
+param seat_z = 15 in 13..20      // underside of the sponge above the counter
+param grip_h = 36 in 25..50      // how far the fingers reach up the sponge
+param rib_w = 3.6 in 3..6
+param wall = 2.8 in 2..4
+param lip_t = 3.2 in 3..5        // floor thickness at the spout tip
+param fall = 5 in 3..6           // drop from back to spout tip
+
+let slot_w = sponge_t + play
+let fin = 8
+let hx = sponge_l/2 + 7          // half width of the tray
+let hy = slot_w/2 + fin + 6      // half depth of the tray
+let tip = -hy - 24               // spout tip, hangs over the sink
+let sx = 27                      // half width of the spout
+let pitch = (sponge_l - 22) / 4
+let s = slot_w/2
+
+part sponge reference {
+  foam = rounded_box(sponge_l, sponge_t, h: sponge_h, r: 3) at {x: 0, y: 0, z: seat_z}
+}
+
+part rack material PETG color "#7fa99b" {
+  base = polygon([-hx, hy, r: 12], [-hx, -hy, r: 14], [-sx, tip + 6, r: 14], [-sx, tip], [sx, tip], [sx, tip + 6, r: 14], [hx, -hy, r: 14], [hx, hy, r: 12], h: lip_t + fall)
+  // the floor falls all the way to the spout
+  slope = cut polygon([tip - 1, lip_t], [hy + 1, lip_t + fall], [hy + 1, 40], [tip - 1, 40], h: 2*hx + 10) at {x: -hx - 5, y: 0, z: 0} along +x
+  rim = add stroke([-sx + wall/2, tip], [-sx + wall/2, tip + 6], [-hx + wall/2, -hy + wall/2], [-hx + wall/2, hy - wall/2], [hx - wall/2, hy - wall/2], [hx - wall/2, -hy + wall/2], [sx - wall/2, tip + 6], [sx - wall/2, tip], w: wall, r: 11, h: 12) at {x: 0, y: 0, z: 0}
+  for i in 1..5 {
+    rib[i] = add polygon([-s - fin, 1], [s + fin, 1], [s + fin, seat_z + 4], [s + 5, seat_z + grip_h, r: 2.2], [s + 0.5, seat_z + grip_h, r: 2.2], [s, seat_z, r: 5], [-s, seat_z, r: 5], [-s - 0.5, seat_z + grip_h, r: 2.2], [-s - 5, seat_z + grip_h, r: 2.2], [-s - fin, seat_z + 4], h: rib_w) at {x: (i - 3)*pitch - rib_w/2, y: 0, z: 0} along +x
+  }
+  // stops drips creeping back under the spout
+  drip = cut box(x: 2*sx - 8, y: 2, z: 1) at {x: 0, y: tip + 4, z: 0}
+}
+
+// someone shoves one finger sideways while grabbing the sponge
+fixed rack.base.bottom
+load 20 N on rack.rib[3] toward -y
+check safety_factor(rack) >= 2
+check single_solid(rack)
+check min_wall(rack) >= 1.6
+check fits_bed(rack, bed: size(220, 220, 250))
+check tip_angle(rack, with: sponge) >= 15

@@ -322,6 +322,12 @@ impl<'a> Shape<'a> {
         self.rounds.iter().filter(|r| r.hollow && r.turn > 0.95 * std::f64::consts::TAU)
     }
 
+    /// Straight round bores, whatever else opens into them: a drill still goes down one that others
+    /// cross. (A round corner or a groove is not one: less than half a turn is left of it.)
+    pub fn bores(&self) -> impl Iterator<Item = &Round> {
+        self.rounds.iter().filter(|r| r.hollow && r.turn > 0.6 * std::f64::consts::TAU)
+    }
+
     /// The part's own directions: its axes, the ways its flat faces look and its holes run, the ones
     /// with most skin first.
     pub fn directions(&self) -> Vec<Vec3> {

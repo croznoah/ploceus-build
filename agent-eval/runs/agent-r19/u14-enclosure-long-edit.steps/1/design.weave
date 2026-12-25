@@ -1,0 +1,123 @@
+design pi_zero_oled_case "Wall case for a Raspberry Pi Zero 2 W with a 1.3 inch OLED on the front"
+// Wall is the plane y = 0, the front looks toward -y, plugs go in from below.
+
+param wall = 2.4 in 2..4            // side walls
+param front_t = 3.4 in 3.4..5       // front face
+param back_t = 3 in 2.8..5          // back plate
+param lift = 6 in 3..8              // Pi off the back plate
+param spacer = 5 in 3..6            // nylon spacer on both sides of the Pi: keeps the PLA off the hot board
+param pcb_t = 1.4 in 1..1.8         // Pi board thickness: measure yours
+param wire_room = 16 in 10..30      // Pi face to OLED back; about 24 with a pin header and jumper plugs
+param side_gap = 3 in 2.5..8        // Pi end to side wall (the SD card sticks out about 2.5)
+param port_gap = 1.5 in 1.2..3      // Pi lower edge to the bottom wall
+param head_room = 18 in 17..30      // above the Pi: the wall screws
+param oled_z = 8 in 4..12           // display middle above the Pi's middle
+param key_gap = 50 in 40..54        // between the wall screws
+
+let pad = 2                         // OLED board off the front's inner face (glass is 1.6)
+let y_pi = back_t + lift            // Pi's underside, out from the wall
+let y_face = y_pi + pcb_t           // Pi's component side
+let y_oled = y_face + wire_room     // OLED's back
+let y_in = y_oled + 1.6 + pad       // front's inner face
+let depth = y_in + front_t
+let room = size(65 + 2*side_gap, 30 + port_gap + head_room)
+let outer = size(room.x + 2*wall, room.y + 2*wall)
+let mid_z = (head_room - port_gap) / 2
+let pi_pts = [{x: -29, z: -11.5}, {x: 29, z: -11.5}, {x: -29, z: 11.5}, {x: 29, z: 11.5}]
+let oled_pts = [for sx in [-1, 1], sz in [-1, 1]: {x: sx*15.24, z: oled_z + sz*13.97}]
+let vent_l = y_in - back_t - 5       // vent slots: from the back plate's lip to near the front
+let vent_y = -(back_t + 3 + vent_l/2)
+let y_port = y_face + 1.5           // middle of the sockets
+
+mounted on wall
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PLA }
+
+// a multilayer board: its copper planes spread the heat
+material copper_board from g10 { conductivity: 15 W/m/K }
+
+let vent_f0 = y_port + 4.75 + 1.8    // the slots in front of the sockets
+let vent_f1 = back_t + 3 + vent_l
+
+part pi reference material copper_board {
+  board = std.raspberry_pi_zero_2_w(pcb_t: pcb_t) at {x: 0, y: -y_pi, z: 0} along -y
+  mount = cut hole(d: 2.75) on board.top at pi_pts through
+  chip  = add box(x: 14, z: 14, y: 1.2) on board.top at {x: -4, z: 1}
+  hdmi_s  = add box(x: 11.2, z: 7.5, y: 3.2) on board.top at {x: -20.1, z: -11.75}
+  usb_s   = add box(x: 7.5, z: 5.5, y: 2.7) on board.top at {x: 8.9, z: -12.75}
+  power_s = add box(x: 7.5, z: 5.5, y: 2.7) on board.top at {x: 21.5, z: -12.75}
+  sd      = add box(x: 15, z: 11, y: 1) on board.top at {x: -27.5, z: 1.9}
+  hdmi_in  = cut port(10.4, 2.4) on hdmi_s.side(-z)
+  usb_in   = cut port(6.9, 1.85) on usb_s.side(-z)
+  power_in = cut port(6.9, 1.85) on power_s.side(-z)
+}
+part oled reference {
+  board = std.oled_display("OLED-1.3-128x64-938") at {x: 0, y: -y_oled, z: oled_z} along -y
+  mount = cut hole(d: 2.6) on board.bottom at oled_pts through
+}
+
+for i in 1..4 {
+  part spacer_n[i] reference material nylon {     // bought: M2.5 nylon spacer, 5 mm outside, 5 mm long
+    body = tube(od: 5, id: 2.7, h: spacer) at {x: pi_pts[i].x, y: -(y_pi - spacer), z: pi_pts[i].z} along -y
+  }
+  part spacer_f[i] reference material nylon {     // the same between the Pi and the front's posts
+    body = tube(od: 5, id: 2.7, h: spacer) at {x: pi_pts[i].x, y: -y_face, z: pi_pts[i].z} along -y
+  }
+}
+
+part back material PLA print: +y color "#3b4148" {
+  plate = rounded_box(outer, h: back_t, r: 6) at {x: 0, y: 0, z: mid_z} along -y
+  lip   = add rounded_box(room.x - 0.5, room.y - 0.5, h: 1.6, r: 3.4) on plate.top
+  lip_c = cut rounded_box(room.x - 4.1, room.y - 4.1, h: 1.6, r: 1.8) at {x: 0, y: -back_t, z: mid_z} along -y
+  posts = add cylinder(d: 6, h: lift - spacer) on plate.top at pi_pts
+  screws = cut hole(M2.5 countersunk) on plate.bottom at pi_pts through
+  key_in   = cut hole(d: 8.6) on plate.top at [{x: -key_gap/2, z: 20}, {x: key_gap/2, z: 20}] through
+  key_slot = cut box(x: 4.4, z: 6, y: back_t) on plate.top at [{x: -key_gap/2, z: 23}, {x: key_gap/2, z: 23}]
+  key_end  = cut hole(d: 4.4) on plate.top at [{x: -key_gap/2, z: 26}, {x: key_gap/2, z: 26}] through
+}
+
+part front material PLA print: -y color "#e8e6e0" {
+  shell  = rounded_box(outer, h: depth - back_t, r: 6) at {x: 0, y: -back_t, z: mid_z} along -y
+  cavity = cut pocket(inset: wall, depth: y_in - back_t, r: 3.6) on shell.bottom
+  posts  = add cylinder(d: 5.5, h: y_in - y_face - spacer) on cavity.floor at pi_pts
+  pilot  = cut hole(M2.5 tap, depth: 11) on posts.top at pi_pts
+  pads   = add box(x: 7, z: 5, y: pad) on cavity.floor at [for sx in [-1, 1], sz in [-1, 1]: {x: sx*15.24, z: oled_z + sz*14.5}]
+  oled_s = cut hole(M2 tap, depth: 4.6) on pads.top at oled_pts
+  window = cut rounded_box(32.5, 21, h: front_t, r: 1) on shell.top at {x: 0, z: oled_z}
+  hdmi_w = cut slot(17, 9.5, h: wall) on shell.side(-z) at {x: -20.1, y: -y_port}
+  usb_w  = cut slot(12.6 + 13, 9.5, h: wall) on shell.side(-z) at {x: 15.2, y: -y_port}
+  sd_w   = cut rounded_box(h: wall, 8, 16, r: 2) on shell.side(-x) at {y: -y_port, z: 1.9}
+  vent_t = cut box(x: 3.2, y: vent_l, z: wall) on shell.side(+z) at [for i in 1..12: {x: (i - 6.5)*5.2, y: vent_y}]
+  vent_b = cut box(x: 3.2, y: vent_l, z: wall) on shell.side(-z) at [for i in 1..2: {x: -7.2 + (i - 1)*5.2, y: vent_y}]
+  vent_f = cut box(x: 3.2, y: vent_f1 - vent_f0, z: wall) on shell.side(-z) at [for i in [2, 3, 4, 7, 8, 9, 10, 11]: {x: -28 + (i - 1)*5.2, y: -(vent_f0 + vent_f1)/2}]
+  vent_s = cut box(z: 3.2, y: vent_l, x: wall) on shell.side(+x) at [for i in 1..7: {z: (i - 3)*5.2, y: vent_y}]
+  vent_l1 = cut box(z: 3.2, y: vent_l, x: wall) on shell.side(-x) at [for i in 6..7: {z: (i - 3)*5.2, y: vent_y}]
+  bevel  = chamfer edges(shell.top, window) 2
+  soft   = chamfer edges(shell.top, shell) 1
+}
+
+hardware M2.5x25 countersunk cross screw x4 at back.screws "case and Pi, from behind"
+hardware M2x6 pan x4 at oled.mount "OLED"
+hardware "wall screw, 4 mm shank, head up to 8 mm" x2
+
+hardware "M2.5 nylon spacer, 5 mm outside, 5 mm long" x8 "four behind the Pi, four in front"
+accept W0521 back.screws "the spacers and the Pi fill the gap: it is clamped between the back and front posts"
+
+// 1 W: a light, steady job (assumed average). The nylon spacers keep the PLA off the hot board
+heat 1 W on pi.chip.top
+ambient 25 degC
+check temperature(pi) <= 80 degC
+check keeps_shape(front)
+check keeps_shape(back)
+// a hard tug on the cables
+fixed back.key_end
+load 40 N on back.plate.side(-z) toward -z
+check safety_factor(back) >= 2
+check plugs_in(pi.hdmi_in)
+check plugs_in(pi.usb_in)
+check plugs_in(pi.power_in)
+check single_solid(front)
+check single_solid(back)
+check min_wall(front) >= 0.8
+check min_wall(back) >= 1.2
+check assembly_order()
+check gap(oled, pi) >= 5

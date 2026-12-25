@@ -1,0 +1,152 @@
+inst PETG yield 45 MPa in the peak's direction; peak 13.6 MPa at (-13, -21.6, 85), on `nose.round(10
+  pass  safety_factor(pawl, case: press) >= 2  (safety_factor(pawl, case: press) is 2.48 (against PETG yield 44.8 MPa in the peak's direction; peak 18.1 MPa at (-68.2, -29.9, 97)) in case pr
+  pass  safety_factor(ratchet, case: tooth) >= 2  (safety_factor(ratchet, case: tooth) is 5.93 (against PETG yield 45 MPa in the peak's direction; peak 7.59 MPa at (-9.4, -22, 81.5), where `
+  pass  safety_factor(drum, case: crank) >= 2  (safety_factor(drum, case: crank) is 2.68 (against PETG yield 44.2 MPa in the peak's direction; peak 16.5 MPa at (0.6, -99.5, 104.8), where `fl
+  pass  deflection(drum, case: crank) <= 2 mm  (deflection(drum, case: crank) is 0.25 mm at (55.7, -97.5, 113) in case crank [FEA: 49,922 quadratic tets, 2429 ms; fine FEA: the quick one cou
+  pass  assembly_order()  (1. start with `table`; 2. `cable`: in from +z (set straight on); 3. `drum`: in from -y (51.5 mm along +y); 4. `ratchet`: in from +z (189.94 mm along -z); 5. 4 x M4
+end: 1 error, 0 warnings; 11 checks pass; first error[E0641] frame.pivot.bore; fix: its faces are: frame.pivot.side; all of them, with fixes, under `problems` above
+built in 2900 ms, 9 parts, 1 error, 0 warnings (1 accepted); 11 checks pass
+note[N0300] motion: `drum` hinge about +y through (0, 0, 36), 0..360° (with `pawl` following in steps, 6.1° a turn): moves freely, hits nothing
+note[N0300] motion: `grip` hinge about +y through (0, 0, 108), 0..360° on `drum`: moves freely, hits nothing
+note[N0201] hardware: 1x M8x100 hex bolt at `frame.axle`: 100 mm long from under the head; held by a lock nut and washer against `drum`, 85.5 mm from the face it goes in at, 3.3 mm of the bolt past it
+note[N0201] hardware: 1x M6x40 button head screw at `pawl.bore`: 40 mm long from under the head; held by a lock nut and washer against `frame`, 26.5 mm from the face it goes in at, 4.3 mm of the bolt past it
+note[N0201] hardware: 4x M4x25 socket at `ratchet.screws`: 25 mm long from under the head; thread 15.5 mm into `drum`
+note[N0201] hardware: 1x M6x80 countersunk at `drum.crank`: 80 mm long from the face (head sunk in); held by a lock nut and washer against `grip`, 68.6 mm from the face it goes in at, 2.2 mm of the bolt past it
+note[N0201] hardware: 1x M6 nut (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x M8x60 hex head screw at `clamp_knob.bore`: 60 mm long from under the head; bites into nothing in the design
+note[N0201] hardware: 1x M8 nut at `frame.nut_`: pocket opens +z; screw `clamp_knob.bore` enters from the opposite side (pulls nut into seat)
+note[N0201] hardware: 1x M8 nut (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x 0.5x5.5x30 din 2098 spring at `frame.seat`
+note[N0600] structural: `frame` case clamped, FEA: 73,242 quadratic tets, 2472 ms: deflection 2.82 mm at (-0.2, 59.3, -71.5) toward -z tilted 32.8° toward -y; … [more: --detail N0600]
+note[N0600] structural: `frame` case pull, FEA: 73,242 quadratic tets, 2444 ms: deflection 0.374 mm at (-25.9, -20, 103.9) toward (-0.009, -0.979, -0.203); … [more: --detail N0600]
+note[N0600] structural: `pawl` case hold, FEA: 28,679 quadratic tets, 1001 ms: deflection 0.404 mm at (-0.3, -31, 79.6) toward (-0.571, -0.192, -0.798); stress … [more: --detail N0600]
+note[N0600] structural: `pawl` case press, FEA: 28,679 quadratic tets, 1105 ms: deflection 2.78 mm at (-115.1, -54.3, 119.7) toward (-0.304, -0.121, -0.945); … [more: --detail N0600]
+note[N0600] structural: `ratchet` case tooth, FEA: 20,531 quadratic tets, 2295 ms: deflection 0.0625 mm at (-12.4, -22.6, 82.4) toward (0.909, 0.143, 0.391); … [more: --detail N0600]
+note[N0600] structural: `drum` case crank, FEA: 49,922 quadratic tets, 2429 ms: deflection 0.25 mm at (55.7, -97.5, 113) toward (0.299, 0.952, -0.071); stress … [more: --detail N0600]
+note[N0590] accepted W0752 `drum` ("ring 7 mm wide round the axle hole: a dab of support, easily reached"): `drum` lying on its -y side bridges too far: … [more: --detail N0590]
+problems: E0641 frame.pivot.bore (each with its fix under `problems` at the end)
+
+part table (reference): 300 x 160 x 40 mm (x -150..150, y 3..163, z -40..0), 1,920,000 mm³, 6 faces
+  slab  box 300x160x40 at …    +1,920,000 mm³  [x -150..150, y 3..163, z -40..0]
+
+part frame (PETG, printed): 115 x 96 x 178 mm (x -80..35, y -31..65, z -74..104), 420,312 mm³, 64 faces, keeps 1.9 ml of water standing after a rinse (18 mm deep), 3 holes or loops through
+  (10 features built; --detail frame lists them)
+
+part ratchet (PETG, printed): 190 x 17.2 x 190 mm (x -95..95, y -37.5..-20.3, z -59..131), 206,845 mm³, 67 faces, 5 holes or loops through
+  (6 features built; --detail ratchet lists them)
+
+part drum (PETG, printed): 190 x 62 x 189.966 mm (x -95..95, y -99.5..-37.5, z -58.966..131), 314,733 mm³, 41 faces, 9 holes or loops through
+  (13 features built; --detail drum lists them)
+
+part cable (reference): 178 x 51 x 178 mm (x -89..89, y -89..-38, z -53..125), 1,070,591 mm³, 4 faces, 1 hole or loop through
+  coil  tube d178/70.4 at … along -y    +1,070,591 mm³  [x -89..89, y -89..-38, z -53..125]
+
+part grip (PETG, printed): 30.021 x 74 x 30.021 mm (x -15.011..15.011, y -174.1..-100.1, z 92.989..123.011), 37,331.3 mm³, 8 faces, 1 hole or loop through
+  (4 features built; --detail grip lists them)
+
+part pawl (PETG, printed): 115.14 x 34 x 42.17 mm (x -115.44..-0.3, y -54.3..-20.3, z 79.6..121.77), 20,929.9 mm³, 38 faces, 1 hole or loop through
+  (5 features built; --detail pawl lists them)
+
+part clamp_knob (PETG): 44.962 x 44.962 x 16 mm (x -22.481..22.481, y 11.519..56.481, z -111..-95), 22,442.5 mm³, 26 faces, 1 hole or loop through
+  (4 features built; --detail clamp_knob lists them)
+
+part clamp_pad (PETG, printed): 36 x 36 x 10 mm (x -18..18, y 16..52, z -50..-40), 9,844.5 mm³, 7 faces
+  (3 features built; --detail clamp_pad lists them)
+
+checks
+  pass  single_solid(frame, ratchet, drum, grip, pawl, clamp_knob, clamp_pad)  [C0101]
+  pass  fits_bed(frame, ratchet, drum, bed: size(220, 220, 250))  [C0102]
+  pass  gap(pawl, frame) >= 0.25  (gap(pawl, frame) is 0.3 mm at the closest, near (-0.3, -20.2, 79.6), between `pawl.nose` and `frame.c_clamp`)  [C0202]
+  pass  safety_factor(frame, case: clamped) >= 2  (safety_factor(frame, case: clamped) is 3.04 (against PETG yield 43.8 MPa in the peak's direction; peak 14.4 MPa at (32.1, 0.2, -1.5), on `c_clamp.round(5)`) in case clamped [FEA: 73,242 quadratic tets, 2472 ms; fine FEA: the quick one could not … [more: --detail all]
+  pass  safety_factor(frame, case: pull) >= 2  (safety_factor(frame, case: pull) is 6.61 (against PETG yield 39.6 MPa in the peak's direction; peak 5.99 MPa at (-4.3, -20, 34.7), where `c_clamp.side(10)` meets `axle.bore`) in case pull [FEA: 73,242 quadratic tets, 2444 ms; fine FEA: the quick one … [more: --detail all]
+  pass  safety_factor(pawl, case: hold) >= 2  (safety_factor(pawl, case: hold) is 3.3 (against PETG yield 45 MPa in the peak's direction; peak 13.6 MPa at (-13, -21.6, 85), on `nose.round(10)`) in case hold [FEA: 28,679 quadratic tets, 1001 ms; fine FEA: the quick one could not answer]; assumes … [more: --detail all]
+  pass  safety_factor(pawl, case: press) >= 2  (safety_factor(pawl, case: press) is 2.48 (against PETG yield 44.8 MPa in the peak's direction; peak 18.1 MPa at (-68.2, -29.9, 97)) in case press [FEA: 28,679 quadratic tets, 1105 ms; fine FEA: the quick one could not answer]; assumes solid, as the … [more: --detail all]
+  pass  safety_factor(ratchet, case: tooth) >= 2  (safety_factor(ratchet, case: tooth) is 5.93 (against PETG yield 45 MPa in the peak's direction; peak 7.59 MPa at (-9.4, -22, 81.5), where `wheel.bottom` meets `wheel.side(1)`) in case tooth [FEA: 20,531 quadratic tets, 2295 ms; fine FEA: the quick … [more: --detail all]
+  pass  safety_factor(drum, case: crank) >= 2  (safety_factor(drum, case: crank) is 2.68 (against PETG yield 44.2 MPa in the peak's direction; peak 16.5 MPa at (0.6, -99.5, 104.8), where `flange.top` meets `crank.bore`) in case crank [FEA: 49,922 quadratic tets, 2429 ms; fine FEA: the quick one … [more: --detail all]
+  pass  deflection(drum, case: crank) <= 2 mm  (deflection(drum, case: crank) is 0.25 mm at (55.7, -97.5, 113) in case crank [FEA: 49,922 quadratic tets, 2429 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0301]
+  pass  assembly_order()  (1. start with `table`; 2. `cable`: in from +z (set straight on); 3. `drum`: in from -y (51.5 mm along +y); 4. `ratchet`: in from +z (189.94 mm along -z); 5. 4 x M4 through `ratchet.screws` into `drum` (driver from +y, clear for 80 mm); 6. `frame`: in from -x (185 mm along … [more: --detail all]
+note[N0311] mechanism: driven by `drum` from 0° to 360°, round and round; `grip` ranges -360° to 0°; `pawl` ranges 0° to 6.1°; turns back at 4.4° at `drum` = … [more: --detail N0311]
+note[N0300] motion: `drum` hinge about +y through (0, 0, 36), 0..360° (with `pawl` following in steps, 6.1° a turn): moves freely, hits nothing
+note[N0300] motion: `grip` hinge about +y through (0, 0, 108), 0..360° on `drum`: moves freely, hits nothing
+note[N0200] screws: M4 through `ratchet.screws`: `frame` sits over 4 of 4 (7.95 mm out), so drive them before it goes on
+note[N0200] screws: M6 through `drum.crank`: `cable` sits over 1 of 1 (51.45 mm out), so drive them before it goes on
+note[N0200] screws: M6 through `pawl.bore`: `ratchet` sits over 1 of 1 (5.95 mm out), so drive them before it goes on
+note[N0200] screws: M8 through `clamp_knob.bore` x1 go into the M8 nuts on the hardware list; DRIVER BLOCKED for 1 of 1: straight out of the hole, `clamp_knob` … [more: --detail N0200]
+note[N0102] stands on the table (z -111) on: `clamp_knob.body` within x -22.5..22.5, y 11.5..56.5; `clamp_knob.grips` (8 copies) within x -22.5..22.5, y 11.5..56.5; `clamp_knob.head` within x -7.7..7.7, y 27.4..40.7
+note[N0201] hardware: 1x M8x100 hex bolt at `frame.axle`: 100 mm long from under the head; held by a lock nut and washer against `drum`, 85.5 mm from the face it goes in at, 3.3 mm of the bolt past it
+note[N0201] hardware: 1x M6x40 button head screw at `pawl.bore`: 40 mm long from under the head; held by a lock nut and washer against `frame`, 26.5 mm from the face it goes in at, 4.3 mm of the bolt past it
+note[N0201] hardware: 4x M4x25 socket at `ratchet.screws`: 25 mm long from under the head; thread 15.5 mm into `drum`
+note[N0201] hardware: 1x M6x80 countersunk at `drum.crank`: 80 mm long from the face (head sunk in); held by a lock nut and washer against `grip`, 68.6 mm from the face it goes in at, 2.2 mm of the bolt past it
+note[N0201] hardware: 1x M6 nut (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x M8x60 hex head screw at `clamp_knob.bore`: 60 mm long from under the head; bites into nothing in the design
+note[N0201] hardware: 1x M8 nut at `frame.nut_`: pocket opens +z; screw `clamp_knob.bore` enters from the opposite side (pulls nut into seat)
+note[N0201] hardware: 1x M8 nut (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x 0.5x5.5x30 din 2098 spring at `frame.seat`
+note[N0202] bill of materials: make frame (533.8 g PETG, 420.3 cm³), ratchet (262.7 g PETG, 206.8 cm³), drum (399.7 g PETG, 314.7 cm³), grip (47.4 g PETG, 37.3 … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `frame`: 4 (1 along x [x -35..34.6, y -20, z -74]; 2 slanted [x -21.2..34.6, y 0, z 56.3..101.8] [x … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `drum`: 4 (2 along y [x -2.6, y -97.5..-89.5, z -59] [x 2.6, y -97.5..-89.5, z -59]; 2 along z [x -2.6, y -99.5, z -57..-55.8] [x 2.6, y -99.5, z -57..-55.8])
+note[N0110] gaps between parts: `table` touches `frame` over x -35..34.6, y 3..63.3, z 0; `table` touches `clamp_pad` over x -18..18, y 16..52, z -40; `frame` … [more: --detail N0110]
+note[N0604] print: `frame` lies on its +x side (`print: +x`): 96 x 178 x 115 mm, 4521.9 mm² on the bed; needs no support; bridges `nut_.side(3)` 7.7 mm (within … [more: --detail N0604]
+note[N0604] print: `ratchet` lies on its -y side (`print: -y`): 190 x 190 x 17.2 mm, 28213.2 mm² on the bed; needs no support; the load path from … [more: --detail N0604]
+note[N0604] print: `drum` lies on its -y side (`print: -y`): 190 x 189.9 x 62 mm, 20324.7 mm² on the bed; needs support under 1 face (355.9 mm²): … [more: --detail N0604]
+note[N0604] print: `grip` lies on its +y side (`print: +y`): 30 x 30 x 74 mm, 202.6 mm² on the bed; needs no support; bridges `under.floor` 14.9 mm (within the 15 mm it spans)
+note[N0604] print: `pawl` lies on its +y side (`print: +y`): 115.1 x 42.2 x 34 mm, 1407.2 mm² on the bed; needs no support; the load path from `pawl.bore.bore` … [more: --detail N0604]
+note[N0604] print: `clamp_knob` lies on its -z side as modelled: 45 x 45 x 16 mm, 1347.4 mm² on the bed; needs no support; bridges `head.floor` 13.3 mm (within the 15 mm it spans)
+note[N0604] print: `clamp_pad` lies on its +z side (`print: +z`): 36 x 36 x 10 mm, 1014.3 mm² on the bed; needs no support
+note[N0602] material: `frame` PETG 533.8 g solid, about 533.8 g printed, 174.75 m of filament; `ratchet` PETG 262.7 g solid, about 262.7 g printed, 86 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 3 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `ratchet`; plate 2: `drum`; plate 3: `frame`, … [more: --detail N0603]
+note[N0600] structural: `frame` case clamped, FEA: 73,242 quadratic tets, 2472 ms: deflection 2.82 mm at (-0.2, 59.3, -71.5) toward -z tilted 32.8° toward -y; … [more: --detail N0600]
+note[N0600] structural: `frame` case pull, FEA: 73,242 quadratic tets, 2444 ms: deflection 0.374 mm at (-25.9, -20, 103.9) toward (-0.009, -0.979, -0.203); … [more: --detail N0600]
+note[N0600] structural: `pawl` case hold, FEA: 28,679 quadratic tets, 1001 ms: deflection 0.404 mm at (-0.3, -31, 79.6) toward (-0.571, -0.192, -0.798); stress … [more: --detail N0600]
+note[N0600] structural: `pawl` case press, FEA: 28,679 quadratic tets, 1105 ms: deflection 2.78 mm at (-115.1, -54.3, 119.7) toward (-0.304, -0.121, -0.945); … [more: --detail N0600]
+note[N0600] structural: `ratchet` case tooth, FEA: 20,531 quadratic tets, 2295 ms: deflection 0.0625 mm at (-12.4, -22.6, 82.4) toward (0.909, 0.143, 0.391); … [more: --detail N0600]
+note[N0600] structural: `drum` case crank, FEA: 49,922 quadratic tets, 2429 ms: deflection 0.25 mm at (55.7, -97.5, 113) toward (0.299, 0.952, -0.071); stress … [more: --detail N0600]
+note[N0702] water: `frame` fills with up to 0.1 ml in 1 basin(s), 0.1 ml stays after draining: basin 1 on `frame.seat.floor`: 0.1 ml, 3 mm deep, lowest at … [more: --detail N0702]
+note[N0703] balance: `drum` with `ratchet`, `cable`, `grip` (2.037 kg) turns about the y axis through (0, 0, 36): centre of mass (0, -65.4, 38.2) at 2.2 mm … [more: --detail N0703]
+note[N0703] balance: `grip` (47.411 g) runs true: its centre of mass is on its axis, inertia 5092 g·mm² about it
+note[N0703] balance: `pawl` (26.581 g) turns about the y axis through (-42, 0, 90): centre of mass (-67.7, -30.7, 102) at 28.4 mm from the axis, inertia 53426 … [more: --detail N0703]
+note[N0590] accepted W0752 `drum` ("ring 7 mm wide round the axle hole: a dab of support, easily reached"): `drum` lying on its -y side bridges too far: … [more: --detail N0590]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case clamped: 1 load, 1 support; the loads add up to 800 N toward -z
+    force 800 N over frame.nut_.floor (89.6 mm², 1 face) toward -z on `frame`
+    fixed frame.c_clamp.side(under) on `frame` (4,210.8 mm², 1 face, facing -z)
+  case pull: 2 loads, 1 support; the loads add up to 150 N toward -z
+    force 150 N over frame.axle.bore (565.5 mm², 1 face) toward -z on `frame`
+    torque 8 N·m over frame.axle.bore (565.5 mm², 1 face) around +x on `frame`
+    fixed frame.c_clamp.side(under) on `frame` (4,210.8 mm², 1 face, facing -z)
+  case hold: 1 load, 1 support; the loads add up to 200 N toward -x
+    force 200 N over pawl.nose.side(1) (85.7 mm², 1 face) toward -x on `pawl`
+    fixed pawl.bore.bore on `pawl` (128.6 mm², 1 face, facing several ways)
+  case press: 1 load, 1 support; the loads add up to 40 N toward -z
+    force 40 N over pawl.pad.side(4) (20.7 mm², 1 face) toward -z on `pawl`
+    fixed pawl.bore.bore on `pawl` (128.6 mm², 1 face, facing several ways)
+  case tooth: 1 load, 1 support; the loads add up to 200 N toward +x
+    force 200 N over ratchet.wheel.side(2) (52.5 mm², 1 face) toward +x on `ratchet`
+    fixed ratchet.screws.bore on `ratchet` (537.2 mm², 1 face, facing several ways)
+  case crank: 2 loads, 1 support; the loads add up to 60 N toward +x
+    force 60 N over drum.crank.bore (145.1 mm², 1 face) toward +x on `drum`
+    torque 3 N·m over drum.crank.bore (145.1 mm², 1 face) around +z on `drum`
+    fixed drum.taps.bore on `drum` (746.4 mm², 1 face, facing several ways)
+
+problems
+error[E0641] `frame.pivot.bore`: `frame.pivot` has no face `bore`
+  --> design.weave:143:17
+   |  load 200 N on frame.pivot.bore toward -x
+   |                ^^^^^^^^^^^^^^^^
+   = fix: its faces are: frame.pivot.side
+summarised: the full digest is 22752 characters, over the budget of 8000; shortened: long notes, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 0 warnings; 11 checks pass; first error[E0641] frame.pivot.bore; fix: its faces are: frame.pivot.side; all of them, with fixes, under `problems` above
+problems: E0641 frame.pivot.bore, W0752 drum, W0570 pawl (each with its fix under `problems` at the end)
+note[N0300] motion: `grip` hinge about +y through (0, 0, 108), 0..360°: moves freely, hits nothing
+note[N0300] motion: `pawl` hinge about -y through (-42, 0, 90), 0..12°: snaps past `ratchet`: from 1.88° to 5.67° it passes through 0.44 mm of it (`pawl.nose` … [more: --detail N0300]
+note[N0300] motion: `pawl` hinge about -y through (-42, 0, 90), 0..12°: see W0570
+error[E0641] `frame.pivot.bore`: `frame.pivot` has no face `bore`
+warning[W0570] pawl: `pawl` runs into `frame` from 9.31° (free up to there) to the end of its range (12°) (23.9 mm³ at most): `pawl.seat`, `pawl.nose` against `frame.stop_` within [x -78.56..-68.3, y -30.56..-20.3, z 89.84..91.2]; not a snap: they are still in contact at the end of its range (12°), so it never comes free past a catch
+   = fix: make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name. If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason
+end: 1 error, 2 warnings; first error[E0641] frame.pivot.bore; fix: its faces are: frame.pivot.side; all of them, with fixes, under `problems` above
+warning[W0570] pawl: `pawl` runs into `frame` from 9.31° (free up to there) to the end of its range (12°) (23.9 mm³ at most): `pawl.seat`, `pawl.nose` against `frame.stop_` within [x -78.56..-68.3, y -30.56..-20.3, z 89.84..91.2]; not a snap: they are still in contact at the end of its range (12°), so it never comes free past a catch
+wrote r0.png (1 view, drawn on the CPU in 203 ms)
+wrote r1.png (1 view, drawn on the CPU in 137 ms)
+   = fix: its faces are: frame.pivot.side
+wrote s.png (1 view, drawn on the CPU in 163 ms)

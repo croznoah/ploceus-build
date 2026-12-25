@@ -12,7 +12,8 @@ the build lays it flat itself (`note[N0760]` gives the flat size, `--dxf dir` wr
   sheet, `r` the inside of the bends (about `t`; 2 to 3 times `t` for hard aluminium). Its corners are open by `gap`.
   Faces: the floor is `body.bottom` (outside) and `body.top` (inside); the walls are `body.front` (-y), `body.back`,
   `body.left` (-x), `body.right`, with `.side(+y)` for the face of one that looks that way.
-  A lid is the same shape turned over: `at {…} along -z`.
+  A lid is the same shape turned over: `at {…} along -z`. That turns it about x, so its walls change places: `body.front` is then
+  the one at +y, and left and right stay. Holes in a wall: name the face, `on body.front.side(+y)`; `on body.front` alone is all five faces of it.
 - **A bracket or channel**: `stroke([x, y], …, w: t, r: r + t/2, h: width)`, the middle line of the sheet, `r:` to the middle
   of the bend. L: three points. U: four. Z: four.
 - A part bent up on some sides only: a `box` for the flat, then one `add stroke` for each bent side.
@@ -21,6 +22,7 @@ Limits the build checks (W0767 and its neighbours):
 - A bent-up leg is at least about 4 `t` long, measured outside. A hole this close to a bend counts as a short leg too.
 - A hole's edge stays `2.5 t + r` from the start of a bend; a hole is at least `t` across.
 - Tapped holes need metal: a thread in sheet under 2 mm holds little. Use a rivet nut, a clinch nut or a flange with a nut.
+- Rivets are chosen by the thickness they hold: `hardware 3x6 blind rivet x4 at pan.hinge_h` says what it goes through and what its length takes (W0588 names the right one). Heads are twice the shank across: keep them apart.
 
 ```weave
 design enclosure "Folded steel box, its lid screwed on from the sides"
@@ -57,7 +59,7 @@ A box with a lid that lies flush: give the box a flange, a `stroke` with one mor
 - **Router** (plywood, MDF, thick plastic): a round bit leaves a round inside corner, so a square tab does not go into a
   plain slot. `cut routed_box(w, d, h:, bit: 6)` is the opening with a small round relief in each corner (dogbones), placed as a `box` is.
   A notch from an edge: the same shape with its middle on the edge, twice as long as the notch is deep.
-- **Laser** (acrylic, thin steel): corners come out sharp; `cut box` is right. The beam takes about 0.1 to 0.2 mm: say so in your reply, the shop offsets for it.
+- **Laser** (acrylic, plywood to about 6 mm, thin steel): corners come out sharp; `cut box` is right. The beam takes about 0.1 to 0.2 mm: say so in your reply, the shop offsets for it.
 - Slot width = the other sheet's real thickness + 0.2 (plywood sold as 18 mm is often 17.5: make it a `param`).
 - Wood is strong along its grain only; plywood along its two directions, weak through its thickness.
 - Many holes: `at grid(…)`, or a honeycomb: `hexgrid(pitch, d: 80)` (points within a circle) or `hexgrid(pitch, w: 100, h: 60)`,

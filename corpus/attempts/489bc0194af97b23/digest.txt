@@ -1,0 +1,77 @@
+manifold: Water manifold, G1/4 in, four G1/8 out, 10 bar, CNC milled 6082-T6
+built in 2361 ms, 2 parts, 1 error, 0 warnings; 1 of 6 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0514 block.soft (each with its fix under `problems` at the end)
+
+part block (al6082, machined): 104 x 45 x 24 mm (x 0..104, y -22.5..22.5, z 0..24), 29,959.2 mm³, 51 faces, 6 holes or loops through
+  rail     polygon 8 points h24 at …                            +42,168 mm³  [x 0..104, y -11..11, z 0..24]
+  under    box x104 y60 z3.5 at …                                −4,872 mm³  [x 17..104, y -8..8, z 0..3.5]
+  gaps     box x8 y60 z30 x3                                     −2,112 mm³  [x 32..88, y -8..8, z 18.5..24]
+  ear_1    polygon 4 points h8 at …                            +2,244.5 mm³  [x 29..43, y -8..22.5, z 0..8]
+  ear_2    polygon 4 points h8 at …                            +2,244.5 mm³  [x 77..91, y -22.5..8, z 0..8]
+  soft     fillet                                            FAILED (see problems)
+  gallery  hole d9 on rail.side(-x) at …                       −6,170.9 mm³  [x 0..97, y -4.5..4.5, z 6.5..15.5]
+  inlet    hole d11.8 (Pipe thread, BSP G1/4x12) on rail.side(-x) at …, also opens through gallery.bore        −686.1 mm³  [x 0..15, y -5.9..5.9, z 5.1..16.9]
+  outlets  hole d8.8 (Pipe thread, BSP G1/8x12) on rail.top x4, also opens through gallery.bore, gallery.floor    −2,309.5 mm³  [x 19.6..100.4, y -4.4..4.4, z 11..24]
+  mounts   hole d6.6 (M6 clearance) along -z through x2          −547.4 mm³  [x 32.7..87.3, y -18.8..18.8, z 0..8]
+
+part plate (reference): 150 x 70 x 8 mm (x -23..127, y -35..35, z -8..0), 83,685.8 mm³, 8 faces, 2 holes or loops through
+  (2 features built; --detail plate lists them)
+
+checks
+  pass  single_solid(block)  [C0101]
+  FAIL  makeable(block)  (`block`, machined: no straight cutter reaches `gallery.bore` from any side: 513.9 mm²)  [C0109]
+  pass  min_wall(block) >= 2.5  (min_wall(block) is 3.001 mm, between `under.opening` and `gallery.bore` near (96.6, 0.1, 5))  [C0201]
+  pass  safety_factor(block, case: main) >= 4  (safety_factor(block, case: main) is 83.4 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 3 MPa at (54.7, -1.9, 6.9), on `gallery.bore`) in case main [FEA: 26,447 quadratic tets, 460 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  safety_factor(block) >= 2  (safety_factor(block) is 2.14 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 117 MPa at (34.4, 12.6, 0), where `ear_1.bottom` meets `mounts.bore[1]`, at a face that is held) in case tighten_inlet [FEA: 26,447 quadratic tets, 465 ms; fine … [more: --detail all]
+  pass  mass(block) <= 90 g  (mass(block) is 81.189 g (Aluminium 6082-T6, solid as modelled))  [C0213]
+note[N0201] hardware: 2x M6x14 socket at `block.mounts`: 14 mm long from its seat, 10.5 mm down; thread 6 mm into `plate`
+note[N0202] bill of materials: make block (81.2 g Aluminium 6082-T6, 30 cm³); buy 2x M6x14 socket (mounting screws); not made here (reference) plate
+note[N0110] gaps between parts: `block` touches `plate` in 3 places: [x 0..17, y -11..11, z 0], [x 29..43, y -8..22.5, z 0], [x 77..91, y -22.5..8, z 0]
+note[N0600] structural: `block` case main, FEA: 26,447 quadratic tets, 460 ms: deflection 0.00149 mm at (0, -11, 12) toward (0.602, -0.796, 0.062); stress 3 … [more: --detail N0600]
+note[N0600] structural: `block` case proof, FEA: 26,447 quadratic tets, 301 ms: deflection 0.00223 mm at (0, -11, 12) toward (0.602, -0.796, 0.062); stress 4.5 … [more: --detail N0600]
+note[N0600] structural: `block` case tighten_inlet, FEA: 26,447 quadratic tets, 465 ms: deflection 0.145 mm at (0, -11, 24) toward (0.088, 0.628, 0.773); … [more: --detail N0600]
+note[N0600] structural: `block` case tighten_outlet, FEA: 26,447 quadratic tets, 418 ms: deflection 0.00993 mm at (0, -11, 24) toward (-0.043, 0.812, 0.582); … [more: --detail N0600]
+note[N0600] structural: `block` case pipe_knocked, FEA: 26,447 quadratic tets, 481 ms: deflection 0.00673 mm at (0, -11, 24) toward (0.059, 0.684, 0.728); … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 4 supports; the loads add up to 266.463 N toward -z tilted 24.2° toward +x
+    pressure 1 MPa over block.gallery and block.inlet and block.outlets (3,843.4 mm², 6 faces) on `block`, net 266.463 N toward -z tilted 24.2° toward +x
+    fixed block.mounts on `block` (331.8 mm², 1 face, facing several ways)
+    rests on block.rail.bottom on `block` (365 mm², 1 face, facing -z)
+    rests on block.ear_1.bottom on `block` (372.4 mm², 1 face, facing -z)
+    rests on block.ear_2.bottom on `block` (372.4 mm², 1 face, facing -z)
+  case proof: 1 load, 4 supports; the loads add up to 399.694 N toward -z tilted 24.2° toward +x
+    pressure 1.5 MPa over block.gallery and block.inlet and block.outlets (3,843.4 mm², 6 faces) on `block`, net 399.694 N toward -z tilted 24.2° toward +x
+    fixed block.mounts on `block` (331.8 mm², 1 face, facing several ways)
+    rests on block.rail.bottom on `block` (365 mm², 1 face, facing -z)
+    rests on block.ear_1.bottom on `block` (372.4 mm², 1 face, facing -z)
+    rests on block.ear_2.bottom on `block` (372.4 mm², 1 face, facing -z)
+  case tighten_inlet: 1 load, 4 supports
+    torque 25 N·m over block.rail.side(-x) (418.6 mm², 1 face) around -x on `block`
+    fixed block.mounts on `block` (331.8 mm², 1 face, facing several ways)
+    rests on block.rail.bottom on `block` (365 mm², 1 face, facing -z)
+    rests on block.ear_1.bottom on `block` (372.4 mm², 1 face, facing -z)
+    rests on block.ear_2.bottom on `block` (372.4 mm², 1 face, facing -z)
+  case tighten_outlet: 1 load, 4 supports
+    torque 12 N·m over block.outlets (1,164.8 mm², 2 faces) around -z on `block`
+    fixed block.mounts on `block` (331.8 mm², 1 face, facing several ways)
+    rests on block.rail.bottom on `block` (365 mm², 1 face, facing -z)
+    rests on block.ear_1.bottom on `block` (372.4 mm², 1 face, facing -z)
+    rests on block.ear_2.bottom on `block` (372.4 mm², 1 face, facing -z)
+  case pipe_knocked: 1 load, 4 supports; the loads add up to 200 N toward +y
+    force 200 N over block.outlets (1,164.8 mm², 2 faces) toward +y on `block`, along the face: it drags on it and does not push into it
+    fixed block.mounts on `block` (331.8 mm², 1 face, facing several ways)
+    rests on block.rail.bottom on `block` (365 mm², 1 face, facing -z)
+    rests on block.ear_1.bottom on `block` (372.4 mm², 1 face, facing -z)
+    rests on block.ear_2.bottom on `block` (372.4 mm², 1 face, facing -z)
+
+problems
+error[E0514] block.soft: `rail` has no face `side(+y)`
+  --> design.weave:32:20
+   |  soft    = fillet edges([ear_1.side(2), ear_1.side(4)], rail.side(+y)), edges([ear_2.side(2), ear_2.side(4)], rail.side(-y)) 3
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `rail.side(5)` (not tried in time, so build it to check)? (it faces +y)
+summarised: the full digest is 8876 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 0 warnings; 1 of 6 checks FAILED; first error[E0514] block.soft; fix: did you mean `rail.side(5)` (not tried in time, so build it to check)? (it faces +y); all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 59 ms)

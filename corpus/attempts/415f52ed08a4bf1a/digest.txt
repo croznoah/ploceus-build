@@ -1,0 +1,51 @@
+frog_card_holder: Sitting tree frog that holds a stack of business cards in its open mouth
+built in 11167 ms, 6 parts, 1 error, 3 warnings; 1 of 5 checks FAILED; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 frog.lips, W0530 frog, W0670 frog, W0553 (each with its fix under `problems` at the end)
+
+part frog (PLA): 172.5 x 119.25 x 118.502 mm (x -86.25..86.25, y -64.25..55, z -0.002..118.5), 667,411 mm³, 136 faces, keeps 2.3 ml of water standing after a rinse (3 mm deep)
+  lips      fillet                                            FAILED (see problems)
+  (41 more features built; --detail frog lists them)
+
+part eye1 (PLA, printed): 30.067 x 27.872 x 29.599 mm (x -51.2..-21.133, y -32.7..-4.828, z 85.001..114.6), 9,705.8 mm³, 7 faces
+  (4 features built; --detail eye1 lists them)
+
+part pupil1 (PLA, printed): 12.736 x 11.442 x 18.483 mm (x -47.819..-35.083, y -33.045..-21.604, z 93.729..112.212), 991.7 mm³, 4 faces
+  (2 features built; --detail pupil1 lists them)
+
+part eye2 (PLA, printed): the same as `eye1`, at x 21.13..51.2, y -32.7..-4.83, z 85..114.6
+
+part pupil2 (PLA, printed): 12.736 x 11.442 x 18.483 mm (x 35.083..47.819, y -33.045..-21.604, z 93.729..112.212), 991.7 mm³, 3 faces
+  (2 features built; --detail pupil2 lists them)
+
+part cards (reference): 89 x 51.766 x 15.276 mm (x -44.5..44.5, y -56.2..-4.434, z 65.299..80.575), 45,390 mm³, 6 faces
+  pack  box 89x10x51 at … along …         +45,390 mm³  [x -44.5..44.5, y -56.2..-4.43, z 65.3..80.58]
+
+checks
+  pass  single_solid(frog)  [C0101]
+  FAIL  min_wall(frog) >= 1.6  (min_wall(frog) is 0.553 mm, between `head.side` and `smile1.side(1)` near (-52.6, -11, 85.5))  [C0201]
+  pass  tip_angle(frog, with: cards) >= 15 deg  (tip_angle(frog, with: cards) is 36.8 deg)  [C0210]
+  pass  fits_bed(frog, bed: size(220, 220, 250))  [C0102]
+  pass  gap(cards, frog) >= 0.05  (gap(cards, frog) is 0.247 mm at the closest, near (32.3, -35.1, 68.3), between `cards.pack` and `frog.head`)  [C0202]
+  look  looks("front: a wide-headed frog with two big orange eyes on top, a wide mouth turned up at both ends, straight front legs and round toe pads; side: head up on a sitting body with folded hind legs, cards coming out of the mouth")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+
+problems
+error[E0520] frog.lips: could not decide whether a face is inside the other body
+  --> design.weave:53:3
+   |  lips = fillet edges(mouth, head) 1.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: two faces lie almost on each other here: move one shape at least 0.01 mm so they clearly meet or clearly overlap (often a size equal to another, such as a wall the same as a radius)
+   = kernel: subtract in fillet, classify-subface (unclassified): lips.tool2 (spline); probe directions 7; at (-29.047, -35.946, 66.24)
+warning[W0530] `frog` has a wall 0.55 mm thick between `head.side` and `smile1.side(1)` near (-52.6, -11, 85.5) (2 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:34:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+   = may only come from `frog.lips` failing: fix that first, then look at this again
+warning[W0670] frog: `frog` is 827.59 g of solid PLA as modelled, and 58% of it is more than 5 mm from any surface: weight no wall needs. With 3 mm walls it would be about 254.097 g; printed solid it takes that much filament and time (with 15% infill, about 210.532 g)
+  --> design.weave:34:6
+   = fix: hollow it: add `void = shell 3` (not tried in time, so build it to check) as the last line of `frog` (a sealed hollow; `shell <face> 3` leaves it open there), or if the weight is wanted (a base that must not tip), say so with `check mass(frog) >= 745 g` (not tried in time, so build it to check)
+   = may only come from `frog.lips` failing: fix that first, then look at this again
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:84:7
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+summarised: the full digest is 15686 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 3 warnings; 1 of 5 checks FAILED; first error[E0520] frog.lips; fix: two faces lie almost on each other here: move one shape at least 0.01 mm so they clearly meet or clearly overlap (often a size equal to another, such as a wall …; all of them, with fixes, under `problems` above

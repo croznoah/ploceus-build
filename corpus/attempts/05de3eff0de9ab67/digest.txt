@@ -1,0 +1,69 @@
+built in 6500 ms, 6 parts, 1 error, 2 warnings (1 accepted); 5 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 frog.lips, W0751 frog, W0553 (each with its fix under `problems` at the end)
+
+part frog (PLA): 172.5 x 119.25 x 118.502 mm (x -86.25..86.25, y -64.25..55, z -0.002..118.5), 667,659 mm³, 140 faces, keeps 2.3 ml of water standing after a rinse (3 mm deep)
+  lips      chamfer                                           not built yet (see problems)
+--
+  pass  single_solid(frog)  [C0101]
+  pass  min_wall(frog) >= 1.6  (min_wall(frog) is 2.184 mm, between `head.side` and `smile1.side(1)` near (-50.5, -10.7, 86.9))  [C0201]
+  pass  tip_angle(frog, with: cards) >= 15 deg  (tip_angle(frog, with: cards) is 36.8 deg)  [C0210]
+  pass  fits_bed(frog, bed: size(220, 220, 250))  [C0102]
+  pass  gap(cards, frog) >= 0.05  (gap(cards, frog) is 0.247 mm at the closest, near (-42, -28.9, 67.6), between `cards.pack` and `frog.head`)  [C0202]
+  look  looks("front: a wide-headed frog with two big orange eyes on top, a wide mouth turned up at both ends, straight front legs and round toe pads; side: head up on a sitting body with folded hind legs, cards coming out of the mouth")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+note[N0112] outline: `frog` front fills 80% of its hull, 1.46 wide per tall, 3 notches (right 8% of the hull, 26% deep; left 8% of the hull, 26% deep; top 3% … [more: --detail N0112]
+note[N0112] outline: `eye1` front fills 98% of its hull, 1.02 wide per tall, no notches, 0 holes; right fills 98% of its hull, 0.95 wide per tall, no notches, … [more: --detail N0112]
+note[N0112] outline: `eye2` front fills 99% of its hull, 1.01 wide per tall, no notches, 0 holes; right fills 98% of its hull, 0.95 wide per tall, no notches, … [more: --detail N0112]
+note[N0102] stands on the table (z 0) on: `frog.torso` within x -24.7..24.7, y -9.6..37.6; `frog.thighs` (2 copies) within x -53.5..53.5, y 4.8..35.2; … [more: --detail N0102]
+--
+note[N0590] accepted W0670 `frog` ("a dense lower body keeps it steady; the slicer's 15% infill does the lightening, with no sealed void"): `frog` is 827.898 g … [more: --detail N0590]
+
+problems
+error[E0904] frog.lips: a chamfer running on smoothly from the edge between head.side and mouth.side(4) to the edge between head.side and mouth.round(4) is not built yet: the faces curve differently where they meet, near (-46.00, -26.66, 76.83)
+  --> design.weave:53:18
+   |  lips = chamfer edges(mouth, head) 1
+   |                 ^^^^^^^^^^^^^^^^^^
+   = fix: a fillet runs on across here; or chamfer these edges in separate features, or leave one of them sharp
+   = kernel: chamfer, blend-trace (not-built): head.side (spline), mouth.side(4) (plane), head.side (spline), mouth.round(4) (cylinder); at (-46, -26.657, 76.829)
+warning[W0751] frog: `frog` lying on its -z side needs support under 7358.7 mm²: `mouth.side(3)` overhangs at 84 deg from upright (50 prints), 2846.4 mm² at [x -42..42, y -41.4..-3.6, z 78.4..82.4]; `head.side` overhangs at 71 deg from upright (50 prints), 1602.9 mm² at [x -52.3..52.4, y -35.1..21.9, z 49.7..59.5]; `torso.side` overhangs at 54 deg from upright (50 prints), 1045.9 mm² at [x -30.2..
+  --> design.weave:34:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:84:7
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+summarised: the full digest is 15569 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 5 checks pass; first error[E0904] frog.lips; fix: a fillet runs on across here; or chamfer these edges in separate features, or leave one of them sharp; all of them, with fixes, under `problems` above
+=====
+built in 6449 ms, 6 parts, 0 errors, 3 warnings (1 accepted); 5 checks pass; 1 look to judge in the picture
+problems: W0751 frog, W0751 cards, W0553 (each with its fix under `problems` at the end)
+
+part frog (PLA): 172.5 x 119.25 x 118.502 mm (x -86.25..86.25, y -64.25..55, z -0.002..118.5), 667,659 mm³, 140 faces, keeps 2.3 ml of water standing after a rinse (3 mm deep)
+  (41 more features built; --detail frog lists them)
+
+--
+  pass  single_solid(frog)  [C0101]
+  pass  min_wall(frog) >= 1.6  (min_wall(frog) is 2.184 mm, between `head.side` and `smile1.side(1)` near (-50.5, -10.7, 86.9))  [C0201]
+  pass  tip_angle(frog, with: cards) >= 15 deg  (tip_angle(frog, with: cards) is 35.2 deg)  [C0210]
+  pass  fits_bed(frog, bed: size(220, 220, 250))  [C0102]
+  pass  gap(cards, frog) >= 0.05  (gap(cards, frog) is 0.247 mm at the closest, near (-42, -28.9, 67.6), between `cards.pack` and `frog.head`)  [C0202]
+  look  looks("front: a wide-headed frog with two big orange eyes on top, a wide mouth turned up at both ends, straight front legs and round toe pads; side: head up on a sitting body with folded hind legs, cards coming out of the mouth")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+note[N0112] outline: `frog` front fills 80% of its hull, 1.46 wide per tall, 3 notches (right 8% of the hull, 26% deep; left 8% of the hull, 26% deep; top 3% … [more: --detail N0112]
+note[N0112] outline: `cards` front fills 100% of its hull, 5.75 wide per tall, no notches, 0 holes; right fills 94% of its hull, 3.41 wide per tall, no … [more: --detail N0112]
+note[N0112] outline: `eye1` front fills 98% of its hull, 1.02 wide per tall, no notches, 0 holes; right fills 98% of its hull, 0.95 wide per tall, no notches, … [more: --detail N0112]
+note[N0102] stands on the table (z 0) on: `frog.torso` within x -24.7..24.7, y -9.6..37.6; `frog.thighs` (2 copies) within x -53.5..53.5, y 4.8..35.2; … [more: --detail N0102]
+--
+note[N0590] accepted W0670 `frog` ("a dense lower body keeps it steady; the slicer's 15% infill does the lightening, with no sealed void"): `frog` is 827.898 g … [more: --detail N0590]
+
+problems
+warning[W0751] frog: `frog` lying on its -z side needs support under 7358.7 mm²: `mouth.side(3)` overhangs at 84 deg from upright (50 prints), 2846.4 mm² at [x -42..42, y -41.4..-3.6, z 78.4..82.4]; `head.side` overhangs at 71 deg from upright (50 prints), 1602.9 mm² at [x -52.3..52.4, y -35.1..21.9, z 49.7..59.5]; `torso.side` overhangs at 54 deg from upright (50 prints), 1045.9 mm² at [x -30.2..
+  --> n.weave:34:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0751] cards: `cards` lying on its -z side needs support under 4539 mm²: `pack.side(-y)` overhangs at 84 deg from upright (50 prints), 4539 mm² at [x -44.5..44.5, y -56.2..-5.5, z 65.3..70.6] (`pack.side(-y)` faces -z tilted 6° toward -y)
+  --> n.weave:74:6
+   = fix: it is only modelled leaning: `part cards material PLA print: pack.side(+y) {` (not tried in time, so build it to check) lays that flat face on the bed, where it needs no support
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> n.weave:83:7
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+summarised: the full digest is 15705 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 0 errors, 3 warnings; 5 checks pass; first warning[W0751] frog; fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper; all of them, with fixes, under `problems` above
+=====

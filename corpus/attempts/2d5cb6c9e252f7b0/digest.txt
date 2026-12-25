@@ -1,0 +1,56 @@
+built in 2 ms, 0 parts, 10 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0101, E0101 ] (each with its fix under `problems` at the end)
+
+problems
+error[E0101] `part pad[…]` is for a part made in a `for`
+  --> design.weave:107:13
+   |  part pad[i, j] material ASA print: -y color "#e8662a" {
+   |          ^
+   = fix: inside `for i in 1..6 { … }` write `part pad[i]`; a part of its own is `part pad1`, and is `pad1` wherever it is named
+error[E0101] `part foam_pad[…]` is for a part made in a `for`
+  --> design.weave:112:18
+   |  part foam_pad[i, j] material pefoam made: cut soft color "#333333" {
+   |               ^
+   = fix: inside `for i in 1..6 { … }` write `part foam_pad[i]`; a part of its own is `part foam_pad1`, and is `foam_pad1` wherever it is named
+error[E0101] expected `]` to close the index, found `,`
+  --> design.weave:142:40
+   |  hardware M5x55 hex bolt x1 at pad[i, j].screw nut: lock washer: both "pad, stays on"
+   |                                     ^
+   = fix: write `]` before this
+error[E0101] expected `]` to close the index, found `,`
+  --> design.weave:154:12
+   |  fixed pad[1, 1].cross
+   |             ^
+   = fix: write `]` before this
+error[E0101] expected `]` to close the index, found `,`
+  --> design.weave:160:30
+   |  load (force / 4) N on pad[1, 1].body.side(1) toward -z
+   |                             ^
+   = fix: write `]` before this
+error[E0101] expected `]` to close the index, found `,`
+  --> design.weave:170:26
+   |  check safety_factor(pad[1, 1], case: bumps) >= 3
+   |                           ^
+   = fix: write `]` before this
+error[E0101] expected `]` to close the index, found `,`
+  --> design.weave:176:26
+   |  check gap(wheel[1], pad[1, 1]) >= 10
+   |                           ^
+   = fix: write `]` before this
+error[E0101] expected `]` to close the index, found `,`
+  --> design.weave:179:51
+   |  check single_solid(sleeve, axle[1], node[1], pad[1, 1], collar[1], bunk[1])
+   |                                                    ^
+   = fix: write `]` before this
+error[E0101] expected `]` to close the index, found `,`
+  --> design.weave:180:30
+   |  check min_wall(node[1], pad[1, 1], collar[1]) >= 4
+   |                               ^
+   = fix: write `]` before this
+error[E0101] expected `]` to close the index, found `,`
+  --> design.weave:181:30
+   |  check fits_bed(node[1], pad[1, 1], collar[1], washer[1], bed: size(220, 220, 250))
+   |                               ^
+   = fix: write `]` before this
+end: 10 errors, 0 warnings; first error[E0101] `part pad[…]` is for a part made in a `for`; fix: inside `for i in 1..6 { … }` write `part pad[i]`; a part of its own is `part pad1`, and is `pad1` wherever it is named; all of them, with fixes, under `problems` above

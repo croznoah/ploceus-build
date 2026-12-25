@@ -1,0 +1,165 @@
+5 mm (x -51.485..51.485, y -10..-0.1, z 191.825..239), 9,392.6 mm³, 68 faces, 1 hole or loop through
+  (7 features built; --detail anchor lists them)
+
+part pendulum (PLA, printed): 16 x 10 x 202 mm (x -8..8, y -23..-13, z 36..238), 7,716.2 mm³, 10 faces, 2 holes or loops through
+  (5 features built; --detail pendulum lists them)
+
+part bob (PLA, printed): 46 x 19 x 46 mm (x -23..23, y -24..-5, z 39..85), 22,614.6 mm³, 11 faces, 2 holes or loops through
+  (5 more features built; --detail bob lists them)
+
+part bob_washers (reference, steel): 37 x 6 x 37 mm (x -18.5..18.5, y -11.3..-5.3, z 43.5..80.5), 4,373.1 mm³, 4 faces, 1 hole or loop through
+  stack  tube d37/21 at … along +y      +4,373.1 mm³  [x -18.5..18.5, y -11.3..-5.3, z 43.5..80.5]
+
+part wheel_shaft (steel, machined): 5 x 50 x 5 mm (x -2.5..2.5, y -9..41, z 156.789..161.789), 981.7 mm³, 3 faces
+  rod  cylinder d5 h50 at … along +y        +981.7 mm³  [x -2.5..2.5, y -9..41, z 156.79..161.79]
+
+part anchor_shaft (steel, machined): 5 x 56 x 5 mm (x -2.5..2.5, y -23..33, z 227.5..232.5), 1,099.6 mm³, 3 faces
+  rod  cylinder d5 h56 at … along +y      +1,099.6 mm³  [x -2.5..2.5, y -23..33, z 227.5..232.5]
+
+part collar (PLA, printed): 16 x 11.9 x 16 mm (x -8..8, y 20.1..32, z 222..238), 1,791.1 mm³, 8 faces, 2 holes or loops through
+  (5 features built; --detail collar lists them)
+
+part drum (PLA, printed): 30 x 20.64 x 30 mm (x -15..15, y 20.1..40.74, z 144.289..174.289), 4,846.6 mm³, 12 faces, 2 holes or loops through
+  (6 features built; --detail drum lists them)
+
+part drum_flange (PLA, printed): 30 x 3.34 x 30 mm (x -15..15, y 33.26..36.6, z 144.289..174.289), 1,391.7 mm³, 5 faces, 1 hole or loop through
+  ring  revolve polygon 5 points at … along +y      +1,391.7 mm³  [x -15..15, y 33.26..36.6, z 144.29..174.29]
+
+part weight_pot (PLA): 28 x 28 x 47 mm (x -3.2..24.8, y 23..51, z 85.289..132.289), 8,059.6 mm³, 8 faces, keeps 20.8 ml of water standing after a rinse (47 mm deep), 1 hole or loop through
+  (4 features built; --detail weight_pot lists them)
+
+part weight_lid (PLA, printed): 28 x 28 x 5.5 mm (x -3.2..24.8, y 23..51, z 129.789..135.289), 3,001 mm³, 6 faces, 1 hole or loop through
+  (3 features built; --detail weight_lid lists them)
+
+part weight_washers (reference, steel): 24 x 24 x 40 mm (x -1.2..22.8, y 25..49, z 89.289..129.289), 12,786.3 mm³, 4 faces, 1 hole or loop through
+  stack  tube d24/13 at …     +12,786.3 mm³  [x -1.2..22.8, y 25..49, z 89.29..129.29]
+
+part counter_cap (PLA, printed): 10 x 10 x 18 mm (x -15.8..-5.8, y 32..42, z 52..70), 1,152.8 mm³, 6 faces, 1 hole or loop through
+  (3 features built; --detail counter_cap lists them)
+
+part cord_down (reference): 1.1 x 1.1 x 73 mm (x 10.25..11.35, y 36.45..37.55, z 86.289..159.289), 69.4 mm³, 3 faces
+  line  cylinder d1.1 h73 at …         +69.4 mm³  [x 10.25..11.35, y 36.45..37.55, z 86.29..159.29]
+
+part cord_up (reference): 1.1 x 1.1 x 88.789 mm (x -11.35..-10.25, y 36.45..37.55, z 70.5..159.289), 84.4 mm³, 3 faces
+  line  cylinder d1.1 h88.789 at …         +84.4 mm³  [x -11.35..-10.25, y 36.45..37.55, z 70.5..159.29]
+
+part cord_over (reference): nothing built
+  line  sweep circle d1.1 along path of 25 points  FAILED (see problems)
+
+part beat (reference): 10 x 2 x 10 mm (x -5..5, y 9..11, z 225..235), 92.7 mm³, 4 faces, 1 hole or loop through
+  ring  tube d10/6.4 at … along +y         +92.7 mm³  [x -5..5, y 9..11, z 225..235]
+
+checks
+checks
+  pass  single_solid(base, column, escape_wheel, anchor, pendulum, bob, drum)  [C0101]
+  pass  single_solid(base, column, escape_wheel, anchor, pendulum, bob, drum)  [C0101]
+  pass  top(column) <= total_h  (top(column) is 250 mm)  [C0207]
+  pass  top(column) <= total_h  (top(column) is 250 mm)  [C0207]
+  pass  fits_bed(column, bed: size(220, 220, 250))  [C0102]
+  pass  fits_bed(column, bed: size(220, 220, 250))  [C0102]
+  pass  tip_angle(base, with: …) >= 10 deg  (tip_angle(base, with: …) is 14.8 deg)  [C0210]
+  pass  tip_angle(base, with: …) >= 10 deg  (tip_angle(base, with: …) is 14.8 deg)  [C0210]
+  pass  gap(bob, column) >= 2  (gap(bob, column) is 5.386 mm at the closest, near (22.7, -2.5, 69.8), between `bob.disc` and `column.window`)  [C0202]
+  pass  gap(bob, column) >= 2  (gap(bob, column) is 5.386 mm at the closest, near (22.7, -2.5, 69.8), between `bob.disc` and `column.window`)  [C0202]
+  pass  gap(weight_pot, base) >= 2  (gap(weight_pot, base) is 76.86 mm at the closest, near (10.4, 11.4, 48.6), between `weight_pot.body` and `base.slab`)  [C0202]
+  pass  gap(weight_pot, base) >= 2  (gap(weight_pot, base) is 76.86 mm at the closest, near (10.4, 11.4, 48.6), between `weight_pot.body` and `base.slab`)  [C0202]
+  pass  gap(pendulum, escape_wheel) >= 2  (gap(pendulum, escape_wheel) is 4 mm at the closest, near (4, -11, 109.6), between `pendulum.rod` and `escape_wheel.body`)  [C0202]
+  pass  gap(pendulum, escape_wheel) >= 2  (gap(pendulum, escape_wheel) is 4 mm at the closest, near (4, -11, 109.6), between `pendulum.rod` and `escape_wheel.body`)  [C0202]
+  pass  safety_factor(column) >= 2  (safety_factor(column) is 7.56 (against PLA yield 48.5 MPa in the peak's direction; peak 6.42 MPa at (36.6, 19.4, 25.9), on `window.round(2)`) in case lean [FEA: 75,997 quadratic tets, 1436 ms; fine FEA: the quick one could not answer]; assumes solid, as the … [more: --detail all]
+  pass  safety_factor(column) >= 2  (safety_factor(column) is 7.56 (against PLA yield 48.5 MPa in the peak's direction; peak 6.42 MPa at (36.6, 19.4, 25.9), on `window.round(2)`) in case lean [FEA: 75,997 quadratic tets, 1436 ms; fine FEA: the quick one could not answer]; assumes solid, as the … [more: --detail all]
+note[N0311] mechanism: driven by `beat` from 0° to 360°, round and round; `anchor` ranges -6.5° to 6.5°; turns back at 6.5° at `beat` = 90°, -6.5° at `beat` = … [more: --detail N0311]
+note[N0311] mechanism: driven by `beat` from 0° to 360°, round and round; `anchor` ranges -6.5° to 6.5°; turns back at 6.5° at `beat` = 90°, -6.5° at `beat` = … [more: --detail N0311]
+note[N0300] motion: `beat` hinge about +y through (0, 0, 230), 0..360° (with `anchor` following in steps, 0° a turn, `escape_wheel` following in steps, 12° a … [more: --detail N0300]
+note[N0305] stability: `pendulum` tips over if tilted 0.7 deg, over the edge of its footprint near x 0, y -17. A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower
+note[N0102] stands on the table (z 0) on: `base.slab` within x -75..75, y -84..20; `base.screws` (2 copies) within x -50.7..50.7, y 5.3..14.7
+note[N0201] hardware: 2x 625 bearing at `column.front_seats`: in a d16 hole, level with the face
+note[N0201] hardware: 2x 625 bearing at `column.back_seats`: in a d16 hole, 0.3 mm below the face
+note[N0201] hardware: 2x M4x20 countersunk at `base.screws`: 20 mm long from the face (head sunk in); thread 12 mm into `column`
+note[N0201] hardware: 1x M3x6 set screw at `pendulum.grub`: 6 mm long, standing 0.5 mm out of the face, its tip against `anchor_shaft`, 5.3 mm of thread held
+note[N0201] hardware: 1x M3x6 set screw at `collar.grub`: 6 mm long, standing 0.5 mm out of the face, its tip against `anchor_shaft`, 5.3 mm of thread held
+note[N0201] hardware: 1x M3x6 set screw at `drum.grub`: 6 mm long, standing 0.5 mm out of the face, its tip against `wheel_shaft`, 5.3 mm of thread held
+note[N0201] hardware: 1x M4x6 set screw at `bob.grub`: 6 mm long, 1 mm down from the face, its tip against `pendulum`, 5.8 mm of thread held
+note[N0201] hardware: 1x M6x40 socket at `counter_cap.thread`: length not checked (`counter_cap.thread` is the hole it threads into; put `at` on the clearance hole it goes in through, if one is modelled)
+note[N0201] hardware: 2x M20 plain washer (37 mm) (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 16x M12 plain washer (24 mm) (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x braided cord 1.2 mm, 0.6 m (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make base (218.8 g PLA, 176.5 cm³), column (254.2 g PLA, 205 cm³), escape_wheel (23 g PLA, 18.6 cm³), anchor (11.6 g PLA, 9.4 … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `base`: 4 (2 along z [x -56.2, y 20, z 8..10.8] [x 56.2, y 20, z 8..10.8]; 2 along y [x 56.2, y -0.2..18.8, z 12] [x -56.2, y -0.2..18.8, z 12])
+note[N0111] sharp outside edges running into the rounds on `column`: 5 (4 along y [x 56, y 0..19.6, z 8] [x -56, y 0..19.6, z 8] [x 56, y 0..19.6, z 22] [x -56, y 0..19.6, z 22]; 1 curved [x -20..20, y 20, z 230..250])
+note[N0110] gaps between parts: `base` touches `column` over x -56..56, y 0..19.6, z 8; `column` to `escape_wheel` 2 mm at the closest, near (8, -1, 159.3); … [more: --detail N0110]
+note[N0604] print: `base` lies on its -z side as modelled: 150 x 104 x 12 mm, 15375.2 mm² on the bed; needs no support
+note[N0604] print: `column` lies on its +y side (`print: +y`): 112 x 242 x 41 mm, 9840.1 mm² on the bed; needs no support; the load paths from … [more: --detail N0604]
+note[N0604] print: `escape_wheel` lies on its -y side (`print: -y`): 99.9 x 99.8 x 8.9 mm, 3048.4 mm² on the bed; needs no support
+note[N0604] print: `anchor` lies on its -y side (`print: -y`): 102.9 x 47.2 x 9.9 mm, 1160.6 mm² on the bed; needs no support
+note[N0604] print: `pendulum` lies on its +y side (`print: +y`): 16 x 202 x 10 mm, 1660.7 mm² on the bed; needs no support
+note[N0604] print: `bob` lies on its -y side (`print: -y`): 46 x 46 x 19 mm, 1439.5 mm² on the bed; needs support under 1 face (388.3 mm²): `channel.side(+y)` … [more: --detail N0604]
+note[N0604] print: `collar` lies on its +y side (`print: +y`): 16 x 16 x 11.9 mm, 169.7 mm² on the bed; needs no support
+note[N0604] print: `drum` lies on its +y side (`print: +y`): 30 x 30 x 20.6 mm, 674 mm² on the bed; needs no support
+note[N0604] print: `drum_flange` lies on its -y side (`print: -y`): 30 x 30 x 3.3 mm, 499.3 mm² on the bed; needs no support
+note[N0604] print: `weight_pot` lies on its -z side as modelled: 28 x 27.9 x 47 mm, 563.4 mm² on the bed; needs no support; bridges `knot.floor` 8 mm (within the 20 mm it spans)
+note[N0604] print: `weight_lid` lies on its +z side (`print: +z`): 28 x 27.9 x 5.5 mm, 608.5 mm² on the bed; needs no support
+note[N0604] print: `counter_cap` lies on its +z side (`print: +z`): 10 x 10 x 18 mm, 77.6 mm² on the bed; needs no support
+note[N0602] material: `base` PLA 218.8 g solid, about 218.8 g printed, 73.37 m of filament; `column` PLA 254.2 g solid, about 254.2 g printed, 85.22 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 3 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `column`; plate 2: `base`, `escape_wheel`, … [more: --detail N0603]
+note[N0760] making: `wheel_shaft`, machined, of Steel S235: held 2 ways up, cut from +y, -y; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0760] making: `anchor_shaft`, machined, of Steel S235: held 2 ways up, cut from +y, -y; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0600] structural: `column` case lean, FEA: 75,997 quadratic tets, 1436 ms: deflection 1.93 mm at (-0.1, 0, 250) toward -y tilted 3.8° toward -z; stress … [more: --detail N0600]
+note[N0600] structural: `column` case shove, FEA: 75,997 quadratic tets, 1243 ms: deflection 0.122 mm at (33, -21, 98) toward (0.974, 0.208, 0.088); stress … [more: --detail N0600]
+note[N0702] water: `weight_pot` fills with up to 20.7 ml in 1 basin(s), 5.92 ml stays after draining: basin 1 on `weight_pot.room.floor`: 20.7 ml, 43 mm deep, … [more: --detail N0702]
+note[N0703] balance: `beat` (0.115 g) runs true: its centre of mass is on its axis, inertia 2 g·mm² about it
+note[N0703] balance: `anchor` with `anchor_shaft`, `pendulum`, `bob`, `bob_washers`, `collar` (94.438 g) turns about the y axis through (0, 0, 230): centre of … [more: --detail N0703]
+note[N0703] balance: `escape_wheel` with `wheel_shaft`, `drum`, `drum_flange` (38.481 g) turns about the y axis through (0, 0, 159.3): centre of mass (0, 6.5, … [more: --detail N0703]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case lean: 1 load, 1 support; the loads add up to 30 N toward -y
+    force 30 N over column.head.side (1,256.6 mm², 1 face) toward -y on `column`, along the face: it drags on it and does not push into it
+    fixed column.body.bottom on `column` (1,593.2 mm², 1 face, facing +y)
+  case shove: 1 load, 1 support; the loads add up to 20 N toward +x
+    force 20 N over column.stops[2] (578.1 mm², 2 faces) toward +x on `column`, along the face: it drags on it and does not push into it
+    fixed column.body.bottom on `column` (1,593.2 mm², 1 face, facing +y)
+
+problems
+error[E0574] cord_over.line: the path has a sharp corner at point 2: give it a radius ([x, y, z, r] or `r:` for all corners)
+  --> design.weave:196:3
+   |  line = sweep(circle(d: 1.1), along: path([for i in 0..24: [cord_r*cos(i*7.5), cord_y, wz + cord_r*sin(i*7.5)]]))
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: e.g. path([0, 0, 0], [0, 0, 20], [30, 0, 20], r: 6): corners rounded at radius 6, larger than the outline's reach
+warning[W0755] escape_wheel: the sharp bottom edge of `escape_wheel` on the bed (`body.top`) flares out about 0.2 mm in the first layer (elephant foot), and `anchor` is 0.06 mm beside it at (34.9, -9, 195.1): the flare closes the gap there, so the fit binds (`body.top` faces -y)
+  --> design.weave:101:6
+   = fix: a 0.4 to 0.6 mm chamfer on these edges does not clear it (checked on a copy); widen the gap to 0.3 mm or more: move `anchor` about 0.24 mm further off, or where it sits in a hole, open the hole by about 0.49 mm across
+warning[W0751] bob: `bob` lying on its -y side needs support under 388.3 mm²: `channel.side(+y)` a flat underside sticking out 4.3 mm over nothing (held at one end only, so it is no bridge), 388.3 mm² at [x -4.3..4.3, y -12.8, z 39..85] (`channel.side(+y)` faces -y)
+  --> design.weave:131:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0755] drum_flange: the sharp bottom edge of `drum_flange` on the bed (`ring.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `drum` is 0.08 mm beside it at (-0.4, 33.3, 167.3): the flare closes the gap there, so the fit binds (`ring.bottom` faces -y)
+  --> design.weave:165:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(ring.bottom, ring) 0.4` (not tried in time, so build it to check) as the part's last line
+summarised: the full digest is 25007 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 3 warnings; 8 checks pass; first error[E0574] cord_over.line; fix: e.g. path([0, 0, 0], [0, 0, 20], [30, 0, 20], r: 6): corners rounded at radius 6, larger than the outline's reach; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 85 ms)
+note[N0300] motion: `beat` hinge about +y through (0, 0, 230), 0..360° (with `anchor` following in steps, 0° a turn, `escape_wheel` following in steps, 12° a turn, `weight_pot` following `escape_wheel` at 0.19x, `counter_cap` following `escape_wheel` at 0.19x): moves freely, hits nothing
+note[N0305] stability: `pendulum` tips over if tilted 0.7 deg, over the edge of its footprint near x 0, y -17. A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower
+note[N0102] stands on the table (z 0) on: `base.slab` within x -75..75, y -84..20; `base.screws` (2 copies) within x -50.7..50.7, y 5.3..14.7
+note[N0201] hardware: 2x 625 bearing at `column.front_seats`: in a d16 hole, level with the face
+note[N0201] hardware: 2x 625 bearing at `column.back_seats`: in a d16 hole, 0.3 mm below the face
+note[N0201] hardware: 2x M4x20 countersunk at `base.screws`: 20 mm long from the face (head sunk in); thread 12 mm into `column`
+note[N0201] hardware: 1x M3x6 set screw at `pendulum.grub`: 6 mm long, standing 0.5 mm out of the face, its tip against `anchor_shaft`, 5.3 mm of thread held
+note[N0201] hardware: 1x M3x6 set screw at `collar.grub`: 6 mm long, standing 0.5 mm out of the face, its tip against `anchor_shaft`, 5.3 mm of thread held
+note[N0201] hardware: 1x M3x6 set screw at `drum.grub`: 6 mm long, standing 0.5 mm out of the face, its tip against `wheel_shaft`, 5.3 mm of thread held
+note[N0201] hardware: 1x M4x6 set screw at `bob.grub`: 6 mm long, 1 mm down from the face, its tip against `pendulum`, 5.8 mm of thread held
+note[N0201] hardware: 1x M6x40 socket at `counter_cap.thread`: length not checked (`counter_cap.thread` is the hole it threads into; put `at` on the clearance hole it goes in through, if one is modelled)
+note[N0201] hardware: 2x M20 plain washer (37 mm) (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 16x M12 plain washer (24 mm) (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0311] mechanism: driven by `beat` from 0° to 360°, round and round; `anchor` ranges -6.5° to 6.5°; turns back at 6.5° at `beat` = 90°, -6.5° at `beat` = 270° (toggle positions: driven from `anchor` these are dead points); `escape_wheel` ranges 0° to 12°; `weight_pot` ranges 0 mm to 2.26 mm; `counter_cap` ranges 0 mm to 2.26 mm; `anchor` follows `beat` in steps: 0° on for each turn; `escape_wheel` follows `beat` in steps: 12° on for each turn; `weight_pot` follows `escape_wheel` at 0.188 times `escape_wheel`'s motion (the same way round); `counter_cap` follows `escape_wheel` at 0.188 times `escape_wheel`'s motion (the same way round)
+escapement_model: Weight-driven Graham (deadbeat) escapement for a classroom: 30-tooth wheel, anchor, pendulum, stand 250 mm tall. Front is -y.
+built in 453 ms, 20 parts, 1 error, 3 warnings; 8 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0574] cord_over.line: the path has a sharp corner at point 2: give it a radius ([x, y, z, r] or `r:` for all corners)
+  --> design.weave:196:3
+   |  line = sweep(circle(d: 1.1), along: path([for i in 0..24: [cord_r*cos(i*7.5), cord_y, wz + cord_r*sin(i*7.5)]]))
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: e.g. path([0, 0, 0], [0, 0, 20], [30, 0, 20], r: 6): corners rounded at radius 6, larger than the outline's reach
+warning[W0755] escape_wheel: the sharp bottom edge of `escape_wheel` on the bed (`body.top`) flares out about 0.2 mm in the first layer (elephant foot), and `anchor` is 0.06 mm beside it at (34.9, -9, 195.1): the flare closes the gap there, so the fit binds (`body.top` faces -y)
+warning[W0751] bob: `bob` lying on its -y side needs support under 388.3 mm²: `channel.side(+y)` a flat underside sticking out 4.3 mm over nothing (held at one end only, so it is no bridge), 388.3 mm² at [x -4.3..4.3, y -12.8, z 39..85] (`channel.side(+y)` faces -y)
+warning[W0755] drum_flange: the sharp bottom edge of `drum_flange` on the bed (`ring.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `drum` is 0.08 mm beside it at (-0.4, 33.3, 167.3): the flare closes the gap there, so the fit binds (`ring.bottom` faces -y)
+wrote w.png (1 view, drawn on the CPU in 140 ms)

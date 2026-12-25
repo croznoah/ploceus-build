@@ -1,0 +1,48 @@
+built in 0 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0102 =, E0106 turn (each with its fix under `problems` at the end)
+
+problems
+error[E0102] unexpected `=` after this item
+  --> design.weave:3:15
+   |  require water = 1 MPa @user        // 10 bar working pressure
+   |                ^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+error[E0106] `turn` is not a clause
+  --> design.weave:31:76
+   |  ear_1   = add slot(2*ear_y + 14, 14, h: ear_t) at {x: ear_a, y: 0, z: 0} turn 90
+   |                                                                           ^^^^
+   = fix: turned about the way it faces it is `spin 90`; leaned over it is `tilt 20 toward +x`
+end: 2 errors, 0 warnings; first error[E0102] =; fix: put each feature or item on its own line, and continuation lines indented deeper; all of them, with fixes, under `problems` above
+nothing to render
+ploceus-assembly
+ploceus-components
+ploceus-drawings
+ploceus-edges
+ploceus-errors
+ploceus-files
+ploceus-freeform
+ploceus-mechanisms
+ploceus-outlines
+ploceus-params
+ploceus-parts
+ploceus-placement
+ploceus-sculpt
+ploceus-shapes
+ploceus-sheet
+ploceus-shell
+ploceus-sims
+12:| `box(w, d, h)` | width along x, depth along y, height | `top`, `bottom`, `side(+x)`, `side(-x)`, `side(+y)`, `side(-y)` |
+16:| `cone(d1, d2, h)` | round, diameter `d1` at the face it is placed on and `d2` at the far end; `d2: 0` makes a pointed tip, with no `top` (`d1: 0` stands it on its point); for a cut, `d2: 0` is a pointed pit and `d1` must be above 0. For `cut`, `depth:` instead of `h` (a tapered hole); placed by `at` alone it stands on `d1` and reaches up, like every cutter | `top`, `bottom`, round `side` |
+19:| `port(w, h, depth: 7)` | a socket a plug goes into from outside, cut into a reference part (`usb = cut port(9, 3.2) on ph.bottom`): a rounded slot `w` along the face, `h` up it. Every build checks that a plug and its cable can reach it straight out of the face (W0545) | `floor`, `side` |
+20:| `hole(d: , depth: )` | for `cut`; or a screw size instead of `d` (below). Heads: `csk: <d>` (90° countersink) or `cbore: <d>, cbore_depth: <depth>` | `opening`, `floor`, round `bore`; with a head also round `countersink`, or `seat` and round `counterbore` |
+21:| `hole(d: , flat: , depth: )` | a D-shaped bore for a D-shaft: `flat` is the across-flat size from the datasheet, measured from the flat to the far side of the round (a 6 mm shaft with a 4.5 flat has its flat 1.5 mm from the centre). The flat is on the face's +y side; turn it with `spin`, and read the digest's `[x, y, z]` to see where it went | `bore`, `flat`, `floor`, `opening` |
+22:| `hex(af: , h: )` or `hex(M3 nut)` | a hexagon `af` across its flats, flats facing ±y (turn with `spin 30`). `hex(M3 nut)` is a nut trap for `cut`: the nut's across-flats plus 0.3 clearance, as deep as the nut plus 0.2 unless `depth:` is given (M2 to M10). Open the pocket away from the load (for a pulling bolt, the far face; for a pushing clamp/jack screw, the face toward the workpiece/pad — otherwise tightening pulls the nut out) | `top`, `bottom`, `side(+y)`, `side(-y)`, `side(i)` |
+24:| `pocket(inset: , depth: , r: )` | for `cut` only, on a face: the face's outline shrunk by `inset` (round on a cylinder's top, corners `inset` in from a rounded_box's corners), corners rounded by at least `r`. Works on any flat face with straight sides (box, plate, polygon: a hex top gets a hex pocket, an L an L) and on round and rounded faces (cylinder, rounded_box). It goes straight down, so on a body whose sides lean in (a cone, a dome) it cuts through them (W0523): hollow those with `she
+29:| `text("PLOCEUS", size: , h: )` | lettering on a flat face: `add` embosses it `h` high, `cut` engraves it `depth:` deep (below) | `top` (`floor` when cut), `side`, `bottom` (`opening`) |
+36:`label = add text("PLOCEUS", size: 8, h: 0.6) on lid.top` or `name = cut text("v2", size: 5, depth: 0.6) on base.bottom at {x: 0, y: -10}`. A value goes in braces: `text("{gap} mm", …)` with `param gap = 0.3` reads 0.3 mm. `size` is the height of the capitals, centred on the point it is placed at; `align: left` or `right` puts the start or end of the text there instead (default `center`). Options: `bold: true`, `spacing: 0.3` (extra mm between letters), `font: "fonts/Mono.ttf"` (a TrueType fi
+38:## Height and depth
+41:- `cut` needs a depth: `h:` (box, slot), `depth:` (hole, pocket, slot), or `through` / `through wall` on the feature line.
+45:Write the screw size and the fit instead of `d`: `hole(M3 clearance)`, `hole(M3 tap, depth: 6)`, `hole(M3 tap printed, depth: 6)` (tap hole opened 0.1 mm for 3D printing), `hole(M3 countersunk)` (flat-head screws, 90°), `hole(M3 counterbore)` (socket-head screws). Inch screws: `hole(1/4-20 clearance)`, `hole(8-32 tap)`, from 4-40 to 1/2-13.
+52:| counterbore d x depth | 4.4x2.2 | 5.5x2.8 | 6.5x3.3 | 8x4.4 | 9.5x5.4 | 11x6.4 | 14x8.6 | 17.5x10.7 |
+54:Own sizes: `hole(d: 3.4, csk: 7)` or `hole(d: 3.4, cbore: 6, cbore_depth: 3)`. A countersink or counterbore is cut on the face the hole is placed on.

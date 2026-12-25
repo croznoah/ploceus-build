@@ -1,0 +1,32 @@
+design manifold "Water manifold, G1/4 in, four G1/8 out, 10 bar, CNC milled 6082-T6"
+
+require water = 1 MPa @user        // 10 bar working pressure
+param pitch = 24 in 23..40         // outlet spacing: room for a 14 mm spanner
+param rail_w = 16 in 15.9..24      // G1/8 sealing washer is 15.9 across
+param top_z = 24 in 23.5..32       // 8.5 mm of G1/8 thread above the gallery
+param gallery_d = 9 in 8.9..10     // just over the 8.8 tap drill, so outlets break in cleanly
+param floor_t = 3 in 2.5..6        // least metal round the gallery
+param in_w = 22 in 21..28          // G1/4 sealing washer is 20.6 across
+param in_l = 17 in 16..24
+param ear_t = 8 in 6..12
+param ear_y = 15.5 in 15..22
+
+let axis_z = in_w / 2
+let first_x = 22
+let last_x = first_x + 3*pitch
+let len = last_x + rail_w/2
+let relief = axis_z - gallery_d/2 - floor_t
+let web_z = axis_z + gallery_d/2 + floor_t
+let gap_w = pitch - rail_w
+let ear_a = first_x + pitch/2
+let ear_b = first_x + 2.5*pitch
+
+part block material al6082 made: machined {
+  rail    = box(x: len, y: rail_w, z: top_z) at {x: len/2, y: 0, z: 0}
+  head    = add box(x: in_l, y: in_w, z: top_z) at {x: in_l/2, y: 0, z: 0}
+  under_1 = cut box(x: ear_a - 7 - in_l, y: 40, z: relief) at {x: (ear_a - 7 + in_l)/2, y: 0, z: 0}
+  under_2 = cut box(x: ear_b - ear_a - 14, y: 40, z: relief) at {x: (ear_a + ear_b)/2, y: 0, z: 0}
+  under_3 = cut box(x: len - ear_b - 7 + 5, y: 40, z: relief) at {x: (len + 5 + ear_b + 7)/2, y: 0, z: 0}
+  gaps    = cut box(x: gap_w, y: 40, z: 20) at [for i in 0..2: {x: first_x + (i + 0.5)*pitch, y: 0, z: web_z}]
+  ear_1   = add slot(2*ear_y + 14, 14, h: ear_t) at {x: ear_a, y: 0, z: 0} turn 90
+}

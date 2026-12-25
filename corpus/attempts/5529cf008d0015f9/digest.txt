@@ -1,0 +1,140 @@
+cable_winder: Hand-cranked winder for 25 m of 6 mm cable: ratchet, thumb-lever release, clamp for a 40 mm table edge
+built in 132 ms, 9 parts, 1 error, 7 warnings; 1 of 1 check FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0341 grip.body, W0521 frame.pivot, W0751 frame, W0752 drum, W0520 ratchet, W0530 pawl and 2 more (each with its fix under `problems` at the end)
+
+part table (reference): 300 x 160 x 40 mm (x -150..150, y 3..163, z -40..0), 1,920,000 mm³, 6 faces
+  slab  box 300x160x40 at …    +1,920,000 mm³  [x -150..150, y 3..163, z -40..0]
+
+part frame (PETG, printed): 115 x 92 x 178 mm (x -80..35, y -27..65, z -74..104), 363,199 mm³, 61 faces, keeps 1.9 ml of water standing after a rinse (18 mm deep), 3 holes or loops through
+  (13 more features built; --detail frame lists them)
+
+part ratchet (PETG, printed): 190 x 17.2 x 190 mm (x -95..95, y -33.5..-16.3, z -59..131), 206,909 mm³, 67 faces, 5 holes or loops through
+  (6 more features built; --detail ratchet lists them)
+
+part drum (PETG, printed): 190 x 60 x 189.966 mm (x -95..95, y -93.5..-33.5, z -58.966..131), 284,273 mm³, 41 faces, 9 holes or loops through
+  (13 more features built; --detail drum lists them)
+
+part cable (reference): 178 x 51 x 178 mm (x -89..89, y -85..-34, z -53..125), 1,070,591 mm³, 4 faces, 1 hole or loop through
+  coil  tube d178/70.4 at … along -y    +1,070,591 mm³  [x -89..89, y -85..-34, z -53..125]
+
+part grip (PETG, printed): nothing built
+  body   revolve(polygon(…, …, spline(…, …, …), …, …))                FAILED (see problems)
+  bore   cylinder d6.6                                     skipped: uses `body`, which failed
+  under  cylinder d15 h8                                   skipped: uses `body`, which failed
+  end_   cylinder d15 h13                                  skipped: uses `body`, which failed
+  (0 more features built; --detail grip lists them)
+
+part pawl (PETG, printed): 115.14 x 34 x 42.27 mm (x -115.44..-0.3, y -50.3..-16.3, z 79.5..121.77), 21,077.5 mm³, 40 faces, 1 hole or loop through
+  (5 more features built; --detail pawl lists them)
+
+part clamp_knob (PETG): 44.962 x 44.962 x 16 mm (x -22.481..22.481, y 11.519..56.481, z -111..-95), 22,442.5 mm³, 26 faces, 1 hole or loop through
+  (4 more features built; --detail clamp_knob lists them)
+
+part clamp_pad (PETG, printed): 36 x 36 x 10 mm (x -18..18, y 16..52, z -50..-40), 9,844.5 mm³, 7 faces
+  (3 more features built; --detail clamp_pad lists them)
+
+checks
+  FAIL  single_solid(frame, ratchet, drum, grip, pawl, clamp_knob, clamp_pad)  (grip has 0 solids)  [C0101]
+note[N0200] screws: M6 through `frame.pivot` x1 first bite into `ratchet` 28.5 mm below the hole's face (through 16 mm of `frame`, then a 12.5 mm gap)
+note[N0200] screws: M8 through `frame.screw` x1 first bite into `clamp_pad` 29 mm below the hole's face (through 18 mm of `frame`, then a 11 mm gap); … [more: --detail N0200]
+note[N0200] screws: M4 through `ratchet.screws`: `drum` sits over 4 of 4 (17.95 mm out), so drive them before it goes on
+note[N0200] screws: M6 through `drum.crank` x1 go into nothing in the design (as screws into a wall should); `cable` sits over 1 of 1 (51.45 mm out), so drive them before it goes on
+note[N0200] screws: M8 through `clamp_knob.bore` x1 go into the M8 nuts on the hardware list; `frame` sits over 1 of 1 (20.95 mm out), so drive them before it goes on
+note[N0201] hardware: 1x M8x90 hex bolt at `frame.axle`: 90 mm long from under the head; held by a lock nut and washer against `drum`, 77.5 mm from the face it goes in at, 1.3 mm of the bolt past it
+note[N0201] hardware: 1x M6x35 button head screw at `pawl.head`: length not checked (`pawl.head` is a plain d12 hole, much wider than an M6; cut it `hole(M6 … [more: --detail N0201]
+note[N0201] hardware: 4x M4x25 socket at `ratchet.screws`: 25 mm long from under the head; thread 7.5 mm into `frame`
+note[N0201] hardware: 1x M6x90 countersunk at `drum.crank`: 90 mm long from the face (head sunk in); bites into nothing in the design, its tip 82 mm out past … [more: --detail N0201]
+note[N0201] hardware: 1x M8x60 hex head screw at `clamp_knob.head`: length not checked (`clamp_knob.head` is not a round hole; cut it `hole(M8 clearance)`, or put `at` on the clearance hole the screw goes in through)
+note[N0201] hardware: 1x M8 nut at `frame.nut_`: pocket opens +z; screw `frame.screw` enters from the opposite side (pulls nut into seat); screw `clamp_knob.bore` enters from the same (+z) side
+note[N0202] bill of materials: make frame (461.3 g PETG, 363.2 cm³), ratchet (262.8 g PETG, 206.9 cm³), drum (361 g PETG, 284.3 cm³), pawl (26.8 g PETG, 21.1 … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `frame`: 11 (8 along z within [x -35..35, y 0..65, z -74..52.2]; 3 along x [x -32.5..32.5, y 65, z 0] [x -29..29, y 65, z 16] [x -27..27, y 60, z -56])
+note[N0111] sharp outside edges running into the rounds on `drum`: 4 (2 along y [x -2.6, y -91.5..-85.5, z -59] [x 2.6, y -91.5..-85.5, z -59]; 2 along z [x -2.6, y -93.5, z -57..-55.8] [x 2.6, y -93.5, z -57..-55.8])
+note[N0110] gaps between parts: `table` touches `frame` over x -32.9..32.9, y 3..65, z 0; `table` touches `clamp_pad` over x -18..18, y 16..52, z -40; `frame` … [more: --detail N0110]
+note[N0604] print: `frame` lies on its +x side (`print: +x`): 92 x 178 x 115 mm, 3062 mm² on the bed; needs support under 10 faces (1126.8 mm²): `f1.face` … [more: --detail N0604]
+note[N0604] print: `ratchet` lies on its -y side (`print: -y`): 190 x 190 x 17.2 mm, 28213.2 mm² on the bed; needs no support
+note[N0604] print: `drum` lies on its -y side (`print: -y`): 190 x 189.9 x 60 mm, 22065.6 mm² on the bed; needs support under 1 face (355.9 mm²): … [more: --detail N0604]
+note[N0604] print: `pawl` lies on its +y side (`print: +y`): 115.1 x 42.3 x 34 mm, 1418.3 mm² on the bed; needs no support
+note[N0604] print: `clamp_knob` lies on its -z side as modelled: 45 x 45 x 16 mm, 1347.4 mm² on the bed; needs no support; bridges `head.floor` 13.3 mm (within the 15 mm it spans)
+note[N0604] print: `clamp_pad` lies on its +z side (`print: +z`): 36 x 36 x 10 mm, 1014.3 mm² on the bed; needs no support
+note[N0602] material: `frame` PETG 461.3 g solid, about 461.3 g printed, 151 m of filament; `ratchet` PETG 262.8 g solid, about 262.8 g printed, 86.02 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 3 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `ratchet`; plate 2: `drum`; plate 3: `frame`, … [more: --detail N0603]
+note[N0702] water: `frame` fills with up to 0.19 ml in 1 basin(s), 0.19 ml stays after draining: basin 1 on `frame.seat.floor`: 0.19 ml, 3 mm deep, lowest at … [more: --detail N0702]
+
+problems
+error[E0341] grip.body: the corner at point 2 is next to a smooth run, so it cannot be rounded (a run meets its corners at an angle)
+  --> design.weave:88:18
+   |  body = revolve(polygon([0, 0], [11, 0, r: 2], spline([12.5, 14], [15, 38], [13.5, 62]), [11.5, 74, r: 3], [0, 74])) at {x: 0, y: y_front - 0.6, z: oz + cr} along -y
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the sides on both sides of it straight to keep the radius; or drop its radius and leave the corner sharp
+   = downstream: skipped `grip.bore`, `grip.under`, `grip.end_`; everything else was built, so fixing this line is the whole fix for them
+warning[W0521] frame.pivot: the M6 screws through `frame.pivot` cross a 12.5 mm gap before they reach `ratchet`: nothing holds them there
+  --> design.weave:36:6
+   = fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it
+warning[W0751] frame: `frame` lying on its +x side needs support under 1126.8 mm²: `f1.face` overhangs at 86 deg from upright (50 prints), 376.4 mm² at [x 32.7..35, y 0..60, z -64..-58.3]; `f3.face` overhangs at 86 deg from upright (50 prints), 305.7 mm² at [x 32.7..35, y 0..65, z 10..14.7]; `spine.round(2)` overhangs at 86 deg from upright (50 prints), 99.2 mm² at [x 32..35, y -16..0, z 52.2..58.4]; and 7 more
+  --> design.weave:36:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0752] drum: `drum` lying on its -y side bridges too far: `recess.floor` a flat underside bridging 22.9 mm, more than the 15 mm the material spans, 355.9 mm² at [x -11.5..11.5, y -77.5, z 24.5..47.5] (`recess.floor` faces -y)
+  --> design.weave:65:6
+   = fix: narrow the opening to 15 mm or less, or add a rib across it
+warning[W0520] parts `ratchet` and `pawl` overlap: 3.222 mm³ of both, within x -4.138..-1.846, y -27..-18, z 79.5..80.121
+  --> design.weave:95:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0530] `pawl` has a wall 0.7 mm thick between `nose.bottom` and `seat.side` near (-68, -16.7, 95.5) (1 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:95:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0581] ratchet.screws: the M4x25 socket screws are 7.5 mm too long: the hole in `frame` ends 17.5 mm below the head
+  --> design.weave:120:1
+   = fix: `frame` is solid there: if the screw goes on through it, cut its hole in `frame` too; if it ends there, use a 17 mm screw
+warning[W0582] ratchet.screws: the M4x25 socket screws bite only 7.5 mm into `frame`: in plastic a screw wants about twice its diameter (8 mm) of thread
+  --> design.weave:120:1
+   = fix: use a longer screw, a deeper boss under the hole, a heat-set insert, or take it through and put a nut on the far side (a nut trap holds it: `cut hex(M3 nut) on …`)
+summarised: the full digest is 17548 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 7 warnings; 1 of 1 check FAILED; first error[E0341] grip.body; fix: a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the side…; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 81 ms)
+
+Springs
+  Compression spring                 0.5x2.8x4 … 10x184x1160 (224 sizes)  e.g. 0.5x2.8x4 compression spring
+  Compression spring, DIN 2098       0.5x3x4.4 … 10x135x1015 (350 sizes)  e.g. 0.5x3x4.4 din 2098 spring
+  Compression spring, stainless      0.2x1.2x2 … 5x68x585 (374 sizes)     e.g. 0.2x1.2x2 stainless spring
+Compression spring, DIN 2098 0.5x3x4.4
+  size:      wire 0.5, outside 3, free l 4.4, solid l 2.8, short l 3.2, rod d 1.7, hole d 3.4 mm, coils 5.5, rate 11.64 N/mm, force 14 N
+  source:    Federnfabrik Schmid, Normfedern catalogue 2019 (Baumann / DIN 2098 style), pp.13-19; https://federnfabrikschmid.com/assets/images/products/Federnfabrik-Schmid_Normfedern_Katalog.pdf
+  note:      Named wire x outside x free length. rate is in N/mm; short_l is as short as it may be pressed, at force_n. It goes in a hole of hole_d or over a rod of rod_d.
+  buy it:    hardware 0.5x3x4.4 din 2098 spring x1 at part.hole
+  model it:  part it reference { coil = std.compression_spring_din2098("0.5x3x4.4") }
+  it fills:  x -1.5..1.5, y -1.5..1.5, z 0..4.4, standing on the origin as it comes (`along` says where its +z goes)
+  features:  coil (z 0..4.4)
+  sizes:     0.5x3x4.4, 0.5x3x6.1, 0.5x3x9, 0.5x3x12.5, 0.5x3x18, 0.5x3.7x5.5, 0.5x3.7x7.9, 0.5x3.7x11.5, 0.5x3.7x16, 0.5x3.7x23.5, 0.5x4.5x7, 0.5x4.5x10, 0.5x4.5x15, 0.5x4.5x21.5, 0.5x4.5x31, 0.5x5.5
+Button head screw M6
+  size:      diameter 6, pitch 1, head d 10.5, head h 3.3, flat d 6, drive 4, drive depth 2.08, length 12 mm
+  source:    ISO 7380-1:2011 Table 1, https://cdn.standards.iteh.ai/samples/53671/84df01c5fcce4a91896ac3b0c55ca128/ISO-7380-1-2011.pdf
+  buy it:    hardware M6x12 button head screw x1 at part.hole
+  model it:  part it reference { head = std.button_head_screw("M6") }
+  it fills:  x -5.25..5.25, y -5.25..5.25, z -12..3.3, standing on the origin as it comes (`along` says where its +z goes)
+  features:  head (z 0..3.3), socket (z 1.22..3.3), shank (z -12..0)
+  sizes:     M3, M4, M5, M6, M8, M10, M12, M16
+Large washer M6
+  size:      diameter 6, inside 6.4, outside 18, thickness 1.6 mm
+  source:    ISO 7093-1:2000 Tables 1 and 2, https://cdn.standards.iteh.ai/samples/13677/a0dc4c7265a048bcb627747f4d7cadf2/ISO-7093-1-2000.pdf
+  buy it:    hardware M6 large washer x1 at part.hole
+  model it:  part it reference { ring = std.washer_large("M6") }
+  it fills:  x -9..9, y -9..9, z 0..1.6, standing on the origin as it comes (`along` says where its +z goes)
+  features:  ring (z 0..1.6)
+  sizes:     M3, M3.5, M4, M5, M6, M8, M10, M12, M14, M16, M18, M20
+Countersunk socket screw M6
+  size:      diameter 6, pitch 1, head d 11.34, cone d 13.44, head h 3.72, rim 1.05, drive 4, drive depth 2.2, length 12 mm
+  source:    ISO 10642:2004 Table 1, https://cdn.standards.iteh.ai/samples/34454/32dec7e84d974361b85f744935ab2175/ISO-10642-2004.pdf
+  buy it:    hardware M6x12 countersunk socket screw x1 at part.hole
+  model it:  part it reference { head = std.countersunk_socket_screw("M6") }
+  it fills:  x -5.67..5.67, y -5.67..5.67, z -12..0, standing on the origin as it comes (`along` says where its +z goes)
+  features:  head (z -1.05..0), cone (z -3.72..-1.05), socket (z -2.2..0), shank (z -12..-3.72)
+  sizes:     M3, M4, M5, M6, M8, M10, M12, M14, M16, M20
+Hex head screw, threaded to the head M8
+  size:      diameter 8, pitch 1.25, flats 13, corners 14.38, head h 5.3, length 16 mm
+  source:    IS 1364 (Part 2):2002, identical to ISO 4017:1999, Tables 1 and 2, https://law.resource.org/pub/in/bis/S01/is.1364.2.2002.pdf
+  buy it:    hardware M8x16 hex head screw x1 at part.hole
+  model it:  part it reference { head = std.hex_head_screw("M8") }
+  it fills:  x -7.51..7.51, y -6.5..6.5, z -16..5.3, standing on the origin as it comes (`along` says where its +z goes)
+  features:  head (z 0..5.3), shank (z -16..0)
+  sizes:     M1.6, M2, M2.5, M3, M3.5, M4, M5, M6, M8, M10, M12, M14, M16, M18, M20

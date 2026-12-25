@@ -195,13 +195,17 @@ Before that:
 - **Buckling judges every case that presses** (round 14) and gives the worst; a strut that is only pulled gets "at least" at once. It said "not loaded in compression" for a strut that was.
 - **"Locked together" is said once for all copies**, is no longer printing advice for machined parts, and is no longer said of a close-fitting rod with a slot in it (round 14).
 - **A flat foot stays the foot** when the curved toes beside it dip a hair lower (round 14); it said "0 mm² on the bed".
+- **`heat 110 degC on bed.plate.bottom` always holds that face hot** (round 19). A thin plate could fall between the cells of the solve and heat nothing, and every temperature check passed. Temperatures near such a plate may read higher than before.
+- **`made: cut` boards and wood drawn at a slant** are as stiff as drawn level (round 19): the plies and the grain follow the board. They read weaker before.
+- **`check assembly_order()` lets a lid go on past its `snap_hook`s** (round 19) and names them; it said the lid could not be put on.
+- **Rivets on a `hardware` line** are held against the thickness they go through (round 19), and drawn set.
 
 ## Planned
 
 | Gap | Idea |
 |---|---|
 | Threads for jars and bottles | A jar profile, tapered ends and a fit in one line |
-| Ratchets | A pawl that lets a wheel turn one way only. Asked for in rounds 5 and 7. Until then the pawl can follow the wheel in `steps` |
+| Ratchets | A pawl that lets a wheel turn one way only. Asked for in rounds 5, 7, 14, 17, 18 and 19: next on the list. Until then the pawl can follow the wheel in `steps` |
 | Snap-in clips for a round bar | A check for the force to push it in and pull it out. Asked for in rounds 5, 6 and 7 |
 | A tilted working frame | Build several features as if a slanted face were flat |
 | A pin or feature as a stop | A joint that says which moulded pin stops it |

@@ -1207,6 +1207,9 @@ fn cases_of<'a>(ev: &Ev, cases: &'a [LoadCase], i: usize, args: &[Arg]) -> Resul
     }
     let v: Vec<&LoadCase> = cases.iter().filter(|c| loads_it(c) && held(c)).collect();
     if v.is_empty() {
+        if let Some(t) = crate::loads::unread(p, cases) {
+            return Err(t);
+        }
         let half = cases.iter().any(|c| loads_it(c));
         return Err(if half {
             let there = if ev.sources.files.is_empty() { "" } else { " (the `fixed`, `rests` and `load` lines of a file that is included or used stay in it: write those wanted again here)" };

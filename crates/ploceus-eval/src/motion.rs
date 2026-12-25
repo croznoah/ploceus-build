@@ -1590,11 +1590,12 @@ const FINE: f64 = 0.375;
 /// slides; the wheels carry it only when they lift everything else clear.
 fn wheels_note(ev: &Ev, joints: &[Joint]) -> Option<crate::Note> {
     let low = |i: usize| ev.parts.bounds(i).map(|x| x.0.z);
-    let floor = ev.lowest_made();
+    let turning: Vec<&str> = joints.iter().filter(|j| j.kind == JointKind::Hinge && j.axis.z.abs() < 0.1).map(|j| j.part.as_str()).collect();
+    // (Bought wheels are drawn as `reference` parts, and it stands on them all the same.)
+    let floor = turning.iter().filter_map(|n| ev.part_index.get(*n).and_then(|&i| low(i))).fold(ev.lowest_made(), f64::min);
     if !floor.is_finite() {
         return None;
     }
-    let turning: Vec<&str> = joints.iter().filter(|j| j.kind == JointKind::Hinge && j.axis.z.abs() < 0.1).map(|j| j.part.as_str()).collect();
     let wheels: Vec<&str> = turning.iter().copied().filter(|n| ev.part_index.get(*n).and_then(|&i| low(i)).is_some_and(|z| z <= floor + 0.1)).collect();
     if wheels.len() < 2 {
         return None;
@@ -2269,6 +2270,12 @@ struct PushSnap {
     at: Vec3,
     offset: Vec3,
     across: Vec3,
+}
+
+/// The way `a` is pushed off `b` past a thin catch, and how deep that is (`push_snap`).
+pub(crate) fn push_off(a: &Body, b: &Body) -> Option<(Vec3, f64)> {
+    let (ba, bb) = (a.bounds()?, b.bounds()?);
+    crate::cache::memo(|| Fp::new("push off").key(crate::reads::body_key(a)).key(crate::reads::body_key(b)).end(), || push_snap(a, b, ba, bb).map(|s| (s.d, s.depth)))
 }
 
 fn push_snap(a: &Body, b: &Body, ba: (Vec3, Vec3), bb: (Vec3, Vec3)) -> Option<PushSnap> {

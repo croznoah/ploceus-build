@@ -1,0 +1,190 @@
+kayak_cart: Take-apart kayak cart: aluminium tubes, printed joints, two 260 mm wheels, pull pins only
+built in 1790 ms, 28 parts, 7 errors, 17 warnings; 9 checks pass, 5 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0641 axle1.body.side, E0641 sleeve.body.side, E0641 bunk1.body.side, W0768 sleeve, W0769 sleeve, W0768 axle1 and 14 more (each with its fix under `problems` at the end)
+
+part kayak (reference): 580 x 700 x 233.447 mm (x -290..290, y -350..350, z 180..413.447), 64,470,828 mm³, 11 faces
+  hull  polygon 6 points h700 at … along -y    +64,470,828 mm³  [x -290..290, y -350..350, z 180..413.45]
+
+part sleeve (al6082, cut): 200 x 30 x 30 mm (x -100..100, y -15..15, z 115..145), 34,748 mm³, 8 faces, 5 holes or loops through
+  (2 more features built; --detail sleeve lists them)
+
+part axle1 (al6082, cut): 400 x 25 x 25 mm (x 0.5..400.5, y -12.5..12.5, z 117.5..142.5), 57,049.1 mm³, 12 faces, stays on `wheel1`, `collar1`, `wheel_pin1` and 3 more as modelled, settling 0.13 mm, 9 holes or loops through
+  (3 more features built; --detail axle1 lists them)
+
+part collar1 (ASA): 20 x 38 x 38 mm (x 284.5..304.5, y -19..19, z 111..149), 17,824.9 mm³, 13 faces, 3 holes or loops through
+  (3 more features built; --detail collar1 lists them)
+
+part wheel1 (reference): 85 x 260 x 260 mm (x 300..385, y -130..130, z 0..260), 3,777,017 mm³, 14 faces, 1 hole or loop through
+  (6 features built; --detail wheel1 lists them)
+
+part washer1 (ASA): 4 x 44 x 44 mm (x 380.25..384.25, y -22..22, z 108..152), 4,055.3 mm³, 4 faces, 1 hole or loop through
+  body  tube d44/25.4 at … along …        +4,055.3 mm³  [x 380.25..384.25, y -22..22, z 108..152]
+
+part node1 (ASA, printed): 50 x 60 x 115.384 mm (x 150..200, y -30..30, z 110..225.384), 237,775 mm³, 35 faces, 5 holes or loops through
+  (7 more features built; --detail node1 lists them)
+
+part bunk1 (al6082, cut): 25 x 360 x 25 mm (x 162.5..187.5, y -180..180, z 192.884..217.884), 51,737.6 mm³, 10 faces, 7 holes or loops through
+  (2 more features built; --detail bunk1 lists them)
+
+part bunk_pin1 (reference): 16 x 70 x 16 mm (x 167..183, y -35..35, z 122..138), 5,026.5 mm³, 5 faces
+  (2 features built; --detail bunk_pin1 lists them)
+
+part sleeve_pin_1 (reference): 16 x 48 x 16 mm (x 62..78, y -25..23, z 122..138), 3,920.7 mm³, 5 faces
+  (2 features built; --detail sleeve_pin_1 lists them)
+
+part wheel_pin1 (reference): the same as `sleeve_pin_1`, at x 380.5..396.5, y -25..23, z 122..138
+
+part axle2 (al6082, cut): the same as `axle1`, at x -400.5..-0.5, y -12.5..12.5, z 117.5..142.5, stays on `wheel2`, `collar2`, `wheel_pin2` and 3 more as modelled, settling 0.13 mm
+
+part collar2 (ASA): the same as `collar1`, at x -304.5..-284.5, y -19..19, z 111..149
+
+part wheel2 (reference): the same as `wheel1`, at x -385..-300, y -130..130, z 0..260
+
+part washer2 (ASA): the same as `washer1`, at x -384.25..-380.25, y -22..22, z 108..152
+
+part node2 (ASA, printed): the same as `node1`, at x -200..-150, y -30..30, z 110..225.38
+
+part bunk2 (al6082, cut): the same as `bunk1`, at x -187.5..-162.5, y -180..180, z 192.88..217.88
+
+part bunk_pin2 (reference): the same as `bunk_pin1`, at x -183..-167, y -35..35, z 122..138
+
+part sleeve_pin_2 (reference): the same as `sleeve_pin_1`, at x -78..-62, y -25..23, z 122..138
+
+part wheel_pin2 (reference): the same as `sleeve_pin_1`, at x -396.5..-380.5, y -25..23, z 122..138
+
+part pad1 (ASA, printed): 86.182 x 90 x 56.38 mm (x 125.069..211.25, y 90..180, z 186.384..242.764), 147,575 mm³, 21 faces, 3 holes or loops through
+  (3 features built; --detail pad1 lists them)
+
+part foam_pad1 (pefoam, cut): 88.677 x 90 x 42.058 mm (x 120.401..209.078, y 90..180, z 212.546..254.604), 97,200 mm³, 6 faces
+  body  polygon 4 points h90 at … along -y       +97,200 mm³  [x 120.4..209.08, y 90..180, z 212.55..254.6]
+
+part pad2 (ASA, printed): the same as `pad1`, at x 125.07..211.25, y -180..-90, z 186.38..242.76
+
+part foam_pad2 (pefoam, cut): the same as `foam_pad1`, at x 120.4..209.08, y -180..-90, z 212.55..254.6
+
+part pad3 (ASA, printed): the same as `pad1`, at x -211.25..-125.07, y 90..180, z 186.38..242.76
+
+part foam_pad3 (pefoam, cut): the same as `foam_pad1`, at x -209.08..-120.4, y 90..180, z 212.55..254.6
+
+part pad4 (ASA, printed): the same as `pad1`, at x -211.25..-125.07, y -180..-90, z 186.38..242.76
+
+part foam_pad4 (pefoam, cut): the same as `foam_pad1`, at x -209.08..-120.4, y -180..-90, z 212.55..254.6
+
+checks
+  skip  safety_factor(axle1, case: bumps) >= 2  (load case `bumps` does not both load and hold `axle1`)  [C0303]
+  skip  safety_factor(axle1, case: one_wheel) >= 1.5  (load case `one_wheel` does not both load and hold `axle1`)  [C0303]
+  skip  safety_factor(sleeve, case: bumps) >= 2  (load case `bumps` does not both load and hold `sleeve`)  [C0303]
+  skip  safety_factor(bunk1, case: bumps) >= 2  (load case `bumps` does not both load and hold `bunk1`)  [C0303]
+  pass  safety_factor(node1, case: bumps) >= 3  (safety_factor(node1, case: bumps) is 14 (against ASA yield 30.1 MPa in the peak's direction; peak 2.14 MPa at (192, 29.9, 204.4), where `body.round(4)` meets `body.side(3)`) in case bumps [FEA: 26,330 quadratic tets, 1492 ms; fine FEA: the quick one … [more: --detail all]
+  pass  safety_factor(pad1, case: bumps) >= 3  (safety_factor(pad1, case: bumps) is 73.4 (against ASA yield 40 MPa in the peak's direction; peak 0.545 MPa at (148.8, 162.7, 211.5), on `body.round(7)`) in case bumps [FEA: 17,202 quadratic tets, 476 ms; fine FEA: the quick one could not answer]; … [more: --detail all]
+  pass  gap(kayak, wheel1) >= 8  (gap(kayak, wheel1) is 38.365 mm at the closest, near (301, 0, 269.8), between `kayak.hull` and `wheel1.round`)  [C0202]
+  pass  gap(kayak, node1) >= 5  (gap(kayak, node1) is 8.656 mm at the closest, near (148.5, -24, 229.5), between `kayak.hull` and `node1.body`)  [C0202]
+  pass  gap(kayak, sleeve) >= 30  (gap(kayak, sleeve) is 35.005 mm at the closest, near (0, 0.4, 162.5), between `kayak.hull` and `sleeve.body`)  [C0202]
+  pass  gap(wheel1, pad1) >= 10  (gap(wheel1, pad1) is 95.148 mm at the closest, near (256.3, 80.1, 225), between `wheel1.round` and `pad1.body`)  [C0202]
+  skip  hypot(pad_w * c + foam * sn + 10, tz + half * sn + foam * c - (az - 20)) <= hatch - 20  (`hypot` is not a measure: checks measure visible, min_wall, volume, width, depth, height, bottom, top, gap, tip_angle, water_held, moves, mass, stackup, stackup_rss, clearance, overhang_area, printed_mass, filament, setups, flat_length, flat_width)  [C0001]
+  pass  single_solid(sleeve, axle1, node1, pad1, collar1, bunk1)  [C0101]
+  pass  min_wall(node1, pad1, collar1) >= 4  (min_wall(node1, pad1, collar1) is 6.3 mm in `collar1` (thinnest of 3 parts; `node1` 7.3 mm, `pad1` 6.31 mm), between `body.side(+y)` and `seat.side` near (302.1, 15.9, 130))  [C0201]
+  pass  fits_bed(node1, pad1, collar1, washer1, bed: size(220, 220, 250))  [C0102]
+note[N0306] wheels: `wheel1`, `wheel2` turn on level axes and reach the floor (z = 108), but `washer1`, `washer2` reaches it too: it rests on that and slides. … [more: --detail N0306]
+note[N0300] motion: `wheel1` hinge about +x through (0, 0, 130), 0..360°: moves freely, hits nothing (the same for `wheel2`)
+note[N0200] screws: M5 through `node1.screw`: `wheel1` sits over 1 of 1 (99.95 mm out), so drive them before it goes on
+note[N0200] screws: M5 through `node2.screw`: `kayak` sits over 1 of 1 (68.53 mm out), so drive them before it goes on
+note[N0102] stands on `wheel1` (z 108) on: `washer1.body` within x 380.3..384.3, y -0.7..-0.7; `washer2.body` within x -384.3..-380.3, y -0.7..-0.7
+note[N0640] let go: only the first 4 parts held up by others are let go each build; not checked whether `washer2`, `bunk2`, `foam_pad1`, `foam_pad2` and 2 more stay on (check one with `check moves(part, load: …)`)
+note[N0201] hardware: 1x M5x50 hex bolt at `collar1.screw`: 50 mm long from under the head; held by a lock nut and washer against `collar1`, 38 mm from the … [more: --detail N0201]
+note[N0201] hardware: 1x M5x65 hex bolt at `node1.screw`: 65 mm long from under the head; held by a lock nut and washer against `node1`, 50 mm from the face it goes in at, 8 mm of the bolt past it (the same for `node2`)
+note[N0201] hardware: 1x M5x55 hex bolt at `pad1.screw`: 55 mm long from under the head; held by a lock nut and washer against `pad1`, 40.2 mm from the face it goes in at, 7.8 mm of the bolt past it (the same for `pad2`)
+note[N0201] hardware: 1x M5x55 hex bolt at `pad3.screw`: 55 mm long from under the head; held by a lock nut and washer against `pad3`, 41.7 mm from the face it goes in at, 6.3 mm of the bolt past it
+note[N0201] hardware: 1x M5x55 hex bolt at `pad4.screw`: 55 mm long from under the head; held by a lock nut and washer against `pad4`, 41.7 mm from the face it goes in at, 6.3 mm of the bolt past it
+note[N0201] hardware: 2x ball-lock pin 8 mm, 50 mm grip, stainless, with lanyard (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 4x ball-lock pin 8 mm, 30 mm grip, stainless, with lanyard (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 2x 25 mm cam-buckle strap, 2.5 m (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make sleeve (94.2 g Aluminium 6082-T6, 34.7 cm³), axle1 (154.6 g Aluminium 6082-T6, 57 cm³), collar1 (19.1 g ASA, 17.8 cm³), … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `node1`: 4 (4 curved [x 150, y 24..30, z 219.4..225.4] [x 200, y 24..30, z 219.4..225.4] [x 150, y -30..-24, z 219.4..225.4] [x 200, y -30..-24, z 219.4..225.4])
+note[N0111] sharp outside edges running into the rounds on `node2`: 4 (4 curved [x -200, y 24..30, z 219.4..225.4] [x -150, y 24..30, z 219.4..225.4] [x -200, … [more: --detail N0111]
+note[N0110] gaps between parts: `kayak` to `node1` 8.66 mm at the closest, near (148.5, -24, 229.5); `kayak` to `bunk1` 23.5 mm at the closest, near (166.8, … [more: --detail N0110]
+note[N0610] print: `collar1` (586.6 mm²), `washer1` (203.1 mm²), `collar2` (586.6 mm²), `washer2` (203.1 mm²) have no `print:`, so they are judged lying as … [more: --detail N0610]
+note[N0604] print: `collar1` lies on its -z side as modelled: 20 x 38 x 38 mm, 520 mm² on the bed; needs support under 3 faces (586.6 mm²): `seat.side` a d25.4 … [more: --detail N0604]
+note[N0604] print: `washer1` lies on its -z side as modelled: 4 x 44 x 44 mm, 0 mm² on the bed; needs support under 2 faces (203.1 mm²): `body.outside` … [more: --detail N0604]
+note[N0604] print: `node1` lies on its +x side (`print: +x`): 60 x 115.4 x 50 mm, 5051.6 mm² on the bed; needs support under 1 face (1162 mm²): `cross.side` a … [more: --detail N0604]
+note[N0604] print: `collar2` lies on its -z side as modelled: 20 x 38 x 38 mm, 520 mm² on the bed; needs support under 3 faces (586.6 mm²): `seat.side` a d25.4 … [more: --detail N0604]
+note[N0604] print: `washer2` lies on its -z side as modelled: 4 x 44 x 44 mm, 0 mm² on the bed; needs support under 2 faces (203.1 mm²): `body.outside` … [more: --detail N0604]
+note[N0604] print: `node2` lies on its +x side (`print: +x`): 60 x 115.4 x 50 mm, 5051.6 mm² on the bed; needs support under 1 face (1162 mm²): `cross.side` a … [more: --detail N0604]
+note[N0604] print: `pad1` lies on its -y side (`print: -y`): 86.2 x 56.4 x 90 mm, 1645.8 mm² on the bed; needs no support; the load path from `pad1.cross` to `pad1.body.side(1)` runs along the layers (the strong way)
+note[N0604] print: `pad2` lies on its -y side (`print: -y`): 86.2 x 56.4 x 90 mm, 1645.8 mm² on the bed; needs no support
+note[N0604] print: `pad3` lies on its -y side (`print: -y`): 86.2 x 56.4 x 90 mm, 1645.8 mm² on the bed; needs no support
+note[N0604] print: `pad4` lies on its -y side (`print: -y`): 86.2 x 56.4 x 90 mm, 1645.8 mm² on the bed; needs no support
+note[N0602] material: `collar1` ASA 19.1 g solid, about 19.1 g printed, 7.41 m of filament; `washer1` ASA 4.3 g solid, about 4.3 g printed, 1.69 m of filament; … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `washer1`, `node1`, `washer2`, `node2`, `pad1`, … [more: --detail N0603]
+note[N0760] making: `sleeve`, cut from sheet, of Aluminium 6082-T6: 200 mm sheet, 30 × 30 mm flat
+note[N0760] making: `axle1`, cut from sheet, of Aluminium 6082-T6: 400 mm sheet, 25 × 25 mm flat (the same for `axle2`)
+note[N0760] making: `bunk1`, cut from sheet, of Aluminium 6082-T6: 360 mm sheet, 25 × 25 mm flat (the same for `bunk2`)
+note[N0760] making: `foam_pad1`, cut from sheet, of Polyethylene foam: 12 mm sheet, 90 × 90 mm flat; flat, cut straight through, holes and strips wide enough (the same for `foam_pad2`, `foam_pad3`, `foam_pad4`)
+note[N0600] structural: `node1` case bumps, FEA: 26,330 quadratic tets, 1492 ms: deflection 0.0124 mm at (175.1, -30, 218.1) toward (0.001, 0.018, -1); stress … [more: --detail N0600]
+note[N0600] structural: `pad1` case bumps, FEA: 17,202 quadratic tets, 476 ms: deflection 0.0203 mm at (125.1, 156.3, 211.4) toward (0.133, 0.003, -0.991); … [more: --detail N0600]
+note[N0703] balance: `wheel1` (4.684 kg) runs true: its centre of mass is on its axis, inertia 40798426 g·mm² about it (the same for `wheel2`)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case bumps: 2 loads, 2 supports; the loads add up to 618.03 N toward -z
+    force 412.02 N over node1.cross (4,681.6 mm², 1 face) toward -z on `node1`
+    force 206.01 N over pad1.body.side(1) (7,740 mm², 1 face) toward -z on `pad1`
+    fixed node1.seat on `node1` (1,940.1 mm², 1 face, facing -z)
+    fixed pad1.cross on `pad1` (7,133.9 mm², 1 face, facing several ways)
+  case one_wheel: 0 loads, 2 supports
+    fixed node1.seat on `node1` (1,940.1 mm², 1 face, facing -z)
+    fixed pad1.cross on `pad1` (7,133.9 mm², 1 face, facing several ways)
+
+problems
+error[E0641] `axle1.body.side`: `axle1.body` has no face `side`
+  --> design.weave:152:7
+   |  fixed axle[1].body.side within x 0..bunk_x
+   |        ^^^^^^^^^^^^^^^^^
+   = fix: its faces are: axle1.body.bore, axle1.body.bottom, axle1.body.outside, axle1.body.top
+error[E0641] `sleeve.body.side`: `sleeve.body` has no face `side`
+  --> design.weave:153:7
+   |  fixed sleeve.body.side within x -100..-10
+   |        ^^^^^^^^^^^^^^^^
+   = fix: its faces are: sleeve.body.bore, sleeve.body.bottom, sleeve.body.outside, sleeve.body.top
+error[E0641] `bunk1.body.side`: `bunk1.body` has no face `side`
+  --> design.weave:155:7
+   |  fixed bunk[1].body.side within y -30..30
+   |        ^^^^^^^^^^^^^^^^^
+   = fix: its faces are: bunk1.body.bore, bunk1.body.bottom, bunk1.body.outside, bunk1.body.top
+error[E0641] `axle1.body.side`: `axle1.body` has no face `side`
+  --> design.weave:158:25
+   |  load (force / 2) N on axle[1].body.side toward +z within x hub_in..hub_out
+   |                        ^^^^^^^^^^^^^^^^^
+   = fix: its faces are: axle1.body.bore, axle1.body.bottom, axle1.body.outside, axle1.body.top
+error[E0641] `sleeve.body.side`: `sleeve.body` has no face `side`
+  --> design.weave:159:46
+   |  load (force / 2 * (wx - bunk_x) / 90) N on sleeve.body.side toward +z within x 80..100
+   |                                             ^^^^^^^^^^^^^^^^
+   = fix: its faces are: sleeve.body.bore, sleeve.body.bottom, sleeve.body.outside, sleeve.body.top
+error[E0641] `bunk1.body.side`: `bunk1.body` has no face `side`
+  --> design.weave:161:25
+   |  load (force / 4) N on bunk[1].body.side toward -z within y (pad_y - pad_l/2)..(bunk_l/2)
+   |                        ^^^^^^^^^^^^^^^^^
+   = fix: its faces are: bunk1.body.bore, bunk1.body.bottom, bunk1.body.outside, bunk1.body.top
+error[E0641] `axle1.body.side`: `axle1.body` has no face `side`
+  --> design.weave:165:35
+   |  load (kayak_kg * 9.81 * 2) N on axle[1].body.side toward +z within x hub_in..hub_out
+   |                                  ^^^^^^^^^^^^^^^^^
+   = fix: its faces are: axle1.body.bore, axle1.body.bottom, axle1.body.outside, axle1.body.top
+warning[W0768] sleeve: `sleeve` (Aluminium 6082-T6, cut from sheet): not straight through the 200 mm sheet, so machined after it is cut out: `body.outside` and `body.bore` and `pins.side` (2 of them)
+  --> design.weave:64:6
+   = fix: take it through, or say `made: machined`
+warning[W0769] sleeve: `sleeve` (Aluminium 6082-T6, cut from sheet): 1 hole narrower than 200 mm sheet allows: `body.bore` is 26 mm wide
+  --> design.weave:64:6
+   = fix: 100 mm or more, or drill it afterwards
+warning[W0768] axle1: `axle1` (Aluminium 6082-T6, cut from sheet): not straight through the 400 mm sheet, so machined after it is cut out: `body.outside`, `body.bore`, `pins.side` (3 of them) and 1 more
+  --> design.weave:70:8
+   = fix: take it through, or say `made: machined`
+warning[W0769] axle1: `axle1` (Aluminium 6082-T6, cut from sheet): 1 hole narrower than 400 mm sheet allows: `body.bore` is 21 mm wide
+  --> design.weave:70:8
+   = fix: 200 mm or more, or drill it afterwards
+warning[W0751] collar1: `collar1` lying on its -z side needs support under 188.1 mm²: `body.corner(+x-y)` overhangs at 86 deg from upright (50 prints), 94.1 mm² at [x 284.5..304.5, y 13..17.7, z 111..113.3]; `body.corner(-x-y)` overhangs at 86 deg from upright (50 prints), 94.1 mm² at [x 284.5..304.5, y -17.7..-13, z 111..113.3]
+  --> design.weave:75:8
+   = fix: print it on its -x side, `part collar1 material ASA print: -x {` (not tried in time, so build it to check) (0 mm² of support there), or chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0753] collar1: `collar1` lying on its -z side has round holes lying level that are too big to bridge: `seat.side` a d25.4 hole lying level: its top arc sags past 10 mm, 398.5 mm² at [x 284.5..304.5, y -9.7..9.7, z 138.2..142.7]
+  --> design.weave:75:8

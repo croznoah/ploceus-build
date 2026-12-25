@@ -1,0 +1,43 @@
+part escape_wheel (PLA, printed): 70 x 6 x 5 mm (x -35..35, y -9..-3, z 159.289..164.289), 2,100 mm³, 6 faces
+  body    polygon(…, h: wheel_t)    FAILED (see problems)
+  open    cylinder d66 h8           skipped: uses `body`, which failed
+  spokes  box x70 y6 z5 at …            +2,100 mm³  [x -35..35, y -9..-3, z 159.29..164.29]
+note[N0200] screws: M4 through `base.screws` x2 first bite into `column` 8 mm below the hole's face
+note[N0102] stands on the table (z 0) on: `base.slab` within x -75..75, y -84..20; `base.screws` (2 copies) within x -50.7..50.7, y 5.3..14.7
+note[N0202] bill of materials: make base (218.8 g PLA, 176.5 cm³), column (254.4 g PLA, 205.1 cm³), escape_wheel (2.6 g PLA, 2.1 cm³)
+note[N0111] sharp outside edges running into the rounds on `base`: 4 (2 along z [x -56.2, y 20, z 8..10.8] [x 56.2, y 20, z 8..10.8]; 2 along y [x 56.2, y -0.2..18.8, z 12] [x -56.2, y -0.2..18.8, z 12])
+note[N0110] gaps between parts: `base` touches `column` over x -56..56, y 0..20, z 8; `column` to `escape_wheel` 3 mm at the closest, near (8, -1.5, 159.3); 1 other pair more than 10 mm apart
+note[N0604] print: `base` lies on its -z side as modelled: 150 x 104 x 12 mm, 15375.2 mm² on the bed; needs no support
+note[N0604] print: `column` lies on its +y side (`print: +y`): 112 x 242 x 41 mm, 10066.3 mm² on the bed; needs support under 2 faces (211.1 mm²): `back_seats.floor[1]` a flat underside sticking out 2.5 mm over nothing (held at one end only, so it is no bridge), 105.5 mm² at [x -8..8, y 15, z 151.3..167.3]; `back_seats.floor[2]` a flat underside sticking out 2.5 mm over nothing (held at one end only, so it is no … [more: --detail N0604]
+note[N0604] print: `escape_wheel` lies on its -y side (`print: -y`): 70 x 5 x 6 mm, 350 mm² on the bed; needs no support
+note[N0602] material: `base` PLA 218.8 g solid, about 218.8 g printed, 73.37 m of filament; `column` PLA 254.4 g solid, about 254.4 g printed, 85.29 m of filament; `escape_wheel` PLA 2.6 g solid, about 2.6 g printed, 0.87 m of filament; in all PLA 475.8 g, 159.53 m (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `column`; plate 2: `base`, `escape_wheel`); export writes one 3MF per plate
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged
+
+problems
+error[E0314] `asin` takes a plain number, got an angle
+  --> design.weave:59:24
+   |  for j in 1..6: [asin(exit_phi(g0 + (gx2 - g0)*j/6)/swing), (g0 - gx2)*j/6],
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: divide two lengths: `asin(a / b)`
+error[E0341] escape_wheel.body: the outline crosses itself: the segment from point 2 meets the one from point 4
+  --> design.weave:96:10
+   |  body = polygon(for i in 0..teeth - 1, j in 0..3: [[wheel_r, wheel_r - 0.15, wheel_r - 11, wheel_r - 11][j + 1]*cos(g0 + play + i*pitch + [0, 0.92, 8.6, 2.9][j + 1]), [wheel_r, wheel_r - 0.15, wheel_r - 11, wheel_r - 11][j + 1]*sin(g0 + play + i*pitch + [0, 0.92, 8.6, 2.9][j + 1])], h: wheel_t) at {x: 0, y: wheel_f + wheel_t, z: wz} along -y
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: for these values one side runs across another: move the points so the outline goes round once without crossing (work each point out from the params in order round the outline, so a long side cannot pass a short one)
+   = downstream: skipped `escape_wheel.open`; everything else was built, so fixing this line is the whole fix for them
+warning[W0751] column: `column` lying on its +y side needs support under 211.1 mm²: `back_seats.floor[1]` a flat underside sticking out 2.5 mm over nothing (held at one end only, so it is no bridge), 105.5 mm² at [x -8..8, y 15, z 151.3..167.3]; `back_seats.floor[2]` a flat underside sticking out 2.5 mm over nothing (held at one end only, so it is no bridge), 105.5 mm² at [x -8..8, y 15, z 222..238]
+  --> design.weave:85:6
+   |  part column material PLA color "#d9c7a3" print: +y {
+   |       ^^^^^^
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0755] column: the sharp bottom edge of `column` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `base` is 0.2 mm beside it at (56, 20, 10): the flare closes the gap there, so the fit binds (`body.bottom` faces +y)
+  --> design.weave:85:6
+   |  part column material PLA color "#d9c7a3" print: +y {
+   |       ^^^^^^
+   = fix: chamfer the bottom edge: `foot = chamfer edges(body.bottom, body) 0.4` (tried: it builds) as the part's last line
+end: 2 errors, 2 warnings; first error[E0314] asin; fix: divide two lengths: `asin(a / b)`; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 55 ms)
+~/Documents/ploceus-agent-tests/rounds/agent-r19/kit/skills/ploceus-assembly/SKILL.md:320:Copies made with `at` and a point set (`at row(4, 20)`, `at grid(3, 2, 20, 15)`, `at circle(6, d: 40)`, `at corners(50, 30)`, `at around(8)` on a round face)
+~/Documents/ploceus-agent-tests/rounds/agent-r19/kit/skills/ploceus-errors/SKILL.md:102:| E0541 | `repeat` without a count and an axis | `repeat 6 around z`; rows, grids and circles of copies are point sets: `at row(4, 20)` |
+~/Documents/ploceus-agent-tests/rounds/agent-r19/kit/skills/ploceus-placement/SKILL.md:47:- `repeat 6 around z` turns the whole feature about an axis, 6 in all: `tooth = add polygon([12, -3], [20, 0], [12, 3], h: 10) at {x: 0, y: 0, z: 0} repeat 6

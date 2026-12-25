@@ -54,6 +54,15 @@ pub enum Region {
 }
 
 impl Region {
+    fn grown(self, by: f64) -> Region {
+        let g = v3(by, by, by);
+        match self {
+            Region::Whole => Region::Whole,
+            Region::Box { lo, hi } => Region::Box { lo: lo - g, hi: hi + g },
+            Region::Sphere { center, radius } => Region::Sphere { center, radius: radius + by },
+        }
+    }
+
     pub fn contains(&self, p: Vec3) -> bool {
         match *self {
             Region::Whole => true,
@@ -78,6 +87,10 @@ pub struct HeatSource {
 pub enum Boundary {
     /// Held at a temperature (a heated bed under the part, a heatsink, a hot mug).
     Fixed { region: Region, temp_c: f64 },
+    /// Faces of one part (of any, without) held at a temperature: those of its cells' sides that lie within a cell
+    /// of the box and look `toward` (all of them without). The cells follow the part only so
+    /// closely, so what is near enough goes by how large they are.
+    Held { part: Option<usize>, lo: Vec3, hi: Vec3, toward: Option<Vec3>, temp_c: f64 },
     /// No heat crosses (a face against foam, or a symmetry plane).
     Insulated { region: Region },
     /// Its own film coefficient and air temperature (a fan blowing on one side).
@@ -257,6 +270,10 @@ pub enum ThermalError {
     NoParts,
     /// A source's region holds none of its part's cells.
     SourceMissesPart { source: String, part: String },
+    /// None of its part's open faces lie where a temperature is held.
+    HeldMissesPart { part: Option<String>, temp_c: f64 },
+    /// What goes in and what comes out differ by this share of it.
+    Unsettled { off: f64 },
     /// Heat goes in where nothing takes it out (no film, no fixed face, no vent).
     NowhereToGo { part: String },
     BadPart { part: String, why: String },
@@ -270,6 +287,9 @@ impl std::fmt::Display for ThermalError {
         match self {
             ThermalError::NoParts => write!(f, "no parts to heat"),
             ThermalError::SourceMissesPart { source, part } => write!(f, "heat source `{source}` lies outside `{part}`: move its region onto the part (or make it `Whole`)"),
+            ThermalError::HeldMissesPart { part: None, temp_c } => write!(f, "nothing in the heat solve lies on the faces held at {temp_c:.0} °C (they are of a fixed reference part): hold the faces of the part they warm"),
+            ThermalError::HeldMissesPart { part: Some(part), temp_c } => write!(f, "nothing of the faces of `{part}` held at {temp_c:.0} °C is open: another part lies on all of them; hold a face that is open, or the part that lies there"),
+            ThermalError::Unsettled { off } => write!(f, "the solve did not settle (what goes in and what comes out differ by {:.0}%), so there are no temperatures to go by", 100.0 * off),
             ThermalError::NowhereToGo { part } => write!(f, "heat put into `{part}` has nowhere to go: it touches no room air, fixed face or vent; give it a film coefficient (h_outside > 0) or a fixed face"),
             ThermalError::BadPart { part, why } => write!(f, "`{part}`: {why}"),
             ThermalError::OutOfTime { budget } => write!(f, "did not finish within its budget ({} ms); a solve that cannot finish gives no temperatures rather than different ones, so build again when the machine is less busy", budget.as_millis()),
@@ -645,7 +665,12 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
     let mut q = vec![0.0; n_unk];
     let mut watts_in = 0.0;
     for s in &setup.sources {
-        let hit: Vec<usize> = (0..n_solid).filter(|&u| owner[cells_of[u]] as usize == s.part && s.region.contains(at_of(u))).collect();
+        let in_it = |r: Region| -> Vec<usize> { (0..n_solid).filter(|&u| owner[cells_of[u]] as usize == s.part && r.contains(at_of(u))).collect() };
+        let mut hit = in_it(s.region);
+        if hit.is_empty() {
+            // (Smaller than the cells, or between them.)
+            hit = in_it(s.region.grown(cell));
+        }
         if hit.is_empty() {
             let part = setup.parts.get(s.part).map_or("?".to_string(), |p| p.name.clone());
             return Err(ThermalError::SourceMissesPart { source: s.name.clone(), part });
@@ -773,16 +798,29 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                         faces.push(Face { u: u as u32, at: (d, dir), r_half, kind: FaceKind::Cavity(air[d]), eps });
                         continue;
                     }
+                    // Within a cell of it the way it looks, and hardly past its rim.
+                    let near = |lo: Vec3, hi: Vec3, toward: Option<Vec3>, p: Vec3| {
+                        let by = |k: f64| 0.6 + cell * toward.map_or(0.75, |_| k.abs());
+                        let n = toward.unwrap_or(Vec3::ZERO);
+                        let g = v3(by(n.x), by(n.y), by(n.z));
+                        Region::Box { lo: lo - g, hi: hi + g }.contains(p)
+                    };
                     let still = |air_c: f64| {
                         let (spot, open) = air_cells.look(d, dir);
                         FaceKind::Still(air_c, spot, open)
                     };
                     let mut kind = FaceKind::Room;
                     let mut rests = setup.still.then_some(setup.ambient_c);
+                    let out = [v3(-1.0, 0.0, 0.0), v3(1.0, 0.0, 0.0), v3(0.0, -1.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, -1.0), v3(0.0, 0.0, 1.0)][dir];
                     let fc = if setup.boundaries.is_empty() { Vec3::ZERO } else { at_of(u) + off() };
                     for b in &setup.boundaries {
                         match *b {
                             Boundary::Fixed { region, temp_c } if region.contains(fc) => (kind, rests) = (FaceKind::Fixed(temp_c), None),
+                            // (Whatever the air round it does.)
+                            Boundary::Held { part, lo, hi, toward, temp_c } if part.is_none_or(|p| p == owner[c] as usize) && toward.is_none_or(|n| n.dot(out) > 0.5) && near(lo, hi, toward, fc) => {
+                                (kind, rests) = (FaceKind::Fixed(temp_c), None);
+                                break;
+                            }
                             Boundary::Insulated { region } if region.contains(fc) => (kind, rests) = (FaceKind::Film(0.0, setup.ambient_c), None),
                             Boundary::Film { region, h, air_c } if region.contains(fc) => (kind, rests) = (FaceKind::Film(h, air_c), None),
                             Boundary::Still { region, air_c } if region.contains(fc) => rests = Some(air_c),
@@ -802,6 +840,14 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         });
         found.into_iter().flatten().collect()
     };
+
+    for b in &setup.boundaries {
+        if let Boundary::Held { part, temp_c, .. } = *b {
+            if !faces.iter().any(|f| part.is_none_or(|p| p == owner[cells_of[f.u as usize]] as usize) && matches!(f.kind, FaceKind::Fixed(t) if t == temp_c)) {
+                return Err(ThermalError::HeldMissesPart { part: part.map(|p| setup.parts[p].name.clone()), temp_c });
+            }
+        }
+    }
 
     // What parts radiate at each other, by pairs of faces, and how warm each surface is for that.
     let glow = (setup.still && setup.parts.len() > 1 && faces.iter().any(|f| f.eps > 0.0)).then(|| {
@@ -1042,8 +1088,13 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
     }
     let (watts_out, watts_to_fixed) = (flow(false) + from_held, flow(true) - from_held);
     let scale = watts_in.abs().max(watts_out.abs()).max(watts_to_fixed.abs());
-    if scale > 0.0 && (watts_out + watts_to_fixed - watts_in).abs() > 0.02 * scale {
-        notes.push(format!("heat balance is off by {:.0}%: the solve did not settle", 100.0 * (watts_out + watts_to_fixed - watts_in).abs() / scale));
+    let off = if scale > 1e-6 { (watts_out + watts_to_fixed - watts_in).abs() / scale } else { 0.0 };
+    // (Past this the temperatures are no answer at all, and a check must not pass on them.)
+    if off > 0.1 || residual > 1e-3 {
+        return Err(ThermalError::Unsettled { off });
+    }
+    if off > 0.02 {
+        notes.push(format!("heat balance is off by {:.0}%: take the temperatures as rough", 100.0 * off));
     }
     for (m, c) in cavities.iter_mut().enumerate() {
         c.temp_c = t[n_solid + m];

@@ -1,0 +1,73 @@
+scratch
+sponge_holder: Upright sponge rack that drains itself into the sink
+built in 18 ms, 2 parts, 2 errors, 1 warning; 1 of 5 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0341 rack.base, E0341 rack.rim, W0520 sponge (each with its fix under `problems` at the end)
+
+part sponge (reference): 110 x 30 x 70 mm (x -55..55, y -15..15, z 15..85), 230,459 mm³, 10 faces
+  foam  rounded_box 110x30x70 r3 at …      +230,459 mm³  [x -55..55, y -15..15, z 15..85]
+
+part rack (PETG): 91.6 x 52 x 50 mm (x -45.8..45.8, y -26..26, z 1..51), 21,540.8 mm³, 90 faces, 5 SEPARATE SOLIDS (not joined)
+  base   polygon(…, …, …, …, …, …, …, …, h: lip_t + fall)                  FAILED (see problems)
+  slope  polygon 4 points h134                             skipped: uses `base`, which failed
+  rim    stroke(…, …, …, …, …, …, …, …, w: wall, r: 11, h: 12)                  FAILED (see problems)
+  rib1   polygon 10 points h3.6 at … along +x                +4,308.2 mm³  [x -45.8..-42.2, y -26..26, z 1..51]
+  rib2   polygon 10 points h3.6 at … along +x                +4,308.2 mm³  [x -23.8..-20.2, y -26..26, z 1..51]
+  rib3   polygon 10 points h3.6 at … along +x                +4,308.2 mm³  [x -1.8..1.8, y -26..26, z 1..51]
+  rib4   polygon 10 points h3.6 at … along +x                +4,308.2 mm³  [x 20.2..23.8, y -26..26, z 1..51]
+  rib5   polygon 10 points h3.6 at … along +x                +4,308.2 mm³  [x 42.2..45.8, y -26..26, z 1..51]
+  drip   box x46 y2 z1                                     skipped: uses `base`, which failed
+
+checks
+  skip  safety_factor(rack) >= 2  (nothing holds `rack` where it is loaded: add the faces it is held by, `fixed rack.<feature>.<face>`)  [C0303]
+  FAIL  single_solid(rack)  (rack has 5 solids)  [C0101]
+  pass  min_wall(rack) >= 1.6  (min_wall(rack) is 3.6 mm, between `rib3.bottom` and `rib3.top` near (0, -19, 50.2))  [C0201]
+  pass  fits_bed(rack, bed: size(220, 220, 250))  [C0102]
+  pass  tip_angle(rack, with: sponge) >= 15  (tip_angle(rack, with: sponge) is 29.4 deg)  [C0210]
+note[N0202] bill of materials: make rack (27.4 g PETG, 21.5 cm³); not made here (reference) sponge
+note[N0604] print: `rack` lies on its -z side as modelled: 91.6 x 52 x 50 mm, 936 mm² on the bed; needs no support
+note[N0602] material: `rack` PETG 27.4 g solid, about 27.4 g printed, 8.96 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 0 supports; the loads add up to 20 N toward -y
+    force 20 N over rack.rib3 (3,335.9 mm², 18 faces) toward -y on `rack`
+
+problems
+error[E0341] rack.base: the corner radii at points 3 and 4 do not fit on the 6 mm segment between them
+  --> design.weave:29:10
+   |  base = polygon([-hx, hy, r: 12], [-hx, -hy, r: 14], [-sx, tip + 6, r: 14], [-sx, tip], [sx, tip], [sx, tip + 6, r: 14], [hx, -hy, r: 14], [hx, hy, r: 12], h: lip_t + fall)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / 2)` keeps a radius in step with a side a param sets
+   = downstream: skipped `rack.slope`, `rack.drip`; everything else was built, so fixing this line is the whole fix for them
+error[E0341] rack.rim: the stroke's bends do not fit between its points
+  --> design.weave:32:13
+   |  rim = add stroke([-sx + wall/2, tip], [-sx + wall/2, tip + 6], [-hx + wall/2, -hy + wall/2], [-hx + wall/2, hy - wall/2], [hx - wall/2, hy - wall/2], [hx - wall/2, -hy + wall/2], [sx - wall/2, tip + 6], [sx - wall/2, tip], w: wall, r: 11, h: 12) at {x: 0, y: 0, z: 0}
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make `r:` smaller or the points further apart: a square bend needs `r` of straight line on both sides of it (two bends, `2 * r` between them), and a rounded end half of `w`
+   = may only come from `rack.base` failing: fix that first, then look at this again
+warning[W0520] parts `sponge` and `rack` overlap: 8.845 mm³ of both, within x -45.8..45.8, y -15..15, z 15..15.388
+  --> design.weave:28:6
+   |  part rack material PETG color "#7fa99b" {
+   |       ^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`; a press fit that is meant to be this tight: `accept W0520 rack "press fit"`
+   = may only come from `rack.base` failing: fix that first, then look at this again
+end: 2 errors, 1 warning; 1 of 5 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0341] rack.base; fix: make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / …; all of them, with fixes, under `problems` above
+sponge_holder: Upright sponge rack that drains itself into the sink
+built in 17 ms, 2 parts, 2 errors, 1 warning; 1 of 5 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  single_solid(rack)  (rack has 5 solids)  [C0101]
+error[E0341] rack.base: the corner radii at points 3 and 4 do not fit on the 6 mm segment between them
+  --> design.weave:29:10
+   |  base = polygon([-hx, hy, r: 12], [-hx, -hy, r: 14], [-sx, tip + 6, r: 14], [-sx, tip], [sx, tip], [sx, tip + 6, r: 14], [hx, -hy, r: 14], [hx, hy, r: 12], h: lip_t + fall)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / 2)` keeps a radius in step with a side a param sets
+   = downstream: skipped `rack.slope`, `rack.drip`; everything else was built, so fixing this line is the whole fix for them
+error[E0341] rack.rim: the stroke's bends do not fit between its points
+  --> design.weave:32:13
+   |  rim = add stroke([-sx + wall/2, tip], [-sx + wall/2, tip + 6], [-hx + wall/2, -hy + wall/2], [-hx + wall/2, hy - wall/2], [hx - wall/2, hy - wall/2], [hx - wall/2, -hy + wall/2], [sx - wall/2, tip + 6], [sx - wall/2, tip], w: wall, r: 11, h: 12) at {x: 0, y: 0, z: 0}
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make `r:` smaller or the points further apart: a square bend needs `r` of straight line on both sides of it (two bends, `2 * r` between them), and a rounded end half of `w`
+   = may only come from `rack.base` failing: fix that first, then look at this again
+warning[W0520] parts `sponge` and `rack` overlap: 8.845 mm³ of both, within x -45.8..45.8, y -15..15, z 15..15.388
+wrote a.png (4 views, drawn on the CPU in 53 ms)
+wrote b.png (1 view, drawn on the CPU in 102 ms)

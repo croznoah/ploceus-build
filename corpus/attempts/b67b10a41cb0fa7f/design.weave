@@ -1,0 +1,105 @@
+design bed_carrier "Rigid 3-point carrier for a 235 mm heated bed, on four LM8UU and two 8 mm rods"
+
+// ---- what it fits
+param bed_size  = 235 mm in 180..320 @user
+param bed_t     = 4 mm in 3..10 @user            // your bed plate; under 4 mm it sags too much by itself
+param rod_pitch = 170 mm in 120..260 @user       // rod centre to rod centre
+param rod_len   = 350 mm in 250..500 @user       // only drawn; not given
+// ---- the carrier
+param plate_t   = 5 mm in 4..10                  // sheet thickness
+param plate_y   = 180 mm in 150..230
+param bearing_y = 60 mm in 45..70                // bearings at +/- this along the rods
+param level_x   = 70 mm in 55..72                // front levelling points at +/- this
+param level_y   = 80 mm in 76..82                // front at -, rear at +
+param air       = 18 mm in 15..25                // carrier top to bed underside
+param strap_t   = 1 mm in 1..1.5
+let brg_d = 15
+let brg_l = 24
+let win_w = 10                                   // the bearing nests on the two long edges of this window
+let drop  = sqrt(pow(brg_d/2, 2) - pow(win_w/2, 2))   // rod axis to plate underside
+let rod_z = 9                                    // rod axis height in this model
+let zp    = rod_z + drop                         // plate underside
+let zt    = zp + plate_t
+let zb    = zt + air                             // bed underside
+let plate_x  = rod_pitch + 44
+let foot     = 14.8                              // strap screw, from the rod axis
+let squeeze  = 0.5                               // gap under the plate that closes on the bearing
+let sides = [[-1, -1], [1, -1], [-1, 1], [1, 1]]
+let brgs  = [for s in sides: {x: s[1]*rod_pitch/2, y: s[2]*bearing_y}]
+let levels = [{x: -level_x, y: -level_y}, {x: level_x, y: -level_y}, {x: 0, y: level_y}]
+
+// ---- bought or already there
+part bed reference material al6061 {
+  plate = box(bed_size, bed_size, h: bed_t) at {x: 0, y: 0, z: zb}
+  level = cut hole(M4 countersunk) on plate.top at levels through
+}
+for i, s in [-1, 1] {
+  part rod[i] reference endless: y material aisi1045 {
+    bar = cylinder(d: 8, h: rod_len) at {x: s*rod_pitch/2, y: -rod_len/2, z: rod_z} along +y
+  }
+}
+for i, s in sides {
+  part bearing[i] reference {
+    shell = std.linear_bearing("LM8UU") at {x: s[1]*rod_pitch/2, y: s[2]*bearing_y - brg_l/2, z: rod_z} along +y
+  }
+}
+for i in 1..3 {
+  part bed_nut[i] reference material ss304 {     // clamps the screw to the bed
+    body = std.hex_nut("M4") at {x: levels[i].x, y: levels[i].y, z: zb - 3.2}
+  }
+  part level_nut[i] reference material ss304 {   // turn this one to level
+    body = std.hex_nut("M4") at {x: levels[i].x, y: levels[i].y, z: zt + 0.8}
+  }
+  part level_washer[i] reference material ss304 {
+    ring = std.washer("M4") at {x: levels[i].x, y: levels[i].y, z: zt}
+  }
+}
+
+// ---- made
+part carrier material al5052 made: cut {
+  plate   = rounded_box(plate_x, plate_y, h: plate_t, r: 10) at {x: 0, y: 0, z: zp}
+  windows = cut box(win_w, brg_l + 0.3, h: plate_t) on plate.top at brgs through
+  straps  = cut hole(M3 clearance) on plate.top at [for b in brgs, k in [-1, 1]: {x: b.x + k*foot, y: b.y}] through
+  // round, slot, loose: the hot bed can grow without bending
+  lvl_a   = cut hole(d: 4.3) on plate.top at {x: -level_x, y: -level_y} through
+  lvl_b   = cut slot(6, 4.3) on plate.top at {x: level_x, y: -level_y} through
+  lvl_c   = cut hole(d: 5.3) on plate.top at {x: 0, y: level_y} through
+  light   = cut rounded_box(40, 80, h: plate_t, r: 10) on plate.top at {x: -40, y: -5}, {x: 40, y: -5} through
+}
+for i, s in sides {
+  part strap[i] material ss304 made: sheet {
+    let f = drop - squeeze - strap_t/2
+    let m = brg_d/2 + strap_t/2
+    body  = stroke([-19, f], [-m, f, strap_t*1.5], [-m, -m, m], [m, -m, m], [m, f, strap_t*1.5], [19, f], w: strap_t, h: 14) at {x: s[1]*rod_pitch/2, y: s[2]*bearing_y + 7, z: rod_z} along -y
+    holes = cut hole(d: 3.4) at [for k in [-1, 1]: {x: s[1]*rod_pitch/2 + k*foot, y: s[2]*bearing_y, z: rod_z + f + 2}] along -z through 4
+  }
+}
+
+hardware M4x35 countersunk socket screw x3 at bed.level nut: lock washer: nut "stainless; levelling screws"
+hardware M4 hex nut x6 "stainless: one under the bed, one on the carrier, per point"
+hardware M4 washer x3 "on the carrier"
+hardware M3x12 socket head screw x8 at carrier.straps nut: lock "bearing straps"
+hardware LM8UU linear bearing x4
+
+// ---- 1.5 kg: shared by the three points, or all of it over the worst one
+fixed carrier.windows.side(-x) within x -200..0, carrier.windows.side(+x) within x 0..200
+loadcase centred {
+  load 0.5 kg at {x: -level_x, y: -level_y + 5, z: zt} on carrier toward -z
+  load 0.5 kg at {x: level_x, y: -level_y + 5, z: zt} on carrier toward -z
+  load 0.5 kg at {x: 0, y: level_y - 5, z: zt} on carrier toward -z
+}
+loadcase rear_only { load 1.5 kg at {x: 0, y: level_y - 5, z: zt} on carrier toward -z }
+loadcase front_only { load 1.5 kg at {x: level_x, y: -level_y + 5, z: zt} on carrier toward -z }
+check deflection(carrier) <= 0.05 mm
+check safety_factor(carrier) >= 2
+
+// ---- heat
+ambient 40 degC
+heat 110 degC on bed.plate.bottom
+check temperature(carrier) <= 80 degC
+for i in 1..4 { check temperature(bearing[i]) <= 80 degC }
+
+check makeable(carrier, strap[1])
+check single_solid(carrier)
+check assembly_order()
+check mass(carrier) <= 450 g

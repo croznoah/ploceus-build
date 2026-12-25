@@ -6,7 +6,7 @@
 
 use crate::PartModel;
 use crate::printing::How;
-use ploceus_geom::{Vec3, v3};
+use ploceus_geom::{Curve, Surface, Vec3, v3};
 use ploceus_sim::infill::Core;
 use ploceus_sim::material::{Grain, Made, Material, PrintFrame};
 
@@ -168,10 +168,9 @@ pub(crate) fn of(pm: &PartModel, pr: &crate::printer::Printer, side: &str, how: 
         }
         (false, Grain::Even) => (Vec3::Z, format!("{}, as strong every way", o.made.word())),
         (false, grain) => {
-            let (axis, said) = grain_of(pm, grain == Grain::Along);
-            let name = ["x", "y", "z"][axis];
+            let (way, name, said) = grain_of(pm, grain == Grain::Along);
             let what = if grain == Grain::Along { format!("with its grain along {name}") } else { format!("out of sheet that lies across {name}") };
-            ([Vec3::X, Vec3::Y, Vec3::Z][axis], if said { format!("{} {what} (`grain: {name}`)", o.made.word()) } else { format!("{} {what}, by its shape (say `grain: x`, y or z on the part if not)", o.made.word()) })
+            (way, if said { format!("{} {what} (`grain: {name}`)", o.made.word()) } else { format!("{} {what}, by its shape (say `grain: x`, y or z on the part if not)", o.made.word()) })
         }
     };
     // (A gyroid or lattice core is the part's own inside.)
@@ -180,13 +179,17 @@ pub(crate) fn of(pm: &PartModel, pr: &crate::printer::Printer, side: &str, how: 
     Ok(SimMat { m, name: shown, printed, up, lies, core, inside: printed.then_some(i) })
 }
 
-/// Which way a part's grain runs, or its sheet is thin (0, 1, 2 for x, y, z), and whether the
-/// design says so: else along the longest of its box, and through the thinnest.
-fn grain_of(pm: &PartModel, along: bool) -> (usize, bool) {
+/// Which way a part's grain runs, or its sheet is thin, as the digest calls that, and whether the
+/// design says so: else along the longest of its box, and through the thinnest; or, of a board
+/// drawn at a slant, along its longest straight edge, and through its own thinnest.
+fn grain_of(pm: &PartModel, along: bool) -> (Vec3, String, bool) {
+    const AXES: [(Vec3, &str); 3] = [(Vec3::X, "x"), (Vec3::Y, "y"), (Vec3::Z, "z")];
+    let of = |k: usize| (AXES[k].0, AXES[k].1.to_string());
     if let Some(g) = pm.grain {
-        return (match g { 'x' => 0, 'y' => 1, _ => 2 }, true);
+        let (way, name) = of(match g { 'x' => 0, 'y' => 1, _ => 2 });
+        return (way, name, true);
     }
-    let Some((lo, hi)) = pm.body.as_ref().and_then(|b| b.bounds()) else { return (2, false) };
+    let Some((b, (lo, hi))) = pm.body.as_ref().and_then(|b| Some((b, b.bounds()?))) else { return (Vec3::Z, "z".into(), false) };
     let d = hi - lo;
     let mut best = 0;
     for k in 1..3 {
@@ -194,7 +197,33 @@ fn grain_of(pm: &PartModel, along: bool) -> (usize, bool) {
             best = k;
         }
     }
-    (best, false)
+    // How far the part reaches along `n`, by its corners.
+    let reach = |n: Vec3| {
+        let (l, h) = b.vertices.iter().map(|v| v.point.dot(n)).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), z| (l.min(z), h.max(z)));
+        h - l
+    };
+    let slant = |n: &Vec3| AXES.iter().all(|a| n.dot(a.0).abs() < 0.9998);
+    let own = if along {
+        let long = b.edges.iter().filter_map(|e| match e.curve {
+            Curve::Line { dir, .. } => Some((b.vertices[e.end.ix()].point.distance(b.vertices[e.start.ix()].point), dir.try_normalized()?)),
+            _ => None,
+        });
+        long.max_by(|a, b| a.0.total_cmp(&b.0)).map(|e| e.1).filter(|n| slant(n) && reach(*n) > 1.02 * d[best])
+    } else {
+        let faces = b.faces.iter().filter_map(|f| match &b.surfaces[f.surface.ix()] {
+            Surface::Plane { frame } => Some(frame.z),
+            _ => None,
+        });
+        // (Of two much the same, the first.)
+        faces.filter(slant).map(|n| (reach(n), n)).fold(None, |m: Option<(f64, Vec3)>, x| if m.is_none_or(|m| x.0 < m.0 - 1e-6) { Some(x) } else { m }).filter(|x| x.0 > 1e-6 && x.0 < 0.98 * d[best]).map(|x| x.1)
+    };
+    let Some(n) = own else {
+        let (way, name) = of(best);
+        return (way, name, false);
+    };
+    let near = (0..3).max_by(|i, j| n[*i].abs().total_cmp(&n[*j].abs())).unwrap_or(2);
+    let off = ploceus_geom::math::Math::dacos(n[near].abs().min(1.0)).to_degrees();
+    (n, format!("a line {} degrees off {}", ploceus_lang::units::trim(off.round()), AXES[near].1), false)
 }
 
 /// What a printed part's strength takes it to be inside, for the digest. `None` for a material

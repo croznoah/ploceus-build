@@ -54,8 +54,32 @@ pub(crate) struct Solid {
 
 impl Solid {
     pub(crate) fn new(pm: &PartModel) -> Option<Solid> {
+        Solid::without(pm, &[])
+    }
+
+    /// The part without the skin of some features: snap hooks, that bend out of the way.
+    pub(crate) fn without(pm: &PartModel, bent: &[&str]) -> Option<Solid> {
         let b = pm.body.as_ref()?;
-        let m = ploceus_kernel::tessellate(b, &ploceus_kernel::MeshParams { chord_tol: 0.03, max_angle: 0.35 });
+        let mut m = ploceus_kernel::tessellate(b, &ploceus_kernel::MeshParams { chord_tol: 0.03, max_angle: 0.35 });
+        if !bent.is_empty() {
+            let keep: Vec<bool> = m.tri_face.iter().map(|f| !bent.contains(&b.faces[f.ix()].tag.feature.as_str())).collect();
+            let mut k = keep.iter();
+            m.triangles.retain(|_| *k.next().unwrap_or(&true));
+            let mut k = keep.iter();
+            m.tri_face.retain(|_| *k.next().unwrap_or(&true));
+            // (Points left over are looked at too: only those still in use are kept.)
+            let mut to = vec![u32::MAX; m.positions.len()];
+            let mut left = Vec::new();
+            for v in m.triangles.iter_mut().flatten() {
+                let at = &mut to[*v as usize];
+                if *at == u32::MAX {
+                    *at = left.len() as u32;
+                    left.push(m.positions[*v as usize]);
+                }
+                *v = *at;
+            }
+            m.positions = left;
+        }
         if m.triangles.is_empty() {
             return None;
         }

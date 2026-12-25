@@ -1,0 +1,92 @@
+frog_card_holder: Sitting tree frog that holds a stack of business cards in its open mouth
+built in 14817 ms, 6 parts, 2 errors, 3 warnings; 1 of 4 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0904 frog.brow_soft, E0520 frog.dimple1, W0670 frog, W0599 frog.brows, W0598 frog.dimple2 (each with its fix under `problems` at the end)
+
+part frog (PLA): 172.5 x 119.25 x 118.502 mm (x -86.25..86.25, y -64.25..55, z -0.002..118.5), 660,332 mm³, 129 faces, keeps 3 ml of water standing after a rinse (3 mm deep)
+  brow_soft  fillet                                            not built yet (see problems)
+  dimple1    sphere d4                                         FAILED (see problems)
+  (42 more features built; --detail frog lists them)
+
+part eye1 (PLA): 30.067 x 27.872 x 29.599 mm (x -51.2..-21.133, y -32.7..-4.828, z 85.001..114.6), 9,705.8 mm³, 7 faces
+  (4 features built; --detail eye1 lists them)
+
+part pupil1 (PLA): 12.736 x 11.442 x 18.483 mm (x -47.819..-35.083, y -33.045..-21.604, z 93.729..112.212), 991.7 mm³, 4 faces
+  (2 features built; --detail pupil1 lists them)
+
+part eye2 (PLA): the same as `eye1`, at x 21.13..51.2, y -32.7..-4.83, z 85..114.6
+
+part pupil2 (PLA): 12.736 x 11.442 x 18.483 mm (x 35.083..47.819, y -33.045..-21.604, z 93.729..112.212), 991.7 mm³, 3 faces
+  (2 features built; --detail pupil2 lists them)
+
+part cards (reference): 89 x 51.895 x 17.001 mm (x -44.5..44.5, y -55.976..-4.08, z 65.298..82.299), 45,390 mm³, 6 faces
+  pack  box 89x10x51 at … along …         +45,390 mm³  [x -44.5..44.5, y -55.98..-4.08, z 65.3..82.3]
+
+checks
+  pass  single_solid(frog)  [C0101]
+  FAIL  min_wall(frog) >= 1.6  (min_wall(frog) is 1.586 mm, between `mouth.side(7)` and `smile1.side` near (-46.8, -22.2, 77.9))  [C0201]
+  pass  tip_angle(frog, with: cards) >= 15 deg  (tip_angle(frog, with: cards) is 31.8 deg)  [C0210]
+  pass  fits_bed(frog, bed: size(220, 220, 250))  [C0102]
+note[N0112] outline: `frog` front fills 80% of its hull, 1.46 wide per tall, 3 notches (right 8% of the hull, 26% deep; left 8% of the hull, 26% deep; top 3% … [more: --detail N0112]
+note[N0112] outline: `eye1` front fills 98% of its hull, 1.02 wide per tall, no notches, 0 holes; right fills 98% of its hull, 0.95 wide per tall, no notches, … [more: --detail N0112]
+note[N0112] outline: `eye2` front fills 99% of its hull, 1.01 wide per tall, no notches, 0 holes; right fills 98% of its hull, 0.95 wide per tall, no notches, … [more: --detail N0112]
+note[N0102] stands on the table (z 0) on: `frog.torso` within x -24.7..24.7, y -9.6..37.6; `frog.thighs` (2 copies) within x -53.5..53.5, y 4.8..35.2; … [more: --detail N0102]
+note[N0202] bill of materials: make frog (818.8 g PLA, 660.3 cm³), eye1 (12 g PLA, 9.7 cm³), pupil1 (1.2 g PLA, 1 cm³), eye2 (12 g PLA, 9.7 cm³), pupil2 (1.2 g PLA, 1 cm³); not made here (reference) cards
+note[N0110] gaps between parts: `frog` touches `eye1` over x -46.5..-21.1, y -18.6..-4.8, z 85..112; `frog` to `pupil1` 5.65 mm at the closest, near (-41.2, … [more: --detail N0110]
+note[N0610] print: `frog` (7272.4 mm²), `eye1` (299.2 mm²), `pupil1` (26.5 mm²), `eye2` (306.1 mm²), `pupil2` (26.3 mm²) need support lying as modelled; … [more: --detail N0610]
+note[N0604] print: `frog` lies on its -z side as modelled: 172.5 x 119.2 x 118.5 mm, 5183.9 mm² on the bed; needs support under 16 faces (7272.4 mm²): … [more: --detail N0604]
+note[N0604] print: `eye1` lies on its -z side as modelled: 30 x 27.8 x 29.5 mm, 0 mm² on the bed; needs support under 3 faces (299.2 mm²): `plug.side` … [more: --detail N0604]
+note[N0604] print: `pupil1` lies on its -z side as modelled: 12.7 x 11.4 x 18.5 mm, 0 mm² on the bed; needs support under 1 face (26.5 mm²): `body.side` … [more: --detail N0604]
+note[N0604] print: `eye2` lies on its -z side as modelled: 30 x 27.9 x 29.5 mm, 0 mm² on the bed; needs support under 3 faces (306.1 mm²): `plug.side` … [more: --detail N0604]
+note[N0604] print: `pupil2` lies on its -z side as modelled: 12.7 x 11.4 x 18.5 mm, 0 mm² on the bed; needs support under 1 face (26.3 mm²): `body.side` … [more: --detail N0604]
+note[N0602] material: `frog` PLA 818.8 g solid, about 818.8 g printed, 274.53 m of filament; `eye1` PLA 12 g solid, about 12 g printed, 4.04 m of filament; … [more: --detail N0602]
+note[N0702] water: `frog` fills with up to 3.18 ml in 6 basin(s), 3.18 ml stays after draining: basin 1 on `frog.mouth.side(1)`: 2.8 ml, 2.8 mm deep, lowest at … [more: --detail N0702]
+
+problems
+error[E0904] frog.brow_soft: a fillet along the edge between head.side and brows.side[2] is not built yet where it would roll across the smooth edge between the pieces of head.side, near (10.16, -15.58, 103.31)
+  --> design.weave:38:22
+   |  brow_soft = fillet edges(head, brows) 5
+   |                     ^^^^^^^^^^^^^^^^^^
+   = fix: a smaller size does not help where the crease itself crosses that edge; leave this edge sharp, or blend a shape whose face the crease stays on (a cylinder standing out of the body blends round its foot)
+   = kernel: fillet, blend-trace (not-built): head.side (spline), brows.side[2] (sphere), head.side (spline); at (10.159, -15.582, 103.312)
+error[E0520] frog.dimple1: could not decide whether a face is inside the other body
+  --> design.weave:55:5
+   |  dimple[i] = cut sphere(d: 4) at {x: s*52, y: face_y(52, 84), z: 84}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: two faces lie almost on each other here: move one shape at least 0.01 mm so they clearly meet or clearly overlap (often a size equal to another, such as a wall the same as a radius)
+   = kernel: subtract, classify-subface (unclassified): smile1.side (spline); probe directions 7; at (-50.577, -16.021, 85.166)
+warning[W0670] frog: `frog` is 818.812 g of solid PLA as modelled, and 58% of it is more than 5 mm from any surface: weight no wall needs. With 3 mm walls it would be about 253.297 g; printed solid it takes that much filament and time (with 15% infill, about 208.943 g)
+  --> design.weave:33:6
+   = fix: hollow it: add `void = shell 3` (not tried in time, so build it to check) as the last line of `frog` (a sealed hollow; `shell <face> 3` leaves it open there), or if the weight is wanted (a base that must not tip), say so with `check mass(frog) >= 737 g` (not tried in time, so build it to check)
+   = may only come from `frog.dimple1` failing: fix that first, then look at this again
+warning[W0599] the design is a figure (`frog.brows`, `frog.mouth`, `frog.smile1`, `frog.nostril1`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:37:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {`)
+   = may only come from `frog.dimple1` failing: fix that first, then look at this again
+warning[W0598] frog.dimple2: `frog` has a sliver after `dimple2`: smile2.side and dimple2.side meet almost tangentially or almost line up: the edge between them is only 2.3e-5 mm long (and 52 more like it)
+  --> design.weave:55:5
+   = fix: two faces nearly line up or graze each other there: give them the same value so they meet exactly, or move one 0.05 mm or more so they clearly cross or clearly miss
+   = may only come from `frog.dimple1` failing: fix that first, then look at this again
+summarised: the full digest is 17426 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 3 warnings; 1 of 4 checks FAILED; first error[E0904] frog.brow_soft; fix: a smaller size does not help where the crease itself crosses that edge; leave this edge sharp, or blend a shape whose face the crease stays on (a cylinder stand…; all of them, with fixes, under `problems` above
+frog_card_holder: Sitting tree frog that holds a stack of business cards in its open mouth
+built in 24367 ms, 6 parts, 2 errors, 3 warnings; 1 of 4 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  min_wall(frog) >= 1.6  (min_wall(frog) is 1.586 mm, between `mouth.side(7)` and `smile1.side` near (-46.8, -22.2, 77.9))  [C0201]
+error[E0904] frog.brow_soft: a fillet along the edge between head.side and brows.side[2] is not built yet where it would roll across the smooth edge between the pieces of head.side, near (10.16, -15.58, 103.31)
+  --> design.weave:38:22
+   |  brow_soft = fillet edges(head, brows) 5
+   |                     ^^^^^^^^^^^^^^^^^^
+   = fix: a smaller size does not help where the crease itself crosses that edge; leave this edge sharp, or blend a shape whose face the crease stays on (a cylinder standing out of the body blends round its foot)
+   = kernel: fillet, blend-trace (not-built): head.side (spline), brows.side[2] (sphere), head.side (spline); at (10.159, -15.582, 103.312)
+error[E0520] frog.dimple1: could not decide whether a face is inside the other body
+  --> design.weave:55:5
+   |  dimple[i] = cut sphere(d: 4) at {x: s*52, y: face_y(52, 84), z: 84}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: two faces lie almost on each other here: move one shape at least 0.01 mm so they clearly meet or clearly overlap (often a size equal to another, such as a wall the same as a radius)
+   = kernel: subtract, classify-subface (unclassified): smile1.side (spline); probe directions 7; at (-50.577, -16.021, 85.166)
+warning[W0670] frog: `frog` is 818.812 g of solid PLA as modelled, and 58% of it is more than 5 mm from any surface: weight no wall needs. With 3 mm walls it would be about 253.297 g; printed solid it takes that much filament and time (with 15% infill, about 208.943 g)
+warning[W0599] the design is a figure (`frog.brows`, `frog.mouth`, `frog.smile1`, `frog.nostril1`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+warning[W0598] frog.dimple2: `frog` has a sliver after `dimple2`: smile2.side and dimple2.side meet almost tangentially or almost line up: the edge between them is only 2.3e-5 mm long (and 52 more like it)
+Form (advisory) frog: 660.3 cm³ solid, 27.1% of axis-aligned box, volume centroid 41% up, largest planar face 3030 mm². Approx. silhouette fill front/right/top 64/61/62%. Outline (the silhouette's shape): front fills 81% of its hull, 1.46 wide per tall, 3 notches (left 8% of the hull, 26% deep; right 8% of the hull, 26% deep; top 3% of the hull, 11% deep), 0 holes; right fills 83% of its hull, 1.01 wide per tall, 1 notch (bottom-left 15% of the hull, 34% deep), 1 hole; top fills 80% of its hull, 1.44 wide per tall, 5 notches (bottom 4% of the hull, 19% deep; bottom-left 3% of the hull, 23% deep; bottom-right 3% of the hull, 23% deep; left 3% of the hull, 13% deep; …), 0 holes.
+wrote a.png (4 views, drawn on the CPU in 523 ms)

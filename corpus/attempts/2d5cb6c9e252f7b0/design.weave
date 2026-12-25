@@ -1,0 +1,181 @@
+design kayak_cart "Take-apart kayak cart: aluminium tubes, printed joints, two 260 mm wheels, pull pins only"
+
+// ---- what it has to fit
+param kayak_kg   = 28 in 10..40 @user "Kayak with what stays in it"
+param hull_w     = 580 in 450..700 @user "Hull width where the cart sits"
+param v_angle    = 140 in 110..170 @user "Angle between the two hull sides"
+param hatch      = 230 in 180..450 @user "Hatch opening, taken as round"
+param wheel_d    = 260 in 180..300 @user "Outside diameter of the wheels"
+param wheel_w    = 85 in 40..100 @user "Tyre width"
+param hub_l      = 75 in 40..100 @user "Hub length, measure yours"
+param wheel_bore = 25.4 in 25.1..26 "Hub for a 25 mm axle"
+// ---- the frame
+param tube_d     = 25
+param sleeve_d   = 30
+param tube_t     = 2
+param sleeve_l   = 200
+param fit        = 0.2 in 0.1..0.4 "Room each side, tube in printed part"
+param pin_d      = 8
+param keel_room  = 35 in 20..80 "From the keel down to the frame"
+param bunk_x     = 175 in 130..220 "Middle to each bunk"
+param bunk_l     = 360 in 240..500
+param pad_l      = 90
+param pad_w      = 90
+param foam       = 12
+param bump       = 3 in 1..5 "Load factor for kerbs, roots and steps"
+
+let slope = (180 - v_angle) / 2
+let c = cos(slope)
+let sn = sin(slope)
+let az = wheel_d / 2                              // axle height
+let keel = az + sleeve_d / 2 + keel_room
+let drop = foam + 24                              // hull skin to bunk tube middle
+let bz = keel + (bunk_x - drop * sn) * tan(slope) - drop * c
+let wx = hull_w / 2 + 10 + wheel_w / 2            // wheels stand outside the hull
+let hub_in = wx - hub_l / 2
+let hub_out = wx + hub_l / 2
+let washer_t = 4
+let pin_x = hub_out + washer_t + 0.5 + pin_d / 2
+let axle_l = pin_x + 12
+let node_w = 50
+let node_y = 50
+let collar_l = 20
+let pad_y = bunk_l / 2 - pad_l / 2
+let bore = tube_d + 2 * fit
+let pin_hole = pin_d + 0.3
+let sleeve_pin = 70
+
+// pad outline, right-hand side: middle of its top, then points along the slope
+let tx = bunk_x - (drop - foam) * sn
+let tz = bz + (drop - foam) * c
+let ux = tx + 8 * sn
+let uz = tz - 8 * c
+let under(x) = uz + (x - ux) * sn / c             // underside of the plate at x
+let half = pad_w / 2
+let foot_z = bz - 19
+
+let force = kayak_kg * 9.81 * bump                // N, whole cart
+let sides = [1, -1]
+
+part kayak reference weighs 28 kg {
+  hull = polygon([0, keel], [hull_w/2, keel + hull_w/2*tan(slope)], [hull_w/2 - 15, keel + hull_w/2*tan(slope) + 90, r: 40], [0, keel + hull_w/2*tan(slope) + 130, r: 200], [-hull_w/2 + 15, keel + hull_w/2*tan(slope) + 90, r: 40], [-hull_w/2, keel + hull_w/2*tan(slope)], h: 700) at {x: 0, y: 350, z: 0} along -y
+}
+
+part sleeve material al6082 made: cut {
+  body = tube(od: sleeve_d, id: sleeve_d - 2*tube_t, h: sleeve_l) at {x: -sleeve_l/2, y: 0, z: az} along +x
+  pins = cut cylinder(d: pin_hole, h: 60) at [{x: -sleeve_pin, y: -30, z: az}, {x: sleeve_pin, y: -30, z: az}] along +y
+}
+
+for i, s in sides {
+  part axle[i] material al6082 made: cut {
+    body  = tube(od: tube_d, id: tube_d - 2*tube_t, h: axle_l - 0.5) at {x: s*0.5, y: 0, z: az} along [s, 0, 0]
+    pins  = cut cylinder(d: pin_hole, h: 60) at [{x: s*sleeve_pin, y: -30, z: az}, {x: s*bunk_x, y: -30, z: az}, {x: s*pin_x, y: -30, z: az}] along +y
+    screw = cut cylinder(d: 5.5, h: 60) at {x: s*(hub_in - 0.5 - collar_l/2), y: -30, z: az} along +y
+  }
+  part collar[i] material ASA color "#e8662a" {
+    body  = rounded_box(38, 38, h: collar_l, r: 6) at {x: s*(hub_in - 0.5 - collar_l), y: 0, z: az} along [s, 0, 0]
+    seat  = cut cylinder(d: bore, h: 60) at {x: s*(hub_in - 60), y: 0, z: az} along [s, 0, 0]
+    screw = cut hole(M5 clearance) on body.side(-y) through
+  }
+  part wheel[i] reference {
+    tyre  = cylinder(d: wheel_d, h: wheel_w) at {x: wx*s - wheel_w/2, y: 0, z: az} along +x
+    round = fillet outside wheel_w * 0.35
+    dish  = cut cylinder(d: wheel_d*0.42, h: wheel_w*0.3) at {x: wx*s - wheel_w/2, y: 0, z: az} along +x
+    dish2 = cut cylinder(d: wheel_d*0.42, h: wheel_w*0.3) at {x: wx*s + wheel_w/2, y: 0, z: az} along -x
+    hub   = add cylinder(d: 48, h: hub_l) at {x: wx*s - hub_l/2, y: 0, z: az} along +x
+    bore_ = cut cylinder(d: wheel_bore, h: 200) at {x: wx*s - 100, y: 0, z: az} along +x
+  }
+  part washer[i] material ASA color "#e8662a" {
+    body = tube(od: 44, id: bore, h: washer_t) at {x: s*(hub_out + 0.25), y: 0, z: az} along [s, 0, 0]
+  }
+
+  // bunk: stays in one piece, drops over the axle from above
+  part node[i] material ASA print: +x color "#e8662a" {
+    body  = polygon([-node_y/2, az - 20, r: 5], [node_y/2, az - 20, r: 5], [node_y/2, az + 20, r: 30], [30, bz, r: 30], [30, bz + 20, r: 6], [-30, bz + 20, r: 6], [-30, bz, r: 30], [-node_y/2, az + 20, r: 30], h: node_w) at {x: s*bunk_x - node_w/2, y: 0, z: 0} along +x
+    seat  = cut cylinder(d: bore, h: 100) at {x: s*bunk_x - 50, y: 0, z: az} along +x
+    mouth = cut box(x: 100, y: bore, z: 60) at {x: s*bunk_x, y: 0, z: az - 60}
+    cross = cut cylinder(d: bore, h: 100) at {x: s*bunk_x, y: -50, z: bz} along +y
+    pin   = cut cylinder(d: pin_hole, h: 100) at {x: s*bunk_x, y: -50, z: az} along +y
+    screw = cut hole(M5 clearance) on body.top at {y: 0, z: bz} through
+    top_ch = chamfer edges(body.top, body.side(+z)), edges(body.bottom, body.side(+z)) 8
+  }
+  part bunk[i] material al6082 made: cut {
+    body   = tube(od: tube_d, id: tube_d - 2*tube_t, h: bunk_l) at {x: s*bunk_x, y: -bunk_l/2, z: bz} along +y
+    screws = cut cylinder(d: 5.5, h: 60) at [for y in [-pad_y, 0, pad_y]: {x: s*bunk_x - 30, y: y, z: bz}] along +x
+  }
+  for j, yy in [pad_y, -pad_y] {
+    part pad[i, j] material ASA print: -y color "#e8662a" {
+      body  = polygon([s*(tx - half*c), tz - half*sn, r: 2], [s*(tx + half*c), tz + half*sn, r: 2], [s*(ux + half*c), uz + half*sn, r: 2], [s*(bunk_x + 20), under(bunk_x + 20), r: 8], [s*(bunk_x + 20), foot_z, r: 10], [s*(bunk_x - 20), foot_z, r: 10], [s*(bunk_x - 20), under(bunk_x - 20), r: 8], [s*(ux - half*c), uz - half*sn, r: 2], h: pad_l) at {x: 0, y: yy + pad_l/2, z: 0} along -y
+      cross = cut cylinder(d: bore, h: 200) at {x: s*bunk_x, y: yy - 100, z: bz} along +y
+      screw = cut cylinder(d: 5.5, h: 60) at {x: s*bunk_x - 30, y: yy, z: bz} along +x
+    }
+    part foam_pad[i, j] material pefoam made: cut soft color "#333333" {
+      body = polygon([s*(tx - half*c), tz - half*sn], [s*(tx + half*c), tz + half*sn], [s*(tx + half*c - foam*sn), tz + half*sn + foam*c], [s*(tx - half*c - foam*sn), tz - half*sn + foam*c], h: pad_l) at {x: 0, y: yy + pad_l/2, z: 0} along -y
+    }
+  }
+
+  // ball-lock pins, bought: 8 mm, grip 50 (bunks) and 30 (sleeve, wheels)
+  part bunk_pin[i] reference {
+    shank = cylinder(d: pin_d, h: 60) at {x: s*bunk_x, y: -node_y/2, z: az} along +y
+    head  = add cylinder(d: 16, h: 10) at {x: s*bunk_x, y: -node_y/2, z: az} along -y
+  }
+  part sleeve_pin_[i] reference {
+    shank = cylinder(d: pin_d, h: 38) at {x: s*sleeve_pin, y: -sleeve_d/2, z: az} along +y
+    head  = add cylinder(d: 16, h: 10) at {x: s*sleeve_pin, y: -sleeve_d/2, z: az} along -y
+  }
+  part wheel_pin[i] reference {
+    shank = cylinder(d: pin_d, h: 38) at {x: s*pin_x, y: -sleeve_d/2, z: az} along +y
+    head  = add cylinder(d: 16, h: 10) at {x: s*pin_x, y: -sleeve_d/2, z: az} along -y
+  }
+}
+
+assembly {
+  for i in 1..2 {
+    wheel[i] hinge +x at {y: 0, z: az} continuous "rolls"
+  }
+}
+
+for i in 1..2 {
+  hardware M5x50 hex bolt x1 at collar[i].screw nut: lock washer: both "collar, stays on"
+  hardware M5x65 hex bolt x1 at node[i].screw nut: lock washer: both "bunk tube, stays on"
+  for j in 1..2 {
+    hardware M5x55 hex bolt x1 at pad[i, j].screw nut: lock washer: both "pad, stays on"
+  }
+}
+hardware "ball-lock pin 8 mm, 50 mm grip, stainless, with lanyard" x2
+hardware "ball-lock pin 8 mm, 30 mm grip, stainless, with lanyard" x4
+hardware "25 mm cam-buckle strap, 2.5 m" x2
+
+// ---- strength: `bump` times the kayak's weight
+fixed axle[1].body.side within x 0..bunk_x
+fixed sleeve.body.side within x -100..-10
+fixed node[1].seat
+fixed bunk[1].body.side within y -30..30
+fixed pad[1, 1].cross
+loadcase bumps {
+  load (force / 2) N on axle[1].body.side toward +z within x hub_in..hub_out
+  load (force / 2 * (wx - bunk_x) / 90) N on sleeve.body.side toward +z within x 80..100
+  load (force / 2) N on node[1].cross toward -z
+  load (force / 4) N on bunk[1].body.side toward -z within y (pad_y - pad_l/2)..(bunk_l/2)
+  load (force / 4) N on pad[1, 1].body.side(1) toward -z
+}
+loadcase one_wheel {
+  load (kayak_kg * 9.81 * 2) N on axle[1].body.side toward +z within x hub_in..hub_out
+}
+check safety_factor(axle[1], case: bumps) >= 2
+check safety_factor(axle[1], case: one_wheel) >= 1.5
+check safety_factor(sleeve, case: bumps) >= 2
+check safety_factor(bunk[1], case: bumps) >= 2
+check safety_factor(node[1], case: bumps) >= 3
+check safety_factor(pad[1, 1], case: bumps) >= 3
+
+// ---- fits
+check gap(kayak, wheel[1]) >= 8
+check gap(kayak, node[1]) >= 5
+check gap(kayak, sleeve) >= 30
+check gap(wheel[1], pad[1, 1]) >= 10
+// the biggest frame piece (a bunk) end-on through the round hatch
+check hypot(pad_w * c + foam * sn + 10, tz + half * sn + foam * c - (az - 20)) <= hatch - 20
+check single_solid(sleeve, axle[1], node[1], pad[1, 1], collar[1], bunk[1])
+check min_wall(node[1], pad[1, 1], collar[1]) >= 4
+check fits_bed(node[1], pad[1, 1], collar[1], washer[1], bed: size(220, 220, 250))

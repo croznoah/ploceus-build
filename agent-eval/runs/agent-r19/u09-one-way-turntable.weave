@@ -1,0 +1,175 @@
+design cable_winder "Hand-cranked winder for 25 m of 6 mm cable: ratchet, thumb-lever release, clamp for a 40 mm table edge"
+
+// Seen from the front (-y): x right, z up. Table edge at y = 3, table top at z = 0.
+param table_t = 40 in 30..45 @user "table thickness it is drawn on"
+param cable_d = 6 in 4..8 @user
+param flange_d = 190 in 160..210
+param core_d = 70 in 60..90
+param core_w = 52 in 40..60       // room between the flanges
+param jaw_w = 70 in 50..90
+param spine_t = 20 in 14..24
+param teeth = 24 in 18..30
+
+let oz = 36                        // axle height above the table top
+let cr = 72                        // crank radius
+let r_out = 48                     // ratchet
+let r_in = 43
+let y_rat = -spine_t - 2           // back of the ratchet
+let y_rf = y_rat - 10.5            // back of the rear flange
+let y_core = y_rf - 5
+let y_ff = y_core - core_w         // inner face of the front flange
+let ff_t = 10
+let y_front = y_ff - ff_t
+let ax = -42                       // pawl pivot, from the axle
+let az = 54
+let jaw_z = -56                    // top of the lower jaw
+let by = 34                        // clamp screw, from the spine
+let tip_z = -table_t - 5
+let spx = -68                      // spring
+let bolts = [for a in [45, 135, 225, 315]: {x: 25.5 * cos(a), z: oz + 25.5 * sin(a)}]
+let p = 360 / teeth
+
+part table reference fixed {
+  slab = box(300, 160, h: table_t) at {x: 0, y: 83, z: -table_t}
+}
+
+part frame material PETG color "#3c4a3e" print: +x {
+  // the C round the table edge: (y, z)
+  c_clamp = polygon([-spine_t, jaw_z - 18], [60, jaw_z - 18, r: 5], low: [60, jaw_z, r: 2], [0, jaw_z, r: 8], under: [0, 0, r: 2.5], [65, 0, r: 2], [65, 16, r: 6], [0, 16, r: 6], [0, oz + 15], [-spine_t, oz + 15], h: jaw_w) at {x: jaw_w/2, y: 0, z: 0} along -x
+  spine = add polygon([jaw_w/2, jaw_z - 18 - oz], [jaw_w/2, 20], [-24, 68, r: 10], [-56, 68, r: 10], [-80, 44, r: 5], [-80, 30, r: 3], [-jaw_w/2, -20, r: 10], [-jaw_w/2, jaw_z - 18 - oz, r: 3], h: spine_t) at {x: 0, y: 0, z: oz} along -y
+  // spring seat, its underside as printed (+x) at 45 degrees
+  ledge = add polygon([-80, -spine_t + 1], [-80, -spine_t - 11], [-61, -spine_t - 11], [-49, -spine_t + 1], h: 13) at {x: 0, y: 0, z: oz + 30}
+  // the arm lands on this when the lever is pressed right down
+  stop_ = add polygon([-80, -spine_t + 1], [-80, -spine_t - 11], [-79, -spine_t - 11], [-67, -spine_t + 1], h: 12.2) at {x: 0, y: 0, z: oz + 43}
+  seat  = cut cylinder(d: 6.4, h: 3) at {x: spx, y: -spine_t - 5.6, z: oz + 43} along -z
+  axle  = cut hole(M8 clearance) on spine.bottom at {x: 0, z: oz} through
+  pivot = cut cylinder(d: 6.6) on spine.bottom at {x: ax, z: oz + az} through
+  screw = cut cylinder(d: 9, h: 18) at {x: 0, y: by, z: jaw_z - 18}
+  nut_  = cut hex(M8 nut) on c_clamp.side(low) at {x: 0, y: by} spin 30
+  foot  = chamfer edges(c_clamp.bottom, c_clamp) 0.4
+}
+
+// Rear flange with the ratchet: printed cable side down, ratchet up
+part ratchet material PETG color "#e07a2f" print: -y {
+  disc  = cylinder(d: flange_d, h: 5) at {x: 0, y: y_rf, z: oz} along -y
+  // steep faces look left at the top: they push the pawl when the drum unwinds
+  wheel = add polygon([for i in 0..teeth - 1, j in 1..2: [[r_in, r_out][j] * cos(90 + (i + j - 1) * p), [r_in, r_out][j] * sin(90 + (i + j - 1) * p)]], h: 11) at {x: 0, y: y_rat, z: oz} along -y
+  boss  = add cylinder(d: 24, h: 3) at {x: 0, y: y_rat + 1.7, z: oz} along -y
+  bore  = cut cylinder(d: 8.6) at {x: 0, y: 0, z: oz} along -y through
+  screws = cut hole(M4 clearance, depth: 20) at [for b in bolts: {x: b.x, y: y_rat - 6, z: b.z}] along -y
+  heads = cut cylinder(d: 8.6, h: 25) at [for b in bolts: {x: b.x, y: y_rat - 6, z: b.z}] along +y
+}
+
+// Core and front flange: printed crank side down
+part drum material PETG color "#e07a2f" print: -y {
+  flange = cylinder(d: flange_d, h: ff_t) at {x: 0, y: y_ff, z: oz} along -y
+  core   = add cylinder(d: core_d, h: core_w) at {x: 0, y: y_core, z: oz} along -y
+  hollow = cut tube(od: core_d - 8, id: 31, h: core_w) at {x: 0, y: y_core, z: oz} along -y
+  posts  = add cylinder(d: 12, h: core_w + 1) at [for b in bolts: {x: b.x, y: y_core, z: b.z}] along -y
+  taps   = cut hole(M4 tap, depth: 18) at [for b in bolts: {x: b.x, y: y_core, z: b.z}] along -y
+  bore   = cut cylinder(d: 8.6) at {x: 0, y: 0, z: oz} along -y through
+  recess = cut cylinder(d: 23, h: 14) at {x: 0, y: y_front, z: oz} along +y
+  crank  = cut hole(M6 countersunk) at {x: 0, y: y_ff, z: oz + cr} along -y through
+  windows = cut cylinder(d: 40, h: 30) at [for i in 1..5: {x: 65 * cos(90 + 60 * i), y: y_ff + 1, z: oz + 65 * sin(90 + 60 * i)}] along -y
+  // cable start: out through one hole, back in through the other
+  tie_a = cut cylinder(d: cable_d + 1.5, h: 30) at [for a in [75, 105]: {x: (core_d/2 + cable_d/2 + 1) * cos(a), y: y_ff + 1, z: oz + (core_d/2 + cable_d/2 + 1) * sin(a)}] along -y
+  // loose end: presses into this notch in the rim
+  park  = cut cylinder(d: cable_d + 0.2, h: 30) at {x: 0, y: y_ff + 1, z: oz - flange_d/2 + 5} along -y
+  mouth = cut box(x: cable_d - 0.9, y: 30, z: 10) at {x: 0, y: y_ff - 5, z: oz - flange_d/2 - 5}
+  soft  = fillet edges(flange.top, flange.side) 2
+}
+
+part cable reference {
+  coil = tube(od: core_d + 18 * cable_d, id: core_d + 0.4, h: core_w - 1) at {x: 0, y: y_core - 0.5, z: oz} along -y
+}
+
+part grip material PETG color "#3c4a3e" print: +y {
+  body = revolve(polygon([0, 0], [11, 0], spline([12.5, 14], [15, 38], [14, 62], [12, 72]), [9.5, 74], [0, 74])) at {x: 0, y: y_front - 0.6, z: oz + cr} along -y
+  bore = cut cylinder(d: 6.6) at {x: 0, y: y_front, z: oz + cr} along -y through
+  under = cut cylinder(d: 15, h: 8) at {x: 0, y: y_front - 0.6, z: oz + cr} along -y
+  end_  = cut cylinder(d: 15, h: 16) at {x: 0, y: y_front - 74.6, z: oz + cr} along +y
+}
+
+// Pawl and thumb lever in one: press the pad down, the nose lifts out of the teeth
+part pawl material PETG color "#f2c230" print: +y {
+  nose = polygon([-0.3, 43.6], [-0.3, 53, r: 2], [-30, 64, r: 6], [-46, 66, r: 6], [-89, 76.9], [-84.9, 65.4], [-50, 53, r: 2], [-44, 44, r: 4], [-34, 44, r: 6], [-14, 49.5, r: 6], h: 10.7) at {x: 0, y: -spine_t - 0.3, z: oz} along -y
+  pad  = add polygon([-80, 66], [-80, 73], [-97, 78.5, r: 25], [-114, 87, r: 3], [-116, 81, r: 3], [-100, 70, r: 12], h: 34) at {x: 0, y: -spine_t - 0.3, z: oz} along -y
+  head = cut cylinder(d: 12, h: 20) at {x: ax, y: -spine_t - 6.5, z: oz + az} along -y
+  bore = cut hole(M6 clearance, depth: 20) at {x: ax, y: -spine_t - 6.5, z: oz + az} along +y
+  seat = cut cylinder(d: 6.4, h: 20) at {x: spx, y: -spine_t - 5.6, z: oz + 62} along -z
+}
+
+part clamp_knob material PETG color "#e07a2f" {
+  body = cylinder(d: 46, h: 16) at {x: 0, y: by, z: tip_z - 60 - 6}
+  grips = cut cylinder(d: 12, h: 16) at circle(8, d: 52, centre: {x: 0, y: by, z: tip_z - 66})
+  head = cut hex(af: 13.3, depth: 6) on body.bottom
+  bore = cut hole(M8 clearance) on head.floor through
+}
+
+part clamp_pad material PETG color "#3c4a3e" print: flipped {
+  body = cylinder(d: 36, h: 10) at {x: 0, y: by, z: -table_t - 10}
+  sock = cut hole(d: 8.8, depth: 5) on body.bottom
+  soft = fillet body.bottom.edges 1
+}
+
+assembly {
+  drum    hinge +y at {x: 0, z: oz} continuous "crank clockwise to wind; the pawl clicks"
+  ratchet with drum
+  cable   with drum
+  grip    hinge +y at {x: 0, z: oz + cr} on drum
+  // the pawl rides up each tooth and drops behind it
+  pawl    hinge -y at {x: ax, z: oz + az} follows drum steps [for k in 0..teeth - 1, j in 1..5: [(k + [0, 0.13, 0.53, 0.93, 0.985][j]) * p, [0, 0, 2.7, 5.9, 6.1][j]]]
+}
+
+hardware M8x100 hex bolt x1 at frame.axle nut: lock washer: both "axle: nut just snug, the drum turns freely"
+hardware M6x40 button head screw x1 at pawl.bore nut: lock washer: nut "lever pivot"
+hardware M4x25 socket x4 at ratchet.screws "ratchet to drum"
+hardware M6x80 countersunk x1 at drum.crank nut: lock washer: nut "crank spindle, grip turns on it"
+hardware M6 nut x1 "under the grip: clamps the spindle to the flange"
+hardware M8x60 hex head screw x1 at clamp_knob.bore "clamp screw"
+hardware M8 nut x1 at frame.nut_
+hardware M8 nut x1 "locks the clamp screw to its knob, on top of the knob"
+hardware 0.5x5.5x30 din 2098 spring x1 at frame.seat "holds the pawl in the teeth"
+
+// 100 N pull on the full spool: 9 N*m, so about 200 N at the ratchet
+loadcase clamped {
+  fixed frame.c_clamp.side(under)
+  load 800 N on frame.nut_.floor toward -z
+}
+loadcase pull {
+  fixed frame.c_clamp.side(under)
+  load 150 N on frame.axle.bore toward -z
+  torque 8 N*m on frame.axle.bore around +x
+  load 200 N on frame.pivot.side toward -x
+}
+loadcase hold {
+  fixed pawl.bore.bore
+  load 200 N on pawl.nose.side(1) toward -x
+}
+loadcase press {
+  fixed pawl.bore.bore
+  load 40 N on pawl.pad.side(4) toward -z
+}
+loadcase tooth {
+  fixed ratchet.screws.bore
+  load 200 N on ratchet.wheel.side(2) toward +x
+}
+loadcase crank {
+  fixed drum.taps.bore
+  load 60 N on drum.crank.bore toward +x
+  torque 3 N*m on drum.crank.bore around +z
+}
+
+check single_solid(frame, ratchet, drum, grip, pawl, clamp_knob, clamp_pad)
+check fits_bed(frame, ratchet, drum, bed: size(220, 220, 250))
+check gap(pawl, frame) >= 0.25
+check safety_factor(frame, case: clamped) >= 2
+check safety_factor(frame, case: pull) >= 2
+check safety_factor(pawl, case: hold) >= 2
+check safety_factor(pawl, case: press) >= 2
+check safety_factor(ratchet, case: tooth) >= 2
+check safety_factor(drum, case: crank) >= 2
+check deflection(drum, case: crank) <= 2 mm
+check assembly_order()
+
+accept W0752 drum.recess "ring 7 mm wide round the axle hole: a dab of support, easily reached"
