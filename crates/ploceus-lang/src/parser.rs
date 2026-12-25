@@ -357,6 +357,19 @@ impl Parser {
             self.pos += 1;
         }
     }
+    /// The unit that starts at the word `w` here with what follows it (`N*mm`), and how many tokens
+    /// that is.
+    fn whole_unit(&self, w: String) -> (String, usize) {
+        let (mut u, mut n) = (w, 1);
+        while let (Some(Tok::Sym(op @ ("*" | "/"))), Some(Tok::Ident(v))) = (self.t.get(self.pos + n).map(|t| &t.tok), self.t.get(self.pos + n + 1).map(|t| &t.tok)) {
+            let more = format!("{u}{op}{v}");
+            if !crate::units::is_unit(&more) {
+                break;
+            }
+            (u, n) = (more, n + 2);
+        }
+        (u, n)
+    }
     fn end_statement(&mut self, what: &str) -> PResult<()> {
         if self.at_line_end() {
             Ok(())
@@ -368,9 +381,11 @@ impl Parser {
                 return Err(Diag::error("E0102", format!("`{b}` has no matching `{open}`"), span).fix(format!("remove this `{b}`, or add the missing `{open}`")));
             }
             // `<= (a + b) mm`: a unit belongs to a number.
-            if let Tok::Ident(u) = self.peek()
-                && crate::units::is_unit(u)
+            if let Tok::Ident(u) = self.peek().clone()
+                && crate::units::is_unit(&u)
             {
+                // (`(torque) N*mm`: all of it.)
+                let u = self.whole_unit(u).0;
                 return Err(Diag::error("E0102", format!("unexpected {found} after {what}"), span).fix(format!("a unit goes right behind a number, not behind a name or a bracket: leave `{u}` out where the value has its unit already (a plain length is in mm), or write `(…) * 1 {u}`")));
             }
             Err(Diag::error("E0102", format!("unexpected {found} after {what}"), span)
@@ -711,8 +726,11 @@ impl Parser {
                 let (what, known, ex): (_, &[&str], _) = if key.name == "made" {
                     ("a way to make a part", &["machined", "sheet", "cut", "moulded", "molded", "cast", "printed"], "`made: machined` (from a block or bar), `sheet` (bent from flat sheet), `cut` (out of flat sheet), `moulded`, `cast` or `printed`")
                 } else {
-                    ("a direction for the grain", &["x", "y", "z"], "`grain: x`: the way the grain runs, x, y or z (for plywood and other sheets, the way through the thickness)")
+                    ("a direction for the grain", &["x", "y", "z"], "`grain: x`: the way the grain runs, x, y or z (for plywood and other sheets, the way through the thickness). Left out, it runs along the part's longest edge, also of a board drawn at a slant, and a sheet lies by its thinnest")
                 };
+                if key.name == "grain" && self.is_sym("[") {
+                    return Err(Diag::error("E0108", "a grain runs along x, y or z", self.span()).fix("leave `grain:` out: then it runs along the board's longest straight edge, whatever its slant"));
+                }
                 let v = self.ident(what)?;
                 if !known.contains(&v.name.as_str()) {
                     let d = Diag::error("E0108", format!("`{}` is not {what}", v.name), v.span);
@@ -1497,7 +1515,11 @@ impl Parser {
                 // `heat pi_watts W in pi`: a number from a param, with its unit after it.
                 Some(match self.peek().clone() {
                     Tok::Ident(w) if !LOAD_WORDS.contains(&w.as_str()) && crate::units::is_unit(&w) => {
-                        let at = self.bump().span;
+                        let (w, tokens) = self.whole_unit(w);
+                        let mut at = self.bump().span;
+                        for _ in 1..tokens {
+                            at = at.to(self.bump().span);
+                        }
                         let one = Expr { kind: ExprKind::Num { value: 1.0, unit: Some(w) }, span: at };
                         let span = v.span.to(at);
                         Expr { kind: ExprKind::Binary { op: BinOp::Mul, lhs: Box::new(v), rhs: Box::new(one) }, span }

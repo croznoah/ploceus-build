@@ -1,0 +1,127 @@
+design ball_launcher "Spring plunger launcher for a 40 mm table tennis ball"
+
+// All lengths along the barrel are "s": 0 at the barrel's rear face, growing toward the muzzle.
+param angle  = 30 in 28..32          // launch angle, degrees above level
+param pull   = 50 in 30..50          // plunger stroke
+param bore   = 42 in 41.5..43        // 40 mm ball (40.6 at most) plus room to roll
+param wall   = 3 in 2.4..3.5
+param axis_z = 95 in 93..100         // height of the barrel's axis at its rear face
+
+// Spring from the shop: DIN 2098, wire 1, outside 13.5, free length 80.5, music wire
+let sp_rate = 0.417                  // N/mm
+let sp_free = 80.5
+let sp_rest = 75.5                   // fitted length, 5 mm preload; 25.5 at full pull, 23 allowed
+
+let rear  = 8                        // rear wall
+let back0 = rear + sp_rest           // back of the plunger head at rest
+let head_t = 5
+let rings = 12                       // three 10x4 O-rings
+let rod_end = 24                     // rod reaches this far behind the barrel (12 into the knob)
+let len = 150
+let od = bore + 2*wall
+let ca = cos(angle)
+let sa = sin(angle)
+let fwd = [ca, 0, sa]
+let aft = [-ca, 0, -sa]
+let px(s, n: 0) = s*ca + n*sa        // point s along the axis, n below it
+let pz(s, n: 0) = axis_z + s*sa - n*ca
+
+// ---- how fast: energy of the spring into plunger, a third of the spring, and ball (grams, mm, N)
+let m_plunger = 38                   // g: head and rod, knob, screw (see the mass checks)
+let m_spring = 3.6
+let m_ball = 2.7
+let friction = 1.5                   // N, assumed rubbing
+let energy = 0.5*sp_rate*(pow(sp_free - sp_rest + pull, 2) - pow(sp_free - sp_rest, 2)) - friction*pull   // N*mm
+let v_exit = sqrt(2*energy/(m_plunger + m_spring/3 + m_ball))      // m/s
+
+part barrel material PETG print: barrel.tube.bottom {
+  tube = cylinder(d: od, h: len) at {x: px(0), y: 0, z: pz(0)} along fwd
+  keel = add polygon([px(0, n: bore/2 + 1), pz(0, n: bore/2 + 1)], [px(0, n: 44), pz(0, n: 44)], [px(130, n: 44), pz(130, n: 44)], [px(148, n: bore/2 + 1), pz(148, n: bore/2 + 1)], h: 12) at {x: 0, y: 6, z: 0} along -y
+  bore_c = cut cylinder(d: bore, depth: len - (back0 - pull)) on tube.top   // its floor stops the head at full pull
+  spring_room = cut cylinder(d: 30, h: len) at {x: px(rear), y: 0, z: pz(rear)} along fwd
+  rod_hole = cut cylinder(d: 10.6, h: 30) at {x: px(-10), y: 0, z: pz(-10)} along fwd
+  windows = cut stroke([px(46), pz(46)], [px(122), pz(122)], w: 10, h: 80, round: true) at {x: 0, y: 40, z: 0} along -y   // lets air in behind the ball, shows it
+  bolt_1 = cut cylinder(d: 4.5, h: 20) at {x: px(25, n: 35), y: 10, z: pz(25, n: 35)} along -y
+  bolt_2 = cut cylinder(d: 4.5, h: 20) at {x: px(115, n: 35), y: 10, z: pz(115, n: 35)} along -y
+  foot = chamfer edges(tube.bottom, keel) 0.4
+  lead = chamfer edges(tube.top, bore_c) 1.2
+}
+
+part plunger material PETG print: plunger.head.top {
+  head = cylinder(d: bore - 1, h: head_t) at {x: px(back0), y: 0, z: pz(back0)} along fwd
+  rod  = add cylinder(d: 10, h: back0 + rod_end) at {x: px(-rod_end), y: 0, z: pz(-rod_end)} along fwd
+  pilot = cut cylinder(d: 3.4, h: 20) at {x: px(-rod_end), y: 0, z: pz(-rod_end)} along fwd   // the M4 cuts its own thread
+  root = fillet edges(rod.side, head.bottom) 0.6
+  rim = chamfer head.top.edges 0.6
+}
+
+part knob material PETG color "#d8432e" print: knob.body.top {
+  body = revolve(polygon([0, 0], [9, 0], [9, 5], spline([10.5, 10], [15, 14]), [18, 18], [18, 22.5], [16.5, 24], [0, 24])) at {x: px(-rings), y: 0, z: pz(-rings)} along aft
+  socket = cut cylinder(d: 10.3, h: rod_end - rings + 0.2) at {x: px(-rings), y: 0, z: pz(-rings)} along aft
+  screw = cut cylinder(d: 4.4, h: 30) at {x: px(-rings), y: 0, z: pz(-rings)} along aft
+  sink  = cut cylinder(d: 8, h: 10) at {x: px(-rings - 19.5), y: 0, z: pz(-rings - 19.5)} along aft
+}
+
+part stand material PETG print: -z {
+  foot = rounded_box(195, 100, h: 7, r: 8) at {x: 62.5, y: 0, z: 0}
+  cheeks = add polygon([-30, 4], [-30, 11], [15, 34, r: 20], [px(12, n: 26), pz(12, n: 26)], [px(130, n: 26), pz(130, n: 26)], [152, 4], h: 5) at {x: 0, y: 11.2, z: 0} along -y mirror y
+  ribs = add box(6, 14, h: 60) at {x: 43, y: 0, z: 4}      // joins the cheeks under the barrel
+  rib_front = add polygon([128, 4], [128, 114], [134, 117], [134, 4], h: 14) at {x: 0, y: 7, z: 0} along -y
+  gusset_f = add polygon([-42, 4], [-42, 9], [-8, 75], [8, 75], [42, 9], [42, 4], h: 6) at {x: 128, y: 0, z: 0} along +x
+  gusset_r = add polygon([-42, 4], [-42, 9], [-8, 55], [8, 55], [42, 9], [42, 4], h: 6) at {x: 40, y: 0, z: 0} along +x
+  window = cut polygon([58, 18], [58, 50], [86, 78], [114, 50], [114, 18], h: 60) at {x: 0, y: 30, z: 0} along -y
+  pivot_1 = cut cylinder(d: 4.5, h: 40) at {x: px(25, n: 35), y: -20, z: pz(25, n: 35)} along +y
+  pivot_2 = cut cylinder(d: 4.5, h: 40) at {x: px(115, n: 35), y: -20, z: pz(115, n: 35)} along +y
+  screws = cut hole(d: 5) on foot.top at [{x: -25, y: 40}, {x: -25, y: -40}, {x: 150, y: 40}, {x: 150, y: -40}] through
+}
+
+part spring reference soft color "#9aa4ad" {     // drawn as fitted, 75.5 long
+  coil = sweep(circle(d: 1), along: helix(d: 12.5, pitch: (sp_rest - 1.4)/14, turns: 14)) at {x: px(rear + 0.7), y: 0, z: pz(rear + 0.7)} along fwd
+}
+for i in 1..3 { part oring[i] reference soft color "#222222" {
+  body = std.o_ring("10x4") at {x: px(-4*i + 2), y: 0, z: pz(-4*i + 2)} along fwd
+} }
+part ball reference color "#f4a236" {
+  body = sphere(d: 40) at {x: px(back0 + head_t + 20.05, n: 0.95), y: 0, z: pz(back0 + head_t + 20.05, n: 0.95)}
+}
+
+// ---- strength: stand screwed to a board; a 100 N yank against the stop, the stop's blow, a sideways shove
+fixed stand.screws
+fixed barrel.bolt_1, barrel.bolt_2
+fixed plunger.head.bottom
+loadcase yank {
+  load 100 N on barrel.bore_c.floor toward aft
+  load 100 N on stand.pivot_1, stand.pivot_2 toward aft
+  load 100 N on plunger.pilot toward aft
+}
+loadcase blow {
+  load 400 N on barrel.tube.bottom toward fwd
+  load 400 N on stand.pivot_1, stand.pivot_2 toward fwd
+  load 200 N on plunger.pilot toward aft      // the head's share when the knob stops
+}
+loadcase shove {
+  load 40 N on barrel.tube.top toward +y
+  load 40 N on stand.cheeks.side(4) toward +y height 60 mm
+}
+check safety_factor(barrel) >= 2
+check safety_factor(stand) >= 2
+check safety_factor(plunger) >= 2
+
+assembly {
+  plunger slide aft range [0, pull] "pull"
+  knob with plunger
+}
+check v_exit >= 4
+hardware 1x13.5x80.5 din 2098 spring x1 "launch spring"
+hardware 10x4 o ring x3 "stop bumpers, on the rod"
+hardware M4x25 socket x1 at knob.sink "knob screw, bites into the rod"
+hardware M4x30 socket x1 at stand.pivot_1 nut: plain "holds the barrel"
+hardware M4x30 socket x1 at stand.pivot_2 nut: plain "holds the barrel"
+check mass(plunger) <= 20 g
+check mass(knob) <= 20 g
+check single_solid(barrel, plunger, knob, stand)
+check min_wall(barrel, stand) >= 2
+check fits_bed(barrel, plunger, knob, stand, bed: size(220, 220, 250))
+check gap(knob, stand, pose: "plunger=max") >= 20      // fingers clear the base at full pull
+check assembly_order(budget: 15 s)
+accept W0570 plunger "the coil spring is drawn at its fitted length; it squashes as the plunger comes back"

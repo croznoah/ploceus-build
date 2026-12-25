@@ -1,0 +1,121 @@
+them)
+
+part clamp (ASA, printed): 33 x 5 x 13 mm (x -30.5..2.5, y -51.2..-46.2, z 0..13), 1,762.9 mm³, 14 faces, 2 holes or loops through
+  (3 more features built; --detail clamp lists them)
+
+part cap1 (ASA): 92 x 46.8 x 5 mm (x -46..46, y -50.9..-4.1, z 55.3..60.3), 7,070.1 mm³, 49 faces, stays on `body`, `cell3`, `cell5` and 6 more as modelled, 11 holes or loops through
+  (5 features built; --detail cap1 lists them)
+
+part cap2 (ASA): the same as `cap1`, at x -46..46, y -50.9..-4.1, z 123.5..128.5, stays on `cell3`, `cell1`, `cell4` and 5 more as modelled
+
+part lid (ASA, printed): 98.6 x 37.8 x 141.2 mm (x -49.3..49.3, y -54.4..-16.6, z 0..141.2), 47,813.8 mm³, 214 faces, 17 holes or loops through
+  soft   chamfer                                           FAILED (see problems)
+  (5 more features built; --detail lid lists them)
+
+checks
+  pass  single_solid(body, lid, clamp, cap1, cap2)  [C0101]
+  pass  min_wall(body) >= 1.6  (min_wall(body) is 2 mm, between `tie_blk.side(2)` and `tie_h.opening` near (16.7, -44.3, 12))  [C0201]
+  pass  min_wall(lid) >= 1.6  (min_wall(lid) is 2.4 mm, between `plate.bottom` and `mark.floor` near (-36.2, -52.6, 88.5))  [C0201]
+  pass  fits_bed(body, bed: size(220, 220, 250))  [C0102]
+  pass  gap(lid, bms) >= 0.3  (gap(lid, bms) is 0.5 mm at the closest, near (-22, -16.4, 22.3), between `lid.posts` and `bms.board`)  [C0202]
+  skip  safety_factor(body) >= 2  (it is held in part by something that only pushes (`rests`); and FEA did not run: FEA of `body` did not finish within its budget (4.84 s: meshing failed: ran out of time recovering the surface in the volume mesh (240809 surface triangles still missing from the volume mesh, the first near (45.2, -4.4, 3.1))): the mesher was still fitting the facets of `body.room_.corner(+x-y)`; `room_` is too much of the part to leave out, so its strength is not to be had this way: go by a plain stand-in, a part of its own with the same walls and no curves (a box or tube), loaded alike; so its strength is not proven)  [C0303]
+  skip  deflection(body) <= 1 mm  (it is held in part by something that only pushes (`rests`); and FEA did not run: FEA of `body` did not finish within its budget (4.84 s: meshing failed: ran out of time recovering the surface in the volume mesh (240809 surface triangles still missing from the volume mesh, the first near (45.2, -4.4, 3.1))): the mesher was still fitting the facets of `body.room_.corner(+x-y)`; `room_` is too much of the part to leave out, so its strength is not to be had this way: go by a plain stand-in, a part of its own with the same walls and no curves (a box or tube), loaded alike)  [C0301]
+  FAIL  air_rise(body) <= 15 K  (air_rise is 60.2 K (6 W inside, 0.1 m³/h through it); one of 2 air spaces joined by openings between them, solved together (an air node each); 4.01 W leaves through its walls (0.067 W/K), 1.99 W with the air; opening 241 mm² at (0, -54.4, 133.4) out 0.12 m³/h (0.14 m/s); inner opening 34 mm² at (0, -49.1, 57.9) carries 0.03 m³/h from the `body` space at (0, -27.6, 29.5) to the `body` space at (0, -27.6, 91.6) (0.27 m/s); inner opening 37 mm² at (0, -27.6, 57.9) carries 0.04 m³/h from the `body` space at (0, -27.6, 29.5) to the `body` space at (0, -27.6, 91.6) (0.27 m/s); inner opening 30 mm² at (0, -5.9, 57.9) carries 0.03 m³/h from the `body` space at (0, -27.6, 29.5) to the `body` space at (0, -27.6, 91.6) (0.27 m/s) [tier: airflow network (each space one mixed air node; openings found on a 1.07 mm grid, up to 16 mm across (wider under a fan, and up to 48 mm in a flat wall when a heat source is otherwise in no enclosure); sharp-edged, Cd 0.61; the heat put into the air leaves by the openings and through the walls (films 4 and 8 W/m²K); all of it is taken to go into the inside air, so a heatsink that reaches outside makes the real rise smaller)])  [C0402]
+  FAIL  temperature(cell2) <= 60 degC  (temperature is 64.3 °C at (-25.3, -21.2, 88.9) (mean 62.4 °C) with `heat cell_heat / 8 in cell1`, `heat cell_heat / 8 in cell2`, `heat cell_heat / 8 in cell3`, `heat cell_heat / 8 in cell4`, `heat cell_heat / 8 in cell5`, `heat cell_heat / 8 in cell6`, `heat cell_heat / 8 in cell7`, `heat cell_heat / 8 in cell8`, in a 25 °C room (no `ambient` line) [tier: steady conduction on 38911 cells of 2.29 mm (cached by geometry and heat); still air and radiation take 8.7 W/m²K off its surfaces, 7.5 between walls 11.4 mm apart; 1.9 W pass from part to part by radiation alone (warm air rising from one onto another is not counted); assumes `bms`, `xt60`, `balance_lead` like a circuit board without its copper (0.3 W/m/K): a `material` on it says better (`aluminium`, or one of your own: a board with copper planes has `conductivity: 10 W/m/K` or more), printed parts conduct through 4 walls and 25% infill, parts that touch lie dry on each other (1 cm² of joint: 1 °C per watt; `contact paste between a, b`: 0.4), screws carry no heat across, air inside `body` at 25 °C from the airflow network, air inside `body` at 85.2 °C from the airflow network])  [C0400]
+  pass  keeps_shape(body)  (`body` (ASA, lightly loaded) at 52 °C with its own heat, in a 25 °C room: PASS, 43 °C below its heat-deflection temperature at 0.45 MPa (95 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 38911 cells of 2.29 mm (cached by geometry and … [more: --detail all]
+  pass  assembly_order()  (1. start with `body`; 2. `bms`: in from -y (47.3 mm along +y), then 65.3 mm toward -z; 3. `cap1` with `cap2`, `cell1`, `cell2`, `cell3`, `cell4`, `cell5`, `cell6`, `cell7`, `cell8` on it, as one piece: in from -y; put together before that: (start with `cap1`, then … [more: --detail all]
+note[N0655] comes apart: `body` comes off `bms` in two moves: down 11.1 mm, then toward +y (it goes on the other way round: toward -y, then up 11.1 mm)
+note[N0200] screws: M3 through `clamp.holes`: `lid` sits over 2 of 2 (3.15 mm out), so drive them before it goes on
+note[N0303] drops: `xt60`, let go where it is modelled, does not stay: it falls clear of everything near x -14.2, y -42.2, after touching `clamp.bar` (held by … [more: --detail N0303]
+note[N0303] drops: `balance_lead`, let go where it is modelled, does not stay: it falls clear of everything near x 19, y -49.3 (held by something that is not … [more: --detail N0303]
+note[N0201] hardware: 4x M3x5.7 heat set insert at `body.taps`: the screws through `lid.holes` thread into them
+note[N0201] hardware: 4x M3x8 pan at `lid.holes`: 8 mm long from under the head; held by an insert, 5 mm of it past the mouth of the insert in `body.taps`
+note[N0201] hardware: 2x M3x14 countersunk at `clamp.holes`: 14 mm long from the face (head sunk in); thread 8.6 mm into `body`
+note[N0202] bill of materials: make body (150.4 g ASA, 140.6 cm³), clamp (1.9 g ASA, 1.8 cm³), cap1 (7.6 g ASA, 7.1 cm³), cap2 (7.6 g ASA, 7.1 cm³), lid (51.2 … [more: --detail N0202]
+note[N0110] gaps between parts: `cell1` to `body` 1.2 mm at the closest, near (-42.4, -32.4, 55.9); `cell1` touches `cap1` over x -44.5..-23.3, y -49.4..-28.2, … [more: --detail N0110]
+note[N0604] print: `body` lies on its +y side (`print: +y`): 98.6 x 166.2 x 51.4 mm, 16167.5 mm² on the bed; needs no support; bridges `tie_h.side(-y)` 5 mm … [more: --detail N0604]
+note[N0604] print: `clamp` lies on its +y side (`print: +y`): 33 x 13 x 5 mm, 358.6 mm² on the bed; needs no support
+note[N0604] print: `cap1` lies on its -z side as modelled: 92 x 46.8 x 5 mm, 2593.7 mm² on the bed; needs no support
+note[N0604] print: `cap2` lies on its -z side as modelled: 92 x 46.8 x 5 mm, 1068.2 mm² on the bed; needs support under 8 faces (1525.4 mm²): … [more: --detail N0604]
+note[N0604] print: `lid` lies on its -y side (`print: -y`): 98.6 x 141.2 x 37.8 mm, 13495.9 mm² on the bed; needs no support; bridges `mark.floor` 1.1 mm, … [more: --detail N0604]
+note[N0602] material: `body` ASA 150.4 g solid, about 132.5 g printed, 51.49 m of filament; `clamp` ASA 1.9 g solid, about 1.7 g printed, 0.67 m of filament; … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `body`, `clamp`, `lid`; plate 2: `cap1`, `cap2`); export writes one 3MF per plate
+note[N0600] structural: `body` case main: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (0, -3.6, … [more: --detail N0600]
+note[N0600] structural: `body` case tug: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (-5.9, -28.2, … [more: --detail N0600]
+note[N0705] simulations: 3 checks simulated after the build (1 pass, 2 fail); each says which tier answered it
+note[N0700] heat: 6 W, in a 25 °C room (no `ambient` line); hottest 70.4 °C in `cell6` at (4.4, -23.5, 86.6) (`cell1` up to 64.2 °C, `cell2` up to 64.3 °C, … [more: --detail N0700]
+note[N0700] heat: note: `xt60` (~3.8 mm), `balance_lead` (~2.6 mm), `body` (~3.3 mm), `clamp` (~2.8 mm), `cap1` (~1.5 mm), `cap2` (~1.5 mm), `lid` (~2.9 mm) … [more: --detail N0700]
+note[N0700] heat: note: `cap1`, `cap2`, `lid` have walls thinner than a 2.29 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+note[N0701] airflow: `body` encloses 275 ml of air with 6 W in it, its air 85.2 °C (60.2 K over the room), 0.1 m³/h through it: one of 2 air spaces joined by … [more: --detail N0701]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material ASA; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 2 supports; the loads add up to 7.845 N toward -z
+    force 7.845 N over body.shelf.top (430.2 mm², 1 face) toward -z on `body`
+    fixed body.key_up on `body` (121.8 mm², 6 faces, facing -z)
+    rests on body.shell_.bottom on `body` (16,166.6 mm², 1 face, facing +y), with the ends of `flange` level with it: they rest there too
+  case tug: 2 loads, 2 supports; the loads add up to 87.845 N toward -z
+    force 7.845 N over body.shelf.top (430.2 mm², 1 face) toward -z on `body`
+    force 80 N over body.xt_blk (1,321.9 mm², 5 faces: `xt_blk.side(3)`, `xt_blk.side(2)`, `xt_blk.side(1)`, `xt_blk.bottom`, `xt_blk.top`) toward -z on `body`
+    fixed body.key_up on `body` (121.8 mm², 6 faces, facing -z)
+    rests on body.shell_.bottom on `body` (16,166.6 mm², 1 face, facing +y), with the ends of `flange` level with it: they rest there too
+
+problems
+error[E0520] lid.soft: a chamfer of 0.8 mm does not fit on the edge between mark.side and plate.top: mark.side is only 0.6 mm wide there
+  --> design.weave:112:3
+   |  soft  = chamfer plate.top.edges 0.8
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `plate.top.edges` takes the edges of what is cut into that face too (8 along `plate`, 4 along `holes`, 52 along `top_v`, 122 along `mark`). For its outline alone: `chamfer edges(plate.top, plate) 0.8`. For all of them: the largest chamfer that fits there is just under 0.6 mm
+   = kernel: chamfer, blend-size (face-too-narrow): mark.side (plane), plate.top (plane), edge 216 (line); size 0.8; width 0.6; largest 0.6
+error[E0671] `room_temp` is not an environment Ploceus knows
+  --> design.weave:120:9
+   |  ambient room_temp
+   |          ^^^^^^^^^
+   = fix: give a temperature (`ambient 40 degC`) or one of: room, sunny_window, outdoor_sun, car, car_dashboard, printer_enclosure, heated_bed, heated_bed_abs, hot_drink, dishwasher, boiling_water, engine_bay
+error[E0670] a heat source gives off more than 0 W
+  --> design.weave:122:6
+   |  heat bms_heat in bms
+   |       ^^^^^^^^
+   = fix: e.g. `heat 2 W in board`
+warning[W0755] clamp: the sharp bottom edges of `clamp` on the bed (`bar.side(+y)`) flare out about 0.2 mm in the first layer (elephant foot), and 2 edges have another part beside them closer than 0.3 mm: `tongue` edge 0.15 mm from `body` at (-6.3, -46.2, 2), `bar` edge 0.2 mm from `body` at (-30.5, -46.2, 3); at the nearest the flare closes the gap, so the fit binds
+  --> design.weave:90:6
+   = fix: chamfer the bottom edges: `foot = chamfer edges(bar.side(+y), [tongue, bar]) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0751] cap2: `cap2` lying on its -z side needs support under 1525.4 mm²: `seats.opening[2]` a flat underside sticking out 3.4 mm over nothing (held at one end only, so it is no bridge), 190.7 mm² at [x -44.7..-23.1, y -27..-5.4, z 127.3]; `seats.opening[3]` a flat underside sticking out 3.4 mm over nothing (held at one end only, so it is no bridge), 190.7 mm² at [x -22.1..-0.5, y -49.6..-28, z 127.3]; `seats.opening[4]` a flat underside sticking out 3.4 mm over nothing (held at one end only, so it is no bridge), 190.7 mm² at [x -22.1..-0.5, y -27..-5.4, z 127.3]; and 5 more
+  --> design.weave:97:8
+   = fix: print it on its +z side, `part cap2 print: +z {` (not tried in time, so build it to check) (0 mm² of support there), or chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0755] cap2: the sharp bottom edge of `cap2` on the bed (`plate.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `cell1` is 0.2 mm beside it at (-41.9, -46, 123.5): the flare closes the gap there, so the fit binds (`plate.bottom` faces -z)
+  --> design.weave:97:8
+   = fix: chamfer the bottom edge: `foot = chamfer edges(plate.bottom, seats) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0600] lid.mark: text "4S2P  14.4 V  20 A" at size 7 has strokes down to 0.74 mm (1.9 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:111:15
+   = fix: make it size: 8 or more (94 mm wide then; `\n` in the words starts a new line), or `bold: true` (thicker strokes)
+   = may only come from `lid.soft` failing: fix that first, then look at this again
+summarised: the full digest is 23222 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 4 warnings; 2 of 11 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0520] lid.soft; fix: `plate.top.edges` takes the edges of what is cut into that face too (8 along `plate`, 4 along `holes`, 52 along `top_v`, 122 along `mark`). For its outline alon…; all of them, with fixes, under `problems` above
+battery_case: wall-hung case for a 4S2P 21700 pack: BMS, XT60 and balance lead at the bottom
+built in 3149 ms, 16 parts, 3 errors, 4 warnings; 2 of 11 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  air_rise(body) <= 15 K  (air_rise is 60.2 K (6 W inside, 0.1 m³/h through it); one of 2 air spaces joined by openings between them, solved together (an air node each); 4.01 W leaves through its walls (0.067 W/K), 1.99 W with the air; opening 241 mm² at (0, -54.4, 133.4) out 0.12 m³/h (0.14 m/s); inner opening 34 mm² at (0, -49.1, 57.9) carries 0.03 m³/h from the `body` space at (0, -27.6, 29.5) to the `body` space at (0, -27.6, 91.6) (0.27 m/s); inner opening 37 mm² at (0, -27.6, 57.9) carries 0.04 m³/h from the `body` space at (0, -27.6, 29.5) to the `body` space at (0, -27.6, 91.6) (0.27 m/s); inner opening 30 mm² at (0, -5.9, 57.9) carries 0.03 m³/h from the `body` space at (0, -27.6, 29.5) to the `body` space at (0, -27.6, 91.6) (0.27 m/s) [tier: airflow network (each space one mixed air node; openings found on a 1.07 mm grid, up to 16 mm across (wider under a fan, and up to 48 mm in a flat wall when a heat source is otherwise in no enclosure); sharp-edged, Cd 0.61; the heat put into the air leaves by the openings and through the walls (films 4 and 8 W/m²K); all of it is taken to go into the inside air, so a heatsink that reaches outside makes the real rise smaller)])  [C0402]
+  FAIL  temperature(cell2) <= 60 degC  (temperature is 64.3 °C at (-25.3, -21.2, 88.9) (mean 62.4 °C) with `heat cell_heat / 8 in cell1`, `heat cell_heat / 8 in cell2`, `heat cell_heat / 8 in cell3`, `heat cell_heat / 8 in cell4`, `heat cell_heat / 8 in cell5`, `heat cell_heat / 8 in cell6`, `heat cell_heat / 8 in cell7`, `heat cell_heat / 8 in cell8`, in a 25 °C room (no `ambient` line) [tier: steady conduction on 38911 cells of 2.29 mm (cached by geometry and heat); still air and radiation take 8.7 W/m²K off its surfaces, 7.5 between walls 11.4 mm apart; 1.9 W pass from part to part by radiation alone (warm air rising from one onto another is not counted); assumes `bms`, `xt60`, `balance_lead` like a circuit board without its copper (0.3 W/m/K): a `material` on it says better (`aluminium`, or one of your own: a board with copper planes has `conductivity: 10 W/m/K` or more), printed parts conduct through 4 walls and 25% infill, parts that touch lie dry on each other (1 cm² of joint: 1 °C per watt; `contact paste between a, b`: 0.4), screws carry no heat across, air inside `body` at 25 °C from the airflow network, air inside `body` at 85.2 °C from the airflow network])  [C0400]
+error[E0520] lid.soft: a chamfer of 0.8 mm does not fit on the edge between mark.side and plate.top: mark.side is only 0.6 mm wide there
+  --> design.weave:112:3
+   |  soft  = chamfer plate.top.edges 0.8
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `plate.top.edges` takes the edges of what is cut into that face too (8 along `plate`, 4 along `holes`, 52 along `top_v`, 122 along `mark`). For its outline alone: `chamfer edges(plate.top, plate) 0.8`. For all of them: the largest chamfer that fits there is just under 0.6 mm
+   = kernel: chamfer, blend-size (face-too-narrow): mark.side (plane), plate.top (plane), edge 216 (line); size 0.8; width 0.6; largest 0.6
+error[E0671] `room_temp` is not an environment Ploceus knows
+  --> design.weave:120:9
+   |  ambient room_temp
+   |          ^^^^^^^^^
+   = fix: give a temperature (`ambient 40 degC`) or one of: room, sunny_window, outdoor_sun, car, car_dashboard, printer_enclosure, heated_bed, heated_bed_abs, hot_drink, dishwasher, boiling_water, engine_bay
+error[E0670] a heat source gives off more than 0 W
+  --> design.weave:122:6
+   |  heat bms_heat in bms
+   |       ^^^^^^^^
+   = fix: e.g. `heat 2 W in board`
+warning[W0755] clamp: the sharp bottom edges of `clamp` on the bed (`bar.side(+y)`) flare out about 0.2 mm in the first layer (elephant foot), and 2 edges have another part beside them closer than 0.3 mm: `tongue` edge 0.15 mm from `body` at (-6.3, -46.2, 2), `bar` edge 0.2 mm from `body` at (-30.5, -46.2, 3); at the nearest the flare closes the gap, so the fit binds
+warning[W0751] cap2: `cap2` lying on its -z side needs support under 1525.4 mm²: `seats.opening[2]` a flat underside sticking out 3.4 mm over nothing (held at one end only, so it is no bridge), 190.7 mm² at [x -44.7..-23.1, y -27..-5.4, z 127.3]; `seats.opening[3]` a flat underside sticking out 3.4 mm over nothing (held at one end only, so it is no bridge), 190.7 mm² at [x -22.1..-0.5, y -49.6..-28, z 127.3]; `seats.opening[4]` a flat underside sticking out 3.4 mm over nothing (held at one end only, so it is no bridge), 190.7 mm² at [x -22.1..-0.5, y -27..-5.4, z 127.3]; and 5 more
+warning[W0755] cap2: the sharp bottom edge of `cap2` on the bed (`plate.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `cell1` is 0.2 mm beside it at (-41.9, -46, 123.5): the flare closes the gap there, so the fit binds (`plate.bottom` faces -z)
+warning[W0600] lid.mark: text "4S2P  14.4 V  20 A" at size 7 has strokes down to 0.74 mm (1.9 mm from its left end): under 0.8 mm will not print cleanly
+wrote scratch/a.png (4 views, drawn on the CPU in 103 ms)
+wrote scratch/b.png (4 views, drawn on the CPU in 69 ms)

@@ -1220,3 +1220,26 @@ Fixed, the wrong answers first:
 Open: a folding or locking sequence as steps checked one after the other (asked for in r15 and r20); a rigid part pushed past a springy one, with the force; the force on a clamp per newton at its
 lever; a rack's teeth by name after `along`; `air_rise` puts all heat inside, also of a heatsink that reaches out (it says so now); strength checks on a variant; the density a bought
 roll or bag is taken at; hinges and their screws in the joined solve.
+
+## Agent round r21 (agent-r21, Opus 5.6 medium, 2026-12-24): 14/14 pass; still air, plywood on edge and folding in steps
+
+14/14 passed and judged good by eye: mean 224 s, median 246 s, $13.20. Failed builds 21 of 83 (25%) and 3 that ran out of time, four of 14 first builds clean.
+
+Fixed, the wrong answers first:
+- **A box with one opening was as cool as the room.** A space with openings but no way through had no air temperature of its own, so its parts were cooled by room air:
+  66 °C for a board that reaches 87. Beside a vented bay, a bay whose openings are all at one height made the flow solve stall or jump: a battery pack went 65, 54, 65 °C
+  as its cells moved apart by 0.2 mm. The walls are part of the network now, and the solve cannot stall. It says "next to no air passes through it" and "taken as shut".
+- **`grain: x` stood plywood on edge.** The word was read as the way through the plies, so a bracket cut from sheet held 0.58 for 2.06. An axis along the sheet is its face grain.
+- **A board held by pilot holes in its underside** could not be solved ("names no faces"): one layer of plate elements has no blind holes. It is solved as a solid then.
+- `print: auto` picked a side with nothing on the bed. Bridges whose ends a bore cuts off were "held at one end only".
+- W0760 for the cone a drill leaves at the bottom of a hole. `made: cut` took a strip drilled down its edge as standing up.
+- `drive_torque` was taken for the whole effort at a hand wheel: it says that nothing rubs, and that a plain screw thread takes 4 to 8 times as much.
+- The steps `one_way` writes for a pawl ended before the last tooth did, and W0570 stayed at 360 degrees. W0570 of such a pair points at those steps.
+- Messages: `torque (t) N*mm` works; `heat 0 W`; `ambient room` with a `param room`; a misspelt face lists the others; W0685 offers a loose nut for a bought part.
+- Language: `check sequence(…)`, joints moved one after the other. Asked for in r15, r20 and r21. W0570 writes the line when what is in the way has a joint of its own.
+- Guides: heat lines outside a loadcase count in all of them; a box with one opening.
+
+Open: strength of a vented enclosure without simplifying it by hand; thin folded sheet (shell elements); strength in a chosen pose; a cut list; a part split in halves; a tapped hole with its
+thread depth; the grip of a set screw; W0640 for a part that only `rests`; "falls over" said of a part screwed into another; a bolt that stands out of a face marked `rests`; `print: if …`;
+end grain pulls a screw out sooner than side grain; on a busy computer a strength solve that runs short of time settles for a coarser mesh and gives another
+figure (the scissor jack's lower arm: 7.4 for 6.16), where it should give none; and the open points of r20 but the first.

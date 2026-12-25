@@ -1,0 +1,127 @@
+design pool_cover_winder "Ratchet end with crank and release lever for a 60 mm pool cover tube"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: ASA, infill: 40, walls: 5 }
+mounted on wall                          // screwed to the outer face of the end stand
+
+// ---- measure these on your own winder ----
+param tube_od   = 60 in 50..80 @user
+param tube_wall = 2 in 1..4 @user        // wall of the aluminium tube
+param stand_t   = 40 in 15..60 @user     // thickness of the end stand along the tube
+param clockwise = 1 in 0..1 @user        // 1: winds up clockwise seen from the crank; 0: the other way
+param pull      = 80 in 20..150 @user    // N, cover at the tube's surface
+param hand      = 100 in 50..200         // N, someone leaning on the crank grip
+// ---- mechanism ----
+param crank_r   = 140 in 100..145
+param wheel_t   = 14 in 10..18
+param plate_t   = 10 in 8..16
+
+let s = 1 - 2 * clockwise                // mirrors the mechanism left/right
+let plug_d = tube_od - 2 * tube_wall - 0.6
+let bolt_y = stand_t + 8                 // cross bolt just behind the stand: also stops the tube sliding out
+let teeth = 16
+let r_tip = 55
+let r_root = 47
+let y_front = -plate_t - 1               // back of wheel and pawl, 1 mm off the plate
+let y_wheel = y_front - wheel_t          // front of wheel and pawl
+let arm_t = 14
+let y_arm = y_wheel - 13                 // back of the crank arm, clear of the pawl bolt's head
+let pvx = 48
+let pvz = 64
+let lever_l = 135
+let lev = 120                            // lever direction, engaged
+let park = 75                            // turned this far, the lever rests on its peg
+let worst = (pull * tube_od / 2 + hand * crank_r) / 51    // N on one tooth
+let nx(x) = s * x
+let screws4 = [for a in [45, 135, 225, 315]: {x: 11.5 * cos(a), y: y_arm - arm_t, z: 11.5 * sin(a)}]
+
+part tube reference material al6063 endless: y {
+  body = tube(od: tube_od, id: tube_od - 2 * tube_wall, h: 150) at {x: 0, y: 2, z: 0} along +y
+  bolt = cut hole(d: 6.5) through at {x: 0, y: bolt_y, z: tube_od / 2} along -z
+}
+part stand reference {
+  body = box(140, stand_t, h: 160) at {x: 0, y: stand_t / 2, z: -160}
+  cradle = cut cylinder(d: tube_od + 1, h: stand_t) at {x: 0, y: 0, z: 0} along +y
+}
+
+part plate material ASA print: +y {
+  body = polygon([nx(-55), -115, r: 10], [nx(55), -115, r: 10], [nx(55), 5, r: 30], [nx(91), 58, r: 12], [nx(91), 88, r: 12], [nx(30), 88, r: 20], [nx(-45), 42, r: 20], [nx(-55), 10, r: 20], h: plate_t) at {x: 0, y: 0, z: 0} along -y
+  thrust = add cylinder(d: plug_d + 16, h: 1) at {x: 0, y: -plate_t, z: 0} along -y
+  shoulder = add cylinder(d: 28, h: 1) at {x: nx(pvx), y: -plate_t, z: pvz} along -y
+  stub = add cylinder(d: 18, h: wheel_t + 0.5) at {x: nx(pvx), y: y_front, z: pvz} along -y
+  peg = add cylinder(d: 12, h: wheel_t - 2) at {x: nx(pvx + 32 * cos(lev - park - 26)), y: -plate_t, z: pvz + 32 * sin(lev - park - 26)} along -y
+  journal = cut cylinder(d: plug_d + 0.8, h: plate_t + 1) at {x: 0, y: 0, z: 0} along -y
+  pivot = cut hole(d: 6.4) through at {x: nx(pvx), y: y_wheel - 0.5, z: pvz} along +y
+  trap = cut hex(M6 nut, h: 8) at {x: nx(pvx), y: 0, z: pvz} along -y
+  screws = cut slot(14, 6.6, h: plate_t) at [for p in [[-40, -76], [40, -76], [-40, -101], [40, -101]]: {x: p[1], y: -plate_t, z: p[2]}] along +y spin 90
+}
+
+part hub material ASA print: -y {
+  wheel = polygon([for i in 0..teeth - 1, j in 1..2: [nx([r_root, r_tip][j] * cos(i * 360 / teeth)), [r_root, r_tip][j] * sin(i * 360 / teeth)]], h: wheel_t) at {x: 0, y: y_front, z: 0} along -y
+  plug = add cylinder(d: plug_d, h: bolt_y + 14 - y_front) at {x: 0, y: y_front, z: 0} along +y
+  lead = chamfer plug.top.edges 1.5
+  hollow = cut cylinder(d: 36, h: bolt_y + 14 - y_front) at {x: 0, y: y_front, z: 0} along +y
+  screws = cut hole(M6 clearance) through at [for p in screws4: {x: p.x, y: y_wheel, z: p.z}] along +y
+  traps = cut hex(M6 nut, h: 5.5) at [for p in screws4: {x: p.x, y: y_front, z: p.z}] along -y
+  cross = cut hole(d: 6.5) through at {x: 0, y: bolt_y, z: plug_d / 2} along -z
+}
+
+part pawl material ASA print: -y {
+  boss = cylinder(d: 34, h: wheel_t) at {x: nx(pvx), y: y_front, z: pvz} along -y
+  arm = add polygon(tip: [nx(0.3), r_root + 0.8], heel: [nx(0.3), 61], [nx(40), 79], [nx(58), 64], [nx(48), 50], [nx(30), 54.5], h: wheel_t) at {x: 0, y: y_front, z: 0} along -y
+  lever = add stroke([nx(pvx), pvz], [nx(pvx + lever_l * cos(lev)), pvz + lever_l * sin(lev)], w: 16, h: wheel_t, round: true) at {x: 0, y: y_front, z: 0} along -y
+  knob = add cylinder(d: 26, h: wheel_t) at {x: nx(pvx + lever_l * cos(lev)), y: y_front, z: pvz + lever_l * sin(lev)} along -y
+  bore = cut hole(d: 18.6) through at {x: nx(pvx), y: y_wheel, z: pvz} along +y
+}
+
+part crank material ASA print: -y {
+  boss = cylinder(d: 50, h: 13 + arm_t) at {x: 0, y: y_wheel, z: 0} along -y
+  arm = add polygon([-18, 0], [18, 0], [15, -crank_r], [-15, -crank_r], h: arm_t) at {x: 0, y: y_arm, z: 0} along -y
+  end = add cylinder(d: 30, h: arm_t) at {x: 0, y: y_arm, z: -crank_r} along -y
+  screws = cut hole(M6 clearance) through at screws4 along +y
+  eye = cut hole(M8 clearance) through at {x: 0, y: y_arm, z: -crank_r} along -y
+}
+
+part grip material ASA print: +y {
+  body = revolve(polygon([0, 0], [14, 0], spline([15.5, 30], [16, 60]), [14, 95], [0, 95])) at {x: 0, y: y_arm - arm_t - 0.5, z: -crank_r} along -y
+  bore = cut hole(d: 8.6) through at {x: 0, y: y_arm - arm_t - 95.5, z: -crank_r} along +y
+  inner = cut cylinder(d: 20, h: 10) at {x: 0, y: y_arm - arm_t - 0.5, z: -crank_r} along -y
+  roof = cut cone(20, 8.6, h: 6) at {x: 0, y: y_arm - arm_t - 10.5, z: -crank_r} along -y    // prints without support
+  outer = cut cylinder(d: 20, h: 12) at {x: 0, y: y_arm - arm_t - 95.5, z: -crank_r} along +y
+}
+
+assembly {
+  hub hinge [0, -s, 0] at {x: 0, z: 0} continuous "wind up"
+  crank with hub
+  tube with hub
+  grip hinge -y at {x: 0, z: -crank_r} continuous on crank "grip turns in the hand"
+  pawl hinge [0, -s, 0] at {x: nx(pvx), z: pvz} follows hub steps [for k in 0..15, j in 1..9: [(k + [0, 0.078, 0.089, 0.311, 0.411, 0.511, 0.622, 0.744, 0.867][j]) * 22.5, [-8.9, -8.9, 0.23, -3.54, -4.88, -5.95, -6.9, -7.75, -8.4][j]]]   // clicks over the teeth (written by one_way); let off = -park, on the peg
+}
+
+hardware M6x45 hex bolt x4 at crank.screws nut: hub.traps "crank to hub"
+hardware M6x25 hex bolt x1 at plate.pivot nut: plate.trap washer: large "pawl pivot, tight on the stub"
+hardware M8x110 hex bolt x1 at crank.eye nut: lock washer: both "grip spindle"
+hardware M8 nut x1 "tight against the front of the arm, inside the grip"
+hardware "6 x 50 screw with washer, to suit the stand" x4
+hardware M6x75 hex bolt x1 at tube.bolt nut: lock "through tube and plug"
+
+variant winds_the_other_way { clockwise: 0 }
+
+check single_solid(plate, hub, pawl, crank, grip)
+check one_way(pawl, hub)
+check fits_bed(plate, hub, pawl, crank, grip, bed: size(220, 220, 250))
+
+fixed plate.screws, hub.cross, pawl.bore, crank.screws
+rests plate.body.bottom
+rests hub.plug.side within y -plate_t..0      // turns in the plate's bore
+loadcase leaning {
+  load (worst) N on pawl.arm.side(tip) toward [s, 0, 0]
+  load (worst) N at {x: nx(0), y: y_front - wheel_t / 2, z: 51} on hub toward [-s, 0, 0]
+  load (worst) N on plate.stub.side toward [s, 0, 0]
+  load (worst) N on plate.journal.side toward [-s, 0, 0]
+  load (hand) N on crank.eye toward +x
+}
+loadcase weight { load 150 N on plate.journal.side toward -z }
+check safety_factor(pawl) >= 2
+check safety_factor(hub) >= 2
+check safety_factor(plate) >= 2
+check safety_factor(crank) >= 2

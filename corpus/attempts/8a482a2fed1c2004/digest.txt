@@ -1,0 +1,49 @@
+zipper_pull: Finger-loop zipper pull for arthritic or gloved hands
+built in 688 ms, 1 part, 1 error, 1 warning; 3 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 pull.hole.bore, W0598 pull.round_out (each with its fix under `problems` at the end)
+
+part pull (PETG): 44.015 x 59 x 9 mm (x -22.008..22.008, y -22..37, z 0..9), 8,792.1 mm³, 36 faces, 2 holes or loops through
+  body       polygon 11 points (7 smooth) h9   +16,455.7 mm³  [x -22.01..22.01, y -22..37, z 0..9]
+  hole       cylinder d30 h9 at …               −6,361.7 mm³  [x -15..15, y -15..15, z 0..9]
+  round_out  fillet 2.5 on outside: 14 edges        −690 mm³
+  pocket     rounded_box 9x9x9 r2 at …            −511.9 mm³  [x -4.5..4.5, y 20..29, z 2.4..9]
+  channel    box x4.8 y20 z2.6 at …                −99.8 mm³  [x -2.4..2.4, y 29..37, z 3.2..5.8]
+
+checks
+  skip  safety_factor(pull) >= 2  (the line `load 100 N pull.hole.bore` of case main could not be read, so nothing is solved without it: see `problems`)  [C0303]
+  pass  single_solid(pull)  [C0101]
+  pass  min_wall(pull) >= 1.6  (min_wall(pull) is 2.4 mm, between `body.bottom` and `pocket.floor` near (4, 27.8, 1.2))  [C0201]
+  pass  cord <= 2.4  (cord is 2)  [C0001]
+note[N0101] hollows open to the top with nothing modelled in them: `pull.pocket` 9 x 9 x 6.6 mm. If one holds something, compare its real size with these, or model it there as a `reference` part so the build checks the fit
+note[N0610] print: `pull` (342.1 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `pull` lies on its -z side as modelled: 44 x 59 x 9 mm, 478 mm² on the bed; needs support under 1 face (342.1 mm²): `round_out.face` overhangs at 71 deg from upright (50 prints), 342.1 mm² at [x -21.4..21.4, y -21.4..36.3, z 0.1..0.9]; bridges `channel.opening` 4.8 mm (within the 15 mm it spans)
+note[N0602] material: `pull` PETG 11.2 g solid, about 11.2 g printed, 3.66 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed pull.pocket.side(+y) on `pull` (20.5 mm², 1 face, facing -y)
+
+problems
+error[E0641] `pull.hole.bore`: `pull.hole` has no face `bore`
+  --> design.weave:21:15
+   |  load 100 N on pull.hole.bore toward -y
+   |                ^^^^^^^^^^^^^^
+   = fix: its faces are: pull.hole.side
+warning[W0598] pull.round_out: `pull` has a sliver after `round_out`: body.side(3) and round_out.face meet almost tangentially or almost line up: the edge between them is only 5.4e-5 mm long (and 56 more like it)
+  --> design.weave:15:3
+   |  round_out = fillet outside 2.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: two faces nearly line up or graze each other there: give them the same value so they meet exactly, or move one 0.05 mm or more so they clearly cross or clearly miss
+end: 1 error, 1 warning; 3 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] pull.hole.bore; fix: its faces are: pull.hole.side; all of them, with fixes, under `problems` above
+zipper_pull: Finger-loop zipper pull for arthritic or gloved hands
+built in 699 ms, 1 part, 1 error, 1 warning; 3 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0641] `pull.hole.bore`: `pull.hole` has no face `bore`
+  --> design.weave:21:15
+   |  load 100 N on pull.hole.bore toward -y
+   |                ^^^^^^^^^^^^^^
+   = fix: its faces are: pull.hole.side
+warning[W0598] pull.round_out: `pull` has a sliver after `round_out`: body.side(3) and round_out.face meet almost tangentially or almost line up: the edge between them is only 5.4e-5 mm long (and 56 more like it)
+wrote a.png (2 views, drawn on the CPU in 97 ms)
+wrote b.png (1 view, drawn on the CPU in 105 ms)

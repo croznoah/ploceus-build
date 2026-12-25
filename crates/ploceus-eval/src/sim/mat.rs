@@ -170,7 +170,7 @@ pub(crate) fn of(pm: &PartModel, pr: &crate::printer::Printer, side: &str, how: 
         (false, grain) => {
             let (way, name, said) = grain_of(pm, grain == Grain::Along);
             let what = if grain == Grain::Along { format!("with its grain along {name}") } else { format!("out of sheet that lies across {name}") };
-            (way, if said { format!("{} {what} (`grain: {name}`)", o.made.word()) } else { format!("{} {what}, by its shape (say `grain: x`, y or z on the part if not)", o.made.word()) })
+            (way, if let Some(said) = said { format!("{} {what} ({said})", o.made.word()) } else { format!("{} {what}, by its shape (say `grain: x`, y or z on the part if not)", o.made.word()) })
         }
     };
     // (A gyroid or lattice core is the part's own inside.)
@@ -182,15 +182,25 @@ pub(crate) fn of(pm: &PartModel, pr: &crate::printer::Printer, side: &str, how: 
 /// Which way a part's grain runs, or its sheet is thin, as the digest calls that, and whether the
 /// design says so: else along the longest of its box, and through the thinnest; or, of a board
 /// drawn at a slant, along its longest straight edge, and through its own thinnest.
-fn grain_of(pm: &PartModel, along: bool) -> (Vec3, String, bool) {
+///
+/// Of sheet, `grain:` is the way through it. One written along the sheet instead (the way the face
+/// plies run, as one says of a board) leaves the sheet the way its shape has it: it is as strong
+/// along those plies as across them.
+fn grain_of(pm: &PartModel, along: bool) -> (Vec3, String, Option<String>) {
     const AXES: [(Vec3, &str); 3] = [(Vec3::X, "x"), (Vec3::Y, "y"), (Vec3::Z, "z")];
     let of = |k: usize| (AXES[k].0, AXES[k].1.to_string());
-    if let Some(g) = pm.grain {
-        let (way, name) = of(match g { 'x' => 0, 'y' => 1, _ => 2 });
-        return (way, name, true);
-    }
-    let Some((b, (lo, hi))) = pm.body.as_ref().and_then(|b| Some((b, b.bounds()?))) else { return (Vec3::Z, "z".into(), false) };
+    let said = pm.grain.map(|g| match g { 'x' => 0, 'y' => 1, _ => 2 });
+    let Some((b, (lo, hi))) = pm.body.as_ref().and_then(|b| Some((b, b.bounds()?))) else {
+        let (way, name) = of(said.unwrap_or(2));
+        return (way, name, None);
+    };
     let d = hi - lo;
+    let flat = said.is_some_and(|g| !along && d[g] > 3.0 * d[0].min(d[1]).min(d[2]));
+    let note = said.map(|g| if flat { format!("`grain: {}` runs along it", AXES[g].1) } else { format!("`grain: {}`", AXES[g].1) });
+    if let Some(g) = said.filter(|_| !flat) {
+        let (way, name) = of(g);
+        return (way, name, note);
+    }
     let mut best = 0;
     for k in 1..3 {
         if if along { d[k] > d[best] + 1e-6 } else { d[k] < d[best] - 1e-6 } {
@@ -219,11 +229,11 @@ fn grain_of(pm: &PartModel, along: bool) -> (Vec3, String, bool) {
     };
     let Some(n) = own else {
         let (way, name) = of(best);
-        return (way, name, false);
+        return (way, name, note);
     };
     let near = (0..3).max_by(|i, j| n[*i].abs().total_cmp(&n[*j].abs())).unwrap_or(2);
     let off = ploceus_geom::math::Math::dacos(n[near].abs().min(1.0)).to_degrees();
-    (n, format!("a line {} degrees off {}", ploceus_lang::units::trim(off.round()), AXES[near].1), false)
+    (n, format!("a line {} degrees off {}", ploceus_lang::units::trim(off.round()), AXES[near].1), note)
 }
 
 /// What a printed part's strength takes it to be inside, for the digest. `None` for a material

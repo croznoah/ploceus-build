@@ -1,0 +1,108 @@
+vent_hood: Fume hood for a soldering station: folded 1 mm steel, riveted, 120 mm fan on the sloped back
+built in 8437 ms, 4 parts, 9 errors, 0 warnings; 3 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0507 shell.riv_back, E0507 shell.riv_slope, E0507 shell.riv_top, E0507 shell.riv_lip, E0507 side1.riv_back, E0507 side1.riv_slope and 3 more (each with its fix under `problems` at the end)
+
+part shell (dx51d, sheet): 300 x 200 x 280 mm (x -150..150, y -100..100, z 0..280), 116,940 mm³, 394 faces, stays on `fan`, `side1`, `side2` as modelled and under the loads of case `main`, 65 holes or loops through
+  riv_back   hole d3.4 (Blind rivet 3.2x6)            FAILED (see problems)
+  riv_slope  hole d3.4 (Blind rivet 3.2x6)            FAILED (see problems)
+  riv_top    hole d3.4 (Blind rivet 3.2x6)            FAILED (see problems)
+  riv_lip    hole d3.4 (Blind rivet 3.2x6)            FAILED (see problems)
+  (4 more features built; --detail shell lists them)
+
+part side1 (dx51d, sheet): 15 x 198 x 279 mm (x -150..-135, y -99..99, z 0..279), 54,984 mm³, 34 faces, 2 holes or loops through
+  riv_back   hole d3.4 (Blind rivet 3.2x6)                     FAILED (see problems)
+  riv_slope  hole d3.4 (Blind rivet 3.2x6)                     FAILED (see problems)
+  riv_top    hole d3.4 (Blind rivet 3.2x6)                     FAILED (see problems)
+  riv_lip    hole d3.4 (Blind rivet 3.2x6)                     FAILED (see problems)
+  (6 more features built; --detail side1 lists them)
+
+part side2 (dx51d, sheet): 15 x 198 x 279 mm (x 135..150, y -99..99, z 0..279), 54,984 mm³, 34 faces, 2 holes or loops through
+  riv_back   hole d3.4 (Blind rivet 3.2x6)                     FAILED (see problems)
+  riv_slope  hole d3.4 (Blind rivet 3.2x6)                     FAILED (see problems)
+  riv_top    hole d3.4 (Blind rivet 3.2x6)                     FAILED (see problems)
+  riv_lip    hole d3.4 (Blind rivet 3.2x6)                     FAILED (see problems)
+  (6 more features built; --detail side2 lists them)
+
+part fan (reference): 120 x 85.216 x 114.808 mm (x -60..60, y 7.96..93.177, z 134.271..249.079), 164,554 mm³, 63 faces, 8 holes or loops through
+  (7 features built; --detail fan lists them)
+
+checks
+  skip  assembly_safety(shell) >= 2  (How the parts round of `shell` could not be worked out: it is too thin or finely curved for its size (about 159,127 small pieces to solve, at most 60,000): ask it of a plain stand-in, a part of its own with the same walls and lengths and without the small rounds, holes and patterns)  [C0439]
+  pass  makeable(shell, side1, side2)  (`shell` can be bent from sheet: 1 mm sheet, 3 bends, 411.7 × 300 mm flat, `side1` can be bent from sheet: 1 mm sheet, 5 bends, 305.3 × 224.3 mm flat, `side2` can be bent from sheet: 1 mm sheet, 5 bends, 305.3 × 224.3 mm flat)  [C0109]
+  pass  width(shell) == w  (width(shell) is 300 mm)  [C0204]
+  pass  depth(shell) == d  (depth(shell) is 200 mm)  [C0205]
+note[N0102] stands on the table (z 0) on: `shell.body` within x -150..150, y 99..100; `shell.cable` within x -22.5..22.5, y 99..100; `side1.body` within x … [more: --detail N0102]
+note[N0201] hardware: 4x M4x35 pan head screw at `shell.fan_holes`: 35 mm long from under the head; bites into nothing in the design, its tip 34 mm out past … [more: --detail N0201]
+note[N0202] bill of materials: make shell (918 g Galvanised steel DX51D, 116.9 cm³), side1 (431.6 g Galvanised steel DX51D, 55 cm³), side2 (431.6 g Galvanised … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `side1`: 30 (20 along x within [x -148..-135, y -99..99, z 0..279]; 10 curved within [x -150..-149, y -97..97, z 2..277])
+note[N0111] sharp outside edges running into the rounds on `side2`: 30 (20 along x within [x 135..148, y -99..99, z 0..279]; 10 curved within [x 149..150, y -97..97, z 2..277])
+note[N0110] gaps between parts: `shell` touches `side1` in 4 places: [x -148.3..-135, y 99, z 3.5..86.2], [x -148.3..-135, y -95.5..-24.1, z 279], [x … [more: --detail N0110]
+note[N0600] structural: `side2` case push: not a clean beam, plate or pressure vessel (it is held by `side2.bench`, round or many-sided faces (holes, pins, a … [more: --detail N0600]
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `assembly_safety(shell) >= 2`; each says which tier answered it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 2 supports; the loads add up to 100 N toward -z
+    force 100 N over shell.body.side(+z) (23,069.3 mm², 1 face) toward -z on `shell`
+    fixed side1.bench on `side1` (28.3 mm², 1 face, facing several ways)
+    fixed side2.bench on `side2` (28.3 mm², 1 face, facing several ways)
+  case push: 1 load, 2 supports; the loads add up to 50 N toward -x
+    force 50 N over side2.body.bottom (42,197.3 mm², 1 face) toward -x on `side2`
+    fixed side1.bench on `side1` (28.3 mm², 1 face, facing several ways)
+    fixed side2.bench on `side2` (28.3 mm², 1 face, facing several ways)
+
+problems
+error[E0507] shell.riv_back: how deep? this cut has no depth
+  --> design.weave:40:3
+   |  riv_back = cut hole(3.2x6 blind rivet) at [for a in [-1, 1], z in [22, back_h - 20]: {x: a*rx, y: yb, z: z}] along -y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: add `depth: <length>` to the shape, or `through`
+error[E0507] shell.riv_slope: how deep? this cut has no depth
+  --> design.weave:41:3
+   |  riv_slope = cut hole(3.2x6 blind rivet) at [for a in [-1, 1], u in [-85, 0, 85]: {x: a*rx, y: sy(u, 0), z: sz(u, 0)}] along [0, -ny, -nz]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: add `depth: <length>` to the shape, or `through`
+   = may only come from `shell.riv_back` failing: fix that first, then look at this again
+error[E0507] shell.riv_top: how deep? this cut has no depth
+  --> design.weave:42:3
+   |  riv_top = cut hole(3.2x6 blind rivet) at [for a in [-1, 1], y in [-d/2 + 20, yc - 18]: {x: a*rx, y: y, z: h}] along -z
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: add `depth: <length>` to the shape, or `through`
+   = may only come from `shell.riv_back` failing: fix that first, then look at this again
+error[E0507] shell.riv_lip: how deep? this cut has no depth
+  --> design.weave:43:3
+   |  riv_lip = cut hole(3.2x6 blind rivet) at [for a in [-1, 1]: {x: a*rx, y: -d/2, z: h - 12}] along +y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: add `depth: <length>` to the shape, or `through`
+   = may only come from `shell.riv_back` failing: fix that first, then look at this again
+error[E0507] side1.riv_back: how deep? this cut has no depth
+  --> design.weave:53:5
+   |  riv_back = cut hole(3.2x6 blind rivet) at [for z in [22, back_h - 20]: {x: s*rx, y: yb, z: z}] along -y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: add `depth: <length>` to the shape, or `through`
+error[E0507] side1.riv_slope: how deep? this cut has no depth
+  --> design.weave:54:5
+   |  riv_slope = cut hole(3.2x6 blind rivet) at [for u in [-85, 0, 85]: {x: s*rx, y: sy(u, 0), z: sz(u, 0)}] along [0, -ny, -nz]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: add `depth: <length>` to the shape, or `through`
+   = may only come from `side1.riv_back` failing: fix that first, then look at this again
+error[E0507] side1.riv_top: how deep? this cut has no depth
+  --> design.weave:55:5
+   |  riv_top = cut hole(3.2x6 blind rivet) at [for y in [-d/2 + 20, yc - 18]: {x: s*rx, y: y, z: h}] along -z
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: add `depth: <length>` to the shape, or `through`
+   = may only come from `side1.riv_back` failing: fix that first, then look at this again
+error[E0507] side1.riv_lip: how deep? this cut has no depth
+  --> design.weave:56:5
+   |  riv_lip = cut hole(3.2x6 blind rivet) at {x: s*rx, y: -d/2, z: h - 12} along +y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: add `depth: <length>` to the shape, or `through`
+   = may only come from `side1.riv_back` failing: fix that first, then look at this again
+error[E0580] `nut:` names the nut traps the screws go into
+  --> design.weave:69:53
+   |  hardware M4x35 pan head screw x4 at shell.fan_holes nut "fan"
+   |                                                      ^^^
+   = fix: e.g. `nut: base.traps`
+summarised: the full digest is 12631 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 9 errors, 0 warnings; 3 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0507] shell.riv_back; fix: add `depth: <length>` to the shape, or `through`; all of them, with fixes, under `problems` above
+not exported: the build has 9 errors, so what failed is missing from the files. Fix it, or add --allow-partial to export what was built

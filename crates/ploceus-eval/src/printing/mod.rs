@@ -241,8 +241,9 @@ pub fn small_foot(a: &Analysis) -> bool {
 /// bed, height, and (a little) bed contact.
 fn score(a: &Analysis, paths: &[(Vec3, String, String)], bed: &[f64; 3]) -> f64 {
     let fits = crate::printer::fits(&a.size, bed);
-    // A part that comes off the bed part way up fails outright: worse than a lot of support.
-    let foot = if small_foot(a) { 1000.0 } else { 0.0 };
+    // A part that comes off the bed part way up fails outright: worse than a lot of support. One
+    // with nothing on the bed at all stands on support alone: only when every side is so.
+    let foot = if a.contact < 1.0 && a.foot < 20.0 { 1e5 } else if small_foot(a) { 1000.0 } else { 0.0 };
     foot + a.support + 300.0 * a.islands as f64 + if paths.is_empty() { 0.0 } else { (200.0 + 0.1 * a.area) * across(paths, &a.side) } + if fits { 0.0 } else { 1e7 } + 0.2 * a.size[2]
         - 0.02 * a.contact.min(2000.0)
 }
@@ -409,7 +410,7 @@ fn at(lo: Vec3, hi: Vec3) -> String {
 fn issue_text(i: &analyse::Issue, s: &Settings) -> String {
     let what = match &i.kind {
         Kind::Overhang { deg } => format!("overhangs at {} deg from upright (50 prints)", trim(*deg)),
-        Kind::Ledge { reach } => format!("a flat underside sticking out {} mm over nothing (held at one end only, so it is no bridge)", trim(*reach)),
+        Kind::Ledge { reach } => format!("a flat underside sticking out {} mm over nothing (held at one end only, or cut through on the way across, so it is no bridge)", trim(*reach)),
         Kind::Bridge { span } => format!("a flat underside bridging {} mm, more than the {} mm the material spans", trim(*span), trim(s.max_bridge)),
         Kind::Island => "starts in mid-air: nothing under it and no wall to grow from".to_string(),
         Kind::Hole { d } => format!("a d{} hole lying level: its top arc sags past {} mm", trim(*d), trim(s.max_hole)),

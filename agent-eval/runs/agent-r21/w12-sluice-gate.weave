@@ -1,0 +1,221 @@
+design sluice "Sluice gate for a 250 x 200 pond channel: plywood gate, M10 rising rod, hand wheel"
+
+// ---- the channel
+param ch_w  = 250 in 180..350 @user      // between the walls
+param ch_h  = 200 in 120..300 @user      // floor to top; the water stands this high on the +y side
+// ---- parts bought by size
+param ply     = 18 in 12..18             // real thickness; the guide slot is guide_w - 2*guide_t
+param guide_w = 25 in 20..30             // aluminium U profile, outside, along the channel
+param guide_d = 25 in 20..30             // its legs
+param guide_t = 3 in 2..4
+param beam_t  = 25 in 20..40             // oak plank
+param pitch   = 1.5                      // M10 coarse
+// ---- fits
+param wall_gap  = 1 in 0..5              // sealant between each guide and the wall
+param edge_gap  = 3.5 in 2..6            // gate edge to guide web (screw heads sit here)
+param freeboard = 25 in 10..60           // gate above the water
+param seal_t    = 8 in 4..12
+// ---- friction, for the wheel effort
+param mu_slide  = 0.6 in 0.2..1.0        // wet plywood on aluminium, pessimistic
+param mu_thread = 0.2 in 0.08..0.3       // M10 steel on steel, little grease
+param mu_collar = 0.3 in 0.1..0.4        // hub on the oak beam
+param stuck     = 300 in 0..600 @user    // extra N to free a swollen or silted gate
+param jam       = 800 in 200..1500       // N on the rod when 50 N is pulled at the rim of a jammed, well greased gate
+
+let slot_w  = guide_w - 2*guide_t
+let post_x  = ch_w/2 - wall_gap          // outside of a guide
+let web_x   = post_x - guide_t
+let lip_x   = post_x - guide_d           // tip of the guide legs: the clear opening
+let gate_hw = web_x - edge_gap
+let gate_z1 = ch_h + freeboard
+let lift    = ch_h                       // travel: seal level with the top of the channel
+let beam_z  = gate_z1 + lift + 45
+let beam_y  = 90
+let hub_z   = beam_z + beam_t
+let hub_h   = 45
+let top_z   = hub_z + hub_h              // top of wheel, flush all over (printed that face down)
+let cap_t   = 8
+let disc_t  = 5
+let journal = 40
+let rim_r   = 75
+let rod_z0  = gate_z1 - 11
+let rod_l   = top_z + cap_t + 22 - rod_z0
+let nut_h   = 30.3
+let bolt_r  = 14.3
+
+// ---- water and wheel effort (N, mm)
+let head    = 9.81e-6                                // MPa per mm of depth
+let water   = 0.5 * head * ch_h * ch_h * 2*gate_hw   // push on the whole gate, sill to surface
+let dead    = 20                                     // N: wet gate, rod, clevis; buoyancy ignored
+let pull    = mu_slide * water + dead
+let r_mean  = 9.026 / 2
+let tan_l   = pitch / (3.14159 * 9.026)
+let mu_v    = mu_thread / cos(30)
+let arm_scr = r_mean * (tan_l + mu_v) / (1 - tan_l * mu_v) + mu_collar * (journal + 60) / 4
+let rim_n   = pull * arm_scr / rim_r                 // hand force at the rim or handle
+let rim_stuck = (pull + stuck) * arm_scr / rim_r
+let turns   = lift / pitch
+
+printer { infill: 40, walls: 4, material: ASA }           // slicer settings the wheel is worked out for
+material wet_ply from plywood { E: 5 GPa, yield: 20 MPa }     // birch ply that has been standing in water
+
+part channel reference fixed {
+  body = box(ch_w + 160, 320, h: ch_h + 60) at {x: 0, y: 0, z: -60}
+  way  = cut box(ch_w, 330, h: ch_h + 10) at {x: 0, y: 0, z: 0}
+  plugs = cut cylinder(d: 8, h: 52) at [for z in [40, ch_h*0.55, ch_h - 20]: {x: ch_w/2, y: 0, z: z}] along +x
+  plugs_l = cut cylinder(d: 8, h: 52) at [for z in [40, ch_h*0.55, ch_h - 20]: {x: -ch_w/2, y: 0, z: z}] along -x
+}
+
+part gate material wet_ply grain: x made: cut {
+  panel = box(2*gate_hw, ply, h: gate_z1 - seal_t) at {x: 0, y: 0, z: seal_t}
+  notch = cut box(26, ply + 2, h: 17) at {x: 0, y: 0, z: gate_z1 - 16}
+  bolts = cut hole(M6 clearance) on panel.side(-y) at {x: -28, z: gate_z1 - 10}, {x: 28, z: gate_z1 - 10} through
+}
+part seal material epdm soft {
+  strip = box(2*gate_hw, ply, h: seal_t) at {x: 0, y: 0, z: 0}
+}
+part clevis material al6063 {                         // offcut of the guide profile, legs down
+  body  = box(80, guide_w, h: guide_d) at {x: 0, y: 0, z: gate_z1 + guide_t - guide_d}
+  slot_ = cut box(82, slot_w, h: guide_d - guide_t) at {x: 0, y: 0, z: gate_z1 + guide_t - guide_d}
+  rod_h = cut hole(d: 10.5) on body.top at {x: 0, y: 0} through
+  bolts = cut hole(M6 clearance) on body.side(-y) at {x: -28, z: gate_z1 - 10}, {x: 28, z: gate_z1 - 10} through
+}
+part rod reference {
+  body = std.threaded_rod("M10", l: rod_l) at {x: 0, y: 0, z: rod_z0}
+}
+part nut_low reference {
+  body = std.hex_nut("M10") at {x: 0, y: 0, z: gate_z1 - 8.4} 
+}
+part nut_high reference {
+  body = std.hex_nut("M10") at {x: 0, y: 0, z: gate_z1 + guide_t}
+}
+part nut_stop reference {
+  body = std.cap_nut("M10") at {x: 0, y: 0, z: rod_z0 + rod_l - 12}
+}
+
+for i, s in [-1, 1] {
+  part guide[i] material al6063 {
+    body  = box(guide_d, guide_w, h: beam_z) at {x: s*(post_x - guide_d/2), y: 0, z: 0}
+    slot_ = cut box(guide_d, slot_w, h: beam_z + 2) at {x: s*(web_x - guide_d/2), y: 0, z: -1}
+    screws = cut hole(d: 5.3, csk: 9.8, depth: 6) at [for z in [40, ch_h*0.55, ch_h - 20]: {x: s*web_x, y: 0, z: z}] along [s, 0, 0]
+    bolts = cut hole(d: 6.6, depth: 6) at {x: s*web_x, y: 0, z: beam_z - 33}, {x: s*web_x, y: 0, z: beam_z - 14} along [s, 0, 0]
+  }
+  part bracket[i] material al6063 {                    // 50 x 30 x 5 angle, 45 long
+    leg   = box(5, 45, h: 50) at {x: s*(post_x + 2.5), y: 0, z: beam_z - 50}
+    foot  = add box(30, 45, h: 5) at {x: s*(post_x + 15), y: 0, z: beam_z - 5}
+    bolts = cut hole(d: 6.6, depth: 6) at {x: s*post_x, y: 0, z: beam_z - 33}, {x: s*post_x, y: 0, z: beam_z - 14} along [s, 0, 0]
+    up    = cut hole(d: 6.6) on foot.top at {x: s*(post_x + 18), y: -13}, {x: s*(post_x + 18), y: 13} through
+  }
+}
+
+part beam material oak grain: x made: cut {
+  plank = box(2*post_x + 72, beam_y, h: beam_t) at {x: 0, y: 0, z: beam_z}
+  bore  = cut hole(d: journal + 1) on plank.top at {x: 0, y: 0} through
+  bolts = cut hole(M6 clearance) on plank.top at [for a in [-1, 1], b in [-1, 1]: {x: a*(post_x + 18), y: b*13}] through
+}
+
+part wheel material ASA print: flipped {
+  hub    = cylinder(d: 60, h: hub_h) at {x: 0, y: 0, z: hub_z}
+  neck   = add cylinder(d: journal, h: beam_t + 0.5) at {x: 0, y: 0, z: beam_z - 0.5}
+  rim    = add tube(od: 2*rim_r + 20, id: 2*rim_r - 20, h: 22) at {x: 0, y: 0, z: top_z - 22}
+  spokes = add box(rim_r - 20, 16, h: 18) at {x: 25 + (rim_r - 20)/2, y: 0, z: top_z - 18}  repeat 4 around z
+  trap   = cut hex(af: 17.3, h: nut_h) at {x: 0, y: 0, z: top_z - nut_h}
+  bore   = cut cylinder(d: 11, h: 120) at {x: 0, y: 0, z: beam_z - 5}
+  bolts  = cut hole(M5 clearance) on hub.top at [for k in 0..2: {x: bolt_r*cos(90 + 120*k), y: bolt_r*sin(90 + 120*k)}] through
+  pin    = cut hole(M6 clearance) on rim.top at {x: rim_r, y: 0} through
+  nut_p  = cut hex(af: 10.3, h: 6.5) at {x: rim_r, y: 0, z: top_z - 22}
+  open_  = cut text("< OPEN", size: 8, depth: 0.8) on rim.top at {x: 0, y: -rim_r}
+  shut_  = cut text("SHUT >", size: 8, depth: 0.8) on rim.top at {x: 0, y: rim_r} spin 180
+  soft_  = fillet edges([rim.outside, rim.bore], rim.bottom) 3.5
+}
+part drive_nut reference { body = std.coupling_nut("M10") at {x: 0, y: 0, z: top_z - nut_h} }
+part cap material al6082 made: cut {                  // over the drive nut: takes the push when closing
+  body  = cylinder(d: 44, h: cap_t) at {x: 0, y: 0, z: top_z}
+  bore  = cut hole(d: 11) on body.top at {x: 0, y: 0} through
+  bolts = cut hole(M5 clearance) on body.top at [for k in 0..2: {x: bolt_r*cos(90 + 120*k), y: bolt_r*sin(90 + 120*k)}] through
+}
+part disc material al6082 made: cut {                 // under the beam: holds the wheel down
+  body  = cylinder(d: 60, h: disc_t) at {x: 0, y: 0, z: beam_z - 0.5 - disc_t}
+  bore  = cut hole(d: 12) on body.top at {x: 0, y: 0} through
+  bolts = cut hole(M5 clearance) on body.top at [for k in 0..2: {x: bolt_r*cos(90 + 120*k), y: bolt_r*sin(90 + 120*k)}] through
+}
+part handle material ASA {
+  body  = revolve(polygon([0, 0], [10, 0], spline([13, 14], [12, 32]), [9, 45], [0, 45])) at {x: rim_r, y: 0, z: top_z + 0.5}
+  bore  = cut hole(d: 6.6) on body.top at {x: rim_r, y: 0} through
+  sink  = cut cylinder(d: 11.5, h: 9) at {x: rim_r, y: 0, z: top_z + 0.5 + 37}
+}
+
+assembly {
+  wheel hinge -z at {x: 0, y: 0, z: hub_z} range [0, 360*turns] "clockwise lifts the gate, 1.5 mm a turn"
+  gate  slide +z follows wheel ratio pitch/360
+  drive_nut with wheel
+  cap with wheel
+  disc with wheel
+  handle with wheel
+  seal with gate
+  clevis with gate
+  rod with gate
+  nut_low with gate
+  nut_high with gate
+  nut_stop with gate
+}
+
+hardware M6x35 hex bolt x2 at clevis.bolts nut: lock "clevis to gate, stainless"
+for i in 1..2 {
+  hardware 5x50 wood screw x3 at guide[i].screws "guide to channel wall, stainless, in 8 mm plugs"
+  hardware M6x16 button head screw x2 at guide[i].bolts nut: lock "guide to angle, head inside the slot"
+}
+hardware M6x40 hex bolt x4 at beam.bolts nut: lock "beam to angles"
+hardware M5x90 socket head screw x3 at cap.bolts nut: lock "cap, wheel and disc in one"
+hardware M6x60 socket head screw x1 at handle.bore nut: wheel.nut_p "handle pin: leave it free to spin"
+
+// ---- strength
+fixed guide[1].screws, guide[2].screws
+fixed clevis.bolts
+fixed bracket[1].bolts, bracket[2].bolts
+fixed beam.bolts
+fixed wheel.neck.side
+fixed cap.bolts
+rests gate.panel.side(-y) within x -gate_hw..-lip_x
+rests gate.panel.side(-y) within x lip_x..gate_hw
+loadcase water {                                       // full head one side, nothing on the other
+  pressure (head * ch_h * 0.88) MPa on gate.panel.side(+y) within z 8..40
+  pressure (head * ch_h * 0.70) MPa on gate.panel.side(+y) within z 40..80
+  pressure (head * ch_h * 0.50) MPa on gate.panel.side(+y) within z 80..120
+  pressure (head * ch_h * 0.30) MPa on gate.panel.side(+y) within z 120..160
+  pressure (head * ch_h * 0.10) MPa on gate.panel.side(+y) within z 160..200
+}
+loadcase jam_up {                                      // wheel forced against a stuck gate
+  load (jam) N on beam.plank.top within x -30..30 toward -z
+  load (jam) N on clevis.body.top within x -9..9 toward +z
+}
+loadcase jam_down {
+  load (jam) N on beam.plank.bottom within x -30..30 toward +z
+  load (jam/2) N on bracket[1].foot.top toward +z
+  load (jam/2) N on bracket[2].foot.top toward +z
+  load (jam) N on cap.body.bottom within x -9..9, y -9..9 toward +z
+}
+loadcase lean {                                        // someone leans on the wheel, 100 N each guide
+  load 100 N on guide[1].body.side(-x) within z beam_z-50..beam_z toward -y
+  load 100 N on guide[2].body.side(+x) within z beam_z-50..beam_z toward -y
+  load 100 N on wheel.hub.top within x 66..85, y -10..10 toward -z
+}
+
+check deflection(gate, case: water) <= 1 mm
+check safety_factor(gate, case: water) >= 4
+check safety_factor(clevis) >= 2
+check safety_factor(beam) >= 3
+check deflection(beam) <= 1 mm
+check safety_factor(bracket[1]) >= 2
+check safety_factor(guide[1]) >= 2
+check safety_factor(wheel) >= 2
+check safety_factor(cap, fine: true) >= 2
+check rim_n * rim_r <= 1000                             // N mm on the wheel, clean gate
+check rim_n <= 20                                      // N at the handle, clean gate, full head
+check rim_stuck <= 60                                  // N at the handle, gate stuck by `stuck`
+accept W0752 wheel.trap "short support in the nut pocket, open on the bed side so it pulls out; the nut needs a flat seat"
+check single_solid(wheel, gate, beam, clevis)
+check bottom(seal, pose: "wheel=max") >= ch_h
+check gap(clevis, disc, pose: "wheel=max") >= 10
+check min_wall(wheel, handle) >= 1.6
+check fits_bed(wheel, bed: size(220, 220, 250))

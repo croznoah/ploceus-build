@@ -418,7 +418,15 @@ fn follows(rest: &[Touch], by: f64, sign: f64, teeth: usize, lead: &Joint, c: Ve
     keep.pop();
     let two = |x: f64| trim((x * 1000.0).round() / 1000.0);
     let one = |x: f64| trim((x * 100.0).round() / 100.0);
-    let (at, lift): (Vec<String>, Vec<String>) = keep.iter().map(|&i| (two(pts[i].0), one(sign * pts[i].1))).unzip();
+    let mut points: Vec<(f64, f64)> = keep.iter().map(|&i| pts[i]).collect();
+    // (After the last pair of the last tooth it stays as it is: up over the next one by then.)
+    if let (Some(&first), Some(&last)) = (points.first(), points.last())
+        && first.1 > last.1
+        && last.0 < 0.98
+    {
+        points.push((0.99, first.1));
+    }
+    let (at, lift): (Vec<String>, Vec<String>) = points.iter().map(|p| (two(p.0), one(sign * p.1))).unzip();
     let pitch = trim((360_000.0 / teeth as f64).round() / 1000.0);
     let pitch = if (360.0 / teeth as f64 * 1000.0).fract().abs() < 1e-9 { pitch } else { format!("360 / {teeth}") };
     format!("follows {} steps [for k in 0..{}, j in 1..{}: [(k + [{}][j]) * {pitch}, [{}][j]]]`", lead.part, teeth - 1, at.len(), at.join(", "), lift.join(", ")).trim_end_matches('`').to_string()

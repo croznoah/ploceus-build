@@ -1,0 +1,195 @@
+design folding_bench "Wall-mounted folding workbench, 18 mm plywood, 1200 x 500 worktop at 900 mm, two swing-in triangle brackets"
+mounted on wall
+
+// Wall is the plane y = 0, the room is toward -y, the floor is z = 0.
+param bench_w  = 1200 in 1000..1400 @user  // worktop width; under 1000 the folded brackets would meet in the middle
+param bench_d  = 500 in 480..560 @user     // worktop depth, wall to front edge
+param bench_h  = 900 in 700..1100 @user    // floor to worktop surface
+param capacity = 50 kg @user
+param t        = 18 in 17..19              // real plywood thickness: measure yours
+param rail_w   = 70 in 50..90              // front rail under the top
+param groove   = 5 in 3..6                 // how deep the rail drops over each bracket
+param brk_h    = 485 in 480..500           // bracket height: its lower bolts stay below the folded rail
+param brk_in   = 30 in 25..80              // bracket's outer face in from the bench end
+param lip_h    = 40 in 20..42 @user        // back lip, above the worktop
+param limb     = 60 in 45..80              // width of the bracket's three limbs
+
+// bracket hinges: 80x80 butt hinge, 2.5 mm leaf, 8 mm pin, M6 holes 50 x 50 apart
+let bl = 80
+let bt = 2.5
+let bkn = 13
+let be = bkn/2
+let bs = 25
+// top hinges: 50x50 butt hinge, 2 mm leaf, 6 mm pin, M5 holes 30 x 30 apart
+let hl = 50
+let leaf_t = 2
+let kn = 10                                // knuckle diameter
+let e  = kn/2                              // wood face to pin axis
+let hs = 15                                // screw to pin axis, and half the spacing along it
+
+let zu     = bench_h - t                   // underside of the top
+let fold_y = -(2*t + bkn)                  // room side of a folded bracket
+let ax_y   = fold_y - t - 4 + e            // top hinge axis: the hanging rail clears the folded brackets by 4 mm
+let ax_z   = zu - e
+let brk_z  = zu - t + groove               // top edge of the brackets
+let brk_b  = brk_z - brk_h
+let xin    = bench_w/2 - brk_in - t        // bracket's inner face
+let hx     = xin - be                      // bracket hinge axis
+let hy     = -(t + be)
+let brk_y0 = -(t + 1.5)
+let brk_y1 = -(bench_d - 45)               // bracket tip
+let rail_y = -(bench_d - 30 - rail_w/2)
+let pad_y  = ax_y - 45
+let panel_h = brk_h + 25
+let hz  = [brk_z - 46, brk_b + 46]         // bracket hinge heights
+let thx = [-bench_w/2 + 100, -140, 140, bench_w/2 - 100]
+let flap_back = ax_y - 1.5
+let stud = 400                             // wall screw columns
+
+// bracket outline, [y, z] on the wall-square plane
+let toe_y = brk_y0 - limb - 10
+let toe_z = brk_z - 50
+let sl  = (toe_z - brk_b) / (toe_y - brk_y1)         // slope of the diagonal
+let off = limb * sqrt(1 + sl*sl)
+let wy  = brk_y0 - limb - 5
+let wz  = brk_z - limb
+let w_low = brk_b + off + (toe_y - wy) * sl
+let w_tip = toe_y - (wz - brk_b - off) / sl
+
+part panel material plywood made: machined {
+  board = box(x: bench_w, y: t, z: panel_h) at {x: 0, y: -t/2, z: zu - panel_h}
+  wall_holes = cut hole(d: 6.5, csk: 13) on board.side(-y) at [for x in [-stud, 0, stud], z in [zu - 115, brk_b + 116]: {x: x, z: z}] through
+  bolts = cut hole(d: 6.5) on board.side(-y) at [for s in [-1, 1], z in hz, k in [-bs, bs]: {x: s*(hx - bs), z: z + k}] through
+  nut_room = cut cylinder(d: 20, h: 9) on board.side(+y) at [for s in [-1, 1], z in hz, k in [-bs, bs]: {x: s*(hx - bs), z: z + k}]
+  strip_p = cut hole(d: 3.5, depth: 35) on board.top at [for i in 0..7: {x: (i - 3.5) * (bench_w - 80)/7, y: -t/2}]
+}
+
+part strip material plywood made: cut {
+  board = box(x: bench_w, y: -ax_y - 1.5, z: t) at {x: 0, y: (ax_y + 1.5)/2, z: zu}
+  holes = cut hole(d: 5.5) on board.top at [for i in 0..7: {x: (i - 3.5) * (bench_w - 80)/7, y: -t/2}] through
+  pilots = cut hole(d: 3, depth: 12) on board.bottom at [for x in thx, k in [-hs, hs]: {x: x + k, y: ax_y + hs}]
+}
+
+// stands on the fixed strip against the wall; its screws go down through the strip into the panel
+part lip material plywood made: machined grain: y {   // a 40 mm wide strip of the 18 mm sheet, drilled down its edge
+  board = box(x: bench_w, y: t, z: lip_h) at {x: 0, y: -t/2, z: bench_h}
+  holes = cut hole(d: 5.5, csk: 10) on board.top at [for i in 0..7: {x: (i - 3.5) * (bench_w - 80)/7, y: -t/2}] through
+}
+
+part flap material plywood made: cut {
+  board = box(x: bench_w, y: bench_d + flap_back, z: t) at {x: 0, y: (flap_back - bench_d)/2, z: zu}
+  pilots = cut hole(d: 3, depth: 12) on board.bottom at [for x in thx, k in [-hs, hs]: {x: x + k, y: ax_y - hs}]
+  rail_p = cut hole(d: 2.5, depth: 12) on board.bottom at [for i in 0..5: {x: (i - 2.5) * (bench_w - 200)/5, y: rail_y}]
+}
+
+part rail material plywood made: machined {
+  board = box(x: bench_w - 20, y: rail_w, z: t) at {x: 0, y: rail_y, z: zu - t}
+  slots = cut box(x: t + 1.5, y: rail_w + 2, z: groove) at {x: xin + t/2, y: rail_y, z: zu - t}, {x: -xin - t/2, y: rail_y, z: zu - t}
+  holes = cut hole(d: 4.5, csk: 9) on board.bottom at [for i in 0..5: {x: (i - 2.5) * (bench_w - 200)/5, y: rail_y}] through
+}
+
+for i, s in [-1, 1] {
+  part bracket[i] material plywood made: cut {
+    plate = polygon([brk_y0, brk_z], [brk_y0, brk_b], [toe_y, brk_b, r: 15], [brk_y1, toe_z, r: 15], [brk_y1, brk_z, r: 4], h: t) at {x: s*xin + (if s > 0 then 0 else -t), y: 0, z: 0} along +x
+    window = cut polygon([wy, wz, r: 15], [wy, w_low, r: 15], [w_tip, wz, r: 15], h: t + 2) at {x: s*xin + (if s > 0 then -1 else -t - 1), y: 0, z: 0} along +x
+    bolts = cut hole(d: 6.5) on (if s > 0 then plate.bottom else plate.top) at [for z in hz, k in [-bs, bs]: {y: hy - bs, z: z + k}] through
+  }
+  // bought 80x80 butt hinges, drawn opened to 90 degrees
+  part wall_leaf[i] reference material s235 {
+    leaf = box(x: bl/2, y: bt, z: bl) at [for z in hz: {x: s*(hx - bl/4), y: -t - bt/2, z: z - bl/2}]
+    room = cut cylinder(d: bkn + 1, h: bl/3) at [for z in hz, k in [-bl/2, bl/6]: {x: s*hx, y: hy, z: z + k}]
+    knuckle = add cylinder(d: bkn, h: bl/3 - 0.4) at [for z in hz: {x: s*hx, y: hy, z: z - bl/6 + 0.2}]
+    holes = cut hole(d: 6.2, csk: 10.8) on leaf.side(-y) at [for z in hz, k in [-bs, bs]: {x: s*(hx - bs), z: z + k}] through
+  }
+  part arm_leaf[i] reference material s235 {
+    leaf = box(x: bt, y: bl/2, z: bl) at [for z in hz: {x: s*(xin - bt/2), y: hy - bl/4, z: z - bl/2}]
+    room = cut cylinder(d: bkn + 1, h: bl/3) at [for z in hz: {x: s*hx, y: hy, z: z - bl/6}]
+    knuckle = add cylinder(d: bkn, h: bl/3) at [for z in hz, k in [-bl/2, bl/6]: {x: s*hx, y: hy, z: z + k}]
+    holes = cut hole(d: 6.2, csk: 10.8) on leaf.side(if s > 0 then -x else +x) at [for z in hz, k in [-bs, bs]: {y: hy - bs, z: z + k}] through
+  }
+}
+
+// rear pads under the top: they carry it on the brackets close to the wall, so its hinges only hold it back
+for i, s in [-1, 1] {
+  part pad[i] material plywood made: machined {
+    block = box(x: bench_w/2 - 3 - xin, y: 60, z: t) at {x: s*(bench_w/2 - 3 + xin)/2, y: pad_y, z: zu - t}
+    step  = cut box(x: t + 1, y: 62, z: groove) at {x: s*(xin + (t + 1)/2), y: pad_y, z: zu - t}
+    holes = cut hole(d: 4.5, csk: 9) on block.bottom at [for k in [-18, 18]: {x: s*(xin + t + 6.5), y: pad_y + k}] through
+  }
+}
+
+part top_leaf_a reference material s235 {
+  leaf = box(x: hl, y: hl/2, z: leaf_t) at [for x in thx: {x: x, y: ax_y + hl/4, z: zu - leaf_t}]
+  room = cut cylinder(d: kn + 1, h: hl/3) at [for x in thx, k in [-hl/2, hl/6]: {x: x + k, y: ax_y, z: ax_z}] along +x
+  knuckle = add cylinder(d: kn, h: hl/3 - 0.4) at [for x in thx: {x: x - hl/6 + 0.2, y: ax_y, z: ax_z}] along +x
+  holes = cut hole(d: 5.2, csk: 9) on leaf.bottom at [for x in thx, k in [-hs, hs]: {x: x + k, y: ax_y + hs}] through
+}
+part top_leaf_b reference material s235 {
+  leaf = box(x: hl, y: hl/2, z: leaf_t) at [for x in thx: {x: x, y: ax_y - hl/4, z: zu - leaf_t}]
+  room = cut cylinder(d: kn + 1, h: hl/3) at [for x in thx: {x: x - hl/6, y: ax_y, z: ax_z}] along +x
+  knuckle = add cylinder(d: kn, h: hl/3) at [for x in thx, k in [-hl/2, hl/6]: {x: x + k, y: ax_y, z: ax_z}] along +x
+  holes = cut hole(d: 5.2, csk: 9) on leaf.bottom at [for x in thx, k in [-hs, hs]: {x: x + k, y: ax_y - hs}] through
+}
+
+assembly {
+  flap hinge +x at {x: 0, y: ax_y, z: ax_z} range [-2, 90] "lift a little to free the brackets, then fold down"
+  rail with flap
+  pad1 with flap
+  pad2 with flap
+  top_leaf_b with flap
+  for i, s in [-1, 1] {
+    bracket[i] hinge (if s > 0 then -z else +z) at {x: s*hx, y: hy, z: 0} range [0, 90] "swing in against the wall panel"
+    arm_leaf[i] with bracket[i]
+  }
+}
+
+hardware 6x80 wood screw x6 at panel.wall_holes "panel to studs (or wall plugs)"
+hardware 5x100 wood screw x8 at lip.holes "lip and strip to panel edge, with glue"
+hardware 4x30 wood screw x6 at rail.holes "rail to top, with glue"
+hardware 4.5x16 wood screw x8 at top_leaf_a.holes "top hinges to strip"
+hardware 4.5x16 wood screw x8 at top_leaf_b.holes "top hinges to top"
+for i in 1..2 {
+  hardware 4x30 wood screw x2 at pad[i].holes "rear pad to top, with glue"
+  hardware M6x20 countersunk x4 at wall_leaf[i].holes nut: thin washer: nut "bracket hinges to panel, nut sunk in the back"
+  hardware M6x30 countersunk x4 at arm_leaf[i].holes nut: lock washer: nut "bracket hinges to bracket"
+}
+
+// Strength. The rail sits on the bracket tips; the top's back edge hangs on its hinges.
+let F     = capacity * 9.81 m/s2
+let arm_r = (bench_d + ax_y) / (-rail_y + ax_y)      // load on the front edge: lever onto the brackets
+fixed flap.board.bottom within y ax_y-hl/2..flap_back
+rests flap.board.bottom within x -xin-t..-xin, y rail_y-rail_w/2..rail_y+rail_w/2
+rests flap.board.bottom within x xin..xin+t, y rail_y-rail_w/2..rail_y+rail_w/2
+fixed bracket1.bolts
+fixed bracket2.bolts
+loadcase spread { load capacity on flap.board.top }
+loadcase front  { load capacity on flap.board.top within x -100..100, y -bench_d..-bench_d+100 }
+// all of the load at one front corner: one bracket takes everything
+loadcase corner { load (F * arm_r) on bracket1.plate.side(5) within y brk_y1..rail_y+rail_w/2 toward -z
+                  load (F * arm_r) on bracket2.plate.side(5) within y brk_y1..rail_y+rail_w/2 toward -z }
+check safety_factor(flap) >= 3
+check deflection(flap, case: front) <= 3 mm
+check safety_factor(bracket1) >= 3
+check safety_factor(bracket2) >= 3
+check deflection(bracket1) <= 1 mm
+// upper bracket hinge under the corner load: its leaf bends between the pin and the bolts
+let pull   = capacity * 9.81 m/s2 * arm_r * (-brk_y1 + hy) / (brk_h - 92)
+check pull * bs / (bl * bt * bt / 6) <= 235 N   // MPa, S235 leaf
+check single_solid(panel, strip, flap, rail, pad1, pad2, bracket1, bracket2)
+check top(flap) == bench_h
+check top(lip) - top(flap) >= 20
+check seated(lip, strip)
+check single_solid(lip)
+check gap(bracket1, bracket2, pose: "bracket1=90,bracket2=90") >= 10
+check gap(bracket1, bracket2, pose: "bracket1=80,bracket2=80") >= 10
+check gap(bracket1, bracket2, pose: "bracket1=60,bracket2=60") >= 10
+check gap(flap, bracket2, pose: "flap=90,bracket1=90,bracket2=90") >= 3
+check gap(rail, bracket2, pose: "flap=90,bracket1=90,bracket2=90") >= 3
+check gap(rail, bracket2, pose: "flap=-2,bracket2=30") >= 1
+check gap(pad2, bracket2, pose: "flap=90,bracket1=90,bracket2=90") >= 1
+check gap(rail, bracket1, pose: "flap=-2,bracket1=4") >= 1
+check gap(pad1, bracket1, pose: "flap=-2,bracket1=4") >= 0.5
+check gap(flap, strip, pose: "flap=-2") >= 1
+check gap(panel, rail, pose: "flap=90,bracket1=90,bracket2=90") >= 3
+accept W0570 flap "folding order: bracket1 and bracket2 swing in before the top comes down; posed gaps are checked above"
+accept W0570 bracket1 "the rail locks over the bracket; the top is lifted 2 degrees to free it, checked above"

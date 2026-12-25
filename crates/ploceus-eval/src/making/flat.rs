@@ -219,11 +219,19 @@ fn small(s: &Shape, t: f64, hole: f64, web: f64, r: &mut Report) {
     }
 }
 
+/// Whether face `f` of a board is a drill's work: a board is sawn and its holes drilled, narrow
+/// ones, blind ones, countersunk ones and those in its edge, and no sheet has to be cut that fine.
+fn drilled(s: &Shape, m: &Material, f: FaceId) -> bool {
+    let tag = &s.b.faces[f.ix()].tag;
+    m.class == crate::material::Class::Wood
+        && (matches!(tag.role.as_str(), "bore" | "countersink" | "counterbore" | "seat" | "tip") || tag.role == "floor" && s.b.faces.iter().any(|g| *g.tag.feature == *tag.feature && g.tag.role == "bore"))
+}
+
 /// Which way flat stock lies, how thick it is, and how much of its skin is slanted to that: every
 /// face of it looks along one way, or stands along it.
-pub(super) fn lies(s: &Shape) -> Option<(Vec3, f64, f64)> {
+pub(super) fn lies(s: &Shape, m: &Material) -> Option<(Vec3, f64, f64)> {
     let total: f64 = s.spots.iter().map(|x| x.area).sum();
-    let off = |a: Vec3| -> f64 { s.spots.iter().filter(|x| { let c = x.n.dot(a).abs(); c > 0.02 && c < 0.999 }).map(|x| x.area).sum() };
+    let off = |a: Vec3| -> f64 { s.spots.iter().filter(|x| { let c = x.n.dot(a).abs(); c > 0.02 && c < 0.999 && !drilled(s, m, x.face) }).map(|x| x.area).sum() };
     let thick = |a: Vec3| { let z: Vec<f64> = s.spots.iter().map(|x| x.p.dot(a)).collect(); z.iter().copied().fold(f64::NEG_INFINITY, f64::max) - z.iter().copied().fold(f64::INFINITY, f64::min) };
     let ways: Vec<Vec3> = s.directions().into_iter().step_by(2).collect();
     let Some((a, slant)) = ways.iter().map(|a| (*a, off(*a))).min_by(|a, b| (a.1 > 0.02 * total).cmp(&(b.1 > 0.02 * total)).then(thick(a.0).total_cmp(&thick(b.0)))) else { return None };
@@ -231,14 +239,8 @@ pub(super) fn lies(s: &Shape) -> Option<(Vec3, f64, f64)> {
 }
 
 pub fn cut(s: &Shape, m: &Material, r: &mut Report) {
-    let Some((a, t, slant)) = lies(s) else { return };
-    // A board is sawn and its holes drilled: narrow ones, blind ones, countersunk ones and those
-    // in its edge are the drill's work, and no sheet has to be cut that fine.
+    let Some((a, t, slant)) = lies(s, m) else { return };
     let wood = m.class == crate::material::Class::Wood;
-    let drilled = |f: FaceId| {
-        let tag = &s.b.faces[f.ix()].tag;
-        wood && (matches!(tag.role.as_str(), "bore" | "countersink" | "counterbore" | "seat" | "tip") || tag.role == "floor" && s.b.faces.iter().any(|g| *g.tag.feature == *tag.feature && g.tag.role == "bore"))
-    };
     let total: f64 = s.spots.iter().map(|x| x.area).sum();
     r.takes = format!("{} mm sheet", mm(t));
     let (lo, hi) = s.spots.iter().map(|x| x.p.dot(a)).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), z| (l.min(z), h.max(z)));
@@ -252,7 +254,7 @@ pub fn cut(s: &Shape, m: &Material, r: &mut Report) {
             c > 0.02 && c < 0.999 || c >= 0.999 && z > lo + 0.02 * t && z < hi - 0.02 * t
         })
         .collect();
-    let (bored, step): (Vec<&super::shape::Spot>, Vec<&super::shape::Spot>) = slanted.iter().copied().partition(|x| drilled(x.face));
+    let (bored, step): (Vec<&super::shape::Spot>, Vec<&super::shape::Spot>) = slanted.iter().copied().partition(|x| drilled(s, m, x.face));
     let area: f64 = step.iter().map(|x| x.area).sum();
     if slant > 0.3 * total || area > 0.3 * total {
         let at = step.first().map(|x| x.p).unwrap_or_default();

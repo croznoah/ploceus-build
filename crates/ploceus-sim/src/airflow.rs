@@ -66,6 +66,8 @@ pub struct Branch {
 pub struct Network {
     pub nodes: Vec<Node>,
     pub branches: Vec<Branch>,
+    /// Inside nodes that lose heat through their walls to the (first) room, W/K.
+    pub walls: Vec<(usize, f64)>,
 }
 
 impl Network {
@@ -295,6 +297,7 @@ pub fn solve(net: &Network) -> Result<AirflowResult, AirflowError> {
     };
     let nu = unknown.iter().flatten().count();
     let room_t = match net.nodes[rooms[0]].kind { NodeKind::Room { temp_c, .. } => temp_c, _ => 20.0 };
+    let leak: Vec<f64> = (0..n).map(|i| net.walls.iter().filter(|w| w.0 == i).map(|w| w.1).sum()).collect();
     // Heated spaces start a little warm, so a chimney has a draught to start from.
     let mut temp: Vec<f64> = net.nodes.iter().map(|nd| match nd.kind { NodeKind::Room { temp_c, .. } => temp_c, NodeKind::Inside { heat_w } => room_t + if heat_w > 0.0 { 5.0 } else { 0.0 } }).collect();
     let mut stagnant: Option<usize> = None;
@@ -319,7 +322,7 @@ pub fn solve(net: &Network) -> Result<AirflowResult, AirflowError> {
         // law as steep as √Δp at zero flow, where round-off in the pressures alone leaves a
         // residual flow of ~1e-12; once the pressures stop moving that is converged.
         let mut last_step = f64::INFINITY;
-        for _it in 0..100 {
+        for it in 0..200 {
             iterations += 1;
             let mut res = vec![0.0; nu];
             let mut jac = vec![0.0; nu * nu];
@@ -358,10 +361,17 @@ pub fn solve(net: &Network) -> Result<AirflowResult, AirflowError> {
                 }
             }
             let Some(dx) = gauss_solve(&mut jac, &mut res.iter().map(|r| -r).collect::<Vec<_>>(), nu) else { break };
-            // Damped step: halve until the residual falls.
+            // Damped step: halve until the residual falls. Where that has not got there (openings
+            // next to no flow, whose laws are as steep as a root at zero, hold it up), halve
+            // between a step too short and one too long instead: more air comes in at every
+            // node the lower its pressure, so along `dx` the inflow times `dx` falls through
+            // zero once, and the pressures it does so at always lie nearer the answer.
             let mut step = 1.0;
             let base: Vec<f64> = p.clone();
-            for _ in 0..30 {
+            let sure = it >= 60;
+            let start: f64 = res.iter().zip(&dx).map(|(r, d)| r * d).sum();
+            let (mut short, mut long) = (0.0, f64::INFINITY);
+            for _ in 0..if sure { 60 } else { 30 } {
                 for i in 0..n {
                     if let Some(u) = unknown[i] {
                         p[i] = base[i] + step * dx[u];
@@ -377,6 +387,15 @@ pub fn solve(net: &Network) -> Result<AirflowResult, AirflowError> {
                     if let Some(j) = unknown[b.to] {
                         r2[j] += r_up * qb;
                     }
+                }
+                if sure {
+                    let now: f64 = r2.iter().zip(&dx).map(|(r, d)| r * d).sum();
+                    if now.abs() <= 0.1 * start.abs() {
+                        break;
+                    }
+                    if now * start > 0.0 { short = step } else { long = step }
+                    step = if long.is_finite() { 0.5 * (short + long) } else { 2.0 * step };
+                    continue;
                 }
                 if r2.iter().map(|r| r.abs()).fold(0.0, f64::max) < norm || step < 1e-6 {
                     break;
@@ -397,22 +416,27 @@ pub fn solve(net: &Network) -> Result<AirflowResult, AirflowError> {
                 let NodeKind::Inside { heat_w } = net.nodes[i].kind else { continue };
                 let (mut mc, mut mct, mut net_in) = (0.0, 0.0, 0.0);
                 for (bi, b) in net.branches.iter().enumerate() {
-                    let m = air_density(new_t[if q[bi] >= 0.0 { b.from } else { b.to }]) * q[bi];
+                    let from = if q[bi] >= 0.0 { b.from } else { b.to };
+                    let m = air_density(new_t[from]) * q[bi];
                     let src = if b.to == i && m > 0.0 { Some(b.from) } else if b.from == i && m < 0.0 { Some(b.to) } else { None };
                     if let Some(s) = src {
                         mc += m.abs() * CP_AIR;
                         mct += m.abs() * CP_AIR * new_t[s];
                     }
+                    // (By the densities the flows were found with: they balance at those.)
                     if b.to == i {
-                        net_in += m * CP_AIR;
+                        net_in += rho[from] * q[bi] * CP_AIR;
                     } else if b.from == i {
-                        net_in -= m * CP_AIR;
+                        net_in -= rho[from] * q[bi] * CP_AIR;
                     }
                 }
                 // Air that comes in and does not leave is the solver's leftover, not a draught
                 // (one opening alone: whatever "flows" in it is the residual): no flow through.
                 let t = if mc > m_floor && mc > 10.0 * net_in.abs() {
-                    (mct + heat_w) / mc
+                    (mct + heat_w + leak[i] * room_t) / (mc + leak[i])
+                } else if leak[i] > 0.0 {
+                    // Still air: its heat has the walls to go by.
+                    room_t + heat_w / leak[i]
                 } else if heat_w > 0.0 {
                     // No air through it yet: it keeps warming (which may start a draught).
                     stagnant = Some(i);

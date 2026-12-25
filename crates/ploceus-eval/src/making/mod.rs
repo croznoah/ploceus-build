@@ -125,7 +125,7 @@ fn look(pm: &PartModel, b: &ploceus_kernel::Body, o: &Of) -> Seen {
     let taps: Vec<(Vec3, Vec3, String)> = pm.threads.iter().filter(|t| t.internal).map(|t| (t.origin, t.dir, format!("tap `{}` {}", t.feature, t.size))).collect();
     let flat = match o.made {
         Made::Sheet => Some(pattern::bent(&s, o.row, &taps)),
-        Made::Cut => flat::lies(&s).map(|(a, t, _)| pattern::cut(&s, a, t, &taps)),
+        Made::Cut => flat::lies(&s, o.row).map(|(a, t, _)| pattern::cut(&s, a, t, &taps)),
         _ => None,
     };
     if let Some(Ok(f)) = &flat {

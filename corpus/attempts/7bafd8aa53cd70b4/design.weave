@@ -1,0 +1,139 @@
+design battery_case "wall-hung case for a 4S2P 21700 pack: BMS, XT60 and balance lead at the bottom"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: ASA, infill: 25, walls: 4 }
+
+param cell_heat = 6 W in 0..20          // all eight cells together @user
+param bms_heat  = 0 W in 0..5           // the BMS's own loss, on top @user
+param room_temp = 25 degC in 0..45      // @user
+param wall   = 2.8 in 2.4..4
+param back   = 3.6 in 3..5              // against the wall; also the hanging flange
+param lid_t  = 3 in 2.4..4
+param pitch  = 22.6 in 22.2..24         // cell to cell: about 1.3 mm of air between them
+param cell_d = 21.25 in 21..21.7        // measure yours with its wrap @user
+param cell_l = 70.8 in 70..71.5         // @user
+param bms_w  = 60
+param bms_h  = 45
+param bms_t  = 12
+param xt_w   = 15.5 in 15..16.5         // XT60 body: measure yours @user
+param xt_d   = 8.1 in 7.8..8.5          // @user
+param xt_out = 8.5 in 7..10             // how far the XT60 stands out, for its mate to go on
+
+let cap_w = 4*pitch + 1.6               // the holders that space the cells
+let cap_d = 2*pitch + 1.6
+let cap_t = 5
+let lip   = 1.2                         // ring left under each cell end; nickel goes over its window
+let room  = size(cap_w + 1, cap_d + 1)
+let zb    = wall + 1.5                  // BMS stands from here
+let z_cap = zb + bms_h + 6              // lower holder's underside
+let z_cell = z_cap + lip
+let z_top = z_cell + cell_l + lip       // upper holder's top
+let ceil_z = z_top + 9.9                // room for nickel and wires over the cells
+let hh    = ceil_z + wall               // height of the box
+let ww    = room.x + 2*wall
+let yf    = -back                       // room's back face
+let yr    = -(back + room.y)            // rim, where the lid sits
+let yc    = -(back + room.y/2)
+let xs    = [for i in 0..3: (i - 1.5) * pitch]
+let sockets = [for i in 0..3, j in 0..1: {x: (i - 1.5)*pitch, y: yc + (j - 0.5)*pitch}]
+let lid_pts = [{x: -(room.x/2 - 4), z: wall + 4.5}, {x: room.x/2 - 4, z: wall + 4.5}, {x: -(room.x/2 - 4), z: ceil_z - 4.5}, {x: room.x/2 - 4, z: ceil_z - 4.5}]
+let xx = -14                            // XT60 across
+let bx = 19                             // balance lead across
+let bar_t = 5                           // clamp bar
+let xy = yr + 0.2 + bar_t               // XT60's front side
+let blk = 13                            // top of the connector blocks
+
+material cell_steel { kind: metal, density: 2.8 g/cm3, E: 100 GPa, yield: 200 MPa, conductivity: 3 W/m/K, specific_heat: 900 J/kg/K, emissivity: 0.9, softening: 130 degC }
+
+for i in 1..8 {
+  part cell[i] reference material cell_steel {
+    can = cylinder(d: cell_d, h: cell_l) at {x: sockets[i].x, y: sockets[i].y, z: z_cell}
+  }
+}
+part bms reference {
+  board = box(x: bms_w, y: bms_t, z: bms_h) at {x: 0, y: yf - 0.5 - bms_t/2, z: zb}
+}
+part xt60 reference {
+  body = std.xt_connector("XT60-F") at {x: xx, y: xy + xt_d/2, z: 15.7 - xt_out} along -z
+}
+part balance_lead reference {
+  wires = box(x: 9, y: 3.4, z: 45) at {x: bx, y: yr + 2.1, z: -30}
+  plug  = add box(x: 14.9, y: 5.8, z: 9.8) at {x: bx, y: yr + 2.1, z: -38}
+}
+
+part body print: +y {
+  shell_ = rounded_box(ww, hh, h: back + room.y, r: 5) at {x: 0, y: 0, z: hh/2} along -y
+  room_  = cut pocket(inset: wall, depth: room.y, r: 2.4) on shell_.top
+  flange = add rounded_box(ww, 44, h: back, r: 5) at {x: 0, y: 0, z: hh + 3} along -y
+  shelf  = add box(x: 5, y: room.y, z: 4) at [{x: -(room.x/2 - 2), y: yc, z: z_cap - 4}, {x: room.x/2 - 2, y: yc, z: z_cap - 4}]
+  boss   = add cylinder(d: 10, h: room.y) at [for p in lid_pts: {x: p.x, y: yf, z: p.z}] along -y
+  rails  = add box(x: 2.4, y: 10, z: 30) at [{x: -(bms_w/2 + 1.7), y: yf - 5, z: zb + 10}, {x: bms_w/2 + 1.7, y: yf - 5, z: zb + 10}]
+  feet   = add box(x: 6, y: 10, z: zb - wall) at [{x: -20, y: yf - 5, z: wall}, {x: 20, y: yf - 5, z: wall}]
+
+  // XT60: drops in from the front; a shoulder behind it takes the push of plugging in
+  xt_blk = add polygon([xy + 0.4, 1], [xy + 0.4, blk], [xy + xt_d + 4.5, blk], [xy + xt_d + 4.5 + blk - wall, wall], [xy + xt_d + 4.5 + blk - wall, 1], h: 33) at {x: xx - 16.5, y: 0, z: 0} along +x
+  xt_in  = cut box(x: xt_w + 0.3, y: xt_d + 15, z: 15.7 - xt_out + 5.2) at {x: xx, y: xy + xt_d + 0.1 - (xt_d + 15)/2, z: -5}
+  xt_up  = cut box(x: xt_w - 2.4, y: xt_d + 15, z: 20) at {x: xx, y: xy + xt_d - 0.8 - (xt_d + 15)/2, z: 5}
+  bar_s  = cut hole(M3 tap, depth: 10.5) at [{x: xx - 12.2, y: xy + 0.4, z: 8}, {x: xx + 12.2, y: xy + 0.4, z: 8}] along +y
+
+  // balance lead: out through a notch the lid closes, cable-tied to the block above it
+  tie_blk = add polygon([yr + 4.2, 1], [yr + 4.2, blk], [yr + 13, blk], [yr + 13 + blk - wall, wall], [yr + 13 + blk - wall, 1], h: 14) at {x: bx - 7, y: 0, z: 0} along +x
+  notch  = cut box(x: 10, y: 8, z: 8) at {x: bx, y: yr + 0.2, z: -2}
+  tie_h  = cut box(x: 20, y: 2.4, z: 5) at {x: bx, y: yr + 8, z: 6}
+
+  taps   = cut hole(M3x5.7 heat set insert) on boss.top
+  key_in = cut hole(d: 9.5) at [{x: -32, y: 0, z: hh + 8}, {x: 32, y: 0, z: hh + 8}] along -y through
+  key_up = cut slot(13.6, 4.6, h: back + 2) at [{x: -32, y: 1, z: hh + 12.5}, {x: 32, y: 1, z: hh + 12.5}] along -y spin 90
+  low_v  = cut slot(26, 2.6) on shell_.side(+x), shell_.side(-x) at [for i in 0..5: {y: yc, z: 16 + 6*i}] through wall
+}
+
+part clamp print: +y {
+  bar   = box(x: 33, y: bar_t, z: blk - wall - 0.2) at {x: xx, y: xy - bar_t/2, z: wall + 0.2}
+  tongue = add box(x: xt_w, y: bar_t, z: wall + 1) at {x: xx, y: xy - bar_t/2, z: 0}
+  holes = cut hole(M3 countersunk) on bar.side(-y) at [{x: xx - 12.2, z: 8}, {x: xx + 12.2, z: 8}] through
+}
+
+for k, z0 in [z_cap, z_top - cap_t] {
+  part cap[k] {
+    plate = rounded_box(cap_w, cap_d, h: cap_t, r: 3) at {x: 0, y: yc, z: z0}
+    seats = cut cylinder(d: cell_d + 0.4, h: cap_t) at [for s in sockets: {x: s.x, y: s.y, z: if k == 1 then z0 + lip else z0 - lip}]
+    windows = cut cylinder(d: 15, h: cap_t + 2) at [for s in sockets: {x: s.x, y: s.y, z: z0 - 1}]
+    air   = cut cylinder(d: 7, h: cap_t + 2) at [for i in 0..2: {x: (i - 1)*pitch, y: yc, z: z0 - 1}]
+    edge  = cut cylinder(d: 9, h: cap_t + 2) at [for i in 0..2, s in [-1, 1]: {x: (i - 1)*pitch, y: yc + s*cap_d/2, z: z0 - 1}]
+  }
+}
+
+part lid print: -y {
+  plate = rounded_box(ww, hh, h: lid_t, r: 5) at {x: 0, y: yr, z: hh/2} along -y
+  posts = add cylinder(d: 8, h: -yr - back - bms_t - 1) at [for sx in [-1, 1], pz in [18, 40]: {x: sx*26, y: yr, z: zb + pz}] along +y
+  holes = cut hole(M3 clearance) on plate.top at [for p in lid_pts: {x: p.x, z: p.z}] through
+  top_v = cut slot(7.4, 2.6) on plate.top at [for i in 0..12: {x: (i - 6)*5.6, z: ceil_z - 5}] spin 90 through
+  mark  = cut text("4S2P  14.4 V  20 A", size: 7, depth: 0.6) on plate.top at {x: 0, z: 90}
+  soft  = chamfer plate.top.edges 0.8
+}
+
+mounted on wall
+hardware M3x5.7 heat set insert x4 at body.taps
+hardware M3x8 pan x4 at lid.holes "lid"
+hardware M3x14 countersunk x2 at clamp.holes "XT60 clamp"
+
+ambient room_temp
+for i in 1..8 { heat (cell_heat / 8) in cell[i] }
+heat bms_heat in bms
+
+fixed body.key_up
+rests body.shell_.bottom
+load 0.8 kg on body.shelf.top
+loadcase tug { load 0.8 kg on body.shelf.top
+               load 80 N on body.xt_blk toward -z }
+
+check single_solid(body, lid, clamp, cap1, cap2)
+check min_wall(body) >= 1.6
+check min_wall(lid) >= 1.6
+check fits_bed(body, bed: size(220, 220, 250))
+check gap(lid, bms) >= 0.3
+check safety_factor(body) >= 2
+check deflection(body) <= 1 mm
+check air_rise(body) <= 15 K
+check temperature(cell2) <= 60 degC
+check keeps_shape(body)
+check assembly_order()

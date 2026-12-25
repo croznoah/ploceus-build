@@ -1,0 +1,149 @@
+design scope_phone_adapter "Phone adapter for a spotting scope: three-jaw ring chuck, cross slide, sliding phone clamp"
+// z is the optical axis (x 0, y 0). The scope is below, the phone lies on top, its camera looking down.
+param eyepiece_d = 50 in 42..56 "outside of the eyepiece it is drawn on"
+param phone_w    = 80 in 58..80 "phone (with case) across its sides"
+param phone_t    = 9 in 7..13 "phone (with case) thickness"
+param shift      = 15 "camera adjustment each way, x and y"
+param c          = 0.25 "clearance per side of the slides"
+
+// chuck
+let k    = 0.08                 // mm of jaw travel per degree of ring (6 degree spiral: holds itself)
+let rf   = eyepiece_d / 2       // rubber face of the jaws, as drawn
+let rmax = 28.5
+let rp   = rf + 21.6            // cam pins
+let pad  = 1.2                  // rubber
+let br   = 56                   // base radius
+let zr   = -10.7                // top of the ring
+// slides
+let e  = 30                     // half width of the sliding plates
+let sw = 4.2                    // groove for the tip of an M4 lock screw: its ends are the travel stops
+let gl = 2 * shift + sw
+// phone clamp
+let lean = 14
+let lip0 = 3 * (1 / cos(lean) - 1) + (phone_t - 3) * tan(lean)   // lip foot to phone edge
+let xf = -26.6                  // foot of the fixed lip
+let xp = xf + lip0              // phone's edge
+let xm = xp + phone_w + lip0    // foot of the moving lip
+let sx = xm + 15                // its lock screw
+
+part eyepiece reference fixed {
+  body = cylinder(d: eyepiece_d, h: 60) at {x: 0, y: 0, z: -60.5}
+}
+
+part base material PETG color "#3b4046" {
+  disc  = cylinder(d: 2 * br, h: 10.4) at {x: 0, y: 0, z: -10.4}
+  rails = add polygon([e + c, 0], [e + c, 3.4], [e + c - 2.4, 5.8], [38, 5.8], [38, 0], h: 80) at {x: 0, y: 40, z: 0} along -y mirror x
+  block = add box(18.5, 16, h: 5.8) at {x: -46.5, y: 0, z: 0}
+  bore  = cut cylinder(d: 58, h: 12) at {x: 0, y: 0, z: -11}
+  ways  = cut box(60, 16.5, h: 6.4) at [for i in 0..2: {x: 40 * cos(90 + 120 * i), y: 40 * sin(90 + 120 * i), z: -10.4, spin: 90 + 120 * i}]
+  inserts = cut hole(d: 4, depth: 8) on disc.bottom at [for i in 0..2: {x: 32.5 * cos(30 + 120 * i), y: 32.5 * sin(30 + 120 * i)}]
+  lock  = cut cylinder(d: 4.5, h: 30) at {x: -57, y: 0, z: 2} along +x
+  nut   = cut box(3.5, 7.3, h: 10) at {x: -50, y: 0, z: -2.2}
+}
+
+part hub material PETG color "#3b4046" {
+  flange = cylinder(d: 86, h: 3) at {x: 0, y: 0, z: -24}
+  collar = add cylinder(d: 72, h: 10.6) at {x: 0, y: 0, z: -21}
+  bore   = cut cylinder(d: 58, h: 20) at {x: 0, y: 0, z: -25}
+  gaps   = cut box(40, 17, h: 12) at [for i in 0..2: {x: 38 * cos(90 + 120 * i), y: 38 * sin(90 + 120 * i), z: -21, spin: 90 + 120 * i}]
+  screws = cut hole(M3 countersunk) on flange.bottom at [for i in 0..2: {x: 32.5 * cos(30 + 120 * i), y: 32.5 * sin(30 + 120 * i)}] through
+  lead   = chamfer edges(flange.bottom, bore) 0.8
+}
+
+part ring material PETG color "#e07a2f" {
+  body = cylinder(d: 114, h: 10) at {x: 0, y: 0, z: zr - 10}
+  bore = cut cylinder(d: 72.6, h: 12) at {x: 0, y: 0, z: zr - 11}
+  soft = chamfer body.top.edges, body.bottom.edges 0.8
+  grip = cut cylinder(d: 10, h: 12) at [for i in 0..17: {x: 60.5 * cos(20 * i), y: 60.5 * sin(20 * i), z: zr - 11}]
+  for i in 0..2 {
+    cam[i] = cut stroke([for j in 0..22: [(50.5 - 0.4 * j) * cos(90 + 120 * i + (rp - 50.5) / k + 5 * j), (50.5 - 0.4 * j) * sin(90 + 120 * i + (rp - 50.5) / k + 5 * j)]], w: 6.4, h: 7, round: true) at {x: 0, y: 0, z: zr - 6.8}
+  }
+}
+
+for i in 0..2 {
+  let a = 90 + 120 * i
+  part jaw[i] material PETG color "#c9ccd1" print: flipped {
+    bar  = box(rp + 3.6 - rf - pad, 16, h: 6) at {x: (rp + 3.6 + rf + pad) / 2 * cos(a), y: (rp + 3.6 + rf + pad) / 2 * sin(a), z: -10.2} spin a
+    shoe = add box(5.4, 16, h: 16.5) at {x: (rf + pad + 2.7) * cos(a), y: (rf + pad + 2.7) * sin(a), z: -20.7} spin a
+    pin  = add cylinder(d: 6, h: 6.5) at {x: rp * cos(a), y: rp * sin(a), z: -16.5}
+    face = cut cylinder(d: 2 * (29 + pad), h: 20) at {x: (rf - 29) * cos(a), y: (rf - 29) * sin(a), z: -22}
+  }
+  part rubber[i] material TPU soft color "#202225" {
+    body = tube(od: 2 * (29 + pad), id: 58, h: 16) at {x: (rf - 29) * cos(a), y: (rf - 29) * sin(a), z: -20.5}
+    trim = intersect box(20, 15.6, h: 20) at {x: rf * cos(a), y: rf * sin(a), z: -22} spin a
+  }
+}
+
+part cross material PETG color "#5b636c" {           // slides in y on the base
+  plate = polygon([-e, 0], [e, 0], [e, 3.4], [e - 2.6, 6], [2.6 - e, 6], [-e, 3.4], h: 76) at {x: 0, y: 38, z: 0} along -y
+  rails = add polygon([e + c, 5], [e + c, 9.4], [e + c - 2.4, 11.8], [38, 11.8], [38, 5], h: 54) at {x: -27, y: 0, z: 0} along +x mirror y
+  block = add box(16, 9.5, h: 11.8) at {x: 0, y: 41.75, z: 0}
+  view  = cut rounded_box(38, 56, h: 8, r: 6) at {x: 0, y: 0, z: -1}
+  stop  = cut box(3, gl, h: 5.4) at {x: -e, y: 0, z: -1}
+  lock  = cut cylinder(d: 4.5, h: 20) at {x: 0, y: 47, z: 8} along -y
+  nut   = cut box(7.3, 3.5, h: 10) at {x: 0, y: 41.5, z: 3.8}
+}
+
+part tray material PETG color "#3b4046" {            // slides in x on the cross, carries the phone
+  plate = polygon([-e, 6], [e, 6], [e, 9.4], [e - 2.6, 12], [2.6 - e, 12], [-e, 9.4], h: 113) at {x: -33, y: 0, z: 0} along +x
+  lip   = add polygon([-33, 11], [xf, 11], [xf, 12], [xf + 14 * tan(lean), 26], [-31, 26], [-33, 24], h: 30) at {x: 0, y: 15, z: 0} along -y
+  view  = cut rounded_box(50, 48, h: 8, r: 5) at {x: 0, y: 0, z: 5}
+  way   = cut polygon([-10 - c, 8.4], [10 + c, 8.4], [10 + c, 9.6], [7.6 + c, 12], [7.6 + c, 13], [-7.6 - c, 13], [-7.6 - c, 12], [-10 - c, 9.6], h: 60) at {x: 24, y: 0, z: 0} along +x
+  limit = cut slot(28.2, 4.6, h: 2) at {x: 61.6, y: 0, z: 7.4}
+  stop  = cut box(gl, 3, h: 5.4) at {x: 0, y: e, z: 5}
+}
+
+part clamp material PETG color "#e07a2f" {
+  tongue = polygon([-10, 8.4], [10, 8.4], [10, 9.6], [7.3, 12.3], [-7.3, 12.3], [-10, 9.6], h: 28) at {x: xm - 8, y: 0, z: 0} along +x
+  lip    = add polygon([xm, 12.3], [xm, 12.3], [xm - 13.7 * tan(lean), 26], [xm + 4, 26], [xm + 6, 24], [xm + 6, 12.3], h: 30) at {x: 0, y: 15, z: 0} along -y
+  under  = cut polygon([7.3, 12.3], [16, 12.3], [16, 21], h: 14) at {x: xm - 6, y: 0, z: 0} along +x mirror y
+  block  = add box(15, 14.6, h: 9.9) at {x: xm + 12.5, y: 0, z: 12.1}
+  lock   = cut cylinder(d: 4.5, h: 20) at {x: sx, y: 0, z: 7}
+  nut    = cut box(12, 7.3, h: 3.5) at {x: sx + 2.2, y: 0, z: 15.5}
+}
+
+part phone reference {
+  body   = rounded_box(phone_w, 160, h: phone_t, r: 9) at {x: xp + phone_w / 2, y: -60, z: 12}
+  soft   = fillet body.top.edges, body.bottom.edges 2.9
+  camera = add cylinder(d: 14, h: 4) at {x: 0, y: 0, z: 9}
+}
+part lock_y reference { screw = std.thumb_screw("M4x30") at {x: -58.5, y: 0, z: 2} along -x }
+part lock_x reference { screw = std.thumb_screw("M4x20") at {x: 0, y: 48.5, z: 8} along +y }
+part lock_clamp reference { screw = std.thumb_screw("M4x16") at {x: sx, y: 0, z: 23.4} }
+
+assembly {
+  ring hinge +z at {x: 0, y: 0} range [0, (rmax - rf) / k] "turn the ring: anticlockwise from the phone side opens the jaws"
+  for i in 0..2 {
+    jaw[i] slide [cos(90 + 120 * i), sin(90 + 120 * i), 0] follows ring ratio k
+    rubber[i] with jaw[i]
+  }
+  cross slide +y range [-shift, shift] "camera up and down"
+  lock_x with cross
+  tray slide +x on cross range [-shift, shift] "camera left and right"
+  phone with tray
+  clamp slide +x on tray range [0, 81 - phone_w] "phone clamp"
+  lock_clamp with clamp
+}
+
+hardware M3x20 countersunk x3 at hub.screws "hub to base"
+hardware M3x5.7 heat set insert x3 at base.inserts
+hardware M4 hex nut x1 at base.nut
+hardware M4 hex nut x1 at cross.nut
+hardware M4 hex nut x1 at clamp.nut
+
+// Loads
+fixed jaw[0].pin.side
+load 60 N on jaw[0].face                    // clamping force of one jaw
+fixed clamp.tongue.bottom
+load 40 N on clamp.lip.side(-x) toward +x   // squeezing the phone
+fixed tray.stop
+load 30 N at {x: 70, y: 20, z: 12} on tray.plate.side(4) toward -z
+
+check single_solid(base, hub, ring, cross, tray, clamp)
+check safety_factor(jaw[0]) >= 2
+check safety_factor(clamp) >= 2
+check safety_factor(tray) >= 2
+check min_wall(base, hub, ring, cross, tray, clamp) >= 1.2
+check fits_bed(base, hub, ring, cross, tray, clamp, bed: size(220, 220, 250))
+variant small { eyepiece_d: 42, phone_w: 60 }
+variant large { eyepiece_d: 56, phone_t: 13 }

@@ -1,0 +1,71 @@
+design sawhorses "Pair of 2x4 sawhorses, 75 cm high, 90 cm long, one saw angle, one screw size"
+param t = 38 mm @user          // lumber thickness: measure yours
+param b = 89 mm @user          // lumber width
+param height = 750 in 500..900
+param length = 900 in 600..1200
+param splay = 15 deg in 10..20
+param inset = 25 in 0..80      // top board past the legs, for clamps
+param tie_z = 150 in 80..300   // underside of the lower tie
+param apart = 800 in 600..1500 // how far apart the pair is drawn
+
+let k = tan(splay)
+let zt = height - t                          // level tops of the legs
+let lw = t/cos(splay)                        // leg thickness measured level
+let x_leg = length/2 - inset - b/2           // leg middle
+let x_tie = length/2 - inset - b - t/2       // tie middle
+let web_l = 2*(x_tie - t/2)
+let str_l = 2*(x_tie + t/2)
+let out(z) = b/2 + (zt - z)*k                // outer face of a leg at height z
+let mid(z) = out(z) - lw/2                   // its middle
+let leg_long = zt/cos(splay)
+let foot_w = 2*out(0)
+
+for h, oy in [0, apart] {
+  part top[h] material pine made: cut grain: x {
+    body  = box(length, b, h: t) at {x: 0, y: oy, z: zt}
+    holes = cut hole(d: 5.5, csk: 10.5) on body.top at [for x in [-x_tie, x_tie], y in [-16, 16]: {x: x, y: oy + y}] through
+    web_holes = cut hole(d: 5.5, csk: 10.5) on body.top at [for x in [-200, 0, 200]: {x: x, y: oy}] through
+  }
+  hardware 5x80 wood screw x4 at top[h].holes "top to upper ties"
+  hardware 5x80 wood screw x3 at top[h].web_holes "top to beam"
+
+  part beam[h] material pine made: cut grain: x {
+    body = box(web_l, t, h: b) at {x: 0, y: oy, z: zt - b}
+  }
+  part stretcher[h] material pine made: cut grain: x {
+    body  = box(str_l, b, h: t) at {x: 0, y: oy, z: tie_z + b}
+    holes = cut hole(d: 5.5, csk: 10.5) on body.top at [for x in [-x_tie, x_tie], y in [-25, 25]: {x: x, y: oy + y}] through
+  }
+  hardware 5x80 wood screw x4 at stretcher[h].holes "stretcher to lower ties"
+
+  for e, s in [-1, 1] {
+    part upper[2*(h - 1) + e] material pine made: cut grain: y {
+      body = polygon([oy - out(zt - b), zt - b], [oy + out(zt - b), zt - b], [oy + out(zt), zt], [oy - out(zt), zt], h: t) at {x: s*x_tie - t/2, y: 0, z: 0} along +x
+      leg_holes = cut hole(d: 5.5, csk: 10.5) on body.(if s < 0 then top else bottom) at [for m in [-1, 1], z in [zt - 70, zt - 32]: {y: oy + m*mid(z), z: z}] through
+      beam_holes = cut hole(d: 5.5, csk: 10.5) on body.(if s < 0 then bottom else top) at [for z in [zt - 72, zt - 42]: {y: oy, z: z}] through
+    }
+    part lower[2*(h - 1) + e] material pine made: cut grain: y {
+      body = polygon([oy - out(tie_z), tie_z], [oy + out(tie_z), tie_z], [oy + out(tie_z + b), tie_z + b], [oy - out(tie_z + b), tie_z + b], h: t) at {x: s*x_tie - t/2, y: 0, z: 0} along +x
+      leg_holes = cut hole(d: 5.5, csk: 10.5) on body.(if s < 0 then top else bottom) at [for m in [-1, 1], z in [tie_z + 22, tie_z + 67]: {y: oy + m*mid(z), z: z}] through
+    }
+    hardware 5x80 wood screw x4 at upper[2*(h - 1) + e].leg_holes "upper tie to legs"
+    hardware 5x80 wood screw x2 at upper[2*(h - 1) + e].beam_holes "upper tie to beam end"
+    hardware 5x80 wood screw x4 at lower[2*(h - 1) + e].leg_holes "lower tie to legs"
+    for f, m in [-1, 1] {
+      part leg[4*(h - 1) + 2*(e - 1) + f] material pine made: cut grain: [0, m*sin(splay), -cos(splay)] {
+        body = polygon([oy + m*out(0), 0], [oy + m*out(zt), zt], [oy + m*(out(zt) - lw), zt], [oy + m*(out(0) - lw), 0], h: b) at {x: s*x_leg - b/2, y: 0, z: 0} along +x
+      }
+    }
+  }
+}
+
+// each horse carries half of 200 kg; one is solved, the other is the same
+rests leg1.body.side(4), leg2.body.side(4), leg3.body.side(4), leg4.body.side(4)
+loadcase spread { load 100 kg on top1.body.top }
+loadcase middle { load 100 kg on top1.body.top within x -50..50 }
+loadcase end    { load 100 kg on top1.body.top within x 350..450 }
+check assembly_safety(top1) >= 2
+check deflection(top1) <= 3 mm
+check height(top1.body) >= t
+check single_solid(top1, beam1, stretcher1, upper1, lower1, leg1)
+check makeable(top1, beam1, stretcher1, upper1, lower1, leg1)

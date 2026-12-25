@@ -1,0 +1,27 @@
+built in 1 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0108, E0101 { (each with its fix under `problems` at the end)
+
+problems
+error[E0108] `print: if` is not a side
+  --> design.weave:42:37
+   |  part half[i] material PETG print: if s > 0 then -y else +y color "#aab4bd" {
+   |                                    ^^
+   = fix: `print: -y` (the -y side on the bed): one of +x, -x, +y, -y, +z, -z, `flipped` (upside down), a flat face of the part (`print: body.side(+x)`), or `auto` (picked for support, strength and bed contact)
+error[E0101] expected `{` to start the part's features, found `>`
+  --> design.weave:42:42
+   |  part half[i] material PETG print: if s > 0 then -y else +y color "#aab4bd" {
+   |                                         ^
+end: 2 errors, 0 warnings; first error[E0108] `print: if` is not a side; fix: `print: -y` (the -y side on the bed): one of +x, -x, +y, -y, +z, -z, `flipped` (upside down), a flat face of the part (`print: body.side(+x)`), or `auto` (picke…; all of them, with fixes, under `problems` above
+built in 1 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0108] `print: if` is not a side
+  --> design.weave:42:37
+   |  part half[i] material PETG print: if s > 0 then -y else +y color "#aab4bd" {
+   |                                    ^^
+   = fix: `print: -y` (the -y side on the bed): one of +x, -x, +y, -y, +z, -z, `flipped` (upside down), a flat face of the part (`print: body.side(+x)`), or `auto` (picked for support, strength and bed contact)
+error[E0101] expected `{` to start the part's features, found `>`
+  --> design.weave:42:42
+   |  part half[i] material PETG print: if s > 0 then -y else +y color "#aab4bd" {
+   |                                         ^
+nothing to render

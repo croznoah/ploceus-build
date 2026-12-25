@@ -1,0 +1,50 @@
+zipper_pull: Finger-loop zipper pull for arthritic or gloved hands
+built in 179 ms, 1 part, 1 error, 0 warnings; 4 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 pull.mouth (each with its fix under `problems` at the end)
+
+part pull (PETG, printed): 44 x 59 x 9 mm (x -22..22, y -22..37, z 0..9), 8,192 mm³, 44 faces, 2 holes or loops through
+  body     cylinder d44 h9 at …                               +13,684.8 mm³  [x -22..22, y -22..22, z 0..9]
+  neck_b   polygon 4 points h9 at …                            +2,169.5 mm³  [x -8..8, y 20.49..37, z 0..9]
+  blend    fillet 9 on 2 edges                                    +79.7 mm³
+  hole     cylinder d30 h9 at …                                −6,361.7 mm³  [x -15..15, y -15..15, z 0..9]
+  under    chamfer 1.8 on 10 edges (2 along `body`, 2 along `blend`, 5 along `neck_b`, 1 along `hole`)      −420.4 mm³
+  over     fillet 2.5 on 10 edges (2 along `body`, 2 along `blend`, 5 along `neck_b`, 1 along `hole`)        −348 mm³
+  pocket   rounded_box 9x9x9 r2 at …                             −511.9 mm³  [x -4.5..4.5, y 20..29, z 2.4..9]
+  channel  box x4.8 y20 z2.6 at …                                 −99.8 mm³  [x -2.4..2.4, y 29..37, z 3.2..5.8]
+  mouth    chamfer                                           not built yet (see problems)
+
+checks
+  pass  safety_factor(pull) >= 2  (safety_factor(pull) is 9.38 (against PETG yield 45 MPa in the peak's direction; peak 4.8 MPa at (-2.5, 29, 3.1), where `pocket.side(+y)` meets `pocket.corner(-x+y)`, at a face that is held) in case main [FEA: 7,814 quadratic tets, 111 ms; it is not a clean beam, … [more: --detail all]
+  pass  single_solid(pull)  [C0101]
+  pass  min_wall(pull) >= 1.6  (min_wall(pull) is 2.4 mm, between `body.bottom` and `pocket.floor` near (4.4, 21.7, 1.2))  [C0201]
+  pass  cord <= 2.4  (cord is 2)  [C0001]
+note[N0101] hollows open to the top with nothing modelled in them: `pull.pocket` 9 x 9 x 6.6 mm. If one holds something, compare its real size with these, or model it there as a `reference` part so the build checks the fit
+note[N0604] print: `pull` lies on its -z side (picked by `print: auto`; as modelled it would need 0 mm² of support): 44 x 59 x 9 mm, 597.2 mm² on the bed; needs no support; bridges `channel.opening` 4.8 mm (within the 15 mm it spans); the load path from `pull.pocket.side(+y)` to `pull.hole.side` runs along the layers (the strong way)
+note[N0602] material: `pull` PETG 10.4 g solid, about 10.4 g printed, 3.41 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `pull` case main, FEA: 7,814 quadratic tets, 111 ms: deflection 0.108 mm at (0.4, -20.2, 0) toward (0.002, -0.912, 0.411); stress 4.8 MPa at (-2.5, 29, 3.1); safety factor 9.38 against PETG yield 45 MPa in the peak's direction; pulls its layers apart at 0.774 MPa near (3.6, 28.7, 6.7); note: stopped refining at 7814 tets (the next mesh, ~37747 tets, would pass the run's allowance of 16000 … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 100 N toward -y
+    force 100 N over pull.hole.side (443 mm², 1 face) toward -y on `pull`
+    fixed pull.pocket.side(+y) on `pull` (20.5 mm², 1 face, facing -y)
+
+problems
+error[E0904] pull.mouth: the chamfers meet at a corner where 2 of these edges meet near (2.40, 37.00, 5.80), and the result there would reach outside the part (to (-1.80, 37.60, 5.80)): a chamfer through that corner is not built yet
+  --> design.weave:21:19
+   |  mouth = chamfer channel.opening.edges 0.6   // no sharp edge on the cord
+   |                  ^^^^^^^^^^^^^^^^^^^^^
+   = fix: the 2 outside edges alone build: chamfer only those (`chamfer outside <size>` picks them) (smaller sizes tried (0.45, 0.3, 0.2) do not build either)
+   = kernel: chamfer, junction-check (reaches-outside); edges at corner 2; reach outside the part (to (-1.80, 37.60, 5.80)); at (2.4, 37, 5.8)
+end: 1 error, 0 warnings; 4 checks pass; first error[E0904] pull.mouth; fix: the 2 outside edges alone build: chamfer only those (`chamfer outside <size>` picks them) (smaller sizes tried (0.45, 0.3, 0.2) do not build either); all of them, with fixes, under `problems` above
+zipper_pull: Finger-loop zipper pull for arthritic or gloved hands
+built in 69 ms, 1 part, 1 error, 0 warnings; 4 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0904] pull.mouth: the chamfers meet at a corner where 2 of these edges meet near (2.40, 37.00, 5.80), and the result there would reach outside the part (to (-1.80, 37.60, 5.80)): a chamfer through that corner is not built yet
+  --> design.weave:21:19
+   |  mouth = chamfer channel.opening.edges 0.6   // no sharp edge on the cord
+   |                  ^^^^^^^^^^^^^^^^^^^^^
+   = fix: the 2 outside edges alone build: chamfer only those (`chamfer outside <size>` picks them) (smaller sizes tried (0.45, 0.3, 0.2) do not build either)
+   = kernel: chamfer, junction-check (reaches-outside); edges at corner 2; reach outside the part (to (-1.80, 37.60, 5.80)); at (2.4, 37, 5.8)
+wrote a.png (4 views, drawn on the CPU in 41 ms)
+wrote b.png (1 view, drawn on the CPU in 60 ms)

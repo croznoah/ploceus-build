@@ -1,0 +1,103 @@
+[
+ {
+  "id": "w01-paint-can",
+  "kind": "easy",
+  "steps": [
+   "something that clips on a paint can so the brush can rest and drip back in"
+  ]
+ },
+ {
+  "id": "w02-zipper-pull",
+  "kind": "easy",
+  "steps": [
+   "Big zipper pull for my mum's winter coat, she has arthritis. The zip slider has a little 3 mm wide loop."
+  ]
+ },
+ {
+  "id": "w03-gauge-feet",
+  "kind": "easy",
+  "steps": [
+   "6 aluminium standoffs, 10 mm hex, 25 long, M4 threaded both ends, for turning/milling. dxf not needed just the step"
+  ]
+ },
+ {
+  "id": "w04-skirting-duct",
+  "kind": "medium",
+  "steps": [
+   "cable cover for along the skirting board, holds 4 network cables (6 mm each) and a flat 10x4 one, 200 mm pieces that join, screw or glue to the wall and lid snaps on"
+  ]
+ },
+ {
+  "id": "w05-sawhorse",
+  "kind": "medium",
+  "steps": [
+   "Pair of sawhorses out of 2x4s (38x89 mm) and screws, 75 cm high, 90 wide, should hold 200 kg between the two. Give me the cut list."
+  ]
+ },
+ {
+  "id": "w06-ratchet-winder",
+  "kind": "hard",
+  "steps": [
+   "Hand winder for my pool cover: a 60 mm aluminium tube 5 m long lies on two end stands. I want one printed end with a ratchet so the cover (pulls about 80 N at the tube's surface) can't unroll by itself, a crank on it, and a lever to let it off."
+  ]
+ },
+ {
+  "id": "w07-heron",
+  "kind": "medium",
+  "steps": [
+   "A heron standing on one leg for the garden, about 30 cm tall, printed in PETG, must not fall over in wind"
+  ]
+ },
+ {
+  "id": "w08-vent-hood",
+  "kind": "medium",
+  "steps": [
+   "Folded sheet metal hood over a soldering station: 300 wide, 200 deep, open at the front, 120 mm fan mounted on the sloped back, 1 mm steel. Laser cut and bent, riveted where it needs it."
+  ]
+ },
+ {
+  "id": "w09-motor-coupler",
+  "kind": "medium",
+  "steps": [
+   "Coupling from a NEMA 23 (6.35 shaft) to a 10 mm ball screw, machined in aluminium, with set screws. 2 Nm. Is it strong enough and what does it weigh?"
+  ]
+ },
+ {
+  "id": "w10-battery-pack",
+  "kind": "hard",
+  "steps": [
+   "Case for a 4S2P pack of 21700 cells with a 60 x 45 x 12 mm BMS, XT60 out and a balance plug, screws shut, wall mounted by keyholes. It delivers 20 A so tell me how warm it gets inside if the cells make 6 W together."
+  ]
+ },
+ {
+  "id": "w11-monocular-mount",
+  "kind": "hard",
+  "steps": [
+   "Phone adapter for a spotting scope: eyepiece 42 to 56 mm outside, clamps by turning a ring so three jaws close together, phone up to 80 wide held by a sliding clamp, camera has to sit centred over the eyepiece and be adjustable by 15 mm both ways"
+  ]
+ },
+ {
+  "id": "w12-sluice-gate",
+  "kind": "hard",
+  "steps": [
+   "Small sluice gate for my pond channel, channel is 250 wide 200 deep, water up to the top on one side. Plywood gate sliding up in side guides, lifted by an M10 threaded rod with a hand wheel. Check the gate doesn't bend too much and how hard I have to turn the wheel."
+  ]
+ },
+ {
+  "id": "w13-ball-launcher",
+  "kind": "hard",
+  "steps": [
+   "Pinball style plunger launcher for a 40 mm table tennis ball: pull a knob back 50 mm against a spring, let go, ball flies out of a tube at 30 degrees. printable, spring from the shop. how fast does the ball leave?"
+  ]
+ },
+ {
+  "id": "w14-bench-edits",
+  "kind": "medium",
+  "steps": [
+   "Wall mounted folding workbench, plywood 18 mm, 1000 x 500 top, 900 high, two folding triangle brackets on hinges, holds 50 kg",
+   "make it 1200 wide",
+   "the brackets hit each other when they fold in, sort that out",
+   "and add a lip at the back so screws don't roll off"
+  ]
+ }
+]

@@ -96,7 +96,8 @@ fn the_wide_pass_stops_at_48_mm_and_one_big_opening_alone_is_stagnant() {
     }
     let one = evaluate(&lid(40.0, false));
     let c = check(&one, "air_rise(shell)");
-    assert!(c.pass.is_none() && c.detail.contains("no way for air to flow through"), "{}", c.detail);
+    // (Its heat has the walls to leave by: an answer, as for a shut box, and it says so.)
+    assert!(c.pass == Some(true) && c.detail.contains("no way for air to flow through") && c.detail.contains("taken as shut"), "{}", c.detail);
 }
 
 /// A heated bay whose only openings lead into the next bay (which has the vents to the room)

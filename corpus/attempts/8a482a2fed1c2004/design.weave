@@ -1,0 +1,25 @@
+design zipper_pull "Finger-loop zipper pull for arthritic or gloved hands"
+param finger = 30 in 24..36      // finger opening, room for a glove
+param band = 7 in 5..10          // width of the ring round the finger
+param thick = 9 in 8..12
+param cord = 2 in 1.5..2.2       // must pass the slider's 3 mm loop
+let ro = finger/2 + band
+let knot = 9
+let neck = knot + 2*3.5
+let py = finger/2 + 5 + knot/2   // middle of knot pocket
+let top_y = py + knot/2 + 8
+
+part pull material PETG {
+  body = polygon([-neck/2, top_y, r: 4], [neck/2, top_y, r: 4], [neck/2, py + 4], spline([ro*0.819, ro*0.574], [ro, 0], [ro*0.707, -ro*0.707], [0, -ro], [-ro*0.707, -ro*0.707], [-ro, 0], [-ro*0.819, ro*0.574]), [-neck/2, py + 4], h: thick)
+  hole = cut cylinder(d: finger, h: thick) at {x: 0, y: 0, z: 0}
+  round_out = fillet outside 2.5
+  pocket = cut rounded_box(knot, knot, h: thick, r: 2) at {x: 0, y: py, z: 2.4}
+  channel = cut box(x: 2*cord + 0.8, y: 20, z: cord + 0.6) at {x: 0, y: py + 10, z: thick/2 - cord/2 - 0.3}
+}
+// a hard tug on a stuck zip: the knot bears on the pocket's upper wall
+fixed pull.pocket.side(+y)
+load 100 N on pull.hole.bore toward -y
+check safety_factor(pull) >= 2
+check single_solid(pull)
+check min_wall(pull) >= 1.6
+check cord <= 2.4

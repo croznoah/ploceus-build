@@ -62,7 +62,10 @@ pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Di
     };
     match kind {
         "ambient" => {
-            if let ExprKind::Name(n) = &value.kind {
+            // (A name of the design's own, `ambient room`, is worked out below, whatever it is called.)
+            if let ExprKind::Name(n) = &value.kind
+                && !matches!(cx.eval(value), Ok(Value::Num(..)))
+            {
                 let env = softening::environment(n).ok_or_else(|| {
                     let keys: Vec<&str> = softening::ENVIRONMENTS.iter().map(|e| e.key).collect();
                     let mut d = Diag::error("E0671", format!("`{n}` is not an environment Ploceus knows"), value.span);
@@ -128,8 +131,12 @@ pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Di
                 return Ok(());
             }
             let w = watts.expect("a power");
+            // (`heat 0 W`: switched off.)
+            if w == 0.0 {
+                return Ok(());
+            }
             if !(w > 0.0) {
-                return Err(err("a heat source gives off more than 0 W", value.span, "e.g. `heat 2 W in board`"));
+                return Err(err("a heat source gives off heat: its power is not below 0 W", value.span, "e.g. `heat 2 W in board`"));
             }
             let region = if in_part { Region::Whole } else { spot.region(1.5) };
             c.sources.push(Source { part: spot.part, watts: w, region, text });

@@ -915,6 +915,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         if phase == Phase::Physics {
             physics::run(ev, file, units, model);
             solved_with(ev, model);
+            lifted(ev, model);
         }
         return;
     }
@@ -1075,6 +1076,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     if go(Phase::Physics) {
         physics::run(ev, file, units, model);
         solved_with(ev, model);
+        lifted(ev, model);
     }
     lap("phase: physics");
     if (any_printed || model.printer.written) && ev.parts.iter().any(|p| p.body.is_some() && !p.reference) {
@@ -3407,6 +3409,38 @@ impl Ev {
                 d.path = Some(p.to_string());
             }
             self.diags.push(d);
+        }
+    }
+}
+
+/// A joint that runs into something on its own (W0570), and does not in the order a `sequence` check
+/// goes through all of its range: no warning. And a pawl that runs into its wheel where nothing
+/// lifts it, when `one_way` has written the line that does.
+fn lifted(ev: &mut Ev, model: &mut Model) {
+    let mut whole: Vec<String> = Vec::new();
+    for c in model.checks.iter().filter(|c| c.pass == Some(true) && c.text.starts_with("sequence(")) {
+        if let Some((_, over)) = c.detail.split_once(physics::WHOLE_RANGE) {
+            whole.extend(over.split(" [").next().unwrap_or("").split(", ").map(|w| w.trim_matches('`').to_string()));
+        }
+    }
+    ev.diags.retain(|d| {
+        let Some(part) = d.path.as_ref().filter(|p| d.code == "W0570" && whole.contains(p)) else { return true };
+        for n in model.notes.iter_mut().filter(|n| n.code == "N0300" && n.text.starts_with(&format!("motion: `{part}` ")) && n.text.ends_with(": see W0570")) {
+            let into: Vec<String> = accept::ran_into(&d.message).iter().map(|o| format!("`{o}`")).collect();
+            n.text = format!("{}: hits nothing in the order of the `sequence` check (moved on its own it runs into {})", n.text.trim_end_matches(": see W0570"), into.join(" and "));
+        }
+        false
+    });
+    let written: Vec<(&str, &str)> = model
+        .checks
+        .iter()
+        .filter(|c| c.pass == Some(true) && c.text.starts_with("one_way(") && c.detail.contains("to show it clicking"))
+        .filter_map(|c| c.text["one_way(".len()..].split(')').next()?.split_once(','))
+        .map(|(a, b)| (a.trim(), b.split(',').next().unwrap_or(b).trim()))
+        .collect();
+    for d in ev.diags.iter_mut().filter(|d| d.code == "W0570") {
+        if let Some((pawl, wheel)) = written.iter().find(|(p, w)| d.message.contains(&format!("`{p}`")) && d.message.contains(&format!("`{w}`"))) {
+            d.fix = Some(format!("nothing lifts `{pawl}` over the teeth of `{wheel}` in the motion check: put the `follows {wheel} steps […]` that `check one_way({pawl}, {wheel})` writes on the line of `{pawl}`, in place of its `range`"));
         }
     }
 }

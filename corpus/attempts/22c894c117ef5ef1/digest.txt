@@ -1,0 +1,86 @@
+ploceus: fine FEA of `half1` in case side_gust gave no result (3.8 s)
+ploceus: fine FEA of `half1` in case side_gust gave no result (7.2 s)
+heron: garden heron on one leg, 30 cm, PETG, pegged to the ground
+built in 19357 ms, 4 parts, 1 error, 4 warnings; 11 checks pass, 2 not run; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0108, W0750 half1, W0751 half1, W0754 half1, W0553 (each with its fix under `problems` at the end)
+
+part base (PETG): 201.395 x 157.395 x 33 mm (x -100.698..100.698, y -78.698..78.698, z 0..33), 513,341 mm³, 33 faces, keeps 15.2 ml of water standing after a rinse (33 mm deep), 5 holes or loops through
+  (10 features built; --detail base lists them)
+
+part leg (PETG, printed): 48 x 14.5 x 176 mm (x -24..24, y -7.25..7.25, z 0..176), 40,180 mm³, 63 faces, 1 hole or loop through
+  (3 features built; --detail leg lists them)
+
+part half1 (PETG, printed): 212.714 x 30.279 x 200.231 mm (x -96.872..115.842, y -30.279..0, z 97.717..297.948), 146,459 mm³, 31 faces, 2 holes or loops through
+  (14 more features built; --detail half1 lists them)
+
+part half2 (PETG, printed): 212.714 x 30.279 x 200.231 mm (x -96.872..115.842, y 0..30.279, z 97.717..297.948), 148,001 mm³, 30 faces
+  (12 features built; --detail half2 lists them)
+
+checks
+  pass  safety_factor(leg, case: side_gust) >= 4  (safety_factor(leg, case: side_gust) is 5.99 (against PETG yield 43.3 MPa in the peak's direction; peak 7.23 MPa at (4.5, 7.3, 33.7), on `body.bottom`, at a face that is held) in case side_gust [FEA: 13,280 quadratic tets, from the cache; it is not … [more: --detail all]
+  pass  safety_factor(leg, case: knock) >= 2  (safety_factor(leg, case: knock) is 2.35 (against PETG yield 43.3 MPa in the peak's direction; peak 18.4 MPa at (4.5, 7.3, 33.7), on `body.bottom`, at a face that is held) in case knock [FEA: 13,280 quadratic tets, 1226 ms; it is not a clean beam, plate … [more: --detail all]
+  skip  safety_factor(half2, case: knock) >= 2  (it is not a clean beam, plate or pressure vessel (`half2.socket` faces several ways: a beam needs a flat end); and FEA did not run: FEA would need about 144,318 tetrahedra for `half2` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 4.85 s fine budget: the small facets of `half2.bird.side` and `half2.neck.side` need elements about as small all along them; `neck` is too much of the part to leave out, so its strength is not to be had this way: go by a plain stand-in, a part of its own with the same walls and no curves (a box or tube), loaded alike; hand formulas only say it is at most 9.51 (the section through (38.1, 5.6, 222.3) (13.1 x 27.1 mm, 279 mm²) carries all the load past it to the supports: 3.15 MPa at (38, 13.1, 222.3) by beam bending, so its peak stress is at least that (safety factor 
+  skip  safety_factor(half1, case: side_gust) >= 4  (it is not a clean beam, plate or pressure vessel (`half1.socket` faces several ways: a beam needs a flat end); and FEA did not run: FEA of `half1` did not finish within its budget (4.8 s, stopped solving the first mesh; it had 33.1 s of processor time in 7.2 s, 1.2 s of it waiting for a core, the machine's load 9 on 8 cores: the machine was not busy: the run is too large for this budget); a run that cannot finish gives no figure rather than a different one; a command here may use 90 s of processor time, all threads together, and a longer run would have ended the build: put `fine: true` on one check at a time (what is solved is kept for the next build), or ask it of a slice of the part; hand formulas only say it is at most 907 (the section through (-76, -3.1, 120.3) (7.41 x 22.5 mm, 130 mm²) carries all the load past it to the supports:
+  pass  deflection(leg, case: side_gust) <= 8 mm  (deflection(leg, case: side_gust) is 1.68 mm at (-7, -4.8, 176) in case side_gust [FEA: 13,280 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (`leg.body` faces several ways: a beam needs a flat end)]; assumes solid, … [more: --detail all]
+  pass  wind * gust_h / (base_w / 2 + 34) / 2 <= 25  (wind * gust_h / (base_w / 2 + 34) / 2 is 9.05)  [C0001]
+  pass  single_solid(half1)  [C0101]
+  pass  fits_bed(half1)  (on the 220 x 220 x 250 mm printer bed)  [C0102]
+  pass  single_solid(half2)  [C0101]
+  pass  fits_bed(half2)  (on the 220 x 220 x 250 mm printer bed)  [C0102]
+  pass  single_solid(base)  [C0101]
+  pass  gap(leg, base) >= 0.15  (gap(leg, base) is 0.2 mm at the closest, near (24.1, -4, 0.6), between `leg.body` and `base.recess`)  [C0202]
+  pass  top(half1.bird) <= 310  (top(half1.bird) is 223.175 mm)  [C0207]
+  look  looks("side: heron on one straight leg, other leg tucked up in front, S-shaped neck, long level beak, crest behind the head; front: slim body on one leg; top: folded wings on an oval stone")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+note[N0604] print: `base` lies on its -z side as modelled: 201.4 x 157.3 x 33 mm, 23566.6 mm² on the bed; needs no support; bridges `recess.opening` 14.9 mm, `recess.opening` 14.9 mm (within the 15 mm it spans)
+note[N0604] print: `leg` lies on its -y side (`print: -y`): 48 x 176 x 14.5 mm, 1872.1 mm² on the bed; needs no support; the load paths from `leg.body` to `…` run along the layers (the strong way)
+note[N0604] print: `half1` lies on its -z side (`print: -z`): 212.7 x 30.3 x 200.2 mm, 0 mm² on the bed; needs support under 12 faces (2107.3 mm²): `bird.side` … [more: --detail N0604]
+note[N0604] print: `half2` lies on its -z side (`print: -z`): 212.7 x 30.3 x 200.2 mm, 0 mm² on the bed; needs support under 12 faces (2089.8 mm²): `bird.side` … [more: --detail N0604]
+note[N0602] material: `base` PETG 651.9 g solid, about 651.9 g printed, 213.42 m of filament; `leg` PETG 51 g solid, about 51 g printed, 16.7 m of filament; … [more: --detail N0602]
+note[N0603] plates: the parts take 4 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `half1`; plate 2: `half2`; plate 3: `base`; plate 4: `leg`); export writes one 3MF per plate
+note[N0600] structural: `leg` case side_gust, FEA: 13,280 quadratic tets, from the cache: deflection 1.68 mm at (-7, -4.8, 176) toward (-0.001, 0.999, 0.049); … [more: --detail N0600]
+note[N0600] structural: `half1` case side_gust: not a clean beam, plate or pressure vessel (`half1.socket` faces several ways: a beam needs a flat end), so no … [more: --detail N0600]
+note[N0600] structural: `leg` case knock, FEA: 13,280 quadratic tets, 1226 ms: deflection 4.29 mm at (-7, -4.8, 176) toward (-0.001, 0.999, 0.049); stress 18.4 … [more: --detail N0600]
+note[N0600] structural: `half2` case knock: not a clean beam, plate or pressure vessel (`half2.socket` faces several ways: a beam needs a flat end), so no fast … [more: --detail N0600]
+note[N0702] water: `base` fills with up to 0.14 ml in 4 basin(s), 0.14 ml stays after draining: basin 1 on `base.holes.bore`: 0.03 ml, 0.8 mm deep, lowest at … [more: --detail N0702]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case side_gust: 2 loads, 4 supports; the loads add up to 22.173 N toward +y
+    force 11.777 N at (0, -7.3, 170) toward +y on `leg`
+    force 10.396 N over half1.bird (7,756.7 mm², 2 faces: `bird.side`, `bird.bottom`) toward +y on `half1`
+    fixed base.holes on `base` (1,984.4 mm², 8 faces, facing +z)
+    fixed leg.body on `leg` (2,386.5 mm², 22 faces, facing -z)
+    fixed half1.socket on `half1` (1,048.6 mm², 4 faces, facing (0.124, 0.964, -0.233))
+    fixed half2.socket on `half2` (1,055.4 mm², 4 faces, facing (0.123, -0.965, -0.23))
+  case knock: 2 loads, 4 supports
+    force 30 N at (0, -7.3, 170) toward +y on `leg`
+    force 30 N at (26, 8.2, 268) toward -y on `half2`
+    fixed base.holes on `base` (1,984.4 mm², 8 faces, facing +z)
+    fixed leg.body on `leg` (2,386.5 mm², 22 faces, facing -z)
+    fixed half1.socket on `half1` (1,048.6 mm², 4 faces, facing (0.124, 0.964, -0.233))
+    fixed half2.socket on `half2` (1,055.4 mm², 4 faces, facing (0.123, -0.965, -0.23))
+
+problems
+error[E0108] `print: split.bottom`: `half1` has no flat face `split.bottom` to lie on
+  --> design.weave:43:37
+   |  part half[i] material PETG print: split.bottom color "#aab4bd" {
+   |                                    ^^^^^^^^^^^^
+   = fix: name a flat face as `feature.face` (`print: body.side(+x)`, `print: tie.bottom`), or a side: +x, -x, +y, -y, +z, -z, `flipped`, `auto`
+warning[W0750] half1: `half1` lying on its -z side has 5 islands that start in mid-air and fail without support: `bird.bottom` starts in mid-air: nothing under it and no wall to grow from, 1 mm² at [x -91.1, y 0, z 101.9]; `split.opening` starts in mid-air: nothing under it and no wall to grow from, 1 mm² at [x 7.3, y 0, z 147.5]; `split.opening` starts in mid-air: nothing under it and no wall to grow from, 1 mm² at [x 115.5, y 0, z 279.3]; and 2 more (`bird.bottom` faces -x tilted 35.1° toward -z, `split.opening` faces -y)
+  --> design.weave:43:8
+   = fix: join it to the part below (a rib or post under it), or give it a 45 degree slope down to a wall
+warning[W0751] half1: `half1` lying on its -z side needs support under 2102.3 mm²: `bird.side` overhangs at 67 deg from upright (50 prints), 1276.9 mm² at [x -91.4..28.4, y -18.6..0, z 101.9..163.7]; `wing_b.side` overhangs at 88 deg from upright (50 prints), 172.9 mm² at [x -73.7..-23.3, y -20..-16.2, z 112.3..137.9]; `neck.side` overhangs at 87 deg from upright (50 prints), 165.3 mm² at [x 38.3..61, y -7.9..0, z 273.9..282.7]; and 4 more
+  --> design.weave:43:8
+   = fix: it lies on a round: cut a flat across its -z side, deep enough that the slope beside the flat is 45 degrees or steeper (0.15 of the round's diameter), which also gives it a foot on the bed
+warning[W0754] half1: `half1` lying on its -z side stands 200.2 mm tall on 0.1 mm² of bed: too small a foot to stay stuck down
+  --> design.weave:43:8
+   = fix: widen its foot (a flange or a flat on the bottom), or add a brim in the slicer
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:99:7
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+summarised: the full digest is 21963 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 4 warnings; 11 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0108] `print: split.bottom`: `half1` has no flat face `split.bottom` to lie on; fix: name a flat face as `feature.face` (`print: body.side(+x)`, `print: tie.bottom`), or a side: +x, -x, +y, -y, +z, -z, `flipped`, `auto`; all of them, with fixes, under `problems` above
+ploceus: fine FEA of `half1` in case side_gust gave no result (7.1 s)
+ploceus: fine FEA of `half1` in case side_gust gave no result (4.2 s)
+ploceus: fine FEA of `half1` in case side_gust gave no result (7.1 s)
+ploceus: fine FEA of `half1` in case side_gust gave no result (4.7 s)

@@ -1354,6 +1354,7 @@ fn check_named(name: &str) -> Option<&'static [&'static str]> {
         "drive_time" => &["motor", "speed", "friction"],
         "wear" => &["cycles", "case", "gravity"],
         "one_way" => &["free"],
+        "sequence" => &[],
         _ => return None,
     })
 }

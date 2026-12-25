@@ -643,7 +643,7 @@ fn flow(net: &Network) -> Result<airflow::AirflowResult, airflow::AirflowError> 
     use airflow::{Branch, Node, NodeKind};
     static SOLVED: crate::kept::Kept<Result<airflow::AirflowResult, airflow::AirflowError>> = crate::kept::Kept::new(4096);
     let mut k = crate::kept::Key::new(8);
-    let Network { nodes, branches } = net;
+    let Network { nodes, branches, walls } = net;
     k.word(nodes.len() as u64);
     for Node { name, kind } in nodes {
         k.text(name);
@@ -654,6 +654,11 @@ fn flow(net: &Network) -> Result<airflow::AirflowResult, airflow::AirflowError> 
         k.word(tag);
         k.num(a);
         k.num(b);
+    }
+    k.word(walls.len() as u64);
+    for (node, ua) in walls {
+        k.word(*node as u64);
+        k.num(*ua);
     }
     k.word(branches.len() as u64);
     for Branch { name, from, to, kind, z_from_mm, z_to_mm } in branches {
@@ -865,10 +870,15 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
                 }
                 notes.extend(r.notes.iter().cloned());
             }
-            Err(airflow::AirflowError::Stagnant { .. }) => {
-                e.lines.push(format!("{} opening(s) but no way for air to flow through: add a second opening higher up (the warm air leaves at the top, cool air comes in low) or a fan", e.vents.len()));
+            Err(err) => {
+                // The heat has only the walls left to go by.
+                e.lines.clear();
+                e.lines.push(match err {
+                    airflow::AirflowError::Stagnant { .. } => format!("{} opening(s) but no way for air to flow through: add a second opening higher up (the warm air leaves at the top, cool air comes in low) or a fan", e.vents.len()),
+                    err => format!("not solved: {err}"),
+                });
+                by_walls(&mut e, amb, ua);
             }
-            Err(err) => e.lines.push(format!("not solved: {err}")),
         }
         out.push(e);
     }
@@ -897,6 +907,16 @@ fn what(v: &Vent) -> String {
     }
 }
 
+/// A warmed space no air passes through: all its heat leaves by its walls, as if it were shut.
+fn by_walls(e: &mut Enclosure, amb: f64, ua: f64) {
+    e.wall_ua = ua;
+    if e.heat_w > 0.0 && ua > 0.0 {
+        e.wall_w = e.heat_w;
+        e.air_c = Some(amb + e.heat_w / ua);
+        e.lines.push(format!("taken as shut: all {} W leaves through its walls ({} W/K)", trim((e.heat_w * 100.0).round() / 100.0), trim((ua * 1000.0).round() / 1000.0)));
+    }
+}
+
 /// A space's name in a system's lines: its part, and where it is.
 fn space_name(cx: &Cx, e: &Enclosure) -> String {
     format!("`{}` space at {}", cx.ev.parts[e.part].name, pt((e.lo + e.hi) * 0.5))
@@ -904,68 +924,57 @@ fn space_name(cx: &Cx, e: &Enclosure) -> String {
 
 /// Spaces joined by openings between them: one network, an air node per space, the openings
 /// between them as orifices (an elongated space, a channel, is a node too, its flow reported).
-/// Wall losses per space by fixed-point (each node's heat less what its walls lose at its rise).
+/// Each space loses heat through its walls too: all of it, where no air passes through.
 fn solve_system(cx: &Cx, amb: f64, out: &mut [Enclosure], members: &[usize], inner: &[(usize, usize, Vent)], notes: &mut Vec<String>) {
     let ua: Vec<f64> = members.iter().map(|&i| wall_ua(cx, out[i].part, out[i].lo, out[i].hi)).collect();
     let heat: Vec<f64> = members.iter().map(|&i| out[i].heat_w).collect();
     let links: Vec<&(usize, usize, Vent)> = inner.iter().filter(|(a, b, _)| members.contains(a) && members.contains(b)).collect();
-    let build = |q: &[f64]| {
-        let mut net = Network::default();
-        let room = net.room("room", amb);
-        let nodes: Vec<usize> = members.iter().enumerate().map(|(m, _)| net.inside(&format!("space{m}"), q[m])).collect();
-        for (m, &i) in members.iter().enumerate() {
-            for (k, v) in out[i].vents.iter().enumerate() {
-                match &v.fan {
-                    Some((size, blows_in, _)) => {
-                        let curve = super::heat::fan_curve(*size);
-                        let (a, b) = if *blows_in { (room, nodes[m]) } else { (nodes[m], room) };
-                        net.add(&format!("fan{m}_{k}"), a, b, BranchKind::Fan { curve }, v.at.z);
-                    }
-                    None => {
-                        net.add(&format!("vent{m}_{k}"), room, nodes[m], BranchKind::Orifice { area_mm2: v.area, cd: 0.61 }, v.at.z);
-                    }
+    let mut net = Network::default();
+    let room = net.room("room", amb);
+    let nodes: Vec<usize> = members.iter().enumerate().map(|(m, _)| net.inside(&format!("space{m}"), heat[m])).collect();
+    for (m, &i) in members.iter().enumerate() {
+        for (k, v) in out[i].vents.iter().enumerate() {
+            match &v.fan {
+                Some((size, blows_in, _)) => {
+                    let curve = super::heat::fan_curve(*size);
+                    let (a, b) = if *blows_in { (room, nodes[m]) } else { (nodes[m], room) };
+                    net.add(&format!("fan{m}_{k}"), a, b, BranchKind::Fan { curve }, v.at.z);
+                }
+                None => {
+                    net.add(&format!("vent{m}_{k}"), room, nodes[m], BranchKind::Orifice { area_mm2: v.area, cd: 0.61 }, v.at.z);
                 }
             }
         }
-        for (l, (a, b, v)) in links.iter().enumerate() {
-            let (ma, mb) = (members.iter().position(|x| x == a).unwrap_or(0), members.iter().position(|x| x == b).unwrap_or(0));
-            net.add(&format!("link{l}"), nodes[ma], nodes[mb], BranchKind::Orifice { area_mm2: v.area, cd: 0.61 }, v.at.z);
-        }
-        net
-    };
-    let mut q = heat.clone();
-    let mut result = flow(&build(&q));
-    for _ in 0..30 {
-        let Ok(r) = result.as_ref() else { break };
-        let mut change = 0.0f64;
-        for m in 0..members.len() {
-            let rise = r.node(&format!("space{m}")).map_or(0.0, |n| n.temp_c - amb);
-            let want = (heat[m] - ua[m] * rise).max(0.0);
-            let next = 0.5 * (q[m] + want);
-            change = change.max((next - q[m]).abs());
-            q[m] = next;
-        }
-        result = flow(&build(&q));
-        if change < 1e-4 * heat.iter().sum::<f64>().max(1e-9) {
-            break;
-        }
     }
+    for (l, (a, b, v)) in links.iter().enumerate() {
+        let (ma, mb) = (members.iter().position(|x| x == a).unwrap_or(0), members.iter().position(|x| x == b).unwrap_or(0));
+        net.add(&format!("link{l}"), nodes[ma], nodes[mb], BranchKind::Orifice { area_mm2: v.area, cd: 0.61 }, v.at.z);
+    }
+    for (m, node) in nodes.iter().enumerate() {
+        net.walls.push((*node, ua[m]));
+    }
+    let result = flow(&net);
     let names: Vec<String> = members.iter().map(|&i| space_name(cx, &out[i])).collect();
     match result {
         Ok(r) => {
             for (m, &i) in members.iter().enumerate() {
                 let e = &mut out[i];
                 e.wall_ua = ua[m];
-                e.wall_w = heat[m] - q[m];
+                let mut still = false;
                 if let Some(n) = r.node(&format!("space{m}")) {
                     e.flow_m3h = n.inflow_m3h;
+                    e.wall_w = ua[m] * (n.temp_c - amb);
+                    // (Under a hundredth of what the walls take away.)
+                    still = heat[m] > 0.0 && n.inflow_m3h / 3600.0 * airflow::air_density(n.temp_c) * airflow::CP_AIR < 0.01 * ua[m];
                     if heat.iter().any(|&h| h > 0.0) || e.fans > 0 || members.iter().any(|&j| j != i) {
                         e.air_c = Some(n.temp_c);
                     }
                 }
                 e.lines.push(format!("one of {} air spaces joined by openings between them, solved together (an air node each)", members.len()));
-                if heat[m] > 0.0 {
-                    e.lines.push(format!("{} W leaves through its walls ({} W/K), {} W with the air", trim((e.wall_w * 100.0).round() / 100.0), trim((ua[m] * 1000.0).round() / 1000.0), trim((q[m] * 100.0).round() / 100.0)));
+                if still {
+                    e.lines.push(format!("next to no air passes through it (its openings are at one height, or lead nowhere), so its {} W leaves through its walls ({} W/K): one opening low and one high would carry it out", trim((heat[m] * 100.0).round() / 100.0), trim((ua[m] * 1000.0).round() / 1000.0)));
+                } else if heat[m] > 0.0 {
+                    e.lines.push(format!("{} W leaves through its walls ({} W/K), {} W with the air", trim((e.wall_w * 100.0).round() / 100.0), trim((ua[m] * 1000.0).round() / 1000.0), trim(((heat[m] - e.wall_w).max(0.0) * 100.0).round() / 100.0)));
                 }
                 for (k, v) in e.vents.clone().iter().enumerate() {
                     let name = if v.fan.is_some() { format!("fan{m}_{k}") } else { format!("vent{m}_{k}") };
@@ -999,6 +1008,9 @@ fn solve_system(cx: &Cx, amb: f64, out: &mut [Enclosure], members: &[usize], inn
                     airflow::AirflowError::Stagnant { .. } => "no way for air to flow through these joined spaces: an opening to the room at each end (or a fan)".to_string(),
                     other => format!("not solved: {other}"),
                 });
+            }
+            for (m, &i) in members.iter().enumerate() {
+                by_walls(&mut out[i], amb, ua[m]);
             }
         }
     }

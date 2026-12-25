@@ -41,7 +41,7 @@ fn covers(want: Option<&str>, d: &Diag) -> bool {
 }
 
 /// The parts a W0570 says are run into, each once.
-fn ran_into(msg: &str) -> Vec<String> {
+pub(crate) fn ran_into(msg: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for (i, m) in msg.match_indices("runs into `") {
         if let Some(name) = msg[i + m.len()..].split('`').next().map(|n| n.split(" (").next().unwrap_or(n).to_string())

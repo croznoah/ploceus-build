@@ -1,0 +1,26 @@
+design hex_standoff "M4 hex standoff, 10 AF x 25, female-female, aluminium - make 6"
+
+param af = 10 in 7..20            // hex bar, across flats
+param length = 25 in 24..100      // over the end faces
+param drill_depth = 10 in 6..10   // full 3.3 mm; the drill tip goes 1 mm further. Tap M4x0.7-6H, 8 deep
+param mouth = 0.5 in 0.2..0.8     // 45 degree lead-in at each thread
+param face_d = 9.5 in 7..20       // flat end face left by the 30 degree turned chamfer
+
+let r_out = af                    // beyond the hex corners
+let ch = (r_out - face_d/2) * tan(30)
+
+part standoff material al6061 made: machined {
+  body = hex(af: af, h: length)
+  turned = intersect revolve(polygon([0, 0], [face_d/2, 0], [r_out, ch], [r_out, length - ch], [face_d/2, length], [0, length])) at {x: 0, y: 0, z: 0}
+  thread_a = cut hole(M4 tap, depth: drill_depth) at {x: 0, y: 0, z: length} along -z
+  thread_b = cut hole(M4 tap, depth: drill_depth) at {x: 0, y: 0, z: 0} along +z
+  mouth_a = cut cone(d1: 3.3 + 2*mouth, d2: 3.3, depth: mouth) at {x: 0, y: 0, z: length} along -z
+  mouth_b = cut cone(d1: 3.3 + 2*mouth, d2: 3.3, depth: mouth) at {x: 0, y: 0, z: 0} along +z
+}
+
+tolerance height(standoff) 0.1
+tolerance standoff general medium
+
+check single_solid(standoff)
+check height(standoff) == length
+check makeable(standoff)

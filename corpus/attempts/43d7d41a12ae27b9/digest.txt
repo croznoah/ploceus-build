@@ -1,0 +1,35 @@
+heron: garden heron on one leg, 30 cm, PETG, pegged to the ground
+built in 4986 ms, 4 parts, 1 error, 2 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 half1.neck, W0755 base, W0599 half1.beak (each with its fix under `problems` at the end)
+
+part base (PETG): 201.395 x 157.395 x 33 mm (x -100.698..100.698, y -78.698..78.698, z 0..33), 513,357 mm³, 29 faces, keeps 15.2 ml of water standing after a rinse (33 mm deep), 5 holes or loops through
+  (9 features built; --detail base lists them)
+
+part leg (PETG, printed): 48 x 14.5 x 176 mm (x -24..24, y -7.25..7.25, z 0..176), 40,180 mm³, 63 faces, 1 hole or loop through
+  (3 features built; --detail leg lists them)
+
+part half1 (PETG, printed): 212.714 x 29.842 x 196.278 mm (x -96.872..115.842, y -29.842..0, z 101.67..297.948), 134,378 mm³, 31 faces, 5 SEPARATE SOLIDS (not joined)
+  neck    loft ellipse 30x32 to ellipse 23x24 to ellipse 18x18 to ellipse 17x17 to ellipse 22x19 to ellipse 12x12 (smooth) along spline path through 6 points (127.98 mm long)  FAILED (see problems)
+  (9 more features built; --detail half1 lists them)
+
+part half2 (PETG, printed): 212.714 x 29.842 x 196.278 mm (x -96.872..115.842, y 0..29.842, z 101.67..297.948), 134,378 mm³, 32 faces, 5 SEPARATE SOLIDS (not joined)
+  neck    loft ellipse 30x32 to ellipse 23x24 to ellipse 18x18 to ellipse 17x17 to ellipse 22x19 to ellipse 12x12 (smooth) along spline path through 6 points (127.98 mm long)  FAILED (see problems)
+  (9 more features built; --detail half2 lists them)
+
+problems
+error[E0520] half1.neck: the path bends tighter near (38.0, 0.0, 222.0) (radius 15.966 mm) than the outlines reach from it (16.000 mm): the loft would run into itself
+  --> design.weave:45:5
+   |  neck = add loft(ellipse(30, 32), ellipse(23, 24), ellipse(18, 18), ellipse(17, 17), ellipse(22, 19), ellipse(12, 12),
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+warning[W0755] 3 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `base` (0.2 mm from `leg`), `half1` (0.11 mm from `leg`), `half2` (0.11 mm from `leg`)
+  --> design.weave:19:6
+   = fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.2 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: `foot = chamfer edges(stone.bottom, recess) 0.4` in `base`; widen the gap to 0.3 mm in `half1`, `half2`
+   = may only come from `half1.neck` failing: fix that first, then look at this again
+warning[W0599] the design is a figure (`half1.beak`, `half1.wing_a`, `half1.eye`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:48:5
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {`)
+   = may only come from `half1.neck` failing: fix that first, then look at this again
+summarised: the full digest is 13015 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; first error[E0520] half1.neck; fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines; all of them, with fixes, under `problems` above

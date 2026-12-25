@@ -1,0 +1,76 @@
+design vent_hood "Fume hood for a soldering station: folded 1 mm steel, riveted, 120 mm fan on the sloped back"
+param w = 300 mm in 260..500            // outside width
+param d = 200 mm in 180..300            // outside depth
+param h = 280 mm in 250..400            // outside height
+param t = 1 mm                          // sheet
+param back_h = 90 mm in 60..110         // upright part of the back
+param top_d = 80 mm in 50..100          // flat part of the top
+param flange = 15 mm in 13..20          // rivet flanges of the sides
+param lip = 20 mm in 16..40             // front lip
+
+let r = t                               // inside bend radius
+// Outside profile seen from the right, (y, z): foot, knee, crown, brow
+let run = d - top_d
+let rise = h - back_h
+let slope = atan2(rise, run)            // back's angle from level
+let k1 = tan((90 - slope)/2)
+let k2 = tan(slope/2)
+let yb = d/2
+let yc = d/2 - run
+// The same profile moved in by e
+let knee(e) = [yb - e, back_h - e*k1]
+let crown(e) = [yc - e*k2, h - e]
+let corners_in = [[-d/2 + t, 0], [yb - t, 0], knee(t), crown(t), [-d/2 + t, h - t]]
+
+// Along the slope: u up from its middle, out from its outer face
+let ny = sin(slope)
+let nz = cos(slope)
+let sy(u, out) = (yb + yc)/2 - u*nz + out*ny
+let sz(u, out) = (back_h + h)/2 + u*ny + out*nz
+
+let rx = w/2 - 8.5                      // rivet lines
+let ru = sqrt(run*run + rise*rise)/2 - 27
+let fan_p = 105                         // 120 mm fan: screw pitch
+let fan_t = 25
+
+part shell material dx51d made: sheet {
+  body = stroke([yb - t/2, 0], knee(t/2), crown(t/2), [-d/2 + t/2, h - t/2], [-d/2 + t/2, h - lip], w: t, r: r + t/2, h: w) at {x: -w/2, y: 0, z: 0} along +x
+  grille = cut hex(af: 9.5, h: 6) at [for p in hexgrid(11.5, d: 106): {x: p[1], y: sy(p[2], 3), z: sz(p[2], 3)}] along [0, -ny, -nz]
+  fan_holes = cut hole(d: 4.5, depth: 5) at [for a in [-1, 1], b in [-1, 1]: {x: a*fan_p/2, y: sy(b*fan_p/2, -t), z: sz(b*fan_p/2, -t)}] along [0, ny, nz]
+  cable = cut rounded_box(45, 60, h: 10, r: 6) at {x: 0, y: yb + 5, z: 0} along -y
+  riv_back = cut hole(3.2x6 blind rivet, depth: 5) at [for a in [-1, 1], z in [22, back_h - 20]: {x: a*rx, y: yb, z: z}] along -y
+  riv_slope = cut hole(3.2x6 blind rivet, depth: 5) at [for a in [-1, 1], u in [-ru, 0, ru]: {x: a*rx, y: sy(u, 0), z: sz(u, 0)}] along [0, -ny, -nz]
+  riv_top = cut hole(3.2x6 blind rivet, depth: 5) at [for a in [-1, 1], y in [-d/2 + 20, yc - 18]: {x: a*rx, y: y, z: h}] along -z
+  riv_lip = cut hole(3.2x6 blind rivet, depth: 5) at [for a in [-1, 1]: {x: a*rx, y: -d/2, z: h - 12}] along +y
+}
+
+for i, s in [-1, 1] {
+  part side[i] material dx51d made: sheet {
+    body = polygon(corners_in[1], corners_in[2], corners_in[3], corners_in[4], corners_in[5], h: flange) at {x: s*w/2, y: 0, z: 0} along (if s > 0 then -x else +x)
+    hollow = cut pocket(inset: t, depth: flange - t) on body.top
+    bend_in = fillet edges(hollow.floor) r
+    bend_out = fillet body.bottom.edges (r + t)
+    relief = cut cylinder(d: 7, h: 60) at [for p in corners_in: {x: s*w/2 - 30, y: p[1], z: p[2]}] along +x
+    riv_back = cut hole(3.2x6 blind rivet, depth: 5) at [for z in [22, back_h - 20]: {x: s*rx, y: yb, z: z}] along -y
+    riv_slope = cut hole(3.2x6 blind rivet, depth: 5) at [for u in [-ru, 0, ru]: {x: s*rx, y: sy(u, 0), z: sz(u, 0)}] along [0, -ny, -nz]
+    riv_top = cut hole(3.2x6 blind rivet, depth: 5) at [for y in [-d/2 + 20, yc - 18]: {x: s*rx, y: y, z: h}] along -z
+    riv_lip = cut hole(3.2x6 blind rivet, depth: 5) at {x: s*rx, y: -d/2, z: h - 12} along +y
+    bench = cut cylinder(d: 4.5, h: 4) at [for y in [-60, 60]: {x: s*rx, y: y, z: -1}] along +z
+  }
+}
+
+part fan reference {                    // blows out: its strut side faces away from the hood
+  frame = std.fan("120x25") at {x: 0, y: sy(0, fan_t), z: sz(0, fan_t)} along [0, -ny, -nz]
+}
+
+hardware 3.2x6 blind rivet x4 at shell.riv_back "back to sides"
+hardware 3.2x6 blind rivet x6 at shell.riv_slope "slope to sides"
+hardware 3.2x6 blind rivet x4 at shell.riv_top "top to sides"
+hardware 3.2x6 blind rivet x2 at shell.riv_lip "lip to sides"
+hardware M4x35 pan head screw x4 at shell.fan_holes nut: lock washer: nut "fan, heads inside the hood"
+
+check makeable(shell, side[1], side[2])
+check width(shell) == w
+check depth(shell) == d
+check gap(side[1], side[2]) >= 220
+check clearance(fan, side[1]) >= 20

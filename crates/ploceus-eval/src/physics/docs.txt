@@ -15,6 +15,8 @@ Heat (top level, or inside a `loadcase name { ... }`):
   heat 2 W in board           a part that makes heat (all through it)
   heat 0.5 W on board.top     on faces; `at {x, y, z}` for a spot
   heat 60 degC on cup.base    a face held at a temperature (a hot drink, a heated bed)
+                              (a line outside any loadcase counts in all of them: what runs in one
+                              case only goes inside it)
   fan 40 mm on case.back toward -y   a fan over a vent (blowing in unless `toward` points out)
   contact paste between chip, sink   what is between two parts that touch: paste, pad, glue or dry
                               (dry without a line); from a data sheet, `contact 0.3 K/W between relay, sink`
@@ -37,7 +39,8 @@ Heat (top level, or inside a `loadcase name { ... }`):
                                                about a second): flow per opening against the
                                                network, and where the air is dead
   Vents are holes up to 16 mm across (a 48 mm round hole or 44 mm slot in a flat wall when
-  the heat is otherwise in no enclosure: "uncovered opening"; one opening alone moves no air). Bays joined by a hole in an inner wall, or a channel, are
+  the heat is otherwise in no enclosure: "uncovered opening"; one opening alone, or all
+  at one height, moves next to no air: the walls carry the heat). Bays joined by a hole in an inner wall, or a channel, are
   solved together, an air node each; the digest gives what each inner opening carries.
 
 Warming up and cooling down (the same heat lines, followed over time from the room's temperature):
@@ -143,8 +146,12 @@ Mechanisms (from the `assembly` joints):
   check cycle(crank)                           drive one joint through its range: the others'
                                                ranges, dead points, collisions, rubbing
                                                (joints nothing couples are held where built)
-  check drive_torque(crank, case: lift) <= 200 N*mm    input effort for a load case + weight
+  check drive_torque(crank, case: lift) <= 200 N*mm    input effort for a load case + weight, nothing
+                                               rubbing: a plain screw thread takes 4 to 8 times it
   check holds_at(lid, 60, friction: 30 N*mm)   `spring: 2 N*mm/deg`, `rest: 0`
+  check sequence("top=5", "leg1=90, leg2=90", "top=90")   folding or unlocking, step by step: each
+                                               step moves the joints it names from where they are,
+                                               and every pair of parts is looked at on the way
   check one_way(pawl, ratchet)                 a ratchet: which way the wheel runs free, how far
                                                it slips back, whether the load pulls the pawl in
                                                (`free: -y` asks for that way, right hand)

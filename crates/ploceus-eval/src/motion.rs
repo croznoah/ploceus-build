@@ -1063,6 +1063,56 @@ impl<'s> Pairs<'s> {
     }
 }
 
+/// Two parts that run into each other as several joints move: which, at which look, how much they
+/// share there, and what of each.
+pub(crate) struct Hit {
+    pub a: String,
+    pub b: String,
+    pub look: usize,
+    pub volume: f64,
+    pub at: String,
+}
+
+/// The first look at which two parts share space that do not where they are modelled (look 0),
+/// `frames` putting each part at each look. (What is modelled in another part, a press fit or a
+/// screw in its hole, is said elsewhere; a soft part gives way.)
+pub(crate) fn first_hit(ev: &Ev, soft: &[&str], frames: &[Vec<Frame>]) -> Option<Hit> {
+    let solids: Vec<Option<Solid>> = ev.parts.iter().map(|p| p.body.as_ref().filter(|_| !soft.contains(&p.name.as_str())).map(Solid::new)).collect();
+    let n = ev.parts.len();
+    let mut asked = Vec::new();
+    for i in 0..n {
+        for j in i + 1..n {
+            let looks = frames[i].len();
+            let moves = (1..looks).any(|k| {
+                let (at, home) = (seen_from(&frames[i][k], &frames[j][k]), seen_from(&frames[i][0], &frames[j][0]));
+                at.origin.distance(home.origin) > 1e-7 || at.x.distance(home.x) + at.y.distance(home.y) > 1e-9
+            });
+            if solids[i].is_some() && solids[j].is_some() && moves && !(ev.parts[i].reference && ev.parts[j].reference) {
+                asked.push((i, j));
+            }
+        }
+    }
+    let hits = ploceus_kernel::par::map(&asked, |&(i, j)| {
+        let side = |i: usize| Some(Swept { solid: solids[i].as_ref()?, name: &ev.parts[i].name });
+        let (a, b) = (side(i)?, side(j)?);
+        let vals: Vec<f64> = (0..frames[i].len()).map(|k| k as f64).collect();
+        let (pose_a, pose_b) = (|v: f64| frames[i][v as usize], |v: f64| frames[j][v as usize]);
+        let pairs = Pairs::new(&vals, a, &pose_a, b, &pose_b);
+        let share = |k: usize| pairs.first(k, &frames[i][k], &frames[j][k], shared);
+        let mut first = None;
+        for k in (0..vals.len()).filter(|&k| pairs.at(k).next().is_some()) {
+            if let Some((volume, _, common)) = share(k) {
+                if k > 0 {
+                    first = Some(Hit { a: a.name.into(), b: b.name.into(), look: k, volume, at: pairs.contacts(&common, &frames[i][k], &frames[j][k]) });
+                }
+                break;
+            }
+        }
+        first
+    });
+    hits.into_iter().flatten().min_by_key(|h| h.look)
+}
+
 /// The steps of a [`sweep`] do not depend on each other, so they are worked out on all cores.
 fn runs(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync), b: Swept, pose_b: &(dyn Fn(f64) -> Frame + Sync), sample: bool) -> Vec<Run> {
     // Where their meshes meet: most pairs never do.
@@ -2223,6 +2273,13 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
         hits.sort_by(|x, y| x.1.total_cmp(&y.1));
         let mut parts_msg: Vec<String> = Vec::new();
         let mut fix_for: Option<String> = None;
+        // What it runs into that a joint of its own moves: it may only have to go first.
+        let first = hits.iter().find_map(|h| {
+            let name = h.0.split(" (").next().unwrap_or(&h.0);
+            let o = joints.iter().find(|o| o.part != j.part && !moved.contains(&o.part) && !o.endless && (o.part == name || o.carries.iter().any(|c| c == name)))?;
+            let end = |j: &Joint| trim(r2(if j.range.0.abs() > j.range.1.abs() { j.range.0 } else { j.range.1 }));
+            (!j.endless).then(|| format!("if `{0}` is moved out of the way first, write the order it is done in, with as many steps as it takes (one may lift a part a little and a later one lower it): `check sequence(\"{0}={1}\", \"{2}={3}\")` looks all along every step, and stands in for this warning. Otherwise ", o.part, end(o), j.part, end(j)))
+        });
         // Gear teeth that only touch all along: made with no play between them.
         let geared = |part: &str| ev.part_index.get(part).is_some_and(|&k| !crate::mech::gears_of(ev, k).is_empty() || ev.parts[k].features.iter().any(|f| f.summary.contains("gear ") && f.summary.contains(" teeth ")));
         let or_limit = if j.endless { "" } else { ", or limit `range`" };
@@ -2264,10 +2321,10 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
             parts_msg.push(msg);
         }
         let snap = " If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason";
-        let fix = match fix_for {
+        let fix = match fix_for.filter(|_| first.is_none()) {
             _ if teeth_touch => "the gears' teeth touch with no play between them: give one gear of each pair `backlash: 0.15` (its teeth that much thinner); a `meshes` check on the pair says how much play it has".to_string(),
             Some(name) => format!("if `{name}` is fixed to `{p}` (screwed to it, sitting in it) and moves with it, say so in the assembly: `{name} with {p}`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out){or_limit}; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name.{snap}", p = j.part),
-            None => format!("make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out){or_limit}; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name.{snap}"),
+            None => format!("{}make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out){or_limit}; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name.{snap}", first.as_deref().unwrap_or("")),
         };
         let n = parts_msg.len();
         let mut msg = parts_msg.join("; ");

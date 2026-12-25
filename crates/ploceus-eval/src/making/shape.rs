@@ -237,6 +237,21 @@ impl<'a> Shape<'a> {
         c.n[0].dot(c.n[1]) > -0.906 && self.clear(from, out) && self.runs_out(from, a)
     }
 
+    /// Whether a drill leaves this corner: round a hole, where its wall meets the cone its point
+    /// makes at the bottom.
+    pub fn drill_point(&self, c: &Corner) -> bool {
+        let of = |f: FaceId| self.b.surface_of(f);
+        let (wall, tip) = match (of(c.faces[0]), of(c.faces[1])) {
+            (Surface::Cylinder { frame, .. }, Surface::Cone { frame: t, .. }) | (Surface::Cone { frame: t, .. }, Surface::Cylinder { frame, .. }) => (frame, t),
+            _ => return false,
+        };
+        let on_axis = wall.z.cross(tip.z).length() < 1e-3 && (tip.origin - wall.origin).cross(wall.z).length() < 1e-3;
+        // (Both look in at the axis: a hole, not a step on a shaft.)
+        let r = c.p - wall.origin;
+        let out = r - wall.z * r.dot(wall.z);
+        on_axis && c.n.iter().all(|n| n.dot(out) < 0.0) && out.length() < 25.0
+    }
+
     /// Whether `p`, just off the skin, is in a groove down the side of a hole, that a broach pulled
     /// through the hole along `a` leaves: a keyway, a spline, the flat of a D.
     pub fn broached(&self, p: Vec3, a: Vec3) -> bool {

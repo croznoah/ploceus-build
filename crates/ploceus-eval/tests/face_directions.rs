@@ -31,7 +31,7 @@ fn problems_name_the_way_a_face_points() {
     let m = evaluate(src);
     let r = rendered(&m, src);
     // A misspelt face: the face offered says which way it points.
-    assert!(r.contains("did you mean `arm.top`? (`arm.top` faces +y)"), "{r}");
+    assert!(r.contains("did you mean `arm.top`? Its faces: side(-z), side(-x), side(+z), side(+x), top (`arm.top` faces +y)"), "{r}");
     // A cut that misses: the face it was placed on, and which way that is.
     assert!(r.contains("`miss` does not change the part (placed on `arm.top`, which faces +y)"), "{r}");
 }

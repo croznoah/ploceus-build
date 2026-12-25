@@ -1,0 +1,67 @@
+heron: garden heron on one leg, 30 cm, PETG, pegged to the ground
+built in 2964 ms, 4 parts, 1 error, 5 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 half1.bird, W0752 base, W0755 base, W0755 leg, W0520 leg, W0599 half1.beak (each with its fix under `problems` at the end)
+
+part base (PETG): 201.395 x 157.395 x 33 mm (x -100.698..100.698, y -78.698..78.698, z 0..33), 512,915 mm³, 29 faces, keeps 16.9 ml of water standing after a rinse (31.2 mm deep), 5 holes or loops through
+  (9 more features built; --detail base lists them)
+
+part leg (PETG, printed): 48 x 15 x 176 mm (x -24..24, y -7.5..7.5, z 0..176), 41,660 mm³, 63 faces, 1 hole or loop through
+  (3 more features built; --detail leg lists them)
+
+part half1 (PETG, printed): 190.021 x 48.5 x 196.278 mm (x -74.18..115.842, y -42..6.5, z 101.67..297.948), 64,284.3 mm³, 18 faces, 5 SEPARATE SOLIDS (not joined)
+  bird    loft ellipse 7x12 to ellipse 30x32 to ellipse 56x52 to ellipse 52x48 to ellipse 29x28 to ellipse 20x20 to ellipse 18x18 to ellipse 22x20 to ellipse 13x13 (smooth) along spline path through 9 points (273.86 mm long)  FAILED (see problems)
+  split   box 400x100x400                                   skipped: uses `bird`, which failed
+  socket  box 14.4x15.4x176.5                               skipped: uses `bird`, which failed
+  (6 more features built; --detail half1 lists them)
+
+part half2 (PETG, printed): 190.021 x 48.5 x 196.278 mm (x -74.18..115.842, y -6.5..42, z 101.67..297.948), 64,284.3 mm³, 18 faces, 5 SEPARATE SOLIDS (not joined)
+  bird    loft ellipse 7x12 to ellipse 30x32 to ellipse 56x52 to ellipse 52x48 to ellipse 29x28 to ellipse 20x20 to ellipse 18x18 to ellipse 22x20 to ellipse 13x13 (smooth) along spline path through 9 points (273.86 mm long)  FAILED (see problems)
+  split   box 400x100x400                                   skipped: uses `bird`, which failed
+  socket  box 14.4x15.4x176.5                               skipped: uses `bird`, which failed
+  (6 more features built; --detail half2 lists them)
+note[N0305] stability: `leg` tips over if tilted 3.7 deg, over the edge of its footprint near x 0, y 5. A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower
+note[N0200] screws: M6 through `base.holes` x4 go into nothing in the design (as screws into a wall should)
+note[N0112] outline: `half2` front fills 18% of its hull, 0.97 wide per tall, 1 notch (top 81% of the hull, 100% deep), 0 holes; right fills 50% of its hull, … [more: --detail N0112]
+note[N0112] outline: `half1` front fills 18% of its hull, 0.97 wide per tall, 1 notch (top 81% of the hull, 100% deep), 0 holes; right fills 49% of its hull, … [more: --detail N0112]
+note[N0112] outline: `base` front fills 93% of its hull, 6.13 wide per tall, 2 notches (top-left 4% of the hull, 33% deep; top-right 1% of the hull, 12% deep), … [more: --detail N0112]
+note[N0102] stands on the table (z 0) on: `base.stone` within x -100..100, y -78..78; `base.socket` within x -24.2..24.2, y -7.7..7.7; `base.recess` within x … [more: --detail N0102]
+note[N0202] bill of materials: make base (651.4 g PETG, 512.9 cm³), leg (52.9 g PETG, 41.7 cm³), half1 (81.6 g PETG, 64.3 cm³), half2 (81.6 g PETG, 64.3 cm³)
+note[N0111] sharp outside edges running into the rounds on `leg`: 12 (12 along y within [x -24..24, y -5..5, z 0..176])
+note[N0110] gaps between parts: `base` to `leg` 0.2 mm at the closest, near (-6.8, -7.6, 33); 2 other pairs more than 10 mm apart
+note[N0604] print: `base` lies on its -z side as modelled: 201.4 x 157.3 x 33 mm, 23606.7 mm² on the bed; needs support under 1 face (446.6 mm²): … [more: --detail N0604]
+note[N0604] print: `leg` lies on its -y side (`print: -y`): 48 x 176 x 15 mm, 1872.1 mm² on the bed; needs no support
+note[N0604] print: `half1` lies on its +x side (picked by `print: auto`; as modelled it would need 3652.2 mm² of support): 48.5 x 196.3 x 190 mm, 0 mm² on the … [more: --detail N0604]
+note[N0604] print: `half2` lies on its +x side (picked by `print: auto`; as modelled it would need 3641 mm² of support): 48.5 x 196.3 x 190 mm, 0 mm² on the … [more: --detail N0604]
+note[N0602] material: `base` PETG 651.4 g solid, about 651.4 g printed, 213.25 m of filament; `leg` PETG 52.9 g solid, about 52.9 g printed, 17.32 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `base`; plate 2: `leg`, `half1`, `half2`); export writes one 3MF per plate
+note[N0702] water: `base` fills with up to 0.14 ml in 4 basin(s), 0.14 ml stays after draining: basin 1 on `base.holes.bore`: 0.03 ml, 0.8 mm deep, lowest at … [more: --detail N0702]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+problems
+error[E0520] half1.bird: the path bends tighter near (34.0, 0.0, 230.0) (radius 15.346 mm) than the outlines reach from it (28.000 mm): the loft would run into itself
+  --> design.weave:43:5
+   |  bird = loft(ellipse(7, 12), ellipse(30, 32), ellipse(56, 52), ellipse(52, 48), ellipse(29, 28), ellipse(20, 20), ellipse(18, 18), ellipse(22, 20), ellipse(13, 13),
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+   = downstream: skipped `half1.split`, `half1.socket`; everything else was built, so fixing this line is the whole fix for them
+warning[W0752] base: `base` lying on its -z side bridges too far: `recess.opening` a flat underside bridging 15.4 mm, more than the 15 mm the material spans, 446.6 mm² at [x -24.2..24.2, y -7.7..7.7, z 8.4] (`recess.opening` faces -z)
+  --> design.weave:19:6
+   = fix: narrow the opening to 15 mm or less, or split the span with ribs under it: `recess_rib = add box(48.4, 1.6, h: 8.4) at {x: 0, y: 0, z: 0}` (not tried in time, so build it to check) as the part's last line (built and checked: the shorter bridges hold)
+warning[W0755] base: the sharp bottom edge of `base` on the bed (`stone.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `leg` is 0.2 mm beside it at (24.2, -4.8, 0): the flare closes the gap there, so the fit binds (`stone.bottom` faces -z)
+  --> design.weave:19:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(stone.bottom, recess) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0755] leg: the sharp bottom edge of `leg` on the bed (`body.top`) flares out about 0.2 mm in the first layer (elephant foot), and `half1` is 0.08 mm beside it at (3.6, -7.5, 173.5): the flare closes the gap there, so the fit binds (`body.top` faces -y)
+  --> design.weave:32:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(body.top, soft) 0.4` (not tried in time, so build it to check) as the part's last line
+   = may only come from `half1.bird` failing: fix that first, then look at this again
+warning[W0520] parts `leg` and `half1` overlap: 2312.549 mm³ of both, within x -7.081..7, y -7.5..6.5, z 105.74..176
+  --> design.weave:42:8
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `half1.bird` failing: fix that first, then look at this again
+warning[W0599] the design is a figure (`half1.beak`, `half1.wing_a`, `half1.eye`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:46:5
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {`)
+   = may only come from `half1.bird` failing: fix that first, then look at this again
+summarised: the full digest is 13941 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 5 warnings; first error[E0520] half1.bird; fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines; all of them, with fixes, under `problems` above

@@ -155,7 +155,7 @@ fn sharp(s: &Shape, r: &mut Report, lost: &[FaceId]) {
             !(0..2).any(|k| c.n[1 - k].dot(c.n[k]) > -0.02 && s.clear(from, c.n[k]))
         })
         // Nor does a corner need rounding that a pointed cutter or a broach leaves in one pass.
-        .filter(|c| !s.vee(c) && !s.straight(c.edge).is_some_and(|a| s.broached(c.p + (c.n[0] + c.n[1]).normalized() * 0.05, a)))
+        .filter(|c| !s.vee(c) && !s.drill_point(c) && !s.straight(c.edge).is_some_and(|a| s.broached(c.p + (c.n[0] + c.n[1]).normalized() * 0.05, a)))
         .collect();
     if bad.is_empty() {
         r.ok("no sharp inside corners");

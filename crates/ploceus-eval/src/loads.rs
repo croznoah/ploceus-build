@@ -533,7 +533,7 @@ impl Resolver<'_> {
                 _ if let Some(r) = &leaning => format!("did you mean `{part}.{}.{r}`? It is the one nearest to facing that way", sel.feature),
                 (_, true) => "name a face that is still there (the digest lists each feature)".to_string(),
                 (Some(r), false) => match r.first().and_then(|r| suggest(r, present.iter().map(String::as_str))) {
-                    Some(s) => format!("did you mean `{part}.{}.{s}`?", sel.feature),
+                    Some(s) => format!("did you mean `{part}.{}.{s}`? Its faces: {}", sel.feature, present.join(", ")),
                     None => format!("its faces are: {}", present.iter().map(|r| format!("{part}.{}.{r}", sel.feature)).collect::<Vec<_>>().join(", ")),
                 },
                 (None, false) => format!("its faces are: {}", present.join(", ")),

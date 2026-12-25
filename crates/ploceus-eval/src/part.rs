@@ -3590,7 +3590,7 @@ impl Ev {
                 return Err(Fail::D(match axis_role_hint(role, &fi.instances[0].faces) {
                     Some((x, dir)) => d.fix(format!("did you mean `{}.{x}`? (it faces {dir})", fs.feature)),
                     None => match role_hint(role, &known) {
-                        Some(x) => d.fix(format!("did you mean `{}.{x}`?", fs.feature)),
+                        Some(x) => d.fix(format!("did you mean `{}.{x}`? Its faces: {}", fs.feature, names_of(&left(pm.body.as_ref(), &fs.feature, &fi.instances)))),
                         None => d.fix(format!("its faces are: {}", faces_and_ways(&left(pm.body.as_ref(), &fs.feature, &fi.instances)))),
                     },
                 }));
@@ -3670,7 +3670,7 @@ impl Ev {
                 return Err(Fail::D(match axis_role_hint(role, &fi.instances[0].faces) {
                     Some((x, dir)) => d.fix(format!("did you mean `{feat}.{x}`? (it faces {dir})")),
                     None => match role_hint(role, &known) {
-                        Some(x) => d.fix(format!("did you mean `{feat}.{x}`?")),
+                        Some(x) => d.fix(format!("did you mean `{feat}.{x}`? Its faces: {}", names_of(&left(body, base, &fi.instances)))),
                         None => d.fix(format!("its faces are: {}", faces_and_ways(&left(body, base, &fi.instances)))),
                     },
                 }));
@@ -3949,6 +3949,10 @@ fn left(body: Option<&Body>, feature: &str, made: &[Inst]) -> Vec<(String, Optio
     let there = |r: &str| body.is_some_and(|b| made.iter().any(|i| b.has_tag(&Tag { feature: feature.to_string(), role: r.to_string(), instance: i.number })));
     let left: Vec<_> = made[0].faces.iter().filter(|(r, _)| there(r)).cloned().collect();
     if left.is_empty() { made[0].faces.clone() } else { left }
+}
+
+fn names_of(faces: &[(String, Option<FacePlace>)]) -> String {
+    faces.iter().map(|f| f.0.as_str()).collect::<Vec<_>>().join(", ")
 }
 
 fn faces_and_ways(faces: &[(String, Option<FacePlace>)]) -> String {

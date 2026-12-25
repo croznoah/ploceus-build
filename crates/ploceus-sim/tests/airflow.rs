@@ -160,3 +160,36 @@ fn one_opening_alone_is_stagnant_whatever_its_size() {
         assert!(matches!(solve(&net), Err(AirflowError::Stagnant { .. })), "{area} mm², {heat} W: {:?}", solve(&net).map(|r| r.node("inside").map(|n| n.temp_c)));
     }
 }
+
+/// A bay whose openings into the next are all but level: hardly any air passes them. It used to
+/// stall the whole network, and the vented space beside it was called stagnant too. With their
+/// walls to lose heat through, both get an answer that moves smoothly as the openings part.
+#[test]
+fn a_bay_with_level_openings_does_not_stall_the_vented_one_beside_it() {
+    let mut last: Option<[f64; 2]> = None;
+    for k in 0..60 {
+        let up = f64::from(k) * 0.01;
+        let mut n = Network::default();
+        let room = n.room("room", 25.0);
+        let low = n.inside("space0", 2.0);
+        let hot = n.inside("space1", 12.0);
+        n.walls = vec![(low, 0.038), (hot, 0.074)];
+        for (i, (a, z)) in [(136.2, 74.6), (139.0, 64.8), (139.0, 70.8), (139.0, 77.7), (139.0, 83.8), (790.9, 115.7), (139.0, 100.1), (139.0, 106.2), (139.0, 113.1), (139.0, 119.1)].into_iter().enumerate() {
+            n.add(&format!("vent{i}"), room, hot, BranchKind::Orifice { area_mm2: a, cd: 0.61 }, z);
+        }
+        for (i, (a, z)) in [(33.4, 57.7), (48.6, 57.7 + up), (34.7, 57.7 + up)].into_iter().enumerate() {
+            n.add(&format!("link{i}"), low, hot, BranchKind::Orifice { area_mm2: a, cd: 0.61 }, z);
+        }
+        let r = solve(&n).unwrap_or_else(|e| panic!("openings {up} mm apart: {e}"));
+        assert!(r.converged, "openings {up} mm apart: {:?}", r.notes);
+        let t = ["space0", "space1"].map(|x| r.node(x).unwrap().temp_c);
+        // No warmer than its walls alone would leave it.
+        assert!(t[0] <= 25.0 + 2.0 / 0.038 + 0.1 && t[1] < 90.0, "openings {up} mm apart: {t:?}");
+        // The heat in is the heat out: by the walls and with the air.
+        let walls = 0.038 * (t[0] - 25.0) + 0.074 * (t[1] - 25.0);
+        let air: f64 = r.branches.iter().filter(|b| b.name.starts_with("vent")).map(|b| if b.m3h < 0.0 { -b.m3h / 3600.0 * air_density(t[1]) * CP_AIR * (t[1] - 25.0) } else { 0.0 }).sum();
+        assert!(near(walls + air, 14.0, 0.005), "openings {up} mm apart: {walls} W and {air} W");
+        assert!(last.is_none_or(|l| (0..2).all(|i| (t[i] - l[i]).abs() < 4.0)), "openings {up} mm apart: {t:?} after {last:?}");
+        last = Some(t);
+    }
+}

@@ -1,0 +1,27 @@
+built in 2 ms, 0 parts, 4 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0101 ., E0101 [ (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected a name after `.`, found `(`
+  --> design.weave:44:55
+   |  leg_holes = cut hole(d: 5.5, csk: 10.5) on body.(if s < 0 then top else bottom) at [for m in [-1, 1], z in [zt - 70, zt - 32]: {y: oy + m*mid(z), z: z}] through
+   |                                                  ^
+error[E0101] expected a name after `.`, found `(`
+  --> design.weave:45:56
+   |  beam_holes = cut hole(d: 5.5, csk: 10.5) on body.(if s < 0 then bottom else top) at [for z in [zt - 72, zt - 42]: {y: oy, z: z}] through
+   |                                                   ^
+error[E0101] expected a name after `.`, found `(`
+  --> design.weave:49:55
+   |  leg_holes = cut hole(d: 5.5, csk: 10.5) on body.(if s < 0 then top else bottom) at [for m in [-1, 1], z in [tie_z + 22, tie_z + 67]: {y: oy + m*mid(z), z: z}] through
+   |                                                  ^
+error[E0101] expected a direction for the grain, found `[`
+  --> design.weave:55:74
+   |  part leg[4*(h - 1) + 2*(e - 1) + f] material pine made: cut grain: [0, m*sin(splay), -cos(splay)] {
+   |                                                                     ^
+end: 4 errors, 0 warnings; first error[E0101] .; all of them, with fixes, under `problems` above
+nothing to render
+
+real	0m0.004s
+user	0m0.002s
+sys	0m0.001s

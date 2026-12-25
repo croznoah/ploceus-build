@@ -1,0 +1,57 @@
+design heron "garden heron on one leg, 30 cm, PETG, pegged to the ground"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+param leg_t   = 14.5 in 12..18      // leg thickness, side to side
+param leg_w   = 14 in 12..18      // leg width, front to back, above the ankle
+param base_l  = 200 in 170..215
+param base_w  = 156 in 130..200
+param base_h  = 22 in 18..30
+param gust    = 33.3 in 15..45    // design gust, m/s (33.3 = 120 km/h)
+param side_area = 0.0125          // m2, bird and leg seen from the side, rounded up
+param fit     = 0.2 in 0.1..0.4   // clearance per side in the leg sockets
+let wind = 0.5 * 1.25 * gust * gust * 1.2 * side_area   // N, drag coefficient 1.2
+let leg_top = 176
+let foot_w = leg_w + 5            // leg inside the base; the ankle must pass through it
+let pegs = [[74, 34], [74, -34], [-74, 34], [-74, -34]]
+let screws = [[0, 163], [24, 203]]
+
+part base material PETG color "#7d8078" {
+  stone = loft(ellipse(base_l, base_w), ellipse(base_l - 3, base_w - 3), ellipse(base_l - 22, base_w - 22), at: [0, base_h*0.6, base_h])
+  toe_a = add sweep(ellipse(11, 11), along: spline([4, 0, base_h], [30, 0, base_h + 2.5], [62, 0, base_h - 3])) at {x: 0, y: 0, z: 0}
+  toe_b = add sweep(ellipse(11, 11), along: spline([2, 3, base_h], [22, 20, base_h + 2.5], [46, 38, base_h - 3])) at {x: 0, y: 0, z: 0}
+  toe_c = add sweep(ellipse(11, 11), along: spline([2, -3, base_h], [22, -20, base_h + 2.5], [46, -38, base_h - 3])) at {x: 0, y: 0, z: 0}
+  toe_d = add sweep(ellipse(11, 11), along: spline([-4, 0, base_h], [-20, 0, base_h + 2], [-42, 0, base_h - 3])) at {x: 0, y: 0, z: 0}
+  ankle = add cone(34, 25, h: 12) at {x: 0, y: 0, z: base_h - 1}
+  socket = cut box(foot_w + 2*fit, leg_t + 2*fit, h: 60) at {x: 0, y: 0, z: -1}
+  recess = cut box(48 + 2*fit, leg_t + 2*fit, h: 9.4) at {x: 0, y: 0, z: -1}
+  holes = cut hole(M6 countersunk) on stone.top at [for p in pegs: {x: p[1], y: p[2]}] through
+}
+
+// T-shaped: goes in from under the base, its foot is trapped there. Printed on its side, so the layers run up the leg.
+part leg material PETG print: -y color "#b9a266" {
+  body = polygon([-24, 0], [24, 0], [24, 8], [foot_w/2, 8], [foot_w/2, 36], [leg_w/2, 44], [leg_w/2, 82],
+                 [foot_w/2, 90], [foot_w/2, 98], [leg_w/2, 106], [leg_w/2, leg_top], [-leg_w/2, leg_top],
+                 [-leg_w/2, 106], [-foot_w/2, 98], [-foot_w/2, 90], [-leg_w/2, 82], [-leg_w/2, 44], [-foot_w/2, 36],
+                 [-foot_w/2, 8], [-24, 8], h: leg_t) at {x: 0, y: leg_t/2, z: 0} along -y
+  soft = chamfer body.top.edges, body.bottom.edges 2.5
+  bolt = cut cylinder(d: 4.5, h: 40) at {x: screws[1][1], y: -20, z: screws[1][2]} along +y
+}
+
+for i, s in [-1, 1] {
+  part half[i] material PETG print: auto color "#aab4bd" {
+    bird = loft(ellipse(6, 10), ellipse(28, 30), ellipse(56, 52), ellipse(54, 48), ellipse(26, 26), along: spline([-94, 0, 106], [-50, 0, 137], [-8, 0, 168], [24, 0, 198], [38, 0, 218]),
+                at: [0, 0.3, 0.62, 0.84, 1]) at {x: 0, y: 0, z: 0}
+    neck = add loft(ellipse(30, 32), ellipse(23, 24), ellipse(18, 18), ellipse(17, 17), ellipse(22, 19), ellipse(12, 12),
+                along: spline([22, 0, 194], [38, 0, 222], [27, 0, 249], [27, 0, 272], [42, 0, 287], [62, 0, 286]),
+                at: [0, 0.27, 0.5, 0.68, 0.86, 1]) at {x: 0, y: 0, z: 0}
+    beak = add cone(12.5, 3, h: 62) at {x: 54, y: 0, z: 287} along [1, 0, -0.1]
+    crest = add loft(ellipse(9, 9), ellipse(7, 7), ellipse(3, 3), along: spline([36, 0, 293], [14, 0, 293], [-12, 0, 280])) at {x: 0, y: 0, z: 0}
+    wing_a = add ellipsoid(16, 44, h: 100) at {x: -18, y: s*20, z: 164} along [0.8, 0, 0.6]
+    wing_b = add ellipsoid(12, 24, h: 90) at {x: -38, y: s*18, z: 141} along [0.8, 0, 0.6]
+    thigh = add sweep(circle(d: 13), along: path([10, 0, 165], [34, 0, 122], [-26, 0, 108], r: 9)) at {x: 0, y: 0, z: 0}
+    eye = add sphere(d: 5) at {x: 45, y: s*8.5, z: 291}
+    split = intersect box(400, 100, h: 400) at {x: 0, y: s*50, z: 0}
+    socket = cut box(leg_w + 2*fit, leg_t + 2*fit, h: leg_top + 0.5) at {x: 0, y: 0, z: 0}
+  }
+}

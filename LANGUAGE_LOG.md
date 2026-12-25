@@ -113,6 +113,7 @@ Status: **done** = built, tried and working · **planned** = not written yet
 | Your own function in a text (round 18) | `cut text("{force(60)} N", …)` | "unknown function"; it had to be a `let` first | done |
 | Sums of measures in a check (round 20) | `check top(lid) - top(box) <= 0.5`, `check height(a) + height(b) <= 120`, `check volume(tray) >= 2 * volume(cup)` | Only one measure could be asked for at a time; the line was skipped, not refused. Works with `top`, `bottom`, `width`, `depth`, `height`, `gap`, `clearance`, `min_wall`, `volume` and `mass` | done |
 | The same `let` name in two loops (round 20) | `for i in 1..3 { let n = … }` twice, each with its own `n` | "`n` is defined twice", though each belongs to its own loop | done |
+| Moving parts in an order (round 21) | `check sequence("top=5", "leg1=90, leg2=90", "top=90")`: each step moves the joints it names, together, from where the steps before left them. Says in which step what runs into what. When it passes, the collision warnings of the joints it takes through their whole range are gone | The motion check turns one joint while the others stay where they are drawn, so a table that is lifted, has its legs swung in and is lowered always "collided". It was accepted by hand beside up to ten posed gap checks. Asked for in rounds 15, 20 and 21 | done |
 
 ## Existing lines that now mean something else
 
@@ -209,6 +210,11 @@ Before that:
 - **A screw turning in its own tapped hole** is no collision, still or in motion (round 20).
 - **A cut that parts a part in two** is a warning (W0511, round 20).
 - **The parts list** counts catalogue parts that are drawn but on no `hardware` line (round 20).
+- **`grain: x` on a part cut from plywood** no longer stands its plies on edge (round 21): an axis along the sheet is read as the way the face grain runs, and the sheet lies by its shape. Such boards read up to six times stronger than before.
+- **A closed or barely vented box is warmed by its walls' loss** (round 21): `temperature` in it took the room's air for the box's own and read too cold (66 °C for 87 °C).
+- **`print: auto` never lays a part on a side that touches the bed nowhere** (round 21).
+- **Units after a bracket on a load line** may be compound (round 21): `torque (t * 2) N*mm on …`, as `load (f) N` was.
+- **`heat 0 W`** is a source switched off, and `ambient room` is your own `param room` if there is one (round 21).
 
 ## Planned
 

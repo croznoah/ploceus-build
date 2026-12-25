@@ -264,7 +264,7 @@ pub(crate) fn drive_torque(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         best.0.abs(),
         dim,
         format!(
-            " at `{}` = {at} against {text}; the most a joint carries is {} at `{}`{lock}{} [tier: quasi-static through the mechanism (virtual work), {} positions]",
+            " at `{}` = {at} against {text}, with nothing rubbing: friction in pins, slides and threads comes on top (a plain screw thread takes 4 to 8 times this); the most a joint carries is {} at `{}`{lock}{} [tier: quasi-static through the mechanism (virtual work), {} positions]",
             j.part,
             show((worst_reaction.0 * 100.0).round() / 100.0, Dim::FORCE),
             worst_reaction.1,

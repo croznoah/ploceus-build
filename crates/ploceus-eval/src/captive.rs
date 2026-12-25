@@ -248,7 +248,7 @@ pub(crate) fn check_traps(ev: &mut Ev, model: &mut Model, what: &str, d: f64, le
     if unmatched > 0 && !auto {
         ev.diags.push(
             Diag::warning("W0685", format!("{unmatched} of {total} {what} screws have no nut trap on their axis in `{trap_list}`"), span)
-                .fix("put a trap under each screw, at the same points (`at` the same point set)"),
+                .fix("put a trap under each screw, at the same points (`at` the same point set), or, where the nut goes on from behind (through a bought part, say), name a loose one: `nut: lock washer: nut`"),
         );
     }
     if let Some((spare, need, path)) = &short {

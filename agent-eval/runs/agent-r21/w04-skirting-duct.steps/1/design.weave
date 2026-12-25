@@ -1,0 +1,62 @@
+design cable_duct "Snap-lid cable duct for a skirting board, in 200 mm pieces that key together"
+// Wall is the plane y = 0, the room is toward -y, the duct runs along x, z = 0 is its middle.
+
+param length = 200 in 90..210      // one piece, without its joining key
+param inner_h = 20 in 17..40       // room for cables, up the wall
+param inner_d = 14 in 12.5..30     // room for cables, out from the wall
+param back = 3 in 2.4..5
+param wall = 2.4 in 2.2..4
+param lid_t = 1.6 in 1.2..2.4
+param slide_gap = 0.2 in 0.1..0.4  // lid to base, each side
+param bite = 0.5 in 0.3..0.8       // how far the lid's ridge catches behind the base
+param key_gap = 0.2  in 0.1..0.4   // joining key, each side
+let screw_x = length*0.35
+
+let hb = inner_h/2 + wall          // half height of the base
+let front = back + inner_d         // depth of the base
+let hi = hb + slide_gap            // lid legs, inner face
+let ho = hi + lid_t
+let nose = bite + slide_gap        // ridge height on the lid
+let ry = 4.2                       // ridge middle, out from the wall
+let tip = 1.5                      // pry gap between lid legs and wall
+let key_l = 8                       // joining key, sticks out past the end
+
+mounted on wall
+
+part base material PETG print: +y {
+  body = polygon([0, -hb], [0, hb], [-front + 0.8, hb], [-front, hb - 0.8], [-front, inner_h/2], [-back, inner_h/2], [-back, -inner_h/2], [-front, -inner_h/2], [-front, -hb + 0.8], [-front + 0.8, -hb], h: length) at {x: -length/2, y: 0, z: 0} along +x
+  for i, s in [-1, 1] {
+    groove[i] = cut polygon([-ry + 1.3, s*(hb + 0.01)], [-ry + 0.5, s*(hb - nose)], [-ry - 0.5, s*(hb - nose)], [-ry - 1.3, s*(hb + 0.01)], h: length + 2) at {x: -length/2 - 1, y: 0, z: 0} along +x
+  }
+  tab = add polygon([length/2 - 1, -4.5], [length/2, -4.5], [length/2 + key_l, -7], [length/2 + key_l, 7], [length/2, 4.5], [length/2 - 1, 4.5], h: back) at {x: 0, y: 0, z: 0} along -y
+  socket = cut polygon([-length/2 - 1, -4.5 - key_gap], [-length/2, -4.5 - key_gap], [-length/2 + key_l + key_gap, -7.1 - key_gap], [-length/2 + key_l + key_gap, 7.1 + key_gap], [-length/2, 4.5 + key_gap], [-length/2 - 1, 4.5 + key_gap], h: back + 2) at {x: 0, y: 1, z: 0} along -y
+  screws = cut hole(d: 4, csk: 7.6) at [{x: -screw_x, y: -back, z: 0}, {x: screw_x, y: -back, z: 0}] along +y through
+  foot = chamfer edges(body.side(1), [tab, body, socket]) 0.4   // so a squashed first layer does not jam the joint
+}
+
+part lid material PETG print: -y {
+  body = polygon([-tip, hi], [-tip, ho], [-front - slide_gap - lid_t + 1, ho], [-front - slide_gap - lid_t, ho - 1], [-front - slide_gap - lid_t, -ho + 1], [-front - slide_gap - lid_t + 1, -ho], [-tip, -ho], [-tip, -hi], [-front - slide_gap, -hi], [-front - slide_gap, hi], h: length) at {x: -length/2, y: 0, z: 0} along +x
+  for i, s in [-1, 1] {
+    ridge[i] = add polygon([-ry + 1.3, s*(hi + 0.4)], [-ry + 1.1, s*hi], [-ry + 0.3, s*(hi - nose)], [-ry - 0.3, s*(hi - nose)], [-ry - 1.1, s*hi], [-ry - 1.3, s*(hi + 0.4)], h: length) at {x: -length/2, y: 0, z: 0} along +x
+  }
+}
+
+part cables reference {            // four 6 mm network cables and a flat 10 x 4 one
+  net = cylinder(d: 6, h: length) at [{x: -length/2, y: -back - 3.6, z: -inner_h/2 + 3.1}, {x: -length/2, y: -back - 9.8, z: -inner_h/2 + 3.1}, {x: -length/2, y: -back - 3.6, z: -inner_h/2 + 9.3}, {x: -length/2, y: -back - 9.8, z: -inner_h/2 + 9.3}] along +x
+  flat = add box(x: length, y: 10, z: 4) at {x: 0, y: -back - 6.5, z: -inner_h/2 + 12.6}
+}
+
+assembly {
+  lid slide -y range [0, front + 13] "pull off"
+}
+hardware 3.5x30 wood screw x2 at base.screws "into wall plugs"
+
+check single_solid(base)
+check single_solid(lid)
+check min_wall(base) >= 1.6
+check fits_bed(base, bed: size(220, 220, 250))
+
+// Snapping on: one leg bends out by the bite
+fixed lid.body.side(4)
+load (bite) mm on lid.body.side(1) toward +z
+check flex_strain(lid) <= 0.02

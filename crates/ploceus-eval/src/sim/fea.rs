@@ -1046,7 +1046,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
             use ploceus_sim::fea::FeaError;
             use ploceus_sim::tetmesh::MeshError;
             match &e {
-                FeaError::Mesh(MeshError::NotConforming { .. } | MeshError::TooManyElements { .. }) if layer.is_some() => return Failed::NoLayer,
+                FeaError::EmptySet { .. } | FeaError::Mesh(MeshError::NotConforming { .. } | MeshError::TooManyElements { .. }) if layer.is_some() => return Failed::NoLayer,
                 FeaError::Mesh(MeshError::TooManyElements { estimated, cap, .. }) if eff.fine => {
                     let h0 = ploceus_sim::fea::auto_size(ploceus_sim::tetmesh::enclosed_volume(&problem.vertices, &problem.triangles).abs(), problem.options.initial_tets);
                     return Failed::TooBig(*estimated, *cap, fine_faces(pm, body, &mesh, h0));

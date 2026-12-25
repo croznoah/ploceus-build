@@ -1,0 +1,50 @@
+ball_launcher: Spring plunger launcher for a 40 mm table tennis ball
+built in 10746 ms, 9 parts, 1 error, 3 warnings; 2 of 12 checks FAILED, 2 not run
+problems: E0641 barrel.bore_c.floor, W0530 stand, W0751 stand, W0753 stand (each with its fix under `problems` at the end)
+
+
+
+
+
+
+
+
+
+
+checks
+note[N0300] motion: `plunger` slide along (-0.87, 0, -0.5), 0..50 mm: see W0570
+note[N0102] stands on the table (z 0) on: `stand.foot` within x -35..160, y -50..50; `stand.screws` (4 copies) within x -27.5..152.5, y -42.5..42.5
+note[N0201] hardware: 1x 1x13.5x80.5 din 2098 spring (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 3x 10x4 o ring (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x M4x25 socket at `knob.sink`: length not checked (`knob.sink` is a plain d8 hole, much wider than an M4; cut it `hole(M4 clearance)`, or put `at` on the clearance hole the screw goes in through)
+note[N0201] hardware: 1x M4x30 socket at `stand.pivot_1`: 30 mm long from under the head; held by a hex nut against `stand`, 22.4 mm from the face it goes in at, 4.4 mm of the bolt past it
+note[N0201] hardware: 1x M4x30 socket at `stand.pivot_2`: 30 mm long from under the head; held by a hex nut against `stand`, 22.4 mm from the face it goes in at, 4.4 mm of the bolt past it
+note[N0202] bill of materials: make barrel (151.6 g PETG, 119.4 cm³), plunger (18.8 g PETG, 14.8 cm³), knob (16.3 g PETG, 12.8 cm³), stand (251.9 g PETG, 198.3 cm³); buy 1x13.5x80.5 din 2098 spring (launch spring), 3x 10x4 o ring (stop bumpers, on the rod), M4x25 socket (knob screw, bites into the rod), M4x30 socket (holds the barrel), M4 hex nut (on the M4x30 socket), M4x30 socket (holds the barrel), M4 hex nut (on the M4x30 socket); not made here (reference) spring, oring1, oring2, oring3, ball
+note[N0111] sharp outside edges running into the rounds on `barrel`: 4 (2 curved [x 11.6..11.7, y 5.6..6, z 74.8..74.9] [x 11.6..11.7, y -6..-5.6, z 74.8..74.9]; 2 slanted [x 22.3..134.6, y 6, z 57.1..121.9] [x 22.3..134.6, y -6, z 57.1..121.9])
+note[N0110] gaps between parts: `barrel` to `plunger` 0.3 mm at the closest, near (7.9, 1, 93.7); `barrel` to `stand` 0.2 mm at the closest, near (125.6, 6.1, 137.5); `barrel` to `spring` 0.2 mm at the closest, near (7, 6.2, 99.1); `barrel` touches `oring1` over x -3.6..3.6, y -7.3..7.3, z 88.8..101.3; `barrel` to `oring2` 4 mm at the closest, near (1.7, -0.9, 88); `barrel` to `oring3` 8 mm at the closest, near (-2.4, 6.7, 91.2); `barrel` to `ball` 0.04 mm at the closest, near (104.1, 0, 130.9); `plunger` to `knob` 0.14 mm at the closest, near (-12.3, 1.4, 82.3); `plunger` to `stand` 6.23 mm at the closest, near (87.6, -5.5, 119.1); `plunger` to `spring` 0.2 mm at the closest, near (72.3, 6.3, 136.6); `plunger` touches `oring1` over x -4.4..0.9, y -5..5, z 89.6..98.4; `plunger` touches `oring2` over x -7.9..-2.5, y -5..5, z 87.6..96.4; `plunger` touches `oring3` over x -11.3..-6, y -5..5, z 85.6..94.4; `plunger` to `ball` 0.05 mm at the closest, near (76.9, 0, 138.8); `knob` to `oring1` 8 mm at the closest, near (-8, 6.7, 92.8); `knob` to `oring2` 4 mm at the closest, near (-9.7, 6.7
+note[N0610] print: `stand` (663.7 mm²) has no `print:`, so it is judged lying as modelled (-z down), where it needs support: add `print: auto` to it to have a side picked, or `print: <side>`
+note[N0604] print: `barrel` lies on its tube.bottom side (`print: tube.bottom`): 68 x 48 x 150 mm, 1940 mm² on the bed; needs no support
+note[N0604] print: `plunger` lies on its head.top side (`print: head.top`): 41 x 41 x 112.5 mm, 1240.1 mm² on the bed; needs no support
+note[N0604] print: `knob` lies on its body.top side (`print: body.top`): 36 x 36 x 24 mm, 802.4 mm² on the bed; needs no support; bridges `sink.opening` 7.9 mm (within the 15 mm it spans)
+note[N0604] print: `stand` lies on its -z side as modelled: 195 x 100 x 137.5 mm, 19366.4 mm² on the bed; needs support under 3 faces (663.7 mm²): `window.side(2)` overhangs at 60 deg from upright (50 prints), 571.3 mm² at [x 54.2..103.9, y -11.2..11.2, z 55.2..83.4]; `window.round(3)` a d12 hole lying level: its top arc sags past 10 mm, 74.8 mm² at [x 103.9..110.8, y -11.2..11.2, z 82.6..84.2]; `window.round(2)` a d12 hole lying level: its top arc sags past 10 mm, 17.6 mm² at [x 52.4..54.2, y -11.2..11.2, z 53.7..55.2]
+note[N0602] material: `barrel` PETG 151.6 g solid, about 151.6 g printed, 49.62 m of filament; `plunger` PETG 18.8 g solid, about 18.8 g printed, 6.17 m of filament; `knob` PETG 16.3 g solid, about 16.3 g printed, 5.34 m of filament; `stand` PETG 251.9 g solid, about 251.9 g printed, 82.46 m of filament; in all PETG 438.6 g, 143.59 m (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0705] simulations: 5 checks simulated after the build (3 pass, 1 fail), not answered: `assembly_safety(barrel, stand, case: yank, tight: 300 N) >= 2`; each says which tier answered it
+note[N0702] water: `barrel` fills with up to 1.75 ml in 2 basin(s), 1.75 ml stays after draining: basin 1 on `barrel.spring_room.side`: 1.29 ml, 8.1 mm deep, lowest at (14.6, -0.5, 86.1); overflows at (23.8, 8, 94.2) down under the part near (2.3, -0.5, 57.1); no drain: it holds it all (a drain hole at (14.6, -0.5, 86.1) or a floor sloping to an edge empties it); basin 2 on `barrel.bore_c.side`: 0.46 ml, 4.7 mm deep, lowest at (40, -1.3, 93.9); overflows at (40.7, 11.8, 98.6) into basin 1; no drain: it holds it all (a drain hole at (40, -1.3, 93.9) or a floor sloping to an edge empties it); most rain (39%) leaves over the edge near (-8.5, 0.7, 110.6) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0702] water: `stand` fills with up to 13.17 ml in 1 basin(s), 13.17 ml stays after draining: basin 1 on `stand.foot.top`: 13.17 ml, 13 mm deep, lowest at (48.4, -5.6, 5); overflows at (110.8, 7.1, 18) off the part near (110.8, 50, 5) over `stand.foot.top`; no drain: it holds it all (a drain hole at (48.4, -5.6, 5) or a floor sloping to an edge empties it); most rain (100%) leaves over the edge near (62.5, 0.3, 5) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG (as the parts say); walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 26 pairs of parts for overlap (0 overlap); 1 joint through its range of motion; walls at least 0.8 mm thick: not everywhere, see W0530; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints); 6 parts let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: strength beyond the load cases written, slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+note[N0593] `spring` is soft and gives way: `plunger` runs into `spring` from 0.3 mm (free up to there) to the end of its range (50 mm) (29.4 mm³ at most): `plunger.root`, `plunger.rim` against `spring.coil` within [x 27.92..37.59, y -6.73..6.74, z 108.65..119.16]; not a snap: they are still in contact at the end of its range (50 mm), so it never comes free past a catch
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+
+problems
+error[E0641] `barrel.bore_c.floor`: `barrel.bore_c` has no face `floor` left in the finished part (cut away, or it ran out of the part) (`barrel.bore_c.floor` faces -x tilted 30° toward -z)
+warning[W0530] `stand` has a wall 0.57 mm thick between `ribs.side(1)` and `window.round(1)` near (43.6, -2.1, 24.1) (423 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+warning[W0751] stand: `stand` lying on its -z side needs support under 571.3 mm²: `window.side(2)` overhangs at 60 deg from upright (50 prints), 571.3 mm² at [x 54.2..103.9, y -11.2..11.2, z 55.2..83.4] (`window.side(2)` faces -z tilted 29.5° toward +x)
+warning[W0753] stand: `stand` lying on its -z side has round holes lying level that are too big to bridge: `window.round(3)` a d12 hole lying level: its top arc sags past 10 mm, 74.8 mm² at [x 103.9..110.8, y -11.2..11.2, z 82.6..84.2]; `window.round(2)` a d12 hole lying level: its top arc sags past 10 mm, 17.6 mm² at [x 52.4..54.2, y -11.2..11.2, z 53.7..55.2]
+summarised: the full digest is 19791 characters, over the budget of 8000; shortened: feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 3 warnings; 2 of 12 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0641] barrel.bore_c.floor; fix: its faces are: barrel.bore_c.opening, barrel.bore_c.side; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 83 ms)
+warning[W0753] stand: `stand` lying on its -z side has round holes lying level that are too big to bridge: `window.round(3)` a d12 hole lying level: its top arc sags past 10 mm, 74.8 mm² at [x 103.9..110.8, y -11.2..11.2, z 82.6..84.2]; `window.round(2)` a d12 hole lying level: its top arc sags past 10 mm, 17.6 mm² at [x 52.4..54.2, y -11.2..11.2, z 53.7..55.2]
+wrote sec.png (1 view, drawn on the CPU in 177 ms)
+wrote pull.png (1 view, drawn on the CPU in 135 ms)

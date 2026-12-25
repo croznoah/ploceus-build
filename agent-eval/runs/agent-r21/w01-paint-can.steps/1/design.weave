@@ -1,0 +1,65 @@
+design paint_can_brush_rest "clip-on brush rest that drips back into the paint can"
+
+// --- measure these on your can (defaults: US 1 gallon metal can) ---
+param rim_d   = 168 in 100..320    // across the outside of the rim bead
+param rim_w   = 11 in 6..16        // rim width, outside edge to the open hole
+param bead_h  = 3.5 in 2.5..8      // height of the outside bead
+param lip_h   = 8 in 5..12         // how far the rim's inside edge goes down
+param under   = 1.5 in 1..3        // how far the bead overhangs the can wall
+// --- brush ---
+param brush_w = 65 in 25..80       // widest brush (65 = 2.5 inch)
+param slope   = 8 in 5..15         // degrees down toward the paint
+param reach   = 62 in 40..90       // tray length past the rim
+
+param wall  = 3 in 2.4..5
+param floor_t = 3.4 in 2.4..5
+param clear = 0.3 in 0.1..0.6
+
+let ro = rim_d / 2
+let ri = ro - rim_w
+let yo = ro + 5                    // flat outer face, on the bed when printing
+let w  = brush_w + 4 + 2*wall
+let yk = sqrt(ri*ri - w*w/4) - 1   // tray may drop below the rim from here in
+let yt = ri - reach
+let s  = tan(slope)
+let fz(y) = floor_t + (y - yk)*s   // top of the tray floor
+let rib = 1.5
+let leg_w = 0.75*w
+let fy = ri - 0.7                  // outer face of the spring finger
+
+part can reference {
+  shell = revolve(polygon([ri, -lip_h], [ri, 0], [ri + 3, 0], [ri + 3.5, -4], [ro - 3.5, -4], [ro - 3, 0], [ro, 0], [ro, -bead_h], [ro - under, -bead_h], [ro - under, -190], [ro - under - 1, -190], [ro - under - 1, -5.5], [ri + 1, -5.5], [ri + 1, -lip_h]))
+}
+
+part brush reference {
+  let b(y) = fz(y) + rib + 0.1
+  ferrule  = polygon([62, b(62)], [62, b(62) + 18], [22, b(22) + 18], [22, b(22)], h: brush_w) at {x: -brush_w/2, y: 0, z: 0} along +x
+  bristles = add polygon([22, b(22)], [22, b(22) + 18], [-40, b(-40) + 11], [-40, b(-40) + 6], h: brush_w - 1) at {x: -brush_w/2 + 0.5, y: 0, z: 0} along +x
+  handle   = add sweep(ellipse(26, 14), along: path([0, 60, b(60) + 9], [0, 190, b(190) + 9]))
+}
+
+part rest material PETG color "#e8743b" print: +y {
+  body = polygon([yo, 0], [yo, fz(yo) + 5], [yo - 7, fz(yo) + 12, r: 5], [yt + 26, fz(yt + 26) + 14, r: 20], [yt, fz(yt) + 3, r: 2], [yt, fz(yt) - 0.8], [yt + 3, fz(yt + 3) - floor_t], [yk, 0], h: w) at {x: -w/2, y: 0, z: 0} along +x
+  // open-ended trough, floor falls toward the paint
+  trough = cut polygon([yo + 5, fz(yo + 5)], [yo + 5, 80], [yt - 5, 80], [yt - 5, fz(yt - 5)], h: w - 2*wall) at {x: -w/2 + wall, y: 0, z: 0} along +x
+  // rails hold the brush up so paint runs under it
+  rails = add polygon([yo - 3, fz(yo - 3) - 0.5], [yo - 5, fz(yo - 5) + rib], [yt + 5, fz(yt + 5) + rib], [yt + 3, fz(yt + 3) - 0.5], h: 2.4) at [for x in [-20, 0, 20]: {x: x - 1.2, y: 0, z: 0}] along +x
+  // outer leg hooks under the bead
+  leg = add box(leg_w, 14, h: bead_h + 6) at {x: 0, y: yo - 7, z: -bead_h - 6}
+  rim_space = cut revolve(polygon([ri - clear, 0], [ro + clear, 0], [ro + clear, -bead_h - clear], [ro - under + clear, -bead_h - clear], [ro - under + clear, -bead_h - 4], [ro - under + clear + 2, -bead_h - 7], [ri - clear, -bead_h - 7])) at {x: 0, y: 0, z: 0}
+  // spring finger clicks under the rim's inside edge
+  finger = add polygon([fy, 0.5], [fy, -lip_h - 0.3], [fy + 1.4, -lip_h - 1.9], [fy + 1.4, -lip_h - 2.6], [fy - 0.4, -lip_h - 6], [fy - 1.6, -lip_h - 6], [fy - 1.6, 0.5], h: 14) at {x: -7, y: 0, z: 0} along +x
+}
+
+fixed rest.rim_space within z -9..-0.1
+rests rest.rim_space
+load 15 N on rest.trough within y 11..25          // wet brush plus a firm wipe on the tip
+
+check single_solid(rest)
+check min_wall(rest) >= 1.6
+check safety_factor(rest) >= 3
+check deflection(rest) <= 1 mm
+check fits_bed(rest, bed: size(220, 220, 250))
+accept W0577 rest "tilts on: hook under the bead first, then the finger snaps by bending 0.9 mm"
+accept W0750 rest "small support under the finger only, open slot, easy to pull out"
+accept W0751 rest "small support under the finger only, open slot, easy to pull out"

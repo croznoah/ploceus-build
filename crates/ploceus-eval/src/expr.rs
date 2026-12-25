@@ -1715,6 +1715,16 @@ fn flip(d: &str) -> String {
 }
 
 pub(crate) fn check_text(e: &Expr) -> String {
+    // (The steps of a `sequence` are what it is told from another by.)
+    if let ExprKind::Call { callee, args } = &e.kind
+        && matches!(&callee.kind, ExprKind::Name(n) if n == "sequence")
+    {
+        let step = |a: &Arg| match &a.value.kind {
+            ExprKind::Record(f) => format!("{{{}}}", f.iter().map(|(k, v)| format!("{}: {}", k.name, render(v))).collect::<Vec<_>>().join(", ")),
+            _ => render(&a.value),
+        };
+        return format!("sequence({})", args.iter().map(step).collect::<Vec<_>>().join(", "));
+    }
     render(e)
 }
 

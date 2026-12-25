@@ -36,6 +36,8 @@ mod mass;
 mod mech;
 mod oneway;
 mod poses;
+mod sequence;
+pub(crate) use sequence::WHOLE_RANGE;
 mod studies;
 mod water;
 mod wear;
@@ -74,6 +76,7 @@ const CHECKS: &[(&str, &str)] = &[
     ("cycle", "C0421"),
     ("holds_at", "C0422"),
     ("one_way", "C0424"),
+    ("sequence", "C0426"),
     ("drive_time", "C0423"),
     ("wear", "C0425"),
     ("heating_time", "C0407"),
@@ -767,6 +770,7 @@ fn answer(cx: &Cx, e: &Expr, text: String) -> CheckReport {
         "cycle" => mech::cycle(cx, args),
         "holds_at" => mech::holds_at(cx, args),
         "one_way" => oneway::one_way(cx, args),
+        "sequence" => sequence::check(cx, args),
         "drive_time" => mech::drive_time(cx, args),
         "wear" => wear::check(cx, args),
         "heating_time" | "cooling_time" => heat::how_long(cx, name, args),

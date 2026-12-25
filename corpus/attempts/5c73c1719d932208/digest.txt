@@ -1,0 +1,69 @@
+ball_launcher: Spring plunger launcher for a 40 mm table tennis ball
+built in 2897 ms, 9 parts, 1 error, 3 warnings; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0341 knob.body, W0755 barrel, W0685 stand (each with its fix under `problems` at the end)
+
+part barrel (PETG, printed): 153.904 x 48 x 133.89 mm (x -12..141.904, y -24..24, z 56.895..190.785), 119,354 mm³, 27 faces, keeps 1.7 ml of water standing after a rinse (8.1 mm deep), stays on `oring1`, `plunger` as modelled, settling 0.67 mm, 5 holes or loops through
+  (9 more features built; --detail barrel lists them)
+
+part plunger (PETG, printed): 109.878 x 41 x 78.034 mm (x -23.285..86.593, y -20.5..20.5, z 78.67..156.704), 14,842.3 mm³, 9 faces
+  (5 features built; --detail plunger lists them)
+
+part knob (PETG, printed): nothing built
+  body    revolve(polygon(…, …, …, spline(…, …), …, …, …))                  FAILED (see problems)
+  socket  cylinder d10.3 h12.2                              skipped: uses `body`, which failed
+  screw   cylinder d4.4 h30                                 skipped: uses `body`, which failed
+  sink    cylinder d8 h10                                   skipped: uses `body`, which failed
+
+part stand (PETG): 195 x 100 x 137.483 mm (x -35..160, y -50..50, z 0..137.483), 225,689 mm³, 31 faces, 8 holes or loops through
+  (6 features built; --detail stand lists them)
+
+part spring (reference): 69.302 x 13.5 x 44.938 mm (x 4.97..74.272, y -6.75..6.75, z 95.406..140.344), 435.7 mm³, 3 faces
+  coil  sweep circle d1 along helix d12.5 pitch 5.293 x14 turns at … along fwd        +435.7 mm³  [x 4.97..74.27, y -6.75..6.75, z 95.41..140.34]
+
+part oring1 (reference): 11 x 18 x 16.124 mm (x -7.232..3.768, y -9..9, z 85.938..102.062), 552.7 mm³, 4 faces, 1 hole or loop through
+  body  revolve polygon 4 points      +552.7 mm³  [x -7.96..4.5, y -9..9, z 85.21..102.79]
+
+part oring2 (reference): the same as `oring1`, at x -10.7..0.3, y -9..9, z 83.94..100.06
+
+part oring3 (reference): the same as `oring1`, at x -14.16..-3.16, y -9..9, z 81.94..98.06
+
+part ball (reference): 40 x 40 x 40 mm (x 74.482..114.482, y -20..20, z 128.452..168.452), 33,510.3 mm³, 3 faces
+  body  sphere d40 at …     +33,510.3 mm³  [x 74.48..114.48, y -20..20, z 128.45..168.45]
+
+checks
+  pass  v_exit >= 4  (v_exit is 5.39)  [C0001]
+note[N0300] motion: `plunger` slide along (-0.87, 0, -0.5), 0..50 mm: see W0570
+note[N0102] stands on the table (z 0) on: `stand.foot` within x -35..160, y -50..50; `stand.screws` (4 copies) within x -27.5..152.5, y -42.5..42.5
+note[N0201] hardware: 1x 1x13.5x80.5 din 2098 spring (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 3x 10x4 o ring (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x M4x25 socket at `stand.pivot_1`: 25 mm long from under the head; held by a hex nut against `stand`, 22.4 mm from the face it goes in at
+note[N0201] hardware: 1x M4x25 socket at `stand.pivot_2`: 25 mm long from under the head; held by a hex nut against `stand`, 22.4 mm from the face it goes in at
+note[N0202] bill of materials: make barrel (151.6 g PETG, 119.4 cm³), plunger (18.8 g PETG, 14.8 cm³), stand (286.6 g PETG, 225.7 cm³); buy 1x13.5x80.5 din … [more: --detail N0202]
+note[N0110] gaps between parts: `barrel` to `plunger` 0.3 mm at the closest, near (7.9, 1, 93.7); `barrel` to `stand` 0.2 mm at the closest, near (125.6, 6.1, … [more: --detail N0110]
+note[N0604] print: `barrel` lies on its tube.bottom side (`print: tube.bottom`): 68 x 48 x 150 mm, 1961.1 mm² on the bed; needs no support
+note[N0604] print: `plunger` lies on its head.top side (`print: head.top`): 41 x 41 x 112.5 mm, 1240.1 mm² on the bed; needs no support
+note[N0604] print: `stand` lies on its -z side as modelled: 195 x 100 x 137.5 mm, 19366.4 mm² on the bed; needs no support
+note[N0602] material: `barrel` PETG 151.6 g solid, about 151.6 g printed, 49.62 m of filament; `plunger` PETG 18.8 g solid, about 18.8 g printed, 6.17 m of … [more: --detail N0602]
+note[N0702] water: `barrel` fills with up to 1.75 ml in 2 basin(s), 1.75 ml stays after draining: basin 1 on `barrel.spring_room.side`: 1.29 ml, 8.1 mm deep, … [more: --detail N0702]
+note[N0593] `spring` is soft and gives way: `plunger` runs into `spring` from 0.3 mm (free up to there) to the end of its range (50 mm) (29.4 mm³ at most): … [more: --detail N0593]
+
+problems
+error[E0341] knob.body: the corner at point 6 is next to a smooth run, so it cannot be rounded (a run meets its corners at an angle)
+  --> design.weave:58:18
+   |  body = revolve(polygon([0, 0], [9, 0], [9, 5], spline([10.5, 10], [15, 14]), [18, 18, r: 1.5], [18, 24, r: 2], [0, 24])) at {x: px(-rings), y: 0, z: pz(-rings)} along aft
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the sides on both sides of it straight to keep the radius; or drop its radius and leave the corner sharp
+   = downstream: skipped `knob.socket`, `knob.screw`, `knob.sink`; everything else was built, so fixing this line is the whole fix for them
+warning[W0755] barrel: the sharp bottom edge of `barrel` on the bed (`tube.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `stand` is 0.2 mm beside it at (22, 6, 56.9): the flare closes the gap there, so the fit binds (`tube.bottom` faces -x tilted 30° toward -z)
+  --> design.weave:37:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(tube.bottom, keel) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0685] the M4x25 socket is 1.3 mm too short for the hex nut behind `stand`: the parts, the nut and a thread past it take 26.3 mm
+  --> design.weave:91:1
+   = fix: replace the line with `hardware M4x30 socket x1 at stand.pivot_1 nut: plain "holds the barrel"` (not tried in time, so build it to check)
+warning[W0685] the M4x25 socket is 1.3 mm too short for the hex nut behind `stand`: the parts, the nut and a thread past it take 26.3 mm
+  --> design.weave:92:1
+   = fix: replace the line with `hardware M4x30 socket x1 at stand.pivot_2 nut: plain "holds the barrel"` (not tried in time, so build it to check)
+summarised: the full digest is 10364 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 3 warnings; 1 check pass; first error[E0341] knob.body; fix: a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the side…; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 96 ms)

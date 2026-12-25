@@ -1,0 +1,177 @@
+les or loops through
+  (4 more features built; --detail bracket1 lists them)
+
+part guide2 (al6063, machined): 20 x 20 x 470 mm (x 104..124, y -10..10, z 0..470), 52,210.2 mm³, 15 faces, 5 holes or loops through
+  (4 features built; --detail guide2 lists them)
+
+part bracket2 (al6063, machined): the same as `bracket1`, at x 124..154, y -22.5..22.5, z 420..470
+
+part beam (oak, cut): 320 x 90 x 25 mm (x -160..160, y -45..45, z 470..495), 683,572 mm³, 11 faces, 5 holes or loops through
+  (3 features built; --detail beam lists them)
+
+part wheel (ASA, printed): 170 x 170 x 73.5 mm (x -85..85, y -85..85, z 469.5..543), 397,198 mm³, 139 faces, 9 holes or loops through
+  soft_   fillet                                            FAILED (see problems)
+  (11 more features built; --detail wheel lists them)
+
+part drive_nut (reference): 19.63 x 17 x 30 mm (x -9.815..9.815, y -8.5..8.5, z 512.7..542.7), 5,152.2 mm³, 9 faces, 1 hole or loop through
+  (2 features built; --detail drive_nut lists them)
+
+part cap (ASA): 44 x 44 x 5 mm (x -22..22, y -22..22, z 543..548), 6,771.1 mm³, 7 faces, 4 holes or loops through
+  (3 more features built; --detail cap lists them)
+
+part disc (al6082, cut): 60 x 60 x 5 mm (x -30..30, y -30..30, z 464.5..469.5), 13,215.3 mm³, 7 faces, 4 holes or loops through
+  (3 features built; --detail disc lists them)
+
+part handle (ASA): 26.538 x 26.538 x 45 mm (x 61.731..88.269, y -13.269..13.269, z 543.5..588.5), 18,014.8 mm³, 6 faces, 1 hole or loop through
+  (3 more features built; --detail handle lists them)
+
+checks
+  pass  deflection(gate, case: water) <= 1 mm  (deflection(gate, case: water) is 0.123 mm at (0, -7.5, 8) in case water [FEA: 21,077 quadratic tets, 2572 ms; fine FEA: the quick one could not answer])  [C0301]
+  pass  safety_factor(gate, case: water) >= 4  (safety_factor(gate, case: water) is 13.3 (its plies sliding over each other: 0.166 MPa, and wet_ply holds 2.22 MPa that way; peak 0.337 MPa at (104, -7.5, 9.2), on `panel.side(-y)`, at a face that is held) in case water [FEA: 21,077 quadratic tets, … [more: --detail all]
+  FAIL  safety_factor(clevis) >= 2  (safety_factor(clevis) is 1.98 (against Aluminium 6063-T5 yield 145 MPa in the peak's direction; peak 73.4 MPa at (-5.2, 0.5, 227), where `body.top` meets `rod_h.bore`) in case jam_up [FEA: 29,650 quadratic tets, 1770 ms; fine FEA: the quick one could not answer]; fix: the stress peaks at the edge of `rod_h`: move it to where the part bends less, make it smaller, or leave it out; o
+  pass  safety_factor(beam) >= 3  (safety_factor(beam) is 3.3 (across the grain: 1.66 MPa, and Oak holds 5.5 MPa that way; peak 9.81 MPa at (1.4, -20.5, 470), where `plank.bottom` meets `bore.bore`) in case jam_down [FEA: 14,643 quadratic tets, 449 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  deflection(beam) <= 1 mm  (deflection(beam) is 0.151 mm at (0, -45, 470) in case jam_down [FEA: 14,643 quadratic tets, 449 ms; fine FEA: the quick one could not answer])  [C0301]
+  FAIL  safety_factor(bracket1) >= 2  (safety_factor(bracket1) is 1.12 (against Aluminium 6063-T5 yield 145 MPa in the peak's direction; peak 129 MPa at (-127, 0.6, 460.2), where `leg.side(-x)` meets `bolts.bore[2]`, at a face that is held) in case jam_down [FEA: 6,132 quadratic tets, 229 ms; it is not a clean beam, plate or pressure vessel (it is held by `bracket1.bolts`, round or many-sided faces (holes, pins, a wh
+  FAIL  safety_factor(guide1) >= 2  (safety_factor(guide1) is 1.87 (against Aluminium 6063-T5 yield 145 MPa in the peak's direction; peak 77.5 MPa at (-122, 6.3, 180.5), on `slot_.side(-x)`) in case lean [FEA: 26,459 quadratic tets, 1285 ms; fine FEA: the quick one could not answer]; fix: make `guide1` about 1.04× deeper in the direction it bends near (-122, 6.3, 180.5) (stress goes as 1/depth²), or shorten the span,
+  skip  safety_factor(wheel) >= 2  (the line `load 100 N wheel.rim.top` of case lean could not be read, so nothing is solved without it: see `problems`)  [C0303]
+  FAIL  safety_factor(cap) >= 2  (safety_factor(cap) is 1.52 (against ASA yield 40 MPa in the peak's direction; peak 26.3 MPa at (-9.2, -7, 543), on `body.bottom`) in case jam_down [FEA: 38,703 quadratic tets, 1406 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `cap` about 1.15× deeper in the direction it bends near (-9.2, -7, 543
+  pass  drive_torque(wheel) <= 1 N*m  (drive_torque is 1.43 N·mm at `wheel` = 48000° against the parts' weight; the most a joint carries is 4.84 N at `wheel` [tier: quasi-static through the mechanism (virtual work), 91 positions])  [C0420]
+  pass  rim_n <= 20  (rim_n is 5.618)  [C0001]
+  pass  rim_stuck <= 60  (rim_stuck is 40.805)  [C0001]
+  pass  single_solid(wheel, gate, beam, clevis)  [C0101]
+  pass  bottom(seal, pose: "wheel=max") >= ch_h  (bottom is 200 mm posed wheel=48000, gate=200 [tier: joints posed, closed loops solved])  [C0208]
+  pass  gap(clevis, disc, pose: "wheel=max") >= 10  (gap is 37.5 mm at the closest, near (28.1, -10, 445.8), between `clevis.body` and `disc.body`, posed wheel=48000, gate=200 [tier: joints posed, closed loops solved])  [C0202]
+  pass  min_wall(wheel, cap, handle) >= 1.6  (min_wall(wheel, cap, handle) is 2.905 mm in `wheel` (thinnest of 3 parts; `cap` 4.95 mm, `handle` 3.34 mm), between `trap.side(4)` and `bolts.bore[2]` near (-8.8, -4.9, 518.5))  [C0201]
+  pass  fits_bed(wheel, bed: size(220, 220, 250))  [C0102]
+note[N0311] mechanism: driven by `wheel` from 0° to 48000°; `gate` ranges 0 mm to 200 mm; `gate` follows it at 0.004 times its motion (the same way round)
+note[N0300] motion: `wheel` hinge about -z through (0, 0, 495), 0..48000° (with `gate` following at 0.00417x): moves freely, hits nothing; checked over 133.3 turns of `wheel`
+note[N0200] screws: M6 through `wheel.pin`: `handle` sits over 1 of 1 (37.45 mm out), so drive them before it goes on
+note[N0102] stands on `channel` (z 0) on: `seal.strip` within x -118.5..118.5, y -7.5..7.5; `guide1.body` within x -124..-104, y -10..10; `guide1.slot_` within … [more: --detail N0102]
+note[N0201] hardware: 2x M6x30 hex bolt at `clevis.bolts`: 30 mm long from under the head; held by a lock nut against `clevis`, 20 mm from the face it goes in at, 4 mm of the bolt past it
+note[N0201] hardware: 3x 5x50 wood screw at `guide1.screws`
+note[N0201] hardware: 2x M6x12 button head screw at `guide1.bolts`: 12 mm long from under the head; held by a lock nut against `bracket1`, 5 mm from the face it goes in at, 1 mm of the bolt past it
+note[N0201] hardware: 3x 5x50 wood screw at `guide2.screws`
+note[N0201] hardware: 2x M6x12 button head screw at `guide2.bolts`: 12 mm long from under the head; held by a lock nut against `bracket2`, 5 mm from the face it goes in at, 1 mm of the bolt past it
+note[N0201] hardware: 4x M6x40 hex bolt at `beam.bolts`: 40 mm long from under the head; held by a lock nut against `bracket1`, 28 mm from the face it goes in at, 6 mm of the bolt past it
+note[N0201] hardware: 3x M5x90 socket head screw at `cap.bolts`: 90 mm long from under the head; held by a lock nut against `disc`, 83.5 mm from the face it goes in at, 1.5 mm of the bolt past it
+note[N0201] hardware: 1x M6x60 socket head screw at `handle.bore`: 60 mm long from under the head; held by a lock nut against `wheel`, 53 mm from the face it goes in at, 1 mm of the bolt past it
+note[N0202] bill of materials: make gate (519.6 g wet_ply, 764.2 cm³), seal (32.1 g EPDM rubber 70A, 28.4 cm³), clevis (23 g Aluminium 6063-T5, 8.5 cm³), … [more: --detail N0202]
+note[N0110] gaps between parts: `channel` to `gate` 6.5 mm at the closest, near (121.8, 4, 40); `channel` touches `seal` over x -118.5..118.5, y -7.5..7.5, z … [more: --detail N0110]
+note[N0101] hollows open to the top with nothing modelled in them: `handle.sink` 11.5 x 11.5 x 8 mm. If one holds something, compare its real size with these, … [more: --detail N0101]
+note[N0604] print: `wheel` lies on its +z side (`print: +z`): 170 x 170 x 73.5 mm, 13972.8 mm² on the bed; needs support under 1 face (165.2 mm²): `trap.floor` … [more: --detail N0604]
+note[N0604] print: `cap` lies on its -z side as modelled: 44 x 44 x 5 mm, 1351.8 mm² on the bed; needs no support
+note[N0604] print: `handle` lies on its -z side as modelled: 26.5 x 26.5 x 45 mm, 278.4 mm² on the bed; needs no support
+note[N0602] material: `wheel` ASA 425 g solid, about 425 g printed, 165.14 m of filament; `cap` ASA 7.2 g solid, about 7.2 g printed, 2.82 m of filament; … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `wheel`, `handle`; plate 2: `cap`); export writes one 3MF per plate
+note[N0760] making: `gate`, cut from sheet, of wet_ply: 15 mm sheet, 237 × 217 mm flat; flat, cut straight through, holes and strips wide enough
+note[N0760] making: `seal`, moulded, of EPDM rubber 70A: a mould that opens along z; walls of 5.81 mm that fill evenly
+note[N0760] making: `clevis`, machined, of Aluminium 6063-T5: held 3 ways up, cut from -z, +z, +y; a cutter reaches every face, no sharp inside corners, 5 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `guide1`, machined, of Aluminium 6063-T5: held 2 ways up, cut from +x, -x; a cutter reaches every face, no sharp inside corners, 2 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `bracket1`, machined, of Aluminium 6063-T5: held 3 ways up, cut from -x, +x, +z; a cutter reaches every face, no sharp inside corners, 4 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `guide2`, machined, of Aluminium 6063-T5: held 2 ways up, cut from -x, +x; a cutter reaches every face, no sharp inside corners, 2 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `bracket2`, machined, of Aluminium 6063-T5: held 3 ways up, cut from -z, +z, +x; a cutter reaches every face, no sharp inside corners, 4 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `beam`, cut from sheet, of Oak: 25 mm sheet, 320 × 90 mm flat; flat, cut straight through, holes and strips wide enough
+note[N0760] making: `disc`, cut from sheet, of Aluminium 6082-T6: 5 mm sheet, 60 × 60 mm flat; flat, cut straight through, holes and strips wide enough
+note[N0600] structural: `gate` case water, FEA: 21,077 quadratic tets, 2572 ms: deflection 0.123 mm at (0, -7.5, 8) toward -y tilted 2.1° toward +z; stress … [more: --detail N0600]
+note[N0600] structural: `beam` case jam_up, FEA: 14,643 quadratic tets, 638 ms: deflection 0.151 mm at (0, 45, 495) toward -z tilted 2.5° toward +y; stress … [more: --detail N0600]
+note[N0600] structural: `clevis` case jam_up, FEA: 29,650 quadratic tets, 1770 ms: deflection 0.033 mm at (-5.3, 0, 227) toward +z tilted 7° toward -x; stress … [more: --detail N0600]
+note[N0600] structural: `beam` case jam_down, FEA: 14,643 quadratic tets, 449 ms: deflection 0.151 mm at (0, -45, 470) toward +z tilted 2.5° toward -y; stress … [more: --detail N0600]
+note[N0600] structural: `bracket1` case jam_down, FEA: 6,132 quadratic tets, 229 ms: deflection 0.373 mm at (-154, 0, 470) toward +z tilted 10.5° toward +x; … [more: --detail N0600]
+note[N0600] structural: `bracket2` case jam_down: not a clean beam, plate or pressure vessel (it is held by `bracket2.bolts`, round or many-sided faces (holes, … [more: --detail N0600]
+note[N0600] structural: `cap` case jam_down, FEA: 38,703 quadratic tets, 1406 ms: deflection 0.102 mm at (-4.8, 2.7, 543) toward (0.177, -0.099, 0.979); stress … [more: --detail N0600]
+note[N0600] structural: `guide1` case lean, FEA: 26,459 quadratic tets, 1285 ms: deflection 2.64 mm at (-104, 10, 470) toward (0.117, -0.993, 0.027); stress … [more: --detail N0600]
+note[N0600] structural: `guide2` case lean: the line `load 100 N wheel.rim.top` of case lean could not be read, so nothing is solved without it: see … [more: --detail N0600]
+note[N0705] simulations: 3 checks simulated after the build (3 pass, 0 fail); each says which tier answered it
+note[N0703] balance: `wheel` with `drive_nut`, `cap`, `disc`, `handle` (493.725 g) turns about the z axis through (0, 0, 495): centre of mass (2.7, 0, 522.3) … [more: --detail N0703]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case water: 5 loads, 10 supports; the loads add up to 42.854 N toward -y
+    pressure 1.727 kPa over gate.panel.side(+y) (7,584 mm², 1 face) on `gate`, net 13.094 N toward -y
+    pressure 1.373 kPa over gate.panel.side(+y) (9,480 mm², 1 face) on `gate`, net 13.02 N toward -y
+    pressure 0.981 kPa over gate.panel.side(+y) (9,480 mm², 1 face) on `gate`, net 9.3 N toward -y
+    pressure 0.589 kPa over gate.panel.side(+y) (9,480 mm², 1 face) on `gate`, net 5.58 N toward -y
+    pressure 0.196 kPa over gate.panel.side(+y) (9,480 mm², 1 face) on `gate`, net 1.86 N toward -y
+    fixed guide1.screws on `guide1` (207.9 mm², 1 face, facing +x)
+    fixed guide2.screws on `guide2` (207.9 mm², 1 face, facing -x)
+    fixed clevis.bolts on `clevis` (165.9 mm², 1 face, facing several ways)
+    fixed bracket1.bolts on `bracket1` (124.4 mm², 1 face, facing several ways)
+    fixed bracket2.bolts on `bracket2` (124.4 mm², 1 face, facing several ways)
+    fixed beam.bolts on `beam` (2,073.5 mm², 1 face, facing several ways)
+    fixed wheel.trap on `wheel` (1,980 mm², 7 faces, facing +z), with the ends of `hub`, `rim`, `spokes` level with it: they are held there too
+    fixed cap.bolts on `cap` (259.2 mm², 1 face, facing several ways)
+    rests on gate.panel.side(-y) on `gate` (3,146.5 mm², 1 face, facing -y)
+    rests on gate.panel.side(-y) on `gate` (3,146.5 mm², 1 face, facing -y)
+  case jam_up: 2 loads, 10 supports
+    force 800 N over beam.plank.top (4,081.1 mm², 1 face) toward -z on `beam`
+    force 800 N over clevis.body.top (273.5 mm², 1 face) toward +z on `clevis`
+    fixed guide1.screws on `guide1` (207.9 mm², 1 face, facing +x)
+    fixed guide2.screws on `guide2` (207.9 mm², 1 face, facing -x)
+    fixed clevis.bolts on `clevis` (165.9 mm², 1 face, facing several ways)
+    fixed bracket1.bolts on `bracket1` (124.4 mm², 1 face, facing several ways)
+    fixed bracket2.bolts on `bracket2` (124.4 mm², 1 face, facing several ways)
+    fixed beam.bolts on `beam` (2,073.5 mm², 1 face, facing several ways)
+    fixed wheel.trap on `wheel` (1,980 mm², 7 faces, facing +z), with the ends of `hub`, `rim`, `spokes` level with it: they are held there too
+    fixed cap.bolts on `cap` (259.2 mm², 1 face, facing several ways)
+    rests on gate.panel.side(-y) on `gate` (3,146.5 mm², 1 face, facing -y)
+    rests on gate.panel.side(-y) on `gate` (3,146.5 mm², 1 face, facing -y)
+  case jam_down: 4 loads, 10 supports; the loads add up to 2400 N toward +z
+    force 800 N over beam.plank.bottom (4,081.1 mm², 1 face) toward +z on `beam`
+    force 400 N over bracket1.foot.top (1,281.7 mm², 1 face) toward +z on `bracket1`
+    force 400 N over bracket2.foot.top (1,281.7 mm², 1 face) toward +z on `bracket2`
+    force 800 N over cap.body.bottom (229.4 mm², 1 face) toward +z on `cap`; it does not turn it about `wheel`'s hinge
+    fixed guide1.screws on `guide1` (207.9 mm², 1 face, facing +x)
+    fixed guide2.screws on `guide2` (207.9 mm², 1 face, facing -x)
+    fixed clevis.bolts on `clevis` (165.9 mm², 1 face, facing several ways)
+    fixed bracket1.bolts on `bracket1` (124.4 mm², 1 face, facing several ways)
+    fixed bracket2.bolts on `bracket2` (124.4 mm², 1 face, facing several ways)
+    fixed beam.bolts on `beam` (2,073.5 mm², 1 face, facing several ways)
+    fixed wheel.trap on `wheel` (1,980 mm², 7 faces, facing +z), with the ends of `hub`, `rim`, `spokes` level with it: they are held there too
+    fixed cap.bolts on `cap` (259.2 mm², 1 face, facing several ways)
+    rests on gate.panel.side(-y) on `gate` (3,146.5 mm², 1 face, facing -y)
+    rests on gate.panel.side(-y) on `gate` (3,146.5 mm², 1 face, facing -y)
+  case lean: 2 loads, 10 supports; the loads add up to 200 N toward -y
+    force 100 N over guide1.body.side(-x) (931.7 mm², 1 face) toward -y on `guide1`, along the face: it drags on it and does not push into it
+    force 100 N over guide2.body.side(+x) (931.7 mm², 1 face) toward -y on `guide2`, along the face: it drags on it and does not push into it
+    fixed guide1.screws on `guide1` (207.9 mm², 1 face, facing +x)
+    fixed guide2.screws on `guide2` (207.9 mm², 1 face, facing -x)
+    fixed clevis.bolts on `clevis` (165.9 mm², 1 face, facing several ways)
+    fixed bracket1.bolts on `bracket1` (124.4 mm², 1 face, facing several ways)
+    fixed bracket2.bolts on `bracket2` (124.4 mm², 1 face, facing several ways)
+    fixed beam.bolts on `beam` (2,073.5 mm², 1 face, facing several ways)
+    fixed wheel.trap on `wheel` (1,980 mm², 7 faces, facing +z), with the ends of `hub`, `rim`, `spokes` level with it: they are held there too
+    fixed cap.bolts on `cap` (259.2 mm², 1 face, facing several ways)
+    rests on gate.panel.side(-y) on `gate` (3,146.5 mm², 1 face, facing -y)
+    rests on gate.panel.side(-y) on `gate` (3,146.5 mm², 1 face, facing -y)
+
+problems
+error[E0581] rod_nuts.high: a standard part is a whole part: use it as a part's first line, one to a part
+  --> design.weave:87:14
+   |  high = add std.hex_nut("M10") at {x: 0, y: 0, z: gate_z1 + guide_t}
+   |             ^^^
+   = fix: give each one a part of its own: `part lock_nut reference { nut = std.<name>(…) at {…} }`
+error[E0581] rod_nuts.stop_: a standard part is a whole part: use it as a part's first line, one to a part
+  --> design.weave:88:15
+   |  stop_ = add std.cap_nut("M10") at {x: 0, y: 0, z: rod_z0 + rod_l - 12}
+   |              ^^^
+   = fix: give each one a part of its own: `part lock_nut reference { nut = std.<name>(…) at {…} }`
+   = may only come from `rod_nuts.high` failing: fix that first, then look at this again
+error[E0514] wheel.soft_: `rim` has no face `side`
+  --> design.weave:124:19
+   |  soft_  = fillet edges(rim.side, rim.bottom) 6
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `rim.outside` (not tried in time, so build it to check)?
+error[E0641] `wheel.rim.top`: that face is flush with a neighbour's and is one with it now (`wheel.rim.top` faces +z)
+  --> design.weave:194:17
+   |  load 100 N on wheel.rim.top within x 55..90 toward -z
+   |                ^^^^^^^^^^^^^
+   = fix: name the face it is part of, `wheel.hub.top`, and the stretch meant with `within` (`wheel.hub.top` faces +z)
+   = may only come from `wheel.soft_` failing: fix that first, then look at this again
+warning[W0528] guide1.screws: the countersink of `screws` goes right through (3 of 3 holes): the material there is 2 mm thick, and the countersink is 2.25 deep, so the screw head has nothing to sit on
+  --> design.weave:95:5
+   = fix: make the material under the head thicker (a lid 2 mm thicker than the head's depth, or a boss under each hole), or use a pan-head screw in a plain clearance hole
+warning[W0584] handle.bore: no room for the lock nut on the M6x60 socket head screw at `handle.bore`: it goes at (75, 0, 527.5), 11.5 mm across, and `wheel` is in its way there
+  --> design.weave:163:1
+   = fix: make `wheel` clear it, or sink the nut in a pocket made for it: `cut hex(M6 nut) on` that face, named in `nut:`
+   = may only come from `wheel.soft_` failing: fix that first, then look at this again
+summarised: the full digest is 31280 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 4 errors, 2 warnings; 4 of 17 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0581] rod_nuts.high; fix: give each one a part of its own: `part lock_nut reference { nut = std.<name>(…) at {…} }`; all of them, with fixes, under `problems` above

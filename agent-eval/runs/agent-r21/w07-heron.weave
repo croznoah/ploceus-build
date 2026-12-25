@@ -1,0 +1,98 @@
+design heron "garden heron on one leg, 30 cm, PETG, pegged to the ground"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+param leg_t   = 14.5 in 12..18      // leg thickness, side to side
+param leg_w   = 14 in 12..18      // leg width, front to back, above the ankle
+param base_l  = 200 in 170..215
+param base_w  = 156 in 130..200
+param base_h  = 22 in 18..30
+param gust    = 33.3 in 15..45    // design gust, m/s (33.3 = 120 km/h)
+param side_area = 0.0125          // m2, bird and leg seen from the side, rounded up
+param fit     = 0.2 in 0.1..0.4   // clearance per side in the leg sockets
+let wind = 0.5 * 1.25 * gust * gust * 1.2 * side_area   // N, drag coefficient 1.2
+let leg_top = 176
+let foot_w = leg_w + 5            // leg inside the base; the ankle must pass through it
+let pegs = [[74, 34], [74, -34], [-74, 34], [-74, -34]]
+let screws = [[0, 163], [24, 203]]
+
+part base material PETG color "#7d8078" {
+  stone = loft(ellipse(base_l, base_w), ellipse(base_l - 3, base_w - 3), ellipse(base_l - 22, base_w - 22), at: [0, base_h*0.6, base_h])
+  toe_a = add sweep(ellipse(11, 11), along: spline([4, 0, base_h], [30, 0, base_h + 2.5], [62, 0, base_h - 3])) at {x: 0, y: 0, z: 0}
+  toe_b = add sweep(ellipse(11, 11), along: spline([2, 3, base_h], [22, 20, base_h + 2.5], [46, 38, base_h - 3])) at {x: 0, y: 0, z: 0}
+  toe_c = add sweep(ellipse(11, 11), along: spline([2, -3, base_h], [22, -20, base_h + 2.5], [46, -38, base_h - 3])) at {x: 0, y: 0, z: 0}
+  toe_d = add sweep(ellipse(11, 11), along: spline([-4, 0, base_h], [-20, 0, base_h + 2], [-42, 0, base_h - 3])) at {x: 0, y: 0, z: 0}
+  ankle = add cone(34, 25, h: 12) at {x: 0, y: 0, z: base_h - 1}
+  socket = cut box(foot_w + 2*fit, leg_t + 2*fit, h: 60) at {x: 0, y: 0, z: -1}
+  recess = cut box(48 + 2*fit, leg_t + 2*fit, h: 9.4) at {x: 0, y: 0, z: -1}
+  foot = chamfer edges(stone.bottom, recess) 0.5
+  holes = cut hole(M6 countersunk) on stone.top at [for p in pegs: {x: p[1], y: p[2]}] through
+}
+
+// T-shaped: goes in from under the base, its foot is trapped there. Printed on its side, so the layers run up the leg.
+part leg material PETG print: -y color "#b9a266" {
+  body = polygon([-24, 0], [24, 0], [24, 8], [foot_w/2, 8], [foot_w/2, 36], [leg_w/2, 44], [leg_w/2, 82],
+                 [foot_w/2, 90], [foot_w/2, 98], [leg_w/2, 106], [leg_w/2, leg_top], [-leg_w/2, leg_top],
+                 [-leg_w/2, 106], [-foot_w/2, 98], [-foot_w/2, 90], [-leg_w/2, 82], [-leg_w/2, 44], [-foot_w/2, 36],
+                 [-foot_w/2, 8], [-24, 8], h: leg_t) at {x: 0, y: leg_t/2, z: 0} along -y
+  soft = chamfer body.top.edges, body.bottom.edges 2.5
+  bolt = cut cylinder(d: 4.5, h: 40) at {x: screws[1][1], y: -20, z: screws[1][2]} along +y
+}
+
+for i, s in [-1, 1] {
+  part half[i] material PETG print: split.opening color "#aab4bd" {
+    bird = loft(ellipse(6, 10), ellipse(28, 30), ellipse(56, 52), ellipse(54, 48), ellipse(19, 19), along: spline([-94, 0, 106], [-50, 0, 137], [-8, 0, 168], [24, 0, 198], [38, 0, 218]),
+                at: [0, 0.3, 0.62, 0.84, 1]) at {x: 0, y: 0, z: 0}
+    neck = add loft(ellipse(29, 29), ellipse(26, 27), ellipse(19, 19), ellipse(17, 17), ellipse(22, 19), ellipse(12, 12),
+                along: spline([22, 0, 194], [38, 0, 222], [27, 0, 249], [27, 0, 272], [42, 0, 287], [62, 0, 286]),
+                at: [0, 0.27, 0.5, 0.68, 0.86, 1]) at {x: 0, y: 0, z: 0}
+    beak = add cone(15, 3, h: 65) at {x: 51, y: 0, z: 287} along [1, 0, -0.1]
+    crest = add loft(ellipse(9, 9), ellipse(7, 7), ellipse(3, 3), along: spline([43, 0, 286], [16, 0, 292], [-12, 0, 280])) at {x: 0, y: 0, z: 0}
+    wing_a = add ellipsoid(57, 42, h: 100) at {x: -18, y: 0, z: 164} along [0.8, 0, 0.6]
+    wing_b = add ellipsoid(45, 25, h: 90) at {x: -38, y: 0, z: 141} along [0.8, 0, 0.6]
+    thigh = add loft(circle(d: 20), circle(d: 14), circle(d: 12), circle(d: 10), circle(d: 6), along: path([14, 0, 165], [44, 0, 126], [13.5, 0, 100], r: 11), at: [0, 0.35, 0.58, 0.8, 1]) at {x: 0, y: 0, z: 0}
+    eye = add sphere(d: 6) at {x: 47, y: s*8.6, z: 290}
+    split = intersect box(800, 800, h: 100) at {x: 0, y: 0, z: 0} along [0, s, 0]
+    socket = cut box(leg_w + 2*fit + 0.3, leg_t + 2*fit, h: leg_top + 0.5) at {x: 0, y: 0, z: 0}
+ 
+    // screws go in from the -y side, through the leg, into the other half
+    for k in 1..1 if i == 1 {
+      well_a = cut cylinder(d: 8.4, h: 60) at {x: screws[1][1], y: -14, z: screws[1][2]} along -y
+      bolt_a = cut cylinder(d: 4.5, h: 20) at {x: screws[1][1], y: -16, z: screws[1][2]} along +y
+      well_b = cut cylinder(d: 8.4, h: 60) at {x: screws[2][1], y: -8, z: screws[2][2]} along -y
+      bolt_b = cut cylinder(d: 4.5, h: 20) at {x: screws[2][1], y: -10, z: screws[2][2]} along +y
+    }
+    for k in 1..1 if i == 2 {
+      bolt_a = cut cylinder(d: 3.4, h: 18) at {x: screws[1][1], y: 0, z: screws[1][2]} along +y
+      bolt_b = cut cylinder(d: 3.4, h: 14) at {x: screws[2][1], y: 0, z: screws[2][2]} along +y
+    }
+  }
+}
+hardware M4x30 socket head x1 at half1.bolt_a "through the leg"
+hardware M4x20 socket head x1 at half1.bolt_b "shoulder"
+
+// Side-on gust: the middle of the wind force is about 195 mm up, a little above the top of the leg
+let gust_h = 195
+let leg_load = wind * (gust_h - 33) / (leg_top - 33)
+fixed base.holes
+fixed leg.body within z 0..33
+loadcase side_gust {
+  load leg_load N at {x: 0, y: -leg_t/2, z: leg_top - 6} on leg toward +y
+}
+loadcase knock {            // a ball or a person brushing past
+  load 30 N at {x: 0, y: -leg_t/2, z: leg_top - 6} on leg toward +y
+}
+check safety_factor(leg, case: side_gust) >= 4
+check safety_factor(leg, case: knock) >= 2
+// glued neck, 17 mm at its thinnest, 30 N at the beak root 65 mm above its foot, by beam bending (N, mm)
+check 43 / (30 * 65 / (pi * pow(17, 3) / 32)) >= 2
+check deflection(leg, case: side_gust) <= 8 mm
+// pull on each of the two windward pegs, the bird's own weight left out
+check wind * gust_h / (base_w/2 + 34) / 2 <= 25
+for i in 1..2 { check single_solid(half[i]); check fits_bed(half[i]) }
+check single_solid(base)
+check gap(leg, base) >= 0.15
+check top(half1) >= 290
+check top(half1) <= 310
+check looks("side: heron on one straight leg, other leg tucked up in front, S-shaped neck, long level beak, crest behind the head; front: slim body on one leg; top: folded wings on an oval stone", seen: "side: heron on one straight leg with a knuckle, second leg bent and hanging in front, S-shaped neck, long beak slightly down, crest swept back; front: narrow body and neck above one leg; top: two folded wings along the body, beak ahead, toes on an oval stone")
+accept W0751 half1.socket "the socket roof bridges 14.7 mm between its two side walls"

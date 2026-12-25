@@ -1,0 +1,76 @@
+design coupler "Rigid set-screw coupling, NEMA 23 (6.35 mm) to 10 mm ball screw"
+
+param motor_d = 6.35 mm in 5..10          // motor shaft
+param screw_d = 10 mm in 6..12            // ball screw end
+param od = 25 mm in 20..40
+param len = 36 mm in 28..60               // half for each shaft
+param work_torque = 2 N*m in 0.5..6
+param seat_force = 3000 N in 1000..5000   // one M5 set screw at 3 N*m (T / 0.2 d)
+
+let half = len / 2
+let side_f = work_torque / (motor_d / 2) / 2    // N at each motor-side set screw
+
+part motor reference {
+  body = std.nema23() at {x: 0, y: 0, z: -3.5} along -z
+}
+part ball_screw reference {
+  journal = cylinder(d: screw_d, h: half + 1) at {x: 0, y: 0, z: half + 1}
+  thread  = add cylinder(d: screw_d + 2, h: 30) on journal.top
+}
+
+part hub material al6061 made: machined {
+  body    = cylinder(d: od, h: len)
+  bore_m  = cut hole(d: motor_d) on body.bottom through
+  bore_s  = cut hole(d: screw_d, depth: half) on body.top
+  grub_ma = cut hole(M5 tap) on body.side at {angle: 0, z: half / 2} through wall
+  grub_mb = cut hole(M5 tap) on body.side at {angle: 90, z: half / 2} through wall
+  grub_sa = cut hole(M5 tap) on body.side at {angle: 0, z: half * 1.5} through wall
+  grub_sb = cut hole(M5 tap) on body.side at {angle: 90, z: half * 1.5} through wall
+  rim     = chamfer edges(body.top, body.side), edges(body.bottom, body.side) 0.8
+  lead    = chamfer edges(body.bottom, bore_m), edges(body.top, bore_s) 0.5
+}
+
+hardware M5x8 cup point set screw x1 at hub.grub_ma "3 N*m"
+hardware M5x8 cup point set screw x1 at hub.grub_mb "3 N*m"
+hardware M5x6 cup point set screw x1 at hub.grub_sa "3 N*m"
+hardware M5x6 cup point set screw x1 at hub.grub_sb "3 N*m"
+
+tolerance hub.bore_m H7
+tolerance hub.bore_s H7
+datum A hub.bore_m
+tolerance hub.bore_s coaxiality 0.02 to A
+
+// held at the ball screw's set screws, turned from the motor end
+loadcase twist {
+  fixed hub.grub_sa, hub.grub_sb
+  torque work_torque on hub.bore_m around +z
+}
+// all torque through the two motor set screws, as a side push on their threads
+loadcase threads {
+  fixed hub.grub_sa, hub.grub_sb
+  load side_f on hub.grub_ma toward +y
+  load side_f on hub.grub_mb toward -x
+}
+// one set screw tightened: thread pushed out, shaft pressed on the far wall
+loadcase tighten {
+  fixed hub.grub_sa, hub.grub_sb
+  load seat_force on hub.grub_ma toward +x
+  load seat_force on hub.bore_m toward -x
+}
+loadcase tighten_s {
+  fixed hub.grub_ma, hub.grub_mb
+  load seat_force on hub.grub_sa toward +x
+  load seat_force on hub.bore_s toward -x
+}
+
+// grip by friction alone (0.15) at the tip and the far wall, two set screws on the smaller shaft
+let grip = 2 * 2 * 0.15 * seat_force * motor_d / 2
+
+check single_solid(hub)
+check min_wall(hub) >= 3
+check safety_factor(hub, case: twist) >= 2
+check safety_factor(hub, case: threads) >= 2
+check safety_factor(hub, case: tighten) >= 2
+check safety_factor(hub, case: tighten_s) >= 2
+check grip / work_torque >= 2
+check mass(hub) <= 60 g

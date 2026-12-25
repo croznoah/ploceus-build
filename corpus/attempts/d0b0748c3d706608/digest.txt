@@ -1,0 +1,134 @@
+ray) >= 2  (nothing loads `tray`: add what pushes on it and what holds it, `load 20 N at tray.<feature>.top toward -z` and `fixed tray.<feature>.<face>`)  [C0303]
+  pass  min_wall(base, hub, ring, cross, tray, clamp) >= 1.2  (min_wall(base, hub, ring, cross, tray, clamp) is 1.4 mm in `tray` (thinnest of 6 parts; `base` 1.5 mm, `hub` 1.8 mm, `ring` 1.87 mm, `cross` 1.55 mm, `clamp` 2.75 mm), between `plate.side(1)` and `limit.floor` near (65.5, -0.8, 6.7))  [C0201]
+  pass  fits_bed(base, hub, ring, cross, tray, clamp, bed: size(220, 220, 250))  [C0102]
+note[N0311] mechanism: driven by `ring` from 0° to 43.75°; `jaw0` ranges 0 mm to 3.5 mm; `jaw1` ranges 0 mm to 3.5 mm; `jaw2` ranges 0 mm to 3.5 mm; `cross` … [more: --detail N0311]
+note[N0300] motion: `ring` hinge about +z through (0, 0, 0), 0..43.75°: see W0570
+note[N0300] motion: `cross` slide along +y, -15..15 mm: moves freely, hits nothing; nothing stops it at -15 mm or 15 mm: it slides on past either, so it stays … [more: --detail N0300]
+note[N0300] motion: `tray` slide along +x, -15..15 mm on `cross`: moves freely, hits nothing; nothing stops it at -15 mm or 15 mm: it slides on past either, so … [more: --detail N0300]
+note[N0300] motion: `clamp` slide along +x, 0..1 mm on `tray`: see W0570
+note[N0102] stands on `eyepiece` (z -24) on: `hub.flange` within x -43..43, y -43..43; `hub.bore` within x -29..29, y -29..29; `hub.screws` (3 copies) within x -31.3..31.3, y -35.6..19.4
+note[N0201] hardware: 3x M3x20 countersunk at `hub.screws`: 20 mm long from the face (head sunk in); held by an insert, 6.4 mm of it past the mouth of the insert in `base.inserts`
+note[N0201] hardware: 3x M3x5.7 heat set insert at `base.inserts`: the screws through `hub.screws` thread into them
+note[N0201] hardware: 1x M4 hex nut at `base.nut` (not a hex nut trap)
+note[N0201] hardware: 1x M4 hex nut at `cross.nut` (not a hex nut trap)
+note[N0201] hardware: 1x M4 hex nut at `clamp.nut` (not a hex nut trap)
+note[N0202] bill of materials: make base (106 g PETG, 83.4 cm³), hub (30.8 g PETG, 24.2 cm³), ring (59.5 g PETG, 46.8 cm³), jaw0 (4.3 g PETG, 3.4 cm³), rubber0 … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `ring`: 78 (36 along z within [x -56.9..56.9, y -56.6..56.6, z -19.9..-11.5]; 42 curved within [x -56.1..56.1, y -55.7..55.7, z -20.7..-10.7])
+note[N0110] gaps between parts: `eyepiece` to `base` 3.99 mm at the closest, near (-10.3, -24.9, -10.4); `eyepiece` to `hub` 3.99 mm at the closest, near … [more: --detail N0110]
+note[N0604] print: `base` lies on its -z side as modelled: 112 x 112 x 16.2 mm, 7167.3 mm² on the bed; needs no support; bridges `inserts.floor[1]` 4 mm, … [more: --detail N0604]
+note[N0604] print: `hub` lies on its -z side as modelled: 86 x 85.9 x 13.6 mm, 3071.8 mm² on the bed; needs no support. The same, each at its own place: `ring`, `rubber0`, `rubber1`, `rubber2`, `cross`, `tray`
+note[N0604] print: `jaw0` lies on its +z side (`print: +z`): 16 x 24 x 16.5 mm, 384 mm² on the bed; needs no support
+note[N0604] print: `jaw1` lies on its +z side (`print: +z`): 28.8 x 25.9 x 16.5 mm, 384 mm² on the bed; needs no support
+note[N0604] print: `jaw2` lies on its +z side (`print: +z`): 28.8 x 25.9 x 16.5 mm, 384 mm² on the bed; needs no support
+note[N0604] print: `clamp` lies on its -z side as modelled: 28 x 20 x 13.6 mm, 544.3 mm² on the bed; needs no support; bridges `nut.opening` 7.3 mm (within the 15 mm it spans)
+note[N0602] material: `base` PETG 106 g solid, about 106 g printed, 34.68 m of filament; `hub` PETG 30.8 g solid, about 30.8 g printed, 10.08 m of filament; … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `hub`, `ring`, `jaw0`, `rubber0`, `jaw1`, … [more: --detail N0603]
+note[N0593] `rubber0` is soft and gives way: `jaw0`, which `ring` moves, runs into `base` over its whole 0..43.75° (2392.68 mm³ at most): `jaw0.bar`, … [more: --detail N0593]
+note[N0593] `rubber1` is soft and gives way: `jaw1`, which `ring` moves, runs into `base` over its whole 0..43.75° (2392.68 mm³ at most): `jaw1.bar`, … [more: --detail N0593]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 3 supports
+    fixed jaw0.pin.side on `jaw0` (118.8 mm², 1 face, facing several ways)
+    fixed clamp.tongue.bottom on `clamp` (70.7 mm², 1 face, facing -x)
+    fixed tray.stop on `tray` (179.8 mm², 4 faces, facing +y tilted 6.5° toward -z)
+
+variants (2 built and checked with the design)
+  small (line 148: eyepiece_d 42, phone_w 60): eyepiece 42 x 42 x 60 mm, base 112 x 112 x 16.2 mm, hub 86 x 86 x 13.6 mm, ring 113.8 x 114 x 10 mm, jaw0 16 x 24 x 16.5 mm, rubber0 15.6 x 2.3 x 16 mm, jaw1 28.8 x 25.9 x 16.5 mm, rubber1 8.9 x 14.1 x 16 mm, jaw2 28.8 x 25.9 x 16.5 mm, rubber2 8.9 x 14.1 x 16 mm, cross 60 x 84.5 x 11.8 mm, tray 113 x 60 x 20 mm, clamp 28 x 20 x 13.6 mm, phone 60 x 160 x 12 mm, lock_y not built, lock_x not built, lock_clamp not built; 3 checks pass, 3 not run; 4 problems the design does not have (0 errors)
+    warning[W0520] line 65: parts `base` and `jaw0` overlap: 1692.58 mm³ of both, within x -8..8, y 27.875..46.2, z -10.4..-4.2; fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+    warning[W0755] line 71: 6 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `rubber0` (0.01 mm from `eyepiece`), `jaw1` (0.1 mm from `base`), `rubber1` (0.01 mm from `eyepiece`), `jaw2` (0.1 mm from `base`), `rubber2` (0.01 mm from `eyepiece`), `cross` (0.16 mm from `base`); fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.2 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: `foot = chamfer edges(body.bottom, body) 0.4` in `rubber0`, `rubber1`, `rubber2`; `foot = chamfer edges(bar.top, bar) 0.4` in `jaw1`, `jaw2`; `foot = chamfer edges(plate.side(1), stop) 0.4` in `cross`
+    warning[W0514] line 99: 1 of the 2 copies of `under` cut nothing (copy 1 at (30.576, 0, 0) going in toward +x): they are in the air; fix: check the face and the points: copy 1 starts off the body or goes in the wrong way. Name a face by the way it faces if unsure (`block.facing(+z)`), or move or drop those points
+    warning[W0570] line 124: `clamp` runs into `phone` from 0 mm to 4.5 mm, free again after (19.55 mm³ at most): `clamp.tongue` against `phone.body`, `phone.soft` within [x 28.58..33.37, y -7.6..7.6, z 12..12.3]; not a snap: they are in contact from the start of its range (0 mm), so there is no free side before a catch; fix: if `phone` is fixed to `clamp` (screwed to it, sitting in it) and moves with it, say so in the assembly: `phone with clamp`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name. If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason
+  large (line 149: eyepiece_d 56, phone_t 13): eyepiece 56 x 56 x 60 mm, base 112 x 112 x 16.2 mm, hub 86 x 86 x 13.6 mm, ring 113.8 x 114 x 10 mm, jaw0 16 x 24 x 16.5 mm, rubber0 15.6 x 2.3 x 16 mm, jaw1 28.8 x 25.9 x 16.5 mm, rubber1 8.9 x 14.1 x 16 mm, jaw2 28.8 x 25.9 x 16.5 mm, rubber2 8.9 x 14.1 x 16 mm, cross 60 x 84.5 x 11.8 mm, tray 113 x 60 x 20 mm, clamp 28 x 20 x 13.6 mm, phone 80 x 160 x 16 mm, lock_y not built, lock_x not built, lock_clamp not built; 3 checks pass, 3 not run; 5 problems the design does not have (0 errors)
+    warning[W0755] line 33: 5 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `base` (0.2 mm from `rubber2`), `rubber0` (0 mm from `eyepiece`), `rubber1` (0 mm from `eyepiece`), `rubber2` (0 mm from `eyepiece`), `cross` (0.16 mm from `base`); fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.2 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: widen the gap to 0.3 mm in `base`; `foot = chamfer edges(body.bottom, [body, trim]) 0.5` in `rubber0`, `rubber1`, `rubber2`; `foot = chamfer edges(plate.side(1), stop) 0.4` in `cross`
+    warning[W0520] line 65: parts `base` and `jaw0` overlap: 2326.935 mm³ of both, within x -8..8, y 29.2..53.2, z -10.4..-4.2; fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+    warning[W0514] line 99: 1 of the 2 copies of `under` cut nothing (copy 1 at (52.57, 0, 0) going in toward +x): they are in the air; fix: check the face and the points: copy 1 starts off the body or goes in the wrong way. Name a face by the way it faces if unsure (`block.facing(+z)`), or move or drop those points
+    warning[W0520] line 105: parts `tray` and `phone` overlap: 0.261 mm³ of both, within x -23.993..-23.823, y -15..11.624, z 22.457..23.136; fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`; a press fit that is meant to be this tight: `accept W0520 phone "press fit"`
+    warning[W0570] line 124: `clamp` runs into `phone` over its whole 0..1 mm (15.1 mm³ at most): `clamp.tongue` against `phone.body`, `phone.soft` within [x 50.57..54.37, y -7.6..7.6, z 12..12.3]; not a snap: they are in contact over the whole range, never free on either side of a catch; fix: if `phone` is fixed to `clamp` (screwed to it, sitting in it) and moves with it, say so in the assembly: `phone with clamp`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name. If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason
+
+problems
+error[E0302] base.ways: unknown coordinate `spin`
+  --> design.weave:38:121
+   |  ways  = cut box(60, 16.5, h: 6.4) at [for i in 0..2: {x: 40 * cos(90 + 120 * i), y: 40 * sin(90 + 120 * i), z: -10.4, spin: 90 + 120 * i}]
+   |                                                                                                                        ^^^^
+   = fix: coordinates are x, y and z (and `angle` around a round face, `lat` on a sphere, `tube` on a torus)
+error[E0302] hub.gaps: unknown coordinate `spin`
+  --> design.weave:48:117
+   |  gaps   = cut box(40, 17, h: 12) at [for i in 0..2: {x: 38 * cos(90 + 120 * i), y: 38 * sin(90 + 120 * i), z: -21, spin: 90 + 120 * i}]
+   |                                                                                                                    ^^^^
+   = fix: coordinates are x, y and z (and `angle` around a round face, `lat` on a sphere, `tube` on a torus)
+error[E0520] hub.lead: a chamfer of 0.8 mm does not fit on the edge between flange.bottom and bore.side: flange.bottom is only 0.35 mm wide there
+  --> design.weave:50:3
+   |  lead   = chamfer edges(flange.bottom, bore) 0.8
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `lead   = chamfer edges(flange.bottom, bore) 0.3` (tried: it builds): the largest of 0.6, 0.4, 0.3, 0.25 that does. Or: the largest chamfer that fits there is just under 0.35 mm
+   = kernel: chamfer, blend-size (face-too-narrow): flange.bottom (plane), bore.side (cylinder), edge 3 (circle); size 0.8; width 0.35; largest 0.35
+   = may only come from `hub.gaps` failing: fix that first, then look at this again
+error[E0341] clamp.lip: points 1 and 2 are the same
+  --> design.weave:98:16
+   |  lip    = add polygon([xm, 12.3], [xm, 12.3], [xm - 13.7 * tan(lean), 26], [xm + 4, 26], [xm + 6, 24], [xm + 6, 12.3], h: 30) at {x: 0, y: 15, z: 0} along -y
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: two points land on the same place for these values: move one apart, or leave it out (a param that can shrink a side to 0 can start its range above 0)
+error[E0582] lock_y.screw: the library has no `thumb_screw` in the size `M4x30`
+  --> design.weave:110:33
+   |  part lock_y reference { screw = std.thumb_screw("M4x30") at {x: -58.5, y: 0, z: 2} along -x }
+   |                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its sizes are: M2, M2.5, M3, M3.5, M4, M5, M6, M8, M10
+error[E0582] lock_x.screw: the library has no `thumb_screw` in the size `M4x20`
+  --> design.weave:111:33
+   |  part lock_x reference { screw = std.thumb_screw("M4x20") at {x: 0, y: 48.5, z: 8} along +y }
+   |                                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its sizes are: M2, M2.5, M3, M3.5, M4, M5, M6, M8, M10
+error[E0582] lock_clamp.screw: the library has no `thumb_screw` in the size `M4x16`
+  --> design.weave:112:37
+   |  part lock_clamp reference { screw = std.thumb_screw("M4x16") at {x: sx, y: 0, z: 23.4} }
+   |                                      ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its sizes are: M2, M2.5, M3, M3.5, M4, M5, M6, M8, M10
+error[E0641] `jaw0.face`: `jaw0.face` has no faces left in the finished part (a later feature removed them)
+  --> design.weave:136:14
+   |  load 60 N on jaw[0].face                    // clamping force of one jaw
+   |               ^^^^^^^^^^^
+   = fix: name a face that is still there (the digest lists each feature)
+error[E0640] `load` acts `on` faces or `at` a point, not both
+  --> design.weave:140:14
+   |  load 30 N at {x: 70, y: 20, z: 12} on tray.plate.side(4) toward -z
+   |               ^^^^^^^^^^^^^^^^^^^^^
+   = fix: keep one; with `at` a point, `on` can name the part it pushes on where two touch: `load 5 N at {x: 0, y: 0, z: 10} on pinion toward -x`
+warning[W0731] base.lock: `lock` breaks into the wall of `bore` (the hole on the axis of the `ring` hinge "turn the ring: anticlockwise from the phone side opens the jaws") near (-29, 0.4, -0.2): it bears on a split wall there and the part cracks or works loose
+  --> design.weave:40:3
+   = fix: move or shrink `lock` to stay 1 mm or more clear of `bore` (the least change: its x high side from -29 to -30 or less): `lock` spans x -56..-29, y -2.3..2.3, z -0.3..4.3, `bore` x -29..29, y -29..29, z -10.4..0
+   = may only come from `base.ways` failing: fix that first, then look at this again
+warning[W0527] hub.screws: only 0.36 mm of material is left around screw hole `screws` (to the part's edge or another hole), near (25.4, 14.4, -24)
+  --> design.weave:49:3
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+   = may only come from `hub.gaps` failing: fix that first, then look at this again
+warning[W0731] hub.screws: `screws` leaves only 0.36 mm of wall around `bore` (the hole on the axis of the `ring` hinge "turn the ring: anticlockwise from the phone side opens the jaws") near (25.4, 14.4, -24): that thin a wall cracks under the load
+  --> design.weave:49:3
+   = fix: move or shrink `screws` to stay 1 mm or more clear of `bore`: `screws` spans x -31.3..31.3, y -35.7..19.4, z -24..-10.4, `bore` x -29..29, y -29..29, z -24..-10.4
+   = may only come from `hub.gaps` failing: fix that first, then look at this again
+warning[W0520] parts `base` and `jaw0` overlap: 2086.09 mm³ of both, within x -8..8, y 27.875..50.2, z -10.4..-4.2
+  --> design.weave:65:8
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `base.ways` failing: fix that first, then look at this again
+warning[W0510] jaw0.face: `face` does not change the part
+  --> design.weave:69:5
+   = fix: the cutter misses the body: it cuts x -30.2..30.2, y -34.2..26.2, z -22..-2, and the part is at x -8..8, y 26.2..50.2, z -20.7..-4.2. Check `on`/`at` and the depth
+warning[W0754] rubber0: `rubber0` lying on its -z side stands 16 mm tall on 19 mm² of bed: too small a foot to stay stuck down
+  --> design.weave:71:8
+   = fix: widen its foot (a flange or a flat on the bottom), or add a brim in the slicer
+warning[W0755] 4 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `rubber0` (0.01 mm from `eyepiece`), `rubber1` (0 mm from `eyepiece`), `rubber2` (0 mm from `eyepiece`), `cross` (0.16 mm from `base`)
+  --> design.weave:71:8
+   = fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.2 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: `foot = chamfer edges(body.bottom, [body, trim]) 0.4` in `rubber0`; `foot = chamfer edges(body.bottom, body) 0.4` in `rubber1`, `rubber2`; `foot = chamfer edges(plate.side(1), stop) 0.4` in `cross`
+   = may only come from `base.ways` failing: fix that first, then look at this again
+warning[W0510] clamp.under: `under` does not change the part
+  --> design.weave:99:3
+   = fix: the cutter misses the body: it cuts x 50.576..64.576, y -16..16, z 12.3..21, and the part is at x 48.576..76.576, y -10..10, z 8.4..12.3. Check `on`/`at` and the depth
+   = may only come from `clamp.lip` failing: fix that first, then look at this again
+warning[W0514] clamp.under: 1 of the 2 copies of `under` cut nothing (copy 1 at (50.576, 0, 0) going in toward +x): they are in the air
+warning[W0520] parts `tray` and `phone` overlap: 0.261 mm³ of both, within x -24.99..-24.821, y -15..11.624, z 18.457..19.136
+warning[W0549] phone: `phone` is held by `cross` and is a phone that charges through a socket, but no `port` is modelled on it: whether a plug fits, whether `cross` or the table … [more: --detail phone]
+warning[W0570] clamp: `clamp` runs into `phone` over its whole 0..1 mm (19.55 mm³ at most): `clamp.tongue` against `phone.body`, `phone.soft` within [x 48.58..53.37, y -7.6..7.6, … [more: --detail clamp]
+warning[W0584] base.nut: the M4 hex nut is placed at `base.nut` (box 3.5x7.3x10 at …), which does not look like a hex nut trap
+warning[W0584] cross.nut: the M4 hex nut is placed at `cross.nut` (box 7.3x3.5x10 at …), which does not look like a hex nut trap
+warning[W0584] clamp.nut: the M4 hex nut is placed at `clamp.nut` (box 12x7.3x3.5 at …), which does not look like a hex nut trap
+summarised: the full digest is 34391 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 9 errors, 15 warnings; 3 checks pass; 3 checks NOT RUN (`skip` under `checks` says why); first error[E0302] base.ways; fix: coordinates are x, y and z (and `angle` around a round face, `lat` on a sphere, `tube` on a torus); all of them, with fixes, under `problems` above
