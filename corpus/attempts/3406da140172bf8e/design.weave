@@ -1,0 +1,32 @@
+design leaf_teabag_dish "Leaf-shaped dish for used teabags"
+
+param length = 124 in 105..150      // leaf blade, tip to stem, at the rim
+param width  = 86 in 76..110        // leaf blade across, at the rim
+param tall   = 15 in 12..22
+param wall   = 2.4 in 2..3.5
+param vein_h = 1.4 in 0.8..2        // veins hold the bag up out of its drips
+param foot   = 0.84 in 0.75..0.95   // size of the base against the rim
+
+let sx = length / 124
+let sy = width / 86
+// Leaf outline, k = scale; the tip points to +x
+let leaf(k) = spline(
+  [65*sx*k, 0], [60*sx*k, 6*sy*k], [40*sx*k, 23*sy*k], [12*sx*k, 40*sy*k], [-20*sx*k, 41*sy*k], [-47*sx*k, 24*sy*k],
+  [-59*sx*k, 0],
+  [-47*sx*k, -24*sy*k], [-20*sx*k, -41*sy*k], [12*sx*k, -40*sy*k], [40*sx*k, -23*sy*k], [60*sx*k, -6*sy*k])
+
+part dish material PETG color "#6f9f5a" {
+  blade = loft(leaf(foot), leaf(1), h: tall)
+  bowl  = shell blade.top wall
+  rim   = fillet blade.top.edges 0.9
+  stem  = add stroke([-47*sx, 0], [-70*sx, 0], [-92*sx, 12], w: 9, r: 30, h: 8, round: true) at {x: 0, y: 0, z: 0}
+  soft  = fillet stem.top.edges 2
+  midrib = add stroke([-42*sx, 0], [44*sx, 0], w: 2.6, h: vein_h, round: true) at {x: 0, y: 0, z: wall}
+  for i, x in [-28, -8, 12], s in [-1, 1] {
+    vein[2*i + (s + 1)/2] = add stroke([x*sx, 0], [(x + 9)*sx, s*13*sy], [(x + 21)*sx, s*(27 - 5*(i - 1))*sy], w: 2, r: 30, h: vein_h, round: true) at {x: 0, y: 0, z: wall}
+  }
+}
+check single_solid(dish)
+check min_wall(dish) >= 1.6
+check water_held(dish) >= 30 ml
+check fits_bed(dish, bed: size(220, 220, 250))

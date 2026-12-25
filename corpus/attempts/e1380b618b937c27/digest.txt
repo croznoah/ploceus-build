@@ -1,0 +1,23 @@
+note[N0304] dropped: `ukulele` falls 7.5 mm and turns 0.1 degrees from where it is modelled, and rests on `panel_b.body`, `panel_a.body` with its centre at (0, 8.4, 239.1), its lowest point at z 72.7; it is checked there
+note[N0102] stands on the table (z 0) on: `panel_a.body` within x -93.3..108.9, y -93.3..108.9; `panel_b.body` within x -108.9..93.3, y -93.3..108.9
+note[N0202] bill of materials: make panel_a (106 g Birch plywood, 155.9 cm³), panel_b (106 g Birch plywood, 155.9 cm³); not made here ukulele
+note[N0110] gaps between parts: `panel_a` to `panel_b` 0.1 mm at the closest, near (-4.3, 0, 14); `panel_a` touches `ukulele` over x -52.8..-52.5, y -56.7, z 91.9..92; `panel_b` touches `ukulele` over x -51.6..-48.1, y 43.9..47.3, z 228..244.2
+note[N0760] making: `panel_a`, cut from sheet, of Birch plywood: 6 mm sheet, 285.9 × 251.3 mm flat; flat, cut straight through, holes and strips wide enough
+note[N0760] making: `panel_b`, cut from sheet, of Birch plywood: 6 mm sheet, 285.9 × 251.3 mm flat; flat, cut straight through, holes and strips wide enough
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 0 supports; the loads add up to 30 N toward (-0.707, -0.707, 0.038)
+    force 30 N over panel_a.body.side(22) (73.9 mm², 1 face) toward (-0.707, -0.707, 0.038) on `panel_a`
+
+problems
+error[E0641] `panel_a.body.bottom_feet`: `panel_a.body` has no face `bottom_feet`
+  --> design.weave:59:7
+   |  fixed panel_a.body.bottom_feet
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: panel_a.body.bottom, panel_a.body.round(1), panel_a.body.round(10), panel_a.body.round(16), panel_a.body.round(17), panel_a.body.round(2), panel_a.body.round(21), panel_a.body.round(22), panel_a.body.round(23), panel_a.body.round(24), panel_a.body.round(3), panel_a.body.round(8), panel_a.body.round(9), panel_a.body.side(1), panel_a.body.side(10), panel_a.body.side(11), panel_a.body.side(15), panel_a.body.side(16), panel_a.body.side(17), panel_a.body.side(18), panel_a.body.side(2), panel_a.body.side(20), panel_a.body.side(21), panel_a.body.side(22), panel_a.body.side(23), panel_a.body.side(24), panel_a.body.side(3), panel_a.body.side(4), panel_a.body.side(7), panel_a.body.side(8), panel_a.body.side(9), panel_a.body.top
+end: 1 error, 0 warnings; 2 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0641] panel_a.body.bottom_feet; fix: its faces are: panel_a.body.bottom, panel_a.body.round(1), panel_a.body.round(10), panel_a.body.round(16), panel_a.body.round(17), panel_a.body.round(2), panel_…; all of them, with fixes, under `problems` above
+wrote o.png (4 views, drawn on the CPU in 54 ms)
+33:- Its faces, walking from the first of its n points to the last: `side(1)` … `side(n-1)` are the right-hand side of each leg, `side(end)`, then back up the left: `side(n+1)` is the left of the last leg, `side(2n-1)` the left of the first, and `side(start)`. So the L `stroke([0, 0], [0, 40], [60, 40], w: 3)` has the inside of its upright at `side(1)` (facing +x) and the top of its arm at `side(4)`. A side named by direction, `side(-y)`, works when only one faces that way. The `loads` block say
+               with parameter edits at face splits/merges, reversed selection lists and warm caches compared
+               a refused feature: kernel call, operands, nearby faces/edges, B-rep dumps, pictures, a kernel test
+               sweep and captured agent attempts grouped by signature (op, stage, surfaces, class), one repro each

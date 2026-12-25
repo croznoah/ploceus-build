@@ -403,6 +403,7 @@ pub(crate) fn solve(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
     Ok(Answer {
         tier,
         first_mesh: None,
+        one_mesh: false,
         fea: false,
         max_defl: dmax,
         defl_at: slices[d_k].centroid,

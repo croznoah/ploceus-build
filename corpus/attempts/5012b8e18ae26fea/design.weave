@@ -1,0 +1,59 @@
+design sleeping_badger "Palm-sized sleeping badger, curled up nose to tail: three interlocking colour bodies for a multicolour print"
+
+// Parts of different colours share exact faces: they print fused, in one go, as one object.
+param inlay_z = 9 in 7..11 "height of the floor under the black stripes"
+
+// --- the head, neck to nose, following one curve
+let head_line = spline([-36, 6, 15], [-25, -15, 14], [-2, -27, 13], [25, -28, 9])
+let head_shape(d: 0) = loft(ellipse(25 - d, 23 - d), ellipse(35 - d, 29 - d), ellipse(29 - d, 25 - d), ellipse(16 - d, 15 - d), ellipse(9 - d, 8 - d), along: head_line, at: [0, 0.35, 0.56, 0.82, 1])
+let ear_xy = [[-17.6, -6.4], [-33.5, -22.5]]   // astride the outer edge of each stripe: black inside, white rim
+
+// --- face stripes in plan: narrow at the nose, wide over the eyes, back past the ears
+let stripe_far  = polygon([19.6, -27.1], spline([9.9, -26.4], [-1.0, -23.9], [-11.1, -19.8], [-20.1, -13.9], [-27.2, -6.2]), [-32.0, 5.2], [-26.4, 6.2], spline([-21.2, -2.3], [-15.1, -7.7], [-7.9, -12.9], [0.5, -17.7], [10.1, -22.9]), [19.5, -25.9])
+let stripe_near = polygon([19.9, -30.3], spline([9.6, -31.2], [-2.5, -30.3], [-14.4, -26.6], [-25.2, -20.2], [-33.9, -10.7]), [-39.5, 3.8], [-45.1, 2.7], spline([-39.9, -14.6], [-30.2, -26.4], [-17.6, -33.5], [-4.1, -36.4], [9.3, -34.8]), [20.0, -31.5])
+
+
+part black material PLA color "jet black" {
+  far   = stripe_far(h: 40) at {x: 0, y: 0, z: inlay_z}
+  near  = add stripe_near(h: 40) at {x: 0, y: 0, z: inlay_z}
+  nape  = add box(26, 10, h: 40) at {x: -36, y: 8, z: inlay_z}      // joins the stripes, under the grey ruff
+  snout = add box(20, 20, h: 50) at {x: 29, y: -28, z: 0}
+  tips  = add box(6, 7.4, h: 40) at {x: 19, y: -28.6, z: inlay_z}   // stripes run into the nose
+  // shut eyes: slits the white below fills
+  eye_f = cut stroke([-5.2, -20.6], [-2.4, -19.3], [1.2, -20.2], [3.2, -22.6], w: 1.3, r: 1.6, h: 60, round: true) at {x: 0, y: 0, z: -5}
+  eye_n = cut stroke([-9.2, -30.7], [-7, -33.8], [-1.9, -34.6], [1.6, -32.2], w: 1.3, r: 1.6, h: 60, round: true) at {x: 0, y: 0, z: -5}
+  face  = intersect head_shape() at {x: 0, y: 0, z: 0}
+  ears  = add ellipsoid(12, 10, h: 15) at [for p in ear_xy: {x: p[1], y: p[2], z: 25}]
+  rims  = cut box(10, 18, h: 40) at {x: -13.2, y: -2, z: inlay_z}, {x: -37.9, y: -26.9, z: inlay_z} spin 45
+  nose  = add ellipsoid(8, 9.6, h: 8.4) at {x: 25.5, y: -28, z: 9.4}
+}
+
+part paws material PLA color "jet black" {
+  pads  = ellipsoid(17, 12, h: 11) at {x: -17, y: -36, z: 3}, {x: -3, y: -39, z: 3}
+  foot  = cut box(200, 200, h: 60) at {x: 0, y: 0, z: -60}
+  chin  = cut head_shape(d: -0.1) at {x: 0, y: 0, z: 0}
+}
+
+part white material PLA color "signal white" {
+  face  = head_shape() at {x: 0, y: 0, z: 0}
+  ears  = add ellipsoid(12, 10, h: 15) at [for p in ear_xy: {x: p[1], y: p[2], z: 25}]
+  foot  = cut box(200, 200, h: 60) at {x: 0, y: 0, z: -60}
+  split = cut fit(black, 0)
+}
+
+part grey material PLA color "space grey" {
+  back   = loft(ellipse(20, 20), ellipse(32, 33), ellipse(34, 38), ellipse(35, 39), ellipse(34, 38), ellipse(32, 34), ellipse(26, 26),
+             along: path([23, -8, 15], [23, 38, 15], [-34, 9, 15], r: 21), at: [0, 0.16, 0.34, 0.52, 0.72, 0.9, 1]) at {x: 0, y: 0, z: 0}
+  ruff   = add ellipsoid(36, 36, h: 36) at {x: -32, y: 9, z: 14}
+  middle = add ellipsoid(44, 40, h: 48) at {x: -4, y: 6, z: 0}
+  haunch = add ellipsoid(34, 34, h: 34) at {x: 20, y: -6, z: 11}
+  tail   = add loft(ellipse(16, 14), ellipse(15, 13), ellipse(12, 11), ellipse(6, 6), along: spline([30, 2, 7], [36, -16, 6], [27, -32, 5], [10, -40, 4]), at: [0, 0.4, 0.75, 1]) at {x: 0, y: 0, z: 0}
+  tip    = add sphere(d: 7) at {x: 10.6, y: -39.9, z: 4}
+  foot   = cut box(200, 200, h: 60) at {x: 0, y: 0, z: -60}
+  bed    = cut head_shape(d: -0.1) at {x: 0, y: 0, z: 0}
+  nose   = cut ellipsoid(8.1, 9.7, h: 8.5) at {x: 25.5, y: -28, z: 9.4}
+}
+
+check single_solid(black)
+check single_solid(white)
+check single_solid(grey)

@@ -742,8 +742,7 @@ fn tessellate_face(
                 let ((_, t1), next) = (b.coedge_range(c), coedges[(i + 1) % coedges.len()]);
                 let (end, start) = (ce.pcurve.eval(t1), b.coedges[next.ix()].pcurve.eval(b.coedge_range(next).0));
                 if end.distance(start) > 1e-3 {
-                    let (su, sv) = surf.derivs(end.x, end.y);
-                    if su.length() < 1e-9 || sv.length() < 1e-9 {
+                    if crate::uvpoly::collapses(surf, end) {
                         let id = smp[if ce.forward { count } else { 0 }].1;
                         poly.push((snap.at(end, id), id));
                     }

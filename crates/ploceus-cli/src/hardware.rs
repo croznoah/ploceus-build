@@ -109,7 +109,7 @@ fn one(it: &Item, all: bool) -> String {
     let w = it.words();
     let _ = writeln!(o, "  buy it:    hardware {w} x1 at part.hole");
     if it.number("hole").is_some() {
-        let _ = writeln!(o, "  its hole:  cut hole({w}) on body.top");
+        let _ = writeln!(o, "  its hole:  cut hole({w}) on body.top{}", if it.number("depth").is_some() { "" } else { " through" });
     }
     if it.number("hex").is_some() {
         let _ = writeln!(o, "  its pocket: cut hex({w}) on body.top");

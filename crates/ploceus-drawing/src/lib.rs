@@ -787,6 +787,8 @@ pub struct Round {
     pub open: (bool, bool),
     /// From the features that made it: "M3 CLEARANCE", "FLAT 4.7".
     pub notes: Vec<String>,
+    /// The threads in it, each with the diameter drilled for it: (19.1, "G1/2").
+    pub threads: Vec<(f64, String)>,
     /// Its cylinders, one per radius and stretch: radius, h0, h1, fraction of the way round.
     pub cyls: Vec<(f64, f64, f64, f64)>,
     /// Heights where its faces start and end (the steps of a turned part).
@@ -837,18 +839,22 @@ impl Round {
         }
         let size = if self.through() { format!("Ø{} THRU", sized(d, &limits(d))) } else { format!("Ø{} x {} DEEP", sized(d, &limits(d)), num(self.h1 - self.h0)) };
         // A thread by its own name, and what is drilled for it.
-        let thread = self.notes.iter().find_map(|n| n.strip_prefix('(')?.strip_suffix(')').filter(|n| n.ends_with(" TAP")));
-        match thread {
-            Some(t) => lines.extend([t.to_string(), format!("DRILL {size}")]),
+        let thread = |d: f64| self.threads.iter().find(|t| (t.0 - d).abs() < 0.02).map(|t| t.1.clone());
+        match thread(d) {
+            Some(t) => lines.extend([t, format!("DRILL {size}")]),
             None => lines.push(size),
         }
         if let Some((cd, a)) = self.csk {
             lines.push(format!("CSK Ø{} x {}°{}", num(cd), plain(a.round()), if self.csk_ends > 1 { " BOTH ENDS" } else { "" }));
         }
         if let Some((cd, depth)) = self.cbore {
-            lines.push(format!("CBORE Ø{} x {} DEEP", sized(cd, &limits(cd)), num(depth)));
+            // (The wider part of a stepped bore can be the threaded one.)
+            let t = if (cd - d).abs() < 0.02 { None } else { thread(cd) };
+            let what = if t.is_some() { "DRILL" } else { "CBORE" };
+            lines.extend(t);
+            lines.push(format!("{what} Ø{} x {} DEEP", sized(cd, &limits(cd)), num(depth)));
         }
-        lines.extend(self.notes.iter().filter(|n| thread.is_none_or(|t| n.trim_matches(['(', ')']) != t)).cloned());
+        lines.extend(self.notes.iter().cloned());
         lines
     }
 }
@@ -887,14 +893,17 @@ pub fn rounds(prep: &Prep, part: Option<&PartModel>) -> Vec<Round> {
         }
         let refx = dir.any_perpendicular().normalized();
         let refy = dir.cross(refx);
-        let hm = (rp.h0 + rp.h1) / 2.0;
-        let (c, rm) = (fr.origin + fr.z * hm, rp.radius_at(hm));
+        // (At more than one height: a bore another one crosses is still a bore all round.)
         let mut bits = 0u128;
-        for k in 0..72 {
-            let a = (k as f64 + 0.5) * TAU / 72.0;
-            let p = c + (refx * a.dcos() + refy * a.dsin()) * rm;
-            if prep.on_face(f, p, 1e-5 + 1e-6 * rm) {
-                bits |= 1 << k;
+        for at in [0.5, 0.1, 0.9] {
+            let hm = rp.h0 + (rp.h1 - rp.h0) * at;
+            let (c, rm) = (fr.origin + fr.z * hm, rp.radius_at(hm));
+            for k in (0..72).filter(|k| bits & (1 << k) == 0).collect::<Vec<_>>() {
+                let a = (k as f64 + 0.5) * TAU / 72.0;
+                let p = c + (refx * a.dcos() + refy * a.dsin()) * rm;
+                if prep.on_face(f, p, 1e-5 + 1e-6 * rm) {
+                    bits |= 1 << k;
+                }
             }
         }
         let rec = FaceRec { f, hlo, hhi, rlo, rhi, cone: rp.slope.abs() > 1e-9, bits };
@@ -951,6 +960,7 @@ pub fn rounds(prep: &Prep, part: Option<&PartModel>) -> Vec<Round> {
                 cbore: None,
                 open: (false, false),
                 notes: Vec::new(),
+                threads: Vec::new(),
                 cyls: cyls.iter().map(|x| (x.0, x.1, x.2, cov(x.3))).collect(),
                 breaks,
                 faces: c.iter().map(|r| r.f).collect(),
@@ -1004,6 +1014,7 @@ pub fn rounds(prep: &Prep, part: Option<&PartModel>) -> Vec<Round> {
                     for fname in feats {
                         let Some(fr) = part.features.iter().find(|x| x.name == fname) else { continue };
                         round.notes.extend(feature_notes(&fr.summary));
+                        round.threads.extend(thread_of(&fr.summary).filter(|t| !round.threads.contains(t)));
                     }
                     round.notes.dedup();
                 }
@@ -1026,7 +1037,21 @@ pub fn rounds(prep: &Prep, part: Option<&PartModel>) -> Vec<Round> {
     out
 }
 
-/// "hole d1.6 (M2 tap) on posts.top x4" -> ["(M2 TAP)"]; "hole d6.2 flat 4.7 (…)" -> ["FLAT 4.7"].
+/// The thread a feature cuts, and the diameter drilled for it: "hole d5 (M6 tap) on …" -> 5,
+/// "M6 TAP"; "hole d19.1 (Pipe thread, BSP G1/2x16) on …" -> 19.1, "G1/2 BSP THREAD".
+fn thread_of(summary: &str) -> Option<(f64, String)> {
+    let rest = summary.strip_prefix("hole d")?;
+    let (d, rest) = rest.split_once(" (")?;
+    let d = d.split(' ').next()?.parse().ok()?;
+    let inner = rest.split(')').next()?;
+    if let Some(size) = inner.strip_prefix("Pipe thread, BSP ") {
+        return Some((d, format!("{} BSP THREAD", size.split('x').next()?)));
+    }
+    let size = inner.strip_suffix(" tap").or_else(|| inner.strip_suffix(" tap, printed"))?;
+    Some((d, format!("{size} TAP")))
+}
+
+/// "hole d3.4 (M3 clearance) on posts.top x4" -> ["(M3 CLEARANCE)"]; "hole d6.2 flat 4.7 (…)" -> ["FLAT 4.7"].
 fn feature_notes(summary: &str) -> Vec<String> {
     let mut out = Vec::new();
     if !summary.starts_with("hole") {
@@ -1038,7 +1063,8 @@ fn feature_notes(summary: &str) -> Vec<String> {
             out.push(format!("FLAT {n} ACROSS"));
         }
     }
-    if let Some(i) = summary.find("(M")
+    if thread_of(summary).is_none()
+        && let Some(i) = summary.find("(M")
         && let Some(j) = summary[i..].find(')')
     {
         let inner = &summary[i + 1..i + j];
@@ -1723,6 +1749,16 @@ mod tests {
         assert!(svg.starts_with("<?xml") && svg.trim_end().ends_with("</svg>"));
         assert!(svg.contains("stroke-dasharray=\"2 1\""));
         assert!(svg.contains("stroke-dasharray=\"6 1 1 1\""));
+    }
+
+    /// Every kind of thread is on the sheet by its name, and the hole drilled for it.
+    #[test]
+    fn threads_are_in_the_callouts() {
+        let (m, i) = part("part b material al6082 {\n  a = box(160, 30, h: 30)\n  h1 = cut hole(1/4-20 tap, depth: 14) on a.top at {x: -60}\n  h2 = cut hole(M12x1.5 tap, depth: 14) on a.top at {x: -20}\n  h3 = cut hole(M6 tap) on a.top at {x: 20} through\n  h4 = cut hole(G1/4x13 bsp thread) on a.top at {x: 60}\n}\n");
+        let svg = drawing(&m, &m.parts[i], &Options { sheet: Sheet::A3, date: "2026-01-01".into(), page: (1, 1), copies: None }).iter().map(to_svg).collect::<String>();
+        for want in ["1/4-20 TAP", "M12x1.5 TAP", "M6 TAP", "G1/4 BSP THREAD", "DRILL Ø5 THRU", "DRILL Ø10.5 x 14 DEEP"] {
+            assert!(svg.contains(want), "no {want}");
+        }
     }
 
     #[test]

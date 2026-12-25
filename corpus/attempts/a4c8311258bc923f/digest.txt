@@ -1,0 +1,106 @@
+`stroke(p1, p2, …, w: )` is the outline of a line `w` wide through the points, which are its middle. For hooks, clips, S and U shapes, bent-strip brackets and winding channels: give the middle line, not both sides.
+
+```
+s_hook = stroke([14, 8], [14, 0], [-10, 0], [-10, 32], [16, 32], [16, 62], [-12, 62], [-12, 54], w: 6, r: 12, h: 10, round: true)
+```
+
+- `r:` is the bend radius at the middle of the line, for every bend; `[x, y, r]` sets one. A U-turn is two square bends with `r:` half the distance between the legs. `round: true` puts half a disc round each end point: the shape reaches `w`/2 past it, so an eye for a pin is a hole at the end point.
+- `spline([x, y], …)` between two points runs through them smoothly (ends stay square then). Its first and last faces are `side(start)` and `side(end)`; a named point (`tip: [30, 0]`) names the bend there.
+- Its faces, walking from the first of its n points to the last: `side(1)` … `side(n-1)` are the right-hand side of each leg, `side(end)`, then back up the left: `side(n+1)` is the left of the last leg, `side(2n-1)` the left of the first, and `side(start)`. So the L `stroke([0, 0], [0, 40], [60, 40], w: 3)` has the inside of its upright at `side(1)` (facing +x) and the top of its arm at `side(4)`. A side named by direction, `side(-y)`, works when only one faces that way. The `loads` block says which way each loaded or held face looks: check it there.
+- It goes wherever `polygon` does: `along -y` to draw it from the side, `cut stroke(…, w: 4, depth: 2) on lid.top` for a groove.
+
+## Shapes drawn from the side
+
+Many objects are easiest to draw as seen from the side and then made as wide as they are: stands, wedges, ramps, brackets, hooks, door stops, steps. Draw the side outline with `polygon` and place it `along` a level direction. The outline's second coordinate is always up (+z), whichever way it runs:
+
+- `along +x` or `along -x`: points are (y, z), as in the right view; the shape runs that way from the `at` point.
+shower_squeegee: 25 cm shower squeegee with a clamped, replaceable rubber strip and a hanger for a 10 mm glass panel
+built in 2255 ms, 5 parts, 1 error, 4 warnings; 2 of 8 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 body.soft_top, W0751 body, W0751 bar, W0520 glass, W0584 bar.holes (each with its fix under `problems` at the end)
+
+part glass (reference, toughenedglass): 360 x 10 x 278 mm (x -180..180, y -10..0, z 0..278), 1,000,800 mm³, 6 faces
+  pane  box x360 y10 z278 at …    +1,000,800 mm³  [x -180..180, y -10..0, z 0..278]
+
+part body (PETG, printed): 250 x 21.03 x 189 mm (x -125..125, y 4.7..25.73, z 53..242), 162,236 mm³, 72 faces, 6 holes or loops through
+  soft_top  fillet                                            not built yet (see problems)
+  (6 more features built; --detail body lists them)
+
+part bar (PETG, printed): 250 x 6 x 27 mm (x -125..125, y 15.2..21.2, z 53..80), 36,266.3 mm³, 35 faces, 5 holes or loops through
+  (4 more features built; --detail bar lists them)
+
+part strip (reference, silicone50a): 250 x 3 x 25 mm (x -125..125, y 13.2..16.2, z 41..66), 18,750 mm³, 6 faces
+  rubber  box x250 y3 z25 at …       +18,750 mm³  [x -125..125, y 13.2..16.2, z 41..66]
+
+part hanger (PETG, printed): 18 x 34.6 x 53 mm (x -9..9, y -14.3..20.3, z 229..282), 9,369.6 mm³, 62 faces
+  (2 more features built; --detail hanger lists them)
+
+checks
+  FAIL  safety_factor(body) >= 2  (safety_factor(body) is 0.789 (against PETG yield 45 MPa in the peak's direction; peak 57 MPa at (-10.9, 14.7, 230), where `handle.side(1)` meets `eye.corner(-x+y)`) in case main [FEA: 44,545 quadratic tets, 2063 ms; it is not a clean beam, plate or pressure vessel (9.45 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load))]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: the stress peaks at the edge of `eye`: move it to where the part bends less, make it smaller, or leave it out; or make `body` about 1.6× deeper in the direction it bends near (-10.9, 14.7, 230) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  FAIL  safety_factor(hanger) >= 2  (safety_factor(hanger) is 1.24 (against PETG yield 44.2 MPa in the peak's direction; peak 35.7 MPa at (8.3, 0.2, 277.9), where `hook.round(3)` meets `ease.face`) in case main [FEA: 49,538 quadratic tets, 1375 ms; fine FEA: the quick one would need more elements than it may take]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `hanger` about 1.28× deeper in the direction it bends near (8.3, 0.2, 277.9) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  pass  single_solid(body)  [C0101]
+  pass  single_solid(hanger)  [C0101]
+  pass  min_wall(body) >= 1.6  (min_wall(body) is 3.35 mm, between `seat.opening` and `nuts.side(-z)[1]` near (-109.3, 14.5, 67.7))  [C0201]
+  pass  min_wall(hanger) >= 1.6  (min_wall(hanger) is 3.954 mm, between `hook.side(3)` and `hook.round(10)` near (2.8, 2.3, 278.2))  [C0201]
+  pass  fits_bed(body, bed: size(256, 256, 256))  [C0102]
+  pass  width(strip.rubber) == blade_l  (width(strip.rubber) is 250 mm)  [C0204]
+note[N0201] hardware: 5x M4x16 countersunk socket screw at `bar.holes`: 16 mm long, driven toward -y, from the face (head sunk in); held by a hex nut against … [more: --detail N0201]
+note[N0202] bill of materials: make body (206 g PETG, 162.2 cm³), bar (46.1 g PETG, 36.3 cm³), hanger (11.9 g PETG, 9.4 cm³); buy 5x M4x16 countersunk socket … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `bar`: 4 (4 along y [x 125, y 15.7..20.2, z 53] [x 125, y 15.7..20.2, z 80] [x -125, y 15.7..20.2, z 53] [x -125, y 15.7..20.2, z 80])
+note[N0111] sharp outside edges running into the rounds on `hanger`: 4 (4 along x [x -8.4..8.4, y -10.3, z 236] [x -8.4..8.4, y 20.3, z 243] [x -8.4..8.4, y 16.3, z 243] [x -8.4..8.4, y -14.3, z 236])
+note[N0110] gaps between parts: `glass` to `body` 4.7 mm at the closest, near (88.2, 2.3, 70.9); `body` touches `bar` over x -125..125, y 15.7, z 66..80; … [more: --detail N0110]
+note[N0604] print: `body` lies on its -y side (`print: -y`): 250 x 189 x 21 mm, 12807.5 mm² on the bed; needs support under 1 face (528.8 mm²): … [more: --detail N0604]
+note[N0604] print: `bar` lies on its +y side (`print: +y`): 250 x 27 x 6 mm, 5695.5 mm² on the bed; needs support under 1 face (279 mm²): `ease.face` overhangs … [more: --detail N0604]
+note[N0604] print: `hanger` lies on its +x side (`print: +x`): 34.6 x 53 x 18 mm, 364.3 mm² on the bed; needs no support; the load path from … [more: --detail N0604]
+note[N0602] material: `body` PETG 206 g solid, about 206 g printed, 67.45 m of filament; `bar` PETG 46.1 g solid, about 46.1 g printed, 15.08 m of filament; … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 256 x 256 x 256 mm bed, each in its print pose (plate 1: `body`, `hanger`; plate 2: `bar`); export writes one 3MF per plate
+note[N0600] structural: `body` case main, FEA: 44,545 quadratic tets, 2063 ms: deflection 19 mm at (123, 4.7, 53) toward (-0.001, -0.999, 0.034); stress 57 MPa … [more: --detail N0600]
+note[N0600] structural: `hanger` case main, FEA: 49,538 quadratic tets, 1375 ms: deflection 3.06 mm at (6.3, 17.4, 229.3) toward -y tilted 21.1° toward -z; … [more: --detail N0600]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 256 x 256 x 256 mm, material PETG; walls under 0.8 mm are flagged
+note[N0593] `strip` is soft and gives way: parts `bar` and `strip` overlap: 1821.8 mm³ of both, within x -125..125, y 15.2..16.2, z 53..66
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 2 supports; the loads add up to 70 N toward -y
+    force 40 N over body.plate.side(-z) (2,091 mm², 1 face) toward -y on `body`, along the face: it drags on it and does not push into it
+    force 30 N over hanger.hook.side(9) (742.6 mm², 1 face) toward -y on `hanger`
+    fixed body.handle.top on `body` (371.1 mm², 1 face, facing +z)
+    fixed hanger.hook.side(2) on `hanger` (164.6 mm², 1 face, facing -z)
+
+problems
+error[E0904] body.soft_top: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (16.55, 4.70, 242.00), where plate.top and handle.side(1) meet
+  --> design.weave:41:21
+   |  soft_top = fillet handle.top.edges 2
+   |                    ^^^^^^^^^^^^^^^^
+   = fix: that corner is where `plate` and `handle` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): plate.top (plane), handle.side(1) (spline); at (16.553, 4.7, 242)
+warning[W0751] body: `body` lying on its -y side needs support under 528.8 mm²: `handle.side(1)` overhangs at 68 deg from upright (50 prints), 528.8 mm² at [x -20.4..20.4, y 4.7..7.1, z 133.3..242]
+  --> design.weave:33:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0751] bar: `bar` lying on its +y side needs support under 279 mm²: `ease.face` overhangs at 68 deg from upright (50 prints), 279 mm² at [x -115.7..115.7, y 20.5..21.2, z 67.3..78.7]
+  --> design.weave:46:6
+   = fix: print it on its -z side, `part bar print: -z {` (not tried in time, so build it to check) (0 mm² of support there), or chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0520] parts `glass` and `hanger` overlap: 0.014 mm³ of both, within x -8.412..8.412, y -10..0, z 277.987..278
+  --> design.weave:57:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`; a press fit that is meant to be this tight: `accept W0520 hanger "press fit"`
+warning[W0584] bar.holes: no room for the hex nut on the M4x16 countersunk socket screw at `bar.holes`: it goes at (-110, 15.7, 73), 8.1 mm across, and `body` is in its way there
+  --> design.weave:64:1
+   = fix: make `body` clear it, or sink the nut in a pocket made for it: `cut hex(M4 nut) on` that face, named in `nut:`
+summarised: the full digest is 12132 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 4 warnings; 2 of 8 checks FAILED; first error[E0904] body.soft_top; fix: that corner is where `plate` and `handle` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`…; all of them, with fixes, under `problems` above
+shower_squeegee: 25 cm shower squeegee with a clamped, replaceable rubber strip and a hanger for a 10 mm glass panel
+built in 394 ms, 5 parts, 1 error, 4 warnings; 2 of 8 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  safety_factor(body) >= 2  (safety_factor(body) is 0.789 (against PETG yield 45 MPa in the peak's direction; peak 57 MPa at (-10.9, 14.7, 230), where `handle.side(1)` meets `eye.corner(-x+y)`) in case main [FEA: 44,545 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (9.45 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load))]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: the stress peaks at the edge of `eye`: move it to where the part bends less, make it smaller, or leave it out; or make `body` about 1.6× deeper in the direction it bends near (-10.9, 14.7, 230) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  FAIL  safety_factor(hanger) >= 2  (safety_factor(hanger) is 1.24 (against PETG yield 44.2 MPa in the peak's direction; peak 35.7 MPa at (8.3, 0.2, 277.9), where `hook.round(3)` meets `ease.face`) in case main [FEA: 49,538 quadratic tets, from the cache; fine FEA: the quick one would need more elements than it may take]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `hanger` about 1.28× deeper in the direction it bends near (8.3, 0.2, 277.9) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+error[E0904] body.soft_top: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (16.55, 4.70, 242.00), where plate.top and handle.side(1) meet
+  --> design.weave:41:21
+   |  soft_top = fillet handle.top.edges 2
+   |                    ^^^^^^^^^^^^^^^^
+   = fix: that corner is where `plate` and `handle` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp (smaller sizes tried (1.5, 1, 0.6) do not build either)
+   = kernel: fillet, blend-terminate (sharp-curved-corner): plate.top (plane), handle.side(1) (spline); at (16.553, 4.7, 242)
+warning[W0751] body: `body` lying on its -y side needs support under 528.8 mm²: `handle.side(1)` overhangs at 68 deg from upright (50 prints), 528.8 mm² at [x -20.4..20.4, y 4.7..7.1, z 133.3..242]
+warning[W0751] bar: `bar` lying on its +y side needs support under 279 mm²: `ease.face` overhangs at 68 deg from upright (50 prints), 279 mm² at [x -115.7..115.7, y 20.5..21.2, z 67.3..78.7]
+warning[W0520] parts `glass` and `hanger` overlap: 0.014 mm³ of both, within x -8.412..8.412, y -10..0, z 277.987..278
+warning[W0584] bar.holes: no room for the hex nut on the M4x16 countersunk socket screw at `bar.holes`: it goes at (-110, 15.7, 73), 8.1 mm across, and `body` is in its way there
+wrote a.png (4 views, drawn on the CPU in 77 ms)
+wrote b.png (1 view, drawn on the CPU in 82 ms)

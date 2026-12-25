@@ -476,6 +476,8 @@ pub(crate) struct Ev {
     /// Checks made of the design's own functions: which one, where it is written, its words
     /// there, and what it and its left side were read as and written.
     pub as_written: Vec<(usize, ploceus_lang::Span, [String; 4])>,
+    /// How far the loft just built swells past its outlines, for its line in the digest.
+    pub swell: Option<String>,
     /// `mounted on wall`: the design stands on no table.
     pub mounted: bool,
     /// Building a variant: automatic FEA is the design's alone (its 2 s budget), variants read
@@ -585,6 +587,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         here: None,
         sim_checks: Vec::new(),
         as_written: Vec::new(),
+        swell: None,
         endless: HashMap::new(),
         held_loads: Vec::new(),
         screwed: Vec::new(),
@@ -714,6 +717,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
     plan.name_the_file(&mut model.diags);
     model.part_files = ev.part_unit.iter().map(|&u| plan.units[u].file).collect();
     model.parts = ev.parts.into_vec();
+    of_whole_parts(&mut model);
     // Every variant, built and checked like the design (each on its own thread).
     if !todo.is_empty() {
         model.variants = variant::build_all(src, dir, &todo, &model);
@@ -919,7 +923,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     if let Some(phase) = spare {
         if phase == Phase::Physics {
             physics::run(ev, file, units, model);
-            solved_with(ev, model);
+            solved_with(ev, file, model);
             lifted(ev, model);
         }
         return;
@@ -1080,7 +1084,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     // Heat, airflow, water, expansion, dynamics and mechanisms: deferred `check`s and facts.
     if go(Phase::Physics) {
         physics::run(ev, file, units, model);
-        solved_with(ev, model);
+        solved_with(ev, file, model);
         lifted(ev, model);
     }
     lap("phase: physics");
@@ -2343,6 +2347,14 @@ fn lift_out(ev: &mut Ev, file: &File) {
         if r.feats.iter().any(|f| f.name.contains("hole") || f.name.contains("mount")) {
             continue;
         }
+        // Screwed in by its own thread (a plug, a hose fitting): the same.
+        let tapped = |p: &PartModel| p.features.iter().any(|f| f.summary.starts_with("hole d") && [" tap)", " tap, printed)", "(Pipe thread", "(Push-in"].iter().any(|w| f.summary.contains(w)));
+        if ev.parts.iter().filter(|p| !p.reference && tapped(p)).any(|p| {
+            let (Some(a), Some(b)) = (&r.body, &p.body) else { return false };
+            ploceus_kernel::boolean(a, b, ploceus_kernel::BoolOp::Intersect).is_ok_and(|c| !c.faces.is_empty() && seals::only_threads(&c, [r, p]))
+        }) {
+            continue;
+        }
         let c = ploceus_geom::v3((lo.x + hi.x) / 2.0, (lo.y + hi.y) / 2.0, hi.z - 1.0);
         let made: Vec<(usize, &PartModel)> = ev.parts.iter().enumerate().filter(|(_, p)| !p.reference && p.body.is_some()).collect();
         let up = |b: &Body, q: Vec3| ploceus_kernel::ray_hits(b, q, Vec3::Z).iter().any(|(t, _)| *t > 1e-6);
@@ -2800,6 +2812,10 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                         let s = b.surface_of(f);
                         let uv = s.project(o + dir * t);
                         let n = b.face_normal(f, uv.x, uv.y);
+                        // (Into the part again there, and on past the reach: not where it comes out.)
+                        if n.dot(dir) < 0.0 {
+                            return None;
+                        }
                         Some((n.dot(dir).clamp(-1.0, 1.0).dacos().to_degrees(), b.faces[f.ix()].tag.to_string()))
                     };
                     for k in 0..4 {
@@ -3267,6 +3283,7 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
                     }
                     key = key.map(|_| reads::part_key(&pm));
                 }
+                hardware::down_the_bore(&mut pm);
                 if hardware::wood_holes(&ev.components.own_entries(), &unit.ast.items, &mut pm) {
                     key = None;
                 }
@@ -3472,7 +3489,7 @@ fn lifted(ev: &mut Ev, model: &mut Model) {
 
 /// A part solved together with the one a check asks of is not unsolved (W0740): what is asked says
 /// which of the others is nearer its limit.
-fn solved_with(ev: &mut Ev, model: &Model) {
+fn solved_with(ev: &mut Ev, file: &File, model: &Model) {
     let done = |part: &str, case: &str| {
         model.checks.iter().filter(|c| c.text.starts_with("assembly_") && c.detail.contains("parts solved together") && c.detail.contains(&format!("[case {case}]"))).any(|c| c.detail.contains(&format!("`{part}` on `")) || c.detail.contains(&format!(" on `{part}`")))
     };
@@ -3480,6 +3497,25 @@ fn solved_with(ev: &mut Ev, model: &Model) {
         let named: Vec<&str> = d.message.split('`').collect();
         !(d.code == "W0740" && named.len() > 3 && named[2].ends_with("case ") && done(named[1], named[3]))
     });
+    // One of the others past its limit in such a solve, and nothing asks of it: not only a word at
+    // the end of a check that passes.
+    let mut past: Vec<(String, f64, String, String)> = Vec::new();
+    for c in model.checks.iter().filter(|c| c.text.starts_with("assembly_")) {
+        let Some((before, after)) = c.detail.split_once("` is nearer its limit, at ") else { continue };
+        let (Some(part), Some(at), Some(case)) = (before.rsplit('`').next(), after.split(':').next().and_then(|x| x.parse::<f64>().ok()), c.detail.rsplit("[case ").next().and_then(|x| x.split(']').next())) else { continue };
+        let asked = model.checks.iter().any(|k| k.text.split_once("safety(").is_some_and(|(_, r)| r.split([',', ')']).next() == Some(part)));
+        if at < 1.0 && !asked && past.iter().all(|p| p.0 != part) {
+            past.push((part.to_string(), at, case.to_string(), c.text.split(['<', '>']).next().unwrap_or(&c.text).trim().to_string()));
+        }
+    }
+    for (part, at, case, by) in past {
+        let span = file.items.iter().find_map(|i| if let Item::Part(p) = i && p.name.name == part { Some(p.name.span) } else { None }).unwrap_or_default();
+        ev.diags.push(
+            Diag::warning("W0740", format!("`{part}` goes past its limit in case `{case}`: it takes {at} of that load, as solved for `{by}`, and no check asks of it"), span)
+                .path(&part)
+                .fix(format!("`check assembly_safety({part}, case: {case}) >= 1.5`, and make it stronger where that says")),
+        );
+    }
     // The same part loaded in several cases: one warning, naming them.
     let key = |d: &Diag| (d.code == "W0740").then(|| d.message.split_once(" is loaded in case `").and_then(|(p, rest)| Some((p.to_string(), rest.split_once("`")?.0.to_string())))).flatten();
     let mut more: Vec<(String, Vec<String>)> = Vec::new();
@@ -3529,5 +3565,21 @@ fn joined_later(ev: &mut Ev, pm: &PartModel, mark: usize) {
             continue;
         }
         ev.diags.push(d);
+    }
+}
+
+/// A part with a feature that did not build is not the part the design describes: what a check
+/// found of it may be told, but it does not pass (a lug that is not there runs into nothing).
+fn of_whole_parts(model: &mut Model) {
+    let lost: Vec<(String, String)> = model.parts.iter().filter_map(|p| Some((p.name.clone(), format!("{}.{}", p.name, p.failed.first()?)))).collect();
+    if lost.is_empty() {
+        return;
+    }
+    for c in model.checks.iter_mut().filter(|c| c.pass == Some(true) && c.look.is_none()) {
+        // (`clip[2]` is `clip2`.)
+        let text = c.text.replace('[', "").replace(']', " ");
+        let Some((_, what)) = lost.iter().find(|(p, _)| text.split(|ch: char| !(ch.is_alphanumeric() || ch == '_')).any(|w| w == p)) else { continue };
+        c.pass = None;
+        c.detail = format!("`{what}` did not build, so this is not the whole part{}{}", if c.detail.is_empty() { "" } else { "; of what there is: " }, c.detail);
     }
 }

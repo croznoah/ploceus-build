@@ -1386,50 +1386,72 @@ struct Interp {
     nctrl: usize,
 }
 
-/// LU factors (partial pivoting) of a square matrix.
+/// LU factors (partial pivoting) of a square matrix whose rows are zero but for a few entries
+/// in a row: each row holds only from its first entry to its last. (An edge fitted at thousands
+/// of points has as many rows: all of them whole would be gigabytes.)
 struct Lu {
-    a: Vec<Vec<f64>>,
+    a: Vec<Row>,
     piv: Vec<usize>,
 }
 
+/// The entries of a row from column `lo` on; zero before and after them.
+struct Row {
+    lo: usize,
+    v: Vec<f64>,
+}
+
+impl Row {
+    fn at(&self, c: usize) -> f64 {
+        if c < self.lo { 0.0 } else { self.v.get(c - self.lo).copied().unwrap_or(0.0) }
+    }
+}
+
 impl Lu {
-    fn new(mut a: Vec<Vec<f64>>) -> Option<Lu> {
+    fn new(mut a: Vec<Row>) -> Option<Lu> {
         let n = a.len();
         let mut piv: Vec<usize> = (0..n).collect();
+        // How far under the diagonal a row can begin.
+        let under = a.iter().enumerate().map(|(k, r)| k.saturating_sub(r.lo)).max().unwrap_or(0);
         for c in 0..n {
-            let r = (c..n).max_by(|&x, &y| a[x][c].abs().total_cmp(&a[y][c].abs()))?;
-            if a[r][c].abs() < 1e-14 {
+            let end = (c + under + 1).min(n);
+            let r = (c..end).max_by(|&x, &y| a[x].at(c).abs().total_cmp(&a[y].at(c).abs()))?;
+            if a[r].at(c).abs() < 1e-14 {
                 return None;
             }
             a.swap(c, r);
             piv.swap(c, r);
-            for i in c + 1..n {
-                let f = a[i][c] / a[c][c];
-                if f != 0.0 {
-                    a[i][c] = f;
-                    for j in c + 1..n {
-                        a[i][j] -= f * a[c][j];
-                    }
-                } else {
-                    a[i][c] = 0.0;
+            let (top, rest) = a.split_at_mut(c + 1);
+            let by = &top[c];
+            let (lead, tail) = (by.at(c), &by.v[c + 1 - by.lo..]);
+            for row in &mut rest[..end - c - 1] {
+                let f = row.at(c) / lead;
+                if f == 0.0 {
+                    continue;
+                }
+                let k = c - row.lo;
+                if row.v.len() < k + 1 + tail.len() {
+                    row.v.resize(k + 1 + tail.len(), 0.0);
+                }
+                row.v[k] = f;
+                for (x, y) in row.v[k + 1..].iter_mut().zip(tail) {
+                    *x -= f * y;
                 }
             }
         }
         Some(Lu { a, piv })
     }
     fn solve(&self, b: &[Vec3]) -> Vec<Vec3> {
-        let n = self.a.len();
         let mut y: Vec<Vec3> = self.piv.iter().map(|&i| b[i]).collect();
-        for i in 0..n {
-            for j in 0..i {
-                y[i] = y[i] - y[j] * self.a[i][j];
+        for (i, r) in self.a.iter().enumerate() {
+            for j in r.lo..i.min(r.lo + r.v.len()) {
+                y[i] = y[i] - y[j] * r.v[j - r.lo];
             }
         }
-        for i in (0..n).rev() {
-            for j in i + 1..n {
-                y[i] = y[i] - y[j] * self.a[i][j];
+        for (i, r) in self.a.iter().enumerate().rev() {
+            for j in i + 1..r.lo + r.v.len() {
+                y[i] = y[i] - y[j] * r.v[j - r.lo];
             }
-            y[i] = y[i] * (1.0 / self.a[i][i]);
+            y[i] = y[i] * (1.0 / r.at(i));
         }
         y
     }
@@ -1458,15 +1480,14 @@ impl Interp {
             }
             local.extend(&interior);
             local.extend(std::iter::repeat_n(xs[e], p + 1));
-            let mut a = vec![vec![0.0; n + 1]; n + 1];
-            for k in 0..=n {
-                let t = xs[s + k];
-                let span = ploceus_geom::nurbs::find_span(p, &local, n + 1, t);
-                let bs = ploceus_geom::nurbs::ders_basis(span, t, p, 0, &local);
-                for j in 0..=p {
-                    a[k][span - p + j] = bs[0][j];
-                }
-            }
+            let a = (0..=n)
+                .map(|k| {
+                    let t = xs[s + k];
+                    let span = ploceus_geom::nurbs::find_span(p, &local, n + 1, t);
+                    let bs = ploceus_geom::nurbs::ders_basis(span, t, p, 0, &local);
+                    Row { lo: span - p, v: bs[0][..=p].to_vec() }
+                })
+                .collect();
             runs.push((s, e, Lu::new(a)?));
             knots.extend(interior);
             knots.extend(std::iter::repeat_n(xs[e], if g + 2 < cuts.len() { p } else { p + 1 }));
@@ -2602,5 +2623,37 @@ fn analytic_edge(b: &Body, moved: &[Surface], e: usize, fs: &[FaceId], ps: Vec3,
             (z > a).then_some((nc, a, z))
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod lu_tests {
+    use super::*;
+
+    /// Rows that hold only their few entries come to what whole rows do, whichever row is the
+    /// pivot; and where the largest is on the diagonal, as in a fit, they stay short.
+    #[test]
+    fn a_banded_solve_is_the_full_one() {
+        for strong in [0.0, 4.0] {
+            let n = 60usize;
+            let mut x = 7u64;
+            let mut next = || {
+                x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                (x >> 40) as f64 / 8388608.0 - 1.0
+            };
+            let rows: Vec<(usize, Vec<f64>)> = (0..n)
+                .map(|i| {
+                    let lo = i.saturating_sub(2).min(n - 4);
+                    (lo, (lo..lo + 4).map(|c| next() + if c == i { strong } else { 0.0 }).collect())
+                })
+                .collect();
+            let want: Vec<Vec3> = (0..n).map(|_| ploceus_geom::v3(next(), next(), next())).collect();
+            let b: Vec<Vec3> = rows.iter().map(|(lo, v)| v.iter().enumerate().fold(Vec3::ZERO, |s, (k, a)| s + want[lo + k] * *a)).collect();
+            let lu = Lu::new(rows.into_iter().map(|(lo, v)| Row { lo, v }).collect()).unwrap();
+            assert!(strong == 0.0 || lu.a.iter().all(|r| r.v.len() <= 5));
+            for (got, want) in lu.solve(&b).iter().zip(&want) {
+                assert!((*got - *want).length() < 1e-7, "{got:?} {want:?}");
+            }
+        }
     }
 }

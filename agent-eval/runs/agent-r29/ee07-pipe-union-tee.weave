@@ -1,0 +1,46 @@
+design air_tee "Compressed-air tee, 10 bar: G1/2 in, two G1/4 out, G1/8 gauge port, two M6 from below"
+
+param len = 64 in 56..90        // outlet face to outlet face
+param dep = 44 in 42..60        // inlet face to back
+param ht = 44 in 43..54
+param axis_z = 21 in 19..22     // height of the inlet and outlet axes
+param mount_pitch = 44 in 40..60
+param p_work = 1.0 in 0.6..1.6  // MPa, 1.0 = 10 bar
+let y_out = 6                   // outlet and gauge axis
+let y_mount = -dep/2 + 10
+
+part body material al6082 made: machined {
+  block   = box(len, dep, h: ht)
+  outside = chamfer block.edges 1
+  // threads are drawn at their tapping-drill size
+  inlet   = cut hole(G1/2x16 bsp thread, depth: 18) on block.side(-y) at {x: 0, z: axis_z}
+  gallery = cut hole(d: 15, depth: dep/2 + y_out + 7.5 - 18) on inlet.floor
+  out_l   = cut hole(G1/4x13 bsp thread, depth: 16) on block.side(-x) at {y: y_out, z: axis_z}
+  out_r   = cut hole(G1/4x13 bsp thread, depth: 16) on block.side(+x) at {y: y_out, z: axis_z}
+  cross   = cut hole(d: 10, depth: len) on block.side(-x) at {y: y_out, z: axis_z} through
+  gauge   = cut hole(G1/8x9 bsp thread, depth: 11) on block.top at {x: 0, y: y_out}
+  gauge_feed = cut hole(d: 5, depth: ht - axis_z - 11) on gauge.floor
+  mounts  = cut hole(M6 tap, depth: 14) on block.bottom at [{x: -mount_pitch/2, y: y_mount}, {x: mount_pitch/2, y: y_mount}]
+  lead_in = chamfer [edges(inlet, block), edges(out_l, block), edges(out_r, block), edges(gauge, block)] 1
+  lead_m6 = chamfer edges(mounts, block) 0.6
+}
+
+fixed body.mounts
+pressure (p_work * 1.5) MPa on body.inlet, body.gallery, body.out_l, body.out_r, body.cross, body.gauge, body.gauge_feed
+loadcase hose_pull { load 300 N on body.block.side(-y) toward -z }
+
+check single_solid(body)
+check min_wall(body) >= 4
+check safety_factor(body) >= 4
+check makeable(body)
+
+// sealing faces for bonded washers or O-ring studs
+finish body.block.side(-y) Ra 1.6
+finish body.block.side(-x) Ra 1.6
+finish body.block.side(+x) Ra 1.6
+finish body.block.top Ra 1.6
+datum A body.block.bottom
+datum B body.block.side(-y)
+datum C body.block.side(-x)
+tolerance body.mounts position 0.3 to A, B, C
+tolerance body general medium

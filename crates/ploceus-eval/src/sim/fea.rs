@@ -50,6 +50,8 @@ pub(crate) struct FeaOut {
     /// The first mesh's figures, its refinement out of time: what it was doing and the first
     /// mesh's estimated error (never cached: a later build may finish the refinement).
     pub first_mesh: Option<(String, f64)>,
+    /// Its first mesh was all its allowance of elements took: nothing says its peak has settled.
+    pub one_mesh: bool,
     /// The power of two its loads were (`pattern`): another case with the same pattern of loads
     /// has the same answer, scaled.
     pub load: f64,
@@ -1165,6 +1167,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
             buckling: None,
             cached: false,
             first_mesh: r.first_mesh_only.clone().map(|st| (st, r.error_estimate)),
+            one_mesh: r.budget_exhausted && r.stats.refinements == 0,
             load,
         };
         if let Some(slot) = field {
@@ -1291,7 +1294,7 @@ fn encode(o: &FeaOut) -> String {
     if let Some(w) = o.ways {
         s += &format!("ways {}\n", w.map(|(x, p)| format!("{x} {}", v(p))).join(" "));
     }
-    s += &format!("run {} {} {} {}\n", o.tets, o.ms, o.converged, o.budget_hit);
+    s += &format!("run {} {} {} {} {}\n", o.tets, o.ms, o.converged, o.budget_hit, o.one_mesh);
     s += &format!("load {}\n", o.load);
     if let Some(b) = o.buckling {
         s += &format!("buckling {b}\n");
@@ -1348,6 +1351,8 @@ fn decode(t: &str) -> Option<FeaOut> {
                 o.ms = f(1)?;
                 o.converged = *w.get(2)? == "true";
                 o.budget_hit = *w.get(3)? == "true";
+                // (One kept before this was written down: it may have been.)
+                o.one_mesh = w.get(4).map_or(o.budget_hit, |x| *x == "true");
                 seen += 1;
             }
             "load" => o.load = f(0)?,
@@ -1401,6 +1406,7 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
             ),
         },
         first_mesh: o.first_mesh.as_ref().map(|f| f.1),
+        one_mesh: o.one_mesh,
         fea: true,
         max_defl: o.max_disp,
         defl_at: o.disp_at,
@@ -1485,6 +1491,7 @@ mod tests {
             buckling: Some(3.5),
             cached: false,
             first_mesh: None,
+            one_mesh: false,
             load: 64.0,
         };
         let d = decode(&encode(&o)).unwrap();

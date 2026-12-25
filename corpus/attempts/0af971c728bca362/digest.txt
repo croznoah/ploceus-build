@@ -1,0 +1,40 @@
+ukulele_stand: Two crossed plywood panels that slot together; soprano to tenor ukulele
+built in 63 ms, 3 parts, 1 error, 1 warning
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0541 ukulele, W0520 panel_a (each with its fix under `problems` at the end)
+
+part panel_a (plywood, cut): 206.409 x 206.409 x 251.29 mm (x -95.394..111.016, y -95.394..111.016, z 0..251.29), 155,896 mm³, 36 faces
+  body  polygon 24 points (6 smooth) h6 at … along …        +156,754 mm³  [x -95.39..111.02, y -95.39..111.02, z 0..251.29]
+  slot  box 6.2x40x60 at … spin 45                            −857.5 mm³  [x -4.31..4.31, y -4.31..4.31, z 37.05..60.57]
+
+part panel_b (plywood, cut): 206.409 x 206.409 x 251.29 mm (x -111.016..95.394, y -95.394..111.016, z 0..251.29), 155,885 mm³, 36 faces
+  body  polygon 24 points (6 smooth) h6 at … along …        +156,754 mm³  [x -111.02..95.39, y -95.39..111.02, z 0..251.29]
+  slot  box 40x6.2x37.352 at … spin 45                        −868.7 mm³  [x -4.31..4.31, y -4.31..4.31, z 14..37.35]
+
+part ukulele (reference): 205.167 x 146.468 x 611.594 mm (x -102.584..102.584, y -59.276..87.192, z 69.368..680.962), 3,560,035 mm³, 10 faces
+  body  polygon 12 points (10 smooth) h70 at … along …      +3,282,132 mm³  [x -102.58..102.58, y -59.28..69.64, z 69.37..368.28]
+  neck  polygon 6 points h20 at … along …                   +277,903 mm³  [x -30..30, y 1.12..87.19, z 363.8..680.96]
+note[N0102] stands on the table (z 0) on: `panel_a.body` within x -93.3..108.9, y -93.3..108.9; `panel_b.body` within x -108.9..93.3, y -93.3..108.9
+note[N0202] bill of materials: make panel_a (106 g Birch plywood, 155.9 cm³), panel_b (106 g Birch plywood, 155.9 cm³); not made here ukulele
+note[N0110] gaps between parts: `panel_a` to `panel_b` 0.1 mm at the closest, near (-4.3, 0, 14)
+note[N0760] making: `panel_a`, cut from sheet, of Birch plywood: 6 mm sheet, 285.9 × 251.3 mm flat; flat, cut straight through, holes and strips wide enough
+note[N0760] making: `panel_b`, cut from sheet, of Birch plywood: 6 mm sheet, 285.9 × 251.3 mm flat; flat, cut straight through, holes and strips wide enough
+
+problems
+error[E0541] `ukulele` is dropped, but where it is modelled it is already inside `panel_a`
+  --> design.weave:49:6
+   |  part ukulele reference dropped {
+   |       ^^^^^^^
+   = fix: model it a little above where it lands, touching nothing: the build lets it fall and moves it there
+warning[W0520] parts `panel_a` and `ukulele` overlap: 421.885 mm³ of both, within x -61.726..-34.389, y -58.207..-33.14, z 79.559..94.739
+  --> design.weave:49:6
+   |  part ukulele reference dropped {
+   |       ^^^^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+end: 1 error, 1 warning; first error[E0541] ukulele; fix: model it a little above where it lands, touching nothing: the build lets it fall and moves it there; all of them, with fixes, under `problems` above
+wrote o.png (4 views, drawn on the CPU in 102 ms)
+29:check lands(die, in: tray)                    // a dropped die reaches the tray
+52:- `lands(part, in: tray)` (or `on:`): let go where it is modelled, does it come to rest on that part (or `tower.tray`, a feature)? Pass or fail, with where it stopped and what it touched on the way: "`die` stops on `tower.baffle2` … and never reaches `tray`". For paths of falling things: a die through a dice tower, a coin into a bank, a pill down a chute. Model the falling thing as a `reference` part at its real size where it is dropped in, and its target. Takes `against:` and `friction:` too: with two dice in one tower, give each `against: [tower, tray]` so the other does not get in its wa
+57:  - A `reference` part touching nothing, with something under it (a die in the top of a tower, a coin over a slot, a phone above its slot), is dropped. A `drops:` note says where it comes to rest and what it touched on the way. If it was let go inside a made part (walls all round it) and stops still inside it, walls rising past it, that is warning W0540: the die never comes out.
+58:  - To have it *placed* where it comes to rest, write `dropped` on it: `part phone reference dropped { … }`, modelled close to where and how it will rest, touching nothing, after the parts it lands on: the drop only settles it, so start it in the pose it should end in. The build lets it fall and moves it there (a `dropped:` note says how far it fell and turned and what it rests on), and every check after it (`tip_angle(stand, with: phone)`, overlaps, gaps) sees it at rest. Read the note: it names what it rests on and how low its lowest point went; check that against where you meant it to go
+~/Documents/ploceus-agent-tests/rounds/agent-r29/kit/skills/ploceus-params/SKILL.md:59:  - A made part held up by another part (a hook on a board, a shelf on pins, a caddy straddling a rim, a knob on a shaft) is let go with the `reference` parts resting on it as loads, their weight from

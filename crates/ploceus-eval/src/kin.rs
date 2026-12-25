@@ -740,7 +740,9 @@ pub(crate) fn mechanism(ev: &Ev, joints: &[Joint], spans: &[(String, Span)]) -> 
         for l in lines.iter().skip(1) {
             // Round and round, a geared part has no range: its ratio below says how it turns.
             let geared = j.endless && driven.iter().any(|f| f.cam.is_none() && f.turns() && f.follows.is_some() && l.starts_with(&format!("`{}` ", f.part)));
-            if l.starts_with('`') && l.contains(" ranges ") && !geared {
+            // One it does not drive stays where it is set: what the solver let it slip is no range.
+            let idle = joints.iter().any(|f| f.part != j.part && l.starts_with(&format!("`{}` ", f.part)) && !driven.iter().any(|d| d.part == f.part));
+            if l.starts_with('`') && l.contains(" ranges ") && !geared && !idle {
                 parts.push(l.clone());
             }
         }

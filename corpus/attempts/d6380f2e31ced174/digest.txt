@@ -1,0 +1,20 @@
+built in 5 ms, 0 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0102 step, E0106 depth, E0101 plate.bottom (each with its fix under `problems` at the end)
+
+problems
+error[E0102] unexpected `step` after this item
+  --> design.weave:5:29
+   |  param rings_a = 13 in 7..13 step 1  // rings on roller A; roller B has one fewer
+   |                              ^^^^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+error[E0106] `depth` is not a clause
+  --> design.weave:54:66
+   |  screw  = cut hole(d: 8.6) at {x: s*cx, y: cy, z: jaw_z - 20} depth 20
+   |                                                               ^^^^^
+   = fix: sizes go inside the shape's parentheses: `cut box(20, 10, depth: 5) on …`, `hole(d: 3, depth: 6)`
+error[E0101] expected a side: +x, -x, +y, -y, +z or -z, or a flat face, `plate.bottom` (no expression), found `(`
+  --> design.weave:77:37
+   |  part comb[i] material PETG print: (if s > 0 then comb[i].body.side(+y) else comb[i].body.side(-y)) color "#d98e32" {
+   |                                    ^
+end: 3 errors, 0 warnings; first error[E0102] step; fix: put each feature or item on its own line, and continuation lines indented deeper; all of them, with fixes, under `problems` above

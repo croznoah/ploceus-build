@@ -1,0 +1,115 @@
+design canoe_paddle_grip_and_joint "T grip and a bolted feathering joint (0, 45, 60 degrees) for a two piece canoe paddle in 28 x 1.5 aluminium tube"
+// z = 0 is where the two tubes meet. Grip up, blade down. The T bar runs along x; at 0 the blade lies along x too.
+
+param tube_od   = 28 in 25..32 "shaft tube, outside"
+param tube_wall = 1.5 in 1..2.5 "shaft tube wall"
+param upper_len = 420 in 200..800 "grip end tube"
+param lower_len = 450 in 200..900 "blade end tube, as far as the blade"
+param slide     = 0.2 in 0.1..0.4 "spigot smaller than the tube bore, on the diameter"
+param glue      = 0.3 in 0.2..0.6 "printed bores larger than the tube, on the diameter"
+param bar_len   = 112 in 95..130 "T bar"
+param hand      = 1 in -1..1 "1 or -1: which way the blade feathers"
+
+let tube_id = tube_od - 2*tube_wall
+let spig_d  = tube_id - slide
+let bore_d  = tube_od + glue
+let sleeve  = tube_od + 8
+let z_a = 22                    // bolt height for 0 and 45
+let z_b = 40                    // bolt height for 60: 15 degrees apart the holes would run into each other
+let seat = tube_od/2 + 2.5      // bolt head and nut bear here
+let up = upper_len
+let bar_z = up + 38
+
+part grip material ASA print: flipped color "#e07b28" {
+  stem = loft(ellipse(sleeve, sleeve), ellipse(sleeve + 1, sleeve + 1), ellipse(34, 31), ellipse(52, 30), at: [0, 34, 62, 86]) at {x: 0, y: 0, z: up - 46}
+  bar  = add loft(ellipse(29, 25), ellipse(34, 29), ellipse(29, 25), at: [0, bar_len/2, bar_len], along: path([-bar_len/2, 0, bar_z], [bar_len/2, 0, bar_z])) at {x: 0, y: 0, z: 0}
+  ends = fillet bar.top.edges, bar.bottom.edges 7
+  flat = cut box(200, 80, h: 20) at {x: 0, y: 0, z: bar_z + 10}
+  socket = cut tube(od: bore_d, id: tube_id - 0.4, h: 47) at {x: 0, y: 0, z: up - 47}
+  pin  = cut cylinder(d: 5.1, h: 60) at {x: -30, y: 0, z: up - 24} along +x
+}
+
+part upper material al6063 color "#c9ced3" {
+  tube = tube(od: tube_od, id: tube_id, h: up) at {x: 0, y: 0, z: 0}
+  bolt = cut cylinder(d: 5.1, h: 60) at [{x: -30, y: 0, z: z_a}, {x: -30, y: 0, z: z_b}] along +x
+  pin  = cut cylinder(d: 5.1, h: 60) at {x: -30, y: 0, z: up - 24} along +x
+}
+
+part collar material ASA color "#e07b28" {
+  body = loft(ellipse(sleeve, sleeve), ellipse(47, 37), ellipse(47, 37), ellipse(sleeve - 3, sleeve - 3), at: [0, 14, 46, 60]) at {x: 0, y: 0, z: 0.2}
+  bore = cut cylinder(d: bore_d, h: 80) at {x: 0, y: 0, z: -5}
+  head = cut cylinder(d: 9.5, h: 20) at [{x: seat, y: 0, z: z_a}, {x: seat, y: 0, z: z_b}] along +x
+  bolt = cut cylinder(d: 5.3, h: 2*seat) at [{x: seat, y: 0, z: z_a}, {x: seat, y: 0, z: z_b}] along -x
+  nut  = cut hex(af: 8.1, h: 20) at [{x: -seat, y: 0, z: z_a}, {x: -seat, y: 0, z: z_b}] along -x
+  mark = cut box(1.4, 6, h: 11) at {x: 0, y: -sleeve/2 - 1.6, z: 0}
+  low  = cut text("0  45", size: 6.5, depth: 0.6, bold: true) on body.side at {x: 0, y: -19, z: z_a}
+  high = cut text("60", size: 6.5, depth: 0.6, bold: true, spacing: 0.4) on body.side at {x: 0, y: -19, z: z_b}
+  foot = chamfer edges(body.top, bore) 0.5
+  foot2 = chamfer edges(body.bottom, bore) 0.5
+}
+
+part spigot material al6082 made: machined color "#8f979e" {
+  body = tube(od: spig_d, id: 19, h: 155) at {x: 0, y: 0, z: -75}
+  lead = chamfer body.top.edges 1
+  h0   = cut cylinder(d: 5.1, h: 60) at {x: -30, y: 0, z: z_a} along +x
+  h45  = cut cylinder(d: 5.1, h: 60) at {x: -30*cos(45), y: hand*30*sin(45), z: z_a} along [cos(45), -hand*sin(45), 0]
+  h60  = cut cylinder(d: 5.1, h: 60) at {x: -30*cos(60), y: hand*30*sin(60), z: z_b} along [cos(60), -hand*sin(60), 0]
+  pin  = cut cylinder(d: 4.1, h: 60) at {x: -30, y: 0, z: -11} along +x
+}
+
+part lower material al6063 color "#c9ced3" {
+  tube = tube(od: tube_od, id: tube_id, h: lower_len) at {x: 0, y: 0, z: -lower_len}
+  pin  = cut cylinder(d: 4.1, h: 60) at {x: -30, y: 0, z: -11} along +x
+}
+
+part ring material ASA color "#3a3f45" {
+  body = cylinder(d: sleeve, h: 21.8) at {x: 0, y: 0, z: -22}
+  bore = cut cylinder(d: bore_d, h: 40) at {x: 0, y: 0, z: -30}
+  soft = chamfer edges(body.bottom, body.side) 2
+  l0   = cut box(1.2, 1.6, h: 3) at {x: 0, y: -sleeve/2, z: -3}
+  l45  = cut box(1.2, 1.6, h: 3) at {x: -hand*sleeve/2*sin(45), y: -sleeve/2*cos(45), z: -3} spin -hand*45
+  l60  = cut box(1.2, 1.6, h: 3) at {x: -hand*sleeve/2*sin(60), y: -sleeve/2*cos(60), z: -3} spin -hand*60
+  t0   = cut text("0", size: 6.5, depth: 0.6, bold: true) on body.side at {x: 0, y: -sleeve/2, z: -9}
+  t45  = cut text("45", size: 6.5, depth: 0.6, bold: true) on body.side at {x: -hand*sleeve/2*sin(33), y: -sleeve/2*cos(33), z: -9}
+  t60  = cut text("60", size: 6.5, depth: 0.6, bold: true, spacing: 0.4) on body.side at {x: -hand*sleeve/2*sin(75), y: -sleeve/2*cos(75), z: -9}
+  foot = chamfer edges(body.bottom, bore) 0.5
+}
+
+part grip_pin reference material ss316 { body = cylinder(d: 5, h: 36) at {x: -18, y: 0, z: up - 24} along +x }
+part spigot_pin reference material ss316 { body = cylinder(d: 4, h: 26) at {x: -13, y: 0, z: -11} along +x }
+
+assembly {
+  spigot hinge +z at {x: 0, y: 0, z: 0} range [0, 60] "feather: pull the bolt, turn to 0, 45 or 60, bolt it again"
+  lower  with spigot
+  ring   with spigot
+  spigot_pin with spigot
+}
+
+hardware M5x40 socket head screw x1 at collar.bolt[1] nut: collar.nut "joint bolt, A4 stainless"
+hardware M5 lock nut x2 at collar.nut "A4 stainless, one glued into each pocket"
+
+// Strength: a hard stroke, 150 N from the top hand; 63 N*m at the joint
+fixed grip.socket
+loadcase push  { load 250 N on grip.bar.side toward +y }
+loadcase twist { load 150 N on grip.bar.side toward +y within x 25..56 }
+loadcase lean  { load 400 N on grip.bar.side toward -z within x 20..56 }
+check safety_factor(grip) >= 3
+fixed upper.tube.bore within z 0..70
+loadcase stroke {
+  load 150 N on upper.tube.outside toward +y within z 380..420
+  load 900 N on spigot.body.outside toward +y within z 60..79
+}
+check safety_factor(upper) >= 1.5
+fixed spigot.body.outside within z -74..-1
+check safety_factor(spigot) >= 2
+
+check single_solid(grip)
+check single_solid(collar)
+check min_wall(collar) >= 1.6
+check min_wall(ring) >= 1.6
+check gap(spigot, upper) >= 0.05
+check fits_bed(grip, bed: size(220, 220, 250))
+
+accept W0731 grip.pin "a cross pin: it has to pass through the socket, the tube fills it"
+accept W0731 collar.bolt "a cross bolt: it has to pass through the bore, the tube fills it"
+accept W0751 grip "a 1.5 mm high strip beside the bed at 51 to 54 degrees: prints a little rough, sanded with the edge of the flat"

@@ -186,7 +186,7 @@ pub(crate) fn put(ev: &mut Ev, a: &Asked, words: &[String], (d, len): (f64, f64)
             let dir = -fr.z;
             let pm = &ev.parts[*pi];
             let seat = head_seat(pm, feat, fr, d);
-            heads.push((pm.name.clone(), Frame { origin: fr.origin + dir * seat - dir * out, x: fr.x, y: fr.y, z: fr.z }));
+            heads.push((pm.name.clone(), Frame { origin: fr.origin + dir * seat, x: fr.x, y: fr.y, z: fr.z }));
             if nut.is_none() {
                 continue;
             }

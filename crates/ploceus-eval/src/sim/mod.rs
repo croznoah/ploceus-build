@@ -223,6 +223,8 @@ pub(crate) struct Answer {
     pub tier: String,
     /// FEA's first mesh standing in for a refinement out of time: its estimated error.
     pub first_mesh: Option<f64>,
+    /// FEA that had no elements left to refine its first mesh with.
+    pub one_mesh: bool,
     pub fea: bool,
     pub max_defl: f64,
     pub defl_at: Vec3,
@@ -470,7 +472,7 @@ impl<'a> Sim<'a> {
 
     /// The fine FEA answer to a check the build's own run could not answer, within a few seconds.
     fn patient(&mut self, ev: &Ev, i: usize, case: &LoadCase, probes: &[Vec3], buckling: bool) -> Option<Answer> {
-        if !PATIENT.load(Ordering::Relaxed) || self.variant || reduced_only() {
+        if !PATIENT.load(Ordering::Relaxed) || self.variant || reduced_only() || case.refused.is_some() {
             return None;
         }
         let key = format!("{i} {} true {buckling}", case.name);
@@ -1139,6 +1141,8 @@ fn with_fine(text: &str) -> Option<String> {
 fn short_of(e: &str) -> &'static str {
     if e.contains("did not finish within its budget") {
         "ran out of its time"
+    } else if e.contains("could not be refined") {
+        "had no elements left to refine its first mesh with"
     } else if e.contains("tetrahedra") {
         "would need more elements than it may take"
     } else if e.contains("did not converge") || e.contains("no usable result") {
@@ -1248,6 +1252,16 @@ fn cases_of<'a>(ev: &Ev, cases: &'a [LoadCase], i: usize, args: &[Arg]) -> Resul
     Ok(v)
 }
 
+/// How far a stress an unrefined first mesh gives may be from the true one.
+const ONE_MESH: f64 = 3.5;
+
+/// How many times over `v` keeps the limit `l`, for a measure that is worse the higher the
+/// stress: a stress itself, or a safety factor (the higher the better).
+fn passes_by(a: &Answer, v: f64, l: f64) -> Option<f64> {
+    let k = if v == a.stress { l / v } else { v / l };
+    k.is_finite().then_some(k)
+}
+
 /// The tier that answers, by the agreed rule, and why it was that one.
 #[allow(clippy::too_many_arguments)]
 fn decide(ev: &Ev, sim: &mut Sim, i: usize, case: &LoadCase, limit: Option<f64>, metric: &dyn Fn(&Answer) -> Option<f64>, probes: &[Vec3], fine: bool, buckling: bool) -> Result<(Answer, String), String> {
@@ -1284,6 +1298,20 @@ fn decide(ev: &Ev, sim: &mut Sim, i: usize, case: &LoadCase, limit: Option<f64>,
                 _ => Ok(a),
             }
         }
+        // A first mesh that could not be refined at all is too weak by up to three times where a
+        // thin wall is held or loaded in a small patch: it passes a check only by more than that.
+        // (Buckling goes by the whole part's stiffness, not by a peak.)
+        Ok(a) if a.one_mesh && !fine && !buckling => match (metric(&a), limit) {
+            (Some(v), Some(l)) if l > 0.0 && v != a.max_defl && passes_by(&a, v, l).is_some_and(|k| (1.0..ONE_MESH).contains(&k)) => Err(format!(
+                "its first mesh ({}) took all its elements and could not be refined, and gave {}: too close to the limit of {} for that ({}× is what such a mesh may be out by); {}",
+                a.tier.trim_start_matches("FEA: ").split(',').take(2).collect::<Vec<_>>().join(","),
+                g(v),
+                g(l),
+                g(ONE_MESH),
+                fea::LONGER
+            )),
+            _ => Ok(a),
+        },
         o => o,
     };
     // FEA that ran but could not give this measure (an eigen solve cut short): the reduced

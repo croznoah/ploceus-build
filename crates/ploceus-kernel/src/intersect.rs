@@ -1506,7 +1506,7 @@ fn section_meets(sec: &Section, other: &Curve, near: Option<&(Vec3, Vec3)>) -> V
         match *other {
             Curve::Section(_) => {
                 let p = sec.eval(t);
-                other.eval(other.project(p)).distance(p) < 1e-6 * (1.0 + sec.radius)
+                other.eval(other.project(p)).distance(p) < 1e-6 * (1.0 + sec.radius.abs())
             }
             _ => true,
         }
@@ -1525,7 +1525,7 @@ fn section_meets(sec: &Section, other: &Curve, near: Option<&(Vec3, Vec3)>) -> V
         .map(|ci| match near {
             None => true,
             Some(nb) => {
-                let (c, r) = ((nb.0 + nb.1) * 0.5, (nb.1 - nb.0).length() * 0.5 + 1e-6 * (1.0 + sec.radius));
+                let (c, r) = ((nb.0 + nb.1) * 0.5, (nb.1 - nb.0).length() * 0.5 + 1e-6 * (1.0 + sec.radius.abs()));
                 section_may_reach(sec, c, r, TAU * (ci * CH) as f64 / N as f64 - 3.0 * TAU / N as f64, TAU * ((ci + 1) * CH - 1) as f64 / N as f64 + 3.0 * TAU / N as f64)
             }
         })
@@ -1546,7 +1546,7 @@ fn section_meets(sec: &Section, other: &Curve, near: Option<&(Vec3, Vec3)>) -> V
     // Around each sampled minimum of the distance, the sample intervals on either side are
     // searched for their own closest points: two meeting points less than a sample apart
     // (where the curves cross at a small angle) make one dip in the sampled distances.
-    let close = 1e-6 * (1.0 + sec.radius);
+    let close = 1e-6 * (1.0 + sec.radius.abs());
     let at = |j: usize| pt(j).unwrap_or_else(|| sec.eval(t(j)));
     let mut todo: Vec<(f64, f64)> = Vec::new();
     let mut ends: Vec<f64> = Vec::new();
@@ -1643,7 +1643,7 @@ fn section_meets(sec: &Section, other: &Curve, near: Option<&(Vec3, Vec3)>) -> V
     // there falls off quadratically on the defined side only, so the search fixes it only
     // to the root of round-off, and the branches, moving as the square root of t, end up
     // far apart. The end itself, found by bisection, is exact.
-    let thr = 1e-7 * (1.0 + sec.radius);
+    let thr = 1e-7 * (1.0 + sec.radius.abs());
     let lipschitz = matches!(other, Curve::Line { .. } | Curve::Circle { .. });
     let end_near = |m: f64| -> Option<f64> {
         ends.iter().copied().find(|&e| {

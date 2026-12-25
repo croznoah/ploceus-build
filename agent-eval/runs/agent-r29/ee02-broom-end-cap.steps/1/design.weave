@@ -1,0 +1,42 @@
+design broom_end_cap "Push-on end cap with hanging loop for a 24 mm broom stick"
+
+param stick_d = 24 in 20..32        // measured stick diameter
+param fit = 0.4 in 0.1..1           // total slack on the diameter
+param wall = 3 in 2.4..5
+param grip = 35 in 25..60           // how far the stick goes in
+param eye_d = 16 in 10..17          // hole for the hook or nail
+param eye_t = 10 in 6..12
+
+let bore = stick_d + fit
+let ro = bore/2 + wall
+let eye_r = ro - 1
+let q = eye_d/2
+let eye_z = grip + 13 + eye_d/2
+
+part stick reference {
+  rod = cylinder(d: stick_d, h: grip + 60) at {x: 0, y: 0, z: -60}
+}
+
+part cap material PETG print: -z {
+  eye = slot(eye_z - grip + 2*eye_r, 2*eye_r, h: eye_t) at {x: 0, y: eye_t/2, z: (eye_z + grip)/2} along -y spin 90
+  soft_eye = fillet outside 2.5
+  body = add revolve(polygon([0, 0], [ro, 0], [ro, grip + 1], spline([ro - 1.8, grip + 6], [ro - 6.5, grip + 10]), [5, grip + 12], [0, grip + 12])) at {x: 0, y: 0, z: 0}
+  // round below, 45 degree sides and a short flat above: prints without support
+  hang = cut polygon([0.414*q, q], [-0.414*q, q], [-q, 0.414*q], [-q, -q, r: 0.95*q], [q, -q, r: 0.95*q], [q, 0.414*q], h: eye_t + 2) at {x: 0, y: eye_t/2 + 1, z: eye_z} along -y
+  hang_rim = chamfer edges(hang, eye) 0.8
+  socket = cut cylinder(d: bore, h: grip) at {x: 0, y: 0, z: 0}
+  roof = cut cone(bore, 10, h: 7) at {x: 0, y: 0, z: grip}     // sloped: prints without support
+  lead = chamfer edges(body.bottom, socket) 0.8
+  // two screws from opposite sides, at different heights so that they pass each other
+  screw_f = cut hole(d: 3.8, csk: 7.6, depth: wall + 1) at {x: 0, y: -ro, z: grip/2 - 5} along +y
+  screw_b = cut hole(d: 3.8, csk: 7.6, depth: wall + 1) at {x: 0, y: ro, z: grip/2 + 5} along -y
+}
+
+hardware 3.5x16 wood screw x1 at cap.screw_f
+hardware 3.5x16 wood screw x1 at cap.screw_b
+
+fixed cap.screw_f, cap.screw_b
+load 50 N on cap.hang.side(1) toward +z      // a 1 kg broom, tugged hard
+check single_solid(cap)
+check min_wall(cap) >= 2.2
+check safety_factor(cap) >= 3

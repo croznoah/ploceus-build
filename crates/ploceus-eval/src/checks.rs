@@ -1491,6 +1491,7 @@ impl Ev {
                 ExprKind::Name(n) => (n.clone(), Some(field.name.clone())),
                 _ => return Err("give a part, or part.feature".into()),
             },
+            ExprKind::List(v) => return Err(format!("this measure takes one part or part.feature, not a list of {}: write a check for each, or measure the one that carries the rest", v.len())),
             _ => return Err("give a part, or part.feature".into()),
         };
         let pm = self.part_index.get(&part).and_then(|&i| self.parts.get(i)).ok_or_else(|| format!("no part `{part}` (write the check below the parts)"))?;

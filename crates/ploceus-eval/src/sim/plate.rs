@@ -1145,6 +1145,7 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
     Ok(Answer {
         tier,
         first_mesh: None,
+        one_mesh: false,
         fea: false,
         max_defl: dmax,
         defl_at: at3(pts[dv]),

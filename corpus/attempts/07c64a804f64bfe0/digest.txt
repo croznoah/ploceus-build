@@ -1,0 +1,76 @@
+sleeping_badger: Palm-sized sleeping badger, curled up nose to tail: three interlocking colour bodies for a multicolour print
+built in 7081 ms, 3 parts, 4 errors, 5 warnings; 3 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0205 ears, E0520 white.split, E0520 grey.back, W0530 black, W0599 black.eye_f, W0514 black.tips and 2 more (each with its fix under `problems` at the end)
+
+part black (PLA): 74.6 x 54.428 x 28.6 mm (x -45.1..29.5, y -45..9.428, z 0..28.6), 29,305.6 mm³, 71 faces, 4 holes or loops through
+  (12 more features built; --detail black lists them)
+
+part white (PLA): 73.44 x 49.609 x 32.5 mm (x -47.706..25.734, y -39.191..10.418, z 0..32.5), 39,424.8 mm³, 10 faces
+  split  fit(black, 0)                                     FAILED (see problems)
+  (3 more features built; --detail white lists them)
+
+part grey (PLA): 68.999 x 69 x 52 mm (x -26..42.999, y -43..26, z -24..28), 67,273.6 mm³, 11 faces
+  back    loft ellipse 20x20 to ellipse 34x34 to ellipse 37x40 to ellipse 36x41 to ellipse 34x38 to ellipse 32x34 to ellipse 26x26 (smooth) along spline path through 7 points (93.21 mm long)  FAILED (see problems)
+  foot    box 200x200x60                                    skipped: uses `back`, which failed
+  split1  fit(black, 0)                                     skipped: uses `back`, which failed
+  split2  fit(white, 0)                                     skipped: uses `back`, which failed
+  (4 more features built; --detail grey lists them)
+
+checks
+  pass  single_solid(black)  [C0101]
+  pass  single_solid(white)  [C0101]
+  pass  single_solid(grey)  [C0101]
+note[N0112] outline: `grey` front fills 92% of its hull, 1.33 wide per tall, 2 notches (bottom-right 4% of the hull, 33% deep; top 2% of the hull, 12% deep), 0 … [more: --detail N0112]
+note[N0112] outline: `black` front fills 91% of its hull, 2.63 wide per tall, 2 notches (bottom-right 5% of the hull, 26% deep; right 1% of the hull, 12% … [more: --detail N0112]
+note[N0112] outline: `white` front fills 92% of its hull, 2.24 wide per tall, 3 notches (top 2% of the hull, 29% deep; top-left 2% of the hull, 12% deep; … [more: --detail N0112]
+note[N0202] bill of materials: make black (36.3 g PLA, 29.3 cm³), white (48.9 g PLA, 39.4 cm³), grey (83.4 g PLA, 67.3 cm³)
+note[N0110] gaps between parts: `black` touches `white` in 8 places within x -45.1..24.9, y -37.8..9.4, z 1.8..28.6
+note[N0610] print: `black` (1379.3 mm²), `white` (1498.1 mm²), `grey` (1608.9 mm²) need support lying as modelled; nothing says how the design prints yet, so … [more: --detail N0610]
+note[N0604] print: `black` lies on its -z side as modelled: 74.6 x 54.4 x 28.6 mm, 223 mm² on the bed; needs support under 6 faces (1379.3 mm²): `core.side` … [more: --detail N0604]
+note[N0604] print: `white` lies on its -z side as modelled: 73.4 x 49.6 x 32.5 mm, 137.6 mm² on the bed; needs support under 1 face (1498.1 mm²): `face.side` … [more: --detail N0604]
+note[N0604] print: `grey` lies on its -z side as modelled: 69 x 69 x 52 mm, 0 mm² on the bed; needs support under 6 faces (1608.9 mm²): `middle.side` overhangs … [more: --detail N0604]
+note[N0602] material: `black` PLA 36.3 g solid, about 36.3 g printed, 12.18 m of filament; `white` PLA 48.9 g solid, about 48.9 g printed, 16.39 m of filament; … [more: --detail N0602]
+
+problems
+error[E0205] feature `ears` has the same name as a `param` or `let` of the design
+  --> design.weave:27:3
+   |  ears  = add ear at [for p in ears: {x: p[1], y: p[2], z: 25.5}]
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0205] feature `ears` has the same name as a `param` or `let` of the design
+  --> design.weave:37:3
+   |  ears  = add ear at [for p in ears: {x: p[1], y: p[2], z: 25.5}]
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0520] white.split: cannot intersect ears.side[1] with split.side[1]: a spline surface meets a spline surface off their common axis (no intersection curve found where they cross)
+  --> design.weave:39:3
+   |  split = cut fit(black, 0)
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user
+   = kernel: subtract, intersect (cannot-intersect): ears.side[1] (spline), split.side[1] (spline); pairs 148
+error[E0520] grey.back: the path bends tighter near (21.0, 4.0, 15.0) (radius 15.108 mm) than the outlines reach from it (20.500 mm): the loft would run into itself
+  --> design.weave:43:3
+   |  back   = loft(ellipse(20, 20), ellipse(34, 34), ellipse(37, 40), ellipse(36, 41), ellipse(34, 38), ellipse(32, 34), ellipse(26, 26),
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+   = downstream: skipped `grey.foot`, `grey.split1`, `grey.split2`; everything else was built, so fixing this line is the whole fix for them
+warning[W0530] `black` has a wall 0.76 mm thick between `far.side(8)` and `eye_f.round(6)` near (1.5, -18.7, 12.8) (10 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:19:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0599] the design is a figure (`black.eye_f`, `black.ears`, `black.nose`, `black.paws`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:25:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {`)
+warning[W0514] black.tips: 1 of the 2 copies of `tips` cut nothing (copy 2 at (-33, -21.5, 28.6) going in toward -z): what was there, the copies next to them had already cut: the copies run into each other
+  --> design.weave:28:3
+   = fix: put the copies further apart than they are long (or wide), or turn them with `spin 90`
+warning[W0577] `white` and `black` are locked together: neither comes off the other in a straight line along x, y or z, the only moves tried (they interlock around x -45.1..25.73, y -39.19..9.43, z 0..28.6). They can only be printed together, already assembled, and as modelled that print fails: they come within 0 mm of each other near (-27.48, 9.03, 18.14), and under 0.3 mm the gap fuses; 5 mm² of `black`'s underside lies flat over `white` across 0.42 mm and fuses to it. Moved toward +x it stops after 3.18 mm: `white.face`, `white.ears` against `black.far`, `black.eye_f` within [x -44.46..28.7
+  --> design.weave:35:6
+   = fix: make a way in where it stops: a separate pin pushed in from the end, an open-sided (C-shaped) knuckle that snaps on, or a lip it slides past; or, if they are printed together already assembled (print in place), keep every gap between them at least 0.3 mm, stand every part on the bed (z = 0) or on another's faces sloped 45 degrees or more, and never across a flat gap (a flat face over a 0.3 mm gap fuses as it prints). If they print better lying on another side, say so on both parts: `print: -y`. If they go together with a turn or a tilt (a bayonet, a cam lock), `accept W0577` with how
+   = may only come from `white.split` failing: fix that first, then look at this again
+warning[W0520] parts `black` and `grey` overlap: 512.121 mm³ of both, within x -24.152..29.5, y -32.8..3.635, z 4.932..16.349
+  --> design.weave:42:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `grey.back` failing: fix that first, then look at this again
+summarised: the full digest is 13517 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 4 errors, 5 warnings; 3 checks pass; first error[E0205] ears; fix: rename the feature, or the `param` or `let`; all of them, with fixes, under `problems` above

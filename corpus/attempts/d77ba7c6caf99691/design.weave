@@ -1,0 +1,59 @@
+design pasta_cutter "Hand-cranked pasta cutter, two interlocking 6 mm rollers, 150 mm wide, clamps to the table"
+
+// ---- the cut ----
+param strip   = 6 in 4..10          // width of a pasta strip = nominal ring and groove
+param rings_a = 13 in 7..13 step 1  // rings on roller A; roller B has one fewer
+param clear   = 0.15 in 0.1..0.3    // gap between ring and groove, each side
+param overlap = 1 in 0.6..1.5       // how far the rings reach into each other
+param table_t = 30 in 15..44        // table thickness shown (the clamp takes 15 to 44)
+
+let pitch  = 2 * strip
+let cut_w  = (2 * rings_a - 1) * strip      // 25 strips = 150 mm
+let teeth  = 26
+let mod    = 1.5
+let c      = teeth * mod                    // 39 mm between the shafts
+let od     = c + overlap                    // 40 mm rings
+let core   = od - 8                         // 4 mm deep grooves
+let axis_z = 100
+let inner  = cut_w / 2 + 1                  // inner face of each side plate
+let plate  = 10
+let outer_x = inner + plate
+let ya     = -c / 2
+let sq     = 9.8                            // square drive on the roller ends
+let journal = 14
+let crank_r = 75
+let jaw_z  = -54
+let cy     = -30                            // clamp screw
+let cx     = inner - 2
+
+// ---- the rollers: turned acetal ----
+part roller_a material pom made: machined color "#f4f1e6" {
+  core    = cylinder(d: core, h: 2*inner - 0.4) at {x: -inner + 0.2, y: ya, z: axis_z} along +x
+  ring    = add cylinder(d: od, h: strip - clear) at [for i in 1..rings_a: {x: (i - (rings_a + 1)/2)*pitch - (strip - clear)/2, y: ya, z: axis_z}] along +x
+  journal = add cylinder(d: journal, h: 2*outer_x + 0.6) at {x: -outer_x - 0.3, y: ya, z: axis_z} along +x
+  sq_r    = add box(x: 19, y: sq, z: sq) at {x: outer_x + 0.3 + 9.5, y: ya, z: axis_z - sq/2}
+  sq_l    = add box(x: 11.5, y: sq, z: sq) at {x: -outer_x - 0.3 - 5.75, y: ya, z: axis_z - sq/2}
+  tap_r   = cut hole(M5 tap, depth: 16) on sq_r.side(+x)
+  tap_l   = cut hole(M5 tap, depth: 16) on sq_l.side(-x)
+}
+part roller_b material pom made: machined color "#f4f1e6" {
+  core    = cylinder(d: core, h: 2*inner - 0.4) at {x: -inner + 0.2, y: -ya, z: axis_z} along +x
+  ring    = add cylinder(d: od, h: strip - clear) at [for i in 1..rings_a - 1: {x: (i - rings_a/2)*pitch - (strip - clear)/2, y: -ya, z: axis_z}] along +x
+  journal = add cylinder(d: journal, h: 2*outer_x + 0.3) at {x: -outer_x - 0.3, y: -ya, z: axis_z} along +x
+  sq_l    = add box(x: 11.5, y: sq, z: sq) at {x: -outer_x - 0.3 - 5.75, y: -ya, z: axis_z - sq/2}
+  tap_l   = cut hole(M5 tap, depth: 16) on sq_l.side(-x)
+}
+
+// ---- side plates: one flat print each, table hook included ----
+let screws_yz = [[-40, 6.5], [15, 47], [16, 9], [-40, axis_z + 21.5], [40, axis_z + 21.5], [-15, axis_z + 31], [15, axis_z + 31]]
+for i, s in [-1, 1] {
+  part side[i] material PETG print: (if s > 0 then +x else -x) color "#2f5d62" {
+    body   = polygon([-81, jaw_z - 20, r: 8], [-15, jaw_z - 20, r: 4], [-15, jaw_z, r: 3], [-57, jaw_z, r: 4], [-57, 0], [50, 0, r: 3], [50, 124, r: 14], [30, 141, r: 14], [-30, 141, r: 14], [-50, 124, r: 14], [-50, 45, r: 30], [-81, 8, r: 14], h: plate) at {x: (if s > 0 then inner else -outer_x), y: 0, z: 0} along +x
+    boss   = add box(x: 24, y: 27, z: 20) at {x: s*(outer_x - 12), y: cy, z: jaw_z - 20}
+    trap   = cut hex(M8 nut, h: 7) at {x: s*cx, y: cy, z: jaw_z} along -z
+    screw  = cut hole(d: 8.6) at {x: s*cx, y: cy, z: jaw_z - 20} depth 20
+    bores  = cut hole(d: journal + 0.3) at [{x: s*outer_x, y: ya, z: axis_z}, {x: s*outer_x, y: -ya, z: axis_z}] along (if s > 0 then -x else +x) through
+    combs  = cut box(x: 4, y: 3.3, z: 20.4) at [{x: s*(inner + 2), y: -5.5, z: 61.8}, {x: s*(inner + 2), y: 5.5, z: 61.8}]
+    screws = cut hole(M4 clearance) on body.side(1) at [for p in screws_yz: {y: p[1], z: p[2]}] through
+  }
+}

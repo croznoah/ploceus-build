@@ -58,7 +58,7 @@ fn a_flat_pattern_that_laps_over_itself_fails_makeable() {
     assert_eq!(of(&ear(103.0)), (Some(false), 1));
     // Put on across the bend itself, it is not in the pattern at all.
     let m = built(&format!("part tray material dx51d made: sheet {{\n  body = folded_tray(200, 100, h: 43.6, t: 1.5) at {{x: 0, y: 50, z: 0}}\n{}}}\ncheck makeable(tray)\n", ear(101.2)));
-    assert!(check(&m, "makeable").detail.contains("no flat pattern") && check(&m, "makeable").detail.contains("clear of its bends"), "{}", check(&m, "makeable").detail);
+    assert!(check(&m, "makeable").detail.contains("cannot be cut from one flat sheet") && check(&m, "makeable").detail.contains("clear of its bends"), "{}", check(&m, "makeable").detail);
 }
 
 /// A pin with a hole across it slides out of a bore a hundredth larger.

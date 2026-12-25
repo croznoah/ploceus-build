@@ -354,6 +354,22 @@ pub(crate) fn only_threads(common: &Body, own: [&crate::PartModel; 2]) -> bool {
         })
         .collect();
     let off = |f: &Frame, p: Vec3| ((p - f.origin) - f.z * (p - f.origin).dot(f.z)).length();
+    // The holes tapped by a name that says the pitch too: `M12x1.5 tap`, a BSP thread, a hose
+    // fitting's port.
+    let named: Vec<(f64, f64, f64)> = own
+        .iter()
+        .flat_map(|p| &p.features)
+        .filter_map(|f| {
+            let spec = f.summary.strip_prefix("hole d")?.split_once(" (")?.1.split(')').next()?;
+            if let Some(size) = spec.strip_suffix(" tap").or_else(|| spec.strip_suffix(" tap, printed")) {
+                return catalog::thread(size).map(|t| (t.d, t.tap, t.pitch));
+            }
+            let words: Vec<String> = spec.split_whitespace().next_back().into_iter().map(String::from).collect();
+            let kind = if spec.starts_with("Pipe thread") { "bsp thread" } else if spec.starts_with("Push-in tube fitting") { "push fitting" } else { return None };
+            let it = catalog::find(&words.into_iter().chain(kind.split(' ').map(String::from)).collect::<Vec<_>>(), &[]).ok()?;
+            Some((it.value("d")?, it.value("tap_d")?, it.value("pitch").unwrap_or(1.3)))
+        })
+        .collect();
     // Pairs of walls round one axis, the inner the hole tapped for the outer.
     let rings: Vec<(Frame, f64, f64)> = walls
         .iter()
@@ -362,7 +378,7 @@ pub(crate) fn only_threads(common: &Body, own: [&crate::PartModel; 2]) -> bool {
             let known = catalog::thread(&format!("M{}", trim(2.0 * r))).filter(|t| same(t.d)).map(|t| (t.tap, t.pitch));
             let drawn = own.iter().flat_map(|p| &p.threads).filter(|t| !t.internal && !t.real && same(t.d)).map(|t| (t.d - t.pitch, t.pitch));
             // (A hole is as wide as its drill, or as a cut thread's crests: a little less.)
-            let taps: Vec<(f64, f64)> = known.into_iter().chain(drawn).collect();
+            let taps: Vec<(f64, f64)> = known.into_iter().chain(drawn).chain(named.iter().filter(|t| same(t.0)).map(|t| (t.1, t.2))).collect();
             let fits = |q: f64| taps.iter().any(|(tap, p)| (-0.16 - 0.1 * p..0.16).contains(&(2.0 * q - tap)));
             walls.iter().find(|(g, q)| fits(*q) && g.z.dot(f.z).abs() > 0.9999 && off(f, g.origin) < 0.02).map(|(_, q)| (*f, *q, *r))
         })

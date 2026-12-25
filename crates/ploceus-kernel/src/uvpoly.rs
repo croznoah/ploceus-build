@@ -98,6 +98,15 @@ pub fn face_loops(b: &Body, f: FaceId) -> Vec<UvLoop> {
     close_singular_gaps(loops, b.surface_of(f))
 }
 
+/// Whether the surface's (u, v) collapse at a point: a whole row maps to one point (a cone's
+/// apex; where the sections of a round wider than the corner it runs round all meet).
+pub fn collapses(s: &Surface, uv: Vec2) -> bool {
+    let (su, sv) = s.derivs(uv.x, uv.y);
+    let (a, b) = (su.length(), sv.length());
+    // (A fitted surface's row is a point only as nearly as it is fitted.)
+    a < 1e-9 || b < 1e-9 || matches!(s, Surface::Spline(_)) && a.min(b) < 1e-5f64.min(1e-5 * a.max(b))
+}
+
 /// A loop that reaches a singular point of its surface (a cone's apex, where a whole row of
 /// (u, v) is one 3D point) is open in (u, v) there: it runs on from the point's other (u, v).
 /// For inside tests and polygons the gap is closed with the straight row between them, as a
@@ -116,8 +125,7 @@ pub fn close_singular_gaps(loops: Vec<UvLoop>, s: &Surface) -> Vec<UvLoop> {
                 let start = pn.eval(*s0);
                 let gap = start - end;
                 if gap.length() > 1e-9 {
-                    let (su, sv) = s.derivs(end.x, end.y);
-                    if su.length() < 1e-9 || sv.length() < 1e-9 {
+                    if collapses(s, end) {
                         out.push((PCurve::Line { origin: end, dir: gap }, 0.0, 1.0));
                     }
                 }

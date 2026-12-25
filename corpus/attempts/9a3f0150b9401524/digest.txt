@@ -1,0 +1,54 @@
+ukulele_stand: Two crossed plywood panels that slot together; soprano to tenor ukulele
+built in 2 ms, 2 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0341, E0316 panel_a.body, E0316 panel_b.body (each with its fix under `problems` at the end)
+
+part panel_a (plywood, cut): nothing built
+  body  panel(h: t)    FAILED (see problems)
+  slot  box 6.2x40x60  skipped: uses `body`, which failed
+
+part panel_b (plywood, cut): nothing built
+  body  panel(h: t)        FAILED (see problems)
+  slot  box 40x6.2x35.052  skipped: uses `body`, which failed
+
+problems
+error[E0341] the corner at point 3 is next to a smooth run, so it cannot be rounded (a run meets its corners at an angle)
+  --> design.weave:22:13
+   |  let panel = polygon(
+   |              ^^^^^^^^
+   = fix: a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the sides on both sides of it straight to keep the radius; or drop its radius and leave the corner sharp
+error[E0316] panel_a.body: unknown shape or function `panel`
+  --> design.weave:33:10
+   |  body = panel(h: t) at {x: -t/2/q, y: t/2/q, z: 0} along [1, -1, 0]
+   |         ^^^^^
+   = fix: shapes: box, block, plate, rounded_box, rounded_plate, cylinder, cone, tube, slot, port, hole, pocket, polygon, stroke, revolve, gear, sphere, ellipsoid, dome, hex, cutout, fit, rib, gusset, web, boss, sweep, loft, spline, path, arc, helix, thread, rect, ellipse, snap_hook, text, import, bend, twist, bulge, pinch, knurl, dimples, bumps, bevel_gear, rack, worm, ring_gear, spring, torsion_spring, flat_spring, living_hinge, flexure, pin_joint, nut_trap, gyroid, lattice, folded_tray, routed_box
+   = downstream: skipped `panel_a.slot`; everything else was built, so fixing this line is the whole fix for them
+error[E0316] panel_b.body: unknown shape or function `panel`
+  --> design.weave:37:10
+   |  body = panel(h: t) at {x: 0, y: 0, z: 0} along [1, 1, 0]
+   |         ^^^^^
+   = fix: shapes: box, block, plate, rounded_box, rounded_plate, cylinder, cone, tube, slot, port, hole, pocket, polygon, stroke, revolve, gear, sphere, ellipsoid, dome, hex, cutout, fit, rib, gusset, web, boss, sweep, loft, spline, path, arc, helix, thread, rect, ellipse, snap_hook, text, import, bend, twist, bulge, pinch, knurl, dimples, bumps, bevel_gear, rack, worm, ring_gear, spring, torsion_spring, flat_spring, living_hinge, flexure, pin_joint, nut_trap, gyroid, lattice, folded_tray, routed_box
+   = downstream: skipped `panel_b.slot`; everything else was built, so fixing this line is the whole fix for them
+end: 3 errors, 0 warnings; first error[E0341] the corner at point 3 is next to a smooth run, so it cannot be rounded (a run meets its corners at an angle); fix: a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the side…; all of them, with fixes, under `problems` above
+nothing to render
+ukulele_stand: Two crossed plywood panels that slot together; soprano to tenor ukulele
+built in 2 ms, 2 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0341] the corner at point 3 is next to a smooth run, so it cannot be rounded (a run meets its corners at an angle)
+  --> design.weave:22:13
+   |  let panel = polygon(
+   |              ^^^^^^^^
+   = fix: a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the sides on both sides of it straight to keep the radius; or drop its radius and leave the corner sharp
+error[E0316] panel_a.body: unknown shape or function `panel`
+  --> design.weave:33:10
+   |  body = panel(h: t) at {x: -t/2/q, y: t/2/q, z: 0} along [1, -1, 0]
+   |         ^^^^^
+   = fix: shapes: box, block, plate, rounded_box, rounded_plate, cylinder, cone, tube, slot, port, hole, pocket, polygon, stroke, revolve, gear, sphere, ellipsoid, dome, hex, cutout, fit, rib, gusset, web, boss, sweep, loft, spline, path, arc, helix, thread, rect, ellipse, snap_hook, text, import, bend, twist, bulge, pinch, knurl, dimples, bumps, bevel_gear, rack, worm, ring_gear, spring, torsion_spring, flat_spring, living_hinge, flexure, pin_joint, nut_trap, gyroid, lattice, folded_tray, routed_box
+   = downstream: skipped `panel_a.slot`; everything else was built, so fixing this line is the whole fix for them
+error[E0316] panel_b.body: unknown shape or function `panel`
+  --> design.weave:37:10
+   |  body = panel(h: t) at {x: 0, y: 0, z: 0} along [1, 1, 0]
+   |         ^^^^^
+   = fix: shapes: box, block, plate, rounded_box, rounded_plate, cylinder, cone, tube, slot, port, hole, pocket, polygon, stroke, revolve, gear, sphere, ellipsoid, dome, hex, cutout, fit, rib, gusset, web, boss, sweep, loft, spline, path, arc, helix, thread, rect, ellipse, snap_hook, text, import, bend, twist, bulge, pinch, knurl, dimples, bumps, bevel_gear, rack, worm, ring_gear, spring, torsion_spring, flat_spring, living_hinge, flexure, pin_joint, nut_trap, gyroid, lattice, folded_tray, routed_box
+   = downstream: skipped `panel_b.slot`; everything else was built, so fixing this line is the whole fix for them
+nothing to render

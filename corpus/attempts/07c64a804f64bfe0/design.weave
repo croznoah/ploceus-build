@@ -1,0 +1,56 @@
+design sleeping_badger "Palm-sized sleeping badger, curled up nose to tail: three interlocking colour bodies for a multicolour print"
+
+// The three parts share exact faces (zero gap): they print fused, in one go, as one object.
+param shell = 2.8 in 2..3.6 "white coat over the black core of the head"
+let g = 2*shell
+
+// --- the head, neck to nose, following one curve; `d` shrinks it for the core
+let head_line = spline([-36, 6, 15], [-25, -15, 14], [-2, -27, 13], [25, -28, 9])
+let head_shape(d: 0) = loft(ellipse(25 - d, 23 - d), ellipse(35 - d, 29 - d), ellipse(29 - d, 25 - d), ellipse(16 - d, 15 - d), ellipse(9 - d, 8 - d), along: head_line, at: [0, 0.35, 0.56, 0.82, 1])
+
+// --- face stripes in plan: narrow at the nose, wide over the eyes, back past the ears
+let stripe_far  = polygon([19.6, -27.1], spline([9.9, -26.4], [-1.0, -23.9], [-11.1, -19.8], [-20.1, -13.9], [-27.2, -6.2]), [-32.0, 5.2], [-26.4, 6.2], spline([-21.2, -2.3], [-15.1, -7.7], [-7.9, -12.9], [0.5, -17.7], [10.1, -22.9]), [19.5, -25.9])
+let stripe_near = polygon([19.9, -30.3], spline([9.6, -31.2], [-2.5, -30.3], [-14.4, -26.6], [-25.2, -20.2], [-33.9, -10.7]), [-39.5, 3.8], [-45.1, 2.7], spline([-39.9, -14.6], [-30.2, -26.4], [-17.6, -33.5], [-4.1, -36.4], [9.3, -34.8]), [20.0, -31.5])
+
+let ears = [[-18, -7], [-33, -21.5]]
+let ear = ellipsoid(11, 9, h: 14)
+let tip_z = 28.6   // ears are white above this
+
+part black material PLA color "jet black" {
+  far   = stripe_far(h: 40) at {x: 0, y: 0, z: 9}
+  near  = add stripe_near(h: 40) at {x: 0, y: 0, z: 9}
+  face  = intersect head_shape() at {x: 0, y: 0, z: 0}
+  core  = add head_shape(d: g) at {x: 0, y: 0, z: 0}
+  // shut eyes: white lashes let through to the white chin below
+  eye_f = cut stroke([-5.5, -20.1], [-2.5, -18.6], [1.2, -19.6], [3.3, -23], w: 1.3, r: 1.6, h: 60, round: true) at {x: 0, y: 0, z: -5}
+  eye_n = cut stroke([-9.2, -30.7], [-7, -33.8], [-1.9, -34.6], [1.6, -32.2], w: 1.3, r: 1.6, h: 60, round: true) at {x: 0, y: 0, z: -5}
+  ears  = add ear at [for p in ears: {x: p[1], y: p[2], z: 25.5}]
+  tips  = cut box(20, 20, h: 20) at [for p in ears: {x: p[1], y: p[2], z: tip_z}]
+  pins  = cut cylinder(d: 2.4, h: 50) at [for p in ears: {x: p[1], y: p[2], z: -5}]
+  nose  = add ellipsoid(8, 9.6, h: 8.4) at {x: 25.5, y: -28, z: 9.4}
+  paws  = add ellipsoid(17, 12, h: 11) at {x: -17, y: -36, z: 3}, {x: -3, y: -39, z: 3}
+  foot  = cut box(200, 200, h: 60) at {x: 0, y: 0, z: -60}
+}
+
+part white material PLA color "signal white" {
+  face  = head_shape() at {x: 0, y: 0, z: 0}
+  ears  = add ear at [for p in ears: {x: p[1], y: p[2], z: 25.5}]
+  foot  = cut box(200, 200, h: 60) at {x: 0, y: 0, z: -60}
+  split = cut fit(black, 0)
+}
+
+part grey material PLA color "space grey" {
+  back   = loft(ellipse(20, 20), ellipse(34, 34), ellipse(37, 40), ellipse(36, 41), ellipse(34, 38), ellipse(32, 34), ellipse(26, 26),
+             along: spline([14, -8, 13], [21, 4, 15], [18, 18, 16.5], [4, 26, 17], [-14, 25, 16], [-29, 16, 15], [-35, 6, 14]), at: [0, 0.16, 0.34, 0.52, 0.72, 0.9, 1]) at {x: 0, y: 0, z: 0}
+  middle = add ellipsoid(44, 40, h: 48) at {x: -4, y: 6, z: 0}
+  haunch = add ellipsoid(34, 34, h: 34) at {x: 20, y: -6, z: 11}
+  tail   = add loft(ellipse(16, 14), ellipse(15, 13), ellipse(12, 11), ellipse(6, 6), along: spline([35, -6, 6], [33, -22, 5.5], [24, -34, 5], [10, -40, 4]), at: [0, 0.4, 0.75, 1]) at {x: 0, y: 0, z: 0}
+  tip    = add sphere(d: 6) at {x: 10, y: -40, z: 4}
+  foot   = cut box(200, 200, h: 60) at {x: 0, y: 0, z: -60}
+  split1 = cut fit(black, 0)
+  split2 = cut fit(white, 0)
+}
+
+check single_solid(black)
+check single_solid(white)
+check single_solid(grey)

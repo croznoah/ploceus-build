@@ -1,0 +1,26 @@
+design strike_shim "2.5 mm steel shim behind a door strike plate"
+
+param plate_l = 57 in 40..150          // strike plate height
+param plate_w = 28 in 20..50           // strike plate width
+param t = 2.5 in 0.5..6                // sheet thickness = how far the plate moves out
+param hole_pitch = 41 in 25..130       // screw holes, middle to middle
+param screw_d = 4.5 in 3..7            // clears a 4 mm (No. 8) wood screw
+param corner_r = 6 in 0.5..10          // match the plate's corners
+param latch_l = 28 in 10..100          // opening for the latch: check against the plate
+param latch_w = 18 in 8..40
+
+// Drawn flat, as cut: x is up the door frame, y is across it
+part shim material dx51d made: cut {
+  body  = rounded_box(plate_l, plate_w, h: t, r: corner_r)
+  latch = cut rounded_box(latch_l, latch_w, h: t + 2, r: 1.5) at {x: 0, y: 0, z: -1}
+  holes = cut hole(d: screw_d) on body.top at row(2, hole_pitch) through
+}
+
+check single_solid(shim)
+check makeable(shim)
+check width(shim.body) == plate_l
+check depth(shim.body) == plate_w
+check height(shim.body) == t
+check min_wall(shim) >= 2.5
+check (hole_pitch - latch_l - screw_d)/2 >= 3      // steel between hole and opening
+check (plate_l - hole_pitch - screw_d)/2 >= 3      // steel outside each hole

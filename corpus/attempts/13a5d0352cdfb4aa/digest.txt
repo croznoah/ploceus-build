@@ -1,0 +1,57 @@
+leaf_teabag_dish: Leaf-shaped dish for used teabags
+built in 224 ms, 1 part, 1 error, 1 warning; 4 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 dish.end, W0553 (each with its fix under `problems` at the end)
+
+part dish (PETG): 159.233 x 84.767 x 15 mm (x -95.052..64.181, y -42.383..42.383, z 0..15), 26,903.3 mm³, 74 faces, keeps 69.2 ml of water standing after a rinse (12.6 mm deep)
+  blade   loft spline outline through 12 points to spline outline through 12 points (ruled) h15   +93,729.1 mm³  [x -59..65, y -42.88..42.88, z 0..15]
+  stem    loft ellipse 13x10 flat 2 to ellipse 9x9 flat 2 to ellipse 12x10 flat 2 (smooth) along path of 3 points (50.97 mm long) at …      +2,673.1 mm³  [x -95.05..-48.99, y -5.81..18.16, z 0..8]
+  bowl    loft spline outline through 12 points to spline outline through 12 points (ruled) h12.6 at …       −70,156 mm³  [x -55.12..60.72, y -39.82..39.82, z 2.4..15]
+  rim     fillet 0.9 on 2 edges (1 along `blade`, 1 along `bowl`)      −169.2 mm³
+  end     fillet                                            not built yet (see problems)
+  midrib  stroke 2 points w2.6 h1.4 at …                        +320.5 mm³  [x -43.3..45.3, y -1.3..1.3, z 2.4..3.8]
+  vein2   stroke 3 points w2 h1.4 at …                           +93.7 mm³  [x -28.32..-6, y -28..-1.3, z 2.4..3.8]
+  vein3   stroke 3 points w2 h1.4 at …                           +93.7 mm³  [x -28.32..-6, y 1.3..28, z 2.4..3.8]
+  vein4   stroke 3 points w2 h1.4 at …                           +83.8 mm³  [x -8.32..14, y -23..-1.3, z 2.4..3.8]
+  vein5   stroke 3 points w2 h1.4 at …                           +83.8 mm³  [x -8.32..14, y 1.3..23, z 2.4..3.8]
+  vein6   stroke 3 points w2 h1.4 at …                           +75.4 mm³  [x 11.68..34, y -18..-1.3, z 2.4..3.8]
+  vein7   stroke 3 points w2 h1.4 at …, touches `midrib`; 2.6 mm short of `vein6` near (14.1, 0, 3.8)         +75.4 mm³  [x 11.68..34, y 1.3..18, z 2.4..3.8]
+
+checks
+  pass  single_solid(dish)  [C0101]
+  pass  min_wall(dish) >= 1.6  (min_wall(dish) is 1.996 mm, between `vein4.side(2)` and `vein4.round(4)` near (13, -22, 3.3))  [C0201]
+  pass  water_held(dish) >= 30 ml  (water_held(dish) is 69247 mm³ (69.2 ml), up to 12.6 mm deep, within x -54.7..59.7, y -38.8..39.8, z 2.4..15)  [C0211]
+  pass  fits_bed(dish, bed: size(220, 220, 250))  [C0102]
+  look  looks("top: a pointed leaf with a midrib, paired side veins and a curved stem; front: a low dish with sides flaring up to the rim")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+note[N0112] outline: `dish` front fills 92% of its hull, 10.22 wide per tall, 2 notches (top-left 6% of the hull, 21% deep; bottom-left 2% of the hull, 11% deep), 0 holes; right fills 99% of its hull, 5.75 wide per tall, no notches, 0 holes; top fills 87% of its hull, 1.88 wide per tall, 2 notches (top-left 8% of the hull, 36% deep; bottom-left 3% of the hull, 29% deep), 0 holes. The outline is what reads at a … [more: --detail N0112]
+note[N0610] print: `dish` (359.9 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `dish` lies on its -z side as modelled: 159.2 x 84.8 x 15 mm, 5191.3 mm² on the bed; needs support under 1 face (359.9 mm²): `stem.side(17)` overhangs at 90 deg from upright (50 prints), 359.9 mm² at [x -94.4..-49, y -4.8..17.1, z 0..0.5]
+note[N0602] material: `dish` PETG 34.2 g solid, about 34.2 g printed, 11.19 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0702] water: `dish` fills with up to 69.2 ml in 1 basin(s), 69.2 ml stays after draining: basin 1 on `dish.bowl.bottom`: 69.2 ml, 12.6 mm deep, lowest at (-13.4, -32.3, 2.4); overflows at (54.3, 7.5, 15) off the part near (19.8, 35.3, 15) over `dish.rim.face`; no drain: it holds it all (a drain hole at (-13.4, -32.3, 2.4) or a floor sloping to an edge empties it); most rain (95%) leaves over the edge near … [more: --detail N0702]
+
+problems
+error[E0904] dish.end: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-94.44, 8.87, 0.00), where stem.side(1) and stem.side(17) meet
+  --> design.weave:28:18
+   |  end   = fillet stem.top.edges 1.5
+   |                 ^^^^^^^^^^^^^^
+   = fix: that corner is point 1 of `stem`'s outline; it is next to a smooth run, so it takes no radius: list the point inside that `spline(…)` (without a radius) so the outline runs through it smoothly, then round the outline whole; or fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp (smaller sizes tried (1.15, 0.75, 0.45) do not build either)
+   = kernel: fillet, blend-terminate (sharp-curved-corner): stem.side(1) (spline), stem.side(17) (spline); at (-94.442, 8.868, 0)
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:38:7
+   |  check looks("top: a pointed leaf with a midrib, paired side veins and a curved stem; front: a low dish with sides flaring up to the rim")
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+end: 1 error, 1 warning; 4 checks pass; first error[E0904] dish.end; fix: that corner is point 1 of `stem`'s outline; it is next to a smooth run, so it takes no radius: list the point inside that `spline(…)` (without a radius) so the …; all of them, with fixes, under `problems` above
+leaf_teabag_dish: Leaf-shaped dish for used teabags
+built in 249 ms, 1 part, 1 error, 1 warning; 4 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0904] dish.end: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-94.44, 8.87, 0.00), where stem.side(1) and stem.side(17) meet
+  --> design.weave:28:18
+   |  end   = fillet stem.top.edges 1.5
+   |                 ^^^^^^^^^^^^^^
+   = fix: that corner is point 1 of `stem`'s outline; it is next to a smooth run, so it takes no radius: list the point inside that `spline(…)` (without a radius) so the outline runs through it smoothly, then round the outline whole; or fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp (smaller sizes tried (1.15, 0.75, 0.45) do not build either)
+   = kernel: fillet, blend-terminate (sharp-curved-corner): stem.side(1) (spline), stem.side(17) (spline); at (-94.442, 8.868, 0)
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+Form (advisory) dish: 26.9 cm³ solid, 13.3% of axis-aligned box, volume centroid 30% up, largest planar face 5196 mm². Approx. silhouette fill front/right/top 85/93/56%. Outline (the silhouette's shape): front fills 92% of its hull, 10.40 wide per tall, 2 notches (top-left 6% of the hull, 22% deep; bottom-left 1% of the hull, 7% deep), 0 holes; right fills 99% of its hull, 5.57 wide per tall, no notches, 0 holes; top fills 88% of its hull, 1.88 wide per tall, 2 notches (top-left 8% of the hull, 37% deep; left 3% of the hull, 31% deep), 0 holes.
+wrote a.png (4 views, drawn on the CPU in 73 ms)
+wrote s.png (1 view, drawn on the CPU in 69 ms)

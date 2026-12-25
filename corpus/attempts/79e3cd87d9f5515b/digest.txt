@@ -1,0 +1,29 @@
+imp: step check
+built in 1102 ms, 1 part, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0598 all.body (each with its fix under `problems` at the end)
+
+part all (reference): 93.666 x 87.254 x 34.503 mm (x -50..43.666, y -45..42.254, z -0.001..34.502), 142,857 mm³, 206 faces, 4 SEPARATE SOLIDS (not joined), 3 holes or loops through
+  body  import "b.step" (4 solids, 206 faces: black, paws, white and 2 more)    +142,857 mm³  [x -50..43.67, y -45..42.25, z 0..34.5]
+note[N0202] bill of materials: make nothing; not made here all
+
+problems
+error[E0598] all.body: `all` is not a valid solid after `body` (faces pass through each other): faces body.face(78) and body.face(101) pass through each other near (-30.5, -26.78, 24.16) (by 0.04 mm)
+  --> imp.weave:2:22
+   |  part all reference { body = import("b.step") }
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the file's solids are one part here and run into each other: `include "b.step"` instead of this part makes each of them a part of its own (or `import("b.step", solid: 1)` takes one)
+end: 1 error, 0 warnings; first error[E0598] all.body; fix: the file's solids are one part here and run into each other: `include "b.step"` instead of this part makes each of them a part of its own (or `import("b.step", …; all of them, with fixes, under `probl
+17:#10 = PRODUCT('black','black','',(#3));
+60630:#60623 = COLOUR_RGB('',0.08627450980392157,0.08627450980392157,0.09019607843137255);
+60641:#60634 = PRODUCT('paws','paws','',(#3));
+96328:#96321 = COLOUR_RGB('',0.08627450980392157,0.08627450980392157,0.09019607843137255);
+96339:#96332 = PRODUCT('white','white','',(#3));
+159522:#159515 = COLOUR_RGB('',0.9450980392156862,0.9450980392156862,0.9254901960784314);
+159533:#159526 = PRODUCT('grey','grey','',(#3));
+262852:#262845 = COLOUR_RGB('',0.35294117647058826,0.3686274509803922,0.39215686274509803);
+262863:#262856 = PRODUCT('sleeping_badger','sleeping_badger','',(#3));
+262873:#262866 = NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','black','',#262858,#12,$);
+262878:#262871 = NEXT_ASSEMBLY_USAGE_OCCURRENCE('2','paws','',#262858,#60636,$);
+262883:#262876 = NEXT_ASSEMBLY_USAGE_OCCURRENCE('3','white','',#262858,#96334,$);
+262888:#262881 = NEXT_ASSEMBLY_USAGE_OCCURRENCE('4','grey','',#262858,#159528,$);

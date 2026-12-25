@@ -1,0 +1,110 @@
+bookshelf_speaker: Two-way bass reflex bookshelf speaker, 8 litres tuned to 48 Hz, 18 mm MDF, magnetic grille
+built in 8 ms, 15 parts, 2 errors, 0 warnings; 1 of 12 checks FAILED, 10 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0319 -, E0319 + (each with its fix under `problems` at the end)
+
+part side1 (MDF, cut): nothing built
+  body  box(sheet, id, h: cab_h)  FAILED (see problems)
+
+part side2 (MDF, cut): nothing built
+  body  box(sheet, id, h: cab_h)  FAILED (see problems)
+
+part bottom_panel (MDF, cut): nothing built
+  body  box(iw, id, h: sheet)  FAILED (see problems)
+
+part top_panel (MDF, cut): nothing built
+  body  box(iw, id, h: sheet)  FAILED (see problems)
+
+part baffle (MDF, machined): nothing built
+  body      box 186x18x306     FAILED (see problems)
+  soft      fillet             skipped: uses `body`, which failed
+  wf_seat   cylinder d131 h4   skipped: uses `body`, which failed
+  wf_hole   cylinder d112 h18  skipped: uses `body`, which failed
+  wf_air    cylinder d30 h8    skipped: uses `body`, which failed
+  tw_seat   cylinder d105 h4   skipped: uses `body`, which failed
+  tw_hole   cylinder d76 h18   skipped: uses `body`, which failed
+  wf_pilot  hole d2.5          skipped: uses `body`, which failed
+  tw_pilot  hole d2.5          skipped: uses `body`, which failed
+  mag_seat  hole d8.4          skipped: uses `body`, which failed
+
+part back_panel (MDF, machined): nothing built
+  body        box 186x18x306    FAILED (see problems)
+  port_hole   cylinder d67 h18  skipped: uses `body`, which failed
+  cup_hole    cylinder d57 h18  skipped: uses `body`, which failed
+  port_pilot  hole d2.5         skipped: uses `body`, which failed
+  cup_pilot   hole d2.5         skipped: uses `body`, which failed
+
+part port_tube (PETG, printed): nothing built
+  body    revolve(polygon(…))    FAILED (see problems)
+  screws  hole d4 csk d7.5       skipped: uses `body`, which failed
+
+part woofer (reference): nothing built
+  flange  cylinder d130 h4          FAILED (see problems)
+  basket  cone d109/78 h30          FAILED (see problems)
+  magnet  cylinder d80 h32          FAILED (see problems)
+  dish    cone d96/36 h20           skipped: uses `flange`, which failed
+  roll    revolve polygon 6 points  FAILED (see problems)
+  cap     ellipsoid 38x22x38        FAILED (see problems)
+  screws  hole d4                   skipped: uses `flange`, which failed
+
+part tweeter (reference): nothing built
+  plate   cylinder d104 h4        FAILED (see problems)
+  magnet  cylinder d72 h28        FAILED (see problems)
+  horn    cone d46/28 h3          skipped: uses `plate`, which failed
+  dome    ellipsoid 25.4x12x25.4  FAILED (see problems)
+  screws  hole d4                 skipped: uses `plate`, which failed
+
+part terminal_cup (reference): nothing built
+  plate   cylinder d76 h3   FAILED (see problems)
+  cup     cylinder d55 h26  FAILED (see problems)
+  dish    cylinder d50 h20  skipped: uses `plate`, which failed
+  posts   cylinder d11 h18  FAILED (see problems)
+  screws  hole d4           skipped: uses `plate`, which failed
+
+part feet (reference): nothing built
+  pads  cylinder d16 h4  FAILED (see problems)
+
+part grille (plywood, machined): nothing built
+  body      box 166x12x286              FAILED (see problems)
+  open      rounded_box 138x258x14 r10  skipped: uses `body`, which failed
+  bevel     chamfer                     skipped: uses `body`, which failed
+  mag_seat  hole d8.1                   skipped: uses `body`, which failed
+
+part cloth (reference): nothing built
+  body  box 167x12.5x287  FAILED (see problems)
+  room  box 166x13x286    skipped: uses `body`, which failed
+
+part grille_magnets (reference): nothing built
+  body  cylinder d8 h3  FAILED (see problems)
+
+part baffle_magnets (reference): nothing built
+  body  cylinder d8 h3  FAILED (see problems)
+
+checks
+  skip  safety_factor(top_panel) >= 3  (`top_panel` did not build)  [C0303]
+  skip  abs(air / 1000000 - net_l) <= 0.1  (unknown name `air`)  [C0001]
+  skip  abs(tuned - tuning) <= 1  (unknown name `tuned`)  [C0001]
+  skip  id - port_in >= 2 * a  (unknown name `id`: did you mean `ih`?)  [C0001]
+  skip  gap(port_tube, tweeter) >= port_d  (`port_tube` did not build)  [C0202]
+  skip  gap(terminal_cup, woofer) >= 30  (`terminal_cup` did not build)  [C0202]
+  skip  clearance(woofer, baffle) >= 0.4  (`woofer` did not build)  [C0217]
+  skip  gap(cloth, woofer) >= 7  (`cloth` did not build)  [C0202]
+  skip  tip_angle(side1, with: …) >= 10 deg  (`side1` did not build)  [C0210]
+  FAIL  single_solid(baffle, back_panel, port_tube, grille)  (baffle has 0 solids, back_panel has 0 solids, port_tube has 0 solids, grille has 0 solids)  [C0101]
+  pass  fits_bed(port_tube, bed: size(220, 220, 250))  [C0102]
+  skip  min_wall(port_tube) >= 1.6  (`port_tube` did not build)  [C0201]
+note[N0202] bill of materials: make nothing; buy 4x 3.5x16 wood screw (port to back), 4x 3.5x16 wood screw (woofer), 4x 3.5x16 wood screw (tweeter), 4x 3.5x16 wood screw (terminal cup)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 0 supports
+
+problems
+error[E0319] cannot use `-` on an area and a length (32 more lines wait on this)
+  --> design.weave:42:14
+   |  let port_l = l_eff - l_ends + fl_o * (1 - 0.838) + fl_i * (1 - 0.892)   // 0.838, 0.892: mean of (bore/flare)^2 along each flare
+   |               ^^^^^^^^^^^^^^
+error[E0319] cannot use `+` on a length and a volume
+  --> design.weave:179:20
+   |  let bought = pi/4*(80*80*(wf_deep - 30) + (tw_cut - 4)*(tw_cut - 4)*tw_deep + (cup_cut - 2)*(cup_cut - 2)*26) + pi/12*30*((wf_cut - 3)*(wf_cut - 3) + (wf_cut - 3)*78 + 78*78)
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+end: 2 errors, 0 warnings; 1 of 12 checks FAILED; 10 checks NOT RUN (`skip` under `checks` says why); first error[E0319] -; all of them, with fixes, under `problems` above

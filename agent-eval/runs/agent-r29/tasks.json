@@ -1,0 +1,104 @@
+[
+ {
+  "id": "ee01-teabag-rest",
+  "kind": "easy",
+  "steps": [
+   "little dish for used teabags, looks like a leaf"
+  ]
+ },
+ {
+  "id": "ee02-broom-end-cap",
+  "kind": "easy",
+  "steps": [
+   "end cap for a 24 mm broom stick with a loop so I can hang it up"
+  ]
+ },
+ {
+  "id": "ee03-door-strike-shim",
+  "kind": "easy",
+  "steps": [
+   "the latch does not reach the strike plate, need a steel shim 2.5 mm to go behind it, plate is 57x28 with two screw holes 41 apart"
+  ]
+ },
+ {
+  "id": "ee04-ukulele-stand",
+  "kind": "medium",
+  "steps": [
+   "fold flat ukulele stand, two pieces of 6 mm plywood that slot together, laser cut"
+  ]
+ },
+ {
+  "id": "ee05-shower-squeegee",
+  "kind": "medium",
+  "steps": [
+   "Shower squeegee 25 cm with a replaceable rubber strip, hangs on a 10 mm glass panel"
+  ]
+ },
+ {
+  "id": "ee06-badger",
+  "kind": "medium",
+  "steps": [
+   "sleeping badger curled up, palm sized, black and white stripes on the face, multicolor print"
+  ]
+ },
+ {
+  "id": "ee07-pipe-union-tee",
+  "kind": "medium",
+  "steps": [
+   "Machined aluminium tee for compressed air 10 bar: G1/2 in, two G1/4 out, one G1/8 for a gauge, two M6 mounting holes from below"
+  ]
+ },
+ {
+  "id": "ee08-satellite-foot",
+  "kind": "medium",
+  "steps": [
+   "Welded steel foot for a 48 mm satellite dish mast on a flat roof, held down with four concrete slabs 40x40x4 cm, no drilling in the roof, 80 cm dish"
+  ]
+ },
+ {
+  "id": "ee09-pasta-cutter",
+  "kind": "hard",
+  "steps": [
+   "hand cranked pasta cutter, two rollers with interlocking 6 mm grooves, 150 mm wide, clamps to the table"
+  ]
+ },
+ {
+  "id": "ee10-greenhouse-vent-wax",
+  "kind": "hard",
+  "steps": [
+   "Automatic greenhouse vent opener with a wax cylinder that pushes 60 mm out with 200 N, the window weighs 7 kg, 600 mm from hinge to edge, should open 400 mm and not get torn off in the wind"
+  ]
+ },
+ {
+  "id": "ee11-loudspeaker",
+  "kind": "hard",
+  "steps": [
+   "bookshelf speaker, 5 inch woofer and 1 inch tweeter, 8 litres, bass reflex tuned to 48 Hz, 18 mm mdf, removable grille"
+  ]
+ },
+ {
+  "id": "ee12-bike-trainer-roller",
+  "kind": "hard",
+  "steps": [
+   "Roller stand for riding a road bike indoors: three 80 mm drums, wheelbase 98 to 102 cm, belt to the front drum, rider 95 kg, folds in half"
+  ]
+ },
+ {
+  "id": "ee13-cat-fountain-edits",
+  "kind": "medium",
+  "steps": [
+   "cat water fountain, 2 litres, usb pump 40x40x30 with an 8 mm outlet",
+   "it is too loud, the water splashes",
+   "I want to take everything apart for the dishwasher and hide the cable"
+  ]
+ },
+ {
+  "id": "ee14-tool-changer-edits",
+  "kind": "hard",
+  "steps": [
+   "Quick change tool holder for a small robot arm: 63 mm flange, 3 kg tools, locks by a quarter turn",
+   "add 6 pogo pins and an air line 6 mm",
+   "it must not drop the tool if someone bumps the ring, and show me how far it wobbles with 3 kg at 150 mm"
+  ]
+ }
+]

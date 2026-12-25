@@ -354,6 +354,23 @@ pub(crate) fn build(parts: &[crate::PartModel], tree: &[Joint], l: &Loop, meshes
     Some(Built { mech, joint_of, closing, drive, held })
 }
 
+impl Built {
+    /// How far the ball joint `k` is turned in a solved position, against the part it is on: a
+    /// turn vector in degrees, the one nearest `was` of those that say the same.
+    pub fn ball_turn(&self, k: usize, s: &ploceus_sim::kinematics::Sample, was: Vec3) -> Vec3 {
+        let j = &self.mech.joints[k];
+        // (What is not among the links is the ground, which does not turn.)
+        let Some(child) = s.poses.get(j.b).map(|p| p.rot) else { return Vec3::ZERO };
+        let r = j.a.and_then(|a| s.poses.get(a)).map_or(child, |a| a.rot.conj().mul(&child)).to_rotvec() * (180.0 / std::f64::consts::PI);
+        let far = r.length();
+        if far < 1e-9 {
+            return r;
+        }
+        let u = r / far;
+        r + u * (360.0 * ((was.dot(u) - far) / 360.0).round())
+    }
+}
+
 /// Whether a member lies on a loop's cycle (rather than riding on it).
 fn on_cycle(tree: &[Joint], l: &Loop, m: &str) -> bool {
     l.closing.iter().any(|c| chain(tree, &c.part).iter().any(|x| x == m) || c.parent.as_ref().is_some_and(|p| chain(tree, p).iter().any(|x| x == m)))
@@ -563,9 +580,9 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut crate::Model, tree: &[
             );
         } else if sw.mobility > 1 {
             ev.diags.push(
-                Diag::warning("W0722", format!("driving `{}` leaves {} motion(s) of the loop {} free: something in it flops", l.driver, sw.mobility - 1, cyc.join(", ")), span)
+                Diag::warning("W0722", format!("driving `{}` leaves {} motion(s) of the loop {} free: something in it flops, or it is moved from more than one place", l.driver, sw.mobility - 1, cyc.join(", ")), span)
                     .path(l.driver.clone())
-                    .fix("join the loose part to one more part (another closing line), or drive it too with `follows`"),
+                    .fix("join the loose part to one more part (another closing line), or drive it too with `follows`; one moved from several places at once (a platform on six legs) takes its joint line on the part they move together, and each input then goes where that puts it"),
             );
         }
         // A member with a written range that the loop drives past it.
@@ -640,6 +657,26 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut crate::Model, tree: &[
             parts.push("no parts run into each other over the cycle".into());
         }
         let _ = jname;
+        // Several rods that spin on their two balls: said once.
+        const SPINS: &str = " can spin about the line through its ball joints ";
+        let spin: Vec<String> = parts.iter().filter_map(|p| Some(p.strip_prefix("note: ")?.split_once(SPINS)?.0.to_string())).collect();
+        if spin.len() > 1 {
+            let at = parts.iter().position(|p| p.contains(SPINS)).unwrap_or(0);
+            parts.retain(|p| !p.contains(SPINS));
+            parts.insert(at, format!("{} can each spin about the line through their two ball joints without moving anything else (not counted, and held still here)", spin.join(", ")));
+        }
+        // How near two parts on one joint come is told away from that joint.
+        let m = &built.mech;
+        let of = |k: Option<usize>| k.and_then(|k| m.links.get(k)).map_or(m.ground_name.as_str(), |l| l.name.as_str());
+        for p in parts.iter_mut().filter(|p| p.starts_with("closest approach: ")) {
+            let joined = m.joints.iter().any(|j| {
+                let (a, b) = (of(j.a), of(Some(j.b)));
+                [(a, b), (b, a)].iter().any(|(a, b)| p.starts_with(&format!("closest approach: `{a}` passes `{b}` ")))
+            });
+            if joined {
+                *p += &format!(" (looked at more than {} mm from the joint they share)", trim(set.joint_zone));
+            }
+        }
         model.notes.push(crate::Note::new("N0311", format!("mechanism: {} [tier: kinematic loop solve, {} positions; parts checked on their meshes every 2nd]", parts.join("; "), sw.samples.len())));
     }
     checked
@@ -682,6 +719,9 @@ pub fn solve_at(model: &crate::Model, driver: &str, value: f64) -> Result<HashMa
     let mut out = solve_to(model, &l, j, value - 360.0 * turns, value)?;
     if turns != 0.0 {
         for (m, x) in solve_to(model, &l, j, 360.0 * turns.signum(), value)? {
+            if crate::motion::is_turn(&m) || tree.iter().any(|j| j.part == m && j.kind == JointKind::Ball) {
+                continue;
+            }
             *out.entry(m).or_insert(0.0) += x * turns.abs();
         }
     }
@@ -707,6 +747,14 @@ fn solve_to(model: &crate::Model, l: &Loop, j: &Joint, value: f64, asked: f64) -
     let mut out = HashMap::new();
     for (m, &k) in &b.joint_of {
         let Some(mj) = tree.iter().find(|x| &x.part == m) else { continue };
+        if mj.kind == JointKind::Ball {
+            if on_cycle(tree, l, m) {
+                let t = b.ball_turn(k, last, Vec3::ZERO);
+                out.insert(m.clone(), t.length());
+                out.extend(crate::motion::turn_names(m).into_iter().zip([t.x, t.y, t.z]));
+            }
+            continue;
+        }
         let x = last.values.get(k).copied().flatten().unwrap_or(0.0);
         out.insert(m.clone(), if mj.turns() { x.to_degrees() } else { x });
     }
@@ -755,7 +803,7 @@ pub fn pose(model: &crate::Model, given: &[(String, f64)]) -> Result<HashMap<Str
             if solved[i] {
                 continue;
             }
-            let known: Vec<(String, f64)> = given.iter().filter(|(k, _)| on_cycle(tree, l, k)).cloned().chain(tree.iter().filter(|j| l.driver == j.part || on_cycle(tree, l, &j.part)).filter_map(|j| Some((j.part.clone(), *out.get(&j.part)?)))).collect();
+            let known: Vec<(String, f64)> = given.iter().filter(|(k, _)| on_cycle(tree, l, k)).cloned().chain(tree.iter().filter(|j| j.kind != JointKind::Ball && (l.driver == j.part || on_cycle(tree, l, &j.part))).filter_map(|j| Some((j.part.clone(), *out.get(&j.part)?)))).collect();
             let Some((d, v)) = known.iter().find(|k| k.0 == l.driver).or(known.first()) else { continue };
             solved[i] = true;
             more = true;
@@ -831,5 +879,14 @@ pub fn read_pose(model: &crate::Model, s: &str) -> Result<Vec<(String, f64)>, St
             out.push((j.part.clone(), v));
         }
     }
+    // How a ball on a loop is turned, for the parts to be put there: not to be told.
+    let mut turns: Vec<(String, f64)> = all.into_iter().filter(|(k, _)| crate::motion::is_turn(k)).collect();
+    turns.sort_by(|a, b| a.0.cmp(&b.0));
+    out.extend(turns);
     Ok(out)
+}
+
+/// A read pose in words: `lid=60, crank=30`.
+pub fn told_pose(values: &[(String, f64)]) -> String {
+    values.iter().filter(|(k, _)| !crate::motion::is_turn(k)).map(|(k, v)| format!("{k}={}", trim(r2(*v)))).collect::<Vec<_>>().join(", ")
 }

@@ -49,6 +49,16 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         }
         o.push('\n');
     }
+    // A size of the design that does not work is not lost under one that does.
+    let bad: Vec<String> = m.variants.iter().filter_map(|v| {
+        let errors = v.diags.iter().filter(|d| d.severity == Severity::Error && !m.diags.iter().any(|x| x.code == d.code && x.message == d.message)).count();
+        let failed = v.failed().filter(|c| !m.checks.iter().any(|x| x.text == c.text && x.pass == Some(false))).count();
+        let said: Vec<String> = [(errors, "error"), (failed, "failed check")].iter().filter(|x| x.0 > 0).map(|(n, w)| format!("{n} {w}{}", plural(*n))).collect();
+        (!said.is_empty()).then(|| format!("variant `{}` {}", v.name, said.join(" and ")))
+    }).collect();
+    if !bad.is_empty() {
+        counts += &format!("; {}", bad.join(", "));
+    }
     o += &crate::variant::headline(m);
     if errors > 0 {
         o += &format!("partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error{} first\n", plural(errors));

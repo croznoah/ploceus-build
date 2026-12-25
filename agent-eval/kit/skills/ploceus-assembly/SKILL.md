@@ -103,7 +103,7 @@ assembly {
   table gear screw             // worm and wheel, bevel pair, pinion in a `ring_gear`: the same line
   big belt drive               // pulleys: ratio of their radii, same way round
   lifter cam shaft             // slides away from the shaft, lifted by the cam's outline (a roller: `roller 6`)
-  tray slide +x range [0, 60] follows knob ratio 0.5           // anything else: 0.5 mm a degree of the knob
+  tray slide +x range [0, 60] follows knob ratio 0.5           // anything else: 0.5 mm a degree of the knob; may be worked out
   nut screw +z at {x: 0, y: 0, z: 0} lead 1.5 range [0, 720]   // turns and advances 1.5 mm a turn (or the thread's pitch)
   arm ball at {x: 0, y: 0, z: 20} range [0, 40]                // tilts up to 40 degrees every way
 }
@@ -323,7 +323,7 @@ hardware "felt pad" x4
 
 Words first (size `M3x12` = M3, 12 mm long; then the kind), then the count `x4` (`x{n}`, `x{2 * n}` from params), then `at part.feature` (the holes it goes in), then an optional note. The build checks:
 - the count against the places of that feature (W0580);
-- for screws: the head goes where the hole starts (the face it is `on`, or its `at` point) and the screw points the way the hole runs; the length from under the head (a countersunk screw's length counts from the face) against the material along the path: too long for a blind hole (W0581), too little thread in the part it holds (W0582: want about twice the diameter in plastic);
+- for screws: the head goes where the hole starts (the face it is `on`, or its `at` point) and the screw points the way the hole runs; the length from under the head (a countersunk screw's length counts from the face) against the material along the path: too long for a blind hole (W0581), too little thread in the part it holds (W0582: want about twice the diameter in plastic, once in metal);
 - threaded inserts (`M3 heat-set insert`, `M3x5.7 insert`): screws of that size on their axis count as threaded into them; W0584 when the holes do not line up;
 - a bolt into a nut trap (`nut: arm.trap`, or a hex pocket found on its axis): whether it reaches through the nut (W0685, with the length that does); a bolt that ends inside the parts it passes with nothing to bite into (W0730);
 - a bolt right through, with a nut on its end: `nut: lock` (or `plain`, `thin`, `flange`, `wing`, `cap`), and `washer: both` (under the head and the nut), `washer: nut` or `washer: head` (`washer: [large, nut]` for wide ones). `at` names the hole under the head only; the build finds the far side of all the bolt passes through, draws the nut and washers there, puts them on the list, and warns when the bolt is too short (W0685, with the length that does) or the nut has no room or no flat to pull against (W0584). They are drawn and bought, not parts: a `gap` or motion check does not see them, so leave them room;

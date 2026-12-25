@@ -425,7 +425,7 @@ fn line(ev: &Ev, (a, b): (&Expr, &Expr), kind: &str, size: Option<&Expr>, checke
     let mut w = Weld { parts: (i, j), names: (pa.name.clone(), pb.name.clone()), kind: Kind::Butt { checked }, beads: Vec::new(), length: 0.0, thick: (0.0, 0.0), rule, span };
     let apart = || bad(format!("`{}` and `{}` do not lie on each other, so there is nothing to weld", w.names.0, w.names.1), "move one until a face of it lies on a flat face of the other, or its round end goes through a hole that fits it".into());
     let title = w.title();
-    let mut warned = |m: String, fix: String| warn.push(Diag::warning("W0645", format!("weld {title}: {m}"), span).fix(fix));
+    let mut warned = |m: String, fix: String| warn.push(Diag::warning("W0645", format!("weld {title}: {m}"), span).path(pa.name.clone()).fix(fix));
     if kind == "butt" {
         let es = edges(ba, bb);
         if es.is_empty() {

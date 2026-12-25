@@ -279,6 +279,16 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
             return Err(Diag::error("E0105", "this `for` is not closed", start).fix("add `}` after the last line it repeats"));
         };
         let body = &t[open + 1..close];
+        // `for h in … { h = cut … }`: the one name for both would be its number.
+        if let Some(j) = (0..body.len()).find(|&j| {
+            matches!(&body[j].tok, Tok::Ident(w) if w == var || w == named)
+                && matches!(body.get(j + 1).map(|x| &x.tok), Some(Tok::Sym("=")))
+                && j.checked_sub(1).is_none_or(|b| matches!(body[b].tok, Tok::Newline { .. } | Tok::Sym("{")))
+        }) && let Tok::Ident(w) = &body[j].tok
+        {
+            return Err(Diag::error("E0101", format!("`{w}` is what this `for` counts with, so nothing in it can be called `{w}` too"), body[j].span)
+                .fix(format!("another name for one of them, and a number for each copy: `for i in …`, `{w}[i] = …`")));
+        }
         let lines = body.iter().filter(|x| matches!(x.tok, Tok::Newline { .. })).count().max(1);
         if hi < lo {
             return Err(Diag::error("E0303", format!("`for {var} in {lo}..{hi}` counts down: nothing is repeated"), start.to(t[open].span)).fix("the first number is the lower one, and both ends count: `1..8` is eight times"));
@@ -537,8 +547,26 @@ fn named(t: Vec<Token>, made: &HashSet<String>) -> Vec<Token> {
     out
 }
 
-/// A sum of products of plain numbers and named ones.
+/// A sum of products of plain numbers and named ones, or `if … then … else …` of such.
 fn value(t: &[Token], consts: &HashMap<String, f64>) -> Option<f64> {
+    if let Some(Tok::Ident(w)) = t.first().map(|x| &x.tok)
+        && w == "if"
+    {
+        // (With an `if` inside its `then`, the `else` that is its own.)
+        let mut deep = 0;
+        let word = |x: &Token| if let Tok::Ident(w) = &x.tok { w.clone() } else { String::new() };
+        let then = t.iter().position(|x| word(x) == "then")?;
+        let other = (then + 1..t.len()).find(|&k| {
+            match word(&t[k]).as_str() {
+                "if" => deep += 1,
+                "else" if deep == 0 => return true,
+                "else" => deep -= 1,
+                _ => {}
+            }
+            false
+        })?;
+        return if holds(&t[1..then], consts)? { value(&t[then + 1..other], consts) } else { value(&t[other + 1..], consts) };
+    }
     fn atom(t: &[Token], k: &mut usize, c: &HashMap<String, f64>) -> Option<f64> {
         let x = &t.get(*k)?.tok;
         *k += 1;

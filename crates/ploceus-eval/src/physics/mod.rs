@@ -163,6 +163,9 @@ pub(crate) struct Climate {
     pub fans: Vec<FanLine>,
     /// What is between two parts that touch (`contact` lines), and the line.
     pub contacts: Vec<(usize, usize, ploceus_sim::thermal::Joint, String)>,
+    /// A line of it that could not be read: worked out without it, a part would pass for cooler
+    /// than it gets.
+    pub refused: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -203,7 +206,7 @@ impl Climate {
         self.ambient.as_ref().map_or(25.0, |a| a.0)
     }
     pub fn is_empty(&self) -> bool {
-        self.ambient.is_none() && self.sources.is_empty() && self.held.is_empty() && self.fans.is_empty()
+        self.refused.is_none() && self.ambient.is_none() && self.sources.is_empty() && self.held.is_empty() && self.fans.is_empty()
     }
 }
 
@@ -363,18 +366,22 @@ impl<'a> Cx<'a> {
 
     /// The thermal lines of a case (`case:` on a check), or the design's own.
     pub fn climate(&self, args: &[Arg]) -> Res<(String, Climate)> {
+        let whole = |c: (String, Climate)| match &c.1.refused {
+            Some(why) => Err(why.clone()),
+            None => Ok(c),
+        };
         if let Some(c) = named(args, "case") {
             let name = match &c.kind {
                 ExprKind::Name(n) => n.clone(),
                 ExprKind::Str(s) => s.clone(),
                 _ => return Err("`case:` names a load case: `case: summer`".into()),
             };
-            return self.climates.iter().find(|(n, _)| *n == name).cloned().ok_or_else(|| {
+            return self.climates.iter().find(|(n, _)| *n == name).cloned().map(whole).unwrap_or_else(|| {
                 let names: Vec<String> = self.climates.iter().map(|(n, _)| format!("`{n}`")).collect();
-                format!("no load case `{name}` with heat, ambient or fan lines{}", if names.is_empty() { String::new() } else { format!(" (there are {})", names.join(", ")) })
+                Err(format!("no load case `{name}` with heat, ambient or fan lines{}", if names.is_empty() { String::new() } else { format!(" (there are {})", names.join(", ")) }))
             });
         }
-        Ok(self.climates.first().cloned().unwrap_or_else(|| ("main".into(), Climate::default())))
+        whole(self.climates.first().cloned().unwrap_or_else(|| ("main".into(), Climate::default())))
     }
 }
 
@@ -579,6 +586,8 @@ fn climates(ev: &Ev, file: &File, cx_diags: &mut Vec<Diag>, cx: &Cx) -> Vec<(Str
         for l in lines.iter().filter(|l| is_sim_line(&l.kind.name)) {
             any = true;
             if let Err(d) = heat::read_line(cx, l, &mut mine) {
+                let what: Vec<String> = std::iter::once(l.kind.name.clone()).chain(l.value.as_ref().map(crate::expr::render)).collect();
+                mine.refused.get_or_insert_with(|| format!("the line `{}` could not be read, so nothing is worked out without it: see `problems`", what.join(" ")));
                 cx_diags.push(d);
             }
         }
@@ -599,6 +608,7 @@ fn climates(ev: &Ev, file: &File, cx_diags: &mut Vec<Diag>, cx: &Cx) -> Vec<(Str
                 shared.held.extend(mine.held);
                 shared.fans.extend(mine.fans);
                 shared.contacts.extend(mine.contacts);
+                shared.refused = shared.refused.take().or(mine.refused);
             }
             Some(c) => cases.push((c.name.clone(), mine)),
         }
@@ -617,6 +627,7 @@ fn climates(ev: &Ev, file: &File, cx_diags: &mut Vec<Diag>, cx: &Cx) -> Vec<(Str
         all.held.extend(c.held);
         all.fans.extend(c.fans);
         all.contacts.extend(c.contacts);
+        all.refused = all.refused.or(c.refused);
         out.push((n, all));
     }
     if out.iter().all(|(_, c)| c.is_empty()) {

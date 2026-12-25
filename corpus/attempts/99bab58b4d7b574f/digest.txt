@@ -1,0 +1,11 @@
+built in 1 ms, 0 parts, 1 error, 0 warnings
+problems: E0108 kg (each with its fix under `problems` at the end)
+
+problems
+error[E0108] `kg` stands behind a name here
+  --> design.weave:52:36
+   |  part water reference weighs litres kg color "#9fd3ea" {     // at the fill line, pump running or not
+   |                                     ^^
+   = fix: a unit goes behind a number or a bracket: `weighs (…) kg`, or `param m = 9 kg` and `weighs m`
+end: 1 error, 0 warnings; first error[E0108] kg; fix: a unit goes behind a number or a bracket: `weighs (…) kg`, or `param m = 9 kg` and `weighs m`; all of them, with fixes, under `problems` above
+nothing to render

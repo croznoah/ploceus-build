@@ -1,0 +1,29 @@
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0101 = (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected `=` after the feature name, found `(`
+  --> t.weave:6:8
+   |  if s < 0 { b = cut hole(M3x4 heat set insert) at {x: -86, y: -30, z: 20} along +x }
+   |     ^
+   = fix: every feature line is `if = <shape or operation> …`
+end: 1 error, 0 warnings; first error[E0101] =; fix: every feature line is `if = <shape or operation> …`; all of them, with fixes, under `problems` above
+  buy it:    hardware M8x16 hex head screw x1 at part.hole
+  model it:  part it reference { head = std.hex_head_screw("M8") }
+  it fills:  x -7.51..7.51, y -6.5..6.5, z -16..5.3, standing on the origin as it comes (`along` says where its +z goes)
+  features:  head (z 0..5.3), shank (z -16..0)
+  sizes:     M1.6, M2, M2.5, M3, M3.5, M4, M5, M6, M8, M10, M12, M14, M16, M18, M20
+Socket head cap screw M5
+  size:      diameter 5, pitch 0.8, head d 8.5, head h 5, drive 4, drive depth 2.5, length 12 mm
+  source:    ISO 4762:2004 Table 1, https://cdn.standards.iteh.ai/samples/34460/06335046afaf46fb8e84d91a3eda001d/ISO-4762-2004.pdf
+  buy it:    hardware M5x12 socket head screw x1 at part.hole
+  model it:  part it reference { head = std.socket_head_screw("M5") }
+  it fills:  x -4.25..4.25, y -4.25..4.25, z -12..5, standing on the origin as it comes (`along` says where its +z goes)
+  features:  head (z 0..5), socket (z 2.5..5), shank (z -12..0)
+  sizes:     M1.6, M2, M2.5, M3, M4, M5, M6, M8, M10, M12, M14, M16, M20
+PLOCEUS QUICK REFERENCE (`ploceus docs syntax|std|assembly|checks|sims|materials|tolerances|printing|params|freeform|features|mechanisms|edit|cli|codes|colours`; `ploceus docs topics` lists them)
+
+SYNTAX
+  design name "desc"
+  param p = 2.4 in 1.6..5 @user

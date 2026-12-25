@@ -33,8 +33,9 @@ fn wood_screws_hold_what_they_go_through() {
     let (pass, detail) = check(&m, 0);
     assert_eq!(pass, Some(true), "{detail}");
     assert!(!detail.contains("comes loose") && detail.contains("2 screws tightened"), "{detail}");
-    assert!(note(&m, "N0201").iter().any(|n| n.contains("22 mm into `leg1`, `leg2`")), "{:?}", note(&m, "N0201"));
+    assert!(note(&m, "N0201").iter().any(|n| n.contains("22.5 mm into `leg1`, `leg2`")), "{:?}", note(&m, "N0201"));
     assert!(said(&m, "W0541").is_empty() && said(&m, "W0730").is_empty(), "{:?}", m.diags);
+    // (An 8 mm head goes half a millimetre down into a 9 mm countersink.)
     // Pulled much harder it is the screw that gives, and it says what one holds. (A shorter one: with
     // 22 mm in the leg the board splits beside the head as soon.)
     let m = evaluate(&bench("4x30", 120.0, "load 1500 N on board.body.top toward +z"));
@@ -50,11 +51,11 @@ fn wood_screws_hold_what_they_go_through() {
 #[test]
 fn a_wood_screw_too_short_or_too_long_is_said() {
     let m = evaluate(&bench("4x20", 120.0, "load 60 N on board.body.top"));
-    assert!(said(&m, "W0730").iter().any(|w| w.contains("goes only 2 mm into `leg1`")), "{:?}", m.diags);
+    assert!(said(&m, "W0730").iter().any(|w| w.contains("goes only 2.5 mm into `leg1`")), "{:?}", m.diags);
     let d = m.diags.iter().find(|d| d.code == "W0730").unwrap();
     assert!(d.fix.as_deref().unwrap_or("").contains("hardware 4x35 wood screw x2 at board.holes"), "{:?}", d.fix);
     let m = evaluate(&bench("4x40", 10.0, "load 60 N on board.body.top"));
-    assert!(said(&m, "W0730").iter().any(|w| w.contains("12 mm out of the far side")), "{:?}", m.diags);
+    assert!(said(&m, "W0730").iter().any(|w| w.contains("12.5 mm out of the far side")), "{:?}", m.diags);
 }
 
 /// Screw holes in a board are drilled: no saw or laser has to be able to cut them.

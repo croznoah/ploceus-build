@@ -1,0 +1,32 @@
+built in 972 ms, 23 parts, 2 errors, 0 warnings; 16 checks pass, 2 not run
+  pass  abs(cyl(ba(th)) - cyl(0) - wax_stroke) <= 1  (abs(cyl(ba(th)) - cyl(0) - wax_stroke) is 0.003)  [C0001]
+  pass  abs(cyl(0) - axis_l) <= 0.5  (abs(cyl(0) - axis_l) is 0)  [C0001]
+  pass  cup_floor >= 8  (cup_floor is 12)  [C0001]
+  pass  max(push(0, pitch), push(th/4, pitch), push(th/2, pitch), push(3*th/4, pitch), push(th, pitch)) <= 0.8*wax_force  (max(push(0, pitch), push(th/4, pitch), push(th/2, pitch), push(3*th/4, pitch), push(th, pitch)) is 150.645)  [C0001]
+  pass  min(push(0, pitch), push(th/4, pitch), push(th/2, pitch), push(3*th/4, pitch), push(th, pitch)) >= 40  (min(push(0, pitch), push(th/4, pitch), push(th/2, pitch), push(3*th/4, pitch), push(th, pitch)) is 108.057)  [C0001]
+  pass  spl(0) - sp_rest <= 0.9*sp_travel  (spl(0) - sp_rest is 161.486)  [C0001]
+  pass  makeable(window_bracket, sill_bracket, arm_low1, arm_top1)  (`window_bracket` can be bent from sheet: 3 mm sheet, 2 bends, 132.8 × 36 mm flat, `sill_bracket` can be bent from sheet: 3 mm sheet, 2 bends, 111.8 × 63 mm flat, `arm_low1` can be cut from sheet: 3 mm sheet, 324 × 76.7 mm flat, … [more: --detail all]
+  pass  single_solid(pusher, cup)  [C0101]
+  pass  min_wall(pusher, cup) >= 1.6  (min_wall(pusher, cup) is 2.5 mm in `pusher` (thinnest of 2 parts; `cup` 2.7 mm), between `body.side` and `bore_.side` near (366.3, -13.3, -34.9))  [C0201]
+  pass  material(ASA).softening - 25 K >= 60 degC  (material(ASA).softening - 25 K is 70 °C)  [C0001]
+  pass  safety_factor(arm_top2) >= 2  (safety_factor(arm_top2) is 2.28 (against Stainless 304 yield 215 MPa in the peak's direction; peak 94.2 MPa at (255.1, 17.3, -57.5), on `crank.side(5)`) in case gale [FEA: 10,206 quadratic tets, 322 ms; the reduced model (flat plate 3 mm thick, 6,358 plate … [more: --detail all]
+  pass  safety_factor(arm_low2) >= 2  (safety_factor(arm_low2) is 3.4 (against Stainless 304 yield 215 MPa in its plane; peak 63.2 MPa at (363.1, 21.5, -77.5)) in case gale [reduced: flat plate 3 mm thick, 3,985 plate elements on its outline; clean case, 70% from the limit, so FEA was not needed])  [C0303]
+  pass  safety_factor(sill_bracket) >= 2  (safety_factor(sill_bracket) is 7.92 (against Stainless 304 yield 215 MPa in the peak's direction; peak 27.2 MPa at (588, -10.8, -57), where `body.side(2)` meets `screws.side[1]`, at a face that is held) in case gale [FEA: 12,440 quadratic tets, 919 ms; it … [more: --detail all]
+  pass  safety_factor(window_bracket) >= 2  (safety_factor(window_bracket) is 4.99 (against Stainless 304 yield 215 MPa in the peak's direction; peak 43.1 MPa at (567.5, -9.2, 0), where `body.side(6)` meets `screws.side[2]`, at a face that is held) in case gale [FEA: 7,628 quadratic tets, 614 ms; … [more: --detail all]
+  skip  safety_factor(pusher, case: wax_push) >= 4  (load case `wax_push` does not both load and hold `pusher`)  [C0303]
+  skip  safety_factor(cup, case: wax_push) >= 4  (load case `wax_push` does not both load and hold `cup`)  [C0303]
+  pass  gap(stop_roll2, arm_low2, pose: "window=max") >= 1  (gap is 4.25 mm (4.246 mm) at the closest, near (302.6, 22.9, 6.2), between `stop_roll2.body` and `arm_low2.body`, posed window=38.9, arm_top1=12.86, arm_low1=-27.54, pusher=-76.98, cup=2.33, spring_b=-71.58, spring_a=7.73 [tier: joints … [more: --detail all]
+  pass  gap(stop_roll2, arm_low2, pose: "window=max") <= 6  (gap is 4.25 mm (4.246 mm) at the closest, near (302.6, 22.9, 6.2), between `stop_roll2.body` and `arm_low2.body`, posed window=38.9, arm_top1=12.86, arm_low1=-27.54, pusher=-76.98, cup=2.33, spring_b=-71.58, spring_a=7.73 [tier: joints … [more: --detail all]
+problems
+error[E0641] `pusher.seat.floor`: `pusher.seat` has no face `floor` left in the finished part (cut away, or it ran out of the part) (`pusher.seat.floor` faces -x tilted 9.2° toward +z)
+  --> design.weave:249:25
+   |  load (wax_force) N on pusher.seat.floor toward [-ex, 0, -ez]
+   |                        ^^^^^^^^^^^^^^^^^
+   = fix: did you mean `pusher.seat.opening` (tried: it builds)? That is the cut's closed end; its other faces: side (`pusher.seat.opening` faces +x tilted 9.2° toward -z)
+error[E0641] `cup.bore_.floor`: `cup.bore_` has no face `floor` left in the finished part (cut away, or it ran out of the part) (`cup.bore_.floor` faces +x tilted 9.2° toward -z)
+  --> design.weave:250:25
+   |  load (wax_force) N on cup.bore_.floor toward [ex, 0, ez]
+   |                        ^^^^^^^^^^^^^^^
+   = fix: did you mean `cup.bore_.opening` (tried: it builds)? That is the cut's closed end; its other faces: side (`cup.bore_.opening` faces -x tilted 9.2° toward +z)
+summarised: the full digest is 23780 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 0 warnings; 16 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0641] pusher.seat.floor; fix: did you mean `pusher.seat.opening` (tried: it builds)? That is the cut's closed end; its other faces: side (`pusher.seat.opening` faces +x tilted 9.2° toward -z…; all of them, with fixes, under `problems` above

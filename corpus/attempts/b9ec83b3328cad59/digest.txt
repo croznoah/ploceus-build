@@ -1,0 +1,185 @@
+traight PC6-01)  FAILED (see problems)
+  gland    hole(M12x1.5 tap, depth: 16)                      FAILED (see problems)
+  (11 more features built; --detail service lists them)
+
+part pin_block (PEEK, machined): 32 x 32 x 9.9 mm (x -16..16, y -16..16, z 0.1..10), 4,242.3 mm³, 17 faces, 8 holes or loops through
+  (5 more features built; --detail pin_block lists them)
+
+part pad_block (PEEK, machined): 32 x 32 x 7.9 mm (x -16..16, y -16..16, z -8..-0.1), 3,629.1 mm³, 29 faces, 8 holes or loops through
+  (6 more features built; --detail pad_block lists them)
+
+part pogo1 (reference, c360): 2 x 2 x 12.6 mm (x 4.196..6.196, y 2..4, z -0.5..12.1), 38.2 mm³, 5 faces
+  (2 features built; --detail pogo1 lists them)
+
+part pad1 (reference, c360): 4 x 4 x 11 mm (x 3.196..7.196, y 1..5, z -11.5..-0.5), 32.7 mm³, 5 faces
+  (2 features built; --detail pad1 lists them)
+
+part pogo2 (reference, c360): the same as `pogo1`, at x -1..1, y 5..7, z -0.5..12.1
+
+part pad2 (reference, c360): the same as `pad1`, at x -2..2, y 4..8, z -11.5..-0.5
+
+part pogo3 (reference, c360): the same as `pogo1`, at x -6.2..-4.2, y 2..4, z -0.5..12.1
+
+part pad3 (reference, c360): the same as `pad1`, at x -7.2..-3.2, y 1..5, z -11.5..-0.5
+
+part pogo4 (reference, c360): the same as `pogo1`, at x -6.2..-4.2, y -4..-2, z -0.5..12.1
+
+part pad4 (reference, c360): the same as `pad1`, at x -7.2..-3.2, y -5..-1, z -11.5..-0.5
+
+part pogo5 (reference, c360): the same as `pogo1`, at x -1..1, y -7..-5, z -0.5..12.1
+
+part pad5 (reference, c360): the same as `pad1`, at x -2..2, y -8..-4, z -11.5..-0.5
+
+part pogo6 (reference, c360): the same as `pogo1`, at x 4.2..6.2, y -4..-2, z -0.5..12.1
+
+part pad6 (reference, c360): the same as `pad1`, at x 3.2..7.2, y -5..-1, z -11.5..-0.5
+
+part master (al6061, machined): 73 x 65 x 21 mm (x -36.5..36.5, y -32.5..32.5, z 0..21), 43,852.9 mm³, 53 faces, 6 holes or loops through
+  (17 more features built; --detail master lists them)
+
+part ring (al6061, machined): 83 x 83 x 26.2 mm (x -41.5..41.5, y -41.5..41.5, z -10.5..15.7), 41,007 mm³, 149 faces, 3 holes or loops through
+  (17 features built; --detail ring lists them)
+
+part tool (al6061, machined): 72.6 x 65 x 29 mm (x -36.3..36.3, y -32.5..32.5, z -29..0), 79,586.3 mm³, 60 faces, 1 hole or loop through
+  air_out    hole d9.728 (Push-in tube fitting, straight PC6-01)  FAILED (see problems)
+  gland      hole(M12x1.5 tap, depth: 18)                      FAILED (see problems)
+  (21 more features built; --detail tool lists them)
+
+checks
+checks
+  pass  single_solid(service)  [C0101]
+  pass  single_solid(service)  [C0101]
+  pass  single_solid(master)  [C0101]
+  pass  single_solid(master)  [C0101]
+  pass  single_solid(ring)  [C0101]
+  pass  single_solid(ring)  [C0101]
+  pass  single_solid(tool)  [C0101]
+  pass  single_solid(tool)  [C0101]
+  pass  sequence("ring=90", "tool=40")  (nothing runs into anything: `ring` to 90°, then `tool` to 40 mm; that is the whole range of `ring`, `tool` [tier: every pair of parts, exactly, at 88 poses along the way])  [C0426]
+  pass  sequence("ring=90", "tool=40")  (nothing runs into anything: `ring` to 90°, then `tool` to 40 mm; that is the whole range of `ring`, `tool` [tier: every pair of parts, exactly, at 88 poses along the way])  [C0426]
+  pass  safety_factor(ring, case: lug, ignore: …) >= 3  (safety_factor(ring, case: lug, ignore: …) is 23.7 (against Aluminium 6061-T6 yield 276 MPa in the peak's direction; peak 11.6 MPa at (36.6, 0.8, -3.9), on `wall.bore`) in case lug [FEA: 4,190 quadratic tets, from the cache; it is not a clean … [more: --detail all]
+  pass  safety_factor(ring, case: lug, ignore: …) >= 3  (safety_factor(ring, case: lug, ignore: …) is 23.7 (against Aluminium 6061-T6 yield 276 MPa in the peak's direction; peak 11.6 MPa at (36.6, 0.8, -3.9), on `wall.bore`) in case lug [FEA: 4,190 quadratic tets, from the cache; it is not a clean … [more: --detail all]
+  skip  safety_factor(tool, case: lug) >= 3  (it is not a clean beam, plate or pressure vessel (6.16 mm out from where it is held it is in 3 separate pieces (two arms or legs share the load)); and FEA did not run: FEA of `tool` did not finish within its budget (4.9 s, stopped solving the first mesh; it had 47.9 s of processor time in 7.4 s, 0.2 s of it waiting for a core, the machine's load 7 on 8 cores, all it can use: the run is too large for this budget); a run that cannot finish gives no figure rather than a different one; a command here may use 90 s of processor time, all threads together
+  skip  safety_factor(tool, case: lug) >= 3  (it is not a clean beam, plate or pressure vessel (6.16 mm out from where it is held it is in 3 separate pieces (two arms or legs share the load)); and FEA did not run: FEA of `tool` did not finish within its budget (4.9 s, stopped solving the first mesh; it had 47.9 s of processor time in 7.4 s, 0.2 s of it waiting for a core, the machine's load 7 on 8 cores, all it can use: the run is too large for this budget); a run that cannot finish gives no figure rather than a different one; a command here may use 90 s of processor time, all threads together
+  skip  safety_factor(tool, case: swing_x, ignore: …) >= 3  (`tool` does not build without `root`, `mark`, `foot`, `taps`, `key`: how deep? this cut has no depth)  [C0303]
+  skip  safety_factor(tool, case: swing_x, ignore: …) >= 3  (`tool` does not build without `root`, `mark`, `foot`, `taps`, `key`: how deep? this cut has no depth)  [C0303]
+  skip  safety_factor(tool, case: swing_y, ignore: …) >= 3  (`tool` does not build without `root`, `mark`, `foot`, `taps`, `key`: how deep? this cut has no depth)  [C0303]
+  skip  safety_factor(tool, case: swing_y, ignore: …) >= 3  (`tool` does not build without `root`, `mark`, `foot`, `taps`, `key`: how deep? this cut has no depth)  [C0303]
+  pass  safety_factor(master, case: lug) >= 3  (safety_factor(master, case: lug) is 102 (against Aluminium 6061-T6 yield 276 MPa in the peak's direction; peak 2.69 MPa at (-23, -19.1, 0), where `disc.bottom` meets `screws.counterbore[3]`, at a face that is held) in case lug [FEA: 33,466 quadratic … [more: --detail all]
+  pass  safety_factor(master, case: lug) >= 3  (safety_factor(master, case: lug) is 102 (against Aluminium 6061-T6 yield 276 MPa in the peak's direction; peak 2.69 MPa at (-23, -19.1, 0), where `disc.bottom` meets `screws.counterbore[3]`, at a face that is held) in case lug [FEA: 33,466 quadratic … [more: --detail all]
+note[N0300] motion: `ring` hinge about -z through (0, 0, 0), 0..90°: moves freely, hits nothing on the way; stopped at 0° (`ring` meets `tool`); past 90° it runs on 8 to 20° until `ring` meets `tool`
+note[N0300] motion: `ring` hinge about -z through (0, 0, 0), 0..90°: moves freely, hits nothing on the way; stopped at 0° (`ring` meets `tool`); past 90° it runs on 8 to 20° until `ring` meets `tool`
+note[N0300] motion: `tool` slide along -z, 0..40 mm: hits nothing in the order of the `sequence` check (moved on its own it runs into `ring`)
+note[N0200] screws: M2.5 through `pin_block.screws`: `pad_block` sits over 2 of 2 (0.775 mm out), so drive them before it goes on
+note[N0200] screws: M2.5 through `pad_block.screws`: `pin_block` sits over 2 of 2 (0.775 mm out), so drive them before it goes on
+note[N0200] screws: M6 through `master.screws`: `tool` sits over 4 of 4 (17.95 mm out), so drive them before it goes on
+note[N0102] stands on the table (z -29) on: `tool.hub` within x -31.9..31.9, y -31.9..31.9; `tool.pilot` within x -15.8..15.8, y -15.8..15.8; `tool.taps` (4 … [more: --detail N0102]
+note[N0201] hardware: 4x M6x35 socket at `master.screws`: 35 mm long, driven toward +z, from its seat, 6.5 mm down; thread 6.5 mm into `robot_flange`
+note[N0201] hardware: 1x 6x14 dowel pin at `service.key`: in a d6 hole 8 mm deep, so 6 mm of its 14 mm stands out of the face
+note[N0201] hardware: 2x M2.5x8 countersunk cross screw at `pin_block.screws`: 8 mm long, driven toward +z, from the face (head sunk in); thread 5.1 mm into `master`
+note[N0201] hardware: 2x M2.5x8 countersunk cross screw at `pad_block.screws`: 8 mm long, driven toward -z, from the face (head sunk in); thread 5.1 mm into `tool`
+note[N0201] hardware: 1x 7x1.5 o ring at `master.oring_t`: in a groove 2 mm wide and 1.1 mm deep; pressed 27 % of its cord by `tool`, squashed round by 17 %, the groove 79 % full
+note[N0201] hardware: 1x 7x1.5 o ring at `master.oring_s`: in a groove 2 mm wide and 1.1 mm deep; pressed 27 % of its cord by `service`, squashed round by 17 %, the groove 79 % full
+note[N0201] hardware: 2x 6x16 dowel pin at `master.pins`: in a d6 hole 9 mm deep, so 7 mm of its 16 mm stands out of the face
+note[N0201] hardware: 1x 6x14 dowel pin at `master.key`: in a d6 hole 8 mm deep, so 6 mm of its 14 mm stands out of the face
+note[N0201] hardware: 1x 4 ball catch at `master.ball`: in a d4 hole, level with the face
+note[N0201] hardware: 2x M4x8 set screw at `ring.stops`: 8 mm long, 0.3 mm down from the face, its tip 0.7 mm short of `master`, 4.6 mm of thread held
+note[N0202] bill of materials: make service (119.4 g Aluminium 6061-T6, 44.2 cm³), pin_block (5.5 g PEEK, 4.2 cm³), pad_block (4.7 g PEEK, 3.6 cm³), master … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `ring`: 36 (16 curved within [x -35.9..35.9, y -35.9..35.9, z -10.5..15.7]; 20 along z within [x -37.3..41.5, y -41.5..37.3, z -9.7..14.9])
+note[N0111] sharp outside edges running into the rounds on `tool`: 6 (4 slanted [x 24.5..27.4, y -23.8..-21.3, z -3.9..-3.8] [x 24.5..27.4, y 21.3..23.8, z … [more: --detail N0111]
+note[N0110] gaps between parts: `robot_flange` touches `service` over x -30.6..31.5, y -31.5..29.5, z 35..39.4; `service` to `pin_block` 8.37 mm at the … [more: --detail N0110]
+note[N0760] making: `pin_block`, machined, of PEEK: held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, 9 holes a drill makes, walls 1.5 mm or more
+note[N0760] making: `pad_block`, machined, of PEEK: held 2 ways up, cut from -z, +z; a cutter reaches every face, no sharp inside corners, 15 holes a drill makes, walls 1.5 mm or more
+note[N0760] making: `master`, machined, of Aluminium 6061-T6: held 3 ways up, cut from +z, -z, +x; a cutter reaches every face, no sharp inside corners, 20 holes a drill makes
+note[N0760] making: `ring`, machined, of Aluminium 6061-T6: held 9 ways up, cut from -z, +z, -y, +y, +x, -x, (0.68, -0.73, 0), (-0.71, -0.71, 0), (0.71, 0.71, … [more: --detail N0760]
+note[N0600] structural: `tool` case swing_x: not a clean beam, plate or pressure vessel (`load (force) N on tool.hub.bottom toward +x height (tool_cog) mm` … [more: --detail N0600]
+note[N0600] structural: `tool` case swing_y: not a clean beam, plate or pressure vessel (`load (force) N on tool.hub.bottom toward +y height (tool_cog) mm` … [more: --detail N0600]
+note[N0600] structural: `ring` case lug: not a clean beam, plate or pressure vessel (material reaches 19.5 mm behind the held face: it is held part way along, … [more: --detail N0600]
+note[N0600] structural: `tool` case lug: not a clean beam, plate or pressure vessel (6.16 mm out from where it is held it is in 3 separate pieces (two arms or … [more: --detail N0600]
+note[N0600] structural: `master` case lug, FEA: 33,466 quadratic tets, 995 ms: deflection 0.0012 mm at (36.5, 0, 9) toward -z tilted 11.4° toward +x; stress … [more: --detail N0600]
+note[N0705] simulations: 1 check simulated after the build (1 pass, 0 fail); each says which tier answered it
+note[N0703] balance: `ring` (110.719 g) turns about the z axis through (0, 0, 0): centre of mass (0, 0, 4.2) at 0 mm from the axis, inertia 157558 g·mm² about it
+note[N0590] accepted W0577 ("goes on from the flange side with its lugs in the master's two gaps, before the master is bolted up"): `ring` and `master` are … [more: --detail N0590]
+note[N0590] accepted W0762 `ring` ("inner groove and wedges are cut through the 65 mm mouth with a boring bar and a T-slot cutter"): `ring` (Aluminium 6061-T6, … [more: --detail N0590]
+note[N0590] accepted W0577 ("bayonet: drops straight out once the ring is turned 90 degrees (the sequence check)"): `tool` and `ring` are locked together: … [more: --detail N0590]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case swing_x: 2 loads, 3 supports; the loads add up to 88.29 N toward +x
+    force 88.29 N over tool.hub.bottom (2,310.8 mm², 1 face) toward +x on `tool`, acting 100 mm off that, which twists it with 8.829 N·m, along the face: it drags on it and does not push into it
+    fixed master.screws on `master` (1,929.7 mm², 12 faces, facing -z)
+    fixed tool.wedge.opening on `tool` (173.3 mm², 1 face, facing -z tilted 3° toward -y)
+    fixed tool.wedge_b.opening on `tool` (173.3 mm², 1 face, facing -z tilted 3° toward +y)
+  case swing_y: 2 loads, 3 supports; the loads add up to 88.29 N toward +y
+    force 88.29 N over tool.hub.bottom (2,310.8 mm², 1 face) toward +y on `tool`, acting 100 mm off that, which twists it with 8.829 N·m, along the face: it drags on it and does not push into it
+    fixed master.screws on `master` (1,929.7 mm², 12 faces, facing -z)
+    fixed tool.wedge.opening on `tool` (173.3 mm², 1 face, facing -z tilted 3° toward -y)
+    fixed tool.wedge_b.opening on `tool` (173.3 mm², 1 face, facing -z tilted 3° toward +y)
+  case lug: 3 loads, 3 supports; the loads add up to 2400 N toward -z
+    force 800 N over ring.wedge.opening (182.2 mm², 1 face) toward -z on `ring`; it does not turn it about its hinge
+    force 800 N over tool.wedge.opening (173.3 mm², 1 face) toward -z on `tool`
+    force 800 N over master.disc.top (871.4 mm², 1 face) toward -z on `master`
+    fixed master.screws on `master` (1,929.7 mm², 12 faces, facing -z)
+    fixed ring.lip.bottom on `ring` (1,345.1 mm², 1 face, facing -z)
+    fixed tool.hub.top on `tool` (2,633.4 mm², 1 face, facing +z)
+
+problems
+error[E0507] service.air_in: how deep? this cut has no depth
+  --> design.weave:68:3
+   |  air_in  = cut hole(PC6-01 push fitting) at {x: -30.6, y: 0, z: svc_z} along +x
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: add `depth: <length>` to the shape, or `through`
+error[E0327] service.gland: unknown hole spec `M12x1.5 tap`
+  --> design.weave:70:22
+   |  gland   = cut hole(M12x1.5 tap, depth: 16) at {x: 0, y: 29.5, z: svc_z} along -y
+   |                     ^^^^^^^^^^^
+   = fix: a screw's hole is `M3 clearance`, `M3 tap`, `M3 countersunk` or `M3 counterbore`; a bought part's is its name, `608 bearing` or `M3 insert`; or give `d: 3.4`
+   = may only come from `service.air_in` failing: fix that first, then look at this again
+error[E0507] tool.air_out: how deep? this cut has no depth
+  --> design.weave:158:3
+   |  air_out = cut hole(PC6-01 push fitting) at {x: -31.4, y: 0, z: port_z} along +x
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: add `depth: <length>` to the shape, or `through`
+error[E0327] tool.gland: unknown hole spec `M12x1.5 tap`
+  --> design.weave:160:21
+   |  gland  = cut hole(M12x1.5 tap, depth: 18) at {x: 0, y: 31, z: port_z} along -y
+   |                    ^^^^^^^^^^^
+   = fix: a screw's hole is `M3 clearance`, `M3 tap`, `M3 countersunk` or `M3 counterbore`; a bought part's is its name, `608 bearing` or `M3 insert`; or give `d: 3.4`
+   = may only come from `tool.air_out` failing: fix that first, then look at this again
+warning[W0527] pin_block.screws: only 0.23 mm of material is left around screw hole `screws` (to the part's edge or another hole), near (-15.9, 0, 0.1)
+  --> design.weave:78:3
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+warning[W0527] pad_block.screws: only 0.23 mm of material is left around screw hole `screws` (to the part's edge or another hole), near (-15.9, 0, -0.1)
+  --> design.weave:86:3
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+warning[W0764] master: `master` (Aluminium 6061-T6, machined): a wall 0.65 mm thick at `air.bore`: under 0.8 mm it bends away from the cutter
+  --> design.weave:100:6
+   = fix: 0.8 mm or more
+warning[W0594] master.oring_t: the 7x1.5 o ring in `master.oring_t` is 17 % longer than the way round: it buckles out of the groove
+  --> design.weave:181:1
+   = fix: an inside diameter near 5.7 mm fits this groove (no such size with a 1.5 mm cord in the catalogue: change the groove, or join it from cord)
+warning[W0594] master.oring_s: the 7x1.5 o ring in `master.oring_s` is 17 % longer than the way round: it buckles out of the groove
+  --> design.weave:182:1
+   = fix: an inside diameter near 5.7 mm fits this groove (no such size with a 1.5 mm cord in the catalogue: change the groove, or join it from cord)
+summarised: the full digest is 29463 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 4 errors, 5 warnings; 7 checks pass; 3 checks NOT RUN (`skip` under `checks` says why); first error[E0507] service.air_in; fix: add `depth: <length>` to the shape, or `through`; all of them, with fixes, under `problems` above
+problems: E0507 service.air_in, E0327 service.gland, E0507 tool.air_out, E0327 tool.gland, W0527 pin_block.screws, W0527 pad_block.screws and 3 more (each with its fix under `problems` at the end)
+  air_in   hole d9.728 (Push-in tube fitting, straight PC6-01)  FAILED (see problems)
+  gland    hole(M12x1.5 tap, depth: 16)                      FAILED (see problems)
+  air_out    hole d9.728 (Push-in tube fitting, straight PC6-01)  FAILED (see problems)
+  gland      hole(M12x1.5 tap, depth: 18)                      FAILED (see problems)
+note[N0200] screws: M2.5 through `pin_block.screws`: `pad_block` sits over 2 of 2 (0.775 mm out), so drive them before it goes on
+note[N0200] screws: M2.5 through `pad_block.screws`: `pin_block` sits over 2 of 2 (0.775 mm out), so drive them before it goes on
+note[N0201] hardware: 4x M6x35 socket at `master.screws`: 35 mm long, driven toward +z, from its seat, 6.5 mm down; thread 6.5 mm into `robot_flange`
+note[N0201] hardware: 2x M2.5x8 countersunk cross screw at `pin_block.screws`: 8 mm long, driven toward +z, from the face (head sunk in); thread 5.1 mm into `master`
+note[N0201] hardware: 2x M2.5x8 countersunk cross screw at `pad_block.screws`: 8 mm long, driven toward -z, from the face (head sunk in); thread 5.1 mm into `tool`
+note[N0201] hardware: 1x 7x1.5 o ring at `master.oring_t`: in a groove 2 mm wide and 1.1 mm deep; pressed 27 % of its cord by `tool`, squashed round by 17 %, the groove 79 % full
+note[N0201] hardware: 1x 7x1.5 o ring at `master.oring_s`: in a groove 2 mm wide and 1.1 mm deep; pressed 27 % of its cord by `service`, squashed round by 17 %, the groove 79 % full
+note[N0202] bill of materials: make service (119.4 g Aluminium 6061-T6, 44.2 cm³), pin_block (5.5 g PEEK, 4.2 cm³), pad_block (4.7 g PEEK, 3.6 cm³), master … [more: --detail N0202]
+   |  air_in  = cut hole(PC6-01 push fitting) at {x: -30.6, y: 0, z: svc_z} along +x
+error[E0327] service.gland: unknown hole spec `M12x1.5 tap`
+   |  gland   = cut hole(M12x1.5 tap, depth: 16) at {x: 0, y: 29.5, z: svc_z} along -y
+   |  air_out = cut hole(PC6-01 push fitting) at {x: -31.4, y: 0, z: port_z} along +x
+error[E0327] tool.gland: unknown hole spec `M12x1.5 tap`
+   |  gland  = cut hole(M12x1.5 tap, depth: 18) at {x: 0, y: 31, z: port_z} along -y
+warning[W0594] master.oring_t: the 7x1.5 o ring in `master.oring_t` is 17 % longer than the way round: it buckles out of the groove
+warning[W0594] master.oring_s: the 7x1.5 o ring in `master.oring_s` is 17 % longer than the way round: it buckles out of the groove

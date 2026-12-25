@@ -65,6 +65,8 @@ impl Cycle {
             } else {
                 vs.first().copied().unwrap_or(0.0)
             };
+            // (A ball's turn comes back to itself.)
+            let turns = if crate::motion::is_turn(name) { 0.0 } else { turns };
             (name.as_str(), at + turns * (vs.last().copied().unwrap_or(0.0) - vs.first().copied().unwrap_or(0.0)))
         })
     }
@@ -272,7 +274,19 @@ fn solve(ev: &Ev, joints: &[Joint], l: &Loop, d: &Joint) -> Option<(Cycle, std::
     for m in &l.members {
         let (Some(&k), Some(j)) = (b.joint_of.get(m), joints.iter().find(|j| &j.part == m)) else { continue };
         // (Not what is mounted on the loop with a joint of its own, held here where it is built.)
-        if *m == l.driver || j.kind == JointKind::Ball || b.held.contains(&format!("`{m}`")) {
+        if *m == l.driver || b.held.contains(&format!("`{m}`")) {
+            continue;
+        }
+        if j.kind == JointKind::Ball {
+            let mut was = ploceus_geom::Vec3::ZERO;
+            let turns: Vec<ploceus_geom::Vec3> = sw.samples.iter().map(|s| {
+                was = b.ball_turn(k, s, was);
+                was
+            }).collect();
+            for (name, of) in crate::motion::turn_names(m).into_iter().zip([|v: &ploceus_geom::Vec3| v.x, |v: &ploceus_geom::Vec3| v.y, |v: &ploceus_geom::Vec3| v.z]) {
+                values.push((name, turns.iter().map(of).collect()));
+                rates.push(vec![f64::NAN; turns.len()]);
+            }
             continue;
         }
         values.push((m.clone(), sw.samples.iter().map(|s| back(j, s.values.get(k).copied().flatten().unwrap_or(0.0))).collect()));

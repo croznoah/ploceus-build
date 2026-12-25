@@ -4478,8 +4478,7 @@ fn trace(
 
 /// True where the surface's (u, v) collapse: a whole row maps to one point (a cone's apex).
 fn surface_singular_at(s: &Surface, uv: Vec2) -> bool {
-    let (su, sv) = s.derivs(uv.x, uv.y);
-    su.length() < 1e-9 || sv.length() < 1e-9
+    crate::uvpoly::collapses(s, uv)
 }
 
 /// Where a boundary reaches a point at which the surface is singular (a cone's apex: one 3D

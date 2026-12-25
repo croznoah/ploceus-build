@@ -2338,6 +2338,7 @@ catalog pipe_thread_g(l: 12) "Pipe thread, BSP" @"https://en.wikipedia.org/wiki/
   words: ["bsp thread", "g thread", "bsp", "pipe thread"]
   group: "Tubes and fittings"
   hole:  tap_d
+  depth: l
   note:  "The outside of a male thread; tap_d is the drill for a female one."
   look:  brass
   sizes: [d, pitch, core, tap_d]

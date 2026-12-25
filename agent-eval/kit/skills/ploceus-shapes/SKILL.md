@@ -29,7 +29,7 @@ Arguments are positional in the order shown, or named. A `size(w, d)` or `size(w
 | `text("PLOCEUS", size: , h: )` | lettering on a flat face: `add` embosses it `h` high, `cut` engraves it `depth:` deep (below) | `top` (`floor` when cut), `side`, `bottom` (`opening`) |
 | `gear(teeth: , module: , h: )` | a spur gear with involute teeth: pitch diameter `module * teeth`, tip diameter `module * (teeth + 2)`, root `module * (teeth - 2.5)`; optional `pressure:` angle (default 20deg). Gears that mesh share a module and sit `module * (teeth1 + teeth2) / 2` apart. A tooth points along +x; if the teeth collide (warning W0520), turn either gear half a tooth with `spin 180 / teeth` (its own teeth), written after `at`: `pinion = gear(teeth: 12, module: 1.5, h: 6) at {x: 27, y: 0, z: 0} spin 180 / 12`. A clean build with gears apart by the formula means they mesh; the `checked:` note confirms the pair was tested for overlap. Helical (`helix:`), bevel, rack, worm and ring gears, and `check meshes`: ploceus-mechanisms | `top`, `bottom`, `tip`, `flank`, `root` |
 
-When a shape is cut, its `top` is called `opening` and its `bottom` is called `floor`; its sides keep their names. When a feature has several copies, its face names cover all of them: `on posts.top` places something on every post.
+When a shape is cut, its open end is called `opening` and its closed end `floor`, also where it is cut from below; its sides keep their names. `side(-z)` of a cut is the wall on its -z side: what stands in a bay cut from the front presses on `bay.side(-z)`. When a feature has several copies, its face names cover all of them: `on posts.top` places something on every post.
 
 ## Text
 
@@ -42,7 +42,7 @@ When a shape is cut, its `top` is called `opening` and its `bottom` is called `f
 
 ## Screw holes
 
-Write the screw size and the fit instead of `d`: `hole(M3 clearance)`, `hole(M3 tap, depth: 6)`, `hole(M3 tap printed, depth: 6)` (tap hole opened 0.1 mm for 3D printing), `hole(M3 countersunk)` (flat-head screws, 90°), `hole(M3 counterbore)` (socket-head screws). Inch screws: `hole(1/4-20 clearance)`, `hole(8-32 tap)`, from 4-40 to 1/2-13.
+Write the screw size and the fit instead of `d`: `hole(M3 clearance)`, `hole(M3 tap, depth: 6)`, `hole(M3 tap printed, depth: 6)` (tap hole opened 0.1 mm for 3D printing), `hole(M3 countersunk)` (flat-head screws, 90°), `hole(M3 counterbore)` (socket-head screws). A fine thread by its pitch, `hole(M12x1.5 tap)`. Inch screws: `hole(1/4-20 clearance)`, `hole(8-32 tap)`, from 4-40 to 1/2-13.
 
 | size | M2 | M2.5 | M3 | M4 | M5 | M6 | M8 | M10 |
 |---|---|---|---|---|---|---|---|---|
@@ -51,7 +51,7 @@ Write the screw size and the fit instead of `d`: `hole(M3 clearance)`, `hole(M3 
 | countersink d | 4.4 | 5.5 | 6.3 | 9.4 | 10.4 | 12.6 | 17.3 | 20.0 |
 | counterbore d x depth | 4.4x2.2 | 5.5x2.8 | 6.5x3.3 | 8x4.4 | 9.5x5.4 | 11x6.4 | 14x8.6 | 17.5x10.7 |
 
-Own sizes: `hole(d: 3.4, csk: 7)` or `hole(d: 3.4, cbore: 6, cbore_depth: 3)`. A countersink or counterbore is cut on the face the hole is placed on.
+Own sizes: `hole(d: 3.4, csk: 7)` or `hole(d: 3.4, cbore: 6, cbore_depth: 3)`. A countersink or counterbore is cut on the face the hole is placed on. Cut by hand (a `cut cone` or a wider `cut cylinder` on the hole's axis) it seats the screw's head as well.
 
 ## Holes printed sideways
 

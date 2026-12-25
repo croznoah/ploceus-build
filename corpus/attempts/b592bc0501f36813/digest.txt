@@ -1,0 +1,6 @@
+built in 2 ms, 0 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0101] expected a value, found `.`
+error[E0101] expected a value, found `.`
+error[E0101] expected a value, found `.`
+end: 3 errors, 0 warnings; first error[E0101] .; all of them, with fixes, under `problems` above

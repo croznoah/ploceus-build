@@ -172,7 +172,8 @@ pub fn run(args: &[String], src: &str, path: &str, name: &str, o: &mut String, e
             return ExitCode::from(2);
         }
     };
-    let png = args.iter().any(|a| a == "--png");
+    // `d.png` asks for the picture (its .svg is written beside it).
+    let png = args.iter().any(|a| a == "--png") || out.ends_with(".png");
     let model = ploceus_eval::evaluate_in(src, std::path::Path::new(path).parent());
     if model.errors() > 0 {
         let _ = write!(o, "{}", ploceus_eval::digest(&model, src, name));
@@ -187,7 +188,7 @@ pub fn run(args: &[String], src: &str, path: &str, name: &str, o: &mut String, e
         let _ = writeln!(ew, "{}", only.as_ref().map_or("nothing to draw".to_string(), |p| crate::no_such_part(&model, p)));
         return ExitCode::FAILURE;
     }
-    let stem = out.strip_suffix(".svg").unwrap_or(out);
+    let stem = out.strip_suffix(".svg").or_else(|| out.strip_suffix(".png")).unwrap_or(out);
     let date = today();
     for Page { part: p, kind, doc } in sheets(&model, &parts, sheet, &date) {
         let of = if parts.len() == 1 { String::new() } else { format!("-{}", p.name) };

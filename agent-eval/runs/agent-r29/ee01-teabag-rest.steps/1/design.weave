@@ -1,0 +1,38 @@
+design leaf_teabag_dish "Leaf-shaped dish for used teabags"
+
+param length = 124 in 105..150      // leaf blade, tip to stem, at the rim
+param width  = 86 in 76..110        // leaf blade across, at the rim
+param tall   = 15 in 12..22
+param wall   = 2.4 in 2..3.5
+param vein_h = 1.4 in 0.8..2        // veins hold the bag up out of its drips
+param foot   = 0.84 in 0.75..0.95   // size of the base against the rim
+
+let sx = length / 124
+let sy = width / 86
+// Leaf outline: a, b = scale along and across; the tip points to +x
+let leaf(a, b) = spline(
+  [65*a, 0], [60*a, 6*b], [40*a, 23*b], [12*a, 40*b], [-20*a, 41*b], [-47*a, 24*b],
+  [-59*a, 0],
+  [-47*a, -24*b], [-20*a, -41*b], [12*a, -40*b], [40*a, -23*b], [60*a, -6*b])
+// The bowl is the same leaf, drawn in by the wall
+let ix = 1 - 1.7*wall/62
+let iy = 1 - 1.25*wall/42
+let foot_in = foot + (1 - foot)*wall/tall    // the slope's scale at floor height
+
+part dish material PETG color "#6f9f5a" {
+  stem  = spline([-44*sx, -6], [-58*sx, -4.6], [-72*sx, -3.4], [-84*sx, 1.5], [-93*sx, 8], [-96*sx, 13], [-92*sx, 17],
+            [-86*sx, 14.5], [-78*sx, 8.5], [-69*sx, 5.2], [-58*sx, 4.8], [-44*sx, 6], h: 8)
+  round = fillet stem.top.edges 1.8       // before the blade joins it
+  blade = add loft(leaf(foot*sx, foot*sy), leaf(sx, sy), h: tall) at {x: 0, y: 0, z: 0}
+  bowl  = cut loft(leaf(foot_in*ix*sx, foot_in*iy*sy), leaf(ix*sx, iy*sy), h: tall - wall) at {x: 0, y: 0, z: wall}
+  rim   = fillet blade.top.edges 0.7
+  midrib = add stroke([-42*sx, 0], [44*sx, 0], w: 2.6, h: vein_h, round: true) at {x: 0, y: 0, z: wall}
+  for i, x in [-28, -8, 12], s in [-1, 1] {
+    vein[2*i + (s + 1)/2] = add stroke([x*sx, 0], [(x + 9)*sx, s*13*sy], [(x + 21)*sx, s*(27 - 5*(i - 1))*sy], w: 2, r: 30, h: vein_h, round: true) at {x: 0, y: 0, z: wall}
+  }
+}
+check single_solid(dish)
+check min_wall(dish) >= 1.6
+check water_held(dish) >= 30 ml
+check fits_bed(dish, bed: size(220, 220, 250))
+check looks("top: a pointed leaf with a midrib, paired side veins and a curved stem; front: a low dish with sides flaring up to the rim", seen: "top: pointed leaf outline, straight midrib with three pairs of side veins, stem curving off the round end; front: low dish, both ends lean outward to the rim, stem lying flat at table level")

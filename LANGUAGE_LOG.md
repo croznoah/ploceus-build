@@ -121,6 +121,10 @@ Status: **done** = built, tried and working · **planned** = not written yet
 | A fine thread as one word (round 28) | `thread(M20x1.5, l: 20)`, `cut thread(M20x1.5, depth: 12)` | It had to be `thread(d: 20, pitch: 1.5)`; `M20x1.5` is how it is written on a drawing | done |
 | Two mirrors in a row (round 28) | `mirror x mirror y`, the same as `mirror [x, y]`: four of them | The second took the place of the first without a word, so two of four were missing | done |
 | Joints on one line of a `for` (round 28) | `for i in 1..2 { arm[i] slide +z range [0, 5]; lid[i] slide +z range [0, 10] }` | The copies ran into each other: "`arm2` is not a clause". Three of 14 agents lost a build to it | done |
+| A tapped hole with a fine thread (round 30) | `cut hole(M12x1.5 tap)` | Only the usual pitch of each size: a hole for a cable gland or a push-in fitting had to be given as a diameter, and the hardware line then called it wrong | done |
+| A worked-out `ratio` (round 30) | `follows knob ratio tan(15 deg)`, or a `let` | Only a written number | done |
+| `if` in the number of a looped name (round 29) | `weld side[i] to side[if i == 1 then 2 else 1]` | "unknown name `side`", though `side[3 - i]` worked | done |
+| A hardware line's note before its nut (round 30) | `hardware M4x16 socket x1 at a.h "lid" nut: hex` is read as with the note last | An error with a wrong fix | done |
 
 ## Existing lines that now mean something else
 
@@ -254,6 +258,11 @@ Before that:
 - **Values in a pose**: `pose: "arm={a}"`, also negative, and `-far / 2` (round 23).
 - **`let f(u) = if … then … else …`** may be used inside a longer sum (round 23): what followed the call went to its `else`.
 - **`check assembly_order()`** may take off the largest part before the rest (round 23), unless you name the part to start from.
+- **`.floor` of a cut** is always its closed end (round 30). In a pocket cut from below it was the open one.
+- **`side(-z)` of a cut** is the wall on its -z side (round 30), as `side(-y)` already was: the floor of a bay cut from the front. A load on it pressed upward, out of the shelf's underside.
+- **`check makeable(part)`** fails for a sheet part with no flat pattern (round 30); it passed, with the reason in a note.
+- **W0582 in metal** (round 30): a screw with less thread than half its diameter in a tapped metal part is warned of; nothing was said.
+- **A check of a part that did not build whole**, or whose loads could not all be read, is skipped and says so (round 30); it could pass on what there was.
 
 ## Planned
 

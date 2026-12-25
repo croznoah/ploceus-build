@@ -1,0 +1,31 @@
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+part pump (reference): 40 x 40 x 40 mm (x -20..20, y -20..20, z 3..43), 48,502.7 mm³, 8 faces
+part cable (reference): 4 x 128.11 x 104.399 mm (x -2..2, y 20..148.11, z 0.2..104.599), 3,797.9 mm³, 3 faces
+part water (reference): 184.12 x 184.12 x 81.199 mm (x -92.06..92.06, y -92.06..92.06, z 3..84.199), 2,004,639 mm³, 11 faces, 2 holes or loops through
+part tank (PP, printed): 192.42 x 198.42 x 109.199 mm (x -96.21..96.21, y -96.21..102.21, z 0..109.199), 282,809 mm³, 31 faces, keeps 2475.9 ml of water standing after a rinse (96.7 mm deep)
+part tray (PP, printed): 204.42 x 204.42 x 29 mm (x -102.21..102.21, y -102.21..102.21, z 89.199..118.199), 170,584 mm³, 45 faces, 1 hole or loop through
+part stem (PP, printed): 36 x 36 x 80.199 mm (x -18..18, y -18..18, z 34..114.199), 10,838.7 mm³, 10 faces, 1 hole or loop through
+  lugs    polygon 5 points h5              FAILED (see problems)
+part cap (PP, printed): 80 x 80 x 18 mm (x -40..40, y -40..40, z 99.199..117.199), 20,066.4 mm³, 50 faces, 4 holes or loops through
+  pass  safety_factor(tray, fine: true) >= 2  (safety_factor(tray, fine: true) is 47.7 (against Polypropylene yield 18.7 MPa in the peak's direction; peak 0.391 MPa at (80, -21.4, 97.9), on `dish.round(9)`) in case main [FEA: 85,536 quadratic tets, from the cache; fine FEA on request; it is not a … [more: --detail all]
+  pass  stays_upright(tank, push: 10 N, with: …)  (`tank` + `tray` + `stem` + `cap` + `pump` + `water` (2.498 kg) pushed 10 N at 118.2 mm up: tips at 18.58 N toward +x (its centre of mass is 89.7 mm from that edge of its footprint), slides at 7.35 N (friction 0.3); it slides before it tips [tier: … [more: --detail all]
+  pass  assembles(cap, stem)  (`cap` goes into place past `stem` in 1 move: in from +z (15 mm along -z). (Out: out toward +z (clear after 15 mm); searched 1 poses in 1 ms))  [C0110]
+note[N0300] motion: `stem` slide along +z, 0..150 mm: moves freely, hits nothing; nothing stops it at 150 mm: it slides on past it, so it stays at an end only … [more: --detail N0300]
+note[N0202] bill of materials: make tank (255.9 g Polypropylene, 282.8 cm³), tray (154.4 g Polypropylene, 170.6 cm³), stem (9.8 g Polypropylene, 10.8 cm³), cap … [more: --detail N0202]
+note[N0702] water: `tank` fills with up to 2475.94 ml in 1 basin(s), 2475.94 ml stays after draining: basin 1 on `tank.cavity.bottom`: 2475.94 ml, 96.7 mm … [more: --detail N0702]
+error[E0520] stem.lugs: the result would have zero thickness along an edge near (17.826, 2.500, 112.189)
+   = fix: the shapes only touch there; move one so they overlap by a visible amount (0.1 mm or more) or stand apart
+   = kernel: union, zero-thickness (zero-thickness): body.side(4) (cylinder); the solids touch along an edge; at (17.826, 2.5, 112.189)
+warning[W0520] parts `cable` and `tray` overlap: 1.847 mm³ of both, within x -1.226..1.226, y 87.067..90.153, z 101.057..104.142
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+end: 1 error, 1 warning; 19 checks pass; first error[E0520] stem.lugs; fix: the shapes only touch there; move one so they overlap by a visible amount (0.1 mm or more) or stand apart; all of them, with fixes, under `problems` above
+== cable_d=5
+  lugs    polygon 5 points h5              FAILED (see problems)
+error[E0520] stem.lugs: the result would have zero thickness along an edge near (17.826, 2.500, 112.189)
+warning[W0520] parts `cable` and `tray` overlap: 9.791 mm³ of both, within x -1.93..1.93, y 85.835..90.485, z 100.775..105.424
+end: 1 error, 1 warning; 18 checks pass; first error[E0520] stem.lugs; fix: the shapes only touch there; move one so they overlap by a visible amount (0.1 mm or more) or stand apart; all of them, with fixes, under `problems` above
+== outlet_d=10 pump_h=40
+  lugs    polygon 5 points h5              FAILED (see problems)
+error[E0520] stem.lugs: the result would have zero thickness along an edge near (17.826, 2.500, 112.790)
+warning[W0520] parts `cable` and `tray` overlap: 1.847 mm³ of both, within x -1.226..1.226, y 87.097..90.183, z 101.657..104.743
+end: 1 error, 1 warning; 18 checks pass; first error[E0520] stem.lugs; fix: the shapes only touch there; move one so they overlap by a visible amount (0.1 mm or more) or stand apart; all of them, with fixes, under `problems` above

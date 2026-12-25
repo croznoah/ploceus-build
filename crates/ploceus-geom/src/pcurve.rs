@@ -131,9 +131,36 @@ impl PCurve {
                 if surf.v_period().is_some() {
                     uv.y += ((want.y - uv.y) / TAU).round() * TAU;
                 }
-                uv
+                self.along_the_row(t, uv)
             }
         }
+    }
+    /// At an end of a curve where a fitted surface narrows to a point (a whole row of its
+    /// (u, v) is that one point), the projection may land anywhere along the row: the place the
+    /// curve comes in at, from a little way in.
+    fn along_the_row(&self, t: f64, uv: Vec2) -> Vec2 {
+        let PCurve::OnSurface { curve: Curve::Spline(c), surf: Surface::Spline(sp), track: None, .. } = self else { return uv };
+        if sp.closed_u || sp.closed_v {
+            return uv;
+        }
+        let (d0, d1) = c.domain();
+        let span = d1 - d0;
+        let inward = if (t - d0).abs() <= 1e-9 * span {
+            1.0
+        } else if (t - d1).abs() <= 1e-9 * span {
+            -1.0
+        } else {
+            return uv;
+        };
+        let (_, su, sv) = sp.derivs1(uv.x, uv.y);
+        let (su, sv) = (su.length(), sv.length());
+        if su.min(sv) > 1e-6 || su.min(sv) > 1e-6 * su.max(sv) {
+            return uv;
+        }
+        // Straight on from two places a little way in.
+        let (a, b) = (self.eval(t + inward * 1e-3 * span), self.eval(t + inward * 2e-3 * span));
+        let on = a * 2.0 - b;
+        if su < sv { v2(on.x, uv.y) } else { v2(uv.x, on.y) }
     }
     /// As `eval`, where the curve is known to pass close to `near` in (u, v) (the point found
     /// for a nearby t): on a spline face with no track, the projection starts there instead
@@ -155,7 +182,7 @@ impl PCurve {
                 if sp.closed_v {
                     uv.y += ((want.y - uv.y) / TAU).round() * TAU;
                 }
-                return uv;
+                return self.along_the_row(t, uv);
             }
         }
         self.eval(t)

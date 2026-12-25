@@ -251,6 +251,8 @@ pub(crate) fn check(ev: &Ev, parts: &[&PartModel]) -> (bool, String) {
             continue;
         }
         match exact(ev, pm, of(pm)) {
+            // Bent from one sheet means it can be laid flat to be cut out first.
+            Some(Making { made: Made::Sheet, flat: Some(Err(why)), found, .. }) if found.is_empty() => bad.push(format!("`{}` cannot be cut from one flat sheet as it is: {why}", pm.name)),
             Some(m) if m.found.is_empty() => good.push(format!("`{}` can be {}: {}", pm.name, how(m.made), m.takes)),
             Some(m) => bad.push(format!("`{}`, {}: {}", pm.name, how(m.made), m.found.iter().map(|f| f.says.as_str()).collect::<Vec<_>>().join("; "))),
             None if pm.body.is_none() => bad.push(format!("`{}` did not build", pm.name)),

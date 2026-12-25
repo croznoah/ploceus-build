@@ -221,6 +221,48 @@ pub(crate) fn inserts(ev: &mut Ev, file: &File) -> Vec<Inserts> {
     out
 }
 
+/// A screw at the bottom of a long bore cut round its hole later on (room for the screwdriver):
+/// its hole was made when the part was still whole there, so it went in at the top. Once the part
+/// is done its head is where material is left round the hole.
+pub(crate) fn down_the_bore(pm: &mut crate::PartModel) {
+    let Some(b) = pm.body.as_ref() else { return };
+    for (_, _, d, frames) in &mut pm.screws {
+        for fr in frames {
+            let mut at: Vec<f64> = (0..8)
+                .map(|k| {
+                    let a = std::f64::consts::FRAC_PI_4 * k as f64 + 0.3;
+                    let o = fr.origin + fr.z * 0.01 + (fr.x * a.dcos() + fr.y * a.dsin()) * (0.5 * *d + 0.6);
+                    spans(b, o, -fr.z).first().map_or(f64::INFINITY, |s| s.0 - 0.01)
+                })
+                .collect();
+            at.sort_by(f64::total_cmp);
+            // (Less deep, `head_seat` finds it.)
+            if at[0] >= 15.0 && at[7].is_finite() && at[7] - at[0] < 0.05 {
+                fr.origin = fr.origin - fr.z * at[0];
+            }
+        }
+    }
+}
+
+/// Whether the design says that the screws of a hole go into something it leaves out: the hole
+/// is `fixed`, or their note names a wall.
+fn into_the_world(file: &File, ev: &Ev, pi: usize, feat: &str, note: &Option<String>) -> bool {
+    use ploceus_lang::ast::{Expr, ExprKind};
+    const WALLS: [&str; 14] = ["wall", "walls", "stud", "studs", "plug", "plugs", "joist", "joists", "ceiling", "brick", "masonry", "concrete", "plaster", "drywall"];
+    if note.as_ref().is_some_and(|n| n.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| WALLS.contains(&w))) {
+        return true;
+    }
+    fn names(e: &Expr, part: &str, feat: &str) -> bool {
+        match &e.kind {
+            ExprKind::List(xs) => xs.iter().any(|x| names(x, part, feat)),
+            ExprKind::Field { base, field } => names(base, part, feat) || (field.name == feat && crate::expr::render(base) == part),
+            _ => false,
+        }
+    }
+    let (part, feat) = (&ev.parts[pi].name, crate::value::split_copy(feat).0);
+    file.items.iter().any(|it| matches!(it, Item::Loads { lines, .. } if lines.iter().any(|l| l.kind.name == "fixed" && l.clauses.iter().filter_map(|c| c.value.as_ref()).any(|e| names(e, part, feat)))))
+}
+
 /// The holes of a part that wood screws go in through, by the lines that put them there
 /// (`hardware 4x30 wood screw x3 at cleat.holes`): a plain `hole(d: 4.5, csk: 9)` does not say it
 /// is one. Told whether there are any.
@@ -248,6 +290,13 @@ pub(crate) fn wood_holes(own: &[Entry], items: &[Item], pm: &mut crate::PartMode
             let frames = target_frames(pm, &f);
             let through = frames.first().and_then(|fr| bore_radius(pm, &f, fr)).is_some_and(|r| 2.0 * r > d - 0.05 && 2.0 * r < d + 2.0);
             if through && !pm.screws.iter().any(|s| s.0 == f) {
+                // It may be drawn from off the part.
+                let head = it.value("head_d").unwrap_or(2.0 * d);
+                let frames = frames
+                    .into_iter()
+                    .map(|fr| opening_of(pm, crate::value::split_copy(&f).0, fr))
+                    .map(|fr| Frame { origin: fr.origin - fr.z * coned(pm, &fr, d, head).unwrap_or(0.0), ..fr })
+                    .collect();
                 pm.screws.push((f, format!("{}x{} wood", trim(d), trim(l)), d, frames));
             }
         }
@@ -338,6 +387,14 @@ pub(crate) fn spans(b: &Body, o: Vec3, dir: Vec3) -> Vec<(f64, f64)> {
     ts.sort_by(|a, b| a.total_cmp(b));
     ts.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
     ts.chunks(2).filter(|c| c.len() == 2).map(|c| (c[0], c[1])).collect()
+}
+
+/// The same from a point that may be in the material itself: both ways along the line, nearest first.
+fn standing(b: &Body, o: Vec3, dir: Vec3) -> Vec<(f64, f64)> {
+    const FAR: f64 = 5000.0;
+    let mut all: Vec<(f64, f64)> = spans(b, o + dir * FAR, -dir).into_iter().map(|s| (FAR - s.1, FAR - s.0)).collect();
+    all.reverse();
+    all
 }
 
 /// Where each screw of a hole feature (or one copy, `holes[2]`) goes in: its entry frame,
@@ -446,6 +503,81 @@ fn entry_of(ev: &Ev, pi: usize, fr: Frame, d: f64) -> Frame {
         return Frame { origin: bottom, x: fr.x, y: -fr.y, z: -fr.z };
     }
     Frame { origin: top, ..fr }
+}
+
+/// Where a thing goes into a plain bore: at the end of the bore's wall that is open, whichever way
+/// the cut was drawn and however far off the part it starts (a bearing's seat cut upward from its
+/// shoulder, a pin's hole drawn `through` from beside the part).
+fn opening_of(pm: &crate::PartModel, base: &str, fr: Frame) -> Frame {
+    let (Some(b), Some(r)) = (pm.body.as_ref(), bore_radius(pm, base, &fr)) else { return fr };
+    // The stretches of wall along the axis, from far on the frame's +z.
+    let mut walls: Vec<(f64, f64)> = (0..b.faces.len())
+        .filter(|&i| b.faces[i].tag.feature == base)
+        .filter(|&i| {
+            matches!(b.surface_of(ploceus_kernel::FaceId(i as u32)), ploceus_geom::Surface::Cylinder { frame, radius } if (radius - r).abs() < 1e-6 && frame.z.dot(fr.z).abs() > 0.999 && {
+                let off = frame.origin - fr.origin;
+                (off - fr.z * off.dot(fr.z)).length() < 0.3
+            })
+        })
+        .filter_map(|i| {
+            let at = b.edges_of_face(ploceus_kernel::FaceId(i as u32)).into_iter().map(|e| &b.edges[e.ix()]).flat_map(|e| (0..=8).map(|k| (e.curve.eval(e.t0 + (e.t1 - e.t0) * k as f64 / 8.0) - fr.origin).dot(fr.z)));
+            at.fold(None, |s: Option<(f64, f64)>, z| Some(s.map_or((z, z), |s| (s.0.min(z), s.1.max(z)))))
+        })
+        .collect();
+    walls.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let Some(&(mut lo, hi)) = walls.iter().find(|w| w.0 < 0.5).or(walls.first()) else { return fr };
+    for w in &walls {
+        if w.1 >= lo - 0.01 && w.0 < lo && w.1 <= hi + 0.01 {
+            lo = w.0;
+        }
+    }
+    // Shut where the part stands in the way just past the wall's end.
+    let shut = |at: f64, out: Vec3| (0..4).any(|k| {
+        let a = std::f64::consts::FRAC_PI_2 * k as f64 + 0.3;
+        let from = fr.origin + fr.z * at + (fr.x * a.dcos() + fr.y * a.dsin()) * (0.9 * r) - out * 0.1;
+        spans(b, from, out).first().is_some_and(|s| s.0 < 0.2)
+    });
+    let (above, below) = (shut(hi, fr.z), shut(lo, -fr.z));
+    if above && !below {
+        return Frame { origin: fr.origin + fr.z * lo, x: fr.x, y: -fr.y, z: -fr.z };
+    }
+    if above || hi.abs() < 0.5 {
+        return fr;
+    }
+    // A mouth rounded or chamfered where the hole was placed on its face: it still goes in there.
+    if hi < 0.0 && -hi < 2.0 * r {
+        let around = (0..4).filter(|k| {
+            let a = std::f64::consts::FRAC_PI_2 * *k as f64 + 0.3;
+            standing(b, fr.origin + (fr.x * a.dcos() + fr.y * a.dsin()) * (r - 1.05 * hi + 0.3), -fr.z).iter().any(|s| s.0.abs() < 0.05)
+        });
+        if around.count() >= 2 {
+            return fr;
+        }
+    }
+    Frame { origin: fr.origin + fr.z * hi, ..fr }
+}
+
+/// How far down from the frame a countersunk head comes to rest in a cone cut round its hole, by
+/// `csk:` or as a feature of its own (less than 0: that far above it). None: no cone there.
+fn coned(pm: &crate::PartModel, fr: &Frame, d: f64, head: f64) -> Option<f64> {
+    let b = pm.body.as_ref()?;
+    let on = |o: Vec3| (o - fr.z * o.dot(fr.z)).length() < 0.05;
+    let cone = (0..b.faces.len()).any(|i| match b.surface_of(ploceus_kernel::FaceId(i as u32)) {
+        ploceus_geom::Surface::Cone { frame, .. } => {
+            let (_, c) = ploceus_kernel::face_area_centroid(b, ploceus_kernel::FaceId(i as u32));
+            frame.z.dot(fr.z).abs() > 0.999 && on(frame.origin - fr.origin) && (c - fr.origin).dot(fr.z).abs() < head
+        }
+        _ => false,
+    });
+    if !cone {
+        return None;
+    }
+    // From above, clear of the part: the head's own slope is 45 degrees.
+    let up = ray_hits(b, fr.origin, fr.z).into_iter().map(|h| h.0).filter(|t| *t > 1e-6).fold(20.0, f64::min) - 0.01;
+    let (from, to) = (0.5 * d + 0.05, 0.5 * head - 0.02);
+    let rest = (0..=12).flat_map(|k| (0..4).map(move |j| (from + (to - from) * k as f64 / 12.0, std::f64::consts::FRAC_PI_2 * j as f64 + 0.3)));
+    let down = rest.filter_map(|(r, a)| spans(b, fr.origin + fr.z * up + (fr.x * a.dcos() + fr.y * a.dsin()) * r, -fr.z).first().map(|s| s.0 - up - (0.5 * head - r)));
+    Some(down.fold(f64::INFINITY, f64::min)).filter(|x| x.is_finite())
 }
 
 /// Whether a screw going in at `start` along `dir` can reach a nut whose near face is `near`
@@ -603,10 +735,11 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             let mut frames = target_frames(pm, &feat);
             // A screw in a plain bore: where it goes in, whichever end the bore was placed from.
             let grub = th.item.as_ref().ok().filter(|it| it.entry.kind == "set_screw").and_then(|it| it.value("d"));
-            if let Some(d) = th.screw.map(|s| s.0).or(grub)
-                && !pm.screws.iter().any(|s| s.0 == crate::value::split_copy(&feat).0)
-            {
-                frames = frames.into_iter().map(|fr| entry_of(ev, pi, fr, d)).collect();
+            if !pm.screws.iter().any(|s| s.0 == crate::value::split_copy(&feat).0) {
+                frames = match th.screw.map(|s| s.0).or(grub) {
+                    Some(d) => frames.into_iter().map(|fr| entry_of(ev, pi, fr, d)).collect(),
+                    None => frames.into_iter().map(|fr| opening_of(pm, crate::value::split_copy(&feat).0, fr)).collect(),
+                };
             }
             if frames.is_empty() {
                 ev.diags.push(Diag::warning("W0580", format!("`{path}` did not build, so the {what} were not checked"), *span));
@@ -629,7 +762,9 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
         if let Some(l) = model.hardware.last_mut() {
             l.at = all_frames.iter().map(|(pi, f, _)| (ev.parts[*pi].name.clone(), crate::value::split_copy(f).0.to_string())).collect();
             if let Ok(it) = &th.item {
-                l.placed = all_frames.iter().flat_map(|(pi, f, frames)| frames.iter().map(|fr| (ev.parts[*pi].name.clone(), sits(&ev.parts[*pi], f, fr, it))).collect::<Vec<_>>()).collect();
+                l.placed = all_frames.iter().flat_map(|(pi, f, frames)| frames.iter().map(|fr| (ev.parts[*pi].name.clone(), sits(ev, *pi, f, fr, it))).collect::<Vec<_>>()).collect();
+                let placed = l.placed.clone();
+                buried_head(ev, it, &what, &all_frames, &placed, *span);
             }
         }
         // Nuts: check target pocket shape and opening direction.
@@ -832,7 +967,22 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             if wood && bite >= 2.0 * d && bite < 4.0 * d - 0.05 {
                 text += &format!(" (short: {} mm, 4 times its diameter, is the least for one that carries a load)", trim(4.0 * d));
             }
-            let meets = ev.screwed.iter().any(|(a, b)| a != b && *a == pm.name) || !worst.is_empty();
+            // Its head against the part it was to hold: it was drawn from the wrong side.
+            let over = frames.iter().chain(all_frames.iter().flat_map(|x| x.2.iter())).find_map(|fr| {
+                let rays = [0.0, 0.7 * d].map(|o| fr.origin + fr.x * o);
+                ev.parts.iter().enumerate().filter(|(k, _)| *k != pi).find(|(_, q)| q.body.as_ref().is_some_and(|b| rays.iter().all(|o| standing(b, *o, fr.z).iter().any(|s| s.0 > -1.0 && s.0 < 1.0 && s.1 > 1.0)))).map(|(_, q)| (q.name.clone(), fr.z))
+            });
+            if worst.is_empty()
+                && let Some((other, z)) = &over
+                && !all_frames.iter().any(|(i, f, _)| into_the_world(file, ev, *i, f, note))
+            {
+                ev.diags.push(
+                    Diag::warning("W0730", format!("the {what} at `{path}` points away from `{other}`: it goes in on the side that lies against `{other}` ({} side) and runs toward {}, so it holds nothing", crate::plan::dir_word(*z), crate::plan::dir_word(-*z)), *span)
+                        .path(path.clone())
+                        .fix(format!("cut the hole from the other side of `{}`, where the head goes: `on` the face that looks away from `{other}`, or `along {}`", pm.name, crate::plan::dir_word(*z))),
+                );
+            }
+            let meets = over.is_none() && ev.screwed.iter().any(|(a, b)| a != b && *a == pm.name) || !worst.is_empty();
             // (In a printed part it holds in less, and in a thin plate it goes right through.)
             let through = worst.last().is_some_and(|x| x.2 > 0.0);
             if meets && bite < if wood { 2.0 * d } else { 1.5 * d } && !(through && !wood) {
@@ -903,7 +1053,8 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             };
             if let Some(crate::captive::Found { matched: n, traps, short, nuts }) = r {
                 // The nuts are bought too (unless a line of their own buys them).
-                let bought = !named && found.iter().all(|(i, f)| nut_lines.iter().any(|(j, g)| j == i && crate::value::split_copy(g).0 == f));
+                let own_line = |path: &str| nut_lines.iter().any(|(j, g)| path == format!("{}.{}", ev.parts[*j].name, crate::value::split_copy(g).0));
+                let bought = if named { traps.split("`, `").all(|t| own_line(crate::value::split_copy(t).0)) } else { found.iter().all(|(i, f)| nut_lines.iter().any(|(j, g)| j == i && crate::value::split_copy(g).0 == f)) };
                 if !bought {
                     bom.push(BomLine { count: n as u32, what: format!("M{} nut (captive in `{traps}`)", trim(d)), kind: BomKind::Bought });
                     let words = [format!("M{}", trim(d)), "nut".to_string()];
@@ -938,7 +1089,9 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             };
             // Narrower: a pilot the screw threads into, or a clearance hole cut too small.
             let cut = if bore.is_some_and(|r| 2.0 * r < d) { format!("`hole(M{dd} tap)` if the screw threads into it, `hole(M{dd} clearance)` if it passes through") } else { format!("`hole(M{dd} clearance)`") };
-            if tapped {
+            if inserts.iter().any(|x| x.part == pi && x.d == d && x.path.split('`').any(|p| crate::value::split_copy(p).0 == crate::value::split_copy(&path).0)) {
+                text += ": it turns in the insert there (its length not checked: nothing it goes through is named)";
+            } else if tapped {
                 text += &format!(": length not checked (`{path}` is the hole it threads into; put `at` on the clearance hole it goes in through, if one is modelled)");
             } else {
                 text += &format!(": length not checked ({why}; cut it {cut}, or put `at` on the clearance hole the screw goes in through)");
@@ -954,7 +1107,8 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                 Err(_) => words.iter().any(|w| w.starts_with("countersunk") || w == "flat"),
             };
             let has_csk = pm.features.iter().any(|f| f.name == base && f.summary.contains("countersunk"))
-                || pm.body.as_ref().is_some_and(|b| b.faces.iter().any(|f| f.tag.feature == base && f.tag.role.rsplit('.').next() == Some("countersink")));
+                || pm.body.as_ref().is_some_and(|b| b.faces.iter().any(|f| f.tag.feature == base && f.tag.role.rsplit('.').next() == Some("countersink")))
+                || coned(pm, &fr, d, th.item.as_ref().ok().and_then(|it| it.value("head_d")).unwrap_or(2.0 * d)).is_some_and(|x| x > -0.1 * d);
             if countersunk && !has_csk {
                 ev.diags.push(
                     Diag::warning("W0583", format!("the {whats} are countersunk, but `{path}` is not a countersunk hole: the screw head will sit above the face"), *span)
@@ -1130,6 +1284,21 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                         .fix("use a longer screw, a deeper boss under the hole, a heat-set insert, or take it through and put a nut on the far side (a nut trap holds it: `cut hex(M3 nut) on …`)"),
                 );
             }
+            // A few turns in a tapped metal hole strip before the screw takes its load.
+            if !in_metal
+                && captive.is_none()
+                && !nutted
+                && insert.is_none()
+                && bites.iter().all(|(n, _)| metal(n))
+                && let Some((n, l)) = bites.iter().max_by(|a, b| a.1.total_cmp(&b.1))
+                && *l < 0.5 * d - 1e-6
+            {
+                ev.diags.push(
+                    Diag::warning("W0582", format!("the {whats} have only {} mm of thread in `{n}`: in metal a screw wants about its diameter ({} mm), or the thread strips before the screw is tight", trim(r1(*l)), trim(d)), *span)
+                        .path(path.clone())
+                        .fix(format!("use a screw {} mm longer, or thicker metal there; through thin sheet, a nut on the far side (`nut: lock`) or a rivet nut", (d - l - 1e-6).ceil())),
+                );
+            }
             // Nothing it threads into: the stack it clamps is all there is to it.
             let stacked = if bites.is_empty() && captive.is_none() && !nutted { stack(ev, start, fr.x * (0.5 * d + 0.8), dir) } else { None };
             match stacked {
@@ -1266,7 +1435,7 @@ pub(crate) fn head_seat(pm: &crate::PartModel, feat: &str, fr: &Frame, d: f64) -
     let Some(b) = pm.body.as_ref().filter(|_| bored == 0.0) else { return bored };
     // (A countersunk head's length counts from the face.)
     let base = crate::value::split_copy(feat).0;
-    if b.faces.iter().any(|f| f.tag.feature == base && f.tag.role.contains("countersink")) {
+    if b.faces.iter().any(|f| f.tag.feature == base && f.tag.role.contains("countersink")) || coned(pm, fr, d, 2.0 * d).is_some() {
         return 0.0;
     }
     // Where material starts under the head, round the hole: half of it is enough to rest on.
@@ -1331,21 +1500,88 @@ pub fn drawn(model: &Model) -> Vec<(String, Body)> {
     .collect()
 }
 
+/// What stands out of the hole (a screw's head, a ball catch's collar and ball) with another part
+/// where it goes.
+fn buried_head(ev: &mut Ev, it: &Bought, what: &str, places: &[(usize, String, Vec<Frame>)], placed: &[(String, Frame)], span: Span) {
+    let v = |n: &str| it.value(n);
+    // Each piece: its name, its radius, and from and to where it is above the face.
+    let mut out: Vec<(&str, f64, f64, f64)> = Vec::new();
+    match it.entry.kind.as_str() {
+        "screw" | "shoulder_screw" | "rivet" | "pin" if it.word("sits") != Some("flush") => {
+            if let (Some(d), Some(h)) = (v("flange_d").or(v("flats")).or(v("head_d")), v("head_h")) {
+                out.push(("head", 0.5 * d, 0.0, h));
+            }
+        }
+        "catch" => {
+            if let (Some(d), Some(h), Some(ball), Some(far)) = (v("collar_d"), v("collar_h"), v("ball_d"), v("ball_out")) {
+                out.push(("collar", 0.5 * d, 0.0, h));
+                out.push(("ball", 0.25 * ball, h, h + 0.8 * far));
+            }
+        }
+        _ => {}
+    }
+    let mut at = placed.iter();
+    for (pi, feat, frames) in places {
+        let own = ev.parts[*pi].name.clone();
+        // (Named in the hole it threads into, a screw's head is out past the parts it holds.)
+        let first = ev.parts[*pi].screws.iter().any(|s| s.0 == crate::value::split_copy(feat).0);
+        let here: Vec<Frame> = at.by_ref().take(frames.len()).map(|p| p.1).collect();
+        let hit = here.iter().find_map(|fr| {
+            out.iter().find_map(|&(name, r, from, to)| {
+                ev.parts.iter().enumerate().filter(|(k, _)| k != pi).find_map(|(_, q)| {
+                    let b = q.body.as_ref()?;
+                    let deep = |o: Vec3| standing(b, fr.origin + o, fr.z).iter().map(|s| (s.1.min(to) - s.0.max(from)).max(0.0)).sum::<f64>();
+                    let round: Vec<f64> = (0..8).map(|k| std::f64::consts::FRAC_PI_4 * k as f64 + 0.3).map(|a| deep((fr.x * a.dcos() + fr.y * a.dsin()) * (0.92 * r))).collect();
+                    let most = round.iter().copied().fold(0.0, f64::max);
+                    let solid = deep(fr.x * 0.01) > 0.05;
+                    (most > 0.15 && round.iter().filter(|x| **x > 0.1).count() >= 2 && (first || solid)).then(|| (name, q.name.clone(), 2.0 * r, from, to, fr.origin))
+                })
+            })
+        });
+        if let Some((name, other, d, from, to, o)) = hit {
+            let path = format!("{own}.{feat}");
+            ev.diags.push(
+                Diag::warning("W0584", format!("no room for the {name} of the {what} at `{path}`: it stands {} to {} mm out of the face at ({}, {}, {}), {} mm across, and `{other}` is there", trim(r1(from)), trim(r1(to)), r1(o.x), r1(o.y), r1(o.z), trim(r1(d))), span)
+                    .path(path)
+                    .fix(if name == "head" { format!("sink the head (`cut hole(… counterbore)`, a countersunk screw in a countersunk hole), or cut room for it in `{other}`; if the head goes on the other side of `{own}`, cut the hole from there") } else { format!("sink it deeper (a wider seat for the collar), or cut room for it in `{other}`: a ball needs its dent there") }),
+            );
+        }
+    }
+}
+
+/// How far down a pin's far end is in a hole right through: as much of it out at one end as at
+/// the other, of all the parts lying together that it passes.
+fn middle_of(ev: &Ev, pi: usize, fr: &Frame, r: f64, l: f64) -> Option<f64> {
+    const FAR: f64 = 5000.0;
+    let from = fr.origin + fr.z * FAR + (fr.x * 0.3f64.dcos() + fr.y * 0.3f64.dsin()) * (r / 0.9 + 0.6);
+    let through = |b: &Body| spans(b, from, -fr.z).into_iter().map(|s| (s.0 - FAR, s.1 - FAR)).collect::<Vec<_>>();
+    let own = through(ev.parts[pi].body.as_ref()?);
+    let (mut a, mut z) = (own.first()?.0, own.last()?.1);
+    let others: Vec<(f64, f64)> = ev.parts.iter().enumerate().filter(|(k, _)| *k != pi).filter_map(|(_, q)| q.body.as_ref()).flat_map(through).collect();
+    // The next part along is on the pin where it lies against this one, or nearly.
+    while let Some(s) = others.iter().find(|s| s.0 <= z + 2.0 && s.1 >= a - 2.0 && (s.0 < a - 1e-6 || s.1 > z + 1e-6)) {
+        (a, z) = (a.min(s.0), z.max(s.1));
+    }
+    Some(0.5 * (a + z + l))
+}
+
 /// The frame a thing sits in at a hole: a screw under its head; a countersunk one flush; what
 /// goes in a seat on its floor, or level with the face when the hole goes through.
-fn sits(pm: &crate::PartModel, feat: &str, fr: &Frame, it: &Bought) -> Frame {
+fn sits(ev: &Ev, pi: usize, feat: &str, fr: &Frame, it: &Bought) -> Frame {
+    let pm = &ev.parts[pi];
     let down = match it.word("sits") {
         // A headless screw in a hole shallower than it is long stands out of it.
         _ if it.entry.kind == "set_screw" => match (it.value("l"), it.value("d")) {
             (Some(l), Some(d)) => floor_under(pm, fr, 0.4 * d).map_or(0.0, |f| (f - l).min(0.0)),
             _ => 0.0,
         },
+        // (A wood screw's frame is where its head is already.)
+        Some("flush") if it.entry.kind == "screw" && !pm.body.as_ref().is_some_and(|b| b.faces.iter().any(|f| f.tag.feature == crate::value::split_copy(feat).0 && f.tag.role.contains("countersink"))) => it.value("d").and_then(|d| coned(pm, fr, d, it.value("head_d").unwrap_or(2.0 * d))).unwrap_or(0.0),
         Some("flush" | "face") => 0.0,
-        _ if it.entry.kind == "screw" => counterbore(pm, feat, fr),
+        _ if matches!(it.entry.kind.as_str(), "screw" | "wood_screw") => counterbore(pm, feat, fr),
         _ => {
             let r = it.number("hole").or(it.number("hex")).map_or(0.1, |d| 0.45 * d);
-            let own = it.number("depth").unwrap_or(0.0);
-            floor_under(pm, fr, r).unwrap_or(own)
+            floor_under(pm, fr, r).or(it.number("depth")).or_else(|| middle_of(ev, pi, fr, r, it.value("l")?)).unwrap_or(0.0)
         }
     };
     Frame { origin: fr.origin - fr.z * down, ..*fr }
@@ -1429,6 +1665,14 @@ fn seats(ev: &mut Ev, it: &Bought, what: &str, places: &[(usize, String, Vec<Fra
         let thread = it.value("shoulder_d").and(it.value("d"));
         if thread.is_some_and(|t| crate::catalog::thread(&format!("M{}", trim(t))).is_some_and(|x| d >= x.tap - 0.15 && d <= t + 0.1)) {
             said = format!(": its M{} thread goes in here", trim(thread.unwrap_or(0.0)));
+            continue;
+        }
+        // One with a thread of its own (a cable gland, a plug) can screw into the part instead.
+        if let (Some(own), Some(pitch), None) = (it.value("d"), it.value("pitch"), it.value("tap_d"))
+            && matches!(it.entry.kind.as_str(), "gland" | "sensor" | "fitting")
+            && (d - (own - pitch)).abs() < 0.16
+        {
+            said = format!(": screws into a hole tapped M{}x{}", trim(own), trim(pitch));
             continue;
         }
         if d < lo - under || d > hi + over {

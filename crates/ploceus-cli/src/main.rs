@@ -141,7 +141,7 @@ fn posed_frames(model: &ploceus_eval::Model, spec: &str, o: &mut String) -> Resu
     }
     if all.len() > named {
         // As numbers (`min` / `max` read as the range's ends).
-        let show = |s: &[(String, f64)]| s.iter().map(|(k, v)| format!("{k}={}", ploceus_lang::units::trim((v * 100.0).round() / 100.0))).collect::<Vec<_>>().join(", ");
+        let show = ploceus_eval::loops::told_pose;
         let _ = writeln!(o, "posed {}; moved with it: {}", show(&all[..named.min(all.len())]), show(&all[named..]));
     }
     let values: std::collections::HashMap<&str, f64> = all.iter().map(|(k, v)| (k.as_str(), *v)).collect();

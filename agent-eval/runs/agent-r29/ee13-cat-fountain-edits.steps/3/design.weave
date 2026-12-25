@@ -1,0 +1,148 @@
+design cat_fountain "2 litre cat water fountain round a 40x40x30 USB pump"
+
+// ---- the pump you have ----
+param pump_w = 40 in 30..60 "pump width"
+param pump_d = 40 in 30..60 "pump depth"
+param pump_h = 30 in 20..50 "pump height without its outlet"
+param outlet_d = 8 in 5..14 "outside diameter of the pump outlet"
+param outlet_h = 10 in 5..20 "how far the outlet stands up"
+param outlet_x = 0 in -15..15 "outlet off the pump's middle, x"
+param outlet_y = 0 in -15..15 "outlet off the pump's middle, y"
+param cable_d = 4 in 2.5..5.5 "pump cable"
+
+// ---- fountain ----
+param litres = 2 in 1..2.5 "water up to the fill line"
+param r_base = 88 in 80..92 "inside radius at the floor"
+param wall = 3 in 2.4..5 "tank wall and floor"
+param fit = 0.3 in 0.1..0.6 "clearance per side, riser in tray"
+param grip = 0.15 in 0..0.4 "clearance per side, riser on the outlet"
+param pool = 12 in 10..14 "depth of the drinking ring"
+
+let lean = 0.05                                   // the tank widens 0.05 mm per mm of height
+let need = litres * 1000000 + pump_w*pump_d*pump_h + 20000   // mm3: water, pump, riser and floor round
+let fill_h = (pow(pow(r_base, 3) + 3*lean*need/3.14159, 1/3) - r_base) / lean
+let fill_z = wall + fill_h
+let tray_z = fill_z + 5                           // underside of the tray, clear of the water
+let tw = 2.4                                      // tray wall
+let cone_z = tray_z + 11                          // the tray's 45 degree lip starts here
+let seat_z = cone_z + cable_d + 3                 // the lip lands on the tank here
+let r_top = r_base + lean*(seat_z - wall)
+let r_tray = r_top - cable_d - 3                  // leaves the cable a way up beside the tray
+let r_lip = r_top + wall + 6                      // covers the cable channel, and lifts the tray
+let lip_z = cone_z + r_lip - r_tray
+let floor_z = tray_z + 3
+let weir_z = floor_z + pool
+let seat_top = weir_z - 3                         // the riser's 45 degree cone sits in the tray's fins up to here
+let head_z = weir_z + 13                          // flat top of the riser
+let tube_r = outlet_d/2 + grip + 2.5
+let bore_r = outlet_d/2 - 0.75
+let hole_r = tube_r + fit
+let cone_k = weir_z - 12                          // that cone is z = r + cone_k
+let tube_d = outlet_d + 2*grip + 5
+let tube_z = wall + pump_h + 1
+let notch_z = seat_z - 1.8*cable_d - 0.9
+let ch_y = r_top + wall - 0.4                     // floor of the cable channel down the back
+let ch_out = ch_y + cable_d + 2.4                 // its outside
+let cord_y = ch_y + cable_d/2 + 0.3
+
+part pump reference {
+  body = box(pump_w, pump_d, h: pump_h) at {x: -outlet_x, y: -outlet_y, z: wall}
+  outlet = add cylinder(d: outlet_d, h: outlet_h) at {x: 0, y: 0, z: wall + pump_h}
+}
+
+let cord = sweep(circle(d: cable_d), along: path(
+    [0, pump_d/2 - outlet_y, wall + 12], [0, r_tray - 6, wall + 12],
+    [0, r_tray + cable_d/2 + 0.4, 75], [0, r_tray + cable_d/2 + 0.4, notch_z + cable_d/2 + 0.9],
+    [0, cord_y, notch_z + cable_d/2 + 0.9], [0, cord_y, cable_d/2 + 0.2], [0, cord_y + 50, cable_d/2 + 0.2], r: 3.8))
+part cable reference { run = cord() }
+
+part water reference weighs (litres) kg color "#9fd3ea" {     // at the fill line, pump running or not
+  fill = revolve(polygon([0, wall], [r_base, wall, r: 8], [r_base + lean*fill_h, fill_z], [0, fill_z]))
+  p = cut box(pump_w, pump_d, h: pump_h) at {x: -outlet_x, y: -outlet_y, z: wall}
+  t = cut cylinder(d: tube_d, h: 200) at {x: 0, y: 0, z: wall + pump_h}
+  c = cut cord()
+}
+
+part tank material PP made: printed color "#e9ecea" {
+  shell = revolve(polygon([0, 0], [r_base + wall - 1, 0], [r_base + wall, 1], [r_top + wall, seat_z + 2], [0, seat_z + 2]))
+  spine = add polygon([-20, r_base - 4], [20, r_base - 4], [cable_d/2 + 4, ch_out, r: 2], [-cable_d/2 - 4, ch_out, r: 2], h: seat_z + 2) at {x: 0, y: 0, z: 0}
+  cavity = cut revolve(polygon([0, wall], [r_base, wall, r: 8], [r_top, seat_z], [r_top + 12, seat_z + 12], [0, seat_z + 12])) at {x: 0, y: 0, z: 0}
+  fill_line = cut revolve(polygon([r_base + lean*fill_h - 1, fill_z - 0.6], [r_base + lean*fill_h + 0.6, fill_z],
+    [r_base + lean*fill_h - 1, fill_z + 0.6])) at {x: 0, y: 0, z: 0}
+  cable_way = cut box(x: cable_d + 2, y: ch_out - r_top + 11, z: 20) at {x: 0, y: (ch_out + r_top - 9)/2, z: notch_z}
+  // the cable is pressed in from behind through a mouth narrower than itself
+  channel = cut box(x: cable_d + 0.6, y: cable_d + 0.6, z: 140) at {x: 0, y: cord_y, z: -5}
+  mouth = cut box(x: cable_d - 0.6, y: 6, z: 140) at {x: 0, y: ch_out, z: -5}
+  exit = cut box(x: cable_d + 2, y: 12, z: 17) at {x: 0, y: ch_y + 6, z: -5}
+}
+
+part tray material PP made: printed color "#8fb8b0" {
+  dish = revolve(polygon([0, tray_z], [r_tray - 1, tray_z], [r_tray, tray_z + 1], [r_tray, cone_z],
+    [r_lip, lip_z], [r_lip, lip_z + 2, r: 0.9], [r_lip - 2, lip_z + 2, r: 0.9],
+    [r_tray - tw, cone_z + 1.4], [r_tray - tw, floor_z + 4, r: 5], [32, floor_z], [0, floor_z]))   // floor falls 4 mm to the weir
+  weir = add tube(od: 60, id: 55.2, h: pool + 0.5) at {x: 0, y: 0, z: floor_z - 0.5}
+  drain = cut cylinder(d: 28, h: 10) at {x: 0, y: 0, z: tray_z - 3}   // close round the riser, so the water runs down it
+  fins = add box(56, 3, h: seat_top - tray_z) at {x: 0, y: 0, z: tray_z} spin 45
+  fins2 = add box(56, 3, h: seat_top - tray_z) at {x: 0, y: 0, z: tray_z} spin -45
+  bore = cut cylinder(d: 2*hole_r, h: 60) at {x: 0, y: 0, z: tray_z - 5}
+  seat = cut cone(2*hole_r, 2*(seat_top + 1 - cone_k), h: seat_top + 1 - cone_k - hole_r) at {x: 0, y: 0, z: hole_r + cone_k}
+  weep = cut box(5, 3, h: 30) at {x: 28.7, y: 0, z: floor_z}
+}
+
+part stem material PP print: flipped color "#f4f1e8" {
+  body = revolve(polygon([0, tube_z], [tube_r, tube_z], [tube_r, tube_r + cone_k], [18, 18 + cone_k],
+    [18, head_z - 3], [0, head_z - 3]))
+  // the jet slows in this funnel, under the cap
+  calm = cut revolve(polygon([0, tube_z - 1], [bore_r, tube_z - 1], [bore_r, head_z - 6 - 15 + bore_r],
+    [15, head_z - 6], [15, head_z + 1], [0, head_z + 1])) at {x: 0, y: 0, z: 0}
+  socket = cut cylinder(d: outlet_d + 2*grip, h: outlet_h + 2) at {x: 0, y: 0, z: tube_z - 0.01}
+  lugs = add polygon([16.2, head_z - 3.02], [20.5, head_z - 3.02], [20.5, head_z - 7], [18.2, head_z - 9.3], [16.2, head_z - 8.2], h: 5) along -y at {x: 0, y: 2.5, z: 0} repeat 2 around z
+}
+
+part cap material PP print: flipped color "#f4f1e8" {
+  // water slides down a 45 degree skirt whose edge stands in the ring: nothing falls
+  body = revolve(polygon([0, head_z - 3], [25.6, head_z - 3], [37.6, weir_z - 2], [37.6, weir_z - 5],
+    [40, weir_z - 5], [40, weir_z - 1], [26, head_z], [0, head_z]))
+  // twist lock: the stem's lugs go up the two slots, then a twelfth of a turn over a 45 degree ledge to the stops
+  collar = add tube(od: 45.8, id: 36.6, h: 10) at {x: 0, y: 0, z: head_z - 12.5}
+  groove = cut revolve(polygon([17, head_z - 3], [20.9, head_z - 3], [20.9, head_z - 7], [17, head_z - 10.9])) at {x: 0, y: 0, z: 0}
+  drop_a = cut box(4, 6.4, h: 10) at {x: 18.7*cos(30), y: 18.7*sin(30), z: head_z - 13} spin 30
+  drop_b = cut box(4, 6.4, h: 10) at {x: -18.7*cos(30), y: -18.7*sin(30), z: head_z - 13} spin 30
+  stop_a = add box(3.2, 3, h: 9.5) at {x: 20.1*cos(-15), y: 20.1*sin(-15), z: head_z - 12} spin -15
+  stop_b = add box(3.2, 3, h: 9.5) at {x: -20.1*cos(-15), y: -20.1*sin(-15), z: head_z - 12} spin -15
+  well = cut tube(od: 29, id: 16, h: 5) at {x: 0, y: 0, z: head_z - 4}
+  spokes = add box(32, 3, h: 3) at {x: 0, y: 0, z: head_z - 3}
+  spokes2 = add box(3, 32, h: 3) at {x: 0, y: 0, z: head_z - 3}
+}
+
+assembly {
+  tray slide +z range [0, 120] "lift out to fill and clean"
+  stem slide +z range [0, 150] "pull off the pump"
+  cap hinge +z at {x: 0, y: 0} on stem range [-30, 0] "twist, then lift off the stem"
+}
+
+// a cat putting its front paws on the tray
+fixed tray.dish.side(4)
+load 50 N on tray.dish.side(9) toward -z
+check safety_factor(tray, fine: true) >= 2
+
+check sequence("stem=120", "tray=120")
+check single_solid(tank, tray, stem, cap)
+check min_wall(tank, tray, stem, cap) >= 1.6
+check fits_bed(tank, tray, stem, cap, bed: size(210, 210, 220))
+check stays_upright(tank, push: 10 N, with: [tray, stem, cap, pump, water])
+check volume(water) >= litres * 1000000
+check water_left(tray) <= 20 ml
+check printable(tank)
+check printable(tray)
+check printable(stem)
+check printable(cap)
+check sequence("cap=-30")
+check keeps_shape(tank, in: dishwasher)
+check keeps_shape(tray, in: dishwasher)
+check keeps_shape(stem, in: dishwasher)
+check keeps_shape(cap, in: dishwasher)
+require notch_z >= fill_z + 10
+require tray_z >= wall + pump_h + outlet_h + 5
+accept W0544 water "it is the water itself: poured in, not lifted out"
+accept W0577 cap "twist lock: a twelfth of a turn, then it lifts off the stem"

@@ -1,0 +1,97 @@
+1
+  (3 features built; --detail long_beam lists them)
+
+part centre_plate (s235, cut): 220 x 220 x 5 mm (x -110..110, y -110..110, z 10..15), 242,000 mm³, 6 faces
+
+part socket (s235, machined): 67.582 x 63.941 x 300 mm (x -33.791..33.791, y -33.791..30.15, z 65..365), 264,453 mm³, 46 faces, 7 holes or loops through
+  (6 features built; --detail socket lists them)
+
+part mat1 (TPU): 150 x 150 x 10 mm (x -440..-290, y -440..-290, z 0..10), 225,000 mm³, 6 faces
+
+part mat2 (TPU): the same as `mat1`, at x -440..-290, y -75..75, z 0..10
+
+part mat3 (TPU): the same as `mat1`, at x -440..-290, y 290..440, z 0..10
+
+part mat4 (TPU): the same as `mat1`, at x -75..75, y -440..-290, z 0..10
+
+part mat5 (TPU): 220 x 220 x 10 mm (x -110..110, y -110..110, z 0..10), 484,000 mm³, 6 faces
+
+part mat6 (TPU): the same as `mat1`, at x -75..75, y 290..440, z 0..10
+
+part mat7 (TPU): the same as `mat1`, at x 290..440, y -440..-290, z 0..10
+
+part mat8 (TPU): the same as `mat1`, at x 290..440, y -75..75, z 0..10
+
+part mat9 (TPU): the same as `mat1`, at x 290..440, y 290..440, z 0..10
+
+part slab_c1 (reference): 400 x 400 x 40 mm (x -430..-30, y -430..-30, z 15..55), 6,400,000 mm³, 6 faces
+
+part slab_c2 (reference): the same as `slab_c1`, at x -430..-30, y 30..430, z 15..55
+
+part slab_c3 (reference): the same as `slab_c1`, at x 30..430, y -430..-30, z 15..55
+
+part slab_c4 (reference): the same as `slab_c1`, at x 30..430, y 30..430, z 15..55
+
+part mast (reference): 48.3 x 48.3 x 685 mm (x -24.15..24.15, y -24.15..24.15, z 65..750), 246,403 mm³, 4 faces, 1 hole or loop through
+
+part dish (reference): 800 x 99.015 x 850 mm (x -400..400, y -109.15..-10.135, z 175..1025), 3,430,972 mm³, 12 faces, 2 SEPARATE SOLIDS (not joined), 1 hole or loop through
+  (5 features built; --detail dish lists them)
+
+checks
+note[N0201] hardware: 2x M10x25 hex head screw at `socket.taps_a`: length not checked (`socket.taps_a` is the hole it threads into; put `at` on the clearance hole it goes in through, if one is modelled)
+note[N0201] hardware: 2x M10x25 hex head screw at `socket.taps_b`: length not checked (`socket.taps_b` is the hole it threads into; put `at` on the clearance hole it goes in through, if one is modelled)
+note[N0201] hardware: 4x M10 lock nut (jam nut) on each clamp bolt (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x M10 bolt, nut and lug for the earth wire (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make side1 (3174.3 g Steel S235, 404.4 cm³), side2 (3174.3 g Steel S235, 404.4 cm³), side3 (3174.3 g Steel S235, 404.4 cm³), … [more: --detail N0202]
+note[N0110] gaps between parts: `side1` touches `side2` over x 390..440, y 390..440, z 10..60; `side1` touches `side4` over x 390..440, y -440..-390, z 10..60; … [more: --detail N0110]
+note[N0604] print: `mat1` lies on its -z side as modelled: 150 x 150 x 10 mm, 22500 mm² on the bed; needs no support. The same, each at its own place: `mat2`, `mat3`, `mat4`, `mat5`, `mat6`, `mat7`, `mat8`, `mat9`
+note[N0602] material: `mat1` TPU 272.3 g solid, about 272.3 g printed, 93.54 m of filament; `mat2` TPU 272.3 g solid, about 272.3 g printed, 93.54 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 9 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `mat5`; plate 2: `mat1`; plate 3: `mat2`; plate 4: … [more: --detail N0603]
+
+welds
+
+problems
+error[E0206] unknown name `side`
+  --> design.weave:112:33
+   |  for i in 1..4 { weld side[i] to side[if i == 4 then 1 else i + 1] butt }
+   |                                  ^^^^
+   = fix: did you mean `side2` (tried: it clears this; then E0304 refuses only a feature made several times can be indexed, like `posts[2]`; got a part, so fix that next)?
+warning[W0768] gusset_x1: `gusset_x1` (Steel S235, cut from sheet): not straight through the 5 mm sheet, so machined after it is cut out: `seat.side`
+  --> design.weave:48:8
+   = fix: take it through, or say `made: machined`
+warning[W0768] gusset_y1: `gusset_y1` (Steel S235, cut from sheet): not straight through the 5 mm sheet, so machined after it is cut out: `seat.side`
+  --> design.weave:53:8
+   = fix: take it through, or say `made: machined`
+warning[W0520] parts `socket` and `dish` overlap: 1730.485 mm³ of both, within x -25.156..25.156, y -33.791..-25.013, z 324.701..365
+  --> design.weave:103:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0645] weld socket to half_beam1: 19.2 mm of its 74.1 mm has no room for a 4 mm bead
+  --> design.weave:120:3
+   = fix: make the bead smaller, or leave room for it: the part it lies on has to go on for a leg's length past the corner, and the other to stand as high. By a rounded corner (a tube's) there is a groove, not a corner, and its weld is not counted: put the edge on the flat of the wall
+warning[W0645] weld gusset_x1 to socket: 362.8 mm of its 378.6 mm has no room for a 4 mm bead
+  --> design.weave:121:3
+   = fix: make the bead smaller, or leave room for it: the part it lies on has to go on for a leg's length past the corner, and the other to stand as high. By a rounded corner (a tube's) there is a groove, not a corner, and its weld is not counted: put the edge on the flat of the wall
+warning[W0645] weld gusset_y1 to socket: 362.8 mm of its 378.6 mm has no room for a 4 mm bead
+  --> design.weave:123:3
+   = fix: make the bead smaller, or leave room for it: the part it lies on has to go on for a leg's length past the corner, and the other to stand as high. By a rounded corner (a tube's) there is a groove, not a corner, and its weld is not counted: put the edge on the flat of the wall
+warning[W0645] weld socket to long_beam: 56.7 mm of its 201.8 mm has no room for a 4 mm bead
+  --> design.weave:127:1
+   = fix: make the bead smaller, or leave room for it: the part it lies on has to go on for a leg's length past the corner, and the other to stand as high. By a rounded corner (a tube's) there is a groove, not a corner, and its weld is not counted: put the edge on the flat of the wall
+summarised: the full digest is 16955 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 7 warnings; 2 checks pass; first error[E0206] side; fix: did you mean `side2` (tried: it clears this; then E0304 refuses only a feature made several times can be indexed, like `posts[2]`; got a part, so fix that next)…; all of them, with fixes, under `problems` above
+satellite_foot: Ballasted welded steel foot for a 48 mm dish mast on a flat roof, no drilling
+built in 1070 ms, 28 parts, 1 error, 7 warnings; 2 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0206] unknown name `side`
+  --> design.weave:112:33
+   |  for i in 1..4 { weld side[i] to side[if i == 4 then 1 else i + 1] butt }
+   |                                  ^^^^
+   = fix: did you mean `side1` (tried: it clears this; then E0304 refuses only a feature made several times can be indexed, like `posts[2]`; got a part, so fix that next)?
+warning[W0768] gusset_x1: `gusset_x1` (Steel S235, cut from sheet): not straight through the 5 mm sheet, so machined after it is cut out: `seat.side`
+warning[W0768] gusset_y1: `gusset_y1` (Steel S235, cut from sheet): not straight through the 5 mm sheet, so machined after it is cut out: `seat.side`
+warning[W0520] parts `socket` and `dish` overlap: 1730.485 mm³ of both, within x -25.156..25.156, y -33.791..-25.013, z 324.701..365
+warning[W0645] weld socket to half_beam1: 19.2 mm of its 74.1 mm has no room for a 4 mm bead
+warning[W0645] weld gusset_x1 to socket: 362.8 mm of its 378.6 mm has no room for a 4 mm bead
+warning[W0645] weld gusset_y1 to socket: 362.8 mm of its 378.6 mm has no room for a 4 mm bead
+warning[W0645] weld socket to long_beam: 56.7 mm of its 201.8 mm has no room for a 4 mm bead
+wrote a.png (4 views, drawn on the CPU in 137 ms)

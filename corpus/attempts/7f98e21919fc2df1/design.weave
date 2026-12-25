@@ -1,0 +1,228 @@
+design bike_rollers "Folding indoor rollers for a road bike: three 80 mm drums, belt to the front drum"
+
+// ---- what you may want to change ----
+param wheelbase = 1000 in 980..1020      // @user slide the front drum to the mark for your bike
+param rider     = 95 in 50..95           // kg
+param bike      = 10 in 6..14            // kg
+param dynamic   = 2 in 1.5..3            // bumps, sprinting, hopping on: times the standing weight
+param wheel_d   = 672 in 660..690        // 700x25C over the tyre
+param drum_d    = 80 in 80..80
+param drum_l    = 400 in 360..440        // riding width
+param drum_t    = 3 in 2.5..5
+param pair      = 240 in 220..260        // spacing of the two rear drums
+param ahead     = 15 in 5..25            // front drum axis ahead of the front hub
+param rail_t    = 8 in 6..10
+param zr        = 70 in 65..80           // rear drum axis above the floor
+
+// ---- worked out ----
+let rd    = drum_d / 2
+let rw    = wheel_d / 2
+let rise  = sqrt(pow(rw + rd, 2) - pow(pair / 2, 2))      // rear hub above the rear drum axes
+let risef = sqrt(pow(rw + rd, 2) - pow(ahead, 2))
+let zf    = round_down(zr - (risef - rise) + 0.5)         // front axis lower, so the bike stands level
+let xmid  = pair / 2 + 1000 + ahead                       // front drum at 100 cm
+let xf    = pair / 2 + wheelbase + ahead
+let xp    = (xmid + pair / 2) / 2                         // pivot: the front drum folds in between the rear two
+let zp    = 82
+let stop_top = 2 * zp - zf - 10                           // folded, the front bar lands on this
+let x_end = 2 * xp - 43                                   // front bar
+
+let fl_p  = 4                    // plain cap flange
+let fl_b  = 13                   // belt cap flange
+let yd    = (drum_l + fl_p + fl_b) / 2        // half of a drum over its caps
+let yt    = -(fl_b - fl_p) / 2
+let yi_r  = yd + 6               // inner face, rear rails
+let yi_f  = yi_r + rail_t + 2    // inner face, front rails (2 mm washer between)
+let yb    = yd - 6.5             // belt
+let rb    = 36.95                // belt centre line radius in its V groove
+
+// weight on each drum, N
+let w_all  = (rider + bike) * 9.81 * dynamic
+let f_drum = w_all / 2 / (rise / (rw + rd))     // all the weight on the rear wheel, shared by its two drums
+
+let ax = [[0, zr, yi_r], [pair, zr, yi_r], [xf, zf, yi_f]]
+let bars = [[2 * xp - 700, 50, yi_r], [700, 50, yi_f], [x_end, zf, yi_f]]
+
+// ---- drums: three the same ----
+for i in 1..3 {
+  let x = ax[i][1]
+  let z = ax[i][2]
+  let yi = ax[i][3]
+  let ye = yi + rail_t - 0.5
+  part drum[i] material al6061 made: machined color "#c9ced6" {
+    body = cylinder(d: drum_d, h: drum_l) at {x: x, y: yt - drum_l / 2, z: z} along +y
+    bore = cut hole(d: drum_d - 2 * drum_t, depth: drum_l) at {x: x, y: yt - drum_l / 2, z: z} along +y
+  }
+  part cap_plain[i] material al6061 made: machined color "#3a3f47" {
+    flange = cylinder(d: drum_d, h: fl_p) at {x: x, y: -yd, z: z} along +y
+    plug   = add cylinder(d: drum_d - 2 * drum_t, h: 20) at {x: x, y: -yd + fl_p, z: z} along +y
+    through_ = cut hole(d: 20, depth: 60) at {x: x, y: -yd, z: z} along +y
+    seat   = cut hole(d: 28, depth: 8) at {x: x, y: -yd, z: z} along +y
+    light  = cut tube(od: 64, id: 38, h: 14) at {x: x, y: -yd + fl_p + 6, z: z} along +y
+  }
+  part cap_belt[i] material al6061 made: machined color "#3a3f47" {
+    flange = cylinder(d: drum_d, h: fl_b) at {x: x, y: yd, z: z} along -y
+    plug   = add cylinder(d: drum_d - 2 * drum_t, h: 20) at {x: x, y: yd - fl_b, z: z} along -y
+    through_ = cut hole(d: 20, depth: 60) at {x: x, y: yd, z: z} along -y
+    seat   = cut hole(d: 28, depth: 8) at {x: x, y: yd, z: z} along -y
+    groove = cut revolve(polygon([32.5, -1.6], [42, -4.99], [42, 4.99], [32.5, 1.6])) at {x: x, y: yb, z: z} along +y
+    light  = cut tube(od: 64, id: 38, h: 14) at {x: x, y: yd - fl_b - 6, z: z} along -y
+  }
+  part bearing_l[i] reference { b = std.ball_bearing("6001") at {x: x, y: -yd, z: z} along +y }
+  part bearing_r[i] reference { b = std.ball_bearing("6001") at {x: x, y: yd, z: z} along -y }
+  part axle[i] material aisi1045 made: machined color "#8d939c" {
+    body = cylinder(d: 12, h: 2 * ye) at {x: x, y: -ye, z: z} along +y
+    mid  = add cylinder(d: 15, h: 2 * yd - 16) at {x: x, y: -yd + 8, z: z} along +y
+    tap_l = cut hole(M6 tap, depth: 22) at {x: x, y: -ye, z: z} along +y
+    tap_r = cut hole(M6 tap, depth: 22) at {x: x, y: ye, z: z} along -y
+  }
+  for k, s in [-1, 1] {
+    part sleeve[i][k] material al6061 made: machined color "#8d939c" {
+      body = tube(od: 17, id: 12.2, h: yi - yd) at {x: x, y: s * yd, z: z} along [0, s, 0]
+    }
+  }
+}
+
+// ---- frame: two rails each half, cut from plate ----
+for k, s in [-1, 1] {
+  part rear_rail[k] material al6082 made: cut color "#1f6feb" {
+    plate = polygon([-40, 30, r: 10], [xp + 18, 30, r: 10], [xp + 18, zp + 18, r: 17.9], [xp - 18, zp + 18, r: 10], [xp - 34, 90, r: 10],
+                    [62, 90, r: 4], [57, stop_top, r: 3], [29, stop_top, r: 3], [24, 90, r: 4], [-40, 90, r: 14], h: rail_t)
+            at {x: 0, y: s * (yi_r + rail_t / 2) + rail_t / 2, z: 0} along -y
+    axles = cut hole(d: 12.1, depth: rail_t) at [{x: 0, y: s * (yi_r + rail_t), z: zr}, {x: pair, y: s * (yi_r + rail_t), z: zr}] along [0, -s, 0]
+    bar   = cut hole(M8 clearance, depth: rail_t) at {x: bars[1][1], y: s * (yi_r + rail_t), z: bars[1][2]} along [0, -s, 0]
+    pivot = cut hole(d: 10.1, depth: rail_t) at {x: xp, y: s * yi_r, z: zp} along [0, s, 0]
+    lock  = cut hole(d: 8.2, depth: rail_t) at {x: xp, y: s * (yi_r + rail_t), z: 48} along [0, -s, 0]
+    pins  = cut hole(5x20 dowel pin, depth: rail_t) at [{x: -20, y: s * yi_r, z: 39}, {x: xp - 44, y: s * yi_r, z: 39}] along [0, s, 0]
+  }
+  part front_rail[k] material al6082 made: cut color "#f2a33a" {
+    plate = polygon([xp - 18, 22, r: 10], [x_end + 18, 22, r: 10], [x_end + 18, 78, r: 14], [xp + 38, 78, r: 10], [xp + 18, zp + 18, r: 10],
+                    [xp - 18, zp + 18, r: 17.9], h: rail_t)
+            at {x: 0, y: s * (yi_f + rail_t / 2) + rail_t / 2, z: 0} along -y
+    reach = cut slot(40 + 12.2, 12.2, h: rail_t) at {x: xmid, y: s * (yi_f + rail_t), z: zf} along [0, -s, 0]
+    bar   = cut hole(M8 clearance, depth: rail_t) at [{x: 700, y: s * (yi_f + rail_t), z: 50}, {x: x_end, y: s * (yi_f + rail_t), z: zf}] along [0, -s, 0]
+    pivot = cut hole(d: 10.1, depth: rail_t) at {x: xp, y: s * yi_f, z: zp} along [0, s, 0]
+    lock  = cut hole(d: 8.2, depth: rail_t) at {x: xp, y: s * (yi_f + rail_t), z: 48} along [0, -s, 0]
+    pins  = cut hole(5x20 dowel pin, depth: rail_t) at [{x: xp + 48, y: s * yi_f, z: 31}, {x: x_end - 12, y: s * yi_f, z: 31}] along [0, s, 0]
+    ticks = cut box(x: 0.8, y: 0.6, z: 5) at [for c in 0..4: {x: xmid - 20 + 10 * c, y: s * (yi_f + rail_t - 0.3), z: 61}]
+    for c, n in ["98", "100", "102"] if k == 1 { num[c] = cut text(n, size: 5, depth: 0.5) at {x: xmid - 40 + 20 * c, y: -(yi_f + rail_t), z: 71} along +y }
+  }
+  part pivot_washer[k] material POM made: machined color "#ffffff" {
+    body = tube(od: 30, id: 10.2, h: 2) at {x: xp, y: s * (yi_r + rail_t), z: zp} along [0, s, 0]
+  }
+  part lock_pin[k] reference color "#d22f27" {
+    shank = cylinder(d: 8, h: 2 * rail_t + 4) at {x: xp, y: s * (yi_f + rail_t), z: 48} along [0, -s, 0]
+    grip  = add cylinder(d: 20, h: 14) at {x: xp, y: s * (yi_f + rail_t), z: 48} along [0, s, 0]
+  }
+  // rubbery shoes under the plate edges
+  for j, fx in [-20, xp - 44] {
+    part rear_foot[k][j] material TPU soft color "#222222" {
+      body = rounded_box(36, 25, h: 46, r: 4) at {x: fx, y: s * (yi_r + rail_t / 2 + 3.5), z: 0}
+      seat = cut box(50, rail_t, h: 20) at {x: fx, y: s * (yi_r + rail_t / 2), z: 30}
+      pin  = cut hole(5x20 dowel pin, depth: 22) at {x: fx, y: s * (yi_r - 5), z: 39} along [0, s, 0]
+    }
+  }
+  for j, fx in [xp + 48, x_end - 12] {
+    part front_foot[k][j] material TPU soft color "#222222" {
+      body = rounded_box(36, 25, h: 38, r: 4) at {x: fx, y: s * (yi_f + rail_t / 2 + 3.5), z: 0}
+      seat = cut box(50, rail_t, h: 20) at {x: fx, y: s * (yi_f + rail_t / 2), z: 22}
+      pin  = cut hole(5x20 dowel pin, depth: 22) at {x: fx, y: s * (yi_f - 5), z: 31} along [0, s, 0]
+    }
+  }
+}
+for i in 1..3 {
+  part crossbar[i] material al6082 made: machined color "#c9ced6" {
+    let yi = bars[i][3]
+    body = cylinder(d: 20, h: 2 * yi) at {x: bars[i][1], y: -yi, z: bars[i][2]} along +y
+    tap_l = cut hole(M8 tap, depth: 24) at {x: bars[i][1], y: -yi, z: bars[i][2]} along +y
+    tap_r = cut hole(M8 tap, depth: 24) at {x: bars[i][1], y: yi, z: bars[i][2]} along -y
+  }
+}
+
+// ---- belt: 6 mm round polyurethane cord, welded into a ring, middle drum to front drum ----
+let cx = xf - pair
+let cz = zf - zr
+let cd = sqrt(cx * cx + cz * cz)
+let ux = cx / cd
+let uz = cz / cd
+let mx = pair + 300 * ux        // where its two halves meet
+let mz = zr + 300 * uz
+part belt material pu90a soft color "#2fbf71" {
+  front = sweep(circle(d: 6), along: path([mx - uz * rb, yb, mz + ux * rb], [xf + ux * rb - uz * rb, yb, zf + uz * rb + ux * rb],
+          [xf + ux * rb + uz * rb, yb, zf + uz * rb - ux * rb], [mx + uz * rb, yb, mz - ux * rb], r: rb - 0.5))
+  rear  = add sweep(circle(d: 6), along: path([mx - uz * rb, yb, mz + ux * rb], [pair - ux * rb - uz * rb, yb, zr - uz * rb + ux * rb],
+          [pair - ux * rb + uz * rb, yb, zr - uz * rb - ux * rb], [mx + uz * rb, yb, mz - ux * rb], r: rb - 0.5)) at {x: 0, y: 0, z: 0}
+}
+
+assembly {
+  front_rail1 hinge [0, -1, 0] at {x: xp, y: 0, z: zp} range [0, 180] "folds in half"
+  front_rail2 with front_rail1
+  for i in 2..3 { crossbar[i] with front_rail1 }
+  for k in 1..2, j in 1..2 { front_foot[k][j] with front_rail1 }
+  axle3 with front_rail1
+  for k in 1..2 { sleeve[3][k] with front_rail1 }
+  drum2 hinge +y at {x: pair, y: 0, z: zr} continuous "the rear wheel turns it"
+  drum1 hinge +y at {x: 0, y: 0, z: zr} follows drum2 ratio 1
+  drum3 hinge +y at {x: xf, y: 0, z: zf} on front_rail1 follows drum2 ratio 1
+  for i in 1..3 { cap_plain[i] with drum[i]; cap_belt[i] with drum[i] }
+  bearing_l3 with front_rail1
+  bearing_r3 with front_rail1
+  lock_pin1 slide -y range [0, 40] "pull before folding"
+  lock_pin2 slide +y range [0, 40] "pull before folding"
+}
+
+hardware M6x20 socket x4 at rear_rail1.axles, rear_rail2.axles washer: [large, head] "rear axles"
+hardware M6x20 socket x2 at front_rail1.reach, front_rail2.reach washer: [large, head] "front axle: loosen to set the wheelbase"
+hardware M8x25 socket x6 at rear_rail1.bar, rear_rail2.bar, front_rail1.bar, front_rail2.bar "crossbars"
+hardware M10x35 hex bolt x2 at rear_rail1.pivot, rear_rail2.pivot nut: lock washer: both "fold pivots, heads inside"
+hardware 6001 ball bearing x6 at cap_plain1.seat, cap_plain2.seat, cap_plain3.seat, cap_belt1.seat, cap_belt2.seat, cap_belt3.seat
+hardware "25 mm hook-and-loop strap, 400 mm" x1 "holds it shut when folded"
+
+// ---- strength ----
+// `dynamic` times rider and bike, all of it over one pair of tyres' drums at a time
+fixed rear_rail1.pins, front_rail1.pins
+load (f_drum) N on rear_rail1.axles.bore toward -z       // half of two drums
+load (f_drum / 2) N on front_rail1.reach toward -z
+fixed axle3.body.side within y -232..-224.5
+fixed axle3.body.side within y 224.5..232
+load (f_drum / 2) N on axle3.body.side within y -208..-201 toward -z
+load (f_drum / 2) N on axle3.body.side within y 201..208 toward -z
+fixed drum1.bore within y -204..-185
+fixed drum1.bore within y 176..195
+load (f_drum) N on drum1.body.side within y -15..15 toward -z
+fixed cap_belt1.plug.side
+load (f_drum / 2) N on cap_belt1.seat.bore toward -z
+// a foot on the bar while getting on
+fixed crossbar2.body.top, crossbar2.body.bottom
+load (rider * 1.5) kg on crossbar2.body.side within y -45..45
+
+check safety_factor(rear_rail1) >= 3
+check safety_factor(front_rail1) >= 3
+check safety_factor(axle3) >= 3
+check safety_factor(drum1) >= 3
+check safety_factor(cap_belt1) >= 3
+check safety_factor(crossbar2) >= 1.5
+check deflection(drum1) <= 0.5 mm
+check deflection(axle3) <= 0.5 mm
+
+// ---- fit and use ----
+check single_solid(rear_rail1, front_rail1, drum1, cap_plain1, cap_belt1, axle1, belt)
+check sequence("lock_pin1=max, lock_pin2=max", "front_rail1=max")
+let belt_cut = 1920                         // welded ring length; stretched 3 to 8 % over the whole adjustment
+let belt_now = 2 * cd + 2 * pi * rb
+require belt_now >= belt_cut * 1.03
+require belt_now <= belt_cut * 1.08
+require abs((zr + rise) - (zf + risef)) <= 1       // hubs level, mm
+require f_drum / 2 <= 2370                         // static rating of a 6001 bearing, N
+check bottom(drum3) >= 8
+check bottom(belt) >= 6
+check gap(drum1, rear_rail1) >= 3
+check gap(belt, crossbar1) >= 3
+check gap(belt, crossbar2) >= 3
+check top(front_rail1, pose: "front_rail1=180") <= 170
+check gap(drum3, drum2, pose: "front_rail1=180") >= 10
+check gap(drum3, drum1, pose: "front_rail1=180") >= 10
+accept W0768 front_rail1 "the wheelbase marks are engraved 0.5 mm deep after cutting"
+
+variant short_bike { wheelbase: 980 }
+variant long_bike { wheelbase: 1020 }

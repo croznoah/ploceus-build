@@ -1,0 +1,88 @@
+ploceus: fine FEA of `ring` in case clamp gave no result (11.1 s)
+ploceus: fine FEA of `ring` in case clamp gave no result (9.2 s)
+tool_changer: Quarter-turn quick change tool holder, ISO 9409-1-50-4-M6 (63 mm) flange, 3 kg tools
+built in 13370 ms, 4 parts, 2 errors, 1 warning (2 accepted); 4 checks pass, 6 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0532 tool.root, E0641 tool.lugs.bottom, W0762 ring (each with its fix under `problems` at the end)
+
+part robot_flange (reference, al6061): 63 x 63 x 10 mm (x -31.5..31.5, y -31.5..31.5, z 16..26), 25,605.9 mm³, 15 faces
+  (4 features built; --detail robot_flange lists them)
+
+part master (al6061, machined): 73 x 65 x 21 mm (x -36.5..36.5, y -32.5..32.5, z 0..21), 45,782.3 mm³, 36 faces, 5 holes or loops through
+  (11 features built; --detail master lists them)
+
+part ring (al6061, machined): 83 x 83 x 26.2 mm (x -41.5..41.5, y -41.5..41.5, z -10.5..15.7), 41,228.4 mm³, 141 faces, 3 holes or loops through
+  (16 more features built; --detail ring lists them)
+
+part tool (al6061, machined): 72.6 x 65 x 15 mm (x -36.3..36.3, y -32.5..32.5, z -15..0), 42,552.9 mm³, 37 faces, 1 hole or loop through
+  root     fillet                                            FAILED (see problems)
+  (14 more features built; --detail tool lists them)
+
+checks
+  pass  single_solid(master)  [C0101]
+  pass  single_solid(ring)  [C0101]
+  pass  single_solid(tool)  [C0101]
+  pass  sequence("ring=90", "tool=40")  (nothing runs into anything: `ring` to 90°, then `tool` to 40 mm; that is the whole range of `ring`, `tool` [tier: every pair of parts, exactly, at 88 poses along the way])  [C0426]
+  skip  safety_factor(ring, case: clamp) >= 3  (it is the line `load 800 N tool.lugs.bottom` of case clamp could not be read, so nothing is solved without it: see `problems`; and FEA did not run: FEA of `ring` did not finish within its budget (4.6 s, stopped solving the first mesh; it had 24.2 s of processor time in 10.7 s, 4.7 s of it waiting for a core, the machine's load 7 on 8 cores: the machine was busy, so it may finish on a quieter build); a run that cannot finish gives no figure rather than a different one; a command here may use 90 s of processor time, all threads together, and a longer run would have ended the build: put `fine: true` on one check at a time (what is solved is kept for the next build), or ask it of a slice of the part)  [C0303]
+  skip  safety_factor(master, case: clamp) >= 3  (it is the line `load 800 N tool.lugs.bottom` of case clamp could not be read, so nothing is solved without it: see `problems`; and FEA did not run: the time a build has for longer runs went on the other cases and parts before case clamp of `master`: build again and it goes on with this one (what is solved is kept); for a run of up to 20 s (cached once done), write the check as `check safety_factor(master, case: clamp, fine: true) >= 3`)  [C0303]
+  skip  assembly_safety(tool, case: swing, tight: 4000 N) >= 3  (How the parts round of `tool` could not be worked out: meshing failed: ran out of time recovering the surface in the volume mesh (321 surface triangles still missing from the volume mesh, the first near (5.2, -40.8, -2.7)). The part that could not be cut into pieces is `ring`)  [C0439]
+  skip  assembly_safety(tool, case: swing_y, tight: 4000 N) >= 3  (How the parts round of `tool` could not be worked out: meshing failed: ran out of time refining the surface. The part that could not be cut into pieces is `ring`)  [C0439]
+  skip  assembly_safety(tool, case: pull, tight: 4000 N) >= 3  (How the parts round of `tool` could not be worked out: meshing failed: ran out of time refining the surface. The part that could not be cut into pieces is `ring`)  [C0439]
+  skip  joint_gap(tool, master, case: swing, tight: 4000 N) <= 0.05 mm  (How the parts round of `tool` could not be worked out: meshing failed: ran out of time recovering the surface in the volume mesh (321 surface triangles still missing from the volume mesh, the first near (5.2, -40.8, -2.7)). The part that could not be cut into pieces is `ring`)  [C0440]
+note[N0300] motion: `ring` hinge about -z through (0, 0, 0), 0..90°: moves freely, hits nothing on the way; stopped at 0° (`ring` meets `tool`); past 90° it runs on 8 to 20° until `ring` meets `tool`
+note[N0300] motion: `tool` slide along -z, 0..40 mm: hits nothing in the order of the `sequence` check (moved on its own it runs into `ring`)
+note[N0200] screws: M6 through `master.screws`: `tool` sits over 4 of 4 (3.95 mm out), so drive them before it goes on
+note[N0102] stands on the table (z -15) on: `tool.hub` within x -31.9..31.9, y -31.9..31.9; `tool.pilot` within x -15.8..15.8, y -15.8..15.8; `tool.taps` (4 … [more: --detail N0102]
+note[N0201] hardware: 4x M6x16 socket at `master.screws`: 16 mm long, driven toward +z, from its seat, 6.5 mm down; thread 6.5 mm into `robot_flange`
+note[N0201] hardware: 2x 6x16 dowel pin at `master.pins`: in a d6 hole 9 mm deep, so 7 mm of its 16 mm stands out of the face
+note[N0201] hardware: 1x 6x14 dowel pin at `master.key`: in a d6 hole 8 mm deep, so 6 mm of its 14 mm stands out of the face
+note[N0201] hardware: 1x 4 ball catch at `master.ball`: in a d4 hole, level with the face
+note[N0201] hardware: 2x M4x8 set screw at `ring.stops`: 8 mm long, 0.3 mm down from the face, its tip 0.7 mm short of `master`, 4.6 mm of thread held
+note[N0202] bill of materials: make master (123.6 g Aluminium 6061-T6, 45.8 cm³), ring (111.3 g Aluminium 6061-T6, 41.2 cm³), tool (114.9 g Aluminium 6061-T6, … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `ring`: 36 (16 curved within [x -35.9..35.9, y -35.9..35.9, z -10.5..15.7]; 20 along z within [x -37.3..41.5, y -41.5..37.3, z -9.7..14.9])
+note[N0111] sharp outside edges running into the rounds on `tool`: 2 (2 along z [x -0.6, y -32.5, z -14.4..-10.5] [x 0.6, y -32.5, z -14.4..-10.5])
+note[N0110] gaps between parts: `robot_flange` touches `master` over x -30..30, y -30..30, z 16..20.4; `robot_flange` to `ring` 0.3 mm at the closest, near … [more: --detail N0110]
+note[N0760] making: `master`, machined, of Aluminium 6061-T6: held 3 ways up, cut from +z, -z, +x; a cutter reaches every face, no sharp inside corners, 13 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `ring`, machined, of Aluminium 6061-T6: held 7 ways up, cut from -z, +z, -y, +y, +x, -x, (0.68, -0.73, 0); no sharp inside corners, 3 holes a drill makes, walls 0.8 mm or more
+note[N0600] structural: `ring` case clamp: the line `load 800 N tool.lugs.bottom` of case clamp could not be read, so nothing is solved without it: see … [more: --detail N0600]
+note[N0600] structural: `master` case clamp: the line `load 800 N tool.lugs.bottom` of case clamp could not be read, so nothing is solved without it: see … [more: --detail N0600]
+note[N0705] simulations: 5 checks simulated after the build (1 pass, 0 fail), not answered: `assembly_safety(tool, case: swing, tight: 4000 N) >= 3`, … [more: --detail N0705]
+note[N0703] balance: `ring` (111.317 g) turns about the z axis through (0, 0, 0): centre of mass (0, 0, 4.2) at 0 mm from the axis, inertia 158366 g·mm² about it
+note[N0590] accepted W0577 ("goes on from the flange side with its lugs in the master's two gaps, before the master is bolted up"): `ring` and `master` are … [more: --detail N0590]
+note[N0590] accepted W0577 ("bayonet: comes out straight down once the ring is turned 90 degrees (sequence check)"): `tool` and `ring` are locked together: … [more: --detail N0590]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case swing: 2 loads, 1 support; the loads add up to 88.29 N toward +x
+    force 88.29 N over tool.hub.bottom (2,310.8 mm², 1 face) toward +x on `tool`, acting 100 mm off that, which twists it with 8.829 N·m, along the face: it drags on it and does not push into it
+    fixed master.screws on `master` (1,929.7 mm², 12 faces, facing -z)
+  case swing_y: 2 loads, 1 support; the loads add up to 88.29 N toward +y
+    force 88.29 N over tool.hub.bottom (2,310.8 mm², 1 face) toward +y on `tool`, acting 100 mm off that, which twists it with 8.829 N·m, along the face: it drags on it and does not push into it
+    fixed master.screws on `master` (1,929.7 mm², 12 faces, facing -z)
+  case pull: 1 load, 1 support; the loads add up to 88.29 N toward -z
+    force 88.29 N over tool.hub.bottom (2,310.8 mm², 1 face) toward -z on `tool`
+    fixed master.screws on `master` (1,929.7 mm², 12 faces, facing -z)
+  case clamp: 2 loads, 3 supports; the loads add up to 1600 N toward -z
+    force 800 N over ring.lugs.bottom (1,364 mm², 1 face) toward -z on `ring`; it does not turn it about its hinge
+    force 800 N over master.disc.top (871.4 mm², 1 face) toward -z on `master`
+    fixed master.screws on `master` (1,929.7 mm², 12 faces, facing -z)
+    fixed ring.lip.bottom on `ring` (1,345.1 mm², 1 face, facing -z)
+    fixed tool.hub.top on `tool` (3,148.6 mm², 1 face, facing +z), with the ends of `lugs` level with it: they are held there too
+
+problems
+error[E0532] tool.root: `edges(wedge.floor, hub.side), edges(wedge_b.floor, hub.side)` matches no sharp edges of the part
+  --> design.weave:84:19
+   |  root   = fillet edges(wedge.floor, hub.side), edges(wedge_b.floor, hub.side) 0.5
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+error[E0641] `tool.lugs.bottom`: `tool.lugs` has no face `bottom` left in the finished part (cut away, or it ran out of the part) (`tool.lugs.bottom` faces -z)
+  --> design.weave:114:32
+   |  load 800 N on tool.lugs.bottom toward -z
+   |                ^^^^^^^^^^^^^^^^
+   = fix: its faces are: tool.lugs.side, tool.lugs.top
+   = may only come from `tool.root` failing: fix that first, then look at this again
+warning[W0762] ring: `ring` (Aluminium 6061-T6, machined): no straight cutter reaches `wall.bore`, `lip.bottom`, `wedge_b.opening` and 11 more from any side: 2522.7 mm² (`lip.bottom` faces -z, `wedge_b.opening` faces +z tilted 3° toward -y)
+  --> design.weave:58:6
+   = fix: open it to one side, split the part there, or leave it to a T-slot cutter where the slot is plain
+summarised: the full digest is 17507 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 1 warning; 4 checks pass; 6 checks NOT RUN (`skip` under `checks` says why); first error[E0532] tool.root; fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet; all of them, with fixes, under `problems` above
+wrote o.png (4 views, drawn on the CPU in 274 ms)

@@ -993,27 +993,29 @@ catalog push_fitting "Push-in tube fitting, straight" @"https://www.thepneumatic
   kind:  fitting
   words: ["push fitting", "push-in fitting", "pneumatic fitting", "bowden fitting", "push in fitting", "pc4"]
   group: "Tubes and fittings"
-  hole:  d
+  hole:  tap_d
+  depth: thread_l
+  note:  "Its thread (M6, or G and R 1/8 to 1/2) screws in: tap_d is the drill, and the hole is then tapped."
   sits:  face
   look:  {thread: brass, seat: brass, body: black_plastic, ring: blue_plastic}
-  sizes: [tube, d, thread_l, length, flats]
-  "PC4-M6":  [4, 6, 3.8, 20.8, 10]
-  "PC4-01":  [4, 9.728, 8, 21, 10]
-  "PC4-02":  [4, 13.157, 11, 22.5, 14]
-  "PC6-M6":  [6, 6, 3.8, 22.9, 12]
-  "PC6-01":  [6, 9.728, 8, 22.3, 12]
-  "PC6-02":  [6, 13.157, 11, 23.7, 14]
-  "PC6-03":  [6, 16.662, 12, 24.5, 17]
-  "PC8-01":  [8, 9.728, 8, 27.9, 14]
-  "PC8-02":  [8, 13.157, 11, 26.6, 14]
-  "PC8-03":  [8, 16.662, 12, 25.5, 17]
-  "PC10-01": [10, 9.728, 8, 30.3, 17]
-  "PC10-02": [10, 13.157, 11, 29.8, 17]
-  "PC10-03": [10, 16.662, 12, 29.3, 17]
-  "PC10-04": [10, 20.955, 15, 30.4, 21]
-  "PC12-02": [12, 13.157, 11, 35.9, 21]
-  "PC12-03": [12, 16.662, 12, 31.9, 21]
-  "PC12-04": [12, 20.955, 15, 33.9, 21]
+  sizes: [tube, d, thread_l, length, flats, tap_d]
+  "PC4-M6":  [4, 6, 3.8, 20.8, 10, 5]
+  "PC4-01":  [4, 9.728, 8, 21, 10, 8.8]
+  "PC4-02":  [4, 13.157, 11, 22.5, 14, 11.8]
+  "PC6-M6":  [6, 6, 3.8, 22.9, 12, 5]
+  "PC6-01":  [6, 9.728, 8, 22.3, 12, 8.8]
+  "PC6-02":  [6, 13.157, 11, 23.7, 14, 11.8]
+  "PC6-03":  [6, 16.662, 12, 24.5, 17, 15.3]
+  "PC8-01":  [8, 9.728, 8, 27.9, 14, 8.8]
+  "PC8-02":  [8, 13.157, 11, 26.6, 14, 11.8]
+  "PC8-03":  [8, 16.662, 12, 25.5, 17, 15.3]
+  "PC10-01": [10, 9.728, 8, 30.3, 17, 8.8]
+  "PC10-02": [10, 13.157, 11, 29.8, 17, 11.8]
+  "PC10-03": [10, 16.662, 12, 29.3, 17, 15.3]
+  "PC10-04": [10, 20.955, 15, 30.4, 21, 19.1]
+  "PC12-02": [12, 13.157, 11, 35.9, 21, 11.8]
+  "PC12-03": [12, 16.662, 12, 31.9, 21, 15.3]
+  "PC12-04": [12, 20.955, 15, 33.9, 21, 19.1]
   seat   = hex(af: flats, h: 0.35 * (length - thread_l))
   thread = add cylinder(d: d, h: thread_l) on seat.bottom
   body   = add cylinder(d: 0.95 * flats, h: 0.5 * (length - thread_l)) on seat.top

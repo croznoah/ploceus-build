@@ -273,7 +273,7 @@ impl Ev {
                 }
             };
             let (summary, status) = match result {
-                Ok(s) => (s, Status::Ok),
+                Ok(s) => (s + &self.swell.take().unwrap_or_default(), Status::Ok),
                 Err((summary, Fail::Cascade(dep))) => {
                     pm.failed.push(f.name.name.clone());
                     (summary, Status::Skipped(dep))
@@ -403,7 +403,11 @@ impl Ev {
                 }
                 Some(g)
             }
-            ShapeKind::Freeform(spec) if !matches!(spec.as_ref(), crate::freeform::Spec::Texture(_)) => Some(crate::freeform::build(spec, sh.h, name, matches!(mode, Mode::Cut | Mode::Intersect), span)?),
+            ShapeKind::Freeform(spec) if !matches!(spec.as_ref(), crate::freeform::Spec::Texture(_)) => {
+                let b = crate::freeform::build(spec, sh.h, name, matches!(mode, Mode::Cut | Mode::Intersect), span)?;
+                self.swell = crate::freeform::swells(spec, &b);
+                Some(b)
+            }
             _ => None,
         };
         // A component stands in for its footprint where the code below needs a profile.
@@ -3941,7 +3945,7 @@ fn caps(b: &Body, f: FaceId, g: FaceId, e: EdgeId) -> bool {
 }
 
 /// Half the profile's extent along its x and y.
-fn profile_extent(p: &Profile) -> ploceus_geom::Vec2 {
+pub(crate) fn profile_extent(p: &Profile) -> ploceus_geom::Vec2 {
     let mut e = v2(0.0, 0.0);
     for seg in &p.outer.segs {
         match seg {

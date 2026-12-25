@@ -100,6 +100,7 @@ pub(crate) fn plate(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
     Ok(Answer {
         tier: format!("reduced: {}", r.facts()[0].split(':').next().unwrap_or("plate")),
         first_mesh: None,
+        one_mesh: false,
         fea: false,
         max_defl: r.max_deflection,
         defl_at: centre,
@@ -231,6 +232,7 @@ pub(crate) fn vessel(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &
     Ok(Answer {
         tier: format!("reduced: pressure vessel, {}", sh.facts()[0].split(':').next().unwrap_or("shell")),
         first_mesh: None,
+        one_mesh: false,
         fea: false,
         max_defl: defl,
         defl_at,

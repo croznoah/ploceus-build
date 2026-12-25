@@ -1,0 +1,117 @@
+tool_changer: Quarter-turn quick change tool holder, ISO 9409-1-50-4-M6 (63 mm) flange, 3 kg tools
+built in 2373 ms, 4 parts, 6 errors, 7 warnings; 4 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0514 ring.rims, E0514 ring.stops, E0514 ring.t_lock, E0514 ring.t_open, E0514 ring.m_lock, E0514 ring.m_open and 7 more (each with its fix under `problems` at the end)
+
+part robot_flange (reference, al6061): 63 x 63 x 10 mm (x -31.5..31.5, y -31.5..31.5, z 16..26), 25,605.9 mm³, 15 faces
+  (4 features built; --detail robot_flange lists them)
+
+part master (al6061, machined): 73 x 65 x 21 mm (x -36.5..36.5, y -32.5..32.5, z 0..21), 45,782.3 mm³, 36 faces, 5 holes or loops through
+  (11 features built; --detail master lists them)
+
+part ring (al6061, machined): 83 x 83 x 26.2 mm (x -41.5..41.5, y -41.5..41.5, z -10.5..15.7), 41,471.9 mm³, 39 faces, 1 hole or loop through
+  rims        chamfer                                FAILED (see problems)
+  stops       hole d3.3 (M4 tap)                     FAILED (see problems)
+  t_lock      text "LOCK" size 4 h0.4                FAILED (see problems)
+  t_open      text "OPEN" size 4 h0.4                FAILED (see problems)
+  m_lock      box 1.2x5x0.5                          FAILED (see problems)
+  m_open      box 1.2x5x0.5                          FAILED (see problems)
+  (11 more features built; --detail ring lists them)
+
+part tool (al6061, machined): 72.6 x 65 x 15 mm (x -36.3..36.3, y -32.5..32.5, z -15..0), 42,552.9 mm³, 37 faces, 1 hole or loop through
+  (14 more features built; --detail tool lists them)
+
+checks
+  pass  single_solid(master)  [C0101]
+  pass  single_solid(ring)  [C0101]
+  pass  single_solid(tool)  [C0101]
+  pass  sequence("ring=90", "tool=40")  (nothing runs into anything: `ring` to 90°, then `tool` to 40 mm; that is the whole range of `ring`, `tool` [tier: every pair of parts, exactly, at 88 poses along the way])  [C0426]
+note[N0300] motion: `ring` hinge about -z through (0, 0, 0), 0..90°: moves freely, hits nothing on the way; stopped at 0° (`ring` meets `tool`); past 90° it runs on 8 to 20° until `ring` meets `tool`
+note[N0300] motion: `tool` slide along -z, 0..40 mm: hits nothing in the order of the `sequence` check (moved on its own it runs into `ring`)
+note[N0200] screws: M6 through `master.screws`: `tool` sits over 4 of 4 (3.95 mm out), so drive them before it goes on
+note[N0102] stands on the table (z -15) on: `tool.hub` within x -31.9..31.9, y -31.9..31.9; `tool.pilot` within x -15.8..15.8, y -15.8..15.8; `tool.taps` (4 … [more: --detail N0102]
+note[N0201] hardware: 4x M6x16 socket at `master.screws`: 16 mm long, driven toward +z, from its seat, 6.5 mm down; thread 6.5 mm into `robot_flange`
+note[N0201] hardware: 2x 6x16 dowel pin at `master.pins`: in a d6 hole 9 mm deep, so 7 mm of its 16 mm stands out of the face
+note[N0201] hardware: 1x 6x14 dowel pin at `master.key`: in a d6 hole 8 mm deep, so 6 mm of its 14 mm stands out of the face
+note[N0201] hardware: 1x 4 ball catch at `master.ball`: in a d4 hole, level with the face
+note[N0202] bill of materials: make master (123.6 g Aluminium 6061-T6, 45.8 cm³), ring (112 g Aluminium 6061-T6, 41.5 cm³), tool (114.9 g Aluminium 6061-T6, … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `tool`: 2 (2 along z [x -0.6, y -32.5, z -14.4..-10.5] [x 0.6, y -32.5, z -14.4..-10.5])
+note[N0110] gaps between parts: `robot_flange` touches `master` over x -30..30, y -30..30, z 16..20.4; `robot_flange` to `ring` 0.3 mm at the closest, near … [more: --detail N0110]
+note[N0760] making: `master`, machined, of Aluminium 6061-T6: held 3 ways up, cut from +z, -z, +x; a cutter reaches every face, no sharp inside corners, 13 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `tool`, machined, of Aluminium 6061-T6: held 3 ways up, cut from -z, +z, -y; a cutter reaches every face, 8 holes a drill makes, walls 0.8 mm or more
+note[N0600] structural: `ring` case main: not a clean beam, plate or pressure vessel (material reaches 19.5 mm behind the held face: it is held part way along, … [more: --detail N0600]
+note[N0705] simulations: 1 check simulated after the build (1 pass, 0 fail); each says which tier answered it
+note[N0703] balance: `ring` (111.974 g) turns about the z axis through (0, 0, 0): centre of mass (0, 0, 4.2) at 0 mm from the axis, inertia 159429 g·mm² about it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 3 supports; the loads add up to 800 N toward -z
+    force 800 N over ring.lugs.bottom (1,542.3 mm², 1 face) toward -z on `ring`; it does not turn it about its hinge
+    fixed master.screws on `master` (1,929.7 mm², 12 faces, facing -z)
+    fixed ring.lip.bottom on `ring` (1,345.1 mm², 1 face, facing -z)
+    fixed tool.hub.top on `tool` (3,148.6 mm², 1 face, facing +z), with the ends of `lugs` level with it: they are held there too
+
+problems
+error[E0514] ring.rims: `wall` has no face `side`
+  --> design.weave:67:20
+   |  rims   = chamfer edges(wall.top, wall.side), edges(wall.bottom, wall.side) 0.8
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `wall.outside` (not tried in time, so build it to check)? Its faces: outside, bore, bottom, top
+error[E0514] ring.stops: `wall` has no face `side`
+  --> design.weave:69:32
+   |  stops  = cut hole(M4 tap) on wall.side at [{angle: stop_a, z: disc_h/2}, {angle: stop_a + 180, z: disc_h/2}] through wall
+   |                               ^^^^^^^^^
+   = fix: did you mean `wall.outside` (not tried in time, so build it to check)? Its faces: outside, bore, bottom, top
+   = may only come from `ring.rims` failing: fix that first, then look at this again
+error[E0514] ring.t_lock: `wall` has no face `side`
+  --> design.weave:72:53
+   |  t_lock = cut text("LOCK", size: 4, depth: 0.4) on wall.side at {angle: -90, z: -3}
+   |                                                    ^^^^^^^^^
+   = fix: did you mean `wall.outside` (not tried in time, so build it to check)? Its faces: outside, bore, bottom, top
+   = may only come from `ring.rims` failing: fix that first, then look at this again
+error[E0514] ring.t_open: `wall` has no face `side`
+  --> design.weave:73:53
+   |  t_open = cut text("OPEN", size: 4, depth: 0.4) on wall.side at {angle: 0, z: -3}
+   |                                                    ^^^^^^^^^
+   = fix: did you mean `wall.outside` (not tried in time, so build it to check)? Its faces: outside, bore, bottom, top
+   = may only come from `ring.rims` failing: fix that first, then look at this again
+error[E0514] ring.m_lock: `wall` has no face `side`
+  --> design.weave:74:39
+   |  m_lock = cut box(1.2, 5, h: 0.5) on wall.side at {angle: -90, z: -8}
+   |                                      ^^^^^^^^^
+   = fix: did you mean `wall.outside` (not tried in time, so build it to check)? Its faces: outside, bore, bottom, top
+   = may only come from `ring.rims` failing: fix that first, then look at this again
+error[E0514] ring.m_open: `wall` has no face `side`
+  --> design.weave:75:39
+   |  m_open = cut box(1.2, 5, h: 0.5) on wall.side at {angle: 0, z: -8}
+   |                                      ^^^^^^^^^
+   = fix: did you mean `wall.outside` (not tried in time, so build it to check)? Its faces: outside, bore, bottom, top
+   = may only come from `ring.rims` failing: fix that first, then look at this again
+warning[W0577] `ring` and `master` are locked together: neither comes off the other in a straight line along x, y or z, the only moves tried (they interlock around x -36.5..36.5, y -32.5..32.5, z 0..15.7). They cannot be put together as modelled. Moved up it stops after 7.34 mm: `ring.wedge`, `ring.eye` against `master.ball`, `master.disc` within [x 25.31..36.5, y -23.22..23.22, z 0..3.56]; `ring.wedge_b`, `ring.eye` against `master.disc`, `master.gaps_b` within [x -36.5..-25.31, y -23.22..23.22, z 0..3.56].
+  --> design.weave:58:6
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid. If it goes in with a turn or a tilt (a bayonet, a cam lock), `accept W0577` with how. If it bends its way in (a zip tie, a strap, a cable), say so: `part … reference soft`. If the printed part snaps on, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0577` with that as the reason
+   = may only come from `ring.rims` failing: fix that first, then look at this again
+warning[W0731] ring.wedge: `wedge` breaks into the wall of `eye` (the hole on the axis of the `ring` hinge "quarter turn to open") near (29.1, -15.1, -4.2): it bears on a split wall there and the part cracks or works loose
+  --> design.weave:60:3
+   = fix: move or shrink `wedge` to stay 1 mm or more clear of `eye` (the least change: its x low side from 0 to 33.8 or more): `wedge` spans x 0..37.7, y -37.7..37.7, z -7..-2, `eye` x -32.8..32.8, y -21.5..21.5, z -10.5..-3.9
+   = may only come from `ring.rims` failing: fix that first, then look at this again
+warning[W0731] ring.wedge_b: `wedge_b` breaks into the wall of `eye` (the hole on the axis of the `ring` hinge "quarter turn to open") near (-25.5, 20.6, -3.9): it bears on a split wall there and the part cracks or works loose
+  --> design.weave:61:3
+   = fix: move or shrink `wedge_b` to stay 1 mm or more clear of `eye` (the least change: its x high side from 0 to -33.8 or less): `wedge_b` spans x -37.7..0, y -37.7..37.7, z -7..-3, `eye` x -32.8..32.8, y -21.5..21.5, z -10.5..-3.9
+   = may only come from `ring.rims` failing: fix that first, then look at this again
+warning[W0536] ring.open_b: `open_b` leaves `ring` with solids touching only along a line near (0, 0, -7.75): zero thickness there, so it prints as separate pieces or with a crack
+  --> design.weave:63:3
+   = fix: move `open_b` by (0, 1, 0) mm (x, y, z; tried: no wall of zero thickness is left)
+   = may only come from `ring.rims` failing: fix that first, then look at this again
+warning[W0577] `tool` and `ring` are locked together: neither comes off the other in a straight line along x, y or z, the only moves tried (they interlock around x -36.3..36.3, y -32.5..32.5, z -10.5..0). They cannot be put together as modelled. Moved up it stops after 10.94 mm: `tool.lugs`, `tool.open_a` against `ring.lip`, `ring.grip` within [x -36.3..36.3, y -32.4..32.4, z 9..10.94].
+  --> design.weave:78:6
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid. If it goes in with a turn or a tilt (a bayonet, a cam lock), `accept W0577` with how. If it bends its way in (a zip tie, a strap, a cable), say so: `part … reference soft`. If the printed part snaps on, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0577` with that as the reason
+   = may only come from `ring.rims` failing: fix that first, then look at this again
+warning[W0760] tool: `tool` (Aluminium 6061-T6, machined): 5 sharp inside corners no round cutter leaves, the deepest 23.3 mm, between `wedge.opening` and `hub.side` (`wedge.opening` faces -z tilted 3° toward -y)
+  --> design.weave:78:6
+   = fix: round them: `fillet(5 mm)` on those edges, or a relief hole in each corner
+warning[W0536] tool.open_b: `open_b` leaves `tool` with solids touching only along a line near (0, 0, -2.5): zero thickness there, so it prints as separate pieces or with a crack
+  --> design.weave:83:3
+   = fix: move `open_b` by (0, 1, 1) mm (x, y, z; tried: no wall of zero thickness is left)
+summarised: the full digest is 18462 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 6 errors, 7 warnings; 4 checks pass; first error[E0514] ring.rims; fix: did you mean `wall.outside` (not tried in time, so build it to check)? Its faces: outside, bore, bottom, top; all of them, with fixes, under `problems` above
+wrote o.png (4 views, drawn on the CPU in 334 ms)

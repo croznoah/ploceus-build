@@ -1,0 +1,60 @@
+leaf_teabag_dish: Leaf-shaped dish for used teabags
+built in 126 ms, 1 part, 2 errors, 3 warnings; 1 of 4 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 dish.bowl, E0904 dish.soft, W0599, W0510 dish.midrib, W0510 dish.vein2 (each with its fix under `problems` at the end)
+
+part dish (PETG): 160.681 x 84.767 x 15 mm (x -96.5..64.181, y -42.383..42.383, z 0..15), 96,916.8 mm³, 14 faces
+  blade   loft spline outline through 12 points to spline outline through 12 points (ruled) h15   +93,729.1 mm³  [x -59..65, y -42.88..42.88, z 0..15]
+  bowl    shell                                             FAILED (see problems)
+  rim     fillet 0.9 on 1 edge                                  −151.9 mm³
+  stem    stroke 3 points w9 h8 at …                          +3,339.6 mm³  [x -96.5..-48.98, y -4.5..16.5, z 0..8]
+  soft    fillet                                            not built yet (see problems)
+  midrib  stroke 2 points w2.6 h1.4 at …                            ±0 mm³  [x -43.3..45.3, y -1.3..1.3, z 2.4..3.8]
+  vein2   stroke 3 points w2 h1.4 at …                              ±0 mm³  [x -29..-6, y -28..1, z 2.4..3.8]
+  vein3   stroke 3 points w2 h1.4 at …                              ±0 mm³  [x -29..-6, y -1..28, z 2.4..3.8]
+  vein4   stroke 3 points w2 h1.4 at …                              ±0 mm³  [x -9..14, y -23..1, z 2.4..3.8]
+  vein5   stroke 3 points w2 h1.4 at …                              ±0 mm³  [x -9..14, y -1..23, z 2.4..3.8]
+  vein6   stroke 3 points w2 h1.4 at …                              ±0 mm³  [x 11..34, y -18..1, z 2.4..3.8]
+  vein7   stroke 3 points w2 h1.4 at …                              ±0 mm³  [x 11..34, y -1..18, z 2.4..3.8]
+
+checks
+  pass  single_solid(dish)  [C0101]
+  pass  min_wall(dish) >= 1.6  (min_wall(dish) is 8 mm, between `blade.bottom` and `stem.top` near (-57.2, 2, 4))  [C0201]
+  FAIL  water_held(dish) >= 30 ml  (water_held(dish) is 0 mm³ (0 ml))  [C0211]
+  pass  fits_bed(dish, bed: size(220, 220, 250))  [C0102]
+note[N0112] outline: `dish` front fills 93% of its hull, 10.22 wide per tall, 1 notch (top-left 6% of the hull, 23% deep), 0 holes; right fills 99% of its hull, 5.75 wide per tall, no notches, 0 holes; top fills 87% of its hull, 1.92 wide per tall, 2 notches (top-left 8% of the hull, 39% deep; bottom-left 3% of the hull, 26% deep), 0 holes. The outline is what reads at a glance: compare it with the look (`ploceus … [more: --detail N0112]
+note[N0604] print: `dish` lies on its -z side as modelled: 160.7 x 84.8 x 15 mm, 5631.2 mm² on the bed; needs no support
+note[N0602] material: `dish` PETG 123.1 g solid, about 123.1 g printed, 40.29 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+
+problems
+error[E0520] dish.bowl: the walls (2.4 mm) are thicker than blade.side curves near (54.6, 0, 0): it bends at radius 2.438 mm there, so the inside would fold over itself
+  --> design.weave:20:3
+   |  bowl  = shell blade.top wall
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make the walls thinner than 2.438 mm, or make that curve gentler (smaller sizes tried ((wall) * 0.75, (wall) * 0.5, (wall) * 0.3) do not build either)
+   = kernel: shell in offset, offset-face (folds): blade.side (spline); thickness 2.4; radius 2.4378; at (54.6, 0, 0)
+error[E0904] dish.soft: too large for these edges, where 0.6 builds: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-54.07, -4.50, 8.00), where blade.side and stem.side(5) meet
+  --> design.weave:23:18
+   |  soft  = fillet stem.top.edges 2
+   |                 ^^^^^^^^^^^^^^
+   = fix: `soft  = fillet stem.top.edges 0.6` (tried: it builds): the largest of 1.5, 1, 0.6 that does. Or: that corner is where `blade` and `stem` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): blade.side (spline), stem.side(5) (plane); at (-54.069, -4.5, 8)
+   = may only come from `dish.bowl` failing: fix that first, then look at this again
+warning[W0599] the requirements ask for a look ("Leaf-shaped dish for used teabags": "Leaf-shaped"), but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:1:1
+   |  design leaf_teabag_dish "Leaf-shaped dish for used teabags"
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {`)
+warning[W0510] dish.midrib: `midrib` does not change the part
+  --> design.weave:24:3
+   |  midrib = add stroke([-42*sx, 0], [44*sx, 0], w: 2.6, h: vein_h, round: true) at {x: 0, y: 0, z: wall}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the added shape lies inside the body
+   = may only come from `dish.bowl` failing: fix that first, then look at this again
+warning[W0510] dish.vein2: `vein2` does not change the part
+  --> design.weave:26:5
+   |  vein[2*i + (s + 1)/2] = add stroke([x*sx, 0], [(x + 9)*sx, s*13*sy], [(x + 21)*sx, s*(27 - 5*(i - 1))*sy], w: 2, r: 30, h: vein_h, round: true) at {x: 0, y: 0, z: wall}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the added shape lies inside the body
+   = may only come from `dish.bowl` failing: fix that first, then look at this again
+end: 2 errors, 3 warnings; 1 of 4 checks FAILED; first error[E0520] dish.bowl; fix: make the walls thinner than 2.438 mm, or make that curve gentler (smaller sizes tried ((wall) * 0.75, (wall) * 0.5, (wall) * 0.3) do not build either); all of them, with fixes, under `problems` above

@@ -126,7 +126,7 @@ fn a_later_cut_into_the_wall_of_a_pivot_hole_is_warned() {
 /// is no matter; into the hole the screw does fit, it is.
 #[test]
 fn a_wide_bore_round_a_screw_is_not_its_hole() {
-    let with = |d: f64| evaluate(&format!("part body material steel {{\n  b = cylinder(d: 30, h: 40)\n  bore = cut cylinder(d: {d}, h: 41) at {{x: 0, y: 0, z: 0}}\n  relief = cut cylinder(d: 4, h: 20) at {{x: 0, y: 0, z: 20}} along +x\n}}\nhardware M8x50 socket head screw x1 at body.bore\n"));
+    let with = |d: f64| evaluate(&format!("part body material steel {{\n  b = cylinder(d: 30, h: 40)\n  bore = cut cylinder(d: {d}, h: 41) at {{x: 0, y: 0, z: 0}}\n  relief = cut box(20, 4, 4) at {{x: 10, y: 1, z: 20}}\n}}\nhardware M8x50 socket head screw x1 at body.bore\n"));
     assert!(!has(&with(14.5), "W0731"), "{:#?}", msgs(&with(14.5)));
     assert!(has(&with(8.4), "W0731"), "{:#?}", msgs(&with(8.4)));
 }

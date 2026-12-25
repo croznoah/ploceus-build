@@ -1,0 +1,58 @@
+~/Documents/ploceus-agent-tests/rounds/agent-r29/kit/skills/ploceus-edges/SKILL.md:11:csk   = chamfer edges(plate.top, holes) 0.5  // where the plate's top meets the holes
+~/Documents/ploceus-agent-tests/rounds/agent-r29/kit/skills/ploceus-shapes/SKILL.md:20:| `hole(d: , depth: )` | for `cut`; or a screw size instead of `d` (below). Heads: `csk: <d>` (90° countersink) or `cbore: <d>, cbore_depth: <depth>` | `opening`, `floor`, round `bore`; with a head also round `countersink`, or `seat` and round `counterbore` |
+~/Documents/ploceus-agent-tests/rounds/agent-r29/kit/skills/ploceus-shapes/SKILL.md:54:Own sizes: `hole(d: 3.4, csk: 7)` or `hole(d: 3.4, cbore: 6, cbore_depth: 3)`. A countersink or counterbore is cut on the face the hole is placed on.
+~/Documents/ploceus-agent-tests/rounds/agent-r29/kit/skills/ploceus-sheet/SKILL.md:109:    holes = cut hole(d: 4.5, csk: 9) on body.side(if s < 0 then +x else -x) at [{y: -60, z: 220}, {y: 60, z: 220}] through
+~/Documents/ploceus-agent-tests/rounds/agent-r29/kit/skills/ploceus-sheet/SKILL.md:115:  holes = cut hole(d: 4.5, csk: 9) on body.top at [for x in [-282, 282], y in [-30, 30]: {x: x, y: y}] through
+broom_end_cap: Push-on end cap with hanging loop for a 24 mm broom stick
+built in 80 ms, 2 parts, 3 errors, 0 warnings; 2 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0323 cap.hang, E0540 cap.screw_f, E0540 cap.screw_b (each with its fix under `problems` at the end)
+
+part stick (reference): 24 x 24 x 95 mm (x -12..12, y -12..12, z -60..35), 42,977 mm³, 3 faces
+  rod  cylinder d24 h95 at …       +42,977 mm³  [x -12..12, y -12..12, z -60..35]
+
+part cap (PETG, printed): 30.4 x 30.4 x 70.2 mm (x -15.2..15.2, y -15.2..15.2, z 0..70.2), 19,387.1 mm³, 18 faces, stays on `stick` as modelled, settling 0.17 mm
+  eye       slot 49.4x28.4 at … along -y spin 90               +12,298.7 mm³  [x -14.2..14.2, y -5..5, z 20.8..70.2]
+  soft_eye  fillet 2.5 on outside: 8 edges                        −342.6 mm³
+  body      revolve polygon 7 points (2 smooth) at …           +25,543.3 mm³  [x -15.2..15.2, y -15.2..15.2, z 0..47]
+  hang      polygon(…, arc(…, …), …, …, h: eye_t + 2)            FAILED (see problems)
+  hang_rim  chamfer                                           skipped: uses `hang`, which failed
+  socket    cylinder d24.4 h35 at …                            −16,365.8 mm³  [x -12.2..12.2, y -12.2..12.2, z 0..35]
+  roof      cone d24.4/10 h7 at …                               −1,721.5 mm³  [x -12.2..12.2, y -12.2..12.2, z 35..42]
+  lead      chamfer 0.8 on 1 edge                                  −25.1 mm³
+  screw_f   hole d3.8 csk d7.6                                FAILED (see problems)
+  screw_b   hole d3.8 csk d7.6                                FAILED (see problems)
+
+checks
+  pass  single_solid(cap)  [C0101]
+  pass  min_wall(cap) >= 2.2  (min_wall(cap) is 3 mm, between `body.side(2)` and `socket.side` near (-6.4, 12.1, 24))  [C0201]
+  skip  safety_factor(cap) >= 3  (nothing loads `cap`: add what pushes on it and what holds it, `load 20 N at cap.<feature>.top toward -z` and `fixed cap.<feature>.<face>`)  [C0303]
+note[N0202] bill of materials: make cap (24.6 g PETG, 19.4 cm³); buy 3.5x16 wood screw, 3.5x16 wood screw; not made here stick
+note[N0110] gaps between parts: `stick` to `cap` 0.13 mm at the closest, near (-11.8, -2.4, 35)
+note[N0604] print: `cap` lies on its -z side (`print: -z`): 30.4 x 30.4 x 70.2 mm, 194.5 mm² on the bed; needs no support; bridges `roof.top` 10 mm (within the 15 mm it spans)
+note[N0602] material: `cap` PETG 24.6 g solid, about 24.6 g printed, 8.06 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 0 supports
+
+problems
+error[E0323] cap.hang: expected a length, got a list
+  --> design.weave:25:47
+   |  hang = cut polygon([-0.707*q, 0.707*q], arc([0, -q], [0.707*q, 0.707*q]), [0.414*q, q], [-0.414*q, q], h: eye_t + 2) at {x: 0, y: eye_t/2 + 1, z: eye_z} along -y
+   |                                              ^^^^^^^
+   = downstream: skipped `cap.hang_rim`; everything else was built, so fixing this line is the whole fix for them
+error[E0540] cap.screw_f: `through wall` needs a face to measure the wall from
+  --> design.weave:31:80
+   |  screw_f = cut hole(d: 3.8, csk: 7.6) at {x: 0, y: -ro, z: grip/2 - 5} along +y through wall
+   |                                                                               ^
+   = fix: give `depth:` or use plain `through`
+   = may only come from `cap.hang` failing: fix that first, then look at this again
+error[E0540] cap.screw_b: `through wall` needs a face to measure the wall from
+  --> design.weave:32:78
+   |  screw_b = cut hole(d: 3.8, csk: 7.6) at {x: 0, y: ro, z: grip/2 + 5} along -y through wall
+   |                                                                             ^^
+   = fix: give `depth:` or use plain `through`
+   = may only come from `cap.hang` failing: fix that first, then look at this again
+end: 3 errors, 0 warnings; 2 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0323] cap.hang; all of them, with fixes, under `problems` above
+wrote a.png (3 views, drawn on the CPU in 39 ms)
+wrote b.png (1 view, drawn on the CPU in 85 ms)

@@ -1,0 +1,104 @@
+[
+ {
+  "id": "ff01-chalk-holder",
+  "kind": "easy",
+  "steps": [
+   "chalk holder for 10 mm chalk so my hands stay clean"
+  ]
+ },
+ {
+  "id": "ff02-cable-comb",
+  "kind": "easy",
+  "steps": [
+   "cable comb for 24 pin atx cable, 4 mm sleeves, 2 rows of 12"
+  ]
+ },
+ {
+  "id": "ff03-copper-busbar",
+  "kind": "easy",
+  "steps": [
+   "Copper busbar 20x3 joining four M8 battery terminals at 65 mm pitch, 150 A"
+  ]
+ },
+ {
+  "id": "ff04-wine-crate-shelf",
+  "kind": "medium",
+  "steps": [
+   "a small shelf for 6 wine bottles from one 600x1200 sheet of 12 mm birch ply, cnc router with a 6 mm bit, no screws"
+  ]
+ },
+ {
+  "id": "ff05-hand-plane-tote",
+  "kind": "medium",
+  "steps": [
+   "replacement tote (rear handle) for a stanley no 4 hand plane, 3d printed, long bolt goes through it at an angle"
+  ]
+ },
+ {
+  "id": "ff06-chameleon",
+  "kind": "medium",
+  "steps": [
+   "chameleon hanging on to a shelf edge 18 mm thick, tail curls in a spiral, one piece without supports if you can"
+  ]
+ },
+ {
+  "id": "ff07-sheet-ventilation-cowl",
+  "kind": "medium",
+  "steps": [
+   "stainless wall cowl for a 125 mm duct, rain and birds stay out, bent and riveted from 1 mm sheet, no welding"
+  ]
+ },
+ {
+  "id": "ff08-canoe-paddle-grip",
+  "kind": "medium",
+  "steps": [
+   "T grip and a joint for a two piece canoe paddle, aluminium tube 28x1.5, turns to feather the blade 0 45 or 60 degrees and does not come loose"
+  ]
+ },
+ {
+  "id": "ff09-tape-gun-feeder",
+  "kind": "hard",
+  "steps": [
+   "Foil bag feeder: hopper and auger that drops 20 g of rice per turn, NEMA17, can be washed"
+  ]
+ },
+ {
+  "id": "ff10-stewart-platform",
+  "kind": "hard",
+  "steps": [
+   "Small stewart platform with six 9g servos, carries a phone, plus minus 15 degrees tilt and 15 mm up and down"
+  ]
+ },
+ {
+  "id": "ff11-mill-vise-stop",
+  "kind": "hard",
+  "steps": [
+   "Low profile milling fixture that holds two 80x50x20 aluminium blocks at once with one M12 screw, equal force on both, 14 mm T slots at 63 mm"
+  ]
+ },
+ {
+  "id": "ff12-hospital-table",
+  "kind": "hard",
+  "steps": [
+   "overbed table on wheels, C frame that goes under the bed, top 700x400, height 720 to 1050 with a lock, someone leans on the edge with 40 kg"
+  ]
+ },
+ {
+  "id": "ff13-bug-hotel-edits",
+  "kind": "medium",
+  "steps": [
+   "insect hotel for solitary bees, hang on a fence",
+   "woodpeckers ate the last one",
+   "the tubes should come out for cleaning in winter, and give me a cut list"
+  ]
+ },
+ {
+  "id": "ff14-weather-vane-edits",
+  "kind": "hard",
+  "steps": [
+   "weather vane with a rooster that also reads the direction electronically with an AS5600",
+   "it stops turning in light wind, make it turn easier",
+   "lightning and rain: no water may get to the board, and it goes on a 34 mm mast"
+  ]
+ }
+]

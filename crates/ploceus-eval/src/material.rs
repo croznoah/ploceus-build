@@ -513,7 +513,7 @@ pub(crate) fn unknown(name: &str, at: Span, code: &'static str) -> Diag {
     let d = Diag::error(code, format!("`{name}` is not a material Ploceus knows"), at);
     match suggest(name, names.iter().copied()) {
         Some(s) => d.fix(format!("did you mean `{s}`?")),
-        None => d.fix(format!("`ploceus docs materials` lists them; or give your own: `material {} {{ density: 2.7 g/cm3, E: 69 GPa, yield: 276 MPa }}`", if name.chars().all(|c| c.is_alphanumeric() || c == '_') && !name.is_empty() { name } else { "mine" })),
+        None => d.fix(format!("`ploceus docs materials` lists them; or give your own: `material {} {{ density: 2.7 g/cm3, E: 69 GPa, yield: 276 MPa }}` with its own figures (these are aluminium's)", if name.chars().all(|c| c.is_alphanumeric() || c == '_') && !name.is_empty() { name } else { "mine" })),
     }
 }
 

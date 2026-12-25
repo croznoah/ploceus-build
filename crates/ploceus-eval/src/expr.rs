@@ -793,6 +793,19 @@ impl Ev {
                         PartRef::Other(i) => Some(&self.parts[i].feats),
                         PartRef::Current => cur.map(|p| &p.feats),
                     };
+                    // A cut drawn from its closed end out through a face has its `floor` in the
+                    // air: its floor is the end that is there, whichever way it was drawn.
+                    let body = match pr {
+                        PartRef::Other(i) => self.parts[i].body.as_ref(),
+                        PartRef::Current => cur.and_then(|p| p.body.as_ref()),
+                    };
+                    let there = |role: &str| {
+                        let (base, copy) = crate::value::split_copy(&name);
+                        body.is_some_and(|b| b.faces.iter().flat_map(|x| std::iter::once(&x.tag).chain(&x.merged)).any(|t| t.feature == base && t.role == role && crate::value::is_copy(t.instance, copy)))
+                    };
+                    if f == "floor" && known.iter().any(|r| r == "opening") && known.iter().any(|r| r == "floor") && !there("floor") && there("opening") {
+                        return Ok(Value::Faces(pr, name, vec!["opening".to_string()]));
+                    }
                     if !known.iter().any(|r| r == f) && inner.is_empty() && part_feats.is_some_and(|fs| fs.iter().any(|x| x.name == f)) {
                         Value::Feature(pr, f.to_string())
                     } else if !known.iter().any(|r| r == f) && !inner.is_empty() {
@@ -904,6 +917,9 @@ impl Ev {
         if faces.iter().any(|(r, _)| r == role) {
             return None;
         }
+        // (Of a cut, `side(-z)` is the wall on its -z side, as its `side(-y)` is the one on its -y
+        // side: they face into the cut, the other way.)
+        let want = if faces.iter().any(|(r, _)| r == "opening") { -want } else { want };
         let mut of = faces.iter().filter(|(_, p)| p.as_ref().is_some_and(|p| p.frame.z.dot(want) > 1.0 - 1e-6));
         match (of.next(), of.next()) {
             (Some((r, _)), None) => Some(r.clone()),
@@ -2454,7 +2470,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
                     head = h;
                     d
                 } else {
-                    let hint = "a screw's hole is `M3 clearance`, `M3 tap`, `M3 countersunk` or `M3 counterbore`; a bought part's is its name, `608 bearing` or `M3 insert`; or give `d: 3.4`";
+                    let hint = "a screw's hole is `M3 clearance`, `M3 tap` (`M12x1.5 tap` for a fine thread), `M3 countersunk` or `M3 counterbore`; a bought part's is its name, `608 bearing`, `M3 insert` or `G1/4x13 bsp thread`; or give `d: 3.4`";
                     let it = self_item(own, &w, ws).map_err(|e| match e {
                         Fail::D(d) => {
                             let known = d.message.contains("is not a size");

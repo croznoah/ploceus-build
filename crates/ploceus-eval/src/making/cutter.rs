@@ -92,6 +92,9 @@ fn reach(s: &Shape, r: &mut Report) -> Vec<FaceId> {
     }
     let mut lost = by_face(s, &left);
     lost.retain(|x| !s.broached_face(x.0));
+    // (The drill that makes most of a bore makes all of it: what is not seen of it is by the edge
+    // where it breaks into another.)
+    lost.retain(|x| !bores.contains_key(&x.0) || x.1 > 0.5 * s.on(x.0).map(|t| t.area).sum::<f64>());
     // The sides of an open vee go with the pointed cutter that leaves its bottom.
     if !lost.is_empty() {
         let vees: Vec<_> = s.sharp_inside().into_iter().filter(|c| s.vee(c)).collect();

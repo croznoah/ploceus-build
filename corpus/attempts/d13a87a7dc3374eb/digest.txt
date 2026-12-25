@@ -1,0 +1,60 @@
+vent_opener: Greenhouse roof vent opener: a wax cylinder and an assist spring in a steel scissor arm, with a steel stop against the wind
+built in 25 ms, 10 parts, 3 errors, 2 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0319 -, E0314 asin, E0301 arm_low1.body, W0520 frame, W0520 window_bracket (each with its fix under `problems` at the end)
+
+part frame (reference): 668 x 660 x 60 mm (x -40..628, y -330..330, z -60..0), 5,990,400 mm³, 10 faces, 1 hole or loop through
+  ring   box x668 y660 z60 at …    +26,452,800 mm³  [x -40..628, y -330..330, z -60..0]
+  open_  box x588 y580 z80 at …    −20,462,400 mm³  [x 0..588, y -290..290, z -60..0]
+
+part window (reference): 600 x 600 x 30 mm (x 0..600, y -300..300, z 0.2..30.2), 4,809,600 mm³, 16 faces
+  leaf   box 600x600x30 at …    +10,800,000 mm³  [x 0..600, y -300..300, z 0.2..30.2]
+  under  box 480x480x20 at …    −4,561,920 mm³  [x 60..540, y -240..240, z 0.2..20]
+  over   box 480x480x20 at …    −1,428,480 mm³  [x 60..540, y -240..240, z 24..30.2]
+
+part wax (reference): 201.421 x 25 x 56.752 mm (x 314.74..516.16, y -12.5..12.5, z -76.414..-19.662), 98,174.8 mm³, 3 faces
+  body  cylinder d25 h200 at … along …       +98,174.8 mm³  [x 314.74..516.16, y -12.5..12.5, z -76.41..-19.66]
+
+part wax_rod (reference): 74.325 x 8 x 19.764 mm (x 302.284..376.609, y -4..4, z -45.571..-25.807), 3,719.6 mm³, 3 faces
+  rod  cylinder d8 h74 at … along …        +3,719.6 mm³  [x 302.28..376.61, y -4..4, z -45.57..-25.81]
+
+part window_bracket (ss304, sheet): 36 x 46 x 49 mm (x 576..612, y -23..23, z -49..0), 14,486.8 mm³, 14 faces
+  body  stroke 4 points w3 h36 at … along +x     +14,486.8 mm³  [x 576..612, y -23..23, z -49..0]
+
+part sill_bracket (ss304, sheet): 35 x 53 x 63 mm (x 553..588, y -26.5..26.5, z -77..-14), 21,382.9 mm³, 14 faces
+  body  stroke 4 points w3 h63 at …     +21,382.9 mm³  [x 553..588, y -26.5..26.5, z -77..-14]
+
+part arm_low1 (ss304, cut): nothing built
+  body  polygon(…, …, …, …, …, …, …, …, …, …, …, …, h: t)                          FAILED (see problems)
+  knee  cylinder d8.4 h100                                skipped: uses `body`, which failed
+  foot  cylinder d8.4 h100                                skipped: uses `body`, which failed
+  rear  cylinder d8.4 h100                                skipped: uses `body`, which failed
+  hook  cylinder d8.4 h100                                skipped: uses `body`, which failed
+
+part arm_top1 (ss304, cut): 372.049 x 3 x 98.353 mm (x 196.951..569, y -19.5..-16.5, z -115.504..-17.151), 28,923.4 mm³, 19 faces, 4 holes or loops through
+  body   stroke 2 points w24 h3 at … along -y     +22,549.3 mm³  [x 252..569, y -19.5..-16.5, z -78..-26]
+  crank  stroke 3 points w22 h3 at … along -y      +7,039.2 mm³  [x 196.95..304.05, y -19.5..-16.5, z -115.5..-17.15]
+  knee   cylinder d8.4 h100 at … along -y            −166.3 mm³  [x 259.8..268.2, y -19.5..-16.5, z -70.2..-61.8]
+  tip    cylinder d8.4 h100 at … along -y            −166.3 mm³  [x 552.8..561.2, y -19.5..-16.5, z -42.2..-33.8]
+  push_  cylinder d8.4 h100 at … along -y            −166.3 mm³  [x 288.85..297.25, y -19.5..-16.5, z -32.35..-23.95]
+  tail   cylinder d8.4 h100 at … along -y            −166.3 mm³  [x 203.75..212.15, y -19.5..-16.5, z -108.7..-100.3]
+
+part arm_low2 (ss304, cut): nothing built
+  body  polygon(…, …, …, …, …, …, …, …, …, …, …, …, h: t)                          FAILED (see problems)
+  knee  cylinder d8.4 h100                                skipped: uses `body`, which failed
+  foot  cylinder d8.4 h100                                skipped: uses `body`, which failed
+  rear  cylinder d8.4 h100                                skipped: uses `body`, which failed
+  hook  cylinder d8.4 h100                                skipped: uses `body`, which failed
+
+part arm_top2 (ss304, cut): the same as `arm_top1`, at x 196.95..569, y 16.5..19.5, z -115.5..-17.15
+note[N0102] stands on the table (z -115.5) on: `arm_top1.body` within x 208.8..208.8, y -19.5..-16.5; `arm_top1.crank` within x 208.8..208.8, y -19.5..-16.5; `arm_top2.body` within x 208.8..208.8, y 16.5..19.5; `arm_top2.crank` within x 208.8..208.8, y 16.5..19.5
+note[N0202] bill of materials: make window_bracket (115.9 g Stainless 304, 14.5 cm³), sill_bracket (171.1 g Stainless 304, 21.4 cm³), arm_top1 (231.4 g Stainless 304, 28.9 cm³), arm_top2 (231.4 g Stainless 304, 28.9 cm³); not made here frame, window, wax, wax_rod
+note[N0110] gaps between parts: `frame` touches `sill_bracket` over x 588, y -21.1..21.1, z -60..-14; `window` to `window_bracket` 0.2 mm at the closest, near (600, -16.5, 0.1); `wax` to `arm_top1` 4.01 mm at the closest, near (384.9, -14.5, -42.6); `wax` to `arm_top2` 4 mm at the closest, near (382.9, 14.5, -42.7); `window_bracket` to `arm_top1` 7.02 mm at the closest, near (572.5, -19.8, -37.8); `window_bracket` … [more: --detail N0110]
+note[N0760] making: `window_bracket`, bent from sheet, of Stainless 304: 3 mm sheet, 2 bends, 132.8 × 36 mm flat; one thickness, bends it takes, holes and strips wide enough
+note[N0760] making: `sill_bracket`, bent from sheet, of Stainless 304: 3 mm sheet, 2 bends, 111.8 × 63 mm flat; one thickness, bends it takes, holes and strips wide enough
+note[N0760] making: `arm_top1`, cut from sheet, of Stainless 304: 3 mm sheet, 376.8 × 89.9 mm flat; flat, cut straight through, holes and strips wide enough (the same for `arm_top2`)
+
+problems
+error[E0319] cannot use `-` on a volume and a length (1 more line waits on this)
+  --> design.weave:69:13
+   |  let rope = (shock*wind*window_l/2 - window_kg*9.81*window_l/2*cos(th - pitch)) * da(th) / (sx0*wza(th) - sz0*wxa(th))

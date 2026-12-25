@@ -482,6 +482,10 @@ impl Resolver<'_> {
             && let Some(want) = roles.as_ref().and_then(|r| <&[String; 1]>::try_from(r.as_slice()).ok()).and_then(|[r]| r.strip_prefix("side(")?.strip_suffix(')')).and_then(world_way)
         {
             let of: Vec<usize> = body.faces.iter().enumerate().filter(|(_, f)| f.tag.feature == sel.feature).map(|(k, _)| k).collect();
+            // Of a cut, `side(-z)` is the wall on its -z side, as its `side(-y)` is the one on its
+            // -y side: that one faces into the cut, the other way.
+            let cut = of.iter().any(|&k| matches!(body.faces[k].tag.role.as_str(), "floor" | "opening")) || self.ev.parts[i].feats.iter().find(|f| f.name == crate::value::split_copy(feat).0).is_some_and(|f| f.instances[0].faces.iter().any(|(r, _)| r == "opening"));
+            let want = if cut { -want } else { want };
             if let Some(m) = self.mesh(i) {
                 let mut ways: Vec<(f64, usize)> = of
                     .iter()

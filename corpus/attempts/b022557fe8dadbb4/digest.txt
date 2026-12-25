@@ -1,0 +1,150 @@
+part guide2 (PETG, printed): the same as `guide1`, at x -76..76, y 4..47, z 96..154
+
+part comb2 (PETG, printed): 159.4 x 3 x 32.956 mm (x -79.7..79.7, y 4..7, z 62..94.956), 11,559.2 mm³, 58 faces
+  (3 features built; --detail comb2 lists them)
+
+part gear1 (PETG): 12 x 42 x 41.798 mm (x -98.3..-86.3, y -40.5..1.5, z 79.101..120.899), 12,724.6 mm³, 734 faces, 1 hole or loop through
+  (2 more features built; --detail gear1 lists them)
+
+part gear2 (PETG): 12 x 41.798 x 42 mm (x -98.3..-86.3, y -1.399..40.399, z 79..121), 12,724.6 mm³, 734 faces, 1 hole or loop through
+  (2 features built; --detail gear2 lists them)
+
+part cover (PETG, printed): 23 x 88 x 67 mm (x -109..-86, y -44..44, z 66.5..133.5), 18,911.8 mm³, 29 faces, 2 holes or loops through
+  (4 more features built; --detail cover lists them)
+
+part crank (PETG, printed): 19.7 x 28 x 100 mm (x 86.3..106, y -33.5..-5.5, z 86..186), 28,164.4 mm³, 20 faces, 2 holes or loops through
+  (5 features built; --detail crank lists them)
+
+part knob (PETG, printed): 60 x 29.261 x 29.261 mm (x 106.5..166.5, y -34.13..-4.87, z 160.37..189.63), 29,963 mm³, 6 faces, 1 hole or loop through
+  (3 features built; --detail knob lists them)
+
+part clamp_bolt1 (reference): 15.011 x 13 x 85.3 mm (x -81.506..-66.494, y -36.5..-23.5, z -118.3..-33), 4,796.9 mm³, 10 faces
+  (2 features built; --detail clamp_bolt1 lists them)
+
+part clamp_knob1 (PETG): 38.826 x 40 x 14 mm (x -93.413..-54.587, y -50..-10, z -118.5..-104.5), 14,599 mm³, 22 faces, 1 hole or loop through
+  (4 features built; --detail clamp_knob1 lists them)
+
+part pad1 (TPU): 24 x 24 x 7 mm (x -86..-62, y -42..-18, z -37..-30), 2,970.7 mm³, 5 faces, stays on `table`, `clamp_bolt1` as modelled
+  (2 more features built; --detail pad1 lists them)
+
+part clamp_bolt2 (reference): the same as `clamp_bolt1`, at x 66.49..81.51, y -36.5..-23.5, z -118.3..-33
+
+part clamp_knob2 (PETG): the same as `clamp_knob1`, at x 54.59..93.41, y -50..-10, z -118.5..-104.5
+
+part pad2 (TPU): the same as `pad1`, at x 62..86, y -42..-18, z -37..-30, stays on `clamp_bolt2`, `table` as modelled
+
+part table (reference): 260 x 160 x 30 mm (x -130..130, y -56..104, z -30..0), 1,248,000 mm³, 6 faces
+  top  box x260 y160 z30 at …    +1,248,000 mm³  [x -130..130, y -56..104, z -30..0]
+
+checks
+  pass  single_solid(side1, side2, ramp, guide1, guide2, comb1, comb2, cover, crank, knob, roller_a, roller_b)  [C0101]
+  pass  fits_bed(side1, side2, bed: size(220, 220, 250))  [C0102]
+  pass  fits_bed(ramp, guide1, guide2, comb1, comb2, bed: size(220, 220, 250))  [C0102]
+  FAIL  width(roller_a.ring) >= 149  (width(roller_a.ring) is 5.85 mm (smallest of 13 copies, [1]; each copy is measured on its own and must pass))  [C0204]
+  pass  gap(roller_a, roller_b) >= 0.1  (gap(roller_a, roller_b) is 0.15 mm at the closest, near (-27, 0.5, 100), between `roller_a.ring` and `roller_b.ring`)  [C0202]
+  pass  gap(comb1, roller_a) >= 0.2  (gap(comb1, roller_a) is 0.3 mm at the closest, near (-68.2, -4.6, 93.7), between `comb1.scoop` and `roller_a.core`)  [C0202]
+  pass  gap(comb2, roller_b) >= 0.2  (gap(comb2, roller_b) is 0.3 mm at the closest, near (-73.8, 6.6, 90.3), between `comb2.scoop` and `roller_b.core`)  [C0202]
+  pass  min_wall(side1, side2, ramp, guide1, guide2, cover) >= 1.6  (min_wall(side1, side2, ramp, guide1, guide2, cover) is 2 mm in `cover` (thinnest of 6 parts; `side1` 4.25 mm, `side2` 4.25 mm, `ramp` 2.7 mm, `guide1` 4.2 mm, `guide2` 4.16 mm), between `body.round(3)` and `room.round(3)` near … [more: --detail all]
+note[N0311] mechanism: driven by `roller_a` from 0° to 360°, round and round; `gear2` meshes with it at 1 times its motion (the same way round)
+note[N0300] motion: `roller_a` hinge about -x through (0, -19.5, 100), 0..360° (with `gear2` following at 1x): moves freely, hits nothing
+note[N0200] screws: M4 through `side2.screws`: `crank` sits over 1 of 7 (7.95 mm out), so drive them before it goes on
+note[N0200] screws: M6 through `crank.pin`: `knob` sits over 1 of 1 (52.45 mm out), so drive them before it goes on
+note[N0102] stands on the table (z -118.5) on: `clamp_knob1.body` within x -93.4..-54.6, y -50..-10; `clamp_knob1.grips` (6 copies) within x -93.4..-54.6, y … [more: --detail N0102]
+note[N0201] hardware: 7x M4x16 socket at `side1.screws`: 16 mm long, driven toward +x, from under the head; held by an insert, 6 mm of it past the mouth of the insert in `ramp.ins_l`
+note[N0201] hardware: 1x M8 nut at `side1.trap`: pocket opens +z
+note[N0201] hardware: 1x M5x12 button head screw at `gear1.bore`: length not checked (`gear1.bore` is not a round hole; cut it `hole(M5 clearance)`, or put `at` on the clearance hole the screw goes in through)
+note[N0201] hardware: 2x M4x8.1 heat set insert at `guide1.ins_l`: the screws through `side1.screws` thread into them (the same for `guide2`)
+note[N0201] hardware: 2x M4x8.1 heat set insert at `guide1.ins_r`: the screws through `side2.screws` thread into them (the same for `guide2`)
+note[N0201] hardware: 7x M4x16 socket at `side2.screws`: 16 mm long, driven toward -x, from under the head; held by an insert, 6 mm of it past the mouth of the insert in `ramp.ins_r`
+note[N0201] hardware: 1x M8 nut at `side2.trap`: pocket opens +z
+note[N0201] hardware: 1x M5x12 button head screw at `gear2.bore`: length not checked (`gear2.bore` is not a round hole; cut it `hole(M5 clearance)`, or put `at` on the clearance hole the screw goes in through)
+note[N0201] hardware: 3x M4x8.1 heat set insert at `ramp.ins_l`: the screws through `side1.screws` thread into them
+note[N0201] hardware: 3x M4x8.1 heat set insert at `ramp.ins_r`: the screws through `side2.screws` thread into them
+note[N0201] hardware: 1x M3x4 heat set insert at `side1.lid1`: the screws through `cover.screws` thread into them
+note[N0201] hardware: 1x M3x4 heat set insert at `side1.lid2`: the screws through `cover.screws` thread into them
+note[N0201] hardware: 2x M3x6 socket at `cover.screws`: 6 mm long, driven toward +x, from under the head; held by an insert, 3 mm of it past the mouth of the insert in `side1.lid1`
+note[N0201] hardware: M6x65 socket screws into captive nuts in `crank.trap`: the nut's middle is 60.9 mm below the hole's face and the screw passes 1.5 mm beyond it
+note[N0201] hardware: 1x M6x65 socket at `knob.bolt`: 65 mm long, driven toward -x, from under the head; held by the captive nuts in `crank.trap`
+note[N0202] bill of materials: make roller_a (228.5 g Acetal (POM), 162 cm³), roller_b (222.4 g Acetal (POM), 157.8 cm³), side1 (219.1 g PETG, 172.5 cm³), … [more: --detail N0202]
+note[N0110] gaps between parts: `roller_a` to `roller_b` 0.15 mm at the closest, near (-27, 0.5, 100); `roller_a` to `side1` 0.15 mm at the closest, near … [more: --detail N0110]
+note[N0650] gears: `gear1.g` spur gear 26 teeth, module 1.5, pressure 20 deg: pitch d 39, tip d 42, root d 35.25, base d 36.65
+note[N0650] gears: `gear2.g` spur gear 26 teeth, module 1.5, pressure 20 deg: pitch d 39, tip d 42, root d 35.25, base d 36.65
+note[N0610] print: `gear1` (24 mm²), `gear2` (8 mm²), `pad1` (48.3 mm²), `pad2` (48.3 mm²) have no `print:`, so they are judged lying as modelled (-z down), … [more: --detail N0610]
+note[N0604] print: `side1` lies on its -x side (`print: -x`): 131 x 215 x 24 mm, 16719.8 mm² on the bed; needs support under 2 faces (107.5 mm²): … [more: --detail N0604]
+note[N0604] print: `side2` lies on its +x side (`print: +x`): 131 x 215 x 24 mm, 16744.6 mm² on the bed; needs support under 2 faces (107.5 mm²): … [more: --detail N0604]
+note[N0604] print: `ramp` lies on its +x side (`print: +x`): 76 x 55 x 152 mm, 1095.7 mm² on the bed; needs no support; bridges `ins_r.floor[1]` 5.6 mm, … [more: --detail N0604]
+note[N0604] print: `guide1` lies on its +x side (`print: +x`): 43 x 58 x 152 mm, 886.4 mm² on the bed; needs no support; bridges `ins_r.floor[1]` 5.6 mm, `ins_r.floor[2]` 5.6 mm (within the 15 mm it spans)
+note[N0604] print: `comb1` lies on its +y side (picked by `print: auto`; as modelled it would need 0 mm² of support): 159.4 x 33 x 3 mm, 3996.5 mm² on the bed; needs no support
+note[N0604] print: `guide2` lies on its +x side (`print: +x`): 43 x 58 x 152 mm, 886.5 mm² on the bed; needs no support; bridges `ins_r.floor[1]` 5.6 mm, `ins_r.floor[2]` 5.6 mm (within the 15 mm it spans)
+note[N0604] print: `comb2` lies on its -y side (picked by `print: auto`; as modelled it would need 0 mm² of support): 159.4 x 33 x 3 mm, 4063.8 mm² on the bed; needs no support
+note[N0604] print: `gear1` lies on its -z side as modelled: 12 x 42 x 41.8 mm, 0 mm² on the bed; needs support under 1 face (24 mm²): `g.flank` overhangs at 88 … [more: --detail N0604]
+note[N0604] print: `gear2` lies on its -z side as modelled: 12 x 41.8 x 42 mm, 11.1 mm² on the bed; needs support under 1 face (8 mm²): `g.flank` overhangs at … [more: --detail N0604]
+note[N0604] print: `cover` lies on its -x side (`print: -x`): 88 x 67 x 23 mm, 3796.4 mm² on the bed; needs support under 1 face (162.1 mm²): `tabs.side(-x)` a … [more: --detail N0604]
+note[N0604] print: `crank` lies on its +x side (`print: +x`): 28 x 100 x 19.7 mm, 2044.7 mm² on the bed; needs no support; the load path from `crank.bore` to `crank.pin` runs along the layers (the strong way)
+note[N0604] print: `knob` lies on its -x side (`print: -x`): 29.3 x 29.3 x 60 mm, 219.9 mm² on the bed; needs no support
+note[N0604] print: `clamp_knob1` lies on its -z side as modelled: 38.8 x 40 x 14 mm, 983 mm² on the bed; needs no support; bridges `hexa.opening` 13.3 mm (within the 15 mm it spans) (the same for `clamp_knob2`)
+note[N0604] print: `pad1` lies on its -z side as modelled: 24 x 24 x 7 mm, 401.7 mm² on the bed; needs support under 1 face (48.3 mm²): `tip.floor` a flat … [more: --detail N0604]
+note[N0604] print: `pad2` lies on its -z side as modelled: 24 x 24 x 7 mm, 401.7 mm² on the bed; needs support under 1 face (48.3 mm²): `tip.floor` a flat … [more: --detail N0604]
+note[N0602] material: `side1` PETG 219.1 g solid, about 219.1 g printed, 71.71 m of filament; `side2` PETG 219.2 g solid, about 219.2 g printed, 71.76 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 3 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `side1`, `comb1`, `comb2`, `crank`, `pad1`; plate … [more: --detail N0603]
+note[N0760] making: `roller_a`, machined, of Acetal (POM): held 4 ways up, cut from +y, -y, -x, +x; a cutter reaches every face, no sharp inside corners, 2 holes a drill makes, walls 1.5 mm or more
+note[N0760] making: `roller_b`, machined, of Acetal (POM): held 3 ways up, cut from +y, -y, -x; a cutter reaches every face, no sharp inside corners, 1 hole a drill makes, walls 1.5 mm or more
+note[N0600] structural: `crank` case main: not a clean beam, plate or pressure vessel (it is held by `crank.bore`, round or many-sided faces (holes, pins, a … [more: --detail N0600]
+note[N0703] balance: `roller_a` with `gear1`, `crank`, `knob` (318.468 g) turns about the x axis through (0, -19.5, 100): centre of mass (23.1, -19.5, 112.3) … [more: --detail N0703]
+note[N0703] balance: `gear2` with `roller_b` (238.589 g) runs true: its centre of mass is on its axis, inertia 40020 g·mm² about it
+note[N0593] `pad1` is soft and gives way: parts `clamp_bolt1` and `pad1` overlap: 4.995 mm³ of both, within x -78..-70, y -34..-26, z -37..-33
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 60 N toward +y
+    force 60 N over crank.pin (120.3 mm², 1 face) toward +y on `crank`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side); about `roller_a`'s hinge that is 4.698 N·m around -x
+    fixed crank.bore on `crank` (795.9 mm², 4 faces, facing several ways)
+
+problems
+error[E0202] `plate` is a built-in name
+  --> design.weave:19:5
+   |  let plate  = 10
+   |      ^^^^^
+   = fix: choose another name, e.g. `plate_size`
+error[E0205] feature `core` has the same name as a `param` or `let` of the design
+  --> design.weave:31:3
+   |  core    = cylinder(d: core, h: 2*inner - 0.4) at {x: -inner + 0.2, y: ya, z: axis_z} along +x
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0205] feature `journal` has the same name as a `param` or `let` of the design
+  --> design.weave:33:3
+   |  journal = add cylinder(d: journal, h: 2*outer_x + 0.6) at {x: -outer_x - 0.3, y: ya, z: axis_z} along +x
+   |  ^^^^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0205] feature `core` has the same name as a `param` or `let` of the design
+  --> design.weave:40:3
+   |  core    = cylinder(d: core, h: 2*inner - 0.4) at {x: -inner + 0.2, y: -ya, z: axis_z} along +x
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0205] feature `journal` has the same name as a `param` or `let` of the design
+  --> design.weave:42:3
+   |  journal = add cylinder(d: journal, h: 2*outer_x + 0.3) at {x: -outer_x - 0.3, y: -ya, z: axis_z} along +x
+   |  ^^^^^^^
+   = fix: rename the feature, or the `param` or `let`
+warning[W0751] side1: `side1` lying on its -x side needs support under 107.5 mm²: `trap.side(6)` overhangs at 60 deg from upright (50 prints), 53.8 mm² at [x -70.2..-66.3, y -36.7..-30, z -61..-54]; `trap.side(1)` overhangs at 60 deg from upright (50 prints), 53.8 mm² at [x -70.2..-66.3, y -30..-23.4, z -61..-54] (`trap.side(6)` faces -x tilted 30° toward +y, `trap.side(1)` faces -x tilted 30° toward -y)
+  --> design.weave:50:8
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0755] 4 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `side1` (0.1 mm from `table`), `side2` (0.1 mm from `table`), `gear1` (0.12 mm from `gear2`), `gear2` (0.12 mm from `gear1`)
+  --> design.weave:50:8
+   = fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.2 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: `foot = chamfer edges(body.top, [bores, body]) 0.4` in `side1`; `foot = chamfer edges(body.top, [body, bores]) 0.4` in `side2`; `foot = chamfer edges(g.top, g) 0.4` in `gear1`, `gear2`
+warning[W0530] `comb1` has a wall 0.16 mm thick between `body.side(+y)` and `scoop.side` near (-65.1, -4.1, 94.5) (8 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:77:8
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0751] gear1: `gear1` lying on its -z side needs support under 24 mm²: `g.flank` overhangs at 88 deg from upright (50 prints), 24 mm² at [x -98.3..-86.7, y -37.9..-1.1, z 89.8..89.9] (`g.flank` faces +z tilted 4.1° toward -y)
+  --> design.weave:86:8
+   = fix: print it on its -x side, `part gear1 material PETG print: -x {` (not tried in time, so build it to check) (0 mm² of support there), or chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0754] gear1: `gear1` lying on its -z side stands 41.8 mm tall on 20.6 mm² of bed: too small a foot to stay stuck down
+  --> design.weave:86:8
+   = fix: print it on its -x side, `part gear1 material PETG print: -x {` (not tried in time, so build it to check) (1060.3 mm² on the bed), or widen its foot; a brim in the slicer also helps
+warning[W0751] cover: `cover` lying on its -x side needs support under 162.1 mm²: `tabs.side(-x)` a flat underside sticking out 9 mm over nothing (held at one end only, or cut through on the way across, so it is no bridge), 162.1 mm² at [x -89, y -5..5, z 66.5..133.5]
+  --> design.weave:91:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0752] pad1: `pad1` lying on its -z side bridges too far: `tip.floor` a flat underside bridging 7.9 mm, more than the 6 mm the material spans, 48.3 mm² at [x -77.9..-70.1, y -33.9..-26.1, z -33] (`tip.floor` faces -z)
+  --> design.weave:122:8
+   = fix: print it on its +z side, `part pad1 material TPU print: +z {` (0 mm² of support there), or narrow the opening to 6 mm or less, or split the span with ribs under it: `tip_rib = add box(1.6, 7.88, h: 4) at {x: -73.98, y: -30, z: -37}` as the part's last line (built and checked: the shorter bridges hold)
+summarised: the full digest is 28997 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 5 errors, 7 warnings; 1 of 8 checks FAILED; first error[E0202] plate; fix: choose another name, e.g. `plate_size`; all of them, with fixes, under `problems` above

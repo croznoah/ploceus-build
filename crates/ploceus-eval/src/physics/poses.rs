@@ -157,7 +157,7 @@ pub(crate) fn tip_angle(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer>
             least = (ang, ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0));
         }
     }
-    let posed = if values.is_empty() { String::new() } else { format!(" posed {}", values.iter().map(|(k, v)| format!("{k}={}", trim(*v))).collect::<Vec<_>>().join(", ")) };
+    let posed = if values.is_empty() { String::new() } else { format!(" posed {}", crate::loops::told_pose(&values)) };
     let parts: Vec<String> = group.iter().map(|&k| format!("`{}`", cx.ev.parts[k].name)).collect();
     let what = if least.0 < 0.0 { "falls over: its centre of pressure is past the edge" } else { "tips over the edge" };
     Ok(Answer::Measure(
@@ -194,7 +194,7 @@ pub(crate) fn water_held(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer
     let pools = crate::checks::water_held_mesh(&m, on_counter);
     let r = super::water::analyse_mesh(&m, on_counter);
     let basins = super::water::describe_posed(cx, i, &r, &pose_of(cx, &cx.ev.parts[i].name, &values));
-    let posed = values.iter().map(|(k, v)| format!("{k}={}", trim(*v))).collect::<Vec<_>>().join(", ");
+    let posed = crate::loops::told_pose(&values);
     Ok(Answer::Measure(
         pools.volume,
         Dim::VOLUME,
@@ -221,7 +221,7 @@ fn posed_part(cx: &Cx, pm: &crate::PartModel, values: &[(String, f64)]) -> Optio
 pub(crate) fn posed_measure(cx: &Cx, name: &str, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
     let values = pose_values(cx, named(args, "pose").ok_or("no pose")?)?;
     let rest: Vec<ploceus_lang::ast::Arg> = args.iter().filter(|a| a.name.as_ref().is_none_or(|n| n.name != "pose")).cloned().collect();
-    let posed = values.iter().map(|(k, v)| format!("{k}={}", trim((v * 100.0).round() / 100.0))).collect::<Vec<_>>().join(", ");
+    let posed = crate::loops::told_pose(&values);
     // Only `pose:` (and `to:` for a clearance) besides the parts.
     if let Some(n) = rest.iter().filter_map(|a| a.name.as_ref()).find(|n| !(name == "clearance" && matches!(n.name.as_str(), "on" | "in" | "to"))) {
         return Err(format!("`{name}` takes the part{} and `pose:`, not `{}:`", if matches!(name, "gap" | "clearance") { "s" } else { "" }, n.name));

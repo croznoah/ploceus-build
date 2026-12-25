@@ -1,0 +1,80 @@
+cat_fountain: 2 litre cat water fountain round a 40x40x30 USB pump
+built in 241 ms, 5 parts, 1 error, 2 warnings; 2 of 11 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0642, W0520 cable, W0570 tray (each with its fix under `problems` at the end)
+
+part pump (reference): 40 x 40 x 40 mm (x -20..20, y -20..20, z 3..43), 48,502.7 mm³, 8 faces
+  (2 features built; --detail pump lists them)
+
+part cable (reference): 4 x 129.21 x 105.299 mm (x -2..2, y 20..149.21, z 0.2..105.499), 3,804.6 mm³, 3 faces
+  run  sweep circle d4 along path of 7 points    +3,804.6 mm³  [x -2..2, y 20..149.21, z 0.2..105.5]
+
+part tank (PETG): 192.42 x 192.373 x 109.199 mm (x -96.21..96.21, y -96.21..96.163, z 0..109.199), 267,423 mm³, 14 faces, keeps 2516.5 ml of water standing after a rinse (98.2 mm deep)
+  (3 more features built; --detail tank lists them)
+
+part tray (PETG): 198.42 x 198.42 x 26 mm (x -99.21..99.21, y -99.21..99.21, z 89.199..115.199), 120,398 mm³, 28 faces, 9 holes or loops through
+  (6 more features built; --detail tray lists them)
+
+part riser (PETG, printed): 72 x 72 x 81.199 mm (x -36..36, y -36..36, z 34..115.199), 26,640.6 mm³, 44 faces, 1 hole or loop through
+  (7 features built; --detail riser lists them)
+
+checks
+  skip  safety_factor(tray) >= 2  (the line `load 50 N tray.dish.side(8)` of case main could not be read, so nothing is solved without it: see `problems`)  [C0303]
+  pass  single_solid(tank, tray, riser)  [C0101]
+  pass  min_wall(tank, tray, riser) >= 1.6  (min_wall(tank, tray, riser) is 2 mm in `riser` (thinnest of 3 parts; `tank` 2.9 mm, `tray` 2.4 mm), between `disc.side` and `drip.outside` near (-22.7, 26.6, 110.5))  [C0201]
+  pass  fits_bed(tank, tray, riser, bed: size(210, 210, 220))  [C0102]
+  FAIL  stays_upright(tank, push: 10 N, with: …)  (`tank` + `tray` + `riser` + `pump` (586.512 g) pushed 10 N at 115.2 mm up: tips at 4.49 N toward -x (its centre of mass is 89.9 mm from that edge of its footprint), slides at 1.73 N (friction 0.3); it slides, and pushed this hard this high it tips while sliding (from 7.03 N) [tier: reduced (statics on the footprint); a run with momentum was not needed (the push is not within 30% of a limit; `dynamic: true` runs it)]. Widen the footprint toward -x, lower the weight, or add weight low down)  [C0410]
+  FAIL  water_left(tray) <= 5 ml  (water_left is 86700 mm³ after draining (basin 1 on `tray.dish.side(9)`: 544.49 ml, 23 mm deep, lowest at (-7.4, -77.8, 92.2); overflows at (62.1, 75, 115.2) off the part near (-96.6, 18.4, 115.2) over `tray.dish.round(6)`; drains through 9 hole(s) (6.8 mm at (0, -19.4, 92.2), 6.4 mm at (-13.8, -13.7, 92.2), 6.8 mm at (13.6, -13.7, 92.2), 13.8 mm at (0, 0, 110.2), 6.9 mm at (-19.5, -0.1, 92.2), 7 mm at (19.4, 0, 92.2), 6.8 mm at (-13.7, 13.6, 92.2), 6.8 mm at (13.7, 13.7, 92.2), 7 mm at (0, 19.4, 92.2)) in 9.77 s, leaving 86.68 ml (86.68 ml of it held by surface tension: water under 2.1 mm deep does not push through the holes; slope the floor down to the holes so it runs in, or double the hole size to halve that depth)) [tier: water columns on a 0.99 mm grid, Torricelli drains (Cd 0.61), surface tension over small holes])  [C0405]
+  pass  printable(tank)  (`tank` on its -z side needs no support)  [C0108]
+  pass  printable(tray)  (`tray` on its -z side needs no support)  [C0108]
+  pass  printable(riser)  (`riser` on its +z side needs no support)  [C0108]
+  pass  notch_z >= fill_z + 10  (notch_z is 101.199)  [C0001]
+  pass  tray_z >= wall + pump_h + outlet_h + 5  (tray_z is 89.199)  [C0001]
+note[N0300] motion: `tray` slide along +z, 0..120 mm: see W0570
+note[N0300] motion: `riser` slide along +z, 0..150 mm: moves freely, hits nothing; nothing stops it at 150 mm: it slides on past it, so it stays at an end only … [more: --detail N0300]
+note[N0202] bill of materials: make tank (339.6 g PETG, 267.4 cm³), tray (152.9 g PETG, 120.4 cm³), riser (33.8 g PETG, 26.6 cm³); not made here pump, cable
+note[N0111] sharp outside edges running into the rounds on `riser`: 32 (16 along z within [x -36..36, y -36..36, z 114..114.2]; 8 slanted within [x … [more: --detail N0111]
+note[N0110] gaps between parts: `pump` touches `tank` over x -20..20, y -20..20, z 3; `pump` to `riser` 0.15 mm at the closest, near (-0.9, -4, 35.7); `cable` … [more: --detail N0110]
+note[N0604] print: `tank` lies on its -z side as modelled: 192.4 x 192.3 x 109.2 mm, 25428.4 mm² on the bed; needs no support
+note[N0604] print: `tray` lies on its -z side as modelled: 198.4 x 198.4 x 26 mm, 22338.9 mm² on the bed; needs no support
+note[N0604] print: `riser` lies on its +z side (`print: +z`): 72 x 72 x 81.2 mm, 3046.5 mm² on the bed; needs no support; bridges `streams.floor[1]` 5.9 mm (within the 15 mm it spans)
+note[N0602] material: `tank` PETG 339.6 g solid, about 339.6 g printed, 111.18 m of filament; `tray` PETG 152.9 g solid, about 152.9 g printed, 50.06 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 3 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `tray`; plate 2: `tank`; plate 3: `riser`); export writes one 3MF per plate
+note[N0705] simulations: 2 checks simulated after the build (0 pass, 2 fail); each says which tier answered it
+note[N0702] water: `tank` fills with up to 2516.41 ml in 1 basin(s), 2516.41 ml stays after draining: basin 1 on `tank.shell.side(7)`: 2516.41 ml, 98.2 mm … [more: --detail N0702]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed tray.dish.side(4) on `tray` (10,709.4 mm², 1 face, facing -z)
+
+problems
+error[E0642] which way does it push?
+  --> design.weave:89:14
+   |  load 50 N on tray.dish.side(8)
+   |               ^^^^^^^^^^^^^^^^^
+   = fix: add `toward -z` (or another direction) after where it acts
+warning[W0520] parts `cable` and `tank` overlap: 18.95 mm³ of both, within x -1.641..1.641, y 90.569..93.402, z 54.389..101.199
+  --> design.weave:52:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0570] tray: `tray` runs into `riser` as soon as it moves (they touch where modelled), to 25 mm, free again after (8528.17 mm³ at most): `tray.drains`, `tray.weep` against `riser.drip`, `riser.rim` within [x -35.9..36, y -35.98..35.98, z 110.2..115.2]; free on both sides, but too big to be a snap: 13.32 mm the way it moves, where a catch is 2 mm at most
+  --> design.weave:83:3
+   = fix: if `riser` is moved out of the way first, write the order it is done in, with as many steps as it takes (one may lift a part a little and a later one lower it): `check sequence("riser=150", "tray=120")` (tried: it builds) looks all along every step, and stands in for this warning. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name. If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason
+summarised: the full digest is 10701 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 2 of 11 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0642] which way does it push?; fix: add `toward -z` (or another direction) after where it acts; all of them, with fixes, under `problems` above
+cat_fountain: 2 litre cat water fountain round a 40x40x30 USB pump
+built in 254 ms, 5 parts, 1 error, 2 warnings; 2 of 11 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  stays_upright(tank, push: 10 N, with: …)  (`tank` + `tray` + `riser` + `pump` (586.512 g) pushed 10 N at 115.2 mm up: tips at 4.49 N toward -x (its centre of mass is 89.9 mm from that edge of its footprint), slides at 1.73 N (friction 0.3); it slides, and pushed this hard this high it tips while sliding (from 7.03 N) [tier: reduced (statics on the footprint); a run with momentum was not needed (the push is not within 30% of a limit; `dynamic: true` runs it)]. Widen the footprint toward -x, lower the weight, or add weight low down)  [C0410]
+  FAIL  water_left(tray) <= 5 ml  (water_left is 86700 mm³ after draining (basin 1 on `tray.dish.side(9)`: 544.49 ml, 23 mm deep, lowest at (-7.4, -77.8, 92.2); overflows at (62.1, 75, 115.2) off the part near (-96.6, 18.4, 115.2) over `tray.dish.round(6)`; drains through 9 hole(s) (6.8 mm at (0, -19.4, 92.2), 6.4 mm at (-13.8, -13.7, 92.2), 6.8 mm at (13.6, -13.7, 92.2), 13.8 mm at (0, 0, 110.2), 6.9 mm at (-19.5, -0.1, 92.2), 7 mm at (19.4, 0, 92.2), 6.8 mm at (-13.7, 13.6, 92.2), 6.8 mm at (13.7, 13.7, 92.2), 7 mm at (0, 19.4, 92.2)) in 9.77 s, leaving 86.68 ml (86.68 ml of it held by surface tension: water under 2.1 mm deep does not push through the holes; slope the floor down to the holes so it runs in, or double the hole size to halve that depth)) [tier: water columns on a 0.99 mm grid, Torricelli drains (Cd 0.61), surface tension over small holes])  [C0405]
+error[E0642] which way does it push?
+  --> design.weave:89:14
+   |  load 50 N on tray.dish.side(8)
+   |               ^^^^^^^^^^^^^^^^^
+   = fix: add `toward -z` (or another direction) after where it acts
+warning[W0520] parts `cable` and `tank` overlap: 18.95 mm³ of both, within x -1.641..1.641, y 90.569..93.402, z 54.389..101.199
+warning[W0570] tray: `tray` runs into `riser` as soon as it moves (they touch where modelled), to 25 mm, free again after (8528.17 mm³ at most): `tray.drains`, `tray.weep` against `riser.drip`, `riser.rim` within [x -35.9..36, y -35.98..35.98, z 110.2..115.2]; free on both sides, but too big to be a snap: 13.32 mm the way it moves, where a catch is 2 mm at most
+Form (advisory) tank: 267.4 cm³ solid, 6.6% of axis-aligned box, volume centroid 35% up, largest planar face 25447 mm². Approx. silhouette fill front/right/top 97/97/79%. Outline (the silhouette's shape): front fills 99% of its hull, 1.75 wide per tall, no notches, 0 holes; right fills 99% of its hull, 1.75 wide per tall, no notches, 0 holes; top fills 99% of its hull, 1.00 wide per tall, no notches, 0 holes.
+Form (advisory) tray: 120.4 cm³ solid, 11.8% of axis-aligned box, volume centroid 27% up, largest planar face 22351 mm². Approx. silhouette fill front/right/top 91/91/77%. Outline (the silhouette's shape): front fills 97% of its hull, 7.80 wide per tall, 2 notches (left 1% of the hull, 6% deep; right 1% of the hull, 6% deep), 0 holes; right fills 97% of its hull, 7.80 wide per tall, 2 notches (left 1% of the hull, 6% deep; right 1% of the hull, 6% deep), 0 holes; top fills 98% of its hull, 1.00 wide per tall, no notches, 1 hole.
+Form (advisory) riser: 26.6 cm³ solid, 6.3% of axis-aligned box, volume centroid 83% up, largest planar face 3179 mm². Approx. silhouette fill front/right/top 23/23/78%. Outline (the silhouette's shape): front fills 39% of its hull, 0.88 wide per tall, 2 notches (top-left 31% of the hull, 41% deep; top-right 31% of the hull, 41% deep), 0 holes; right fills 39% of its hull, 0.88 wide per tall, 2 notches (top-left 31% of the hull, 41% deep; top-right 31% of the hull, 41% deep), 0 holes; top fills 98% of its hull, 1.00 wide per tall, no notches, 1 hole.
+wrote a.png (2 views, drawn on the CPU in 67 ms)
+wrote b.png (4 views, drawn on the CPU in 83 ms)

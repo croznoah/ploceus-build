@@ -1387,3 +1387,45 @@ the brim of `fits_bed` for a turned part; W0594 knows only the inner wall of an 
 
 Asked for in more than one round, and not there: springs as parts between two faces, with their force; a check in a named pose, or over a joint's range (tipping most of all); "print this part six times"; a
 latch that shuts by itself; a loose thing carried through a machine; a thread's engagement for two pitches at once; `made: turned`; names for the sides of a polygon; a whole part mirrored.
+
+## Agent rounds r29 and r30 (agent-r29, agent-r30, Opus 5.6 medium, 2026-12-25): 28/28 pass; loads that pressed the wrong way, checks that passed on half a part, and builds that ran out of memory
+
+Run at the same time on two computers. 28/28 passed and judged good by eye: mean 331 and 265 s, median 278 and 240 s, $17.24 and $15.06. Wrong answers from the build in both, so neither counts as
+clean. The slowest were edits to a tool changer (902 s) and a six-servo platform (667 s).
+
+Fixed, the wrong answers first:
+- **A load on `bay.side(-z)` pressed upward**, out of the underside of the shelf it was meant to rest on. `side(-z)` of a cut is the wall on its -z side now, as its `side(-y)` always was.
+- **Checks passed on half a part**: with a feature that failed, or a `load` or `heat` line that could not be read, what there was of the design was solved. They are skipped, and name the line.
+- **`check makeable` passed a sheet part that has no flat pattern**, and gave the reason in a note.
+- **Strength read from a mesh that had no elements left to be refined** passed designs that do not hold: a window crank at 10.5 that is 1.65, a winch crank at 3.2 that is 1.8. Such a mesh now passes a
+  check only by 3.5 times, and otherwise the finer solve is run. Old against new over 290 designs of r10 to r30: 10 strength checks went from pass to fail, and with `fine: true` the old build
+  fails all 10 too. The new skips were time limits with two builds at once.
+- **A joined strength solve said nothing of the part beside the one asked about** when that one was past its limit (W0740 now does).
+- **The variants' faults were not in the last line**, which is the one that is read.
+- **Screws, washers, pins and nuts**: a washer lifts the head; a hole drawn from outside the part no longer puts its screw or pin in the air; a flat head sits in a countersink cut by hand; a second
+  nut, a cross pin and a push-in fitting stand where they go. New: a head with a part where it goes (W0584), a screw that points away from what it holds (W0730), and less thread in metal than half
+  the screw's diameter (W0582).
+- **A rod on a ball at each end** stayed behind when its linkage was put in a pose, so gaps in poses were of nothing.
+- **A screw at the bottom of a long bore for the screwdriver** was placed at the top of that bore.
+- **Threads were missing from drawings** when another bore crossed theirs, or when they are pipe threads.
+
+The kernel:
+- **A box cut into a gentle slope failed** (a tray's floor that falls 3 degrees to the middle): a tolerance grew with the cone's radius at the level the part starts from, and that is less than nothing
+  when the cone's point is above it. Checked against direct integration for 21 slopes and places.
+- **A round wider than the round at the corner it runs over** left faces that narrow to a point, on which nothing more could be built.
+- **Memory**: an edge fitted at thousands of points was solved with a full matrix (6.8 GB; 1.6 now), locked parts were cut from each other at every step of every way out (40 s and 3 GB; about 10 s
+  and under 1 GB now), and two large strength solves at once were each told that there was room for both, which ended the build at the 4 GB an agent's shell has.
+
+Messages: `if` before lines (its advice was always written over by another), a loop's name used for what is in it, `let` in `assembly`, `param … step`, a list where one part is measured, two spans on a
+`fixed` line, `at (1, 2)`, the figures offered for an unknown material said to be aluminium's, a loft that swells past its outlines, W0762 of a scrap of a drilled bore, `spin` of rods on two balls said once.
+Guides: the closed end of a cut, a cut's sides, a tube's faces, fine threads, countersinks by hand, a loft with two equal outlines in a row.
+
+Not a fault after all: "it closes on itself" of a folded hood. One of its mitres really was filled, by a skirt added after it.
+
+Open: a hood's skirts tried on their own; the bend check of a loft along a path goes by the largest outline anywhere; a sliver where a cutter's top is level with a face; `assembly_safety` of 15 to 28
+parts runs out of its 20 s; W0520 "may only come from … failing" where it does not; a bolt's tip or a pin's end that stands a little proud is not remarked on; balance leaves hardware out; a weld round a
+tube near its corner (W0645); `--style studio` leaves out references without a word; "fine FEA: the quick one could not mesh it" for a plain plate; and the open points of r28.
+
+Asked for: nested sheet layouts in one DXF, glued joints (three times by now), a collet or clamp check, electrical load on a conductor, a `flange` for sheet, an auger, a hinge with set positions, a solver
+for welded frames (both rounds), `check sealed(…)`, a rolled tube with tabs, a hole with a teardrop by name, colour regions in one part, a param marked "measure this", the net volume of air in a box,
+pumped water, the play in an assembly, a check that something is blocked, the forces in a linkage, a round belt with slack.

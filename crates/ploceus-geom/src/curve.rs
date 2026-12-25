@@ -281,7 +281,7 @@ impl Section {
         }
         let (a, b) = self.ab(t);
         let g = |v: f64| self.other.implicit(a + b * v).map_or(0.0, |x| x.0);
-        let s = 1.0 + self.radius;
+        let s = 1.0 + self.radius.abs();
         let (g0, gp, gm) = (g(0.0), g(s), g(-s));
         (g0, (gp - gm) / (2.0 * s), ((gp + gm) / 2.0 - g0) / (s * s))
     }
@@ -613,6 +613,14 @@ impl Curve {
         match self {
             Curve::Line { .. } => 1.0,
             Curve::Circle { radius, .. } => *radius,
+            // (A cone's radius where its frame stands is nothing or less than nothing when that is
+            // at its point or past it: as far as the plane that cuts it passes the point, then.)
+            Curve::Section(s) if s.radius < 1e-3 && s.slope != 0.0 => {
+                let tip = s.base.origin - s.base.z * (s.radius / s.slope);
+                let past = s.other.project(tip);
+                let past = s.other.eval(past.x, past.y).distance(tip) * s.slope.abs().min(1.0);
+                past.max(s.radius.abs().min(1.0)).max(1e-3)
+            }
             Curve::Section(s) => s.radius.max(1e-3),
             Curve::Spline(s) => {
                 // Speed: about 1 for a curve parameterised by arc length.
@@ -661,7 +669,7 @@ impl Curve {
             }
             Curve::Section(s) => {
                 // Like a circle of the base's radius, twice as fine (the height also varies).
-                let r = s.radius.max(1e-3);
+                let r = if s.radius < 1e-3 { self.scale() } else { s.radius };
                 let by_chord = if chord_tol >= r { std::f64::consts::PI } else { 2.0 * (1.0 - chord_tol / r).dacos() };
                 let step = by_chord.min(max_angle).max(1e-3) / 2.0;
                 ((span.abs() / step).ceil() as usize).max(8)

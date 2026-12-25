@@ -801,9 +801,30 @@ pub struct Thread {
 
 /// The thread of a size, from the thread tables alone.
 pub fn thread(size: &str) -> Option<Thread> {
-    let it = threads().iter().find_map(|e| e.sizes.iter().any(|s| s.eq_ignore_ascii_case(size)).then(|| Item::sized(e, size)).flatten())?;
+    let Some(it) = threads().iter().find_map(|e| e.sizes.iter().any(|s| s.eq_ignore_ascii_case(size)).then(|| Item::sized(e, size)).flatten()) else {
+        return fine_thread(size);
+    };
     let v = |n: &str| it.value(n);
     Some(Thread { d: v("d")?, pitch: v("pitch")?, clearance: v("clear")?, tap: v("tap")?, csk: v("csk"), cbore: v("cbore").zip(v("cbore_depth")) })
+}
+
+/// An ISO metric thread with its pitch written out, `M12x1.5`: a cable gland's, a sensor's. Its
+/// tap drill is the diameter less the pitch, as ISO 2306 rounds it; its head sizes and clearance
+/// are the plain thread's.
+fn fine_thread(size: &str) -> Option<Thread> {
+    let (d, p) = size.strip_prefix(['M', 'm'])?.split_once(['x', 'X'])?;
+    let (d, pitch): (f64, f64) = (d.parse().ok()?, p.parse().ok()?);
+    let coarse = thread(&format!("M{}", trim(d)));
+    // (`M3x12` is a screw's size: no thread that fine has so coarse a pitch.)
+    let real = [0.2, 0.25, 0.35, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0].contains(&pitch) && (1.0..=100.0).contains(&d);
+    if !real || pitch > coarse.as_ref().map_or(d / 6.0, |c| c.pitch) {
+        return None;
+    }
+    let tap = d - pitch;
+    Some(match coarse {
+        Some(c) => Thread { pitch, tap, ..c },
+        None => Thread { d, pitch, clearance: d + if d > 24.0 { 3.0 } else { 2.0 }, tap, csk: None, cbore: None },
+    })
 }
 
 /// A hex nut for a thread size as written: across flats and height (their largest).

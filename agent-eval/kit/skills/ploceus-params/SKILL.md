@@ -10,7 +10,7 @@ design name "one-line description"        // optional, first
 
 param height = 18 in 10..40                // adjustable value; range is checked on every build
 param width  = 60mm                        // a range is optional
-param belt   = 9 mm in [9, 15]             // or the only values it may have
+param belt   = 9 mm in [9, 15]             // or the only values it may have (steps: `in [2, 4, 6]`)
 param angle  = 30deg
 let outer = size(width + 2*wall, 40)       // derived value; cannot be changed directly
 let holes = corners(width - 8, 32)

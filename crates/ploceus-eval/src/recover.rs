@@ -127,6 +127,11 @@ pub(crate) fn downstream_line(m: &Model, d: &Diag) -> String {
 /// The line under a problem that may only be there because a feature before it failed: a screw
 /// "7 mm too long" where the hole it goes into was not cut.
 pub(crate) fn upstream_line(m: &Model, d: &Diag) -> String {
+    // What is wrong with the words themselves (a size nobody makes, no depth given) is wrong
+    // whatever was built before it.
+    if d.severity == Severity::Error && (d.code.starts_with("E03") && d.code != "E0311" || d.code.starts_with("E01") || d.code == "E0507") {
+        return String::new();
+    }
     let own = d.path.as_deref().unwrap_or("");
     let failed = chains(m).into_iter().map(|c| c.failed).find(|f| {
         let Some((part, _)) = f.split_once('.') else { return false };

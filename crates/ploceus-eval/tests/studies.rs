@@ -75,7 +75,7 @@ fn a_thin_leg_beside_a_slit_is_judged_at_its_root() {
 
 #[test]
 fn a_board_bends_easier_across_its_grain() {
-    let board = |grain: &str| built(&format!("part board material oak grain: {grain} {{ b = box(300, 300, h: 12)\n hole = cut box(40, 40, h: 12) at {{x: 60, y: 0, z: 0}} }}\nfixed board.b.side(-x), board.b.side(+x)\nload 60 kg on board.b.top\ncheck safety_factor(board) >= 1\n"));
+    let board = |grain: &str| built(&format!("part board material oak grain: {grain} {{ b = box(300, 300, h: 12)\n hole = cut box(40, 40, h: 12) at {{x: 60, y: 0, z: 0}} }}\nfixed board.b.side(-x), board.b.side(+x)\nload 60 kg on board.b.top\ncheck safety_factor(board) >= 0.5\n"));
     let (along, across) = (board("x"), board("y"));
     let (a, b) = (value(check(&along, "safety_factor")), value(check(&across, "safety_factor")));
     assert!(a > 1.8 * b, "{a} along, {b} across");

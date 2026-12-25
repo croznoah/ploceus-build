@@ -1,0 +1,128 @@
+design vent_opener "Greenhouse roof vent opener: a wax cylinder and an assist spring in a steel scissor arm, with a steel stop against the wind"
+
+// ---- what it has to do ----
+param window_kg = 7 in 2..9 @user                  // moving window, weight in its middle
+param window_l  = 600 mm in 500..800               // hinge to edge
+param window_w  = 600 mm in 300..800 @user         // along the hinge: sets the wind load
+param opening   = 400 mm in 300..420               // at the edge, straight across
+param pitch     = 25 in 0..45 @user                // roof slope, degrees
+param gust      = 28 in 10..40 @user               // m/s the open window must survive (28 = 100 km/h)
+param shock     = 2 in 1..4                        // a gust throws the window against the stop: static force times this
+// ---- the wax cylinder: measure yours ----
+param wax_force  = 200 in 100..400
+param wax_stroke = 60 mm in 40..70
+param wax_d      = 25 mm in 18..26 @user
+param wax_l      = 200 mm in 150..204 @user        // body, without the rod
+param rod_d      = 8 mm in 5..12 @user
+param rod_out    = 14 mm in 8..20 @user            // rod showing when cold
+// ---- linkage; closed position, hinge axis at x 0, z 0, roof plane drawn level ----
+param wx0 = 557 mm in 450..700                     // pin on the window
+param wz0 = -38 mm in -60..-30
+param sx0 = 564 mm in 450..700                     // pin on the sill
+param sz0 = -66 mm in -90..-55
+param arm_l   = 300 mm in 200..350
+param crank_r = 47.715 mm in 35..60                // these two are solved so that the stroke gives the opening (checked below)
+param crank_a = 52.488 in 30..80
+param rear_l  = 262 mm in 200..290                 // knee to rear cylinder pin
+param axis_l  = 236 mm in 180..260                 // cylinder pin to pin, closed
+param tail_r  = 68 mm in 50..80                    // spring and stop pin, from the knee
+param tail_a  = 18 in 0..30
+param t = 3 mm in 3..5                             // sheet
+param bolt = 8.4 mm in 8.2..9
+param sill_x = 588 mm in 560..600                  // inner face of the sill
+// spring 2.2x24x122 from the catalogue
+let sp_start = 10.2
+let sp_rate = 0.58
+let sp_travel = 188
+let sp_rest = 122 - 2*2.2 - 11                     // pin to pin, just touching
+
+// ---- geometry ----
+let th = 2 * asin(opening / (2*window_l))
+let kx = sx0 - arm_l
+let kz = sz0
+let l2 = sqrt(pow(wx0 - kx, 2) + pow(wz0 - kz, 2))
+let g0 = atan2(wz0 - kz, wx0 - kx)                 // angle between the arms, closed
+let wxa(a) = wx0*cos(a) - wz0*sin(a)
+let wza(a) = wx0*sin(a) + wz0*cos(a)
+let da(a) = sqrt(pow(wxa(a) - sx0, 2) + pow(wza(a) - sz0, 2))
+let ga(a) = acos((arm_l*arm_l + l2*l2 - pow(da(a), 2)) / (2*arm_l*l2))
+let ba(a) = ga(a) - g0
+let cyl(b) = sqrt(rear_l*rear_l + crank_r*crank_r - 2*rear_l*crank_r*cos(crank_a + b))
+let q0 = crank_a - 180 - tail_a
+let hx = 212
+let hz = -34
+let spl(b) = sqrt(pow(tail_r*cos(q0 + b) - hx, 2) + pow(tail_r*sin(q0 + b) - hz, 2))
+let spf(b) = sp_start + sp_rate*(spl(b) - sp_rest)
+// push the wax needs, by the work done over a small turn (no friction)
+let dl = 0.02
+let push(a, p) = (window_kg*9.81*window_l/2*(sin(a + dl - p) - sin(a - dl - p)) - spf(ba(a))*(spl(ba(a - dl)) - spl(ba(a + dl)))) / (cyl(ba(a + dl)) - cyl(ba(a - dl)))
+// world points, closed
+let px = kx + crank_r*cos(crank_a)
+let pz = kz + crank_r*sin(crank_a)
+let rx = kx + rear_l
+let qx = kx + tail_r*cos(q0)
+let qz = kz + tail_r*sin(q0)
+let ex = (rx - px) / axis_l
+let ez = (kz - pz) / axis_l
+// wind, fully open
+let wind = 0.5*1.25*gust*gust*1.2*(window_l*window_w/1000000)
+let rope = (shock*wind*window_l/2 - window_kg*9.81*window_l/2*cos(th - pitch)) * da(th) / (sx0*wza(th) - sz0*wxa(th))
+let g1 = ga(th)
+let ux = (l2*cos(g1) - arm_l) / da(th)             // sill pin to window pin, seen from the lower arm
+let uz = l2*sin(g1) / da(th)
+let stop_n = (rope * arm_l*uz + spf(ba(th))*50) / tail_r
+let qa = q0 + ba(th)                               // stop pin, open
+let roll_d = 14
+let ray = qa + asin(roll_d/2/tail_r)               // edge of the stop it lands on
+// layers across, from the middle
+let in_w = 33                                      // between the inner arms
+let y_top = in_w/2 + t
+let y_low = y_top + 0.5 + t
+let y_sill = y_low + 0.5 + t
+
+// ---- what is there already ----
+part frame reference {
+  ring = box(x: 40 + sill_x + 40, y: window_w + 60, z: 60) at {x: (sill_x)/2, y: 0, z: -60}
+  open_ = cut box(x: sill_x, y: window_w - 20, z: 80) at {x: sill_x/2, y: 0, z: -70}
+}
+part window reference weighs 7 kg {
+  leaf  = box(window_l, window_w, h: 30) at {x: window_l/2, y: 0, z: 0.2}
+  under = cut box(window_l - 120, window_w - 120, h: 20) at {x: window_l/2, y: 0, z: 0}
+  over  = cut box(window_l - 120, window_w - 120, h: 20) at {x: window_l/2, y: 0, z: 24}
+}
+part wax reference {
+  body = cylinder(d: wax_d, h: wax_l) at {x: px + ex*(10 + rod_out), y: 0, z: pz + ez*(10 + rod_out)} along [ex, 0, ez]
+}
+part wax_rod reference {
+  rod = cylinder(d: rod_d, h: rod_out + 60) at {x: px + ex*10, y: 0, z: pz + ez*10} along [ex, 0, ez]
+}
+
+// ---- steel ----
+part window_bracket material ss304 made: sheet {
+  let yy = y_top + 0.5 + t/2
+  body  = stroke([-yy, wz0 - 11], [-yy, -t/2], [yy, -t/2], [yy, wz0 - 11], w: t, r: 3 + t/2, h: 36) at {x: wx0 + 19, y: 0, z: 0} along +x
+}
+part sill_bracket material ss304 made: sheet {
+  let yy = y_low + 0.5 + t/2
+  body  = stroke([sx0 - 11, -yy], [sill_x - t/2, -yy], [sill_x - t/2, yy], [sx0 - 11, yy], w: t, r: 3 + t/2, h: 63) at {x: 0, y: 0, z: sz0 - 11}
+}
+for i, s in [-1, 1] {
+  part arm_low[i] material ss304 made: cut {
+    body = polygon([kx - 12, kz + 12, r: 11.9], [kx - 12, kz - 12, r: 11.9], [kx + 12.1/tan(-ray), kz - 12.1, r: 3],
+                   [kx + 78*cos(ray), kz + 78*sin(ray), r: 3], [kx + 62, kz - 60, r: 6], [kx + 92, kz - 12, r: 20],
+                   [kx + hx - 42, kz - 12, r: 15], [kx + hx - 14, kz + hz - 12, r: 10], [kx + hx + 14, kz + hz - 12, r: 10],
+                   [kx + hx + 34, kz - 12, r: 15], [sx0 + 12, sz0 - 12, r: 11.9], [sx0 + 12, sz0 + 12, r: 11.9], h: t) at {x: 0, y: s*(y_low - t/2) + t/2, z: 0} along -y
+    knee  = cut cylinder(d: bolt, h: 100) at {x: kx, y: 50, z: kz} along -y
+    foot  = cut cylinder(d: bolt, h: 100) at {x: sx0, y: 50, z: sz0} along -y
+    rear  = cut cylinder(d: bolt, h: 100) at {x: rx, y: 50, z: kz} along -y
+    hook  = cut cylinder(d: bolt, h: 100) at {x: kx + hx, y: 50, z: kz + hz} along -y
+  }
+  part arm_top[i] material ss304 made: cut {
+    body  = stroke([kx, kz], [wx0, wz0], w: 24, h: t, round: true) at {x: 0, y: s*(y_top - t/2) + t/2, z: 0} along -y
+    crank = add stroke([qx, qz], [kx, kz], [px, pz], w: 22, h: t, round: true) at {x: 0, y: s*(y_top - t/2) + t/2, z: 0} along -y
+    knee  = cut cylinder(d: bolt, h: 100) at {x: kx, y: 50, z: kz} along -y
+    tip   = cut cylinder(d: bolt, h: 100) at {x: wx0, y: 50, z: wz0} along -y
+    push_ = cut cylinder(d: bolt, h: 100) at {x: px, y: 50, z: pz} along -y
+    tail  = cut cylinder(d: bolt, h: 100) at {x: qx, y: 50, z: qz} along -y
+  }
+}

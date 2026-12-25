@@ -1,0 +1,179 @@
+design pasta_cutter "Hand-cranked pasta cutter, two interlocking 6 mm rollers, 150 mm wide, clamps to the table"
+
+// ---- the cut ----
+param strip   = 6 in 4..10          // width of a pasta strip = nominal ring and groove
+param rings_a = 13 in 7..13 // rings on roller A; roller B has one fewer
+param clear   = 0.15 in 0.1..0.3    // gap between ring and groove, each side
+param overlap = 1 in 0.6..1.5       // how far the rings reach into each other
+param table_t = 30 in 15..44        // table thickness shown (the clamp takes 15 to 44)
+
+let pitch  = 2 * strip
+let cut_w  = (2 * rings_a - 1) * strip      // 25 strips = 150 mm
+let teeth  = 26
+let mod    = 1.5
+let c      = teeth * mod                    // 39 mm between the shafts
+let od     = c + overlap                    // 40 mm rings
+let core_d = od - 8                         // 4 mm deep grooves
+let axis_z = 100
+let inner  = cut_w / 2 + 1                  // inner face of each side plate
+let plate_t  = 10
+let outer_x = inner + plate_t
+let ya     = -c / 2
+let sq     = 11.8                           // square drive on the roller ends
+let shaft_d = 17
+let crank_r = 75
+let jaw_z  = -54
+let cy     = -30                            // clamp screw
+let cx     = inner + 11
+
+// ---- the rollers: turned acetal ----
+part roller_a material pom made: machined color "#f4f1e6" {
+  core    = cylinder(d: core_d, h: 2*inner - 0.4) at {x: -inner + 0.2, y: ya, z: axis_z} along +x
+  ring    = add cylinder(d: od, h: strip - clear) at [for i in 1..rings_a: {x: (i - (rings_a + 1)/2)*pitch - (strip - clear)/2, y: ya, z: axis_z}] along +x
+  journal = add cylinder(d: shaft_d, h: 2*outer_x + 0.6) at {x: -outer_x - 0.3, y: ya, z: axis_z} along +x
+  sq_r    = add box(x: 19, y: sq, z: sq) at {x: outer_x + 0.3 + 9.5, y: ya, z: axis_z - sq/2}
+  sq_l    = add box(x: 11.5, y: sq, z: sq) at {x: -outer_x - 0.3 - 5.75, y: ya, z: axis_z - sq/2}
+  tap_r   = cut hole(M5 tap, depth: 16) on sq_r.side(+x)
+  tap_l   = cut hole(M5 tap, depth: 16) on sq_l.side(-x)
+}
+part roller_b material pom made: machined color "#f4f1e6" {
+  core    = cylinder(d: core_d, h: 2*inner - 0.4) at {x: -inner + 0.2, y: -ya, z: axis_z} along +x
+  ring    = add cylinder(d: od, h: strip - clear) at [for i in 1..rings_a - 1: {x: (i - rings_a/2)*pitch - (strip - clear)/2, y: -ya, z: axis_z}] along +x
+  journal = add cylinder(d: shaft_d, h: 2*outer_x + 0.3) at {x: -outer_x - 0.3, y: -ya, z: axis_z} along +x
+  sq_l    = add box(x: 11.5, y: sq, z: sq) at {x: -outer_x - 0.3 - 5.75, y: -ya, z: axis_z - sq/2}
+  tap_l   = cut hole(M5 tap, depth: 16) on sq_l.side(-x)
+}
+
+// ---- side plates: one flat print each, table hook included ----
+let screws_yz = [[-40, 6.5], [15, 47], [16, 9], [-40, axis_z + 21.5], [40, axis_z + 21.5], [-15, axis_z + 31], [15, axis_z + 31]]
+for i, s in [-1, 1] {
+  part side[i] material PETG print: side[i].body.bottom color "#2f5d62" {
+    body   = polygon([-81, jaw_z - 20, r: 8], [-15, jaw_z - 20, r: 4], [-15, jaw_z, r: 3], [-57, jaw_z, r: 4], [-57, 0], [50, 0, r: 3], [50, 124, r: 14], [30, 141, r: 14], [-30, 141, r: 14], [-50, 124, r: 14], [-50, 45, r: 30], [-81, 8, r: 14], h: plate_t) at {x: s*inner, y: 0, z: 0} along [s, 0, 0]
+    hook   = add polygon([-81, jaw_z - 20, r: 8], [-15, jaw_z - 20, r: 4], [-15, jaw_z, r: 3], [-57, jaw_z, r: 4], [-57, 5], [-81, 5], h: 22) at {x: s*inner, y: 0, z: 0} along [s, 0, 0]
+    trap   = cut hex(M8 nut, h: 7) at {x: s*cx, y: cy, z: jaw_z} along -z spin 30
+    screw  = cut hole(d: 8.6, depth: 20) at {x: s*cx, y: cy, z: jaw_z - 20}
+    bores  = cut hole(d: shaft_d + 0.3) at [{x: s*outer_x, y: ya, z: axis_z}, {x: s*outer_x, y: -ya, z: axis_z}] along [-s, 0, 0] through
+    combs  = cut box(x: 4, y: 3.3, z: 20.4) at [{x: s*(inner + 2), y: -5.5, z: 61.8}, {x: s*(inner + 2), y: 5.5, z: 61.8}]
+    screws = cut hole(M4 clearance) at [for p in screws_yz: {x: s*outer_x, y: p[1], z: p[2]}] along [-s, 0, 0] through
+    for k in 1..2 if s < 0 { lid[k] = cut hole(M3x4 heat set insert) at {x: -outer_x, y: 0, z: axis_z + (2*k - 3)*29} along +x }
+  }
+}
+
+// ---- the frame's ties: exit ramp below, two feed guides above, each also a finger guard ----
+part ramp material PETG print: +x color "#e8e2d0" {
+  body  = polygon([-52, 1], [-52, 4.5], [14, 56], [24, 56, r: 3], [24, 1, r: 2], h: 2*inner) at {x: -inner, y: 0, z: 0} along +x
+  hollow = cut polygon([-31, 5, r: 1.5], [-31, 15.8, r: 1.5], [1, 40.7, r: 3], [20, 40.7, r: 3], [20, 16, r: 3], [10, 16, r: 3], [10, 5, r: 1.5], h: 2*inner) at {x: -inner, y: 0, z: 0} along +x
+  ins_r = cut hole(M4x8.1 heat set insert) at [for k in 1..3: {x: inner, y: screws_yz[k][1], z: screws_yz[k][2]}] along -x
+  ins_l = cut hole(M4x8.1 heat set insert) at [for k in 1..3: {x: -inner, y: screws_yz[k][1], z: screws_yz[k][2]}] along +x
+}
+for i, s in [-1, 1] {
+  part guide[i] material PETG print: +x color "#e8e2d0" {
+    body  = polygon([s*4, axis_z + 17.5], [s*4, axis_z + 32, r: 6], [s*28, axis_z + 54, r: 1.5], [s*32, axis_z + 54, r: 1.5], [s*32, axis_z + 50, r: 2], [s*20, axis_z + 38, r: 4], [s*35, axis_z + 30, r: 6], [s*47, axis_z + 28, r: 7], [s*47, axis_z - 4, r: 1.5], [s*30, axis_z - 4], h: 2*inner) at {x: -inner, y: 0, z: 0} along +x
+    roll  = cut cylinder(d: od + 3, h: 2*inner) at {x: -inner, y: s*c/2, z: axis_z} along +x
+    ins_r = cut hole(M4x8.1 heat set insert) at [{x: inner, y: s*40, z: axis_z + 21.5}, {x: inner, y: s*15, z: axis_z + 31}] along -x
+    ins_l = cut hole(M4x8.1 heat set insert) at [{x: -inner, y: s*40, z: axis_z + 21.5}, {x: -inner, y: s*15, z: axis_z + 31}] along +x
+  }
+  // stripper comb: fingers in the grooves lift the strips off; slides in the side plates' slots
+  part comb[i] material PETG print: auto color "#d98e32" {
+    body    = box(x: 2*inner + 7.4, y: 3, z: 20) at {x: 0, y: s*5.5, z: 62}
+    fingers = add box(x: strip - 0.8, y: 3, z: 11.6) at [for k in 1..(if s < 0 then rings_a - 1 else rings_a): {x: (k - (if s < 0 then rings_a else rings_a + 1)/2)*pitch, y: s*5.5, z: 81}]
+    scoop   = cut cylinder(d: core_d + 0.6, h: 2*inner + 10) at {x: -inner - 5, y: s*c/2, z: axis_z} along +x
+  }
+}
+
+// ---- drive ----
+for i, s in [-1, 1] {
+  part gear[i] material PETG print: +x color "#d98e32" {
+    g    = gear(teeth: teeth, module: mod, h: 12, backlash: 0.12, chamfer: 0.4) at {x: -outer_x - 0.3, y: s*c/2, z: axis_z} along -x spin (if s < 0 then 0 else 90)
+    bore = cut box(x: 14, y: sq + 0.3, z: sq + 0.3) at {x: -outer_x - 6, y: s*c/2, z: axis_z - sq/2 - 0.15}
+  }
+}
+part cover material PETG print: -x color "#2f5d62" {
+  body = polygon([-c/2 - 24.5, -24.5, r: 24.4], [c/2 + 24.5, -24.5, r: 24.4], [c/2 + 24.5, 24.5, r: 24.4], [-c/2 - 24.5, 24.5, r: 24.4], h: 23) at {x: -outer_x, y: 0, z: axis_z} along -x
+  tab_t = add polygon([-outer_x, axis_z + 23], [-outer_x, axis_z + 34], [-outer_x - 3, axis_z + 34], [-outer_x - 14, axis_z + 23], h: 10) at {x: 0, y: -5, z: 0} along +y
+  tab_b = add polygon([-outer_x, axis_z - 23], [-outer_x, axis_z - 34], [-outer_x - 3, axis_z - 34], [-outer_x - 14, axis_z - 23], h: 10) at {x: 0, y: -5, z: 0} along +y
+  room = cut polygon([-c/2 - 22.5, -22.5, r: 22.4], [c/2 + 22.5, -22.5, r: 22.4], [c/2 + 22.5, 22.5, r: 22.4], [-c/2 - 22.5, 22.5, r: 22.4], h: 20.6) at {x: -outer_x, y: 0, z: axis_z} along -x
+  screws = cut hole(M3 clearance) at [{x: -outer_x - 3, y: 0, z: axis_z - 29}, {x: -outer_x - 3, y: 0, z: axis_z + 29}] along +x through
+  seats  = cut cylinder(d: 6.6, h: 20) at [{x: -outer_x - 3, y: 0, z: axis_z - 29}, {x: -outer_x - 3, y: 0, z: axis_z + 29}] along -x
+}
+part crank material PETG print: +x color "#d98e32" {
+  hub  = cylinder(d: 28, h: 19.7) at {x: outer_x + 0.3, y: ya, z: axis_z} along +x
+  arm  = add stroke([ya, axis_z], [ya, axis_z + crank_r], w: 22, h: 12, round: true) at {x: outer_x + 8, y: 0, z: 0} along +x
+  bore = cut box(x: 24, y: sq + 0.3, z: sq + 0.3) at {x: outer_x + 10, y: ya, z: axis_z - sq/2 - 0.15}
+  pin  = cut hole(M6 clearance) at {x: outer_x + 20, y: ya, z: axis_z + crank_r} along -x through
+  trap = cut hex(M6 lock nut, h: 6.2) at {x: outer_x + 8, y: ya, z: axis_z + crank_r} along +x
+}
+part knob material PETG print: -x color "#2f5d62" {
+  grip = revolve(polygon([0, 0], [9, 0], spline([13, 14], [14.5, 34], [13.5, 50]), [9, 60], [0, 60])) at {x: outer_x + 20.5, y: ya, z: axis_z + crank_r} along +x
+  bolt = cut hole(d: 6.5) at {x: outer_x + 80.5, y: ya, z: axis_z + crank_r} along -x through
+  head = cut cylinder(d: 11.5, h: 8) at {x: outer_x + 80.5, y: ya, z: axis_z + crank_r} along -x
+}
+
+// ---- table clamps ----
+for i, s in [-1, 1] {
+  part clamp_bolt[i] reference {
+    head  = hex(af: 13, h: 5.3) at {x: s*cx, y: cy, z: -table_t - 3 - 80 - 5.3}
+    shank = add cylinder(d: 8, h: 80) on head.top
+  }
+  part clamp_knob[i] material PETG color "#d98e32" {
+    body = cylinder(d: 40, h: 14) at {x: s*cx, y: cy, z: -table_t - 3 - 80 - 5.5}
+    grips = cut cylinder(d: 12, h: 14) at [for k in 1..6: {x: s*cx + 23*cos(60*k), y: cy + 23*sin(60*k), z: -table_t - 3 - 80 - 5.5}]
+    hexa = cut hex(af: 13.3, h: 5.5) at {x: s*cx, y: cy, z: -table_t - 3 - 80 - 5.5}
+    bore = cut hole(d: 8.4) at {x: s*cx, y: cy, z: -table_t - 3 - 80 - 5.5} along +z through
+  }
+  part pad[i] material TPU soft print: +z color "#333333" {
+    body = cylinder(d: 24, h: 7) at {x: s*cx, y: cy, z: -table_t - 7}
+    tip  = cut hole(d: 7.9, depth: 4) on body.bottom
+  }
+}
+part table reference { top = box(x: 280, y: 160, z: table_t) at {x: 0, y: 24, z: -table_t} }
+
+assembly {
+  roller_a hinge -x at {y: ya, z: axis_z} continuous "turn the crank clockwise"
+  gear[1] with roller_a
+  crank with roller_a
+  knob with crank
+  gear[2] hinge +x at {y: -ya, z: axis_z} gear gear[1]
+  roller_b with gear[2]
+}
+
+for i in 1..2 {
+  hardware M4x16 socket x7 at side[i].screws "frame screws"
+  hardware M8 nut x1 at side[i].trap "clamp nut"
+  hardware M4x8.1 heat set insert x2 at guide[i].ins_l
+  hardware M4x8.1 heat set insert x2 at guide[i].ins_r
+}
+hardware M4x8.1 heat set insert x3 at ramp.ins_l
+hardware M4x8.1 heat set insert x3 at ramp.ins_r
+hardware M3x4 heat set insert x1 at side[1].lid[1]
+hardware M3x4 heat set insert x1 at side[1].lid[2]
+hardware M5x12 button head screw x1 at roller_a.tap_r "crank, over a large M5 washer"
+hardware M5x12 button head screw x1 at roller_a.tap_l "gear, over a large M5 washer"
+hardware M5x12 button head screw x1 at roller_b.tap_l "gear, over a large M5 washer"
+hardware "M5 large washer, 15 mm outside" x3
+hardware M3x6 socket x2 at cover.screws "gear cover"
+hardware M6x65 socket x1 at knob.bolt nut: crank.trap "handle spins on it"
+
+// ---- loads: 60 N of hand on the crank, 400 N in each clamp screw ----
+fixed crank.bore
+load 60 N on crank.pin toward +y
+fixed roller_a.core.side
+loadcase clamp { load 400 N on side[2].trap.floor toward -z }
+loadcase shaft {
+  load 60 N on roller_a.sq_r.side(+x) toward +y height 31 mm
+  torque 4.7 N*m on roller_a.sq_r.side(+x) around +x
+}
+fixed side[2].body.side(5)
+check safety_factor(crank) >= 2
+check safety_factor(side[2], case: clamp) >= 2
+check safety_factor(roller_a, case: shaft) >= 2
+check single_solid(side[1], side[2], ramp, guide[1], guide[2], comb[1], comb[2], cover, crank, knob, roller_a, roller_b)
+check fits_bed(side[1], side[2], bed: size(220, 220, 250))
+check fits_bed(ramp, guide[1], guide[2], comb[1], comb[2], bed: size(220, 220, 250))
+check cut_w >= 150
+check cut_w <= 150
+check gap(roller_a, roller_b) >= 0.1
+check gap(comb[1], roller_a) >= 0.2
+check gap(comb[2], roller_b) >= 0.2
+check min_wall(side[1], side[2], ramp, guide[1], guide[2], cover) >= 1.6
+accept W0755 "slicer's elephant-foot compensation of 0.2 mm"

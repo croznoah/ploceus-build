@@ -1,0 +1,39 @@
+design ukulele_stand "Two crossed plywood panels that slot together; soprano to tenor ukulele"
+
+param t       = 6 mm in 3..9          // measured thickness of your plywood
+param fit     = 0.2 in 0..0.6         // slot play in all, on top of t
+param lean    = 12 deg in 8..16       // how far the ukulele leans back
+param reach   = 78 mm in 65..90       // deepest ukulele body that fits
+param seat    = 58 mm in 50..70       // height of the back corner of the seat
+
+// Panel outline [s, z]: s runs along the panel, 0 at the crossing, + to the rear.
+// The panels stand 45 degrees to the ukulele, so a depth y is y*sqrt(2) along the panel.
+let q     = sqrt(2)
+let up    = tan(lean)*q               // back edge: s per mm of height
+let sc    = 14                        // seat's back corner
+let zt    = seat + 195                // top of the upright
+let st    = sc + up*(zt - seat)
+let lip   = sc - q*(reach + t/q)/cos(lean)
+let vee   = tan(lean)/q + 0.30        // arm rises to the front: a V cradle for the round bout
+let z0    = seat + 24*tan(lean)/q     // seat height where the V starts, s = -10
+let zlip  = z0 + vee*(-10 - lip)
+let mid   = (10 + seat + sc*tan(lean)/q)/2   // the two slots meet here
+
+let panel = polygon(
+  [sc, seat, r: 5], [st, zt, r: 9], [st + 27, zt - 5, r: 12],
+  spline([st + 13, zt - 90], [st + 30, 70]),
+  [152, 16, r: 6], [152, 0, r: 3], [118, 0, r: 3],
+  spline([85, 9], [0, 10], [-70, 9]),
+  [-98, 0, r: 3], [lip - 27, 0, r: 3],
+  spline([lip - 22, 50]),
+  [lip - 20, zlip + 24, r: 8], [lip + 1, zlip + 24, r: 8], [lip, zlip, r: 8],
+  [-10, z0, r: 20])
+
+part panel_a material plywood made: cut {
+  body = panel(h: t) at {x: -t/2/q, y: t/2/q, z: 0} along [1, -1, 0]
+  slot = cut box(t + fit, 40, h: 60) at {x: 0, y: 0, z: mid} spin 45
+}
+part panel_b material plywood made: cut {
+  body = panel(h: t) at {x: 0, y: 0, z: 0} along [1, 1, 0]
+  slot = cut box(40, t + fit, h: mid) at {x: 0, y: 0, z: 0} spin 45
+}

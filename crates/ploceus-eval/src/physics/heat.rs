@@ -202,7 +202,7 @@ pub struct HeatMap {
 
 /// The heat map of every case with heat in it (solved already, for its facts).
 pub(crate) fn maps(cx: &Cx) -> Vec<HeatMap> {
-    let hot = cx.climates.iter().filter(|(_, c)| !(c.sources.is_empty() && c.held.is_empty()));
+    let hot = cx.climates.iter().filter(|(_, c)| c.refused.is_none() && !(c.sources.is_empty() && c.held.is_empty()));
     hot.filter_map(|(case, c)| {
         let run = run(cx, case, c);
         let h = run.as_ref().as_ref().ok()?;
@@ -521,7 +521,7 @@ pub(crate) fn how_long(cx: &Cx, name: &str, args: &[ploceus_lang::ast::Arg]) -> 
 /// With heat only in load cases and none named, each is looked at and the worst is the answer.
 pub(crate) fn keeps_shape(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
     let (case, c) = cx.climate(args)?;
-    let hot: Vec<&(String, Climate)> = cx.climates.iter().filter(|(_, k)| !(k.sources.is_empty() && k.held.is_empty())).collect();
+    let hot: Vec<&(String, Climate)> = cx.climates.iter().filter(|(_, k)| k.refused.is_none() && !(k.sources.is_empty() && k.held.is_empty())).collect();
     if named(args, "case").is_some() || !(c.sources.is_empty() && c.held.is_empty()) || hot.is_empty() {
         return shape_in(cx, args, &case, &c).map(|a| a.0);
     }

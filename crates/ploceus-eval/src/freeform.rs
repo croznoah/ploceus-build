@@ -652,3 +652,20 @@ pub(crate) fn draft_taper(v: &Value, s: Span, kind: &ShapeKind) -> R<f64> {
     }
     Ok(a.dtan())
 }
+
+/// How far a smooth loft swells past the widest of its outlines (a smooth curve through two equal
+/// ones, with others beside them, goes out between them).
+pub(crate) fn swells(spec: &Spec, body: &Body) -> Option<String> {
+    let Spec::Loft { sections, smooth: true, spine: None, .. } = spec else { return None };
+    let (lo, hi) = body.bounds()?;
+    let most = sections.iter().fold((0.0f64, 0.0f64), |m, (p, o)| {
+        let e = crate::part::profile_extent(p);
+        (m.0.max(e.x + o.x.abs()), m.1.max(e.y + o.y.abs()))
+    });
+    let said: Vec<String> = [("x", hi.x.max(-lo.x), most.0), ("y", hi.y.max(-lo.y), most.1)]
+        .into_iter()
+        .filter(|(_, is, was)| *is > was + 0.3f64.max(0.015 * was))
+        .map(|(a, is, was)| format!("{} mm in {a}", trim((10.0 * (is - was)).round() / 10.0)))
+        .collect();
+    (!said.is_empty()).then(|| format!(", swells past its outlines on each side: {} (`ruled: true` keeps to them)", said.join(", ")))
+}

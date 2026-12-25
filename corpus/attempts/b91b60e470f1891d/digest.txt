@@ -1,0 +1,75 @@
+316:hardware M4x25 socket x1 at arm.pivot nut: arm.trap
+317:hardware M8x50 hex bolt x1 at fork.hole nut: lock washer: both
+328:- a bolt into a nut trap (`nut: arm.trap`, or a hex pocket found on its axis): whether it reaches through the nut (W0685, with the length that does); a bolt that ends inside the parts it passes with nothing to bite into (W0730);
+329:- a bolt right through, with a nut on its end: `nut: lock` (or `plain`, `thin`, `flange`, `wing`, `cap`), and `washer: both` (under the head and the nut), `washer: nut` or `washer: head` (`washer: [large, nut]` for wide ones). `at` names the hole under the head only; the build finds the far side
+shower_squeegee: 25 cm shower squeegee with a clamped, replaceable rubber strip and a hanger for a 10 mm glass panel
+built in 2434 ms, 5 parts, 1 error, 4 warnings; 8 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 body.soft_top, W0598 body.handle, W0520 body, W0584 bar.holes, W0685 body (each with its fix under `problems` at the end)
+
+part glass (reference, toughenedglass): 360 x 10 x 278 mm (x -180..180, y -10..0, z 0..278), 1,000,431 mm³, 10 faces
+  (2 features built; --detail glass lists them)
+
+part body (PETG, printed): 250 x 21.019 x 189 mm (x -125..125, y 4.7..25.719, z 53..242), 161,553 mm³, 72 faces, 6 holes or loops through
+  soft_top  fillet                                            not built yet (see problems)
+  (6 more features built; --detail body lists them)
+
+part bar (PETG, printed): 250 x 6 x 27 mm (x -125..125, y 15.2..21.2, z 53..80), 36,299 mm³, 33 faces, 5 holes or loops through
+  (4 more features built; --detail bar lists them)
+
+part strip (reference, silicone50a): 250 x 3 x 25 mm (x -125..125, y 13.2..16.2, z 41..66), 18,750 mm³, 6 faces
+  rubber  box x250 y3 z25 at …       +18,750 mm³  [x -125..125, y 13.2..16.2, z 41..66]
+
+part hanger (PETG, printed): 18 x 34.6 x 53 mm (x -9..9, y -14.3..20.3, z 229..282), 9,594 mm³, 68 faces
+  (2 features built; --detail hanger lists them)
+
+checks
+  pass  safety_factor(body) >= 2  (safety_factor(body) is 5.19 (against PETG yield 37.5 MPa in the peak's direction; peak 7.24 MPa at (6.7, 24.6, 150), on `handle.side(1)`, at a face that is held) in case main [FEA: 35,735 quadratic tets, 2234 ms; it is not a clean beam, plate or pressure vessel … [more: --detail all]
+  pass  safety_factor(hanger) >= 2  (safety_factor(hanger) is 3.29 (against PETG yield 45 MPa in the peak's direction; peak 13.7 MPa at (-1.1, 4.3, 233.2), where `hook.round(9)` meets `hook.side(9)`) in case main [FEA: 53,810 quadratic tets, 1380 ms; fine FEA: the quick one would need more elements … [more: --detail all]
+  pass  single_solid(body)  [C0101]
+  pass  single_solid(hanger)  [C0101]
+  pass  min_wall(body) >= 1.6  (min_wall(body) is 4.75 mm, between `seat.opening` and `screws.bore[1]` near (-110.1, 13.2, 68.4))  [C0201]
+  pass  min_wall(hanger) >= 1.6  (min_wall(hanger) is 3.954 mm, between `hook.side(3)` and `hook.round(10)` near (2.8, 2.3, 278.2))  [C0201]
+  pass  fits_bed(body, bed: size(256, 256, 256))  [C0102]
+  pass  width(strip.rubber) == blade_l  (width(strip.rubber) is 250 mm)  [C0204]
+note[N0201] hardware: 5x M4x16 countersunk socket screw at `bar.holes`: 16 mm long, driven toward -y, from the face (head sunk in); held by a hex nut against `body`, 12.9 mm from the face it goes in at
+note[N0202] bill of materials: make body (205.2 g PETG, 161.6 cm³), bar (46.1 g PETG, 36.3 cm³), hanger (12.2 g PETG, 9.6 cm³); buy 5x M4x16 countersunk socket … [more: --detail N0202]
+note[N0110] gaps between parts: `glass` to `body` 4.7 mm at the closest, near (11.7, 2.3, 112); `glass` touches `hanger` over x -8.4..8.4, y -9..-1, z 278; … [more: --detail N0110]
+note[N0604] print: `body` lies on its -y side (`print: -y`): 250 x 189 x 21 mm, 13049.8 mm² on the bed; needs no support; bridges `nuts.floor[1]` 7.3 mm, … [more: --detail N0604]
+note[N0604] print: `bar` lies on its +y side (`print: +y`): 250 x 27 x 6 mm, 5856.8 mm² on the bed; needs no support
+note[N0604] print: `hanger` lies on its +x side (`print: +x`): 34.6 x 53 x 18 mm, 373.7 mm² on the bed; needs no support; the load path from … [more: --detail N0604]
+note[N0602] material: `body` PETG 205.2 g solid, about 205.2 g printed, 67.17 m of filament; `bar` PETG 46.1 g solid, about 46.1 g printed, 15.09 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 256 x 256 x 256 mm bed, each in its print pose (plate 1: `body`, `hanger`; plate 2: `bar`); export writes one 3MF per plate
+note[N0600] structural: `body` case main, FEA: 35,735 quadratic tets, 2234 ms: deflection 0.92 mm at (-124.1, 4.7, 53.3) toward (0.025, -0.996, 0.088); stress … [more: --detail N0600]
+note[N0600] structural: `hanger` case main, FEA: 53,810 quadratic tets, 1380 ms: deflection 2.18 mm at (7, 18.2, 229.7) toward -y tilted 31.5° toward -z; … [more: --detail N0600]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 256 x 256 x 256 mm, material PETG; walls under 0.8 mm are flagged
+note[N0593] `strip` is soft and gives way: parts `bar` and `strip` overlap: 1817.742 mm³ of both, within x -125..125, y 15.2..16.2, z 53..66
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 2 supports; the loads add up to 50 N toward -y tilted 36.9° toward -z
+    force 40 N over body.plate.side(-z) (2,091 mm², 1 face) toward -y on `body`, along the face: it drags on it and does not push into it
+    force 30 N over hanger.hook.side(8) (188.2 mm², 1 face) toward -z on `hanger`
+    fixed body.handle.side(1) on `body` (3,588.8 mm², 1 face, facing +y tilted 7.6° toward +z)
+    fixed hanger.hook.side(2) on `hanger` (164.6 mm², 1 face, facing -z)
+
+problems
+error[E0904] body.soft_top: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (19.83, 4.70, 242.00), where plate.top and handle.side(1) meet
+  --> design.weave:42:21
+   |  soft_top = fillet edges(handle.top, handle.side(1)) 2
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: that corner is where `plate` and `handle` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): plate.top (plane), handle.side(1) (spline); at (19.831, 4.7, 242)
+warning[W0598] body.handle: `body` has a sliver after `handle`: face plate.side(5) is a sliver only 1.7e-4 mm wide (2.0e-7 mm² over 0 mm of edge) (and 1 more like it)
+  --> design.weave:38:3
+   = fix: two faces nearly line up or graze each other there: give them the same value so they meet exactly, or move one 0.05 mm or more so they clearly cross or clearly miss
+warning[W0520] parts `body` and `hanger` overlap: 3.284 mm³ of both, within x -8.857..8.857, y 4.7..14.42, z 232.543..233
+  --> design.weave:59:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0584] bar.holes: no room for the hex nut on the M4x16 countersunk socket screw at `bar.holes`: it goes at (-110, 8.3, 73), 8.1 mm across, and `body` is in its way there
+  --> design.weave:66:1
+   = fix: make `body` clear it, or sink the nut in a pocket made for it: `cut hex(M4 nut) on` that face, named in `nut:`
+warning[W0685] the M4x16 countersunk socket screw is 0.8 mm too short for the hex nut behind `body`: the parts, the nut and a thread past it take 16.8 mm
+  --> design.weave:66:1
+   = fix: replace the line with `hardware M4x18 countersunk socket screw x5 at bar.holes nut: hex in: body.nuts "stainless A4, clamp the strip"` (not tried in time, so build it to check)
+summarised: the full digest is 11355 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 4 warnings; 8 checks pass; first error[E0904] body.soft_top; fix: that corner is where `plate` and `handle` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`…; all of them, with fixes, under `problems` above

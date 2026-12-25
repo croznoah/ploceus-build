@@ -1,0 +1,192 @@
+design bookshelf_speaker "Two-way bass reflex bookshelf speaker, 8 litres tuned to 48 Hz, 18 mm MDF, magnetic grille"
+
+// ---- what it must do
+param net_l    = 8 in 5..14            // litres of air left with everything inside
+param tuning   = 48 in 35..70          // Hz
+param sheet    = 18 mm in 15..22       // measure your MDF
+param cab_w    = 186 mm in 180..240
+param cab_h    = 306 mm in 300..400
+
+// ---- drivers: set these from the data sheets of the ones you buy
+param wf_od    = 130 mm in 120..150 @user   // woofer flange
+param wf_t     = 4 mm in 2..8 @user
+param wf_cut   = 112 mm in 100..130 @user   // its cutout
+param wf_pcd   = 121 mm in 110..142 @user   // its screw circle
+param wf_deep  = 62 mm in 45..90 @user      // depth behind the flange's back
+param tw_od    = 104 mm in 60..110 @user    // tweeter faceplate
+param tw_t     = 4 mm in 2..8 @user
+param tw_cut   = 76 mm in 40..90 @user
+param tw_pcd   = 90 mm in 50..100 @user
+param tw_deep  = 28 mm in 15..60 @user
+param cup_od   = 76 mm in 50..100 @user     // round terminal cup
+param cup_cut  = 57 mm in 40..80 @user
+param cup_pcd  = 66 mm in 45..90 @user
+param xover_l  = 0.15 in 0..0.6             // litres kept for the crossover
+
+// ---- port
+param port_d   = 40 mm in 34..46            // bore; wider is quieter but longer
+param port_wall = 3 mm in 2.4..4
+
+// ---- grille
+param grille_t = 12 mm in 9..18
+param cloth_t  = 0.5 mm in 0.2..1
+param round_r  = 9 mm in 3..9               // round on the baffle's front edges
+
+// ---- port length from the tuning (Helmholtz; flares and open ends counted)
+let a      = port_d / 2
+let fl_o   = 0.5 * a                        // flare outside
+let fl_i   = 0.3 * a                        // flare inside
+let k      = 2 * pi * tuning / 343000       // per mm, air at 20 degC
+let l_eff  = pi * a * a / (net_l * 1000000 * k * k)
+let l_ends = 0.85 * a * a / (a + fl_o) + 0.61 * a * a / (a + fl_i)
+let port_l = l_eff - l_ends + fl_o * (1 - 0.838) + fl_i * (1 - 0.892)   // 0.838, 0.892: mean of (bore/flare)^2 along each flare
+let flange_t = 4
+let ro     = a + port_wall
+let port_in = port_l - flange_t - sheet     // reach into the box
+
+// ---- box: depth follows from the volume
+let iw = cab_w - 2*sheet
+let ih = cab_h - 2*sheet
+let port_vol = pi * ro * ro * port_in * 1.03
+let drv_vol  = 330000                       // drivers and cup, less their cutouts; checked below
+let id = round_up((net_l * 1000000 + xover_l * 1000000 + port_vol + drv_vol) / (iw * ih))
+let cab_d = id + 2*sheet
+let yf = -cab_d / 2                         // front of the baffle
+let yb = cab_d / 2                          // back of the box
+
+// ---- front layout
+let g_in  = round_r + 1                     // grille in from the cabinet's edge
+let bar   = 14
+let gap_f = (cab_h - 2*g_in - 2*bar - wf_od - tw_od) / 3
+let wz    = g_in + bar + gap_f + wf_od/2
+let tz    = wz + wf_od/2 + gap_f + tw_od/2
+let cz    = 86                              // terminal cup
+let gw = cab_w - 2*g_in
+let gh = cab_h - 2*g_in
+let mags = [for x in [-1, 1], s in [-1, 1]: {x: x*(gw/2 - 8), z: cab_h/2 + s*(gh/2 - 8)}]
+let port_pcd = 2*(a + fl_o + port_wall) + 11
+let port_od  = port_pcd + 11
+let ring(pcd, z) = [for i in 0..3: {x: pcd/2*cos(45 + 90*i), z: z + pcd/2*sin(45 + 90*i)}]
+
+// ==== cabinet, glued
+for i, s in [-1, 1] {
+  part side[i] material MDF made: cut color "#b08d62" {
+    body = box(sheet, id, h: cab_h) at {x: s*(cab_w - sheet)/2, y: 0, z: 0}
+  }
+}
+part bottom_panel material MDF made: cut color "#b08d62" {
+  body = box(iw, id, h: sheet) at {x: 0, y: 0, z: 0}
+}
+part top_panel material MDF made: cut color "#b08d62" {
+  body = box(iw, id, h: sheet) at {x: 0, y: 0, z: cab_h - sheet}
+}
+part baffle material MDF made: machined color "#b08d62" {
+  body    = box(cab_w, sheet, h: cab_h) at {x: 0, y: yf + sheet/2, z: 0}
+  soft    = fillet body.side(-y).edges round_r
+  wf_seat = cut cylinder(d: wf_od + 1, h: wf_t) at {x: 0, y: yf, z: wz} along +y
+  wf_hole = cut cylinder(d: wf_cut, h: sheet) at {x: 0, y: yf, z: wz} along +y
+  wf_air  = cut cylinder(d: 30, h: sheet/2 - 1) at [for i in 0..3: {x: (wf_cut/2 - 4)*cos(90*i), y: yf + sheet, z: wz + (wf_cut/2 - 4)*sin(90*i)}] along -y
+  tw_seat = cut cylinder(d: tw_od + 1, h: tw_t) at {x: 0, y: yf, z: tz} along +y
+  tw_hole = cut cylinder(d: tw_cut, h: sheet) at {x: 0, y: yf, z: tz} along +y
+  wf_pilot = cut hole(d: 2.5, depth: 11) on wf_seat.floor at ring(wf_pcd, wz)
+  tw_pilot = cut hole(d: 2.5, depth: 11) on tw_seat.floor at ring(tw_pcd, tz)
+  mag_seat = cut hole(d: 8.4, depth: 4) on body.side(-y) at mags
+}
+part back_panel material MDF made: machined color "#b08d62" {
+  body     = box(cab_w, sheet, h: cab_h) at {x: 0, y: yb - sheet/2, z: 0}
+  port_hole = cut cylinder(d: 2*(a + fl_o + port_wall) + 1, h: sheet) at {x: 0, y: yb, z: tz} along -y
+  cup_hole = cut cylinder(d: cup_cut, h: sheet) at {x: 0, y: yb, z: cz} along -y
+  port_pilot = cut hole(d: 2.5, depth: 13) on body.side(+y) at ring(port_pcd, tz)
+  cup_pilot = cut hole(d: 2.5, depth: 13) on body.side(+y) at ring(cup_pcd, cz)
+}
+
+// ==== port, printed standing on its flange; outline is [radius, distance in from the outer mouth]
+part port_tube material PETG print: +y color "#26282b" {
+  body = revolve(polygon([
+    [port_od/2, 0], [port_od/2, flange_t], [a + fl_o + port_wall, flange_t], [a + fl_o + port_wall, fl_o - 2],
+    [ro, fl_o + 9], [ro, port_l - fl_i - 5], [a + fl_i + 2, port_l - 2], [a + fl_i + 2, port_l],
+    for i in 0..8: [a + fl_i - fl_i*cos(90 - 11.25*i), port_l - fl_i + fl_i*sin(90 - 11.25*i)],
+    for i in 0..8: [a + fl_o - fl_o*cos(11.25*i), fl_o - fl_o*sin(11.25*i)]
+  ])) at {x: 0, y: yb + flange_t, z: tz} along -y
+  screws = cut hole(d: 4, csk: 7.5) on body.top at ring(port_pcd, tz) through
+}
+hardware 3.5x16 wood screw x4 at port_tube.screws "port to back"
+
+// ==== bought parts (typical sizes: use your data sheets)
+part woofer reference weighs 1.5 kg color "#1d1e20" {
+  flange = cylinder(d: wf_od, h: wf_t) at {x: 0, y: yf, z: wz} along +y
+  basket = add cone(wf_cut - 3, 78, h: 30) at {x: 0, y: yf + wf_t, z: wz} along +y
+  magnet = add cylinder(d: 80, h: wf_deep - 30) at {x: 0, y: yf + wf_t + 30, z: wz} along +y
+  dish   = cut cone(wf_od - 34, 36, h: 20) at {x: 0, y: yf, z: wz} along +y
+  roll   = add revolve(polygon([wf_od/2 - 18, -0.5], [wf_od/2 - 17, -3], [wf_od/2 - 13, -4], [wf_od/2 - 9, -3], [wf_od/2 - 8, 0.5], [wf_od/2 - 18, 0.5])) at {x: 0, y: yf, z: wz} along +y
+  cap    = add ellipsoid(38, 22, h: 38) at {x: 0, y: yf + 20, z: wz}
+  screws = cut hole(d: 4) on flange.bottom at ring(wf_pcd, wz) through wf_t
+}
+part tweeter reference weighs 0.5 kg color "#1d1e20" {
+  plate  = cylinder(d: tw_od, h: tw_t) at {x: 0, y: yf, z: tz} along +y
+  magnet = add cylinder(d: tw_cut - 4, h: tw_deep) at {x: 0, y: yf + tw_t, z: tz} along +y
+  horn   = cut cone(46, 28, h: 3) at {x: 0, y: yf, z: tz} along +y
+  dome   = add ellipsoid(25.4, 12, h: 25.4) at {x: 0, y: yf + 3, z: tz}
+  screws = cut hole(d: 4) on plate.bottom at ring(tw_pcd, tz) through tw_t
+}
+part terminal_cup reference weighs 0.1 kg color "#1d1e20" {
+  plate = cylinder(d: cup_od, h: 3) at {x: 0, y: yb, z: cz} along +y
+  cup   = add cylinder(d: cup_cut - 2, h: 26) at {x: 0, y: yb, z: cz} along -y
+  dish  = cut cylinder(d: cup_cut - 7, h: 20) at {x: 0, y: yb + 3, z: cz} along -y
+  posts = add cylinder(d: 11, h: 18) at [{x: -10, y: yb - 17, z: cz}, {x: 10, y: yb - 17, z: cz}] along +y
+  screws = cut hole(d: 4) on plate.top at ring(cup_pcd, cz) through 3
+}
+hardware 3.5x16 wood screw x4 at woofer.screws "woofer"
+hardware 3.5x16 wood screw x4 at tweeter.screws "tweeter"
+hardware 3.5x16 wood screw x4 at terminal_cup.screws "terminal cup"
+part feet reference soft color "#26282b" {
+  pads = cylinder(d: 16, h: 4) at [for x in [-1, 1], y in [-1, 1]: {x: x*(cab_w/2 - 18), y: y*(cab_d/2 - 25), z: -4}]
+}
+
+// ==== grille: cloth glued round a plywood frame; its magnets stand out 1 mm and drop into the baffle's seats
+part grille material plywood made: machined color "#3a3a3c" {
+  body  = box(gw, grille_t, h: gh) at {x: 0, y: yf - grille_t/2, z: g_in}
+  open  = cut rounded_box(gw - 2*bar, gh - 2*bar, h: grille_t + 2, r: 10) at {x: 0, y: yf + 1, z: cab_h/2} along -y
+  bevel = chamfer edges(body.side(-y), open) 4
+  mag_seat = cut hole(d: 8.1, depth: 2) on body.side(+y) at mags
+}
+part cloth reference soft color "#4a4c50" {
+  body = box(gw + 2*cloth_t, grille_t + cloth_t, h: gh + 2*cloth_t) at {x: 0, y: yf - (grille_t + cloth_t)/2, z: g_in - cloth_t}
+  room = cut box(gw, grille_t + 1, h: gh) at {x: 0, y: yf - grille_t/2 + 0.5, z: g_in}
+}
+part grille_magnets reference color "#c8ccd0" {
+  body = cylinder(d: 8, h: 3) at [for m in mags: {x: m.x, y: yf - 2, z: m.z}] along +y
+}
+part baffle_magnets reference color "#c8ccd0" {
+  body = cylinder(d: 8, h: 3) at [for m in mags: {x: m.x, y: yf + 1, z: m.z}] along +y
+}
+assembly {
+  grille slide -y range [0, 60] "pull off"
+  cloth with grille
+  grille_magnets with grille
+}
+
+// ==== strength: 10 kg of books or a second speaker on top
+fixed top_panel.body.side(+x), top_panel.body.side(-x)
+load 10 kg on top_panel.body.top
+check safety_factor(top_panel) >= 3
+
+// ==== checks
+// air = box + driver and cup cutouts - drivers - cup - port - crossover
+let port_solid = pi*ro*ro*port_in*1.03
+let box_air = iw*ih*id - port_solid - xover_l*1000000
+let cuts = pi/4*(wf_cut*wf_cut*(sheet - wf_t) + tw_cut*tw_cut*(sheet - tw_t) + cup_cut*cup_cut*sheet)
+let bought = pi/4*(80*80*(wf_deep - 30) + (tw_cut - 4)*(tw_cut - 4)*tw_deep + (cup_cut - 2)*(cup_cut - 2)*26) + pi/12*30*((wf_cut - 3)*(wf_cut - 3) + (wf_cut - 3)*78 + 78*78)
+let air = box_air + cuts - bought
+let tuned = 343000/(2*pi)*sqrt(pi*a*a/(air*l_eff))
+require abs(air/1000000 - net_l) <= 0.1
+require abs(tuned - tuning) <= 1
+require id - port_in >= 2*a                       // one bore of room in front of the port
+check gap(port_tube, tweeter) >= port_d
+check gap(terminal_cup, woofer) >= 30
+check clearance(woofer, baffle) >= 0.4
+check gap(cloth, woofer) >= 7                     // room for the cone's travel
+check tip_angle(side1, with: [side2, baffle, back_panel, top_panel, bottom_panel, woofer, tweeter, feet]) >= 10 deg
+check single_solid(baffle, back_panel, port_tube, grille)
+check fits_bed(port_tube, bed: size(220, 220, 250))
+check min_wall(port_tube) >= 1.6

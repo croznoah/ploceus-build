@@ -262,8 +262,7 @@ fn loop_uv_area_on(b: &Body, l: LoopId, surf: &ploceus_geom::Surface) -> f64 {
         };
         let gap = start - end;
         if gap.length() > 1e-9 {
-            let (su, sv) = surf.derivs(end.x, end.y);
-            if su.length() < 1e-9 || sv.length() < 1e-9 {
+            if crate::uvpoly::collapses(surf, end) {
                 // As a chord, instead of the shift the term below assumes for it.
                 span = span + gap;
                 chords += 0.5 * (end - o).cross(gap);

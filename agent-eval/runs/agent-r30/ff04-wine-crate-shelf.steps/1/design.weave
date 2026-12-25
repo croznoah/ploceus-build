@@ -1,0 +1,69 @@
+design wine_shelf "Glued tab-and-slot shelf for 6 wine bottles, cut from one 600 x 1200 sheet of 12 mm birch ply"
+
+param sheet = 12 mm in 11..13        // MEASURE YOURS: 12 mm ply is often 11.6 to 12.3
+param fit = 0.2 mm in 0.1..0.4       // total play of a tab in its slot
+param bottle_max = 90 mm in 80..95   // fattest bottle (champagne is about 88)
+param depth = 250 mm in 220..270
+let bit = 6
+
+let pitch = bottle_max + 10
+let inner = 3*pitch
+let outer = inner + 2*sheet
+let web = 45                         // wood left under a bottle
+let dip = 25                         // how deep a bottle sits in its rail
+let rail_h = web + dip
+let tab_h = 40
+let level = web + bottle_max + 15    // from one row to the next
+let z0 = 30                          // underside of the lower rails
+let side_h = z0 + 2*level
+let rail_y = [-30, 90]               // front, back: both under the straight body
+let base_y = depth/2 - 5             // bottle bottoms, just inside the back edge
+let top_tab = 60
+let top_y = depth/2 - 65             // middles of the tabs into the top
+let over = 20                        // top past the sides
+
+for i, s in [-1, 1] {
+  part side[i] material plywood made: cut grain: z {
+    body  = box(sheet, depth, h: side_h) at {x: s*(outer/2 - sheet/2), y: 0, z: 0}
+    foot  = cut rounded_box(depth - 90, 30, h: sheet + 2, r: 10) at {x: s*(outer/2 - sheet/2) - sheet/2 - 1, y: 0, z: 0} along +x
+    tabs  = add box(sheet, top_tab, h: sheet) at [for y in [-top_y, top_y]: {x: s*(outer/2 - sheet/2), y: y, z: side_h}]
+    // round reliefs so the top seats flat on the shoulders
+    relief = cut cylinder(d: bit, h: sheet + 2) at [for y in [-top_y, top_y], e in [-1, 1]: {x: s*(outer/2 - sheet/2) - sheet/2 - 1, y: y + e*(top_tab/2 + bit/2), z: side_h}] along +x
+    slots = cut routed_box(sheet + fit, tab_h + fit, h: sheet + 2, bit: bit) at [for y in rail_y, k in [0, 1]: {x: s*(outer/2 - sheet/2) - sheet/2 - 1, y: y, z: z0 + rail_h/2 + k*level}] along +x
+  }
+}
+
+for k in 1..2, j in 1..2 {
+  part rail[2*(k - 1) + j] material plywood made: cut grain: x {
+    body = box(inner, sheet, h: rail_h) at {x: 0, y: rail_y[j], z: z0 + (k - 1)*level}
+    tabs = add box(outer, sheet, h: tab_h) at {x: 0, y: rail_y[j], z: z0 + (k - 1)*level + (rail_h - tab_h)/2}
+    dips = cut cylinder(d: bottle_max, h: sheet + 2) at [for n in [-1, 0, 1]: {x: n*pitch, y: rail_y[j] - sheet/2 - 1, z: z0 + (k - 1)*level + web + bottle_max/2}] along +y
+    relief = cut cylinder(d: bit, h: sheet + 2) at [for a in [-1, 1], e in [-1, 1]: {x: a*inner/2, y: rail_y[j] - sheet/2 - 1, z: z0 + (k - 1)*level + rail_h/2 + e*(tab_h/2 + bit/2)}] along +y
+  }
+}
+
+part top material plywood made: cut grain: x {
+  body  = rounded_box(outer + 2*over, depth, h: sheet, r: 12) at {x: 0, y: 0, z: side_h}
+  slots = cut routed_box(sheet + fit, top_tab + fit, h: sheet + 2, bit: bit) at [for s in [-1, 1], y in [-top_y, top_y]: {x: s*(outer/2 - sheet/2), y: y, z: side_h - 1}]
+}
+
+// 750 ml Bordeaux bottles, 76 x 300 mm, necks to the front
+for k in 0..1, n in 1..3 {
+  part bottle[3*k + n] reference color "#2f4a35" {
+    glass = revolve(polygon([0, 0], [38, 0], [38, 190], spline([34, 210], [18, 228]), [15, 240], [15, 300], [0, 300])) at {x: (n - 2)*pitch, y: base_y, z: z0 + k*level + web + 38} along -y
+  }
+}
+
+// every joint is glued: rails held at their tabs, the top at its slots, sides at their feet
+fixed side[1].body.bottom, side[2].body.bottom
+fixed rail[1].tabs.side(-x), rail[1].tabs.side(+x)
+fixed top.slots
+load 20 kg on top.body.top
+load 5 kg on rail[1].dips           // a whole row of 3 on one rail; the four rails are alike
+
+check safety_factor(rail[1]) >= 4
+check safety_factor(top) >= 4
+check deflection(top) <= 1 mm
+check makeable(side[1], side[2], rail[1], rail[2], rail[3], rail[4], top)
+check single_solid(side[1], side[2], rail[1], rail[2], rail[3], rail[4], top)
+check gap(bottle[1], rail[3]) >= 15

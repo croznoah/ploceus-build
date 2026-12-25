@@ -1,0 +1,87 @@
+design shower_squeegee "25 cm shower squeegee with a clamped, replaceable rubber strip and a hanger for a 10 mm glass panel"
+
+param blade_l = 250 in 180..250 "Wiping width, length of the rubber strip"
+param strip_t = 3 in 2..4 "Rubber strip thickness"
+param strip_w = 25 in 22..32 "Rubber strip width"
+param glass_t = 10 in 6..12 "Glass panel thickness"
+param glass_play = 0.6 in 0.3..1.5 "Total play of the hanger on the glass"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }
+mounted on wall
+
+// Drawn hanging on the panel. Glass: y = -glass_t .. 0
+let grip = 13                          // strip held in the clamp
+let squeeze = 0.5                      // rubber compressed by the bar
+let clip_t = 4
+let clip_w = 18
+let yb = glass_play/2 + clip_t + 0.4   // flat back of the squeegee
+let zb = 53                            // lower edge of the head
+let zs = zb + grip                     // step the strip butts against
+let head_t = 11
+let bar_t = 5.5
+let bar_h = 27
+let zscrew = zs + 7
+let floor_z = 233                      // the handle's end bar rests here
+let glass_top = floor_z + 45
+let screw_x = [-0.44*blade_l, -0.22*blade_l, 0, 0.22*blade_l, 0.44*blade_l]
+let lip_y = glass_play/2 + clip_t + 12 + clip_t/2
+
+part glass reference fixed material toughenedglass color "#bfe3ea" {
+  pane = box(x: 360, y: glass_t, z: glass_top) at {x: 0, y: -glass_t/2, z: 0}
+  arris = chamfer pane.top.edges 1
+}
+
+part body material PETG print: -y color "#2f6f7e" {
+  plate = polygon([-blade_l/2, zb, r: 2], [blade_l/2, zb, r: 2], [blade_l/2, zb + bar_h, r: 5],
+                  [60, zb + bar_h + 7, r: 60], [10, 118], [-10, 118],
+                  [-60, zb + bar_h + 7, r: 60], [-blade_l/2, zb + bar_h, r: 5], h: head_t) at {x: 0, y: yb + head_t, z: 0} along -y
+  handle = add loft(ellipse(40, 22, flat: 5.5), ellipse(30, 22.5, flat: 4.3), ellipse(34, 26, flat: 5), ellipse(31, 21.5, flat: 4.3), ellipse(42, 16, flat: 5.4), ellipse(42, 15.5, flat: 5.2),
+                    at: [[0, yb + 5.5, zb + bar_h + 0.5], [0, yb + 6.95, 110], [0, yb + 8, 150], [0, yb + 6.45, 190], [0, yb + 2.6, 222], [0, yb + 2.55, 242]]) at {x: 0, y: 0, z: 0}
+  seat = cut box(x: blade_l + 2, y: 20, z: grip + 5) at {x: 0, y: yb + head_t - (strip_t - squeeze) + 10, z: zs - grip - 5}
+  eye  = cut rounded_box(27, 19, h: 40, r: 4) at {x: 0, y: yb + 30, z: floor_z - 9.5} along -y
+  round_end = intersect polygon([-140, 40], [140, 40], [140, 130], [21.5, 150], [21.5, floor_z + 9, r: 9], [-21.5, floor_z + 9, r: 9], [-21.5, 150], [-140, 130], h: 60) at {x: 0, y: yb + 50, z: 0} along -y
+  ease_end = cut polygon([yb + 7, floor_z + 10], [yb + 7, floor_z + 9], [yb + 12, floor_z + 4], [yb + 14, floor_z + 10], h: 60) at {x: -30, y: 0, z: 0} along +x
+  screws = cut hole(M4 clearance) on plate.bottom at [for x in screw_x: {x: x, z: zscrew}] through
+  nuts   = cut hex(M4 nut, h: 5) on plate.top at [for x in screw_x: {x: x, z: zscrew}]
+  foot   = chamfer edges(plate.top, eye) 0.4
+}
+
+part bar material PETG print: +y color "#e9eef0" {
+  strap = polygon([-blade_l/2, zb, r: 2], [blade_l/2, zb, r: 2], [blade_l/2, zb + bar_h, r: 2], [-blade_l/2, zb + bar_h, r: 2],
+                  h: bar_t) at {x: 0, y: yb + head_t + bar_t, z: 0} along -y
+  ease  = chamfer strap.bottom.edges 1
+  ridge = add box(x: blade_l - 8, y: 0.5, z: 1.6) at {x: 0, y: yb + head_t - 0.25, z: zb + 5}
+  holes = cut hole(M4 countersunk) on strap.bottom at [for x in screw_x: {x: x, z: zscrew}] through
+}
+
+part strip reference soft material silicone50a color "#30343a" {
+  rubber = box(x: blade_l, y: strip_t, z: strip_w) at {x: 0, y: yb + head_t + squeeze - strip_t/2, z: zs - strip_w}
+}
+
+part hanger material PETG print: +x color "#2f6f7e" {
+  hook = stroke([-glass_t - glass_play/2 - clip_t/2, glass_top - 42], [-glass_t - glass_play/2 - clip_t/2, glass_top + clip_t/2],
+                [glass_play/2 + clip_t/2, glass_top + clip_t/2], [glass_play/2 + clip_t/2, floor_z - clip_t/2],
+                [lip_y, floor_z - clip_t/2], [lip_y, floor_z + 10], w: clip_t, r: 2.4, h: clip_w, round: true) at {x: -clip_w/2, y: 0, z: 0} along +x
+  ease = chamfer hook.top.edges, hook.bottom.edges 0.6
+}
+
+hardware M4x16 countersunk socket screw x5 at bar.holes nut: body.nuts "stainless A4, clamp the strip"
+
+// Wiping: firm push of 40 N at the head, held by a hand round the grip
+fixed body.handle.side(1) within z 150..210
+load 40 N on body.plate.side(-z) toward -y
+check safety_factor(body) >= 2
+// Hanging: 30 N, the squeegee plus a tug
+fixed hanger.hook.side(2)
+load 30 N on hanger.hook.side(8)
+check safety_factor(hanger) >= 2
+// Hanging bar of the handle: a 60 N pull
+loadcase tug { load 60 N on body.eye.side(+z) toward +z }
+check safety_factor(body, case: tug) >= 2
+
+check single_solid(body)
+check single_solid(hanger)
+check min_wall(body) >= 1.6
+check min_wall(hanger) >= 1.6
+check fits_bed(body, bed: size(256, 256, 256))
+check width(strip.rubber) == blade_l

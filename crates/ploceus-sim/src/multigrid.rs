@@ -1520,6 +1520,8 @@ pub struct System {
     /// Solved by a factor instead, made in this order (and without the corners' matrix).
     plan: Option<std::sync::Arc<crate::direct::Plan>>,
     factor: std::sync::OnceLock<Made>,
+    /// The memory it was promised, until it is made.
+    room: std::sync::Mutex<Option<crate::budget::Room>>,
     /// Nodes that wait to be eliminated ([`Self::seen`]).
     open: usize,
     /// What ties nodes to each other beside the elements: in the system's own order, and how each
@@ -1610,7 +1612,12 @@ impl System {
             }
         });
         // (Without the memory for it, the other way: in double precision, as it may have to be.)
-        let plan = kin.plan.get().expect("just found").clone().filter(|p| crate::budget::Room::of((8.0 * p.held()) as u64).is_some());
+        // (Kept until the factor is made: two at once would else each be told that there is room.)
+        let mut room = None;
+        let plan = kin.plan.get().expect("just found").clone().filter(|p| {
+            room = crate::budget::Room::of((8.0 * p.held()) as u64);
+            room.is_some()
+        });
         let (order, all) = kin.layout.get().expect("just made");
         let direct = plan.is_some();
         let corners = kin.corner[direct as usize].get_or_init(|| {
@@ -1801,7 +1808,7 @@ impl System {
             eprintln!("    system: {} nodes, {} blocks of {} colours, {threads} threads; elements {:?}", e.nodes, a.parts.len(), order.colours.len(), t.elapsed() - t2);
         }
         let free: Vec<M3> = if !e.changes { Vec::new() } else { order.old.iter().map(|&i| e.free[i as usize]).collect() };
-        System { order, a, corner, flat, ends, held, rigid, threads, ready: Default::default(), plan, factor: Default::default(), open: e.last.len(), links: Vec::new(), lumps: Vec::new(), bare: Vec::new(), free, slivers: slivers.into_inner(), often: e.worth == worth::OFTEN || !e.last.is_empty(), queue: Default::default(), shape: (!direct).then(|| (e.tets.to_vec(), e.at.to_vec())), late: Default::default(), late_factor: Default::default() }
+        System { order, a, corner, flat, ends, held, rigid, threads, ready: Default::default(), plan, factor: Default::default(), room: std::sync::Mutex::new(room), open: e.last.len(), links: Vec::new(), lumps: Vec::new(), bare: Vec::new(), free, slivers: slivers.into_inner(), often: e.worth == worth::OFTEN || !e.last.is_empty(), queue: Default::default(), shape: (!direct).then(|| (e.tets.to_vec(), e.at.to_vec())), late: Default::default(), late_factor: Default::default() }
     }
 
     fn block(&mut self, p: Place) -> &mut M3 {
@@ -2016,6 +2023,13 @@ impl System {
         self.back(&q, y);
     }
 
+    /// The factor there was room for from the start.
+    fn made(&self, team: &Team, plan: &crate::direct::Plan) -> Made {
+        let f = self.factored(team, plan);
+        self.room.lock().unwrap().take();
+        f
+    }
+
     fn factored(&self, team: &Team, plan: &crate::direct::Plan) -> Made {
         if !self.slivers && self.flat.is_empty() && !self.often {
             let f = self.factor_in::<f32>(team, plan);
@@ -2120,7 +2134,15 @@ impl System {
             return None;
         }
         let plan = self.late.get_or_init(|| crate::direct::Plan::new(n, crate::direct::Ties { tets, links: &[] }, at, &[], MOST, &|n, f| team.run(n, f))).as_ref()?;
-        (plan.cost().1 < steps * STEP * n as f64 && (self.late_factor.get().is_some() || crate::budget::Room::of((8.0 * plan.held()) as u64).is_some())).then(|| self.late_factor.get_or_init(|| self.factored(team, plan)))
+        if plan.cost().1 >= steps * STEP * n as f64 {
+            return None;
+        }
+        if let Some(f) = self.late_factor.get() {
+            return Some(f);
+        }
+        // (Or another load of these had it made while this one waited.)
+        let Some(_room) = crate::budget::Room::of((8.0 * plan.held()) as u64) else { return self.late_factor.get() };
+        Some(self.late_factor.get_or_init(|| self.factored(team, plan)))
     }
 
     /// Whether a factor solves them.
@@ -2132,7 +2154,7 @@ impl System {
     /// those see them, a full square by columns, its lower half good.
     pub fn seen(&self) -> Option<&[f64]> {
         let p = self.plan.as_ref()?;
-        let Made::Double(f) = Team::with(self.threads, |team| self.factor.get_or_init(|| self.factored(team, p))) else { return None };
+        let Made::Double(f) = Team::with(self.threads, |team| self.factor.get_or_init(|| self.made(team, p))) else { return None };
         Some(&f.seen)
     }
 
@@ -2161,7 +2183,7 @@ impl System {
     pub fn prepare(&self) {
         Team::with(self.threads, |team| {
             match &self.plan {
-                Some(p) => { self.factor.get_or_init(|| self.factored(team, p)); }
+                Some(p) => { self.factor.get_or_init(|| self.made(team, p)); }
                 None => { self.ready.get_or_init(|| self.cycle(team)); }
             }
         });
@@ -2178,7 +2200,7 @@ impl System {
     pub fn solve_often(&self, b: &[f64], x: &mut [f64], opts: &CgOptions) -> CgReport {
         let Some(p) = &self.plan else { return self.solve(b, x, opts, false) };
         let done = Team::with(self.threads, |team| {
-            let Made::Double(f) = self.factor.get_or_init(|| self.factored(team, p)) else { return false };
+            let Made::Double(f) = self.factor.get_or_init(|| self.made(team, p)) else { return false };
             if f.poor > 0 {
                 return false;
             }
@@ -2209,7 +2231,7 @@ impl System {
         let rep = Team::with(self.threads, |team| {
             let by = match &self.plan {
                 _ if plain => By::Own,
-                Some(p) => By::Factor(self.factor.get_or_init(|| self.factored(team, p))),
+                Some(p) => By::Factor(self.factor.get_or_init(|| self.made(team, p))),
                 None => By::Cycle(self.ready.get_or_init(|| self.cycle(team))),
             };
             let t1 = t.elapsed();

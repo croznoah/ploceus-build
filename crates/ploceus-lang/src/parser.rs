@@ -243,6 +243,9 @@ fn named_line(op: &str) -> Option<String> {
     Some(format!("a line of its own starts with a name: `{name} = {op} …`"))
 }
 
+/// What to write for `if … { … }` round lines.
+const NO_IF: &str = "`if` picks a value, not lines: `h: if i == 2 then 10 else 4`, `at [for k in 1..4 if k != 2: {x: 10*k}]`. Lines are made or left out with `for`: `for i in 1..1 if on > 0 { … }` makes them once or not at all";
+
 impl Parser {
     // ---- token access ----
 
@@ -635,6 +638,10 @@ impl Parser {
             None
         };
         let source = self.opt_source()?;
+        if self.is_word("step") || self.is_word("by") {
+            return Err(Diag::error("E0102", "a param's range has no steps", self.span())
+                .fix("name the only values it may have, `param n = 4 in [2, 4, 6, 8]`; or take the nearest where it is used, `let n = 2 * round(count / 2)`"));
+        }
         let doc = self.opt_str();
         Ok(Param { name, value, range, choices, source, doc, span: start.to(self.prev_span()) })
     }
@@ -1060,9 +1067,9 @@ impl Parser {
                 .fix("move it to the top level of the design, naming the part the component is used in: `accept W0752 platform.track \"why\"`"));
         }
         if !self.is_sym("=") {
-            let mut d = self.unexpected("`=` after the feature name");
+            let d = self.unexpected("`=` after the feature name");
             if name.name == "if" {
-                d = d.fix("in a part, `if` picks a value, not lines: `h: if i == 2 then 10 else 4`, `at [for k in 1..4 if k != 2: {x: 10*k}]`; a feature only some copies of a part have goes in a `part` of its own");
+                return Err(d.fix(NO_IF));
             }
             if let Some(f) = named_line(&name.name) {
                 return Err(d.fix(f));
@@ -1219,7 +1226,9 @@ impl Parser {
                 let mut d = Diag::error("E0106", format!("`{w}` is not a clause"), span);
                 // Sizes go inside the shape's parentheses, not after it.
                 const SIZES: &[&str] = &["depth", "h", "height", "d", "r", "w", "t", "thickness", "width", "length"];
-                d = if let (false, Some(f)) = (self.in_hardware || self.in_assembly, named_line(&w)) {
+                d = if w == "if" && !self.in_hardware && !self.in_assembly {
+                    d.fix(NO_IF)
+                } else if let (false, Some(f)) = (self.in_hardware || self.in_assembly, named_line(&w)) {
                     d.fix(f)
                 } else if self.in_hardware && (w.contains("nut") || matches!(w.as_str(), "lock" | "nylock" | "nyloc")) {
                     d.fix("a nut on the bolt's end is `nut: lock` (or `plain`, `thin`, `flange`, `wing`, `cap`), its size the bolt's; a nut in a pocket is named by the pocket, `nut: base.traps`")
@@ -1335,6 +1344,10 @@ impl Parser {
             }
             self.in_assembly = true;
             let r = (|| {
+                if (self.is_word("let") || self.is_word("param")) && matches!(self.peek2(), Tok::Ident(_)) {
+                    let w = self.ident("a word")?.name;
+                    return Err(Diag::error("E0102", format!("a `{w}` does not go inside `assembly`"), self.span()).fix(format!("write the `{w}` line above `assembly {{`: its name can be used in here")));
+                }
                 let subject = self.ident("a part name")?;
                 // `mate lid.rim to base.rim`, `align pcb.mount to box.pilots`: the line's word is
                 // its first clause, with what moves as its value.
@@ -1610,6 +1623,9 @@ impl Parser {
                     if !self.eat_sym(",") {
                         break;
                     }
+                    if !matches!(self.peek(), Tok::Ident(w) if matches!(w.as_str(), "x" | "y" | "z")) {
+                        return Err(self.unexpected("`x`, `y` or `z` and its stretch").fix(format!("`within` is of the whole line: for another face with a stretch of its own, write another `{}` line", kind.name)));
+                    }
                 }
                 clauses.push(Clause { kw, value: Some(Expr { kind: ExprKind::Record(sides), span: start.to(self.prev_span()) }) });
                 continue;
@@ -1834,6 +1850,13 @@ impl Parser {
         let mut clauses = clauses?;
         clauses.extend(sum);
         let note = self.opt_str();
+        // (The note is last, but what comes after it can only be one thing.)
+        if note.is_some() && !self.at_line_end() {
+            self.in_hardware = true;
+            let more = self.clauses();
+            self.in_hardware = false;
+            clauses.extend(more?);
+        }
         Ok(Item::Hardware { words, custom: is_custom, count, clauses, note, span: start.to(self.prev_span()) })
     }
 
@@ -2179,6 +2202,9 @@ impl Parser {
                 self.depth += 1;
                 let e = self.expr()?;
                 self.depth -= 1;
+                if self.is_sym(",") {
+                    return Err(Diag::error("E0101", "a pair in parentheses is not a value here", span.to(e.span)).fix("a place is `at {x: 12, y: 5}` (with `z:` too, or on a face without it), several are `at [{…}, {…}]`; a point of an outline is `[12, 5]`"));
+                }
                 self.expect_sym(")", "to close the parenthesis")?;
                 // `(h + 4) mm`: a sum in the unit behind it (`in` is a word before it is an inch, as `at` is).
                 match self.peek().clone() {

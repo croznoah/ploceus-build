@@ -98,9 +98,30 @@ pub fn world_pose(joints: &[Joint], part: &str, values: &std::collections::HashM
     let mut acc = Frame::WORLD;
     for j in chain.into_iter().rev() {
         let v = values.get(j.part.as_str()).copied().unwrap_or(0.0);
-        acc = acc.compose(&j.pose(v));
+        let own = if j.kind == JointKind::Ball { ball_turn(j, values) } else { None };
+        acc = acc.compose(&own.unwrap_or_else(|| j.pose(v)));
     }
     acc
+}
+
+/// A ball on a closed loop turns every way at once, which its one value does not say: the turn
+/// (about its point, against the part it is on) goes beside it in a pose as three more values,
+/// degrees about x, y and z, under these names.
+pub(crate) fn turn_names(part: &str) -> [String; 3] {
+    ["x", "y", "z"].map(|a| format!("{part}{TURN}{a}"))
+}
+const TURN: &str = ".turn.";
+
+/// Whether a value of a pose is one of [`turn_names`]', not a joint's own.
+pub fn is_turn(name: &str) -> bool {
+    name.contains(TURN)
+}
+
+fn ball_turn(j: &Joint, values: &std::collections::HashMap<&str, f64>) -> Option<Frame> {
+    let [x, y, z] = turn_names(&j.part);
+    let r = Vec3 { x: *values.get(x.as_str())?, y: *values.get(y.as_str())?, z: *values.get(z.as_str())? };
+    let q = ploceus_sim::dynamics::math::Quat::from_rotvec(r * (std::f64::consts::PI / 180.0));
+    Some(Frame { origin: j.point - q.rotate(j.point), x: q.rotate(Vec3::X), y: q.rotate(Vec3::Y), z: q.rotate(Vec3::Z) })
 }
 
 /// The joints `f` follows, nearest first, up to and including `root`'s part (a gear train:
@@ -660,9 +681,12 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
             }
             "ratio" => {
                 let (v, s) = val(ev, c)?;
-                let Value::Num(k, None) = v else {
+                let Value::Num(k, d) = v else {
                     return Err(err("E0575", format!("`ratio` takes a plain number like -0.5 or 2, got {}", v.describe()), s));
                 };
+                if let Some(d) = d.filter(|d| !d.is_none()) {
+                    return Err(err("E0575", format!("`ratio` takes a plain number like -0.5 or 2, got {}", Value::Num(k, Some(d)).describe()), s).fix("mm for each mm, or degrees for each degree, or mm for each degree (`ratio 2 / 360` for a screw of 2 mm lead): the number alone, without a unit"));
+                }
                 explicit_ratio = Some((k, s));
             }
             // `follows crank steps [[0, 0], [135, 0], [225, 90], [360, 90]]`: where it is at each
@@ -1559,25 +1583,33 @@ fn first_block(a: &Body, b: &Body, dirs: &[Vec3]) -> Option<(Vec3, f64, Body)> {
     let span = (bb.1 - bb.0).length() + (ba.1 - ba.0).length();
     let step = (span / 60.0).max(0.25);
     let free = std::sync::atomic::AtomicBool::new(false);
+    let at = |d: Vec3, t: f64| overlap(&a.placed(&Frame { origin: d * t, ..Frame::WORLD }), b).map(|x| x.2);
+    // Where both are thick they surely meet, and what they share there is cut only for the way that
+    // is told in the end.
+    let (thick_a, thick_b) = ploceus_kernel::par::both(|| Thick::new(a), || Thick::new(b));
     let hits = ploceus_kernel::par::map(dirs, |&d| {
         let mut t = step;
         while t <= span && !free.load(std::sync::atomic::Ordering::Relaxed) {
-            if let Some((_, _, common)) = overlap(&a.placed(&Frame { origin: d * t, ..Frame::WORLD }), b) {
-                return Some((t, common));
+            if thick_a.meets(&thick_b, d * t) {
+                return Some((t, None));
+            }
+            if let Some(common) = at(d, t) {
+                return Some((t, Some(common)));
             }
             t += step;
         }
         free.store(true, std::sync::atomic::Ordering::Relaxed);
         None
     });
-    let mut best: Option<(Vec3, f64, Body)> = None;
+    let mut ways: Vec<(Vec3, f64, Option<Body>)> = Vec::new();
     for (&d, hit) in dirs.iter().zip(hits) {
         let (t, common) = hit?;
-        if best.as_ref().is_none_or(|x| t > x.1) {
-            best = Some((d, t, common));
-        }
+        ways.push((d, t, common));
     }
-    best
+    // The furthest first (the first of those equally far); the next where the kernel cannot tell
+    // what they share.
+    ways.sort_by(|x, y| y.1.total_cmp(&x.1));
+    ways.into_iter().find_map(|(d, t, common)| Some((d, t, common.or_else(|| at(d, t))?)))
 }
 
 /// Where two parts meet, one place at a time (each separate piece of what they share), by
@@ -2468,6 +2500,40 @@ pub(crate) fn gives(a: &Body, b: &Body, rigid: [bool; 2]) -> Option<(usize, f64)
     .filter(|x| x.1 <= SNAP_STRAIN_MAX)
 }
 
+/// Where a part is thick: its mesh, and the middles of balls of `BALL` mm that lie just inside its
+/// surface.
+struct Thick {
+    bvh: crate::checks::Bvh,
+    tree: crate::TriTree,
+    balls: Vec<Vec3>,
+}
+
+impl Thick {
+    /// (A ball wider than the deepest catch that bends past is too deep, whichever way it is crossed.)
+    const BALL: f64 = 0.6 * PUSH_SNAP_DEPTH;
+
+    fn new(b: &Body) -> Thick {
+        let m = ploceus_kernel::tessellate(b, &ploceus_kernel::MeshParams { chord_tol: 0.05, max_angle: 0.4 });
+        let tree = crate::TriTree::new(&m);
+        let stride = (m.triangles.len() / 400).max(1);
+        let middles: Vec<Vec3> = m.triangles.iter().step_by(stride).filter_map(|t| {
+            let [a, b, c] = t.map(|i| m.positions[i as usize]);
+            Some((a + b + c) / 3.0 - (b - a).cross(c - a).try_normalized()? * (Self::BALL + 0.02))
+        }).collect();
+        let mut out = Thick { bvh: crate::checks::Bvh::new(m), tree, balls: Vec::new() };
+        out.balls = middles.into_iter().filter(|&p| out.holds(p)).collect();
+        out
+    }
+    /// Whether the ball round `p` is all inside the part (but for what its mesh is off by).
+    fn holds(&self, p: Vec3) -> bool {
+        self.bvh.may_hold(p) && self.bvh.holds(p) && self.tree.nearest_tri(p, Self::BALL - 0.05).is_none()
+    }
+    /// Whether `self`, moved by `by`, and `other` share a whole ball.
+    fn meets(&self, other: &Thick, by: Vec3) -> bool {
+        self.balls.iter().any(|&p| other.holds(p + by)) || other.balls.iter().any(|&p| self.holds(p - by))
+    }
+}
+
 fn push_snap(a: &Body, b: &Body, ba: (Vec3, Vec3), bb: (Vec3, Vec3)) -> Option<PushSnap> {
     let dirs = [v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0), v3(1.0, 0.0, 0.0), v3(-1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, -1.0, 0.0)];
     // Each way's steps: how many, and how long.
@@ -2496,7 +2562,13 @@ fn push_snap(a: &Body, b: &Body, ba: (Vec3, Vec3), bb: (Vec3, Vec3)) -> Option<P
         (mass_props(&common).volume > 1e-2).then(|| catch_at(&common, d, PUSH_SNAP_DEPTH))
     };
     let each: Vec<usize> = (0..ways.len()).collect();
+    // A way along which they run into each other where both are thick is out, with nothing cut.
+    let (thick_a, thick_b) = ploceus_kernel::par::both(|| Thick::new(a), || Thick::new(b));
     let first = ploceus_kernel::par::map(&each, |&w| {
+        let (d, n, step) = ways[w];
+        if (1..=n).any(|i| thick_a.meets(&thick_b, d * (step * i as f64))) {
+            return None;
+        }
         let (mut found, mut left) = (Vec::new(), order(ways[w].1).into_iter());
         while found.len() < 4
             && let Some(i) = left.next()
@@ -2980,7 +3052,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
                 continue;
             }
             // A screw drawn at its full diameter in the thread cut for it comes out by turning.
-            let turns = |p: &crate::PartModel| p.threads.iter().any(|t| !t.internal && !t.real);
+            let turns = |p: &crate::PartModel| p.reference || p.threads.iter().any(|t| !t.internal && !t.real);
             if (turns(&ev.parts[i]) || turns(&ev.parts[j]))
                 && ploceus_kernel::boolean(a, b, ploceus_kernel::BoolOp::Intersect).is_ok_and(|c| !c.faces.is_empty() && crate::seals::only_threads(&c, [&ev.parts[i], &ev.parts[j]]))
             {

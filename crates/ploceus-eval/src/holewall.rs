@@ -140,7 +140,7 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &Model, bolts: &[(Vec3, Vec
                 }
                 // A round hole straight at the bore's middle: a set screw to the shaft, a drain, an
                 // oil hole. It has to come out in the bore.
-                if pm.features.iter().any(|f| f.name == *cut && f.summary.starts_with("hole"))
+                if pm.features.iter().any(|f| f.name == *cut && (f.summary.starts_with("hole") || f.summary.starts_with("cylinder")))
                     && pm.feats.iter().filter(|f| f.name == *cut).flat_map(|f| &f.instances).all(|i| {
                         let (z, off) = (i.frame.z, i.frame.origin - ao);
                         let n = z.cross(ax);

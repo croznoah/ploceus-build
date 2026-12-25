@@ -1,0 +1,113 @@
+design tool_changer "Quarter-turn quick change tool holder, ISO 9409-1-50-4-M6 (63 mm) flange, 3 kg tools"
+
+// z = 0 is the parting face: master (robot side) above, tool plate below. Drawn locked.
+// Both outer faces carry the same ISO pattern, so a tool made for the bare flange bolts straight on.
+
+param flange_d = 63 in 63..63             // ISO 9409-1-50-4-M6
+param bolt_circle = 50 in 50..50
+param pilot_d = 31.5 in 31.5..31.5
+param cable_bore = 20 in 0..22 @user      // passage for air and cable
+param tool_mass = 3 in 0.5..3 @user       // kg
+param tool_cog = 100 in 20..120 @user     // tool's centre of mass below the tool plate, mm
+param accel_g = 3 in 1..4                 // gravity plus a hard stop, in g
+param ramp = 3 in 2..4                    // wedge angle, degrees: under the friction angle, so self-locking
+param lug_half = 41 in 35..42             // half the angle each lug covers
+param hub_r = 32.5 in 32.5..36
+param lug_w = 4 in 3..6                   // how far lugs reach out
+param ring_wall = 4.85 in 4..8
+param run = 0.15 in 0.08..0.3             // running gap per side, ring on master
+param disc_h = 9 in 8..12
+param master_h = 16 in 15..20
+param tool_h = 15 in 14..20
+param lug_z = 5 in 4.5..6                 // parting face to the middle of the wedge
+param ring_drop = 10.5 in 10..12          // ring's lower edge below the parting face
+
+let disc_r = hub_r + lug_w
+let bore_r = disc_r + run
+let ring_r = bore_r + ring_wall
+let neck_r = 30
+let arc_half = 39.5                       // master's shoulders; the gaps let the ring's lugs down past them
+let stop_a = 133.2                        // stop screw, locked
+let bolts = [for a in [45, 135, 225, 315]: {x: bolt_circle/2*cos(a), y: bolt_circle/2*sin(a)}]
+let sn = sin(ramp)
+let cs = cos(ramp)
+let force = tool_mass * 9.81 * accel_g
+let sector(r1, r2, z1, z2, half, mid) = revolve(polygon([r1, z1], [r2, z1], [r2, z2], [r1, z2]), angle: 2*half, start: mid - half)
+
+part robot_flange material al6061 reference {
+  body  = cylinder(d: flange_d, h: 10) at {x: 0, y: 0, z: master_h}
+  pilot = cut hole(d: pilot_d, depth: 6) on body.bottom
+  taps  = cut hole(M6 tap, depth: 9) on body.bottom at bolts
+  dowel = cut hole(d: 6, depth: 6.5) on body.bottom at {x: 25, y: 0}
+}
+
+part master material al6061 made: machined color "#c9ced4" {
+  disc    = cylinder(r: disc_r, h: disc_h)
+  gaps    = cut sector(hub_r, disc_r + 5, -1, disc_h + 1, 90 - arc_half, 90) at {x: 0, y: 0, z: 0}
+  gaps_b  = cut sector(hub_r, disc_r + 5, -1, disc_h + 1, 90 - arc_half, 270) at {x: 0, y: 0, z: 0}
+  neck    = add cylinder(r: neck_r, h: master_h - disc_h) on disc.top at {x: 0, y: 0}
+  spigot  = add cylinder(d: pilot_d - 0.05, h: 5) on neck.top at {x: 0, y: 0}
+  lead    = chamfer spigot.top.edges 0.6
+  passage = cut hole(d: cable_bore) on spigot.top at {x: 0, y: 0} through
+  screws  = cut hole(M6 clearance, cbore: 11, cbore_depth: 6.5) on disc.bottom at bolts through
+  pins    = cut hole(6x16 dowel pin, depth: 9) on disc.bottom at [{x: 0, y: 24}, {x: 0, y: -22}]
+  key     = cut hole(6x14 dowel pin, depth: 8) on neck.top at {x: 25, y: 0}
+  ball    = cut hole(4 ball catch) on disc.side at {angle: 0, z: disc_h/2}
+}
+
+part ring material al6061 made: machined color "#e0702a" {
+  lugs   = cylinder(r: bore_r + 1, h: ring_drop - 2) at {x: 0, y: 0, z: -ring_drop}
+  wedge  = cut box(60, 120, h: 20) at {x: 30, y: 0, z: -lug_z} along [0, sn, cs]
+  wedge_b = cut box(60, 120, h: 20) at {x: -30, y: 0, z: -lug_z} along [0, -sn, cs]
+  open_a = cut sector(0, bore_r + 5, -ring_drop - 1, 1, 90 - lug_half, 90) at {x: 0, y: 0, z: 0}
+  open_b = cut sector(0, bore_r + 5, -ring_drop - 1, 1, 90 - lug_half, 270) at {x: 0, y: 0, z: 0}
+  eye    = cut cylinder(r: hub_r + 0.3, h: 30) at {x: 0, y: 0, z: -ring_drop - 1}
+  wall   = add tube(od: 2*ring_r, id: 2*bore_r, h: ring_drop + master_h - 0.3) at {x: 0, y: 0, z: -ring_drop}
+  lip    = add tube(od: 2*ring_r - 2, id: 2*neck_r + 0.5, h: master_h - 0.3 - disc_h) at {x: 0, y: 0, z: disc_h}
+  rims   = chamfer edges(wall.top, wall.side), edges(wall.bottom, wall.side) 0.8
+  grip   = cut cylinder(d: 10, h: 60) at [for a in [30, 60, 120, 150, 210, 240, 300, 330]: {x: (ring_r + 4)*cos(a), y: (ring_r + 4)*sin(a), z: -20}]
+  stops  = cut hole(M4 tap) on wall.side at [{angle: stop_a, z: disc_h/2}, {angle: stop_a + 180, z: disc_h/2}] through wall
+  click_lock = cut sector(bore_r - 1, bore_r + 0.9, disc_h/2 - 1.6, disc_h/2 + 1.6, 5, -1) at {x: 0, y: 0, z: 0}
+  click_open = cut sector(bore_r - 1, bore_r + 0.9, disc_h/2 - 1.6, disc_h/2 + 1.6, 2.6, 90) at {x: 0, y: 0, z: 0}
+  t_lock = cut text("LOCK", size: 4, depth: 0.4) on wall.side at {angle: -90, z: -3}
+  t_open = cut text("OPEN", size: 4, depth: 0.4) on wall.side at {angle: 0, z: -3}
+  m_lock = cut box(1.2, 5, h: 0.5) on wall.side at {angle: -90, z: -8}
+  m_open = cut box(1.2, 5, h: 0.5) on wall.side at {angle: 0, z: -8}
+}
+
+part tool material al6061 made: machined color "#8f98a3" {
+  lugs   = cylinder(r: disc_r - 0.2, h: 9) at {x: 0, y: 0, z: -9}
+  wedge  = cut box(60, 120, h: 20) at {x: 30, y: 0, z: -lug_z} along [0, -sn, -cs]
+  wedge_b = cut box(60, 120, h: 20) at {x: -30, y: 0, z: -lug_z} along [0, sn, -cs]
+  open_a = cut sector(0, bore_r + 5, -20, 1, 90 - lug_half, 90) at {x: 0, y: 0, z: 0}
+  open_b = cut sector(0, bore_r + 5, -20, 1, 90 - lug_half, 270) at {x: 0, y: 0, z: 0}
+  hub    = add cylinder(r: hub_r, h: tool_h) at {x: 0, y: 0, z: -tool_h}
+  foot   = chamfer edges(hub.bottom, hub.side) 0.6
+  passage = cut hole(d: cable_bore) on hub.top at {x: 0, y: 0} through
+  pilot  = cut hole(d: pilot_d, depth: 6) on hub.bottom at {x: 0, y: 0}
+  taps   = cut hole(M6 tap, depth: 11) on hub.bottom at bolts
+  key    = cut hole(d: 6, depth: 6.5) on hub.bottom at {x: 25, y: 0}
+  round_ = cut hole(d: 6.02, depth: 8) on hub.top at {x: 0, y: 24}
+  slot_  = cut slot(7, 6.02, depth: 8) on hub.top at {x: 0, y: -22} spin 90
+  mark   = cut box(1.2, 4, h: 0.5) on hub.side at {angle: -90, z: -12.5}
+}
+
+assembly {
+  ring hinge -z at {x: 0, y: 0, z: 0} range [0, 90] "quarter turn to open"
+  tool slide -z range [0, 40] "tool comes off"
+}
+
+hardware M6x16 socket x4 at master.screws "to the robot flange"
+hardware 6x16 dowel pin x2 at master.pins "locate the tool"
+hardware 6x14 dowel pin x1 at master.key "clocks the master to the robot"
+hardware 4 ball catch x1 at master.ball "click at LOCK and OPEN"
+hardware M4x8 set screw x2 at ring.stops depth: 0.3 "quarter-turn stops"
+
+fixed master.screws
+fixed ring.lip.bottom
+fixed tool.hub.top
+load 800 N on ring.lugs.bottom toward -z
+check single_solid(master)
+check single_solid(ring)
+check single_solid(tool)
+check sequence("ring=90", "tool=40")

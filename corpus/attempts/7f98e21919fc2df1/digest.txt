@@ -1,0 +1,148 @@
+.5..642.5, y 222.5..224.5, z 67..97
+
+part lock_pin2 (reference): the same as `lock_pin1`, at x 617.5..637.5, y 212.5..246.5, z 38..58
+
+part rear_foot2_1 (TPU): the same as `rear_foot1_1`, at x -38..-2, y 209.5..234.5, z 0..46
+
+part rear_foot2_2 (TPU): the same as `rear_foot1_1`, at x 565.5..601.5, y 209.5..234.5, z 0..46
+
+part front_foot2_1 (TPU): the same as `front_foot1_1`, at x 657.5..693.5, y 219.5..244.5, z 0..38
+
+part front_foot2_2 (TPU): the same as `front_foot1_1`, at x 1182..1218, y 219.5..244.5, z 0..38
+
+part crossbar1 (al6082, machined): 20 x 429 x 20 mm (x 545..565, y -214.5..214.5, z 40..60), 133,031 mm³, 7 faces
+  (3 features built; --detail crossbar1 lists them)
+
+part crossbar2 (al6082, machined): 20 x 449 x 20 mm (x 690..710, y -224.5..224.5, z 40..60), 139,314 mm³, 7 faces
+  (3 features built; --detail crossbar2 lists them)
+
+part crossbar3 (al6082, machined): the same as `crossbar2`, at x 1202..1222, y -224.5..224.5, z 41..61
+
+part belt (pu90a, moulded): 635.876 x 6 x 92.364 mm (x 539.085..1174.96, y 199..205, z 11.209..103.574), 36,952.1 mm³, 3 faces
+  rear   sweep circle d6 along path of 4 points  FAILED (see problems)
+  (1 more feature built; --detail belt lists them)
+
+checks
+  pass  safety_factor(rear_rail1) >= 3  (safety_factor(rear_rail1) is 11 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 22.8 MPa at (240.7, -219.8, 76), on `axles.bore[2]`) in case main [FEA: 11,363 quadratic tets, from the cache; the reduced model (flat plate 8 mm thick, … [more: --detail all]
+  pass  safety_factor(front_rail1) >= 3  (safety_factor(front_rail1) is 18.2 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 13.8 MPa at (1158.8, -227.2, 46.2), on `reach.end(+x)`) in case main [FEA: 41,914 quadratic tets, from the cache; fine FEA: the quick one would need … [more: --detail all]
+  pass  safety_factor(axle3) >= 3  (safety_factor(axle3) is 7.6 (against Steel 1045 (cold drawn) yield 510 MPa in the peak's direction; peak 67.1 MPa at (1136.2, -223.4, 56.9), on `body.side`, at a face that is held) in case main [FEA: 55,507 quadratic tets, from the cache; fine FEA: the quick one … [more: --detail all]
+  pass  safety_factor(drum1) >= 3  (safety_factor(drum1) is 22.4 (against Aluminium 6061-T6 yield 276 MPa in the peak's direction; peak 12.3 MPa at (-4.8, 0, 109.7), on `body.side`) in case main [FEA: 7,800 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (it is held … [more: --detail all]
+  pass  safety_factor(cap_belt1) >= 3  (safety_factor(cap_belt1) is 63 (against Aluminium 6061-T6 yield 276 MPa in the peak's direction; peak 4.38 MPa at (-0.4, 208.5, 56), where `flange.bottom` meets `seat.bore`) in case main [FEA: 36,554 quadratic tets, from the cache; fine FEA: the quick one … [more: --detail all]
+  pass  safety_factor(crossbar2) >= 1.5  (safety_factor(crossbar2) is 2.48 (against Aluminium 6082-T6 yield 250 MPa along the beam; peak 101 MPa at (700, 224.5, 40), where `body.side` meets `body.top`, at a face that is held) in case main [reduced: beam fixed at both ends 449 mm along -y, section … [more: --detail all]
+  pass  deflection(drum1) <= 0.5 mm  (deflection(drum1) is 0.043 mm at (0, 0, 107) in case main [FEA: 7,800 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (it is held by `drum1.bore`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end)])  [C0301]
+  pass  deflection(axle3) <= 0.5 mm  (deflection(axle3) is 0.057 mm at (1127.5, 0, 51) in case main [FEA: 55,507 quadratic tets, from the cache; fine FEA: the quick one would need more elements than it may take])  [C0301]
+  pass  single_solid(rear_rail1, front_rail1, drum1, cap_plain1, cap_belt1, axle1, belt)  [C0101]
+  pass  sequence("lock_pin1=max, lock_pin2=max", "front_rail1=max")  (nothing runs into anything: `lock_pin1` to 40 mm and `lock_pin2` to 40 mm, then `front_rail1` to 180°; that is the whole range of `lock_pin1`, `lock_pin2`, `front_rail1` [tier: every pair of parts, exactly, at 388 poses along the way])  [C0426]
+  pass  belt_now >= belt_cut * 1.03  (belt_now is 2022.567)  [C0001]
+  pass  belt_now <= belt_cut * 1.08  (belt_now is 2022.567)  [C0001]
+  pass  abs(zr + rise - (zf + risef)) <= 1  (abs(zr + rise - (zf + risef)) is 0.364)  [C0001]
+  pass  f_drum / 2 <= 2370  (f_drum / 2 is 543.445)  [C0001]
+  pass  bottom(drum3) >= 8  (bottom(drum3) is 11 mm)  [C0208]
+  pass  bottom(belt) >= 6  (bottom(belt) is 11.209 mm)  [C0208]
+  pass  gap(drum1, rear_rail1) >= 3  (gap(drum1, rear_rail1) is 10 mm at the closest, near (40, -209.5, 70), between `drum1.body` and `rear_rail1.plate`)  [C0202]
+  pass  gap(belt, crossbar1) >= 3  (gap(belt, crossbar1) is 10.64 mm at the closest, near (554.3, 202.1, 34.7), between `belt.front` and `crossbar1.body`)  [C0202]
+  pass  gap(belt, crossbar2) >= 3  (gap(belt, crossbar2) is 13.718 mm at the closest, near (699.2, 202.3, 33.2), between `belt.front` and `crossbar2.body`)  [C0202]
+  pass  top(front_rail1, pose: "front_rail1=180") <= 170  (top is 142 mm posed front_rail1=180 [tier: joints posed, closed loops solved])  [C0207]
+  pass  gap(drum3, drum2, pose: "front_rail1=180") >= 10  (gap is 47.5 mm (47.511 mm) at the closest, near (180.1, 195.5, 91.8), between `drum3.body` and `drum2.body`, posed front_rail1=180 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(drum3, drum1, pose: "front_rail1=180") >= 10  (gap is 47.5 mm (47.472 mm) at the closest, near (59.7, 138.6, 92.3), between `drum3.body` and `drum1.body`, posed front_rail1=180 [tier: joints posed, closed loops solved])  [C0202]
+note[N0311] mechanism: driven by `drum2` from 0° to 360°, round and round; `front_rail1` ranges 0° to 162.7°; `lock_pin1` ranges -0 mm to 0 mm; `lock_pin2` … [more: --detail N0311]
+note[N0300] motion: `front_rail1` hinge about -y through (627.5, 0, 82), 0..180°: hits nothing in the order of the `sequence` check (moved on its own it runs into `belt` and `lock_pin1` and `lock_pin2`)
+note[N0300] motion: `drum2` hinge about +y through (240, 0, 70), 0..360° (with `drum1` following at 1x, `drum3` following at 1x): moves freely, hits nothing
+note[N0300] motion: `lock_pin1` slide along -y, 0..40 mm: moves freely, hits nothing; nothing stops it at 40 mm: it slides on past it, so it stays at an end … [more: --detail N0300]
+note[N0300] motion: `lock_pin2` slide along +y, 0..40 mm: moves freely, hits nothing; nothing stops it at 40 mm: it slides on past it, so it stays at an end … [more: --detail N0300]
+note[N0102] stands on the table (z 0) on: `rear_foot1_1.body` within x -38..-2, y -234.5..-209.5; `rear_foot1_2.body` within x 565.5..601.5, y -234.5..-209.5; … [more: --detail N0102]
+note[N0640] let go: only the first 4 parts held up by others are let go each build; not checked whether `sleeve2_1`, `sleeve2_2`, `pivot_washer1`, … [more: --detail N0640]
+note[N0201] hardware: 4x M6x20 socket at `rear_rail1.axles`, `rear_rail2.axles`: length not checked (`rear_rail1.axles` is a plain d12.1 hole, much wider than … [more: --detail N0201]
+note[N0201] hardware: 2x M6x20 socket at `front_rail1.reach`, `front_rail2.reach`: length not checked (`front_rail1.reach` is not a round hole; cut it `hole(M6 … [more: --detail N0201]
+note[N0201] hardware: 6x M8x25 socket at `rear_rail1.bar`, `rear_rail2.bar`, `front_rail1.bar`, `front_rail2.bar`: 25 mm long, driven toward +y, from under the head; thread 17 mm into `crossbar1`
+note[N0201] hardware: 2x M10x35 hex bolt at `rear_rail1.pivot`, `rear_rail2.pivot`: 35 mm long, driven toward -y, from under the head; held by a lock nut and … [more: --detail N0201]
+note[N0201] hardware: 6x 6001 ball bearing at `cap_plain1.seat`, `cap_plain2.seat`, `cap_plain3.seat`, `cap_belt1.seat`, `cap_belt2.seat`, `cap_belt3.seat`: in a d28 hole, level with the face
+note[N0201] hardware: 1x 25 mm hook-and-loop strap, 400 mm (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make drum1 (783.8 g Aluminium 6061-T6, 290.3 cm³), cap_plain1 (180.9 g Aluminium 6061-T6, 67 cm³), cap_belt1 (267.9 g Aluminium … [more: --detail N0202]
+note[N0110] gaps between parts: `drum1` touches `cap_plain1` over x -40..40, y -204.5..-184.5, z 30..110; `drum1` touches `cap_belt1` over x -40..40, y … [more: --detail N0110]
+note[N0604] print: `rear_foot1_1` lies on its -z side as modelled: 36 x 25 x 46 mm, 885.7 mm² on the bed; needs no support. The same, each at its own place: … [more: --detail N0604]
+note[N0602] material: `rear_foot1_1` TPU 43.4 g solid, about 43.4 g printed, 14.92 m of filament; `rear_foot1_2` TPU 43.4 g solid, about 43.4 g printed, 14.92 … [more: --detail N0602]
+note[N0760] making: `drum1`, machined, of Aluminium 6061-T6: held 2 ways up, cut from +y, -y; a cutter reaches every face, no sharp inside corners, 1 hole a … [more: --detail N0760]
+note[N0760] making: `cap_plain1`, machined, of Aluminium 6061-T6: held 2 ways up, cut from +y, -y; a cutter reaches every face, no sharp inside corners, 3 … [more: --detail N0760]
+note[N0760] making: `cap_belt1`, machined, of Aluminium 6061-T6: held 4 ways up, cut from -y, +y, +z, -z; a cutter reaches every face, no sharp inside corners, … [more: --detail N0760]
+note[N0760] making: `axle1`, machined, of Steel 1045 (cold drawn): held 2 ways up, cut from +y, -y; a cutter reaches every face, no sharp inside corners, 2 holes a drill makes, walls 0.8 mm or more (the same for `axle2`)
+note[N0760] making: `sleeve1_1`, machined, of Aluminium 6061-T6: held 2 ways up, cut from +y, -y; a cutter reaches every face, no sharp inside corners, 1 hole … [more: --detail N0760]
+note[N0760] making: `axle3`, machined, of Steel 1045 (cold drawn): held 2 ways up, cut from +y, -y; a cutter reaches every face, no sharp inside corners, 2 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `sleeve3_1`, machined, of Aluminium 6061-T6: held 2 ways up, cut from +y, -y; a cutter reaches every face, no sharp inside corners, 1 hole … [more: --detail N0760]
+note[N0760] making: `rear_rail1`, cut from sheet, of Aluminium 6082-T6: 8 mm sheet, 685.5 × 73 mm flat; flat, cut straight through, holes and strips wide enough (the same for `rear_rail2`)
+note[N0760] making: `front_rail1`, cut from sheet, of Aluminium 6082-T6: 8 mm sheet, 620.5 × 78 mm flat; holes and strips wide enough
+note[N0760] making: `pivot_washer1`, machined, of Acetal (POM): held 2 ways up, cut from -y, +y; a cutter reaches every face, no sharp inside corners, 1 hole a … [more: --detail N0760]
+note[N0760] making: `front_rail2`, cut from sheet, of Aluminium 6082-T6: 8 mm sheet, 620.5 × 78 mm flat; holes and strips wide enough
+note[N0760] making: `crossbar1`, machined, of Aluminium 6082-T6: held 2 ways up, cut from +y, -y; a cutter reaches every face, no sharp inside corners, 2 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `crossbar2`, machined, of Aluminium 6082-T6: held 2 ways up, cut from +y, -y; a cutter reaches every face, no sharp inside corners, 2 holes … [more: --detail N0760]
+note[N0600] structural: `rear_rail1` case main, FEA: 11,363 quadratic tets, from the cache: deflection 0.142 mm at (242.1, -214.5, 64.3) toward (0.025, 0.002, … [more: --detail N0600]
+note[N0600] structural: `front_rail1` case main, FEA: 41,914 quadratic tets, from the cache: deflection 0.0389 mm at (1013.9, -232.5, 43) toward (-0.066, … [more: --detail N0600]
+note[N0600] structural: `axle3` case main, FEA: 55,507 quadratic tets, from the cache: deflection 0.0568 mm at (1127.5, 0, 51) toward -z; stress 67.1 MPa at … [more: --detail N0600]
+note[N0600] structural: `drum1` case main, FEA: 7,800 quadratic tets, from the cache: deflection 0.0431 mm at (0, 0, 107) toward -z tilted 0.2° toward -y; … [more: --detail N0600]
+note[N0600] structural: `cap_belt1` case main, FEA: 36,554 quadratic tets, from the cache: deflection 0.000932 mm at (0.4, 208.5, 56) toward (0.017, 0.48, … [more: --detail N0600]
+note[N0600] structural: `crossbar2` case main, reduced: beam fixed at both ends 449 mm along -y, section 20 deep × 20 wide, 312 mm²: deflection 1.19 mm at … [more: --detail N0600]
+note[N0705] simulations: 4 checks simulated after the build (4 pass, 0 fail); each says which tier answered it
+note[N0703] balance: `front_rail1` with `front_rail2`, `crossbar2`, `crossbar3`, `front_foot1_1`, `front_foot1_2`, `front_foot2_1`, `front_foot2_2`, `axle3`, … [more: --detail N0703]
+note[N0703] balance: `drum2` with `cap_plain2`, `cap_belt2` (1.233 kg) runs true: its centre of mass is on its axis, inertia 1512279 g·mm² about it
+note[N0703] balance: `drum1` with `cap_plain1`, `cap_belt1` (1.233 kg) runs true: its centre of mass is on its axis, inertia 1512279 g·mm² about it
+note[N0703] balance: `drum3` with `cap_plain3`, `cap_belt3` (1.233 kg) runs true: its centre of mass is on its axis, inertia 1512279 g·mm² about it
+note[N0590] accepted W0768 `front_rail1` ("the wheelbase marks are engraved 0.5 mm deep after cutting"): `front_rail1` (Aluminium 6082-T6, cut from sheet): not … [more: --detail N0590]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 7 loads, 9 supports; the loads add up to 5745.005 N toward -z
+    force 1086.889 N over rear_rail1.axles.bore (608.2 mm², 1 face) toward -z on `rear_rail1`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side)
+    force 543.445 N over front_rail1.reach (946.6 mm², 4 faces: `reach.side(-z)`, `reach.end(+x)`, `reach.side(+z)`, `reach.end(-x)`) toward -z on `front_rail1`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side); about its hinge that is 275.798 N·m around +y
+    force 543.445 N over axle3.body.side (263.9 mm², 1 face) toward -z on `axle3`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side); about `front_rail1`'s hinge that is 279.018 N·m around +y
+    force 543.445 N over axle3.body.side (263.9 mm², 1 face) toward -z on `axle3`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side); about `front_rail1`'s hinge that is 272.797 N·m around +y
+    force 1086.889 N over drum1.body.side (7,539.8 mm², 1 face) toward -z on `drum1`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side); about its hinge that is 22.12 N·m around +y
+    force 543.445 N over cap_belt1.seat.bore (703.7 mm², 1 face) toward -z on `cap_belt1`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side); about `drum1`'s hinge that is 1.32 N·m around -y
+    force 1397.448 N over crossbar2.body.side (5,654.9 mm², 1 face) toward -z on `crossbar2`, pressing on the side of it that way only, as what sits there does (nothing pulls on the far side); about `front_rail1`'s hinge that is 87.635 N·m around +y
+    fixed rear_rail1.pins on `rear_rail1` (251.3 mm², 1 face, facing several ways)
+    fixed front_rail1.pins on `front_rail1` (251.3 mm², 1 face, facing several ways)
+    fixed axle3.body.side on `axle3` (282.7 mm², 1 face, facing several ways)
+    fixed axle3.body.side on `axle3` (282.7 mm², 1 face, facing several ways)
+    fixed drum1.bore on `drum1` (4,417.1 mm², 1 face, facing several ways)
+    fixed drum1.bore on `drum1` (4,417.1 mm², 1 face, facing several ways)
+    fixed cap_belt1.plug.side on `cap_belt1` (4,649.6 mm², 1 face, facing several ways)
+    fixed crossbar2.body.top on `crossbar2` (277.8 mm², 1 face, facing +y)
+    fixed crossbar2.body.bottom on `crossbar2` (277.8 mm², 1 face, facing -y)
+
+variants (2 built and checked with the design)
+    error[E0598] line 153: `belt` is not a valid solid after `rear` (faces pass through each other): face rear.side passes through itself near (315.46, 202.69, 103.6); fix: the shape runs through itself there: make `rear` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a heli
+    error[E0598] line 153: `belt` is not a valid solid after `rear` (faces pass through each other): face rear.side passes through itself near (315.43, 202.69, 103.67); fix: the shape runs through itself there: make `rear` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a hel
+
+problems
+error[E0520] belt.rear: this came out wrong: joining shapes of 36952.133 mm³ and 20258.873 mm³ gave 57244.967 mm³
+  --> design.weave:153:3
+   |  rear  = add sweep(circle(d: 6), along: path([mx - uz * rb, yb, mz + ux * rb], [pair - ux * rb - uz * rb, yb, zr - uz * rb + ux * rb],
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move or resize this feature a little (0.01 mm is enough), or build the shape another way; this is a fault of the kernel, not of the design
+summarised: the full digest is 36207 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 0 warnings; 22 checks pass; first error[E0520] belt.rear; fix: move or resize this feature a little (0.01 mm is enough), or build the shape another way; this is a fault of the kernel, not of the design; all of them, with fixes, under `problems` above
+problems: E0520 belt.rear (each with its fix under `problems` at the end)
+
+part drum1 (al6061, machined): 80 x 400 x 80 mm (x -40..40, y -204.5..195.5, z 30..110), 290,283 mm³, 4 faces, 1 hole or loop through
+  (2 features built; --detail drum1 lists them)
+
+part cap_plain1 (al6061, machined): 80 x 24 x 80 mm (x -40..40, y -208.5..-184.5, z 30..110), 67,010.2 mm³, 12 faces, 1 hole or loop through
+  (5 features built; --detail cap_plain1 lists them)
+
+part cap_belt1 (al6061, machined): 80 x 33 x 80 mm (x -40..40, y 175.5..208.5, z 30..110), 99,225.9 mm³, 16 faces, 1 hole or loop through
+  (6 features built; --detail cap_belt1 lists them)
+  pass  gap(rear_wheel, drum1) <= 0.2  (gap(rear_wheel, drum1) is 0.05 mm at the closest, near (12.4, 8, 108.1), between `rear_wheel.w` and `drum1.body`)  [C0202]
+  pass  gap(rear_wheel, drum2) <= 0.2  (gap(rear_wheel, drum2) is 0.05 mm at the closest, near (227.6, 10, 108.1), between `rear_wheel.w` and `drum2.body`)  [C0202]
+  pass  gap(front_wheel, drum3) <= 0.2  (gap(front_wheel, drum3) is 0.062 mm at the closest, near (1132.5, 12, 91), between `front_wheel.w` and `drum3.body`)  [C0202]
+  pass  gap(front_wheel, crossbar3) >= 10  (gap(front_wheel, crossbar3) is 40.85 mm at the closest, near (1205.1, 10, 80.6), between `front_wheel.w` and `crossbar3.body`)  [C0202]
+  pass  gap(front_wheel, crossbar2) >= 10  (gap(front_wheel, crossbar2) is 218.24 mm at the closest, near (788.5, 12, 129.7), between `front_wheel.w` and `crossbar2.body`)  [C0202]
+  pass  gap(rear_wheel, crossbar1) >= 10  (gap(rear_wheel, crossbar1) is 229.257 mm at the closest, near (460.7, 12, 131.5), between `rear_wheel.w` and `crossbar1.body`)  [C0202]
+error[E0520] belt.rear: this came out wrong: joining shapes of 36952.133 mm³ and 20258.873 mm³ gave 57244.967 mm³
+warning[W0570] front_rail1: `front_rail1` runs into `front_wheel` as soon as it moves (they touch where modelled), to 10°, free again after (11795.18 mm³ at most): `crossbar2.body`, `front_rail1.plate
+end: 1 error, 1 warning; 1 of 28 checks FAILED; 8 checks NOT RUN (`skip` under `checks` says why); first error[E0520] belt.rear; fix: move or resize this feature a little (0.01 mm is enough), or build
+wrote d.png (1 view, drawn on the CPU in 218 ms)
+wrote g.png (1 view, drawn on the CPU in 1358 ms)
+a.png
+b.png
+c.png
+d.png
+f.png
+g.png

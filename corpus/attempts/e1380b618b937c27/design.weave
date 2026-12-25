@@ -1,0 +1,64 @@
+design ukulele_stand "Two crossed plywood panels that slot together; soprano to tenor ukulele"
+
+param t       = 6 mm in 3..9          // measured thickness of your plywood
+param fit     = 0.2 in 0..0.6         // slot play in all, on top of t
+param lean    = 12 deg in 8..16       // how far the ukulele leans back
+param reach   = 78 mm in 65..90       // deepest ukulele body that fits
+param seat    = 58 mm in 50..70       // height of the back corner of the seat
+
+// Panel outline [s, z]: s runs along the panel, 0 at the crossing, + to the rear.
+// The panels stand 45 degrees to the ukulele, so a depth y is y*sqrt(2) along the panel.
+let q     = sqrt(2)
+let up    = tan(lean)*q               // back edge: s per mm of height
+let sc    = 14                        // seat's back corner
+let zt    = seat + 195                // top of the upright
+let st    = sc + up*(zt - seat)
+let lip   = sc - q*(reach + t/q)/cos(lean)
+let vee   = tan(lean)/q + 0.30        // arm rises to the front: a V cradle for the round bout
+let z0    = seat + 24*tan(lean)/q     // seat height where the V starts, s = -10
+let zlip  = z0 + vee*(-10 - lip)
+let mid   = (14 + seat + sc*tan(lean)/q)/2   // the two slots meet here
+
+let panel = polygon(
+  [sc, seat, r: 5], [st, zt, r: 10], [st + 28, zt - 6, r: 12], [st + 22, zt - 45],
+  spline([st + 13, zt - 100], [st + 33, 62]),
+  [138, 22], [154, 15, r: 7], [154, 0, r: 3], [118, 0, r: 3], [108, 5],
+  spline([70, 11], [0, 14], [-60, 11]),
+  [-92, 5], [-102, 0, r: 3], [lip - 27, 0, r: 3], [lip - 27, 14],
+  spline([lip - 19, 60]),
+  [lip - 21, zlip + 8], [lip - 22, zlip + 26, r: 9], [lip + 1, zlip + 26, r: 8], [lip, zlip, r: 8],
+  [-10, z0, r: 20])
+
+part panel_a material plywood made: cut {
+  body = panel(h: t) at {x: -t/2/q, y: t/2/q, z: 0} along [1, -1, 0]
+  slot = cut box(t + fit, 40, h: 60) at {x: 0, y: 0, z: mid} spin 45
+}
+part panel_b material plywood made: cut {
+  body = panel(h: t) at {x: -t/2/q, y: -t/2/q, z: 0} along [1, 1, 0]
+  slot = cut box(40, t + fit, h: mid + 0.3) at {x: 0, y: 0, z: 0} spin 45
+}
+
+// A concert ukulele resting in it: [x, length] outline, its back on the uprights
+let bl = 290                          // body length
+let bw = 205                          // lower bout
+let ww = 145                          // waist
+let uw = 155                          // upper bout
+let bd = 70                           // body depth
+let len = 610                         // whole length
+let lift = 23                         // let go just above the V, it settles itself
+part ukulele reference dropped weighs 0.7 kg {
+  body = polygon([0, 0],
+    spline([bw*0.3, bl*0.028], [bw/2, bl*0.29], [ww/2, bl*0.62], [uw/2, bl*0.82], [uw*0.3, bl*0.98]),
+    [0, bl], spline([-uw*0.3, bl*0.98], [-uw/2, bl*0.82], [-ww/2, bl*0.62], [-bw/2, bl*0.29], [-bw*0.3, bl*0.028]),
+    h: bd) at {x: 0, y: (sc - t/2)/q - 1 + lift*sin(lean), z: seat + lift*cos(lean)} along [0, -cos(lean), sin(lean)]
+  neck = add polygon([-22, bl - 5], [22, bl - 5], [19, len - 100], [30, len], [-30, len], [-19, len - 100], h: 20)
+    at {x: 0, y: (sc - t/2)/q - 1 + lift*sin(lean) - (bd - 20)*cos(lean), z: seat + lift*cos(lean) + (bd - 20)*sin(lean)} along [0, -cos(lean), sin(lean)]
+}
+
+// Strength: far more than a 1 kg ukulele, for one put down hard or leaned on
+fixed panel_a.body.bottom_feet
+load 30 N on panel_a.body.side(22)
+check safety_factor(panel_a) >= 3
+check tip_angle([panel_a, panel_b], with: ukulele) >= 10 deg
+check makeable(panel_a, panel_b)
+check clearance(panel_a, panel_b) >= 0.05
