@@ -475,7 +475,7 @@ enum Mark {
     Color(Color32),
 }
 
-/// Two small cards beside each other, drawn as the one at the top of Checks: a mark, what it is
+/// Two small cards beside each other, outlined as the list under them: a mark, what it is
 /// in bold, and what that says under it.
 fn fact_pair(ui: &mut Ui, t: &Theme, facts: [(Mark, &str, &str); 2]) {
     let r = row(ui, 52.0);
@@ -483,7 +483,7 @@ fn fact_pair(ui: &mut Ui, t: &Theme, facts: [(Mark, &str, &str); 2]) {
     for (i, (mark, what, name)) in facts.into_iter().enumerate() {
         let c = Rect::from_min_size(pos2(r.left() + i as f32 * (w + BETWEEN), r.top()), vec2(w, r.height()));
         let p = ui.painter();
-        p.rect_filled(c, cr(12.0), t.bg2);
+        p.rect(c, cr(12.0), Color32::TRANSPARENT, Stroke::new(1.0, t.line), StrokeKind::Inside);
         let at = c.left_center() + vec2(20.0, 0.0);
         match mark {
             Mark::Icon(icon) => icons::paint(p, icon, at, 15.0, t.text2),

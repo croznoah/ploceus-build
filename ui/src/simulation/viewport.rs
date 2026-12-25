@@ -2,6 +2,7 @@
 //! one goes into the other. What is stressed is in colour (the parts turn gray for it), with the
 //! load, what holds it and the place picked marked over it, and the scale those colours are on.
 use super::*;
+use crate::slider;
 use crate::theme::alpha;
 use crate::viewer::Camera;
 
@@ -774,7 +775,7 @@ fn legend(ui: &mut Ui, t: &Theme, sim: &mut Sim, free: Rect, k: f32) {
             }
         }
         let times = Rect::from_min_max(pos2(inner.right() - 52., y - 13.), pos2(inner.right(), y + 13.));
-        let slider = Rect::from_min_max(pos2(play.x + 27., y - 14.), pos2(times.left() - 16., y + 14.));
+        let slider = Rect::from_min_max(pos2(play.x + 33., y - 14.), pos2(times.left() - 16., y + 14.));
         if plays && kind != field::Kind::Shakes && let Some(f) = &sim.study.result {
             // Through it, or for what swings how far it is drawn to.
             let said = match kind {
@@ -787,13 +788,13 @@ fn legend(ui: &mut Ui, t: &Theme, sim: &mut Sim, free: Rect, k: f32) {
             widgets::put(ui.painter(), pos2(inner.right(), y), Align2::RIGHT_CENTER, g);
             if kind == field::Kind::Rings {
                 let mut still = false;
-                track(ui, t, slider, "swing", &mut sim.amplification, 0.2, 2., &mut still).on_hover_text("How far it is drawn to swing");
+                track(ui, slider, "swing", &mut sim.amplification, 0.2, 2., &mut still).on_hover_text("How far it is drawn to swing");
             } else {
-                track(ui, t, slider, "through", &mut sim.fraction, 0., 1., &mut sim.playing);
+                track(ui, slider, "through", &mut sim.fraction, 0., 1., &mut sim.playing);
             }
         } else {
             let least = if kind.swings() { -1. } else { 0. };
-            track(ui, t, slider, "deformation", &mut sim.fraction, least, 1., &mut sim.playing);
+            track(ui, slider, "deformation", &mut sim.fraction, least, 1., &mut sim.playing);
             ui.put(times, egui::DragValue::new(&mut sim.amplification).range(1.0..=1000.).speed(0.1).max_decimals(1).suffix("×")).on_hover_text("Draw the bending this many times larger");
         }
     }
@@ -857,19 +858,14 @@ fn ramp(p: &egui::Painter, bar: Rect) {
     p.add(Shape::mesh(mesh));
 }
 
-pub(crate) fn track(ui: &mut Ui, t: &Theme, r: Rect, id: &str, value: &mut f32, min: f32, max: f32, playing: &mut bool) -> egui::Response {
-    let drag = ui.interact(r, ui.scope_id().with(id), Sense::click_and_drag()).on_hover_cursor(CursorIcon::Grab);
-    if (drag.dragged() || drag.clicked())
-        && let Some(pos) = drag.interact_pointer_pos()
-    {
+pub(crate) fn track(ui: &mut Ui, r: Rect, id: &str, value: &mut f32, min: f32, max: f32, playing: &mut bool) -> egui::Response {
+    // (Its ends are where the knob's middle goes.)
+    let mut at = (*value - min) / (max - min);
+    let drag = slider::show(ui, r.expand2(vec2(slider::KNOB, 0.)), ui.scope_id().with(id), &mut at, &Default::default());
+    if drag.changed() {
         *playing = false;
-        *value = min + (max - min) * ((pos.x - r.left()) / r.width()).clamp(0., 1.);
+        *value = min + (max - min) * at;
     }
-    let thumb = r.left_center() + vec2(r.width() * (*value - min) / (max - min), 0.);
-    let p = ui.painter();
-    p.line_segment([r.left_center(), r.right_center()], Stroke::new(5., t.line2));
-    p.line_segment([r.left_center(), thumb], Stroke::new(5., t.slider));
-    p.circle(thumb, 7., t.surface, Stroke::new(2., t.slider));
     let percent = (*value - min) / (max - min) * 100.;
     drag.on_hover_text(format!("{percent:.0}%"))
 }

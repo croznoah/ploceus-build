@@ -4,6 +4,7 @@
 //! until the borrowed build has been drawn.
 use super::answers::{self, Answer, Group, Spot, Status};
 use super::*;
+use crate::cells;
 use crate::model_view::deck::{BACK, Deck, HEAD, Mode, Slot as Room};
 use crate::theme::alpha;
 use egui::StrokeKind;
@@ -1176,22 +1177,10 @@ fn brief(ui: &mut Ui, t: &Theme, said: &str, more: Option<&str>) {
     });
 }
 
-/// Small readings, two to a row, each on a card.
+/// Small readings, two to a row.
 pub(super) fn cards(ui: &mut Ui, t: &Theme, all: &[(String, String)]) {
-    const GAP: f32 = 8.;
-    const H: f32 = 52.;
-    let rows = all.len().div_ceil(2);
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), rows as f32 * (H + GAP) - GAP), Sense::hover());
-    let half = (r.width() - GAP) / 2.;
-    for (i, (k, v)) in all.iter().enumerate() {
-        let alone = i % 2 == 0 && i + 1 == all.len();
-        let at = r.min + vec2((i % 2) as f32 * (half + GAP), (i / 2) as f32 * (H + GAP));
-        let c = Rect::from_min_size(at, vec2(if alone { r.width() } else { half }, H));
-        tile(ui.painter(), t, c, 12., 0.);
-        let room = c.width() - 24.;
-        widgets::put(ui.painter(), c.min + vec2(12., 9.), Align2::LEFT_TOP, widgets::galley_elide(ui, k, sans(12., 500), t.text2, room));
-        widgets::put(ui.painter(), c.left_bottom() + vec2(12., -9.), Align2::LEFT_BOTTOM, widgets::galley_elide(ui, v, sans(13.5, 600), t.text, room));
-    }
+    let all: Vec<_> = all.iter().map(|(k, v)| cells::Cell::new(v.as_str()).label(k.as_str())).collect();
+    cells::add(ui, &all, t);
 }
 
 /// Short words side by side, each in a pill, under what they have in common.

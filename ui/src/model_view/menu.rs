@@ -17,6 +17,8 @@ use super::deck::{self, BACK, Deck, HEAD, Mode, Slot};
 use super::measure::{Measurement, badge};
 use super::reveal::Target;
 use super::{ORANGE, PartRow, UNITS, length_text};
+use crate::assemble::plan::Way;
+use crate::cells::{self, Cell};
 use crate::data::{ModelKind, Project};
 use crate::icons;
 use crate::real::{Build, Part};
@@ -204,7 +206,7 @@ pub(super) enum Ask {
 }
 
 /// A material's name and its grade: "Aluminium 6061-T6" is aluminium, 6061-T6.
-fn grade(name: &str) -> (&str, &str) {
+pub(crate) fn grade(name: &str) -> (&str, &str) {
     let at = name.match_indices(' ').map(|(k, _)| k).find(|&k| name[k + 1..].split(' ').next().is_some_and(|w| w.contains(|c: char| c.is_ascii_digit())));
     at.map_or((name, ""), |k| (&name[..k], &name[k + 1..]))
 }
@@ -358,7 +360,8 @@ pub(super) fn show(ui: &mut Ui, v: &Shown, slot: &Slot, deck: &mut Deck, menu: &
             if up > 0.0 {
                 let mut lui = within(ui, face.clip.shrink(1.0), "back", k);
                 let line = Rect::from_min_size(pos2(r.left(), head.bottom()), vec2(open_w, up));
-                if deck::back(&mut lui, v.t, line, "All parts", "Esc", live) {
+                let name = place.part.map_or("All parts", |p| v.rows.iter().find(|x| x.name == p).map_or(p, |x| x.label.as_str()));
+                if deck::back(&mut lui, v.t, line, name, "All parts (Esc)", live) {
                     page.asks.push(Ask::Go(Place::default()));
                 }
             }
@@ -729,7 +732,7 @@ impl Page<'_> {
         y + 6.0 - top
     }
 
-    /// The part: its picture, name and size.
+    /// The part: its picture and its size, under the line with its name.
     fn info(&mut self, ui: &mut Ui, r: Rect) {
         let t = self.v.t;
         let Some(row) = self.v.rows.iter().find(|x| Some(x.name) == self.place.part) else { return };
@@ -738,18 +741,19 @@ impl Page<'_> {
         self.preview(ui.painter(), row.name, Rect::from_min_size(pos2(r.left() + 14.0, r.center().y - 20.0), vec2(44.0, 40.0)), fade);
         let eye = pos2(r.right() - 8.0 - 13.0, r.center().y);
         let (x, w) = (r.left() + 72.0, eye.x - 13.0 - 6.0 - r.left() - 72.0);
-        put(ui.painter(), pos2(x, r.center().y - 9.0), Align2::LEFT_CENTER, galley_elide(ui, &row.label, sans(15.0, 650), alpha(t.text, fade), w));
         let size = row.dims.map(|d| if self.v.unit == 0 { super::fmt(d).trim_end_matches(".0").to_string() } else { length_text(d, self.v.unit) }).join(" × ");
-        let size = format!("{size} {}{}", UNITS[self.v.unit].0, if row.reference { " · reference" } else { "" });
-        put(ui.painter(), pos2(x, r.center().y + 10.5), Align2::LEFT_CENTER, galley_elide(ui, &size, sans(12.0, 500), alpha(t.muted, fade), w));
+        let size = format!("{size} {}", UNITS[self.v.unit].0);
+        let y = r.center().y - if row.reference { 9.0 } else { 0.0 };
+        put(ui.painter(), pos2(x, y), Align2::LEFT_CENTER, galley_elide(ui, &size, sans(15.0, 600), alpha(t.text, fade), w));
+        if row.reference {
+            put(ui.painter(), pos2(x, y + 19.0), Align2::LEFT_CENTER, galley_elide(ui, "Reference", sans(12.0, 500), alpha(t.text2, fade), w));
+        }
         self.eye(ui, eye, row.name);
         widgets::hline(ui.painter(), r.left() + 1.0, r.right() - 1.0, r.bottom() - 0.5, t.line);
     }
 
-    /// What the part is made of and how, side by side under `at` like the readings on a check's
-    /// page. Returns their height (none for a part that is only there for reference).
+    /// What the part is made of and how, side by side under `at`. Returns their height (none for a part that is only there for reference).
     fn specs(&mut self, ui: &mut Ui, at: Pos2, width: f32) -> f32 {
-        const H: f32 = 90.0;
         let t = self.v.t;
         let Some((b, part)) = self.place.part.and_then(|p| self.v.build.and_then(|b| Some((b, b.part(p)?)))).filter(|(_, p)| p.ours) else { return 0.0 };
         let row = part.of.map(|of| of.row);
@@ -769,25 +773,17 @@ impl Page<'_> {
             (None, Some(_)) => format!("{:.0}% infill", b.machine.infill * 100.0),
             _ => String::new(),
         };
-        let half = width / 2.0;
-        for (i, (what, value, sub)) in [("Material", name, of), ("Made", made.map(made_title), how)].into_iter().enumerate() {
-            let (x, room) = (at.x + 16.0 + i as f32 * half, half - 24.0);
-            let p = ui.painter().clone();
-            if i > 0 {
-                p.vline(x - 16.0, at.y + 15.0..=at.y + H - 15.0, Stroke::new(1.0, t.line));
-            }
-            put(&p, pos2(x, at.y + 14.0), Align2::LEFT_TOP, galley(ui, what, sans(12.5, 500), t.text2));
-            let (word, ink) = value.map_or(("Not set", ORANGE), |v| (v, t.text));
-            let large = galley(ui, word, sans(19.0, 600), ink);
-            let g = if large.size().x <= room { large } else { widgets::galley_elide(ui, word, sans(15.0, 600), ink, room) };
-            put(&p, pos2(x, at.y + 46.0), Align2::LEFT_CENTER, g);
-            put(&p, pos2(x, at.y + H - 13.0), Align2::LEFT_BOTTOM, widgets::galley_elide(ui, &upper(&sub), sans(12.0, 500), t.text2, room));
-        }
-        if let Some(n) = whole {
-            ui.interact(Rect::from_min_size(at, vec2(half, H)), self.id.with(("spec", part.name)), Sense::hover()).on_hover_text(n);
-        }
-        widgets::hline(ui.painter(), at.x + 1.0, at.x + width - 1.0, at.y + H - 0.5, t.line);
-        H
+        let missing = |c: Cell, set: bool| if set { c } else { c.ink(ORANGE) };
+        let cells = [
+            missing(Cell::new(name.unwrap_or("Not set")).icon(icons::LAYERS).sub(if of.is_empty() { "Material".into() } else { upper(&of) }).tip(whole.as_ref().map_or("Material".into(), |n| format!("Material: {n}"))), name.is_some()),
+            missing(Cell::new(made.map_or("Not set", made_title)).icon(made.map_or(icons::WRENCH, |m| Way::of(m).icon())).sub(if how.is_empty() { "Process".into() } else { upper(&how) }).tip("How it is made"), made.is_some()),
+        ];
+        let w = width - 32.0;
+        let laid = cells::lay(ui, w, &cells);
+        cells::paint(ui, at + vec2(16.0, 2.0), w, &cells, &laid, t);
+        let h = laid.height + 4.0;
+        widgets::hline(ui.painter(), at.x + 1.0, at.x + width - 1.0, at.y + h - 0.5, t.line);
+        h
     }
 
     /// The part's features: one clicked is measured, one pointed at lights up on the model.

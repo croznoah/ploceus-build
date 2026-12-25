@@ -266,10 +266,10 @@ fn modes(moves: f32) -> [SegOpt<'static>; 3] {
     [SegOpt::label("Parts"), SegOpt::label("Motion").scale(moves), SegOpt::label("Checks")]
 }
 
-/// The way back from a page within a mode, at the left of the line under the top one: "Parts",
-/// or the page's own name. True when clicked.
+/// The way back from a page within a mode, at the left of the line under the top one. It says
+/// where one is; where it goes is its `tip`. True when clicked.
 pub(crate) fn back(ui: &mut Ui, t: &Theme, line: Rect, name: &str, tip: &str, live: bool) -> bool {
-    let g = widgets::galley(ui, name, crate::theme::sans(14.0, 650), t.text);
+    let g = widgets::galley_elide(ui, name, crate::theme::sans(14.0, 650), t.text, line.width() - 62.0);
     let r = Rect::from_min_size(pos2(line.left() + 8.0, line.center().y - 13.0), vec2(g.size().x + 38.0, 28.0));
     let resp = ui.interact(r, ui.scope_id().with("deck-back"), if live { Sense::click() } else { Sense::hover() });
     let lit = widgets::hover_css(ui, &resp);

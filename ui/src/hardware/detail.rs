@@ -11,6 +11,7 @@ use glam::Vec3;
 
 use super::{Picture, Row, paint_picture, shelf};
 use crate::app::App;
+use crate::cells::{self, Cell};
 use crate::data::ModelKind;
 use crate::icons;
 use crate::model_view::measure::{Measurement, Pick, draw_measure, measure_bought};
@@ -18,7 +19,7 @@ use crate::model_view::{ORANGE, PEACH, PickPart, UNITS, length_text, pick, prett
 use crate::real::{Build, Curve};
 use crate::theme::{Theme, alpha, sans};
 use crate::viewer::{Camera, RenderOpts, View};
-use crate::widgets::{self, IconBtn, MenuItem, Pill, cr, galley, galley_elide, put};
+use crate::widgets::{self, IconBtn, MenuItem, Pill, cr, galley, put};
 
 const OPEN: f32 = 0.36;
 const CLOSE: f32 = 0.24;
@@ -594,60 +595,52 @@ fn side_ui(ui: &mut Ui, d: &mut Detail, r: Rect, unit: usize, t: &Theme) -> Opti
                 todo = Some(Do::Units(pos2(b.right(), b.bottom() + 6.0)));
             }
             y += 30.0;
-            let col = (w - 8.0) / 2.0;
-            for (i, (name, v)) in row.dims.iter().enumerate() {
+            let sizes: Vec<Cell> = row.dims.iter().map(|(name, v)| {
                 let (text, (number, sign)) = (label(name), value(name, *v, unit));
-                let tile = Rect::from_min_size(pos2(left + (i % 2) as f32 * (col + 8.0), y + (i / 2) as f32 * 64.0), vec2(col, 56.0));
-                let ic = icon_for(&text, ploceus_eval::catalog::unit(name));
-                frame(ui, tile, ic, t.text2, t);
-                let (x, tw) = (tile.left() + 48.0, col - 48.0 - 8.0);
-                put(ui.painter(), pos2(x, tile.top() + 19.0), Align2::LEFT_CENTER, galley_elide(ui, &text, sans(11.5, 480), t.muted, tw));
-                let n = put(ui.painter(), pos2(x, tile.top() + 37.0), Align2::LEFT_CENTER, galley(ui, number, sans(15.0, 640), t.text));
-                put(ui.painter(), pos2(n.right() + if sign == "°" { 0.0 } else { 4.0 }, tile.top() + 37.5), Align2::LEFT_CENTER, galley(ui, sign, sans(12.0, 500), t.muted));
-                if text.len() > 16 {
-                    ui.interact(tile, ui.scope_id().with(("tile", i)), Sense::hover()).on_hover_text(text);
-                }
-            }
-            y += row.dims.len().div_ceil(2) as f32 * 64.0 + 14.0;
+                Cell::new(number).unit(sign).icon(icon_for(&text, ploceus_eval::catalog::unit(name))).tip(if text.len() > 16 { text.as_str() } else { "" }).sub(text)
+            }).collect();
+            y = below(cells::show(ui, pos2(left, y), w, &sizes, t), y);
+            widgets::hline(ui.painter(), left, left + w, y, t.line);
+            y += 16.0;
         }
 
         section(ui, left, y, "In this design", t);
         y += 28.0;
-        let mut facts = vec![(icons::PACKAGE, "Quantity", format!("{} {}", row.qty, if row.qty == 1 { "piece" } else { "pieces" }))];
+        let mut facts = vec![Cell::new(format!("{} {}", row.qty, if row.qty == 1 { "piece" } else { "pieces" })).icon(icons::BOXES).sub("Quantity")];
         let mut places: Vec<String> = vec![];
         for p in row.at.iter().map(|(part, f)| if f.is_empty() { pretty(part) } else { format!("{} › {}", pretty(part), pretty(f)) }).chain(row.part.map(pretty)) {
             if !places.contains(&p) {
                 places.push(p);
             }
         }
-        facts.push((icons::LOCATE_FIXED, "Goes in", if places.is_empty() { "Not placed on a part".into() } else { places.join(", ") }));
+        facts.push(Cell::new(if places.is_empty() { "Not placed on a part".into() } else { places.join(", ") }).icon(icons::LOCATE_FIXED).sub("Goes in"));
         // (Of one not placed it says only that.)
         if let Some(f) = row.found.as_ref().filter(|f| !f.starts_with('(')) {
-            facts.push((icons::CIRCLE_CHECK, "The build found", plain(f)));
+            facts.push(Cell::new(plain(f)).icon(icons::CIRCLE_CHECK).sub("The build found"));
         }
         if row.assumed {
-            facts.push((icons::CIRCLE_HELP, "Kind", format!("Taken as the usual one for “{}”", row.words)));
+            facts.push(Cell::new(format!("Taken as the usual one for “{}”", row.words)).icon(icons::CIRCLE_HELP).sub("Kind"));
         }
         if let Some(n) = &row.note {
-            facts.push((icons::MESSAGE_SQUARE_TEXT, "Note", plain(n)));
+            facts.push(Cell::new(plain(n)).icon(icons::MESSAGE_SQUARE_TEXT).sub("Note"));
         }
-        for (ic, name, text) in facts {
-            y = fact(ui, left, y, w, ic, name, &text, t).bottom() + 8.0;
-        }
+        y = below(cells::show(ui, pos2(left, y), w, &facts, t), y);
         if let Some(s) = &row.source {
-            y += 14.0;
+            widgets::hline(ui.painter(), left, left + w, y, t.line);
+            y += 16.0;
             section(ui, left, y, "Sizes from", t);
             y += 28.0;
             let (url, text) = source(s);
             let site = url.map(|u| u.split("//").nth(1).unwrap_or(u).split('/').next().unwrap_or(u).trim_start_matches("www.")).unwrap_or("Datasheet");
-            let card = fact(ui, left, y, w, if url.is_some() { icons::GLOBE } else { icons::FILE_TEXT }, site, &text, t);
+            let from = [Cell::new(plain(&text)).icon(if url.is_some() { icons::GLOBE } else { icons::FILE_TEXT }).sub(site)];
+            let card = cells::show(ui, pos2(left, y), w - 26.0, &from, t)[0].with_max_x(left + w);
             if let Some(u) = url {
-                icons::paint(ui.painter(), icons::ARROW_UP_RIGHT, pos2(card.right() - 17.0, card.top() + 18.0), 13.0, t.muted);
+                icons::paint(ui.painter(), icons::ARROW_UP_RIGHT, pos2(card.right() - 8.0, card.center().y), 14.0, t.muted);
                 if widgets::click_area(ui, card, "source").on_hover_text(u).clicked() {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(u));
                 }
             }
-            y = card.bottom() + 8.0;
+            y = card.bottom();
         }
         y += 12.0;
         h = y - top;
@@ -676,23 +669,9 @@ fn section(ui: &Ui, left: f32, y: f32, text: &str, t: &Theme) {
     put(ui.painter(), pos2(left, y + 9.0), Align2::LEFT_CENTER, galley(ui, text, sans(13.0, 620), t.text));
 }
 
-/// A small card with an icon at its left.
-fn frame(ui: &Ui, r: Rect, icon: &'static str, color: Color32, t: &Theme) {
-    let p = ui.painter();
-    p.rect(r, cr(13.0), t.surface, Stroke::new(1.0, t.line), StrokeKind::Inside);
-    let b = Rect::from_min_size(r.min + vec2(10.0, if r.height() > 60.0 { 12.0 } else { (r.height() - 28.0) / 2.0 }), vec2(28.0, 28.0));
-    p.rect_filled(b, cr(9.0), t.bg2);
-    icons::paint(p, icon, b.center(), 14.5, color);
-}
-
-#[allow(clippy::too_many_arguments)]
-fn fact(ui: &Ui, left: f32, y: f32, w: f32, icon: &'static str, name: &str, text: &str, t: &Theme) -> Rect {
-    let g = widgets::galley_lh(ui, text, sans(13.5, 520), t.text, w - 48.0 - 14.0, 19.0, usize::MAX);
-    let r = Rect::from_min_size(pos2(left, y), vec2(w, 27.0 + g.size().y + 10.0));
-    frame(ui, r, icon, t.text2, t);
-    put(ui.painter(), pos2(left + 48.0, y + 18.0), Align2::LEFT_CENTER, galley(ui, name, sans(11.5, 480), t.muted));
-    ui.painter().galley(pos2(left + 48.0, y + 27.0), g, t.text);
-    r
+/// Where what comes after `cells` starts, which began at `y`.
+fn below(cells: Vec<Rect>, y: f32) -> f32 {
+    cells.iter().map(|r| r.bottom()).fold(y, f32::max)
 }
 
 #[allow(clippy::too_many_arguments)]

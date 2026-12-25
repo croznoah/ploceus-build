@@ -97,8 +97,8 @@ pub fn page(app: &mut App, ui: &mut Ui, page: &mut Page, project: &data::Project
             title: &title,
             note: "Strength, weight and heat all count it. Walls carry most of a load, so more of those help more than infill.",
             control: Control::Other(vec2(FIELD, 24.0), Box::new(|ui, r| {
-                let resp = simulation::track(ui, &t, r.shrink2(vec2(7.0, 0.0)), "infill", &mut infill, 0.0, 100.0, &mut false);
-                moved = resp.dragged() || resp.clicked();
+                let resp = simulation::track(ui, r.shrink2(vec2(7.0, 0.0)), "infill", &mut infill, 0.0, 100.0, &mut false);
+                moved = resp.changed();
                 let_go = resp.drag_stopped() || resp.clicked();
             })),
         },

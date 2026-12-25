@@ -8,8 +8,10 @@ use super::plan::{self, Lot, Plan, Way};
 use super::sheet::{self, Large, Sheets};
 use super::{Cx, beds, files, side};
 use crate::app::App;
+use crate::cells::{self, Cell};
 use crate::data::ModelKind;
 use crate::icons;
+use crate::model_view::menu::grade;
 use crate::model_view::{ORANGE, PEACH};
 use crate::real::Build;
 use crate::theme::{Theme, alpha, sans};
@@ -84,14 +86,20 @@ fn lines(plan: &Plan, of: Option<Way>, beds: usize, stl: bool) -> Vec<(&'static 
 }
 
 /// What there is to say of a part; `sized`: its drawing does not.
-fn about(b: &Build, w: Way, l: &Lot, sized: bool) -> Vec<(&'static str, String)> {
-    let mut out = vec![("Group", w.title().into()), ("Material", l.stock()), ("Quantity", l.qty.to_string())];
+fn about(b: &Build, w: Way, l: &Lot, sized: bool) -> Vec<Cell> {
+    let (material, grade) = grade(&l.material);
+    let of = [grade, l.thick.as_deref().unwrap_or_default()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+    let mut out = vec![
+        Cell::new(material).icon(icons::LAYERS).sub(if of.is_empty() { "Material".into() } else { of }).tip(format!("Material: {}", l.stock())),
+        Cell::new(w.title()).icon(w.icon()).sub("Process"),
+        Cell::new(format!("{} {}", l.qty, if l.qty == 1 { "piece" } else { "pieces" })).icon(icons::BOXES).sub("Quantity"),
+    ];
     if let Some(g) = weight(b, l.parts[0]) {
-        let g1 = ploceus_drawing::mass_text(g);
-        out.push(("Weight", if l.qty > 1 { format!("{g1} each · {} in all", ploceus_drawing::mass_text(g * l.qty as f64)) } else { g1 }));
+        let all = if l.qty > 1 { format!("Each, {} in all", ploceus_drawing::mass_text(g * l.qty as f64)) } else { "Weight".into() };
+        out.push(Cell::new(ploceus_drawing::mass_text(g)).icon(icons::WEIGHT).sub(all).tip("Weight"));
     }
     if sized {
-        out.push(("Size", format!("{} mm", files::size_text(l.size))));
+        out.push(Cell::new(files::size_text(l.size)).unit("mm").icon(icons::RULER).sub("Size"));
     }
     out
 }
@@ -336,7 +344,7 @@ fn part_window(ctx: &Context, d: &mut Dialog, cx: &mut Cx, w: Way, lots: &[Lot],
     sheets.2.poll(now);
     let bare = sheets.2.none();
     let (wrong, faces) = troubles(&b, lot);
-    let lines = about(&b, w, lot, bare);
+    let facts = about(&b, w, lot, bare);
 
     // Beside its drawing, or in a narrow window one or the other.
     let screen = ctx.content_rect();
@@ -346,21 +354,21 @@ fn part_window(ctx: &Context, d: &mut Dialog, cx: &mut Cx, w: Way, lots: &[Lot],
     let tabs = if wide || bare { 0.0 } else { 46.0 };
     let side_w = if wide { 316.0 } else { width - 48.0 };
     let sheet_w = if wide { width - 48.0 - side_w - 20.0 } else { side_w };
-    let cards: Vec<_> = {
+    let (laid, cards) = {
         let w = side_w - 24.0;
-        let lay = |ui: &Ui| wrong.iter().map(|x| {
+        let lay = |ui: &Ui| (cells::lay(ui, side_w, &facts), wrong.iter().map(|x| {
             let title = galley_lh(ui, &x.title, sans(13.0, 620), t.text, w - 22.0, 17.0, 2);
             let says = galley_lh(ui, &x.says, sans(12.5, 450), t.text2, w, 17.0, 8);
             let fix = (!x.fix.is_empty()).then(|| galley_lh(ui, &x.fix, sans(12.5, 560), t.text, w, 17.0, 6));
             let h = 12.0 + title.size().y + 5.0 + says.size().y + fix.as_ref().map_or(0.0, |f| f.size().y + 6.0) + 12.0;
             (title, says, fix, h)
-        }).collect::<Vec<_>>();
+        }).collect::<Vec<_>>());
         egui::Area::new(Id::NULL.with("assembly-measure")).order(Order::Background).interactable(false).fixed_pos(screen.min).show(ctx, |ui| lay(ui)).inner
     };
-    let told = lines.len() as f32 * LINE + cards.iter().map(|c| c.3 + 10.0).sum::<f32>();
+    let told = laid.height + cards.iter().map(|c| c.3 + 10.0).sum::<f32>();
     let tall = room.y - HEAD - tabs - FOOT - GAP;
     let (body, picture) = if wide {
-        let body = (sheet_w / sheet::aspect()).max(LINE * lines.len() as f32 + 230.0).min(tall);
+        let body = (sheet_w / sheet::aspect()).max(laid.height + 230.0).min(tall);
         (body, (body - told - 6.0).max((body * 0.45).min(170.0)))
     } else {
         let p = if bare { 224.0 } else { sheet_w / sheet::aspect() }.min(tall * 0.6);
@@ -422,7 +430,8 @@ fn part_window(ctx: &Context, d: &mut Dialog, cx: &mut Cx, w: Way, lots: &[Lot],
         c.style_mut().spacing.item_spacing = Vec2::ZERO;
         egui::ScrollArea::vertical().id_salt(("part-about", id)).auto_shrink([false, false]).show(&mut c, |ui| {
             let (r, _) = ui.allocate_exact_size(vec2(side_w, told), Sense::hover());
-            let mut y = rows(ui, r.left(), r.left() + side_w, r.top(), &lines, &t);
+            cells::paint(ui, r.min, side_w, &facts, &laid, &t);
+            let mut y = r.top() + laid.height;
             for (title, says, fix, h) in cards {
                 let card = Rect::from_min_size(pos2(r.left(), y + 5.0), vec2(side_w, h));
                 let p = ui.painter();

@@ -17,6 +17,7 @@ use ploceus_eval::motion::JointKind;
 use crate::app::App;
 use crate::data::ModelKind;
 use crate::icons;
+use crate::slider;
 use crate::theme::{alpha, mono, sans};
 use crate::model_view::deck::{self, Mode, Slot};
 use crate::model_view::menu::pretty;
@@ -339,39 +340,6 @@ fn sid(salt: impl std::hash::Hash + std::fmt::Debug) -> Id {
     Id::NULL.with(salt)
 }
 
-/// A native `<input type="range">` with `accent-color`: 16px tall, a 4px track
-/// filled with the accent up to a 16px round thumb. Returns the response and
-/// writes the new fraction (0..1) while dragged or clicked.
-fn range_input(ui: &mut Ui, rect: Rect, id: Id, frac: &mut f32, accent: Color32, marks: &[(f32, f32)], warn: Color32) -> egui::Response {
-    let t = theme(ui.ctx());
-    let resp = ui.interact(rect, id, Sense::click_and_drag()).on_hover_cursor(CursorIcon::PointingHand);
-    let (l, r) = (rect.left() + 8.0, rect.right() - 8.0);
-    if resp.is_pointer_button_down_on() || resp.dragged() {
-        if let Some(pp) = resp.interact_pointer_pos() {
-            *frac = ((pp.x - l) / (r - l)).clamp(0.0, 1.0);
-        }
-    }
-    let p = ui.painter();
-    let cy = rect.center().y;
-    let track = Rect::from_min_max(pos2(rect.left() + 1.0, cy - 2.0), pos2(rect.right() - 1.0, cy + 2.0));
-    // Track pieces stop at the thumb so nothing overlaps while the card fades as a whole.
-    let x = l + (r - l) * frac.clamp(0.0, 1.0);
-    if x + 8.0 < track.right() {
-        p.rect_filled(Rect::from_min_max(pos2(x + 8.0, track.top()), track.max), cr(2.0), t.line2);
-    }
-    if x - 8.0 > track.left() {
-        p.rect_filled(Rect::from_min_max(track.min, pos2(x - 8.0, track.bottom())), cr(2.0), accent);
-    }
-    // `.marks`: clash spans, 4px, at least 3px wide.
-    for (a, b) in marks {
-        let x0 = l + (r - l) * a;
-        let x1 = (l + (r - l) * b).max(x0 + 3.0);
-        p.rect_filled(Rect::from_min_max(pos2(x0, cy - 2.0), pos2(x1, cy + 2.0)), cr(3.0), alpha(warn, 0.85));
-    }
-    p.circle_filled(pos2(x, cy), 8.0, accent);
-    resp
-}
-
 /// The heights of a movement's rows.
 const ROW: f32 = 42.0;
 /// The controls under a movement's name, a warning, and a moved part.
@@ -468,10 +436,11 @@ impl Draw<'_> {
         let at = |x: f32| (x - j.range.0) / span(j);
         let marks: Vec<(f32, f32)> = j.clashes.iter().map(|c| (at(c.from).clamp(0.0, 1.0), at(c.to).clamp(0.0, 1.0))).collect();
         let mut f = at(v).clamp(0.0, 1.0);
-        let resp = range_input(ui, sr, sid(("assembly-joint", j.name)), &mut f, lerp_color(t.slider, t.warn, warn), &marks, t.warn);
+        let look = slider::Look { color: Some(lerp_color(t.accent, t.warn, warn)), marks: &marks, mark: t.warn };
+        let resp = slider::show(ui, sr, sid(("assembly-joint", j.name)), &mut f, &look);
         if resp.double_clicked() {
             st.start_reset(joints, Some(j.name), now);
-        } else if resp.is_pointer_button_down_on() || resp.dragged() {
+        } else if resp.changed() {
             st.reset = None;
             let step = step_of(j);
             let nv = j.range.0 + (f * span(j) / step).round() * step;

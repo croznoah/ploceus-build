@@ -20,6 +20,7 @@ mod browser_engine;
 #[path = "../browser/src/proto.rs"]
 mod browser_proto;
 mod browser_setup;
+mod cells;
 mod chat;
 mod chrome;
 mod code;
@@ -46,6 +47,7 @@ mod providers;
 mod real;
 mod rename;
 mod settings;
+mod slider;
 mod simulation;
 mod system_theme;
 mod theme;

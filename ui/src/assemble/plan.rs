@@ -33,7 +33,7 @@ pub enum Way {
 impl Way {
     pub const ALL: [Way; 7] = [Way::Printed, Way::Cut, Way::Bent, Way::Machined, Way::Moulded, Way::Cast, Way::Hardware];
 
-    fn of(m: Made) -> Way {
+    pub fn of(m: Made) -> Way {
         match m {
             Made::Printed => Way::Printed,
             Made::Cut => Way::Cut,

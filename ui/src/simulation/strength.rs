@@ -4,6 +4,7 @@
 use super::answers::{self, Case, Group, Status};
 use super::panel::*;
 use super::*;
+use crate::cells::{self, Cell};
 use crate::theme::alpha;
 use egui::StrokeKind;
 
@@ -325,30 +326,32 @@ fn assumptions(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, index: 
             sim.hide_held = !sim.hide_held;
         }
     }
+    let mut of = vec![];
+    let mut prints = false;
     if let Some(p) = b.part(part) {
         let print = b.prints.iter().find(|p| p.part == part);
-        let (said, ink) = match (p.of, print) {
-            (Some(_), Some(p)) => (format!("{}, {}", p.material, answers::lies(p)), t.text),
-            (Some(of), None) => (format!("{}, {}", of.row.name, answers::lower(crate::model_view::menu::made_title(of.made))), t.text),
-            _ => ("Not set".into(), t.warn),
-        };
-        let (r, from) = fact_line(ui, t, Some(icons::BOX), "Material");
-        let g = widgets::galley_elide(ui, &said, sans(13., 560), ink, r.right() - from - 14.);
-        let at = Align2::RIGHT_CENTER.anchor_size(r.right_center(), g.size());
-        // (How it prints is set with the printer.)
-        if print.is_some() {
-            let resp = ui.interact(at.expand2(vec2(4., 5.)), ui.scope_id().with("printed-in"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-            let lit = widgets::hover_css(ui, &resp);
-            ui.painter().rect_filled(at.expand2(vec2(5., 4.)), 7., alpha(t.bg2, lit));
-            if resp.on_hover_text("Change how it prints").clicked() {
-                actions.printer = Some(part.into());
-            }
-        }
-        widgets::put(ui.painter(), r.right_center(), Align2::RIGHT_CENTER, g);
+        prints = p.of.is_some() && print.is_some();
+        of.push(match (p.of, print) {
+            (Some(_), Some(p)) => Cell::new(p.material.as_str()).sub(runs::pretty(answers::lies(p))).tip("Material. Click to change how it prints"),
+            (Some(of), None) => Cell::new(of.row.name).sub(crate::model_view::menu::made_title(of.made)).tip("Material"),
+            _ => Cell::new("Not set").sub("Material").ink(t.warn),
+        }.icon(icons::LAYERS));
     }
     let stiff = b.analysis.as_ref().and_then(|m| ploceus_eval::sim::fea::stiffness(m, part));
     if let Some(a) = found.and_then(|s| s.answer.as_ref()) {
-        fact(ui, t, Some(icons::STRENGTH), "Strength limit", &format!("{} MPa", answers::figures(a.yields)));
+        of.push(Cell::new(answers::figures(a.yields)).unit("MPa").icon(icons::STRENGTH).sub("Strength limit"));
+    }
+    if !of.is_empty() {
+        ui.add_space(6.);
+        panel::rule(ui, t);
+        // (How it prints is set with the printer.)
+        if let Some(r) = cells::add(ui, &of, t).first().filter(|_| prints) {
+            let resp = ui.interact(*r, ui.scope_id().with("printed-in"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+            if resp.clicked() {
+                actions.printer = Some(part.into());
+            }
+        }
+        panel::rule(ui, t);
     }
     if let Some(slip) = &sim.slip {
         ui.add_space(6.);

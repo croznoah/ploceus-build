@@ -19,6 +19,7 @@ use glam::{Vec3, vec3};
 use crate::app::App;
 use crate::data::{self, ModelKind};
 use crate::icons;
+use crate::slider;
 use crate::theme::{Theme, alpha, hex, mix, mono, sans};
 pub(crate) use deck::Mode;
 use deck::{Deck, EDGE, GAP, Slot, TOOLS};
@@ -1663,19 +1664,11 @@ fn section_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, section: &mut Option
     }
     // Slider.
     let sl = Rect::from_min_size(pos2(seg.right() + 8.0, cy - 10.0), vec2(150.0, 20.0));
-    // A range input keeps the UA's default cursor.
-    let resp = ui.interact(sl, ui.scope_id().with("sec-slider"), Sense::click_and_drag());
-    if let (Some(pos), true) = (resp.interact_pointer_pos(), resp.dragged() || resp.clicked()) {
-        let k = ((pos.x - sl.left() - 8.0) / (sl.width() - 16.0)).clamp(0.0, 1.0);
+    let mut k = if hi > lo && !s.at.is_nan() { ((s.at - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 0.5 };
+    if slider::show(ui, sl, ui.scope_id().with("sec-slider"), &mut k, &Default::default()).changed() {
         let step = 0.05f32.max((hi - lo) / 400.0);
         s.at = ((lo + k * (hi - lo)) / step).round() * step;
     }
-    let k = if hi > lo && !s.at.is_nan() { ((s.at - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 0.5 };
-    let track = Rect::from_min_max(pos2(sl.left() + 2.0, cy - 2.0), pos2(sl.right() - 2.0, cy + 2.0));
-    p.rect_filled(track, cr(2.0), t.bg3);
-    let kx = sl.left() + 8.0 + k * (sl.width() - 16.0);
-    p.rect_filled(Rect::from_min_max(track.min, pos2(kx, track.max.y)), cr(2.0), t.slider);
-    p.circle(pos2(kx, cy), 8.0, t.slider, Stroke::new(2.0, t.surface));
     widgets::text(ui, &p, pos2(sl.right() + 8.0, cy), Align2::LEFT_CENTER, &at_text, mono(11.5, 500), t.muted);
     // Flip and remove.
     let fx = sl.right() + 8.0 + at_w + 8.0 + 14.0;

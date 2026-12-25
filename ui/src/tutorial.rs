@@ -938,9 +938,9 @@ fn tools_ui(ui: &mut Ui, st: &mut TutorialState, tools: Rect, content_h: f32, t:
             put(&p, pos2(l + lw, ry), Align2::RIGHT_CENTER, galley(ui, out, mono(13.0, 400), t.text));
             let input = Rect::from_min_size(pos2(l, top + 21.0 + 8.0 + 4.0), vec2(lw, 16.0));
             if mode == "assembly" {
-                range(ui, input, "tour-separation", &mut st.separation, 0, 32, t);
+                range(ui, input, "tour-separation", &mut st.separation, 0, 32);
             } else {
-                range(ui, input, "tour-angle", &mut st.angle, 0, 360, t);
+                range(ui, input, "tour-angle", &mut st.angle, 0, 360);
             }
         }
         "hardware" => {
@@ -1013,24 +1013,12 @@ fn segmented(ui: &mut Ui, center: Pos2, salt: &str, labels: &[&str], sel: &mut u
     rect
 }
 
-/// A native `<input type="range">` with `accent-color: var(--accent)` as Chromium draws
-/// it: an 8px track (filled up to the thumb) and a 16px thumb. `rect` is the 16px input box.
-fn range(ui: &mut Ui, rect: Rect, salt: &str, value: &mut i32, min: i32, max: i32, t: &Theme) {
-    let resp = ui.interact(rect, Id::NULL.with(salt), Sense::click_and_drag());
-    if (resp.is_pointer_button_down_on() || resp.dragged())
-        && let Some(pp) = resp.interact_pointer_pos()
-    {
-        let f = ((pp.x - rect.left() - 8.0) / (rect.width() - 16.0)).clamp(0.0, 1.0);
-        *value = min + (f * (max - min) as f32).round() as i32;
+/// A slider over whole numbers.
+fn range(ui: &mut Ui, rect: Rect, salt: &str, value: &mut i32, min: i32, max: i32) {
+    let mut at = (*value - min) as f32 / (max - min) as f32;
+    if crate::slider::show(ui, rect, Id::NULL.with(salt), &mut at, &Default::default()).changed() {
+        *value = min + (at * (max - min) as f32).round() as i32;
     }
-    let f = (*value - min) as f32 / (max - min) as f32;
-    let tx = rect.left() + 8.0 + (rect.width() - 16.0) * f;
-    let cy = rect.center().y;
-    let p = ui.painter();
-    let track = Rect::from_min_max(pos2(rect.left(), cy - 4.0), pos2(rect.right(), cy + 4.0));
-    p.rect(track, cr(4.0), t.bg3, Stroke::new(1.0, t.line2), StrokeKind::Inside);
-    p.rect_filled(Rect::from_min_max(track.min, pos2(tx, track.bottom())), cr(4.0), t.slider);
-    p.circle_filled(pos2(tx, cy), 8.0, t.slider);
 }
 
 // ---------------------------------------------------------------- TourModel
