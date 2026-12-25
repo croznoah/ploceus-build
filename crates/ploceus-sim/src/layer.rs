@@ -74,11 +74,12 @@ fn sizes(size: &SizeGrid, wider: f64, layer: &Layer, pts: &[P3], side: &[[u32; 3
         let (l, m) = (norm(d), norm(e));
         // (The odd bit where a load's patch ends is no small round, and a sharp corner none at all.)
         let turn = dot3(cross(d, e), up).datan2(dot3(d, e));
-        if l.min(m) < 0.1 * layer.t || !(0.02..0.9).contains(&turn.abs()) {
+        // (A small hole's facets are all as short.)
+        if l.min(m) < (0.1 * layer.t).min(0.5 * l.max(m)) || !(0.02..0.9).contains(&turn.abs()) {
             continue;
         }
         let radius = 0.5 * (l + m) / turn.abs();
-        let h = if turn < 0.0 { (radius / 5.0).max(0.3 * layer.t).max((wider * radius / 5.0).min(radius / 2.0)) } else { (1.5 * l.max(m)).max(0.75 * layer.t) };
+        let h = if turn < 0.0 { (radius / 5.0).max(0.12 * layer.t).max((wider * radius / 5.0).min(radius / 2.0)) } else { (1.5 * l.max(m)).max(0.75 * layer.t) };
         if h < most {
             fine.refine_ball(q, 0.5 * l.max(m), h);
         }

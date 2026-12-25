@@ -1,0 +1,121 @@
+design humidity_dome "Two-piece humidity dome with a turning vent for a 280 x 180 seed tray"
+
+// Tray: measure over the OUTSIDE of the rim
+param tray_l = 280 in 150..400
+param tray_w = 180 in 120..300
+param gap = 0.75 in 0.3..2        // room round the rim, each side
+param rim = 4 in 2..10            // width of rim the dome sits on
+param rise = 85 in 50..150        // dome height above the rim
+param wall = 1.6 in 1.2..3
+param skirt = 10 in 6..20         // how far it hangs over the rim
+param corner = 10 in 8..40        // corner radius of the tray rim, or a little less
+param lean = 11 in 4..20          // how far each side leans in
+
+let H = skirt + rise
+let ch = 4                        // bevel round the top, stands on the bed
+let ci = ch - 0.75                // the same bevel inside, keeps the wall even
+let sl = tray_l + 2*gap           // skirt, inside
+let sw = tray_w + 2*gap
+let flare = rim + gap + 1.5       // height of the sloping step out to the skirt
+let rs = corner + gap              // corner radii: skirt inside, dome outside, dome inside
+let ro = max(rs + wall - rim - gap, 4.6)
+let ri = max(ro - wall, 3)
+// inside of the dome at height z
+let il(z) = tray_l - 2*rim - 2*lean*(z - skirt)/(H - skirt)
+let iw(z) = tray_w - 2*rim - 2*lean*(z - skirt)/(H - skirt)
+
+// half an outline: s = +1 right, -1 left, starting x0 from the seam
+let half(s, l, w, x0, r) = polygon([s*x0, -w/2], [s*l/2, -w/2, r: r], [s*l/2, w/2, r: r], [s*x0, w/2])
+let outer(s) = loft(half(s, sl + 2*wall, sw + 2*wall, 0, rs + wall), half(s, sl + 2*wall, sw + 2*wall, 0, rs + wall), half(s, il(skirt + flare) + 2*wall, iw(skirt + flare) + 2*wall, 0, ro), half(s, il(H - ch) + 2*wall, iw(H - ch) + 2*wall, 0, ro), half(s, il(H) + 2*wall - 2*(ch - 1), iw(H) + 2*wall - 2*(ch - 1), 0, max(ro - ch + 1, 0.6)), at: [0, skirt, skirt + flare, H - ch, H], ruled: true)
+
+// seam flange, inside
+let ft = 3                        // thickness of each flange
+let fd = 11                       // how far it reaches in
+let fz = skirt + 6                // starts clear of the tray rim
+let zi = H - wall                 // ceiling
+let over_rim(s) = loft(half(s, sl, sw, -1, rs), half(s, sl, sw, -1, rs), h: skirt + 1)
+let band(s) = loft(half(s, il(skirt), iw(skirt), -1, ri), half(s, il(fz), iw(fz), -1, ri), h: fz - skirt)
+let room(s) = loft(half(s, il(fz), iw(fz), ft, ri), half(s, il(zi - ci), iw(zi - ci), ft, ri), half(s, il(zi) - 2*(ci - 1), iw(zi) - 2*(ci - 1), ft, max(ri - ci + 1, 0.5)), at: [0, zi - ci - fz, zi - fz], ruled: true)
+let window(s) = loft(half(s, il(fz) - 2*fd, iw(fz) - 2*fd, -1, 6), half(s, il(zi - fd) - 2*fd, iw(zi - fd) - 2*fd, -1, 6), h: zi - fd - fz)
+let bz = skirt + 0.4*rise
+let by = iw(bz)/2 - 5.8
+let bolts = [[-by, bz], [by, bz], [-tray_w/4, zi - 5.8], [0, zi - 5.8], [tray_w/4, zi - 5.8]]
+
+// vent
+param vent_d = 64 in 50..80
+let vx = tray_l/4 - 6
+let r1 = 14
+let r2 = vent_d/2 - 5
+let open_a = 40                   // each opening; 50 degrees of web covers it when shut
+let wedge(h) = polygon(for k in 0..10: [r1*cos(-open_a/2 + open_a*k/10), r1*sin(-open_a/2 + open_a*k/10)], for k in 0..10: [r2*cos(open_a/2 - open_a*k/10), r2*sin(open_a/2 - open_a*k/10)], h: h)
+let play = 0.2
+let stop_a = asin(3.6/12)         // stop post against the 4 mm wide ear
+
+part tray reference {
+  body = rounded_box(tray_l - 2*rim, tray_w - 2*rim, h: 55, r: 10) at {x: 0, y: 0, z: skirt - 55}
+  lip = add rounded_box(tray_l, tray_w, h: 1.5, r: 12) at {x: 0, y: 0, z: skirt - 1.5}
+  inside = cut rounded_box(tray_l - 2*rim - 2, tray_w - 2*rim - 2, h: 60, r: 9) at {x: 0, y: 0, z: skirt - 54}
+}
+
+part dome_vent material PETG print: flipped color "#cfe8ee" {
+  body = outer(1)
+  over = cut over_rim(1) at {x: 0, y: 0, z: -1}
+  band = cut band(1) at {x: 0, y: 0, z: skirt}
+  room = cut room(1) at {x: 0, y: 0, z: fz}
+  window = cut window(1) at {x: 0, y: 0, z: fz}
+  screws = cut hole(M3 clearance, depth: ft) at [for b in bolts: {x: ft, y: b[1], z: b[2]}] along -x
+  pivot = cut cylinder(d: 12.4, h: 10) at {x: vx, y: 0, z: H - 5}
+  for i in 1..4 { opening[i] = cut wedge(10) at {x: vx, y: 0, z: H - 5} spin (90*i - 45) }
+  stops = add cylinder(d: 3, h: 3.4) at [for a in [45 - stop_a, 90 + stop_a]: {x: vx + 12*cos(a), y: 12*sin(a), z: zi - 3.2}]
+  foot = chamfer edges(body.top, pivot) 0.4
+}
+
+part dome_plain material PETG print: flipped color "#cfe8ee" {
+  body = outer(-1)
+  over = cut over_rim(-1) at {x: 0, y: 0, z: -1}
+  band = cut band(-1) at {x: 0, y: 0, z: skirt}
+  room = cut room(-1) at {x: 0, y: 0, z: fz}
+  window = cut window(-1) at {x: 0, y: 0, z: fz}
+  screws = cut hole(M3 clearance, depth: ft) at [for b in bolts: {x: -ft, y: b[1], z: b[2]}] along +x
+}
+
+part dial material PETG color "#3f8f5a" {       // drawn shut
+  disc = cylinder(d: vent_d, h: 3) at {x: vx, y: 0, z: H}
+  for i in 1..4 { opening[i] = cut wedge(10) at {x: vx, y: 0, z: H - 5} spin (90*i) }
+  grip = add rounded_box(vent_d - 16, 9, h: 14, r: 4.4) at {x: vx, y: 0, z: H + 3} spin 45
+  key = cut box(7.8, 7.8, h: 2.3) at {x: vx, y: 0, z: H} spin 45
+  screw = cut hole(M3 tap, depth: 14) at {x: vx, y: 0, z: H} along +z
+  soft = fillet grip.top.edges 1.5
+  rim_soft = chamfer edges(disc.top, disc.side) 0.8
+}
+
+part retainer material PETG color "#3f8f5a" {   // goes in from inside, turns with the dial
+  flange = cylinder(d: 19.6, h: 2.6) at {x: vx, y: 0, z: zi - play - 2.6}
+  ear = add box(13, 4, h: 2.6) at {x: vx + 6.5*cos(45), y: 6.5*sin(45), z: zi - play - 2.6} spin 45
+  stem = add cylinder(d: 12, h: wall + play) at {x: vx, y: 0, z: zi - play}
+  key = add box(7.5, 7.5, h: 2) at {x: vx, y: 0, z: H} spin 45
+  screw = cut hole(M3 clearance) on flange.bottom at {x: vx, y: 0} through
+  foot = chamfer edges(flange.bottom, [flange.side, ear]) 0.4
+}
+
+assembly {
+  dial hinge +z at {x: vx, y: 0, z: H} range [0, 45] "turn the vent open"
+  retainer with dial
+}
+
+hardware M3x12 socket head screw x5 at dome_vent.screws nut: hex "seam screws, stainless"
+hardware M3x16 pan head screw x1 at retainer.screw "vent pivot screw, stainless"
+
+accept W0522 dome_vent.screws "124 mm clear inside the dome: a hex key or stubby driver fits"
+accept W0522 dome_plain.screws "the nut side, held with a spanner"
+
+fixed dome_vent.over                 // sits on the tray rim
+load 20 N on dome_vent.body.top      // about 2 kg set down on this half
+check safety_factor(dome_vent) >= 2
+check deflection(dome_vent) <= 3 mm
+check single_solid(dome_vent)
+check single_solid(dome_plain)
+check min_wall(dome_vent) >= 1.4
+check min_wall(dome_plain) >= 1.4
+check fits_bed(dome_vent, bed: size(220, 220, 250))
+check fits_bed(dome_plain, bed: size(220, 220, 250))

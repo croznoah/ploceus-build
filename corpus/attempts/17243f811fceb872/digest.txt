@@ -1,0 +1,17 @@
+built in 0 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0102 (each with its fix under `problems` at the end)
+
+problems
+error[E0102] unexpected "bag hangs behind the desk edge" after this item
+  --> design.weave:36:18
+   |  check x_bag < -5 "bag hangs behind the desk edge"
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+error[E0102] unexpected "bag hangs under the arm" after this item
+  --> design.weave:37:25
+   |  check x_bag > -arm + 10 "bag hangs under the arm"
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+end: 2 errors, 0 warnings; first error[E0102] unexpected "bag hangs behind the desk edge" after this item; fix: put each feature or item on its own line, and continuation lines indented deeper; all of them, with fixes, under `problems` above
+nothing to render

@@ -1,0 +1,116 @@
+design prop "Roof window stay: opens 5, 10 or 15 cm, pinned both ways so wind cannot shut or lift it"
+
+// Drawn shut and stowed. Window plane = xy, +z = outdoors, frame edge at x = 0, window hinge line at x = hinge_r.
+param open_1 = 50 in 30..80 @user
+param open_2 = 100 in 80..130 @user
+param open_3 = 150 in 130..180 @user
+param hinge_r = 800 in 400..1600 @user      // window hinge line to the opening edge
+param sash_step = 0 in 0..25 @user          // sash face further outdoors than the frame face
+param wind = 250 in 100..500                // N along the arm, in or out
+param arm_t = 10 in 8..14
+param arm_w = 22 in 20..28
+param play = 0.75 in 0.4..1.2               // each side of the arm
+param cheek = 7 in 6..10
+param pin_d = 10 in 10..12
+param pin_hole = 10.5 in 10.3..12.6
+
+let fx = 18                 // frame pin
+let fz = -39
+let sx = 44                 // sash pivot
+let sz = -24
+let stow = 22               // pivot to the stowing hole
+let half = arm_t/2 + play
+let yo = half + cheek       // outer face of a cheek
+let rb = 11
+let bar_t = 9
+let post_y = yo + bar_t + 0.8
+let post_t = 4
+
+// Pivot to pin hole, with the window swung about its hinge until its edge stands g off the frame
+let ang(g) = asin(g/hinge_r)
+let pivot_x(g) = hinge_r + (sx - hinge_r)*cos(ang(g)) + sz*sin(ang(g))
+let pivot_z(g) = sash_step + (hinge_r - sx)*sin(ang(g)) + sz*cos(ang(g))
+let reach(g) = sqrt(pow(pivot_x(g) - fx, 2) + pow(pivot_z(g) - fz, 2))
+let reaches = [reach(open_1), reach(open_2), reach(open_3)]
+let opens = [open_1, open_2, open_3]
+
+part frame_wood reference color "#c9a36a" { rail = box(70, 90, h: 45) at {x: -35, y: 0, z: 0} }
+part sash_wood reference color "#dcbf8c" { rail = box(66, 90, h: 45) at {x: 37, y: 0, z: sash_step} }
+
+part frame_bracket material ASA print: +z color "#4a4f55" {
+  plate = box(52, 64, h: 6) at {x: -26, y: 0, z: -6}
+  cheeks = add polygon([-44, -5], [0, -5], [fx + rb, fz + 5, r: 6], [fx + rb, fz - rb, r: 10], [fx - rb, fz - rb, r: 10], h: cheek) at [{x: 0, y: yo, z: 0}, {x: 0, y: -half, z: 0}] along -y
+  keeper = add box(x: 12, y: post_y + post_t - yo + 1, z: 41) at {x: fx - 41, y: (post_y + post_t + yo - 1)/2, z: -46}
+  channel = cut box(x: 14, y: post_y - yo, z: 20) at {x: fx - 41, y: (post_y + yo)/2, z: fz + 4.9 - 20}
+  relief = cut box(x: 14, y: 4, z: 24) at {x: fx - 41, y: post_y - 2, z: -35}
+  click = add cylinder(d: 3, h: 12) at {x: fx - 47, y: post_y + 0.2, z: fz - 5.2} along +x
+  pin_bore = cut hole(d: pin_hole, print: teardrop) at {x: fx, y: yo, z: fz} along -y through
+  screws = cut hole(d: 5, csk: 9.6) on plate.bottom at [{x: -10, y: 24}, {x: -43, y: 24}, {x: -10, y: -24}, {x: -43, y: -24}] through
+}
+
+part sash_bracket material ASA print: +z color "#4a4f55" {
+  plate = box(56, 64, h: 5) at {x: 34, y: 0, z: sash_step - 5}
+  cheeks = add polygon([sx - 11, sash_step - 4], [63, sash_step - 4], [sx + stow + rb, sz + 4, r: 4], [sx + stow + rb, sz - rb, r: 10], [sx - rb, sz - rb, r: 10], h: cheek) at [{x: 0, y: yo, z: 0}, {x: 0, y: -half, z: 0}] along -y
+  keeper = add box(x: 12, y: post_y + post_t - yo - 0.6, z: 27 + sash_step) at {x: sx + stow - 41, y: (post_y + post_t + yo + 0.6)/2, z: -31}
+  channel = cut box(x: 14, y: post_y - yo, z: 20) at {x: sx + stow - 41, y: (post_y + yo)/2, z: sz + 4.9 - 20}
+  relief = cut box(x: 14, y: 4, z: 24) at {x: sx + stow - 41, y: post_y - 2, z: -30}
+  click = add cylinder(d: 3, h: 12) at {x: sx + stow - 47, y: post_y + 0.2, z: sz - 5.2} along +x
+  pin_bore = cut hole(d: pin_hole, print: teardrop) at {x: sx + stow, y: yo, z: sz} along -y through
+  pivot = cut hole(M6 countersunk) at {x: sx, y: yo, z: sz} along -y through
+  screws = cut hole(d: 5, csk: 9.6) on plate.bottom at [{x: 13, y: 24}, {x: 53, y: 24}, {x: 13, y: -24}, {x: 53, y: -24}] through
+}
+
+part arm material ASA print: +y color "#d9dcde" {
+  bar = stroke([sx, sz], [sx + reaches[3], sz], w: arm_w, h: arm_t, round: true) at {x: 0, y: arm_t/2, z: 0} along -y
+  soft = chamfer bar.top.edges, bar.bottom.edges 0.8
+  pivot = cut hole(d: 6.4) at {x: sx, y: arm_t/2, z: sz} along -y through
+  stow_hole = cut hole(d: pin_hole) at {x: sx + stow, y: arm_t/2, z: sz} along -y through
+  for i in 1..3 {
+    stop[i] = cut hole(d: pin_hole) at {x: sx + reaches[i], y: arm_t/2, z: sz} along -y through
+    mark[i] = cut text("{opens[i]/10}", size: 9, h: 0.8) on bar.top at {x: sx + reaches[i] - 17, z: sz}
+  }
+}
+
+// One pin: holds the arm folded while the window is shut, holds the window when it is open
+part pin material ASA print: -z color "#e0561f" {
+  tab = rounded_box(76, bar_t, h: 8.8, r: 4) at {x: sx + stow - 32, y: yo + 0.4 + bar_t/2, z: sz - 4.3}
+  shaft = add cylinder(d: pin_d, h: 2*yo + 5) at {x: sx + stow, y: yo + 1.4, z: sz} along -y
+  lead = chamfer shaft.top.edges 2
+  flat = cut box(x: 20, y: 60, z: 5) at {x: sx + stow, y: 0, z: sz - 9.3}
+  leash = cut hole(d: 4) on tab.top at {x: sx + stow - 64} through
+}
+
+hardware 4.5x30 wood screw x4 at frame_bracket.screws "into the frame"
+hardware 4.5x30 wood screw x4 at sash_bracket.screws "into the sash"
+hardware M6x35 countersunk x1 at sash_bracket.pivot nut: lock "arm pivot, stainless"
+
+assembly {
+  sash_wood hinge +y at {x: hinge_r, y: 0, z: 0} range [0, 11] "window opens"
+  sash_bracket with sash_wood
+  arm hinge +y at {x: sx, y: 0, z: sz} on sash_wood range [0, 130] "arm swings down, pin out"
+  pin slide +y on sash_wood range [0, 45] "pull the pin"
+}
+
+fixed frame_bracket.screws
+rests frame_bracket.plate.top
+fixed sash_bracket.screws
+rests sash_bracket.plate.top
+fixed arm.pivot
+fixed pin.shaft.side within y -13..-6, y 6..13
+loadcase shut_gust {
+  load (wind) N on frame_bracket.pin_bore.bore toward -z
+  load (wind) N on sash_bracket.pivot.bore toward +z
+  load (wind) N on arm.stop[3].bore toward -x
+}
+loadcase lift_gust {
+  load (wind) N on frame_bracket.pin_bore.bore toward +z
+  load (wind) N on sash_bracket.pivot.bore toward -z
+  load (wind) N on arm.stop[3].bore toward +x
+}
+check safety_factor(frame_bracket) >= 3
+check safety_factor(sash_bracket) >= 3
+check safety_factor(arm) >= 3
+check buckling(arm, case: shut_gust) >= 3
+check single_solid(frame_bracket, sash_bracket, arm, pin)
+check min_wall(frame_bracket, sash_bracket, arm, pin) >= 1.6
+check fits_bed(arm, bed: size(220, 220, 250))

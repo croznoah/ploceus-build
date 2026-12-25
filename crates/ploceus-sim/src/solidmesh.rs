@@ -161,6 +161,31 @@ impl SolidMesh {
     /// [`Self::column_crossings`], all in one list: where each column's start (and the end), and
     /// the heights.
     pub fn crossings(&self, x0: f64, y0: f64, cell: f64, nx: usize, ny: usize) -> (Vec<usize>, Vec<f64>) {
+        // (From the first line not before to the last not past.)
+        let span = |x0: f64, n: usize, lo: f64, hi: f64| {
+            let (a, b) = (((lo - x0) / cell).ceil().max(0.0) as usize, ((hi - x0) / cell).floor());
+            if b < 0.0 { 1..=0 } else { a..=(b as usize).min(n - 1) }
+        };
+        self.crossed([nx, ny], |i, j| (x0 + i as f64 * cell, y0 + j as f64 * cell), |lo, hi| span(x0, nx, lo, hi), |lo, hi| span(y0, ny, lo, hi))
+    }
+
+    /// [`Self::column_crossings`] over the points of a grid that need not be even.
+    pub fn crossings_at(&self, xs: &[f64], ys: &[f64]) -> Vec<Vec<f64>> {
+        let span = |of: &[f64], lo: f64, hi: f64| {
+            let (a, b) = (of.partition_point(|x| *x < lo), of.partition_point(|x| *x <= hi));
+            if b <= a { 1..=0 } else { a..=b - 1 }
+        };
+        let (start, z) = self.crossed([xs.len(), ys.len()], |i, j| (xs[i], ys[j]), |lo, hi| span(xs, lo, hi), |lo, hi| span(ys, lo, hi));
+        start.windows(2).map(|w| z[w[0]..w[1]].to_vec()).collect()
+    }
+
+    fn crossed(
+        &self,
+        [nx, ny]: [usize; 2],
+        point: impl Fn(usize, usize) -> (f64, f64),
+        across: impl Fn(f64, f64) -> std::ops::RangeInclusive<usize>,
+        along: impl Fn(f64, f64) -> std::ops::RangeInclusive<usize>,
+    ) -> (Vec<usize>, Vec<f64>) {
         let mut start = vec![0; nx * ny + 1];
         if nx == 0 || ny == 0 {
             return (start, Vec::new());
@@ -172,19 +197,11 @@ impl SolidMesh {
             if det.abs() < 1e-12 {
                 continue;
             }
-            let gi = |x: f64| (x - x0) / cell;
-            let gj = |y: f64| (y - y0) / cell;
-            let i0 = gi(a.x.min(b.x).min(c.x)).ceil().max(0.0) as usize;
-            let i1 = gi(a.x.max(b.x).max(c.x)).floor();
-            let j0 = gj(a.y.min(b.y).min(c.y)).ceil().max(0.0) as usize;
-            let j1 = gj(a.y.max(b.y).max(c.y)).floor();
-            if i1 < 0.0 || j1 < 0.0 {
-                continue;
-            }
-            let (i1, j1) = ((i1 as usize).min(nx - 1), (j1 as usize).min(ny - 1));
-            for j in j0..=j1 {
-                for i in i0..=i1 {
-                    let (x, y) = (x0 + i as f64 * cell, y0 + j as f64 * cell);
+            let is = across(a.x.min(b.x).min(c.x), a.x.max(b.x).max(c.x));
+            let js = along(a.y.min(b.y).min(c.y), a.y.max(b.y).max(c.y));
+            for j in js {
+                for i in is.clone() {
+                    let (x, y) = point(i, j);
                     let u = ((x - a.x) * (c.y - a.y) - (c.x - a.x) * (y - a.y)) / det;
                     let v = ((b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y)) / det;
                     if u < -1e-9 || v < -1e-9 || u + v > 1.0 + 1e-9 {

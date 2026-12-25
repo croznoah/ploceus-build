@@ -1,0 +1,61 @@
+snail: garden snail, the shell tips back on a hinge to hide a spare key
+built in 2181 ms, 3 parts, 1 error, 2 warnings; 4 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 shell.whorl1, W0599 body.eye1, W0730 body.screw (each with its fix under `problems` at the end)
+
+part key (reference): 57 x 25 x 2.5 mm (x -36.5..20.5, y -12.5..12.5, z 4..6.5), 1,953.4 mm³, 6 faces
+  (2 features built; --detail key lists them)
+
+part body (ASA): 125.5 x 55.56 x 75.5 mm (x -66..59.5, y -27.78..27.78, z 0..75.5), 75,385.7 mm³, 48 faces, keeps 36.3 ml of water standing after a rinse (23 mm deep), 4 holes or loops through
+  (15 more features built; --detail body lists them)
+
+part shell (ASA): 89 x 54 x 51 mm (x -57..32, y -27..27, z 20..71), 29,552.3 mm³, 14 faces, 1 hole or loop through
+  dome    ellipsoid 80x54x74 at …                             +167,384 mm³  [x -48..32, y -27..27, z -3..71]
+  whorl1  sweep circle d5 along spline path through 27 points  FAILED (see problems)
+  whorl2  sweep circle d5 along spline path through 27 points  FAILED (see problems)
+  lug     polygon 4 points h10 at … along -y                      +800 mm³  [x -57..-44.28, y -5..5, z 20..28]
+  hollow  ellipsoid 74x48x68 at …                             −126,468 mm³  [x -45..29, y -24..24, z 0..68]
+  flat    box 200x200x60 at …                                  −12,073 mm³  [x -57..32, y -27..27, z -3..20]
+  pin     cylinder d3.4 h20 at … along -y                        −90.8 mm³  [x -54.7..-51.3, y -5..5, z 22.3..25.7]
+
+checks
+  pass  single_solid(body)  [C0101]
+  pass  single_solid(shell)  [C0101]
+  pass  min_wall(shell) >= 1.5  (min_wall(shell) is 2.3 mm, between `lug.side(4)` and `pin.side` near (-55.8, 1.7, 24))  [C0201]
+  pass  fits_bed(body, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `shell` hinge about -y through (-53, 0, 24), 0..100°: moves freely, hits nothing; nothing stops it at 100°: it swings on past it, so it … [more: --detail N0300]
+note[N0112] outline: `body` front fills 54% of its hull, 1.67 wide per tall, 2 notches (top-right 42% of the hull, 73% deep; top-right 1% of the hull, 5% … [more: --detail N0112]
+note[N0112] outline: `shell` front fills 97% of its hull, 1.74 wide per tall, 1 notch (bottom-left 2% of the hull, 11% deep), 1 hole; right fills 99% of its … [more: --detail N0112]
+note[N0102] stands on the table (z 0) on: `body.foot` within x -66..52, y -27.8..27.8; `body.drain` (2 copies) within x -25.5..9.5, y -2.5..2.5
+note[N0201] hardware: 1x M3x20 socket at `body.screw`: 20 mm long from under the head; bites into nothing in the design, and ends 0.8 mm inside the 20.8 mm stack it passes through (`body`, `shell`)
+note[N0202] bill of materials: make body (80.7 g ASA, 75.4 cm³), shell (31.6 g ASA, 29.6 cm³); buy M3x20 socket (hinge pin, stainless); not made here (reference) key
+note[N0110] gaps between parts: `key` touches `body` over x -36.5..20.5, y -12.5..12.5, z 4; `body` touches `shell` over x -48.5..29, y -23.7..23.7, z 20; 1 other pair more than 10 mm apart
+note[N0610] print: `body` (164.9 mm²), `shell` (1421.4 mm²) need support lying as modelled; nothing says how the design prints yet, so these are notes, not … [more: --detail N0610]
+note[N0604] print: `body` lies on its -z side as modelled: 125.5 x 55.5 x 75.5 mm, 5272.2 mm² on the bed; needs support under 3 faces (164.9 mm²): … [more: --detail N0604]
+note[N0604] print: `shell` lies on its -z side as modelled: 89 x 54 x 51 mm, 673.5 mm² on the bed; needs support under 2 faces (1421.4 mm²): `hollow.side` … [more: --detail N0604]
+note[N0602] material: `body` ASA 80.7 g solid, about 80.7 g printed, 31.34 m of filament; `shell` ASA 31.6 g solid, about 31.6 g printed, 12.29 m of filament; … [more: --detail N0602]
+note[N0702] water: `body` fills with up to 36.07 ml in 2 basin(s), 36.07 ml stays after draining: basin 1 on `body.pocket.floor`: 36.03 ml, 19 mm deep, lowest … [more: --detail N0702]
+note[N0703] balance: `shell` (31.621 g) turns about the y axis through (-53, 0, 24): centre of mass (-9, 0, 43.8) at 48.2 mm from the axis, inertia 97213 g·mm² … [more: --detail N0703]
+
+problems
+error[E0520] shell.whorl1: the path bends tighter near (-5.7, -28.0, 37.3) (radius 2.367 mm) than the outline reaches from it (2.500 mm): the sweep would run into itself
+  --> design.weave:61:5
+   |  whorl[i] = cut sweep(circle(d: 5), along: spline([for j in 1..(n + 1): [px[j], s * py[j], pz[j]]])) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or a smaller outline
+warning[W0599] the design is a figure (`body.eye1`, `body.smile`, `body.ears`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:46:5
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {` (not tried in time, so build it to check))
+warning[W0730] body.screw: the M3x20 socket at `body.screw` ends 0.8 mm inside the 20.8 mm of `body`, `shell` along its axis, with no thread, nut or part to bite into: it holds nothing
+  --> design.weave:72:1
+   = fix: take it through and put a nut on the far side: replace the line with `hardware M3x25 socket x1 at body.screw nut: lock "hinge pin, stainless"` (not tried in time, so build it to check) (a trap holds the nut: `cut hex(M3 nut)` on the far face, named in `nut:`); or end it in material it threads into
+   = may only come from `shell.whorl1` failing: fix that first, then look at this again
+summarised: the full digest is 10176 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 4 checks pass; first error[E0520] shell.whorl1; fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or a smaller outline; all of them, with fixes, under `problems` above
+Form (advisory) shell: 29.6 cm³ solid, 12.1% of axis-aligned box, volume centroid 47% up, largest planar face 674 mm². Approx. silhouette fill front/right/top 77/84/72%. Outline (the silhouette's shape): front fills 97% of its hull, 1.75 wide per tall, 1 notch (bottom-left 2% of the hull, 11% deep), 1 hole; right fills 99% of its hull, 1.06 wide per tall, no notches, 0 holes; top fills 96% of its hull, 1.64 wide per tall, 2 notches (left 1% of the hull, 19% deep; left 1% of the hull, 18% deep), 0 holes.
+wrote a.png (1 view, drawn on the CPU in 354 ms)
+Form (advisory) body: 75.4 cm³ solid, 14.3% of axis-aligned box, volume centroid 19% up, largest planar face 5277 mm². Approx. silhouette fill front/right/top 35/49/78%. Outline (the silhouette's shape): front fills 55% of its hull, 1.66 wide per tall, 2 notches (top-right 42% of the hull, 72% deep; top-right 2% of the hull, 7% deep), 0 holes; right fills 67% of its hull, 0.73 wide per tall, 3 notches (left 13% of the hull, 32% deep; right 12% of the hull, 25% deep; top 7% of the hull, 29% deep), 0 holes; top fills 98% of its hull, 2.26 wide per tall, no notches, 2 holes.
+Form (advisory) shell: 29.6 cm³ solid, 12.1% of axis-aligned box, volume centroid 47% up, largest planar face 674 mm². Approx. silhouette fill front/right/top 77/84/72%. Outline (the silhouette's shape): front fills 97% of its hull, 1.75 wide per tall, 1 notch (bottom-left 2% of the hull, 11% deep), 1 hole; right fills 99% of its hull, 1.06 wide per tall, no notches, 0 holes; top fills 96% of its hull, 1.64 wide per tall, 2 notches (left 1% of the hull, 19% deep; left 1% of the hull, 18% deep), 0 holes.
+wrote b.png (4 views, drawn on the CPU in 146 ms)
+a.png
+b.png

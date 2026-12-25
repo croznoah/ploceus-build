@@ -1,0 +1,43 @@
+design rhino_doorstop "low poly rhino door stop, filled with sand from below"
+
+param wall      = 3 in 2.4..5            // body wall round the sand
+param lid_d     = 32 in 28..34           // filling hole: outside of the thread
+param pitch     = 3 in 2..4
+param seat_gap  = 0.3 in 0.2..0.5        // round the lid's rim
+param pad_d     = 12.7 in 8..14          // stick-on rubber feet
+param pad_t     = 3.5 in 2..5
+param pad_in    = 1.2 in 0.8..2          // how deep they are let in
+
+let rim_d  = lid_d + 7
+let rim_t  = 3
+let neck_h = 13                          // rim and thread together
+let core_w = rim_d + 2*seat_gap + 2*wall
+
+// One slice of the animal, seen along its length: an octagon whose slanted sides are
+// always at 45 degrees, so every facet between two slices is truly flat.
+let oct(hw, zb, zt, ct, cb) = polygon([-hw, zb + cb], [-hw + cb, zb], [hw - cb, zb], [hw, zb + cb], [hw, zt - ct], [hw - ct, zt], [-hw + ct, zt], [-hw, zt - ct])
+// The same slice, a wall further in, with a steep roof that prints without support.
+let inner(hw, zb, zt, cb) = oct(hw - wall*1.2, zb + wall, zt - wall*1.25, hw - wall*1.2 - 9, cb)
+
+let feet   = [[-42, -23.5], [-42, 23.5], [17, -23.5], [17, 23.5]]
+let foot_r = pad_d/2 + 3.2
+let leg(top) = loft(oct_flat(foot_r + 1.5), oct_flat(foot_r + 1.5), oct_flat(foot_r), oct_flat(foot_r + 3), at: [0, 6, 14, top], ruled: true)
+let oct_flat(r) = polygon([-r, -r/2], [-r/2, -r], [r/2, -r], [r, -r/2], [r, r/2], [r/2, r], [-r/2, r], [-r, r/2])
+
+part rhino material PLA color "#8b949e" print: -z {
+  torso = loft(oct(15, 34, 57, 8, 8), oct(28, 22, 68, 17, 12), oct(34, 15, 73, 21, 14), oct(35, 13, 69, 20, 14), oct(34, 14, 78, 22, 14), oct(22, 22, 68, 13, 11), at: [-68, -58, -34, -8, 14, 32], ruled: true) at {x: 0, y: 0, z: 0} along +x
+  head  = add loft(oct(18, 24, 62, 10, 9), oct(21, 21, 67, 12, 9), oct(17, 24, 54, 9, 7), oct(15, 25, 45, 6, 5), oct(11, 29, 40, 4, 4), at: [26, 38, 52, 64, 70], ruled: true) at {x: 0, y: 0, z: 0} along +x
+  legs  = add leg(34) at [for f in feet: {x: f[1], y: f[2], z: 0}]
+  core  = add box(62, core_w, h: 24) at {x: -12, y: 0, z: 0}
+  horn  = add loft(oct_flat(8), oct_flat(5), oct_flat(1.6), at: [[0, 0, 0], [2, 0, 16], [-1, 0, 38]], ruled: true) at {x: 60, y: 0, z: 42}
+  horn2 = add loft(oct_flat(6), oct_flat(1.6), at: [[0, 0, 0], [-1, 0, 20]]) at {x: 46, y: 0, z: 54}
+  ears  = add loft(polygon([-3, -4], [3, -5], [3, 5], [-3, 4]), polygon([-3, -5], [2.5, -6], [2.5, 6], [-3, 5]), polygon([-1.2, -1.2], [1, -1.2], [1, 1.2], [-1.2, 1.2]), at: [[0, 0, 0], [0, 0, 11], [0, 0, 22]], ruled: true) at {x: 34, y: -13, z: 60}, {x: 34, y: 13, z: 60}
+  tail  = add loft(polygon([-4, -4], [4, -4], [4, 4], [-4, 4]), polygon([-2.5, -3], [2.5, -3], [2.5, 3], [-2.5, 3]), at: [[0, 0, 0], [-1, 0, 24]]) at {x: -66, y: 0, z: 32}
+
+  belly = cut loft(inner(15, 34, 57, 6), inner(28, 22, 68, 10), inner(34, 15, 73, 12), inner(35, 13, 69, 12), inner(34, 14, 78, 12), inner(22, 22, 68, 9), at: [-68 + wall, -58 + wall/2, -34, -8, 14, 32 - wall/2], ruled: true) at {x: 0, y: 0, z: 0} along +x
+  skull = cut loft(inner(18, 24, 62, 7), inner(21, 21, 67, 7), inner(17, 24, 54, 5), at: [26, 38, 52], ruled: true) at {x: 0, y: 0, z: 0} along +x
+  mouth = cut thread(d: lid_d + 0.6, pitch: pitch, depth: 20, real: true) at {x: -12, y: 0, z: 0}
+  seat  = cut cylinder(d: rim_d + 2*seat_gap, h: rim_t + 0.2) at {x: -12, y: 0, z: 0}
+  pads  = cut cylinder(d: pad_d + 0.6, h: pad_in) at [for f in feet: {x: f[1], y: f[2], z: 0}]
+  eyes  = cut hex(af: 5, h: 8) at {x: 46, y: -16.5, z: 42} along -y, {x: 46, y: 16.5, z: 42} along +y
+}

@@ -518,7 +518,7 @@ impl Resolver<'_> {
             let msg = match &roles {
                 Some(r) if !made => format!("`{what}`: `{part}.{}` has no face `{}`", sel.feature, r.join(",")),
                 Some(r) => format!("`{what}`: `{part}.{}` has no face `{}` left in the finished part (cut away, or it ran out of the part)", sel.feature, r.join(",")),
-                None => format!("`{what}`: `{part}.{}` has no faces left in the finished part (a later feature removed them)", sel.feature),
+                None => format!("`{what}`: `{part}.{}` has no faces of its own left in the finished part (cut away later, or flush with a neighbour's and one with them)", sel.feature),
             };
             let joined = body.faces.iter().find(|f| roles.is_some() && f.merged.iter().any(|t| sel.has(t))).map(|f| format!("{part}.{}.{}", f.tag.feature, f.tag.role));
             let msg = if joined.is_some() { format!("`{what}`: that face is flush with a neighbour's and is one with it now") } else { msg };
@@ -865,8 +865,13 @@ fn one_with_more(ev: &Ev, s: &Support, loads: &[Load]) -> Option<Diag> {
     if !on(&others) && on(&own) || more < if on(&others) { 0.1 } else { 0.5 } {
         return None;
     }
-    let (lo, hi) = boxes.iter().fold(boxes[0], |b, x| (b.0.min(x.0), b.1.max(x.1)));
+    let (mut lo, mut hi) = boxes.iter().fold(boxes[0], |b, x| (b.0.min(x.0), b.1.max(x.1)));
     let n = s.faces.normal;
+    // (Of a round one, the square inside it: the corners of the one round it lie on the rest.)
+    if boxes.len() == 1 && pm.features.iter().any(|f| f.name == own[0] && ["cylinder", "tube", "cone"].iter().any(|w| f.summary.starts_with(w))) {
+        let (mid, half) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+        (lo, hi) = (mid - half * 0.7, mid + half * 0.7);
+    }
     let ways: Vec<String> = [("x", 0), ("y", 1), ("z", 2)].iter().filter(|w| along(n, w.1).abs() < 0.9).map(|(w, k)| format!("{w} {}..{}", trim((along(lo, *k) * 100.0).round() / 100.0), trim((along(hi, *k) * 100.0).round() / 100.0))).collect();
     let with: Vec<String> = others.iter().map(|o| format!("`{o}`")).collect();
     Some(

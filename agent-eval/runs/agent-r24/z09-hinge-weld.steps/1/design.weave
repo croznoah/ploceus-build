@@ -1,0 +1,130 @@
+design farm_gate_hinges "Two captive-pin weld-on hinges for a 90 kg, 3 m farm gate"
+
+// ---- the gate and post ----
+param gate_mass   = 90 in 40..150 @user      // kg
+param gate_w      = 3000 in 1500..4000 @user
+param gate_h      = 1200 in 900..1500 @user
+param stile       = 50 in 40..80 @user       // square tube of the gate's upright, ASSUMED
+param stile_wall  = 3 in 2..6 @user          // ASSUMED
+param post_w      = 100 in 80..150
+param post_wall   = 4 in 3..10
+param hinge_gap   = 900 in 600..1300 @user   // pin centre to pin centre, up the post
+param person      = 100 in 0..150            // kg, standing on the far end of the gate
+
+// ---- the hinge ----
+param pin_d       = 20 in 20..20
+param bore        = 20.5 in 20.2..21         // drilled in lugs and eyes
+param axis_off    = 45 in 40..60             // post face to pin axis
+param gate_off    = 50 in 45..70             // pin axis to gate upright
+param lug_t       = 10 in 8..15
+param lug_w       = 50 in 45..60
+param eye_sq      = 40 in 40..45             // square bar, drilled through
+param web_t       = 12 in 10..15
+param web_h       = 34 in 30..36
+param eye_h       = 48 in 48..48             // suits the 90 mm pin
+param play        = 1 in 0.5..1.2            // up and down, in the fork
+param plate_t     = 8 in 6..12
+
+let washer_t = 3
+let fork = eye_h + 2*washer_t + play         // clear height between lugs
+let ax = post_w/2 + axis_off                 // pin axis; post centre is x=0
+let gx = ax + gate_off                       // face of the gate's upright
+let gate_z = 100                             // ground clearance
+let z0 = gate_z + (gate_h - hinge_gap)/2
+let zc = [z0 + hinge_gap, z0]                // hinge 1 is the top one
+
+// ---- what one hinge carries (one hinge takes ALL the weight) ----
+let pull = (gate_mass*(gate_off + gate_w/2) + person*(gate_off + gate_w)) * 9.81 / hinge_gap
+let down = (gate_mass + person) * 9.81
+
+part post material s235 fixed color "#7d8580" {
+  tube_o = rounded_box(post_w, post_w, h: 1500, r: 2*post_wall)
+  bore_i = cut rounded_box(post_w - 2*post_wall, post_w - 2*post_wall, h: 1500, r: post_wall) at {x: 0, y: 0, z: 0}
+}
+
+part gate reference weighs 90 kg color "#a9b0aa" {
+  frame = box(x: gate_w, y: stile, z: gate_h) at {x: gx + gate_w/2, y: 0, z: gate_z}
+  for i in 1..4 {
+    gap[i] = cut box(x: gate_w - 2*stile, y: stile + 2, z: (gate_h - 5*stile)/4) at {x: gx + gate_w/2, y: 0, z: gate_z + stile + (i - 1)*((gate_h - 5*stile)/4 + stile)}
+  }
+}
+
+for i in 1..2 {
+  part post_plate[i] material s235 {
+    body = box(x: plate_t, y: 74, z: 120) at {x: post_w/2 + plate_t/2, y: 0, z: zc[i] - 60}
+  }
+  part lug_low[i] material s235 {
+    body = box(x: axis_off - plate_t, y: lug_w, z: lug_t) at {x: (post_w/2 + plate_t + ax)/2, y: 0, z: zc[i] - fork/2 - lug_t}
+    nose = add cylinder(d: lug_w, h: lug_t) at {x: ax, y: 0, z: zc[i] - fork/2 - lug_t}
+    hole = cut cylinder(d: bore, h: lug_t) at {x: ax, y: 0, z: zc[i] - fork/2 - lug_t}
+  }
+  part lug_top[i] material s235 {
+    body = box(x: axis_off - plate_t, y: lug_w, z: lug_t) at {x: (post_w/2 + plate_t + ax)/2, y: 0, z: zc[i] + fork/2}
+    nose = add cylinder(d: lug_w, h: lug_t) at {x: ax, y: 0, z: zc[i] + fork/2}
+    hole = cut cylinder(d: bore, h: lug_t) at {x: ax, y: 0, z: zc[i] + fork/2}
+  }
+  part eye[i] material s235 {
+    body = box(x: eye_sq, y: eye_sq, z: eye_h) at {x: ax, y: 0, z: zc[i] - fork/2 + washer_t}
+    hole = cut cylinder(d: bore, h: eye_h) at {x: ax, y: 0, z: zc[i] - fork/2 + washer_t}
+  }
+  part web[i] material s235 {
+    body = box(x: gate_off - plate_t - eye_sq/2, y: web_t, z: web_h) at {x: ax + (gate_off - plate_t + eye_sq/2)/2, y: 0, z: zc[i] - play/2 - web_h/2}
+  }
+  part gate_plate[i] material s235 {
+    body = box(x: plate_t, y: 30, z: 100) at {x: gx - plate_t/2, y: 0, z: zc[i] - play/2 - 50}
+  }
+  part pin[i] reference {
+    head = std.clevis_pin("20", l: 90) at {x: ax, y: 0, z: zc[i] + fork/2 + lug_t}
+  }
+  part cotter[i] reference {
+    legs = std.cotter_pin("5", l: 32) at {x: ax, y: 15, z: zc[i] + fork/2 + lug_t - 82} along +y
+  }
+  part washer_low[i] reference { ring = std.washer("M20") at {x: ax, y: 0, z: zc[i] - fork/2} }
+  part washer_top[i] reference { ring = std.washer("M20") at {x: ax, y: 0, z: zc[i] - fork/2 + washer_t + eye_h} }
+  part washer_end[i] reference { ring = std.washer("M20") at {x: ax, y: 0, z: zc[i] - fork/2 - lug_t - washer_t} }
+  weld post_plate[i] to post fillet 4 mm
+  weld lug_low[i] to post_plate[i] fillet 6 mm
+  weld lug_top[i] to post_plate[i] fillet 6 mm
+  weld web[i] to eye[i] fillet 6 mm
+  weld web[i] to gate_plate[i] fillet 6 mm
+}
+
+assembly {
+  gate hinge +z at {x: ax, y: 0, z: 0} range [-100, 100] "swing the gate"
+  for i in 1..2 {
+    eye[i] with gate
+    web[i] with gate
+    gate_plate[i] with gate
+  }
+}
+
+fixed post.tube_o.bottom
+fixed gate_plate[1].body.side(+x)            // welded to the gate's upright
+
+// top hinge, gate shut (pulled off the post) and open 90 deg (pulled along the post face)
+loadcase shut {
+  load (pull/2) N on lug_low[1].hole.side toward +x
+  load (pull/2) N on lug_top[1].hole.side toward +x
+  load (down) N on lug_low[1].nose.top toward -z
+  load (pull) N on eye[1].hole.side toward +x
+  load (down) N on eye[1].body.top toward -z
+}
+loadcase open {
+  load (pull/2) N on lug_low[1].hole.side toward +y
+  load (pull/2) N on lug_top[1].hole.side toward +y
+  load (down) N on lug_low[1].nose.top toward -z
+  load (pull) N on eye[1].hole.side toward +x
+  load (down) N on eye[1].body.top toward -z
+}
+check weld_safety(lug_low[1]) >= 1.5
+check weld_safety(lug_top[1]) >= 1.5
+check weld_safety(post_plate[1]) >= 1.5
+check weld_safety(web[1]) >= 1.5
+check assembly_safety(lug_low[1]) >= 1.5
+check assembly_safety(lug_top[1]) >= 1.5
+check assembly_safety(eye[1]) >= 1.5
+check assembly_safety(post, fine: true) >= 1.5       // post cantilevered from the ground, wall at the plate included
+check single_solid(post_plate[1], lug_low[1], lug_top[1], eye[1], web[1], gate_plate[1])
+check gap(gate, post) >= 80                          // room for fingers and welding torch
+check gap(eye[1], lug_top[1]) <= 5                   // lifted, the eye meets the top lug at once
+check looks("front: a plate on the post with two level lugs, a square block held between them on an upright pin, a web and plate on to the gate; top: lugs with half-round noses", seen: "front: plate flat on the post, two level lugs, square block between them with a washer above and below, pin head on top and cotter pin below, web and plate reaching the gate upright; top: lug with straight sides and a half-round nose around the pin")

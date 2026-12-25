@@ -1,0 +1,207 @@
+design tool_chest "Plywood tool chest: hinged lid, two drawers on wooden runners, tabs, slots and screws"
+
+param t = 9 mm in 8..10            @user  // measure your sheet: every slot and tab follows it
+param wide = 400 mm in 340..500
+param deep = 250 mm in 230..320
+param high = 300 mm in 280..380
+param bit = 6 mm in 3..6           @user  // router bit
+param fit = 0.2 mm in 0.1..0.4            // slot wider than its tab, in all
+param top_bay = 86 mm in 70..120          // depth of the tray under the lid
+param side_gap = 1 mm in 0.5..2           // drawer to side, each side
+param front_gap = 1.5 mm in 1..3          // round the drawer fronts
+param runner_w = 30 mm in 29..36
+param travel = 140 mm in 80..150          // drawer pulls out this far, then meets its stops
+
+let in_x = wide/2 - t              // inner face of the sides
+let yf = -deep/2                   // front
+let yr = deep/2                    // rear
+let zl = high - t                  // underside of the lid
+let pin_r = 4                      // 40x40 hinge: its pin stands this far off the wood
+let back_y = yr - 2*pin_r          // outer face of the back; the hinge knuckles stand behind it
+let back_in = back_y - t
+let pin_y = back_y + pin_r
+let pin_z = zl - pin_r
+let base_z = 12                    // underside of the bottom board
+let base_top = base_z + t
+let deck_top = zl - top_bay
+let deck_z = deck_top - t
+let hinge_x = wide/2 - 70
+
+// drawers
+let front_h = (deck_z - base_top - 3*front_gap)/2
+let pitch = front_h + front_gap
+let run_top = [base_top + t, base_top + t + pitch]     // top of each pair of runners
+let box_h = pitch - t - 5          // 5 mm of air above: enough to lift the drawer over its stops
+let fr_x = in_x - side_gap         // ends of a drawer front
+let dr_x = fr_x - 6                // outer face of a drawer's sides: wood left beside the corner slots
+let tf = yf + 6                    // tray front, set back: wood in front of its slots, a finger edge under the lid
+let dr_end = back_in - 8           // rear end of a drawer
+let side_on = 6                    // drawer sides run on past the drawer back, so the corner joint has wood behind it
+let floor_up = 8                   // drawer floor above the runner
+let stop_y = dr_end - t - travel - 3
+let run_len = back_in - 0.5 - (yf + t)
+let run_y = (back_in - 0.5 + yf + t)/2
+
+let tab = 50                       // tabs of the boards
+let tab_y = [-55, 45]
+let rtab = 40                      // tabs of the upper runners
+let back_tabs = [75, 165, 245]
+let ftab_z = deck_top + 0.45*top_bay
+
+// ------------------------------------------------------------------ carcass
+for i, s in [-1, 1] {
+  part side[i] material "Birch plywood" made: cut {
+    body    = box(t, deep, h: zl) at {x: s*(in_x + t/2), y: 0, z: 0}
+    m_base  = cut routed_box(tab + fit, t + fit, h: 3*t, bit: bit) on body.side(if s < 0 then -x else +x) at [for y in tab_y: {y: y, z: base_z + t/2}]
+    m_deck  = cut routed_box(tab + fit, t + fit, h: 3*t, bit: bit) on body.side(if s < 0 then -x else +x) at [for y in tab_y: {y: y, z: deck_z + t/2}]
+    m_run   = cut routed_box(rtab + fit, t + fit, h: 3*t, bit: bit) on body.side(if s < 0 then -x else +x) at [for y in tab_y: {y: y, z: run_top[2] - t/2}]
+    m_back  = cut routed_box(t + fit, 40 + fit, h: 3*t, bit: bit) on body.side(if s < 0 then -x else +x) at [for z in back_tabs: {y: back_y - t/2, z: z}]
+    m_front = cut routed_box(t + fit, 36 + fit, h: 3*t, bit: bit) on body.side(if s < 0 then -x else +x) at {y: tf + t/2, z: ftab_z}
+    swing   = cut box(3*t, 24, h: 24) at {x: s*(in_x + t/2), y: yr + 1, z: zl - 11}      // the lid's rear edge swings down here
+    grip    = cut slot(90, 24, h: 3*t) on body.side(if s < 0 then -x else +x) at {y: -5, z: zl - 45}
+    cord    = cut hole(d: 4) on body.side(if s < 0 then -x else +x) at {y: -95, z: zl - 14} through
+    s_base  = cut hole(d: 3.2, csk: 6) on body.side(if s < 0 then -x else +x) at [for y in [-105, -12, 85]: {y: y, z: base_z + t/2}] through
+    s_run1  = cut hole(d: 3.2, csk: 6) on body.side(if s < 0 then -x else +x) at [for y in [-92, 8, 98]: {y: y, z: run_top[1] - t/2}] through
+    s_run2  = cut hole(d: 3.2, csk: 6) on body.side(if s < 0 then -x else +x) at [for y in [-98, -5, 90]: {y: y, z: run_top[2] - t/2}] through
+    s_deck  = cut hole(d: 3.2, csk: 6) on body.side(if s < 0 then -x else +x) at [for y in [-98, -5, 90]: {y: y, z: deck_z + t/2}] through
+    s_back  = cut hole(d: 3.2, csk: 6) on body.side(if s < 0 then -x else +x) at [for z in [40, 135, 215]: {y: back_y - t/2, z: z}] through
+    s_front = cut hole(d: 3.2, csk: 6) on body.side(if s < 0 then -x else +x) at [for z in [ftab_z - 27, ftab_z + 27]: {y: tf + t/2, z: z}] through
+  }
+  hardware 3x30 wood screw x3 at side[i].s_base "side to bottom"
+  hardware 3x30 wood screw x3 at side[i].s_run1 "side to lower runner"
+  hardware 3x30 wood screw x3 at side[i].s_run2 "side to upper runner"
+  hardware 3x30 wood screw x3 at side[i].s_deck "side to tray floor"
+  hardware 3x30 wood screw x3 at side[i].s_back "side to back"
+  hardware 3x30 wood screw x2 at side[i].s_front "side to tray front"
+}
+part bottom material "Birch plywood" made: cut {
+  body = box(2*in_x, back_in - yf, h: t) at {x: 0, y: (back_in + yf)/2, z: base_z}
+  tabs = add box(wide, tab, h: t) at [for y in tab_y: {x: 0, y: y, z: base_z}]
+}
+part deck material "Birch plywood" made: cut {
+  body = box(2*in_x, back_in - yf, h: t) at {x: 0, y: (back_in + yf)/2, z: deck_z}
+  tabs = add box(wide, tab, h: t) at [for y in tab_y: {x: 0, y: y, z: deck_z}]
+}
+part back material "Birch plywood" made: cut {
+  body   = box(2*in_x, t, h: zl - 6) at {x: 0, y: back_y - t/2, z: 6}
+  tabs   = add box(wide, t, h: 40) at [for z in back_tabs: {x: 0, y: back_y - t/2, z: z - 20}]
+  leaves = cut box(46, 3*t, h: 10) at [for s in [-1, 1]: {x: s*hinge_x, y: back_y - t/2, z: zl - 2.5}]
+  s_base = cut hole(d: 3.2, csk: 6) on body.side(+y) at [for x in [-130, 0, 130]: {x: x, z: base_z + t/2}] through
+  s_deck = cut hole(d: 3.2, csk: 6) on body.side(+y) at [for x in [-130, 0, 130]: {x: x, z: deck_z + t/2}] through
+}
+hardware 3x30 wood screw x3 at back.s_base "back to bottom"
+hardware 3x30 wood screw x3 at back.s_deck "back to tray floor"
+part tray_front material "Birch plywood" made: cut {
+  body  = box(2*in_x, t, h: top_bay) at {x: 0, y: tf + t/2, z: deck_top}
+  tabs  = add box(wide, t, h: 36) at {x: 0, y: tf + t/2, z: ftab_z - 18}
+  scoop = cut slot(110, 28, h: 3*t) on body.side(-y) at {x: 0, z: zl}      // fingers under the lid
+}
+
+// ------------------------------------------------------------------ runners
+for i, s in [-1, 1] {
+  part low_runner[i] material "Birch plywood" made: cut {       // lies on the bottom board
+    body = box(runner_w, run_len, h: t) at {x: s*(in_x - runner_w/2), y: run_y, z: run_top[1] - t}
+    peg  = cut hole(d: 6) on body.top at {x: s*(in_x - 22), y: stop_y} through
+  }
+  part runner[i] material "Birch plywood" made: cut {           // tabs through the sides
+    body = box(runner_w, run_len, h: t) at {x: s*(in_x - runner_w/2), y: run_y, z: run_top[2] - t}
+    tabs = add box(2*t, rtab, h: t) at [for y in tab_y: {x: s*in_x, y: y, z: run_top[2] - t}]
+    peg  = cut hole(d: 6) on body.top at {x: s*(in_x - 22), y: stop_y} through
+  }
+}
+for k in 1..2, i in 1..2 {                                      // 6 mm dowel, 4 mm proud: stops the drawer back
+  part stop[2*(k - 1) + i] material beech reference {
+    body = cylinder(d: 6, h: t + 4) at {x: [-1, 1][i]*(in_x - 22), y: stop_y, z: run_top[k] - t}
+  }
+}
+
+// ------------------------------------------------------------------ drawers
+for k in 1..2 {
+  let z0 = run_top[k]
+  let zt = z0 + 0.5*box_h                                  // middle of the corner tabs
+  let y_mid = (dr_end - t + yf + t)/2
+  part dr_front[k] material "Birch plywood" made: cut {
+    body   = box(2*fr_x, t, h: front_h) at {x: 0, y: yf + t/2, z: z0 - t + front_gap}
+    notch  = cut routed_box(t + fit, 30 + fit, h: 3*t, bit: bit) on body.side(-y) at [for s in [-1, 1]: {x: s*(dr_x - t/2), z: zt}]
+    pull   = cut slot(100, 44, h: 3*t) on body.side(-y) at {x: 0, z: z0 - t + front_gap + front_h}
+    s_side = cut hole(d: 3.2, csk: 6) on body.side(-y) at [for s in [-1, 1], z in [z0 + 9, z0 + box_h - 9]: {x: s*(dr_x - t/2), z: z}] through
+    s_base = cut hole(d: 3.2, csk: 6) on body.side(-y) at [for x in [-110, 0, 110]: {x: x, z: z0 + floor_up + t/2}] through
+  }
+  hardware 3x30 wood screw x4 at dr_front[k].s_side "drawer front to sides"
+  hardware 3x30 wood screw x3 at dr_front[k].s_base "drawer front to floor"
+  part dr_base[k] material "Birch plywood" made: cut {
+    body = box(2*(dr_x - t), dr_end - 2*t - yf, h: t) at {x: 0, y: y_mid, z: z0 + floor_up}
+    tabs = add box(2*dr_x, 40, h: t) at [for y in [-60, 40]: {x: 0, y: y, z: z0 + floor_up}]
+  }
+  part dr_back[k] material "Birch plywood" made: cut {
+    body   = box(2*(dr_x - t), t, h: box_h - 0.5) at {x: 0, y: dr_end - t/2, z: z0 + 0.5}
+    tabs   = add box(2*dr_x, t, h: 30) at {x: 0, y: dr_end - t/2, z: zt - 15}
+    s_base = cut hole(d: 3.2, csk: 6) on body.side(+y) at [for x in [-110, 110]: {x: x, z: z0 + floor_up + t/2}] through
+  }
+  hardware 3x30 wood screw x2 at dr_back[k].s_base "drawer back to floor"
+  for i, s in [-1, 1] {
+    part dr_side[2*(k - 1) + i] material "Birch plywood" made: cut {
+      body   = box(t, dr_end + side_on - yf - t, h: box_h) at {x: s*(dr_x - t/2), y: (dr_end + side_on + yf + t)/2, z: z0}
+      tongue = add box(t, 2*t, h: 30) at {x: s*(dr_x - t/2), y: yf + t, z: zt - 15}
+      m_base = cut routed_box(40 + fit, t + fit, h: 3*t, bit: bit) on body.side(if s < 0 then -x else +x) at [for y in [-60, 40]: {y: y, z: z0 + floor_up + t/2}]
+      m_back = cut routed_box(t + fit, 30 + fit, h: 3*t, bit: bit) on body.side(if s < 0 then -x else +x) at {y: dr_end - t/2, z: zt}
+      s_base = cut hole(d: 3.2, csk: 6) on body.side(if s < 0 then -x else +x) at {y: -10, z: z0 + floor_up + t/2} through
+      s_back = cut hole(d: 3.2, csk: 6) on body.side(if s < 0 then -x else +x) at [for z in [z0 + 9, z0 + box_h - 9]: {y: dr_end - t/2, z: z}] through
+    }
+    hardware 3x30 wood screw x1 at dr_side[2*(k - 1) + i].s_base "drawer side to floor"
+    hardware 3x30 wood screw x2 at dr_side[2*(k - 1) + i].s_back "drawer side to back"
+  }
+}
+
+// ------------------------------------------------------------------ lid
+part lid material "Birch plywood" made: cut {
+  body     = box(wide, deep, h: t) at {x: 0, y: 0, z: zl}
+  s_batten = cut hole(d: 3.2, csk: 6) on body.top at [for s in [-1, 1], y in [-65, 0, 65]: {x: s*(in_x - 3 - t/2), y: y}] through
+}
+hardware 3x30 wood screw x6 at lid.s_batten "lid to battens"
+for i, s in [-1, 1] {
+  part batten[i] material "Birch plywood" made: cut {      // keeps the lid flat and in place, holds the stay cord
+    body = box(t, 160, h: 25) at {x: s*(in_x - 3 - t/2), y: 0, z: zl - 25}
+    cord = cut hole(d: 4) on body.side(+x) at {y: -40, z: zl - 14} through
+  }
+  part leaf_back[i] reference { h = std.hinge_pin_leaf("40x40") at {x: s*hinge_x, y: back_y, z: pin_z} along +y spin 90 }
+  part leaf_lid[i] reference { h = std.hinge_leaf("40x40") at {x: s*hinge_x, y: pin_y, z: zl} along -z spin 90 }
+  hardware 4x10 wood screw x4 at leaf_back[i].h.holes, leaf_lid[i].h.holes "hinge screws"
+}
+hardware "3 mm cord, 400 mm, knotted: lid stay" x2
+
+assembly {
+  lid hinge -x at {y: pin_y, z: pin_z} range [0, 100] "open the lid"
+  for i in 1..2 { batten[i] with lid
+    leaf_lid[i] with lid }
+  for k in 1..2 {
+    dr_front[k] slide -y range [0, travel] "pull the drawer"
+    dr_base[k] with dr_front[k]
+    dr_back[k] with dr_front[k]
+    dr_side[2*k - 1] with dr_front[k]
+    dr_side[2*k] with dr_front[k]
+  }
+}
+
+// ------------------------------------------------------------------ loads: each board held at its tabs or ends alone (its screws come on top)
+fixed deck.tabs
+load 15 kg on deck.body.top
+check safety_factor(deck) >= 3
+check deflection(deck) <= 1 mm
+for k in 1..2 {
+  fixed dr_base[k].tabs
+  load 5 kg on dr_base[k].body.top
+  check safety_factor(dr_base[k]) >= 3
+}
+for i in 1..2 {                    // a full drawer pulled out and pressed on: its weight on the front of the runners
+  fixed runner[i].tabs
+  load 100 N on runner[i].body.top within y -116..-70
+  check safety_factor(runner[i]) >= 3
+}
+fixed lid.body.bottom within x (-wide/2)..(-in_x)
+fixed lid.body.bottom within x in_x..(wide/2)
+load 400 N on lid.body.top         // someone leaning on the closed lid
+check safety_factor(lid, ignore: [s_batten]) >= 6      // solved without its screw holes (their mesh is unreliable at some thicknesses): 6 leaves about 3x for the stress round a hole, on 2
+check deflection(lid) <= 3 mm
+check makeable(side[1], bottom, deck, back, tray_front, low_runner[1], runner[1], dr_front[1], dr_side[1], dr_back[1], dr_base[1], lid, batten[1])
+accept W0519 low_runner[1].peg "blind on purpose: the 6 mm dowel is glued in here"

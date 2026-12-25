@@ -1,0 +1,85 @@
+total 0
+drwxr-xr-x. 1 user user 14 Dec 25 01:42 .
+drwx------. 1 user user 98 Dec 25 01:42 ..
+drwxr-xr-x. 1 user user  0 Dec 25 01:42 scratch
+bobbin: sewing machine bobbin, two glued halves printed without supports
+built in 230 ms, 2 parts, 2 errors, 1 warning; 10 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0205 bore, E0532 upper.lead, W0755 lower (each with its fix under `problems` at the end)
+
+part lower (PETG): 21 x 21 x 10.3 mm (x -10.5..10.5, y -10.5..10.5, z 0..10.3), 558.8 mm³, 12 faces, keeps 0.6 ml of water standing after a rinse (10.3 mm deep), 5 holes or loops through
+  disc    cylinder d21 h1.2                        +415.6 mm³  [x -10.5..10.5, y -10.5..10.5, z 0..1.2]
+  hub     cylinder d10 h9.1 on disc.top            +714.7 mm³  [x -5..5, y -5..5, z 1.2..10.3]
+  socket  hole d8.2 on hub.top through             −543.9 mm³  [x -4.1..4.1, y -4.1..4.1, z 0..10.3]
+  holes   hole d2.4 on disc.bottom through x4       −21.7 mm³  [x -8.95..8.95, y -8.95..8.95, z 0..1.2]
+  rim     chamfer 0.3 on 2 edges                     −5.9 mm³
+
+part upper (PETG, printed): 21 x 21 x 11.5 mm (x -10.5..10.5, y -10.5..10.5, z 0..11.5), 580.6 mm³, 12 faces, 5 holes or loops through
+  disc   cylinder d21 h1.2 at …                +415.6 mm³  [x -10.5..10.5, y -10.5..10.5, z 10.3..11.5]
+  tube   cylinder d8 h10.3 on disc.bottom      +517.7 mm³  [x -4..4, y -4..4, z 0..10.3]
+  bore   hole d6 on disc.top through           −325.2 mm³  [x -3..3, y -3..3, z 0..11.5]
+  holes  hole d2.4 on disc.top through x4       −21.7 mm³  [x -8.95..8.95, y -8.95..8.95, z 10.3..11.5]
+  rim    chamfer 0.3 on 2 edges                  −5.9 mm³
+  lead   chamfer                           FAILED (see problems)
+
+checks
+  pass  single_solid(lower)  [C0101]
+  pass  single_solid(upper)  [C0101]
+  pass  min_wall(lower) >= 0.8  (min_wall(lower) is 0.9 mm, between `hub.side` and `socket.bore` near (-1.8, -4.2, 4.2))  [C0201]
+  pass  min_wall(upper) >= 0.8  (min_wall(upper) is 1 mm, between `tube.side` and `bore.bore` near (1.5, -3.1, 6.9))  [C0201]
+  pass  width(lower) == od  (width(lower) is 21 mm)  [C0204]
+  pass  top(upper) == tall  (top(upper) is 11.5 mm)  [C0207]
+  pass  safety_factor(lower) >= 2  (safety_factor(lower) is 5.22 (against PETG yield 37.8 MPa in the peak's direction; peak 7.25 MPa at (-4.6, 2.6, 1.2), on `disc.top`) in case main [FEA: 9,328 quadratic tets, 207 ms; it is not a clean beam, plate or pressure vessel (it is held by `lower.hub.side`, … [more: --detail all]
+  pass  safety_factor(upper) >= 2  (safety_factor(upper) is 3.58 (against PETG yield 41.7 MPa in the peak's direction; peak 11.6 MPa at (-3.6, -2.5, 10.3), on `disc.bottom`) in case main [FEA: 9,319 quadratic tets, 191 ms; it is not a clean beam, plate or pressure vessel (it is held by … [more: --detail all]
+  pass  deflection(lower) <= 0.15 mm  (deflection(lower) is 0.082 mm at (7, -7.9, 0.3) in case main [FEA: 9,328 quadratic tets, 207 ms; it is not a clean beam, plate or pressure vessel (it is held by `lower.hub.side`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat … [more: --detail all]
+  pass  deflection(upper) <= 0.15 mm  (deflection(upper) is 0.117 mm at (7, 7.9, 11.2) in case main [FEA: 9,319 quadratic tets, 191 ms; it is not a clean beam, plate or pressure vessel (it is held by `upper.tube.side`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat … [more: --detail all]
+note[N0102] stands on the table (z 0) on: `lower.disc` within x -10.2..10.2, y -10.2..10.2; `lower.socket` within x -4.1..4.1, y -4.1..4.1; `lower.holes` (4 copies) within x -8.9..9, y -8.9..8.9; `upper.tube` within x -4..4, y -4..4; `upper.bore` within x -3..3, y -3..3
+note[N0202] bill of materials: make lower (0.7 g PETG, 0.6 cm³), upper (0.7 g PETG, 0.6 cm³)
+note[N0110] gaps between parts: `lower` touches `upper` over x -5..5, y -5..5, z 10.3
+note[N0604] print: `lower` lies on its -z side as modelled: 21 x 21 x 10.3 mm, 254.9 mm² on the bed; needs no support; the load path from `lower.hub.side` to `lower.disc.top` crosses the layers, where a printed part is about half as strong: lying on its -y side (`print: -y`) the layers run along it
+note[N0604] print: `upper` lies on its +z side (`print: +z`): 21 x 21 x 11.5 mm, 279.1 mm² on the bed; needs no support; the load path from `upper.tube.side` to `upper.disc.bottom` crosses the layers, where a printed part is about half as strong: lying on its +y side (`print: +y`) the layers run along it
+note[N0602] material: `lower` PETG 0.7 g solid, about 0.7 g printed, 0.23 m of filament; `upper` PETG 0.7 g solid, about 0.7 g printed, 0.24 m of filament; in all PETG 1.4 g, 0.47 m (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `lower` case main, FEA: 9,328 quadratic tets, 207 ms: deflection 0.082 mm at (7, -7.9, 0.3) toward (-0.062, 0.069, -0.996); stress 7.25 MPa at (-4.6, 2.6, 1.2); safety factor 5.22 against PETG yield 37.8 MPa in the peak's direction; pulls its layers apart at 0.384 MPa near (-1.3, 8, 0); note: stopped refining at 9328 tets (the next mesh, ~25649 tets, would pass the run's allowance of 16000 … [more: --detail N0600]
+note[N0600] structural: `upper` case main, FEA: 9,319 quadratic tets, 191 ms: deflection 0.117 mm at (7, 7.9, 11.2) toward (-0.046, -0.05, 0.998); stress 11.6 MPa at (-3.6, -2.5, 10.3); safety factor 3.58 against PETG yield 41.7 MPa in the peak's direction; pulls its layers apart at 0.434 MPa near (-7.5, 1.2, 11.5); note: stopped refining at 9319 tets (the next mesh, ~18990 tets, would pass the run's allowance of … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 2 supports
+    force 30 N over lower.disc.top (230.2 mm², 1 face) toward -z on `lower`
+    force 30 N over upper.disc.bottom (258.5 mm², 1 face) toward +z on `upper`
+    fixed lower.hub.side on `lower` (285.9 mm², 1 face, facing several ways)
+    fixed upper.tube.side on `upper` (258.9 mm², 1 face, facing several ways)
+
+problems
+error[E0205] feature `bore` has the same name as a `param` or `let` of the design
+  --> design.weave:30:3
+   |  bore  = cut hole(d: bore) on disc.top through
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0532] upper.lead: `edges(tube.side, tube.bottom)` matches no sharp edges of the part
+  --> design.weave:33:19
+   |  lead  = chamfer edges(tube.side, tube.bottom) 0.3
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+warning[W0755] lower: the sharp bottom edge of `lower` on the bed (`disc.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `upper` is 0.1 mm beside it at (-2.5, 3.2, 0): the flare closes the gap there, so the fit binds (`disc.bottom` faces -z)
+  --> design.weave:18:6
+   |  part lower material PETG {
+   |       ^^^^^
+   = fix: chamfer the bottom edge: `foot = chamfer edges(disc.bottom, socket) 0.4` (tried: it builds) as the part's last line
+   = may only come from `upper.lead` failing: fix that first, then look at this again
+end: 2 errors, 1 warning; 10 checks pass; first error[E0205] bore; fix: rename the feature, or the `param` or `let`; all of them, with fixes, under `problems` above
+bobbin: sewing machine bobbin, two glued halves printed without supports
+built in 18 ms, 2 parts, 2 errors, 1 warning; 10 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0205] feature `bore` has the same name as a `param` or `let` of the design
+  --> design.weave:30:3
+   |  bore  = cut hole(d: bore) on disc.top through
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0532] upper.lead: `edges(tube.side, tube.bottom)` matches no sharp edges of the part
+  --> design.weave:33:19
+   |  lead  = chamfer edges(tube.side, tube.bottom) 0.3
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+warning[W0755] lower: the sharp bottom edge of `lower` on the bed (`disc.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `upper` is 0.1 mm beside it at (-2.5, 3.2, 0): the flare closes the gap there, so the fit binds (`disc.bottom` faces -z)
+wrote a.png (2 views, drawn on the CPU in 42 ms)
+wrote b.png (4 views, drawn on the CPU in 40 ms)

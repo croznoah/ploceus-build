@@ -125,30 +125,38 @@ impl Spine {
     /// The parts' own stiffness between the slices.
     fn own(&self, nodes: &[P3], system: &System) -> Vec<f64> {
         let n = self.size();
+        // (Each of them fills columns of its own.)
+        let columns = crate::pool::map(APART * WAYS, |k| {
+            let (colour, w) = (k / WAYS, k % WAYS);
+            let mine = |s: usize| self.place[s] as usize % APART == colour;
+            let (mut x, mut y) = (vec![0.0; 3 * nodes.len()], vec![0.0; 3 * nodes.len()]);
+            for v in 0..nodes.len() {
+                for (s, ways) in self.node(nodes, v) {
+                    if mine(s) {
+                        (0..3).for_each(|k| x[3 * v + k] += ways[w][k]);
+                    }
+                }
+            }
+            system.mul(&x, &mut y);
+            let mut out = vec![0.0; n];
+            let mut froms = vec![usize::MAX; n];
+            for v in 0..nodes.len() {
+                let f: P3 = [y[3 * v], y[3 * v + 1], y[3 * v + 2]];
+                for (s, ways) in self.node(nodes, v) {
+                    // The one of this colour that is within reach of this slice.
+                    let Some(from) = (s.saturating_sub(2)..=(s + 2).min(self.middle.len() - 1)).find(|&t| mine(t) && self.place[t] as i64 - self.place[s] as i64 == t as i64 - s as i64) else { continue };
+                    for (u, x) in ways.iter().enumerate() {
+                        out[WAYS * s + u] += f[0] * x[0] + f[1] * x[1] + f[2] * x[2];
+                        froms[WAYS * s + u] = WAYS * from + w;
+                    }
+                }
+            }
+            (out, froms)
+        });
         let mut own = vec![0.0; n * n];
-        let (mut x, mut y) = (vec![0.0; 3 * nodes.len()], vec![0.0; 3 * nodes.len()]);
-        for colour in 0..APART {
-            for w in 0..WAYS {
-                x.fill(0.0);
-                let mine = |s: usize| self.place[s] as usize % APART == colour;
-                for v in 0..nodes.len() {
-                    for (s, ways) in self.node(nodes, v) {
-                        if mine(s) {
-                            (0..3).for_each(|k| x[3 * v + k] += ways[w][k]);
-                        }
-                    }
-                }
-                system.mul(&x, &mut y);
-                for v in 0..nodes.len() {
-                    let f: P3 = [y[3 * v], y[3 * v + 1], y[3 * v + 2]];
-                    for (s, ways) in self.node(nodes, v) {
-                        // The one of this colour that is within reach of this slice.
-                        let Some(from) = (s.saturating_sub(2)..=(s + 2).min(self.middle.len() - 1)).find(|&t| mine(t) && self.place[t] as i64 - self.place[s] as i64 == t as i64 - s as i64) else { continue };
-                        for (u, x) in ways.iter().enumerate() {
-                            own[(WAYS * s + u) * n + WAYS * from + w] += f[0] * x[0] + f[1] * x[1] + f[2] * x[2];
-                        }
-                    }
-                }
+        for (out, froms) in columns {
+            for (i, (x, from)) in out.into_iter().zip(froms).enumerate().filter(|c| c.1.1 != usize::MAX) {
+                own[i * n + from] = x;
             }
         }
         own

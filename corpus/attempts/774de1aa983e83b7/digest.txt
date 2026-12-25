@@ -1,0 +1,86 @@
+ploceus: fine FEA of `rhino` in case horn took 5 s (116,777 tetrahedra)
+ploceus: fine FEA of `rhino` in case horn took 4.9 s (116,777 tetrahedra)
+rhino_doorstop: low poly rhino door stop, filled with sand from below
+built in 5738 ms, 2 parts, 2 errors, 2 warnings; 2 of 6 checks FAILED; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0341 rhino.belly, E0641 rhino.torso.side(+z), W0751 lid, W0553 (each with its fix under `problems` at the end)
+
+part rhino (PLA, printed): 140 x 71.1 x 82 mm (x -70..70, y -35.55..35.55, z 0..82), 375,012 mm³, 296 faces, 1 sealed hollow (26 x 34.8 x 39.3 mm round (39, 0, 43.6))
+  belly  loft(polygon(…, …, …, …, …, …, …, …), polygon(…, …, …, …, …, …, …, …), polygon(…, …, …, …, …, …, …, …), polygon(…, …, …, …, …, …, …, …), polygon(…, …, …, …, …, …, …, …), polygon(…, …, …, …, …, …, …, …), at: …, ruled: true)                                                                                                    FAILED (see problems)
+  (18 more features built; --detail rhino lists them)
+
+part lid (PLA, printed): 39 x 39 x 13 mm (x -31.5..7.5, y -19.5..19.5, z 0..13), 10,299.4 mm³, 18 faces
+  rim    cylinder d39 h1 at …                          +1,194.6 mm³  [x -31.5..7.5, y -19.5..19.5, z 0..1]
+  cone   cone d39/31 h3.5 at …                         +3,382.1 mm³  [x -31.5..7.5, y -19.5..19.5, z 1..4.5]
+  screw  thread d32 pitch 3 (modelled helix) at …      +5,920.5 mm³  [x -28..4, y -16..16, z 4.5..13]
+  coin   slot 26x3 at …                                  −197.8 mm³  [x -25..1, y -1.5..1.5, z 0..2.6]
+
+checks
+  pass  safety_factor(rhino) >= 2  (safety_factor(rhino) is 2.58 (against PLA yield 30 MPa in the peak's direction; peak 11.6 MPa at (57.2, -3, 73.3), where `horn.side(1)` meets `horn.side(2)`) in case horn [FEA: 116,777 quadratic tets, 4869 ms; fine FEA: the quick one could not answer]; assumes … [more: --detail all]
+  pass  single_solid(rhino)  [C0101]
+  pass  single_solid(lid)  [C0101]
+  FAIL  min_wall(rhino) >= 1.6  (min_wall(rhino) is 1.476 mm, between `skull.side(4)` and `eye_l.opening` near (44.6, 16.3, 42))  [C0201]
+  FAIL  volume(rhino.belly) >= 190 ml  (volume(rhino.belly) is 0 mm³ (0 ml))  [C0203]
+  pass  width(rhino) <= 142 mm  (width(rhino) is 140 mm)  [C0204]
+  look  looks("side: a rhino, humped back, low head, tall front horn and short second horn, two ears, four stout legs; front: broad faceted body, horn in the middle, ears either side; everything made of flat facets")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+note[N0112] outline: `rhino` front fills 88% of its hull, 1.70 wide per tall, 3 notches (top 4% of the hull, 17% deep; top-right 4% of the hull, 15% deep; … [more: --detail N0112]
+note[N0112] outline: `lid` front fills 92% of its hull, 2.97 wide per tall, 2 notches (right 4% of the hull, 12% deep; left 3% of the hull, 12% deep), 0 holes; … [more: --detail N0112]
+note[N0102] stands on the table (z 0) on: `rhino.leg_r` (2 copies) within x -53.1..28.1, y -34.6..34.6; `rhino.leg_l` (2 copies) within x -53.1..28.1, y … [more: --detail N0102]
+note[N0201] hardware: 4x SJ5312 rubber foot at `rhino.pads`
+note[N0202] bill of materials: make rhino (465 g PLA, 375 cm³), lid (12.8 g PLA, 10.3 cm³); buy 4x SJ5312 rubber foot (stick-on feet, so it grips the floor)
+note[N0110] gaps between parts: `rhino` touches `lid` over x -27.5..-8.1, y -15.5..15.5, z 4.5
+note[N0604] print: `rhino` lies on its -z side (`print: -z`): 140 x 71.1 x 82 mm, 2300.2 mm² on the bed; needs support under 6 faces (1379.3 mm²): `mouth.top` … [more: --detail N0604]
+note[N0604] print: `lid` lies on its -z side (`print: -z`): 39 x 39 x 13 mm, 1114.6 mm² on the bed; needs support under 1 face (356.6 mm²): `screw.flank(+)` … [more: --detail N0604]
+note[N0602] material: `rhino` PLA 465 g solid, about 465 g printed, 155.91 m of filament; `lid` PLA 12.8 g solid, about 12.8 g printed, 4.28 m of filament; in … [more: --detail N0602]
+note[N0600] structural: `rhino` case horn, FEA: 116,777 quadratic tets, 4869 ms: deflection 0.333 mm at (55.7, 0.9, 80) toward (0.008, 0.998, -0.068); stress … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed rhino.core.bottom on `rhino` (1,441.9 mm², 1 face, facing -z), with the ends of `chest`, `rump` level with it: they are held there too
+  case horn: 1 load, 1 support; the loads add up to 40 N toward +y
+    force 40 N over rhino.horn.top (11.3 mm², 1 face) toward +y on `rhino`, along the face: it drags on it and does not push into it
+    fixed rhino.core.bottom on `rhino` (1,441.9 mm², 1 face, facing -z), with the ends of `chest`, `rump` level with it: they are held there too
+
+problems
+error[E0341] rhino.belly: the outline crosses itself: the segment from point 1 meets the one from point 7
+  --> design.weave:40:20
+   |  belly = cut loft(inner(15, 34, 57, 6), inner(28, 22, 68, 10), inner(34, 15, 73, 12), inner(35, 13, 69, 12), inner(34, 14, 78, 12), inner(22, 22, 68, 9), at: [-68 + wall, -58 + wall/2, -34, -8, 14, 32 - wall/2], ruled: true) at {x: 0, y: 0, z: 0} along +x
+   |                   ^^^^^^^^^^^^^^^^^^^^
+   = fix: for these values one side runs across another: move the points so the outline goes round once without crossing (work each point out from the params in order round the outline, so a long side cannot pass a short one)
+error[E0641] `rhino.torso.side(+z)`: `rhino.torso` has no face `side(+z)`
+  --> design.weave:61:15
+   |  load 300 N on rhino.torso.side(+z)
+   |                ^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `rhino.torso.side(6)` (not tried in time, so build it to check)? It is the one nearest to facing that way (`rhino.torso.side(6)` faces -x tilted 42.3° toward +z)
+   = may only come from `rhino.belly` failing: fix that first, then look at this again
+warning[W0751] lid: `lid` lying on its -z side needs support under 356.6 mm²: `screw.flank(+)` overhangs at 61 deg from upright (50 prints), 356.6 mm² at [x -28..4, y -16..16, z 4.5..11.3]
+  --> design.weave:50:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:70:7
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+summarised: the full digest is 11491 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 2 warnings; 2 of 6 checks FAILED; first error[E0341] rhino.belly; fix: for these values one side runs across another: move the points so the outline goes round once without crossing (work each point out from the params in order rou…; all of them, with fixes, under `problems` above
+wrote scratch/a.png (4 views, drawn on the CPU in 74 ms)
+rhino_doorstop: low poly rhino door stop, filled with sand from below
+built in 825 ms, 2 parts, 2 errors, 2 warnings; 2 of 6 checks FAILED; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  min_wall(rhino) >= 1.6  (min_wall(rhino) is 1.476 mm, between `skull.side(4)` and `eye_l.opening` near (44.6, 16.3, 42))  [C0201]
+  FAIL  volume(rhino.belly) >= 190 ml  (volume(rhino.belly) is 0 mm³ (0 ml))  [C0203]
+error[E0341] rhino.belly: the outline crosses itself: the segment from point 1 meets the one from point 7
+  --> design.weave:40:20
+   |  belly = cut loft(inner(15, 34, 57, 6), inner(28, 22, 68, 10), inner(34, 15, 73, 12), inner(35, 13, 69, 12), inner(34, 14, 78, 12), inner(22, 22, 68, 9), at: [-68 + wall, -58 + wall/2, -34, -8, 14, 32 - wall/2], ruled: true) at {x: 0, y: 0, z: 0} along +x
+   |                   ^^^^^^^^^^^^^^^^^^^^
+   = fix: for these values one side runs across another: move the points so the outline goes round once without crossing (work each point out from the params in order round the outline, so a long side cannot pass a short one)
+error[E0641] `rhino.torso.side(+z)`: `rhino.torso` has no face `side(+z)`
+  --> design.weave:61:15
+   |  load 300 N on rhino.torso.side(+z)
+   |                ^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `rhino.torso.side(6)` (not tried in time, so build it to check)? It is the one nearest to facing that way (`rhino.torso.side(6)` faces -x tilted 42.3° toward +z)
+   = may only come from `rhino.belly` failing: fix that first, then look at this again
+warning[W0751] lid: `lid` lying on its -z side needs support under 356.6 mm²: `screw.flank(+)` overhangs at 61 deg from upright (50 prints), 356.6 mm² at [x -28..4, y -16..16, z 4.5..11.3]
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+wrote scratch/b.png (1 view, drawn on the CPU in 240 ms)
+Form (advisory) rhino: 375.0 cm³ solid, 45.9% of axis-aligned box, volume centroid 45% up, largest planar face 2291 mm². Approx. silhouette fill front/right/top 74/85/79%. Outline (the silhouette's shape): front fills 88% of its hull, 1.71 wide per tall, 4 notches (top 4% of the hull, 16% deep; top-right 3% of the hull, 15% deep; bottom-right 3% of the hull, 26% deep; bottom-left 1% of the hull, 12% deep), 0 holes; right fills 95% of its hull, 0.87 wide per tall, 2 notches (top 2% of the hull, 5% deep; top-left 1% of the hull, 25% deep), 0 holes; top fills 93% of its hull, 1.97 wide per tall, 2 notches (bottom-right 2% of the hull, 27% deep; top-right 2% of the hull, 27% deep), 0 holes.
+Form (advisory) lid: 10.3 cm³ solid, 52.1% of axis-aligned box, volume centroid 45% up, largest planar face 1119 mm². Approx. silhouette fill front/right/top 82/82/78%. Outline (the silhouette's shape): front fills 92% of its hull, 3.00 wide per tall, 2 notches (right 4% of the hull, 13% deep; left 3% of the hull, 13% deep), 0 holes; right fills 92% of its hull, 3.00 wide per tall, 2 notches (right 4% of the hull, 12% deep; left 3% of the hull, 12% deep), 0 holes; top fills 99% of its hull, 1.00 wide per tall, no notches, 0 holes.
+wrote scratch/c.png (4 views, drawn on the CPU in 200 ms)

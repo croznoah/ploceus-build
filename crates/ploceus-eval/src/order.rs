@@ -187,6 +187,8 @@ struct Work<'a> {
     solids: &'a [Option<Solid>],
     screws: &'a [Screws],
     fixed: &'a [usize],
+    /// The part it starts from was asked for by name.
+    named: bool,
     budget: f64,
     per_part: f64,
     /// The budget is counted in the planner's work (rays cast), not the clock, so the verdict
@@ -213,7 +215,7 @@ pub(crate) struct Stuck {
 
 impl Work<'_> {
     /// Take `left` apart down to `first` (and what is fixed).
-    fn apart(&mut self, mut left: Vec<usize>, mut screws_left: Vec<usize>, first: Option<usize>) -> Apart {
+    fn apart(&mut self, mut left: Vec<usize>, mut screws_left: Vec<usize>, mut first: Option<usize>) -> Apart {
         let (parts, screws) = (self.parts, self.screws);
         let mut out: Vec<Step> = Vec::new();
         loop {
@@ -325,6 +327,23 @@ impl Work<'_> {
                 if removed.is_none() && !snapped && self.spent_ms <= self.budget {
                     snapped = true;
                     removed = unheld.iter().find_map(|&i| self.snaps_off(i, &left));
+                }
+            }
+            // The part it was to start from may be the one that goes on last: a bracket hooked over
+            // what is put together first (a servo in its mount).
+            if removed.is_none()
+                && !self.named
+                && let Some(f) = first.filter(|f| left.len() > 2 && !screws_left.iter().any(|&g| screws[g].part == *f || screws[g].into.contains(f)))
+                && let Some(m) = solids[f].as_ref()
+                && self.spent_ms <= self.budget
+            {
+                let rest: Vec<usize> = left.iter().copied().filter(|&j| j != f).collect();
+                let obs: Vec<&Solid> = rest.iter().filter_map(|&j| solids[j].as_ref()).collect();
+                let p = plan(m, &obs, 3, self.per_part.min(self.budget - self.spent_ms));
+                self.spent_ms += p.rays as f64 / crate::plan::RAYS_PER_MS;
+                if let Some(w) = p.way_in() {
+                    removed = Some((f, w, way(&p)));
+                    first = largest(parts, &rest);
                 }
             }
             if removed.is_none() {
@@ -485,10 +504,11 @@ pub(crate) fn order(all: &[PartModel], solids: &[Option<Solid>], first: Option<u
     let own: Vec<bool> = screws.iter().map(|g| !carried(g)).collect();
     let fixed: Vec<usize> = parts.iter().copied().filter(|&i| all[i].fixed).collect();
     // The part it starts from: the one named, else the largest made part.
+    let named = first.is_some();
     let first = first.or_else(|| if fixed.is_empty() { largest(all, &parts) } else { None });
     let screws_left: Vec<usize> = (0..screws.len()).filter(|&g| own[g] && !screws[g].into.is_empty()).collect();
     let per_part = (budget / parts.len().max(1) as f64).clamp(150.0, 1200.0);
-    let mut work = Work { parts: all, solids, screws: &screws, fixed: &fixed, budget, per_part, spent_ms: 0.0, pairs: Pairs::new(&parts, solids), most: (budget * crate::plan::RAYS_PER_MS) as u64, near };
+    let mut work = Work { parts: all, solids, screws: &screws, fixed: &fixed, named, budget, per_part, spent_ms: 0.0, pairs: Pairs::new(&parts, solids), most: (budget * crate::plan::RAYS_PER_MS) as u64, near };
     let done = work.apart(parts, screws_left, first);
     Order { screws, own, done }
 }

@@ -1167,7 +1167,10 @@ pub(crate) fn thin_walls(ev: &mut Ev, file: &File) {
                 .fix(if w.thick < 0.05 {
                     "two faces run into each other there and leave a sliver with no thickness: move one of the two features away from the other, let them overlap clearly, or leave one out".to_string()
                 } else {
-                    format!("make it {} mm or more (three lines), or solid if it need not be a wall", trim(printer.sturdy_wall()))
+                    // (Inside and outside corner of one wall: their radii do not go together.)
+                    let round = |t: &ploceus_kernel::Tag| t.role.starts_with("round(");
+                    let corner = if round(fa) && round(fb) { "; in the corner of a wall, the inner radius is the outer one less the wall, so that both turn about one centre" } else { "" };
+                    format!("make it {} mm or more (three lines), or solid if it need not be a wall{corner}", trim(printer.sturdy_wall()))
                 }),
             );
         }

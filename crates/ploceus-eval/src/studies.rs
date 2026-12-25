@@ -19,7 +19,7 @@ use crate::sim::g;
 use crate::sim::mat::SimMat;
 use crate::{Model, PartModel};
 use ploceus_geom::math::Math;
-use ploceus_geom::{Vec3, v3};
+use ploceus_geom::{Frame, Vec3, v3};
 use ploceus_kernel::par::each;
 pub use ploceus_sim::assembly::JointResult;
 pub use ploceus_sim::fea::QuadMesh;
@@ -727,7 +727,8 @@ pub enum Warm {
 /// One part's temperatures from a heat solve, quick to look up.
 struct Temps {
     cell: f64,
-    at: std::collections::HashMap<[i32; 3], (Vec3, f64)>,
+    /// (Of a grid with thinner layers, several in one.)
+    at: std::collections::HashMap<[i32; 3], Vec<(Vec3, f64)>>,
     mean: f64,
 }
 
@@ -735,7 +736,8 @@ impl Temps {
     fn of(r: &ThermalResult, part: usize) -> Temps {
         let cell = r.cell;
         let key = |p: Vec3| [p.x, p.y, p.z].map(|x| (x / cell).floor() as i32);
-        let at = r.field.iter().filter(|f| f.1 as usize == part).map(|f| (key(f.0), (f.0, f.2))).collect();
+        let mut at: std::collections::HashMap<[i32; 3], Vec<(Vec3, f64)>> = Default::default();
+        r.field.iter().filter(|f| f.1 as usize == part).for_each(|f| at.entry(key(f.0)).or_default().push((f.0, f.2)));
         Temps { cell, at, mean: r.parts.get(part).map_or(r.ambient_c, |p| p.mean_c) }
     }
     fn get(&self, p: [f64; 3]) -> f64 {
@@ -745,7 +747,7 @@ impl Temps {
             for x in -reach..=reach {
                 for y in -reach..=reach {
                     for z in -reach..=reach {
-                        if let Some((q, t)) = self.at.get(&[k[0] + x, k[1] + y, k[2] + z]) {
+                        for (q, t) in self.at.get(&[k[0] + x, k[1] + y, k[2] + z]).into_iter().flatten() {
                             let w = (1.0 - (*q - vec(p)).length() / (self.cell * (reach as f64 + 0.5))).max(0.0);
                             sum += w * t;
                             all += w;
@@ -904,9 +906,16 @@ pub(crate) fn bend(shop: &Shop, part: &str, case: &str, fine: bool) -> Res<Bent>
     }
     let pushed_on: std::collections::HashSet<u32> = moved.iter().flat_map(|m| m.triangles.iter().copied()).collect();
     crate::kept::told(&k)?;
+    let run = |moved: Vec<Moved>| nonlinear::bend(&s.problem, &LargeOptions { law, moved, budget: Some(time), ..Default::default() });
     let r = KEPT.get_or_failed(
         k,
-        || nonlinear::bend(&s.problem, &LargeOptions { law, moved, budget: Some(time), ..Default::default() }).map(Arc::new).map_err(|e| said("How it bends", part, e, fine)),
+        || {
+            let r = run(moved.clone()).and_then(|r| match apart(&s.problem, &r, &moved) {
+                Some(each) => run(each),
+                None => Ok(r),
+            });
+            r.map(Arc::new).map_err(|e| said("How it bends", part, e, fine))
+        },
         |r| r.as_ref().is_ok_and(|r| !r.cut),
     );
     let result = (*r).clone()?;
@@ -916,6 +925,47 @@ pub(crate) fn bend(shop: &Shop, part: &str, case: &str, fine: bool) -> Res<Bent>
     mesh.boundary.iter().filter(|f| pushed_on.contains(&f.source_tri)).for_each(|f| f.v.iter().for_each(|&v| on[v as usize] = true));
     let p = ploceus_sim::fea::peak_off_edges(&s.problem, mesh, &result.strain, &|i| on[i]);
     Ok(Bent { result, stretched: (p.value, vec(p.at)), pushed, soft, takes: (mat.m.strain_repeated, mat.m.strain_single), material: mat.name.clone(), skipped: s.skipped })
+}
+
+/// A face pushed evenly goes its way in the middle of it. Where it is in pieces on arms of their
+/// own and a limp one goes far ahead for the stiff ones, that says nothing of what they take:
+/// then each piece is pushed all of the way (`None`: they go together well enough).
+fn apart(p: &ploceus_sim::fea::FeaProblem, r: &LargeResult, moved: &[Moved]) -> Option<Vec<Moved>> {
+    let mut split = false;
+    let mut all = Vec::new();
+    for m in moved {
+        let mut up: std::collections::HashMap<u32, u32> = Default::default();
+        fn root(up: &mut std::collections::HashMap<u32, u32>, mut v: u32) -> u32 {
+            while let Some(&w) = up.get(&v).filter(|w| **w != v) {
+                v = w;
+            }
+            v
+        }
+        for t in &m.triangles {
+            let [a, b, c] = p.triangles[*t as usize].map(|v| root(&mut up, v));
+            let least = a.min(b).min(c);
+            [a, b, c].into_iter().for_each(|v| _ = up.insert(v, least));
+        }
+        let mut pieces: std::collections::BTreeMap<u32, Vec<u32>> = Default::default();
+        for t in &m.triangles {
+            pieces.entry(root(&mut up, p.triangles[*t as usize][0])).or_default().push(*t);
+        }
+        let far = vec(m.by).length() * r.reached;
+        let way = vec(m.by).normalized();
+        split |= pieces.len() > 1
+            && pieces.values().any(|of| {
+                let (mut went, mut area) = (0.0, 0.0);
+                for f in r.mesh.boundary.iter().filter(|f| of.contains(&f.source_tri)) {
+                    let c = [0, 1, 2].map(|i| vec(r.mesh.nodes[f.v[i] as usize]));
+                    let a = (c[1] - c[0]).cross(c[2] - c[0]).length();
+                    area += a;
+                    went += a * f.v[3..].iter().map(|&v| vec(r.displacement[v as usize]).dot(way)).sum::<f64>() / 3.0;
+                }
+                area > 0.0 && (went / area - far).abs() > 0.3 * far
+            });
+        all.extend(pieces.into_values().map(|triangles| Moved { triangles, ..m.clone() }));
+    }
+    split.then_some(all)
 }
 
 // ---- Parts together --------------------------------------------------------------------------
@@ -929,6 +979,8 @@ pub struct Together {
     pub strength: Vec<(f64, f64, Vec3, String)>,
     /// Screws: from, into, size, tightened to, N.
     pub screws: Vec<(usize, usize, String, f64)>,
+    /// Bought parts with no material, so not in the solve, that lie against each part solved.
+    pub without: Vec<Vec<String>>,
     pub notes: Vec<String>,
 }
 
@@ -1034,8 +1086,33 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     // Its screws: from each hole's face, through it, into the next part along.
     struct Screw { from: usize, into: usize, size: String, bolt: Bolt }
     let mut screws: Vec<Screw> = Vec::new();
+    // (A `hole(d: 9)` does not say what goes in it, but the line that puts a screw there does, and
+    // how long that is.)
+    type Hole = (String, String, f64, Vec<Frame>, Option<f64>);
+    let lines: Vec<(usize, Hole)> = shop
+        .hardware
+        .iter()
+        .filter(|l| l.kind == "screw")
+        .filter_map(|l| {
+            let of = |n: &str| l.dims.iter().find(|d| d.0 == n).map(|d| d.1);
+            Some((l, of("diameter")?, of("length")?))
+        })
+        .flat_map(|(l, d, long)| {
+            l.at.iter().filter_map(move |(part, feat)| {
+                let i = shop.parts.iter().position(|p| p.name == *part && !p.screws.iter().any(|s| s.0 == *feat))?;
+                let b = shop.parts[i].body.as_ref()?;
+                // (Clear of the screw: in a thread it holds this part and its head is on another.)
+                let clear = |fr: &Frame| ploceus_kernel::ray_hits(b, fr.origin + (fr.x * 0.95 + fr.y * 0.31) * (0.5 * d + 0.03) + fr.z * 0.01, -fr.z).into_iter().all(|h| h.0 <= 0.0 || h.0 > long);
+                let of = shop.parts[i].feats.iter().find(|f| f.name == *feat)?;
+                let own = |fr: &Frame| of.copies(None).any(|c| (c.frame.origin - fr.origin).cross(fr.z).length() < 0.1);
+                let frames: Vec<Frame> = l.placed.iter().filter(|p| p.0 == *part && own(&p.1) && clear(&p.1)).map(|p| p.1).collect();
+                (!frames.is_empty()).then(|| (i, (feat.clone(), format!("M{}x{}", g(d), g(long)), d, frames, Some(long))))
+            })
+        })
+        .collect();
     for (i, p) in shop.parts.iter().enumerate().filter(|(_, p)| counts(p)) {
-        for (feat, size, d, frames) in &p.screws {
+        let named = p.screws.iter().map(|(feat, size, d, frames)| (feat.clone(), size.clone(), *d, frames.clone(), None));
+        for (feat, size, d, frames, reach) in named.chain(lines.iter().filter(|l| l.0 == i).map(|l| l.1.clone())).collect::<Vec<Hole>>().iter() {
             for fr in frames {
                 let way = -fr.z;
                 let sunk = p.body.as_ref().map_or(0.0, |b| seat(b, fr, *d));
@@ -1060,7 +1137,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
                 let (Ok(own), Ok(m)) = ((shop.mat)(p), (shop.mat)(&shop.parts[j])) else { continue };
                 // (A wood screw is as long as its line says, all of it in the wood it reaches.)
                 let long = wood_screw(size);
-                let thread = long.map_or(deep.min(3.0 * d), |l| deep.min(l - free));
+                let thread = long.or(*reach).map_or(deep, |l| deep.min(l - free)).min(if long.is_some() { f64::INFINITY } else { 3.0 * d });
                 if thread <= 0.0 {
                     continue;
                 }
@@ -1103,7 +1180,8 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     if members.len() > MOST {
         return Err(No::from(format!("{} parts touch each other here, more than are solved at once ({MOST})", members.len())));
     }
-    let time = budget(fine, 14.0);
+    // (Too many pieces for the quick solve: what it takes then is a long one.)
+    let time = budget(fine || coarse, 14.0);
     let tets = (if fine { 24_000 } else { 7_000 } / members.len()).clamp(700, 6_000);
     let mut problems = Vec::new();
     let mut mats = Vec::new();
@@ -1154,6 +1232,34 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     if let Some(t) = tight.filter(|_| screws.is_empty()) {
         return Err(No::from(format!("`tight: {} N` has no screw to pull on: none has its head on one of {} and its thread or a nut in another, so nothing presses these parts together in the solve. Say what each screw goes into (`hardware M4x20 socket_head at lid.hole nut: lock`, or a tapped hole in the part behind; its N0201 or W0541 line says what is missing), or leave `tight:` out where none holds them", g(t), members.iter().map(|&i| format!("`{}`", shop.parts[i].name)).collect::<Vec<_>>().join(", "))));
     }
+    // (A bearing on a bolt, bought and of nothing in particular: the solve has a gap there.)
+    let ghosts: Vec<usize> = (0..shop.parts.len()).filter(|&k| shop.parts[k].reference && !counts(&shop.parts[k]) && !shop.parts[k].fixed && shop.parts[k].body.is_some()).collect();
+    let through: Vec<&str> = ghosts
+        .iter()
+        .filter(|&&k| {
+            screws.iter().any(|s| {
+                let (b, way) = (&s.bolt, vec(s.bolt.way));
+                let side = way.any_perpendicular().normalized() * (0.5 * b.d + 0.3);
+                shop.parts[k].body.as_ref().is_some_and(|q| ploceus_kernel::ray_hits(q, vec(b.head) + side, way).iter().any(|h| h.0 > 0.0 && h.0 < b.free))
+            })
+        })
+        .map(|&k| shop.parts[k].name.as_str())
+        .collect();
+    if !through.is_empty() {
+        let all = through.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
+        notes.push(format!("{all} on the screws between them {} no `material`, so the solve has nothing there: `material steel` on it puts it in", if through.len() == 1 { "has" } else { "have" }));
+    }
+    let without: Vec<Vec<String>> = members
+        .iter()
+        .map(|&i| {
+            let at = shop.parts[i].body.as_ref().and_then(|b| b.bounds());
+            let near = |k: usize| match (&at, shop.parts[k].body.as_ref().and_then(|b| b.bounds())) {
+                (Some((a, b)), Some((c, d))) => (0..3).all(|n| a[n] <= d[n] + NEAR && c[n] <= b[n] + NEAR),
+                _ => false,
+            };
+            ghosts.iter().filter(|&&k| near(k)).map(|&k| shop.parts[k].name.clone()).collect()
+        })
+        .collect();
     let bolts: Vec<Bolt> = screws.iter().map(|s| Bolt { parts: (place(s.from), place(s.into)), ..s.bolt.clone() }).collect();
     key.text(&format!("{bolts:?} {fine} {coarse}"));
     crate::kept::told(&key)?;
@@ -1199,7 +1305,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
             }
         }
     }
-    Ok(Together { parts: members, result, strength, screws: screws.into_iter().map(|s| (s.from, s.into, s.size, s.bolt.preload)).collect(), notes })
+    Ok(Together { parts: members, result, strength, screws: screws.into_iter().map(|s| (s.from, s.into, s.size, s.bolt.preload)).collect(), without, notes })
 }
 
 /// The length of a wood screw by its size (`4x30 wood`), as the hardware line gives it.

@@ -170,6 +170,9 @@ pub(super) fn island_post(ev: &mut Ev, i: usize, pp: &PartPrint, issue: &Issue, 
     let (w, d) = (side(issue.hi.x - issue.lo.x), side(issue.hi.y - issue.lo.y));
     let r = |x: f64| trim((x * 100.0).round() / 100.0);
     let line = format!("{name} = add box({}, {}, h: {}) at {{x: {}, y: {}, z: {}}}", r(w), r(d), r(h), r(c.x), r(c.y), r(floor));
+    if another_there(ev, i, v3(c.x - 0.5 * w, c.y - 0.5 * d, floor), v3(c.x + 0.5 * w, c.y + 0.5 * d, top)) {
+        return None;
+    }
     let after = trial(ev, i, pp, &line, s)?;
     let near = |x: &Issue| x.kind == Kind::Island && x.face == issue.face;
     if better(pp, issue, &after, near) {
@@ -177,6 +180,20 @@ pub(super) fn island_post(ev: &mut Ev, i: usize, pp: &PartPrint, issue: &Issue, 
         return Some(line);
     }
     None
+}
+
+/// Whether another part is somewhere in this box: a hinge's knuckles in turn with these, whose
+/// place a post would fill.
+fn another_there(ev: &Ev, i: usize, lo: Vec3, hi: Vec3) -> bool {
+    let up = v3(0.0, 0.0, 1.0);
+    ev.parts.iter().enumerate().filter(|(k, _)| *k != i).filter_map(|(_, p)| p.body.as_ref()).any(|b| {
+        (0..9).any(|k| {
+            let at = |n: usize, a: f64, b: f64| a + (b - a) * [0.1, 0.5, 0.9][n];
+            let from = v3(at(k % 3, lo.x, hi.x), at(k / 3, lo.y, hi.y), lo.z);
+            // (Its material somewhere above the floor and under the top.)
+            crate::hardware::spans(b, from, up).iter().any(|s| s.0 < hi.z - lo.z - 0.05)
+        })
+    })
 }
 
 /// A bridge too long (lying as modelled, +z up): ribs under it from the floor below, across
@@ -207,12 +224,12 @@ pub(super) fn bridge_ribs(ev: &mut Ev, i: usize, pp: &PartPrint, issue: &Issue, 
         }
         let pitch = len / (n + 1) as f64;
         let (sx, sy) = if along_x { (t, across) } else { (across, t) };
-        let pts: Vec<String> = (1..=n)
-            .map(|k| {
-                let q = if along_x { v3(issue.lo.x + pitch * k as f64, c.y, floor) } else { v3(c.x, issue.lo.y + pitch * k as f64, floor) };
-                format!("{{x: {}, y: {}, z: {}}}", r(q.x), r(q.y), r(q.z))
-            })
-            .collect();
+        let feet: Vec<Vec3> = (1..=n).map(|k| if along_x { v3(issue.lo.x + pitch * k as f64, c.y, floor) } else { v3(c.x, issue.lo.y + pitch * k as f64, floor) }).collect();
+        let half = v3(0.5 * sx, 0.5 * sy, 0.0);
+        if feet.iter().any(|q| another_there(ev, i, *q - half, *q + half + v3(0.0, 0.0, h))) {
+            continue;
+        }
+        let pts: Vec<String> = feet.iter().map(|q| format!("{{x: {}, y: {}, z: {}}}", r(q.x), r(q.y), r(q.z))).collect();
         let line = format!("{name} = add box({}, {}, h: {}) at {}", r(sx), r(sy), r(h), pts.join(", "));
         let Some(after) = trial(ev, i, pp, &line, s) else { continue };
         let still = |x: &Issue| matches!(x.kind, Kind::Bridge { .. }) && x.face == issue.face;

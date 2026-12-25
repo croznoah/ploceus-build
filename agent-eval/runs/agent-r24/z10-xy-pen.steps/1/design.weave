@@ -1,0 +1,274 @@
+design pen_plotter "A5 pen plotter: moving bed (Y), fixed bridge (X), servo pen lift"
+// Origin: centre of the travel, table at z 0. A5 sheet lies portrait: 148 along x, 210 along y.
+
+param sheet_w  = 148
+param sheet_l  = 210
+param motor_l  = 40 in 28..48.5      // body length of your NEMA 17s
+param lift     = 5 in 3..5           // pen lift the servo makes
+param brg_fit  = 15.1 in 15..15.4    // LM8UU pocket: tune with a test print
+param rod_fit  = 8.15 in 8..8.4      // rod sockets
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(235, 235, 250), material: PETG, infill: 30, walls: 4 }
+
+// travel: the sheet and 1 mm over at every edge
+let tx = sheet_w/2 + 1
+let ty = sheet_l/2 + 1
+
+// heights
+let bed_z  = 51                      // underside of the bed, clear over the Y motor
+let bed_t  = 5
+let yrod_z = 41
+let yrod_x = 71
+let my_z   = 27                      // Y belt axis
+let my_y   = 144
+let idy_y  = -147
+let zl     = 74                      // lower X rod
+let zu     = 120                     // upper X rod
+let bz     = 97                      // X belt axis
+let ry     = 40                      // plane of the X rods and X belt, behind the pen
+let mx_x   = 143
+let idx_x  = -136
+let post_x = 105                     // inside face of the posts
+let post_t = 14
+let end_y  = 171                     // half length of the base
+let tow_y  = 155                     // inside face of the rod towers
+let rod_y_l = 330
+let rod_x_l = 230
+let br     = 6.42                    // belt mid radius on a 20T pulley
+let servo_x = 45                     // back of the servo
+let sv_y   = 11
+let sv_z   = 87.5
+let shaft_z = 93
+
+// ---------- bought parts ----------
+part sheet reference color "#ffffff" { s = box(sheet_w, sheet_l, h: 0.1) at {x: 0, y: 0, z: bed_z + bed_t} }
+for i, s in [-1, 1] {
+  part y_rod[i] reference material steel { r = cylinder(d: 8, h: rod_y_l) at {x: s*yrod_x, y: -rod_y_l/2, z: yrod_z} along +y }
+}
+for i, z in [zl, zu] {
+  part x_rod[i] reference material steel { r = cylinder(d: 8, h: rod_x_l) at {x: -rod_x_l/2, y: ry, z: z} along +x }
+}
+for i in 1..2, j in 1..2 {
+  part y_brg[2*(i - 1) + j] reference { b = std.linear_bearing("LM8UU") at {x: (2*i - 3)*yrod_x, y: (2*j - 3)*32 - 12, z: yrod_z} along +y }
+}
+for i, p in [[-25.2, zu], [1.2, zu], [-12, zl]] {
+  part x_brg[i] reference { b = std.linear_bearing("LM8UU") at {x: p[1], y: ry, z: p[2]} along +x }
+}
+part motor_y reference { m = std.nema17(length: motor_l) at {x: 10.3, y: my_y, z: my_z} along +x }
+part motor_x reference { m = std.nema17(length: motor_l) at {x: mx_x, y: ry + 10.3, z: bz} along +y }
+part pulley_y reference { p = std.gt2_pulley("20T-6-B5") at {x: -11.5, y: my_y, z: my_z} along +x }
+part pulley_x reference { p = std.gt2_pulley("20T-6-B5") at {x: mx_x, y: ry - 11.5, z: bz} along +y }
+part idler_y reference { p = std.gt2_idler("20T-6-toothed") at {x: -4.5, y: idy_y, z: my_z} along +x }
+part idler_x reference { p = std.gt2_idler("20T-6-toothed") at {x: idx_x, y: ry - 4.5, z: bz} along +y }
+part belt_y reference soft color "#222222" {
+  o = box(6, my_y - idy_y, h: 13.5) at {x: 0, y: (my_y + idy_y)/2, z: my_z - 6.75}
+  e = add cylinder(d: 13.5, h: 6) at [{x: -3, y: my_y, z: my_z}, {x: -3, y: idy_y, z: my_z}] along +x
+  i = cut box(8, my_y - idy_y, h: 12.2) at {x: 0, y: (my_y + idy_y)/2, z: my_z - 6.1}
+  c = cut cylinder(d: 12.2, h: 8) at [{x: -4, y: my_y, z: my_z}, {x: -4, y: idy_y, z: my_z}] along +x
+}
+part belt_x reference soft color "#222222" {
+  o = box(mx_x - idx_x, 6, h: 13.5) at {x: (mx_x + idx_x)/2, y: ry, z: bz - 6.75}
+  e = add cylinder(d: 13.5, h: 6) at [{x: mx_x, y: ry - 3, z: bz}, {x: idx_x, y: ry - 3, z: bz}] along +y
+  i = cut box(mx_x - idx_x, 8, h: 12.2) at {x: (mx_x + idx_x)/2, y: ry, z: bz - 6.1}
+  c = cut cylinder(d: 12.2, h: 8) at [{x: mx_x, y: ry - 4, z: bz}, {x: idx_x, y: ry - 4, z: bz}] along +y
+}
+// SG90, usual sizes: measure yours
+part servo reference color "#2a62c9" {
+  body  = box(x: 22.7, y: 12.2, z: 22.8) at {x: servo_x - 11.35, y: sv_y, z: sv_z - 11.4}
+  ears  = add box(x: 2.5, y: 12.2, z: 32.3) at {x: servo_x - 17.15, y: sv_y, z: sv_z - 16.15}
+  hump  = add cylinder(d: 11.6, h: 4) at {x: servo_x - 22.7, y: sv_y, z: shaft_z} along -x
+  shaft = add cylinder(d: 4.8, h: 2.8) at {x: servo_x - 26.7, y: sv_y, z: shaft_z} along -x
+  holes = cut hole(d: 2) at [{x: 0, y: sv_y, z: sv_z - 13.9}, {x: 0, y: sv_y, z: sv_z + 13.9}] along +x through
+}
+part horn reference color "#f4f4f4" {
+  arm = stroke([sv_y, shaft_z], [sv_y - 14*cos(10), shaft_z - 14*sin(10)], w: 4, h: 2.7, round: true) at {x: 15, y: 0, z: 0} along +x
+  hub = add cylinder(d: 7, h: 2.7) at {x: 15, y: sv_y, z: shaft_z} along +x
+  b   = cut hole(d: 4.8) at {x: 15, y: sv_y, z: shaft_z} along +x through
+}
+for i, s in [-1, 1] {
+  part guide[i] reference material steel { r = cylinder(d: 3, h: 50) at {x: s*9, y: 14, z: 62} }
+}
+part pen reference color "#d23b2f" {
+  tip  = cone(d1: 0.8, d2: 6, h: 10) at {x: 0, y: 0, z: bed_z + bed_t + 0.1}
+  body = add cylinder(d: 10, h: 125) on tip.top
+}
+
+// ---------- base, two halves bolted at y 0 ----------
+let rail_h = 26
+part base_front material PETG {
+  floor  = box(2*post_x, end_y, h: 4) at {x: 0, y: -end_y/2, z: 0}
+  rails  = add box(5, end_y, h: rail_h) at [{x: -post_x + 2.5, y: -end_y/2, z: 0}, {x: post_x - 2.5, y: -end_y/2, z: 0}]
+  seam   = add box(2*post_x, 5, h: 17) at {x: 0, y: -2.5, z: 0}
+  wall   = add box(2*post_x, 5, h: rail_h) at {x: 0, y: -end_y + 2.5, z: 0}
+  towers = add box(22, end_y - tow_y, h: 49) at [{x: -yrod_x, y: -(end_y + tow_y)/2, z: 0}, {x: yrod_x, y: -(end_y + tow_y)/2, z: 0}]
+  fork   = add box(6, 38, h: 37) at [{x: -8, y: -152, z: 0}, {x: 8, y: -152, z: 0}]
+  axle   = cut box(40, 15, h: 5.4) at {x: 0, y: idy_y, z: my_z - 2.7}          // slide the idler to tension the belt
+  rods   = cut hole(d: rod_fit, depth: 10) at [{x: -yrod_x, y: -tow_y, z: yrod_z}, {x: yrod_x, y: -tow_y, z: yrod_z}] along -y
+  grubs  = cut hole(M3 tap, depth: 10) at [{x: -yrod_x - 11, y: -tow_y - 6, z: yrod_z}] along +x
+  grubs2 = cut hole(M3 tap, depth: 10) at [{x: yrod_x + 11, y: -tow_y - 6, z: yrod_z}] along -x
+  joint  = cut hole(M4 clearance) on seam.side(+y) at [{x: -75, z: 10.5}, {x: 25, z: 10.5}, {x: 75, z: 10.5}, {x: -25, z: 10.5}] through wall
+  bolts_l = cut hole(M4 clearance) on rails.side(-x)[1] at [{y: -28, z: 15}, {y: -12, z: 15}] through wall
+  bolts_r = cut hole(M4 clearance) on rails.side(+x)[2] at [{y: -28, z: 15}, {y: -12, z: 15}] through wall
+  windows = cut rounded_box(62, 100, h: 10, r: 8) at [{x: -56, y: -82, z: -1}, {x: 56, y: -82, z: -1}]
+}
+part base_rear material PETG {
+  floor  = box(2*post_x, end_y, h: 4) at {x: 0, y: end_y/2, z: 0}
+  rails  = add box(5, end_y, h: rail_h) at [{x: -post_x + 2.5, y: end_y/2, z: 0}, {x: post_x - 2.5, y: end_y/2, z: 0}]
+  seam   = add box(2*post_x, 5, h: 17) at {x: 0, y: 2.5, z: 0}
+  wall   = add box(2*post_x, 5, h: rail_h) at {x: 0, y: end_y - 2.5, z: 0}
+  towers = add box(22, end_y - tow_y, h: 49) at [{x: -yrod_x, y: (end_y + tow_y)/2, z: 0}, {x: yrod_x, y: (end_y + tow_y)/2, z: 0}]
+  plate  = add box(5, end_y - 118, h: 48.5) at {x: 7.8, y: (end_y + 118)/2, z: 0}
+  gusset = add polygon([6, 0], [48, 0], [48, 8], [10, 48.5], [6, 48.5], h: 4) at {x: 0, y: 122, z: 0} along -y
+  pilot  = cut hole(d: 22.6) on plate.side(-x) at {y: my_y, z: my_z} through wall
+  drop   = cut box(20, 22.6, h: 40) at {x: 10, y: my_y, z: my_z}             // open on top: the motor drops in
+  screws = cut hole(M3 clearance) on plate.side(-x) at [{y: my_y - 15.5, z: my_z - 15.5}, {y: my_y + 15.5, z: my_z - 15.5}, {y: my_y - 15.5, z: my_z + 15.5}, {y: my_y + 15.5, z: my_z + 15.5}] through wall
+  rods   = cut hole(d: rod_fit, depth: 10) at [{x: -yrod_x, y: tow_y, z: yrod_z}, {x: yrod_x, y: tow_y, z: yrod_z}] along +y
+  grubs  = cut hole(M3 tap, depth: 10) at [{x: -yrod_x - 11, y: tow_y + 6, z: yrod_z}] along +x
+  grubs2 = cut hole(M3 tap, depth: 10) at [{x: yrod_x + 11, y: tow_y + 6, z: yrod_z}] along -x
+  keys   = cut hole(d: 7, depth: 60) at [{x: -post_x, y: my_y - 15.5, z: my_z - 15.5}, {x: -post_x, y: my_y + 15.5, z: my_z - 15.5}] along +x     // hex key to the lower motor screws
+  joint  = cut hole(M4 clearance) on seam.side(-y) at [{x: -75, z: 10.5}, {x: 25, z: 10.5}, {x: 75, z: 10.5}, {x: -25, z: 10.5}] through wall
+  bolts_l = cut hole(M4 clearance) on rails.side(-x)[1] at [{y: 14, z: 15}, {y: 62, z: 15}] through wall
+  bolts_r = cut hole(M4 clearance) on rails.side(+x)[2] at [{y: 14, z: 15}, {y: 62, z: 15}] through wall
+  windows = cut rounded_box(62, 90, h: 10, r: 8) at [{x: -56, y: 68, z: -1}, {x: 56, y: 68, z: -1}]
+}
+
+// ---------- posts: hold the X rods, straddle the seam ----------
+let post_shape = polygon([-38, 0], [74, 0], [74, 24, r: 6], [54, 62, r: 20], [54, 132, r: 4], [30, 132, r: 4], [30, 60, r: 8], [-38, 24, r: 6])
+let post_bolts = [[-28, 15], [-12, 15], [14, 15], [62, 15]]
+part post_left material PETG print: +x {
+  body  = post_shape(h: post_t) at {x: -post_x, y: 0, z: 0} along -x
+  arms  = add box(x: 36, y: 5, z: 24) at [{x: -post_x - post_t - 17, y: ry - 7.5, z: bz - 12}, {x: -post_x - post_t - 17, y: ry + 7.5, z: bz - 12}]
+  axle  = cut box(x: 17, y: 30, z: 5.4) at {x: idx_x, y: ry, z: bz - 2.7}         // slide the idler to tension the belt
+  belt  = cut box(x: 40, y: 9, z: 18) at {x: -post_x - 5, y: ry, z: bz - 9}
+  rods  = cut hole(d: rod_fit, depth: 10) at [{x: -post_x, y: ry, z: zl}, {x: -post_x, y: ry, z: zu}] along -x
+  grubs = cut hole(M3 tap, depth: 7) at [{x: -post_x - 6, y: 30, z: zl}, {x: -post_x - 6, y: 30, z: zu}] along +y
+  bolts = cut hole(M4 clearance) at [for p in post_bolts: {x: -post_x - post_t, y: p[1], z: p[2]}] along +x through
+  foot  = chamfer edges(body.bottom, [rods, body]) 0.4
+}
+part post_right material PETG print: -x {
+  body  = post_shape(h: post_t) at {x: post_x, y: 0, z: 0} along +x
+  plate = add box(x: 48, y: 5, z: 50) at {x: post_x + post_t + 22, y: ry + 7.8, z: bz - 25}
+  ribs  = add box(x: 48, y: 17, z: 4) at [{x: post_x + post_t + 22, y: 38.5, z: bz - 25}, {x: post_x + post_t + 22, y: 38.5, z: bz + 21}]
+  belt  = cut box(x: 30, y: 9, z: 18) at {x: post_x + 6, y: ry, z: bz - 9}
+  pilot = cut hole(d: 22.6, print: teardrop) on plate.side(-y) at {x: mx_x, z: bz} through wall
+  screws = cut hole(M3 clearance) on plate.side(-y) at [{x: mx_x - 15.5, z: bz - 15.5}, {x: mx_x + 15.5, z: bz - 15.5}, {x: mx_x - 15.5, z: bz + 15.5}, {x: mx_x + 15.5, z: bz + 15.5}] through wall
+  rods  = cut hole(d: rod_fit, depth: 10) at [{x: post_x, y: ry, z: zl}, {x: post_x, y: ry, z: zu}] along +x
+  grubs = cut hole(M3 tap, depth: 7) at [{x: post_x + 6, y: 30, z: zl}, {x: post_x + 6, y: 30, z: zu}] along +y
+  bolts = cut hole(M4 clearance) at [for p in post_bolts: {x: post_x + post_t, y: p[1], z: p[2]}] along -x through
+  foot  = chamfer edges(body.bottom, [rods, body]) 0.4
+}
+
+// ---------- bed ----------
+let y_pts = [[-yrod_x, -32], [yrod_x, -32], [-yrod_x, 32], [yrod_x, 32]]
+part bed material PETG print: +z {
+  plate   = box(176, 228, h: bed_t) at {x: 0, y: 0, z: bed_z}
+  ribs    = add box(4, 228, h: 9) at [{x: -86, y: 0, z: bed_z - 8}, {x: 86, y: 0, z: bed_z - 8}]
+  cradles = add box(20.6, 28, h: 13.6) at [for p in y_pts: {x: p[1], y: p[2], z: bed_z - 12.6}]
+  seats   = cut cylinder(d: brg_fit, h: 24.4) at [for p in y_pts: {x: p[1], y: p[2] - 12.2, z: yrod_z}] along +y
+  bore    = cut box(9.6, 40, h: 9) at [for p in y_pts: {x: p[1], y: p[2], z: yrod_z - 4}]
+  pad     = add box(14, 50, h: 6) at {x: -3, y: 0, z: bed_z - 5}
+  taps    = cut hole(M3 tap, depth: 8) on pad.bottom at [{x: -3, y: -21}, {x: -3, y: 21}]     // from below: nothing breaks the drawing surface
+  marks_x = cut box(10, 0.8, h: 2) at {x: sheet_w/2 - 5, y: sheet_l/2, z: bed_z + bed_t - 0.4} mirror [x, y]
+  marks_y = cut box(0.8, 10, h: 2) at {x: sheet_w/2, y: sheet_l/2 - 5, z: bed_z + bed_t - 0.4} mirror [x, y]
+}
+part y_clamp material PETG print: -x {
+  body  = box(14, 34, h: bed_z - 5 - 29.5) at {x: -3, y: 0, z: 29.5}
+  slit  = cut box(12, 40, h: 0.95) at {x: 2.6, y: 0, z: my_z + 5.95}
+  teeth = cut cylinder(d: 1.3, h: 12) at [for k in -7..7: {x: -3.4, y: 2*k, z: my_z + 5.9}] along +x
+  ears  = add box(14, 50, h: 5) at {x: -3, y: 0, z: bed_z - 10}
+  screws = cut hole(M3 clearance) on ears.bottom at [{x: -3, y: -21}, {x: -3, y: 21}] through
+}
+
+// ---------- X carriage ----------
+part carriage material PETG print: -y {
+  plate   = box(x: 56, y: 5, z: 70) at {x: 0, y: 30.5, z: 62}
+  up      = add box(x: 56, y: 14.6, z: 20.6) at {x: 0, y: ry - 4.7, z: zu - 10.3}
+  low     = add box(x: 28.4, y: 14.6, z: 20.6) at {x: 0, y: ry - 4.7, z: zl - 10.3}
+  bosses  = add cylinder(d: 9, h: 8) at [{x: -22, y: 28, z: 86}, {x: 22, y: 28, z: 86}, {x: -22, y: 28, z: 102}, {x: 22, y: 28, z: 102}] along +y
+  clamp   = add box(x: 34, y: 12, z: 9.5) at {x: 0, y: 38, z: bz + 1}
+  seat_u  = cut cylinder(d: brg_fit, h: 24.4) at [{x: -25.4, y: ry, z: zu}, {x: 1, y: ry, z: zu}] along +x
+  seat_l  = cut cylinder(d: brg_fit, h: 24.4) at {x: -12.2, y: ry, z: zl} along +x
+  bore_u  = cut box(x: 70, y: 12, z: 9.6) at {x: 0, y: ry + 1, z: zu - 4.8}
+  bore_l  = cut box(x: 30, y: 12, z: 9.6) at {x: 0, y: ry + 1, z: zl - 4.8}
+  slit    = cut box(x: 40, y: 12, z: 0.95) at {x: 0, y: ry + 2.6, z: bz + 5.95}
+  teeth   = cut cylinder(d: 1.3, h: 12) at [for k in -7..7: {x: 2*k, y: ry - 3.4, z: bz + 5.9}] along +y
+  inserts = cut hole(M3x5.7 heat set insert) on plate.side(-y) at [{x: -22, z: 86}, {x: 22, z: 86}, {x: -22, z: 102}, {x: 22, z: 102}]
+}
+
+// ---------- pen lift ----------
+part bracket material PETG print: +y {
+  plate  = box(x: 61, y: 4, z: 50) at {x: 2.5, y: 26, z: 61}
+  lug_lo = add box(x: 26, y: 16, z: 7) at {x: 0, y: 17, z: 61}
+  lug_hi = add box(x: 26, y: 16, z: 6) at {x: 0, y: 17, z: 105}
+  mount  = add box(x: 4, y: 25, z: 38) at {x: servo_x - 13.9, y: 12.5, z: sv_z - 19}
+  window = cut box(x: 10, y: 20, z: 23.4) at {x: servo_x - 13.9, y: 7.4, z: sv_z - 11.7}   // open in front: the servo slides in
+  ears   = cut hole(d: 1.6, depth: 4) at [{x: servo_x - 15.9, y: sv_y, z: sv_z - 13.9}, {x: servo_x - 15.9, y: sv_y, z: sv_z + 13.9}] along +x
+  pins   = cut hole(d: 3.05, depth: 49) at [{x: -9, y: 14, z: 111}, {x: 9, y: 14, z: 111}] along -z
+  screws = cut hole(M3 clearance) on plate.side(-y) at [{x: -22, z: 86}, {x: 22, z: 86}, {x: -22, z: 102}, {x: 22, z: 102}] through wall
+}
+part holder material PETG print: +z {
+  body  = polygon([-13, 19, r: 2], [-13, 6], [-11, -13, r: 2], [11, -13, r: 2], [13, 6], [13, 19, r: 2], h: 30) at {x: 0, y: 0, z: 69}
+  ledge = add box(x: 7, y: 8, z: 5) at {x: 15.5, y: -3, z: 94}                 // the servo horn lifts here
+  vee   = cut polygon([0, 7.07], [-6.8, 0.27], [-6.8, -7], [6.8, -7], [6.8, 0.27], h: 40) at {x: 0, y: 0, z: 64}
+  bores = cut hole(d: 3.3) at [{x: -9, y: 14, z: 60}, {x: 9, y: 14, z: 60}] along +z through
+  grip  = cut hole(M4x4 heat set insert) on body.side(-y) at {x: 0, z: 84}
+  reach = cut hole(d: 4.4, depth: 7) at {x: 0, y: -13, z: 84} along +y
+  foot  = chamfer edges(body.top, [vee, bores]) 0.4
+}
+
+// ---------- motion ----------
+assembly {
+  carriage slide +x range [-tx, tx] "X"
+  bed slide +y range [-ty, ty] "Y"
+  y_clamp with bed
+  sheet with bed
+  for i in 1..4 { y_brg[i] with bed }
+  for i in 1..3 { x_brg[i] with carriage }
+  bracket with carriage
+  servo with carriage
+  for i in 1..2 { guide[i] with carriage }
+  horn hinge -x at {x: 15, y: sv_y, z: shaft_z} on carriage range [0, 10 + asin((lift - 1)/14)] "pen up"
+  holder slide +z on carriage follows horn steps [[0, 0], [4, 0], [6, 0.35], [8, 0.7], [10, 1.05], [15, 1.05 + 14*sin(5)], [20, 1.05 + 14*sin(10)], [27, 1.05 + 14*sin(17)]]
+  pen with holder
+  pulley_x hinge +y at {x: mx_x, y: ry, z: bz} follows carriage ratio 9
+  pulley_y hinge +x at {x: 0, y: my_y, z: my_z} follows bed ratio -9
+}
+
+// ---------- hardware ----------
+hardware M4x30 hex bolt x8 at post_left.bolts, post_right.bolts nut: lock washer: both "posts to base"
+hardware M4x20 hex bolt x4 at base_front.joint nut: lock washer: both "base halves"
+hardware M3x8 socket x8 at base_rear.screws, post_right.screws "motors"
+hardware M3x10 socket x4 at bracket.screws "pen lift to carriage"
+hardware M3x5.7 heat set insert x4 at carriage.inserts
+hardware M4x4 heat set insert x1 at holder.grip
+hardware M4x12 thumb screw x1 at holder.grip "pen clamp, in the holder's insert"
+hardware M3x12 socket x2 at y_clamp.screws "belt clamp"
+hardware M3x6 set screw x8 at base_front.grubs, base_front.grubs2, base_rear.grubs, base_rear.grubs2, post_left.grubs, post_right.grubs "rod grubs"
+hardware "M5x30 bolt, 2 washers and lock nut (idler axle)" x2
+hardware "M2x8 self-tapping screw (servo ears)" x2
+hardware "GT2 belt, 6 mm wide, 2 m" x1
+
+accept W0544 sheet "a sheet of paper is peeled up from the bed's open edge"
+accept W0522 base_rear.screws "the upper rear motor screw takes an L-shaped hex key, 55 mm of room in front of it"
+accept W0530 carriage "0.7 mm teeth are the GT2 belt's own shape"
+accept W0530 y_clamp "0.7 mm teeth are the GT2 belt's own shape"
+// ---------- checks ----------
+check single_solid(base_front, base_rear, post_left, post_right, bed, y_clamp, carriage, bracket, holder)
+check fits_bed(base_front, base_rear, post_left, post_right, bed, bed: size(235, 235, 250))
+require 2*tx >= 148
+require 2*ty >= 210
+
+fixed post_right.bolts
+rests post_right.rods.floor             // the rods hold the posts apart against the belt
+load 50 N on post_right.plate.side(+x) toward -x       // both runs of a tight belt
+load 4 N on post_right.plate.side(+y)                  // the motor's weight
+check safety_factor(post_right) >= 2
+check deflection(post_right) <= 0.3 mm
+fixed post_left.bolts
+rests post_left.rods.floor
+load 50 N on post_left.arms.side(-x) toward +x
+check safety_factor(post_left) >= 2
+fixed bed.seats
+load 20 N on bed.plate.top within y 94..114            // a hand resting on the end of the bed
+check safety_factor(bed) >= 2
+check deflection(bed) <= 1 mm

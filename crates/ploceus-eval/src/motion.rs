@@ -1242,6 +1242,49 @@ fn first_met(mover: Swept, still: Swept, poses: &[Frame]) -> Option<usize> {
     if meets_at(mover, still, one)[0] { Some(0) } else { meets_at(mover, still, rest).iter().position(|h| *h).map(|k| k + 1) }
 }
 
+/// How far what a joint moves goes under what the design stands on (z = 0, where another of its
+/// parts stands): in words, for a warning and for its motion note. Nothing where it rests there
+/// itself as modelled (a hinge laid out as it prints), or something modelled is lower.
+fn below(ev: &Ev, j: &Joint, moved: &[String], vals: &[f64], pose: &(dyn Fn(f64) -> Frame + Sync)) -> Option<(String, String)> {
+    const NEAR: f64 = 0.5;
+    if ev.mounted || ev.lowest_made().abs() > 0.05 {
+        return None;
+    }
+    let moves = |p: &str| p == j.part || j.carries.iter().any(|c| c == p) || moved.iter().any(|m| m == p);
+    let low = |k: usize| ev.parts.bounds(k).map_or(f64::INFINITY, |b| b.0.z);
+    let mut stands = false;
+    for (k, p) in ev.parts.iter().enumerate() {
+        if p.reference && low(k) < -NEAR {
+            return None;
+        }
+        stands |= !p.reference && !moves(&p.name) && low(k) < 0.05;
+    }
+    if !stands {
+        return None;
+    }
+    let mine: Vec<usize> = (0..ev.parts.len()).filter(|&k| (ev.parts[k].name == j.part || j.carries.contains(&ev.parts[k].name)) && !ev.parts[k].reference).collect();
+    if mine.is_empty() || mine.iter().any(|&k| low(k) < NEAR) {
+        return None;
+    }
+    // (By its box first: most never come near.)
+    let boxes: Vec<(Vec3, Vec3)> = mine.iter().filter_map(|&k| ev.parts.bounds(k)).collect();
+    let corner = |b: &(Vec3, Vec3), c: usize| v3([b.0.x, b.1.x][c & 1], [b.0.y, b.1.y][c >> 1 & 1], [b.0.z, b.1.z][c >> 2]);
+    let near: Vec<(f64, Frame)> = vals.iter().map(|&v| (v, pose(v))).filter(|(_, f)| boxes.iter().any(|b| (0..8).any(|c| f.to_world(corner(b, c)).z < -NEAR))).collect();
+    if near.is_empty() {
+        return None;
+    }
+    let points: Vec<Vec3> = mine.iter().filter_map(|&k| ev.parts[k].body.as_ref()).flat_map(|b| ploceus_kernel::tessellate(b, &ploceus_kernel::MeshParams { chord_tol: 0.2, max_angle: 0.4 }).positions).collect();
+    let lows = ploceus_kernel::par::map(&near, |(v, f)| (*v, points.iter().map(|p| f.to_world(*p)).fold(v3(0.0, 0.0, f64::INFINITY), |a, b| if b.z < a.z { b } else { a })));
+    let under: Vec<&(f64, Vec3)> = lows.iter().filter(|l| l.1.z < -NEAR).collect();
+    let worst = under.iter().min_by(|a, b| a.1.z.total_cmp(&b.1.z))?;
+    // (From where: the end of the run nearest the modelled pose.)
+    let from = under.iter().map(|u| u.0).min_by(|a, b| a.abs().total_cmp(&b.abs()))?;
+    let u = j.unit();
+    let deep = format!("{} mm at {}{u}", trim(r2(-worst.1.z)), trim(r2(worst.0)));
+    let words = format!("`{}` goes down through what the design stands on (z = 0) from about {}{u}, {deep}, at ({}, {})", j.part, trim(r2(from)), trim(r2(worst.1.x)), trim(r2(worst.1.y)));
+    Some((words, format!("; but it goes below z = 0, where the design stands, from about {}{u} ({deep}): see W0570", trim(r2(from)))))
+}
+
 /// Frame `b` as it is in `a`'s own coordinates.
 fn seen_from(a: &Frame, b: &Frame) -> Frame {
     Frame { origin: a.to_local(b.origin), x: a.dir_to_local(b.x), y: a.dir_to_local(b.y), z: a.dir_to_local(b.z) }
@@ -1944,7 +1987,9 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
             // Why this is a collision and not a snap (a snap is a catch passed on the way:
             // free before and after it, near the modelled pose, shallow enough to bend past).
             let why_not_snap = if free_sides && !straddles {
-                if thin > SNAP_DEPTH {
+                if thin.is_infinite() {
+                    "; free on both sides, but too big to be a snap: it goes right into it".to_string()
+                } else if thin > SNAP_DEPTH {
                     format!("; free on both sides, but too big to be a snap: {} mm the way it moves, where a catch is {} mm at most", trim(r2(thin)), trim(SNAP_DEPTH))
                 } else {
                     format!("; free on both sides, but contact extends past the {} mm snap window from the modelled pose", trim(NEAR))
@@ -2177,6 +2222,12 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
         let through = if through.is_empty() { String::new() } else { format!("{}{} through {} linkage", if list.is_empty() { "" } else { ", and " }, through.join(", "), if through.len() > 1 { "their" } else { "its" }) };
         format!(" (with {list}{through})")
     };
+    // What it stands on is no part: a lid that swings down through the table hits nothing else.
+    let under = below(ev, j, &moved, &vals, &itself);
+    if hits.is_empty() && let Some((msg, _)) = &under {
+        let fix = format!("raise the joint, or limit `range`; where there is no table under it there (it stands at the edge of one, or hangs), say so: `accept W0570 {} \"…\"`, or `mounted on wall`", j.part);
+        ev.diags.push(Diag::warning("W0570", msg.clone(), span).path(j.part.clone()).fix(fix));
+    }
     if hits.is_empty() && !teeth.is_empty() {
         model.notes.push(crate::Note::new("N0300", format!("motion: {}{follow_note}: only its gears run into each other, see W0710", j.describe())));
     } else if hits.is_empty() {
@@ -2191,18 +2242,27 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
                 let at: Vec<f64> = past.iter().map(|&x| end + sign * x).collect();
                 let own_poses: Vec<Frame> = at.iter().map(|&v| itself(v)).collect();
                 let mover = Swept { solid, name: &j.part };
-                if let Some((name, by)) = others.iter().find_map(|(name, ob)| Some((name, first_met(mover, Swept { solid: ob, name }, &own_poses).map(|k| past[k])?))) {
-                    return Some((format!("`{}` meets `{name}`", j.part), by));
-                }
+                // (The nearest of all it could meet, not the first on the list.)
+                let nearest = |mover: Swept, poses: &[Frame], best: &mut Option<(String, usize)>| {
+                    for (name, ob) in &others {
+                        let look = best.as_ref().map_or(poses.len(), |b| b.1);
+                        if look == 0 {
+                            return;
+                        }
+                        if let Some(k) = first_met(mover, Swept { solid: ob, name }, &poses[..look]) {
+                            *best = Some((format!("`{}` meets `{name}`", mover.name), k));
+                        }
+                    }
+                };
+                let mut best = None;
+                nearest(mover, &own_poses, &mut best);
                 if own.is_some() {
-                    return None;
+                    return best.map(|b| (b.0, past[b.1]));
                 }
                 for (n, (fj, ..)) in followers.iter().enumerate() {
                     let f = Swept { solid: follower_solid(n), name: &fj.part };
                     let f_poses: Vec<Frame> = at.iter().map(|&v| poses(v)[n]).collect();
-                    if let Some((name, by)) = others.iter().find_map(|(name, ob)| Some((name, first_met(f, Swept { solid: ob, name }, &f_poses).map(|k| past[k])?))) {
-                        return Some((format!("`{}` meets `{name}`", fj.part), by));
-                    }
+                    nearest(f, &f_poses, &mut best);
                     for (o, (oj, ..)) in followers[..n].iter().enumerate() {
                         // (A gear's teeth touch the other's all the time: no stop.)
                         if fj.coupling.is_some() && fj.follows.as_ref().is_some_and(|f| f.0 == oj.part) {
@@ -2210,12 +2270,16 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
                         }
                         // Where the second is, seen from the first.
                         let rel: Vec<Frame> = at.iter().map(|&v| { let p = poses(v); seen_from(&p[o], &p[n]) }).collect();
-                        if let Some(by) = first_met(f, Swept { solid: follower_solid(o), name: &oj.part }, &rel).map(|k| past[k]) {
-                            return Some((format!("`{}` meets `{}`", fj.part, oj.part), by));
+                        let look = best.as_ref().map_or(rel.len(), |b| b.1);
+                        if look == 0 {
+                            break;
+                        }
+                        if let Some(k) = first_met(f, Swept { solid: follower_solid(o), name: &oj.part }, &rel[..look]) {
+                            best = Some((format!("`{}` meets `{}`", fj.part, oj.part), k));
                         }
                     }
                 }
-                None
+                best.map(|b| (b.0, past[b.1]))
             };
             let at_ends: Vec<(String, Option<(String, f64)>)> = if partial {
                 ploceus_kernel::par::map(&[(r0, -1.0), (r1, 1.0)], |&(e, sg)| (format!("{}{u}", trim(r2(e))), stop(e, sg)))
@@ -2267,7 +2331,7 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
                     _ if turns > 1.0 => format!("; checked over {seen} of `{}`", j.part),
                     _ => String::new(),
                 };
-                model.notes.push(crate::Note::new("N0300", format!("motion: {}{follow_note}: moves freely, hits nothing{}{ends}{short}", j.describe(), if ends.starts_with("; stopped") { " on the way" } else { "" })));
+                model.notes.push(crate::Note::new("N0300", format!("motion: {}{follow_note}: moves freely, hits nothing{}{ends}{short}{}", j.describe(), if ends.starts_with("; stopped") { " on the way" } else { "" }, under.as_ref().map_or(String::new(), |u| u.1.clone()))));
             }
         }
     } else {
@@ -2329,6 +2393,7 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
             Some(name) => format!("if `{name}` is fixed to `{p}` (screwed to it, sitting in it) and moves with it, say so in the assembly: `{name} with {p}`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out){or_limit}; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name.{snap}", p = j.part),
             None => format!("{}make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out){or_limit}; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name.{snap}", first.as_deref().unwrap_or("")),
         };
+        parts_msg.extend(under.map(|u| u.0));
         let n = parts_msg.len();
         let mut msg = parts_msg.join("; ");
         if n > 1 {

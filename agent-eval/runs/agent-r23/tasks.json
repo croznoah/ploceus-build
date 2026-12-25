@@ -1,0 +1,104 @@
+[
+ {
+  "id": "y01-bag-hook",
+  "kind": "easy",
+  "steps": [
+   "hook that slips over the edge of a desk (25 mm thick top) to hang a backpack, about 8 kg"
+  ]
+ },
+ {
+  "id": "y02-thread-spool",
+  "kind": "easy",
+  "steps": [
+   "bobbin for my old sewing machine: 21 mm across, 11.5 tall, 6 mm hole. the originals are aluminium, whatever you think is best"
+  ]
+ },
+ {
+  "id": "y03-tile-spacer",
+  "kind": "easy",
+  "steps": [
+   "reusable tile spacers, 3 mm cross with a handle so I can pull them out, 40 of them on one bed"
+  ]
+ },
+ {
+  "id": "y04-kitchen-scraper",
+  "kind": "medium",
+  "steps": [
+   "bowl scraper + dough cutter in one, flexible edge on the round side, dishwasher proof"
+  ]
+ },
+ {
+  "id": "y05-window-prop",
+  "kind": "medium",
+  "steps": [
+   "Something to keep a tilting roof window open in 3 positions (5, 10, 15 cm). Must not blow shut. Printed in PETG or ASA, screwed to a wooden frame"
+  ]
+ },
+ {
+  "id": "y06-tool-chest-drawers",
+  "kind": "hard",
+  "steps": [
+   "Small plywood chest for my workshop with two drawers on wooden runners and a hinged lid on bought hinges, 400 wide 250 deep 300 high, 9 mm birch ply. I cut it on a CNC router, give me something that slots together and is screwed"
+  ]
+ },
+ {
+  "id": "y07-rhino",
+  "kind": "medium",
+  "steps": [
+   "Low poly rhino as a door stop, heavy, filled with sand from below. around 14 cm long"
+  ]
+ },
+ {
+  "id": "y08-inverter-box",
+  "kind": "hard",
+  "steps": [
+   "Wall mounted enclosure for a 12 V to 230 V inverter that loses 45 W, board 200 x 120 x 50 with a finned heatsink on one side. Folded steel sheet 1.5 mm, needs to stay below 60 degrees at 35 outside, fan allowed, splash from above must not get in"
+  ]
+ },
+ {
+  "id": "y09-mower-blade-adapter",
+  "kind": "medium",
+  "steps": [
+   "Steel adapter hub that holds a mower blade (3 mm steel, 20 mm hole, two 8 mm holes at 50) on a 7/8 inch crankshaft with a 3/16 key. engine is 5 hp at 3000 rpm. will it hold if the blade hits a root?"
+  ]
+ },
+ {
+  "id": "y10-camera-slider-crank",
+  "kind": "hard",
+  "steps": [
+   "Desktop hand press for setting eyelets: rack and pinion ram, 60 mm travel, lever, throat 80 mm, about 1000 N at the tool. frame from aluminium plate, buy the rack and gear if that's easier"
+  ]
+ },
+ {
+  "id": "y11-cuckoo",
+  "kind": "hard",
+  "steps": [
+   "Cuckoo box: turn a handle on the side and the doors on the front open, a bird comes out and bobs twice, then goes back in and the doors shut. all printed, screws and a 3 mm steel rod are ok"
+  ]
+ },
+ {
+  "id": "y12-hexapod-leg",
+  "kind": "hard",
+  "steps": [
+   "One leg for a six legged robot: three MG90S servos (hip, thigh, shin), carry 1.5 kg robot on three legs, foot reaches 120 mm out. all joints must move +-45 at least without hitting"
+  ]
+ },
+ {
+  "id": "y13-dishwasher-wheel-edits",
+  "kind": "medium",
+  "steps": [
+   "Replacement roller for the lower basket of my dishwasher: wheel 38 mm, runs on a 7 mm steel pin, clips on so it can't fall off",
+   "the pin is actually a plastic stub, 9 mm with a slot and a barb on the end, 14 long",
+   "make the wheel 1 mm larger and give me two variants, one stiff one soft tread"
+  ]
+ },
+ {
+  "id": "y14-sim-rig-pedal-edits",
+  "kind": "hard",
+  "steps": [
+   "Brake pedal for a racing simulator, load cell type (bar load cell 80 x 12.7 x 12.7), pressed with up to 600 N, bolts to 40 mm aluminium profile",
+   "it flexes too much, max 1 mm at the pedal face under full load please",
+   "add a heel plate 100 mm deep, and I want to be able to set the pedal angle in 5 degree steps"
+  ]
+ }
+]

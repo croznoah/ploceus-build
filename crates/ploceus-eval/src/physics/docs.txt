@@ -27,7 +27,7 @@ Heat (top level, or inside a `loadcase name { ... }`):
   A board with no material counts as bare board (0.3 W/m/K); one with copper planes spreads heat far
   better: give it `material copper_board from g10 { conductivity: 10 W/m/K }`.
 
-  check temperature(board) <= 70 degC          hottest point of a part (voxel solve)
+  check temperature(board) <= 70 degC          hottest point of a part (with >=: its coldest)
   check keeps_shape(case, in: car)             softening limit (glass transition / heat
                                                deflection) against the environment plus the
                                                part's own heat; `load: none|light|heavy|8 MPa`,

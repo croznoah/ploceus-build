@@ -1310,6 +1310,11 @@ fn elephant_foot(ev: &mut Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>],
         if j == i {
             continue;
         }
+        // (Two that are in each other, on purpose or not: no gap there to keep open.)
+        let (a, b) = (format!("`{}`", ev.parts[i].name), format!("`{}`", ev.parts[j].name));
+        if ev.diags.iter().any(|d| d.code == "W0520" && d.message.contains(&a) && d.message.contains(&b)) {
+            continue;
+        }
         let (Some(mj), Some(bi)) = (mj.as_ref(), bi) else { continue };
         let Some(bj) = mesh_box(mj) else { continue };
         if (0..3).any(|k| bj.0[k] > bi.1[k] + 1.0 || bi.0[k] > bj.1[k] + 1.0) {

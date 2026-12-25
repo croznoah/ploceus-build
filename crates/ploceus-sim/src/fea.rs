@@ -455,6 +455,10 @@ pub trait SurfaceSnap: Send + Sync {
     fn face_of(&self, tri: u32) -> u32;
     /// The point of face `face`'s surface nearest `p`, if found.
     fn project(&self, face: u32, p: P3) -> Option<P3>;
+    /// Whether two faces run into each other smoothly at `p`, as a round does into its walls.
+    fn smooth(&self, _a: u32, _b: u32, _p: P3) -> bool {
+        false
+    }
 }
 
 /// A shared [`SurfaceSnap`].
@@ -535,7 +539,7 @@ impl std::fmt::Display for FeaError {
                 // Busy only when it was measured.
                 match used.as_ref().map(|u| (u.busy(), u.text())) {
                     Some((Some(true), t)) => write!(f, "; it had {t}: the machine was busy, so it may finish on a quieter build)"),
-                    Some((Some(false), t)) => write!(f, "; it had {t}: the machine was not busy: the run is too large for this budget)"),
+                    Some((Some(false), t)) => write!(f, "; it had {t}, all it can use: the run is too large for this budget)"),
                     _ => write!(f, ")"),
                 }?;
                 write!(f, "; a run that cannot finish gives no figure rather than a different one")
@@ -2307,6 +2311,81 @@ pub(crate) fn element_stresses(mesh: &QuadMesh, d: &[[f64; 6]; 6], u: &[P3], thr
     out
 }
 
+/// Where the mesher filled a nick far smaller than the facets round it (thousandths of a
+/// millimetre beside a hole's rim), the stress is of that nick and not of the part: many times
+/// too high, and gone on a mesh a hair different. There it is what a patch as wide as a small
+/// element carries. (A small round has small facets, and small elements belong there.)
+fn calm(problem: &FeaProblem, size: &SizeGrid, mesh: &QuadMesh, es: &[[[f64; 6]; 4]], stress: &mut [[f64; 6]]) {
+    const LEAST: f64 = 0.15;
+    // (Far smaller than it was asked to mesh there, too: where the peak was meshed finer on
+    // purpose, as at a clamp's rim, small elements are right.)
+    const ASKED: f64 = 0.2;
+    let n = mesh.nodes.len();
+    // How small elements at a node may be: by the shortest side of the facets it is on.
+    let mut least = vec![f64::INFINITY; n];
+    for f in &mesh.boundary {
+        let c = problem.triangles[f.source_tri as usize].map(|i| problem.vertices[i as usize]);
+        let l = LEAST * (0..3).map(|k| dist(c[k], c[(k + 1) % 3])).fold(f64::INFINITY, f64::min);
+        for &v in &f.v {
+            least[v as usize] = least[v as usize].min(l).min(ASKED * size.at(mesh.nodes[v as usize]));
+        }
+    }
+    let mut widest = vec![0.0f64; n];
+    for (e, t) in mesh.tets.iter().enumerate() {
+        let c = mesh.corner_points(e);
+        let l = (0..4).flat_map(|i| (i + 1..4).map(move |j| (i, j))).map(|(i, j)| dist(c[i], c[j])).fold(0.0, f64::max);
+        for &v in t {
+            widest[v as usize] = widest[v as usize].max(l);
+        }
+    }
+    let small = |i: usize| least[i].is_finite() && widest[i] < least[i];
+    if !(0..n).any(small) {
+        return;
+    }
+    // (Those inside the part beside them go by the same.)
+    let on = least.clone();
+    for t in &mesh.tets {
+        let l = t.iter().map(|&v| v as usize).filter(|&v| on[v].is_finite() && widest[v] < on[v]).map(|v| on[v]).fold(f64::INFINITY, f64::min);
+        for &v in t {
+            if on[v as usize] == f64::INFINITY {
+                least[v as usize] = least[v as usize].min(l);
+            }
+        }
+    }
+    let mut at: Vec<Vec<u32>> = vec![Vec::new(); n];
+    for (e, t) in mesh.tets.iter().enumerate() {
+        for &v in t {
+            at[v as usize].push(e as u32);
+        }
+    }
+    for i in (0..n).filter(|&i| least[i].is_finite() && widest[i] < least[i]) {
+        // Elements round it, ring by ring, until they are as much as one that size.
+        let enough = least[i].powi(3) / 8.5;
+        let (mut had, mut ring, mut vol, mut sum): (std::collections::BTreeSet<u32>, Vec<u32>, f64, [f64; 6]) = (Default::default(), vec![i as u32], 0.0, [0.0; 6]);
+        while vol < enough && !ring.is_empty() && had.len() < 4000 {
+            let mut new: Vec<u32> = ring.iter().flat_map(|&v| at[v as usize].iter().copied()).filter(|e| !had.contains(e)).collect();
+            new.sort_unstable();
+            new.dedup();
+            ring.clear();
+            for e in new {
+                had.insert(e);
+                let c = mesh.corner_points(e as usize);
+                let w = tetmesh::tet_volume(c[0], c[1], c[2], c[3]);
+                vol += w;
+                for g in &es[e as usize] {
+                    (0..6).for_each(|k| sum[k] += 0.25 * w * g[k]);
+                }
+                ring.extend(&mesh.tets[e as usize]);
+            }
+            ring.sort_unstable();
+            ring.dedup();
+        }
+        if vol > 0.0 {
+            stress[i] = sum.map(|x| x / vol);
+        }
+    }
+}
+
 /// The most of a value given per node, off sharp inside edges (within an element of one it has no
 /// finite value: an element as they are there, as a thin leg's root would else be left out whole)
 /// and off what `skip` says.
@@ -2569,6 +2648,12 @@ impl SharpEdges {
             let (f1, f2) = (&t[ts[0]], &t[ts[1]]);
             let (n1, n2) = (nrm(f1), nrm(f2));
             if dot3(n1, n2) > 25f64.to_radians().dcos() {
+                continue;
+            }
+            // (A small round one facet wide turns 45 degrees at each side: smooth all the same,
+            // and its stress is as real as a finely faceted one's.)
+            let mid = scale(add(v[a as usize], v[b as usize]), 0.5);
+            if dot3(n1, n2) > -0.1 && face_of.is_some_and(|s| s.smooth(s.face_of(ts[0] as u32), s.face_of(ts[1] as u32), mid)) {
                 continue;
             }
             // concave when the far vertex of face 2 is on the outer side of face 1
@@ -3558,7 +3643,10 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         let n = mesh.nodes.len();
         let up: Vec<P3> = (0..n).map(|i| [s.u[3 * i], s.u[3 * i + 1], s.u[3 * i + 2]]).collect();
         let es = element_stresses(mesh, &s.model.d, &up, s.model.threads);
-        let rec = recover(mesh, &es);
+        let mut rec = recover(mesh, &es);
+        if mesh.through.is_empty() {
+            calm(problem, &size, mesh, &es, &mut rec.stress);
+        }
         let (pd, pv, mut p1, mut p3, mut lt, vm) = peaks(mesh, &s.u, &rec.stress, axis, None);
         // A peak on a sharp inside edge has no finite value (it grows as the mesh refines): it
         // is one when it sits within about one element of such an edge and grew in the last

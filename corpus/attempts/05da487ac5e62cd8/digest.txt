@@ -1,0 +1,38 @@
+inverter_box: Wall box in folded steel for a 45 W-loss inverter, fan in the floor, outlets under a rain hood
+built in 854 ms, 22 parts, 10 errors, 0 warnings; 6 of 15 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0311 base.inlet, E0311 base.fan_holes, E0311 base.gland, E0311 base.earth, E0514 lid.scr_l, E0514 lid.scr_r and 4 more (each with its fix under `problems` at the end)
+part board (reference, copper_board): 80 x 41.6 x 200 mm (x -60..20, y -53.1..-11.5, z 62..262), 169,740 mm³, 26 faces, 4 holes or loops through
+part heatsink (reference, aluminium): 40 x 50 x 200 mm (x 20..60, y -61.5..-11.5, z 62..262), 155,200 mm³, 30 faces
+part fan (reference): 80 x 80 x 25 mm (x -18..62, y -87..-7, z 1.5..26.5), 65,702.7 mm³, 19 faces, 6 holes or loops through
+part base (painted, sheet): 200 x 110 x 310 mm (x -100..100, y -110..0, z 0..310), 252,417 mm³, 110 faces, 28 holes or loops through
+part lid (painted, sheet): 203.6 x 24 x 313.6 mm (x -101.8..101.8, y -113..-89, z -1.8..311.8), 128,872 mm³, 46 faces
+part hood (painted, sheet): 243 x 128 x 110 mm (x -121.5..121.5, y -128..0, z 224.8..334.8), 85,174.9 mm³, 22 faces
+checks
+note[N0200] screws: M4 through `base.side_l` x4 first bite into `nut_l1`, `nut_l2`, `nut_l3`, `nut_l4` 1.5 mm below the hole's face; `lid` sits over 2 of 4 … [more: --detail N0200]
+note[N0200] screws: M4 through `base.side_r` x4 first bite into `nut_r1`, `nut_r2`, `nut_r3`, `nut_r4` 1.5 mm below the hole's face; `lid` sits over 2 of 4 … [more: --detail N0200]
+note[N0640] let go: only the first 4 parts held up by others are let go each build; not checked whether `lid` stay on (check one with `check moves(part, load: …)`)
+note[N0201] hardware: 4x M3x8 pan at `board.mount`: 8 mm long from under the head; bites into nothing in the design
+note[N0202] bill of materials: make spacer_l1 (7.6 g Steel S235, 1 cm³), spacer_r1 (7.6 g Steel S235, 1 cm³), spacer_l2 (7.6 g Steel S235, 1 cm³), spacer_r2 … [more: --detail N0202]
+note[N0110] gaps between parts: `board` to `base` 10 mm at the closest, near (20, -6.5, 62); `heatsink` to `base` 10 mm at the closest, near (20, -6.5, 62); … [more: --detail N0110]
+note[N0760] making: `spacer_l1`, machined, of Steel S235: held 2 ways up, cut from +x, -x; a cutter reaches every face, no sharp inside corners, 1 hole a drill makes, walls 0.8 mm or more (the same for `spacer_l2`)
+note[N0760] making: `spacer_r1`, machined, of Steel S235: held 2 ways up, cut from +x, -x; a cutter reaches every face, no sharp inside corners, 1 hole a drill makes, walls 0.8 mm or more (the same for `spacer_r2`)
+note[N0705] simulations: 8 checks simulated after the build (0 pass, 6 fail), not answered: `assembly_safety(hood) >= 2`, `assembly_safety(base) >= 2`; each says which tier answered it
+note[N0700] heat: 45 W, in a 35 °C room; hottest 181.9 °C in `heatsink` at (44, -29.7, 139.7) (`board` up to 143.7 °C, `heatsink` up to 181.9 °C, `fan` up to … [more: --detail N0700]
+note[N0700] heat: note: `board` (~7.1 mm), `heatsink` (~2.6 mm), `fan` (~5.6 mm), `post1` (~1.6 mm), `post2` (~1.6 mm), `post3` (~1.6 mm), `post4` (~1.6 mm), … [more: --detail N0700]
+note[N0700] heat: note: `board`, `heatsink`, `fan`, `post2`, `post3`, `post4`, `nut_l1`, `nut_l2`, `nut_l3`, `nut_l4`, `spacer_l1`, `spacer_r1`, `spacer_l2`, … [more: --detail N0700]
+note[N0701] airflow: `base` encloses 6339 ml of air with 45 W in it, its air 105.1 °C (70.1 K over the room), 0.09 m³/h through it: 42.97 W leaves through the … [more: --detail N0701]
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+problems
+error[E0311] base.inlet: `body.front` has no `side(-z)`
+error[E0311] base.fan_holes: `body.front` has no `side(-z)`
+error[E0311] base.gland: `body.front` has no `side(-z)`
+error[E0311] base.earth: `body.front` has no `side(-z)`
+error[E0514] lid.scr_l: `body` has no face `side(-x)`
+error[E0514] lid.scr_r: `body` has no face `side(+x)`
+error[E0514] hood.scr_l: `roof` has no face `side(-x)`
+error[E0514] hood.scr_r: `roof` has no face `side(+x)`
+error[E0672] depends on `base.inlet`, which failed
+error[E0641] one `load` line loads one part, and these faces are of two
+summarised: the full digest is 23571 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 10 errors, 0 warnings; 6 of 15 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0311] base.inlet; fix: it has `.bottom`, `.side(+x)`, `.side(+y)`, `.side(-x)`, `.side(-y)`, `.top`; all of them, with fixes, under `problems` above

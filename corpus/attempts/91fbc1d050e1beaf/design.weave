@@ -1,0 +1,259 @@
+design cuckoo_box "Hand-cranked cuckoo box: doors open, the bird comes out, bows twice, goes back in, doors shut"
+
+// World: front is -y, x = 0 is the middle, z = 0 the table. Drawn at rest: bird in, doors shut.
+// One turn of the handle (either way round) is one whole show.
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PLA }
+
+param rod   = 3            // steel rod, used for every pivot and follower
+param run   = 0.4 in 0.2..0.7    // play of a rod that turns in a printed hole
+param track = 3.4 in 3.2..3.8    // width of the grooves a rod runs in
+param bow   = 14 in 5..16  // how far the bird bows, degrees
+param out   = 44           // travel of the bird to its perch
+param bob   = 12           // further travel during each bow
+
+// ---- where things are, seen from the side (y, z)
+let yc = 65;  let zc = 47          // handle shaft
+let yb = 38;  let zb = 9           // bird lever pivot
+let yp = 66;  let zp = 99          // front rod of the bird carriage, at rest
+let qy = 16;  let qz = 7           // rear rod, from the front one
+let hf = 30                        // cam follower up the bird lever
+let yr = 9;   let zr = 10          // door rocker pivot
+let hx = 24;  let hy = -5.5        // door hinges
+let ra = 10;  let a0 = 130; let open = 92   // door arm: length, its direction when shut, door swing
+let bz = 78.5                      // middle of the rocker's bar
+let back = 108                     // inside of the back panel
+
+// ---- the show, over one turn of the handle
+let ease(u) = if u <= 0 then 0 else if u >= 1 then 1 else (1 - cos(180 * u)) / 2
+let fold(a) = min(a, 360 - a)
+let door_p(a) = ease((fold(a) - 8) / 56)
+let bird_s(a) = if fold(a) <= 136 then out * ease((fold(a) - 60) / 76) else out + bob * (1 - cos(360 * (fold(a) - 136) / 44)) / 2
+let tip(s) = bow * ease((s - out) / bob)
+
+// ---- bird lever: angle from upright, and its follower
+let gam(s) = atan((yp - s - yb) / (zp - zb))
+let fy(s) = yb + hf * sin(gam(s))
+let fz(s) = zb + hf * cos(gam(s))
+
+// ---- door rocker: b = its turn; the bar pushes the door arms' pins
+let sy0 = hy + ra * sin(a0) - yr
+let sz0 = bz - zr
+let sr = sqrt(sy0 * sy0 + sz0 * sz0)
+let sp = asin(-sy0 / sr)
+let bmax = asin((yr - hy - ra * sin(a0 + open)) / sr) - sp
+let turn_r(a) = bmax * door_p(a)
+let door_a(a) = 180 - a0 - asin((yr - sr * sin(turn_r(a) + sp) - hy) / ra)
+let gy0 = yc - yr;  let gz0 = 2    // door follower from the rocker pivot
+let ky(a) = yr + gy0 * cos(turn_r(a)) - gz0 * sin(turn_r(a))
+let kz(a) = zr + gy0 * sin(turn_r(a)) + gz0 * cos(turn_r(a))
+
+// ---- follower paths in the cam's own frame
+let by(a) = (fy(bird_s(a)) - yc) * cos(a) + (fz(bird_s(a)) - zc) * sin(a)
+let bzz(a) = (fz(bird_s(a)) - zc) * cos(a) - (fy(bird_s(a)) - yc) * sin(a)
+let dy(a) = (ky(a) - yc) * cos(a) + (kz(a) - zc) * sin(a)
+let dz(a) = (kz(a) - zc) * cos(a) - (ky(a) - yc) * sin(a)
+let blen(a) = sqrt(pow(by(a + 0.5) - by(a - 0.5), 2) + pow(bzz(a + 0.5) - bzz(a - 0.5), 2))
+let dlen(a) = sqrt(pow(dy(a + 0.5) - dy(a - 0.5), 2) + pow(dz(a + 0.5) - dz(a - 0.5), 2))
+// moved o sideways; the paths run clockwise, so + is outward
+let boff(a, o) = [by(a) - o * (bzz(a + 0.5) - bzz(a - 0.5)) / blen(a), bzz(a) + o * (by(a + 0.5) - by(a - 0.5)) / blen(a)]
+let doff(a, o) = [dy(a) - o * (dz(a + 0.5) - dz(a - 0.5)) / dlen(a), dz(a) + o * (dy(a + 0.5) - dy(a - 0.5)) / dlen(a)]
+
+let dcut(r, f) = polygon([for i in 0..30: [r * cos(90 + acos(f / r) + i * (360 - 2 * acos(f / r)) / 30), r * sin(90 + acos(f / r) + i * (360 - 2 * acos(f / r)) / 30)]])
+let house = polygon([-34, 4], [34, 4], [34, 146], [0, 180], [-34, 146])
+
+// ================= mechanism =================
+part shaft material PETG color "#c9a26b" print: flipped {
+  body = cylinder(d: 9, h: 76.8) at {x: -34.4, y: yc, z: zc} along +x
+  head = add cylinder(d: 16, h: 4) at {x: -34.4, y: yc, z: zc} along -x
+  flat = cut box(x: 90, y: 20, z: 8) at {x: 0, y: yc, z: zc + 3}
+  end  = cut hole(M3 tap, depth: 14) at {x: 42.4, y: yc, z: zc} along -x
+}
+part cam material PLA color "#d9643a" print: disc.bottom {
+  disc   = cylinder(d: 83, h: 12) at {x: 3.2, y: yc, z: zc} along +x
+  hub    = add cylinder(d: 18, h: 10.4) at {x: 15.2, y: yc, z: zc} along +x
+  bird_o = cut spline([for i in 0..89: boff(4 * i, track / 2)], h: 4.4) at {x: 3.2, y: yc, z: zc} along +x
+  bird_i = add spline([for i in 0..89: boff(4 * i, -track / 2)], h: 4.6) at {x: 3.2, y: yc, z: zc} along +x
+  door_o = cut spline([for i in 0..89: doff(4 * i, track / 2)], h: 4.4) at {x: 15.2, y: yc, z: zc} along -x
+  door_i = add spline([for i in 0..89: doff(4 * i, -track / 2)], h: 4.6) at {x: 15.2, y: yc, z: zc} along -x
+  bore   = cut dcut(4.65, 3.15)(h: 40) at {x: 0, y: yc, z: zc} along +x
+}
+part spacer material PLA color "#c9a26b" print: body.bottom {
+  body = tube(od: 13, id: 9.5, h: 28.5) at {x: -25.6, y: yc, z: zc} along +x
+}
+part bird_lever material PETG color "#4a7fb5" print: arm.bottom {
+  let g = gam(0)
+  let far = sqrt(pow(yp - yb, 2) + pow(zp - zb, 2))
+  arm   = stroke([yb, zb], [yb + 95 * sin(g), zb + 95 * cos(g)], w: 9, h: 5, round: true) at {x: 2.5, y: 0, z: 0} along -x
+  hub   = add cylinder(d: 9, h: 22.5) at {x: 2.5, y: yb, z: zb} along -x
+  pivot = cut hole(d: rod, fit: press) at {x: 0, y: yb, z: zb} along +x through
+  fork  = cut stroke([yb + 89.2 * sin(g), zb + 89.2 * cos(g)], [yb + (far + 0.6) * sin(g), zb + (far + 0.6) * cos(g)], w: track, h: 20, round: true) at {x: 10, y: 0, z: 0} along -x
+  pin   = cut hole(d: rod, fit: press) at {x: 0, y: fy(0), z: fz(0)} along +x through
+}
+part rocker material PETG color "#5b9a5b" print: leg.bottom {
+  // flat on its +x side on the bed; hub and bar stand up from it
+  leg   = stroke([yr, zr], [23.5, bz], w: 7, h: 4, round: true) at {x: 20, y: 0, z: 0} along -x
+  tail  = add stroke([yr, zr], [38, 20], [yc, zr + gz0], w: 8, r: 20, h: 4, round: true) at {x: 20, y: 0, z: 0} along -x
+  hub   = add cylinder(d: 9, h: 40) at {x: 20, y: yr, z: zr} along -x
+  reach = add box(x: 4, y: 26.5, z: 5) at {x: 18, y: 10.4, z: bz - 2.5}
+  bar   = add box(x: 39.5, y: 10, z: 5) at {x: 0.25, y: yr + sy0, z: bz - 2.5}
+  slots = cut box(x: 12, y: 3.6, z: 20) at [{x: 17.2, y: yr + sy0, z: bz - 10}, {x: -17.2, y: yr + sy0, z: bz - 10}]
+  pivot = cut hole(d: rod, fit: press) at {x: 0, y: yr, z: zr} along +x through
+  pin   = cut hole(d: rod, fit: press) at {x: 10, y: yc, z: zr + gz0} along +x through
+  ease_ = chamfer slots.opening.edges 1
+}
+part carriage material PETG color "#e8d9b0" {
+  block = box(39.2, 34, h: 16) at {x: 0, y: yp + 4, z: zp - 4}
+  slab  = add box(14, 41.5, h: 5) at {x: 0, y: 33.25, z: zp - 4}
+  gap   = cut box(6.4, 19, h: 40) at {x: 0, y: yp + 0.5, z: zp - 10}
+  front = cut hole(d: rod, fit: press) at {x: 0, y: yp, z: zp} along +x through
+  rear  = cut hole(d: rod, fit: press) at {x: 0, y: yp + qy, z: zp + qz} along +x through
+  screw = cut hole(M3 countersunk) on slab.bottom at {x: 0, y: 24} through
+}
+part bird material PLA color "#f2c230" {
+  body   = ellipsoid(28, 36, h: 26) at {x: 0, y: 23, z: 104}
+  head   = add sphere(d: 20) at {x: 0, y: 14, z: 115}
+  beak   = add cone(d1: 9, d2: 2, h: 9) at {x: 0, y: 7, z: 114} along -y
+  tail   = add polygon([30, 98], [48, 109], [46, 114], [28, 112], h: 13) at {x: 6.5, y: 0, z: 0} along -x
+  wings  = add ellipsoid(5, 24, h: 14) at [{x: 12.5, y: 26, z: 106}, {x: -12.5, y: 26, z: 106}]
+  eyes   = add sphere(d: 3.4) at [{x: 7.2, y: 8.6, z: 118}, {x: -7.2, y: 8.6, z: 118}]
+  under  = cut box(60, 80, h: 20) at {x: 0, y: 23, z: 75}
+  seat   = cut box(14.5, 60, h: 5.1) at {x: 0, y: 42.2, z: 95}
+  screw  = cut hole(M3 tap, depth: 11) at {x: 0, y: 24, z: 100} along +z
+}
+for i, s in [-1, 1] {
+  part door[i] material PLA color "#2f6b4f" print: -y {
+    leaf  = box(x: 23.6, y: 2.6, z: 44) at {x: s * 12.2, y: -7.7, z: 82}
+    tube_ = add cylinder(d: 7, h: 44) at {x: s * hx, y: hy, z: 82}
+    arm   = add stroke([s * hx, hy], [s * (hx + ra * cos(a0)), hy + ra * sin(a0)], w: 7, h: 6, round: true) at {x: 0, y: 0, z: 82}
+    bore  = cut hole(d: rod + run) at {x: s * hx, y: hy, z: 82} along +z through
+    pin   = cut hole(d: rod, fit: press) at {x: s * (hx + ra * cos(a0)), y: hy + ra * sin(a0), z: 82} along +z through
+    deco  = cut polygon([-4, 0], [0, -7], [4, 0], [0, 7], h: 10) at {x: s * 11, y: -2, z: 108} along -y
+  }
+  part door_rod[i] material steel made: cut { body = cylinder(d: rod, h: 60) at {x: s * hx, y: hy, z: 74.5} }
+  part door_pin[i] material steel made: cut { body = cylinder(d: rod, h: 13.5) at {x: s * (hx + ra * cos(a0)), y: hy + ra * sin(a0), z: 74.5} }
+}
+part rod_p material steel made: cut { body = cylinder(d: rod, h: 49) at {x: -24.5, y: yp, z: zp} along +x }
+part rod_q material steel made: cut { body = cylinder(d: rod, h: 49) at {x: -24.5, y: yp + qy, z: zp + qz} along +x }
+part rod_lever material steel made: cut { body = cylinder(d: rod, h: 62) at {x: -31, y: yb, z: zb} along +x }
+part rod_rocker material steel made: cut { body = cylinder(d: rod, h: 62) at {x: -31, y: yr, z: zr} along +x }
+part pin_lever material steel made: cut { body = cylinder(d: rod, h: 9.6) at {x: -2.4, y: fy(0), z: fz(0)} along +x }
+part pin_rocker material steel made: cut { body = cylinder(d: rod, h: 8.6) at {x: 11.2, y: yc, z: zr + gz0} along +x }
+
+part crank material PETG color "#d9643a" print: arm.bottom {
+  arm   = stroke([yc, zc], [yc, zc + 25], w: 16, h: 7, round: true) at {x: 45.6, y: 0, z: 0} along -x
+  hub   = add cylinder(d: 18, h: 11) at {x: 45.6, y: yc, z: zc} along -x
+  bore  = cut dcut(4.6, 3.1)(h: 7.9) at {x: 34.6, y: yc, z: zc} along +x
+  screw = cut hole(M3 clearance) at {x: 45.6, y: yc, z: zc} along -x through
+  tap   = cut hole(M4 tap) at {x: 45.6, y: yc, z: zc + 25} along -x through
+}
+part knob material PLA color "#c9a26b" print: body.bottom {
+  body = cylinder(d: 16, h: 26) at {x: 46.1, y: yc, z: zc + 25} along +x
+  bore = cut hole(M4 counterbore) on body.top through
+  soft = fillet body.top.edges 1.5
+}
+
+// ================= house =================
+part base material PLA color "#7a5230" {
+  plate  = rounded_box(84, 144, h: 4, r: 6) at {x: 0, y: 44, z: 0}
+  screws = cut hole(M3 countersunk) on plate.bottom at [{x: -29, y: 24}, {x: 29, y: 24}, {x: -29, y: 88}, {x: 29, y: 88}] through
+}
+for i, s in [-1, 1] {
+  part side[i] material PLA color "#b98350" print: wall.bottom {
+    // outer face on the bed, everything else stands up from it
+    wall    = box(x: 4, y: back - 4, z: 142) at {x: s * 34, y: back / 2 + 2, z: 75} along [-s, 0, 0]
+    posts   = add box(x: 7, y: 10, z: 142) at [{x: s * 31, y: 9, z: 75}, {x: s * 31, y: back - 5, z: 75}] along [-s, 0, 0]
+    foot    = add box(x: 7, y: back - 4, z: 8) at {x: s * 31, y: back / 2 + 2, z: 8} along [-s, 0, 0]
+    lugs    = add box(x: 7, y: 10, z: 14) at [{x: s * 31, y: 24, z: 11}, {x: s * 31, y: 88, z: 11}] along [-s, 0, 0]
+    rail    = add box(x: 11, y: 84, z: 37) at {x: s * 31, y: 46, z: 109.5} along [-s, 0, 0]
+    pads    = add box(x: 10.5, y: 10, z: 12) at [{x: s * 31, y: yr, z: 10}, {x: s * 31, y: yb, z: 10}] along [-s, 0, 0]
+    bearing = add cylinder(d: 19, h: 5) at {x: s * 31, y: yc, z: zc} along [-s, 0, 0]
+    shaft_h = cut hole(d: 9.5) at {x: 0, y: yc, z: zc} along +x through
+    pivots  = cut hole(d: rod + run, depth: 11.2) at [{x: s * 20.5, y: yr, z: zr}, {x: s * 20.5, y: yb, z: zb}] along [s, 0, 0]
+    track_p = cut stroke([yp - out - bob - 0.4, zp], [yp + 0.4, zp], w: track, h: 5, round: true) at {x: s * 20, y: 0, z: 0} along [s, 0, 0]
+    // the rear rod's groove climbs at the front end: that is what makes the bird bow
+    track_q = cut stroke([[yp + qy + 0.4, zp + qz], for k in 0..8: [yp - out - bob * k / 8 + qy * cos(tip(out + bob * k / 8)) - qz * sin(tip(out + bob * k / 8)), zp + qy * sin(tip(out + bob * k / 8)) + qz * cos(tip(out + bob * k / 8))]], w: track, h: 5, round: true) at {x: s * 20, y: 0, z: 0} along [s, 0, 0]
+    t_front = cut hole(M3 tap, depth: 9.5) at [{x: s * 29, y: 4, z: 24}, {x: s * 29, y: 4, z: 60}, {x: s * 29, y: 4, z: 141}] along +y
+    t_back  = cut hole(M3 tap, depth: 9.5) at [{x: s * 29, y: back, z: 24}, {x: s * 29, y: back, z: 84}, {x: s * 29, y: back, z: 141}] along -y
+    t_base  = cut hole(M3 tap, depth: 11) at [{x: s * 29, y: 24, z: 4}, {x: s * 29, y: 88, z: 4}] along +z
+    t_roof  = cut hole(M3 tap, depth: 11) at [{x: s * 34, y: 30, z: 122}, {x: s * 34, y: 80, z: 122}] along [-s, 0, 0]
+  }
+}
+part front material PLA color "#b98350" print: panel.bottom {
+  panel  = house(h: 4) at {x: 0, y: 4, z: 0} along -y
+  jambs  = add box(x: 3.8, y: 10.5, z: 55) at [{x: 30.1, y: -4.25, z: 82}, {x: -30.1, y: -4.25, z: 82}]
+  lintel = add box(x: 64, y: 10.5, z: 10) at {x: 0, y: -4.25, z: 127}
+  way    = cut box(x: 56.4, y: 40, z: 45) at {x: 0, y: 0, z: 82}
+  way2   = cut box(x: 43, y: 40, z: 12) at {x: 0, y: 0, z: 71}
+  rods   = cut hole(d: rod + run) at [{x: hx, y: hy, z: 137}, {x: -hx, y: hy, z: 137}] along -z depth 10
+  screws = cut hole(M3 countersunk) on panel.top at [{x: -29, z: 24}, {x: 29, z: 24}, {x: -29, z: 60}, {x: 29, z: 60}, {x: -29, z: 141}, {x: 29, z: 141}] through
+  b_scr  = cut hole(M3 countersunk) on panel.bottom at [{x: -28.6, z: 76}, {x: 28.6, z: 76}] through
+  beams  = add box(x: 5, y: 1.2, z: 62) at [{x: -20, y: -0.6, z: 6}, {x: 0, y: -0.6, z: 6}, {x: 20, y: -0.6, z: 6}]
+  brace  = add stroke([-20, 9], [0, 64], [20, 9], w: 5, h: 1.2) at {x: 0, y: 0, z: 0} along -y
+  rose   = add tube(od: 24, id: 18, h: 1.6) at {x: 0, y: 0, z: 154} along -y
+  petals = add polygon([0, 2], [2, 5], [0, 8], [-2, 5], h: 1.6) at {x: 0, y: 0, z: 154} along -y repeat 6 around rose.outside
+}
+part balcony material PLA color "#7a5230" {
+  tray   = box(x: 64, y: 20.5, z: 2.5) at {x: 0, y: -10.25, z: 69.5}
+  rail   = add box(x: 64, y: 2.5, z: 12) at {x: 0, y: -19.25, z: 69.5}
+  ends   = add box(x: 2.5, y: 20.5, z: 12) at [{x: 30.75, y: -10.25, z: 69.5}, {x: -30.75, y: -10.25, z: 69.5}]
+  blocks = add box(x: 11.2, y: 10, z: 12) at [{x: 26.4, y: -5, z: 69.5}, {x: -26.4, y: -5, z: 69.5}]
+  rods   = cut hole(d: rod + run, depth: 7.5) at [{x: hx, y: hy, z: 81.5}, {x: -hx, y: hy, z: 81.5}] along -z
+  taps   = cut hole(M3 tap, depth: 9) at [{x: 28.6, y: 0, z: 76}, {x: -28.6, y: 0, z: 76}] along -y
+}
+part rear material PLA color "#b98350" print: panel.bottom {
+  panel  = house(h: 3) at {x: 0, y: back, z: 0} along +y
+  screws = cut hole(M3 countersunk) on panel.top at [{x: -29, z: 24}, {x: 29, z: 24}, {x: -29, z: 84}, {x: 29, z: 84}, {x: -29, z: 141}, {x: 29, z: 141}] through
+}
+part roof material PLA color "#8f3b2e" print: slab.bottom {
+  slab = polygon([0, 187], [17.3, 171.3], [16, 170], [33.3, 155.3], [32, 154], [48.3, 140.3], [44, 136.3], [37.6, 142.7], [37.6, 116], [34.4, 116], [34.4, 145.9], [0, 180.3],
+                 [-34.4, 145.9], [-34.4, 116], [-37.6, 116], [-37.6, 142.7], [-44, 136.3], [-48.3, 140.3], [-32, 154], [-33.3, 155.3], [-16, 170], [-17.3, 171.3], h: 142) at {x: 0, y: 116, z: 0} along -y
+  trim_ = cut box(x: 4, y: 40, z: 26.5) at [{x: 36, y: -16, z: 115.9}, {x: -36, y: -16, z: 115.9}]
+  s_r  = cut hole(M3 clearance) at [{x: 38, y: 30, z: 122}, {x: 38, y: 80, z: 122}] along -x depth 6
+  s_l  = cut hole(M3 clearance) at [{x: -38, y: 30, z: 122}, {x: -38, y: 80, z: 122}] along +x depth 6
+}
+
+assembly {
+  shaft hinge +x at {x: 0, y: yc, z: zc} continuous "turn the handle"
+  cam with shaft
+  spacer with shaft
+  crank with shaft
+  knob with crank
+  bird_lever hinge +x at {x: 0, y: yb, z: zb} follows shaft steps [for k in 0..90: [4 * k, gam(0) - gam(bird_s(4 * k))]]
+  rod_lever with bird_lever
+  pin_lever with bird_lever
+  rocker hinge +x at {x: 0, y: yr, z: zr} follows shaft steps [for k in 0..90: [4 * k, turn_r(4 * k)]]
+  rod_rocker with rocker
+  pin_rocker with rocker
+  rod_p slide -y follows shaft steps [for k in 0..90: [4 * k, bird_s(4 * k)]]
+  carriage hinge +x at {x: 0, y: yp, z: zp} on rod_p follows shaft steps [for k in 0..90: [4 * k, tip(bird_s(4 * k))]]
+  rod_q with carriage
+  bird with carriage
+  door1 hinge -z at {x: -hx, y: hy, z: 0} follows shaft steps [for k in 0..90: [4 * k, door_a(4 * k)]]
+  door2 hinge +z at {x: hx, y: hy, z: 0} follows shaft steps [for k in 0..90: [4 * k, door_a(4 * k)]]
+  door_pin1 with door1
+  door_pin2 with door2
+}
+
+hardware M3x12 countersunk x6 at front.screws "front panel"
+hardware M3x12 countersunk x6 at rear.screws "back panel"
+hardware M3x12 countersunk x4 at base.screws "base"
+hardware M3x12 countersunk x2 at front.b_scr "balcony, from inside"
+hardware M3x12 pan x2 at roof.s_r "roof"
+hardware M3x12 pan x2 at roof.s_l "roof"
+hardware M3x12 countersunk x1 at carriage.screw "bird"
+hardware M3x12 pan x1 at crank.screw "handle to shaft"
+hardware M4x30 socket x1 at knob.bore "knob axle: the knob turns on it"
+
+// a hard turn on the knob with the works jammed; the lever pushing a stuck bird
+fixed crank.bore
+load 20 N on knob.body.side toward +y
+load 20 N on crank.tap toward +y
+fixed bird_lever.pivot, bird_lever.pin
+load 15 N on bird_lever.fork toward +y
+check safety_factor(crank) >= 2
+check safety_factor(bird_lever) >= 2
+check cycle(shaft)
+check top(bird, pose: "shaft=180") >= 115
+check stays_upright(base, push: 5 N)
+check fits_bed(roof, bed: size(220, 220, 250))

@@ -2953,7 +2953,7 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                 warns.push(
                     Diag::warning("W0522", format!("no straight screwdriver path to `{}.{feat}` (copy {i}): `{}` itself is in the way {} mm out from the hole", pm.name, pm.name, t(*t0)), span_of(&pm.name))
                         .path(format!("{}.{feat}", pm.name))
-                        .fix("move the hole where a driver can reach it straight on, or cut an access hole in front of it"),
+                        .fix(format!("move the hole where a driver can reach it straight on, or cut an access hole in front of it; where a short hex key or a spanner on the nut does it in {} mm, `accept` it with that", t(*t0))),
                 );
             }
           }

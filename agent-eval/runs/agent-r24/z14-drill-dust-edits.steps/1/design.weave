@@ -1,0 +1,96 @@
+design drill_dust_catcher "Drill dust catcher that a vacuum cleaner holds on the wall"
+// The wall is the plane y = 0; you stand at -y. The hose goes in from below.
+
+param hose_d = 35 in 30..38 "outside of the hose end"
+param hose_fit = 0.6 in 0.2..1.2 "play at the mouth; the socket tapers to 0.1 under the hose size"
+param hose_in = 36 in 25..40 "how far the hose goes in"
+param drill_max = 12 in 6..14
+param drill_play = 4 in 2..6 "hole larger than the largest drill: lets the air in"
+param width_all = 100 in 96..120
+param rim = 8 in 6..10 "width of the foam strip round the edge"
+param skin = 3 in 2.4..5
+param room = 10 in 8..12 "depth of the suction chamber"
+param foam = 2 in 1..3 "3 mm foam, squeezed"
+param suction_kpa = 8 in 3..20 "careful guess, with air leaking in round the drill"
+
+let zd = 108                              // height of the drill axis
+let R = width_all / 2
+let ri = R - rim
+let yf = -(foam + room)                   // floor of the chamber
+let ys = yf - skin                        // front of the plate
+let sock_od = hose_d + 6
+let ysock = -(foam + sock_od / 2)
+let z_top = hose_in + 3                   // top of the hose socket
+let cup_id = 34
+let cup_od = 46
+let duct = 14                             // dust duct, cup to hose
+let web = duct / 2 + 6
+let k = cup_od / 2 * 0.72              // where the cup's underside reaches 45 degrees
+let eave = zd + 6
+let o = rim * 0.41421
+
+// Outlines seen from the front (x, z). Roofs slope 45 degrees: no support.
+let outer = polygon([-R, 0], [R, 0], [R, eave + o, r: 14], [7 + o, eave + ri - 7 + rim, r: 14], [-7 - o, eave + ri - 7 + rim, r: 14], [-R, eave + o, r: 14])
+let chamber = polygon([-ri, rim], [-sock_od/2, rim], [-sock_od/2, z_top], [sock_od/2, z_top], [sock_od/2, rim], [ri, rim], [ri, eave, r: 6], [7, eave + ri - 7], [-7, eave + ri - 7], [-ri, eave, r: 6])
+// 45 degree roof over a level hole of radius r, flat for 2*w at the top
+let peak(r, w, h) = polygon([-0.72*r, 0.72*r], [0.72*r, 0.72*r], [w, 1.44*r - w], [-w, 1.44*r - w], h: h)
+
+// What holds it: chamber area only, without cup, webs and socket
+let hold_area = 2*ri*(eave - rim) + (ri + 7)*(ri - 7) - sock_od*(z_top - rim) - 3.1416*cup_od*cup_od/4 - 2*web*20
+let hold_n = hold_area * suction_kpa / 1000
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG, infill: 25, walls: 4 }
+mounted on wall
+
+part body material PETG print: -z color "#e8823a" {
+  plate  = outer(h: room + skin) at {x: 0, y: -foam, z: 0} along -y
+  soft   = fillet plate.top.edges 2
+  socket = add cylinder(d: sock_od, h: z_top) at {x: 0, y: ysock, z: 0}
+  hood   = add loft(circle(d: sock_od), ellipse(28, 9), at: [[0, 0, 0], [0, -9 - ysock, 36]]) at {x: 0, y: ysock, z: z_top}
+  hold   = cut chamber(h: room) at {x: 0, y: -foam, z: 0} along -y
+  // Dust cup round the drill, and its duct down to the hose
+  cup    = add cylinder(d: cup_od, h: room + 1) at {x: 0, y: -foam, z: zd} along -y
+  spine  = add polygon([-web, 60], [web, 60], [web, zd - 2*k + web], [k, zd - k], [-k, zd - k], [-web, zd - 2*k + web], h: room + 1) at {x: 0, y: -foam, z: 0} along -y
+  slant  = cut polygon([yf, 50], [-foam, 50], [-foam, 68 + room], [yf, 68], h: 2*web + 2) at {x: -web - 1, y: 0, z: 0} along +x
+  well   = cut cylinder(d: cup_id, h: room) at {x: 0, y: -foam, z: zd} along -y
+  roof   = cut peak(cup_id/2, 4.9, room) at {x: 0, y: -foam, z: zd} along -y
+  chute  = cut box(duct, room, h: zd - 60) at {x: 0, y: yf + room/2, z: 60}
+  drill  = cut cylinder(d: drill_max + drill_play, h: 40) at {x: 0, y: 0, z: zd} along -y
+  drill_r = cut peak((drill_max + drill_play)/2, 3, 40) at {x: 0, y: 0, z: zd} along -y
+  // Hose: tapered, stops on a ledge, then opens into chamber and duct
+  hose   = cut cone(hose_d + hose_fit, hose_d - 0.1, h: hose_in) at {x: 0, y: ysock, z: 0}
+  throat = cut cone(hose_d - 0.1, hose_d - 4, h: z_top - hose_in) at {x: 0, y: ysock, z: hose_in}
+  funnel = cut loft(circle(d: hose_d - 4), ellipse(20, 4), at: [[0, 0, 0], [0, yf + 3 - ysock, 30]]) at {x: 0, y: ysock, z: z_top}
+  lead   = chamfer edges(socket.bottom, hose) 0.8
+  // Sight notches in line with the drill
+  marks  = cut cylinder(d: 4, h: 40) at [{x: -R, y: 0, z: zd}, {x: R, y: 0, z: zd}, {x: 0, y: 0, z: eave + ri - 7 + rim}] along -y
+}
+part seal_edge material pefoam soft made: cut color "#30343a" {
+  strip = outer(h: foam) at {x: 0, y: 0, z: 0} along -y
+  open  = cut chamber(h: foam) at {x: 0, y: 0, z: 0} along -y
+  marks = cut cylinder(d: 4, h: foam) at [{x: -R, y: 0, z: zd}, {x: R, y: 0, z: zd}, {x: 0, y: 0, z: eave + ri - 7 + rim}] along -y
+}
+part seal_cup material pefoam soft made: cut color "#30343a" {
+  ring  = cylinder(d: cup_od, h: foam) at {x: 0, y: 0, z: zd} along -y
+  legs  = add polygon([-web, 68 + room], [web, 68 + room], [web, zd - 2*k + web], [k, zd - k], [-k, zd - k], [-web, zd - 2*k + web], h: foam) at {x: 0, y: 0, z: 0} along -y
+  well  = cut cylinder(d: cup_id, h: foam) at {x: 0, y: 0, z: zd} along -y
+  roof  = cut peak(cup_id/2, 4.9, foam) at {x: 0, y: 0, z: zd} along -y
+  chute = cut box(duct, foam, h: zd - 60) at {x: 0, y: -foam/2, z: 60}
+}
+part tool reference color "#9aa3ad" {       // largest drill, chuck close to the plate
+  bit   = cylinder(d: drill_max, h: 60) at {x: 0, y: 0, z: zd} along -y
+  chuck = add cylinder(d: 44, h: 50) at {x: 0, y: ys - 3, z: zd} along -y
+}
+
+// Hard suction (20 kPa, sealed) on the front, and a tug on the hose
+fixed body.plate.bottom
+pressure 0.02 MPa on body.plate.top
+loadcase tug { load 40 N on body.socket.side toward -y }
+check safety_factor(body, ignore: [hood, funnel, soft, marks, lead, roof, drill_r, throat]) >= 3
+check deflection(body, ignore: [hood, funnel, soft, marks, lead, roof, drill_r, throat]) <= 1 mm
+check hold_n >= 40                        // N, at suction_kpa
+check single_solid(body)
+check min_wall(body) >= 1.6
+check gap(tool.chuck, body) >= 2
+check printable(body)
+check fits_bed(body, bed: size(220, 220, 250))

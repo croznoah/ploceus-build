@@ -1,0 +1,100 @@
+design dishwasher_roller "39 mm lower-basket rollers for a 9 mm barbed plastic stub: one stiff, one with a soft tread"
+
+// ---- the stub on your basket ----
+param pin_d = 9 in 7..11           // stub, behind the barb
+param pin_l = 14 in 11..25         // bracket to the very tip, barb included
+param barb_l = 3 in 1..6           // length of the barb: its catching edge to the tip (measure)
+param barb_d = 10.5 in 8..14       // widest part of the barb (measure)
+param slot_w = 2.5 in 1..5         // slot in the stub (measure)
+// ---- the wheel ----
+param wheel_d = 39 in 36..50
+param tread_w = 12 in 8..14
+param play = 0.4 in 0.2..0.8       // stub to bore, on the diameter
+param end_play = 0.3 in 0.2..1     // hub to barb
+param rim = 3
+param web = 4
+// ---- soft tread ----
+param tread_t = 3 in 2..4          // rubber thickness in the middle
+param key = 1                      // how far the tread's rib sits down between the core's edges
+param lip = 1.5                    // width of those edges
+param squeeze = 0.3 in 0..0.8      // tread printed this much tighter than the core, on the diameter
+
+let axle = wheel_d / 2
+let x0 = 0.5                       // gap to the bracket
+let bore_d = pin_d + play
+let catch_x = pin_l - barb_l       // where the barb catches
+let hub_l = catch_x - end_play - x0
+let hub_od = bore_d + 7
+
+let ys = [-28, 28]                 // the two rollers side by side: stiff, soft
+let seat_r = wheel_d / 2 - tread_t // core under the rubber
+let core_in = seat_r - 2.5         // inside of the core's rim
+let core_hub = bore_d + 5.6
+
+for i in 1..2 {
+  part stub[i] reference {
+    plate = box(x: 2, y: 24, z: 20) at {x: -1, y: ys[i], z: axle - 4}
+    rod   = add cylinder(d: pin_d, h: catch_x + 0.1) at {x: 0, y: ys[i], z: axle} along +x
+    barb  = add cone(barb_d, pin_d - 1, h: barb_l) at {x: catch_x, y: ys[i], z: axle} along +x
+    slit  = cut box(x: 10, y: 20, z: slot_w) at {x: pin_l - 5, y: ys[i], z: axle - slot_w / 2}
+  }
+}
+
+// variant 1: stiff, one piece
+part wheel_stiff material ASA print: -x {
+  tyre  = cylinder(d: wheel_d, h: tread_w) at {x: x0, y: ys[1], z: axle} along +x
+  dish  = cut cylinder(d: wheel_d - 2 * rim, h: tread_w) at {x: x0 + web, y: ys[1], z: axle} along +x
+  hub   = add cylinder(d: hub_od, h: hub_l) at {x: x0, y: ys[1], z: axle} along +x
+  bore  = cut cylinder(d: bore_d, h: hub_l + 2) at {x: x0 - 1, y: ys[1], z: axle} along +x
+  drain = cut cylinder(d: 5, h: web + 2) at {x: x0 - 1, y: ys[1], z: axle + (hub_od / 2 + wheel_d / 2 - rim) / 2} along +x repeat 6 around tyre.side
+  soft  = fillet tyre.top.edges 1
+  foot  = chamfer edges(tyre.bottom, tyre.side) 0.6
+  mouth = chamfer edges(tyre.bottom, bore) 1.2      // lead-in: squeezes the barb. The outer end stays sharp to hold it
+}
+
+// variant 2: stiff core, rubber tread stretched over it
+part core material ASA print: -x {
+  body  = revolve(polygon([0, 0], [seat_r + key, 0], [seat_r + key, lip], [seat_r, lip + key], [seat_r, tread_w - lip - key], [seat_r + key, tread_w - lip], [seat_r + key, tread_w], [0, tread_w])) at {x: x0, y: ys[2], z: axle} along +x
+  dish  = cut cylinder(d: 2 * core_in, h: tread_w) at {x: x0 + web, y: ys[2], z: axle} along +x
+  hub   = add cylinder(d: core_hub, h: hub_l) at {x: x0, y: ys[2], z: axle} along +x
+  bore  = cut cylinder(d: bore_d, h: hub_l + 2) at {x: x0 - 1, y: ys[2], z: axle} along +x
+  drain = cut cylinder(d: 4, h: web + 2) at {x: x0 - 1, y: ys[2], z: axle + (core_hub / 2 + core_in) / 2} along +x repeat 6 around hub.side
+  mouth = chamfer edges(body.bottom, bore) 1.2
+}
+part tread soft material TPU print: -x color "#303438" {
+  ring  = cylinder(d: wheel_d, h: tread_w) at {x: x0, y: ys[2], z: axle} along +x
+  seat  = cut revolve(polygon([0, 0], [seat_r + key - squeeze/2, 0], [seat_r + key - squeeze/2, lip], [seat_r - squeeze/2, lip + key], [seat_r - squeeze/2, tread_w - lip - key], [seat_r + key - squeeze/2, tread_w - lip], [seat_r + key - squeeze/2, tread_w], [0, tread_w])) at {x: x0, y: ys[2], z: axle} along +x
+  round = fillet edges(ring.top, ring.side) 1
+  foot  = chamfer edges(ring.bottom, ring.side) 0.6
+}
+
+assembly {
+  wheel_stiff hinge +x at {x: 0, y: ys[1], z: axle} continuous "rolls on the stub"
+  core hinge +x at {x: 0, y: ys[2], z: axle} continuous "rolls on the stub"
+  tread with core
+}
+
+check single_solid(wheel_stiff)
+check single_solid(core)
+check single_solid(tread)
+check min_wall(wheel_stiff) >= 2
+check min_wall(core) >= 1.2
+check min_wall(tread) >= 1.6
+check barb_d - bore_d >= 0.6               // the barb has something to catch on
+check slot_w - (barb_d - bore_d) >= 0.3    // and the slot can close enough to let it through
+
+// a full basket pulled out over the door: 60 N on one roller, in 70 degC water
+ambient 70 degC
+fixed wheel_stiff.bore.side
+fixed core.bore.side
+load 60 N on wheel_stiff.tyre.side toward +z
+load 60 N on tread.ring.side toward +z
+// ASA keeps about half its strength at 70 degC, so 6 here is about 3 hot. (heat_safety is no use here:
+// it takes the bore as clamped to the stub and unable to grow, but it has play and turns freely.)
+check safety_factor(wheel_stiff) >= 6
+check assembly_safety(core, tread) >= 6
+check keeps_shape(wheel_stiff)
+check keeps_shape(core)
+check keeps_shape(tread)
+accept W0585 wheel_stiff "the slotted stub squeezes shut to pass the bore; the wheel does not bend"
+accept W0585 core "the slotted stub squeezes shut to pass the bore; the wheel does not bend"

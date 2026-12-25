@@ -1,0 +1,21 @@
+design napkin_rings "Four napkin rings with raised letters A, B, C, D"
+
+param inner_d = 40 in 30..55      // napkin opening
+param wall = 3 in 2..5
+param ring_h = 30 in 20..45
+param letter = 17 in 8..26        // capital height
+param raise = 1.2 in 0.6..2       // how far letters stand out
+
+let pitch = inner_d + 2*wall + 6   // the row of four fits a 220 mm bed
+
+for i, name in ["A", "B", "C", "D"] {
+  part ring[i] material PLA {
+    body  = tube(od: inner_d + 2*wall, id: inner_d, h: ring_h) at {x: (i - 2.5)*pitch, y: 0, z: 0}
+    top_round  = fillet body.top.edges 1.2
+    foot = chamfer body.bottom.edges 0.8
+    mark  = add text(name, size: letter, h: raise, bold: true) on body.outside at {angle: -90, z: ring_h/2}
+  }
+  check single_solid(ring[i])
+  check min_wall(ring[i]) >= 1.6
+}
+check fits_bed(ring[1], bed: size(220, 220, 250))

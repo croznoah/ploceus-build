@@ -1,0 +1,45 @@
+- Faces: `top`, `bottom`, and `side(i)`, the face swept by the segment from point i to point i + 1 (counted from 1; the last segment closes back to point 1). A rounded corner at point i is `round(i)`. A `side(i)` face takes features like any side face: a shape's first size runs along it, its second up, `h` out of it (`add box(6, 2, h: 1) on body.side(2)` on the segment from [40, 0] to [40, 10] lands at x 40..41, y 2..8).
+
+
+## A line of one width: `stroke`
+
+`stroke(p1, p2, …, w: )` is the outline of a line `w` wide through the points, which are its middle. For hooks, clips, S and U shapes, bent-strip brackets and winding channels: give the middle line, not both sides.
+
+```
+s_hook = stroke([14, 8], [14, 0], [-10, 0], [-10, 32], [16, 32], [16, 62], [-12, 62], [-12, 54], w: 6, r: 12, h: 10, round: true)
+```
+
+- `r:` is the bend radius at the middle of the line, for every bend; `[x, y, r]` sets one. A U-turn is two square bends with `r:` half the distance between the legs. `round: true` puts half a disc round each end point: the shape reaches `w`/2 past it, so an eye for a pin is a hole at the end point.
+- `spline([x, y], …)` between two points runs through them smoothly (ends stay square then). Its first and last faces are `side(start)` and `side(end)`; a named point (`tip: [30, 0]`) names the bend there.
+- It goes wherever `polygon` does: `along -y` to draw it from the side, `cut stroke(…, w: 4, depth: 2) on lid.top` for a groove.
+
+## Shapes drawn from the side
+
+Many objects are easiest to draw as seen from the side and then made as wide as they are: stands, wedges, ramps, brackets, hooks, door stops, steps. Draw the side outline with `polygon` and place it `along` a level direction. The outline's second coordinate is always up (+z), whichever way it runs:
+
+- `along +x` or `along -x`: points are (y, z), as in the right view; the shape runs that way from the `at` point.
+- `along +y` or `along -y`: points are (x, z), as in the front view.
+- `along +z` or `along -z`: points are (x, y), as seen from above.
+- The same for `add` and `cut`, and `spin` or `tilt` turns the outline from there.
+- Points are measured from the `at` point: with `at {x: 0, y: -22, z: 34}`, the point [-60, 0] is at x -60, z 34.
+
+```
+desk_bag_hook: slips over a 25 mm desk edge, carries a backpack under the desk
+built in 2 ms, 2 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0323 hook.body (each with its fix under `problems` at the end)
+
+part desk (reference): 240 x 160 x 25 mm (x -240..0, y -80..80, z -25..0), 960,000 mm³, 6 faces
+  top  box 240x160x25 at …      +960,000 mm³  [x -240..0, y -80..80, z -25..0]
+
+part hook (PETG, printed): nothing built
+  body  stroke(…, …, …, …, …, w: t, r: …, h: width, round: true)              FAILED (see problems)
+note[N0202] bill of materials: make nothing; not made here (reference) desk
+
+problems
+error[E0323] hook.body: expected a length, got a list
+  --> design.weave:22:97
+   |  body = stroke([-arm, t/2], [t/2, t/2], [t/2, z_low], [x_tip, z_low], [x_tip, z_tip], w: t, r: [0, r_mid, r_mid], h: width, round: true) along -y at {x: 0, y: width/2, z: 0}
+   |                                                                                                ^^^^^^^^^^^^^^^^^
+end: 1 error, 0 warnings; first error[E0323] hook.body; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 32 ms)

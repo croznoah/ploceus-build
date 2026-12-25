@@ -33,7 +33,7 @@ examples/designs/terrace.weave	29.1734	187.4
 examples/designs/vent.weave	5.4459	35.9
 examples/designs/vessel.weave	48.6697	312.7
 examples/dice_tower.weave	5.2149	33.5
-examples/fan_case.weave	47.6300	328.6
+examples/fan_case.weave	86.1474	551.7
 examples/four_bar.weave	1.7052	11.0
 examples/gear_pair/design.weave	6.0781	39.1
 examples/hinged_box.weave	11.3935	73.2
@@ -52,5 +52,6 @@ examples/rounded_gears.weave	51.9847	334.0
 examples/sensor_box.weave	4.5300	29.1
 examples/shaft_bracket.weave	1.4100	9.7
 examples/soap_dish.weave	20.4006	131.1
-examples/vented_enclosure.weave	51.2670	353.7
+examples/vented_enclosure.weave	63.4413	406.3
+examples/walking_unicorn.weave	452.8343	2900.0
 examples/wall_shelf.weave	13.9552	89.7

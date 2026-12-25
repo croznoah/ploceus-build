@@ -54,7 +54,7 @@ pub fn parse_knowing(src: &str, base: u32, there: &Elsewhere) -> (File, Vec<Diag
             return (File { items: vec![] }, vec![d]);
         }
     };
-    let mut p = Parser { src: src.to_string(), base, t: tokens, pos: 0, depth: 0, stmt_indent: 0, lets: vec![], diags: vec![], in_assembly: false, in_hardware: false, part_name: String::new(), accepts: vec![] };
+    let mut p = Parser { src: src.to_string(), base, t: tokens, pos: 0, depth: 0, stmt_indent: 0, lets: vec![], diags: vec![], in_assembly: false, in_hardware: false, part_name: String::new(), accepts: vec![], closed: None };
     let mut items = p.file();
     items.append(&mut p.accepts);
     (File { items: values_first(items) }, p.diags)
@@ -207,6 +207,8 @@ struct Parser {
     /// Indentation of the statement being parsed: deeper lines continue it.
     stmt_indent: usize,
     diags: Vec<Diag>,
+    /// The part whose block ended last.
+    closed: Option<String>,
     /// Inside an `assembly` block: its own clause words count too (`ASSEMBLY_WORDS`).
     in_assembly: bool,
     /// In a `hardware` line, where `washer:` is a clause.
@@ -488,7 +490,11 @@ impl Parser {
                 let value = self.expr()?;
                 Item::Let { name, value, span: start.to(self.prev_span()) }
             }
-            "part" => Item::Part(self.part()?),
+            "part" => {
+                let p = self.part()?;
+                self.closed = Some(p.name.name.clone());
+                Item::Part(p)
+            }
             // `reference phone { … }` is `part phone reference { … }`.
             "reference" if matches!(self.peek2(), Tok::Ident(_)) => {
                 let kw = Ident { name: "reference".into(), span: self.span() };
@@ -551,7 +557,10 @@ impl Parser {
             other => {
                 let mut d = Diag::error("E0103", format!("`{other}` does not start an item"), start);
                 if let Tok::Sym("=") = self.peek2() {
-                    d = d.fix("features go inside a part { … } block; top-level values use `let` or `param`");
+                    d = d.fix(match &self.closed {
+                        Some(p) => format!("features go inside a part {{ … }} block, and `{p}`'s has ended above this line: if `{other}` belongs to it, there is a `}}` too many before it; top-level values use `let` or `param`"),
+                        None => "features go inside a part { … } block; top-level values use `let` or `param`".to_string(),
+                    });
                 } else if let Some(s) = suggest(other, ITEM_WORDS.iter().copied()) {
                     d = d.fix(format!("did you mean `{s}`?"));
                 } else {

@@ -1270,3 +1270,40 @@ Open: a peak at the edge of a `fixed` face on a bolt is not discounted; W0731 fo
 of the check, up to 6 degrees late over a long range; a part that turns 45 degrees and is then pulled is not found by `assembles`; a ball joint with a range each way; a spring between two
 parts; a check that a sequence is blocked; the play of a toleranced shaft at both ends; no picture when a build stops at an error; a weight worked out from params (`weighs (6 * m) kg`);
 and the open points of r21.
+
+## Agent rounds r23 and r24 (agent-r23, agent-r24, Opus 5.6 medium, 2026-12-25): 28/28 pass; heat through thin sheet, and joints with a part left out
+
+Run at the same time on two computers. 28/28 passed and judged good by eye: mean 265 and 273 s, median 218 and 259 s, $15.69 and $15.03. Failed builds 23 and 25 of
+94 (24% and 27%), 5 and 4 that ran out of time, five and seven of 14 first builds clean. The build still gave wrong answers in both, so neither counts as clean.
+
+Fixed, the wrong answers first:
+- **Heat did not go through sheet thinner than a cell of the grid.** A 3 mm cradle on a heating mat "did not touch" it, and the mat read 64 °C for 21. The grid has planes at the parts' flat
+  faces now, and a slanting sheet stays joined from cell to cell. Over 13 past enclosures the error against a grid three times as fine went from 2.9–17.5 °C to 0.4–6.7.
+- **`temperature(battery) >= 5 degC` passed on the hottest point** (18.5 °C, with a mean of 5.1). `>=` asks of the coldest point now.
+- **`flex_force` of fingers that move on their own** was shared out as if they were one: 0.036 N for 1.17. Each goes all the way.
+- **`safety_factor` of a part in plain compression** read 0.31 for 1.48: the quick bound took the middle of the held faces by their triangles, not their area, and a section inside the flat end.
+  The advice for such a part was to add a rib; it is more material across.
+- **`assembly_safety` did not see screws in a plain `hole(d: 9)`** that a `hardware` line puts there ("no screw to pull on"), nor said that a bearing without a material was not in the solve.
+  A part that such a bearing holds "came off"; now there is no figure, and the bearing is named.
+- **Large joined solves ran out of time** (five of 28 designs). While it settles which spots press, a tenth of the accuracy does: 28 s became 13 for a tilting table of six parts, with
+  the same answer; 14 past designs give the same figures. Solves of many pieces have 20 s instead of 14.
+- **A joint "runs on until `bracket` meets `arm`"** where a stud stops it 20 degrees sooner: the first part in the file was named, not the first met.
+- **A lid swung through the table it stands on** and "moves freely, hits nothing". W0570 says from which angle, and how deep.
+- **Stress at microscopic nicks and at holes in sheet**: a round in a hub read as a sharp edge, a spike in a lid. Small holes in one-layer sheet are meshed finer.
+- `assembly_order` always kept the largest part till last to come off; a bracket that hooks over the rest is taken off first now, unless a part is named.
+- `"arm={a}"` in a pose, negative loop values in `"{a}"`, and a function whose result is an `if` in a longer sum.
+- Messages: W0755 of two parts that overlap on purpose; W0750 offered a post in the place of the other half of a hinge, "built and checked" and "not tried" at once; "see W0570" with none there;
+  "inf mm"; E0103 names the part that a `}` too many ended; W0641 offers a square inside a round face, not round it; W0530 at a corner of two radii; W0522 says a short key will do;
+  a figure is no hinge with a nose; E0641 "a later feature removed them"; "the machine was not busy".
+- Guides: the smallest bend radius by metal; the ends of a round `stroke`; a load shared by faces of one part.
+
+Checked against the old build over rounds 10 to 24: every figure that moved was looked at. Heat against a grid of 0.7 to 1.2 million cells: 51.7 °C for 51.5, 45.3 for 41.4 (it was 51.6),
+79.8 for 79.9, 81 for 82.2 (it was 75.8). A hook and a hub keep their figure when a round changes a little (2.5 to 2.8, 1.0 to 1.3), where they went from 6.1 to 6.9 and from 1.3 to 3.4.
+
+Open: a tube clamped over its outside reads 1.6 to 3.2 as its size changes by a tenth of a millimetre (the edge of a rigid clamp has no finite stress; 3.2 is plain bending);
+welds onto round tube are not counted; a touching pair of metal parts with nothing holding them, when one is a `reference`; a joined solve with a freely turning lever jumps from round to
+round; two forces for one push (the check's, and the loads block's upper estimate); W0544 for paper under corner marks; the strain peak of a `flex_strain` at a tiny edge is not called one;
+W0751 of a loft's corners; the free length in front of a screw against common tools; a peak heat figure in a thin lid still up to 7 °C high; and the open points of r22.
+
+Asked for in more than one round, and not there: a check of springy arms (force in and out, clicks, which way it locks); a belt round its pulleys; a joint for a print too large for the bed;
+any check in a named pose; the pull on wood screws; loads carried through pins and bearings by statics; an outline offset for lofts.

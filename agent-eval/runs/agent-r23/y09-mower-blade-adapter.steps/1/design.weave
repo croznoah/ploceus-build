@@ -1,0 +1,108 @@
+design mower_blade_adapter "Keyed steel hub: 7/8 in crankshaft to a 20 mm bore mower blade"
+
+// ---- what it fits ----
+param shaft_d   = 22.225 in 19..26      // 7/8 in crankshaft
+param key_w     = 4.7625 in 3..7        // 3/16 in square key
+param key_l     = 25.4 in 15..32        // 1 in of key: this length sets the breaking torque
+param blade_t   = 3 in 2..6
+param blade_hole = 20 in 15..26
+param drive_gap = 50 in 44..70          // the two 8 mm holes, middle to middle
+param blade_l   = 500 in 300..600       // ASSUMED, not given
+param blade_w   = 55 in 40..80          // ASSUMED, not given
+// ---- the hub ----
+param sleeve_d  = 38 in 34..42
+param flange_d  = 72 in 66..90
+param flange_t  = 12 in 10..16
+param web_t     = 7 in 5..9             // steel between shaft end and blade
+param hub_h     = 40 in 30..50
+param washer_d  = 30 in 26..32
+param washer_t  = 4 in 3..6
+
+let bore_d   = shaft_d + 0.015
+let relief_h = 2.5
+let slot_z   = web_t + relief_h                 // keyway starts above the tool relief
+let slot_y   = 24.49 - shaft_d / 2              // 0.964 in across bore and keyway
+let key_y0   = 19.58 - shaft_d / 2              // floor of the shaft's own keyway
+// ---- strike numbers (N, mm, MPa) ----
+let key_break_n  = 0.6 * 440 * key_w * key_l     // 1018 key shears off (tensile 440 MPa)
+let key_break_nm = key_break_n * shaft_d / 2 / 1000
+let engine_nm    = 5 * 745.7 / (2 * 3.14159 * 3000 / 60)
+let bolt_n       = key_break_nm * 1000 / drive_gap   // on each M8, no help from friction
+let bolt_break_n = 0.6 * 1040 * 36.6             // M8 class 10.9 across its thread
+
+part hub material aisi4140 made: machined {
+  flange  = cylinder(d: flange_d, h: flange_t)
+  sleeve  = add cylinder(d: sleeve_d, h: hub_h - flange_t) on flange.top
+  pilot   = add cylinder(d: blade_hole - 0.1, h: blade_t - 0.5) on flange.bottom
+  bore    = cut cylinder(d: bore_d, h: hub_h - web_t + 1) at {x: 0, y: 0, z: web_t}
+  relief  = cut cylinder(d: 2 * slot_y + 1, h: relief_h) at {x: 0, y: 0, z: web_t}
+  keyway  = cut box(key_w + 0.05, slot_y, h: hub_h - slot_z + 1) at {x: 0, y: slot_y / 2, z: slot_z}
+  centre  = cut hole(d: 10) on pilot.top at {x: 0, y: 0} through
+  drive   = cut hole(M8 tap) on flange.bottom at {x: -drive_gap / 2, y: 0}, {x: drive_gap / 2, y: 0} through
+  root    = fillet edges(sleeve.side, flange.top) 1.5
+  kw_r    = fillet edges(keyway.side(+y), [keyway.side(+x), keyway.side(-x)]) 0.4
+  rim     = chamfer edges(flange.side, [flange.top, flange.bottom]) 1
+  lip     = chamfer edges(sleeve.top, sleeve.side) 1
+}
+part washer material aisi1045 made: machined {
+  disc = cylinder(d: washer_d, h: washer_t) at {x: 0, y: 0, z: -blade_t - washer_t}
+  eye  = cut hole(d: 10) on disc.bottom through
+}
+part blade reference {
+  bar   = box(blade_l, blade_w, h: blade_t) at {x: 0, y: 0, z: -blade_t}
+  eye   = cut hole(d: blade_hole) on bar.bottom at {x: 0, y: 0} through
+  holes = cut hole(d: 8) on bar.bottom at {x: -drive_gap / 2, y: 0}, {x: drive_gap / 2, y: 0} through
+}
+part crank reference {
+  shaft = cylinder(d: shaft_d, h: 60) at {x: 0, y: 0, z: web_t}
+  slot_ = cut box(key_w, 10, h: 45) at {x: 0, y: key_y0 + 5, z: web_t}
+  tap_  = cut cylinder(d: 9.6, h: 26) at {x: 0, y: 0, z: web_t}
+}
+part key reference {
+  bar = box(key_w, key_w, h: key_l) at {x: 0, y: key_y0 + key_w / 2, z: web_t}
+  brk = chamfer edges([bar.side(+y), bar.side(-y)], [bar.side(+x), bar.side(-x)]) 0.4
+}
+part centre_bolt reference {
+  head  = hex(af: 14.29, h: 6) at {x: 0, y: 0, z: -blade_t - washer_t - 6}
+  shank = add cylinder(d: 9.5, h: 31.75) at {x: 0, y: 0, z: -blade_t - washer_t}
+}
+assembly { }
+hardware M8x16 hex head screw x2 at blade.holes "class 10.9, medium threadlocker, 35 N*m"
+hardware "3/8-24 x 1-1/4 in hex bolt, grade 8, threadlocker, 50 N*m" x1
+hardware "3/16 in square key, 1 in long, plain 1018 steel (not hardened)" x1
+
+// A strike hard enough to shear the key: its force on the keyway wall, the shaft pushing back
+loadcase strike {
+  fixed hub.drive
+  load (key_break_n) N on hub.keyway.side(+x) within z 9.5..32.4 toward +x
+  load (key_break_n) N on hub.bore.side toward -x
+}
+// Blade tip kicked up or down: 60 N*m, about twice what bends a 3 mm blade
+loadcase kick {
+  fixed hub.bore
+  torque 60 N*m on hub.flange.bottom around +y
+}
+// Centre bolt at full tension, pulling the flange up against the shaft end
+loadcase clamp {
+  fixed hub.bore.floor
+  load 26000 N on hub.flange.bottom toward +z
+}
+// Every power stroke: 4 x the mean torque
+loadcase running {
+  fixed hub.bore
+  torque (4 * engine_nm) N*m on hub.flange.bottom around +z cycles: 10000000
+}
+check single_solid(hub, washer)
+check makeable(washer)      // hub: relief is an inside lathe groove, keyway is slotted; no milling cutter does either
+check safety_factor(hub, case: strike) >= 1.5
+check safety_factor(hub, case: kick) >= 2
+check safety_factor(hub, case: clamp) >= 1.5
+check fatigue(hub, case: running) >= 2
+check key_break_nm / engine_nm >= 10
+check bolt_break_n / bolt_n >= 2
+check min_wall(hub) >= 3
+tolerance hub.bore H7
+tolerance hub general medium
+accept W0544 key "stays with the shaft; the hub is pulled off it"
+accept W0762 hub "the relief groove is turned with an inside grooving tool on the lathe"
+accept W0761 hub "the keyway is slotted or shaped down to the relief groove, not milled"

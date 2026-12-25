@@ -1,0 +1,154 @@
+design inverter_box "Wall box in folded steel for a 45 W-loss inverter, fan in the floor, outlets under a rain hood"
+
+// Wall face is y = 0, the box stands out toward -y, air goes in at the floor and out at the sides under the hood
+param t      = 1.5 mm              // sheet
+param w      = 200 in 190..260     // box, outside
+param h      = 310 in 300..380
+param deep   = 110 in 110..130       // base tray, front to back
+param gap_h  = 20 in 14..30        // air way between box side and hood skirt
+param loss   = 45 in 10..80        // W
+param on_sink = 0.75 in 0.5..1      // share of the loss made on the heatsink (assumed)
+let play   = 0.3
+let lift   = 10                    // standoffs behind the board
+let bz     = 62                    // lower end of the board
+let bw     = 120
+let bl     = 200
+let sink_w = 40                    // heatsink, within the board's 120
+let back   = -(t + lift)           // the board's rear face
+let pts    = [for x in [-54, 14], z in [bz + 6, bz + bl - 6]: {x: x, z: z}]
+let fan_x  = 22
+let fan_y  = -47
+let fan_pts = [for x in [-35.75, 35.75], y in [-35.75, 35.75]: {x: fan_x + x, y: fan_y + y}]
+let glands = [{x: -76, y: -26}, {x: -76, y: -62}, {x: -41, y: -44}]
+let wall_pts = [for x in [-70, 70], z in [44, h - 24]: {x: x, z: z}]
+let lid_y  = -(deep - 11)
+let lid_z  = [{y: lid_y, z: 40}, {y: lid_y, z: 190}]
+let hood_pts = [{y: -18, z: 240}, {y: -56, z: 240}]
+let vent_pts = [for i in 0..5: {y: -13 - i*10, z: h - 32}]
+let roof_z = h + play + t + 3      // underside of the hood
+let skirt  = 90
+let hood_d = deep + 18
+let hx     = w/2 + gap_h           // inside of a skirt
+
+material painted from dx51d { finish: painted }
+material copper_board from g10 { conductivity: 10 W/m/K }
+
+material windings from copper { conductivity: 30 W/m/K, finish: painted }     // copper wire round ferrite, on the low side
+
+mounted on wall
+
+part board reference material copper_board {
+  pcb   = box(x: bw - sink_w, y: 1.6, z: bl) at {x: -sink_w/2, y: back - 0.8, z: bz}
+  caps  = add box(x: 40, y: 35, z: 25) at {x: -25, y: back - 19.1, z: bz + 150}
+  term  = add box(x: 60, y: 20, z: 16) at {x: -25, y: back - 11.6, z: bz + 2}
+  mount = cut hole(d: 3.4) on pcb.side(-y) at pts through
+}
+part trafo reference material windings {
+  body = box(x: 45, y: 40, z: 50) at {x: -25, y: back - 21.6, z: bz + 75}
+}
+part heatsink reference material aluminium {
+  base = box(x: 6, y: 50, z: bl) at {x: bw/2 - sink_w + 3, y: back - 25, z: bz}
+  fins = add box(x: sink_w - 5, y: 2, z: bl) at [for i in 0..6: {x: bw/2 - (sink_w - 5)/2, y: back - 1 - i*8, z: bz}]
+}
+part fan reference {
+  frame = box(80, 80, h: 25) at {x: fan_x, y: fan_y, z: t}
+  bore  = cut cylinder(d: 76, h: 27) at {x: fan_x, y: fan_y, z: t - 1}
+  hub   = add cylinder(d: 32, h: 25) at {x: fan_x, y: fan_y, z: t}
+  arms  = add box(78, 4, h: 3) at {x: fan_x, y: fan_y, z: t + 22}
+  holes = cut hole(d: 4.4) on frame.top at fan_pts through
+}
+// self-clinching standoffs, flush with the back of the sheet
+for i in 1..4 {
+  part post[i] reference material steel {
+    body   = hex(af: 6, h: lift) at {x: pts[i].x, y: -t, z: pts[i].z} along -y
+    spigot = add cylinder(d: 4.2, h: t + 1) at {x: pts[i].x, y: 0, z: pts[i].z} along -y
+    bore   = cut hole(M3 tap, depth: 8.5) on body.top
+  }
+}
+// M4 weld nuts inside the box's sides: two a side for the lid, two for the hood
+let nut_pts = [lid_z[1], lid_z[2], hood_pts[1], hood_pts[2]]
+for i in 1..4 {
+  part nut_l[i] reference material steel {
+    body = hex(af: 9, h: 3.2) at {x: -w/2 + t, y: nut_pts[i].y, z: nut_pts[i].z} along +x
+    bore = cut hole(M4 tap) on body.top through
+  }
+  part nut_r[i] reference material steel {
+    body = hex(af: 9, h: 3.2) at {x: w/2 - t, y: nut_pts[i].y, z: nut_pts[i].z} along -x
+    bore = cut hole(M4 tap) on body.top through
+  }
+}
+for i in 1..2 {
+  part spacer_l[i] material steel made: machined {
+    body = tube(od: 9, id: 4.4, h: gap_h) at {x: -w/2, y: hood_pts[i].y, z: hood_pts[i].z} along -x
+  }
+  part spacer_r[i] material steel made: machined {
+    body = tube(od: 9, id: 4.4, h: gap_h) at {x: w/2, y: hood_pts[i].y, z: hood_pts[i].z} along +x
+  }
+}
+
+part base material painted made: sheet {
+  body       = folded_tray(w, h, h: deep, t: t) at {x: 0, y: 0, z: h/2} along -y
+  wall_holes = cut hole(d: 5.5) on body.top at wall_pts through 3
+  post_holes = cut hole(d: 4.2) on body.top at pts through 3
+  inlet      = cut hole(d: 6) on body.front.side(-y) at hexgrid(8, d: 64, centre: {x: fan_x, y: fan_y}) through 3
+  fan_holes  = cut hole(M4 clearance) on body.front.side(-y) at fan_pts through 3
+  gland      = cut hole(M20 cable gland) on body.front.side(-y) at glands through 3
+  earth      = cut hole(M5 clearance) on body.front.side(-y) at {x: 82, y: -40} through 3
+  out_l      = cut slot(5, 40) on body.left.side(-x) at vent_pts through 3
+  out_r      = cut slot(5, 40) on body.right.side(+x) at vent_pts through 3
+  side_l     = cut hole(M4 clearance) on body.left.side(-x) at nut_pts through 3
+  side_r     = cut hole(M4 clearance) on body.right.side(+x) at nut_pts through 3
+}
+part lid material painted made: sheet {
+  body  = folded_tray(w + 2*(t + play), h + 2*(t + play), h: 24, t: t) at {x: 0, y: -(deep + 1.5 + t), z: h/2} along +y
+  scr_l = cut hole(M4 clearance) on body.left.side(-x) at lid_z through 3
+  scr_r = cut hole(M4 clearance) on body.right.side(+x) at lid_z through 3
+}
+part hood material painted made: sheet {      // roof and two skirts, an upstand at the wall
+  roof    = stroke([-hx - t/2, roof_z - skirt], [-hx - t/2, roof_z + t/2], [hx + t/2, roof_z + t/2], [hx + t/2, roof_z - skirt], w: t, r: 1.5 + t/2, h: hood_d - 6) at {x: 0, y: -6, z: 0} along -y
+  upstand = add stroke([-8, roof_z + t/2], [-t/2, roof_z + t/2], [-t/2, roof_z + 20], w: t, r: 1.5 + t/2, h: 2*hx - 10) at {x: -hx + 5, y: 0, z: 0} along +x
+  scr_l   = cut hole(M4 clearance) at [for p in hood_pts: {x: -hx - t, y: p.y, z: p.z}] along +x through 3
+  scr_r   = cut hole(M4 clearance) at [for p in hood_pts: {x: hx + t, y: p.y, z: p.z}] along -x through 3
+}
+
+hardware M4x35 pan x4 at base.fan_holes nut: lock "fan, from below"
+hardware M20 cable gland x3 at base.gland "12 V +, 12 V -, 230 V"
+hardware M5x16 pan x1 at base.earth nut: lock "earth"
+hardware M3x8 pan x4 at board.mount "board"
+hardware M4x10 pan x2 at lid.scr_l "lid"
+hardware M4x10 pan x2 at lid.scr_r "lid"
+hardware M4x30 pan x2 at hood.scr_l "hood"
+hardware M4x30 pan x2 at hood.scr_r "hood"
+
+// Heat: share of the loss made by the devices on the heatsink; the rest half in the transformer, half in the board
+ambient 35 degC
+heat (loss*on_sink) W in heatsink
+heat (loss*(1 - on_sink)/2) W in trafo
+heat (loss*(1 - on_sink)/2) W in board
+fan 80 mm on base.inlet toward +z
+check temperature(heatsink) <= 60 degC
+check temperature(board) <= 60 degC
+check temperature(trafo) <= 60 degC
+check temperature(base) <= 60 degC
+check temperature(lid) <= 60 degC
+check air_rise(base) <= 15 K
+check airflow(base) >= 15 m3/h
+
+// Strength: the inverter's weight, and someone pressing on the hood with 100 N, which its four screws pass to the box
+fixed base.wall_holes
+fixed hood.scr_l, hood.scr_r
+load 100 N on hood.roof.side(2) toward -z
+load 25 N on base.post_holes toward -z
+load 50 N on base.side_l toward -z
+load 50 N on base.side_r toward -z
+check safety_factor(hood) >= 2
+check deflection(hood) <= 2 mm
+check safety_factor(base) >= 2
+
+check makeable(base, lid, hood)
+check single_solid(hood)
+check clearance(lid, base) >= 0.2
+check gap(hood, lid) >= 1.5
+check gap(heatsink, fan) >= 25
+check gap(board, base) >= 6
+check assembly_order()

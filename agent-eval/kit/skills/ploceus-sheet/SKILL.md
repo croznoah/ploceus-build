@@ -9,7 +9,7 @@ description: Parts made from flat sheet in Ploceus - folded metal trays, boxes, 
 the build lays it flat itself (`note[N0760]` gives the flat size, `--dxf dir` writes the pattern with its bend lines).
 
 - **A tray, box or lid**: `folded_tray(w, d, h:, t: 1.5, r: 1.5, gap: 0.2)`. Outside sizes, open at the top, `t` the
-  sheet, `r` the inside of the bends (about `t`; 2 to 3 times `t` for hard aluminium). Its corners are open by `gap`.
+  sheet, `r` the inside of the bends, at least (W0766): stainless and copper 0.5 `t`, dx51d 1 `t`, S235 and al5052 1.5 `t`, S355 1.7 `t`, al6061-T6 2.5 `t`, al6082-T6 3.5 `t`. Its corners are open by `gap`.
   Faces: the floor is `body.bottom` (outside) and `body.top` (inside); the walls are `body.front` (-y), `body.back`,
   `body.left` (-x), `body.right`, with `.side(+y)` for the face of one that looks that way.
   A lid is the same shape turned over: `at {…} along -z`. That turns it about x, so its walls change places: `body.front` is then

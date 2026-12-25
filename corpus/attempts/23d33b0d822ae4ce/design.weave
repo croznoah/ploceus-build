@@ -1,0 +1,122 @@
+design wall_pulley "Swivelling wall pulley for a 6 mm clothes line, 30 kg of washing"
+
+// ---- what it carries ----
+param washing = 30 in 5..30            // kg, spread along the line
+param sag = 0.10 in 0.08..0.2          // sag in the middle / span: a tighter line pulls much harder
+param rope_d = 6 mm in 5..6
+let weight = washing * 9.81            // N
+let strand_x = weight / (8*sag)        // N, level pull of the loaded strand
+let end_z = weight / 2                 // N, half the washing hangs on this end
+let tension = sqrt(strand_x*strand_x + end_z*end_z)
+let pull = strand_x + tension          // N, loaded strand and return strand together
+let hoist = 2 * weight                 // N, both strands straight down
+
+// ---- sheet ----
+let t = 3
+let ri = 3                             // inside of every bend
+let rm = ri + t/2
+
+// ---- sheave ----
+let sheave_d = 72
+let root_r = 27
+let sheave_w = 17
+let side_gap = 1.5                     // sheave to cheek: far too small for the rope
+let gap_in = sheave_w + 2*side_gap     // between the cheeks
+let fork_w = gap_in + 2*t
+let brg_w = 7
+let half_w = sheave_w/2
+
+// ---- where things are: wall at x = 0, x out of the wall ----
+let pin_x = 28                         // swivel axis
+let bridge_x = pin_x + 21              // front of the fork's bridge
+let axle_x = bridge_x + 4 + sheave_d/2 // rope cannot get out behind: 4 mm
+let ear_z = 33                         // outside of the fork's ears
+let washer_t = 1.6
+let play = 0.6                         // up and down, so that it swivels
+let lug_lo = -(ear_z + washer_t)       // inside faces of the bracket's lugs
+let lug_hi = ear_z + washer_t + play
+let cheek_h = 48
+let plate_w = 100
+let plate_lo = lug_lo + ri + 1.5
+let plate_hi = lug_hi - ri - 1.5
+
+part bracket material s355 made: sheet color "#8d949b" {
+  bend_u = stroke([pin_x + 14, lug_lo - t/2], [t/2, lug_lo - t/2], [t/2, lug_hi + t/2], [pin_x + 14, lug_hi + t/2], w: t, r: rm, h: 44) at {x: 0, y: 22, z: 0} along -y
+  plan   = intersect polygon([-1, -22], [10, -22], [pin_x + 14, -13, r: 12], [pin_x + 14, 13, r: 12], [10, 22], [-1, 22], h: 100) at {x: 0, y: 0, z: -50}
+  plate  = add box(x: t, y: plate_w, z: plate_hi - plate_lo) at {x: t/2, y: 0, z: plate_lo}
+  pin    = cut cylinder(d: 8.4, h: 100) at {x: pin_x, y: 0, z: -50}
+  screws = cut hole(d: 9) on plate.side(+x) at [for y in [-37, 37], z in [-20, 20]: {y: y, z: z}] through
+}
+
+part fork material s355 made: sheet color "#aab1b8" {
+  cheeks = stroke([axle_x + 15, -(gap_in + t)/2], [bridge_x - t/2, -(gap_in + t)/2], [bridge_x - t/2, (gap_in + t)/2], [axle_x + 15, (gap_in + t)/2], w: t, r: rm, h: cheek_h) at {x: 0, y: 0, z: -cheek_h/2}
+  shape  = intersect polygon([bridge_x - 10, -cheek_h/2], [bridge_x + 8, -cheek_h/2, r: 10], [axle_x, -15, r: 20], [axle_x + 15, -15, r: 14.9], [axle_x + 15, 15, r: 14.9], [axle_x, 15, r: 20], [bridge_x + 8, cheek_h/2, r: 10], [bridge_x - 10, cheek_h/2], h: 60) at {x: 0, y: 30, z: 0} along -y
+  neck   = add box(x: t, y: gap_in - 2*ri, z: cheek_h + 6) at {x: bridge_x - t/2, y: 0, z: -cheek_h/2 - 3}
+  ear_hi = add stroke([bridge_x - t/2, cheek_h/2 + 2], [bridge_x - t/2, ear_z - t/2], [pin_x - 13, ear_z - t/2], w: t, r: rm, h: fork_w) at {x: 0, y: fork_w/2, z: 0} along -y
+  ear_lo = add stroke([bridge_x - t/2, -cheek_h/2 - 2], [bridge_x - t/2, -ear_z + t/2], [pin_x - 13, -ear_z + t/2], w: t, r: rm, h: fork_w) at {x: 0, y: fork_w/2, z: 0} along -y
+  ends   = intersect polygon([pin_x - 13, -13, r: 12], [axle_x + 20, -13], [axle_x + 20, 13], [pin_x - 13, 13, r: 12], h: 100) at {x: 0, y: 0, z: -50}
+  pin    = cut cylinder(d: 8.4, h: 100) at {x: pin_x, y: 0, z: -50}
+  axle   = cut cylinder(d: 8.4, h: 60) at {x: axle_x, y: 30, z: 0} along -y
+}
+
+// two of the same print: the second is the first turned over
+let groove_c = 2.5
+let half_profile = polygon([11.05, 0], [root_r, 0], [root_r, groove_c, r: 3.3], [sheave_d/2, groove_c + 3.3, r: 0.8], [sheave_d/2, half_w, r: 1], [8.5, half_w], [8.5, brg_w/2 + 0.05], [11.05, brg_w/2 + 0.05])
+let sr = 13.4                          // screws on a 38 mm circle, at 45 degrees
+let up = [for a in [-1, 1]: {x: axle_x + a*sr, z: sr}]
+let dn = [for a in [-1, 1]: {x: axle_x + a*sr, z: -sr}]
+part sheave_a material ASA print: -y color "#e2703a" {
+  body  = revolve(half_profile) at {x: axle_x, y: 0, z: 0} along -y
+  bolts = cut hole(d: 3.4) on body.side(-y) at up through
+  heads = cut cylinder(d: 6.3, h: 3.5) on body.side(-y) at up
+  far   = cut hole(d: 3.4) on body.side(-y) at dn through
+  nuts  = cut hex(af: 5.8, h: 4.3) on body.side(-y) at dn
+}
+part sheave_b material ASA print: +y color "#e2703a" {
+  body  = revolve(half_profile) at {x: axle_x, y: 0, z: 0} along +y
+  bolts = cut hole(d: 3.4) on body.side(+y) at dn through
+  heads = cut cylinder(d: 6.3, h: 3.5) on body.side(+y) at dn
+  far   = cut hole(d: 3.4) on body.side(+y) at up through
+  nuts  = cut hex(af: 5.8, h: 4.3) on body.side(+y) at up
+}
+part spacer_a material s235 made: machined { body = tube(od: 12, id: 8.2, h: (gap_in - brg_w)/2) at {x: axle_x, y: brg_w/2, z: 0} along +y }
+part spacer_b material s235 made: machined { body = tube(od: 12, id: 8.2, h: (gap_in - brg_w)/2) at {x: axle_x, y: -brg_w/2, z: 0} along -y }
+
+part bearing reference { outer = std.ball_bearing("608") at {x: axle_x, y: -brg_w/2, z: 0} along +y }
+part washer_lo reference { ring = std.washer("M8") at {x: pin_x, y: 0, z: lug_lo} }
+part washer_hi reference { ring = std.washer("M8") at {x: pin_x, y: 0, z: ear_z} }
+part rope reference soft color "#e8e2cf" {
+  let r = root_r + rope_d/2 + 0.05
+  line = sweep(circle(d: rope_d), along: path([axle_x + 130, 0, r], [axle_x - r, 0, r], [axle_x - r, 0, -r], [axle_x + 130, 0, -r], r: r - 0.02))
+}
+
+assembly {
+  fork     hinge +z at {x: pin_x, y: 0} range [-90, 90] "swivels to face the other end of the line"
+  sheave_a hinge +y at {x: axle_x, z: 0} on fork continuous "turns as the line is pulled round"
+  sheave_b with sheave_a
+  bearing  with fork
+  spacer_a with fork
+  spacer_b with fork
+  rope     with fork
+}
+
+hardware M8x90 hex bolt x1 at bracket.pin nut: lock washer: both "swivel pin: nut just touching, not tight"
+hardware M8x40 hex bolt x1 at fork.axle nut: lock washer: both "axle: done up tight"
+hardware 608 bearing x1 at sheave_a.body
+hardware M3x12 socket x2 at sheave_a.bolts nut: sheave_b.nuts
+hardware M3x12 socket x2 at sheave_b.bolts nut: sheave_a.nuts
+hardware "8 x 60 mm hex coach screw, zinc plated, with washer and 10 mm wall plug" x4
+
+mounted on wall
+
+// ---- strength ----
+fixed bracket.screws
+rests bracket.plate.side(-x)
+loadcase line {
+  load pull N on sheave_a.body toward +x
+}
+check single_solid(bracket)
+check single_solid(fork)
+check makeable(bracket, fork, spacer_a)
+check min_wall(sheave_a) >= 1.6
+check gap(sheave_a, fork) >= 1.2

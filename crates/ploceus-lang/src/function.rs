@@ -320,7 +320,9 @@ fn calls(t: &[Token], all: &HashMap<String, Function>, deep: usize, at: Option<S
             inside.extend(h);
             inside.extend(end);
         }
-        let wrap = value(&inside) && sums(&inside);
+        // (`let ease(u) = if … else u`: what follows the call is no part of its `else`.)
+        let either = matches!(inside.first().map(|x| &x.tok), Some(Tok::Ident(w)) if w == "if");
+        let wrap = either || value(&inside) && sums(&inside);
         if wrap {
             out.push(Token { tok: Tok::Sym("("), span: here });
         }
@@ -382,7 +384,8 @@ fn filled(t: &[Token], put: &HashMap<&str, Vec<Token>>) -> Vec<Token> {
         match &x.tok {
             Tok::Ident(w) if crate::scope::stands(t, j) && put.contains_key(w.as_str()) => {
                 let v = &put[w.as_str()];
-                let wrap = v.len() > 1 && value(v) && sums(v);
+                let either = matches!(v.first().map(|x| &x.tok), Some(Tok::Ident(w)) if w == "if");
+                let wrap = either || v.len() > 1 && value(v) && sums(v);
                 if wrap {
                     out.push(Token { tok: Tok::Sym("("), span: x.span });
                 }
@@ -441,6 +444,7 @@ mod tests {
             ("let half(x) = x / 2\nlet sq(x) = rect(half(x), half(half(x)))\npart p { a = sq(8) on q.top }\n", "part p { a = rect((8 / 2), ((8 / 2) / 2)) on q.top }\n"),
             ("part p {\n  let peg(x) = cylinder(d: 3, h: 2) at {x: x, y: 0}\n  a = box(9, 9, h: 1)\n  b = add peg(-3)\n}\n", "part p {\n  a = box(9, 9, h: 1)\n  b = add cylinder(d: 3, h: 2) at {x: (-3), y: 0}\n}\n"),
             ("let tri(a) = polygon([0, 0],\n  [a, 0], [0, a])\nfor i in 1..2 { part p[i] { b = tri(i) } }\n", "for i in 1..2 { part p[i] { b = polygon([0, 0], [i, 0], [0, i]) } }\n"),
+            ("let ease(u) = if u < 1 then 1 else 2\npart p { a = box(ease(3) + 9, 2 * ease(if w > 1 then 0 else 4), h: 1) }\n", "part p { a = box((if 3 < 1 then 1 else 2) + 9, 2 * (if (if w > 1 then 0 else 4) < 1 then 1 else 2), h: 1) }\n"),
             ("let tag(w, n: 3) = text(\"{w} {n}\", size: n)\npart p { a = tag(\"no\") }\n", "part p { a = text(\"no 3\", size: 3) }\n"),
         ] {
             assert_eq!(shapes(with), shapes(without), "{with}");

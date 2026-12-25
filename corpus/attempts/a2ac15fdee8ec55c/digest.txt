@@ -1,0 +1,53 @@
+ploceus: fine FEA of `scraper` in case scraping took 4 s (51,588 tetrahedra)
+ploceus: fine FEA of `scraper` in case scraping took 4.1 s (51,588 tetrahedra)
+ploceus: fine FEA of `scraper` in case cutting took 3.3 s (51,588 tetrahedra)
+kitchen_scraper: One-piece bowl scraper and dough cutter: flexible round rim, stiff straight edge
+built in 7501 ms, 1 part, 1 error, 0 warnings; 1 of 8 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 scraper.root (each with its fix under `problems` at the end)
+
+part scraper (Polypropylene, printed): 140 x 88.462 x 12 mm (x -70..70, y 0..88.462, z 0..12), 41,081.6 mm³, 60 faces, 1 hole or loop through
+  blade  polygon 5 points h1                                +10,966.9 mm³  [x -70..70, y 0..88.46, z 0..1]
+  core   polygon 9 points h4 at …                           +23,352.7 mm³  [x -70..70, y 0..72.46, z 1..4]
+  ridge  slot 84x16 on core.top at …                        +10,312.5 mm³  [x -42..42, y 30..46, z 4..12]
+  hang   hole d7 on core.top at … through                      −153.9 mm³  [x -3.5..3.5, y 57.5..64.5, z 0..4]
+  bevel  polygon 4 points h150 at … along +x                 −3,130.7 mm³  [x -70..70, y 0..14, z 0.8..4]
+  grip   fillet 4 on 4 edges                                   −620.3 mm³
+  foot   fillet 3 on 4 edges                                   +367.9 mm³
+  root   fillet                                            not built yet (see problems)
+  soft   fillet 1 on 6 edges (12, 6.7, 2.5, 2.5, 6.7, 12 mm, part of the `core.top` outline: 204 mm long)        −9.3 mm³
+  eye    chamfer 0.6 on 1 edge                                   −4.2 mm³
+
+checks
+  pass  single_solid(scraper)  [C0101]
+  pass  min_wall(scraper) >= 0.75  (min_wall(scraper) is 0.781 mm, between `blade.bottom` and `bevel.side(1)` near (68.2, -0.1, 0.4))  [C0201]
+  pass  fits_bed(scraper, bed: size(220, 220, 250))  [C0102]
+  pass  printable(scraper)  (`scraper` on its -z side needs no support)  [C0108]
+  pass  keeps_shape(scraper, in: dishwasher)  (`scraper` (Polypropylene, lightly loaded) at 70 °C in a dishwasher's hot cycle: PASS, 15 °C below its heat-deflection temperature at 0.45 MPa (85 °C) [tier: reduced (heat-deflection table)])  [C0401]
+  FAIL  safety_factor(scraper, case: cutting) >= 3  (safety_factor(scraper, case: cutting) is 0.707 (against yield 27.9 MPa along the part, by beam bending: the section through (0, 0.1, 0.4) (0.803 x 137 mm, 110 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 39.5 MPa at (-68, 0, 0.8), where `blade.side(1)` meets `blade.round(1)`, at a face that is held) in case cutting [FEA: 51,588 quadratic tets, 3321 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `scraper` about 2.06× deeper in the direction it bends near (-68, 0, 0.8) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  skip  flex_strain(scraper, case: scraping) <= 0.03  (How it bends of `scraper` could not be worked out: did not finish within its budget (5.0 s, stopped with 0% of the load on); a run that cannot finish gives no figure rather than a different one; for a run of up to 20 s (cached once done), put `fine: true` in the check's brackets)  [C0436]
+  skip  flex_force(scraper, case: scraping) <= 40 N  (How it bends of `scraper` could not be worked out: did not finish within its budget (5.0 s, stopped with 0% of the load on); a run that cannot finish gives no figure rather than a different one; for a run of up to 20 s (cached once done), put `fine: true` in the check's brackets)  [C0437]
+note[N0111] sharp outside edges running into the rounds on `scraper`: 7 (7 curved within [x -70..70, y 14.5..72.5, z 4])
+note[N0604] print: `scraper` lies on its -z side as modelled: 140 x 88.4 x 12 mm, 10922.8 mm² on the bed; needs no support; the load path from `scraper.ridge.top` to `scraper.blade.side(4)` runs along the layers (the strong way)
+note[N0602] material: `scraper` Polypropylene 37.2 g solid, about 37.2 g printed, 17.08 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `scraper` case cutting, FEA: 51,588 quadratic tets, 3321 ms: deflection 8.24 mm at (0, 88.5, 0) toward +z tilted 0.5° toward +y; stress 39.5 MPa at (-68, 0, 0.8); safety factor 0.707 against yield 27.9 MPa along the part, by beam bending: the section through (0, 0.1, 0.4) (0.803 x 137 mm, 110 mm²) carries all the load, more than FEA shows beside the sharp edge there; pulls its layers apart at … [more: --detail N0600]
+note[N0600] structural: `scraper` case scraping: not a clean beam, plate or pressure vessel (it reaches 11.8 mm but is 16.3 mm deep: under 4 times its depth, too stubby for beam theory), so no fast answer but a bound: the section through (-49, 54.2, 0.6) (2.36 x 73.6 mm, 79.6 mm²) carries all the load past it to the supports: 13 MPa at (-49.7, 53.8, 2.3) by beam bending, so its peak stress is at least that (safety … [more: --detail N0600]
+note[N0705] simulations: 3 checks simulated after the build (1 pass, 0 fail), not answered: `flex_strain(scraper, case: scraping) <= 0.03`, `flex_force(scraper, case: scraping) <= 40 N`; each says which tier answered it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case cutting: 1 load, 1 support; the loads add up to 80 N toward -y
+    force 80 N over scraper.ridge.side(+y) (68 mm², 1 face) toward -y on `scraper`
+    fixed scraper.blade.side(1) on `scraper` (108.8 mm², 1 face, facing -y)
+  case scraping: 1 load, 1 support; the loads add up to 6.641 N toward +z
+    force 6.641 N (what pushing it 3 mm takes) over scraper.blade.side(4) (2.5 mm², 1 face) toward +z on `scraper`, along the face: it drags on it and does not push into it
+    fixed scraper.ridge.top on `scraper` (594.3 mm², 1 face, facing +z)
+
+problems
+error[E0904] scraper.root: the fillet would reach outside the part (to (70.30, 18.90, 1.00)): it is not built yet for these edges
+  --> design.weave:27:18
+   |  root  = fillet edges([core.side(3), core.side(4), core.side(5), core.side(6), core.side(7), core.side(8)], blade.top) 2.5
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one fillet with the round they run into, or use `fillet outside 2.5`, which rounds what it can and lists what it left sharp
+   = kernel: fillet, junction-check (reaches-outside); reach outside the part (to (70.30, 18.90, 1.00)); at (70.3, 18.9, 1)
+end: 1 error, 0 warnings; 1 of 8 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0904] scraper.root; fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one fillet with the…; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 35 ms)

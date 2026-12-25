@@ -1,0 +1,176 @@
+design battery_box "Heated, insulated aluminium box for a 100 Ah LiFePO4 battery; the battery lifts out in a cradle with two grips"
+
+// ---- battery and mat: check against yours ----
+param bat_l = 330 mm in 250..420
+param bat_w = 172 mm in 120..220
+param bat_h = 215 mm in 150..260
+param mat_l = 300 mm in 200..320
+param mat_w = 150 mm in 100..170
+param mat_t = 1.5 mm in 1..3
+// ---- box ----
+param ins = 40 mm in 40..60          // XPS all round
+param t = 1.5 mm in 1.5..2           // shell sheet
+param ct = 3 mm in 2.5..4            // cradle sheet
+param play = 4 mm in 3..8            // cradle to foam, each side
+param finger = 36 mm in 32..45       // clear height under a grip
+param reach = 28 mm in 24..30        // hand pocket in the end foam
+
+let cx = bat_l/2 + 1.5*ct             // cradle inner face: the bend stays clear of the battery's edge
+let co = cx + ct                     // cradle outer face
+let ix = co + play                   // foam room, half sizes
+let iy = bat_w/2 + play
+let fx = ix + ins                    // foam outside = shell inside
+let fy = iy + ins
+let sx = fx + t
+let sy = fy + t
+let z_mat = t + ins
+let z_cr = z_mat + mat_t             // cradle underside
+let z_bat = z_cr + ct
+let z_top = z_bat + bat_h            // battery top
+let bar = 20                         // sheet above the grip slot
+let gfl = 6                          // grip under the bar
+let z_cut = z_top + 1                // slot from here
+let z_bar = z_cut + finger + gfl
+let z_ct = z_bar + bar               // cradle top
+let plug = 10
+let z_wall = z_ct + 3 + plug         // top of the wall foam
+let seal = 3
+let z_rim = z_wall + 2               // shell edge
+let z_lf = z_wall + seal             // lid foam underside
+let lid_h = ins + t                  // lid tray, its edge 1 mm over the shell's
+let z_lid = z_lf + lid_h             // top of everything
+let z_gl = z_top + 32                // cable glands
+let glands = [-70, 70]
+let feet_x = [-150, -50, 50, 150]
+let z_riv = 24
+let z_lb = z_rim - 30                // latch base holes; the catch is 56 above
+
+// upright cells conduct well along their foils; 5 is a cautious middle for the whole pack
+material battery_pack { kind: metal, density: 0.901 g/cm3, E: 2 GPa, yield: 30 MPa, conductivity: 5 W/m/K, specific_heat: 1000 J/kg/K }
+material coated from al5052 { finish: painted }
+
+part battery reference material battery_pack {
+  body = box(bat_l, bat_w, h: bat_h) at {x: 0, y: 0, z: z_bat}
+  lugs = add cylinder(d: 18, h: 12) on body.top at [{x: -bat_l/2 + 30, y: -bat_w/2 + 30}, {x: bat_l/2 - 30, y: -bat_w/2 + 30}]
+}
+part mat reference material silicone50a {
+  body = box(mat_l, mat_w, h: mat_t) at {x: 0, y: 0, z: z_mat}
+}
+part thermostat reference {
+  body = box(30, 20, h: 12) at {x: 95, y: 40, z: z_top}
+}
+part cutout reference {               // over-temperature cut-out on the cradle, beside the grip slot
+  body = box(6, 16, h: 20) at {x: cx - 3, y: -bat_w/2 + 10, z: z_top + 14}
+}
+
+part cradle material al5052 made: sheet {
+  body  = stroke([-(cx + ct/2), z_ct], [-(cx + ct/2), z_cr + ct/2], [cx + ct/2, z_cr + ct/2], [cx + ct/2, z_ct], w: ct, r: 2*ct, h: bat_w) at {x: 0, y: bat_w/2, z: 0} along -y
+  slots = cut rounded_box(130, z_bar - z_cut, h: 2*co + 10, r: 8) at {x: -co - 5, y: 0, z: (z_cut + z_bar)/2} along +x
+  taps  = cut hole(M4 tap) on body.side(3) at [{y: -40, z: z_ct - 11}, {y: 40, z: z_ct - 11}] through
+}
+for i, s in [-1, 1] {
+  part grip[i] material PETG {        // pushed up over the bar from the slot
+    body = box(ct + 12, 110, h: gfl + bar) at {x: s*(co + 1.5), y: 0, z: z_bar - gfl}
+    groove = cut box(ct + 0.4, 112, h: bar + 1) at {x: s*(co - ct/2), y: 0, z: z_bar}
+    screws = cut hole(M4 countersunk) on body.side(if s < 0 then -x else +x) at [{y: -40, z: z_ct - 11}, {y: 40, z: z_ct - 11}] through 10
+    soft = fillet edges(body.bottom, body.side(if s < 0 then -x else +x)) 5
+    soft2 = fillet edges(body.bottom, body.side(if s < 0 then +x else -x)) 2.5
+    soft3 = fillet edges(body.top, body.side(if s < 0 then -x else +x)) 3
+  }
+  hardware M4x12 countersunk x2 at grip[i].screws "grip, threadlocker"
+}
+
+part floor_foam material xps made: machined {
+  body = box(2*fx, 2*fy, h: ins) at {x: 0, y: 0, z: t}
+  rel  = chamfer body.bottom.edges 3
+  lead = cut slot(ix + 8 - mat_l/2 + 20, 10, h: 7) at {x: (ix + 8 + mat_l/2 - 20)/2, y: 40, z: z_mat - 6}   // mat lead
+  tails = cut box(2*fx + 2, 9, h: 14) at [{x: 0, y: -fy, z: z_riv - 7}, {x: 0, y: fy, z: z_riv - 7}]
+}
+for i, s in [-1, 1] {
+  part side_foam[i] material xps made: machined {
+    body = box(2*fx, ins, h: z_wall - z_mat) at {x: 0, y: s*(iy + ins/2), z: z_mat}
+    for k in 1..1 if i == 2 {
+      nuts = cut cylinder(d: 36, h: 14) at [for x in glands: {x: x, y: fy - 13, z: z_gl}, {x: 0, y: fy - 13, z: z_gl}] along +y
+      ways = cut cylinder(d: 16, h: ins + 2) at [for x in glands: {x: x, y: iy - 1, z: z_gl}, {x: 0, y: iy - 1, z: z_gl}] along +y
+    }
+  }
+  part end_foam[i] material xps made: machined {
+    body = box(ins, 2*iy, h: z_wall - z_mat) at {x: s*(ix + ins/2), y: 0, z: z_mat}
+    hand = cut box(2*reach, 136, h: z_wall - z_cut + 1) at {x: s*ix, y: 0, z: z_cut}
+    tails = cut cylinder(d: 26, h: 8) at {x: s*(fx - 7), y: 0, z: z_lb} along [s, 0, 0]
+    for k in 1..1 if i == 2 {
+      lead = cut box(16, 10, h: z_cut - z_mat + 2) at {x: ix, y: 40, z: z_mat - 1}
+    }
+  }
+}
+part shell material coated made: sheet {
+  body  = folded_tray(2*sx, 2*sy, h: z_rim, t: t, r: 1.5*t)
+  power = cut hole(M20 cable gland) on body.back.side(+y) at [for x in glands: {x: x, z: z_gl}] through 5
+  aux   = cut hole(M16 cable gland) on body.back.side(+y) at {x: 0, z: z_gl} through 5
+  f1    = cut hole(d: 4.9) on body.front.side(-y) at [for x in feet_x: {x: x, z: z_riv}] through 5
+  f2    = cut hole(d: 4.9) on body.back.side(+y) at [for x in feet_x: {x: x, z: z_riv}] through 5
+  l1    = cut hole(d: 4.1) on body.left.side(-x) at [{y: -7.15, z: z_lb}, {y: 7.15, z: z_lb}] through 5
+  l2    = cut hole(d: 4.1) on body.right.side(+x) at [{y: -7.15, z: z_lb}, {y: 7.15, z: z_lb}] through 5
+}
+for i, s in [-1, 1] {
+  part foot[i] material al6063 made: machined {     // 40 x 40 x 3 angle
+    wall = box(340, 3, h: 40) at {x: 0, y: s*(sy + 1.5), z: 0}
+    base = add box(340, 40, h: 3) at {x: 0, y: s*(sy + 20), z: 0}
+    rivets = cut hole(d: 4.9) on wall.side(if s < 0 then -y else +y) at [for x in feet_x: {x: x, z: z_riv}] through 3
+    bolts  = cut hole(M8 clearance) on base.top at [{x: -110, y: s*(sy + 24)}, {x: 110, y: s*(sy + 24)}] through
+  }
+  hardware 4.8x10 blind rivet x4 at foot[i].rivets "foot to shell"
+}
+
+part gasket soft material pefoam made: cut {
+  body = box(2*fx, 2*fy, h: seal) at {x: 0, y: 0, z: z_wall}
+  mid  = cut box(2*(fx - ins + reach), 2*(fy - 12), h: seal + 2) at {x: 0, y: 0, z: z_wall - 1}
+}
+part lid material coated made: sheet {
+  body = folded_tray(2*sx, 2*sy, h: lid_h, t: t, r: 1.5*t) at {x: 0, y: 0, z: z_lid} along -z
+  l1 = cut hole(d: 4.1) on body.left.side(-x) at [{y: -4, z: z_lb + 56}, {y: 4, z: z_lb + 56}] through 5
+  l2 = cut hole(d: 4.1) on body.right.side(+x) at [{y: -4, z: z_lb + 56}, {y: 4, z: z_lb + 56}] through 5
+}
+part lid_foam material xps made: machined {
+  body = box(2*fx, 2*fy, h: ins) at {x: 0, y: 0, z: z_lf}
+  rel  = chamfer body.top.edges 3
+  step = add box(2*ix - 3, 2*iy - 3, h: plug + seal) at {x: 0, y: 0, z: z_lf - plug - seal}
+  tails = cut cylinder(d: 20, h: 8) at {x: fx - 7, y: 0, z: z_lb + 56} along +x
+  tails2 = cut cylinder(d: 20, h: 8) at {x: -fx + 7, y: 0, z: z_lb + 56} along -x
+}
+part block material xps made: cut {       // holds the battery down when the lid is latched
+  body = box(120, 110, h: z_ct - z_top) at {x: 0, y: 0, z: z_top + 3}
+}
+part pad soft material pefoam made: cut {
+  body = box(120, 110, h: 3) at {x: 0, y: 0, z: z_top}
+}
+part latch1 reference { base = std.toggle_latch("831-100-A-ST-1") at {x: -sx, y: 0, z: z_lb} spin 180 along -x }
+part latch2 reference { base = std.toggle_latch("831-100-A-ST-1") at {x: sx, y: 0, z: z_lb} along +x }
+
+for i in 1..2 {
+  hardware 4x8 blind rivet x2 at shell.l[i] "latch base"
+  hardware 4x8 blind rivet x2 at lid.l[i] "latch catch"
+}
+hardware M20 cable gland x2 at shell.power "battery cables, 7 to 13 mm"
+hardware M16 cable gland x1 at shell.aux "heater supply / sensor"
+
+assembly {
+  lid slide +z range [0, 400] "lift the lid off"
+  lid_foam with lid
+  block with lid
+  pad with lid
+}
+
+contact glue between mat, cradle
+ambient -15 degC
+loadcase holding { heat 10 W in mat }
+loadcase stuck_on { heat 40 W in mat }
+check temperature(battery, case: holding) >= 5 degC
+check temperature(battery, case: stuck_on) <= 55 degC
+
+// lifting: battery and cradle, 13 kg, jerked up at twice its weight
+fixed cradle.slots.side(+z)
+loadcase lift { load 26 kg on cradle.body.side(6) }
+check safety_factor(cradle, case: lift) >= 3
+check deflection(cradle, case: lift) <= 6 mm
+check seated(battery, cradle)

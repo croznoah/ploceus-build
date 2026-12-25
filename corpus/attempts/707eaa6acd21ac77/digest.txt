@@ -1,0 +1,110 @@
+hexapod_leg: One leg of a six-legged walker: hip, thigh and shin on three MG90S servos
+built in 1708 ms, 13 parts, 1 error, 3 warnings; 2 of 29 checks FAILED, 16 not run
+problems: E0641 shin.leg.side(end), W0541 plug_hip, W0685 plug_thigh.body, W0685 plug_shin.body (each with its fix under `problems` at the end)
+
+
+
+
+
+  body  revolve polygon 8 points at … along -z        +739.5 mm³  [x -6..6, y -6..6, z -18.3..-5.8]
+
+  body  revolve polygon 8 points at … along -y        +739.5 mm³  [x 93..105, y -28..-15.5, z 3.7..15.7]
+
+
+
+
+
+
+
+
+checks
+  pass  thigh_tq <= 0.5 * stall  (thigh_tq is 103.005)  [C0001]
+  pass  knee_tq <= 0.5 * stall  (knee_tq is 103.005)  [C0001]
+  pass  1.5 * thigh_tq <= 0.75 * stall  (1.5 * thigh_tq is 154.508)  [C0001]
+  pass  1.5 * knee_tq <= 0.75 * stall  (1.5 * knee_tq is 154.508)  [C0001]
+  pass  safety_factor(mount) >= 2  (safety_factor(mount) is 9.33 (against PETG yield 40.3 MPa in the peak's direction; peak 4.32 MPa at (-21.7, 8.7, 18), on `block.side(+y)`) in case main [FEA: 47,793 quadratic tets, 1019 ms; fine FEA: the quick one could not answer]; assumes 4 walls (1.8 mm) and 4 … [more: --detail all]
+  pass  safety_factor(coxa) >= 2  (safety_factor(coxa) is 28.7 (against PETG yield 44.9 MPa in the peak's direction; peak 1.57 MPa at (104.3, 7.9, 3.3), on `bay.floor`) in case main [FEA: 23,598 quadratic tets, 1269 ms; fine FEA: the quick one could not answer]; assumes 4 walls (1.8 mm) and 4 top … [more: --detail all]
+  pass  safety_factor(thigh) >= 2  (safety_factor(thigh) is 51.9 (against PETG yield 45 MPa in the peak's direction; peak 0.867 MPa at (105.6, -19.5, 0.7), where `idle_side.side(1)` meets `idle_side.bottom`) in case main [FEA: 29,507 quadratic tets, 1177 ms; fine FEA: the quick one could not … [more: --detail all]
+  skip  safety_factor(shin) >= 2  (the line `load 10 N shin.leg.side(end)` of case main could not be read, so nothing is solved without it: see `problems`)  [C0303]
+  pass  deflection(coxa) <= 1 mm  (deflection(coxa) is 0.158 mm at (105.8, 8.8, 1) in case main [FEA: 23,598 quadratic tets, 1269 ms; fine FEA: the quick one could not answer]; assumes 4 walls (1.8 mm) and 4 top and bottom layers (0.8 mm) round 40% infill)  [C0301]
+  skip  deflection(shin) <= 1 mm  (the line `load 10 N shin.leg.side(end)` of case main could not be read, so nothing is solved without it: see `problems`)  [C0301]
+  pass  single_solid(mount, coxa, thigh, shin)  [C0101]
+  FAIL  min_wall(mount, coxa, thigh, shin) >= 1.6  (min_wall(mount, coxa, thigh, shin) is 1.4 mm in `shin` (thinnest of 4 parts; `mount` 1.4 mm, `coxa` 1.4 mm, `thigh` 2.5 mm), between `bay.floor` and `ears.side[1]` near (141, 3.1, -8.1))  [C0201]
+  FAIL  assembly_order()  (`mount`, `coxa`, `servo_hip` cannot be put together in any order found, by themselves or some of them first as one piece (282 ms): `servo_hip` finds no way out past the rest; `mount` finds no way out past the rest. Open a way in for one of them, or change which part holds which. (Looked for with every part as drawn: one that goes in with its joint turned or slid elsewhere is not found; draw it there, or check the pair, `assembles(arm, shaft)`.))  [C0111]
+  skip  gap(shin, coxa, pose: "coxa={a},thigh={b},shin={c}") >= 1  (`coxa={a}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  skip  gap(shin, mount, pose: "coxa={a},thigh={b},shin={c}") >= 1  (`coxa={a}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  skip  gap(shin, coxa, pose: "coxa={a},thigh={b},shin=45") >= 1  (`coxa={a}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  skip  gap(shin, mount, pose: "coxa={a},thigh={b},shin=45") >= 1  (`coxa={a}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  skip  gap(shin, coxa, pose: "coxa={a},thigh=45,shin={c}") >= 1  (`coxa={a}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  skip  gap(shin, mount, pose: "coxa={a},thigh=45,shin={c}") >= 1  (`coxa={a}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  skip  gap(shin, coxa, pose: "coxa={a},thigh=45,shin=45") >= 1  (`coxa={a}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  skip  gap(shin, mount, pose: "coxa={a},thigh=45,shin=45") >= 1  (`coxa={a}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  skip  gap(shin, coxa, pose: "coxa=45,thigh={b},shin={c}") >= 1  (`thigh={b}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  skip  gap(shin, mount, pose: "coxa=45,thigh={b},shin={c}") >= 1  (`thigh={b}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  skip  gap(shin, coxa, pose: "coxa=45,thigh={b},shin=45") >= 1  (`thigh={b}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  skip  gap(shin, mount, pose: "coxa=45,thigh={b},shin=45") >= 1  (`thigh={b}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  skip  gap(shin, coxa, pose: "coxa=45,thigh=45,shin={c}") >= 1  (`shin={c}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  skip  gap(shin, mount, pose: "coxa=45,thigh=45,shin={c}") >= 1  (`shin={c}`: the value is a number, or `min` / `max` for an end of its range)  [C0202]
+  pass  gap(shin, coxa, pose: "coxa=45,thigh=45,shin=45") >= 1  (gap is 14.8 mm (14.801 mm) at the closest, near (90.4, 69.9, 24.4), between `shin.block` and `coxa.side`, posed coxa=45, thigh=45, shin=45 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(shin, mount, pose: "coxa=45,thigh=45,shin=45") >= 1  (gap is 104 mm (103.72 mm) at the closest, near (47.9, 45.1, 24.6), between `shin.block` and `mount.block`, posed coxa=45, thigh=45, shin=45 [tier: joints posed, closed loops solved])  [C0202]
+note[N0300] motion: `coxa` hinge about +z through (0, 0, 0), -45..45°: moves freely, hits nothing; nothing stops it at -45° or 45°: it swings on past either, … [more: --detail N0300]
+note[N0300] motion: `thigh` hinge about -y through (99, 0, 9.7), -45..45° on `coxa`: moves freely, hits nothing; nothing stops it at -45° or 45°: it swings on … [more: --detail N0300]
+note[N0300] motion: `shin` hinge about -y through (141, 0, 9.7), -45..45° on `thigh`: moves freely, hits nothing; nothing stops it at 45°: it swings on past … [more: --detail N0300]
+note[N0313] several joints at their ends at once: with `coxa` at -45°, `thigh` at -45°, `shin` at -45°, `coxa` meets `shin`. Each moves freely on its own; if they can get there together, limit a range or make room
+note[N0200] screws: M3 through `mount.bolts` x4 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M3 through `coxa.pivot` x1 first bite into `servo_thigh` 5.8 mm below the hole's face (through 5.6 mm of `coxa`, then a 0.2 mm gap); driven through `plug_thigh`
+note[N0200] screws: M3 through `shin.pivot` x1 first bite into `servo_shin` 5.8 mm below the hole's face (through 5.6 mm of `shin`, then a 0.2 mm gap); driven through `plug_shin`
+note[N0102] stands on the table (z -65.3) on: `shin.block` within x 120.2..120.2, y -15.5..-15.5; `shin.leg` within x 120.2..120.2, y -15.5..-1.5
+note[N0201] hardware: M3x16 button head screw screws into captive nuts in `mount.nut`: the nut's middle is 13.9 mm below the hole's face and the screw passes 0.9 mm beyond it
+note[N0201] hardware: 1x M3x16 button head screw at `plug_hip.body`: 16 mm long from under the head; held by the captive nuts in `mount.nut`
+note[N0201] hardware: M3x16 button head screw screws into captive nuts in `coxa.nut`: the nut's middle is 15 mm below the hole's face and the screw ends 0.2 mm short of the nut's far face
+note[N0201] hardware: 1x M3x16 button head screw at `plug_thigh.body`: 16 mm long from under the head; too short to pass through the captive nuts in `coxa.nut` (W0685)
+note[N0201] hardware: M3x16 button head screw screws into captive nuts in `shin.nut`: the nut's middle is 15 mm below the hole's face and the screw ends 0.2 mm short of the nut's far face
+note[N0201] hardware: 1x M3x16 button head screw at `plug_shin.body`: 16 mm long from under the head; too short to pass through the captive nuts in `shin.nut` (W0685)
+note[N0201] hardware: 6x servo ear screw, from the servo's bag (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 3x servo centre screw, from the servo's bag (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 6x 2 x 5 mm self-tapping screw, horn to yoke (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 4x M3 bolt and nut, hip mount to chassis (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make mount (17 g PETG, 13.4 cm³), coxa (43.6 g PETG, 34.3 cm³), thigh (12.3 g PETG, 9.7 cm³), shin (22.3 g PETG, 17.6 cm³), … [more: --detail N0202]
+note[N0600] structural: `mount` case main, FEA: 47,793 quadratic tets, 1019 ms: deflection 0.0791 mm at (11.4, 0, 18.5) toward (-0.423, 0.002, 0.906); stress … [more: --detail N0600]
+note[N0600] structural: `coxa` case main, FEA: 23,598 quadratic tets, 1269 ms: deflection 0.158 mm at (105.8, 8.8, 1) toward (-0.046, 0.308, 0.95); stress 1.57 … [more: --detail N0600]
+note[N0600] structural: `thigh` case main, FEA: 29,507 quadratic tets, 1177 ms: deflection 0.0634 mm at (150, -23.5, 13.4) toward (-0.084, -0.03, 0.996); … [more: --detail N0600]
+note[N0705] simulations: 16 checks simulated after the build (2 pass, 0 fail), not answered: `gap(shin, coxa, pose: "coxa={a},thigh={b},shin={c}") >= 1`, … [more: --detail N0705]
+note[N0703] balance: `coxa` with `servo_thigh`, `plug_thigh`, `horn_hip`, `thigh`, `horn_thigh`, `horn_shin`, `shin`, `servo_shin`, `plug_shin` (99.312 g) … [more: --detail N0703]
+note[N0703] balance: `thigh` with `horn_thigh`, `horn_shin`, `shin`, `servo_shin`, `plug_shin` (45.124 g) turns about the y axis through (99, 0, 9.7): centre … [more: --detail N0703]
+note[N0703] balance: `shin` with `servo_shin`, `plug_shin` (32.356 g) turns about the y axis through (141, 0, 9.7): centre of mass (138.1, -2.5, -5.7) at 15.7 … [more: --detail N0703]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG (as the parts say); walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 4 loads, 9 supports; the loads add up to 22.8 N toward +z
+    force 32 N over mount.ears (95.3 mm², 4 faces: `ears.side`, `ears.floor`, `ears.side`, `ears.floor`) toward -x on `mount`, along the face: it drags on it and does not push into it
+    force 32 N over mount.pivot (20.3 mm², 1 face) toward +x on `mount`
+    force 12.8 N over coxa.ears (95.3 mm², 4 faces: `ears.side`, `ears.opening`, `ears.side`, `ears.opening`) toward +z on `coxa`, along the face: it drags on it and does not push into it; it does not turn it about its hinge
+    force 10 N over thigh.hub_b and thigh.bush_b (188.5 mm², 2 faces: `hub_b.side`, `bush_b.side`) toward +z on `thigh`, along the face: it drags on it and does not push into it; about its hinge that is 461.401 N·mm around -y
+    fixed mount.bolts on `mount` (170.9 mm², 1 face, facing several ways)
+    fixed coxa.bush on `coxa` (104.3 mm², 1 face, facing several ways)
+    fixed coxa.hub on `coxa` (84.2 mm², 1 face, facing +x)
+    fixed coxa.tips on `coxa` (25.3 mm², 1 face, facing -x tilted 0.4° toward -z)
+    fixed thigh.hub_a on `thigh` (84.2 mm², 1 face, facing +x)
+    fixed thigh.bush_a on `thigh` (104.3 mm², 1 face, facing several ways)
+    fixed thigh.tips on `thigh` (50.3 mm², 1 face, facing several ways)
+    fixed shin.ears on `shin` (95.3 mm², 4 faces, facing +y)
+    fixed shin.pivot on `shin` (32 mm², 1 face, facing several ways)
+
+problems
+error[E0641] `shin.leg.side(end)`: `shin.leg` has no face `side(end)`
+  --> design.weave:198:14
+   |  load 10 N on shin.leg.side(end) toward +z
+   |               ^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `shin.leg.side(1)` (not tried in time, so build it to check)? Its faces: bottom, round(2), round(3), round(4), round(5), side(1), side(2), side(4), side(5) (`shin.leg.side(1)` faces -x tilted 16.7° toward +z)
+warning[W0541] `plug_hip` comes loose from `mount`: under its own weight it slides down along `mount.block`
+  --> design.weave:112:6
+   = fix: nothing grips in the model: a press or crush fit gives no grip force, and friction counts only where its weight presses faces together, so on a vertical rod, post or bundle only shape holds it: a lip, hook or shoulder under it, or a face it sits on. hook it on: a peg needs a lip or a hook behind the board (a straight peg levers out), a shelf on pins needs holes as deep as the pins, a clip needs a lip past the edge it holds. If it is screwed on, model the screw holes (`cut hole(M3 clearance) …`) so the build knows; if something outside the model holds it, say where: `fixed plug_hip.<f
+warning[W0685] plug_thigh.body: the M3x16 button head screw screws at `plug_thigh.body` do not pass through their nuts in `coxa.nut`: they end 0.2 mm short of the nut's far face, and should stand 0.75 mm out of it so the thread takes the nut's whole height
+  --> design.weave:171:1
+   = fix: use M3x18: replace the line with `hardware M3x18 button head screw x1 at plug_thigh.body nut: coxa.nut "thigh journal"` (not tried in time, so build it to check)
+warning[W0685] plug_shin.body: the M3x16 button head screw screws at `plug_shin.body` do not pass through their nuts in `shin.nut`: they end 0.2 mm short of the nut's far face, and should stand 0.75 mm out of it so the thread takes the nut's whole height
+  --> design.weave:172:1
+   = fix: use M3x18: replace the line with `hardware M3x18 button head screw x1 at plug_shin.body nut: shin.nut "knee journal"` (not tried in time, so build it to check)
+summarised: the full digest is 28857 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 3 warnings; 2 of 29 checks FAILED; 16 checks NOT RUN (`skip` under `checks` says why); first error[E0641] shin.leg.side(end); fix: did you mean `shin.leg.side(1)` (not tried in time, so build it to check)? Its faces: bottom, round(2), round(3), round(4), round(5), side(1), side(2), side(4),…; all of them, with fixes, under `problems` above

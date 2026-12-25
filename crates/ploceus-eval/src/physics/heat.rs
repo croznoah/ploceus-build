@@ -229,6 +229,12 @@ impl HeatRun {
         Some((p.max_c, p.at, p.mean_c))
     }
 
+    /// The coldest of a part, and where.
+    pub fn coldest(&self, i: usize) -> Option<(f64, Vec3)> {
+        let p = &self.r.parts[self.parts.iter().position(|&p| p == i)?];
+        Some((p.min_c, p.cold_at))
+    }
+
     pub fn tier(&self) -> String {
         format!(
             "tier: steady conduction on {} cells of {} mm (cached by geometry and heat){}{}{}",
@@ -415,8 +421,9 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
     Ok(HeatRun { r, setup: std::sync::Arc::new(setup), parts: index, assumed, ambient: (amb_c, amb_what) })
 }
 
-/// `temperature(part)`: its hottest point in the case's heat solve.
-pub(crate) fn temperature(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
+/// `temperature(part)`: its hottest point in the case's heat solve; `least`: its coldest, for a
+/// check that all of it stays above something.
+pub(crate) fn temperature(cx: &Cx, args: &[ploceus_lang::ast::Arg], least: bool) -> Res<Answer> {
     let first = positional(args).into_iter().next().ok_or("`temperature` needs a part: `temperature(box)`")?;
     let i = cx.part_arg(first)?;
     let (case, c) = cx.climate(args)?;
@@ -430,18 +437,22 @@ pub(crate) fn temperature(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answe
         let after = cx.num(e, Dim::TIME, "after")?;
         let k = h.parts.iter().position(|&p| p == i).ok_or_else(|| format!("`{}` is not in the heat solve", cx.ev.parts[i].name))?;
         let w = crate::studies::over_time(&h.setup, thermal::Course::Warms)?;
-        let (t, end) = (w.max_at(k, after), w.steady.parts[k].max_c);
+        let (t, end) = if least { (w.min_at(k, after), w.steady.parts[k].min_c) } else { (w.max_at(k, after), w.steady.parts[k].max_c) };
         return Ok(Answer::Measure(
             t + ZERO_C,
             Dim::TEMPERATURE,
-            format!(" {} after {} goes on ({} °C in the end), {} [{}]", long(after), heat_list(&c), r1(end), h.ambient.1, over(&w, h)),
+            format!(" {}{} after {} goes on ({} °C in the end), {} [{}]", if least { "at its coldest " } else { "" }, long(after), heat_list(&c), r1(end), h.ambient.1, over(&w, h)),
         ));
     }
     let (t, at, mean) = h.part(i).ok_or_else(|| format!("`{}` is not in the heat solve", cx.ev.parts[i].name))?;
+    let (t, at, of) = match h.coldest(i).filter(|_| least) {
+        Some((cold, place)) => (cold, place, format!("its coldest, for a lower limit; mean {} °C, hottest {} °C", r1(mean), r1(t))),
+        None => (t, at, format!("mean {} °C", r1(mean))),
+    };
     Ok(Answer::Measure(
         t + ZERO_C,
         Dim::TEMPERATURE,
-        format!(" at {} (mean {} °C) with {}, {}{} [{}]", pt(at), r1(mean), heat_list(&c), h.ambient.1, if case == "main" { String::new() } else { format!(", case {case}") }, h.tier()),
+        format!(" at {} ({of}) with {}, {}{} [{}]", pt(at), heat_list(&c), h.ambient.1, if case == "main" { String::new() } else { format!(", case {case}") }, h.tier()),
     ))
 }
 
@@ -601,7 +612,8 @@ pub(crate) fn facts(cx: &Cx) -> Vec<String> {
                 if !each.is_empty() {
                     s += &format!(" ({})", each.join(", "));
                 }
-                for a in &h.r.cavities {
+                // (Spaces a drop would fill, between parts that touch, say nothing.)
+                for a in h.r.cavities.iter().filter(|a| a.volume >= 500.0) {
                     s += &format!("; sealed air {} ml at {} °C", trim((a.volume / 1000.0).round()), r1(a.temp_c));
                 }
                 // Each made part against its material's softening point, unloaded.
@@ -614,7 +626,8 @@ pub(crate) fn facts(cx: &Cx) -> Vec<String> {
                     if let Some((lim, what)) = softening::softening_limit(&m, Load::None) {
                         let t = h.r.parts[k].max_c;
                         if t > lim - 10.0 {
-                            s += &format!("; `{}` reaches {} °C, within 10 °C of its {what} ({} °C): `check keeps_shape({})`", p.name, r1(t), trim(lim), p.name);
+                            let near = if t > lim { "past" } else { "within 10 °C of" };
+                            s += &format!("; `{}` reaches {} °C, {near} its {what} ({} °C): `check keeps_shape({})`", p.name, r1(t), trim(lim), p.name);
                         }
                     }
                 }

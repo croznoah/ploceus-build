@@ -1,0 +1,26 @@
+design seat_spacers "Two steel spacer tubes for M10 tractor seat bolts, 18 mm and 25 mm long"
+
+param od = 20 in 16..30          // outside diameter
+param bore_d = 10.5 in 10.2..11    // M10 bolt, 0.25 mm free all round
+param len_a = 18 in 5..60
+param len_b = 25 in 5..60
+param ch = 0.5 in 0.2..1         // edge break, all rims
+
+for i, len in [len_a, len_b] {
+  part spacer[i] material s355 made: machined {
+    body = cylinder(d: od, h: len) at {x: (i - 1.5) * 40, y: 0, z: 0}
+    bore = cut hole(d: bore_d) on body.top through
+    ease = chamfer edges([body.top, body.bottom], [body.side, bore.bore]) ch
+  }
+  check single_solid(spacer[i])
+  check min_wall(spacer[i]) >= 3
+  check height(spacer[i].body) == len
+}
+
+// a hard-tightened M10 8.8 bolt pulls about 27 kN
+fixed spacer[1].body.bottom
+fixed spacer[2].body.bottom
+loadcase clamp_a { load 27000 N on spacer[1].body.top }
+loadcase clamp_b { load 27000 N on spacer[2].body.top }
+check safety_factor(spacer[1], case: clamp_a) >= 1.5
+check safety_factor(spacer[2], case: clamp_b) >= 1.5

@@ -1,0 +1,203 @@
+tool_chest: Plywood tool chest: hinged lid, two drawers on wooden runners, tabs, slots and screws
+built in 1688 ms, 31 parts, 1 error, 9 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0504 runner1.tabs, W0769 side1, W0769 back, W0519 runner1.peg, W0769 runner3, W0769 dr_front1 and 4 more (each with its fix under `problems` at the end)
+
+part side1 (Birch plywood, cut): 9 x 250 x 291 mm (x -200..-191, y -125..125, z 0..291), 595,211 mm³, 125 faces, 28 holes or loops through
+  (15 more features built; --detail side1 lists them)
+
+part side2 (Birch plywood, cut): 9 x 250 x 291 mm (x 191..200, y -125..125, z 0..291), 595,211 mm³, 125 faces, 28 holes or loops through
+  (15 features built; --detail side2 lists them)
+
+part bottom (Birch plywood, cut): 400 x 233 x 9 mm (x -200..200, y -125..108, z 12..21), 817,254 mm³, 22 faces
+  (2 features built; --detail bottom lists them)
+
+part deck (Birch plywood, cut): the same as `bottom`, at x -200..200, y -125..108, z 196..205
+
+part back (Birch plywood, cut): 400 x 9 x 279 mm (x -200..200, y 108..117, z 12..291), 976,061 mm³, 50 faces, 6 holes or loops through
+  (5 more features built; --detail back lists them)
+
+part tray_front (Birch plywood, cut): 400 x 9 x 86 mm (x -200..200, y -125..-116, z 205..291), 288,397 mm³, 18 faces
+  (3 features built; --detail tray_front lists them)
+
+part runner1 (Birch plywood, cut): 22 x 223.5 x 9 mm (x -191..-169, y -116..107.5, z 21..30), 43,998.5 mm³, 7 faces, 1 hole or loop through
+  tabs  box 18x40x9                         FAILED (see problems)
+  (2 more features built; --detail runner1 lists them)
+
+part stop1 (beech, cut): 6 x 6 x 13 mm (x -178..-172, y -55..-49, z 21..34), 367.6 mm³, 3 faces
+  body  cylinder d6 h13 at …        +367.6 mm³  [x -178..-172, y -55..-49, z 21..34]
+
+part runner2 (Birch plywood, cut): 22 x 223.5 x 9 mm (x 169..191, y -116..107.5, z 21..30), 43,998.5 mm³, 7 faces, 1 hole or loop through
+  tabs  box 18x40x9                         FAILED (see problems)
+  (2 more features built; --detail runner2 lists them)
+
+part stop2 (beech, cut): the same as `stop1`, at x 172..178, y -55..-49, z 21..34
+
+part runner3 (Birch plywood, cut): 31 x 223.5 x 9 mm (x -200..-169, y -116..107.5, z 107.75..116.75), 50,478.5 mm³, 15 faces, 1 hole or loop through
+  (3 more features built; --detail runner3 lists them)
+
+part stop3 (beech, cut): the same as `stop1`, at x -178..-172, y -55..-49, z 107.75..120.75
+
+part runner4 (Birch plywood, cut): the same as `runner3`, at x 169..200, y -116..107.5, z 107.75..116.75
+
+part stop4 (beech, cut): the same as `stop1`, at x 172..178, y -55..-49, z 107.75..120.75
+
+part dr_front1 (Birch plywood, cut): 380 x 9 x 85.25 mm (x -190..190, y -125..-116, z 22.5..107.75), 267,837 mm³, 36 faces, 7 holes or loops through
+  (5 more features built; --detail dr_front1 lists them)
+
+part dr_base1 (Birch plywood, cut): 380 x 207 x 9 mm (x -190..190, y -116..91, z 38..47), 687,366 mm³, 22 faces
+  (2 features built; --detail dr_base1 lists them)
+
+part dr_back1 (Birch plywood, cut): 380 x 9 x 72.25 mm (x -190..190, y 91..100, z 30.5..102.75), 240,080 mm³, 18 faces, 2 holes or loops through
+  (3 features built; --detail dr_back1 lists them)
+
+part dr_side1 (Birch plywood, cut): 9 x 225 x 72.75 mm (x -190..-181, y -125..100, z 30..102.75), 133,857 mm³, 38 faces, 5 holes or loops through
+  (6 more features built; --detail dr_side1 lists them)
+
+part dr_side2 (Birch plywood, cut): 9 x 225 x 72.75 mm (x 181..190, y -125..100, z 30..102.75), 133,857 mm³, 38 faces, 5 holes or loops through
+  (6 features built; --detail dr_side2 lists them)
+
+part dr_front2 (Birch plywood, cut): the same as `dr_front1`, at x -190..190, y -125..-116, z 109.25..194.5
+
+part dr_base2 (Birch plywood, cut): the same as `dr_base1`, at x -190..190, y -116..91, z 124.75..133.75
+
+part dr_back2 (Birch plywood, cut): the same as `dr_back1`, at x -190..190, y 91..100, z 117.25..189.5
+
+part dr_side3 (Birch plywood, cut): the same as `dr_side1`, at x -190..-181, y -125..100, z 116.75..189.5
+
+part dr_side4 (Birch plywood, cut): the same as `dr_side2`, at x 181..190, y -125..100, z 116.75..189.5
+
+part lid (Birch plywood, cut): 400 x 250 x 9 mm (x -200..200, y -125..125, z 291..300), 899,489 mm³, 18 faces, 6 holes or loops through
+  (2 more features built; --detail lid lists them)
+
+part batten1 (Birch plywood, cut): 9 x 180 x 25 mm (x -188..-179, y -100..80, z 266..291), 40,386.9 mm³, 7 faces, 1 hole or loop through
+  (2 features built; --detail batten1 lists them)
+
+part leaf_back1 (reference): 24 x 8 x 40.4 mm (x -134..-110, y 117..125, z 266.8..307.2), 2,795.3 mm³, 17 faces, 3 holes or loops through
+  (5 features built; --detail leaf_back1 lists them)
+
+part leaf_lid1 (reference): 24 x 40 x 8 mm (x -134..-110, y 101..141, z 283..291), 1,727.2 mm³, 13 faces, 3 holes or loops through
+  (5 features built; --detail leaf_lid1 lists them)
+
+part batten2 (Birch plywood, cut): the same as `batten1`, at x 179..188, y -100..80, z 266..291
+
+part leaf_back2 (reference): the same as `leaf_back1`, at x 126..150, y 117..125, z 266.8..307.2
+
+part leaf_lid2 (reference): the same as `leaf_lid1`, at x 126..150, y 101..141, z 283..291
+note[N0300] motion: `lid` hinge about -x through (0, 121, 287), 0..100°: see W0570
+note[N0300] motion: `dr_front1` slide along -y, 0..140 mm: moves freely, hits nothing on the way; stopped at 0 mm (`dr_front1` meets `runner1`) and 140 mm (`dr_front1` meets `stop1`)
+note[N0300] motion: `dr_front2` slide along -y, 0..140 mm: moves freely, hits nothing on the way; stopped at 0 mm (`dr_front2` meets `runner3`) and 140 mm (`dr_front2` meets `stop3`)
+note[N0305] stability: `side1` tips over if tilted 1.8 deg, over the edge of its footprint near x -191, y 0. A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower
+note[N0305] stability: `side2` tips over if tilted 1.8 deg, over the edge of its footprint near x 191, y 0. A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower
+note[N0200] screws: 3x30 wood through `side1.s_base` x3 first bite into `bottom` 9 mm below the hole's face
+note[N0200] screws: 3x30 wood through `side1.s_run1` x3 first bite into `runner1` 9 mm below the hole's face
+note[N0200] screws: 3x30 wood through `side1.s_run2` x3 first bite into `runner3` 9 mm below the hole's face
+note[N0200] screws: 3x30 wood through `side1.s_deck` x3 first bite into `deck` 9 mm below the hole's face
+note[N0200] screws: 3x30 wood through `side1.s_back` x3 first bite into `back` 9 mm below the hole's face
+note[N0200] screws: 3x30 wood through `side1.s_front` x2 first bite into `tray_front` 9 mm below the hole's face
+note[N0200] screws: 3x30 wood through `side2.s_base` x3 first bite into `bottom` 9 mm below the hole's face
+note[N0200] screws: 3x30 wood through `side2.s_run1` x3 first bite into `runner2` 9 mm below the hole's face
+note[N0200] screws: 3x30 wood through `side2.s_run2` x3 first bite into `runner4` 9 mm below the hole's face
+note[N0200] screws: 3x30 wood through `side2.s_deck` x3 first bite into `deck` 9 mm below the hole's face
+note[N0200] screws: 3x30 wood through `side2.s_back` x3 first bite into `back` 9 mm below the hole's face
+note[N0200] screws: 3x30 wood through `side2.s_front` x2 first bite into `tray_front` 9 mm below the hole's face
+note[N0200] screws: 3x30 wood through `back.s_base` x3 first bite into `bottom` 9 mm below the hole's face
+note[N0200] screws: 3x30 wood through `back.s_deck` x3 first bite into `deck` 9 mm below the hole's face
+note[N0200] screws: 3x30 wood through `dr_front1.s_side` x4 first bite into `dr_side1`, `dr_side2` 9 mm below the hole's face
+note[N0200] screws: 3x30 wood through `dr_front1.s_base` x3 first bite into `dr_base1` 9 mm below the hole's face
+note[N0200] screws: 3x30 wood through `dr_back1.s_base` x2 first bite into `dr_base1` 9 mm below the hole's face; `back` sits over 2 of 2 (7.95 mm out), so drive them before it goes on
+note[N0200] screws: 3x30 wood through `dr_side1.s_base` x1 first bite into `dr_base1` 9 mm below the hole's face; `side1` sits over 1 of 1 (0.95 mm out), so drive them before it goes on
+note[N0200] screws: 3x30 wood through `dr_side1.s_back` x2 first bite into `dr_back1` 9 mm below the hole's face; `side1` sits over 2 of 2 (0.95 mm out), so drive them before it goes on
+note[N0200] screws: 3x30 wood through `dr_side2.s_base` x1 first bite into `dr_base1` 9 mm below the hole's face; `side2` sits over 1 of 1 (0.95 mm out), so drive them before it goes on
+note[N0200] screws: 3x30 wood through `dr_side2.s_back` x2 first bite into `dr_back1` 9 mm below the hole's face; `side2` sits over 2 of 2 (0.95 mm out), so drive them before it goes on
+note[N0200] screws: 3x30 wood through `dr_front2.s_side` x4 first bite into `dr_side3`, `dr_side4` 9 mm below the hole's face
+note[N0200] screws: 3x30 wood through `dr_front2.s_base` x3 first bite into `dr_base2` 9 mm below the hole's face
+note[N0200] screws: 3x30 wood through `dr_back2.s_base` x2 first bite into `dr_base2` 9 mm below the hole's face; `back` sits over 2 of 2 (7.95 mm out), so drive them before it goes on
+note[N0200] screws: 3x30 wood through `dr_side3.s_base` x1 first bite into `dr_base2` 9 mm below the hole's face; `side1` sits over 1 of 1 (0.95 mm out), so drive them before it goes on
+note[N0200] screws: 3x30 wood through `dr_side3.s_back` x2 first bite into `dr_back2` 9 mm below the hole's face; `side1` sits over 2 of 2 (0.95 mm out), so drive them before it goes on
+note[N0200] screws: 3x30 wood through `dr_side4.s_base` x1 first bite into `dr_base2` 9 mm below the hole's face; `side2` sits over 1 of 1 (0.95 mm out), so drive them before it goes on
+note[N0200] screws: 3x30 wood through `dr_side4.s_back` x2 first bite into `dr_back2` 9 mm below the hole's face; `side2` sits over 2 of 2 (0.95 mm out), so drive them before it goes on
+note[N0200] screws: 3x30 wood through `lid.s_batten` x6 first bite into `batten1`, `batten2` 9 mm below the hole's face
+note[N0102] stands on the table (z 0) on: `side1.body` within x -200..-191, y -125..125; `side2.body` within x 191..200, y -125..125
+note[N0201] hardware: 3x 3x30 wood screw at `side1.s_base`: 21 mm into `bottom`
+note[N0201] hardware: 3x 3x30 wood screw at `side1.s_run1`: 21 mm into `runner1`
+note[N0201] hardware: 3x 3x30 wood screw at `side1.s_run2`: 21 mm into `runner3`
+note[N0201] hardware: 3x 3x30 wood screw at `side1.s_deck`: 21 mm into `deck`
+note[N0201] hardware: 3x 3x30 wood screw at `side1.s_back`: 21 mm into `back`
+note[N0201] hardware: 2x 3x30 wood screw at `side1.s_front`: 21 mm into `tray_front`
+note[N0201] hardware: 3x 3x30 wood screw at `side2.s_base`: 21 mm into `bottom`
+note[N0201] hardware: 3x 3x30 wood screw at `side2.s_run1`: 21 mm into `runner2`
+note[N0201] hardware: 3x 3x30 wood screw at `side2.s_run2`: 21 mm into `runner4`
+note[N0201] hardware: 3x 3x30 wood screw at `side2.s_deck`: 21 mm into `deck`
+note[N0201] hardware: 3x 3x30 wood screw at `side2.s_back`: 21 mm into `back`
+note[N0201] hardware: 2x 3x30 wood screw at `side2.s_front`: 21 mm into `tray_front`
+note[N0201] hardware: 3x 3x30 wood screw at `back.s_base`: 21 mm into `bottom`
+note[N0201] hardware: 3x 3x30 wood screw at `back.s_deck`: 21 mm into `deck`
+note[N0201] hardware: 4x 3x30 wood screw at `dr_front1.s_side`: 21 mm into `dr_side1`, `dr_side2`
+note[N0201] hardware: 3x 3x30 wood screw at `dr_front1.s_base`: 21 mm into `dr_base1`
+note[N0201] hardware: 2x 3x30 wood screw at `dr_back1.s_base`: 21 mm into `dr_base1`
+note[N0201] hardware: 1x 3x30 wood screw at `dr_side1.s_base`: 21 mm into `dr_base1`
+note[N0201] hardware: 2x 3x30 wood screw at `dr_side1.s_back`: 21 mm into `dr_back1`
+note[N0201] hardware: 1x 3x30 wood screw at `dr_side2.s_base`: 21 mm into `dr_base1`
+note[N0201] hardware: 2x 3x30 wood screw at `dr_side2.s_back`: 21 mm into `dr_back1`
+note[N0201] hardware: 4x 3x30 wood screw at `dr_front2.s_side`: 21 mm into `dr_side3`, `dr_side4`
+note[N0201] hardware: 3x 3x30 wood screw at `dr_front2.s_base`: 21 mm into `dr_base2`
+note[N0201] hardware: 2x 3x30 wood screw at `dr_back2.s_base`: 21 mm into `dr_base2`
+note[N0201] hardware: 1x 3x30 wood screw at `dr_side3.s_base`: 21 mm into `dr_base2`
+note[N0201] hardware: 2x 3x30 wood screw at `dr_side3.s_back`: 21 mm into `dr_back2`
+note[N0201] hardware: 1x 3x30 wood screw at `dr_side4.s_base`: 21 mm into `dr_base2`
+note[N0201] hardware: 2x 3x30 wood screw at `dr_side4.s_back`: 21 mm into `dr_back2`
+note[N0201] hardware: 6x 3x30 wood screw at `lid.s_batten`: 21 mm into `batten1`, `batten2`
+note[N0201] hardware: 2x 3 mm cord, 400 mm, knotted: lid stay (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make side1 (404.7 g Birch plywood, 595.2 cm³), side2 (404.7 g Birch plywood, 595.2 cm³), bottom (555.7 g Birch plywood, 817.3 … [more: --detail N0202]
+note[N0110] gaps between parts: `side1` touches `bottom` in 3 places: [x -191, y -125..-80.1, z 12..21], [x -191, y -29.9..19.9, z 12..21], [x -191, y … [more: --detail N0110]
+note[N0760] making: `side1`, cut from sheet, of Birch plywood: 9 mm sheet, 291 × 250 mm flat; flat, cut straight through, then drilled: `s_back`, `s_base`, `s_deck`, `s_front`, `s_run1`, `s_run2`
+note[N0760] making: `side2`, cut from sheet, of Birch plywood: 9 mm sheet, 291 × 250 mm flat; flat, cut straight through, then drilled: `s_back`, `s_base`, `s_deck`, `s_front`, `s_run1`, `s_run2`
+note[N0760] making: `bottom`, cut from sheet, of Birch plywood: 9 mm sheet, 400 × 233 mm flat; flat, cut straight through, holes and strips wide enough (the same for `deck`)
+note[N0760] making: `back`, cut from sheet, of Birch plywood: 9 mm sheet, 400 × 279 mm flat; flat, cut straight through, then drilled: `s_base`, `s_deck`
+note[N0760] making: `tray_front`, cut from sheet, of Birch plywood: 9 mm sheet, 400 × 86 mm flat; flat, cut straight through, holes and strips wide enough
+note[N0760] making: `stop1`, cut from sheet, of Beech: 13 mm sheet, 6 × 6 mm flat; flat, cut straight through, holes and strips wide enough (the same for `stop2`, `stop3`, `stop4`)
+note[N0760] making: `runner3`, cut from sheet, of Birch plywood: 9 mm sheet, 223.5 × 31 mm flat; flat, cut straight through (the same for `runner4`)
+note[N0760] making: `dr_front1`, cut from sheet, of Birch plywood: 9 mm sheet, 380 × 85.3 mm flat; flat, cut straight through, then drilled: `s_base`, `s_side` (the same for `dr_front2`)
+note[N0760] making: `dr_base1`, cut from sheet, of Birch plywood: 9 mm sheet, 380 × 207 mm flat; flat, cut straight through, holes and strips wide enough (the same for `dr_base2`)
+note[N0760] making: `dr_back1`, cut from sheet, of Birch plywood: 9 mm sheet, 380 × 72.3 mm flat; flat, cut straight through, then drilled: `s_base`, holes and strips wide enough (the same for `dr_back2`)
+note[N0760] making: `dr_side1`, cut from sheet, of Birch plywood: 9 mm sheet, 225 × 72.8 mm flat; flat, cut straight through, then drilled: `s_back`, `s_base` (the same for `dr_side3`)
+note[N0760] making: `dr_side2`, cut from sheet, of Birch plywood: 9 mm sheet, 225 × 72.8 mm flat; flat, cut straight through, then drilled: `s_back`, `s_base` (the same for `dr_side4`)
+note[N0760] making: `lid`, cut from sheet, of Birch plywood: 9 mm sheet, 400 × 250 mm flat; flat, cut straight through, then drilled: `s_batten`, holes and strips wide enough
+note[N0760] making: `batten1`, cut from sheet, of Birch plywood: 9 mm sheet, 180 × 25 mm flat; flat, cut straight through, holes and strips wide enough (the same for `batten2`)
+note[N0703] balance: `lid` with `batten1`, `leaf_lid1`, `batten2`, `leaf_lid2` (670.862 g) turns about the x axis through (0, 121, 287): centre of mass (0.1, … [more: --detail N0703]
+
+problems
+error[E0504] runner1.tabs: this feature has no placement
+  --> design.weave:102:5
+   |  tabs = add box(2*t, rtab, h: t) at [for y in tab_y if k == 2: {x: s*in_x, y: y, z: run_top[k] - t}]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+warning[W0769] side1: `side1` (Birch plywood, cut from sheet): a strip 2.9 mm wide is left at `body.side(-y)` in 9 mm sheet: it warps or burns away
+  --> design.weave:50:8
+   = fix: 4.5 mm or more
+warning[W0769] back: `back` (Birch plywood, cut from sheet): a strip 2.9 mm wide is left at `body.bottom` in 9 mm sheet: it warps or burns away (`body.bottom` faces -z)
+  --> design.weave:82:6
+   = fix: 4.5 mm or more
+warning[W0519] runner1.peg: `runner1.peg` comes out flat against `bottom`: as assembled, nothing gets through it (water, air, a cable)
+  --> design.weave:100:8
+   = fix: leave a way out past it: raise the part on feet or ribs, cut a matching hole or channel in the part it sits against, or move the opening clear of it
+   = may only come from `runner1.tabs` failing: fix that first, then look at this again
+warning[W0769] runner3: `runner3` (Birch plywood, cut from sheet): a strip 3 mm wide is left at `body.side(+x)` in 9 mm sheet: it warps or burns away
+  --> design.weave:100:8
+   = fix: 4.5 mm or more
+warning[W0769] dr_front1: `dr_front1` (Birch plywood, cut from sheet): a strip 2.9 mm wide is left at `body.side(-x)` in 9 mm sheet: it warps or burns away
+  --> design.weave:115:8
+   = fix: 4.5 mm or more
+warning[W0769] dr_side1: `dr_side1` (Birch plywood, cut from sheet): a strip 2.9 mm wide is left at `body.side(+y)` in 9 mm sheet: it warps or burns away
+  --> design.weave:135:10
+   = fix: 4.5 mm or more
+warning[W0520] parts `lid` and `leaf_back1` overlap: 631.515 mm³ of both, within x -134..-110, y 117..125, z 291..300
+  --> design.weave:159:8
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0520] parts `back` and `leaf_lid1` overlap: 62.126 mm³ of both, within x -134..-126, y 114.433..117, z 283..288.5
+  --> design.weave:160:8
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0570] lid: `lid` runs into `back` over its whole 0..100° (124.25 mm³ at most): `leaf_lid1.knuckle`, `leaf_lid1.bore` against `back.body` within [x -133.99..-126, y … [more: --detail lid]
+summarised: the full digest is 33649 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 9 warnings; first error[E0504] runner1.tabs; all of them, with fixes, under `problems` above
+wrote scratch/a.png (4 views, drawn on the CPU in 148 ms)

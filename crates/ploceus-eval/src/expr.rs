@@ -1072,6 +1072,14 @@ impl Ev {
         Ok(Value::Shape(Box::new(sh)))
     }
 
+    /// The same for a text that is an argument of a check: what is wrong with it, in words.
+    pub(crate) fn words(&self, t: &str, s: Span) -> Result<String, String> {
+        self.filled(t, s, None).map_err(|e| match e {
+            Fail::D(d) => d.message.clone() + &d.fix.as_ref().map_or(String::new(), |f| format!(": {f}")),
+            _ => format!("`{t}` has something in braces that did not build"),
+        })
+    }
+
     /// `text("{gap} mm")`: a value, or a sum of them, in braces reads as its number.
     fn filled(&self, t: &str, s: Span, cur: Option<&PartModel>) -> R<String> {
         let mut out = String::new();

@@ -1,0 +1,51 @@
+kitchen_scraper: One-piece bowl scraper and dough cutter: flexible round rim, stiff straight edge
+built in 7663 ms, 1 part, 1 error, 0 warnings; 8 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 scraper.soft (each with its fix under `problems` at the end)
+
+part scraper (Polypropylene, printed): 140 x 88.462 x 12 mm (x -70..70, y 0..88.462, z 0..12), 41,136.6 mm³, 51 faces, 1 hole or loop through
+  blade  polygon 5 points h1                     +10,966.9 mm³  [x -70..70, y 0..88.46, z 0..1]
+  core   polygon 9 points h4 at …                +23,124.7 mm³  [x -70..70, y 0..72.46, z 1..4]
+  ridge  slot 84x16 on core.top at …             +10,312.5 mm³  [x -42..42, y 30..46, z 4..12]
+  hang   hole d7 on core.top at … through           −153.9 mm³  [x -3.5..3.5, y 57.5..64.5, z 0..4]
+  bevel  polygon 4 points h150 at … along +x      −3,130.7 mm³  [x -70..70, y 0..14, z 0.8..4]
+  grip   fillet 4 on 4 edges                        −620.3 mm³
+  foot   fillet 3 on 4 edges                        +367.9 mm³
+  root   fillet 2.5 on 11 edges                     +273.7 mm³
+  soft   fillet                                 FAILED (see problems)
+  eye    chamfer 0.6 on 1 edge                        −4.2 mm³
+
+checks
+  pass  single_solid(scraper)  [C0101]
+  pass  min_wall(scraper) >= 0.75  (min_wall(scraper) is 0.781 mm, between `blade.bottom` and `bevel.side(1)` near (68.2, -0.1, 0.4))  [C0201]
+  pass  fits_bed(scraper, bed: size(220, 220, 250))  [C0102]
+  pass  printable(scraper)  (`scraper` on its -z side needs no support)  [C0108]
+  pass  keeps_shape(scraper, in: dishwasher)  (`scraper` (Polypropylene, lightly loaded) at 70 °C in a dishwasher's hot cycle: PASS, 15 °C below its heat-deflection temperature at 0.45 MPa (85 °C) [tier: reduced (heat-deflection table)])  [C0401]
+  pass  safety_factor(scraper, case: cutting) >= 3  (safety_factor(scraper, case: cutting) is 30.4 (against yield 28.9 MPa along the part, by beam bending: the section through (0, 1.5, 0.6) (1.14 x 140 mm, 160 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 0.951 … [more: --detail all]
+  pass  flex_strain(scraper, case: scraping, fine: true) <= 0.03  (flex_strain is 0.02, an estimate: time ran out with 65% of the load on, heading for about 2% of stretch (if it does not fold before) [2 steps; 44563 quadratic tets]; Polypropylene taken as printed as modelled, its -z side down (say … [more: --detail all]
+  pass  flex_force(scraper, case: scraping, fine: true) <= 40 N  (flex_force is 9.38 N, an estimate: time ran out with 65% of the load on, heading for about 9.38 N (if it does not fold before) [2 steps; 44563 quadratic tets]; Polypropylene taken as printed as modelled, its -z side down (say `print: … [more: --detail all]
+note[N0111] sharp outside edges running into the rounds on `scraper`: 4 (2 along y [x 70, y 20.5..40.7, z 1] [x -70, y 20.5..40.7, z 1]; 2 along z [x 70, y 18, z 3.5..4] [x -70, y 18, z 3.5..4])
+note[N0604] print: `scraper` lies on its -z side as modelled: 140 x 88.4 x 12 mm, 10922.8 mm² on the bed; needs no support; the load path from `scraper.ridge.top` to `scraper.blade.side(4)` runs along the layers (the strong way)
+note[N0602] material: `scraper` Polypropylene 37.2 g solid, about 37.2 g printed, 17.1 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `scraper` case cutting, FEA: 54,756 quadratic tets, 1619 ms: deflection 0.0989 mm at (54.7, 0, 0) toward (0.098, 0.255, -0.962); stress 0.951 MPa at (-69.9, 1.5, 0); safety factor 30.4 against yield 28.9 MPa along the part, by beam bending: the section through (0, 1.5, 0.6) (1.14 x 140 mm, 160 mm²) carries all the load, more than FEA shows beside the sharp edge there; pulls its layers apart … [more: --detail N0600]
+note[N0600] structural: `scraper` case scraping: not a clean beam, plate or pressure vessel (it reaches 11.8 mm but is 16.3 mm deep: under 4 times its depth, too stubby for beam theory), so no fast answer but a bound: the section through (-49.9, 54.8, 0.5) (1.57 x 70.5 mm, 76.7 mm²) carries all the load past it to the supports: 10.7 MPa at (-51.4, 53, 1.5) by beam bending, so its peak stress is at least that (safety … [more: --detail N0600]
+note[N0705] simulations: 3 checks simulated after the build (3 pass, 0 fail); each says which tier answered it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case cutting: 1 load, 2 supports; the loads add up to 80 N toward +y
+    force 80 N over scraper.blade.side(1) (108.8 mm², 1 face) toward +y on `scraper`
+    fixed scraper.ridge.side(+y) on `scraper` (68 mm², 1 face, facing +y)
+    fixed scraper.ridge.side(-y) on `scraper` (68 mm², 1 face, facing -y)
+  case scraping: 1 load, 1 support; the loads add up to 8.001 N toward +z
+    force 8.001 N (what pushing it 3 mm takes) over scraper.blade.side(4) (2.5 mm², 1 face) toward +z on `scraper`, along the face: it drags on it and does not push into it
+    fixed scraper.ridge.top on `scraper` (594.3 mm², 1 face, facing +z)
+
+problems
+error[E0520] scraper.soft: a fillet of 1 mm does not fit on the edge between core.side(3) and core.top: `root` already cut into core.side(3) at this corner, leaving it only 0.5 mm wide there
+  --> design.weave:28:3
+   |  soft  = fillet edges([core.side(3), core.round(4), core.side(4), core.round(5), core.side(5), core.round(6), core.side(6), core.round(7), core.side(7), core.round(8), core.side(8)], core.top) 1
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `root` and this fillet meet at the corner, and made one after the other the second has no room: fillet both sets of edges in one fillet, at one size (`root`'s), in place of both lines: `root = fillet edges(…, [blade.top, core.top]) 2.5`
+   = kernel: fillet, blend-size (face-too-narrow): core.side(3) (plane), core.top (plane), edge 51 (line); size 1; width 0.5; largest 0.5
+end: 1 error, 0 warnings; 8 checks pass; first error[E0520] scraper.soft; fix: `root` and this fillet meet at the corner, and made one after the other the second has no room: fillet both sets of edges in one fillet, at one size (`root`'s),…; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 32 ms)

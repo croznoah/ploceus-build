@@ -1,0 +1,47 @@
+design broom_clip "wall clip for a 24 mm broom handle, two screws"
+param handle = 24 in 22..32        // handle diameter
+param squeeze = 0.8 in 0..1        // bore smaller than the handle, for grip
+param arm = 2.4 in 2..5
+param plate_t = 5 in 4..8
+param tall = 22 in 14..40
+param lip = 6 in 3..10
+
+let mouth = 0.855*handle           // throat the handle snaps through
+let screw_x = handle/2 + 12.5      // each screw from the middle
+let plate_w = 2*screw_x + 17
+let bore = handle - squeeze
+let rm = (bore + arm)/2            // middle of the arm
+let cy = -(plate_t + bore/2 + 0.6)
+let tx = (mouth + arm)/2
+let ty = cy - sqrt(rm*rm - tx*tx)
+
+part broom reference {
+  stick = cylinder(d: handle, h: 200) at {x: 0, y: cy, z: -90}
+}
+part clip material PETG print: -z {
+  plate = box(plate_w, tall, h: plate_t) at {x: 0, y: 0, z: tall/2} along -y
+  ring  = add cylinder(d: bore + 2*arm, h: tall) at {x: 0, y: cy, z: 0}
+  root  = fillet edges(ring.side, plate.top) 3
+  bore_ = cut cylinder(d: bore, h: tall) at {x: 0, y: cy, z: 0}
+  gap_  = cut polygon([0, cy], [3*tx, cy + 3*(ty - cy)], [-3*tx, cy + 3*(ty - cy)], h: tall) at {x: 0, y: 0, z: 0}
+  lip_r = add stroke([tx, ty], [tx + lip*0.7, ty - lip*0.7], w: arm, h: tall, round: true) at {x: 0, y: 0, z: 0}
+  lip_l = add stroke([-tx, ty], [-tx - lip*0.7, ty - lip*0.7], w: arm, h: tall, round: true) at {x: 0, y: 0, z: 0}
+  screws = cut hole(d: 4.5, csk: 9) on plate.top at [{x: -screw_x, z: tall/2}, {x: screw_x, z: tall/2}] through
+}
+mounted on wall
+hardware 4x30 wood screw x2 at clip.screws "into a wall plug or a stud"
+accept W0520 broom "the bore is smaller than the handle on purpose: the arms spring open and grip it"
+
+accept W0755 clip "the arms spring open, so a first-layer flare cannot jam the handle"
+
+fixed clip.screws
+rests clip.plate.bottom
+load ((handle - mouth)/2) mm on clip.lip_r.side(1) toward +x   // one arm opening as the handle snaps through
+check flex_strain(clip) <= 0.02
+check flex_force(clip) <= 60 N
+loadcase pull { load 60 N on clip.lip_r.side(1), clip.lip_l.side(3) toward -y }   // tugging the handle out
+check safety_factor(clip, case: pull) >= 2
+loadcase down { load 60 N on clip.bore_.side toward -z }   // broom plus a hand pulling down
+check safety_factor(clip, case: down) >= 2
+check single_solid(clip)
+check min_wall(clip) >= 1.6

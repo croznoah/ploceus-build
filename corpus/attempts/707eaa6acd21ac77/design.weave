@@ -1,0 +1,213 @@
+design hexapod_leg "One leg of a six-legged walker: hip, thigh and shin on three MG90S servos"
+
+// ---- the job
+param robot_mass = 1.5            // kg, whole robot
+param reach   = 120 in 110..130   // hip axis to foot, standing
+param hip_l   = 99 in 90..108     // hip axis to thigh axis: long, so the thigh servo's lever stays short
+param thigh_l = 42 in 40..60      // thigh axis to knee axis
+param stand_h = 75 in 65..90      // thigh axis above the ground
+
+// ---- MG90S: measure yours, clones differ
+param sv_l = 22.8
+param sv_w = 12.4
+param ear_l = 32.3
+param ear_z = 18.5                // underside of the ears above the servo's base
+param ear_t = 2.5
+param ear_pitch = 27.8            // between the two ear holes
+param top_z = 28.4                // top of the gear tower
+param spline_z = 32.5             // tip of the output
+param shaft_off = 5.4             // shaft from the middle of the body
+// its single-arm horn
+param horn_reach = 17.5           // shaft to the tip
+param horn_hub = 7
+param horn_tip = 4
+param horn_t = 1.5
+
+// ---- print
+param fit = 0.25                  // each side
+param plate_t = 4                   // yoke plates
+param floor_t = 5.6               // cradle floor, with the M3 nut in it
+param pin_d = 8                   // idler journal
+
+let cr_l = ear_l + 1.4                       // cradle outside
+let cr_w = 17.4
+let pk_l = sv_l + 2*fit
+let pk_w = sv_w + 2*fit
+let f_lo = -0.2 - floor_t                    // cradle floor, outside
+let nut_z = f_lo + 1.9                       // where the nut sits
+let h_in = top_z + 0.8                       // horn plate_t, inner face
+let h_out = h_in + plate_t
+let gap_i = spline_z - h_in + 0.7            // room to lift the yoke over the output
+let i_in = f_lo - gap_i                      // idler plate_t, inner face
+let i_out = i_in - plate_t
+let mid = (h_out + i_out)/2
+let yb = -mid                                // base of the thigh and shin servos, so the leg is centred on y = 0
+let zt = mid                                 // height of the thigh and knee axes
+let kx = hip_l + thigh_l
+let bed = yb + f_lo                          // flat side of the coxa and shin
+let rim = yb + ear_z
+let near = cr_l/2 - shaft_off                // cradle end by the shaft
+let far = cr_l/2 + shaft_off
+let ground = zt - stand_h
+let foot_r = 6
+let web_x = 17
+let scr_in = 16 - (-0.6 - f_lo)              // plug length under an M3x16 head, its tip just short of the servo
+
+let cheek = polygon([hip_l - 9, zt - 9, r: 8.9], [kx + 9, zt - 9, r: 8.9], [kx + 9, zt + 3.7], [kx + 3.7, zt + 9], [hip_l - 3.7, zt + 9], [hip_l - 9, zt + 3.7], h: plate_t)
+let arm(g) = polygon([0, -horn_hub/2 + 0.6 - g], [horn_reach + g, -horn_tip/2 - g], [horn_reach + g, horn_tip/2 + g], [0, horn_hub/2 - 0.6 + g], h: horn_t)
+
+// ==== printed parts
+part mount material PETG {
+  block  = box(x: cr_l, y: cr_w, z: ear_z - f_lo) at {x: -shaft_off, y: 0, z: f_lo}
+  flange = add box(x: 4, y: 42, z: 34) at {x: -far - 2 + 0.01, y: 0, z: f_lo}
+  bay    = cut box(x: pk_l, y: pk_w, z: 30) at {x: -shaft_off, y: 0, z: -0.2}
+  nut    = cut hex(M3 nut, h: 4) at {x: 0, y: 0, z: nut_z}
+  pivot  = cut hole(M3 clearance, depth: 12) at {x: 0, y: 0, z: f_lo - 1} along +z
+  ears   = cut cylinder(d: 1.7, h: 9) at [{x: -shaft_off - ear_pitch/2, y: 0, z: ear_z - 8.5}, {x: -shaft_off + ear_pitch/2, y: 0, z: ear_z - 8.5}]
+  wire   = cut box(x: 60, y: 8.5, z: 5) at {x: -shaft_off, y: 0, z: 0.5}
+  bolts  = cut hole(M3 clearance, depth: 8) at [{x: -far - 6, y: -16, z: 1}, {x: -far - 6, y: 16, z: 1}, {x: -far - 6, y: -16, z: 23}, {x: -far - 6, y: 16, z: 23}] along +x
+}
+
+part coxa material PETG print: -y {
+  // C-shaped yoke round the hip servo, running into a tapering beam
+  side = polygon([-9, i_out], [web_x + 8, i_out, r: 12], [hip_l - far + 4, zt - cr_w/2, r: 25], [hip_l + near, zt - cr_w/2, r: 2], [hip_l + near, zt + cr_w/2, r: 2], [hip_l - far + 4, zt + cr_w/2, r: 25], [web_x + 8, h_out, r: 12], [-9, h_out], [-9, h_in], [web_x, h_in, r: 2], [web_x, i_in, r: 2], [-9, i_in], h: rim - bed) at {x: 0, y: rim, z: 0} along -y
+  // open channel: light, and the wires lie in it
+  chan = cut polygon([web_x + 4, i_out + 5], [web_x + 8, i_out + 5], [hip_l - far - 1, zt - cr_w/2 + 3], [hip_l - far - 1, zt + cr_w/2 - 3], [web_x + 8, h_out - 5], [web_x + 4, h_out - 5], h: 40) at {x: 0, y: bed + 3 + 40, z: 0} along -y
+  hub  = cut cylinder(d: horn_hub + 0.5, h: 20) at {x: 0, y: 0, z: h_in - 5}
+  seat = cut arm(0.15) at {x: 0, y: 0, z: h_out - horn_t}
+  tips = cut cylinder(d: 1.6, h: 10) at [{x: 9, y: 0, z: h_in - 3}, {x: 15, y: 0, z: h_in - 3}]
+  bush = cut cylinder(d: pin_d + 0.3, h: plate_t + 2) at {x: 0, y: 0, z: i_out - 1}
+  bay  = cut box(x: pk_l, y: 40, z: pk_w) at {x: hip_l - shaft_off, y: yb - 0.2 + 20, z: zt - pk_w/2}
+  nut  = cut hex(M3 nut, h: 4) at {x: hip_l, y: yb - 0.2 - 2.6, z: zt} along +y
+  pivot = cut hole(M3 clearance, depth: 12) at {x: hip_l, y: bed - 1, z: zt} along +y
+  ears = cut cylinder(d: 1.7, h: 9) at [{x: hip_l - shaft_off - ear_pitch/2, y: rim - 8.5, z: zt}, {x: hip_l - shaft_off + ear_pitch/2, y: rim - 8.5, z: zt}] along +y
+  wire = cut box(x: cr_l + 4, y: 5, z: 8.5) at {x: hip_l - shaft_off, y: yb + 3, z: zt - 4.25}
+}
+
+part thigh material PETG print: flipped {
+  horn_side = cheek at {x: 0, y: yb + h_out, z: 0} along -y
+  idle_side = add cheek at {x: 0, y: yb + i_in, z: 0} along -y
+  web  = add box(x: 6, y: h_out - i_out - 1, z: 11) at {x: hip_l + thigh_l/2, y: 0, z: zt - 2}
+  hub_a = cut cylinder(d: horn_hub + 0.5, h: 10) at {x: hip_l, y: yb + h_in - 3, z: zt} along +y
+  hub_b = cut cylinder(d: horn_hub + 0.5, h: 10) at {x: kx, y: yb + h_in - 3, z: zt} along +y
+  seat_a = cut arm(0.15) at {x: hip_l, y: yb + h_out - horn_t, z: zt} along +y
+  seat_b = cut arm(0.15) at {x: kx, y: yb + h_out - horn_t, z: zt} along +y spin 180
+  tips = cut cylinder(d: 1.6, h: 6) at [for x in [hip_l + 9, hip_l + 15, kx - 15, kx - 9]: {x: x, y: yb + h_in - 1, z: zt}] along +y
+  bush_a = cut cylinder(d: pin_d + 0.3, h: plate_t + 2) at {x: hip_l, y: yb + i_out - 1, z: zt} along +y
+  bush_b = cut cylinder(d: pin_d + 0.3, h: plate_t + 2) at {x: kx, y: yb + i_out - 1, z: zt} along +y
+}
+
+part shin material PETG print: -y {
+  block = box(x: cr_w, y: rim - bed, z: cr_l) at {x: kx, y: (rim + bed)/2, z: zt - far}
+  leg   = add stroke([kx - 1, zt - far + 2], [kx - 4, zt - far - 8], [reach, ground + foot_r], w: 2*foot_r, r: 12, h: 14, round: true) at {x: 0, y: bed + 14, z: 0} along -y
+  bay   = cut box(x: pk_w, y: 40, z: pk_l) at {x: kx, y: yb - 0.2 + 20, z: zt - shaft_off - pk_l/2}
+  nut   = cut hex(M3 nut, h: 4) at {x: kx, y: yb - 0.2 - 2.6, z: zt} along +y
+  pivot = cut hole(M3 clearance, depth: 12) at {x: kx, y: bed - 1, z: zt} along +y
+  ears  = cut cylinder(d: 1.7, h: 9) at [{x: kx, y: rim - 8.5, z: zt - shaft_off - ear_pitch/2}, {x: kx, y: rim - 8.5, z: zt - shaft_off + ear_pitch/2}] along +y
+  wire  = cut box(x: 8.5, y: 5, z: 12) at {x: kx, y: yb + 3, z: zt + near - 9}
+}
+
+// idler journals: pushed in from outside once the yoke is on, held by an M3 into the nut under the servo
+let journal = revolve(polygon([1.7, 0], [pin_d/2, 0], [pin_d/2, gap_i + plate_t + 0.3], [6, gap_i + plate_t + 0.3], [6, scr_in + 1.7], [3.2, scr_in + 1.7], [3.2, scr_in], [1.7, scr_in]))
+part plug_hip material PETG print: -z { body = journal at {x: 0, y: 0, z: f_lo} along -z }
+part plug_thigh material PETG print: -y { body = journal at {x: hip_l, y: bed, z: zt} along -y }
+part plug_shin material PETG print: -y { body = journal at {x: kx, y: bed, z: zt} along -y }
+
+// ==== bought
+part servo_hip reference color "#3a4a66" weighs 13.4 g {
+  body = box(x: sv_l, y: sv_w, z: 22.7) at {x: -shaft_off, y: 0, z: 0}
+  ears = add box(x: ear_l, y: sv_w, z: ear_t) at {x: -shaft_off, y: 0, z: ear_z}
+  tower = add cylinder(d: 11.8, h: top_z - 20) at {x: 0, y: 0, z: 20}
+  out  = add cylinder(d: 4.8, h: spline_z - 22) at {x: 0, y: 0, z: 22}
+  holes = cut cylinder(d: 2.2, h: 6) at [{x: -shaft_off - ear_pitch/2, y: 0, z: 17}, {x: -shaft_off + ear_pitch/2, y: 0, z: 17}]
+}
+part servo_thigh reference color "#3a4a66" weighs 13.4 g {
+  body = box(x: sv_l, y: 22.7, z: sv_w) at {x: hip_l - shaft_off, y: yb + 11.35, z: zt - sv_w/2}
+  ears = add box(x: ear_l, y: ear_t, z: sv_w) at {x: hip_l - shaft_off, y: rim + ear_t/2, z: zt - sv_w/2}
+  tower = add cylinder(d: 11.8, h: top_z - 20) at {x: hip_l, y: yb + 20, z: zt} along +y
+  out  = add cylinder(d: 4.8, h: spline_z - 22) at {x: hip_l, y: yb + 22, z: zt} along +y
+  holes = cut cylinder(d: 2.2, h: 6) at [{x: hip_l - shaft_off - ear_pitch/2, y: yb + 17, z: zt}, {x: hip_l - shaft_off + ear_pitch/2, y: yb + 17, z: zt}] along +y
+}
+part servo_shin reference color "#3a4a66" weighs 13.4 g {
+  body = box(x: sv_w, y: 22.7, z: sv_l) at {x: kx, y: yb + 11.35, z: zt - shaft_off - sv_l/2}
+  ears = add box(x: sv_w, y: ear_t, z: ear_l) at {x: kx, y: rim + ear_t/2, z: zt - shaft_off - ear_l/2}
+  tower = add cylinder(d: 11.8, h: top_z - 20) at {x: kx, y: yb + 20, z: zt} along +y
+  out  = add cylinder(d: 4.8, h: spline_z - 22) at {x: kx, y: yb + 22, z: zt} along +y
+  holes = cut cylinder(d: 2.2, h: 6) at [{x: kx, y: yb + 17, z: zt - shaft_off - ear_pitch/2}, {x: kx, y: yb + 17, z: zt - shaft_off + ear_pitch/2}] along +y
+}
+part horn_hip reference color "#f2f2f2" {
+  arm = arm(0) at {x: 0, y: 0, z: h_out - horn_t}
+  hub = add cylinder(d: horn_hub, h: h_out - top_z - 0.3) at {x: 0, y: 0, z: top_z + 0.3}
+  bore = cut cylinder(d: 4.8, h: 20) at {x: 0, y: 0, z: top_z - 1}
+  holes = cut cylinder(d: 2.1, h: 9) at [{x: 9, y: 0, z: h_in}, {x: 15, y: 0, z: h_in}]
+}
+part horn_thigh reference color "#f2f2f2" {
+  arm = arm(0) at {x: hip_l, y: yb + h_out - horn_t, z: zt} along +y
+  hub = add cylinder(d: horn_hub, h: h_out - top_z - 0.3) at {x: hip_l, y: yb + top_z + 0.3, z: zt} along +y
+  bore = cut cylinder(d: 4.8, h: 20) at {x: hip_l, y: yb + top_z - 1, z: zt} along +y
+  holes = cut cylinder(d: 2.1, h: 9) at [{x: hip_l + 9, y: yb + h_in, z: zt}, {x: hip_l + 15, y: yb + h_in, z: zt}] along +y
+}
+part horn_shin reference color "#f2f2f2" {
+  arm = arm(0) at {x: kx, y: yb + h_out - horn_t, z: zt} along +y spin 180
+  hub = add cylinder(d: horn_hub, h: h_out - top_z - 0.3) at {x: kx, y: yb + top_z + 0.3, z: zt} along +y
+  bore = cut cylinder(d: 4.8, h: 20) at {x: kx, y: yb + top_z - 1, z: zt} along +y
+  holes = cut cylinder(d: 2.1, h: 9) at [{x: kx - 9, y: yb + h_in, z: zt}, {x: kx - 15, y: yb + h_in, z: zt}] along +y
+}
+
+assembly {
+  coxa  hinge +z at {x: 0, y: 0, z: 0} range [-45, 45] "hip: swings the leg fore and aft"
+  thigh hinge -y at {x: hip_l, y: 0, z: zt} on coxa range [-45, 45] "thigh: + lifts the leg"
+  shin  hinge -y at {x: kx, y: 0, z: zt} on thigh range [-45, 45] "shin: + kicks the foot out"
+  servo_thigh with coxa
+  plug_thigh with coxa
+  horn_hip with coxa
+  horn_thigh with thigh
+  horn_shin with thigh
+  servo_shin with shin
+  plug_shin with shin
+}
+
+hardware M3x16 button head screw x1 at plug_hip.body nut: mount.nut "hip journal"
+hardware M3x16 button head screw x1 at plug_thigh.body nut: coxa.nut "thigh journal"
+hardware M3x16 button head screw x1 at plug_shin.body nut: shin.nut "knee journal"
+hardware "servo ear screw, from the servo's bag" x6
+hardware "servo centre screw, from the servo's bag" x3
+hardware "2 x 5 mm self-tapping screw, horn to yoke" x6
+hardware "M3 bolt and nut, hip mount to chassis" x4
+
+// ---- servo torque, standing on three legs (N*mm; vertical foot force only)
+param stall = 216                 // MG90S at 6 V (2.2 kg*cm); 176 at 4.8 V
+let foot_n = robot_mass*9.81/3
+let thigh_tq = foot_n*(reach - hip_l)
+let knee_tq  = foot_n*(kx - reach)
+check thigh_tq <= 0.5*stall
+check knee_tq <= 0.5*stall
+check 1.5*thigh_tq <= 0.75*stall  // the lone middle leg of a tripod carries half the robot
+check 1.5*knee_tq <= 0.75*stall
+
+// ---- strength: 10 N at the foot, twice its share (a hard step, or the lone middle leg)
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), infill: 40, walls: 4 }
+fixed mount.bolts
+load 32 N on mount.ears toward -x         // 10 N x 120 mm, as a pair of forces at the two hip bearings
+load 32 N on mount.pivot toward +x
+fixed coxa.bush, coxa.hub, coxa.tips
+load 12.8 N on coxa.ears toward +z        // the same moment at the hip as 10 N at the foot
+fixed thigh.hub_a, thigh.bush_a, thigh.tips
+load 10 N on thigh.hub_b, thigh.bush_b toward +z
+fixed shin.ears, shin.pivot
+load 10 N on shin.leg.side(end) toward +z
+check safety_factor(mount) >= 2
+check safety_factor(coxa) >= 2
+check safety_factor(thigh) >= 2
+check safety_factor(shin) >= 2
+check deflection(coxa) <= 1 mm
+check deflection(shin) <= 1 mm
+
+check single_solid(mount, coxa, thigh, shin)
+check min_wall(mount, coxa, thigh, shin) >= 1.6
+check assembly_order()
+// all eight corners of the +-45 degree range
+for a in [-45, 45], b in [-45, 45], c in [-45, 45] {
+  check gap(shin, coxa, pose: "coxa={a},thigh={b},shin={c}") >= 1
+  check gap(shin, mount, pose: "coxa={a},thigh={b},shin={c}") >= 1
+}

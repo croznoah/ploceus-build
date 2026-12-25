@@ -547,7 +547,8 @@ pub(crate) fn lacks(m: &crate::material::Material, key: &str, ex: &str) -> Strin
 /// `pose: "lid=60, arm=90"`: joint values by part.
 pub(crate) fn pose_values(cx: &Cx, e: &Expr) -> Res<Vec<(String, f64)>> {
     let s = match &e.kind {
-        ExprKind::Str(s) => s.clone(),
+        // (`"lid={open}"`: a param or a sum of them in braces, as in any text.)
+        ExprKind::Str(s) => cx.ev.words(s, e.span)?,
         // `pose: {lid: 60, arm: swing/2}`: worked out.
         ExprKind::Record(fields) => {
             let mut out = Vec::new();
@@ -758,7 +759,7 @@ fn answer(cx: &Cx, e: &Expr, text: String) -> CheckReport {
         return CheckReport { text, pass: None, detail: "not a simulated check".into(), look: None };
     };
     let got: Res<Answer> = match name {
-        "temperature" => heat::temperature(cx, args),
+        "temperature" => heat::temperature(cx, args, cmp.is_some_and(|c| matches!(c.0, BinOp::Gt | BinOp::Ge))),
         "keeps_shape" => heat::keeps_shape(cx, args),
         "air_rise" | "airflow" => air::check(cx, name, args),
         "drain_time" | "water_left" => water::check(cx, name, args),

@@ -1,0 +1,144 @@
+ys on (fatigue, creep)
+```
+
+Faces are named as anywhere else (`part.feature.face`; `part.feature` is all its faces); a point `{x, y, z}` is put on the nearest part's surface. `fixed` and `gravity` lines outside a `loadcase` hold in every case; other lines outside one make the case `main`, and a check with no `case:` answers for the worst of all cases. The digest's `loads` block lists each case with each load's point or face area, its direction and what the loads add up to.
+
+Every build solves them: a `structural:` note per loaded, held part and case gives deflection, peak stress and safety factor, which model answered (a beam, plate or pressure vessel found from the shape, in milliseconds; or FEA), its assumptions and the print orientation it read; a `stress concentration:` note or W0644 names a sharp inside corner where the section steps and the fillet that brings it down. Strength depends on how it is printed: `part hook material PETG print: -z { … }` says which side is down (default: as modelled, -z; `print: auto` picks one), and pulling across the layers is w
+
+```
+check deflection(bracket, at: bracket.lip.top) <= 1 mm
+check stress(bracket) <= bracket.material.yield / 2
+check safety_factor(bracket, case: lean) >= 2      // one case; otherwise the worst
+check buckling(post) >= 3
+check fatigue(clip, cycles: 10000) >= 1             // or `cycles:` on the load line
+check creep(shelf, for: 1 year) <= 2 mm             // or `for:` on the load line; `temp: 40 degC`
+check snap_strain(lid.clip) <= 0.02                 // a snap_hook as it passes its catch
+check hinge_strain(box.hinge, angle: 180 deg) <= 0.05
+check pullout(lid.screws) >= 200 N                  // the hardware line's screws or inserts
+check strip_torque(lid.screws) >= 0.5 N*m
+check bearing(strap.holes, load: 300 N, toward: +x) >= 2
+check assembly_safety(arm) >= 2                     // with the parts it is screwed to or lies on
+check spare_material(bracket) <= 0.3                // what carries nothing, and holes that take it away
+```
+
+Shaking by a motor, a fan or a ride (`natural_frequency`, `resonance_gap`, `shake_safety`), strength when hot (`heat_safety`) and arms or TPU that bend far (`flex_force`, `flex_strain`) are in `ploceus-sims`.
+
+Each says which tier answered. FEA runs when the part is not a clean beam, plate or vessel, or the fast answer is within 30% of the limit, and is cached (the next build with the same shape and loads is instant); a check it cannot answer quickly gets a finer run by itself. `fine: true` asks for up to 20 s. Small details too fine to solve (lettering, tiny rounds, screw holes, each under 2% of the part) are left out by the build itself, which says so. To choose them yourself: `check safety_factor(cage, ignore: [heads, label]) >= 2` solves the part as if those lines were not written (also `deflect
+
+ploceus: fine FEA of `outer` in case opening gave no result (7.3 s)
+ploceus: fine FEA of `outer` in case opening gave no result (5.1 s)
+cr_cap: Child-resistant push-and-turn cap with a click ratchet, for a printed 38 mm neck
+built in 8914 ms, 4 parts, 1 error, 5 warnings; 2 of 10 checks FAILED, 4 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0323 outer.gaps, W0519 neck.bore, W0751 neck, W0751 inner, W0603 outer.line1, W0641 spring.hub.top (each with its fix under `problems` at the end)
+
+part neck (PETG): 52 x 52 x 22 mm (x -26..26, y -26..26, z 0..22), 10,417.1 mm³, 16 faces, 1 hole or loop through
+  (4 more features built; --detail neck lists them)
+
+part inner (PETG, printed): 51.947 x 51.9 x 16 mm (x -25.95..25.997, y -25.95..25.95, z 10..26), 13,189.9 mm³, 189 faces
+  (10 more features built; --detail inner lists them)
+
+part spring (PETG, printed): 27.921 x 29.226 x 4.3 mm (x -11.857..16.064, y -15.181..14.046, z 26..30.3), 644.2 mm³, 57 faces, 1 hole or loop through
+  (8 more features built; --detail spring lists them)
+
+part outer (PETG, printed): 57.4 x 57.4 x 28.6 mm (x -28.7..28.7, y -28.7..28.7, z 7..35.6), 19,658.3 mm³, 398 faces
+  gaps     polygon(…, …, h: z_in - z_low + 0.5)              FAILED (see problems)
+  (11 more features built; --detail outer lists them)
+
+checks
+  pass  single_solid(inner)  [C0101]
+  pass  single_solid(outer)  [C0101]
+  pass  min_wall(outer) >= 1.4  (min_wall(outer) is 1.678 mm, between `ratchet.side(89)` and `grip.side[1]` near (27.2, 0.1, 22.7))  [C0201]
+  pass  min_wall(inner) >= 1.2  (min_wall(inner) is 1.375 mm, between `pawl2.side(4)` and `pawl2.side(21)` near (-22.4, -8.5, 24.3))  [C0201]
+  skip  flex_strain(inner, case: click) <= 0.02  (How it bends of `inner` could not be worked out: it is too thin or finely curved for its size (about 73,731 small pieces to solve, at most 60,000): ask it of a plain stand-in, a part of its own with the same walls and lengths and without the small rounds, holes and patterns)  [C0436]
+  skip  flex_force(inner, case: click) <= 5 N  (How it bends of `inner` could not be worked out: it is too thin or finely curved for its size (about 73,731 small pieces to solve, at most 60,000): ask it of a plain stand-in, a part of its own with the same walls and lengths and without the small rounds, holes and patterns)  [C0437]
+  skip  safety_factor(inner, case: closing) >= 2  (it is not a clean beam, plate or pressure vessel (`inner.thr` faces several ways: a beam needs a flat end); and FEA did not run: FEA would need about 167,570 tetrahedra for `inner` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: its walls are thin for its size; a larger radius there (wider facets), or a chamfer, meshes far coarser; hand formulas only say it is at most 6.77 (the section through (22.6, -7.7, 23.3) (3.75 x 10.1 mm, 21.1 mm²) carries all the load past it to the supports: 6.02 MPa at (23.2, -2.6, 21) by beam bending, so its peak stress is at least that (safety factor at most 6.77); the 3.87 mm wall pushed at (24.6, -0.3, 23.5) bends there to about 4.22 MPa, as a plate), so its strength is not proven)  [C0303]
+  FAIL  flex_strain(spring, case: pushed) <= 0.02  (flex_strain is unbounded (8.63% at (-3.4, -13.4, 27.6); PETG takes 3% once: it cracks or stays bent), pushed `spring.pad0.bottom and spring.pad1.bottom and spring.pad2.bottom` 2.6 mm with 5993 N; it gives way (folds or snaps through) at 20% of its load; fix: make the bending arm longer or thinner, or round its root [followed in 3 steps as it turns, with its stiffness as when straight; 6569 quadratic tets]; PETG printed on its +z side (`print: +z`); assumes solid, as the design gives no infill (a sparse print is much weaker) [case pushed])  [C0436]
+  FAIL  flex_force(spring, case: pushed) <= 40 N  (flex_force is unbounded, pushed `spring.pad0.bottom and spring.pad1.bottom and spring.pad2.bottom` 2.6 mm with 5993 N; stretched 8.63% at most, PETG takes 3% once: it cracks or stays bent; it gives way (folds or snaps through) at 20% of its load; fix: make the arm about 0.188× as thick (force goes as thickness³), or longer [followed in 3 steps as it turns, with its stiffness as when straight; 6569 quadratic tets]; PETG printed on its +z side (`print: +z`); assumes solid, as the design gives no infill (a sparse print is much weaker) [case pushed])  [C0437]
+  skip  safety_factor(outer, case: opening) >= 2  (it is not a clean beam, plate or pressure vessel (`outer.shell.side` faces several ways: a beam needs a flat end); and FEA did not run: FEA of `outer` did not finish within its budget (4.5 s, stopped solving the first mesh; it had 33.0 s of processor time in 6.7 s, the machine's load 3 on 8 cores: the machine was not busy: the run is too large for this budget); a run that cannot finish gives no figure rather than a different one; a command here may use 90 s of processor time, all threads together, and a longer run would have ended the build: put `fine: true` on one check at a time (what is solved is kept for the next build), or ask it of a slice of the part)  [C0303]
+note[N0311] mechanism: driven by `inner` from 0° to 1440°; `inner` advances 12 mm along +z over that (3 mm a turn); `spring` ranges -1440° to 0°; `outer` … [more: --detail N0311]
+note[N0300] motion: `inner` screw about +z through (0, 0, 0), 0..1440° at 3 mm a turn (12 mm along): moves freely, hits nothing; checked over 4 turns of `inner`
+note[N0300] motion: `spring` hinge about +z through (0, 0, 0), 0..360° on `inner`: see W0570
+note[N0300] motion: `outer` slide along -z, 0..2.6 mm on `spring`: see W0570
+note[N0301] snaps: `outer` comes off `inner` up past a catch 0.78 mm deep: something must bend that far each time it goes on and comes off (see Snap fits in … [more: --detail N0301]
+note[N0203] threads `neck.thr` and `inner.thr` screw together: 0.6 mm clearance on the diameter
+note[N0102] stands on the table (z 0) on: `neck.shoulder` within x -26..26, y -26..26; `neck.bore` within x -14.5..14.5, y -14.5..14.5
+note[N0202] bill of materials: make neck (13.2 g PETG, 10.4 cm³), inner (16.8 g PETG, 13.2 cm³), spring (0.8 g PETG, 0.6 cm³), outer (25 g PETG, 19.7 cm³)
+note[N0111] sharp outside edges running into the rounds on `outer`: 4 (2 along y [x 26.8, y 2..6.3, z 35.6] [x -26.8, y 2..6.3, z 35.6]; 2 along x [x 25.6..26.3, y 8, z 35.6] [x -26.3..-24.5, y 8, z 35.6])
+note[N0110] gaps between parts: `neck` touches `inner` over x -17.4..19, y -17.4..17.4, z 19.8..22; `neck` to `spring` 4 mm at the closest, near (-4, -13.9, … [more: --detail N0110]
+note[N0610] print: `neck` (641.8 mm²) has no `print:`, so it is judged lying as modelled (-z down), where it needs support: add `print: auto` to it to have a side picked, or `print: <side>`
+note[N0604] print: `neck` lies on its -z side as modelled: 52 x 52 x 22 mm, 1460.8 mm² on the bed; needs support under 1 face (641.8 mm²): `thr.flank(+)` … [more: --detail N0604]
+note[N0604] print: `inner` lies on its +z side (`print: +z`): 51.9 x 51.9 x 16 mm, 1296.1 mm² on the bed; needs support under 1 face (714.1 mm²): … [more: --detail N0604]
+note[N0604] print: `spring` lies on its +z side (`print: +z`): 27.9 x 29.2 x 4.3 mm, 381.7 mm² on the bed; needs no support
+note[N0604] print: `outer` lies on its +z side (`print: +z`): 57.4 x 57.4 x 28.6 mm, 2148.2 mm² on the bed; needs no support; bridges `line1.floor` 1.6 mm, … [more: --detail N0604]
+note[N0602] material: `neck` PETG 13.2 g solid, about 13.2 g printed, 4.33 m of filament; `inner` PETG 16.8 g solid, about 16.8 g printed, 5.48 m of filament; … [more: --detail N0602]
+note[N0600] structural: `inner` case click: the force that pushes `inner.pawl0.side(12)` 0.9 mm could not be worked out: FEA would need more than 15,000 … [more: --detail N0600]
+note[N0600] structural: `inner` case closing: not a clean beam, plate or pressure vessel (`inner.thr` faces several ways: a beam needs a flat end), so no fast … [more: --detail N0600]
+note[N0600] structural: `spring` case pushed: not a clean beam, plate or pressure vessel (1.42 mm out from where it is held it is in 3 separate pieces (two … [more: --detail N0600]
+note[N0600] structural: `outer` case opening: not a clean beam, plate or pressure vessel (`outer.shell.side` faces several ways: a beam needs a flat end), so … [more: --detail N0600]
+note[N0705] simulations: 4 checks simulated after the build (0 pass, 2 fail), not answered: `flex_strain(inner, case: click) <= 0.02`, `flex_force(inner, case: click) <= 5 N`; each says which tier answered it
+note[N0703] balance: `spring` with `outer` (25.784 g) runs true: its centre of mass is on its axis, inertia 14973 g·mm² about it
+note[N0593] `spring` is soft and gives way: `spring` runs into `inner` from 3.92° (free up to there) to 350°, free again after (21.46 mm³ at most): … [more: --detail N0593]
+note[N0593] `spring` is soft and gives way: `outer` runs into `spring` as soon as it moves (they touch where modelled), to the end of its range (2.6 mm) … [more: --detail N0593]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case click: 1 load, 1 support; the loads add up to 10 N toward -x
+    force 10 N (to push it 0.9 mm: not worked out) over inner.pawl0.side(12) (7.5 mm², 1 face) toward -x on `inner`
+    fixed inner.thr on `inner` (3,126 mm², 6 faces, facing -z), with the ends of `body`, `rim` level with it: they are held there too
+  case closing: 1 load, 1 support; the loads add up to 30 N toward -y
+    force 30 N over inner.pawl0.side(13) (13.5 mm², 1 face) toward -y on `inner`
+    fixed inner.thr on `inner` (3,126 mm², 6 faces, facing -z), with the ends of `body`, `rim` level with it: they are held there too
+  case pushed: 1 load, 1 support; the loads add up to 49.53 kN toward +z
+    force 49.53 kN (what pushing it 2.6 mm takes) over spring.pad0.bottom and spring.pad1.bottom and spring.pad2.bottom (37.7 mm², 3 faces) toward +z on `spring`; it does not turn it about its hinge
+    fixed spring.hub.top on `spring` (382.1 mm², 1 face, facing +z), with the ends of `arm0` level with it: they are held there too
+  case opening: 1 load, 1 support; the loads add up to 35 N toward -y
+    force 35 N over outer.lugs[1].side(+y) (8.8 mm², 1 face) toward -y on `outer`
+    fixed outer.shell.side on `outer` (2,814.2 mm², 1 face, facing +z), with the ends of `bore` level with it: they are held there too
+
+problems
+error[E0323] outer.gaps: expected a length, got a list
+  --> design.weave:71:32
+   |  gaps   = cut polygon([0, 0], [for j in 0..16: [(r_val + 0.03) * cos(20 + 5*j), (r_val + 0.03) * sin(20 + 5*j)]], h: z_in - z_low + 0.5) at {x: 0, y: 0, z: z_low} repeat 3 around z
+   |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+warning[W0519] neck.bore: `neck.bore` comes out flat against `inner`: as assembled, nothing gets through it (water, air, a cable)
+  --> design.weave:35:6
+   = fix: leave a way out past it: raise the part on feet or ribs, cut a matching hole or channel in the part it sits against, or move the opening clear of it
+warning[W0751] neck: `neck` lying on its -z side needs support under 641.8 mm²: `thr.flank(+)` overhangs at 61 deg from upright (50 prints), 641.8 mm² at [x -19..19, y -19..19, z 10.4..20.3]
+  --> design.weave:35:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0751] inner: `inner` lying on its +z side needs support under 714.1 mm²: `thr.flank(+)` overhangs at 61 deg from upright (50 prints), 714.1 mm² at [x -19.3..19.3, y -19.3..19.3, z 10..20.3]
+  --> design.weave:42:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0603] outer.line1: text "PUSH DOWN" runs off face `shell.top`, or over an opening in it: it is 53.5 mm long along +x and 6.2 mm high, and part of its letters has nothing under it (`shell.top` faces +z)
+  --> design.weave:78:3
+   = fix: make it `size: 5.5`, the largest that stays on here, or move it with `at`, or break it into lines (`\n` in the words)
+   = may only come from `outer.gaps` failing: fix that first, then look at this again
+warning[W0641] `spring.hub.top` holds more than it names: that face is level with `arm0`, `arm1`, `arm2` and one with it, so 65% of what is held is not `hub`, and nothing there can bend (`spring.hub.top` faces +z)
+  --> design.weave:98:25
+   = fix: hold only its own stretch, `fixed spring.hub.top within x -6.5..6.5, y -6.5..6.5`, or a face that is not level with the rest
+summarised: the full digest is 19800 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 5 warnings; 2 of 10 checks FAILED; 4 checks NOT RUN (`skip` under `checks` says why); first error[E0323] outer.gaps; all of them, with fixes, under `problems` above
+
+real	0m8.944s
+user	0m42.823s
+sys	0m3.237s
+ploceus: fine FEA of `outer` in case opening took 7 s (111,344 tetrahedra)
+ploceus: fine FEA of `outer` in case opening took 4.5 s (111,344 tetrahedra)
+cr_cap: Child-resistant push-and-turn cap with a click ratchet, for a printed 38 mm neck
+built in 8621 ms, 4 parts, 1 error, 5 warnings; 3 of 10 checks FAILED, 3 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  flex_strain(spring, case: pushed) <= 0.02  (flex_strain is unbounded (8.63% at (-3.4, -13.4, 27.6); PETG takes 3% once: it cracks or stays bent), pushed `spring.pad0.bottom and spring.pad1.bottom and spring.pad2.bottom` 2.6 mm with 5993 N; it gives way (folds or snaps through) at 20% of its load; fix: make the bending arm longer or thinner, or round its root [followed in 3 steps as it turns, with its stiffness as when straight; 6569 quadratic tets]; PETG printed on its +z side (`print: +z`); assumes solid, as the design gives no infill (a sparse print is much weaker) [case pushed])  [C0436]
+  FAIL  flex_force(spring, case: pushed) <= 40 N  (flex_force is unbounded, pushed `spring.pad0.bottom and spring.pad1.bottom and spring.pad2.bottom` 2.6 mm with 5993 N; stretched 8.63% at most, PETG takes 3% once: it cracks or stays bent; it gives way (folds or snaps through) at 20% of its load; fix: make the arm about 0.188× as thick (force goes as thickness³), or longer [followed in 3 steps as it turns, with its stiffness as when straight; 6569 quadratic tets]; PETG printed on its +z side (`print: +z`); assumes solid, as the design gives no infill (a sparse print is much weaker) [case pushed])  [C0437]
+  FAIL  safety_factor(outer, case: opening) >= 2  (safety_factor(outer, case: opening) is 1.39 (against PETG yield 30.4 MPa in the peak's direction; peak 21.9 MPa at (18.1, 1.5, 29.1), where `lugs.side(+y)[1]` meets `ring.bottom`) in case opening [FEA: 111,344 quadratic tets, 5987 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `outer` about 1.21× deeper in the direction it bends near (18.1, 1.5, 29.1) (stress goes as 1/depth²), or shorten the span, or add a rib along it; it is strained across the layers: print it on its side, `part outer print: -x` (the layers then run along it, 32 → 48 MPa))  [C0303]
+error[E0323] outer.gaps: expected a length, got a list
+  --> design.weave:71:32
+   |  gaps   = cut polygon([0, 0], [for j in 0..16: [(r_val + 0.03) * cos(20 + 5*j), (r_val + 0.03) * sin(20 + 5*j)]], h: z_in - z_low + 0.5) at {x: 0, y: 0, z: z_low} repeat 3 around z
+   |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+warning[W0519] neck.bore: `neck.bore` comes out flat against `inner`: as assembled, nothing gets through it (water, air, a cable)
+warning[W0751] neck: `neck` lying on its -z side needs support under 641.8 mm²: `thr.flank(+)` overhangs at 61 deg from upright (50 prints), 641.8 mm² at [x -19..19, y -19..19, z 10.4..20.3]
+warning[W0751] inner: `inner` lying on its +z side needs support under 714.1 mm²: `thr.flank(+)` overhangs at 61 deg from upright (50 prints), 714.1 mm² at [x -19.3..19.3, y -19.3..19.3, z 10..20.3]
+warning[W0603] outer.line1: text "PUSH DOWN" runs off face `shell.top`, or over an opening in it: it is 53.5 mm long along +x and 6.2 mm high, and part of its letters has nothing under it (`shell.top` faces +z)
+warning[W0641] `spring.hub.top` holds more than it names: that face is level with `arm0`, `arm1`, `arm2` and one with it, so 65% of what is held is not `hub`, and nothing there can bend (`spring.hub.top` faces +z)
+wrote a.png (1 view, drawn on the CPU in 121 ms)
+wrote b.png (1 view, drawn on the CPU in 69 ms)
+wrote c.png (4 views, drawn on the CPU in 163 ms)

@@ -1,0 +1,16 @@
+nothing to render
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0102 , (each with its fix under `problems` at the end)
+
+problems
+error[E0102] unexpected `,` after this feature
+  --> design.weave:42:68
+   |  eyes  = cut hex(af: 5, h: 8) at {x: 46, y: -16.5, z: 42} along -y, {x: 46, y: 16.5, z: 42} along +y
+   |                                                                   ^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+end: 1 error, 0 warnings; first error[E0102] ,; fix: put each feature or item on its own line, and continuation lines indented deeper; all of them, with fixes, under `problems` above
+SKILL.md:331:- a set screw in its tapped hole (`hole(M5 tap)`): screwed in until its tip presses on what lies on its axis, or as far below the face as `depth: 3` says, with how much thread holds it;
+SKILL.md:82:`thread(M8, l: 12)` (added: an external thread) or `cut thread(M6, depth: 10)` (a tapped hole). Sizes M2 to M20 with coarse pitch; `M8x1` for a fine pitch; `thread(d: 8, pitch: 1.25, l: 12)` for any other.
+SKILL.md:87:- **`real: true`**: the printed part itself must screw onto or into another part: a bottle neck and its cap, a printed nut and bolt, a jar lid. This models the helical ISO thread (60-degree flanks, right hand). It takes a few seconds to build, and 
+SKILL.md:95:tap   = cut thread(M5, depth: 8) on base.bottom            // 4.2 mm tap drill

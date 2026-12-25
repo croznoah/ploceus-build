@@ -338,6 +338,10 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
                         if counted {
                             w = in_braces(&w, var, &n.to_string());
                         }
+                        // (`-45` is two words.)
+                        if let Some([Token { tok: Tok::Sym("-"), .. }, Token { tok: Tok::Num(v, None), .. }]) = item {
+                            w = in_braces(&w, named, &(-v).to_string());
+                        }
                         if let Some([Token { tok, .. }]) = item {
                             let said = match tok {
                                 Tok::Str(s) => s.clone(),

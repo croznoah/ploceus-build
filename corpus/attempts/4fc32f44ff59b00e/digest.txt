@@ -1,0 +1,168 @@
+eyelet_press: Desktop hand press for eyelets: M2 rack ram, 60 mm travel, 80 mm throat, 1000 N at the tool
+built in 1612 ms, 23 parts, 4 errors, 5 warnings; 6 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0202 plate, E0318 frame1.screws, E0641 pinion, E0301 N*m, W0514 back_spacer.left, W0514 back_spacer.right and 3 more (each with its fix under `problems` at the end)
+
+part base (al6082, machined): 160 x 220 x 12 mm (x -80..80, y -70..150, z 0..12), 416,269 mm³, 23 faces, keeps 5.4 ml of water standing after a rinse (12 mm deep), 7 holes or loops through
+  (5 features built; --detail base lists them)
+
+part frame1 (al6082, cut): 10 x 165 x 290.496 mm (x -23.5..-13.5, y -35..130, z 12..302.496), 312,150 mm³, 18 faces, stays on `back_spacer`, `anvil_block`, `base` and 5 more as modelled, 2 holes or loops through
+  screws  hole d6.6 (M6 clearance)              FAILED (see problems)
+  (3 more features built; --detail frame1 lists them)
+
+part frame2 (al6082, cut): 10 x 165 x 290.496 mm (x 13.5..23.5, y -35..130, z 12..302.496), 312,150 mm³, 18 faces, 2 holes or loops through
+  screws  hole d6.6 (M6 clearance)              FAILED (see problems)
+  (3 more features built; --detail frame2 lists them)
+
+part anvil_block (al6082, machined): 27 x 70 x 50 mm (x -13.5..13.5, y -35..35, z 12..62), 91,619.9 mm³, 24 faces
+  (6 features built; --detail anvil_block lists them)
+
+part table (aisi1045, machined): 60 x 70 x 12 mm (x -30..30, y -35..35, z 62..74), 48,459.9 mm³, 15 faces, 3 holes or loops through
+  (4 features built; --detail table lists them)
+
+part back_spacer (al6082, machined): 27 x 22 x 265.496 mm (x -13.5..13.5, y 108..130, z 12..277.496), 156,447 mm³, 16 faces
+  (4 more features built; --detail back_spacer lists them)
+
+part guide (c932, machined): 27 x 26 x 110.496 mm (x -13.5..13.5, y -20..6, z 192..302.496), 45,186.3 mm³, 19 faces, 1 hole or loop through
+  (5 features built; --detail guide lists them)
+
+part keeper1 (pom, machined): 27 x 32 x 28 mm (x -13.5..13.5, y 12.15..44.15, z 192..220), 23,249.5 mm³, 14 faces
+  (3 features built; --detail keeper1 lists them)
+
+part keeper2 (pom, machined): the same as `keeper1`, at x -13.5..13.5, y 12.15..44.15, z 274.5..302.5
+
+part ram (aisi1045, machined): 20 x 20 x 188.496 mm (x -10..10, y -8..12, z 174..362.496), 65,748.2 mm³, 131 faces, 1 hole or loop through
+  (4 more features built; --detail ram lists them)
+
+part cap (aisi1045, machined): 47 x 26 x 8 mm (x -23.5..23.5, y -15..11, z 362.496..370.496), 9,270.8 mm³, 12 faces, 1 hole or loop through
+  (3 features built; --detail cap lists them)
+
+part pinion (aisi1045, machined): 20 x 44 x 44 mm (x -10..10, y 8..52, z 225.248..269.248), 20,477.2 mm³, 287 faces, 1 hole or loop through
+  (3 features built; --detail pinion lists them)
+
+part key_ (aisi1045, machined): 18 x 5 x 5 mm (x -9..9, y 27.5..32.5, z 251.748..256.748), 450 mm³, 6 faces
+  body  box x18 y5 z5 at …          +450 mm³  [x -9..9, y 27.5..32.5, z 251.75..256.75]
+
+part shaft (aisi1045, machined): 84 x 15 x 15 mm (x -36..48, y 22.5..37.5, z 239.748..254.748), 14,296.4 mm³, 9 faces, 1 hole or loop through
+  (3 more features built; --detail shaft lists them)
+
+part bush1 (reference): 10 x 27 x 27 mm (x -20.5..-10.5, y 16.5..43.5, z 233.748..260.748), 2,375 mm³, 6 faces, 1 hole or loop through
+  (2 features built; --detail bush1 lists them)
+
+part collar1 (reference): 12 x 25 x 25 mm (x -35.75..-23.75, y 17.5..42.5, z 234.748..259.748), 3,626.8 mm³, 5 faces, 2 holes or loops through
+  (2 features built; --detail collar1 lists them)
+
+part bush2 (reference): the same as `bush1`, at x 10.5..20.5, y 16.5..43.5, z 233.75..260.75
+
+part collar2 (reference): the same as `collar1`, at x 23.75..35.75, y 17.5..42.5, z 234.75..259.75
+
+part rest_pin (reference): 30 x 10 x 10 mm (x 14..44, y 87.654..97.654, z 248.202..258.202), 2,247.3 mm³, 5 faces
+  (2 features built; --detail rest_pin lists them)
+
+part lever (al6082, machined): 12 x 311.151 x 152.219 mm (x 36..48, y 9..320.151, z 226.248..378.467), 111,558 mm³, 12 faces, 3 holes or loops through
+  (5 features built; --detail lever lists them)
+
+part grip (pom, machined): 95 x 30 x 30 mm (x 48.5..143.5, y 291.151..321.151, z 349.467..379.467), 60,554.2 mm³, 8 faces, 1 hole or loop through
+  (4 features built; --detail grip lists them)
+
+part punch (reference): 16 x 16 x 44.8 mm (x -8..8, y -8..8, z 149.2..194), 5,991.6 mm³, 5 faces
+  (2 features built; --detail punch lists them)
+
+part die (reference): 22 x 22 x 33 mm (x -11..11, y -11..11, z 56..89), 6,606.8 mm³, 5 faces
+  (2 features built; --detail die lists them)
+
+checks
+  pass  safety_factor(frame2) >= 3  (safety_factor(frame2) is 9.36 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 26.7 MPa at (19.8, 79.5, 69), on `body.round(7)`) in case press [FEA: 26,326 quadratic tets, 633 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  deflection(frame2) <= 0.5 mm  (deflection(frame2) is 0.283 mm at (13.5, -20, 301.4) in case press [FEA: 26,326 quadratic tets, 633 ms; fine FEA: the quick one could not answer])  [C0301]
+  pass  safety_factor(lever) >= 3  (safety_factor(lever) is 15.4 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 16.2 MPa at (36, 36.3, 243.2), where `arm.bottom` meets `bore.side`, at a face that is held) in case press [FEA: 58,339 quadratic tets, 1513 ms; fine FEA: the … [more: --detail all]
+  skip  safety_factor(pinion) >= 2  (the line `load (force) N … pinion` of case press could not be read, so nothing is solved without it: see `problems`)  [C0303]
+  skip  safety_factor(shaft) >= 2  (nothing loads `shaft`: add what pushes on it and what holds it, `load 20 N at shaft.<feature>.top toward -z` and `fixed shaft.<feature>.<face>`)  [C0303]
+  pass  single_solid(ram)  [C0101]
+  pass  gap(ram, table, pose: "shaft=max") >= tool_h - 0.5  (gap is 40 mm at the closest, near (-10, -8, 94), between `ram.teeth_` and `table.body`, posed shaft=171.89, ram=60 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(ram, table) >= tool_h + travel - 0.5  (gap(ram, table) is 100 mm at the closest, near (-10, -8, 124), between `ram.teeth_` and `table.body`)  [C0202]
+note[N0311] mechanism: driven by `shaft` from 0° to 171.89°; `ram` ranges 0 mm to 60 mm; `ram` meshes with it at 0.349 times its motion (the same way round)
+note[N0300] motion: `shaft` hinge about +x through (0, 30, 247.25), 0..171.887° (with `ram` following at 0.35x): only its gears run into each other, see W0710
+note[N0200] screws: M8 through `base.bench` x4 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M6 through `base.screws` x3 first bite into `anvil_block`, `back_spacer` 12 mm below the hole's face
+note[N0200] screws: M6 through `table.screws`: `keeper1` sits over 1 of 2 (117.95 mm out), so drive them before it goes on
+note[N0102] stands on the table (z 0) on: `base.body` within x -80..80, y -70..150; `base.bench` (4 copies) within x -70.5..70.5, y -62.5..142.5; `base.heads` (3 copies) within x -5.5..5.5, y -25.5..124.5
+note[N0201] hardware: 3x M6x20 socket head screw at `base.heads`: length not checked (`base.heads` is a plain d11 hole, much wider than an M6; cut it `hole(M6 … [more: --detail N0201]
+note[N0201] hardware: 2x M6x20 countersunk socket screw at `table.screws`: 20 mm long from the face (head sunk in); thread 8 mm into `anvil_block`
+note[N0201] hardware: 1x M6x20 countersunk socket screw at `cap.screw`: 20 mm long from the face (head sunk in); thread 12 mm into `ram`
+note[N0201] hardware: 1x M5x5 cup point set screw at `ram.clamp_`: 5 mm long, standing 1 mm out of the face, its tip against `punch`, 4 mm of thread held
+note[N0201] hardware: 1x M6x12 set screw, nylon tip (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x 5x40 spring pin at `lever.pin`: in a d5 hole 41.5 mm deep, all 40 mm of it
+note[N0201] hardware: 1x M8x100 socket head screw at `grip.head`: length not checked (`grip.head` is a plain d14 hole, much wider than an M8; cut it `hole(M8 … [more: --detail N0201]
+note[N0202] bill of materials: make base (1128.1 g Aluminium 6082-T6, 416.3 cm³), frame1 (845.9 g Aluminium 6082-T6, 312.2 cm³), frame2 (845.9 g Aluminium … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `base`: 8 (4 along x [x -72..72, y -70, z 0] [x -72..72, y -70, z 12] [x -72..72, y 150, z 0] [x … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `table`: 8 (4 along x [x -25..25, y -35, z 62] [x -25..25, y -35, z 74] [x -25..25, y 35, z 62] [x … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `cap`: 8 (4 along x [x -19.5..19.5, y -15, z 362.5] [x -19.5..19.5, y -15, z 370.5] [x -19.5..19.5, … [more: --detail N0111]
+note[N0110] gaps between parts: `base` touches `frame1` over x -23.5..-13.5, y -35..130, z 12; `base` touches `frame2` over x 13.5..23.5, y -35..130, z 12; … [more: --detail N0110]
+note[N0650] gears: `ram.teeth_` rack, 30 teeth of module 2 (6.28 mm pitch), pressure 20 deg, 188.5 mm long: its pitch line runs along its x through the point … [more: --detail N0650]
+note[N0650] gears: `pinion.g` spur gear 20 teeth, module 2, pressure 20 deg: pitch d 40, tip d 44, root d 35, base d 37.59
+note[N0760] making: `base`, machined, of Aluminium 6082-T6: held 2 ways up, cut from -z, +z; a cutter reaches every face, no sharp inside corners, 10 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `anvil_block`, machined, of Aluminium 6082-T6: held 4 ways up, cut from +z, -z, +x, -x; a cutter reaches every face, no sharp inside corners, 9 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `table`, machined, of Steel 1045 (cold drawn): held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, 3 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `back_spacer`, machined, of Aluminium 6082-T6: held 3 ways up, cut from +x, -x, -z; a cutter reaches every face, no sharp inside corners, 5 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `guide`, machined, of Bearing bronze C932: held 4 ways up, cut from +y, -y, +x, -x; a cutter reaches every face, no sharp inside corners, 5 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `keeper1`, machined, of Acetal (POM): held 2 ways up, cut from +x, -x; a cutter reaches every face, no sharp inside corners, 4 holes a drill makes, walls 1.5 mm or more (the same for `keeper2`)
+note[N0760] making: `ram`, machined, of Steel 1045 (cold drawn): held 3 ways up, cut from -y, -z, +z, its teeth on a gear cutter; a cutter reaches every face, … [more: --detail N0760]
+note[N0760] making: `cap`, machined, of Steel 1045 (cold drawn): held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, 1 hole a drill makes, walls 0.8 mm or more
+note[N0760] making: `pinion`, machined, of Steel 1045 (cold drawn): held 2 ways up, cut from +x, -x, its teeth on a gear cutter; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0760] making: `key_`, machined, of Steel 1045 (cold drawn): held 2 ways up, cut from +x, -x; a cutter reaches every face, no sharp inside corners, walls 0.8 mm or more
+note[N0760] making: `shaft`, machined, of Steel 1045 (cold drawn): held 6 ways up, cut from -x, +z, -y, +y, -z, (0, -0.92, -0.39); a cutter reaches every face, 1 hole a drill makes, walls 0.8 mm or more
+note[N0760] making: `lever`, machined, of Aluminium 6082-T6: held 4 ways up, cut from +x, -x, -y, (0, -0.92, -0.39); a cutter reaches every face, no sharp inside corners, 3 holes a drill makes, walls 0.8 mm or more
+note[N0760] making: `grip`, machined, of Acetal (POM): held 2 ways up, cut from +x, -x; a cutter reaches every face, no sharp inside corners, walls 1.5 mm or … [more: --detail N0760]
+note[N0600] structural: `frame2` case press, FEA: 26,326 quadratic tets, 633 ms: deflection 0.283 mm at (13.5, -20, 301.4) toward +y tilted 36.3° toward +z; … [more: --detail N0600]
+note[N0600] structural: `lever` case press, FEA: 58,339 quadratic tets, 1513 ms: deflection 0.482 mm at (36, 319, 369.9) toward -z tilted 23° toward +y; stress … [more: --detail N0600]
+note[N0705] simulations: 1 check simulated after the build (1 pass, 0 fail); each says which tier answered it
+note[N0703] balance: `shaft` with `pinion`, `key_`, `lever`, `grip`, `collar1`, `collar2` (673.203 g) turns about the x axis through (0, 30, 247.2): centre of … [more: --detail N0703]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case press: 3 loads, 4 supports; the loads add up to 180.425 N toward +z tilted 9.8° toward +y
+    force 750 N over frame2.bush (659.7 mm², 1 face) toward +z on `frame2`
+    force 500 N over frame2.body.side(7) (990 mm², 1 face) toward -z on `frame2`
+    force 78.431 N over lever.grip (256.4 mm², 1 face) toward -z tilted 23° toward +y on `lever`; about `shaft`'s hinge that is 23.795 N·m around -x
+    fixed frame2.body.side(1) on `frame2` (1,650 mm², 1 face, facing -z)
+    fixed lever.bore on `lever` (525.6 mm², 1 face, facing several ways)
+    fixed pinion.bore on `pinion` (840.5 mm², 1 face, facing +z)
+    fixed shaft.keyseat on `shaft` (211.1 mm², 5 faces, facing +z)
+
+problems
+error[E0202] `plate` is a built-in name
+  --> design.weave:22:7
+   |  param plate     = 10 in 8..15              // side plates
+   |        ^^^^^
+   = fix: choose another name, e.g. `plate_size`
+error[E0318] frame1.screws: cannot use `+` on a list and a list
+  --> design.weave:73:68
+   |  screws = cut hole(M6 clearance, depth: plate + 1) at [for p in anvil_pts + back_pts + guide_pts + keep_pts: {x: s * ho, y: p[1], z: p[2]}] along [-s, 0, 0]
+   |                                                                 ^^^^^^^^^^^^^^^^^^^^
+error[E0641] the point (0, 10, 247.2) is inside `pinion`, 1.4 mm under its surface
+  --> design.weave:208:21
+   |  load (force) N at {x: 0, y: pitch_y, z: pz} on pinion toward +z
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: put it on the surface: the nearest point of it is (0, 9.5, 245.9)
+error[E0301] `N*m` cannot go behind `hand * lever_l / 1000`: it is a force (N, kN, or the weight of g, kg)
+  --> design.weave:209:11
+   |  torque (hand * lever_l / 1000) N*m on shaft.body.top around +x
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a unit goes behind a plain number: leave `N*m` out, or make what is in the brackets a number
+warning[W0514] back_spacer.left: 1 of the 3 copies of `left` cut nothing (copy 3 at (-13.5, 119, 280.496) going in toward +x): they are in the air
+  --> design.weave:95:3
+   = fix: check the face and the points: copy 3 starts off the body or goes in the wrong way. Name a face by the way it faces if unsure (`block.facing(+z)`), or move or drop those points
+warning[W0514] back_spacer.right: 1 of the 3 copies of `right` cut nothing (copy 3 at (13.5, 119, 280.496) going in toward -x): they are in the air
+  --> design.weave:96:3
+   = fix: check the face and the points: copy 3 starts off the body or goes in the wrong way. Name a face by the way it faces if unsure (`block.facing(+z)`), or move or drop those points
+warning[W0760] shaft: `shaft` (Steel 1045 (cold drawn), machined): 4 sharp inside corners no round cutter leaves, the deepest 2.57 mm, between `keyseat.side(-y)` and `keyseat.side(-x)` (`keyseat.side(-y)` faces +y, `keyseat.side(-x)` faces +x)
+  --> design.weave:141:6
+   = fix: round them: `fillet(1 mm)` on those edges, or a relief hole in each corner
+warning[W0577] `lever` and `shaft` are locked together: neither comes off the other in a straight line along x, y or z, the only moves tried (they interlock around x 36..48, y 22.5..37.5, z 239.75..254.75). They cannot be put together as modelled.
+  --> design.weave:153:6
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid. If it goes in with a turn or a tilt (a bayonet, a cam lock), `accept W0577` with how. If it bends its way in (a zip tie, a strap, a cable), say so: `part … reference soft`. If the printed part snaps on, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0577` with that as the reason
+warning[W0710] ram: `ram` and `pinion` do not mesh: `pinion.g` does not mesh with `ram.teeth_`: a tooth of `pinion.g` meets a tooth of `ram.teeth_` where they mesh: turn `pinion.g` -6.16 deg about its axis (`spin -6.16` on its line, added to any spin it has); pitch line 20 mm from the axis (pitch radius 20), 125.66 mm of travel per turn
+  --> design.weave:184:3
+   = fix: change what it says, then `check meshes(pinion.g, ram.teeth_)` (not tried in time, so build it to check)
+summarised: the full digest is 26001 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 4 errors, 5 warnings; 6 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0202] plate; fix: choose another name, e.g. `plate_size`; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 54 ms)

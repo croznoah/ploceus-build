@@ -448,7 +448,7 @@ impl Asked<'_, '_> {
                 _ => format!("{} takes {}% once{TEARS}", b.material, g(100.0 * once)),
             };
             let force: f64 = r.steps.last().map_or(0.0, |s| s.force.iter().sum());
-            let pushed = if b.pushed.is_empty() { String::new() } else { format!(", pushed {} with {} N", b.pushed.iter().map(|(w, by)| format!("`{w}` {} mm", g(*by))).collect::<Vec<_>>().join(" and "), g(force)) };
+            let pushed = if b.pushed.is_empty() { String::new() } else { format!(", pushed {} with {} N", b.pushed.iter().map(|(w, by)| format!("`{w}` {} mm", g(*by))).collect::<Vec<_>>().join(" and "), g(force)) + ", every point of a pushed face by the same (it cannot tilt; a force lets it)" };
             if r.cut {
                 return self.heading(&b);
             }
@@ -624,10 +624,19 @@ impl Asked<'_, '_> {
             // (A load on a part that comes off goes nowhere: what is left is strong under nothing.)
             let on = |k: usize| c.loads.iter().filter(|l| l.part == self.cx.ev.parts[t.parts[k]].name).map(|l| l.resultant().length()).sum::<f64>();
             let all: f64 = c.loads.iter().map(|l| l.resultant().length()).sum();
+            let ghosts = |k: usize| {
+                t.without.get(k).filter(|v| !v.is_empty()).map_or(String::new(), |v| {
+                    let (has, is) = if v.len() == 1 { ("has", "it is") } else { ("have", "they are") };
+                    format!(" {} against it {has} no `material`, so {is} not in the solve: if that is what holds it, `material steel` on it.", v.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", "))
+                })
+            };
+            if r.loose.contains(&me) && !ghosts(me).is_empty() {
+                return Err(format!("{} comes off: nothing in the solve ends up holding it.{}", name(me), ghosts(me)));
+            }
             if !r.loose.contains(&me)
                 && let Some(&k) = r.loose.iter().find(|&&k| on(k) > 0.1 * all)
             {
-                return Err(format!("{} comes off: nothing ends up holding it, so the {} N on it never reaches {} and its strength says nothing. What holds {0} in the real thing is missing from the model: a screw with its nut or thread, `glued: [a, b]`, a weld, or `fixed` where it is held", name(k), g(on(k)), name(me)));
+                return Err(format!("{} comes off: nothing ends up holding it, so the {} N on it never reaches {} and its strength says nothing.{} What holds {0} in the real thing is missing from the model: a screw with its nut or thread, `glued: [a, b]`, a weld, or `fixed` where it is held", name(k), g(on(k)), name(me), ghosts(k)));
             }
             let screws = if t.screws.is_empty() {
                 String::new()

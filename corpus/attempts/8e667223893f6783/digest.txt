@@ -1,0 +1,120 @@
+e_solid(frame_bracket, sash_bracket, arm, pin)  [C0101]
+  FAIL  min_wall(frame_bracket, sash_bracket, arm, pin) >= 1.6  (min_wall(frame_bracket, sash_bracket, arm, pin) is 1 mm in `frame_bracket` (thinnest of 4 parts; `sash_bracket` 3.33 mm, `arm` 5.66 mm, `pin` 2.5 mm), between `keeper.side(-y)` and `channel.side(-y)` near (-21, 12.2, -42))  [C0201]
+  pass  fits_bed(arm, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `sash_wood` hinge about +y through (800, 0, 0), 0..11°: see W0570
+note[N0300] motion: `sash_wood` hinge about +y through (800, 0, 0), 0..11°: see W0570
+note[N0300] motion: `arm` hinge about +y through (44, 0, -24), 0..130° on `sash_wood`: see W0570
+note[N0300] motion: `arm` hinge about +y through (44, 0, -24), 0..130° on `sash_wood`: see W0570
+note[N0300] motion: `pin` slide along +y, 0..45 mm on `sash_wood`: see W0570
+note[N0300] motion: `pin` slide along +y, 0..45 mm on `sash_wood`: see W0570
+note[N0313] several joints at their ends at once: with `sash_wood` at 11°, `arm` at 130°, `pin` at 45 mm, `frame_wood` meets `arm`. Each moves freely on its … [more: --detail N0313]
+note[N0313] several joints at their ends at once: with `sash_wood` at 11°, `arm` at 130°, `pin` at 45 mm, `frame_wood` meets `arm`. Each moves freely on its … [more: --detail N0313]
+note[N0200] screws: 4.5x30 wood through `frame_bracket.screws` x4 first bite into `frame_wood` 6 mm below the hole's face
+note[N0200] screws: 4.5x30 wood through `frame_bracket.screws` x4 first bite into `frame_wood` 6 mm below the hole's face
+note[N0200] screws: M6 through `sash_bracket.pivot`: `pin` sits over 1 of 1 (9.35 mm out), so drive them before it goes on
+note[N0200] screws: M6 through `sash_bracket.pivot`: `pin` sits over 1 of 1 (9.35 mm out), so drive them before it goes on
+note[N0200] screws: 4.5x30 wood through `sash_bracket.screws` x4 first bite into `sash_wood` 5 mm below the hole's face; `pin` sits over 2 of 4 (14.45 mm out), so drive them before it goes on
+note[N0200] screws: 4.5x30 wood through `sash_bracket.screws` x4 first bite into `sash_wood` 5 mm below the hole's face; `pin` sits over 2 of 4 (14.45 mm out), so drive them before it goes on
+note[N0201] hardware: 4x 4.5x30 wood screw at `frame_bracket.screws`: 24 mm into `frame_wood`
+note[N0201] hardware: 4x 4.5x30 wood screw at `frame_bracket.screws`: 24 mm into `frame_wood`
+note[N0201] hardware: 4x 4.5x30 wood screw at `sash_bracket.screws`: 25 mm into `sash_wood`
+note[N0201] hardware: 4x 4.5x30 wood screw at `sash_bracket.screws`: 25 mm into `sash_wood`
+note[N0201] hardware: 1x M6x35 countersunk at `sash_bracket.pivot`: 35 mm long from the face (head sunk in); held by a lock nut against `sash_bracket`, 25.5 mm from the face it goes in at, 3.5 mm of the bolt past it
+note[N0201] hardware: 1x M6x35 countersunk at `sash_bracket.pivot`: 35 mm long from the face (head sunk in); held by a lock nut against `sash_bracket`, 25.5 mm from the face it goes in at, 3.5 mm of the bolt past it
+note[N0202] bill of materials: make frame_bracket (48.7 g ASA, 45.5 cm³), sash_bracket (36.5 g ASA, 34.1 cm³), arm (37.6 g ASA, 35.1 cm³), pin (8.5 g ASA, 8 … [more: --detail N0202]
+note[N0202] bill of materials: make frame_bracket (48.7 g ASA, 45.5 cm³), sash_bracket (36.5 g ASA, 34.1 cm³), arm (37.6 g ASA, 35.1 cm³), pin (8.5 g ASA, 8 … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `pin`: 2 (2 along y [x 68.6, y -14.4..13.2, z -28.3] [x 63.4, y -14.4..13.2, z -28.3])
+note[N0111] sharp outside edges running into the rounds on `pin`: 2 (2 along y [x 68.6, y -14.4..13.2, z -28.3] [x 63.4, y -14.4..13.2, z -28.3])
+note[N0110] gaps between parts: `frame_wood` touches `frame_bracket` over x -52..0, y -32..32, z 0; `frame_wood` to `sash_bracket` 6 mm at the closest, near … [more: --detail N0110]
+note[N0110] gaps between parts: `frame_wood` touches `frame_bracket` over x -52..0, y -32..32, z 0; `frame_wood` to `sash_bracket` 6 mm at the closest, near … [more: --detail N0110]
+note[N0604] print: `frame_bracket` lies on its +z side (`print: +z`): 81 x 64 x 50 mm, 3250.6 mm² on the bed; needs no support; the load path from … [more: --detail N0604]
+note[N0604] print: `frame_bracket` lies on its +z side (`print: +z`): 81 x 64 x 50 mm, 3250.6 mm² on the bed; needs no support; the load path from … [more: --detail N0604]
+note[N0604] print: `sash_bracket` lies on its +z side (`print: +z`): 71 x 64 x 35 mm, 3506.6 mm² on the bed; needs no support; the load path from … [more: --detail N0604]
+note[N0604] print: `sash_bracket` lies on its +z side (`print: +z`): 71 x 64 x 35 mm, 3506.6 mm² on the bed; needs no support; the load path from … [more: --detail N0604]
+note[N0604] print: `arm` lies on its +y side (`print: +y`): 183 x 22 x 10 mm, 3235.5 mm² on the bed; needs no support; the load path from `arm.pivot` to `arm.stop3.bore` runs along the layers (the strong way)
+note[N0604] print: `arm` lies on its +y side (`print: +y`): 183 x 22 x 10 mm, 3235.5 mm² on the bed; needs no support; the load path from `arm.pivot` to `arm.stop3.bore` runs along the layers (the strong way)
+note[N0604] print: `pin` lies on its -z side (`print: -z`): 76 x 38.5 x 9.3 mm, 799.9 mm² on the bed; needs no support
+note[N0604] print: `pin` lies on its -z side (`print: -z`): 76 x 38.5 x 9.3 mm, 799.9 mm² on the bed; needs no support
+note[N0602] material: `frame_bracket` ASA 48.7 g solid, about 48.7 g printed, 18.92 m of filament; `sash_bracket` ASA 36.5 g solid, about 36.5 g printed, 14.2 … [more: --detail N0602]
+note[N0602] material: `frame_bracket` ASA 48.7 g solid, about 48.7 g printed, 18.92 m of filament; `sash_bracket` ASA 36.5 g solid, about 36.5 g printed, 14.2 … [more: --detail N0602]
+note[N0600] structural: `frame_bracket` case shut_gust, FEA: 10,572 quadratic tets, 905 ms: deflection 0.62 mm at (26.1, -5.8, -47.1); stress 13.8 MPa at … [more: --detail N0600]
+note[N0600] structural: `frame_bracket` case shut_gust, FEA: 10,572 quadratic tets, 905 ms: deflection 0.62 mm at (26.1, -5.8, -47.1); stress 13.8 MPa at … [more: --detail N0600]
+note[N0600] structural: `sash_bracket` case shut_gust, FEA: 24,765 quadratic tets, 2295 ms: deflection 0.0447 mm at (41.7, 5.8, -34.9) toward (-0.087, -0.916, … [more: --detail N0600]
+note[N0600] structural: `sash_bracket` case shut_gust, FEA: 24,765 quadratic tets, 2295 ms: deflection 0.0447 mm at (41.7, 5.8, -34.9) toward (-0.087, -0.916, … [more: --detail N0600]
+note[N0600] structural: `arm` case shut_gust, FEA: 27,347 quadratic tets, 880 ms: deflection 0.135 mm at (210.3, -5, -24) toward (-0.997, -0.083, 0.001); … [more: --detail N0600]
+note[N0600] structural: `arm` case shut_gust, FEA: 27,347 quadratic tets, 880 ms: deflection 0.135 mm at (210.3, -5, -24) toward (-0.997, -0.083, 0.001); … [more: --detail N0600]
+note[N0600] structural: `frame_bracket` case lift_gust, FEA: 10,572 quadratic tets, 1130 ms: deflection 0.278 mm at (26.1, -12.8, -47.1); stress 4.14 MPa at … [more: --detail N0600]
+note[N0600] structural: `frame_bracket` case lift_gust, FEA: 10,572 quadratic tets, 1130 ms: deflection 0.278 mm at (26.1, -12.8, -47.1); stress 4.14 MPa at … [more: --detail N0600]
+note[N0600] structural: `sash_bracket` case lift_gust, FEA: 10,133 quadratic tets, 744 ms: deflection 0.244 mm at (43, 5.8, -35) toward (0.137, 0.876, -0.463); … [more: --detail N0600]
+note[N0600] structural: `sash_bracket` case lift_gust, FEA: 10,133 quadratic tets, 744 ms: deflection 0.244 mm at (43, 5.8, -35) toward (0.137, 0.876, -0.463); … [more: --detail N0600]
+note[N0600] structural: `arm` case lift_gust, FEA: 27,347 quadratic tets, 842 ms: deflection 0.135 mm at (210.3, -5, -24) toward (0.997, 0.083, -0.001); stress … [more: --detail N0600]
+note[N0600] structural: `arm` case lift_gust, FEA: 27,347 quadratic tets, 842 ms: deflection 0.135 mm at (210.3, -5, -24) toward (0.997, 0.083, -0.001); stress … [more: --detail N0600]
+note[N0703] balance: `sash_wood` with `sash_bracket`, `arm`, `pin` (414.109 g) turns about the y axis through (800, 0, 0): centre of mass (45.4, 0.4, 14.4) at … [more: --detail N0703]
+note[N0703] balance: `sash_wood` with `sash_bracket`, `arm`, `pin` (414.109 g) turns about the y axis through (800, 0, 0): centre of mass (45.4, 0.4, 14.4) at … [more: --detail N0703]
+note[N0703] balance: `arm` (37.574 g) turns about the y axis through (44, 0, -24): centre of mass (124.2, 0, -24) at 80.2 mm from the axis, inertia 340801 … [more: --detail N0703]
+note[N0703] balance: `arm` (37.574 g) turns about the y axis through (44, 0, -24): centre of mass (124.2, 0, -24) at 80.2 mm from the axis, inertia 340801 … [more: --detail N0703]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case shut_gust: 3 loads, 5 supports; the loads add up to 250 N toward -x
+    force 250 N over frame_bracket.pin_bore.bore (346.4 mm², 1 face) toward -z on `frame_bracket`
+    force 250 N over sash_bracket.pivot.bore (228.1 mm², 1 face) toward +z on `sash_bracket`; about `sash_wood`'s hinge that is 188.177 N·m around +y
+    force 250 N over arm.stop3.bore (329.9 mm², 1 face) toward -x on `arm`; about its hinge that is 130.52 N·mm around -y
+    fixed frame_bracket.screws on `frame_bracket` (530.9 mm², 8 faces, facing -z)
+    rests on frame_bracket.plate.top on `frame_bracket` (3,249.5 mm², 1 face, facing +z)
+    fixed sash_bracket.screws on `sash_bracket` (468 mm², 8 faces, facing -z)
+    rests on sash_bracket.plate.top on `sash_bracket` (3,505.5 mm², 1 face, facing +z)
+    fixed arm.pivot on `arm` (201.1 mm², 1 face, facing several ways)
+  case lift_gust: 3 loads, 5 supports; the loads add up to 250 N toward +x
+    force 250 N over frame_bracket.pin_bore.bore (346.4 mm², 1 face) toward +z on `frame_bracket`
+    force 250 N over sash_bracket.pivot.bore (228.1 mm², 1 face) toward -z on `sash_bracket`; about `sash_wood`'s hinge that is 188.177 N·m around -y
+    force 250 N over arm.stop3.bore (329.9 mm², 1 face) toward +x on `arm`; about its hinge that is 130.52 N·mm around +y
+    fixed frame_bracket.screws on `frame_bracket` (530.9 mm², 8 faces, facing -z)
+    rests on frame_bracket.plate.top on `frame_bracket` (3,249.5 mm², 1 face, facing +z)
+    fixed sash_bracket.screws on `sash_bracket` (468 mm², 8 faces, facing -z)
+    rests on sash_bracket.plate.top on `sash_bracket` (3,505.5 mm², 1 face, facing +z)
+    fixed arm.pivot on `arm` (201.1 mm², 1 face, facing several ways)
+
+problems
+error[E0641] nothing of `pin.shaft.side` lies within that stretch of `pin`
+  --> design.weave:99:29
+   |  fixed pin.shaft.side within y -13..-6, y 6..13
+   |                              ^^^^^^^^^^^^^^^^^^
+   = fix: it runs from (61, -14.4, -28.3) to (71, 14.2, -19)
+warning[W0525] sash_bracket.pivot: the M6 screws through `sash_bracket.pivot` point -y and come out of the part at y = 5.75, but `sash_bracket` reaches 37.75 mm past that: a wall or panel they screw into would run into the part itself
+  --> design.weave:51:6
+   = fix: the heads are on the side that goes against the surface: put the countersinks or counterbores on the other face (the one a screwdriver reaches), so the screws point into the wall
+warning[W0520] parts `sash_bracket` and `pin` overlap: 2.014 mm³ of both, within x 19..31, y 21.55..22.15, z -28.3..-27.825
+  --> design.weave:75:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0755] pin: the sharp bottom edge of `pin` on the bed (`tab.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `sash_bracket` is 0.04 mm beside it at (19, 22.2, -28.3): the flare closes the gap there, so the fit binds (`tab.bottom` faces -z)
+  --> design.weave:75:6
+   = fix: a 0.4 to 0.6 mm chamfer on these edges does not clear it (checked on a copy); widen the gap to 0.3 mm or more: move `sash_bracket` about 0.26 mm further off, or where it sits in a hole, open the hole by about 0.52 mm across
+warning[W0570] sash_wood: `sash_wood` runs into `frame_bracket` from 0.96° (free up to there) to 1.83°, free again after (191.1 mm³ at most): `sash_wood.leash`, `sash_wood.tab` against `frame_bracket.plate` within [x -4.45..0, y 13.15..22.15, z -6..0]; free on both sides, but too big to be a snap: 3.97 mm the way it moves, where a catch is 2 mm at most; also runs into `frame_wood` from 1.39° (free up to there) to 5.19°, free again after (278.34 mm³ at most): `sash_wood.leash`, `sash_wood.tab` against `frame_wood.rail` within [x -4.5..0, y 13.15..22.15, z 1.56..10.52] (2 collisions over its range, each listed)
+  --> design.weave:88:3
+   = fix: make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name. If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason
+warning[W0570] arm: `arm` runs into `pin` from 0.66° (free up to there) to 43.33°, free again after (576.16 mm³ at most): `arm.stow_hole`, `arm.soft` against `pin.shaft` within [x 61..70.99, y -5..5, z -28.3..-19.82]; free on both sides, but too big to be a snap: 9.45 mm the way it moves, where a catch is 2 mm at most
+  --> design.weave:90:3
+   = fix: if `pin` is moved out of the way first, write the order it is done in, with as many steps as it takes (one may lift a part a little and a later one lower it): `check sequence("pin=45", "arm=130")` (not tried in time, so build it to check) looks all along every step, and stands in for this warning. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name. If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason
+warning[W0570] pin: `pin` runs into `sash_bracket` from 0 mm to 13.13 mm, free again after (427.01 mm³ at most): `pin.tab` against `sash_bracket.click`, `sash_bracket.keeper` within [x 19..31, y 21.55..26.55, z -28.3..-19.5]; not a snap: they are in contact from the start of its range (0 mm), so there is no free side before a catch
+  --> design.weave:91:3
+   = fix: if `sash_wood` is moved out of the way first, write the order it is done in, with as many steps as it takes (one may lift a part a little and a later one lower it): `check sequence("sash_wood=11", "pin=45")` (not tried in time, so build it to check) looks all along every step, and stands in for this warning. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name. If it is a snap arm that bends out of the way there, check the arm (`load 1 mm on <its tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0570` with that as the reason
+summarised: the full digest is 22613 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 6 warnings; 3 of 7 checks FAILED; first error[E0641] pin.shaft.side; fix: it runs from (61, -14.4, -28.3) to (71, 14.2, -19); all of them, with fixes, under `problems` above
+prop: Roof window stay: opens 5, 10 or 15 cm, pinned both ways so wind cannot shut or lift it
+built in 197 ms, 6 parts, 1 error, 6 warnings; 3 of 7 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  safety_factor(frame_bracket) >= 3  (safety_factor(frame_bracket) is 2.25 (against the layer bond: 12 MPa of tension across the layers, ASA holds 27 MPa; peak 13.8 MPa at (-0.7, -5.3, -6), on `plate.bottom`) in case shut_gust [FEA: 10,572 quadratic tets, from the cache; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `frame_bracket` about 1.16× deeper in the direction it bends near (-0.7, -5.3, -6) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  FAIL  buckling(arm, case: shut_gust) >= 3  (buckling(arm, case: shut_gust) is 1.09 (linear eigenvalue buckling (FEA)) in case shut_gust [FEA: 27,347 quadratic tets, from the cache; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make the column stiffer across its thinnest direction: buckling load goes as the least second moment (thickness³ × width) over length², so about 2.75× the least I, or a shorter or braced span)  [C0304]
+  FAIL  min_wall(frame_bracket, sash_bracket, arm, pin) >= 1.6  (min_wall(frame_bracket, sash_bracket, arm, pin) is 1 mm in `frame_bracket` (thinnest of 4 parts; `sash_bracket` 3.33 mm, `arm` 5.66 mm, `pin` 2.5 mm), between `keeper.side(-y)` and `channel.side(-y)` near (-21, 12.2, -42))  [C0201]
+error[E0641] nothing of `pin.shaft.side` lies within that stretch of `pin`
+  --> design.weave:99:29
+   |  fixed pin.shaft.side within y -13..-6, y 6..13
+   |                              ^^^^^^^^^^^^^^^^^^
+   = fix: it runs from (61, -14.4, -28.3) to (71, 14.2, -19)
+warning[W0525] sash_bracket.pivot: the M6 screws through `sash_bracket.pivot` point -y and come out of the part at y = 5.75, but `sash_bracket` reaches 37.75 mm past that: a wall or panel they screw into would run into the part itself
+warning[W0520] parts `sash_bracket` and `pin` overlap: 2.014 mm³ of both, within x 19..31, y 21.55..22.15, z -28.3..-27.825
+warning[W0755] pin: the sharp bottom edge of `pin` on the bed (`tab.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `sash_bracket` is 0.04 mm beside it at (19, 22.2, -28.3): the flare closes the gap there, so the fit binds (`tab.bottom` faces -z)
+warning[W0570] sash_wood: `sash_wood` runs into `frame_bracket` from 0.96° (free up to there) to 1.83°, free again after (191.1 mm³ at most): `sash_wood.leash`, `sash_wood.tab` against `frame_bracket.plate` within [x -4.45..0, y 13.15..22.15, z -6..0]; free on both sides, but too big to be a snap: 3.97 mm the way it moves, where a catch is 2 mm at most; also runs into `frame_wood` from 1.39° (free up to there) to 5.19°, free again after (278.34 mm³ at most): `sash_wood.leash`, `sash_wood.tab` against `frame_wood.rail` within [x -4.5..0, y 13.15..22.15, z 1.56..10.52] (2 collisions over its range, each listed)
+warning[W0570] arm: `arm` runs into `pin` from 0.66° (free up to there) to 43.33°, free again after (576.16 mm³ at most): `arm.stow_hole`, `arm.soft` against `pin.shaft` within [x 61..70.99, y -5..5, z -28.3..-19.82]; free on both sides, but too big to be a snap: 9.45 mm the way it moves, where a catch is 2 mm at most
+warning[W0570] pin: `pin` runs into `sash_bracket` from 0 mm to 13.13 mm, free again after (427.01 mm³ at most): `pin.tab` against `sash_bracket.click`, `sash_bracket.keeper` within [x 19..31, y 21.55..26.55, z -28.3..-19.5]; not a snap: they are in contact from the start of its range (0 mm), so there is no free side before a catch
+wrote a.png (4 views, drawn on the CPU in 67 ms)

@@ -1,0 +1,39 @@
+design desk_bag_hook "slips over a 25 mm desk edge, carries a backpack under the desk"
+
+param desk_t = 25 in 15..40
+param t = 14 in 10..16         // thickness of the band
+param width = 35 in 24..45
+param arm = 75 in 60..100     // length lying on the desk
+param mouth = 28 in 22..40    // room between desk underside and hook tip
+param cup = 30 in 24..40      // clear width inside the hook
+param lip = 24 in 15..35      // how far the tip stands above the bottom of the cup
+param bag = 8 in 1..10        // kg
+
+let r_mid = (cup + t)/2
+let x_tip = t/2 - 2*r_mid
+let z_tip = -desk_t - mouth - t/2
+let z_low = z_tip - max(lip, r_mid + 1)
+let x_bag = t/2 - r_mid      // the strap settles here, under the arm, so the hook cannot tip
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), infill: 40, walls: 5 }
+
+part desk reference fixed {
+  top = box(240, 160, h: desk_t) at {x: -120, y: 0, z: -desk_t}
+}
+
+part hook material PETG print: -y {
+  body = stroke([-arm, t/2], [t/2, t/2, t/2], [t/2, z_low, r_mid], [x_tip, z_low, r_mid], [x_tip, z_tip], w: t, h: width, round: true) along -y at {x: 0, y: width/2, z: 0}
+  // rounds the inside corner, clear of the desk's sharp edge
+  relief = cut cylinder(d: 5, h: width + 2) at {x: 0.5, y: width/2 + 1, z: 0.5} along -y
+  soft = chamfer body.top.edges, body.bottom.edges 1.5
+}
+
+// Bag taken at twice its weight, for dropping it on or a tug
+fixed hook.body.side(1) within x -70..-5
+load (bag * 9.81 * 2) N on hook.body.round(3), hook.body.round(4) toward -z
+check safety_factor(hook) >= 3
+check deflection(hook) <= 3 mm
+check single_solid(hook)
+check min_wall(hook) >= 5
+check x_bag < -5   // bag hangs behind the desk edge
+check x_bag > -arm + 10   // bag hangs under the arm

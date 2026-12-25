@@ -224,6 +224,14 @@ Before that:
 - **`check assembly_order()`** says "not finished" when it ran out of time, where it failed the design (round 22), and it uses all of its time.
 - **Renaming with `ploceus edit`** follows names into the calls and the lines of your own functions (round 22): with `let sq(v) = v * v`, renaming `a` turned `sq(a + 1)` into the new name alone.
 - **`min` and `max` in a `sequence`** work for any range, `leg[1]` may be written for `leg1`, and the parts that meet in later steps are told too (round 22).
+- **`check temperature(part) >= …`** goes by the coldest point of the part (round 24); it went by the hottest, as `<=` still does.
+- **Heat through thin sheet** is followed (rounds 23 and 24): sheet thinner than the grid's cells was as good as not there. Temperatures of sheet-metal boxes may move by several degrees.
+- **`load 1 mm on` faces that can move apart** pushes each of them all the way (round 23): `flex_force` of two or more fingers was far too low.
+- **`assembly_safety` counts screws in plain holes** (round 24): `hole(d: 9)` with `hardware M8x20 … at part.holes`, as it did for `hole(M8)`. It gives no figure when what holds a part has no `material`, and names it.
+- **W0570 also for what swings below z = 0** (round 24) when the design stands there. `mounted on wall`, or a modelled desk below it, turns that off.
+- **Values in a pose**: `pose: "arm={a}"`, also negative, and `-far / 2` (round 23).
+- **`let f(u) = if … then … else …`** may be used inside a longer sum (round 23): what followed the call went to its `else`.
+- **`check assembly_order()`** may take off the largest part before the rest (round 23), unless you name the part to start from.
 
 ## Planned
 

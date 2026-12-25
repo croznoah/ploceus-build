@@ -1,0 +1,218 @@
+design eyelet_press "Desktop hand press for eyelets: M2 rack ram, 60 mm travel, 80 mm throat, 1000 N at the tool"
+
+// ---- what it has to do ----
+param force     = 1000 N in 300..1200      // at the tool
+param travel    = 60 in 40..62
+param throat    = 80 in 60..120            // tool axis to the front of the column
+param tool_h    = 40 in 30..50             // height of punch + die stack when closed @user
+param shank     = 8 in 5..9                // tool shank (8 mm assumed) @user
+param die_h     = 15 in 8..25              // lower die height above the table @user
+
+// ---- bought gear set: steel, module 2, 20 mm face, rack 20 x 20 ----
+param m         = 2
+param teeth     = 20
+let rp          = m * teeth / 2
+let ram_w       = 20
+let ram_l       = 30 * 3.14159265 * m      // 30 teeth, 188.5
+let ram_front   = -8                       // tool axis is y = 0; smooth face at the front
+let pitch_y     = 10                       // rack pitch line, 18 mm behind the smooth face
+let tips_y      = pitch_y + m
+
+// ---- frame ----
+param plate     = 10 in 8..15              // side plates
+param base_t    = 12 in 10..20
+param gap_w     = 27                       // between the plates: 20 pinion + 2 x 3 flange + 1 play
+param col_d     = 50 in 40..80             // depth of the column
+param lever_l   = 300 in 200..350          // shaft to grip
+let hi          = gap_w / 2
+let ho          = hi + plate
+let table_t     = 12
+let arm_top     = base_t + 50
+let zt          = arm_top + table_t        // table top
+let ram_up      = zt + tool_h + travel     // lower end of the ram, as drawn (up)
+let head_z      = ram_up + 18
+let head_top    = zt + tool_h + ram_l      // the cap lands here at the bottom of the stroke
+let back        = throat + col_d
+let sp_y        = back - 11                // back spacer middle
+
+// ---- shaft and lever ----
+let shaft_d     = 15
+let py          = pitch_y + rp
+let pz          = (head_z + head_top) / 2
+let turn        = travel / rp * 180 / 3.14159265
+let a0          = 23                       // lever at rest: this far above level, pointing back
+let ux          = cos(a0)
+let uz          = sin(a0)
+let lever_t     = 12
+let lever_w     = 28
+let lx          = ho + 12.5                // lever's inner face, outside the collar
+let grip_l      = 95
+let stop_y      = py + 60 * ux + (lever_w/2 + 5) * uz
+let stop_z      = pz + 60 * uz - (lever_w/2 + 5) * ux
+
+// screws through both side plates (y, z)
+let anvil_pts   = [[-20, base_t + 24], [20, base_t + 24]]
+let back_pts    = [[sp_y, base_t + 28], [sp_y, 160], [sp_y, head_top - 22]]
+let guide_pts   = [[-14, head_z + 15], [-14, head_top - 15]]
+let keep_pts    = [[21, head_z + 14], [36, head_z + 14], [21, head_top - 14], [36, head_top - 14]]
+
+part base material al6082 made: machined {
+  body  = box(160, back + 90, h: base_t) at {x: 0, y: (back - 50)/2, z: 0}
+  soft  = fillet body.edges(z) 8
+  bench = cut hole(M8 clearance) on body.top at [{x: -66, y: -58}, {x: 66, y: -58}, {x: -66, y: back + 8}, {x: 66, y: back + 8}] through
+  screws = cut hole(M6 clearance) on body.bottom at [{x: 0, y: -20}, {x: 0, y: 20}, {x: 0, y: sp_y}] through
+  heads = cut hole(d: 11, depth: 6.5) on body.bottom at [{x: 0, y: -20}, {x: 0, y: 20}, {x: 0, y: sp_y}]
+}
+
+// Two identical plates: the lever can go on either side.
+for i, s in [-1, 1] {
+  part frame[i] material al6082 made: cut {
+    body = polygon([-35, base_t], [back, base_t], [back, head_top, r: 25], [-24, head_top, r: 8], [-24, head_z, r: 8], [throat, head_z, r: 10], [throat, arm_top, r: 10], [-35, arm_top, r: 6], h: plate) at {x: if s > 0 then hi else -ho, y: 0, z: 0} along +x
+    bush  = cut cylinder(d: 21, h: plate + 2) at {x: if s > 0 then hi - 1 else -ho - 1, y: py, z: pz} along +x
+    rest  = cut cylinder(d: 10, h: plate + 2) at {x: if s > 0 then hi - 1 else -ho - 1, y: stop_y, z: stop_z} along +x
+    screws = cut hole(M6 clearance, depth: plate + 1) at [for p in anvil_pts + back_pts + guide_pts + keep_pts: {x: s * ho, y: p[1], z: p[2]}] along [-s, 0, 0]
+  }
+}
+
+part anvil_block material al6082 made: machined {
+  body  = box(gap_w, 70, h: arm_top - base_t) at {x: 0, y: 0, z: base_t}
+  left  = cut hole(M6 tap, depth: 12) on body.side(-x) at [for p in anvil_pts: {y: p[1], z: p[2]}]
+  right = cut hole(M6 tap, depth: 12) on body.side(+x) at [for p in anvil_pts: {y: p[1], z: p[2]}]
+  under = cut hole(M6 tap, depth: 16) on body.bottom at [{x: 0, y: -20}, {x: 0, y: 20}]
+  over  = cut hole(M6 tap, depth: 16) on body.top at [{x: 0, y: -26}, {x: 0, y: 26}]
+  bore  = cut hole(d: shank + 0.5, depth: 12) on body.top at {x: 0, y: 0}
+}
+
+part table material aisi1045 made: machined {
+  body  = box(60, 70, h: table_t) at {x: 0, y: 0, z: arm_top}
+  soft  = fillet body.edges(z) 5
+  bore  = cut hole(d: shank + 0.1) on body.top at {x: 0, y: 0} through
+  screws = cut hole(M6 countersunk) on body.top at [{x: 0, y: -26}, {x: 0, y: 26}] through
+}
+
+part back_spacer material al6082 made: machined {
+  body  = box(gap_w, 22, h: head_top - 25 - base_t) at {x: 0, y: sp_y, z: base_t}
+  left  = cut hole(M6 tap, depth: 12) on body.side(-x) at [for p in back_pts: {y: p[1], z: p[2]}]
+  right = cut hole(M6 tap, depth: 12) on body.side(+x) at [for p in back_pts: {y: p[1], z: p[2]}]
+  under = cut hole(M6 tap, depth: 16) on body.bottom at {x: 0, y: sp_y}
+}
+
+// Bronze channel round the ram's front and sides; takes the pinion's push.
+part guide material c932 made: machined {
+  body  = box(gap_w, 26, h: head_top - head_z) at {x: 0, y: -7, z: head_z}
+  slot_ = cut box(ram_w + 0.1, 14.05, h: head_top - head_z + 2) at {x: 0, y: 6 - 14.05/2, z: head_z - 1}
+  left  = cut hole(M6 tap, depth: 12) on body.side(-x) at [for p in guide_pts: {y: p[1], z: p[2]}]
+  right = cut hole(M6 tap, depth: 12) on body.side(+x) at [for p in guide_pts: {y: p[1], z: p[2]}]
+  drag  = cut hole(M6 tap, depth: 12) on body.side(-y) at {x: 0, z: pz}
+}
+
+// Keep the ram in the channel from behind, on the tooth tips.
+for i, z0 in [head_z, head_top - 28] {
+  part keeper[i] material pom made: machined {
+    body  = box(gap_w, 32, h: 28) at {x: 0, y: tips_y + 0.15 + 16, z: z0}
+    left  = cut hole(M6 tap, depth: 12) on body.side(-x) at [{y: 21, z: z0 + 14}, {y: 36, z: z0 + 14}]
+    right = cut hole(M6 tap, depth: 12) on body.side(+x) at [{y: 21, z: z0 + 14}, {y: 36, z: z0 + 14}]
+  }
+}
+
+// Bought M2 20 x 20 rack, cut to 30 teeth, both ends drilled.
+part ram material aisi1045 {
+  teeth_ = rack(teeth: 30, module: m, h: ram_w, back: 15.5) at {x: -ram_w/2, y: pitch_y, z: ram_up + ram_l/2} along +x spin -90
+  socket = cut cylinder(d: shank + 0.1, h: 25) at {x: 0, y: 0, z: ram_up}
+  clamp_ = cut hole(M5 tap, depth: 8) at {x: 0, y: ram_front, z: ram_up + 10} along +y
+  top_   = cut hole(M6 tap, depth: 16) at {x: 0, y: 0, z: ram_up + ram_l} along -z
+}
+
+part cap material aisi1045 made: machined {
+  body  = box(2*ho, 26, h: 8) at {x: 0, y: -2, z: ram_up + ram_l}
+  soft  = fillet body.edges(z) 4
+  screw = cut hole(M6 countersunk) on body.top at {x: 0, y: 0} through
+}
+
+// Bought M2 x 20 teeth spur gear, 20 face, bore 15 with 5 mm keyway.
+part pinion material aisi1045 {
+  g     = gear(teeth: teeth, module: m, h: 20, backlash: 0.15) at {x: -10, y: py, z: pz} along +x
+  bore  = cut cylinder(d: shaft_d, h: 22) at {x: -11, y: py, z: pz} along +x
+  way   = cut box(x: 22, y: 5, z: 9.8) at {x: 0, y: py, z: pz}
+}
+part key_ material aisi1045 {
+  body = box(x: 18, y: 5, z: 5) at {x: 0, y: py, z: pz + 4.5}
+}
+part shaft material aisi1045 made: machined {
+  body    = cylinder(d: shaft_d, h: lx + lever_t + ho + 12.5) at {x: -ho - 12.5, y: py, z: pz} along +x
+  keyseat = cut box(x: 18, y: 5, z: 5) at {x: 0, y: py, z: pz + 4.5}
+  pin     = cut cylinder(d: 5, h: 20) at {x: lx + lever_t/2, y: py - 10*ux, z: pz - 10*uz} along [0, ux, uz]
+}
+
+for i, s in [-1, 1] {
+  part bush[i] reference { b = std.bronze_bushing_flanged("15x21x10") at {x: s * (hi - 3), y: py, z: pz} along [s, 0, 0] }
+  part collar[i] reference { c = std.shaft_collar_din705("15") at {x: s * (ho + 0.25), y: py, z: pz} along [s, 0, 0] }
+}
+part rest_pin reference { b = std.dowel_pin("10", l: 30) at {x: lx + lever_t - 34, y: stop_y, z: stop_z} along +x }
+
+part lever material al6082 made: machined {
+  arm   = stroke([0, 0], [lever_l*ux, lever_l*uz], w: lever_w, h: lever_t, round: true) at {x: lx, y: py, z: pz} along +x
+  eye   = add cylinder(d: 42, h: lever_t) at {x: lx, y: py, z: pz} along +x
+  bore  = cut cylinder(d: shaft_d, h: lever_t + 2) at {x: lx - 1, y: py, z: pz} along +x
+  pin   = cut cylinder(d: 5, h: 41.5) at {x: lx + lever_t/2, y: py - 21.5*ux, z: pz - 21.5*uz} along [0, ux, uz]
+  grip  = cut hole(M8 tap, depth: lever_t) at {x: lx + lever_t, y: py + lever_l*ux, z: pz + lever_l*uz} along -x
+}
+part grip material pom color "#222222" {
+  body  = cylinder(d: 30, h: grip_l) at {x: lx + lever_t + 0.5, y: py + lever_l*ux, z: pz + lever_l*uz} along +x
+  soft  = fillet outside 4
+  bore  = cut hole(d: 8.3) on body.top through
+  head  = cut hole(d: 14, depth: 8.5) on body.top
+}
+
+// Your tooling, as an example
+part punch reference {
+  shank_ = cylinder(d: shank, h: 20) at {x: 0, y: 0, z: ram_up}
+  body   = add cylinder(d: 16, h: tool_h - die_h - 0.2) on shank_.bottom
+}
+part die reference {
+  body   = cylinder(d: 22, h: die_h) at {x: 0, y: 0, z: zt}
+  shank_ = add cylinder(d: shank, h: 18) on body.bottom
+}
+
+assembly {
+  shaft  hinge +x at {x: 0, y: py, z: pz} range [0, turn] "pull the lever over and down"
+  pinion with shaft
+  key_   with shaft
+  lever  with shaft
+  grip   with lever
+  for i in 1..2 { collar[i] with shaft }
+  ram    gear pinion range [0, travel]
+  cap    with ram
+  punch  with ram
+}
+
+hardware M6x20 socket head screw x22 at frame[1].screws, frame[2].screws "side plates to blocks"
+hardware M6x20 socket head screw x3 at base.heads "base, from below"
+hardware M6x20 countersunk socket screw x2 at table.screws
+hardware M6x20 countersunk socket screw x1 at cap.screw
+hardware M5x5 cup point set screw x1 at ram.clamp_ "holds the punch"
+hardware "M6x12 set screw, nylon tip" x1
+hardware 5x40 spring pin x1 at lever.pin
+hardware M8x100 socket head screw x1 at grip.head "grip axle, threadlocked"
+
+// ---- loads: 1000 N at the tool; about 80 N on the grip ----
+let hand = force * rp / lever_l / 0.85
+fixed frame[2].body.side(1)
+fixed lever.bore
+fixed pinion.bore
+fixed shaft.keyseat
+loadcase press {
+  load (0.75 * force) N on frame[2].bush toward +z
+  load (0.5 * force) N on frame[2].body.side(7) toward -z
+  load (hand) N on lever.grip toward [0, uz, -ux]
+  load (force) N at {x: 0, y: pitch_y, z: pz} on pinion toward +z
+  torque (hand * lever_l / 1000) N*m on shaft.body.top around +x
+}
+check safety_factor(frame[2]) >= 3
+check deflection(frame[2]) <= 0.5 mm
+check safety_factor(lever) >= 3
+check safety_factor(pinion) >= 2
+check safety_factor(shaft) >= 2
+check single_solid(ram)
+check gap(ram, table, pose: "shaft=max") >= tool_h - 0.5
+check gap(ram, table) >= tool_h + travel - 0.5

@@ -1236,6 +1236,15 @@ impl ploceus_sim::fea::SurfaceSnap for Faces {
         let q = s.eval(uv.x, uv.y);
         Some([q.x, q.y, q.z])
     }
+    fn smooth(&self, a: u32, b: u32, p: [f64; 3]) -> bool {
+        let way = |f: u32| {
+            let s = self.surfaces.get(f as usize)?;
+            let uv = s.project(v3(p[0], p[1], p[2]));
+            Some(s.normal(uv.x, uv.y))
+        };
+        // (Which way round a face's own normal goes is not said.)
+        way(a).zip(way(b)).is_some_and(|(a, b)| a.dot(b).abs() > 0.97)
+    }
 }
 
 pub(crate) fn principal_dir(s: &[f64; 6]) -> Vec3 {
@@ -1259,7 +1268,7 @@ pub(crate) fn principal_dir(s: &[f64; 6]) -> Vec3 {
 
 fn encode(o: &FeaOut) -> String {
     let v = |p: Vec3| format!("{} {} {}", p.x, p.y, p.z);
-    let mut s = String::from("ploceus-fea 1\n");
+    let mut s = String::from("ploceus-fea 2\n");
     s += &format!("disp {} {} {}\n", o.max_disp, v(o.disp_at), v(o.disp_dir));
     s += &format!("vm {} {} {}\n", o.vm, v(o.vm_at), v(o.vm_dir));
     if let Some((x, p)) = o.sharp_peak {
@@ -1287,7 +1296,7 @@ fn encode(o: &FeaOut) -> String {
 
 fn decode(t: &str) -> Option<FeaOut> {
     let mut lines = t.lines();
-    if lines.next()? != "ploceus-fea 1" {
+    if lines.next()? != "ploceus-fea 2" {
         return None;
     }
     let mut o = FeaOut::default();
@@ -1406,7 +1415,7 @@ mod tests {
     /// A saved run that says a balanced load is astronomically out of balance is not used.
     #[test]
     fn a_saved_false_imbalance_is_solved_again() {
-        let saved = |off: &str| format!("ploceus-fea 1\ndisp 1 0 0 0 0 0 1\nvm 1 0 0 0 0 0 1\nrun 10 1 true false\nnote warning: reactions do not balance the loads ({off}% off)\n");
+        let saved = |off: &str| format!("ploceus-fea 2\ndisp 1 0 0 0 0 0 1\nvm 1 0 0 0 0 0 1\nrun 10 1 true false\nnote warning: reactions do not balance the loads ({off}% off)\n");
         assert!(decode(&saved(&format!("8131{}.00", "0".repeat(296)))).is_none());
         assert_eq!(decode(&saved("2.50")).unwrap().notes.len(), 1);
     }
@@ -1481,6 +1490,6 @@ mod tests {
         assert_eq!(twice.probes[0].1, v3(0.0, 0.0, -0.2));
         // (A note with a stress in it would no longer be true: solved again.)
         assert!(FeaOut { notes: vec!["40 MPa there".into()], ..d }.at_load(128.0).is_none());
-        assert!(decode("ploceus-fea 1\nvm 1 2 3\n").is_none());
+        assert!(decode("ploceus-fea 2\nvm 1 2 3\n").is_none());
     }
 }

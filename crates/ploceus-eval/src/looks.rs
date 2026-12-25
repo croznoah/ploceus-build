@@ -63,7 +63,7 @@ const ONLY_ANATOMY: &[&str] = &["eye", "nose", "tail", "whisker", "paw", "snout"
 const ON_MACHINES: &[&str] = &["ear", "eye", "nose", "tail", "cheek", "mouth", "tongue", "tooth", "teeth"];
 
 /// Parts that only a machine has: what their features are called says nothing of a creature.
-const MACHINE_PARTS: &[&str] = &["pawl", "lever", "link", "rack", "pinion", "gear", "ratchet", "latch", "clamp", "crank", "shackle", "carriage", "bracket", "trigger", "slider", "rocker", "linkage", "cam"];
+const MACHINE_PARTS: &[&str] = &["pawl", "lever", "link", "rack", "pinion", "gear", "ratchet", "latch", "clamp", "crank", "shackle", "carriage", "bracket", "trigger", "slider", "rocker", "linkage", "cam", "hinge", "gate", "door", "lug", "strap", "leaf", "post", "pintle"];
 
 /// What a mechanical feature is named for: `ear_pilots` are screw holes, not ears.
 const MECHANICAL: &[&str] = &["pilot", "screw", "bolt", "bore", "boss", "mount", "clearance", "relief", "seat", "pin", "gear", "tap", "nut"];

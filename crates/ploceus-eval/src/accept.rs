@@ -176,6 +176,15 @@ pub fn apply<'a>(items: impl IntoIterator<Item = &'a Item>, model: &mut Model, s
         }
     }
     model.diags.extend(new);
+    // A joint that runs into nothing but what is soft has no W0570 to look at any more.
+    let Model { notes, diags, accepted, .. } = model;
+    for n in notes.iter_mut().filter(|n| n.code == "N0300" && n.text.ends_with(": see W0570")) {
+        let Some(part) = n.text.strip_prefix("motion: `").and_then(|t| t.split('`').next()) else { continue };
+        let of = |d: &Diag| d.code == "W0570" && d.path.as_deref() == Some(part);
+        if !diags.iter().any(of) && accepted.iter().any(|a| of(&a.diag) && a.reason.ends_with(" is soft")) {
+            n.text = format!("{}: runs into nothing but what is soft (N0593)", n.text.trim_end_matches(": see W0570"));
+        }
+    }
 }
 
 /// The warning for an `accept` line that matches no warning of this build, saying what it

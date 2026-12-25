@@ -1,0 +1,194 @@
+design drill_dust_catcher "Drill dust catcher held on the wall by a vacuum cleaner, with a wing that folds forward for corners"
+// The wall is the plane y = 0; you stand at -y. The hose goes in from below.
+// Drawn flat. The wing folds forward 90 degrees onto the other wall, at x = corner.
+
+param hose_d = 32 in 30..36 "outside of the hose end"
+param hose_fit = 0.6 in 0.2..1.2 "play at the mouth; the socket tapers to 0.1 under the hose size"
+param hose_in = 36 in 25..40 "how far the hose goes in"
+param drill_max = 12 in 6..14
+param drill_play = 4 in 2..6 "hole larger than the largest drill: lets the air in"
+param corner = 40 in 40..50 @user "drill axis to the other wall, wing folded"
+param left_w = 60 in 56..75 "drill axis to the left edge"
+param wing_w = 42 in 38..45 "longer would meet the drill behind its chuck"
+param rim = 8 in 6..8 "width of the foam strip round the edge"
+param skin = 3 in 2.4..3
+param room = 10 in 8..10 "depth of the suction chambers"
+param foam = 2 in 1..2 "3 mm foam, squeezed"
+param vial_d = 10 in 8..11 "bubble vial, outside"
+param vial_l = 40 in 25..40 "bubble vial, length"
+param suction_kpa = 8 in 3..20 "careful guess, with air leaking in round the drill"
+
+let zd = 108                              // height of the drill axis
+let yf = -(foam + room)                   // floor of the chambers
+let ys = yf - skin                        // front of the plates
+let hx = corner + ys                      // hinge axis: x = hx, y = ys
+let top_i = 153                           // roof of the chambers
+let top_o = top_i + rim
+let sock_od = hose_d + 6
+let ysock = -(foam + sock_od / 2)
+let z_top = hose_in + 3                   // top of the hose socket
+let cup_id = 34
+let cup_od = 46
+let duct = 14                             // dust duct, cup to hose
+let web = duct / 2 + 6
+let k = cup_od / 2 * 0.72                 // where the cup's underside reaches 45 degrees
+let o = rim * 0.41421
+let play = 0.2                            // between body and wing at the hinge
+
+// Outlines seen from the front (x, z). Roofs slope 45 degrees: no support.
+let xl = -(left_w - rim)                  // chamber, left
+let xr = hx - rim                         // chamber, right
+let xf = xr - 14                          // flat piece of the roof, 14 wide
+let eave = top_i - (xf - xl)
+let outer = polygon([-left_w, 0], [hx - play, 0], [hx - play, top_o], [xf - o, top_o, r: 14], [-left_w, eave + o, r: 14])
+let chamber = polygon([xl, rim], [-sock_od/2, rim], [-sock_od/2, z_top], [xr, z_top], [xr, top_i], [xf, top_i], [xl, eave, r: 6])
+let x_mark = max(-left_w, xf - o - (top_o - zd))   // left edge at drill height
+let wx = hx + wing_w                      // wing, far edge
+let wl = hx + rim
+let wr = wx - rim
+let w_eave = top_i - (wr - wl - 14)
+let w_outer = polygon([hx + play, 0], [wx, 0], [wx, w_eave + o, r: 8], [wl + 14 + o, top_o, r: 8], [hx + play, top_o])
+let w_chamber = polygon([wl, rim], [wr, rim], [wr, w_eave], [wl + 14, top_i], [wl, top_i])
+// 45 degree roof over a level hole of radius r, flat for 2*w at the top
+let peak(r, w, h) = polygon([-0.72*r, 0.72*r], [0.72*r, 0.72*r], [w, 1.44*r - w], [-w, 1.44*r - w], h: h)
+
+// Suction tube: 8 mm outside, 5 mm inside, pushed into the two top edges
+let tube_od = 8
+let yt = yf + 3.5
+let t1 = hx - 17
+let t2 = hx + 17
+
+// Level: a bubble vial lying in a cradle on the front, left of the drill
+let vx = -35                              // middle of the vial
+let vz = 80                               // its axis
+let vy = ys - vial_d/2 - 0.2
+let vlen = vial_l + 0.4
+let vfront = vy - vial_d/2 - 2.2
+let vlow = vz - vial_d/2 - 2.2
+
+// Holding force of each chamber (cup, webs and hose socket taken off)
+let main_area = (xr - xl)*(top_i - rim) - pow(xf - xl, 2)/2 - (xr + sock_od/2)*(z_top - rim) - 3.1416*cup_od*cup_od/4 - 2*web*20
+let wing_area = (wr - wl)*(top_i - rim) - pow(wr - wl - 14, 2)/2
+let main_n = main_area * suction_kpa / 1000
+let wing_n = wing_area * suction_kpa / 1000
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG, infill: 25, walls: 4 }
+mounted on wall
+
+part body material PETG print: -z color "#e8823a" {
+  plate  = outer(h: room + skin) at {x: 0, y: -foam, z: 0} along -y
+  soft   = fillet edges(plate.top, [plate.side(3), plate.side(4), plate.side(5)]) 2
+  socket = add cylinder(d: sock_od, h: z_top) at {x: 0, y: ysock, z: 0}
+  hood   = add loft(circle(d: sock_od), ellipse(28, 9), at: [[0, 0, 0], [0, -9 - ysock, 36]]) at {x: 0, y: ysock, z: z_top}
+  hold   = cut chamber(h: room) at {x: 0, y: -foam, z: 0} along -y
+  // Dust cup round the drill, and its duct down to the hose
+  cup    = add cylinder(d: cup_od, h: room + 1) at {x: 0, y: -foam, z: zd} along -y
+  spine  = add polygon([-web, 60], [web, 60], [web, zd - 2*k + web], [k, zd - k], [-k, zd - k], [-web, zd - 2*k + web], h: room + 1) at {x: 0, y: -foam, z: 0} along -y
+  slant  = cut polygon([yf, 50], [-foam, 50], [-foam, 68 + room], [yf, 68], h: 2*web + 2) at {x: -web - 1, y: 0, z: 0} along +x
+  well   = cut cylinder(d: cup_id, h: room) at {x: 0, y: -foam, z: zd} along -y
+  roof   = cut peak(cup_id/2, 4.9, room) at {x: 0, y: -foam, z: zd} along -y
+  chute  = cut box(duct, room, h: zd - 60) at {x: 0, y: yf + room/2, z: 60}
+  drill  = cut cylinder(d: drill_max + drill_play, h: 40) at {x: 0, y: 0, z: zd} along -y
+  drill_r = cut peak((drill_max + drill_play)/2, 3, 40) at {x: 0, y: 0, z: zd} along -y
+  // Hose: tapered, stops on a ledge, then opens into chamber and duct
+  hose   = cut cone(hose_d + hose_fit, hose_d - 0.1, h: hose_in) at {x: 0, y: ysock, z: 0}
+  throat = cut cone(hose_d - 0.1, hose_d - 4, h: z_top - hose_in) at {x: 0, y: ysock, z: hose_in}
+  funnel = cut loft(circle(d: hose_d - 4), ellipse(20, 4), at: [[0, 0, 0], [0, yf + 3 - ysock, 30]]) at {x: 0, y: ysock, z: z_top}
+  lead   = chamfer edges(socket.bottom, hose) 0.8
+  // Hinge: room for the wing's knuckles, then the body's own; undersides grow out at 45 degrees
+  gap1 = cut cylinder(d: 9, h: 18) at {x: hx, y: ys, z: 14}
+  gap1r = cut loft(circle(d: 9), circle(d: 1), at: [[0, 0, 0], [2.83, -2.83, 8]]) at {x: hx, y: ys, z: 32}
+  gap2 = cut cylinder(d: 9, h: 13) at {x: hx, y: ys, z: 132}
+  gap2r = cut loft(circle(d: 9), circle(d: 1), at: [[0, 0, 0], [2.83, -2.83, 8]]) at {x: hx, y: ys, z: 145}
+  kn1 = add cylinder(d: 8, h: 14) at {x: hx, y: ys, z: 0}
+  kn2f = add loft(circle(d: 1), circle(d: 8), at: [[-2.47, 2.47, 0], [0, 0, 7]]) at {x: hx, y: ys, z: 33}
+  kn2 = add cylinder(d: 8, h: 8) at {x: hx, y: ys, z: 40}
+  kn3f = add loft(circle(d: 1), circle(d: 8), at: [[-2.47, 2.47, 0], [0, 0, 7]]) at {x: hx, y: ys, z: 122}
+  kn3 = add cylinder(d: 8, h: 3) at {x: hx, y: ys, z: 129}
+  kn4f = add loft(circle(d: 1), circle(d: 8), at: [[-2.47, 2.47, 0], [0, 0, 7]]) at {x: hx, y: ys, z: 146}
+  kn4 = add cylinder(d: 8, h: 8) at {x: hx, y: ys, z: 153}
+  pin_lo = cut cylinder(d: 3.05, h: 45) at {x: hx, y: ys, z: 0}
+  pin_hi = cut cylinder(d: 3.05, h: 40) at {x: hx, y: ys, z: 125}
+  // Cradle: 45 degree underside, end stops, low front so the bubble shows
+  cradle = add polygon([ys + 1, vlow + vfront - ys - 1], [vfront, vlow], [vfront, vz + 3], [ys + 1, vz + 3], h: vlen + 4.8) at {x: vx - vlen/2 - 2.4, y: 0, z: 0} along +x
+  trough = cut cylinder(d: vial_d + 0.3, h: vlen) at {x: vx - vlen/2, y: vy, z: vz} along +x
+  open   = cut box(x: vlen, y: vial_d + 0.3, z: 20) at {x: vx, y: vy, z: vz}
+  window = cut box(x: vlen, y: 8, z: 20) at {x: vx, y: vfront + 3, z: vz - 2}
+  view   = cut box(x: vlen - 4, y: vy - 1.5 - vfront + 1, z: 20) at {x: vx, y: (vfront - 1 + vy - 1.5)/2, z: vz - vial_d/2 - 0.15}   // shows the whole front, so it reads upside down too
+  // Suction tube to the wing, and sight notches in line with the drill
+  port   = cut cylinder(d: tube_od - 0.2, h: rim + 1) at {x: t1, y: yt, z: top_i - 1}
+  marks  = cut cylinder(d: 5, h: 40) at [{x: x_mark, y: 0, z: zd}, {x: 0, y: 0, z: top_o}] along -y
+}
+part wing material PETG print: -z color "#f0a868" {
+  plate = w_outer(h: room + skin) at {x: 0, y: -foam, z: 0} along -y
+  soft  = fillet edges(plate.top, [plate.side(2), plate.side(3), plate.side(4)]) 2
+  hold  = cut w_chamber(h: room) at {x: 0, y: -foam, z: 0} along -y
+  gap1 = cut cylinder(d: 9, h: 14.4) at {x: hx, y: ys, z: 0}
+  gap1r = cut loft(circle(d: 9), circle(d: 1), at: [[0, 0, 0], [-2.83, -2.83, 8]]) at {x: hx, y: ys, z: 14.4}
+  gap2 = cut cylinder(d: 9, h: 16.8) at {x: hx, y: ys, z: 31.6}
+  gap2r = cut loft(circle(d: 9), circle(d: 1), at: [[0, 0, 0], [-2.83, -2.83, 8]]) at {x: hx, y: ys, z: 48.4}
+  gap3 = cut cylinder(d: 9, h: 11.8) at {x: hx, y: ys, z: 120.6}
+  gap3r = cut loft(circle(d: 9), circle(d: 1), at: [[0, 0, 0], [-2.83, -2.83, 8]]) at {x: hx, y: ys, z: 132.4}
+  gap4 = cut cylinder(d: 9, h: 25.4) at {x: hx, y: ys, z: 144.6}
+  kn1f = add loft(circle(d: 1), circle(d: 8), at: [[2.47, 2.47, 0], [0, 0, 7]]) at {x: hx, y: ys, z: 15.4}
+  kn1 = add cylinder(d: 8, h: 9.2) at {x: hx, y: ys, z: 22.4}
+  kn2f = add loft(circle(d: 1), circle(d: 8), at: [[2.47, 2.47, 0], [0, 0, 7]]) at {x: hx, y: ys, z: 133.4}
+  kn2 = add cylinder(d: 8, h: 4.2) at {x: hx, y: ys, z: 140.4}
+  pins  = cut cylinder(d: 3.4, h: 200) at {x: hx, y: ys, z: -1}
+  port  = cut cylinder(d: tube_od - 0.2, h: rim + 1) at {x: t2, y: yt, z: top_i - 1}
+  mark  = cut cylinder(d: 5, h: 40) at {x: wx, y: 0, z: zd} along -y
+}
+part seal_body material pefoam soft made: cut color "#30343a" {
+  strip = outer(h: foam) at {x: 0, y: 0, z: 0} along -y
+  open  = cut chamber(h: foam) at {x: 0, y: 0, z: 0} along -y
+  ring  = add cylinder(d: cup_od, h: foam) at {x: 0, y: 0, z: zd} along -y
+  legs  = add polygon([-web, 68 + room], [web, 68 + room], [web, zd - 2*k + web], [k, zd - k], [-k, zd - k], [-web, zd - 2*k + web], h: foam) at {x: 0, y: 0, z: 0} along -y
+  well  = cut cylinder(d: cup_id, h: foam) at {x: 0, y: 0, z: zd} along -y
+  roof  = cut peak(cup_id/2, 4.9, foam) at {x: 0, y: 0, z: zd} along -y
+  chute = cut box(duct, foam, h: zd - 60) at {x: 0, y: -foam/2, z: 60}
+  marks = cut cylinder(d: 5, h: foam) at [{x: x_mark, y: 0, z: zd}, {x: 0, y: 0, z: top_o}] along -y
+}
+part seal_wing material pefoam soft made: cut color "#30343a" {
+  strip = w_outer(h: foam) at {x: 0, y: 0, z: 0} along -y
+  open  = cut w_chamber(h: foam) at {x: 0, y: 0, z: 0} along -y
+  mark  = cut cylinder(d: 5, h: foam) at {x: wx, y: 0, z: zd} along -y
+}
+part pin_low reference color "#b8bec6" { rod = cylinder(d: 3, h: 44) at {x: hx, y: ys, z: 0.5} }
+part pin_top reference color "#b8bec6" { rod = cylinder(d: 3, h: 35) at {x: hx, y: ys, z: 125.5} }
+part hose_link reference soft color "#d8dde0" {      // silicone tube 8 x 5 mm, about 90 mm; drawn for the flat position
+  run  = sweep(circle(d: tube_od), along: path([0, 0, 0], [0, 0, 35], [t2 - t1, 0, 35], [t2 - t1, 0, 0], r: 16.9)) at {x: t1, y: yt, z: top_i}
+  bore = cut sweep(circle(d: 5), along: path([0, 0, 0], [0, 0, 35], [t2 - t1, 0, 35], [t2 - t1, 0, 0], r: 16.9)) at {x: t1, y: yt, z: top_i}
+}
+part vial reference color "#b6e34a" {       // glued in
+  glass = cylinder(d: vial_d, h: vial_l) at {x: vx - vial_l/2, y: vy, z: vz} along +x
+}
+part tool reference color "#9aa3ad" {       // largest drill, chuck close to the plate
+  bit   = cylinder(d: drill_max, h: 60) at {x: 0, y: 0, z: zd} along -y
+  chuck = add cylinder(d: 44, h: 50) at {x: 0, y: ys - 3, z: zd} along -y
+}
+assembly {
+  wing hinge -z at {x: hx, y: ys, z: 0} range [0, 90] "fold for a corner"
+  seal_wing with wing
+}
+
+// Hard suction (20 kPa, sealed) on the fronts, and a tug on the hose
+fixed body.plate.bottom
+fixed wing.plate.bottom
+pressure 0.02 MPa on body.plate.top
+pressure 0.02 MPa on wing.plate.top
+loadcase tug { load 40 N on body.socket.side toward -y }
+check safety_factor(body, ignore: [hood, funnel, soft, marks, lead, roof, drill_r, throat, gap1, gap1r, gap2, gap2r, kn1, kn2f, kn2, kn3f, kn3, kn4f, kn4, pin_lo, pin_hi, port, cradle, trough, open, window, view]) >= 3
+check safety_factor(wing, ignore: [soft, mark, gap1, gap1r, gap2, gap2r, gap3, gap3r, gap4, kn1f, kn1, kn2f, kn2, pins, port]) >= 3
+check main_n >= 35                        // N, body alone, at suction_kpa
+check wing_n >= 20
+check single_solid(body, wing)
+check min_wall(body) >= 1.6
+check min_wall(wing) >= 1.6
+check gap(tool.chuck, body) >= 2
+check gap(tool.chuck, wing) >= 2
+check gap(tool.chuck, vial) >= 2
+check visible(vial.glass) >= 30
+check printable(body)
+check printable(wing)
+check fits_bed(body, wing, bed: size(220, 220, 250))
+accept W0544 pin_top "pressed in on purpose; it stays in"

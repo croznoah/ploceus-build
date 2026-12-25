@@ -1,0 +1,11 @@
+  skip  assembly_safety(base, case: frame) >= 2  (the line `load (cell_force * 62.5 / 15) N … base` of case frame could not be read, so nothing is solved without it: see `problems`)  [C0439]
+note[N0111] sharp outside edges running into the rounds on `base`: 4 (2 along x [x -52..52, y -45, z 0] [x -52..52, y 264, z 0]; 2 along y [x 60, y -37..256, z 0] [x -60, y -37..256, z 0])
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `assembly_safety(base, case: frame) >= 2`; each says which tier answered it
+error[E0641] the point (0, 192.5, 10) is 2.7 mm from the nearest part, `base` (its surface is nearest at (-1, 189.9, 10))
+error[E0641] the point (0, 177.5, 10) is 2.7 mm from the nearest part, `base` (its surface is nearest at (1.6, 179.7, 10))
+   = fix: `check assembly_safety(pad) >= 2` (not tried in time, so build it to check) solves it together with `arm`, its screws and the faces between them; or add `fixed pad.<feature>.<face>` on the face screwed to `arm` (quicker, as if the screws held that face rigidly)
+   = fix: `check assembly_safety(cheek1) >= 2` (not tried in time, so build it to check) solves it together with `base`, its screws and the faces between them; or add `fixed cheek1.<feature>.<face>` on the face screwed to `base` (quicker, as if the screws held that face rigidly)
+   = fix: `check assembly_safety(cheek2) >= 2` (not tried in time, so build it to check) solves it together with `base`, its screws and the faces between them; or add `fixed cheek2.<feature>.<face>` on the face screwed to `base` (quicker, as if the screws held that face rigidly)
+end: 2 errors, 4 warnings; 5 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] base; fix: a load acts on a part: put the point on its surface, or name a face (`base.<feature>.<face>`); all of them, with fixes, under `problems` above
+real	0m0.801s
+user	0m2.668s

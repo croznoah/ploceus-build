@@ -587,6 +587,10 @@ pub fn verify(model: &mut Model, src: &str, dir: Option<&Path>, budget: Duration
         let mut ms = std::mem::take(&mut marks[i]);
         ms.sort_by_key(|m| std::cmp::Reverse(m.0));
         ms.dedup_by_key(|m| m.0);
+        // (What made it built it and looked, and says so.)
+        if fix.contains("(built and checked") {
+            ms.retain(|m| m.1 != NOT_TRIED);
+        }
         for (at, m) in ms {
             fix.insert_str(at, &m);
         }

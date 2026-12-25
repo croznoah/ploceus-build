@@ -1,0 +1,194 @@
+design sim_brake_pedal "Load cell brake pedal for a sim rig, 600 N, on 40 mm aluminium profile"
+
+// --- force and lever: cell force = push * pad_arm / tail_arm
+param push = 600 in 100..800            // N, foot on the middle of the pad
+param pad_arm = 150 in 130..150         // pivot to pad middle; its screws sit 20 either side of it
+param tail_arm = 240 in 220..260        // pivot to the middle of the elastomer
+param lean = 15 in 5..25                // degrees the arm leans away from the driver
+param cell_rating = 490                 // N: a 50 kg cell
+let cell_force = push * pad_arm / tail_arm
+
+// --- what it bolts to
+param rail_pitch = 215 in 185..245      // middle to middle of the two crosswise profiles
+
+// --- plates
+param arm_t = 12
+param cheek_t = 12
+param base_t = 10
+param pad_t = 8
+let base_w = 120
+let base_y0 = -45
+let base_y1 = 264
+let slot_x = 46
+
+// --- pivot
+let pz = 58
+let cheek_in = 16                       // middle to the inner face of a cheek
+let cheek_out = cheek_in + cheek_t
+let lip = cheek_t - 7                   // what is left behind a 608 bearing
+let shim = 2
+
+// --- load cell and elastomer stack, from the base up
+param overload_gap = 0.6                // under the free end of the cell, set with a feeler gauge
+let riser = 6
+let cell_z = base_t + riser
+let cup_z = cell_z + 12.7
+let cup_floor = 5
+let puck_z = cup_z + cup_floor
+let puck_h = 32
+let foot_z = puck_z + puck_h
+let tip_z = foot_z + 5
+let cell_y = tail_arm - 27.5            // its two M4 holes straddle the elastomer
+let tail_z0 = 80
+let tail_z1 = 102
+
+// --- rest stop
+let stop_y = 70
+let stop_z = 68
+
+// a point on the arm: s along it from the pivot, b towards the driver
+let sy(s, b) = s*sin(lean) - b*cos(lean)
+let sz(s, b) = pz + s*cos(lean) + b*sin(lean)
+
+for i, y in [0, rail_pitch] {
+  part rail[i] reference {
+    body = std.t_slot_profile("4040", length: 200) at {x: -100, y: y, z: -20} along +x
+  }
+}
+
+part base material al6082 made: machined {
+  body   = box(base_w, base_y1 - base_y0, h: base_t) at {x: 0, y: (base_y0 + base_y1)/2, z: 0}
+  slots  = cut slot(45, 9) on body.top at [for x in [-slot_x, slot_x], y in [0, 215]: {x: x, y: y}] spin 90 through
+  cheeks = cut hole(M6 countersunk) on body.bottom at [for x in [-22, 22], y in [-18, 70]: {x: x, y: y}] through
+  cell   = cut hole(M5 countersunk) on body.bottom at [{x: 0, y: cell_y - 35}, {x: 0, y: cell_y - 20}] through
+  stop   = cut hole(M6 tap) on body.bottom at {x: 0, y: tail_arm} through
+  ties   = cut hole(d: 4.5) on body.top at [{x: 14, y: 150}, {x: 22, y: 150}] through    // cable tie for the cell's lead
+  round  = fillet body.edges(z) 8
+  soft   = chamfer edges(body.top, body) 1
+}
+
+for i, s in [-1, 1] {
+  part cheek[i] material al6082 made: machined {
+    body  = polygon([-32, base_t], [84, base_t], [84, 80, r: 14], [-22, 80, r: 20], [-32, 50, r: 20], h: cheek_t) at {x: s*(cheek_in + cheek_t/2) - cheek_t/2, y: 0, z: 0} along +x
+    seat  = cut hole(608 bearing) on body.side(if s < 0 then -x else +x) at {y: 0, z: pz}
+    eye   = cut hole(d: 17) on body.side(if s < 0 then -x else +x) at {y: 0, z: pz} through
+    stop  = cut hole(M6 clearance) on body.side(if s < 0 then -x else +x) at {y: stop_y, z: stop_z} through
+    taps  = cut hole(M6 tap, depth: 20) on body.side(-z) at [{x: s*22, y: -18}, {x: s*22, y: 70}]
+  }
+  part bearing[i] reference {
+    body = std.ball_bearing("608") at {x: if s < 0 then -cheek_out else cheek_out - 7, y: 0, z: pz} along +x
+  }
+  part spacer[i] material s355 made: machined {
+    wide   = cylinder(d: 24, h: cheek_in - 1 - arm_t/2) at {x: s*arm_t/2, y: 0, z: pz} along [s, 0, 0]
+    narrow = add cylinder(d: 11.5, h: lip + 1) at {x: s*(cheek_in - 1), y: 0, z: pz} along [s, 0, 0]
+    bore   = cut hole(d: 8.2) at {x: 0, y: 0, z: pz} along +x through
+  }
+  part shim[i] material s355 made: machined {
+    ring = cylinder(d: 16, h: shim - 0.8) at {x: s*(cheek_out + 0.8), y: 0, z: pz} along [s, 0, 0]
+    nose = add cylinder(d: 11.5, h: 0.8) at {x: s*cheek_out, y: 0, z: pz} along [s, 0, 0]    // on the inner ring only
+    bore = cut hole(d: 8.2) on ring.top through
+  }
+}
+
+part arm material al6082 made: machined {
+  plate  = polygon([sy(-12, 20), sz(-12, 20), r: 16], [15, 37, r: 25], [222, tail_z0, r: 20], [256, tail_z0, r: 4], [256, tail_z1, r: 4], [220, tail_z1, r: 20], [30, 88, r: 22], [sy(180, -10), sz(180, -10), r: 8], [sy(180, 20), sz(180, 20), r: 3], h: arm_t) at {x: -arm_t/2, y: 0, z: 0} along +x
+  bore   = cut hole(d: 8.1) at {x: 0, y: 0, z: pz} along +x through
+  window = cut slot(20, 14) on plate.top at {y: stop_y, z: stop_z + 3 + 1} spin 90 through
+  adjust = cut hole(M6 tap) at {x: 0, y: tail_arm, z: tail_z1} along -z through
+  pads   = cut hole(M5 tap, depth: 16) on plate.side(9) at [for s in [110, 130, 150, 170]: {x: 0, y: sy(s, 20), z: sz(s, 20)}]
+}
+
+part pad material al6082 made: machined {
+  plate  = rounded_box(75, 85, h: pad_t, r: 12) on arm.plate.side(9) at {x: 0, y: sy(pad_arm, 20), z: sz(pad_arm, 20)}
+  screws = cut hole(M5 countersunk) on plate.top at [for s in [-20, 20]: {x: 0, y: sy(pad_arm + s, 20 + pad_t), z: sz(pad_arm + s, 20 + pad_t)}] through
+  grip   = cut hole(d: 8) on plate.top at [for x in [-26, -13, 13, 26], s in [-28, -14, 0, 14, 28]: {x: x, y: sy(pad_arm + s, 20 + pad_t), z: sz(pad_arm + s, 20 + pad_t)}] through
+  soft   = chamfer edges(plate.top, plate) 1.5
+}
+
+part roller material s355 made: machined {
+  body = tube(od: 12, id: 6.4, h: 2*cheek_in) at {x: -cheek_in, y: stop_y, z: stop_z} along +x
+}
+
+part riser_plate material al6082 made: machined {
+  body  = box(25, 30, h: riser) at {x: 0, y: cell_y - 27.5, z: base_t}
+  holes = cut hole(M5 clearance) on body.top at [{x: 0, y: cell_y - 35}, {x: 0, y: cell_y - 20}] through
+}
+
+part cell reference {
+  body = std.load_cell("TAL220") at {x: 0, y: cell_y, z: cell_z} spin 90
+}
+
+part cup material al6082 made: machined {
+  body   = cylinder(d: 42, h: cup_floor + 3) at {x: 0, y: tail_arm, z: cup_z}
+  recess = cut hole(d: 36, depth: 3) on body.top
+  screws = cut hole(M4 countersunk) on recess.floor at [{x: 0, y: tail_arm - 7.5}, {x: 0, y: tail_arm + 7.5}] through
+}
+
+part puck soft material TPU {      // bought: polyurethane spring 32 x 13.5 x 32
+  body = tube(od: 32, id: 13.5, h: puck_h) at {x: 0, y: tail_arm, z: puck_z}
+}
+
+part foot material al6082 made: machined {
+  disc   = cylinder(d: 38, h: 10) at {x: 0, y: tail_arm, z: foot_z}
+  spigot = add cylinder(d: 13, h: 10) on disc.bottom
+  seat   = cut hole(d: 6.6, depth: 5) on disc.top
+}
+
+assembly {
+  arm hinge -x at {y: 0, z: pz} range [0, 1.5] "press the brake"
+  pad with arm
+  foot with arm
+  spacer1 with arm
+  spacer2 with arm
+  shim1 with arm
+  shim2 with arm
+}
+
+hardware M8x20 socket x4 at base.slots washer: head "to M8 T-slot nuts in the profiles"
+hardware "M8 T-slot nut for 40 mm profile" x4
+hardware M6x25 countersunk x4 at base.cheeks "base to cheeks"
+hardware M5x25 countersunk x2 at base.cell "base and riser to the cell"
+hardware M4x16 countersunk x2 at cup.screws "cup to the cell"
+hardware M6x12 set screw x1 at base.stop "overload stop"
+hardware M6x40 set screw x1 at arm.adjust "preload"
+hardware "M6 thin nut, locks the preload screw" x1
+hardware "polyurethane spring 32 x 13.5 x 32, 70 to 80 Shore A" x1
+hardware M5x20 countersunk x2 at pad.screws "pad to arm"
+hardware M8x70 socket x1 at shim1.bore nut: lock "pivot"
+hardware M6x70 socket x1 at cheek1.stop nut: lock washer: both "rest stop"
+
+hardware TAL220 load cell x1 "80 x 12.7 x 12.7, buy the 50 kg version"
+hardware 608 bearing x2 at cheek1.seat, cheek2.seat
+
+// --- strength
+param side_push = 100 in 0..200         // N, foot dragging sideways on the pad
+let py = push*cos(lean)                 // what the pivot carries, both cheeks together
+let up = cell_force - push*sin(lean)
+let twist = push*20/49                  // extra on one bearing with the foot 20 mm off the middle
+
+loadcase sideways {                     // the lever: full push plus a sideways drag, held at the pivot
+  fixed arm.bore
+  load push N on pad.plate.top
+  load cell_force N on arm.adjust toward +z
+  load side_push N on pad.plate.side(+x)
+}
+loadcase frame {                        // the frame: pivot forces on the cheeks, the cell's foot on the base
+  fixed base.slots
+  load (py/2 + twist) N on cheek1.seat.bore toward +y
+  load (py/2 - twist) N on cheek2.seat.bore toward +y
+  load (up/2) N on cheek1.seat.bore toward +z
+  load (up/2) N on cheek2.seat.bore toward +z
+  load (cell_force*62.5/15) N at {x: 0, y: cell_y - 20, z: base_t} on base toward -z     // the cell is a cantilever: its front
+  load (cell_force*47.5/15) N at {x: 0, y: cell_y - 35, z: base_t} on base toward +z     // screw is pressed down, its rear one pulls up
+}
+check assembly_safety(pad, case: sideways) >= 2
+check assembly_safety(arm, case: sideways) >= 2
+check assembly_safety(base, case: frame) >= 2
+check assembly_safety(cheek1, case: frame) >= 2
+check cell_force <= 0.85 * cell_rating
+check gap(arm, cup) >= 10
+check gap(arm, cell) >= 10
+check single_solid(arm, base, cheek1, cheek2, pad, cup, foot)
+check makeable(arm, base, cheek1, cheek2, pad, cup, foot)
+check looks("front: a rounded pad on a slim upright between two cheeks, on a flat base; side: an L-shaped lever leaning away from the driver, its long tail resting on a round stack at the far end of the base")
+accept W0740 cheek2 "the same part as cheek1, which carries more of the load"

@@ -1,0 +1,105 @@
+
+real	0m9.828s
+user	0m31.675s
+sys	0m1.032s
+  238  4565 27221 scratch/b.txt
+cuckoo_box: Hand-cranked cuckoo box: doors open, the bird comes out, bows twice, goes back in, doors shut
+built in 9733 ms, 28 parts, 7 errors, 24 warnings; 1 of 6 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0573 cam.bird_o, E0573 cam.bird_i, E0532 rocker.ease_, E0315, E0576 door1, E0576 door2 and 24 more (each with its fix under `problems` at the end)
+
+part shaft (PETG, printed): 80.8 x 16 x 11 mm (x -38.4..42.4, y 57..73, z 39..50), 4,871.4 mm³, 8 faces
+  (4 more features built; --detail shaft lists them)
+
+part cam (PLA, printed): 22.4 x 83 x 83 mm (x 3.2..25.6, y 23.5..106.5, z 5.5..88.5), 63,725.6 mm³, 40 faces, 1 hole or loop through
+  bird_o  spline(…, h: 4.4)                                 FAILED (see problems)
+  bird_i  spline(…, h: 4.6)                                 FAILED (see problems)
+  (5 more features built; --detail cam lists them)
+
+part spacer (PLA, printed): 28.5 x 13 x 13 mm (x -25.6..2.9, y 58.5..71.5, z 40.5..53.5), 1,762.7 mm³, 4 faces, 1 hole or loop through
+  body  tube d13/9.5 at … along +x      +1,762.7 mm³  [x -25.6..2.9, y 58.5..71.5, z 40.5..53.5]
+
+part bird_lever (PETG, printed): 22.5 x 37.221 x 99.711 mm (x -20..2.5, y 33.5..70.721, z 4.5..104.211), 5,356 mm³, 18 faces, 3 holes or loops through
+  (5 more features built; --detail bird_lever lists them)
+
+part rocker (PETG, printed): 40 x 71.85 x 76.5 mm problems
+error[E0573] cam.bird_o: the spline through these points crosses itself near [7.0, 17.6]; move the points apart or add points where it loops
+  --> design.weave:75:16
+   |  bird_o = cut spline([for i in 0..89: boff(4 * i, track / 2)], h: 4.4) at {x: 3.2, y: yc, z: zc} along +x
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move the points there apart, or space them more evenly (a short step beside a long one makes it loop)
+error[E0573] cam.bird_i: the spline through these points crosses itself near [1.9, 19.0]; move the points apart or add points where it loops
+  --> design.weave:76:16
+   |  bird_i = add spline([for i in 0..89: boff(4 * i, -track / 2)], h: 4.6) at {x: 3.2, y: yc, z: zc} along +x
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move the points there apart, or space them more evenly (a short step beside a long one makes it loop)
+   = may only come from `cam.bird_o` failing: fix that first, then look at this again
+error[E0532] rocker.ease_: `slots.opening.edges` matches no sharp edges of the part
+  --> design.weave:103:19
+   |  ease_ = chamfer slots.opening.edges 1
+   |                  ^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+error[E0315] no angle has a sine of 1.45
+  --> design.weave:232:88
+   |  door1 hinge -z at {x: -hx, y: hy, z: 0} follows shaft steps [for k in 0..90: [4 * k, door_a(4 * k)]]
+   |                                                                                       ^^^^^^^^^^^^^
+   = fix: the value must be from -1 to 1
+error[E0315] no angle has a sine of 1.45
+  --> design.weave:233:87
+   |  door2 hinge +z at {x: hx, y: hy, z: 0} follows shaft steps [for k in 0..90: [4 * k, door_a(4 * k)]]
+   |                                                                                      ^^^^^^^^^^^^^
+   = fix: the value must be from -1 to 1
+error[E0576] `door1` does not move, so `door_pin1` has nothing to move with
+  --> design.weave:234:3
+   |  door_pin1 with door1
+   |  ^^^^^^^^^^^^^^^^^^^^
+   = fix: delete this line: `door_pin1 with door1` (not tried in time, so build it to check) (a part without a joint stands still with the frame, so `door_pin1` stays where it is); only if `door1` is meant to move, give it a joint line: `door1 slide +z range [0, 40]`
+error[E0576] `door2` does not move, so `door_pin2` has nothing to move with
+  --> design.weave:235:3
+   |  door_pin2 with door2
+   |  ^^^^^^^^^^^^^^^^^^^^
+   = fix: delete this line: `door_pin2 with door2` (not tried in time, so build it to check) (a part without a joint stands still with the frame, so `door_pin2` stays where it is); only if `door2` is meant to move, give it a joint line: `door2 slide +z range [0, 40]`
+warning[W0755] shaft: the sharp bottom edge of `shaft` on the bed (`flat.floor`) flares out about 0.2 mm in the first layer (elephant foot), and `crank` is 0.1 mm beside it at (42.4, 61.6, 50): the flare closes the gap there, so the fit binds (`flat.floor` faces +z)
+  --> design.weave:66:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(flat.floor, body) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0755] cam: the sharp bottom edge of `cam` on the bed (`disc.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `shaft` is 0.15 mm beside it at (3.2, 67.4, 50.2): the flare closes the gap there, so the fit binds (`disc.bottom` faces -x)
+  --> design.weave:72:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(disc.bottom, bore) 0.4` (not tried in time, so build it to check) as the part's last line
+   = may only come from `cam.bird_o` failing: fix that first, then look at this again
+warning[W0756] bird_lever.pivot: fit hole `bird_lever.pivot` opens on the bed (`arm.bottom`), where the first layer squashes out about 0.2 mm into it (elephant foot): the fit binds at its mouth (`arm.bottom` faces +x)
+  --> design.weave:84:6
+   = fix: chamfer its mouth: `pivot_mouth = chamfer edges(arm.bottom, pivot) 0.4` (not tried in time, so build it to check)
+warning[W0756] rocker.pivot: fit hole `rocker.pivot` opens on the bed (`leg.bottom`), where the first layer squashes out about 0.2 mm into it (elephant foot): the fit binds at its mouth (`leg.bottom` faces +x)
+  --> design.weave:93:6
+   = fix: chamfer its mouth: `pivot_mouth = chamfer edges(leg.bottom, pivot) 0.4` (not tried in time, so build it to check)
+   = may only come from `rocker.ease_` failing: fix that first, then look at this again
+warning[W0751] bird: `bird` lying on its -z side needs support under 588.3 mm²: `seat.opening` a flat underside sticking out 7.6 mm over nothing (held at one end only, or cut through on the way across, so it is no bridge), 387.5 mm² at [x -7.3..7.3, y 12.2..40.2, z 100.1]; `tail.side(1)` overhangs at 59 deg from upright (50 prints), 117.5 mm² at [x -6.5..6.5, y 38.9..48, z 103.5..109]; `body.side` overhangs at 74 deg from upright (50 prints), 30 mm² at [x -6.7..9.3, y 8.3..38.9, z 95..100.1]; and 3 more (`seat.opening` faces -z, `tail.side(1)` faces -z tilted 31.4° toward +y)
+  --> design.weave:113:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0599] the design is a figure (`bird.beak`, `bird.tail`, `bird.wings`, `bird.eyes`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:116:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {`)
+warning[W0751] door1: `door1` lying on its -y side needs support under 133.2 mm²: `tube_.side` overhangs at 84 deg from upright (50 prints), 133.2 mm² at [x -26.7..-24, y -9..-7.7, z 82..126]
+  --> design.weave:125:8
+   = fix: print it on its -z side, `part door1 print: -z {` (not tried in time, so build it to check) (0 mm² of support there), or chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0769] door_rod1: `door_rod1` (Steel S235, cut from sheet): a strip 2.98 mm wide is left at `body.side` in 60 mm sheet: it warps or burns away
+  --> design.weave:133:8
+   = fix: 30 mm or more
+warning[W0769] door_pin1: `door_pin1` (Steel S235, cut from sheet): a strip 2.98 mm wide is left at `body.side` in 13.5 mm sheet: it warps or burns away
+warning[W0769] rod_p: `rod_p` (Steel S235, cut from sheet): a strip 2.98 mm wide is left at `body.side` in 49 mm sheet: it warps or burns away
+warning[W0769] rod_q: `rod_q` (Steel S235, cut from sheet): a strip 2.98 mm wide is left at `body.side` in 49 mm sheet: it warps or burns away
+warning[W0769] rod_lever: `rod_lever` (Steel S235, cut from sheet): a strip 2.98 mm wide is left at `body.side` in 62 mm sheet: it warps or burns away
+warning[W0769] rod_rocker: `rod_rocker` (Steel S235, cut from sheet): a strip 2.98 mm wide is left at `body.side` in 62 mm sheet: it warps or burns away
+warning[W0520] parts `cam` and `pin_lever` overlap: 28.274 mm³ of both, within x 3.2..7.2, y 45.412..48.412, z 36.146..39.146
+warning[W0769] pin_lever: `pin_lever` (Steel S235, cut from sheet): a strip 2.98 mm wide is left at `body.side` in 9.6 mm sheet: it warps or burns away
+warning[W0769] pin_rocker: `pin_rocker` (Steel S235, cut from sheet): a strip 2.98 mm wide is left at `body.side` in 8.6 mm sheet: it warps or burns away
+warning[W0530] `side1` has a wall 0.5 mm thick between `posts.side(+y)[1]` and `t_front.floor[1]` near (-27.8, 13.8, 24) (5 mm² of it under 0.8 mm): thinner than two lines of a … [more: --detail W0530]
+warning[W0527] side1.t_front: only 0.5 mm of material is left around screw hole `t_front` (to the part's edge or another hole), near (-30, 13.8, 140.3)
+warning[W0527] side1.t_back: only 0.5 mm of material is left around screw hole `t_back` (to the part's edge or another hole), near (-30, 98.3, 24.7)
+warning[W0527] front.screws: only 0.85 mm of material is left around screw hole `screws` (to the part's edge or another hole), near (-29, 0, 137.4)
+warning[W0520] parts `front` and `balcony` overlap: 1.438 mm³ of both, within x -0.66..0.66, y -1.2..0, z 69.5..71.315
+warning[W0570] shaft: `shaft` runs into `bird_lever` all the way round (504.93 mm³ at most): `shaft.flat`, `shaft.body` against `bird_lever.arm` within [x -2.5..2.5, y … [more: --detail shaft]
+warning[W0582] knob.bore: the M4x30 socket screws bite only 7 mm into `crank`: in plastic a screw wants about twice its diameter (8 mm) of thread
+warning[W0740] `knob` is loaded in case `main` (20 N) and screwed to `crank`, with no `fixed` on it, so its strength under this load is not checked yet
+summarised: the full digest is 50503 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 7 errors, 24 warnings; 1 of 6 checks FAILED; first error[E0573] cam.bird_o; fix: move the points there apart, or space them more evenly (a short step beside a long one makes it loop); all of them, with fixes, under `problems` above

@@ -1,0 +1,61 @@
+ploceus-errors/SKILL.md:100:| E0906 | warning: tilted countersink, counterbore, cone, revolve or pocket on a face | place it by coordinates, `at {x: …, y: …, z: …} along [0.5, 0, 1]`; or 
+ploceus-errors/SKILL.md:140:| W0529 | screw holes leave the part through a sloped face: no nut, head or wall can sit flat there (fan screw holes coming out through the side of a funnel) |
+ploceus-errors/SKILL.md:167:Accepted but skipped with an E09xx warning: a fillet along some loft and sweep outlines (E0904: sharp outline corners where the sides are curved, a `ruled` lof
+ploceus-placement/SKILL.md:118:- Up to 75 degrees. Works for plain holes, cylinders, boxes, slots, rounded boxes and polygons, on flat or round faces. A cone or revolve placed by coordina
+ploceus-shapes/SKILL.md:3:description: Every Ploceus shape (box, plate, rounded_box, cylinder, cone, sphere, dome, gear, tube, slot, hole, pocket, text), its arguments, screw holes (clear
+ploceus-shapes/SKILL.md:20:| `hole(d: , depth: )` | for `cut`; or a screw size instead of `d` (below). Heads: `csk: <d>` (90° countersink) or `cbore: <d>, cbore_depth: <depth>` | `opening
+ploceus-shapes/SKILL.md:45:Write the screw size and the fit instead of `d`: `hole(M3 clearance)`, `hole(M3 tap, depth: 6)`, `hole(M3 tap printed, depth: 6)` (tap hole opened 0.1 mm for 3D
+ploceus-shapes/SKILL.md:52:| counterbore d x depth | 4.4x2.2 | 5.5x2.8 | 6.5x3.3 | 8x4.4 | 9.5x5.4 | 11x6.4 | 14x8.6 | 17.5x10.7 |
+22:param plate_t     = 10 in 8..15              // side plates
+24:param gap_w     = 27                       // between the plates: 20 pinion + 2 x 3 flange + 1 play
+28:let ho          = hi + plate_t
+54:// screws through both side plates (y, z)
+68:// Two identical plates: the lever can go on either side.
+71:    body = polygon([-35, base_t], [back, base_t], [back, head_top, r: 25], [-24, head_top, r: 8], [-24, head_z, r: 8], [throat, head_z, r: 10], [throat, arm_top, r: 10], [-35, arm_top, r: 6], h: plate_t) at {x: if s > 0 then hi else -ho, y: 0, z: 0} along +x
+72:    bush  = cut cylinder(d: 21, h: plate_t + 2) at {x: if s > 0 then hi - 1 else -ho - 1, y: py, z: pz} along +x
+73:    rest  = cut cylinder(d: 10, h: plate_t + 2) at {x: if s > 0 then hi - 1 else -ho - 1, y: stop_y, z: stop_z} along +x
+74:    s_anvil = cut hole(M6 clearance, depth: plate_t + 1) at [for p in anvil_pts: {x: s * ho, y: p[1], z: p[2]}] along [-s, 0, 0]
+75:    s_back = cut hole(M6 clearance, depth: plate_t + 1) at [for p in back_pts: {x: s * ho, y: p[1], z: p[2]}] along [-s, 0, 0]
+76:    s_guide = cut hole(M6 clearance, depth: plate_t + 1) at [for p in guide_pts: {x: s * ho, y: p[1], z: p[2]}] along [-s, 0, 0]
+77:    s_keep = cut hole(M6 clearance, depth: plate_t + 1) at [for p in keep_pts: {x: s * ho, y: p[1], z: p[2]}] along [-s, 0, 0]
+193:hardware M6x20 socket head screw x22 at frame[1].s_anvil, frame[1].s_back, frame[1].s_guide, frame[1].s_keep, frame[2].s_anvil, frame[2].s_back, frame[2].s_guide, frame[2].s_keep "side plates to blocks"
+72:  pass  safety_factor(frame2) >= 3  (safety_factor(frame2) is 10 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 24.9 MPa at (15.2, 79.8, 70), on `body.round(7)`) in case press [FEA: 14,566 quadratic tets, 305 ms; fine FEA: the quick one could not answer])  [C0303]
+73:  pass  deflection(frame2) <= 0.5 mm  (deflection(frame2) is 0.287 mm at (23.5, -20, 301.4) in case press [FEA: 14,566 quadratic tets, 305 ms; fine FEA: the quick one could not answer])  [C0301]
+74:  pass  safety_factor(lever) >= 3  (safety_factor(lever) is 15.5 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 16.2 MPa at (36, 31.6, 254.6), where `arm.bottom` meets `bore.side`, at a face that is held) in case press [FEA: 57,575 quadratic tets, 1585 ms; fine FEA: the … [more: --detail all]
+75:  skip  safety_factor(pinion) >= 2  (the line `load (force) N … pinion` of case press could not be read, so nothing is solved without it: see `problems`)  [C0303]
+76:  skip  safety_factor(shaft) >= 2  (nothing loads `shaft`: add what pushes on it and what holds it, `load 20 N at shaft.<feature>.top toward -z` and `fixed shaft.<feature>.<face>`)  [C0303]
+77:  pass  single_solid(ram)  [C0101]
+78:  pass  gap(ram, table, pose: "shaft=max") >= tool_h - 0.5  (gap is 40 mm at the closest, near (-10, -8, 94), between `ram.teeth_` and `table.body`, posed shaft=171.89, ram=60 [tier: joints posed, closed loops solved])  [C0202]
+79:  pass  gap(ram, table) >= tool_h + travel - 0.5  (gap(ram, table) is 100 mm at the closest, near (-10, -8, 124), between `ram.teeth_` and `table.body`)  [C0202]
+80:  pass  meshes(pinion.g, ram.teeth_)  (`pinion.g` meshes with `ram.teeth_`: pitch line 20 mm from the axis (pitch radius 20), 125.66 mm of travel per turn)  [C0150]
+81:note[N0311] mechanism: driven by `shaft` from 0° to 171.89°; `ram` ranges 0 mm to 60 mm; `ram` meshes with it at 0.349 times its motion (the same way round)
+82:note[N0300] motion: `shaft` hinge about +x through (0, 30, 247.25), 0..171.887° (with `ram` following at 0.35x): moves freely, hits nothing on the way; stopped … [more: --detail N0300]
+87:note[N0201] hardware: 22x M6x20 socket head screw at `frame1.s_anvil`, `frame1.s_back`, `frame1.s_guide`, `frame1.s_keep`, `frame2.s_anvil`, `frame2.s_back`, … [more: --detail N0201]
+88:note[N0201] hardware: 3x M6x20 socket head screw at `base.heads`: length not checked (`base.heads` is a plain d11 hole, much wider than an M6; cut it `hole(M6 … [more: --detail N0201]
+89:note[N0201] hardware: 2x M6x20 countersunk socket screw at `table.screws`: 20 mm long from the face (head sunk in); thread 8 mm into `anvil_block`
+90:note[N0201] hardware: 1x M6x20 countersunk socket screw at `cap.screw`: 20 mm long from the face (head sunk in); thread 12 mm into `ram`
+91:note[N0201] hardware: 1x M5x5 cup point set screw at `ram.clamp_`: 5 mm long, standing 1 mm out of the face, its tip against `punch`, 4 mm of thread held
+92:note[N0201] hardware: 1x M6x12 set screw at `guide.drag`: 12 mm long, level with the face, its tip against `ram`, 11.9 mm of thread held
+93:note[N0201] hardware: 1x 5x40 spring pin at `lever.pin`: in a d5 hole 41.5 mm deep, all 40 mm of it
+94:note[N0201] hardware: 1x M8x100 socket head screw at `grip.head`: length not checked (`grip.head` is a plain d14 hole, much wider than an M8; cut it `hole(M8 … [more: --detail N0201]
+119:note[N0703] balance: `shaft` with `pinion`, `key_`, `lever`, `grip`, `collar1`, `collar2` (673.072 g) turns about the x axis through (0, 30, 247.2): centre of … [more: --detail N0703]
+problems
+error[E0641] the point (0, 9.5, 245.9) is 1.4 mm from the nearest part, `pinion` (its surface is nearest at (0, 10.2, 244.6))
+  --> design.weave:213:21
+   |  load (force) N at {x: 0, y: 9.5, z: pz - 1.35} on pinion toward +z
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`pinion.<feature>.<face>`)
+error[E0640] `torque` takes a torque (N*mm, N*m), got a force (N, kN, or the weight of g, kg) (a force: `load 20 N at hook.tip toward -z`)
+  --> design.weave:214:11
+   |  torque (hand * lever_l) on shaft.body.top around +x
+   |          ^^^^^^^^^^^^^^
+   = fix: e.g. `torque 2 N*m on shaft.end around +z`
+warning[W0577] `bush2` and `shaft` are locked together: neither comes off the other in a straight line along x, y or z, the only moves tried (they interlock around x 10.5..20.5, y 22.5..37.5, z 239.75..254.75). `bush2` cannot be put in place or taken out as modelled.
+  --> design.weave:152:8
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid. If it goes in with a turn or a tilt (a bayonet, a cam lock), `accept W0577` with how. If it bends its way in (a zip tie, a strap, a cable), say so: `part … reference soft`. If the printed part snaps on, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0577` with that as the reason
+warning[W0577] `collar2` and `shaft` are locked together: neither comes off the other in a straight line along x, y or z, the only moves tried (they interlock around x 23.75..35.75, y 22.5..37.5, z 239.75..254.75). `collar2` cannot be put in place or taken out as modelled.
+  --> design.weave:153:8
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid. If it goes in with a turn or a tilt (a bayonet, a cam lock), `accept W0577` with how. If it bends its way in (a zip tie, a strap, a cable), say so: `part … reference soft`. If the printed part snaps on, check the arm that bends (`load 1 mm on <arm's tip> toward …` in a load case, `check flex_strain(<part>) <= 0.02`; a `snap_hook` is checked by itself), then `accept W0577` with that as the reason
+summarised: the full digest is 25201 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 2 warnings; 7 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0641] pinion; fix: a load acts on a part: put the point on its surface, or name a face (`pinion.<feature>.<face>`); all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 67 ms)

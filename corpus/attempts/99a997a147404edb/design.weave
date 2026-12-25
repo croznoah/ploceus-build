@@ -1,0 +1,43 @@
+design tile_spacers "40 reusable 3 mm cross tile spacers with pull handles, laid out on one bed"
+
+param joint = 3 in 1.5..6          // grout joint = arm thickness
+param span = 20 in 14..30          // cross, tip to tip
+param cross_h = 6 in 4..12         // height of the cross arms at their tips
+param grip_z = 19 in 14..30        // where the grip starts to widen (tile thickness must stay below)
+param grip_t = 7 in 5..10          // grip thickness
+param grip_w = 16 in 12..20        // grip width
+param total_h = 32 in 26..45
+param gap_xy = 2.4 in 1.5..8       // space between spacers on the bed
+param nx = 5 in 1..8 step 1
+param ny = 8 in 1..8 step 1
+
+let pitch = span + gap_xy
+let flare = (grip_t - joint) * 0.75   // underside steeper than 45 degrees: no supports
+
+for i in 1..nx, j in 1..ny {
+  part spacer[ny*(i - 1) + j] material PETG color "#f28c28" {
+    // everything below grip_z is exactly one joint wide, so it fits between tiles of any thickness up to there
+    arm_x = box(span, joint, h: cross_h) at {x: (i - (nx + 1)/2)*pitch, y: (j - (ny + 1)/2)*pitch, z: 0}
+    arm_y = add box(joint, span, h: cross_h) at {x: (i - (nx + 1)/2)*pitch, y: (j - (ny + 1)/2)*pitch, z: 0}
+    stem = add box(grip_w, joint, h: grip_z) at {x: (i - (nx + 1)/2)*pitch, y: (j - (ny + 1)/2)*pitch, z: 0}
+    // ribs along the other arm: stop the stem snapping off when it is wiggled
+    rib = add polygon([-span/2, cross_h], [span/2, cross_h], [joint/2, grip_z - 2], [-joint/2, grip_z - 2], h: joint) at {x: (i - (nx + 1)/2)*pitch + joint/2, y: (j - (ny + 1)/2)*pitch, z: 0} along -x
+    grip = add loft(rect(grip_w, joint, r: 0.5), rect(grip_w, grip_t, r: 1.5), rect(grip_w, grip_t, r: 1.5), rect(grip_w - 3, grip_t - 3, r: 1.5), at: [grip_z, grip_z + flare, total_h - 1.5, total_h]) at {x: (i - (nx + 1)/2)*pitch, y: (j - (ny + 1)/2)*pitch, z: 0}
+    lead = chamfer arm_x.bottom.edges 0.4      // easy entry, and no elephant's foot to widen the joint
+  }
+}
+
+check single_solid(spacer[1])
+check width(spacer[1].arm_y) == joint
+check depth(spacer[1].arm_x) == joint
+check fits_bed(spacer[1], bed: size(220, 220, 250))
+check nx*ny == 40
+check nx*pitch - gap_xy <= 210
+check ny*pitch - gap_xy <= 210
+
+// stuck in the joint, pulled and wiggled by hand
+fixed spacer[1].arm_x.bottom
+load 60 N on spacer[1].grip.top toward +z
+loadcase wiggle { load 20 N on spacer[1].grip.top toward +y }
+loadcase wiggle_flat { load 20 N on spacer[1].grip.top toward +x }
+check safety_factor(spacer[1]) >= 2

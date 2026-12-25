@@ -1,0 +1,55 @@
+kitchen_scraper: One-piece bowl scraper and dough cutter: flexible round rim, stiff straight edge
+built in 5181 ms, 1 part, 2 errors, 1 warning; 2 of 8 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 scraper.root, E0641 scraper.ridge.side, W0513 scraper.core (each with its fix under `problems` at the end)
+
+part scraper (Polypropylene, moulded): 140 x 88.462 x 12 mm (x -70..70, y 0..88.462, z 0..12), 41,095.1 mm³, 41 faces, 1 hole or loop through
+  blade  polygon 5 points h1                     +10,966.9 mm³  [x -70..70, y 0..88.46, z 0..1]
+  core   polygon 9 points h4                     +23,352.7 mm³  [x -70..70, y 0..72.46, z 1..4]
+  ridge  slot 84x16 on core.top at …             +10,312.5 mm³  [x -42..42, y 30..46, z 4..12]
+  hang   hole d7 on core.top at … through           −153.9 mm³  [x -3.5..3.5, y 57.5..64.5, z 0..4]
+  bevel  polygon 4 points h150 at … along +x      −3,130.7 mm³  [x -70..70, y 0..14, z 0.8..4]
+  grip   fillet 4 on 4 edges                        −620.3 mm³
+  foot   fillet 3 on 4 edges                        +367.9 mm³
+  root   fillet                                 FAILED (see problems)
+
+checks
+  pass  single_solid(scraper)  [C0101]
+  FAIL  min_wall(scraper) >= 0.8  (min_wall(scraper) is 0.781 mm, between `blade.bottom` and `bevel.side(1)` near (68.2, -0.1, 0.4))  [C0201]
+  pass  fits_bed(scraper, bed: size(220, 220, 250))  [C0102]
+  FAIL  printable(scraper)  (`scraper` is moulded (Polypropylene), not printed: ask `makeable(scraper)`, or say `made: printed` on it if it is)  [C0108]
+  pass  keeps_shape(scraper, in: dishwasher)  (`scraper` (Polypropylene, lightly loaded) at 70 °C in a dishwasher's hot cycle: PASS, 15 °C below its heat-deflection temperature at 0.45 MPa (85 °C) [tier: reduced (heat-deflection table)])  [C0401]
+  skip  safety_factor(scraper, case: cutting) >= 3  (load case `cutting` does not both load and hold `scraper`)  [C0303]
+  pass  flex_strain(scraper, case: scraping) <= 0.03  (flex_strain is 0.018, an estimate: time ran out with 65% of the load on, heading for about 1.77% of stretch (if it does not fold before) [2 steps; 24557 quadratic tets] [case scraping])  [C0436]
+  pass  flex_force(scraper, case: scraping) <= 40 N  (flex_force is 8.63 N, an estimate: time ran out with 65% of the load on, heading for about 8.63 N (if it does not fold before) [2 steps; 24557 quadratic tets] [case scraping])  [C0437]
+note[N0600] structural: `scraper` case scraping: not a clean beam, plate or pressure vessel (it reaches 11.8 mm but is 16.3 mm deep: under 4 times its depth, too stubby for beam theory), so no fast answer but a bound: the section through (-49, 54.2, 0.6) (2.36 x 73.6 mm, 79.6 mm²) carries all the load past it to the supports: 14.5 MPa at (-49.7, 53.8, 2.3) by beam bending, so its peak stress is at least that (safety … [more: --detail N0600]
+note[N0705] simulations: 3 checks simulated after the build (3 pass, 0 fail); each says which tier answered it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case cutting: 0 loads, 1 support
+    fixed scraper.blade.side(1) on `scraper` (108.8 mm², 1 face, facing -y)
+  case scraping: 1 load, 1 support; the loads add up to 7.44 N toward +z
+    force 7.44 N (what pushing it 3 mm takes) over scraper.blade.side(4) (2.5 mm², 1 face) toward +z on `scraper`, along the face: it drags on it and does not push into it
+    fixed scraper.ridge.top on `scraper` (594.3 mm², 1 face, facing +z)
+
+problems
+error[E0520] scraper.root: a fillet of 2.5 mm does not fit on the edge between blade.side(2) and blade.top: blade.side(2) is only 1 mm wide there
+  --> design.weave:27:3
+   |  root  = fillet edges(core, blade.top) 2.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 1 mm
+   = kernel: fillet, blend-size (face-too-narrow): blade.side(2) (plane), blade.top (plane), edge 9 (line); size 2.5; width 1; largest 1
+error[E0641] `scraper.ridge.side`: `scraper.ridge` has no face `side`
+  --> design.weave:33:16
+   |  load 80 N on scraper.ridge.side toward -y
+   |               ^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: scraper.ridge.end(+x), scraper.ridge.end(-x), scraper.ridge.side(+y), scraper.ridge.side(-y), scraper.ridge.top
+   = may only come from `scraper.root` failing: fix that first, then look at this again
+warning[W0513] scraper.core: `core` is not placed: it stands at the part's origin (0, 0, 0)
+  --> design.weave:21:3
+   |  core  = add polygon([-hw, 0, r: 2], [hw, 0, r: 2], [hw, bevel_l + 2, r: 3], [hw_in, bevel_l + 14, r: 12], [hw_in, apex_in - hw_in*tan(slope), r: 22], [0, apex_in, r: 95 - rim_w], [-hw_in, apex_in - hw_in*tan(slope), r: 22], [-hw_in, bevel_l + 14, r: 12], [-hw, bevel_l + 2, r: 3], h: body_t)
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: place it on a face with `on …` (and `at …`), or give its point with `at {x: …, y: …, z: …}`
+   = may only come from `scraper.root` failing: fix that first, then look at this again
+end: 2 errors, 1 warning; 2 of 8 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0520] scraper.root; fix: the largest fillet that fits there is just under 1 mm; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 61 ms)

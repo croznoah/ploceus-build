@@ -1,0 +1,175 @@
+design tilting_drill_table "Tilting drill press table for a 60 mm column, 0 to 45 degrees, lever lock"
+
+// ---- what you may want to change
+param plate_w    = 200 in 160..260
+param plate_t    = 12 in 10..20
+param column_d   = 60 in 58..62 @user
+param tilt_max   = 45 deg in 30..45
+param drill_push = 800 in 100..1000       // N, on the table near an edge
+param edge_x     = 90 in 0..100           // how far from the middle it pushes
+param hand_push  = 150 in 50..250         // N, on the knob
+param lever_len  = 135 in 100..160        // stud to knob
+param friction   = 0.15 in 0.08..0.3      // dry aluminium on aluminium, low side
+param nut_factor = 0.2 in 0.12..0.3       // dry steel thread
+
+// ---- layout: the tilt axis runs along y through (0, pz)
+let pz       = 160
+let drop     = 38                         // tilt axis to the underside of the plate
+let flange_t = 14
+let rib      = 10                         // the forward arms are this much deeper than the flange
+let table_z  = pz + drop
+let flange_z = table_z - flange_t
+let lock_r   = 70                         // lock stud to tilt axis
+let lock_a   = 225                        // where it sits, seen from the front
+let lx       = lock_r * cos(lock_a)
+let lz       = lock_r * sin(lock_a)
+let link_y   = 28                         // friction plate, sector and arm lie face to face behind this
+let link_t   = 12
+let sector_y = link_y + link_t
+let sector_t = 20
+let arm_y    = sector_y + sector_t
+let hub_wall = 17
+let hub_r    = column_d/2 + hub_wall
+let col_y    = plate_w/2 + 3 + hub_r
+let hub_h    = 100
+let hub_z    = pz - 80
+let slot_w   = 12.5
+let stop     = asin((slot_w - 12)/2 / lock_r)      // the stud meets the slot's ends at exactly 0 and tilt_max
+let a0       = lock_a + stop
+let a1       = lock_a + tilt_max - stop
+let da       = (a1 - a0)/8
+let r_in     = lock_r - slot_w/2
+let r_out    = lock_r + slot_w/2
+let rim      = 112                        // radius of the scale sector
+let tick_r   = 94.5
+let bolts_f  = [for s in [-1, 1], y in [-48, 17]: {x: s*62, y: y}]
+let bolts_r  = [{x: -62, y: 82}, {x: 62, y: 82}]
+
+// ---- holding by friction: two faces (sector to arm, sector to friction plate)
+let clamp_n    = hand_push * lever_len / (nut_factor * 12)
+let hold_nmm   = 2 * friction * clamp_n * lock_r
+let tilt_nmm   = drill_push * sqrt(edge_x*edge_x + (drop + plate_t)*(drop + plate_t))   // worst angle
+
+part column reference endless: z {
+  tube_ = cylinder(d: column_d, h: 360) at {x: 0, y: col_y, z: 0}
+}
+
+part table material al6082 made: machined {
+  plate = rounded_box(plate_w, plate_w, h: plate_t, r: 8) at {x: 0, y: 0, z: table_z}
+  drill = cut hole(d: 25) on plate.top at {x: 0, y: 0} through
+  slots = cut slot(70, 11) on plate.top at [{x: -32, y: -50}, {x: 32, y: -50}] spin 90 through
+  taps  = cut hole(M8 tap, depth: 10) on plate.bottom at [for s in [-1, 1], y in [-48, 17, 82]: {x: s*62, y: y}]
+  soft  = chamfer edges(plate.top, plate) 0.8
+}
+
+part bracket material al6082 made: machined {
+  flange = box(148, 75, h: flange_t) at {x: 0, y: 57.5, z: flange_z}
+  prongs = add box(24, sector_y + 65, h: flange_t + rib) at [{x: -62, y: (sector_y - 65)/2, z: flange_z - rib}, {x: 62, y: (sector_y - 65)/2, z: flange_z - rib}]
+  sector = add polygon([-58, drop - flange_t + 2], [rim*cos(212), rim*sin(212)],
+             spline([for i in 1..11: [rim*cos(212 + i*6), rim*sin(212 + i*6)]]),
+             [rim*cos(284), rim*sin(284)], [58, drop - flange_t + 2], h: sector_t)
+           at {x: 0, y: arm_y, z: pz} along -y
+  root   = fillet edges([flange.bottom, prongs.bottom, prongs.side(-x), prongs.side(+x)], sector) 2.5
+  pivot  = cut hole(d: 16.1) at {x: 0, y: sector_y, z: pz} along +y through
+  track  = cut polygon([r_in*cos(a0), r_in*sin(a0)], spline([for i in 1..7: [r_in*cos(a0 + i*da), r_in*sin(a0 + i*da)]]), [r_in*cos(a1), r_in*sin(a1)],
+             [r_out*cos(a1), r_out*sin(a1)], spline([for i in 1..7: [r_out*cos(a1 - i*da), r_out*sin(a1 - i*da)]]), [r_out*cos(a0), r_out*sin(a0)], h: sector_t + 2)
+           at {x: 0, y: arm_y + 1, z: pz} along -y
+  ends   = cut cylinder(d: slot_w, h: sector_t + 2) at [for a in [a0, a1]: {x: lock_r*cos(a), y: arm_y + 1, z: pz + lock_r*sin(a)}] along -y
+  screws_f = cut hole(d: 9, cbore: 14, cbore_depth: 3 + rib) on prongs.bottom at bolts_f through
+  screws_r = cut hole(d: 9, cbore: 14, cbore_depth: 3) on flange.bottom at bolts_r through
+  // the scale: a line for every degree, longer at 5
+  for i in 0..45 {
+    let a = lock_a + i
+    let l = if i % 5 == 0 then 7 else 4
+    tick[i] = cut polygon([tick_r*cos(a) - 0.25*sin(a), tick_r*sin(a) + 0.25*cos(a)], [tick_r*cos(a) + 0.25*sin(a), tick_r*sin(a) - 0.25*cos(a)],
+                [(tick_r + l)*cos(a) + 0.25*sin(a), (tick_r + l)*sin(a) - 0.25*cos(a)], [(tick_r + l)*cos(a) - 0.25*sin(a), (tick_r + l)*sin(a) + 0.25*cos(a)], h: 1)
+              at {x: 0, y: sector_y + 0.4, z: pz} along -y
+  }
+  for i, n in [0, 15, 30, 45] {
+    num[i] = cut text("{n}", size: 5, depth: 0.4) on sector.top at {x: 106*cos(lock_a + n), z: pz + 106*sin(lock_a + n)}
+  }
+}
+
+part friction_plate material al6082 made: machined {
+  link    = stroke([0, 0], [lx, lz], w: 38, h: link_t, round: true) at {x: 0, y: sector_y, z: pz} along -y
+  pointer = add polygon([86*cos(lock_a) - 5*sin(lock_a), 86*sin(lock_a) + 5*cos(lock_a)], [86*cos(lock_a) + 5*sin(lock_a), 86*sin(lock_a) - 5*cos(lock_a)],
+              [(tick_r - 0.3)*cos(lock_a), (tick_r - 0.3)*sin(lock_a)], h: 3) at {x: 0, y: sector_y, z: pz} along -y
+  pivot   = cut hole(d: 16.1) at {x: 0, y: link_y, z: pz} along +y through
+  lock    = cut hole(d: 12.2) at {x: lx, y: link_y, z: pz + lz} along +y through
+}
+
+part arm material al6082 made: machined {
+  head   = polygon([-72, -78, r: 10], [36, -78, r: 10], [36, -20, r: 8], [12, 19, r: 8], [-13, 19, r: 8], [-72, -36, r: 10], h: col_y - arm_y)
+           at {x: 0, y: col_y, z: pz} along -y
+  hub    = add cylinder(r: hub_r, h: hub_h) at {x: 0, y: col_y, z: hub_z}
+  ears   = add box(36, hub_r + 28, h: hub_h) at {x: 0, y: col_y + (hub_r + 28)/2, z: hub_z}
+  bore   = cut cylinder(d: column_d + 0.1, h: hub_h + 40) at {x: 0, y: col_y, z: hub_z - 20}
+  split_ = cut box(4, hub_r + 40, h: hub_h + 40) at {x: 0, y: col_y + (hub_r + 40)/2, z: hub_z - 20}
+  pinch  = cut hole(M10 clearance, depth: 18) on ears.side(+x) at [{y: col_y + hub_r + 14, z: hub_z + 22}, {y: col_y + hub_r + 14, z: hub_z + hub_h - 22}]
+  pinch_taps = cut hole(M10 tap) at [{x: 0, y: col_y + hub_r + 14, z: hub_z + 22}, {x: 0, y: col_y + hub_r + 14, z: hub_z + hub_h - 22}] along -x through
+  pivot  = cut hole(M16 tap, depth: 52) on head.top at {x: 0, z: pz}
+  relief = cut hole(d: 16.1, depth: 12) on head.top at {x: 0, z: pz}   // the bolt's plain shank ends in here
+  lock   = cut hole(M12 tap, depth: 26) on head.top at {x: lx, z: pz + lz}
+}
+
+// Threads are drawn at their core: M12 at both ends of the stud, M10 on the lever's tip.
+part stud material aisi1045 made: machined {
+  shank    = cylinder(d: 12, h: link_t + sector_t - 1) at {x: lx, y: arm_y, z: pz + lz} along -y
+  thread_a = add cylinder(d: 10.2, h: 25) at {x: lx, y: arm_y, z: pz + lz} along +y
+  thread_b = add cylinder(d: 10.2, h: 54) at {x: lx, y: arm_y, z: pz + lz} along -y
+}
+
+part washer reference { ring = std.washer("M12") at {x: lx, y: link_y, z: pz + lz} along -y }
+
+part lever material aisi1045 made: machined {
+  hub    = cylinder(d: 28, h: 24) at {x: lx, y: link_y - 2.5, z: pz + lz} along -y
+  arm_   = add cylinder(d: 12, h: lever_len - 12) at {x: lx, y: link_y - 14, z: pz + lz} along [-1, -0.2, 0]
+  tip    = add cylinder(d: 8.5, h: lever_len - 2.5) at {x: lx, y: link_y - 14, z: pz + lz} along [-1, -0.2, 0]
+  tapped = cut hole(M12 tap) at {x: lx, y: link_y - 2.5, z: pz + lz} along -y through
+}
+part knob reference {
+  ball = std.ball_knob("32-M10") at {x: lx - (lever_len - 12)*0.98058, y: link_y - 14 - (lever_len - 12)*0.19612, z: pz + lz} along [-1, -0.2, 0]
+}
+
+assembly {
+  bracket hinge +y at {x: 0, y: 0, z: pz} range [0, tilt_max] "tilt"
+  table   with bracket
+  lever   hinge -y at {x: lx, y: 0, z: pz + lz} range [0, 90] "release"
+  knob    with lever
+}
+
+hardware M16x80 hex bolt x1 at friction_plate.pivot "tilt pivot, threadlocked in the arm"
+hardware M8x20 socket head screw x6 at bracket.screws_f, bracket.screws_r "table to bracket"
+hardware M10x35 socket head screw x2 at arm.pinch "column clamp"
+
+// ---- strength, part by part: each is held where the next one grips it and gets the drill's push.
+// The bracket is loaded on its own edge, with the force raised to give the same turning moment.
+let front_nmm = drill_push * (edge_x + sector_y)       // tips the head forward
+fixed table.taps, bracket.pivot, bracket.track, arm.bore, lever.tapped
+loadcase right { load (drill_push) N on table.plate.top within x 80..100, y -15..15
+                 load (drill_push * edge_x / 70) N on bracket.prongs[2].top within x 66..74, y -20..20
+                 load (drill_push) N on arm.head.top toward -z
+                 torque (tilt_nmm) N*mm on arm.head.top around +y }
+loadcase left  { load (drill_push) N on table.plate.top within x -100..-80, y -15..15
+                 load (drill_push * edge_x / 70) N on bracket.prongs[1].top within x -74..-66, y -20..20 }
+loadcase front { load (drill_push) N on table.plate.top within x -15..15, y -100..-80
+                 load (drill_push * (edge_x + sector_y) / 95) N on bracket.prongs.top within y -65..-55
+                 load (drill_push) N on arm.head.top toward -z
+                 torque (front_nmm) N*mm on arm.head.top around +x }
+loadcase corner { load (drill_push) N on table.plate.top within x 75..95, y -95..-75 }
+loadcase hand  { load (hand_push) N on lever.tip.side toward +z }
+check safety_factor(table) >= 2
+check safety_factor(bracket, ignore: [screws_f, screws_r]) >= 2
+check safety_factor(arm) >= 2
+check safety_factor(lever) >= 2
+check deflection(table) <= 0.5 mm
+check deflection(bracket, ignore: [screws_f, screws_r]) <= 0.3 mm
+require clamp_n / 84.3 <= 640 / 3           // MPa in the M12 stud, against class 8.8
+require hold_nmm >= 2 * tilt_nmm            // the lever's grip against the drill's push
+check single_solid(table, bracket, friction_plate, arm, lever)
+check gap(table, column) >= 5
+check assembly_order()
+accept W0762 arm.split_ "the slit is sawn, not milled"
+accept W0760 bracket "engraved scale lines, cut with a pointed engraver"
+check gap(friction_plate, table) >= 5
+check gap(lever, bracket, pose: "bracket=max, lever=max") >= 2

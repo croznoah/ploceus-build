@@ -1,0 +1,95 @@
+design cable_box "Box that hides a 330 x 60 x 45 power strip, in two joined halves with two loose lids"
+
+param strip_l = 330 in 200..420
+param strip_w = 60 in 40..80
+param strip_h = 45 in 30..60
+param end_room = 35 in 25..45     // strip end to end wall: the cord bends up here
+param side_room = 30 in 20..50    // beside the strip: slack and small chargers
+param over = 65 in 40..100        // above the strip: plugs and their cable bends
+param wall = 2.4 in 2..4
+param slot_w = 36 in 20..60       // cable slot in each end, open at the top
+param slot_z = 50 in 20..80       // its lowest point
+param lid_t = 3 in 2.4..5
+param lid_over = 2.5 in 0..5      // lid past the walls: a fingertip edge
+param clear = 0.4 in 0.2..0.8     // lid lip to walls
+param joint = 0.2 in 0.1..0.4     // dovetail play per side
+
+let ix = strip_l/2 + end_room     // half the inner length
+let iy = strip_w/2 + side_room    // half the inner width
+let ox = ix + wall
+let oy = iy + wall
+let rim = wall + strip_h + over
+let ro = 8
+let ri = ro - wall
+let post_h = rim - 9 - wall       // joint posts end under the lid lip
+let vents = [for i in 0..6: 45 + i*20]
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }
+
+// half outline from x = near to x = far, outer corners rounded (s: which end)
+let half(s, near, far, w, r) = polygon([s*near, -w], [s*far, -w, r: r], [s*far, w, r: r], [s*near, w])
+// dovetail in plan at y = c, reaching into the left half; g: play all round
+let tail(c, g) = polygon([3, c - 3 - g], [3, c + 3 + g], [0, c + 3 + g], [-7 - g, c + 5 + g], [-7 - g, c - 5 - g], [0, c - 3 - g])
+let jy = iy - 8
+
+part strip reference weighs 0.8 kg {
+  body  = rounded_box(strip_l, strip_w, h: strip_h, r: 5) at {x: 0, y: 0, z: wall}
+  plugs = add rounded_box(36, 36, h: 38, r: 5) on body.top at row(5, 55)
+}
+part cord reference {
+  run = sweep(circle(d: 9), along: path([-strip_l/2 - 0.5, 0, 28], [-strip_l/2 - 14, 0, 28], [-ix + 6, 0, slot_z + 6], [-ox - 40, 0, slot_z + 6], r: 7))
+}
+
+for i, s in [-1, 1] {
+  part base[i] material PETG color "#d9d6cf" {
+    shell  = half(s, 0, ox, oy, ro)(h: rim)
+    cavity = cut half(s, -1, ix, iy, ri)(h: rim) at {z: wall}
+    post   = add box(12, 16.5, h: post_h + 0.5) at [{x: s*6, y: jy + 0.25, z: wall - 0.5}, {x: s*6, y: -jy - 0.25, z: wall - 0.5}]
+    door   = cut slot(rim, slot_w, h: 4*wall) at {x: s*(ox + wall), y: 0, z: slot_z + rim/2} along [-s, 0, 0] spin 90
+    vent   = cut slot(4, 24) on shell.side(-y) at [for v in vents: {x: s*v, z: 24}] through wall
+    vent_b = cut slot(4, 24) on shell.side(+y) at [for v in vents: {x: s*v, z: 24}] through wall
+    vent_t = cut slot(4, 16) on shell.side(+y) at [for v in vents: {x: s*v, z: rim - 22}] through wall
+    for k, c in [-jy, jy] if i == 1 {
+    groove[k] = cut tail(c, joint)(h: rim) at {z: wall}
+    }
+    for k, c in [-jy, jy] if i == 2 {
+    tongue[k] = add tail(c, 0)(h: post_h) at {z: wall}
+    // slanted underside: prints without support and finds the groove
+    slant[k] = cut polygon([0, wall], [-8, wall], [-8, wall + 9.6])(h: 14) at {y: c + 7} along -y
+    }
+  }
+}
+
+// lids: each lies on its own half, the lip keeps it in place; the seam is a 45 degree lap
+for i, s in [-1, 1] {
+  part lid[i] material PETG color "#8a6a4a" print: flipped {
+    plate = half(s, -4, ox + lid_over, oy + lid_over, ro + lid_over)(h: lid_t) at {z: rim}
+    lip   = add half(s, 6, ix - clear, iy - clear, ri - clear)(h: 6.5) at {z: rim - 6}
+    room  = cut half(s, 8.4, ix - clear - 2.4, iy - clear - 2.4, ri - clear - 2.4)(h: 6) at {z: rim - 6}
+    seam  = cut polygon([s*(-5), rim - 0.01], [s*(-5), rim + lid_t + 1], [lid_t/2 + 1 + s*0.15, rim + lid_t + 1], [-lid_t/2 + s*0.15, rim - 0.01])(h: 300) at {y: 150} along -y
+    edge  = chamfer edges(plate.top, plate.side(2), plate.side(1), plate.side(3)) 0.8
+  }
+}
+
+assembly {
+  lid[1] slide +z range [0, 60] "lift off"
+}
+
+// something heavy put on each lid, or a hand leaning on it
+fixed base[1].shell.bottom, base[2].shell.bottom
+load 10 kg on lid[1].plate.top
+load 10 kg on lid[2].plate.top
+check assembly_safety(base[1], lid[1]) >= 2
+check assembly_safety(base[2], lid[2]) >= 2
+
+// 6 W: contacts and small chargers in a warm room
+ambient 30 degC
+heat 6 W in strip
+check air_rise(base[1]) <= 20 K
+check temperature(strip) <= 60 degC
+check keeps_shape(base[1])
+check keeps_shape(lid[1])
+
+check single_solid(base[1], base[2], lid[1], lid[2])
+check fits_bed(base[1], base[2], lid[1], lid[2])
+check min_wall(base[1], base[2]) >= 1.6

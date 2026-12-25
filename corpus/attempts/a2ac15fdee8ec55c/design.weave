@@ -1,0 +1,48 @@
+design kitchen_scraper "One-piece bowl scraper and dough cutter: flexible round rim, stiff straight edge"
+
+// Lies flat as printed: straight cutting edge at y = 0, round side toward +y.
+param width_all = 140 in 110..160      // length of the cutting edge
+param body_t = 4 in 3..6               // stiff middle
+param rim_t = 1.0 in 0.8..1.4          // flexible rim: thinner is softer
+param rim_w = 16 in 10..20             // how far the rim stands out from the stiff middle
+param edge_t = 0.8 in 0.6..1.2         // cutting edge
+param bevel_l = 14 in 8..20
+param ridge_h = 8 in 5..10
+
+let hw = width_all / 2
+let slope = 31.6                       // the two sides of the roof the crown arc is drawn in
+let apex = 105
+let apex_in = apex - rim_w / cos(slope)
+let hw_in = hw - rim_w
+
+part scraper material Polypropylene made: printed {
+  blade = polygon([-hw, 0, r: 2], [hw, 0, r: 2], [hw, apex - hw*tan(slope), r: 38], [0, apex, r: 95], [-hw, apex - hw*tan(slope), r: 38], h: rim_t)
+  // full width at the cutter, then drawn in to leave the rim free
+  core  = add polygon([-hw, 0, r: 2], [hw, 0, r: 2], [hw, bevel_l + 2, r: 3], [hw_in, bevel_l + 14, r: 12], [hw_in, apex_in - hw_in*tan(slope), r: 22], [0, apex_in, r: 95 - rim_w], [-hw_in, apex_in - hw_in*tan(slope), r: 22], [-hw_in, bevel_l + 14, r: 12], [-hw, bevel_l + 2, r: 3], h: body_t) at {x: 0, y: 0, z: 0}
+  ridge = add slot(84, 16, h: ridge_h) on core.top at {x: 0, y: 38}
+  hang  = cut hole(d: 7) on core.top at {x: 0, y: 61} through
+  bevel = cut polygon([-1, edge_t - (body_t - edge_t)/bevel_l], [bevel_l, body_t], [bevel_l, body_t + 5], [-1, body_t + 5], h: width_all + 10) at {x: -hw - 5, y: 0, z: 0} along +x
+  grip  = fillet ridge.top.edges 4
+  foot  = fillet edges(ridge, core.top) 3
+  root  = fillet edges([core.side(3), core.side(4), core.side(5), core.side(6), core.side(7), core.side(8)], blade.top) 2.5
+  soft  = fillet edges([core.side(3), core.side(4), core.side(5), core.side(6), core.side(7), core.side(8)], core.top) 1
+  eye   = chamfer edges(hang, core.top) 0.6
+}
+
+ambient dishwasher
+loadcase cutting {
+  fixed scraper.blade.side(1)
+  load 80 N on scraper.ridge.side(+y) toward -y
+}
+loadcase scraping {
+  fixed scraper.ridge.top
+  load 3 mm on scraper.blade.side(4) toward +z
+}
+check single_solid(scraper)
+check min_wall(scraper) >= 0.75     // the cutting edge is thin on purpose
+check fits_bed(scraper, bed: size(220, 220, 250))
+check printable(scraper)
+check keeps_shape(scraper, in: dishwasher)
+check safety_factor(scraper, case: cutting) >= 3
+check flex_strain(scraper, case: scraping) <= 0.03
+check flex_force(scraper, case: scraping) <= 40 N

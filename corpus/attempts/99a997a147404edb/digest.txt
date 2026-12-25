@@ -1,0 +1,43 @@
+built in 3 ms, 0 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0102 step, E0101 (each with its fix under `problems` at the end)
+
+problems
+error[E0102] unexpected `step` after this item
+  --> design.weave:11:22
+   |  param nx = 5 in 1..8 step 1
+   |                       ^^^^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+error[E0102] unexpected `step` after this item
+  --> design.weave:12:22
+   |  param ny = 8 in 1..8 step 1
+   |                       ^^^^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+error[E0101] `part spacer[…]` is for a part made in a `for`
+  --> design.weave:18:14
+   |  part spacer[ny*(i - 1) + j] material PETG color "#f28c28" {
+   |             ^
+   = fix: inside `for i in 1..6 { … }` write `part spacer[i]`; a part of its own is `part spacer1`, and is `spacer1` wherever it is named
+end: 3 errors, 0 warnings; first error[E0102] step; fix: put each feature or item on its own line, and continuation lines indented deeper; all of them, with fixes, under `problems` above
+
+real	0m0.009s
+user	0m0.007s
+sys	0m0.002s
+built in 3 ms, 0 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0102] unexpected `step` after this item
+  --> design.weave:11:22
+   |  param nx = 5 in 1..8 step 1
+   |                       ^^^^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+error[E0102] unexpected `step` after this item
+  --> design.weave:12:22
+   |  param ny = 8 in 1..8 step 1
+   |                       ^^^^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+error[E0101] `part spacer[…]` is for a part made in a `for`
+  --> design.weave:18:14
+   |  part spacer[ny*(i - 1) + j] material PETG color "#f28c28" {
+   |             ^
+   = fix: inside `for i in 1..6 { … }` write `part spacer[i]`; a part of its own is `part spacer1`, and is `spacer1` wherever it is named
+nothing to render

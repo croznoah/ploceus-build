@@ -1,0 +1,20 @@
+built in 2 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0101 = (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected `=` after the feature name, found `1`
+  --> design.weave:102:8
+   |  if k == 2 { tabs = add box(2*t, rtab, h: t) at [for y in tab_y: {x: s*in_x, y: y, z: run_top[k] - t}] }
+   |     ^
+   = fix: every feature line is `if = <shape or operation> …`
+end: 1 error, 0 warnings; first error[E0101] =; fix: every feature line is `if = <shape or operation> …`; all of them, with fixes, under `problems` above
+nothing to render
+built in 3 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0101] expected `=` after the feature name, found `1`
+  --> design.weave:102:8
+   |  if k == 2 { tabs = add box(2*t, rtab, h: t) at [for y in tab_y: {x: s*in_x, y: y, z: run_top[k] - t}] }
+   |     ^
+   = fix: every feature line is `if = <shape or operation> …`
+no part `leaf_back1`: there are 

@@ -1,0 +1,104 @@
+[
+ {
+  "id": "z01-broom-clip",
+  "kind": "easy",
+  "steps": [
+   "wall clip for a broom handle, 24 mm, screwed on with two screws"
+  ]
+ },
+ {
+  "id": "z02-napkin-ring",
+  "kind": "easy",
+  "steps": [
+   "4 napkin rings with the letters A, B, C and D raised on them"
+  ]
+ },
+ {
+  "id": "z03-spacer-tube",
+  "kind": "easy",
+  "steps": [
+   "Spacer 18 mm long for an M10 bolt on a tractor seat, steel, od 20. and one 25 mm long"
+  ]
+ },
+ {
+  "id": "z04-cable-box",
+  "kind": "medium",
+  "steps": [
+   "box to hide a power strip (330 x 60 x 45) and its cables, slots at both ends, lid just lies on. My printer is a 256 bed"
+  ]
+ },
+ {
+  "id": "z05-seed-tray-lid",
+  "kind": "medium",
+  "steps": [
+   "Clear-ish humidity dome for a seed tray 280x180, with a vent on top that I can turn open and shut"
+  ]
+ },
+ {
+  "id": "z06-pulley-wall",
+  "kind": "medium",
+  "steps": [
+   "Swivelling wall pulley for a clothes line that carries 30 kg, 6 mm rope, printed sheave on a 608 bearing, the bracket from 3 mm bent steel"
+  ]
+ },
+ {
+  "id": "z07-snail",
+  "kind": "medium",
+  "steps": [
+   "A snail for the garden, about 12 cm, the shell should open so I can hide a spare key in it"
+  ]
+ },
+ {
+  "id": "z08-battery-heater",
+  "kind": "hard",
+  "steps": [
+   "Insulated aluminium box for a 100 Ah LiFePO4 battery (330 x 172 x 215, 11 kg) in a camper that gets to -15, a 40 W heating mat under it. battery should stay above 5 degrees. Handles to lift it out"
+  ]
+ },
+ {
+  "id": "z09-hinge-weld",
+  "kind": "medium",
+  "steps": [
+   "Weld-on hinges for a steel farm gate, 90 kg, 3 m wide, 1.2 m high, post is 100x100x4 tube. pins 20 mm, the gate should not lift off"
+  ]
+ },
+ {
+  "id": "z10-xy-pen",
+  "kind": "hard",
+  "steps": [
+   "Pen plotter that fits an A5 sheet, two NEMA 17 motors, 8 mm rods, GT2 belts, servo lifts the pen. printed parts, I have a 235x235 printer"
+  ]
+ },
+ {
+  "id": "z11-can-tab-lock",
+  "kind": "hard",
+  "steps": [
+   "Childproof bottle cap closure like on medicine: push down and turn to open, for a 38 mm bottle neck I print as well. it has to click when turned without pushing"
+  ]
+ },
+ {
+  "id": "z12-tilt-table",
+  "kind": "hard",
+  "steps": [
+   "Tilting drill press table: 200x200 plate in 12 mm aluminium, tilts 0 to 45 to one side, locks with a lever, scale to read the angle. clamps on a 60 mm round column. drilling pushes 800 N near the edge"
+  ]
+ },
+ {
+  "id": "z13-guitar-hanger-edits",
+  "kind": "medium",
+  "steps": [
+   "guitar wall hanger, neck 48 mm wide at the nut, soft pads",
+   "now one that holds two guitars side by side, bodies are 400 mm wide",
+   "the wall is plasterboard with a stud every 600 mm, screw into one stud only"
+  ]
+ },
+ {
+  "id": "z14-drill-dust-edits",
+  "kind": "hard",
+  "steps": [
+   "Vacuum attachment for drilling into walls: sticks to the wall by the suction, hose 35 mm outside, drill up to 12 mm goes through the middle",
+   "it should fold out to be used in a corner too, 40 mm from the other wall",
+   "hose is 32 mm, and add a level"
+  ]
+ }
+]

@@ -1563,13 +1563,18 @@ fn stiffen_fix(ev: &Ev, i: usize, a: &Answer, m: &SimMat, over: f64, power: f64,
     // (At the edge of a hole a deeper part is stressed there all the same.)
     let cut = if what == "stress" { peak_at_cut(pm, a.stress_at) } else { None };
     let first = cut.map_or(String::new(), |c| format!("the stress peaks at the edge of `{c}`: move it to where the part bends less, make it smaller, or leave it out; or "));
-    let mut s = format!(
+    // (It goes the way it is stressed: squeezed or pulled straight along, which no depth or rib
+    // changes, only how much of it there is across.)
+    let straight = a.stress_dir.length() > 0.5 && a.defl_dir.length() > 0.5 && a.stress_dir.normalized().dot(a.defl_dir.normalized()).abs() > 0.95;
+    let mut s = if straight {
+        format!("{first}`{}` is squeezed or pulled straight along there, not bent: give it about {}× as much material across (a thicker wall, a larger diameter), a stronger material, or less load", pm.name, g((over.max(1.0) * 100.0).ceil() / 100.0))
+    } else { format!(
         "{first}make `{}` about {}× deeper in the direction it bends near {} ({what} goes as 1/depth{}), or shorten the span, or add a rib along it",
         pm.name,
         g((k * 100.0).ceil() / 100.0),
         fmt_pt(if what == "stress" { a.stress_at } else { a.defl_at }),
         if power == 2.0 { "²" } else { "³" }
-    );
+    ) };
     if m.across_layers(a.stress_dir)
         && let Some(side) = mat::side_along(pm, a.stress_dir)
     {
@@ -1597,6 +1602,20 @@ fn wall_bending(ev: &Ev, i: usize, c: &LoadCase) -> Option<(f64, f64, Vec3)> {
         let r = (area / std::f64::consts::PI).sqrt().max(2.0);
         let r = if r < 1.724 * t { (1.6 * r * r + t * t).sqrt() - 0.675 * t } else { r };
         if t < 0.05 || r >= half {
+            continue;
+        }
+        // Only where it is a wall: about as thick a few times that far off on every side (a gear's
+        // tooth is thin where it is pushed, and gets thick at once below).
+        let across = l.direction.any_perpendicular();
+        let up = l.direction.cross(across);
+        let wall = (0..8).all(|k| {
+            let a = k as f64 * std::f64::consts::FRAC_PI_4;
+            let from = l.point + (across * a.dcos() + up * a.dsin()) * (2.5 * t) - l.direction * back;
+            let mut hits: Vec<f64> = ev.rays(i, from, l.direction).iter().map(|h| h.0 - back).collect();
+            hits.sort_by(f64::total_cmp);
+            hits.chunks_exact(2).any(|w| w[0] < 1.0 + t && w[1] > -1.0 - t && (0.5..1.8).contains(&((w[1] - w[0]) / t)))
+        });
+        if !wall {
             continue;
         }
         let s = 3.0 * l.magnitude / (2.0 * std::f64::consts::PI * t * t) * (1.35 * (half / r).dln() + 1.0);

@@ -1,0 +1,51 @@
+design bobbin "sewing machine bobbin, two glued halves printed without supports"
+
+param od = 21 in 18..25          // across the flanges
+param tall = 11.5 in 8..14       // overall height
+param bore = 6 in 5..8           // spindle hole
+param flange = 1.2 in 0.8..1.6   // flange thickness
+param inner_wall = 1.0 in 0.8..1.4
+param outer_wall = 0.9 in 0.8..1.4
+param glue_gap = 0.1 in 0.05..0.2  // per side, between the two hub tubes
+param hole_d = 2.4 in 1.5..3     // thread / winder-pin holes
+
+let tube_od = bore + 2*inner_wall
+let socket_d = tube_od + 2*glue_gap
+let hub_od = socket_d + 2*outer_wall
+let hole_ring = (hub_od + od)/2
+
+// lower half: flange and the outer hub tube
+part lower material PETG {
+  disc   = cylinder(d: od, h: flange)
+  hub    = add cylinder(d: hub_od, h: tall - 2*flange) on disc.top
+  socket = cut hole(d: socket_d) on hub.top through
+  holes  = cut hole(d: hole_d) on disc.bottom at circle(4, d: hole_ring) through
+  rim    = chamfer edges(disc.side, disc.top), edges(disc.side, disc.bottom) 0.3
+}
+
+// upper half: flange and the inner tube, which runs the full height
+part upper material PETG print: flipped {
+  disc  = cylinder(d: od, h: flange) at {x: 0, y: 0, z: tall - flange}
+  tube  = add cylinder(d: tube_od, h: tall - flange) on disc.bottom
+  bore  = cut hole(d: bore) on disc.top through
+  holes = cut hole(d: hole_d) on disc.top at circle(4, d: hole_ring) through
+  rim   = chamfer edges(disc.side, disc.top), edges(disc.side, disc.bottom) 0.3
+  lead  = chamfer edges(tube.side, tube.bottom) 0.3
+}
+
+// tightly wound thread pushes the flanges apart
+fixed lower.hub.side
+fixed upper.tube.side
+load 30 N on lower.disc.top toward -z
+load 30 N on upper.disc.bottom toward +z
+
+check single_solid(lower)
+check single_solid(upper)
+check min_wall(lower) >= 0.8
+check min_wall(upper) >= 0.8
+check width(lower) == od
+check top(upper) == tall
+check safety_factor(lower) >= 2
+check safety_factor(upper) >= 2
+check deflection(lower) <= 0.15 mm
+check deflection(upper) <= 0.15 mm

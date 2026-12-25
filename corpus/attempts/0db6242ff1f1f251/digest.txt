@@ -1,0 +1,109 @@
+thigh axis at 30 lever 90 torque N.m 0.441 of 6V stall 0.216: 2.04 of 4.8V 0.176: 2.51 middle leg half weight: 3.07
+thigh axis at 60 lever 60 torque N.m 0.294 of 6V stall 0.216: 1.36 of 4.8V 0.176: 1.67 middle leg half weight: 2.04
+thigh axis at 99 lever 21 torque N.m 0.103 of 6V stall 0.216: 0.48 of 4.8V 0.176: 0.59 middle leg half weight: 0.72
+hexapod_leg: One leg of a six-legged walker: hip, thigh and shin on three MG90S servos
+built in 61 ms, 13 parts, 1 error, 5 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0202 plate, W0751 thigh, W0731 thigh.seat_b, W0751 plug_hip, W0587, W0685 plug_hip.body (each with its fix under `problems` at the end)
+
+part mount (PETG): 37.69 x 42 x 34 mm (x -26.24..11.45, y -21..21, z -4.7..29.3), 12,802.9 mm³, 39 faces, 7 holes or loops through
+  (8 features built; --detail mount lists them)
+
+part coxa (PETG, printed): 119.45 x 23.2 x 45.9 mm (x -9..110.45, y -14.95..8.25, z -12.7..33.2), 34,696.4 mm³, 56 faces, 7 holes or loops through
+  (11 features built; --detail coxa lists them)
+
+part thigh (PETG, printed): 60 x 45.9 x 18 mm (x 90..150, y -22.95..22.95, z 1.25..19.25), 9,537.3 mm³, 30 faces, 8 holes or loops through
+  (8 more features built; --detail thigh lists them)
+
+part shin (PETG, printed): 35.7 x 23.2 x 86.45 mm (x 114..149.7, y -14.95..8.25, z -64.75..21.7), 16,934.3 mm³, 36 faces, 2 holes or loops through
+  (7 features built; --detail shin lists them)
+
+part plug_hip (PETG, printed): 12 x 12 x 11 mm (x -6..6, y -6..6, z -15.7..-4.7), 588.1 mm³, 8 faces, 1 hole or loop through
+  body  revolve polygon 8 points at … along -z        +588.1 mm³  [x -6..6, y -6..6, z -15.7..-4.7]
+
+part plug_thigh (PETG, printed): 12 x 11 x 12 mm (x 93..105, y -25.95..-14.95, z 4.25..16.25), 588.1 mm³, 8 faces, 1 hole or loop through
+  body  revolve polygon 8 points at … along -y        +588.1 mm³  [x 93..105, y -25.95..-14.95, z 4.25..16.25]
+
+part plug_shin (PETG, printed): the same as `plug_thigh`, at x 135..147, y -25.95..-14.95, z 4.25..16.25
+
+part servo_hip (reference): 32.3 x 12.4 x 32.5 mm (x -21.55..10.75, y -6.2..6.2, z 0..32.5), 7,390.8 mm³, 20 faces, 2 holes or loops through
+  (5 features built; --detail servo_hip lists them)
+
+part servo_thigh (reference): 32.3 x 32.5 x 12.4 mm (x 77.45..109.75, y -10.25..22.25, z 4.05..16.45), 7,390.8 mm³, 20 faces, 2 holes or loops through
+  (5 features built; --detail servo_thigh lists them)
+
+part servo_shin (reference): 12.4 x 32.5 x 32.3 mm (x 134.8..147.2, y -10.25..22.25, z -11.3..21), 7,390.8 mm³, 20 faces, 2 holes or loops through
+  (5 features built; --detail servo_shin lists them)
+
+part horn_hip (reference): 21 x 7 x 4.5 mm (x -3.5..17.5, y -3.5..3.5, z 28.7..33.2), 196.9 mm³, 10 faces, 3 holes or loops through
+  (4 features built; --detail horn_hip lists them)
+
+part horn_thigh (reference): 21 x 4.5 x 7 mm (x 95.5..116.5, y 18.45..22.95, z 6.75..13.75), 196.9 mm³, 10 faces, 3 holes or loops through
+  (4 features built; --detail horn_thigh lists them)
+
+part horn_shin (reference): 21 x 4.5 x 7 mm (x 123.5..144.5, y 18.45..22.95, z 6.75..13.75), 196.9 mm³, 10 faces, 3 holes or loops through
+  (4 features built; --detail horn_shin lists them)
+note[N0300] motion: `coxa` hinge about +z through (0, 0, 0), -50..50°: moves freely, hits nothing; nothing stops it at -50° or 50°: it swings on past either, … [more: --detail N0300]
+note[N0300] motion: `thigh` hinge about -y through (99, 0, 10.25), -50..50° on `coxa`: moves freely, hits nothing; nothing stops it at -50° or 50°: it swings … [more: --detail N0300]
+note[N0300] motion: `shin` hinge about -y through (141, 0, 10.25), -50..50° on `thigh`: moves freely, hits nothing; nothing stops it at 50°: it swings on past … [more: --detail N0300]
+note[N0313] several joints at their ends at once: with `coxa` at -50°, `thigh` at -50°, `shin` at -50°, `coxa` meets `shin`. Each moves freely on its own; if they can get there together, limit a range or make room
+note[N0655] comes apart: `servo_hip` comes off `coxa` in two moves: down 3.8 mm, then toward -x (it goes on the other way round: toward +x, then up 3.8 mm)
+note[N0655] comes apart: `servo_thigh` comes off `thigh` in two moves: toward -y 3.8 mm, then toward -x (it goes on the other way round: toward +x, then toward +y 3.8 mm)
+note[N0655] comes apart: `servo_shin` comes off `thigh` in two moves: toward -y 3.8 mm, then toward +x (it goes on the other way round: toward -x, then toward +y 3.8 mm)
+note[N0200] screws: M3 through `mount.pivot` x1 first bite into `servo_hip` 4.7 mm below the hole's face (through 4.5 mm of `mount`, then a 0.2 mm gap); driven through `plug_hip`
+note[N0200] screws: M3 through `mount.bolts` x4 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M3 through `coxa.pivot` x1 first bite into `servo_thigh` 4.7 mm below the hole's face (through 4.5 mm of `coxa`, then a 0.2 mm gap); driven through `plug_thigh`
+note[N0200] screws: M3 through `shin.pivot` x1 first bite into `servo_shin` 4.7 mm below the hole's face (through 4.5 mm of `shin`, then a 0.2 mm gap); driven through `plug_shin`
+note[N0102] stands on the table (z -64.8) on: `shin.block` within x 120.2..120.2, y -15..-15; `shin.leg` within x 120.2..120.2, y -15..-0.9
+note[N0201] hardware: M3x14 socket button screws into captive nuts in `mount.nut` (on their axis; no `nut:` written, `nut: mount.nut` says so): the nut's … [more: --detail N0201]
+note[N0201] hardware: 1x M3x14 socket button at `plug_hip.body`: 14 mm long from under the head; too short to pass through the captive nuts in `mount.nut` (W0685)
+note[N0202] bill of materials: make mount (16.3 g PETG, 12.8 cm³), coxa (44.1 g PETG, 34.7 cm³), thigh (12.1 g PETG, 9.5 cm³), shin (21.5 g PETG, 16.9 cm³), … [more: --detail N0202]
+note[N0110] gaps between parts: `mount` to `coxa` 4 mm at the closest, near (11.4, -8.7, -6.7); `mount` touches `plug_hip` over x -4..4, y -4..4, z -4.7; … [more: --detail N0110]
+note[N0604] print: `mount` lies on its -z side as modelled: 37.7 x 42 x 34 mm, 745.3 mm² on the bed; needs no support; bridges `wire.opening` 8.5 mm, `wire.opening` 8.5 mm (within the 15 mm it spans)
+note[N0604] print: `coxa` lies on its -y side (`print: -y`): 119.5 x 45.9 x 23.2 mm, 2849.3 mm² on the bed; needs no support; bridges `wire.side(+y)` 8.5 mm, `wire.side(+y)` 8.5 mm (within the 15 mm it spans)
+note[N0604] print: `thigh` lies on its +z side (`print: +z`): 59.9 x 45.9 x 18 mm, 563.4 mm² on the bed; needs support under 4 faces (120.4 mm²): … [more: --detail N0604]
+note[N0604] print: `shin` lies on its -y side (`print: -y`): 35.7 x 86.4 x 23.2 mm, 1241.5 mm² on the bed; needs no support; bridges `wire.side(+y)` 8.5 mm (within the 15 mm it spans)
+note[N0604] print: `plug_hip` lies on its +z side (`print: +z`): 12 x 12 x 11 mm, 40.6 mm² on the bed; needs support under 1 face (62.4 mm²): `body.side(3)` a … [more: --detail N0604]
+note[N0604] print: `plug_thigh` lies on its -y side (`print: -y`): 12 x 12 x 11 mm, 80.2 mm² on the bed; needs no support; bridges `body.side(7)` 6.4 mm (within the 15 mm it spans) (the same for `plug_shin`)
+note[N0602] material: `mount` PETG 16.3 g solid, about 16.3 g printed, 5.32 m of filament; `coxa` PETG 44.1 g solid, about 44.1 g printed, 14.43 m of filament; … [more: --detail N0602]
+note[N0703] balance: `coxa` with `servo_thigh`, `plug_thigh`, `horn_hip`, `thigh`, `horn_thigh`, `horn_shin`, `shin`, `servo_shin`, `plug_shin` (106.709 g) … [more: --detail N0703]
+note[N0703] balance: `thigh` with `horn_thigh`, `horn_shin`, `shin`, `servo_shin`, `plug_shin` (48.254 g) turns about the y axis through (99, 0, 10.3): centre … [more: --detail N0703]
+note[N0703] balance: `shin` with `servo_shin`, `plug_shin` (35.653 g) turns about the y axis through (141, 0, 10.3): centre of mass (137.1, -3.3, -9.1) at 19.7 … [more: --detail N0703]
+
+problems
+error[E0202] `plate` is a built-in name
+  --> design.weave:28:7
+   |  param plate = 4                   // yoke plates
+   |        ^^^^^
+   = fix: choose another name, e.g. `plate_size`
+warning[W0751] thigh: `thigh` lying on its +z side needs support under 120.4 mm²: `horn_side.end(+x)` overhangs at 86 deg from upright (50 prints), 30.1 mm² at [x 141..147.7, y 19..23, z 16.3..19.3]; `idle_side.end(+x)` overhangs at 86 deg from upright (50 prints), 30.1 mm² at [x 141..147.7, y -23..-19, z 16.3..19.3]; `horn_side.end(-x)` overhangs at 86 deg from upright (50 prints), 30.1 mm² at [x 92.3..99, y 19..23, z 16.3..19.3]; and 1 more
+  --> design.weave:85:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0731] thigh.seat_b: `seat_b` breaks into the wall of `hub` (the hole on the axis of the `thigh` hinge "thigh: + lifts the leg") near (139.8, 21.5, 13.8): it bears on a split wall there and the part cracks or works loose
+  --> design.weave:91:3
+   = fix: move or shrink `seat_b` to stay 1 mm or more clear of `hub` (the least change: its z top from 13.8 to 5.5 or less): `seat_b` spans x 123.4..139.8, y 21.5..23, z 6.7..13.8, `hub` x 95.3..144.8, y 19..23, z 6.5..14
+warning[W0751] plug_hip: `plug_hip` lying on its +z side needs support under 62.4 mm²: `body.side(3)` a flat underside sticking out 2 mm over nothing (held at one end only, or cut through on the way across, so it is no bridge), 62.4 mm² at [x -6..6, y -6..6, z -13] (`body.side(3)` faces +z)
+  --> design.weave:108:6
+   = fix: print it on its -z side, `part plug_hip material PETG print: -z {` (tried: it builds) (0 mm² of support there), or chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0587] the catalogue has no `M3x14 socket button`, so it is listed but nothing about it was checked
+  --> design.weave:165:1
+   = fix: the nearest it has: socket head screw, button head screw, flanged button head screw. A thing the catalogue does not have goes in quotes: `hardware "M3x14 socket button" x1` (tried: it builds)
+warning[W0685] plug_hip.body: the M3x14 socket button screws at `plug_hip.body` do not pass through their nuts in `mount.nut` (the nut trap on their axis): they end 0.2 mm past the nut's far face, and should stand 0.75 mm out of it so the thread takes the nut's whole height
+  --> design.weave:165:1
+   = fix: use M3x16, and say which nut it goes into: replace the line with `hardware M3x16 socket button x1 at plug_hip.body nut: mount.nut` (tried: it builds, but then W0581 on plug_hip.body warns, so adapt it)
+summarised: the full digest is 19558 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 5 warnings; first error[E0202] plate; fix: choose another name, e.g. `plate_size`; all of them, with fixes, under `problems` above
+hexapod_leg: One leg of a six-legged walker: hip, thigh and shin on three MG90S servos
+built in 60 ms, 13 parts, 1 error, 5 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0202] `plate` is a built-in name
+  --> design.weave:28:7
+   |  param plate = 4                   // yoke plates
+   |        ^^^^^
+   = fix: choose another name, e.g. `plate_size`
+warning[W0751] thigh: `thigh` lying on its +z side needs support under 120.4 mm²: `horn_side.end(+x)` overhangs at 86 deg from upright (50 prints), 30.1 mm² at [x 141..147.7, y 19..23, z 16.3..19.3]; `idle_side.end(+x)` overhangs at 86 deg from upright (50 prints), 30.1 mm² at [x 141..147.7, y -23..-19, z 16.3..19.3]; `horn_side.end(-x)` overhangs at 86 deg from upright (50 prints), 30.1 mm² at [x 92.3..99, y 19..23, z 16.3..19.3]; and 1 more
+warning[W0731] thigh.seat_b: `seat_b` breaks into the wall of `hub` (the hole on the axis of the `thigh` hinge "thigh: + lifts the leg") near (139.8, 21.5, 13.8): it bears on a split wall there and the part cracks or works loose
+warning[W0751] plug_hip: `plug_hip` lying on its +z side needs support under 62.4 mm²: `body.side(3)` a flat underside sticking out 2 mm over nothing (held at one end only, or cut through on the way across, so it is no bridge), 62.4 mm² at [x -6..6, y -6..6, z -13] (`body.side(3)` faces +z)
+warning[W0587] the catalogue has no `M3x14 socket button`, so it is listed but nothing about it was checked
+warning[W0685] plug_hip.body: the M3x14 socket button screws at `plug_hip.body` do not pass through their nuts in `mount.nut` (the nut trap on their axis): they end 0.2 mm past the nut's far face, and should stand 0.75 mm out of it so the thread takes the nut's whole height
+wrote scratch/a.png (4 views, drawn on the CPU in 68 ms)

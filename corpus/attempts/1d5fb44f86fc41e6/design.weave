@@ -1,0 +1,107 @@
+design cr_cap "Child-resistant push-and-turn cap with a click ratchet, for a printed 38 mm neck"
+
+param neck_d    = 38  in 36..40     // thread outside diameter on the neck
+param pitch     = 3   in 2.5..3.5
+param thread_c  = 0.6 in 0.4..0.8   // thread clearance, on the diameter
+param travel    = 2.6 in 2.2..2.8   // how far the outer cap is pushed down
+param pawl_t    = 1.4 in 1.2..1.8   // click arms: thicker = louder, and harder to slip
+param spring_t  = 1.4 in 1.2..1.8   // return spring: thicker = harder to push down
+param fit       = 0.3 in 0.2..0.5   // clearance between the turning parts
+
+// heights
+let z_in   = 10                     // inner cap's lower edge
+let z_seal = z_in + 12              // neck's rim, sealed by the inner cap's roof
+let z_top  = z_seal + 4             // inner cap's top
+let notch  = 2                      // depth of the push notches
+let z_arm  = z_top + travel + 0.3   // underside of the spring arms
+let z_hub  = z_arm + spring_t
+let z_und  = z_hub + travel + 0.3   // underside of the outer cap's roof
+let z_out  = z_und + 2.4
+let z_low  = 7                      // outer cap's lower edge, at rest
+let z_teeth = 18
+
+// radii
+let r_body  = neck_d/2 + thread_c/2 + 2.2
+let r_arm   = r_body + 1.8          // inside of the click arms
+let r_tip   = r_arm + pawl_t + 0.4  // crest of the ratchet teeth
+let rise    = 1.2
+let r_val   = r_tip + rise          // valley of the teeth, and the bore
+let r_rim   = r_val - 0.35          // the inner cap's rim guides the outer cap
+let r_bead  = r_rim - 0.55          // three beads snap in under that rim
+let r_out   = r_val + 2.4
+let teeth   = 18
+let step    = 360 / teeth
+
+part neck material PETG color "#e9e4d8" {
+  shoulder = cylinder(d: 52, h: 3)
+  stem     = add cylinder(d: neck_d - 1.23 * pitch, h: z_in - 3) on shoulder.top
+  thr      = add thread(d: neck_d, pitch: pitch, l: z_seal - z_in, real: true) on stem.top
+  bore     = cut hole(d: 29) on shoulder.bottom through
+}
+
+part inner material PETG color "#e8823a" print: flipped {
+  body  = cylinder(r: r_body, h: z_top - z_in) at {x: 0, y: 0, z: z_in}
+  // the rim that keeps the outer cap on; its upper side slopes so it prints without support
+  rim   = add revolve(polygon([r_body - 1, z_in], [r_rim, z_in], [r_rim, z_in + 1.6], [r_body - 1, z_in + 1.6 + r_rim - r_body + 1])) at {x: 0, y: 0, z: 0}
+  thr   = cut thread(d: neck_d + thread_c, pitch: pitch, depth: z_seal - z_in, real: true, mates: neck.thr) on body.bottom
+  // three springy click arms, root at the clockwise end
+  for k in 0..2 {
+    root[k] = add polygon([for q in [[r_body - 1, -60], [r_arm + pawl_t, -60], [r_arm + pawl_t, -55], [r_arm + pawl_t, -50], [r_body - 1, -50]]: [q[1] * cos(q[2] + 120*k), q[1] * sin(q[2] + 120*k)]], h: 5) at {x: 0, y: 0, z: z_top - 5}
+    pawl[k] = add polygon([for j in 0..23: if j <= 9 then [(r_arm + pawl_t) * cos(120*k - 56 + 5*j), (r_arm + pawl_t) * sin(120*k - 56 + 5*j)] else if j <= 12 then [(r_val - fit - rise * (12 - j) * 3.3 / step) * cos(120*k - 0.8 - (12 - j) * 3.3), (r_val - fit - rise * (12 - j) * 3.3 / step) * sin(120*k - 0.8 - (12 - j) * 3.3)] else [r_arm * cos(120*k - 0.8 - (j - 13) * 5.5), r_arm * sin(120*k - 0.8 - (j - 13) * 5.5)]], h: 5) at {x: 0, y: 0, z: z_top - 5}
+  }
+  // one push notch per click, so the lugs always drop straight in
+  notches = cut box(5, 4.2, h: notch) at {x: r_body - 1.3, y: 0, z: z_top - notch} repeat teeth around z
+}
+
+part spring soft material PETG color "#3a7be8" print: flipped {
+  hub  = cylinder(d: 13, h: spring_t) at {x: 0, y: 0, z: z_arm}
+  for k in 0..2 {
+    arm[k] = add stroke([for j in 0..8: [(4 + 10*j/8) * cos(120*k + 16*j), (4 + 10*j/8) * sin(120*k + 16*j)]], w: 4.4, h: spring_t, round: true) at {x: 0, y: 0, z: z_arm}
+    pad[k] = add cylinder(d: 4, h: z_arm - z_top) at {x: 14 * cos(120*k + 128), y: 14 * sin(120*k + 128), z: z_top}
+  }
+  eye  = cut hole(d: 5.4) on hub.top through
+}
+
+part outer material PETG color "#f4f4f2" print: flipped {
+  shell  = cylinder(r: r_out, h: z_out - z_low) at {x: 0, y: 0, z: z_low}
+  // ratchet teeth: steep towards closing, a long ramp towards opening
+  ratchet = cut polygon([for i in 0..teeth - 1, j in 0..4: [(r_tip + rise * j / 4) * cos(step * (i + j * 0.249)), (r_tip + rise * j / 4) * sin(step * (i + j * 0.249))]], h: z_und - z_teeth) at {x: 0, y: 0, z: z_teeth}
+  bore   = cut revolve(polygon([0, z_low], [r_val - 0.05, z_low], [r_bead, z_low + 1.6], [r_bead, z_in - 0.5], [r_val, z_in - 0.1], [r_val, z_teeth], [0, z_teeth])) at {x: 0, y: 0, z: 0}
+  // three beads of 40 degrees, not a full ring: the skirt can go slightly three-cornered as it snaps on
+  gaps   = cut polygon([0, 0], [for j in 0..16: [(r_val + 0.03) * cos(20 + 5*j), (r_val + 0.03) * sin(20 + 5*j)]], h: z_in - z_low + 0.5) at {x: 0, y: 0, z: z_low} repeat 3 around z
+  ring   = add tube(od: 2 * (r_body - 0.3), id: 2 * (r_body - 3.6), h: z_und - z_top - travel - 0.6) at {x: 0, y: 0, z: z_top + travel + 0.6}
+  lugs   = add box(3.3, 3, h: z_und - z_top - travel + notch) at {x: r_body - 1.95, y: 0, z: z_top + travel - notch} repeat 6 around z
+  boss   = add cylinder(d: 11, h: z_und - z_hub) at {x: 0, y: 0, z: z_hub}
+  pin    = add cylinder(d: 5, h: spring_t) at {x: 0, y: 0, z: z_arm}
+  grip   = cut cylinder(d: 3, h: z_out - z_low - 5) at {x: r_out + 0.8, y: 0, z: z_low} repeat 36 around z
+  soft   = chamfer shell.top.edges 1.2
+  line1  = cut text("PUSH DOWN", size: 6, bold: true, spacing: 0.3, h: 0.6) on shell.top at {x: 0, y: 5}
+  line2  = cut text("& TURN", size: 6, bold: true, spacing: 0.3, h: 0.6) on shell.top at {x: 0, y: -5}
+}
+
+assembly {
+  inner  screw +z at {x: 0, y: 0, z: 0} lead pitch range [0, 1440] "unscrews off the neck"
+  spring hinge +z at {x: 0, y: 0, z: 0} on inner continuous "turn without pushing: clicks"
+  outer  slide -z on spring range [0, travel] "push down"
+}
+
+check single_solid(inner)
+check single_solid(outer)
+check min_wall(outer) >= 1.4
+check min_wall(inner) >= 1.2
+
+// Loads: one click, closing hard, pushing down, snapping together, opening
+loadcase click { fixed inner.thr
+  load 0.9 mm on inner.pawl0.side(12) toward -x }
+loadcase closing { fixed inner.thr
+  load 30 N on inner.pawl0.side(13) toward -y }
+loadcase pushed { fixed spring.hub.top
+  load (travel) mm on spring.pad0.bottom, spring.pad1.bottom, spring.pad2.bottom toward +z }
+loadcase opening { fixed outer.shell.side
+  load 35 N on outer.lugs[1].side(+y) toward -y }
+check flex_strain(inner, case: click) <= 0.02
+check flex_force(inner, case: click) <= 5 N
+check safety_factor(inner, case: closing) >= 2
+check flex_strain(spring, case: pushed) <= 0.02
+check flex_force(spring, case: pushed) <= 40 N
+check safety_factor(outer, case: opening) >= 2

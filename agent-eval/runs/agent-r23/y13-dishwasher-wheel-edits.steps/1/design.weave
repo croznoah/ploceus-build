@@ -1,0 +1,61 @@
+design dishwasher_roller "clip-on roller for the lower basket, 38 mm on a 7 mm grooved pin"
+
+// ---- measure these on your basket ----
+param pin_d = 7 in 5..9            // steel pin
+param groove_d = 6 in 4.4..8.4     // pin thickness at the bottom of its groove
+param groove_x = 15 in 13..30      // basket bracket to the near edge of the groove
+param groove_w = 2 in 1.6..5       // groove width
+param tip = 2 in 1..6              // full-size pin past the groove
+// ---- the wheel ----
+param wheel_d = 38 in 30..50
+param tread_w = 12 in 8..12
+param play = 0.4 in 0.2..0.8       // pin to bore, on the diameter
+param rim = 3
+param web = 4
+param finger_t = 1.6
+param finger_l = 9.5               // free length of the clip fingers
+
+let axle = wheel_d / 2
+let x0 = 0.5                       // gap to the bracket
+let bore_d = pin_d + play
+let lip_d = groove_d + 0.3
+let lip_out = groove_x + groove_w - 0.2   // holding face, 0.2 inside the groove's outer wall
+let lip_flat = 0.8
+let ramp = (bore_d - lip_d) / 2 * 1.6
+let clip_od = bore_d + 2 * finger_t
+let root = lip_out - finger_l
+let hub_od = bore_d + 7
+
+part pin reference {
+  plate = box(x: 2, y: 24, z: 20) at {x: -1, y: 0, z: axle - 4}
+  rod   = add cylinder(d: pin_d, h: groove_x + groove_w + tip) at {x: 0, y: 0, z: axle} along +x
+  groove = cut tube(od: pin_d + 2, id: groove_d, h: groove_w) at {x: groove_x, y: 0, z: axle} along +x
+  nose  = chamfer rod.top.edges 0.6
+}
+
+part wheel material ASA print: -x {
+  tyre  = cylinder(d: wheel_d, h: tread_w) at {x: x0, y: 0, z: axle} along +x
+  dish  = cut cylinder(d: wheel_d - 2 * rim, h: tread_w) at {x: x0 + web, y: 0, z: axle} along +x
+  hub   = add cylinder(d: hub_od, h: root - x0) at {x: x0, y: 0, z: axle} along +x
+  clip  = add cylinder(d: clip_od, h: lip_out - root + 0.01) at {x: root - 0.01, y: 0, z: axle} along +x
+  bore  = cut revolve(polygon([0, 0], [bore_d/2, 0], [bore_d/2, lip_out - lip_flat - ramp - x0], [lip_d/2, lip_out - lip_flat - x0], [lip_d/2, lip_out - x0 + 1], [0, lip_out - x0 + 1])) at {x: x0, y: 0, z: axle} along +x
+  slits = cut box(x: finger_l + 1, y: clip_od, z: 1.2) at {x: root + (finger_l + 1) / 2, y: clip_od / 2, z: axle - 0.6} repeat 6 around tyre.side
+  heel  = fillet edges(hub.top, clip.side) 0.8
+  drain = cut cylinder(d: 5, h: web + 2) at {x: x0 - 1, y: 0, z: axle + 11.6} along +x repeat 6 around tyre.side
+  soft  = fillet tyre.top.edges 1
+  foot  = chamfer edges(tyre.bottom, tyre.side) 0.6
+  mouth = chamfer edges(tyre.bottom, bore) 0.5
+}
+
+assembly { wheel hinge +x at {x: 0, y: 0, z: axle} continuous "rolls on the pin" }
+check single_solid(wheel)
+check min_wall(wheel) >= 1.5
+
+// a full basket pulled out over the door: 60 N on one roller, in 70 degC water
+ambient 70 degC
+fixed wheel.bore.side(2) within x 0..7   // the unsplit part of the bore
+load 60 N on wheel.tyre.side toward +z
+// ASA keeps about half its strength at 70 degC, so 6 here is about 3 hot. (heat_safety is no use here:
+// it takes the bore as clamped to the pin and unable to grow, but it has play and turns freely.)
+check safety_factor(wheel) >= 6
+check keeps_shape(wheel)

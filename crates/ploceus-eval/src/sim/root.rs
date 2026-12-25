@@ -56,8 +56,15 @@ pub(crate) fn bound(pname: &str, mesh: &Mesh, case: &LoadCase, mat: &SimMat) -> 
     if sups.is_empty() {
         return None;
     }
-    let n_s = sups.len() as f64 * 3.0;
-    let cs = sups.iter().flat_map(|t| t.iter()).fold(Vec3::ZERO, |a, p| a + *p) * (1.0 / n_s);
+    // (The middle of what it is held by, by area: where a face's corners crowd is no matter.)
+    let (area, sum) = sups.iter().fold((0.0, Vec3::ZERO), |(area, sum), [a, b, c]| {
+        let w = (*b - *a).cross(*c - *a).length();
+        (area + w, sum + (*a + *b + *c) * (w / 3.0))
+    });
+    if area <= 0.0 {
+        return None;
+    }
+    let cs = sum * (1.0 / area);
     let wsum: f64 = pf.iter().map(|p| p.f.length()).sum();
     if wsum <= 0.0 {
         return None;
@@ -67,6 +74,8 @@ pub(crate) fn bound(pname: &str, mesh: &Mesh, case: &LoadCase, mat: &SimMat) -> 
     // way from the supports to the loads, and square to the part's own axes near it (a peg's
     // root is a face of the part, not a slanted cut through it).
     let e = (cl - cs).try_normalized()?;
+    // (Next to nothing off an axis is that axis: a cut that leans takes a corner of a flat end.)
+    let e = [Vec3::X, Vec3::Y, Vec3::Z].into_iter().find(|a| a.dot(e).abs() > 0.998).map_or(e, |a| a * a.dot(e).signum());
     let mut ways = vec![e];
     for a in [Vec3::X, Vec3::Y, Vec3::Z] {
         let d = a.dot(e);
@@ -109,7 +118,11 @@ fn along(mesh: &Mesh, mat: &SimMat, sups: &[&[Vec3; 3]], pf: &[super::beam::PF],
     let mut best: Option<Bound> = None;
     // The first just inside the last of the supports: where a peg held by its outside comes
     // out of its hole, all the load is still in the peg, and past it in what the peg is on.
-    let at = |k: usize| if k == 0 { s0 - 1e-3 } else { s0 + (s1 - s0) * k as f64 / STATIONS as f64 };
+    // (Not where it stands on a flat end: there is nothing of it inside that.)
+    let back = sups.iter().flat_map(|t| t.iter()).map(|p| proj(*p)).fold(f64::INFINITY, f64::min);
+    let wide = sups.iter().flat_map(|t| t.iter()).map(|p| (*p - cs - e * proj(*p)).length()).fold(0.0, f64::max);
+    let inside = s0 - back > 0.1 * wide;
+    let at = |k: usize| if k > 0 { s0 + (s1 - s0) * k as f64 / STATIONS as f64 } else if inside { s0 - 1e-3 } else { s0 + (s1 - s0) * 0.25 / STATIONS as f64 };
     let cuts = each(4, STATIONS, |k| slice(mesh, cs, e, u, v, at(k), mat.core.as_ref()));
     for (k, sl) in cuts.into_iter().enumerate() {
         let s = at(k);

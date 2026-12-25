@@ -1,0 +1,96 @@
+mower_blade_adapter: Keyed steel hub: 7/8 in crankshaft to a 20 mm bore mower blade
+built in 2844 ms, 6 parts, 1 error, 3 warnings; 1 of 8 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0515 hub.centre, W0520 hub, W0544 key (each with its fix under `problems` at the end)
+
+part hub (aisi4140, machined): 72 x 72 x 42.5 mm (x -36..36, y -36..36, z -2.5..40), 66,592.1 mm³, 22 faces, keeps 13.6 ml of water standing after a rinse (33 mm deep), 2 holes or loops through
+  centre  hole d10                                        FAILED (see problems)
+  (11 more features built; --detail hub lists them)
+
+part washer (aisi1045, machined): 30 x 30 x 4 mm (x -15..15, y -15..15, z -7..-3), 2,513.3 mm³, 4 faces, stays on `blade`, `centre_bolt` as modelled, 1 hole or loop through
+  (2 more features built; --detail washer lists them)
+
+part blade (reference): 500 x 55 x 3 mm (x -250..250, y -27.5..27.5, z -3..0), 81,255.9 mm³, 9 faces, 3 holes or loops through
+  (3 features built; --detail blade lists them)
+
+part crank (reference): 22.225 x 22.225 x 60 mm (x -11.113..11.113, y -11.113..11.113, z 7..67), 20,846.4 mm³, 9 faces
+  (3 features built; --detail crank lists them)
+
+part key (reference): 4.763 x 4.762 x 25.4 mm (x -2.381..2.381, y 8.467..13.23, z 7..32.4), 576.1 mm³, 6 faces
+  bar  box 4.763x4.763x25.4 at …        +576.1 mm³  [x -2.38..2.38, y 8.47..13.23, z 7..32.4]
+
+part centre_bolt (reference): 16.501 x 14.29 x 37.75 mm (x -8.25..8.25, y -7.145..7.145, z -13..24.75), 3,311.6 mm³, 10 faces
+  (2 features built; --detail centre_bolt lists them)
+
+checks
+  pass  single_solid(hub, washer)  [C0101]
+  FAIL  makeable(hub, washer)  (`hub`, machined: no straight cutter reaches `relief.side` and `relief.opening` and `bore.floor` from any side: 614.7 mm²; 2 inside corners too tight for how deep they are: 0.4 mm radius 30.5 mm deep takes a cutter 38.1 times as long as it is wide)  [C0109]
+  pass  safety_factor(hub, case: strike) >= 1.5  (safety_factor(hub, case: strike) is 3.05 (against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; peak 243 MPa at (-2.2, 13.3, 26), where `kw_r.face` meets `keyway.side(+y)`) in case strike [FEA: 34,618 quadratic tets, 1175 ms; fine … [more: --detail all]
+  pass  safety_factor(hub, case: kick) >= 2  (safety_factor(hub, case: kick) is 138 (against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; peak 5.37 MPa at (12.2, -6.6, 8.3), on `relief.side`) in case kick [FEA: 63,954 quadratic tets, 2587 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  fatigue(hub, case: running) >= 2  (fatigue(hub, case: running) is 83.5 for 10 million cycles from nothing to the full load (fatigue factor: the amplitude Steel 4140 (pre-hardened) allows over the 3.78 MPa it gets; it lasts over 10⁸ cycles (beyond the S-N data), data: thermal and fatigue … [more: --detail all]
+  pass  key_break_nm / engine_nm >= 10  (key_break_nm / engine_nm is 29.902)  [C0001]
+  pass  bolt_break_n / bolt_n >= 2  (bolt_break_n / bolt_n is 3.218)  [C0001]
+  pass  min_wall(hub) >= 3  (min_wall(hub) is 5.31 mm, between `keyway.side(+y)` and `root.face` near (3.3, 16, 13.4))  [C0201]
+note[N0102] stands on `centre_bolt` (z -7) on: `washer.disc` within x -15..15, y -15..15; `washer.eye` within x -5..5, y -5..5
+note[N0201] hardware: 2x M8x16 hex head screw at `blade.holes`: 16 mm long from under the head; thread 12 mm into `hub`
+note[N0201] hardware: 1x 3/8-24 x 1-1/4 in hex bolt, grade 8, threadlocker, 50 N*m (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x 3/16 in square key, 1 in long, plain 1018 steel (not hardened) (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make hub (522.7 g Steel 4140 (pre-hardened), 66.6 cm³), washer (19.7 g Steel 1045 (cold drawn), 2.5 cm³); buy 2x M8x16 hex head … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `hub`: 6 (4 along y [x -2.4, y 10.9..13, z 40] [x 2.4, y 10.9..13, z 40] [x 2.4, y 10.9..13, z 9.5] … [more: --detail N0111]
+note[N0110] gaps between parts: `hub` to `washer` 0.5 mm at the closest, near (9.9, 0, -2.8); `hub` touches `blade` over x -35..35, y -27.5..27.5, z 0; `hub` … [more: --detail N0110]
+note[N0760] making: `washer`, machined, of Steel 1045 (cold drawn): held 2 ways up, cut from -z, +z; a cutter reaches every face, no sharp inside corners, 1 hole a drill makes, walls 0.8 mm or more
+note[N0600] structural: `hub` case strike, FEA: 34,618 quadratic tets, 1175 ms: deflection 0.0245 mm at (2.4, 11.4, 24) toward (0.991, -0.081, 0.104); stress … [more: --detail N0600]
+note[N0600] structural: `hub` case kick, FEA: 63,954 quadratic tets, 2587 ms: deflection 0.00231 mm at (-36, 0, 1) toward (-0.267, 0.002, 0.964); stress 5.37 … [more: --detail N0600]
+note[N0600] structural: `hub` case running, FEA: 63,954 quadratic tets, 2577 ms: deflection 0.000734 mm at (-33.5, 13.2, 1) toward (-0.357, -0.934, 0.008); … [more: --detail N0600]
+note[N0702] water: `hub` fills with up to 13.65 ml in 1 basin(s), 13.65 ml stays after draining: basin 1 on `hub.bore.floor`: 13.65 ml, 33 mm deep, lowest at … [more: --detail N0702]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case strike: 2 loads, 1 support
+    force 31.935 kN over hub.keyway.side(+x) (48.6 mm², 1 face) toward +x on `hub`
+    force 31.935 kN over hub.bore.side (1,983.1 mm², 1 face) toward -x on `hub`, along the face: it drags on it and does not push into it
+    fixed hub.drive on `hub` (512.7 mm², 1 face, facing several ways)
+  case kick: 1 load, 1 support
+    torque 60 N·m over hub.flange.bottom (3,464.8 mm², 1 face) around +y on `hub`
+    fixed hub.bore on `hub` (2,588.1 mm², 2 faces, facing +z tilted 13.7° toward +y)
+  case running: 1 load, 1 support
+    torque 47.473 N·m over hub.flange.bottom (3,464.8 mm², 1 face) around +z on `hub`
+    fixed hub.bore on `hub` (2,588.1 mm², 2 faces, facing +z tilted 13.7° toward +y)
+
+precision (on the drawing)
+  hub.bore: Ø22.24 H7 (+0.021/0): 22.24 to 22.261 mm
+  hub: ISO 2768-1 class m
+
+problems
+error[E0515] hub.centre: `pilot.bottom` is the face `pilot` stands on, so it is inside the part (`pilot.bottom` faces +z)
+  --> design.weave:40:32
+   |  centre  = cut hole(d: 10) on pilot.bottom at {x: 0, y: 0} through
+   |                               ^^^^^^^^^^^^
+   = fix: `pilot.top` is its far end; to work on the face below it, use the face `pilot` was placed on (`pilot.top` faces -z)
+warning[W0520] parts `hub` and `key` overlap: 0.147 mm³ of both, within x -2.381..2.381, y 13.117..13.23, z 9.5..32.4
+  --> design.weave:61:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`; a press fit that is meant to be this tight: `accept W0520 key "press fit"`
+   = may only come from `hub.centre` failing: fix that first, then look at this again
+warning[W0544] key: `key` sits in `hub` with its top 7.6 mm below the rim and 0.1 mm beside it at the closest: fingers cannot get beside it to lift it out (a fingertip needs about 15 mm of room beside it, or it standing 10 mm above the wall, on two opposite sides)
+  --> design.weave:61:6
+   = fix: cut a finger notch into two opposite walls, down past its top; or make the hollow shallower so it stands up out of it; or give it room beside it. If something holds it in on purpose (a lid, screws), this does not apply
+   = may only come from `hub.centre` failing: fix that first, then look at this again
+warning[W0520] parts `hub` and `centre_bolt` overlap: 673.381 mm³ of both, within x -4.75..4.75, y -4.75..4.75, z -2.5..7
+  --> design.weave:64:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `hub.centre` failing: fix that first, then look at this again
+summarised: the full digest is 11948 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 3 warnings; 1 of 8 checks FAILED; first error[E0515] hub.centre; fix: `pilot.top` is its far end; to work on the face below it, use the face `pilot` was placed on (`pilot.top` faces -z); all of them, with fixes, under `problems` above
+mower_blade_adapter: Keyed steel hub: 7/8 in crankshaft to a 20 mm bore mower blade
+built in 392 ms, 6 parts, 1 error, 3 warnings; 1 of 8 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  makeable(hub, washer)  (`hub`, machined: no straight cutter reaches `relief.side` and `relief.opening` and `bore.floor` from any side: 614.7 mm²; 2 inside corners too tight for how deep they are: 0.4 mm radius 30.5 mm deep takes a cutter 38.1 times as long as it is wide)  [C0109]
+error[E0515] hub.centre: `pilot.bottom` is the face `pilot` stands on, so it is inside the part (`pilot.bottom` faces +z)
+  --> design.weave:40:32
+   |  centre  = cut hole(d: 10) on pilot.bottom at {x: 0, y: 0} through
+   |                               ^^^^^^^^^^^^
+   = fix: `pilot.top` is its far end; to work on the face below it, use the face `pilot` was placed on (`pilot.top` faces -z)
+warning[W0520] parts `hub` and `key` overlap: 0.147 mm³ of both, within x -2.381..2.381, y 13.117..13.23, z 9.5..32.4
+warning[W0544] key: `key` sits in `hub` with its top 7.6 mm below the rim and 0.1 mm beside it at the closest: fingers cannot get beside it to lift it out (a fingertip needs about 15 mm of room beside it, or it standing 10 mm above the wall, on two opposite sides)
+warning[W0520] parts `hub` and `centre_bolt` overlap: 673.381 mm³ of both, within x -4.75..4.75, y -4.75..4.75, z -2.5..7
+wrote a.png (4 views, drawn on the CPU in 166 ms)
+wrote b.png (4 views, drawn on the CPU in 33 ms)

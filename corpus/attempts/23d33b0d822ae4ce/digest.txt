@@ -1,0 +1,197 @@
+wall_pulley: Swivelling wall pulley for a 6 mm clothes line, 30 kg of washing
+built in 155 ms, 10 parts, 9 errors, 3 warnings; 1 of 5 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0341 fork.shape, E0514 sheave_a.bolts, E0514 sheave_a.heads, E0514 sheave_a.far, E0514 sheave_a.nuts, E0514 sheave_b.bolts and 6 more (each with its fix under `problems` at the end)
+
+part bracket (s355, sheet): 42 x 100 x 75.8 mm (x 0..42, y -50..50, z -37.6..38.2), 26,993.4 mm³, 36 faces, 6 holes or loops through
+  (5 more features built; --detail bracket lists them)
+
+part fork (s355, sheet): 89 x 26 x 66 mm (x 15..104, y -13..13, z -33..33), 23,786.6 mm³, 46 faces, 4 holes or loops through
+  shape   polygon(…, …, …, …, …, …, …, …, h: 60)                  FAILED (see problems)
+  (7 more features built; --detail fork lists them)
+
+part sheave_a (ASA, printed): 72 x 8.5 x 72 mm (x 53..125, y -8.5..0, z -36..36), 24,695.9 mm³, 11 faces, 1 hole or loop through
+  bolts  hole d3.4                                 FAILED (see problems)
+  heads  cylinder d6.3 h3.5                        FAILED (see problems)
+  far    hole d3.4                                 FAILED (see problems)
+  nuts   hex af5.8                                 FAILED (see problems)
+  (1 more feature built; --detail sheave_a lists them)
+
+part sheave_b (ASA, printed): 72 x 8.5 x 72 mm (x 53..125, y 0..8.5, z -36..36), 24,695.9 mm³, 11 faces, 1 hole or loop through
+  bolts  hole d3.4                                 FAILED (see problems)
+  heads  cylinder d6.3 h3.5                        FAILED (see problems)
+  far    hole d3.4                                 FAILED (see problems)
+  nuts   hex af5.8                                 FAILED (see problems)
+  (1 more feature built; --detail sheave_b lists them)
+
+part spacer_a (s235, machined): 12 x 6.5 x 12 mm (x 83..95, y 3.5..10, z -6..6), 391.9 mm³, 4 faces, 1 hole or loop through
+  body  tube d12/8.2 at … along +y        +391.9 mm³  [x 83..95, y 3.5..10, z -6..6]
+
+part spacer_b (s235, machined): 12 x 6.5 x 12 mm (x 83..95, y -10..-3.5, z -6..6), 391.9 mm³, 4 faces, 1 hole or loop through
+  body  tube d12/8.2 at … along -y        +391.9 mm³  [x 83..95, y -10..-3.5, z -6..6]
+
+part bearing (reference): 22 x 7 x 22 mm (x 78..100, y -3.5..3.5, z -11..11), 2,179.8 mm³, 12 faces, 1 hole or loop through
+  (3 features built; --detail bearing lists them)
+
+part washer_lo (reference): 16 x 16 x 1.6 mm (x 20..36, y -8..8, z -34.6..-33), 233 mm³, 4 faces, 1 hole or loop through
+  ring  tube d16/8.4        +233 mm³  [x 20..36, y -8..8, z -34.6..-33]
+
+part washer_hi (reference): the same as `washer_lo`, at x 20..36, y -8..8, z 33..34.6
+
+part rope (reference): 163.05 x 6 x 66.1 mm (x 55.95..219, y -3..3, z -33.05..33.05), 10,021 mm³, 3 faces
+  line  sweep circle d6 along path of 4 points     +10,021 mm³  [x 55.95..219, y -3..3, z -33.05..33.05]
+
+checks
+  pass  single_solid(bracket)  [C0101]
+  pass  single_solid(fork)  [C0101]
+  FAIL  makeable(bracket, fork, spacer_a)  (`bracket`, bent from sheet: 2 bends tighter than Steel S355 takes: 3 mm inside, where 3 mm sheet needs 5.1 mm or it cracks; `fork`, bent from sheet: 4 bends tighter than Steel S355 takes: 3 mm inside, where 3 mm sheet needs 5.1 mm or it cracks)  [C0109]
+  pass  min_wall(sheave_a) >= 1.6  (min_wall(sheave_a) is 3.101 mm, between `body.side(3)` and `body.round(5)` near (123.9, -6.9, -1.6))  [C0201]
+  pass  gap(sheave_a, fork) >= 1.2  (gap(sheave_a, fork) is 1.5 mm at the closest, near (97.5, -9.3, 0), between `sheave_a.body` and `fork.cheeks`)  [C0202]
+note[N0300] motion: `fork` hinge about +z through (28, 0, 0), -90..90°: moves freely, hits nothing; nothing stops it at -90° or 90°: it swings on past either, … [more: --detail N0300]
+note[N0300] motion: `sheave_a` hinge about +y through (89, 0, 0), 0..360° on `fork`: moves freely, hits nothing
+note[N0201] hardware: 1x M8x90 hex bolt at `bracket.pin`: 90 mm long from under the head; held by a lock nut and washer against `bracket`, 75.8 mm from the face it goes in at, 3 mm of the bolt past it
+note[N0201] hardware: 1x M8x40 hex bolt at `fork.axle`: 40 mm long from under the head; held by a lock nut and washer against `fork`, 26 mm from the face it goes in at, 2.8 mm of the bolt past it
+note[N0201] hardware: 1x 608 bearing at `sheave_a.body`: in a d17 hole right through
+note[N0201] hardware: 4x 8 x 60 mm hex coach screw, zinc plated, with washer and 10 mm wall plug (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make bracket (211.9 g Steel S355, 27 cm³), fork (186.7 g Steel S355, 23.8 cm³), sheave_a (26.4 g ASA, 24.7 cm³), sheave_b (26.4 … [more: --detail N0202]
+note[N0110] gaps between parts: `bracket` to `fork` 1.6 mm at the closest, near (42, -3.9, -33.8); `bracket` touches `washer_lo` over x 20..36, y -8..8, z … [more: --detail N0110]
+note[N0604] print: `sheave_a` lies on its -y side (`print: -y`): 72 x 72 x 8.5 mm, 3616 mm² on the bed; needs no support
+note[N0604] print: `sheave_b` lies on its +y side (`print: +y`): 72 x 72 x 8.5 mm, 3616 mm² on the bed; needs no support
+note[N0602] material: `sheave_a` ASA 26.4 g solid, about 26.4 g printed, 10.27 m of filament; `sheave_b` ASA 26.4 g solid, about 26.4 g printed, 10.27 m of … [more: --detail N0602]
+note[N0760] making: `bracket`, bent from sheet, of Steel S355: 3 mm sheet, 2 bends, 148.7 × 100 mm flat; one thickness, holes and strips wide enough
+note[N0760] making: `spacer_a`, machined, of Steel S235: held 2 ways up, cut from -y, +y; a cutter reaches every face, no sharp inside corners, 1 hole a drill makes, walls 0.8 mm or more
+note[N0760] making: `spacer_b`, machined, of Steel S235: held 2 ways up, cut from -y, +y; a cutter reaches every face, no sharp inside corners, 1 hole a drill makes, walls 0.8 mm or more
+note[N0703] balance: `fork` with `bearing`, `spacer_a`, `spacer_b`, `rope`, `sheave_a`, `sheave_b` (260.855 g) turns about the z axis through (28, 0, 0): … [more: --detail N0703]
+note[N0703] balance: `sheave_a` with `sheave_b` (52.849 g) runs true: its centre of mass is on its axis, inertia 30848 g·mm² about it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case line: 1 load, 2 supports; the loads add up to 764.089 N toward +x
+    force 764.089 N over sheave_a.body (9,125 mm², 11 faces: `body.bottom`, `body.side(2)`, `body.round(3)`, `body.side(3)`, `body.round(4)`, …) toward +x on `sheave_a`; about its hinge that is 1.285 N·m around -y
+    fixed bracket.screws on `bracket` (339.3 mm², 1 face, facing several ways)
+    rests on bracket.plate.side(-x) on `bracket` (5,826 mm², 1 face, facing -x), with the ends of `bend_u` level with it: they rest there too
+
+problems
+error[E0341] fork.shape: the corner radii at points 3 and 4 do not fit on the 15 mm segment between them
+  --> design.weave:53:22
+   |  shape  = intersect polygon([bridge_x - 10, -cheek_h/2], [bridge_x + 8, -cheek_h/2, r: 10], [axle_x, -15, r: 20], [axle_x + 15, -15, r: 14.9], [axle_x + 15, 15, r: 14.9], [axle_x, 15, r: 20], [bridge_x + 8, cheek_h/2, r: 10], [bridge_x - 10, cheek_h/2], h: 60) at {x: 0, y: 30, z: 0} along -y
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / 2)` keeps a radius in step with a side a param sets
+error[E0514] sheave_a.bolts: `body` has no face `side(-y)`
+  --> design.weave:70:31
+   |  bolts = cut hole(d: 3.4) on body.side(-y) at up through
+   |                              ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(5)` (tried: it builds)? (it faces -y)
+error[E0514] sheave_a.heads: `body` has no face `side(-y)`
+  --> design.weave:71:43
+   |  heads = cut cylinder(d: 6.3, h: 3.5) on body.side(-y) at up
+   |                                          ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(5)` (tried: it builds)? (it faces -y)
+   = may only come from `sheave_a.bolts` failing: fix that first, then look at this again
+error[E0514] sheave_a.far: `body` has no face `side(-y)`
+  --> design.weave:72:31
+   |  far   = cut hole(d: 3.4) on body.side(-y) at dn through
+   |                              ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(5)` (tried: it builds)? (it faces -y)
+   = may only come from `sheave_a.bolts` failing: fix that first, then look at this again
+error[E0514] sheave_a.nuts: `body` has no face `side(-y)`
+  --> design.weave:73:39
+   |  nuts  = cut hex(af: 5.8, h: 4.3) on body.side(-y) at dn
+   |                                      ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(5)` (tried: it builds)? (it faces -y)
+   = may only come from `sheave_a.bolts` failing: fix that first, then look at this again
+error[E0514] sheave_b.bolts: `body` has no face `side(+y)`
+  --> design.weave:77:31
+   |  bolts = cut hole(d: 3.4) on body.side(+y) at dn through
+   |                              ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(5)` (tried: it builds)? (it faces +y)
+error[E0514] sheave_b.heads: `body` has no face `side(+y)`
+  --> design.weave:78:43
+   |  heads = cut cylinder(d: 6.3, h: 3.5) on body.side(+y) at dn
+   |                                          ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(5)` (tried: it builds)? (it faces +y)
+   = may only come from `sheave_b.bolts` failing: fix that first, then look at this again
+error[E0514] sheave_b.far: `body` has no face `side(+y)`
+  --> design.weave:79:31
+   |  far   = cut hole(d: 3.4) on body.side(+y) at up through
+   |                              ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(5)` (tried: it builds)? (it faces +y)
+   = may only come from `sheave_b.bolts` failing: fix that first, then look at this again
+error[E0514] sheave_b.nuts: `body` has no face `side(+y)`
+  --> design.weave:80:39
+   |  nuts  = cut hex(af: 5.8, h: 4.3) on body.side(+y) at up
+   |                                      ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(5)` (tried: it builds)? (it faces +y)
+   = may only come from `sheave_b.bolts` failing: fix that first, then look at this again
+warning[W0766] bracket: `bracket` (Steel S355, bent from sheet): 2 bends tighter than Steel S355 takes: 3 mm inside, where 3 mm sheet needs 5.1 mm or it cracks
+  --> design.weave:43:6
+   = fix: 5.1 mm inside and 8.1 mm outside
+warning[W0588] sheave_a.body: the hole `sheave_a.body` is d17, too small for the 608 bearing: it goes in a d22 hole
+  --> design.weave:105:1
+   = fix: cut it for the part: `body = cut hole(608 bearing) on …`, which takes the size, depth and fit from the catalogue
+   = may only come from `sheave_a.bolts` failing: fix that first, then look at this again
+warning[W0740] `sheave_a` is loaded in case `line` (764 N) and moves on a joint, with no `fixed` on it, so its strength under this load is not checked yet
+  --> design.weave:116:3
+   = fix: `check assembly_safety(sheave_a) >= 2` (not tried in time, so build it to check) solves it together with what it lies on; or, held by a pin or a bearing, add `fixed sheave_a.<feature>.<face>` where that carries it
+   = may only come from `sheave_a.bolts` failing: fix that first, then look at this again
+summarised: the full digest is 14461 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 9 errors, 3 warnings; 1 of 5 checks FAILED; first error[E0341] fork.shape; fix: make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / …; all of them, with fixes, under `problems` above
+wall_pulley: Swivelling wall pulley for a 6 mm clothes line, 30 kg of washing
+built in 154 ms, 10 parts, 9 errors, 3 warnings; 1 of 5 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  makeable(bracket, fork, spacer_a)  (`bracket`, bent from sheet: 2 bends tighter than Steel S355 takes: 3 mm inside, where 3 mm sheet needs 5.1 mm or it cracks; `fork`, bent from sheet: 4 bends tighter than Steel S355 takes: 3 mm inside, where 3 mm sheet needs 5.1 mm or it cracks)  [C0109]
+error[E0341] fork.shape: the corner radii at points 3 and 4 do not fit on the 15 mm segment between them
+  --> design.weave:53:22
+   |  shape  = intersect polygon([bridge_x - 10, -cheek_h/2], [bridge_x + 8, -cheek_h/2, r: 10], [axle_x, -15, r: 20], [axle_x + 15, -15, r: 14.9], [axle_x + 15, 15, r: 14.9], [axle_x, 15, r: 20], [bridge_x + 8, cheek_h/2, r: 10], [bridge_x - 10, cheek_h/2], h: 60) at {x: 0, y: 30, z: 0} along -y
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / 2)` keeps a radius in step with a side a param sets
+error[E0514] sheave_a.bolts: `body` has no face `side(-y)`
+  --> design.weave:70:31
+   |  bolts = cut hole(d: 3.4) on body.side(-y) at up through
+   |                              ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(5)` (tried: it builds)? (it faces -y)
+error[E0514] sheave_a.heads: `body` has no face `side(-y)`
+  --> design.weave:71:43
+   |  heads = cut cylinder(d: 6.3, h: 3.5) on body.side(-y) at up
+   |                                          ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(5)` (tried: it builds)? (it faces -y)
+   = may only come from `sheave_a.bolts` failing: fix that first, then look at this again
+error[E0514] sheave_a.far: `body` has no face `side(-y)`
+  --> design.weave:72:31
+   |  far   = cut hole(d: 3.4) on body.side(-y) at dn through
+   |                              ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(5)` (tried: it builds)? (it faces -y)
+   = may only come from `sheave_a.bolts` failing: fix that first, then look at this again
+error[E0514] sheave_a.nuts: `body` has no face `side(-y)`
+  --> design.weave:73:39
+   |  nuts  = cut hex(af: 5.8, h: 4.3) on body.side(-y) at dn
+   |                                      ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(5)` (tried: it builds)? (it faces -y)
+   = may only come from `sheave_a.bolts` failing: fix that first, then look at this again
+error[E0514] sheave_b.bolts: `body` has no face `side(+y)`
+  --> design.weave:77:31
+   |  bolts = cut hole(d: 3.4) on body.side(+y) at dn through
+   |                              ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(5)` (tried: it builds)? (it faces +y)
+error[E0514] sheave_b.heads: `body` has no face `side(+y)`
+  --> design.weave:78:43
+   |  heads = cut cylinder(d: 6.3, h: 3.5) on body.side(+y) at dn
+   |                                          ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(5)` (tried: it builds)? (it faces +y)
+   = may only come from `sheave_b.bolts` failing: fix that first, then look at this again
+error[E0514] sheave_b.far: `body` has no face `side(+y)`
+  --> design.weave:79:31
+   |  far   = cut hole(d: 3.4) on body.side(+y) at up through
+   |                              ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(5)` (tried: it builds)? (it faces +y)
+   = may only come from `sheave_b.bolts` failing: fix that first, then look at this again
+error[E0514] sheave_b.nuts: `body` has no face `side(+y)`
+  --> design.weave:80:39
+   |  nuts  = cut hex(af: 5.8, h: 4.3) on body.side(+y) at up
+   |                                      ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(5)` (tried: it builds)? (it faces +y)
+   = may only come from `sheave_b.bolts` failing: fix that first, then look at this again
+warning[W0766] bracket: `bracket` (Steel S355, bent from sheet): 2 bends tighter than Steel S355 takes: 3 mm inside, where 3 mm sheet needs 5.1 mm or it cracks
+warning[W0588] sheave_a.body: the hole `sheave_a.body` is d17, too small for the 608 bearing: it goes in a d22 hole
+warning[W0740] `sheave_a` is loaded in case `line` (764 N) and moves on a joint, with no `fixed` on it, so its strength under this load is not checked yet
+wrote a.png (4 views, drawn on the CPU in 61 ms)
+wrote s.png (1 view, drawn on the CPU in 75 ms)

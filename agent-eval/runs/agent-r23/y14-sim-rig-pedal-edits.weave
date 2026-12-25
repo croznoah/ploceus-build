@@ -1,0 +1,284 @@
+design sim_brake_pedal "Load cell brake pedal for a sim rig, 600 N, on 40 mm aluminium profile"
+
+// --- force and lever: cell force = push * pad_arm / tail_arm
+param push = 600 in 100..800            // N, foot on the middle of the pad
+param pad_arm = 150 in 130..150         // pivot to pad middle; its screws sit 20 either side of it
+param tail_arm = 240 in 220..260        // pivot to the middle of the column
+param lean = 15 in 5..25                // pedal angle: 5, 10, 15, 20 or 25 degrees away from the driver
+param cell_rating = 490                 // N: a 50 kg cell
+let cell_force = push * pad_arm / tail_arm
+
+// --- what it bolts to
+param rail_pitch = 215 in 185..245      // middle to middle of the two crosswise profiles
+
+// --- plates
+param arm_t = 16
+param side_t = 6                        // the two plates of the upright, either side of the lever
+param cheek_t = 12
+param base_t = 10
+param pad_t = 8
+let base_w = 120
+param heel_depth = 100 in 60..150 @user // flat plate in front of the pedal, towards the driver
+let heel_y1 = -45
+let base_y0 = heel_y1 - heel_depth
+let base_y1 = 264
+let slot_x = 46
+
+// --- pivot
+let pz = 58
+let cheek_in = 16                       // middle to the inner face of a cheek
+let cheek_out = cheek_in + cheek_t
+let lip = cheek_t - 7                   // what is left behind a 608 bearing
+let shim = 2
+
+// --- load cell and column, from the base up
+param overload_gap = 0.6                // under the free end of the cell, set with a feeler gauge
+let riser = 6
+let cell_z = base_t + riser
+let cup_z = cell_z + 12.7
+let cup_floor = 5
+let puck_z = cup_z + cup_floor
+let puck_h = 32
+let foot_z = puck_z + puck_h
+let tip_z = foot_z + 5
+let cell_y = tail_arm - 27.5            // its two M4 holes straddle the column
+let tail_z0 = 80
+let tail_z1 = 102
+
+// --- rest stop
+let stop_y = 70
+let stop_z = 68
+
+// --- angle lock: one M8 bolt; the upright has a hole at each radius, the lever a fan of five
+let up_t = arm_t/2 + side_t             // middle to the outside of the upright
+let steps = [[48, 5], [62, 10], [76, 15], [48, 20], [62, 25]]     // radius, angle
+let lock_r = if lean < 7 then 48 else if lean < 12 then 62 else if lean < 17 then 76 else if lean < 22 then 48 else 62
+
+// a point on the upright: s along it from the pivot, b towards the driver
+let sy(s, b) = s*sin(lean) - b*cos(lean)
+let sz(s, b) = pz + s*cos(lean) + b*sin(lean)
+
+for i, y in [0, rail_pitch] {
+  part rail[i] reference {
+    body = std.t_slot_profile("4040", length: 200) at {x: -100, y: y, z: -20} along +x
+  }
+}
+
+part base material al6082 made: machined {
+  body   = box(base_w, base_y1 - base_y0, h: base_t) at {x: 0, y: (base_y0 + base_y1)/2, z: 0}
+  slots  = cut slot(45, 9) on body.top at [for x in [-slot_x, slot_x], y in [0, 215]: {x: x, y: y}] spin 90 through
+  cheeks = cut hole(M6 countersunk) on body.bottom at [for x in [-22, 22], y in [-18, 70]: {x: x, y: y}] through
+  cell   = cut hole(M5 countersunk) on body.bottom at [{x: 0, y: cell_y - 35}, {x: 0, y: cell_y - 20}] through
+  stop   = cut hole(M6 tap) on body.bottom at {x: 0, y: tail_arm} through
+  grip   = cut slot(base_w - 30, 4, depth: 1.5) on body.top at [for i in 0..6: {x: 0, y: heel_y1 - 14 - i*(heel_depth - 28)/6}]    // heel grooves
+  ties   = cut hole(d: 4.5) on body.top at [{x: 14, y: 150}, {x: 22, y: 150}] through    // cable tie for the cell's lead
+  round  = fillet body.edges(z) 8
+  soft   = chamfer edges(body.top, body) 1
+}
+
+for i, s in [-1, 1] {
+  part cheek[i] material al6082 made: machined {
+    body  = polygon([-32, base_t], [84, base_t], [84, 80, r: 14], [-22, 80, r: 20], [-32, 50, r: 20], h: cheek_t) at {x: s*(cheek_in + cheek_t/2) - cheek_t/2, y: 0, z: 0} along +x
+    seat  = cut hole(608 bearing) on body.side(if s < 0 then -x else +x) at {y: 0, z: pz}
+    eye   = cut hole(d: 17) on body.side(if s < 0 then -x else +x) at {y: 0, z: pz} through
+    stop  = cut hole(M6 clearance) on body.side(if s < 0 then -x else +x) at {y: stop_y, z: stop_z} through
+    taps  = cut hole(M6 tap, depth: 20) on body.side(-z) at [{x: s*22, y: -18}, {x: s*22, y: 70}]
+  }
+  part bearing[i] reference {
+    body = std.ball_bearing("608") at {x: if s < 0 then -cheek_out else cheek_out - 7, y: 0, z: pz} along +x
+  }
+  part spacer[i] material s355 made: machined {
+    wide   = cylinder(d: 24, h: cheek_in - 1 - up_t) at {x: s*up_t, y: 0, z: pz} along [s, 0, 0]
+    narrow = add cylinder(d: 11.5, h: lip + 1) at {x: s*(cheek_in - 1), y: 0, z: pz} along [s, 0, 0]
+    bore   = cut hole(d: 8.2) at {x: 0, y: 0, z: pz} along +x through
+  }
+  part shim[i] material s355 made: machined {
+    ring = cylinder(d: 16, h: shim - 0.8) at {x: s*(cheek_out + 0.8), y: 0, z: pz} along [s, 0, 0]
+    nose = add cylinder(d: 11.5, h: 0.8) at {x: s*cheek_out, y: 0, z: pz} along [s, 0, 0]    // on the inner ring only
+    bore = cut hole(d: 8.2) on ring.top through
+  }
+}
+
+part arm material al6082 made: machined {
+  plate  = polygon([-19, 44, r: 16], [15, 37, r: 25], [222, tail_z0, r: 20], [256, tail_z0, r: 4], [256, tail_z1, r: 4], [220, tail_z1, r: 20], [50, 90, r: 18], [36, 143, r: 8], [2, 143, r: 10], [-9, 112, r: 20], h: arm_t) at {x: -arm_t/2, y: 0, z: 0} along +x
+  bore   = cut hole(d: 8.1) at {x: 0, y: 0, z: pz} along +x through
+  window = cut slot(20, 14) on plate.top at {y: stop_y, z: stop_z + 3 + 1} spin 90 through
+  adjust = cut hole(M6 tap) at {x: 0, y: tail_arm, z: tail_z1} along -z through
+  fan    = cut hole(d: 8.1) on plate.top at [for p in steps if abs(p[2] - lean) > 1: {y: p[1]*sin(p[2]), z: pz + p[1]*cos(p[2])}] through
+  lock   = cut hole(d: 8.1) on plate.top at {y: lock_r*sin(lean), z: pz + lock_r*cos(lean)} through    // the one in use
+}
+
+for i, s in [-1, 1] {
+  part upright[i] material al6082 made: machined {
+    plate = polygon([sy(-18, 18), sz(-18, 18), r: 17], [sy(-18, -18), sz(-18, -18), r: 17], [sy(90, -18), sz(90, -18), r: 40], [sy(185, -14), sz(185, -14), r: 8], [sy(185, 19.5), sz(185, 19.5), r: 3], [sy(90, 19.5), sz(90, 19.5), r: 40], h: side_t) at {x: s*(up_t - side_t/2) - side_t/2, y: 0, z: 0} along +x
+    bore  = cut hole(d: 8.1) at {x: 0, y: 0, z: pz} along +x through
+    index = cut hole(d: 8.1) at [for r in [48, 62, 76] if r != lock_r: {x: 0, y: sy(r, 0), z: sz(r, 0)}] along +x through
+    lock  = cut hole(d: 8.1) on plate.side(if s < 0 then -x else +x) at {y: sy(lock_r, 0), z: sz(lock_r, 0)} through
+    cross = cut hole(M6 clearance) on plate.side(if s < 0 then -x else +x) at [for q in [118, 172]: {y: sy(q, -5), z: sz(q, -5)}] through
+    // which angles each hole is for, engraved beside it
+    mark5 = cut text("5", size: 4.5, h: 0.4) on plate.side(if s < 0 then -x else +x) at {y: sy(48, 13.5), z: sz(48, 13.5)} spin -s*lean
+    mark20 = cut text("20", size: 4.5, h: 0.4) on plate.side(if s < 0 then -x else +x) at {y: sy(48, -13.5), z: sz(48, -13.5)} spin -s*lean
+    mark10 = cut text("10", size: 4.5, h: 0.4) on plate.side(if s < 0 then -x else +x) at {y: sy(62, 13.5), z: sz(62, 13.5)} spin -s*lean
+    mark25 = cut text("25", size: 4.5, h: 0.4) on plate.side(if s < 0 then -x else +x) at {y: sy(62, -13.5), z: sz(62, -13.5)} spin -s*lean
+    mark15 = cut text("15", size: 4.5, h: 0.4) on plate.side(if s < 0 then -x else +x) at {y: sy(76, 13.5), z: sz(76, 13.5)} spin -s*lean
+  }
+}
+
+part block material al6082 made: machined {      // between the upright's plates, the pad screws into it
+  body  = polygon([sy(103, 20), sz(103, 20)], [sy(103, -13), sz(103, -13), r: 3], [sy(184, -13), sz(184, -13), r: 3], [sy(184, 20), sz(184, 20)], h: arm_t) at {x: -arm_t/2, y: 0, z: 0} along +x
+  cross = cut hole(M6 clearance) on body.top at [for q in [118, 172]: {y: sy(q, -5), z: sz(q, -5)}] through
+  pads  = cut hole(M5 tap, depth: 16) on body.side(4) at [for q in [110, 130, 150, 170]: {x: 0, y: sy(q, 20), z: sz(q, 20)}]
+}
+
+part pad material al6082 made: machined {
+  plate  = rounded_box(75, 85, h: pad_t, r: 12) on block.body.side(4) at {x: 0, y: sy(pad_arm, 20), z: sz(pad_arm, 20)}
+  screws = cut hole(M5 countersunk) on plate.top at [for s in [-20, 20]: {x: 0, y: sy(pad_arm + s, 20 + pad_t), z: sz(pad_arm + s, 20 + pad_t)}] through
+  grip   = cut hole(d: 8) on plate.top at [for x in [-26, -13, 13, 26], s in [-28, -14, 0, 14, 28]: {x: x, y: sy(pad_arm + s, 20 + pad_t), z: sz(pad_arm + s, 20 + pad_t)}] through
+  soft   = chamfer edges(plate.top, plate) 1.5
+}
+
+part roller material s355 made: machined {
+  body = tube(od: 12, id: 6.4, h: 2*cheek_in) at {x: -cheek_in, y: stop_y, z: stop_z} along +x
+}
+
+part riser_plate material al6082 made: machined {
+  body  = box(25, 30, h: riser) at {x: 0, y: cell_y - 27.5, z: base_t}
+  holes = cut hole(M5 clearance) on body.top at [{x: 0, y: cell_y - 35}, {x: 0, y: cell_y - 20}] through
+}
+
+part cell reference {
+  body = std.load_cell("TAL220") at {x: 0, y: cell_y, z: cell_z} spin 90
+}
+
+part cup material al6082 made: machined {
+  body   = cylinder(d: 42, h: cup_floor + 3) at {x: 0, y: tail_arm, z: cup_z}
+  recess = cut hole(d: 32.4, depth: 3) on body.top
+  screws = cut hole(M4 countersunk) on recess.floor at [{x: 0, y: tail_arm - 7.5}, {x: 0, y: tail_arm + 7.5}] through
+}
+
+part column material POM made: machined {      // rigid; a polyurethane spring 32 x 13.5 x 32 fits here for a softer pedal
+  body = tube(od: 32, id: 13.5, h: puck_h) at {x: 0, y: tail_arm, z: puck_z}
+}
+
+part foot material al6082 made: machined {
+  disc   = cylinder(d: 38, h: 10) at {x: 0, y: tail_arm, z: foot_z}
+  spigot = add cylinder(d: 13, h: 10) on disc.bottom
+  seat   = cut hole(d: 6.6, depth: 5) on disc.top
+}
+
+assembly {
+  arm hinge -x at {y: 0, z: pz} range [0, 0.4] "press the brake"
+  upright1 with arm
+  upright2 with arm
+  block with arm
+  pad with arm
+  foot with arm
+  spacer1 with arm
+  spacer2 with arm
+  shim1 with arm
+  shim2 with arm
+}
+
+hardware M8x20 socket x4 at base.slots washer: head "to M8 T-slot nuts in the profiles"
+hardware "M8 T-slot nut for 40 mm profile" x4
+hardware M6x25 countersunk x4 at base.cheeks "base to cheeks"
+hardware M5x25 countersunk x2 at base.cell "base and riser to the cell"
+hardware M4x16 countersunk x2 at cup.screws "cup to the cell"
+hardware M6x12 set screw x1 at base.stop "overload stop"
+hardware M6x40 set screw x1 at arm.adjust "preload"
+hardware "M6 thin nut, locks the preload screw" x1
+hardware M5x20 countersunk x2 at pad.screws "pad to block"
+hardware M8x45 socket x1 at upright1.lock nut: lock washer: both "angle lock"
+hardware M6x40 socket x2 at upright1.cross nut: lock washer: both "upright to block"
+hardware M8x70 socket x1 at shim1.bore nut: lock "pivot"
+hardware M6x70 socket x1 at cheek1.stop nut: lock washer: both "rest stop"
+
+hardware TAL220 load cell x1 "80 x 12.7 x 12.7, buy the 50 kg version"
+hardware 608 bearing x2 at cheek1.seat, cheek2.seat
+
+// --- strength: each part on its own, with the forces its neighbours put on it
+param side_push = 100 in 0..200         // N, foot dragging sideways on the pad
+let py = push*cos(lean)                 // what the pivot carries, both cheeks together
+let up = cell_force - push*sin(lean)
+let twist = push*20/49                  // extra on one bearing, foot 20 mm off the middle
+let roll = side_push*pad_arm/49         // sideways drag, as a push along the bolt on one bearing
+let lift = py*(pz - base_t)/88          // the cheeks want to tip: rear screws pull, front ones press
+
+loadcase tail {                         // the lever, held where the pivot and the angle bolt hold it
+  fixed arm.bore, arm.lock
+  load cell_force N on arm.adjust toward +z
+}
+loadcase face {                         // each plate of the upright: 60 % of the push (foot off the middle)
+  fixed upright1.bore, upright1.lock
+  load (0.6*push*cos(lean)) N on upright1.cross toward +y
+  load (0.6*push*sin(lean)) N on upright1.cross toward -z
+}
+loadcase drag {                         // the same with the sideways drag, all on one plate
+  fixed upright1.bore, upright1.lock
+  load (0.6*push*cos(lean)) N on upright1.cross toward +y
+  load (0.6*push*sin(lean)) N on upright1.cross toward -z
+  load (side_push/2) N on upright1.plate.side(-x) within z 165..240 toward +x
+}
+loadcase heel {                         // someone standing on the outer half of the heel plate
+  fixed base.slots
+  load 1000 N on base.body.top within y base_y0..(base_y0 + 50)
+}
+loadcase squeeze {
+  fixed column.body.bottom
+  load cell_force N on column.body.top toward -z
+}
+loadcase half_foot {                    // the whole push on one half of the pad
+  fixed pad.screws
+  load push N on pad.plate.top within x 2..37
+}
+loadcase pivot {                        // the harder loaded cheek
+  fixed cheek1.taps
+  load (py/2 + twist) N on cheek1.seat.bore toward +y
+  load (up/2) N on cheek1.seat.bore toward +z
+  load roll N on cheek1.seat.floor toward +x
+}
+loadcase bed {                          // the base between the profiles: cheeks tipping, cell levering
+  fixed base.slots
+  load py N on base.body.top within y -32..84 toward +y
+  load ((up + 2*lift)/4) N at {x: -22, y: -26, z: base_t} on base toward +z
+  load ((up + 2*lift)/4) N at {x: 22, y: -26, z: base_t} on base toward +z
+  load ((2*lift - up)/4) N at {x: -22, y: 78, z: base_t} on base toward -z
+  load ((2*lift - up)/4) N at {x: 22, y: 78, z: base_t} on base toward -z
+  load (cell_force*62.5/15) N at {x: 5, y: cell_y - 20, z: base_t} on base toward -z     // the cell is a cantilever: its front
+  load (cell_force*47.5/15) N at {x: 5, y: cell_y - 35, z: base_t} on base toward +z     // screw is pressed down, its rear one pulls up
+}
+check safety_factor(arm, case: tail) >= 2
+check safety_factor(upright1, case: drag) >= 2
+check safety_factor(base, case: heel) >= 2
+check deflection(base, case: heel) <= 1 mm
+// how far the pedal face goes at full push: at most 1 mm in all. What happens at the tail counts pad_arm/tail_arm at the face
+param face_limit = 1.0 in 0.5..5 @user
+param cell_sag = 0.5 in 0.1..1          // mm the cell bends at its rating: a cautious guess, measure yours
+let sag = cell_sag * cell_force / cell_rating
+let most_arm = 0.20                     // the most each piece may give, mm; each is checked below
+let most_tail = 0.35
+let most_pad = 0.05
+let most_cheek = 0.03
+let most_small = 0.02                   // column, and base
+let face_moves = most_arm + most_pad + most_cheek + (most_tail + 2*most_small + sag) * pad_arm / tail_arm
+check face_moves <= face_limit
+check deflection(upright1, case: face) <= most_arm * 1 mm
+check deflection(arm, case: tail, at: arm.plate.side(4)) <= most_tail * 1 mm
+check deflection(pad, case: half_foot) <= most_pad * 1 mm
+check deflection(cheek1, case: pivot) <= most_cheek * 1 mm
+check deflection(column, case: squeeze) <= most_small * 1 mm
+check safety_factor(pad, case: half_foot) >= 2
+check safety_factor(cheek1, case: pivot) >= 2
+check safety_factor(base, case: bed) >= 2
+check deflection(base, case: bed) <= most_small * 1 mm
+check cell_force <= 0.85 * cell_rating
+check gap(arm, cup) >= 10
+check gap(arm, cell) >= 10
+check single_solid(arm, upright1, upright2, block, base, cheek1, cheek2, pad, cup, column, foot)
+check makeable(arm, upright1, upright2, block, base, cheek1, cheek2, pad, cup, column, foot)
+check looks("front: a rounded pad on a slim upright between two cheeks, on a flat base; side: an L-shaped lever leaning away from the driver, its long tail resting on a round column at the far end of the base", seen: "front: rounded square pad with rows of holes on a slim upright, two cheeks with bolts either side, flat wide base; side: L-shaped lever leaning away from the driver, tail running level to a round column at the far end of a long base on two profiles")
+accept W0570 arm "the 0.4 degrees is the load cell bending under the column, which the drawing keeps straight"
+check heel_y1 - base_y0 >= 100
+check abs((lean - 5)*(lean - 10)*(lean - 15)*(lean - 20)*(lean - 25)) <= 0.001      // the angle is one of the five holes
+accept W0519 arm.fan "spare angle holes, covered by the upright"
+accept W0519 upright1.index "spare angle holes"

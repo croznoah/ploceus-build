@@ -10,6 +10,7 @@
 //! of Heat and Mass Transfer, ch. 9); a gap between two walls by Bar-Cohen and Rohsenow's fit
 //! to Elenbaas's measurements, which gives the wall by itself when it is wide.
 
+use crate::planes::Planes;
 use ploceus_geom::math::Math;
 
 /// What is round one piece of surface, lengths in mm.
@@ -61,9 +62,9 @@ pub const FAR: f64 = 50.0;
 /// What lies across from a surface is as warm as it when both are of one part (fins), so that they
 /// warm the same air and radiate at each other to no end. Another part there shares the air of an
 /// upright gap; what the two radiate at each other is [`crate::glow`]'s to say.
-pub struct Cells<'a> {
-    pub n: [usize; 3],
-    /// mm.
+pub(crate) struct Cells<'a> {
+    pub planes: &'a Planes,
+    /// The widest cell, mm.
     pub cell: f64,
     /// Whose a cell is; `None`: air.
     pub whose: &'a (dyn Fn(usize) -> Option<u16> + Sync),
@@ -74,47 +75,47 @@ type At = [i64; 3];
 impl Cells<'_> {
     /// `None` outside of the grid.
     fn at(&self, p: At) -> Option<Option<u16>> {
-        let [x, y, z] = self.n.map(|n| n as i64);
+        let [x, y, z] = self.planes.n().map(|n| n as i64);
         ((0..x).contains(&p[0]) && (0..y).contains(&p[1]) && (0..z).contains(&p[2])).then(|| (self.whose)(((p[2] * y + p[1]) * x + p[0]) as usize))
     }
     fn is(&self, p: At) -> Option<bool> {
         self.at(p).map(|w| w.is_some())
     }
 
-    /// From air cell `from` along `way` as long as `goes`: how many cells, and whether something
-    /// solid is what ended it.
-    fn run(&self, from: At, way: At, most: i64, goes: impl Fn(At) -> bool) -> (i64, bool) {
-        let mut p = from;
-        for k in 0..most {
+    /// From air cell `from` along `way` as long as `goes`: how many cells, how far that is (mm),
+    /// and whether something solid is what ended it.
+    fn run(&self, from: At, way: At, most: f64, goes: impl Fn(At) -> bool) -> (i64, f64, bool) {
+        let axis = (0..3).find(|&a| way[a] != 0).unwrap_or(0);
+        let (mut p, mut k, mut far) = (from, 0, 0.0);
+        while far < most {
             p = plus(p, way);
             match self.is(p) {
-                Some(true) => return (k, true),
-                None => return (k, false),
-                Some(false) if !goes(p) => return (k, false),
+                Some(true) => return (k, far, true),
+                None => return (k, far, false),
+                Some(false) if !goes(p) => return (k, far, false),
                 _ => {}
             }
+            (k, far) = (k + 1, far + self.planes.width(axis, p[axis] as usize));
         }
-        (most, false)
+        (k, far, false)
     }
 
     /// What is round the face between air cell `c` and the solid one behind it, `dir` (0 to 5: −x,
     /// x, −y, y, −z, z) being where it looks; and how much of what it radiates gets away.
     pub fn look(&self, c: usize, dir: usize) -> (Spot, f64) {
-        let [nx, ny, _] = self.n;
-        let at = [(c % nx) as i64, ((c / nx) % ny) as i64, (c / (nx * ny)) as i64];
+        let at = self.planes.split(c).map(|k| k as i64);
+        let here = self.planes.size(c);
         let axis = dir / 2;
         let along = |a: usize, s: i64| -> At { std::array::from_fn(|k| if k == a { s } else { 0 }) };
         let out = along(axis, if dir % 2 == 1 { 1 } else { -1 });
-        let most = (FAR / self.cell).ceil() as i64;
-        let mm = |cells: i64| cells as f64 * self.cell;
         let behind = |p: At| self.is(plus(p, out.map(|x| -x))) == Some(true);
         let mine = self.at(plus(at, out.map(|x| -x))).flatten();
-        let (across, wall) = self.run(at, out, most, |_| true);
+        let (across, off, wall) = self.run(at, out, FAR, |_| true);
+        let wide = off + here[axis];
         let own = wall && self.at(plus(at, out.map(|x| x * (across + 1)))).flatten() == mine;
-        let far = 4 * most.max(1) + self.n.iter().sum::<usize>() as i64;
         // (Along one of its own directions, both ways: how far, and whether shut there.)
-        let both = |a: usize, goes: &dyn Fn(At) -> bool| [self.run(at, along(a, -1), far, goes), self.run(at, along(a, 1), far, goes)];
-        let long = |r: [(i64, bool); 2]| mm(r[0].0 + r[1].0 + 1);
+        let both = |a: usize, goes: &dyn Fn(At) -> bool| [self.run(at, along(a, -1), f64::INFINITY, goes), self.run(at, along(a, 1), f64::INFINITY, goes)];
+        let long = |a: usize, r: [(i64, f64, bool); 2]| r[0].1 + r[1].1 + here[a];
         let sides: Vec<usize> = (0..3).filter(|&a| a != axis).collect();
         let between = |p: At| {
             let mut q = p;
@@ -122,17 +123,17 @@ impl Cells<'_> {
             behind(p) || self.is(q) == Some(true)
         };
         // The nearest way out of a gap to its sides.
-        let aside = |r: [(i64, bool); 2]| r.iter().filter(|r| !r.1).map(|r| mm(r.0)).fold(f64::INFINITY, f64::min);
+        let aside = |r: [(i64, f64, bool); 2]| r.iter().filter(|r| !r.2).map(|r| r.1).fold(f64::INFINITY, f64::min);
         let spot = if axis == 2 {
             let (x, y) = (both(0, &behind), both(1, &behind));
             if own {
                 // A flat gap: the air has nowhere to rise to.
                 let path = aside(both(0, &between)).min(aside(both(1, &between)));
-                Spot::Gap { wide: mm(across + 1), path: if path.is_finite() { 2.0 * path + self.cell } else { 20.0 * FAR }, rises: 0.1 }
+                Spot::Gap { wide, path: if path.is_finite() { 2.0 * path + here[0].max(here[1]) } else { 20.0 * FAR }, rises: 0.1 }
             } else {
-                let (a, b) = (long(x), long(y));
+                let (a, b) = (long(0, x), long(1, y));
                 // (The floor between two walls has the air that these have.)
-                let shut = [x, y].iter().zip([a, b]).filter(|(r, l)| r[0].1 && r[1].1 && *l < FAR).map(|r| r.1).fold(f64::INFINITY, f64::min);
+                let shut = [x, y].iter().zip([a, b]).filter(|(r, l)| r[0].2 && r[1].2 && *l < FAR).map(|r| r.1).fold(f64::INFINITY, f64::min);
                 let size = a * b / (2.0 * (a + b));
                 match (shut.is_finite(), dir == 5) {
                     (true, up) => Spot::Gap { wide: shut, path: a.max(b).max(FAR), rises: if up { 1.0 } else { 0.1 } },
@@ -144,52 +145,55 @@ impl Cells<'_> {
             let up = both(2, &between);
             let side = sides.iter().copied().find(|&a| a != 2).expect("one of x and y");
             let beside = aside(both(side, &between));
-            let (path, rises) = match (up[0].1, up[1].1) {
-                (false, false) => (long(up), 1.0),
+            let high = long(2, up);
+            let (path, rises) = match (up[0].2, up[1].2) {
+                (false, false) => (high, 1.0),
                 // Shut below or above: the air comes in, or goes, by the sides.
-                (true, true) => (long(up) + 2.0 * beside, 0.3),
-                _ => (long(up) + beside, 1.0),
+                (true, true) => (high + 2.0 * beside, 0.3),
+                _ => (high + beside, 1.0),
             };
             // (Shut all round, what goes up in the middle has to come down there too.)
-            Spot::Gap { wide: mm(across + 1), path: if path.is_finite() { path } else { 4.0 * long(up) }, rises }
+            Spot::Gap { wide, path: if path.is_finite() { path } else { 4.0 * high }, rises }
         } else {
-            Spot::Wall { high: long(both(2, &behind)) }
+            Spot::Wall { high: long(2, both(2, &behind)) }
         };
-        (spot, self.open(at, mine, axis, out, &sides, most))
+        (spot, self.open(c, mine, dir, &sides))
     }
 
     /// The share of what a face radiates that does not land on its own part again.
-    fn open(&self, at: At, mine: Option<u16>, axis: usize, out: At, sides: &[usize], most: i64) -> f64 {
+    fn open(&self, c: usize, mine: Option<u16>, dir: usize, sides: &[usize]) -> f64 {
         // Straight out, by one ring about 50° off it and by one that goes 75° off: what goes out
         // between two angles is the difference of their sines squared.
-        let mut free = 0.0;
-        let way = |a: i64, b: i64| -> At { std::array::from_fn(|k| if k == axis { 0 } else if k == sides[0] { a } else { b }) };
-        let mut ray = |share: f64, side: At, times: i64| {
-            let mut p = at;
-            for _ in 0..most {
-                for _ in 0..times {
-                    p = plus(p, side);
-                    match self.at(p) {
-                        Some(w) if w == mine => return,
-                        None | Some(Some(_)) => { free += share; return }
-                        _ => {}
+        let (axis, up) = (dir / 2, dir % 2 == 1);
+        let at = self.planes.split(c);
+        let from: [f64; 3] = std::array::from_fn(|k| if k != axis { self.planes.mid(k, at[k]) } else { self.planes.at[k][at[k] + usize::from(!up)] });
+        let [nx, ny, _] = self.planes.n();
+        let ray = |share: f64, a: f64, b: f64| {
+            let mut way = [0.0; 3];
+            (way[axis], way[sides[0]], way[sides[1]]) = (if up { 1.0 } else { -1.0 }, a, b);
+            let mut free = share;
+            self.planes.walk(at, from, way, |p, _, t| {
+                if t - self.cell >= FAR {
+                    return false;
+                }
+                match (self.whose)((p[2] * ny + p[1]) * nx + p[0]) {
+                    None => true,
+                    w => {
+                        if w == mine {
+                            free = 0.0;
+                        }
+                        false
                     }
                 }
-                p = plus(p, out);
-                match self.at(p) {
-                    Some(w) if w == mine => return,
-                    None | Some(Some(_)) => { free += share; return }
-                    _ => {}
-                }
-            }
-            free += share;
+            });
+            free
         };
-        ray(0.15, [0; 3], 0);
-        for (a, b) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
-            ray(0.59 / 8.0, way(a, b), 1);
+        let mut free = ray(0.15, 0.0, 0.0);
+        for (a, b) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+            free += ray(0.59 / 8.0, a, b);
         }
-        for (a, b) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-            ray(0.26 / 4.0, way(a, b), 4);
+        for (a, b) in [(4.0, 0.0), (-4.0, 0.0), (0.0, 4.0), (0.0, -4.0)] {
+            free += ray(0.26 / 4.0, a, b);
         }
         free
     }
@@ -232,7 +236,8 @@ mod tests {
             (2..32).contains(&y) && (2..36).contains(&x) && ((2..5).contains(&z) || ((5..45).contains(&z) && (x - 2) % 8 < 2))
         };
         let whose = |c: usize| solid(c).then_some(0);
-        let g = Cells { n, cell: 1.0, whose: &whose };
+        let planes = Planes::even(ploceus_geom::Vec3::ZERO, 1.0, n);
+        let g = Cells { planes: &planes, cell: 1.0, whose: &whose };
         let at = |x: usize, y: usize, z: usize| (z * 34 + y) * 40 + x;
         assert!(solid(at(11, 17, 20)) && !solid(at(12, 17, 20)));
         let (spot, open) = g.look(at(12, 17, 20), 1);
@@ -246,7 +251,7 @@ mod tests {
         assert!(open > 0.99);
         // Two parts as near as that: the same air between them, but one is seen by the other.
         let two = |c: usize| solid(c).then_some((c % 40 > 14) as u16);
-        let (other, open) = Cells { n, cell: 1.0, whose: &two }.look(at(12, 17, 20), 1);
+        let (other, open) = Cells { planes: &planes, cell: 1.0, whose: &two }.look(at(12, 17, 20), 1);
         assert!(other == Spot::Gap { wide, path, rises } && open > 0.99, "{other:?} {open}");
         // Under the base.
         assert!(matches!(g.look(at(17, 17, 1), 4).0, Spot::Ceiling { size } if (size - 34.0 * 30.0 / 128.0).abs() < 0.5));

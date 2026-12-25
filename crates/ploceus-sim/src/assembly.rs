@@ -586,6 +586,8 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
         let mut firm: &[f64] = if loaded && tightened || mostly_glued { &[1.0] } else { &[0.05, 1.0] };
         // (With nothing that could come apart there is nothing to find out first.)
         let mut last = if rods.is_empty() && rests.is_empty() && joints.iter().all(|j| j.glued) { 0.0 } else { 1.0 };
+        // (Once nearly nothing changes sides any more, all the rest is solved to the end.)
+        let mut close = false;
         for round in 0..60 {
             rounds += 1;
             let by = firm[0];
@@ -625,10 +627,12 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             crate::modal::sparse_project(&proj, &mut b);
             let settling = firm.len() > 1 || last > 0.02;
             // (What the loads change is little beside how hard the screws pull: it goes by the
-            // loads. How the screws alone settle is only where that starts from.)
+            // loads. How the screws alone settle is only where that starts from. And where most of it
+            // still changes sides, ten times rougher changes sides as well.)
             let size = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>().sqrt();
             let rough = if loaded && tightened { (0.2 * size(&load) / size(&b).max(1e-300)).clamp(1e-6, 1e-3) } else { 1e-3 };
-            let tol = if settling { rough } else if loaded { 1e-6 } else { 1e-5 };
+            close |= last <= 0.008 || !loaded;
+            let tol = if settling { (10.0 * rough).min(0.01) } else if !close { rough } else if loaded { (0.01 * rough).clamp(1e-6, 1e-5) } else { 1e-4 };
             let aid = |each: Each, r: &[f64], z: &mut [f64]| { spine.iter().for_each(|s| s.go(each, &nodes, r, z)) };
             cg = system.solve_with(&b, &mut u, &CgOptions { tol, max_iter: 3000, deadline: Some(deadline), threads: 0 }, false, spine.is_some().then_some(&aid));
             iterations += cg.iterations;
@@ -693,7 +697,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             if last < if firm.len() > 1 { 0.05 } else if loaded { 0.008 } else { 0.012 } {
                 if firm.len() > 1 {
                     firm = &firm[1..];
-                } else if !settling {
+                } else if !settling && close {
                     break;
                 }
             }

@@ -1,0 +1,43 @@
+49:material battery_pack { kind: metal, density: 0.901 g/cm3, E: 2 GPa, yield: 30 MPa, conductivity: 5 W/m/K, specific_heat: 1000 J/kg/K }
+52:part battery reference material battery_pack {
+checks
+  pass  temperature(battery, case: holding) >= 5 degC  (temperature is 5.3 °C at (12.4, -4, 47.3) (mean 2.2 °C) with `heat 10 W in mat`, in a -15 °C room, case holding [tier: steady conduction on 66580 cells of 8.59 mm (cached by geometry and heat); still air and radiation take 4.8 W/m²K off its … [more: --detail all]
+  pass  temperature(battery, case: stuck_on) <= 55 degC  (temperature is 52.7 °C at (3.8, 4.6, 47.3) (mean 40.4 °C) with `heat 40 W in mat`, in a -15 °C room, case stuck_on [tier: steady conduction on 66580 cells of 8.59 mm (cached by geometry and heat); still air and radiation take 5.4 W/m²K off … [more: --detail all]
+  pass  safety_factor(cradle, case: lift) >= 3  (safety_factor(cradle, case: lift) is 4.79 (against Aluminium 5052-H32 yield 193 MPa in the peak's direction; peak 40.3 MPa at (172.5, 59.6, 303.6), where `body.side(3)` meets `slots.corner(+x+y)`) in case lift [FEA: 19,632 quadratic tets, 487 ms; it … [more: --detail all]
+  pass  deflection(cradle, case: lift) <= 6 mm  (deflection(cradle, case: lift) is 2.24 mm at (0, -86, 44.5) in case lift [FEA: 19,632 quadratic tets, 487 ms; it is not a clean beam, plate or pressure vessel (material reaches 261 mm behind the held face: it is held part way along, not at an end)])  [C0301]
+  pass  seated(battery, cradle)  (`battery` sits on `cradle` over 56760 mm² within x -164.6..164.6, y -85.9..85.9, z 46 (`battery.body` on `cradle.body`); elsewhere the closest gap is 2.9 mm (`battery.body` to `cradle.body` near (166.4, -84, 47.1)): `clearance(battery, cradle)` checks it)  [C0106]
+note[N0300] motion: `lid` slide along +z, 0..400 mm: moves freely, hits nothing; nothing stops it at 400 mm: it slides on past it, so it stays at an end only … [more: --detail N0300]
+problems
+error[E0309] part `shell` has no feature `l`
+  --> design.weave:151:40
+   |  hardware 4x8 blind rivet x2 at shell.l[i] "latch base"
+   |                                       ^
+   = fix: did you mean `l1` (tried: it builds)?
+error[E0309] part `lid` has no feature `l`
+  --> design.weave:152:38
+   |  hardware 4x8 blind rivet x2 at lid.l[i] "latch catch"
+   |                                     ^
+   = fix: did you mean `l1` (tried: it builds)?
+summarised: the full digest is 25509 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 0 warnings; 5 checks pass; first error[E0309] shell; fix: did you mean `l1` (tried: it builds)?; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 93 ms)
+checks
+  skip  assembly_safety(shell, case: brake) >= 2  (How the parts round of `shell` could not be worked out: it is too thin or finely curved for its size (about 287,582 small pieces to solve, at most 60,000): ask it of a plain stand-in, a part of its own with the same walls and lengths and without the small rounds, holes and patterns)  [C0439]
+  skip  assembly_safety(shell, case: swerve) >= 2  (How the parts round of `shell` could not be worked out: it is too thin or finely curved for its size (about 287,582 small pieces to solve, at most 60,000): ask it of a plain stand-in, a part of its own with the same walls and lengths and without the small rounds, holes and patterns)  [C0439]
+note[N0300] motion: `lid` slide along +z, 0..400 mm: moves freely, hits nothing; nothing stops it at 400 mm: it slides on past it, so it stays at an end only … [more: --detail N0300]
+problems
+error[E0309] part `shell` has no feature `l`
+  --> crash.weave:151:40
+   |  hardware 4x8 blind rivet x2 at shell.l[i] "latch base"
+   |                                       ^
+   = fix: did you mean `l1` (not tried in time, so build it to check)?
+error[E0309] part `lid` has no feature `l`
+  --> crash.weave:152:38
+   |  hardware 4x8 blind rivet x2 at lid.l[i] "latch catch"
+   |                                     ^
+   = fix: did you mean `l1` (not tried in time, so build it to check)?
+warning[W0766] shell: `shell` (coated, bent from sheet): 4 corners folded sharp, between `body.bends_x.side(5)` and `body.bends_y.side(5)`: sheet bends round a radius
+  --> crash.weave:106:6
+   = fix: round it 2.25 mm inside and 3.75 mm outside
+summarised: the full digest is 22600 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 1 warning; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0309] shell; fix: did you mean `l1` (not tried in time, so build it to check)?; all of them, with fixes, under `problems` above

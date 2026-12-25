@@ -1,0 +1,46 @@
+cuckoo_box: Hand-cranked cuckoo box: doors open, the bird comes out, bows twice, goes back in, doors shut
+built in 1701 ms, 28 parts, 1 error, 7 warnings; 6 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0532 cam.foot, W0755 cam, W0756 bird_lever.pin, W0756 rocker.pin, W0751 bird, W0599 bird.beak and 2 more (each with its fix under `problems` at the end)
+problems
+error[E0532] cam.foot: `edges(disc.bottom, bore)` matches no sharp edges of the part
+  --> design.weave:81:20
+   |  foot   = chamfer edges(disc.bottom, bore) 0.4
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+warning[W0755] cam: the sharp bottom edge of `cam` on the bed (`bird_i.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `shaft` is 0.15 mm beside it at (3.2, 67.4, 50.2): the flare closes the gap there, so the fit binds (`bird_i.bottom` faces -x)
+  --> design.weave:73:6
+   = fix: chamfer the bottom edge: `foot2 = chamfer edges(bird_i.bottom, bore) 0.4` (not tried in time, so build it to check) as the part's last line
+   = may only come from `cam.foot` failing: fix that first, then look at this again
+warning[W0756] bird_lever.pin: fit hole `bird_lever.pin` opens on the bed (`arm.bottom`), where the first layer squashes out about 0.2 mm into it (elephant foot): the fit binds at its mouth (`arm.bottom` faces +x)
+  --> design.weave:86:6
+   = fix: chamfer its mouth: `pin_mouth = chamfer edges(arm.bottom, pin) 0.4` (not tried in time, so build it to check)
+warning[W0756] rocker.pin: fit hole `rocker.pin` opens on the bed (`leg.bottom`), where the first layer squashes out about 0.2 mm into it (elephant foot): the fit binds at its mouth (`leg.bottom` faces +x)
+  --> design.weave:96:6
+   = fix: chamfer its mouth: `pin_mouth = chamfer edges(leg.bottom, pin) 0.4` (not tried in time, so build it to check)
+warning[W0751] bird: `bird` lying on its -z side needs support under 60.6 mm²: `beak.side` overhangs at 69 deg from upright (50 prints), 25.3 mm² at [x -2.6..2.4, y -2..5, z 111.3..118.5]; `wings.side[1]` overhangs at 89 deg from upright (50 prints), 17.9 mm² at [x 11.7..13.4, y 19.5..36.3, z 102..105.4]; `wings.side[2]` overhangs at 86 deg from upright (50 prints), 17.4 mm² at [x -13.4..-11.7, y 19.5..36.3, z 102..105.4]
+  --> design.weave:118:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0599] the design is a figure (`bird.beak`, `bird.tail`, `bird.wings`, `bird.eyes`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:121:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {`)
+warning[W0581] rear.screws: the M3x12 countersunk screws are 0.5 mm too long: the hole in `side1` ends 11.5 mm below the head
+  --> design.weave:244:1
+   = fix: use a 11 mm screw, or make the hole in `side1` deeper
+warning[W0582] knob.bore: the M4x30 socket screws bite only 7.9 mm into `crank`: in plastic a screw wants about twice its diameter (8 mm) of thread
+  --> design.weave:251:1
+   = fix: use a longer screw, a deeper boss under the hole, a heat-set insert, or take it through and put a nut on the far side (a nut trap holds it: `cut hex(M3 nut) on …`)
+summarised: the full digest is 36701 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 7 warnings; 6 checks pass; first error[E0532] cam.foot; fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet; all of them, with fixes, under `problems` above
+2:built in 1701 ms, 28 parts, 1 error, 7 warnings; 6 checks pass
+10:  foot    chamfer                                           FAILED (see problems)
+86:  pass  safety_factor(crank) >= 2  (safety_factor(crank) is 39.8 (against PETG yield 39.5 MPa in the peak's direction; peak 0.993 MPa at (42.5, 61.4, 49.8), where `bore.side(1)` meets `bore.floor`, at a face that is held) in case main [FEA: 7,233 quadratic tets, 205 ms; it is not a clean beam, … [more: --detail all]
+87:  pass  safety_factor(bird_lever) >= 2  (safety_factor(bird_lever) is 3.47 (against yield 44.8 MPa along the part, by beam bending: the section through (0, 47.4, 39.3) (5.01 x 9 mm, 45.1 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 12.9 MPa at (2.5, 43.1, 40.5), … [more: --detail all]
+88:  pass  cycle(shaft)  (mechanism: 13 joints, 1 free motion; driven by `shaft`; `shaft` turns all the way round; `bird_lever` ranges 0° to 34.4°; turns back at 34.6° at `shaft` = 158°, 27.4° at `shaft` = 180°, 34.6° at `shaft` = 202°, 0° at `shaft` = 0° (toggle positions: driven from `bird_lever` … [more: --detail all]
+89:  pass  top(bird, pose: "shaft=180") >= 115  (top is 125 mm posed shaft=180, bird_lever=27.36, rocker=12.23, rod_p=44, carriage=0, door1=92, door2=92 [tier: joints posed, closed loops solved])  [C0207]
+90:  pass  stays_upright(base, push: 5 N)  (`base` (59.591 g) pushed 5 N at 4 mm up: tips at 6.14 N toward +x (its centre of mass is 42 mm from that edge of its footprint), slides at 0.18 N (friction 0.3); it slides before it tips; the run with momentum (the push is within 30% of the limit): it slides … [more: --detail all]
+91:  pass  fits_bed(roof, bed: size(220, 220, 250))  [C0102]
+92:note[N0311] mechanism: driven by `shaft` from 0° to 360°, round and round; `bird_lever` ranges 0° to 34.4°; turns back at 34.6° at `shaft` = 158°, 27.4° at … [more: --detail N0311]
+93:note[N0300] motion: `shaft` hinge about +x through (0, 65, 47), 0..360° (with `bird_lever` following in steps, 0° a turn, `rocker` following in steps, 0° a … [more: --detail N0300]
+140:note[N0705] simulations: 3 checks simulated after the build (3 pass, 0 fail); each says which tier answered it
+186:end: 1 error, 7 warnings; 6 checks pass; first error[E0532] cam.foot; fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet; all of them, with fixes, under `problems` above

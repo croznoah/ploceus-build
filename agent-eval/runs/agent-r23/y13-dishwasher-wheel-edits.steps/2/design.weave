@@ -1,0 +1,57 @@
+design dishwasher_roller "38 mm lower-basket roller for a 9 mm barbed plastic stub"
+
+// ---- the stub on your basket ----
+param pin_d = 9 in 7..11           // stub, behind the barb
+param pin_l = 14 in 11..25         // bracket to the very tip, barb included
+param barb_l = 3 in 1..6           // length of the barb: its catching edge to the tip (measure)
+param barb_d = 10.5 in 8..14       // widest part of the barb (measure)
+param slot_w = 2.5 in 1..5         // slot in the stub (measure)
+// ---- the wheel ----
+param wheel_d = 38 in 30..50
+param tread_w = 12 in 8..14
+param play = 0.4 in 0.2..0.8       // stub to bore, on the diameter
+param end_play = 0.3 in 0.2..1     // hub to barb
+param rim = 3
+param web = 4
+
+let axle = wheel_d / 2
+let x0 = 0.5                       // gap to the bracket
+let bore_d = pin_d + play
+let catch_x = pin_l - barb_l       // where the barb catches
+let hub_l = catch_x - end_play - x0
+let hub_od = bore_d + 7
+
+part stub reference {
+  plate = box(x: 2, y: 24, z: 20) at {x: -1, y: 0, z: axle - 4}
+  rod   = add cylinder(d: pin_d, h: catch_x + 0.1) at {x: 0, y: 0, z: axle} along +x
+  barb  = add cone(barb_d, pin_d - 1, h: barb_l) at {x: catch_x, y: 0, z: axle} along +x
+  slit  = cut box(x: 10, y: 20, z: slot_w) at {x: pin_l - 5, y: 0, z: axle - slot_w / 2}
+}
+
+part wheel material ASA print: -x {
+  tyre  = cylinder(d: wheel_d, h: tread_w) at {x: x0, y: 0, z: axle} along +x
+  dish  = cut cylinder(d: wheel_d - 2 * rim, h: tread_w) at {x: x0 + web, y: 0, z: axle} along +x
+  hub   = add cylinder(d: hub_od, h: hub_l) at {x: x0, y: 0, z: axle} along +x
+  bore  = cut cylinder(d: bore_d, h: hub_l + 2) at {x: x0 - 1, y: 0, z: axle} along +x
+  drain = cut cylinder(d: 5, h: web + 2) at {x: x0 - 1, y: 0, z: axle + (hub_od / 2 + wheel_d / 2 - rim) / 2} along +x repeat 6 around tyre.side
+  soft  = fillet tyre.top.edges 1
+  foot  = chamfer edges(tyre.bottom, tyre.side) 0.6
+  mouth = chamfer edges(tyre.bottom, bore) 1.2      // lead-in: squeezes the barb. The outer end stays sharp to hold it
+}
+
+assembly { wheel hinge +x at {x: 0, y: 0, z: axle} continuous "rolls on the stub" }
+
+check single_solid(wheel)
+check min_wall(wheel) >= 2
+check barb_d - bore_d >= 0.6          // the barb has something to catch on
+check slot_w - (barb_d - bore_d) >= 0.3    // and the slot can close enough to let it through
+
+// a full basket pulled out over the door: 60 N on one roller, in 70 degC water
+ambient 70 degC
+fixed wheel.bore.side
+load 60 N on wheel.tyre.side toward +z
+// ASA keeps about half its strength at 70 degC, so 6 here is about 3 hot. (heat_safety is no use here:
+// it takes the bore as clamped to the stub and unable to grow, but it has play and turns freely.)
+check safety_factor(wheel) >= 6
+check keeps_shape(wheel)
+accept W0585 wheel "the slotted stub squeezes shut to pass the bore; the wheel does not bend"
