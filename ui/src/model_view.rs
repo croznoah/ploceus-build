@@ -200,6 +200,13 @@ impl ModelState {
         self.hovered = None;
     }
 
+    /// The part of a design under a point of a view of it.
+    pub(crate) fn part_at(&mut self, kind: ModelKind, cam: &Camera, at: egui::Pos2, size: egui::Vec2) -> Option<&'static str> {
+        let parts = self.pick_cache.entry(kind).or_insert_with(|| pick_parts(kind));
+        let (o, d) = cam.ray(at, size);
+        pick(parts, &[], &[], |_| true, |_| false, None, o, d).map(|p| p.0)
+    }
+
     /// Free the previews and pick data of a model no longer shown.
     pub fn forget(&mut self, kind: ModelKind, rs: &egui_wgpu::RenderState) {
         self.pick_cache.remove(&kind);
@@ -1190,18 +1197,6 @@ fn content_box(rows: &[PartRow], offsets: &[(&'static str, Vec3)], include: impl
         return (vec3(-110.0, -110.0, 0.0), vec3(110.0, 110.0, 250.0));
     }
     (lo, hi)
-}
-
-/// `frameAll` for a box: centre it, distance from its bounding sphere (fov 32°, ×1.18).
-pub fn frame_box(lo: Vec3, hi: Vec3, dir: Vec3) -> Camera {
-    let mut cam = Camera::iso();
-    let d = dir.normalize();
-    cam.yaw = d.y.atan2(d.x);
-    cam.pitch = d.z.clamp(-1.0, 1.0).asin().clamp(-1.55, 1.55);
-    cam.target = (lo + hi) / 2.0;
-    let radius = ((hi - lo).length() / 2.0).max(15.0);
-    cam.dist = radius / 16f32.to_radians().sin() * 1.18;
-    cam
 }
 
 /// The faces to light for `what`; none for a whole part.

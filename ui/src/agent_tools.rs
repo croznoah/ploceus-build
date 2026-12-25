@@ -1,6 +1,7 @@
 //! The agent's tools that live in the app: the research browser (`web_search`,
 //! `browser_open`, `browser_read`, `browser_action`, `download`) and
-//! pictures (`view_image`, `compare`, `rectify`, in `agent_tools/images.rs`).
+//! pictures (`view_image`, `compare`, `rectify`, in `agent_tools/images.rs`), and `commit`,
+//! which keeps what the agent changed in the design's history, in its own words.
 //!
 //! The agent (Claude Code, run by the sidecar in `ui/agent/`) reaches them as the
 //! MCP server `app` (tools `mcp__app__<name>`) over HTTP on 127.0.0.1, beside its shell. The app starts
@@ -193,6 +194,8 @@ pub struct Ctx {
     file: String,
     attachments: Option<PathBuf>,
     docs: Option<PathBuf>,
+    /// The chat it works in, as `works_with` was told.
+    chat: String,
 }
 
 impl Ctx {
@@ -204,6 +207,7 @@ impl Ctx {
             file: h.get("x-ploceus-file").filter(|f| !f.is_empty()).cloned().unwrap_or_else(|| "design.weave".into()),
             attachments: dir("x-ploceus-attachments"),
             docs: dir("x-ploceus-docs"),
+            chat: h.get("x-ploceus-chat").cloned().unwrap_or_default(),
         }
     }
 
@@ -350,7 +354,46 @@ fn call(ctx: &Ctx, name: &str, a: &Value) -> Reply {
         "view_image" => images::view_image(ctx, a),
         "compare" => images::compare(ctx, a),
         "rectify" => images::rectify(ctx, a),
+        "commit" => commit(ctx, &s("message")),
         _ => Reply::error(format!("Unknown tool {name}")),
+    }
+}
+
+/// The model each chat works with, by what its agent's requests call the chat.
+fn models() -> std::sync::MutexGuard<'static, HashMap<String, String>> {
+    static M: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    M.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Chat `chat` (`<design>/<thread>`) goes on with this model: its commits say so.
+pub fn works_with(chat: &str, model: &str) {
+    models().insert(chat.to_string(), model.to_string());
+}
+
+/// What the agent changed, as a commit with its own message.
+fn commit(ctx: &Ctx, message: &str) -> Reply {
+    use crate::vcs;
+    let (subject, body) = message.trim().split_once('\n').unwrap_or((message.trim(), ""));
+    if subject.trim().is_empty() {
+        return Reply::error("commit needs a message: what is different in the design, in a line.");
+    }
+    let Some(folder) = &ctx.design else { return Reply::error("No design folder in this chat.") };
+    let done = |text: String| Reply { text, ..Default::default() };
+    match crate::agent::kept_in_git(folder) {
+        Ok(true) => {}
+        Ok(false) => return done("This design has no git repository of its own, so there is nothing to commit to. Go on without committing.".into()),
+        Err(e) => return Reply::error(format!("Could not start the design's repository: {e}")),
+    }
+    let model = models().get(&ctx.chat).cloned().unwrap_or_else(|| "Agent".into());
+    let mut trailers = vec![(vcs::AGENT_TRAILER, model.as_str())];
+    trailers.extend(ctx.chat.split_once('/').map(|(_, thread)| (vcs::CHAT_TRAILER, thread)));
+    match vcs::commit_all(folder, &vcs::message(subject, body, &trailers)) {
+        Ok(Some(id)) => {
+            crate::history::bump();
+            done(format!("Committed {}: {}", &id[..7.min(id.len())], subject.trim()))
+        }
+        Ok(None) => done("Nothing to commit: no file has changed since the last commit.".into()),
+        Err(e) => Reply::error(format!("Could not commit: {e}")),
     }
 }
 
@@ -485,6 +528,12 @@ fn tools() -> Vec<Value> {
             }),
             &["image", "corners", "size_mm"],
         ),
+        tool(
+            "commit",
+            "Commit what you changed in the design's folder, with your message. Call it after each change that is done and builds. The first line says what is different in the design, in the imperative and at most 72 characters; more may follow after a blank line.",
+            json!({"message": {"type": "string"}}),
+            &["message"],
+        ),
     ]
 }
 
@@ -516,7 +565,28 @@ mod tests {
         assert_eq!(status, 202);
         let (_, r) = post(&s.url, &s.token, &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
         let names: Vec<&str> = r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["web_search", "browser_open", "browser_read", "browser_action", "download", "view_image", "compare", "rectify"]);
+        assert_eq!(names, ["web_search", "browser_open", "browser_read", "browser_action", "download", "view_image", "compare", "rectify", "commit"]);
+    }
+
+    #[test]
+    fn the_agent_commits_with_its_own_message() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().canonicalize().unwrap();
+        let ctx = Ctx { work: None, design: Some(folder.clone()), file: "design.weave".into(), attachments: None, docs: None, chat: "3/7".into() };
+        std::fs::write(folder.join("design.weave"), "design a\n").unwrap();
+        // A folder that isn't in git is left as it is.
+        assert!(!commit(&ctx, "Add a").error && !folder.join(".git").exists());
+        crate::vcs::init(&folder, Some("Start the design")).unwrap();
+        works_with("3/7", "Sonnet 5.5");
+        std::fs::write(folder.join("design.weave"), "design b\n").unwrap();
+        assert!(commit(&ctx, " \n").error);
+        assert!(commit(&ctx, "Widen the arm to 36 mm\n\nSo the lid clears it.").text.starts_with("Committed "));
+        assert!(commit(&ctx, "Again").text.starts_with("Nothing to commit"));
+        let log = crate::vcs::log(&folder, 9).unwrap();
+        let v = &log[0];
+        assert_eq!((log.len(), v.summary.as_str(), v.body.as_str()), (2, "Widen the arm to 36 mm", "So the lid clears it."));
+        assert_eq!((v.agent.as_deref(), v.chat), (Some("Sonnet 5.5"), Some(7)));
+        assert!(crate::vcs::changes(&folder).is_empty());
     }
 
     #[test]
@@ -525,7 +595,7 @@ mod tests {
         let design = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(design.path().join("refs")).unwrap();
         std::fs::write(design.path().join("refs/a.png"), b"x").unwrap();
-        let ctx = Ctx { work: Some(work.path().into()), design: Some(design.path().into()), file: "design.weave".into(), attachments: None, docs: None };
+        let ctx = Ctx { work: Some(work.path().into()), design: Some(design.path().into()), file: "design.weave".into(), attachments: None, docs: None, chat: String::new() };
         assert_eq!(ctx.resolve("refs/a.png").unwrap(), design.path().join("refs/a.png"));
         let whole = work.path().join("b.png");
         assert_eq!(ctx.resolve(&whole.to_string_lossy()).unwrap(), whole);

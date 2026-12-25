@@ -115,6 +115,7 @@ pub fn identity(folder: &Path) -> (String, String) {
 /// Start a repository in `folder` (made if needed) with a `.gitignore`, and with a
 /// first version of whatever is there when `message` is given.
 pub fn init(folder: &Path, message: Option<&str>) -> Result<()> {
+    let _one = one_at_a_time();
     std::fs::create_dir_all(folder).map_err(err)?;
     let ignore = folder.join(".gitignore");
     if !ignore.exists() {
@@ -124,7 +125,7 @@ pub fn init(folder: &Path, message: Option<&str>) -> Result<()> {
         gix::init(folder).map_err(err)?;
     }
     if let Some(m) = message {
-        commit_all(folder, m)?;
+        commit_now(folder, m)?;
     }
     Ok(())
 }
@@ -241,19 +242,173 @@ fn head_tree(repo: &gix::Repository) -> Option<gix::ObjectId> {
     repo.head_commit().ok().and_then(|c| c.tree_id().ok()).map(|t| t.detach())
 }
 
+/// A file that a version changed, or that has changed since the last one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Changed {
+    pub path: String,
+    pub what: What,
+    /// Lines it gained and lost (none: it is not text).
+    pub lines: Option<(usize, usize)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum What {
+    Added,
+    Edited,
+    Removed,
+}
+
 /// The files that changed since the last version, by path.
-pub fn changes(folder: &Path) -> Vec<String> {
+pub fn changes(folder: &Path) -> Vec<Changed> {
     let Ok(repo) = gix::open(folder) else { return vec![] };
     let Ok(now) = worktree(&repo, folder) else { return vec![] };
     let then = head_tree(&repo).and_then(|t| tree_files(&repo, t).ok()).unwrap_or_default();
-    let mut out: Vec<String> = now.iter().filter(|(k, (id, _, _))| then.get(*k) != Some(id)).map(|(k, _)| k.clone()).collect();
-    out.extend(then.keys().filter(|k| !now.contains_key(*k)).cloned());
-    out.sort();
-    out
+    let ids = now.iter().map(|(k, (id, _, _))| (k.clone(), *id)).collect();
+    changed(&then, &ids, |id| blob(&repo, id), |path, _| std::fs::read(&now[path].2).ok())
+}
+
+/// The files that version `id` changed from the one before it, by path.
+pub fn changed_in(folder: &Path, id: &str) -> Result<Vec<Changed>> {
+    let repo = gix::open(folder).map_err(err)?;
+    let c = repo.find_commit(gix::ObjectId::from_hex(id.as_bytes()).map_err(err)?).map_err(err)?;
+    let now = tree_files(&repo, c.tree_id().map_err(err)?.detach())?;
+    let before = c.parent_ids().next().map(|p| p.detach());
+    let then = match before {
+        Some(p) => tree_files(&repo, repo.find_commit(p).map_err(err)?.tree_id().map_err(err)?.detach())?,
+        None => BTreeMap::new(),
+    };
+    Ok(changed(&then, &now, |id| blob(&repo, id), |_, id| blob(&repo, id)))
+}
+
+fn blob(repo: &gix::Repository, id: gix::ObjectId) -> Option<Vec<u8>> {
+    repo.find_object(id).ok().map(|o| o.detach().data)
+}
+
+type Files = BTreeMap<String, gix::ObjectId>;
+
+fn changed(then: &Files, now: &Files, old: impl Fn(gix::ObjectId) -> Option<Vec<u8>>, new: impl Fn(&str, gix::ObjectId) -> Option<Vec<u8>>) -> Vec<Changed> {
+    let mut paths: Vec<&String> = then.keys().chain(now.keys().filter(|k| !then.contains_key(*k))).filter(|k| then.get(*k) != now.get(*k)).collect();
+    paths.sort();
+    paths
+        .into_iter()
+        .map(|path| {
+            let what = match (then.contains_key(path), now.contains_key(path)) {
+                (false, _) => What::Added,
+                (_, false) => What::Removed,
+                _ => What::Edited,
+            };
+            let a = then.get(path).map_or(Some(vec![]), |id| old(*id));
+            let b = now.get(path).map_or(Some(vec![]), |id| new(path, *id));
+            Changed { path: path.clone(), what, lines: a.zip(b).and_then(|(a, b)| lines_between(&a, &b)) }
+        })
+        .collect()
+}
+
+/// How many lines `b` has that `a` hasn't, and `a` that `b` hasn't (none: not text, or very large).
+fn lines_between(a: &[u8], b: &[u8]) -> Option<(usize, usize)> {
+    let text = |t: &[u8]| t.len() < 2_000_000 && !t[..t.len().min(8000)].contains(&0);
+    if !text(a) || !text(b) {
+        return None;
+    }
+    let (a, b): (Vec<&[u8]>, Vec<&[u8]>) = (a.lines().collect(), b.lines().collect());
+    let head = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let (a, b) = (&a[head..], &b[head..]);
+    let tail = a.iter().rev().zip(b.iter().rev()).take_while(|(x, y)| x == y).count();
+    let (a, b) = (&a[..a.len() - tail], &b[..b.len() - tail]);
+    let (n, m) = (a.len() as isize, b.len() as isize);
+    // The fewest edits from one to the other (Myers). Past this many it is as good as all new.
+    const MOST: isize = 2000;
+    let most = (n + m).min(MOST);
+    let mut far = vec![0isize; 2 * most as usize + 3];
+    let at = |k: isize| (k + most + 1) as usize;
+    for d in 0..=most {
+        for k in (-d..=d).step_by(2) {
+            let mut x = if k == -d || (k != d && far[at(k - 1)] < far[at(k + 1)]) { far[at(k + 1)] } else { far[at(k - 1)] + 1 };
+            while x < n && x - k < m && a[x as usize] == b[(x - k) as usize] {
+                x += 1;
+            }
+            far[at(k)] = x;
+            if x >= n && x - k >= m {
+                return Some((((d + m - n) / 2) as usize, ((d + n - m) / 2) as usize));
+            }
+        }
+    }
+    Some((m as usize, n as usize))
 }
 
 /// Save the folder as a new version (on the current branch); `None` when nothing changed.
 pub fn commit_all(folder: &Path, message: &str) -> Result<Option<String>> {
+    let _one = one_at_a_time();
+    commit_now(folder, message)
+}
+
+/// Commit these files of the folder only (paths in it; one that is gone is removed), leaving what
+/// else has changed as it is.
+pub fn commit_files(folder: &Path, message: &str, paths: &[String]) -> Result<Option<String>> {
+    let _one = one_at_a_time();
+    let repo = open(folder)?;
+    let Ok(parent) = repo.head_commit() else { return commit_now(folder, message) };
+    let before = parent.tree_id().map_err(err)?.detach();
+    let now = worktree(&repo, folder)?;
+    let mut ed = repo.edit_tree(before).map_err(err)?;
+    for path in paths {
+        if let Some((_, exec, full)) = now.get(path) {
+            let id = repo.write_blob(std::fs::read(full).map_err(err)?).map_err(err)?.detach();
+            ed.upsert(path.as_str(), if *exec { EntryKind::BlobExecutable } else { EntryKind::Blob }, id).map_err(err)?;
+        } else if !folder.join(path).exists() {
+            ed.remove(path.as_str()).map_err(err)?;
+        }
+    }
+    let tree = ed.write().map_err(err)?.detach();
+    if tree == before {
+        return Ok(None);
+    }
+    let id = repo.commit("HEAD", message, tree, [parent.id]).map_err(err)?.detach();
+    sync_index(&repo, tree);
+    Ok(Some(id.to_string()))
+}
+
+/// Design files the user changed here and that no commit has yet.
+fn by_hand() -> std::sync::MutexGuard<'static, std::collections::BTreeSet<PathBuf>> {
+    static E: std::sync::Mutex<std::collections::BTreeSet<PathBuf>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    E.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The user saved a design file (in Code, or by changing one of its sizes).
+pub fn edited(path: &Path) {
+    by_hand().insert(path.to_path_buf());
+}
+
+/// Commit what the user changed here by hand, as one commit of its own.
+pub fn keep_edits(folder: &Path) -> Result<Option<String>> {
+    let mine: Vec<PathBuf> = by_hand().iter().filter(|p| p.starts_with(folder)).cloned().collect();
+    if mine.is_empty() || status(folder) != Repo::Own {
+        return Ok(None);
+    }
+    let paths: Vec<String> = mine.iter().filter_map(|p| p.strip_prefix(folder).ok()).map(|p| p.to_string_lossy().replace('\\', "/")).collect();
+    by_hand().retain(|p| !mine.contains(p));
+    let files: Vec<Changed> = changes(folder).into_iter().filter(|c| paths.contains(&c.path)).collect();
+    if files.is_empty() {
+        return Ok(None);
+    }
+    commit_files(folder, &message(&by_files(&files), "", &[]), &paths)
+}
+
+/// What to call a commit no one wrote a message for: by the files it changes.
+pub fn by_files(files: &[Changed]) -> String {
+    match files {
+        [one] => format!("{} {}", match one.what { What::Added => "Add", What::Edited => "Update", What::Removed => "Delete" }, one.path),
+        all => format!("Update {} files", all.len()),
+    }
+}
+
+/// The agent commits from a thread of its own, and the user from the window: they take turns.
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn commit_now(folder: &Path, message: &str) -> Result<Option<String>> {
     let repo = open(folder)?;
     let files = worktree(&repo, folder)?;
     let parent = repo.head_commit().ok();
@@ -359,6 +514,93 @@ pub fn set_origin(folder: &Path, url: Option<&str>) -> Result<()> {
     std::fs::write(&path, out).map_err(err)
 }
 
+/// How the branch the design is on stands with the origin's, as of the last push, pull or fetch:
+/// commits to push, and to pull. None: the origin isn't known to have the branch.
+pub fn apart(folder: &Path) -> Option<(usize, usize)> {
+    let repo = gix::open(folder).ok()?;
+    let branch = repo.head_name().ok().flatten()?.shorten().to_str_lossy().into_owned();
+    let here = repo.head_id().ok()?.detach();
+    let there = repo.find_reference(format!("refs/remotes/origin/{branch}").as_str()).ok()?.peel_to_id().ok()?.detach();
+    if here == there {
+        return Some((0, 0));
+    }
+    let (a, b) = (ancestors(&repo, here), ancestors(&repo, there));
+    Some((a.difference(&b).count(), b.difference(&a).count()))
+}
+
+/// A commit and all it comes from.
+fn ancestors(repo: &gix::Repository, id: gix::ObjectId) -> std::collections::HashSet<gix::ObjectId> {
+    let (mut seen, mut next) = (std::collections::HashSet::new(), vec![id]);
+    while let Some(id) = next.pop() {
+        if seen.len() < 5000 && seen.insert(id)
+            && let Ok(c) = repo.find_commit(id)
+        {
+            next.extend(c.parent_ids().map(|p| p.detach()));
+        }
+    }
+    seen
+}
+
+/// Run the `git` that is installed, for what goes over the network: it has the keys and the
+/// sign-in the rest of the computer uses. It never stops to ask for them.
+fn git(folder: &Path, args: &[&str]) -> Result<()> {
+    let mut git = std::process::Command::new("git");
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut git, 0x0800_0000); // no console window
+    let out = git
+        .args(args)
+        .current_dir(folder)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LC_ALL", "C")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|_| "Git isn't installed on this computer".to_string())?;
+    if out.status.success() { Ok(()) } else { Err(plain(&String::from_utf8_lossy(&out.stderr))) }
+}
+
+/// What git says went wrong, in plain words.
+fn plain(said: &str) -> String {
+    let has = |words: &[&str]| words.iter().any(|w| said.contains(w));
+    if has(&["[rejected]", "non-fast-forward", "fetch first"]) {
+        "it has commits that aren't here yet. Pull first".into()
+    } else if has(&["Not possible to fast-forward", "Diverging branches"]) {
+        "there are new commits both here and there. Ask Ploceus to merge them".into()
+    } else if has(&["would be overwritten"]) {
+        "it changes files you have changed too. Commit yours first".into()
+    } else if has(&["could not read Username", "Authentication failed", "Permission denied", "terminal prompts disabled"]) {
+        "git isn't signed in there. Sign in with git in a terminal, then try again".into()
+    } else if has(&["not found", "does not appear to be a git repository", "does not exist"]) {
+        "there is no repository at that address".into()
+    } else if has(&["Could not resolve host", "unable to access", "Connection"]) {
+        "it can't be reached".into()
+    } else {
+        let line = said.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("git stopped");
+        line.trim_start_matches("fatal: ").trim_start_matches("error: ").to_string()
+    }
+}
+
+/// Learn what the origin has now.
+pub fn fetch(folder: &Path) -> Result<()> {
+    git(folder, &["fetch", "origin"])
+}
+
+/// Send the branch's commits to the origin. (Never over any that are only there.)
+pub fn push(folder: &Path, branch: &str) -> Result<()> {
+    let to = format!("refs/heads/{branch}:refs/heads/{branch}");
+    let done = git(folder, &["push", "--set-upstream", "origin", &to]);
+    if done.is_err() {
+        // (What it has that isn't here is shown.)
+        let _ = fetch(folder);
+    }
+    done
+}
+
+/// Bring the origin's new commits of the branch here, where there are none here it hasn't.
+pub fn pull(folder: &Path, branch: &str) -> Result<()> {
+    fetch(folder)?;
+    git(folder, &["merge", "--ff-only", &format!("refs/remotes/origin/{branch}")])
+}
+
 /// A short name for an origin URL: `github.com/me/box` for
 /// `git@github.com:me/box.git` or `https://github.com/me/box.git`.
 pub fn origin_label(url: &str) -> String {
@@ -454,10 +696,56 @@ pub fn branches(folder: &Path) -> (Option<String>, Vec<String>) {
     (on, all)
 }
 
+/// `name` as a branch can be called: "wider arm" is `wider-arm`.
+pub fn branch_name(name: &str) -> String {
+    name.split_whitespace().collect::<Vec<_>>().join("-")
+}
+
+/// Start a branch and put the folder on it: from version `at`, or from where the design is, with
+/// the changes not yet saved.
+pub fn start_branch(folder: &Path, name: &str, at: Option<&str>, needs: Option<&Path>) -> Result<()> {
+    use gix::refs::transaction::PreviousValue;
+    let repo = open(folder)?;
+    let full = format!("refs/heads/{name}");
+    if name.is_empty() || name.starts_with('-') || gix::refs::FullName::try_from(full.as_str()).is_err() {
+        return Err("a branch can't have that name".into());
+    }
+    if repo.find_reference(full.as_str()).is_ok() {
+        return Err("there is one by that name".into());
+    }
+    let id = match at {
+        Some(at) => gix::ObjectId::from_hex(at.as_bytes()).map_err(err)?,
+        None => repo.head_id().map_err(err)?.detach(),
+    };
+    repo.reference(full.as_str(), id, PreviousValue::MustNotExist, "branch: Created").map_err(err)?;
+    let done = if at.is_some() { switch(folder, name, needs) } else { put_head(&repo, name) };
+    if done.is_err()
+        && let Ok(r) = repo.find_reference(full.as_str())
+    {
+        let _ = r.delete();
+    }
+    done
+}
+
+/// Say the folder is on `branch`.
+fn put_head(repo: &gix::Repository, branch: &str) -> Result<()> {
+    use gix::refs::transaction::{Change, LogChange, PreviousValue, RefEdit, RefLog};
+    repo.edit_reference(RefEdit {
+        change: Change::Update {
+            log: LogChange { mode: RefLog::AndReference, force_create_reflog: false, message: format!("checkout: moving to {branch}").into() },
+            expected: PreviousValue::Any,
+            new: gix::refs::Target::Symbolic(format!("refs/heads/{branch}").as_str().try_into().map_err(err)?),
+        },
+        name: "HEAD".try_into().map_err(err)?,
+        deref: false,
+    })
+    .map_err(err)?;
+    Ok(())
+}
+
 /// Put the folder on `branch`, its files those of the branch's newest version. Changes not yet
 /// saved are saved first, on the branch left. Not to one without the file `needs`.
 pub fn switch(folder: &Path, branch: &str, needs: Option<&Path>) -> Result<()> {
-    use gix::refs::transaction::{Change, LogChange, PreviousValue, RefEdit, RefLog};
     let repo = open(folder)?;
     let name = format!("refs/heads/{branch}");
     let mut to = repo.find_reference(name.as_str()).map_err(err)?;
@@ -472,16 +760,7 @@ pub fn switch(folder: &Path, branch: &str, needs: Option<&Path>) -> Result<()> {
     commit_all(folder, &message("Save changes before switching branch", "", &[]))?;
     let have = head_tree(&repo).and_then(|t| tree_files(&repo, t).ok()).unwrap_or_default();
     put_files(&repo, folder, &have, &want)?;
-    repo.edit_reference(RefEdit {
-        change: Change::Update {
-            log: LogChange { mode: RefLog::AndReference, force_create_reflog: false, message: format!("checkout: moving to {branch}").into() },
-            expected: PreviousValue::Any,
-            new: gix::refs::Target::Symbolic(name.as_str().try_into().map_err(err)?),
-        },
-        name: "HEAD".try_into().map_err(err)?,
-        deref: false,
-    })
-    .map_err(err)?;
+    put_head(&repo, branch)?;
     sync_index(&repo, tree);
     Ok(())
 }
@@ -518,10 +797,13 @@ mod tests {
         std::fs::create_dir_all(dir.join("parts")).unwrap();
         std::fs::write(dir.join("parts/lid.weave"), "part lid material PLA {}\n").unwrap();
         std::fs::write(dir.join("box.weave"), "design box \"Box\"\ninclude \"parts/lid.weave\"\n").unwrap();
-        assert_eq!(changes(&dir), ["box.weave", "parts/lid.weave"]);
+        let edited = |path: &str, what, lines| Changed { path: path.into(), what, lines: Some(lines) };
+        let both = vec![edited("box.weave", What::Edited, (1, 0)), edited("parts/lid.weave", What::Added, (1, 0))];
+        assert_eq!(changes(&dir), both);
         let m = message("Add a lid", "Split the lid into its own file.", &[(AGENT_TRAILER, "Claude Sonnet 5.5")]);
         let second = commit_all(&dir, &m).unwrap().unwrap();
         assert_eq!(commit_all(&dir, "nothing").unwrap(), None);
+        assert_eq!(changed_in(&dir, &second).unwrap(), both);
         let log = log(&dir, 50).unwrap();
         assert_eq!(log.len(), 2);
         assert_eq!(log[0].summary, "Add a lid");
@@ -546,6 +828,116 @@ mod tests {
         }
         let _ = second;
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("ploceus-vcs-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn lines_are_counted_as_git_counts_them() {
+        let n = |a: &str, b: &str| lines_between(a.as_bytes(), b.as_bytes());
+        assert_eq!(n("a\nb\nc\n", "a\nb\nc\n"), Some((0, 0)));
+        assert_eq!(n("a\nb\nc\n", "a\nx\nc\nd\n"), Some((2, 1)));
+        assert_eq!(n("", "a\nb\n"), Some((2, 0)));
+        assert_eq!(n("a\nb\nc\nd\n", "b\nd\n"), Some((0, 2)));
+        assert_eq!(n("a\nb\n", "b\na\n"), Some((1, 1)));
+        assert_eq!(n("a\0", "b"), None);
+    }
+
+    #[test]
+    fn a_branch_starts_here_or_at_a_version() {
+        let dir = scratch("start");
+        let file = dir.join("box.weave");
+        std::fs::write(&file, "one").unwrap();
+        init(&dir, Some("Start the design")).unwrap();
+        let first = log(&dir, 9).unwrap()[0].id.clone();
+        std::fs::write(&file, "two").unwrap();
+        commit_all(&dir, "Two").unwrap();
+        // From here: what isn't saved comes along, not saved.
+        std::fs::write(&file, "three").unwrap();
+        start_branch(&dir, &branch_name("try  this"), None, None).unwrap();
+        assert_eq!(branches(&dir).0.as_deref(), Some("try-this"));
+        assert_eq!((std::fs::read_to_string(&file).unwrap().as_str(), changes(&dir).len(), log(&dir, 9).unwrap().len()), ("three", 1, 2));
+        // From a version: its files are back.
+        start_branch(&dir, "back", Some(&first), Some(Path::new("box.weave"))).unwrap();
+        assert_eq!((std::fs::read_to_string(&file).unwrap().as_str(), log(&dir, 9).unwrap().len()), ("one", 1));
+        // Names git won't have, and ones there are.
+        for bad in ["", "-x", "a..b", "back"] {
+            assert!(start_branch(&dir, bad, None, None).is_err(), "{bad}");
+        }
+        // One that can't be gone to isn't left behind.
+        assert!(start_branch(&dir, "gone", Some(&first), Some(Path::new("lid.weave"))).is_err());
+        assert!(!branches(&dir).1.contains(&"gone".to_string()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_was_changed_by_hand_is_a_commit_of_its_own() {
+        let dir = scratch("by-hand").canonicalize().unwrap();
+        std::fs::write(dir.join("a.weave"), "design a\n").unwrap();
+        std::fs::write(dir.join("notes.md"), "one\n").unwrap();
+        init(&dir, Some("Start the design")).unwrap();
+        assert_eq!(keep_edits(&dir).unwrap(), None);
+        std::fs::write(dir.join("a.weave"), "design b\n").unwrap();
+        std::fs::write(dir.join("notes.md"), "two\n").unwrap();
+        // (Changed, but not here: it is left alone.)
+        assert_eq!(keep_edits(&dir).unwrap(), None);
+        edited(&dir.join("a.weave"));
+        let id = keep_edits(&dir).unwrap().unwrap();
+        let v = &log(&dir, 9).unwrap()[0];
+        assert_eq!((v.summary.as_str(), v.agent.as_deref(), v.id == id), ("Update a.weave", None, true));
+        assert_eq!(changed_in(&dir, &id).unwrap().iter().map(|c| c.path.as_str()).collect::<Vec<_>>(), ["a.weave"]);
+        assert_eq!(changes(&dir).iter().map(|c| c.path.as_str()).collect::<Vec<_>>(), ["notes.md"]);
+        assert_eq!(keep_edits(&dir).unwrap(), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Two folders share a design through a third, on this computer.
+    #[test]
+    fn commits_go_to_the_origin_and_come_back() {
+        if std::process::Command::new("git").arg("--version").output().is_err() {
+            return;
+        }
+        let (origin, a, b) = (scratch("shared"), scratch("one-side"), scratch("other-side"));
+        git(&origin, &["init", "--bare", "-q"]).unwrap();
+        std::fs::write(a.join("box.weave"), "one\n").unwrap();
+        init(&a, Some("Start the design")).unwrap();
+        let on = branches(&a).0.unwrap();
+        assert!(push(&a, &on).is_err());
+        set_origin(&a, Some(&origin.display().to_string())).unwrap();
+        assert_eq!(apart(&a), None);
+        push(&a, &on).unwrap();
+        assert_eq!(apart(&a), Some((0, 0)));
+        git(&b, &["clone", "-q", "-b", &on, &origin.display().to_string(), "."]).unwrap();
+        std::fs::write(b.join("box.weave"), "one\ntwo\n").unwrap();
+        commit_all(&b, "Two").unwrap();
+        assert_eq!(apart(&b), Some((1, 0)));
+        push(&b, &on).unwrap();
+        fetch(&a).unwrap();
+        assert_eq!(apart(&a), Some((0, 1)));
+        // What is changed here and there is left as it is.
+        std::fs::write(a.join("box.weave"), "mine\n").unwrap();
+        assert!(pull(&a, &on).unwrap_err().contains("Commit yours first"));
+        assert_eq!(std::fs::read_to_string(a.join("box.weave")).unwrap(), "mine\n");
+        std::fs::write(a.join("box.weave"), "one\n").unwrap();
+        pull(&a, &on).unwrap();
+        assert_eq!((std::fs::read_to_string(a.join("box.weave")).unwrap().as_str(), apart(&a), changes(&a).len()), ("one\ntwo\n", Some((0, 0)), 0));
+        // Commits on both sides: neither goes over the other.
+        std::fs::write(b.join("lid.weave"), "lid\n").unwrap();
+        commit_all(&b, "Lid").unwrap();
+        push(&b, &on).unwrap();
+        std::fs::write(a.join("foot.weave"), "foot\n").unwrap();
+        commit_all(&a, "Foot").unwrap();
+        assert!(push(&a, &on).unwrap_err().contains("Pull first"));
+        assert_eq!(apart(&a), Some((1, 1)));
+        assert!(pull(&a, &on).unwrap_err().contains("both here and there"));
+        for d in [origin, a, b] {
+            let _ = std::fs::remove_dir_all(d);
+        }
     }
 
     #[test]

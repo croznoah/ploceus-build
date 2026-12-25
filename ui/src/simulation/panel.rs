@@ -1105,7 +1105,7 @@ fn advice(ui: &mut Ui, t: &Theme, title: Option<&str>, d: &crate::real::Diag) {
 }
 
 /// The first thing to do about a warning, for people: no code, and sides by their names.
-fn todo(fix: &str) -> String {
+pub(super) fn todo(fix: &str) -> String {
     // (After its colon is how, in the design's own language or in words.)
     let end = [". ", "; ", ", `", ": `", " (", ", or "].iter().filter_map(|x| fix.find(x)).min().unwrap_or(fix.len());
     let said = fix[..end].trim_end_matches('.').trim_end_matches(" as the part's last line");

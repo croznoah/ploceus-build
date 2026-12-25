@@ -96,7 +96,6 @@ impl Part {
 pub struct Diag {
     pub error: bool,
     pub code: String,
-    pub path: Option<String>,
     pub message: String,
     pub fix: Option<String>,
     /// 1-based line and column of the span start.
@@ -189,7 +188,6 @@ impl Build {
             diags: vec![Diag {
                 error: true,
                 code: "PANIC".into(),
-                path: None,
                 message: format!("the evaluator crashed: {msg}"),
                 fix: None,
                 line: 1,
@@ -273,7 +271,6 @@ pub fn build(src: &str, path: &Path) -> Build {
             Diag {
                 error: d.severity == ploceus_lang::Severity::Error,
                 code: d.code.to_string(),
-                path: d.path.clone(),
                 message: d.message.clone(),
                 fix: d.fix.clone(),
                 line,
@@ -701,6 +698,7 @@ impl Doc {
 
     pub fn save(&mut self) -> std::io::Result<()> {
         std::fs::write(&self.path, &self.text)?;
+        crate::vcs::edited(&self.path);
         self.disk = self.text.clone();
         self.mtime = std::fs::metadata(&self.path).and_then(|m| m.modified()).ok();
         self.conflict = false;

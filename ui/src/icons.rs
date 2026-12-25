@@ -219,3 +219,6 @@ pub const WEIGHT: &str = r##"<circle cx="12" cy="5" r="3"/><path d="M6.5 8a2 2 0
 // Lucide's `square-split-horizontal` and `chevrons-left-right` (ISC).
 pub const SQUARE_SPLIT: &str = r##"<path d="M8 19H5c-1 0-2-1-2-2V7c0-1 1-2 2-2h3"/><path d="M16 5h3c1 0 2 1 2 2v10c0 1-1 2-2 2h-3"/><path d="M12 4v16"/>"##;
 pub const CHEVRONS_LEFT_RIGHT: &str = r##"<path d="m9 7-5 5 5 5"/><path d="m15 7 5 5-5 5"/>"##;
+
+// Lucide's `git-commit-horizontal` (ISC).
+pub const GIT_COMMIT: &str = r##"<circle cx="12" cy="12" r="3"/><line x1="3" x2="9" y1="12" y2="12"/><line x1="15" x2="21" y1="12" y2="12"/>"##;

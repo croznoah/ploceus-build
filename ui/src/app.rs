@@ -369,9 +369,7 @@ impl App {
         // A design the agent just made, in a folder of its own, gets its history: the
         // turn that made it is its first version.
         if let Some(folder) = path.parent()
-            && crate::vcs::status(folder) == crate::vcs::Repo::None
-            && crate::agent::new_design_folder().parent().is_some_and(|base| folder.starts_with(base))
-            && let Err(e) = crate::vcs::init(folder, None)
+            && let Err(e) = crate::agent::kept_in_git(folder)
         {
             self.notify(format!("Couldn't start the design's history: {e}"));
         }
@@ -407,8 +405,9 @@ impl App {
         }
     }
 
-    /// Save what an agent turn changed as a version: the prompt as its subject,
-    /// Ploceus's answer as its body, the model in a trailer. Nothing changed, no version.
+    /// Commit what an agent turn left uncommitted. The agent commits its own changes, in its own
+    /// words (`agent_tools`), so this is for a turn that was stopped or broke off: the prompt is
+    /// the subject, Ploceus's answer the body, the model in a trailer.
     fn save_turn(&mut self, turn: crate::chat::TurnDone) {
         let Some(folder) = self.projects.iter().find(|p| p.id == turn.design).and_then(|p| p.file.as_ref()).and_then(|f| f.parent()).map(|f| f.to_path_buf()) else { return };
         if crate::vcs::status(&folder) != crate::vcs::Repo::Own {
@@ -440,7 +439,7 @@ impl App {
         match crate::vcs::commit_all(&folder, &msg) {
             Ok(Some(_)) => crate::history::bump(),
             Ok(None) => {}
-            Err(e) => self.notify(format!("Couldn't save this version: {e}")),
+            Err(e) => self.notify(format!("Couldn't commit the agent's changes: {e}")),
         }
     }
 
@@ -1108,7 +1107,11 @@ fn parse_input() -> Vec<(f64, egui::Event)> {
                 "up" => button(false),
                 // `ms:text:words` (no commas; colons are kept) and `ms:key:Enter`.
                 "text" => egui::Event::Text(f.get(2..)?.join(":")),
-                "key" | "keyup" => egui::Event::Key { key: egui::Key::from_name(f.get(2)?)?, physical_key: None, pressed: f[1] == "key", repeat: false, modifiers: Default::default() },
+                "key" | "keyup" => {
+                    let name = *f.get(2)?;
+                    let (name, modifiers) = name.strip_prefix("cmd+").map_or((name, Default::default()), |n| (n, egui::Modifiers { mac_cmd: cfg!(target_os = "macos"), ctrl: !cfg!(target_os = "macos"), ..egui::Modifiers::COMMAND }));
+                    egui::Event::Key { key: egui::Key::from_name(name)?, physical_key: None, pressed: f[1] == "key", repeat: false, modifiers }
+                }
                 "wheel" => egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, num(2)), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel },
                 // Trackpad fingers: `ms:swipe:dy` moves, `ms:lift` lifts them (a glide may follow).
                 "swipe" => egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, num(2)), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown },

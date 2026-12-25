@@ -571,6 +571,14 @@ impl ChatState {
             Some(f) => (f.parent().map(Path::to_path_buf).unwrap_or_default(), f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "design.weave".into())),
             None => (self.folders.entry(design).or_insert_with(agent::new_design_folder).clone(), "design.weave".into()),
         };
+        // What the user changed since the last commit is theirs: it is committed before the agent
+        // changes anything.
+        if !steering && crate::vcs::status(&cwd) == crate::vcs::Repo::Own {
+            let mine = crate::vcs::changes(&cwd);
+            if !mine.is_empty() && crate::vcs::commit_all(&cwd, &crate::vcs::message(&crate::vcs::by_files(&mine), "", &[])).is_ok() {
+                crate::history::bump();
+            }
+        }
         let label = crate::real::intern(&self.model_label());
         let effort = self.effort_now().unwrap_or_else(|| "default".into());
         self.used_model();
@@ -582,6 +590,8 @@ impl ChatState {
         live.users.insert(uuid.clone(), id);
         live.uploads.extend(uploads);
         live.model = label;
+        let chat = format!("{design}/{thread}");
+        crate::agent_tools::works_with(&chat, label);
         live.stopping = false;
         live.queue.push(serde_json::json!({
             "type": "user",
@@ -594,6 +604,7 @@ impl ChatState {
             "effort": effort,
             "resume": live.session_id,
             "history": before,
+            "chat": chat,
         }));
         if !steering {
             self.run = Some(Run { design, thread, started: now, stage: 0, live: true });
@@ -1332,6 +1343,7 @@ fn tool_view(name: &str, input: &serde_json::Value) -> (&'static str, String, St
                 "view_image" => ("view_image", "Inspecting".into(), base_name(&s("path")), None),
                 "compare" => ("compare", "Comparing".into(), format!("{} · {}", base_name(&s("image")), s("view")), None),
                 "rectify" => ("rectify", "Measuring".into(), base_name(&s("image")), None),
+                "commit" => ("commit", "Committing".into(), short(s("message").lines().next().unwrap_or_default().to_string()), None),
                 other => ("tool", "Using".into(), other.to_string(), Some(serde_json::to_string_pretty(input).unwrap_or_default())),
             }
         }
@@ -3478,6 +3490,7 @@ fn action_icon(name: &str) -> &'static str {
         "render" => icons::BOX,
         "compare" => icons::SCAN_SEARCH,
         "rectify" => icons::RULER,
+        "commit" => icons::GIT_COMMIT,
         "skill" => icons::BOOK_OPEN,
         "build" => icons::BOX,
         "glob" => icons::SEARCH,
@@ -3501,6 +3514,7 @@ fn verb(name: &str) -> &'static str {
         "render" => "Rendered",
         "compare" => "Compared",
         "rectify" => "Measured",
+        "commit" => "Committed",
         "skill" => "Read skill",
         "build" => "Built",
         "glob" => "Listed",
@@ -3520,6 +3534,7 @@ fn phrase(name: &str, n: usize) -> String {
         "render" => ("rendered a view", "rendered {} views"),
         "compare" => ("made a comparison", "made {} comparisons"),
         "rectify" => ("took a measurement", "took {} measurements"),
+        "commit" => ("made a commit", "made {} commits"),
         "skill" => ("read a skill", "read {} skills"),
         "build" => ("built the design", "built it {} times"),
         "glob" => ("listed files", "listed files {} times"),

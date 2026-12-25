@@ -341,7 +341,14 @@ fn sid(salt: impl std::hash::Hash + std::fmt::Debug) -> Id {
 }
 
 /// The heights of a movement's rows.
-const ROW: f32 = 42.0;
+const ROW: f32 = 54.0;
+/// From a row's edges to what is in it, on every row: under the first of the card's modes, and as
+/// far in at the right.
+const IN: f32 = 7.0;
+/// Where names start, past the pictures.
+const NAME: f32 = 57.0;
+/// The middle of what folds out, under the card's own chevron.
+const FOLD: f32 = 14.0;
 /// The controls under a movement's name, a warning, and a moved part.
 const CONTROL: f32 = 40.0;
 const NOTE: f32 = 30.0;
@@ -365,32 +372,49 @@ impl Draw<'_> {
         }
     }
 
-    /// The movement's picture, name and, for what stops, where it is.
-    fn title(&mut self, ui: &Ui, j: &Joint, v: f32, r: Rect, warn: f32) {
+    /// The movement: its picture, its name over how much moves with it and, for what stops, where
+    /// it is. It folds out the parts that move, as far as `open`. True when clicked.
+    fn title(&mut self, ui: &Ui, j: &Joint, v: f32, r: Rect, warn: f32, open: f32) -> bool {
         let t = theme(ui.ctx());
         let (p, cy) = (ui.painter(), r.center().y);
-        self.picture(p, j.name, Rect::from_min_size(pos2(r.left() + 6.0, cy - 15.0), vec2(34.0, 30.0)));
-        let mut end = r.right() - 8.0;
+        let n = j.moves.len();
+        let resp = ui.interact(r, sid(("motion-title", j.name)), if n > 0 { Sense::click() } else { Sense::hover() });
+        let resp = if n > 0 { resp.on_hover_cursor(CursorIcon::PointingHand) } else { resp };
+        let hv = if n > 0 { widgets::hover_css(ui, &resp) } else { 0.0 };
+        p.rect_filled(r.shrink2(vec2(0.0, 2.0)), cr(13.0), alpha(t.accent_bg, hv));
+        self.picture(p, j.name, Rect::from_min_size(pos2(r.left() + IN, cy - 17.0), vec2(38.0, 34.0)));
+        let mut end = r.right() - IN;
+        if n > 0 {
+            icons::paint_rotated(p, icons::CHEVRON_RIGHT, pos2(r.right() - FOLD, cy), 14.0, lerp_color(t.muted, t.text, hv), open * std::f32::consts::FRAC_PI_2);
+            end = r.right() - FOLD - 7.0 - 8.0;
+        }
         if !j.endless {
-            let g = galley(ui, format!("{}{}", fixed1(v), unit(j)), mono(12.0, 500), lerp_color(t.text2, t.warn, warn));
+            let g = galley(ui, format!("{}{}", fixed1(v), unit(j)), mono(12.5, 500), lerp_color(t.text2, t.warn, warn));
             end = put(p, pos2(end, cy), Align2::RIGHT_CENTER, g).left() - 8.0;
         }
-        let x = r.left() + 52.0;
-        put(p, pos2(x, cy), Align2::LEFT_CENTER, galley_elide(ui, &j.label, sans(13.5, 600), t.text, end - x));
-        let resp = ui.interact(r, sid(("motion-title", j.name)), Sense::hover());
+        let x = r.left() + NAME;
+        let name = galley_elide(ui, &j.label, sans(14.0, 600), t.text, end - x);
+        if n > 0 {
+            put(p, pos2(x, cy - 9.0), Align2::LEFT_CENTER, name);
+            put(p, pos2(x, cy + 10.0), Align2::LEFT_CENTER, galley(ui, format!("Moves {n} part{}", if n == 1 { "" } else { "s" }), sans(12.5, 480), t.muted));
+        } else {
+            put(p, pos2(x, cy), Align2::LEFT_CENTER, name);
+        }
         if resp.hovered() {
             self.lit = Some(j.name);
         }
+        let clicked = resp.clicked();
         if let Some(a) = &j.about {
             resp.on_hover_text(a);
         }
+        clicked
     }
 
     /// Play or pause, and how fast.
     fn play(&self, ui: &mut Ui, st: &mut AssemblyState, j: &Joint, r: Rect) {
         let t = theme(ui.ctx());
         let p = ui.painter().clone();
-        let r = Rect::from_min_max(pos2(r.left() + 6.0, r.top() + 2.0), pos2(r.right() - 6.0, r.bottom() - 6.0));
+        let r = Rect::from_min_max(pos2(r.left() + IN, r.top() + 2.0), pos2(r.right() - IN, r.bottom() - 6.0));
         let cy = r.center().y;
         let playing = st.playing.get(j.name) == Some(&true);
         let (icon, word) = if playing { (icons::PAUSE, "Pause") } else { (icons::PLAY, "Play") };
@@ -430,9 +454,9 @@ impl Draw<'_> {
         let ends = [j.range.0, j.range.1].map(|x| galley(ui, format!("{}{}", fixed1(x), unit(j)), sans(11.5, 500), t.muted));
         let (a, b) = (ends[0].size().x, ends[1].size().x);
         let [lo, hi] = ends;
-        put(&p, pos2(r.left() + 8.0, cy), Align2::LEFT_CENTER, lo);
-        put(&p, pos2(r.right() - 8.0, cy), Align2::RIGHT_CENTER, hi);
-        let sr = Rect::from_min_max(pos2(r.left() + 8.0 + a + 8.0, cy - 8.0), pos2(r.right() - 8.0 - b - 8.0, cy + 8.0));
+        put(&p, pos2(r.left() + IN, cy), Align2::LEFT_CENTER, lo);
+        put(&p, pos2(r.right() - IN, cy), Align2::RIGHT_CENTER, hi);
+        let sr = Rect::from_min_max(pos2(r.left() + IN + a + 8.0, cy - 8.0), pos2(r.right() - IN - b - 8.0, cy + 8.0));
         let at = |x: f32| (x - j.range.0) / span(j);
         let marks: Vec<(f32, f32)> = j.clashes.iter().map(|c| (at(c.from).clamp(0.0, 1.0), at(c.to).clamp(0.0, 1.0))).collect();
         let mut f = at(v).clamp(0.0, 1.0);
@@ -452,7 +476,7 @@ impl Draw<'_> {
     fn note(&self, ui: &Ui, r: Rect, warn: bool, icon: &'static str, text: &str, salt: &str) {
         let t = theme(ui.ctx());
         let p = ui.painter();
-        let r = Rect::from_min_max(pos2(r.left() + 6.0, r.top()), pos2(r.right() - 6.0, r.bottom() - 4.0));
+        let r = Rect::from_min_max(pos2(r.left() + IN, r.top()), pos2(r.right() - IN, r.bottom() - 4.0));
         p.rect_filled(r, cr(9.0), if warn { t.warn_bg } else { t.accent_bg });
         let ink = if warn { t.warn } else { t.text2 };
         icons::paint(p, icon, pos2(r.left() + 15.0, r.center().y), 13.0, ink);
@@ -461,29 +485,6 @@ impl Draw<'_> {
             ui.interact(r, sid(("motion-note", salt)), Sense::hover()).on_hover_text(text);
         }
         put(p, pos2(r.left() + 28.0, r.center().y), Align2::LEFT_CENTER, g);
-    }
-
-    /// The line that folds out what moves with it. True when clicked.
-    fn moves(&self, ui: &Ui, j: &Joint, r: Rect, open: f32) -> bool {
-        let t = theme(ui.ctx());
-        let p = ui.painter();
-        let cy = r.center().y;
-        let resp = ui.interact(r, sid(("motion-moves", j.name)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-        let hv = widgets::hover_css(ui, &resp);
-        p.rect_filled(r.shrink2(vec2(0.0, 1.0)), cr(11.0), alpha(t.accent_bg, hv));
-        let n = j.moves.len();
-        let g = put(p, pos2(r.left() + 12.0, cy), Align2::LEFT_CENTER, galley(ui, "Moves", sans(12.5, 560), t.text2));
-        let g = put(p, pos2(g.right() + 6.0, cy), Align2::LEFT_CENTER, galley(ui, format!("{n} part{}", if n == 1 { "" } else { "s" }), sans(12.5, 500), t.muted));
-        icons::paint_rotated(p, icons::CHEVRON_RIGHT, pos2(r.right() - 13.0, cy), 14.0, lerp_color(t.muted, t.text, hv), open * std::f32::consts::FRAC_PI_2);
-        // The first few, while the list is folded.
-        let mut ps = p.clone();
-        ps.multiply_opacity(1.0 - open);
-        let fit = (((r.right() - 30.0 - g.right() - 10.0) / 26.0).max(0.0) as usize).min(5).min(n);
-        for (i, name) in j.moves.iter().take(fit).enumerate() {
-            let x = r.right() - 30.0 - 26.0 * (fit - i) as f32;
-            self.picture(&ps, name, Rect::from_min_size(pos2(x, cy - 11.0), vec2(24.0, 22.0)));
-        }
-        resp.clicked()
     }
 
     /// One moved part: its picture, its name and what it does.
@@ -497,13 +498,13 @@ impl Draw<'_> {
         if resp.hovered() {
             self.lit = Some(crate::real::intern(name));
         }
-        self.picture(p, name, Rect::from_min_size(pos2(r.left() + 18.0, cy - 12.0), vec2(28.0, 24.0)));
-        let mut end = r.right() - 12.0;
+        self.picture(p, name, Rect::from_min_size(pos2(r.left() + IN + 5.0, cy - 12.0), vec2(28.0, 24.0)));
+        let mut end = r.right() - IN;
         if let Some((short, words)) = does {
             end = put(p, pos2(end, cy), Align2::RIGHT_CENTER, galley(ui, short, sans(12.0, 500), t.muted)).left() - 8.0;
             resp.on_hover_text(words);
         }
-        let x = r.left() + 56.0;
+        let x = r.left() + NAME;
         put(p, pos2(x, cy), Align2::LEFT_CENTER, galley_elide(ui, &pretty(name), sans(13.0, 540), t.text, end - x));
     }
 }
@@ -612,13 +613,17 @@ pub fn show(app: &mut App, ui: &mut Ui, slot: &Slot) -> Option<&'static str> {
     let row = |y: f32, h: f32| Rect::from_min_max(pos2(left, y), pos2(right, y + h));
     for (n, j) in joints.iter().enumerate() {
         if n > 0 {
-            widgets::hline(ui.painter(), left + 6.0, right - 6.0, y + SEP / 2.0, t.line);
+            widgets::hline(ui.painter(), left + IN, right - IN, y + SEP / 2.0, t.line);
             y += SEP;
         }
         let v = st.value(j);
         let clash = !j.endless && clash_at(j, v).is_some();
         let ck = widgets::anim(ui, sid(("assembly-clash", j.name)), clash, 0.16);
-        draw.title(ui, j, v, row(y, ROW), ck);
+        let on = !j.moves.is_empty() && st.unfolded.as_deref() == Some(j.name);
+        let ok = widgets::anim(ui, sid(("motion-unfold", j.name)), on, 0.2);
+        if draw.title(ui, j, v, row(y, ROW), ck, ok) {
+            st.unfolded = (!on).then(|| j.name.to_string());
+        }
         y += ROW;
         if j.endless {
             draw.play(ui, st, j, row(y, CONTROL));
@@ -638,15 +643,6 @@ pub fn show(app: &mut App, ui: &mut Ui, slot: &Slot) -> Option<&'static str> {
             draw.note(ui, row(y, NOTE), false, icons::INFO, &pretty(s), &format!("{}-snap", j.name));
             y += NOTE;
         }
-        if j.moves.is_empty() {
-            continue;
-        }
-        let on = st.unfolded.as_deref() == Some(j.name);
-        let ok = widgets::anim(ui, sid(("motion-unfold", j.name)), on, 0.2);
-        if draw.moves(ui, j, row(y, MOVED), ok) {
-            st.unfolded = (!on).then(|| j.name.to_string());
-        }
-        y += MOVED;
         if ok > 0.0 {
             let key = crate::real::get(project.model).map(|b| format!("{} {}", b.revision, j.name)).unwrap_or_default();
             if on && st.does.as_ref().is_none_or(|d| d.0 != key) {

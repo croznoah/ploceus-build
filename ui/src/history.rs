@@ -1,14 +1,15 @@
 //! History stage tab: the design's versions, kept in git ([`crate::vcs`]).
 //!
-//! The 3D view is the Model tab's own (same camera, same render settings), with
-//! the versions in a panel at its right: newest first, grouped by day, each a
-//! card with its picture, beside a ruler whose marker points at the one picked.
-//! Picking a version builds it (from git, unpacked in the user's cache) and
+//! The 3D view is fitted to the room beside the panel (over it, in a narrow window), seen from
+//! the side the Model tab has it. The panel says which repository and branch the design is on,
+//! with what there is to push or pull, then lists what isn't committed yet and the versions:
+//! newest first, grouped by day, each a card with its picture, beside a ruler whose marker points
+//! at the one picked. Picking a version builds it (from git, unpacked in the user's cache) and
 //! shows it in the view. The panel's foot says who made it (and with which
-//! agent) and what changed, and compares or restores it: a line over the view, dragged
-//! from side to side, has the version at its left and the current design at
-//! its right. Every git action is a button: save a version, restore one, start
-//! the history, open the folder.
+//! agent), what changed and in which files, and compares or restores it: a line over the view,
+//! dragged from side to side, has the version at its left and the current design at
+//! its right. Every git action is a button: commit, push and pull, start a branch or go to one,
+//! restore a version, start the history, open the folder.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -20,8 +21,9 @@ use crate::app::App;
 use crate::home::Thumb;
 use crate::data::ModelKind;
 use crate::icons;
+use crate::model_view::{deck, fit::{self, Fit}};
 use crate::theme::{Theme, mono, sans};
-use crate::vcs::{self, Repo, Version};
+use crate::vcs::{self, Changed, Repo, Version, What};
 use crate::viewer::{Camera, RenderOpts, View};
 use crate::widgets::{self, MenuItem, Pill, cr, galley, galley_lh, put, theme};
 
@@ -53,6 +55,13 @@ pub struct HistoryState {
     /// Where the line between them is, across the open part of the view (0..1), and when it came.
     split: f32,
     compare_at: f64,
+    /// The view, what it was fitted to, and what it was fitted round: the design shown, and the
+    /// one compared with it.
+    view: View,
+    fits: Vec<Fit>,
+    framed: Option<(ModelKind, Option<ModelKind>)>,
+    /// The frame it was last drawn in: it is fitted again as the tab comes into view.
+    view_pass: u64,
     /// The view drawing the version at the line's left.
     before: View,
     /// The version whose whole message the panel's foot shows.
@@ -65,8 +74,8 @@ pub struct HistoryState {
     tween: Option<(f64, Camera, Camera)>,
     /// The version the open context menu is for, with its actions.
     menu_for: Option<(usize, Vec<Act>)>,
-    /// The branches the open branch menu lists.
-    menu_branches: Vec<String>,
+    /// What the lines of the open branch menu do.
+    menu_branch: Vec<BranchAct>,
     /// When the version list (re)mounted, for the rise animation.
     enter_at: f64,
     list_for: Option<u32>,
@@ -79,19 +88,20 @@ pub struct HistoryState {
     read_at: (u64, f64),
     repo: Option<Repo>,
     log: Vec<Version>,
-    /// Files changed since the last version.
-    changes: Vec<String>,
+    /// The files each version looked at changed.
+    changed_in: HashMap<String, Vec<Changed>>,
     /// A version to preview once the log is read (screenshot scenes): index and comparison.
     pending: Option<(usize, bool)>,
     /// The branch the design is on (none: on no branch), and every one there is.
     branch: Option<String>,
     branches: Vec<String>,
-    /// The `origin` remote, and the address being typed to set it.
+    /// The `origin` remote, commits to push to it and to pull (none: it isn't known to have the
+    /// branch), and what is going to or from it.
     origin: Option<String>,
-    origin_edit: Option<String>,
-    /// When the tab came into view: the model slides clear of the panel from then.
-    shift_at: f64,
-    shift_pass: u64,
+    apart: Option<(usize, usize)>,
+    syncing: Option<(Sync, mpsc::Receiver<vcs::Result<()>>)>,
+    /// What is being typed under the header.
+    form: Option<(Form, String)>,
     /// Who saves versions here.
     me: Option<(String, String)>,
     /// Old versions' builds and thumbnails, by commit id.
@@ -101,18 +111,52 @@ pub struct HistoryState {
     looked: std::collections::HashSet<String>,
 }
 
+/// What goes between here and the origin.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Sync {
+    Fetch,
+    Push,
+    Pull,
+}
+
+/// What the form under the header asks for: the origin's address, or a new branch's name, which
+/// starts at a version or where the design is.
+#[derive(Clone, PartialEq)]
+enum Form {
+    Origin,
+    Branch(Option<String>),
+}
+
+#[derive(Clone, PartialEq)]
+enum BranchAct {
+    None,
+    Switch(String),
+    New,
+    Fetch,
+    Origin,
+    CopyOrigin,
+    OpenOrigin,
+    RemoveOrigin,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Act {
     Preview,
     Compare,
     Restore,
+    Branch,
     OpenChat,
+    OpenOnline,
     CopyMessage,
     CopyId,
 }
 
 /// The panel's header, from its edges to what is in it, and the list's foot.
 const HEAD: f32 = 58.0;
+/// The line about the repository, under it.
+const REPO: f32 = 62.0;
+/// The least height under it that has room for all that is said of a version, and the list.
+const TIGHT: f32 = 330.0;
 const PAD: f32 = 24.0;
 /// From the panel's left edge to the ruler's right end, and to the cards; and the cards to its right edge.
 const RAIL: f32 = 35.0;
@@ -165,9 +209,9 @@ pub fn end_preview(app: &mut App) {
 }
 
 /// Compare version `i` with the current design; of the newest, which is the current design
-/// (unless there are unsaved changes), the one before it.
+/// (the newest is the current design: the one before it).
 fn compare(st: &mut HistoryState, i: usize, now: f64) {
-    let i = if i == 0 && st.changes.is_empty() { 1 } else { i };
+    let i = if i == 0 { 1 } else { i };
     let Some(v) = st.log.get(i) else { return };
     st.selected = Some(v.id.clone());
     st.compare = true;
@@ -177,7 +221,7 @@ fn compare(st: &mut HistoryState, i: usize, now: f64) {
 
 /// Open the origin's address form with `text` typed (screenshot scenes).
 pub fn edit_origin(app: &mut App, text: &str) {
-    app.editor.history.origin_edit = Some(text.to_string());
+    app.editor.history.form = Some((Form::Origin, text.to_string()));
 }
 
 /// Preview the `i`th version (screenshot scenes), when the design has that many.
@@ -192,7 +236,7 @@ fn folder_of(app: &App) -> Option<PathBuf> {
     app.current().and_then(|p| p.file.as_ref()).and_then(|f| f.parent()).map(Path::to_path_buf)
 }
 
-/// Read the log (and what changed) when the design or the generation changes,
+/// Read the log when the design or the generation changes,
 /// and every few seconds (for commits made outside Ploceus).
 fn refresh(st: &mut HistoryState, folder: Option<&Path>, now: f64) {
     let g = generation();
@@ -204,6 +248,8 @@ fn refresh(st: &mut HistoryState, folder: Option<&Path>, now: f64) {
         st.builds.clear();
         st.thumbs.clear();
         st.looked.clear();
+        st.changed_in.clear();
+        st.form = None;
         st.selected = None;
         st.me = None;
     }
@@ -212,21 +258,19 @@ fn refresh(st: &mut HistoryState, folder: Option<&Path>, now: f64) {
     let Some(folder) = folder else {
         st.repo = None;
         st.log.clear();
-        st.changes.clear();
         return;
     };
     let repo = vcs::status(folder);
     if repo == Repo::Own {
         st.log = vcs::log(folder, MAX_VERSIONS).unwrap_or_default();
         st.origin = vcs::origin(folder);
+        st.apart = st.origin.as_ref().and_then(|_| vcs::apart(folder));
         (st.branch, st.branches) = vcs::branches(folder);
-        st.changes = vcs::changes(folder);
         if st.me.is_none() {
             st.me = Some(vcs::identity(folder));
         }
     } else {
         st.log.clear();
-        st.changes.clear();
         st.origin = None;
     }
     st.repo = Some(repo);
@@ -414,14 +458,32 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let Some(project) = app.current().cloned() else { return };
     let now = widgets::now(ui);
     let folder = folder_of(app);
+    // What the user changed by hand since they last looked is a commit too. (Not under an agent's
+    // hands: its files may be half done.)
+    if !app.active.is_some_and(|d| app.editor.chat.working_on(d))
+        && let Some(f) = &folder
+    {
+        match vcs::keep_edits(f) {
+            Ok(Some(_)) => bump(),
+            Ok(None) => {}
+            Err(e) => app.notify(format!("Couldn't commit your changes: {e}")),
+        }
+    }
     refresh(&mut app.editor.history, folder.as_deref(), now);
     if let Some(entry) = project.file.clone() {
         load_cached(&mut app.editor.history, &entry, project.theme, ui.ctx());
         pump_builds(&mut app.editor.history, &entry, ui.ctx());
     }
-    let width = (rect.width() * 0.42).clamp(300.0, 400.0).round();
-    let panel = rect.with_min_x(rect.right() - width);
-    let free = rect.with_max_x(panel.left());
+    finish_sync(app, ui.ctx());
+    // The view beside the panel, or over it where there isn't the width for both.
+    let stacked = rect.width() < 640.0;
+    let (free, panel) = if stacked {
+        let y = rect.top() + (rect.height() * 0.4).clamp(150.0, 340.0).round();
+        (rect.with_max_y(y), rect.with_min_y(y))
+    } else {
+        let x = rect.right() - (rect.width() * 0.42).clamp(300.0, 400.0).round();
+        (rect.with_max_x(x), rect.with_min_x(x))
+    };
 
     // Keys while previewing: Escape goes a step back, the arrows move the line.
     let st = &mut app.editor.history;
@@ -455,98 +517,110 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         (free.left() + free.width() * st.split * k).clamp(free.left() + KNOB, (free.right() - KNOB).max(free.left() + KNOB))
     });
 
-    // ---- the 3D view: the Model tab's own view and camera, drawn the same way.
-    let resp = ui.interact(rect, ui.scope_id().with("history-viewport"), Sense::click_and_drag());
+    // ---- the 3D view, drawn as the Model tab's is.
+    let resp = ui.interact(free, ui.scope_id().with("history-viewport"), Sense::click_and_drag());
     if let (Some(renderer), Some(rs)) = (app.renderer.as_mut(), app.rs.clone()) {
         let st = &mut app.editor.history;
         let ms = &mut app.editor.model;
-        let view = ms.views.entry(project.id).or_default();
         renderer.model(&rs.device, project.model, project.theme);
         if kind != project.model {
             renderer.model(&rs.device, kind, project.theme);
         }
-        // Framed as the Model tab frames it: once, and again when a file's first build lands.
-        let parts = has_parts(project.model);
-        if !view.fitted || (parts && !ms.framed_parts.contains(&project.id)) {
-            view.cam = match renderer.bounds(project.model, project.theme).filter(|_| parts) {
-                Some((lo, hi)) => crate::model_view::frame_box(lo, hi, Camera::iso().dir()),
-                None => view.framed(renderer, project.model, project.theme, Camera::iso().dir()),
-            };
-            view.fitted = true;
-            if parts {
-                ms.framed_parts.insert(project.id);
-                ms.framed_for.insert(project.id, 0);
+        // Fitted to the room there is: as the tab comes into view, from the side the Model tab
+        // has it, and as what is shown changes, unless it was turned or zoomed since.
+        let pass = ui.ctx().cumulative_pass_nr();
+        let entered = st.view_pass + 1 < pass || st.view_pass == 0;
+        st.view_pass = pass;
+        let room = deck::room(free, if stacked { deck::EDGE } else { deck::EDGE + deck::TOOLS + deck::GAP }).translate(-free.min.to_vec2());
+        let size = free.size();
+        let shows = (kind, version_kind.filter(|_| comparing && line_x.is_some()));
+        let parts = has_parts(kind);
+        let frame = |side: &Camera| Fit::new(fit::outermost(&[Some(shows.0), shows.1].into_iter().flatten().collect::<Vec<_>>(), side.dir()), side, size, room, 0.04, 40.0);
+        if entered {
+            let side = ms.views.get(&project.id).filter(|v| v.fitted).map_or(Camera::iso(), |v| v.cam);
+            st.fits.clear();
+            st.tween = None;
+            st.view.stop_tween();
+            st.view.fitted = true;
+            st.view.cam = if parts { fit::add(&mut st.fits, frame(&side)) } else { st.view.framed(renderer, kind, project.theme, side.dir()) };
+            st.framed = parts.then_some(shows);
+        } else if parts && st.framed != Some(shows) {
+            let at = st.tween.map_or(st.view.cam, |g| g.2);
+            if st.framed.is_none() || fit::fitted(&st.fits, &at) {
+                let to = fit::add(&mut st.fits, frame(&at));
+                st.tween = Some((now, st.view.cam, to));
             }
+            st.framed = Some(shows);
         }
-        // View cube turns: 480 ms smoothstep to the face.
-        if let Some((t0, from, to)) = st.tween {
+        // A turn to a side of the view cube, or to a new fit: 480 ms smoothstep.
+        if let Some((t0, from, to)) = &mut st.tween {
+            fit::keep(&mut st.fits, to, size, room);
+            let (t0, from, to) = (*t0, *from, *to);
             let k = ((now - t0) as f32 / 0.48).min(1.0);
             let e = widgets::smoothstep(k);
             let pi = std::f32::consts::PI;
             let turn = (to.yaw - from.yaw + pi).rem_euclid(std::f32::consts::TAU) - pi;
-            let cam = &mut view.cam;
+            let cam = &mut st.view.cam;
             cam.yaw = from.yaw + turn * e;
             cam.pitch = from.pitch + (to.pitch - from.pitch) * e;
             cam.dist = from.dist + (to.dist - from.dist) * e;
             cam.target = from.target.lerp(to.target, e);
+            st.view.stop_tween();
             if k >= 1.0 {
+                st.view.cam = to;
                 st.tween = None;
             } else {
                 ui.ctx().request_repaint();
             }
+        } else {
+            fit::keep(&mut st.fits, &mut st.view.cam, size, room);
         }
         if resp.dragged() {
             st.tween = None;
         }
-        // The model slides left, clear of the panel, as the tab comes into view (the
-        // camera itself stays the Model tab's: the shift is undone after drawing).
-        let pass = ui.ctx().cumulative_pass_nr();
-        if st.shift_pass + 1 < pass || st.shift_pass == 0 {
-            st.shift_at = now;
-        }
-        st.shift_pass = pass;
-        let k = motion::keyframe(ui, st.shift_at, 0.45, motion::ease);
-        if k < 1.0 {
-            ui.ctx().request_repaint();
-        }
-        // (The Model tab has it beside its card.)
-        view.cam.shift = glam::Vec2::ZERO;
-        let shift = -(rect.right() - free.right()) / 2.0 * k;
-        view.cam.pan(shift, 0.0, rect.height());
+        st.view.cam.shift = Camera::shift_to(size, room);
         let o = RenderOpts { background: Some(t.viewer), dark: t.dark, edges: app.editor.edges, ..Default::default() };
-        view.show(ui, renderer, &rs, rect, &resp, kind, project.theme, o.clone());
+        st.view.show(ui, renderer, &rs, free, &resp, kind, project.theme, o.clone());
         // Compared: the version, seen the same way, over the view left of the line.
         if let Some(x) = line_x {
-            let left = rect.with_max_x(x);
-            let mut bui = widgets::child(ui, rect, "history-before");
+            let left = free.with_max_x(x);
+            let mut bui = widgets::child(ui, free, "history-before");
             bui.set_clip_rect(left.intersect(ui.clip_rect()));
             if let Some(k) = version_kind {
-                st.before.cam = view.cam;
+                st.before.cam = st.view.cam;
                 st.before.fitted = true;
                 st.before.backdrop = false;
                 let none = bui.interact(Rect::NOTHING, bui.scope_id().with("history-before"), Sense::hover());
-                st.before.show(&mut bui, renderer, &rs, rect, &none, k, project.theme, o);
+                st.before.show(&mut bui, renderer, &rs, free, &none, k, project.theme, o);
             } else {
                 bui.painter().rect_filled(left, 0.0, t.viewer);
             }
         }
-        view.cam.pan(-shift, 0.0, rect.height());
         // `.canvas { animation: fade 0.5s }` as the tab opens.
         let fade = widgets::play(ui.ctx(), app.editor.mounted_at, 0.0, 0.5, widgets::ease);
         if fade < 1.0 {
-            ui.painter().rect_filled(rect, 0.0, t.bg.gamma_multiply(1.0 - fade));
+            ui.painter().rect_filled(free, 0.0, t.bg.gamma_multiply(1.0 - fade));
         }
         if let Some(x) = line_x {
             divider(app, ui, free, x, selected, &t);
         }
-        // View cube, top right of the open part of the view.
-        let view = app.editor.model.views.entry(project.id).or_default();
+        // All of it in view again, in the pill the Model tab has its tools in.
         let st = &mut app.editor.history;
+        let at = if stacked { pos2(free.right() - 16.0 - 17.0, free.bottom() - 16.0 - 17.0) } else { pos2(free.center().x, free.bottom() - deck::EDGE - 17.0) };
+        let pill = Rect::from_center_size(at, egui::Vec2::splat(deck::TOOLS));
+        widgets::tools_ground(ui.painter(), &t, pill);
+        let again = widgets::IconBtn::new(icons::MAXIMIZE).size(28.0).icon_size(15.0).show(ui, at, "history-fit").on_hover_text("Fit in view").clicked();
+        let mut refit = again.then_some(st.view.cam);
+        // View cube, top right of the view.
         let c = pos2(free.right() - 16.0 - 59.0, free.top() + 16.0 + 54.0);
-        if let Some(face) = crate::simulation::view_cube(ui, &mut view.cam, c, &t, &mut st.cube_drag, &mut st.tween) {
-            let mut to = view.cam;
+        if let Some(face) = crate::simulation::view_cube(ui, &mut st.view.cam, c, &t, &mut st.cube_drag, &mut st.tween) {
+            let mut to = st.view.cam;
             to.face(face);
-            st.tween = Some((now, view.cam, to));
+            refit = Some(to);
+        }
+        if let Some(side) = refit {
+            let to = if parts { fit::add(&mut st.fits, frame(&side)) } else { side };
+            st.tween = Some((now, st.view.cam, to));
         }
     }
     // A version still building (or that failed) says so in the middle of the view.
@@ -568,26 +642,32 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
 
-    // ---- preview bar, floating at the bottom of the view
-
     // ---- the versions, in the panel
     let mut pui = widgets::child(ui, panel, "history-panel");
     // (It takes the pointer, so drags and scrolls on it don't reach the view.)
     pui.interact(panel, pui.scope_id().with("history-panel-bg"), Sense::click_and_drag());
     let p = pui.painter().clone();
     p.rect_filled(panel, 0.0, t.bg);
-    p.vline(panel.left() + 0.5, panel.y_range(), Stroke::new(1.0, t.line));
+    if stacked {
+        widgets::hline(&p, panel.left(), panel.right(), panel.top() + 0.5, t.line);
+    } else {
+        p.vline(panel.left() + 0.5, panel.y_range(), Stroke::new(1.0, t.line));
+    }
     let st = &app.editor.history;
     let own = st.repo == Some(Repo::Own);
     let versions = own && !st.log.is_empty();
     let head = Rect::from_min_size(panel.min, vec2(panel.width(), HEAD));
-    header(app, &mut pui, head, own, &t);
+    widgets::text(&pui, &p, pos2(head.left() + PAD, head.center().y + 2.0), Align2::LEFT_CENTER, "Version history", sans(17.0, 650), t.text);
     let mut body = Rect::from_min_max(pos2(panel.left() + 1.0, head.bottom()), panel.max);
-    if versions {
-        body.max.y = foot(app, &mut pui, body, selected.unwrap_or(0), &t);
+    if own {
+        body.min.y = repository(app, &mut pui, body, &t);
+        if app.editor.history.form.is_some() {
+            body.min.y = form(app, &mut pui, body, &t);
+        }
     }
-    if own && app.editor.history.origin_edit.is_some() {
-        body.min.y = origin_form(app, &mut pui, body, &t);
+    // (With little room the list has it, until a version is picked.)
+    if let Some(i) = selected.or((body.height() >= TIGHT).then_some(0)).filter(|_| versions) {
+        body.max.y = foot(app, &mut pui, body, i, &t);
     }
     versions_list(app, &mut pui, body);
 }
@@ -653,20 +733,14 @@ fn divider(app: &mut App, ui: &mut Ui, free: Rect, x: f32, selected: Option<usiz
     icons::paint(&p, icons::CHEVRONS_LEFT_RIGHT, c, 19.0, Color32::from_rgb(0x16, 0x17, 0x18));
 }
 
-/// The panel's title, and the branch with its menu.
-fn header(app: &mut App, ui: &mut Ui, head: Rect, own: bool, t: &Theme) {
-    let cy = head.center().y + 2.0;
-    let p = ui.painter().clone();
-    let title = widgets::text(ui, &p, pos2(head.left() + PAD, cy), Align2::LEFT_CENTER, "Version history", sans(17.0, 650), t.text);
-    if own {
-        branch_menu(app, ui, pos2(head.right() - CARDS_R, cy), head.right() - CARDS_R - title.right() - 14.0, t);
-    }
-}
-
 /// The branch the design is on, right-aligned at `at` and at most `room` wide. Its menu has the
-/// others, and where the design is shared.
-fn branch_menu(app: &mut App, ui: &mut Ui, at: Pos2, room: f32, t: &Theme) {
+/// others.
+pub fn branch_menu(app: &mut App, ui: &mut Ui, at: Pos2, room: f32) {
     const KEY: &str = "history-branch";
+    let t = theme(ui.ctx());
+    if app.editor.history.repo != Some(Repo::Own) || app.editor.history.folder != folder_of(app) {
+        return;
+    }
     let st = &app.editor.history;
     let font = sans(13.0, 560);
     let name = st.branch.clone().unwrap_or_else(|| "No branch".into());
@@ -675,53 +749,192 @@ fn branch_menu(app: &mut App, ui: &mut Ui, at: Pos2, room: f32, t: &Theme) {
     let label: String = label.rows.iter().flat_map(|r| r.glyphs.iter().map(|g| g.chr)).collect();
     let pill = Pill::new(&label).icon(icons::GIT_BRANCH).icon_right(icons::CHEVRON_DOWN).height(32.0).pad(12.0).font(font).icon_size(14.0);
     let r = Align2::RIGHT_CENTER.anchor_size(at, vec2(pill.width(ui), 32.0));
-    let tip = match &st.origin {
-        Some(url) => format!("Branch {name}, shared at {}", vcs::origin_label(url)),
-        None => format!("Branch {name}"),
-    };
-    let branches = st.branches.clone();
-    if pill.show_in(ui, r).on_hover_text(tip).clicked() {
+    if pill.show_in(ui, r).on_hover_text(format!("Branch {name}")).clicked() {
         // (Not under an agent's hands: it would find other files than it left.)
         let busy = app.active.is_some_and(|d| app.editor.chat.working_on(d));
-        let mut items: Vec<MenuItem> =
-            branches.iter().map(|b| MenuItem::new(icons::GIT_BRANCH, b).checked(st.branch.as_ref() == Some(b)).disabled(busy && st.branch.as_ref() != Some(b))).collect();
-        if !items.is_empty() {
-            items.push(MenuItem::Sep);
+        let mut acts: Vec<BranchAct> = vec![];
+        let mut items: Vec<MenuItem> = vec![];
+        for b in &st.branches {
+            let on = st.branch.as_ref() == Some(b);
+            items.push(MenuItem::new(icons::GIT_BRANCH, b).checked(on).disabled(busy && !on));
+            acts.push(if on { BranchAct::None } else { BranchAct::Switch(b.clone()) });
         }
-        match &st.origin {
-            Some(url) => items.extend([
-                MenuItem::new(icons::PENCIL, "Change origin").note(vcs::origin_label(url)),
-                MenuItem::new(icons::COPY, "Copy address"),
-                MenuItem::new(icons::EXTERNAL_LINK, "Open in browser"),
-                MenuItem::new(icons::TRASH2, "Remove origin").danger(),
-            ]),
-            None => items.push(MenuItem::new(icons::GLOBE, "Add origin")),
+        if !st.log.is_empty() {
+            items.extend([MenuItem::Sep, MenuItem::new(icons::PLUS, "New branch").disabled(busy)]);
+            acts.extend([BranchAct::None, BranchAct::New]);
         }
         app.open_custom_menu(ui.ctx(), KEY, items, r.right_bottom() + vec2(0.0, 6.0), true);
-        app.editor.history.menu_branches = branches;
+        // (By what the menu showed: the repository may have been read again by the time one is picked.)
+        app.editor.history.menu_branch = acts;
     }
-    let Some(k) = app.take_pick(KEY) else { return };
+    picked(app, ui.ctx(), KEY);
+}
+
+/// Do what was picked in the menu `key`: the branch's, or the remote's.
+fn picked(app: &mut App, ctx: &egui::Context, key: &'static str) {
+    let Some(k) = app.take_pick(key) else { return };
     let st = &mut app.editor.history;
     let Some(folder) = st.folder.clone() else { return };
-    // (By the names the menu showed: the list may have been read again since.)
-    let names = std::mem::take(&mut st.menu_branches);
-    if let Some(b) = names.get(k) {
-        if st.branch.as_ref() != Some(b) {
-            switch_branch(app, &folder, b);
-        }
-        return;
-    }
-    let k = k - names.len() - usize::from(!names.is_empty());
-    match (st.origin.clone(), k) {
-        (Some(url), 0) => st.origin_edit = Some(url),
-        (Some(url), 1) => ui.ctx().copy_text(url),
-        (Some(url), 2) => open_external(&format!("https://{}", vcs::origin_label(&url))),
-        (Some(_), _) => match vcs::set_origin(&folder, None) {
+    let act = std::mem::take(&mut st.menu_branch).into_iter().nth(k);
+    match (act.unwrap_or(BranchAct::None), st.origin.clone()) {
+        (BranchAct::Switch(b), _) => switch_branch(app, &folder, &b),
+        (BranchAct::New, _) => st.form = Some((Form::Branch(None), String::new())),
+        (BranchAct::Origin, url) => st.form = Some((Form::Origin, url.unwrap_or_default())),
+        (BranchAct::CopyOrigin, Some(url)) => ctx.copy_text(url),
+        (BranchAct::Fetch, _) => start_sync(st, Sync::Fetch, ctx),
+        (BranchAct::OpenOrigin, Some(url)) => open_external(&format!("https://{}", vcs::origin_label(&url))),
+        (BranchAct::RemoveOrigin, _) => match vcs::set_origin(&folder, None) {
             Ok(()) => bump(),
-            Err(e) => app.notify(format!("Couldn't remove the origin: {e}")),
+            Err(e) => app.notify(format!("Couldn't remove the remote: {e}")),
         },
-        (None, _) => st.origin_edit = Some(String::new()),
+        _ => {}
     }
+}
+
+// ---------------------------------------------------------------- the repository
+
+/// Send to the origin, or bring from it, off the UI thread.
+fn start_sync(st: &mut HistoryState, what: Sync, ctx: &egui::Context) {
+    let (Some(folder), Some(branch), None) = (st.folder.clone(), st.branch.clone(), &st.syncing) else { return };
+    let (tx, rx) = mpsc::channel();
+    let c = ctx.clone();
+    std::thread::Builder::new()
+        .name("ploceus-git".into())
+        .spawn(move || {
+            let _ = tx.send(match what {
+                Sync::Fetch => vcs::fetch(&folder),
+                Sync::Push => vcs::push(&folder, &branch),
+                Sync::Pull => vcs::pull(&folder, &branch),
+            });
+            c.request_repaint();
+        })
+        .expect("spawn git");
+    st.syncing = Some((what, rx));
+}
+
+fn finish_sync(app: &mut App, ctx: &egui::Context) {
+    let Some((what, rx)) = &app.editor.history.syncing else { return };
+    let done = match rx.try_recv() {
+        Err(mpsc::TryRecvError::Empty) => return ctx.request_repaint_after(std::time::Duration::from_millis(100)),
+        Err(mpsc::TryRecvError::Disconnected) => Err("git stopped".to_string()),
+        Ok(done) => done,
+    };
+    let what = *what;
+    app.editor.history.syncing = None;
+    bump();
+    match (what, done) {
+        (Sync::Pull, Ok(())) => {
+            // The open files are read again at once.
+            for d in app.docs.values_mut() {
+                d.touch();
+            }
+        }
+        (_, Ok(())) => {}
+        (Sync::Push, Err(e)) => app.notify(format!("Couldn't push: {e}.")),
+        (Sync::Pull, Err(e)) => app.notify(format!("Couldn't pull: {e}.")),
+        (Sync::Fetch, Err(e)) => app.notify(format!("Couldn't check the remote: {e}.")),
+    }
+}
+
+/// "2 commits".
+fn commits(n: usize) -> String {
+    format!("{n} commit{}", if n == 1 { "" } else { "s" })
+}
+
+/// How the branch stands with its remote, and the one thing to do about it.
+fn standing(apart: Option<(usize, usize)>) -> (String, Option<Sync>) {
+    match apart {
+        None => ("Not pushed yet".into(), Some(Sync::Push)),
+        Some((0, 0)) => ("Up to date".into(), None),
+        Some((up, 0)) => (format!("{} to push", commits(up)), Some(Sync::Push)),
+        Some((0, down)) => (format!("{} to pull", commits(down)), Some(Sync::Pull)),
+        Some((up, down)) => (format!("{} to pull, {up} to push", commits(down)), Some(Sync::Pull)),
+    }
+}
+
+/// The line about the repository, drawn as the answers in Checks are: where it is shared and how
+/// it stands, and the button that pushes or pulls. A click on it adds a remote, or has all there
+/// is to do with the one there is. Returns where it ends.
+fn repository(app: &mut App, ui: &mut Ui, body: Rect, t: &Theme) -> f32 {
+    const KEY: &str = "history-remote";
+    let busy = app.active.is_some_and(|d| app.editor.chat.working_on(d));
+    let st = &mut app.editor.history;
+    let r = Rect::from_min_max(pos2(body.left() + PAD - 1.0, body.top()), pos2(body.right() - CARDS_R, body.top() + REPO));
+    let cy = r.center().y;
+    let resp = ui.interact(r.expand2(vec2(9.0, -2.0)), ui.scope_id().with("history-repo"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    let lit = widgets::hover_css(ui, &resp);
+    let p = ui.painter().clone();
+    p.rect_filled(r.expand2(vec2(9.0, -2.0)), cr(13.0), crate::theme::alpha(t.bg2, 0.6 * lit));
+
+    let label = st.origin.as_deref().map(vcs::origin_label);
+    let hub = label.as_deref().and_then(|l| l.strip_prefix("github.com/")).map(str::to_string);
+    let icon = match (&label, &hub) {
+        (_, Some(_)) => icons::brand(crate::brands::GITHUB),
+        (Some(_), _) => icons::icon(icons::GLOBE),
+        _ => icons::icon(icons::GIT_BRANCH),
+    };
+    let tile = Rect::from_min_size(pos2(r.left(), cy - 15.5), egui::Vec2::splat(31.0));
+    p.rect_filled(tile, cr(10.0), widgets::lerp_color(t.bg2, t.bg3, lit));
+    icons::paint(&p, icon, tile.center(), 15.0, widgets::lerp_color(t.text2, t.text, 0.4 + 0.6 * lit));
+    icons::paint(&p, icons::CHEVRON_RIGHT, pos2(r.right() - 6.0 + 2.0 * lit, cy), 13.0, widgets::lerp_color(t.muted, t.text, lit));
+
+    let mut right = r.right() - 25.0;
+    let (title, says) = if label.is_none() {
+        let g = galley(ui, "Add remote", sans(11.5, 560), t.text2);
+        let tag = Rect::from_min_max(pos2(right - g.size().x - 16.0, cy - 10.5), pos2(right, cy + 10.5));
+        p.rect_filled(tag, cr(10.5), widgets::lerp_color(t.bg2, t.bg3, lit));
+        put(&p, tag.center(), Align2::CENTER_CENTER, g);
+        right = tag.left();
+        ("Git repository".to_string(), "On this computer only".to_string())
+    } else {
+        let (mut says, todo) = standing(st.apart);
+        if let Some((what, _)) = &st.syncing {
+            says = match what {
+                Sync::Fetch => "Checking…",
+                Sync::Push => "Pushing…",
+                Sync::Pull => "Pulling…",
+            }
+            .into();
+            widgets::spinner(ui, pos2(right - 10.0, cy), 15.0, t.text2);
+            right -= 22.0;
+        } else if let Some(what) = todo.filter(|_| !st.log.is_empty()) {
+            let pill = |label| Pill::new(label).height(28.0).pad(11.0).font(sans(12.5, 600)).icon_size(13.0);
+            let (b, tip) = match what {
+                Sync::Pull => (pill("Pull").icon(icons::ARROW_DOWN).enabled(!busy), "Bring the remote's new commits here"),
+                _ => (pill("Push").icon(icons::ARROW_UP), "Send your commits to the remote"),
+            };
+            let w = b.width(ui);
+            if b.show_in(ui, Rect::from_min_size(pos2(right - w, cy - 14.0), vec2(w, 28.0))).on_hover_text(tip).clicked() {
+                start_sync(st, what, ui.ctx());
+            }
+            right -= w;
+        }
+        (hub.or(label.clone()).unwrap_or_default(), says)
+    };
+    let x = r.left() + 41.0;
+    let room = (right - 8.0 - x).max(20.0);
+    put(&p, pos2(x, cy - 9.5), Align2::LEFT_CENTER, widgets::galley_elide(ui, &title, sans(13.0, 600), t.text, room));
+    put(&p, pos2(x, cy + 9.5), Align2::LEFT_CENTER, widgets::galley_elide(ui, &says, sans(12.5, 400), t.text2, room));
+    widgets::hline(&p, body.left(), body.right(), r.bottom() + 5.5, t.line);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{title}: {says}")));
+    if resp.clicked() {
+        if st.origin.is_some() {
+            let items = vec![
+                MenuItem::new(icons::ROTATE_CW, "Check for new commits").disabled(st.syncing.is_some()),
+                MenuItem::new(icons::EXTERNAL_LINK, "Open in browser"),
+                MenuItem::new(icons::COPY, "Copy address"),
+                MenuItem::Sep,
+                MenuItem::new(icons::PENCIL, "Change remote"),
+                MenuItem::new(icons::TRASH2, "Remove remote").danger(),
+            ];
+            st.menu_branch = vec![BranchAct::Fetch, BranchAct::OpenOrigin, BranchAct::CopyOrigin, BranchAct::None, BranchAct::Origin, BranchAct::RemoveOrigin];
+            app.open_custom_menu(ui.ctx(), KEY, items, pos2(r.right() + 9.0, r.bottom() + 2.0), true);
+        } else {
+            st.form = Some((Form::Origin, String::new()));
+        }
+    }
+    picked(app, ui.ctx(), KEY);
+    r.bottom() + 6.0 + 14.0
 }
 
 /// Put the design on `branch`: its files become that branch's.
@@ -749,17 +962,29 @@ fn foot(app: &mut App, ui: &mut Ui, body: Rect, i: usize, t: &Theme) -> f32 {
     let Some(v) = st.log.get(i).cloned() else { return body.bottom() };
     let (x0, x1) = (body.left() + PAD - 1.0, body.right() - PAD);
     let w = x1 - x0;
-    let newest = i == 0 && st.changes.is_empty();
-    // What was done: the start of the message (none in a short window, which keeps its room for
-    // the list), and all of it once opened, scrolled when it is long.
-    let text = if body.height() < 460.0 { String::new() } else { gist(&v.body) };
-    let about = (!text.is_empty()).then(|| galley_lh(ui, &text, sans(13.5, 450), t.text2, w, 21.0, 3));
-    let more = about.as_ref().map_or(!v.body.trim().is_empty(), |g| g.elided || v.body.trim().contains("\n\n"));
+    let newest = i == 0;
+    // What was done: the start of the message (one line in a short window, which keeps its room
+    // for the list), and all of it once opened, scrolled when it is long.
+    let tight = body.height() < TIGHT;
+    let text = if tight { String::new() } else { gist(&v.body) };
+    let lines = if body.height() < 460.0 { 1 } else { 3 };
+    let about = (!text.is_empty()).then(|| galley_lh(ui, &text, sans(13.5, 450), t.text2, w, 21.0, lines));
+    let more = !tight && about.as_ref().map_or(!v.body.trim().is_empty(), |g| g.elided || v.body.trim().contains("\n\n"));
     let open = more && st.expanded.as_ref() == Some(&v.id);
     let k = widgets::tween(ui.ctx(), ui.scope_id().with(("history-more", &v.id)), if open { 1.0 } else { 0.0 }, 0.3, widgets::ease);
     let short_h = about.as_ref().map_or(0.0, |g| g.size().y);
     let full_h = if k > 0.0 { crate::chat::md_measure(ui, w - 6.0, &v.body, 13.5, 21.0 / 13.5) } else { 0.0 };
-    let fixed = 18.0 + 30.0 + 14.0 + if more { 26.0 } else { 0.0 } + 16.0 + 36.0 + 16.0;
+    // The files it changed, the first few by name.
+    if !st.changed_in.contains_key(&v.id)
+        && let Some(folder) = &st.folder
+    {
+        let of = vcs::changed_in(folder, &v.id).unwrap_or_default();
+        st.changed_in.insert(v.id.clone(), of);
+    }
+    let files = st.changed_in.get(&v.id).cloned().unwrap_or_default();
+    let named = if body.height() < 460.0 { 0 } else { 3 };
+    let files_h = if tight { 0.0 } else { files_height(&files, named) };
+    let fixed = 18.0 + 30.0 + 14.0 + if more { 26.0 } else { 0.0 } + if files_h > 0.0 { files_h + 12.0 } else { 0.0 } + 16.0 + 36.0 + 16.0;
     // (The list keeps room for a card.)
     let long_h = full_h.min(body.height() - fixed - 160.0).max(short_h);
     let text_h = short_h + (long_h - short_h) * k;
@@ -828,9 +1053,17 @@ fn foot(app: &mut App, ui: &mut Ui, body: Rect, i: usize, t: &Theme) -> f32 {
         y += 26.0;
     }
 
-    // Compare and Restore, sharing the row.
+    if files_h > 0.0 {
+        y += 12.0;
+        files_list(ui, t, Rect::from_min_size(pos2(x0, y), vec2(w, files_h)), &files, named);
+        y += files_h;
+    }
+
+    // Compare and Restore, sharing the row with the rest there is to do.
     y += 16.0;
-    let half = (w - 9.0) / 2.0;
+    let half = (w - 9.0 - 40.0) / 2.0;
+    let at = pos2(x1 - 16.0, y + 18.0);
+    let rest = widgets::IconBtn::new(icons::ELLIPSIS).size(36.0).show(ui, at, "history-more").on_hover_text("More");
     let comparing = st.compare;
     let first = if comparing { Pill::new("Done").icon(icons::CHECK) } else { Pill::new("Compare").icon(icons::SQUARE_SPLIT) };
     let first = first.enabled(comparing || !newest || st.log.len() > 1).height(36.0);
@@ -849,7 +1082,88 @@ fn foot(app: &mut App, ui: &mut Ui, body: Rect, i: usize, t: &Theme) -> f32 {
     if second.clicked() && !newest {
         restore_version(app, &v);
     }
+    if rest.clicked() {
+        version_menu(app, ui.ctx(), i, pos2(x1, y - 6.0), true);
+    }
     top
+}
+
+const FILE: f32 = 22.0;
+
+fn files_height(files: &[Changed], named: usize) -> f32 {
+    FILE * if files.len() > named && (named == 0 || files.len() > named + 1) { named + 1 } else { files.len() } as f32
+}
+
+/// The files changed, a line each: the first `named` by name, and how many more there are.
+fn files_list(ui: &Ui, t: &Theme, r: Rect, files: &[Changed], named: usize) {
+    let p = ui.painter();
+    let rows = (r.height() / FILE).round() as usize;
+    let whole = rows == files.len() && named > 0;
+    for (i, y) in (0..rows).map(|i| (i, r.top() + (i as f32 + 0.5) * FILE)) {
+        let rest = &files[i..];
+        let more = !whole && i + 1 == rows;
+        let of = if more { rest } else { &rest[..1] };
+        let sum = |f: fn((usize, usize)) -> usize| of.iter().filter_map(|c| c.lines).map(f).sum::<usize>();
+        let (added, removed) = (sum(|l| l.0), sum(|l| l.1));
+        let mut x = r.right();
+        if !more && of[0].what == What::Removed {
+            x = put(p, pos2(x, y), Align2::RIGHT_CENTER, galley(ui, "Deleted", sans(12.0, 500), t.muted)).left() - 10.0;
+        } else {
+            for (n, sign, c) in [(removed, '−', t.bad), (added, '+', t.ok)] {
+                if n > 0 {
+                    x = put(p, pos2(x, y), Align2::RIGHT_CENTER, galley(ui, format!("{sign}{n}"), mono(12.0, 500), c)).left() - 7.0;
+                }
+            }
+        }
+        let name = match (more, i) {
+            (false, _) => of[0].path.clone(),
+            (_, 0) => format!("{} file{} changed", of.len(), if of.len() == 1 { "" } else { "s" }),
+            _ => format!("{} more", of.len()),
+        };
+        let name = widgets::galley_elide(ui, &name, sans(13.0, 500), if more { t.muted } else { t.text2 }, (x - 4.0 - r.left()).max(20.0));
+        put(p, pos2(r.left(), y), Align2::LEFT_CENTER, name);
+    }
+}
+
+/// All there is to do with version `i`, in a menu.
+fn version_menu(app: &mut App, ctx: &egui::Context, i: usize, at: Pos2, right: bool) {
+    let busy = app.active.is_some_and(|d| app.editor.chat.working_on(d));
+    let st = &app.editor.history;
+    let Some(v) = st.log.get(i) else { return };
+    let mut acts = vec![];
+    if i != 0 {
+        acts.extend([Act::Preview, Act::Compare, Act::Restore]);
+    }
+    acts.push(Act::Branch);
+    if chat_of(v).is_some() {
+        acts.push(Act::OpenChat);
+    }
+    if online(st, i).is_some() {
+        acts.push(Act::OpenOnline);
+    }
+    acts.extend([Act::CopyMessage, Act::CopyId]);
+    let items = acts
+        .iter()
+        .map(|a| match a {
+            Act::Preview => MenuItem::new(icons::EYE, "Preview"),
+            Act::Compare => MenuItem::new(icons::GIT_COMPARE_ARROWS, "Compare with current"),
+            Act::Restore => MenuItem::new(icons::ROTATE_CCW, "Restore this version"),
+            Act::Branch => MenuItem::new(icons::GIT_BRANCH, "New branch from here").disabled(busy),
+            Act::OpenChat => MenuItem::new(icons::MESSAGE_SQUARE, "Open the chat"),
+            Act::OpenOnline => MenuItem::new(icons::EXTERNAL_LINK, "View on GitHub"),
+            Act::CopyMessage => MenuItem::new(icons::COPY, "Copy message"),
+            Act::CopyId => MenuItem::new(icons::COPY, "Copy commit id"),
+        })
+        .collect();
+    app.open_custom_menu(ctx, "history-version", items, at, right);
+    app.editor.history.menu_for = Some((i, acts));
+}
+
+/// Version `i`'s page on GitHub, once it has been pushed there.
+fn online(st: &HistoryState, i: usize) -> Option<String> {
+    let label = vcs::origin_label(st.origin.as_deref()?);
+    let pushed = st.apart.is_some_and(|(up, _)| i >= up);
+    (pushed && label.starts_with("github.com/")).then(|| format!("https://{label}/commit/{}", st.log[i].id))
 }
 
 /// Show the chat version `v` was made in.
@@ -862,25 +1176,31 @@ fn show_chat(app: &mut App, v: &Version) {
     }
 }
 
-/// Typing the origin's address, under the header: the field, Save and Cancel.
-/// Returns where the list starts.
-fn origin_form(app: &mut App, ui: &mut Ui, body: Rect, t: &Theme) -> f32 {
-    let top = body.top() + 4.0;
+/// What is typed under the header, the origin's address or a new branch's name: the field, and
+/// its buttons. Returns where the list starts.
+fn form(app: &mut App, ui: &mut Ui, body: Rect, t: &Theme) -> f32 {
+    let top = body.top();
     let x0 = body.left() + PAD - 1.0;
     let w = body.right() - CARDS_R - x0;
-    widgets::text(ui, ui.painter(), pos2(x0, top + 8.0), Align2::LEFT_CENTER, "Repository address", sans(12.0, 600), t.text2);
+    let Some((what, _)) = app.editor.history.form.clone() else { return body.top() };
+    let (title, hint, does) = match what {
+        Form::Origin => ("Remote repository address", "git@github.com:you/design.git", "Save"),
+        Form::Branch(None) => ("New branch", "wider-arm", "Create"),
+        Form::Branch(Some(_)) => ("New branch from this version", "wider-arm", "Create"),
+    };
+    widgets::text(ui, ui.painter(), pos2(x0, top + 8.0), Align2::LEFT_CENTER, title, sans(12.0, 600), t.text2);
     let field = Rect::from_min_size(pos2(x0, top + 22.0), vec2(w, 34.0));
     ui.painter().rect(field, cr(10.0), t.bg, Stroke::new(1.0, t.line2), StrokeKind::Inside);
     let st = &mut app.editor.history;
-    let Some(text) = st.origin_edit.as_mut() else { return body.top() };
-    let id = ui.scope_id().with("origin-field");
-    let mut fui = widgets::child(ui, field.shrink2(vec2(12.0, 0.0)), "origin-field-ui");
+    let Some((_, text)) = st.form.as_mut() else { return body.top() };
+    let id = ui.scope_id().with("history-field");
+    let mut fui = widgets::child(ui, field.shrink2(vec2(12.0, 0.0)), "history-field-ui");
     let edit = egui::TextEdit::singleline(text)
         .id(id)
         .frame(egui::Frame::NONE)
         .font(sans(13.0, 500))
         .text_color(t.text)
-        .hint_text("git@github.com:you/design.git")
+        .hint_text(hint)
         .desired_width(field.width() - 24.0)
         .align(egui::Align2::LEFT_CENTER)
         .min_size(vec2(0.0, 34.0));
@@ -891,7 +1211,7 @@ fn origin_form(app: &mut App, ui: &mut Ui, body: Rect, t: &Theme) -> f32 {
     let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
     let esc = ui.input(|i| i.key_pressed(Key::Escape));
     let by = field.bottom() + 10.0;
-    let save = widgets::Pill::new("Save").primary().height(30.0).pad(13.0).font(sans(12.5, 600));
+    let save = widgets::Pill::new(does).primary().height(30.0).pad(13.0).font(sans(12.5, 600));
     let sw = save.width(ui);
     let cancel = widgets::Pill::new("Cancel").height(30.0).pad(13.0).font(sans(12.5, 560));
     let cw = cancel.width(ui);
@@ -902,20 +1222,38 @@ fn origin_form(app: &mut App, ui: &mut Ui, body: Rect, t: &Theme) -> f32 {
     let bottom = bottom + 14.0;
     let st = &mut app.editor.history;
     if cancelled || esc {
-        st.origin_edit = None;
+        st.form = None;
     } else if saved || enter {
-        let url = st.origin_edit.take().unwrap_or_default();
+        let Some((what, text)) = st.form.take() else { return bottom };
         let Some(folder) = st.folder.clone() else { return bottom };
-        let res = if url.trim().is_empty() { vcs::set_origin(&folder, None) } else { vcs::set_origin(&folder, Some(&url)) };
-        match res {
+        let done = match &what {
+            Form::Origin => vcs::set_origin(&folder, Some(text.trim()).filter(|t| !t.is_empty())).map_err(|e| format!("Couldn't set the remote: {e}")),
+            Form::Branch(at) => new_branch(app, &folder, &vcs::branch_name(&text), at.as_deref()).map_err(|e| format!("Couldn't start the branch: {e}.")),
+        };
+        match done {
             Ok(()) => bump(),
             Err(e) => {
-                app.editor.history.origin_edit = Some(url);
-                app.notify(format!("Couldn't set the origin: {e}"));
+                app.editor.history.form = Some((what, text));
+                app.notify(e);
             }
         }
     }
     bottom
+}
+
+/// Start a branch, at version `at` or where the design is, and go to it.
+fn new_branch(app: &mut App, folder: &Path, name: &str, at: Option<&str>) -> vcs::Result<()> {
+    let entry = app.current().and_then(|p| p.file.clone());
+    let rel = entry.as_deref().and_then(|f| f.strip_prefix(folder).ok());
+    vcs::start_branch(folder, name, at, rel)?;
+    if at.is_some() {
+        end_preview(app);
+        // The open files are read again at once.
+        for d in app.docs.values_mut() {
+            d.touch();
+        }
+    }
+    Ok(())
 }
 
 /// Restore `v`: its files come back as a new version, and the preview ends.
@@ -1006,7 +1344,6 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
 
     let st = &app.editor.history;
     let list = st.log.clone();
-    let dirty = !st.changes.is_empty();
     let selected = st.selected.as_ref().and_then(|s| list.iter().position(|v| &v.id == s));
     let mut clicked: Option<(usize, Option<Act>)> = None;
     let mut menu_req: Option<(usize, Pos2)> = None;
@@ -1057,7 +1394,8 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
             }
         }
         // Its marker, at the version picked (the newest when none is).
-        if let Some((_, r)) = cards.iter().find(|(i, _)| *i == selected.unwrap_or(0)) {
+        let picked = cards.iter().find(|c| c.0 == selected.unwrap_or(0)).map(|c| c.1);
+        if let Some(r) = picked {
             let my = origin.y + widgets::tween(ui.ctx(), ui.scope_id().with("history-marker"), r.center().y - dy - origin.y, 0.32, widgets::ease);
             let (x0, x1, h) = (rail - 16.0, rail + 3.0, 7.0);
             // (Past its corners the page shows, so that no line touches it.)
@@ -1089,11 +1427,10 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
             let round = cr(20.0);
             rp.rect(r, round, bg, Stroke::new(1.0 + ring, widgets::lerp_color(t.line2, t.text, ring)), StrokeKind::Inside);
 
-            // The picture: the design alone. The current version's is the live render when nothing
-            // changed since.
+            // The picture: the design alone. The current version's is the live render.
             let st = &app.editor.history;
             let at = Rect::from_center_size(pos2(r.left() + PIC_X, r.center().y), egui::Vec2::splat(THUMB_PT));
-            let live = (i == 0 && !dirty).then(|| crate::drive_thumbs::get(&project)).flatten();
+            let live = (i == 0).then(|| crate::drive_thumbs::get(&project)).flatten();
             let thumb = match (st.thumbs.get(&v.id), live, st.builds.get(&v.id)) {
                 (Some(pic), _, _) => Some(Thumb::Image(pic.tex, pic.size)),
                 (None, Some((tex, size)), _) => Some(Thumb::Image(tex, size)),
@@ -1106,53 +1443,27 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
                 None => icons::paint(&rp, icons::icon(icons::BOX).stroke(1.6), at.center(), 26.0, t.muted),
             }
 
-            // When, whether it is the current one (or was, before unsaved changes), and what was asked.
+            // When, whether it is the current one, and what was done.
             let x = r.left() + TEXT_X;
             let w = r.right() - 14.0 - x;
             let title = clamp2(ui, &v.summary, sans(14.5, 600), t.text, w);
             let row = 18.0;
             let block = row + 3.0 + title.size().y;
             let ty = r.center().y - block / 2.0;
-            let tr = widgets::text(ui, &rp, pos2(x, ty + row / 2.0), Align2::LEFT_CENTER, &clock(v.time), sans(13.0, 500), t.muted);
+            let c = ty + row / 2.0;
+            let tr = widgets::text(ui, &rp, pos2(x, c), Align2::LEFT_CENTER, &clock(v.time), sans(13.0, 500), t.muted);
             if i == 0 {
-                let c = ty + row / 2.0;
                 rp.vline(tr.right() + 10.0, c - 6.0..=c + 6.0, Stroke::new(1.0, t.line2));
-                let room = r.right() - 12.0 - (tr.right() + 20.0);
-                let label = match dirty {
-                    false => "Current",
-                    true if widgets::text_width(ui, "Edited since", sans(13.0, 580)) > room => "Edited",
-                    true => "Edited since",
-                };
-                widgets::text(ui, &rp, pos2(tr.right() + 20.0, c), Align2::LEFT_CENTER, label, sans(13.0, 580), t.text);
+                widgets::text(ui, &rp, pos2(tr.right() + 20.0, c), Align2::LEFT_CENTER, "Current", sans(13.0, 580), t.text);
             }
+            put(&rp, pos2(r.right() - 14.0, c), Align2::RIGHT_CENTER, galley(ui, &v.id[..v.id.len().min(7)], mono(11.5, 450), t.muted));
             put(&rp, pos2(x, ty + row + 3.0), Align2::LEFT_TOP, title);
         }
     });
 
     // Context menu.
     if let Some((i, pos)) = menu_req {
-        let v = &list[i];
-        let mut acts = vec![];
-        if i != 0 || dirty {
-            acts.extend([Act::Preview, Act::Compare, Act::Restore]);
-        }
-        if chat_of(v).is_some() {
-            acts.push(Act::OpenChat);
-        }
-        acts.extend([Act::CopyMessage, Act::CopyId]);
-        let items = acts
-            .iter()
-            .map(|a| match a {
-                Act::Preview => MenuItem::new(icons::EYE, "Preview"),
-                Act::Compare => MenuItem::new(icons::GIT_COMPARE_ARROWS, "Compare with current"),
-                Act::Restore => MenuItem::new(icons::ROTATE_CCW, "Restore this version"),
-                Act::OpenChat => MenuItem::new(icons::MESSAGE_SQUARE, "Open the chat"),
-                Act::CopyMessage => MenuItem::new(icons::COPY, "Copy message"),
-                Act::CopyId => MenuItem::new(icons::COPY, "Copy commit id"),
-            })
-            .collect();
-        app.open_custom_menu(ui.ctx(), "history-version", items, pos, false);
-        app.editor.history.menu_for = Some((i, acts));
+        version_menu(app, ui.ctx(), i, pos, false);
     }
     if let Some(k) = app.take_pick("history-version")
         && let Some((i, acts)) = app.editor.history.menu_for.take()
@@ -1162,14 +1473,23 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
             Some(Act::CopyMessage) => ui.ctx().copy_text(if v.body.is_empty() { v.summary.clone() } else { format!("{}\n\n{}", v.summary, v.body) }),
             Some(Act::CopyId) => ui.ctx().copy_text(v.id.clone()),
             Some(Act::Restore) => restore_version(app, v),
+            Some(Act::Branch) => {
+                let at = (i > 0).then(|| v.id.clone());
+                app.editor.history.form = Some((Form::Branch(at), String::new()));
+            }
+            Some(Act::OpenOnline) => {
+                if let Some(url) = online(&app.editor.history, i) {
+                    open_external(&url);
+                }
+            }
             Some(a) => clicked = Some((i, Some(*a))),
             None => {}
         }
     }
 
     if let Some((i, act)) = clicked {
-        // The newest version is the current design, unless there are unsaved changes.
-        let pick = if i == 0 && !dirty { None } else { Some(list[i].id.clone()) };
+        // The newest version is the current design.
+        let pick = if i == 0 { None } else { Some(list[i].id.clone()) };
         let st = &mut app.editor.history;
         match act {
             None => {
@@ -1230,13 +1550,13 @@ fn empty(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, why: Empty) {
     let top = rect.top() + 6.0 + 50.0;
     icons::paint(&p, icons::icon(icons::HISTORY).stroke(1.5), pos2(rect.center().x, top + 13.0), 26.0, t.muted);
     let text = match &why {
-        Empty::NoFolder => "This design has no folder yet. Once Ploceus saves it, every time Ploceus finishes working the design is saved here as a version.".to_string(),
+        Empty::NoFolder => "This design has no folder yet. Once it is saved, every change the agent makes is a commit here.".to_string(),
         Empty::Off => format!(
-            "Ploceus keeps a design's versions with git, in its folder. Turn it on to start a repository in {}; then every time Ploceus finishes working, the design is saved here.",
+            "Ploceus keeps a design's versions with git, in its folder. Start a repository in {}, and every change the agent makes is a commit here, with a message it writes.",
             folder.as_ref().map(|f| f.display().to_string()).unwrap_or_default()
         ),
         Empty::Inside(top) => format!("This design's folder is part of the git repository at {}. Ploceus keeps history only for designs in a folder of their own, so it leaves that repository alone.", top.display()),
-        Empty::NoVersions => "No versions yet. Each time Ploceus finishes working, the design is saved here. You can save your own changes too.".to_string(),
+        Empty::NoVersions => "No commits yet. Every change the agent makes is a commit here, with a message it writes.".to_string(),
     };
     let mut job = egui::text::LayoutJob::default();
     job.append(&text, 0.0, egui::TextFormat { font_id: sans(13.0, 500), color: t.muted, line_height: Some(13.0 * 1.55), ..Default::default() });
@@ -1247,8 +1567,8 @@ fn empty(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, why: Empty) {
     p.galley(pos2(rect.center().x, top + 26.0 + 10.0), g, t.muted);
     let by = top + 26.0 + 10.0 + gh + 18.0;
     let (label, icon, turn_on) = match why {
-        Empty::Off => ("Turn on history", icons::HISTORY, true),
-        Empty::NoVersions => ("Save version", icons::CHECK, false),
+        Empty::Off => ("Start a git repository", icons::GIT_BRANCH, true),
+        Empty::NoVersions => ("Commit", icons::CHECK, false),
         _ => return,
     };
     let Some(folder) = folder else { return };
@@ -1258,7 +1578,7 @@ fn empty(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, why: Empty) {
         let res = if turn_on { vcs::init(&folder, Some("Start keeping history")) } else { vcs::commit_all(&folder, "Save the design\n").map(|_| ()) };
         match res {
             Ok(()) => bump(),
-            Err(e) => app.notify(format!("Couldn't save a version: {e}")),
+            Err(e) => app.notify(format!("Couldn't commit: {e}")),
         }
     }
 }

@@ -350,6 +350,13 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
                 e.simulation.act(id, arg);
             }
         }
+        // `code:line=12` puts the cursor there; `code:files` and `code:outline` show what is folded away.
+        "code" => {
+            e.tab = "code";
+            if let Some(id) = app.active {
+                e.code.act(app.docs.get(&id).map_or("", |d| &d.text), arg);
+            }
+        }
         // `chat:strength`: a chat about what the design holds.
         "chat" => {
             if let Some(id) = app.active {
@@ -931,8 +938,15 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
     let opts: Vec<SegOpt> = tabs.iter().zip(&shown).map(|(x, k)| SegOpt::both(x.icon, x.label).scale(*k)).collect();
     let mut sel = tabs.iter().position(|x| x.id == app.editor.tab).unwrap_or(0);
     let count: f32 = shown.iter().sum();
-    widgets::tabs(ui, pos2(bar.left() + 12.0, bar.center().y), "stage-tabs", &opts, &mut sel, stage.width() < count * 122.0);
+    let at = widgets::tabs(ui, pos2(bar.left() + 12.0, bar.center().y), "stage-tabs", &opts, &mut sel, stage.width() < count * 122.0);
     app.editor.tab = tabs[sel].id;
+    // The branch, at the bar's right end, while its history is shown.
+    let op = widgets::tween(&ctx, ui.scope_id().with("branch-op"), if app.editor.tab == "history" { 1.0 } else { 0.0 }, 0.22, widgets::ease);
+    if op > 0.0 && app.editor.tab == "history" {
+        let mut bui = widgets::child(ui, bar, "stage-branch");
+        bui.multiply_opacity(op);
+        history::branch_menu(app, &mut bui, pos2(bar.right() - 12.0, bar.center().y), bar.right() - 12.0 - at.right() - 14.0);
+    }
     // Leaving the History tab ends a version preview.
     if app.editor.tab != "history" {
         history::end_preview(app);

@@ -162,6 +162,11 @@ impl Framer<'_> {
     }
 }
 
+/// The outermost points of these designs as they are built, seen along `dir`.
+pub(crate) fn outermost(kinds: &[ModelKind], dir: Vec3) -> Vec<Vec3> {
+    kinds.iter().filter_map(|k| crate::real::get(*k)).flat_map(|b| b.parts.iter().flat_map(|p| extremes(p, dir)).collect::<Vec<_>>()).collect()
+}
+
 pub(crate) fn corners(lo: Vec3, hi: Vec3) -> Vec<Vec3> {
     (0..8).map(|i| Vec3::new(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z })).collect()
 }

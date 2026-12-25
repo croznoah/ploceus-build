@@ -557,6 +557,21 @@ impl Actions {
     }
 }
 
+/// What a warning says, in a few words.
+pub(crate) fn warning(d: &crate::real::Diag) -> String {
+    answers::warning(d)
+}
+
+/// What to do about a diagnostic, in a few words.
+pub(crate) fn todo(fix: &str) -> String {
+    panel::todo(fix)
+}
+
+/// The checks that fail, and by how much.
+pub(crate) fn failures(b: &Build) -> Vec<(usize, String)> {
+    b.checks.iter().enumerate().filter(|(_, c)| c.pass == Some(false)).map(|(i, c)| (i, answers::failure(c, &read(c, b)))).collect()
+}
+
 /// Make an edit of a design's source, and say what became of it.
 pub(crate) fn change(app: &mut App, id: u32, (range, new): source::Edit, now: f64) {
     let Some(doc) = app.docs.get_mut(&id) else { return };

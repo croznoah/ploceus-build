@@ -1345,10 +1345,6 @@ impl Renderer {
         self.models.get(&(kind, u32::from_be_bytes(theme.to_array()))).map(|m| (m.all_lo, m.all_hi))
     }
 
-    pub fn bounds(&self, kind: ModelKind, theme: Color32) -> Option<(Vec3, Vec3)> {
-        self.models.get(&(kind, u32::from_be_bytes(theme.to_array()))).map(|m| (m.lo, m.hi))
-    }
-
     /// Every part's name, whether it is a reference, and its bounds.
     pub fn parts_info(&mut self, device: &wgpu::Device, kind: ModelKind, theme: Color32) -> Vec<(&'static str, bool, Vec3, Vec3)> {
         self.model(device, kind, theme).parts.iter().map(|p| (p.name, p.reference, p.lo, p.hi)).collect()

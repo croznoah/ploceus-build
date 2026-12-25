@@ -53,7 +53,8 @@ cargo run --release
 | `backdrop.rs` | Blurred backdrops: cards over the 3D view, and the page behind modals |
 | `editor.rs` | Editor shell: design tabs, chat card, divider, stage card (Model … Files, History, Properties) |
 | `chat.rs` | Chat pane (laid out like Claude Code's desktop app), thread list and composer |
-| `history.rs` | The History pane |
+| `history.rs` | The History pane: the design's git repository, with its commits, branches, and push and pull |
+| `code.rs`, `code/` | The Code pane: the folder's files, the editor, and beside it the model, what to put right and what the file holds |
 | `pages.rs` | The window with its pages down the side that Settings and Properties are |
 | `properties.rs` | Properties: General and Printer (`properties/printer.rs`) |
 | `model_view.rs` | Model tab: toolbar, view cube, section, clicking parts and faces, showing the open part alone; and Parts, Motion and Checks, which share its camera, section and hidden parts |
@@ -180,6 +181,11 @@ over stdin/stdout (the protocol is at the top of the script). Each has a file in
   you do not trust. It needs Bash (on Windows, Git for Windows').
 - **Folder.** It works on the design's folder; a design with no file gets
   `~/Documents/Ploceus/<date>-<id>/` and takes the `design.weave` the agent writes.
+- **Commits.** Each change the agent makes to a design with a git repository of its own is a commit,
+  with a message the agent writes (the app's `commit` tool). It is asked for one if a turn is about
+  to end without it; what a stopped or broken-off turn leaves is committed by the app under the
+  prompt. What the user changes by hand is a commit of its own, made as the next turn starts or
+  History opens. A folder that is part of another repository, or not in git, is never committed to.
 - **Models.** The picker under the chat box opens on the models used lately, with a tab for each
   agent, a search over all of them (arrows and Enter work), and the effort levels the picked model
   itself lists. A level it does not have falls back to its usual one. Changing to another agent in a chat starts a new session there, told what was said
@@ -337,7 +343,7 @@ Other hooks:
   never shows by itself in screenshot runs.
 - `PLOCEUS_BENCH=1` prints `first-frame` on stdout once the first frame has been
   presented, for timing startup from outside.
-- `PLOCEUS_INPUT="ms:move:x:y,ms:down[:right],ms:up[:right],ms:wheel:dy,ms:swipe:dy,ms:lift,ms:text:abc,ms:paste-image:/tmp/reference.png,ms:key:Enter"` plays input at
+- `PLOCEUS_INPUT="ms:move:x:y,ms:down[:right],ms:up[:right],ms:wheel:dy,ms:swipe:dy,ms:lift,ms:text:abc,ms:paste-image:/tmp/reference.png,ms:key:Enter,ms:key:cmd+S"` plays input at
   milliseconds after launch (positions in points), for testing hover, drag and
   their motion without a real mouse. `PLOCEUS_FRAMELOG=1` prints every frame's time
   (and the window size), and `PLOCEUS_EXIT_MS=<ms>` closes the window.
@@ -355,6 +361,7 @@ Other hooks:
   `:ready=2` ticks the first two, `:fold` folds the card. `assembly:step=6` is the guide at a step, `:at=6.3` part of the way through it, `:play=6` playing it,
   `:finish` past the last; `:parts`, `:speeds` and (in a low window) `:steps` open its lists, `:tuck` folds the card that says what to do (in a window too small for it to be in the timeline).
 - `part-details:0` opens the first bought part, `locate:0` shows it where it sits in the model.
+- `code:line=12` (the cursor there, on Code), `code:files` and `code:outline` (what a narrow window folds away).
 - Opened files: acts wait until they have built. `joint:lid=60` opens Motion with that joint moved. `tab:assembly` (or `model`, `code`, `history`) switches the stage tab; `tab:motion` and `tab:simulation` are the Model tab switched to Motion and Checks.
 
 ## Backdrop blur
