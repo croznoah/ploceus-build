@@ -167,20 +167,6 @@ fn buttons(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, page: Page,
                 actions.export = true;
             }
         }
-        // (There is nothing to ask about or to export yet.)
-        Page::Group(g) if let Some(trying) = late(sim, frame, g) => {
-            let word = if trying { "Solving…" } else { "Solve it again" };
-            if widgets::Pill::new(word).icon(icons::ROTATE_CW).primary().height(36.).enabled(!trying).show_in(ui, row).clicked() {
-                let checked = frame.summary.get(g).is_some_and(|a| !a.checks.is_empty());
-                actions.again = checked;
-                // (Without a check to say how long, it gets more time.)
-                sim.longer = !checked;
-                if !checked {
-                    ploceus_eval::studies::again();
-                }
-                sim.reset_field();
-            }
-        }
         Page::Group(g) => {
             let (word, ask) = asks(sim, frame, g);
             // (It stands out where there is something to put right.)
@@ -195,30 +181,6 @@ fn buttons(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, page: Page,
         }
     }
     let _ = t;
-}
-
-/// The page has nothing to show, as its solve ran out of time; whether it is being tried again.
-fn late(sim: &Sim, frame: &Frame<'_>, g: Group) -> Option<bool> {
-    if sim.page != Page::Group(g) || !frame.valid || !(g.studied() || matches!(g, Group::Heat | Group::Fatigue)) {
-        return None;
-    }
-    let a = frame.summary.get(g)?;
-    if sim.study.result.as_ref().is_some_and(|f| f.told.is_some()) {
-        return None;
-    }
-    let picked = sim.subject.filter(|i| a.checks.contains(i));
-    let mut of = picked.into_iter().chain(a.checks.iter().copied().filter(|_| picked.is_none()));
-    let failed = sim.study.error.as_deref().is_some_and(slow);
-    if a.checks.is_empty() {
-        return failed.then_some(false);
-    }
-    let own = g.studied() && sim.study.error.is_none() && sim.source.is_some();
-    of.all(|i| answers::out_of_time(&frame.build.checks[i])).then_some(frame.building || own)
-}
-
-/// A run's error says that it ran out of time.
-fn slow(e: &str) -> bool {
-    answers::ran_out(e)
 }
 
 /// What a page's button asks for: to put right what is wrong, to explain what is there, or to
@@ -316,6 +278,12 @@ fn list(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, actions: &mut 
             let names: Vec<String> = bare.iter().map(|n| format!("`{n}`")).collect();
             actions.ask = Some(format!("Choose a material for {}, and how each is made. Ask me if it depends on how I will use it.", names.join(", ")));
         }
+    }
+    let waiting: Vec<usize> = (0..frame.build.checks.len()).filter(|&i| frame.build.checks[i].waits).collect();
+    if !waiting.is_empty() {
+        ui.add_space(12.);
+        run_button(ui, t, frame, &waiting, actions);
+        ui.add_space(4.);
     }
     for (name, some) in [("Needs attention", &trouble), ("Results", &fine)] {
         if some.is_empty() {
@@ -418,40 +386,29 @@ fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, act
         let status = match c.pass {
             Some(true) => Status::Pass,
             Some(false) => Status::Fail,
+            None if c.waits => Status::NotTested,
             None => Status::Error,
         };
         (if status == Status::Fail { answers::failure(c, &frame.reads[i]) } else { answers::sentence(c, &frame.reads[i]) }, status)
     });
-    let late = late(sim, frame, g);
     let (said, status) = match &told {
-        _ if late == Some(true) => ("Solving it again…", Status::NotTested),
-        _ if late == Some(false) => ("Ran out of time", Status::Warning),
-        // (The build ran out of time for the check, and this page did not.)
-        Some(f) if g.studied() && sim.subject.filter(|i| a.checks.contains(i)).map_or_else(|| a.checks.iter().all(|&i| answers::out_of_time(&b.checks[i])), |i| answers::out_of_time(&b.checks[i])) => (f.title.as_str(), if f.bad { Status::Warning } else { Status::Measured }),
         _ if picked.is_some() => picked.as_ref().map(|p| (p.0.as_str(), p.1)).unwrap_or((a.title.as_str(), a.status)),
         Some(f) if g.studied() && a.checks.is_empty() => (f.title.as_str(), if f.bad { Status::Warning } else { Status::Measured }),
         None if working && a.checks.is_empty() => ("Working it out…", Status::NotTested),
         _ => (a.title.as_str(), a.status),
     };
     // (Where nothing is tested yet the page says what would be.)
-    let bare = a.checks.is_empty() && told.is_none() && !working && late.is_none() && a.status == Status::NotTested;
-    let busy = working && a.checks.is_empty() || late == Some(true);
+    let bare = a.checks.is_empty() && told.is_none() && !working && a.status == Status::NotTested;
+    let busy = working && a.checks.is_empty();
     let resp = headline(ui, t, (!busy).then_some(status), said, bare.then(|| g.about()));
     if !bare {
         resp.on_hover_text(g.about());
-    }
-    if late.is_some() {
-        if a.checks.is_empty() {
-            offered(ui, t, sim, b, a);
-        }
-        note(ui, t, "This happens when the computer is busy.");
-        ui.add_space(16.);
-        return;
     }
 
     if g == Group::Heat && matches!(sim.source, Some(Source::Heat(..))) {
         when(ui, sim);
     }
+    run_waiting(ui, t, frame, a, actions);
     if g.studied() {
         offered(ui, t, sim, b, a);
     }
@@ -473,7 +430,7 @@ fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, act
         stats(ui, t, &figures);
         ui.add_space(16.);
     }
-    if late.is_none() && (g != Group::Making || a.warnings.iter().any(|&i| !answers::of_making(&b.diags[i].code))) {
+    if g != Group::Making || a.warnings.iter().any(|&i| !answers::of_making(&b.diags[i].code)) {
         warnings(ui, t, sim, b, a, said);
     }
     let spots = std::mem::take(&mut sim.spots);
@@ -489,12 +446,7 @@ fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, act
             let times = answers::figures(l.cycles);
             places(ui, t, sim, "Wears out first", "Limit used", &spots);
             ui.add_space(4.);
-            let top = sim.study.result.as_ref().and_then(|f| f.places_of(field::Metric::Wear).first()).map_or(0., |p| p.value as f64);
-            if top > 1.25 * l.says {
-                cards(ui, t, &[("Loads to last".into(), times), ("Without sharp edges".into(), format!("{}%", answers::figures(l.says)))]);
-            } else {
-                cards(ui, t, &[("Loads to last".into(), times)]);
-            }
+            cards(ui, t, &[("Loads to last".into(), times)]);
             ui.add_space(12.);
         }
         (Some(Source::Study(asked)), _) if g.studied() => study(ui, t, sim, frame, &asked, told.as_deref(), &spots, a, actions),
@@ -792,7 +744,6 @@ fn offered(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, a: &Answer) {
     });
     if let Some(i) = to {
         sim.offer = i;
-        sim.longer = false;
     }
     ui.add_space(14.);
 }
@@ -801,15 +752,8 @@ fn offered(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, a: &Answer) {
 #[allow(clippy::too_many_arguments)]
 fn study(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, asked: &super::study::Asked, told: Option<&super::study::Told>, spots: &[Spot], a: &Answer, actions: &mut Actions) {
     if let Some(e) = sim.study.error.clone() {
-        // (The engine says how to ask again in a check; here a click does.)
-        let slow = slow(&e);
-        amber(ui, t, &if slow { "This one ran out of time.".into() } else { runs::pretty(&e.replace('`', "")) });
-        ui.add_space(8.);
-        if slow && !a.checks.is_empty() && frame.valid && !frame.building && link(ui, t, "Solve it again") {
-            actions.again = true;
-            sim.reset_field();
-        }
-        ui.add_space(8.);
+        amber(ui, t, &runs::pretty(&e.replace('`', "")));
+        ui.add_space(16.);
         return;
     }
     let Some(f) = told else {
@@ -947,12 +891,39 @@ fn figures_of(b: &Build, reads: &[Read], a: &Answer, part: Option<&str>) -> Vec<
 }
 
 /// "All 5 passed", "1 of 3 failed", and its colour.
+/// Runs simulated checks (their places in the build), or shows that they are being run.
+fn run_button(ui: &mut Ui, t: &Theme, frame: &Frame<'_>, checks: &[usize], actions: &mut Actions) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
+    if checks.iter().any(|&i| frame.tested[i]) || checks.is_empty() {
+        widgets::spinner(ui, r.left_center() + vec2(9., 0.), 15., t.text2);
+        widgets::put(ui.painter(), r.left_center() + vec2(26., 0.), Align2::LEFT_CENTER, widgets::galley(ui, "Running…", sans(13., 500), t.text2));
+        return;
+    }
+    let text = if checks.len() == 1 { "Run this check".to_string() } else { format!("Run {} checks", checks.len()) };
+    // (One lot at a time, and of a design that builds.)
+    let idle = frame.valid && !frame.building && !frame.testing;
+    if widgets::Pill::new(&text).icon(icons::PLAY).enabled(idle).show_at(ui, r.left_center(), Align2::LEFT_CENTER).clicked() {
+        actions.test = checks.iter().map(|&i| frame.build.checks[i].text.clone()).collect();
+    }
+}
+
+/// The button for those of a page's checks that were not run, where there are any.
+pub(super) fn run_waiting(ui: &mut Ui, t: &Theme, frame: &Frame<'_>, a: &Answer, actions: &mut Actions) {
+    let waiting: Vec<usize> = a.checks.iter().copied().filter(|&i| frame.build.checks[i].waits).collect();
+    if !waiting.is_empty() || frame.seeking {
+        ui.add_space(8.);
+        run_button(ui, t, frame, &waiting, actions);
+        ui.add_space(12.);
+    }
+}
+
 fn tally(b: &Build, checks: &[usize], t: &Theme) -> (String, Color32) {
     let all = checks.len();
     let n = |f: fn(&crate::real::Check) -> bool| checks.iter().filter(|&&i| f(&b.checks[i])).count();
     let (failed, passed) = (n(|c| c.pass == Some(false)), n(|c| c.pass == Some(true)));
     match (failed, passed) {
         (0, p) if p == all => (match all { 1 => "Passed".into(), 2 => "Both passed".into(), n => format!("All {n} passed") }, t.text2),
+        (0, p) if n(|c| c.waits) == all - p => (if all == 1 { "Not run".into() } else { format!("{} not run", all - p) }, t.text2),
         (0, p) => (if all == 1 { "No answer".into() } else { format!("{} without an answer", all - p) }, tone(t, Status::Warning).0),
         (f, _) => (if all == 1 { "Failed".into() } else { format!("{f} of {all} failed") }, tone(t, Status::Fail).0),
     }
@@ -1004,7 +975,7 @@ fn line(ui: &mut Ui, t: &Theme, frame: &Frame<'_>, sim: &mut Sim, a: &Answer, li
     let status = match c.pass {
         Some(true) => Status::Pass,
         Some(false) => Status::Fail,
-        None if c.detail.trim().is_empty() => Status::NotTested,
+        None if c.waits || c.detail.trim().is_empty() => Status::NotTested,
         None => Status::Error,
     };
     let selected = lone || sim.selected == Some(i);
@@ -1037,13 +1008,9 @@ fn line(ui: &mut Ui, t: &Theme, frame: &Frame<'_>, sim: &mut Sim, a: &Answer, li
             } else if c.pass.is_none() {
                 note(ui, t, &first(&c.detail)).on_hover_text(&c.detail);
             }
-            if is_structural(&c.text) && !frame.building {
-                let (word, to) = if c.text.contains("fine: true") { ("Let the build choose the solve", without_fine(&c.text)) } else { ("Always use the finer solve here", with_fine(&c.text)) };
-                if let Some(to) = to
-                    && link(ui, t, word)
-                {
-                    actions.fine = Some((c.text.clone(), to));
-                }
+            // (The only one of its page has its button over it.)
+            if c.waits && !lone {
+                run_button(ui, t, frame, &[i], actions);
             }
         });
         ui.add_space(6.);

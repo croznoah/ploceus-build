@@ -26,6 +26,9 @@ pub(super) fn show(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, act
         ui.add_space(1.);
         let (said, status) = a.map_or(("Strength is not tested", Status::NotTested), |a| (&a.title, a.status));
         headline(ui, t, Some(status), said, (status == Status::NotTested).then(|| Group::Strength.about()));
+        if let Some(a) = a {
+            run_waiting(ui, t, frame, a, actions);
+        }
         if sim.loading.open {
             forms::loading(ui, t, sim, frame, actions);
         } else {
@@ -46,6 +49,7 @@ pub(super) fn show(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, act
     let said = own.or_else(|| a.map(|a| a.title.clone())).unwrap_or_default();
     headline(ui, t, Some(status), &said, None).on_hover_text(Group::Strength.about());
     if let Some(a) = a {
+        run_waiting(ui, t, frame, a, actions);
         warnings(ui, t, sim, b, a, &said);
     }
     picker(ui, t, sim, frame);
@@ -75,11 +79,7 @@ pub(super) fn show(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, act
     );
     if case.safety.is_none() && frame.valid && !frame.building {
         ui.add_space(8.);
-        if b.checks.iter().any(answers::out_of_time) {
-            if link(ui, t, "Not solved in time. Solve it again") {
-                actions.again = true;
-            }
-        } else if case.need.is_none() && link(ui, t, "Add a check for the safety factor") {
+        if case.need.is_none() && link(ui, t, "Add a check for the safety factor") {
             actions.write = Some(format!("check safety_factor({part}) >= 2"));
         }
     }
@@ -431,9 +431,9 @@ fn solver(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, choice: Opti
             let value = if both { format!("{} GPa, {} across layers", answers::figures(s.along), answers::figures(s.across)) } else { format!("{} GPa", answers::figures(s.along)) };
             fact(ui, t, None, "Elastic modulus", &value);
         }
-        let how = sim.study.result.as_ref().map(|f| (f.solver(), f.fine));
+        let how = sim.study.result.as_ref().map(|f| f.solver());
         let (mesh, _) = fact_line(ui, t, None, "Mesh");
-        let count = how.map_or("Not run".into(), |(s, _)| format!("{} tetrahedra", answers::figures(s.tets as f64)));
+        let count = how.map_or("Not run".into(), |s| format!("{} tetrahedra", answers::figures(s.tets as f64)));
         let g = widgets::galley(ui, count, sans(13., 560), t.text);
         widgets::put(ui.painter(), mesh.right_center() - vec2(26., 0.), Align2::RIGHT_CENTER, g);
         if eye(ui, t, mesh, !sim.hide_mesh, "the mesh") {
@@ -442,7 +442,7 @@ fn solver(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, choice: Opti
         let (r, _) = fact_line(ui, t, None, "Solver");
         let (said, status) = match how {
             _ if sim.study.busy() => ("Solving…".to_string(), None),
-            Some((s, _)) => {
+            Some(s) => {
                 let took = if s.seconds > 0. { format!(" · {} s", trim((s.seconds * 10.).round() / 10.)) } else { String::new() };
                 if s.converged { (format!("Converged{took}"), Some(Status::Pass)) } else { (format!("Estimate{took}"), Some(Status::Warning)) }
             }
@@ -468,12 +468,10 @@ fn solver(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, choice: Opti
         if let Some((case, part)) = choice
             && let Some(model) = &b.analysis
         {
-            let fine = !how.is_some_and(|(_, fine)| fine);
             let idle = !sim.study.busy() && !frame.building;
-            let word = if fine { "Run finer solve" } else { "Run quick solve" };
             left = row.with_max_x(row.center().x - 4.);
-            if widgets::Pill::new(word).icon(icons::PLAY).enabled(idle).show_in(ui, left).on_hover_text(if fine { "Up to 20 seconds" } else { "Up to 2 seconds" }).clicked() {
-                sim.study.start(model.clone(), part.into(), model.loads[case].name.clone(), fine, &sim.archive, ui.ctx().clone());
+            if widgets::Pill::new("Solve again").icon(icons::PLAY).enabled(idle).show_in(ui, left).clicked() {
+                sim.study.start(model.clone(), part.into(), model.loads[case].name.clone(), &sim.archive, ui.ctx().clone());
             }
             left = row.with_min_x(row.center().x + 4.);
         }

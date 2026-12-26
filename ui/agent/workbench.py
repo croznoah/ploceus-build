@@ -37,7 +37,16 @@ INPUTS = {".weave", ".step", ".stp", ".ttf", ".otf"}
 WALL_LIMIT = 3600
 # How long a command that ran out of time gets to say what it was doing.
 TELL = 3
-MEMORY_LIMIT_GB = 4
+def _memory_limit_gb():
+    """Half of what the computer has: a large part takes several GB to be solved exactly."""
+    try:
+        have = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 2**30
+    except (AttributeError, OSError, ValueError):
+        return 4
+    return max(4, have // 2)
+
+
+MEMORY_LIMIT_GB = _memory_limit_gb()
 
 SHELL_TOOL = {
     "name": "shell",
@@ -45,9 +54,9 @@ SHELL_TOOL = {
         "Run Bash/Python in a working copy of the design folder. Only .weave files outside ideas/ and scratch/ are saved; "
         "other files persist while you work. Test designs go in scratch/ (/tmp is shared with other agents). `ploceus` CLI is in PATH; topic docs are at $PLOCEUS_DOCS/ploceus-*/SKILL.md. "
         "Pass `image` (relative PNG path, or array of up to 3) to inspect rendered images in the tool result. "
-        f"Each call is limited to {WALL_LIMIT} s wall clock and {MEMORY_LIMIT_GB} GB of memory, and is killed past either. A build runs until every check has its answer: "
+        f"Each call is limited to {WALL_LIMIT} s wall clock and {MEMORY_LIMIT_GB} GB of memory, and is killed past either. `ploceus build` is quick; `ploceus test` solves the simulated checks until each has its answer: "
         "mostly seconds, minutes where a part is large or detailed, so let it finish; background jobs (`&`, `nohup`, `sleep` loops) are killed when the call returns, "
-        "so run long builds in the foreground, one per call."
+        "so run long tests in the foreground, one per call."
     ),
     "inputSchema": {
         "type": "object",
@@ -418,8 +427,9 @@ def limit_message(command, returncode, timed_out, output=""):
         running = running[:157] + "..."
     advice = "Split the work into shorter calls, one command per call."
     if re.search(r"\bploceus\s+(build|check|verify)\b", command):
-        advice = ("Build in the foreground with one design per call, and keep slow checks out of the loop until the end: "
-                  "use the fast checks first, then run any `fine: true` strength check or extra load case on its own.")
+        advice = "Build in the foreground with one design per call: a build simulates nothing. What takes long is one feature or a pattern of very many: build that part alone."
+    elif re.search(r"\bploceus\s+test\b", command):
+        advice = "Test one check per call (`ploceus test design.weave 'safety_factor(arm)'`): each answer is kept, so the next call goes on from there."
     elif re.search(r"\bploceus\s+(sweep|optimize)\b", command):
         advice = "Sample fewer values per call (a coarser step, or fewer params), then refine around the best."
     bg = " Background jobs (`&`, `nohup`) do not outlive the call either." if re.search(r"(?<![&>|])&(?![&>])|\bnohup\b", command) else ""
@@ -628,7 +638,7 @@ class Session:
         except subprocess.TimeoutExpired:
             save(self.receipt, {"revision": now, "clean": False})
             return [text(f"{self.file} took over 120 s to build, so it was not verified. Make the build faster "
-                         "(run slow `fine: true` checks or extra load cases only when needed) and verify before finishing.")]
+                         "(fewer or simpler repeated features) and verify before finishing.")]
         try:
             data = json.loads(r.stdout)
         except json.JSONDecodeError:
@@ -637,7 +647,13 @@ class Session:
         warns = data.get("warnings", 0)
         parts = [p for p in data.get("parts", []) if not p.get("reference")]
         failed = [c.get("text", "") for c in data.get("checks", []) if c.get("pass") is False]
+        # (A simulated check nobody ran says nothing yet: it may fail.)
+        waits = [c.get("text", "") for c in data.get("checks", []) if c.get("waits")]
         codes = [d.get("code", "") for d in data.get("diags", [])]
+        if errs == 0 and warns == 0 and parts and not failed and waits:
+            save(self.receipt, {"revision": now, "clean": False})
+            return [text(f"{len(waits)} simulated check{'s' if len(waits) > 1 else ''} of {self.file} not run since the last change "
+                         f"({'; '.join(waits[:4])}{'; …' if len(waits) > 4 else ''}). Run `ploceus test {self.file}` before finishing, and fix what fails.")]
         if errs == 0 and warns == 0 and parts and not failed:
             save(self.receipt, {"revision": now, "clean": True})
             return []

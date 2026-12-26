@@ -8,6 +8,8 @@ use super::*;
 pub(super) enum Built {
     /// The counts at the end of what `ploceus` prints. `failed`: checks that did not pass.
     Counts { errors: u32, warnings: u32, failed: u32 },
+    /// What `ploceus test` came to: checks that failed, and that got no answer.
+    Tested { failed: u32, open: u32 },
     /// It ended, and its output (often cut by `grep` or `tail`) does not say how.
     Unsaid,
     /// The shell tool itself gave an error.
@@ -50,15 +52,19 @@ impl Built {
 
     fn mark(self) -> Mark {
         match self {
-            Built::Counts { errors: 0, failed: 0, .. } => Mark::Good,
-            Built::Counts { errors: 0, .. } => Mark::Doubt,
+            Built::Counts { errors: 0, failed: 0, .. } | Built::Tested { failed: 0, open: 0 } => Mark::Good,
+            Built::Counts { errors: 0, .. } | Built::Tested { .. } => Mark::Doubt,
             Built::Counts { .. } | Built::Broken | Built::Slow | Built::Memory => Mark::Bad,
             Built::Unsaid | Built::Stopped => Mark::Neutral,
         }
     }
 
-    fn title(self, render: bool) -> &'static str {
-        match (self, render) {
+    fn title(self, name: &str) -> &'static str {
+        match (self, name == "render") {
+            (Built::Tested { failed: 0, open: 0 }, _) => "Checks passed",
+            (Built::Counts { .. } | Built::Broken, _) if name == "test" => "Checks not run",
+            (Built::Tested { .. } | Built::Unsaid, _) if name == "test" => "Checked",
+            (Built::Tested { .. }, _) => "Checked",
             (Built::Counts { errors: 0, .. }, false) => "Built",
             (Built::Counts { errors: 0, .. }, true) => "Rendered",
             (Built::Counts { .. } | Built::Broken, false) => "Build failed",
@@ -74,6 +80,7 @@ impl Built {
     pub(super) fn save(self) -> serde_json::Value {
         match self {
             Built::Counts { errors, warnings, failed } => serde_json::json!([errors, warnings, failed]),
+            Built::Tested { failed, open } => serde_json::json!({"failed": failed, "open": open}),
             Built::Unsaid => "unsaid".into(),
             Built::Broken => "broken".into(),
             Built::Slow => "slow".into(),
@@ -87,11 +94,15 @@ impl Built {
             let n = |i: usize| a.get(i).and_then(|v| v.as_u64()).unwrap_or(0) as u32;
             return Some(Built::Counts { errors: n(0), warnings: n(1), failed: n(2) });
         }
+        if let Some(failed) = v["failed"].as_u64() {
+            return Some(Built::Tested { failed: failed as u32, open: v["open"].as_u64().unwrap_or(0) as u32 });
+        }
         [Built::Unsaid, Built::Broken, Built::Slow, Built::Memory, Built::Stopped].into_iter().find(|b| b.save() == *v)
     }
 }
 
-/// `built in 3 ms, 1 part, 0 errors, 2 warnings; 1 of 6 checks FAILED`, or `end: 0 errors, …`.
+/// `built in 3 ms, 1 part, 0 errors, 2 warnings; 1 of 6 checks FAILED`, or `end: 0 errors, …`; and
+/// `end: 3 pass, 1 FAIL, 0 without an answer` of a test.
 fn counts(line: &str) -> Option<Built> {
     let line = line.trim_start();
     if !line.starts_with("end: ") && !line.starts_with("built in ") {
@@ -99,12 +110,15 @@ fn counts(line: &str) -> Option<Built> {
     }
     let words: Vec<&str> = line.split([' ', ',', ';']).filter(|w| !w.is_empty()).collect();
     let before = |what: &str| words.windows(2).find(|w| w[1].strip_suffix('s').unwrap_or(w[1]) == what).and_then(|w| w[0].parse().ok());
+    if let (Some(failed), Some(open)) = (before("FAIL"), before("without")) {
+        return Some(Built::Tested { failed, open });
+    }
     let failed = words.windows(5).find(|w| w[1] == "of" && w[4] == "FAILED").and_then(|w| w[0].parse().ok()).unwrap_or(0);
     Some(Built::Counts { errors: before("error")?, warnings: before("warning")?, failed })
 }
 
-/// Whether a shell command builds or renders a design (not one that only mentions it): the kind
-/// of its row, and the design's file. A command that does both builds.
+/// Whether a shell command builds, tests or renders a design (not one that only mentions it): the
+/// kind of its row, and the design's file. Of several, a test says the most and a picture the least.
 pub(super) fn in_command(command: &str) -> Option<(&'static str, String)> {
     let mut found: Option<(&'static str, String)> = None;
     for words in commands(command) {
@@ -127,11 +141,13 @@ pub(super) fn in_command(command: &str) -> Option<(&'static str, String)> {
         }
         let kind = match w.next() {
             Some("build") => "build",
+            Some("test") => "test",
             Some("render") => "render",
             _ => continue,
         };
         let file = w.find(|a| a.ends_with(".weave")).map(base_name).unwrap_or_default();
-        if found.as_ref().is_none_or(|f| f.0 == "render" || kind == "build") {
+        let says = |k: &str| ["render", "build", "test"].iter().position(|x| *x == k);
+        if found.as_ref().is_none_or(|f| says(f.0) <= says(kind)) {
             found = Some((kind, file));
         }
     }
@@ -180,7 +196,7 @@ fn commands(script: &str) -> Vec<Vec<String>> {
 
 /// Whether an item is a build shown as a card. (One still being written shows as it is written.)
 pub(super) fn is_build(item: &Item) -> bool {
-    matches!(item, Item::Tool { name: "build" | "render", args: Some(a), writing: false, .. } if a.starts_with("$ "))
+    matches!(item, Item::Tool { name: "build" | "render" | "test", args: Some(a), writing: false, .. } if a.starts_with("$ "))
 }
 
 const HEIGHT: f32 = 40.0;
@@ -197,7 +213,6 @@ const SHOWN: f64 = 0.7;
 pub(super) fn row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, run: u64, pos: Pos2, w: f32) -> f32 {
     let t = &ctx.t;
     let Item::Tool { id, name, status, args, output, built, .. } = item else { return 0.0 };
-    let render = *name == "render";
     let born = appear(&mut st.seen, format!("b-{run}"), true, ctx.now).unwrap_or(ctx.now);
     let (mut rui, pos, _) = row_ui(ui, pos, w, born, 0.35, 6.0, ("build", run));
     let ui = &mut rui;
@@ -253,7 +268,7 @@ pub(super) fn row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, run: 
         let m = mark(ui);
         paint(&op, icons::BOX, ic, 16.0, lerp_color(t.text2, t.text, breathe));
         transform_since(ui, m, ic, (0.94 + 0.08 * breathe) * (1.0 - 0.3 * away), egui::Vec2::ZERO);
-        let word = shimmer(ui, if render { "Rendering" } else { "Building" }, font.clone(), t.text2, t.text, age, w);
+        let word = shimmer(ui, match *name { "render" => "Rendering", "test" => "Checking", _ => "Building" }, font.clone(), t.text2, t.text, age, w);
         put(&op, pos2(x, cy + 6.0 * (1.0 - come) - 6.0 * away), Align2::LEFT_CENTER, word);
         if age >= 2.0 {
             let mut sp = op.clone();
@@ -283,7 +298,7 @@ pub(super) fn row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, run: 
         let q = step(0.1, 0.32, EASE);
         let mut np = p.clone();
         np.multiply_opacity(q.clamp(0.0, 1.0));
-        let word = put(&np, pos2(x, cy + 6.0 * (1.0 - q)), Align2::LEFT_CENTER, galley(ui, built.title(render), font, t.text));
+        let word = put(&np, pos2(x, cy + 6.0 * (1.0 - q)), Align2::LEFT_CENTER, galley(ui, built.title(name), font, t.text));
         // Right to left: warnings, then what failed.
         let mut rx = right;
         if let Built::Counts { errors, warnings, failed } = built {
@@ -295,6 +310,14 @@ pub(super) fn row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, run: 
                 rx -= chip(ui, &p, pos2(rx, cy), None, &format!("{errors} error{}", s(errors)), t.bad, step(0.28, 0.4, SPRING)) + 12.0;
             } else if failed > 0 {
                 rx -= chip(ui, &p, pos2(rx, cy), None, &format!("{failed} check{} failed", s(failed)), t.warn, step(0.28, 0.4, SPRING)) + 12.0;
+            }
+        }
+        if let Built::Tested { failed, open } = built {
+            if open > 0 {
+                rx -= chip(ui, &p, pos2(rx, cy), None, &format!("{open} without an answer"), t.warn, step(0.34, 0.4, SPRING)) + 12.0;
+            }
+            if failed > 0 {
+                rx -= chip(ui, &p, pos2(rx, cy), None, &format!("{failed} failed"), t.warn, step(0.28, 0.4, SPRING)) + 12.0;
             }
         }
         let show = ls.hover.max(ls.turn);
@@ -470,7 +493,10 @@ mod tests {
         assert_eq!(Built::read("Shell killed after 100 s (the limit)\nend: 0 errors, 0 warnings", false), Built::Slow);
         assert_eq!(Built::read("Shell ran out of memory (exit 134)", false), Built::Memory);
         assert_eq!(Built::read("The user stopped this command. Output so far is below.", false), Built::Stopped);
-        for b in [c(1, 2, 3), Built::Unsaid, Built::Broken, Built::Slow, Built::Memory, Built::Stopped] {
+        let tested = |failed, open| Built::Tested { failed, open };
+        assert_eq!(Built::read("Shell exit 1\npass  a\nFAIL  b\nend: 3 pass, 1 FAIL, 2 without an answer", false), tested(1, 2));
+        assert_eq!(Built::read("Shell exit 0\nend: 3 pass, 0 FAIL, 0 without an answer; every check of the design passes as it is now", false).title("test"), "Checks passed");
+        for b in [c(1, 2, 3), tested(1, 2), Built::Unsaid, Built::Broken, Built::Slow, Built::Memory, Built::Stopped] {
             assert_eq!(Built::load(&b.save()), Some(b));
         }
         assert_eq!(Built::load(&serde_json::Value::Null), None);
@@ -492,6 +518,7 @@ mod tests {
             assert_eq!(is(c).as_deref(), Some("build a.weave"), "{c}");
         }
         assert_eq!(is("ploceus render a.weave a.png --view iso").as_deref(), Some("render a.weave"));
+        assert_eq!(is("ploceus build a.weave && ploceus test a.weave 'safety_factor(arm)' 2>&1 | tail").as_deref(), Some("test a.weave"));
         assert_eq!(is("ploceus build $F").as_deref(), Some("build "));
         for c in ["grep -rn 'ploceus build' docs", "echo \"x; ploceus build a.weave\"", "cat <<EOF\nploceus build a.weave\nEOF", "ploceus docs cli", "echo ploceus build a.weave", ""] {
             assert_eq!(is(c), None, "{c}");

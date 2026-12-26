@@ -180,7 +180,6 @@ pub struct Field {
     pub forces: Vec<(String, [f64; 3])>,
     pub notes: Vec<String>,
     pub stats: String,
-    pub fine: bool,
     /// None in a run saved before this was kept.
     #[serde(default)]
     pub(super) solver: Option<Solver>,
@@ -380,7 +379,12 @@ impl Field {
         }
         let Some(e) = ploceus_eval::sim::fea::endurance(model, of.part, of.cycles, of.reversed) else { return };
         let used: Vec<f32> = self.nodes.iter().zip(&self.holds).map(|(n, h)| ((100. * e.used(n.values[0] as f64, *h as f64)) as f32).min(MOST)).collect();
-        let places = self.find_places(4, |i| used[i]);
+        let mut places = self.find_places(4, |i| used[i]);
+        // (The check goes by what is stressed as deep as a crack needs to start, and a spot at the skin
+        // can be over that: no place is shown to use more than the check says any does.)
+        let most = if of.says.is_finite() { of.says as f32 } else { MOST };
+        let used = used.into_iter().map(|u| u.min(most)).collect();
+        places.iter_mut().for_each(|p| p.value = p.value.min(most));
         self.surfaces.retain(|s| s.0 != Metric::Wear);
         self.wear = Some(Wear { of: of.clone(), used, places });
     }
@@ -444,8 +448,8 @@ impl Field {
         }
         self.nodes.iter().fold(still, |(lo, hi), n| (lo.min(n.pos + n.displacement), hi.max(n.pos + n.displacement)))
     }
-    pub(super) fn solve(model: &ploceus_eval::Model, part: &str, case: &str, fine: bool) -> Result<Self, String> {
-        let r = ploceus_eval::sim::fea::field(model, part, case, fine)?;
+    pub(super) fn solve(model: &ploceus_eval::Model, part: &str, case: &str) -> Result<Self, String> {
+        let r = ploceus_eval::sim::fea::field(model, part, case)?;
         let holds = ploceus_eval::sim::fea::holds(model, part, &r).unwrap_or_default();
         let point = |v: [f64; 3]| Vec3::from_array(v.map(|x| x as f32));
         let nodes: Vec<_> = r
@@ -488,17 +492,17 @@ impl Field {
         if let Some(change) = r.peak_change {
             notes.push(format!("Peak stress changed by {:.1}% on the last refinement.", change * 100.));
         }
-        if !r.converged || r.first_mesh_only.is_some() {
+        if !r.converged {
             notes.insert(0, "Refinement incomplete. Treat the surface peaks as estimates.".into());
         }
         if r.singular_peak {
             notes.insert(0, "Stress at the sharp edge rises with mesh refinement. Use a stress check to assess strength.".into());
         }
-        let solver = Some(Solver { tets: r.stats.tets, seconds: r.stats.total_time.as_secs_f64(), converged: r.converged && r.first_mesh_only.is_none() });
+        let solver = Some(Solver { tets: r.stats.tets, seconds: r.stats.total_time.as_secs_f64(), converged: r.converged });
         let stats = format!("{} elements · {} nodes · {:.1}% estimated error", r.stats.tets, nodes.len(), r.error_estimate * 100.);
         let mut forces = vec![("Applied".into(), r.applied_total)];
         forces.extend(r.reactions.into_iter().map(|a| (a.support, a.force)));
-        Ok(Self { forces, nodes, triangles, range, peaks, notes, stats, fine, solver, holds, ..Default::default() })
+        Ok(Self { forces, nodes, triangles, range, peaks, notes, stats, solver, holds, ..Default::default() })
     }
 
     /// The heat of the parts a solve took, on their own faces.
@@ -740,10 +744,10 @@ impl Study {
             ctx.request_repaint();
         });
     }
-    pub fn start(&mut self, model: Arc<ploceus_eval::Model>, part: String, case: String, fine: bool, archive: &runs::Archive, ctx: egui::Context) {
+    pub fn start(&mut self, model: Arc<ploceus_eval::Model>, part: String, case: String, archive: &runs::Archive, ctx: egui::Context) {
         let dir = archive.dir.clone();
         let revision = archive.revision.clone();
-        self.worker(ctx, move || runs::Snapshot::solve(&model, part, case, fine, &dir, revision));
+        self.worker(ctx, move || runs::Snapshot::solve(&model, part, case, &dir, revision));
     }
     /// The heat solve of a build, coloured onto its parts. (Not kept in the archive: the build has
     /// it already.)
@@ -816,7 +820,7 @@ mod tests {
     #[test]
     fn solved_hook_has_two_surface_fields() {
         let model = ploceus_eval::evaluate(include_str!("../../../examples/cantilever_hook.weave"));
-        let f = Field::solve(&model, "hook", "main", false).unwrap();
+        let f = Field::solve(&model, "hook", "main").unwrap();
         assert!(f.range[0].1 > 10. && f.range[1].1 > 1.);
         assert!(f.range[1].0 < 1e-5);
         assert!(f.forces.len() >= 2);

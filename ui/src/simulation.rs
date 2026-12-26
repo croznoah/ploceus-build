@@ -124,16 +124,13 @@ struct Sim {
     case: usize,
     metric: field::Metric,
     source: Option<Source>,
-    /// The check whose study the page shows, else which of those that fit the design, and whether
-    /// that is given longer to run.
+    /// The check whose study the page shows, else which of those that fit the design.
     subject: Option<usize>,
+    /// The page, and of which text, whose checks were solved once more to show them.
+    sought: Option<(String, answers::Group)>,
     /// The text of the last build shown, as its revision.
     built_of: String,
     offer: usize,
-    longer: bool,
-    /// The page and the build (its text) that were built again by themselves, as a check there had
-    /// run out of time and the page's own run did not.
-    retried: Option<(Page, String)>,
     /// How the heat page was asked to show it: settled, or over time (None: as its checks ask).
     course: Option<Option<Course>>,
     /// Shown so far through, and not played; the place and the shape to show (screenshots).
@@ -241,7 +238,6 @@ impl Sim {
             self.refit |= std::mem::take(&mut self.near);
             self.subject = None;
             self.offer = 0;
-            self.longer = false;
             self.course = None;
         }
         self.page = page;
@@ -534,6 +530,11 @@ struct Frame<'a> {
     file: &'a str,
     /// The design's source as it is now.
     text: &'a str,
+    /// Simulated checks are being run, and which of the build's.
+    testing: bool,
+    tested: &'a [bool],
+    /// What the page shows its answers with is being worked out.
+    seeking: bool,
 }
 
 #[derive(Default)]
@@ -543,11 +544,10 @@ struct Actions {
     /// Open the source.
     code: bool,
     write: Option<String>,
-    fine: Option<(String, String)>,
     edit: Option<source::Edit>,
     export: bool,
-    /// Build again, for what was not solved in time.
-    again: bool,
+    /// Simulated checks to run, by their text.
+    test: Vec<String>,
 }
 impl Actions {
     /// Queue an edit of the source, or say why it would not read.
@@ -647,6 +647,8 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
         return;
     };
     let building = doc.building().is_some();
+    let testing = doc.testing(None);
+    let tested: Vec<bool> = b.checks.iter().map(|c| doc.testing(Some(&c.text))).collect();
     let shown = crate::real::get(project.model);
 
     let mut st = std::mem::take(&mut app.editor.simulation);
@@ -699,6 +701,30 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
         }
     }
     let summary = answers::summary(&b, &reads);
+    // A page whose checks were answered elsewhere (by the agent, or on another day) has nothing to
+    // show them with: they are solved once more here.
+    let mut seek = Vec::new();
+    if let Page::Group(g) = sim.page
+        && valid
+        && !building
+        && !testing
+        && sim.sought.as_ref() != Some(&(b.revision.clone(), g))
+        && let Some(m) = &b.analysis
+    {
+        if g.studied()
+            && let Some(a) = summary.get(g)
+        {
+            let known = |i: usize| b.checks[i].pass.is_some() && !m.studied.iter().any(|s| s.check == b.checks[i].text);
+            seek = a.checks.iter().filter(|&&i| known(i)).map(|&i| b.checks[i].text.clone()).collect();
+        }
+        if g == answers::Group::Heat && m.heat_waits {
+            seek.push(ploceus_eval::asked::HEAT.into());
+        }
+        if !seek.is_empty() {
+            sim.sought = Some((b.revision.clone(), g));
+        }
+    }
+    let seeking = !seek.is_empty() || matches!(sim.page, Page::Group(g) if testing && sim.sought.as_ref() == Some(&(b.revision.clone(), g)));
     let busy = sim.study.busy();
     sim.study.poll(&mut sim.archive);
     if busy && !sim.study.busy() {
@@ -731,11 +757,11 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
             let course = sim.course.unwrap_or_else(|| asks.and_then(|i| answers::over_time(&b.checks[i].text)));
             Some(Source::Heat(answers::hot_case(&b, heat, a, sim.subject)?, course))
         }),
-        Page::Group(g) if g.studied() => summary.get(g).and_then(|a| study::asked(&b, a, sim.subject, sim.offer, sim.longer)).map(Source::Study),
+        Page::Group(g) if g.studied() => summary.get(g).and_then(|a| study::asked(&b, a, sim.subject, sim.offer)).map(Source::Study),
         _ => None,
     };
     match source {
-        _ if !valid => {}
+        _ if !valid || seeking => {}
         None => sim.source = None,
         Some(source) => {
             if !sim.study.busy() {
@@ -744,10 +770,6 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
             if !building && !sim.study.busy() && sim.study.result.is_none() && sim.study.error.is_none() {
                 let (part, case) = source.of();
                 sim.study.of = Some(source.clone());
-                // (One the build ran out of time for is given another go here.)
-                if matches!(source, Source::Study(_)) && b.checks.iter().any(answers::out_of_time) {
-                    ploceus_eval::studies::again();
-                }
                 match &source {
                     Source::Heat(_, course) => {
                         if let Some(map) = heat.iter().find(|m| m.case == case) {
@@ -757,7 +779,7 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
                     Source::Study(a) => sim.study.study(b.clone(), doc.text.clone(), doc.path.parent().map(|p| p.to_owned()), a.clone(), ui.ctx().clone()),
                     _ => match sim.archive.latest(part, case) {
                         Some(run) => sim.study.restore(run.clone(), &sim.archive, ui.ctx().clone()),
-                        None => sim.study.start(b.analysis.clone().unwrap(), part.into(), case.into(), false, &sim.archive, ui.ctx().clone()),
+                        None => sim.study.start(b.analysis.clone().unwrap(), part.into(), case.into(), &sim.archive, ui.ctx().clone()),
                     },
                 }
             }
@@ -779,20 +801,6 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     let text = doc.text.clone();
     let file = doc.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let mut actions = Actions::default();
-    // The build ran out of time for this page's check, and the page's own run has it now: what is
-    // solved is kept, so built again the check answers at once.
-    if let Page::Group(g) = sim.page
-        && valid
-        && !building
-        && sim.study.result.is_some()
-        && g.studied()
-        && summary.get(g).is_some_and(|a| a.checks.iter().any(|&i| answers::out_of_time(&b.checks[i])))
-        && sim.retried.as_ref().is_none_or(|(p, t)| *p != sim.page || *t != text)
-    {
-        sim.retried = Some((sim.page, text.clone()));
-        actions.again = true;
-    }
-
     sim.nothing = !valid && !sim.historical() && b.parts.is_empty();
     if sim.nothing {
         sim.page = Page::List;
@@ -812,7 +820,7 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
         }
         _ => (cases.get(choice.map_or(sim.case, |c| c.0)), choice.iter().map(|c| c.1).collect()),
     };
-    let frame = Frame { parts: &parts, project: &project, build: &b, reads: &reads, valid, building, case, choices: &choices, cases: &held, summary: &summary, file: &file, text: &text };
+    let frame = Frame { parts: &parts, project: &project, build: &b, reads: &reads, valid, building, case, choices: &choices, cases: &held, summary: &summary, file: &file, text: &text, testing, tested: &tested, seeking };
     let mut past = sim.past.take();
     if let Some((study, since)) = &mut past {
         std::mem::swap(study, &mut sim.study);
@@ -835,7 +843,8 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     if stage.away < 1. {
         panel::show(&mut cui, &place, &mut app.editor.model.deck, sim, &t, &frame, &mut actions);
     }
-    let Actions { ask, code, write, fine, edit, export, run, again } = actions;
+    let Actions { ask, code, write, edit, export, run, mut test } = actions;
+    test.extend(seek);
     if let Some(run) = run {
         sim.open_run(run, &frame, ui.ctx());
     }
@@ -843,9 +852,10 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
         let result = report(&doc.path, &b, sim);
         app.notify(result.unwrap_or_else(|e| format!("Report export failed · {e}")));
     }
-    if again && let Some(doc) = app.docs.get_mut(&id) {
-        ploceus_eval::studies::again();
-        doc.build_again(now);
+    if !test.is_empty()
+        && let Some(doc) = app.docs.get_mut(&id)
+    {
+        doc.test(ui.ctx(), test);
     }
     if let Some(prompt) = ask {
         app.editor.side_open = true;
@@ -858,19 +868,6 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
         && app.docs.get(&id).is_some_and(|d| d.text == text)
     {
         change(app, id, edit, now);
-    }
-    // Fine FEA on a structural check: `fine: true` in its call, written into the source.
-    if let Some((text, to)) = fine
-        && let Some(doc) = app.docs.get_mut(&id)
-    {
-        let at = doc.text.match_indices(&format!("check {text}")).map(|(k, _)| k + "check ".len()).next().or_else(|| doc.text.find(&text));
-        match at {
-            Some(k) => {
-                let r = doc.apply_edit(k..k + text.len(), &to, now);
-                app.notify(format!("Wrote `check {to}`{}", if r.is_ok() { "; rebuilding" } else { " (not saved: could not write the file)" }));
-            }
-            None => app.notify(format!("Could not find `check {text}` in the source: edit it in Code")),
-        }
     }
     // A new load test goes into the source; the design rebuilds from it.
     if let Some(line) = write
@@ -888,36 +885,6 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
         app.notify(format!("Added {} to the design{saved}", if line.contains('\n') { "the load".into() } else { format!("`{line}`") }));
     }
     app.editor.simulation = st;
-}
-
-/// A check the tiered structural solve answers (reduced models, then FEA).
-fn is_structural(text: &str) -> bool {
-    let studied = |m: &str| answers::group_of(&format!("{m}x)")).studied();
-    ["deflection(", "stress(", "safety_factor(", "buckling(", "fatigue(", "creep("].iter().any(|m| text.starts_with(m)) || text.find('(').is_some_and(|i| studied(&text[..=i]))
-}
-
-/// `stress(s) <= 20 MPa` -> `stress(s, fine: true) <= 20 MPa` (as ploceus-eval's own fix line writes it).
-fn with_fine(text: &str) -> Option<String> {
-    let open = text.find('(')?;
-    let mut depth = 0;
-    for (k, c) in text[open..].char_indices() {
-        match c {
-            '(' | '[' | '{' => depth += 1,
-            ')' | ']' | '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    let at = open + k;
-                    return Some(format!("{}, fine: true{}", &text[..at], &text[at..]));
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-fn without_fine(text: &str) -> Option<String> {
-    text.contains(", fine: true").then(|| text.replacen(", fine: true", "", 1))
 }
 
 /// The load case to show first: the one that fails, or comes closest to it.
@@ -1029,7 +996,7 @@ fn report(path: &std::path::Path, b: &Build, sim: &Sim) -> std::io::Result<Strin
         } else if !f.parts.is_empty() {
             writeln!(w, "## Heat · {case}\n\n{}\n\n- Temperature from {} to {} °C", f.stats, number(f.range[0].0), number(f.range[0].1))?;
         } else {
-        writeln!(w, "## {part} · {case} · {} FEA\n\n{}\n", if f.fine { "Fine" } else { "Standard" }, f.stats)?;
+        writeln!(w, "## {part} · {case} · FEA\n\n{}\n", f.stats)?;
         for (i, (name, unit)) in field::METRICS.iter().enumerate() {
             writeln!(w, "- {name} (surface) from {} to {} {unit}", number(f.range[i].0), number(f.range[i].1))?;
         }
@@ -1059,6 +1026,7 @@ fn report(path: &std::path::Path, b: &Build, sim: &Sim) -> std::io::Result<Strin
             match c.pass {
                 Some(true) => "Passed",
                 Some(false) => "Failed",
+                None if c.waits => "Not run",
                 None => "Not measured",
             },
             c.text,
@@ -1423,17 +1391,14 @@ mod tests {
     }
 
     #[test]
-    fn fine_fea_is_written_into_the_check() {
-        assert!(is_structural("stress(hook) <= 20 MPa") && !is_structural("moves(hook, load: 5 N, at: hook.tip) <= 1 mm"));
-        assert_eq!(with_fine("stress(hook) <= hook.material.yield / 2").as_deref(), Some("stress(hook, fine: true) <= hook.material.yield / 2"));
-        assert_eq!(with_fine("deflection(hook, at: hook.arm.top) <= 8 mm").as_deref(), Some("deflection(hook, at: hook.arm.top, fine: true) <= 8 mm"));
-        assert_eq!(without_fine("stress(hook, fine: true) <= 20 MPa").as_deref(), Some("stress(hook) <= 20 MPa"));
+    fn a_stress_is_read_out_of_its_check() {
         let b = Build::crashed(String::new());
         let c = Check {
             text: "stress(hook) <= 20 MPa".into(),
             pass: Some(true),
             detail: "stress(hook) is 14.9 MPa at (2.5, 5, 13) in case main [reduced: …]".into(),
             look: false,
+            waits: false,
         };
         assert_eq!(read(&c, &b).value.as_deref(), Some("14.9 MPa"));
     }
@@ -1446,6 +1411,7 @@ mod tests {
             pass: Some(true),
             detail: "moves(hook, load: bag, at: hook.tip) is 0.91 mm under 19.6 N at (-25.4, -58.5, 31.4): it settles".into(),
             look: false,
+            waits: false,
         };
         let r = read(&c, &b);
         assert_eq!(r.value.as_deref(), Some("0.91 mm"));
@@ -1456,6 +1422,7 @@ mod tests {
             pass: Some(true),
             detail: "min_wall(hook) is 4 mm, between `a` and `b` near (-21.8, -2, 21.3)".into(),
             look: false,
+            waits: false,
         };
         let r = read(&c, &b);
         assert_eq!(r.value.as_deref(), Some("4 mm"));

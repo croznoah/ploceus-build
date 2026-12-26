@@ -15,7 +15,6 @@ use ploceus_eval::studies::{self, Ask, Course, Glued, ShakenBy, Shaking, Want, W
 pub struct Asked {
     pub part: &'static str,
     pub case: String,
-    pub fine: bool,
     pub ask: Ask,
 }
 
@@ -120,7 +119,7 @@ pub fn offers(b: &Build, g: Group) -> Vec<Asked> {
         }
         out
     };
-    let ask = |(part, c): (&'static str, &Case), ask: Ask| Asked { part, case: c.name.clone(), fine: false, ask };
+    let ask = |(part, c): (&'static str, &Case), ask: Ask| Asked { part, case: c.name.clone(), ask };
     match g {
         Group::Vibration => held(false).into_iter().map(|x| ask(x, Ask::Rings(None))).collect(),
         Group::HeatStress => {
@@ -179,20 +178,18 @@ pub fn offers(b: &Build, g: Group) -> Vec<Asked> {
 
 /// What a page shows: as the check picked on it asks (`of`), the one that fails, or the first;
 /// without any, the `pick`th that fits the design.
-pub fn asked(b: &Build, a: &answers::Answer, of: Option<usize>, pick: usize, longer: bool) -> Option<Asked> {
+pub fn asked(b: &Build, a: &answers::Answer, of: Option<usize>, pick: usize) -> Option<Asked> {
     let m = b.analysis.as_deref()?;
     let by = |i: usize| {
         let s = m.studied.iter().find(|s| s.check == b.checks[i].text)?;
-        Some(Asked { part: b.part(&s.part)?.name, case: s.case.clone(), fine: s.fine, ask: s.ask.clone() })
+        Some(Asked { part: b.part(&s.part)?.name, case: s.case.clone(), ask: s.ask.clone() })
     };
     let bad = a.checks.iter().copied().filter(|&i| b.checks[i].pass == Some(false));
     let found = of.filter(|i| a.checks.contains(i)).into_iter().chain(bad).chain(a.checks.iter().copied()).find_map(by);
     found.or_else(|| {
         let mut all = offers(b, a.group);
         let i = pick.min(all.len().checked_sub(1)?);
-        let mut one = all.swap_remove(i);
-        one.fine = longer;
-        Some(one)
+        Some(all.swap_remove(i))
     })
 }
 
@@ -210,10 +207,10 @@ fn skin(mesh: &ploceus_eval::studies::QuadMesh, from: usize) -> (Vec<Node>, Vec<
 }
 
 impl Field {
-    fn of(kind: Kind, mesh: &ploceus_eval::studies::QuadMesh, fine: bool) -> Field {
+    fn of(kind: Kind, mesh: &ploceus_eval::studies::QuadMesh) -> Field {
         let (nodes, triangles) = skin(mesh, 0);
         let stats = format!("{} elements · {} nodes", mesh.tets.len(), nodes.len());
-        Field { nodes, triangles, kind, fine, stats, ..Default::default() }
+        Field { nodes, triangles, kind, stats, ..Default::default() }
     }
     fn moves(&mut self, by: impl Iterator<Item = [f64; 3]>) {
         self.nodes.iter_mut().zip(by).for_each(|(n, d)| {
@@ -337,10 +334,10 @@ fn way(f: &Field, shape: &[[f64; 3]]) -> String {
 }
 
 fn rings(m: &Model, a: &Asked, by: Option<f64>) -> Result<Field, String> {
-    let v = studies::vibration(m, a.part, &a.case, by, a.fine)?;
+    let v = studies::vibration(m, a.part, &a.case, by)?;
     let r = &v.result;
     let first = r.modes.first().ok_or("No way it rings was found")?;
-    let mut f = Field::of(Kind::Rings, &r.mesh, a.fine);
+    let mut f = Field::of(Kind::Rings, &r.mesh);
     let (lo, hi) = f.bounds();
     // Drawn as far as can be seen well; how far it really swings is up to what shakes it.
     let far = 0.07 * (hi - lo).length();
@@ -391,8 +388,8 @@ fn rings(m: &Model, a: &Asked, by: Option<f64>) -> Result<Field, String> {
 }
 
 fn shakes(b: &Build, m: &Model, a: &Asked, by: &Shaking) -> Result<Field, String> {
-    let r = studies::shaking(m, a.part, &a.case, by, a.fine)?;
-    let mut f = Field::of(Kind::Shakes, &r.swing.mesh, a.fine);
+    let r = studies::shaking(m, a.part, &a.case, by)?;
+    let mut f = Field::of(Kind::Shakes, &r.swing.mesh);
     f.moves(r.swing.displacement.iter().map(|d| d.map(|x| x * r.peak)));
     let (s, _, tired) = r.safety();
     let used = percent(r.used.iter().map(|u| *u as f64));
@@ -457,9 +454,9 @@ fn hot(b: &Build, m: &Model, a: &Asked, by: &WarmedBy) -> Result<Field, String> 
             studies::Warm::Solved(map.result.clone(), k)
         }
     };
-    let h = studies::heat_stress(m, a.part, &a.case, &warm, a.fine)?;
+    let h = studies::heat_stress(m, a.part, &a.case, &warm)?;
     let r = &h.result;
-    let mut f = Field::of(Kind::Hot, &r.mesh, a.fine);
+    let mut f = Field::of(Kind::Hot, &r.mesh);
     f.moves(r.displacement.iter().copied());
     // (A spike at a sharp corner has no finite value: the scale ends at the weakest place off it.)
     let used = percent(h.safety.iter().map(|s| 1. / (*s as f64).max(1e-6)));
@@ -497,9 +494,9 @@ fn hot(b: &Build, m: &Model, a: &Asked, by: &WarmedBy) -> Result<Field, String> 
 }
 
 fn bends(b: &Build, m: &Model, a: &Asked) -> Result<Field, String> {
-    let r = studies::bending(m, a.part, &a.case, a.fine)?;
+    let r = studies::bending(m, a.part, &a.case)?;
     let l = &r.result;
-    let mut f = Field::of(Kind::Bends, &l.mesh, a.fine);
+    let mut f = Field::of(Kind::Bends, &l.mesh);
     f.moves(l.displacement.iter().copied());
     let (strain, worst) = (100. * r.stretched.0, vec(r.stretched.1));
     let values: Vec<Vec<f32>> = l.steps.iter().map(|s| s.stretched.iter().map(|x| 100. * *x as f32).collect()).collect();
@@ -548,10 +545,10 @@ fn bends(b: &Build, m: &Model, a: &Asked) -> Result<Field, String> {
 }
 
 fn holds(b: &Build, m: &Model, a: &Asked, glued: &Glued, tight: Option<f64>, between: Option<&str>) -> Result<Field, String> {
-    let t = studies::together(m, a.part, &a.case, glued, tight, a.fine)?;
+    let t = studies::together(m, a.part, &a.case, glued, tight)?;
     let r = &t.result;
     let name = |k: usize| m.parts[t.parts[k]].name.as_str();
-    let mut f = Field { kind: Kind::Holds, fine: a.fine, ..Default::default() };
+    let mut f = Field { kind: Kind::Holds, ..Default::default() };
     let (mut used, mut stress) = (Vec::new(), Vec::new());
     let mut parts: Vec<(Warm, Peak, f64)> = Vec::new();
     for (k, body) in r.bodies.iter().enumerate() {
@@ -672,9 +669,9 @@ fn bead(w: &Weld, i: usize) -> [[Vec3; 3]; 2] {
 }
 
 fn welds(b: &Build, m: &Model, a: &Asked, cycles: Option<f64>) -> Result<Field, String> {
-    let r = ploceus_eval::welds::welded(m, a.part, &a.case, cycles, a.fine)?;
+    let r = ploceus_eval::welds::welded(m, a.part, &a.case, cycles)?;
     let t = &r.together;
-    let mut f = Field { kind: Kind::Welds, fine: a.fine, ..Default::default() };
+    let mut f = Field { kind: Kind::Welds, ..Default::default() };
     let mut stress: Vec<f32> = Vec::new();
     let mut hardest = 0f64;
     for (k, body) in t.result.bodies.iter().enumerate() {
@@ -840,7 +837,7 @@ fn cut_at(mesh: &ploceus_eval::studies::QuadMesh, f: &mut Field, values: &mut Ve
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn spares(b: &Build, m: &Model, src: &str, dir: Option<&std::path::Path>, a: &Asked, want: &Want, cases: &[String], done: (&Vec<studies::Hole>, &Vec<String>, &Result<studies::Tried, String>)) -> Result<Field, String> {
-    let mut s = studies::spare(m, a.part, cases, want, a.fine)?;
+    let mut s = studies::spare(m, a.part, cases, want)?;
     // (A check has tried its holes already; without one they are tried here.)
     let tried = match done.2 {
         Err(why) if why.is_empty() => studies::try_holes(src, dir, m, a.part, cases, &mut s),
@@ -850,7 +847,7 @@ fn spares(b: &Build, m: &Model, src: &str, dir: Option<&std::path::Path>, a: &As
         }
     };
     let r = &s.result;
-    let mut f = Field::of(Kind::Spares, &r.mesh, a.fine);
+    let mut f = Field::of(Kind::Spares, &r.mesh);
     let mut needed: Vec<f32> = r.at_nodes.iter().map(|x| 100. * *x as f32).collect();
     let left = cut_at(&r.mesh, &mut f, &mut needed, 50.);
     f.layer_of(Metric::Spare, needed.iter().map(|x| 100. - x).collect(), 0., Some(100.));
@@ -963,10 +960,10 @@ mod tests {
 
     /// A page's study, run as the app runs it.
     fn shown(src: &str, g: Group, check: Option<usize>) -> (Build, Field) {
-        let b = crate::real::build(src, std::path::Path::new("design.weave"));
+        let b = crate::real::test(src, std::path::Path::new("design.weave"), &[]);
         let reads: Vec<_> = b.checks.iter().map(|c| super::super::read(c, &b)).collect();
         let s = answers::summary(&b, &reads);
-        let a = asked(&b, s.get(g).expect("the page is offered"), check, 0, true).expect("something to study");
+        let a = asked(&b, s.get(g).expect("the page is offered"), check, 0).expect("something to study");
         let f = field(&b, src, None, &a).unwrap_or_else(|e| panic!("{g:?}: {e}"));
         (b, f)
     }
@@ -1055,7 +1052,7 @@ mod tests {
         let (at, text) = studies::at_end_of(src, "b", &t.lines).unwrap();
         let mut cut = src.to_string();
         cut.insert_str(at, &text);
-        let b = crate::real::build(&cut, std::path::Path::new("design.weave"));
+        let b = crate::real::test(&cut, std::path::Path::new("design.weave"), &[]);
         assert!(!b.parts.is_empty() && !b.diags.iter().any(|d| d.error), "{cut}");
     }
 

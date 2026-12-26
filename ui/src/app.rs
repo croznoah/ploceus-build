@@ -272,6 +272,10 @@ impl App {
             Some(path) => _ = self.add_file(id, path),
             None => self.projects.push(Project { id, title: "New design".into(), theme: crate::theme::design_theme(std::path::Path::new("design.weave")), model: data::ModelKind::Empty, file: None }),
         }
+        // (There is no agent and no button to run its checks: they are small, and part of the show.)
+        if let Some(d) = self.docs.get_mut(&id) {
+            d.solves = true;
+        }
     }
 
     /// The tour's app, before it is drawn with what this one draws with.
@@ -1348,6 +1352,12 @@ impl eframe::App for App {
         self.step_drafts(ctx);
         for (id, path) in std::mem::take(&mut self.editor.chat.files) {
             self.agent_file(id, &path);
+        }
+        let now = ctx.input(|i| i.time);
+        for id in std::mem::take(&mut self.editor.chat.tested) {
+            if let Some(d) = self.docs.get_mut(&id) {
+                d.answered(now);
+            }
         }
         for a in std::mem::take(&mut self.editor.chat.alerts) {
             self.alert(ctx, a);

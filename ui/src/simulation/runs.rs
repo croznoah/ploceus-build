@@ -16,24 +16,23 @@ pub struct Run {
     pub revision: String,
     pub part: String,
     pub case: String,
-    pub fine: bool,
     pub peaks: [f32; 2],
     /// Which way the engine worked it out (see [`ENGINE`]).
     #[serde(default)]
     pub engine: u32,
 }
-/// Moves on when the engine's answers for the same design change. (2: walls and infill.)
-pub const ENGINE: u32 = 2;
+/// Moves on when the engine's answers for the same design change. (2: walls and infill; 3: solved until the answer settles.)
+pub const ENGINE: u32 = 3;
 impl Run {
     pub fn of_heat(revision: &str, case: &str, field: &Field) -> Run {
-        Run { id: now(), revision: revision.into(), part: String::new(), case: case.into(), fine: false, peaks: field.range.map(|r| r.1), engine: ENGINE }
+        Run { id: now(), revision: revision.into(), part: String::new(), case: case.into(), peaks: field.range.map(|r| r.1), engine: ENGINE }
     }
     /// It says what the design of `revision` is like now.
     pub fn holds_for(&self, revision: &str) -> bool {
         self.revision == revision && self.engine == ENGINE
     }
     pub fn title(&self) -> String {
-        format!("{} · {} FEA", pretty(&self.case), if self.fine { "Fine" } else { "Standard" })
+        format!("{} · FEA", pretty(&self.case))
     }
     fn path(&self, dir: &Path) -> PathBuf {
         dir.join(format!("{}.run", self.id))
@@ -55,7 +54,7 @@ impl Run {
         let mut lines = data.splitn(2, |b| *b == b'\n');
         let header: Run = serde_json::from_slice(lines.next().unwrap_or_default())?;
         let field: Field = serde_json::from_slice(lines.next().unwrap_or_default())?;
-        if header != *self || !field.valid() || field.fine != self.fine {
+        if header != *self || !field.valid() {
             return Err(io::Error::other("Invalid simulation snapshot"));
         }
         Ok(field)
@@ -115,9 +114,9 @@ pub struct Snapshot {
     pub warning: Option<String>,
 }
 impl Snapshot {
-    pub fn solve(model: &ploceus_eval::Model, part: String, case: String, fine: bool, dir: &Path, revision: String) -> Result<Self, String> {
-        let field = Field::solve(model, &part, &case, fine)?;
-        let run = Run { id: now(), engine: ENGINE, revision, part, case, fine, peaks: field.range.map(|r| r.1) };
+    pub fn solve(model: &ploceus_eval::Model, part: String, case: String, dir: &Path, revision: String) -> Result<Self, String> {
+        let field = Field::solve(model, &part, &case)?;
+        let run = Run { id: now(), engine: ENGINE, revision, part, case, peaks: field.range.map(|r| r.1) };
         let warning = run.save(dir, &field).err().map(|e| format!("Run could not be saved · {e}"));
         Ok(Self { field, run, warning })
     }
@@ -135,7 +134,7 @@ mod tests {
         let dir =
             std::env::temp_dir().join(format!("ploceus-study-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         let model = ploceus_eval::evaluate(include_str!("../../../examples/cantilever_hook.weave"));
-        let snapshot = Snapshot::solve(&model, "hook".into(), "main".into(), false, &dir, "a".into()).unwrap();
+        let snapshot = Snapshot::solve(&model, "hook".into(), "main".into(), &dir, "a".into()).unwrap();
         assert!(snapshot.warning.is_none());
         let mut next = snapshot.run.clone();
         next.id += 1;

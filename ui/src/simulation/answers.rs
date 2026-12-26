@@ -389,13 +389,15 @@ fn answer(group: Group, b: &Build, reads: &[Read]) -> Answer {
         Status::Error
     } else if !warnings.is_empty() {
         Status::Warning
-    } else if checks.iter().any(|&i| b.checks[i].pass == Some(true)) {
+    } else if checks.iter().any(|&i| b.checks[i].pass == Some(true)) && !checks.iter().any(|&i| b.checks[i].waits) {
         Status::Pass
     } else {
+        // (What holds of some of its checks says nothing of the ones not run.)
         Status::NotTested
     };
+    let waiting = checks.iter().filter(|&&i| b.checks[i].waits).count();
     let failed = checks.iter().copied().find(|&i| b.checks[i].pass == Some(false));
-    let holding: Vec<usize> = checks.iter().copied().filter(|&i| b.checks[i].pass != Some(false)).collect();
+    let holding: Vec<usize> = checks.iter().copied().filter(|&i| b.checks[i].pass != Some(false) && !b.checks[i].waits).collect();
     let mut lines: Vec<String> = vec![];
     for l in told(b, reads, &holding, false) {
         if !lines.contains(&l.text) {
@@ -439,7 +441,9 @@ fn answer(group: Group, b: &Build, reads: &[Read]) -> Answer {
         title = warning(&b.diags[warnings[0]]);
     }
     if line.is_empty() {
-        line = if !checks.is_empty() {
+        line = if waiting > 0 {
+            not_run(waiting, checks.len())
+        } else if !checks.is_empty() {
             said(2)
         } else if !warnings.is_empty() {
             title.clone()
@@ -470,6 +474,7 @@ fn answer(group: Group, b: &Build, reads: &[Read]) -> Answer {
             }
             Status::Error => checks.iter().find(|&&i| unanswered(&b.checks[i])).map(|&i| why_not(&b.checks[i])).unwrap_or_default(),
             Status::NotTested if !checks.is_empty() && checks.iter().all(|&i| b.checks[i].look) => "Does it look right?".into(),
+            Status::NotTested if waiting > 0 => not_run(waiting, checks.len()),
             Status::NotTested if !checks.is_empty() => format!("{}: not measured yet", group.name()),
             Status::NotTested => format!("{} is not tested", group.name()),
             _ if group == Group::Size => "Within the limits".into(),
@@ -491,25 +496,20 @@ fn answer(group: Group, b: &Build, reads: &[Read]) -> Answer {
 /// A check that could not be worked out, with the reason in its detail. (A look is for eyes to
 /// judge: nothing went wrong with it.)
 fn unanswered(c: &Check) -> bool {
-    c.pass.is_none() && !c.look && !c.detail.trim().is_empty()
+    c.pass.is_none() && !c.look && !c.waits && !c.detail.trim().is_empty()
 }
 
-/// The build stopped solving it to stay quick: asked again it goes on from what is solved.
-pub fn out_of_time(c: &Check) -> bool {
-    c.pass.is_none() && ran_out(&c.detail)
-}
-
-/// Whether a refusal says that time ran out, so that another go may do. (One that is too large
-/// for the quick solve stays so: it says to ask for the finer one.)
-pub fn ran_out(why: &str) -> bool {
-    (why.contains("did not finish within its budget") || why.contains("simulation budget was used")) && !why.contains("machine was not busy")
+/// How many of so many checks are simulated and were not run.
+fn not_run(n: usize, all: usize) -> String {
+    match (n, all) {
+        (1, 1) => "Not run yet".into(),
+        (n, all) if n == all => format!("{n} checks not run yet"),
+        (n, all) => format!("{n} of {all} checks not run yet"),
+    }
 }
 
 /// Why a check has no answer, in a few words.
 fn why_not(c: &Check) -> String {
-    if out_of_time(c) {
-        return "Ran out of time to solve it".into();
-    }
     match c.detail.split_once("no fatigue data for ").map(|(_, m)| m.split(": ").next().unwrap_or(m).trim()) {
         Some(m) => format!("No fatigue curve for {m}"),
         None => first_line(&c.detail),
@@ -1052,13 +1052,16 @@ pub fn cases(b: &Build) -> Vec<Case> {
 pub fn case(b: &Build, part: &str, case: &str, several: bool) -> Case {
     let name = case_name(case);
     let (need, most) = (asked(b, "safety_factor", part, case), asked(b, "deflection", part, case));
-    let a = b.strength.iter().find(|s| s.part == part && s.case == case).and_then(|s| s.answer.as_ref());
+    // (A formula is no answer to a check that is to be solved.)
+    let a = b.strength.iter().find(|s| s.part == part && s.case == case).and_then(|s| s.answer.as_ref()).filter(|a| a.fea || !waits(b, part, case));
     let (safety, moved) = (a.map(|a| a.safety), a.map(|a| a.deflection));
     let status = match safety {
         None => Status::NotTested,
         _ if fails(b, part, case) => Status::Fail,
         Some(f) if f < need.unwrap_or(1.) || moved.zip(most).is_some_and(|(m, most)| m > most) => Status::Fail,
         Some(f) if need.is_none() && f < THIN_MARGIN => Status::Warning,
+        // (By a formula alone it is an estimate: nothing is proven to hold.)
+        Some(_) if !a.is_some_and(|a| a.fea) => Status::Measured,
         Some(_) => Status::Pass,
     };
     Case {
@@ -1084,7 +1087,17 @@ pub fn case_name(case: &str) -> String {
 /// Whether a check of the design's on this part's strength fails in this load case, however its
 /// limit is written.
 fn fails(b: &Build, part: &str, case: &str) -> bool {
-    b.checks.iter().filter(|c| c.pass == Some(false)).any(|c| {
+    about(b, part, case, |c| c.pass == Some(false))
+}
+
+/// Whether one of them was not run.
+fn waits(b: &Build, part: &str, case: &str) -> bool {
+    about(b, part, case, |c| c.waits)
+}
+
+/// Whether there is a check on this part's strength in this load case that is `so`.
+fn about(b: &Build, part: &str, case: &str, so: fn(&Check) -> bool) -> bool {
+    b.checks.iter().filter(|c| so(c)).any(|c| {
         let text = c.text.trim();
         let Some((name, args)) = text.split_once('(') else { return false };
         if group_of(text) != Group::Strength || name.contains(char::is_whitespace) {
@@ -1148,10 +1161,14 @@ fn strength(b: &Build, status: &mut Status, checked: bool) -> (String, String) {
     let Some(worst) = solved.iter().min_by(|x, y| x.1.safety.total_cmp(&y.1.safety)) else {
         return if checked { Default::default() } else { (holds(b, first).0, "Open it to run the 3D solve".into()) };
     };
+    // (What was not run may yet fail: the page says that, and not what the rest holds.)
+    if *status == Status::NotTested && b.checks.iter().any(|c| c.waits && group_of(&c.text) == Group::Strength) && !cases(b).iter().any(|c| c.status.trouble()) {
+        return Default::default();
+    }
     let found = cases(b).iter().map(|c| c.status).filter(|s| *s != Status::NotTested).min().unwrap_or(Status::NotTested);
     *status = found.min(*status);
     // The headline is the first load; one that is too weak or close to it goes before.
-    let shown = if found == Status::Pass { solved[0].0 } else { worst.0 };
+    let shown = if matches!(found, Status::Pass | Status::Measured) { solved[0].0 } else { worst.0 };
     let several = b.strength.iter().any(|s| s.part != first.part);
     let name = |s: &ploceus_eval::sim::Strength| {
         let load = pushes(b, &s.case, &s.part);
@@ -1812,7 +1829,7 @@ mod tests {
     use super::*;
 
     fn built(src: &str) -> Build {
-        crate::real::build(src, std::path::Path::new("design.weave"))
+        crate::real::test(src, std::path::Path::new("design.weave"), &[])
     }
     fn summed(b: &Build) -> Summary {
         let reads: Vec<_> = b.checks.iter().map(|c| read(c, b)).collect();
@@ -1867,7 +1884,7 @@ mod tests {
         assert_eq!(
             rows,
             [
-                ("Strength", "29× margin with 2 kg, 7.8× with 150 N", "Passed"),
+                ("Strength", "29× margin with 2 kg, 7.8× with 150 N", "Measured"),
                 ("Printability", "Fits the bed, needs 1,800 mm² of support", "Warning"),
                 ("Size & weight", "Weighs 47.8 g of 60 g, 50 mm wide of 100 mm", "Passed"),
                 ("Heat", "Stays firm at 50 °C, with 15 °C to spare", "Passed"),
@@ -1877,7 +1894,7 @@ mod tests {
                 ("Water", "No check for leaks or draining", "Not tested"),
             ]
         );
-        assert_eq!(s.sub, "3 checks pass, 1 has a warning, 4 are not tested");
+        assert_eq!(s.sub, "2 checks pass, 1 has a warning, 1 is measured, 4 are not tested");
         assert_eq!(s.get(Group::Strength).unwrap().short, "Lean · 7.8× safety factor");
         assert_eq!(s.get(Group::Size).unwrap().short, "47.8 g · 61 mm tall");
         assert_eq!(s.get(Group::Printability).unwrap().title, "Needs support under the arm");
@@ -1940,7 +1957,7 @@ mod tests {
         let hook = &cases(&b)[0];
         assert_eq!((hook.status, hook.safety.unwrap() > hook.need.unwrap()), (Status::Fail, true));
         assert_ne!(takes(hook).as_deref(), Some("Too weak for 10 N"));
-        assert_eq!(summed(&b).get(Group::Strength).unwrap().title, "Bends too far by 0.36 mm");
+        assert_eq!(summed(&b).get(Group::Strength).unwrap().title, "Bends too far by 0.43 mm");
         let of = |safety, moved, status| takes(&Case { part: "p".into(), case: "main".into(), name: "Main load".into(), amount: "10 N".into(), status, safety: Some(safety), need: Some(2.), moved: Some(moved), most: Some(1.) });
         assert_eq!(of(1.5, 0.2, Status::Fail).unwrap(), "Too weak for 10 N");
         assert_eq!(of(5., 1.4, Status::Fail).unwrap(), "Bends too far under 10 N");
@@ -1951,7 +1968,7 @@ mod tests {
     #[test]
     fn checks_say_their_values_with_units_that_match() {
         let of = |text: &str, detail: &str| {
-            let c = Check { text: text.into(), pass: Some(true), detail: detail.into(), look: false };
+            let c = Check { text: text.into(), pass: Some(true), detail: detail.into(), look: false, waits: false };
             sentence(&c, &read(&c, &Build::crashed(String::new())))
         };
         assert_eq!(of("wall >= 1.6", "wall is 2"), "Wall is 2 (needs 1.6)");
@@ -1966,7 +1983,7 @@ mod tests {
         let s = summed(&b);
         assert_eq!(s.title, "Too heavy by 10.7 g");
         assert_eq!((s.groups[0].group, s.groups[0].line.as_str()), (Group::Size, "Weighs 70.7 g, over the 60 g limit"));
-        assert!(s.sub.starts_with("1 check fails, 2 pass"), "{}", s.sub);
+        assert!(s.sub.starts_with("1 check fails, 1 passes"), "{}", s.sub);
     }
 
     #[test]
@@ -1999,7 +2016,7 @@ loadcase heavy_pull { load 12 N at hook.arm.top toward -z }
             cases(&b).into_iter().map(|c| (c.name, c.amount, c.need, c.most, c.status)).collect::<Vec<_>>()
         };
         let free = of("");
-        assert_eq!((free[0].0.as_str(), free[0].1.as_str(), free[0].4), ("Coat", "3 N", Status::Pass));
+        assert_eq!((free[0].0.as_str(), free[0].1.as_str(), free[0].4), ("Coat", "3 N", Status::Measured));
         assert_eq!((free[1].0.as_str(), free[1].1.as_str()), ("Heavy pull", "12 N"));
         // The same margins, held to what the design writes.
         let strict = of("check safety_factor(hook, case: coat) >= 50\ncheck deflection(hook) <= 100 mm\ncheck deflection(hook, at: hook.arm.top) <= 90 mm\n");
@@ -2010,13 +2027,6 @@ loadcase heavy_pull { load 12 N at hook.arm.top toward -z }
         for line in ["check deflection(hook, at: hook.arm.top) <= 0.001 mm\n", "check deflection(hook) <= 0.0001 cm\n", "param most = 0.001 mm\ncheck deflection(hook) <= most\n"] {
             assert!(of(line).iter().any(|c| c.4 == Status::Fail), "{line}");
         }
-    }
-
-    #[test]
-    fn only_time_running_out_is_worth_another_go() {
-        assert!(ran_out("FEA did not finish within its budget (4.0 s, stopped solving)") && ran_out("the build's 12 s simulation budget was used by FEA of arm"));
-        assert!(!ran_out("FEA would need more than 60,000 tetrahedra (the part is thin for its size), past what solves in the build's budget; ask for it with `fine: true` on the check"));
-        assert!(!ran_out("did not finish within its budget (4 s; it had 3.9 s: the machine was not busy: the run is too large for this budget)"));
     }
 
     #[test]
@@ -2041,8 +2051,30 @@ loadcase heavy_pull { load 12 N at hook.arm.top toward -z }
         assert_eq!(place("bracket.arm.side(+z)", "bracket"), "Top of the arm");
         assert_eq!(place("hook.tip", "hook"), "The tip");
         let b = Build::crashed(String::new());
-        let c = Check { text: "stress(hook) <= hook.material.yield / 2".into(), pass: Some(true), detail: "stress(hook) is 14.9 MPa at (2.5, 5, 13) in case main".into(), look: false };
+        let c = Check { text: "stress(hook) <= hook.material.yield / 2".into(), pass: Some(true), detail: "stress(hook) is 14.9 MPa at (2.5, 5, 13) in case main".into(), look: false, waits: false };
         assert_eq!(sentence(&c, &read(&c, &b)), "Stress of 14.9 MPa, within its limit");
+    }
+
+    #[test]
+    fn what_was_not_run_is_not_said_to_hold() {
+        let src = "part bar material PETG { b = box(80, 14, h: 12) }\nfixed bar.b.side(-x)\nload 5 N on bar.b.side(+x) toward -z\ncheck safety_factor(bar) >= 2\ncheck deflection(bar) <= 9 mm\n";
+        let path = std::path::Path::new("not_run.weave");
+        // (A formula has an answer, and it is not told as one of the checks.)
+        let wide = 80.0 + (std::process::id() % 1000) as f64 * 0.001;
+        let src = src.replace("box(80", &format!("box({wide}"));
+        let b = crate::real::build(&src, path);
+        let a = summed(&b);
+        let a = a.get(Group::Strength).unwrap();
+        assert_eq!((a.status, a.title.as_str(), cases(&b)[0].status), (Status::NotTested, "2 checks not run yet", Status::NotTested));
+        // One of the two run is not enough.
+        let b = crate::real::test(&src, path, &["safety_factor(bar) >= 2".into()]);
+        let a = summed(&b);
+        assert_eq!((a.get(Group::Strength).unwrap().status, a.get(Group::Strength).unwrap().title.as_str()), (Status::NotTested, "1 of 2 checks not run yet"));
+        let b = crate::real::test(&src, path, &[]);
+        assert_eq!((summed(&b).get(Group::Strength).unwrap().status, cases(&b)[0].status), (Status::Pass, Status::Pass));
+        // With no check of it, a formula's word is an estimate.
+        let b = crate::real::test(src.split("check").next().unwrap(), path, &[]);
+        assert_eq!(cases(&b)[0].status, Status::Measured);
     }
 
     #[test]
@@ -2050,14 +2082,14 @@ loadcase heavy_pull { load 12 N at hook.arm.top toward -z }
         for reversed in [false, true] {
             let ask = if reversed { ", reversed: true" } else { "" };
             let b = built(&format!(
-                "part arm material PLA {{\n  plate = box(8, 60, h: 60)\n  bar = add cylinder(d: 14, h: 60) on plate.side(+x)\n  root = fillet bar.bottom.edges 6\n}}\nfixed arm.plate.side(-x)\nload 60 N on arm.bar.top toward -z\ncheck fatigue(arm, cycles: 20000{ask}, fine: true) >= 1\n"
+                "part arm material PLA {{\n  plate = box(8, 60, h: 60)\n  bar = add cylinder(d: 14, h: 60) on plate.side(+x)\n  root = fillet bar.bottom.edges 6\n}}\nfixed arm.plate.side(-x)\nload 60 N on arm.bar.top toward -z\ncheck fatigue(arm, cycles: 20000{ask}) >= 1\n"
             ));
             let reads: Vec<_> = b.checks.iter().map(|c| read(c, &b)).collect();
             let s = summary(&b, &reads);
             let l = lasting(&b, &reads, s.get(Group::Fatigue).unwrap()).expect(&b.checks[0].detail);
             assert_eq!((l.part, l.case.as_str(), l.cycles, l.reversed), ("arm", "main", 20000., reversed));
             let m = b.analysis.as_ref().unwrap();
-            let mut f = field::Field::solve(m, "arm", "main", true).unwrap();
+            let mut f = field::Field::solve(m, "arm", "main").unwrap();
             f.wear(m, &l);
             let top = f.places_of(field::Metric::Wear)[0].value as f64;
             let factor: f64 = reads[0].value.as_ref().unwrap().parse().unwrap();

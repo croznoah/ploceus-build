@@ -8,6 +8,7 @@
 //! picking at it. A build with errors is kept for its diagnostics while the
 //! last good one stays on screen.
 
+use ploceus_eval::asked;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
@@ -147,6 +148,8 @@ pub struct Check {
     pub detail: String,
     /// How it is to look: for eyes to judge, not for the build.
     pub look: bool,
+    /// It is simulated, and that was not done for the design as it is.
+    pub waits: bool,
 }
 
 /// A `hardware` line, or a reference part from the catalogue, as written and as checked.
@@ -317,16 +320,24 @@ pub fn intern(s: &str) -> &'static str {
     n
 }
 
-/// Evaluate `src` (the file at `path`) and prepare everything the views need.
+/// Evaluate `src` (the file at `path`) and prepare everything the views need. Nothing is simulated:
+/// of those checks it has what is known from before ([`test`] solves them).
 pub fn build(src: &str, path: &Path) -> Build {
-    build_showing(src, path, |_| ())
+    build_showing(src, path, asked::Run::known(), |_| ())
 }
 
-/// The same, with the shapes handed over once they are there: a build is mostly checks after that.
-fn build_showing(src: &str, path: &Path, shapes: impl FnOnce(Build) + 'static) -> Build {
+/// The same with its simulated checks solved here and now, so that it has what they are shown with:
+/// those named, or all of them.
+pub fn test(src: &str, path: &Path, named: &[String]) -> Build {
+    let t0 = Instant::now();
+    prepared(asked::with(asked::Run::again(named), || ploceus_eval::evaluate_in(src, path.parent())), src, Some(path), t0)
+}
+
+/// [`build`], with the shapes handed over once they are there: a build is mostly checks after that.
+fn build_showing(src: &str, path: &Path, run: asked::Run, shapes: impl FnOnce(Build) + 'static) -> Build {
     let t0 = Instant::now();
     let text = src.to_string();
-    let model = ploceus_eval::progress::evaluate_showing(src, path.parent(), move |m| shapes(prepared(m, &text, None, t0)));
+    let model = asked::with(run, || ploceus_eval::progress::evaluate_showing(src, path.parent(), move |m| shapes(prepared(m, &text, None, t0))));
     prepared(model, src, Some(path), t0)
 }
 
@@ -392,7 +403,7 @@ fn prepared(model: ploceus_eval::Model, src: &str, path: Option<&Path>, t0: Inst
         warnings: diags.len() - errors,
         errors,
         diags,
-        checks: model.checks.iter().map(|c| Check { text: c.text.clone(), pass: c.pass, detail: said(&c.detail), look: c.look.is_some() }).collect(),
+        checks: model.checks.iter().map(|c| Check { text: c.text.clone(), pass: c.pass, detail: said(&c.detail), look: c.look.is_some(), waits: c.waits() }).collect(),
         notes,
         digest,
         total_ms: t0.elapsed().as_secs_f64() * 1000.0,
@@ -468,6 +479,21 @@ fn hardware_lines(model: &ploceus_eval::Model, src: &str, diags: &[Diag]) -> Vec
 const SHAPES_AFTER: f64 = 0.15;
 
 impl Build {
+    /// What its checks are shown with, from the build before, where that was of the same design: each
+    /// has it only for those it solved itself.
+    fn shown_with(&mut self, was: &Build) {
+        let (Some(own), Some(old)) = (&mut self.analysis, &was.analysis) else { return };
+        if self.revision != was.revision {
+            return;
+        }
+        let m = Arc::make_mut(own);
+        let more: Vec<_> = old.studied.iter().filter(|s| !m.studied.iter().any(|x| x.check == s.check)).cloned().collect();
+        m.studied.extend(more);
+        if m.heat_waits && !old.heat_waits {
+            (m.heat, m.heat_waits) = (old.heat.clone(), false);
+        }
+    }
+
     /// What the shapes alone do not say stays as it was in the build before, where they are the
     /// same parts: how they move, and what is bought.
     fn keep_from(&mut self, was: &Build) {
@@ -685,6 +711,15 @@ pub enum Event {
     Conflict { id: u32 },
 }
 
+/// Simulated checks being solved, beside the builds: the design can be changed meanwhile.
+struct Testing {
+    /// Those asked for (none: all).
+    named: Vec<String>,
+    /// The text they are solved for.
+    of: String,
+    done: mpsc::Receiver<Build>,
+}
+
 /// One open `.weave` file: the editor's text, the file on disk, and its builds.
 pub struct Doc {
     pub id: u32,
@@ -706,6 +741,9 @@ pub struct Doc {
     shapes: Option<(Build, f64)>,
     /// The last good build, while the shapes of the next are on screen.
     good: Option<Arc<Build>>,
+    testing: Option<Testing>,
+    /// Its builds solve its simulated checks too (a small design of the tour, about just that).
+    pub solves: bool,
     /// When the editor text last changed (edits rebuild after a short pause).
     edited_at: Option<f64>,
     /// The text of the last build started.
@@ -735,6 +773,8 @@ impl Doc {
             pending: None,
             shapes: None,
             good: None,
+            testing: None,
+            solves: false,
             edited_at: None,
             built: String::new(),
             conflict: false,
@@ -752,6 +792,15 @@ impl Doc {
         self.last_poll = f64::NEG_INFINITY;
     }
 
+    /// Simulated checks were solved elsewhere (the agent's `ploceus test`): build again, which tells
+    /// what they say, where any waits.
+    pub fn answered(&mut self, now: f64) {
+        if self.edited_at.is_none() && self.pending.is_none() && self.latest.as_ref().is_some_and(|b| b.checks.iter().any(|c| c.waits)) {
+            self.built.clear();
+            self.edited_at = Some(now - 1.0);
+        }
+    }
+
     pub fn dirty(&self) -> bool {
         self.text != self.disk
     }
@@ -761,6 +810,32 @@ impl Doc {
         self.pending.as_ref().map(|p| p.1)
     }
 
+    /// Solve simulated checks: those named by their text, or all. One lot at a time.
+    pub fn test(&mut self, ctx: &egui::Context, named: Vec<String>) {
+        if self.testing.is_some() {
+            return;
+        }
+        let (tx, done) = mpsc::channel();
+        let (src, path, asked, c) = (self.text.clone(), self.path.clone(), named.clone(), ctx.clone());
+        self.testing = Some(Testing { named, of: src.clone(), done });
+        std::thread::Builder::new()
+            .name("ploceus-test".into())
+            .spawn(move || {
+                // (One that stops short leaves the design as it was, its checks not run.)
+                if let Ok(b) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| test(&src, &path, &asked))) {
+                    let _ = tx.send(b);
+                }
+                drop(tx);
+                c.request_repaint();
+            })
+            .expect("spawn test thread");
+    }
+
+    /// Whether this check is being solved now; without one, whether any is.
+    pub fn testing(&self, check: Option<&str>) -> bool {
+        self.testing.as_ref().is_some_and(|t| check.is_none_or(|c| t.named.is_empty() || t.named.iter().any(|n| n == c)))
+    }
+
     pub fn kind(&self) -> ModelKind {
         ModelKind::File { id: self.id, rev: self.shown.unwrap_or(0) }
     }
@@ -768,12 +843,6 @@ impl Doc {
     /// The editor changed the text: rebuild once typing pauses.
     pub fn edited(&mut self, now: f64) {
         self.edited_at = Some(now);
-    }
-
-    /// Build what is there again: something in it ran out of time.
-    pub fn build_again(&mut self, now: f64) {
-        self.built.clear();
-        self.edited_at = Some(now - 1.0);
     }
 
     /// A small edit made from a panel (a value, a printer size): replace `range` of the text
@@ -836,6 +905,7 @@ impl Doc {
         let src = self.text.clone();
         let path = self.path.clone();
         let c = ctx.clone();
+        let run = if self.solves { asked::Run::named(&[]) } else { asked::Run::known() };
         self.built = src.clone();
         self.pending = Some((rx, now));
         std::thread::Builder::new()
@@ -846,7 +916,7 @@ impl Doc {
                     let _ = early.send(b);
                     ctx.request_repaint();
                 };
-                let b = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build_showing(&src, &path, shapes))).unwrap_or_else(|e| {
+                let b = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build_showing(&src, &path, run, shapes))).unwrap_or_else(|e| {
                     let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_else(|| "panic".into());
                     Build::crashed(msg)
                 });
@@ -886,6 +956,10 @@ impl Doc {
                 self.builds_done += 1;
                 // Watch the files it read (an assembly's part files, its shared params).
                 self.deps = b.files.iter().map(|(_, p)| (p.clone(), std::fs::metadata(p).and_then(|m| m.modified()).ok())).collect();
+                let mut b = b;
+                if let Some(was) = &self.latest {
+                    b.shown_with(was);
+                }
                 let b = Arc::new(b);
                 self.latest = Some(b.clone());
                 // Errors keep the last good model on screen (the first build shows anyway).
@@ -913,6 +987,32 @@ impl Doc {
                 }
                 self.good = was;
                 out.push(self.swap(Arc::new(b)));
+            }
+        }
+        // What was solved for the text as it still is goes on screen; else a build tells what of it holds.
+        if self.pending.is_none()
+            && let Some(t) = &self.testing
+        {
+            let got = t.done.try_recv();
+            if !matches!(got, Err(mpsc::TryRecvError::Empty)) {
+                let same = t.of == self.text && t.of == self.built;
+                self.testing = None;
+                match got {
+                    Ok(mut b) if same => {
+                        if let Some(was) = &self.latest {
+                            b.shown_with(was);
+                        }
+                        self.builds_done += 1;
+                        let b = Arc::new(b);
+                        self.latest = Some(b.clone());
+                        out.push(self.swap(b));
+                    }
+                    Ok(_) if self.edited_at.is_none() => {
+                        self.built.clear();
+                        self.edited_at = Some(now - 1.0);
+                    }
+                    _ => {}
+                }
             }
         }
         // Watch the file (twice a second).
@@ -987,7 +1087,7 @@ mod tests {
     fn the_shapes_come_before_the_checks() {
         let src = "design d \"d\"\npart a material PLA { p = box(40, 20, h: 5) }\npart b material PLA { p = box(20, 20, h: 5) at {z: 5} }\nhardware \"felt pad\" x4\ncheck height(a) == 5\ncheck min_wall(a, b) >= 2\n";
         let (tx, rx) = std::sync::mpsc::channel();
-        let whole = super::build_showing(src, std::path::Path::new("design.weave"), move |b| tx.send(b).unwrap());
+        let whole = super::build_showing(src, std::path::Path::new("design.weave"), super::asked::Run::known(), move |b| tx.send(b).unwrap());
         let mut early = rx.try_recv().unwrap();
         assert!(early.partial && early.parts.len() == 2 && early.checks.is_empty() && early.hardware.is_empty());
         assert!(!whole.partial && whole.checks.iter().all(|c| c.pass == Some(true)) && whole.hardware.len() == 1);
@@ -996,8 +1096,66 @@ mod tests {
         assert_eq!(early.hardware.len(), 1);
         // An error in it is known, and the shapes of what did build are there.
         let (tx, rx) = std::sync::mpsc::channel();
-        super::build_showing(&src.replace("h: 5) at", "h: oops) at"), std::path::Path::new("design.weave"), move |b| tx.send(b).unwrap());
+        super::build_showing(&src.replace("h: 5) at", "h: oops) at"), std::path::Path::new("design.weave"), super::asked::Run::known(), move |b| tx.send(b).unwrap());
         assert_eq!(rx.try_recv().map(|b| (b.errors > 0, b.parts.len())), Ok((true, 1)));
+    }
+
+    #[test]
+    fn a_design_is_shown_before_its_strength_is_solved_and_can_change_meanwhile() {
+        let arm = "part arm material PETG { body = box(60, 20, h: 8) }\nfixed arm.body.side(-x)\nload 10 N on arm.body.side(+x) toward -z\ncheck height(arm) == 8\ncheck safety_factor(arm) >= 1.5\n";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("arm.weave");
+        std::fs::write(&path, arm).unwrap();
+        let mut doc = super::Doc::open(9001, path).unwrap();
+        let ctx = egui::Context::default();
+        let mut now = 0.0;
+        let mut until = |doc: &mut super::Doc, done: &dyn Fn(&super::Doc) -> bool| {
+            for _ in 0..6000 {
+                now += 0.02;
+                doc.poll(&ctx, now);
+                if done(doc) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            panic!("it does not get there");
+        };
+        // (Another run of this test may have left its answers: a size of its own.)
+        let wide = 20.0 + (std::process::id() % 1000) as f64 * 0.001;
+        doc.text = arm.replace("20, h", &format!("{wide}, h"));
+        until(&mut doc, &|d| d.latest.is_some() && d.building().is_none());
+        let of = |d: &super::Doc| d.latest.as_ref().unwrap().checks.iter().map(|c| (c.pass, c.waits)).collect::<Vec<_>>();
+        assert_eq!(of(&doc), [(Some(true), false), (None, true)]);
+        // Solved by itself, and what it says is of the design as it is.
+        doc.test(&ctx, vec!["safety_factor(arm) >= 1.5".into()]);
+        assert!(doc.testing(None) && doc.testing(Some("safety_factor(arm) >= 1.5")) && !doc.testing(Some("height(arm) == 8")));
+        until(&mut doc, &|d| !d.testing(None));
+        assert_eq!(of(&doc), [(Some(true), false), (Some(true), false)]);
+        // Changed while it is solved again: the new one is built at once, and not told the old one's answer.
+        doc.text = doc.text.replace("h: 8)", "h: 7)");
+        doc.test(&ctx, vec![]);
+        doc.text = doc.text.replace("h: 7)", "h: 6)");
+        until(&mut doc, &|d| !d.testing(None) && d.edited_at.is_none() && d.building().is_none() && d.built == d.text);
+        assert_eq!(of(&doc), [(Some(false), false), (None, true)]);
+    }
+
+    #[test]
+    fn what_checks_are_shown_with_is_kept_as_others_are_solved() {
+        let src = "part post material PETG {\n  base = box(40, 20, h: 5)\n  arm = add box(5, 14, h: 50) on base.top at {x: -12}\n}\nfixed post.base.bottom\nload 30 g on post.arm.top\nheat 1 W in post\ncheck natural_frequency(post) >= 5\ncheck safety_factor(post) >= 2\n";
+        let path = std::path::Path::new("post.weave");
+        let has = |b: &super::Build| (b.analysis.as_ref().unwrap().studied.len(), b.analysis.as_ref().unwrap().heat.len(), b.checks.iter().filter(|c| c.pass.is_some()).count());
+        let rings = super::test(src, path, &["natural_frequency(post) >= 5".into()]);
+        assert_eq!((has(&rings).0, has(&rings).1), (1, 0));
+        let mut warm = super::test(src, path, &[super::asked::HEAT.into()]);
+        assert_eq!((has(&warm).0, has(&warm).1), (0, 1));
+        warm.shown_with(&rings);
+        let mut strong = super::test(src, path, &["safety_factor(post) >= 2".into()]);
+        strong.shown_with(&warm);
+        assert_eq!(has(&strong), (1, 1, 2), "{:?}", strong.checks.iter().map(|c| &c.detail).collect::<Vec<_>>());
+        // Of another design it is not.
+        let mut other = super::build(&src.replace("h: 50", "h: 51"), path);
+        other.shown_with(&strong);
+        assert_eq!((has(&other).0, has(&other).1), (0, 0));
     }
 
     #[test]

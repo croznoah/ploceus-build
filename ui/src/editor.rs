@@ -349,6 +349,12 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
         "assembly" => assemble::act(app, ctx, arg),
         // `check:strength`: a page of Checks. (`check:fold` folds its card, as on Parts and Motion.)
         "check" if arg == "fold" => e.model.fold_card(),
+        // `check:run`: all its simulated checks.
+        "check" if arg == "run" => {
+            if let Some(d) = app.active.and_then(|id| app.docs.get_mut(&id)) {
+                d.test(ctx, vec![]);
+            }
+        }
         "check" => {
             if let Some(id) = app.active {
                 e.simulation.act(id, arg);

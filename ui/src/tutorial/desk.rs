@@ -634,11 +634,11 @@ mod tests {
         std::thread::scope(|s| {
             for (name, text, holds) in &all {
                 s.spawn(move || {
-                    let b = crate::real::build(text, Path::new("design.weave"));
+                    let b = crate::real::test(text, Path::new("design.weave"), &[]);
                     let said: Vec<_> = b.diags.iter().map(|d| format!("{}: {}", d.code, d.message)).collect();
                     // (Half a design has loose ends.)
                     assert!(b.errors == 0 && (name.starts_with("half") || b.warnings == 0), "{name}: {said:?}");
-                    assert_eq!(b.checks.iter().all(|c| c.pass != Some(false)), *holds, "{name}");
+                    assert_eq!(b.checks.iter().all(|c| c.pass == Some(true)), *holds, "{name}");
                 });
             }
         });

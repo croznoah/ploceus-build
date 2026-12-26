@@ -233,6 +233,8 @@ pub struct ChatState {
     folders: HashMap<u32, PathBuf>,
     /// Files the agent built or wrote, by design: the app opens or refreshes them.
     pub files: Vec<(u32, PathBuf)>,
+    /// Designs whose checks the agent ran: what they say is known now.
+    pub tested: Vec<u32>,
     /// Agent turns that ended, for the app to save as versions.
     pub turns_done: Vec<TurnDone>,
     /// Turns whose design is still to say what it holds.
@@ -314,6 +316,7 @@ impl ChatState {
             live: HashMap::new(),
             folders: HashMap::new(),
             files: vec![],
+            tested: vec![],
             turns_done: vec![],
             due: vec![],
             open_case: None,
@@ -749,7 +752,7 @@ impl ChatState {
         let run = self.run.as_ref().filter(|r| r.design == design && r.live)?;
         let th = self.designs.get(&design)?.threads.iter().find(|t| t.id == run.thread)?;
         th.items.iter().rev().take(12).find_map(|i| match i {
-            Item::Tool { name: "bash" | "build" | "render", status: Status::Running, args: Some(a), .. } => crate::draft::in_command(a.strip_prefix("$ ")?),
+            Item::Tool { name: "bash" | "build" | "render" | "test", status: Status::Running, args: Some(a), .. } => crate::draft::in_command(a.strip_prefix("$ ")?),
             Item::Tool { name: "write_file", status: Status::Running, args: Some(a), detail, .. } if detail.ends_with(".weave") => Some((detail.as_str(), a.as_str())),
             _ => None,
         })
@@ -918,7 +921,7 @@ impl ChatState {
         let text = ev["text"].as_str().unwrap_or("").to_string();
         let new_id = self.id();
         let running = self.run.as_ref().is_some_and(|r| (r.design, r.thread) == key);
-        let (mut start, mut end, mut file) = (false, false, None);
+        let (mut start, mut end, mut file, mut tested) = (false, false, None, false);
         let (mut trouble, mut stopped) = (None, false);
         {
             let Some(live) = self.live.get_mut(&key) else { return };
@@ -1001,7 +1004,7 @@ impl ChatState {
                         && !writing
                         && let Some((kind, file)) = build::in_command(&detail)
                     {
-                        label = if kind == "render" { "Rendering" } else { "Building" }.into();
+                        label = match kind { "render" => "Rendering", "test" => "Checking", _ => "Building" }.into();
                         (name, detail) = (kind, file);
                     }
                     let call = ev["id"].as_str().unwrap_or("");
@@ -1036,6 +1039,7 @@ impl ChatState {
                         *status = Status::Done;
                         *error = ev["is_error"].as_bool() == Some(true);
                         *built = builds.then(|| Built::read(&text, *error));
+                        tested |= *name == "test";
                         let mut o = text;
                         if ev["images"].as_u64().unwrap_or(0) > 0 {
                             o += "\n[the views of the design, as a picture]";
@@ -1096,6 +1100,9 @@ impl ChatState {
         }
         if let Some(f) = file {
             self.files.push((key.0, f));
+        }
+        if tested {
+            self.tested.push(key.0);
         }
         // Work that arrives with no run on (a queued message's turn) shows as one.
         if start && !running && self.run.is_none() {
@@ -3589,7 +3596,7 @@ fn action_icon(name: &str) -> &'static str {
         "rectify" => icons::RULER,
         "commit" => icons::GIT_COMMIT,
         "skill" => icons::BOOK_OPEN,
-        "build" => icons::BOX,
+        "build" | "test" => icons::BOX,
         "glob" => icons::SEARCH,
         _ => icons::WRENCH,
     }
@@ -3614,6 +3621,7 @@ fn verb(name: &str) -> &'static str {
         "commit" => "Committed",
         "skill" => "Read skill",
         "build" => "Built",
+        "test" => "Checked",
         "glob" => "Listed",
         _ => "Used",
     }
@@ -3634,6 +3642,7 @@ fn phrase(name: &str, n: usize) -> String {
         "commit" => ("made a commit", "made {} commits"),
         "skill" => ("read a skill", "read {} skills"),
         "build" => ("built the design", "built it {} times"),
+        "test" => ("ran its checks", "ran its checks {} times"),
         "glob" => ("listed files", "listed files {} times"),
         _ => ("used a tool", "used {} tools"),
     };
