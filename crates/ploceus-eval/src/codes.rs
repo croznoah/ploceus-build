@@ -137,6 +137,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("E0583", "`…` failed, so this part is not built"),
     ("E0584", "`endless` takes the axis the part goes on along past the model: `endless: y`"),
     ("E0585", "`…` is endless, but it is a made part: only a reference (or fixed) part stands for something that goes on past the model"),
+    ("E0586", "`as` names the reference parts that are the bought thing, like `as shock`; got …"),
     ("E0590", "a point needs a name: `a = point(0, 0)`"),
     ("E0591", "each sketch line is a point (`a = point(0, 0)`) or a constraint like `horizontal(a, b)`"),
     ("E0592", "no point `…` in sketch `…`"),

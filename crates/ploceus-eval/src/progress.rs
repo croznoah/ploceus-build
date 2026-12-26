@@ -48,6 +48,57 @@ const PHASES: [(&str, &str); 21] = [
     ("phase: facing", "which way faces point"),
 ];
 
+/// Who is shown the shapes of the build this thread makes, as soon as they are there.
+type Shown = Box<dyn FnOnce(Model)>;
+
+thread_local! {
+    static SHAPES: std::cell::RefCell<Option<Shown>> = const { std::cell::RefCell::new(None) };
+    /// This thread builds the shapes alone.
+    static ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Build a design as [`crate::evaluate_in`] does, and hand over its parts once every one is built,
+/// before the checks and all that is looked at after (`shapes`; not called where the design is
+/// known already). The model it gets has no answers, and may not have all its problems yet.
+pub fn evaluate_showing(src: &str, dir: Option<&std::path::Path>, shapes: impl FnOnce(Model) + 'static) -> Model {
+    SHAPES.with(|s| *s.borrow_mut() = Some(Box::new(shapes)));
+    let model = crate::evaluate_in(src, dir);
+    SHAPES.with(|s| s.borrow_mut().take());
+    model
+}
+
+/// The parts of a design, and nothing asked of them: for one that is still being written.
+pub fn shapes(src: &str, dir: Option<&std::path::Path>) -> Model {
+    struct Back;
+    impl Drop for Back {
+        fn drop(&mut self) {
+            ONLY.with(|o| o.set(false));
+        }
+    }
+    let _back = Back;
+    ONLY.with(|o| o.set(true));
+    crate::evaluate_in(src, dir)
+}
+
+/// Whether [`shapes`] is what is wanted.
+pub(crate) fn only_shapes() -> bool {
+    ONLY.with(|o| o.get())
+}
+
+/// Every part is built: show them, if somebody waits for that.
+pub(crate) fn shaped(ev: &Ev, model: &Model) {
+    if ev.sim_variant {
+        return;
+    }
+    if let Some(show) = SHAPES.with(|s| s.borrow_mut().take()) {
+        let mut m = model.clone();
+        m.parts = ev.parts.to_vec();
+        m.part_files = Vec::new();
+        m.diags = ev.diags.clone();
+        show(m);
+    }
+}
+
 /// Keep what the build has so far. At a phase's end always; in between (`often`) only when the
 /// copies stay a small part of the time.
 pub(crate) fn keep(ev: &Ev, model: &Model, often: bool) {

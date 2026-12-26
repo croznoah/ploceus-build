@@ -743,6 +743,40 @@ impl ChatState {
     }
 
     /// An agent is working on `design`.
+    /// The design file the agent is writing for `design`, or has just written with a command that
+    /// still runs: its name and its text so far.
+    pub fn drafting(&self, design: u32) -> Option<(&str, &str)> {
+        let run = self.run.as_ref().filter(|r| r.design == design && r.live)?;
+        let th = self.designs.get(&design)?.threads.iter().find(|t| t.id == run.thread)?;
+        th.items.iter().rev().take(12).find_map(|i| match i {
+            Item::Tool { name: "bash" | "build" | "render", status: Status::Running, args: Some(a), .. } => crate::draft::in_command(a.strip_prefix("$ ")?),
+            Item::Tool { name: "write_file", status: Status::Running, args: Some(a), detail, .. } if detail.ends_with(".weave") => Some((detail.as_str(), a.as_str())),
+            _ => None,
+        })
+    }
+
+    /// `PLOCEUS_ACT=writes:x.weave@60`: the agent is writing that file, 60 % of it so far (after
+    /// `blank`, for screenshots).
+    pub fn writing_scene(&mut self, design: u32, text: &str, now: f64) {
+        let thread = self.design(design).current.unwrap_or_else(|| self.id());
+        let key = (design, thread);
+        if !self.live.contains_key(&key) {
+            let ask = Item::User { id: self.id(), text: "Design it for me.".into(), attachments: vec![].into(), steer: None };
+            let d = self.design(design);
+            d.threads.push(Thread { id: thread, title: "New design".into(), items: vec![ask], ..Default::default() });
+            d.current = Some(thread);
+            self.live.insert(key, Default::default());
+            self.run = Some(Run { design, thread, started: now, stage: 0, live: true });
+        }
+        let command = format!("cat > design.weave <<'E'\n{text}");
+        self.apply(key, serde_json::json!({"type": "tool_use", "id": "t", "name": "mcp__ploceus__shell", "input": {"command": command}, "partial": true}), now);
+    }
+
+    /// Where the agent works for a design that has no file yet.
+    pub fn folder(&self, design: u32) -> Option<&Path> {
+        self.folders.get(&design).map(PathBuf::as_path)
+    }
+
     pub fn working_on(&self, design: u32) -> bool {
         self.run.as_ref().is_some_and(|r| r.design == design)
     }
@@ -5210,6 +5244,25 @@ mod md_tests {
         other["id"] = json!("u");
         assert_eq!(step(other).len(), 2);
         assert_eq!(step(json!({"type": "tool_dropped", "id": "u"})), [done]);
+    }
+
+    #[test]
+    fn what_the_agent_writes_is_told() {
+        use serde_json::json;
+        let mut st = super::ChatState { providers: crate::providers::Providers::new(true), ..Default::default() };
+        st.writing_scene(1, "part a {\n", 0.0);
+        assert_eq!(st.drafting(1), Some(("design.weave", "part a {\n")));
+        assert_eq!(st.drafting(2), None);
+        let key = *st.live.keys().next().unwrap();
+        // Another tool, with the text by itself; then it is done.
+        let mut write = json!({"type": "tool_use", "id": "u", "name": "Write", "input": {"file_path": "lid.weave", "content": "part b {}"}});
+        st.apply(key, json!({"type": "tool_result", "id": "t", "text": "ok"}), 1.0);
+        assert_eq!(st.drafting(1), None);
+        st.apply(key, write.clone(), 1.0);
+        assert_eq!(st.drafting(1).map(|d| d.1), Some("part b {}"));
+        write["type"] = json!("tool_result");
+        st.apply(key, write, 1.0);
+        assert_eq!(st.drafting(1), None);
     }
 
     #[test]

@@ -23,7 +23,12 @@ pub struct Solid {
 }
 
 impl Solid {
-    pub fn start(ctx: &egui::Context, row: &Row) -> Solid {
+    pub fn start(ctx: &egui::Context, row: &Row, b: Option<&Build>) -> Solid {
+        // (One that is parts of the design is there already.)
+        if let Some(p) = b.and_then(|b| crate::real::Part::joined(row.drawn.iter().filter_map(|p| b.part(p)))) {
+            let kind = crate::real::register(Build { parts: vec![p], ..Build::empty() });
+            return Solid { key: row.key, job: None, made: crate::real::get(kind).map(|b| (kind, b)), since: ctx.input(|i| i.time) };
+        }
         let job = row.design.clone().map(|design| {
             let (tx, rx) = mpsc::channel();
             let (look, c) = (row.look.clone(), ctx.clone());
@@ -76,12 +81,17 @@ pub fn title(row: &Row) -> String {
 pub fn facts(row: &Row) -> Vec<Cell> {
     let mut out = vec![Cell::new(format!("{} {}", row.qty, if row.qty == 1 { "piece" } else { "pieces" })).icon(icons::BOXES).sub("Quantity")];
     let mut places: Vec<String> = vec![];
-    for p in row.at.iter().map(|(part, f)| if f.is_empty() { pretty(part) } else { format!("{} › {}", pretty(part), pretty(f)) }).chain(row.parts.iter().map(|p| pretty(p))) {
+    for p in row.at.iter().map(|(part, f)| if f.is_empty() { pretty(part) } else { format!("{} › {}", pretty(part), pretty(f)) }).chain(row.parts.iter().filter(|p| !row.drawn.contains(p)).map(|p| pretty(p))) {
         if !places.contains(&p) {
             places.push(p);
         }
     }
-    out.push(Cell::new(if places.is_empty() { "Not placed on a part".into() } else { places.join(", ") }).icon(icons::LOCATE_FIXED).sub("Goes in"));
+    if !row.drawn.is_empty() {
+        out.push(Cell::new(row.drawn.iter().map(|p| pretty(p)).collect::<Vec<_>>().join(", ")).icon(icons::BOXES).sub("Drawn as"));
+    }
+    if row.drawn.is_empty() || !places.is_empty() {
+        out.push(Cell::new(if places.is_empty() { "Not placed on a part".into() } else { places.join(", ") }).icon(icons::LOCATE_FIXED).sub("Goes in"));
+    }
     // (Of one not placed it says only that.)
     for f in row.found.iter().filter(|f| !f.starts_with('(')) {
         out.push(Cell::new(plain(f)).icon(icons::CIRCLE_CHECK).sub("The build found"));

@@ -62,6 +62,7 @@ Status: **done** = built, tried and working · **planned** = not written yet
 | A param with a list of values (round 15) | `param belt = 9 mm in [9, 15]`, also for words: `param screw_size = "M4" in ["M4", "M5"]` | A range lets through sizes nobody sells | done |
 | Several parts in one `assembles` check (round 15) | `check assembles(knob, [base, keeper])` | A list of parts was refused | done |
 | Whether a ratchet holds (before round 20) | `check one_way(pawl, ratchet)`, or `one_way(pawl, ratchet, free: -y)` for the way it should run free. Says how far the wheel slips back, how deep the teeth catch and whether the load pulls the pawl in, and writes the `follows … steps` line for the pawl | The one thing a ratchet is for could not be checked. It came up in six rounds (5, 7, 14, 17, 18, 19), each time with the pawl's lift worked out by hand. A check only: no new syntax | done |
+| A bought thing that is drawn (after round 30) | `hardware "Air shock, 190x45 mm" x1 as [shock_body, shaft] @"https://…"`. `as` names the `reference` parts that are the thing, `@` the page it is from. It is listed once under what to buy, with its picture and link, in Assembly, the bill of materials and the CSV. The parts named together count as held together, and do not collide with each other when they move | A shock modelled from its data sheet was "not made here", in three pieces, and on no list of what to buy | done |
 
 ## Shorter or more natural ways to write things
 

@@ -75,6 +75,39 @@ pub struct Part {
 }
 
 impl Part {
+    /// The same as a thing that is there, not see-through as a reference: in its own colour, or
+    /// that of what it is made of.
+    pub fn solid(&self) -> Part {
+        let mut p = Part { reference: false, ..self.clone() };
+        if p.color.is_none() && p.look.is_empty() {
+            p.color = Some(crate::hardware::shelf::color_of("", &[(String::new(), self.material.clone().unwrap_or_else(|| "steel".into()))]));
+        }
+        p
+    }
+
+    /// These as one part, solid and each in its own colour: a bought thing drawn in pieces.
+    pub fn joined<'a>(parts: impl Iterator<Item = &'a Part>) -> Option<Part> {
+        parts.map(Part::solid).map(|mut p| {
+            if p.look.is_empty() {
+                p.look = vec![p.color.unwrap_or_default(); p.faces.len()];
+            }
+            p
+        }).reduce(|mut a, b| {
+            let (tris, faces) = (a.tris.len() as u32, a.faces.len() as u32);
+            a.tris.extend(b.tris);
+            a.normals.extend(b.normals);
+            a.tri_face.extend(b.tri_face.iter().map(|f| f + faces));
+            a.face_ranges.extend(b.face_ranges.iter().map(|(f, t, n)| (f + faces, t + tris, *n)));
+            a.faces.extend(b.faces);
+            a.look.extend(b.look);
+            a.edges.extend(b.edges);
+            a.edge_faces.extend(b.edge_faces.iter().map(|e| e.map(|f| f + faces)));
+            (a.lo, a.hi) = (a.lo.min(b.lo), a.hi.max(b.hi));
+            a.volume += b.volume;
+            a
+        })
+    }
+
     /// Its weight solid, in what it is made of.
     pub fn grams(&self) -> Option<f64> {
         self.of.map(|o| self.volume * o.row.density / 1000.0)
@@ -163,6 +196,8 @@ pub struct Build {
     /// card poses the parts from these (`ploceus_eval::drive`).
     pub inputs: Vec<ploceus_eval::drive::Input>,
     pub cycles: Vec<ploceus_eval::drive::Cycle>,
+    /// The shapes alone, shown while the rest (checks, motion, what to buy) is worked out.
+    pub partial: bool,
 }
 
 /// One load case: an arrow per load (point, direction, label).
@@ -223,6 +258,7 @@ impl Build {
             revision: String::new(),
             inputs: vec![],
             cycles: vec![],
+            partial: false,
         }
     }
 }
@@ -283,10 +319,27 @@ pub fn intern(s: &str) -> &'static str {
 
 /// Evaluate `src` (the file at `path`) and prepare everything the views need.
 pub fn build(src: &str, path: &Path) -> Build {
+    build_showing(src, path, |_| ())
+}
+
+/// The same, with the shapes handed over once they are there: a build is mostly checks after that.
+fn build_showing(src: &str, path: &Path, shapes: impl FnOnce(Build) + 'static) -> Build {
     let t0 = Instant::now();
-    let model = ploceus_eval::evaluate_in(src, path.parent());
-    let file = path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_else(|| "design.weave".into());
-    let digest = ploceus_eval::digest(&model, src, &file);
+    let text = src.to_string();
+    let model = ploceus_eval::progress::evaluate_showing(src, path.parent(), move |m| shapes(prepared(m, &text, None, t0)));
+    prepared(model, src, Some(path), t0)
+}
+
+/// The parts of a design that is still being written, and nothing asked of them.
+pub fn sketch(src: &str, folder: Option<&Path>) -> Build {
+    let t0 = Instant::now();
+    prepared(ploceus_eval::progress::shapes(src, folder), src, None, t0)
+}
+
+/// `path`: where the design is, of a build that is done (none: the shapes alone).
+fn prepared(model: ploceus_eval::Model, src: &str, path: Option<&Path>, t0: Instant) -> Build {
+    let file = path.and_then(|p| p.file_name()).map(|f| f.to_string_lossy().to_string()).unwrap_or_else(|| "design.weave".into());
+    let digest = if path.is_some() { ploceus_eval::digest(&model, src, &file) } else { String::new() };
     // The viewer fits the whole design, so a part's display quality follows the design's
     // size on screen: a small part in a big assembly is small on screen too.
     let scene = model.parts.iter().filter_map(|pm| pm.body.as_ref()?.bounds()).reduce(|(a, b), (c, d)| (a.min(c), b.max(d))).map_or(100.0, |(lo, hi)| (hi - lo).length());
@@ -357,6 +410,7 @@ pub fn build(src: &str, path: &Path) -> Build {
         analysis: (!model.loads.is_empty() || !model.heat.is_empty()).then(|| model.clone()),
         model: Some(model),
         revision: revision.digest().to_string(),
+        partial: path.is_none(),
     }
 }
 
@@ -410,7 +464,21 @@ fn hardware_lines(model: &ploceus_eval::Model, src: &str, diags: &[Diag]) -> Vec
         .collect()
 }
 
+/// The shapes of a build wait this long for the rest of it before they are shown by themselves.
+const SHAPES_AFTER: f64 = 0.15;
+
 impl Build {
+    /// What the shapes alone do not say stays as it was in the build before, where they are the
+    /// same parts: how they move, and what is bought.
+    fn keep_from(&mut self, was: &Build) {
+        if self.parts.len() != was.parts.len() || self.parts.iter().zip(&was.parts).any(|(a, b)| a.name != b.name) {
+            return;
+        }
+        (self.joints, self.inputs, self.cycles) = (was.joints.clone(), was.inputs.clone(), was.cycles.clone());
+        self.collisions = was.collisions.clone();
+        self.hardware = was.hardware.iter().map(|h| Hardware { line: h.line.clone(), diags: vec![] }).collect();
+        self.analysis = was.analysis.clone();
+    }
 }
 
 fn floor_char(s: &str, mut i: usize) -> usize {
@@ -634,6 +702,10 @@ pub struct Doc {
     pub latest: Option<Arc<Build>>,
     /// A build running: its result channel and when it started.
     pending: Option<(mpsc::Receiver<Build>, f64)>,
+    /// Its shapes, and when they came: shown when the rest takes longer than a moment.
+    shapes: Option<(Build, f64)>,
+    /// The last good build, while the shapes of the next are on screen.
+    good: Option<Arc<Build>>,
     /// When the editor text last changed (edits rebuild after a short pause).
     edited_at: Option<f64>,
     /// The text of the last build started.
@@ -661,6 +733,8 @@ impl Doc {
             shown: None,
             latest: None,
             pending: None,
+            shapes: None,
+            good: None,
             edited_at: None,
             built: String::new(),
             conflict: false,
@@ -767,7 +841,12 @@ impl Doc {
         std::thread::Builder::new()
             .name("ploceus-build".into())
             .spawn(move || {
-                let b = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(&src, &path))).unwrap_or_else(|e| {
+                let (early, ctx) = (tx.clone(), c.clone());
+                let shapes = move |b| {
+                    let _ = early.send(b);
+                    ctx.request_repaint();
+                };
+                let b = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build_showing(&src, &path, shapes))).unwrap_or_else(|e| {
                     let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_else(|| "panic".into());
                     Build::crashed(msg)
                 });
@@ -777,16 +856,32 @@ impl Doc {
             .expect("spawn build thread");
     }
 
+    /// Put a build on screen.
+    fn swap(&mut self, b: Arc<Build>) -> Event {
+        self.rev += 1;
+        let old = self.kind();
+        put(self.id, self.rev, b);
+        self.shown = Some(self.rev);
+        Event::Swapped { id: self.id, old, new: self.kind() }
+    }
+
     /// Collect a finished build, watch the file, and start builds that are due.
     pub fn poll(&mut self, ctx: &egui::Context, now: f64) -> Vec<Event> {
         let mut out = vec![];
         if let Some((rx, _)) = &self.pending {
-            let done = match rx.try_recv() {
-                Ok(b) => Some(b),
-                Err(mpsc::TryRecvError::Empty) => None,
-                Err(mpsc::TryRecvError::Disconnected) => Some(Build::crashed("the build thread stopped".into())),
+            let done = loop {
+                match rx.try_recv() {
+                    Ok(b) if b.partial => {
+                        ctx.request_repaint_after(std::time::Duration::from_secs_f64(SHAPES_AFTER));
+                        self.shapes = Some((b, now));
+                    }
+                    Ok(b) => break Some(b),
+                    Err(mpsc::TryRecvError::Empty) => break None,
+                    Err(mpsc::TryRecvError::Disconnected) => break Some(Build::crashed("the build thread stopped".into())),
+                }
             };
             if let Some(b) = done {
+                self.shapes = None;
                 self.pending = None;
                 self.builds_done += 1;
                 // Watch the files it read (an assembly's part files, its shared params).
@@ -794,15 +889,30 @@ impl Doc {
                 let b = Arc::new(b);
                 self.latest = Some(b.clone());
                 // Errors keep the last good model on screen (the first build shows anyway).
-                if b.errors == 0 || self.shown.is_none() {
-                    self.rev += 1;
-                    let old = self.kind();
-                    put(self.id, self.rev, b);
-                    self.shown = Some(self.rev);
-                    out.push(Event::Swapped { id: self.id, old, new: self.kind() });
+                let partial = get(self.kind()).is_some_and(|b| b.partial);
+                let good = self.good.take();
+                if b.errors == 0 || self.shown.is_none() || partial && good.is_none() {
+                    out.push(self.swap(b));
                 } else {
+                    // (Its shapes had no error, what came after them does.)
+                    if let Some(g) = good {
+                        out.push(self.swap(g));
+                    }
                     out.push(Event::Failed);
                 }
+            }
+            // The rest takes a while: the shapes are shown until it is there.
+            if self.shapes.as_ref().is_some_and(|s| now - s.1 >= SHAPES_AFTER - 0.01)
+                && let Some((mut b, _)) = self.shapes.take()
+                && !b.parts.is_empty()
+                && (b.errors == 0 || self.shown.is_none())
+            {
+                let was = get(self.kind());
+                if let Some(a) = &was {
+                    b.keep_from(a);
+                }
+                self.good = was;
+                out.push(self.swap(Arc::new(b)));
             }
         }
         // Watch the file (twice a second).
@@ -871,6 +981,23 @@ mod tests {
         assert_eq!(one * 2, all);
         assert_eq!(of("p = cylinder(d: 6, h: 3)"), None);
         assert_eq!(of("p = box(60, 60, h: 5)\nq = cylinder(d: 6, h: 3) at [{x: 80, y: 0}]"), None);
+    }
+
+    #[test]
+    fn the_shapes_come_before_the_checks() {
+        let src = "design d \"d\"\npart a material PLA { p = box(40, 20, h: 5) }\npart b material PLA { p = box(20, 20, h: 5) at {z: 5} }\nhardware \"felt pad\" x4\ncheck height(a) == 5\ncheck min_wall(a, b) >= 2\n";
+        let (tx, rx) = std::sync::mpsc::channel();
+        let whole = super::build_showing(src, std::path::Path::new("design.weave"), move |b| tx.send(b).unwrap());
+        let mut early = rx.try_recv().unwrap();
+        assert!(early.partial && early.parts.len() == 2 && early.checks.is_empty() && early.hardware.is_empty());
+        assert!(!whole.partial && whole.checks.iter().all(|c| c.pass == Some(true)) && whole.hardware.len() == 1);
+        // What an edit does not change is not gone while the rest is worked out.
+        early.keep_from(&whole);
+        assert_eq!(early.hardware.len(), 1);
+        // An error in it is known, and the shapes of what did build are there.
+        let (tx, rx) = std::sync::mpsc::channel();
+        super::build_showing(&src.replace("h: 5) at", "h: oops) at"), std::path::Path::new("design.weave"), move |b| tx.send(b).unwrap());
+        assert_eq!(rx.try_recv().map(|b| (b.errors > 0, b.parts.len())), Ok((true, 1)));
     }
 
     #[test]

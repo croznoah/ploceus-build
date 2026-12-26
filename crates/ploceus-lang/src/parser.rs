@@ -1276,7 +1276,7 @@ impl Parser {
                     let second = self.expr()?;
                     let span = first.span.to(second.span);
                     Some(Expr { kind: ExprKind::List(vec![first, second]), span })
-                } else if kw.name == "at" && self.is_sym(",") {
+                } else if matches!(kw.name.as_str(), "at" | "as") && self.is_sym(",") {
                     let span = first.span;
                     let mut items = vec![first];
                     while self.eat_sym(",") {
@@ -1293,7 +1293,7 @@ impl Parser {
     }
 
     fn is_clause_word(&self, w: &str) -> bool {
-        CLAUSE_WORDS.contains(&w) || (self.in_assembly && ASSEMBLY_WORDS.contains(&w)) || (self.in_hardware && matches!(w, "washer" | "washers" | "depth"))
+        CLAUSE_WORDS.contains(&w) || (self.in_assembly && ASSEMBLY_WORDS.contains(&w)) || (self.in_hardware && matches!(w, "washer" | "washers" | "depth" | "as"))
     }
 
     fn at_clause_word(&mut self) -> bool {
@@ -1849,15 +1849,25 @@ impl Parser {
         self.in_hardware = false;
         let mut clauses = clauses?;
         clauses.extend(sum);
-        let note = self.opt_str();
-        // (The note is last, but what comes after it can only be one thing.)
-        if note.is_some() && !self.at_line_end() {
-            self.in_hardware = true;
-            let more = self.clauses();
-            self.in_hardware = false;
-            clauses.extend(more?);
+        // (The note and the source are last, but what comes after them can only be one thing.)
+        let (mut note, mut source) = (None, None);
+        while !self.at_line_end() {
+            if note.is_none() && matches!(self.peek(), Tok::Str(_)) {
+                note = self.opt_str();
+            } else if source.is_none() && self.is_sym("@") {
+                source = self.opt_source()?;
+            } else {
+                self.in_hardware = true;
+                let more = self.clauses();
+                self.in_hardware = false;
+                let more = more?;
+                if more.is_empty() {
+                    break;
+                }
+                clauses.extend(more);
+            }
         }
-        Ok(Item::Hardware { words, custom: is_custom, count, clauses, note, span: start.to(self.prev_span()) })
+        Ok(Item::Hardware { words, custom: is_custom, count, clauses, note, source, span: start.to(self.prev_span()) })
     }
 
     // ---- expressions ----

@@ -491,6 +491,8 @@ pub(crate) struct Ev {
     pub held_loads: Vec<(String, String)>,
     /// Pairs of parts screws join (a part with itself: screws into nothing).
     pub screwed: Vec<(String, String)>,
+    /// Parts that are bought as one thing (`hardware … as [body, shaft]`).
+    pub one_thing: Vec<Vec<String>>,
     /// What the bought things weigh, by the part each is in ([`hardware::weighed`]).
     pub(crate) bought: Vec<(String, material::Weight)>,
     /// How exact the parts are made (`tolerance …`), once every part is built.
@@ -541,7 +543,9 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
     );
     if variant.is_none() {
         cache::built_clear();
-        sim::fea::begin();
+        if !progress::only_shapes() {
+            sim::fea::begin();
+        }
     }
     validate::reset();
     printing::reset();
@@ -556,7 +560,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         files::Plan::alone(&file, dir)
     };
     // The same text and folder as a build earlier in this process: that build's model.
-    let whole = if syntax_errors { None } else { cache::design_key(src, dir, &plan.sources, &plan.dirs()) };
+    let whole = if syntax_errors || progress::only_shapes() { None } else { cache::design_key(src, dir, &plan.sources, &plan.dirs()) };
     let whole = whole.map(|k| match variant {
         Some(v) => cache::mix(k, &[], v.key().as_bytes()),
         None => k,
@@ -594,6 +598,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         endless: HashMap::new(),
         held_loads: Vec::new(),
         screwed: Vec::new(),
+        one_thing: Vec::new(),
         bought: Vec::new(),
         precise: Default::default(),
         sim_variant: variant.is_some(),
@@ -648,7 +653,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
     if !syntax_errors {
         let over = variant.map(|v| v.overrides()).unwrap_or_default();
         run(&mut ev, src, &file, &plan, &mut model, over);
-        if variant.is_none() {
+        if variant.is_none() && !progress::only_shapes() {
             todo = variant::read(&mut ev, &file);
         }
     }
@@ -766,7 +771,11 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     let mut early = None;
     run_unit(ev, src, plan, 0, over, model, Some((file, &mut early)));
     lap("phase: parts and checks");
+    progress::shaped(ev, model);
     progress::keep(ev, model, false);
+    if progress::only_shapes() {
+        return;
+    }
     if !given.is_empty() {
         let d = variant::unused(&given, file, plan);
         ev.diags.extend(d);
@@ -829,6 +838,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     let (pairs, clashes) = if go(Phase::Overlaps) { overlaps(ev, file) } else { (0, 0) };
     lap("phase: overlaps");
     progress::keep(ev, model, true);
+    ev.one_thing = hardware::one_thing(file);
     let joints = scoped(ev, file, units, motion::joints);
     // A part's second joint line closes a loop: the loop's parts are traced together.
     let (mut joints, closing) = loops::split(joints);
@@ -913,7 +923,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         hardware::check(ev, file, model)
     } else {
         let mut bought = scoped(ev, file, units, |ev, f| hardware::check_lines(ev, f, model));
-        let mut all = hardware::part_lines(ev);
+        let mut all = hardware::part_lines(ev, model);
         all.append(&mut bought);
         all
     };
@@ -3233,7 +3243,9 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
     let mut mates_later = mate::Deferred::default();
     let mut ahead = ahead::Ahead::default();
     let mut checking = false;
-    let asks_from = early.as_ref().filter(|_| plan.single()).and_then(|_| ahead::asks_only_from(&unit.ast.items, written));
+    // The last line that makes or moves a part.
+    let shaped = unit.ast.items.iter().rposition(|it| matches!(it, Item::Part(_) | Item::Assembly { .. } | Item::Include { .. }));
+    let asks_from = early.as_ref().filter(|_| plan.single() && !progress::only_shapes()).and_then(|_| ahead::asks_only_from(&unit.ast.items, written));
     for (at, item) in unit.ast.items.iter().enumerate() {
         if asks_from == Some(at)
             && mates_later.is_empty()
@@ -3322,6 +3334,7 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
             // once every part is built; `accept` lines last (see `build`, `run`, `accept`).
             Item::Settings { .. } | Item::Loads { .. } | Item::Accept { .. } => {}
             Item::Sketch { name, lines, .. } => sketch::solve(ev, name, lines, model),
+            Item::Check { .. } | Item::Require { .. } if progress::only_shapes() => {}
             Item::Check { expr, .. } | Item::Require { expr, .. } => {
                 // (The parts are done, or a long search begins: what is known by now is kept for
                 // sure, or a build stopped in there would tell less than it had.)
@@ -3347,6 +3360,9 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
                 Some(&files::Child::Same(c)) => same_include(ev, src, plan, item, c, path, *span),
                 _ => {}
             },
+        }
+        if main && shaped == Some(at) && mates_later.is_empty() {
+            progress::shaped(ev, model);
         }
     }
     mate::finish(ev, model, &mut mates_later);

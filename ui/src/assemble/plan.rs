@@ -441,6 +441,8 @@ pub fn kit(ctx: &egui::Context, b: &Build) -> Kit {
             // A bought part is solid here, in its own colours.
             q.reference = false;
             q.look = q.faces.iter().map(|f| shelf::color_of(&f.feature, &h.line.look)).collect();
+        } else if b.hardware.iter().any(|h| h.line.drawn.iter().any(|d| d == p.name)) {
+            q = p.solid();
         }
         parts.push(q);
     }

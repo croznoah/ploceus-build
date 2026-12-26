@@ -42,6 +42,7 @@ assembly {
 }
 hardware M3x12 countersunk x4 at lid.screws "lid bolts"
 hardware M8x50 hex bolt x1 at lug.hole nut: lock washer: both
+hardware "Air shock, 190x45 mm" x1 as [shock_body, shaft] @"https://…"   // bought, not in the catalogue: the `reference` parts that are it, and its page
 check single_solid(body)
 check min_wall(body) >= 1.6
 ```
