@@ -421,7 +421,6 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
     let longest = (0..3).map(|k| hi[k] - lo[k]).fold(0.0, f64::max);
     let size = SizeGrid::uniform(lo, hi, h0, ((longest / (h0 * 0.5)).ceil() as usize).clamp(4, 96));
     let mut p = problem.clone();
-    p.options.surface = None;
     // (Solved some twenty times over, and quadratic elements a few times as long as they are thick
     // bend as well: a thin part would come out in ten times as many as asked for.)
     p.options.walls = 3.0;
@@ -432,7 +431,7 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
     for m in opts.moved.iter().filter(|m| !m.along_only) {
         p.supports.push(fea::Support { name: m.name.clone(), triangles: m.triangles.clone(), kind: SupportKind::Fixed });
     }
-    let (model, _) = fea::build_model(&p, &size, Some(deadline), p.options.max_tets, false)?;
+    let (model, _) = fea::build_model(&p, &size, Some(deadline), p.options.max_tets)?;
     let mesh = &model.mesh;
     let (n, held) = (mesh.nodes.len(), problem.supports.len());
     let dim = 3 * n;
@@ -542,7 +541,7 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
                         let b = &mut quadratic[upper_index(10, *k, *k)];
                         (0..9).for_each(|t| b[t] += s[t]);
                     }
-                    Element { quadratic, linear: [[0.0; 9]; 10], curved: true, share: 1.0 }
+                    Element { quadratic, linear: [[0.0; 9]; 10], curved: true }
                 },
                 free: &model.proj,
                 at: &now,
@@ -825,13 +824,15 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
 }
 
 impl Body<'_> {
-    /// The most each element is stretched, at its four points.
+    /// The most each element is stretched, at its four points. (One made softer for being next to flat
+    /// gives way by as much more, which is none of the part's.)
     fn strains(&self, u: &[f64]) -> Vec<[f64; 4]> {
         crate::pool::runs(self.points.len(), 128, |e| {
+            let soft = self.model.mesh.tamed(e);
             std::array::from_fn(|g| {
                 let f = self.gradient(e, g, u);
                 let c: [f64; 9] = std::array::from_fn(|k| (0..3).map(|i| f[i][k / 3] * f[i][k % 3]).sum());
-                fea::sym_eigen(3, &c).0[2].max(0.0).sqrt() - 1.0
+                (fea::sym_eigen(3, &c).0[2].max(0.0).sqrt() - 1.0) * soft
             })
         })
     }

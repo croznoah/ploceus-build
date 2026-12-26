@@ -29,7 +29,7 @@ fn pose_solves_the_loop_and_unknown_options_are_refused() {
     let (_, out, _) = run(&dir, &["probe", "fb.weave", "-14,0,2", "0,14,2"]);
     assert!(out.contains("-14,0,2: empty") && out.contains("0,14,2: inside crank"), "{out}");
     // A part by the name its file gives it, and one there is none of.
-    std::fs::write(dir.join("two.weave"), "for i in 1..2 { part side[i] material PLA { b = box(10, 10, h: 4) at {x: 20*i} } }\nfixed side[1].b.bottom\nload 10 N on side[1].b.top\ncheck stress(side[1]) <= 9 MPa\n").unwrap();
+    std::fs::write(dir.join("two.weave"), "for i in 1..2 { part side[i] material PLA { b = box(10, 10, h: 4) at {x: 20*i} } }\nfixed side[1].b.bottom\nload 10 N on side[1].b.top toward -z\ncheck stress(side[1]) <= 9 MPa\n").unwrap();
     let (code, _, err) = run(&dir, &["render", "two.weave", "v.png", "--part", "side[1]", "--view", "top"]);
     assert_eq!(code, 0, "{err}");
     let (code, _, err) = run(&dir, &["render", "two.weave", "v.png", "--part", "sid", "--view", "top"]);

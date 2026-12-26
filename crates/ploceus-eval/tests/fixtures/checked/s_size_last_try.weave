@@ -1,7 +1,7 @@
 //! pass single_solid(base, hub, ring, cross, tray, clamp)
 //! pass safety_factor(jaw0) >= 2
 //! pass safety_factor(clamp) >= 2
-//! FAIL safety_factor(tray, ignore: …, fine: true) >= 2
+//! FAIL safety_factor(tray, ignore: …) >= 2
 //! pass assembly_order()
 //! FAIL min_wall(base, hub, ring, cross, tray, clamp) >= 1.2
 //! pass fits_bed(base, hub, ring, cross, tray, clamp, bed: size(220, 220, 250))
@@ -154,7 +154,7 @@ load 30 N at {x: 70, y: 20, z: 12} toward -z   // a thumb pushing on the far end
 check single_solid(base, hub, ring, cross, tray, clamp)
 check safety_factor(jaw[0]) >= 2
 check safety_factor(clamp) >= 2
-check safety_factor(tray, ignore: [limit], fine: true) >= 2
+check safety_factor(tray, ignore: [limit]) >= 2
 check assembly_order()
 check min_wall(base, hub, ring, cross, tray, clamp) >= 1.2
 check fits_bed(base, hub, ring, cross, tray, clamp, bed: size(220, 220, 250))

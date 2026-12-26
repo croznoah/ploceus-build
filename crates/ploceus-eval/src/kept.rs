@@ -59,26 +59,29 @@ impl Key {
     }
 }
 
-/// How often it was asked to try again what ran out of time.
-static TRIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// Forget what ran out of time: asked for next, it is solved again at once.
-pub(crate) fn again() {
-    TRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// A table of results, emptied when it grows past `max` entries.
+/// A table of results, emptied when it grows past `max` entries, or past [`ROOM`] where they say how large
+/// they are.
 pub(crate) struct Kept<V> {
     table: LazyLock<Mutex<HashMap<(u64, u64), Arc<V>>>>,
     max: usize,
+    bytes: Option<fn(&V) -> usize>,
     doing: ploceus_kernel::par::Doing,
     /// What came out short lately, and when: see [`Kept::get_or_failed`].
-    short: LazyLock<Mutex<HashMap<(u64, u64), (std::time::Instant, u64, Arc<V>)>>>,
+    short: LazyLock<Mutex<HashMap<(u64, u64), (std::time::Instant, Arc<V>)>>>,
 }
 
+/// Bytes one table of large results holds, but for the last it was given.
+const ROOM: usize = 400 << 20;
+
 impl<V> Kept<V> {
+    /// Of results that may each be large, as those with a mesh in them.
+    pub(crate) const fn large(max: usize, bytes: fn(&V) -> usize) -> Kept<V> {
+        let mut k = Kept::new(max);
+        k.bytes = Some(bytes);
+        k
+    }
     pub(crate) const fn new(max: usize) -> Kept<V> {
-        Kept { table: LazyLock::new(|| Mutex::new(HashMap::new())), max, doing: ploceus_kernel::par::Doing::new(), short: LazyLock::new(|| Mutex::new(HashMap::new())) }
+        Kept { table: LazyLock::new(|| Mutex::new(HashMap::new())), max, bytes: None, doing: ploceus_kernel::par::Doing::new(), short: LazyLock::new(|| Mutex::new(HashMap::new())) }
     }
 
     /// As [`Kept::get`], but one that is not to be kept is not made again for half a minute either:
@@ -92,11 +95,10 @@ impl<V> Kept<V> {
             return Arc::new(make());
         }
         let k = (key.0, key.1);
-        let tries = TRIES.load(std::sync::atomic::Ordering::Relaxed);
         let lately = || {
             let mut s = self.short.lock().unwrap();
-            s.retain(|_, v| v.0.elapsed().as_secs() < 30 && v.1 == tries);
-            s.get(&k).map(|v| v.2.clone())
+            s.retain(|_, v| v.0.elapsed().as_secs() < 30);
+            s.get(&k).map(|v| v.1.clone())
         };
         if let Some(v) = lately() {
             return v;
@@ -108,10 +110,15 @@ impl<V> Kept<V> {
             }
             let v = make();
             if !whole(&v) {
-                self.short.lock().unwrap().insert(k, (std::time::Instant::now(), tries, Arc::new(v.clone())));
+                self.short.lock().unwrap().insert(k, (std::time::Instant::now(), Arc::new(v.clone())));
             }
             v
         }, &whole)
+    }
+
+    /// The result kept for `key`, if there is one.
+    pub(crate) fn has(&self, key: &Key) -> Option<Arc<V>> {
+        if ploceus_kernel::pair_cache::is_cold() { None } else { self.table.lock().unwrap().get(&(key.0, key.1)).cloned() }
     }
 
     /// The result kept for `key`, or `make()`: then kept if `whole` says it is one to keep (not
@@ -125,7 +132,7 @@ impl<V> Kept<V> {
             let v = Arc::new(make());
             if whole(&v) && !ploceus_kernel::budget::spent() {
                 let mut t = self.table.lock().unwrap();
-                if t.len() >= self.max {
+                if t.len() >= self.max || self.bytes.is_some_and(|b| t.values().map(|v| b(v)).sum::<usize>() + b(&v) > ROOM) {
                     t.clear();
                 }
                 t.insert(key, v.clone());
@@ -204,7 +211,8 @@ pub(crate) fn told(key: &Key) -> Result<(), String> {
     }
     let Some(dir) = crate::sim::fea::cache_dir() else { return Ok(()) };
     ASKING.with_borrow_mut(|a| {
-        let Some(a) = a else { return Ok(()) };
+        // (The first says it all: what follows is the same on a finer mesh.)
+        let Some(a) = a.as_mut().filter(|a| a.file.is_none()) else { return Ok(()) };
         let mut k = a.about;
         k.word(key.0);
         k.word(key.1);
@@ -219,11 +227,6 @@ pub(crate) fn told(key: &Key) -> Result<(), String> {
     })
 }
 
-/// Whether an "error" is a kept answer on its way out.
-pub(crate) fn is_told(e: &str) -> bool {
-    e.starts_with(TOLD)
-}
-
 /// The answer being made is not one to keep (its time ran out part way).
 pub(crate) fn passing() {
     ASKING.with_borrow_mut(|a| {
@@ -233,33 +236,15 @@ pub(crate) fn passing() {
     });
 }
 
-/// This build of the program: its size, and when it was made.
-fn program() -> u64 {
-    static IT: LazyLock<u64> = LazyLock::new(|| {
-        let mut k = Key::new(1);
-        if let Some(m) = std::env::current_exe().ok().and_then(|p| std::fs::metadata(p).ok()) {
-            k.word(m.len());
-            k.word(m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as u64));
-        }
-        k.0 ^ k.1
-    });
+/// The source all answers are worked out with (`build.rs`): the same in every program built of it.
+pub(crate) fn program() -> u64 {
+    static IT: LazyLock<u64> = LazyLock::new(|| env!("PLOCEUS_ANSWERS_OF").parse().unwrap());
     *IT
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn what_ran_out_of_time_is_made_again_when_asked() {
-        let kept: Kept<Option<u8>> = Kept::new(4);
-        let mut key = Key::new(1);
-        key.word(7);
-        let ask = |v: Option<u8>| *kept.get_or_failed(key, || v, |r| r.is_some());
-        assert_eq!((ask(None), ask(Some(1))), (None, None));
-        again();
-        assert_eq!((ask(Some(2)), ask(Some(3))), (Some(2), Some(2)));
-    }
 
     #[test]
     fn who_waited_for_what_ran_out_does_not_make_it_again() {

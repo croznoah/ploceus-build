@@ -17,10 +17,11 @@ Heat (top level, or inside a `loadcase name { ... }`):
   heat 60 degC on cup.base    a face held at a temperature (a hot drink, a heated bed)
                               (a line outside any loadcase counts in all of them: what runs in one
                               case only goes inside it)
-  fan 40 mm on case.back toward -y   a fan over a vent (blowing in unless `toward` points out)
+  fan 40 mm on case.back toward -y   a fan over a vent, and the way it blows
   contact paste between chip, sink   what is between two parts that touch: paste, pad, glue or dry
                               (dry without a line); from a data sheet, `contact 0.3 K/W between relay, sink`
-  Reference parts named *fan* over a vent count as fans too. Without a fan the air is still: it rises
+  Only a `fan` line makes a fan: with a part that looks like one over a vent and no line, heat and
+  air are not proven. Without a fan the air is still: it rises
   past warm faces, and heat leaves by it and by glow. Bare metal glows little; a finish sheds more: a line of
   its own at the top level, `material black from al6061 { finish: anodised }` (painted, blackened, polished …,
   or `emissivity: 0.85`), then `part sink material black {`.
@@ -107,7 +108,7 @@ Welds (one line for each pair that is welded; the build finds the corner between
   of at least 3 mm (5 above 6 mm thick, 6 above 13) or the thinner part's thickness, and at most 1.2 times that. Welded parts are solved as one piece in
   `assembly_` checks and where they ring or shake (`natural_frequency`, `shake_` …), whichever is held.
 
-Material to spare (an answer of up to about 6 s):
+Material to spare:
   check spare_material(bracket) <= 0.3         the share that carries next to nothing under all its
                                                load cases, for `safety: 2` and bending at most
                                                twice as far or 1/500 of its length (`bend: 2`:
@@ -116,9 +117,9 @@ Material to spare (an answer of up to about 6 s):
                                                part, after building it with them and solving it
                                                again. `along: +y` is the way the holes go,
                                                `hole: 8 mm` the smallest worth cutting.
-These take `case: name` and `fine: true` too, and only run for the checks that ask. An answer is
-kept: the next build with the same shape, loads and material has it at once. Each takes
-seconds, `fine: true` more, a large or detailed part minutes: the build waits for all of them.
+These take `case: name` too, and are run by `ploceus test`, for the checks that ask. An answer is
+kept: with the same shape, loads and material it is there at once. Each takes seconds, a large or
+detailed part minutes.
 A thin lattice, a hollow figure or soft rubber pressed far may have no answer: put the question to a
 plain stand-in part (same walls and lengths, no patterns), or go by the first, straight-line figure.
 

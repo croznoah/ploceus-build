@@ -61,6 +61,10 @@ pub(super) struct Lane {
     looks: bool,
 }
 
+/// So many steps with nothing gained, and it is given up. (What is left over grows at first where walls are
+/// thin for the size of the part, over hundreds of steps, while the answer comes nearer all along.)
+const PATIENCE: usize = 1000;
+
 impl Lane {
     /// `r`: what `y` leaves of the load, which is `size` long.
     pub fn new(y: Vec<f64>, r: Vec<f64>, size: f64, opts: &CgOptions) -> Lane {
@@ -72,7 +76,7 @@ impl Lane {
     /// answer.)
     fn done(&mut self, patient: bool) -> bool {
         if self.over.is_none() && !(self.looks && self.it >= LOOK) {
-            if !(self.rr > self.enough && self.it < self.opts.max_iter && (patient || self.it < self.least.1 + 300)) {
+            if !(self.rr > self.enough && self.it < self.opts.max_iter && (patient || self.it < self.least.1 + PATIENCE)) {
                 self.over = Some(false);
             } else if self.it >= 8 && self.opts.deadline.is_some_and(|d| Instant::now() > d) {
                 self.over = Some(true);
@@ -92,6 +96,7 @@ impl Lane {
     fn stepped(&mut self, rr: f64) {
         self.rr = rr;
         self.it += 1;
+        if self.it % 50 == 0 && std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() { eprintln!("R {} {:.2e} least {:.2e}", self.it, rr.sqrt() / self.size, self.least.0.sqrt() / self.size); }
         if rr < 0.98 * self.least.0 {
             self.least = (rr, self.it);
         }
@@ -394,8 +399,8 @@ impl System {
         let t = Instant::now();
         let c = self.ready.get_or_init(|| self.cycle(team));
         let made = t.elapsed();
-        // (Links, and what of flat elements is beside the matrix, are for one at a time.)
-        let most = if self.links.is_empty() && self.flat.is_empty() { LANES } else { 1 };
+        // (Links are for one at a time.)
+        let most = if self.links.is_empty() { LANES } else { 1 };
         let mut lanes: Vec<(Lane, Sender<(Vec<f64>, CgReport)>)> = Vec::new();
         let mut loads: Vec<Vec<f64>> = Vec::new();
         let (mut one, mut wide) = (None, None);
@@ -569,6 +574,71 @@ impl System {
             });
             l.stepped(rr);
         }
+    }
+
+    /// Whether they stay stiff every way with `more` of `x` (some way of pushing back less) added to
+    /// them: `None` where the steps do not get there. By one solve of a push `b` that has some of
+    /// every way in it. While all the steps have met is stiff, what is left over of a way that is not
+    /// only grows: so they come to a way that gives, or never to the end. (Not for a factor, which
+    /// has steps to spare.)
+    pub fn stands(&self, b: &[f64], more: Aid, aid: Option<Aid>, opts: &CgOptions) -> Option<bool> {
+        if self.plan.is_some() {
+            return None;
+        }
+        let b = self.there(b);
+        let from = &self.a.from;
+        let of = |k: usize| 3 * from[k]..3 * from[k + 1];
+        Team::with(self.threads, |team| {
+            let ns = self.a.parts.len();
+            let c = self.ready.get_or_init(|| self.cycle(team));
+            let mut room = Room::new(self, Some(c));
+            let mut desk = self.a.desk();
+            let n = b.len();
+            let (mut r, mut p, mut q, mut was, mut z) = (b.clone(), vec![0.0; n], vec![0.0; n], vec![0.0; n], vec![0.0; n]);
+            let (mut there, mut back) = (vec![0.0; n], vec![0.0; n]);
+            let sum = |x: &[f64], y: &[f64]| team.sum(ns, |k| dot(&x[of(k)], &y[of(k)]));
+            let each = |n: usize, f: &(dyn Fn(usize) + Sync)| team.run(n, f);
+            let size = sum(&b, &b).sqrt();
+            let mut unit = size;
+            let mut rz = 0.0;
+            for it in 0..opts.max_iter {
+                if unit <= opts.tol * size {
+                    return Some(true);
+                }
+                if opts.deadline.is_some_and(|d| Instant::now() > d) {
+                    return None;
+                }
+                self.precondition(team, c, &r, 1.0 / unit, &mut room);
+                z.iter_mut().zip(&room.x).for_each(|(z, x)| *z = unit * *x as f64);
+                if let Some(aid) = aid {
+                    self.back(&r, &mut there);
+                    back.fill(0.0);
+                    aid(&each, &there, &mut back);
+                    for (k, &i) in self.order.old.iter().enumerate() {
+                        (0..3).for_each(|d| z[3 * k + d] += back[3 * i as usize + d]);
+                    }
+                }
+                let now = sum(&r, &z);
+                let beta = if it == 0 { 0.0 } else { (now - sum(&was, &z)) / rz };
+                rz = now;
+                p.iter_mut().zip(&z).for_each(|(p, z)| *p = z + beta * *p);
+                self.times(team, &p, &mut q, &mut desk);
+                self.back(&p, &mut there);
+                more(&each, &there, &mut back);
+                for (k, &i) in self.order.old.iter().enumerate() {
+                    (0..3).for_each(|d| q[3 * k + d] += back[3 * i as usize + d]);
+                }
+                let pq = sum(&p, &q);
+                if !(pq > 0.0) {
+                    return Some(false);
+                }
+                let alpha = rz / pq;
+                was.copy_from_slice(&r);
+                r.iter_mut().zip(&q).for_each(|(r, q)| *r -= alpha * q);
+                unit = sum(&r, &r).sqrt();
+            }
+            None
+        })
     }
 
     fn wide(&self, c: &Cycle) -> Wide {
@@ -827,16 +897,12 @@ mod tests {
         use crate::fea::{stiffness, tests::bar};
         let (mesh, c, free) = bar();
         let n = 3 * mesh.nodes.len();
-        // Elements thousands of times as stiff as those beside them, some mostly left out of the
-        // preconditioner as flat ones are.
-        for left_out in [false, true] {
+        // Elements thousands of times as stiff as those beside them.
+        {
             let blocks = |e: usize| {
                 let mut s = stiffness(&mesh, e, &c);
                 let by = [1.0, 3e3, 1.0, 4e-3][e * 31 % 4];
                 s.quadratic.iter_mut().flatten().chain(s.linear.iter_mut().flatten()).for_each(|x| *x *= by);
-                if left_out && e % 40 == 0 {
-                    s.share = 0.01;
-                }
                 s
             };
             let system = |threads| System::new(&Elements { nodes: n / 3, tets: &mesh.tets, blocks: &blocks, free: &free, at: &mesh.nodes, worth: 0.0, kin: None, last: &[], changes: false }, threads);
@@ -851,13 +917,12 @@ mod tests {
             let bits = |x: &[f64]| x.iter().map(|v| v.to_bits()).collect::<Vec<u64>>();
             let want: Vec<Vec<f64>> = loads.iter().map(|b| solve(&system(1), b, 1e-9)).collect();
             let s = system(4);
-            assert_eq!(s.flat.is_empty(), !left_out);
             let at_once: Vec<Vec<f64>> = std::thread::scope(|scope| {
                 let all: Vec<_> = loads.iter().map(|b| scope.spawn(|| solve(&s, b, 1e-9))).collect();
                 all.into_iter().map(|t| t.join().unwrap()).collect()
             });
             assert!(s.late_factor.get().is_some(), "none was slow");
-            assert!(want.iter().zip(&at_once).all(|(a, b)| bits(a) == bits(b)), "{left_out}");
+            assert!(want.iter().zip(&at_once).all(|(a, b)| bits(a) == bits(b)));
             // Without the way out: the same answer, as near as it was asked for.
             let mut plain = system(4);
             plain.shape = None;

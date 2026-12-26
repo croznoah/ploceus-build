@@ -242,7 +242,9 @@ pub fn run(args: &[String]) -> std::process::ExitCode {
         }
     }
     let parts = rest.iter().any(|a| a == "--parts");
-    rest.retain(|a| a != "--parts");
+    // (`--build-only`: no simulations, as `ploceus build`. Whether shapes are valid does not hang on them.)
+    let run = if rest.iter().any(|a| a == "--build-only") { ploceus_eval::asked::Run::known() } else { ploceus_eval::asked::Run::all() };
+    rest.retain(|a| a != "--parts" && a != "--build-only");
     let args = &std::iter::once(path.clone()).chain(rest).collect::<Vec<_>>()[..];
     let mut over = vec!["classify".to_string(), path.clone()];
     over.extend(args[1..].iter().cloned());
@@ -254,12 +256,12 @@ pub fn run(args: &[String]) -> std::process::ExitCode {
         }
     };
     let c0 = process_cpu_ms();
-    let mut model = ploceus_eval::evaluate_in(&src, std::path::Path::new(path).parent());
+    let mut model = ploceus_eval::asked::with(run, || ploceus_eval::evaluate_in(&src, std::path::Path::new(path).parent()));
     let c1 = process_cpu_ms();
     let meshes = !args.iter().any(|a| a == "--no-mesh");
     let mut o = classify(&model, meshes);
     if o.status == Status::Refused && args.iter().any(|a| a == "--verify-fixes") {
-        let budget = ploceus_eval::fixes::default_budget(&model);
+        let budget = ploceus_eval::fixes::default_budget();
         ploceus_eval::fixes::verify(&mut model, &src, std::path::Path::new(path).parent(), budget);
         o = classify(&model, meshes);
     }

@@ -39,12 +39,12 @@ fn problems_name_the_way_a_face_points() {
 #[test]
 fn a_face_named_in_a_message_gets_its_direction() {
     // A load on a face that a later cut removed: the message names `p.b.top`, which faced +x.
-    let src = "part p material PLA {\n  a = box(20, 20, h: 10)\n  b = add box(10, 10, h: 5) on a.side(+x)\n  c = cut box(30, 30, h: 2) on b.top\n}\nload 5 N on p.b.top\nfixed p.a.bottom\n";
+    let src = "part p material PLA {\n  a = box(20, 20, h: 10)\n  b = add box(10, 10, h: 5) on a.side(+x)\n  c = cut box(30, 30, h: 2) on b.top\n}\nload 5 N on p.b.top toward -z\nfixed p.a.bottom\n";
     let m = evaluate(src);
     let r = rendered(&m, src);
     assert!(r.contains("`p.b.top` faces +x"), "{r}");
     // A face whose name says it already is left alone.
-    let src = "part p material PLA {\n  a = box(20, 20, h: 10)\n}\nload 5 N on p.a.side(+x)\n";
+    let src = "part p material PLA {\n  a = box(20, 20, h: 10)\n}\nload 5 N on p.a.side(+x) toward -x\n";
     let r = rendered(&evaluate(src), src);
     assert!(r.contains("W0640") && !r.contains("faces +x)"), "{r}");
 }

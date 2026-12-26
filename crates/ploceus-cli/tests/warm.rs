@@ -102,12 +102,12 @@ fn an_edited_import_and_a_finer_sim_are_not_answered_from_before() {
     let second = p.run(&["build", "b.weave"], false).1;
     assert_ne!(first, second);
     assert_eq!(second, p.run(&["build", "b.weave"], true).1);
-    // A check that asks for the fine tier only when told to.
+    // What a test solved, the next build knows, and nothing before it.
     std::fs::write(p.0.join("c.weave"), "part arm material PLA {\n  body = box(80, 12, h: 6)\n  hole = cut hole(d: 5) on body.top through\n}\nfixed arm.body.side(-x)\nload 5 N at arm.body.side(+x) toward -z\ncheck deflection(arm) <= 5 mm\n").unwrap();
-    let coarse = p.run(&["build", "c.weave"], false);
-    let fine = p.run(&["build", "c.weave", "--sim", "fine"], false);
-    assert!(!coarse.1.contains("fine FEA") && fine.1.contains("fine FEA"), "{}\n{}", coarse.1, fine.1);
-    assert!(!p.run(&["build", "c.weave"], false).1.contains("fine FEA"));
+    let before = p.run(&["build", "c.weave"], false).1;
+    let tested = p.run(&["test", "c.weave"], false).1;
+    let after = p.run(&["build", "c.weave"], false).1;
+    assert!(before.contains("wait  deflection(arm)") && tested.contains("pass  deflection(arm)") && after.contains("pass  deflection(arm)"), "{before}\n{tested}\n{after}");
 }
 
 #[test]

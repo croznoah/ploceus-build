@@ -927,6 +927,13 @@ pub(crate) struct Factor<T> {
     pub seen: Vec<T>,
 }
 
+impl<T> Factor<T> {
+    /// About how much memory it takes.
+    pub fn bytes(&self) -> usize {
+        self.fronts.iter().map(|f| size_of_val(&f.l[..]) + size_of_val(&f.inv[..]) + 4 * f.round.len()).sum()
+    }
+}
+
 /// What a front begins with: `put(i, j, b)` adds block `b` of nodes `i` and `j` (either way round),
 /// to be added up.
 pub(crate) type Fill<'a> = &'a (dyn Fn(usize, &mut dyn FnMut(u32, u32, &M3)) + Sync);

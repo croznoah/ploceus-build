@@ -1,13 +1,11 @@
 //! How long a design takes from its text to its answers, its sheets and its flat patterns: from
 //! cold, and after a one-line edit in the same process, as the app rebuilds it.
 //!
-//!     cargo run --release -p ploceus-drawing --example suite -- [--per N] [--dump DIR] [--budget N] [--no-draw] [--phases] [--patient] F.weave...
+//!     cargo run --release -p ploceus-drawing --example suite -- [--per N] [--dump DIR] [--no-draw] [--phases] F.weave...
 //!
 //! One line for each design: ms of the build and of the drawings, cold, then of each edit (a
 //! number made 2% larger, on lines spread over the file). `--dump DIR`: everything they say and
-//! draw, and every body at full precision, as files to compare two versions by. `--budget N`:
-//! simulations may take N times as long, so that what is solved does not hang on the machine.
-//! `--patient`: with the finer strength runs of `ploceus build`, which the app leaves out.
+//! draw, and every body at full precision, as files to compare two versions by.
 
 use std::path::Path;
 use std::time::Instant;
@@ -93,10 +91,8 @@ fn main() {
     while let Some(a) = args.next() {
         match a.as_str() {
             "--per" => per = args.next().and_then(|n| n.parse().ok()).expect("--per N"),
-            "--budget" => ploceus_eval::sim::set_test_budget_scale(args.next().and_then(|n| n.parse().ok()).expect("--budget N")),
             "--dump" => dump = Some(std::path::PathBuf::from(args.next().expect("--dump DIR"))),
             "--no-draw" => draw = false,
-            "--patient" => ploceus_eval::sim::set_patient(true),
             "--phases" => phases = true,
             _ => files.push(a),
         }

@@ -99,10 +99,10 @@ pub(crate) fn plate(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
     assumptions.push(format!("E {} MPa in the plate's plane ({})", g(e), mat.m.name));
     Ok(Answer {
         tier: format!("reduced: {}", r.facts()[0].split(':').next().unwrap_or("plate")),
-        first_mesh: None,
-        one_mesh: false,
-        settled: true,
-        holed: false,
+        off: (Some(0.0), Some(0.0)),
+        lasts: None,
+        buckling_off: Some(0.0),
+        leans: Default::default(),
         fea: false,
         max_defl: r.max_deflection,
         defl_at: centre,
@@ -256,10 +256,10 @@ pub(crate) fn vessel(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &
     let yld = mat.yield_along(Vec3::X.cross(mat.up).try_normalized().unwrap_or(Vec3::X));
     Ok(Answer {
         tier: format!("reduced: pressure vessel, {}", sh.facts()[0].split(':').next().unwrap_or("shell")),
-        first_mesh: None,
-        one_mesh: false,
-        settled: true,
-        holed: false,
+        off: (Some(0.0), Some(0.0)),
+        lasts: None,
+        buckling_off: Some(0.0),
+        leans: Default::default(),
         fea: false,
         max_defl: defl,
         defl_at,

@@ -6,7 +6,7 @@
 //! heat 0.5 W on board.chip.top      // ... or near some faces, or `at {x, y, z}`
 //! heat 60 degC on stand.base.bottom // faces held at a temperature (a heated bed, a hot mug)
 //! ambient 35 degC                   // the room; or a preset: `ambient car`
-//! fan 40 mm on box.grille           // a fan in an opening (blows in; `toward +x` to set)
+//! fan 40 mm on box.grille toward +x // a fan in an opening, and the way it blows
 //! loadcase summer { ambient car }   // per load case, like the loads
 //!
 //! check temperature(box) <= box.material.softening - 10
@@ -148,6 +148,9 @@ pub(crate) fn defer(text: &str, e: &Expr) -> Option<CheckReport> {
 /// What a simulated check found: a measure (value, its kind, how it was found) or a verdict.
 pub(crate) enum Answer {
     Measure(f64, Dim, String),
+    /// A measure, and by how much (in its own unit) it may be off for the grid it was solved on: a
+    /// limit kept by less is not proven to be.
+    Near(f64, Dim, String, f64),
     Verdict(bool, String),
 }
 
@@ -193,7 +196,8 @@ pub(crate) struct FanLine {
     /// Middle of the faces it is on.
     pub at: Vec3,
     /// Blows into the part (against the faces' outward normal).
-    pub blows_in: bool,
+    /// The way it blows.
+    pub toward: Vec3,
     /// The box of the faces it is on, and their mean outward normal (zero for a hole's wall).
     pub lo: Vec3,
     pub hi: Vec3,
@@ -628,6 +632,7 @@ pub(crate) fn run(ev: &mut Ev, file: &File, units: &[usize], model: &mut Model) 
     let t0 = std::time::Instant::now();
     let (answers, notes, diags, heat, studied) = {
         let snapshot: &Model = model;
+        let around = crate::asked::Around::new(ev, file, snapshot);
         let mut cx = Cx::new(ev, snapshot);
         let mut d = Vec::new();
         let cl = climates(ev, file, &mut d, &cx);
@@ -646,7 +651,12 @@ pub(crate) fn run(ev: &mut Ev, file: &File, units: &[usize], model: &mut Model) 
         };
         let asked = of(&|u| u == 0);
         let tell = |(expr, text): &(&Expr, String)| {
+            if let Some(r) = around.known(ev, text) {
+                return r;
+            }
+            let before = cx.diags.borrow().len();
             let r = answer(&cx, expr, text.clone());
+            around.keep(ev, &r, &cx.diags.borrow()[before..], Vec::new());
             crate::progress::answered(text, &r);
             r
         };
@@ -654,7 +664,11 @@ pub(crate) fn run(ev: &mut Ev, file: &File, units: &[usize], model: &mut Model) 
         // solve is stopped by a limit.
         let mut early: Vec<Option<CheckReport>> = asked.iter().map(|a| call_of(a.0).is_some_and(|c| poses::POSED.contains(&c.0)).then(|| tell(a))).collect();
         let slow: Vec<(&Expr, String)> = asked.iter().zip(&early).filter(|x| x.1.is_none()).map(|x| x.0.clone()).collect();
-        crate::ahead::physics(ev, snapshot, file, &cx.climates, &slow);
+        let slow: Vec<(&Expr, String)> = slow.into_iter().filter(|(_, text)| around.known(ev, text).is_none()).collect();
+        // (What gets how warm is told of every design that heats something, unless nothing is
+        // to be solved.)
+        let heat_told = ev.run.heat();
+        crate::ahead::physics(ev, snapshot, file, if heat_told { &cx.climates } else { &[] }, &slow);
         let mut answers: Vec<(String, CheckReport)> = asked.iter().zip(&mut early).map(|(a, e)| (a.1.clone(), e.take().unwrap_or_else(|| tell(a)))).collect();
         let mut others: Vec<usize> = units.iter().copied().filter(|&u| u != 0).collect();
         others.dedup();
@@ -664,6 +678,7 @@ pub(crate) fn run(ev: &mut Ev, file: &File, units: &[usize], model: &mut Model) 
                 continue;
             }
             let mut own = ev.copy();
+            own.reads.begin();
             own.vars = ev.scopes[u].clone();
             own.here = ev.unit_at.get(&u).copied();
             let parts = File { items: file.items.iter().zip(units).filter(|(it, of)| **of == u && matches!(it, Item::Part(_))).map(|x| x.0.clone()).collect() };
@@ -671,37 +686,49 @@ pub(crate) fn run(ev: &mut Ev, file: &File, units: &[usize], model: &mut Model) 
             let mut there = Cx::new(&own, snapshot);
             there.climates = cx.climates.clone();
             there.file = Some(file);
-            answers.extend(asked.iter().map(|(expr, text)| (text.clone(), answer(&there, expr, text.clone()))));
+            answers.extend(asked.iter().map(|(expr, text)| {
+                let r = around.known(&own, text).unwrap_or_else(|| {
+                    let before = there.diags.borrow().len();
+                    let r = answer(&there, expr, text.clone());
+                    around.keep(&own, &r, &there.diags.borrow()[before..], ev.reads.so_far());
+                    r
+                });
+                (text.clone(), r)
+            }));
             crate::printer::speaking_of(was);
             cx.diags.borrow_mut().extend(there.diags.into_inner());
             cx.studied.borrow_mut().extend(there.studied.into_inner());
         }
         let mut notes = Vec::new();
-        if !answers.is_empty() {
+        if answers.iter().any(|a| !a.1.waits()) {
             let pass = answers.iter().filter(|a| a.1.pass == Some(true)).count();
             let fail = answers.iter().filter(|a| a.1.pass == Some(false)).count();
-            let unrun: Vec<String> = answers.iter().filter(|a| a.1.pass.is_none()).map(|a| format!("`{}`", a.0)).collect();
+            let unrun: Vec<String> = answers.iter().filter(|a| a.1.pass.is_none() && !a.1.waits()).map(|a| format!("`{}`", a.0)).collect();
             notes.push(format!(
                 "simulations: {} check{} simulated after the build ({pass} pass, {fail} fail){}; each says which tier answered it",
-                answers.len(),
-                if answers.len() == 1 { "" } else { "s" },
+                answers.iter().filter(|a| !a.1.waits()).count(),
+                if answers.iter().filter(|a| !a.1.waits()).count() == 1 { "" } else { "s" },
                 if unrun.is_empty() { String::new() } else { format!(", not answered: {}", unrun.join(", ")) }
             ));
         }
         // Facts on every build (reduced tier) and the heat solve when there is heat.
         let mut notes = crate::Note::all("N0705", notes);
-        notes.extend(crate::Note::all("N0700", heat::facts(&cx)));
-        notes.extend(crate::Note::all("N0701", air::facts(&cx)));
+        if heat_told {
+            notes.extend(crate::Note::all("N0700", heat::facts(&cx)));
+            notes.extend(crate::Note::all("N0701", air::facts(&cx)));
+        }
         notes.extend(crate::Note::all("N0702", water::facts(&cx)));
         notes.extend(crate::Note::all("N0703", mass::balance_facts(&cx)));
         mass::heavy_solids(&cx, file);
-        let heat = heat::maps(&cx);
+        let heat = if heat_told { heat::maps(&cx) } else { Vec::new() };
+        let heat_waits = !heat_told && cx.climates.iter().any(|(_, c)| !c.sources.is_empty() || !c.held.is_empty());
+        around.done(ev);
         let studied = cx.studied.into_inner();
         let mut diags = cx.diags.into_inner();
         diags.sort_by_key(|d| d.span.start);
-        (answers, notes, diags, heat, studied)
+        (answers, notes, diags, (heat, heat_waits), studied)
     };
-    model.heat = heat;
+    (model.heat, model.heat_waits) = heat;
     model.studied = studied;
     for (text, r) in answers {
         if let Some(c) = model.checks.iter_mut().find(|c| c.text == text && c.detail == DEFERRED) {
@@ -795,7 +822,7 @@ fn worst_climate(cx: &Cx, e: &Expr, text: &str) -> Option<CheckReport> {
         args_of(&mut own)?.push(arg);
         let (_, args, _) = call_of(&own)?;
         let value = match measured(cx, name, args, cmp, text) {
-            Ok(Answer::Measure(v, ..)) => v,
+            Ok(Answer::Measure(v, ..) | Answer::Near(v, ..)) => v,
             _ => f64::NAN,
         };
         let r = answer(cx, &own, text.to_string());
@@ -830,8 +857,12 @@ fn answer(cx: &Cx, e: &Expr, text: String) -> CheckReport {
     if let Some(r) = worst_climate(cx, e, &text) {
         return r;
     }
-    let got = measured(cx, name, args, cmp, &text);
+    let (got, off) = match measured(cx, name, args, cmp, &text) {
+        Ok(Answer::Near(v, dim, how, off)) => (Ok(Answer::Measure(v, dim, how)), off),
+        got => (got, 0.0),
+    };
     match (got, cmp) {
+        (Ok(Answer::Near(..)), _) => unreachable!("made a measure above"),
         (Err(why), _) => CheckReport { text, pass: None, detail: why, look: None },
         (Ok(Answer::Verdict(pass, detail)), None) => CheckReport { text, pass: Some(pass), detail, look: None },
         (Ok(Answer::Verdict(_, detail)), Some(_)) => CheckReport { text, pass: None, detail: format!("`{name}` is a pass/fail check, not a measure: write `check {name}(…)` alone ({detail})"), look: None },
@@ -839,6 +870,12 @@ fn answer(cx: &Cx, e: &Expr, text: String) -> CheckReport {
         (Ok(Answer::Measure(v, dim, how)), Some((op, rhs))) => {
             let shown = format!("{name} is {}{how}", shown(v, dim));
             match cx.ev.eval(rhs, None, false).and_then(|r| crate::expr::binary(op, Value::Num(v, Some(dim)), r, e.span)) {
+                Ok(Value::Bool(true)) if off > 0.0 && matches!(cx.ev.eval(rhs, None, false), Ok(Value::Num(l, _)) if (v - l).abs() < off) => CheckReport {
+                    text,
+                    pass: None,
+                    detail: format!("not proven: it keeps the limit by less than it may be off by ({}), so give it a little more room. {shown}", spread(off, dim)),
+                    look: None,
+                },
                 Ok(Value::Bool(b)) => {
                     // What it measures holds, of a part that would no longer be whole.
                     if b && how.contains(studies::TEARS) {
@@ -862,6 +899,15 @@ fn shown(v: f64, dim: Dim) -> String {
         (true, _) => ploceus_lang::units::show(round_sig(v, dim), dim),
         (false, true) => "never".into(),
         (false, false) => if v > 0.0 { "unbounded".into() } else { "-unbounded".into() },
+    }
+}
+
+/// By how much a measure may be off, said (a temperature's is a difference, not one of its own).
+fn spread(off: f64, dim: Dim) -> String {
+    match dim {
+        Dim::TEMPERATURE | Dim::TEMP_DELTA => format!("{} °C", r1(off)),
+        _ if !off.is_finite() => "there is nothing to tell by".into(),
+        _ => shown(off, dim),
     }
 }
 

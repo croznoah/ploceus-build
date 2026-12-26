@@ -17,7 +17,7 @@ pub(crate) struct Room(u64);
 
 impl Room {
     /// `None`: this process may not have so much more, and would be ended for asking. (While other
-    /// work has room that it will give back, this waits for it, a few seconds at the most.)
+    /// work has room that it will give back, this waits for it, two minutes at the most.)
     pub(crate) fn of(bytes: u64) -> Option<Room> {
         use std::sync::atomic::Ordering::Relaxed;
         let start = Instant::now();
@@ -29,7 +29,7 @@ impl Room {
                 return Some(room);
             }
             drop(room);
-            if before == 0 || left.is_some_and(|left| bytes > left + before) || start.elapsed() > Duration::from_secs(3) {
+            if before == 0 || left.is_some_and(|left| bytes > left + before) || start.elapsed() > Duration::from_secs(120) {
                 return None;
             }
             std::thread::sleep(Duration::from_millis(5));
@@ -43,15 +43,39 @@ impl Drop for Room {
     }
 }
 
-/// How much more memory this process may have, where that is limited (an agent's shell gives each
-/// command so much, and a process that asks for more is ended with all it knew).
+/// How much more memory this process may have: what it is limited to (an agent's shell gives each
+/// command so much, and a process that asks for more is ended with all it knew), and what the
+/// computer has left, less a part of it for everything else that runs there.
 fn memory_left() -> Option<u64> {
     // (Linux alone tells it so; elsewhere nothing here limits it.)
-    let limits = std::fs::read_to_string("/proc/self/limits").ok()?;
-    let most: u64 = limits.lines().find_map(|l| l.strip_prefix("Max address space"))?.split_whitespace().next()?.parse().ok()?;
-    let status = std::fs::read_to_string("/proc/self/status").ok()?;
-    let kb: u64 = status.lines().find_map(|l| l.strip_prefix("VmSize:"))?.split_whitespace().next()?.parse().ok()?;
-    Some(most.saturating_sub(1024 * kb))
+    let kb = |text: &str, line: &str| text.lines().find_map(|l| l.strip_prefix(line))?.split_whitespace().next()?.parse::<u64>().ok();
+    let own = || {
+        let most = kb(&std::fs::read_to_string("/proc/self/limits").ok()?, "Max address space")?;
+        Some(most.saturating_sub(1024 * kb(&std::fs::read_to_string("/proc/self/status").ok()?, "VmSize:")?))
+    };
+    let all = || {
+        let m = std::fs::read_to_string("/proc/meminfo").ok()?;
+        Some(1024 * kb(&m, "MemAvailable:")?.saturating_sub(kb(&m, "MemTotal:")? / 8))
+    };
+    // (A container or a service may have been given less than the computer has.)
+    let group = || {
+        let of = std::fs::read_to_string("/proc/self/cgroup").ok()?;
+        let mut dir = std::path::PathBuf::from("/sys/fs/cgroup").join(of.lines().find_map(|l| l.strip_prefix("0::/"))?);
+        let mut least: Option<u64> = None;
+        loop {
+            let n = |f: &str| std::fs::read_to_string(dir.join(f)).ok()?.trim().parse::<u64>().ok();
+            // (What it holds of files read is given back when asked for.)
+            let files = || std::fs::read_to_string(dir.join("memory.stat")).ok()?.lines().find_map(|l| l.strip_prefix("inactive_file "))?.parse::<u64>().ok();
+            if let (Some(most), Some(now)) = (n("memory.max"), n("memory.current")) {
+                let left = (most - most / 8).saturating_sub(now.saturating_sub(files().unwrap_or(0)));
+                least = Some(least.map_or(left, |l| l.min(left)));
+            }
+            if !dir.pop() || dir.as_os_str().len() <= "/sys/fs/cgroup".len() {
+                return least;
+            }
+        }
+    };
+    own().into_iter().chain(all()).chain(group()).min()
 }
 
 /// A time limit and/or step limit, the time used so far, and notes on what was skipped.

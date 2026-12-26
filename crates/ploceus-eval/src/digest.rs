@@ -29,20 +29,26 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
     // Whether the design does what its checks ask, in the line read first.
     let failed = m.checks.iter().filter(|c| c.pass == Some(false)).count();
     let looks = m.checks.iter().filter(|c| c.look.is_some()).count();
-    let unrun = m.checks.iter().filter(|c| c.pass.is_none()).count() - looks;
+    let waits = m.checks.iter().filter(|c| c.waits()).count();
+    let unrun = m.checks.iter().filter(|c| c.pass.is_none()).count() - looks - waits;
     let measured = m.checks.len() - looks;
     if measured > 0 || looks > 0 {
         o.pop();
         if failed > 0 {
             o += &format!("; {failed} of {measured} check{} FAILED", plural(measured));
             counts += &format!("; {failed} of {measured} check{} FAILED", plural(measured));
-        } else if measured > unrun {
-            o += &format!("; {} check{} pass", measured - unrun, plural(measured - unrun));
-            counts += &format!("; {} check{} pass", measured - unrun, plural(measured - unrun));
+        } else if measured > unrun + waits {
+            let n = measured - unrun - waits;
+            o += &format!("; {n} check{} pass", plural(n));
+            counts += &format!("; {n} check{} pass", plural(n));
         }
         if unrun > 0 {
-            o += &format!(", {unrun} not run");
-            counts += &format!("; {unrun} check{} NOT RUN (`skip` under `checks` says why)", plural(unrun));
+            o += &format!("; {unrun} without an answer");
+            counts += &format!("; {unrun} check{} WITHOUT AN ANSWER (`skip` under `checks` says why)", plural(unrun));
+        }
+        if waits > 0 {
+            o += &format!("; {waits} simulated, not run");
+            counts += &format!("; {waits} simulated check{} NOT RUN (`ploceus test {file}` runs {}, `ploceus test {file} <check or part>` some)", plural(waits), if waits == 1 { "it" } else { "them" });
         }
         if looks > 0 {
             o += &format!("; {looks} look{} to judge in the picture", plural(looks));
@@ -189,6 +195,7 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
                 _ if c.look.is_some() => "look",
                 Some(true) => "pass",
                 Some(false) => "FAIL",
+                None if c.waits() => "wait",
                 None => "skip",
             };
             let detail = if c.detail.is_empty() { String::new() } else { format!("  ({})", c.detail) };
@@ -229,6 +236,46 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         }
     }
     o += &end_line(m, &counts);
+    o
+}
+
+/// What `ploceus test` says: the checks asked for (`words`; all, where there are none), and what of the
+/// design's problems came with solving them. `before`: the same design with nothing solved.
+pub fn tested(m: &Model, before: &Model, words: &[String], src: &str, file: &str) -> String {
+    let asked: Vec<&crate::CheckReport> = m.checks.iter().filter(|c| c.look.is_none() && (words.is_empty() || words.iter().any(|w| crate::asked::names(w, &c.text)))).collect();
+    let mut o = String::new();
+    for w in words.iter().filter(|w| !m.checks.iter().any(|c| crate::asked::names(w, &c.text))) {
+        let all: Vec<String> = m.checks.iter().map(|c| format!("`{}`", c.text)).collect();
+        o += &format!("no check is named by `{w}`: name a check or the start of it (`safety_factor`, `safety_factor(arm)`) or a part; the design's are {}\n", if all.is_empty() { "none".into() } else { all.join(", ") });
+    }
+    for c in &asked {
+        let mark = match c.pass {
+            Some(true) => "pass",
+            Some(false) => "FAIL",
+            None if c.waits() => "wait",
+            None => "skip",
+        };
+        let detail = if c.detail.is_empty() { String::new() } else { format!("  ({})", c.detail) };
+        o += &format!("{mark}  {}{detail}  [{}]\n", c.text, crate::finding::check_code(&c.text));
+    }
+    // (One check by itself is being looked into: with what it was solved.)
+    if !words.is_empty() && asked.iter().any(|c| c.detail.contains(" tet")) {
+        o += &crate::loads::digest_lines(m).replacen("\nloads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)", "solved with", 1);
+    }
+    let new: Vec<&ploceus_lang::Diag> = problems(m).filter(|d| !before.diags.iter().any(|b| b.code == d.code && b.message == d.message)).collect();
+    for d in &new {
+        o += &m.render(d, src, file);
+    }
+    let count = |p: Option<bool>| asked.iter().filter(|c| c.pass == p && !c.waits()).count();
+    let waits = m.checks.iter().filter(|c| c.waits()).count();
+    let (fail, open) = (count(Some(false)), count(None));
+    o += &format!("end: {} pass, {fail} FAIL, {open} without an answer", count(Some(true)));
+    if waits > 0 {
+        o += &format!("; {waits} other simulated check{} not run (`ploceus test {file}` runs all)", plural(waits));
+    } else if fail + open == 0 && m.checks.iter().all(|c| c.pass == Some(true) || c.look.is_some()) {
+        o += "; every check of the design passes as it is now";
+    }
+    o.push('\n');
     o
 }
 
@@ -355,7 +402,7 @@ pub fn json(m: &Model) -> String {
     let checks: Vec<String> = m
         .checks
         .iter()
-        .map(|c| format!("{{\"text\":{},\"pass\":{}}}", s(&c.text), c.pass.map_or("null".into(), |b| b.to_string())))
+        .map(|c| format!("{{\"text\":{},\"pass\":{}{}}}", s(&c.text), c.pass.map_or("null".into(), |b| b.to_string()), if c.waits() { ",\"waits\":true" } else { "" }))
         .collect();
     let diags: Vec<String> = m
         .diags

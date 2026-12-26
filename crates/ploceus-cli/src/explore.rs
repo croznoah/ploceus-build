@@ -7,10 +7,11 @@
 //!
 //! `optimize` screens a grid of samples on the reduced simulation models only (milliseconds a
 //! sample; FEA answers only from its cache), then builds the lightest candidates with the full
-//! tiered rule (FEA when a reduced answer is within 30% of its limit, within the build's budget,
+//! tiered rule (FEA when a reduced answer is within 30% of its limit,
 //! cached by the geometry and loads it reads) until one passes. Around that one it bisects each
 //! parameter towards its lighter neighbour that failed, the same two stages each step. All of it
-//! runs within a time budget (`--time 30s`), and says what it did not get to. It reports the
+//! takes as long as it needs, or up to a limit that is given (`--time 60s`; then it says what it did
+//! not get to). It reports the
 //! chosen values, every constraint with its value and the tier that answered, and which
 //! constraints are active: they stop the design getting lighter.
 
@@ -260,7 +261,7 @@ struct Run<'a> {
     own_checks: bool,
     base_warnings: Vec<String>,
     allow_warnings: bool,
-    deadline: Instant,
+    deadline: Option<Instant>,
     built: usize,
     /// Every sample built (screened or full).
     all_built: Vec<Sample>,
@@ -284,10 +285,7 @@ impl Run<'_> {
     fn build(&mut self, values: &[f64], full: bool) -> Result<Sample, String> {
         let text = self.text(values)?;
         ploceus_eval::sim::set_reduced_only(!full);
-        // Samples are compared: each answered by the same tier or not at all.
-        ploceus_eval::sim::set_first_mesh_answers(false);
         let m = ploceus_eval::evaluate_in(&text, self.dir);
-        ploceus_eval::sim::set_first_mesh_answers(true);
         ploceus_eval::sim::set_reduced_only(false);
         self.built += 1;
         let s = self.sample(values, &m, full);
@@ -342,7 +340,7 @@ impl Run<'_> {
     }
 
     fn out_of_time(&self) -> bool {
-        Instant::now() >= self.deadline
+        self.deadline.is_some_and(|d| Instant::now() >= d)
     }
 }
 
@@ -370,7 +368,7 @@ pub fn run(src: &str, args: &[String], out: &mut String) -> Result<(), String> {
     let mut own_checks = false;
     let mut added: Vec<String> = vec![];
     let mut objective = Objective::Volume;
-    let mut budget = Duration::from_secs(30);
+    let mut budget: Option<Duration> = None;
     let mut allow_warnings = false;
     let mut i = 2;
     while i < args.len() {
@@ -410,10 +408,10 @@ pub fn run(src: &str, args: &[String], out: &mut String) -> Result<(), String> {
             "--time" => {
                 let v = value.trim().trim_end_matches('s').trim();
                 let secs = number(v)?;
-                if !(0.5..=600.0).contains(&secs) {
-                    return Err("--time is 0.5 to 600 seconds (--time 30s)".into());
+                if !(0.5..=86_400.0).contains(&secs) {
+                    return Err("--time is a number of seconds, 0.5 to 86400 (--time 60s); without it the search takes as long as it needs".into());
                 }
-                budget = Duration::from_secs_f64(secs);
+                budget = Some(Duration::from_secs_f64(secs));
             }
             "--set" => {}
             _ => {
@@ -445,7 +443,7 @@ pub fn run(src: &str, args: &[String], out: &mut String) -> Result<(), String> {
         return Err("--require checks needs a measurable check in the design, or give one: --require \"deflection(part) <= 1 mm\"".into());
     }
     let append: Vec<String> = added.iter().filter(|a| !base.checks.iter().any(|c| norm(&c.text) == norm(a))).cloned().collect();
-    let mut r = Run { src, dir, axes, objective, added, append, own_checks, base_warnings, allow_warnings, deadline: t0 + budget, built: 0, all_built: Vec::new() };
+    let mut r = Run { src, dir, axes, objective, added, append, own_checks, base_warnings, allow_warnings, deadline: budget.map(|b| t0 + b), built: 0, all_built: Vec::new() };
     let n_axes = r.axes.len();
 
     // Stage 1: the grid, screened on the reduced models (or built fully for a sweep).
@@ -473,7 +471,7 @@ pub fn run(src: &str, args: &[String], out: &mut String) -> Result<(), String> {
         samples.push(s);
     }
     if skipped > 0 {
-        let _ = writeln!(out, "budget: {skipped} of {count} grid samples not built (the {} s budget ran out); give more with --time", budget.as_secs_f64());
+        let _ = writeln!(out, "budget: {skipped} of {count} grid samples not built (the {} s budget ran out); give more with --time", budget.unwrap_or_default().as_secs_f64());
     }
     if !optimize {
         return Ok(());
@@ -553,8 +551,8 @@ pub fn run(src: &str, args: &[String], out: &mut String) -> Result<(), String> {
         let _ = writeln!(out, "confirm: {c}");
     }
     let Some(mut best) = best else {
-        let why = if r.out_of_time() { " within the time budget" } else { "" };
-        return Err(format!("no candidate in this grid passes{why}: widen the ranges, ease a constraint, or give more --time"));
+        let (why, more) = if r.out_of_time() { (" within the time given", ", or give more --time") } else { ("", "") };
+        return Err(format!("no candidate in this grid passes{why}: widen the ranges or ease a constraint{more}"));
     };
 
     // Stage 3: refine each parameter by bisection towards its lighter neighbour that failed.
@@ -682,7 +680,7 @@ pub fn run(src: &str, args: &[String], out: &mut String) -> Result<(), String> {
                 continue;
             }
             seen.push(t.clone());
-            let _ = writeln!(out, "  unanswered lighter: {t} at {at}: {why}; so it may go lighter there: add `fine: true` to that check to let FEA answer past the build's budget");
+            let _ = writeln!(out, "  unanswered lighter: {t} at {at}: {why}; so it may go lighter there");
         }
     }
     // A lighter design that fails a constraint the chosen one meets with half again to spare:
@@ -697,7 +695,7 @@ pub fn run(src: &str, args: &[String], out: &mut String) -> Result<(), String> {
         }).min_by(|a, b| a.2.total_cmp(&b.2));
         if let Some((s, k, km)) = worst {
             jumps.push(format!(
-                "  mesh-sensitive: {} is {} ({:.0}% spare) here but {} ({:.0}% over) at the lighter {}: a jump that size from a small change is the simulation, not the design. A sharp inside corner concentrates stress that grows as the mesh refines: round it (`fillet`), or add `fine: true` to the check, before trusting this optimum",
+                "  mesh-sensitive: {} is {} ({:.0}% spare) here but {} ({:.0}% over) at the lighter {}: a jump that size from a small change is the simulation, not the design. A sharp inside corner concentrates stress that grows as the mesh refines: round it (`fillet`) before trusting this optimum",
                 c.text,
                 c.value.clone().unwrap_or_default(),
                 m * 100.0,

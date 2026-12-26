@@ -47,7 +47,7 @@ fn heat_ambient_and_fan_lines_are_not_load_cases_and_bad_ones_are_refused() {
     let m = evaluate(&src);
     assert!(m.diags.iter().any(|d| d.code == "E0670"), "{}", rendered(&m, &src));
 
-    let src = format!("{base}fan 35 mm on box.b.side(+x)\n");
+    let src = format!("{base}fan 35 mm on box.b.side(+x) toward -x\n");
     let m = evaluate(&src);
     assert!(m.diags.iter().any(|d| d.code == "E0672"), "{}", rendered(&m, &src));
 

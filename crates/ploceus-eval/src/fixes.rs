@@ -5,8 +5,8 @@
 //! design (a feature line, a part's header, a `check`, a "did you mean" name) is applied to a
 //! copy of the source and the copy is built. A fillet, chamfer or shell that could not be built
 //! also gets repairs of its own: the same line with a smaller size. The trial builds run in
-//! parallel (they share the rebuild cache, so parts the fix does not touch are not rebuilt) and
-//! stop at a time budget. Then the fix line says what happened:
+//! parallel (they share the rebuild cache, so parts the fix does not touch are not rebuilt), all of
+//! them unless one hangs. Then the fix line says what happened:
 //!
 //! - `… (tried: it builds)`: applied as written, the problem is gone and nothing new is refused;
 //! - `… (tried: as written it does not build here, so adapt it)`: tried, and something new is
@@ -14,8 +14,7 @@
 //! - `… (tried: it builds but does not clear this, so adapt it)`: tried, and the problem stays;
 //! - `… (tried: it clears this; then … so fix that next)`: right, and the line then gets further
 //!   and is refused for something that was hidden behind this problem;
-//! - `… (not tried in time, so build it to check)`: the budget ran out first, or the build alone
-//!   took longer than the budget;
+//! - `… (not tried in time, so build it to check)`: a minute was not enough for it;
 //! - a fillet or shell refusal starts its fix with the smaller size that builds.
 //!
 //! Code with placeholders (`<face>`, `…`) is a pattern, not a fix for this design, and is left
@@ -48,12 +47,11 @@ pub const BOTH_LINES: &str = "in place of both lines";
 /// What it adds after one the time budget left untried.
 pub const NOT_TRIED: &str = " (not tried in time, so build it to check)";
 
-/// The time trial builds may take after a build of `model`: three times the build's own time, at
-/// least 0.6 s and at most 1.5 s (a trial rebuilds only what the fix changes, so most take far
-/// less than the build). `PLOCEUS_FIX_BUDGET_MS` sets it instead.
-pub fn default_budget(model: &Model) -> Duration {
-    let ms = std::env::var("PLOCEUS_FIX_BUDGET_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or_else(|| (3.0 * model.elapsed_ms).clamp(600.0, 1500.0) as u64);
-    Duration::from_millis(ms)
+/// The time all trial builds together may take: a minute, which only what hangs needs. What a fix line
+/// says is not to hang on how busy the computer is. `PLOCEUS_FIX_BUDGET_MS` sets it instead (0: none are
+/// tried).
+pub fn default_budget() -> Duration {
+    Duration::from_millis(std::env::var("PLOCEUS_FIX_BUDGET_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(60_000))
 }
 
 /// One fix to try: a change to the source for one problem.
@@ -512,7 +510,7 @@ pub fn trial(model: &Model, src: &str, cands: &[Candidate], dir: Option<&Path>, 
                     break;
                 }
                 let Some(k) = queue.lock().ok().and_then(|mut q| q.pop_front()) else { break };
-                let m = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::evaluate_in(&srcs[k], dir.as_deref()))).ok();
+                let m = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::asked::with(crate::asked::Run::known(), || crate::evaluate_in(&srcs[k], dir.as_deref())))).ok();
                 if tx.send((k, m)).is_err() {
                     break;
                 }
@@ -552,13 +550,9 @@ pub fn verify(model: &mut Model, src: &str, dir: Option<&Path>, budget: Duration
     if cands.is_empty() {
         return;
     }
-    // A trial rebuilds the design (only the parts the fix touches come from the cache, the
-    // checks and simulations all run again), so when the build alone took longer than the
-    // budget no trial can finish in it: say "not tried" at once instead of spending the budget
-    // for nothing (and keeping threads busy into the next build).
     crate::progress::finished(model);
     let _doing = ploceus_kernel::times::doing(|| "trying out the fixes".into());
-    let outcomes = if model.elapsed_ms > budget.as_secs_f64() * 1000.0 { vec![Outcome::NotTried; cands.len()] } else { trial(model, src, &cands, dir, budget) };
+    let outcomes = trial(model, src, &cands, dir, budget);
     // Marks to put into each fix text: (position, text), applied from the end.
     let mut marks: Vec<Vec<(usize, String)>> = vec![Vec::new(); model.diags.len()];
     // Smaller sizes: the largest that builds leads the fix.

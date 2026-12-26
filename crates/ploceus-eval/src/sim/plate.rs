@@ -1151,10 +1151,10 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
     ];
     Ok(Answer {
         tier,
-        first_mesh: None,
-        one_mesh: false,
-        settled: true,
-        holed: false,
+        off: (Some(0.0), Some(0.0)),
+        lasts: None,
+        buckling_off: Some(0.0),
+        leans: Default::default(),
         fea: false,
         max_defl: dmax,
         defl_at: at3(pts[dv]),

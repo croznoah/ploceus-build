@@ -127,17 +127,19 @@ fn a_push_at_a_height_tips_at_weight_times_lever_over_that_height() {
 
 /// A 40 mm fan over a 38 mm round hole: the hole is far wider than a vent slot, but the fan
 /// covers it, so the box is still an enclosure with the fan as its inlet; the same with the
-/// fan modelled as a reference part. The heat the air carries is ρ cp Q ΔT.
+/// fan modelled as well, which alone says nothing. The heat the air carries is ρ cp Q ΔT.
 #[test]
 fn a_fan_over_a_round_hole_wider_than_a_vent_still_makes_an_enclosure() {
     let base = "part case material PETG {\n  body = box(100, 80, h: 50)\n  void = shell 2.5\n  fanhole = cut hole(d: 38) on body.side(-x) at {z: 25} through wall\n  out = cut slot(40, 3) on body.side(+x) at {z: 15}, {z: 25}, {z: 35} through wall\n}\npart board reference {\n  pcb = box(60, 50, h: 2) at {x: 0, y: 0, z: 10}\n}\nheat 5 W in board\ncheck air_rise(case) <= 10 K\n";
-    for extra in ["fan 40 mm on case.fanhole toward +x\n", "part fan reference {\n  f = box(10, 40, h: 40) at {x: -55, y: 0, z: 5}\n}\n"] {
+    let modelled = "part fan reference {\n  f = box(10, 40, h: 40) at {x: -55, y: 0, z: 5}\n}\n";
+    let line = "fan 40 mm on case.fanhole toward +x\n";
+    for (extra, way) in [(line.to_string(), ", in)"), (format!("{modelled}{line}"), ", in)"), (line.replace("+x", "-x"), ", out)")] {
         let src = format!("{base}{extra}");
         let m = evaluate(&src);
         assert_eq!(m.errors(), 0, "{}", rendered(&m, &src));
         let c = check(&m, "air_rise(case)");
         assert_eq!(c.pass, Some(true), "{extra}: {}", c.detail);
-        assert!(c.detail.contains("40 mm fan"), "{}", c.detail);
+        assert!(c.detail.contains("40 mm fan") && c.detail.contains(way), "{}", c.detail);
         let dt = num_after(&c.detail, "air_rise is");
         let q = num_after(&c.detail, "inside,");
         let with_air = num_after(&c.detail, "W/K), ");
@@ -145,6 +147,12 @@ fn a_fan_over_a_round_hole_wider_than_a_vent_still_makes_an_enclosure() {
         close(with_air, rho * 1005.0 * q / 3600.0 * dt, 0.15, "heat carried by the air");
         // A 40 mm fan moves at most its free-air 10.2 m³/h.
         assert!(q > 1.0 && q <= 10.2, "{q}");
+    }
+    // Only named like one: which way it blows is not guessed, and nothing passes for it.
+    let m = evaluate(&format!("{base}{modelled}check temperature(board) <= 200 degC\n"));
+    for of in ["air_rise(case)", "temperature(board)"] {
+        let c = check(&m, of);
+        assert!(c.pass.is_none() && c.detail.contains("looks like a fan") && c.detail.contains("toward +x"), "{}", c.detail);
     }
     // Without a fan the 38 mm hole is an uncovered opening over 16 mm: still an enclosure,
     // the hole taken as a vent (the hot air leaves by it and the slots, by buoyancy alone).

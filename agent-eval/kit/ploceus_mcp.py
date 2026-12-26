@@ -28,6 +28,7 @@ TOOL = {
         "type": "object",
         "properties": {
             "file": {"type": "string", "description": "the design file (default design.weave)"},
+            "test": {"type": "string", "description": "also solve simulated checks (strength, heat, motion, tipping), which a build only marks `wait`: 'all', or a check or part, e.g. 'safety_factor' or 'arm'. 'all' once after the last change"},
             "section": {"type": "string", "description": "cut the parts open on a plane, e.g. 'y=0' or 'z=12'; cut material is red"},
             "view": {"type": "string", "enum": ["iso", "front", "back", "left", "right", "top", "bottom"], "description": "one large view instead of four"},
             "highlight": {"type": "string", "description": "features to colour orange, comma separated, e.g. 'vents,posts'"},
@@ -101,6 +102,10 @@ def build(args: dict) -> list[dict]:
         return [{"type": "text", "text": f"no file {f}: write it first"}]
     digest = subprocess.run([PLOCEUS, "build", f], capture_output=True, text=True)
     content = [{"type": "text", "text": (digest.stdout + digest.stderr).strip()}]
+    if args.get("test"):
+        only = [] if args["test"] == "all" else str(args["test"]).split()
+        t = subprocess.run([PLOCEUS, "test", f, *only], capture_output=True, text=True)
+        content.append({"type": "text", "text": (t.stdout + t.stderr).strip()})
     with tempfile.TemporaryDirectory() as d:
         out = Path(d) / "view.png"
         cmd = [PLOCEUS, "render", f, str(out)]

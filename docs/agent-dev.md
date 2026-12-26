@@ -26,8 +26,8 @@ last section).
   instead of ~60 s; the binary runs ~20% slower than release. Use it for all
   iteration: `cargo build --profile iter`, `cargo test --profile iter -p ploceus-kernel ...`.
   The binary is `target/iter/ploceus`.
-- `--release`: what ships and what merges are checked with (`scripts/check full`), and what the
-  speed budget measures (`scripts/check bench`). No incremental: slow to rebuild.
+- `--release`: what ships and what merges are checked with (`scripts/check full`). No incremental:
+  slow to rebuild.
 - On an overloaded machine set `CARGO_BUILD_JOBS=2`.
 
 ## One test binary per crate
@@ -74,40 +74,10 @@ path = "tests/<file>.rs"
 
 and it leaves the shared binary by itself. Today: `ploceus-eval` `rebuild_cache`,
 `round_budget` and `round_outside_outlines` (set `PLOCEUS_NO_CACHE` / `PLOCEUS_ROUND_BUDGET_S`), `ploceus-kernel` `pair_cache`
-(reads the process-wide pair-cache counters), `ploceus-cli` `bench_budget` (times builds, so
-it runs alone). Run them with `--test <file>` as before.
+(reads the process-wide pair-cache counters). Run them with `--test <file>` as before.
 
-**Wall-clock tests** run next to every other test of the crate, and the machine is shared
-with other agents' builds. Keep the limit you would assert on a quiet machine and scale it by
-how starved the test's thread is, with the crate's test helper package
-(`ploceus_<crate>_testmods::timing`, from `tools/testmods/lib.rs`):
-
-```rust
-use ploceus_kernel_testmods::timing;
-
-let slow = timing::starved();           // 1.0 with a core free; 3.0 if this thread gets a third
-let t = std::time::Instant::now();
-let b = build_it();
-let ms = t.elapsed().as_secs_f64() * 1e3;
-assert!(ms < timing::scale(400.0, slow), "{ms} ms");          // or timing::limit(Duration, slow)
-
-// Work that can be repeated (a copy placed again): best of 3, scaled the same way.
-let (b, _) = timing::within(Duration::from_millis(50), 3, || place_copy()).unwrap_or_else(|e| panic!("{e}"));
-```
-
-`starved()` times a fixed ~2 ms spin and divides wall time by the thread's CPU time, so on a
-quiet machine the factor is 1 and the assertion is exactly the unscaled one. Ratios between
-two timings of the same test (`warm < cold / 3`) need no scaling.
-
-FEA tests in ploceus-eval hold `ploceus_eval::sim::fea::test_turn(timing::starved())`: one FEA
-test at a time, and the simulation budgets (2 s per build, 20 s fine) scaled the same way
-while the turn is held, so a budgeted solve finishes under load. (The budgets decide only
-whether FEA, thermal and CFD answer, never what: a run that cannot finish refuses with "did
-not finish within its budget", so a scaled budget changes no figure.) A time
-limit asserted under the turn must use at least that factor (the budget it bounds grew by it):
-`let slow = timing::starved(); let _t = test_turn(slow); ... timing::scale(6.0, slow)`.
-
-`scripts/check` also retries a failed wall-clock test alone before it reports it.
+**No test says how fast something is.** How long a thing takes hangs on what else the machine does,
+and such tests failed on good code. Time a change with `scripts/profile` or `scripts/compare-edits`.
 
 ## scripts/warm-worktree
 
@@ -145,7 +115,7 @@ The test tiers. Builds the tests, runs them, and prints only what failed.
 scripts/check quick              # iter: crates your branch changed + the crates above them
 scripts/check crate kernel       # iter: one crate (ploceus-kernel or kernel)
 scripts/check full               # release, whole workspace: what a merge needs
-scripts/check bench              # release: the speed budget (bench_budget) alone
+scripts/check nightly            # release: the slow ones `full` leaves out (#[ignore = "nightly: why"])
 scripts/check crate eval fits::         # a test filter (same as: -- fits::)
 scripts/check crate eval -- --ignored   # anything after -- goes to every test binary
 ```
@@ -172,14 +142,13 @@ integration -- warm::` is the Mac; `git add` new files first, the snapshot leave
 ones). What it asks of the system is in
 `warm/sys_unix.rs` and `warm/sys_windows.rs`. What a design's folder holds is part
 of a step's key except for files no design reads (`cache::NEVER_READ`): a new kind of file that
-designs can read must not be in that list. A process-wide switch that changes results (as
-`--sim fine`) must be in `cache::surroundings`.
+designs can read must not be in that list. A process-wide switch that changes results must
+be in `cache::surroundings`.
 
 `quick` diffs against the merge base with the main checkout's branch (`--base REF` to pick
 another), counting uncommitted and untracked files. A change under `examples/`, `corpus/` or
 `agent-eval/` tests ploceus-eval and ploceus-cli; `scripts/` tests ploceus-cli (its `dev_tools`
-test); the root Cargo.toml or Cargo.lock tests everything; `docs/` tests nothing. `quick` and `crate` skip `bench_budget` (it must time the
-release build: `scripts/check bench`).
+test); the root Cargo.toml or Cargo.lock tests everything; `docs/` tests nothing.
 
 Output, failures first:
 
@@ -648,8 +617,8 @@ classify`; older commits are read from `ploceus build`, which cannot see `invali
 
 ## scripts/remote: run heavy work on the second machine
 
-A second machine you can reach over ssh takes long runs, so this one stays responsive for builds
-and the bench. Name it once per checkout: `git config ploceus.remote HOST` (or `$PLOCEUS_REMOTE`).
+A second machine you can reach over ssh takes long runs, so this one stays responsive for
+builds. Name it once per checkout: `git config ploceus.remote HOST` (or `$PLOCEUS_REMOTE`).
 
 ```bash
 scripts/remote run -- scripts/check full                 # start, wait (100 s default), print, exit with its code
@@ -664,9 +633,6 @@ scripts/remote status                                    # jobs, queue, load, fr
 - One job at a time (the remote has disk for one build cache); others queue. The cache stays
   warm, so a job after a small change rebuilds in seconds. Build first inside the command
   (`cargo build --profile iter -p ploceus-cli && target/iter/ploceus corpus`).
-- Never for `ploceus bench` or `scripts/check bench` (refused): the budgets and the wall-clock test
-  limits were recorded on this laptop. Timing-sensitive tests may differ there; trust a timing
-  failure only when it also fails here.
 - Use it for: `scripts/check full`, whole-crate test runs, `ploceus corpus`, `ploceus sweep-all`,
   `fuzz_nightly` campaigns, metamorphic runs.
 
@@ -682,8 +648,8 @@ processors. Two things break that, and neither shows on the machine it is writte
   before looping where the order can reach a result, and break ties in a sort (`in_order` and
   `by_length` in `ploceus-sim/src/tetmesh.rs`).
 
-What a time limit cuts short ("not tried in time", an FEA out of its budget) does depend on the
-machine, and says so.
+No answer hangs on a clock: work is limited by steps, sizes and counts. What a cap on processor time
+set from outside cuts short says so, and passes nothing.
 
 ## Recorded cases tell the truth: four outcomes, records, clusters
 
@@ -813,6 +779,32 @@ identities Ploceus's results obey), `ploceus-only`, `occt-only` (Ploceus refused
 refusal another kernel can do), `both-refuse`. OCCT is a test oracle only. Python 3.15 has
 no OCP wheels, so make an environment for it with
 `python3.13 -m venv /tmp/ocpvenv && /tmp/ocpvenv/bin/pip install cadquery-ocp`.
+
+## Are the checks right? scripts/known-answers and scripts/against-calculix
+
+Two ways to find a wrong answer that no one wrote a test for. Run both after a change to the solver
+(`ploceus-sim`) or to how the evaluator sets a solve up (`ploceus-eval/src/sim`, `studies.rs`).
+
+```bash
+scripts/known-answers --n 6 --seed 1                 # random assemblies, each solved up to six times
+scripts/known-answers --only strut --change "turned" # one kind, one change
+scripts/against-calculix design.weave --bin target/iter/ploceus
+```
+
+`known-answers` makes random designs (bolted, pinned and glued parts, bent levers, struts) and
+changes each in a way whose effect is known: twice the load halves the safety, while turning it,
+writing its lines in another order or putting a loose part beside it changes nothing. It says
+nothing about whether the first answer is right, only that it hangs on something it must not. An
+answer "not proven" counts too. A bolted design takes several minutes a solve.
+
+`against-calculix` has [CalculiX](https://www.calculix.org) solve the same mesh with the same
+supports and forces, and compares moves, stresses, buckling factors and frequencies. The solver
+writes its input with `PLOCEUS_SIM_WRITE=<folder>`. It judges the equations and their solution, not
+the mesh or how the design was read. For parts that press on each other CalculiX finds by itself what
+touches and what slides; screws pull there with what they pull with here. That takes it 5 to 30 minutes a
+mesh, and right where two round parts touch each program has its own facets, so there the difference is
+only told. Ask CalculiX for buckling factors exactly (`*BUCKLE 2, 1e-8`): at its usual thousandth it
+passed over the lowest one of a bent lever, and said 8,494 where it is 1,485.
 
 ## Tests for these tools
 

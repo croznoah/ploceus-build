@@ -6,7 +6,7 @@ use ploceus_eval::{Model, evaluate, sim::fea::field};
 
 fn bracket(print: &str, printer: &str, core: &str) -> String {
     format!(
-        "printer {{ material: PETG{printer} }}\npart b {print} {{\n  plate = box(50, 5, h: 60)\n  arm = add box(30, 12, h: 60) on plate.side(+y) at {{z: 45}}\n{core}}}\nfixed b.plate.side(-y)\nload 20 N on b.arm.side(+z)\ncheck safety_factor(b) >= 2\n"
+        "printer {{ material: PETG{printer} }}\npart b {print} {{\n  plate = box(50, 5, h: 60)\n  arm = add box(30, 12, h: 60) on plate.side(+y) at {{z: 45}}\n{core}}}\nfixed b.plate.side(-y)\nload 20 N on b.arm.side(+z) toward -z\ncheck safety_factor(b) >= 2\n"
     )
 }
 
@@ -24,7 +24,7 @@ fn strength_and_printing_put_the_same_side_down() {
         let strength = note(&m, "N0600");
         assert!(strength.contains(&format!("its {side} side")), "{print}: {side}: {strength}");
         // The app's own solve, outside the build, too.
-        let f = std::thread::scope(|s| s.spawn(|| field(&m, "b", "main", false)).join().unwrap()).unwrap();
+        let f = std::thread::scope(|s| s.spawn(|| field(&m, "b", "main")).join().unwrap()).unwrap();
         assert!(f.notes.iter().any(|n| n.contains(&format!("its {side} side"))), "{print}: {side}: {:?}", f.notes);
         // Along y, the arm is across the layers only lying on a y side.
         assert_eq!(strength.contains("(across the layers)"), side.ends_with('y'), "{print}: {strength}");

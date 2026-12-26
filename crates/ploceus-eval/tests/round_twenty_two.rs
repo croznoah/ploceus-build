@@ -16,7 +16,7 @@ fn warned(m: &Model, code: &str) -> usize {
 }
 
 /// A post was 7.8 times strong enough by hand formulas, and 1.7 by the solve another check ran on
-/// it: both checks go by the solve, whichever is written first.
+/// it: every check goes by the solve, alone or beside others.
 #[test]
 fn a_part_has_one_strength() {
     let of = |checks: &str| {
@@ -25,7 +25,7 @@ fn a_part_has_one_strength() {
         ))
     };
     let alone = of("check safety_factor(stand) >= 1.01\ncheck deflection(stand) <= 50 mm\n");
-    assert!(!check(&alone, "safety_factor").detail.contains("[FEA"), "not a case for hand formulas: {}", check(&alone, "safety_factor").detail);
+    assert!(check(&alone, "safety_factor").detail.contains("[FEA"), "{}", check(&alone, "safety_factor").detail);
     let bends = check(&alone, "deflection").detail.split(" mm").next().and_then(|s| s.rsplit(' ').next()).and_then(|s| s.parse::<f64>().ok()).expect("how far it bends");
     let near = of(&format!("check safety_factor(stand) >= 1.01\ncheck deflection(stand) <= {} mm\n", bends * 1.1));
     for c in ["safety_factor", "deflection"] {
@@ -117,6 +117,7 @@ fn a_bought_hinge_turns() {
 /// The gap from a chamfer round a bore to the pin in it was measured square to the chamfer, past its
 /// edge: 0.11 mm into the pin, pressed there at 1100 MPa.
 #[test]
+#[ignore = "nightly: ten minutes of contact"]
 fn a_chamfered_seat_does_not_bite_its_pipe() {
     let m = built(
         "part pipe material steel reference { tube = tube(od: 25, id: 19, h: 160) at {x: 0, y: -80, z: 30} along +y }

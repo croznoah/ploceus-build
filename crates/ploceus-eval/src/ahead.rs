@@ -110,6 +110,7 @@ impl Ev {
             as_written: Vec::new(),
             swell: None,
             sim_variant: self.sim_variant,
+            run: self.run.clone(),
             mounted: self.mounted,
             endless: self.endless.clone(),
             held_loads: self.held_loads.clone(),
@@ -296,6 +297,7 @@ impl Phases {
         }
         // The checks that wait for the loads: those met so far, or (begun early) all there are.
         let asked = if ev.sim_checks.is_empty() { crate::sim::all_checks(ev, file) } else { ev.sim_checks.iter().map(crate::sim::Deferred::copy).collect() };
+        let asked: Vec<crate::sim::Deferred> = asked.into_iter().filter(|d| ev.run.wants(&crate::expr::check_text(&d.expr))).collect();
         let given = Arc::new((ev.copy(), src.to_string(), file.clone(), units.to_vec(), model.clone(), Setup::here(), asked));
         let (now, next) = (at.clone(), AtomicUsize::new(0));
         let _offer = ploceus_kernel::par::offer(move || {
@@ -303,6 +305,7 @@ impl Phases {
                 let (phase, with) = *PIECES.get(next.fetch_add(1, Ordering::Relaxed))?;
                 if phase as usize <= now.load(Ordering::Relaxed)
                     || (given.6.is_empty() && phase == Phase::Simulations)
+                    || (matches!(phase, Phase::Simulations | Phase::Physics) && given.0.run.solve == crate::asked::Which::None)
                     || (given.0.parts.len() < 2 && matches!(phase, Phase::Overlaps | Phase::Gaps | Phase::Locked | Phase::Motion | Phase::Loops))
                 {
                     continue;

@@ -79,7 +79,7 @@ fn a_part_no_reduced_model_fits_is_still_optimized_through_fea() {
     let out = Command::new(env!("CARGO_BIN_EXE_ploceus"))
         .current_dir(&root)
         .env("PLOCEUS_SIM_CACHE", "off")
-        .args(["optimize", file.to_str().unwrap(), "--vary", "arm_t=3:9:1.5", "--minimize", "mass", "--require", "checks", "--time", "90s"])
+        .args(["optimize", file.to_str().unwrap(), "--vary", "arm_t=3:9:1.5", "--minimize", "mass", "--require", "checks"])
         .output()
         .unwrap();
     let (code, out, err) = (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());

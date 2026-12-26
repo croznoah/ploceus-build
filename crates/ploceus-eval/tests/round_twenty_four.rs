@@ -19,7 +19,7 @@ fn value(c: &ploceus_eval::CheckReport) -> f64 {
 /// rib helps it.
 #[test]
 fn a_spacer_is_squeezed_and_not_bent() {
-    let m = built("part s material steel {\n  body = tube(od: 20, id: 11, h: 25)\n  ease = chamfer body.bottom.edges 0.5\n  lead = chamfer body.top.edges 0.5\n}\nfixed s.body.bottom\nload 27000 N on s.body.top\ncheck safety_factor(s) >= 3\n");
+    let m = built("part s material steel {\n  body = tube(od: 20, id: 11, h: 25)\n  ease = chamfer body.bottom.edges 0.5\n  lead = chamfer body.top.edges 0.5\n}\nfixed s.body.bottom\nload 27000 N on s.body.top toward -z\ncheck safety_factor(s) >= 3\n");
     let c = check(&m, "safety_factor");
     // (Its ends are chamfered: they carry on that much less.)
     let hand = 235.0 / (27000.0 / (std::f64::consts::FRAC_PI_4 * (361.0 - 144.0)));

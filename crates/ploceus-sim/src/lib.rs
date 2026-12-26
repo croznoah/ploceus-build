@@ -11,6 +11,7 @@ pub mod material;   // what parts are made of: the material type, the printed pl
 pub mod stock;      // metals, stock and moulded plastics, wood, composites, rubber
 pub mod tetmesh;    // tetrahedral mesher from a closed triangle mesh
 pub mod fea;        // linear static FEA, quadratic tets, sparse solver, adaptive refinement
+pub mod judge;      // what of a solve counts: found from the part's shape, never from the mesh
 pub mod layer;      // one layer of elements through thin parts
 pub mod sparse;     // sparse matrices, preconditioned CG, Lanczos/eigen
 pub(crate) mod direct; // exact factors, for slender parts and equations solved many times
@@ -21,6 +22,7 @@ pub mod nonlinear;  // large bending, rubbery materials
 mod spine;          // how joined parts move about each other, to solve them in fewer steps
 pub mod assembly;   // several parts pressed, glued and screwed together
 pub mod lighten;    // where material carries nothing: topology optimisation
+mod calculix;       // what was solved, written for CalculiX to solve as well
 pub mod buckling;   // linear eigenvalue buckling
 pub mod fatigue;    // cycles to failure from S-N tables
 pub mod infill;     // solid walls round sparse infill, for the FEA

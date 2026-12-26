@@ -31,7 +31,7 @@ class WorkbenchTests(unittest.TestCase):
         self.s.start("A 20 mm cube")
 
     def cli(self, *args, success=True):
-        r = subprocess.run([run.PLOCEUS, *args], cwd=self.root, text=True, capture_output=True, timeout=15)
+        r = subprocess.run([run.PLOCEUS, *args], cwd=self.root, text=True, capture_output=True, timeout=180)
         self.assertEqual(r.returncode == 0, success, r.stdout + r.stderr)
         return r.stdout + r.stderr
 
@@ -141,6 +141,16 @@ ploceus render design.weave a.png --view iso --max-dim 672x476 --then b.png --vi
         self.s.path.write_text(BOX.replace(">= 20", ">= 30"))
         self.assertTrue(self.s.check())
 
+    def test_a_design_is_not_done_before_its_simulated_checks_ran(self):
+        self.s.path.write_text("printer { nozzle: 0.4 mm, layer: 0.2 mm }\npart arm material PETG {\n  body = box(80, 20, h: 8)\n}\nfixed arm.body.side(-x)\n"
+                               "load 10 N on arm.body.side(+x) toward -z\ncheck safety_factor(arm) >= 2\n")
+        with mock.patch.dict(os.environ, {"PLOCEUS_SIM_CACHE": str(self.s.state / "kept")}):
+            said = self.s.check()[0]["text"]
+            self.assertIn("safety_factor(arm) >= 2", said)
+            self.assertIn("ploceus test design.weave", said)
+            self.cli("test", "design.weave")
+            self.assertEqual(self.s.check(), [])
+
     def test_shell_limits_are_documented_and_named_when_hit(self):
         desc = wb.SHELL_TOOL["description"]
         self.assertIn(f"{wb.WALL_LIMIT} s wall clock", desc)
@@ -148,7 +158,8 @@ ploceus render design.weave a.png --view iso --max-dim 672x476 --then b.png --vi
         said = wb.limit_message("ploceus build design.weave & sleep 90", None, True)
         self.assertTrue(said.startswith(f"Shell killed after {wb.WALL_LIMIT} s"), said)
         self.assertIn("it was running: ploceus build design.weave & sleep 90", said)
-        self.assertIn("fine: true", said)
+        self.assertIn("simulates nothing", said)
+        self.assertIn("one check per call", wb.limit_message("ploceus test design.weave", None, True))
         self.assertIn("Background jobs", said)
         self.assertIn("out of memory", wb.limit_message("ploceus sweep d.weave", 128 + 9, False))
         self.assertIsNone(wb.limit_message("ploceus build a.weave 2>&1 && ls", 1, False))

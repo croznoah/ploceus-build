@@ -84,9 +84,6 @@ fn main() {
             "--snapshot" => snapshots = true,
             "--verify" => verify = true,
             "--phases" => phases = true,
-            // Simulation budgets this many times as long: what is solved is then the same however
-            // fast the machine or the code is.
-            "--budget" => ploceus_eval::sim::set_test_budget_scale(args.next().and_then(|n| n.parse().ok()).expect("--budget N")),
             _ => files.push(a),
         }
     }

@@ -13,7 +13,7 @@ use ploceus_lang::units::{Dim, trim};
 use std::f64::consts::PI;
 
 pub const SHAPES: &[&str] = &["box", "block", "plate", "rounded_box", "rounded_plate", "cylinder", "cone", "tube", "slot", "port", "hole", "pocket", "polygon", "stroke", "revolve", "gear", "sphere", "ellipsoid", "dome", "hex", "cutout", "fit", "rib", "gusset", "web", "boss"];
-const FUNCS: &[&str] = &["size", "corners", "row", "grid", "hexgrid", "circle", "around", "edges", "min", "max", "abs", "round_down", "round_up", "sqrt", "pow", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "material", "law", "clearance"];
+pub(crate) const FUNCS: &[&str] = &["size", "corners", "row", "grid", "hexgrid", "circle", "around", "edges", "min", "max", "abs", "round_down", "round_up", "sqrt", "pow", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "material", "law", "clearance"];
 
 pub(crate) type R<T> = Result<T, Fail>;
 
@@ -1635,41 +1635,7 @@ impl Ev {
             _ if crate::sculpt::NAMES.contains(&n) => crate::sculpt::call(n, &mut a, s)?,
             _ if crate::texture::NAMES.contains(&n) => crate::texture::call(n, &mut a, s)?,
             _ => {
-                let mut cands: Vec<&str> = SHAPES.to_vec();
-                cands.extend(FUNCS);
-                cands.extend(crate::freeform::NAMES);
-                cands.extend(crate::text::NAMES);
-                cands.extend(crate::import::NAMES);
-                cands.extend(crate::sculpt::NAMES);
-                cands.extend(crate::texture::NAMES);
-                cands.extend(crate::mech::NAMES);
-                if crate::checks::MEASURES.contains(&n) {
-                    return Err(Fail::D(Diag::error("E0316", format!("`{n}(…)` is a measure: it is for a `check`, not for a size or a `let`"), ns)
-                        .fix(format!("one `check` line for each, against a number worked out from the params: `check {n}(…) >= …`"))));
-                }
-                let d = Diag::error("E0316", format!("unknown shape or function `{n}`"), ns);
-                // Words from other CAD tools, said the way this language says them.
-                let other = match n {
-                    "torus" | "ring" | "donut" => Some("a ring is a round outline turned round an axis away from it: `revolve(polygon([13, -6, 6], [25, -6, 6], [25, 6, 6], [13, 6, 6]))` is a 12 mm bar bent into a ring (each corner rounded by 6); a flat ring is a `tube(d:, t:, h:)`"),
-                    "rotate" | "rotation" | "turn" => Some("turn a feature with the `spin: 30 deg` clause (about its face's normal) or `tilt:`"),
-                    "translate" | "move" | "offset_by" => Some("place a feature with `on <part>.<face>` and `at {x:, y:}`, or `at {x:, y:, z:}` in the world"),
-                    "extrude" | "linear_extrude" => Some("an outline gets its height directly: `polygon([x, y], …, h: 10)`, `spline(…, h: 10)`"),
-                    "rotate_extrude" => Some("`revolve(polygon(…))`"),
-                    "union" => Some("join with `add`: `x = add box(…) on body.top`"),
-                    "difference" | "subtract" => Some("remove with `cut`: `x = cut box(…) on body.top`"),
-                    "intersection" | "intersect" => Some("there is no intersection yet: cut away what is outside instead"),
-                    "cube" | "cuboid" => Some("`box(w, d, h: )`"),
-                    "cylinder_hole" | "drill" | "bore" => Some("`cut hole(d: 3, depth: 6)` or `hole(M3 clearance)`"),
-                    "round" => Some("to the nearest whole number: `floor(x + 0.5)`; to a tenth: `floor(x * 10 + 0.5) / 10`"),
-                    "circle" => Some("as a shape: `cylinder(d:, h:)`; `circle(n, d:)` is a pattern of points for `at`"),
-                    _ => None,
-                };
-                let all: Vec<&str> = SHAPES.iter().chain(crate::freeform::NAMES).chain(crate::text::NAMES).chain(crate::import::NAMES).chain(crate::sculpt::NAMES).chain(crate::texture::NAMES).chain(crate::mech::NAMES).copied().chain(crate::stdparts::shape_names()).collect();
-                return Err(Fail::D(match (other, suggest(n, cands)) {
-                    (Some(t), _) => d.fix(t.to_string()),
-                    (None, Some(x)) => d.fix(format!("did you mean `{x}`?")),
-                    (None, None) => d.fix(format!("shapes: {}", all.join(", "))),
-                }));
+                return Err(Fail::D(unknown_call(n, ns)));
             }
         };
         Ok(v)
@@ -1685,6 +1651,45 @@ impl Ev {
             }
         }
         Ok(a)
+    }
+}
+
+/// A shape or function nothing has the name of.
+pub(crate) fn unknown_call(n: &str, ns: Span) -> Diag {
+    let mut cands: Vec<&str> = SHAPES.to_vec();
+    cands.extend(FUNCS);
+    cands.extend(crate::freeform::NAMES);
+    cands.extend(crate::text::NAMES);
+    cands.extend(crate::import::NAMES);
+    cands.extend(crate::sculpt::NAMES);
+    cands.extend(crate::texture::NAMES);
+    cands.extend(crate::mech::NAMES);
+    if crate::checks::MEASURES.contains(&n) {
+        return Diag::error("E0316", format!("`{n}(…)` is a measure: it is for a `check`, not for a size or a `let`"), ns)
+            .fix(format!("one `check` line for each, against a number worked out from the params: `check {n}(…) >= …`"));
+    }
+    let d = Diag::error("E0316", format!("unknown shape or function `{n}`"), ns);
+    // Words from other CAD tools, said the way this language says them.
+    let other = match n {
+        "torus" | "ring" | "donut" => Some("a ring is a round outline turned round an axis away from it: `revolve(polygon([13, -6, 6], [25, -6, 6], [25, 6, 6], [13, 6, 6]))` is a 12 mm bar bent into a ring (each corner rounded by 6); a flat ring is a `tube(d:, t:, h:)`"),
+        "rotate" | "rotation" | "turn" => Some("turn a feature with the `spin: 30 deg` clause (about its face's normal) or `tilt:`"),
+        "translate" | "move" | "offset_by" => Some("place a feature with `on <part>.<face>` and `at {x:, y:}`, or `at {x:, y:, z:}` in the world"),
+        "extrude" | "linear_extrude" => Some("an outline gets its height directly: `polygon([x, y], …, h: 10)`, `spline(…, h: 10)`"),
+        "rotate_extrude" => Some("`revolve(polygon(…))`"),
+        "union" => Some("join with `add`: `x = add box(…) on body.top`"),
+        "difference" | "subtract" => Some("remove with `cut`: `x = cut box(…) on body.top`"),
+        "intersection" | "intersect" => Some("there is no intersection yet: cut away what is outside instead"),
+        "cube" | "cuboid" => Some("`box(w, d, h: )`"),
+        "cylinder_hole" | "drill" | "bore" => Some("`cut hole(d: 3, depth: 6)` or `hole(M3 clearance)`"),
+        "round" => Some("to the nearest whole number: `floor(x + 0.5)`; to a tenth: `floor(x * 10 + 0.5) / 10`"),
+        "circle" => Some("as a shape: `cylinder(d:, h:)`; `circle(n, d:)` is a pattern of points for `at`"),
+        _ => None,
+    };
+    let all: Vec<&str> = SHAPES.iter().chain(crate::freeform::NAMES).chain(crate::text::NAMES).chain(crate::import::NAMES).chain(crate::sculpt::NAMES).chain(crate::texture::NAMES).chain(crate::mech::NAMES).copied().chain(crate::stdparts::shape_names()).collect();
+    match (other, suggest(n, cands)) {
+        (Some(t), _) => d.fix(t.to_string()),
+        (None, Some(x)) => d.fix(format!("did you mean `{x}`?")),
+        (None, None) => d.fix(format!("shapes: {}", all.join(", "))),
     }
 }
 

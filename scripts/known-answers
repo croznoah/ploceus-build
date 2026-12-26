@@ -1,0 +1,352 @@
+#!/usr/bin/env python3
+"""Random designs whose answers must move in a known way.
+
+    scripts/known-answers [--n 20] [--seed 1] [--jobs 2] [--bin target/release/ploceus] [--out DIR] [--only KIND]
+
+Each design is a random assembly or part (most of them of several parts: suspension arms, bolted
+brackets, struts, levers). It is solved as it is, and again changed in a way whose effect is known:
+twice the loads, turned a quarter round, everything twice as large, its lines in another order, a
+loose part beside it. An answer that does not move as it must is wrong, whatever it is. No answer at
+all is counted too. Prints one line per design and a list of what broke; exit 1 if anything did.
+"""
+import argparse, concurrent.futures as cf, math, os, random, re, subprocess, sys, tempfile, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Each answer may be off by about 5 %, so two of them by twice that.
+NEAR = 0.10
+
+
+class Design:
+    """Parts as solids in mm, written out turned, scaled or in another order."""
+
+    def __init__(self):
+        self.parts, self.hardware, self.held, self.loads, self.checks = [], [], [], [], []
+        # Not of these: standard screws have no second size, and where parts press and slip an answer
+        # does not go with the load, only never the other way.
+        self.never, self.presses = (), False
+
+    def part(self, name, material, *features, note=""):
+        self.parts.append((name, material, features, note))
+
+    def write(self, load=1.0, turn=False, size=1.0, shuffle=None, beside=False):
+        n = lambda x: f"{x:.5f}".rstrip("0").rstrip(".") or "0"
+        s = size
+
+        def way(d):
+            return {"+x": "+y", "-x": "-y", "+y": "-x", "-y": "+x"}.get(d, d) if turn else d
+
+        def at(p):
+            x, y, z = (s * c for c in p)
+            return f"{{x: {n(-y)}, y: {n(x)}, z: {n(z)}}}" if turn else f"{{x: {n(x)}, y: {n(y)}, z: {n(z)}}}"
+
+        def at2(p):
+            x, y = (s * c for c in p)
+            return f"{{x: {n(-y)}, y: {n(x)}}}" if turn else f"{{x: {n(x)}, y: {n(y)}}}"
+
+        def face(text):
+            return re.sub(r"\(([+-][xy])\)", lambda m: f"({way(m[1])})", text)
+
+        def shape(f):
+            kind = f[0]
+            if kind == "box":
+                _, (x, y, z), p = f
+                x, y = (y, x) if turn else (x, y)
+                return f"box({n(s * x)}, {n(s * y)}, h: {n(s * z)}) at {at(p)}"
+            if kind == "rod":
+                # along x, y or z, from its first end
+                _, d, l, axis, p = f
+                return f"cylinder(d: {n(s * d)}, h: {n(s * l)}) at {at(p)} along {way(axis)}"
+            if kind == "tube":
+                _, d, wall, l, axis, p = f
+                return f"tube(od: {n(s * d)}, id: {n(s * (d - 2 * wall))}, h: {n(s * l)}) at {at(p)} along {way(axis)}"
+            if kind == "holes":
+                # what they are for, how deep (none: through), on which face, where in the part
+                _, what, deep, on, points = f
+                return f"hole({what}{f', depth: {n(s * deep)}' if deep else ''}) on {face(on)} at " + ", ".join(map(at2, points)) + ("" if deep else " through")
+            raise ValueError(kind)
+
+        blocks = []
+        for name, material, features, note in self.parts:
+            lines = [f"part {name} material {material}{note} {{"]
+            lines += [f"  {fn} = {'cut ' if cut else 'add ' if i else ''}{shape(f)}" for i, (fn, cut, f) in enumerate(features)]
+            blocks.append("\n".join(lines + ["}"]))
+        if beside:
+            blocks.append(f"part bystander material steel {{ b = box({n(s*9)}, {n(s*9)}, h: {n(s*9)}) at {at((900, 700, 0))} }}")
+        rest = [face(h) for h in self.hardware] + [f"fixed {face(h)}" for h in self.held]
+        for case, loads in self.loads:
+            body = [f"  load {n(f * load * s * s)} N on {face(where)} toward {way(d)}" for f, where, d in loads]
+            rest.append(f"loadcase {case} {{\n" + "\n".join(body) + "\n}")
+        if shuffle is not None:
+            r = random.Random(shuffle)
+            r.shuffle(blocks), r.shuffle(rest)
+        return "\n".join(blocks + rest + [f"check {c}" for c in self.checks]) + "\n"
+
+
+METALS = ["steel", "s355", "al6061", "ss304"]
+
+
+def arm(r):
+    """A suspension arm: two rods from a bush block to a joint block, welded or in one piece."""
+    d = Design()
+    m, l, dia = r.choice(METALS), r.uniform(140, 320), r.uniform(14, 30)
+    gap = r.uniform(2.2, 4.0) * dia
+    t = 1.5 * dia
+    d.part("arm", m,
+           ("bush", False, ("box", (t, gap + t, t), (0, 0, 0))),
+           ("front", False, ("rod", dia, l, "+x", (0, gap / 2, t / 2))),
+           ("rear", False, ("rod", dia, l, "+x", (0, -gap / 2, t / 2))),
+           ("joint", False, ("box", (t, gap + t, t), (l, 0, 0))))
+    d.held = ["arm.bush.side(-x)"]
+    w = r.uniform(300, 1500)
+    d.loads = [("brake", [(w, "arm.joint.side(+x)", "+y"), (w / 3, "arm.joint.top", "-z")]), ("bump", [(1.4 * w, "arm.joint.top", "-z")])]
+    d.checks = ["safety_factor(arm) >= 1.5", "deflection(arm) <= 2 mm"]
+    return d
+
+
+def glued_arm(r):
+    """The same of three parts joined at their faces: rods between two blocks."""
+    d = Design()
+    m, l, dia = r.choice(METALS), r.uniform(120, 260), r.uniform(14, 26)
+    gap = r.uniform(2.2, 3.5) * dia
+    t = 1.5 * dia
+    d.part("base", m, ("b", False, ("box", (t, gap + t, t), (-t / 2, 0, 0))))
+    d.part("front", m, ("r", False, ("rod", dia, l, "+x", (0, gap / 2, t / 2))))
+    d.part("rear", m, ("r", False, ("rod", dia, l, "+x", (0, -gap / 2, t / 2))))
+    d.part("tip", m, ("b", False, ("box", (t, gap + t, t), (l + t / 2, 0, 0))))
+    d.held = ["base.b.side(-x)"]
+    w = r.uniform(300, 1200)
+    d.loads = [("bump", [(w, "tip.b.top", "-z")]), ("brake", [(w, "tip.b.side(+x)", "+y")])]
+    d.checks = ["assembly_safety(front, glued: true) >= 1.5", "assembly_safety(tip, glued: true) >= 1.5"]
+    return d
+
+
+def strut(r):
+    """A long rod or tube pressed between two plates: it may well buckle."""
+    d = Design()
+    m, l, dia = r.choice(METALS), r.uniform(150, 500), r.uniform(6, 20)
+    p = 3 * dia
+    d.part("foot", m, ("b", False, ("box", (p, p, dia), (0, 0, 0))))
+    f = ("rod", dia, l, "+z", (0, 0, dia)) if r.random() < 0.5 else ("tube", dia, 0.15 * dia, l, "+z", (0, 0, dia))
+    d.part("rod", m, ("r", False, f))
+    d.part("cap", m, ("b", False, ("box", (p, p, dia), (0, 0, dia + l))))
+    d.held = ["foot.b.bottom"]
+    euler = math.pi**2 * 2e5 * math.pi * dia**4 / 64 / (4 * l * l)
+    d.loads = [("press", [(euler * r.uniform(0.05, 0.6), "cap.b.top", "-z")])]
+    d.checks = ["assembly_safety(rod, glued: true) >= 2"]
+    return d
+
+
+def lever(r):
+    """One bent bar with a boss and a bore, loaded two ways."""
+    d = Design()
+    m, l = r.choice(METALS + ["PETG", "pom"]), r.uniform(60, 160)
+    b, h, o = r.uniform(10, 24), r.uniform(8, 20), r.uniform(20, 60)
+    bore = r.uniform(0.3, 0.6) * b
+    d.part("lever", m,
+           ("bar", False, ("box", (l, b, h), (l / 2, 0, 0))),
+           ("horn", False, ("box", (h, b, o), (l - h / 2, 0, h))),
+           ("bore", True, ("rod", bore, 3 * h, "+z", (0.55 * l, 0, -h))))
+    d.held = ["lever.bar.side(-x)"]
+    w = r.uniform(2, 6) * b * h * h / l * (0.15 if m in ("PETG", "pom") else 1)
+    d.loads = [("push", [(w, "lever.horn.side(+x)", "-x")]), ("side", [(0.5 * w, "lever.horn.top", "+y")])]
+    d.checks = ["safety_factor(lever) >= 1.5", "deflection(lever) <= 2 mm", "stress(lever, case: push) <= 100 MPa"]
+    return d
+
+
+def rocker(r):
+    """A bell crank turning on a bearing: a push rod in one arm's bore, the damper's in the other's."""
+    d = Design()
+    m, a, b = r.choice(METALS), r.uniform(45, 90), r.uniform(35, 80)
+    t, pivot = r.uniform(8, 16), r.uniform(12, 24)
+    pin = r.uniform(0.4, 0.6) * pivot
+    boss, eye, web = 1.8 * pivot, 2.2 * pin, 1.2 * pin
+    d.part("rocker", m,
+           ("hub", False, ("rod", boss, 1.6 * t, "+z", (0, 0, 0))),
+           ("long", False, ("box", (a, web, t), (a / 2, 0, 0))),
+           ("short", False, ("box", (web, b, t), (0, b / 2, 0))),
+           ("tip", False, ("rod", eye, t, "+z", (a, 0, 0))),
+           ("end", False, ("rod", eye, t, "+z", (0, b, 0))),
+           ("pivot", True, ("rod", pivot, 6 * t, "+z", (0, 0, -2 * t))),
+           ("rod_eye", True, ("rod", pin, 6 * t, "+z", (a, 0, -2 * t))),
+           ("damper_eye", True, ("rod", pin, 6 * t, "+z", (0, b, -2 * t))))
+    d.held = ["rocker.pivot"]
+    w = r.uniform(8, 30) * pin * t
+    # (The two turn it opposite ways, by as much.)
+    d.loads = [("bump", [(w, "rocker.rod_eye", "+y"), (w * a / b, "rocker.damper_eye", "+x")]), ("side", [(0.2 * w, "rocker.tip.top", "+z")])]
+    d.checks = ["safety_factor(rocker) >= 1.5", "deflection(rocker) <= 2 mm"]
+    return d
+
+
+def upright(r):
+    """A wheel upright: the bearing's load in its big bore, the brake's on a lug, held by two eyes."""
+    d = Design()
+    m, bearing = r.choice(METALS), r.uniform(35, 65)
+    t, wall = r.uniform(14, 26), r.uniform(6, 12)
+    ring, eye = bearing + 2 * wall, r.uniform(8, 14)
+    up, down = r.uniform(0.9, 1.3) * ring, r.uniform(0.9, 1.3) * ring
+    wide = 0.5 * ring
+    d.part("upright", m,
+           ("ring", False, ("rod", ring, t, "+z", (0, 0, 0))),
+           ("upper", False, ("box", (wide, up, t), (0, up / 2, 0))),
+           ("lower", False, ("box", (wide, down, t), (0, -down / 2, 0))),
+           ("lug", False, ("box", (0.8 * ring, 0.35 * ring, 0.6 * t), (0.4 * ring, 0.1 * ring, 0))),
+           ("bore", True, ("rod", bearing, 6 * t, "+z", (0, 0, -2 * t))),
+           ("top_eye", True, ("rod", eye, 6 * t, "+z", (0, up - 1.2 * eye, -2 * t))),
+           ("low_eye", True, ("rod", eye, 6 * t, "+z", (0, -down + 1.2 * eye, -2 * t))))
+    d.held = ["upright.top_eye", "upright.low_eye"]
+    w = r.uniform(1.5, 5) * bearing * t
+    d.loads = [("corner", [(w, "upright.bore", "+x"), (0.6 * w, "upright.ring.top", "-z")]), ("brake", [(0.7 * w, "upright.lug.side(+x)", "-y"), (0.7 * w, "upright.bore", "+y")])]
+    d.checks = ["safety_factor(upright) >= 1.5", "deflection(upright) <= 1 mm"]
+    return d
+
+
+def bolted(r):
+    """A bracket on a block with two or four screws, pushed two ways."""
+    d = Design()
+    m, size = r.choice(METALS), r.choice([6, 8, 10])
+    w, l, t = r.uniform(5, 8) * size, r.uniform(8, 12) * size, r.uniform(1, 1.6) * size
+    up, x, y = r.uniform(5, 9) * size, 0.5 * l - 1.8 * size, 0.5 * w - 1.6 * size
+    spots = [(-x, -y), (-x, y)] + ([(x - 2 * size, -y), (x - 2 * size, y)] if r.random() < 0.6 else [])
+    deep = 3 * size
+    d.part("block", m, ("b", False, ("box", (1.3 * l, 1.3 * w, deep), (0, 0, 0))),
+           ("taps", True, ("holes", f"M{size} tap", None, "b.top", spots)))
+    d.part("bracket", m, ("foot", False, ("box", (l, w, t), (0, 0, deep))),
+           ("wall", False, ("box", (t, w, up), (l / 2 - t / 2, 0, deep + t))),
+           ("holes", True, ("holes", f"M{size} clearance", None, "foot.top", spots)))
+    long = min((x for x in (16, 20, 25, 30, 35, 40, 45, 50) if x >= t + 1.6 * size), default=50)
+    d.hardware = [f"hardware M{size}x{long} socket x{len(spots)} at bracket.holes"]
+    d.held = ["block.b.bottom"]
+    f = r.uniform(4, 12) * size * size
+    d.loads = [("pull", [(f, "bracket.wall.side(+x)", "+x")]), ("lift", [(f, "bracket.wall.top", "+y"), (f, "bracket.wall.top", "+z")])]
+    tight = round(40 * size * size)
+    d.checks = [f"assembly_safety(bracket, tight: {tight} N) >= 1.5", f"assembly_stress(block, tight: {tight} N) <= 300 MPa"]
+    d.never, d.presses = ("twice as large",), True
+    return d
+
+
+def pinned(r):
+    """A link hung on a pin in a fork, as a rod end is: nothing glued, all of it by touch."""
+    d = Design()
+    m, pin = r.choice(METALS), r.uniform(8, 16)
+    t, w = r.uniform(0.8, 1.4) * pin, r.uniform(2.2, 3) * pin
+    cheek, l = r.uniform(0.5, 0.9) * pin, r.uniform(4, 8) * pin
+    z = 1.6 * pin
+    d.part("fork", m, ("back", False, ("box", (pin, t + 2 * cheek + 0.2, 2 * z), (-1.9 * pin, 0, 0))),
+           ("near", False, ("box", (3.1 * pin, cheek, 2 * z), (0.05 * pin, -(t + 0.2 + cheek) / 2, 0))),
+           ("far", False, ("box", (3.1 * pin, cheek, 2 * z), (0.05 * pin, (t + 0.2 + cheek) / 2, 0))),
+           ("eye", True, ("rod", pin, 4 * t + 4 * cheek, "+y", (0, -2 * t - 2 * cheek, z))))
+    d.part("pin", "steel", ("p", False, ("rod", pin, t + 2 * cheek + 0.2, "+y", (0, -(t + 0.2) / 2 - cheek, z))))
+    d.part("link", m, ("b", False, ("box", (l + 1.3 * pin, t, w), (l / 2 - 0.65 * pin + 0.65 * pin, 0, z - w / 2))),
+           ("eye", True, ("rod", pin, 4 * t, "+y", (0, -2 * t, z))))
+    d.held = ["fork.back.side(-x)"]
+    d.loads = [("pull", [(r.uniform(15, 40) * pin * t, "link.b.side(+x)", "+x")])]
+    d.checks = ["assembly_safety(link) >= 1.5", "assembly_safety(pin) >= 1.5"]
+    d.presses = True
+    return d
+
+
+KINDS = {"bolted": bolted, "pinned": pinned, "arm": arm, "glued_arm": glued_arm, "strut": strut, "lever": lever, "rocker": rocker, "upright": upright}
+
+# What each change does to an answer: (how it is written, factor on safety, on deflection, on stress).
+CHANGES = {
+    "twice the load": (dict(load=2.0), 0.5, 2.0, 2.0),
+    "turned": (dict(turn=True), 1.0, 1.0, 1.0),
+    # Loads go with the square, so stress stays and what moves grows with the size.
+    "twice as large": (dict(size=2.0), 1.0, 2.0, 1.0),
+    "other order": (dict(shuffle=7), 1.0, 1.0, 1.0),
+    "a part beside it": (dict(beside=True), 1.0, 1.0, 1.0),
+}
+# Where the change cannot touch the solve, the answer is the same but for what order adds up.
+SAME = {"other order": 0.05, "a part beside it": 0.01}
+
+
+def answers(out):
+    """check -> (its value, or None; its line)"""
+    got = {}
+    for line in out.splitlines():
+        m = re.match(r"(pass|FAIL|skip|warn)\s+(\w+)(\([^)]*\)) [<>]=? ?\S+", line)
+        if not m:
+            continue
+        v = re.search(re.escape(m[2]) + r"(?:\([^)]*\))? is ([-\d.e]+)( at least)?", line) if m[1] != "skip" else None
+        got[m[2] + m[3]] = (float(v[1]) if v else None, line)
+    return got
+
+
+def solve(exe, text, where, timeout):
+    with open(where, "w") as f:
+        f.write(text)
+    env = dict(os.environ, PLOCEUS_NO_HISTORY="1", PLOCEUS_WARM="off", PLOCEUS_SIM_CACHE="off")
+    try:
+        p = subprocess.run([exe, "test", where], capture_output=True, text=True, env=env, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return {}, "TIMEOUT"
+    with open(where[:-6] + ".out", "w") as f:
+        f.write(p.stdout + p.stderr)
+    return answers(p.stdout), p.stdout + p.stderr
+
+
+def one(job):
+    exe, kind, seed, out, timeout, only = job
+    d = KINDS[kind](random.Random(seed))
+    start, name = time.time(), f"{kind}_{seed}"
+    base, text = solve(exe, d.write(), f"{out}/{name}.weave", timeout)
+    broke = []
+    want = [c.split(" >=")[0].split(" <=")[0] for c in d.checks]
+    if text == "TIMEOUT":
+        return name, time.time() - start, [f"{name}: no answer within {timeout} s"], {}
+    for c in want:
+        if base.get(c, (None,))[0] is None:
+            broke.append(f"{name}: {c} has no answer: {base.get(c, ('', text.strip()[:300]))[1][:300]}")
+    for change, (how, safety, moves, stress) in CHANGES.items():
+        if only and change not in only or change in d.never:
+            continue
+        got, text = solve(exe, d.write(**how), f"{out}/{name}_{change.replace(' ', '_')}.weave", timeout)
+        for c in want:
+            was, now = base.get(c, (None,))[0], got.get(c, (None,))[0]
+            if was is None:
+                continue
+            if now is None:
+                broke.append(f"{name}, {change}: {c} was {was} and has no answer")
+                continue
+            by = moves if c.startswith("deflection") else stress if "stress(" in c else safety
+            near = SAME.get(change, NEAR)
+            # (A figure near what buckles it does not go with the load alone, only no slower.)
+            leans = "buckle" in base[c][1] or "buckle" in got[c][1]
+            if change == "twice the load" and d.presses:
+                ok = now <= was * (1 + near) if by < 1 else now >= was * (1 - near)
+            elif change == "twice the load" and leans:
+                ok = now <= was * by * (1 + near) if by < 1 else now >= was * by * (1 - near)
+            else:
+                ok = abs(now / (was * by) - 1) <= near if was else now == 0
+            if not ok:
+                broke.append(f"{name}, {change}: {c} was {was}, should be about {was * by:.4g}, is {now}")
+    return name, time.time() - start, broke, {c: base.get(c, (None,))[0] for c in want}
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    a.add_argument("--n", type=int, default=20)
+    a.add_argument("--seed", type=int, default=1)
+    a.add_argument("--jobs", type=int, default=2)
+    a.add_argument("--bin", default=f"{ROOT}/target/release/ploceus")
+    a.add_argument("--out")
+    a.add_argument("--only", action="append", choices=list(KINDS))
+    a.add_argument("--change", action="append", choices=list(CHANGES))
+    a.add_argument("--timeout", type=int, default=1800)
+    a = a.parse_args()
+    out = a.out or tempfile.mkdtemp(prefix="known-answers-")
+    os.makedirs(out, exist_ok=True)
+    kinds = a.only or list(KINDS)
+    jobs = [(os.path.abspath(a.bin), kinds[i % len(kinds)], a.seed + i, out, a.timeout, a.change) for i in range(a.n)]
+    broke = []
+    with cf.ThreadPoolExecutor(a.jobs) as pool:
+        for name, took, b, base in pool.map(one, jobs):
+            broke += b
+            print(f"{'BROKE' if b else 'ok':5} {name:16} {took:6.0f} s  " + ", ".join(f"{c} {v}" for c, v in base.items()), flush=True)
+    print(f"\n{len(jobs)} designs, {len(broke)} answers that did not move as they must (designs in {out})")
+    print("\n".join(broke))
+    return 1 if broke else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

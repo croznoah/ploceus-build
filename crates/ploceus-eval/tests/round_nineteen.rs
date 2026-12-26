@@ -31,9 +31,9 @@ fn a_plate_held_hot_is_hot_wherever_the_grid_falls() {
 #[test]
 fn a_board_drawn_at_a_slant_is_as_stiff_as_one_drawn_level() {
     let sag = |body: &str, window: &str, way: &str| {
-        let m = evaluate(&format!("design t\npart board material plywood made: cut {{\n  b = polygon({body}, h: 60) along +x\n  w = cut box(36, 40, h: 40) at {window} along {way}\n}}\nfixed board.b.side(4)\nload 20 N on board.b.side(2) toward {way}\ncheck deflection(board, fine: true) <= 50 mm\n"));
+        let m = evaluate(&format!("design t\npart board material plywood made: cut {{\n  b = polygon({body}, h: 60) along +x\n  w = cut box(36, 40, h: 40) at {window} along {way}\n}}\nfixed board.b.side(4)\nload 20 N on board.b.side(2) toward {way}\ncheck deflection(board) <= 50 mm\n"));
         assert!(m.checks[0].pass.is_some(), "{} {:?}", m.checks[0].detail, m.diags);
-        figure(&m.checks[0].detail, "fine: true) is ")
+        figure(&m.checks[0].detail, ") is ")
     };
     let level = sag("[[-60, -5], [60, -5], [60, 5], [-60, 5]]", "{x: 12, y: 0, z: -20}", "{y: 0, z: 1}");
     let slant = sag("[[-49.4615, -34.3301], [54.4615, 25.6699], [49.4615, 34.3301], [-54.4615, -25.6699]]", "{x: 12, y: 10, z: -17.3205}", "{y: -0.5, z: 0.866025}");

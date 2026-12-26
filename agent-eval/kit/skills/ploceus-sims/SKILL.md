@@ -1,6 +1,6 @@
 ---
 name: ploceus-sims
-description: Heat, fans and vents (`heat 2 W in board`, `ambient 35 degC`, `fan 40 mm on case.back`, `check temperature(board)`, `check air_rise(case)`), water and drains, thermal fits, tipping, sliding and drop checks, driving a mechanism (`cycle`, `drive_torque`, `wear`), shaking at a motor's speed, strength when hot, snap arms and TPU that bend far, parts screwed or glued together, and where material can go; with a complete case for a powered board and fan. Load before designing a case for electronics or anything hot, wet, driven, shaken, bent far or screwed together.
+description: Heat, fans and vents (`heat 2 W in board`, `ambient 35 degC`, `fan 40 mm on case.back toward -y`, `check temperature(board)`, `check air_rise(case)`), water and drains, thermal fits, tipping, sliding and drop checks, driving a mechanism (`cycle`, `drive_torque`, `wear`), shaking at a motor's speed, strength when hot, snap arms and TPU that bend far, parts screwed or glued together, and where material can go; with a complete case for a powered board and fan. Load before designing a case for electronics or anything hot, wet, driven, shaken, bent far or screwed together.
 ---
 
 # What the build can simulate
@@ -27,10 +27,11 @@ Heat (top level, or inside a `loadcase name { ... }`):
   heat 60 degC on cup.base    a face held at a temperature (a hot drink, a heated bed)
                               (a line outside any loadcase counts in all of them: what runs in one
                               case only goes inside it)
-  fan 40 mm on case.back toward -y   a fan over a vent (blowing in unless `toward` points out)
+  fan 40 mm on case.back toward -y   a fan over a vent, and the way it blows
   contact paste between chip, sink   what is between two parts that touch: paste, pad, glue or dry
                               (dry without a line); from a data sheet, `contact 0.3 K/W between relay, sink`
-  Reference parts named *fan* over a vent count as fans too. Without a fan the air is still: it rises
+  Only a `fan` line makes a fan: with a part that looks like one over a vent and no line, heat and
+  air are not proven. Without a fan the air is still: it rises
   past warm faces, and heat leaves by it and by glow. Bare metal glows little; a finish sheds more: a line of
   its own at the top level, `material black from al6061 { finish: anodised }` (painted, blackened, polished …,
   or `emissivity: 0.85`), then `part sink material black {`.
@@ -126,9 +127,9 @@ Material to spare (an answer of up to about 6 s):
                                                part, after building it with them and solving it
                                                again. `along: +y` is the way the holes go,
                                                `hole: 8 mm` the smallest worth cutting.
-These take `case: name` and `fine: true` too, and only run for the checks that ask. An answer is
-kept: the next build with the same shape, loads and material has it at once. Each takes
-seconds, `fine: true` more, a large or detailed part minutes: the build waits for all of them.
+These take `case: name` too, and only run for the checks that ask, in `ploceus test`. An answer is
+kept: the next build with the same shape, loads and material tells it at once. Each takes
+seconds, a large or detailed part minutes.
 A thin lattice, a hollow figure or soft rubber pressed far may have no answer: put the question to a
 plain stand-in part (same walls and lengths, no patterns), or go by the first, straight-line figure.
 
@@ -189,10 +190,10 @@ Sizing by simulation (`ploceus optimize`, `ploceus sweep`; any check constrains 
   ploceus optimize design.weave --vary arm_t --minimize mass --require "deflection(hook) <= 1 mm" --require "safety_factor(hook) >= 2"
             samples are screened on the reduced models, the lightest confirmed with the full
             tiered rule (FEA near a limit, cached); it bisects towards the lighter failing
-            neighbour, keeps to `--time 30s`, and prints the values to set and each constraint
+            neighbour, and prints the values to set and each constraint
             ACTIVE (stops it getting lighter) or slack, with its value and tier. A part no
             reduced model fits is left `open` by the screen and confirmed by FEA (about 2 s a
-            sample: give `--time`); `unanswered lighter` and `mesh-sensitive` lines say where
+            sample; `--time 90s` stops it there); `unanswered lighter` and `mesh-sensitive` lines say where
             the simulation, not the design, stopped it.
 ```
 

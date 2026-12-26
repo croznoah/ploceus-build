@@ -15,7 +15,7 @@ fn value<'a>(m: &'a Model, start: &str) -> (f64, &'a str) {
 #[test]
 fn a_hole_gathers_the_stress_it_does_by_the_book() {
     let m = evaluate(
-        "design d \"strip\"\npart p material steel made: cut {\n  body = box(240, 60, 1.5)\n  hole = cut cylinder(d: 15, h: 10) at {z: -2}\n}\nfixed p.body.side(-x)\nload 3 kN on p.body.side(+x) toward +x\ncheck stress(p, fine: true) <= 1 MPa\ncheck deflection(p, fine: true) <= 1 mm\n",
+        "design d \"strip\"\npart p material steel made: cut {\n  body = box(240, 60, 1.5)\n  hole = cut cylinder(d: 15, h: 10) at {z: -2}\n}\nfixed p.body.side(-x)\nload 3 kN on p.body.side(+x) toward +x\ncheck stress(p) <= 1 MPa\ncheck deflection(p) <= 1 mm\n",
     );
     let (s, d) = value(&m, "stress(p");
     assert!((s / 107.6 - 1.0).abs() < 0.08, "{d}");
@@ -29,7 +29,8 @@ fn a_bent_bracket_of_sheet_is_answered_in_the_build() {
         "design e \"shelf bracket\"\npart b material steel made: sheet {\n  body = stroke([0, 200], [0, 0], [180, 0], w: 2, r: 5, h: 300)\n}\nfixed b.body.side(start)\nload 100 N on b.body.side(end) toward -y\ncheck deflection(b) <= 1 mm\ncheck stress(b) <= 1 MPa\n",
     );
     let (s, d) = value(&m, "stress(b");
-    assert!((85.0..105.0).contains(&s), "{d}");
+    // (And a sixth more, as the shelf goes on leaning over an upright that seven times the load buckles.)
+    assert!((100.0..122.0).contains(&s), "{d}");
     // Upright and shelf in turn, as beams: M l2 / 2EI across at the corner's turn, and P l3 / 3EI.
     let i = 300.0 * 8.0 / 12.0;
     let hand = 100.0 * 178.0 * 178.0 * 198.0 / (200_000.0 * i) + 100.0 * 178.0f64.powi(3) / (3.0 * 200_000.0 * i);

@@ -6,7 +6,7 @@
 
 use ploceus_eval::fixes;
 use ploceus_eval::{Model, digest, evaluate};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The agent's final design (without the printer it added by hand).
 const TRELLIS: &str = r#"design fan_trellis "Five-rib fan trellis with spike for a 15 cm pot, prints flat"
@@ -28,6 +28,13 @@ check stress(trellis) <= trellis.material.yield / 2
 check safety_factor(trellis) >= 2
 "#;
 
+/// What the hand formula beside FEA's answer gives, and what model it is of.
+fn beside(detail: &str) -> (f64, &str) {
+    let t = detail.split_once("; the reduced model (").unwrap_or_else(|| panic!("no formula beside it: {detail}")).1;
+    let (model, rest) = t.split_once(") gives ").unwrap_or_else(|| panic!("{detail}"));
+    (rest.split([']', ' ', ';']).next().unwrap().parse().unwrap_or_else(|e| panic!("{e}: {detail}")), model)
+}
+
 fn check<'a>(m: &'a Model, start: &str) -> &'a ploceus_eval::CheckReport {
     m.checks.iter().find(|c| c.text.starts_with(start)).unwrap_or_else(|| panic!("no check {start}"))
 }
@@ -41,10 +48,7 @@ fn value(detail: &str) -> f64 {
 
 #[test]
 fn a_flat_fan_of_ribs_answers_its_strength_checks() {
-    let t0 = Instant::now();
-    // (Half the limits: what the first mesh may be out by, when it is not refined, is 3.5 times.)
-    let m = evaluate(&TRELLIS.replace("yield / 2", "yield").replace(">= 2", ">= 1"));
-    let took = t0.elapsed();
+    let m = evaluate(TRELLIS);
     assert_eq!(m.errors(), 0);
     for start in ["stress(trellis", "safety_factor(trellis"] {
         let c = check(&m, start);
@@ -59,7 +63,6 @@ fn a_flat_fan_of_ribs_answers_its_strength_checks() {
     assert!((9.0..=15.0).contains(&s), "{s} MPa");
     let note = m.notes.iter().find(|n| n.text.starts_with("structural: `trellis`")).expect("structural note");
     assert!(note.text.contains("FEA:"), "{}", note.text);
-    assert!(took < Duration::from_secs(20), "{took:?}");
 }
 
 /// A 24 x 6 mm strip 300 mm out from a spike held on its two flanks (no beam: held in two
@@ -82,8 +85,11 @@ fn the_plate_model_matches_beam_theory_where_beam_theory_holds() {
     let c = check(&m, "stress(s");
     assert_eq!(c.pass, Some(true), "{}", c.detail);
     assert!(c.detail.contains("flat plate"), "{}", c.detail);
+    let (formula, _) = beside(&c.detail);
+    assert!((9.8..=11.5).contains(&formula), "{formula} MPa: {}", c.detail);
+    // (Held by its flanks alone, it takes more at its two edges than evenly across.)
     let s = value(&c.detail);
-    assert!((9.8..=11.5).contains(&s), "{s} MPa: {}", c.detail);
+    assert!((1.0..=1.5).contains(&(s / formula)), "{s} MPa: {}", c.detail);
     let c = check(&m, "deflection(s");
     assert!(c.detail.contains("flat plate") && c.detail.contains("at (0, -3, 300)"), "{}", c.detail);
     let d = value(&c.detail);
@@ -126,48 +132,6 @@ fn a_branching_part_no_model_takes_still_gets_a_bound_at_the_section_carrying_th
 }
 
 #[test]
-fn the_out_of_time_message_says_busy_only_when_the_run_was_starved() {
-    use ploceus_sim::budget::CpuUse;
-    use ploceus_sim::fea::FeaError;
-    let e = |cpu: f64, waited: f64, load: f64| FeaError::OutOfTime {
-        stage: "solving the first mesh".into(),
-        budget: Duration::from_secs(2),
-        used: Some(CpuUse { wall: Duration::from_secs_f64(3.5), cpu: Some(Duration::from_secs_f64(cpu)), waited: Some(Duration::from_secs_f64(waited)), load: Some((load, 8)) }),
-    }
-    .to_string();
-    // 3.3 s of processor time in 3.5 s, no waiting, a quiet machine: too large, every build.
-    let big = e(3.3, 0.0, 2.0);
-    assert!(big.contains("too large for this budget") && !big.contains("machine was busy"), "{big}");
-    assert!(!big.contains("less busy"), "{big}");
-    // Starved: 1.3 s of processor time in 3.5 s, waiting for a core most of it, or a machine
-    // with four runnable threads for every core.
-    for busy in [e(1.3, 0.0, 2.0), e(3.3, 2.0, 2.0), e(14.9, 0.0, 32.0)] {
-        assert!(busy.contains("the machine was busy"), "{busy}");
-    }
-}
-
-#[test]
-fn the_fine_line_offered_for_a_run_out_of_time_builds_and_answers() {
-    // The skip offers the check line with `fine: true` (`ploceus_eval::sim::fea::LONGER` is the
-    // generic form): applied to a part FEA must run on, it builds and answers.
-    let src = r#"design hook_side "wall hook"
-part hook material PETG {
-  plate = box(40, 4, h: 50) at {x: 0, y: 2, z: 0}
-  arm   = add box(10, 40, h: 8) at {x: 0, y: 24, z: 0}
-  web   = add box(4, 20, h: 20) at {x: 0, y: 14, z: 10}
-}
-fixed hook.plate.side(-y)
-load 15 N at {x: 5, y: 40, z: 0} toward +x
-check safety_factor(hook, fine: true) >= 3
-"#;
-    let _turn = ploceus_eval::sim::fea::test_turn(ploceus_eval_testmods::timing::starved());
-    let m = evaluate(src);
-    let c = check(&m, "safety_factor(hook, fine: true)");
-    assert_eq!(c.pass, Some(true), "{}", c.detail);
-    assert!(c.detail.contains("fine FEA"), "{}", c.detail);
-}
-
-#[test]
 fn a_part_larger_than_the_assumed_bed_says_so_and_how_to_give_the_real_one() {
     let m = evaluate(TRELLIS);
     let d = m.diags.iter().find(|d| d.code == "W0630").unwrap_or_else(|| panic!("no W0630: {}", digest(&m, TRELLIS, "t.weave")));
@@ -189,7 +153,7 @@ fn a_part_larger_than_the_assumed_bed_says_so_and_how_to_give_the_real_one() {
 }
 
 #[test]
-fn a_plate_with_a_sharp_inside_corner_says_to_round_it() {
+fn a_plate_with_a_sharp_inside_corner_is_judged_by_what_it_carries() {
     // An L-shaped lid held along one edge: the inside corner of the L concentrates stress
     // without limit in plate theory, as at a sharp inside edge in FEA.
     let src = r#"design lp "an L-shaped lid plate held on one edge"
@@ -203,7 +167,9 @@ check stress(p) <= 30 MPa
     let m = evaluate(src);
     let c = check(&m, "stress(p)");
     assert_eq!(c.pass, Some(true), "{}", c.detail);
-    assert!(c.detail.contains("flat plate") && c.detail.contains("sharp inside corner of its outline near (90, 80, 1.5)") && c.detail.contains("round that corner"), "{}", c.detail);
+    // FEA and the plate's formula agree on what the plate carries, and FEA has what gathers at the corner.
+    let (formula, model) = beside(&c.detail);
+    assert!(model.starts_with("flat plate 3 mm thick") && (0.9..1.4).contains(&(value(&c.detail) / formula)), "{}", c.detail);
 }
 
 // Verification round: the same class in other shapes.
@@ -212,15 +178,14 @@ check stress(p) <= 30 MPa
 /// model refused a load in its plane and FEA of the thin part ran out of the build's time, so
 /// the check was skipped every build.
 #[test]
-fn a_flat_part_loaded_in_its_own_plane_answers_in_the_reduced_tier() {
+fn a_flat_part_loaded_in_its_own_plane_agrees_with_the_plates_formula() {
     let src = TRELLIS.replace("toward +y", "toward +x");
     let m = evaluate(&src);
     assert_eq!(m.errors(), 0);
     let c = check(&m, "stress(trellis");
     assert_eq!(c.pass, Some(true), "{}", c.detail);
-    assert!(c.detail.contains("reduced: flat plate 6 mm thick"), "{}", c.detail);
-    let note = m.notes.iter().find(|n| n.text.starts_with("structural: `trellis`")).expect("structural note");
-    assert!(note.text.contains("plane stress in its plane") && !note.text.contains("FEA:"), "{}", note.text);
+    let (formula, model) = beside(&c.detail);
+    assert!(model.starts_with("flat plate 6 mm thick") && (0.8..1.25).contains(&(value(&c.detail) / formula)), "{}", c.detail);
 }
 
 /// A 24 x 6 strip on a spike, pushed along its width (in its plane): beam theory on the strip,
@@ -261,9 +226,8 @@ check stress(b) <= 40 MPa
 "#;
     let m = evaluate(src);
     let c = check(&m, "stress(b)");
-    assert!(c.detail.contains("reduced: flat plate 4 mm thick"), "{}", c.detail);
-    let note = m.notes.iter().find(|n| n.text.starts_with("structural: `b`")).expect("structural note");
-    assert!(note.text.contains("clamped along `b.holes`"), "{}", note.text);
+    let (formula, model) = beside(&c.detail);
+    assert!(model.starts_with("flat plate 4 mm thick") && (0.8..1.25).contains(&(value(&c.detail) / formula)), "{}", c.detail);
     // At least the nominal bending across the plate at the holes: 6 M / (w t²) with
     // M = 3 N × 148 mm, w = 60 mm, t = 4 mm is 2.8 MPa; the screw holes concentrate it.
     assert!(value(&c.detail) > 2.8, "{}", c.detail);
@@ -295,43 +259,22 @@ fn the_assumed_bed_warning_fits_a_printer_without_a_bed_and_never_shrinks_the_be
     assert!(fix.contains(&format!("`printer {{ bed: size(220, 220, 300) }}`{}", fixes::BUILDS)), "{fix}");
 }
 
-/// A reduced answer that stands because FEA did not finish (within 30% of the limit) gives the
-/// same check line with `fine: true` as a skip does, not the generic "put `fine: true` on the
-/// check".
-#[test]
-fn a_reduced_answer_standing_for_fea_out_of_time_gives_the_fine_line() {
-    let src = SPIKE.replace("check stress(s) <= 100 MPa", "check stress(s) <= 12 MPa");
-    // FEA starved on purpose (its budgets times 0.01: under what a first mesh needs, so it is
-    // not started; at 0.05 a quiet machine still solves the first mesh inside the wall-clock
-    // limit, budget and a second, and answers).
-    let _turn = ploceus_eval::sim::fea::test_turn(0.01);
-    ploceus_eval::sim::fea::set_cache_dir(None);
-    ploceus_eval::sim::fea::clear_memo();
-    let m = evaluate(&src);
-    let c = check(&m, "stress(s)");
-    assert!(c.detail.contains("flat plate"), "{}", c.detail);
-    assert!(c.detail.contains("FEA did not run"), "{}", c.detail);
-    assert!(c.detail.contains("write the check as `check stress(s, fine: true) <= 12 MPa`"), "{}", c.detail);
-    assert!(!c.detail.contains("put `fine: true` on the check"), "{}", c.detail);
-}
-
 /// Printed with infill, the plate model counts the walls round the outline and the skins on both
 /// faces: it agrees with FEA of the same walls.
 #[test]
 fn a_sparse_plate_agrees_with_fea() {
-    let _turn = ploceus_eval::sim::fea::test_turn(ploceus_eval_testmods::timing::starved());
+    let _turn = ploceus_eval::sim::fea::test_turn();
     for (way, off) in [("toward +y", 0.12), ("toward +x", 0.15)] {
         let src = SPIKE.replace("\npart s ", "\nprinter { infill: 15 }\npart s ").replace("toward +y", way);
-        let quick = evaluate(&src);
-        let fine = evaluate(&src.replace("z: 300}) <=", "z: 300}, fine: true) <=").replace("stress(s)", "stress(s, fine: true)"));
+        let m = evaluate(&src);
         for what in ["deflection(s", "stress(s"] {
-            let (a, b) = (check(&quick, what), check(&fine, what));
-            assert!(a.detail.contains("reduced: flat plate") && b.detail.contains("FEA:"), "{}\n{}", a.detail, b.detail);
-            let (x, y) = (value(&a.detail), value(&b.detail));
+            let c = check(&m, what);
+            let ((x, model), y) = (beside(&c.detail), value(&c.detail));
+            assert!(model.starts_with("flat plate") && c.detail.contains("FEA:"), "{}", c.detail);
             // (In its plane the plate smears the wall at the edge over an element, and says up to 1.6
             // times what walls and skins carry by hand, 6.2 MPa: on the safe side.)
             let good = if what.starts_with("stress") { (0.75..1.65).contains(&(x / y)) } else { (x / y - 1.0).abs() < off };
-            assert!(good, "{way}: {x} against {y}\n{}\n{}", a.detail, b.detail);
+            assert!(good, "{way}: {x} against {y}\n{}", c.detail);
         }
     }
 }

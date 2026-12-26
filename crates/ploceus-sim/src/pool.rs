@@ -38,6 +38,13 @@ pub(crate) fn once<R>(key: [u64; 2], find: impl Fn() -> Option<R>, make: impl Fn
     out.into_inner().expect("found or made")
 }
 
+/// Does `f`, with no other thread at such work meanwhile: large meshes take gigabytes each, and one
+/// at a time is no slower, as each has all the threads. (Nothing in `f` may wait for a [`once`]
+/// begun outside it.)
+pub(crate) fn alone<R>(f: impl FnOnce() -> R) -> R {
+    once([u64::from_le_bytes(*b"one larg"), u64::from_le_bytes(*b"e solve\0")], || None, f)
+}
+
 /// How many processors there are of the fastest kind (all, where they are alike or nobody can say).
 pub(crate) fn strong() -> usize {
     static MANY: OnceLock<usize> = OnceLock::new();

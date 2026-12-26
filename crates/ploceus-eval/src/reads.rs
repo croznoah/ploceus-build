@@ -165,6 +165,10 @@ impl Reads {
         self.open.lock().unwrap().push(Default::default());
         self.depth.fetch_add(1, Ordering::Relaxed);
     }
+    /// What was read since the last `begin`, which goes on.
+    pub fn so_far(&self) -> Vec<Dep> {
+        self.open.lock().unwrap().last().map(|o| o.0.clone()).unwrap_or_default()
+    }
     /// What was read since the matching `begin`, in the order first read. The step around this
     /// one read it too.
     pub fn end(&self) -> Vec<Dep> {

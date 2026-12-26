@@ -164,10 +164,8 @@ fn corpus_codes_reads_the_manifest_without_building() {
     let line = |n: &str, e: &str| format!("{n}\tcorpus/{n}.weave\tcorpus\t-\t{e}\t1000\t\n");
     let manifest = [line("a", "valid"), line("b", "refused:E0520"), line("c", "refused:E0520+E0904"), line("d", "invalid")].concat();
     std::fs::write(d.join("corpus/manifest.tsv"), manifest).unwrap();
-    let start = std::time::Instant::now();
     let (code, text) = run(&["corpus", "--root", s(&d), "--codes"]);
     assert_eq!(code, 0, "{text}");
-    assert!(start.elapsed().as_secs() < 5, "it built something: {text}");
     assert!(text.starts_with("codes as recorded in corpus/manifest.tsv (4 designs"), "{text}");
     assert!(text.contains("E0520 (refused)        x2    b, c"), "{text}");
     assert!(text.contains("E0904 (refused)        x1    c") && text.contains("invalid                x1    d"), "{text}");

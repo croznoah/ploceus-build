@@ -658,7 +658,6 @@ pub(crate) const RAYS_PER_MS: f64 = 2500.0;
 /// The search itself, until `work` (shared by both searches) passes `limit` rays.
 fn plan_with(m: &Solid, obs: &[&Solid], depth: usize, work: &AtomicU64, limit: f64, with_turns: bool) -> Plan {
     let t0 = Instant::now();
-    let budget_ms = limit / RAYS_PER_MS;
     let ob = union_box(obs);
     // Straight moves: the axes, and the axes of the parts' features.
     let mut dirs: Vec<Vec3> = vec![Vec3::Z, -Vec3::Z, Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y];
@@ -698,14 +697,13 @@ fn plan_with(m: &Solid, obs: &[&Solid], depth: usize, work: &AtomicU64, limit: f
     let mut level: Vec<(Pose, Vec<Move>)> = vec![(start, Vec::new())];
     let mut poses = 0usize;
     let mut blocked: Vec<(Vec3, Stop)> = Vec::new();
-    // The budget is counted in rays cast, so the answer does not depend on how busy the
-    // machine is (the same design gives the same verdict); the clock only stops a search
-    // running far over (four times the budget).
-    let over = |t0: &Instant| work.load(Ordering::Relaxed) as f64 > limit || t0.elapsed().as_secs_f64() * 1e3 > 4.0 * budget_ms;
+    // The budget is counted in rays cast, never by the clock: the same design gives the same verdict
+    // however busy the machine is.
+    let over = || work.load(Ordering::Relaxed) as f64 > limit;
     for lv in 0..=depth {
         let mut next: Vec<(Pose, Vec<Move>)> = Vec::new();
         for (pose, moves) in &level {
-            if over(&t0) {
+            if over() {
                 return Plan { path: None, poses, ms: t0.elapsed().as_secs_f64() * 1e3, out_of_time: true, blocked, rays: work.load(Ordering::Relaxed) };
             }
             poses += 1;
@@ -945,7 +943,7 @@ pub(crate) fn check_assembles(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, St
         return Ok((Some(false), format!("`{first}` is sealed inside `{}`: it sits in a closed hollow of it, with no opening at all. Open the hollow to the outside (a lid, a slot to the edge), or print `{first}` in place", o.name)));
     }
     let p = plan(&m, &refs, 4, budget);
-    let stats = format!("{} poses in {} ms", p.poses, p.ms.round());
+    let stats = format!("{} poses", p.poses);
     if let (Some(w), Some(o)) = (p.way_in(), p.way_out()) {
         let n = p.path.as_ref().map_or(0, |x| x.len());
         // Off the end of a long reference: real bundles, pipes and rails usually go on.

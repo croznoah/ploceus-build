@@ -177,7 +177,7 @@ pub fn run(args: &[String]) -> ExitCode {
     }
     let exe = pool::exe();
     let n_jobs = pool::jobs(args);
-    let extra: Vec<&str> = if has("--fixes") { vec!["--verify-fixes"] } else { Vec::new() };
+    let extra: Vec<&str> = if has("--fixes") { vec!["--build-only", "--verify-fixes"] } else { vec!["--build-only"] };
     eprintln!("ploceus sweep-all: {} designs with ranged params ({no_ranges} without), {} builds, {n_jobs} at a time", designs.len(), jobs.len());
     let quiet = has("--quiet");
     let results: Vec<(Outcome, f64)> = pool::map(

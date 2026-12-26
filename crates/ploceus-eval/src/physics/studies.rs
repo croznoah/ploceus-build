@@ -42,6 +42,9 @@ pub(crate) fn only(name: &str, args: &[Arg], takes: &[&str]) -> Res<()> {
 pub(crate) const TEARS: &str = ": it cracks or stays bent";
 
 /// Worked out, with its value: more of it is worse, or less is.
+/// Begins what is said of a figure that keeps its limit by less than it may be off by.
+const UNPROVEN: &str = "\u{2}";
+
 struct Found {
     value: f64,
     dim: Dim,
@@ -49,6 +52,8 @@ struct Found {
     /// The case it is of, and what a picture of it needs to know.
     case: String,
     ask: Ask,
+    /// How far off it may be, where its own solve says so.
+    off: Option<Option<f64>>,
 }
 
 pub(crate) fn check(cx: &Cx, text: &str, name: &str, args: &[Arg], limit: Option<Value>, less: bool) -> Res<Answer> {
@@ -81,14 +86,12 @@ fn asked(cx: &Cx, text: &str, name: &str, args: &[Arg], i: usize, limit: Option<
         shop.loads = l;
     }
     let part = cx.ev.parts[i].name.clone();
-    let yes = |k: &str| named(args, k).is_some_and(|e| matches!(cx.eval(e), Ok(Value::Bool(true))));
-    let fine = yes("fine") || crate::sim::fine();
     let limit = match limit {
         Some(Value::Num(x, _)) => Some(x),
         _ => None,
     };
     let case = case_name(args)?;
-    let a = Asked { cx, shop: &shop, name, args, part: &part, i, fine, case: case.as_deref(), limit, less, asking: RefCell::new(None) };
+    let a = Asked { cx, shop: &shop, name, args, part: &part, i, case: case.as_deref(), limit, less, asking: RefCell::new(None) };
     let f = match name {
         "natural_frequency" | "resonance_gap" => a.rings(),
         "shake_distance" | "shake_stress" | "shake_safety" => a.shakes(),
@@ -98,15 +101,8 @@ fn asked(cx: &Cx, text: &str, name: &str, args: &[Arg], i: usize, limit: Option<
         "weld_safety" | "weld_fatigue" => a.welded(),
         _ => a.holds(),
     }
-    .map_err(|e| {
-        // (The app gives one that ran out of time another go, and needs to know what it asked.)
-        if let Some((case, ask)) = a.asking.take().filter(|_| e.contains("did not finish within its budget")) {
-            cx.studied.borrow_mut().push(Studied { check: text.into(), part: part.clone(), case, fine, ask });
-        }
-        // The line that asks for the longer run.
-        e.replace(crate::sim::fea::LONGER, "for a finer run (kept once done), put `fine: true` in the check's brackets")
-    })?;
-    cx.studied.borrow_mut().push(Studied { check: text.into(), part, case: f.case, fine, ask: f.ask });
+    ?;
+    cx.studied.borrow_mut().push(Studied { check: text.into(), part, case: f.case, ask: f.ask });
     Ok(Answer::Measure(f.value, f.dim, f.detail))
 }
 
@@ -125,7 +121,6 @@ struct Asked<'a, 'b> {
     args: &'a [Arg],
     part: &'a str,
     i: usize,
-    fine: bool,
     case: Option<&'a str>,
     limit: Option<f64>,
     less: bool,
@@ -143,14 +138,36 @@ impl Asked<'_, '_> {
         *self.asking.borrow_mut() = Some((case.name.clone(), ask));
     }
 
+    /// What `f` finds once a finer mesh no longer changes it: where it keeps its limit by less than it
+    /// may still be off by, that it is not proven.
+    fn sure(&self, f: impl Fn(studies::Level) -> Res<Found>) -> Res<Found> {
+        let first = f(0)?;
+        let (mut x, off) = match first.off {
+            Some(off) => (first, off),
+            None => {
+                let first = RefCell::new(Some(first));
+                studies::settled(|level| match first.borrow_mut().take() {
+                    Some(x) if level == 0 => Ok(x),
+                    _ => f(level),
+                }, |x| vec![x.value])?
+            }
+        };
+        if let Some(l) = self.limit.filter(|l| if self.less { x.value <= *l } else { x.value >= *l })
+            && let Err(w) = crate::sim::proven(x.value, l, self.less, off)
+        {
+            x.detail = format!("{UNPROVEN}not proven: {w}. It is {}{}", g(x.value), x.detail);
+        }
+        Ok(x)
+    }
+
     /// The worst of the cases.
-    fn worst(&self, cases: &[&LoadCase], low_is_bad: bool, f: impl Fn(&LoadCase) -> Res<Found>) -> Res<Found> {
+    fn worst(&self, cases: &[&LoadCase], low_is_bad: bool, f: impl Fn(&LoadCase, studies::Level) -> Res<Found>) -> Res<Found> {
         // (`flex_force(clip) >= 5 N`: the case with the least is the one to judge.)
         let low_is_bad = if self.limit.is_some() { !self.less } else { low_is_bad };
         let mut worst: Option<Found> = None;
         for c in cases {
-            let about = format!("{} {} {:?} {} {} {} {c:?}", self.name, self.part, self.limit.map(f64::to_bits), self.less, self.fine, self.inside());
-            let mut x = crate::kept::answered(&about, || f(c), |x| (x.value, &x.detail), |value, detail| {
+            let about = format!("{} {} {:?} {} {} {c:?}", self.name, self.part, self.limit.map(f64::to_bits), self.less, self.inside());
+            let mut x = crate::kept::answered(&about, || self.sure(|level| f(c, level)), |x| (x.value, &x.detail), |value, detail| {
                 let dim = match self.name {
                     "natural_frequency" => Dim::FREQUENCY,
                     "heat_stress" | "assembly_stress" | "shake_stress" => Dim::PRESSURE,
@@ -159,8 +176,11 @@ impl Asked<'_, '_> {
                     _ => Dim::NONE,
                 };
                 let ask = self.asking.borrow().as_ref().expect("said before it is solved").1.clone();
-                Found { value, dim, detail, case: String::new(), ask }
+                Found { value, dim, detail, case: String::new(), ask, off: None }
             })?;
+            if let Some(w) = x.detail.strip_prefix(UNPROVEN) {
+                return Err(format!("{w} [case {}]", c.name));
+            }
             x.detail += &format!(" [case {}]", c.name);
             x.case = c.name.clone();
             if worst.as_ref().is_none_or(|w| if low_is_bad { x.value < w.value } else { x.value > w.value }) {
@@ -205,10 +225,10 @@ impl Asked<'_, '_> {
         };
         let cases = self.shop.cases_of_piece(self.part, self.case)?;
         let piece = self.piece();
-        self.worst(&cases, true, |c| {
+        self.worst(&cases, true, |c, level| {
             self.asks(c, Ask::Rings(at.as_ref().map(|a| a.0)));
-            let v = studies::ring(self.shop, self.part, &c.name, at.as_ref().map(|a| a.0), self.fine)?;
-            if v.quick || v.result.cut {
+            let v = studies::ring(self.shop, self.part, &c.name, at.as_ref().map(|a| a.0), level)?;
+            if v.result.cut {
                 crate::kept::passing();
             }
             let first = v.result.modes.first().ok_or("no way it rings was found")?;
@@ -218,22 +238,19 @@ impl Asked<'_, '_> {
             } else {
                 format!(", {} g with {}", g(1000.0 * v.result.mass), studies::on_it(&v.carried))
             };
-            let short = match (v.quick, v.result.cut) {
-                (true, _) => "; the longer run did not finish, so this is the quick one's",
-                (_, true) => "; time ran out before the next ones",
-                _ => "",
-            };
+            let short = if v.result.cut { "; stopped before the next ones" } else { "" };
             let stands = if c.supports.iter().filter(|s| s.part == self.part).all(|s| s.pushes) { "; taken as stuck to what it rests on: loose, it hops and rattles sooner" } else { "" };
             let tier = format!(" [its slowest ways to ring: {} Hz; {} quadratic tets{short}{piece}{stands}]{}", all.join(", "), v.result.mesh.tets.len(), self.inside());
             // (One it did not get to may be nearer.)
             if let Some((hz, said)) = at.as_ref().filter(|a| v.result.cut && v.result.modes.last().is_some_and(|m| m.hz < a.0)) {
-                return Err(format!("How it rings of `{}` did not finish within its budget: it rings at {} Hz, and the ones near {said} ({} Hz) were not reached; {}", self.part, all.join(", "), g(*hz), crate::sim::fea::LONGER));
+                return Err(format!("How it rings of `{}` was stopped: it rings at {} Hz, and the ones near {said} ({} Hz) were not reached{}", self.part, all.join(", "), g(*hz), crate::sim::short_of_processor()));
             }
             Ok(match &at {
                 None => Found {
                     value: first.hz,
                     dim: Dim::FREQUENCY,
                     case: String::new(),
+                    off: None,
                     ask: Ask::Rings(None),
                     detail: format!(": it swings most at {}{with}{}{tier}", pt(Vec3 { x: first.peak.1[0], y: first.peak.1[1], z: first.peak.1[2] }), self.fix(first.hz, |l| stiffer(l / first.hz))),
                 },
@@ -245,6 +262,7 @@ impl Asked<'_, '_> {
                         value: gap,
                         dim: Dim::NONE,
                         case: String::new(),
+                        off: None,
                         ask: Ask::Rings(Some(*hz)),
                         detail: format!(
                             " ({}% {} {said}: it rings at {} Hz there, and is shaken {}× as far as the same push would move it standing still, with {}% damping){with}{}{tier}",
@@ -337,10 +355,10 @@ impl Asked<'_, '_> {
                 cases = some;
             }
         }
-        self.worst(&cases, self.name == "shake_safety", |c| {
+        self.worst(&cases, self.name == "shake_safety", |c, level| {
             crate::kept::about(&said);
             self.asks(c, Ask::Shakes(by.clone()));
-            let r = studies::shake(self.shop, self.part, &c.name, &by, self.fine)?;
+            let r = studies::shake(self.shop, self.part, &c.name, &by, level)?;
             if r.cut {
                 crate::kept::passing();
             }
@@ -352,14 +370,14 @@ impl Asked<'_, '_> {
             let near = r.rings.iter().copied().min_by(|a, b| (a / r.hz - 1.0).abs().total_cmp(&(b / r.hz - 1.0).abs())).unwrap_or(0.0);
             let what = if ride { format!("{said}{way}, judged at 3× its mean as such shaking is; it goes to and fro {} times a second", g(r.hz)) } else { format!("{said}{way}; worst at {} Hz, and it rings at {} Hz", g(r.hz), g(near)) };
             let with = if r.carried.is_empty() { String::new() } else { format!(", with {}", studies::on_it(&r.carried)) };
-            let tier = format!(" [{} ways of ringing, {}% damping{}; {} quadratic tets{piece}]{}{}", r.rings.len(), trim(100.0 * r.damping), if by.damping.is_none() { format!(" (assumed for {}; `damping: 0.03` to say)", r.material) } else { String::new() }, r.swing.mesh.tets.len(), r.skipped.iter().map(|s| format!("; {s}")).collect::<String>(), self.inside());
+            let tier = format!(" [{} ways of ringing, {}% damping{}; {} quadratic tets{piece}]{}", r.rings.len(), trim(100.0 * r.damping), if by.damping.is_none() { format!(" (assumed for {}; `damping: 0.03` to say)", r.material) } else { String::new() }, r.swing.mesh.tets.len(), self.inside());
             let ask = || Ask::Shakes(by.clone());
             // (Close to where it rings, being stiffer helps far more than being thicker does.)
             let ease = || {
                 let away = if ride { "make it stiffer or lighter at its far end".to_string() } else { format!("move what it rings at ({} Hz) away from what shakes it: thicker where it bends, a rib, or held nearer its end", g(near)) };
                 format!("{away}; or shake it less (rubber feet between it and what shakes)")
             };
-            let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: ask() };
+            let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: ask(), off: None };
             Ok(match self.name {
                 "shake_distance" => more(r.far.0, Dim::LENGTH, format!(" each way at {}, {what}{with}{}{tier}", pt(r.far.1), self.fix(r.far.0, |_| ease()))),
                 "shake_stress" => more(r.stress.0, Dim::PRESSURE, format!(" each way at {}, {what}{with}{}{tier}", pt(r.stress.1), self.fix(r.stress.0, |_| ease()))),
@@ -424,15 +442,15 @@ impl Asked<'_, '_> {
         let with_heat = self.warmed()?;
         let cases: Vec<&LoadCase> = with_heat.iter().collect();
         let known = |c: &LoadCase| self.shop.loads.iter().any(|l| l.name == c.name);
-        let found = self.worst(&cases, self.name == "heat_safety", |c| {
+        let found = self.worst(&cases, self.name == "heat_safety", |c, level| {
             let (warm, how, by) = self.warm(c)?;
             // (The same loads as outside the cases, for the solve.)
             let main = LoadCase { name: "main".into(), ..c.clone() };
             let c = if known(c) { c } else { &main };
             crate::kept::about(&how);
-            let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: Ask::Hot(by.clone()) };
+            let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: Ask::Hot(by.clone()), off: None };
             self.asks(c, Ask::Hot(by.clone()));
-            let r = studies::warm_stress(self.shop, self.part, &c.name, &warm, self.fine)?;
+            let r = studies::warm_stress(self.shop, self.part, &c.name, &warm, level)?;
             let peak = r.result.max_von_mises_away_from_sharp_edges.unwrap_or(r.result.max_von_mises);
             let far = r.result.max_displacement;
             let loaded = c.loads.iter().any(|l| l.part == self.part);
@@ -464,9 +482,9 @@ impl Asked<'_, '_> {
         if cases.is_empty() {
             return Err(format!("`flex_force` is what it takes to push `{0}` a set way: say how far, `load 1.5 mm on {0}.<feature>.<face> toward +x`", self.part));
         }
-        self.worst(&cases, false, |c| {
+        self.worst(&cases, false, |c, level| {
             self.asks(c, Ask::Bends);
-            let b = studies::bend(self.shop, self.part, &c.name, self.fine)?;
+            let b = studies::bend(self.shop, self.part, &c.name, level)?;
             let r = &b.result;
             let at = |p: [f64; 3]| pt(Vec3 { x: p[0], y: p[1], z: p[2] });
             let (often, once) = b.takes;
@@ -478,20 +496,16 @@ impl Asked<'_, '_> {
             };
             let force: f64 = r.steps.last().map_or(0.0, |s| s.force.iter().sum());
             let pushed = if b.pushed.is_empty() { String::new() } else { format!(", pushed {} with {} N", b.pushed.iter().map(|(w, by)| format!("`{w}` {} mm", g(*by))).collect::<Vec<_>>().join(" and "), g(force)) + ", every point of a pushed face by the same (it cannot tilt; a force lets it)" };
-            if r.cut {
-                return self.heading(&b);
-            }
             let gave = r.reached < 0.999;
             let gives = if gave { format!("; it gives way (folds or snaps through) at {}% of its load", g((100.0 * r.reached).round())) } else { String::new() };
             let tier = format!(
-                " [followed in {} steps as it turns, {}; {} quadratic tets]{}{}",
+                " [followed in {} steps as it turns, {}; {} quadratic tets]{}",
                 r.steps.len() - 1,
                 if b.soft { "as rubber" } else { "with its stiffness as when straight" },
                 r.mesh.tets.len(),
-                b.skipped.iter().map(|s| format!("; {s}")).collect::<String>(),
                 self.inside()
             );
-            let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: Ask::Bends };
+            let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: Ask::Bends, off: None };
             let or_all = |x: f64| if gave { f64::INFINITY } else { x };
             Ok(match self.name {
                 "flex" => more(or_all(r.max_displacement.value), Dim::LENGTH, format!(" at {}{pushed}; stretched {}% at most, {takes}{gives}{}{tier}", at(r.max_displacement.at), g(100.0 * strain), self.fix(or_all(r.max_displacement.value), |_| "make it thicker where it bends (it bends as 1/thickness³) or shorter".into()))),
@@ -501,53 +515,6 @@ impl Asked<'_, '_> {
                 _ => more(or_all(force), Dim::FORCE, format!("{pushed}; stretched {}% at most, {takes}{gives}{}{tier}", g(100.0 * strain), self.fix(or_all(force), |l| format!("make the arm about {}× as thick (force goes as thickness³), or longer", g((l / force).dcbrt()))))),
             })
         })
-    }
-
-    /// Where it was heading when time ran out: said, and judged by only when that is well clear of
-    /// the limit and most of the load was on.
-    fn heading(&self, b: &studies::Bent) -> Res<Found> {
-        crate::kept::passing();
-        let r = &b.result;
-        let of = |s: &ploceus_sim::nonlinear::Step| match self.name {
-            "flex" => s.moved,
-            "flex_strain" => s.strain,
-            _ => s.force.iter().sum(),
-        };
-        // (Through nothing and the last two steps: `a x + b x²`.)
-        let on: Vec<(f64, f64)> = r.steps.iter().filter(|s| s.load > 0.0).map(|s| (s.load, of(s))).collect();
-        let (x, y) = *on.last().ok_or("nothing was found in its time")?;
-        let line = y / x;
-        let by_two = on.len().checked_sub(2).map(|k| on[k]).map(|(x0, y0)| {
-            let b = (y / x - y0 / x0) / (x - x0);
-            y / x - b * x + b
-        });
-        let mut value = by_two.filter(|v| *v > 0.0).unwrap_or(line);
-        // (Straight on from here: where the two part, its peak has moved from one place to another.)
-        let mut straight = line;
-        // (The most it is stretched, off its sharp corners, goes with the rest.)
-        if self.name == "flex_strain" && y > 0.0 {
-            value *= b.stretched.0 / y;
-            straight *= b.stretched.0 / y;
-        }
-        let off = 0.3f64.max(by_two.map_or(0.5, |v| (v / line - 1.0).abs()));
-        let shown = match self.name {
-            "flex" => format!("{} mm", g(value)),
-            "flex_strain" => format!("{}% of stretch", g(100.0 * value)),
-            _ => format!("{} N", g(value)),
-        };
-        let so_far = format!("time ran out with {}% of the load on, heading for about {shown}", g((100.0 * r.reached).round()));
-        let clear = self.limit.is_none_or(|l| (value - l).abs() > off * l.abs() && (straight - l).abs() > 0.3 * l.abs() && (value > l) == (straight > l));
-        if r.reached < 0.6 || !clear {
-            let why = if clear { "too early to judge by" } else { "too close to the limit to judge by" };
-            let more = if self.fine { "; the longest run there is stopped too, so solve what bends as a plain part of its own: a strip as long, wide and thick as it, held at its root".to_string() } else { format!("; {}", crate::sim::fea::LONGER) };
-            return Err(format!("How it bends of `{}` did not finish within its budget: {so_far}, {why}{more}", self.part));
-        }
-        let dim = match self.name {
-            "flex" => Dim::LENGTH,
-            "flex_strain" => Dim::NONE,
-            _ => Dim::FORCE,
-        };
-        Ok(Found { value, dim, case: String::new(), ask: Ask::Bends, detail: format!(", an estimate: {so_far} (if it does not fold before) [{} steps; {} quadratic tets]{}", on.len(), r.mesh.tets.len(), self.inside()) })
     }
 
     // ---- Welded
@@ -564,13 +531,14 @@ impl Asked<'_, '_> {
         if cases.is_empty() {
             return Err("nothing is held and loaded: `fixed base.<feature>.<face>` and `load 200 N on arm.<feature>.<face> toward -z`".into());
         }
-        self.worst(&cases, true, |c| {
+        self.worst(&cases, true, |c, _| {
             // (What the beads are is not in the solve.)
             for w in self.shop.welds {
                 crate::kept::about(&format!("{:?} {:?} {:?} {:?} {:?} {:?}", w.names, w.kind, w.beads, w.length, w.thick, w.rule));
             }
             self.asks(c, Ask::Welds(cycles));
-            let r = crate::welds::work(self.shop, self.part, &c.name, cycles, self.fine, false)?;
+            let r = crate::welds::work(self.shop, self.part, &c.name, cycles, false)?;
+            let off = r.together.off();
             let of = |u: &crate::welds::Use| if tiring { u.tires.map_or(f64::INFINITY, |t| t.0) } else { u.least().0 };
             let u = r.welds.iter().min_by(|a, b| of(a).total_cmp(&of(b))).ok_or("it has no weld")?;
             let w = &self.shop.welds[u.weld];
@@ -586,7 +554,7 @@ impl Asked<'_, '_> {
                 crate::welds::Kind::Fillet(l) => format!("a longer bead (more of the corner, or a wider part), or a larger one (`fillet {} mm`)", trim((l * by).ceil())),
                 _ => "a thicker part there, or a wider one".to_string(),
             };
-            let more = |value, detail| Found { value, dim: Dim::NONE, detail, case: String::new(), ask: Ask::Welds(cycles) };
+            let more = |value, detail| Found { value, dim: Dim::NONE, detail, case: String::new(), ask: Ask::Welds(cycles), off: Some(off) };
             Ok(if tiring {
                 let (s, at, beside) = u.tires.ok_or("nothing goes through it")?;
                 let where_ = match (beside, w.kind) {
@@ -642,11 +610,11 @@ impl Asked<'_, '_> {
         }
         let cases: Vec<&LoadCase> = self.shop.loads.iter().filter(|c| named.is_none_or(|n| c.name == n)).filter(|c| !c.supports.is_empty() && (!c.loads.is_empty() || c.gravity.is_some())).collect();
         if cases.is_empty() {
-            return Err("nothing is held and loaded: `fixed base.<feature>.<face>` and `load 20 N on lid.<feature>.<face>`".into());
+            return Err("nothing is held and loaded: `fixed base.<feature>.<face>` and `load 20 N on lid.<feature>.<face> toward -z`".into());
         }
-        self.worst(&cases, self.name == "assembly_safety", |c| {
+        self.worst(&cases, self.name == "assembly_safety", |c, _| {
             self.asks(c, Ask::Holds { glued: glued.clone(), tight, between: other.map(|o| self.cx.ev.parts[o].name.clone()) });
-            let t = studies::hold(self.shop, self.part, &c.name, &glued, tight, self.fine)?;
+            let t = studies::hold(self.shop, self.part, &c.name, &glued, tight, studies::Asked::All)?;
             let name = |k: usize| format!("`{}`", self.cx.ev.parts[t.parts[k]].name);
             let r = &t.result;
             let me = t.parts.iter().position(|&p| p == self.i).ok_or("it is not among the parts solved")?;
@@ -687,17 +655,21 @@ impl Asked<'_, '_> {
             // (What decides whether it holds and was not said is on the check's own line.)
             let guess = if tight.is_none() && !t.screws.is_empty() { format!("; each screw taken as tightened to {} N: say the real one with `tight:`", g(t.screws.iter().map(|s| s.3).fold(f64::INFINITY, f64::min))) } else { String::new() };
             let tier = format!("{guess} [{} parts solved together: {}{screws}; {} quadratic tets, {} rounds]{}", t.parts.len(), joints.join(", "), r.bodies.iter().map(|b| b.stats.tets).sum::<usize>(), r.rounds, t.notes.iter().map(|n| format!("; {n}")).collect::<String>());
+            // (Nor does what is pushed on hold where another part that is pushed on gets away: what pushes
+            // that one reaches none of the rest.)
+            let pushed = |k: usize| { let p = &self.cx.ev.parts[t.parts[k]].name; c.loads.iter().any(|l| &l.part == p) || c.gravity.as_ref().is_some_and(|g| g.parts.iter().any(|x| &x.0 == p)) };
+            let gone: Vec<usize> = r.loose.iter().copied().filter(|&k| k == me || pushed(k)).collect();
+            let off = !gone.is_empty();
             // Where the part's own `fixed` faces take nearly all of what pushes on it, the answer
             // is of the part alone, whatever it is asked of.
             let through: f64 = r.joints.iter().filter(|j| j.parts.0 == me || j.parts.1 == me).map(|j| if j.glued { f64::INFINITY } else { j.press.abs() + j.shear.abs() }).sum();
-            let tier = if t.screws.is_empty() && through < 0.05 * all && r.joints.iter().any(|j| j.parts.0 == me || j.parts.1 == me) {
+            let tier = if !off && t.screws.is_empty() && through < 0.05 * all && r.joints.iter().any(|j| j.parts.0 == me || j.parts.1 == me) {
                 format!("{tier}; of the {} N that push, only {} N goes through its joints: its own `fixed` faces take the rest, so this says little about the parts it stands on. Hold it by those (`fixed` or `rests` on them alone) to test them too", g(all), g(through))
             } else {
                 tier
             };
-            let off = r.loose.contains(&me);
             let between = other.map(|o| self.cx.ev.parts[o].name.clone());
-            let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: Ask::Holds { glued: glued.clone(), tight, between: between.clone() } };
+            let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: Ask::Holds { glued: glued.clone(), tight, between: between.clone() }, off: Some(if other.is_some() { t.off() } else { t.off_of(me) }) };
             Ok(match (self.name, other) {
                 ("joint_gap", Some(o)) => {
                     let k = t.parts.iter().position(|&p| p == o).ok_or_else(|| format!("`{}` does not touch `{}`, straight or through others", self.cx.ev.parts[o].name, self.part))?;
@@ -710,15 +682,28 @@ impl Asked<'_, '_> {
                 }
                 (n, _) => {
                     let (safety, stress, at, why) = &t.strength[me];
+                    if let Some(o) = &t.open[me] {
+                        return Err(format!("not proven: whether the parts buckle first is not known ({o}). Leaving that out, {} holds {} times these loads", name(me), g(*safety)));
+                    }
                     // (Asked of one part: which of the others gives first.)
-                    let weaker = t.strength.iter().enumerate().filter(|(k, x)| *k != me && !r.loose.contains(k) && x.0 < 0.95 * safety).min_by(|a, b| a.1.0.total_cmp(&b.1.0)).map_or(String::new(), |(k, x)| format!("; {} is nearer its limit, at {}: check it too", name(k), g(x.0)));
+                    let weaker = t.strength.iter().enumerate().filter(|(k, x)| *k != me && !r.loose.contains(k) && x.0 < 0.95 * safety).min_by(|a, b| a.1.0.total_cmp(&b.1.0)).map_or(String::new(), |(k, x)| {
+                        // (Of a bought part the solve does not wait for it to settle.)
+                        let sure = t.off_of(k).is_some_and(|o| o <= 0.1);
+                        if sure { format!("; {} is nearer its limit, at {}: check it too", name(k), g(x.0)) } else { format!("; {} may be nearer its limit ({} so far, not worked out to the end, as nothing asks of it): `check assembly_safety({}) >= 1` says", name(k), g(x.0), self.cx.ev.parts[t.parts[k]].name) }
+                    });
                     let welded = self.shop.welds.iter().any(|w| w.parts.0 == t.parts[me] || w.parts.1 == t.parts[me]);
-                    let how = || if why.contains(" wood screw `") { "more screws, thicker ones, or longer ones that go deeper into the wood behind; or tighten them less, if `tight:` is most of the pull" } else if welded { "thicken it there, a gusset or a plate at the joint, or a shorter reach" } else { "spread the load over more screws or a larger washer, thicken it round them, or add a rib" }.to_string();
+                    let how = || if why.starts_with("the parts together buckle") { "make what is slim and pressed in it thicker across its thinnest direction (what buckles it goes with the cube of that) or shorter, or brace it from the side" } else if why.contains(" wood screw `") { "more screws, thicker ones, or longer ones that go deeper into the wood behind; or tighten them less, if `tight:` is most of the pull" } else if welded { "thicken it there, a gusset or a plate at the joint, or a shorter reach" } else { "spread the load over more screws or a larger washer, thicken it round them, or add a rib" }.to_string();
+                    if off {
+                        let who = gone.iter().map(|&k| name(k)).collect::<Vec<_>>().join(" and ");
+                        let (v, dim) = if n == "assembly_stress" { (f64::INFINITY, Dim::PRESSURE) } else { (0.0, Dim::NONE) };
+                        let fix = self.fix(v, |_| "hold it: screws, a weld or glue between it and what it is on (contact alone only pushes), or `fixed` on the faces that something outside the design holds".into());
+                        return Ok(more(v, dim, format!(" as {who} comes loose: nothing holds it against what pushes on it{fix}{tier}")));
+                    }
                     if n == "assembly_stress" {
-                        let v = if off { f64::INFINITY } else { *stress };
+                        let v = *stress;
                         more(v, Dim::PRESSURE, format!(" at {}{}{loose}{}{tier}", pt(*at), crate::sim::whereabouts(&self.cx.ev.parts[t.parts[me]], c, *at), self.fix(v, |_| how())))
                     } else {
-                        let v = if off { 0.0 } else { *safety };
+                        let v = *safety;
                         more(v, Dim::NONE, format!(" at {}{} ({why}; peak {} MPa){weaker}{loose}{}{tier}", pt(*at), crate::sim::whereabouts(&self.cx.ev.parts[t.parts[me]], c, *at), g(*stress), self.fix(v, |_| how())))
                     }
                 }
@@ -751,7 +736,7 @@ impl Asked<'_, '_> {
         }
         let cases = self.shop.cases(self.part, self.case, true)?;
         self.asks(cases[0], Ask::Spares { want: want.clone(), cases: cases.iter().map(|c| c.name.clone()).collect(), holes: Vec::new(), lines: Vec::new(), tried: Err(String::new()) });
-        let mut s = studies::lighter(self.shop, self.part, &cases, &want, self.fine)?;
+        let mut s = studies::lighter(self.shop, self.part, &cases, &want)?;
         let kept = s.result.kept;
         let tried = match self.cx.file {
             Some(f) => studies::proven(self.cx.ev, f, self.cx.model, self.part, &cases, &mut s),
@@ -778,6 +763,7 @@ impl Asked<'_, '_> {
             None => "the rest is where it is held and pushed",
         };
         Ok(Found {
+            off: None,
             value: 1.0 - kept,
             dim: Dim::NONE,
             case: cases[0].name.clone(),

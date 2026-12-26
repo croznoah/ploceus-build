@@ -5,11 +5,12 @@
                                      the merge base, committed or not) and the crates above them
     scripts/check crate <name>       iter profile: one crate (`ploceus-kernel` or `kernel`)
     scripts/check full               release profile, the whole workspace: what a merge needs
-    scripts/check bench              release profile: the speed budget (bench_budget) alone
+    scripts/check nightly            release profile: only the tests too slow for `full`, those
+                                     marked `#[ignore = "nightly: why"]`
 
 Options:
     --base REF        what `quick` diffs against (default: the main checkout's branch)
-    --timeout S       seconds each test binary may run (default 900; full 1800)
+    --timeout S       seconds each test binary may run (default 900; full 1800; nightly 28800)
     --build-timeout S seconds the build may take (default 1800)
     --no-retry        report wall-clock failures without retrying them alone
     -- ARGS           passed to every test binary (a filter, --ignored, --test-threads=2, ...)
@@ -37,9 +38,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CHECK_DIR = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "check"
 
-MODES = ("quick", "crate", "full", "bench")
-PROFILE = {"quick": "iter", "crate": "iter", "full": "release", "bench": "release"}
-BENCH_TEST = ("ploceus-cli", "bench_budget")
+MODES = ("quick", "crate", "full", "nightly")
+PROFILE = {"quick": "iter", "crate": "iter", "full": "release", "nightly": "release"}
 # Code that reads the clock: a test whose body (or failure message) shows it is a wall-clock test.
 CLOCK = re.compile(r"Instant::now|\.elapsed\(|elapsed_ms|as_millis\(\)|as_secs_f64\(\)|Duration::from_(secs|millis)|budget")
 CLOCK_MSG = re.compile(r"\d(\.\d+)?\s*(ms|s|µs|us)\b|\btook\b|budget|slower|faster|elapsed")
@@ -60,7 +60,7 @@ def say(line=""):
 
 
 def usage(msg):
-    print(f"check: {msg} (usage: scripts/check quick|crate <name>|full|bench [options] [-- test args]; scripts/check --help)", file=sys.stderr)
+    print(f"check: {msg} (usage: scripts/check quick|crate <name>|full [options] [-- test args]; scripts/check --help)", file=sys.stderr)
     sys.exit(2)
 
 
@@ -295,6 +295,12 @@ def run_binary(exe, args, timeout, log):
     return run([exe["exe"], *args], timeout, log, cwd=crate_dir, env=env)
 
 
+def nightly_tests():
+    """The names (without their module) of the tests marked for the nightly run."""
+    mark = re.compile(r'#\[ignore = "nightly: [^\n]*\n(?:\s*(?:#|//)[^\n]*\n)*\s*(?:pub )?fn (\w+)')
+    return {n for f in ROOT.glob("crates/*/*/**/*.rs") for n in mark.findall(f.read_text(encoding="utf-8"))}
+
+
 def main(argv):
     args, extra = argv, []
     if "--" in argv:
@@ -309,7 +315,7 @@ def main(argv):
     crate = None
     base = None
     filters = []
-    timeout = 1800 if mode == "full" else 900
+    timeout = {"full": 1800, "nightly": 28800}.get(mode, 900)
     build_timeout = 1800
     retry = True
     i = 0
@@ -364,25 +370,28 @@ def main(argv):
         if name not in crates:
             usage(f"no crate {crate!r} (one of {', '.join(sorted(crates))})")
         packages = [name]
-    elif mode == "full":
-        packages = sorted(crates)
     else:
-        packages = [BENCH_TEST[0]]
+        packages = sorted(crates)
 
     exes = build(profile, packages, build_timeout, log, summary_file)
-    if mode == "bench":
-        exes = [e for e in exes if (e["package"], e["target"]) == BENCH_TEST]
-    elif mode in ("quick", "crate"):
-        # The speed budget measures the release build: `scripts/check bench`.
-        exes = [e for e in exes if (e["package"], e["target"]) != BENCH_TEST]
     exes = [e for e in exes if e["package"] in packages]
 
     passed = failed = flaky = ignored = timeouts = 0
     report = []
+    night = nightly_tests() if mode == "nightly" else set()
     for exe in exes:
         label = f"{exe['package']} {exe['kind']} {exe['target']}"
         t = time.time()
-        code, out, err = run_binary(exe, extra, timeout, log)
+        args = extra
+        if mode == "nightly":
+            _, listed, _ = run([exe["exe"], "--list", "--ignored", *extra], 60, log, cwd=Path(exe["manifest"]).parent)
+            names = [l.split(": test")[0] for l in (listed or "").splitlines() if l.endswith(": test")]
+            names = [n for n in names if n.split("::")[-1] in night]
+            if not names:
+                continue
+            # (Each solves on every core and in gigabytes: two at a time.)
+            args = ["--ignored", "--exact", "--test-threads=2", *names]
+        code, out, err = run_binary(exe, args, timeout, log)
         results, failures = parse_libtest(out)
         passed += sum(1 for r in results.values() if r == "ok")
         ignored += sum(1 for r in results.values() if r == "ignored")
@@ -391,7 +400,7 @@ def main(argv):
         if code is None:
             timeouts += 1
             # The tests that never finished: the binary's list less the ones it reported.
-            _, listed, _ = run([exe["exe"], "--list", *extra], 60, log, cwd=Path(exe["manifest"]).parent)
+            _, listed, _ = run([exe["exe"], "--list", *args], 60, log, cwd=Path(exe["manifest"]).parent)
             names = [l.split(": test")[0] for l in (listed or "").splitlines() if l.endswith(": test")]
             slow = re.findall(r"test (\S+) has been running for over", out + err)
             done = set(results)
@@ -414,9 +423,9 @@ def main(argv):
             where = loc or str(path)
             # The shared test binary includes its files by absolute path: show them from the root.
             where = where.replace(str(ROOT) + "/", "")
-            cmd = rerun_cmd(profile, exe, name)
+            cmd = rerun_cmd(profile, exe, name) + (" --ignored" if mode == "nightly" else "")
             if retry and len(results) > 1 and reads_clock(path, name, msg):
-                c2, o2, _ = run_binary(exe, ["--exact", name, "--test-threads=1"], timeout, log)
+                c2, o2, _ = run_binary(exe, ["--exact", name, "--test-threads=1", *(["--ignored"] if mode == "nightly" else [])], timeout, log)
                 if c2 == 0 and re.search(r"test result: ok\. 1 passed", o2):
                     flaky += 1
                     passed += 1

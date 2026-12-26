@@ -160,10 +160,45 @@ pub fn verdict(e: &Entry, o: &Outcome) -> Verdict {
     }
 }
 
-/// Designs on disk: everything `ploceus bench` builds (examples and the edit-task starts), the
-/// second set of references, and every design under `corpus/`.
+/// Designs under `examples/` and `agent-eval/refs/`, sorted.
+fn shown(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    fn walk(dir: &Path, root: &Path, out: &mut Vec<String>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().into_owned();
+            if p.is_dir() {
+                if name != "parts" && name != "lib" {
+                    walk(&p, root, out);
+                }
+            } else if name.ends_with(".weave") && name != "params.weave" {
+                // A multi-file design is built from its assembly file: one that includes or uses others.
+                if let Ok(rel) = p.strip_prefix(root) {
+                    out.push(rel.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+    }
+    walk(&root.join("examples"), root, &mut out);
+    let refs = root.join("agent-eval/refs");
+    if let Ok(rd) = std::fs::read_dir(&refs) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().is_some_and(|x| x == "weave")
+                && let Ok(rel) = p.strip_prefix(root)
+            {
+                out.push(rel.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Designs on disk: the examples and the edit-task starts, the second set of references, and every design under `corpus/`.
 pub fn discover(root: &Path) -> Vec<String> {
-    let mut out = crate::bench::corpus(root);
+    let mut out = shown(root);
     let refs2 = root.join("agent-eval/refs2");
     if let Ok(rd) = std::fs::read_dir(&refs2) {
         for e in rd.flatten() {
@@ -307,7 +342,7 @@ pub fn run(args: &[String]) -> ExitCode {
     let jobs = pool::jobs(args);
     let quiet = has("--quiet");
     // `--fixes`: a refused build's fix lines are tried, for the dashboard's verified workarounds.
-    let extra: Vec<&str> = if has("--fixes") { vec!["--verify-fixes"] } else { Vec::new() };
+    let extra: Vec<&str> = if has("--fixes") { vec!["--build-only", "--verify-fixes"] } else { vec!["--build-only"] };
     eprintln!("ploceus corpus: {} designs, {jobs} at a time", picked.len());
     let mut results: Vec<(Outcome, f64)> = pool::map(
         &picked,

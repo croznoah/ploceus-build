@@ -90,7 +90,7 @@ fn a_tube_swept_straight_is_flat_and_welds() {
 
 #[test]
 fn a_passing_bend_past_what_the_material_takes_is_told() {
-    let _turn = ploceus_eval::sim::fea::test_turn(4.0);
+    let _turn = ploceus_eval::sim::fea::test_turn();
     let at = |mm: f64| format!("part clip material petg {{\n  base = box(12, 20, 3)\n  arm = add box(3, 20, 40) on base.top\n}}\nfixed clip.base.bottom\nload {mm} mm on clip.arm.side(+x) toward +x within z 38..43\ncheck flex(clip) <= 25 mm\n");
     assert!(built(&at(13.0)).0.diags.iter().any(|d| d.code == "W0649"));
     assert!(!built(&at(1.0)).0.diags.iter().any(|d| d.code == "W0649"));
@@ -98,7 +98,7 @@ fn a_passing_bend_past_what_the_material_takes_is_told() {
 
 #[test]
 fn a_peak_is_said_by_the_names_of_its_faces() {
-    let _turn = ploceus_eval::sim::fea::test_turn(4.0);
+    let _turn = ploceus_eval::sim::fea::test_turn();
     let (_, said) = built(&format!("{POST}load 100 N on p.post.side(-x) toward +x within z 45..50\ncheck stress(p) <= 100 MPa\n"));
     let line = said.lines().find(|l| l.contains("stress(p) is")).unwrap_or_else(|| panic!("{said}"));
     assert!(line.contains("`body.top`") || line.contains("`post.side("), "{line}");
@@ -106,7 +106,7 @@ fn a_peak_is_said_by_the_names_of_its_faces() {
 
 #[test]
 fn a_welded_frame_of_tubes_gets_an_answer() {
-    let _turn = ploceus_eval::sim::fea::test_turn(4.0);
+    let _turn = ploceus_eval::sim::fea::test_turn();
     // Two rails with rungs between them: a ladder of square tube, more parts than a dozen.
     let src = "for i in 1..2: part rail[i] material s235 {\n  tube = rounded_box(30, 30, h: 900, r: 4) at {x: 0, y: i * 330, z: 0} along +x\n  hollow = cut rounded_box(26, 26, h: 900, r: 2) at {x: 0, y: i * 330, z: 0} along +x\n}\nfor i in 1..11: part rung[i] material s235 {\n  tube = rounded_box(30, 30, h: 300, r: 4) at {x: i * 75, y: 345, z: 0} along +y\n  hollow = cut rounded_box(26, 26, h: 300, r: 2) at {x: i * 75, y: 345, z: 0} along +y\n}\nfor i in 1..11, j in 1..2: weld rung[i] to rail[j] fillet 2 mm\nfixed rail1.tube.bottom\nfixed rail2.tube.bottom\nload 300 N on rung6.tube.side(+x) toward -z\ncheck weld_safety(rung6) >= 1.5\n";
     let (m, said) = built(src);

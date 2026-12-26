@@ -38,7 +38,7 @@ fn a_loft_that_swells_says_so() {
 /// presses down on its floor.
 #[test]
 fn the_side_of_a_cut_is_the_one_on_that_side() {
-    let m = built("part house material pine {\n  b = box(200, 100, h: 200)\n  bay = cut box(160, 90, h: 80) at {x: 0, y: -10, z: 60}\n}\nfixed house.b.bottom\nload 15 N on house.bay.side(-z)\ncheck safety_factor(house) >= 2\n");
+    let m = built("part house material pine {\n  b = box(200, 100, h: 200)\n  bay = cut box(160, 90, h: 80) at {x: 0, y: -10, z: 60}\n}\nfixed house.b.bottom\nload 15 N on house.bay.side(-z) toward -z\ncheck safety_factor(house) >= 2\n");
     let src = "";
     assert!(digest(&m, src, "a").contains("toward -z on `house`"), "{}", digest(&m, src, "a"));
 }

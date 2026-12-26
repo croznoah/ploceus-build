@@ -18,10 +18,10 @@ pub struct Layer {
 }
 
 impl Layer {
-    /// No element need be smaller: closer to a rim than about its thickness a sheet no longer bends
+    /// No element need be smaller: closer to a rim than most of its thickness a sheet no longer bends
     /// as one, and what a rigid clamp does there no real one does.
     pub fn least(&self) -> f64 {
-        1.5 * self.t
+        0.7 * self.t
     }
 }
 

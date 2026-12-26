@@ -23,7 +23,7 @@ load 2 kg at bracket.lip.top
 
 // A person leaning on it.
 loadcase lean {
-  load 150 N on bracket.arm.side(+z)
+  load 150 N on bracket.arm.side(+z) toward -z
 }
 
 variant small { width: 20, reach: 45 }

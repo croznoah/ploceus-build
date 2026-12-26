@@ -8,6 +8,7 @@
 //! - Gerber: σar = σa / (1 − (σm/σu)²)
 //! - Soderberg: σar = σa / (1 − σm/σy)
 //! - Smith-Watson-Topper: σar = √(σmax·σa)
+//! - Peak: σar = σmax, for printed plastics, whose curves are of that ([`SnCurve::peak`])
 //!
 //! Compressive mean stress is given no benefit (σar = σa) for Goodman, Gerber and Soderberg,
 //! the usual conservative choice for polymers.
@@ -26,6 +27,8 @@ pub enum MeanStress {
     Soderberg,
     /// Smith-Watson-Topper.
     Swt,
+    /// The highest stress alone.
+    Peak,
     /// No correction (fully reversed data used as is).
     None,
 }
@@ -56,6 +59,7 @@ pub fn equivalent_amplitude(sa: f64, sm: f64, uts: f64, yield_: f64, method: Mea
             let smax = sm + sa;
             Ok(if smax <= 0.0 { 0.0 } else { (smax * sa).sqrt() })
         }
+        MeanStress::Peak => Ok(sa.max(sm + sa)),
         MeanStress::None => Ok(sa),
     }
 }
@@ -157,6 +161,7 @@ fn life_core(m: &Material, ratio: f64, smin: f64, smax: f64, method: MeanStress)
         return FatigueResult { amplitude: sa, mean: sm, equivalent_amplitude: f64::NAN, cycles: f64::NAN, strength: uts, static_failure: false, method, notes: vec![format!("no fatigue data for {}", m.name)] };
     };
     let sf = sn.sf * ratio;
+    let method = if sn.peak && method == MeanStress::Goodman { MeanStress::Peak } else { method };
     let mut notes = Vec::new();
     let peak = hi.abs().max(lo.abs());
     if peak >= uts {
@@ -199,10 +204,15 @@ fn trim_b(b: f64) -> f64 {
     (b * 1e4).round() / 1e4
 }
 
-/// The largest stress amplitude (MPa) for `cycles` at mean stress `sm` (Goodman), along the layers.
+/// The largest stress amplitude (MPa) for `cycles` at mean stress `sm`, along the layers.
 pub fn allowed_amplitude(m: &Material, cycles: f64, sm: f64) -> f64 {
     let sar = m.fatigue_strength(cycles);
-    if sm <= 0.0 { sar } else { (sar * (1.0 - sm / m.tensile_xy)).max(0.0) }
+    if sm <= 0.0 {
+        sar
+    } else if m.fatigue.is_some_and(|f| f.peak) {
+        (sar - sm).max(0.0)
+    } else { (sar * (1.0 - sm / m.tensile_xy)).max(0.0)
+    }
 }
 
 /// Fatigue from strain cycling (snaps and flexures moved a set distance): strains are turned
@@ -263,9 +273,20 @@ mod tests {
         let r = fatigue_life_xy(pla, -s, s, MeanStress::Goodman);
         close(r.cycles, 1e5, 1e-9);
         assert!(r.facts()[0].contains("100 thousand"));
-        // Zero-to-max cycling (R = 0) at the same peak lives longer than fully reversed.
+        // Off and on again with the same peak lasts as long: what is printed breaks by its peak.
         let r0 = fatigue_life_xy(pla, 0.0, s, MeanStress::Goodman);
-        assert!(r0.cycles > r.cycles);
+        close(r0.cycles, r.cycles, 1e-9);
+        // A metal lasts longer so.
+        let steel = lookup("steel").unwrap();
+        let s4 = steel.fatigue_strength(1e5);
+        assert!(fatigue_life_xy(steel, 0.0, s4, MeanStress::Goodman).cycles > 1.1e5);
+        // As measured: PLA 6.7 MPa for two million (Ezeh and Susmel 2020), 16.2 for 38 to 49 thousand and
+        // PETG 10.2 for 79 to 193 thousand (Martins et al. 2024), PA12 7.9 / 0.95 for 951 thousand
+        // (Rodrigues et al. 2026).
+        for (name, peak, n) in [("PLA", 6.7, 2e6), ("PLA", 16.2, 43e3), ("PETG", 10.2, 125e3), ("PETG", 20.4, 13e3), ("ASA", 9.1, 252e3), ("PA12", 8.3, 951e3)] {
+            let r = fatigue_life_xy(lookup(name).unwrap(), 0.1 * peak, peak, MeanStress::Goodman);
+            assert!((0.4..1.6).contains(&(r.cycles / n)), "{name} at {peak} MPa lasts {} and not {n}", r.cycles);
+        }
         // Same load across the layers is worse and says so.
         let f = pla.printed(Vec3::Z);
         let across = fatigue_life(&f, Vec3::Z, 0.0, s, MeanStress::Goodman);

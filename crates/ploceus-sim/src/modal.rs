@@ -103,20 +103,28 @@ pub(crate) struct Mass<'a> {
     mesh: &'a fea::QuadMesh,
     overlaps: [[f64; 10]; 10],
     of: Vec<f64>,
+    /// Of curved elements, their own instead (kg), and which each has (`u32::MAX`: none).
+    round: (Vec<[[f64; 10]; 10]>, Vec<u32>),
     extra: Riding,
 }
 
 impl<'a> Mass<'a> {
     /// `density`: kg/m^3.
     pub fn new(mesh: &'a fea::QuadMesh, density: f64, extra: Riding) -> Mass<'a> {
-        let of = (0..mesh.tets.len())
-            .map(|e| {
-                let p = mesh.corner_points(e);
-                let v = crate::tetmesh::tet_volume(p[0], p[1], p[2], p[3]).abs();
-                1e-9 * density * v * mesh.printed.as_ref().map_or(1.0, |p| p.weight(e))
-            })
-            .collect();
-        Mass { mesh, overlaps: overlaps(), of, extra }
+        let per = |e: usize| 1e-9 * density * mesh.printed.as_ref().map_or(1.0, |p| p.weight(e));
+        let of = (0..mesh.tets.len()).map(|e| mesh.shares(e).1.abs() * per(e)).collect();
+        let mut round = (Vec::new(), vec![u32::MAX; mesh.tets.len()]);
+        for e in 0..mesh.tets.len() {
+            let Some(x) = mesh.round(e) else { continue };
+            let mut m = [[0.0; 10]; 10];
+            for (l, w) in GAUSS11 {
+                let (n, v) = (shape_values(l), w * fea::iso_gradients(&x, l).1 / 6.0 * per(e));
+                (0..100).for_each(|t| m[t / 10][t % 10] += v * n[t / 10] * n[t % 10]);
+            }
+            round.1[e] = round.0.len() as u32;
+            round.0.push(m);
+        }
+        Mass { mesh, overlaps: overlaps(), of, round, extra }
     }
     pub fn total(&self) -> f64 {
         self.of.iter().sum::<f64>() + self.extra.flat.iter().map(|e| e.1).sum::<f64>() + self.extra.off.iter().map(|e| e.0).sum::<f64>()
@@ -124,12 +132,13 @@ impl<'a> Mass<'a> {
     /// `y = M x`.
     pub fn mul(&self, x: &[f64], y: &mut [f64]) {
         y.fill(0.0);
-        for (t, m) in self.mesh.tets.iter().zip(&self.of) {
+        for ((t, m), &own) in self.mesh.tets.iter().zip(&self.of).zip(&self.round.1) {
+            let (by, m) = self.round.0.get(own as usize).map_or((&self.overlaps, *m), |o| (o, 1.0));
             let v: [P3; 10] = std::array::from_fn(|a| std::array::from_fn(|k| x[3 * t[a] as usize + k]));
             for a in 0..10 {
                 let mut s = [0.0; 3];
                 for b in 0..10 {
-                    let w = self.overlaps[a][b];
+                    let w = by[a][b];
                     (0..3).for_each(|k| s[k] += w * v[b][k]);
                 }
                 (0..3).for_each(|k| y[3 * t[a] as usize + k] += m * s[k]);
@@ -222,16 +231,22 @@ pub(crate) struct Steps {
     beta: Vec<f64>,
 }
 
+impl Steps {
+    pub fn bytes(&self) -> usize {
+        self.vs.iter().chain(&self.mvs).map(|v| 8 * v.len()).sum()
+    }
+}
+
 /// What rings: the mesh held as it is, and all that moves.
 pub(crate) struct Ringing {
     pub model: fea::Model,
     pub size: SizeGrid,
     extra: Riding,
     density: f64,
+    bare: bool,
 }
 
 impl Ringing {
-    /// (Straight elements: how fast a part rings is a matter of the whole of it.)
     pub fn new(problem: &FeaProblem, carried: &[Carried], deadline: Instant) -> Result<Ringing, FeaError> {
         let (lo, hi) = fea::bbox(&problem.vertices);
         let volume = crate::tetmesh::enclosed_volume(&problem.vertices, &problem.triangles).abs();
@@ -240,20 +255,26 @@ impl Ringing {
         let size = SizeGrid::uniform(lo, hi, h0, ((longest / (h0 * 0.5)).ceil() as usize).clamp(4, 96));
         let mut p = problem.clone();
         // (Loads: none of them change how it rings, and the heat's softening still counts.)
-        p.options.surface = None;
         p.options.grips = true;
         p.loads.retain(|l| matches!(l, fea::Load::Warmth(_)));
         if p.loads.is_empty() {
             p.loads.push(fea::Load::Gravity { g: [0.0, 0.0, -1.0] });
         }
-        let (mut model, _) = fea::build_model(&p, &size, Some(deadline), p.options.max_tets, false)?;
+        let (mut model, _) = fea::build_model(&p, &size, Some(deadline), p.options.max_tets)?;
         if fea::loose(&model) {
             return Err(FeaError::NotHeld { free: vec!["a piece of it is joined to nothing that is held".into()] });
         }
         let extra = on_nodes(&model.mesh, carried);
         // (Solved for one step after another.)
         model.worth = crate::multigrid::worth::OFTEN;
-        Ok(Ringing { model, size, extra, density: problem.material.density })
+        Ok(Ringing { model, size, extra, density: problem.material.density, bare: carried.is_empty() })
+    }
+    /// For CalculiX, where that is asked for (with nothing riding on it).
+    pub fn written(&self, ways: &Ways) {
+        if self.bare {
+            let hz: Vec<f64> = ways.found.iter().take(6).map(|w| hertz(w.0)).collect();
+            crate::calculix::write(crate::calculix::begin("ringing").as_ref(), &self.model, crate::calculix::Asked::Ringing(&hz, self.density));
+        }
     }
     pub fn mass(&self) -> Mass<'_> {
         Mass::new(&self.model.mesh, self.density, self.extra.clone())
@@ -367,6 +388,7 @@ pub fn modes(problem: &FeaProblem, opts: &ModalOptions) -> Result<ModalResult, F
     }
     let (ways, _) = r.ways(&mass, opts.modes, opts.modes, 0.0, opts.max_steps, opts.tolerance, deadline, None)?;
     drop(mass);
+    r.written(&ways);
     Ok(told(&r, &ways, start.elapsed()))
 }
 

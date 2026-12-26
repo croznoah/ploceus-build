@@ -21,7 +21,6 @@ use ploceus_geom::{Frame, Vec3};
 use ploceus_lang::ast::{Arg, ExprKind};
 use ploceus_lang::units::trim;
 use std::collections::HashMap;
-use std::time::Instant;
 
 fn r1(x: f64) -> f64 {
     let v = (x * 10.0).round() / 10.0;
@@ -538,7 +537,6 @@ fn bends_once(p: &PartModel) -> f64 {
 /// `check assembly_order()`: an order the parts and screws go in. `first: base` names the
 /// part it starts from; `budget: 5 s` searches longer.
 pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String), String> {
-    let t0 = Instant::now();
     let budget = crate::plan::budget_arg(ev, args, 16000.0)?;
     let first = match args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == "first")) {
         Some(a) => match &a.value.kind {
@@ -558,7 +556,6 @@ pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String
     }
     let solids: Vec<Option<Solid>> = ev.parts.iter().map(Solid::new).collect();
     let Order { screws, own, done } = order(&ev.parts, &solids, first, budget, None);
-    let ms = t0.elapsed().as_secs_f64() * 1e3;
     let name = |i: usize| ev.parts[i].name.clone();
     let (out, left) = match done {
         Ok(d) => d,
@@ -567,9 +564,9 @@ pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String
             const AS_DRAWN: &str = "(Looked for with every part as drawn: one that goes in with its joint turned or slid elsewhere is not found; draw it there, or check the pair, `assembles(arm, shaft)`.)";
             if over {
                 let so_far = if why.is_empty() { String::new() } else { format!(" So far: {why}.") };
-                return Ok((None, format!("not finished: the search used up its budget ({} s of one core's work, {} ms on all of them) before it found how {} go together, which does not mean they cannot.{so_far} {} {AS_DRAWN}", trim((budget / 100.0).round() / 10.0), ms.round(), left_names.join(", "), if budget < 59000.0 { format!("`assembly_order(budget: {} s)` looks longer.", (budget / 1000.0 * 3.0).clamp(8.0, 60.0).round()) } else { "That is as long as it looks: check the pairs that matter, `assembles(lid, box)`.".to_string() })));
+                return Ok((None, format!("not finished: the search used up its budget ({} s of one core's work) before it found how {} go together, which does not mean they cannot.{so_far} {} {AS_DRAWN}", trim((budget / 100.0).round() / 10.0), left_names.join(", "), if budget < 59000.0 { format!("`assembly_order(budget: {} s)` looks longer.", (budget / 1000.0 * 3.0).clamp(8.0, 60.0).round()) } else { "That is as long as it looks: check the pairs that matter, `assembles(lid, box)`.".to_string() })));
             }
-            let detail = format!("{} cannot be put together in any order found, by themselves or some of them first as one piece ({} ms): {why}. Open a way in for one of them, or change which part holds which. {AS_DRAWN}", left_names.join(", "), ms.round());
+            let detail = format!("{} cannot be put together in any order found, by themselves or some of them first as one piece: {why}. Open a way in for one of them, or change which part holds which. {AS_DRAWN}", left_names.join(", "));
             return Ok((Some(false), detail));
         }
     };
@@ -579,8 +576,8 @@ pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String
         steps.push(format!("{}. {}", k + 2, told(ev, &screws, s)));
     }
     let unheld = screws.iter().zip(&own).filter(|(s, o)| **o && s.into.is_empty()).count();
-    let tail = if unheld > 0 { format!("; {unheld} screw hole group{} bite into nothing modelled, so not in the order", if unheld == 1 { "" } else { "s" }) } else { String::new() };
-    Ok((Some(true), format!("{} ({} ms{tail})", steps.join("; "), ms.round())))
+    let tail = if unheld > 0 { format!(" ({unheld} screw hole group{} bite into nothing modelled, so not in the order)", if unheld == 1 { "" } else { "s" }) } else { String::new() };
+    Ok((Some(true), format!("{}{tail}", steps.join("; "))))
 }
 
 fn names(ev: &Ev, of: &[usize], between: &str) -> String {

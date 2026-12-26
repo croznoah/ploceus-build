@@ -212,7 +212,8 @@ pub(crate) fn put_model(k: Key, model: &Model) {
     // A line refused for running out of time is not remembered: the next build tries again.
     // (Nor is a check that did.)
     let late = |c: &CheckReport| c.pass.is_none() && (c.detail.contains("did not finish within its budget") || c.detail.contains("simulation budget was used"));
-    if crate::validate::timed_out() || model.checks.iter().any(late) {
+    // (Nor a design with checks not run: they may have been by then.)
+    if crate::validate::timed_out() || model.checks.iter().any(|c| late(c) || c.waits()) {
         return;
     }
     if let Ok(mut m) = MODELS.lock() {
@@ -423,7 +424,7 @@ pub(crate) fn surroundings(texts: &[&str], dir: Option<&std::path::Path>) -> Opt
         }
     }
     let printer = crate::printer::Printer { span: None, ..crate::printer::current() };
-    Some(Fp::new("surroundings").debug(&dir).debug(&printer).int(crate::sim::fine() as usize).key((files.0.finish(), files.1.finish())).end())
+    Some(Fp::new("surroundings").debug(&dir).debug(&printer).key((files.0.finish(), files.1.finish())).end())
 }
 
 // ---------------------------------------------------------------------------------------

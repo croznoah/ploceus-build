@@ -1445,3 +1445,32 @@ HIPS Poisson; cast acrylic reversed bending fatigue at a stated 1e6 or 1e7 (so 1
 - The "fatigue limits" in MDPI 11/10/1818 (ABS 37.3, PC-ABS 45.2 MPa) equal the static break stresses in the same paper, with no cycle count or R. Not used.
 - Several sites refused or failed, and were left alone: Material Data Center (expired certificate; PMMA creep), TA Instruments (timeouts; G-10 bending fatigue), NETZSCH (refused; rubber heat data), Firestone (refused; rubber spring strain), Covestro brochure (refused; Bayblend), core.ac.uk and doc.rero.ch (Sonderegger and Niemz 2006, wood panel expansion).
 - Data sheets describe one grade each; Xometry, myChem and Susheng are resellers, not makers.
+
+## Printed plastics, how long they last
+
+Fatigue of specimens printed flat and full, pulled along the layers. Highest stress of each load, MPa, the mean of those tested.
+
+| Material | Highest stress, MPa, and loads it lasts | Load ratio | Strength once | Source |
+|---|---|---|---|---|
+| PLA | 6.7 at 2 million, slope 5.1; 0.1 of the strength, slope 5.5, for 9 in 10 to last | -1 to 0.3, one curve for all | 42.9 | EZE |
+| PLA | 32.4: 1.0 to 2.0 thousand; 24.3: 5.4 to 6.9; 16.2: 38 to 49; 10.8: 525 | 0.2 | 54.9 | MAR |
+| PETG | 20.4: 12 to 15 thousand; 15.3: 17 to 41; 10.2: 79 to 193 | 0.2 | 32.9 | MAR |
+| PETG, lines along the pull | 40: 43 thousand; 30: 98; 20: 186 | 0.4 | 45.6 to 52 | KIM |
+| ASA | 61.0 N^-0.152; 8.4 lasts a million | 0.05 | 31.7 | ROD |
+| PC | 107 N^-0.247; 3.7 lasts a million | 0.05 | 57.1 | ROD |
+| PA12 | 312 N^-0.274; 7.8 lasts a million | 0.05 | 37 | ROD |
+| PC-ABS | 77.7 N^-0.197; 5.0 lasts a million | 0.05 | 31.4 | ROD |
+| ABS, turned while bent | about 26 at 10 thousand, exponent -0.19 (tested to 25 thousand only) | -1 | 28.1 | YAN |
+| PA6, turned while bent | about 43 at 10 thousand, exponent -0.22 (tested to 15 thousand only) | -1 | 50.6 | YAN |
+
+ROD gives the swing of the stress; the highest is that over 0.95. ABS uses ASA's curve and PA6 that of PA12, both the lower. TPU and other plastics, printed, were not found measured: a sixth of the strength at 2 million, slope 5.1, as PLA. No fibre-filled one was found with a curve that could be checked.
+
+What a notch in printed plastic breaks at once by: bars with notches of 0.05 to 3 mm radius, pulled and bent. PLA AHM, ABS NGS; the depth that counts is 2 × 4.6 and 2 × 4.1 mm.
+
+- EZE: Ezeh and Susmel, Int. J. Fatigue 2020, https://doi.org/10.1016/j.ijfatigue.2020.105583
+- MAR: Martins et al., Polymers 2024, 16(13), 1868, https://www.mdpi.com/2073-4360/16/13/1868
+- KIM: Kim and Huang, J. Compos. Sci. 2021, 5(3), 76, https://www.mdpi.com/2504-477X/5/3/76
+- ROD: Rodrigues et al., Polymers 2026, 18(2), 302, https://pmc.ncbi.nlm.nih.gov/articles/PMC12845617/
+- YAN: Yankin et al., Micromachines 2023, 14(2), 304, https://pmc.ncbi.nlm.nih.gov/articles/PMC9960376/
+- AHM: Ahmed and Susmel 2018, https://eprints.whiterose.ac.uk/id/eprint/123322/
+- NGS: Ng and Susmel 2020, https://eprints.whiterose.ac.uk/id/eprint/160440/

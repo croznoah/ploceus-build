@@ -1575,7 +1575,7 @@ impl Parser {
                         "gravity" => "gravity, or gravity toward -y",
                         "heat" => "heat 2 W in board, or heat 60 degC on base.bottom",
                         "ambient" => "ambient 35 degC, or ambient car",
-                        "fan" => "fan 40 mm on box.grille",
+                        "fan" => "fan 40 mm on box.grille toward -x",
                         "contact" => "contact paste between chip, sink",
                         _ => "load 20 N at hook.tip toward -z",
                     };

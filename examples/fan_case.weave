@@ -61,6 +61,7 @@ hardware M3x16 pan x4 at lid.fan_s "fan"
 hardware M3 nut x4 "behind the fan"
 
 heat 2.5 W on board.chip.top
+fan 40 mm on lid.plate.top toward -z      // blows down on the heatsink
 ambient 30 degC
 check temperature(board) <= 80 degC
 check keeps_shape(case)

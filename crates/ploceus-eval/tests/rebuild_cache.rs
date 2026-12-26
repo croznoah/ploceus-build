@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 fn digest(src: &str, path: &Path) -> String {
     let m = ploceus_eval::evaluate_in(src, path.parent());
     let d = ploceus_eval::digest(&m, src, "design.weave");
-    // Build times differ from run to run.
-    d.lines().map(|l| l.split(" ms").next().unwrap_or(l).trim_end_matches(char::is_numeric).to_string()).collect::<Vec<_>>().join("\n")
+    // The time the build took differs from run to run, and nothing else.
+    d.lines().map(|l| l.strip_prefix("built in ").and_then(|l| l.split_once(" ms")).map_or(l, |x| x.1)).collect::<Vec<_>>().join("\n")
 }
 
 /// The design with one comment line added: after it (only the checks are built again), at the

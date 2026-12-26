@@ -1,6 +1,5 @@
-//! Airflow: enclosures and their vents found from the geometry, fans from `fan` lines (or
-//! reference parts named like a fan over an opening), and the ploceus-sim network model of
-//! rooms, openings and fans: the flow through each enclosure and how far its air warms.
+//! Airflow: enclosures and their vents found from the geometry, fans from `fan` lines, and
+//! the ploceus-sim network model of rooms, openings and fans: the flow through each enclosure and how far its air warms.
 //!
 //! Finding the vents: the made parts are voxelised and closed (dilated, then eroded) by
 //! `CLOSE` mm. Air the closed solid seals in is an enclosure's inside; the cells the closing
@@ -25,8 +24,14 @@ const CLOSE: f64 = 8.0;
 /// Uncovered openings up to twice this across (mm) are taken as vents when a heat source or fan
 /// is in no enclosure at `CLOSE` (a box with an open top or a big cut-out).
 const WIDE: f64 = 24.0;
-/// Most cells in the vent-finding grid.
-const MAX_CELLS: f64 = 1.5e6;
+/// Cells in the first vent-finding grid, at most.
+const FIRST_CELLS: f64 = 1.5e6;
+/// And in the finest: about a gigabyte.
+const MOST_CELLS: f64 = 6e7;
+/// No finer than this (mm): a gap narrower than it, between a lid and its box, counts as shut.
+const FINEST: f64 = 0.25;
+/// The openings are found on finer grids until their area changes by less than this share of it.
+const SETTLED: f64 = 0.04;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Vent {
@@ -75,6 +80,10 @@ pub(crate) struct AirRun {
     pub lo: Vec3,
     pub ambient_c: f64,
     pub notes: Vec<String>,
+    /// What is to be said before anything of it is known: how what looks like a fan blows.
+    pub unsaid: Option<String>,
+    /// By what share of them the openings' areas may be off, for the grid they were found on.
+    pub off: f64,
 }
 
 /// The enclosures and vents of the made parts (no heat or fans yet), kept between builds by
@@ -90,6 +99,23 @@ pub(crate) struct Geometry {
     n: [usize; 3],
     lo: Vec3,
     cells: Vec<Vec<usize>>,
+    /// By what share of it the openings' area changed from the grid before.
+    off: f64,
+}
+
+impl Geometry {
+    /// By what share the openings of any one space differ from those another grid gave.
+    fn changed(&self, before: &Geometry) -> f64 {
+        let open = |g: &Geometry| -> Vec<f64> {
+            let inner = |i: usize| g.inner.iter().filter(|x| x.0 == i || x.1 == i).map(|x| x.2.area).sum::<f64>();
+            g.enclosures.iter().enumerate().map(|(i, e)| e.4.iter().map(|v| v.area).sum::<f64>() + inner(i)).collect()
+        };
+        let (now, then) = (open(self), open(before));
+        if now.len() != then.len() {
+            return 1.0;
+        }
+        now.iter().zip(&then).map(|(a, b)| if a == b { 0.0 } else { (a - b).abs() / a.max(*b) }).fold(0.0, f64::max)
+    }
 }
 
 struct Grid {
@@ -281,26 +307,43 @@ fn geometry(cx: &Cx, stand_in: &[usize], plugs: &[(Vec3, Vec3)], close: f64) -> 
     static GEO: crate::kept::Kept<Geometry> = crate::kept::Kept::new(64);
     let mut k = crate::kept::Key::new(6);
     k.word(key);
-    Some((*GEO.get(k, || geometry_now(cx, &made, &meshes, &fill, plugs, &shut, close), |_| true)).clone())
-}
-
-fn geometry_now(cx: &Cx, made: &[usize], meshes: &[(usize, std::rc::Rc<ploceus_kernel::Mesh>)], fill: &[(usize, std::rc::Rc<ploceus_kernel::Mesh>)], plugs: &[(Vec3, Vec3)], shut: &[(Vec3, Vec3, f64)], close: f64) -> Geometry {
     let (mut lo, mut hi) = (v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
-    for (_, m) in meshes {
-        for p in &m.positions {
-            lo = lo.min(*p);
-            hi = hi.max(*p);
-        }
+    for p in meshes.iter().flat_map(|m| &m.1.positions) {
+        lo = lo.min(*p);
+        hi = hi.max(*p);
     }
     let ext = hi - lo;
-    let mut cell = 0.5f64;
     let cells = |c: f64| {
         let r = (close / c).ceil() + 3.0;
         (ext.x / c + 2.0 * r) * (ext.y / c + 2.0 * r) * (ext.z / c + 2.0 * r)
     };
-    while cells(cell) > MAX_CELLS {
-        cell *= 1.1;
-    }
+    let find = |cell: f64| geometry_now(cx, &made, &meshes, &fill, plugs, &shut, close, (lo, ext), cell);
+    // On a finer grid until the openings are as large as they were on the one before.
+    let settled = || {
+        let mut cell = 0.5f64;
+        while cells(cell) > FIRST_CELLS {
+            cell *= 1.1;
+        }
+        let mut found = find(cell);
+        loop {
+            let finer = (cell / 1.5).max(FINEST);
+            if finer > 0.95 * cell || cells(finer) > MOST_CELLS {
+                break found;
+            }
+            cell = finer;
+            let mut next = find(cell);
+            next.off = next.changed(&found);
+            found = next;
+            if found.off <= SETTLED {
+                break found;
+            }
+        }
+    };
+    Some((*GEO.get(k, settled, |_| true)).clone())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn geometry_now(cx: &Cx, made: &[usize], meshes: &[(usize, std::rc::Rc<ploceus_kernel::Mesh>)], fill: &[(usize, std::rc::Rc<ploceus_kernel::Mesh>)], plugs: &[(Vec3, Vec3)], shut: &[(Vec3, Vec3, f64)], close: f64, (lo, ext): (Vec3, Vec3), cell: f64) -> Geometry {
     let r = (close.min(CLOSE) / cell).ceil() as usize;
     let pad = (close / cell).ceil() as usize + 3;
     let g = Grid {
@@ -517,7 +560,7 @@ fn geometry_now(cx: &Cx, made: &[usize], meshes: &[(usize, std::rc::Rc<ploceus_k
         enclosures.push((part, *l, *h, volume, vs));
     }
     let inner = inner_raw.into_iter().filter_map(|(a, b, v)| Some((*index_of.get(&(a as usize))?, *index_of.get(&(b as usize))?, v))).collect();
-    Geometry { enclosures, cell, inner, n: g.n, lo: g.lo, cells: space_cells }
+    Geometry { enclosures, cell, inner, n: g.n, lo: g.lo, cells: space_cells, off: 1.0 }
 }
 
 /// The narrowest way through an opening's cells from what `side` calls 0 to what it calls 1: how
@@ -610,6 +653,11 @@ pub(crate) fn run(cx: &Cx, case: &str, c: &Climate) -> std::rc::Rc<Res<AirRun>> 
     r
 }
 
+/// Whether a part is named as something that blows: `fan`, `fan40`, `top_fan`, `blower`, not `infant`.
+fn named_fan(name: &str) -> bool {
+    name.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphabetic()).any(|w| matches!(w, "fan" | "fans" | "blower"))
+}
+
 /// Fans (lines, or reference parts named like a fan) with no vent of an enclosure near them:
 /// the box over the opening each covers, to plug and look again.
 fn fan_plugs(cx: &Cx, c: &Climate, geo: &Geometry) -> Vec<(Vec3, Vec3)> {
@@ -625,7 +673,7 @@ fn fan_plugs(cx: &Cx, c: &Climate, geo: &Geometry) -> Vec<(Vec3, Vec3)> {
         let grow = v3(1.5, 1.5, 1.5) * geo.cell + n * 4.0;
         plugs.push((f.lo - grow, f.hi + grow));
     }
-    for p in cx.ev.parts.iter().filter(|p| p.reference && p.name.to_ascii_lowercase().contains("fan")) {
+    for p in cx.ev.parts.iter().filter(|p| p.reference && named_fan(&p.name)) {
         let Some((l, h)) = p.body.as_ref().and_then(|b| b.bounds()) else { continue };
         let g = v3(3.0, 3.0, 3.0);
         if vents().any(|v| inside(v.at, l - g, h + g)) {
@@ -689,7 +737,7 @@ fn stand_ins(cx: &Cx, c: &Climate) -> Vec<usize> {
     (0..cx.ev.parts.len())
         .filter(|&i| {
             let p = &cx.ev.parts[i];
-            p.reference && !["fan", "blower", "grille", "filter"].iter().any(|w| p.name.to_ascii_lowercase().contains(w)) && p.body.as_ref().and_then(|b| b.bounds()).is_some_and(|(l, h)| !blows(l, h))
+            p.reference && !named_fan(&p.name) && !["grille", "filter"].iter().any(|w| p.name.to_ascii_lowercase().contains(w)) && p.body.as_ref().and_then(|b| b.bounds()).is_some_and(|(l, h)| !blows(l, h))
         })
         .collect()
 }
@@ -717,11 +765,12 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
     let mut notes = Vec::new();
     let mut out = Vec::new();
     // Fans: each `fan` line goes in the opening nearest it.
-    let mut fans: Vec<(Vec3, f64, bool, String)> = c.fans.iter().map(|f| (f.at, f.size_mm, f.blows_in, format!("`{}`", f.text))).collect();
+    let fans: Vec<(Vec3, f64, Vec3, String)> = c.fans.iter().map(|f| (f.at, f.size_mm, f.toward, format!("`{}`", f.text))).collect();
+    let mut unsaid: Option<String> = None;
     let mut loose: Vec<String> = Vec::new();
-    // Reference parts named like a fan, over an opening: a fan blowing in (assumed).
+    // Reference parts named like a fan, over an opening, that no `fan` line says how they blow.
     for (i, p) in cx.ev.parts.iter().enumerate() {
-        if !p.reference || !p.name.to_ascii_lowercase().contains("fan") {
+        if !p.reference || !named_fan(&p.name) {
             continue;
         }
         let Some((l, h)) = p.body.as_ref().and_then(|b| b.bounds()) else { continue };
@@ -737,12 +786,16 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
             loose.push(p.name.clone());
             continue;
         };
-        for (_, _, _, _, vents) in &geo.enclosures {
+        for (part, lo, hi, _, vents) in &geo.enclosures {
             if let Some(v) = vents.iter().find(|v| inside(v.at, l - over(k), h + over(k)) && (k == 0.0 || v.axis == thin)) {
                 let size = [d.x, d.y, d.z].iter().enumerate().filter(|(k, _)| *k != v.axis).map(|(_, x)| *x).fold(0.0, f64::max);
                 let size = super::heat::FANS.iter().map(|f| f.0).min_by(|a, b| (a - size).abs().total_cmp(&(b - size).abs())).unwrap_or(40.0);
                 if !fans.iter().any(|f| f.0.distance(v.at) < size) {
-                    fans.push((v.at, size, true, format!("reference part `{}` (assumed blowing in; set it with `fan {} mm on <faces> toward <dir>`)", cx.ev.parts[i].name, trim(size))));
+                    unsaid.get_or_insert_with(|| {
+                        let into = crate::part::lean_name(-outward(v, lo, hi));
+                        let opening = super::face_near(cx, *part, v.at).unwrap_or_else(|| "<the opening>".into());
+                        format!("not proven: `{}` looks like a fan, and no line says that it is one, or which way it blows. Write `fan {} mm on {opening} toward {into}` (that is blowing in); if it is no fan, name it something else", cx.ev.parts[i].name, trim(size))
+                    });
                 }
             }
         }
@@ -779,7 +832,7 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
                 vents[j].area += under.iter().map(|&q| vents[q].area).sum::<f64>();
                 let more: Vec<usize> = under.iter().flat_map(|&q| vents[q].cells.clone()).collect();
                 vents[j].cells.extend(more);
-                vents[j].fan = Some((f.1, f.2, f.3.clone()));
+                vents[j].fan = Some((f.1, f.2.dot(outward(&vents[j], lo, hi)) < 0.0, f.3.clone()));
                 for q in under.into_iter().rev() {
                     vents.remove(q);
                 }
@@ -909,7 +962,14 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
             notes.push(format!("{} is not over an opening of an enclosure: cut the opening it blows through (a grille `through wall`) where it sits, near {}", f.3, pt(f.0)));
         }
     }
-    Ok(AirRun { enclosures: out, cell: geo.cell, n: geo.n, lo: geo.lo, ambient_c: amb, notes })
+    Ok(AirRun { enclosures: out, cell: geo.cell, n: geo.n, lo: geo.lo, ambient_c: amb, notes, unsaid, off: geo.off })
+}
+
+/// The way out of a space `lo`..`hi` through one of its openings.
+fn outward(v: &Vent, lo: &Vec3, hi: &Vec3) -> Vec3 {
+    let (at, mid) = (v.at.to_array()[v.axis], ((*lo + *hi) * 0.5).to_array()[v.axis]);
+    let axis = [Vec3::X, Vec3::Y, Vec3::Z][v.axis];
+    if at < mid { -axis } else { axis }
 }
 
 /// What an opening is, for the lines: a fan, an uncovered opening over 16 mm, or a vent.
@@ -1070,25 +1130,30 @@ pub(crate) fn check(cx: &Cx, name: &str, args: &[ploceus_lang::ast::Arg]) -> Res
     let (case, c) = cx.climate(args)?;
     let run = run(cx, &case, &c);
     let a = run.as_ref().as_ref().map_err(|e| e.clone())?;
+    if let Some(w) = &a.unsaid {
+        return Err(w.clone());
+    }
     let e = enclosure_of(a, cx, i)?;
     let lines = if e.lines.is_empty() { String::new() } else { format!("; {}", e.lines.join("; ")) };
     let cfd = match named(args, "cfd") {
         None => false,
         Some(x) => match cx.eval(x)? {
             crate::Value::Bool(b) => b,
-            other => return Err(format!("`cfd:` is `true` (a coarse flow field inside, within its budget) or `false`, got {}", other.describe())),
+            other => return Err(format!("`cfd:` is `true` (a coarse flow field inside) or `false`, got {}", other.describe())),
         },
     };
     if cfd {
         if name != "airflow" {
             return Err(format!("`cfd:` goes on `airflow(…)` (flow per opening and dead air): `check airflow({}, cfd: true) >= 1 m3/h`; `{name}` comes from the network", cx.ev.parts[e.part].name));
         }
-        let (q, text) = cfd_run(cx, a, e)?;
-        return Ok(Answer::Measure(q * 1e9 / 3600.0, Dim::FLOW, text));
+        let (q, text, off) = cfd_run(cx, a, e)?;
+        return Ok(Answer::Near(q * 1e9 / 3600.0, Dim::FLOW, text, (off + a.off * q) * 1e9 / 3600.0));
     }
     if name == "airflow" {
         let inner = if e.joined.is_empty() { String::new() } else { format!(" to the room and {} into other spaces", e.joined.len()) };
-        return Ok(Answer::Measure(e.flow_m3h * 1e9 / 3600.0, Dim::FLOW, format!(" through {} opening(s){inner} with {} W inside{lines} [{}]", e.vents.len(), trim(e.heat_w), tier(a))));
+        // (The air goes as the openings, or less.)
+        let q = e.flow_m3h * 1e9 / 3600.0;
+        return Ok(Answer::Near(q, Dim::FLOW, format!(" through {} opening(s){inner} with {} W inside{lines} [{}]", e.vents.len(), trim(e.heat_w), tier(a)), a.off * q));
     }
     // Sealed: the heat solve's lumped air (a space whose only openings lead into other spaces
     // is not sealed: the network solved it with them).
@@ -1106,26 +1171,55 @@ pub(crate) fn check(cx: &Cx, name: &str, args: &[ploceus_lang::ast::Arg]) -> Res
     if e.air_c.is_none() && e.heat_w > 0.0 {
         return Err(format!("no air flows through `{}`, so its air keeps warming: {}", cx.ev.parts[i].name, e.lines.join("; ")));
     }
-    Ok(Answer::Measure(rise, Dim::TEMP_DELTA, format!(" ({} W inside, {} m³/h through it){lines} [{}]", trim(e.heat_w), trim((e.flow_m3h * 100.0).round() / 100.0), tier(a))))
+    Ok(Answer::Near(rise, Dim::TEMP_DELTA, format!(" ({} W inside, {} m³/h through it){lines} [{}]", trim(e.heat_w), trim((e.flow_m3h * 100.0).round() / 100.0), tier(a)), a.off * rise))
 }
 
 /// The coarse CFD of an enclosure (`airflow(box, cfd: true)`): potential flow on its air cells
-/// (coarsened to at most `CFD_CELLS`), the openings by the network's laws, ploceus-sim
-/// `airflow_cfd`. Returns the flow through it (m³/h) and the text.
-fn cfd_run(cx: &Cx, a: &AirRun, e: &Enclosure) -> Res<(f64, String)> {
-    use ploceus_sim::airflow_cfd::{self as cfd, AirGrid, CfdSettings, Opening, OpeningKind};
-    const CFD_CELLS: usize = 40_000;
+/// (on finer ones until its flow settles), the openings by the network's laws, ploceus-sim
+/// `airflow_cfd`. Returns the flow through it (m³/h), the text, and by how much the flow may be off.
+fn cfd_run(cx: &Cx, a: &AirRun, e: &Enclosure) -> Res<(f64, String, f64)> {
+    const CFD_CELLS: [usize; 4] = [15_000, 50_000, 160_000, 500_000];
     if !e.joined.is_empty() {
         return Err("the coarse CFD runs on one air space; this one opens into others (the network gives their flows)".into());
     }
     if e.vents.is_empty() {
         return Err(format!("`{}` is sealed: no openings, no flow for the CFD to find", cx.ev.parts[e.part].name));
     }
-    // Coarsen by an integer factor until the air fits.
-    let mut f = 1usize;
-    while e.cells.len() / (f * f * f) > CFD_CELLS {
-        f += 1;
+    // The air's cells taken together by whole numbers, fewer and fewer of them: solved again until
+    // the flow no longer changes.
+    let fits = |most: usize| (1..).find(|f| e.cells.len() / (f * f * f) <= most).unwrap_or(1);
+    let mut tries: Vec<usize> = CFD_CELLS.iter().map(|&n| fits(n)).collect();
+    tries.dedup();
+    if tries.len() == 1 {
+        tries.insert(0, tries[0] + 1);
     }
+    let mut found: Option<(f64, String)> = None;
+    let mut off = f64::INFINITY;
+    let mut why = String::new();
+    for f in tries {
+        match cfd_on(a, e, f) {
+            Ok(x) => {
+                let before = found.replace(x).map(|b| b.0);
+                let now = found.as_ref().map_or(0.0, |x| x.0);
+                off = before.map_or(f64::INFINITY, |b| (now - b).abs());
+                if off <= 0.03 * now.abs() {
+                    break;
+                }
+            }
+            // (Too coarse for its openings, or it did not come to rest: the others say.)
+            Err(w) => why = w,
+        }
+    }
+    let (q, mut text) = found.ok_or(why)?;
+    if off.is_finite() {
+        text += &format!("; a coarser grid says the same within {} m³/h", trim((off * 100.0).ceil() / 100.0));
+    }
+    Ok((q, text + "]", off))
+}
+
+/// The same with `f` of the air's cells, each way, taken as one.
+fn cfd_on(a: &AirRun, e: &Enclosure, f: usize) -> Res<(f64, String)> {
+    use ploceus_sim::airflow_cfd::{self as cfd, AirGrid, CfdSettings, Opening, OpeningKind};
     let n = [a.n[0].div_ceil(f), a.n[1].div_ceil(f), a.n[2].div_ceil(f)];
     let coarse = |c: usize| {
         let (i, j, k) = (c % a.n[0], (c / a.n[0]) % a.n[1], c / (a.n[0] * a.n[1]));
@@ -1151,7 +1245,7 @@ fn cfd_run(cx: &Cx, a: &AirRun, e: &Enclosure) -> Res<(f64, String)> {
             Opening { name: format!("{k}"), kind, cells, z_mm: v.at.z }
         })
         .collect();
-    let set = CfdSettings { room_c: a.ambient_c, inside_c: e.air_c.unwrap_or(a.ambient_c), ..CfdSettings::default() };
+    let set = CfdSettings { room_c: a.ambient_c, inside_c: e.air_c.unwrap_or(a.ambient_c), budget: crate::sim::within(), ..CfdSettings::default() };
     let r = cfd::solve(&g, &op, &set).map_err(|w| format!("the coarse CFD did not run: {w}"))?;
     let into: f64 = r.flows.iter().map(|x| x.1.max(0.0)).sum();
     let mut parts: Vec<String> = e
@@ -1179,16 +1273,17 @@ fn cfd_run(cx: &Cx, a: &AirRun, e: &Enclosure) -> Res<(f64, String)> {
         )),
         _ => parts.push("no dead air (everywhere moves at a tenth of the mean speed or more)".into()),
     }
-    let budget = if !r.converged { "; not fully converged after its 30 passes: the flows are approximate" } else { "" };
+    if !r.converged {
+        return Err("not proven: the flow inside does not come to rest".into());
+    }
     Ok((
         into,
         format!(
-            " through {} opening(s): {} [tier: coarse CFD on request: potential flow (no jets, swirl or viscosity) on {} cells of {} mm, the openings by the network's orifice and fan laws with the approach speeds from the field, one air temperature, {} ms{budget}]",
+            " through {} opening(s): {} [tier: coarse CFD on request: potential flow (no jets, swirl or viscosity) on {} cells of {} mm, the openings by the network's orifice and fan laws with the approach speeds from the field, one air temperature",
             e.vents.len(),
             parts.join("; "),
             g.air.iter().filter(|x| **x).count(),
-            trim((g.cell * 100.0).round() / 100.0),
-            r.elapsed.as_millis()
+            trim((g.cell * 100.0).round() / 100.0)
         ),
     ))
 }

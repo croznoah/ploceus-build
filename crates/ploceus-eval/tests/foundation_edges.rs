@@ -109,7 +109,7 @@ fn a_failing_variant_is_said_under_the_first_line() {
 fn loads_add_up_in_closed_form() {
     // A 2 kg weight on a 40 x 20 top: 19.6133 N straight down, spread over 800 mm².
     // Self-weight: 40 x 20 x 10 of PLA (1.24 g/cm³) is 9.92 g.
-    let src = "part s material PLA {\n  b = box(40, 20, h: 10)\n}\nfixed s.b.bottom\ngravity\nload 2 kg on s.b.top\ntorque 3 N*m on s.b.side(+x)\n";
+    let src = "part s material PLA {\n  b = box(40, 20, h: 10)\n}\nfixed s.b.bottom\ngravity\nload 2 kg on s.b.top\ntorque 3 N*m on s.b.side(+x) around +x\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
     let c = &m.loads[0];
@@ -155,7 +155,7 @@ fn curved_faces_carry_their_exact_area() {
     let s = &m.loads[0].supports[0].faces;
     assert!((s.area - pi * 400.0).abs() < 1e-6, "{}", s.area);
     // Two cases called `main`, and two `gravity` lines in one case, are errors.
-    let src = "part s material PLA {\n  b = box(10, 10, h: 10)\n}\nfixed s.b.bottom\nload 5 N on s.b.top\nloadcase main {\n  gravity\n}\nloadcase drop {\n  gravity\n  gravity 2\n}\n";
+    let src = "part s material PLA {\n  b = box(10, 10, h: 10)\n}\nfixed s.b.bottom\nload 5 N on s.b.top toward -z\nloadcase main {\n  gravity\n}\nloadcase drop {\n  gravity\n  gravity 2\n}\n";
     let m = evaluate(src);
     let r = rendered(&m, src);
     assert!(r.contains("`main` is the load case of the lines outside any `loadcase`") && r.contains("a load case has one `gravity` line"), "{r}");

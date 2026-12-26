@@ -25,7 +25,7 @@ kernel's methods.
 
 ## Protocol fixed before tuning
 
-- Tune on the 51 paths in crates/ploceus-cli/bench/budget.tsv. Use the edits example
+- Tune on the 51 paths in crates/ploceus-cli/bench/budget.tsv (since removed). Use the edits example
   with three edits per design, also sampling individual call stacks. Report cold and
   mean edit time separately. A change to a dimension can make a design invalid. Include
   these results and check that the diagnostic agrees.

@@ -33,9 +33,8 @@ use ploceus_sim::nonlinear::{self, LargeOptions, LargeResult, Law, Moved};
 use ploceus_sim::shaking::{self, ShakeOptions, Sway};
 use ploceus_sim::softening::{self, ThermalMaterial};
 pub use ploceus_sim::thermal::{Course, Warming};
-use ploceus_sim::thermal::{self, ThermalOptions, ThermalResult, ThermalSetup};
+use ploceus_sim::thermal::{self, ThermalResult, ThermalSetup};
 use std::sync::Arc;
-use std::time::Duration;
 
 type Res<T> = Result<T, String>;
 
@@ -47,7 +46,6 @@ pub struct Studied {
     pub part: String,
     /// The load case it does worst in.
     pub case: String,
-    pub fine: bool,
     pub ask: Ask,
 }
 
@@ -91,13 +89,38 @@ pub fn damping(m: &ploceus_sim::material::Material) -> f64 {
     }
 }
 
-/// Forget the studies that ran out of time, so that the next build solves them again.
-pub fn again() {
-    crate::kept::again();
+/// How fine a study's mesh is: each level has two and a half times the elements of the one before.
+pub(crate) type Level = u32;
+
+fn finer(tets: usize, level: Level) -> usize {
+    (tets as f64 * [1.0, 2.5, 6.0, 15.0][level.min(3) as usize]) as usize
 }
 
-fn budget(fine: bool, quick: f64) -> Duration {
-    crate::sim::open(crate::sim::scaled(if fine { crate::sim::fine_budget() } else { Duration::from_secs_f64(quick) }))
+/// The finest there is.
+const FINEST: Level = 3;
+/// What a finer mesh changes by no more than this has settled.
+const SETTLED: f64 = 0.03;
+
+/// What `ask` finds on finer and finer meshes until the figures `of` it settle, and by how much of
+/// themselves the last finer mesh changed them (`None`: no finer one could be solved). One that has
+/// not settled counts as off by three times that.
+pub(crate) fn settled<T>(ask: impl Fn(Level) -> Res<T>, of: impl Fn(&T) -> Vec<f64>) -> Res<(T, Option<f64>)> {
+    let mut last = ask(0)?;
+    let mut change = None;
+    for level in 1..=FINEST {
+        let now = match ask(level) {
+            Ok(x) => x,
+            Err(e) if e.contains(STOPPED) => return Err(e),
+            // (No room for a finer one: the last says how good it is.)
+            Err(_) => break,
+        };
+        let moved = of(&last).iter().zip(of(&now)).map(|(a, b)| if *a == b { 0.0 } else { (a - b).abs() / b.abs().max(1e-300) }).fold(0.0, f64::max);
+        (last, change) = (now, Some(moved));
+        if moved <= SETTLED {
+            return Ok((last, change));
+        }
+    }
+    Ok((last, change.map(|c: f64| 3.0 * c)))
 }
 
 /// The parts, their loads and what they are made of, in the build or after it.
@@ -156,7 +179,10 @@ impl<'a> Shop<'a> {
         let both: Vec<&LoadCase> = held.iter().copied().filter(is).collect();
         match (loaded, both.is_empty()) {
             (true, true) => Err(unread().unwrap_or_else(|| format!("nothing loads `{part}`: add what pushes on it, `load 20 N at {part}.<feature>.top toward -z`"))),
-            (true, false) => Ok(both),
+            (true, false) => match crate::loads::elsewhere(part, self.loads).filter(|_| named.is_none()) {
+                Some(why) => Err(why),
+                None => Ok(both),
+            },
             _ => Ok(held),
         }
     }
@@ -226,19 +252,19 @@ impl<'a> Shop<'a> {
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
     }
-    fn case(&self, name: &str) -> Res<&'a LoadCase> {
+    pub(crate) fn case(&self, name: &str) -> Res<&'a LoadCase> {
         self.loads.iter().find(|c| c.name == name).ok_or_else(|| format!("no load case `{name}`"))
     }
-    fn setting(&self, part: &str, case: &LoadCase, tets: usize, fine: bool, budget: Duration) -> Res<(SimMat, Setting)> {
-        self.set(part, case, tets, fine, false, budget)
+    fn setting(&self, part: &str, case: &LoadCase, tets: usize) -> Res<(SimMat, Setting)> {
+        self.set(part, case, tets, false)
     }
-    fn set(&self, part: &str, case: &LoadCase, tets: usize, fine: bool, plain: bool, budget: Duration) -> Res<(SimMat, Setting)> {
+    fn set(&self, part: &str, case: &LoadCase, tets: usize, plain: bool) -> Res<(SimMat, Setting)> {
         if let Some(why) = &case.refused {
             return Err(why.clone());
         }
         let pm = self.part(part)?;
         let mat = (self.mat)(pm)?;
-        let s = fea::setting(pm, case, &mat, tets, fine, plain, budget)?;
+        let s = fea::setting(pm, case, &mat, tets, plain)?;
         Ok((mat, s))
     }
 }
@@ -319,16 +345,19 @@ fn key(kind: u64, s: &Setting) -> Key {
     k
 }
 
-/// What went wrong, and that asking for a longer run may put it right.
-fn said(what: &str, part: &str, e: FeaError, fine: bool) -> String {
-    let more = if !fine && matches!(e, FeaError::OutOfTime { .. } | FeaError::Mesh(_)) { format!("; {}", fea::LONGER) } else if matches!(e, FeaError::OutOfTime { .. }) { crate::sim::short_of_processor() } else { String::new() };
-    // (Past what a longer run meshes too: only a plainer part helps.)
-    if let FeaError::Mesh(ploceus_sim::tetmesh::MeshError::TooManyElements { estimated, .. }) = &e
-        && (fine || *estimated > 60_000)
-    {
-        return format!("{what} of `{part}` could not be worked out: it is too thin or finely curved for its size (about {} small pieces to solve, at most 60,000): ask it of a plain stand-in, a part of its own with the same walls and lengths and without the small rounds, holes and patterns", crate::digest::thousands(*estimated as f64));
+/// What a solve says that the system would have ended.
+const STOPPED: &str = "was stopped";
+
+/// What went wrong.
+fn said(what: &str, part: &str, e: FeaError) -> String {
+    if matches!(e, FeaError::OutOfTime { .. } | FeaError::Mesh(ploceus_sim::tetmesh::MeshError::Budget { .. })) {
+        return format!("{what} of `{part}` {STOPPED}{}", crate::sim::short_of_processor());
     }
-    format!("{what} of `{part}` could not be worked out: {e}{more}")
+    // (Only a plainer part helps.)
+    if let FeaError::Mesh(ploceus_sim::tetmesh::MeshError::TooManyElements { estimated, .. }) = &e {
+        return format!("{what} of `{part}` could not be worked out: it is too thin or finely curved for its size (about {} small pieces to solve): ask it of a plain stand-in, a part of its own with the same walls and lengths and without the small rounds, holes and patterns", crate::digest::thousands(*estimated as f64));
+    }
+    format!("{what} of `{part}` could not be worked out: {e}")
 }
 
 /// How many times as far a steady shake at `at` Hz moves something that rings at `own` Hz as the
@@ -356,27 +385,23 @@ pub struct Vibration {
     pub result: Arc<ModalResult>,
     /// The weights that sit on it and move with it: where, and kg.
     pub carried: Vec<(String, f64, f64)>,
-    /// The longer run that was asked for did not finish: this is the quick one's answer.
-    pub quick: bool,
     /// What its material swallows ([`damping`]).
     pub damping: f64,
 }
 
 /// How a part rings, held as in `case`; weights given as loads (`load 2 kg on …`) go with it. `at`:
 /// what shakes it, Hz, to know every way it rings up to well past that.
-pub fn vibration(model: &Model, part: &str, case: &str, at: Option<f64>, fine: bool) -> Res<Vibration> {
-    ring(&Shop::of(model), part, case, at, fine)
+pub fn vibration(model: &Model, part: &str, case: &str, at: Option<f64>) -> Res<Vibration> {
+    let shop = Shop::of(model);
+    settled(|level| ring(&shop, part, case, at, level), |v| v.result.modes.first().map(|m| m.hz).into_iter().collect()).map(|v| v.0)
 }
 
-pub(crate) fn ring(shop: &Shop, part: &str, case: &str, at: Option<f64>, fine: bool) -> Res<Vibration> {
+pub(crate) fn ring(shop: &Shop, part: &str, case: &str, at: Option<f64>, level: Level) -> Res<Vibration> {
     if let Some(p) = Piece::of(shop, part, case)? {
-        return ring(&p.shop(), part, case, at, fine);
+        return ring(&p.shop(), part, case, at, level);
     }
-    let r = match rung(shop, part, case, at.unwrap_or(0.0), fine, For::Itself) {
-        Err(e) if fine && !crate::kept::is_told(&e) => return ring(shop, part, case, at, false).map(|v| Vibration { quick: true, ..v }).map_err(|_| e),
-        r => r?,
-    };
-    Ok(Vibration { result: r.modes, carried: r.carried, damping: damping(&r.mat.m), quick: false })
+    let r = rung(shop, part, case, at.unwrap_or(0.0), level, For::Itself)?;
+    Ok(Vibration { result: r.modes, carried: r.carried, damping: damping(&r.mat.m) })
 }
 
 /// How a part rings, kept for all that asks: on a plain mesh, that being a matter of all of it.
@@ -400,9 +425,9 @@ enum For {
 }
 
 /// `top`: the fastest it is shaken, Hz.
-fn rung(shop: &Shop, part: &str, case: &str, top: f64, fine: bool, what: For) -> Res<Rung> {
+fn rung(shop: &Shop, part: &str, case: &str, top: f64, level: Level, what: For) -> Res<Rung> {
     type One = Res<(Arc<shaking::Rung>, Arc<ModalResult>)>;
-    static KEPT: Kept<One> = Kept::new(8);
+    static KEPT: Kept<One> = Kept::large(8, |r| r.as_ref().map_or(0, |r| r.0.bytes()));
     let mut case = shop.case(case)?.clone();
     if what != For::Loads {
         // How it rings depends on what holds it and the weights on it, not on what pushes it.
@@ -410,15 +435,15 @@ fn rung(shop: &Shop, part: &str, case: &str, top: f64, fine: bool, what: For) ->
         (case.gravity, case.refused) = (None, None);
     }
     let case = &case;
-    let time = budget(fine, 6.0);
-    let (mat, s) = shop.set(part, case, if fine { 14_000 } else { 3_000 }, fine, true, time)?;
+    let time = crate::sim::within();
+    let (mat, s) = shop.set(part, case, finer(14_000, level), true)?;
     let mut k = key(20, &s);
     let (on, carried) = riding(case, part, &s, &mut k);
     if what == For::Itself {
         crate::kept::told(&k)?;
     }
     let made = |reach: f64| -> One {
-        let r = shaking::Rung::new(&s.problem, &on, reach, time).map_err(|e| said("How it rings", part, e, fine))?;
+        let r = shaking::Rung::new(&s.problem, &on, reach, time).map_err(|e| said("How it rings", part, e))?;
         let modes = Arc::new(r.modes());
         Ok((Arc::new(r), modes))
     };
@@ -431,14 +456,14 @@ fn rung(shop: &Shop, part: &str, case: &str, top: f64, fine: bool, what: For) ->
         k.num(reach);
         let first = r.0.clone();
         let further = || -> One {
-            let r = first.further(reach, time).map_err(|e| said("How it rings", part, e, fine))?;
+            let r = first.further(reach, time).map_err(|e| said("How it rings", part, e))?;
             let modes = Arc::new(r.modes());
             Ok((Arc::new(r), modes))
         };
         r = (*KEPT.get_or_failed(k, further, whole)).clone()?;
         if !r.0.covers(top) {
             let e = FeaError::OutOfTime { stage: format!("with {} ways it rings found, not yet as fast as what shakes it", r.1.modes.len()), budget: time, used: None };
-            return Err(said("How it rings", part, e, fine));
+            return Err(said("How it rings", part, e));
         }
     }
     Ok(Rung { mat, carried, plain: s, rung: r.0, modes: r.1 })
@@ -533,6 +558,8 @@ pub const PEAKS: f64 = 3.0;
 
 #[derive(Clone)]
 pub struct Shaken {
+    /// Always empty: a load that cannot be put on stops the solve. (The app still reads it.)
+    pub skipped: Vec<String>,
     /// The part at its worst moment ([`Self::peak`] of what is in here), on its own: against how it
     /// rests.
     pub swing: FeaResult,
@@ -563,7 +590,6 @@ pub struct Shaken {
     pub mass: f64,
     pub carried: Vec<(String, f64, f64)>,
     pub material: String,
-    pub skipped: Vec<String>,
     /// Time ran out before all the ways it rings that were looked for were found.
     pub cut: bool,
 }
@@ -578,19 +604,20 @@ impl Shaken {
     }
 }
 
-pub fn shaking(model: &Model, part: &str, case: &str, by: &Shaking, fine: bool) -> Res<Arc<Shaken>> {
-    shake(&Shop::of(model), part, case, by, fine)
+pub fn shaking(model: &Model, part: &str, case: &str, by: &Shaking) -> Res<Arc<Shaken>> {
+    let shop = Shop::of(model);
+    settled(|level| shake(&shop, part, case, by, level), |r| vec![r.safety().0]).map(|r| r.0)
 }
 
-pub(crate) fn shake(shop: &Shop, part: &str, case: &str, by: &Shaking, fine: bool) -> Res<Arc<Shaken>> {
-    static KEPT: Kept<Res<Arc<Shaken>>> = Kept::new(16);
+pub(crate) fn shake(shop: &Shop, part: &str, case: &str, by: &Shaking, level: Level) -> Res<Arc<Shaken>> {
+    static KEPT: Kept<Res<Arc<Shaken>>> = Kept::large(16, |s| s.as_ref().map_or(0, |s| s.swing.bytes() + s.rest.as_ref().map_or(0, |r| r.bytes())));
     if let Some(p) = Piece::of(shop, part, case)? {
-        return shake(&p.shop(), part, case, by, fine);
+        return shake(&p.shop(), part, case, by, level);
     }
     let case = shop.case(case)?;
-    let time = budget(fine, 8.0);
+    let time = crate::sim::within();
     // How it swings, on a plain mesh; and the stress of that, on one that has its rounds.
-    let (mat, s) = shop.setting(part, case, if fine { 14_000 } else { 3_000 }, fine, time)?;
+    let (mat, s) = shop.setting(part, case, finer(14_000, level))?;
     let swallows = by.damping.unwrap_or_else(|| damping(&mat.m));
     let mut k = key(26, &s);
     k.text(&format!("{:?} {:?} {swallows} {:?}", by.by, by.along, by.lasts));
@@ -607,14 +634,14 @@ pub(crate) fn shake(shop: &Shop, part: &str, case: &str, by: &Shaking, fine: boo
         return Err(format!("nothing in case {} pushes on `{part}` to shake it (a weight only rides along): add `load 5 N on {part}.<feature>.<face> toward +z`, or say how far what holds it moves, `by: 0.2 mm`", case.name));
     }
     let made = || -> Res<Arc<Shaken>> {
-        let late = |e: FeaError| said("How it shakes", part, e, fine);
+        let late = |e: FeaError| said("How it shakes", part, e);
         let sway = match &by.by {
             ShakenBy::Distance(hz, x) => shaking::By::Speeds { hz: *hz, sway: Sway::Distance(*x) },
             ShakenBy::Acceleration(hz, a) => shaking::By::Speeds { hz: *hz, sway: Sway::Acceleration(*a) },
             ShakenBy::Loads(hz) => shaking::By::Speeds { hz: *hz, sway: Sway::Loads(Vec::new()) },
             ShakenBy::Ride(r) => shaking::By::Random(r.points.clone()),
         };
-        let how = rung(shop, part, &case.name, sway.top(), fine, if pushes { For::Loads } else { For::Shaking })?;
+        let how = rung(shop, part, &case.name, sway.top(), level, if pushes { For::Loads } else { For::Shaking })?;
         let sway = match sway {
             shaking::By::Speeds { hz, sway: Sway::Loads(_) } => shaking::By::Speeds { hz, sway: Sway::Loads(split(&how.plain).0) },
             s => s,
@@ -637,7 +664,7 @@ pub(crate) fn shake(shop: &Shop, part: &str, case: &str, by: &Shaking, fine: boo
             if rest.is_empty() {
                 return Ok(None);
             }
-            static RESTS: Kept<Res<Arc<FeaResult>>> = Kept::new(16);
+            static RESTS: Kept<Res<Arc<FeaResult>>> = Kept::large(16, |r| r.as_ref().map_or(0, |r| r.bytes()));
             let mut k = key(27, &s);
             k.word(pushes as u64);
             (*RESTS.get_or_failed(k, || solve(rest.clone()).map(Arc::new), |r| r.is_ok())).clone().map(Some)
@@ -657,7 +684,7 @@ pub(crate) fn shake(shop: &Shop, part: &str, case: &str, by: &Shaking, fine: boo
         let tiring = mat.m.fatigue.map(|c| {
             let m = (-1.0 / c.b).max(1.0);
             let even = if peak == 1.0 { 1.0 } else { [(0.39, 1.0), (0.47, 2.0), (0.14, 3.0f64)].iter().map(|(p, k)| p * k.dpowf(m)).sum::<f64>().dpowf(1.0 / m) };
-            (even, mat.m.fatigue_strength(goes))
+            (even, mat.m.fatigue_strength(goes), c.peak)
         });
         let (mut once, mut tires) = ((f64::INFINITY, 0), (f64::INFINITY, 0));
         let mut used = Vec::with_capacity(n);
@@ -675,10 +702,11 @@ pub(crate) fn shake(shop: &Shop, part: &str, case: &str, by: &Shaking, fine: boo
             if counts && of < once.0 {
                 once = (of, i);
             }
-            if let Some((even, holds)) = tiring {
+            if let Some((even, holds, by_peak)) = tiring {
                 let of_it = takes / mat.m.yield_xy;
-                let left = 1.0 - lies / (mat.m.tensile_xy * of_it);
-                let s = if left <= 0.0 { 0.0 } else { holds * of_it * left / (even * sways).max(1e-9) };
+                // (What it swings by, with what always lies on it: of a printed plastic their sum counts.)
+                let takes = if by_peak { holds * of_it - lies } else { holds * of_it * (1.0 - lies / (mat.m.tensile_xy * of_it)) };
+                let s = takes.max(0.0) / (even * sways).max(1e-9);
                 left_of = left_of.min(s);
                 if counts && s < tires.0 {
                     tires = (s, i);
@@ -688,6 +716,7 @@ pub(crate) fn shake(shop: &Shop, part: &str, case: &str, by: &Shaking, fine: boo
         }
         let at = |i: usize| vec(swing.mesh.nodes[i]);
         Ok(Arc::new(Shaken {
+            skipped: Vec::new(),
             far: (peak * r.far.0, vec(r.far.1)),
             stress: (peak * most.value, vec(most.at)),
             once: (once.0, at(once.1)),
@@ -702,7 +731,6 @@ pub(crate) fn shake(shop: &Shop, part: &str, case: &str, by: &Shaking, fine: boo
             carried: carried.clone(),
             material: mat.name.clone(),
             cut: how.modes.cut,
-            skipped: s.skipped.clone(),
             used,
             peak,
             swing,
@@ -736,7 +764,7 @@ pub fn warming(map: &HeatMap, course: Course) -> Res<Arc<Warming>> {
 pub(crate) fn over_time(setup: &ThermalSetup, course: Course) -> Res<Arc<Warming>> {
     static KEPT: Kept<Res<Arc<Warming>>> = Kept::new(12);
     // (The grid of the settled solve: it ends at the same temperatures.)
-    let opts = ThermalOptions { max_cells: crate::physics::heat::CELLS, budget: budget(false, 10.0), ..ThermalOptions::default() };
+    let opts = heat::settled(setup)?.opts;
     let mut k = Key::new(21);
     k.word(heat::hash_setup(setup, &opts));
     k.word((course == Course::Cools) as u64);
@@ -819,15 +847,15 @@ pub struct Weak {
     pub takes: f64,
 }
 
-pub fn heat_stress(model: &Model, part: &str, case: &str, warm: &Warm, fine: bool) -> Res<Arc<HeatStress>> {
-    warm_stress(&Shop::of(model), part, case, warm, fine)
+pub fn heat_stress(model: &Model, part: &str, case: &str, warm: &Warm) -> Res<Arc<HeatStress>> {
+    let shop = Shop::of(model);
+    settled(|level| warm_stress(&shop, part, case, warm, level), |r| vec![r.weakest.safety]).map(|r| r.0)
 }
 
-pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, fine: bool) -> Res<Arc<HeatStress>> {
-    static KEPT: Kept<Res<Arc<HeatStress>>> = Kept::new(16);
+pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, level: Level) -> Res<Arc<HeatStress>> {
+    static KEPT: Kept<Res<Arc<HeatStress>>> = Kept::large(16, |r| r.as_ref().map_or(0, |r| r.result.bytes()));
     let case = shop.case(case)?;
-    let time = budget(fine, 6.0);
-    let (mat, mut s) = shop.setting(part, case, if fine { 14_000 } else { 3_000 }, fine, time)?;
+    let (mat, mut s) = shop.setting(part, case, finer(14_000, level))?;
     let tm: ThermalMaterial = crate::physics::thermal_of(shop.part(part)?)?.0;
     let mut k = key(22, &s);
     k.text(tm.name);
@@ -847,7 +875,7 @@ pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, fine
     };
     let made = || -> Res<Arc<HeatStress>> {
         s.problem.loads.push(Load::Warmth(Warmth { at: at.clone(), from: ROOM, growth: tm.cte, stiff: Arc::new(move |t| softening::keeps(&tm, t)) }));
-        let r = ploceus_sim::fea::solve(&s.problem).map_err(|e| said("What heat does", part, e, fine))?;
+        let r = ploceus_sim::fea::solve(&s.problem).map_err(|e| said("What heat does", part, e))?;
         let n = r.mesh.nodes.len();
         let temps: Vec<f64> = r.mesh.nodes.iter().map(|p| at(*p)).collect();
         let keeps: Vec<f64> = temps.iter().map(|t| softening::keeps(&tm, *t)).collect();
@@ -876,6 +904,8 @@ pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, fine
 
 #[derive(Clone)]
 pub struct Bent {
+    /// Always empty: a load that cannot be put on stops the solve. (The app still reads it.)
+    pub skipped: Vec<String>,
     pub result: Arc<LargeResult>,
     /// The faces pushed a set way (`load 1.2 mm on …`), and how far.
     pub pushed: Vec<(String, f64)>,
@@ -884,32 +914,26 @@ pub struct Bent {
     /// What it takes over and over, and once (0.02: 2%).
     pub takes: (f64, f64),
     pub material: String,
-    /// Loads that could not be given to it, said.
-    pub skipped: Vec<String>,
     /// The most it is stretched and where, off sharp inside corners (round one and it is about
     /// this) and off where it is pushed.
     pub stretched: (f64, Vec3),
 }
 
 /// How a part bends when that is far: followed step by step as it turns, and as the loads do.
-pub fn bending(model: &Model, part: &str, case: &str, fine: bool) -> Res<Bent> {
-    let b = bend(&Shop::of(model), part, case, fine)?;
-    if b.result.cut {
-        let e = FeaError::OutOfTime { stage: format!("with {:.0}% of the load on", 100.0 * b.result.reached), budget: budget(fine, 5.0), used: None };
-        return Err(said("How it bends", part, e, fine));
-    }
-    Ok(b)
+pub fn bending(model: &Model, part: &str, case: &str) -> Res<Bent> {
+    let shop = Shop::of(model);
+    settled(|level| bend(&shop, part, case, level), |b| vec![b.result.max_displacement.value, b.stretched.0]).map(|b| b.0)
 }
 
-pub(crate) fn bend(shop: &Shop, part: &str, case: &str, fine: bool) -> Res<Bent> {
-    static KEPT: Kept<Res<Arc<LargeResult>>> = Kept::new(16);
+pub(crate) fn bend(shop: &Shop, part: &str, case: &str, level: Level) -> Res<Bent> {
+    static KEPT: Kept<Res<Arc<LargeResult>>> = Kept::large(16, |r| r.as_ref().map_or(0, |r| r.mesh.bytes() + 100 * r.stress.len()));
     let case = shop.case(case)?;
     // (What is pushed a set way: how far is known, and the force is what is looked for.)
     let mut own = case.clone();
     own.refused = None;
     own.loads.retain(|l| l.moved.is_none());
-    let time = budget(fine, 5.0);
-    let (mat, s) = shop.setting(part, &own, if fine { 6_000 } else { 1_600 }, fine, time)?;
+    let time = crate::sim::within();
+    let (mat, s) = shop.setting(part, &own, finer(6_000, level))?;
     let soft = mat.m.e_xy < 200.0;
     let law = if soft { Law::Rubber { e: mat.m.e_xy, nu: mat.m.poisson.min(0.48) } } else { Law::Stiff };
     let mut k = key(23, &s);
@@ -944,17 +968,20 @@ pub(crate) fn bend(shop: &Shop, part: &str, case: &str, fine: bool) -> Res<Bent>
                 Some(each) => run(each),
                 None => Ok(r),
             });
-            r.map(Arc::new).map_err(|e| said("How it bends", part, e, fine))
+            r.map(Arc::new).map_err(|e| said("How it bends", part, e))
         },
         |r| r.as_ref().is_ok_and(|r| !r.cut),
     );
     let result = (*r).clone()?;
+    if result.cut {
+        return Err(format!("How it bends of `{part}` {STOPPED} with {}% of the load on{}", (100.0 * result.reached).round(), crate::sim::short_of_processor()));
+    }
     // (Where it is pushed a set way, all along the face, its edges have no finite strain.)
     let mesh = &result.mesh;
     let mut on = vec![false; mesh.nodes.len()];
     mesh.boundary.iter().filter(|f| pushed_on.contains(&f.source_tri)).for_each(|f| f.v.iter().for_each(|&v| on[v as usize] = true));
     let p = ploceus_sim::fea::peak_off_edges(&s.problem, mesh, &result.strain, &|i| on[i]);
-    Ok(Bent { result, stretched: (p.value, vec(p.at)), pushed, soft, takes: (mat.m.strain_repeated, mat.m.strain_single), material: mat.name.clone(), skipped: s.skipped })
+    Ok(Bent { result, stretched: (p.value, vec(p.at)), pushed, soft, takes: (mat.m.strain_repeated, mat.m.strain_single), material: mat.name.clone(), skipped: Vec::new() })
 }
 
 /// A face pushed evenly goes its way in the middle of it. Where it is in pieces on arms of their
@@ -1007,6 +1034,10 @@ pub struct Together {
     pub result: Arc<AssemblyResult>,
     /// Each one's strength over its stress, that stress, MPa, where, and against what.
     pub strength: Vec<(f64, f64, Vec3, String)>,
+    /// Of each that holds less as they buckle: how much it would by its stress alone.
+    pub leaning: Vec<Option<f64>>,
+    /// Why it is not known whether they buckle first, of each.
+    pub open: Vec<Option<String>>,
     /// Screws: from, into, size, tightened to, N.
     pub screws: Vec<(usize, usize, String, f64)>,
     /// Bought parts with no material, so not in the solve, that lie against each part solved.
@@ -1059,15 +1090,46 @@ fn seat(body: &ploceus_kernel::Body, hole: &ploceus_geom::Frame, d: f64) -> f64 
     at.get(at.len() / 2).map_or(0.0, |t| (t - UP).max(0.0))
 }
 
-/// `part` with everything it touches or is screwed to, and what that touches, under one case.
-pub fn together(model: &Model, part: &str, case: &str, glued: &Glued, tight: Option<f64>, fine: bool) -> Res<Together> {
-    hold(&Shop::of(model), part, case, glued, tight, fine)
+impl Together {
+    /// How far off its figures may be: what the last finer meshes changed.
+    pub(crate) fn off(&self) -> Option<f64> {
+        self.result.change.map(|c| if self.result.settled { c } else { 3.0 * c })
+    }
+
+    /// And those of one of the parts by itself.
+    pub(crate) fn off_of(&self, part: usize) -> Option<f64> {
+        let stress = self.result.moved.get(part).map(|c| if self.result.settled { *c } else { 3.0 * c }).or_else(|| self.off());
+        // (One that buckles first is off by what that is.)
+        match (&self.result.buckles, self.leaning[part]) {
+            (Some(Ok(b)), Some(alone)) => stress.zip(if b.at_least { Some(fea::LEAST_OFF) } else { b.change }).map(|(a, by)| fea::nearing_off(&b.leans[part], alone, b.factor, a, by)),
+            // (Shown to stand so many times over and no more: clear of what this one holds or not.)
+            (Some(Ok(b)), None) if b.at_least => stress.map(|a| a + fea::unclear(self.strength[part].0, b.factor)),
+            _ => stress,
+        }
+    }
 }
 
-pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f64>, fine: bool) -> Res<Together> {
-    match hold_with(shop, part, case, glued, tight, fine, false) {
+/// `part` with everything it touches or is screwed to, and what that touches, under one case.
+pub fn together(model: &Model, part: &str, case: &str, glued: &Glued, tight: Option<f64>) -> Res<Together> {
+    hold(&Shop::of(model), part, case, glued, tight, Asked::All)
+}
+
+/// What of parts solved together is asked. How they buckle takes many solves more, and changes
+/// neither what goes through them nor how stressed they are.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Asked {
+    /// What goes from part to part.
+    Forces,
+    /// And how stressed they are.
+    Stress,
+    /// And how they buckle.
+    All,
+}
+
+pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f64>, asked: Asked) -> Res<Together> {
+    match hold_with(shop, part, case, glued, tight, asked, false) {
         // (Tubes and sheet metal take hundreds of thousands of elements as fine as their walls.)
-        Err(No { big: true, why }) => hold_with(shop, part, case, glued, tight, fine, true).map_err(|n| if n.why.is_empty() { why } else { n.why }),
+        Err(No { big: true, why }) => hold_with(shop, part, case, glued, tight, asked, true).map_err(|n| if n.why.is_empty() { why } else { n.why }),
         r => r.map_err(|n| n.why),
     }
 }
@@ -1093,8 +1155,9 @@ fn in_metal(yields: f64, d: f64, head: f64) -> f64 {
     (200.0 * std::f64::consts::FRAC_PI_4 * (0.88 * d).powi(2)).min(0.5 * yields * head)
 }
 
-fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f64>, fine: bool, coarse: bool) -> Result<Together, No> {
-    static KEPT: Kept<Result<Arc<AssemblyResult>, No>> = Kept::new(12);
+fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f64>, asked: Asked, coarse: bool) -> Result<Together, No> {
+    let forces = asked == Asked::Forces;
+    static KEPT: Kept<Result<Arc<AssemblyResult>, No>> = Kept::large(12, |r| r.as_ref().map_or(0, |r| r.bodies.iter().map(|b| b.bytes()).sum()));
     const NEAR: f64 = 0.5;
     // (A welded frame of tubes is a dozen or two.)
     const MOST: usize = 32;
@@ -1226,15 +1289,13 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
     if members.len() > MOST {
         return Err(No::from(format!("{} parts touch each other here, more than are solved at once ({MOST})", members.len())));
     }
-    // (Too many pieces for the quick solve: what it takes then is a long one.)
-    let time = budget(fine || coarse, 14.0);
-    let tets = (if fine { 24_000 } else { 7_000 } / members.len()).clamp(700, 6_000);
+    let tets = (24_000 / members.len()).clamp(700, 6_000);
     let mut problems = Vec::new();
     let mut mats = Vec::new();
     let mut key = Key::new(24);
     for &i in &members {
         let p = &shop.parts[i];
-        let (mat, mut s) = shop.set(&p.name, case, tets, fine, coarse, time)?;
+        let (mat, mut s) = shop.set(&p.name, case, tets, coarse)?;
         if p.reference && p.material.is_none() {
             notes.push(format!("`{}` is taken to be of {}", p.name, mat.name));
         }
@@ -1243,11 +1304,7 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
         }
         if coarse {
             s.problem.options.walls = 4.0;
-        } else if !fine {
-            // (Quadratic elements up to twice as long as a wall is thick bend as well.)
-            s.problem.options.walls = 2.0;
         }
-        notes.extend(s.skipped.iter().cloned());
         key.word(s.key.0);
         key.word(s.key.1);
         key.word(p.fixed as u64);
@@ -1307,27 +1364,47 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
         })
         .collect();
     let bolts: Vec<Bolt> = screws.iter().map(|s| Bolt { parts: (place(s.from), place(s.into)), ..s.bolt.clone() }).collect();
-    key.text(&format!("{bolts:?} {fine} {coarse}"));
+    // (A bought part is as strong as it is bought, unless it is the one asked about.)
+    let aside: Vec<usize> = (0..members.len()).filter(|&k| { let p = &shop.parts[members[k]]; p.reference && p.name != part }).collect();
+    key.text(&format!("{bolts:?} {coarse} {forces} {aside:?}"));
+    // (One with how they buckle in it answers what asks for less just the same.)
+    let mut less = key.clone();
+    less.text("stress");
+    let whole = if asked == Asked::Stress { KEPT.has(&key) } else { None };
+    let key = if asked == Asked::Stress && whole.is_none() { less } else { key };
     crate::kept::told(&key)?;
-    let r = KEPT.get_or_failed(
+    let r = whole.unwrap_or_else(|| KEPT.get_or_failed(
         key,
-        || assembly::solve(&problems, &joints, &bolts, &AssemblyOptions { budget: time, max_tets: if fine || coarse { 120_000 } else { 36_000 }, ..Default::default() }).map(Arc::new).map_err(|e| No { big: matches!(e, FeaError::Mesh(ploceus_sim::tetmesh::MeshError::TooManyElements { .. })), // (Too many even so are too many for a fine run as well.)
+        || assembly::solve(&problems, &joints, &bolts, &AssemblyOptions { budget: crate::sim::within(), forces, enough: (asked == Asked::All).then_some(fea::ENOUGH), aside, ..Default::default() }).map(Arc::new).map_err(|e| No { big: matches!(e, FeaError::Mesh(ploceus_sim::tetmesh::MeshError::TooManyElements { .. })), // (Too many even so are too many for a fine run as well.)
             why: match e {
                 // (Which of them it was, and how to leave it out.)
                 FeaError::Of { body, error } => {
                     let p = &shop.parts[members[body]];
                     let (busy, needed) = (matches!(*error, FeaError::Mesh(_)), named_here(p));
-                    let why = said("How the parts round", part, *error, fine || coarse);
+                    let why = said("How the parts round", part, *error);
                     let out = if p.name == part || needed { String::new() } else if p.reference { format!(". If it carries nothing here, leave it out of the solve: a `reference` part with no `material`, no `fixed` and no load on it is not solved, as `part {} reference {{`", p.name) } else { String::new() };
                     if busy { format!("{why}. The part that could not be cut into pieces is `{}`{out}", p.name) } else { why }
                 }
-                e => said("How the parts round", part, e, fine || coarse),
+                e => said("How the parts round", part, e),
             } }),
         |r| r.is_ok(),
-    );
+    ));
     let result = (*r).clone()?;
-    if coarse {
-        notes.push("its walls are thin for its size, so its elements are up to 4 times as wide as a wall is thick: what goes through a joint is good to about 2%, the stress in the parts to about 10%".into());
+    if !forces {
+        let mut holds = [0.0; 3];
+        let mut size = 0.0;
+        for (&i, r) in members.iter().zip(&result.bodies) {
+            let p = &shop.parts[i];
+            let volume = p.body.as_ref().map_or(0.0, |b| ploceus_kernel::mass::mass_props(b).volume.abs());
+            fea::sound(&p.name, case, r, volume, false)?;
+            (0..3).for_each(|k| holds[k] += r.applied_total[k] + r.reactions.iter().map(|x| x.force[k]).sum::<f64>());
+            size += r.applied_size;
+        }
+        // (What parts pass on to each other is no outside force: with those that hold, all cancels out.)
+        let off = holds.iter().map(|x| x * x).sum::<f64>().sqrt();
+        if result.loose.is_empty() && size > 0.0 && off > 0.02 * size {
+            return Err(No { big: false, why: format!("not proven: the solve of `{part}` with the parts round it is not sound, as what holds them pushes back with {} N more or less than the {} N that push on them; this is a fault of the solver, not of the design", g(off), g(size)) });
+        }
     }
     let mut strength: Vec<(f64, f64, Vec3, String)> = result.bodies.iter().zip(&mats).enumerate().map(|(k, (r, m))| {
         // (Wood gives a little under a screw's head and along its thread: there it is judged by
@@ -1374,7 +1451,27 @@ fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f
             }
         }
     }
-    Ok(Together { parts: members, result, strength, screws: screws.into_iter().map(|s| (s.from, s.into, s.size, s.bolt.preload)).collect(), without, notes })
+    // No part holds more than what buckles all of it, where it is one of those that go.
+    let mut open = vec![None; members.len()];
+    let mut leaning = vec![None; members.len()];
+    match &result.buckles {
+        Some(Ok(b)) if b.factor.is_finite() => {
+            // (What a slim rod carries goes with its end: the one that bends is the one to name.)
+            let most = b.adds.iter().enumerate().max_by(|x, y| x.1.total_cmp(y.1).then(y.0.cmp(&x.0))).map_or(0, |x| x.0);
+            for (k, s) in strength.iter_mut().enumerate().filter(|(k, _)| b.goes[*k] > 0.05) {
+                let now = b.leans[k].nearing(s.0, b.factor);
+                if now < 0.98 * s.0 {
+                    let first = &shop.parts[members[most]].name;
+                    s.3 = format!("the parts together buckle at {} times these loads, where `{first}` bends the most{}: {} times alone, {}", g(b.factor), if now > 0.98 * b.factor { ", before anything in it gives way" } else { ", and bend more the nearer they come to that" }, g(s.0), s.3);
+                    leaning[k] = Some(s.0);
+                    s.0 = now;
+                }
+            }
+        }
+        Some(Err(why)) => open.iter_mut().for_each(|o| *o = Some(why.clone())),
+        _ => {}
+    }
+    Ok(Together { parts: members, result, strength, leaning, open, screws: screws.into_iter().map(|s| (s.from, s.into, s.size, s.bolt.preload)).collect(), without, notes })
 }
 
 /// The length of a wood screw by its size (`4x30 wood`), as the hardware line gives it.
@@ -1399,13 +1496,20 @@ fn holds_in_wood(d: f64, deep: f64, head_in: f64, thread_in: f64) -> (f64, f64) 
 /// `left_out`: places that are not judged by their stress.
 fn strength(r: &FeaResult, m: &SimMat, left_out: &dyn Fn(Vec3) -> bool) -> (f64, f64, Vec3, String) {
     let peak = r.max_von_mises_away_from_sharp_edges.unwrap_or(r.max_von_mises);
-    // (Wood and sheets give way where they are weak, which may be off the peak.)
+    // Wood and sheets give way whichever way is nearest its limit, not where the stress is highest.
+    if let Some(w) = &r.ways {
+        let (safety, at, why) = fea::weakest_way(m, &w.map(|p| (p.value, vec(p.at))));
+        if !left_out(at) {
+            return (safety, peak.value, at, why);
+        }
+    }
+    // (Beside a joint, which is judged by itself: the weakest place away from it.)
     if matches!(m.m.grain, Grain::Along | Grain::Sheet)
         && let Some((safety, i)) = (0..r.stress.len()).filter(|&i| r.von_mises[i] <= peak.value * 1.000001 && !left_out(vec(r.mesh.nodes[i]))).map(|i| (m.takes(&r.stress[i], r.von_mises[i]) / r.von_mises[i].max(1e-9), i)).min_by(|a, b| a.0.total_cmp(&b.0))
     {
         return (safety, peak.value, vec(r.mesh.nodes[i]), format!("against what {} holds along and across it", m.m.name));
     }
-    let dir = r.stress_at(peak.at).map_or(Vec3::X, |s| principal_dir(&s));
+    let dir = principal_dir(&r.of.0);
     let takes = m.yield_along(dir);
     let mut out = (takes / peak.value.max(1e-9), peak.value, vec(peak.at), format!("against {} yield {} MPa", m.m.name, g(takes)));
     if let Some(l) = r.max_layer_tension
@@ -1455,33 +1559,33 @@ impl Default for Want {
 }
 
 /// Where a part has material its loads do not need, over all its load cases together.
-pub fn spare(model: &Model, part: &str, cases: &[String], want: &Want, fine: bool) -> Res<Spare> {
+pub fn spare(model: &Model, part: &str, cases: &[String], want: &Want) -> Res<Spare> {
     let shop = Shop::of(model);
     let cases: Vec<&LoadCase> = cases.iter().map(|c| shop.case(c)).collect::<Res<_>>()?;
-    lighter(&shop, part, &cases, want, fine)
+    lighter(&shop, part, &cases, want)
 }
 
 /// How strong it is by the build's own strength solve: its safety, and how far it bends.
-fn as_is(pm: &PartModel, case: &LoadCase, mat: &SimMat, fine: bool) -> Res<(f64, f64)> {
+fn as_is(pm: &PartModel, case: &LoadCase, mat: &SimMat) -> Res<(f64, f64)> {
     let body = pm.body.as_ref().ok_or("it did not build")?;
-    let eff = fea::Effort { budget: budget(fine, 4.0), short: false, fine, buckling: false, cache_only: false };
+    let eff = fea::Effort { enough: Some(fea::ENOUGH), exactly: false, cycles: None, cache_only: false };
     let o = fea::run(pm, body, case, mat, &[], eff)?;
     let a = fea::answer(&o, mat);
     Ok((a.safety, a.max_defl))
 }
 
-pub(crate) fn lighter(shop: &Shop, part: &str, cases: &[&LoadCase], want: &Want, fine: bool) -> Res<Spare> {
+pub(crate) fn lighter(shop: &Shop, part: &str, cases: &[&LoadCase], want: &Want) -> Res<Spare> {
     static KEPT: Kept<Res<Arc<Lightened>>> = Kept::new(12);
     let pm = shop.part(part)?;
-    let time = budget(fine, 6.0);
+    let time = crate::sim::within();
     let mut key = Key::new(25);
     let (mut problems, mut allowed, mut bends) = (Vec::new(), Vec::new(), Vec::new());
     let mut has = f64::INFINITY;
     let mut up = Vec3::Z;
     let length = pm.body.as_ref().and_then(|b| b.bounds()).map_or(0.0, |(lo, hi)| (hi.x - lo.x).max(hi.y - lo.y).max(hi.z - lo.z));
     for c in cases {
-        let (mat, s) = shop.setting(part, c, if fine { 12_000 } else { 4_000 }, false, time)?;
-        let (safety, far) = as_is(pm, c, &mat, false)?;
+        let (mat, s) = shop.setting(part, c, 12_000)?;
+        let (safety, far) = as_is(pm, c, &mat)?;
         has = has.min(safety);
         up = mat.up;
         key.word(s.key.0);
@@ -1496,9 +1600,8 @@ pub(crate) fn lighter(shop: &Shop, part: &str, cases: &[&LoadCase], want: &Want,
         return Err(format!("`{part}` has a safety factor of {} as it is, under the {} asked for: it has nothing to spare", g(has), g(want.safety)));
     }
     let keep = 3.0;
-    let opts = LightenOptions { budget: time, keep, tets: if fine { 12_000 } else { 4_000 }, ..Default::default() };
+    let opts = LightenOptions { budget: time, keep, tets: 12_000, ..Default::default() };
     allowed.iter().for_each(|a| { key.num(a.stress); key.num(a.bend) });
-    key.word(fine as u64);
     // Cut each way that leaves enough free, and the one kept whose holes take the most.
     let ways: Vec<Vec3> = match want.along {
         Some(a) => vec![a.normalized()],
@@ -1517,7 +1620,7 @@ pub(crate) fn lighter(shop: &Shop, part: &str, cases: &[&LoadCase], want: &Want,
         let mut key = key;
         key.point(along);
         let opts = LightenOptions { along: Some(p3(along)), ..opts.clone() };
-        let r = KEPT.get_or_failed(key, || lighten::lighten(&problems, &allowed, &opts).map(Arc::new).map_err(|e| said("What it can spare", part, e, fine)), |r| r.is_ok());
+        let r = KEPT.get_or_failed(key, || lighten::lighten(&problems, &allowed, &opts).map(Arc::new).map_err(|e| said("What it can spare", part, e)), |r| r.is_ok());
         let result = match &*r {
             Ok(r) => r.clone(),
             Err(e) => {
@@ -1666,7 +1769,7 @@ fn shrunk_until_strong(shop: &Shop, part: &str, cases: &[&LoadCase], s: &mut Spa
     let most = s.bends.clone();
     let mut far = Vec::new();
     for c in cases {
-        far.push(as_is(was, c, &(shop.mat)(was)?, false)?.1);
+        far.push(as_is(was, c, &(shop.mat)(was)?)?.1);
     }
     let mut last = String::new();
     for _ in 0..4 {
@@ -1682,7 +1785,7 @@ fn shrunk_until_strong(shop: &Shop, part: &str, cases: &[&LoadCase], s: &mut Spa
                 l.magnitude = w.magnitude;
             }
             let m = (shop.mat)(&pm)?;
-            let (a, b) = as_is(&pm, c, &m, false).or_else(|_| as_is(&pm, c, &m, true))?;
+            let (a, b) = as_is(&pm, c, &m)?;
             safety = safety.min(a);
             bends = bends.max(b / far.max(1e-12));
             over = over.max(b / most.max(1e-12));

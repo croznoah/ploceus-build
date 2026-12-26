@@ -119,11 +119,11 @@ fn a_loft_of_twelve_waves_keeps_its_waves() {
 
 #[test]
 fn a_support_that_did_not_build_is_not_left_out_quietly() {
-    let m = evaluate("part a material PLA {\n  b = box(40, 40, h: 20)\n  s = cut hole(4) on b.nowhere through\n}\nfixed a.s\nload 20 N on a.b.top\ncheck safety_factor(a) >= 2\n");
+    let m = evaluate("part a material PLA {\n  b = box(40, 40, h: 20)\n  s = cut hole(4) on b.nowhere through\n}\nfixed a.s\nload 20 N on a.b.top toward -z\ncheck safety_factor(a) >= 2\n");
     let c = &m.checks[0];
     assert!(c.pass.is_none(), "{}", c.detail);
     // A line of the case that does not read stops the case, too.
-    let m = evaluate("part a material PLA {\n  b = box(40, 40, h: 20)\n}\nfixed a.b.bottom\nload 20 N on a.b.top\nload 20 N on a.b.nowhere\ncheck safety_factor(a) >= 2\n");
+    let m = evaluate("part a material PLA {\n  b = box(40, 40, h: 20)\n}\nfixed a.b.bottom\nload 20 N on a.b.top toward -z\nload 20 N on a.b.nowhere\ncheck safety_factor(a) >= 2\n");
     let c = &m.checks[0];
     assert!(c.pass.is_none() && c.detail.contains("could not be read"), "{}", c.detail);
 }
@@ -185,7 +185,7 @@ fn a_guide_on_a_stone_does_not_stand_on_the_table() {
 /// pass on a thousand times the load.
 #[test]
 fn a_loose_pin_is_not_clamped_by_its_hole() {
-    let (m, said) = built("part plate material s355 made: machined {\n  bar = box(100, 8, h: 60) at {x: 0, y: -4, z: 0}\n}\npart rod material s355 made: machined {\n  bar = cylinder(d: 12, h: 150) at {x: 0, y: -8, z: 30} along -y\n}\npart shelf material oak grain: x {\n  board = box(100, 140, h: 32) at {x: 0, y: -80, z: 14}\n  bore = cut cylinder(d: 12.5, h: 160) at {x: 0, y: 0, z: 30} along -y\n}\nweld rod to plate fillet 5 mm\nfixed plate.bar.side(+y)\nload 200 N on shelf.board.top\ncheck weld_safety(rod) >= 1.5\n");
+    let (m, said) = built("part plate material s355 made: machined {\n  bar = box(100, 8, h: 60) at {x: 0, y: -4, z: 0}\n}\npart rod material s355 made: machined {\n  bar = cylinder(d: 12, h: 150) at {x: 0, y: -8, z: 30} along -y\n}\npart shelf material oak grain: x {\n  board = box(100, 140, h: 32) at {x: 0, y: -80, z: 14}\n  bore = cut cylinder(d: 12.5, h: 160) at {x: 0, y: 0, z: 30} along -y\n}\nweld rod to plate fillet 5 mm\nfixed plate.bar.side(+y)\nload 200 N on shelf.board.top toward -z\ncheck weld_safety(rod) >= 1.5\n");
     let c = &m.checks[0];
     let passed: f64 = c.detail.split("passes on ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse().ok()).unwrap_or_else(|| panic!("{said}"));
     assert!((150.0..260.0).contains(&passed), "{}", c.detail);

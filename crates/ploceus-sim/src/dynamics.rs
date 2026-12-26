@@ -764,6 +764,98 @@ fn apply_impulse(b: &mut Vel, lin: Vec3, ang: Vec3, lambda: f64) {
     }
 }
 
+/// The rows of one joint that hold whichever way they are pushed (its pin, its axis, its motor),
+/// solved together: one after another they fight over a part whose weight is far from the pin,
+/// and what is left over after so many turns makes it fly.
+struct Tied {
+    /// The first of its rows, and how many.
+    from: usize,
+    n: usize,
+    /// The factor L of L Lᵀ, what a unit push along each does to each.
+    l: [[f64; TIED]; TIED],
+}
+
+/// A hinge or a slide: five rows, a motor and a damper.
+const TIED: usize = 7;
+
+impl Tied {
+    fn of(rows: &[Row], vel: &[Vel]) -> Vec<Tied> {
+        let free = |r: &Row| r.lo == f64::NEG_INFINITY && r.hi == f64::INFINITY;
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < rows.len() {
+            let n = rows[i..].iter().take(TIED).take_while(|r| r.key.0 == rows[i].key.0 && free(r)).count();
+            if n < 2 {
+                i += 1;
+                continue;
+            }
+            let of = &rows[i..i + n];
+            let mut l = [[0.0; TIED]; TIED];
+            for p in 0..n {
+                for q in 0..=p {
+                    let (r, s) = (&of[p], &of[q]);
+                    let mut k = if p == q { r.soft } else { 0.0 };
+                    if let Some(a) = r.a {
+                        k += r.la.dot(s.la) * vel[a].inv_m + r.aa.dot(vel[a].inv_i.mul_vec(s.aa));
+                    }
+                    k += r.lb.dot(s.lb) * vel[r.b].inv_m + r.ab.dot(vel[r.b].inv_i.mul_vec(s.ab));
+                    l[p][q] = k;
+                }
+            }
+            let whole = l;
+            let good = (0..n).all(|p| {
+                for q in 0..=p {
+                    let s: f64 = (0..q).map(|k| l[p][k] * l[q][k]).sum();
+                    if p == q {
+                        let d = whole[p][p] - s;
+                        // (Two that say the same, of a part too heavy to move: one by one, then.)
+                        if d <= 1e-12 * whole[p][p] {
+                            return false;
+                        }
+                        l[p][p] = d.sqrt();
+                    } else {
+                        l[p][q] = (whole[p][q] - s) / l[q][q];
+                    }
+                }
+                true
+            });
+            if good {
+                out.push(Tied { from: i, n, l });
+            }
+            i += n;
+        }
+        out
+    }
+
+    /// One turn of the solver for all of them at once.
+    fn solve(&self, rows: &mut [Row], vel: &mut [Vel]) -> bool {
+        let rows = &mut rows[self.from..self.from + self.n];
+        let mut d = [0.0; TIED];
+        for p in 0..self.n {
+            let r = &rows[p];
+            let mut jv = r.lb.dot(vel[r.b].v) + r.ab.dot(vel[r.b].w);
+            if let Some(a) = r.a {
+                jv += r.la.dot(vel[a].v) + r.aa.dot(vel[a].w);
+            }
+            let s: f64 = (0..p).map(|k| self.l[p][k] * d[k]).sum();
+            d[p] = (-(jv + r.bias + r.soft * r.acc) - s) / self.l[p][p];
+        }
+        for p in (0..self.n).rev() {
+            let s: f64 = (p + 1..self.n).map(|k| self.l[k][p] * d[k]).sum();
+            d[p] = (d[p] - s) / self.l[p][p];
+        }
+        let mut changed = false;
+        for (r, d) in rows.iter_mut().zip(d) {
+            if d != 0.0 {
+                r.acc += d;
+                r.apply(vel, d);
+                changed = true;
+            }
+        }
+        changed
+    }
+}
+
 impl Row {
     fn apply(&self, vel: &mut [Vel], d: f64) {
         if let Some(a) = self.a {
@@ -1147,10 +1239,18 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
         }
         // 3. Velocity iterations. One that changes no impulse changes no speed either, and all
         // after it would do the same.
+        let tied = Tied::of(&rows, &vel);
         for _ in 0..s.iterations {
             let mut changed = false;
-            for r in rows.iter_mut() {
-                changed |= r.solve(&mut vel, skip);
+            let (mut i, mut next) = (0, tied.iter().peekable());
+            while i < rows.len() {
+                if let Some(t) = next.next_if(|t| t.from == i) {
+                    changed |= t.solve(&mut rows, &mut vel);
+                    i += t.n;
+                } else {
+                    changed |= rows[i].solve(&mut vel, skip);
+                    i += 1;
+                }
             }
             for c in pushes.iter_mut() {
                 changed |= c.solve(&mut vel, skip);

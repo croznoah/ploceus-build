@@ -71,8 +71,6 @@ pub struct Load {
     /// `load 1.2 mm on clip.lip toward +x`: pushed until it has moved this far (mm). The force
     /// that takes, `magnitude`, is worked out before the case is solved (`sim::settle`).
     pub moved: Option<f64>,
-    /// Its amount has no unit (`load catch on …`, `catch` a plain number): read as N, MPa or N·mm.
-    pub bare: bool,
     /// Given as a weight (`load 2 kg on …`): something that sits on it, and moves with it.
     pub weight: bool,
     /// From where it sits to the middle of that weight, mm (`height 35 mm`); of anything else zero.
@@ -667,7 +665,7 @@ fn magnitude(kind: &str, v: &Value) -> Result<(f64, bool), String> {
         "pressure" => match d {
             None => Ok((*x, false)),
             Some(dd) if *dd == Dim::PRESSURE => Ok((*x, false)),
-            Some(dd) if *dd == Dim::FORCE || *dd == Dim::MASS => Err(format!("`pressure` takes a pressure (Pa, kPa, MPa), got {dd} (a force spread over faces is `load 20 N on <faces>`)")),
+            Some(dd) if *dd == Dim::FORCE || *dd == Dim::MASS => Err(format!("`pressure` takes a pressure (Pa, kPa, MPa), got {dd} (a force spread over faces is `load 20 N on <faces> toward -z`)")),
             Some(dd) => Err(format!("`pressure` takes a pressure (Pa, kPa, MPa), got {dd}{}", other(*dd))),
         },
         _ => match d {
@@ -843,6 +841,15 @@ pub(crate) fn amiss(part: &str, cases: &[LoadCase]) -> Option<String> {
         // (Lines outside any case are not a case of their own where there are others.)
         (c.name != "main" || cases.len() == 1).then(|| format!("case {0} loads `{part}` and nothing is held in it, so the worst case is not known: add its `fixed` line (outside the cases it counts in all of them), or ask of one case, `case: …`", c.name))
     })
+}
+
+/// Why the worst of the cases that load and hold `part` is not its worst: another pushes on it too, where
+/// only other parts are held.
+pub(crate) fn elsewhere(part: &str, cases: &[LoadCase]) -> Option<String> {
+    let held = |c: &LoadCase| c.supports.iter().any(|s| s.part == part);
+    let c = cases.iter().find(|c| !held(c) && c.loads.iter().any(|l| l.part == part) && (c.name != "main" || cases.len() == 1))?;
+    let by = cases.iter().find(|c| held(c)).map_or("…", |c| c.name.as_str());
+    Some(format!("case {0} loads `{part}` too, and there only other parts are held, so its worst case is not known: hold it in that case as well (`fixed {part}.<feature>.<face>`), ask it with what it is on (`assembly_safety({part})`), or ask of one case (`case: {by}`)", c.name))
 }
 
 /// The load cases a check may name, for a message about one that is not there.
@@ -1071,13 +1078,22 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
             if moved.is_some_and(|x| x <= 0.0) {
                 return Err(vec![Diag::error("E0640", "how far a load pushes is more than 0 mm", value.span).fix("turn it round with `toward` instead of a minus sign")]);
             }
-            let bare = matches!(v, Value::Num(_, None));
+            // (Never guessed: 5 may be newtons or kilograms.)
+            if matches!(&v, Value::Num(_, d) if d.is_none_or(|d| d.is_none())) {
+                let much = crate::expr::render(value);
+                let much = if matches!(value.kind, ExprKind::Binary { .. }) { format!("({much})") } else { much };
+                return Err(vec![Diag::error("E0640", format!("`{kind} {much}` has no unit"), value.span).fix(match kind {
+                    "torque" => format!("`torque {much} N*m …` or `torque {much} N*mm …`"),
+                    "pressure" => format!("`pressure {much} MPa …` or `pressure {much} kPa …`"),
+                    _ => format!("`load {much} N …` for a force, `load {much} kg …` for a weight"),
+                })]);
+            }
             let v = if moved.is_some() { Value::Num(1.0, Some(Dim::FORCE)) } else { v };
             // (`torque k * 0.2 N*m`: the unit went to the last number alone.)
             let odd = matches!(&v, Value::Num(_, Some(d)) if !d.named());
             let (mag, is_mass) = magnitude(kind, &v).map_err(|m| vec![Diag::error("E0640", m, value.span).fix(match kind {
                 "torque" if odd => "a unit belongs to the number just before it: put the sum in brackets, `torque (a / b) N*m on shaft.end`, or give the params their units",
-                _ if odd => "a unit belongs to the number just before it: put the sum in brackets, `load (a / b) N on shelf.top`, or give the params their units",
+                _ if odd => "a unit belongs to the number just before it: put the sum in brackets, `load (a / b) N on shelf.top toward -z`, or give the params their units",
                 "pressure" => "e.g. `pressure 0.2 MPa on tank.inside`",
                 "torque" => "e.g. `torque 2 N*m on shaft.end around +z`",
                 _ => "e.g. `load 20 N at hook.tip toward -z`, or a weight: `load 2 kg on shelf.top`",
@@ -1126,13 +1142,15 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
             let (part, point, faces) = match spot {
                 Spot::Faces(i, f) => {
                     let f = part_of(i, f, &crate::expr::render(target), r)?;
-                    let at = f.nearest(f.centroid);
+                    // (Of a flat face its middle, also where that is in a hole: what goes through the hole
+                    // pushes all round it, not on the nearest spot of its rim.)
+                    let at = if f.normals.iter().all(|n| n.dot(f.normal) > 0.999) { f.centroid } else { f.nearest(f.centroid) };
                     (i, at, Some(f))
                 }
                 Spot::Point(i, p) => (i, p, None),
             };
             if let (Some((_, span)), None) = (&stretch, &faces) {
-                return Err(vec![Diag::error("E0640", "`within` picks a stretch of faces, and this acts at a point", *span).fix("leave it out, or name faces: `load 20 N on shelf.top within x 0..40`")]);
+                return Err(vec![Diag::error("E0640", "`within` picks a stretch of faces, and this acts at a point", *span).fix("leave it out, or name faces: `load 20 N on shelf.top toward -z within x 0..40`")]);
             }
             if kind == "pressure" && faces.is_none() {
                 return Err(vec![Diag::error("E0641", "a pressure acts on faces, not at a point", target.span).fix("name the faces it pushes on: `pressure 0.2 MPa on tank.inside`")]);
@@ -1170,16 +1188,16 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                 ("pressure", None) => normal.map(|n| -n).unwrap_or(Vec3::ZERO),
                 // A weight hangs down.
                 ("load", None) if is_mass => -Vec3::Z,
-                // A force on faces pushes into them.
-                ("load", None) => match normal {
-                    Some(n) => -n,
-                    None => return Err(vec![Diag::error("E0642", "which way does it push?", target.span).fix("add `toward -z` (or another direction) after where it acts")]),
-                },
-                // A torque on a flat end turns about its normal.
-                (_, None) => match normal {
-                    Some(n) => n,
-                    None => return Err(vec![Diag::error("E0642", "about which axis?", target.span).fix("add `around +z` (or another axis)")]),
-                },
+                // (Never guessed: a force on a face may as well pull on it or drag along it, and which it
+                // is decides whether the part holds.)
+                ("load", None) => return Err(vec![Diag::error("E0642", "which way does it push?", target.span).fix(match normal {
+                    Some(n) => format!("into the face: `toward {}`; or another direction, after where it acts", dir_text(-n)),
+                    None => "add `toward -z` (or another direction) after where it acts".into(),
+                })]),
+                (_, None) => return Err(vec![Diag::error("E0642", "about which axis, and which way round?", target.span).fix(match normal {
+                    Some(n) => format!("add `around {}`, counterclockwise as seen looking at the face, or `around {}`", dir_text(n), dir_text(-n)),
+                    None => "add `around +z` (or another axis)".into(),
+                })]),
             };
             // (Less than nothing one way is as much the other way; a pressure's is suction.)
             let turned = kind != "pressure" && (mag < 0.0 || moved.is_some_and(|m| m < 0.0));
@@ -1200,7 +1218,7 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                     v => return Err(vec![Diag::error("E0640", format!("`height` takes how far off the face it acts, got {}", v.describe()), e.span).fix("e.g. `load 1.2 kg on deck.top height 35 mm`")]),
                 },
             };
-            let load = Load { kind, part: r.ev.parts[part].name.clone(), what: match &target.kind { ExprKind::List(v) if spread => v.iter().map(crate::expr::render).collect::<Vec<_>>().join(" and "), _ => crate::expr::render(target) }, point, faces, spread, direction, magnitude: mag, moved, bare, weight: is_mass, high, of_height: false, text, span: l.span };
+            let load = Load { kind, part: r.ev.parts[part].name.clone(), what: match &target.kind { ExprKind::List(v) if spread => v.iter().map(crate::expr::render).collect::<Vec<_>>().join(" and "), _ => crate::expr::render(target) }, point, faces, spread, direction, magnitude: mag, moved, weight: is_mass, high, of_height: false, text, span: l.span };
             // Off to one side of where it sits (on a wall) it twists that too.
             let twist = high.cross(direction * mag);
             let more = (twist.length() > 1e-6 * mag.abs() && twist.length() > 0.0).then(|| Load { kind: LoadKind::Torque, direction: twist.normalized(), magnitude: twist.length(), weight: false, high: Vec3::ZERO, of_height: true, ..load.clone() });
@@ -1272,8 +1290,7 @@ pub fn digest_lines(m: &crate::Model) -> String {
                 LoadKind::Torque => format!("torque {} {on} around {} on `{}`", show(l.magnitude, Dim::TORQUE), dir_text(l.direction), l.part),
             };
             let what = what + &about_hinge(m, l);
-            let read = if l.bare { format!(" (no unit in `{}`: read as {})", l.text, match l.kind { LoadKind::Force => "N", LoadKind::Pressure => "MPa", LoadKind::Torque => "N*mm" }) } else { String::new() };
-            lines.push(what + &read);
+            lines.push(what);
         }
         for s in &c.supports {
             lines.push(format!("{} {} on `{}` ({} mm², {} face{}, facing {})", if s.pushes { "rests on" } else { "fixed" }, s.what, s.part, thousands(s.faces.area), s.faces.names.len(), if s.faces.names.len() == 1 { "" } else { "s" }, if s.faces.normal.length() > 0.5 { dir_text(s.faces.normal) } else { "several ways".into() }) + &ends_there(m, s));

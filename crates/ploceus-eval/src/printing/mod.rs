@@ -1116,7 +1116,7 @@ enum Foot {
     Bigger(String, String),
     /// Every candidate was tried and none clears it.
     None,
-    /// The time ran out first.
+    /// So many were tried, and there are more.
     Late,
 }
 
@@ -1130,9 +1130,12 @@ enum Foot {
 #[allow(clippy::too_many_arguments)]
 fn foot_chamfer(ev: &mut Ev, i: usize, pp: &PartPrint, ast: Option<&ploceus_lang::ast::Part>, name: &str, face: &str, names: &[String], feats: &[String], sizes: &[f64], trees: &[(usize, std::sync::Arc<crate::KeptTree>)], reach: f64, before: &[FootHit], loads: &[LoadCase]) -> Foot {
     let list = |v: &[String]| if v.len() == 1 { v[0].clone() } else { format!("[{}]", v.join(", ")) };
-    let t0 = std::time::Instant::now();
-    // Trials are a chamfer on a copy and a fresh mesh, a few tens of ms each: a budget for all.
-    let late = || t0.elapsed().as_millis() > 1000;
+    // Trials are a chamfer on a copy and a fresh mesh, a few tens of ms each: so many and no more.
+    let mut left = 40;
+    let mut late = || {
+        left -= 1;
+        left < 0
+    };
     let flat = |t: String| t.replace(' ', "");
     // Chamfers already in the part: their bed edges are among `feats` where too small.
     let chamfers: Vec<String> = ast.map(|ast| ast.features.iter().filter(|f| matches!(&f.op, ploceus_lang::ast::FeatureOp::Dress { kind, .. } if kind.name == "chamfer")).map(|f| f.name.name.clone()).collect()).unwrap_or_default();

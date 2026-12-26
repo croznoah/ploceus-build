@@ -39,11 +39,13 @@ fn shape_motion_and_making_b() {
 }
 
 #[test]
+#[ignore = "nightly: a quarter of an hour of solves"]
 fn strength_heat_and_joints_a() {
     all(0, 2, |n| n.starts_with("s_"));
 }
 
 #[test]
+#[ignore = "nightly: 33 minutes of solves"]
 fn strength_heat_and_joints_b() {
     all(1, 2, |n| n.starts_with("s_"));
 }

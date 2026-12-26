@@ -22,9 +22,10 @@ use std::collections::{BinaryHeap, HashMap, HashSet};
 /// with its moulding; the strain relief behind it bends).
 pub(crate) const RIGID: f64 = 25.0;
 /// Poses followed at most before giving up without a verdict.
-const MAX_POSES: usize = 100_000;
-/// Points tested at most (each a plug cross-section's room, about 4 µs): about 0.6 s.
-const MAX_POINTS: usize = 150_000;
+const MAX_POSES: usize = 400_000;
+/// Points tested at most (each a plug cross-section's room, about 4 µs): about 2.5 s.
+/// Past either there is no verdict (N0308), never a guess, and the same on every machine.
+const MAX_POINTS: usize = 600_000;
 
 /// Where a rigid plug stops: the corner it cannot turn, and how far along the passage it got.
 #[derive(Clone)]
@@ -67,9 +68,6 @@ pub(crate) struct Space<'a> {
 
 /// Poses are placed on a lattice this fine, mm, and the plug sampled this often along its length.
 const STEP: f64 = 1.0;
-/// A safety net on a slow machine, seconds: the limits above are what normally stop it (they
-/// give the same answer on every machine). Past either there is no verdict (N0308), never a guess.
-const BUDGET: f64 = 2.0;
 
 /// Can a rigid plug `len` long get from the start of `path` (the cable's way out, as points a
 /// plug's cross-section fits round) out of the design? `Through` when it can (or when there is
@@ -88,7 +86,7 @@ pub(crate) fn rigid(path: &[Vec3], sp: &mut Space, len: f64) -> Turn {
     let mut cache: HashMap<[i64; 3], bool> = HashMap::new();
     let mut tried = 0usize;
     for tube in [Some(0.75 * len), Some(1.5 * len), None] {
-        let found = search(path, sp, len, tube, &mut cache, start);
+        let found = search(path, sp, len, tube, &mut cache);
         if std::env::var("PLOCEUS_DEBUG_CABLE").is_ok() {
             let what = match &found {
                 Found::Done(Turn::Through) => "through".to_string(),
@@ -120,7 +118,7 @@ enum Found {
     OutOfTime(usize),
 }
 
-fn search(path: &[Vec3], sp: &mut Space, len: f64, tube: Option<f64>, cache: &mut HashMap<[i64; 3], bool>, start: std::time::Instant) -> Found {
+fn search(path: &[Vec3], sp: &mut Space, len: f64, tube: Option<f64>, cache: &mut HashMap<[i64; 3], bool>) -> Found {
     let ds = dirs();
     let m = (len / STEP).ceil() as usize;
     let o0 = path[0];
@@ -195,7 +193,6 @@ fn search(path: &[Vec3], sp: &mut Space, len: f64, tube: Option<f64>, cache: &mu
     // Directions within 46 degrees of each other: a turn of one step.
     let near: Vec<Vec<usize>> = (0..ds.len()).map(|a| (0..ds.len()).filter(|&b| b != a && ds[a].dot(ds[b]) > 46f64.to_radians().dcos()).collect()).collect();
     let steps: [[i64; 3]; 6] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
-    let mut popped = 0usize;
     while let Some((_, _, c, k)) = q.pop() {
         let d = ds[k];
         let o = at(c);
@@ -203,8 +200,7 @@ fn search(path: &[Vec3], sp: &mut Space, len: f64, tube: Option<f64>, cache: &mu
             return Found::Done(Turn::Through);
         }
         best = best.max(reach(c, k));
-        popped += 1;
-        if seen.len() > MAX_POSES || cache.len() > MAX_POINTS || (popped % 256 == 0 && start.elapsed().as_secs_f64() > BUDGET) {
+        if seen.len() > MAX_POSES || cache.len() > MAX_POINTS {
             return Found::OutOfTime(seen.len());
         }
         let mut next: Vec<([i64; 3], usize, Option<([i64; 3], Vec3)>)> = Vec::new();

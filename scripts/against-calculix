@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Has CalculiX solve what Ploceus solved, and compares the answers.
+
+    scripts/against-calculix design.weave [more.weave ...] [--ccx PATH] [--bin PATH] [--keep DIR]
+
+Every solve of `ploceus test` is written out as CalculiX input: the same mesh, supports and forces (of screws: what they pull with here).
+Compared: how far every node moves, the stress in every element, what buckles it, how it rings.
+One line per solve; exit 1 where the two differ by more than they may.
+
+CalculiX: `conda create -p .scratch/ccx -c conda-forge --override-channels calculix` (20 MB).
+"""
+import argparse, glob, math, os, re, subprocess, sys, tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# How far apart they may be: moves and stress as a share of the most there is anywhere, the rest of
+# itself. Glued parts are joined by stiff springs here and by equations there; for parts that press on each other it finds by itself what touches and what slides.
+MAY = {"static": (0.002, 0.005), "glued": (0.02, 0.05), "pressed": (0.03, 0.1), "buckling": 0.02, "ringing": 0.01}
+
+
+def numbers(line):
+    # (Two numbers run together where the second is negative: 1.0E+00-2.0E+00.)
+    return [float(x) for x in re.findall(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", line)]
+
+
+def theirs(path):
+    """The last printed moves and stresses, buckling factors and frequencies of a .dat"""
+    moves, stress, factors, hz, now = {}, {}, [], [], None
+    for line in open(path):
+        l = line.strip()
+        if not l:
+            continue
+        if l.startswith("displacements"):
+            now = "u"
+        elif l.startswith("stresses"):
+            now = "s"
+        elif l.replace(" ", "").startswith("BUCKLINGFACTOR"):
+            now = "b"
+        elif l.replace(" ", "").startswith("EIGENVALUEOUTPUT"):
+            now = "f"
+        elif re.match(r"^[A-Za-z]", l) or l.startswith("("):
+            if re.match(r"^[A-Z] [A-Z] ", l):
+                now = None
+        elif now:
+            w = l.split()
+            if now == "u" and len(w) == 4:
+                moves[int(w[0])] = [float(x) for x in w[1:]]
+            elif now == "s" and len(w) == 8:
+                stress[(int(w[0]), int(w[1]))] = [float(x) for x in w[2:]]
+            elif now == "b" and len(w) == 2:
+                factors.append(float(w[1]))
+            elif now == "f" and len(w) >= 4 and w[0].isdigit():
+                hz.append(float(w[3]))
+    return moves, stress, factors, hz
+
+
+def mises(s):
+    a, b, c, d, e, f = s
+    return math.sqrt(max(0.5 * ((a - b) ** 2 + (b - c) ** 2 + (c - a) ** 2) + 3 * (d * d + e * e + f * f), 0))
+
+
+def compare(job, ccx, threads):
+    """(what was compared, whether it is good)"""
+    name = os.path.basename(job)
+    kind = name.split("-")[0]
+    env = dict(os.environ, OMP_NUM_THREADS=str(threads), CCX_NPROC_STIFFNESS=str(threads))
+    p = subprocess.run([ccx, "-i", name], cwd=os.path.dirname(job), env=env, capture_output=True, text=True)
+    if not os.path.exists(job + ".dat") or "*ERROR" in p.stdout:
+        why = [l.strip() for l in p.stdout.splitlines() if "ERROR" in l]
+        return f"CalculiX gives no answer: {why[:2] or p.stdout[-200:]}", None
+    # (It prints each step it gets through: one it gave up on is no answer.)
+    if "Job finished" not in p.stdout:
+        return f"CalculiX does not get to the end: {p.stdout.strip().splitlines()[-1:]}", None
+    moves, stress, factors, hz = theirs(job + ".dat")
+    ours = [l.split() for l in open(job + ".ours")]
+    u = [[float(x) for x in l[1:]] for l in ours if l[0] == "u"]
+    s = [[float(x) for x in l[1:]] for l in ours if l[0] == "s"]
+    said, good = [], True
+    if u:
+        far = max(math.dist(x, (0, 0, 0)) for x in u)
+        # (Which facet of a round part touches which is each program's own: of parts that press, a twentieth
+        # of the nodes and a hundredth of the stresses, those right where they touch, are only told.)
+        part = lambda d, q: sorted(d)[min(len(d) - 1, int(q * len(d)))]
+        touch = kind == "pressed"
+        offs = [math.dist(x, moves[i + 1]) / far for i, x in enumerate(u)]
+        off = part(offs, 0.95 if touch else 1)
+        most = max(map(mises, s))
+        # (By all six numbers; and of those by where they are near the most there is.)
+        by = [(math.dist(x, stress[(i // 4 + 1, i % 4 + 1)]), mises(x)) for i, x in enumerate(s)]
+        bad = part([d for d, _ in by], 0.99 if touch else 1) / most
+        said.append(f"{len(u)} nodes: moves {far:.4g} mm, off by {100 * off:.3f}%; stress {most:.4g} MPa, {max(map(mises, stress.values())):.4g} there, off by {100 * bad:.3f}%"
+                    + (f" (where they touch {100 * max(offs):.1f}% and {100 * max(d for d, _ in by) / most:.0f}%)" if touch else ""))
+        good = off <= MAY[kind][0] and bad <= MAY[kind][1]
+    for l in ours:
+        if l[0] in ("factor", "least"):
+            if not factors:
+                return "CalculiX gives no buckling factor", None
+            mine, other = float(l[1]), min((f for f in factors if f > 0), default=math.inf)
+            said.append(f"buckles at {mine:.5g} times{' or more' if l[0] == 'least' else ''}, {other:.5g} there")
+            good &= other >= 0.98 * mine if l[0] == "least" else abs(mine / other - 1) <= MAY["buckling"]
+    mine = [float(l[1]) for l in ours if l[0] == "hz"]
+    if mine:
+        said.append("rings at " + ", ".join(f"{a:.5g} ({b:.5g})" for a, b in zip(mine, hz)) + " Hz")
+        good &= len(hz) >= len(mine) and all(abs(a / b - 1) <= MAY["ringing"] for a, b in zip(mine, hz))
+    return "; ".join(said), good
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    a.add_argument("designs", nargs="+")
+    a.add_argument("--ccx", default=f"{ROOT}/.scratch/ccx/bin/ccx")
+    a.add_argument("--bin", default=f"{ROOT}/target/release/ploceus")
+    a.add_argument("--keep", help="leave the files here")
+    a.add_argument("--threads", type=int, default=4)
+    a.add_argument("--most", type=int, default=150000, help="leave out solves of more nodes")
+    a = a.parse_args()
+    bad = 0
+    for design in a.designs:
+        work = os.path.abspath(a.keep or tempfile.mkdtemp(prefix="against-calculix-"))
+        work = os.path.join(work, os.path.basename(design)[:-6])
+        os.makedirs(work, exist_ok=True)
+        for f in [f for kind in MAY for f in glob.glob(f"{work}/{kind}-[0-9]*.*")]:
+            os.remove(f)
+        env = dict(os.environ, PLOCEUS_NO_HISTORY="1", PLOCEUS_WARM="off", PLOCEUS_SIM_CACHE="off", PLOCEUS_SIM_WRITE=work)
+        ran = subprocess.run([a.bin, "test", design], env=env, capture_output=True, text=True)
+        jobs = sorted(f[:-4] for f in glob.glob(work + "/*.inp"))
+        if not jobs:
+            print(f"{os.path.basename(design)}: nothing was solved that CalculiX could solve: {(ran.stdout + ran.stderr).strip()[-300:]}")
+            bad += 1
+        for job in jobs:
+            nodes = sum(l.startswith("u ") for l in open(job + ".ours"))
+            if nodes > a.most:
+                print(f"  --  {os.path.basename(design)} {os.path.basename(job)}: {nodes} nodes, left out")
+                continue
+            said, good = compare(job, a.ccx, a.threads)
+            bad += good is not True
+            print(f"{'ok' if good else 'DIFFERS' if good is False else 'NO ANSWER':>9}  {os.path.basename(design)} {os.path.basename(job)}: {said}", flush=True)
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

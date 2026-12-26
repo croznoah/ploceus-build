@@ -88,6 +88,29 @@ pub(crate) fn run(world: &World, s: &Settings) -> Arc<dynamics::Report> {
     RUNS.get(key, || dynamics::simulate(world, s), |r| !matches!(r.stop, Stop::Budget { .. }))
 }
 
+/// A run that says how it ends: gone on with while `open` (it is still on its way), and done again
+/// at half the time step, which has to end as `verdict` says it does: how it is stepped through
+/// must not be what decides.
+pub(crate) fn ends(world: &World, secs: f64, verdict: impl Fn(&dynamics::Report) -> bool, open: impl Fn(&dynamics::Report) -> bool) -> Res<Arc<dynamics::Report>> {
+    let dt = Settings::default().dt;
+    let at = |dt: f64, secs: f64| run(world, &Settings { dt, duration: secs, budget: crate::sim::within(), ..Settings::default() });
+    let mut secs = secs;
+    let mut r = at(dt, secs);
+    while open(&r) && secs < 16.0 {
+        secs *= 2.0;
+        r = at(dt, secs);
+    }
+    for finer in [2.0, 4.0, 8.0] {
+        let again = at(dt / finer, secs);
+        let same = verdict(&again) == verdict(&r) && !open(&again);
+        r = again;
+        if same {
+            return Ok(r);
+        }
+    }
+    Err("not proven: it is so close to going over that how finely its motion is stepped through decides it: give it a little more room".into())
+}
+
 /// The parts that stand together (the part and `with:`), merged into one body.
 struct Group {
     parts: Vec<usize>,
@@ -240,9 +263,11 @@ pub(crate) fn stays_upright(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         world.floor_friction = g.mu;
         let b = world.add(g.body("it"));
         world.loads.push(LoadSpec { body: b, point: at, force: d * f });
-        let r = run(&world, &Settings { duration: 1.0, budget: crate::sim::open(std::time::Duration::from_millis(800)), ..Settings::default() });
+        let over = |r: &dynamics::Report| r.bodies[0].tipped || r.bodies[0].tilt > 25.0;
+        // (Tilted, and neither over nor back down: it goes on.)
+        let r = ends(&world, 1.0, over, |r| !over(r) && r.bodies[0].tilt > 0.5 && !matches!(r.stop, Stop::Settled(_)))?;
         let br = &r.bodies[0];
-        let tipped = br.tipped || br.tilt > 25.0;
+        let tipped = over(&r);
         pass = !tipped;
         detail += &format!(
             "; the run with momentum ({}): {}, tilted {} deg, moved {} mm [tier: {}]",
@@ -262,6 +287,59 @@ pub(crate) fn stays_upright(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     Ok(Answer::Verdict(pass, detail))
 }
 
+/// What stands on a point or a line (a ball, a roller, a rounded base) on a slope: it rolls as long
+/// as that takes its centre of mass lower than it started, and stops where it would have to climb.
+/// Worked out from how far its lowest point is under its centre of mass at each angle it is rolled
+/// to, every way down the slope: no run stepped through, whose facets and time step would decide.
+fn rolls(cx: &Cx, g: &Group, slope: f64) -> Answer {
+    let of = |t: String| format!("{} stands on a point or a line, on a {} deg slope: {t} [tier: reduced (the height of its centre of mass as it rolls)]", g.names(cx), trim((slope.to_degrees() * 100.0).round() / 100.0));
+    let at: Vec<Vec3> = g.mesh.positions.iter().map(|&p| p - g.com).collect();
+    let step = 1f64.to_radians();
+    // (A round side is a mesh's flats: less than this up or down is those.)
+    let slack = 0.006 * (g.com.z - g.floor).max(1e-6);
+    let mut rocks = 0.0f64;
+    let ways: Vec<Vec3> = (0..32).map(|k| {
+        let a = std::f64::consts::TAU * k as f64 / 32.0;
+        v3(a.dcos(), a.dsin(), 0.0)
+    }).collect();
+    let ends = ploceus_kernel::par::map(&ways, |&d| {
+        let flat: Vec<(f64, f64)> = at.iter().map(|p| (p.dot(d), p.z)).collect();
+        let under = |t: f64| {
+            let (s, c) = (t.dsin(), t.dcos());
+            flat.iter().map(|&(u, z)| u * s - z * c).fold(f64::NEG_INFINITY, f64::max)
+        };
+        let (h0, mut last, mut gone) = (under(0.0), under(0.0), 0.0);
+        let (mut low, mut rest) = (0.0, 0.0);
+        for k in 1..=360 {
+            let t = k as f64 * step;
+            let h = under(t);
+            gone += 0.5 * (h + last) * step;
+            last = h;
+            let up = (h - h0) * slope.dcos() - gone * slope.dsin();
+            if up < low {
+                (low, rest) = (up, t);
+            }
+            if up < -slack && t > 25f64.to_radians() {
+                return Err(gone);
+            }
+            if up > slack {
+                return Ok(rest);
+            }
+        }
+        if low < -slack { Err(gone) } else { Ok(0.0) }
+    });
+    for (d, e) in ways.iter().zip(ends) {
+        match e {
+            Err(_) => return Answer::Verdict(false, of(format!("it ROLLS away, {}, with nothing to climb. Give it a flat to stand on, or something that holds it", crate::checks::heading(*d)))),
+            Ok(t) => rocks = rocks.max(t),
+        }
+    }
+    if slope.dtan() >= g.mu {
+        return Answer::Verdict(false, of(format!("it SLIDES away (past {} deg, friction {})", r1(g.mu.datan().to_degrees()), trim(g.mu))));
+    }
+    Answer::Verdict(true, of(format!("it stays put, rocking to about {} deg, where rolling on would lift it", r1(rocks.to_degrees()))))
+}
+
 /// `stays_put(part, slope: 10 deg, with: […])`: on a surface tilted that much.
 pub(crate) fn stays_put(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     let g = group(cx, args)?;
@@ -270,7 +348,7 @@ pub(crate) fn stays_put(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         None => return Err("how steep? `stays_put(dish, slope: 10 deg)`".into()),
     };
     if g.hull.len() < 3 {
-        // A ball or a roller: it goes on any slope unless held.
+        return Ok(rolls(cx, &g, slope));
     }
     let h = (g.com.z - g.floor).max(1e-6);
     // The way it tips most easily.
@@ -289,7 +367,7 @@ pub(crate) fn stays_put(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         r1(g.mu.datan().to_degrees()),
         trim(g.mu)
     );
-    if g.hull.len() >= 3 && slope >= tip {
+    if slope >= tip {
         return Ok(Answer::Verdict(false, format!("{detail}: it TIPS OVER. Widen the footprint {}, or lower the weight [tier: reduced (statics)]", crate::checks::heading(d))));
     }
     // Rolling and sliding need momentum: tilt gravity down the slope, the easy way first (each
@@ -300,8 +378,11 @@ pub(crate) fn stays_put(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         world.floor_friction = g.mu;
         world.gravity = (d * slope.dsin() - Vec3::Z * slope.dcos()) * dynamics::G;
         world.add(g.body("it"));
-        run(&world, &Settings { duration: 1.5, budget: crate::sim::open(std::time::Duration::from_millis(400)), ..Settings::default() })
+        let goes = |r: &dynamics::Report| r.bodies[0].moved > 2.0 || r.bodies[0].tipped || r.bodies[0].tilt > 25.0;
+        // (Creeping on, however slowly, it has not been put.)
+        ends(&world, 1.5, goes, |r| !goes(r) && r.bodies[0].moved > 0.5 && !matches!(r.stop, Stop::Settled(_)))
     });
+    let runs = runs.into_iter().collect::<Res<Vec<_>>>()?;
     let mut worst: Option<(f64, String, Arc<dynamics::Report>)> = None;
     for (d, r) in ways.into_iter().zip(runs) {
         let moved = r.bodies[0].moved;

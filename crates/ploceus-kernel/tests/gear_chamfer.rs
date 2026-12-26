@@ -6,7 +6,6 @@
 use ploceus_geom::{Frame, v3};
 use ploceus_kernel::gearing::{self, ToothForm};
 use ploceus_kernel::*;
-use ploceus_kernel_testmods::timing;
 
 fn outline(z: usize, m: f64) -> Profile {
     gearing::outline(z, &ToothForm { z: z as f64, m, alpha: 20f64.to_radians(), add: m, ded: 1.25 * m, thin: 0.0 }).unwrap()
@@ -44,10 +43,7 @@ fn chamfer_faces_lean_45(b: &Body) {
 fn a_spur_gear_chamfered_is_the_union_of_its_band_and_body() {
     for &(z, m, h, c) in &[(20usize, 2.0, 8.0, 0.4), (12, 1.5, 5.0, 0.3), (40, 1.0, 6.0, 0.25)] {
         let p = outline(z, m);
-        let slow = timing::starved();
-        let t = std::time::Instant::now();
         let g = gearing::chamfered(&Frame::WORLD, &p, h, 0.0, c, "g").unwrap();
-        let built = t.elapsed();
         let v = validate(&g);
         assert!(v.problems.is_empty(), "{z} teeth: {:?}", v.problems);
         let want = mass_props(&by_boolean(&p, h, 0.0, c)).volume;
@@ -59,7 +55,6 @@ fn a_spur_gear_chamfered_is_the_union_of_its_band_and_body() {
         let cut = plain - got;
         assert!(cut > 0.0 && (cut - len * c * c / 2.0).abs() < 0.15 * len * c * c / 2.0, "{z} teeth: cut {cut}, outline {len}");
         chamfer_faces_lean_45(&g);
-        assert!(built.as_secs_f64() < timing::scale(1.0, slow), "{z} teeth took {built:?}");
     }
 }
 

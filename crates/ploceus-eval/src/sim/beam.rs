@@ -435,10 +435,10 @@ pub(crate) fn solve(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
     let profile: Vec<(f64, Vec3)> = (0..=n).map(|k| (ss[k], w[k])).collect();
     Ok(Answer {
         tier,
-        first_mesh: None,
-        one_mesh: false,
-        settled: true,
-        holed: false,
+        off: (Some(0.0), Some(0.0)),
+        lasts: None,
+        buckling_off: Some(0.0),
+        leans: Default::default(),
         fea: false,
         max_defl: dmax,
         defl_at: slices[d_k].centroid,

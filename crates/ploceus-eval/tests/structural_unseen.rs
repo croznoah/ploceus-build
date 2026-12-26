@@ -5,15 +5,12 @@
 //! named by thread alone.
 
 use ploceus_eval::{Model, evaluate};
-use ploceus_eval_testmods::timing;
 
-/// The FEA test turn, and the factor it scaled the simulation budgets by: a time limit
-/// asserted under the turn must be scaled by at least that much (the budget it bounds was).
-fn one() -> (ploceus_eval::sim::fea::TestTurn, f64) {
-    let slow = timing::starved();
-    let g = ploceus_eval::sim::fea::test_turn(slow);
+/// The FEA test turn, with nothing kept from before.
+fn one() -> std::sync::MutexGuard<'static, ()> {
+    let g = ploceus_eval::sim::fea::test_turn();
     ploceus_eval::sim::fea::set_cache_dir(None);
-    (g, slow)
+    g
 }
 
 fn rendered(m: &Model, src: &str) -> String {
@@ -38,6 +35,11 @@ fn mat(n: &str) -> &'static ploceus_sim::material::Material {
     ploceus_sim::material::lookup(n).unwrap()
 }
 
+/// At a clamped end the material may not narrow either: it takes up to a tenth more than a beam does.
+fn clamped(got: f64, want: f64, what: &str) {
+    assert!(got > 0.98 * want && got < 1.1 * want, "{what}: got {got}, a beam {want}");
+}
+
 #[test]
 fn a_bar_held_at_both_ends_matches_the_fixed_fixed_formulas() {
     let _g = one();
@@ -49,7 +51,7 @@ fn a_bar_held_at_both_ends_matches_the_fixed_fixed_formulas() {
     // P L³ / 192 E I plus shear P L / (4 κ G A).
     near(value(check(&m, "deflection(bar")), p * l.powi(3) / (192.0 * e * i) + p * l / (4.0 * 5.0 / 6.0 * g * 40.0), 0.02, "centre deflection");
     // M = P L / 8 at the ends and the middle.
-    near(value(check(&m, "stress(bar")), p * l / 8.0 * 2.0 / i, 0.02, "end stress");
+    clamped(value(check(&m, "stress(bar")), p * l / 8.0 * 2.0 / i, "end stress");
     assert!(check(&m, "stress(bar").detail.contains("beam fixed at both ends"));
 }
 
@@ -75,7 +77,7 @@ fn a_rod_under_its_own_weight_matches_the_uniform_load_formulas() {
     let w = mat("PLA").density * 1e-9 * 18.0 * 9806.65;
     let (l, e, i) = (200.0f64, mat("PLA").e_xy, 6.0 * 27.0 / 12.0);
     near(value(check(&m, "deflection(rod")), w * l.powi(4) / (8.0 * e * i), 0.02, "tip deflection");
-    near(value(check(&m, "stress(rod")), w * l * l / 2.0 * 1.5 / i, 0.02, "root stress");
+    clamped(value(check(&m, "stress(rod")), w * l * l / 2.0 * 1.5 / i, "root stress");
 }
 
 #[test]
@@ -137,7 +139,7 @@ fn creep_follows_the_creep_law_and_says_why_it_fails() {
 }
 
 #[test]
-fn fatigue_is_the_allowed_amplitude_over_the_goodman_amplitude() {
+fn fatigue_of_a_printed_part_is_by_its_highest_stress() {
     let _g = one();
     let src = "printer { material: PLA }\npart lever print: -z {\n  bar = box(60, 8, h: 3)\n}\nfixed lever.bar.side(-x)\nload 2 N at lever.bar.side(+x) toward -z cycles: 1000000\ncheck stress(lever) <= 100 MPa\ncheck fatigue(lever) >= 2\ncheck fatigue(lever, reversed: true) >= 2\n";
     let m = evaluate(src);
@@ -145,10 +147,8 @@ fn fatigue_is_the_allowed_amplitude_over_the_goodman_amplitude() {
     let s = value(&m.checks[0]);
     let p = mat("PLA");
     let allowed = ploceus_sim::fatigue::allowed_amplitude(p, 1e6, 0.0);
-    // From nothing to s: amplitude and mean s/2, Goodman: s/2 / (1 - s/2 / UTS).
-    let goodman = 0.5 * s / (1.0 - 0.5 * s / p.tensile_xy);
-    near(value(&m.checks[1]), allowed / goodman, 0.02, "fatigue factor, from nothing");
-    // Fully reversed: amplitude s, no mean.
+    // From nothing to s, and as far back: the same.
+    near(value(&m.checks[1]), allowed / s, 0.02, "fatigue factor, from nothing");
     near(value(&m.checks[2]), allowed / s, 0.02, "fatigue factor, reversed");
 }
 
@@ -182,25 +182,19 @@ fn a_screw_fix_offers_an_insert_line_that_builds() {
 }
 
 #[test]
-fn the_fea_budget_is_shared_so_every_part_gets_an_answer() {
-    let (_g, budget_scale) = one();
+fn every_part_gets_the_same_answer_for_the_same_shape() {
+    let _g = one();
     ploceus_eval::sim::fea::clear_memo();
-    // Three L brackets: none is a clean beam, so each stress check needs FEA. The first run must
-    // not take the whole 2 s and leave the others unanswered.
+    // Three L brackets: none is a clean beam.
     let l = |n: &str, x: f64| format!("part {n} material PLA {{\n  up = box(10, 6, h: 50) at {{x: {x}}}\n  out = add box(10, 6, h: 30) on up.side(+y) at {{z: 47}}\n}}\nfixed {n}.up.bottom\nload 10 N at {n}.out.top toward -z\ncheck stress({n}) <= 30 MPa\n");
     let src = format!("printer {{ material: PETG }}\n{}{}{}", l("a", 0.0), l("b", 40.0), l("c", 80.0));
-    let slow = timing::starved().max(budget_scale);
-    let t0 = std::time::Instant::now();
     let m = evaluate(&src);
-    let took = t0.elapsed();
     for c in &m.checks {
         assert!(c.pass == Some(true) && c.detail.contains("[FEA: "), "{}", c.detail);
     }
     // The same bracket three times: the same answer (to the digest's rounding, within 2%).
     let (a, c) = (value(&m.checks[0]), value(&m.checks[2]));
     near(a, c, 0.02, "same bracket, same stress");
-    // Inside the build's budget (with slack for a loaded machine).
-    assert!(took.as_secs_f64() < timing::scale(6.0, slow), "{took:?}");
 }
 
 #[test]
@@ -211,7 +205,8 @@ fn a_point_off_the_part_and_a_floppy_part_are_said_so() {
     // Another part's face is not a place on `a`.
     assert_eq!(m.checks[0].pass, None, "{}", m.checks[0].detail);
     assert!(m.checks[0].detail.contains("outside `a`"), "{}", m.checks[0].detail);
-    // TPU bends far past what linear theory covers: the check fails and says the figure is rough.
+    // TPU bends far past what linear theory covers: the check fails, says so, and calls it no buckling.
+    assert!(!m.checks[1].detail.contains("buckles"), "{}", m.checks[1].detail);
     assert_eq!(m.checks[1].pass, Some(false));
     assert!(m.checks[1].detail.contains("linear theory is off"), "{}", m.checks[1].detail);
 }
@@ -220,9 +215,7 @@ fn a_point_off_the_part_and_a_floppy_part_are_said_so() {
 fn buckling_near_the_limit_never_reports_a_cut_short_eigen_solve() {
     let _g = one();
     ploceus_eval::sim::fea::clear_memo();
-    // Euler gives 1.11 against a limit of 1: near, so FEA buckling is tried inside the build's
-    // budget. Whether or not it converges in time on this machine, the answer is Euler's or a
-    // converged FEA one, never the overestimate of an unfinished Lanczos run.
+    // Euler gives 1.11 against a limit of 1; an unfinished Lanczos run says more.
     let src = "printer { material: PLA }\npart post print: -y {\n  c = box(6, 6, h: 120)\n}\nfixed post.c.bottom\nload 50 N at post.c.top toward -z\ncheck buckling(post) >= 1\n";
     let m = evaluate(src);
     let e = mat("PLA").e_xy;
@@ -231,19 +224,13 @@ fn buckling_near_the_limit_never_reports_a_cut_short_eigen_solve() {
 }
 
 #[test]
-fn a_part_too_thin_to_mesh_in_the_budget_is_refused_at_once() {
-    let (_g, budget_scale) = one();
+fn a_wide_thin_part_with_ribs_is_answered() {
+    let _g = one();
     ploceus_eval::sim::fea::clear_memo();
-    // A 1 mm plate 160 mm across with ribs under it: not a clean case nor one thickness, and its
-    // first mesh is far past what solves in 2 s. Refused before meshing, with `fine: true` to ask
-    // for it.
+    // A 1 mm plate 160 mm across with ribs on it, held all under: hardly anything moves.
     let src = "printer { material: PLA }\npart lid {\n  p = box(160, 160, h: 1)\n  ribs = add box(160, 1, h: 5) on p.top at [for i in 0..11: {x: 0, y: -77 + i*14}]\n}\nfixed lid.p.bottom\npressure 0.01 MPa on lid.ribs.top\ncheck deflection(lid) <= 1 mm\n";
-    let slow = timing::starved().max(budget_scale);
-    let t0 = std::time::Instant::now();
     let m = evaluate(src);
-    assert!(t0.elapsed().as_secs_f64() < timing::scale(1.5, slow), "{:?}", t0.elapsed());
-    assert_eq!(m.checks[0].pass, None, "{}", m.checks[0].detail);
-    assert!(m.checks[0].detail.contains("tetrahedra") && m.checks[0].detail.contains("`fine: true`"), "{}", m.checks[0].detail);
+    assert_eq!(m.checks[0].pass, Some(true), "{}", m.checks[0].detail);
 }
 
 #[test]

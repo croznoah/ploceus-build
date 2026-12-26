@@ -18,8 +18,8 @@ from pathlib import Path
 
 def designs(holdout):
     if not holdout:
-        lines = Path("crates/ploceus-cli/bench/budget.tsv").read_text().splitlines()
-        return [line.split("\t")[0] for line in lines if line and not line.startswith("#")]
+        shown = [p for p in Path("examples").rglob("*.weave") if p.name != "params.weave" and not {"parts", "lib"} & set(p.parts)]
+        return sorted(str(p) for p in [*shown, *Path("agent-eval/refs").glob("*.weave")])
     paths = []
     run = 0
     for line in Path("corpus/manifest.tsv").read_text().splitlines():

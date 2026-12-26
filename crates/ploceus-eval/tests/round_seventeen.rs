@@ -21,6 +21,7 @@ fn a_figure_cut_off_level_stands_on_its_foot() {
 
 /// Of several load cases the worst is named before the long rest of the line.
 #[test]
+#[ignore = "nightly: ten minutes: many cases"]
 fn the_worst_case_is_named_first() {
     let m = evaluate("design t\npart a material PETG {\n  base = box(40, 40, h: 6)\n  post = add box(10, 10, h: 40) on base.top\n}\npart cap material PETG {\n  lid = box(14, 14, h: 4) at {x: 0, y: 0, z: 46}\n}\nfixed a.base.bottom\nload 20 N on cap.lid.top toward -z\nloadcase knock { load 20 N on a.post.side(+x) toward -x }\ncheck assembly_safety(a) >= 1.1\n");
     let c = &m.checks[0];

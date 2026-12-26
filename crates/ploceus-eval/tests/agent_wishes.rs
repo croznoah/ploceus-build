@@ -85,13 +85,13 @@ fn outline_points_go_straight_into_revolve_and_for_among_them() {
 
 #[test]
 fn a_wall_behind_a_bracket_takes_push_but_not_pull() {
-    let bracket = |held: &str| format!("part b material PETG {{\n  plate = box(40, 10, h: 120) at {{x: 0, y: 5, z: 0}}\n  arm = add box(40, 60, h: 10) at {{x: 0, y: 38, z: 20}}\n  screw = cut hole(d: 6) on plate.side(+y) at [{{x: 0, z: 105}}] through\n}}\n{held}\nload 40 N at {{x: 0, y: 65, z: 30}} on b toward -z\ncheck deflection(b, fine: true) <= 50 mm\n");
+    let bracket = |held: &str| format!("part b material PETG {{\n  plate = box(40, 10, h: 120) at {{x: 0, y: 5, z: 0}}\n  arm = add box(40, 60, h: 10) at {{x: 0, y: 38, z: 20}}\n  screw = cut hole(d: 6) on plate.side(+y) at [{{x: 0, z: 105}}] through\n}}\n{held}\nload 40 N at {{x: 0, y: 65, z: 30}} on b toward -z\ncheck deflection(b) <= 50 mm\n");
     let sag = |held: &str| {
         let m = built(&bracket(held));
         let d = detail(&m, "deflection");
         d.split(" is ").nth(1).and_then(|x| x.split(' ').next()).and_then(|x| x.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"))
     };
-    let _turn = ploceus_eval::sim::fea::test_turn(4.0);
+    let _turn = ploceus_eval::sim::fea::test_turn();
     // The screw alone lets the plate swing; the wall stops that; glued all over it is stiffest.
     let (screw, wall, glued) = (sag("fixed b.screw"), sag("fixed b.screw\nrests b.plate.side(-y)"), sag("fixed b.screw, b.plate.side(-y)"));
     assert!(screw > 1.5 * wall && wall > glued, "{screw} {wall} {glued}");
@@ -108,11 +108,14 @@ fn water_stands_under_a_shoulder_as_well() {
 }
 
 #[test]
+#[ignore = "nightly: a quarter of an hour: a thin can, solved to a proven buckling factor"]
 fn a_thin_wall_pushed_on_is_not_passed_by_the_whole_cans_section() {
     // As one tube it stands 138 times the push; the 2 mm wall it is pushed on does not.
     let m = built("part vase material PETG {\n  body = cylinder(d: 100, h: 120)\n  bore = cut pocket(inset: 2, depth: 118) on body.top\n}\nfixed vase.body.bottom\nload 30 N at {x: 50, y: 0, z: 110} toward -x\ncheck safety_factor(vase) >= 2\n");
+    // (By its stress alone 5.5 times. The wall buckles at 20 times the push, and gives more on the way there.)
     let c = &m.checks[0];
-    assert!(c.pass != Some(true) || !c.detail.contains("138"), "{}", c.detail);
+    let factor: f64 = c.detail.split(" is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse().ok()).unwrap_or(0.0);
+    assert!(c.pass == Some(true) && (3.9..5.0).contains(&factor), "{}", c.detail);
 }
 
 #[test]
@@ -126,13 +129,13 @@ fn a_soft_part_is_squeezed_without_a_warning() {
 
 #[test]
 fn a_stretch_of_a_face_is_held_or_pushed_on() {
-    let bar = |held: &str| format!("part bar material PETG {{\n  b = cylinder(d: 20, h: 120) at {{x: 0, y: 0, z: 0}} along +x\n}}\n{held}\nload 20 N on bar.b.end within x 110..120 toward -z\ncheck deflection(bar, fine: true) <= 50 mm\n").replace("bar.b.end", "bar.b.side");
+    let bar = |held: &str| format!("part bar material PETG {{\n  b = cylinder(d: 20, h: 120) at {{x: 0, y: 0, z: 0}} along +x\n}}\n{held}\nload 20 N on bar.b.end within x 110..120 toward -z\ncheck deflection(bar) <= 50 mm\n").replace("bar.b.end", "bar.b.side");
     let sag = |held: &str| {
         let m = built(&bar(held));
         let d = detail(&m, "deflection").to_string();
         d.split(" is ").nth(1).and_then(|x| x.split(' ').next()).and_then(|x| x.parse::<f64>().ok()).unwrap_or_else(|| panic!("{d}"))
     };
-    let _turn = ploceus_eval::sim::fea::test_turn(4.0);
+    let _turn = ploceus_eval::sim::fea::test_turn();
     let (long, short) = (sag("fixed bar.b.side within x 0..20"), sag("fixed bar.b.side within x 0..70"));
     // Free lengths of about 95 and 45 mm: about their cubes apart.
     assert!((6.0..11.0).contains(&(long / short)), "{long} {short}");
@@ -288,7 +291,7 @@ fn pushed_a_distance_and_standing_on_its_feet() {
     let d: f64 = m2.checks[0].detail.split(" is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse().ok()).expect("a deflection");
     assert!((d - 2.0).abs() < 0.12, "{d} {}", m2.checks[0].detail);
     let stand = "part stool material PLA {\n  top = box(60, 40, h: 5) at {z: 20}\n  legs = add box(6, 40, h: 20.5) at [{x: -20, z: 0}, {x: 20, z: 0}]\n}\nrests stool.legs.bottom\n";
-    let m = evaluate(&format!("{stand}load 100 N on stool.top.top\ncheck safety_factor(stool) >= 2\n"));
+    let m = evaluate(&format!("{stand}load 100 N on stool.top.top toward -z\ncheck safety_factor(stool) >= 2\n"));
     assert_eq!(m.checks[0].pass, Some(true), "{}", m.checks[0].detail);
     let m = evaluate(&format!("{stand}load 100 N at {{x: 29, y: 0, z: 25}} toward -z\ncheck safety_factor(stool) >= 2\n"));
     assert!(m.checks[0].pass.is_none() && m.checks[0].detail.contains("tips over"), "{}", m.checks[0].detail);
@@ -348,8 +351,9 @@ fn inch_holes_and_two_loops_in_a_list() {
 fn a_strength_check_leaves_details_out() {
     let src = |x: &str| format!("part arm material PLA {{\n  b = box(100, 20, h: 8)\n  t = cut text(\"LOAD\", size: 8, depth: 0.6, bold: true) on b.top\n  k = fillet t.floor.edges 0.1\n}}\nfixed arm.b.side(-x)\nload 20 N on arm.b.side(+x) toward -z\ncheck safety_factor(arm{x}) >= 2\n");
     let c = evaluate(&src(", ignore: t")).checks.remove(0);
-    // 6 F L / (b h^2) = 9.375 MPa at the root.
-    assert!(c.pass == Some(true) && c.detail.contains("9.37 MPa") && c.detail.contains("solved without `t`, and what is made on them, `k`"), "{}", c.detail);
+    // 6 F L / (b h^2) = 9.375 MPa at the root, and a little more at the held edge itself.
+    let peak: f64 = c.detail.split("peak ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse().ok()).unwrap_or(0.0);
+    assert!(c.pass == Some(true) && (9.375..=9.375 * 1.15).contains(&peak) && c.detail.contains("solved without `t`, and what is made on them, `k`"), "{}", c.detail);
     for x in ["b", "nope"] {
         assert_eq!(evaluate(&src(&format!(", ignore: {x}"))).checks[0].pass, None);
     }
@@ -409,7 +413,7 @@ fn a_let_belongs_to_its_part_and_its_pass() {
 #[test]
 fn faces_and_features_by_their_plain_names() {
     built("part b material PLA {\n  f = box(20, 20, h: 5)\n  t = add box(4, 4, h: 5) on f.side(+z)\n}\ncheck height(b) == 10\n");
-    let m = built("part rail material PETG {\n  plate = box(80, 10, h: 60)\n  shelf = add box(80, 40, h: 5) at {y: -20, z: 55}\n}\nfixed rail.plate.side(+y)\nload 20 N on rail.shelf.top\ncheck safety_factor(rail) >= 2\n");
+    let m = built("part rail material PETG {\n  plate = box(80, 10, h: 60)\n  shelf = add box(80, 40, h: 5) at {y: -20, z: 55}\n}\nfixed rail.plate.side(+y)\nload 20 N on rail.shelf.top toward -z\ncheck safety_factor(rail) >= 2\n");
     let load = &m.loads[0].loads[0];
     let within = &load.faces.as_ref().unwrap().within;
     assert!(!within.is_empty(), "the load goes on the shelf's stretch of the top alone");
@@ -418,11 +422,16 @@ fn faces_and_features_by_their_plain_names() {
     assert!(m.checks[0].detail.contains("solved without `taps`"), "{}", m.checks[0].detail);
 }
 
-/// Details too fine to solve are left out by the build itself, and it says so.
+/// Letters a tenth of a millimetre fine do not keep a part from being solved.
 #[test]
-fn details_too_fine_to_solve_are_left_out() {
-    let c = evaluate("part arm material PLA {\n  b = box(150, 60, h: 6)\n  h = cut hole(d: 5) through on b.top at row(2, 50, along: y, center: {x: -69, y: 0})\n  t = cut text(\"LOAD LIMIT\", size: 7, depth: 0.4, bold: true) on b.top at {x: 5, y: 12}\n  k = fillet t.floor.edges 0.1\n  t2 = cut text(\"LOAD LIMIT\", size: 7, depth: 0.4, bold: true) on b.top at {x: 5, y: 0}\n  k2 = fillet t2.floor.edges 0.1\n  t3 = cut text(\"LOAD LIMIT\", size: 7, depth: 0.4, bold: true) on b.top at {x: 5, y: -12}\n  k3 = fillet t3.floor.edges 0.1\n}\nfixed arm.h\nload 20 N on arm.b.side(+x) toward -z\ncheck safety_factor(arm, fine: true) >= 2\n").checks.remove(0);
-    assert!(c.pass == Some(true) && c.detail.contains("left out by the build"), "{}", c.detail);
+#[ignore = "nightly: a quarter of an hour, on over half a million elements"]
+fn fine_details_do_not_keep_a_part_from_being_solved() {
+    let c = evaluate("part arm material PLA {\n  b = box(150, 60, h: 6)\n  h = cut hole(d: 5) through on b.top at row(2, 50, along: y, center: {x: -69, y: 0})\n  t = cut text(\"LOAD LIMIT\", size: 7, depth: 0.4, bold: true) on b.top at {x: 5, y: 12}\n  k = fillet t.floor.edges 0.1\n  t2 = cut text(\"LOAD LIMIT\", size: 7, depth: 0.4, bold: true) on b.top at {x: 5, y: 0}\n  k2 = fillet t2.floor.edges 0.1\n  t3 = cut text(\"LOAD LIMIT\", size: 7, depth: 0.4, bold: true) on b.top at {x: 5, y: -12}\n  k3 = fillet t3.floor.edges 0.1\n}\nfixed arm.h\nload 20 N on arm.b.side(+x) toward -z\ncheck safety_factor(arm) >= 2\n").checks.remove(0);
+    // 6 F L / (b h^2) across what the two holes leave is 9.6 MPa, and three times that beside a hole
+    // held rigid: it does not keep a factor of 2, letters or no letters.
+    let peak: f64 = c.detail.split("peak ").nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse().ok()).unwrap_or(0.0);
+    // (And 6 mm of board does not buckle, whatever a few flat elements by the letters do.)
+    assert!(c.pass == Some(false) && (25.0..45.0).contains(&peak) && !c.detail.contains("buckles"), "{}", c.detail);
 }
 
 /// An accepted click does not hide running into something else.
@@ -439,7 +448,7 @@ fn one_reason_does_not_accept_two_collisions() {
 /// A face that only pushes back: the part comes away from it where it is pulled off.
 #[test]
 fn a_plate_on_a_wall_lifts_off_where_it_is_pulled() {
-    let src = |x: &str| format!("part p material PETG {{\n  b = box(40, 6, h: 80)\n  h = cut hole(d: 5) through on b.side(-y) at {{x: 0, z: 20}}\n  arm = add box(12, 30, h: 6) at {{y: -18, z: 5}}\n}}\nfixed p.h\n{x}load 20 N on p.arm.top\ncheck deflection(p) <= 5 mm\n");
+    let src = |x: &str| format!("part p material PETG {{\n  b = box(40, 6, h: 80)\n  h = cut hole(d: 5) through on b.side(-y) at {{x: 0, z: 20}}\n  arm = add box(12, 30, h: 6) at {{y: -18, z: 5}}\n}}\nfixed p.h\n{x}load 20 N on p.arm.top toward -z\ncheck deflection(p) <= 5 mm\n");
     let value = |x: &str| {
         let c = evaluate(&src(x)).checks.remove(0);
         assert_eq!(c.pass, Some(true), "{}", c.detail);
@@ -452,7 +461,7 @@ fn a_plate_on_a_wall_lifts_off_where_it_is_pulled() {
 /// The rim of a rigid clamp pulls no layers apart that the wall beside it does not.
 #[test]
 fn a_clamp_rim_is_no_layer_failure() {
-    let c = evaluate("part p material PETG print: -z {\n  b = box(40, 40, h: 6)\n  h = cut hole(M4 countersunk) through on b.top at row(2, 24)\n}\nfixed p.h\nload 20 N on p.b.side(+y) toward +z\ncheck safety_factor(p, fine: true) >= 2\n").checks.remove(0);
+    let c = evaluate("part p material PETG print: -z {\n  b = box(40, 40, h: 6)\n  h = cut hole(M4 countersunk) through on b.top at row(2, 24)\n}\nfixed p.h\nload 20 N on p.b.side(+y) toward +z\ncheck safety_factor(p) >= 2\n").checks.remove(0);
     assert_eq!(c.pass, Some(true), "{}", c.detail);
 }
 
@@ -496,10 +505,13 @@ fn loads_line_up_and_point_as_people_write_them() {
     let m = built(&format!("{bar}fixed a.p.side(-y)\nload 10 N on a.p.side(+y) toward [0, 1, -1]\n"));
     let d = m.loads[0].loads[0].direction;
     assert!((d.y - 0.5f64.sqrt()).abs() < 1e-9 && (d.z + 0.5f64.sqrt()).abs() < 1e-9, "{d:?}");
-    // A number without a unit is read as newtons, and the build says so.
-    let m = built(&format!("{bar}let push = 1.7\nfixed a.p.side(-y)\nload push on a.p.side(+y) toward -z\n"));
-    let said = ploceus_eval::loads::digest_lines(&m);
-    assert!(said.contains("no unit in `load push on a.p.side(+y)"), "{said}");
+    // Newtons or kilograms? A number without a unit is not guessed at; one with it after the name is.
+    let with = |push: &str| evaluate(&format!("{bar}let push = 1.7\nfixed a.p.side(-y)\nload {push} on a.p.side(+y) toward -z\n"));
+    let m = with("push");
+    let d = m.diags.iter().find(|d| d.code == "E0640").expect("no unit");
+    assert!(d.message.contains("`load push` has no unit") && d.fix.as_ref().is_some_and(|f| f.contains("load push N") && f.contains("load push kg")), "{d:?}");
+    let m = with("push N");
+    assert!(m.errors() == 0 && (m.loads[0].loads[0].magnitude - 1.7).abs() < 1e-12, "{:?}", m.diags);
 }
 
 #[test]
@@ -508,7 +520,7 @@ fn what_a_deflection_check_says_is_what_was_worked_out() {
     // Off the part: no answer, where it used to pass with the most the part moves.
     let m = built(&format!("{bar}check deflection(a, at: {{x: 0, y: 90, z: 2}}) >= 0.5 mm\n"));
     assert_eq!(m.checks[0].pass, None, "{:?}", m.checks[0]);
-    // A limit the figures round to: enough of them to see which side it is on.
+    // A limit the figures round to.
     let is = |limit: &str| {
         let m = built(&format!("{bar}check deflection(a) <= {limit} mm\n"));
         (m.checks[0].pass, m.checks[0].detail.clone())
@@ -516,8 +528,8 @@ fn what_a_deflection_check_says_is_what_was_worked_out() {
     let text = is("9").1;
     let v: f64 = text.split(" is ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
     let (pass, said) = is(&format!("{v}"));
-    let shown = said.split(" is ").nth(1).unwrap().split(' ').next().unwrap().to_string();
-    assert!(shown.parse::<f64>().unwrap() != v || pass == Some(true), "{said}");
+    // (No mesh is that sure: kept by less than it may be off by is no pass.)
+    assert!(pass.is_none() && said.contains("not proven"), "{said}");
 }
 
 #[test]

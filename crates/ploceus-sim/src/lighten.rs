@@ -178,10 +178,10 @@ pub fn lighten(cases: &[FeaProblem], allowed: &[Allowed], opts: &LightenOptions)
                 s.kind = SupportKind::Slide;
             }
         }
-        let made = fea::build_model(&c, &size, Some(deadline), c.options.max_tets, false).or_else(|e| match e {
+        let made = fea::build_model(&c, &size, Some(deadline), c.options.max_tets).or_else(|e| match e {
             FeaError::NotHeld { .. } => {
                 c.supports.iter_mut().for_each(|s| s.kind = SupportKind::Fixed);
-                fea::build_model(&c, &size, Some(deadline), c.options.max_tets, false)
+                fea::build_model(&c, &size, Some(deadline), c.options.max_tets)
             }
             e => Err(e),
         })?;
@@ -243,7 +243,7 @@ pub fn lighten(cases: &[FeaProblem], allowed: &[Allowed], opts: &LightenOptions)
         let mut worst = Vec::new();
         let scaled = |e: usize| {
             let (s, b) = (stiff(density[e]), &blocks[e]);
-            crate::multigrid::Element { quadratic: b.quadratic.map(|m| m.map(|x| s * x)), linear: b.linear.map(|m| m.map(|x| s * x)), curved: b.curved, share: b.share }
+            crate::multigrid::Element { quadratic: b.quadratic.map(|m| m.map(|x| s * x)), linear: b.linear.map(|m| m.map(|x| s * x)), curved: b.curved }
         };
         // (Held the same way as the one before: the same equations, solved side by side.)
         let mut c = 0;

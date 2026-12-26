@@ -78,7 +78,6 @@ fn thin_walled_triangle_mesh_enclosure_keeps_its_air_and_balances() {
     assert!(near(r.watts_out, 3.0, 0.02), "{}", r.watts_out);
     assert_eq!(r.parts[r.hottest].name, "driver");
     assert!(r.cavities[0].temp_c > 25.0 && r.cavities[0].temp_c < r.max_c);
-    assert!((ms as f64) < timing::scale(3000.0, slow), "{ms} ms");
 }
 
 #[test]

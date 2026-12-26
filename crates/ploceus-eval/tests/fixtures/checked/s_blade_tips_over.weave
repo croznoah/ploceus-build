@@ -1,0 +1,7 @@
+//! FAIL buckling(p) >= 1
+design blade "a thin blade bent on edge"
+part p material al6061 { b = box(x: 600, y: 1, z: 60) at {x: 300, y: 0, z: 0} }
+fixed p.b.side(-x)
+load 40 N on p.b.side(+x) toward -z
+// Nothing presses along it, and it tips over sideways all the same: at 4.013 √(E I G J) / L² = 4.7 N.
+check buckling(p) >= 1

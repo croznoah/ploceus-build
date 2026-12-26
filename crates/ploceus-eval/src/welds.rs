@@ -14,7 +14,7 @@
 //! those are judged by the standard's own formulas ([`ploceus_sim::welds`]).
 
 use crate::Ev;
-use crate::studies::{self, Glued, Shop, Together};
+use crate::studies::{self, Asked, Glued, Shop, Together};
 use crate::value::{PartRef, Value};
 use ploceus_geom::math::Math;
 use ploceus_geom::{Surface, Vec3};
@@ -546,16 +546,23 @@ pub struct Welded {
 
 /// Every weld between `part` and what holds it, and between those, under one case (`cycles`: and how
 /// often they take it).
-pub fn welded(model: &crate::Model, part: &str, case: &str, cycles: Option<f64>, fine: bool) -> Res<Welded> {
-    work(&Shop::of(model), part, case, cycles, fine, true)
+pub fn welded(model: &crate::Model, part: &str, case: &str, cycles: Option<f64>) -> Res<Welded> {
+    work(&Shop::of(model), part, case, cycles, true)
 }
 
-pub(crate) fn work(shop: &Shop, part: &str, case: &str, cycles: Option<f64>, fine: bool, all: bool) -> Res<Welded> {
+pub(crate) fn work(shop: &Shop, part: &str, case: &str, cycles: Option<f64>, all: bool) -> Res<Welded> {
     let mut mine: Vec<usize> = (0..shop.welds.len()).filter(|&i| shop.welds[i].names.0 == part || shop.welds[i].names.1 == part).collect();
     if mine.is_empty() {
         return Err(format!("`{part}` is not welded to anything: `weld {part} to <part> fillet 4 mm`"));
     }
-    let t = studies::hold(shop, part, case, &Glued::None, None, fine)?;
+    // (What the metal beside a weld takes is looked at only where the heat softens it or it tires.)
+    let forces = cycles.is_none() && shop.welds.iter().all(|w| w.rule.soft.is_none());
+    let t = studies::hold(shop, part, case, &Glued::None, None, if forces { Asked::Forces } else { Asked::Stress })?;
+    // (What comes off passes nothing on: the weld would be strong under what never reaches it.)
+    let on = |p: &str| shop.case(case).is_ok_and(|c| c.loads.iter().any(|l| l.part == p) || c.gravity.as_ref().is_some_and(|g| g.parts.iter().any(|x| x.0 == p)));
+    if let Some(&k) = t.result.loose.iter().find(|&&k| on(&shop.parts[t.parts[k]].name)) {
+        return Err(format!("`{}` comes off: nothing ends up holding it, so what is on it never reaches the welds and they are strong under nothing. What holds it in the real thing is missing from the model: a screw with its nut or thread, a weld, or `fixed` where it is held", shop.parts[t.parts[k]].name));
+    }
     if all {
         mine = (0..shop.welds.len()).filter(|&i| t.parts.contains(&shop.welds[i].parts.0) && t.parts.contains(&shop.welds[i].parts.1)).collect();
     }
@@ -626,7 +633,7 @@ pub(crate) fn work(shop: &Shop, part: &str, case: &str, cycles: Option<f64>, fin
             let found = ploceus_sim::pool::map(r.mesh.nodes.len(), |n| {
                 let s = r.von_mises[n];
                 let (d, bead) = own.iter().enumerate().map(|(i, b)| (off(r.mesh.nodes[n], &b.0), i)).min_by(|x, y| x.0.total_cmp(&y.0))?;
-                if d < leg || d > reach || s > top {
+                if d < leg || d > reach || s > top || r.at_rims[n] {
                     return None;
                 }
                 let once = soft.filter(|x| d <= x.1).map_or(0.0, |x| s / x.0);

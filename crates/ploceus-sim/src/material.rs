@@ -16,11 +16,11 @@
 //!   BASF Forward AM, eSun, Bambu Lab TDS) for specimens printed at 100 % infill, XY and Z.
 //! - [HB] polymer handbook / bulk-resin datasheet typical values (thermal properties, Poisson,
 //!   friction) where printing does not change the property much.
-//! - [LIT] order-of-magnitude fits from published studies on printed specimens (fatigue:
-//!   Afrose 2016, Gomez-Gras 2018, Ezeh & Susmel 2018; creep: Findley power-law fits such as
-//!   Mohammadizadeh 2019, Waseem 2020). Fatigue strength at 10⁶ cycles comes out at about 30–40 %
-//!   of tensile strength; creep modulus at 1000 h at room temperature at 50–70 % of the short-term
-//!   modulus (less for nylon and TPU).
+//! - [LIT] fits from published studies on printed specimens. Creep: Findley power-law fits such as
+//!   Mohammadizadeh 2019, Waseem 2020, to an order of magnitude; the modulus after 1000 h at room
+//!   temperature comes out at 50–70 % of the short-term one (less for nylon and TPU). Fatigue: the curves
+//!   by name below, each measured; TPU by [`SnCurve::printed`], and what holds short fibres as the
+//!   plastic without them.
 //! - [DG] plastics snap-fit design guides (Bayer/Covestro "Snap-Fit Joints for Plastics", BASF)
 //!   for allowable strains, lowered for printed parts.
 //!
@@ -39,18 +39,39 @@ pub struct SnCurve {
     pub b: f64,
     /// Past this many cycles it loses no more (steel), or none if it always does.
     pub knee: Option<f64>,
+    /// The curve is of the highest stress of each load, however far that swings: how printed plastics
+    /// break (Ezeh and Susmel 2019, for R of -1 to 0.3).
+    pub peak: bool,
 }
 
+/// Printed plastics as measured in pull, the mean of those tested. The curve is of the highest stress.
+/// PLA: 6.7 MPa at 2e6, slope 5.1 (Ezeh and Susmel 2020; Martins et al. 2024 agree).
+const TIRES_PLA: SnCurve = SnCurve { sf: 132.0, b: -0.196, knee: None, peak: true };
+/// PETG: 20.4, 15.3 and 10.2 MPa for 13, 30 and 125 thousand (Martins et al. 2024).
+const TIRES_PETG: SnCurve = SnCurve { sf: 480.0, b: -0.31, knee: None, peak: true };
+/// ASA, of ±45° lines: 61 N^-0.152 (Rodrigues et al. 2026). ABS takes more in bending (Yankin et al.
+/// 2023), and was not measured in pull for as long.
+const TIRES_ASA: SnCurve = SnCurve { sf: 67.8, b: -0.152, knee: None, peak: true };
+/// PA12: 312 N^-0.274 (the same). PA6 is no better (Terekhina et al. 2021).
+const TIRES_PA: SnCurve = SnCurve { sf: 378.0, b: -0.274, knee: None, peak: true };
+/// Polycarbonate: 107 N^-0.247 (the same).
+const TIRES_PC: SnCurve = SnCurve { sf: 127.0, b: -0.247, knee: None, peak: true };
+
 impl SnCurve {
-    /// Strength amplitude (MPa) at `cycles`, fully reversed.
+    /// Strength amplitude (MPa) at `cycles`, fully reversed. (Of a printed plastic, its highest stress.)
     pub fn at(&self, cycles: f64) -> f64 {
         self.sf * (2.0 * self.knee.map_or(cycles, |k| cycles.min(k))).dpowf(self.b)
+    }
+    /// Of a printed plastic that breaks at `tensile` and was not measured: a sixth of it at two million
+    /// cycles, slope 5.1, as PLA has it. (Of those measured, 0.07 to 0.25 of it at a million.)
+    pub const fn printed(tensile: f64) -> SnCurve {
+        SnCurve { sf: 3.15 * tensile, b: -0.196, knee: None, peak: true }
     }
     /// The curve through 0.9 of the strength at a thousand cycles and a measured `amplitude` at
     /// `cycles` (Shigley, *Mechanical Engineering Design*, 6-8).
     pub fn through(tensile: f64, amplitude: f64, cycles: f64, knee: Option<f64>) -> SnCurve {
         let b = (amplitude / (0.9 * tensile)).dln() / (cycles / 1e3).dln();
-        SnCurve { sf: amplitude / (2.0 * cycles).dpowf(b), b, knee }
+        SnCurve { sf: amplitude / (2.0 * cycles).dpowf(b), b, knee, peak: false }
     }
 }
 
@@ -335,7 +356,7 @@ pub const MATERIALS: &[Material] = &[
         thermal_conductivity: 0.13,
         specific_heat: 1800.0,
         cte: 68e-6,
-        fatigue: Some(SnCurve { sf: 60.0, b: -0.085, knee: None }),
+        fatigue: Some(TIRES_PLA),
         creep: Some(CreepLaw { a: 0.08, n: 0.25, sigma_n: 20.0, rupture_k: 0.08, cracks: None }),
         friction: 0.35,
         strain_single: 0.02,
@@ -363,7 +384,7 @@ pub const MATERIALS: &[Material] = &[
         thermal_conductivity: 0.20,
         specific_heat: 1200.0,
         cte: 60e-6,
-        fatigue: Some(SnCurve { sf: 58.0, b: -0.075, knee: None }),
+        fatigue: Some(TIRES_PETG),
         creep: Some(CreepLaw { a: 0.10, n: 0.25, sigma_n: 19.0, rupture_k: 0.08, cracks: None }),
         friction: 0.30,
         strain_single: 0.03,
@@ -391,7 +412,7 @@ pub const MATERIALS: &[Material] = &[
         thermal_conductivity: 0.17,
         specific_heat: 1400.0,
         cte: 90e-6,
-        fatigue: Some(SnCurve { sf: 48.0, b: -0.08, knee: None }),
+        fatigue: Some(TIRES_ASA),
         creep: Some(CreepLaw { a: 0.10, n: 0.25, sigma_n: 16.0, rupture_k: 0.08, cracks: None }),
         friction: 0.40,
         strain_single: 0.025,
@@ -420,7 +441,7 @@ pub const MATERIALS: &[Material] = &[
         thermal_conductivity: 0.17,
         specific_heat: 1300.0,
         cte: 95e-6,
-        fatigue: Some(SnCurve { sf: 50.0, b: -0.08, knee: None }),
+        fatigue: Some(TIRES_ASA),
         creep: Some(CreepLaw { a: 0.10, n: 0.25, sigma_n: 17.0, rupture_k: 0.08, cracks: None }),
         friction: 0.40,
         strain_single: 0.025,
@@ -450,7 +471,7 @@ pub const MATERIALS: &[Material] = &[
         thermal_conductivity: 0.19,
         specific_heat: 1800.0,
         cte: 160e-6,
-        fatigue: Some(SnCurve { sf: 25.0, b: -0.08, knee: None }),
+        fatigue: Some(SnCurve::printed(35.0)),
         creep: Some(CreepLaw { a: 0.30, n: 0.20, sigma_n: 4.0, rupture_k: 0.10, cracks: None }),
         friction: 0.60,
         strain_single: 0.50,
@@ -479,7 +500,7 @@ pub const MATERIALS: &[Material] = &[
         thermal_conductivity: 0.24,
         specific_heat: 1700.0,
         cte: 100e-6,
-        fatigue: Some(SnCurve { sf: 52.0, b: -0.07, knee: None }),
+        fatigue: Some(TIRES_PA),
         creep: Some(CreepLaw { a: 0.15, n: 0.25, sigma_n: 15.0, rupture_k: 0.07, cracks: None }),
         friction: 0.30,
         strain_single: 0.05,
@@ -508,7 +529,7 @@ pub const MATERIALS: &[Material] = &[
         thermal_conductivity: 0.25,
         specific_heat: 1600.0,
         cte: 85e-6,
-        fatigue: Some(SnCurve { sf: 64.0, b: -0.07, knee: None }),
+        fatigue: Some(TIRES_PA),
         creep: Some(CreepLaw { a: 0.18, n: 0.25, sigma_n: 18.0, rupture_k: 0.07, cracks: None }),
         friction: 0.30,
         strain_single: 0.05,
@@ -537,7 +558,7 @@ pub const MATERIALS: &[Material] = &[
         thermal_conductivity: 0.20,
         specific_heat: 1500.0,
         cte: 40e-6,
-        fatigue: Some(SnCurve { sf: 66.0, b: -0.08, knee: None }),
+        fatigue: Some(TIRES_PLA),
         creep: Some(CreepLaw { a: 0.05, n: 0.25, sigma_n: 22.0, rupture_k: 0.07, cracks: None }),
         friction: 0.30,
         strain_single: 0.012,
@@ -565,7 +586,7 @@ pub const MATERIALS: &[Material] = &[
         thermal_conductivity: 0.25,
         specific_heat: 1250.0,
         cte: 35e-6,
-        fatigue: Some(SnCurve { sf: 60.0, b: -0.075, knee: None }),
+        fatigue: Some(TIRES_PETG),
         creep: Some(CreepLaw { a: 0.06, n: 0.25, sigma_n: 20.0, rupture_k: 0.07, cracks: None }),
         friction: 0.30,
         strain_single: 0.015,
@@ -593,7 +614,7 @@ pub const MATERIALS: &[Material] = &[
         thermal_conductivity: 0.35,
         specific_heat: 1500.0,
         cte: 25e-6,
-        fatigue: Some(SnCurve { sf: 92.0, b: -0.07, knee: None }),
+        fatigue: Some(TIRES_PA),
         creep: Some(CreepLaw { a: 0.08, n: 0.25, sigma_n: 30.0, rupture_k: 0.06, cracks: None }),
         friction: 0.30,
         strain_single: 0.015,
@@ -676,8 +697,50 @@ impl Material {
     pub fn yield_strain(&self) -> f64 {
         self.yield_xy / self.e_xy
     }
-    /// Fatigue strength amplitude (MPa) at `cycles`, fully reversed, along the layers.
-    /// NaN for a material with no fatigue data.
+    /// How deep the material that breaks at once is, in mm: twice its critical distance, (K / strength)² / π
+    /// (the line method of Taylor, *The Theory of Critical Distances*, 2007). What a notch puts on less
+    /// than that depth does not break it. None for a metal that gives: it yields at its highest spot long
+    /// before anything breaks, and that it yields is what a strength check asks.
+    ///
+    /// Printed PLA: 4.6 mm and ABS 4.1, measured on notched bars (Ahmed and Susmel 2018; Ng and Susmel
+    /// 2020), to within a fifth. The others by their toughness and strength as published, to a digit.
+    pub fn carries(&self, printed: bool) -> Option<f64> {
+        let is = |n: &str| self.name.starts_with(n);
+        Some(match self.class {
+            _ if is("Grey cast iron") => 7.0,
+            Class::Ceramic => 0.1,
+            c if c.is_metal() && !self.brittle => return None,
+            c if c.is_metal() => 0.1,
+            Class::Rubber => 8.0,
+            Class::Wood | Class::Composite => 3.0,
+            _ if self.brittle => 0.2,
+            _ if is("PLA") && printed => 9.2,
+            _ if printed => 8.2,
+            _ => 2.0,
+        })
+    }
+
+    /// The same of the bond between printed layers, which is less tough (K about 1.5 to 2 MPa√m).
+    pub fn carries_across(&self, printed: bool) -> Option<f64> {
+        self.carries(printed).map(|d| d.min(3.0))
+    }
+
+    /// The same of what breaks after `cycles` loads. Printed PLA: 16.4 N^-0.242 mm, twice (Ezeh and
+    /// Susmel 2020), and no other printed plastic is measured. Steels 0.08 to 0.45 mm and aluminium 0.1
+    /// to 0.17 (Susmel, ECF16, table 1), of which the shortest counts; cast iron 3 to 4.
+    pub fn lasts(&self, printed: bool, cycles: f64) -> f64 {
+        let once = self.carries(printed).unwrap_or(f64::INFINITY);
+        if self.name.starts_with("Grey cast iron") {
+            6.0
+        } else if self.class == Class::Plastic && printed && !self.brittle {
+            once.min(2.0 * 16.4 * cycles.max(1.0).dpowf(-0.242))
+        } else {
+            once.min(0.2)
+        }
+    }
+
+    /// Fatigue strength amplitude (MPa) at `cycles`, fully reversed, along the layers. NaN for a material
+    /// with no fatigue data.
     pub fn fatigue_strength(&self, cycles: f64) -> f64 {
         self.fatigue.map_or(f64::NAN, |f| f.at(cycles))
     }
@@ -712,7 +775,7 @@ impl Material {
             yield_xy: 0.85 * self.yield_xy,
             elongation_xy: self.elongation_xy.min(0.10),
             elongation_z: self.elongation_xy.min(0.10) * 0.4,
-            fatigue: self.fatigue.map(|f| SnCurve { sf: 0.85 * f.sf, ..f }),
+            fatigue: self.fatigue.map(|_| if self.name == "Polycarbonate" { TIRES_PC } else { SnCurve::printed(0.85 * self.tensile_xy) }),
             grain: Grain::Layers,
             ..self.clone()
         }
@@ -946,7 +1009,7 @@ mod tests {
             assert!(m.hdt <= m.softening + 1e-9, "{}", m.name);
             // Fatigue strength at 10^6 cycles is a fraction of the tensile strength.
             let r = m.fatigue_strength(1e6) / m.tensile_xy;
-            assert!((0.2..0.5).contains(&r), "{}: S(1e6)/UTS = {r}", m.name);
+            assert!((0.05..0.25).contains(&r), "{}: S(1e6)/UTS = {r}", m.name);
         }
     }
 

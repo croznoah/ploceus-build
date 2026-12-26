@@ -317,7 +317,7 @@ fn value_of(j: &Joint, f: &ploceus_geom::Frame) -> f64 {
 
 /// A run with momentum of one jointed part from value `v0`, with its joint's springs, friction
 /// and motor: (where it ends, top speed of its farthest point m/s, the report).
-fn joint_run(cx: &Cx, j: &Joint, v0: f64, friction: f64, spring: Option<(f64, f64)>, motor: Option<Motor>, secs: f64) -> Res<(f64, f64, std::sync::Arc<dynamics::Report>, f64)> {
+fn joint_run(cx: &Cx, j: &Joint, v0: f64, friction: f64, spring: Option<(f64, f64)>, motor: Option<Motor>, secs: f64, finer: usize) -> Res<(f64, f64, std::sync::Arc<dynamics::Report>, f64)> {
     if matches!(j.kind, JointKind::Screw | JointKind::Ball) {
         return Err(format!("`{}` moves on a {} joint: runs with momentum are simulated for hinges and slides only for now", j.part, if j.kind == JointKind::Screw { "screw" } else { "ball" }));
     }
@@ -345,7 +345,7 @@ fn joint_run(cx: &Cx, j: &Joint, v0: f64, friction: f64, spring: Option<(f64, f6
     js.spring = spring.map(|(k, rest)| JointSpring { k, rest: (rest - v0) * s, damping: 0.0 });
     js.motor = motor;
     world.joints.push(js);
-    let r = super::dynamic::run(&world, &Settings { duration: secs, budget: crate::sim::open(std::time::Duration::from_millis(900)), trace_every: 20, ..Settings::default() });
+    let r = super::dynamic::run(&world, &Settings { dt: Settings::default().dt / finer as f64, duration: secs, budget: crate::sim::within(), trace_every: 20 * finer, ..Settings::default() });
     let end = v0 + value_of(j, &r.bodies[0].placement);
     let top = if hinge { r.bodies[0].max_spin * reach / 1000.0 } else { r.bodies[0].max_speed / 1000.0 };
     Ok((end, top, r, reach))
@@ -427,7 +427,7 @@ pub(crate) fn holds_at(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         detail += ": it stays where it is put [tier: reduced (statics at that position)]";
         return Ok(Answer::Verdict(true, detail));
     }
-    let (end, top, _, _) = joint_run(cx, j, v, friction, spring, None, 2.0)?;
+    let (end, top, _, _) = joint_run(cx, j, v, friction, spring, None, 2.0, 1)?;
     let at_stop = (end - j.range.0).abs() < 1.0 || (end - j.range.1).abs() < 1.0;
     detail += &format!(
         ": it does not hold; let go there it {} at {}{unit}{}, reaching {} m/s [tier: rigid-body run with the joint's friction{} and its range as stops; contact with other parts not modelled in this run]",
@@ -454,21 +454,38 @@ pub(crate) fn drive_time(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         None => 0.0,
     };
     let span = j.range.1 - j.range.0;
-    let secs = (8.0 * span * if hinge { std::f64::consts::PI / 180.0 } else { 1.0 } / speed.abs().max(1e-9)).clamp(0.5, 6.0);
-    let (end, top, r, _) = joint_run(cx, j, j.range.0, friction, None, Some(Motor { stall, free_speed: speed }), secs)?;
     // The first time it reaches the far end, from the trace.
-    let mut reached = None;
-    for (t, poses) in &r.trace {
-        // The body started posed at range.0: its value is range.0 plus its move.
-        let v = j.range.0 + value_of(j, &f_rel(&r.bodies[0], &poses[0]));
-        if v >= j.range.1 - span * 0.02 {
-            reached = Some(*t);
-            break;
+    let there = |r: &dynamics::Report| {
+        // (The body started posed at range.0: its value is range.0 plus its move.)
+        r.trace.iter().find(|(_, poses)| j.range.0 + value_of(j, &f_rel(&r.bodies[0], &poses[0])) >= j.range.1 - span * 0.02).map(|(t, _)| *t)
+    };
+    let to = |secs: f64, finer: usize| joint_run(cx, j, j.range.0, friction, None, Some(Motor { stall, free_speed: speed }), secs, finer);
+    // For as long as it takes: until it is there, or stands still.
+    let mut secs = (3.0 * span * if hinge { std::f64::consts::PI / 180.0 } else { 1.0 } / speed.abs().max(1e-9)).clamp(0.5, 1800.0);
+    let (end, top, r, reached) = loop {
+        let (end, top, r, _) = to(secs, 1)?;
+        let b = &r.bodies[0];
+        let still = if hinge { b.spin.length() < 1e-3 * speed.abs() } else { b.velocity.length() < 1e-3 * speed.abs() };
+        let reached = there(&r);
+        if reached.is_some() || still || matches!(r.stop, dynamics::Stop::Settled(_)) {
+            break (end, top, r, reached);
         }
-    }
+        if secs >= 1800.0 {
+            return Err(format!("still on its way after {}: at {} of {}{}", super::heat::long(secs), r1(end), trim(j.range.1), if hinge { "°" } else { " mm" }));
+        }
+        secs = (4.0 * secs).min(1800.0);
+    };
+    // Stepped through twice as finely it takes as long, but for what is said to be the error.
+    let again = there(&to(secs, 2)?.2);
+    let off = match (reached, again) {
+        (Some(a), Some(b)) => (a - b).abs() + 0.01,
+        (None, None) => 0.0,
+        _ => f64::INFINITY,
+    };
     let unit = if hinge { "°" } else { " mm" };
     match reached {
-        Some(t) => Ok(Answer::Measure(t, Dim::TIME, format!(" from {} to {}{unit} (top speed {} m/s at its tip) [tier: rigid-body run with the motor's torque-speed line, gravity and joint friction]", trim(j.range.0), trim(j.range.1), trim((top * 100.0).round() / 100.0)))),
+        Some(t) => Ok(Answer::Near(t, Dim::TIME, format!(" from {} to {}{unit} (top speed {} m/s at its tip) [tier: rigid-body run with the motor's torque-speed line, gravity and joint friction]", trim(j.range.0), trim(j.range.1), trim((top * 100.0).round() / 100.0)), off)),
+        None if off > 0.0 => Err("not proven: whether the motor gets it there hangs on how finely its motion is stepped through: give it a stronger motor".into()),
         None => Ok(Answer::Measure(
             f64::INFINITY,
             Dim::TIME,

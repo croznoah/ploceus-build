@@ -132,8 +132,8 @@ LOADS, SUPPORTS AND STRENGTH (structural boundary conditions, not print supports
   pressure 0.2 MPa on tank.cavity              // pushes on a cut's faces (or one face)
   torque 2 N*m on shaft.end around +z
   gravity                                      // the made parts' own weight
-  loadcase lean { load 150 N on bracket.arm.side(+y) }   // a named case; lines outside one hold in every case
-  load 5 N at clip.tip cycles: 10000 for: 1 year         // comes and goes (fatigue), stays on (creep)
+  loadcase lean { load 150 N on bracket.arm.side(+y) toward -y }   // a named case; lines outside one hold in every case
+  load 5 N at clip.tip toward -z cycles: 10000 for: 1 year   // comes and goes (fatigue), stays on (creep)
 
   check deflection(bracket, at: bracket.lip.top) <= 1 mm
   check stress(bracket) <= bracket.material.yield / 2
@@ -142,16 +142,20 @@ LOADS, SUPPORTS AND STRENGTH (structural boundary conditions, not print supports
   hinge_strain(p.f, angle: …), pullout(p.screws), strip_torque, bearing(p.holes, load: …, toward: …)
   `ploceus docs sims`: shaking (natural_frequency, shake_safety), strength when hot (heat_safety),
   bending far and rubber (flex), parts screwed or glued together (assembly_safety), welds (weld_safety), what can go (spare_material)
-  `fine: true` on a check (or `ploceus build --sim fine`) runs fine FEA, some seconds or more per part and
-  case, each run named on stderr. A load `at` a point is spread over a patch about one element
-  across (the note gives it): the stress right under it is that patch's; `on` a face is exact.
+  A load `at` a point is spread over a small patch (the note gives it): the stress right under it is
+  that patch's; `on` a face is exact.
 
-  Every build answers with a `structural:` note per loaded, held part and case: deflection, peak
-  stress, safety factor, and the tier that answered (a beam, a flat part of one thickness with
-  any outline loaded across or in its plane, or a vessel model in ms; FEA, cached, when the part is not a clean
-  case or the answer is within 30% of its limit), its assumptions and what it did not run. A
-  check FEA cannot finish in the build's time is skipped, saying why and giving the line with
-  `fine: true`; keep the check (it runs again every build) rather than deleting it.
+WHEN THEY ARE SOLVED
+  `ploceus build` solves nothing: such a check is `wait` until it is run, and keeps its answer for as
+  long as the parts, loads and supports it is about stay the same.
+  ploceus test x.weave                    // runs what is not answered yet: once, before you are done
+  ploceus test x.weave safety_factor      // only these: a check's name, a part, or both
+  ploceus test x.weave arm --again        // solves it anew
+  One check on its own is solved as it is among all of them, and tells the loads and supports it was
+  solved with: read them before you trust it. Each is solved finer and finer until the
+  answer no longer moves, for as long as that takes. `not proven` is no pass: it keeps the limit by
+  less than the answer may be off by, so give it more room. A clean beam, plate or vessel also gets a
+  hand formula to compare with, in the `structural:` note of every build.
 ";
 
 pub const FREEFORM: &str = "\

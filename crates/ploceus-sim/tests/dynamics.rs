@@ -6,7 +6,6 @@ use ploceus_geom::{Vec3, v3};
 use ploceus_sim::dynamics::*;
 use std::f64::consts::PI;
 use std::time::Duration;
-use ploceus_sim_testmods::timing;
 
 fn settings(duration: f64) -> Settings {
     Settings { duration, budget: Duration::from_secs(30), trace_every: 1, ..Settings::default() }
@@ -257,6 +256,24 @@ fn motor_reaches_speed_set_by_its_curve_and_friction() {
 }
 
 #[test]
+fn where_along_its_axis_a_hinge_is_pinned_changes_nothing() {
+    // An arm out to one side, turned by a motor: pinned level with it, and well below and above.
+    let turned = |z: f64| {
+        let mut w = World::new();
+        let b = w.add(BodySpec::new("arm", TriMesh::cuboid(v3(60.0, 8.0, 8.0), v3(33.0, 0.0, 34.0))));
+        let mut j = JointSpec::new("pin", b, None, v3(0.0, 0.0, z), JointKind::Hinge { axis: Vec3::Z });
+        j.motor = Some(Motor { stall: 500.0, free_speed: 1.5 });
+        w.joints.push(j);
+        simulate(&w, &settings(0.5)).bodies[0].turned
+    };
+    let level = turned(34.0);
+    assert!((level - (0.75f64).to_degrees()).abs() < 0.2, "{level}");
+    for z in [0.0, -60.0, 120.0] {
+        assert!((turned(z) - level).abs() < 0.05, "pinned at {z}: {} for {level}", turned(z));
+    }
+}
+
+#[test]
 fn coulomb_joint_friction_holds_below_breakaway() {
     // A bar on a hinge, horizontal: its weight's torque is m g L/2.
     let mut w = World::new();
@@ -321,13 +338,11 @@ fn box_well_on_the_table_stays_and_run_stops_early() {
     let mut w = World::new().with_floor(0.0);
     w.add(BodySpec::new("table", TriMesh::cuboid(v3(100.0, 100.0, 50.0), v3(0.0, 0.0, 25.0))).fixed());
     w.add(BodySpec::new("box", TriMesh::cuboid(v3(40.0, 20.0, 20.0), v3(20.0, 0.0, 61.0))));
-    let slow = timing::starved();
     let rep = simulate(&w, &Settings { duration: 5.0, ..Settings::default() });
     let b = rep.body("box").unwrap();
     assert!(b.left.is_empty() && !b.tipped, "{b:?}");
     assert!((b.center.z - 60.0).abs() < 0.2, "{}", b.center.z);
     assert!(matches!(rep.stop, Stop::Settled(t) if t < 1.5), "{:?}", rep.stop);
-    assert!(rep.elapsed < timing::limit(Duration::from_secs(1), slow), "{:?}", rep.elapsed);
 }
 
 #[test]

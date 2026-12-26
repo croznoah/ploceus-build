@@ -22,6 +22,8 @@ pub enum Level {
     Pass,
     /// A `check` that could not be measured (why is in the message).
     Skip,
+    /// A `check` that is simulated, and was not solved for the design as it is.
+    Waits,
     /// A look goal, judged in the picture.
     Look,
     /// A fact the build found or simulated.
@@ -36,6 +38,7 @@ impl Level {
             Level::Fail => "FAIL",
             Level::Pass => "pass",
             Level::Skip => "skip",
+            Level::Waits => "not run",
             Level::Look => "look",
             Level::Note => "note",
         }
@@ -158,6 +161,7 @@ pub fn from_check(c: &CheckReport) -> Finding {
         _ if c.look.is_some() => Level::Look,
         Some(true) => Level::Pass,
         Some(false) => Level::Fail,
+        None if c.waits() => Level::Waits,
         None => Level::Skip,
     };
     // A failed check may end its detail with what to change (`…; fix: …`).

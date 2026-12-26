@@ -125,7 +125,10 @@ pub(crate) fn build_all(src: &str, dir: Option<&std::path::Path>, todo: &[Given]
     let built: Vec<Option<Model>> = std::thread::scope(|sc| {
         let handles: Vec<_> = todo
             .iter()
-            .map(|g| std::thread::Builder::new().stack_size(64 << 20).spawn_scoped(sc, move || crate::build(src, dir, Some(g))))
+            .map(|g| std::thread::Builder::new().stack_size(64 << 20).spawn_scoped(sc, {
+                let run = crate::asked::now();
+                move || crate::asked::with(run, || crate::build(src, dir, Some(g)))
+            }))
             .collect();
         handles.into_iter().map(|h| h.ok().and_then(|h| h.join().ok())).collect()
     });

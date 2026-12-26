@@ -512,6 +512,13 @@ fn references(src: &str, file: &File, t: &Target) -> Vec<(Span, String)> {
     let mut out: Vec<(Span, String)> = Vec::new();
     let name = t.name.as_str();
     let t_kind = &t.kind;
+    // A called name is a shape or function (`box(…)` with a part `box`, `hole = cut hole(…)`), not this.
+    let mut called: Vec<Span> = Vec::new();
+    each_expr(file, &mut |e, _| {
+        if let ExprKind::Call { callee, .. } = &e.kind {
+            called.push(callee.span);
+        }
+    });
     match &t.kind {
         Kind::Feature { owner, component } => {
             each_expr(file, &mut |e, scope| {
@@ -523,25 +530,19 @@ fn references(src: &str, file: &File, t: &Target) -> Vec<(Span, String)> {
                     out.push((field.span, scope.who()));
                 }
                 // `name…` inside its own part (a bare feature name is the part's own).
-                if scope.owner() == Some(owner.as_str()) && scope.is_component() == *component && matches!(&e.kind, ExprKind::Name(n) if n == name) {
+                if scope.owner() == Some(owner.as_str()) && scope.is_component() == *component && matches!(&e.kind, ExprKind::Name(n) if n == name) && !called.contains(&e.span) {
                     out.push((e.span, scope.who()));
                 }
             });
         }
         Kind::Param | Kind::Let | Kind::Part | Kind::Sketch => {
-            // A called name is a shape or function (`box(…)` with a part `box`), not this.
-            let mut called: Vec<Span> = Vec::new();
-            each_expr(file, &mut |e, _| {
-                if let ExprKind::Call { callee, .. } = &e.kind {
-                    called.push(callee.span);
-                }
-            });
             each_expr(file, &mut |e, scope| {
                 if let ExprKind::Name(n) = &e.kind
                     && n == name
                     && !scope.shadows(name)
                     // (What a function of the design's own stands for is all where its call is.)
-                    && (!called.contains(&e.span) || src.get(e.span.start as usize..e.span.end as usize) != Some(name))
+                    // (An outline of its own is called as a shape is: `let side = polygon(…)`, `side(h: 3)`.)
+                    && (!called.contains(&e.span) || src.get(e.span.start as usize..e.span.end as usize) != Some(name) || matches!(t.kind, Kind::Let | Kind::Sketch) && !ploceus_eval::names::is_shape(name))
                 {
                     out.push((e.span, scope.who()));
                 }
@@ -1159,6 +1160,17 @@ check gap(lid, box.cavity) >= 0
         let c = ok(&[op("rename", "box", Some("shell"))]);
         assert!(c.src.contains("part shell material") && c.src.contains("min_wall(shell)") && c.src.contains("gap(lid, shell.cavity)"), "{}", c.src);
         assert!(c.src.contains("body   = rounded_box"), "{}", c.src);
+    }
+
+    #[test]
+    fn a_feature_named_as_its_shape_is_renamed_and_the_shape_is_not() {
+        let src = "part a {\n  b = box(20, 20, h: 5)\n  hole = cut hole(d: 3) on b.top through\n  c = chamfer hole.edges 0.5\n}\n";
+        let a = apply(src, &[op("rename", "a.hole", Some("bore"))], None).unwrap_or_else(|e| panic!("{e}")).src;
+        assert_eq!(a, src.replace("  hole =", "  bore =").replace("hole.edges", "bore.edges"));
+        // An outline of the design's own is called by its name too.
+        let src = "let side = polygon([0, 0], [20, 0], [0, 9])\npart a {\n  b = side(h: 4)\n}\n";
+        let a = apply(src, &[op("rename", "side", Some("flank"))], None).unwrap_or_else(|e| panic!("{e}")).src;
+        assert_eq!(a, src.replace("side", "flank"));
     }
 
     #[test]

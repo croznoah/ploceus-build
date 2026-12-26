@@ -1199,10 +1199,18 @@ pub mod worth {
     /// Whatever it takes: one layer of elements, which multigrid takes hundreds of steps over (its
     /// coarse meshes hardly bend) and a factor next to nothing.
     pub const LAYER: f64 = f64::INFINITY;
+    /// The same with no thought to its size but whether there is memory for it: what the steps got
+    /// nowhere with (thin walls, on several levels).
+    pub const LAST: f64 = -1.0;
 }
 
 /// No factor of more multiplications than this: it would be over a gigabyte.
 const MOST: f64 = 1.2e11;
+/// Of this many for what is solved some twenty times or more: a thin cup of 400,000 nodes, whose every
+/// solve takes steps half a minute.
+const MOST_OFTEN: f64 = 1.5e12;
+/// Nor of more than this where nothing else gets there.
+const MOST_AT_LAST: f64 = 6e12;
 /// After this many steps a load looks how far it has come.
 const LOOK: usize = 30;
 /// The most steps by a factor of what the equations were before; then they get their own.
@@ -1216,8 +1224,6 @@ pub struct Element {
     pub linear: [M3; 10],
     /// Its sides are bent: `linear` is not quite what it is to its corners.
     pub curved: bool,
-    /// How much of its stiffness the preconditioner takes in (1: all; see [`System::flat`]).
-    pub share: f64,
 }
 
 /// An element's stiffness to moves of its corners, each middle going with half of its two ends (as
@@ -1508,10 +1514,6 @@ pub struct System {
     order: std::sync::Arc<Order>,
     a: Matrix,
     corner: Matrix,
-    /// What `a` lacks: most of the stiffness of elements with next to no volume. Those can be a
-    /// million times as stiff as the ones beside them, which would then be lost in the sweeps' few
-    /// digits; the preconditioner does without, and the conjugate gradients make up for it.
-    flat: Vec<([u32; 10], Box<[M3; 55]>)>,
     /// Each node's two corners by their new numbers (a corner: itself twice), and the nodes in
     /// between that are not free in every direction, with their projectors.
     ends: Vec<[u32; 2]>,
@@ -1536,8 +1538,6 @@ pub struct System {
     /// What the blocks that [`Self::relink`] adds to are without it.
     bare: Vec<(Place, M3)>,
     free: Vec<M3>,
-    /// It has elements thousands of times as stiff as those round them ([`Element::share`]).
-    slivers: bool,
     /// Solved so often that each time should be the least there is.
     often: bool,
     /// Loads that wait for whoever is solving.
@@ -1547,6 +1547,15 @@ pub struct System {
     shape: Option<(Vec<[u32; 10]>, Vec<[f64; 3]>)>,
     late: std::sync::OnceLock<Option<crate::direct::Plan>>,
     late_factor: std::sync::OnceLock<Made>,
+}
+
+impl System {
+    /// About how much memory it takes, as far as it is made.
+    pub(crate) fn bytes(&self) -> usize {
+        let matrix = |m: &Matrix| m.parts.iter().map(|p| size_of_val(&p.own[..]) + size_of_val(&p.vals[..])).sum::<usize>();
+        let factors = self.factor.get().map_or(0, Made::bytes) + self.late_factor.get().map_or(0, Made::bytes);
+        matrix(&self.a) + matrix(&self.corner) + factors
+    }
 }
 
 /// A block of the matrix, or of the corners': which block of rows, and which in there (past those off
@@ -1567,14 +1576,19 @@ struct Cycle {
     below: Below,
 }
 
-/// A factor, in single precision where that is enough: half the work and half the memory. (It is not
-/// for a part with slivers in it, whose stiffness is thousands of times that of what is round them.)
+/// A factor, in single precision where that is enough: half the work and half the memory.
 enum Made {
     Single(crate::direct::Factor<f32>),
     Double(crate::direct::Factor<f64>),
 }
 
 impl Made {
+    fn bytes(&self) -> usize {
+        match self {
+            Made::Single(f) => f.bytes(),
+            Made::Double(f) => f.bytes(),
+        }
+    }
     fn turn(&self) -> &[u32] {
         match self {
             Made::Single(f) => &f.turn,
@@ -1598,7 +1612,7 @@ impl System {
         let t = Instant::now();
         let threads = crate::sparse::threads_for(3 * e.nodes, threads);
         // (By what the mesh is alone, so that the answer is the same however long either takes.)
-        let most = (e.worth * e.nodes as f64).min(MOST);
+        let most = if e.worth == worth::LAST { MOST_AT_LAST } else { (e.worth * e.nodes as f64).min(if e.worth == worth::OFTEN { MOST_OFTEN } else { MOST }) };
         let mut last = vec![false; if e.last.is_empty() { 0 } else { e.nodes }];
         e.last.iter().for_each(|&v| last[v as usize] = true);
         let find = |ties: &[Vec<u32>]| Team::with(threads, |team| crate::direct::Plan::new(e.nodes, crate::direct::Ties { tets: e.tets, links: ties }, e.at, &last, most, &|n, f| team.run(n, f))).map(std::sync::Arc::new);
@@ -1621,6 +1635,9 @@ impl System {
         let mut room = None;
         let plan = kin.plan.get().expect("just found").clone().filter(|p| {
             room = crate::budget::Room::of((8.0 * p.held()) as u64);
+            if dbg {
+                eprintln!("    a factor of {:.2} GB, {:.0} G mult, room for it: {}", 8e-9 * p.held(), p.cost().1 / 1e9, room.is_some());
+            }
             room.is_some()
         });
         let (order, all) = kin.layout.get().expect("just made");
@@ -1635,10 +1652,7 @@ impl System {
         if dbg {
             eprintln!("    plan: {} nodes, at most {:.2} G mult, {:?}, with the order {t2:?}", e.nodes, most / 1e9, plan.as_ref().map(|p| p.cost()));
         }
-        let slivers = AtomicBool::new(false);
-        let (a, corner, flat) = Team::with(threads, |team| {
-            let flat = Mutex::new(Vec::new());
-            let slivers = &slivers;
+        let (a, corner) = Team::with(threads, |team| {
             let (mut a, mut corner) = (all.matrix(), corners.matrix());
             // Elements by the block of their first corner, a batch at a time: worked out by whoever
             // is free, then added up by the blocks they are in (each its own, in this order).
@@ -1656,7 +1670,7 @@ impl System {
             let (sa, sc) = (Shared::of(&mut a.parts), Shared::of(&mut corner.parts));
             let plus = |to: &mut M3, b: &M3| to.iter_mut().zip(b).for_each(|(t, v)| *t += v);
             let mut made: Vec<Element> = Vec::new();
-            made.resize_with(BATCH.min(seq.len()), || Element { quadratic: [[0.0; 9]; 55], linear: [[0.0; 9]; 10], curved: false, share: 1.0 });
+            made.resize_with(BATCH.min(seq.len()), || Element { quadratic: [[0.0; 9]; 55], linear: [[0.0; 9]; 10], curved: false });
             // The mean of the diagonal, before anything is held.
             let mut mean = 0.0;
             for batch in seq.chunks(BATCH) {
@@ -1668,21 +1682,6 @@ impl System {
                         let (mut el, nodes) = ((e.blocks)(t as usize), &e.tets[t as usize]);
                         let held = |k: usize| (!whole[nodes[k] as usize]).then(|| &e.free[nodes[k] as usize]);
                         let holds = (0..10).any(|k| held(k).is_some());
-                        if direct && el.share < 1.0 {
-                            slivers.store(true, Ordering::Relaxed);
-                        } else if el.share < 1.0 {
-                            let mut rest = Box::new([[0.0; 9]; 55]);
-                            for p in 0..10 {
-                                for q in p..10 {
-                                    let b = &mut el.quadratic[upper_index(10, p, q)];
-                                    let all = mat3_mul(&mat3_mul(&e.free[nodes[p] as usize], b), &e.free[nodes[q] as usize]);
-                                    rest[upper_index(10, p, q)] = all.map(|v| (1.0 - el.share) * v);
-                                    b.iter_mut().for_each(|v| *v *= el.share);
-                                }
-                            }
-                            el.linear.iter_mut().flatten().for_each(|v| *v *= el.share);
-                            flat.lock().unwrap().push((t, rest));
-                        }
                         for p in 0..10 {
                             let b = &el.quadratic[upper_index(10, p, p)];
                             trace += b[0] + b[4] + b[8];
@@ -1780,9 +1779,7 @@ impl System {
                     }
                 }
             }
-            let mut flat = flat.into_inner().unwrap();
-            flat.sort_by_key(|f| f.0);
-            (a, corner, flat.into_iter().map(|(t, rest)| (e.tets[t as usize].map(|i| order.new[i as usize]), rest)).collect::<Vec<_>>())
+            (a, corner)
         });
         let mut ends = vec![[0u32; 2]; e.nodes];
         for t in e.tets {
@@ -1813,7 +1810,7 @@ impl System {
             eprintln!("    system: {} nodes, {} blocks of {} colours, {threads} threads; elements {:?}", e.nodes, a.parts.len(), order.colours.len(), t.elapsed() - t2);
         }
         let free: Vec<M3> = if !e.changes { Vec::new() } else { order.old.iter().map(|&i| e.free[i as usize]).collect() };
-        System { order, a, corner, flat, ends, held, rigid, threads, ready: Default::default(), plan, factor: Default::default(), before: Default::default(), room: std::sync::Mutex::new(room), open: e.last.len(), links: Vec::new(), lumps: Vec::new(), bare: Vec::new(), free, slivers: slivers.into_inner(), often: e.worth == worth::OFTEN || !e.last.is_empty(), queue: Default::default(), shape: (!direct).then(|| (e.tets.to_vec(), e.at.to_vec())), late: Default::default(), late_factor: Default::default() }
+        System { order, a, corner, ends, held, rigid, threads, ready: Default::default(), plan, factor: Default::default(), before: Default::default(), room: std::sync::Mutex::new(room), open: e.last.len(), links: Vec::new(), lumps: Vec::new(), bare: Vec::new(), free, often: e.worth == worth::OFTEN || !e.last.is_empty(), queue: Default::default(), shape: (!direct).then(|| (e.tets.to_vec(), e.at.to_vec())), late: Default::default(), late_factor: Default::default() }
     }
 
     fn block(&mut self, p: Place) -> &mut M3 {
@@ -2005,21 +2002,6 @@ impl System {
             let v = times(m, at(x, *i));
             (0..3).for_each(|d| y[3 * *i as usize + d] -= v[d]);
         }
-        for (nodes, k) in &self.flat {
-            for a in 0..10 {
-                for b in a..10 {
-                    let (m, i, j) = (&k[upper_index(10, a, b)], 3 * nodes[a] as usize, 3 * nodes[b] as usize);
-                    for r in 0..3 {
-                        for c in 0..3 {
-                            y[i + r] += m[3 * r + c] * x[j + c];
-                            if a != b {
-                                y[j + c] += m[3 * r + c] * x[i + r];
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 
     /// `y = a x`.
@@ -2038,7 +2020,7 @@ impl System {
     }
 
     fn factored(&self, team: &Team, plan: &crate::direct::Plan) -> Made {
-        if !self.slivers && self.flat.is_empty() && !self.often {
+        if !self.often {
             let f = self.factor_in::<f32>(team, plan);
             if f.poor == 0 {
                 return Made::Single(f);
@@ -2078,15 +2060,6 @@ impl System {
                         tied.push((of[i as usize], i, i, turned(&m)));
                     }
                     tied.push((first(i as usize, j as usize), i, j, m));
-                }
-            }
-        }
-        // (What the matrix lacks, a factor is not to lack.)
-        for (nodes, m) in &self.flat {
-            for a in 0..10 {
-                for b in a..10 {
-                    let (i, j) = (old[nodes[a] as usize], old[nodes[b] as usize]);
-                    tied.push((first(i as usize, j as usize), i, j, m[upper_index(10, a, b)]));
                 }
             }
         }

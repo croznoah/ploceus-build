@@ -62,7 +62,7 @@ fn a_force_can_act_off_the_face() {
     let (near, far) = (safe("300 N on post.foot.top toward +x"), safe("300 N on post.foot.top height 60 mm toward +x"));
     // Twice as far from the foot, twice the bending there.
     assert!((1.7..2.3).contains(&(near / far)), "{near} {far}");
-    let (m, said) = told("part post material al6082 {\n  foot = box(20, 20, h: 60)\n}\nfixed post.foot.bottom\ntorque 3 N*m on post.foot.top height 60 mm\n");
+    let (m, said) = told("part post material al6082 {\n  foot = box(20, 20, h: 60)\n}\nfixed post.foot.bottom\ntorque 3 N*m on post.foot.top around +z height 60 mm\n");
     assert!(m.errors() == 1 && said.contains("does not take `height`"), "{said}");
 }
 
@@ -75,7 +75,7 @@ fn a_load_along_a_bore_says_it_pulls_on_the_wall() {
 
 #[test]
 fn a_unit_after_a_sum_says_where_the_brackets_go() {
-    let (m, said) = told("part post material al6082 {\n  foot = cylinder(d: 20, h: 60)\n}\nfixed post.foot.bottom\ntorque 6 / 4 N*m on post.foot.top\n");
+    let (m, said) = told("part post material al6082 {\n  foot = cylinder(d: 20, h: 60)\n}\nfixed post.foot.bottom\ntorque 6 / 4 N*m on post.foot.top around +z\n");
     assert!(m.errors() == 1 && said.contains("torque (a / b) N*m"), "{said}");
 }
 
@@ -104,7 +104,7 @@ fn room_for_a_screws_own_head_is_no_thin_web() {
 fn a_designs_own_loads_stay_behind_when_another_uses_it() {
     let dir = std::env::temp_dir().join(format!("ploceus-r16-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("stool.weave"), "param seat = 30\npart top material PLA {\n  b = box(seat, seat, h: 5)\n}\nfixed top.b.bottom\nload 20 N on top.b.top\ncheck safety_factor(top) >= 2\naccept W0525 top \"no wall\"\n").unwrap();
+    std::fs::write(dir.join("stool.weave"), "param seat = 30\npart top material PLA {\n  b = box(seat, seat, h: 5)\n}\nfixed top.b.bottom\nload 20 N on top.b.top toward -z\ncheck safety_factor(top) >= 2\naccept W0525 top \"no wall\"\n").unwrap();
     let src = "use \"stool.weave\"\npart jig material PLA {\n  b = box(seat, 10, h: 5)\n}\n";
     let m = ploceus_eval::evaluate_in(src, Some(&dir));
     std::fs::remove_dir_all(&dir).unwrap();
@@ -129,7 +129,7 @@ fn a_slider_crank_has_its_angle_to_the_slide() {
 
 #[test]
 fn heads_sunk_into_the_face_against_the_wall_are_said() {
-    let said = |face: &str| built(&format!("mounted on wall\npart plate material PLA {{\n  b = box(60, 8, h: 40) at {{x: 0, y: -4, z: 0}}\n  s = cut hole(M4 countersunk) on b.side({face}) at [{{x: -20, z: 20}}, {{x: 20, z: 20}}] through\n}}\nrests plate.b.side(+y)\nfixed plate.s\nload 20 N on plate.b.top\n")).1;
+    let said = |face: &str| built(&format!("mounted on wall\npart plate material PLA {{\n  b = box(60, 8, h: 40) at {{x: 0, y: -4, z: 0}}\n  s = cut hole(M4 countersunk) on b.side({face}) at [{{x: -20, z: 20}}, {{x: 20, z: 20}}] through\n}}\nrests plate.b.side(+y)\nfixed plate.s\nload 20 N on plate.b.top toward -z\n")).1;
     assert!(said("+y").contains("no screwdriver reaches them"), "{}", said("+y"));
     assert!(!said("-y").contains("no screwdriver reaches them"));
 }

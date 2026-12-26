@@ -3,7 +3,6 @@
 use ploceus_sim::fea::*;
 use ploceus_sim::layer::{Layer, size_for};
 use ploceus_sim::tetmesh::{P3, box_surface};
-use std::time::Duration;
 
 fn on(v: &[P3], t: &[[u32; 3]], f: impl Fn(P3) -> bool) -> Vec<u32> {
     t.iter().enumerate().filter(|(_, tri)| tri.iter().all(|&i| f(v[i as usize]))).map(|(i, _)| i as u32).collect()
@@ -15,7 +14,7 @@ fn sheet(a: f64, b: f64, t: f64, n: usize, held: &[&dyn Fn(P3) -> bool], load: i
     let top = on(&vertices, &triangles, |p| p[2] == t);
     let tip = on(&vertices, &triangles, |p| p[0] == a);
     let supports = vec![Support::fixed("rim", held.iter().flat_map(|h| on(&vertices, &triangles, h)).collect())];
-    let options = FeaOptions { budget: Duration::from_secs(30), work_tets: 60_000, size: Some(size_for(a * b * t, t, n)), layer: Some(Layer { side: top.clone(), t }), ..Default::default() };
+    let options = FeaOptions { size: Some(size_for(a * b * t, t, n)), layer: Some(Layer { side: top.clone(), t }), ..Default::default() };
     let r = solve(&FeaProblem { vertices, triangles, material: Elastic::isotropic(200_000.0, 0.3, 7850.0), supports, loads: vec![load(top, tip)], options }).unwrap();
     assert!(r.stats.cg_residual < 1e-6 && r.imbalance() < 1e-4, "{:?}", r.stats);
     r

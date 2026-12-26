@@ -158,7 +158,7 @@ const STRUT: &str = "part s material al6063 {\n  w = polygon([-10,0],[310,0],[31
 
 #[test]
 fn buckling_judges_the_cases_that_press() {
-    let _turn = ploceus_eval::sim::fea::test_turn(4.0);
+    let _turn = ploceus_eval::sim::fea::test_turn();
     let src = format!("{STRUT}loadcase push {{ load 500 N on s.b toward -x }}\nloadcase pull {{ load 500 N on s.b toward +x }}\ncheck buckling(s, case: push) >= 3\ncheck buckling(s) >= 3\n");
     let m = evaluate(&src);
     let said = digest(&m, &src, "t.weave");
@@ -191,7 +191,7 @@ fn a_flat_foot_is_the_foot_though_toes_dip_a_hair_below_it() {
 
 #[test]
 fn a_limit_that_is_no_temperature_says_how_to_write_one() {
-    let _turn = ploceus_eval::sim::fea::test_turn(1.0);
+    let _turn = ploceus_eval::sim::fea::test_turn();
     let src = "param drop = 3\npart base material \"Aluminium 6061-T6\" { b = box(60, 60, h: 10) }\nheat 1 W in base\ncheck temperature(base) <= (80 - drop) * 1 degC\ncheck temperature(base) <= 80 degC - drop * 1 K\n";
     let m = evaluate(src);
     let said = digest(&m, src, "t.weave");

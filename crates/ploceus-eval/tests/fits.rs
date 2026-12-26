@@ -125,6 +125,7 @@ part motor reference {
 /// errors (designs in several files, which `use` others, are left to their own tests), and the
 /// print-in-place hinged box builds with no warnings at all.
 #[test]
+#[ignore = "nightly: every example of the skills, with all its checks"]
 fn skill_examples_build() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../agent-eval/kit/skills");
     let mut seen = 0;

@@ -201,7 +201,8 @@ pub fn with_feature_limit<R>(limit: Duration, f: impl FnOnce() -> R) -> R {
 }
 
 /// The time budget for one feature line: set by [`with_feature_limit`], else
-/// `PLOCEUS_FEATURE_BUDGET_S` seconds (fractions allowed), else 60 s.
+/// `PLOCEUS_FEATURE_BUDGET_S` seconds (fractions allowed), else ten minutes: only what hangs is to
+/// end by it.
 pub fn feature_limit() -> Duration {
     if let Some(d) = FEATURE_LIMIT.with(|c| c.get()) {
         return d;
@@ -210,7 +211,7 @@ pub fn feature_limit() -> Duration {
         .ok()
         .and_then(|s| s.trim().parse::<f64>().ok())
         .filter(|s| s.is_finite() && *s > 0.0)
-        .map_or(Duration::from_secs(60), Duration::from_secs_f64)
+        .map_or(Duration::from_secs(600), Duration::from_secs_f64)
 }
 
 #[cfg(test)]

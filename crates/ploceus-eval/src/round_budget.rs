@@ -3,8 +3,8 @@
 //! Rounding every outside edge of a part tries many blends: all edges at once, then outline
 //! by outline, then smaller sizes where there is no room. On a part with curved crossings
 //! (grip notches round a knob, a threaded stem) one try can take seconds, and all of them
-//! together used to run into the line's 60 s hard limit. The line now keeps to its own
-//! budget: it rounds what it can in that time and lists the edges it did not get to (W0524,
+//! together could run into the line's hard limit. So the line keeps to a budget a little
+//! inside that: it rounds what it can in that time and lists the edges it did not get to (W0524,
 //! "not tried"), with the fix of rounding those in a line of their own. While it is within
 //! its budget nothing changes; once rounding all edges at once overruns half of it, the plain
 //! edges are rounded together first and the slow ones group by group after them.
@@ -18,12 +18,12 @@ pub(crate) const NOT_TRIED: &str = "not tried: the line's time budget is spent";
 /// Words in the reason given for such edges (to find them among the others).
 pub(crate) const WHY_MARK: &str = "not tried in the time budget";
 
-/// `PLOCEUS_ROUND_BUDGET_S` seconds (fractions allowed), else 5 s; never more than the
-/// feature line's own hard limit.
+/// `PLOCEUS_ROUND_BUDGET_S` seconds (fractions allowed), else all the feature line has: which edges
+/// come out round is not to hang on how fast the computer is.
 pub(crate) fn round_outside_budget() -> Duration {
     let set = std::env::var("PLOCEUS_ROUND_BUDGET_S").ok().and_then(|s| s.trim().parse::<f64>().ok()).filter(|s| s.is_finite() && *s > 0.0);
-    let want = set.map_or(Duration::from_secs(5), Duration::from_secs_f64);
-    want.min(ploceus_kernel::budget::feature_limit().mul_f64(0.9))
+    let all = ploceus_kernel::budget::feature_limit().mul_f64(0.9);
+    set.map_or(all, |s| Duration::from_secs_f64(s).min(all))
 }
 
 /// Why an edge was left sharp when the budget ran out before it was tried.

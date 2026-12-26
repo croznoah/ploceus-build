@@ -33,11 +33,5 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 name = "integration"
 path = "tests/harness/main.rs"
 
-# Own binary: the speed budget times builds, so it runs with no other test competing
-# for the processor (scripts/check bench).
-[[test]]
-name = "bench_budget"
-path = "tests/bench_budget.rs"
-
 [dev-dependencies]
 ploceus-cli-testmods = { path = "tests/harness" }

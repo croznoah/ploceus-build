@@ -28,6 +28,7 @@ fn bench(screw: &str, leg: f64, load: &str) -> String {
 /// Wood screws in plain holes were on the parts list and held nothing: a board pulled up came
 /// loose, whatever screws went through it.
 #[test]
+#[ignore = "nightly: ten minutes of contact"]
 fn wood_screws_hold_what_they_go_through() {
     let m = evaluate(&bench("4x40", 120.0, "load 60 N on board.body.top toward +z"));
     let (pass, detail) = check(&m, 0);
@@ -38,10 +39,10 @@ fn wood_screws_hold_what_they_go_through() {
     // (An 8 mm head goes half a millimetre down into a 9 mm countersink.)
     // Pulled much harder it is the screw that gives, and it says what one holds. (A shorter one: with
     // 22 mm in the leg the board splits beside the head as soon.)
-    let m = evaluate(&bench("3.5x30", 120.0, "load 1500 N on board.body.top toward +z"));
+    let m = evaluate(&bench("3.5x25", 120.0, "load 1000 N on board.body.top toward +z"));
     let (pass, detail) = check(&m, 0);
     assert_eq!(pass, Some(false), "{detail}");
-    assert!(detail.contains("the 3.5x30 wood screw `board.holes`: pulled with"), "{detail}");
+    assert!(detail.contains("the 3.5x25 wood screw `board.holes`: pulled with"), "{detail}");
     // One that stops in the board holds nothing.
     let m = evaluate(&bench("4x16", 120.0, "load 60 N on board.body.top toward +z"));
     assert_ne!(check(&m, 0).0, Some(true), "{}", check(&m, 0).1);
@@ -49,12 +50,13 @@ fn wood_screws_hold_what_they_go_through() {
 }
 
 #[test]
+#[ignore = "nightly: ten minutes of contact"]
 fn a_wood_screw_too_short_or_too_long_is_said() {
-    let m = evaluate(&bench("4x20", 120.0, "load 60 N on board.body.top"));
+    let m = evaluate(&bench("4x20", 120.0, "load 60 N on board.body.top toward -z"));
     assert!(said(&m, "W0730").iter().any(|w| w.contains("goes only 2.5 mm into `leg1`")), "{:?}", m.diags);
     let d = m.diags.iter().find(|d| d.code == "W0730").unwrap();
     assert!(d.fix.as_deref().unwrap_or("").contains("hardware 4x35 wood screw x2 at board.holes"), "{:?}", d.fix);
-    let m = evaluate(&bench("4x40", 10.0, "load 60 N on board.body.top"));
+    let m = evaluate(&bench("4x40", 10.0, "load 60 N on board.body.top toward -z"));
     assert!(said(&m, "W0730").iter().any(|w| w.contains("12.5 mm out of the far side")), "{:?}", m.diags);
 }
 
@@ -77,10 +79,10 @@ fn holes_in_wood_are_drilled() {
 #[test]
 fn a_push_on_faces_that_cancel_asks_which_way() {
     let with = |load: &str| evaluate(&format!("design t\npart bar material PLA {{\n  body = box(80, 20, 10)\n  rib = add box(6, 20, 8) on body.top\n  bore = cut hole(d: 6) on body.top at {{x: 25, y: 0}} through\n  dish = cut hole(d: 6, depth: 5) on body.top at {{x: -25, y: 0}}\n}}\nfixed bar.body.side(-x)\nload {load}\n"));
-    for l in ["20 N on bar.rib", "20 N on bar.bore", "20 N on bar.dish"] {
+    for l in ["20 N on bar.rib", "20 N on bar.rib.top", "20 N on bar.bore", "20 N on bar.dish"] {
         assert_eq!(said(&with(l), "E0642").len(), 1, "{l}: {:?}", with(l).diags);
     }
-    for l in ["20 N on bar.rib.top", "20 N on bar.bore toward -z", "2 kg on bar.bore", "20 N on bar.rib toward -z"] {
+    for l in ["20 N on bar.rib.top toward -z", "20 N on bar.bore toward -z", "2 kg on bar.bore", "20 N on bar.rib toward -z"] {
         assert!(said(&with(l), "E0642").is_empty(), "{l}: {:?}", with(l).diags);
     }
     // A feature's name takes in its sides, and the digest says so.
@@ -91,7 +93,7 @@ fn a_push_on_faces_that_cancel_asks_which_way() {
 /// Deeper is no cure for a hole in the wrong place.
 #[test]
 fn a_part_weak_at_a_hole_is_told_which() {
-    let m = evaluate("design t\npart arm material PLA {\n  body = box(100, 20, 6)\n  hole1 = cut hole(d: 10) on body.top at {x: -35, y: 0} through\n}\nfixed arm.body.side(-x)\nload 30 N on arm.body.side(+x) toward -z\ncheck safety_factor(arm, fine: true) >= 5\n");
+    let m = evaluate("design t\npart arm material PLA {\n  body = box(100, 20, 6)\n  hole1 = cut hole(d: 10) on body.top at {x: -35, y: 0} through\n}\nfixed arm.body.side(-x)\nload 30 N on arm.body.side(+x) toward -z\ncheck safety_factor(arm) >= 5\n");
     let (pass, detail) = check(&m, 0);
     assert_eq!(pass, Some(false), "{detail}");
     assert!(detail.contains("the stress peaks at the edge of `hole1`"), "{detail}");

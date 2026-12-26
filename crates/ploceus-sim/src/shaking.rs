@@ -205,7 +205,15 @@ impl Rung {
         }
         let (ways, on) = r.ways(&mass, 6, MOST, reach, 140, 1e-4, deadline, on)?;
         drop(mass);
+        r.written(&ways);
         Ok(Rung { problem: problem.clone(), mass: total, full: ways.found.len() >= MOST, time: start.elapsed(), rings: OnceLock::new(), along: OnceLock::new(), on: Mutex::new(Some(on)), ways, r })
+    }
+    /// About how much memory it takes: most of it the equations, solved for good, and the steps taken.
+    pub fn bytes(&self) -> usize {
+        let steps = self.on.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |s| s.bytes());
+        let ways = self.ways.found.iter().map(|f| 8 * f.1.len()).sum::<usize>();
+        // (Each way moved and stressed: what the nodes move by, and six stresses for each.)
+        steps + 10 * ways + self.r.model.mesh.bytes() + self.r.model.equations.get().map_or(0, |s| s.bytes())
     }
     /// Whether it knows enough ways for shaking up to `top` Hz.
     pub fn covers(&self, top: f64) -> bool {
@@ -284,7 +292,7 @@ pub fn shake_rung(rung: &Rung, opts: &ShakeOptions) -> Result<ShakeResult, FeaEr
     let (ways, left): (Vec<Way>, Vec<Shape>) = match &opts.by {
         By::Speeds { sway: Sway::Loads(l), .. } => {
             let p = FeaProblem { loads: l.clone(), ..problem.clone() };
-            let f: Vec<f64> = fea::build_model(&p, &r.size, Some(deadline), p.options.max_tets, false)?.0.f.iter().map(|x| 1e3 * x).collect();
+            let f: Vec<f64> = fea::build_model(&p, &r.size, Some(deadline), p.options.max_tets)?.0.f.iter().map(|x| 1e3 * x).collect();
             let (catches, left) = rung.pushed(&f, deadline)?;
             (vec![Way { along: None, catches }], vec![left])
         }
@@ -302,7 +310,7 @@ pub fn shake_rung(rung: &Rung, opts: &ShakeOptions) -> Result<ShakeResult, FeaEr
     let fields = Fields(rung.rings().iter().chain(&left).collect());
 
     // Where it is judged: off sharp inside corners and the rims of clamps, where stress has no end.
-    let counts = fea::off_edges(model, problem, &r.size);
+    let counts = fea::off_edges(model, problem);
     let judged: Vec<usize> = (0..n).filter(|&i| counts[i]).collect();
     let judged = if judged.is_empty() { (0..n).collect() } else { judged };
     // How it moves at one speed, shaken one way.

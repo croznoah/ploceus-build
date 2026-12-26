@@ -143,28 +143,30 @@ pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Di
             Ok(())
         }
         _ => {
-            let size = cx.num(value, Dim::LENGTH, "fan").map_err(|m| Diag::error("E0672", m, value.span).fix("e.g. `fan 40 mm on box.grille`"))?;
+            let size = cx.num(value, Dim::LENGTH, "fan").map_err(|m| Diag::error("E0672", m, value.span).fix("e.g. `fan 40 mm on box.grille toward -x`"))?;
             let near = FANS.iter().map(|f| f.0).min_by(|a, b| (a - size).abs().total_cmp(&(b - size).abs())).unwrap_or(40.0);
             if (near - size).abs() > 3.0 {
                 return Err(Diag::error("E0672", format!("there is no {} mm fan", trim(size)), value.span).fix(format!("fans come in {} mm", FANS.iter().map(|f| trim(f.0)).collect::<Vec<_>>().join(", "))));
             }
             let Some(on) = clause("on") else {
-                return Err(Diag::error("E0672", "which opening is the fan in?", l.kind.span).fix("`fan 40 mm on box.grille` (the faces of the opening or the grille it covers)"));
+                return Err(Diag::error("E0672", "which opening is the fan in?", l.kind.span).fix("`fan 40 mm on box.grille toward -x` (the faces of the opening or the grille it covers)"));
             };
             let spot = cx.spot(on).map_err(|m| Diag::error("E0672", m, on.span).fix("name the faces the fan sits on"))?;
             let normal = if spot.normal.length() > 0.5 { spot.normal } else { Vec3::ZERO };
-            let blows_in = match clause("toward") {
-                None => true,
-                Some(e) => {
-                    let d = match cx.eval(e) {
-                        Ok(Value::Dir(s)) => dir(&s),
-                        _ => None,
-                    }
-                    .ok_or_else(|| Diag::error("E0672", "`toward` takes a direction like +x", e.span).fix("the way the fan blows: `toward -x`"))?;
-                    normal.dot(d) <= 0.0
-                }
+            // (Never guessed: blowing in and drawing out cool what is inside differently.)
+            let Some(e) = clause("toward") else {
+                let into = if normal.length() > 0.5 { crate::part::lean_name(-normal) } else { "-z".into() };
+                return Err(Diag::error("E0672", "which way does the fan blow?", l.kind.span).fix(format!("after the opening, `toward {into}`{}", if normal.length() > 0.5 { format!(" to blow in, `toward {}` to draw the air out", crate::part::lean_name(normal)) } else { ": the way the air goes through it".into() })));
             };
-            c.fans.push(FanLine { size_mm: near, at: spot.point, blows_in, text, lo: spot.lo, hi: spot.hi, normal });
+            let toward = match cx.eval(e) {
+                Ok(Value::Dir(s)) => dir(&s),
+                _ => None,
+            }
+            .ok_or_else(|| Diag::error("E0672", "`toward` takes a direction like +x", e.span).fix("the way the fan blows: `toward -x`"))?;
+            if normal.length() > 0.5 && normal.dot(toward).abs() < 0.5 {
+                return Err(Diag::error("E0672", "a fan blows through its opening, not along the face it is in", e.span).fix(format!("`toward {}` to blow in, `toward {}` to draw the air out", crate::part::lean_name(-normal), crate::part::lean_name(normal))));
+            }
+            c.fans.push(FanLine { size_mm: near, at: spot.point, toward, text, lo: spot.lo, hi: spot.hi, normal });
             Ok(())
         }
     }
@@ -214,6 +216,8 @@ pub(crate) fn maps(cx: &Cx) -> Vec<HeatMap> {
 /// One case's heat solve, and what it read.
 pub(crate) struct HeatRun {
     pub r: std::sync::Arc<ThermalResult>,
+    /// By how much its temperatures may be off, °C, for the size of its cells.
+    pub off: f64,
     pub setup: std::sync::Arc<ThermalSetup>,
     /// Each solved part's index in the design.
     pub parts: Vec<usize>,
@@ -237,9 +241,10 @@ impl HeatRun {
 
     pub fn tier(&self) -> String {
         format!(
-            "tier: steady conduction on {} cells of {} mm (cached by geometry and heat){}{}{}",
+            "tier: steady conduction on {} cells of {} mm (a coarser grid says the same within {} °C){}{}{}",
             self.r.cells,
             trim((self.r.cell * 100.0).round() / 100.0),
+            r1(self.off.max(0.1)),
             if self.r.converged { String::new() } else { ", did not converge: may read low".into() },
             self.r.still.map_or(String::new(), |s| {
                 // (Told apart where the gaps matter.)
@@ -281,8 +286,62 @@ fn holds_of(p: &crate::PartModel) -> Res<f64> {
     Ok(m.density * 1000.0 * by_weight)
 }
 
-/// How many cells heat is solved on at most, settled or over time.
-pub(crate) const CELLS: usize = 120_000;
+/// How many cells heat is solved on at most, the first time and each time finer.
+const CELLS: [usize; 4] = [60_000, 150_000, 400_000, 1_000_000];
+/// The temperatures have settled when a finer grid moves none by more than this, of how much warmer
+/// or colder than the room the parts get, nor by a third of a degree.
+const SETTLED: f64 = 0.03;
+
+/// A setup's heat solve on a grid fine enough that a finer one says the same: the solve, how it was
+/// asked for, and by how much its temperatures may still be off, °C.
+#[derive(Clone)]
+pub(crate) struct Settled {
+    pub r: std::sync::Arc<ThermalResult>,
+    pub opts: ThermalOptions,
+    pub off: f64,
+}
+
+pub(crate) fn settled(setup: &ThermalSetup) -> Res<Settled> {
+    static HEAT: crate::kept::Kept<Res<Settled>> = crate::kept::Kept::new(64);
+    let mut k = crate::kept::Key::new(7);
+    k.word(hash_setup(setup, &ThermalOptions::default()));
+    let make = || {
+        let mut before: Option<Settled> = None;
+        for max_cells in CELLS {
+            let mut opts = ThermalOptions { max_cells, budget: crate::sim::within(), ..ThermalOptions::default() };
+            // (Cells already four to the thinnest wall do not get smaller by themselves.)
+            opts.cell = before.as_ref().and_then(|b| b.opts.cell).map(|c| c / 1.4);
+            let mut r = thermal::solve(setup, &opts);
+            if let (Ok(now), Some(b)) = (&r, &before)
+                && now.cells == b.r.cells
+            {
+                opts.cell = Some(b.r.cell / 1.4);
+                r = thermal::solve(setup, &opts);
+            }
+            let r = match (r, before.take()) {
+                (Ok(r), b) => {
+                    let most = r.parts.iter().flat_map(|p| [p.max_c, p.min_c]).map(|t| (t - r.ambient_c).abs()).fold(0.0, f64::max);
+                    // (Not known from one grid alone: all of it.)
+                    let off = b.map_or(most, |b| r.parts.iter().zip(&b.r.parts).flat_map(|(n, o)| [n.max_c - o.max_c, n.min_c - o.min_c]).map(f64::abs).fold(0.0, f64::max));
+                    let done = off <= (SETTLED * most).max(0.33);
+                    before = Some(Settled { r: std::sync::Arc::new(r), opts, off });
+                    done
+                }
+                // (No room for a finer one: the one before, and by how much it still moved.)
+                (Err(_), Some(b)) => {
+                    before = Some(Settled { off: 3.0 * b.off, ..b });
+                    true
+                }
+                (Err(e), None) => return Err(format!("the heat solve refused: {e}")),
+            };
+            if r {
+                break;
+            }
+        }
+        Ok(before.expect("solved at least once"))
+    };
+    (*HEAT.get(k, make, |r| r.is_ok())).clone()
+}
 
 /// The heat solve of a case (made once per build, kept between builds by what it reads).
 pub(crate) fn run(cx: &Cx, case: &str, c: &Climate) -> std::rc::Rc<Res<HeatRun>> {
@@ -395,9 +454,15 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
     }
     // Vented enclosures: inside faces see the air the airflow network gives (all the heat in
     // the air: a conservative bound); a fan stirs it.
+    // (What is held by that air is off by as much as the air may be.)
+    let mut air_off = 0.0f64;
     if let Ok(air) = super::air::run(cx, case, c).as_ref() {
+        if let Some(w) = &air.unsaid {
+            return Err(w.clone());
+        }
         for e in &air.enclosures {
             if let Some(t) = e.air_c {
+                air_off = air_off.max(air.off * (t - air.ambient_c).abs());
                 // Convection (more with a fan) plus radiation to the walls round it (about
                 // 5 W/m²K for plastics near room temperature), taken to the air temperature.
                 let region = Region::Box { lo: e.lo, hi: e.hi };
@@ -411,14 +476,8 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
             }
         }
     }
-    let opts = ThermalOptions { max_cells: CELLS, budget: crate::sim::open(std::time::Duration::from_millis(1500)), ..ThermalOptions::default() };
-    let key = hash_setup(&setup, &opts);
-    static HEAT: crate::kept::Kept<Res<std::sync::Arc<ThermalResult>>> = crate::kept::Kept::new(64);
-    let mut k = crate::kept::Key::new(7);
-    k.word(key);
-    let r = HEAT.get(k, || thermal::solve(&setup, &opts).map(std::sync::Arc::new).map_err(|e| format!("the heat solve refused: {e}")), |r| r.is_ok());
-    let r = r.as_ref().as_ref().map_err(String::clone)?.clone();
-    Ok(HeatRun { r, setup: std::sync::Arc::new(setup), parts: index, assumed, ambient: (amb_c, amb_what) })
+    let Settled { r, off, .. } = settled(&setup)?;
+    Ok(HeatRun { r, off: off + air_off, setup: std::sync::Arc::new(setup), parts: index, assumed, ambient: (amb_c, amb_what) })
 }
 
 /// `temperature(part)`: its hottest point in the case's heat solve; `least`: its coldest, for a
@@ -438,10 +497,11 @@ pub(crate) fn temperature(cx: &Cx, args: &[ploceus_lang::ast::Arg], least: bool)
         let k = h.parts.iter().position(|&p| p == i).ok_or_else(|| format!("`{}` is not in the heat solve", cx.ev.parts[i].name))?;
         let w = crate::studies::over_time(&h.setup, thermal::Course::Warms)?;
         let (t, end) = if least { (w.min_at(k, after), w.steady.parts[k].min_c) } else { (w.max_at(k, after), w.steady.parts[k].max_c) };
-        return Ok(Answer::Measure(
+        return Ok(Answer::Near(
             t + ZERO_C,
             Dim::TEMPERATURE,
             format!(" {}{} after {} goes on ({} °C in the end), {} [{}]", if least { "at its coldest " } else { "" }, long(after), heat_list(&c), r1(end), h.ambient.1, over(&w, h)),
+            h.off,
         ));
     }
     let (t, at, mean) = h.part(i).ok_or_else(|| format!("`{}` is not in the heat solve", cx.ev.parts[i].name))?;
@@ -449,10 +509,11 @@ pub(crate) fn temperature(cx: &Cx, args: &[ploceus_lang::ast::Arg], least: bool)
         Some((cold, place)) => (cold, place, format!("its coldest, for a lower limit; mean {} °C, hottest {} °C", r1(mean), r1(t))),
         None => (t, at, format!("mean {} °C", r1(mean))),
     };
-    Ok(Answer::Measure(
+    Ok(Answer::Near(
         t + ZERO_C,
         Dim::TEMPERATURE,
         format!(" at {} ({of}) with {}, {}{} [{}]", pt(at), heat_list(&c), h.ambient.1, if case == "main" { String::new() } else { format!(", case {case}") }, h.tier()),
+        h.off,
     ))
 }
 
@@ -511,7 +572,12 @@ pub(crate) fn how_long(cx: &Cx, name: &str, args: &[ploceus_lang::ast::Arg]) -> 
         (None, false) => format!(": it gets no warmer than {} °C", r1(end)),
         (None, true) => format!(": the room is at {} °C", r1(h.ambient.0)),
     };
-    Ok(Answer::Measure(t.unwrap_or(f64::INFINITY), Dim::TIME, format!("{how}, with {} {}, {} [{}]", heat_list(&c), if cools { "gone off" } else { "going on" }, h.ambient.1, over(&w, h))))
+    // (As far off as the times to the temperatures it may as well be at are.)
+    let off = match t {
+        Some(t) => [to - h.off, to + h.off].map(|to| w.when(k, to, cools).map_or(f64::INFINITY, |x| (x - t).abs())).into_iter().fold(0.0, f64::max),
+        None => [to - h.off, to + h.off].iter().any(|&to| w.when(k, to, cools).is_some()).then_some(f64::INFINITY).unwrap_or(0.0),
+    };
+    Ok(Answer::Near(t.unwrap_or(f64::INFINITY), Dim::TIME, format!("{how}, with {} {}, {} [{}]", heat_list(&c), if cools { "gone off" } else { "going on" }, h.ambient.1, over(&w, h)), off))
 }
 
 /// `keeps_shape(part, in: car, load: light, margin: 10)`: its hottest temperature (an
@@ -568,7 +634,8 @@ fn shape_in(cx: &Cx, args: &[ploceus_lang::ast::Arg], case: &str, c: &Climate) -
         let h = run.as_ref().as_ref().map_err(|e| e.clone())?;
         let (t, _, _) = h.part(i).ok_or_else(|| format!("`{name}` is not in the heat solve"))?;
         tier = format!("{tier}; own heat from the {}", h.tier().trim_start_matches("tier: "));
-        t - h.ambient.0
+        // (With what the grid may be off by on top: this is a yes or no.)
+        t - h.ambient.0 + h.off
     };
     let chk = match named(args, "in") {
         Some(e) => {
@@ -595,7 +662,7 @@ fn shape_in(cx: &Cx, args: &[ploceus_lang::ast::Arg], case: &str, c: &Climate) -
                 let h = run.as_ref().as_ref().map_err(|e| e.clone())?;
                 let (t, _, _) = h.part(i).ok_or_else(|| format!("`{name}` is not in the heat solve"))?;
                 tier = format!("tier: reduced (heat-deflection table); temperature from the {} with the room at {} °C", h.tier().trim_start_matches("tier: "), trim(env.temp_c));
-                softening::check(&name, &m, t, &format!("{} with {}", env.what, heat_list(c)), load, margin)
+                softening::check(&name, &m, t + h.off, &format!("{} with {}", env.what, heat_list(c)), load, margin)
             }
         }
         None => {

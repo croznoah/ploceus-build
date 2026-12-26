@@ -7,11 +7,13 @@
 #![allow(clippy::result_large_err)]
 
 pub mod accept;
+pub mod asked;
 mod checks;
 mod hollows;
 mod holewall;
 pub mod codes;
 pub mod finding;
+pub mod names;
 mod recover;
 mod round_budget;
 mod boltstack;
@@ -27,7 +29,7 @@ mod settle;
 mod cache;
 mod ahead;
 mod reads;
-mod digest;
+pub mod digest;
 mod expr;
 mod files;
 mod freeform;
@@ -165,6 +167,8 @@ pub struct Model {
     pub strength: Vec<sim::Strength>,
     /// How hot each part gets, by load case (empty when nothing heats them).
     pub heat: Vec<physics::HeatMap>,
+    /// Something heats them, and how hot they get was not worked out ([`asked::HEAT`]).
+    pub heat_waits: bool,
     /// What each check on `studies` was asked and which load case was the worst, to show it again.
     pub studied: Vec<studies::Studied>,
     /// Warnings an `accept` line took out of the count, each with its reason (listed as notes).
@@ -194,8 +198,12 @@ pub fn check_in(src: &str, dir: Option<&std::path::Path>) -> (Vec<Diag>, Sources
     if !diags.is_empty() {
         return (diags, Sources::default());
     }
-    let plan = files::load(src, &file, dir);
-    diags.extend(plan.diags);
+    let mut plan = files::load(src, &file, dir);
+    diags.append(&mut plan.diags);
+    // (With a file not read, what is in it is missing too, and that says nothing new.)
+    let mut calls = if diags.iter().any(|d| d.code == "E0563") { Vec::new() } else { names::unknown(&file, &plan) };
+    plan.name_the_file(&mut calls);
+    diags.append(&mut calls);
     (diags, plan.sources)
 }
 
@@ -484,6 +492,8 @@ pub(crate) struct Ev {
     /// Building a variant: automatic FEA is the design's alone (its 2 s budget), variants read
     /// the reduced models and the FEA cache.
     pub sim_variant: bool,
+    /// Which simulated checks are solved.
+    pub run: asked::Run,
     /// Reference parts that go on past the model (`part cables reference endless: y`): the
     /// axis (0, 1, 2) along which they do not end.
     pub endless: HashMap<String, usize>,
@@ -566,6 +576,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         None => k,
     });
     // Screened on the reduced models only (`ploceus optimize`): not the same model as a full build.
+    let whole = whole.map(|k| cache::mix(k, &[], asked::now().key().as_bytes()));
     let whole = whole.map(|k| if sim::reduced_only() { cache::mix(k, &[], b"reduced only") } else { k });
     if let Some(m) = whole.and_then(cache::get_model) {
         return Model { elapsed_ms: t0.elapsed().as_secs_f64() * 1e3, ..m };
@@ -602,6 +613,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         bought: Vec::new(),
         precise: Default::default(),
         sim_variant: variant.is_some(),
+        run: asked::now(),
         mounted: file.items.iter().any(|i| matches!(i, Item::Settings { kind, .. } if kind.name == "mounted")),
     };
     let mut model = Model {
@@ -632,6 +644,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         makings: Vec::new(),
         strength: Vec::new(),
         heat: Vec::new(),
+        heat_waits: false,
         studied: Vec::new(),
         accepted: Vec::new(),
     };

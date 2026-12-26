@@ -129,6 +129,21 @@ Status: **done** = built, tried and working · **planned** = not written yet
 
 ## Existing lines that now mean something else
 
+Since the accuracy work (December 2026):
+
+- **`ploceus build` solves no simulation.** Such a check says `wait` until `ploceus test design.weave` runs it, all of them or only those named (`ploceus test design.weave safety_factor`).
+- **No coarse answers.** Each is solved finer and finer until it stands still. Closer to its limit than it may be off, a check says `not proven`, which is no pass. `fine: true` on a check does nothing any more, and `--sim fine` and `ploceus bench` are gone.
+- **Buckling is part of every strength answer.** `safety_factor` and `assembly_safety` are never more than how many times the load buckles the part, or the parts together; `deflection`, `stress`, `fatigue` and `creep` grow as a load nears that. A blade bent on edge that tipped over at an eighth of its load had passed with 6.9 to spare.
+- **Round parts are round** in `buckling`, `natural_frequency`, `shake_safety`, `flex_…` and `assembly_…` too. They were solved as the flat facets of their mesh: a 4 mm rod was 15 % too soft. The stress on small round bars was up to 45 % too high in `stress` and `safety_factor`.
+- **A load that cannot be put on the part** stops the check; it was left out with a note.
+- **A force says which way it pushes, a torque about which axis** (`toward`, `around`), or it is an error (E0642) that offers the line to write. A force on a face was taken to push into it, and a torque to turn about its normal, whether that was meant or not. A weight (`load 2 kg on …`) still goes down by itself, and a pressure into its faces.
+- **A load has a unit**: `load 5 N`, `load 5 kg`, `torque 2 N*m`, `pressure 0.2 MPa`, also after a param (`load push N on …`). A plain number was read as N, MPa or N·mm with a note, a tenfold mistake where kilograms or N·m were meant. Now it is an error (E0640) with the lines to choose from.
+- **A fan is what a `fan` line says**, with the way it blows: `fan 40 mm on case.back toward -y`. A bought part with "fan" in its name over an opening was counted as one that blows in, and a fan without `toward` too. Now heat and air are `not proven` until the line is there. In a round hole `toward` was not even read: such a fan always blew in.
+- **The worst case is of all cases.** Where another case loads the part and holds only others, a check without `case:` says so instead of leaving that case out.
+- **`assembly_safety` fails** where any part that is pushed on comes loose, not only the one it is asked of.
+- **What breaks is judged over a depth**, measured for each kind of material (printed plastics 8 to 9 mm into the part, moulded ones 2, wood 3, brittle ones 0.1 to 0.2), not by the highest stress at a point. Metals that give still go by the highest.
+- **Fatigue of printed PLA and polycarbonate** goes by measured printed bars: about 6.7 and 3.6 MPa where 16.5 was allowed.
+
 Since round 27:
 
 - **An outline swept along a `helix`** stays pointing away from the axis, as the guide always said. It rolled over as it climbed, so an auger's flight or a rib round a drum came out twisted. Round wire (springs) is as it was.
