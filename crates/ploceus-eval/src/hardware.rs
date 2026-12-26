@@ -12,7 +12,7 @@ use ploceus_kernel::{Body, ray_hits};
 use crate::catalog::{self, Entry, Item as Bought, Miss};
 use ploceus_lang::Diag;
 use ploceus_lang::diag::Span;
-use ploceus_lang::ast::{File, Item};
+use ploceus_lang::ast::{Expr, ExprKind, File, Item};
 use ploceus_lang::units::trim;
 
 /// One line of the bill of materials.
@@ -45,6 +45,8 @@ pub struct Line {
     /// The reference part that stands for it (`part m reference { m = std.nema17() }`), when it
     /// is not a hardware line.
     pub part: Option<String>,
+    /// The parts drawn in the design that are the thing bought (`as [body, shaft]`).
+    pub drawn: Vec<String>,
     /// Its name in the catalogue with its size; none when the catalogue does not have it.
     pub title: Option<String>,
     /// The words did not say which kind, so this is the usual one.
@@ -111,7 +113,7 @@ pub fn csv(model: &Model) -> String {
     let mut rows: Vec<(u32, String, String, String, String)> = Vec::new();
     for l in &model.hardware {
         let name = l.title.clone().unwrap_or_else(|| l.words.clone());
-        let used = l.note.clone().or_else(|| l.part.clone()).unwrap_or_default();
+        let used = l.note.clone().or_else(|| l.part.clone()).unwrap_or_else(|| l.drawn.join(" + "));
         match rows.iter_mut().find(|r| r.1 == name) {
             Some(r) => {
                 r.0 += l.count;
@@ -629,7 +631,7 @@ fn stack(ev: &Ev, start: Vec3, side: Vec3, dir: Vec3) -> Option<(f64, Vec<String
 
 pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<BomLine> {
     let bom = check_lines(ev, file, model);
-    let mut lines = part_lines(ev);
+    let mut lines = part_lines(ev, model);
     lines.extend(bom);
     lines
 }
@@ -667,7 +669,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
     // Nuts and washers put on bolts (`nut: lock`): lines of their own, after all that are written.
     let mut put_on: Vec<Line> = Vec::new();
     for item in &file.items {
-        let Item::Hardware { words, custom, count, clauses, note, span } = item else { continue };
+        let Item::Hardware { words, custom, count, clauses, note, source, span } = item else { continue };
         let what = words.join(" ");
         // `x{n}`: worked out.
         let sum = match clauses.iter().find(|c| c.kw.name == "count").and_then(|c| c.value.as_ref()) {
@@ -688,12 +690,20 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
         let count = &sum.unwrap_or(*count);
         close(model, open.replace(model.notes.len()));
         let th = thing(words, *custom, &own);
-        model.hardware.push(line(&th, *span, *count, &what, note));
+        let mut l = line(&th, *span, *count, &what, note);
+        l.source = source.clone().or(l.source);
+        l.drawn = stands_for(ev, clauses);
+        let is_drawn = !l.drawn.is_empty();
+        model.hardware.push(l);
         if let (Err(m), false) = (&th.item, *custom) {
             ev.diags.push(catalog::unknown(&what, m, *span));
         }
         bom.push(BomLine { count: *count, what: format!("{what}{}", note.as_ref().map(|n| format!(" ({n})")).unwrap_or_default()), kind: BomKind::Bought });
         let Some(at) = clauses.iter().find(|c| c.kw.name == "at").and_then(|c| c.value.as_ref()) else {
+            // (Drawn where it goes, it is checked against the rest as a part.)
+            if is_drawn {
+                continue;
+            }
             model.notes.push(crate::Note::new("N0201", format!("hardware: {count}x {what} (not placed: add `at part.holes` to check it against the holes it goes in)")));
             continue;
         };
@@ -1350,8 +1360,12 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
         let more = l.count.saturating_sub(at.len() as u32);
         told.push((t.clone(), at, more));
     }
+    let linked: Vec<String> = model.hardware[mark..].iter().flat_map(|l| l.drawn.iter().cloned()).collect();
     for item in &file.items {
         let Item::Part(p) = item else { continue };
+        if linked.contains(&p.name.name) {
+            continue;
+        }
         let Some(it) = crate::stdparts::bought(ev, p, &own).filter(|_| p.modifiers.iter().any(|(k, _)| k.name == "reference")) else { continue };
         let title = it.label();
         let room = ev.part_index.get(&p.name.name).and_then(|&i| ev.parts.get(i)?.body.as_ref()?.bounds());
@@ -1374,6 +1388,57 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
         model.hardware.push(l);
     }
     bom
+}
+
+/// The parts that are one thing bought, where there are several: they hold each other, and how
+/// they fit and move inside it is its maker's business.
+pub(crate) fn one_thing(file: &File) -> Vec<Vec<String>> {
+    let name = |e: &Expr| if let ExprKind::Name(n) = &e.kind { Some(n.clone()) } else { None };
+    file.items
+        .iter()
+        .filter_map(|i| if let Item::Hardware { clauses, .. } = i { Some(clauses) } else { None })
+        .flat_map(|c| c.iter().filter(|c| c.kw.name == "as"))
+        .filter_map(|c| if let ExprKind::List(l) = &c.value.as_ref()?.kind { Some(l.iter().filter_map(name).collect::<Vec<_>>()) } else { None })
+        .filter(|l| l.len() > 1)
+        .collect()
+}
+
+/// The parts a line says are the thing it buys: `as shock`, `as [body, shaft]`.
+fn stands_for(ev: &mut Ev, clauses: &[ploceus_lang::ast::Clause]) -> Vec<String> {
+    let mut out = Vec::new();
+    for c in clauses.iter().filter(|c| c.kw.name == "as") {
+        let named = match &c.value {
+            Some(Expr { kind: ExprKind::List(l), .. }) => l.iter().collect(),
+            Some(e) => vec![e],
+            None => {
+                ev.diags.push(Diag::error("E0586", "`as` names the reference parts that are the bought thing, like `as shock`; got nothing", c.kw.span));
+                continue;
+            }
+        };
+        for e in named {
+            let i = match ev.eval(e, None, false) {
+                Ok(Value::Part(i)) => i,
+                Ok(v) => {
+                    ev.diags.push(Diag::error("E0586", format!("`as` names the reference parts that are the bought thing, like `as shock`; got {}", v.describe()), e.span));
+                    continue;
+                }
+                Err(Fail::D(d)) => {
+                    ev.diags.push(d);
+                    continue;
+                }
+                Err(_) => continue,
+            };
+            let p = &ev.parts[i];
+            if !p.reference {
+                let d = Diag::error("E0586", format!("`as` names the reference parts that are the bought thing, like `as shock`; got `{}`, which is made here", p.name), e.span);
+                let fix = format!("write `part {} reference … {{`: it is bought, so it is not made, printed or checked for how it is made; it still moves, fits and weighs", p.name);
+                ev.diags.push(d.fix(fix));
+            } else if !out.contains(&p.name) {
+                out.push(p.name.clone());
+            }
+        }
+    }
+    out
 }
 
 /// Give the last line what was said about it since `notes` notes ago.
@@ -1402,6 +1467,7 @@ pub(crate) fn line(th: &Thing, span: Span, count: u32, what: &str, note: &Option
         words: what.to_string(),
         note: note.clone(),
         part: None,
+        drawn: Vec::new(),
         title: it.map(Bought::label),
         assumed: it.is_some_and(|i| i.assumed),
         kind: it.map(|i| i.entry.kind.clone()).unwrap_or_default(),
@@ -1749,10 +1815,11 @@ fn seats(ev: &mut Ev, it: &Bought, what: &str, places: &[(usize, String, Vec<Fra
 }
 
 /// The parts, as lines of the bill of materials.
-pub(crate) fn part_lines(ev: &Ev) -> Vec<BomLine> {
+pub(crate) fn part_lines(ev: &Ev, model: &Model) -> Vec<BomLine> {
     let mut lines: Vec<BomLine> = Vec::new();
     for p in &ev.parts {
-        if p.body.is_none() {
+        // (One that a line buys is there as that.)
+        if p.body.is_none() || model.hardware.iter().any(|l| l.drawn.contains(&p.name)) {
             continue;
         }
         // (A `fixed` part that nothing says the material of is there already: a tank, a bench.)

@@ -439,7 +439,8 @@ impl AssembleState {
             }
         }
         let have = self.shown.as_ref().map(|s| s.of) == Some(kind) || self.empty == Some(kind) || self.job.as_ref().is_some_and(|j| j.0 == kind);
-        if !have && let Some(b) = crate::real::get(kind) {
+        // (Shapes alone do not say how they are made: what is there stays until the build is done.)
+        if !have && let Some(b) = crate::real::get(kind).filter(|b| !b.partial) {
             self.empty = None;
             let (tx, rx) = mpsc::channel();
             let c = ctx.clone();

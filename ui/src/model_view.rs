@@ -110,6 +110,8 @@ pub struct ModelState {
     pick_cache: HashMap<ModelKind, Vec<PickPart>>,
     /// The camera glide (`viewOrbit`): from, to, start.
     glide: HashMap<u32, (Camera, Camera, f64)>,
+    /// How many parts of a design being written were there at the last look.
+    came: usize,
     /// Each part's opacity: eases down for one to see through (`reveal::plan`), and back.
     faint: HashMap<&'static str, f32>,
     /// What the pointer is on in the parts menu.
@@ -361,13 +363,14 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // A design opened from a file: its build on screen and the newest one.
     let real = crate::real::get(kind);
     let built = app.docs.get(&project.id).is_some_and(|d| d.builds_done > 0);
-    let doc_status = app.docs.get(&project.id).map(|d| DocStatus {
-        building: d.building(),
-        conflict: d.conflict,
-    });
+    // (One the agent is still writing builds as it comes.)
+    let draft = app.drafts.get(&project.id).filter(|d| d.shown.is_some());
+    let came = draft.map(|d| d.came.clone()).unwrap_or_default();
+    let written = draft.map(|d| d.since);
+    let doc_status = app.docs.get(&project.id).map(|d| DocStatus { building: d.building().or(written), conflict: d.conflict }).or(written.map(|at| DocStatus { building: Some(at), conflict: false }));
     let menu_up = app.menu.is_some() || app.assemble.is_some();
     // (What moves is known once the design is built.)
-    if app.editor.model.deck.mode == Mode::Motion && real.is_some() && !crate::assembly::moves(kind) {
+    if app.editor.model.deck.mode == Mode::Motion && real.as_ref().is_some_and(|b| !b.partial) && !crate::assembly::moves(kind) {
         app.editor.model.deck.mode = Mode::Parts;
     }
     let motion = app.editor.model.deck.mode == Mode::Motion;
@@ -375,7 +378,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let (Some(rs), Some(renderer)) = (app.rs.clone(), app.renderer.as_mut()) else { return };
     let st = &mut app.editor.model;
     let (was, mode) = (st.deck.was, st.deck.mode);
-    st.deck.locked = app.editor.tour;
+    // (Of one still being written, or in its first build, there is only this to see.)
+    st.deck.locked = app.editor.tour || !built;
     st.deck.step(&ctx, now);
     let (parts_on, checks_on) = (mode == Mode::Parts, mode == Mode::Checks);
     // Checks is drawn over the model as the others show it: the one goes into the other.
@@ -585,6 +589,15 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
     st.checking = checking;
+    // More parts of a design that is being written: all of them in view, unless it was turned by hand.
+    if came.len() != st.came {
+        let more = came.len() > st.came && st.came > 0;
+        st.came = came.len();
+        let at = st.glide.get(&project.id).map_or(view.cam, |g| g.1);
+        if more && fit::fitted(fits, &at) {
+            st.glide.insert(project.id, (view.cam, fit::add(fits, framer.all(&at)), now));
+        }
+    }
     // The camera glide (`viewOrbit`); dragging or zooming stops it.
     if let Some((from, to, start)) = st.glide.get_mut(&project.id).map(|g| {
         fit::keep(fits, &mut g.1, ws.size(), room_to);
@@ -697,6 +710,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         let there: f32 = if aside && comparing { 0.22 } else if aside { 0.0 } else { 1.0 };
         let there = if st.spot.is_some() { there.min(0.16) } else { there };
         let v = *v * widgets::tween(&ctx, ui.scope_id().with(("aside", project.id, r.name)), there, 0.36, widgets::cubic_in_out);
+        // (One the agent has just written comes in.)
+        let v = v * came.iter().find(|c| c.0 == r.name).map_or(1.0, |c| widgets::ease((widgets::elapsed(&ctx, c.1) / 0.5).clamp(0.0, 1.0)));
         if v < 1.0 {
             opacity.push((r.name, v));
         }
@@ -968,7 +983,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if let Some(gone) = leaving.filter(|m| *m != Mode::Checks) {
         card(app, ui, &o, gone);
     }
-    if built && away < 1.0 {
+    if (built || has_parts) && away < 1.0 {
         // (It leaves as the card under it does.)
         let (mut cui, tf) = o.layer(ui, "deck-top", 0.24, vec2(if checks_on { 0.0 } else { -400.0 }, 0.0));
         let deck = &mut app.editor.model.deck;

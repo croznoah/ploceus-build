@@ -232,6 +232,8 @@ pub struct Row {
     /// Every line that buys the same, and the reference parts that stand for them (`bought`).
     pub lines: Vec<usize>,
     pub parts: Vec<&'static str>,
+    /// Those of them its line says are the thing (`as [body, shaft]`).
+    pub drawn: Vec<&'static str>,
     pub qty: u32,
     design: Option<String>,
     look: Vec<(String, String)>,
@@ -262,6 +264,7 @@ pub fn rows(b: &crate::real::Build) -> Vec<Row> {
             *n += 1;
             let name = l.title.as_deref().map_or_else(|| crate::model_view::pretty(&l.words), |t| american(t).into_owned());
             let (short, spec) = name_and_size(&name);
+            let drawn: Vec<&'static str> = l.drawn.iter().map(|p| crate::real::intern(p)).collect();
             Row {
                 line: i,
                 key: crate::real::intern(&format!("hardware:{}:{n}", l.words)),
@@ -272,12 +275,13 @@ pub fn rows(b: &crate::real::Build) -> Vec<Row> {
                 kind: l.kind.clone(),
                 nut: false,
                 lines: vec![i],
-                parts: l.part.iter().map(|p| crate::real::intern(p)).collect(),
+                parts: l.part.iter().map(|p| crate::real::intern(p)).chain(drawn.iter().copied()).collect(),
                 qty: l.count,
-                design: l.design.clone(),
+                design: if drawn.is_empty() { l.design.clone() } else { Some(shelf::drawn(b, &drawn)) },
                 look: l.look.clone(),
                 dims: l.dims.clone(),
-                part: l.part.as_deref().map(crate::real::intern),
+                part: l.part.as_deref().map(crate::real::intern).or(drawn.first().copied()),
+                drawn,
                 at: l.at.clone(),
                 note: l.note.as_deref().map(|n| american(n).into_owned()),
                 assumed: l.title.is_some() && l.assumed,
@@ -322,6 +326,7 @@ pub fn bought(b: &crate::real::Build) -> Vec<Row> {
                 kind: "nut".into(),
                 nut: true,
                 parts: vec![],
+                drawn: vec![],
                 part: None,
                 qty: at.len() as u32,
                 design: Some(design.clone()),

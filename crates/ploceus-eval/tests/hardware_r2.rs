@@ -184,3 +184,52 @@ fn a_cut_into_a_pivot_wall_is_warned_whichever_comes_first_but_not_a_mouth_or_a_
     let m = evaluate("part fork material PETG {\n  bar  = box(x: 30, y: 20.6, z: 18) at {x: 0, y: 0, z: 0}\n  pin  = cut hole(d: 4.4) on bar.side(+y) at {x: 0, z: 9} through\n  slot = cut box(x: 20, y: 8.6, z: 30) at {x: 8, y: 0, z: -5}\n}\nhardware M4x25 socket x1 at fork.pin\n");
     assert!(!has(&m, "W0731"), "{:#?}", msgs(&m));
 }
+
+/// A shock put together from three reference parts, bought as one.
+const SHOCK: &str = "param eye = 8\npart mount material al6061 made: machined {\n  b = box(40, 30, h: 10)\n  h = cut hole(d: eye + 0.2) through on b.top\n}\npart shock_body reference material al6061 { body = cylinder(d: 40, h: 90) at {z: 10} }\npart shaft reference material steel { rod = cylinder(d: 10, h: 100) at {z: 60} }\npart spring reference material steel { coil = tube(od: 54, id: 44, h: 80) at {z: 15} }\nassembly { shaft slide +z range [0, 20] }\n";
+
+#[test]
+fn parts_drawn_can_be_one_thing_to_buy() {
+    let m = evaluate(&format!("{SHOCK}hardware \"Air shock, 190x45 mm\" x1 as [shock_body, shaft, spring] @\"https://example.com/shock\" \"rear\"\n"));
+    assert!(m.diags.is_empty(), "{:?}", msgs(&m));
+    let l = &m.hardware[0];
+    assert_eq!((l.drawn.join(" "), l.source.as_deref(), l.note.as_deref()), ("shock_body shaft spring".into(), Some("https://example.com/shock"), Some("rear")));
+    let bom = note(&m, "bill of materials");
+    assert!(bom.ends_with("; buy Air shock, 190x45 mm (rear)"), "{bom}");
+    assert!(ploceus_eval::hardware::csv(&m).contains("buy,1,\"Air shock, 190x45 mm\",,https://example.com/shock,rear\n"));
+    // Without the link they are three things of nobody's, and what each does by itself is told.
+    let m = evaluate(SHOCK);
+    assert!(note(&m, "bill of materials").ends_with("; not made here shock_body, shaft, spring"));
+    assert!(has(&m, "W0570") && has(&m, "W0548"), "{:?}", msgs(&m));
+}
+
+#[test]
+fn what_is_bought_is_not_made_here() {
+    for (as_, got) in [("mount", "got `mount`, which is made here"), ("mount.b", "got feature `b`"), ("", "got nothing")] {
+        let m = evaluate(&format!("{SHOCK}hardware \"Air shock\" x1 as {as_}\n"));
+        assert!(m.diags.iter().any(|d| d.code == "E0586" && d.message.ends_with(got)), "{as_}: {:?}", msgs(&m));
+    }
+    // A thing of the catalogue drawn by hand is bought once, by its line.
+    let m = evaluate(&format!("{SHOCK}part b reference {{ race = std.bearing(608) at {{x: 100}} }}\nhardware 608 bearing x2 as b\n"));
+    assert_eq!(m.hardware.iter().map(|l| (l.count, l.drawn.len())).collect::<Vec<_>>(), [(2, 1)], "{:?}", msgs(&m));
+}
+
+#[test]
+fn shapes_are_there_before_the_checks() {
+    use std::{cell::RefCell, rc::Rc};
+    let src = format!("{SHOCK}check height(mount) == 10\nhardware \"Air shock\" x1 as shaft\n");
+    let early: Rc<RefCell<Option<ploceus_eval::Model>>> = Rc::default();
+    let to = early.clone();
+    let whole = ploceus_eval::progress::evaluate_showing(&src, None, move |m| *to.borrow_mut() = Some(m));
+    let early = early.take().expect("the shapes");
+    assert_eq!((early.parts.len(), early.checks.len(), early.hardware.len()), (4, 0, 0));
+    assert_eq!((whole.parts.len(), whole.checks.len(), whole.hardware.len()), (4, 1, 1));
+    let shapes = ploceus_eval::progress::shapes(&src, None);
+    assert!(shapes.checks.is_empty() && shapes.notes.iter().all(|n| !n.starts_with("motion")));
+    for (a, b) in whole.parts.iter().zip(early.parts.iter().zip(&shapes.parts)) {
+        let v = |p: &ploceus_eval::PartModel| p.mass_props().map(|m| m.volume.to_bits());
+        assert!(v(a) == v(b.0) && v(a) == v(b.1), "{}", a.name);
+    }
+    // And they are not taken for the whole design by the next build of it.
+    assert_eq!(evaluate(&src).checks.len(), 1);
+}

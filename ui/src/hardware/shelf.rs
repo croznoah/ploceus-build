@@ -96,6 +96,9 @@ pub fn model(ctx: &egui::Context, design: &str, look: &[(String, String)]) -> Lo
         *used = now;
         return l.clone();
     }
+    if design.starts_with(DRAWN) {
+        return Load::Nothing;
+    }
     if s.models.len() >= KEEP {
         let mut used: Vec<u64> = s.models.values().filter(|m| !matches!(m.0, Load::Building)).map(|m| m.1).collect();
         used.sort_unstable();
@@ -116,6 +119,44 @@ pub fn model(ctx: &egui::Context, design: &str, look: &[(String, String)]) -> Lo
         ctx.request_repaint();
     });
     Load::Building
+}
+
+/// How the name of a model starts that is not built from a design but drawn in this one.
+const DRAWN: &str = "drawn:";
+
+/// The model of a thing that these parts of the design are: what it is called here.
+pub fn drawn(b: &crate::real::Build, parts: &[&'static str]) -> String {
+    let key = format!("{DRAWN}{}:{}", b.revision, parts.join("+"));
+    let mut s = shelf().lock().unwrap();
+    s.clock += 1;
+    let now = s.clock;
+    if !s.models.contains_key(&key) {
+        let load = of_parts(parts.iter().filter_map(|p| b.part(p))).map_or(Load::Nothing, |m| Load::Ready(Arc::new(m)));
+        s.models.insert(key.clone(), (load, now));
+    }
+    key
+}
+
+fn of_parts<'a>(parts: impl Iterator<Item = &'a crate::real::Part>) -> Option<Model> {
+    let mut m = Model { tris: vec![], mats: vec![], lo: Vec3::MAX, hi: Vec3::MIN };
+    for p in parts {
+        let p = p.solid();
+        let (_, rough, metal) = material(p.material.as_deref().unwrap_or("steel"));
+        let mut mat = |c: Color32| {
+            m.mats.iter().position(|x| x.srgb == c && x.rough == rough).unwrap_or_else(|| {
+                let ch = |v: u8| srgb_to_linear(v as f32 / 255.0);
+                m.mats.push(Mat { srgb: c, color: vec3(ch(c.r()), ch(c.g()), ch(c.b())), rough, metal });
+                m.mats.len() - 1
+            })
+        };
+        let whole = p.color.map(&mut mat);
+        let faces: Vec<usize> = p.look.iter().map(|c| mat(*c)).collect();
+        for ((t, n), f) in p.tris.iter().zip(&p.normals).zip(&p.tri_face) {
+            m.tris.push(Tri { p: *t, n: *n, m: faces.get(*f as usize).copied().or(whole).unwrap_or(0) });
+        }
+        (m.lo, m.hi) = (m.lo.min(p.lo), m.hi.max(p.hi));
+    }
+    (!m.tris.is_empty()).then_some(m)
 }
 
 /// What a feature is made of, by the innermost name `look` has: `body.insert` before `body`.

@@ -26,6 +26,7 @@ mod chat;
 mod chrome;
 mod code;
 mod data;
+mod draft;
 mod home;
 mod vcs;
 mod drive_thumbs;

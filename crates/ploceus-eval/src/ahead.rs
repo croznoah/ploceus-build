@@ -114,6 +114,7 @@ impl Ev {
             endless: self.endless.clone(),
             held_loads: self.held_loads.clone(),
             screwed: self.screwed.clone(),
+            one_thing: self.one_thing.clone(),
             bought: self.bought.clone(),
             precise: self.precise.clone(),
             reads,

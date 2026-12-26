@@ -2292,6 +2292,10 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
     for h in &mut hits {
         h.6 = own_names(ev, joints, &h.6);
     }
+    hits.retain(|h| {
+        let of: Vec<&str> = h.6.split('`').skip(1).step_by(2).filter_map(|w| w.split('.').next()).collect();
+        of.len() < 2 || !ev.one_thing.iter().any(|t| of[..2].iter().all(|p| t.iter().any(|x| x == p)))
+    });
     let mut teeth: Vec<(String, String)> = Vec::new();
     hits.retain(|(name, _, _, _, _, _, at)| {
         let still = name.split([' ', '(']).next().unwrap_or(name);

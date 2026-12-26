@@ -228,7 +228,13 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     let scene = boxes.iter().flatten().fold(None, |acc: Option<(Vec3, Vec3)>, (lo, hi)| Some(acc.map_or((*lo, *hi), |(a, b)| (a.min(*lo), b.max(*hi)))));
     let Some(scene) = scene else { return 0 };
     let r1 = |x: f64| trim((x * 10.0).round() / 10.0);
-    let mounted = mounted_refs(ev, file, &boxes);
+    let mut mounted = mounted_refs(ev, file, &boxes);
+    // Of what is bought as one thing, the lowest part carries the others.
+    for t in &ev.one_thing {
+        let of: Vec<usize> = t.iter().filter_map(|p| ev.part_index.get(p).copied()).filter(|&i| boxes.get(i).is_some_and(|b| b.is_some())).collect();
+        let low = of.iter().copied().min_by(|&a, &b| boxes[a].unwrap().0.z.total_cmp(&boxes[b].unwrap().0.z));
+        of.iter().filter(|&&i| Some(i) != low).for_each(|&i| mounted[i] = true);
+    }
 
     // Reference parts touching nothing, over something: they fall.
     let floating: Vec<usize> = (0..n)

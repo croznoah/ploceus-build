@@ -27,7 +27,9 @@ pub enum Item {
     /// `hardware M3x14 countersunk x4 at lid.screws nut: box.nuts "note"`
     /// (`custom`: named in quotes, so not one of the catalogue's.)
     /// (`x{n}`: `count` is 0, and a clause `count` says it.)
-    Hardware { words: Vec<String>, custom: bool, count: u32, clauses: Vec<Clause>, note: Option<String>, span: Span },
+    /// `hardware "Air shock 190x45" x1 as [body, shaft] @"https://…"`: the parts that are the
+    /// bought thing, and where it is sold.
+    Hardware { words: Vec<String>, custom: bool, count: u32, clauses: Vec<Clause>, note: Option<String>, source: Option<String>, span: Span },
     /// `weld arm to base fillet 4 mm`, `weld a to b butt checked`: how two parts that touch are
     /// joined (`size`: a fillet's leg), all round where they meet or only by the faces `on` names.
     Weld { a: Expr, b: Expr, kind: Ident, size: Option<Expr>, checked: bool, on: Option<Expr>, span: Span },

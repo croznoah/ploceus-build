@@ -390,7 +390,7 @@ fn bought(app: &mut App, ctx: &Context, d: &mut Dialog, key: &str) -> bool {
         if let Some(x) = d.thing.take() {
             x.forget(app);
         }
-        d.thing = Some(detail::Solid::start(ctx, &row));
+        d.thing = Some(detail::Solid::start(ctx, &row, kind.and_then(crate::real::get).as_deref()));
     }
     let mut thing = d.thing.take().expect("just made");
     thing.poll(now);

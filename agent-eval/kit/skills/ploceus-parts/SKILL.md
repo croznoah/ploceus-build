@@ -125,9 +125,23 @@ part case material PETG {
 
 `at pi.holes` is one point per hole; a connector is its centre, seen from the wall it comes out of. The build reports what touches the board and any overlap.
 
-## Your own bought parts
+## Bought parts the catalogue does not have
 
-A thing the catalogue does not have goes in the design as a `catalog`: a component with a table of sizes. Copy the numbers from its datasheet and name the sheet; write `none` for one it does not give.
+Model it as `reference` parts, as many as it has pieces that move or matter, and list it with its name and size in quotes, the parts that are it, and the page its sizes are from:
+
+```
+part mount material al6061 made: machined {
+  base = box(60, 40, h: 10)
+}
+part shock_body reference material al6061 { body = cylinder(d: 40, h: 90) on mount.base.top }
+part shaft reference material steel { rod = cylinder(d: 10, h: 100) at {z: 60} }
+assembly { shaft slide +z range [0, 20] }
+hardware "Air shock, 190x45 mm" x1 as [shock_body, shaft] @"https://example.com/shock"
+```
+
+It is then one item to buy, with its picture and link, and no longer "not made here". `as` takes one part or several; they count as held together, and how they run inside each other is not checked. The count is how many to buy (`x4 as tyre` with one of them drawn). `at mount.holes` can be on the line too. List only what the user has to buy for this design, not the phone or bike it is for.
+
+A thing that comes in several sizes, or whose hole you want by name, goes in the design as a `catalog`: a component with a table of sizes. Copy the numbers from its datasheet and name the sheet; write `none` for one it does not give.
 
 ```
 catalog knob "Volume knob" @"https://example.com/knob.pdf" {

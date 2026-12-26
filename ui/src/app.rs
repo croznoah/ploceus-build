@@ -121,6 +121,8 @@ pub struct App {
     thumb_targets: Vec<(data::ModelKind, crate::viewer::Target)>,
     /// Designs opened from `.weave` files, by project id.
     pub docs: std::collections::HashMap<u32, crate::real::Doc>,
+    /// New designs whose file the agent is still writing: what there is of them.
+    pub drafts: std::collections::HashMap<u32, crate::draft::Draft>,
     /// The "Open file" prompt (a path typed in; there is no native dialog yet).
     pub open_prompt: Option<String>,
     shot: Option<Shot>,
@@ -173,6 +175,7 @@ impl App {
             picked: None,
             thumb_targets: vec![],
             docs: Default::default(),
+            drafts: Default::default(),
             open_prompt: None,
             shot: None,
             frame: 0,
@@ -442,7 +445,10 @@ impl App {
         }
         let Some(p) = self.projects.iter_mut().find(|p| p.id == id && p.file.is_none()) else { return };
         let Ok(doc) = crate::real::Doc::open(id, path.clone()) else { return };
-        p.model = doc.kind();
+        // (What was shown of it as it was written stays until its first build is in.)
+        if self.drafts.get(&id).is_none_or(|d| d.shown.is_none()) {
+            p.model = doc.kind();
+        }
         p.file = Some(path.clone());
         self.docs.insert(id, doc);
         home::remember(self, &path);
@@ -560,6 +566,7 @@ impl App {
         for ev in events {
             match ev {
                 crate::real::Event::Swapped { id, old, new } => {
+                    let old = self.drafts.remove(&id).and_then(|d| d.shown).unwrap_or(old);
                     let named = |d: Option<(String, Option<String>)>| d.map(|(name, desc)| desc.unwrap_or_else(|| name.replace('_', " ")));
                     let title = named(crate::real::get(new).and_then(|b| b.design.clone()));
                     let before = named(crate::real::get(old).and_then(|b| b.design.clone()));
@@ -569,7 +576,7 @@ impl App {
                         // whenever that line changes while the title still follows it (a title
                         // the user typed themself is kept).
                         if let Some(title) = title {
-                            let first = matches!(old, data::ModelKind::File { rev: 0, .. });
+                            let first = matches!(old, data::ModelKind::File { rev: 0, .. }) || matches!(new, data::ModelKind::File { rev: 1, .. });
                             if first || before.as_deref() == Some(p.title.as_str()) {
                                 p.title = title;
                             }
@@ -587,6 +594,46 @@ impl App {
                     let name = self.docs.get(&id).map(|d| d.file_name()).unwrap_or_default();
                     self.notify(format!("{name} changed on disk; your unsaved edits are kept (Code tab: Revert to take the file)."));
                 }
+            }
+        }
+    }
+
+    /// Show the parts of new designs as the agent writes them.
+    fn step_drafts(&mut self, ctx: &Context) {
+        let now = ctx.input(|i| i.time);
+        let news: Vec<(u32, data::ModelKind)> = self.projects.iter().filter(|p| p.file.is_none() && self.editor.chat.working_on(p.id)).map(|p| (p.id, p.model)).collect();
+        for (id, model) in news {
+            let new = if let Some((file, text)) = self.editor.chat.drafting(id) {
+                let folder = self.editor.chat.folder(id).map(std::path::Path::to_path_buf);
+                self.drafts.entry(id).or_insert_with(|| crate::draft::Draft::new(model, now)).step(ctx, file, text, folder, now)
+            } else {
+                self.drafts.get_mut(&id).is_some_and(|d| d.take(now))
+            };
+            if new && let Some(shown) = self.drafts.get(&id).and_then(|d| d.shown) {
+                self.show_draft(id, model, shown);
+            }
+        }
+        // Nothing came of it: the turn is over, and there is no file.
+        let over: Vec<u32> = self.drafts.keys().copied().filter(|&id| !self.editor.chat.working_on(id) && self.projects.iter().find(|p| p.id == id).is_none_or(|p| p.file.is_none())).collect();
+        for id in over {
+            if let Some(d) = self.drafts.remove(&id)
+                && let Some(shown) = d.shown
+            {
+                self.show_draft(id, shown, d.before);
+            }
+        }
+    }
+
+    fn show_draft(&mut self, id: u32, old: data::ModelKind, new: data::ModelKind) {
+        if let Some(p) = self.projects.iter_mut().find(|p| p.id == id) {
+            p.model = new;
+        }
+        if old != data::ModelKind::Empty {
+            self.forget_model(old);
+        }
+        for (design, m) in self.editor.models_mut() {
+            if design.is_none_or(|d| d == id) {
+                m.rebuilt(old, new);
             }
         }
     }
@@ -993,6 +1040,14 @@ impl App {
                     self.agent_file(id, std::path::Path::new(arg));
                 }
             }
+            "writes" => {
+                let (file, part) = arg.split_once('@').unwrap_or((arg, "100"));
+                if let (Some(id), Ok(text)) = (self.active, std::fs::read_to_string(file)) {
+                    let n = text.len() * part.parse::<usize>().unwrap_or(100).min(100) / 100;
+                    let n = (0..=n).rev().find(|&n| text.is_char_boundary(n)).unwrap_or(0);
+                    self.editor.chat.writing_scene(id, &text[..n], ctx.input(|i| i.time));
+                }
+            }
             "maximize" => ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true)),
             // `browse:https://…`: open a page in the research browser.
             "browse" => {
@@ -1290,6 +1345,7 @@ impl eframe::App for App {
         if std::mem::take(&mut self.editor.chat.open_settings) {
             self.settings = Some(settings::SettingsState::at(settings::Tab::Agents));
         }
+        self.step_drafts(ctx);
         for (id, path) in std::mem::take(&mut self.editor.chat.files) {
             self.agent_file(id, &path);
         }
