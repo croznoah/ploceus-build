@@ -479,6 +479,22 @@ fn quiet(ui: &mut Ui, t: &Theme, at: egui::Pos2, align: Align2, salt: &str, ic: 
     resp
 }
 
+/// The macOS panel to open a design with, for `osascript`: it takes a file or a folder, where
+/// AppleScript's own `choose file` takes files only. Cancelled, it fails, as that does.
+const OPEN_PANEL: &str = "
+ObjC.import('AppKit');
+const app = $.NSApplication.sharedApplication;
+app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
+const panel = $.NSOpenPanel.openPanel;
+panel.canChooseFiles = true;
+panel.canChooseDirectories = true;
+panel.allowsMultipleSelection = false;
+panel.message = 'Open a design, its folder, or a STEP file';
+app.activateIgnoringOtherApps(true);
+if (panel.runModal != 1) throw 'cancelled';
+panel.URL.path.js;
+";
+
 /// Open design… (`save` false) or New design (`save` true, asking for the new
 /// design's folder: its name and where it goes): the system's file picker where there is one (zenity or kdialog on
 /// Linux, the Finder on macOS), else the typed-path prompt for opening and a new
@@ -491,12 +507,11 @@ fn pick_file(app: &mut App, save: bool) {
     let fresh = (1..).map(|n| if n == 1 { "New design".to_string() } else { format!("New design {n}") }).find(|n| !folder.join(n).exists()).unwrap_or_default();
     let start = folder.join(&fresh).display().to_string();
     let cmd: Option<(&str, Vec<String>)> = if cfg!(target_os = "macos") {
-        let script = if save {
-            format!("POSIX path of (choose file name with prompt \"Name the new design's folder\" default name \"{fresh}\" default location POSIX file \"{}\")", folder.display())
+        Some(("osascript", if save {
+            vec!["-e".into(), format!("POSIX path of (choose file name with prompt \"Name the new design's folder\" default name \"{fresh}\" default location POSIX file \"{}\")", folder.display())]
         } else {
-            "POSIX path of (choose file with prompt \"Open a Ploceus design or a STEP file\")".to_string()
-        };
-        Some(("osascript", vec!["-e".into(), script]))
+            vec!["-l".into(), "JavaScript".into(), "-e".into(), OPEN_PANEL.into()]
+        }))
     } else if cfg!(unix) && which("zenity") {
         let mut a: Vec<String> = vec!["--file-selection".into()];
         if save {
@@ -726,6 +741,18 @@ fn design_name(stem: &str) -> String {
 }
 
 fn open_path(app: &mut App, ctx: &egui::Context, f: &Path) {
+    // A folder: the design in it. Of several, the first, which is the one named after the folder.
+    if f.is_dir() {
+        let found = designs_in(f);
+        let Some(first) = found.first() else {
+            app.notify(format!("No design in {}: pick a folder with a .weave file in it.", tilde(f)));
+            return;
+        };
+        if found.len() > 1 {
+            app.notify(format!("Opened {}, one of {} designs in this folder.", first.file_name().unwrap_or_default().to_string_lossy(), found.len()));
+        }
+        return open_path(app, ctx, first);
+    }
     if ploceus_eval::import::is_step(&f.to_string_lossy()) && f.is_file() {
         open_step(app, ctx, f);
         return;
