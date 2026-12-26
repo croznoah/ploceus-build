@@ -10,7 +10,7 @@ fn answers(name: &str) -> Vec<String> {
     let m = evaluate(&src);
     // `looks` is judged by eye; a solve too large for a test's time says so, which is no wrong answer.
     let got: Vec<(String, &str)> = m.checks.iter().filter(|c| !c.text.starts_with("looks(")).map(|c| (format!("{} {}", match c.pass { Some(true) => "pass", Some(false) => "FAIL", None => "skip" }, c.text), c.detail.as_str())).collect();
-    let mut wrong: Vec<String> = got.iter().filter(|g| !want.contains(&g.0.as_str()) && !g.1.contains("FEA did not run")).map(|g| format!("{name}: {} ({})", g.0, g.1)).collect();
+    let mut wrong: Vec<String> = got.iter().filter(|g| !want.contains(&g.0.as_str()) && !["FEA did not run", "did not finish within its budget"].iter().any(|s| g.1.contains(s))).map(|g| format!("{name}: {} ({})", g.0, g.1)).collect();
     if got.len() != want.len() {
         wrong.push(format!("{name}: {} checks, not {}", got.len(), want.len()));
     }

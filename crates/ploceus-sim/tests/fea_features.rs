@@ -122,8 +122,8 @@ fn self_weight_and_point_load_balance_the_reactions() {
     .unwrap();
     let weight = 1000.0e-9 * 9.80665 * 1000.0; // kg/m^3 * mm^3 * g
     let rf = r.reactions[0].force;
-    assert!((rf[2] - (weight + 2.0)).abs() < 1e-9, "{rf:?}");
-    assert!((rf[0] + 3.0).abs() < 1e-9, "{rf:?}");
+    assert!((rf[2] - (weight + 2.0)).abs() < 1e-6, "{rf:?}");
+    assert!((rf[0] + 3.0).abs() < 1e-6, "{rf:?}");
     // the point load stays local: the top centre moves more than a top corner
     let c = r.displacement_at([5.0, 5.0, 10.0]).unwrap();
     let k = r.displacement_at([0.0, 0.0, 10.0]).unwrap();

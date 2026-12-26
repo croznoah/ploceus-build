@@ -242,8 +242,8 @@ fn default_budget_is_respected_on_a_detailed_part() {
     if r.budget_exhausted {
         assert!(r.summary().iter().any(|s| s.contains("allowance")), "{:?}", r.summary());
     }
-    assert!(r.stats.cg_residual <= 1e-8, "{:?}", r.stats);
-    assert!((r.reactions[0].force[0] + 100.0).abs() < 1e-6 && (r.reactions[0].force[2] - 200.0).abs() < 1e-6);
+    assert!(r.stats.cg_residual <= 1e-6, "{:?}", r.stats);
+    assert!((r.reactions[0].force[0] + 100.0).abs() < 1e-3 && (r.reactions[0].force[2] - 200.0).abs() < 1e-3);
 }
 
 /// Points outside the part have no value (not a nearest-element guess).

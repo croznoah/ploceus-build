@@ -501,7 +501,8 @@ impl Default for FeaOptions {
             max_refinements: 4,
             peak_tolerance: 0.03,
             threads: 0,
-            solver_tolerance: 1e-8,
+            // (A hundredth of this moves no figure of a report; the mesh is good to a few parts in a hundred.)
+            solver_tolerance: 1e-6,
             max_tets: 400_000,
             work_tets: (2.0 * TETS_PER_S) as usize,
             first_max_tets: None,
@@ -1680,19 +1681,7 @@ fn kin_of(mesh: &QuadMesh, worth: f64) -> std::sync::Arc<crate::multigrid::Kin> 
 pub(crate) fn system_of(mesh: &QuadMesh, d: &[[f64; 6]; 6], proj: &[[f64; 9]], springs: &[(u32, [f64; 9])], threads: usize, worth: f64) -> std::sync::Arc<System> {
     #[allow(clippy::type_complexity)]
     static SYSTEMS: std::sync::Mutex<Vec<([u64; 2], std::sync::Weak<System>)>> = std::sync::Mutex::new(Vec::new());
-    let mut key = Key::new();
-    key.word(mesh.tets.len() as u64);
-    mesh.tets.iter().for_each(|t| t.chunks_exact(2).for_each(|p| key.word((p[0] as u64) << 32 | p[1] as u64)));
-    mesh.curved.iter().for_each(|&c| key.word(c as u64));
-    key.nums(mesh.nodes.iter().flatten().chain(d.iter().flatten()).chain(proj.iter().flatten()).chain(springs.iter().flat_map(|s| &s.1)));
-    springs.iter().for_each(|s| key.word(s.0 as u64));
-    key.word(worth.to_bits());
-    key.nums(&mesh.scale);
-    key.word(!mesh.through.is_empty() as u64);
-    if let Some(p) = &mesh.printed {
-        p.walls.iter().for_each(|&w| key.word(w));
-        key.word(p.core.stiff.to_bits());
-    }
+    let key = system_key(mesh, d, proj, springs, worth);
 
     static LAST: std::sync::Mutex<Option<std::sync::Arc<System>>> = std::sync::Mutex::new(None);
     /// Some 40 MB.
@@ -1714,6 +1703,24 @@ pub(crate) fn system_of(mesh: &QuadMesh, d: &[[f64; 6]; 6], proj: &[[f64; 9]], s
             made
         },
     )
+}
+
+/// All that the equations of a mesh follow from.
+fn system_key(mesh: &QuadMesh, d: &[[f64; 6]; 6], proj: &[[f64; 9]], springs: &[(u32, [f64; 9])], worth: f64) -> Key {
+    let mut key = Key::new();
+    key.word(mesh.tets.len() as u64);
+    mesh.tets.iter().for_each(|t| t.chunks_exact(2).for_each(|p| key.word((p[0] as u64) << 32 | p[1] as u64)));
+    mesh.curved.iter().for_each(|&c| key.word(c as u64));
+    key.nums(mesh.nodes.iter().flatten().chain(d.iter().flatten()).chain(proj.iter().flatten()).chain(springs.iter().flat_map(|s| &s.1)));
+    springs.iter().for_each(|s| key.word(s.0 as u64));
+    key.word(worth.to_bits());
+    key.nums(&mesh.scale);
+    key.word(!mesh.through.is_empty() as u64);
+    if let Some(p) = &mesh.printed {
+        p.walls.iter().for_each(|&w| key.word(w));
+        key.word(p.core.stiff.to_bits());
+    }
+    key
 }
 
 /// `last`: nodes left to the end ([`System::seen`]); `changes`: the springs will ([`System::relink`]).
@@ -3102,9 +3109,13 @@ fn beside_clamps(near: &mut [bool], model: &Model, problem: &FeaProblem, clamp: 
         let (lo, hi) = bbox(&c);
         (c, lo.map(|x| x - reach), hi.map(|x| x + reach))
     }).collect();
-    for (i, q) in model.mesh.nodes.iter().enumerate().filter(|(i, _)| !near[*i]).map(|(i, q)| (i, *q)).collect::<Vec<_>>() {
-        near[i] = held.iter().any(|(c, lo, hi)| (0..3).all(|k| q[k] >= lo[k] && q[k] <= hi[k]) && dist(q, tetmesh::closest_on_tri(q, c[0], c[1], c[2])) < reach);
-    }
+    let Some(all) = held.iter().map(|h| (h.1, h.2)).reduce(|a, b| (std::array::from_fn(|k| a.0[k].min(b.0[k])), std::array::from_fn(|k| a.1[k].max(b.1[k])))) else { return };
+    let within = |q: &P3, lo: &P3, hi: &P3| (0..3).all(|k| q[k] >= lo[k] && q[k] <= hi[k]);
+    let more = crate::pool::runs(near.len(), 256, |i| {
+        let q = model.mesh.nodes[i];
+        !near[i] && within(&q, &all.0, &all.1) && held.iter().any(|(c, lo, hi)| within(&q, lo, hi) && dist(q, tetmesh::closest_on_tri(q, c[0], c[1], c[2])) < reach)
+    });
+    near.iter_mut().zip(more).for_each(|(n, m)| *n |= m);
 }
 
 /// The peaks over the nodes `keep` leaves (those at sharp edges are out): where the highest left is at
@@ -3334,22 +3345,34 @@ pub(crate) struct StaticSolve {
     pub solve_time: Duration,
 }
 
-pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<Instant>, mesh_deadline: Option<Instant>, max_tets: usize, strict_cap: bool, touching: Option<&[(P3, bool)]>) -> Result<StaticSolve, FeaError> {
-    let t0 = Instant::now();
-    let (mut model, lin) = build_model(problem, size, mesh_deadline, max_tets, strict_cap)?;
-    let mesh_time = t0.elapsed();
-    let t1 = Instant::now();
+/// Where every node goes, and on what it then rests.
+struct Displaced {
+    u: Vec<f64>,
+    touched: Vec<(P3, bool)>,
+    springs: Vec<(u32, [f64; 9])>,
+    node_support: Vec<usize>,
+    cg: sparse::CgReport,
+}
+
+/// What was solved lately, by all it follows from.
+#[allow(clippy::type_complexity)]
+static SOLVED: std::sync::Mutex<Vec<([u64; 2], std::sync::Arc<Displaced>)>> = std::sync::Mutex::new(Vec::new());
+
+/// Numbers kept in `SOLVED` in all (32 MB).
+const SOLVED_NUMBERS: usize = 4_000_000;
+
+fn displaced(model: &mut Model, problem: &FeaProblem, touching: Option<&[(P3, bool)]>, deadline: Option<Instant>) -> Displaced {
     let dim = 3 * model.mesh.nodes.len();
     let mut u = vec![0.0; dim];
     let pushes = problem.supports.iter().any(|s| s.kind == SupportKind::Pushes);
-    let mut cg = if pushes { sparse::CgReport { iterations: 0, rel_residual: 1.0, converged: false, timed_out: false } } else { solve_system(&model, &model.f, &mut u, problem.options.solver_tolerance, deadline) };
+    let mut cg = if pushes { sparse::CgReport { iterations: 0, rel_residual: 1.0, converged: false, timed_out: false } } else { solve_system(model, &model.f, &mut u, problem.options.solver_tolerance, deadline) };
     // Faces that only push: springs under the nodes that press on them and none under those
     // that come away, until each is on its side. The mesh is the same one throughout.
     let mut touched = Vec::new();
     if pushes {
-        let mut rests = Rests::of(&model, problem);
+        let mut rests = Rests::of(model, problem);
         if !model.mesh.through.is_empty() && rests.0.len() > 1100 {
-            rests.gather(&mut model, 900);
+            rests.gather(model, 900);
         }
         let rests = rests;
         let tol = problem.options.solver_tolerance;
@@ -3357,7 +3380,7 @@ pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<I
         // where against firm ones it comes away a row of elements a round. (Or from what
         // touched in the mesh before this one.)
         let mut firm: &[f64] = if touching.is_some() { &[1.0] } else { &[0.01, 0.1, 1.0] };
-        let mut away = touching.map_or_else(|| vec![false; model.mesh.nodes.len()], |t| rests.as_before(&model, t));
+        let mut away = touching.map_or_else(|| vec![false; model.mesh.nodes.len()], |t| rests.as_before(model, t));
         // A sheet as its resting points see it, all else worked out: a round is one small solve.
         let few = !model.mesh.through.is_empty() && (1..=1100).contains(&rests.0.len());
         let mut last: Vec<u32> = rests.0.iter().map(|r| r.0).collect();
@@ -3421,7 +3444,7 @@ pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<I
             system.close(&model.springs, &seen);
             model.equations = std::sync::Arc::new(system).into();
             u.fill(0.0);
-            cg = solve_system(&model, &model.f, &mut u, tol, deadline);
+            cg = solve_system(model, &model.f, &mut u, tol, deadline);
         }
         // Only the springs change from round to round.
         let (firmest, holds) = (model.springs.clone(), model.node_support.clone());
@@ -3436,7 +3459,7 @@ pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<I
             model.equations = equations.into();
             // Which side each is on shows long before the solve is exact: roughly at first,
             // closer where the answer starts from.
-            cg = solve_system(&model, &model.f, &mut u, tol.max(if firm.len() > 1 || last > 0.05 { 3e-2 } else { 1e-3 }), deadline);
+            cg = solve_system(model, &model.f, &mut u, tol.max(if firm.len() > 1 || last > 0.05 { 3e-2 } else { 1e-3 }), deadline);
             let wrong = rests.wrong(&u, &away);
             if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
                 eprintln!("contact: {:.3}% of the push on the wrong side after {} iterations, firm {}", 100.0 * wrong, cg.iterations, firm[0]);
@@ -3449,7 +3472,7 @@ pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<I
             let rough = last > 0.05;
             last = wrong;
             if firm.len() == 1 && wrong < 2e-3 && !rough {
-                cg = solve_system(&model, &model.f, &mut u, tol, deadline);
+                cg = solve_system(model, &model.f, &mut u, tol, deadline);
                 break;
             }
             if firm.len() > 1 && wrong < 0.1 {
@@ -3460,6 +3483,46 @@ pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<I
         }
         touched = rests.0.iter().map(|r| (model.mesh.nodes[r.0 as usize], !away[r.0 as usize])).collect();
     }
+    Displaced { u, touched, springs: model.springs.clone(), node_support: model.node_support.clone(), cg }
+}
+
+pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<Instant>, mesh_deadline: Option<Instant>, max_tets: usize, strict_cap: bool, touching: Option<&[(P3, bool)]>) -> Result<StaticSolve, FeaError> {
+    let t0 = Instant::now();
+    let (mut model, lin) = build_model(problem, size, mesh_deadline, max_tets, strict_cap)?;
+    let mesh_time = t0.elapsed();
+    let t1 = Instant::now();
+    // (The same mesh, held and loaded the same, comes up again where a longer run starts from the mesh a
+    // shorter one ended on.)
+    let mut key = system_key(&model.mesh, &model.d, &model.proj, &model.springs, model.worth);
+    key.nums(model.f.iter().chain([&problem.options.solver_tolerance]));
+    key.nums(problem.supports.iter().filter(|s| s.kind == SupportKind::Pushes).flat_map(|s| &s.triangles).map(|&t| t as f64).collect::<Vec<_>>().iter());
+    touching.iter().copied().flatten().for_each(|(p, on)| {
+        key.nums(p);
+        key.word(*on as u64);
+    });
+    let kept = || SOLVED.lock().unwrap_or_else(|e| e.into_inner());
+    let mut fresh = None;
+    let done = crate::pool::once(
+        key.0,
+        || kept().iter().find(|s| s.0 == key.0).map(|s| s.1.clone()),
+        || {
+            let s = std::sync::Arc::new(displaced(&mut model, problem, touching, deadline));
+            if s.cg.converged {
+                let mut all = kept();
+                all.push((key.0, s.clone()));
+                while all.iter().map(|s| s.1.u.len()).sum::<usize>() > SOLVED_NUMBERS {
+                    drop(all.remove(0));
+                }
+            }
+            fresh = Some(());
+            s
+        },
+    );
+    if fresh.is_none() {
+        model.springs = done.springs.clone();
+        model.node_support = done.node_support.clone();
+    }
+    let (u, touched, cg) = (done.u.clone(), done.touched.clone(), done.cg.clone());
     let solve_time = t1.elapsed();
     Ok(StaticSolve { model, u, touched, cg, mesh_stats: lin.stats.clone(), mesh_time, solve_time })
 }
@@ -3939,6 +4002,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
                 s.cg.iterations
             );
         }
+        let after = Instant::now();
         let mesh = &s.model.mesh;
         let n = mesh.nodes.len();
         let up: Vec<P3> = (0..n).map(|i| [s.u[3 * i], s.u[3 * i + 1], s.u[3 * i + 2]]).collect();
@@ -4008,6 +4072,9 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         } else {
             pv
         };
+        if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
+            eprintln!("    read off in {:?}; {:?} since the start", after.elapsed(), start.elapsed());
+        }
         let eta = (rec.total_err / rec.norm2.max(1e-300)).sqrt();
         let complete = s.cg.converged;
         if !complete && !first {

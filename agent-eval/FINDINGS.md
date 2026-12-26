@@ -1473,3 +1473,6 @@ slots too narrow, a face in two pieces was measured in the air between them, `fl
 
 Left as they are: no room for the press brake's tool in narrow channels and deep trays, tall thin milled ribs, hardware shut inside a part, gear teeth and gyroid cores as walls, two opposite load cases
 as one that reverses (`reversed: true` is there for it).
+
+**Speed after the audit** (`docs/kernel-speed.md`): builds take 0.84 times what they did with the fixes above, 1.21 times what they took before the audit; no answer changed. A part whose mesh is large but can be solved
+(120,000 to 200,000 elements) and has no small detail to leave out is solved now, where it was refused; the first one it was tried on failed its check, 1.7 for 2. Messages about size no longer speak of a time budget.

@@ -383,20 +383,25 @@ fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat:
             // than a tenth of an element (where the lobes of a figure meet, its small dimples).
             // (Far past what solves, a coarse start alone never gets it there: no time spent on it.)
             let mut merge = if n > 4 * cap { 0.1 } else { 0.0 };
-            for k in 0..5 {
-                if merge == 0.0 || k == 0 {
+            // The last try, for a run that may take its time and has no detail to leave out
+            // (`super::lighter` does that): the smallest of these, with as many as a plain mesh
+            // may have.
+            let mut least = (usize::MAX, 1.0, 0.0);
+            let (mut frac, whole) = (0.6, (super::FINE_BUDGET.as_secs_f64() * FINE_TETS_PER_S) as usize);
+            for k in 0..6 {
+                if frac < 1.0 && (merge == 0.0 || k == 0) {
                     start = (start * 0.5 * cap as f64 / est as f64).max(1.0 / 8.0);
                 }
                 let left = Effort { budget: eff.budget.saturating_sub(t0.elapsed()), ..eff };
-                match run_with(pm, body, case, mat, probes, left, false, start, 2.0, 0.6, merge, None, field.as_deref_mut()) {
+                match run_with(pm, body, case, mat, probes, left, false, start, 2.0, frac, merge, None, field.as_deref_mut()) {
                     Ok(mut o) => {
                         if merge > 0.0 {
                             o.notes.push("the smallest facets, where its curved faces meet, were merged for this run: a peak in such a corner may be higher".into());
                         }
                         o.notes.push(format!(
-                            "fine FEA meshed the inside rounds and holes as coarsely as the build does (two elements to a quarter turn, curved onto the exact faces) and started from a coarser mesh: as asked, its first mesh would need about {} tetrahedra, more than mesh and solve in its {} s",
+                            "fine FEA meshed the inside rounds and holes as coarsely as the build does (two elements to a quarter turn, curved onto the exact faces) and started from a coarser mesh: as asked, its first mesh would need about {} tetrahedra, more than the {} it may have",
                             crate::digest::thousands(n as f64),
-                            g(eff.budget.as_secs_f64())
+                            crate::digest::thousands(cap as f64)
                         ));
                         return Ok(o);
                     }
@@ -408,10 +413,20 @@ fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat:
                         let stuck = n2 as f64 > 0.9 * est as f64;
                         est = n2;
                         (faces, thin) = f;
-                        if stuck || start <= 1.0 / 8.0 {
-                            if merge > 0.0 {
+                        if frac == 1.0 {
+                            break;
+                        }
+                        if est < least.0 {
+                            least = (est, start, merge);
+                        }
+                        let stuck = stuck || start <= 1.0 / 8.0;
+                        if k == 4 || stuck && merge > 0.0 {
+                            if eff.short || least.0 > whole || plainer_with(pm, case, &faces).contains("`ignore: [") {
                                 break;
                             }
+                            (est, start, merge) = least;
+                            frac = 1.0;
+                        } else if stuck {
                             merge = 0.1;
                         }
                     }
@@ -426,10 +441,10 @@ fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat:
                 ),
             };
             Err(format!(
-                "FEA would need about {} tetrahedra for `{}` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the {} s fine budget{why}; {}",
+                "FEA would need about {} tetrahedra for `{}` even with its curved faces faceted coarser and a coarse start, more than the {} a fine run may have{why}; {}",
                 crate::digest::thousands(est as f64),
                 pm.name,
-                g(eff.budget.as_secs_f64()),
+                crate::digest::thousands(if eff.short { 0.6 * whole as f64 } else { whole as f64 }),
                 plainer_with(pm, case, &faces)
             ))
         }
@@ -681,7 +696,8 @@ fn given(pm: &crate::PartModel, body: &Body, case: &LoadCase, mut mesh: ploceus_
     // 8: loads are kept by their pattern (`pattern`), the answer scaled to them.
     // 16: wood and sheets are judged each way without what spikes at corners and rims.
     // 9: a force across a bore presses on the half it pushes against, not all round.
-    h.bytes(b"ploceus fea 16");
+    // 17: a solve stops at a residual a hundred times as large.
+    h.bytes(b"ploceus fea 17");
     let load = pattern(pm, case);
     for p in &mesh.positions {
         h.v(*p);

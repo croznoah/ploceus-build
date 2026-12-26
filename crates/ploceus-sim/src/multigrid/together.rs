@@ -9,6 +9,8 @@ use std::collections::VecDeque;
 use std::sync::mpsc::Sender;
 
 const LANES: usize = 4;
+/// The steps whose rate says how many more a load needs.
+const LATELY: usize = 15;
 /// The same number of each lane.
 type W = [f32; LANES];
 type D = [f64; LANES];
@@ -53,8 +55,8 @@ pub(super) struct Lane {
     opts: CgOptions,
     /// It is over: whether for time.
     over: Option<bool>,
-    /// The residual it began with.
-    first: f64,
+    /// The least residual when it had [`LATELY`] steps to go until it looks.
+    lately: f64,
     /// It is to look, after [`LOOK`] steps, whether it had better go on another way.
     looks: bool,
 }
@@ -64,7 +66,7 @@ impl Lane {
     pub fn new(y: Vec<f64>, r: Vec<f64>, size: f64, opts: &CgOptions) -> Lane {
         let n = y.len();
         let rr = dot(&r, &r);
-        Lane { y, r, p: vec![0.0; n], was: vec![0.0; n], size, enough: (opts.tol * size).powi(2), rr, rz: 1.0, it: 0, least: (rr, 0), opts: opts.clone(), over: None, first: rr, looks: false }
+        Lane { y, r, p: vec![0.0; n], was: vec![0.0; n], size, enough: (opts.tol * size).powi(2), rr, rz: 1.0, it: 0, least: (rr, 0), opts: opts.clone(), over: None, lately: rr, looks: false }
     }
     /// Whether it needs no further step. (A few always run, so a spent budget still gives a usable
     /// answer.)
@@ -81,16 +83,20 @@ impl Lane {
     pub fn report(&self) -> CgReport {
         CgReport { iterations: self.it, rel_residual: self.rr.sqrt() / self.size, converged: self.rr <= self.enough, timed_out: self.over == Some(true) }
     }
-    /// How many more steps it needs at the rate it has gone.
+    /// How many more steps it needs at the rate it has gone lately. (The first steps get a residual down
+    /// little or not at all: by all of them it seems to need up to three times what it does.)
     fn left(&self) -> f64 {
-        let (come, all) = ((self.first / self.rr).dln(), (self.first / self.enough).dln());
-        if come > 0.0 { self.it as f64 * (all / come - 1.0) } else { 300.0 }.clamp(0.0, 300.0)
+        let (come, more) = ((self.lately / self.least.0).dln(), (self.least.0 / self.enough).dln());
+        if come > 0.0 { LATELY as f64 * more / come } else { 300.0 }.clamp(0.0, 300.0)
     }
     fn stepped(&mut self, rr: f64) {
         self.rr = rr;
         self.it += 1;
         if rr < 0.98 * self.least.0 {
             self.least = (rr, self.it);
+        }
+        if self.it == LOOK - LATELY {
+            self.lately = self.least.0;
         }
     }
 }

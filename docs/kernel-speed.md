@@ -617,3 +617,42 @@ and a changed number changes the mesh that most of the time goes into.
 The last things tried gave 0 to 4% each. What is left is mostly the finer solves of thin parts,
 where flat elements cost both repair rounds and steps. Fewer elements through a thin wall (shells)
 would be the next real gain, and would change answers.
+
+## After the audit of the checks, from 4aaef394
+
+25 December 2026, 8 threads, 30 GB, Linux. The audit made strength solves right where they had been too kind, mostly by solving again on
+a finer mesh what a coarse one passed by little, and builds were 1.50× the time of 97f288ed for it (45 random past designs,
+back to back; the middle design 1.27×, one in ten over 2.2×). There is also no time budget on checks any more, so none is skipped.
+Three quarters of the time of a build that has loads is steps of the stress solver and the making of its equations.
+
+| Random past designs, back to back | sum | middle design | nine in ten under | over 1.5× |
+|---|---:|---:|---:|---:|
+| 45, before this round, against 97f288ed | 1.50× | 1.27× | 2.2× | |
+| 36 others, after it, against 97f288ed | 1.21× (149 to 180 s) | 1.13× | 1.88× | 9 |
+| 24 others, after it, against 4aaef394 | 0.84× (121 to 102 s) | 0.89× | 1.00× | 0 |
+
+(The same build of the same design takes up to 30% more or less on this laptop: only sums say anything.) What is still slower than 97f288ed is
+mostly parts that a coarse mesh passes by little, which are solved again on a fine one.
+
+Answers: 72 designs that had changed or slowed in the comparison before, 791 checks, no line differs from 4aaef394. After that one thing was changed: a part
+whose mesh came out between 120,000 and 200,000 elements, with no detail to leave out, was refused; it is solved now (one design of the 72).
+
+### What was kept
+
+- A solve stops at a residual of 2.5e-7, not 2.5e-9: a fifth fewer steps. On 222 checks of 20 designs no printed figure moved;
+  at ten times that again, one did.
+- How many more steps a load needs is judged at step 30 by its last fifteen steps, not by all: the guess was up to 1.8 times too
+  high and is right in the middle now, so fewer factors are made that are not worth it.
+- The load cases of a check are worked out side by side: those held only by what is fixed share their equations; those that rest on
+  something have their own, three at a time for the memory.
+- What was solved is kept for the build by all that it follows from: a longer run often begins with the very mesh a shorter one ended on.
+- What rests on something is solved in rounds that differ by a few springs. Where a factor solves it, the factor of the round before
+  leads the next for up to ten steps before another is made.
+- Which nodes a clamp's rim reaches is asked on every thread (1.1 s to 0.4 s on 155,000 elements).
+
+### What was dropped
+
+- Larger factors for loads that get on badly (up to 4e11 multiplications): one design took twice as long.
+- Parts that rest on something boiled down to the points they rest on, as single sheets are: a solid has 300 to 5,000 such points, and
+  their square costs more than the rounds (58 designs of 290 have such parts; the factor would be 5 to 900 billion multiplications).
+- A mesh between the short run's and the full one's: no nearer the full answer than the short one.

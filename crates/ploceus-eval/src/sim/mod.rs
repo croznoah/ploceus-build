@@ -662,13 +662,38 @@ pub(crate) fn rehearse(ev: &mut Ev, file: &File, checks: &[Deferred]) {
     }
     crate::printing::set_loads(cases.clone());
     let probes = probes_of(ev, checks);
-    crate::ahead::each(checks, |d| {
+    let all: Vec<(&Deferred, Vec<LoadCase>)> = checks.iter().flat_map(|d| by_case(ev, &cases, &d.expr).into_iter().map(move |c| (d, c))).collect();
+    crate::ahead::each(&all, |(d, some)| {
         let mut ev = ev.copy();
         ev.vars = d.vars.with(&ev.reads);
         let mut sim = Sim::new(file, &ev, &cases);
         sim.probes = probes.clone();
-        check(&mut ev, &mut sim, &cases, &d.expr);
+        check(&mut ev, &mut sim, some, &d.expr);
     });
+}
+
+/// The cases a check goes through, shared out: each on its own, as those of one part have their
+/// equations in common, which take several loads at once in little more time than one. (Those with
+/// something that only pushes have equations each of their own, which take a lot of memory: so many
+/// at a time.)
+const ONE_WAY: usize = 3;
+fn by_case(ev: &Ev, cases: &[LoadCase], e: &Expr) -> Vec<Vec<LoadCase>> {
+    let one = || vec![cases.to_vec()];
+    let ExprKind::Binary { lhs, .. } = &e.kind else { return one() };
+    let ExprKind::Call { callee, args } = &lhs.kind else { return one() };
+    let ExprKind::Name(n) = &callee.kind else { return one() };
+    if !["deflection", "stress", "safety_factor", "buckling", "fatigue", "creep"].contains(&n.as_str()) {
+        return one();
+    }
+    let Some(i) = structural_part(ev, e) else { return one() };
+    let Ok(its) = cases_of(ev, cases, i, args) else { return one() };
+    let part = &ev.parts[i].name;
+    let (one_way, plain): (Vec<&LoadCase>, Vec<&LoadCase>) = its.into_iter().partition(|c| c.supports.iter().any(|s| s.pushes && &s.part == part));
+    let mut out: Vec<Vec<LoadCase>> = plain.into_iter().map(|c| vec![c.clone()]).collect();
+    for k in 0..one_way.len().min(ONE_WAY) {
+        out.push(one_way.iter().skip(k).step_by(ONE_WAY).map(|c| (*c).clone()).collect());
+    }
+    out
 }
 
 /// Points spread over the faces a load is on, just inside the part, each with the area it stands for.
@@ -1083,7 +1108,7 @@ fn lighter(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg], limit: Option<f64>, le
         with.push(Arg { name: Some(ploceus_lang::ast::Ident { name: "ignore".into(), span: at }), value: Expr { kind: ExprKind::List(gone.iter().map(word).collect()), span: at } });
         match plainer(ev, sim, n, &with, limit, less) {
             Ok(mut m) => {
-                m.detail += &format!(" ({} left out by the build: too fine to solve in its time, and each under 2% of `{part}`)", list(&gone[asked..]));
+                m.detail += &format!(" ({} left out by the build: too fine to solve with them, and each under 2% of `{part}`)", list(&gone[asked..]));
                 return Ok(m);
             }
             Err(e) => said = e,

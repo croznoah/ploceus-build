@@ -1205,6 +1205,8 @@ pub mod worth {
 const MOST: f64 = 1.2e11;
 /// After this many steps a load looks how far it has come.
 const LOOK: usize = 30;
+/// The most steps by a factor of what the equations were before; then they get their own.
+const BY_THE_OLD: usize = 10;
 /// What a step costs beside a factor, in multiplications a node.
 const STEP: f64 = 6e3;
 
@@ -1520,6 +1522,9 @@ pub struct System {
     /// Solved by a factor instead, made in this order (and without the corners' matrix).
     plan: Option<std::sync::Arc<crate::direct::Plan>>,
     factor: std::sync::OnceLock<Made>,
+    /// The factor of these equations with the links and springs they had before ([`Self::relink`]): a few
+    /// steps by it cost less than another, where little has changed.
+    before: std::sync::Mutex<Option<std::sync::Arc<Made>>>,
     /// The memory it was promised, until it is made.
     room: std::sync::Mutex<Option<crate::budget::Room>>,
     /// Nodes that wait to be eliminated ([`Self::seen`]).
@@ -1808,7 +1813,7 @@ impl System {
             eprintln!("    system: {} nodes, {} blocks of {} colours, {threads} threads; elements {:?}", e.nodes, a.parts.len(), order.colours.len(), t.elapsed() - t2);
         }
         let free: Vec<M3> = if !e.changes { Vec::new() } else { order.old.iter().map(|&i| e.free[i as usize]).collect() };
-        System { order, a, corner, flat, ends, held, rigid, threads, ready: Default::default(), plan, factor: Default::default(), room: std::sync::Mutex::new(room), open: e.last.len(), links: Vec::new(), lumps: Vec::new(), bare: Vec::new(), free, slivers: slivers.into_inner(), often: e.worth == worth::OFTEN || !e.last.is_empty(), queue: Default::default(), shape: (!direct).then(|| (e.tets.to_vec(), e.at.to_vec())), late: Default::default(), late_factor: Default::default() }
+        System { order, a, corner, flat, ends, held, rigid, threads, ready: Default::default(), plan, factor: Default::default(), before: Default::default(), room: std::sync::Mutex::new(room), open: e.last.len(), links: Vec::new(), lumps: Vec::new(), bare: Vec::new(), free, slivers: slivers.into_inner(), often: e.worth == worth::OFTEN || !e.last.is_empty(), queue: Default::default(), shape: (!direct).then(|| (e.tets.to_vec(), e.at.to_vec())), late: Default::default(), late_factor: Default::default() }
     }
 
     fn block(&mut self, p: Place) -> &mut M3 {
@@ -1820,7 +1825,9 @@ impl System {
     /// Other links than before, and other springs that hold a node to where it is: as if made with
     /// them.
     pub fn relink(&mut self, links: &[Link], springs: &[(u32, M3)]) {
-        self.factor = Default::default();
+        if let Some(f) = self.factor.take() {
+            *self.before.get_mut().unwrap_or_else(|e| e.into_inner()) = Some(std::sync::Arc::new(f));
+        }
         self.late_factor = Default::default();
         let mut touched: Vec<Place> = Vec::with_capacity(2 * self.bare.len());
         for (p, b) in std::mem::take(&mut self.bare) {
@@ -2229,13 +2236,31 @@ impl System {
             return rep;
         }
         let rep = Team::with(self.threads, |team| {
+            let mut had = 0;
+            let before = || self.before.lock().unwrap_or_else(|e| e.into_inner());
+            if !plain && self.plan.is_some() && self.factor.get().is_none() {
+                let old = before().clone();
+                if let Some(f) = old {
+                    let rep = self.iterate(team, By::Factor(&f), &b, &mut y, &CgOptions { max_iter: opts.max_iter.min(BY_THE_OLD), ..opts.clone() }, None);
+                    if dbg {
+                        eprintln!("multigrid by the factor before: pcg {:?} ({} it), residual {:.1e}", t.elapsed(), rep.iterations, rep.rel_residual);
+                    }
+                    if rep.converged || rep.timed_out {
+                        return rep;
+                    }
+                    had = rep.iterations;
+                }
+                // (Not two of them at a time.)
+                before().take();
+            }
             let by = match &self.plan {
                 _ if plain => By::Own,
                 Some(p) => By::Factor(self.factor.get_or_init(|| self.made(team, p))),
                 None => By::Cycle(self.ready.get_or_init(|| self.cycle(team))),
             };
             let t1 = t.elapsed();
-            let rep = self.iterate(team, by, &b, &mut y, opts, aid);
+            let mut rep = self.iterate(team, by, &b, &mut y, opts, aid);
+            rep.iterations += had;
             if dbg {
                 eprintln!("multigrid setup {t1:?}; pcg {:?} ({} it)", t.elapsed() - t1, rep.iterations);
             }
