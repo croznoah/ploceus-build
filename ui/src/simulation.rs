@@ -5,15 +5,28 @@ mod answers;
 mod faults;
 mod field;
 mod forms;
+mod opening;
 mod panel;
 mod parts;
 mod runs;
-mod sight;
+pub(crate) mod sight;
 pub(crate) mod source;
+mod strained;
 mod strength;
 mod study;
+mod together;
 mod tested;
+mod fatigue;
+mod flexing;
+mod spare;
+mod heat;
+mod motion;
+mod stability;
+mod hot;
+mod vibration;
 mod viewport;
+mod water;
+mod welds;
 
 pub(crate) use answers::unmade_spot;
 pub(crate) use panel::spoken;
@@ -108,6 +121,8 @@ struct Sim {
     /// What of the part moves most in the load shown.
     farthest: String,
     spots_of: Option<(Page, u128)>,
+    /// They were just listed (again, for a part gone back to): the page picks its own anew.
+    relisted: bool,
     /// The faces each of them is about, on the page of how the parts are made.
     lit: Vec<answers::Lit>,
     spot: usize,
@@ -128,6 +143,19 @@ struct Sim {
     fault: Option<faults::Fault>,
     /// What the page of a load listed last: it stays up for as long as the view of it does.
     listed: strength::Listed,
+    shook: vibration::Shook,
+    heated: heat::Heated,
+    tired: fatigue::Tired,
+    hot: hot::Hot,
+    joined: together::Joined,
+    welded: welds::Seen,
+    bent: flexing::Bending,
+    sparing: spare::Sparing,
+    moving: motion::Moving,
+    standing: stability::Standing,
+    wet: water::Wet,
+    /// How much of what a part does not need is taken away in the view (1: all of it).
+    gone: f32,
     /// Where each support holds, for the build and load case shown.
     held: Vec<(String, viewport::Hold)>,
     held_of: Option<(u32, String)>,
@@ -166,7 +194,11 @@ struct Sim {
     wants_spot: Option<usize>,
     wants_go: Option<bool>,
     wants_fault: Option<usize>,
-    wants_left: bool,
+    wants_card: Option<usize>,
+    /// What the part moved runs into, whose card on the Motion page is asked for.
+    wants_hit: Option<String>,
+    wants_gone: Option<f32>,
+    wants_made: bool,
     probe: Option<(usize, u32)>,
     study: field::Study,
     archive: runs::Archive,
@@ -192,7 +224,8 @@ enum Source {
     /// The same, held against how long a check asks it to last.
     Wear(field::Lasting),
     /// How hot the parts get in a case, or how they get there, told of one of them.
-    Heat(String, Option<(Course, &'static str)>),
+    /// `None` where the design has it, or in a place a check puts it.
+    Heat(String, Option<(Course, &'static str)>, Option<&'static str>),
     /// One of the studies with a page of its own.
     Study(study::Asked),
 }
@@ -202,7 +235,7 @@ impl Source {
         match self {
             Source::Load(part, case) => (part, case),
             Source::Wear(l) => (l.part, &l.case),
-            Source::Heat(case, _) => ("", case),
+            Source::Heat(case, ..) => ("", case),
             Source::Study(a) => (a.part, &a.case),
         }
     }
@@ -231,13 +264,25 @@ impl Source {
 impl Sim {
     /// Whether the view marks a reading's place: not a check's, nor a warning's.
     fn on_spot(&self) -> bool {
-        self.selected.is_none() && self.fault.is_none()
+        // (Nor one on a part that is partly gone.)
+        self.selected.is_none() && self.fault.is_none() && self.gone <= 0.
+    }
+    /// What the run of this page found. (A part with nothing to solve has none: what is still there
+    /// is of the page before.)
+    fn told(&self) -> Option<std::sync::Arc<study::Told>> {
+        self.source.as_ref()?;
+        self.study.result.as_ref()?.told.clone()
+    }
+    /// What its colours are called: of a weld loaded over and over, they are of how often it takes that.
+    fn called(&self, m: field::Metric) -> &'static str {
+        let often = || self.study.result.as_ref()?.told.as_ref()?.welded.as_ref()?.cycles;
+        if m == field::Metric::Used && often().is_some() { field::Metric::Wear.name() } else { m.name() }
     }
     /// Whether the mesh is over the colours. (Until it is picked, it stays off those that are of
     /// what is under it.)
     fn meshed(&self) -> bool {
         let welds = self.study.result.as_ref().is_some_and(|f| f.kind == field::Kind::Welds);
-        self.mesh.unwrap_or(!(self.metric == field::Metric::Left || welds && self.metric == field::Metric::Used))
+        self.mesh.unwrap_or(!(self.gone > 0. || welds && self.metric == field::Metric::Used))
     }
     /// The colours the page's places are of (how far it moves has one peak, and no list).
     fn at_peaks(&mut self) {
@@ -309,6 +354,7 @@ impl Sim {
         if page != self.page {
             self.leaving = Some((self.page, now));
             self.spot = 0;
+            self.gone = 0.;
             self.fault = None;
             self.cut = None;
             self.callout = None;
@@ -344,6 +390,28 @@ impl Sim {
     }
     fn picking(&self) -> bool {
         self.form.picking
+    }
+    /// Show what another check of the page asks.
+    fn pick_check(&mut self, i: usize, asks: study::Asked, now: f64) {
+        self.subject = Some(i);
+        (self.selected, self.fault, self.sample) = (None, None, None);
+        self.all_shown = false;
+        self.switch(Source::Study(asks), now);
+    }
+    /// Colours of another of the page's cards.
+    fn switch(&mut self, source: Source, now: f64) {
+        (self.selected, self.fault, self.sample) = (None, None, None);
+        if self.source.as_ref() == Some(&source) {
+            return;
+        }
+        // (What is up stays until the other is there, unless that has other colours.)
+        let past = Some(std::mem::take(&mut self.study)).filter(|s| s.result.is_some() && self.source.as_ref().is_some_and(|s| s.metric() == source.metric()));
+        let spots = std::mem::take(&mut self.spots);
+        self.reset_field();
+        if let Some(past) = past {
+            self.past = Some((past, now));
+            self.spots = spots;
+        }
     }
     fn reset_field(&mut self) {
         self.study = Default::default();
@@ -452,6 +520,16 @@ impl SimulationState {
         sim.wanted = case.map(String::from);
     }
 
+    /// Show what a part runs into as it moves (from the Motion menu): the card of `other`, as the
+    /// build's collision names it, or that part's first.
+    pub(crate) fn open_hit(&mut self, design: u32, part: &'static str, other: Option<String>, now: f64) {
+        let sim = self.sims.entry(design).or_default();
+        sim.go(Page::Part(answers::Group::Motion, part), now);
+        // (It comes from another menu, not from the page Checks was left on.)
+        sim.leaving = None;
+        sim.wants_hit = other;
+    }
+
     /// Whether what is on the model is of the build `of` (its revision), all there and still.
     pub(crate) fn settled(&self, design: u32, of: &str) -> bool {
         self.sims.get(&design).is_some_and(|s| s.built_of == of && s.study.result.is_some() && !s.study.busy() && !s.playing && s.fraction == 1.)
@@ -483,7 +561,10 @@ impl SimulationState {
             "moved" => sim.metric = field::Metric::Displacement,
             "warming" => sim.course = Some(Some(Course::Warms)),
             "cooling" => sim.course = Some(Some(Course::Cools)),
-            "left" => sim.wants_left = true,
+            // `take:0.5`: the slider that takes material away is half way.
+            _ if arg.starts_with("take:") => sim.wants_gone = arg[5..].parse().ok(),
+            // `make`: and it is asked for.
+            "make" => sim.wants_made = true,
             // `spot:2`: the third place in the list, once it is there; `at:0.6`: so far through.
             _ if arg.starts_with("spot:") => sim.wants_spot = arg[5..].parse().ok(),
             // `go:2`: the same, and its locator is clicked; `mark:2`: its row is.
@@ -492,6 +573,8 @@ impl SimulationState {
             // `fix:0`: the first under "The fix" that has a place.
             _ if arg.starts_with("fix:") => sim.wants_fault = arg[4..].parse().ok(),
             _ if arg.starts_with("at:") => sim.hold = arg[3..].parse().ok(),
+            // `card:5`: the card of that check is clicked, once the page has it.
+            _ if arg.starts_with("card:") => sim.wants_card = arg[5..].parse().ok(),
             _ if arg.starts_with("of:") => sim.subject = arg[3..].parse().ok(),
             // `case:heavy_pull`, once the build is there.
             _ if arg.starts_with("case:") => sim.wanted = Some(arg[5..].into()),
@@ -551,7 +634,10 @@ fn read(c: &Check, b: &Build) -> Read {
             .min(r.find(" for ").unwrap_or(r.len()))
             .min(r.find(" through ").unwrap_or(r.len()))
             .min(r.find(" after ").unwrap_or(r.len()))
-            .min(r.find(" to ").unwrap_or(r.len()));
+            .min(r.find(" to ").unwrap_or(r.len()))
+            .min(r.find(" [").unwrap_or(r.len()))
+            // ("4.25 in case resting, the worst of 3")
+            .min(r.find(" in case ").unwrap_or(r.len()));
         // ("66.1 °C 5 min after …": the second is when.)
         let said = r[..end].trim();
         match said.match_indices(' ').nth(1) {
@@ -601,25 +687,10 @@ struct Frame<'a> {
 struct Actions {
     ask: Option<String>,
     write: Option<String>,
-    edit: Option<source::Edit>,
     export: bool,
     /// Build again, for what was not solved in time.
     again: bool,
 }
-impl Actions {
-    /// Queue an edit of the source, or say why it would not read.
-    fn replace(&mut self, text: &str, range: std::ops::Range<usize>, new: String, slip: &mut Option<String>) {
-        let edit = (range, new);
-        match source::parses(text, &edit) {
-            Ok(()) => {
-                *slip = None;
-                self.edit = Some(edit);
-            }
-            Err(e) => *slip = Some(format!("Not changed: {e}")),
-        }
-    }
-}
-
 /// What a warning says, in a few words.
 pub(crate) fn warning(d: &crate::real::Diag) -> String {
     answers::warning(d)
@@ -635,18 +706,6 @@ pub(crate) fn todo(fix: &str) -> String {
 /// The checks that fail, and by how much.
 pub(crate) fn failures(b: &Build) -> Vec<(usize, String)> {
     b.checks.iter().enumerate().filter(|(_, c)| c.pass == Some(false)).map(|(i, c)| (i, answers::failure(c, &read(c, b)))).collect()
-}
-
-/// Make an edit of a design's source, and say what became of it.
-pub(crate) fn change(app: &mut App, id: u32, (range, new): source::Edit, now: f64) {
-    let Some(doc) = app.docs.get_mut(&id) else { return };
-    let clean = !doc.dirty();
-    let r = doc.apply_edit(range, &new, now);
-    app.notify(match r {
-        Ok(()) if clean => "Changed in the design; rebuilding".to_string(),
-        Ok(()) => "Changed in the design (unsaved, with your other edits)".to_string(),
-        Err(_) => "Changed, but the file could not be written".to_string(),
-    });
 }
 
 /// What Checks is drawn in: the Model tab's view, as it is this frame.
@@ -785,23 +844,21 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
                 (k, None) if k.plays() => 0.,
                 _ => 1.,
             };
-            if std::mem::take(&mut sim.wants_left) {
-                sim.metric = field::Metric::Left;
-            }
+            // (Solved again, or for another of its cards, the slider stays where it is.)
+            sim.gone = sim.wants_gone.take().unwrap_or(sim.gone);
         }
     }
     let heat = b.analysis.as_ref().map(|m| m.heat.as_slice()).unwrap_or_default();
     let source = here.zip(sim.page.part()).and_then(|(a, part)| match a.group {
         answers::Group::Strength => choices.get(sim.choice).filter(|c| c.1 == part).map(|&(i, part)| Source::Load(part, cases[i].name.clone())),
-        answers::Group::Fatigue => answers::lasting(&b, &reads, a).map(Source::Wear),
+        answers::Group::Fatigue => found.iter().find(|f| f.group == a.group).and_then(|f| f.part(part)).and_then(|p| fatigue::source(sim, &b, &reads, p)),
         answers::Group::Heat => {
-            // (Settled, unless the check picked or the one that fails is about time.)
-            let asks = sim.subject.filter(|i| a.checks.contains(i)).or_else(|| a.checks.iter().copied().find(|&i| sim.warm.is_none() && b.checks[i].pass == Some(false)));
-            let course = sim.course.unwrap_or_else(|| asks.and_then(|i| answers::over_time(&b.checks[i].text)));
-            // The case picked, the one its check asks about, or the first it is warm in.
-            let first = || found.iter().find(|f| f.group == a.group)?.part(part)?.rows().find_map(|r| if let tested::Pick::Heat(k) = r.pick { Some(k) } else { None });
-            let case = sim.warm.and_then(|k| heat.get(k)).or_else(|| if a.checks.is_empty() { heat.get(first()?) } else { None }).map(|m| m.case.clone());
-            Some(Source::Heat(case.or_else(|| answers::hot_case(&b, heat, a, sim.subject))?, course.map(|c| (c, part))))
+            let own = found.iter().find(|f| f.group == a.group).and_then(|f| f.part(part));
+            // (With none of its own to show, that of what the design asks about.)
+            own.and_then(|p| heat::source(sim, &b, p)).or_else(|| {
+                let course = sim.course.unwrap_or_default().map(|c| (c, part));
+                Some(Source::Heat(answers::hot_case(&b, heat, a, sim.subject).filter(|_| own.is_none_or(|p| !p.rows().any(|r| matches!(r.pick, tested::Pick::Check(_) | tested::Pick::Heat(_)))))?, course, None))
+            })
         }
         g if g.studied() => study::asked(&b, a, Some(part).filter(|p| !p.is_empty()), sim.subject, sim.offer, sim.longer).map(Source::Study),
         _ => None,
@@ -821,9 +878,9 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
                     ploceus_eval::studies::again();
                 }
                 match &source {
-                    Source::Heat(_, course) => {
+                    Source::Heat(_, course, place) => {
                         if let Some(map) = heat.iter().find(|m| m.case == case) {
-                            sim.study.heat(b.clone(), map.clone(), *course, ui.ctx().clone());
+                            sim.study.heat(b.clone(), map.clone(), *course, *place, ui.ctx().clone());
                         }
                     }
                     Source::Study(a) => sim.study.study(b.clone(), doc.text.clone(), doc.path.parent().map(|p| p.to_owned()), a.clone(), ui.ctx().clone()),
@@ -834,7 +891,9 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
                 }
             }
             if let (Source::Wear(l), Some(f), Some(m)) = (&source, &mut sim.study.result, &b.analysis) {
-                f.wear(m, l);
+                if b.part(l.part).is_some_and(|p| f.wear(m, p, l)) {
+                    sim.spots_of = None;
+                }
             }
             if let (Source::Load(part, case), Some(f)) = (&source, &mut sim.study.result)
                 && let Some(a) = answers::strength_of(&b, part, case)
@@ -852,6 +911,9 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     .unwrap_or(sim.choice);
     let choice = choices.get(shown_case).copied();
     list_spots(sim, &b, now);
+    motion::step(sim, &b, &found, ui.ctx(), now);
+    stability::step(sim, &b, &found, ui.ctx(), now);
+    water::step(sim, &b, &found, ui.ctx(), now);
     let text = doc.text.clone();
     let mut actions = Actions::default();
     // The build ran out of time for this page's check, and the page's own run has it now: what is
@@ -914,7 +976,7 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     if stage.away < 1. {
         panel::show(&mut cui, &place, &mut app.editor.model.deck, sim, &t, &frame, &mut actions);
     }
-    let Actions { ask, write, edit, export, again } = actions;
+    let Actions { ask, write, export, again } = actions;
     if export {
         let result = report(&doc.path, &b, sim);
         app.notify(result.unwrap_or_else(|e| format!("Report export failed · {e}")));
@@ -926,11 +988,6 @@ pub(crate) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     if let Some(prompt) = ask {
         app.editor.side_open = true;
         app.editor.chat.suggest(&prompt);
-    }
-    if let Some(edit) = edit
-        && app.docs.get(&id).is_some_and(|d| d.text == text)
-    {
-        change(app, id, edit, now);
     }
     // A new check goes into the source; the design rebuilds from it.
     if let Some(line) = write
@@ -981,10 +1038,12 @@ fn list_spots(sim: &mut Sim, b: &Build, now: f64) {
     let g = of.and_then(|o| o.0.group());
     if let Some(t) = sim.study.result.as_ref().filter(|_| g.is_some_and(solved)).and_then(|f| f.told.clone()) {
         sim.spots = t.spots.clone();
+        sim.relisted = true;
+        if let (Some(G::Vibration | G::HeatStress | G::Flexing), Some(f)) = (g, &sim.study.result) {
+            sim.farthest = b.part(part).and_then(|p| answers::feature_at(p, f.peak(1, 0.))).unwrap_or_default();
+        }
         sim.spots_of = of;
-        // (Of all that was solved together, the page's own part first.)
-        let own = matches!(g, Some(answers::Group::Together | answers::Group::Welds)).then(|| sim.spots.iter().position(|s| parts::names(&s.name, part))).flatten();
-        sim.first_spot(own);
+        sim.first_spot(None);
         return;
     }
     sim.spots = match (g, &sim.study.result, &sim.study.current) {
@@ -1397,6 +1456,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_part_with_nothing_to_solve_does_not_wait_for_the_last_ones_result() {
+        let mut sim = Sim::default();
+        sim.study.result = Some(field::Field { told: Some(Default::default()), ..Default::default() });
+        assert!(sim.told().is_none());
+        sim.source = Some(Source::Load("arm", "main".into()));
+        assert!(sim.told().is_some());
+    }
+
+    #[test]
     fn bezier_matches_reference() {
         // Reference values from an 80-step bisection of the same curves.
         let cases = [(0.1, 0.4011, 0.0948, 0.01972), (0.25, 0.76486, 0.40851, 0.12916), (0.5, 0.96138, 0.8024, 0.5), (0.75, 0.99689, 0.96046, 0.87084)];
@@ -1413,7 +1481,7 @@ mod tests {
     fn the_mesh_goes_on_and_off_over_any_colours() {
         let mut sim = Sim::default();
         assert!(sim.meshed());
-        sim.metric = field::Metric::Left;
+        sim.gone = 0.5;
         assert!(!sim.meshed());
         for _ in 0..2 {
             let was = sim.meshed();
@@ -1430,6 +1498,7 @@ mod tests {
             pass: Some(true),
             detail: "stress(hook) is 14.9 MPa at (2.5, 5, 13) in case main [reduced: …]".into(),
             look: false,
+            with: vec![],
         };
         assert_eq!(read(&c, &b).value.as_deref(), Some("14.9 MPa"));
     }
@@ -1442,6 +1511,7 @@ mod tests {
             pass: Some(true),
             detail: "moves(hook, load: bag, at: hook.tip) is 0.91 mm under 19.6 N at (-25.4, -58.5, 31.4): it settles".into(),
             look: false,
+            with: vec![],
         };
         let r = read(&c, &b);
         assert_eq!(r.value.as_deref(), Some("0.91 mm"));
@@ -1452,6 +1522,7 @@ mod tests {
             pass: Some(true),
             detail: "min_wall(hook) is 4 mm, between `a` and `b` near (-21.8, -2, 21.3)".into(),
             look: false,
+            with: vec![],
         };
         let r = read(&c, &b);
         assert_eq!(r.value.as_deref(), Some("4 mm"));

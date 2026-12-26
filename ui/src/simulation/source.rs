@@ -1,9 +1,4 @@
-//! Edits the Checks tab makes to the design's source, as a range to replace and what goes
-//! there. Lines are found in the text as it is now, never by a build's old positions alone.
-use ploceus_lang::parser::parse;
-use std::ops::Range;
-
-pub type Edit = (Range<usize>, String);
+//! What the Checks tab reads off the lines of a design's source.
 
 /// How much, as written: in `load 2 kg at bracket.lip.top toward -z`, "2 kg".
 pub fn amount(line: &str) -> Option<&str> {
@@ -15,35 +10,16 @@ pub fn amount(line: &str) -> Option<&str> {
     Some(rest[..end].trim())
 }
 
-/// Whether the text still parses with these edits made (so a typing slip is caught before it
-/// is written).
-pub fn parses(src: &str, (range, new): &Edit) -> Result<(), String> {
-    let mut next = src.to_string();
-    next.replace_range(range.clone(), new);
-    let before = parse(src).1.len();
-    match parse(&next).1.into_iter().nth(before) {
-        Some(d) => Err(d.message),
-        None => Ok(()),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    const SRC: &str = include_str!("../../../examples/loaded_bracket.weave");
+    use ploceus_lang::parser::parse;
 
     #[test]
     fn finds_how_much_a_load_line_says() {
         assert_eq!(amount("load 20 N at hook.tip toward -z \"bag\""), Some("20 N"));
         assert_eq!(amount("pressure 0.2 MPa on tank.inside"), Some("0.2 MPa"));
         assert_eq!(amount("fixed a.b"), None);
-    }
-
-    #[test]
-    fn catches_a_typing_slip_before_writing_it() {
-        let k = SRC.find("2 kg at").unwrap();
-        assert!(parses(SRC, &(k..k + 4, "3 kg".into())).is_ok());
-        assert!(parses(SRC, &(k..k + 4, "3 kg)".into())).is_err());
     }
 
     #[test]

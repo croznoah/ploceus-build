@@ -1,0 +1,26 @@
+design cabinet "Small cabinet with a door, a drawer, a flap and a crank"
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }
+part body material PETG color "#8fa3b8" {
+  back  = box(200, 6, h: 120) at {x: 0, y: 40, z: 0}
+  base  = add box(200, 86, h: 6) at {x: 0, y: 0, z: 0}
+  stop_ = add box(6, 20, h: 40) at {x: -85, y: -33, z: 6}
+}
+part door material PETG color "#e8623a" { d = box(4, 60, h: 90) at {x: -40, y: 6, z: 10} }
+part drawer material PETG color "#4a7fc1" {
+  d = box(50, 60, h: 24) at {x: 0, y: 4, z: 7}
+  room = cut pocket(inset: 3, depth: 21) on d.top
+}
+part flap material PETG color "#e3b23c" { f = box(50, 60, h: 5) at {x: 65, y: 4, z: 70} }
+part crank material PETG color "#3c9d7a" { c = box(40, 8, h: 6) at {x: 65, y: 0, z: 20} }
+assembly {
+  door hinge +z at {x: -40, y: 36, z: 10} range [-90, 0]
+  drawer slide -y range [0, 50]
+  flap hinge +x at {x: 65, y: 34, z: 72} range [0, 60]
+  crank hinge +z at {x: 65, y: 0, z: 20} continuous
+}
+check cycle(door)
+check cycle(drawer)
+check holds_at(flap, 30, friction: 5 N*mm)
+check drive_torque(flap) <= 50 N*mm
+check cycle(flap)
+check cycle(crank)

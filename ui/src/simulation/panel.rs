@@ -2,11 +2,11 @@
 //! for each check and its parts that slide in over it (`parts.rs`). Its buttons stay at
 //! the foot; what is between scrolls when it has to. Edits are queued
 //! until the borrowed build has been drawn.
-use super::answers::{self, Answer, Group, Spot, Status};
+use super::answers::{self, Answer, Group, Status};
 use super::tested;
+use super::tested::How;
 use super::*;
 use crate::american::american;
-use crate::cells;
 use crate::model_view::deck::{BACK, Deck, Mode, Slot as Room};
 use crate::theme::alpha;
 use egui::StrokeKind;
@@ -94,18 +94,19 @@ pub(super) fn show(ui: &mut Ui, at: &Place, deck: &mut Deck, sim: &mut Sim, t: &
         }
         let gone = page != sim.page;
         if let Some(g) = page.group() {
-            // (A check of one part goes by its own name: there was nothing to pick from.)
+            // (Of one part there was nothing to pick from: it goes back to the list.)
             let up = page.part().and_then(|p| Some((p, frame.found.iter().find(|f| f.group == g).filter(|f| f.parts.len() > 1)?)));
-            let name = up.map_or(g.name().into(), |(p, _)| tested::title(p));
+            let part = page.part().filter(|p| up.is_some() || !p.is_empty());
+            let name = part.map_or(g.name().into(), tested::title);
             let line = body.with_max_y(top + BACK).translate(vec2(dx, 0.));
             let mut c = widgets::child(ui, line, "back");
             c.set_clip_rect(face.clip.intersect(ui.clip_rect()));
             c.multiply_opacity(op * open);
             if deck.locked {
                 let at = pos2(line.left() + PAD, line.center().y);
-                widgets::text(&c, c.painter(), at, egui::Align2::LEFT_CENTER, &name, crate::theme::sans(13., 500), t.text2);
+                widgets::text(&c, c.painter(), at, egui::Align2::LEFT_CENTER, &part.map_or(name.clone(), |_| format!("{name}  |  {}", g.name())), crate::theme::sans(13., 500), t.text2);
             } else {
-                if deck::back(&mut c, t, line, &name, up.map_or("All checks", |_| g.name()), true, !gone) {
+                if deck::back(&mut c, t, line, &name, part.map(|_| g.name()), up.map_or("All checks", |_| g.name()), true, !gone) {
                     home = Some(up.map_or(Page::List, |_| Page::Group(g)));
                 }
             }
@@ -182,6 +183,13 @@ fn buttons(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, page: Page,
                     ploceus_eval::studies::again();
                 }
                 sim.reset_field();
+            }
+        }
+        // (What the slider took away is asked for as it was set.)
+        Page::Part(Group::Spare, part) if spare::taken(sim, part).is_some() => {
+            let pressed = widgets::Pill::new("Make this change in the design").icon(icons::PENCIL).primary().height(36.).show_in(ui, row).clicked();
+            if pressed || std::mem::take(&mut sim.wants_made) {
+                actions.ask = spare::asks(sim, frame, part);
             }
         }
         Page::Group(g) | Page::Part(g, _) => {
@@ -375,7 +383,7 @@ pub(super) fn when(ui: &mut Ui, sim: &mut Sim) {
     use ploceus_eval::studies::Course;
     const WAYS: [(widgets::SegOpt<'static>, Option<Course>); 3] =
         [(widgets::SegOpt::label("Settled"), None), (widgets::SegOpt::label("Warming up"), Some(Course::Warms)), (widgets::SegOpt::label("Cooling down"), Some(Course::Cools))];
-    let Some(Source::Heat(_, now)) = &sim.source else { return };
+    let Some(Source::Heat(_, now, _)) = &sim.source else { return };
     let was = WAYS.iter().position(|w| w.1 == sim.course.unwrap_or(now.map(|n| n.0))).unwrap_or(0);
     let mut i = was;
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.), Sense::hover());
@@ -412,118 +420,180 @@ pub(super) fn offered(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, g: Group
     ui.add_space(14.);
 }
 
-/// What a study found: the places it marks, and what to know about it.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn study(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, asked: &super::study::Asked, told: Option<&super::study::Told>, spots: &[Spot], a: &Answer, actions: &mut Actions) {
-    if let Some(e) = sim.study.error.clone() {
-        // (The engine says how to ask again in a check; here a click does.)
-        let slow = answers::ran_out(&e);
-        amber(ui, t, &if slow { "This one ran out of time.".into() } else { runs::pretty(&e.replace('`', "")) });
-        ui.add_space(8.);
-        if slow && !a.checks.is_empty() && frame.valid && !frame.building && link(ui, t, "Solve it again") {
-            actions.again = true;
-            sim.reset_field();
-        }
-        ui.add_space(8.);
-        return;
+/// Why the page's own run could not be made, and another go at it. (Whether it was not.)
+pub(super) fn refused(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, a: &Answer, actions: &mut Actions) -> bool {
+    let Some(e) = sim.study.error.clone() else { return false };
+    // (The engine says how to ask again in a check; here a click does.)
+    let slow = answers::ran_out(&e);
+    amber(ui, t, &if slow { "This one ran out of time.".into() } else { runs::pretty(&e.replace('`', "")) });
+    ui.add_space(8.);
+    if slow && !a.checks.is_empty() && frame.valid && !frame.building && link(ui, t, "Solve it again") {
+        actions.again = true;
+        sim.reset_field();
     }
-    let Some(f) = told else {
-        // (Without a check the headline says so.)
-        if a.checks.is_empty() {
-            return;
-        }
-        rule(ui, t);
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 52.), Sense::hover());
-        widgets::spinner(ui, r.left_center() + vec2(7., 0.), 13., t.muted);
-        ui.painter().text(r.left_center() + vec2(21., 0.), Align2::LEFT_CENTER, "Solving it in 3D…", sans(13., 500), t.text2);
-        return;
-    };
-    let (first, second) = spots.split_at(f.more.map_or(spots.len(), |m| m.2.min(spots.len())));
-    if !first.is_empty() {
-        places(ui, t, sim, f.list.0, f.list.1, first);
-        ui.add_space(6.);
+    ui.add_space(8.);
+    true
+}
+
+/// A curve, and what it is held to.
+#[derive(Clone)]
+pub(super) struct Plot {
+    pub title: &'static str,
+    /// What is over it, where that says more than its title.
+    pub head: Option<String>,
+    pub points: Vec<(f32, f32)>,
+    /// Each doubling along it is as wide as the next.
+    pub log: bool,
+    /// What the foot of it stands for.
+    pub from: f32,
+    /// What of it was tested.
+    pub band: Option<(f32, f32)>,
+    /// A height to mark, as it is said.
+    pub line: Option<(f32, String)>,
+    /// That is the most it may be: green up to it, red past it.
+    pub judged: bool,
+    /// Or it is the least: green from it up.
+    pub above: bool,
+    /// The place marked until another is pointed at, and how that did (by the curve's own colour
+    /// without).
+    pub mark: f32,
+    pub did: Option<How>,
+    pub said: std::sync::Arc<dyn Fn(f32, f32) -> String + Send + Sync>,
+    pub ends: [String; 2],
+}
+
+impl Plot {
+    /// Whether a height is past what it may be.
+    fn over(&self, v: f32) -> bool {
+        self.judged && self.line.as_ref().is_some_and(|l| if self.above { v < l.0 } else { v > l.0 })
     }
-    if let (Some((title, unit, from)), false) = (f.more, second.is_empty()) {
-        places_from(ui, t, sim, title, unit, second, from);
-        ui.add_space(6.);
-    }
-    if !f.lines.is_empty() && !frame.building && frame.valid {
-        ui.add_space(4.);
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.), Sense::hover());
-        let word = if f.holes.len() == 1 { "Cut this hole".into() } else { format!("Cut these {} holes", f.holes.len()) };
-        if widgets::Pill::new(&word).icon(icons::PLUS).height(36.).show_in(ui, r).on_hover_text("Writes them at the end of the part").clicked() {
-            match ploceus_eval::studies::at_end_of(frame.text, asked.part, &f.lines) {
-                Some((at, text)) => {
-                    let mut slip = None;
-                    actions.replace(frame.text, at..at, text, &mut slip);
-                    sim.slip = slip;
+    /// The curve in pieces: whether each is past what it may be, cut where it crosses that.
+    pub fn pieces(&self) -> Vec<(bool, Vec<(f32, f32)>)> {
+        let most = self.line.as_ref().map_or(f32::INFINITY, |l| l.0);
+        let mut out: Vec<(bool, Vec<(f32, f32)>)> = vec![];
+        for &q in &self.points {
+            let over = self.over(q.1);
+            match out.last_mut() {
+                Some((was, line)) if *was == over => line.push(q),
+                Some((_, line)) => {
+                    let p = line[line.len() - 1];
+                    let cut = (p.0 + (q.0 - p.0) * (most - p.1) / (q.1 - p.1), most);
+                    line.push(cut);
+                    out.push((over, vec![cut, q]));
                 }
-                None => sim.slip = Some(format!("{} is not written in this file.", runs::pretty(asked.part))),
+                None => out.push((over, vec![q])),
             }
         }
-        if let Some(s) = &sim.slip {
-            ui.add_space(8.);
-            amber(ui, t, s);
-        }
-        ui.add_space(12.);
-    }
-    if let Some(s) = &f.sweep {
-        sweep(ui, t, s);
-        ui.add_space(12.);
-    }
-    if !f.facts.is_empty() {
-        cards(ui, t, &f.facts);
-        ui.add_space(12.);
-    }
-    for n in &f.notes {
-        brief(ui, t, n);
-        ui.add_space(8.);
+        out
     }
 }
 
-/// How far it goes at each speed, with the speeds it is shaken at behind it and the worst of them
-/// marked. It is drawn in from the slow end.
-fn sweep(ui: &mut Ui, t: &Theme, s: &super::study::Sweep) {
+/// How far a part goes at each speed, with the speeds it is shaken at behind it and the worst of
+/// them marked.
+pub(super) fn sweep(s: &super::study::Sweep) -> Plot {
+    let rpm = |hz: f32| format!("{} rpm", answers::figures(((60. * hz as f64) / 10.).round() * 10.));
+    Plot {
+        title: "Deflection by speed",
+        head: None,
+        points: s.points.clone(),
+        log: true,
+        from: 0.,
+        band: Some(s.tried),
+        line: s.most.map(|m| (m, format!("{} mm", answers::figures(m as f64)))),
+        judged: s.most.is_some(),
+        above: false,
+        mark: s.worst,
+        did: None,
+        said: std::sync::Arc::new(|hz, mm| format!("{} mm at {} rpm", answers::figures(mm as f64), answers::figures((60. * hz as f64).round()))),
+        ends: [rpm(s.points[0].0), rpm(s.points[s.points.len() - 1].0)],
+    }
+}
+
+/// Drawn in from its start, green where it is no more than it may be and red where it is.
+pub(super) fn plot(ui: &mut Ui, t: &Theme, s: &Plot) {
     const TALL: f32 = 128.;
-    let head = caption(ui, t, "Movement by speed", None);
+    let head = caption(ui, t, s.head.as_deref().unwrap_or(s.title), None);
     let w = ui.available_width();
     let (r, resp) = ui.allocate_exact_size(vec2(w, TALL), Sense::hover());
     tile(ui.painter(), t, r, 12., 0.);
-    let plot = Rect::from_min_max(r.min + vec2(12., 14.), r.max - vec2(12., 24.));
+    let area = Rect::from_min_max(r.min + vec2(12., 14.), r.max - vec2(12., 24.));
     let (a, b) = (s.points[0].0, s.points[s.points.len() - 1].0);
-    let top = s.points.iter().map(|p| p.1).fold(1e-9, f32::max) * 1.04;
-    // (Each doubling of the speed is as wide as the next.)
-    let x = |hz: f32| plot.left() + plot.width() * ((hz / a).ln() / (b / a).ln()).clamp(0., 1.);
-    let y = |mm: f32| plot.bottom() - plot.height() * (mm / top).clamp(0., 1.);
-    let at = |hz: f32| {
-        let i = s.points.partition_point(|p| p.0 < hz).clamp(1, s.points.len() - 1);
-        let (p, q) = (s.points[i - 1], s.points[i]);
-        p.1 + (q.1 - p.1) * ((hz - p.0) / (q.0 - p.0).max(1e-6)).clamp(0., 1.)
+    let top = s.points.iter().map(|p| p.1 - s.from).fold(1e-9, f32::max) * 1.04;
+    // (A limit far above the curve would press it flat: that one is not drawn, unless it is all of it.)
+    let line = s.line.as_ref().map(|l| (l.0 - s.from, &l.1)).filter(|l| s.above || l.0 < 3. * top);
+    let top = line.map_or(top, |l| top.max(l.0 * 1.15));
+    let color = |over: bool| match s.judged {
+        true if over => t.bad,
+        true => t.ok,
+        false => t.accent,
     };
-    let id = ui.scope_id().with(("sweep", s.worst.to_bits(), s.points.len()));
+    let over = |v: f32| s.over(v);
+    let share = |v: f32| if s.log { (v / a).ln() / (b / a).ln() } else { (v - a) / (b - a).max(1e-9) };
+    let x = |v: f32| area.left() + area.width() * share(v).clamp(0., 1.);
+    let y = |v: f32| area.bottom() - area.height() * ((v - s.from) / top).clamp(0., 1.);
+    let at = |v: f32| {
+        let i = s.points.partition_point(|p| p.0 < v).clamp(1, s.points.len() - 1);
+        let (p, q) = (s.points[i - 1], s.points[i]);
+        p.1 + (q.1 - p.1) * ((v - p.0) / (q.0 - p.0).max(1e-6)).clamp(0., 1.)
+    };
+    let id = ui.scope_id().with(("plot", s.title, s.mark.to_bits(), s.points.len(), s.points[0].1.to_bits()));
     let now = widgets::now(ui);
     let since = ui.ctx().data_mut(|d| *d.get_temp_mut_or_insert_with(id, || now));
     let drawn = widgets::play(ui.ctx(), since, 0.05, 0.7, widgets::ease);
     let p = ui.painter();
-    let band = Rect::from_min_max(pos2(x(s.tried.0) - 1., plot.top() - 4.), pos2(x(s.tried.1) + 1., plot.bottom()));
-    p.rect_filled(band, 4., alpha(t.accent, 0.14 * drawn));
-    widgets::hline(p, plot.left(), plot.right(), plot.bottom(), t.line2);
-    let end = plot.left() + plot.width() * drawn;
-    let line: Vec<Pos2> = s.points.iter().map(|q| pos2(x(q.0), y(q.1))).filter(|q| q.x <= end).collect();
-    p.add(egui::Shape::line(line, Stroke::new(1.75, t.accent)));
-    // What is pointed at, or else the worst of the speeds it is shaken at.
-    let near = resp.hover_pos().map(|q| a * (b / a).powf(((q.x - plot.left()) / plot.width()).clamp(0., 1.)));
-    let hz = near.unwrap_or(s.worst);
-    let mark = pos2(x(hz), y(at(hz)));
-    if drawn > 0.98 || near.is_some() {
-        p.line_segment([pos2(mark.x, plot.bottom()), mark], Stroke::new(1., t.line2));
-        p.circle(mark, 4., t.accent, Stroke::new(2., t.raised));
+    let band = s.band.map(|z| Rect::from_min_max(pos2(x(z.0) - 1., area.top() - 4.), pos2(x(z.1) + 1., area.bottom())));
+    if let Some(band) = band {
+        p.rect_filled(band, 4., alpha(t.accent, 0.14 * drawn));
     }
-    let said = format!("{} mm at {} rpm", answers::figures(at(hz) as f64), answers::figures((60. * hz as f64).round()));
-    p.text(head.right_center(), Align2::RIGHT_CENTER, said, sans(12.5, 500), t.text2);
-    let rpm = |hz: f32| format!("{} rpm", answers::figures(((60. * hz as f64) / 10.).round() * 10.));
-    p.text(pos2(plot.left(), r.bottom() - 7.), Align2::LEFT_BOTTOM, rpm(a), sans(11., 500), t.muted);
-    p.text(pos2(plot.right(), r.bottom() - 7.), Align2::RIGHT_BOTTOM, rpm(b), sans(11., 500), t.muted);
+    widgets::hline(p, area.left(), area.right(), area.bottom(), t.line2);
+    if let Some((v, said)) = line {
+        let c = alpha(t.text2, drawn);
+        let h = y(v + s.from);
+        p.add(egui::Shape::dashed_line(&[pos2(area.left(), h), pos2(area.right(), h)], Stroke::new(1., c), 4., 3.));
+        // (Where the curve is clear of it: under one that falls to it late, or over the end of it.)
+        let last = s.points[s.points.len() - 1].1;
+        let late = s.points.iter().find(|q| q.1 <= v + s.from).is_none_or(|q| share(q.0) > 0.45);
+        let (x, y, side) = if s.points[0].1 <= last {
+            (area.left(), h - 2., Align2::LEFT_BOTTOM)
+        } else if late && area.bottom() - h > 18. {
+            (area.left(), h + 2., Align2::LEFT_TOP)
+        } else {
+            (area.right(), h - 2., Align2::RIGHT_BOTTOM)
+        };
+        p.text(pos2(x, y), side, said, sans(11., 500), c);
+    }
+    let end = area.left() + area.width() * drawn;
+    for (past, line) in s.pieces() {
+        let line: Vec<Pos2> = line.iter().map(|q| pos2(x(q.0), y(q.1))).filter(|q| q.x <= end).collect();
+        p.add(egui::Shape::line(line, Stroke::new(1.75, color(past))));
+    }
+    // What is pointed at, or else what it is about.
+    let near = resp.hover_pos().map(|q| {
+        let k = ((q.x - area.left()) / area.width()).clamp(0., 1.);
+        if s.log { a * (b / a).powf(k) } else { a + (b - a) * k }
+    });
+    let v = near.unwrap_or(s.mark);
+    let mark = pos2(x(v), y(at(v)));
+    let did = match s.did.filter(|_| near.is_none()) {
+        Some(How::Fails) => Some(t.bad),
+        Some(How::Close) => Some(t.warn),
+        Some(How::Passes) => Some(t.ok),
+        _ => s.judged.then(|| color(over(at(v)))),
+    };
+    if drawn > 0.98 || near.is_some() {
+        p.line_segment([pos2(mark.x, area.bottom()), mark], Stroke::new(1., t.line2));
+        p.circle(mark, 4., did.unwrap_or(t.accent), Stroke::new(2., t.raised));
+    }
+    p.text(head.right_center(), Align2::RIGHT_CENTER, (s.said)(v, at(v)), sans(12.5, 500), did.map_or(t.text2, |c| ink(t, c)));
+    let low = r.bottom() - 7.;
+    let from = p.text(pos2(area.left(), low), Align2::LEFT_BOTTOM, &s.ends[0], sans(11., 500), t.muted);
+    let to = p.text(pos2(area.right(), low), Align2::RIGHT_BOTTOM, &s.ends[1], sans(11., 500), t.muted);
+    if let Some(band) = band {
+        let tested = p.layout_no_wrap("Tested".into(), sans(11., 500), t.text2);
+        let half = tested.size().x / 2. + 8.;
+        let mid = band.center().x.clamp(from.right() + half, (to.left() - half).max(from.right() + half));
+        p.galley(pos2(mid + 8. - half, low - tested.size().y), tested, t.text2);
+    }
 }
 
 /// The first thing to do about a warning, for people: no code, and sides by their names.
@@ -567,6 +637,19 @@ pub(super) fn chevron(ui: &Ui, t: &Theme, at: Pos2, open: bool, lit: f32, salt: 
 /// at last, so it may change while it is open. As it opens the page goes along, to where all of it
 /// is in sight with the line it is under.
 pub(super) fn reveal(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug + Copy, open: bool, add: impl FnOnce(&mut Ui)) {
+    unfold(ui, salt, open, true, add);
+}
+
+/// What is on a page only for some of what can be picked there: it grows into its place and shrinks
+/// out of it, and the page stays where it is. `fresh`: it was not there before this.
+pub(super) fn grow(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug + Copy, open: bool, fresh: bool, add: impl FnOnce(&mut Ui)) {
+    if fresh {
+        widgets::tween(ui.ctx(), ui.scope_id().with(("reveal", salt)), 0., 0.3, widgets::ease);
+    }
+    unfold(ui, salt, open, false, add);
+}
+
+fn unfold(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug + Copy, open: bool, follow: bool, add: impl FnOnce(&mut Ui)) {
     let id = ui.scope_id().with(("reveal", salt));
     let k = widgets::tween(ui.ctx(), id, if open { 1. } else { 0. }, if open { 0.3 } else { 0.24 }, widgets::ease);
     let was_open = ui.data_mut(|d| std::mem::replace(d.get_temp_mut_or(id.with("open"), open), open));
@@ -590,7 +673,7 @@ pub(super) fn reveal(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug +
         ui.ctx().request_repaint();
     }
     let (r, _) = ui.allocate_exact_size(vec2(width, now.min(if k < 1. { was.max(1.) } else { now }) * k), Sense::hover());
-    if open && ui.data(|d| d.get_temp(id.with("opening"))).unwrap_or(false) {
+    if follow && open && ui.data(|d| d.get_temp(id.with("opening"))).unwrap_or(false) {
         ui.scroll_to_rect_animation(Rect::from_min_max(r.min - vec2(0., LINE), r.max + vec2(0., 12.)), None, egui::style::ScrollAnimation::none());
         if k >= 1. {
             ui.data_mut(|d| d.insert_temp(id.with("opening"), false));
@@ -624,54 +707,6 @@ pub(super) struct Stat {
     pub bad: bool,
 }
 
-/// Places on the model, each with its reading: the one picked is marked in the view, and its
-/// button goes there.
-pub(super) fn places(ui: &mut Ui, t: &Theme, sim: &mut Sim, title: &str, unit: &str, spots: &[Spot]) {
-    places_from(ui, t, sim, title, unit, spots, 0);
-}
-
-/// The same for the ones from the `from`th on, in a list of their own.
-fn places_from(ui: &mut Ui, t: &Theme, sim: &mut Sim, title: &str, unit: &str, spots: &[Spot], from: usize) {
-    const H: f32 = 38.;
-    let head = caption(ui, t, title, None);
-    ui.painter().text(head.right_center(), Align2::RIGHT_CENTER, unit, sans(12.5, 500), t.text2);
-    let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), H * spots.len() as f32), Sense::hover());
-    let id = ui.scope_id().with(("places", title));
-    let on = sim.on_spot() && (from..from + spots.len()).contains(&sim.spot);
-    let y = widgets::tween(ui.ctx(), id.with("at"), sim.spot.clamp(from, from + spots.len().max(1) - 1) as f32 - from as f32, 0.28, widgets::ease);
-    let k = widgets::anim(ui, id.with("on"), on, 0.2);
-    ui.painter().rect_filled(Rect::from_min_size(all.min + vec2(-9., H * y), vec2(all.width() + 18., H)), 12., alpha(t.bg2, k));
-    for (i, s) in spots.iter().enumerate() {
-        let r = Rect::from_min_size(all.min + vec2(0., H * i as f32), vec2(all.width(), H));
-        let resp = ui.interact(r.expand2(vec2(9., 0.)), id.with(i), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-        let picked = on && sim.spot == from + i;
-        let lit = widgets::hover_css(ui, &resp);
-        if !picked {
-            ui.painter().rect_filled(r.expand2(vec2(9., 0.)), 12., alpha(t.bg2, 0.45 * lit));
-        }
-        let eye = Rect::from_center_size(r.right_center() - vec2(8., 0.), vec2(26., 26.));
-        let go = ui.interact(eye, id.with(("go", i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-        let near = widgets::hover_css(ui, &go);
-        let p = ui.painter();
-        p.rect_filled(eye, 8., alpha(t.bg3, near));
-        icons::paint(p, icons::FOCUS, eye.center(), 14., lerp_color(t.muted, t.text, near.max(if picked { 0.7 } else { 0.35 * lit })));
-        p.circle_filled(r.left_center() + vec2(5., 0.), 4.5, if sim.strained { s.color() } else { t.muted });
-        let v = widgets::galley(ui, &s.value, sans(13., 560), t.text);
-        let left = r.right() - 27. - v.size().x;
-        widgets::put(p, pos2(left, r.center().y), Align2::LEFT_CENTER, v);
-        widgets::put(p, r.left_center() + vec2(21., 0.), Align2::LEFT_CENTER, widgets::galley_elide(ui, &s.name, sans(13., 500), t.text, left - r.left() - 31.));
-        let gone = go.on_hover_text("Go to it").clicked();
-        if gone || resp.clicked() {
-            sim.spot = from + i;
-            (sim.selected, sim.fault) = (None, None);
-            sim.at_peaks();
-            sim.sample = None;
-            sim.look = Some(gone);
-            ui.ctx().request_repaint();
-        }
-    }
-}
-
 /// A line of a section: what it is, and its value. With an icon, that goes first.
 pub(super) fn fact(ui: &mut Ui, t: &Theme, icon: Option<&'static str>, label: &str, value: &str) -> Rect {
     fact_with(ui, t, icon, label, value, 0.)
@@ -680,7 +715,8 @@ pub(super) fn fact(ui: &mut Ui, t: &Theme, icon: Option<&'static str>, label: &s
 /// `fact` with `room` left free at the end.
 pub(super) fn fact_with(ui: &mut Ui, t: &Theme, icon: Option<&'static str>, label: &str, value: &str, room: f32) -> Rect {
     let (r, at) = fact_line(ui, t, icon, label);
-    let g = widgets::galley_elide(ui, value, sans(13., 560), t.text, r.right() - room - at - 14.);
+    let (value, k) = widgets::swapped(ui.ctx(), ui.scope_id().with(("fact", label)), value);
+    let g = widgets::galley_elide(ui, &value, sans(13., 560), alpha(t.text, k), r.right() - room - at - 14.);
     widgets::put(ui.painter(), r.right_center() - vec2(room, 0.), Align2::RIGHT_CENTER, g)
 }
 
@@ -718,28 +754,6 @@ pub(super) fn box_frame(ui: &mut Ui, fill: Color32, add: impl FnOnce(&mut Ui)) {
 
 pub(super) fn note(ui: &mut Ui, t: &Theme, text: &str) -> egui::Response {
     ui.add(egui::Label::new(RichText::new(american(text)).font(sans(12., 400)).color(t.text2)).wrap())
-}
-
-/// The first thing a sentence of the engine says, for people: no quotes, brackets or asides.
-fn first(s: &str) -> String {
-    let end = [". ", "; ", " [", ": `", " (say", " (cached"].iter().filter_map(|x| s.find(x)).min().unwrap_or(s.len());
-    runs::pretty(&s[..end].trim_end_matches('.').replace('`', ""))
-}
-
-/// A sentence of the engine on a card of its own, cut to what it says first: the rest shows on hover.
-fn brief(ui: &mut Ui, t: &Theme, said: &str) {
-    let g = widgets::galley_lh(ui, &american(&first(said)), sans(12.5, 500), t.text, ui.available_width() - 24., 17., 2);
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 18.), Sense::hover());
-    let lit = widgets::hover_css(ui, &resp);
-    tile(ui.painter(), t, r, 12., lit);
-    widgets::put(ui.painter(), r.left_center() + vec2(12., 0.), Align2::LEFT_CENTER, g);
-    resp.on_hover_text(american(said));
-}
-
-/// Small readings, two to a row.
-pub(super) fn cards(ui: &mut Ui, t: &Theme, all: &[(String, String)]) {
-    let all: Vec<_> = all.iter().map(|(k, v)| cells::Cell::new(v.as_str()).label(k.as_str())).collect();
-    cells::add(ui, &all, t);
 }
 
 /// Short words side by side, each in a pill, under what they have in common.

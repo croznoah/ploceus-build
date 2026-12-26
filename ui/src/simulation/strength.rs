@@ -13,7 +13,7 @@ use crate::theme::alpha;
 pub(super) fn loads(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, p: &Tested, block: &Block, first: bool, actions: &mut Actions) {
     // (The cards say what they are: only what is above them, if anything, needs room.)
     ui.add_space(if first { 0. } else { 12. });
-    if let Some(i) = parts::load_cards(ui, t, &block.rows, sim.choice)
+    if let Some(Pick::Load(i)) = parts::load_cards(ui, t, &block.rows, Some(Pick::Load(sim.choice)))
         && sim.choice != i
     {
         sim.pick_case(i, frame.choices, widgets::now(ui));
@@ -65,12 +65,10 @@ pub(super) struct Listed {
 }
 
 /// A heading, and across from it the most what is under it may be.
-fn headed(ui: &mut Ui, t: &Theme, title: &str, most: Option<String>) {
+pub(super) fn headed(ui: &mut Ui, t: &Theme, title: &str, most: Option<String>) {
     let r = caption(ui, t, title, None);
-    let k = widgets::anim(ui, ui.scope_id().with(("most", title)), most.is_some(), 0.3);
-    if let Some(m) = most {
-        ui.painter().text(r.right_center(), Align2::RIGHT_CENTER, m, sans(12.5, 500), alpha(t.text2, k));
-    }
+    let (most, k) = widgets::swapped(ui.ctx(), ui.scope_id().with(("most", title)), &most.unwrap_or_default());
+    ui.painter().text(r.right_center(), Align2::RIGHT_CENTER, most, sans(12.5, 500), alpha(t.text2, k));
 }
 
 /// How far a load bends the part, against the most it may where the design says.
@@ -124,17 +122,17 @@ pub(super) fn rest(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, p: 
         sim.assume_open = !sim.assume_open;
     }
     reveal(ui, "assumptions", sim.assume_open, |ui| {
-        assumptions(ui, t, sim, b, index, part, found);
+        assumptions(ui, t, sim, b, index, part, found, Also::default());
         ui.add_space(14.);
     });
-    solver(ui, t, sim, b, part);
+    solver(ui, t, sim, b, part, &[("Method", "Linear static FEA"), ("Stress", "von Mises")]);
 }
 
 // ---------------------------------------------------------------- what it assumes
 
 /// A line of what is on a part: `head` and `tail` in pieces (the dark ones matter), the tail under
 /// the head where they do not fit side by side. The eye at its end hides it in the view.
-fn acts(ui: &mut Ui, t: &Theme, sim: &mut Sim, (icon, label): (&'static str, &str), head: &[(&str, bool)], tail: &[(&str, bool)], key: String) {
+pub(super) fn acts(ui: &mut Ui, t: &Theme, sim: &mut Sim, (icon, label): (&'static str, &str), head: &[(&str, bool)], tail: &[(&str, bool)], key: String) {
     const EYE: f32 = 26.;
     let name = widgets::galley(ui, label, sans(13., 500), t.text2);
     let room = ui.available_width() - 24. - name.size().x - 14. - EYE;
@@ -164,7 +162,7 @@ fn acts(ui: &mut Ui, t: &Theme, sim: &mut Sim, (icon, label): (&'static str, &st
 
 /// Which way a load goes, as an arrow: left, right, up and down as they are said, and front and
 /// back as the model is first seen.
-fn arrow(l: &ploceus_eval::loads::Load) -> &'static str {
+pub(super) fn arrow(l: &ploceus_eval::loads::Load) -> &'static str {
     if l.kind == ploceus_eval::loads::LoadKind::Torque {
         return icons::ROTATE_CW;
     }
@@ -178,7 +176,21 @@ fn arrow(l: &ploceus_eval::loads::Load) -> &'static str {
     round[(up.atan2(right) / std::f64::consts::FRAC_PI_4).round().rem_euclid(8.) as usize]
 }
 
-fn assumptions(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, index: usize, part: &'static str, found: Option<&ploceus_eval::sim::Strength>) {
+/// What a page of another check assumes besides.
+#[derive(Default)]
+pub(super) struct Also {
+    /// Under its loads.
+    pub facts: Vec<(&'static str, &'static str, String)>,
+    /// In place of its strength.
+    pub cell: Option<Cell>,
+    pub counts: Vec<String>,
+    pub not: Vec<String>,
+    /// What is not counted elsewhere, but is here.
+    pub said: Vec<&'static str>,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn assumptions(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, index: usize, part: &'static str, found: Option<&ploceus_eval::sim::Strength>, also: Also) {
     let case = &b.analysis.as_ref().unwrap().loads[index];
     if let Some(i) = sim.wants_hidden.take() {
         let all = case.loads.iter().filter(|l| l.part == part && !l.of_height).map(|l| &l.text).chain(case.supports.iter().filter(|s| s.part == part).map(|s| &s.what));
@@ -191,6 +203,10 @@ fn assumptions(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, index: usize, p
         let push = if l.kind == ploceus_eval::loads::LoadKind::Force { format!(" {}", way(l.direction)) } else { String::new() };
         let place = answers::lower(&answers::place(&l.what, part));
         acts(ui, t, sim, (arrow(l), &label), &[(&amount, true), (&push, false)], &[("on ", false), (&place, true)], viewport::key(part, &l.text));
+    }
+    // (Two of one name are told apart: a value runs over to the next one its line has.)
+    for (n, (icon, what, said)) in also.facts.iter().enumerate() {
+        ui.push_id((what, n), |ui| fact_with(ui, t, Some(icon), what, said, 26.));
     }
     if let Some(g) = &case.gravity {
         let g = g.accel.length() / ploceus_lang::units::G_MM;
@@ -207,7 +223,9 @@ fn assumptions(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, index: usize, p
     }
     let mut of = b.part(part).map(|p| menu::made_of(b, p, t)).unwrap_or_default();
     let stiff = b.analysis.as_ref().and_then(|m| ploceus_eval::sim::fea::stiffness(m, part));
-    if let Some(a) = found.and_then(|s| s.answer.as_ref()) {
+    if let Some(cell) = also.cell {
+        of.push(cell);
+    } else if let Some(a) = found.and_then(|s| s.answer.as_ref()) {
         of.push(Cell::new(answers::figures(a.yields)).unit("MPa").icon(icons::STRENGTH).sub("Strength limit"));
     }
     if !of.is_empty() {
@@ -217,12 +235,24 @@ fn assumptions(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, index: usize, p
         panel::rule(ui, t);
     }
     ui.add_space(8.);
-    let (counts, not) = counted(b, part, found, stiff.is_some_and(|s| s.layered));
+    let (mut counts, mut not) = counted(b, part, found, stiff.is_some_and(|s| s.layered));
+    counts.extend(also.counts);
+    not.retain(|n| !also.said.contains(&n.as_str()));
+    not.splice(0..0, also.not);
     if !counts.is_empty() {
         panel::tags(ui, t, "Counted", &counts);
         ui.add_space(10.);
     }
     panel::tags(ui, t, "Not counted", &not);
+}
+
+/// What a part is made of, between two lines. (The same on every page.)
+pub(super) fn made(ui: &mut Ui, t: &Theme, b: &Build, part: &str) {
+    let Some(of) = b.part(part).map(|p| menu::made_of(b, p, t)).filter(|of| !of.is_empty()) else { return };
+    ui.add_space(6.);
+    panel::rule(ui, t);
+    cells::add(ui, &of, t);
+    panel::rule(ui, t);
 }
 
 /// What the numbers count and what they do not, less what a check of the design covers.
@@ -252,7 +282,7 @@ fn counted(b: &Build, part: &str, found: Option<&ploceus_eval::sim::Strength>, l
     (counts, not)
 }
 
-fn way(d: ploceus_geom::Vec3) -> &'static str {
+pub(super) fn way(d: ploceus_geom::Vec3) -> &'static str {
     let (x, y, z) = (d.x.abs(), d.y.abs(), d.z.abs());
     if x.max(y).max(z) < 0.99 {
         "at an angle"
@@ -269,25 +299,29 @@ fn way(d: ploceus_geom::Vec3) -> &'static str {
 
 // ---------------------------------------------------------------- how it was solved
 
-fn solver(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, part: &str) {
+/// `how`: what is said of it first.
+pub(super) fn solver(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, part: &str, how: &[(&str, &str)]) {
     if section(ui, t, "Simulation details", sim.solver_open) {
         sim.solver_open = !sim.solver_open;
     }
     reveal(ui, "solver", sim.solver_open, |ui| {
-        fact(ui, t, None, "Method", "Linear static FEA");
-        fact(ui, t, None, "Stress", "von Mises");
-        if let Some(s) = b.analysis.as_ref().and_then(|m| ploceus_eval::sim::fea::stiffness(m, part)) {
+        for (what, said) in how {
+            fact(ui, t, None, what, said);
+        }
+        let warms = matches!(sim.source, Some(Source::Heat(..)));
+        // (How stiff it is has no part in how warm it gets.)
+        if let Some(s) = b.analysis.as_ref().filter(|_| !warms).and_then(|m| ploceus_eval::sim::fea::stiffness(m, part)) {
             let both = (s.along - s.across).abs() > 0.02 * s.along;
             let value = if both { format!("{} GPa, {} across layers", answers::figures(s.along), answers::figures(s.across)) } else { format!("{} GPa", answers::figures(s.along)) };
             fact(ui, t, None, "Elastic modulus", &value);
         }
         let how = sim.study.result.as_ref().map(|f| (f.solver(), f.fine));
         let (mesh, _) = fact_line(ui, t, None, "Mesh");
-        let count = how.map_or("Not run".into(), |(s, _)| format!("{} tetrahedra", answers::figures(s.tets as f64)));
+        let count = how.map_or("Not run".into(), |(s, _)| format!("{} {}", answers::figures(s.tets as f64), if warms { "cells" } else { "tetrahedra" }));
         let g = widgets::galley(ui, count, sans(13., 560), t.text);
         widgets::put(ui.painter(), mesh.right_center() - vec2(26., 0.), Align2::RIGHT_CENTER, g);
-        if eye(ui, t, mesh, sim.meshed(), "the mesh") {
-            sim.mesh = Some(!sim.meshed());
+        if eye(ui, t, mesh, if warms { sim.wire } else { sim.meshed() }, "the mesh") {
+            if warms { sim.wire = !sim.wire } else { sim.mesh = Some(!sim.meshed()) }
         }
         let (r, _) = fact_line(ui, t, None, "Solver");
         let (said, status) = match how {

@@ -5,7 +5,8 @@ use glam::Vec3;
 use super::intersection;
 
 /// Triangles, for asking what a ray meets: boxes in boxes, each split in half along its length.
-pub(super) struct Solid {
+#[derive(Debug)]
+pub(crate) struct Solid {
     tris: Vec<[Vec3; 3]>,
     /// Each box, and the triangles in it (`many` of them from `at`) or, of `many` 0, its second
     /// half's box (the first is the next one).
@@ -14,6 +15,7 @@ pub(super) struct Solid {
     clip: Option<(Vec3, f32)>,
 }
 
+#[derive(Debug)]
 struct Node {
     lo: Vec3,
     hi: Vec3,
@@ -40,6 +42,9 @@ impl Solid {
     /// How far along a ray it meets the nearest triangle, between `from` and `to`. (`any`: or just
     /// some triangle.)
     fn hit(&self, o: Vec3, d: Vec3, from: f32, to: f32, any: bool) -> Option<(f32, usize)> {
+        self.hit_cut(o, d, from, to, any, self.clip)
+    }
+    fn hit_cut(&self, o: Vec3, d: Vec3, from: f32, to: f32, any: bool, clip: Option<(Vec3, f32)>) -> Option<(f32, usize)> {
         let inv = d.recip();
         let (mut best, mut to) = (None, to);
         let mut left = [0u32; 64];
@@ -59,7 +64,7 @@ impl Solid {
                 continue;
             }
             for k in b.at..b.at + b.many {
-                if let Some((dist, ..)) = intersection(self.tris[k as usize], o, d, self.clip)
+                if let Some((dist, ..)) = intersection(self.tris[k as usize], o, d, clip)
                     && dist > from
                     && dist < to
                 {
@@ -81,6 +86,13 @@ impl Solid {
         far > skin && self.hit(at, way / far, skin, far, true).is_some()
     }
 
+    /// The same, cut away past another plane than its own.
+    pub fn covers_cut(&self, at: Vec3, eye: Vec3, skin: f32, clip: Option<(Vec3, f32)>) -> bool {
+        let way = eye - at;
+        let far = way.length();
+        far > skin && self.hit_cut(at, way / far, skin, far, true, clip).is_some()
+    }
+
     /// The surface round a place as it is seen from just above it, `near` around: points a little
     /// off it, with the way each one looks. (So not what is behind it, through a thin wall.)
     fn round(&self, at: Vec3, up: Vec3, near: f32, skin: f32) -> Vec<(Vec3, Vec3)> {
@@ -99,7 +111,7 @@ impl Solid {
 
     /// Where to see a place from, whose surface looks `normal` (zero: any way), for an eye that is
     /// at `eye(way)`. It is seen from `now`, and `near` is how much round it matters.
-    pub fn best(&self, at: Vec3, normal: Vec3, now: Vec3, near: f32, eye: impl Fn(Vec3) -> Vec3) -> Way {
+    pub(super) fn best(&self, at: Vec3, normal: Vec3, now: Vec3, near: f32, eye: impl Fn(Vec3) -> Vec3) -> Way {
         let skin = near * 0.01;
         // (A place that looks no way in particular is seen from where most of it is open.)
         let up = Some(normal).filter(|n| n.length_squared() > 0.25).unwrap_or_else(|| {

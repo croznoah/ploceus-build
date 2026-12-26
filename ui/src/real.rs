@@ -40,6 +40,10 @@ pub struct Feature {
     pub name: String,
     /// "" when built, else why not ("failed", "skipped: ...", "not built yet").
     pub status: String,
+    /// How much it added or took away, mm³ (as `check volume(part.feature)` has it).
+    pub volume: Option<f64>,
+    /// It took away.
+    pub cuts: bool,
 }
 
 #[derive(Clone)]
@@ -71,6 +75,8 @@ pub struct Part {
     pub hi: Vec3,
     /// mm³
     pub volume: f64,
+    /// What it weighs standing there, grams (printed: with its infill), and where that weight is.
+    pub weighs: Option<(f64, Vec3)>,
     pub features: Vec<Feature>,
 }
 
@@ -147,6 +153,38 @@ pub struct Check {
     pub detail: String,
     /// How it is to look: for eyes to judge, not for the build.
     pub look: bool,
+    /// The parts of a list in it (`with: [arm, lid]`), which the build says as "…".
+    pub with: Vec<String>,
+}
+
+/// The names in the lists of the design's own `check` lines, each with that line as the build says it.
+fn withs(src: &str) -> Vec<(String, Vec<String>)> {
+    let line = |l: &str| {
+        let l = l.trim().strip_prefix("check ")?.split("//").next()?.trim();
+        let (mut said, mut names, mut depth) = (String::new(), None, 0);
+        for c in l.chars() {
+            match c {
+                '[' | '{' => {
+                    if depth == 0 {
+                        if c == '[' && said.trim_end().ends_with("with:") {
+                            names = Some(String::new());
+                        }
+                        said.push('…');
+                    }
+                    depth += 1;
+                }
+                ']' | '}' => depth -= 1,
+                c if depth == 0 => said.push(c),
+                c => if let Some(n) = names.as_mut().filter(|_| depth == 1) { n.push(c) },
+            }
+        }
+        Some((unspaced(&said), names?.split(',').map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).collect()))
+    };
+    src.lines().filter_map(line).collect()
+}
+
+fn unspaced(s: &str) -> String {
+    s.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
 /// A `hardware` line, or a reference part from the catalogue, as written and as checked.
@@ -386,13 +424,17 @@ fn prepared(model: ploceus_eval::Model, src: &str, path: Option<&Path>, t0: Inst
         revision.update(text.as_bytes());
     }
     let model = Arc::new(model);
-    Build {
+    let mut b = Build {
         design: model.design.clone(),
         parts,
         warnings: diags.len() - errors,
         errors,
         diags,
-        checks: model.checks.iter().map(|c| Check { text: c.text.clone(), pass: c.pass, detail: said(&c.detail), look: c.look.is_some() }).collect(),
+        checks: {
+            let withs = withs(src);
+            let with = |t: &str| withs.iter().find(|w| w.0 == unspaced(t)).map(|w| w.1.clone()).unwrap_or_default();
+            model.checks.iter().map(|c| Check { text: c.text.clone(), pass: c.pass, detail: said(&c.detail), look: c.look.is_some(), with: with(&c.text) }).collect()
+        },
         notes,
         digest,
         total_ms: t0.elapsed().as_secs_f64() * 1000.0,
@@ -411,7 +453,9 @@ fn prepared(model: ploceus_eval::Model, src: &str, path: Option<&Path>, t0: Inst
         model: Some(model),
         revision: revision.digest().to_string(),
         partial: path.is_none(),
-    }
+    };
+    crate::moving::sharpen(&mut b);
+    b
 }
 
 /// The design's load cases: the digest's `loads` block split by case, with the arrows.
@@ -589,8 +633,12 @@ fn part(pm: &ploceus_eval::PartModel, body: &ploceus_kernel::Body, scene_mm: f64
     let features = pm
         .features
         .iter()
-        .map(|f| Feature {
+        .enumerate()
+        .map(|(i, f)| (f, f.volume.map(|v| v - pm.features[..i].iter().rev().find_map(|f| f.volume).unwrap_or(0.0))))
+        .map(|(f, more)| Feature {
             name: f.name.clone(),
+            volume: more.map(f64::abs),
+            cuts: more.is_some_and(|v| v < 0.0),
             status: match &f.status {
                 ploceus_eval::Status::Ok => String::new(),
                 ploceus_eval::Status::Failed => "failed".into(),
@@ -618,6 +666,7 @@ fn part(pm: &ploceus_eval::PartModel, body: &ploceus_kernel::Body, scene_mm: f64
         lo,
         hi,
         volume: ploceus_kernel::mass_props(body).volume,
+        weighs: ploceus_eval::material::weight_of(pm).map(|w| (w.grams, v(w.at))),
         features,
     }
 }
@@ -970,6 +1019,13 @@ impl Doc {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_names_in_a_checks_list_are_kept() {
+        let of = super::withs("check tip_angle(base, with: [arm, lid], case: phone) >= 10 deg // both\ncheck stays_put(tray, slope: 5 deg)\n  check stays_upright(a, at: {x: 1}, with: [b])\n");
+        assert_eq!(of.iter().map(|w| w.1.join(" ")).collect::<Vec<_>>(), ["arm lid", "b"]);
+        assert_eq!(of[0].0, super::unspaced("tip_angle(base, with: …, case: phone) >= 10 deg"));
+    }
+
     #[test]
     fn only_small_bodies_far_apart_are_pictured_from_close_by() {
         let of = |body: &str| {

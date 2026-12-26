@@ -41,6 +41,7 @@ sha1_smol = "1"
 # The kernel, language and evaluator, to open real `.weave` files.
 ploceus-eval = { path = "../crates/ploceus-eval" }
 ploceus-kernel = { path = "../crates/ploceus-kernel" }
+ploceus-sim = { path = "../crates/ploceus-sim" }
 ploceus-geom = { path = "../crates/ploceus-geom" }
 ploceus-lang = { path = "../crates/ploceus-lang" }
 ploceus-render = { path = "../crates/ploceus-render" }

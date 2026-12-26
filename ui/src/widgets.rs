@@ -315,6 +315,30 @@ pub fn hover_css(ui: &Ui, resp: &Response) -> f32 {
 }
 
 /// 0→1 as `on` turns true, over `secs` with `--ease` (and back the same way).
+/// A text and how far in it is, as it changes: one that says another thing fades over from the one
+/// before, one that only has other figures takes its place (for those to count).
+pub fn swapped(ctx: &egui::Context, id: Id, text: &str) -> (String, f32) {
+    const OUT: f64 = 0.12;
+    const IN: f64 = 0.22;
+    let kind = |s: &str| s.chars().filter(|c| !c.is_ascii_digit() && !matches!(c, '.' | ',')).collect::<String>();
+    let now = ctx.input(|i| i.time);
+    let (was, since) = ctx.data_mut(|d| {
+        let (is, was, since) = d.get_temp_mut_or_insert_with(id.with("swapped"), || (text.to_string(), String::new(), f64::NEG_INFINITY));
+        if is != text {
+            if kind(is) != kind(text) {
+                (*was, *since) = (is.clone(), now);
+            }
+            *is = text.into();
+        }
+        (was.clone(), *since)
+    });
+    let gone = now - since;
+    if gone < OUT + IN {
+        ctx.request_repaint();
+    }
+    if gone < OUT { (was, 1. - (gone / OUT) as f32) } else { (text.into(), ease(((gone - OUT) / IN).min(1.) as f32)) }
+}
+
 pub fn anim(ui: &Ui, id: Id, on: bool, secs: f32) -> f32 {
     tween(ui.ctx(), id, if on { 1.0 } else { 0.0 }, secs, ease)
 }

@@ -43,14 +43,47 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     // The model's own part of the view: beside the card, and over the scale (with the tools under it).
     let has_legend = field_on && stage.free.width() > 218. && stage.free.height() > 330.;
     let legend_k = widgets::tween(&ctx, id.with("legend"), if has_legend { 1. } else { 0. }, 0.34, widgets::ease);
+    // The part's page of how it moves has it moved, and a player for that in the scale's place.
+    let moves = valid && sim.moving.of.is_some() && !sim.moving.joint.is_empty();
+    // The same for what it is asked to stand up to.
+    let stands = valid && sim.standing.up();
+    let wets = valid && sim.wet.up();
+    let moved = moves || stands || wets;
+    let has_player = moved && stage.free.width() > 218. && stage.free.height() > 330.;
+    let player_k = widgets::tween(&ctx, id.with("player"), if has_player { 1. } else { 0. }, 0.34, widgets::ease);
     let more = kind.plays() || matches!(kind, field::Kind::Stress | field::Kind::Hot | field::Kind::Holds | field::Kind::Welds);
-    stage.legend = if has_legend { LEGEND + if more { CONTROLS } else { 0. } } else { 0. };
+    stage.legend = if has_legend { LEGEND + if more { CONTROLS } else { 0. } } else if has_player { PLAYER } else { 0. };
+    // (Off the page it goes back to where it is built.)
+    let mk = widgets::tween(&ctx, id.with("moved"), if moves { 1. } else { 0. }, 0.36, widgets::cubic_in_out);
+    let sk = widgets::tween(&ctx, id.with("stood"), if stands { 1. } else { 0. }, 0.36, widgets::cubic_in_out);
+    let mut poses = b.filter(|_| mk > 0. && !sim.moving.joint.is_empty()).map(|b| crate::moving::poses(b, &sim.moving.values(b, sim.moving.at, mk))).unwrap_or_default();
+    // (One that is only let go has nothing to be put back from.)
+    let shown = if valid && sim.standing.here() && !stands { 1. } else { sk };
+    if shown > 0. {
+        let own = sim.standing.poses(shown);
+        poses.retain(|p| !own.iter().any(|o| o.0 == p.0));
+        poses.extend(own.into_iter().filter(|o| b.is_some_and(|b| b.part(o.0).is_some())));
+    }
+    // (Nor has what is only filled, unless it is asked of it posed.)
+    let wk = widgets::tween(&ctx, id.with("wet"), if valid && sim.wet.now().is_some() { 1. } else { 0. }, 0.36, widgets::ease);
+    let wet = sim.wet.now().filter(|_| valid);
+    if let Some(n) = &wet {
+        poses.push(n.pose(wk));
+    }
+    let posed = |name: &str| poses.iter().find(|p| p.0 == name).map_or((glam::Quat::IDENTITY, Vec3::ZERO), |p| (p.1, p.2));
     let free = stage.free.with_max_y(stage.free.max.y - stage.low);
     // What is over the foot of the view ends here.
     let foot = stage.foot;
     let focus_part = frame.parts.first().copied().filter(|_| field_on && !many);
     // What the page is about is seen from close up.
-    let framed: Vec<&str> = focus_part.map_or_else(|| frame.focus.to_vec(), |p| vec![p]);
+    let mut framed: Vec<&str> = focus_part.map_or_else(|| frame.focus.to_vec(), |p| vec![p]);
+    // (And what it stands with.)
+    if stands && let Some(n) = &sim.standing.now {
+        framed = n.stand.parts.clone();
+    }
+    if valid && sim.standing.here() {
+        framed.extend(sim.standing.with.iter());
+    }
     if sim.framed != framed && b.is_some_and(|b| b.parts.len() > 1) {
         sim.refit = true;
     }
@@ -87,16 +120,26 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     let mut opts = stage.base.clone();
     opts.clip = opts.clip.or(sim.cut.filter(|_| plain && valid));
     opts.wire = sim.wire;
-    opts.edges = if drawn { many || kind == field::Kind::Spares && sim.metric != field::Metric::Left } else { opts.edges } && !sim.wire;
+    for (name, q, at) in &poses {
+        opts.rotations.push((name, *q));
+        opts.offsets.push((name, *at));
+    }
+    opts.edges = if drawn { many || kind == field::Kind::Spares } else { opts.edges } && !sim.wire;
     opts.light_below = below;
+    // (What is bought is drawn faint, but here it is what moves.)
+    opts.opaque_refs |= moved || wet.is_some() || valid && sim.standing.here();
     opts.field_in = bloom;
     opts.field_mesh = widgets::tween(&ctx, id.with("mesh"), if if heat { sim.wire } else { sim.meshed() } { 0.5 } else { 0. }, 0.24, widgets::ease);
     // What shuts the place picked in is seen through; picked itself, it shows its colours.
     if field_on && many && let Some(f) = &mut sim.study.result {
         let mut round = sim.spots.get(sim.spot).map(|p| p.hides.clone()).unwrap_or_default();
-        // (Of one part's heat, all but that part is.)
-        if heat && !framed.is_empty() {
+        // (Of one part's heat, all but that part is. Of its welds, all but what they join.)
+        if (heat || kind == field::Kind::Welds) && !framed.is_empty() {
             round = f.parts.iter().map(|p| p.name).filter(|n| !within(n)).collect();
+        }
+        // (Nor are the others where the page is about how strong its own part is.)
+        if kind == field::Kind::Holds && !sim.joined.both {
+            round = f.parts.iter().map(|p| p.name).filter(|n| Some(*n) != one).collect();
         }
         f.veil(&round);
     }
@@ -123,12 +166,16 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
             });
             // (What the page is not about stands aside, and is gone while colours show.)
             let aside = widgets::tween(&ctx, id.with(("aside", p.name)), if valid && !within(p.name) { 1. } else { 0. }, 0.3, widgets::ease);
-            let mut seen = 1. - 0.95 * aside;
+            // (Of a movement, what it moves among stays in sight.)
+            let mut seen = 1. - if moves { 0.8 } else { 0.95 } * aside;
             if faint.is_some() {
                 seen = seen.min(1. - 0.84 * bloom);
             } else if gray > 0. && sim.only.is_some_and(|n| n != p.name) {
                 seen = seen.min(1. - gray);
             }
+            let deep = wet.as_ref().is_some_and(|n| n.deep()) && within(p.name);
+            let inside = widgets::tween(&ctx, id.with(("inside", p.name)), if deep { 0.5 } else if moves && sim.moving.inside && within(p.name) { 0.6 } else { 0. }, 0.3, widgets::ease);
+            seen = seen.min(1. - inside);
             if seen < 1. {
                 opts.opacity.insert(0, (p.name, seen));
             }
@@ -175,6 +222,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
             opts.glows.push((*part, faces.clone(), hex(0xe0a03c), 0.8));
         }
         if !field_on
+            && poses.is_empty()
             && resp.hovered()
             && !resp.dragged()
             && let Some(pos) = resp.hover_pos()
@@ -217,20 +265,41 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
         match kind {
             field::Kind::Rings => f.turn_to(sim.spot),
             k if k.runs() => f.seek(moment(f, sim.fraction)),
+            field::Kind::Spares => {
+                let most = f.takes() as f32;
+                f.take(sim.gone * most);
+            }
             _ => {}
         }
     }
     let scale = if kind.runs() { 1. } else { sim.fraction } * sim.amplification * bloom;
     let clip = opts.clip;
+    // (What is seen through, or not there, hides nothing of a way.)
+    let mut clear: Vec<&'static str> = opts.opacity.iter().filter(|o| o.1 < 0.6).map(|o| o.0).collect();
+    clear.extend(opts.hidden.iter().copied());
     if let (Some(renderer), Some(rs)) = (app.renderer.as_mut(), app.rs.as_ref()) {
         if drawn && let Some(f) = &mut sim.study.result {
             opts.field = Some((f.surface(&rs.device, k), scale));
+        }
+        if let Some(b) = b.filter(|_| valid) {
+            opts.water = sim.wet.surface(&rs.device, b, wk * near);
         }
         if lo.is_finite() && lo != hi {
             // (Into the room there will be, once the scale is there.)
             let room = deck::room(stage.settled, stage.takes()).translate(-rect.min.to_vec2());
             // (What is drawn bent or grown is there as well as what it was.)
+            let way = sim.moving.way();
+            let tried = sim.standing.now.clone();
             let points = |dir: Vec3| -> Vec<Vec3> {
+                if let Some(b) = b.filter(|_| moves) {
+                    return motion::reach(b, &way, &within, dir);
+                }
+                if let Some((b, n)) = b.zip(wet.as_ref()) {
+                    return n.all(b, dir);
+                }
+                if let Some((b, n)) = b.zip(tried.as_ref()).filter(|_| stands) {
+                    return n.all(b, dir);
+                }
                 let own = b.iter().flat_map(|b| &b.parts).filter(|p| within(p.name));
                 own.flat_map(|p| crate::assemble::plan::extremes(p, dir)).chain(bent.into_iter().flat_map(|(lo, hi)| fit::corners(lo, hi))).collect()
             };
@@ -243,7 +312,12 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
                     // (Of one part's colours the others are gone, though they may still be going.)
                     !p.reference && within(p.name) && shown && !(field_on && (!many || sim.study.result.as_ref().is_some_and(|f| f.parts.iter().any(|w| w.name == p.name))))
                 };
-                tris.extend(b.iter().flat_map(|b| &b.parts).filter(there).filter(|p| !user_hidden.contains(&p.name)).flat_map(|p| p.tris.iter().copied()));
+                // (Of a movement, as it is where it is going.)
+                let goal = b.filter(|_| moves).map(|b| sim.moving.values(b, sim.moving.clear_of(b), 1.));
+                tris.extend(b.iter().flat_map(|b| &b.parts).filter(there).filter(|p| !user_hidden.contains(&p.name)).flat_map(|p| {
+                    let (q, at) = b.zip(goal.as_ref()).map_or((glam::Quat::IDENTITY, Vec3::ZERO), |(b, v)| crate::moving::pose(b, p.name, v));
+                    p.tris.iter().map(move |t| t.map(|v| q * v + at))
+                }));
                 (sight::Solid::new(tris, stage.base.clip), if field_on { bent } else { 0. })
             });
             aim(ui, sim, stage, points, rect.size(), room, below, turned, solid);
@@ -294,10 +368,12 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
             taken.push(Rect::from_center_size(pt, vec2(34., 34.)));
             badge(ui, t, icons::LOCK, pt, k * dim);
         }
+        // (How it swings by itself is a matter of what rides on it, not of what pushes.)
+        let seen = |l: &ploceus_eval::loads::Load| kind != field::Kind::Rings || l.weight;
         let pushes = c.loads.iter().filter(|l| l.kind != ploceus_eval::loads::LoadKind::Torque);
         for ((p, d, _), l) in load.arrows.iter().zip(pushes).filter(|(_, l)| frame.parts.contains(&l.part.as_str())) {
             let key = key(&l.part, &l.text);
-            let k = show(&key, !sim.hidden.contains(&key) && !kind.swings());
+            let k = show(&key, !sim.hidden.contains(&key) && seen(l));
             if k <= 0. {
                 continue;
             }
@@ -320,7 +396,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
         // (A twist has no way to come from: a mark where it is.)
         for l in c.loads.iter().filter(|l| l.kind == ploceus_eval::loads::LoadKind::Torque && !l.of_height && frame.parts.contains(&l.part.as_str())) {
             let key = key(&l.part, &l.text);
-            let k = show(&key, !sim.hidden.contains(&key) && !kind.swings());
+            let k = show(&key, !sim.hidden.contains(&key) && seen(l));
             let at = Vec3::new(l.point.x as f32, l.point.y as f32, l.point.z as f32);
             let Some(pt) = project(at).filter(|p| k > 0. && rect.contains(*p)) else { continue };
             let g = widgets::galley(ui, answers::amount(l), sans(13., 600), alpha(t.text, k));
@@ -330,11 +406,19 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
             widgets::put(&painter, said, Align2::CENTER_CENTER, g);
         }
     }
-    // The holes to cut.
-    if field_on && let Some(told) = sim.study.result.as_ref().and_then(|f| f.told.as_ref()) {
+    // The holes to cut. (They go as the slider takes it away: that is another shape.)
+    let whole = widgets::tween(&ctx, id.with("whole"), if sim.gone > 0. { 0. } else { 1. }, 0.2, widgets::ease);
+    if field_on && whole > 0. && let Some(told) = sim.study.result.as_ref().and_then(|f| f.told.as_ref()) {
         for (i, h) in told.holes.iter().enumerate() {
-            ring(&painter, &project, sim.view.cam.dir(), h, bloom, i == sim.spot);
+            ring(&painter, &project, sim.view.cam.dir(), h, bloom * whole, i == sim.spot);
         }
+    }
+    // The way what is moved goes, and where it runs into something.
+    if let Some(b) = b.filter(|_| moves) {
+        motion::draw(&painter, &project, b, sim, clip, &clear, mk);
+    }
+    if valid && shown > 0. {
+        taken.extend(stability::draw(ui, t, sim, &project, sim.view.cam.eye(), shown));
     }
     // The place picked, with what was read there; or that of a warning.
     let mut fault = sim.fault.as_ref().filter(|_| valid && !sim.picking()).map(|f| (f.at, Vec3::ZERO, f.name.clone()));
@@ -351,7 +435,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
             taken.extend((0..=8).filter_map(|s| project(ends[0].lerp(ends[1], s as f32 / 8.))).map(|p| Rect::from_center_size(p, vec2(6., 6.))));
         }
     }
-    let marked = fault.is_some() || (sim.selected.is_none() || field_on) && !sim.picking() && (field_on || making || (sim.below && valid));
+    let marked = fault.is_some() || sim.gone <= 0. && (sim.selected.is_none() || field_on) && !sim.picking() && (field_on || making || moved || wet.is_some() || valid && sim.standing.here() || (sim.below && valid));
     let place = if fault.is_some() {
         fault
     } else if field_on && k == field::Metric::Displacement {
@@ -359,7 +443,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     } else {
         sim.spots.get(sim.spot).map(|s| {
             let moved = sim.study.result.as_ref().filter(|_| field_on).and_then(|f| s.node.map(|n| f.move_of(n) * scale)).unwrap_or_default();
-            (s.at, moved, if making { s.name.clone() } else { s.value.clone() })
+            (s.at, moved, if making || s.value.is_empty() { s.name.clone() } else { s.value.clone() })
         })
     };
     let ck = widgets::tween(&ctx, id.with("callout"), if marked && place.is_some() { 1. } else { 0. }, 0.3, widgets::ease);
@@ -384,7 +468,10 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
             let skin = 0.004 * eye.distance(at);
             let covered = match &sim.study.result {
                 Some(f) if field_on => sight::between(f.drawn(k, scale), at, eye, skin, clip),
-                _ => b.is_some_and(|b| b.parts.iter().filter(|p| !p.reference && within(p.name) && !user_hidden.contains(&p.name)).any(|p| sight::between(p.tris.iter().copied(), at, eye, skin, clip))),
+                _ => b.is_some_and(|b| b.parts.iter().filter(|p| !p.reference && within(p.name) && !user_hidden.contains(&p.name)).any(|p| {
+                    let (q, off) = posed(p.name);
+                    sight::between(p.tris.iter().map(|t| t.map(|v| q * v + off)), at, eye, skin, clip)
+                })),
             };
             let seen = widgets::tween(&ctx, id.with("callout-seen"), if covered { 0.3 } else { 1. }, 0.16, widgets::ease);
             go = callout(ui, t, pt, &text, ck, seen, at_free(rect, free), &taken);
@@ -396,7 +483,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
     if field_on && let Some(f) = &sim.study.result {
         let (name, unit) = match k {
             field::Metric::Stress | field::Metric::Displacement => field::METRICS[(k == field::Metric::Displacement) as usize],
-            _ => (k.name(), k.unit()),
+            _ => (sim.called(k), k.unit()),
         };
         let say = |v: f32| if matches!(k, field::Metric::Stress | field::Metric::Displacement) { format!("{} {unit}", number(v)) } else { k.say(v as f64) };
         if hovered
@@ -441,7 +528,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
                 }
             }
         }
-        if valid && let Some(g) = group {
+        if valid && let Some(g) = group.filter(|g| !matches!(g.group, answers::Group::Stability | answers::Group::Water)) {
             for (i, r) in reads.iter().enumerate().filter(|(i, _)| g.checks.contains(i)) {
                 if sim.selected.is_some_and(|s| s != i) || (sim.selected.is_none() && r.load.is_none() && reads.len() > 1) {
                     continue;
@@ -482,6 +569,10 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
             });
         }
     }
+    if player_k > 0. && let Some(b) = b {
+        let free = stage.free.with_max_y(foot);
+        if stands { stability::player(ui, t, sim, free, player_k) } else if wets { water::player(ui, t, sim, free, player_k) } else { player(ui, t, sim, b, free, player_k) }
+    }
     if legend_k > 0. {
         legend(ui, t, sim, stage.free.with_max_y(foot), legend_k);
     }
@@ -501,6 +592,71 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, stage: &mut Stage<'_>
 /// The legend's height, with the controls for how it bends folded, and what those take.
 const LEGEND: f32 = 97.;
 const CONTROLS: f32 = 45.;
+
+/// The player's height.
+const PLAYER: f32 = 52.;
+
+/// What a player has: `at` of the way (0..1), what that is, and the room for saying it.
+pub(super) struct Player<'a> {
+    pub playing: bool,
+    pub tip: &'static str,
+    pub said: String,
+    /// It is where something is wrong.
+    pub warn: bool,
+    pub room: f32,
+    pub at: f32,
+    pub look: slider::Look<'a>,
+}
+
+/// What was done to it: play or pause, and where it was put.
+pub(super) struct Played {
+    pub pressed: bool,
+    pub moved: Option<f32>,
+}
+
+pub(super) fn playing(ui: &mut Ui, t: &Theme, free: Rect, k: f32, on: Player<'_>) -> Played {
+    let id = ui.scope_id().with("player");
+    let size = vec2((free.width() - 28.).min(360.), PLAYER);
+    let card = Rect::from_min_size(pos2(free.center().x - size.x / 2., free.bottom() - size.y + 12. * (1. - k)), size);
+    let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(card).id_salt("player"));
+    lui.multiply_opacity(k);
+    let ui = &mut lui;
+    widgets::card_blur(&ui.painter().clone(), card, 18., t.raised, Some(t.line), &t.shadow(), 12.);
+    ui.interact(card, id.with("cover"), Sense::click_and_drag());
+    let y = card.center().y;
+    let play = pos2(card.left() + 26., y);
+    let (icon, tip) = if on.playing { (icons::PAUSE, "Pause") } else { (icons::PLAY, on.tip) };
+    let pressed = widgets::IconBtn::new(icon).size(30.).icon_size(13.).bg(t.accent).hover_bg(t.accent_hover).color(t.on_accent).show(ui, play, "play").on_hover_text(tip).clicked();
+    let ink = widgets::tween_color(ui.ctx(), id.with("value"), if on.warn { parts::said(t, tested::How::Close) } else { t.text }, 0.15, widgets::css_ease);
+    ui.painter().text(pos2(card.right() - 18., y), Align2::RIGHT_CENTER, on.said, sans(13., 600), ink);
+    let slide = Rect::from_min_max(pos2(play.x + 26., y - 14.), pos2(card.right() - on.room, y + 14.));
+    let mut at = on.at;
+    let moved = slider::show(ui, slide, id.with("slider"), &mut at, &on.look).changed().then_some(at);
+    Played { pressed, moved }
+}
+
+/// What is moved, played or put anywhere in its range, with where it runs into something marked.
+fn player(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, free: Rect, k: f32) {
+    let Some(i) = b.inputs.iter().find(|i| i.part == sim.moving.joint) else { return };
+    let slides = b.joints.iter().any(|j| j.part == i.part && j.kind == ploceus_eval::motion::JointKind::Slide);
+    let steps = sim.moving.order.len();
+    let (lo, hi) = sim.moving.range(i);
+    let v = if i.endless && steps == 0 { sim.moving.at.rem_euclid(360.) } else { sim.moving.at };
+    let share = |v: f32| ((v - lo) / (hi - lo).max(1e-6)).clamp(0., 1.);
+    let marks: Vec<(f32, f32)> = sim.moving.hits().map(|h| (share(h.from), share(h.to))).collect();
+    let warn = sim.moving.hits().any(|h| v >= h.from - 1e-3 && v <= h.to + 1e-3);
+    let said = if steps > 0 { format!("Step {} of {steps}", (v.floor() as usize + 1).min(steps)) } else { tested::turned(v as f64, slides) };
+    let look = slider::Look { marks: &marks, mark: slider::AMBER, free: (!marks.is_empty()).then_some((share(crate::moving::rest(i)), t.ok)), ..Default::default() };
+    let got = playing(ui, t, free, k, Player { playing: sim.moving.playing, tip: "Move it", said, warn, room: if steps > 0 { 102. } else { 78. }, at: share(v), look });
+    if got.pressed {
+        let on = !sim.moving.playing;
+        sim.moving.play(on);
+        ui.ctx().request_repaint();
+    }
+    if let Some(at) = got.moved {
+        sim.moving.set(lo + (hi - lo) * at);
+    }
+}
 
 /// The moment (seconds, or a share of the load) `k` of the way through what a study follows: what
 /// warms does most of it at first, so that is shown slower.
@@ -577,7 +733,11 @@ fn aim(ui: &Ui, sim: &mut Sim, stage: &mut Stage<'_>, points: impl Fn(Vec3) -> V
     {
         let from = stage.glide.map_or(sim.view.cam, |g| g.1);
         let round = 0.13 * all.dist * NEAR * (all.fov / 32.);
-        let shown = || from.project(at, size).is_some_and(|p| room.contains(p)) && normal.dot((from.eye() - at).normalize_or_zero()) > 0.1 && !solid.covers(at, from.eye(), round * 0.05);
+        // (A gap is seen from its side, where the parts stand apart: from over it, it is a line.)
+        let from_gaps = sim.joined.gaps.or_else(|| Some(sim.study.result.as_ref()?.told.as_ref()?.held.as_ref()?.used.len()));
+        let holds = sim.study.result.as_ref().is_some_and(|f| f.kind == field::Kind::Holds);
+        let gap = holds && sim.fault.is_none() && sim.metric != field::Metric::Displacement && from_gaps.is_some_and(|n| sim.spot >= n) && normal != Vec3::ZERO;
+        let shown = || from.project(at, size).is_some_and(|p| room.contains(p)) && normal.dot((from.eye() - at).normalize_or_zero()) > if gap { 0.9 } else { 0.1 } && !solid.covers(at, from.eye(), round * 0.05);
         // Marked only, it is left as it is seen, if it is.
         if !near && sim.cut.is_none() && shown() {
             return;
@@ -590,8 +750,10 @@ fn aim(ui: &Ui, sim: &mut Sim, stage: &mut Stage<'_>, points: impl Fn(Vec3) -> V
             (to.target, to.dist) = if near { (at, all.dist * NEAR) } else { (all.target, all.dist) };
             to
         };
-        let way = solid.best(at, normal, from.dir(), round, |way| to(way).eye());
-        sim.cut = way.cut;
+        let way = solid.best(at, normal, if gap { (normal + 0.12 * Vec3::Z).normalize() } else { from.dir() }, round, |way| to(way).eye());
+        // (Nothing of what moves is cut open: what is in the way of the place is seen through.)
+        sim.moving.inside = way.cut.is_some();
+        sim.cut = way.cut.filter(|_| sim.moving.of.is_none() && !sim.standing.up() && sim.wet.now().is_none());
         let mut to = to(way.dir);
         if near {
             sim.near = true;
@@ -766,7 +928,7 @@ fn legend(ui: &mut Ui, t: &Theme, sim: &mut Sim, free: Rect, k: f32) {
     let y = card.top() + 27.;
 
     // What it shows.
-    let (name, unit) = (sim.metric.name(), sim.metric.unit());
+    let (name, unit) = (sim.called(sim.metric), sim.metric.unit());
     // (Some have several things to show, others one.)
     let metrics = sim.study.result.as_ref().filter(|_| sim.metric != field::Metric::Wear).map(|f| f.metrics()).unwrap_or_default();
     let choose = metrics.len() > 1;
@@ -818,6 +980,10 @@ fn legend(ui: &mut Ui, t: &Theme, sim: &mut Sim, free: Rect, k: f32) {
         let a = i as f32 / 4.;
         let v = answers::figures((min + (max - min) * a) as f64);
         let (text, align) = match i {
+            // (How far that is, is up to what shakes it.)
+            0 if sim.metric == field::Metric::Swing => ("Least".into(), Align2::LEFT_TOP),
+            4 if sim.metric == field::Metric::Swing => ("Most".into(), Align2::RIGHT_TOP),
+            _ if sim.metric == field::Metric::Swing => continue,
             0 => (v, Align2::LEFT_TOP),
             4 => (if unit == "%" { format!("{v}%") } else { format!("{v} {unit}") }, Align2::RIGHT_TOP),
             _ => (v, Align2::CENTER_TOP),
@@ -856,7 +1022,7 @@ fn legend(ui: &mut Ui, t: &Theme, sim: &mut Sim, free: Rect, k: f32) {
         if plays && kind != field::Kind::Shakes && let Some(f) = &sim.study.result {
             // Through it, or for what swings how far it is drawn to.
             let said = match kind {
-                field::Kind::Rings => sim.spots.get(sim.spot).map(|s| s.value.clone()).unwrap_or_default(),
+                field::Kind::Rings => sim.spots.get(f.frames.now.max(0.) as usize).map(|s| s.value.clone()).unwrap_or_default(),
                 field::Kind::Warming => study::time(moment(f, sim.fraction) as f64),
                 _ => format!("{} mm", answers::bend(f.move_of(f.peaks[1]).length() as f64)),
             };
@@ -893,7 +1059,7 @@ fn menu(ui: &mut Ui, t: &Theme, sim: &mut Sim, card: Rect, id: Id, metrics: &[fi
             let resp = ui.interact(row, id.with(("metric", i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
             let lit = widgets::hover_css(ui, &resp);
             ui.painter().rect_filled(row, 10., alpha(t.bg2, lit));
-            ui.painter().text(row.left_center() + vec2(11., 0.), Align2::LEFT_CENTER, metric.name(), sans(13., 560), t.text);
+            ui.painter().text(row.left_center() + vec2(11., 0.), Align2::LEFT_CENTER, sim.called(metric), sans(13., 560), t.text);
             if sim.metric == metric {
                 icons::paint(ui.painter(), icons::CHECK, row.right_center() - vec2(15., 0.), 14., t.text);
             }
@@ -1001,7 +1167,7 @@ fn room(from: Pos2, way: egui::Vec2, size: egui::Vec2, within: Rect) -> f32 {
     axis(from.x, way.x, size.x / 2., within.left(), within.right()).min(axis(from.y, way.y, size.y / 2., within.top(), within.bottom()))
 }
 
-fn arrow(p: &egui::Painter, from: Pos2, to: Pos2, col: Color32, w: f32) {
+pub(super) fn arrow(p: &egui::Painter, from: Pos2, to: Pos2, col: Color32, w: f32) {
     let d = (to - from).normalized();
     p.line_segment([from, to - d * 9.], Stroke::new(w, col));
     let n = vec2(-d.y, d.x);

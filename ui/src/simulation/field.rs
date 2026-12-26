@@ -6,7 +6,7 @@ use crate::viewer::FieldSurface;
 use std::sync::{Arc, mpsc};
 
 /// What a saved run keeps at each place.
-pub const METRICS: [(&str, &str); 2] = [("Von Mises stress", "MPa"), ("Displacement", "mm")];
+pub const METRICS: [(&str, &str); 2] = [("Von Mises stress", "MPa"), ("Deflection", "mm")];
 
 /// What the colours stand for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -25,28 +25,25 @@ pub enum Metric {
     Stretch,
     /// How little of what is there the loads need.
     Spare,
-    /// The shape of what they do need.
-    Left,
 }
 impl Metric {
     pub fn name(self) -> &'static str {
         match self {
             Metric::Stress => "Stress",
-            Metric::Displacement => "Displacement",
+            Metric::Displacement => "Deflection",
             Metric::Wear => "Fatigue limit used",
             Metric::Temperature => "Temperature",
-            Metric::Swing => "Swing",
+            Metric::Swing => "Movement",
             Metric::Used => "Strength used",
             Metric::Stretch => "Stretch",
             Metric::Spare => "Not needed",
-            Metric::Left => "What is left",
         }
     }
     pub fn unit(self) -> &'static str {
         match self {
             Metric::Stress => "MPa",
             Metric::Displacement => "mm",
-            Metric::Wear | Metric::Swing | Metric::Used | Metric::Stretch | Metric::Spare | Metric::Left => "%",
+            Metric::Wear | Metric::Swing | Metric::Used | Metric::Stretch | Metric::Spare => "%",
             Metric::Temperature => "°C",
         }
     }
@@ -78,6 +75,8 @@ pub struct Lasting {
     pub reversed: bool,
     /// What the check says it uses of its limit, %.
     pub says: f64,
+    /// Where that is.
+    pub at: Option<Vec3>,
 }
 pub fn palette(x: f32) -> Color32 {
     let f = x.clamp(0., 1.) * (STOPS.len() - 1) as f32;
@@ -208,6 +207,9 @@ pub struct Field {
     pub(super) layers: Vec<Layer>,
     #[serde(skip)]
     pub(super) frames: Frames,
+    /// What is taken away of it in the view.
+    #[serde(skip)]
+    pub(super) going: Option<super::spare::Going>,
     /// What a study found, in words.
     #[serde(skip)]
     pub told: Option<Arc<super::study::Told>>,
@@ -443,13 +445,7 @@ impl Field {
         }
         let near = self.near_sharp(part);
         let mut places = self.find_places(4, |i| if near[i] { 0. } else { self.nodes[i].values[0].min(stress) });
-        let on = self.triangles.iter().flatten().map(|&i| i as usize);
-        if let Some(node) = on.min_by(|&x, &y| self.nodes[x].pos.distance_squared(at).total_cmp(&self.nodes[y].pos.distance_squared(at))) {
-            let (lo, hi) = self.bounds();
-            places.retain(|p| p.at.distance(at) >= 0.2 * (hi - lo).length());
-            places.insert(0, Peak { node, at: self.nodes[node].pos, value: stress, normal: super::study::normal(self, node) });
-            places.truncate(4);
-        }
+        self.worst_at(&mut places, at, stress);
         self.surfaces.retain(|s| s.0 != Metric::Stress);
         self.judged = Some(Judged { stress, at, places });
         true
@@ -457,7 +453,7 @@ impl Field {
 
     /// The nodes within an element of a sharp inside edge of the part. (Right beside those it reads
     /// as the bending there comes to by hand; from further off it reads too little.)
-    fn near_sharp(&self, part: &crate::real::Part) -> Vec<bool> {
+    pub(super) fn near_sharp(&self, part: &crate::real::Part) -> Vec<bool> {
         let edges: Vec<[Vec3; 2]> = inside_edges(part).iter().map(|e| e.ends).collect();
         let mut reach = vec![0f32; self.nodes.len()];
         for t in &self.triangles {
@@ -498,16 +494,47 @@ impl Field {
         self.wear.is_some()
     }
 
-    /// Work out how much of its limit each place uses when the load comes and goes.
-    pub fn wear(&mut self, model: &ploceus_eval::Model, of: &Lasting) {
+    /// Work out how much of its limit each place uses when the load comes and goes. The worst of
+    /// them is what the check says, where it says it: a solve reads too much at a sharp inside edge.
+    /// Whether that is news.
+    pub fn wear(&mut self, model: &ploceus_eval::Model, part: &crate::real::Part, of: &Lasting) -> bool {
         if self.wear.as_ref().is_some_and(|w| w.of == *of) || self.holds.len() != self.nodes.len() {
-            return;
+            return false;
         }
-        let Some(e) = ploceus_eval::sim::fea::endurance(model, of.part, of.cycles, of.reversed) else { return };
+        let Some(e) = ploceus_eval::sim::fea::endurance(model, of.part, of.cycles, of.reversed) else { return false };
         let used: Vec<f32> = self.nodes.iter().zip(&self.holds).map(|(n, h)| ((100. * e.used(n.values[0] as f64, *h as f64)) as f32).min(MOST)).collect();
-        let places = self.find_places(4, |i| used[i]);
+        let says = (of.says as f32).min(MOST);
+        let near = self.near_sharp(part);
+        let mut places = self.find_places(4, |i| if near[i] { 0. } else { used[i].min(says) });
+        if let Some(at) = of.at {
+            self.worst_at(&mut places, at, says);
+        }
         self.surfaces.retain(|s| s.0 != Metric::Wear);
         self.wear = Some(Wear { of: of.clone(), used, places });
+        true
+    }
+
+    /// How strong its worst place is the way it is stressed, of its strength along the layers.
+    pub fn holds_at_worst(&self) -> Option<f64> {
+        self.holds.get(self.wear.as_ref()?.places.first()?.node).map(|h| *h as f64)
+    }
+
+    /// The most any place on it uses, as solved.
+    #[cfg(test)]
+    pub fn most_used(&self) -> f32 {
+        let used = &self.wear.as_ref().unwrap().used;
+        self.triangles.iter().flatten().map(|&i| used[i as usize]).fold(0., f32::max)
+    }
+
+    /// Put the place the build judges it by before the others found, less those that are it.
+    pub(super) fn worst_at(&self, places: &mut Vec<Peak>, at: Vec3, value: f32) {
+        let on = self.triangles.iter().flatten().map(|&i| i as usize);
+        if let Some(node) = on.min_by(|&x, &y| self.nodes[x].pos.distance_squared(at).total_cmp(&self.nodes[y].pos.distance_squared(at))) {
+            let (lo, hi) = self.bounds();
+            places.retain(|p| p.at.distance(at) >= 0.2 * (hi - lo).length());
+            places.insert(0, Peak { node, at: self.nodes[node].pos, value, normal: super::study::normal(self, node) });
+            places.truncate(4);
+        }
     }
 
     pub(super) fn find_places(&self, most: usize, value: impl Fn(usize) -> f32) -> Vec<Peak> {
@@ -677,6 +704,7 @@ impl Field {
             range: [(lo, hi.max(lo + 0.5)), (0., 0.)],
             peaks: [peak, 0],
             stats: format!("{} cells of {:.2} mm", r.cells, r.cell),
+            solver: Some(Solver { tets: r.cells, seconds: r.elapsed.as_secs_f64(), converged: r.converged }),
             notes: r.notes.clone(),
             parts,
             places: std::sync::OnceLock::from(places),
@@ -872,9 +900,10 @@ impl Study {
     }
     /// The heat solve of a build, coloured onto its parts. (Not kept in the archive: the build has
     /// it already.)
-    /// With `course`, from when the heat goes on or off.
-    pub fn heat(&mut self, b: Arc<Build>, map: ploceus_eval::physics::HeatMap, course: Option<(ploceus_eval::studies::Course, &'static str)>, ctx: egui::Context) {
+    /// With `course`, from when the heat goes on or off; with `place`, as warm as it is there.
+    pub fn heat(&mut self, b: Arc<Build>, map: ploceus_eval::physics::HeatMap, course: Option<(ploceus_eval::studies::Course, &'static str)>, place: Option<&'static str>, ctx: egui::Context) {
         self.worker(ctx, move || {
+            let map = place.map_or(Ok(map.clone()), |p| heat::moved(&map, p))?;
             let mut field = Field::heat(&b, &map)?;
             if let Some((c, part)) = course {
                 let w = ploceus_eval::studies::warming(&map, c)?;

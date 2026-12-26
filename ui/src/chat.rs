@@ -186,6 +186,8 @@ pub struct ChatState {
     pub list: bool,
     designs: HashMap<u32, Design>,
     text: String,
+    /// What a button elsewhere put there last.
+    suggested: String,
     /// "<provider>:<model>" (`providers::Model::id`).
     model: String,
     /// By the CLIs' name for it. The model picked may not have it: `effort_now`.
@@ -285,6 +287,7 @@ impl ChatState {
             list: false,
             designs: HashMap::new(),
             text: String::new(),
+            suggested: String::new(),
             model: model.unwrap_or_else(|| "claude:sonnet".into()),
             providers,
             open_settings: false,
@@ -386,10 +389,16 @@ fn history(items: &[Item]) -> String {
 impl ChatState {
     pub fn suggest(&mut self, prompt: &str) {
         self.list = false;
+        // (Asked for once more, or for something else, before it was sent: not both.)
+        if !self.suggested.is_empty() && self.text.ends_with(&self.suggested) {
+            self.text.truncate(self.text.len() - self.suggested.len());
+            self.text.truncate(self.text.trim_end().len());
+        }
         if !self.text.is_empty() {
             self.text.push('\n');
         }
         self.text.push_str(prompt);
+        self.suggested = prompt.into();
     }
 
     /// Another model or effort for new messages, kept for the next time.
@@ -5270,6 +5279,19 @@ mod md_tests {
         const DAY: i64 = 86400;
         let of = [-5, 59, 60, 3599, 3600, DAY - 1, DAY, 7 * DAY - 1, 7 * DAY, 36 * DAY, 364 * DAY, 800 * DAY].map(super::age);
         assert_eq!(of, ["now", "now", "1m", "59m", "1h", "23h", "1d", "6d", "1w", "5w", "52w", "2y"]);
+    }
+
+    #[test]
+    fn asked_again_before_it_is_sent_is_asked_once() {
+        let mut st = super::ChatState::default();
+        st.text = "Also:".into();
+        st.suggest("Take 10% away");
+        st.suggest("Take 20% away");
+        assert_eq!(st.text, "Also:\nTake 20% away");
+        // (What was typed after it stays, and so it does.)
+        st.text.push_str(" please");
+        st.suggest("Take 30% away");
+        assert_eq!(st.text, "Also:\nTake 20% away please\nTake 30% away");
     }
 
     #[test]

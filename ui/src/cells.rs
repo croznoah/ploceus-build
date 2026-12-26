@@ -35,6 +35,7 @@ impl Cell {
         self
     }
     /// What it is, over the value.
+    #[cfg(test)]
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = label.into();
         self

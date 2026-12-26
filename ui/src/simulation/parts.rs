@@ -22,9 +22,9 @@ const IN: f32 = 14.;
 // ---------------------------------------------------------------- colours and words
 
 const ORANGE: Color32 = hex(0xe8862e);
-const YELLOW: Color32 = hex(0xe9b53c);
+const YELLOW: Color32 = crate::slider::AMBER;
 
-fn hue(t: &Theme, how: How) -> Color32 {
+pub(super) fn hue(t: &Theme, how: How) -> Color32 {
     match how {
         How::Fails => t.bad,
         How::ToFix => ORANGE,
@@ -258,7 +258,7 @@ fn pair_of(ui: &mut Ui, t: &Theme, sim: &Sim, pair: &[Tested], building: bool, n
     const GAP: f32 = 9.;
     let w = (ui.available_width() - GAP) / 2.;
     let pic = (w / 1.5).round();
-    let words: Vec<_> = pair.iter().map(|p| (!p.words.is_empty() && p.how != How::Unsolved).then(|| widgets::galley_lh(ui, &p.words, sans(12., 400), t.text2, w - 20., 16., 2))).collect();
+    let words: Vec<_> = pair.iter().map(|p| (!p.words.is_empty() && p.how != How::Unsolved).then(|| widgets::galley_lh(ui, &p.words, sans(12., 400), t.text2, w - 20., 16., 3))).collect();
     let values: Vec<_> = pair
         .iter()
         .map(|p| {
@@ -352,7 +352,7 @@ pub(super) fn part(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: 
     let a = &tested::of_part(b, frame.reads, a, name);
     // (Going out, it shows what it did.)
     let on = sim.page == Page::Part(g, name);
-    let told = sim.study.result.as_ref().filter(|_| on).and_then(|f| f.told.clone());
+    let told = if on { sim.told() } else { None };
     let working = on && g.studied() && sim.source.is_some() && told.is_none() && sim.study.error.is_none();
     let bare = p.rows().next().is_none();
     if told.is_none() && !bare && p.rows().all(|r| r.how == How::Untested) {
@@ -368,6 +368,8 @@ pub(super) fn part(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: 
     match (&told, late(sim, frame, sim.page).filter(|_| on)) {
         (_, Some(true)) => result(ui, t, "Solving…", How::Unsolved, true),
         (_, Some(false)) => result(ui, t, "Not solved in time", How::Unsolved, false),
+        // (Its page has all of that under its cards.)
+        _ if matches!(g, Group::Vibration | Group::Heat | Group::HeatStress | Group::Fatigue | Group::Together | Group::Welds | Group::Flexing | Group::Spare | Group::Motion) => ui.add_space(2.),
         (Some(f), _) if bare => result(ui, t, &f.title, if f.bad { How::ToFix } else { How::Plain }, false),
         _ if bare && working => result(ui, t, "Working it out…", How::Unsolved, true),
         _ if bare => not_tested(ui, t, "Not tested", &[g.about()]),
@@ -375,14 +377,10 @@ pub(super) fn part(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: 
         _ if p.says().is_empty() => ui.add_space(2.),
         _ => result(ui, t, p.says(), p.how, false),
     }
-    if bare && working {
+    if bare && working && !matches!(g, Group::Vibration | Group::HeatStress | Group::Together | Group::Welds | Group::Flexing | Group::Spare) {
         ui.add_space(4.);
         note(ui, t, g.about());
         ui.add_space(14.);
-    }
-    if g == Group::Heat && matches!(sim.source, Some(Source::Heat(..))) {
-        ui.add_space(6.);
-        when(ui, sim);
     }
     if g.studied() && a.checks.is_empty() {
         offered(ui, t, sim, b, g, name);
@@ -392,12 +390,65 @@ pub(super) fn part(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: 
         note(ui, t, "This one can take a while. The rest of the results stay up while it runs.");
         ui.add_space(8.);
     }
-    // Over time the page is about that: its own readings, not the settled ones.
-    let timed = matches!(sim.source, Some(Source::Heat(_, Some(_)))) && on;
+    if g == Group::Vibration {
+        vibration::page(ui, t, sim, frame, p, a, told.as_deref(), actions);
+        ui.add_space(12.);
+        return;
+    }
+    if g == Group::Heat {
+        heat::page(ui, t, sim, frame, p, a);
+        ui.add_space(12.);
+        return;
+    }
+    if g == Group::HeatStress {
+        hot::page(ui, t, sim, frame, p, a, told.as_ref(), actions);
+        ui.add_space(12.);
+        return;
+    }
+    if g == Group::Together {
+        together::page(ui, t, sim, frame, p, a, told.as_ref(), actions);
+        ui.add_space(12.);
+        return;
+    }
+    if g == Group::Welds {
+        welds::page(ui, t, sim, frame, p, a, told.as_ref(), actions);
+        ui.add_space(12.);
+        return;
+    }
+    if g == Group::Flexing {
+        flexing::page(ui, t, sim, frame, p, a, told.as_ref(), actions);
+        ui.add_space(12.);
+        return;
+    }
+    if g == Group::Spare {
+        spare::page(ui, t, sim, frame, p, a, told.as_ref(), actions);
+        ui.add_space(12.);
+        return;
+    }
+    if g == Group::Motion {
+        motion::page(ui, t, sim, frame, p, a);
+        ui.add_space(12.);
+        return;
+    }
+    if g == Group::Stability {
+        stability::page(ui, t, sim, frame, p, a);
+        ui.add_space(12.);
+        return;
+    }
+    if g == Group::Water {
+        water::page(ui, t, sim, frame, p, a);
+        ui.add_space(12.);
+        return;
+    }
+    if g == Group::Fatigue {
+        fatigue::page(ui, t, sim, frame, p, a);
+        ui.add_space(12.);
+        return;
+    }
     let mut first = true;
     // (How far it bends is said of the load picked, under those.)
     let loaded = g == Group::Strength && p.blocks.iter().any(|b| b.title == tested::LOADS);
-    for block in p.blocks.iter().filter(|b| !(timed && b.title == "Hottest")) {
+    for block in &p.blocks {
         if g == Group::Looks && block.rows.iter().all(|r| matches!(r.pick, Pick::Check(i) if b.checks[i].look)) {
             continue;
         }
@@ -416,29 +467,12 @@ pub(super) fn part(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: 
         first = false;
     }
     if let Some(f) = &told {
-        // What it read that no check has said. (Solved together, the figures are the worst part's or
-        // weld's: a page of another leaves them out.)
-        let other = matches!(g, Group::Together | Group::Welds) && !p.rows().next().is_none() && !sim.spots.first().is_some_and(|s| names(&s.name, name));
-        let new: Vec<Row> = f.stats.iter().filter(|_| !other).map(|s| read(s, name)).filter(|s| timed || !p.rows().any(|r| r.name == s.name || same(&r.value, &s.value))).collect();
+        // What it read that no check has said.
+        let new: Vec<Row> = f.stats.iter().map(|s| read(s, name)).filter(|s| !p.rows().any(|r| r.name == s.name || same(&r.value, &s.value))).collect();
         if !new.is_empty() {
             self::block(ui, t, sim, frame, a, &Block { title: String::new(), rows: new }, first);
         }
     }
-    let spots = std::mem::take(&mut sim.spots);
-    match sim.source.clone().filter(|_| on) {
-        Some(Source::Wear(l)) if g == Group::Fatigue && !spots.is_empty() => wear(ui, t, sim, &l, &spots),
-        Some(Source::Study(asked)) => study(ui, t, sim, frame, &asked, told.as_deref(), &spots, a, actions),
-        Some(Source::Heat(_, Some(_))) if let Some(f) = &told => {
-            places(ui, t, sim, f.list.0, f.list.1, &spots);
-            ui.add_space(4.);
-        }
-        Some(Source::Heat(..)) if let Some(e) = sim.study.error.clone() => {
-            amber(ui, t, &e);
-            ui.add_space(12.);
-        }
-        _ => {}
-    }
-    sim.spots = spots;
     match g {
         Group::Making => {
             if let Some(Ok(flat)) = b.makings.iter().find(|m| m.part == name).and_then(|m| m.flat.as_ref()) {
@@ -452,19 +486,10 @@ pub(super) fn part(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: 
             }
         }
         Group::Looks => looks(ui, t, b, a),
-        Group::Stability => {
-            ui.add_space(8.);
-            forms::push_test(ui, t, sim, b, actions);
-        }
         Group::Strength => strength::rest(ui, t, sim, frame, p),
         _ => {}
     }
     ui.add_space(12.);
-}
-
-/// Whether a place's name has the part's in it: "Arm to post" has the arm's.
-pub(super) fn names(place: &str, part: &str) -> bool {
-    format!(" {} ", place.to_lowercase()).contains(&format!(" {} ", part.replace('_', " ").to_lowercase()))
 }
 
 /// Whether two readings come to the same, said in more figures or fewer.
@@ -500,7 +525,7 @@ pub(super) fn fact_under(ui: &mut Ui, t: &Theme, label: &str, value: &str) {
 }
 
 /// Rows under a heading.
-fn block(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, a: &Answer, b: &Block, first: bool) {
+pub(super) fn block(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, a: &Answer, b: &Block, first: bool) {
     const SHOWN: usize = 8;
     if !b.title.is_empty() {
         caption(ui, t, &b.title, None);
@@ -524,14 +549,14 @@ fn block(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, a: &Answer, b
 pub(super) fn rows(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, a: &Answer, all: &[Row], salt: &str) {
     let runs = |i: usize| (a.group.studied() || a.group == Group::Heat) && frame.build.analysis.as_ref().is_some_and(|m| m.studied.iter().any(|s| s.check == frame.build.checks[i].text) || a.group == Group::Heat);
     let shown_heat = match &sim.source {
-        Some(Source::Heat(case, _)) => frame.build.analysis.as_ref().and_then(|m| m.heat.iter().position(|h| h.case == *case)),
+        Some(Source::Heat(case, ..)) => frame.build.analysis.as_ref().and_then(|m| m.heat.iter().position(|h| h.case == *case)),
         _ => None,
     };
     for (n, row) in all.iter().enumerate() {
         let placed = |i: usize| frame.reads[i].at.is_some() || frame.reads[i].load.is_some();
         let (live, on) = match row.pick {
             // (Loads are cards of their own.)
-            Pick::None | Pick::Load(_) => (false, false),
+            Pick::None | Pick::Load(_) | Pick::Moves(_) => (false, false),
             Pick::Heat(k) => (true, shown_heat == Some(k) && all.len() > 1),
             Pick::Spot(i) => (i < sim.spots.len(), sim.fault.is_none() && sim.spot == i && i < sim.spots.len()),
             Pick::Fault(i) => (true, sim.fault.as_ref().is_some_and(|f| f.diag == i)),
@@ -543,7 +568,7 @@ pub(super) fn rows(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, a: 
             continue;
         }
         match row.pick {
-            Pick::None | Pick::Load(_) => {}
+            Pick::None | Pick::Load(_) | Pick::Moves(_) => {}
             Pick::Heat(k) => (sim.warm, sim.subject, sim.course) = (Some(k), None, None),
             Pick::Spot(i) => show_spot(sim, i, go),
             Pick::Fault(i) => show_fault(sim, frame.build, i, go),
@@ -613,22 +638,28 @@ pub(super) const PLACE: f32 = 52.;
 /// whether to go to it. Figures and bars run to those of another load.
 pub(super) fn spot_list(ui: &mut Ui, t: &Theme, all: &[Row], salt: &str, lit: Option<usize>) -> Option<(usize, bool)> {
     const PAD: f32 = 12.;
-    const GO: f32 = 28.;
-    let wide = ui.available_width() - 2. * PAD - GO;
+    // (Nothing to go to leaves its room to the rest.)
+    let go = if all.iter().any(|r| r.bar.is_some() || matches!(r.pick, Pick::Spot(_) | Pick::Fault(_))) { 28. } else { 0. };
+    let wide = ui.available_width() - 2. * PAD - go;
     let texts: Vec<_> = all
         .iter()
         .enumerate()
         .map(|(n, row)| {
             let id = ui.scope_id().with(("place", salt, n));
             let ink = widgets::tween_color(ui.ctx(), id.with("ink"), said(t, row.how), 0.4, widgets::ease);
-            let value = widgets::galley_elide(ui, &widgets::counted(ui.ctx(), id, &row.value), sans(13., 600), ink, wide * 0.6);
+            // (What says another thing now fades over to it, and figures run to theirs.)
+            let swap = |key: &str, text: &str| widgets::swapped(ui.ctx(), id.with(key), text);
+            let (value, k) = swap("value", &row.value);
+            let value = widgets::galley_elide(ui, &widgets::counted(ui.ctx(), id, &value), sans(13., 600), alpha(ink, k), wide * 0.6);
             // (The one picked says all there is to say of it.)
             let more = if lit == Some(n) && !row.says.is_empty() { &row.says } else { &row.words };
-            let words = (!more.is_empty()).then(|| widgets::galley_lh(ui, more, sans(12., 400), t.text2, wide, 16., 12));
+            let (more, k) = swap("words", more);
+            let words = (!more.is_empty()).then(|| widgets::galley_lh(ui, &more, sans(12., 400), alpha(t.text2, k), wide, 16., 12));
             // (How much pushes there, beside its name.)
             let size = widgets::galley(ui, &row.more, sans(13., 500), t.text2);
             let beside = if row.more.is_empty() { 0. } else { size.size().x + 8. };
-            (widgets::galley_lh(ui, &row.name, sans(13., 500), t.text, wide - value.size().x - beside - 10., 18., 2), size, value, words)
+            let (name, k) = swap("name", &row.name);
+            (widgets::galley_lh(ui, &name, sans(13., 500), alpha(t.text, k), wide - value.size().x - beside - 10., 18., 2), size, value, words)
         })
         .collect();
     let talls: Vec<f32> = all.iter().zip(&texts).map(|(row, x)| if row.bar.is_some() { PLACE } else { 38. } - 18. + x.0.size().y + x.3.as_ref().map_or(0., |g| g.size().y + 1.)).collect();
@@ -661,14 +692,23 @@ pub(super) fn spot_list(ui: &mut Ui, t: &Theme, all: &[Row], salt: &str, lit: Op
         let name = widgets::put(p, pos2(x, top + 10.), Align2::LEFT_TOP, name);
         widgets::put(p, pos2(name.right() + 8., top + 19.), Align2::LEFT_CENTER, size);
         let mut under = name.bottom();
-        if let Some(b) = &row.bar {
+        // (One without a limit has no bar: that goes as its box closes over it.)
+        let barred = widgets::anim(ui, id.with("barred"), row.bar.is_some(), 0.3);
+        let kept = id.with("kept-bar");
+        if let Some(b) = row.bar {
+            ui.data_mut(|d| d.insert_temp(kept, b));
+        }
+        if let Some(b) = &row.bar.or_else(|| ui.data(|d| d.get_temp(kept)).filter(|_| barred > 0.)) {
+            let mut p = ui.painter().clone();
+            p.multiply_opacity(barred);
             let run = |key: &str, v: f64| widgets::tween(ui.ctx(), id.with(key), (v / b.scale.max(1e-12)) as f32, 0.4, widgets::ease);
             let has = run("bar", b.has);
             let need = b.need.map(|n| run("need", n) as f64 * b.scale);
             let fill = widgets::tween_color(ui.ctx(), id.with("fill"), fill(t, row.how), 0.4, widgets::ease);
-            gauge_in(p, t, Rect::from_min_size(pos2(x, under + 8.), vec2(wide, 5.)), &Bar { need, ..*b }, fill, has.clamp(0.02, 1.));
-            under += 14.;
+            gauge_in(&p, t, Rect::from_min_size(pos2(x, under + 8.), vec2(wide, 5.)), &Bar { need, ..*b }, fill, has.clamp(0.02, 1.));
+            under += 14. * if row.bar.is_some() { 1. } else { barred };
         }
+        let p = ui.painter();
         if let Some(g) = words {
             widgets::put(p, pos2(x, under + 1.), Align2::LEFT_TOP, g);
         }
@@ -693,7 +733,14 @@ pub(super) fn spot_list(ui: &mut Ui, t: &Theme, all: &[Row], salt: &str, lit: Op
 
 /// A part's loads to pick from, two in a row: the one outlined in ink is the one the view shows.
 /// The one clicked comes back.
-pub(super) fn load_cards(ui: &mut Ui, t: &Theme, all: &[Row], picked: usize) -> Option<usize> {
+/// How a card's own figure is shown: one that holds is not green where something else about it does not.
+fn figure(r: &Row) -> How {
+    // (A figure past what it may be is itself what is wrong.)
+    let over = r.how == How::ToFix && r.bar.is_some_and(|b| b.need.is_some_and(|n| if b.less { b.has > n } else { b.has < n }));
+    if r.says.is_empty() || r.how == How::Fails || over { r.how } else { How::Plain }
+}
+
+pub(super) fn load_cards(ui: &mut Ui, t: &Theme, all: &[Row], picked: Option<Pick>) -> Option<Pick> {
     const GAP: f32 = 9.;
     const PAD: f32 = 12.;
     let w = (ui.available_width() - GAP) / 2.;
@@ -708,26 +755,37 @@ pub(super) fn load_cards(ui: &mut Ui, t: &Theme, all: &[Row], picked: usize) -> 
             .iter()
             .map(|r| {
                 // (How much it is, beside its name.)
-                let size = widgets::galley_elide(ui, &r.more, sans(13., 500), t.text2, wide * 0.5);
-                let name = widgets::galley_lh(ui, &r.name, sans(13., 500), t.text, wide - size.size().x - if r.more.is_empty() { 0. } else { 8. }, 18., 2);
-                let value = widgets::galley_elide(ui, &r.value, sans(15., 600), said(t, r.how), wide);
+                let much = if r.how == How::Untested { "" } else { &r.more };
+                let size = widgets::galley_elide(ui, much, sans(13., 500), t.text2, wide * 0.5);
+                let name = widgets::galley_lh(ui, &r.name, sans(13., 500), t.text, wide - size.size().x - if much.is_empty() { 0. } else { 8. }, 18., 2);
+                let value = widgets::galley_lh(ui, &r.value, sans(15., 600), said(t, figure(r)), wide, 19., 3);
                 let words = (!r.words.is_empty()).then(|| widgets::galley_lh(ui, &r.words, sans(12., 400), t.text2, wide, 16., 3));
                 // (Its margin may hold where it bends too far.)
-                let too = (!r.says.is_empty()).then(|| widgets::galley_elide(ui, &r.says, sans(12., 600), said(t, How::Fails), wide));
+                let too = (!r.says.is_empty()).then(|| widgets::galley_elide(ui, &r.says, sans(12., 600), said(t, if r.says == tested::NEARLY { How::Close } else if r.how == How::ToFix { r.how } else { How::Fails }), wide));
                 (name, size, value, words, too)
             })
             .collect();
         // (Their bars line up, however long a name is.)
         let named = texts.iter().map(|x| x.0.size().y).fold(0., f32::max);
+        let valued = texts.iter().map(|x| x.2.size().y).fold(0., f32::max).max(19.) + 3.;
         let under = |(r, x): (&Row, &(_, _, _, Option<std::sync::Arc<egui::Galley>>, Option<_>))| if r.bar.is_some() { 14. } else { 0. } + x.3.as_ref().map_or(0., |g| g.size().y + 1.) + if x.4.is_some() { 17. } else { 0. };
-        let tall = 20. + named + 22. + pair.iter().zip(&texts).map(under).fold(0., f32::max);
+        let tall = 20. + named + valued + pair.iter().zip(&texts).map(under).fold(0., f32::max);
         let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), tall), Sense::hover());
         for (i, (row, (name, size, value, words, too))) in pair.iter().zip(texts).enumerate() {
-            let Pick::Load(load) = row.pick else { continue };
+            let load = match row.pick {
+                Pick::Load(i) | Pick::Check(i) => (0, i),
+                Pick::Heat(i) => (1, i),
+                Pick::Moves(i) => (3, i.map_or(0, |i| i + 1)),
+                // (Nothing of its own to show in the view.)
+                _ => (2, 2 * n + i),
+            };
+            let live = load.0 != 2;
+            let on_it = live && picked == Some(row.pick);
             let r = Rect::from_min_size(line.min + vec2(i as f32 * (w + GAP), 0.), vec2(w, tall));
-            let resp = ui.interact(r, ui.scope_id().with(("load", load)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-            let lit = widgets::hover_css(ui, &resp);
-            let on = widgets::anim(ui, resp.id.with("on"), picked == load, 0.2);
+            let resp = ui.interact(r, ui.scope_id().with(("load", load)), if live { Sense::click() } else { Sense::hover() });
+            let resp = if live { resp.on_hover_cursor(CursorIcon::PointingHand) } else { resp };
+            let lit = if live { widgets::hover_css(ui, &resp) } else { 0. };
+            let on = widgets::anim(ui, resp.id.with("on"), on_it, 0.2);
             let q = ui.painter();
             q.rect_filled(r, 14., t.surface);
             q.rect_stroke(r, 14., Stroke::new(1. + 0.75 * on, lerp_color(lerp_color(t.line, mix(t.muted, 0.6, t.line2), lit), t.text, on)), StrokeKind::Inside);
@@ -736,11 +794,11 @@ pub(super) fn load_cards(ui: &mut Ui, t: &Theme, all: &[Row], picked: usize) -> 
             let short = size.size().x < wide * 0.49;
             widgets::put(q, pos2(r.right() - PAD, r.top() + 19.), Align2::RIGHT_CENTER, size);
             let mut y = r.top() + 10. + named;
-            widgets::put(q, pos2(x, y + 11.), Align2::LEFT_CENTER, value);
-            y += 22.;
+            widgets::put(q, pos2(x, y + 1.5), Align2::LEFT_TOP, value);
+            y += valued;
             if let Some(b) = &row.bar {
                 let has = widgets::tween(ui.ctx(), resp.id.with("bar"), (b.has / b.scale.max(1e-12)) as f32, 0.4, widgets::ease) as f64 * b.scale;
-                gauge(q, t, Rect::from_min_size(pos2(x, y + 5.), vec2(wide, 5.)), &Bar { has, ..*b }, row.how, 1.);
+                gauge(q, t, Rect::from_min_size(pos2(x, y + 5.), vec2(wide, 5.)), &Bar { has, ..*b }, figure(row), 1.);
                 y += 14.;
             }
             if let Some(g) = words {
@@ -749,9 +807,9 @@ pub(super) fn load_cards(ui: &mut Ui, t: &Theme, all: &[Row], picked: usize) -> 
             if let Some(g) = too {
                 widgets::put(q, pos2(x, y + 1.), Align2::LEFT_TOP, g);
             }
-            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, picked == load, format!("{}, {}: {}", row.name, row.more, row.value)));
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on_it, format!("{}, {}: {}", row.name, row.more, row.value)));
             if resp.clicked() {
-                out = Some(load);
+                out = Some(row.pick);
             }
             if !short {
                 resp.on_hover_text(&row.more);
@@ -813,34 +871,6 @@ fn meter(ui: &mut Ui, t: &Theme, row: &Row, salt: (&str, usize), live: bool, on:
         resp.on_hover_text(&row.more);
     }
     (clicked, go)
-}
-
-/// Where a part wears out first, against all it can take.
-fn wear(ui: &mut Ui, t: &Theme, sim: &mut Sim, l: &field::Lasting, spots: &[answers::Spot]) {
-    let found: Vec<f64> = sim.study.result.as_ref().map(|f| f.places_of(field::Metric::Wear).iter().map(|p| p.value as f64).collect()).unwrap_or_default();
-    let title = format!("Share of its life used, after {} loads", answers::figures(l.cycles));
-    caption(ui, t, &title, None);
-    // (Sharp edges read too high: the check leaves those out.)
-    let sharp = found.first().is_some_and(|top| *top > 1.25 * l.says);
-    let rows: Vec<Row> = spots
-        .iter()
-        .zip(&found)
-        .enumerate()
-        .map(|(i, (s, v))| {
-            let how = if *v > 100. && l.says > 100. { How::Fails } else if sharp { How::Plain } else if *v > 100. { How::Fails } else { How::Passes };
-            let bar = Bar { has: *v, need: (!sharp).then_some(100.), less: true, scale: v.max(100.) * 1.18 };
-            Row { bar: Some(bar), pick: Pick::Spot(i), ..Row::plain(&s.name, s.value.clone(), how) }
-        })
-        .collect();
-    // (They are what the view marks.)
-    sim.spots = spots.to_vec();
-    let lit = (rows.len() > 1 && sim.on_spot()).then_some(sim.spot);
-    if let Some((i, go)) = spot_list(ui, t, &rows, "wear", lit) {
-        show_spot(sim, i, go);
-    }
-    if sharp {
-        fact_under(ui, t, "Without sharp edges", &format!("{}%", answers::figures(l.says)));
-    }
 }
 
 // ---------------------------------------------------------------- pictures

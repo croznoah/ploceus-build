@@ -54,6 +54,10 @@ struct Uniforms {
     extra: [f32; 4],
     /// x: this part's opacity (faces), y: its edges' opacity.
     fade: [f32; 4],
+    /// rgb laid over the tint as far as `sweep` has come, by `a`.
+    over: [f32; 4],
+    /// The plane that is coming across: its normal, and where along that it is.
+    sweep: [f32; 4],
 }
 
 #[repr(C)]
@@ -84,6 +88,8 @@ struct U {
     tint: vec4<f32>,
     extra: vec4<f32>,
     fade: vec4<f32>,
+    over: vec4<f32>,
+    sweep: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: U;
 
@@ -116,6 +122,9 @@ fn clipped(p: vec3<f32>) -> bool {
 
 @fragment fn fs_mesh(i: MOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     if (clipped(i.world)) { discard; }
+    // (Its edge is a pixel wide.)
+    let come = dot(i.world, u.sweep.xyz);
+    let ahead = max(fwidth(come), 0.000001);
     var wire = 1.0;
     if (u.fade.z > 0.0) {
         let px = i.bary / max(fwidth(i.bary), vec3<f32>(0.000001));
@@ -136,7 +145,10 @@ fn clipped(p: vec3<f32>) -> bool {
     var n = normalize(i.normal);
     // Lit from below as from above, to show an underside.
     if (u.params.x > 0.5) { n.z = abs(n.z); }
-    var base = mix(i.color.rgb, u.tint.rgb, u.tint.a);
+    // Under what sweeps over it, where that has come.
+    let swept = u.over.a * clamp((u.sweep.w - come) / ahead + 0.5, 0.0, 1.0);
+    let tint = mix(u.tint, vec4<f32>(u.over.rgb, 0.95), swept);
+    var base = mix(i.color.rgb, tint.rgb, tint.a);
     var alpha = i.color.a;
     if (u.extra.x > 0.5) { alpha = 1.0; }
     alpha *= u.fade.x;
@@ -152,12 +164,22 @@ fn clipped(p: vec3<f32>) -> bool {
     let h = normalize(lk + v);
     c += vec3<f32>(pow(max(dot(n, h), 0.0), 9.0) * 0.16 * nk);
     // Lit faces keep their colour in the shade.
-    c = mix(c, u.tint.rgb, u.jitter.w);
+    c = mix(c, tint.rgb, mix(u.jitter.w, 0.57, swept));
     return vec4<f32>(c * alpha * wire, alpha);
 }
 
 @fragment fn fs_flat(i: MOut) -> @location(0) vec4<f32> {
     return vec4<f32>(i.color.rgb * i.color.a, i.color.a);
+}
+
+// (Clearer from over it than along it.)
+@fragment fn fs_water(i: MOut) -> @location(0) vec4<f32> {
+    if (clipped(i.world)) { discard; }
+    let n = normalize(cross(dpdx(i.world), dpdy(i.world)));
+    let over = abs(dot(n, normalize(u.eye.xyz - i.world)));
+    let c = mix(i.color.rgb * 1.35 + vec3<f32>(0.10, 0.13, 0.15), i.color.rgb, over);
+    let a = mix(0.84, 0.62, over) * i.color.a;
+    return vec4<f32>(c * a, a);
 }
 
 @vertex fn vs_shadow(v: MIn) -> MOut {
@@ -724,12 +746,19 @@ impl FieldSurface {
         let vertices: Vec<_> = nodes.map(|(p, d, c)| TriVertex { pos: p.to_array(), normal: d.to_array(), color: lin(c, 1.0) }).collect();
         Self { vertices: buffer(device, &vertices), count: vertices.len() as u32 }
     }
+    /// The same, seen through.
+    pub fn new_clear(device: &wgpu::Device, nodes: impl Iterator<Item = (Vec3, Vec3, Color32)>, k: f32) -> Self {
+        let vertices: Vec<_> = nodes.map(|(p, d, c)| TriVertex { pos: p.to_array(), normal: d.to_array(), color: lin(c, k) }).collect();
+        Self { vertices: buffer(device, &vertices), count: vertices.len() as u32 }
+    }
 }
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct RenderOpts {
     pub wire: bool,
     pub field: Option<(FieldSurface, f32)>,
+    /// Water on it.
+    pub water: Option<FieldSurface>,
     /// How dark the solve's mesh is drawn over it, 0..1.
     pub field_mesh: f32,
     /// How far the field's colours are in, over the plain shape: 0..1.
@@ -763,6 +792,9 @@ pub struct RenderOpts {
     pub highlights: Vec<(&'static str, u32, Color32, f32)>,
     /// Faces of a part lit as one: part, faces, colour, amount. Seen even where the part is faint.
     pub glows: Vec<(&'static str, Vec<u32>, Color32, f32)>,
+    /// A stronger colour that comes over the glows, and how much of it there is: up to a plane, by its
+    /// normal and where along that it is.
+    pub sweep: Option<(Color32, f32, Vec3, f32)>,
     /// The edges round faces of a real part, drawn as heavier lines: part, faces, colour, amount.
     pub outlines: Vec<(&'static str, Vec<u32>, Color32, f32)>,
     /// Pixels to a point, for the outlines' width.
@@ -791,12 +823,14 @@ impl Default for RenderOpts {
             opacity: vec![],
             highlights: vec![],
             glows: vec![],
+            sweep: None,
             outlines: vec![],
             pixels: 1.0,
             wire: false,
             field_mesh: 0.0,
             field_in: 1.0,
             field: None,
+            water: None,
             bought: vec![],
         }
     }
@@ -810,6 +844,7 @@ pub struct Renderer {
     /// The same triangles again over a solid pass (highlighted faces).
     overlay: wgpu::RenderPipeline,
     flat: wgpu::RenderPipeline,
+    water: wgpu::RenderPipeline,
     lines: wgpu::RenderPipeline,
     /// The lines' buffers again, each line drawn with a width.
     wide_lines: wgpu::RenderPipeline,
@@ -919,6 +954,7 @@ impl Renderer {
             see_through: pipe("see-through", "vs_mesh", "fs_mesh", &[Some(tri_layout.clone())], P::TriangleList, Some(wgpu::Face::Back), false, C::Less, none),
             overlay: pipe("overlay", "vs_mesh", "fs_mesh", &[Some(tri_layout.clone())], P::TriangleList, Some(wgpu::Face::Back), false, C::LessEqual, offset),
             flat: pipe("flat", "vs_mesh", "fs_flat", &[Some(tri_layout.clone())], P::TriangleList, None, false, C::Less, none),
+            water: pipe("water", "vs_mesh", "fs_water", &[Some(tri_layout.clone())], P::TriangleList, None, false, C::Less, none),
             lines: pipe("lines", "vs_line", "fs_line", &[Some(line_layout)], P::LineList, None, false, C::LessEqual, none),
             wide_lines: pipe("wide lines", "vs_edge", "fs_line", &[Some(wide_layout)], P::TriangleList, None, false, C::LessEqual, none),
             bg: pipe("bg", "vs_bg", "fs_bg", &[], P::TriangleList, None, false, C::Always, none),
@@ -1066,6 +1102,8 @@ impl Renderer {
             tint: [0.0; 4],
             extra: [if o.opaque_refs { 1.0 } else { 0.0 }, 0.0, model.lo.z, model.hi.z],
             fade: [1.0, 1.0, 0.0, 0.0],
+            over: [0.0; 4],
+            sweep: [0.0; 4],
         };
         let mut slots = vec![0u8; (SLOT as usize) * SLOTS];
         let put = |slots: &mut Vec<u8>, i: usize, u: &Uniforms| {
@@ -1162,6 +1200,10 @@ impl Renderer {
             u.jitter[3] = 0.6 * amount.min(1.0);
             // As it fades out, a faint part's feature goes with the part.
             u.fade[0] = u.fade[0].max(amount.min(1.0).sqrt());
+            if let Some((c, k, n, at)) = o.sweep {
+                (u.over, u.sweep) = (lin(c, k), n.extend(at).to_array());
+                u.fade[0] = u.fade[0].max(k);
+            }
             let slot = hl_base + MAX_HIGHLIGHTS + k;
             put(&mut slots, slot, &u);
             highlights.extend(gp.faces.iter().filter(|f| faces.contains(&f.0)).map(|&(_, first, n)| (slot, first, n, gp)));
@@ -1308,6 +1350,12 @@ impl Renderer {
                         None => pass.draw(0..p.edge_n, 0..1),
                     }
                 }
+            }
+            if let Some(w) = &o.water {
+                pass.set_pipeline(&self.water);
+                pass.set_bind_group(0, &self.bind, &[0]);
+                pass.set_vertex_buffer(0, w.vertices.slice(..));
+                pass.draw(0..w.count, 0..1);
             }
             {
                 pass.set_pipeline(&self.see_through);

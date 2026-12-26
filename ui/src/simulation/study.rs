@@ -2,7 +2,7 @@
 //! in the design asks it, or as fits the design), its result as colours on the parts, and what it
 //! found in words, figures and places.
 use super::answers::{self, Group, Spot, bend, figures, lower, times};
-use super::field::{Field, Frames, Kind, Layer, MOST, Metric, Node, Peak, Warm, shut_in};
+use super::field::{Field, Frames, Kind, Layer, MOST, Metric, Node, Peak, Solver, Warm, shut_in};
 use super::panel::Stat;
 use super::*;
 use std::sync::Arc;
@@ -27,10 +27,8 @@ pub struct Told {
     pub bad: bool,
     pub stats: Vec<Stat>,
     pub spots: Vec<Spot>,
-    /// What the list of places is of, and what its readings are.
-    pub list: (&'static str, &'static str),
-    /// The same for a second one, and where in `spots` it starts.
-    pub more: Option<(&'static str, &'static str, usize)>,
+    /// How fast each of those is, Hz, where they are ways to shake. (Where it bends comes after them.)
+    pub speeds: Vec<f64>,
     pub facts: Vec<(String, String)>,
     /// What the colours mean, and what to know about the result.
     pub notes: Vec<String>,
@@ -41,6 +39,18 @@ pub struct Told {
     pub lines: Vec<String>,
     /// How far it goes at each speed.
     pub sweep: Option<Sweep>,
+    /// How hot the part is at each moment (s, °C), of heat over time.
+    pub course: Vec<(f32, f32)>,
+    /// What a load does to it while hot, and would do hotter or cooler.
+    pub warmth: Option<hot::Warmth>,
+    /// How it is with the parts it lies on.
+    pub held: Option<together::Held>,
+    /// How it is with its welds.
+    pub welded: Option<welds::Welded>,
+    /// How it bends, a long way.
+    pub flex: Option<flexing::Flex>,
+    /// What it can do without.
+    pub spare: Option<spare::Spared>,
 }
 
 /// How far a part goes at each speed it may be shaken at.
@@ -51,6 +61,8 @@ pub struct Sweep {
     /// The speeds it was tried at, and the worst of them.
     pub tried: (f32, f32),
     pub worst: f32,
+    /// How far it may go, where a check says.
+    pub most: Option<f32>,
 }
 
 /// The two ends of a hole to cut, and its radius.
@@ -177,14 +189,16 @@ pub fn offers(b: &Build, g: Group) -> Vec<Asked> {
     }
 }
 
+/// What a check asks, where it is one of these.
+pub fn of_check(b: &Build, i: usize) -> Option<Asked> {
+    let s = b.analysis.as_deref()?.studied.iter().find(|s| s.check == b.checks[i].text)?;
+    Some(Asked { part: b.part(&s.part)?.name, case: s.case.clone(), fine: s.fine, ask: s.ask.clone() })
+}
+
 /// What a page shows: as the check picked on it asks (`of`), the one that fails, or the first;
 /// without any, the `pick`th that fits its part (`None`: any).
 pub fn asked(b: &Build, a: &answers::Answer, part: Option<&str>, of: Option<usize>, pick: usize, longer: bool) -> Option<Asked> {
-    let m = b.analysis.as_deref()?;
-    let by = |i: usize| {
-        let s = m.studied.iter().find(|s| s.check == b.checks[i].text)?;
-        Some(Asked { part: b.part(&s.part)?.name, case: s.case.clone(), fine: s.fine, ask: s.ask.clone() })
-    };
+    let by = |i: usize| of_check(b, i);
     let bad = a.checks.iter().copied().filter(|&i| b.checks[i].pass == Some(false));
     let found = of.filter(|i| a.checks.contains(i)).into_iter().chain(bad).chain(a.checks.iter().copied()).find_map(by);
     found.or_else(|| {
@@ -210,7 +224,7 @@ fn skin(mesh: &ploceus_eval::studies::QuadMesh, from: usize) -> (Vec<Node>, Vec<
 }
 
 impl Field {
-    fn of(kind: Kind, mesh: &ploceus_eval::studies::QuadMesh, fine: bool) -> Field {
+    pub(super) fn of(kind: Kind, mesh: &ploceus_eval::studies::QuadMesh, fine: bool) -> Field {
         let (nodes, triangles) = skin(mesh, 0);
         let stats = format!("{} elements · {} nodes", mesh.tets.len(), nodes.len());
         Field { nodes, triangles, kind, fine, stats, ..Default::default() }
@@ -232,7 +246,7 @@ impl Field {
         self.peaks[1] = top;
     }
     /// Add what its colours can show, on a scale from `low` to its highest (or `high`).
-    fn layer_of(&mut self, metric: Metric, values: Vec<f32>, low: f32, high: Option<f32>) {
+    pub(super) fn layer_of(&mut self, metric: Metric, values: Vec<f32>, low: f32, high: Option<f32>) {
         let top = self.triangles.iter().flatten().map(|&i| values[i as usize]).fold(low, f32::max);
         let places = self.find_places(4, |i| values[i]);
         self.layers.push(Layer { metric, range: (low, high.unwrap_or(top).max(low + 1e-6)), places, values, on: None });
@@ -240,7 +254,7 @@ impl Field {
 }
 
 /// How much of its strength each place uses, %, from what it still takes.
-fn percent(v: impl Iterator<Item = f64>) -> Vec<f32> {
+pub(super) fn percent(v: impl Iterator<Item = f64>) -> Vec<f32> {
     v.map(|x| (100. * x).min(MOST as f64) as f32).collect()
 }
 
@@ -252,7 +266,7 @@ pub fn field(b: &Build, src: &str, dir: Option<&std::path::Path>, a: &Asked) -> 
         Ask::Hot(by) => hot(b, m, a, by),
         Ask::Bends => bends(b, m, a),
         Ask::Holds { glued, tight, between } => holds(b, m, a, glued, *tight, between.as_deref()),
-        Ask::Welds(cycles) => welds(b, m, a, *cycles),
+        Ask::Welds(cycles) => welds(b, m, src, dir, a, *cycles),
         Ask::Spares { want, cases, holes, lines, tried } => spares(b, m, src, dir, a, want, cases, (holes, lines, tried)),
     }?;
     if f.triangles.is_empty() {
@@ -336,6 +350,29 @@ fn way(f: &Field, shape: &[[f64; 3]]) -> String {
     }
 }
 
+/// Where the skin is stretched most as a part takes this shape: where it bends.
+fn bending(f: &Field, shape: &[[f64; 3]]) -> Option<usize> {
+    let mut on = vec![(0f32, 0f32); f.nodes.len()];
+    for t in &f.triangles {
+        for k in 0..3 {
+            let (i, j) = (t[k] as usize, t[(k + 1) % 3] as usize);
+            let along = f.nodes[j].pos - f.nodes[i].pos;
+            let long = along.length().max(1e-6);
+            let by = (at(shape[j]) - at(shape[i])).dot(along).abs() / long;
+            for n in [i, j] {
+                on[n] = (on[n].0 + by, on[n].1 + long);
+            }
+        }
+    }
+    let much = |i: &usize| if on[*i].1 > 0. { on[*i].0 / on[*i].1 } else { 0. };
+    let most = (0..on.len()).map(|i| much(&i)).fold(0., f32::max);
+    // (Both sides of what bends are stretched as much: the upper one is seen without turning it over.)
+    let near: Vec<usize> = (0..on.len()).filter(|i| most > 0. && much(i) > 0.85 * most).collect();
+    let (lo, hi) = f.bounds();
+    let top = near.iter().map(|&i| f.nodes[i].pos.z).fold(f32::NEG_INFINITY, f32::max) - 0.01 * (hi - lo).length();
+    near.into_iter().filter(|&i| f.nodes[i].pos.z >= top).max_by(|a, b| much(a).total_cmp(&much(b)))
+}
+
 fn rings(m: &Model, a: &Asked, by: Option<f64>) -> Result<Field, String> {
     let v = studies::vibration(m, a.part, &a.case, by, a.fine)?;
     let r = &v.result;
@@ -351,7 +388,7 @@ fn rings(m: &Model, a: &Asked, by: Option<f64>) -> Result<Field, String> {
     f.turn_to(0);
     f.gauge();
     let shaken = |own: f64| by.map(|hz| studies::shaken(hz, own, v.damping));
-    let spots = r
+    let mut spots: Vec<Spot> = r
         .modes
         .iter()
         .take(6)
@@ -365,8 +402,15 @@ fn rings(m: &Model, a: &Asked, by: Option<f64>) -> Result<Field, String> {
         })
         .collect();
     let near = by.map(|hz| (hz, r.modes.iter().map(|w| w.hz).min_by(|x, y| (x / hz - 1.).abs().total_cmp(&(y / hz - 1.).abs())).unwrap_or(first.hz)));
-    let mut t = Told { spots, list: ("Ways it rings", "Speed"), larger: 1., ..Default::default() };
-    t.stats.push(Stat { label: "Rings slowest at".into(), value: first.hz as f32, unit: "Hz".into(), sub: format!("{} rpm", figures(60. * first.hz)), bad: false });
+    // (Of the way that is to change: the one nearest to what shakes it, or the slowest.)
+    let worst = near.and_then(|n| r.modes.iter().find(|w| w.hz == n.1)).unwrap_or(first);
+    if let Some(i) = bending(&f, &worst.shape) {
+        spots.push(Spot { name: "Where it bends".into(), value: "Bends here".into(), share: 1., at: f.nodes[i].pos, normal: normal(&f, i), node: Some(i), hides: vec![] });
+    }
+    f.solver = Some(Solver { tets: r.mesh.tets.len(), seconds: r.time.as_secs_f64(), converged: !r.cut });
+    let speeds = r.modes.iter().take(6).map(|w| w.hz).collect();
+    let mut t = Told { spots, speeds, larger: 1., ..Default::default() };
+    t.stats.push(Stat { label: "Starts to shake at".into(), value: first.hz as f32, unit: "Hz".into(), sub: format!("{} rpm", figures(60. * first.hz)), bad: false });
     match near {
         Some((hz, own)) => {
             let times_as = studies::shaken(hz, own, v.damping);
@@ -375,7 +419,7 @@ fn rings(m: &Model, a: &Asked, by: Option<f64>) -> Result<Field, String> {
             t.stats.push(Stat { label: "Shaken".into(), value: times_as as f32, unit: "×".into(), sub: format!("At {} ({} rpm)", hertz(hz), figures(60. * hz)), bad: t.bad });
         }
         None => {
-            t.title = format!("Rings at {}", hertz(first.hz));
+            t.title = format!("Starts to shake at {}", hertz(first.hz));
             // (A quarter to each side of it.)
             let rpm = |k: f64| figures((60. * first.hz * k / 10.).round() * 10.);
             t.facts.push(("Keep motors out of".into(), format!("{}–{} rpm", rpm(0.75), rpm(1.25))));
@@ -386,6 +430,7 @@ fn rings(m: &Model, a: &Asked, by: Option<f64>) -> Result<Field, String> {
     if !on.is_empty() {
         t.facts.push(("Carries".into(), on.join(" + ")));
     }
+    t.facts.push(("Damping".into(), format!("{}%", figures(100. * v.damping))));
     f.told = Some(Arc::new(t));
     Ok(f)
 }
@@ -412,7 +457,6 @@ fn shakes(b: &Build, m: &Model, a: &Asked, by: &Shaking) -> Result<Field, String
         },
         bad: s < 2.,
         spots,
-        list: ("Works hardest", "Strength used"),
         larger: larger(f.range[1].1 as f64, (hi - lo).length()),
         ..Default::default()
     };
@@ -427,17 +471,20 @@ fn shakes(b: &Build, m: &Model, a: &Asked, by: &Shaking) -> Result<Field, String
     t.facts.push((what.into(), how));
     if let Some(w) = r.along {
         let k = (0..3).max_by(|&i, &j| [w.x, w.y, w.z][i].abs().total_cmp(&[w.x, w.y, w.z][j].abs())).unwrap_or(0);
-        t.facts.push((if by.along.is_some() { "Along" } else { "Worst along" }.into(), ["Left to right", "Front to back", "Up and down"][k].into()));
+        t.facts.push((if by.along.is_some() { "Along" } else { "Worst direction" }.into(), ["Left to right", "Front to back", "Up and down"][k].into()));
     }
     if let Some(near) = r.rings.iter().copied().min_by(|x, y| (x / r.hz - 1.).abs().total_cmp(&(y / r.hz - 1.).abs())) {
-        t.facts.push(("Rings at".into(), hertz(near)));
+        t.facts.push(("Shakes hardest at".into(), hertz(near)));
     }
     if !r.carried.is_empty() {
         t.facts.push(("Carries".into(), r.carried.iter().map(|c| weight(c.1)).collect::<Vec<_>>().join(" + ")));
     }
     t.notes.extend(r.skipped.iter().map(|s| format!("Left out: {s}.")));
+    t.facts.push(("Its own weight".into(), weight(r.mass - r.carried.iter().map(|c| c.1).sum::<f64>())));
+    t.facts.push(("Damping".into(), format!("{}%", figures(100. * r.damping))));
+    f.solver = Some(Solver { tets: r.swing.mesh.tets.len(), seconds: 0., converged: !r.cut });
     if let ShakenBy::Distance(hz, _) | ShakenBy::Acceleration(hz, _) | ShakenBy::Loads(hz) = &by.by {
-        t.sweep = Some(Sweep { points: r.curve.iter().map(|p| (p.0 as f32, p.1 as f32)).collect(), tried: (hz.0 as f32, hz.1 as f32), worst: r.hz as f32 }).filter(|s| s.points.len() > 2);
+        t.sweep = Some(Sweep { points: r.curve.iter().map(|p| (p.0 as f32, p.1 as f32)).collect(), tried: (hz.0 as f32, hz.1 as f32), worst: r.hz as f32, most: None }).filter(|s| s.points.len() > 2);
     }
     f.told = Some(Arc::new(t));
     Ok(f)
@@ -464,7 +511,19 @@ fn hot(b: &Build, m: &Model, a: &Asked, by: &WarmedBy) -> Result<Field, String> 
     // (A spike at a sharp corner has no finite value: the scale ends at the weakest place off it.)
     let used = percent(h.safety.iter().map(|s| 1. / (*s as f64).max(1e-6)));
     f.layer_of(Metric::Used, used, 0., Some((100. / h.weakest.safety as f32).clamp(1., 100.)));
-    f.layer_of(Metric::Stress, r.von_mises.iter().map(|x| *x as f32).collect(), 0., None);
+    let now = hot::State::of(&h);
+    f.layer_of(Metric::Stress, r.von_mises.iter().map(|x| *x as f32).collect(), 0., Some(now.stress as f32));
+    // Their places as the check has them: a solve reads too much at a sharp inside edge.
+    if let Some(p) = b.part(a.part) {
+        let near = f.near_sharp(p);
+        let most = r.max_von_mises_away_from_sharp_edges.unwrap_or(r.max_von_mises);
+        for (m, says, worst) in [(Metric::Used, (now.used as f32).min(MOST), vec(h.weakest.at)), (Metric::Stress, now.stress as f32, at(most.at))] {
+            let Some(k) = f.layers.iter().position(|l| l.metric == m) else { continue };
+            let mut places = f.find_places(4, |i| if near[i] { 0. } else { f.layers[k].values[i].min(says) });
+            f.worst_at(&mut places, worst, says);
+            f.layers[k].places = places;
+        }
+    }
     let cool = h.temps.iter().copied().fold(f32::INFINITY, f32::min);
     f.layer_of(Metric::Temperature, h.temps.clone(), cool.min(h.hottest as f32 - 0.5), None);
     let peak = r.max_von_mises_away_from_sharp_edges.unwrap_or(r.max_von_mises);
@@ -487,9 +546,9 @@ fn hot(b: &Build, m: &Model, a: &Asked, by: &WarmedBy) -> Result<Field, String> 
             Stat { label: "Bends".into(), value: far as f32, unit: "mm".into(), sub: warmth, bad: false },
         ],
         spots,
-        list: ("Weakest when hot", "Strength used"),
         facts: vec![("Highest stress".into(), format!("{} MPa", figures(peak.value))), ("Weakest place takes".into(), format!("{} MPa at {} °C", figures(h.weakest.takes), figures(h.weakest.temp)))],
         larger: larger(far, (hi - lo).length()),
+        warmth: Some(hot::Warmth { now, all: hot::states(m, a, &warm, &h), takes: h.weakest.takes, keeps: kept, material: h.material.clone(), spots: peaks(b, a.part, &f, Metric::Stress) }),
         ..Default::default()
     };
     f.told = Some(Arc::new(t));
@@ -524,7 +583,7 @@ fn bends(b: &Build, m: &Model, a: &Asked) -> Result<Field, String> {
     let far = l.max_displacement.value;
     let gave = l.reached < 0.999;
     let made = r.material.split(" (").next().unwrap_or(&r.material);
-    let mut t = Told { spots, list: ("Stretched most", "Stretch"), larger: 1., ..Default::default() };
+    let mut t = Told { spots, larger: 1., ..Default::default() };
     (t.title, t.bad) = if gave {
         (format!("Gives way at {}% of its load", figures((100. * l.reached).round())), true)
     } else if strain > once {
@@ -543,6 +602,7 @@ fn bends(b: &Build, m: &Model, a: &Asked) -> Result<Field, String> {
     t.facts.push(("Safe every time".into(), format!("{}% stretch", figures(often))));
     t.facts.push(("Safe once".into(), format!("{}% stretch", figures(once))));
     t.notes.extend(r.skipped.iter().map(|s| format!("Left out: {s}.")));
+    t.flex = Some(flexing::told(b, m, a, &r, &f));
     f.told = Some(Arc::new(t));
     Ok(f)
 }
@@ -552,97 +612,72 @@ fn holds(b: &Build, m: &Model, a: &Asked, glued: &Glued, tight: Option<f64>, bet
     let r = &t.result;
     let name = |k: usize| m.parts[t.parts[k]].name.as_str();
     let mut f = Field { kind: Kind::Holds, fine: a.fine, ..Default::default() };
-    let (mut used, mut stress) = (Vec::new(), Vec::new());
+    let (mut used, mut stress, mut starts) = (Vec::new(), Vec::new(), Vec::new());
     let mut parts: Vec<(Warm, Peak, f64)> = Vec::new();
+    let mut far = 0f32;
+    let off = r.loose.iter().any(|&k| name(k) == a.part);
     for (k, body) in r.bodies.iter().enumerate() {
         let (from, first) = (f.nodes.len(), f.triangles.len());
+        starts.push(from);
         let (nodes, triangles) = skin(&body.mesh, from);
         f.nodes.extend(nodes);
         f.triangles.extend(triangles);
-        f.nodes[from..].iter_mut().zip(&body.displacement).for_each(|(n, d)| {
-            n.displacement = at(*d);
+        let loose = r.loose.contains(&k);
+        f.nodes[from..].iter_mut().zip(&body.displacement).for_each(|(n, d)| n.displacement = at(*d));
+        // (One that comes off flies as far as the solve let it: it is shown a little way off, whole.)
+        if loose {
+            let (lo, hi) = f.nodes[from..].iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), n| (lo.min(n.pos), hi.max(n.pos)));
+            let away = f.nodes[from..].iter().map(|n| n.displacement).sum::<Vec3>().normalize_or(Vec3::Z) * 0.2 * (hi - lo).length();
+            f.nodes[from..].iter_mut().for_each(|n| n.displacement = away);
+        }
+        for n in &mut f.nodes[from..] {
             n.values[1] = n.displacement.length();
-        });
-        let own = percent(t.used(m, k)?.into_iter().map(f64::from));
+            far = if loose { far } else { far.max(n.values[1]) };
+        }
+        let own = if loose || off { vec![0.; body.displacement.len()] } else { percent(t.used(m, k)?.into_iter().map(f64::from)) };
         let (safety, _, place, _) = &t.strength[k];
         let node = (from..f.nodes.len()).min_by(|&x, &y| f.nodes[x].pos.distance_squared(vec(*place)).total_cmp(&f.nodes[y].pos.distance_squared(vec(*place)))).unwrap_or(from);
         let Some(p) = b.part(name(k)) else { return Err(format!("{} is not on the model", name(k))) };
         let mean = own.iter().sum::<f32>() / own.len().max(1) as f32;
         used.extend(own);
-        stress.extend(body.von_mises.iter().map(|x| *x as f32));
+        stress.extend(body.von_mises.iter().map(|x| if loose || off { 0. } else { *x as f32 }));
         let on = f.nodes[node].pos;
-        let peak = Peak { node, at: on, value: (100. / safety).min(MOST as f64) as f32, normal: normal(&f, node) };
-        parts.push((Warm { name: p.name, mean, hides: shut_in(b, p.name, on + peak.normal * 0.05), at: first..f.triangles.len() }, peak, *safety));
+        let peak = Peak { node, at: on, value: if loose { 0. } else { (100. / safety).min(MOST as f64) as f32 }, normal: normal(&f, node) };
+        parts.push((Warm { name: p.name, mean, hides: shut_in(b, p.name, on + peak.normal * 0.05), at: first..f.triangles.len() }, peak, if loose { 0. } else { *safety }));
     }
     f.gauge();
+    let (held, spots) = together::held(b, m, a, &t, &f, &starts, (glued, tight, between))?;
     parts.sort_by(|x, y| x.2.total_cmp(&y.2));
-    let top = parts.iter().map(|p| p.1.value).fold(1., f32::max).min(100.);
-    let hardest = t.strength.iter().map(|s| s.1).fold(0., f64::max) as f32;
+    // (A page of how strong a part is has its colours run to that one's worst.)
+    let alone = between.is_none() && (0..b.checks.len()).any(|i| of_check(b, i).as_ref() == Some(a));
+    let counts = |part: &str| !alone || part == a.part;
+    let top = parts.iter().filter(|p| counts(p.0.name)).map(|p| p.1.value).fold(if off { 100. } else if alone { 0.1 } else { 1. }, f32::max).min(100.);
+    let hardest = t.strength.iter().enumerate().filter(|s| !r.loose.contains(&s.0) && counts(name(s.0))).map(|s| s.1.1).fold(0., f64::max) as f32;
     let places: Vec<Peak> = parts.iter().map(|p| p.1).collect();
     f.layers = vec![
         Layer { metric: Metric::Used, values: used, range: (0., top), places: places.clone(), on: None },
         Layer { metric: Metric::Stress, values: stress, range: (0., hardest.max(1e-6)), places, on: None },
     ];
-    let loose: Vec<&str> = r.loose.iter().map(|&k| name(k)).collect();
-    let said = |v: f64| if v >= 0.0005 { format!("{} mm", bend(v)) } else { "Closed".into() };
-    let mut spots: Vec<Spot> = parts.iter().take(4).map(|(w, p, _)| Spot { name: runs::pretty(w.name), value: Metric::Used.say(p.value as f64), share: p.value / top, at: p.at, normal: p.normal, node: Some(p.node), hides: w.hides.clone() }).collect();
-    let more = spots.len();
-    // The joints, the one asked about first, then the one that opens the most.
-    let mut joints: Vec<_> = r.joints.iter().filter(|j| j.area.0 > 0. || j.area.1 > 0.).collect();
-    let about = |j: &studies::JointResult| between.is_some_and(|o| [name(j.parts.0), name(j.parts.1)].contains(&o) && [name(j.parts.0), name(j.parts.1)].contains(&a.part));
-    joints.sort_by(|x, y| about(y).cmp(&about(x)).then(y.opened.total_cmp(&x.opened)));
-    let widest = joints.iter().map(|j| j.opened).fold(0., f64::max);
-    for j in joints.iter().take(4) {
-        let place = if j.opened > 0. { j.opened_at } else { j.hardest.1 };
-        // (Between two faces: the smaller part is seen through.)
-        let (p, q) = (b.part(name(j.parts.0)), b.part(name(j.parts.1)));
-        let lid = [p, q].into_iter().flatten().min_by(|x, y| x.volume.total_cmp(&y.volume)).map(|p| p.name);
-        let value = if r.loose.contains(&j.parts.0) || r.loose.contains(&j.parts.1) { "Comes apart".into() } else if j.glued { format!("{} MPa", figures(j.glue)) } else { said(j.opened) };
-        spots.push(Spot { name: format!("{} on {}", runs::pretty(name(j.parts.1)), lower(&runs::pretty(name(j.parts.0)))), value, share: (j.opened / 0.2).clamp(0., 1.) as f32, at: at(place), normal: Vec3::ZERO, node: None, hides: lid.into_iter().collect() });
-    }
     let (lo, hi) = f.bounds();
-    let weakest = parts[0].2;
-    let gap = joints.iter().filter(|j| !j.glued).map(|j| j.opened).fold(0., f64::max);
-    let any_glue = joints.iter().any(|j| j.glued);
-    let bad = !loose.is_empty() || weakest < 2. || gap > 0.2;
-    let mut told = Told {
-        title: if !loose.is_empty() {
-            format!("The {} comes loose", loose.join(" and the ").replace('_', " "))
-        } else if weakest < 1. {
-            format!("The {} breaks", parts[0].0.name.replace('_', " "))
-        } else if gap > 0.2 {
-            format!("Holds, but a joint opens {} mm", bend(gap))
-        } else {
-            format!("Holds together with a {} margin", times(weakest))
+    let widest = r.joints.iter().filter(|j| !j.glued).map(|j| j.opened).fold(0., f64::max);
+    let it = a.part.replace('_', " ");
+    let told = Told {
+        title: match () {
+            _ if held.loose => format!("The {it} comes off"),
+            _ if held.safety < 1. => format!("The {it} breaks"),
+            _ if widest > 0.2 => format!("Holds, but lifts {} mm off", bend(widest)),
+            _ => format!("Holds together with a {} margin", times(held.safety)),
         },
-        bad,
-        stats: vec![Stat { label: "Lowest safety factor".into(), value: if loose.is_empty() { weakest as f32 } else { 0. }, unit: "×".into(), sub: format!("In the {}", parts[0].0.name.replace('_', " ")), bad: weakest < 1. || !loose.is_empty() }],
+        bad: held.loose || held.safety < 2. || widest > 0.2,
+        stats: vec![Stat { label: "Strength".into(), value: if held.loose { 0. } else { held.safety as f32 }, unit: "×".into(), sub: String::new(), bad: held.loose || held.safety < 1. }],
         spots,
-        list: ("Parts", "Strength used"),
-        more: Some(("Joints", if any_glue && joints.iter().all(|j| j.glued) { "Pull on the glue" } else { "Opens" }, more)),
-        larger: larger(f.range[1].1 as f64, (hi - lo).length()),
+        larger: if r.loose.is_empty() { larger(far as f64, (hi - lo).length()) } else { 1. },
+        held: Some(held),
         ..Default::default()
     };
-    told.stats.push(match any_glue && gap == 0. {
-        true => Stat { label: "Pull on the glue".into(), value: joints.iter().map(|j| j.glue).fold(0., f64::max) as f32, unit: "MPa".into(), sub: "Compare with your glue".into(), bad: false },
-        false => Stat { label: "Joints open".into(), value: widest as f32, unit: "mm".into(), sub: "At most, at an edge".into(), bad: false },
-    });
-    // Screws of a size into the same part, together.
-    let mut screws: Vec<(String, usize, f64)> = Vec::new();
-    for (s, bolt) in t.screws.iter().zip(&r.bolts) {
-        let name = format!("{} into {}", s.2, lower(&runs::pretty(&m.parts[s.1].name)));
-        match screws.iter_mut().find(|x| x.0 == name) {
-            Some(x) => (x.1, x.2) = (x.1 + 1, x.2.max(bolt.tension)),
-            None => screws.push((name, 1, bolt.tension)),
-        }
-    }
-    told.facts.extend(screws.into_iter().take(5).map(|(name, n, pull)| (if n > 1 { format!("{n} × {name}") } else { name }, format!("{} N pull", figures(pull)))));
-    if !t.screws.is_empty() {
-        let snug = figures(t.screws.iter().map(|s| s.3).fold(0., f64::max));
-        told.facts.push(("Tightened to".into(), if tight.is_none() { format!("{snug} N, assumed") } else { format!("{snug} N") }));
-    }
-    told.notes.extend(t.notes.iter().map(|n| format!("{}.", runs::pretty(&n.replace('`', "")))));
-    f.stats = format!("{} parts · {} elements", r.bodies.len(), r.bodies.iter().map(|b| b.mesh.tets.len()).sum::<usize>());
+    let tets = r.bodies.iter().map(|b| b.mesh.tets.len()).sum::<usize>();
+    f.stats = format!("{tets} elements · {} parts", r.bodies.len());
+    f.solver = Some(Solver { tets, seconds: r.time.as_secs_f64(), converged: r.unsettled <= 0.05 });
     f.parts = parts.into_iter().map(|p| p.0).collect();
     f.told = Some(Arc::new(told));
     Ok(f)
@@ -671,12 +706,14 @@ fn bead(w: &Weld, i: usize) -> [[Vec3; 3]; 2] {
     })
 }
 
-fn welds(b: &Build, m: &Model, a: &Asked, cycles: Option<f64>) -> Result<Field, String> {
+fn welds(b: &Build, m: &Model, src: &str, dir: Option<&std::path::Path>, a: &Asked, cycles: Option<f64>) -> Result<Field, String> {
     let r = ploceus_eval::welds::welded(m, a.part, &a.case, cycles, a.fine)?;
     let t = &r.together;
     let mut f = Field { kind: Kind::Welds, fine: a.fine, ..Default::default() };
     let mut stress: Vec<f32> = Vec::new();
     let mut hardest = 0f64;
+    // (Where each part's own nodes start.)
+    let mut starts: Vec<(usize, &'static str)> = Vec::new();
     for (k, body) in t.result.bodies.iter().enumerate() {
         let (from, first) = (f.nodes.len(), f.triangles.len());
         let (nodes, triangles) = skin(&body.mesh, from);
@@ -687,22 +724,24 @@ fn welds(b: &Build, m: &Model, a: &Asked, cycles: Option<f64>) -> Result<Field, 
         hardest = hardest.max(body.max_von_mises_away_from_sharp_edges.unwrap_or(body.max_von_mises).value);
         let name = &m.parts[t.parts[k]].name;
         let p = b.part(name).ok_or_else(|| format!("{name} is not on the model"))?;
+        starts.push((from, p.name));
         f.parts.push(Warm { name: p.name, mean: f32::NAN, hides: vec![], at: first..f.triangles.len() });
     }
-    // The beads, moving with what they are on.
+    // The beads of this part, moving with what they are on.
     let solid = f.nodes.len();
     let mut used = vec![f32::NAN; solid];
     let near = |f: &Field, p: Vec3| (0..solid).min_by(|&x, &y| f.nodes[x].pos.distance_squared(p).total_cmp(&f.nodes[y].pos.distance_squared(p))).unwrap_or(0);
-    let of = |u: &ploceus_eval::welds::Use| if cycles.is_some() { u.tires.map_or((f64::INFINITY, at([0.; 3]), false), |x| (x.0, vec(x.1), x.2)) } else { let x = u.least(); (x.0, vec(x.1), x.2) };
-    let mut places: Vec<(Peak, usize)> = Vec::new();
-    for (n, u) in r.welds.iter().enumerate() {
+    let need = welds::needs(b, a);
+    let mut found: Vec<(Peak, welds::Seam)> = Vec::new();
+    for u in &r.welds {
         let w = &m.welds[u.weld];
+        let Some(to) = (if w.names.0 == a.part { Some(&w.names.1) } else if w.names.1 == a.part { Some(&w.names.0) } else { None }) else { continue };
         let from = f.nodes.len();
         for i in 0..w.beads.len() {
-            let [x, y] = bead(w, i);
+            let ends = bead(w, i);
             let k = f.nodes.len() as u32;
             let moved = w.beads[i].0.ends.map(|e| f.nodes[near(&f, at(e))].displacement);
-            for (e, ps) in [x, y].into_iter().enumerate() {
+            for (e, ps) in ends.into_iter().enumerate() {
                 f.nodes.extend(ps.map(|pos| Node { pos, displacement: moved[e], values: [0.; 2] }));
                 used.extend([(100. * u.used[i][e]).min(MOST); 3]);
             }
@@ -713,129 +752,71 @@ fn welds(b: &Build, m: &Model, a: &Asked, cycles: Option<f64>) -> Result<Field, 
             }
             f.triangles.extend(faces);
         }
-        let (safety, spot, beside) = of(u);
+        let (safety, spot, beside) = match cycles {
+            Some(_) => u.tires.unwrap_or((1000., u.safety.1, false)),
+            None => u.least(),
+        };
+        // (Of places that work about as hard, the one to be seen from where the view starts.)
+        let front = |b: &ploceus_sim::welds::Bead| (at(b.up) * if matches!(w.kind, WeldKind::Fillet(_)) { 1. } else { 0. } + at(b.out)).normalize_or_zero().dot(Vec3::new(1., -1.2, 0.8));
+        let most = u.used.iter().flatten().fold(0f32, |a, b| a.max(*b));
+        let ends = w.beads.iter().zip(&u.used).flat_map(|((b, _), k)| (0..2).map(move |e| (b, k[e], at(b.ends[e])))).filter(|x| !beside && x.1 > 0.98 * most && x.1 * safety as f32 > 0.98);
+        let spot = ends.map(|x| (front(x.0) + 0.002 * x.2.dot(Vec3::new(1., -1.2, 0.8)), x.2)).max_by(|x, y| x.0.total_cmp(&y.0)).map_or(vec(spot), |x| x.1);
         let on = |f: &Field, range: std::ops::Range<usize>| range.min_by(|&x, &y| f.nodes[x].pos.distance_squared(spot).total_cmp(&f.nodes[y].pos.distance_squared(spot))).unwrap_or(0);
         let node = if beside { on(&f, 0..solid) } else { on(&f, from..f.nodes.len()) };
         let normal = w.beads.iter().map(|x| &x.0).min_by(|x, y| at(x.at(0.5)).distance_squared(spot).total_cmp(&at(y.at(0.5)).distance_squared(spot))).map_or(Vec3::Z, |b| (at(b.up) * if matches!(w.kind, WeldKind::Fillet(_)) { 1. } else { 0. } + at(b.out)).normalize_or_zero());
-        places.push((Peak { node, at: f.nodes[node].pos, value: (100. / safety).min(MOST as f64) as f32, normal }, n));
+        // (Two that give: what would hold in the place of more takes too long to try.)
+        let tries = need.filter(|n| safety < *n && found.iter().filter(|x| 100. / x.1.used < *n).count() < 2);
+        let seam = welds::Seam {
+            to: b.part(to).ok_or("It is not on the model")?.name,
+            stands: welds::stands(b, w),
+            kind: w.kind,
+            length: w.length,
+            thin: w.thick.0.min(w.thick.1),
+            used: 100. / safety,
+            force: u.force,
+            beside: beside.then(|| starts.iter().rfind(|s| s.0 <= node).map_or(a.part, |s| s.1)),
+            one_side: w.one_line(),
+            tried: tries.is_some() && welds::here(src, w),
+            better: tries.and_then(|n| welds::better(src, dir, m, a, w, cycles, (safety, n))),
+        };
+        // (On its face, not down in the corner under it.)
+        let out = if let (WeldKind::Fillet(leg), false) = (w.kind, beside) { normal * (leg * std::f64::consts::FRAC_1_SQRT_2) as f32 } else { Vec3::ZERO };
+        found.push((Peak { node, at: f.nodes[node].pos + out, value: (100. / safety).min(MOST as f64) as f32, normal }, seam));
     }
     f.nodes.iter_mut().for_each(|n| n.values[1] = n.displacement.length());
     f.gauge();
     stress.resize(f.nodes.len(), f32::NAN);
-    places.sort_by(|x, y| y.0.value.total_cmp(&x.0.value));
-    let top = places.first().map_or(1., |p| p.0.value).clamp(1., 100.);
+    found.sort_by(|x, y| y.1.used.total_cmp(&x.1.used));
+    let top = found.first().ok_or("It has no weld")?.0.value.clamp(1., 100.);
+    let places: Vec<Peak> = found.iter().map(|p| p.0).collect();
     f.layers = vec![
-        Layer { metric: Metric::Used, values: used, range: (0., top), places: places.iter().map(|p| p.0).collect(), on: None },
-        Layer { metric: Metric::Stress, values: stress, range: (0., (hardest as f32).max(1e-6)), places: places.iter().map(|p| p.0).collect(), on: None },
+        Layer { metric: Metric::Used, values: used, range: (0., top), places: places.clone(), on: None },
+        Layer { metric: Metric::Stress, values: stress, range: (0., (hardest as f32).max(1e-6)), places, on: None },
     ];
-    let title = |w: &Weld| format!("{} to {}", runs::pretty(&w.names.0), lower(&runs::pretty(&w.names.1)));
-    let spots: Vec<Spot> = places
+    let spots: Vec<Spot> = found
         .iter()
-        .take(6)
-        .map(|(p, n)| {
-            let w = &m.welds[r.welds[*n].weld];
-            let mut hides = shut_in(b, "", p.at + p.normal * 0.5);
-            hides.dedup();
-            Spot { name: title(w), value: Metric::Used.say(p.value as f64), share: p.value / top, at: p.at, normal: p.normal, node: Some(p.node), hides }
+        .map(|(p, s)| {
+            Spot { name: format!("Weld to {}", lower(&runs::pretty(s.to))), value: Metric::Used.say(p.value as f64), share: p.value / top, at: p.at, normal: p.normal, node: Some(p.node), hides: vec![] }
         })
         .collect();
-    let u = &r.welds[places.first().ok_or("It has no weld")?.1];
-    let w = &m.welds[u.weld];
-    let (s, _, beside) = of(u);
+    let mine = |i: &usize| r.welds.iter().any(|u| u.weld == *i) && (m.welds[*i].names.0 == a.part || m.welds[*i].names.1 == a.part);
+    let own: Vec<&Weld> = (0..m.welds.len()).filter(mine).map(|i| &m.welds[i]).collect();
+    let mut care: Vec<&'static str> = own.iter().flat_map(|w| w.rule.care.iter().copied()).collect();
+    care.dedup();
+    let with = starts.iter().map(|s| s.1).filter(|n| *n != a.part).collect();
     let (lo, hi) = f.bounds();
-    let mut told = Told {
-        title: match (cycles, s) {
-            (Some(n), s) if s < 1. => format!("A weld cracks before {} times", many(n)),
-            (Some(n), s) => format!("The welds last {} times, with a {} margin", many(n), times(s)),
-            (_, s) if s < 1. => if beside { format!("Gives way beside the {} weld", lower(&title(w))) } else { format!("The {} weld breaks", lower(&title(w))) },
-            (_, s) if s < 1.5 => format!("The welds hold, but with only a {} margin", times(s)),
-            (_, s) => format!("The welds hold with a {} margin", times(s)),
-        },
-        bad: s < if cycles.is_some() { 1. } else { 1.5 },
+    let told = Told {
+        bad: need.is_some_and(|n| found.iter().any(|s| 100. / s.1.used < n)),
         spots,
-        list: ("Welds", "Strength used"),
         larger: larger(f.range[1].1 as f64, (hi - lo).length()),
+        welded: Some(welds::Welded { seams: found.into_iter().map(|x| x.1).collect(), cycles, aluminium: own.iter().any(|w| w.rule.aluminium), care, with }),
         ..Default::default()
     };
-    let weakest = if beside { "In the metal beside the weld" } else { "Across the weld itself" };
-    told.stats.push(Stat { label: if cycles.is_some() { "Fatigue factor" } else { "Safety factor" }.into(), value: figures(s).parse().unwrap_or(s as f32), unit: "×".into(), sub: weakest.into(), bad: told.bad });
-    told.stats.push(Stat { label: "Stress".into(), value: u.stress.0 as f32, unit: "MPa".into(), sub: format!("Of {} the code allows", figures(u.stress.1)), bad: u.stress.0 > u.stress.1 });
-    for (_, n) in places.iter().take(5) {
-        let w = &m.welds[r.welds[*n].weld];
-        let how = match w.kind {
-            WeldKind::Fillet(l) => format!("{} mm fillet · {} mm", figures(l), figures(w.length.round())),
-            WeldKind::Butt { checked } => format!("Butt · {} mm{}", figures(w.thick.0), if checked { ", checked" } else { "" }),
-        };
-        told.facts.push((title(w), how));
-    }
-    for c in r.welds.iter().flat_map(|u| &m.welds[u.weld].rule.care) {
-        let c = format!("{}.", runs::pretty(c));
-        if !told.notes.contains(&c) {
-            told.notes.push(c);
-        }
-    }
-    told.notes.extend(t.notes.iter().map(|n| format!("{}.", runs::pretty(&n.replace('`', "")))));
-    f.stats = format!("{} parts · {} elements", t.result.bodies.len(), t.result.bodies.iter().map(|b| b.mesh.tets.len()).sum::<usize>());
+    let tets = t.result.bodies.iter().map(|b| b.mesh.tets.len()).sum::<usize>();
+    f.stats = format!("{tets} elements · {} parts", t.result.bodies.len());
+    f.solver = Some(Solver { tets, seconds: t.result.time.as_secs_f64(), converged: t.result.unsettled <= 0.05 });
     f.told = Some(Arc::new(told));
     Ok(f)
-}
-
-/// "50,000", "2 million".
-fn many(n: f64) -> String {
-    if n >= 1e6 { format!("{} million", figures(n / 1e6)) } else { figures(n) }
-}
-
-/// The surface where a value over a mesh's nodes is `cut`, and the part's own surface where it is
-/// over that: what is left when the rest goes. Adds the nodes it needs.
-fn cut_at(mesh: &ploceus_eval::studies::QuadMesh, f: &mut Field, values: &mut Vec<f32>, cut: f32) -> Vec<[u32; 3]> {
-    let mut made: HashMap<(u32, u32), u32> = HashMap::new();
-    let mut out = Vec::new();
-    let mut between = |a: u32, b: u32, nodes: &mut Vec<Node>, values: &mut Vec<f32>| {
-        *made.entry((a.min(b), a.max(b))).or_insert_with(|| {
-            let (x, y) = (values[a as usize], values[b as usize]);
-            let k = ((cut - x) / (y - x)).clamp(0., 1.);
-            let pos = nodes[a as usize].pos.lerp(nodes[b as usize].pos, k);
-            nodes.push(Node { pos, displacement: Vec3::ZERO, values: [0.; 2] });
-            values.push(cut);
-            nodes.len() as u32 - 1
-        })
-    };
-    // The outside, clipped.
-    for t in f.triangles.clone() {
-        let mut ring: Vec<u32> = Vec::with_capacity(4);
-        for k in 0..3 {
-            let (a, b) = (t[k], t[(k + 1) % 3]);
-            let (x, y) = (values[a as usize] >= cut, values[b as usize] >= cut);
-            if x {
-                ring.push(a);
-            }
-            if x != y {
-                ring.push(between(a, b, &mut f.nodes, values));
-            }
-        }
-        (2..ring.len()).for_each(|k| out.push([ring[0], ring[k - 1], ring[k]]));
-    }
-    // And what shows where it is cut, facing out of what is left.
-    for e in &mesh.tets {
-        let c: [u32; 4] = [e[0], e[1], e[2], e[3]];
-        let (over, under): (Vec<u32>, Vec<u32>) = c.iter().partition(|&&i| values[i as usize] >= cut);
-        if over.is_empty() || under.is_empty() {
-            continue;
-        }
-        let ring: Vec<u32> = match (over.as_slice(), under.as_slice()) {
-            ([a], u) => u.iter().map(|&u| between(*a, u, &mut f.nodes, values)).collect(),
-            (o, [u]) => o.iter().map(|&o| between(o, *u, &mut f.nodes, values)).collect(),
-            (o, u) => [(0, 0), (0, 1), (1, 1), (1, 0)].iter().map(|&(i, j)| between(o[i], u[j], &mut f.nodes, values)).collect(),
-        };
-        let mid = |s: &[u32], f: &Field| s.iter().map(|&i| f.nodes[i as usize].pos).sum::<Vec3>() / s.len() as f32;
-        let way = mid(&under, f) - mid(&over, f);
-        for k in 2..ring.len() {
-            let t = [ring[0], ring[k - 1], ring[k]];
-            let [a, b, c] = t.map(|i| f.nodes[i as usize].pos);
-            out.push(if (b - a).cross(c - a).dot(way) >= 0. { t } else { [t[0], t[2], t[1]] });
-        }
-    }
-    out
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -851,15 +832,23 @@ fn spares(b: &Build, m: &Model, src: &str, dir: Option<&std::path::Path>, a: &As
     };
     let r = &s.result;
     let mut f = Field::of(Kind::Spares, &r.mesh, a.fine);
-    let mut needed: Vec<f32> = r.at_nodes.iter().map(|x| 100. * *x as f32).collect();
-    let left = cut_at(&r.mesh, &mut f, &mut needed, 50.);
-    f.layer_of(Metric::Spare, needed.iter().map(|x| 100. - x).collect(), 0., Some(100.));
+    f.layer_of(Metric::Spare, r.at_nodes.iter().map(|x| 100. * (1. - *x as f32)).collect(), 0., Some(100.));
     f.layers[0].places.clear();
-    f.layers.push(Layer { metric: Metric::Left, values: needed, range: (50., 100.), places: Vec::new(), on: Some(left) });
     let p = b.part(a.part).ok_or("It is not on the model")?;
     let along = vec(s.along).normalize_or(Vec3::Z);
-    // Each hole on the faces it goes through.
-    let holes: Vec<Hole> = if tried.is_ok() {
+    if r.kept < 0.995 {
+        f.going = spare::Going::of(r, &f, along);
+    }
+    f.solver = Some(Solver { tets: r.mesh.tets.len(), seconds: r.time.as_secs_f64(), converged: true });
+    let fails = |i: &usize| b.checks[*i].pass == Some(false) && of_check(b, *i).as_ref() == Some(a);
+    let failed = (0..b.checks.len()).any(|i| fails(&i));
+    let cut = tried.as_ref().ok().map(|t| {
+        let mut sizes: Vec<f64> = s.holes.iter().map(|h| 2. * h.r).collect();
+        sizes.sort_by(|a, b| b.total_cmp(a));
+        spare::Cut { sizes, way: spare::way(along), weighs: t.weighs, safety: t.safety, leaves: if failed { leaves(src, dir, a, want, cases, &s.lines) } else { None } }
+    });
+    // Each hole on the faces it goes through. (Only those that are worth it.)
+    let holes: Vec<Hole> = if cut.as_ref().is_some_and(|c| failed || c.worth()) {
         let far = (p.hi - p.lo).length();
         let ends = |h: &studies::Hole| {
             let mid = at(h.at);
@@ -880,12 +869,12 @@ fn spares(b: &Build, m: &Model, src: &str, dir: Option<&std::path::Path>, a: &As
             // (On the side seen from the front and the top.)
             let k = if along.dot(Vec3::new(0.5, -0.7, 0.5)) > 0. { 1 } else { 0 };
             let normal = if k == 1 { along } else { -along };
-            Spot { name: format!("{} mm hole", figures(2. * h.r as f64)), value: format!("{} mm deep", figures(h.ends[0].distance(h.ends[1]) as f64)), share: 1., at: h.ends[k], normal, node: None, hides: vec![] }
+            Spot { name: format!("{} mm hole", figures(2. * h.r as f64)), value: format!("{} mm hole", figures(2. * h.r as f64)), share: 1., at: h.ends[k], normal, node: None, hides: vec![] }
         })
         .collect();
     let can = 100. * (1. - r.kept);
     let grams = b.part(a.part).and_then(crate::real::Part::grams);
-    let mut t = Told { spots, list: ("Holes to cut", "Depth"), holes, larger: 1., ..Default::default() };
+    let mut t = Told { spots, holes, larger: 1., ..Default::default() };
     t.title = match &tried {
         Ok(t) => format!("{}% lighter, still {} stronger than its load", figures((100. * (1. - t.weighs)).round()), times(t.safety)),
         Err(_) if can >= 10. => format!("{}% of it carries next to nothing", figures(can.round())),
@@ -905,8 +894,30 @@ fn spares(b: &Build, m: &Model, src: &str, dir: Option<&std::path::Path>, a: &As
             t.notes.push(runs::pretty(&why.replace('`', "")));
         }
     }
+    let solved: Vec<f64> = b.strength.iter().filter(|x| x.part == a.part && cases.contains(&x.case)).filter_map(|x| x.answer.as_ref()).map(|x| x.deflection).collect();
+    // (Else asked not to bend any further, how far it may is how far it does.)
+    let far = if solved.len() == cases.len() { Some(solved) } else { studies::spare(m, a.part, cases, &Want { bend: Some(1.), ..want.clone() }, a.fine).ok().map(|s| s.bends) };
+    let far = far.and_then(|f| f.into_iter().reduce(f64::max));
+    t.spare = Some(spare::Spared { can: 1. - r.kept, goes: f.takes(), has: s.has, wanted: s.wanted, grams, far, states: spare::states(r), cut, way: spare::way(along), cases: cases.len() });
     f.told = Some(Arc::new(t));
     Ok(f)
+}
+
+/// How much is still not needed with the holes cut, by the same solve.
+fn leaves(src: &str, dir: Option<&std::path::Path>, a: &Asked, want: &Want, cases: &[String], lines: &[String]) -> Option<f64> {
+    use ploceus_lang::ast::Item;
+    let (at, text) = studies::at_end_of(src, a.part, lines)?;
+    let mut next = src.to_string();
+    next.insert_str(at, &text);
+    // (Without its checks: they are not what is asked.)
+    let mut checks: Vec<_> = ploceus_lang::parser::parse(&next).0.items.iter().filter_map(|it| if let Item::Check { span, .. } | Item::Require { span, .. } = it { Some(*span) } else { None }).collect();
+    checks.sort_by_key(|c| std::cmp::Reverse(c.start));
+    checks.iter().for_each(|c| next.replace_range(c.start as usize..c.end as usize, ""));
+    let m = ploceus_eval::evaluate_in(&next, dir);
+    if m.errors() > 0 {
+        return None;
+    }
+    studies::spare(&m, a.part, cases, want, a.fine).ok().map(|s| 1. - s.result.kept)
 }
 
 // ---------------------------------------------------------------- heat over time
@@ -953,8 +964,8 @@ pub fn over_time(f: &Field, map: &ploceus_eval::physics::HeatMap, w: &Warming, c
             Stat { label: if cools { "Cools to".into() } else { "Starts at".into() }, value: if cools { to } else { from } as f32, unit: "°C".into(), sub: format!("The air is at {} °C", figures(map.ambient)), bad: false },
         ],
         spots,
-        list: (if cools { "Time to cool down" } else { "Time to warm up" }, "90% of the way"),
         larger: 1.,
+        course: w.times.iter().enumerate().map(|(k, s)| (*s as f32, w.max(first, k) as f32)).collect(),
         ..Default::default()
     };
     t
@@ -976,7 +987,7 @@ mod tests {
     /// What every page needs: colours over a range, a headline, figures and marked places.
     fn whole(f: &Field, m: Metric) -> Arc<Told> {
         let t = f.told.clone().expect("words");
-        assert!(!t.title.is_empty() && !t.stats.is_empty() && !t.spots.is_empty(), "{t:?}");
+        assert!((t.welded.is_some() || !t.title.is_empty() && !t.stats.is_empty()) && !t.spots.is_empty(), "{t:?}");
         assert!(t.stats.iter().all(|s| s.value.is_finite()), "{:?}", t.stats);
         let (lo, hi) = f.scale(m);
         assert!(hi > lo, "{m:?} runs {lo}..{hi}");
@@ -995,6 +1006,10 @@ mod tests {
         assert!(t.spots.iter().any(|s| s.name == "Front to back"));
         assert_eq!(t.facts[1], ("Its own weight".into(), t.facts[1].1.clone()));
         assert_eq!(t.facts[2], ("Carries".into(), "30 g".into()));
+        // After those is where it bends: at the foot of the arm, not at its end.
+        assert!((1..=6).contains(&t.speeds.len()) && t.spots.len() == t.speeds.len() + 1 && t.speeds.is_sorted(), "{:?}", t.speeds);
+        let bends = t.spots.last().unwrap();
+        assert!(bends.at.z > 3. && bends.at.z < 16. && t.spots[0].at.z > 50., "{} and {}", bends.at, t.spots[0].at);
         let way = |f: &Field| f.move_of(t.spots[0].node.unwrap());
         let first = way(&f);
         f.turn_to(1);
@@ -1035,16 +1050,19 @@ mod tests {
         let src = "design d \"d\"\npart base material S235 { plate = box(120, 80, h: 10) }\npart rib material S235 { r = box(60, 10, h: 80) at {x: 0, y: 0, z: 10} }\npart lug material S235 { l = box(20, 30, h: 20) at {x: 48, y: 0, z: 10} }\nweld rib to base fillet 5 mm\nweld lug to base fillet 4 mm\nfixed base.plate.bottom\nload 1500 N on rib.r.top toward +y\n";
         let (_, f) = shown(src, Group::Welds, None);
         let t = whole(&f, Metric::Used);
-        assert_eq!((t.spots.len(), t.spots[0].name.as_str(), t.facts[0].1.as_str()), (2, "Rib to base", "5 mm fillet · 140 mm"));
-        assert!((t.stats[0].value - 4.74).abs() < 0.1, "{:?}", t.stats);
+        let w = t.welded.as_ref().unwrap();
+        assert_eq!((t.spots.len(), t.spots[0].name.as_str(), w.seams[0].to, w.seams[0].stands, w.seams[0].length.round()), (2, "Weld to rib", "rib", "rib", 140.));
+        assert!((w.seams[0].used - 100. / 4.74).abs() < 0.5 && w.cycles.is_none(), "{w:?}");
         // The beads have colours, and stand out of the corner; the parts are plain.
         let own: Vec<usize> = (0..f.nodes.len()).filter(|&i| !f.layers[0].values[i].is_nan()).collect();
         assert!(own.len() > 100 && own.len() < f.nodes.len());
         assert!(own.iter().any(|&i| f.nodes[i].pos.distance(Vec3::new(0., 10., 10.)) < 6.) && own.iter().all(|&i| f.nodes[i].pos.z > 9.9 && f.nodes[i].pos.z < 15.1));
-        // Asked how long it lasts, it says that.
+        // Of one that is welded once, that is all there is: not the other one's beads.
         let (_, f) = shown(&format!("{src}check weld_fatigue(rib, cycles: 1000000) >= 1\n"), Group::Welds, Some(0));
         let t = whole(&f, Metric::Used);
-        assert!(t.bad && t.stats[0].label == "Fatigue factor" && t.title == "A weld cracks before 1 million times", "{t:?}");
+        let w = t.welded.as_ref().unwrap();
+        assert!(t.bad && t.spots.len() == 1 && t.spots[0].name == "Weld to base" && w.cycles == Some(1e6) && w.seams[0].used > 100., "{t:?}");
+        assert!((0..f.nodes.len()).filter(|&i| !f.layers[0].values[i].is_nan()).all(|i| f.nodes[i].pos.x < 36.));
     }
 
     #[test]
@@ -1053,7 +1071,6 @@ mod tests {
         let (_, f) = shown(src, Group::Spare, None);
         let t = whole(&f, Metric::Spare);
         assert!(!t.holes.is_empty() && t.holes.len() == t.lines.concat().matches("{x:").count(), "{t:?}");
-        assert!(f.metrics().contains(&Metric::Left));
         // What the button writes builds.
         let (at, text) = studies::at_end_of(src, "b", &t.lines).unwrap();
         let mut cut = src.to_string();
@@ -1081,6 +1098,7 @@ mod tests {
         let (_, f) = shown(two, Group::Together, Some(0));
         let t = whole(&f, Metric::Used);
         assert_eq!(f.parts.len(), 2);
-        assert_eq!(t.list.0, "Parts");
+        let h = t.held.as_ref().unwrap();
+        assert!(h.gaps.len() == 1 && h.gaps[0].glue.is_some_and(|g| g > 0.) && h.gaps[0].mm == 0., "{h:?}");
     }
 }

@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 
 use egui::{Align2, Color32, CursorIcon, Id, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
-use glam::{Mat3, Quat, Vec3};
+use glam::{Quat, Vec3};
 use ploceus_eval::motion::JointKind;
 
 use crate::app::App;
@@ -160,33 +160,18 @@ pub fn poses(st: &AssemblyState, kind: ModelKind, weight: f32) -> Vec<(&'static 
     if b.joints.is_empty() {
         return vec![];
     }
-    // The card's own values, and from them everything they move.
+    crate::moving::poses(&b, &crate::moving::spread(&b, given(st, &b, weight)))
+}
+
+/// The card's own values, scaled by `weight`.
+pub fn given<'a>(st: &AssemblyState, b: &'a crate::real::Build, weight: f32) -> HashMap<&'a str, f64> {
     let mut given: HashMap<&str, f64> = HashMap::new();
     for i in &b.inputs {
         let v = st.values.get(i.part.as_str()).copied().unwrap_or(0.0);
         let v = if i.endless && weight < 1.0 { within_a_turn(v) } else { v };
         given.insert(i.part.as_str(), (v * weight) as f64);
     }
-    let vals = ploceus_eval::drive::Moves { joints: &b.joints, cycles: &b.cycles }.spread(given);
-    let v3 = |p: ploceus_geom::Vec3| Vec3::new(p.x as f32, p.y as f32, p.z as f32);
-    let mut out = vec![];
-    for p in &b.parts {
-        // A part moves with its own joint, or with the joint of the part that carries it.
-        let carrier = if b.joints.iter().any(|j| j.part == p.name) {
-            Some(p.name)
-        } else {
-            b.joints.iter().find(|j| j.carries.iter().any(|c| c == p.name)).map(|j| j.part.as_str())
-        };
-        let Some(c) = carrier else { continue };
-        let f = ploceus_eval::motion::world_pose(&b.joints, c, &vals);
-        let q = Quat::from_mat3(&Mat3::from_cols(v3(f.x), v3(f.y), v3(f.z))).normalize();
-        let t = v3(f.origin);
-        if q.abs_diff_eq(Quat::IDENTITY, 1e-6) && t.length() < 1e-6 {
-            continue;
-        }
-        out.push((p.name, q, t));
-    }
-    out
+    given
 }
 
 /// The places a design's parts pass through: each joint at steps of its whole range, or of a
@@ -222,6 +207,8 @@ pub struct AssemblyState {
     /// The height all of it takes, as last drawn, and how far it is scrolled.
     full: f32,
     scroll: f32,
+    /// The part whose warning is to be clicked (`PLOCEUS_ACT=hit:door`).
+    pub wants_hit: Option<String>,
     /// The design the values are for: another design starts at rest.
     project: Option<u32>,
 }
@@ -358,6 +345,8 @@ const FOLD: f32 = 14.0;
 /// The controls under a movement's name, a warning, and a moved part.
 const CONTROL: f32 = 40.0;
 const NOTE: f32 = 30.0;
+/// A warning that opens its check, with a line under it that says so.
+const HIT: f32 = 52.0;
 const MOVED: f32 = 36.0;
 const SEP: f32 = 13.0;
 
@@ -395,7 +384,7 @@ impl Draw<'_> {
             end = r.right() - FOLD - 7.0 - 8.0;
         }
         if !j.endless {
-            let g = galley(ui, format!("{}{}", fixed1(v), unit(j)), mono(12.5, 500), lerp_color(t.text2, t.warn, warn));
+            let g = galley(ui, format!("{}{}", fixed1(v).replace('-', "−"), unit(j)), mono(12.5, 500), lerp_color(t.text2, t.warn, warn));
             end = put(p, pos2(end, cy), Align2::RIGHT_CENTER, g).left() - 8.0;
         }
         let x = r.left() + NAME;
@@ -453,7 +442,7 @@ impl Draw<'_> {
     }
 
     /// A slider between the ends of its range.
-    fn slider(&self, ui: &mut Ui, st: &mut AssemblyState, joints: &[Joint], j: &Joint, v: f32, r: Rect, warn: f32, now: f64) {
+    fn slider(&self, ui: &mut Ui, st: &mut AssemblyState, joints: &[Joint], j: &Joint, v: f32, r: Rect, now: f64) {
         let t = theme(ui.ctx());
         let p = ui.painter().clone();
         let cy = r.top() + 15.0;
@@ -466,7 +455,9 @@ impl Draw<'_> {
         let at = |x: f32| (x - j.range.0) / span(j);
         let marks: Vec<(f32, f32)> = j.clashes.iter().map(|c| (at(c.from).clamp(0.0, 1.0), at(c.to).clamp(0.0, 1.0))).collect();
         let mut f = at(v).clamp(0.0, 1.0);
-        let look = slider::Look { color: Some(lerp_color(t.accent, t.warn, warn)), marks: &marks, mark: t.warn };
+        // (Of what runs into nothing there is nothing to tell apart.)
+        let free = (!marks.is_empty()).then_some((at(j.rest).clamp(0.0, 1.0), t.ok));
+        let look = slider::Look { marks: &marks, mark: slider::AMBER, free, ..Default::default() };
         let resp = slider::show(ui, sr, sid(("assembly-joint", j.name)), &mut f, &look);
         if resp.double_clicked() {
             st.start_reset(joints, Some(j.name), now);
@@ -479,18 +470,43 @@ impl Draw<'_> {
     }
 
     /// One thing to know, in a tinted strip with its icon.
-    fn note(&self, ui: &Ui, r: Rect, warn: bool, icon: &'static str, text: &str, salt: &str) {
+    fn note(&self, ui: &Ui, r: Rect, icon: &'static str, text: &str, salt: &str) {
         let t = theme(ui.ctx());
         let p = ui.painter();
         let r = Rect::from_min_max(pos2(r.left() + IN, r.top()), pos2(r.right() - IN, r.bottom() - 4.0));
-        p.rect_filled(r, cr(9.0), if warn { t.warn_bg } else { t.accent_bg });
-        let ink = if warn { t.warn } else { t.text2 };
+        p.rect_filled(r, cr(9.0), t.accent_bg);
+        let ink = t.text2;
         icons::paint(p, icon, pos2(r.left() + 15.0, r.center().y), 13.0, ink);
         let g = galley_elide(ui, text, sans(12.0, 540), ink, r.width() - 28.0 - 10.0);
         if g.elided {
             ui.interact(r, sid(("motion-note", salt)), Sense::hover()).on_hover_text(text);
         }
         put(p, pos2(r.left() + 28.0, r.center().y), Align2::LEFT_CENTER, g);
+    }
+
+    /// What it runs into, with the way to its page in Checks. True when clicked.
+    fn hit(&self, ui: &Ui, r: Rect, text: &str, salt: &str) -> bool {
+        let t = theme(ui.ctx());
+        let p = ui.painter();
+        let r = Rect::from_min_max(pos2(r.left() + IN, r.top()), pos2(r.right() - IN, r.bottom() - 4.0));
+        let resp = ui.interact(r, sid(("motion-hit", salt)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{text}, view details")));
+        let hv = widgets::hover_css(ui, &resp);
+        p.rect_filled(r, cr(11.0), t.warn_bg);
+        p.rect_filled(r, cr(11.0), alpha(t.warn, 0.08 * hv));
+        let (x, cy) = (r.left() + 32.0, r.center().y);
+        icons::paint(p, icons::TRIANGLE_ALERT, pos2(r.left() + 17.0, cy), 14.0, t.warn);
+        let end = r.right() - 15.0;
+        icons::paint(p, icons::CHEVRON_RIGHT, pos2(end, cy), 14.0, alpha(t.warn, 0.7 + 0.3 * hv));
+        let g = galley_elide(ui, text, sans(12.0, 560), t.warn, end - 7.0 - x);
+        let elided = g.elided;
+        put(p, pos2(x, cy - 8.5), Align2::LEFT_CENTER, g);
+        put(p, pos2(x, cy + 8.5), Align2::LEFT_CENTER, galley(ui, "View details", sans(11.5, 480), alpha(t.warn, 0.8)));
+        let clicked = resp.clicked();
+        if elided {
+            resp.on_hover_text(text);
+        }
+        clicked
     }
 
     /// One moved part: its picture, its name and what it does.
@@ -521,9 +537,10 @@ pub fn who_hits(other: &str) -> (&str, Option<&str>) {
     other.split_once(" (").map_or((other, None), |(w, m)| (w, m.trim_end_matches(')').rsplit(' ').next()))
 }
 
-/// What to say of the clashes: whom it runs into, and where if it stops.
-fn warnings(j: &Joint) -> Vec<String> {
-    let mut out: Vec<(String, Vec<String>)> = vec![];
+/// What to say of the clashes: whom it runs into, and where if it stops. With each, which of the
+/// joint's collisions it is of (`Collision::other`; none: of all the rest).
+fn warnings(j: &Joint) -> Vec<(String, Option<String>)> {
+    let mut out: Vec<(String, Vec<String>, String)> = vec![];
     for c in &j.clashes {
         let (who, moving) = who_hits(&c.other);
         let text = match moving {
@@ -533,15 +550,53 @@ fn warnings(j: &Joint) -> Vec<String> {
         let at = format!("{} to {}{}", fixed1(c.from), fixed1(c.to), unit(j));
         match out.iter_mut().find(|o| o.0 == text) {
             Some(o) => o.1.push(at),
-            None => out.push((text, vec![at])),
+            None => out.push((text, vec![at], c.other.clone())),
         }
     }
     let all = out.len();
-    let mut lines: Vec<String> = out.into_iter().take(if all > 3 { 2 } else { 3 }).map(|(t, at)| if j.endless { t } else { format!("{t} from {}", at.join(", ")) }).collect();
+    let mut lines: Vec<_> = out.into_iter().take(if all > 3 { 2 } else { 3 }).map(|(t, at, other)| (if j.endless { t } else { format!("{t} from {}", at.join(", ")) }, Some(other))).collect();
     if all > 3 {
-        lines.push(format!("{} more collisions, listed in Checks", all - 2));
+        lines.push((format!("{} more collisions", all - 2), None));
     }
     lines
+}
+
+/// The ways of all that moves, as far as `paths`, and where it runs into something: named while it does.
+pub fn draw(p: &egui::Painter, t: &crate::theme::Theme, project: &dyn Fn(Vec3) -> Option<egui::Pos2>, b: &std::sync::Arc<crate::real::Build>, st: &AssemblyState, sees: (Vec3, Option<(Vec3, f32)>, &dyn Fn(&crate::real::Part) -> bool), paths: f32) {
+    use crate::moving;
+    let Some(traces) = moving::traced(b, p.ctx()) else { return };
+    let given: HashMap<&'static str, f64> = given(st, b, 1.0).into_iter().map(|(k, v)| (crate::real::intern(k), v)).collect();
+    let vals = moving::spread(b, given.iter().map(|(k, v)| (*k, *v)).collect());
+    // (Checked with one thing moved at a time: with another moved that carries either part, there is no telling.)
+    let holds = |h: &&moving::Hit| {
+        let mut now: HashMap<&str, f64> = given.iter().map(|(k, v)| (*k, *v)).collect();
+        now.insert(h.joint, h.start as f64);
+        let (now, then) = (moving::spread(b, now), moving::moved(b, h.joint, h.start));
+        [h.mover, h.other].iter().all(|n| {
+            let ((q, a), (r, c)) = (moving::pose(b, n, &now), moving::pose(b, n, &then));
+            q.abs_diff_eq(r, 1e-3) && a.distance(c) < 0.05
+        })
+    };
+    let hits: Vec<&moving::Hit> = traces.hits.iter().flatten().filter(holds).collect();
+    if paths > 0.0 {
+        let front = traces.front(b, &vals, sees.0, sees.1, sees.2);
+        for of in &traces.points {
+            let clashes: Vec<(f32, f32)> = hits.iter().filter(|h| h.joint == of.joint && h.mover == of.part).map(|h| (h.from, h.to)).collect();
+            let (q, at) = moving::pose(b, of.part, &vals);
+            moving::draw_way(p, project, &moving::way(b, of, &given), &clashes, Some(q * of.at + at), &front, paths);
+        }
+    }
+    for h in &hits {
+        let Some(place) = &h.place else { continue };
+        moving::draw_line(p, project, place, 1.0);
+        let now = given.get(h.joint).copied().unwrap_or(0.0) as f32;
+        let now = if b.inputs.iter().any(|i| i.part == h.joint && i.endless) { now.rem_euclid(360.0) } else { now };
+        let k = widgets::tween(p.ctx(), sid(("hit-name", h.joint, h.mover, h.other, h.start.to_bits())), if now >= h.from - 1e-3 && now <= h.to + 1e-3 { 1.0 } else { 0.0 }, 0.16, widgets::ease);
+        if k > 0.0 && let Some(at) = project(place.at) {
+            let who = if h.mover == h.joint { format!("Hits {}", pretty(h.other)) } else { format!("{} hits {}", pretty(h.mover), pretty(h.other)) };
+            moving::draw_name(p, t, at, &who, k);
+        }
+    }
 }
 
 /// Whether anything in the design moves.
@@ -623,6 +678,7 @@ pub fn show(app: &mut App, ui: &mut Ui, slot: &Slot) -> Option<&'static str> {
     let start = body.top() - st.scroll;
     let mut y = start + 6.0;
     let row = |y: f32, h: f32| Rect::from_min_max(pos2(left, y), pos2(right, y + h));
+    let mut open = None;
     for (n, j) in joints.iter().enumerate() {
         if n > 0 {
             widgets::hline(ui.painter(), left + IN, right - IN, y + SEP / 2.0, t.line);
@@ -640,19 +696,22 @@ pub fn show(app: &mut App, ui: &mut Ui, slot: &Slot) -> Option<&'static str> {
         if j.endless {
             draw.play(ui, st, j, row(y, CONTROL));
         } else {
-            draw.slider(ui, st, &joints, j, v, row(y, CONTROL), ck, now);
+            draw.slider(ui, st, &joints, j, v, row(y, CONTROL), now);
         }
         y += if j.endless { CONTROL } else { CONTROL - 6.0 };
-        for (i, text) in warnings(j).iter().enumerate() {
-            draw.note(ui, row(y, NOTE), true, icons::TRIANGLE_ALERT, text, &format!("{}-{i}", j.name));
-            y += NOTE;
+        for (i, (text, other)) in warnings(j).into_iter().enumerate() {
+            let asked = st.wants_hit.take_if(|n| n == j.name).is_some();
+            if draw.hit(ui, row(y, HIT), &text, &format!("{}-{i}", j.name)) || asked {
+                open = Some((j.name, other));
+            }
+            y += HIT;
         }
         if let Some(s) = &j.stopped_by {
-            draw.note(ui, row(y, NOTE), false, icons::LOCK, &format!("Stops where {} does", pretty(s)), &format!("{}-stop", j.name));
+            draw.note(ui, row(y, NOTE), icons::LOCK, &format!("Stops where {} does", pretty(s)), &format!("{}-stop", j.name));
             y += NOTE;
         }
         if let Some(s) = &j.snap {
-            draw.note(ui, row(y, NOTE), false, icons::INFO, &pretty(s), &format!("{}-snap", j.name));
+            draw.note(ui, row(y, NOTE), icons::INFO, &pretty(s), &format!("{}-snap", j.name));
             y += NOTE;
         }
         if ok > 0.0 {
@@ -678,5 +737,12 @@ pub fn show(app: &mut App, ui: &mut Ui, slot: &Slot) -> Option<&'static str> {
         st.full = y - start;
         ctx.request_repaint();
     }
-    draw.lit.filter(|_| face.live)
+    let lit = draw.lit.filter(|_| face.live);
+    if let Some((part, other)) = open {
+        app.editor.go("simulation");
+        app.editor.model.deck.unfold();
+        app.editor.simulation.open_hit(project.id, part, other, now);
+        ctx.request_repaint();
+    }
+    lit
 }
